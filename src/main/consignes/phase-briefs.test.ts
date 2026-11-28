@@ -4,6 +4,17 @@ import { GARDE_TACHE, PHASE_BRIEFS, phaseBrief } from './phase-briefs'
 import { PIPELINE_PHASES } from '../skills/skill-pipeline'
 import { sandboxForPhase } from '../orchestration/orchestrator'
 import { parseScoutTable } from '../../shared/scout-table'
+import { CONSTITUTION } from './constitution'
+import { buildBehaviourComposition } from '../behaviour/behaviour-composition'
+import { RoleModelConfig } from '../profil/roles'
+
+/** Ce qu'une étape reçoit en système, d'après la composition décrite par l'app. */
+function blocsDeLEtape(phase: string): Array<{ label: string; excerpt?: string }> {
+  return buildBehaviourComposition(new RoleModelConfig(), {}, undefined, null)
+    .orchestrated.systemPrompt.filter((p) => p.phase === phase)
+    .flatMap((p) => p.blocks)
+    .map(({ label, excerpt }) => ({ label, excerpt }))
+}
 
 describe('phase-briefs (consignes courtes in-app)', () => {
   it('couvre les 6 phases avec un brief non vide et COURT', () => {
@@ -57,7 +68,8 @@ describe('phase-briefs (consignes courtes in-app)', () => {
 
   it('le brief scout exige un ENTIER dans Score, pas une pastille', () => {
     const scout = PHASE_BRIEFS.scout
-    expect(scout).toMatch(/ENTIER/)
+    // « note ENTIÈRE » : la même phrase sert au scout et à la fusion de son panel (TABLEAU_SCOUT).
+    expect(scout).toMatch(/ENTI[EÈ]RE?/)
     expect(scout).toMatch(/en chiffres/)
     // La formulation NEGATIVE (« jamais une pastille ») a ete remplacee le 2026-08-18 par la raison
     // positive : elle disait quoi eviter en MONTRANT ce qu'il fallait eviter, ce qui ancrait le motif.
@@ -167,9 +179,19 @@ describe('phase-briefs (consignes courtes in-app)', () => {
     // Une demande elliptique herite de l'intention du tour precedent, elle ne la redemande pas.
     expect(build).toMatch(/ELLIPTIQUE/)
     expect(build).toMatch(/RECOMMANDATION du tour pr[ée]c[ée]dent/)
-    // Interdiction de rendre la main sur une question derivable.
-    expect(build).toMatch(/Ne termine JAMAIS un tour sur une question/)
-    expect(build).toMatch(/[ÉE]CRIS l'hypoth[èe]se/)
+    // Interdiction de rendre la main sur une question derivable : la constitution la porte
+    // (reflexe 1, Autonomie 3) et passe avant la consigne de l'etape build, qui ne la redit plus.
+    expect(CONSTITUTION).toMatch(/Pose-le en hypothèse .* et avance/u)
+    expect(CONSTITUTION).toMatch(
+      /information ordinaire manquante se déduit : hypothèse en une ligne/u
+    )
+    expect(blocsDeLEtape('build')).toContainEqual({
+      label: 'constitution',
+      excerpt: CONSTITUTION.trim()
+    })
+    // Jumeau : le juge ne la reçoit pas, d'où sa consigne qui garde ce que la constitution redit.
+    expect(blocsDeLEtape('judge').map((b) => b.label)).not.toContain('constitution')
+    expect(blocsDeLEtape('judge').length).toBeGreaterThan(0)
     // « Introuvable » et « un outil a echoue » ne sont pas des murs.
     expect(build).toMatch(/"Introuvable" n'est pas "bloqu[ée]"/)
     expect(build).toMatch(/n'est pas un mur/)
@@ -195,11 +217,20 @@ describe('phase-briefs (consignes courtes in-app)', () => {
   it('garde ses SEPT leviers sous le plafond, sans re-prefixer chaque chemin', () => {
     const b = PHASE_BRIEFS.kaizen
 
-    for (const n of [1, 2, 3, 4, 5, 6, 7]) expect(b, `levier ${n}`).toContain(`
+    for (const n of [1, 2, 3, 4, 5, 6, 7])
+      expect(b, `levier ${n}`).toContain(`
 ${n}. `)
     expect(b).not.toMatch(/^8\. /mu)
     // Les sept cibles restent NOMMEES : un levier sans son chemin n'oriente plus personne.
-    for (const cible of ['SKILL.md', 'constitution.ts', 'commands.ts', 'gates/', 'settings.json', 'docs/', 'brain-'])
+    for (const cible of [
+      'SKILL.md',
+      'constitution.ts',
+      'commands.ts',
+      'gates/',
+      'settings.json',
+      'docs/',
+      'brain-'
+    ])
       expect(b, cible).toContain(cible)
     // Le prefixe est dit UNE fois, et n'est plus recopie sur chaque chemin.
     expect(b).toContain('Chemin nu = sous')
@@ -284,7 +315,7 @@ ${n}. `)
       ['dire bloque sans le deguiser', /d[ée]guise/],
       ['lecture seule : pas d exit-code invente', /LECTURE SEULE/],
       ['demande elliptique', /ELLIPTIQUE/],
-      ['pas de question derivable du fil', /d[ée]rivable/],
+      // « pas de question dérivable du fil » vit dans la constitution : voir le test du blocage.
       ['introuvable n est pas bloque', /Introuvable/],
       ['enumerer avant de dire bloque', /[EÉ]NUM[ÈE]RE/],
       ['un outil qui echoue n est pas un mur', /mur/],
@@ -322,7 +353,6 @@ ${n}. `)
       expect(PHASE_BRIEFS[phase], phase).toMatch(/pas un blocage/u)
     }
   })
-
 })
 
 describe('fusion : la regle « tache donnee » vit dans la constitution, la consigne n est qu un renvoi', async () => {

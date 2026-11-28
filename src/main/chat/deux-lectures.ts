@@ -10,8 +10,8 @@
  * La cause n'est pas un oubli du modèle. Aucun modèle n'a lu la demande :
  * `/scout …` est routé par le code DIRECTEMENT vers l'orchestration (`agent-pilot.ts`, route
  * `explicit-skill`). Et quand le modèle orchestre lui-même, toute sa consigne lui dit de déduire
- * (constitution, Autonomie 3 ; `phase-briefs.ts`, « Ne termine JAMAIS un tour sur une question
- * dérivable »). Une phrase de plus n'y changerait rien : le contrôle doit vivre dans le code, au
+ * (constitution, Autonomie 3 et réflexe 1 : « hypothèse en une ligne » plutôt qu'une question).
+ * Une phrase de plus n'y changerait rien : le contrôle doit vivre dans le code, au
  * point de passage.
  *
  * SEULEMENT À QUASI-ÉGALITÉ (2026-10-23). La première version posait la question dès que

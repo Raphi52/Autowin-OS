@@ -1,7 +1,7 @@
 /**
  * L'ÉCHELLE AVANT D'ÉCRIRE DU CODE (Ponytail, MIT) doit être DANS le texte injecté à l'agent de
  * construction : mesurée par JetBrains, la même échelle posée en skill ne s'est jamais activée seule.
- * Chiffres et sources : le commentaire au-dessus de `build` dans `phase-briefs.ts`.
+ * Source (et ses chiffres) : l'URL du commentaire au-dessus de `build` dans `phase-briefs.ts`.
  *
  * L'ordre compte — « le premier oui gagne » — donc les échelons vont du moins de code au plus.
  */
