@@ -88,6 +88,9 @@ describe('ChatView — compte modifiable pendant un tour', () => {
       await new Promise((r) => setTimeout(r, 20))
     })
     expect(conversationSetClaudeAccount).toHaveBeenCalledWith('A', 'compte-2')
-    expect(claudeAccountSwitch).toHaveBeenCalledWith('compte-2')
+    // Le choix vaut pour CE fil seul : basculer le compte de l'application faisait passer tous les
+    // fils sans choix propre (les lots d'un plan) sur ce compte.
+    expect(claudeAccountSwitch).not.toHaveBeenCalled()
+    expect(puce?.getAttribute('aria-pressed')).toBe('true')
   })
 })

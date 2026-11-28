@@ -253,6 +253,26 @@ export interface CompteDuFil {
   env: Record<string, string>
 }
 
+/**
+ * L'id du compte que doit suivre un fil : son propre choix, sinon celui du fil chef qui l'a lancé.
+ *
+ * Un lot de plan naît sans choix. Il suivait donc le compte ACTIF de l'application, et la puce
+ * choisie dans un autre fil le faisait basculer : le 28/11/2026, un chef épinglé sur le compte pro
+ * a vidé le compte perso de l'utilisateur par ses lots, de 10 h 18 à 16 h 27. Le compte du chef
+ * est relu à chaque appel, non copié à la création : quand l'utilisateur change la puce du chef,
+ * tout le plan suit sans qu'il retouche chaque lot. Un niveau suffit, un lot ne mène pas de plan.
+ */
+export function compteRetenuDuFil(
+  fil: string,
+  compteChoisi: (fil: string) => string | undefined,
+  chefDuLot: (fil: string) => string | undefined
+): string | undefined {
+  const propre = compteChoisi(fil)
+  if (propre) return propre
+  const chef = chefDuLot(fil)
+  return chef && chef !== fil ? compteChoisi(chef) : undefined
+}
+
 let compteDuFilProvider: (conversationId: string) => CompteDuFil | undefined = () => undefined
 
 export function configureClaudeCompteDuFil(

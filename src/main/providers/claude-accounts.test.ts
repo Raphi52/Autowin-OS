@@ -5,6 +5,7 @@ import {
   DEFAULT_ACCOUNT_ID,
   accountDisplayName,
   accountEnv,
+  compteRetenuDuFil,
   describeAccounts,
   parseIdentity,
   parseState
@@ -348,5 +349,33 @@ describe('ClaudeAccountsStore.onActiveChange', () => {
     store.switchTo(DEFAULT_ACCOUNT_ID)
     await store.add('C')
     expect(vus).toEqual([second.id, 'default'])
+  })
+})
+
+describe('compteRetenuDuFil — un plan tourne sur le compte de son fil chef', () => {
+  // Les fils réels de l'incident : le chef épinglé sur le compte pro, un lot créé sans choix.
+  const choix: Record<string, string> = { 'conv-2206': DEFAULT_ACCOUNT_ID, 'conv-2216': 'compte-3' }
+  const compteChoisi = (fil: string): string | undefined => choix[fil]
+  const chefs: Record<string, string> = { 'conv-2211': 'conv-2206', 'conv-2225': 'conv-2206' }
+  const chefDuLot = (fil: string): string | undefined => chefs[fil]
+
+  it('un lot sans compte propre suit celui de son chef, pas le compte de l’application', () => {
+    expect(compteRetenuDuFil('conv-2211', compteChoisi, chefDuLot)).toBe(DEFAULT_ACCOUNT_ID)
+  })
+
+  it('un lot qui a choisi son propre compte le garde', () => {
+    const avecChoixDuLot = (fil: string): string | undefined =>
+      fil === 'conv-2225' ? 'compte-3' : compteChoisi(fil)
+    expect(compteRetenuDuFil('conv-2225', avecChoixDuLot, chefDuLot)).toBe('compte-3')
+  })
+
+  it('un fil hors plan garde son choix, ou rien (il suit alors le compte de l’application)', () => {
+    expect(compteRetenuDuFil('conv-2216', compteChoisi, chefDuLot)).toBe('compte-3')
+    expect(compteRetenuDuFil('conv-9999', compteChoisi, chefDuLot)).toBeUndefined()
+  })
+
+  it('un chef sans compte choisi ne force rien sur ses lots', () => {
+    const sansChoix = (): string | undefined => undefined
+    expect(compteRetenuDuFil('conv-2211', sansChoix, chefDuLot)).toBeUndefined()
   })
 })

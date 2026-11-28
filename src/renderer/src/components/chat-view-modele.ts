@@ -222,11 +222,14 @@ export function useComptesClaude(ctx: ComptesClaudeCtx) {
   }, [setComptesClaude])
 
   /**
-   * LE COMPTE CLAUDE, A L'ECHELLE DE LA CONVERSATION.
+   * LE COMPTE CLAUDE, A L'ECHELLE DE LA CONVERSATION — et d'elle seule.
    *
-   * Le choix est memorise sur la conversation ouverte (`conversationSetClaudeAccount`) ET rendu
-   * actif tout de suite, pour que le badge d'auth parle du bon compte. Chaque appel du fil lit ensuite
-   * ce compte sur la conversation (`claudeCompteDuFil`) : c'est le main qui tient la verite.
+   * Le choix est memorise sur la conversation ouverte (`conversationSetClaudeAccount`), ou arme pour
+   * le fil qui va naitre. Chaque appel du fil lit ensuite ce compte sur la conversation
+   * (`claudeCompteDuFil`) : c'est le main qui tient la verite. Le compte de l'APPLICATION n'est pas
+   * touche : il se change dans Routage. Le basculer ici aussi faisait passer sur ce compte tous les
+   * fils sans choix propre : le 28/11/2026, le compte perso pris dans un fil a ete vide par les lots
+   * d'un plan dont le chef etait epingle sur le compte pro.
    */
   const choisirCompteDeConversation = async (accountId: string): Promise<void> => {
     if (compteBusy) return
@@ -236,8 +239,6 @@ export function useComptesClaude(ctx: ComptesClaudeCtx) {
       // Sans conversation ouverte, le choix est ARME pour le fil qui va naitre.
       if (activeId) await window.api.conversationSetClaudeAccount?.(activeId, accountId)
       else setCompteNouveauFil(accountId)
-      const payload = await window.api.claudeAccountSwitch?.(accountId)
-      if (payload) setComptesClaude(payload)
       if (activeId)
         setConvs((courant) =>
           courant.map((conv) =>

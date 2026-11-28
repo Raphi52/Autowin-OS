@@ -67,6 +67,7 @@ import {
   configureClaudeCompteDuFil,
   configureClaudeNomDuCompte,
   configureClaudeActiveAccountId,
+  compteRetenuDuFil,
   withClaudeAccountEnv
 } from './providers/claude-accounts'
 import {
@@ -1256,9 +1257,17 @@ configureClaudeAccountEnv(() => claudeAccounts.env())
 configureClaudeActiveAccountId(() => claudeAccounts.active().id)
 // Le compte CHOISI pour un fil voyage avec ses appels : il ne passe plus par le compte
 // actif, global, que n'importe quel autre fil pouvait changer sous lui. Compte retire entre-temps :
-// rien, le tour suit alors le compte de l'application au lieu de casser.
+// rien, le tour suit alors le compte de l'application au lieu de casser. Un lot de plan sans choix
+// suit celui de son chef (`compteRetenuDuFil`), exécutions du lot comprises.
 configureClaudeCompteDuFil((conversationId) => {
-  const choisi = os.conversations.get(conversationId)?.claudeAccountId
+  const choisi = compteRetenuDuFil(
+    conversationId,
+    (fil) => os.conversations.get(fil)?.claudeAccountId,
+    (fil) => {
+      const vu = bus.plansDeLots?.planDuFil?.(fil)
+      return vu?.role === 'enfant' ? vu.plan.chef : undefined
+    }
+  )
   return choisi ? claudeAccounts.compteDuFil(choisi) : undefined
 })
 // Le nom de la puce d'un compte : un refus de quota le cite au lieu de « compte-3 » ou « default ».
