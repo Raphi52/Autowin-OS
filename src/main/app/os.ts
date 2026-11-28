@@ -1053,11 +1053,15 @@ export class AutowinOS {
   }
   private set lastAutoClose(report: AutoCloseReport | undefined) {
     this.dernierRapport = report
-    if (report && !saveLastAutoCloseReport(report)) {
-      console.warn(
-        '[cloture auto] dernier rapport non persisté : il ne survivra pas au redémarrage'
-      )
-    }
+    // Écrit hors du fil : le setter rend la main tout de suite, un refus du disque se dit à l'arrivée.
+    if (!report) return
+    void saveLastAutoCloseReport(report).then((pose) => {
+      if (!pose) {
+        console.warn(
+          '[cloture auto] dernier rapport non persisté : il ne survivra pas au redémarrage'
+        )
+      }
+    })
   }
 
   setAutoClose(enabled: boolean): void {

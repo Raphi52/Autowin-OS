@@ -7,8 +7,9 @@
  * Ce que ces tests exigent, et l'entrée qui les ferait échouer si la correction était fausse :
  *  (a) 300 deltas + `done` → `readTurnJournal` rend les 301 événements DANS L'ORDRE. Une correction
  *      qui bufferise sans vider sur le chemin terminal perdrait la fin du tour ici.
- *  (b) `mkdirSync` UNE seule fois, `appendFileSync` ≤ 10 fois pour ces 301 événements. Une
- *      correction qui garderait l'écriture par événement échoue sur ce compte.
+ *  (b) AUCUN `mkdirSync` ni `appendFileSync` (tout part hors du fil, clôture comprise), et
+ *      `appendFile` ≤ 10 fois pour ces 301 événements. Une correction qui garderait l'écriture par
+ *      événement échoue sur ce compte.
  *  (c) tour NON terminé, relu immédiatement → les deltas déjà émis sont visibles (la reprise ne doit
  *      jamais dépendre d'un flush qui n'a pas eu lieu).
  *  (d) `error` et `cancelled` vident aussi le tampon — pas seulement `done`.
@@ -28,20 +29,30 @@ vi.mock('node:fs', async (importOriginal) => {
     appendFileSync: vi.fn(real.appendFileSync)
   }
 })
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...real, default: real, appendFile: vi.fn(real.appendFile) }
+})
 
 const fs = await import('node:fs')
-const { appendTurnEvent, readTurnJournal, isTurnFinished } = await import('./turn-journal')
+const fsp = await import('node:fs/promises')
+const { appendTurnEvent, attendreEcrituresJournal, readTurnJournal, isTurnFinished } =
+  await import('./turn-journal')
 
 let root = ''
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'turnjournal-batch-'))
   vi.mocked(fs.mkdirSync).mockClear()
   vi.mocked(fs.appendFileSync).mockClear()
+  vi.mocked(fsp.appendFile).mockClear()
 })
-afterEach(() => supprimerArbre(root))
+afterEach(async () => {
+  await attendreEcrituresJournal()
+  supprimerArbre(root)
+})
 
 describe('turn-journal — écriture par LOTS', () => {
-  it('300 deltas + done : tout est relu, mkdirSync == 1, appendFileSync <= 10', () => {
+  it('300 deltas + done : tout est relu, aucun appel bloquant, appendFile <= 10', async () => {
     for (let i = 0; i < 300; i += 1)
       appendTurnEvent(root, 'conv-1', 'turn-1', { kind: 'delta', text: `d${i}` })
     appendTurnEvent(root, 'conv-1', 'turn-1', { kind: 'done' })
@@ -53,8 +64,13 @@ describe('turn-journal — écriture par LOTS', () => {
     expect(events[300].kind).toBe('done')
     expect(isTurnFinished(events)).toBe(true)
 
-    expect(vi.mocked(fs.mkdirSync).mock.calls.length).toBe(1)
-    expect(vi.mocked(fs.appendFileSync).mock.calls.length).toBeLessThanOrEqual(10)
+    await attendreEcrituresJournal()
+    expect(vi.mocked(fs.mkdirSync)).not.toHaveBeenCalled()
+    expect(vi.mocked(fs.appendFileSync)).not.toHaveBeenCalled()
+    expect(vi.mocked(fsp.appendFile).mock.calls.length).toBeGreaterThan(0)
+    expect(vi.mocked(fsp.appendFile).mock.calls.length).toBeLessThanOrEqual(10)
+    // Posé sur le disque, plus rien en mémoire : la relecture rend toujours les 301.
+    expect(readTurnJournal(root, 'conv-1', 'turn-1')).toHaveLength(301)
   })
 
   it('tour NON terminé : les deltas déjà émis sont relisibles (reprise préservée)', () => {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   appendTurnEvent,
-  flushAllTurnJournals,
+  attendreEcrituresJournal,
   flushTurnJournal,
   isTurnFinished,
   listUnfinishedTurns,
@@ -15,7 +15,9 @@ import {
 } from './turn-journal'
 
 let root = mkdtempSync(join(tmpdir(), 'turnjournal-'))
-afterEach(() => {
+afterEach(async () => {
+  // Une clôture part hors du fil : on la laisse atterrir avant de retirer la racine.
+  await attendreEcrituresJournal()
   rmSync(root, { recursive: true, force: true })
   root = mkdtempSync(join(tmpdir(), 'turnjournal-'))
 })
@@ -81,9 +83,11 @@ describe('turn-journal — tours inachevés (ce qu’on reprend au démarrage)',
 })
 
 describe('turn-journal — GC', () => {
-  it('purge les journaux TERMINÉS anciens, JAMAIS un tour inachevé', () => {
+  it('purge les journaux TERMINÉS anciens, JAMAIS un tour inachevé', async () => {
     appendTurnEvent(root, 'c', 'old-done', { kind: 'done' })
     appendTurnEvent(root, 'c', 'old-open', { kind: 'delta', text: 'à reprendre' })
+    // La clôture part hors du fil : un journal encore en route est sauté par le ménage.
+    await attendreEcrituresJournal()
     const future = Date.now() + 30 * 24 * 3_600_000 // 30 j plus tard → tout est « ancien »
     expect(pruneFinishedTurnJournals(root, 7 * 24 * 3_600_000, future)).toBe(1)
     expect(readTurnJournal(root, 'c', 'old-done')).toEqual([])
@@ -208,11 +212,12 @@ describe('menage differe des journaux de tour', () => {
     expect(() => differe?.()).not.toThrow()
   })
 
-  it('borne la passe de menage et REPREND ou elle s’est arretee', () => {
+  it('borne la passe de menage et REPREND ou elle s’est arretee', async () => {
     const future = Date.now() + 30 * 24 * 3_600_000
     for (const conv of ['c1', 'c2', 'c3', 'c4', 'c5'])
       appendTurnEvent(root, conv, 'fini', { kind: 'done' })
-    flushAllTurnJournals()
+    // Les clôtures partent hors du fil : un journal encore en route est sauté par le ménage.
+    await attendreEcrituresJournal()
     // Plafond de 2 suppressions par passe : trois passes soldent les cinq, sans jamais repartir du debut.
     expect(pruneFinishedTurnJournals(root, 7 * 24 * 3_600_000, future, { maxSuppressions: 2 })).toBe(2)
     expect(pruneFinishedTurnJournals(root, 7 * 24 * 3_600_000, future, { maxSuppressions: 2 })).toBe(2)

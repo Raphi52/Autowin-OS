@@ -31,52 +31,55 @@ const ledger = (): { l: TraceLedger; dir: string } => {
   const dir = mkdtempSync(join(tmpdir(), 'ledger-refus-'))
   return { l: new TraceLedger(dir), dir }
 }
-const lignes = (dir: string): Array<Record<string, unknown>> =>
-  readdirSync(dir).flatMap((f) =>
+/** Le fichier tel que posé : l'écriture part hors du fil, on attend qu'elle atterrisse. */
+const lignes = async (l: TraceLedger, dir: string): Promise<Array<Record<string, unknown>>> => {
+  await l.attendreEcritures()
+  return readdirSync(dir).flatMap((f) =>
     readFileSync(join(dir, f), 'utf8')
       .split(String.fromCharCode(10))
       .filter((x) => x.trim())
       .map((x) => JSON.parse(x))
   )
+}
 
 describe('refus d’intégration — un événement structuré, pas de la prose', () => {
-  it('enregistre la CAUSE dans un champ, lisible par égalité', () => {
+  it('enregistre la CAUSE dans un champ, lisible par égalité', async () => {
     const { l, dir } = ledger()
     l.append(evenementRefusIntegration({ cause: 'base-dirty', agentId: 'run-1', files: ['a.ts'] }))
 
-    const [e] = lignes(dir)
+    const [e] = await lignes(l, dir)
     expect(e.name).toBe(REFUS_INTEGRATION)
     expect((e.data as Record<string, unknown>).cause).toBe('base-dirty')
   })
 
-  it('garde les fichiers en cause : « lesquels » est la question actionnable', () => {
+  it('garde les fichiers en cause : « lesquels » est la question actionnable', async () => {
     const { l, dir } = ledger()
     l.append(
       evenementRefusIntegration({ cause: 'merge-failed', agentId: 'run-2', files: ['a.ts', 'b.ts'] })
     )
 
-    expect((lignes(dir)[0].data as { files: string[] }).files).toEqual(['a.ts', 'b.ts'])
+    expect(((await lignes(l, dir))[0].data as { files: string[] }).files).toEqual(['a.ts', 'b.ts'])
   })
 
-  it('un refus n’est jamais un succès', () => {
+  it('un refus n’est jamais un succès', async () => {
     const { l, dir } = ledger()
     l.append(evenementRefusIntegration({ cause: 'base-in-progress', agentId: 'run-3', files: [] }))
 
-    expect(lignes(dir)[0].ok).toBe(false)
+    expect((await lignes(l, dir))[0].ok).toBe(false)
   })
 
-  it('BORNE les fichiers : une liste géante ne doit pas gonfler le ledger', () => {
+  it('BORNE les fichiers : une liste géante ne doit pas gonfler le ledger', async () => {
     const { l, dir } = ledger()
     const beaucoup = Array.from({ length: 200 }, (_, i) => `f${i}.ts`)
     l.append(evenementRefusIntegration({ cause: 'base-dirty', agentId: 'run-4', files: beaucoup }))
 
-    const data = lignes(dir)[0].data as { files: string[]; filesTotal: number }
+    const data = (await lignes(l, dir))[0].data as { files: string[]; filesTotal: number }
     expect(data.files.length).toBeLessThanOrEqual(20)
     // Le TOTAL reste exact : borner l'affichage ne doit pas fausser la mesure.
     expect(data.filesTotal).toBe(200)
   })
 
-  it('le comptage par cause se fait SANS grep sur de la prose', () => {
+  it('le comptage par cause se fait SANS grep sur de la prose', async () => {
     // C'est l'invariant qui distingue cet instrument de celui qui a echoue.
     const { l, dir } = ledger()
     l.append(evenementRefusIntegration({ cause: 'base-dirty', agentId: 'a', files: [] }))
@@ -85,7 +88,7 @@ describe('refus d’intégration — un événement structuré, pas de la prose'
     // Un evenement SANS rapport, dont le detail CITE le mot : il ne doit pas etre compte.
     l.append({ source: 'bus', name: 'edit_file', detail: "reason: 'base-dirty' | 'merge-failed'" })
 
-    const refus = lignes(dir).filter((e) => e.name === REFUS_INTEGRATION)
+    const refus = (await lignes(l, dir)).filter((e) => e.name === REFUS_INTEGRATION)
     const parCause = refus.reduce<Record<string, number>>((acc, e) => {
       const c = (e.data as { cause: string }).cause
       acc[c] = (acc[c] ?? 0) + 1
@@ -94,7 +97,7 @@ describe('refus d’intégration — un événement structuré, pas de la prose'
     expect(parCause).toEqual({ 'base-dirty': 2, 'merge-failed': 1 })
   })
 
-  it('porte le NUMERO DE TENTATIVE : sinon on reconfond occurrences et incidents', () => {
+  it('porte le NUMERO DE TENTATIVE : sinon on reconfond occurrences et incidents', async () => {
     /*
      * Le coordinateur reessaie jusqu'a 6 fois. Sans ce champ, compter les evenements donnerait la
      * CHURN des reessais et non le nombre de runs affectes — l'exacte confusion qui a invalide mes
@@ -105,15 +108,15 @@ describe('refus d’intégration — un événement structuré, pas de la prose'
       evenementRefusIntegration({ cause: 'base-in-progress', agentId: 'r', files: [], tentative: 3 })
     )
 
-    expect((lignes(dir)[0].data as { tentative: number }).tentative).toBe(3)
+    expect(((await lignes(l, dir))[0].data as { tentative: number }).tentative).toBe(3)
   })
 
-  it('sans tentative fournie, le champ vaut 1 — jamais absent', () => {
+  it('sans tentative fournie, le champ vaut 1 — jamais absent', async () => {
     // Un champ parfois absent oblige le consommateur a deviner ; il vaut mieux un defaut explicite.
     const { l, dir } = ledger()
     l.append(evenementRefusIntegration({ cause: 'base-dirty', agentId: 'r', files: [] }))
 
-    expect((lignes(dir)[0].data as { tentative: number }).tentative).toBe(1)
+    expect(((await lignes(l, dir))[0].data as { tentative: number }).tentative).toBe(1)
   })
 })
 

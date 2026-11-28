@@ -2999,9 +2999,12 @@ app.on('before-quit', (event) => {
   // Les petits magasins JSON s'ecrivent hors du fil principal : ce qui reste en
   // attente doit etre pose avant l'arret. `flushScheduledTasks` le fait deja, mais il peut disparaitre.
   viderFichiersEnAttente()
-  // Le journal de tour ecrit par LOTS : ce qui dort en tampon doit atteindre le disque avant
-  // l'arret, sinon la reprise d'un tour en vol perdrait ses derniers deltas.
+  // Le journal de tour ecrit par LOTS, hors du fil : ce qui dort en tampon ou est encore en route,
+  // clotures comprises, doit atteindre le disque avant l'arret, sinon la reprise se tromperait.
   flushAllTurnJournals()
+  // Le ledger d'activite s'ecrit hors du fil (appendFileSync figeait la fenetre 3,4 s) : ce qui
+  // attend encore doit atteindre le disque avant l'arret.
+  ledger.flushSync()
   // Les appels modele s'ecrivent hors du fil principal : ce qui est encore en vol doit atteindre
   // le disque avant l'arret, sinon l'Observatory perdrait les derniers appels de la session.
   flushAllPromptCalls()

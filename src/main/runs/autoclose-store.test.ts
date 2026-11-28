@@ -1,8 +1,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { configureAutowinAppDataBase } from '../app/app-data'
+import { attendreFichier } from '../gel/ecriture-hors-fil'
 import {
   loadAutoClose,
   loadGitApresFil,
@@ -12,6 +13,88 @@ import {
   saveLastAutoCloseReport
 } from './autoclose-store'
 import { AutowinOS } from '../app/os'
+
+/*
+ * COMPTEUR DES APPELS DISQUE, armé seulement pendant une mesure (modèle :
+ * src/main/store/historique-cli-copie.test.ts). Un appel synchrone est noté par son nom ; tout appel,
+ * synchrone ou non, compte aussi dans le tour de boucle où il part (`depuisLeTour`, remis à zéro à
+ * chaque tour `setImmediate`). `lire` relit le disque SANS être compté.
+ */
+const disque = vi.hoisted(() => ({
+  actif: false,
+  synchrones: [] as string[],
+  ecritures: 0,
+  depuisLeTour: 0,
+  maxParTour: 0,
+  lire: undefined as unknown as (chemin: string, encodage: 'utf8') => string
+}))
+function noterAppel(nom: string | undefined): void {
+  if (!disque.actif) return
+  if (nom) disque.synchrones.push(nom)
+  disque.depuisLeTour += 1
+  disque.maxParTour = Math.max(disque.maxParTour, disque.depuisLeTour)
+}
+vi.mock('node:fs', async (importOriginal) => {
+  const reel = await importOriginal<typeof import('node:fs')>()
+  disque.lire = reel.readFileSync as typeof disque.lire
+  const comptees = Object.fromEntries(
+    (
+      [
+        'writeFileSync',
+        'appendFileSync',
+        'mkdirSync',
+        'existsSync',
+        'renameSync',
+        'rmSync',
+        'readFileSync',
+        'statSync'
+      ] as const
+    ).map((nom) => {
+      const f = reel[nom] as (...a: unknown[]) => unknown
+      return [nom, (...args: unknown[]) => (noterAppel(nom), f(...args))]
+    })
+  )
+  return { ...reel, ...comptees }
+})
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const reel = await importOriginal<typeof import('node:fs/promises')>()
+  const compte =
+    <A extends unknown[], R>(f: (...args: A) => Promise<R>, ecriture = false) =>
+    async (...args: A): Promise<R> => {
+      noterAppel(undefined)
+      if (ecriture && disque.actif) disque.ecritures += 1
+      return f(...args)
+    }
+  return {
+    ...reel,
+    mkdir: compte(reel.mkdir as (...a: unknown[]) => Promise<unknown>),
+    writeFile: compte(reel.writeFile as (...a: unknown[]) => Promise<unknown>, true),
+    rename: compte(reel.rename as (...a: unknown[]) => Promise<unknown>),
+    rm: compte(reel.rm as (...a: unknown[]) => Promise<unknown>)
+  }
+})
+
+/** Lance `travail` en faisant tourner la boucle à côté (phase `setImmediate`), le compteur armé. */
+async function sousLaBoucle(travail: () => Promise<void>): Promise<{ tours: number }> {
+  let tours = 0
+  let actif = true
+  const tourner = (): void => {
+    if (!actif) return
+    tours += 1
+    disque.depuisLeTour = 0
+    setImmediate(tourner)
+  }
+  Object.assign(disque, { synchrones: [], ecritures: 0, depuisLeTour: 0, maxParTour: 0 })
+  disque.actif = true
+  setImmediate(tourner)
+  try {
+    await travail()
+  } finally {
+    disque.actif = false
+    actif = false
+  }
+  return { tours }
+}
 
 const dirs: string[] = []
 afterEach(() => {
@@ -133,10 +216,17 @@ describe('persistance du dernier rapport de publication', () => {
     ]
   } as const
 
-  it('survit à un redémarrage : le rapport relu est celui qui a été écrit', () => {
+  it('survit à un redémarrage : le rapport relu est celui qui a été écrit', async () => {
     const path = join(dirname(tempFile()), 'autoclose-last.json')
-    expect(saveLastAutoCloseReport(rapport as never, path)).toBe(true)
+    expect(await saveLastAutoCloseReport(rapport as never, path)).toBe(true)
     expect(loadLastAutoCloseReport(path)).toEqual(rapport)
+  })
+
+  // Jumeau refusé : un disque qui ne porte pas le rapport le dit, au lieu de promettre sa survie.
+  it('rend false quand le disque refuse le rapport', async () => {
+    const path = join(tempFile(), 'autoclose-last.json') // sous un FICHIER absent : refusé
+    writeFileSync(dirname(path), 'pas un dossier')
+    expect(await saveLastAutoCloseReport(rapport as never, path)).toBe(false)
   })
 
   it('absent, corrompu ou de forme inattendue ⇒ aucun rapport (jamais un faux rapport)', () => {
@@ -148,12 +238,13 @@ describe('persistance du dernier rapport de publication', () => {
     expect(loadLastAutoCloseReport(path)).toBeUndefined()
   })
 
-  it('chaque rapport retenu par l’app est écrit sur disque, et relu au démarrage', () => {
+  it('chaque rapport retenu par l’app est écrit sur disque, et relu au démarrage', async () => {
     const base = mkdtempSync(join(tmpdir(), 'autowin-autoclose-last-'))
     dirs.push(base)
     configureAutowinAppDataBase(base)
     const os = Object.create(AutowinOS.prototype) as { lastAutoClose: unknown }
     os.lastAutoClose = rapport
+    await attendreFichier()
     expect(loadLastAutoCloseReport(join(base, 'autowin-os', 'autoclose-last.json'))).toEqual(
       rapport
     )
@@ -162,5 +253,89 @@ describe('persistance du dernier rapport de publication', () => {
     expect(source).toMatch(
       /dernierRapport: AutoCloseReport \| undefined = loadLastAutoCloseReport\(\)/
     )
+  })
+})
+
+/**
+ * GEL MESURÉ (`gels.jsonl`, 22/11 05:09) : le `writeFileSync` de ce rapport a figé la fenêtre 3,2 s
+ * en 10 écritures d'affilée, appelé par le setter `lastAutoClose` (src/main/app/os.ts).
+ */
+describe('dernier rapport de publication — écrit sans tenir le fil principal', () => {
+  const rapport = {
+    runId: 'rapport-hors-fil · tour 1',
+    branch: 'auto/rapport-hors-fil-1',
+    project: { status: 'skipped', reason: 'tests-rouges' },
+    at: '2026-11-28T12:00:00.000Z'
+  } as const
+
+  /*
+   * GRAPHE NEUF. `tests/reinit-couts-session.ts` charge `ecriture-hors-fil.ts` AVANT les `vi.mock` de
+   * ce fichier : ce module-là garde le vrai disque, et le compteur ne verrait pas ses appels (mesuré :
+   * zéro écriture comptée pour un rapport bien posé). Comme `ecriture-hors-fil.test.ts`, on recharge
+   * donc l'app et ses magasins après `vi.resetModules()`.
+   */
+  let frais: {
+    os: typeof import('../app/os')
+    appData: typeof import('../app/app-data')
+    horsFil: typeof import('../gel/ecriture-hors-fil')
+  }
+  beforeAll(async () => {
+    vi.resetModules()
+    frais = {
+      os: await import('../app/os'),
+      appData: await import('../app/app-data'),
+      horsFil: await import('../gel/ecriture-hors-fil')
+    }
+  }, 60_000)
+  afterEach(() => frais.appData.configureAutowinAppDataBase(undefined))
+  afterAll(() => vi.resetModules())
+
+  function appli(): { lastAutoClose: unknown; chemin: string } {
+    const base = mkdtempSync(join(tmpdir(), 'autowin-autoclose-horsfil-'))
+    dirs.push(base)
+    frais.appData.configureAutowinAppDataBase(base)
+    const os = Object.create(frais.os.AutowinOS.prototype) as {
+      lastAutoClose: unknown
+      chemin: string
+    }
+    os.chemin = join(base, 'autowin-os', 'autoclose-last.json')
+    return os
+  }
+
+  // Entrée qui ferait échouer une fausse correction : UN rapport retenu par l'app. L'ancien setter le
+  // pose par `mkdirSync` + `writeFileSync` dans le tour de boucle de l'appel ; une façade
+  // (`Promise.resolve().then(() => writeFileSync(…))`) aussi : l'une et l'autre laissent un nom synchrone.
+  it('le setter de l’app ne fait AUCUN appel disque bloquant, et le rapport arrive sur le disque', async () => {
+    const os = appli()
+    const { tours } = await sousLaBoucle(async () => {
+      os.lastAutoClose = rapport
+      await vi.waitFor(() =>
+        expect(disque.lire(os.chemin, 'utf8')).toContain('rapport-hors-fil · tour 1')
+      )
+    })
+    expect(disque.synchrones).toEqual([])
+    expect(disque.ecritures).toBeGreaterThan(0)
+    expect(tours).toBeGreaterThan(0)
+    expect(disque.maxParTour).toBeLessThanOrEqual(2)
+  })
+
+  it('une rafale de dix rapports ne pose que le dernier, sans dix écritures', async () => {
+    const os = appli()
+    await sousLaBoucle(async () => {
+      for (let i = 0; i < 10; i += 1) os.lastAutoClose = { ...rapport, runId: `rafale ${i}` }
+      await frais.horsFil.attendreFichier()
+    })
+    expect(disque.synchrones).toEqual([])
+    expect(disque.ecritures).toBe(1)
+    expect(loadLastAutoCloseReport(os.chemin)?.runId).toBe('rafale 9')
+  })
+
+  // Jumeau accepté : à l'ARRÊT de l'app (`viderFichiersEnAttente`, dans `before-quit`), le rapport
+  // pas encore posé l'est en bloquant, avant la fin de la fermeture.
+  it('l’arrêt de l’app pose en bloquant le rapport pas encore écrit', () => {
+    const os = appli()
+    os.lastAutoClose = rapport
+    frais.horsFil.viderFichiersEnAttente()
+    expect(loadLastAutoCloseReport(os.chemin)).toEqual(rapport)
   })
 })

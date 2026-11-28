@@ -12,8 +12,10 @@
  *      retour à `appendFileSync` sur ce chemin rallume le gel et échoue ici ;
  *  (b) un disque LENT (10 s, la durée réellement mesurée) ne retarde pas d'un pouce l'émission des
  *      deltas : le fil principal rend la main tout de suite ;
- *  (c) la CLÔTURE d'un tour reste synchrone — sinon une mort du process laisse un tour « inachevé »
- *      que la reprise rejoue à l'infini (tour zombie) ;
+ *  (c) la CLÔTURE d'un tour part elle aussi hors du fil (2026-11-28 : `gels.jsonl`, 25/11 20:03, son
+ *      `appendFileSync` a figé la fenêtre 1,6 s, appelé par `appendTurnEvent` à la clôture). Elle
+ *      reste relisible aussitôt — le tour n'est jamais « inachevé » pour l'inventaire —, et l'ARRÊT de
+ *      l'app (`flushAllTurnJournals`) la pose en bloquant si elle est encore en route ;
  *  (d) pendant qu'une écriture est EN VOL, la relecture rend quand même le tour COMPLET : la
  *      durabilité perçue ne doit rien perdre au passage en asynchrone.
  */
@@ -22,9 +24,54 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+/*
+ * COMPTEUR DES APPELS DISQUE, actif seulement pendant une mesure (modèle :
+ * src/main/store/historique-cli-copie.test.ts). Un appel synchrone est noté par son nom ; tout appel,
+ * synchrone ou non, compte aussi dans le tour de boucle où il part (`depuisLeTour`, remis à zéro par
+ * chaque tour `setImmediate`). Un « async » de façade dont le corps reste synchrone laisse son nom ici.
+ */
+const disque = vi.hoisted(() => ({
+  actif: false,
+  synchrones: [] as string[],
+  asynchrones: 0,
+  depuisLeTour: 0,
+  maxParTour: 0
+}))
+function noterAppel(nom: string | undefined): void {
+  if (!disque.actif) return
+  if (nom) disque.synchrones.push(nom)
+  else disque.asynchrones += 1
+  disque.depuisLeTour += 1
+  disque.maxParTour = Math.max(disque.maxParTour, disque.depuisLeTour)
+}
+
 vi.mock('node:fs', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs')>()
-  return { ...real, default: real, appendFileSync: vi.fn(real.appendFileSync) }
+  const compte =
+    <A extends unknown[], R>(nom: string, f: (...args: A) => R) =>
+    (...args: A): R => {
+      noterAppel(nom)
+      return f(...args)
+    }
+  const comptees = Object.fromEntries(
+    (
+      [
+        'existsSync',
+        'mkdirSync',
+        'readFileSync',
+        'statSync',
+        'openSync',
+        'readSync',
+        'writeFileSync'
+      ] as const
+    ).map((nom) => [nom, compte(nom, real[nom] as (...a: unknown[]) => unknown)])
+  )
+  return {
+    ...real,
+    ...comptees,
+    default: real,
+    appendFileSync: vi.fn(compte('appendFileSync', real.appendFileSync))
+  }
 })
 
 /** Le disque est pilotable : `retard` simule le stall réellement observé. */
@@ -34,7 +81,12 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return {
     ...real,
     default: real,
+    mkdir: (async (...args: Parameters<typeof real.mkdir>) => {
+      noterAppel(undefined)
+      return real.mkdir(...args)
+    }) as typeof real.mkdir,
     appendFile: vi.fn(async (...args: Parameters<typeof real.appendFile>) => {
+      noterAppel(undefined)
       if (retardMs > 0) await new Promise((resolve) => setTimeout(resolve, retardMs))
       return real.appendFile(...args)
     })
@@ -43,8 +95,40 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
 const fs = await import('node:fs')
 const fsp = await import('node:fs/promises')
-const { appendTurnEvent, readTurnJournal, attendreEcrituresJournal, isTurnFinished } =
-  await import('./turn-journal')
+const {
+  appendTurnEvent,
+  readTurnJournal,
+  attendreEcrituresJournal,
+  isTurnFinished,
+  flushAllTurnJournals,
+  listUnfinishedTurns,
+  turnJournalPath
+} = await import('./turn-journal')
+
+/**
+ * Lance `travail` en faisant tourner la boucle d'événements à côté (phase `setImmediate`), le compteur
+ * des appels disque armé. Rend le nombre de tours : zéro tour = le travail n'a jamais rendu la main.
+ */
+async function sousLaBoucle(travail: () => Promise<void>): Promise<{ tours: number }> {
+  let tours = 0
+  let actif = true
+  const tourner = (): void => {
+    if (!actif) return
+    tours += 1
+    disque.depuisLeTour = 0
+    setImmediate(tourner)
+  }
+  Object.assign(disque, { synchrones: [], asynchrones: 0, depuisLeTour: 0, maxParTour: 0 })
+  disque.actif = true
+  setImmediate(tourner)
+  try {
+    await travail()
+  } finally {
+    disque.actif = false
+    actif = false
+  }
+  return { tours }
+}
 
 const FLUSH_EVERY = 64
 
@@ -100,16 +184,45 @@ describe('journal de tour — écriture hors du fil principal', () => {
     }
   })
 
-  it('écrit la CLÔTURE du tour en bloquant (sinon la reprise voit un tour zombie)', () => {
+  // Entrée qui ferait échouer une fausse correction : un tour dont le delta est déjà posé, puis `done`.
+  // L'ancien code pose `done` par `appendFileSync` dans le tour de boucle de l'appel ; une façade
+  // (`Promise.resolve().then(() => appendFileSync(…))`) aussi : l'un et l'autre laissent un nom synchrone.
+  it('pose la CLÔTURE du tour sans aucun appel disque bloquant, en rendant la main à la boucle', async () => {
     appendTurnEvent(root, 'conv-gel', 'tour-2', { kind: 'delta', text: 'a' })
+    await attendreEcrituresJournal() // les clôtures du disque prélues (le delta, lui, attend en tampon)
+
+    const { tours } = await sousLaBoucle(async () => {
+      appendTurnEvent(root, 'conv-gel', 'tour-2', { kind: 'done' })
+      await attendreEcrituresJournal()
+    })
+
+    expect(disque.synchrones).toEqual([])
+    expect(disque.asynchrones).toBeGreaterThan(0)
+    expect(tours).toBeGreaterThan(0)
+    expect(disque.maxParTour).toBeLessThanOrEqual(2)
+    // Relu par le module (le disque seul, rien n'est plus en mémoire) : pas d'échappement à écrire.
+    const surDisque = fs.readFileSync(turnJournalPath(root, 'conv-gel', 'tour-2'), 'utf8')
+    expect(surDisque.indexOf('"kind":"delta"')).toBeGreaterThanOrEqual(0)
+    expect(surDisque.indexOf('"kind":"done"')).toBeGreaterThan(surDisque.indexOf('"kind":"delta"'))
+  })
+
+  it("une clôture EN ROUTE est déjà là pour l'inventaire, et l'arrêt de l'app la pose en bloquant", () => {
+    retardMs = 300
+    appendTurnEvent(root, 'conv-gel', 'tour-4', { kind: 'delta', text: 'a' })
+    appendTurnEvent(root, 'conv-gel', 'tour-4', { kind: 'done' })
+
+    // Le disque cale : la clôture n'y est pas encore, mais le tour n'est jamais « inachevé ».
+    expect(isTurnFinished(readTurnJournal(root, 'conv-gel', 'tour-4'))).toBe(true)
+    expect(listUnfinishedTurns(root).map((tour) => tour.turnId)).not.toContain('tour-4')
     expect(vi.mocked(fs.appendFileSync)).not.toHaveBeenCalled()
 
-    appendTurnEvent(root, 'conv-gel', 'tour-2', { kind: 'done' })
-
+    // Jumeau accepté : l'arrêt de l'app reste SYNCHRONE, la clôture est sur le disque au retour.
+    flushAllTurnJournals()
     expect(vi.mocked(fs.appendFileSync)).toHaveBeenCalledTimes(1)
-    const events = readTurnJournal(root, 'conv-gel', 'tour-2')
-    expect(events.map((e) => e.kind)).toEqual(['delta', 'done'])
-    expect(isTurnFinished(events)).toBe(true)
+    expect(fs.readFileSync(turnJournalPath(root, 'conv-gel', 'tour-4'), 'utf8')).toContain(
+      '"kind":"done"'
+    )
+    retardMs = 0
   })
 
   it('rend le tour COMPLET et DANS L’ORDRE pendant qu’une écriture est en vol', async () => {
