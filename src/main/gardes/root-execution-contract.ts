@@ -412,7 +412,8 @@ function relatifAuDepot(
  * chemin dont même le dossier manque dans la copie vise un autre dépôt (l'ancienne version d'une
  * application qu'on refait, un outil voisin), cité comme preuve. Exiger sa modification refusait
  * un travail juste à chaque passage. Le dossier seul suffit pour garder la cible : un fichier
- * DÉPLACÉ dans un sous-dossier (`cibleDeplacee`) reste ainsi contrôlé.
+ * DÉPLACÉ dans un sous-dossier ou remonté dans le dossier parent (`cibleDeplacee`) reste ainsi
+ * contrôlé tant que son ancien dossier existe.
  */
 function citeeDansLaCopie(
   racine: string,
@@ -464,17 +465,22 @@ function memeChemin(a: string, b: string): boolean {
 }
 
 /**
- * Le fichier modifié est-il la cible nommée, DÉPLACÉE dans un sous-dossier de son ancien dossier ?
+ * Le fichier modifié est-il la cible nommée, DÉPLACÉE dans un sous-dossier de son ancien dossier,
+ * ou REMONTÉE dans le dossier parent de celui-ci ?
  *
  * Une demande écrite avant un rangement de dossiers cite l'ancien chemin (`src/main/x.ts:32`) alors
- * que le fichier vit désormais en `src/main/app/x.ts`. Exiger l'ancien chemin rendait la cible
- * insatisfaisable : seul un faux fichier recréé à l'ancien endroit aurait levé le refus. Le même nom
- * sous l'ancien dossier ne vaut que si l'ancien chemin n'existe PLUS dans la copie qui porte la
- * modification : tant qu'il existe, un homonyme dans un sous-dossier reste un autre fichier.
+ * que le fichier vit désormais en `src/main/app/x.ts`, ou l'inverse : la réparation elle-même sort
+ * `Pont/EcransGeneres/PagesImage.cs` de son dossier vers `Pont/PagesImage.cs`. Exiger l'ancien chemin
+ * rendait la cible insatisfaisable : seul un faux fichier recréé à l'ancien endroit aurait levé le
+ * refus. Le même nom ne vaut que si l'ancien chemin n'existe PLUS dans la copie qui porte la
+ * modification : tant qu'il existe, l'homonyme reste un autre fichier. La remontée s'arrête au
+ * parent direct et jamais à la racine : un nom seul au sommet ne s'ancre à aucun dossier cité.
  */
 // fix-ok: memeChemin ne compare que les fins de chemin ; une demande citant src/main/crash-handlers.ts:32
 // (déplacé en src/main/app/crash-handlers.ts, absent de HEAD) rendait « manquee » sur le fichier réel
-// modifié, mesuré par le test « cible déplacée » rouge avant ce correctif.
+// modifié, mesuré par le test « cible déplacée » rouge avant ce correctif. Même refus à tort, sens
+// inverse, au 29/11/2026 : Pont/EcransGeneres/PagesImage.cs remonté en Pont/PagesImage.cs dans un
+// dépôt de l'utilisateur — test « cible remontée dans son dossier parent » rouge avant ce correctif.
 function cibleDeplacee(
   touche: string,
   cible: string,
@@ -483,17 +489,35 @@ function cibleDeplacee(
   const coupure = cible.lastIndexOf('/')
   if (coupure <= 0) return false
   const dossier = cible.slice(0, coupure + 1)
-  if (!touche.endsWith(cible.slice(coupure))) return false
+  const nom = cible.slice(coupure)
+  if (!touche.endsWith(nom)) return false
+  const racine =
+    racineSousLAncienDossier(touche, dossier) ?? racineDansLeParent(touche, dossier, nom)
+  return racine !== undefined && !existe(`${racine}${cible}`)
+}
+
+/** Racine de la copie quand `touche` vit dans un SOUS-dossier de `dossier` (jamais dans `dossier` même). */
+function racineSousLAncienDossier(touche: string, dossier: string): string | undefined {
   let racine: string
   if (touche.startsWith(dossier)) racine = ''
   else {
     const position = touche.lastIndexOf(`/${dossier}`)
-    if (position < 0) return false
+    if (position < 0) return undefined
     racine = touche.slice(0, position + 1)
   }
   // Au moins un dossier de plus entre l'ancien dossier et le nom : sinon c'est la cible elle-même.
-  if (!touche.slice(racine.length + dossier.length).includes('/')) return false
-  return !existe(`${racine}${cible}`)
+  return touche.slice(racine.length + dossier.length).includes('/') ? racine : undefined
+}
+
+/** Racine de la copie quand `touche` est `<parent de dossier><nom>` ; `nom` commence par « / ». */
+function racineDansLeParent(touche: string, dossier: string, nom: string): string | undefined {
+  const coupure = dossier.lastIndexOf('/', dossier.length - 2)
+  if (coupure <= 0) return undefined
+  const attendu = `${dossier.slice(0, coupure)}${nom}`
+  if (touche === attendu) return ''
+  return touche.endsWith(`/${attendu}`)
+    ? touche.slice(0, touche.length - attendu.length)
+    : undefined
 }
 
 /**
