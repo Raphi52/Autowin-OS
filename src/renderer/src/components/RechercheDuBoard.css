@@ -1,0 +1,164 @@
+/* L'ONGLET RECHERCHE DU BOARD (2026-12-01). Couleurs : jetons du thème seulement, pour qu'il suive
+   les thèmes sombres et clairs. Comme la rivière, il prend la hauteur restante de la vue et seule sa
+   liste défile. La couleur de l'étage reprend le sens de la rivière : à faire, en cours, bloqué, à
+   vérifier, fait. */
+
+.recherche-board {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.recherche-barre {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.recherche-champ {
+  flex: 1 1 320px;
+  max-width: 640px;
+  font-size: 14px;
+}
+.recherche-compte {
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.recherche-aide {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.recherche-liste-cadre {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+}
+.recherche-vide {
+  margin: 14px 2px;
+  color: var(--text-dim);
+}
+.recherche-liste {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recherche-resultat {
+  --recherche-etage: var(--text-dim);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 10px 9px 12px;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid var(--recherche-etage);
+}
+.recherche-resultat[data-etage='a-faire'],
+.recherche-etage[data-etage='a-faire'] {
+  --recherche-etage: var(--gold);
+}
+.recherche-resultat[data-etage='en-cours'],
+.recherche-etage[data-etage='en-cours'] {
+  --recherche-etage: var(--rose);
+}
+.recherche-resultat[data-etage='refuse'],
+.recherche-etage[data-etage='refuse'] {
+  --recherche-etage: var(--err);
+}
+.recherche-resultat[data-etage='sans-preuve'],
+.recherche-etage[data-etage='sans-preuve'] {
+  --recherche-etage: var(--warn);
+}
+.recherche-resultat[data-etage='prouve'],
+.recherche-etage[data-etage='prouve'] {
+  --recherche-etage: var(--ok);
+}
+
+.recherche-resultat-tete {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.recherche-etage {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--recherche-etage) 55%, transparent);
+  border-radius: 3px;
+  color: var(--recherche-etage);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* Le titre et les extraits ouvrent leur fil : des boutons qui se lisent comme du texte. */
+.recherche-titre,
+.recherche-extrait {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.recherche-titre {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.recherche-titre:hover:not(:disabled),
+.recherche-extrait:hover:not(:disabled) {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--gold) 60%, transparent);
+}
+.recherche-titre:disabled,
+.recherche-extrait:disabled {
+  cursor: default;
+}
+.recherche-titre:focus-visible,
+.recherche-extrait:focus-visible {
+  outline: 1px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.recherche-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.recherche-demandes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.recherche-extrait {
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.recherche-autres {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-style: italic;
+}
+
+.recherche-board mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--gold) 32%, transparent);
+  color: var(--text);
+}

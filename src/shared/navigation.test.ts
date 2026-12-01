@@ -29,6 +29,14 @@ describe('registre canonique des destinations Autowin', () => {
     expect(resolveAppLocation(nom)).toEqual(attendu)
   })
 
+  // Sans ces noms, « va sur la recherche du board » retomberait en silence sur le chat.
+  it.each(['recherche du board', 'Recherche board', 'board search'])(
+    '« %s » ouvre l’onglet Recherche du Board',
+    (nom) => {
+      expect(resolveAppLocation(nom)).toEqual({ destination: 'besoins', section: 'recherche' })
+    }
+  )
+
   it.each([
     ['chat', 'chat'],
     ['home', 'accueil'],

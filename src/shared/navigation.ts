@@ -78,8 +78,10 @@ export type WorktreeSection = 'carte' | 'activite' | 'sante'
  * Deux onglets dans le Board (2026-10-31 : « la partie ticket azure faut trouver comment
  * la mettre dans board de manière élégante ») : les post-it des demandes, et les tickets des sources
  * externes que ces demandes rattachent (« + task », `#1234`). Le kanban reste seul dans son onglet.
+ * Troisième (2026-12-01, « un onglet recherche pour pouvoir chercher des demandes sur un sujet ») :
+ * la recherche par mots-clés dans le texte des demandes.
  */
-export type BoardSection = 'demandes' | 'tickets'
+export type BoardSection = 'demandes' | 'tickets' | 'recherche'
 
 export interface AppLocation {
   destination: AppDestination
@@ -182,6 +184,10 @@ const LEGACY_LOCATIONS: Readonly<Record<string, AppLocation>> = {
   ticket: { destination: 'besoins', section: 'tickets' },
   'work items': { destination: 'besoins', section: 'tickets' },
   'work-items': { destination: 'besoins', section: 'tickets' },
+  // L'onglet Recherche du Board. « recherche » seul reste libre : le chat a aussi sa recherche de fils.
+  'recherche du board': { destination: 'besoins', section: 'recherche' },
+  'recherche board': { destination: 'besoins', section: 'recherche' },
+  'board search': { destination: 'besoins', section: 'recherche' },
   agents: { destination: 'agent-studio', section: 'topology' },
   roles: { destination: 'agent-studio', section: 'topology' },
   models: { destination: 'agent-studio', section: 'topology' },

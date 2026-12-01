@@ -46,6 +46,20 @@ export const TEXTES_FR = {
   'vue.sections': 'Sections du Board',
   'vue.onglet.demandes': 'Demandes',
   'vue.onglet.tickets': 'Tickets',
+  'vue.onglet.recherche': 'Recherche',
+  // — L'onglet Recherche (RechercheDuBoard)
+  'recherche.champ': 'Chercher un sujet dans les demandes…',
+  'recherche.aide':
+    'Chaque mot doit figurer dans le post-it : titre, texte des demandes, projet, demandeur ou task. Majuscules et accents ignorés.',
+  'recherche.invite': 'Tapez un ou plusieurs mots pour retrouver les demandes sur ce sujet.',
+  'recherche.aucun': 'Aucune demande ne parle de « {saisie} ».',
+  'recherche.un': '1 post-it trouvé',
+  'recherche.plusieurs': '{n} post-it trouvés',
+  'recherche.plafond': 'les {n} plus récents sont montrés : ajoutez un mot pour affiner',
+  'recherche.autres': '+ {n} autre(s) demande(s) de ce post-it',
+  'recherche.collegue': 'de {nom}',
+  'recherche.ouvrir': 'Ouvrir le fil de cette demande',
+  'recherche.lectureSeule': 'Post-it d’un collègue : il se lit ici, il s’ouvre sur son poste',
   // Le dossier où le Board est recopié
   'vue.dossier': 'Dossier…',
   'vue.dossierAide':
@@ -308,6 +322,19 @@ export const TEXTES_EN: Record<CleBoardEtMaintenance, string> = {
   'vue.sections': 'Board sections',
   'vue.onglet.demandes': 'Requests',
   'vue.onglet.tickets': 'Tickets',
+  'vue.onglet.recherche': 'Search',
+  'recherche.champ': 'Search the requests for a topic…',
+  'recherche.aide':
+    'Every word must appear in the sticky note: title, request text, project, requester or task. Case and accents are ignored.',
+  'recherche.invite': 'Type one or more words to find the requests on that topic.',
+  'recherche.aucun': 'No request mentions “{saisie}”.',
+  'recherche.un': '1 sticky note found',
+  'recherche.plusieurs': '{n} sticky notes found',
+  'recherche.plafond': 'the {n} most recent are shown: add a word to narrow down',
+  'recherche.autres': '+ {n} more request(s) on this sticky note',
+  'recherche.collegue': 'from {nom}',
+  'recherche.ouvrir': 'Open the thread of this request',
+  'recherche.lectureSeule': 'A colleague’s sticky note: read it here, it opens on their computer',
   'vue.dossier': 'Folder…',
   'vue.dossierAide':
     'Choose a folder (a network share, for instance) where the Board is copied at each refresh, one sticky note per thread with its conversation id',
