@@ -1309,8 +1309,11 @@ export class AutowinOS {
     return this.tousLesCoordinateurs().flatMap((coordinateur) => coordinateur.activity())
   }
 
-  /** Les coordinateurs ouverts, tous dépôts confondus (un objet monté sans constructeur n'a que le principal). */
-  private tousLesCoordinateurs(): RunWorktreeCoordinator[] {
+  /**
+   * Les coordinateurs ouverts, tous dépôts confondus (un objet monté sans constructeur n'a que le principal).
+   * Public : le tri des travaux non publiés (`marquer_travail_trie`) cherche le dépôt de chaque travail.
+   */
+  tousLesCoordinateurs(): RunWorktreeCoordinator[] {
     return this.copiesParDepot?.tous() ?? (this.worktrees ? [this.worktrees] : [])
   }
 

@@ -10,6 +10,28 @@ import { porteDesPiecesJointes, referencesDesPiecesJointes } from '../store/piec
 import { questionPoseeDuMessage } from '../chat/question-posee'
 import { LOT_SUPPRESSION_MAX } from '../store/conversations'
 
+type GestionnaireDeTravaux = NonNullable<AppCommandBus['os']['worktrees']>
+
+/**
+ * Les gestionnaires de copies de TOUS les dépôts ouverts, celui du dossier principal en tête.
+ *
+ * Un travail non publié vit dans le dépôt de SON run. Le bouton « Traiter » les liste tous dépôts
+ * confondus (`getWorktreeActivity`) ; le marquage ne demandait qu'au dossier principal et répondait
+ * « Aucun travail trouvable » pour les autres (mesuré le 2026-11-21, conv-2109).
+ */
+function gestionnairesDesTravaux(bus: AppCommandBus): GestionnaireDeTravaux[] {
+  const tous = [bus.os.worktrees, ...(bus.os.tousLesCoordinateurs?.() ?? [])]
+  return [...new Set(tous.filter((g): g is GestionnaireDeTravaux => Boolean(g?.marquerTravailTrie)))]
+}
+
+/** Marque le travail dans le premier dépôt qui le porte ; rend ce gestionnaire, ou `undefined`. */
+function marquerDansSonDepot(
+  gestionnaires: GestionnaireDeTravaux[],
+  agentId: string
+): GestionnaireDeTravaux | undefined {
+  return gestionnaires.find((g) => g.marquerTravailTrie(agentId))
+}
+
 /** Cas de `AppCommandBus.run` : fils de conversation et tri des travaux. Corps déplacé tel quel depuis commands.ts (lot 2). */
 export async function executerConversations(
   bus: AppCommandBus,
@@ -343,23 +365,23 @@ export async function executerConversations(
     case 'marquer_travail_trie': {
       const agentId = s('agentId').trim()
       if (!agentId) throw new Error('`agentId` est requis.')
-      const worktrees = bus.os.worktrees
-      if (!worktrees?.marquerTravailTrie) {
+      const gestionnaires = gestionnairesDesTravaux(bus)
+      if (!gestionnaires.length) {
         throw new Error('Le recensement des travaux non publiés est indisponible.')
       }
       if (booleenEnvoye(a.oublier, 'oublier')) {
-        const oublie = worktrees.oublierTravailTrie?.(agentId) === true
+        const oublie = gestionnaires.some((g) => g.oublierTravailTrie?.(agentId) === true)
         return { agentId, trie: false, oublie }
       }
-      const marque = worktrees.marquerTravailTrie(agentId)
-      if (!marque) {
+      const depot = marquerDansSonDepot(gestionnaires, agentId)
+      if (!depot) {
         // Un identifiant qu'aucune branche, aucun sauvetage et aucun bureau ne porte : le dire,
         // plutot que de rendre un acquittement qui ne protege rien.
         throw new Error(
           `Aucun travail trouvable sous « ${agentId} » : rien n’a été marqué. Vérifie l’identifiant dans get_state.travauxNonPublies.`
         )
       }
-      return { agentId, trie: true, sha: worktrees.shaTravailTrie?.(agentId) }
+      return { agentId, trie: true, sha: depot.shaTravailTrie?.(agentId) }
     }
     case 'confirmer_verdict_juge': {
       const runId = String(a.runId ?? '').trim()
@@ -377,8 +399,8 @@ export async function executerConversations(
       // Plafond aligne sur `remove_conversations` : refuse AVANT d'ecrire quoi que ce soit.
       if (brut.length > 200)
         throw new Error(`marquer_travaux_tries : ${brut.length} ids demandés, 200 au maximum.`)
-      const worktrees = bus.os.worktrees
-      if (!worktrees?.marquerTravailTrie) {
+      const gestionnaires = gestionnairesDesTravaux(bus)
+      if (!gestionnaires.length) {
         throw new Error('Le recensement des travaux non publiés est indisponible.')
       }
       const demandes = [...new Set(brut.map((v) => String(v).trim()).filter(Boolean))]
@@ -388,9 +410,10 @@ export async function executerConversations(
       for (const agentId of demandes) {
         // On AGREGE au lieu de lever : un identifiant perime ne doit pas annuler le tri des
         // autres, sinon le lot est plus fragile que les appels un par un qu'il remplace.
-        if (worktrees.marquerTravailTrie(agentId)) {
+        const depot = marquerDansSonDepot(gestionnaires, agentId)
+        if (depot) {
           marques.push(agentId)
-          const sha = worktrees.shaTravailTrie?.(agentId)
+          const sha = depot.shaTravailTrie?.(agentId)
           if (sha) shas[agentId] = sha
         } else {
           introuvables.push(agentId)

@@ -94,6 +94,46 @@ describe('marquer_travaux_tries', () => {
     expect(entree?.description).toContain('NE SUPPRIME RIEN')
   })
 
+  /*
+   * UN TRAVAIL VIT DANS LE DÉPÔT DE SON RUN. Mesuré le 2026-11-21 (conv-2109) : deux travaux d'un
+   * autre dépôt que le dossier principal, listés par « Traiter » (qui lit TOUS les dépôts), ne se
+   * marquaient pas — « Aucun travail trouvable » — parce que la commande ne demandait qu'au
+   * gestionnaire du dossier principal.
+   */
+  const busDeuxDepots = () => {
+    const marquesAilleurs: string[] = []
+    const principal = { marquerTravailTrie: () => false, shaTravailTrie: () => undefined }
+    const autreDepot = {
+      marquerTravailTrie: (id: string) => {
+        if (id !== 'agent-ailleurs') return false
+        marquesAilleurs.push(id)
+        return true
+      },
+      shaTravailTrie: (id: string) => (id === 'agent-ailleurs' ? 'sha-ailleurs' : undefined),
+      oublierTravailTrie: (id: string) => id === 'agent-ailleurs'
+    }
+    const os = { worktrees: principal, tousLesCoordinateurs: () => [principal, autreDepot] } as never
+    return { bus: new AppCommandBus(os, () => {}), marquesAilleurs }
+  }
+
+  it('marque un travail d un AUTRE dépôt que le dossier principal, au singulier comme en lot', async () => {
+    const { bus, marquesAilleurs } = busDeuxDepots()
+
+    expect(await bus.exec('marquer_travail_trie', { agentId: 'agent-ailleurs' })).toMatchObject({
+      ok: true,
+      data: { agentId: 'agent-ailleurs', trie: true, sha: 'sha-ailleurs' }
+    })
+    expect(await bus.exec('marquer_travaux_tries', { ids: ['agent-ailleurs', 'disparu'] })).toMatchObject({
+      ok: true,
+      data: { marques: ['agent-ailleurs'], introuvables: ['disparu'], shas: { 'agent-ailleurs': 'sha-ailleurs' } }
+    })
+    expect(marquesAilleurs).toEqual(['agent-ailleurs', 'agent-ailleurs'])
+    expect(await bus.exec('marquer_travail_trie', { agentId: 'agent-ailleurs', oublier: true })).toMatchObject({
+      ok: true,
+      data: { oublie: true }
+    })
+  })
+
   it('laisse la commande au singulier LEVER sur un identifiant inconnu', async () => {
     const { bus } = busAvec(['agent-a'])
 
