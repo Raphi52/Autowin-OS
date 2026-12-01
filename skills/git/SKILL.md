@@ -169,8 +169,10 @@ d'Autowin refuse toute création à la racine d'un disque, donc `../<dépôt>-gi
 posé en `D:\<dépôt>` (refusé en conv-2052). Si les tests en ont besoin, une jonction vers
 `node_modules`, créée par PowerShell (`New-Item -ItemType Junction -Path <copie>\node_modules -Target
 <dépôt>\node_modules`) : `cmd //c mklink /J` depuis Git Bash échoue sur la conversion des chemins.
-Elle se retire par `cmd /c rmdir <copie>\node_modules`, qui n'ôte que le lien ; jamais `rm -rf`, qui
-viderait le vrai `node_modules`. Y poser les fichiers, **un commit par origine** (fil ou
+Elle se retire aussi par PowerShell (`(Get-Item <copie>\node_modules).Delete()`), qui n'ôte que le
+lien : `cmd //c rmdir` depuis Git Bash échoue sur la conversion des chemins (« syntaxe incorrecte »,
+conv-2261), et `git worktree remove` laisse alors le lien et le dossier derrière lui. Jamais `rm -rf`,
+qui viderait le vrai `node_modules`. Y poser les fichiers, **un commit par origine** (fil ou
 sujet), au format de messages que le dépôt déclare (`AGENTS.md`, `CONTRIBUTING`, historique récent).
 
 **Vérifier dans cette copie** : tests des fichiers touchés, typage s'il existe, contrôles déclarés par
