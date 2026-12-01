@@ -325,7 +325,8 @@ export class WorktreeManager {
     const agents = this.listAgentIds().map((agentId) => {
       let context: WorktreeRunContext | undefined
       try {
-        context = this.describe(agentId)
+        // La copie existe déjà : sa base est son point de départ, pas la pointe du jour.
+        context = this.decrireCopieExistante(agentId)
       } catch {
         context = undefined
       }
@@ -788,6 +789,7 @@ export class WorktreeManager {
   declare etatDesDependances: OmitThisParameter<typeof cycle.etatDesDependances>
   declare describe: OmitThisParameter<typeof cycle.describe>
   declare describeForLaunch: OmitThisParameter<typeof cycle.describeForLaunch>
+  declare decrireCopieExistante: OmitThisParameter<typeof cycle.decrireCopieExistante>
   declare validateRecoveryContext: OmitThisParameter<typeof cycle.validateRecoveryContext>
   declare baseDirtyFiles: OmitThisParameter<typeof cycle.baseDirtyFiles>
   declare baseDirtyFilesAsync: OmitThisParameter<typeof cycle.baseDirtyFilesAsync>

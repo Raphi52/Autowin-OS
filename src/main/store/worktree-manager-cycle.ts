@@ -469,6 +469,37 @@ export function describe(this: WorktreeManager, agentId: string): WorktreeRunCon
 }
 
 /**
+ * Le contexte d'une copie DÉJÀ sur disque, retrouvée sans manifeste : sa base est le commit de la
+ * branche de base d'où elle est partie, pas la pointe du jour.
+ *
+ * `describe` lit la pointe de la branche : juste au lancement, où la copie va naître de cette pointe,
+ * faux pour une copie née avant. Mesuré le 2026-12-01 (conv-2261) : deux copies parties le 27/11 et
+ * le 28/11, retrouvées au redémarrage du 01/12, ont reçu pour base le main de 17:42 ; le contrôle
+ * d'ascendance les a refusées pour de bon (« ne descend pas du SHA de départ autorisé ») et la liste
+ * des travaux non publiés a affiché cette fausse base.
+ *
+ * Le point de départ se lit sur la copie elle-même : l'ancêtre commun de sa tête et de la branche de
+ * base. Son journal de HEAD ne suffit pas : une copie recréée depuis sa branche de secours commence
+ * son journal au commit de l'agent. Sans ancêtre commun (histoire étrangère, copie illisible), on
+ * garde la pointe de la branche : la copie n'en descend pas, et le refus d'ascendance reste mérité.
+ */
+export function decrireCopieExistante(this: WorktreeManager, agentId: string): WorktreeRunContext {
+  const contexte = this.describe(agentId)
+  // Une coquille sans `.git` ferait remonter git au dépôt PARENT de la racine des copies.
+  if (!existsSync(join(contexte.worktreePath, '.git'))) return contexte
+  const tete = this.tryGitFn(contexte.worktreePath, ['rev-parse', '--verify', 'HEAD'])
+  if (tete.code !== 0) return contexte
+  const depart = this.tryGitFn(this.baseRepo, [
+    'merge-base',
+    `refs/heads/${contexte.baseBranch}`,
+    tete.stdout.trim()
+  ])
+  const sha = depart.stdout.trim()
+  if (depart.code !== 0 || !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i.test(sha)) return contexte
+  return { ...contexte, baseSha: sha }
+}
+
+/**
  * Prépare le snapshot d'un NOUVEAU job : fetch distant sans toucher au workspace, puis choisit la
  * révision la plus fraîche tant que local et origin/main|master restent linéaires. Une divergence
  * ne bloque plus le lancement (décision user 14/08 : Autowin auto-gère, il ne bloque pas) : le job
