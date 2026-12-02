@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentPilot } from './agent-pilot'
+import { projetDuDossier } from './lectures-du-tour'
 import { configureAutowinAppDataBase } from '../app/app-data'
 import {
   AVIS_DEUX_LECTURES,
@@ -46,7 +47,9 @@ const LECTURES_767 = reponse([LECTURE_ARENA_767, 52], [LECTURE_CODE_767, 48])
 
 function banc(
   reponseDuLecteur: string | Error | (() => Promise<string>) | undefined,
-  reponsesDuModele: string[] = ['Réponse du modèle.']
+  reponsesDuModele: string[] = ['Réponse du modèle.'],
+  /** Le dossier de travail du fil (`executionWorkspace`) ; absent, comme avant : aucun. */
+  dossierDuFil?: string
 ) {
   const evenements: PilotEvent[] = []
   const appelsModele: Message[][] = []
@@ -101,7 +104,7 @@ function banc(
     bus as any,
     undefined,
     undefined,
-    undefined,
+    dossierDuFil === undefined ? undefined : () => dossierDuFil,
     false,
     reponseDuLecteur === undefined ? undefined : lecteur
   )
@@ -160,6 +163,48 @@ afterEach(() => {
   oublierCompteRenduNonVu(CONV)
   configureAutowinAppDataBase(undefined)
   if (racine) rmSync(racine, { recursive: true, force: true })
+})
+
+describe('rejeu de conv-2299 : le petit modèle lit la demande dans le projet du fil, pas dans Autowin', () => {
+  /*
+   * « il me faut un max d'autocomplete », fil rangé sur D:\SaisieAudienceWeb : la ligne annoncée a
+   * été « … la zone de saisie des conversations d'Autowin », l'utilisateur a coupé le tour (« pas dans
+   * autowin dans saisie d'audience web j'ai mis ça en CWD »). La charge ne portait aucun dossier.
+   */
+  const LECTURE = reponse(['Ajouter un maximum d’autocomplétion dans les champs de SaisieAudienceWeb', 100])
+
+  it('la charge du petit modèle nomme le projet du dossier de travail', async () => {
+    const dossier = mkdtempSync(join(tmpdir(), 'SaisieAudienceWeb-'))
+    try {
+      const b = banc(LECTURE, ['Réponse du modèle.'], dossier)
+      await b.jouer([{ role: 'user', content: "il me faut un max d'autocomplete" }])
+      const charge = String(b.lecteur.mock.calls[0][1])
+      expect(charge).toContain(`Projet de la conversation (son dossier de travail) : « ${dossier.split(/[\\/]/u).at(-1)} »`)
+      expect(charge.indexOf('Projet de la conversation')).toBeLessThan(charge.indexOf("il me faut un max d'autocomplete"))
+    } finally {
+      rmSync(dossier, { recursive: true, force: true })
+    }
+  })
+
+  it('sans dossier de travail, la charge reste celle d’avant (contrôle négatif)', async () => {
+    const b = banc(LECTURE)
+    await b.jouer([{ role: 'user', content: "il me faut un max d'autocomplete" }])
+    expect(String(b.lecteur.mock.calls[0][1])).not.toContain('Projet de la conversation')
+  })
+
+  it('la copie de travail du fil se nomme par son dépôt, pas par son dossier de copie', () => {
+    const copie = 'D:/AutoWinOS/.autowin-data/autowin-os/copies-de-taches/conv-2299'
+    expect(projetDuDossier(copie, () => 'D:/SaisieAudienceWeb')).toEqual({
+      nom: 'SaisieAudienceWeb',
+      dossier: 'D:/SaisieAudienceWeb'
+    })
+    expect(projetDuDossier('D:/Hors-depot/', () => undefined)).toEqual({
+      nom: 'Hors-depot',
+      dossier: 'D:/Hors-depot/'
+    })
+    expect(projetDuDossier('  ')).toBeUndefined()
+    expect(projetDuDossier(undefined)).toBeUndefined()
+  })
 })
 
 describe('rejeu de conv-767 : le /scout ambigu ne part pas, une question le remplace', () => {

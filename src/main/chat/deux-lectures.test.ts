@@ -613,3 +613,22 @@ describe('un avis de l’app n’est pas la réponse de l’agent (conv-1641)', 
     expect(contenusDesAvisDeLApp([{ role: 'assistant', content: '  ' }]).size).toBe(0)
   })
 })
+
+describe('le projet de la conversation (kaizen conv-2299)', () => {
+  const PROJET = { nom: 'SaisieAudienceWeb', dossier: 'D:\\SaisieAudienceWeb' }
+
+  it('la charge nomme le projet en tête et dit qu’une demande sans autre cible le vise', () => {
+    const charge = chargeDeuxLectures("il me faut un max d'autocomplete", undefined, {}, [], 0, PROJET)
+    expect(charge.startsWith('Projet de la conversation (son dossier de travail) : « SaisieAudienceWeb » (D:\\SaisieAudienceWeb).')).toBe(true)
+    expect(charge).toContain("Une demande qui ne nomme pas d'autre cible porte sur CE projet.")
+  })
+
+  it('sans projet, la charge ne parle d’aucun projet', () => {
+    expect(chargeDeuxLectures("il me faut un max d'autocomplete")).not.toContain('Projet de la conversation')
+  })
+
+  it('la consigne ne place plus l’agent DANS Autowin : elle renvoie au projet de la charge', () => {
+    expect(CONSIGNE_DEUX_LECTURES).not.toContain('travaille DANS Autowin OS')
+    expect(CONSIGNE_DEUX_LECTURES).toContain('le PROJET de la conversation, que la charge nomme')
+  })
+})

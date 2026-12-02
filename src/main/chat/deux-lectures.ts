@@ -153,10 +153,20 @@ export function extraitDuContexte(contexte: string): string {
 const PLAFOND_DEMANDES_RESTEES = 6
 const PLAFOND_DEMANDE_RESTEE = 400
 
+/** Le projet d'une conversation : le dépôt de son dossier de travail, nommé comme l'utilisateur le voit. */
+export type ProjetDuFil = { nom: string; dossier: string }
+
 /**
- * La charge envoyée au petit modèle : ce que font les commandes citées, l'extrait de contexte s'il
- * existe, les messages restés sans réponse (`demandesResteesSansReponse`), les images jointes, puis
- * la demande.
+ * La charge envoyée au petit modèle : le projet de la conversation, ce que font les commandes
+ * citées, l'extrait de contexte s'il existe, les messages restés sans réponse
+ * (`demandesResteesSansReponse`), les images jointes, puis la demande.
+ *
+ * LE PROJET D'ABORD (kaizen conv-2299, 2026-12-02). « il me faut un max d'autocomplete », dans un fil
+ * dont le dossier de travail était D:\SaisieAudienceWeb, a été annoncé « Ajouter un maximum
+ * d'autocomplétion dans la zone de saisie des conversations d'Autowin (commandes, numéros de conv,
+ * fichiers…) ». L'utilisateur a coupé le tour : « pas dans autowin dans saisie d'audience web j'ai
+ * mis ça en CWD ». Cause : la charge ne portait AUCUN dossier, et la consigne (`VOCABULAIRE_AUTOWIN`)
+ * disait « l'agent travaille DANS Autowin OS » ; une demande sans objet nommé retombait sur Autowin.
  */
 export function chargeDeuxLectures(
   demande: string,
@@ -164,7 +174,9 @@ export function chargeDeuxLectures(
   descriptionsDesCommandes: Readonly<Record<string, string>> = {},
   demandesRestees: readonly string[] = [],
   /** Le nombre d'images jointes à la demande, remises au modèle à côté de cette charge. */
-  imagesJointes = 0
+  imagesJointes = 0,
+  /** Le projet de la conversation (`projetDuDossier`) ; absent hors de tout dossier de travail. */
+  projet?: ProjetDuFil
 ): string {
   const contexte = (dernierMessageAgent ?? '').replace(/\s+/gu, ' ').trim()
   const commandes = commandesNommees(demande)
@@ -179,6 +191,9 @@ export function chargeDeuxLectures(
     .slice(-PLAFOND_DEMANDES_RESTEES)
     .map((texte) => `- ${texte}`)
   return [
+    projet
+      ? `Projet de la conversation (son dossier de travail) : « ${projet.nom} » (${projet.dossier}). Une demande qui ne nomme pas d'autre cible porte sur CE projet.\n`
+      : '',
     commandes.length ? `Ce que font les commandes citées :\n${commandes.join('\n')}\n` : '',
     contexte
       ? `Dernier message de l'agent (extrait, pour le contexte) :\n${extraitDuContexte(contexte)}\n`

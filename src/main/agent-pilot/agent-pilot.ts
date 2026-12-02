@@ -46,7 +46,7 @@ import {
 // Préparation du tour sortie de chat() (lot 2).
 import { commandesDuTour } from './commandes-du-tour'
 import { emetteurDuTour } from './emission-du-tour'
-import { lecturesDuTour } from './lectures-du-tour'
+import { lecturesDuTour, projetDuDossier } from './lectures-du-tour'
 import { messageDuTour } from './message-du-tour'
 import { piecesJointesDuFil } from './pieces-jointes-du-fil'
 import { jouerLaRouteSansModele, type RepriseApresArret } from './route-directe'
@@ -391,6 +391,9 @@ export class AgentPilot {
       latestUserMessage,
       history,
       conversationId,
+      // Le projet du fil : sans lui, « un max d'autocomplete » rangé sur SaisieAudienceWeb était
+      // annoncé sur Autowin (kaizen conv-2299, `chargeDeuxLectures`).
+      projet: projetDuDossier(this.executionWorkspace(conversationId)),
       emit,
       execCommand,
       tourEstClos
