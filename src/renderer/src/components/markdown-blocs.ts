@@ -15,6 +15,7 @@ import {
 } from '../../../shared/scene-3d'
 import { estFormeDonnees, lireBlocDonnees, type BlocDonnees } from '../../../shared/blocs-donnees'
 import { FORME_FILS, lireBlocFils, type TacheDeFil } from '../../../shared/lancer-en-fils'
+import { FORME_PAGE_REACT } from '../../../shared/ui-generative'
 
 export type MarkdownBlock = {
   kind:
@@ -27,7 +28,10 @@ export type MarkdownBlock = {
     | 'scene-3d'
     | 'donnees'
     | 'fils'
+    | 'page-react'
   content: string
+  /** Bloc `page-react` seulement : la fence est close, la page est entière. */
+  fin?: boolean
   /** Bloc `donnees` seulement : la source deja LUE. Le decoupage est cache par contenu. */
   donnees?: BlocDonnees
   /** Bloc `fils` seulement : les taches deja LUES de la proposition « Lancer en N fils ». */
@@ -232,6 +236,22 @@ function decouper(text: string): { blocs: MarkdownBlock[]; sur: number; blocsSur
       cursor = span.end
       sur = span.end
       blocsSurs = blocks.length
+      continue
+    }
+    // Page React (BlocPageReact.tsx) : rendue PENDANT qu'elle s'écrit — c'est son but. La page
+    // isolée n'affiche que les sections complètes (compiler-jsx.mjs), jamais du code à moitié écrit.
+    if (
+      span.language === FORME_PAGE_REACT &&
+      span.content.trim().length > 0 &&
+      span.content.length <= MAX_PAGE_INTERACTIVE_CHARS &&
+      !authoritativeOrchestrationClosureSpan(span.content)
+    ) {
+      blocks.push({ kind: 'page-react', content: span.content, fin: ferme })
+      cursor = span.end
+      if (ferme) {
+        sur = span.end
+        blocsSurs = blocks.length
+      }
       continue
     }
     blocks.push({

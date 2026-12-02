@@ -2,7 +2,7 @@ import { VueMesuree } from './VueMesuree'
 import { ChatComposer, type ChatComposerHandle } from './ChatComposer'
 import { CadrageHypotheses } from './CadrageHypotheses'
 import { ModelQuotaIndicator } from './ModelQuotaIndicator'
-import { texteFil, IconeInfini, type ModeleDuFil } from './chat-view-outils'
+import { texteFil, IconeInfini, IconePageReact, type ModeleDuFil } from './chat-view-outils'
 import { BoutonQuestionACote } from './QuestionACote'
 import type { ChatAttachment, SendOptions } from './chat-view-types'
 import type { OrchestratorAccounts } from './OrchestratorModelSelector'
@@ -22,6 +22,8 @@ export function SaisieDuFil({
   autoConvs,
   autoNouveauFil,
   basculerModeAuto,
+  pageReact,
+  basculerPageReact,
   bindingEffectif,
   busy,
   cadrageReplie,
@@ -62,6 +64,9 @@ export function SaisieDuFil({
   autoConvs: Set<string>
   autoNouveauFil: boolean
   basculerModeAuto: () => void
+  /** Interrupteur « page React » : le fil ouvert répond en page (`chat-view-page-react.ts`). */
+  pageReact: boolean
+  basculerPageReact: () => void
   bindingEffectif: ModeleDuFil | null
   busy: boolean
   cadrageReplie: Record<string, string>
@@ -185,6 +190,26 @@ export function SaisieDuFil({
             >
               {/* Rond du mode auto, signe INFINI : « ça continue sans moi ». */}
               <IconeInfini />
+            </button>
+            {/* RÉPONSE EN PAGE REACT : le fil répond par une page, affichée pendant qu'elle s'écrit,
+                dont les liens font écrire la page suivante. Il reprend la classe du rond ∞ voisin
+                (`composer-auto`), que chaque thème habille : même rond, même doré allumé. */}
+            <button
+              type="button"
+              className={`btn composer-auto composer-page-react${pageReact ? ' actif' : ''}`}
+              data-testid="composer-page-react"
+              aria-pressed={pageReact}
+              aria-label={
+                pageReact ? texteFil('saisie.pageReact.eteindre') : texteFil('saisie.pageReact')
+              }
+              title={
+                pageReact
+                  ? texteFil('saisie.pageReact.eteindre')
+                  : texteFil('saisie.pageReact.titre')
+              }
+              onClick={() => basculerPageReact()}
+            >
+              <IconePageReact />
             </button>
             {/* `btn` comme ∞ et le micro voisins : même fond, même survol, même état
                       désactivé. Sans elle, le trombone gardait un style à part (survol vert,

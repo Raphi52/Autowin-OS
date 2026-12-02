@@ -2,11 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { APP_DESTINATIONS, normalizeDestination, resolveAppLocation } from './navigation'
 
 describe('registre canonique des destinations Autowin', () => {
-  it('expose les onze domaines produit, Accueil en tete', () => {
+  it('expose les dix domaines produit, Accueil en tete', () => {
     expect(APP_DESTINATIONS.map(({ id }) => id)).toEqual([
       'accueil',
       'chat',
-      'ui-generative',
       'agent-studio',
       'knowledge',
       'observatory',

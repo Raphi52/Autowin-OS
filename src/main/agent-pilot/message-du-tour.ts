@@ -27,7 +27,6 @@ import type { LectureRetenue } from './lectures-du-tour'
 import { blocRelanceSansCible } from './relance-sans-cible'
 import type { EtatPousseParFil } from './persistance-entre-tours'
 import { CONSIGNE_UI_GENERATIVE } from '../consignes/consigne-ui-generative'
-import { VUE_UI_GENERATIVE } from '../../shared/ui-generative'
 
 export type MessageDuTour = {
   /** /draft en cours : le choix passe par les boutons du bloc, jamais par `ask`. */
@@ -47,8 +46,8 @@ export type MessageDuTour = {
    */
   etatRecuParLeModele: () => void
   /**
-   * Fil de la vue « UI générative » : sa réponse est une page React affichée PENDANT qu'elle
-   * s'écrit, l'envoi demande donc le texte en direct (`SendOptions.texteEnDirect`).
+   * Fil en page React (interrupteur de la saisie du chat) : sa réponse est une page affichée
+   * PENDANT qu'elle s'écrit, l'envoi demande donc le texte en direct (`SendOptions.texteEnDirect`).
    */
   pageEnDirect: boolean
 }
@@ -63,7 +62,7 @@ export function messageDuTour(entree: {
   tourCoupePourCeMessage: boolean | undefined
   /** La lecture annoncée AVANT cet appel, remise au modèle. */
   lectureRetenue: LectureRetenue | undefined
-  bus: Pick<AppCommandBus, 'rappelPourDemande' | 'messagesDesFilsPourTour' | 'vueDuFil'>
+  bus: Pick<AppCommandBus, 'rappelPourDemande' | 'messagesDesFilsPourTour' | 'pageReactDuFil'>
   growDejaEnvoye: Set<string>
   /** Sessions qui portent déjà les règles de travail visuel entières (absent : aucune). */
   visuelDejaEnvoye?: Set<string>
@@ -251,12 +250,12 @@ export function messageDuTour(entree: {
   // « go », « ok » : la suite désignée est jointe par le code (relance-sans-cible.ts).
   const relanceSansCible = blocRelanceSansCible(history)
   if (relanceSansCible) blocsDuTour.push({ name: 'relanceSansCible', text: relanceSansCible })
-  // Fil de la vue « UI générative » : la consigne de la page part à CHAQUE tour, car chaque tour
-  // écrit une page. Dépendance optionnelle, comme le rappel : les bus factices ne l'ont pas.
+  // Fil en page React : la consigne de la page part à CHAQUE tour, car chaque tour écrit une page.
+  // Dépendance optionnelle, comme le rappel : les bus factices ne l'ont pas.
   const pageEnDirect =
-    typeof bus.vueDuFil === 'function' &&
+    typeof bus.pageReactDuFil === 'function' &&
     conversationId !== undefined &&
-    bus.vueDuFil(conversationId) === VUE_UI_GENERATIVE
+    bus.pageReactDuFil(conversationId)
   if (pageEnDirect) blocsDuTour.push({ name: 'uiGenerative', text: CONSIGNE_UI_GENERATIVE })
   // La référence du prochain tour de CETTE conversation n'avance qu'une fois l'envoi accepté.
   let baseAvancee = false

@@ -970,6 +970,18 @@ const LigneDuFil = memo(
           )}
           {/* Tour sans réponse écrite (orchestration seule) : le verdict reste le dernier point. */}
           {reponse ? null : juges}
+          {/* Page React qui s'écrit (fil en page React) : montrée avant que la réponse arrive en
+              bloc entier, qui la remplace. Tour fini : plus rien ici. */}
+          {!message.done && message.apercu
+            ? noeud(
+                'apercu',
+                'reponse',
+                undefined,
+                <div className="msg-body" dir="auto" data-testid="msg-apercu">
+                  <Markdown text={message.apercu} />
+                </div>
+              )
+            : null}
         </div>
         {/* Statuts terminaux MUETS : un tour annulé, interrompu ou EN ÉCHEC ne poussait aucune
             action — la bulle restait une impasse. `failed` rejoint le bloc : sans lui, un tour

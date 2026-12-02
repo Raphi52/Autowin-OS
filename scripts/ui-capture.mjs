@@ -167,8 +167,6 @@ export const VUES_CONNUES = [
   'worktree',
   // Carte des besoins (conv-1089) — `ui-capture.vues.test.mjs` garde cette liste égale au catalogue.
   'besoins',
-  // UI générative : chaque page est écrite par un modèle à la demande.
-  'ui-generative',
   'settings'
 ]
 

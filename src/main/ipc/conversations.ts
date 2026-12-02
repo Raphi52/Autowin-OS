@@ -42,7 +42,6 @@ import type { ActiveChatTurns } from '../chat/active-chat-turns'
 import { arreterLesTravauxDuFil } from '../gardes/arret-avant-suppression'
 import type { TraceStore } from '../activity/trace-store'
 import type { AppEvent } from '../commands/commands'
-import { VUE_UI_GENERATIVE, type VueDeConversation } from '../../shared/ui-generative'
 
 /** Ce que les canaux de conversations prenaient dans `index.ts` — désormais passé explicitement. */
 export type ConversationsIpcDeps = {
@@ -172,8 +171,6 @@ export function registerConversationsIpc({
          * sa copie séparée. Un rangement après coup pouvait échouer sans être lu.
          */
         projectPath?: string
-        /** La vue qui possède le fil : `ui-generative` seulement ; absente, un fil du chat. */
-        vue?: VueDeConversation
       }
     ) => {
       assertTrustedRendererSender(event, 'Conversation create')
@@ -197,15 +194,10 @@ export function registerConversationsIpc({
       // fix-ok: cause mesurée (rejeu du 2026-10-21) — create passait un non-chemin au store, qui l'ignore sans rien dire, et fork n'avait pas d'options. Entrées qui font rougir une version fausse (conversations.dossier-branche.test.ts) : projectPath « Factures » ou « retours/relatif » sans ce refus (2 rouges), dossier ignoré par fork (3 rouges).
       if (projectPath !== undefined && !estCheminDeDossier(projectPath))
         throw new Error(`IPC projectPath: chemin absolu attendu (${projectPath})`)
-      // Une vue inconnue est refusée, jamais ignorée : le fil tomberait dans le chat sans le dire.
-      const vue = (p as { vue?: unknown } | undefined)?.vue
-      if (vue !== undefined && vue !== VUE_UI_GENERATIVE)
-        throw new Error(`IPC vue: vue inconnue (${String(vue)})`)
       const conversation = os.conversations.create({
         title,
         provider,
-        ...(projectPath ? { projectPath } : {}),
-        ...(vue ? { vue } : {})
+        ...(projectPath ? { projectPath } : {})
       })
       broadcast({ type: 'refresh', scope: 'conversations' })
       return conversation
@@ -273,6 +265,18 @@ export function registerConversationsIpc({
     const updated = os.conversations.marquerPrive(id, rawOn === true)
     if (updated) broadcast({ type: 'refresh', scope: 'conversations' })
     return updated?.prive === true
+  })
+  /**
+   * Réponses en page React pour CE fil (interrupteur de la saisie du chat). Rend l'état retenu ;
+   * seul `true` allume, toute autre valeur éteint. Le rafraîchissement relit les résumés, qui portent
+   * le champ jusqu'à la saisie.
+   */
+  ipcMain.handle('os:conversations:setUiGenerative', (event, rawId: string, rawOn: unknown) => {
+    assertTrustedRendererSender(event, 'Conversations')
+    const id = guardString(rawId, 'id')
+    const updated = os.conversations.marquerUiGenerative(id, rawOn === true)
+    if (updated) broadcast({ type: 'refresh', scope: 'conversations' })
+    return updated?.uiGenerative === true
   })
   /**
    * Choisir le compte Claude d'UNE conversation. Rend l'id retenu, ou null si aucun choix propre

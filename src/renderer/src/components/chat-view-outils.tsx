@@ -219,6 +219,18 @@ export function IconeInfini(): React.JSX.Element {
   )
 }
 
+/** Interrupteur « page React » : une page mise en page (en-tête, deux blocs), au trait comme ∞. */
+export function IconePageReact(): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+        <rect x="3.5" y="4" width="17" height="16" rx="2.5" />
+        <path d="M3.5 9h17M9.5 9v11" />
+      </g>
+    </svg>
+  )
+}
+
 /**
  * SURLIGNE dans un libelle les portions qui correspondent au terme cherche.
  *

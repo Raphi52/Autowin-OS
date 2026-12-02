@@ -1,6 +1,6 @@
 /*
  * COMPILATEUR JSX DE LA PAGE REACT ISOLÉE (`page-react.html`) — le code React qu'un modèle écrit
- * pour la vue « UI générative » devient du JavaScript que la page exécute, PENDANT qu'il s'écrit.
+ * pour un bloc ```page-react du fil devient du JavaScript que la page exécute, PENDANT qu'il s'écrit.
  *
  * Pourquoi ici et pas dans l'app : la page est isolée (ni réseau, ni accès à l'app) ; le code du
  * modèle n'y arrive que sous forme de texte. La compilation se fait donc dans la page, avec le seul

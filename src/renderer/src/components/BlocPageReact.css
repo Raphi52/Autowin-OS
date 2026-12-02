@@ -1,0 +1,18 @@
+/* Bloc ```page-react du fil : la page prend toute la largeur de la réponse, sans bord ni fond, à la
+   hauteur que la page signale (CadreReactGenere.tsx). */
+.bloc-page-react {
+  margin: 6px 0;
+}
+
+.page-react-cadre iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+}
+
+.bloc-page-react-avis {
+  margin: 4px 0 0;
+  color: var(--warn);
+  font-size: 12px;
+}

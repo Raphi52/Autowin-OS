@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SendOptions } from './types'
 
 /**
- * Texte de réponse EN DIRECT, sur demande : la vue « UI générative » affiche la page pendant que le
+ * Texte de réponse EN DIRECT, sur demande : un fil en page React affiche la page pendant que le
  * modèle l'écrit. Le CLI émet chaque `text_delta` ; l'adaptateur ne les relayait jamais (la réponse
  * part de l'événement `assistant`, en bloc, pour ne pas être comptée deux fois). Avec
  * `texteEnDirect`, ils sortent en `apercu`, et la réponse, `delta` et `text`, reste celle d'avant.

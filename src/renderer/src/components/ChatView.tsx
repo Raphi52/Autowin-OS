@@ -102,6 +102,8 @@ import { useAffichageDeLaListe, useMenusDeLaListe } from './chat-view-affichage-
 import { useRecusDuFil } from './chat-view-recus'
 import { useSurcouchesDuFil, useTravailNonPublie } from './chat-view-bandeaux'
 import { useModeAutoDuChat } from './chat-view-mode-auto'
+import { usePageReactDuChat } from './chat-view-page-react'
+import { messageDuClic } from '../../../shared/ui-generative'
 import { SectionDuFil } from './chat-view-section-fil'
 import type { PositionLecture } from './position-lecture'
 import { ImageAgrandie } from './chat-view-cartes'
@@ -189,6 +191,8 @@ export function ChatView({
     autoRepriseApresRedemarrageRef,
     autoFilAmorceRef
   } = useModeAutoDuChat({ activeId })
+  // Interrupteur « page React » de la saisie : le fil ouvert, ou le fil neuf armé.
+  const { pageReact, basculerPageReact, poserPageArmee } = usePageReactDuChat({ activeId, convs })
   /*
    * Les suppositions du cadrage en cours, par conversation. Vivantes seulement : elles viennent d'un
    * evenement de run, sont remplacees par un nouveau cadrage et disparaissent a la fin du run. Rien
@@ -1455,6 +1459,7 @@ export function ChatView({
     patchLast,
     poserCompteArme,
     poserModeleArme,
+    poserPageArmee,
     positionARestaurerRef,
     publierFil,
     queueRef,
@@ -1525,6 +1530,12 @@ export function ChatView({
     sendRef, setDraftAttachments, setDraftInput, setOpenImage, skillCommands, stopPilotTurn,
     submitBtw, submitBtwRef
   })
+  // Fil en page React : un lien de la page envoie le message suivant dans CE fil (`sendRef` : le
+  // dernier `send`, lu au clic). Fil éteint : null, le lien remplit la saisie.
+  const envoyerDepuisLaPage =
+    pageReact && activeId
+      ? (libelle: string): void => void sendRef.current?.(messageDuClic(libelle))
+      : null
   useTenirRefAJour(recevoirElementCibleRef, recevoirElementCible)
   const {
     marquerInactive, marquerPrive, surligner, appliquerRangement, dossierPersonnel,
@@ -1785,6 +1796,9 @@ export function ChatView({
           quotaHebdoConnu={quotaHebdoConnu}
           rechercheFilOuverte={rechercheFilOuverte}
           remplirSaisie={remplirSaisie}
+          envoyerDepuisLaPage={envoyerDepuisLaPage}
+          pageReact={pageReact}
+          basculerPageReact={basculerPageReact}
           renameCandidate={renameCandidate}
           rendrePiecesJointesEnAttente={rendrePiecesJointesEnAttente}
           repriseEnCours={repriseEnCours}

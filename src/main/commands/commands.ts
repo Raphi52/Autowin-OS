@@ -107,7 +107,6 @@ import * as editionIsolee from './edition-isolee'
 import * as outilsBureauNavigateur from './outils-bureau-navigateur'
 import * as instantanes from './instantanes'
 import * as apprentissage from './apprentissage'
-import type { VueDeConversation } from '../../shared/ui-generative'
 
 /**
  * Un fil touché depuis moins que ce délai est un destinataire d'`ecrire_a_un_fil`. Volontairement
@@ -711,9 +710,9 @@ export class AppCommandBus {
     this.broadcast({ type: 'refresh', scope: 'messages-fils' })
   }
 
-  /** La vue qui possède le fil (`Conversation.vue`) : `ui-generative` fait écrire au tour une page React. */
-  vueDuFil(conversationId: string): VueDeConversation | undefined {
-    return this.os.conversations?.get?.(conversationId)?.vue
+  /** Le fil répond-il en page React (`Conversation.uiGenerative`, interrupteur de la saisie) ? */
+  pageReactDuFil(conversationId: string): boolean {
+    return this.os.conversations?.get?.(conversationId)?.uiGenerative === true
   }
 
   /**

@@ -15,6 +15,7 @@ import { tokenizeMarkdownCodeBlocks } from './markdown-blocs'
 import { ArtifactDiagramPreview } from './ArtifactDiagramPreview'
 import { Bloc3D } from './Bloc3D'
 import { BlocHtmlInteractif } from './BlocHtmlInteractif'
+import { BlocPageReact } from './BlocPageReact'
 import { BlocDonnees } from './BlocDonnees'
 import { PropositionDeFils } from './PropositionDeFils'
 import { splitFinalSummary, type FinalSummaryParts } from './markdown-cloture'
@@ -174,6 +175,16 @@ function renderMarkdownBlocks(text: string, keyPrefix: string): React.ReactNode[
             <code>{block.content}</code>
           </pre>
         </details>
+      )
+    if (block.kind === 'page-react')
+      return (
+        // Page React écrite par l'agent (interrupteur « page React » du fil), affichée pendant
+        // qu'elle s'écrit. Même clé du début à la fin : la page se complète sans se recharger.
+        <BlocPageReact
+          key={`${keyPrefix}-page-react-${index}`}
+          code={block.content}
+          fin={block.fin === true}
+        />
       )
     if (block.kind === 'scene-3d')
       return (

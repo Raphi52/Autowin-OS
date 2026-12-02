@@ -158,6 +158,8 @@ export type ToursEtEnvoiCtx = {
   ) => void
   poserCompteArme: (conversationId: string) => Promise<void>
   poserModeleArme: (conversationId: string) => Promise<void>
+  /** L'interrupteur « page React » armé sur le fil neuf (`chat-view-page-react.ts`). */
+  poserPageArmee: (conversationId: string) => Promise<void>
   positionARestaurerRef: React.RefObject<import('./position-lecture').PositionLecture | null>
   publierFil: (conversationId: string | null, fil: import('./chat-view-types').Msg[]) => void
   queueRef: React.RefObject<Map<string, import('./chat-view-types').QueuedDirective[]>>
@@ -270,6 +272,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     patchLast,
     poserCompteArme,
     poserModeleArme,
+    poserPageArmee,
     positionARestaurerRef,
     publierFil,
     queueRef,
@@ -1991,6 +1994,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         // Le modèle et le compte armés dans « Nouveau fil » se posent de même AVANT le premier tour.
         await poserModeleArme(c.id)
         await poserCompteArme(c.id)
+        // L'interrupteur « page React » aussi : le premier tour doit déjà répondre en page.
+        await poserPageArmee(c.id)
         const shouldAdoptCreatedConversation =
           activeRef.current === null &&
           composerDraftKeyRef.current === sendDraftKey &&

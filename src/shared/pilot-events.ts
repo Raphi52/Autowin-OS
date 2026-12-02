@@ -19,8 +19,8 @@ export type PilotEventKind =
   /** Raisonnement LIVE du modèle pendant qu'il réfléchit — affiché, jamais persisté. */
   | 'reasoning'
   /**
-   * Texte de la réponse EN DIRECT d'un fil de la vue « UI générative », lu par cette vue seule pour
-   * afficher la page pendant qu'elle s'écrit. Jamais persisté : la réponse arrive aussi en `delta`.
+   * Texte de la réponse EN DIRECT d'un fil en page React, que le chat affiche pendant qu'il s'écrit
+   * (`HydratedAssistantMessage.apercu`). Jamais persisté : la réponse arrive aussi en `delta`.
    */
   | 'apercu'
   /**

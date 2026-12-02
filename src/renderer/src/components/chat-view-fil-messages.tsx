@@ -14,7 +14,7 @@ import { DirectiveReceiptRow } from './ChatMessageRow'
 import { VueMesuree } from './VueMesuree'
 import { PointerMomentVideo, type MomentPointe } from './video-pointage-context'
 import { RunsEnDirect } from './runs-en-direct'
-import { RemplirSaisieDuFil } from './saisie-du-fil'
+import { EnvoyerDepuisLaPage, RemplirSaisieDuFil } from './saisie-du-fil'
 import type { Conv, DirectiveReceipt, Msg } from './chat-view-types'
 import type { UsageDeSkill } from './chat-home-suggestions'
 
@@ -42,6 +42,7 @@ export function FilDesMessages({
   phrasesAccueil,
   pointerMomentVideo,
   remplirSaisie,
+  envoyerDepuisLaPage,
   repriseEnCours,
   scrollRef,
   setHasNewActivity,
@@ -74,6 +75,8 @@ export function FilDesMessages({
   phrasesAccueil: string[]
   pointerMomentVideo: (moment: MomentPointe) => void
   remplirSaisie: (texte: string) => void
+  /** Fil en page React : un lien de la page ENVOIE son libellé ; null, il remplit la saisie. */
+  envoyerDepuisLaPage: ((texte: string) => void) | null
   repriseEnCours: boolean
   scrollRef: React.RefObject<HTMLDivElement | null>
   setHasNewActivity: React.Dispatch<React.SetStateAction<boolean>>
@@ -212,7 +215,9 @@ export function FilDesMessages({
           <RunsEnDirect.Provider value={liveRuns}>
             {/* Boutons de choix des pages interactives : ils remplissent CETTE saisie. */}
             <RemplirSaisieDuFil.Provider value={remplirSaisie}>
-              {filRendu}
+              <EnvoyerDepuisLaPage.Provider value={envoyerDepuisLaPage}>
+                {filRendu}
+              </EnvoyerDepuisLaPage.Provider>
             </RemplirSaisieDuFil.Provider>
           </RunsEnDirect.Provider>
         </PointerMomentVideo.Provider>

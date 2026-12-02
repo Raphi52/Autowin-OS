@@ -937,7 +937,6 @@ const api = {
     category: string
     provider: string
     projectPath?: string
-    vue?: 'ui-generative'
   }): Promise<{
     id: string
     title: string
@@ -973,6 +972,9 @@ const api = {
   /** Fil privé pour le village commun (D6) : son tanuki part sans titre. */
   conversationsSetPrive: (id: string, on: boolean): Promise<boolean> =>
     ipcRenderer.invoke('os:conversations:setPrive', id, on),
+  /** Réponses en page React pour ce fil (interrupteur de la saisie du chat). */
+  conversationsSetUiGenerative: (id: string, on: boolean): Promise<boolean> =>
+    ipcRenderer.invoke('os:conversations:setUiGenerative', id, on),
   /** `dossier` : la copie séparée où la branche travaille dès sa création. */
   conversationsFork: (
     id: string,

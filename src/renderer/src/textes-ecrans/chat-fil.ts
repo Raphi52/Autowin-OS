@@ -420,6 +420,14 @@ export const TEXTES_FR = {
   'pj.retirerNom': 'Retirer {nom}',
   'pj.retirer': 'Retirer',
   'saisie.auto': 'Mode auto de cette conversation',
+  'saisie.pageReact': 'Réponses en page React',
+  'saisie.pageReact.titre':
+    'Réponses en page React : ce fil répond par une page, affichée pendant qu’elle s’écrit. Un lien de la page fait écrire la suivante.',
+  'saisie.pageReact.eteindre': 'Revenir aux réponses en texte',
+  'pageReact.erreur': 'La page n’a pas pu s’afficher : {erreur}',
+  'pageReact.clicSansGeste':
+    'Un lien de la page a essayé d’envoyer un message sans clic : rien n’est parti.',
+  'pageReact.saisieAbsente': 'Lien « {texte} » : aucune saisie à remplir ici.',
   'saisie.auto.mosaique': 'Mode auto de CETTE conversation : renvoie tout seul la suite proposée.',
   'saisie.arreterTour': 'Arrêter ce tour',
   'statut.indisponible': 'Statut indisponible : redémarre Autowin OS pour activer « Archiver ».',
@@ -999,6 +1007,14 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'pj.retirerNom': 'Remove {nom}',
   'pj.retirer': 'Remove',
   'saisie.auto': 'Auto mode for this conversation',
+  'saisie.pageReact': 'Replies as a React page',
+  'saisie.pageReact.titre':
+    'Replies as a React page: this thread answers with a page, shown while it is being written. A link in the page makes the next one get written.',
+  'saisie.pageReact.eteindre': 'Back to text replies',
+  'pageReact.erreur': 'The page could not be displayed: {erreur}',
+  'pageReact.clicSansGeste':
+    'A link in the page tried to send a message without a click: nothing was sent.',
+  'pageReact.saisieAbsente': 'Link “{texte}”: no input to fill here.',
   'saisie.auto.mosaique':
     'Auto mode for THIS conversation: sends the proposed next step by itself.',
   'saisie.arreterTour': 'Stop this turn',

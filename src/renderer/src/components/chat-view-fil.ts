@@ -19,7 +19,6 @@ import {
 import { promptDeRelanceGratuite } from './auto-relance'
 import { reutiliserConversationsInchangees } from './conversations-stables'
 import type { Conv, Msg, AsstMsg, SendOptions } from './chat-view-types'
-import { estDeLaVueUiGenerative } from '../../../shared/ui-generative'
 
 // Fonctions extraites de ChatView.tsx telles quelles : chacune reçoit en premier argument les valeurs
 // du rendu qui l'appelle, que lui passe son relais (même nom) dans ChatView.
@@ -232,11 +231,8 @@ export async function reconcilierTourNonClos(ctx: FilCtx, id: string): Promise<v
   })
 }
 
-export async function autoResumeOnce(ctx: FilCtx, toutes: Conv[]): Promise<void> {
+export async function autoResumeOnce(ctx: FilCtx, loaded: Conv[]): Promise<void> {
   const { loadConv, replayTurnJournal, sendRef } = ctx
-  // Les explorations de la vue « UI générative » ne s'ouvrent jamais dans le chat : ni reprise, ni
-  // dernière ouverte, ni relance gratuite. La vue reprend elle-même ses tours coupés.
-  const loaded = toutes.filter((conversation) => !estDeLaVueUiGenerative(conversation))
   let turns: UnfinishedTurn[] = []
   try {
     turns = ((await window.api.unfinishedTurns?.()) ?? []) as UnfinishedTurn[]

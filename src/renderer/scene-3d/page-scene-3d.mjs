@@ -32,7 +32,7 @@ import { build, transform } from 'esbuild'
 export const NOM_PAGE_SCENE_3D = 'scene-3d.html'
 /** La meme page SANS moteur 3D, pour les pages ```html-interactif qui ne nomment pas `THREE`. */
 export const NOM_PAGE_INTERACTIVE = 'page-interactive.html'
-/** La meme page avec React et son compilateur JSX, pour la vue « UI generative » (react-page.js). */
+/** La meme page avec React et son compilateur JSX, pour les blocs ```page-react du fil (react-page.js). */
 export const NOM_PAGE_REACT = 'page-react.html'
 
 const DOSSIER_PAR_DEFAUT = dirname(fileURLToPath(import.meta.url))

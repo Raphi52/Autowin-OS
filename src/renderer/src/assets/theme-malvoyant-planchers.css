@@ -906,6 +906,11 @@
   font-size: 13px;
 }
 
+/* components/RechercheDuBoard.css — tailles */
+:root[data-theme^='malvoyant-'] .recherche-etage {
+  font-size: 13px;
+}
+
 /* components/RiviereDuProjet.collegues.css — tailles */
 :root[data-theme^='malvoyant-'] .riviere-fiche-collegue,
 :root[data-theme^='malvoyant-'] .riviere-fiche-taches-collegue {

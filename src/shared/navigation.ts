@@ -1,8 +1,6 @@
 export const APP_DESTINATIONS = [
   { id: 'accueil', label: 'Accueil', icon: '🏠' },
   { id: 'chat', label: 'Chat', icon: '💬' },
-  // UI générative : chaque page est écrite par un modèle à la demande (UiGenerativeView.tsx).
-  { id: 'ui-generative', label: 'UI générative', icon: '✨' },
   { id: 'agent-studio', label: 'Agent Studio', icon: '🤖' },
   { id: 'knowledge', label: 'Knowledge', icon: '🧠' },
   { id: 'observatory', label: 'Observatory', icon: '🔭' },

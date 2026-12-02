@@ -25,7 +25,6 @@ import {
 } from './dossiers-du-chat'
 import { cleDeDossier, estDossierDuChat } from '../../../shared/board-dossiers-du-chat'
 import { sansDossierRetire, avecDossierRetire } from './chat-dossiers-import'
-import { estDeLaVueUiGenerative } from '../../../shared/ui-generative'
 
 /**
  * Un numéro par OBJET, toujours le même pour le même objet. La signature des saisies
@@ -492,13 +491,7 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
 
   const conversationHits = useMemo(() => {
     const hits = trierParRecenceUtilisateur(
-      searchConversations(
-        // Les explorations de la vue « UI générative » vivent dans leur vue, pas dans le chat.
-        convs.filter((c) => !estDeLaVueUiGenerative(c)),
-        convQuery,
-        undefined,
-        correspondancesContenu
-      ),
+      searchConversations(convs, convQuery, undefined, correspondancesContenu),
       conversationDateOrder
     )
     if (convStatusFilter === 'toutes') return hits

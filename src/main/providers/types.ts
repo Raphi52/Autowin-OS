@@ -56,7 +56,7 @@ export interface SendOptions {
   toolProfile?: 'watchdog-read-only' | 'sans-outil' | 'lecture-seule'
   /**
    * Relayer le texte de la réponse EN DIRECT, morceau par morceau, dans `StreamChunk.apercu`. Pour
-   * un appel qui affiche la réponse pendant qu'elle s'écrit (vue « UI générative ») ; la réponse
+   * un appel qui affiche la réponse pendant qu'elle s'écrit (fil en page React) ; la réponse
    * elle-même (`delta`, `text`) ne change pas. Un adaptateur qui ne sait pas le faire l'ignore.
    */
   texteEnDirect?: boolean

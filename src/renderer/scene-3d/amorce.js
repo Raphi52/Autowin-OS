@@ -667,8 +667,8 @@
     mesurer()
   }
 
-  // MODE REACT (vue « UI generative », 2026-12-02 : « la page au fur et a mesure qu'elle s'ecrit, et
-  // du React »). La page est lancee en mode page avec une racine vide, puis recoit le code React a
+  // MODE REACT (bloc ```page-react du fil, 2026-12-02 : « la page au fur et a mesure qu'elle
+  // s'ecrit, et du React »). La page est lancee en mode page avec une racine vide, puis recoit le code React a
   // CHAQUE morceau ecrit par le modele : react-page.js affiche ce qui est deja complet. Une erreur
   // ne se montre qu'a la fin (`fin`) : en cours d'ecriture, le code est normalement inacheve.
   const afficherReact = (react) => {

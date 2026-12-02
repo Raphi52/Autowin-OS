@@ -79,7 +79,7 @@ export function isTrustedRendererUrl(
  * page des scenes 3D (`scene-3d.html`, a cote de `index.html`), servie par l'app elle-meme, et
  * depuis le 2026-10-30 sa jumelle SANS moteur 3D (`page-interactive.html`) — meme amorce,
  * meme politique —, ou tournent les pages ```html-interactif qui ne font pas de 3D, et depuis le
- * 2026-12-02 `page-react.html`, ou la vue « UI generative » affiche le React ecrit par un modele.
+ * 2026-12-02 `page-react.html`, ou le fil affiche le React ecrit par l'agent (bloc ```page-react).
  *
  * Elle existe parce qu'un cadre local herite de la politique de l'app, qui interdit tout script
  * (mesure le 2026-10-16) : une scene three.js du fil (Bloc3D.tsx) a besoin d'une page qui porte SA

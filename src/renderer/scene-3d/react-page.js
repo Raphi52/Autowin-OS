@@ -2,8 +2,8 @@
  * REACT DE LA PAGE ISOLÉE `page-react.html` — point d'entrée regroupé par esbuild en UN script
  * (`page-scene-3d.mjs`), posé en texte dans la page et évalué par l'amorce au premier code reçu.
  *
- * Il sert la vue « UI générative » : le modèle écrit un composant React, le fil le renvoie à chaque
- * morceau reçu, et la page affiche ce qui est déjà complet (`compiler-jsx.mjs`). Pendant l'écriture,
+ * Il sert les blocs ```page-react du fil : le modèle écrit un composant React, le fil le renvoie à
+ * chaque morceau reçu, et la page affiche ce qui est déjà complet (`compiler-jsx.mjs`). Pendant l'écriture,
  * une erreur ne s'affiche pas : la page garde son dernier rendu réussi et attend la suite. À la fin
  * (`fin`), l'erreur est rendue à l'amorce, qui la montre et la signale au fil.
  *

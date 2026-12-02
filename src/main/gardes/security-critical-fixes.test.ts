@@ -888,7 +888,12 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   ajout, dans `ipc/navigateur.ts` : `navigateur:repondre-accord`. L'accord par site du navigateur
     //   integre est retire (l'utilisateur autorise l'agent partout) ; le moteur ne pose plus de
     //   question et n'ecrit plus `navigateur-sites.json`. `unguarded` reste VIDE.
-    expect(handlers).toHaveLength(305)
+    // MISE A JOUR 2026-12-02 — 305 -> 306, MESURE par ce test (rouge a 306) : un seul ajout, aucun
+    //   retrait, dans `ipc/conversations.ts`, garde `assertTrustedRendererSender(event,
+    //   'Conversations')` des sa PREMIERE ligne : `os:conversations:setUiGenerative` — l'interrupteur
+    //   « page React » de la saisie du chat. Id valide par `guardString`, seul `true` allume ; il
+    //   n'ecrit que ce champ du fil. `unguarded` reste VIDE.
+    expect(handlers).toHaveLength(306)
     expect(unguarded).toEqual([])
   })
 

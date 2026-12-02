@@ -13,3 +13,12 @@
 import { createContext } from 'react'
 
 export const RemplirSaisieDuFil = createContext<((texte: string) => void) | null>(null)
+
+/**
+ * ENVOYER DEPUIS UNE PAGE REACT (bloc ```page-react). Dans un fil dont l'interrupteur « page React »
+ * est allumé, l'utilisateur a choisi de NAVIGUER dans les pages : un lien cliqué envoie son libellé
+ * comme message suivant, sans passer par la saisie. Même garde qu'au remplissage : la demande n'est
+ * acceptée que juste après un vrai clic (`BlocPageReact.tsx`). Ailleurs (null), le lien remplit la
+ * saisie, comme dans une page interactive.
+ */
+export const EnvoyerDepuisLaPage = createContext<((texte: string) => void) | null>(null)

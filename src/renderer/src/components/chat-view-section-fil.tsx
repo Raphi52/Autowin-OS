@@ -147,6 +147,9 @@ export function SectionDuFil({
   quotaHebdoConnu,
   rechercheFilOuverte,
   remplirSaisie,
+  envoyerDepuisLaPage,
+  pageReact,
+  basculerPageReact,
   renameCandidate,
   rendrePiecesJointesEnAttente,
   repriseEnCours,
@@ -294,6 +297,11 @@ export function SectionDuFil({
   quotaHebdoConnu: boolean
   rechercheFilOuverte: boolean
   remplirSaisie: (texte: string) => void
+  /** Fil en page React : un lien de la page envoie son libellé (null : il remplit la saisie). */
+  envoyerDepuisLaPage: ((texte: string) => void) | null
+  /** Interrupteur « page React » de la saisie (`chat-view-page-react.ts`). */
+  pageReact: boolean
+  basculerPageReact: () => void
   renameCandidate: { conv: Conv; value: string } | null
   rendrePiecesJointesEnAttente: (
     fichiers: ChatAttachment[],
@@ -589,6 +597,7 @@ export function SectionDuFil({
         phrasesAccueil={phrasesAccueil}
         pointerMomentVideo={pointerMomentVideo}
         remplirSaisie={remplirSaisie}
+        envoyerDepuisLaPage={envoyerDepuisLaPage}
         repriseEnCours={repriseEnCours}
         scrollRef={scrollRef}
         setHasNewActivity={setHasNewActivity}
@@ -688,6 +697,8 @@ export function SectionDuFil({
         autoConvs={autoConvs}
         autoNouveauFil={autoNouveauFil}
         basculerModeAuto={basculerModeAuto}
+        pageReact={pageReact}
+        basculerPageReact={basculerPageReact}
         bindingEffectif={bindingEffectif}
         busy={busy}
         cadrageReplie={cadrageReplie}

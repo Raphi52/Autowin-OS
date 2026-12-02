@@ -651,8 +651,6 @@ interface ChatApi {
     provider: string
     /** Dossier de travail dès la création ; un non-chemin est refusé. */
     projectPath?: string
-    /** La vue qui possède le fil (`ui-generative`) : absent de la liste du chat. */
-    vue?: 'ui-generative'
   }) => Promise<{
     id: string
     title: string
@@ -683,6 +681,11 @@ interface ChatApi {
    * tanuki reste chez les collègues, sans titre. Absent d'un preload d'avant redémarrage.
    */
   conversationsSetPrive?: (id: string, on: boolean) => Promise<boolean>
+  /**
+   * Allume (`true`) ou éteint (`false`) les réponses en page React du fil ; rend l'état retenu.
+   * Absent d'un preload d'avant redémarrage.
+   */
+  conversationsSetUiGenerative?: (id: string, on: boolean) => Promise<boolean>
   /** `dossier` : la copie séparée où la branche travaille dès sa création. */
   conversationsFork: (
     id: string,

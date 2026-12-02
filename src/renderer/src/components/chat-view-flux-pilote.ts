@@ -72,8 +72,8 @@ export function useFluxDuPilote(ctx: FluxDuPiloteCtx): void {
      * existait déjà (branché sur `orchestrate-delta`) ; le chemin le PLUS fréquent — le streaming du
      * chat — ne l'utilisait pas.
      *
-     * Ce qui est batché : seulement le TEXTE qui s'accumule (`delta`, `reasoning`, `look-decode`,
-     * `think`). Tout le reste — `command`, `result`, `stream-reset`, `done`, `error`, `cancellation` —
+     * Ce qui est batché : seulement le TEXTE qui s'accumule (`delta`, `apercu`, `reasoning`,
+     * `look-decode`, `think`). Tout le reste — `command`, `result`, `stream-reset`, `done`, `error`, `cancellation` —
      * vide le tampon puis s'applique IMMÉDIATEMENT : une clôture ne doit jamais dormir une frame, et
      * l'ordre des événements dans le réducteur est préservé par ce flush.
      */
@@ -107,9 +107,6 @@ export function useFluxDuPilote(ctx: FluxDuPiloteCtx): void {
       const e = raw as PilotEvent
       const conversationId = e.conversationId
       if (!conversationId) return
-      // Le texte en direct d'une page de la vue « UI générative » : cette vue le lit, le chat jamais
-      // (la réponse lui arrive aussi en `delta`).
-      if (e.kind === 'apercu') return
       // TOUR INITIÉ CÔTÉ MAIN (scout de veille, tâche planifiée) : la vue ne l'a pas lancé, donc il
       // n'est pas dans `busyConversationsRef` — et ses événements étaient JETÉS : la conversation
       // s'ouvrait sur un panneau vide pendant que l'agent travaillait (mesuré le 14/08).
@@ -247,6 +244,8 @@ export function useFluxDuPilote(ctx: FluxDuPiloteCtx): void {
         })
       if (
         e.kind === 'delta' ||
+        // Texte en direct d'une page React : il s'accumule comme le texte, une frame à la fois.
+        e.kind === 'apercu' ||
         e.kind === 'reasoning' ||
         e.kind === 'look-decode' ||
         e.kind === 'think'

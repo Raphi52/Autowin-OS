@@ -2914,7 +2914,7 @@ export class ClaudeCliAdapter implements ProviderAdapter {
           reasoningFragments.push(delta.thinking)
           queue.push({ delta: '', reasoning: delta.thinking })
         }
-        // Une page affichee pendant qu'elle s'ecrit (vue « UI generative ») : chaque morceau du
+        // Une page affichee pendant qu'elle s'ecrit (fil en page React) : chaque morceau du
         // texte, en apercu seulement. La reponse, elle, arrive toujours par l'evenement `assistant`.
         if (
           opts.texteEnDirect &&

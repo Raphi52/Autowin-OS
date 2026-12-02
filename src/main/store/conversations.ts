@@ -24,7 +24,6 @@ import type { AutoKaizenConversationLink } from '../../shared/auto-kaizen-link'
 import { canonicalProjectPath, estCheminDeDossier } from '../../shared/project-path'
 import { motsDe, replier } from '../../shared/mots'
 import { texteQuiNomme, titreApresMessage, type OrigineTitre } from '../../shared/titre-automatique'
-import type { VueDeConversation } from '../../shared/ui-generative'
 import { parseAskDecision } from '../../renderer/src/components/ask-choices'
 import { memeFamille } from './synonymes'
 import { creerVoisinage, type IndexVoisinage } from './voisinage'
@@ -293,11 +292,10 @@ export interface Conversation {
    */
   copieDuFil?: CopieDuFil
   /**
-   * La VUE qui possède ce fil, posée à sa création et jamais changée ensuite. `ui-generative` : une
-   * exploration de la vue « UI générative », menée par le même agent que le chat mais rangée dans
-   * cette vue seule, et dont chaque tour écrit une page React. Absent : un fil du chat.
+   * Réponses en PAGE REACT (interrupteur de la saisie du chat) : chaque tour reçoit la consigne
+   * d'écrire sa réponse en page, affichée pendant qu'elle s'écrit. Posé seulement quand il est vrai.
    */
-  vue?: VueDeConversation
+  uiGenerative?: boolean
   /** RUN.md externes (Claude Code) attachés à cette conversation. */
   runPaths?: string[]
   createdAt: number
@@ -1358,8 +1356,6 @@ export class ConversationStore {
      * invariant que le champ : seul un CHEMIN est retenu, un libellé est ignoré ici.
      */
     projectPath?: string
-    /** La vue qui possède le fil (voir `Conversation.vue`). */
-    vue?: VueDeConversation
   }): Conversation {
     // Le voisinage n'est plus JETE ici : `indexerMessage` l'ALIMENTE message par message.
     // Le jeter coutait ~90 ms de reconstruction par tour, synchrones dans le processus
@@ -1377,7 +1373,6 @@ export class ConversationStore {
       messages: [],
       ...(p.autoKaizen ? { autoKaizen: p.autoKaizen } : {}),
       ...(dossier ? { projectPath: dossier } : {}),
-      ...(p.vue ? { vue: p.vue } : {}),
       createdAt: ts,
       updatedAt: ts
     }
@@ -2930,6 +2925,19 @@ export class ConversationStore {
     if (!conversation) return undefined
     if (prive) conversation.prive = true
     else delete conversation.prive
+    this.changed(id)
+    return conversation
+  }
+
+  /**
+   * Allume ou éteint les réponses en page React du fil (`Conversation.uiGenerative`). Comme
+   * `marquerPrive`, ne touche pas `updatedAt` : changer de format n'est pas travailler.
+   */
+  marquerUiGenerative(id: string, actif: boolean): Conversation | undefined {
+    const conversation = this.get(id)
+    if (!conversation) return undefined
+    if (actif) conversation.uiGenerative = true
+    else delete conversation.uiGenerative
     this.changed(id)
     return conversation
   }

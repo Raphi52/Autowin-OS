@@ -3,14 +3,14 @@ import { AgentPilot, type PilotEvent } from './agent-pilot'
 import type { PromptSnapshot } from '../commands/commands'
 import type { SendOptions } from '../providers/types'
 import { pilotJournalEvents } from '../runs/turn-journal-enrich'
-import { VUE_UI_GENERATIVE } from '../../shared/ui-generative'
 
 /**
- * LA PAGE S'AFFICHE PENDANT QU'ELLE S'ÉCRIT, dans un fil de la vue « UI générative ».
+ * LA PAGE S'AFFICHE PENDANT QU'ELLE S'ÉCRIT, dans un fil dont l'interrupteur « page React » est
+ * allumé.
  *
  * Le chat ne reçoit le texte de Claude que par blocs entiers : la page (un seul bloc de plusieurs
- * milliers de caractères) arrivait d'un coup, à la fin. Dans un fil de la vue, le tour demande donc
- * le texte en direct (`texteEnDirect`) et relaie chaque morceau en `apercu`, que la vue affiche. Ces
+ * milliers de caractères) arrivait d'un coup, à la fin. Dans un fil allumé, le tour demande donc
+ * le texte en direct (`texteEnDirect`) et relaie chaque morceau en `apercu`, que le chat affiche. Ces
  * morceaux ne vont pas au journal du tour : la réponse entière y est déjà écrite par ses `delta`.
  */
 const snapshotForPrompt = async (): Promise<PromptSnapshot> => ({
@@ -20,14 +20,14 @@ const snapshotForPrompt = async (): Promise<PromptSnapshot> => ({
   conversationsCount: 0
 })
 
-async function tour(vue: string | undefined): Promise<{ events: PilotEvent[]; options: SendOptions }> {
+async function tour(allume: boolean): Promise<{ events: PilotEvent[]; options: SendOptions }> {
   let options: SendOptions = {}
   const send = vi.fn(
     async (_p: unknown, _m: unknown, o: SendOptions, onChunk?: (c: object) => void) => {
       options = o
-      onChunk?.({ delta: '', apercu: '```jsx\nfunction SectionEntete() {' })
+      onChunk?.({ delta: '', apercu: '```page-react\nfunction SectionEntete() {' })
       onChunk?.({ delta: '', apercu: ' return <h1>Météo</h1> }\n```' })
-      const texte = '```jsx\nfunction SectionEntete() { return <h1>Météo</h1> }\n```'
+      const texte = '```page-react\nfunction SectionEntete() { return <h1>Météo</h1> }\n```'
       onChunk?.({ delta: texte })
       return { text: texte, provider: 'claude' }
     }
@@ -47,7 +47,7 @@ async function tour(vue: string | undefined): Promise<{ events: PilotEvent[]; op
     {
       getBinding: () => ({ provider: 'claude', model: 'claude-test', reasoningEffort: 'low' })
     } as never,
-    { catalog: () => [], snapshotForPrompt, exec: vi.fn(), vueDuFil: () => vue } as never
+    { catalog: () => [], snapshotForPrompt, exec: vi.fn(), pageReactDuFil: () => allume } as never
   ).chat(
     [{ role: 'user', content: 'la météo de Paris' }],
     (e) => events.push(e),
@@ -58,20 +58,26 @@ async function tour(vue: string | undefined): Promise<{ events: PilotEvent[]; op
   return { events, options }
 }
 
-describe('pilote — page de la vue UI générative en direct', () => {
-  it('un fil de la vue demande le texte en direct et relaie chaque morceau en `apercu`', async () => {
-    const { events, options } = await tour(VUE_UI_GENERATIVE)
+describe('pilote — page React en direct', () => {
+  it('un fil allumé demande le texte en direct et relaie chaque morceau en `apercu`', async () => {
+    const { events, options } = await tour(true)
     expect(options.texteEnDirect).toBe(true)
     const apercus = events.filter((e) => e.kind === 'apercu').map((e) => e.text)
-    expect(apercus).toEqual(['```jsx\nfunction SectionEntete() {', ' return <h1>Météo</h1> }\n```'])
+    expect(apercus).toEqual([
+      '```page-react\nfunction SectionEntete() {',
+      ' return <h1>Météo</h1> }\n```'
+    ])
     // La réponse elle-même part toujours en `delta`, une seule fois.
-    expect(events.filter((e) => e.kind === 'delta').map((e) => e.text).join('')).toContain(
-      '<h1>Météo</h1>'
-    )
+    expect(
+      events
+        .filter((e) => e.kind === 'delta')
+        .map((e) => e.text)
+        .join('')
+    ).toContain('<h1>Météo</h1>')
   })
 
-  it('jumeau : un fil du chat ne demande pas le texte en direct', async () => {
-    const { events, options } = await tour(undefined)
+  it('jumeau : un fil éteint ne demande pas le texte en direct', async () => {
+    const { events, options } = await tour(false)
     expect(options.texteEnDirect).toBeUndefined()
     expect(events.some((e) => e.kind === 'apercu')).toBe(false)
   })
