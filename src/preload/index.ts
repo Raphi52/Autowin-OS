@@ -143,11 +143,6 @@ import {
 } from '../shared/navigateur'
 import { CANAUX_QUESTION_A_COTE, type ApiQuestionACote } from '../shared/question-a-cote'
 import {
-  CANAUX_UI_GENERATIVE,
-  type ApiUiGenerative,
-  type MorceauUiGenerative
-} from '../shared/ui-generative'
-import {
   CANAUX_TERMINAL,
   type ApiTerminal,
   type DonneesTerminal,
@@ -199,21 +194,6 @@ const questionACote: ApiQuestionACote = {
   poser: (conversationId, question) =>
     ipcRenderer.invoke(CANAUX_QUESTION_A_COTE.poser, conversationId, question),
   annuler: (conversationId) => ipcRenderer.invoke(CANAUX_QUESTION_A_COTE.annuler, conversationId)
-}
-
-/**
- * UI GÉNÉRATIVE : une page écrite par le modèle, canaux de `CANAUX_UI_GENERATIVE`. Un écouteur par
- * abonnement, retiré par la fonction rendue : une vue démontée n'écoute plus.
- */
-const uiGenerative: ApiUiGenerative = {
-  generer: (demande) => ipcRenderer.invoke(CANAUX_UI_GENERATIVE.generer, demande),
-  surMorceau: (rappel) => {
-    const ecouteur = (_e: unknown, morceau: MorceauUiGenerative): void => rappel(morceau)
-    ipcRenderer.on(CANAUX_UI_GENERATIVE.morceau, ecouteur)
-    return () => {
-      ipcRenderer.removeListener(CANAUX_UI_GENERATIVE.morceau, ecouteur)
-    }
-  }
 }
 
 /**
@@ -282,8 +262,6 @@ const api = {
   // Navigateur intégré du chat : `window.api.navigateur`, typé par `ApiNavigateur`.
   navigateur,
   questionACote,
-  // Vue « UI générative » : `window.api.uiGenerative`, typé par `ApiUiGenerative`.
-  uiGenerative,
   // Terminal intégré du chat : `window.api.terminal`, typé par `ApiTerminal`.
   terminal,
   // Phrase de passe de production. Elle part de l'ecran vers le processus principal et n'en revient
@@ -959,6 +937,7 @@ const api = {
     category: string
     provider: string
     projectPath?: string
+    vue?: 'ui-generative'
   }): Promise<{
     id: string
     title: string

@@ -42,6 +42,7 @@ import type { ActiveChatTurns } from '../chat/active-chat-turns'
 import { arreterLesTravauxDuFil } from '../gardes/arret-avant-suppression'
 import type { TraceStore } from '../activity/trace-store'
 import type { AppEvent } from '../commands/commands'
+import { VUE_UI_GENERATIVE, type VueDeConversation } from '../../shared/ui-generative'
 
 /** Ce que les canaux de conversations prenaient dans `index.ts` — désormais passé explicitement. */
 export type ConversationsIpcDeps = {
@@ -171,6 +172,8 @@ export function registerConversationsIpc({
          * sa copie séparée. Un rangement après coup pouvait échouer sans être lu.
          */
         projectPath?: string
+        /** La vue qui possède le fil : `ui-generative` seulement ; absente, un fil du chat. */
+        vue?: VueDeConversation
       }
     ) => {
       assertTrustedRendererSender(event, 'Conversation create')
@@ -194,10 +197,15 @@ export function registerConversationsIpc({
       // fix-ok: cause mesurée (rejeu du 2026-10-21) — create passait un non-chemin au store, qui l'ignore sans rien dire, et fork n'avait pas d'options. Entrées qui font rougir une version fausse (conversations.dossier-branche.test.ts) : projectPath « Factures » ou « retours/relatif » sans ce refus (2 rouges), dossier ignoré par fork (3 rouges).
       if (projectPath !== undefined && !estCheminDeDossier(projectPath))
         throw new Error(`IPC projectPath: chemin absolu attendu (${projectPath})`)
+      // Une vue inconnue est refusée, jamais ignorée : le fil tomberait dans le chat sans le dire.
+      const vue = (p as { vue?: unknown } | undefined)?.vue
+      if (vue !== undefined && vue !== VUE_UI_GENERATIVE)
+        throw new Error(`IPC vue: vue inconnue (${String(vue)})`)
       const conversation = os.conversations.create({
         title,
         provider,
-        ...(projectPath ? { projectPath } : {})
+        ...(projectPath ? { projectPath } : {}),
+        ...(vue ? { vue } : {})
       })
       broadcast({ type: 'refresh', scope: 'conversations' })
       return conversation

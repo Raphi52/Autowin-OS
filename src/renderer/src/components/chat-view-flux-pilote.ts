@@ -107,6 +107,9 @@ export function useFluxDuPilote(ctx: FluxDuPiloteCtx): void {
       const e = raw as PilotEvent
       const conversationId = e.conversationId
       if (!conversationId) return
+      // Le texte en direct d'une page de la vue « UI générative » : cette vue le lit, le chat jamais
+      // (la réponse lui arrive aussi en `delta`).
+      if (e.kind === 'apercu') return
       // TOUR INITIÉ CÔTÉ MAIN (scout de veille, tâche planifiée) : la vue ne l'a pas lancé, donc il
       // n'est pas dans `busyConversationsRef` — et ses événements étaient JETÉS : la conversation
       // s'ouvrait sur un panneau vide pendant que l'agent travaillait (mesuré le 14/08).

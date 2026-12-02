@@ -19,12 +19,13 @@ import { GENRES_DU_PILOTE } from './pilot-events'
 describe('vocabulaire des évènements du pilote — une seule source', () => {
   // fix-ok: cause mesurée — une liste écrite dans le test n'est comparée qu'à elle-même : un genre
   // fantôme ajouté à l'union laissait vitest vert (3/3). Le test lit donc `GENRES_DU_PILOTE`.
-  it('GENRES_DU_PILOTE liste exactement les 20 genres attendus', () => {
+  it('GENRES_DU_PILOTE liste exactement les 21 genres attendus', () => {
     const attendus = [
       'delta',
       'stream-reset',
       'think',
       'reasoning',
+      'apercu',
       'look-decode',
       'command',
       'action-progress',

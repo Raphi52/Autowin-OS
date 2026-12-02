@@ -19,6 +19,11 @@ export type PilotEventKind =
   /** Raisonnement LIVE du modèle pendant qu'il réfléchit — affiché, jamais persisté. */
   | 'reasoning'
   /**
+   * Texte de la réponse EN DIRECT d'un fil de la vue « UI générative », lu par cette vue seule pour
+   * afficher la page pendant qu'elle s'écrit. Jamais persisté : la réponse arrive aussi en `delta`.
+   */
+  | 'apercu'
+  /**
    * Décodage d'image de la skill look : le raisonnement émis APRÈS le chargement de `look` dans le tour.
    * Affiché dans son propre bloc, jamais dans le bloc « Raisonnement » ni dans la réponse.
    */
@@ -80,6 +85,7 @@ export const GENRES_DU_PILOTE: Record<PilotEventKind, true> = {
   'stream-reset': true,
   think: true,
   reasoning: true,
+  apercu: true,
   'look-decode': true,
   command: true,
   'action-progress': true,

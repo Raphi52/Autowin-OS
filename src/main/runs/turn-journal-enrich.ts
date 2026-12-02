@@ -190,7 +190,9 @@ const DEJA_JOURNALISES = new Set([
   // Recopié en événement durable `tests-du-terminal`, donc déjà dans le journal.
   'tests-du-terminal',
   // Recopié en événement durable `fichiers-ecrits`, donc déjà dans le journal.
-  'fichiers-ecrits'
+  'fichiers-ecrits',
+  // Le texte en direct d'une page de la vue « UI générative » : la même réponse que ses `delta`.
+  'apercu'
 ])
 
 /**

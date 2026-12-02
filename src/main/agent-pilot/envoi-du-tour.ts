@@ -159,6 +159,8 @@ export async function appelDuModele(
     // Le fil qui écrit : le hook des agents réserve en son nom les fichiers édités, et refuse
     // ceux qu'un autre fil tient encore (shared/reservation-fichiers.ts).
     ...(conversationId ? { conversationId } : {}),
+    // Fil de la vue « UI générative » : sa page s'affiche pendant qu'elle s'écrit (`apercu`).
+    ...(tour.pageEnDirect ? { texteEnDirect: true } : {}),
     observePrompt: (observed) => {
       observed.systemBlocks = blocsSystemeDeCetEnvoi
       observed.contextBlocks = contextBlocks
@@ -411,6 +413,13 @@ export async function appelDuModele(
         if (chunk.reasoning) {
           emit({ kind: 'reasoning', text: chunk.reasoning, iteration: i })
           return
+        }
+        // Le texte en direct d'une page de la vue « UI générative » : un aperçu, pas encore la
+        // réponse, qui arrive par `delta` ; il ne compte donc pas comme premier mot.
+        // Relayé pour un fil de la vue seul : ailleurs, personne ne l'affiche.
+        if (chunk.apercu) {
+          if (tour.pageEnDirect) emit({ kind: 'apercu', text: chunk.apercu, iteration: i })
+          if (!chunk.delta) return
         }
         if (!sawFirstChunk) {
           sawFirstChunk = true
