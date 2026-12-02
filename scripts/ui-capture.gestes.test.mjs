@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   clicAltSouris,
   gesteDeLEtape,
+  pointDeLaSouris,
   scriptDuGeste,
   scriptDuPoint,
   vueAttendueApresClics
@@ -239,5 +240,27 @@ describe('ui-capture — geste point:', () => {
     expect(jouer('.a')).toBe(true)
     expect(recus).toEqual(['pointerdown@200,50', 'pointerup@200,50', 'click@200,50'])
     expect(jouer('.absent')).toBe(false)
+  })
+})
+
+/**
+ * `souris:<x>,<y>` : la scène de l'Accueil est dessinée dans une toile, aucun sélecteur n'y vise la roue
+ * de Settings ; son survol ne se prouvait sur aucune capture. Un point mal écrit doit échouer
+ * (déclencheur absent), jamais partir en (0, 0).
+ */
+describe('ui-capture — geste souris:', () => {
+  it('souris: → souris, le point lu en pixels de page', () => {
+    expect(gesteDeLEtape('souris: 1475,218')).toEqual({ geste: 'souris', selecteur: '1475,218' })
+    expect(pointDeLaSouris('1475,218')).toEqual({ x: 1475, y: 218 })
+    expect(pointDeLaSouris(' 12.5 , 40 ')).toEqual({ x: 12.5, y: 40 })
+  })
+
+  it('un point illisible ne se lit pas', () => {
+    for (const texte of ['', '1475', 'a,b', '.roue', '1475;218', '-3,4'])
+      expect(pointDeLaSouris(texte)).toBeNull()
+  })
+
+  it('un survol à la souris ne navigue pas', () => {
+    expect(vueAttendueApresClics('accueil', 'souris: 1475,218')).toBe('accueil')
   })
 })

@@ -66,7 +66,7 @@ import {
   niveauxDePlanche,
   type NiveauPlanche
 } from './quartier-planche'
-import { adresseBatiment, composerFalaise, nomDuBatiment } from './quartier-calques'
+import { adresseBatiment, composerFalaise, nomDuBatiment, zoneTouchee } from './quartier-calques'
 import { jouerGong } from './quartier-son'
 import { lireTuilesSorties, TOUR_DU_WIDGET, widgetDeLaTour } from './quartier-tuiles'
 import { contexte, creerVie, image, toile, type VieDecor } from './quartier-vie'
@@ -107,12 +107,16 @@ export interface ObjetDonnee {
   m: string
   /** Ce que la souris touche, quand ce n'est pas ce qui est découpé : la roue tourne à part de son mât. */
   mh?: string
+  /** La boîte de `mh` (x, y, largeur, hauteur) : il se pose là, pas dans l'empreinte du découpé. */
+  zh?: [number, number, number, number]
   b?: number[]
 }
 
 export interface ObjetCoupe extends ObjetDonnee {
   k: HTMLCanvasElement
   hit: ImageData | null
+  /** Là où `hit` se pose sur la peinture (`zoneTouchee`). */
+  zt: RectQuartier
   cal?: {
     x: number
     y: number
@@ -206,16 +210,17 @@ async function coupe(F: HTMLCanvasElement, S: number, o: ObjetDonnee): Promise<O
   const g = contexte(k)
   g.drawImage(i, 0, 0, k.width, k.height)
   let hit: ImageData | null = null
+  const zt = zoneTouchee(o)
   if (o.nom) {
     // À la taille de la peinture, pas de l'image agrandie : la souris n'a pas besoin de plus.
-    const c = toile(o.w, o.h)
+    const c = toile(zt.w, zt.h)
     const gh = c.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
-    gh.drawImage(o.mh ? await image(o.mh) : i, 0, 0, o.w, o.h)
+    gh.drawImage(o.mh ? await image(o.mh) : i, 0, 0, zt.w, zt.h)
     hit = gh.getImageData(0, 0, c.width, c.height)
   }
   g.globalCompositeOperation = 'source-in'
   g.drawImage(F, -o.x * S, -o.y * S)
-  return { ...o, k, hit }
+  return { ...o, k, hit, zt }
 }
 
 /** La silhouette dorée et floue d'une tour : préparée une fois, posée à chaque image, rien à calculer. */
@@ -452,13 +457,14 @@ export function creerSceneQuartier(): SceneQuartier | null {
     const OB = monde?.OB ?? []
     for (let i = OB.length - 1; i >= 0; i--) {
       const o = OB[i]
+      const z = o.zt
       if (
         !o.nom ||
         !o.hit ||
-        px < o.x - 4 ||
-        py < o.y - 4 ||
-        px >= o.x + o.w + 4 ||
-        py >= o.y + o.h + 4
+        px < z.x - 4 ||
+        py < z.y - 4 ||
+        px >= z.x + z.w + 4 ||
+        py >= z.y + z.h + 4
       )
         continue
       // Un peu de tolérance : un pilier de torii fait 8 px, il doit rester facile à viser.
@@ -470,8 +476,8 @@ export function creerSceneQuartier(): SceneQuartier | null {
         [0, 4],
         [0, -4]
       ]) {
-        const u = Math.floor(px + e - o.x)
-        const v = Math.floor(py + f - o.y)
+        const u = Math.floor(px + e - z.x)
+        const v = Math.floor(py + f - z.y)
         if (
           u >= 0 &&
           v >= 0 &&
@@ -511,7 +517,8 @@ export function creerSceneQuartier(): SceneQuartier | null {
       }
       const o = touche(px, py)
       if (!o?.cle) return null
-      const rect = { x: o.x, y: o.y, w: o.w, h: o.h }
+      // Le zoom au clic va sur ce qu'on a visé : la roue entière, pas le seul mât découpé.
+      const rect = { ...o.zt }
       const widget = widgetDeLaTour(o.cle)
       if (widget) return { type: 'tour', cle: o.cle, widget, rect }
       const destination = DESTINATIONS[o.cle]

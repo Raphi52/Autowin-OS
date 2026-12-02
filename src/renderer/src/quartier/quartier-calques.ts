@@ -39,6 +39,23 @@ export function adresseBatiment(nom: string): string {
 }
 
 /**
+ * Là où la souris touche un objet, en pixels de l'Accueil : son empreinte, ou la boîte `zh` de son masque
+ * de clic `mh` quand on vise plus que ce qui est découpé. La roue de Settings tourne à part de son mât :
+ * seul le mât est découpé, mais c'est la roue qu'on vise. Posé dans l'empreinte du mât, le masque y serait
+ * tassé en une miniature de la roue, au pied du mât.
+ */
+export function zoneTouchee(o: { x: number; y: number; w: number; h: number; zh?: number[] }): {
+  x: number
+  y: number
+  w: number
+  h: number
+} {
+  if (!o.zh) return { x: o.x, y: o.y, w: o.w, h: o.h }
+  const [x, y, w, h] = o.zh
+  return { x, y, w, h }
+}
+
+/**
  * La Falaise composée : peinture, puis ce qu'il y a derrière les bâtiments, puis chaque bâtiment à sa place
  * (`x`, `y` en pixels de l'Accueil, `S` = pixels de peinture par pixel d'Accueil). Les images sont posées à
  * leur taille réelle, sans mise à l'échelle : un pixel du fichier est un pixel de la peinture.

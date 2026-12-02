@@ -81,6 +81,10 @@
  *                                    `saisie:<texte>` (conv-1338) = pose ce texte dans le premier
  *                                    `textarea` AU MILIEU de la chaine : `--taper` joue apres les
  *                                    clics, donc rien ne pouvait cliquer ce que la frappe ouvre.
+ *                                    `souris:<x>,<y>` = VRAIE souris posee a ce point de page, sans
+ *                                    clic : le survol d'une scene dessinee (toile de l'Accueil).
+ *                                    Le Quartier se charge APRES la vue : un seul geste tombe avant
+ *                                    lui (clic-sans-effet) ; repeter l'etape (`>>`) sur quelques s.
  *         [--state attention|occupe|atterrissage-reussi|atterrissage-echec|arrivee]
  *         [--state-selector <sel>] force un etat DOM (defaut
  *                                    `.chat-mosaic-window`) que la navigation seule ne produit pas.
@@ -283,7 +287,9 @@ export const accuseDImage = (message) =>
  * selecteur de clic ordinaire.
  */
 export const gesteDeLEtape = (etape) => {
-  const prefixe = /^(alt-souris|alt|selection|survol|point|saisie):\s*(.+)$/u.exec(etape.trim())
+  const prefixe = /^(alt-souris|alt|selection|survol|point|saisie|souris):\s*(.+)$/u.exec(
+    etape.trim()
+  )
   if (!prefixe) return { geste: 'clic', selecteur: etape.trim() }
   const geste = {
     'alt-souris': 'alt-souris',
@@ -291,7 +297,8 @@ export const gesteDeLEtape = (etape) => {
     selection: 'selection',
     survol: 'survol',
     point: 'point',
-    saisie: 'saisie'
+    saisie: 'saisie',
+    souris: 'souris'
   }[prefixe[1]]
   return { geste, selecteur: prefixe[2].trim() }
 }
@@ -327,6 +334,16 @@ export const scriptDuPoint = (selecteur) => `(() => {
   const r = cible.getBoundingClientRect()
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
 })()`
+
+/**
+ * Le point de `souris:<x>,<y>`, en pixels de page, ou `null` s'il ne se lit pas. Pure. Une scene
+ * dessinee dans une toile (le Quartier de l'Accueil) n'a aucun element a viser : son survol ne se
+ * prouve qu'en posant la vraie souris a un point lu sur une premiere capture.
+ */
+export const pointDeLaSouris = (texte) => {
+  const m = /^(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)$/u.exec(texte.trim())
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : null
+}
 
 /** Les ordres d'un vrai clic gauche, Alt tenu (`modifiers: 1` dans le pilotage du navigateur). */
 export const clicAltSouris = ({ x, y }) => [
@@ -1561,6 +1578,11 @@ const main = async () => {
         // Le geste capture l'element AVANT de changer de vue (1,5 s au plus, alt-clic.ts) : une
         // capture prend environ 1 s dans l'instance cachee, soit plus que la pause ordinaire.
         await new Promise((r) => setTimeout(r, 2500))
+      } else if (geste.geste === 'souris') {
+        // La vraie souris, sans clic : le navigateur choisit lui-meme l'element sous le point.
+        const point = pointDeLaSouris(geste.selecteur)
+        trouve = Boolean(point)
+        if (point) await envoyer('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
       } else {
         trouve = await evaluer(scriptDuGeste(geste))
       }
