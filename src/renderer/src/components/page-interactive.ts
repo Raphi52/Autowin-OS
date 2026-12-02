@@ -94,7 +94,7 @@ export type MessagePage =
   | { etat: 'pong' }
   | { etat: 'touchee' }
   | { etat: 'echap' }
-  | { etat: 'ressources'; demande: number; moteur: string; graphiques: string }
+  | { etat: 'ressources'; demande: number; moteur: string; graphiques: string; react: string }
 
 const texteBorne = (valeur: unknown): string =>
   (valeur === undefined || valeur === null ? '' : String(valeur)).slice(0, MAX_MESSAGE)
@@ -110,18 +110,23 @@ export function lireMessagePage(donnees: unknown): MessagePage | null {
     case 'touchee':
     case 'echap':
       return { etat: d.etat }
-    case 'ressources':
+    case 'ressources': {
+      // `react` : seulement de la page React (amorce.js) ; une page d'avant ne l'envoie pas.
+      const react = d.react === undefined ? '' : d.react
       return Number.isInteger(d.demande) &&
         typeof d.moteur === 'string' &&
         typeof d.graphiques === 'string' &&
-        d.moteur.length + d.graphiques.length <= MAX_RESSOURCE
+        typeof react === 'string' &&
+        d.moteur.length + d.graphiques.length + react.length <= MAX_RESSOURCE
         ? {
             etat: 'ressources',
             demande: d.demande as number,
             moteur: d.moteur,
-            graphiques: d.graphiques
+            graphiques: d.graphiques,
+            react
           }
         : null
+    }
     case 'hauteur': {
       const hauteur = borneHauteurPage(d.hauteur)
       return hauteur === null ? null : { etat: 'hauteur', hauteur }

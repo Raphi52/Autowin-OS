@@ -210,9 +210,14 @@ export function pluginScene3d({ dossier = DOSSIER_PAR_DEFAUT } = {}) {
     return construites.get(nom)
   }
   const sources = new Set(
-    ['amorce.js', 'graphiques.js', 'runtime.js', 'react-page.js', 'compiler-jsx.mjs'].map((nom) =>
-      resolve(dossier, nom)
-    )
+    [
+      'amorce.js',
+      'graphiques.js',
+      'runtime.js',
+      'react-page.js',
+      'compiler-jsx.mjs',
+      'composants-page.mjs'
+    ].map((nom) => resolve(dossier, nom))
   )
   return {
     name: 'autowin-scene-3d',

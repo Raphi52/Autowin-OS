@@ -1,18 +1,68 @@
-/* Bloc ```page-react du fil : la page prend toute la largeur de la réponse, sans bord ni fond, à la
-   hauteur que la page signale (CadreReactGenere.tsx). */
-.bloc-page-react {
-  margin: 6px 0;
+/* Bloc ```page-react du fil (BlocPageReact.tsx). Le bloc reprend la présentation des pages
+   interactives (BlocHtmlInteractif.css : sans bord ni fond, barre sous la page, vue agrandie) ; ici,
+   seulement ce qui lui est propre. */
+
+/* Vue agrandie : le cadre est dans une enveloppe (CadreReactGenere.tsx), c'est elle qui s'étire. */
+.bloc-page-react:popover-open .page-react-cadre {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
-.page-react-cadre iframe {
-  display: block;
-  width: 100%;
+.bloc-page-react:popover-open .page-react-cadre iframe {
+  flex: 1 1 auto;
+  height: auto;
+}
+
+.page-react-cadre[hidden] {
+  display: none;
+}
+
+/* Sous la page : les pages déjà écrites du fil à gauche (toujours visibles : c'est une navigation),
+   la barre d'actions à droite (discrète tant que le bloc n'est pas survolé). */
+.bloc-page-react__pied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+
+.bloc-page-react__pied .bloc-html-interactif__barre {
+  margin-left: auto;
+}
+
+.bloc-page-react__pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 4px;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.bloc-page-react__pages button {
+  padding: 1px 7px;
   border: 0;
+  border-radius: 6px;
   background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  cursor: pointer;
 }
 
-.bloc-page-react-avis {
-  margin: 4px 0 0;
-  color: var(--warn);
-  font-size: 12px;
+.bloc-page-react__pages button:hover:not(:disabled),
+.bloc-page-react__pages button:focus-visible {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.bloc-page-react__pages button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.bloc-page-react__pages [data-action='page-react-revenir'] {
+  color: var(--gold-clair);
 }

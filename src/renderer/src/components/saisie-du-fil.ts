@@ -21,4 +21,6 @@ export const RemplirSaisieDuFil = createContext<((texte: string) => void) | null
  * acceptée que juste après un vrai clic (`BlocPageReact.tsx`). Ailleurs (null), le lien remplit la
  * saisie, comme dans une page interactive.
  */
-export const EnvoyerDepuisLaPage = createContext<((texte: string) => void) | null>(null)
+export const EnvoyerDepuisLaPage = createContext<
+  ((texte: string, etatDeLaPage?: string) => void) | null
+>(null)

@@ -1534,7 +1534,8 @@ export function ChatView({
   // dernier `send`, lu au clic). Fil éteint : null, le lien remplit la saisie.
   const envoyerDepuisLaPage =
     pageReact && activeId
-      ? (libelle: string): void => void sendRef.current?.(messageDuClic(libelle))
+      ? (libelle: string, etatDeLaPage?: string): void =>
+          void sendRef.current?.(messageDuClic(libelle, etatDeLaPage))
       : null
   useTenirRefAJour(recevoirElementCibleRef, recevoirElementCible)
   const {

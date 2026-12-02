@@ -184,6 +184,7 @@ function renderMarkdownBlocks(text: string, keyPrefix: string): React.ReactNode[
           key={`${keyPrefix}-page-react-${index}`}
           code={block.content}
           fin={block.fin === true}
+          suite={block.suite === true}
         />
       )
     if (block.kind === 'scene-3d')

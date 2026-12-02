@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react'
 import {
   doitIgnorerDefilementDeBascule,
   isChatNearBottom,
@@ -15,6 +16,12 @@ import { VueMesuree } from './VueMesuree'
 import { PointerMomentVideo, type MomentPointe } from './video-pointage-context'
 import { RunsEnDirect } from './runs-en-direct'
 import { EnvoyerDepuisLaPage, RemplirSaisieDuFil } from './saisie-du-fil'
+import {
+  PagesReactDuFil,
+  memesPages,
+  pagesReactDesMessages,
+  type PagesDuFil
+} from './page-react-fil'
 import type { Conv, DirectiveReceipt, Msg } from './chat-view-types'
 import type { UsageDeSkill } from './chat-home-suggestions'
 
@@ -76,7 +83,7 @@ export function FilDesMessages({
   pointerMomentVideo: (moment: MomentPointe) => void
   remplirSaisie: (texte: string) => void
   /** Fil en page React : un lien de la page ENVOIE son libellé ; null, il remplit la saisie. */
-  envoyerDepuisLaPage: ((texte: string) => void) | null
+  envoyerDepuisLaPage: ((texte: string, etatDeLaPage?: string) => void) | null
   repriseEnCours: boolean
   scrollRef: React.RefObject<HTMLDivElement | null>
   setHasNewActivity: React.Dispatch<React.SetStateAction<boolean>>
@@ -84,6 +91,17 @@ export function FilDesMessages({
   surRelachementDansLeFil: () => void
   usagesAccueil: UsageDeSkill[]
 }): React.JSX.Element {
+  // Les pages React du fil, vues par chacune (retour sans IA, page de suite, mémoire du fil). La
+  // liste ne change d'identité que si une page close apparaît : écrire une réponse ne redessine pas
+  // les pages au-dessus.
+  const pagesCalculees = useMemo(() => pagesReactDesMessages(messages), [messages])
+  const [pagesDuFil, setPagesDuFil] = useState<PagesDuFil>(() => ({
+    fil: activeId,
+    pages: pagesCalculees
+  }))
+  if (pagesDuFil.fil !== activeId || !memesPages(pagesDuFil.pages, pagesCalculees)) {
+    setPagesDuFil({ fil: activeId, pages: pagesCalculees })
+  }
   return (
     <div
       className={`chat-scroll scroll-y chat-scroll--ascenseur${repriseEnCours ? ' chat-scroll--reprise' : ''}`}
@@ -216,7 +234,7 @@ export function FilDesMessages({
             {/* Boutons de choix des pages interactives : ils remplissent CETTE saisie. */}
             <RemplirSaisieDuFil.Provider value={remplirSaisie}>
               <EnvoyerDepuisLaPage.Provider value={envoyerDepuisLaPage}>
-                {filRendu}
+                <PagesReactDuFil.Provider value={pagesDuFil}>{filRendu}</PagesReactDuFil.Provider>
               </EnvoyerDepuisLaPage.Provider>
             </RemplirSaisieDuFil.Provider>
           </RunsEnDirect.Provider>

@@ -10,7 +10,7 @@
  * qu'elle est complète (`src/renderer/scene-3d/compiler-jsx.mjs`).
  */
 
-import { FORME_PAGE_REACT } from '../../shared/ui-generative'
+import { FORME_PAGE_REACT, MOT_SUITE } from '../../shared/ui-generative'
 
 const CLOTURE = '```'
 
@@ -31,8 +31,12 @@ export const CONSIGNE_UI_GENERATIVE = [
   '- classes déjà disponibles (className) : aw-kicker (surtitre), aw-chiffre (chiffre clé), aw-discret (texte atténué), aw-chip (valeur en puce), aw-ok, aw-ko, aw-attention (statuts), aw-grille (colonnes fluides), et <hr className="aw-filet" /> entre deux sections ;',
   '- styles par style={{…}}, ou une balise <style> rendue par une section ;',
   "- graphique : dans un useEffect, autowin.graphique(ref.current, {type: 'barres'|'lignes'|'aires'|'secteurs'|'points', titre, categories, valeurs, unite}) dessine axes, légende et survol ;",
+  "- composants tout faits, à préférer à une version écrite à la main (thème suivi, nombres à la française) : <autowin.Tableau colonnes={[{cle, titre, unite}] ou ['cle']} lignes={[…]} filtre tri={{cle, sens: 'croissant'|'decroissant'}} memoire=\"commandes\" /> (tri au clic sur un en-tête, `filtre` ajoute une recherche) ; <autowin.Onglets onglets={[{titre, contenu}]} memoire=\"vue\" /> (contenu : du JSX ou un composant) ; <autowin.Chiffres chiffres={[{libelle, valeur, unite, detail, ton: 'ok'|'ko'|'attention'}]} /> (rangée de chiffres clés) ;",
+  "- mémoire de la page : const [x, setX] = autowin.useMemoire('cle', valeurInitiale) est un useState que le fil garde d'une page à la suivante ; `memoire=\"nom\"` fait de même pour le tri, le filtre ou l'onglet ouvert. Ce qu'elle garde t'arrive avec le message du clic (« État de la page : cle = valeur ») : écris la page suivante d'après ;",
   '- largeur fluide (100 %), corps de texte 14px, mise en page soignée et dense ;',
   '- aucun réseau dans la page (ni fetch ni image par adresse) : les données sont écrites dans le code, les dessins en SVG ; ni alert, ni confirm, ni prompt.',
   '',
-  'Navigation : chaque élément qui mène à une page suivante (voir le détail, ouvrir, comparer, filtrer…) est un lien <a href="#autowin-prompt">libellé</a>. Au clic, ce libellé t\'arrive dans CE fil comme message suivant (« Clic sur le lien « … » de la page affichée. ») : la page affichée est ta réponse précédente. Écris des libellés explicites et autonomes (« Détail de la commande 1042 », jamais « Voir »). Pour une demande composée par la page (un formulaire), appelle autowin.remplirSaisie(texte) dans le gestionnaire du clic : ce texte t\'arrive de même.'
+  'Navigation : chaque élément qui mène à une page suivante (voir le détail, ouvrir, comparer, filtrer…) est un lien <a href="#autowin-prompt">libellé</a>. Au clic, ce libellé t\'arrive dans CE fil comme message suivant (« Clic sur le lien « … » de la page affichée. ») : la page affichée est ta réponse précédente. Écris des libellés explicites et autonomes (« Détail de la commande 1042 », jamais « Voir »). Pour une demande composée par la page (un formulaire), appelle autowin.remplirSaisie(texte) dans le gestionnaire du clic : ce texte t\'arrive de même.',
+  '',
+  `Page suivante qui ne change qu'une partie de la précédente : ouvre le bloc par ${CLOTURE}${FORME_PAGE_REACT} ${MOT_SUITE} et n'y écris QUE les déclarations qui changent ; le fil les lit par-dessus ta page précédente (même nom = remplacée à sa place, nom nouveau = ajoutée avant App). Une section nouvelle demande aussi la nouvelle App qui l'affiche. Une page sans rapport avec la précédente s'écrit en entier.`
 ].join('\n')

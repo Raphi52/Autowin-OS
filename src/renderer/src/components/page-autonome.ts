@@ -19,6 +19,8 @@ import type { ThemePage } from './page-interactive'
 export interface RessourcesPage {
   moteur: string
   graphiques: string
+  /** React et le compilateur JSX de la page isolée (react-page.js) : seulement d'une page React. */
+  react?: string
 }
 
 /** La politique de la page du fil (page-scene-3d.mjs), sans `sha256` : tout est en ligne ici. */
@@ -133,4 +135,64 @@ export function pageAutonome({
     doc.head.appendChild(noeud)
   }
   return `<!doctype html>\n${doc.documentElement.outerHTML}\n`
+}
+
+/**
+ * Dans un script en ligne, `<` s'écrit par son échappement JSON (\u003c) : le code de la page ne
+ * ferme jamais la balise, et la chaîne relue reste identique.
+ */
+const pourScript = (valeur: unknown): string => JSON.stringify(valeur).replace(/</gu, '\\u003c')
+
+/**
+ * Une page React du fil en fichier autonome : la même racine que dans le fil, le moteur React de la
+ * page isolée (qui pose `autowinPageReact`, composants tout faits compris) et le code de la page,
+ * compilé à l'ouverture comme dans le fil. Une erreur s'affiche dans la page au lieu d'un blanc.
+ */
+export function pageReactAutonome({
+  code,
+  style,
+  theme,
+  titre,
+  ressources
+}: {
+  code: string
+  style: string
+  theme: ThemePage
+  titre: string
+  ressources: RessourcesPage
+}): string {
+  const lancer =
+    "const racine = document.getElementById('autowin-racine-react');" +
+    'const montrer = (erreur) => { const p = document.createElement("pre");' +
+    ' p.textContent = String(erreur && erreur.message ? erreur.message : erreur); document.body.appendChild(p) };' +
+    `const issue = autowinPageReact.afficher(racine, ${pourScript(code)}, true, montrer);` +
+    'if (issue && issue.erreur) montrer(issue.erreur);'
+  return pageAutonome({
+    html:
+      '<div id="autowin-racine-react"></div>' +
+      // Le moteur arrive déjà sans fermeture de balise (page-scene-3d.mjs) ; on le garantit ici.
+      `<script>${(ressources.react ?? '').replace(/<\/script/giu, '<\\/script')}</script>` +
+      `<script>${lancer}</script>`,
+    style,
+    theme,
+    titre,
+    // La boîte à graphiques n'est posée que si le code s'en sert : le test lit le code dans le HTML.
+    ressources: { ...ressources, moteur: '' }
+  })
+}
+
+/**
+ * Le fichier part par le telechargement de Chromium, donc par la boite « Enregistrer sous » de
+ * Windows. Ancre posee HORS du fil : le clic des liens du Markdown ne doit pas la voir.
+ */
+export function telecharger(contenu: string, nom: string): void {
+  const adresse = URL.createObjectURL(new Blob([contenu], { type: 'text/html;charset=utf-8' }))
+  const ancre = document.createElement('a')
+  ancre.href = adresse
+  ancre.download = nom
+  ancre.hidden = true
+  document.body.appendChild(ancre)
+  ancre.click()
+  ancre.remove()
+  window.setTimeout(() => URL.revokeObjectURL(adresse), 60_000)
 }

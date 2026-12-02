@@ -15,8 +15,19 @@
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'
 import { aAfficher, compilerJsx, prefixeCompilable } from './compiler-jsx.mjs'
+import { COMPOSANTS_PAGE } from './composants-page.mjs'
 
 const h = React.createElement
+
+/**
+ * Le `autowin` que reçoit le code du modèle : celui de l'amorce (`graphique`, `remplirSaisie`),
+ * garni des composants tout faits. Sans amorce (banc, test), un objet neuf qui les porte quand même.
+ */
+function autowinDeLaPage() {
+  const autowin =
+    globalThis.autowin && typeof globalThis.autowin === 'object' ? globalThis.autowin : {}
+  return Object.assign(autowin, COMPOSANTS_PAGE)
+}
 
 /** Une section qui casse n'emporte pas les autres ; à la fin, son erreur remonte à l'amorce. */
 class Garde extends React.Component {
@@ -54,7 +65,7 @@ export function afficher(element, source, fin, surErreur) {
   if (compile.code === dernierCode && !fin) return {}
   let composants
   try {
-    composants = new Function('React', 'autowin', compile.code)(React, globalThis.autowin)
+    composants = new Function('React', 'autowin', compile.code)(React, autowinDeLaPage())
   } catch (erreur) {
     return fin ? { erreur } : {}
   }

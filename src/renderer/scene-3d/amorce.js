@@ -707,7 +707,9 @@
         etat: 'ressources',
         demande: donnees.ressources,
         moteur: moteurCharge ? texteMoteur : '',
-        graphiques: texteGraphiques
+        graphiques: texteGraphiques,
+        // Page React : son moteur (React et le compilateur JSX), pour un fichier qui tourne seul.
+        react: texteReact
       })
       return
     }

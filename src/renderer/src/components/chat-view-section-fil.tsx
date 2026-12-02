@@ -298,7 +298,7 @@ export function SectionDuFil({
   rechercheFilOuverte: boolean
   remplirSaisie: (texte: string) => void
   /** Fil en page React : un lien de la page envoie son libellé (null : il remplit la saisie). */
-  envoyerDepuisLaPage: ((texte: string) => void) | null
+  envoyerDepuisLaPage: ((texte: string, etatDeLaPage?: string) => void) | null
   /** Interrupteur « page React » de la saisie (`chat-view-page-react.ts`). */
   pageReact: boolean
   basculerPageReact: () => void

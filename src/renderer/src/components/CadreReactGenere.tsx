@@ -9,6 +9,10 @@
  *
  * Même cadre du début à la fin d'une écriture (le fil garde la clé du bloc) : la page se complète
  * sous les yeux de l'utilisateur au lieu de se recharger.
+ *
+ * MÉMOIRE : le stockage de la page (`localStorage`, où `autowin.useMemoire` écrit) est chargé avant
+ * la page et gardé sous `cleStockage` — la clé du FIL, pas de la page : la page suivante du fil le
+ * retrouve. Chaque changement remonte aussi au bloc (`surStockage`), qui le joint au message d'un clic.
  */
 import { useEffect, useRef, useState } from 'react'
 import { NOM_PAGE_REACT, TYPE_MESSAGE_SCENE_3D } from '../../../shared/scene-3d'
@@ -16,10 +20,13 @@ import {
   HAUTEUR_INITIALE_PAGE,
   SANDBOX_PAGE_INTERACTIVE,
   STYLE_PAGE_INTERACTIVE,
+  chargerStockageDeLaPage,
   lireMessagePage,
   lireThemePourPage,
-  reponseALaPage
+  reponseALaPage,
+  retenirStockageDeLaPage
 } from './page-interactive'
+import type { RessourcesPage } from './page-autonome'
 
 /** La racine où react-page.js monte la page (lue par l'amorce, `afficherReact`). */
 const RACINE_REACT = '<div id="autowin-racine-react"></div>'
@@ -33,47 +40,83 @@ export interface ProprietesCadreReact {
   surLien: (texte: string) => void
   /** Une erreur de la page terminée (compilation ou rendu). */
   surErreur: (message: string) => void
+  /** Où le fil garde le stockage de ses pages ; null : la page n'a qu'un stockage de passage. */
+  cleStockage?: string | null
+  /** Le stockage de la page a changé (mémoire de la page). */
+  surStockage?: (donnees: Record<string, string>) => void
+  /** Numéro de la dernière demande du moteur de la page (« Enregistrer ») ; 0 : aucune. */
+  demandeRessources?: number
+  surRessources?: (demande: number, ressources: RessourcesPage) => void
+  /** Vue agrandie : le cadre prend la hauteur que lui donne le bloc, pas celle de la page. */
+  agrandi?: boolean
+  /** Échap dans la page, que le fil ne voit pas. */
+  surEchap?: () => void
+  /** Masqué (lecture du code) sans être démonté : la page garde son état. */
+  masque?: boolean
 }
 
 export function CadreReactGenere({
   code,
   fin,
   surLien,
-  surErreur
+  surErreur,
+  cleStockage = null,
+  surStockage,
+  demandeRessources = 0,
+  surRessources,
+  agrandi = false,
+  surEchap,
+  masque = false
 }: ProprietesCadreReact): React.JSX.Element {
   const cadreRef = useRef<HTMLIFrameElement>(null)
   const hoteRef = useRef<HTMLDivElement>(null)
   const [prete, setPrete] = useState(false)
   const [hauteur, setHauteur] = useState(HAUTEUR_INITIALE_PAGE)
   // Lus par l’écouteur, abonné une seule fois : il doit voir le dernier état et les derniers rappels.
-  const dernier = useRef({ fin, surLien, surErreur })
+  const dernier = useRef({
+    fin,
+    surLien,
+    surErreur,
+    cleStockage,
+    surStockage,
+    surRessources,
+    surEchap
+  })
   useEffect(() => {
-    dernier.current = { fin, surLien, surErreur }
-  }, [fin, surLien, surErreur])
+    dernier.current = { fin, surLien, surErreur, cleStockage, surStockage, surRessources, surEchap }
+  }, [fin, surLien, surErreur, cleStockage, surStockage, surRessources, surEchap])
 
   useEffect(() => {
+    const lancer = (cadre: Window, stockage: Record<string, string>): void => {
+      // La page a pu être relancée pendant la lecture du disque : ce cadre n'existe plus.
+      if (cadreRef.current?.contentWindow !== cadre) return
+      const hote = hoteRef.current
+      cadre.postMessage(
+        {
+          type: TYPE_MESSAGE_SCENE_3D,
+          page: {
+            html: RACINE_REACT,
+            style: STYLE_PAGE_INTERACTIVE,
+            theme: hote ? lireThemePourPage(hote) : undefined,
+            stockage
+          }
+        },
+        '*'
+      )
+      dernier.current.surStockage?.(stockage)
+      setPrete(true)
+    }
     const ecouter = (event: MessageEvent): void => {
       const cadre = cadreRef.current?.contentWindow
       if (!cadre || event.source !== cadre) return
       const message = lireMessagePage(event.data)
       if (!message) return
+      const { cleStockage: cle } = dernier.current
       switch (message.etat) {
-        case 'pret': {
-          const hote = hoteRef.current
-          cadre.postMessage(
-            {
-              type: TYPE_MESSAGE_SCENE_3D,
-              page: {
-                html: RACINE_REACT,
-                style: STYLE_PAGE_INTERACTIVE,
-                theme: hote ? lireThemePourPage(hote) : undefined
-              }
-            },
-            '*'
-          )
-          setPrete(true)
+        case 'pret':
+          if (cle) chargerStockageDeLaPage(cle, (stockage) => lancer(cadre, stockage ?? {}))
+          else lancer(cadre, {})
           return
-        }
         case 'hauteur':
           setHauteur(message.hauteur)
           return
@@ -82,6 +125,16 @@ export function CadreReactGenere({
           return
         case 'erreur':
           if (dernier.current.fin) dernier.current.surErreur(message.message)
+          return
+        case 'stockage':
+          if (cle) retenirStockageDeLaPage(cle, message.donnees)
+          dernier.current.surStockage?.(message.donnees)
+          return
+        case 'ressources':
+          dernier.current.surRessources?.(message.demande, message)
+          return
+        case 'echap':
+          dernier.current.surEchap?.()
           return
         case 'copier':
           // Le presse-papiers n'est pas servi à une page React : elle le sait au lieu d'attendre.
@@ -106,6 +159,15 @@ export function CadreReactGenere({
     )
   }, [prete, code, fin])
 
+  // « Enregistrer » : le moteur React et la boîte à graphiques vivent dans la page isolée.
+  useEffect(() => {
+    if (!prete || demandeRessources <= 0) return
+    cadreRef.current?.contentWindow?.postMessage(
+      { type: TYPE_MESSAGE_SCENE_3D, ressources: demandeRessources },
+      '*'
+    )
+  }, [prete, demandeRessources])
+
   // Changement de thème (attributs de la racine) : la page suit sans se recharger.
   useEffect(() => {
     if (typeof MutationObserver === 'undefined') return
@@ -121,12 +183,13 @@ export function CadreReactGenere({
   }, [])
 
   return (
-    <div ref={hoteRef} className="page-react-cadre">
+    <div ref={hoteRef} className="page-react-cadre" hidden={masque}>
       <iframe
         ref={cadreRef}
+        className="bloc-html-interactif__cadre"
         title="Page générée"
         data-testid="page-react-cadre"
-        style={{ height: `${hauteur}px` }}
+        style={agrandi ? undefined : { height: `${hauteur}px` }}
         // La page isolée React, l'une des seules adresses que le filtre de navigation de la fenêtre
         // accepte pour un cadre (isSceneFrameUrl).
         src={NOM_PAGE_REACT}

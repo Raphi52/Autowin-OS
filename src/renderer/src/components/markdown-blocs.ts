@@ -15,7 +15,7 @@ import {
 } from '../../../shared/scene-3d'
 import { estFormeDonnees, lireBlocDonnees, type BlocDonnees } from '../../../shared/blocs-donnees'
 import { FORME_FILS, lireBlocFils, type TacheDeFil } from '../../../shared/lancer-en-fils'
-import { FORME_PAGE_REACT } from '../../../shared/ui-generative'
+import { FORME_PAGE_REACT, MOT_SUITE } from '../../../shared/ui-generative'
 
 export type MarkdownBlock = {
   kind:
@@ -32,6 +32,8 @@ export type MarkdownBlock = {
   content: string
   /** Bloc `page-react` seulement : la fence est close, la page est entière. */
   fin?: boolean
+  /** Bloc `page-react` seulement : ```page-react suite, à lire par-dessus la page précédente. */
+  suite?: boolean
   /** Bloc `donnees` seulement : la source deja LUE. Le decoupage est cache par contenu. */
   donnees?: BlocDonnees
   /** Bloc `fils` seulement : les taches deja LUES de la proposition « Lancer en N fils ». */
@@ -47,6 +49,7 @@ export const MAX_MERMAID_CHARS = 80_000
 type MarkdownAstNode = {
   type?: string
   lang?: string | null
+  meta?: string | null
   value?: string
   position?: { start?: { offset?: number }; end?: { offset?: number } }
   children?: MarkdownAstNode[]
@@ -56,6 +59,8 @@ type MarkdownCodeSpan = {
   start: number
   end: number
   language: string | null
+  /** Ce qui suit le langage sur la ligne d'ouverture (`suite` d'une page React). */
+  meta: string | null
   content: string
   source: string
 }
@@ -176,6 +181,7 @@ function decouper(text: string): { blocs: MarkdownBlock[]; sur: number; blocsSur
           start,
           end,
           language: node.lang ?? null,
+          meta: node.meta ?? null,
           content: node.value ?? '',
           source: text.slice(start, end)
         })
@@ -246,7 +252,12 @@ function decouper(text: string): { blocs: MarkdownBlock[]; sur: number; blocsSur
       span.content.length <= MAX_PAGE_INTERACTIVE_CHARS &&
       !authoritativeOrchestrationClosureSpan(span.content)
     ) {
-      blocks.push({ kind: 'page-react', content: span.content, fin: ferme })
+      blocks.push({
+        kind: 'page-react',
+        content: span.content,
+        fin: ferme,
+        suite: span.meta?.trim() === MOT_SUITE
+      })
       cursor = span.end
       if (ferme) {
         sur = span.end
