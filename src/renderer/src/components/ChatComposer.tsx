@@ -554,7 +554,34 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
       }
     }
 
-    const canResume = props.resumeAvailable && !input.trim() && props.attachmentCount === 0
+    const champVide = !input.trim() && props.attachmentCount === 0
+    const canResume = props.resumeAvailable && champVide
+    /*
+     * ENVOYER ET DICTER, UN SEUL BOUTON (2026-12-02 : « le bouton envoyer quand j'ai rien écrit il
+     * doit lancer le micro »). Champ vide → le micro ; dès qu'il y a de quoi partir → l'avion.
+     * Une dictée commencée garde le bouton jusqu'à sa fin : le texte qu'elle écrit en route remplit
+     * le champ, et l'avion ne doit pas remplacer l'arrêt sous le doigt. Au repos, Reprendre passe
+     * avant le micro : c'est le geste attendu juste après un tour coupé.
+     */
+    const dicteeEnCours = dicteeEtat !== 'inactif' || dicteeInstallation
+    const reprise = canResume && !dicteeEnCours
+    const boutonDictee = dicteeEnCours || (champVide && !canResume)
+    const libelleDictee =
+      dicteeEtat === 'ecoute'
+        ? t('chat.dictee.arreterEtTranscrire')
+        : dicteeEtat === 'transcription'
+          ? t('chat.dictee.transcription')
+          : dicteeInstallation
+            ? t('chat.dictee.installation')
+            : dicteeInstallee === false
+              ? t('chat.dictee.nonInstallee')
+              : t('chat.dictee.dicter')
+    const titreDictee = dicteeInstallation
+      ? t('chat.dictee.installation')
+      : dicteeInstallee === false
+        ? t('chat.dictee.nonInstallee')
+        : (dicteeErreur ??
+          (dicteeEtat === 'ecoute' ? t('chat.dictee.arreter') : t('chat.dictee.dicterWhisper')))
     const mentions = matchMentions(input, props.mentionSources)
     const mentionsVisibles = mentionDismissed ? [] : mentions
     const slashItems = matchSlashCommands(input, props.skillCommands)
@@ -875,48 +902,9 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
                     : t('chat.placeholder')
               }
             />
-            <button
-              type="button"
-              className={`btn composer-dictee${dicteeEtat === 'ecoute' ? ' is-recording' : ''}${
-                dicteeEtat === 'transcription' ? ' is-transcribing' : ''
-              }`}
-              data-testid="composer-dictee"
-              onClick={() => void basculerDictee()}
-              disabled={dicteeEtat === 'transcription' || dicteeInstallation}
-              aria-pressed={dicteeEtat === 'ecoute'}
-              aria-label={
-                dicteeEtat === 'ecoute'
-                  ? t('chat.dictee.arreterEtTranscrire')
-                  : dicteeEtat === 'transcription'
-                    ? t('chat.dictee.transcription')
-                    : dicteeInstallation
-                      ? t('chat.dictee.installation')
-                      : dicteeInstallee === false
-                        ? t('chat.dictee.nonInstallee')
-                        : t('chat.dictee.dicter')
-              }
-              title={
-                dicteeInstallation
-                  ? t('chat.dictee.installation')
-                  : dicteeInstallee === false
-                  ? t('chat.dictee.nonInstallee')
-                  : (dicteeErreur ??
-                    (dicteeEtat === 'ecoute'
-                      ? t('chat.dictee.arreter')
-                      : t('chat.dictee.dicterWhisper')))
-              }
-            >
-              {dicteeInstallation ? (
-                // L'installation dure : l'atome animé dit « ça bosse », comme partout ailleurs.
-                <Spinner size={15} />
-              ) : dicteeEtat === 'transcription' ? (
-                <IconeTranscription />
-              ) : dicteeEtat === 'ecoute' ? (
-                <IconeArret />
-              ) : (
-                <IconeMicroTrait />
-              )}
-            </button>
+            {props.metaNode}
+            {/* La jauge suit `.composer-meta` (ChatComposerExtras.css) : elle se pose au bout de la
+                rangée d'outils, sous le bouton qui écoute, au lieu de s'intercaler entre les icônes. */}
             {dicteeEtat === 'ecoute' ? (
               <span
                 className="composer-dictee-niveau"
@@ -951,45 +939,75 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
                 />
               </span>
             ) : null}
-            {props.metaNode}
             {props.stopNode}
+            {/* `is-stop` en écoute : chaque thème peint déjà ce bouton en rouge d'arrêt sous cette
+                classe et l'exclut de son habillage « prêt à envoyer » (ChatView.css, thèmes). */}
             <button
-              className={`btn-accent btn composer-send${canResume ? ' is-resume' : ''}`}
+              className={`btn-accent btn composer-send${reprise ? ' is-resume' : ''}${
+                boutonDictee ? ' is-dictee' : ''
+              }${dicteeEtat === 'ecoute' ? ' is-stop is-recording' : ''}`}
               data-testid="composer-send"
+              data-mode={reprise ? 'reprise' : boutonDictee ? 'dictee' : 'envoi'}
               onClick={() => {
+                if (boutonDictee) {
+                  void basculerDictee()
+                  return
+                }
                 if (props.onBtw()) return
                 // Plus de branche « composer vide → arrêter » : Stop a son propre bouton, ce bouton
-                // ne fait plus qu'une chose à la fois — reprendre, mettre en file, ou envoyer.
-                if (canResume) {
+                // ne fait plus qu'une chose à la fois — dicter, reprendre, mettre en file, ou envoyer.
+                if (reprise) {
                   props.onResume()
                   return
                 }
                 envoyer()
               }}
               disabled={
-                props.busy
-                  ? !props.hasActiveConversation || !input.trim()
-                  : canResume
-                    ? false
-                    : !input.trim() && props.attachmentCount === 0
+                boutonDictee
+                  ? dicteeEtat === 'transcription' || dicteeInstallation
+                  : props.busy
+                    ? !props.hasActiveConversation || !input.trim()
+                    : reprise
+                      ? false
+                      : champVide
               }
+              aria-pressed={boutonDictee ? dicteeEtat === 'ecoute' : undefined}
               aria-label={
-                canResume
-                  ? t('chat.envoi.reprendreAria')
-                  : props.busy
-                    ? t('chat.envoi.orienterAria')
-                    : t('chat.envoi.envoyerAria')
+                boutonDictee
+                  ? libelleDictee
+                  : reprise
+                    ? t('chat.envoi.reprendreAria')
+                    : props.busy
+                      ? t('chat.envoi.orienterAria')
+                      : t('chat.envoi.envoyerAria')
               }
+              title={boutonDictee ? titreDictee : undefined}
             >
-              <span className="composer-btn-glyph" aria-hidden="true">
-                {canResume ? '↻' : <IconeEnvoyer />}
-              </span>
+              {boutonDictee ? (
+                dicteeInstallation ? (
+                  // L'installation dure : l'atome animé dit « ça bosse », comme partout ailleurs.
+                  <Spinner size={15} />
+                ) : dicteeEtat === 'transcription' ? (
+                  <IconeTranscription />
+                ) : dicteeEtat === 'ecoute' ? (
+                  <IconeArret />
+                ) : (
+                  // Enfant DIRECT du bouton : son masque remplit le rond (voir IconeMicroTrait).
+                  <IconeMicroTrait />
+                )
+              ) : (
+                <span className="composer-btn-glyph" aria-hidden="true">
+                  {reprise ? '↻' : <IconeEnvoyer />}
+                </span>
+              )}
               <span className="composer-btn-label">
-                {canResume
-                  ? t('chat.envoi.reprendre')
-                  : props.busy
-                    ? t('chat.envoi.orienter')
-                    : t('chat.envoi.envoyer')}
+                {boutonDictee
+                  ? libelleDictee
+                  : reprise
+                    ? t('chat.envoi.reprendre')
+                    : props.busy
+                      ? t('chat.envoi.orienter')
+                      : t('chat.envoi.envoyer')}
               </span>
             </button>
           </div>

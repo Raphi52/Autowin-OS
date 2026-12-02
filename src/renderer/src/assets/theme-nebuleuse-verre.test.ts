@@ -633,14 +633,15 @@ describe('Envoyer en gel fondu bleu-rose', () => {
 })
 
 /**
- * ICONES NUES « LINEAIRE B » (2026-10-17). Le mode auto, le trombone et le micro
+ * ICONES NUES « LINEAIRE B » (2026-10-17). Le mode auto et le trombone
  * perdent leur rond blanc : le trace seul, en couleur du texte. Le survol pose un aplat gris
  * (langage des boutons holographiques), plus le rose de `.btn`. Les etats qui PORTENT une
- * information gardent leur habit : mode auto allume (or), micro en ecoute ou en transcription.
+ * information gardent leur habit : mode auto allume (or). Le micro a quitte cette rangee le
+ * 2026-12-02 : c'est le bouton d'envoi quand le champ est vide.
  */
 describe('Icones de la saisie nues (Lineaire B)', () => {
   // La question à côté (QuestionACote.tsx) aussi ; ouverte (.actif), elle garde son habit.
-  const NUES = `${PREFIXE} .composer-input-row > :is(.composer-auto:not(.actif), .attachment-button, .composer-question-a-cote:not(.actif), .composer-dictee:not(.is-recording):not(.is-transcribing))`
+  const NUES = `${PREFIXE} .composer-input-row > :is(.composer-auto:not(.actif), .attachment-button, .composer-question-a-cote:not(.actif))`
   /** Le formateur peut couper `:is(...)` sur plusieurs lignes : on compare sans ces blancs. */
   const aplati = (s: string): string =>
     s.replace(/\s+/g, ' ').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').trim()
@@ -674,7 +675,7 @@ describe('Icones de la saisie nues (Lineaire B)', () => {
 
   it('tire ses gris du texte et du fond, et son cadre du nacre du bloc de question', () => {
     const jetons = derniere(
-      `${PREFIXE} .composer-input-row > :is(.composer-auto, .attachment-button, .composer-question-a-cote, .composer-dictee)`
+      `${PREFIXE} .composer-input-row > :is(.composer-auto, .attachment-button, .composer-question-a-cote)`
     )
     expect(jetons['--nv-pastille-gris']).toBe('color-mix(in srgb, var(--text) 14%, var(--bg-0))')
     expect(jetons['--nv-pastille-gris-clair']).toBe(

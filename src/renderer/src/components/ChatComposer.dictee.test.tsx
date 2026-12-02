@@ -93,7 +93,7 @@ describe('ChatComposer — dictée', () => {
       root.render(<ChatComposer {...proprietes({ onDraftInput: (v) => brouillons.push(v) })} />)
     })
 
-    const micro = hote.querySelector<HTMLButtonElement>('[data-testid="composer-dictee"]')
+    const micro = hote.querySelector<HTMLButtonElement>('[data-testid="composer-send"]')
     expect(micro).not.toBeNull()
     // L'icone est DESSINEE (demande du 2026-09-02 : l'emoji etait moche et dependait de la police).
     // Depuis le 2026-10-10 le trace est un masque CSS qui remplit le bouton (centrage a tous les
@@ -157,7 +157,7 @@ describe('ChatComposer — dictée sans Whisper installé', () => {
       await Promise.resolve()
     })
 
-    const micro = hote.querySelector<HTMLButtonElement>('[data-testid="composer-dictee"]')
+    const micro = hote.querySelector<HTMLButtonElement>('[data-testid="composer-send"]')
     expect(micro).not.toBeNull()
     expect(micro!.disabled).toBe(false)
     expect(micro!.title).toContain('Installer')
@@ -199,7 +199,7 @@ describe('ChatComposer — jauge de niveau du micro', () => {
       hote.querySelector<HTMLElement>('[data-testid="composer-dictee-niveau"]')
     expect(jauge()).toBeNull()
 
-    const micro = hote.querySelector<HTMLButtonElement>('[data-testid="composer-dictee"]')
+    const micro = hote.querySelector<HTMLButtonElement>('[data-testid="composer-send"]')
     await act(async () => {
       micro!.click()
     })
@@ -259,7 +259,7 @@ describe('ChatComposer — volume de capture du micro', () => {
       hote.querySelector<HTMLInputElement>('[data-testid="composer-dictee-gain"]')
     expect(curseur()).toBeNull()
 
-    const micro = hote.querySelector<HTMLButtonElement>('[data-testid="composer-dictee"]')
+    const micro = hote.querySelector<HTMLButtonElement>('[data-testid="composer-send"]')
     await act(async () => {
       micro!.click()
     })
@@ -304,7 +304,7 @@ describe('ChatComposer — aperçu de dictée dans la barre', () => {
     await act(async () => {
       root.render(<ChatComposer {...proprietes()} />)
     })
-    const micro = hote.querySelector<HTMLButtonElement>('[data-testid="composer-dictee"]')
+    const micro = hote.querySelector<HTMLButtonElement>('[data-testid="composer-send"]')
     await act(async () => {
       micro!.click()
     })
@@ -329,5 +329,111 @@ describe('ChatComposer — aperçu de dictée dans la barre', () => {
       root.unmount()
     })
     hote.remove()
+  })
+})
+
+/**
+ * ENVOYER ET DICTER, UN SEUL BOUTON (2026-12-02 : « le bouton envoyer quand j'ai rien écrit il doit
+ * lancer le micro avoir l'icone de micro de notre bouton actuel et on enleve notre bouton actuel »).
+ * ENTRÉES QUI DOIVENT FAIRE ÉCHOUER : un second bouton micro resté dans la rangée ; un champ vide
+ * dont le bouton reste grisé ; un texte tapé qui laisse le micro au lieu de l'avion ; une dictée
+ * dont le bouton redevient « Envoyer » dès que sa première phrase entre dans le champ ; un micro
+ * qui prend la place de Reprendre après un tour coupé.
+ */
+describe('ChatComposer — le bouton d’envoi est le micro quand le champ est vide', () => {
+  async function monter(
+    over: Partial<ChatComposerProps> = {}
+  ): Promise<{ hote: HTMLDivElement; bouton: () => HTMLButtonElement; fin: () => Promise<void> }> {
+    const hote = document.createElement('div')
+    document.body.appendChild(hote)
+    const root = createRoot(hote)
+    await act(async () => {
+      root.render(<ChatComposer {...proprietes(over)} />)
+    })
+    return {
+      hote,
+      bouton: () => hote.querySelector<HTMLButtonElement>('[data-testid="composer-send"]')!,
+      fin: async () => {
+        await act(async () => root.unmount())
+        hote.remove()
+      }
+    }
+  }
+
+  function taper(hote: HTMLElement, texte: string): void {
+    const champ = hote.querySelector('textarea') as HTMLTextAreaElement
+    // React lit la valeur par le descripteur natif : l'écrire directement ne déclencherait rien.
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set?.call(
+      champ,
+      texte
+    )
+    champ.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+
+  it('champ vide : micro actif, sans second bouton ; un texte tapé le rend à l’envoi', async () => {
+    const { micros } = brancherAudio(vi.fn(async (_wav: Uint8Array) => ''))
+    const onSend = vi.fn()
+    const { hote, bouton, fin } = await monter({ onSend })
+
+    const anciensMicros = hote.querySelectorAll('[data-testid="composer-dictee"], .composer-dictee')
+    expect(anciensMicros).toHaveLength(0)
+    expect(bouton().dataset.mode).toBe('dictee')
+    expect(bouton().disabled).toBe(false)
+    expect(bouton().querySelector('.composer-dictee-trait')).not.toBeNull()
+
+    await act(async () => taper(hote, 'bonjour'))
+    expect(bouton().dataset.mode).toBe('envoi')
+    expect(bouton().querySelector('.composer-dictee-trait')).toBeNull()
+    expect(bouton().querySelector('.composer-btn-glyph svg')).not.toBeNull()
+    await act(async () => bouton().click())
+    expect(onSend).toHaveBeenCalledTimes(1)
+    expect(micros()).toBe(0)
+
+    await fin()
+  })
+
+  it('une dictée garde son bouton d’arrêt quand sa première phrase entre dans le champ', async () => {
+    const transcrire = vi.fn(async (_wav: Uint8Array) => 'première phrase')
+    const { pousserSon } = brancherAudio(transcrire)
+    const { hote, bouton, fin } = await monter()
+
+    await act(async () => bouton().click())
+    expect(bouton().className).toContain('is-recording')
+    // Plus de 2,5 s de parole sans pause : la phrase est coupée et écrite dans le champ, micro ouvert.
+    for (let n = 0; n < 30; n += 1) {
+      act(() => {
+        pousserSon()
+      })
+    }
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 5))
+    })
+    expect((hote.querySelector('textarea') as HTMLTextAreaElement).value).toContain(
+      'première phrase'
+    )
+    expect(bouton().dataset.mode).toBe('dictee')
+    expect(bouton().className).toContain('is-recording')
+    expect(bouton().className).toContain('is-stop')
+
+    await fin()
+  })
+
+  it('pendant un tour, champ vide : le micro reste à portée pour orienter de vive voix', async () => {
+    brancherAudio(vi.fn(async (_wav: Uint8Array) => ''))
+    const { bouton, fin } = await monter({ busy: true })
+    expect(bouton().dataset.mode).toBe('dictee')
+    expect(bouton().disabled).toBe(false)
+    await fin()
+  })
+
+  it('après un tour coupé, Reprendre passe avant le micro', async () => {
+    const { micros } = brancherAudio(vi.fn(async (_wav: Uint8Array) => ''))
+    const onResume = vi.fn()
+    const { bouton, fin } = await monter({ resumeAvailable: true, onResume })
+    expect(bouton().dataset.mode).toBe('reprise')
+    await act(async () => bouton().click())
+    expect(onResume).toHaveBeenCalledTimes(1)
+    expect(micros()).toBe(0)
+    await fin()
   })
 })

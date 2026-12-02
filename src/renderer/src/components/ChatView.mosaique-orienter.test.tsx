@@ -69,9 +69,11 @@ describe('ChatView — mosaique : Orienter et Stop visent leur fenetre', () => {
     const bouton = h!.container.querySelector(
       '[data-conv-id="A"] [data-testid="composer-send"]'
     ) as HTMLButtonElement
-    expect(bouton.textContent).toContain('Orienter')
+    // Champ vide, le bouton est le micro (2026-12-02) : « Orienter » arrive avec le texte tapé.
+    expect(bouton.dataset.mode).toBe('dictee')
 
     await taper('vise plutot le fichier X')
+    expect(bouton.textContent).toContain('Orienter')
     await cliquer('[data-conv-id="A"] [data-testid="composer-send"]')
 
     expect(injectDirective).toHaveBeenCalledWith('A', 'vise plutot le fichier X')

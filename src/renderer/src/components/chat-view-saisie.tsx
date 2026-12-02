@@ -161,6 +161,39 @@ export function SaisieDuFil({
               provider={bindingEffectif?.provider}
               comptes={comptesDeConversation}
             />
+            {/* EN TÊTE DE LA RANGÉE (2026-12-02 : « on met joindre fichier en premier icône ») : le
+                      premier dans le DOM après la jauge (sortie du flux), sans `order` à part.
+                      `btn` comme ∞ voisin : même fond, même survol, même état
+                      désactivé. Sans elle, le trombone gardait un style à part (survol vert,
+                      contour voilé) que les thèmes générés recopiaient.
+                      JAMAIS DÉSACTIVÉ PENDANT UN TOUR (2026-10-13 : « ça m'empêche
+                      d'upload et de préparer mon prochain prompt pendant que la conv travaille »).
+                      Le glisser-déposer et le collage joignaient déjà pendant le tour ; l'envoi en
+                      cours de tour emporte les pièces jointes (submitBtw, repli en file avec elles). */}
+            <button
+              type="button"
+              className="btn attachment-button"
+              onClick={() => fileInputRef.current?.click()}
+              aria-label={texteFil('saisie.joindre')}
+              title={texteFil('saisie.joindre')}
+            >
+              <svg className="attachment-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="m8.75 12.85 5.9-5.9a3.05 3.05 0 0 1 4.31 4.31l-7.42 7.42a5.05 5.05 0 0 1-7.14-7.14l7.25-7.25"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="m7.55 15.45 7.16-7.16a1.25 1.25 0 0 1 1.77 1.77l-6.12 6.12"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
             {/* MODE AUTO DE CE FIL — distinct du bouton global de la liste des conversations. */}
             <button
               type="button"
@@ -210,37 +243,6 @@ export function SaisieDuFil({
               onClick={() => basculerPageReact()}
             >
               <IconePageReact />
-            </button>
-            {/* `btn` comme ∞ et le micro voisins : même fond, même survol, même état
-                      désactivé. Sans elle, le trombone gardait un style à part (survol vert,
-                      contour voilé) que les thèmes générés recopiaient.
-                      JAMAIS DÉSACTIVÉ PENDANT UN TOUR (2026-10-13 : « ça m'empêche
-                      d'upload et de préparer mon prochain prompt pendant que la conv travaille »).
-                      Le glisser-déposer et le collage joignaient déjà pendant le tour ; l'envoi en
-                      cours de tour emporte les pièces jointes (submitBtw, repli en file avec elles). */}
-            <button
-              type="button"
-              className="btn attachment-button"
-              onClick={() => fileInputRef.current?.click()}
-              aria-label={texteFil('saisie.joindre')}
-              title={texteFil('saisie.joindre')}
-            >
-              <svg className="attachment-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="m8.75 12.85 5.9-5.9a3.05 3.05 0 0 1 4.31 4.31l-7.42 7.42a5.05 5.05 0 0 1-7.14-7.14l7.25-7.25"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="m7.55 15.45 7.16-7.16a1.25 1.25 0 0 1 1.77 1.77l-6.12 6.12"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
             </button>
             {activeId && (
               <BoutonQuestionACote

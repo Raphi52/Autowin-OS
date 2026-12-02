@@ -140,16 +140,16 @@
    2026-09-18, `ChatView.composer-hauteur.test.ts`) : la hauteur vient de l'étage en moins et des
    marges. `order` et non un déplacement du JSX, comme pour le texte et l'envoi.
 
-   POSITIONS (même demande : « question à côté en première position et le micro en 2ème »).
-   La jauge reste en repli à la ligne dans une tuile de mosaïque étroite : base de 120 px.
+   POSITIONS (2026-12-02 : « on met joindre fichier en premier icône ») : trombone, question à
+   côté, puis ∞ et la page React. Le micro n'a plus de place ici : c'est le bouton d'envoi quand
+   le champ est vide (ChatComposer.tsx). La jauge reste en repli à la ligne dans une tuile de mosaïque étroite : base de 120 px.
    La jauge à 100 % forçait le retour à la ligne : sans elle, les boutons remontaient à côté du
    texte et l'écrasaient (capture du jour). Le texte réserve donc la ligne entière, moins l'envoi
    (34 px + l'écart de 6 px). */
 .composer-input-row > textarea {
   flex: 1 1 calc(100% - 40px);
 }
-.composer-input-row > .composer-auto,
-.composer-input-row > .attachment-button {
+.composer-input-row > .composer-auto {
   order: 1;
 }
 /* JAUGE SUR LE BORD DU CADRE (2026-10-31 : « la barre de quota on peut la mettre au
@@ -165,6 +165,7 @@
   margin-top: 0;
 }
 .composer-input-row > .composer-meta,
+.composer-input-row > .composer-dictee-niveau,
 .composer-input-row > .composer-stop {
   order: 3;
 }

@@ -2649,8 +2649,8 @@
    autour d'un gris plus clair (21 %), glyphe en couleur du texte -- il remplace l'or du 2026-09-07 dans
    ce theme. Le bord transparent de 1 px de `.btn` est la place du cadre : rien ne bouge au survol.
    Gris tires de --text et --bg-0 : Holographique blanc, derive de ce fichier, les eclaircit seul.
-   Le micro EN ECOUTE (rouge qui bat) et EN TRANSCRIPTION n'est pas une selection : il garde son habit. */
-:root[data-theme='nebuleuse-verre'] .composer-input-row > :is(.composer-auto, .attachment-button, .composer-question-a-cote, .composer-dictee) {
+   Le micro n'est plus une pastille de cette rangee : c'est le bouton d'envoi quand le champ est vide. */
+:root[data-theme='nebuleuse-verre'] .composer-input-row > :is(.composer-auto, .attachment-button, .composer-question-a-cote) {
   --nv-pastille-gris: color-mix(in srgb, var(--text) 14%, var(--bg-0));
   --nv-pastille-gris-clair: color-mix(in srgb, var(--text) 21%, var(--bg-0));
   --nv-pastille-nacre: linear-gradient(
@@ -2671,32 +2671,21 @@
   color: var(--text);
 }
 /* ICONES NUES « LINEAIRE B » (2026-10-17 : « juste le bouton envoyer et les icones de B
-   lineaire »). Mode auto, trombone et micro perdent leur rond blanc (ChatView.css, « BLANC FRANC
+   lineaire »). Mode auto et trombone perdent leur rond blanc (ChatView.css, « BLANC FRANC
    POUR LES TROIS PASTILLES ») : il ne reste que le trace, en couleur du texte. Le bouton garde sa
    boite de 24 px, la cible du clic ne retrecit pas. Survol = rond nacre holographique (
    juste au-dessus), au lieu du bord rose de `.btn`. Les etats qui PORTENT une information sont
-   exclus et gardent leur habit : mode auto allume (cadre nacre), micro en ecoute ou en
-   transcription. */
+   exclus et gardent leur habit : mode auto allume (cadre nacre). */
 :root[data-theme='nebuleuse-verre']
   .composer-input-row
-  > :is(
-    .composer-auto:not(.actif),
-    .attachment-button,
-    .composer-question-a-cote:not(.actif),
-    .composer-dictee:not(.is-recording):not(.is-transcribing)
-  ) {
+  > :is(.composer-auto:not(.actif), .attachment-button, .composer-question-a-cote:not(.actif)) {
   border-color: transparent;
   background: transparent;
   color: var(--text);
 }
 :root[data-theme='nebuleuse-verre']
   .composer-input-row
-  > :is(
-    .composer-auto:not(.actif),
-    .attachment-button,
-    .composer-question-a-cote:not(.actif),
-    .composer-dictee:not(.is-recording):not(.is-transcribing)
-  ):hover:not(:disabled) {
+  > :is(.composer-auto:not(.actif), .attachment-button, .composer-question-a-cote:not(.actif)):hover:not(:disabled) {
   border-color: transparent;
   background:
     linear-gradient(var(--nv-pastille-gris), var(--nv-pastille-gris)) padding-box,

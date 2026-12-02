@@ -5,7 +5,8 @@ const styles = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
 
 /**
  * LE ROND DU MODE AUTO — geometrie et couleur figees par l'oeil de l'utilisateur, donc verifiees
- * ici : une retouche qui le rend OVALE ou plus gros que le micro repasse inapercue autrement.
+ * ici : une retouche qui le rend OVALE ou plus gros que le bouton d'envoi repasse inapercue
+ * autrement.
  *
  * Deux defauts vecus le 2026-09-07 : (1) `align-self: stretch` etirait le bouton sur la hauteur
  * de la rangee, la largeur restait a 34 px et le cercle rendait un ovale ; (2) l'etat allume
@@ -25,13 +26,17 @@ describe('bouton mode auto du composer — rond, petit, dore', () => {
     expect(base).not.toMatch(/align-self:\s*stretch/)
   })
 
-  it('reste PLUS PETIT que le micro voisin (34 px)', () => {
-    const micro = Number(
-      /^\.composer-dictee\s*\{[\s\S]*?width:\s*(\d+)px/m.exec(styles)?.[1]
+  // Le micro de 34 px est devenu le bouton d'envoi quand le champ est vide (2026-12-02) : le
+  // rond se mesure à ce bouton-là, dans la règle « COMPOSER PLUS BAS » de ChatView.css.
+  it('reste PLUS PETIT que le bouton d envoi, qui porte le micro champ vide (34 px)', () => {
+    const envoi = Number(
+      /^\.composer-input-row > \.composer-send,\s*\.cosmic-outline \.composer-input-row > \.composer-send\s*\{[^}]*?\swidth:\s*(\d+)px/m.exec(
+        styles
+      )?.[1]
     )
     const largeur = Number(/(?:^|\s)width:\s*(\d+)px/.exec(base)?.[1])
-    expect(micro).toBeGreaterThan(0)
-    expect(largeur).toBeLessThan(micro)
+    expect(envoi).toBe(34)
+    expect(largeur).toBeLessThan(envoi)
   })
 
   it('allume, il est DORE et non rose', () => {

@@ -35,7 +35,10 @@ describe('micro du champ de saisie — centré à tous les crans de zoom', () =>
   })
 
   it('aucun décalage réglé à la main sur le micro ni sur son tracé', () => {
-    const corps = regles((s) => /composer-dictee(?![-\w])[^,{]*\b(svg|composer-dictee-trait)\b|\.composer-dictee-trait/.test(s))
+    // Depuis le 2026-12-02 le micro est le bouton d'envoi champ vide : ses états de dictée comptent.
+    const corps = regles((s) =>
+      /\.composer-dictee-trait|\.composer-send\.is-(dictee|recording)/.test(s)
+    )
     expect(corps.length).toBeGreaterThan(0)
     for (const c of corps) expect(c).not.toMatch(/translate/)
   })
