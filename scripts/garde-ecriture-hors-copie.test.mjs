@@ -12,6 +12,7 @@ import {
   refusALaRacineDesCopies,
   refusALaRacineDesDonnees,
   refusALaRacineDuDisque,
+  refusDansLesDepotoirs,
   refusEcritureHorsCopie,
   refusNomReserve,
   sondeSysteme
@@ -702,6 +703,89 @@ describe('refusALaRacineDesDonnees — ni dossier de captures, de preuve, d’ap
 })
 
 /*
+ * RIEN DE NEUF DANS LES DÉPOTOIRS. Relevé du 02/12 : `Documents\Autowin` portait 50 dossiers et
+ * 6,7 Go (maquettes `draft-*`, 3,8 Go de captures et vidéos dans un seul sujet, une copie git),
+ * `D:\tmp` 620 entrées. Les noms de dossiers ci-dessous sont ceux relevés sur le poste.
+ */
+describe('refusDansLesDepotoirs — Documents\\Autowin et D:\\tmp ne reçoivent pas le travail des agents', () => {
+  const DOCS = 'C:\\Users\\utilisateur\\Documents\\Autowin'
+  const EXISTANTS = [
+    DOCS,
+    `${DOCS}\\note-de-frais`,
+    `${DOCS}\\note-de-frais\\scripts`,
+    'D:\\tmp',
+    'D:\\tmp\\vieux-lot',
+    'D:\\Projet'
+  ]
+  const sondeDepotoirs = {
+    ...sondeFictive,
+    existe: (chemin) => EXISTANTS.some((e) => egal(e, chemin))
+  }
+  const appel = (tool_name, tool_input, cwd = 'D:\\Projet') =>
+    refusDansLesDepotoirs(
+      { hook_event_name: 'PreToolUse', tool_name, tool_input, cwd },
+      sondeDepotoirs
+    )
+  const sh = (command) => appel('Bash', { command })
+  const docs = DOCS.replace(/\\/g, '/')
+
+  it.each([
+    ['un sujet neuf pour des maquettes', `mkdir -p "${docs}/draft-accueil"`],
+    ['un sujet neuf par Write', null],
+    ['un fichier posé au premier niveau', `cp rapport.xlsx "${docs}/rapport.xlsx"`],
+    ['un sous-dossier neuf de captures', `mkdir -p "${docs}/note-de-frais/captures"`],
+    [
+      'une capture rangée dans un sous-dossier neuf',
+      `powershell -NoProfile -File scripts/hdesk-observe.ps1 -InstanceId x -Output "${docs}/note-de-frais/demo2-lot8/a.png"`
+    ],
+    ['un journal jeté dans D:\\tmp', 'npm test > D:/tmp/vitest-reprise.txt 2>&1'],
+    ['un dossier neuf dans D:\\tmp (Git Bash)', 'mkdir -p /d/tmp/lot3 2>/dev/null']
+  ])('refusé : %s', (_nom, commande) => {
+    const motif =
+      commande === null
+        ? appel('Write', { file_path: `${DOCS}\\theme-noir-gris\\ap-clair.json`, content: '{}' })
+        : sh(commande)
+    expect(motif).toMatch(/^Refusé/)
+    expect(motif).toContain('$TEMP')
+  })
+
+  it('le refus dit ce que reçoit Documents\\Autowin et comment y créer un sujet demandé', () => {
+    const motif = sh(`mkdir -p "${docs}/draft-accueil"`)
+    expect(motif).toContain(`${DOCS}\\draft-accueil`)
+    expect(motif).toContain("le fichier que l'utilisateur a demandé de recevoir")
+    expect(motif).toContain(`AUTOWIN_DEMANDE_UTILISATEUR=1 mkdir -p "${DOCS}\\draft-accueil"`)
+    expect(sh('echo x > D:/tmp/a.log')).toMatch(/D:\\tmp\\a\.log.*AUTOWIN_DEMANDE_UTILISATEUR=1/s)
+  })
+
+  it.each([
+    [
+      'le fichier demandé, dans un sujet qui existe',
+      `cp note.xlsx "${docs}/note-de-frais/note-de-frais-novembre.xlsx"`
+    ],
+    ['un sous-dossier qui existe', `echo x > "${docs}/note-de-frais/scripts/calcul.ps1"`],
+    ['supprimer un sous-dossier', `rm -rf "${docs}/note-de-frais/scripts"`],
+    ['un sujet demandé (Bash)', `AUTOWIN_DEMANDE_UTILISATEUR=1 mkdir -p "${docs}/bilan-2026"`],
+    [
+      'un sujet demandé (PowerShell)',
+      `$env:AUTOWIN_DEMANDE_UTILISATEUR=1; New-Item -ItemType Directory "${DOCS}\\bilan-2026"`
+    ],
+    ['un dossier de D:\\tmp qui existe', 'echo x > D:/tmp/vieux-lot/a.log'],
+    ['le dossier temporaire', 'mkdir -p "$TEMP/captures" && echo x > "$TEMP/captures/a.png"'],
+    ['un tmp de projet', 'echo x > D:/Projet/tmp/a.log'],
+    ['un voisin de Documents\\Autowin', `echo x > "${docs}OS-presentation/a.md"`],
+    ['lire', `ls "${docs}" && ls D:/tmp`]
+  ])('autorisé : %s', (_nom, commande) => {
+    expect(sh(commande)).toBeUndefined()
+  })
+
+  it('le fichier demandé par Write, dans un sujet qui existe, passe', () => {
+    expect(
+      appel('Write', { file_path: `${DOCS}\\note-de-frais\\recap.md`, content: 'x' })
+    ).toBeUndefined()
+  })
+})
+
+/*
  * LE SCRIPT TEL QUE LES OUTILS LE LANCENT : JSON sur l'entrée, refus structuré sur la sortie, dans une
  * vraie disposition git (dépôt, puis `git worktree add` sous ses données d'app).
  */
@@ -841,6 +925,25 @@ describe('le script lancé comme un contrôle « avant outil »', () => {
     expect(JSON.parse(dossierDePreuve.out).hookSpecificOutput.permissionDecisionReason).toMatch(
       /preuve-banc-9/
     )
+  })
+
+  it('vraie sonde : un sujet neuf dans Documents\\Autowin est refusé, un fichier dans un sujet existant passe', async () => {
+    const docs = join(racine, 'Documents', 'Autowin')
+    mkdirSync(join(docs, 'note-de-frais'), { recursive: true })
+    const refus = await lancer({
+      tool_name: 'Bash',
+      tool_input: { command: `mkdir -p "${join(docs, 'draft-accueil')}"` },
+      cwd: copie
+    })
+    expect(JSON.parse(refus.out).hookSpecificOutput.permissionDecisionReason).toMatch(
+      /draft-accueil.*\$TEMP/s
+    )
+    const livrable = await lancer({
+      tool_name: 'Write',
+      tool_input: { file_path: join(docs, 'note-de-frais', 'novembre.xlsx'), content: 'x' },
+      cwd: copie
+    })
+    expect(livrable).toEqual({ code: 0, out: '' })
   })
 
   it('un BOM en tête est toléré ; un JSON illisible laisse passer sans planter', async () => {

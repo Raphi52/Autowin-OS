@@ -37,7 +37,8 @@
  * NEUVE à la racine d'un disque (`D:\x.log`, `D:\tmp-lot9\`, `git worktree add D:\Projet-lot1`) ; de
  * même à la racine des copies de travail (`refusALaRacineDesCopies`), qui n'appartient qu'à l'app ;
  * à la racine des données de l'app, ni journal, ni correctif, ni capture, ni dossier de preuve
- * (`refusALaRacineDesDonnees`).
+ * (`refusALaRacineDesDonnees`) ; dans `Documents\Autowin` et `D:\tmp`, ni sujet, ni sous-dossier,
+ * ni fichier jeté neufs (`refusDansLesDepotoirs`).
  *
  * TROISIÈME RÈGLE (`refusNomReserve`) : un outil d'écriture, une commande shell ou un correctif ne pose
  * pas un nom ou un terme réservé à l'entreprise dans un fichier suivi d'un dépôt qui porte des profils
@@ -1111,7 +1112,8 @@ export async function refusNomReserve(entree, sonde = sondeSysteme) {
 
 /**
  * Le marqueur qu'un agent pose devant sa commande quand l'utilisateur a demandé LUI-MÊME, dans son
- * message, un emplacement à la racine d'un disque (« clone-le dans D:\ », « mets le zip sur D:\ »).
+ * message, un emplacement à la racine d'un disque (« clone-le dans D:\ », « mets le zip sur D:\ »),
+ * ou un fichier à recevoir dans un sujet neuf de `Documents\Autowin` (`refusDansLesDepotoirs`).
  */
 const DEMANDE_UTILISATEUR = /\bAUTOWIN_DEMANDE_UTILISATEUR\s*=\s*['"]?1\b/
 
@@ -1260,6 +1262,56 @@ export function refusALaRacineDesDonnees(entree, sonde) {
   )
 }
 
+const DOCUMENTS_AUTOWIN =
+  /^(.*?[\\/]Documents[\\/]+Autowin)[\\/]+([^\\/]+)(?:[\\/]+([^\\/]+)([\\/].*)?)?$/i
+const TMP_DU_DISQUE = /^([a-zA-Z]:)[\\/]+tmp[\\/]+([^\\/]+)/i
+
+/**
+ * L'entrée surveillée où tombe `chemin` dans un dépotoir, ou `undefined` ailleurs :
+ *  - `Documents\Autowin\<sujet>` pour un sujet ou un fichier posé au premier niveau, et pour un
+ *    fichier posé dans un sujet ;
+ *  - `Documents\Autowin\<sujet>\<dossier>` pour un sous-dossier de sujet : le chemin continue
+ *    au-delà, ou le nom n'a pas d'extension (`mkdir -p …\sujet\captures`) ;
+ *  - `X:\tmp\<nom>` pour ce qui tombe dans le `tmp` d'un disque.
+ */
+export function entreeDesDepotoirs(chemin) {
+  const texte = String(chemin ?? '')
+  const doc = DOCUMENTS_AUTOWIN.exec(texte)
+  if (doc) {
+    const [, racine, sujet, sous, suite] = doc
+    const sousDossier = sous !== undefined && (suite !== undefined || !/\.[^.]+$/.test(sous))
+    return sousDossier ? join(racine, sujet, sous) : join(racine, sujet)
+  }
+  const tmp = TMP_DU_DISQUE.exec(texte)
+  return tmp ? `${tmp[1].toUpperCase()}\\tmp\\${tmp[2]}` : undefined
+}
+
+/**
+ * RIEN DE NEUF DANS LES DÉPOTOIRS, pour tout agent. Relevé du 02/12 : `Documents\Autowin` portait
+ * 50 dossiers et 6,7 Go, dont 3,8 Go de captures, vidéos et maquettes dans un seul sujet et une copie
+ * git ; `D:\tmp`, 620 entrées. Depuis que la racine du disque est refusée (18/11), les agents y
+ * rangeaient tout leur travail, et aucun ménage ne passe là. `Documents\Autowin\<sujet>\` ne reçoit
+ * que le fichier que l'utilisateur a demandé de recevoir ; un fichier dans un sujet qui existe reste
+ * libre, tout comme écrire dans un sous-dossier existant, lire ou supprimer.
+ */
+export function refusDansLesDepotoirs(entree, sonde) {
+  const trouve = entreeNeuve(entree, sonde, entreeDesDepotoirs)
+  if (!trouve) return undefined
+  const { neuve } = trouve
+  const tmp = /^[a-zA-Z]:\\tmp\\/i.test(neuve)
+  return (
+    `Refusé : cet appel créerait ${neuve}. ` +
+    (tmp
+      ? `${dirname(neuve)} est un dépotoir que rien ne vide (620 entrées au 02/12). `
+      : "Documents\\Autowin\\<sujet>\\ ne reçoit QUE le fichier que l'utilisateur a demandé de recevoir (Excel, présentation, mail, document final), posé directement dans le dossier du sujet. " +
+        'Rien ne vide ce dossier : des agents y avaient laissé 6,7 Go de captures, maquettes et copies. ') +
+    'Captures, maquettes, aperçus, preuves, journaux, copies git et scripts de travail : dans le dossier temporaire ($TEMP en Bash, $env:TEMP en PowerShell), que le ménage vide. ' +
+    (tmp
+      ? "Seulement si l'utilisateur a demandé lui-même cet emplacement dans son message : relance la commande précédée de AUTOWIN_DEMANDE_UTILISATEUR=1."
+      : `Seulement pour un fichier que l'utilisateur a demandé de recevoir : crée d'abord le dossier avec \`AUTOWIN_DEMANDE_UTILISATEUR=1 mkdir -p "${neuve}"\`, puis écris-y le fichier.`)
+  )
+}
+
 /**
  * Sonde réelle : lit le `.git` des dossiers et le `commondir` de git, demande à git s'il ignore un
  * chemin. Ne modifie rien.
@@ -1336,7 +1388,8 @@ async function principal() {
       refusEcritureHorsCopie(entree, sondeSysteme) ??
       refusALaRacineDuDisque(entree, sondeSysteme) ??
       refusALaRacineDesCopies(entree, sondeSysteme) ??
-      refusALaRacineDesDonnees(entree, sondeSysteme)
+      refusALaRacineDesDonnees(entree, sondeSysteme) ??
+      refusDansLesDepotoirs(entree, sondeSysteme)
   } catch {
     // Une garde en panne ne refuse rien.
   }
