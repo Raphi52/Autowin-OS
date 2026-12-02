@@ -49,7 +49,9 @@ function CorbeilleDe([string]$racine) {
   if ($corbeilles.ContainsKey($racine)) { return $corbeilles[$racine] }
   $lettre = $racine.Substring(0, 2).ToUpper()
   $vol = $volumesWmi | Where-Object { $_.DriveLetter -eq $lettre } | Select-Object -First 1
-  $c = @{ racine = $racine; motif = $null; capaciteMo = 0; occupeMo = 0; envoiMo = 0 }
+  # Tout se compare a l'octet ; les Mo ne servent qu'a l'affichage (relecture du 02/12 : un arrondi
+  # a 0,1 Mo de l'occupation et a 0,001 Mo des elements laissait passer un debordement reel).
+  $c = @{ racine = $racine; motif = $null; capaciteMo = 0; occupeOctets = 0; envoiOctets = 0 }
   $guid = if ($vol) { [regex]::Match($vol.DeviceID, '\{[0-9a-fA-F-]+\}').Value }
   $cle = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\$guid"
   if (-not $guid -or -not (Test-Path -LiteralPath $cle)) {
@@ -60,7 +62,7 @@ function CorbeilleDe([string]$racine) {
     $c.capaciteMo = if ($CapaciteMo -ge 0) { $CapaciteMo } else { [double]$p.MaxCapacity }
     $dossier = Join-Path $racine "`$Recycle.Bin\$sid"
     $occupe = (Get-ChildItem -LiteralPath $dossier -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
-    $c.occupeMo = [math]::Round([double]$occupe / 1MB, 1)
+    $c.occupeOctets = [double]$occupe
   }
   $corbeilles[$racine] = $c
   return $c
@@ -76,22 +78,27 @@ foreach ($d in $demandes) {
   if (-not $racine -or $plein.Length -le 3 -or $racine.StartsWith('\\')) {
     [void]$refuses.Add(@{ chemin = $d; motif = 'racine de disque ou chemin reseau refuses' }); continue
   }
+  # Ce qui est deja dans la corbeille ne peut pas y retourner : SHFileOperation le detruirait pour de bon.
+  if ($plein -match '\\\$Recycle\.Bin(\\|$)') {
+    [void]$refuses.Add(@{ chemin = $plein; motif = 'deja dans la corbeille : Windows le supprimerait pour de bon' }); continue
+  }
   if (-not (Test-Path -LiteralPath $plein)) { [void]$absents.Add($plein); continue }
   $c = CorbeilleDe $racine
   if ($c.motif) { [void]$refuses.Add(@{ chemin = $plein; motif = $c.motif }); continue }
-  $mo = [math]::Round((TailleOctets $plein) / 1MB, 3)
-  if ($mo -gt $c.capaciteMo) {
-    [void]$refuses.Add(@{ chemin = $plein; motif = "$mo Mo, plus que la corbeille de $($racine.Substring(0,2)) ($($c.capaciteMo) Mo) : Windows le supprimerait pour de bon" })
+  $octets = TailleOctets $plein
+  $mo = [math]::Round($octets / 1MB, 3)
+  if ($octets -gt $c.capaciteMo * 1MB) {
+    [void]$refuses.Add(@{ chemin = $plein; motif = "$mo Mo ($octets octets), plus que la corbeille de $($racine.Substring(0,2)) ($($c.capaciteMo) Mo) : Windows le supprimerait pour de bon" })
     continue
   }
   [void]$prevus.Add(@{ chemin = $plein; mo = $mo; racine = $racine })
-  $c.envoiMo += $mo
+  $c.envoiOctets += $octets
 }
 
 # Une corbeille qui deborderait se viderait de ses plus vieux elements : tout le disque est refuse.
 foreach ($c in $corbeilles.Values) {
-  if ($c.motif -or ($c.occupeMo + $c.envoiMo) -le $c.capaciteMo) { continue }
-  $manque = [math]::Ceiling($c.occupeMo + $c.envoiMo - $c.capaciteMo)
+  if ($c.motif -or ($c.occupeOctets + $c.envoiOctets) -le $c.capaciteMo * 1MB) { continue }
+  $manque = [math]::Ceiling(($c.occupeOctets + $c.envoiOctets) / 1MB - $c.capaciteMo)
   foreach ($p in @($prevus | Where-Object { $_.racine -eq $c.racine })) {
     [void]$refuses.Add(@{ chemin = $p.chemin; motif = "la corbeille de $($c.racine.Substring(0,2)) deborderait de $manque Mo et perdrait ses plus vieux elements : la vider d'abord" })
     [void]$prevus.Remove($p)
@@ -99,7 +106,7 @@ foreach ($c in $corbeilles.Values) {
 }
 
 $volumes = @($corbeilles.Values | ForEach-Object {
-    @{ disque = $_.racine.Substring(0, 2); capaciteMo = $_.capaciteMo; occupeAvantMo = $_.occupeMo; envoiMo = [math]::Round($_.envoiMo, 1); motif = $_.motif }
+    @{ disque = $_.racine.Substring(0, 2); capaciteMo = $_.capaciteMo; occupeAvantMo = [math]::Round($_.occupeOctets / 1MB, 1); envoiMo = [math]::Round($_.envoiOctets / 1MB, 1); motif = $_.motif }
   })
 $resultat = [ordered]@{
   simulation = [bool]$Simuler

@@ -39,6 +39,24 @@ try {
   $r = Lancer @('-Simuler')
   if ($r.code -ne 2) { $echecs += "sans chemin : attendu code 2, obtenu $($r.code)" }
 
+  # 6. Deja dans la corbeille : SHFileOperation le detruirait pour de bon, il est refuse (relecture du 02/12).
+  $sidBanc = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $dansCorbeille = Join-Path ([IO.Path]::GetPathRoot($banc)) "`$Recycle.Bin\$sidBanc"
+  $r = Lancer @($dansCorbeille, '-Simuler')
+  if ($r.code -ne 1 -or @($r.json.envoyes).Count -ne 0 -or ($r.json.refuses[0].motif -notmatch 'deja dans la corbeille')) {
+    $echecs += "deja dans la corbeille : attendu refus ; obtenu code $($r.code), $(@($r.json.envoyes).Count) prevu(s), motif $($r.json.refuses[0].motif)"
+  }
+
+  # 7. Mesure a l'octet : 4500 octets ne tiennent pas dans 0,0042 Mo (4404 octets), meme si 4500 octets
+  #    s'arrondissent a 0,004 Mo. Avant : accepte a la mesure d'element (refuse plus loin pour une autre raison).
+  $juste = Join-Path $banc 'juste'
+  New-Item -ItemType Directory -Path $juste -Force | Out-Null
+  [IO.File]::WriteAllText((Join-Path $juste 'a.txt'), ('y' * 4500))
+  $r = Lancer @($juste, '-CapaciteMo', '0.0042', '-Simuler')
+  if ($r.code -ne 1 -or ($r.json.refuses[0].motif -notmatch 'pour de bon')) {
+    $echecs += "mesure a l'octet : attendu refus 'pour de bon' ; obtenu code $($r.code), motif $($r.json.refuses[0].motif)"
+  }
+
   # 5. Envoi reel : l'element quitte le disque et se retrouve dans la corbeille.
   $r = Lancer @($cible)
   if ($r.code -ne 0 -or @($r.json.envoyes).Count -ne 1 -or (Test-Path -LiteralPath $cible)) {
@@ -62,5 +80,5 @@ try {
 }
 
 if ($echecs.Count) { $echecs | ForEach-Object { Write-Output "ECHEC $_" }; exit 1 }
-Write-Output 'corbeille-windows : 5 cas OK'
+Write-Output 'corbeille-windows : 7 cas OK'
 exit 0
