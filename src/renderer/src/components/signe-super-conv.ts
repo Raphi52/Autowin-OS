@@ -60,6 +60,8 @@ interface LienVersLeChef {
   total: number
   /** Le lot appartient au plan que montre son chef. */
   onglet: boolean
+  /** Validé dans le plan : fini, quoi que dise le dernier tour de son fil. */
+  fait?: true
 }
 
 /**
@@ -72,22 +74,37 @@ export function signesDesSuperConvs(
   occupes: ReadonlySet<string>
 ): Map<string, string> {
   const parId = new Map(convs.map((c) => [c.id, c]))
-  const lotsDuChef = new Map<string, Array<{ fil: string; rang: number; total: number }>>()
+  const lotsDuChef = new Map<
+    string,
+    Array<{ fil: string; rang: number; total: number; fait?: true }>
+  >()
   for (const [fil, lien] of liens) {
     const lots = lotsDuChef.get(lien.chef) ?? []
-    if (lien.onglet) lots.push({ fil, rang: lien.rang, total: lien.total })
+    if (lien.onglet)
+      lots.push({
+        fil,
+        rang: lien.rang,
+        total: lien.total,
+        ...(lien.fait ? { fait: lien.fait } : {})
+      })
     lotsDuChef.set(lien.chef, lots)
   }
   const signes = new Map<string, string>()
   for (const [chef, lots] of lotsDuChef) {
     const total = Math.max(0, ...lots.map((lot) => lot.total))
-    const parRang = new Map(lots.map((lot) => [lot.rang, lot.fil]))
+    const parRang = new Map(lots.map((lot) => [lot.rang, lot]))
     let lettres = ''
     let question = ''
     for (let rang = 1; rang <= total; rang += 1) {
-      const fil = parRang.get(rang)
+      const lot = parRang.get(rang)
+      const fil = lot?.fil
       const c = fil ? parId.get(fil) : undefined
-      const etat = c ? SEGMENT_DE_L_ETAT[etatDuFil(c, occupes.has(c.id), false).key] : 'afaire'
+      // Le plan fait foi pour un lot validé : la vue du chef le montre fait, la jauge aussi.
+      const etat: EtatDuSegment = lot?.fait
+        ? 'fini'
+        : c
+          ? SEGMENT_DE_L_ETAT[etatDuFil(c, occupes.has(c.id), false).key]
+          : 'afaire'
       lettres += LETTRES[etat]
       if (etat === 'question' && !question && fil) question = `|${rang}|${fil}`
     }

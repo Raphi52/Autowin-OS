@@ -1411,6 +1411,18 @@ describe('plansPourLaListe — le geste « tous » du canal os:plansDeLots (conv
     expect(Object.keys(plan).sort()).toEqual(['actuel', 'chef', 'id', 'lots', 'total'])
     expect(Object.keys(plan.lots[0]).sort()).toEqual(['fil', 'rang'])
   })
+
+  it('marque « fait » un lot validé dans le plan : la jauge de la liste suit le plan (plan-c10e0cd5)', () => {
+    const lance = lancerCeQuiPart(planAccepte({ lots: [lot(1), lot(2)], parallele: 2 }))
+    const unFait = {
+      ...lance,
+      lots: lance.lots.map((l) => (l.rang === 1 ? { ...l, etat: 'fait' as const } : l))
+    }
+    expect(plansPourLaListe([unFait])[0].lots.map((l) => [l.rang, l.fait ?? false])).toEqual([
+      [1, true],
+      [2, false]
+    ])
+  })
 })
 
 /*

@@ -325,6 +325,8 @@ export interface LienDeLot {
   total: number
   /** Le lot appartient au plan que montre son chef : il a son onglet dans la super conv. */
   onglet: boolean
+  /** Validé dans le plan : voir `PlanDansLaListe.lots`. */
+  fait?: true
 }
 /**
  * Pur : fil de lot → son chef, son rang et le total, d'après la réponse du geste « tous ».
@@ -341,7 +343,8 @@ export function liensDesPlans(plans: readonly PlanDansLaListe[]): Map<string, Li
           chef: plan.chef,
           rang: lot.rang,
           total: plan.total,
-          onglet: plan.actuel
+          onglet: plan.actuel,
+          ...(lot.fait ? { fait: true as const } : {})
         })
   return liens
 }

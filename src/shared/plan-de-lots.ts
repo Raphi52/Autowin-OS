@@ -2284,7 +2284,12 @@ export interface PlanDansLaListe {
    * masqués, et ceux des autres plans se rejoignent par le bloc du chef (geste « anciens »).
    */
   actuel: boolean
-  lots: Array<{ rang: number; fil: string }>
+  /**
+   * `fait` : le lot est validé dans le plan. La jauge de la liste le compte fini quoi que dise son
+   * fil : une reprise relancée après coup et refusée (copie de travail déjà retirée) laissait le fil
+   * « en échec » et peignait en rouge un lot que la vue du chef montre fait (plan-c10e0cd5, lot 5).
+   */
+  lots: Array<{ rang: number; fil: string; fait?: true }>
 }
 
 /**
@@ -2311,7 +2316,17 @@ export function plansPourLaListe(plans: readonly PlanDeLots[]): PlanDansLaListe[
   for (const plan of plans) if (plan.statut !== 'remplace') montre.set(plan.chef, plan)
   const sortie: PlanDansLaListe[] = []
   for (const plan of plans) {
-    const lots = plan.lots.flatMap((lot) => (lot.fil ? [{ rang: lot.rang, fil: lot.fil }] : []))
+    const lots = plan.lots.flatMap((lot) =>
+      lot.fil
+        ? [
+            {
+              rang: lot.rang,
+              fil: lot.fil,
+              ...(lot.etat === 'fait' ? { fait: true as const } : {})
+            }
+          ]
+        : []
+    )
     if (lots.length > 0)
       sortie.push({
         id: plan.id,
