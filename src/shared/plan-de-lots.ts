@@ -1738,6 +1738,11 @@ export function validerLot(
       ok: false,
       erreur: `« ecart » attendu : ce qui reste SOUS LE BUT du plan (« ${butDuPlan(plan)} ») dans le périmètre du lot ${rang} — écrans encore en exemple, gestes ou fonctions de l'original absents —, ou « aucun » si le lot le tient. Un écart est compté à part dans l'avancement que voit l'utilisateur.`
     }
+  if (ecartLu === '' && planAvecMaquette(plan) && !COTE_A_COTE.test(texte) && !SANS_ECRAN.test(texte))
+    return {
+      ok: false,
+      erreur: `le but du plan cite une maquette : « aucun » écart ne se déclare qu'après avoir posé l'écran ENTIER de l'appli, dans le même état, à côté de chaque image de la maquette (node scripts/maquette-cote-a-cote.mjs --paire <maquette.png> <capture.png>, dépôt Autowin) et lu chaque paire : cite l'image produite (cote-a-cote-N.png) dans « preuve ». Un bloc capturé seul ne prouve pas l'écran. Une différence visible va dans « ecart » ; un lot qui ne change rien à l'écran le dit dans « preuve » (« sans écran »).`
+    }
   const fait = avecLot(plan, rang, {
     etat: 'fait',
     raison: `validé par le chef : ${texte}`.slice(0, RAISON_MAX),
@@ -1766,6 +1771,20 @@ const SANS_ECART = /^(aucun|aucune|rien|néant|neant|none|no)[.!]?$/i
  * L'écart déclaré par le chef : '' s'il n'y en a pas, le texte borné sinon, `undefined` quand rien
  * de lisible n'a été dit (le geste se refuse alors : se taire n'est pas « aucun »).
  */
+/**
+ * UNE MAQUETTE SE COMPARE ÉCRAN ENTIER (conv-2257, SaisieAudienceWeb, 02/12/2026). Le plan devait appliquer la maquette
+ * d'un client ; le chef a reçu chaque lot sur la capture de SON bloc, « écart aucun », jusqu'à « tu peux faire la
+ * démo » : l'écran ne ressemblait pas à la maquette, une page entière (maquette-05) était restée différente, et
+ * l'utilisateur l'a vu seul, deux fois. Quand le plan cite une maquette, « aucun » écart n'est reçu que sur une preuve
+ * qui cite la comparaison côte à côte de l'écran entier (scripts/maquette-cote-a-cote.mjs), ou qui dit que le lot ne
+ * change rien à l'écran.
+ */
+export function planAvecMaquette(plan: PlanDeLots): boolean {
+  return /maquette/i.test(plan.titre) || /maquette/i.test(plan.contexte ?? '')
+}
+const COTE_A_COTE = /c[oô]te[- ]?[aà][- ]?c[oô]te/i
+const SANS_ECRAN = /sans [ée]cran/i
+
 function lireEcart(ecart: unknown): string | undefined {
   const texte = typeof ecart === 'string' ? ecart.replace(/\s+/g, ' ').trim() : ''
   if (!texte) return undefined
@@ -2186,7 +2205,10 @@ export function promptDeReveil(
     'Ce que tu fais maintenant :',
     // Juger un lot contre sa seule demande laissait un remake moins bon que l'original passer
     // « bon » lot après lot, avec « rien à faire de ton côté » jusqu'à la note finale.
-    '- vérifie le résultat des lots finis (conversation_read sur leur fil) sans refaire leur travail, et mesure-le contre le but du plan, pas seulement contre la demande du lot : ce que l’utilisateur verra est-il au niveau ? Quand le plan refait un existant, compare au même écran de l’original ;',
+    '- vérifie le résultat des lots finis (conversation_read sur leur fil) sans refaire leur travail, et mesure-le contre le but du plan, pas seulement contre la demande du lot : ce que l’utilisateur verra est-il au niveau ? Quand le plan refait un existant, compare au même écran de l’original ;' +
+      (planAvecMaquette(plan)
+        ? ' le plan cite une maquette : pose l’écran ENTIER de l’appli, dans le même état, à côté de chaque image (node scripts/maquette-cote-a-cote.mjs --paire <maquette.png> <capture.png>), lis chaque paire, et toute différence visible, débordement compris, est un écart du lot — jamais « voulue » sans l’accord de l’utilisateur ;'
+        : ''),
     '- un résultat sous ce but se dit à l’utilisateur dès ce tour, en tête de ta réponse, avec la comparaison qui le montre et ce que tu proposes ; « rien à faire de ton côté » ne s’écrit que si le but est tenu ;',
     // La porte entre les lots : sans ce geste, les dépendants d'un lot rendu ne partent pas.
     ...(aRecevoir.length

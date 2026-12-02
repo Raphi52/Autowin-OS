@@ -805,6 +805,29 @@ describe('validerLot — le verdict du chef', () => {
     expect(relancerLot(r.plan, 1).ok).toBe(false)
   })
 
+  /*
+   * LE PLAN DE LA MAQUETTE DU CLIENT (conv-2257, plan-c10e0cd5, 02/12/2026) : lots reçus sur la capture de leur bloc,
+   * « écart aucun », jusqu'à « tu peux faire la démo » — l'écran ne ressemblait pas à la maquette. Rejoué ici : la même
+   * réception est refusée tant que la preuve ne cite pas l'écran entier posé à côté de la maquette.
+   */
+  it('plan qui cite une maquette : « aucun » écart refusé sans comparaison côte à côte de l’écran entier', () => {
+    const p = { ...bloqueParLeLot1(), contexte: 'But : appliquer à SaisieAudienceWeb les 8 modifications demandées par le client dans sa maquette « Audience 16157 ».' }
+    const blocSeul = validerLot(p, 1, 'Bloc calendrier capturé et comparé à maquette-04 : conforme ; 45/45 constats.', 4000, 'aucun')
+    expect(blocSeul.ok).toBe(false)
+    if (!blocSeul.ok) expect(blocSeul.erreur).toMatch(/écran ENTIER .*maquette-cote-a-cote\.mjs/)
+    expect(validerLot(p, 1, 'cote-a-cote-4.png lue : fiche entière face à maquette-04, aucune différence visible.', 4000, 'aucun').ok).toBe(true)
+    expect(validerLot(p, 1, 'Lecture par l’API seule, sans écran : 471/471 tests.', 4000, 'aucun').ok).toBe(true)
+    expect(validerLot(p, 1, 'Bloc calendrier capturé seul.', 4000, 'le reste de la fiche n’a pas été comparé').ok).toBe(true)
+    // Contrôle négatif : un plan sans maquette garde la réception d'avant.
+    expect(validerLot(bloqueParLeLot1(), 1, 'Bloc calendrier capturé et lu : conforme.', 4000, 'aucun').ok).toBe(true)
+  })
+
+  it('le réveil du chef d’un plan à maquette demande l’écran entier côte à côte, et seulement lui', () => {
+    const avec = { ...bloqueParLeLot1(), contexte: 'But : appliquer la maquette du client.' }
+    expect(promptDeReveil(avec, [1])).toMatch(/le plan cite une maquette : pose l’écran ENTIER .*maquette-cote-a-cote\.mjs/)
+    expect(promptDeReveil(bloqueParLeLot1(), [1])).not.toMatch(/maquette-cote-a-cote/)
+  })
+
   it('refuse un lot qui n’est pas en échec, un lot inconnu, une preuve vide ; borne la preuve', () => {
     const p = bloqueParLeLot1()
     const aFaire = validerLot(p, 2, PREUVE, 4000, 'aucun')
