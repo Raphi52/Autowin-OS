@@ -13,6 +13,10 @@
  *
  * Historique comme un navigateur : Retour et le fil des pages réaffichent une page déjà écrite, sans
  * la regénérer ; une page demandée depuis une page ancienne remplace celles qui la suivaient.
+ *
+ * Mémoire : les pages et la demande en cours sont gardées dans le stockage local. Une relance de
+ * l'app (ou un rechargement de l'interface) remonte la vue de zéro : sans elle, tout ce qui avait été
+ * écrit et payé disparaissait, et une page coupée en pleine écriture était oubliée.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ApiUiGenerative } from '../../../shared/ui-generative'
@@ -35,7 +39,63 @@ interface Historique {
   position: number
 }
 
+/** Une demande partie au modèle : depuis la saisie, ou depuis un lien de la page affichée. */
+interface Demande {
+  demande: string
+  depuisUnLien: boolean
+}
+
 const HISTORIQUE_VIDE: Historique = { pages: [], position: -1 }
+
+const CLE_MEMOIRE = 'autowin.uiGenerative.session'
+/** Au-delà, les plus anciennes pages tombent : le stockage local d'une fenêtre est borné. */
+const PAGES_GARDEES = 20
+
+interface Memoire {
+  historique: Historique
+  /** Partie au modèle et jamais revenue : la vue a été remontée pendant l'écriture. */
+  aReprendre: Demande | null
+}
+
+function estUnePage(p: unknown): p is PageGeneree {
+  const page = p as Partial<PageGeneree> | null
+  return (
+    typeof page?.demande === 'string' &&
+    typeof page.html === 'string' &&
+    typeof page.modele === 'string'
+  )
+}
+
+function lireMemoire(): Memoire {
+  const vide: Memoire = { historique: HISTORIQUE_VIDE, aReprendre: null }
+  const brut = window.localStorage.getItem(CLE_MEMOIRE)
+  if (!brut) return vide
+  try {
+    const lu = JSON.parse(brut) as Partial<Memoire>
+    const pages = Array.isArray(lu.historique?.pages) ? lu.historique.pages.filter(estUnePage) : []
+    const position = Math.min(Math.max(Number(lu.historique?.position) || 0, 0), pages.length - 1)
+    const r = lu.aReprendre
+    return {
+      historique: { pages, position },
+      aReprendre:
+        typeof r?.demande === 'string' && r.demande.trim()
+          ? { demande: r.demande, depuisUnLien: r.depuisUnLien === true }
+          : null
+    }
+  } catch (e) {
+    // Une mémoire illisible ne bloque pas la vue : elle repart vide, et la cause reste visible.
+    console.warn('[ui-generative] mémoire illisible, la vue repart vide :', e)
+    return vide
+  }
+}
+
+function ecrireMemoire(memoire: Memoire): void {
+  try {
+    window.localStorage.setItem(CLE_MEMOIRE, JSON.stringify(memoire))
+  } catch (e) {
+    console.warn('[ui-generative] pages non gardées (stockage local plein ?) :', e)
+  }
+}
 
 function apiUiGenerative(): ApiUiGenerative | undefined {
   return (window.api as { uiGenerative?: ApiUiGenerative } | undefined)?.uiGenerative
@@ -44,8 +104,10 @@ function apiUiGenerative(): ApiUiGenerative | undefined {
 export function UiGenerativeView({ active }: { active: boolean }): React.JSX.Element {
   const { t } = useTextesUiGenerative()
   const [saisie, setSaisie] = useState('')
-  const [historique, setHistorique] = useState<Historique>(HISTORIQUE_VIDE)
-  const [enCours, setEnCours] = useState<string | null>(null)
+  const [memoireInitiale] = useState(lireMemoire)
+  const [historique, setHistorique] = useState<Historique>(memoireInitiale.historique)
+  const [enCours, setEnCours] = useState<Demande | null>(null)
+  const [aReprendre, setAReprendre] = useState<Demande | null>(memoireInitiale.aReprendre)
   const [erreur, setErreur] = useState<string | null>(null)
   // Lus par `lancer`, qui doit rester stable : la page affichée garde la même fonction de clic.
   const historiqueRef = useRef(historique)
@@ -53,6 +115,9 @@ export function UiGenerativeView({ active }: { active: boolean }): React.JSX.Ele
   useEffect(() => {
     historiqueRef.current = historique
   }, [historique])
+  useEffect(() => {
+    ecrireMemoire({ historique, aReprendre: enCours ?? aReprendre })
+  }, [historique, enCours, aReprendre])
 
   const lancer = useCallback(
     async (brut: string, depuisUnLien: boolean): Promise<void> => {
@@ -68,7 +133,8 @@ export function UiGenerativeView({ active }: { active: boolean }): React.JSX.Ele
       const avant = pages.slice(0, position + 1)
       const courante = avant.at(-1)
       enCoursRef.current = true
-      setEnCours(demande)
+      setEnCours({ demande, depuisUnLien })
+      setAReprendre(null)
       setErreur(null)
       try {
         const issue = await api.generer({
@@ -82,7 +148,9 @@ export function UiGenerativeView({ active }: { active: boolean }): React.JSX.Ele
           setErreur(t('ui.erreur', { erreur: issue.erreur }))
           return
         }
-        const suivantes = [...avant, { demande, html: issue.html, modele: issue.modele }]
+        const suivantes = [...avant, { demande, html: issue.html, modele: issue.modele }].slice(
+          -PAGES_GARDEES
+        )
         setHistorique({ pages: suivantes, position: suivantes.length - 1 })
         if (!depuisUnLien) setSaisie('')
       } catch (e) {
@@ -158,7 +226,21 @@ export function UiGenerativeView({ active }: { active: boolean }): React.JSX.Ele
           suivante s'écrit, sans remonter. */}
       {enCours !== null && (
         <div className="ui-generative-etat" role="status">
-          <Spinner /> {t('ui.enCours', { demande: enCours })}
+          <Spinner /> {t('ui.enCours', { demande: enCours.demande })}
+        </div>
+      )}
+      {enCours === null && aReprendre && (
+        <div className="ui-generative-etat" role="status">
+          {t('ui.coupee', { demande: aReprendre.demande })}
+          <button
+            type="button"
+            onClick={() => void lancer(aReprendre.demande, aReprendre.depuisUnLien)}
+          >
+            {t('ui.relancer')}
+          </button>
+          <button type="button" onClick={() => setAReprendre(null)}>
+            {t('ui.ignorer')}
+          </button>
         </div>
       )}
       {erreur && (

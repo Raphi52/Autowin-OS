@@ -20,6 +20,10 @@ export const TEXTES_FR = {
   'ui.enCours': 'Le modèle écrit la page « {demande} »…',
   'ui.vide': 'Aucune page pour l’instant. Tape une demande ci-dessus.',
   'ui.erreur': 'La page n’a pas pu être écrite : {erreur}',
+  'ui.coupee':
+    'La page « {demande} » n’a pas fini de s’écrire : Autowin s’est relancé pendant l’écriture.',
+  'ui.relancer': 'Relancer',
+  'ui.ignorer': 'Ignorer',
   'ui.indisponible': 'La génération n’est pas disponible dans cette fenêtre.',
   'ui.ecritePar': 'Page écrite par {modele}'
 } as const
@@ -37,6 +41,10 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'ui.enCours': 'The model is writing the page “{demande}”…',
   'ui.vide': 'No page yet. Type a request above.',
   'ui.erreur': 'The page could not be written: {erreur}',
+  'ui.coupee':
+    'The page “{demande}” was not finished: Autowin restarted while it was being written.',
+  'ui.relancer': 'Retry',
+  'ui.ignorer': 'Dismiss',
   'ui.indisponible': 'Generation is not available in this window.',
   'ui.ecritePar': 'Page written by {modele}'
 }

@@ -19,7 +19,9 @@ const simule = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   ordre: [] as string[],
   refuser: false,
-  demandes: [] as unknown[]
+  demandes: [] as unknown[],
+  /** Posé : le moteur rend cette promesse au lieu d'une page immédiate (génération en cours). */
+  enCours: null as Promise<unknown> | null
 }))
 
 vi.mock('electron', () => ({
@@ -39,11 +41,12 @@ vi.mock('../ui-generative/ui-generative', () => ({
   genererPageUi: (_deps: unknown, demande: unknown) => {
     simule.ordre.push('moteur')
     simule.demandes.push(demande)
-    return Promise.resolve({ ok: true, html: '<p>ok</p>', modele: 'm' })
+    return simule.enCours ?? Promise.resolve({ ok: true, html: '<p>ok</p>', modele: 'm' })
   }
 }))
 
-const { registerUiGenerativeIpc, lireDemandeUiGenerative } = await import('./ui-generative')
+const { registerUiGenerativeIpc, lireDemandeUiGenerative, generationsUiEnCours } =
+  await import('./ui-generative')
 
 describe('canal ui-generative', () => {
   beforeEach(() => {
@@ -51,6 +54,7 @@ describe('canal ui-generative', () => {
     simule.ordre.length = 0
     simule.demandes.length = 0
     simule.refuser = false
+    simule.enCours = null
     registerUiGenerativeIpc({} as never)
   })
 
@@ -75,6 +79,28 @@ describe('canal ui-generative', () => {
     expect(() => handler({}, 'texte nu')).toThrow('demande invalide')
     expect(() => handler({}, { demande: 'x', chemin: [1] })).toThrow('chemin invalide')
     expect(simule.demandes).toEqual([])
+  })
+
+  it('compte la génération en cours, réussie ou en panne, pour que l’app ne relance pas dessus', async () => {
+    const handler = simule.handlers.get(CANAUX_UI_GENERATIVE.generer)!
+    let finir: (v: unknown) => void = () => {}
+    let casser: (e: Error) => void = () => {}
+    simule.enCours = new Promise((r) => (finir = r))
+    const premiere = handler({}, { demande: 'les ventes' }) as Promise<unknown>
+    simule.enCours = new Promise((_r, e) => (casser = e))
+    const seconde = handler({}, { demande: 'le détail' }) as Promise<unknown>
+    expect(generationsUiEnCours()).toBe(2)
+
+    finir({ ok: true, html: '<p>ok</p>', modele: 'm' })
+    await premiere
+    expect(generationsUiEnCours()).toBe(1)
+    casser(new Error('panne'))
+    await expect(seconde).rejects.toThrow('panne')
+    expect(generationsUiEnCours()).toBe(0)
+
+    simule.refuser = true
+    expect(() => handler({}, { demande: 'refusée' })).toThrow('expéditeur refusé')
+    expect(generationsUiEnCours()).toBe(0)
   })
 })
 

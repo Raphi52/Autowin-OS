@@ -19,7 +19,7 @@ import { arriveesDuPoste } from './board/arrivees-du-poste'
 import type { ConversationPourLaCarte } from './board/carte-des-besoins'
 import { gestionnaireNavigateur, registerNavigateurIpc } from './ipc/navigateur'
 import { registerQuestionACoteIpc } from './ipc/question-a-cote'
-import { registerUiGenerativeIpc } from './ipc/ui-generative'
+import { generationsUiEnCours, registerUiGenerativeIpc } from './ipc/ui-generative'
 import { registerTerminalIpc } from './ipc/terminal'
 import { importerLeCoffreAuDemarrage, registerCoffreClesIpc } from './ipc/coffre-cles'
 import {
@@ -2956,7 +2956,10 @@ app.whenReady().then(async () => {
           console.warn(`[relance-moteur] ${ligne}`)
         ),
       compiler: () => compilerLeMoteur(racineDuDepot, process.execPath),
-      auRepos: () => conversationsOccupees().length === 0 && bus.orchestrationsEnVol() === 0,
+      auRepos: () =>
+        conversationsOccupees().length === 0 &&
+        bus.orchestrationsEnVol() === 0 &&
+        generationsUiEnCours() === 0,
       annoncer: (text) => broadcast({ type: 'toast', text }),
       relancer: (cause) => {
         annoncerFermeture(cause)

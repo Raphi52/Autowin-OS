@@ -48,9 +48,23 @@ export function lireDemandeUiGenerative(brut: unknown): DemandeUiGenerative {
   }
 }
 
+let enCours = 0
+
+/**
+ * Pages en cours d'écriture. La relance automatique de l'app attend qu'il n'y en ait plus : une page
+ * n'est ni un tour de chat ni une orchestration, et une relance en plein appel la perdait.
+ */
+export function generationsUiEnCours(): number {
+  return enCours
+}
+
 export function registerUiGenerativeIpc(deps: DependancesUiGenerative): void {
   ipcMain.handle('ui-generative:generer', (event, demande: unknown): Promise<IssueUiGenerative> => {
     assertTrustedRendererSender(event, PORTEE)
-    return genererPageUi(deps, lireDemandeUiGenerative(demande))
+    const lue = lireDemandeUiGenerative(demande)
+    enCours++
+    return genererPageUi(deps, lue).finally(() => {
+      enCours--
+    })
   })
 }

@@ -8,7 +8,8 @@
  * propres tests. Ce qui est prouvé ici, c'est le branchement de la vue.
  *
  * ENTRÉES QUI DOIVENT FAIRE ÉCHOUER CE TEST : un clic de lien envoyé sans la page d'où il part ;
- * Retour qui redemande la page au modèle ; un double envoi pendant qu'une page s'écrit.
+ * Retour qui redemande la page au modèle ; un double envoi pendant qu'une page s'écrit ; des pages
+ * perdues quand l'app se relance (la vue est alors remontée de zéro).
  */
 import { act, useContext } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -62,11 +63,26 @@ beforeEach(async () => {
     modele: 'haiku'
   }))
   ;(window as unknown as { api: unknown }).api = { uiGenerative: { generer } }
+  window.localStorage.clear()
+  await monter()
+})
+
+async function monter(): Promise<void> {
   conteneur = document.createElement('div')
   document.body.appendChild(conteneur)
   racine = createRoot(conteneur)
   await act(async () => racine.render(<UiGenerativeView active />))
-})
+}
+
+/** Une relance de l'app : la vue disparaît puis repart de zéro, seul le stockage local reste. */
+async function relancerLaVue(): Promise<void> {
+  act(() => racine.unmount())
+  conteneur.remove()
+  await monter()
+}
+
+const boutonNomme = (texte: string): Element | null =>
+  [...conteneur.querySelectorAll('button')].find((b) => b.textContent?.includes(texte)) ?? null
 
 afterEach(() => {
   act(() => racine.unmount())
@@ -134,5 +150,51 @@ describe('UiGenerativeView', () => {
 
     expect(conteneur.querySelector('[role="alert"]')?.textContent).toContain('quota épuisé')
     expect(htmlAffiche()).toBe('<h1>les ventes par ville</h1>')
+  })
+
+  it('les pages déjà écrites survivent à une relance de l’app, sans être redemandées', async () => {
+    await act(async () => taper('les ventes par ville'))
+    await cliquer(conteneur.querySelector('button[type="submit"]'))
+    await cliquer(conteneur.querySelector('[data-testid="lien"]'))
+    await relancerLaVue()
+
+    expect(htmlAffiche()).toBe('<h1>Détail de Lyon</h1>')
+    expect(conteneur.querySelectorAll('nav li')).toHaveLength(2)
+    await cliquer(boutonNomme('Retour'))
+    expect(htmlAffiche()).toBe('<h1>les ventes par ville</h1>')
+    expect(generer).toHaveBeenCalledTimes(2)
+  })
+
+  it('une page coupée par une relance se propose à la reprise, avec la page d’où partait le clic', async () => {
+    await act(async () => taper('les ventes par ville'))
+    await cliquer(conteneur.querySelector('button[type="submit"]'))
+    generer.mockImplementationOnce(() => new Promise<IssueUiGenerative>(() => undefined))
+    await cliquer(conteneur.querySelector('[data-testid="lien"]'))
+    await relancerLaVue()
+
+    expect(conteneur.querySelector('[role="status"]')?.textContent).toContain('Détail de Lyon')
+    expect(htmlAffiche()).toBe('<h1>les ventes par ville</h1>')
+    await cliquer(boutonNomme('Relancer'))
+
+    expect(generer).toHaveBeenLastCalledWith({
+      demande: 'Détail de Lyon',
+      chemin: ['les ventes par ville'],
+      pagePrecedente: '<h1>les ventes par ville</h1>'
+    })
+    expect(htmlAffiche()).toBe('<h1>Détail de Lyon</h1>')
+    await relancerLaVue()
+    expect(boutonNomme('Relancer')).toBeNull()
+  })
+
+  it('Ignorer retire la page coupée sans rien demander au modèle', async () => {
+    generer.mockImplementationOnce(() => new Promise<IssueUiGenerative>(() => undefined))
+    await act(async () => taper('les ventes par ville'))
+    await cliquer(conteneur.querySelector('button[type="submit"]'))
+    await relancerLaVue()
+    await cliquer(boutonNomme('Ignorer'))
+    await relancerLaVue()
+
+    expect(boutonNomme('Relancer')).toBeNull()
+    expect(generer).toHaveBeenCalledTimes(1)
   })
 })
