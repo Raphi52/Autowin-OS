@@ -1,7 +1,6 @@
 <#
 .SYNOPSIS
-  Exporte en PNG tous les graphiques d'un classeur Excel et toutes les diapositives d'une présentation
-  PowerPoint, sans rien afficher à l'écran : la preuve visuelle d'un livrable Office.
+  Montre un classeur Excel tel que l'utilisateur le voit en l'OUVRANT (feuille affichée, en PDF) et exporte en PNG ses graphiques et les diapositives d'une présentation PowerPoint, sans rien afficher à l'écran : la preuve visuelle d'un livrable Office, à rejouer après chaque modification d'un .xlsx.
 
 .DESCRIPTION
   Excel et PowerPoint tournent en instances invisibles, le fichier est ouvert en lecture seule et refermé sans
@@ -12,7 +11,13 @@
 
 .EXAMPLE
   powershell -NoProfile -File scripts/office-apercu.ps1 -Xlsx C:\x\rapport.xlsx -Pptx C:\x\rapport.pptx -Sortie C:\x\apercu
-  Sortie : une ligne JSON {"images":[...]} ; excel-<feuille>-<n>.png et diapositive-<n>.png dans -Sortie.
+  Sortie : une ligne JSON {"images":[...],"ouverture":{"feuille":..,"pdf":..,"feuilles":[..]}} ;
+  excel-<feuille>-<n>.png, ouverture-<feuille>.pdf et diapositive-<n>.png dans -Sortie.
+
+  OUVERTURE (conv-2285) : relire les cellules d'un classeur modifié ne dit pas ce que l'utilisateur voit.
+  Une note de frais dont les lignes étaient justes s'ouvrait sur un onglet vidé : « ce fichier est vide ».
+  `ouverture.feuille` nomme l'onglet affiché à l'ouverture ; son PDF (lisible par l'outil Read) montre
+  son contenu. `pdf` vaut null quand la feuille n'a rien à imprimer, et `rienAImprimer` le dit.
 #>
 param(
   [string]$Xlsx,
@@ -34,6 +39,15 @@ if ($Xlsx) {
   $xl.Visible = $false; $xl.DisplayAlerts = $false
   try {
     $wb = $xl.Workbooks.Open((Resolve-Path $Xlsx).Path, 0, $true)
+    # Lue AVANT les graphiques : leur export active d'autres feuilles.
+    $active = $wb.ActiveSheet
+    $pdf = Join-Path $Sortie ("ouverture-{0}.pdf" -f (Nom-De-Fichier $active.Name))
+    $rienAImprimer = $false
+    try { $active.ExportAsFixedFormat(0, $pdf) } catch { $rienAImprimer = $true; $pdf = $null }
+    $ouverture = [ordered]@{
+      feuille = $active.Name; pdf = $pdf; rienAImprimer = $rienAImprimer
+      feuilles = @($wb.Worksheets | ForEach-Object { $_.Name })
+    }
     foreach ($ws in $wb.Worksheets) {
       $n = 0
       foreach ($co in $ws.ChartObjects()) {
@@ -80,4 +94,6 @@ foreach ($png in $images) {
 }
 # Sans UTF-8 en sortie, Windows PowerShell 5.1 abîme les accents des chemins (« synth�se »).
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-@{ images = $images } | ConvertTo-Json -Compress
+$resultat = [ordered]@{ images = $images }
+if ($ouverture) { $resultat.ouverture = $ouverture }
+$resultat | ConvertTo-Json -Compress -Depth 4
