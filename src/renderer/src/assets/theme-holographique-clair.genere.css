@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs holographique-clair -- ne pas modifier a la main.
    Theme « Holographique blanc » : couleurs ecrites en dur dans les composants, passees au clair
    (fonds d'encre -> nacre et leur texte -> encre, verts/or/cyan/rose -> teintes du theme).
-   529 regles, 796 declarations. Voir genererCoucheClaire. */
+   528 regles, 795 declarations. Voir genererCoucheClaire. */
 
 /* ---- src/renderer/src/components/AgentsTopologyView.css ---- */
 :root[data-theme='holographique-clair'] .topology-state {
@@ -238,9 +238,6 @@
 }
 
 /* ---- src/renderer/src/components/ChatMosaic.css ---- */
-:root[data-theme='holographique-clair'] .chat-mosaic-window-anneau {
-    background: rgba(208, 43, 140, 0.28)
-}
 :root[data-theme='holographique-clair'] .chat-mosaic-window[data-etat='attention'] > .chat-mosaic-window-anneau {
     background: conic-gradient(
     from var(--mosaic-shiny-angle),

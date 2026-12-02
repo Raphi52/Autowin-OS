@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs ninja-claude -- ne pas modifier a la main.
    Theme « Ninja Claude » : couleurs ecrites en dur, transposees vers la palette de Claude
    (or et rose -> terracotta, cyan, violets et gris bleutes -> gris chauds, noirs de fond -> #1f1e1d / #262624).
-   947 regles, 1325 declarations. Voir genererNinjaClaude.
+   946 regles, 1324 declarations. Voir genererNinjaClaude.
    fix-ok: jamais edite a la main -- chaque reecriture vient d'une regeneration apres un changement mesure
    de genererNinjaClaude (AskDecision.css sorti de l'exclusion pour passer en terracotta ; palette recalee
    sur les captures --code-dev). Regeneration repetee = sortie identique (cmp = 0). */
@@ -530,9 +530,6 @@
 }
 
 /* ---- src/renderer/src/components/ChatMosaic.css ---- */
-:root[data-theme='ninja-claude'] .chat-mosaic-window-anneau {
-    background: rgba(215, 110, 76, 0.28)
-}
 :root[data-theme='ninja-claude'] .chat-mosaic-window[data-etat='attention'] > .chat-mosaic-window-anneau {
     background: conic-gradient(
     from var(--mosaic-shiny-angle),

@@ -73,17 +73,15 @@
   max-height: calc(100vh - 160px);
   anchor-scope: --chat-fil, --chat-saisie;
 }
-/* L'ETAT DU TOUR SE LIT SUR UN ANNEAU A PART (ChatMosaic.tsx, `.chat-mosaic-window-anneau`) :
+/* LE TOUR TERMINE SE LIT SUR UN ANNEAU A PART (ChatMosaic.tsx, `.chat-mosaic-window-anneau`) :
    `::after` et `::before` sont le panneau et le cadre du chat, et la bordure est a 0.
-   Tour EN COURS : anneau or TRES discret, pour ne pas concurrencer l or vif de la fin de tour. */
+   Le tour EN COURS n'a pas d'anneau (ChatMosaic.tsx) : ici, la seule forme ; la couleur suit. */
 .chat-mosaic-window-anneau {
   position: absolute;
   inset: 0;
   z-index: 4;
-  padding: 1px;
   border-radius: inherit;
   pointer-events: none;
-  background: rgba(212, 169, 79, 0.28);
   /* Themes a coins coupes : l'anneau suit la meme coupe que le cadre. */
   clip-path: var(--nv-chanfrein-forme, none);
   -webkit-mask:

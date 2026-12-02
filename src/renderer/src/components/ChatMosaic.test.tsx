@@ -150,21 +150,22 @@ describe('ChatMosaic', () => {
       expect(cadre.querySelector(':scope > .chat-scroll')).not.toBeNull()
       expect(cadre.querySelector(':scope > .composer')).not.toBeNull()
     }
-    // L'etat du tour vit sur un anneau a part : `::after` est desormais le panneau du chat.
-    expect(hote.querySelector('[data-conv-id="a"] > .chat-mosaic-window-anneau')).not.toBeNull()
+    // Un tour EN COURS ne pose aucun anneau : ce lisere pale se lisait comme une bordure parasite
+    // (2026-12-02 : « en mode mosaique ya un liserai rose moche a enlever »).
+    expect(hote.querySelector('[data-conv-id="a"] > .chat-mosaic-window-anneau')).toBeNull()
     expect(hote.querySelector('[data-conv-id="b"] > .chat-mosaic-window-anneau')).toBeNull()
   })
-it("colore la bordure de la fenetre dont le tour VIENT de se terminer, jusqu au retour de l utilisateur", () => {
-    const hote = document.createElement("div")
+  it('colore la bordure de la fenetre dont le tour VIENT de se terminer, jusqu au retour de l utilisateur', () => {
+    const hote = document.createElement('div')
     document.body.appendChild(hote)
     const root = createRoot(hote)
     const rendre = (busyA: boolean): void => {
       act(() => {
         root.render(
           <ChatMosaic
-            fenetres={[fenetre("a", "Alpha", busyA), fenetre("b", "Beta")]}
+            fenetres={[fenetre('a', 'Alpha', busyA), fenetre('b', 'Beta')]}
             onClose={vi.fn()}
-        onOuvrirSeule={vi.fn()}
+            onOuvrirSeule={vi.fn()}
             rendreComposer={composerFactice}
             onNouvelleConversation={vi.fn()}
           />
@@ -172,14 +173,19 @@ it("colore la bordure de la fenetre dont le tour VIENT de se terminer, jusqu au 
       })
     }
     rendre(true)
-    const caseA = (): HTMLElement => hote.querySelector("[data-conv-id=\"a\"]") as HTMLElement
-    expect(caseA().dataset.etat).toBe("occupe")
+    const caseA = (): HTMLElement => hote.querySelector('[data-conv-id="a"]') as HTMLElement
+    const anneauA = (): Element | null =>
+      caseA().querySelector(':scope > .chat-mosaic-window-anneau')
+    expect(caseA().dataset.etat).toBe('occupe')
+    expect(anneauA()).toBeNull()
     rendre(false)
-    expect(caseA().dataset.etat).toBe("attention")
-    expect((hote.querySelector("[data-conv-id=\"b\"]") as HTMLElement).dataset.etat).toBeUndefined()
+    expect(caseA().dataset.etat).toBe('attention')
+    expect(anneauA()).not.toBeNull()
+    expect((hote.querySelector('[data-conv-id="b"]') as HTMLElement).dataset.etat).toBeUndefined()
     act(() => {
-      caseA().dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))
+      caseA().dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     })
     expect(caseA().dataset.etat).toBeUndefined()
+    expect(anneauA()).toBeNull()
   })
 })
