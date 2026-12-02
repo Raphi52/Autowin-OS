@@ -401,7 +401,7 @@ export class AutowinOS {
     const deps = {
       ...this.orchestratorDeps,
       executionWorkspace: depot,
-      worktrees: this.copiesParDepot ? this.copiesParDepot.pour(workspace) : this.worktrees,
+      worktrees: this.coordinateurDuDepot(workspace),
       decompose: this.decomposeurPour(depot),
       // Hors de tout dépôt, rien ne se publie : le run n'a pas de racine où publier.
       closeGreenRun: racine ? this.fermetureDeRunPour(racine) : undefined
@@ -1319,6 +1319,15 @@ export class AutowinOS {
    */
   tousLesCoordinateurs(): RunWorktreeCoordinator[] {
     return this.copiesParDepot?.tous() ?? (this.worktrees ? [this.worktrees] : [])
+  }
+
+  /**
+   * Le gestionnaire de copies du dépôt qui porte `dossier` : celui du dossier principal pour lui et ses
+   * copies, celui de l'autre dépôt sinon (ouvert à la première demande), aucun hors de tout dépôt.
+   * Public : la copie de vérification (`bureauDeVerification`) naît du dépôt du FIL, comme celle d'un run.
+   */
+  coordinateurDuDepot(dossier?: string): RunWorktreeCoordinator | undefined {
+    return this.copiesParDepot ? this.copiesParDepot.pour(dossier) : this.worktrees
   }
 
   /** Le coordinateur qui suit cet agent : celui de son dépôt, sinon celui du dossier principal. */
