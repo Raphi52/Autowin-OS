@@ -22,6 +22,7 @@
    lui, et des données invalides sont tolérées par le code, pas refusées. */
 import * as React from 'react'
 import { PREFIXE_MEMOIRE } from '../../shared/ui-generative'
+import { creerModele } from './modeles-page.mjs'
 
 const h = React.createElement
 const { useCallback, useId, useRef, useState } = React
@@ -412,5 +413,8 @@ export function Chiffres({ chiffres }) {
   )
 }
 
+/** Un bloc de l'outil `composer_reponse` (modeles-page.mjs), bâti sur les composants ci-dessus. */
+export const Modele = creerModele({ Tableau, Onglets, Chiffres })
+
 /** Ce que react-page.js pose dans le `autowin` de la page. */
-export const COMPOSANTS_PAGE = { Tableau, Onglets, Chiffres, useMemoire }
+export const COMPOSANTS_PAGE = { Tableau, Onglets, Chiffres, Modele, useMemoire }

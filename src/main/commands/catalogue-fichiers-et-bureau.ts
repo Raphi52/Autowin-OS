@@ -4,6 +4,7 @@
 import type { CommandSpec } from './commands'
 import type { SchemaArgument } from '../skills/skill-node-mcp'
 import { PHRASE_PAS_A_PAS_NAVIGATEUR, LISTE_DE_TEXTES } from './catalogue-champs'
+import { DESCRIPTION_COMPOSER_REPONSE } from './composer-reponse-command'
 
 /**
  * Types d'un geste du bureau caché : ceux d'un geste seul de `bureau_cache_agir`, et ceux de chaque
@@ -53,6 +54,22 @@ export const CATALOGUE_FICHIERS_ET_BUREAU: CommandSpec[] = [
     args: {
       path: 'chemin de la vidéo, relatif au dossier de travail (ou absolu dans ce dossier)'
     },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false
+    }
+  },
+  {
+    /**
+     * L'APPARENCE D'UNE RÉPONSE PAR MODÈLES : le modèle donne le contenu, la page vient des
+     * gabarits (et d'un bloc libre pour le reste). Voir `composer-reponse-command.ts`.
+     */
+    name: 'composer_reponse',
+    description: DESCRIPTION_COMPOSER_REPONSE,
+    args: { blocs: 'la liste ordonnée des blocs { modele, …champs }' },
+    argsTypes: { blocs: { type: 'array', items: { type: 'object' } } },
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,

@@ -37,6 +37,7 @@ import {
 } from '../task-manager/task-create-command'
 import { preparerVideoAMontrer } from './show-video-command'
 import { preparerBlocAMontrer } from './montrer-bloc-command'
+import { preparerReponseComposee } from './composer-reponse-command'
 import type { PorteProd } from '../prod/prod-gate'
 import type { GuichetProd } from '../prod/prod-guichet'
 import type {
@@ -804,6 +805,14 @@ export class AppCommandBus {
         this.trace?.(name, redactedArgs(name, args), true)
         noterIssue(true)
         return { ok: true, data: bloc.resume, blocs: [bloc.bloc] }
+      }
+      if (name === 'composer_reponse') {
+        // Même pose que `montrer_bloc` : la page part dans le fil, son résumé seul vers le modèle IA.
+        const page = preparerReponseComposee(args)
+        if (!page.ok) throw new Error(`composer_reponse refusé : ${page.raison}`)
+        this.trace?.(name, redactedArgs(name, args), true)
+        noterIssue(true)
+        return { ok: true, data: page.resume, blocs: [page.bloc] }
       }
       if (name === 'desktop_act') {
         // kaizen, tour 78a0d7d3-6a84-4d86-a3a7-fd1b5cc1393f : un clic sur la barre des taches
