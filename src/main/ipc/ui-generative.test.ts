@@ -1,0 +1,94 @@
+/**
+ * Canal de la vue « UI générative », Electron simulé.
+ *
+ * Ce qui est prouvé : le canal branché est EXACTEMENT celui du contrat, derrière le contrôle
+ * d'expéditeur, et ce contrôle passe AVANT le modèle ; une demande vide ou mal formée est refusée
+ * avant le moteur ; le chemin et la page précédente sont bornés.
+ *
+ * ENTRÉE QUI DOIT FAIRE ÉCHOUER CE TEST : appeler le moteur avant `assertTrustedRendererSender`, ou
+ * renommer le canal d'un seul côté (IPC ou contrat).
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  CANAUX_UI_GENERATIVE,
+  CHEMIN_UI_MAX,
+  PAGE_PRECEDENTE_MAX
+} from '../../shared/ui-generative'
+
+const simule = vi.hoisted(() => ({
+  handlers: new Map<string, (...args: unknown[]) => unknown>(),
+  ordre: [] as string[],
+  refuser: false,
+  demandes: [] as unknown[]
+}))
+
+vi.mock('electron', () => ({
+  ipcMain: {
+    handle: (canal: string, fn: (...args: unknown[]) => unknown) => simule.handlers.set(canal, fn)
+  }
+}))
+
+vi.mock('./ipc-senders', () => ({
+  assertTrustedRendererSender: () => {
+    simule.ordre.push('garde')
+    if (simule.refuser) throw new Error('expéditeur refusé')
+  }
+}))
+
+vi.mock('../ui-generative/ui-generative', () => ({
+  genererPageUi: (_deps: unknown, demande: unknown) => {
+    simule.ordre.push('moteur')
+    simule.demandes.push(demande)
+    return Promise.resolve({ ok: true, html: '<p>ok</p>', modele: 'm' })
+  }
+}))
+
+const { registerUiGenerativeIpc, lireDemandeUiGenerative } = await import('./ui-generative')
+
+describe('canal ui-generative', () => {
+  beforeEach(() => {
+    simule.handlers.clear()
+    simule.ordre.length = 0
+    simule.demandes.length = 0
+    simule.refuser = false
+    registerUiGenerativeIpc({} as never)
+  })
+
+  it('branche exactement le canal du contrat', () => {
+    expect([...simule.handlers.keys()]).toEqual([CANAUX_UI_GENERATIVE.generer])
+  })
+
+  it('contrôle l’expéditeur avant le modèle', async () => {
+    const handler = simule.handlers.get(CANAUX_UI_GENERATIVE.generer)!
+    await expect(handler({}, { demande: 'les ventes' })).resolves.toMatchObject({ ok: true })
+    expect(simule.ordre).toEqual(['garde', 'moteur'])
+
+    simule.ordre.length = 0
+    simule.refuser = true
+    expect(() => handler({}, { demande: 'les ventes' })).toThrow('expéditeur refusé')
+    expect(simule.ordre).toEqual(['garde'])
+  })
+
+  it('refuse une demande vide ou mal formée avant le moteur', () => {
+    const handler = simule.handlers.get(CANAUX_UI_GENERATIVE.generer)!
+    expect(() => handler({}, { demande: '   ' })).toThrow('demande vide')
+    expect(() => handler({}, 'texte nu')).toThrow('demande invalide')
+    expect(() => handler({}, { demande: 'x', chemin: [1] })).toThrow('chemin invalide')
+    expect(simule.demandes).toEqual([])
+  })
+})
+
+describe('lireDemandeUiGenerative', () => {
+  it('borne le chemin aux dernières demandes et la page précédente', () => {
+    const chemin = Array.from({ length: CHEMIN_UI_MAX + 3 }, (_, i) => `page ${i}`)
+    const lue = lireDemandeUiGenerative({
+      demande: ' détail ',
+      chemin,
+      pagePrecedente: 'x'.repeat(PAGE_PRECEDENTE_MAX + 10)
+    })
+    expect(lue.demande).toBe('détail')
+    expect(lue.chemin).toHaveLength(CHEMIN_UI_MAX)
+    expect(lue.chemin?.at(-1)).toBe(`page ${CHEMIN_UI_MAX + 2}`)
+    expect(lue.pagePrecedente).toHaveLength(PAGE_PRECEDENTE_MAX)
+  })
+})

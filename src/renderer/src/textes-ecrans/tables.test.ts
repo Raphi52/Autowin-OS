@@ -20,6 +20,7 @@ import * as settings from './settings'
 import * as taskManager from './task-manager'
 import * as tickets from './tickets'
 import * as worktreesEtBureaux from './worktrees-et-bureaux'
+import * as uiGenerative from './ui-generative'
 
 /**
  * LES TABLES DE TEXTES DES ÉCRANS (traduction anglaise). Entrée qui doit faire échouer ce
@@ -54,7 +55,8 @@ const TABLES: Readonly<Record<string, TableDEcran>> = {
   'chat-fils-et-lots': chatFilsEtLots,
   'reglages-et-decor': reglagesEtDecor,
   'hors-electron': horsElectron,
-  'barriere-erreur': barriereErreur
+  'barriere-erreur': barriereErreur,
+  'ui-generative': uiGenerative
 }
 
 const valeursDe = (texte: string): string[] =>

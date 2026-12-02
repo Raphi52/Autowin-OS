@@ -31,7 +31,11 @@ export async function verifierMermaid(texte) {
     const resultat = await mermaid.parse(texte)
     return { valide: true, type: resultat.diagramType }
   } catch (erreur) {
-    const message = String(erreur?.message ?? erreur).split('\n').slice(0, 4).join(' ').trim()
+    const message = String(erreur?.message ?? erreur)
+      .split('\n')
+      .slice(0, 4)
+      .join(' ')
+      .trim()
     return { valide: false, erreur: message }
   }
 }

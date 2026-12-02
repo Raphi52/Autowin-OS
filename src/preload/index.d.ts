@@ -23,6 +23,7 @@ import type { FicheDeDemande, FichesDesDemandes } from '../shared/fiche-de-deman
 import type { AffichageSession } from '../shared/affichage-session'
 import type { ApiNavigateur, RectNavigateur } from '../shared/navigateur'
 import type { ApiTerminal } from '../shared/terminal'
+import type { ApiUiGenerative } from '../shared/ui-generative'
 import type { StockVeille } from '../main/veille/candidats-store'
 import type {
   WorktreeAgentActivity,
@@ -147,6 +148,8 @@ interface ChatApi {
   navigateur: ApiNavigateur
   /** Terminal intégré du chat : la forme est celle du contrat partagé. */
   terminal: ApiTerminal
+  /** Vue « UI générative » : une page HTML écrite par le modèle à la demande. */
+  uiGenerative: ApiUiGenerative
   prodPassphraseEtat: () => Promise<EtatPhraseProd>
   prodPassphraseDefinir: (
     phrase: string,

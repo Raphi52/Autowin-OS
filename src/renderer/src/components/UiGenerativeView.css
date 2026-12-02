@@ -1,0 +1,93 @@
+/* Vue « UI générative ». Le cadre est celui de `.view-page` (ViewPage.css) : la racine ne peint rien,
+   elle range l'en-tête, la demande, le fil des pages et la page en colonne. */
+.ui-generative {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ui-generative-demande {
+  display: flex;
+  gap: 8px;
+}
+
+.ui-generative-demande input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-0) 60%, transparent);
+  color: var(--text);
+  font: inherit;
+}
+
+.ui-generative-demande input:focus-visible {
+  outline: 1px solid var(--gold);
+  outline-offset: 1px;
+}
+
+.ui-generative-chemin {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ui-generative-chemin ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ui-generative-chemin li + li::before {
+  content: '›';
+  margin-right: 4px;
+  color: var(--text-dim);
+}
+
+.ui-generative-chemin ol button {
+  max-width: 260px;
+  overflow: hidden;
+  padding: 2px 6px;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-generative-chemin ol button[aria-current='page'] {
+  color: var(--gold);
+  font-weight: 600;
+}
+
+/* La page générée défile seule : l'en-tête et la demande restent en vue. */
+.ui-generative-page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.ui-generative-etat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  color: var(--text-dim);
+}
+
+.ui-generative-erreur {
+  color: var(--err);
+}
+
+.ui-generative-vide,
+.ui-generative-modele {
+  margin: 8px 0 0;
+  color: var(--text-dim);
+  font-size: 12px;
+}

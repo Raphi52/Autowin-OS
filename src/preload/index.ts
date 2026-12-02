@@ -142,6 +142,7 @@ import {
   type RectNavigateur
 } from '../shared/navigateur'
 import { CANAUX_QUESTION_A_COTE, type ApiQuestionACote } from '../shared/question-a-cote'
+import { CANAUX_UI_GENERATIVE, type ApiUiGenerative } from '../shared/ui-generative'
 import {
   CANAUX_TERMINAL,
   type ApiTerminal,
@@ -194,6 +195,11 @@ const questionACote: ApiQuestionACote = {
   poser: (conversationId, question) =>
     ipcRenderer.invoke(CANAUX_QUESTION_A_COTE.poser, conversationId, question),
   annuler: (conversationId) => ipcRenderer.invoke(CANAUX_QUESTION_A_COTE.annuler, conversationId)
+}
+
+/** UI GÉNÉRATIVE : une page écrite par le modèle, canal de `CANAUX_UI_GENERATIVE`. */
+const uiGenerative: ApiUiGenerative = {
+  generer: (demande) => ipcRenderer.invoke(CANAUX_UI_GENERATIVE.generer, demande)
 }
 
 /**
@@ -262,6 +268,8 @@ const api = {
   // Navigateur intégré du chat : `window.api.navigateur`, typé par `ApiNavigateur`.
   navigateur,
   questionACote,
+  // Vue « UI générative » : `window.api.uiGenerative`, typé par `ApiUiGenerative`.
+  uiGenerative,
   // Terminal intégré du chat : `window.api.terminal`, typé par `ApiTerminal`.
   terminal,
   // Phrase de passe de production. Elle part de l'ecran vers le processus principal et n'en revient

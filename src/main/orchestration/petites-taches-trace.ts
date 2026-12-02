@@ -34,6 +34,8 @@ export type AppelCourt =
   | 'condenseBrain'
   /** Titre du commit d'un fil fini, publié sans tour de modèle (git-apres-fil-sans-tour.ts). */
   | 'messageDeCommit'
+  /** Une page de la vue « UI générative » (ui-generative/ui-generative.ts). */
+  | 'uiGenerative'
 
 /** Longueur gardée de l'issue : de quoi lire un format inattendu, pas de quoi recopier un texte. */
 const ISSUE_MAX = 160

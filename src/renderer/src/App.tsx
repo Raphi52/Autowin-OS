@@ -33,6 +33,7 @@ import { ObservatoryView } from './components/ObservatoryView'
 // changements locaux, travaux actifs, alertes) vivent dans sa barre d'état. Récupérable tel quel :
 // `git checkout  -- src/renderer/src/components/WorktreeMapView.tsx` (et ses voisins).
 import { WorktreeView } from './components/WorktreeView'
+import { UiGenerativeView } from './components/UiGenerativeView'
 import { UpdateBanner } from './components/UpdateBanner'
 import { pickTurnToResume } from './components/resume-unfinished'
 import { CarteDesBesoinsView } from './components/CarteDesBesoinsView'
@@ -738,6 +739,13 @@ export function MainApp(): React.JSX.Element {
                 onInspectTurn={inspectTurn}
                 demandeBureaux={demandeBureaux}
               />
+            </VueMesuree>
+          </div>
+        )}
+        {visitedTabs.has('ui-generative') && (
+          <div className={`view-slot${tab === 'ui-generative' ? ' is-active' : ''}`}>
+            <VueMesuree id="ui-generative">
+              <UiGenerativeView active={tab === 'ui-generative'} />
             </VueMesuree>
           </div>
         )}

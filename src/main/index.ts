@@ -19,6 +19,7 @@ import { arriveesDuPoste } from './board/arrivees-du-poste'
 import type { ConversationPourLaCarte } from './board/carte-des-besoins'
 import { gestionnaireNavigateur, registerNavigateurIpc } from './ipc/navigateur'
 import { registerQuestionACoteIpc } from './ipc/question-a-cote'
+import { registerUiGenerativeIpc } from './ipc/ui-generative'
 import { registerTerminalIpc } from './ipc/terminal'
 import { importerLeCoffreAuDemarrage, registerCoffreClesIpc } from './ipc/coffre-cles'
 import {
@@ -2205,6 +2206,8 @@ app.whenReady().then(async () => {
     catalogue: () => bus.catalog(),
     comptes: () => claudeAccounts.current().accounts
   })
+  // Vue « UI générative » : chaque page est écrite par le modèle des petites tâches.
+  registerUiGenerativeIpc(os)
   // Coffre à clés (réglages « Clés ») : lister, ajouter, retirer, réimporter — jamais une valeur.
   registerCoffreClesIpc()
   // Mods d'Autowin chargés par chaque run : hors archive, comme les scripts du bureau caché.

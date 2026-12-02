@@ -888,7 +888,12 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   ajout, dans `ipc/navigateur.ts` : `navigateur:repondre-accord`. L'accord par site du navigateur
     //   integre est retire (l'utilisateur autorise l'agent partout) ; le moteur ne pose plus de
     //   question et n'ecrit plus `navigateur-sites.json`. `unguarded` reste VIDE.
-    expect(handlers).toHaveLength(305)
+    // MISE A JOUR 2026-12-02 — 305 -> 306 : un seul ajout, aucun retrait, dans `ipc/ui-generative.ts`,
+    //   garde `assertTrustedRendererSender(event, 'UI générative')` des sa PREMIERE ligne :
+    //   `ui-generative:generer` — la vue « UI générative » demande UNE page HTML au modèle des petites
+    //   taches, sans outil. Demande, chemin et page precedente valides et bornes avant le moteur
+    //   (`lireDemandeUiGenerative`) ; rien n'est ecrit hors de la ligne de cout. `unguarded` reste VIDE.
+    expect(handlers).toHaveLength(306)
     expect(unguarded).toEqual([])
   })
 
