@@ -719,6 +719,7 @@ describe('refusDansLesDepotoirs — Documents\\Autowin et D:\\tmp ne reçoivent 
   ]
   const sondeDepotoirs = {
     ...sondeFictive,
+    maison: 'C:\\Users\\utilisateur',
     existe: (chemin) => EXISTANTS.some((e) => egal(e, chemin))
   }
   const appel = (tool_name, tool_input, cwd = 'D:\\Projet') =>
@@ -783,6 +784,51 @@ describe('refusDansLesDepotoirs — Documents\\Autowin et D:\\tmp ne reçoivent 
       appel('Write', { file_path: `${DOCS}\\note-de-frais\\recap.md`, content: 'x' })
     ).toBeUndefined()
   })
+
+  /*
+   * LE DOSSIER PERSONNEL ÉCRIT EN RACCOURCI SE LIT COMME EN ENTIER. Relecture du 02/12 : 11 commandes
+   * d'agents sur environ 500 visaient Documents\Autowin par `~`, `$HOME`, `$USERPROFILE` ou
+   * `$env:USERPROFILE` ; illisibles, elles passaient, et l'une a créé un sous-dossier de travail dans un sujet.
+   */
+  it.each([
+    ['~ (Git Bash)', 'mkdir -p ~/Documents/Autowin/draft-accueil'],
+    ['$HOME', 'mkdir -p "$HOME/Documents/Autowin/draft-accueil"'],
+    ['${HOME}', 'echo x > "${HOME}/Documents/Autowin/note-de-frais/captures/a.png"'],
+    ['$USERPROFILE', 'mkdir -p "$USERPROFILE/Documents/Autowin/note-de-frais/captures"'],
+    [
+      '$env:USERPROFILE (PowerShell)',
+      'New-Item -ItemType Directory -Force "$env:USERPROFILE\\Documents\\Autowin\\draft-accueil"'
+    ],
+    [
+      '$Env:UserProfile, casse de PowerShell',
+      'New-Item -ItemType Directory -Path "$Env:UserProfile\\Documents\\Autowin\\draft-accueil"'
+    ],
+    ['%USERPROFILE% (cmd)', 'cmd /c mkdir "%USERPROFILE%\\Documents\\Autowin\\draft-accueil"'],
+    [
+      'une variable bâtie sur $HOME',
+      'OUT="$HOME/Documents/Autowin/note-de-frais/demo" && mkdir -p "$OUT"'
+    ]
+  ])('refusé : un raccourci du dossier personnel, %s', (_nom, commande) => {
+    expect(sh(commande)).toMatch(/^Refusé : cet appel créerait C:\\Users\\utilisateur\\Documents/)
+  })
+
+  it('refusé : ~ dans le chemin d’un outil d’écriture (Codex, Grok)', () => {
+    expect(
+      appel('Write', { file_path: '~/Documents/Autowin/theme-noir-gris/a.json', content: '{}' })
+    ).toMatch(/^Refusé/)
+  })
+
+  it.each([
+    [
+      'le fichier demandé par ~, sujet existant',
+      'cp note.xlsx ~/Documents/Autowin/note-de-frais/novembre.xlsx'
+    ],
+    ['lire par $env:USERPROFILE', 'Get-ChildItem "$env:USERPROFILE\\Documents\\Autowin"'],
+    ['un ~ qui n’est pas le dossier personnel', 'git diff HEAD~1 > D:/Projet/diff.txt'],
+    ['une autre variable', 'mkdir -p "$TEMP/Documents/Autowin/x"']
+  ])('autorisé : %s', (_nom, commande) => {
+    expect(sh(commande)).toBeUndefined()
+  })
 })
 
 /*
@@ -791,9 +837,9 @@ describe('refusDansLesDepotoirs — Documents\\Autowin et D:\\tmp ne reçoivent 
  */
 const SCRIPT = fileURLToPath(new URL('./garde-ecriture-hors-copie.mjs', import.meta.url))
 
-async function lancer(entree, brut) {
+async function lancer(entree, brut, envEnPlus = {}) {
   // Sans CLAUDE_PROJECT_DIR ni rien du fil qui joue la suite : seul le JSON décide.
-  const env = { ...process.env }
+  const env = { ...process.env, ...envEnPlus }
   delete env.CLAUDE_PROJECT_DIR
   const p = spawn(process.execPath, [SCRIPT], { env, stdio: ['pipe', 'pipe', 'pipe'] })
   let out = ''
@@ -943,6 +989,47 @@ describe('le script lancé comme un contrôle « avant outil »', () => {
       tool_input: { file_path: join(docs, 'note-de-frais', 'novembre.xlsx'), content: 'x' },
       cwd: copie
     })
+    expect(livrable).toEqual({ code: 0, out: '' })
+  })
+
+  it('vraie sonde : ~ et $env:USERPROFILE se lisent comme le dossier personnel du poste', async () => {
+    // Le dossier personnel du banc est sa racine : `homedir()` lit USERPROFILE sous Windows, HOME ailleurs.
+    const maison = { USERPROFILE: racine, HOME: racine }
+    mkdirSync(join(racine, 'Documents', 'Autowin', 'note-de-frais'), { recursive: true })
+    const refus = await lancer(
+      {
+        tool_name: 'Bash',
+        tool_input: { command: 'mkdir -p ~/Documents/Autowin/draft-raccourci' },
+        cwd: copie
+      },
+      undefined,
+      maison
+    )
+    expect(JSON.parse(refus.out).hookSpecificOutput.permissionDecisionReason).toMatch(
+      /draft-raccourci.*\$TEMP/s
+    )
+    const powershell = await lancer(
+      {
+        tool_name: 'PowerShell',
+        tool_input: {
+          command:
+            'New-Item -ItemType Directory "$env:USERPROFILE\\Documents\\Autowin\\note-de-frais\\captures"'
+        },
+        cwd: copie
+      },
+      undefined,
+      maison
+    )
+    expect(JSON.parse(powershell.out).hookSpecificOutput.permissionDecision).toBe('deny')
+    const livrable = await lancer(
+      {
+        tool_name: 'Bash',
+        tool_input: { command: 'cp a.xlsx ~/Documents/Autowin/note-de-frais/novembre.xlsx' },
+        cwd: copie
+      },
+      undefined,
+      maison
+    )
     expect(livrable).toEqual({ code: 0, out: '' })
   })
 

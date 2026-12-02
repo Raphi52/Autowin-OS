@@ -50,6 +50,7 @@
  */
 import { spawnSync } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -114,8 +115,9 @@ function interdit(chemin, ctx, sonde) {
 }
 
 /**
- * Le chemin absolu que désigne un mot du shell, ou `undefined` s'il dépend d'une variable, du
- * dossier personnel, ou d'un dossier courant inconnu : on ne refuse pas ce qu'on ne sait pas lire.
+ * Le chemin absolu que désigne un mot du shell, ou `undefined` s'il dépend d'une variable ou d'un
+ * dossier courant inconnu : on ne refuse pas ce qu'on ne sait pas lire. Le dossier personnel en
+ * raccourci (`~`, `$HOME`…) a déjà été remplacé (`sansRaccourciPersonnel`).
  */
 function cheminDuMot(mot, dossier, resoudre) {
   const p = String(mot ?? '')
@@ -753,8 +755,36 @@ function appelDe(entree) {
   return { nom, outil, cwd, commande }
 }
 
-/** Les chemins que l'appel écrirait, résolus ; `[]` pour un outil qui n'écrit pas. */
-function ciblesDeLAppel({ nom, outil, cwd, commande }, resoudre) {
+/** `$HOME`, `${USERPROFILE}`, `$env:USERPROFILE`, `${env:USERPROFILE}` (PowerShell ignore la casse). */
+const VARIABLE_PERSONNELLE =
+  /\$(?:\{(?:env:USERPROFILE|HOME|USERPROFILE)\}|(?:env:USERPROFILE|HOME|USERPROFILE)\b)|%USERPROFILE%/gi
+
+/** `~` seul ou suivi d'un séparateur, en tête d'un mot : pas `HEAD~1`, ni `~1`, ni `~autre`. */
+const TILDE_PERSONNEL = /(^|[\s"'=(:,;|&>])~(?=$|[\\/\s"';|&)])/g
+
+/**
+ * LE DOSSIER PERSONNEL ÉCRIT EN RACCOURCI SE LIT COMME EN ENTIER : `~`, `$HOME`, `$USERPROFILE`,
+ * `$env:USERPROFILE` et `%USERPROFILE%` deviennent `maison`, en barres obliques (lues pareil par
+ * bash, PowerShell et cmd). Relecture du 02/12 : 11 commandes d'agents sur environ 500 visaient
+ * `Documents\Autowin` ainsi ; `cheminDuMot` ne lit pas un mot qui porte une variable, et elles
+ * passaient. Sans `maison` (sonde de test), le texte reste tel quel.
+ */
+export function sansRaccourciPersonnel(texte, maison) {
+  if (typeof texte !== 'string' || !maison) return texte
+  const m = String(maison).replace(/\\/g, '/').replace(/\/+$/, '')
+  return texte
+    .replace(VARIABLE_PERSONNELLE, () => m)
+    .replace(TILDE_PERSONNEL, (_, avant) => avant + m)
+}
+
+/**
+ * Les chemins que l'appel écrirait, résolus ; `[]` pour un outil qui n'écrit pas. Le dossier
+ * personnel écrit en raccourci est d'abord remplacé par `sonde.maison`.
+ */
+function ciblesDeLAppel(appel, sonde) {
+  const { nom, outil, cwd } = appel
+  const resoudre = sonde.resoudre
+  const commande = sansRaccourciPersonnel(appel.commande, sonde.maison)
   if (
     nom === 'apply_patch' ||
     (typeof commande === 'string' && /^\s*\*\*\* Begin Patch/.test(commande))
@@ -766,7 +796,7 @@ function ciblesDeLAppel({ nom, outil, cwd, commande }, resoudre) {
       : []
   if (OUTILS_ECRITURE.has(nom))
     return CLES_CHEMIN.filter((k) => typeof outil[k] === 'string' && outil[k])
-      .map((k) => cheminDuMot(outil[k], cwd, resoudre))
+      .map((k) => cheminDuMot(sansRaccourciPersonnel(outil[k], sonde.maison), cwd, resoudre))
       .filter(Boolean)
   return []
 }
@@ -780,7 +810,7 @@ export function refusEcritureHorsCopie(entree, sonde) {
     (entree?.workspaceRoot ? copieDe(entree.workspaceRoot, sonde) : undefined)
   if (!ctx) return undefined
 
-  const cibles = ciblesDeLAppel(appel, sonde.resoudre)
+  const cibles = ciblesDeLAppel(appel, sonde)
   const fautive = cibles.find((c) => interdit(c, ctx, sonde))
   if (!fautive) return undefined
   const dansLaCopie = join(ctx.copie, relative(ctx.partage, fautive))
@@ -1133,7 +1163,7 @@ function entreeNeuve(entree, sonde, versEntree) {
   if (!appel || typeof sonde?.existe !== 'function') return undefined
   if (typeof appel.commande === 'string' && DEMANDE_UTILISATEUR.test(appel.commande))
     return undefined
-  const neuve = ciblesDeLAppel(appel, sonde.resoudre)
+  const neuve = ciblesDeLAppel(appel, sonde)
     .map(versEntree)
     .find((e) => e !== undefined && !sonde.existe(e))
   return neuve ? { neuve, appel } : undefined
@@ -1330,6 +1360,8 @@ export const sondeSysteme = {
     }
   },
   resoudre: (base, relatif) => resolve(cheminWindows(base), cheminWindows(relatif)),
+  /** Le dossier personnel, que `~`, `$HOME` ou `$env:USERPROFILE` désignent dans un appel. */
+  maison: homedir(),
   git(dossier) {
     const g = join(dossier, '.git')
     try {
