@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import * as page from '../renderer/scene-3d/page-scene-3d.mjs'
-import { NOM_PAGE_INTERACTIVE, NOM_PAGE_SCENE_3D } from './scene-3d'
+import { NOM_PAGE_INTERACTIVE, NOM_PAGE_REACT, NOM_PAGE_SCENE_3D } from './scene-3d'
 
 // `<script>` sans type seulement : ceux que le navigateur EXECUTE.
 const scriptsEnLigne = (html: string): string[] =>
@@ -15,6 +15,22 @@ describe('page des scenes 3D', () => {
   it('porte le meme nom que celui du fil et du filtre de navigation', () => {
     expect(page.NOM_PAGE_SCENE_3D).toBe(NOM_PAGE_SCENE_3D)
     expect(page.NOM_PAGE_INTERACTIVE).toBe(NOM_PAGE_INTERACTIVE)
+    expect(page.NOM_PAGE_REACT).toBe(NOM_PAGE_REACT)
+  })
+
+  // La page React : meme amorce, meme politique ; React en TEXTE, jamais execute par le navigateur.
+  it('construit la page React avec la meme amorce et la meme politique, React en texte', async () => {
+    const [avec, react] = await Promise.all([
+      page.construirePageScene3d(),
+      page.construirePageScene3d({ avecMoteur: false, avecReact: true })
+    ])
+    const politique = (html: string): string | undefined =>
+      /http-equiv="Content-Security-Policy" content="([^"]+)"/u.exec(html)?.[1]
+    expect(politique(react)).toBe(politique(avec))
+    expect(scriptsEnLigne(react)).toEqual(scriptsEnLigne(avec))
+    expect(react).toContain(`<script type="text/plain" id="${page.ID_REACT}">`)
+    expect(react).toContain('autowinPageReact')
+    expect(react).not.toContain(page.ID_MOTEUR_3D + '"')
   })
 
   // La jumelle sans moteur — meme amorce, meme politique, et pas un octet de three.js.

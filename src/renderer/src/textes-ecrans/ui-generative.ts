@@ -11,7 +11,7 @@ export const TEXTES_FR = {
   'ui.eyebrow': 'Expérience',
   'ui.titre': 'UI générative',
   'ui.description':
-    'Demande ce que tu veux voir : un modèle écrit la page. Chaque lien de la page fait écrire la suivante.',
+    'Demande ce que tu veux voir : un modèle écrit la page en React, sous tes yeux. Chaque lien de la page fait écrire la suivante.',
   'ui.champ': 'Que veux-tu voir ?',
   'ui.exemple': 'ex. le tableau de bord des ventes 2026 d’une librairie, avec le détail par rayon',
   'ui.generer': 'Générer',
@@ -20,6 +20,8 @@ export const TEXTES_FR = {
   'ui.enCours': 'Le modèle écrit la page « {demande} »…',
   'ui.vide': 'Aucune page pour l’instant. Tape une demande ci-dessus.',
   'ui.erreur': 'La page n’a pas pu être écrite : {erreur}',
+  'ui.erreurPage': 'La page écrite ne s’affiche pas : {erreur}',
+  'ui.ecrits': '{nombre} caractères écrits',
   'ui.coupee':
     'La page « {demande} » n’a pas fini de s’écrire : Autowin s’est relancé pendant l’écriture.',
   'ui.relancer': 'Relancer',
@@ -32,7 +34,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'ui.eyebrow': 'Experiment',
   'ui.titre': 'Generative UI',
   'ui.description':
-    'Ask for what you want to see: a model writes the page. Every link on the page has the next one written.',
+    'Ask for what you want to see: a model writes the page in React, before your eyes. Every link on the page has the next one written.',
   'ui.champ': 'What do you want to see?',
   'ui.exemple': 'e.g. the 2026 sales dashboard of a bookshop, with the detail per section',
   'ui.generer': 'Generate',
@@ -41,6 +43,8 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'ui.enCours': 'The model is writing the page “{demande}”…',
   'ui.vide': 'No page yet. Type a request above.',
   'ui.erreur': 'The page could not be written: {erreur}',
+  'ui.erreurPage': 'The written page does not display: {erreur}',
+  'ui.ecrits': '{nombre} characters written',
   'ui.coupee':
     'The page “{demande}” was not finished: Autowin restarted while it was being written.',
   'ui.relancer': 'Retry',

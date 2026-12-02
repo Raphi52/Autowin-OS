@@ -2845,15 +2845,16 @@ export class ClaudeCliAdapter implements ProviderAdapter {
         return
       }
       if (t === 'stream_event') {
-        // Raisonnement INCREMENTAL : la seule source temps reel. `text_delta` est volontairement
-        // ignore ici — le texte de reponse reste pris sur l'evenement `assistant`, sans quoi il
-        // serait compte deux fois.
+        // Raisonnement INCREMENTAL : la seule source temps reel. `text_delta` ne nourrit jamais la
+        // reponse ici — elle reste prise sur l'evenement `assistant`, sans quoi elle serait comptee
+        // deux fois ; sur demande (`texteEnDirect`), il part seulement en apercu, plus bas.
         const ev = o['event'] as
           | {
               type?: string
               delta?: {
                 type?: string
                 thinking?: string
+                text?: string
                 stop_reason?: string
                 stop_details?: { category?: unknown; explanation?: unknown }
               }
@@ -2912,6 +2913,16 @@ export class ClaudeCliAdapter implements ProviderAdapter {
           partialThinkingSeen = true
           reasoningFragments.push(delta.thinking)
           queue.push({ delta: '', reasoning: delta.thinking })
+        }
+        // Une page affichee pendant qu'elle s'ecrit (vue « UI generative ») : chaque morceau du
+        // texte, en apercu seulement. La reponse, elle, arrive toujours par l'evenement `assistant`.
+        if (
+          opts.texteEnDirect &&
+          ev?.type === 'content_block_delta' &&
+          delta?.type === 'text_delta' &&
+          delta.text
+        ) {
+          queue.push({ delta: '', apercu: delta.text })
         }
         return
       }

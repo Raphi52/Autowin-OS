@@ -55,6 +55,12 @@ export interface SendOptions {
    */
   toolProfile?: 'watchdog-read-only' | 'sans-outil' | 'lecture-seule'
   /**
+   * Relayer le texte de la réponse EN DIRECT, morceau par morceau, dans `StreamChunk.apercu`. Pour
+   * un appel qui affiche la réponse pendant qu'elle s'écrit (vue « UI générative ») ; la réponse
+   * elle-même (`delta`, `text`) ne change pas. Un adaptateur qui ne sait pas le faire l'ignore.
+   */
+  texteEnDirect?: boolean
+  /**
    * Dossier de travail de CE tour, resolu depuis la conversation courante (`dossierDeTravailDuTour`).
    * Passe en argument et jamais lu dans `process.env` : la variable globale est figee au demarrage et
    * serait partagee par les tours paralleles.
@@ -265,6 +271,12 @@ export interface StreamChunk {
    * de réflexion avant le premier mot avec un gros modèle).
    */
   reasoning?: string
+  /**
+   * Texte de la RÉPONSE en avant-première, morceau par morceau, seulement sur demande
+   * (`SendOptions.texteEnDirect`). Jamais persisté ni compté : la réponse arrive aussi, en entier,
+   * par `delta` — l'un OU l'autre se lit, jamais les deux.
+   */
+  apercu?: string
   /**
    * Libellé d'ÉTAT transitoire du flux — surcharge API en cours de retente, battement d'un outil
    * long, tâche de fond démarrée ou terminée. À relayer EN DIRECT et JAMAIS à persister : ce n'est

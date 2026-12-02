@@ -18,7 +18,8 @@
  *     dans le cadre, que le fil ne voit pas) et `ressources` { demande, moteur, graphiques } ;
  *   parent -> page : `{ code }` (scene) OU `{ page: { html, style, theme, stockage } }` (page
  *     interactive), accepte UNE seule fois ; puis `{ theme }` autant de fois que le theme de l'app
- *     change, `{ reponse, ok, message }` pour chaque `demande`, `{ ping }` et `{ ressources }`.
+ *     change, `{ reponse, ok, message }` pour chaque `demande`, `{ ping }` et `{ ressources }` ;
+ *     dans `page-react.html`, `{ react: { code, fin } }` a chaque morceau du code React recu.
  *   Le format de chaque message de la page est lu par `lireMessagePage` (page-interactive.ts).
  *
  * MODE PAGE (bloc ```html-interactif, 2026-10-29 : « des pages visuelles avec du
@@ -114,6 +115,13 @@
     }
     return creerGraphique(cible, options)
   }
+
+  // React et son compilateur JSX (react-page.js), seulement dans `page-react.html` : meme recette,
+  // evalues au premier code React recu.
+  const blocReact = document.getElementById('autowin-react')
+  const texteReact = blocReact ? blocReact.textContent || '' : ''
+  if (blocReact) blocReact.remove()
+  let pageReact = null
 
   // Numeros de ligne : en mode page, les scripts du bloc sont concatenes dans UN eval (`page.js`) ;
   // un « ligne 57 » de cet eval ne dit rien a qui lit le bloc. `lancerPage` remplace cette
@@ -659,6 +667,29 @@
     mesurer()
   }
 
+  // MODE REACT (vue « UI generative », 2026-12-02 : « la page au fur et a mesure qu'elle s'ecrit, et
+  // du React »). La page est lancee en mode page avec une racine vide, puis recoit le code React a
+  // CHAQUE morceau ecrit par le modele : react-page.js affiche ce qui est deja complet. Une erreur
+  // ne se montre qu'a la fin (`fin`) : en cours d'ecriture, le code est normalement inacheve.
+  const afficherReact = (react) => {
+    if (!texteReact) {
+      afficherErreur('React n’est pas disponible dans cette page.')
+      return
+    }
+    try {
+      if (!pageReact)
+        pageReact = (0, eval)(`${texteReact}
+;autowinPageReact
+//# sourceURL=react.js`)
+      const racine = document.getElementById('autowin-racine-react') || document.body
+      const signalerErreur = (erreur) => afficherErreur(decrireErreur(erreur))
+      const issue = pageReact.afficher(racine, react.code, react.fin === true, signalerErreur)
+      if (react.fin === true && issue && issue.erreur) signalerErreur(issue.erreur)
+    } catch (erreur) {
+      afficherErreur(decrireErreur(erreur))
+    }
+  }
+
   // 4. LE CODE DE LA SCENE OU LA PAGE, une seule fois, et seulement depuis le cadre parent.
   let recu = false
   window.addEventListener('message', (event) => {
@@ -689,6 +720,10 @@
       // Un dessin (canvas, couleurs lues une fois) ne suit pas seul un changement de theme : la
       // page peut ecouter `aw-theme` pour se redessiner.
       window.dispatchEvent(new Event('aw-theme'))
+      return
+    }
+    if (modePage && donnees.react && typeof donnees.react.code === 'string') {
+      afficherReact(donnees.react)
       return
     }
     if (recu) return

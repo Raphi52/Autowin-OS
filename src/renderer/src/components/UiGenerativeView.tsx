@@ -1,15 +1,15 @@
 /**
- * VUE « UI GÉNÉRATIVE » — chaque page est écrite par un modèle, à la demande.
+ * VUE « UI GÉNÉRATIVE » — chaque page est un composant React écrit par un modèle, à la demande, et
+ * affiché PENDANT qu'il s'écrit.
  *
- * L'utilisateur tape ce qu'il veut voir ; le processus principal fait écrire UNE page HTML au modèle
- * des petites tâches (`src/main/ui-generative/ui-generative.ts`). Elle s'affiche dans le même cadre
- * isolé qu'un bloc ```html-interactif du chat (`BlocHtmlInteractif`) : ses scripts tournent, sans
- * réseau ni accès à l'app.
+ * L'utilisateur tape ce qu'il veut voir ; le processus principal fait écrire la page au modèle des
+ * petites tâches (`src/main/ui-generative/ui-generative.ts`) et relaie sa réponse morceau par
+ * morceau. La page tourne dans une page isolée de l'app (`CadreReactGenere`, `page-react.html` :
+ * sans réseau ni accès à l'app), qui affiche chaque section dès qu'elle est complète.
  *
- * Navigation : dans le chat, un lien `#autowin-prompt` de la page REMPLIT la zone de saisie. Ici, la
- * vue fournit cette même fonction, et le libellé du lien devient la demande de la page suivante. Ce
- * qui part reste ce que l'utilisateur a cliqué (le bloc exige un vrai clic), et il part vers un modèle
- * sans outil : rien d'autre ne peut en sortir qu'une page.
+ * Navigation : un lien `#autowin-prompt` de la page devient la demande de la page suivante. Ce qui
+ * part reste ce que l'utilisateur a cliqué (l'amorce de la page exige un vrai clic), et il part vers
+ * un modèle sans outil : rien d'autre ne peut en sortir qu'une page.
  *
  * Historique comme un navigateur : Retour et le fil des pages réaffichent une page déjà écrite, sans
  * la regénérer ; une page demandée depuis une page ancienne remplace celles qui la suivaient.
@@ -19,17 +19,19 @@
  * écrit et payé disparaissait, et une page coupée en pleine écriture était oubliée.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ApiUiGenerative } from '../../../shared/ui-generative'
-import { BlocHtmlInteractif } from './BlocHtmlInteractif'
-import { RemplirSaisieDuFil } from './saisie-du-fil'
+import { extraireCode, type ApiUiGenerative } from '../../../shared/ui-generative'
+import { CadreReactGenere } from './CadreReactGenere'
 import { Spinner } from './Spinner'
 import { ViewTopBar } from './ViewTopBar'
 import { useTextesUiGenerative } from '../textes-ecrans/ui-generative'
 import './UiGenerativeView.css'
 
 interface PageGeneree {
+  /** Identifiant de la génération : il garde le même cadre de l'écriture à la page finie. */
+  id: string
   demande: string
-  html: string
+  /** Le code React de la page. */
+  code: string
   modele: string
 }
 
@@ -43,6 +45,12 @@ interface Historique {
 interface Demande {
   demande: string
   depuisUnLien: boolean
+}
+
+/** La génération en cours : sa demande et ce que le modèle en a déjà écrit. */
+interface Generation extends Demande {
+  id: string
+  texte: string
 }
 
 const HISTORIQUE_VIDE: Historique = { pages: [], position: -1 }
@@ -60,8 +68,9 @@ interface Memoire {
 function estUnePage(p: unknown): p is PageGeneree {
   const page = p as Partial<PageGeneree> | null
   return (
-    typeof page?.demande === 'string' &&
-    typeof page.html === 'string' &&
+    typeof page?.id === 'string' &&
+    typeof page.demande === 'string' &&
+    typeof page.code === 'string' &&
     typeof page.modele === 'string'
   )
 }
@@ -72,6 +81,7 @@ function lireMemoire(): Memoire {
   if (!brut) return vide
   try {
     const lu = JSON.parse(brut) as Partial<Memoire>
+    // Une page d'avant React (HTML) n'a ni identifiant ni code : elle ne se réaffiche pas.
     const pages = Array.isArray(lu.historique?.pages) ? lu.historique.pages.filter(estUnePage) : []
     const position = Math.min(Math.max(Number(lu.historique?.position) || 0, 0), pages.length - 1)
     const r = lu.aReprendre
@@ -106,18 +116,29 @@ export function UiGenerativeView({ active }: { active: boolean }): React.JSX.Ele
   const [saisie, setSaisie] = useState('')
   const [memoireInitiale] = useState(lireMemoire)
   const [historique, setHistorique] = useState<Historique>(memoireInitiale.historique)
-  const [enCours, setEnCours] = useState<Demande | null>(null)
+  const [enCours, setEnCours] = useState<Generation | null>(null)
   const [aReprendre, setAReprendre] = useState<Demande | null>(memoireInitiale.aReprendre)
   const [erreur, setErreur] = useState<string | null>(null)
   // Lus par `lancer`, qui doit rester stable : la page affichée garde la même fonction de clic.
   const historiqueRef = useRef(historique)
-  const enCoursRef = useRef(false)
+  const enCoursRef = useRef<string | null>(null)
   useEffect(() => {
     historiqueRef.current = historique
   }, [historique])
   useEffect(() => {
     ecrireMemoire({ historique, aReprendre: enCours ?? aReprendre })
   }, [historique, enCours, aReprendre])
+
+  // Les morceaux de la génération en cours, et d'elle seule : une réponse d'avant un rechargement
+  // ou d'une autre fenêtre ne se mêle pas à la page.
+  useEffect(() => {
+    const api = apiUiGenerative()
+    if (!api?.surMorceau) return
+    return api.surMorceau((morceau) => {
+      if (morceau.id !== enCoursRef.current) return
+      setEnCours((g) => (g && g.id === morceau.id ? { ...g, texte: g.texte + morceau.texte } : g))
+    })
+  }, [])
 
   const lancer = useCallback(
     async (brut: string, depuisUnLien: boolean): Promise<void> => {
@@ -132,23 +153,25 @@ export function UiGenerativeView({ active }: { active: boolean }): React.JSX.Ele
       const { pages, position } = historiqueRef.current
       const avant = pages.slice(0, position + 1)
       const courante = avant.at(-1)
-      enCoursRef.current = true
-      setEnCours({ demande, depuisUnLien })
+      const id = crypto.randomUUID()
+      enCoursRef.current = id
+      setEnCours({ id, demande, depuisUnLien, texte: '' })
       setAReprendre(null)
       setErreur(null)
       try {
         const issue = await api.generer({
+          id,
           demande,
           // Un lien parle de la page où il est : le modèle la reçoit, avec le chemin parcouru.
           ...(depuisUnLien && courante
-            ? { chemin: avant.map((p) => p.demande), pagePrecedente: courante.html }
+            ? { chemin: avant.map((p) => p.demande), pagePrecedente: courante.code }
             : {})
         })
         if (!issue.ok) {
           setErreur(t('ui.erreur', { erreur: issue.erreur }))
           return
         }
-        const suivantes = [...avant, { demande, html: issue.html, modele: issue.modele }].slice(
+        const suivantes = [...avant, { id, demande, code: issue.code, modele: issue.modele }].slice(
           -PAGES_GARDEES
         )
         setHistorique({ pages: suivantes, position: suivantes.length - 1 })
@@ -156,7 +179,7 @@ export function UiGenerativeView({ active }: { active: boolean }): React.JSX.Ele
       } catch (e) {
         setErreur(t('ui.erreur', { erreur: e instanceof Error ? e.message : String(e) }))
       } finally {
-        enCoursRef.current = false
+        enCoursRef.current = null
         setEnCours(null)
       }
     },
@@ -164,9 +187,20 @@ export function UiGenerativeView({ active }: { active: boolean }): React.JSX.Ele
   )
 
   const suivreUnLien = useCallback((texte: string) => void lancer(texte, true), [lancer])
+  const montrerErreurDePage = useCallback(
+    (message: string) => setErreur(t('ui.erreurPage', { erreur: message })),
+    [t]
+  )
 
   const { pages, position } = historique
   const page = position >= 0 ? pages[position] : undefined
+  // Pendant l'écriture, la page en cours remplace l'affichée dès que son code a commencé.
+  const codeEnCours = enCours ? extraireCode(enCours.texte, false) : ''
+  const affichee = codeEnCours
+    ? { id: enCours!.id, code: codeEnCours, fin: false, modele: null }
+    : page
+      ? { id: page.id, code: page.code, fin: true, modele: page.modele }
+      : null
 
   return (
     <section className="view-page ui-generative" data-active={active}>
@@ -201,18 +235,24 @@ export function UiGenerativeView({ active }: { active: boolean }): React.JSX.Ele
           <button
             type="button"
             disabled={position <= 0 || enCours !== null}
-            onClick={() => setHistorique((h) => ({ ...h, position: h.position - 1 }))}
+            onClick={() => {
+              setErreur(null)
+              setHistorique((h) => ({ ...h, position: h.position - 1 }))
+            }}
           >
             {t('ui.retour')}
           </button>
           <ol>
             {pages.map((p, i) => (
-              <li key={`${i}-${p.demande}`}>
+              <li key={p.id}>
                 <button
                   type="button"
                   aria-current={i === position ? 'page' : undefined}
                   disabled={enCours !== null}
-                  onClick={() => setHistorique((h) => ({ ...h, position: i }))}
+                  onClick={() => {
+                    setErreur(null)
+                    setHistorique((h) => ({ ...h, position: i }))
+                  }}
                 >
                   {p.demande}
                 </button>
@@ -227,6 +267,11 @@ export function UiGenerativeView({ active }: { active: boolean }): React.JSX.Ele
       {enCours !== null && (
         <div className="ui-generative-etat" role="status">
           <Spinner /> {t('ui.enCours', { demande: enCours.demande })}
+          {codeEnCours && (
+            <span className="ui-generative-modele">
+              {t('ui.ecrits', { nombre: codeEnCours.length.toLocaleString() })}
+            </span>
+          )}
         </div>
       )}
       {enCours === null && aReprendre && (
@@ -250,12 +295,23 @@ export function UiGenerativeView({ active }: { active: boolean }): React.JSX.Ele
       )}
 
       <div className="ui-generative-page">
-        {page ? (
-          <RemplirSaisieDuFil.Provider value={suivreUnLien}>
-            {/* Une clé par page : une page réaffichée repart de son propre cadre, propre. */}
-            <BlocHtmlInteractif key={`${position}-${page.demande}`} html={page.html} />
-            <p className="ui-generative-modele">{t('ui.ecritePar', { modele: page.modele })}</p>
-          </RemplirSaisieDuFil.Provider>
+        {affichee ? (
+          <>
+            {/* Une clé par génération : le même cadre de l'écriture à la page finie, un cadre
+                propre pour une page réaffichée. */}
+            <CadreReactGenere
+              key={affichee.id}
+              code={affichee.code}
+              fin={affichee.fin}
+              surLien={suivreUnLien}
+              surErreur={montrerErreurDePage}
+            />
+            {affichee.modele && (
+              <p className="ui-generative-modele">
+                {t('ui.ecritePar', { modele: affichee.modele })}
+              </p>
+            )}
+          </>
         ) : (
           enCours === null && <p className="ui-generative-vide">{t('ui.vide')}</p>
         )}

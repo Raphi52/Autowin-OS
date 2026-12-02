@@ -1,0 +1,139 @@
+/**
+ * CADRE D'UNE PAGE REACT ÉCRITE PAR UN MODÈLE — vue « UI générative ».
+ *
+ * La page tourne dans `page-react.html`, page isolée de l'app (même amorce, même politique et même
+ * filtre de navigation que les pages ```html-interactif du fil : origine opaque, aucun réseau, ni
+ * `window.api` ni le DOM de l'app). Le cadre lance la page avec une racine vide, puis lui renvoie le
+ * code à CHAQUE changement : pendant l'écriture (`fin` faux), la page affiche les sections déjà
+ * complètes ; à la fin, la page entière, et son erreur s'il y en a une.
+ *
+ * Même cadre du début à la fin d'une génération (la vue le garde par l'identifiant de la page) : la
+ * page se complète sous les yeux de l'utilisateur au lieu de se recharger.
+ */
+import { useEffect, useRef, useState } from 'react'
+import { NOM_PAGE_REACT, TYPE_MESSAGE_SCENE_3D } from '../../../shared/scene-3d'
+import {
+  HAUTEUR_INITIALE_PAGE,
+  SANDBOX_PAGE_INTERACTIVE,
+  STYLE_PAGE_INTERACTIVE,
+  lireMessagePage,
+  lireThemePourPage,
+  reponseALaPage
+} from './page-interactive'
+
+/** La racine où react-page.js monte la page (lue par l'amorce, `afficherReact`). */
+const RACINE_REACT = '<div id="autowin-racine-react"></div>'
+
+export interface ProprietesCadreReact {
+  /** Le code React de la page, complet ou en cours d'écriture. */
+  code: string
+  /** Vrai quand le modèle a fini : la page entière s'affiche, et son erreur éventuelle remonte. */
+  fin: boolean
+  /** Un lien `#autowin-prompt` cliqué dans la page : son libellé. */
+  surLien: (texte: string) => void
+  /** Une erreur de la page terminée (compilation ou rendu). */
+  surErreur: (message: string) => void
+}
+
+export function CadreReactGenere({
+  code,
+  fin,
+  surLien,
+  surErreur
+}: ProprietesCadreReact): React.JSX.Element {
+  const cadreRef = useRef<HTMLIFrameElement>(null)
+  const hoteRef = useRef<HTMLDivElement>(null)
+  const [prete, setPrete] = useState(false)
+  const [hauteur, setHauteur] = useState(HAUTEUR_INITIALE_PAGE)
+  // Lus par l’écouteur, abonné une seule fois : il doit voir le dernier état et les derniers rappels.
+  const dernier = useRef({ fin, surLien, surErreur })
+  useEffect(() => {
+    dernier.current = { fin, surLien, surErreur }
+  }, [fin, surLien, surErreur])
+
+  useEffect(() => {
+    const ecouter = (event: MessageEvent): void => {
+      const cadre = cadreRef.current?.contentWindow
+      if (!cadre || event.source !== cadre) return
+      const message = lireMessagePage(event.data)
+      if (!message) return
+      switch (message.etat) {
+        case 'pret': {
+          const hote = hoteRef.current
+          cadre.postMessage(
+            {
+              type: TYPE_MESSAGE_SCENE_3D,
+              page: {
+                html: RACINE_REACT,
+                style: STYLE_PAGE_INTERACTIVE,
+                theme: hote ? lireThemePourPage(hote) : undefined
+              }
+            },
+            '*'
+          )
+          setPrete(true)
+          return
+        }
+        case 'hauteur':
+          setHauteur(message.hauteur)
+          return
+        case 'prompt':
+          dernier.current.surLien(message.texte)
+          return
+        case 'erreur':
+          if (dernier.current.fin) dernier.current.surErreur(message.message)
+          return
+        case 'copier':
+          // Le presse-papiers n'est pas servi dans cette vue : la page le sait au lieu d'attendre.
+          cadre.postMessage(
+            reponseALaPage(message.demande, false, 'Copie indisponible dans cette vue'),
+            '*'
+          )
+          return
+        default:
+      }
+    }
+    window.addEventListener('message', ecouter)
+    return () => window.removeEventListener('message', ecouter)
+  }, [])
+
+  // Chaque version du code part à la page, qui n'affiche que ce qui a changé.
+  useEffect(() => {
+    if (!prete) return
+    cadreRef.current?.contentWindow?.postMessage(
+      { type: TYPE_MESSAGE_SCENE_3D, react: { code, fin } },
+      '*'
+    )
+  }, [prete, code, fin])
+
+  // Changement de thème (attributs de la racine) : la page suit sans se recharger.
+  useEffect(() => {
+    if (typeof MutationObserver === 'undefined') return
+    const observateur = new MutationObserver(() => {
+      const cadre = cadreRef.current?.contentWindow
+      const hote = hoteRef.current
+      if (cadre && hote) {
+        cadre.postMessage({ type: TYPE_MESSAGE_SCENE_3D, theme: lireThemePourPage(hote) }, '*')
+      }
+    })
+    observateur.observe(document.documentElement, { attributes: true })
+    return () => observateur.disconnect()
+  }, [])
+
+  return (
+    <div ref={hoteRef} className="ui-generative-cadre">
+      <iframe
+        ref={cadreRef}
+        title="Page générée"
+        data-testid="ui-generative-cadre"
+        style={{ height: `${hauteur}px` }}
+        // La page isolée React, l'une des seules adresses que le filtre de navigation de la fenêtre
+        // accepte pour un cadre (isSceneFrameUrl).
+        src={NOM_PAGE_REACT}
+        sandbox={SANDBOX_PAGE_INTERACTIVE}
+        referrerPolicy="no-referrer"
+        allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'; fullscreen 'none'; xr-spatial-tracking 'none'"
+      />
+    </div>
+  )
+}

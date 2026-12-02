@@ -32,6 +32,8 @@ import { build, transform } from 'esbuild'
 export const NOM_PAGE_SCENE_3D = 'scene-3d.html'
 /** La meme page SANS moteur 3D, pour les pages ```html-interactif qui ne nomment pas `THREE`. */
 export const NOM_PAGE_INTERACTIVE = 'page-interactive.html'
+/** La meme page avec React et son compilateur JSX, pour la vue « UI generative » (react-page.js). */
+export const NOM_PAGE_REACT = 'page-react.html'
 
 const DOSSIER_PAR_DEFAUT = dirname(fileURLToPath(import.meta.url))
 
@@ -66,9 +68,12 @@ export function politiqueScene3d(empreintes) {
 /**
  * Un script pose en ligne ne doit jamais contenir `</script` : le lecteur HTML fermerait la balise
  * au milieu du code. esbuild l'echappe deja dans ses chaines ; on le garantit pour tout le texte.
+ * `<!--` suivi de `<script` ferait passer le lecteur dans un etat ou `</script>` ne ferme plus la
+ * balise : les deux deviennent `\x3C`, que le JavaScript lit comme `<` dans une chaine, un gabarit ou
+ * une expression reguliere — les seuls endroits ou un code compile les ecrit (React DOM en a un).
  */
 function sansFermetureDeScript(texte) {
-  return texte.replace(/<\/(script)/giu, '<\\/$1')
+  return texte.replace(/<\/(script)/giu, '<\\/$1').replace(/<(!--|script)/giu, '\\x3C$1')
 }
 
 async function construireMoteur(dossier) {
@@ -80,6 +85,27 @@ async function construireMoteur(dossier) {
     write: false,
     target: 'chrome120',
     legalComments: 'none',
+    logLevel: 'silent'
+  })
+  return sansFermetureDeScript(resultat.outputFiles[0].text)
+}
+
+/**
+ * React, son rendu et le compilateur JSX (react-page.js), en UN script dont l'evaluation pose
+ * `autowinPageReact`. Version de production : celle de developpement pese trois fois plus et
+ * ecrit ses avertissements dans une console que personne ne lit.
+ */
+async function construireReact(dossier) {
+  const resultat = await build({
+    entryPoints: [join(dossier, 'react-page.js')],
+    bundle: true,
+    format: 'iife',
+    globalName: 'autowinPageReact',
+    minify: true,
+    write: false,
+    target: 'chrome120',
+    legalComments: 'none',
+    define: { 'process.env.NODE_ENV': '"production"' },
     logLevel: 'silent'
   })
   return sansFermetureDeScript(resultat.outputFiles[0].text)
@@ -98,6 +124,8 @@ const STYLE =
 export const ID_MOTEUR_3D = 'autowin-moteur-3d'
 /** Identifiant du bloc de texte de `autowin.graphique` (graphiques.js), lu par l'amorce. */
 export const ID_GRAPHIQUES = 'autowin-graphiques'
+/** Identifiant du bloc de texte de React et du compilateur JSX (react-page.js), lu par l'amorce. */
+export const ID_REACT = 'autowin-react'
 
 /**
  * La boite a outils de graphiques, en texte comme le moteur : ni empreinte a ajouter a la politique,
@@ -132,9 +160,11 @@ async function construireGraphiques(dossier) {
  */
 export async function construirePageScene3d({
   dossier = DOSSIER_PAR_DEFAUT,
-  avecMoteur = true
+  avecMoteur = true,
+  avecReact = false
 } = {}) {
   const moteur = avecMoteur ? await construireMoteur(dossier) : ''
+  const react = avecReact ? await construireReact(dossier) : ''
   const graphiques = await construireGraphiques(dossier)
   const amorce = sansFermetureDeScript(readFileSync(join(dossier, 'amorce.js'), 'utf8'))
   const politique = politiqueScene3d([empreinteScript(amorce)])
@@ -144,9 +174,10 @@ export async function construirePageScene3d({
     '<meta http-equiv="x-dns-prefetch-control" content="off">' +
     '<meta name="referrer" content="no-referrer">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    `<title>${avecMoteur ? 'Scène 3D' : 'Page interactive'}</title>` +
+    `<title>${avecMoteur ? 'Scène 3D' : avecReact ? 'Page React' : 'Page interactive'}</title>` +
     `<style>${STYLE}</style></head><body>` +
     (avecMoteur ? `<script type="text/plain" id="${ID_MOTEUR_3D}">${moteur}</script>` : '') +
+    (avecReact ? `<script type="text/plain" id="${ID_REACT}">${react}</script>` : '') +
     `<script type="text/plain" id="${ID_GRAPHIQUES}">${graphiques}</script>` +
     `<script>${amorce}</script>` +
     '</body></html>'
@@ -156,7 +187,8 @@ export async function construirePageScene3d({
 /** Les pages a servir, par nom de fichier. */
 const PAGES = [
   { nom: NOM_PAGE_SCENE_3D, avecMoteur: true },
-  { nom: NOM_PAGE_INTERACTIVE, avecMoteur: false }
+  { nom: NOM_PAGE_INTERACTIVE, avecMoteur: false },
+  { nom: NOM_PAGE_REACT, avecMoteur: false, avecReact: true }
 ]
 
 /**
@@ -171,12 +203,16 @@ const PAGES = [
  */
 export function pluginScene3d({ dossier = DOSSIER_PAR_DEFAUT } = {}) {
   const construites = new Map()
-  const obtenir = ({ nom, avecMoteur }) => {
-    if (!construites.has(nom)) construites.set(nom, construirePageScene3d({ dossier, avecMoteur }))
+  const obtenir = ({ nom, avecMoteur, avecReact }) => {
+    if (!construites.has(nom)) {
+      construites.set(nom, construirePageScene3d({ dossier, avecMoteur, avecReact }))
+    }
     return construites.get(nom)
   }
   const sources = new Set(
-    ['amorce.js', 'graphiques.js', 'runtime.js'].map((nom) => resolve(dossier, nom))
+    ['amorce.js', 'graphiques.js', 'runtime.js', 'react-page.js', 'compiler-jsx.mjs'].map((nom) =>
+      resolve(dossier, nom)
+    )
   )
   return {
     name: 'autowin-scene-3d',

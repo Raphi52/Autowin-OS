@@ -86,11 +86,14 @@ describe('behaviour IPC authority', () => {
   it('laisse aussi charger la page interactive sans moteur 3D, a son adresse exacte', () => {
     const dev = { devRendererUrl: 'http://localhost:5173/' }
     expect(isSceneFrameUrl('http://localhost:5173/page-interactive.html', dev)).toBe(true)
+    expect(isSceneFrameUrl('http://localhost:5173/page-react.html', dev)).toBe(true)
+    expect(isSceneFrameUrl('http://localhost:5174/page-react.html', dev)).toBe(false)
     expect(isSceneFrameUrl('http://localhost:5174/page-interactive.html', dev)).toBe(false)
     expect(isSceneFrameUrl('http://localhost:5173/x/page-interactive.html', dev)).toBe(false)
     expect(isSceneFrameUrl('http://localhost:5173/page-interactive.htm', dev)).toBe(false)
     const installee = { rendererHtmlPath: 'C:\\app\\renderer\\index.html' }
     expect(isSceneFrameUrl('file:///C:/app/renderer/page-interactive.html', installee)).toBe(true)
+    expect(isSceneFrameUrl('file:///C:/app/renderer/page-react.html', installee)).toBe(true)
     expect(isSceneFrameUrl('file:///C:/autre/page-interactive.html', installee)).toBe(false)
   })
 })

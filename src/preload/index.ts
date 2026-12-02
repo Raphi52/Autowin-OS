@@ -142,7 +142,11 @@ import {
   type RectNavigateur
 } from '../shared/navigateur'
 import { CANAUX_QUESTION_A_COTE, type ApiQuestionACote } from '../shared/question-a-cote'
-import { CANAUX_UI_GENERATIVE, type ApiUiGenerative } from '../shared/ui-generative'
+import {
+  CANAUX_UI_GENERATIVE,
+  type ApiUiGenerative,
+  type MorceauUiGenerative
+} from '../shared/ui-generative'
 import {
   CANAUX_TERMINAL,
   type ApiTerminal,
@@ -197,9 +201,19 @@ const questionACote: ApiQuestionACote = {
   annuler: (conversationId) => ipcRenderer.invoke(CANAUX_QUESTION_A_COTE.annuler, conversationId)
 }
 
-/** UI GÉNÉRATIVE : une page écrite par le modèle, canal de `CANAUX_UI_GENERATIVE`. */
+/**
+ * UI GÉNÉRATIVE : une page écrite par le modèle, canaux de `CANAUX_UI_GENERATIVE`. Un écouteur par
+ * abonnement, retiré par la fonction rendue : une vue démontée n'écoute plus.
+ */
 const uiGenerative: ApiUiGenerative = {
-  generer: (demande) => ipcRenderer.invoke(CANAUX_UI_GENERATIVE.generer, demande)
+  generer: (demande) => ipcRenderer.invoke(CANAUX_UI_GENERATIVE.generer, demande),
+  surMorceau: (rappel) => {
+    const ecouteur = (_e: unknown, morceau: MorceauUiGenerative): void => rappel(morceau)
+    ipcRenderer.on(CANAUX_UI_GENERATIVE.morceau, ecouteur)
+    return () => {
+      ipcRenderer.removeListener(CANAUX_UI_GENERATIVE.morceau, ecouteur)
+    }
+  }
 }
 
 /**
