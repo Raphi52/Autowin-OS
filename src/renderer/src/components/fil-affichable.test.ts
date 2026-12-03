@@ -208,3 +208,39 @@ describe('adopterLeTourPersiste', () => {
     expect(adopterLeTourPersiste([{ ...persiste, done: true }], fil)).toBe(fil)
   })
 })
+
+/*
+ * Une consigne écrite pendant un tour fait ouvrir à `patchLast` une bulle SOUS elle : la bulle
+ * du dessus ne reçoit jamais l'événement `done` et reste « non close » dans le cache. À la
+ * réouverture, après deux tours lancés côté main, elle passait pour le tour en vol : la queue
+ * recollait [bulle, consigne, suite] APRÈS le dernier tour, et le modèle relisait ce vieil échange
+ * comme sa dernière réponse (« reprend » visait une recommandation périmée).
+ */
+describe('une bulle morte au-dessus d’une consigne n’est pas le tour en vol', () => {
+  const contenus = (fil: Array<{ content: string }>): string[] => fil.map((m) => m.content)
+
+  it('un tour clos plus bas prouve que la bulle du dessus est morte : rien n’est recollé', () => {
+    const cache = [u('demande'), a('avant la consigne', false), u('consigne'), a('suite')]
+    const store = [
+      u('demande'),
+      a('avant la consigne'),
+      u('consigne'),
+      a('suite'),
+      u('réveil 1'),
+      a('réponse 1'),
+      u('réveil 2'),
+      a('réponse 2')
+    ]
+    expect(contenus(filAffichable(cache, store))).toEqual(contenus(store))
+  })
+
+  it('jumeau : la consigne d’un tour ENCORE en vol garde sa queue vivante', () => {
+    const cache = [u('demande'), a('avant la consigne', false), u('consigne'), a('suite', false)]
+    const store = [u('q0'), a('r0'), u('demande'), a('avant la consigne', false), u('consigne')]
+    expect(contenus(filAffichable(cache, store)).slice(-3)).toEqual([
+      'avant la consigne',
+      'consigne',
+      'suite'
+    ])
+  })
+})

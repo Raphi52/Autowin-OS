@@ -51,9 +51,18 @@ export function filAffichable<M extends MessageAffichable>(
 ): M[] {
   if (!cache || cache.length === 0) return duStore
   if (cache.length >= duStore.length) return cache
-  // Queue vivante = a partir du premier message assistant non clos (le tour en vol).
+  // Queue vivante = a partir du premier message assistant non clos (le tour en vol), APRES le
+  // dernier clos : une bulle non close au-dessus d'un tour clos est morte. Une consigne ecrite
+  // pendant un tour en laisse une (`patchLast` ouvre la suite sous elle, et seule la suite recoit
+  // `done`) ; prise pour le tour en vol, elle recollait le vieil echange en fin de fil.
+  let dernierClos = cache.length - 1
+  while (
+    dernierClos >= 0 &&
+    !(cache[dernierClos].role === 'assistant' && cache[dernierClos].done === true)
+  )
+    dernierClos--
   const debutVivant = cache.findIndex(
-    (message) => message.role === 'assistant' && message.done !== true
+    (message, rang) => rang > dernierClos && message.role === 'assistant' && message.done !== true
   )
   if (debutVivant < 0) return duStore
   const queue = cache.slice(debutVivant)
