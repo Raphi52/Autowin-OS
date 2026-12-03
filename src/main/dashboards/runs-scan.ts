@@ -124,7 +124,17 @@ export interface ScanRunsResult {
  * payait ce prix à chaque affichage d'une conversation. On stat d'abord (cheap), on trie, et on
  * ne `readFile` que les `limit` plus récents.
  */
-type Candidat = { subject: string; session: string; path: string; mtime: number }
+type Candidat = {
+  subject: string
+  session: string
+  path: string
+  mtime: number
+  /**
+   * Un rangement (`scripts/ranger-runs.mjs`) ajoute une ligne sans changer la date du fichier :
+   * seule la taille dit alors au relevé en cache que le RUN.md a changé.
+   */
+  taille: number
+}
 
 /** Racines sans doublon : une racine citée deux fois (AUTOWIN_RUN_ROOT = racine des conversations) n'est parcourue qu'une fois. */
 function racinesUniques(root: string | readonly string[]): string[] {
@@ -164,7 +174,8 @@ async function listerLesCandidats(
                   subject: ws.replace(/-workspace$/, ''),
                   session,
                   path: runPath,
-                  mtime: runStat.mtimeMs
+                  mtime: runStat.mtimeMs,
+                  taille: runStat.size
                 }
               } catch {
                 return null // pas de RUN.md ici — ignoré
@@ -200,7 +211,8 @@ export async function scanRunsBounded(
       retenus.slice(debut, debut + LECTURES_EN_PARALLELE).map(async (candidate) => {
         try {
           const md = await readFile(candidate.path, 'utf8')
-          return { ...candidate, summary: parseRun(md, candidate.subject) }
+          const { subject, session, path, mtime } = candidate
+          return { subject, session, path, mtime, summary: parseRun(md, subject) }
         } catch (erreur) {
           // fix-ok: cause mesurée — le `catch` rendait null en silence : un RUN.md illisible sortait de la liste sans trace.
           // Le scan continue sans lui ; le chemin dit lequel regarder.
@@ -289,7 +301,8 @@ export const LEGENDE_RUNS_NON_EXAMINES =
   `décision attendue ; rouge non coupé de moins de ${SEUIL_ROUGE_ANCIEN_JOURS} jours ; travail resté ouvert, ` +
   'figé, échoué ou au statut illisible, sans limite d’âge ; publication refusée ; reprise bloquée à l’intégration. ' +
   '0 = rien à regarder. Ne comptent pas : les verts validés, les rouges plus anciens, les rouges coupés ' +
-  '(Stop, quota), les autres interrompus, les abandons (l’app s’est arrêtée, aucun verdict).'
+  '(Stop, quota), les autres interrompus, les abandons (l’app s’est arrêtée, aucun verdict), les runs ' +
+  'rangés (ligne « Rangé : motif » du journal, posée par scripts/ranger-runs.mjs, sans rien daté après).'
 
 const JOUR_MS = 86_400_000
 
@@ -322,34 +335,90 @@ export function abandonDans(md: string): boolean {
 }
 
 /**
- * Vrai si un run hors fenêtre demande encore un regard.
+ * Marque d'un RANGEMENT : quelqu'un a lu le run et écrit pourquoi il ne demande plus rien (repris
+ * ailleurs, doublon, sans objet). Posée par `scripts/ranger-runs.mjs`, qui la recopie : un changement
+ * ici la ferait ignorer sans bruit. Ancrée sur la ligne de journal, motif obligatoire : une note qui
+ * CITE « Rangé : » n'est pas un rangement.
+ */
+const MARQUE_RANGEMENT = /^\[(\d{4}-\d{2}-\d{2})\] Rangé : \S/gm
+
+/**
+ * Vrai si le journal d'un RUN.md porte un rangement que rien n'a périmé.
+ *
+ * Le rangement ne vaut que pour ce qui a été lu : une ligne datée d'un jour PLUS TARD (une reprise, une
+ * nouvelle clôture) le périme et le run redemande un regard. Comparaison au jour, la seule précision du
+ * journal : une ligne du même jour que le rangement ne le périme pas.
+ */
+export function rangementDans(md: string): boolean {
+  const rangements = [...md.matchAll(MARQUE_RANGEMENT)].map((m) => m[1])
+  if (rangements.length === 0) return false
+  const dernier = rangements.sort().at(-1) as string
+  // Dates ISO : l'ordre des chaînes est celui des jours.
+  return ![...md.matchAll(/^\[(\d{4}-\d{2}-\d{2})\]/gm)].some((m) => m[1] > dernier)
+}
+
+/** Ce qui met un run dans le compte du chat, nommé (`raisonDuRegard`). */
+export type RaisonDuRegard =
+  | 'decision-attendue'
+  | 'publication-refusee'
+  | 'integration-bloquee'
+  | 'rouge-recent'
+  | 'ouvert-fige'
+  | 'statut-fossile'
+  | 'statut-illisible'
+
+/**
+ * Pourquoi un run hors fenêtre demande encore un regard, ou `null` s'il n'en demande pas. LA règle
+ * du compte : `demandeUnRegard` n'en est que la forme booléenne.
  * Compté : un run qui attend la réponse de l'utilisateur ; un run bloqué (rouge non coupé, ouvert
  * sans fin, DoD incomplète) ; un run validé dont la publication a été refusée ; un run dont la reprise
  * reste arrêtée à l'intégration locale (`integrationBloquee`). Hors compte : un VERT (le juge a validé,
  * DoD incomplète ou non), un rouge de plus de `SEUIL_ROUGE_ANCIEN_JOURS` jours, un run interrompu par
- * Stop ou quota, un rouge coupé, un abandon (`abandonne` : l'app s'est arrêtée, aucune cause écrite).
+ * Stop ou quota, un rouge coupé, un abandon (`abandonne` : l'app s'est arrêtée, aucune cause écrite),
+ * un run rangé (`range` : lu, motif écrit, voir `rangementDans`).
  */
+export function raisonDuRegard(
+  summary: RunSummary,
+  ageJours: number,
+  integrationBloquee = false,
+  abandonne = false,
+  range = false
+): RaisonDuRegard | null {
+  // fix-ok: cause mesurée — aucune marque ne sortait du compte un run LU et classé (repris ailleurs, doublon) : il restait compté jusqu'à ses 30 jours, ou pour toujours s'il était ouvert (357 au 03/12).
+  // Premier : le rangement porte sur le cas qui mettait le run dans le compte, quel qu'il soit. Le
+  // statut reste celui écrit par le run ; seul le compte change.
+  if (range) return null
+  if (summary.decisionAttendue === true) return 'decision-attendue'
+  // fix-ok: cause mesurée — `isBlocked` ne voit jamais un run `interrupted` : sans cette ligne, une publication refusée sortirait du compte sans rien le dire.
+  // Validé, mais sa publication a été refusée par une base occupée. La reprise automatique ne le
+  // prend que si son état de publication le permet, et la fiche ne le dit pas : on le compte.
+  if (summary.status === 'interrupted' && summary.interruption === 'publication') {
+    return 'publication-refusee'
+  }
+  // fix-ok: cause mesurée — la règle ne lisait que `interruption === 'publication'` : les reprises bloquées à l'intégration sortaient du compte sans rien le dire.
+  // La base a des fichiers non commités : rien ne la range seul, le travail ne rejoint pas le produit.
+  if (summary.status === 'interrupted' && integrationBloquee) return 'integration-bloquee'
+  // fix-ok: cause mesurée — la règle ne lisait pas la mention d'abandon : deux rouges de moins de 30 jours dont le Journal porte `[date] Abandonné : …` comptaient à tort, contre la légende servie au chat.
+  // Une perte de travail, pas un échec : aucun verdict n'a été rendu, rien ne demande de regard.
+  if (abandonne) return null
+  if (!isBlocked(summary)) return null
+  if (STATUTS_VALIDES.has(summary.status)) return null
+  if (summary.status === 'red') return ageJours > SEUIL_ROUGE_ANCIEN_JOURS ? null : 'rouge-recent'
+  if (summary.status === 'open') return 'ouvert-fige'
+  if (summary.status === 'unknown') return 'statut-illisible'
+  // `pending`, `running`, `failed` : vocabulaire que plus aucun code n'écrit (`isBlocked`).
+  return 'statut-fossile'
+}
+
+/** Vrai si un run hors fenêtre demande encore un regard (raison dans `raisonDuRegard`). */
 export function demandeUnRegard(
   summary: RunSummary,
   ageJours: number,
   integrationBloquee = false,
-  abandonne = false
+  abandonne = false,
+  range = false
 ): boolean {
-  if (summary.decisionAttendue === true) return true
-  // fix-ok: cause mesurée — `isBlocked` ne voit jamais un run `interrupted` : sans cette ligne, une publication refusée sortirait du compte sans rien le dire.
-  // Validé, mais sa publication a été refusée par une base occupée. La reprise automatique ne le
-  // prend que si son état de publication le permet, et la fiche ne le dit pas : on le compte.
-  if (summary.status === 'interrupted' && summary.interruption === 'publication') return true
-  // fix-ok: cause mesurée — la règle ne lisait que `interruption === 'publication'` : les reprises bloquées à l'intégration sortaient du compte sans rien le dire.
-  // La base a des fichiers non commités : rien ne la range seul, le travail ne rejoint pas le produit.
-  if (summary.status === 'interrupted' && integrationBloquee) return true
-  // fix-ok: cause mesurée — la règle ne lisait pas la mention d'abandon : deux rouges de moins de 30 jours dont le Journal porte `[date] Abandonné : …` comptaient à tort, contre la légende servie au chat.
-  // Une perte de travail, pas un échec : aucun verdict n'a été rendu, rien ne demande de regard.
-  if (abandonne) return false
-  if (!isBlocked(summary)) return false
-  if (STATUTS_VALIDES.has(summary.status)) return false
-  if (summary.status === 'red' && ageJours > SEUIL_ROUGE_ANCIEN_JOURS) return false
-  return true
+  return raisonDuRegard(summary, ageJours, integrationBloquee, abandonne, range) !== null
 }
 
 /**
@@ -364,42 +433,48 @@ function dateDeDebut(md: string, mtime: number): number {
 }
 
 interface Releve {
+  subject: string
+  session: string
   mtime: number
+  taille: number
   summary: RunSummary
   debut: number
   integrationBloquee: boolean
   abandonne: boolean
+  range: boolean
 }
 
-/** Relevés des RUN.md hors fenêtre déjà lus : un fichier n'est relu que si sa date a changé. */
+/** Relevés des RUN.md hors fenêtre déjà lus : un fichier n'est relu que si sa date ou sa taille a changé. */
 let releveHorsFenetre = new Map<string, Releve>()
 
 /**
- * Nombre de RUN.md hors fenêtre qui demandent encore un regard (voir `demandeUnRegard`).
- *
- * LIT les RUN.md hors fenêtre : c'est son travail, donc il ne se fait JAMAIS sur le chemin chaud
- * d'un tour (`scanRunsPourSnapshot` ne lit que la fenêtre). Il tourne hors du tour, par
- * `compteHorsFenetrePourLeChat`.
+ * Relevé des RUN.md hors fenêtre, par chemin. LIT les RUN.md hors fenêtre : c'est son travail, donc
+ * il ne se fait JAMAIS sur le chemin chaud d'un tour (`scanRunsPourSnapshot` ne lit que la fenêtre).
  */
-export async function compterHorsFenetreARegarder(
-  root: string | readonly string[] = runsRoot(),
-  maintenant = Date.now()
-): Promise<number> {
+async function releverHorsFenetre(
+  root: string | readonly string[]
+): Promise<ReadonlyMap<string, Releve>> {
   const horsFenetre = (await listerLesCandidats(racinesUniques(root))).slice(LIMITE_RUNS_SNAPSHOT)
   const releve = new Map<string, Releve>()
   for (let debut = 0; debut < horsFenetre.length; debut += LECTURES_EN_PARALLELE) {
     const lus = await Promise.all(
       horsFenetre.slice(debut, debut + LECTURES_EN_PARALLELE).map(async (candidat) => {
         const deja = releveHorsFenetre.get(candidat.path)
-        if (deja && deja.mtime === candidat.mtime) return [candidat.path, deja] as const
+        if (deja && deja.mtime === candidat.mtime && deja.taille === candidat.taille) {
+          return [candidat.path, deja] as const
+        }
         try {
           const md = await readFile(candidat.path, 'utf8')
           const fiche: Releve = {
+            subject: candidat.subject,
+            session: candidat.session,
             mtime: candidat.mtime,
+            taille: candidat.taille,
             summary: parseRun(md, candidat.subject),
             debut: dateDeDebut(md, candidat.mtime),
             integrationBloquee: integrationBloqueeDans(md),
-            abandonne: abandonDans(md)
+            abandonne: abandonDans(md),
+            range: rangementDans(md)
           }
           return [candidat.path, fiche] as const
         } catch (erreur) {
@@ -414,13 +489,50 @@ export async function compterHorsFenetreARegarder(
     for (const entree of lus) if (entree) releve.set(entree[0], entree[1])
   }
   releveHorsFenetre = releve
-  let nombre = 0
-  for (const { summary, debut, integrationBloquee, abandonne } of releve.values()) {
-    if (demandeUnRegard(summary, (maintenant - debut) / JOUR_MS, integrationBloquee, abandonne)) {
-      nombre += 1
-    }
+  return releve
+}
+
+/** Un run hors fenêtre qui demande un regard, et pourquoi (`scripts/ranger-runs.mjs --lister`). */
+export interface RunARegarder {
+  path: string
+  session: string
+  subject: string
+  status: RunSummary['status']
+  ageJours: number
+  raison: RaisonDuRegard
+}
+
+/** La liste des runs que compte `compterHorsFenetreARegarder`, chacun avec sa raison. */
+export async function listerHorsFenetreARegarder(
+  root: string | readonly string[] = runsRoot(),
+  maintenant = Date.now()
+): Promise<RunARegarder[]> {
+  const liste: RunARegarder[] = []
+  for (const [path, fiche] of await releverHorsFenetre(root)) {
+    const ageJours = (maintenant - fiche.debut) / JOUR_MS
+    const raison = raisonDuRegard(
+      fiche.summary,
+      ageJours,
+      fiche.integrationBloquee,
+      fiche.abandonne,
+      fiche.range
+    )
+    if (raison === null) continue
+    const { session, subject } = fiche
+    liste.push({ path, session, subject, status: fiche.summary.status, ageJours, raison })
   }
-  return nombre
+  return liste
+}
+
+/**
+ * Nombre de RUN.md hors fenêtre qui demandent encore un regard (voir `raisonDuRegard`).
+ * Il tourne hors du tour, par `compteHorsFenetrePourLeChat`.
+ */
+export async function compterHorsFenetreARegarder(
+  root: string | readonly string[] = runsRoot(),
+  maintenant = Date.now()
+): Promise<number> {
+  return (await listerHorsFenetreARegarder(root, maintenant)).length
 }
 
 /** Âge maximal d'un compte servi au chat : au-delà, il est recalculé hors du tour. */
