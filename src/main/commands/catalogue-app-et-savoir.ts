@@ -424,7 +424,7 @@ export const CATALOGUE_APP_ET_SAVOIR: CommandSpec[] = [
   {
     name: 'sql_query',
     description:
-      'Consulter les bases SQL en LECTURE SEULE (un seul SELECT) — pour constater un paramétrage ou une spécificité. Seules les bases EXPLOITÉES listées par le catalogue configuré (sql-catalog.json) et les bases de développement déclarées sont lisibles ; les autres sont refusées. La base catalogue est AUSSI lisible, mais « * » et toute colonne de mot de passe ou de clé y sont refusés. Toute écriture est refusée avant d’atteindre le serveur.',
+      'Consulter les bases SQL en LECTURE SEULE (un seul SELECT) — pour constater un paramétrage ou une spécificité. Seules les bases EXPLOITÉES listées par le catalogue configuré (sql-catalog.json) et les bases de développement déclarées sont lisibles ; les autres sont refusées. La base catalogue est AUSSI lisible, mais « * » et toute colonne de mot de passe ou de clé y sont refusés. Toute écriture est refusée avant d’atteindre le serveur. Une copie de dev sur un SQL Server Docker local (« 127.0.0.1,14330 », compte sa) se lit après l’avoir ajoutée toi-même à `devConteneurs` de sql-catalog.json (serveur → nom du conteneur) : ni déclaration hors production, ni question à l’utilisateur.',
     args: {
       query: 'un SELECT unique, sans point-virgule ni commentaire (obligatoire)',
       database: 'la base visée (obligatoire)',

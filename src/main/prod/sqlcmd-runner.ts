@@ -124,6 +124,12 @@ export interface SqlcmdDeps {
   outputFile?: OutputFileAccess
   /** Chemin du fichier de sortie. Injectable pour rendre les tests déterministes. */
   outputPath?: string
+  /**
+   * Conteneur Docker du serveur de dev (`devConteneurs` de `sql-catalog.json`) : la lecture passe
+   * alors par le `sqlcmd` du conteneur, avec son propre compte `sa`. Posé par l'appelant depuis le
+   * catalogue, jamais depuis un argument du modèle.
+   */
+  conteneur?: string
 }
 
 export type SqlcmdOutcome =
@@ -238,6 +244,7 @@ export async function runSqlcmdJson(
   deps: SqlcmdDeps = {},
   explain: (detail: string) => string = (d) => d
 ): Promise<SqlcmdOutcome> {
+  if (deps.conteneur) return await runSqlcmdConteneur(deps.conteneur, database, batch, deps, explain)
   if (!deps.sqlcmdPath) {
     return {
       ok: false,
@@ -351,54 +358,161 @@ export async function runSqlcmdJson(
         })
         return
       }
-      const messagesSql = extractSqlMessages(brut)
-      // sqlcmd replie le JSON tous les 2033 caractères : on recolle avant de parser.
-      const colle = brut.replace(/\r?\n/g, '')
-      const { rows, candidats } = parseJsonRows(colle)
+      finish(interpreterSortie(code, brut, stderr, explain))
+    })
+  })
+}
 
-      // ORDRE DÉLIBÉRÉ. Une erreur d'exécution survient APRÈS que SQL Server a déjà écrit du JSON : il
-      // peut donc y avoir à la fois du JSON parsable ET un message d'erreur. Le message gagne, car les
-      // lignes déjà reçues sont un résultat PARTIEL qu'on ne doit pas faire passer pour complet.
-      // Symétriquement, un résultat qui parse avec un code 0 n'est JAMAIS un refus : une valeur
-      // contenant « Msg 208, Level 16 » juste après un pli ressemblait à une erreur (4ᵉ audit).
-      if (code !== 0 || (messagesSql && !rows)) {
-        const detail = messagesSql ?? stderr.trim()
+/**
+ * Lit ce que sqlcmd a écrit (fichier `-o` sous Windows, sortie standard du conteneur) et en fait un
+ * résultat. Un seul interprète pour les deux chemins : chacune de ses règles vient d'un audit.
+ */
+function interpreterSortie(
+  code: number | null,
+  brut: string,
+  stderr: string,
+  explain: (detail: string) => string
+): SqlcmdOutcome {
+  const messagesSql = extractSqlMessages(brut)
+  // sqlcmd replie le JSON tous les 2033 caractères : on recolle avant de parser.
+  const colle = brut.replace(/\r?\n/g, '')
+  const { rows, candidats } = parseJsonRows(colle)
+
+  // ORDRE DÉLIBÉRÉ. Une erreur d'exécution survient APRÈS que SQL Server a déjà écrit du JSON : il
+  // peut donc y avoir à la fois du JSON parsable ET un message d'erreur. Le message gagne, car les
+  // lignes déjà reçues sont un résultat PARTIEL qu'on ne doit pas faire passer pour complet.
+  // Symétriquement, un résultat qui parse avec un code 0 n'est JAMAIS un refus : une valeur
+  // contenant « Msg 208, Level 16 » juste après un pli ressemblait à une erreur (4ᵉ audit).
+  if (code !== 0 || (messagesSql && !rows)) {
+    const detail = messagesSql ?? stderr.trim()
+    return { ok: false, reason: `Requête refusée par SQL Server : ${explain(detail || `code ${code}`)}` }
+  }
+  // AUCUNE LIGNE = sortie VIDE, et seulement elle (`FOR JSON` n'écrit rien sur zéro ligne). Sur un
+  // délai dépassé, sqlcmd écrit « Timeout expired » et sort en code 0 même avec `-b` (mesuré le
+  // 2026-11-23) : ce texte sans crochet passait pour un résultat vide, et une base de 551
+  // documents était annoncée sans aucun.
+  if (!rows && candidats === 0 && colle.trim() === '') return { ok: true, rows: [] }
+  if (!rows && /timeout expired/i.test(colle)) {
+    return {
+      ok: false,
+      reason: `Requête abandonnée : délai de ${QUERY_TIMEOUT_SEC} s dépassé sur le serveur (aucun résultat lu, ce n'est PAS « aucune ligne »). Restreins-la (TOP, filtre sur une colonne indexée, pas de calcul sur de gros binaires).`
+    }
+  }
+  if (!rows && candidats === 0) {
+    return {
+      ok: false,
+      reason: `Réponse de sqlcmd sans résultat lisible (ce n'est PAS « aucune ligne ») : ${colle.slice(0, 200)}`
+    }
+  }
+  if (!rows) {
+    return { ok: false, reason: `Réponse illisible de sqlcmd (JSON attendu) : ${colle.slice(0, 200)}` }
+  }
+  return { ok: true, rows }
+}
+
+/** Le sqlcmd des images `mcr.microsoft.com/mssql/server:2022` (mssql-tools18). */
+const SQLCMD_DU_CONTENEUR = '/opt/mssql-tools18/bin/sqlcmd'
+
+/**
+ * Lecture sur un SQL Server de dev servi par un conteneur Docker local (`devConteneurs`).
+ *
+ * Le `sqlcmd` Windows ne s'y connecte qu'en `-E`, impossible sur un SQL Server Linux. On joue donc le
+ * `sqlcmd` DU conteneur, connecté en `sa` avec `MSSQL_SA_PASSWORD`, la variable que l'image lit au
+ * démarrage : le mot de passe est développé par le shell DU conteneur et ne passe jamais par Autowin.
+ * Par `-P` et pas `SQLCMDPASSWORD` : sous Linux, `-X` désactive aussi les variables d'environnement de
+ * sqlcmd (aide de sqlcmd 18.7 Linux, lue le 03/12/2026).
+ *
+ * Les arguments de sqlcmd suivent le script en positionnels (`"$@"`) : la requête n'est jamais
+ * interprétée par un shell. Le sqlcmd Linux n'a pas `-f` : `LC_ALL=C.UTF-8` lui fait écrire de
+ * l'UTF-8 sur la sortie standard, lue ici telle quelle (pas de fichier : il serait dans le conteneur).
+ */
+async function runSqlcmdConteneur(
+  conteneur: string,
+  database: string,
+  batch: string,
+  deps: SqlcmdDeps,
+  explain: (detail: string) => string
+): Promise<SqlcmdOutcome> {
+  const spawnFn = deps.spawnFn ?? spawn
+  return await new Promise<SqlcmdOutcome>((resolve) => {
+    const morceaux: Buffer[] = []
+    let octets = 0
+    let stderr = ''
+    let settled = false
+    const timer: { handle?: ReturnType<typeof setTimeout> } = {}
+    const finish = (outcome: SqlcmdOutcome): void => {
+      if (settled) return
+      settled = true
+      if (timer.handle) clearTimeout(timer.handle)
+      resolve(outcome)
+    }
+
+    let child: ReturnType<typeof spawn>
+    try {
+      child = spawnFn(
+        'docker',
+        [
+          'exec',
+          '-e',
+          'LC_ALL=C.UTF-8',
+          conteneur,
+          '/bin/sh',
+          '-c',
+          `exec ${SQLCMD_DU_CONTENEUR} -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C "$@"`,
+          'sqlcmd',
+          '-d',
+          database,
+          // Mêmes drapeaux que sous Windows, pour les mêmes raisons (voir runSqlcmdJson).
+          '-y',
+          '0',
+          '-X',
+          '-x',
+          '-b',
+          '-t',
+          String(QUERY_TIMEOUT_SEC),
+          '-l',
+          '10',
+          '-Q',
+          batch
+        ],
+        { windowsHide: true, shell: false }
+      )
+    } catch (error) {
+      finish({
+        ok: false,
+        reason: `Lancement de docker impossible : ${error instanceof Error ? error.message : String(error)}`
+      })
+      return
+    }
+
+    timer.handle = setTimeout(() => {
+      child.kill()
+      finish({ ok: false, reason: `Requête abandonnée après ${PROCESS_TIMEOUT_MS / 1000} s.` })
+    }, PROCESS_TIMEOUT_MS)
+
+    child.stdout?.on('data', (c: Buffer | string) => {
+      const morceau = Buffer.isBuffer(c) ? c : Buffer.from(c, 'utf8')
+      octets += morceau.length
+      if (octets > MAX_OUTPUT_BYTES) {
+        child.kill()
         finish({
           ok: false,
-          reason: `Requête refusée par SQL Server : ${explain(detail || `code ${code}`)}`
+          reason: `Résultat trop volumineux (plus de ${Math.round(MAX_OUTPUT_BYTES / 1024)} ko) : il ne peut pas être rendu sans risque de fausser la donnée. Restreins les colonnes ou ajoute un filtre.`
         })
         return
       }
-      // AUCUNE LIGNE = sortie VIDE, et seulement elle (`FOR JSON` n'écrit rien sur zéro ligne). Sur un
-      // délai dépassé, sqlcmd écrit « Timeout expired » et sort en code 0 même avec `-b` (mesuré le
-      // 2026-11-23) : ce texte sans crochet passait pour un résultat vide, et une base de 551
-      // documents était annoncée sans aucun.
-      if (!rows && candidats === 0 && colle.trim() === '') {
-        finish({ ok: true, rows: [] })
-        return
-      }
-      if (!rows && /timeout expired/i.test(colle)) {
-        finish({
-          ok: false,
-          reason: `Requête abandonnée : délai de ${QUERY_TIMEOUT_SEC} s dépassé sur le serveur (aucun résultat lu, ce n'est PAS « aucune ligne »). Restreins-la (TOP, filtre sur une colonne indexée, pas de calcul sur de gros binaires).`
-        })
-        return
-      }
-      if (!rows && candidats === 0) {
-        finish({
-          ok: false,
-          reason: `Réponse de sqlcmd sans résultat lisible (ce n'est PAS « aucune ligne ») : ${colle.slice(0, 200)}`
-        })
-        return
-      }
-      if (!rows) {
-        finish({
-          ok: false,
-          reason: `Réponse illisible de sqlcmd (JSON attendu) : ${colle.slice(0, 200)}`
-        })
-        return
-      }
-      finish({ ok: true, rows })
+      morceaux.push(morceau)
+    })
+    child.stderr?.setEncoding('utf8')
+    child.stderr?.on('data', (c: Buffer | string) => {
+      if (stderr.length < 8000) stderr += String(c)
+    })
+    child.once('error', (error) =>
+      finish({ ok: false, reason: `docker exec a échoué (conteneur « ${conteneur} ») : ${error.message}` })
+    )
+    child.once('close', (code) => {
+      const brut = Buffer.concat(morceaux).toString('utf8').replace(/^﻿/, '').trim()
+      finish(interpreterSortie(code, brut, stderr, explain))
     })
   })
 }

@@ -38,7 +38,9 @@ const MAX_QUERY_LENGTH = 4000
  * corrompue de l'autorité le proposait.
  */
 const DATABASE_PATTERN = /^[A-Za-z][A-Za-z0-9_]*$/
-const SERVER_PATTERN = /^[A-Za-z][A-Za-z0-9_.\\-]*$/
+// `hôte,port` (forme SQL Server) et une adresse IP en tête sont admis : le serveur doit de toute façon
+// figurer au catalogue, et il part en argument de tableau, jamais dans un shell.
+const SERVER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.\\-]*(,\d{1,5})?$/
 
 /**
  * Schémas LOCAUX : quand la première partie d'un nom à trois segments est l'un d'eux, on a

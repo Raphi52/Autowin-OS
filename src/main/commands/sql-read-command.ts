@@ -17,7 +17,12 @@
  *     sortie (cf. `sqlcmd-runner.ts`).
  */
 import { decideSqlRead, type SqlReadArgs } from '../prod/sql-read-guard'
-import { resolveSqlTargets, type CatalogDeps, type SqlTargetCatalog } from '../prod/sql-read-catalog'
+import {
+  conteneurDuServeur,
+  resolveSqlTargets,
+  type CatalogDeps,
+  type SqlTargetCatalog
+} from '../prod/sql-read-catalog'
 import { runSqlcmdJson } from '../prod/sqlcmd-runner'
 import type { PorteProd } from '../prod/prod-gate'
 import type { GuichetProd } from '../prod/prod-guichet'
@@ -159,11 +164,14 @@ export async function runSqlRead(
   // exhaustive (3ᵉ audit du 2026-08-07).
   const batch = buildReadOnlyBatch(decision.query, maxRows + 1)
 
+  // Un serveur de dev servi par un conteneur Docker se lit par le sqlcmd du conteneur. Le conteneur
+  // vient du CATALOGUE, pour le serveur de la décision : jamais d'un argument du modèle.
+  const conteneur = conteneurDuServeur(decision.server)
   const resultat = await runSqlcmdJson(
     decision.server,
     decision.database,
     batch,
-    deps,
+    { ...deps, conteneur },
     explainSqlError
   )
   if (!resultat.ok) return { ok: false, reason: resultat.reason }

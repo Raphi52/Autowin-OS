@@ -50,11 +50,24 @@ export interface SqlCatalogConfig {
   devTargets: SqlTarget[]
   /** Serveurs de développement dont TOUTES les bases sont lisibles. */
   devServers: string[]
+  /**
+   * Serveurs de développement servis par un conteneur Docker local (SQL Server sous Linux, compte
+   * `sa`, aucune authentification Windows) : serveur → nom du conteneur, ex.
+   * `{ "127.0.0.1,14330": "app-sql" }`. Chacun compte comme un serveur de `devServers` (toutes ses
+   * bases lisibles, sans clic) ; sa lecture passe par le `sqlcmd` du conteneur, avec le mot de passe
+   * que le conteneur connaît déjà (`MSSQL_SA_PASSWORD`) : aucun secret dans ce fichier ni dans Autowin.
+   * Vécu le 03/12/2026 (conv-2319) : sans cela, lire une copie de dev Docker exigeait une déclaration
+   * hors production, donc des clics de l'utilisateur pour une lecture qu'il avait déjà accordée.
+   */
+  devConteneurs?: Record<string, string>
 }
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
 const TABLE = /^[A-Za-z_][A-Za-z0-9_]{0,127}(\.[A-Za-z_][A-Za-z0-9_]{0,127})?$/
-const NOM_CIBLE = /^[A-Za-z0-9_\-\\.]{1,128}$/
+/** Un serveur peut porter son port à la manière de SQL Server : `hôte,port`. */
+const NOM_CIBLE = /^[A-Za-z0-9_\-\\.]{1,128}(,\d{1,5})?$/
+/** Nom de conteneur Docker : jamais un tiret en tête (il deviendrait une option de `docker exec`). */
+const NOM_CONTENEUR = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/
 
 const chaine = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 
@@ -87,7 +100,29 @@ export function parseSqlCatalogConfig(value: unknown): SqlCatalogConfig | undefi
     if (!NOM_CIBLE.test(n)) return undefined
     devServers.push(n)
   }
-  return { server, database, table, databaseColumn, serverColumn, exploitColumn, devTargets, devServers }
+  const devConteneurs: Record<string, string> = {}
+  const conteneurs = v.devConteneurs
+  if (conteneurs !== undefined && (typeof conteneurs !== 'object' || conteneurs === null || Array.isArray(conteneurs))) {
+    return undefined
+  }
+  for (const [s, c] of Object.entries((conteneurs ?? {}) as Record<string, unknown>)) {
+    const n = chaine(s)
+    const conteneur = chaine(c)
+    if (!NOM_CIBLE.test(n) || !NOM_CONTENEUR.test(conteneur)) return undefined
+    devConteneurs[n] = conteneur
+    if (!devServers.some((d) => d.toLowerCase() === n.toLowerCase())) devServers.push(n)
+  }
+  return {
+    server,
+    database,
+    table,
+    databaseColumn,
+    serverColumn,
+    exploitColumn,
+    devTargets,
+    devServers,
+    ...(Object.keys(devConteneurs).length ? { devConteneurs } : {})
+  }
 }
 
 let configuration: SqlCatalogConfig | undefined
@@ -179,6 +214,15 @@ export function estServeurDev(server: string | undefined): boolean {
   if (typeof server !== 'string' || !configuration) return false
   const s = server.trim().toLowerCase()
   return configuration.devServers.some((d) => d.toLowerCase() === s)
+}
+
+/** Le conteneur Docker qui sert ce serveur de dev (`devConteneurs`), sinon `undefined`. */
+export function conteneurDuServeur(server: string | undefined): string | undefined {
+  rechargerSiModifie()
+  if (typeof server !== 'string' || !configuration?.devConteneurs) return undefined
+  const s = server.trim().toLowerCase()
+  const trouve = Object.entries(configuration.devConteneurs).find(([d]) => d.toLowerCase() === s)
+  return trouve?.[1]
 }
 
 export interface SqlTargetCatalog {
