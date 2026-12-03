@@ -1738,6 +1738,11 @@ export function validerLot(
       ok: false,
       erreur: `« ecart » attendu : ce qui reste SOUS LE BUT du plan (« ${butDuPlan(plan)} ») dans le périmètre du lot ${rang} — écrans encore en exemple, gestes ou fonctions de l'original absents —, ou « aucun » si le lot le tient. Un écart est compté à part dans l'avancement que voit l'utilisateur.`
     }
+  if (ECART_AMBIGU.test(ecartLu))
+    return {
+      ok: false,
+      erreur: `« ecart » ambigu (« ${ecartLu.slice(0, 80)} ») : écris « aucun » seul si le lot ${rang} tient le but — une précision (redémarrage, mesure à venir) va dans « preuve » —, sinon décris ce qui reste sous le but. Un lot reçu ne se recorrige pas.`
+    }
   if (ecartLu === '' && planAvecMaquette(plan) && !COTE_A_COTE.test(texte) && !SANS_ECRAN.test(texte))
     return {
       ok: false,
@@ -1766,6 +1771,14 @@ const PREUVE_MIN = 20
 export const ECART_MAX = 300
 /** « aucun » (et ses variantes) : le lot tient le but, rien n'est compté sous le but. */
 const SANS_ECART = /^(aucun|aucune|rien|néant|neant|none|no)[.!]?$/i
+/**
+ * « aucun » suivi d'une ponctuation et d'une précision (« aucun — le compteur passera à 2 au
+ * redémarrage ») : le chef voulait dire « aucun », mais le texte compte comme un écart. Mesuré le
+ * 2026-12-03 : un lot qui tenait le but a été compté « sous le but » sans un mot, et un lot reçu ne se
+ * recorrige pas. Le geste se refuse donc et demande de trancher. « aucune page n'est branchée »
+ * (un mot après) reste un écart décrit.
+ */
+const ECART_AMBIGU = /^(aucun|aucune|rien|néant|neant|none|no)\s*[—–:;,(-]/i
 
 /**
  * L'écart déclaré par le chef : '' s'il n'y en a pas, le texte borné sinon, `undefined` quand rien

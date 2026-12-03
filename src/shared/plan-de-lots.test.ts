@@ -900,6 +900,27 @@ describe('validerLot — l’écart au but se déclare et se compte à part', ()
     }
   })
 
+  it('« aucun » suivi d’une précision se refuse : le chef tranche entre « aucun » seul et un écart', () => {
+    // Mesuré le 2026-12-03 : « aucun — le compteur visible passera de 355 à 2 au prochain
+    // redémarrage » a été compté « sous le but » sans un mot, et un lot reçu ne se recorrige pas.
+    for (const ambigu of [
+      'aucun — le compteur visible passera de 355 à 2 au prochain redémarrage',
+      'Aucun : reste à redémarrer',
+      'rien (la mesure attend une journée)',
+      'aucune, sauf la capture'
+    ]) {
+      const r = validerLot(deuxLotsRendus(), 1, PREUVE, 4000, ambigu)
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.erreur).toMatch(/« aucun » seul.*preuve/)
+    }
+  })
+
+  it('contrôle : un écart qui commence par « aucune page » est un écart, pas une ambiguïté', () => {
+    const r = validerLot(deuxLotsRendus(), 1, PREUVE, 4000, 'aucune page n’est encore branchée')
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.plan.lots[0].sousLeBut).toBe('aucune page n’est encore branchée')
+  })
+
   it('un écart trop long est borné, jamais refusé : le chef n’a pas à se censurer', () => {
     const r = validerLot(deuxLotsRendus(), 1, PREUVE, 4000, 'x'.repeat(900))
     expect(r.ok).toBe(true)
