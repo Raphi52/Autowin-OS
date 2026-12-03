@@ -90,8 +90,9 @@ describe('navigation pendant une reponse', () => {
     expect(source.match(/data-testid="composer-send"/g)).toBeNull()
     expect(source).toContain('stopPilotTurn()')
     expect(source).toContain('resumePilotTurn()')
-    // L'invariant : la File du composer appelle bien queueCurrentMessage().
-    expect(source).toMatch(/onQueue=\{\(\) => queueCurrentMessage\(\)\}/)
+    // L'invariant : la File du composer appelle bien queueCurrentMessage() — celui du DERNIER rendu de
+    // ChatView, lu dans `dernieres` : la saisie ne se redessine plus à chaque morceau de réponse.
+    expect(source).toMatch(/onQueue=\{\(\) => dernieres\.current\.queueCurrentMessage\(\)\}/)
     // Le bouton principal ne fait qu une chose a la fois : Reprendre, File, ou Envoyer.
     expect(composerSource).toContain('props.onResume()')
     expect(composerSource).toContain('props.onQueue()')
