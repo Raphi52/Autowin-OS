@@ -1,5 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { etatsParDefaut, planche } from './draft-planche.mjs'
+import { etatsParDefaut, pagesParEtat, planche } from './draft-planche.mjs'
+
+// conv-2323 : 6 logos × 5 thèmes sur UNE page dépassaient les 4 000 px du cadre (HAUTEUR_MAX_PAGE,
+// page-interactive.ts) ; la capture s'arrêtait au thème clair, violet et argile n'étaient jamais relus.
+describe('planche — une page par état', () => {
+  it('écrit une page par état, suffixée de son nom, quand il y en a plusieurs', () => {
+    expect(pagesParEtat('C:/t/p-planche.html', ['orange', 'sombre'])).toEqual([
+      { etats: ['orange'], fichier: 'C:/t/p-planche-orange.html' },
+      { etats: ['sombre'], fichier: 'C:/t/p-planche-sombre.html' }
+    ])
+  })
+
+  it('garde le fichier demandé tel quel pour un seul état', () => {
+    expect(pagesParEtat('C:/t/x.html', ['clair'])).toEqual([{ etats: ['clair'], fichier: 'C:/t/x.html' }])
+  })
+
+  it('remet tous les états sur une seule page avec --une-page', () => {
+    expect(pagesParEtat('C:/t/x.html', ['a', 'b'], true)).toEqual([{ etats: ['a', 'b'], fichier: 'C:/t/x.html' }])
+  })
+})
 
 // conv-2185 : seule la 6ᵉ proposition déclarait un état (« menu-ouvert ») ; la planche ne lisait que les
 // états de la 1ʳᵉ et ne l'a jamais montré ouvert — il a fallu un scénario écrit à la main pour le relire.

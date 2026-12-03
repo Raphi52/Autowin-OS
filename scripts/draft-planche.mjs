@@ -8,8 +8,11 @@
  * fil, et c'est elle qui a montré que l'onglet ouvert d'une maquette gardait la couleur de la barre
  * (une règle CSS plus spécifique effaçait son fond) — défaut invisible dans le carrousel du tour 1.
  *
- * Usage : node scripts/draft-planche.mjs <propositions.json> [--etats repos,clair,violet]
+ * Usage : node scripts/draft-planche.mjs <propositions.json> [--etats repos,clair,violet] [--une-page]
  *           [--largeur 760] [--out <planche.html>] [--sans-apercu]
+ *   - UNE PAGE PAR ÉTAT dès qu'il y en a plusieurs (`<planche>-<état>.html`, une capture chacune, listées
+ *     dans `pages`) : 6 maquettes × 5 thèmes sur une page dépassaient le cadre de 4 000 px et la capture
+ *     perdait les derniers thèmes (conv-2323). `--une-page` remet tout sur une page ;
  *   - « repos » = la proposition sans classe d'état ; les autres posent `dk-etat-<état>` autour de
  *     la maquette, comme le carrousel. Par défaut : l'état de repos de la 1ʳᵉ proposition puis les
  *     `etats` de TOUTES ; une proposition n'est montrée dans un état déclaré par d'autres que si elle
@@ -53,6 +56,14 @@ export function planche(spec, etats) {
   return html
 }
 
+/** Les pages à écrire : UNE PAR ÉTAT, suffixée de son nom, dès qu'il y en a plusieurs (conv-2323 : 6 logos
+ *  × 5 thèmes sur une seule page dépassaient les 4 000 px du cadre — HAUTEUR_MAX_PAGE, page-interactive.ts —
+ *  et la capture s'arrêtait au 3ᵉ thème, sans que rien ne le dise). `unePage` remet tout sur une page. */
+export function pagesParEtat(sortie, etats, unePage = false) {
+  if (unePage || etats.length < 2) return [{ etats, fichier: sortie }]
+  return etats.map((etat) => ({ etats: [etat], fichier: sortie.replace(/(\.html)?$/i, `-${etat}.html`) }))
+}
+
 /** Les états relus sans `--etats` : le repos de la 1ʳᵉ proposition, puis ceux de TOUTES les propositions
  *  (conv-2185 : l'état « menu-ouvert » de la 6ᵉ seule n'était jamais relu). */
 export function etatsParDefaut(spec) {
@@ -69,7 +80,7 @@ function principal(args) {
     return i >= 0 ? args[i + 1] : undefined
   }
   if (!fichier) {
-    console.log('usage : node scripts/draft-planche.mjs <propositions.json> [--etats a,b] [--largeur 760] [--out x.html] [--sans-apercu]')
+    console.log('usage : node scripts/draft-planche.mjs <propositions.json> [--etats a,b] [--une-page] [--largeur 760] [--out x.html] [--sans-apercu]')
     return 2
   }
   let spec
@@ -85,38 +96,43 @@ function principal(args) {
   }
   const etats = option('--etats')?.split(',').filter(Boolean) ?? etatsParDefaut(spec)
   const sortie = resolve(option('--out') ?? fichier.replace(/\.json$/i, '') + '-planche.html')
-  writeFileSync(sortie, planche(spec, etats))
-  const rendu = { ok: true, planche: sortie, etats, propositions: spec.propositions.length }
+  const pages = pagesParEtat(sortie, etats, args.includes('--une-page')).map((page) => {
+    writeFileSync(page.fichier, planche(spec, page.etats))
+    return { etats: page.etats, planche: page.fichier }
+  })
+  const rendu = { ok: true, etats, propositions: spec.propositions.length, pages }
   if (!args.includes('--sans-apercu')) {
     const largeur = option('--largeur') ?? '760'
-    const dossier = sortie.replace(/\.html$/i, '') + '-apercu'
     const apercu = join(dirname(fileURLToPath(import.meta.url)), 'html-interactif-apercu.mjs')
-    // Le verdict de l'apercu est RAPPORTE, jamais tu : un debordement (5) ou un fond opaque (7)
-    // de la planche se dit dans `defauts`, la capture reste a lire. Seul l'echec technique (1, 2)
-    // ou une page vide (4) arretent : il n'y a alors rien a relire.
-    let sortieApercu = ''
-    let code = 0
-    try {
-      sortieApercu = execFileSync(process.execPath, [apercu, sortie, '--largeurs', largeur, '--attente', '500', '--out', dossier], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-    } catch (e) {
-      code = e.status ?? 1
-      sortieApercu = String(e.stdout ?? '')
+    for (const page of pages) {
+      const dossier = page.planche.replace(/\.html$/i, '') + '-apercu'
+      // Le verdict de l'apercu est RAPPORTE, jamais tu : un debordement (5) ou un fond opaque (7)
+      // de la planche se dit dans `defauts`, la capture reste a lire. Seul l'echec technique (1, 2)
+      // ou une page vide (4) arretent : il n'y a alors rien a relire.
+      let sortieApercu = ''
+      let code = 0
+      try {
+        sortieApercu = execFileSync(process.execPath, [apercu, page.planche, '--largeurs', largeur, '--attente', '500', '--out', dossier], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      } catch (e) {
+        code = e.status ?? 1
+        sortieApercu = String(e.stdout ?? '')
+      }
+      let verdict = {}
+      try {
+        verdict = JSON.parse(sortieApercu)
+      } catch {
+        // Sortie non JSON (aperçu planté) : son code d'échec, juste en dessous, la rend telle quelle.
+      }
+      if ([1, 2, 4].includes(code)) {
+        console.log(JSON.stringify({ ...rendu, ok: false, erreur: `apercu en code ${code} (${page.etats.join(', ')})`, defauts: verdict.defauts ?? [], sortie: sortieApercu.slice(0, 800) }, null, 2))
+        return 1
+      }
+      page.codeApercu = code
+      page.defauts = verdict.defauts ?? []
+      page.debordementPx = verdict.largeurs?.[0]?.debordementPx ?? null
+      page.capture = join(dossier, `page-${largeur}.png`)
     }
-    let verdict = {}
-    try {
-      verdict = JSON.parse(sortieApercu)
-    } catch {
-      // Sortie non JSON (aperçu planté) : son code d'échec, juste en dessous, la rend telle quelle.
-    }
-    if ([1, 2, 4].includes(code)) {
-      console.log(JSON.stringify({ ...rendu, ok: false, erreur: `apercu en code ${code}`, defauts: verdict.defauts ?? [], sortie: sortieApercu.slice(0, 800) }, null, 2))
-      return 1
-    }
-    rendu.codeApercu = code
-    rendu.defauts = verdict.defauts ?? []
-    rendu.debordementPx = verdict.largeurs?.[0]?.debordementPx ?? null
-    rendu.capture = join(dossier, `page-${largeur}.png`)
-    rendu.suite = 'LIS la capture avant de poser le carrousel'
+    rendu.suite = `LIS ${pages.length > 1 ? `les ${pages.length} captures (une par état)` : 'la capture'} avant de poser le carrousel`
   }
   console.log(JSON.stringify(rendu, null, 2))
   return 0
