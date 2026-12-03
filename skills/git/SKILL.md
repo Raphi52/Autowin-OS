@@ -172,7 +172,10 @@ posé en `D:\<dépôt>` (refusé en conv-2052). Si les tests en ont besoin, une 
 Elle se retire aussi par PowerShell (`(Get-Item <copie>\node_modules).Delete()`), qui n'ôte que le
 lien : `cmd //c rmdir` depuis Git Bash échoue sur la conversion des chemins (« syntaxe incorrecte »,
 conv-2261), et `git worktree remove` laisse alors le lien et le dossier derrière lui. Jamais `rm -rf`,
-qui viderait le vrai `node_modules`. Y poser les fichiers, **un commit par origine** (fil ou
+qui viderait le vrai `node_modules`. **Pas de jonction** si un test ou un build de la copie peut lancer
+`npm ci` (cible d'installation d'un `.csproj`, script de tests) : `npm ci` vide la cible du lien, donc
+les paquets du dépôt principal sous son serveur de dev (conv-2351 : 15 dossiers sur 78 restants) ; la
+copie installe alors ses propres paquets. Y poser les fichiers, **un commit par origine** (fil ou
 sujet), au format de messages que le dépôt déclare (`AGENTS.md`, `CONTRIBUTING`, historique récent).
 
 **Vérifier dans cette copie** : tests des fichiers touchés, typage s'il existe, contrôles déclarés par
