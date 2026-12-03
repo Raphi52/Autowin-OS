@@ -88,9 +88,11 @@ describe('ChatView — compte modifiable pendant un tour', () => {
       await new Promise((r) => setTimeout(r, 20))
     })
     expect(conversationSetClaudeAccount).toHaveBeenCalledWith('A', 'compte-2')
-    // Le choix vaut pour CE fil seul : basculer le compte de l'application faisait passer tous les
-    // fils sans choix propre (les lots d'un plan) sur ce compte.
-    expect(claudeAccountSwitch).not.toHaveBeenCalled()
+    // Le choix devient AUSSI le compte de l'application, donc celui des fils neufs. Sans cette
+    // bascule (retirée le 28/11/2026), chaque fil neuf repartait sur le compte par défaut : 64 fils
+    // sur 72 du 28/11 au 03/12, et l'utilisateur rechoisissait son compte à chaque fil (conv-2326).
+    // Les lots d'un plan, eux, suivent leur chef (`compteRetenuDuFil`), pas ce compte.
+    expect(claudeAccountSwitch).toHaveBeenCalledWith('compte-2')
     expect(puce?.getAttribute('aria-pressed')).toBe('true')
   })
 })

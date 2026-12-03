@@ -222,14 +222,16 @@ export function useComptesClaude(ctx: ComptesClaudeCtx) {
   }, [setComptesClaude])
 
   /**
-   * LE COMPTE CLAUDE, A L'ECHELLE DE LA CONVERSATION — et d'elle seule.
+   * LE COMPTE CLAUDE DE LA CONVERSATION, QUI DEVIENT AUSSI CELUI DES FILS NEUFS.
    *
    * Le choix est memorise sur la conversation ouverte (`conversationSetClaudeAccount`), ou arme pour
-   * le fil qui va naitre. Chaque appel du fil lit ensuite ce compte sur la conversation
-   * (`claudeCompteDuFil`) : c'est le main qui tient la verite. Le compte de l'APPLICATION n'est pas
-   * touche : il se change dans Routage. Le basculer ici aussi faisait passer sur ce compte tous les
-   * fils sans choix propre : le 28/11/2026, le compte perso pris dans un fil a ete vide par les lots
-   * d'un plan dont le chef etait epingle sur le compte pro.
+   * le fil qui va naitre : chaque appel du fil lit ce compte sur la conversation (`claudeCompteDuFil`),
+   * aucun autre fil ne peut le lui changer. Il devient ENSUITE le compte de l'application, celui des
+   * fils sans choix propre. Sans cette bascule (retiree le 28/11/2026), chaque fil neuf repartait sur
+   * le compte par defaut : 64 fils sur 72 du 28/11 au 03/12, et l'utilisateur rechoisissait son compte
+   * a chaque fil (conv-2326). L'incident qui l'avait fait retirer (des lots d'un plan au chef epingle
+   * sur le compte pro, passes sur le perso choisi ailleurs) ne revient pas : un lot sans choix suit
+   * son chef (`compteRetenuDuFil`, main), pas le compte de l'application.
    */
   const choisirCompteDeConversation = async (accountId: string): Promise<void> => {
     if (compteBusy) return
@@ -239,6 +241,8 @@ export function useComptesClaude(ctx: ComptesClaudeCtx) {
       // Sans conversation ouverte, le choix est ARME pour le fil qui va naitre.
       if (activeId) await window.api.conversationSetClaudeAccount?.(activeId, accountId)
       else setCompteNouveauFil(accountId)
+      const payload = await window.api.claudeAccountSwitch?.(accountId)
+      if (payload) setComptesClaude(payload)
       if (activeId)
         setConvs((courant) =>
           courant.map((conv) =>
