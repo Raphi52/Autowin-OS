@@ -623,6 +623,38 @@ describe('CoordinateurDesPlans — un redémarrage attend le repos', () => {
     expect(reluCoupe.lancements).toEqual([])
     expect(reluCoupe.coord.plans()[0].statut).toBe('interrompu')
   })
+
+  /*
+   * Au démarrage, `lancerApresDemarrage` passe dans la file des reprises (index.ts), DERRIÈRE les runs
+   * repris, et cette file attend la fin de chacun : un plan relu en pause restait figé des heures
+   * alors que plus aucun redémarrage n'attendait. Il se revoit donc seul, dès sa relecture.
+   */
+  it('relu en pause, le plan se revoit seul sans attendre la fin des reprises du démarrage', async () => {
+    const b = bancEnPause()
+    await b.coord.outil('conv-1', { plan: plan4 })
+    b.attend.oui = true
+    for (const fil of ['conv-100', 'conv-101']) await b.coord.surFinDeTour(fil, { ok: true })
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    await recevoir(b, 1)
+    await recevoir(b, 2)
+    const rappels: Array<() => void> = []
+    const relu = banc({
+      contenu: b.stockage.contenu,
+      premierFil: 102,
+      extra: {
+        redemarrageEnAttente: () => false,
+        planifier: (rappel) => {
+          rappels.push(rappel)
+        }
+      }
+    })
+    expect(relu.coord.plans()[0].raison).toMatch(/redémarre/)
+    expect(rappels).toHaveLength(1)
+    rappels.splice(0).forEach((r) => r())
+    await new Promise((fin) => setTimeout(fin, 0))
+    expect(relu.lancements.map((l) => l.fil)).toEqual(['conv-102', 'conv-103'])
+    expect(relu.coord.plans()[0].raison).toBeUndefined()
+  })
 })
 
 /*

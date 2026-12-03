@@ -229,6 +229,10 @@ export class CoordinateurDesPlans {
     this.#deps = deps
     this.#stockage = deps.stockage ?? stockageFichier()
     this.#charger()
+    // Un plan relu en pause n'attend pas `lancerApresDemarrage` : au démarrage, celui-ci passe dans
+    // la file des reprises (index.ts), derrière des runs repris qu'elle attend jusqu'à leur fin.
+    if (this.#plans.some((p) => p.statut === 'en-cours' && p.raison === RAISON_PAUSE_REDEMARRAGE))
+      this.#revoirLaPause()
   }
 
   #maintenant(): number {
