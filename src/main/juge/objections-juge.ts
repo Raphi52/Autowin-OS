@@ -178,11 +178,40 @@ export function remarqueDeForme(texte: string): boolean {
 }
 
 /**
+ * LE JUGE DIT LUI-MÊME QUE LA REMARQUE N'EMPÊCHE PAS DE LIVRER : « c'est acceptable », « sans effet sur
+ * la conclusion ». Mesuré le 2026-12-03 : deux VALIDE notés 80 et 84 ont fini rouges sur un seul
+ * « OK: forme — » chacun, où le détecteur d'effet avait lu « le serveur les rend » et « le manque est
+ * signalé au chef ». Le détecteur reste lexical ; l'acceptation écrite par le juge est le seul signal
+ * qui le contredit sans deviner. Une acceptation niée (« pas acceptable », « pas du tout acceptable »)
+ * ne compte pas, ni un effet borné à autre chose que le verdict (« sans effet sur le dépôt »).
+ */
+const ACCEPTEE_PAR_LE_JUGE =
+  /\bacceptables?\b|\bsans (?:effet|consequence|incidence) sur (?:la conclusion|le verdict|le resultat|la livraison)\b/
+const ACCEPTATION_NIEE = /\b(?:pas|plus|jamais|guere|peu|non)\b[^.;:!?]{0,24}\bacceptables?\b/
+
+function accepteeParLeJuge(texte: string): boolean {
+  const normalisee = normaliser(horsCitations(texte))
+  return ACCEPTEE_PAR_LE_JUGE.test(normalisee) && !ACCEPTATION_NIEE.test(normalisee)
+}
+
+/** « OK: forme — » qui porte un effet, mais que le juge accepte : un avertissement, pas un refus. */
+function okDeFormeAccepte(gravite: string, texte: string): boolean {
+  return /^ok$/i.test(gravite) && /^forme\s*[—–-]/i.test(texte) && accepteeParLeJuge(texte)
+}
+
+/**
  * Une puce étiquetée bloque-t-elle ? MAJEUR oui. MINEUR oui, sauf une remarque de forme. OK non, sauf
- * « OK: forme — » qui porte un effet : le juge ne déclasse pas un défaut en simple constat de forme.
+ * « OK: forme — » qui porte un effet : le juge ne déclasse pas un défaut en simple constat de forme —
+ * à moins d'écrire qu'il l'accepte (`okDeFormeAccepte`). Un MINEUR dit acceptable reste un défaut :
+ * le juge a choisi l'étiquette qui demande une réparation.
  */
 function bloqueLaPuceEtiquetee(gravite: string, texte: string): boolean {
-  if (/^ok$/i.test(gravite)) return /^forme\s*[—–-]/i.test(texte) && porteUnEffet(normaliser(texte))
+  if (/^ok$/i.test(gravite))
+    return (
+      /^forme\s*[—–-]/i.test(texte) &&
+      porteUnEffet(normaliser(texte)) &&
+      !okDeFormeAccepte(gravite, texte)
+    )
   return !(gravite.toUpperCase() === 'MINEUR' && remarqueDeForme(texte))
 }
 
@@ -205,7 +234,7 @@ interface PuceDuJuge {
   enLigne: boolean
   retrait: number
   bloquante: boolean
-  /** MINEUR de forme : notée, elle ne bloque pas. */
+  /** MINEUR de forme, ou OK de forme que le juge accepte : notée, elle ne bloque pas. */
   forme: boolean
 }
 
@@ -317,7 +346,10 @@ function pucesDuJuge(text: string): PuceDuJuge[] {
       enLigne: false,
       retrait,
       bloquante,
-      forme: !!gravite && gravite.toUpperCase() === 'MINEUR' && remarqueDeForme(texte)
+      forme:
+        !!gravite &&
+        ((gravite.toUpperCase() === 'MINEUR' && remarqueDeForme(texte)) ||
+          (okDeFormeAccepte(gravite, texte) && porteUnEffet(normaliser(texte))))
     })
   }
   return objections

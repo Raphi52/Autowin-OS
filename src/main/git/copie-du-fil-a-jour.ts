@@ -152,7 +152,11 @@ export async function recalerLaBaseSurLaCopie(entree: {
       }
     }
     const [surMain, departDeLaBase] = await Promise.all([communAMain(tete), communAMain(base)])
-    if (!surMain || !departDeLaBase || surMain === departDeLaBase) return { fait: 'inchangee' }
+    if (!surMain || !departDeLaBase || base === surMain) return { fait: 'inchangee' }
+    // Même point sur main : rien n'a bougé, SAUF si la base est une photo posée au-dessus de ce commit
+    // (travail non commité des autres fils) et que l'agent y a posé sa tête, exactement. Laissée là,
+    // la base ferait publier le retrait de tout ce que la photo portait.
+    if (surMain === departDeLaBase && tete !== surMain) return { fait: 'inchangee' }
     try {
       await git(['merge-base', '--is-ancestor', departDeLaBase, surMain], copie)
     } catch (erreur) {
