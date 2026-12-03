@@ -244,15 +244,50 @@ function Code({ bloc }) {
   )
 }
 
+/*
+ * BOUTONS DE SUITE (conv-2343, 2026-12-03 : « au lieu d'avoir ce bloc on ait des boutons dans la
+ * réponse, ça serait bcp plus interactif » — le bloc montrait des liens soulignés). Chaque suite
+ * reste une ancre `#autowin-prompt` : c'est elle que l'amorce intercepte (amorce.js), et son texte
+ * est exactement ce qui part — la flèche est un `::after`, hors du texte. Survol et focus demandent
+ * une feuille : un style en ligne l'emporterait sur `:hover`.
+ */
+const CLASSE_BOUTON = 'aw-modele-bouton'
+const FEUILLE_BOUTONS = [
+  `.${CLASSE_BOUTON}{display:inline-flex;align-items:center;gap:6px;max-width:100%;box-sizing:border-box;padding:5px 12px;border-width:1px;border-style:solid;border-color:color-mix(in srgb,var(--gold-clair) 45%,transparent);border-radius:999px;background-color:color-mix(in srgb,var(--gold-clair) 7%,transparent);color:var(--gold-clair);text-decoration:none;font-size:13px;line-height:1.35;cursor:pointer;transition:background-color .12s,border-color .12s}`,
+  `.${CLASSE_BOUTON}::after{content:'→';opacity:.65}`,
+  `.${CLASSE_BOUTON}:hover{background-color:color-mix(in srgb,var(--gold-clair) 16%,transparent);border-color:var(--gold-clair)}`,
+  `.${CLASSE_BOUTON}:focus-visible{outline:2px solid var(--gold-clair);outline-offset:2px}`
+].join('\n')
+
+/** Espace active un bouton ; une ancre ne répond qu'à Entrée. */
+function activerAuClavier(event) {
+  if (event.key !== ' ') return
+  event.preventDefault()
+  event.currentTarget.click()
+}
+
 function Liens({ bloc }) {
   return h(
     'div',
     null,
+    h('style', null, FEUILLE_BOUTONS),
     h(Surtitre, { titre: bloc.titre }),
     h(
       'div',
-      { style: { display: 'flex', flexWrap: 'wrap', gap: '4px 18px', fontSize: 14 } },
-      liste(bloc.liens).map((l, i) => h('a', { key: i, href: '#autowin-prompt' }, texte(l)))
+      { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+      liste(bloc.liens).map((l, i) =>
+        h(
+          'a',
+          {
+            key: i,
+            href: '#autowin-prompt',
+            role: 'button',
+            className: CLASSE_BOUTON,
+            onKeyDown: activerAuClavier
+          },
+          texte(l)
+        )
+      )
     )
   )
 }

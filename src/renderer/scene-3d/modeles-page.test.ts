@@ -71,6 +71,31 @@ describe('autowin.Modele', () => {
     expect(element.querySelector('a')?.textContent).toBe('Détail de la correction 2')
   })
 
+  it('pose les liens de suite en BOUTONS, dont le libellé seul part au fil', () => {
+    // conv-2343 : « au lieu d'avoir ce bloc on ait des boutons dans la réponse » — le bloc « Aller
+    // plus loin » montrait des liens soulignés. Le bouton reste une ancre `#autowin-prompt` : c'est
+    // elle que l'amorce intercepte, et son texte est exactement ce qui part (aucun glyphe dedans).
+    page([
+      {
+        modele: 'liens',
+        titre: 'Aller plus loin',
+        liens: ['Trie les 356 exécutions', 'Explique les rouges']
+      }
+    ])
+    const boutons = [...element.querySelectorAll('a')]
+    expect(boutons.map((b) => b.textContent)).toEqual([
+      'Trie les 356 exécutions',
+      'Explique les rouges'
+    ])
+    for (const bouton of boutons) {
+      expect(bouton.getAttribute('href')).toBe('#autowin-prompt')
+      expect(bouton.getAttribute('role')).toBe('button')
+      const style = getComputedStyle(bouton)
+      expect(style.textDecorationLine || style.textDecoration).toMatch(/^none/u)
+      expect(style.borderTopStyle).toBe('solid')
+    }
+  })
+
   it('affiche un bloc libre à sa place, même dans une colonne, hooks compris', () => {
     const carte: Bloc = {
       modele: 'libre',
