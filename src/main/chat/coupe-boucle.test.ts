@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { creerCoupeBoucle, sortieComparable } from './coupe-boucle'
+import { creerCoupeBoucle, erreurDeBoucle, sortieComparable } from './coupe-boucle'
+import { ProviderCallError } from '../providers/types'
 
 /** Le résultat d'un Read d'image tel que Claude le rend : un bloc image, aucun texte. */
 const lectureDImage = (donnees: string): unknown => [
@@ -65,6 +66,61 @@ describe('coupeBoucle', () => {
     for (let i = 0; i < 7; i++) expect(c.observer('Read', { i }, true, `e${i}`)).toBeUndefined()
     expect(c.observer('Read', { ok: 1 }, false, 'ok')).toBeUndefined()
     for (let i = 0; i < 7; i++) expect(c.observer('Read', { j: i }, true, `x${i}`)).toBeUndefined()
-    expect(c.observer('Read', { j: 99 }, true, 'x')).toMatch(/8 outils en échec/)
+    expect(c.observer('Read', { j: 99 }, true, 'x')).toMatch(/8 essais d'affilée/)
+  })
+
+  /*
+   * conv-2368 (04/12/2026) : « supprime ce raccourci ». Le modèle envoie 8 Edit d'UN message vers
+   * le dossier partagé du dépôt ; le garde de la copie de travail les refuse (« refais cette
+   * modification sur …\copies-de-taches\conv-2368\… »). Le tour était coupé au 8e refus, avant que
+   * le modèle en ait lu un seul — puis rejoué à l'identique, et recoupé.
+   */
+  const refusDeLaCopie = (fichier: string): string =>
+    `PreToolUse:Edit hook error: 📂 Ce fil travaille dans sa copie D:\\copies-de-taches\\conv-2368, pas dans le dossier partagé D:\\depot. Refais cette modification sur ${fichier}`
+  const editsDeConv2368 = [
+    'Metier\\Actions.cs',
+    'Metier\\Actions.cs',
+    'Metier\\Actions.cs',
+    'Metier\\Actions.cs',
+    'Pont\\Barre.cs',
+    'Pont\\Vue.cs',
+    'Pont\\Palette.cs',
+    'Pont\\Palette.cs'
+  ]
+
+  it('conv-2368 : 8 modifications d’UN message, toutes refusées, comptent UN essai — le modèle lit les refus', () => {
+    const c = creerCoupeBoucle()
+    editsDeConv2368.forEach((f, i) =>
+      expect(
+        c.observer('Edit', { file_path: `D:\\depot\\${f}`, i }, true, refusDeLaCopie(f), 'msg_lot')
+      ).toBeUndefined()
+    )
+    // Le message suivant : il relit dans la copie et refait les modifications, qui passent.
+    expect(c.observer('Read', { file_path: 'copie\\Metier\\Actions.cs' }, false, 'ok', 'msg_2')).toBeUndefined()
+    expect(c.observer('Edit', { file_path: 'copie\\Metier\\Actions.cs' }, false, 'ok', 'msg_3')).toBeUndefined()
+  })
+
+  it('jumeau : 8 MESSAGES d’affilée dont tous les appels échouent restent une boucle', () => {
+    const c = creerCoupeBoucle()
+    for (let m = 0; m < 7; m++)
+      for (let k = 0; k < 3; k++)
+        expect(c.observer('Edit', { m, k }, true, `refus ${m}.${k}`, `msg_${m}`)).toBeUndefined()
+    expect(c.observer('Edit', { m: 7 }, true, 'refus 7', 'msg_7')).toMatch(/8 essais d'affilée/)
+  })
+
+  it('un succès dans un message remet le compte à zéro, même au milieu de ses échecs', () => {
+    const c = creerCoupeBoucle()
+    for (let m = 0; m < 7; m++) c.observer('Edit', { m }, true, `refus ${m}`, `msg_${m}`)
+    expect(c.observer('Read', { ok: 1 }, false, 'ok', 'msg_7')).toBeUndefined()
+    expect(c.observer('Edit', { m: 7 }, true, 'refus 7', 'msg_7')).toBeUndefined()
+    for (let m = 8; m < 14; m++) expect(c.observer('Edit', { m }, true, `refus ${m}`, `msg_${m}`)).toBeUndefined()
+    expect(c.observer('Edit', { m: 14 }, true, 'refus 14', 'msg_14')).toMatch(/8 essais/)
+  })
+
+  it('l’arrêt du coupe-circuit n’est pas rejouable : le rejeu refaisait la même boucle', () => {
+    const e = erreurDeBoucle("boucle détectée : 8 essais d'affilée sans un seul outil réussi — tour arrêté")
+    expect(e).toBeInstanceOf(ProviderCallError)
+    expect(e.retryable).toBe(false)
+    expect(e.code).toBe('boucle-detectee')
   })
 })

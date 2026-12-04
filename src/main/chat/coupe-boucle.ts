@@ -3,12 +3,29 @@
  * n'était que de la prose dans le prompt. Ici elle est tenue par le code : on observe chaque
  * résultat d'outil d'un tour et on rend un motif d'arrêt quand l'agent tourne en rond.
  *  - le MÊME appel (outil + arguments) rend le MÊME résultat `MEME_APPEL_MAX` fois ;
- *  - `ECHECS_D_AFFILEE_MAX` outils échouent d'affilée, sans un seul succès entre eux.
+ *  - `ECHECS_D_AFFILEE_MAX` ESSAIS échouent d'affilée, sans un seul succès entre eux.
+ *
+ * UN ESSAI = UN MESSAGE DU MODÈLE, pas un outil (conv-2368, 04/12/2026). Le modèle a envoyé
+ * 8 modifications d'un seul message vers le dossier partagé ; le garde de la copie de travail
+ * les a refusées une à une (« refais-la dans ta copie »), le compteur a atteint 8 et a tué le
+ * tour avant que le modèle ait lu UN SEUL de ces refus : son message n'était même pas fini.
+ * Des appels d'un même message échouent ensemble sans que le modèle ait pu se corriger : ils
+ * ne comptent qu'une fois. Sans identifiant de message, chaque appel compte (comportement d'avant).
  */
 import { createHash } from 'node:crypto'
+import { ProviderCallError } from '../providers/types'
 
 export const MEME_APPEL_MAX = 4
 export const ECHECS_D_AFFILEE_MAX = 8
+
+/**
+ * L'arrêt du coupe-circuit est un VERDICT, pas une panne : le rejouer à l'identique refait la
+ * boucle (conv-2368 : le rejeu « ordinaire » a relu les mêmes fichiers et renvoyé les mêmes
+ * 8 modifications au même endroit, 86 s plus tard, pour le même arrêt). Non rejouable.
+ */
+export function erreurDeBoucle(motif: string): ProviderCallError {
+  return new ProviderCallError(motif, { code: 'boucle-detectee', retryable: false })
+}
 
 /**
  * CE QUE LE COUPE-CIRCUIT COMPARE (2026-11-13). Le texte d'un résultat d'outil, plus une empreinte
@@ -35,21 +52,44 @@ export function sortieComparable(contenu: unknown): string {
 export function creerCoupeBoucle(
   limites = { memeAppel: MEME_APPEL_MAX, echecs: ECHECS_D_AFFILEE_MAX }
 ): {
-  observer(outil: string, entree: unknown, echec: boolean, sortie: string): string | undefined
+  observer(
+    outil: string,
+    entree: unknown,
+    echec: boolean,
+    sortie: string,
+    message?: string
+  ): string | undefined
 } {
   const vus = new Map<string, number>()
   let echecs = 0
+  /** Le message du modèle dont un échec a déjà été compté : ses autres échecs ne recomptent pas. */
+  let messageCompte: string | undefined
   return {
-    /** Rend le motif d'arrêt, ou `undefined` si le tour peut continuer. */
-    observer(outil: string, entree: unknown, echec: boolean, sortie: string): string | undefined {
-      echecs = echec ? echecs + 1 : 0
+    /**
+     * Rend le motif d'arrêt, ou `undefined` si le tour peut continuer. `message` : l'identifiant
+     * du message du modèle qui a demandé l'appel (des appels parallèles le partagent).
+     */
+    observer(
+      outil: string,
+      entree: unknown,
+      echec: boolean,
+      sortie: string,
+      message?: string
+    ): string | undefined {
+      if (!echec) {
+        echecs = 0
+        messageCompte = undefined
+      } else if (message === undefined || message !== messageCompte) {
+        echecs += 1
+        messageCompte = message
+      }
       const cle = `${outil}\u0000${JSON.stringify(entree ?? null)}\u0000${sortie}`
       const n = (vus.get(cle) ?? 0) + 1
       vus.set(cle, n)
       if (n >= limites.memeAppel)
         return `boucle détectée : ${outil} appelé ${n} fois avec les mêmes arguments et le même résultat — tour arrêté`
       if (echecs >= limites.echecs)
-        return `boucle détectée : ${echecs} outils en échec d'affilée — tour arrêté`
+        return `boucle détectée : ${echecs} essais d'affilée sans un seul outil réussi — tour arrêté`
       return undefined
     }
   }

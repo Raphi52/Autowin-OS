@@ -108,7 +108,7 @@ import { abortFailure } from './abort-diagnostic'
 import { advisorAccepte } from './claude-advisor'
 import { cheminRegistreReservations } from '../fichiers/reservation-fichiers-app'
 import { gardeEveil } from '../app/garder-eveille'
-import { creerCoupeBoucle, sortieComparable } from '../chat/coupe-boucle'
+import { creerCoupeBoucle, erreurDeBoucle, sortieComparable } from '../chat/coupe-boucle'
 import { avancementDepuisCommande } from './arene-avancement'
 import {
   describeExitCode,
@@ -2481,6 +2481,8 @@ export class ClaudeCliAdapter implements ProviderAdapter {
     const tachesDeFondARelancer: TacheDeFondARelancer[] = []
     const coupeBoucle = creerCoupeBoucle()
     const entreesOutils = new Map<string, unknown>()
+    /** Le message du modèle qui a demandé chaque appel : des appels parallèles comptent un essai. */
+    const messagesOutils = new Map<string, string>()
     /**
      * UNE SURVEILLANCE `Monitor` N'EST PAS UNE COMMANDE DE FOND (lot 5, 2026-10-31).
      *
@@ -3035,6 +3037,7 @@ export class ClaudeCliAdapter implements ProviderAdapter {
             }
             // B — mémorise l'appel outil ; la preuve (ok/échec) arrive dans le tool_result associé.
             entreesOutils.set(part.id, part.input)
+            if (msg?.id) messagesOutils.set(part.id, msg.id)
             const filePath = String(part.input?.file_path ?? '')
             const command = String(part.input?.command ?? filePath)
             const recherche = /^(Grep|Glob)$/i.test(part.name)
@@ -3154,13 +3157,15 @@ export class ClaudeCliAdapter implements ProviderAdapter {
             call.name,
             entreesOutils.get(part.tool_use_id),
             part.is_error === true,
-            sortieComparable(part.content)
+            sortieComparable(part.content),
+            messagesOutils.get(part.tool_use_id)
           )
           entreesOutils.delete(part.tool_use_id)
+          messagesOutils.delete(part.tool_use_id)
           if (motifBoucle) {
             queue.push({ delta: '', status: motifBoucle })
             killEscalate(child)
-            forceSettle(new Error(motifBoucle))
+            forceSettle(erreurDeBoucle(motifBoucle))
           }
           // TESTS DU TERMINAL : la commande et son issue sont tenues ICI et nulle part
           // ailleurs — le fil n'en recevait que les deux lignes de texte ci-dessus. Une commande en
