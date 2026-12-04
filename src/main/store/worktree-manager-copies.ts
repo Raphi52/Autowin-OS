@@ -1659,7 +1659,12 @@ export function preservedIgnoredFiles(this: WorktreeManager, repo: string): stri
     if (chemin.endsWith('/')) return false
     // Bruit régénérable nommé fichier par fichier : caches et empreintes de build. Ceux-là ne sont
     // pas des livrables, et ils étaient déjà écartés avant ce correctif — on ne change rien pour eux.
-    return !/(?:^|\/)(?:\.eslintcache|\.DS_Store)$|\.tsbuildinfo$/.test(chemin)
+    // `<Projet>_<hasard>_wpftmp.csproj` : projet temporaire de la compilation WPF, effacé en fin de
+    // build et laissé seulement par un build coupé (mesuré le 2026-12-03 : un lot validé
+    // bloqué « rouge » par lui seul).
+    return !/(?:^|\/)(?:\.eslintcache|\.DS_Store)$|\.tsbuildinfo$|_wpftmp\.(?:cs|vb|fs)proj$/.test(
+      chemin
+    )
   })
 }
 

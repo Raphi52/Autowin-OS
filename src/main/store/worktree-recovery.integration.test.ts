@@ -766,6 +766,24 @@ describe('récupération des worktrees après redémarrage', () => {
     expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toContain('travail agent')
   })
 
+  it('publie un travail malgré le projet temporaire laissé par une compilation WPF coupée', () => {
+    // Mesuré le 2026-12-03 : un lot validé 88/100 a fini « rouge », bloqué
+    // `ignored-deliverables` par `<Projet>_3n5rnrv0_wpftmp.csproj`. La compilation WPF écrit ce
+    // projet temporaire à la racine et l'efface en fin de build : il ne reste que si le build est
+    // coupé. C'est un déchet régénérable, jamais un livrable.
+    const repo = tempRepo()
+    writeFileSync(join(repo, '.gitignore'), '*_wpftmp.csproj\n')
+    git(repo, 'add', '.gitignore')
+    git(repo, 'commit', '-q', '-m', 'ignore wpftmp')
+    const current = manager(repo)
+    const path = current.manager.acquire('run-wpftmp')
+    writeFileSync(join(path, 'a.txt'), 'travail agent\n')
+    writeFileSync(join(path, 'Appli_3n5rnrv0_wpftmp.csproj'), '<Project />\n')
+
+    expect(current.manager.finalize('run-wpftmp')).toMatchObject({ outcome: 'merged' })
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toContain('travail agent')
+  })
+
   it('nomme le refus des ignorés non régénérables sans parler de fusion', () => {
     const repo = tempRepo()
     writeFileSync(join(repo, '.gitignore'), '*.tmp\n')
