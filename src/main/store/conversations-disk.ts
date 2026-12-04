@@ -327,7 +327,8 @@ function isConversationMessage(value: unknown): boolean {
   return true
 }
 
-function isConversation(value: unknown): value is Conversation {
+/** Exporté pour l'import d'un fil venu d'un autre poste : il refuse ce que la relecture écarterait. */
+export function isConversation(value: unknown): value is Conversation {
   if (!isRecord(value)) return false
   if (
     typeof value.id !== 'string' ||

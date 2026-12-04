@@ -1543,7 +1543,8 @@ export function ChatView({
     estDossierPersonnel, dossiersConversations, categoriesConnues, saisieCategorie,
     setSaisieCategorie, liensDeLots, relirePlansRef, planDuFilOuvert, ongletDuFilOuvert,
     filsDesBureaux, questionsDesLots, openRunsCount, visibleLiveRuns,
-    messagesUtilisateurAvantDebut, filRendu, rendreLignesListe, lignesAffichables, avisApp
+    messagesUtilisateurAvantDebut, filRendu, rendreLignesListe, lignesAffichables, avisApp,
+    exporterFil, importerFil
   } = useListeDesConversations({
     active, activeDirectiveReceiptsByMessage, activeId, annulerEnvoi, answerAsk, appNotice,
     basculerDansMosaique, basculerGroupe, busy, busyConversations, conversationDateOrder,
@@ -1599,6 +1600,7 @@ export function ChatView({
         convViewMode={convViewMode}
         coupuresParModele={coupuresParModele}
         fermerToutesFenetresMosaique={fermerToutesFenetresMosaique}
+        importerFil={importerFil}
         lignesAffichables={lignesAffichables}
         marquerInactive={marquerInactive}
         modelCatalog={modelCatalog}
@@ -1632,6 +1634,7 @@ export function ChatView({
             convMenu={convMenu}
             convMenuRef={convMenuRef}
             convViewMode={convViewMode}
+            exporterFil={exporterFil}
             marquerInactive={marquerInactive}
             marquerPrive={marquerPrive}
             rangerDans={rangerDans}

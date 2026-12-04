@@ -48,6 +48,7 @@ import { registerReglagesIpc } from './chat-reglages'
 import { registerConversationsEtBoardIpc } from './chat-conversations-et-board'
 import { registerBrainEtApprentissageIpc } from './chat-brain'
 import { registerRunsEtPlansIpc } from './chat-runs-et-plans'
+import { registerExportDeFilIpc } from './export-de-fil'
 import { creerLeDossierDuTour } from './chat-dossier-du-tour'
 import { creerLaNotificationDeFinDeTour } from './chat-fin-de-tour'
 import { creerLeTourDuChat } from './chat-tour'
@@ -161,6 +162,8 @@ export function registerChatIpc(ctx: ContexteIpcChat): SuiviDuPlan {
   registerBrainEtApprentissageIpc(ctx)
   // Runs, fichiers, état de l’app et plans de lots : src/main/ipc/chat-runs-et-plans.ts.
   registerRunsEtPlansIpc(ctx, { suiviDesPlans })
+  // Exporter un fil et son plan de lots, l'importer d'un autre poste : src/main/ipc/export-de-fil.ts.
+  registerExportDeFilIpc(ctx, { suiviDesPlans })
   // Chat transparent : l'agent converse ET pilote l'app dans le même tour.
   // conversationId (optionnel) → le tour est PERSISTÉ dans la conversation (fil rechargeable).
   // Le corps du tour vit dans src/main/chat/run-pilot-chat.ts : il ne capturait rien d'autre que

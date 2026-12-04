@@ -19,6 +19,7 @@ import type {
   PropositionAutoriteProd
 } from '../shared/prod-protection'
 import type { RapportRetention } from '../shared/rapport-retention'
+import type { ResultatExportDeFil, ResultatImportDeFil } from '../shared/export-de-fil'
 import type { FicheDeDemande, FichesDesDemandes } from '../shared/fiche-de-demande'
 import type { AffichageSession } from '../shared/affichage-session'
 import type { ApiNavigateur, RectNavigateur } from '../shared/navigateur'
@@ -681,6 +682,13 @@ interface ChatApi {
    * tanuki reste chez les collègues, sans titre. Absent d'un preload d'avant redémarrage.
    */
   conversationsSetPrive?: (id: string, on: boolean) => Promise<boolean>
+  /**
+   * Exporte le fil et, s'il mène un plan de lots ou en fait partie, le plan entier avec chaque fil
+   * de lot, dans un fichier `.autowin-fil`. Absent d'un preload d'avant redémarrage.
+   */
+  filsExporter?: (conversationId: string) => Promise<ResultatExportDeFil>
+  /** Importe un fichier `.autowin-fil` choisi par l'utilisateur. Absent d'un preload d'avant redémarrage. */
+  filsImporter?: () => Promise<ResultatImportDeFil>
   /**
    * Allume (`true`) ou éteint (`false`) les réponses en page React du fil ; rend l'état retenu.
    * Absent d'un preload d'avant redémarrage.

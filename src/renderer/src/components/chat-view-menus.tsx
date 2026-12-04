@@ -1,4 +1,6 @@
 import { texteFil } from './chat-view-outils'
+import { traduireChatFilsEtLots } from '../textes-ecrans/chat-fils-et-lots'
+import { langueCourante } from '../langue'
 import { nomDeDossier } from './conversation-groups'
 import type { Conv } from './chat-view-types'
 import { Spinner } from './Spinner'
@@ -374,6 +376,7 @@ export function MenuConversation({
   convMenu,
   convMenuRef,
   convViewMode,
+  exporterFil,
   marquerInactive,
   marquerPrive,
   rangerDans,
@@ -389,6 +392,8 @@ export function MenuConversation({
   convMenu: { conv: Conv; top: number; left: number }
   convMenuRef: React.RefObject<HTMLDivElement | null>
   convViewMode: 'list' | 'mosaic'
+  /** Absent : l'entrée « Exporter avec son plan… » n'est pas montrée. */
+  exporterFil?: (conversationId: string) => Promise<void>
   marquerInactive: (conversationId: string, on: boolean) => Promise<void>
   marquerPrive: (conversationId: string, on: boolean) => Promise<void>
   rangerDans: (conversationId: string, chemin?: string | null | undefined) => Promise<void>
@@ -542,6 +547,24 @@ export function MenuConversation({
           </span>
           {texteFil('menu.signaler')}
         </button>
+        {/* Passer le fil et son plan de lots à un collègue : un fichier, qu'il importe chez lui. */}
+        {exporterFil && (
+          <button
+            role="menuitem"
+            data-testid="conv-menu-exporter"
+            title={traduireChatFilsEtLots('export.menu.titre', langueCourante())}
+            onClick={() => {
+              const conv = convMenu.conv
+              setConvMenu(null)
+              void exporterFil(conv.id)
+            }}
+          >
+            <span className="conv-menu-ic" aria-hidden="true">
+              ⇪
+            </span>
+            {traduireChatFilsEtLots('export.menu', langueCourante())}
+          </button>
+        )}
         {/*
                 Le mode selection entre PAR ICI : garder un bouton permanent en haut du panneau
                 coutait un item d'interface visible toute la journee pour un geste rare.

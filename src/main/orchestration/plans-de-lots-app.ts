@@ -331,6 +331,32 @@ export class CoordinateurDesPlans {
     return this.#plans
   }
 
+  /** Un id de plan libre sur ce poste : `id` lui-même s'il n'est pas pris. */
+  idDePlanLibre(id: string): string {
+    if (!this.#plan(id)) return id
+    let neuf: string
+    do neuf = `plan-${this.#deps.nouvelId?.() ?? randomUUID().slice(0, 8)}`
+    while (this.#plan(neuf))
+    return neuf
+  }
+
+  /**
+   * Un plan venu d'un AUTRE poste (paquet d'export, `conversations/paquet-de-fil.ts`), ses fils déjà
+   * importés. Il est posé TEL QUEL — interrompu par la préparation : rien ne part avant « Reprendre ».
+   * Ses lots rendus attendent le chef, comme au démarrage (`#charger`) : son prochain tour fini le
+   * réveille pour eux. Lève si le plan est illisible, son chef inconnu ou son id déjà pris.
+   */
+  importer(plan: PlanDeLots): PlanDeLots {
+    if (!estPlanLisible(plan)) throw new Error('plan du paquet illisible : import refusé.')
+    if (!this.#deps.existe(plan.chef))
+      throw new Error(`fil chef ${plan.chef} absent : plan non importé.`)
+    if (this.#plan(plan.id)) throw new Error(`le plan ${plan.id} existe déjà sur ce poste.`)
+    const pose = this.#poser({ ...plan, parallele: paralleleRelu(plan.parallele) })
+    for (const lot of pose.lots)
+      if (lot.etat === 'a-recevoir') this.#noterAttente(pose.chef, pose.id, lot.rang)
+    return pose
+  }
+
   /** Le plan que montre un fil : celui qu'il mène (chef), sinon celui dont il fait un lot. */
   planDuFil(fil: string): { plan: PlanDeLots; role: 'chef' | 'enfant'; rang?: number } | undefined {
     for (let i = this.#plans.length - 1; i >= 0; i--) {

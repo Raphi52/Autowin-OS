@@ -1,6 +1,8 @@
 import { VueMesuree } from './VueMesuree'
 import { texteFil, texteDeLaSituation, LIBELLE_FILTRE_STATUT } from './chat-view-outils'
 import { LigneLimiteDeModele } from './LigneLimiteDeModele'
+import { traduireChatFilsEtLots } from '../textes-ecrans/chat-fils-et-lots'
+import { langueCourante } from '../langue'
 import { ConvListeProgressive } from './ConvListeProgressive'
 import {
   libelleDensite,
@@ -29,6 +31,7 @@ export function PanneauDesConversations({
   convViewMode,
   coupuresParModele,
   fermerToutesFenetresMosaique,
+  importerFil,
   lignesAffichables,
   marquerInactive,
   modelCatalog,
@@ -69,6 +72,8 @@ export function PanneauDesConversations({
   convViewMode: 'list' | 'mosaic'
   coupuresParModele: CoupureParLimiteDeModele[]
   fermerToutesFenetresMosaique: () => void
+  /** Absent : pas de bouton d'import dans le pied de liste. */
+  importerFil?: () => Promise<void>
   lignesAffichables: number
   marquerInactive: (conversationId: string, on: boolean) => Promise<void>
   modelCatalog: RuntimeModel[]
@@ -369,6 +374,26 @@ export function PanneauDesConversations({
                 : texteFil('liste.filtre.archiveesPied')}
           </button>
           <span className="conv-foot-spacer" />
+          {/* Le fil (et son plan de lots) qu'un collègue a exporté : il s'ouvre ici, prêt à reprendre. */}
+          {importerFil && (
+            <button
+              type="button"
+              className="conv-density-toggle"
+              data-testid="conv-importer-fil"
+              title={traduireChatFilsEtLots('import.bouton.titre', langueCourante())}
+              aria-label={traduireChatFilsEtLots('import.bouton.aria', langueCourante())}
+              onClick={() => void importerFil()}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <path
+                  d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                />
+              </svg>
+            </button>
+          )}
           <button
             type="button"
             className="conv-density-toggle"

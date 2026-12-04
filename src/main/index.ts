@@ -849,7 +849,9 @@ async function pickPath(
   sender: Electron.WebContents,
   kind: 'openDirectory' | 'openFile',
   // Filtre facultatif (« Parcourir… » des bureaux cachés : .exe seulement).
-  filters?: Electron.FileFilter[]
+  filters?: Electron.FileFilter[],
+  // Titre facultatif : ce que l'app demande (« Où est le dossier X sur ce poste ? »).
+  title?: string
 ): Promise<string | null> {
   if (headlessTestInstance) return null
   const parent = BrowserWindow.fromWebContents(sender)
@@ -863,7 +865,8 @@ async function pickPath(
   }
   const result = await dialog.showOpenDialog(visible, {
     properties: [kind],
-    ...(filters ? { filters } : {})
+    ...(filters ? { filters } : {}),
+    ...(title ? { title } : {})
   })
   return result.canceled ? null : (result.filePaths[0] ?? null)
 }

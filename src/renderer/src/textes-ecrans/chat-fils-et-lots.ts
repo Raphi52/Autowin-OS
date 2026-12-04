@@ -282,7 +282,35 @@ export const TEXTES_FR = {
   'reprise.motif.interrupted': 'le tour précédent a été interrompu avant la fin',
   'reprise.motif.failed': 'le tour précédent a échoué',
   'reprise.motifDetail': '{motif} : {detail}',
-  'reprise.invite': '{motif}. Précise ci-dessous ce qui doit changer :'
+  'reprise.invite': '{motif}. Précise ci-dessous ce qui doit changer :',
+  // — Exporter un fil avec son plan de lots, l'importer d'un collègue (menu du fil, pied de liste).
+  'export.menu': 'Exporter avec son plan…',
+  'export.menu.titre':
+    'Écrit ce fil, et le plan de lots entier s’il en a un, dans un fichier à passer à un collègue',
+  'export.indisponible':
+    'Export indisponible : Autowin doit redémarrer pour charger cette fonction.',
+  'export.fait': 'Exporté dans {chemin} : {fils} fil(s).',
+  'export.fait.plan': 'Plan « {titre} » : {faits} lots faits sur {lots}.',
+  'export.nonPublies':
+    'Lots {rangs} en cours : leur travail non publié reste sur ce poste, ils repartiront de leur fil chez ton collègue.',
+  'export.nonPousse':
+    'Le commit {commit} n’est sur aucun distant : pousse-le, sinon ton collègue n’aura pas le code.',
+  'export.echec': 'Export impossible : {raison}',
+  'import.bouton.titre': 'Importer un fil exporté par un collègue (fichier .autowin-fil)',
+  'import.bouton.aria': 'Importer un fil',
+  'import.indisponible':
+    'Import indisponible : Autowin doit redémarrer pour charger cette fonction.',
+  'import.fait': 'Importé du poste de {poste} : {fils} fil(s).',
+  'import.fait.plan':
+    'Plan « {titre} » ({faits} lots faits sur {lots}) en pause : clique « Reprendre » dans son tableau quand tu es prêt.',
+  'import.code.a-jour': 'Ton dossier {dossier} a déjà le code du plan.',
+  'import.code.a-tirer':
+    'Le code du plan est dans ton dépôt mais pas dans ta branche : fais un git pull dans {dossier} avant de reprendre.',
+  'import.code.manquant':
+    'Ton dossier {dossier} n’a pas encore le code du plan : tire-le depuis {distant} avant de reprendre.',
+  'import.code.manquantSansDistant':
+    'Ton dossier {dossier} n’a pas encore le code du plan : récupère-le avant de reprendre.',
+  'import.echec': 'Import impossible : {raison}'
 } as const
 
 export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
@@ -535,7 +563,32 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'reprise.motif.interrupted': 'the previous turn was interrupted before the end',
   'reprise.motif.failed': 'the previous turn failed',
   'reprise.motifDetail': '{motif}: {detail}',
-  'reprise.invite': '{motif}. Say below what must change:'
+  'reprise.invite': '{motif}. Say below what must change:',
+  'export.menu': 'Export with its plan…',
+  'export.menu.titre':
+    'Writes this thread, and its whole batch plan if it has one, to a file to hand to a teammate',
+  'export.indisponible': 'Export unavailable: Autowin must restart to load this feature.',
+  'export.fait': 'Exported to {chemin}: {fils} thread(s).',
+  'export.fait.plan': 'Plan “{titre}”: {faits} batches done out of {lots}.',
+  'export.nonPublies':
+    'Batches {rangs} running: their unpublished work stays on this machine, they will restart from their thread at your teammate’s.',
+  'export.nonPousse':
+    'Commit {commit} is on no remote: push it, or your teammate will not have the code.',
+  'export.echec': 'Export failed: {raison}',
+  'import.bouton.titre': 'Import a thread exported by a teammate (.autowin-fil file)',
+  'import.bouton.aria': 'Import a thread',
+  'import.indisponible': 'Import unavailable: Autowin must restart to load this feature.',
+  'import.fait': 'Imported from {poste}’s machine: {fils} thread(s).',
+  'import.fait.plan':
+    'Plan “{titre}” ({faits} batches done out of {lots}) paused: click “Resume” in its table when you are ready.',
+  'import.code.a-jour': 'Your folder {dossier} already has the plan’s code.',
+  'import.code.a-tirer':
+    'The plan’s code is in your repository but not on your branch: run git pull in {dossier} before resuming.',
+  'import.code.manquant':
+    'Your folder {dossier} does not have the plan’s code yet: pull it from {distant} before resuming.',
+  'import.code.manquantSansDistant':
+    'Your folder {dossier} does not have the plan’s code yet: fetch it before resuming.',
+  'import.echec': 'Import failed: {raison}'
 }
 
 /** Clé → raison pour laquelle son anglais reste identique au français. */

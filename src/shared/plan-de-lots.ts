@@ -220,6 +220,12 @@ export interface PlanDeLots {
    * réveil du chef met la dépense réelle en face (`CoutDuPlan`). Absent : pas assez de mesures.
    */
   estimationUsd?: number
+  /**
+   * Dépense faite sur un AUTRE poste avant que le plan n'arrive ici par un paquet d'export de fil
+   * (`src/main/conversations/paquet-de-fil.ts`) : le registre des coûts d'ici ne la connaît pas, et
+   * sans elle le chef lirait « 0 $ dépensé » face à son estimation. Absent : le plan est né ici.
+   */
+  depenseAvantImport?: { lotsUsd: number; chefUsd: number }
 }
 
 export interface DecisionDuPlan {
@@ -2106,12 +2112,17 @@ export function repereDUnLot(
   return { medianeUsd: q(0.5), neufSurDixSousUsd: q(0.9), mesures: couts.length }
 }
 
-/** La dépense réelle d'un plan : ses fils de lots, et le fil chef à part. */
+/**
+ * La dépense réelle d'un plan : ses fils de lots, et le fil chef à part. Un plan importé d'un autre
+ * poste y ajoute ce qui y a été dépensé avant l'export (`depenseAvantImport`).
+ */
 export function coutDuPlan(plan: PlanDeLots, depense: DepenseDuFil): CoutDuPlan {
   const fils = new Set(plan.lots.map((l) => l.fil).filter((f): f is string => Boolean(f)))
-  let lotsUsd = 0
+  let lotsUsd = plan.depenseAvantImport?.lotsUsd ?? 0
   for (const fil of fils) lotsUsd += depense(fil) ?? 0
-  const chefUsd = depense(plan.chef)
+  const ici = depense(plan.chef)
+  const avant = plan.depenseAvantImport?.chefUsd
+  const chefUsd = ici === undefined && avant === undefined ? undefined : (ici ?? 0) + (avant ?? 0)
   return { lotsUsd, ...(chefUsd !== undefined ? { chefUsd } : {}) }
 }
 

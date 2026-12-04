@@ -16,6 +16,7 @@ import { estCheminDeDossier, canonicalProjectPath } from '../../../shared/projec
 import { lireDossiersRetires } from './dossiers-du-chat'
 import { fusionnerDossiersImportes } from './chat-dossiers-import'
 import { usePlanDuChef } from './lots-mesures'
+import { texteDeLExport, texteDeLImport, texteIndisponible } from './export-de-fil'
 import { ongletDuFil } from './frise-des-lots'
 import { cleDuLancement, filsDuPanneau, useGuetBureauxDuFil } from './guet-bureaux-du-fil'
 import { lotsSousOnglets, activiteDesLots } from './lots-dans-la-liste'
@@ -243,6 +244,57 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     },
     [refreshConvs]
   )
+
+  /**
+   * Exporter le fil, et son plan de lots entier s'il en a un, pour un collègue ; importer le sien
+   * puis l'ouvrir. Même contrat que `marquerInactive` : un pont absent (preload d'avant redémarrage)
+   * se dit, et tout ce que le geste rend s'affiche dans l'avis de l'app.
+   */
+  const dire = useCallback(
+    (texte: string | undefined): void => {
+      if (texte) setAppNotice((current) => newestNotice(current, { text: texte }))
+    },
+    [setAppNotice]
+  )
+  const exporterFil = useCallback(
+    async (conversationId: string): Promise<void> => {
+      const exporter = window.api.filsExporter
+      if (!exporter) return dire(texteIndisponible('export'))
+      try {
+        dire(texteDeLExport(await exporter(conversationId)))
+      } catch (erreur) {
+        dire(
+          texteDeLExport({
+            ok: false,
+            raison: erreur instanceof Error ? erreur.message : String(erreur)
+          })
+        )
+      }
+    },
+    [dire]
+  )
+  const importerFil = useCallback(async (): Promise<void> => {
+    const importer = window.api.filsImporter
+    if (!importer) return dire(texteIndisponible('import'))
+    let resultat: Awaited<ReturnType<typeof importer>>
+    try {
+      resultat = await importer()
+    } catch (erreur) {
+      return dire(
+        texteDeLImport({
+          ok: false,
+          raison: erreur instanceof Error ? erreur.message : String(erreur)
+        })
+      )
+    }
+    dire(texteDeLImport(resultat))
+    if (!resultat.ok) return
+    await refreshConvs()
+    const cible = ((await window.api.conversations()) as Conv[]).find(
+      (c) => c.id === resultat.depart
+    )
+    if (cible) await loadConv(cible)
+  }, [dire, refreshConvs, loadConv])
 
   /**
    * Fil privé du village commun (D6) : le tanuki reste chez les collègues, sans titre.
@@ -990,6 +1042,8 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     filRendu,
     rendreLignesListe,
     lignesAffichables,
-    avisApp
+    avisApp,
+    exporterFil,
+    importerFil
   }
 }

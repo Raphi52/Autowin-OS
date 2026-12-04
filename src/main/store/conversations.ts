@@ -3132,6 +3132,49 @@ export class ConversationStore {
     return conversation
   }
 
+  /**
+   * IMPORTE des fils venus d'un AUTRE poste (paquet d'export, `conversations/paquet-de-fil.ts`).
+   * Chaque fil reçoit d'abord un id NEUF de ce store, puis `preparer` construit leur contenu avec la
+   * correspondance complète : un chef cite ses lots, et l'inverse.
+   *
+   * Tout ou rien : un seul fil que `estLisible` (le validateur du disque) refuse ferait écarter TOUT
+   * le fichier des conversations au démarrage suivant (`ecarterStoreIllisible`). L'import est alors
+   * défait, fils réservés compris, et l'erreur remonte.
+   */
+  importerFils(
+    sources: ReadonlyArray<Pick<Conversation, 'id' | 'title' | 'provider'>>,
+    preparer: (ids: ReadonlyMap<string, string>) => readonly Conversation[],
+    estLisible: (conversation: Conversation) => boolean
+  ): Conversation[] {
+    const ids = new Map<string, string>()
+    try {
+      for (const source of sources)
+        ids.set(source.id, this.create({ title: source.title, provider: source.provider }).id)
+      const reserves = new Set(ids.values())
+      const prets = preparer(ids).map((pret) => {
+        if (!reserves.has(pret.id)) throw new Error(`fil ${pret.id} non réservé par cet import`)
+        const { projectPath: brut, ...reste } = pret
+        const projectPath = estCheminDeDossier(brut) ? canonicalProjectPath(brut) : undefined
+        const fil: Conversation = { ...reste, ...(projectPath ? { projectPath } : {}) }
+        if (!estLisible(fil))
+          throw new Error(`le fil « ${fil.title} » serait illisible sur le disque : import annulé`)
+        return fil
+      })
+      return prets.map((fil) => {
+        const cible = this.conversations.get(fil.id)
+        if (!cible) throw new Error(`fil ${fil.id} disparu pendant l'import`)
+        Object.assign(cible, fil)
+        for (const message of cible.messages) this.indexerMessage(cible.id, message.content)
+        // Même raison que `importerTranscript` : des Mo écrits en différé, pas sur le fil principal.
+        this.changed(cible.id, 'checkpoint')
+        return cible
+      })
+    } catch (erreur) {
+      for (const id of ids.values()) this.remove(id)
+      throw erreur
+    }
+  }
+
   /** Tous les messageId du corpus, en UN balayage. Jetable : ne jamais le conserver entre appels. */
   private allMessageIds(): Set<string> {
     const ids = new Set<string>()

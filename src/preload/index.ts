@@ -40,6 +40,7 @@ import type {
 import type { ModelQuotaSnapshot } from '../shared/model-quotas'
 import type { ClaudeResetClaimResult, ClaudeResetsStatus } from '../shared/claude-resets'
 import type { RapportRetention } from '../shared/rapport-retention'
+import type { ResultatExportDeFil, ResultatImportDeFil } from '../shared/export-de-fil'
 import type { FicheDeDemande, FichesDesDemandes } from '../shared/fiche-de-demande'
 import {
   CANAL_AFFICHAGE_SESSION,
@@ -1124,6 +1125,13 @@ const api = {
    * numéro du lot, pour le seul geste « relancer » (lot 3). « tous » : tous
    * les plans en un appel, sans fil, pour ranger la liste des conversations.
    */
+  /**
+   * Exporter un fil avec son plan de lots entier dans un fichier à passer à un collègue, et
+   * importer celui qu'il a envoyé : le fil s'ouvre ici, plan interrompu, prêt à « Reprendre ».
+   */
+  filsExporter: (conversationId: string): Promise<ResultatExportDeFil> =>
+    ipcRenderer.invoke('os:fils:exporter', conversationId),
+  filsImporter: (): Promise<ResultatImportDeFil> => ipcRenderer.invoke('os:fils:importer'),
   plansDeLots: (
     geste: GestePlanDeLots | 'tous' | 'lancer-selection',
     conversationId?: string,
