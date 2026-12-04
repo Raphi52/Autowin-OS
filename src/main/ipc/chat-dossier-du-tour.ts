@@ -54,7 +54,11 @@ export interface DossierDuTourDuChat {
     messages: Message[],
     finDuTour: Promise<unknown>
   ) => Promise<void>
-  ouvrirLaCopieEnPleinTour: (conversationId: string, depot: string) => Promise<ReponseDeCopie>
+  ouvrirLaCopieEnPleinTour: (
+    conversationId: string,
+    depot: string,
+    salesAuDebut?: readonly string[]
+  ) => Promise<ReponseDeCopie>
 }
 
 /** Le dossier du tour de chat : ce que `creerLeTourDuChat` lit avant de lancer le tour. */
@@ -320,7 +324,9 @@ export function creerLeDossierDuTour(
    */
   const ouvrirLaCopieEnPleinTour = async (
     conversationId: string,
-    depot: string
+    depot: string,
+    /** Les fichiers déjà non commités au début du tour : ce qui a changé depuis est repris par la copie. */
+    salesAuDebut?: readonly string[]
   ): Promise<ReponseDeCopie> => {
     const annoncer = (ligne: string): void => {
       os.conversations.append(conversationId, {
@@ -334,7 +340,8 @@ export function creerLeDossierDuTour(
     const copie = await ouvrirLaCopieDuFilPourLeTour({
       dossierDeDonnees: ensureAutowinAppData(appDataRoot),
       depot,
-      conversationId
+      conversationId,
+      salesAuDebut
     })
     if (!copie.ok) {
       annoncer(
@@ -344,7 +351,13 @@ export function creerLeDossierDuTour(
     }
     if (copie.dependances.fait === 'echec') annoncer(`⚠️ ${messageLiaison(copie.dependances)}`)
     os.conversations.passerDansLaCopie(conversationId, { chemin: copie.chemin, depot })
-    annoncer(annonceDeCopieOuverteALaPremiereEcriture(depot, copie.chemin))
+    annoncer(
+      annonceDeCopieOuverteALaPremiereEcriture(
+        depot,
+        copie.chemin,
+        copie.deja ? undefined : copie.repris
+      )
+    )
     broadcast({ type: 'refresh', scope: 'conversations' })
     return { ok: true, chemin: copie.chemin }
   }

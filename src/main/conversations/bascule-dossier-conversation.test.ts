@@ -7,6 +7,7 @@ import { refDeBaseDuFil } from '../git/photo-du-code'
 import { defaultGitRunner } from '../runs/run-autoclose'
 import { ConversationStore } from '../store/conversations'
 import {
+  annonceDeCopieOuverteALaPremiereEcriture,
   avertissementDossierConversation,
   diagnostiqueDossierConversation,
   dossierDeLectureDuFil,
@@ -713,5 +714,27 @@ describe('ouvrirLaCopieDuFilPourLeTour — les cas que l’ouverture garde', () 
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('annonce de la copie ouverte en plein tour — le travail déjà écrit dans le dossier partagé est nommé', () => {
+  const depot = resolve('/depots/Projet')
+  const chemin = resolve('/donnees/copies-de-taches/conv-1')
+
+  it('sans fichier repris, l’annonce reste celle d’avant', () => {
+    expect(annonceDeCopieOuverteALaPremiereEcriture(depot, chemin)).toBe(
+      `📂 Ce fil vient d'ouvrir sa propre copie de Projet (${chemin}), juste avant sa première modification du code : ses changements entrent dans Projet à la fin de chaque tour.`
+    )
+    expect(annonceDeCopieOuverteALaPremiereEcriture(depot, chemin, [])).not.toContain('reprend')
+  })
+
+  it('nomme le fichier repris, ou les premiers puis le total', () => {
+    expect(annonceDeCopieOuverteALaPremiereEcriture(depot, chemin, ['a.cs'])).toContain(
+      'Ce tour avait déjà modifié le fichier a.cs directement dans Projet : la copie le reprend, et il entrera avec le reste de son travail.'
+    )
+    const sept = ['1.cs', '2.cs', '3.cs', '4.cs', '5.cs', '6.cs', '7.cs']
+    expect(annonceDeCopieOuverteALaPremiereEcriture(depot, chemin, sept)).toContain(
+      'les 7 fichiers 1.cs, 2.cs, 3.cs, 4.cs, 5.cs et 2 autre(s) directement dans Projet : la copie les reprend, et ils entreront'
+    )
   })
 })

@@ -258,6 +258,8 @@ export async function ouvrirLaCopieDuFilPourLeTour(entree: {
   /** Le lanceur git de la primitive ; les tests y mettent une panne ou une lenteur. */
   // sans lanceur injectable, un test ne peut pas simuler une panne de base ni une photo lente.
   runGit?: GitRunner
+  /** Ouverture en plein tour : les fichiers déjà non commités au début du tour (`ouvrirLaCopieDeTache`). */
+  salesAuDebut?: readonly string[]
 }): Promise<OuvertureDeCopie> {
   const copieDAvant = join(
     entree.dossierDeDonnees,
@@ -275,7 +277,8 @@ export async function ouvrirLaCopieDuFilPourLeTour(entree: {
     depot: entree.depot,
     tache: entree.conversationId,
     sansDistant: true,
-    runGit: entree.runGit
+    runGit: entree.runGit,
+    ...(entree.salesAuDebut ? { salesAuDebut: entree.salesAuDebut } : {})
   }).catch((erreur: unknown): OuvertureDeCopie => ({
     ok: false,
     motif: 'echec',
@@ -308,9 +311,32 @@ function annonceDuRefusDOuverture(
 
 export type IssueDuPassage = 'rien' | 'ouverte' | 'reprise' | 'revenu' | 'refusee' | 'a-la-demande'
 
-/** L'annonce d'une copie ouverte en plein tour, juste avant la première écriture dans le code. */
-export function annonceDeCopieOuverteALaPremiereEcriture(depot: string, chemin: string): string {
-  return `📂 Ce fil vient d'ouvrir sa propre copie de ${basename(depot)} (${chemin}), juste avant sa première modification du code : ses changements entrent dans ${basename(depot)} à la fin de chaque tour.`
+/** Au-delà, l'annonce donne le total : la liste entière noierait la ligne. */
+const FICHIERS_REPRIS_NOMMES = 5
+
+/**
+ * L'annonce d'une copie ouverte en plein tour, juste avant la première écriture dans le code. `repris` : les fichiers
+ * que le tour avait déjà écrits dans le dossier partagé, que la copie a repris ; ils sont nommés, pour que leur
+ * entrée dans la branche ne soit jamais une surprise.
+ */
+export function annonceDeCopieOuverteALaPremiereEcriture(
+  depot: string,
+  chemin: string,
+  repris: readonly string[] = []
+): string {
+  const projet = basename(depot)
+  const ouverture = `📂 Ce fil vient d'ouvrir sa propre copie de ${projet} (${chemin}), juste avant sa première modification du code : ses changements entrent dans ${projet} à la fin de chaque tour.`
+  if (repris.length === 0) return ouverture
+  const nommes = repris.slice(0, FICHIERS_REPRIS_NOMMES).join(', ')
+  const reste =
+    repris.length > FICHIERS_REPRIS_NOMMES
+      ? ` et ${repris.length - FICHIERS_REPRIS_NOMMES} autre(s)`
+      : ''
+  const suite =
+    repris.length > 1
+      ? `les ${repris.length} fichiers ${nommes}${reste} directement dans ${projet} : la copie les reprend, et ils entreront`
+      : `le fichier ${nommes} directement dans ${projet} : la copie le reprend, et il entrera`
+  return `${ouverture} Ce tour avait déjà modifié ${suite} avec le reste de son travail.`
 }
 
 /**

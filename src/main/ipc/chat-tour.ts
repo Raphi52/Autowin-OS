@@ -217,12 +217,26 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
        * passe alors sur la copie, neuve : c'est elle que la porte publiera à la fin du tour.
        */
       const depotDuPassage = dossierDuTour(conversationId)
+      /*
+       * Ce qui était déjà non commité dans le dossier partagé au départ du tour. Ce qui change ensuite, avant
+       * l'ouverture, est le travail du tour (un script que le contrôle ne voit pas d'avance) : la copie le reprend.
+       * Sans état lisible (pas de dépôt, git trop lent), rien n'est repris, jamais le travail d'un autre.
+       */
+      const etatAuDebut =
+        passage === 'a-la-demande'
+          ? (debutPublication ?? (await photographierDebutDeTour(depotDuPassage)))
+          : undefined
+      const salesAuDebut = etatAuDebut?.repo ? etatAuDebut.dirty : undefined
       const retirerCopieALaDemande =
         passage === 'a-la-demande'
           ? inscrireCopieALaDemande(conversationId, {
               depot: depotDuPassage,
               ouvrir: async () => {
-                const ouverte = await ouvrirLaCopieEnPleinTour(conversationId, depotDuPassage)
+                const ouverte = await ouvrirLaCopieEnPleinTour(
+                  conversationId,
+                  depotDuPassage,
+                  salesAuDebut
+                )
                 if (ouverte.ok && debutPublication)
                   debutPublication = await photographierDebutDeTour(ouverte.chemin)
                 return ouverte

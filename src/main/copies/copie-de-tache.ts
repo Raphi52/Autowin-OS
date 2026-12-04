@@ -5,7 +5,8 @@
  *    (`copies-de-taches\<tâche>`), avec sa base posée.
  *  - `entrerLeTravailDeLaCopie` : ce que la copie a changé depuis sa base entre dans la branche par une
  *    fusion à trois voies. Refus, copie gardée, si un fichier visé est modifié et non commité dans le
- *    dossier partagé, si la fusion a un conflit, ou si le contrôle des noms d'entreprise refuse ce qui
+ *    dossier partagé (sauf s'il porte déjà ce qui entre, ou le brouillon intact que le tour y avait laissé avant
+ *    sa copie), si la fusion a un conflit, ou si le contrôle des noms d'entreprise refuse ce qui
  *    entrerait. Ces refus arrivent avant que la branche avance : rien n'est alors écrit. Seule une base qui ne
  *    suit pas l'avance laisse le travail dans la branche, et le refus le dit.
  *  - `retirerLaCopieDeTache` : la copie part seulement si elle ne porte aucun écart et qu'aucune tâche ne
@@ -23,13 +24,16 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   unlinkSync,
   writeFileSync
 } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { raisonDeLErreur as message } from '../../shared/raison-de-l-erreur'
 import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
@@ -40,7 +44,8 @@ import {
   lireLaBaseDuFil,
   ouvrirCopieDeLaPhoto,
   photographierLeCode,
-  refDeBaseDuFil
+  refDeBaseDuFil,
+  type PhotoDuCode
 } from '../git/photo-du-code'
 import { controleDeSeparation, type ResultatDeSeparation } from '../git/controle-de-separation'
 import { arbreDeLaCopie } from '../orchestration/garder-un-essai'
@@ -149,7 +154,15 @@ export type MotifDeRefusCopie =
  * laissé s'il est là. Une copie qu'on ouvre se lie au dépôt, et le dit.
  */
 export type OuvertureDeCopie =
-  | { ok: true; chemin: string; base: string; deja: false; dependances: LiaisonDependances }
+  | {
+      ok: true
+      chemin: string
+      base: string
+      deja: false
+      dependances: LiaisonDependances
+      /** Les fichiers que le tour avait déjà écrits dans le dossier partagé, repris comme travail de la copie. */
+      repris?: string[]
+    }
   | { ok: true; chemin: string; base: string; deja: true; dependances: LiaisonDependances }
   | { ok: false; motif: MotifDeRefusCopie; raison: string }
 
@@ -185,10 +198,11 @@ export interface BilanDeReprise {
  * Une création coupée (fiche `en-creation__<tâche>` encore là) se défait avant : elle n'a jamais été rendue.
  * Un dossier qui occupe la place sans être la copie de cette tâche n'est jamais écrit par-dessus : il peut porter
  * du travail. La photo prend le dépôt tel quel, travail non commité des autres compris ; la base n'avance donc que
- * sur ce que la copie a changé depuis.
+ * sur ce que la copie a changé depuis. Ouverte en plein tour (`salesAuDebut`), la base laisse de côté ce que le tour
+ * a déjà écrit dans le dossier partagé : la copie le reprend, et il entre avec elle (`departSansLeTravailDuTour`).
  */
 export function ouvrirLaCopieDeTache(
-  entree: EntreeDeCopie & { quand?: number }
+  entree: EntreeDeCopie & OuvertureEnPleinTour
 ): Promise<OuvertureDeCopie> {
   return enFile(entree.dossierDeDonnees, () =>
     ouvrirSansFile(entree).catch((erreur: unknown) => echecDeGit(erreur))
@@ -196,7 +210,7 @@ export function ouvrirLaCopieDeTache(
 }
 
 async function ouvrirSansFile(
-  entree: EntreeDeCopie & { quand?: number }
+  entree: EntreeDeCopie & OuvertureEnPleinTour
 ): Promise<OuvertureDeCopie> {
   const copie = emplacementDeLaCopie(entree.dossierDeDonnees, entree.tache)
   if (!copie)
@@ -278,6 +292,15 @@ async function ouvrirSansFile(
       'photo-impossible',
       'Impossible de photographier le dépôt : il n’est pas un dépôt git, ou la photo n’a pas pu être prise à temps. Aucune copie n’a été ouverte.'
     )
+  let depart: DepartDeLaCopie
+  try {
+    depart = await departSansLeTravailDuTour(entree, photo, git)
+  } catch (erreur) {
+    return refus(
+      'echec',
+      `Ce que le tour a déjà écrit dans le dossier partagé n’a pas pu être repris : ${message(erreur)}. Aucune copie n’a été ouverte.`
+    )
+  }
   // La base d'abord, à la photo ; la copie en sort ensuite, à cette même photo. Une base déjà là (copie
   // précédente retirée) avance jusqu'ici : sinon le prochain passage republierait ce que la copie précédente a
   // déjà fait entrer. Une pose de base interrompue ne laisse jamais de copie sans base.
@@ -290,7 +313,7 @@ async function ouvrirSansFile(
     dossier: entree.depot,
     conversationId: entree.tache,
     depuis: lue,
-    vers: photo.sha,
+    vers: depart.base,
     runGit: git
   })
   if (!posee.ok)
@@ -330,7 +353,145 @@ async function ouvrirSansFile(
   // Sans ce lien, la copie ne peut lancer aucun test. Un lien raté n'annule pas la copie : il est rendu pour que
   // l'appelant le dise.
   const dependances = lierLesDependances(entree.depot, copie)
-  return { ok: true, chemin: copie, base: posee.sha, deja: false, dependances }
+  return {
+    ok: true,
+    chemin: copie,
+    base: posee.sha,
+    deja: false,
+    dependances,
+    ...(depart.repris.length ? { repris: depart.repris } : {})
+  }
+}
+
+/** Ce que l'ouverture sait du début du tour qui la demande. */
+interface OuvertureEnPleinTour {
+  quand?: number
+  /**
+   * Les chemins (relatifs au dépôt) déjà modifiés ou non suivis dans le dossier partagé au DÉBUT du tour, quand la
+   * copie s'ouvre en plein tour. Ce qui a changé depuis est le travail du tour, écrit avant que sa copie existe (un
+   * script lancé du terminal, que le contrôle ne voit pas d'avance) : la copie le reprend. Absent : la copie
+   * s'ouvre avant toute écriture du tour, rien n'est repris.
+   */
+  salesAuDebut?: readonly string[]
+}
+
+interface DepartDeLaCopie {
+  /** Le commit où poser la base. */
+  base: string
+  repris: string[]
+}
+
+/** Un fichier qui diffère entre deux arbres : son blob de chaque côté, `null` du côté où il est absent. */
+interface Changement {
+  chemin: string
+  modeAvant: string
+  avant: string | null
+  apres: string | null
+}
+
+/** Lit `diff-tree -r -z` : `:mode mode blob blob état`, puis le chemin, chacun suivi d'un NUL. */
+function changementsDeDiffTree(sortie: string): Changement[] {
+  const morceaux = sortie.split('\0')
+  const changements: Changement[] = []
+  for (let i = 0; i + 1 < morceaux.length; i += 2) {
+    const [modeAvant, modeApres, avant, apres] = morceaux[i].replace(/^:/u, '').split(' ')
+    const chemin = morceaux[i + 1]
+    if (!chemin || !modeAvant || !modeApres || !avant || !apres) continue
+    changements.push({
+      chemin,
+      modeAvant,
+      avant: /^0+$/u.test(modeAvant) ? null : avant,
+      apres: /^0+$/u.test(modeApres) ? null : apres
+    })
+  }
+  return changements
+}
+
+/**
+ * La ligne du message de la base qui note, par chemin, le blob du brouillon que le tour a laissé dans le dossier
+ * partagé (`null` : il l'y avait supprimé).
+ */
+const CLE_DES_BROUILLONS = 'Brouillons-du-dossier-partage:'
+
+/** Assez peu de chemins par appel pour rester sous la limite d'une ligne de commande Windows. */
+function parPaquets<T>(elements: readonly T[], taille = 100): T[][] {
+  const paquets: T[][] = []
+  for (let i = 0; i < elements.length; i += taille) paquets.push(elements.slice(i, i + taille))
+  return paquets
+}
+
+/**
+ * LE POINT DE DÉPART D'UNE COPIE OUVERTE EN PLEIN TOUR. La photo prend le dossier partagé tel quel : ce que le tour y
+ * avait écrit avant sa copie entrait dans la base, donc jamais dans la branche, et restait non commité sans que rien
+ * le dise, pendant que le reste du travail entrait. La base reçoit donc la photo SANS ces fichiers — leur version du dernier commit —,
+ * et la copie les garde : ils deviennent son travail. Seuls comptent les fichiers non commités dans la photo qui ne
+ * l'étaient pas au début du tour : le travail non commité d'un autre, déjà là, reste hors du passage.
+ * Le message de la base note le blob de chaque brouillon laissé dans le dossier partagé : l'entrée le remplace s'il
+ * n'a pas bougé depuis (`brouillonsDuTourARemplacer`).
+ */
+async function departSansLeTravailDuTour(
+  entree: { depot: string; tache: string; salesAuDebut?: readonly string[] },
+  photo: PhotoDuCode,
+  git: GitRunner
+): Promise<DepartDeLaCopie> {
+  const sansReprise: DepartDeLaCopie = { base: photo.sha, repris: [] }
+  if (!entree.salesAuDebut || !photo.tete || photo.tete === photo.sha) return sansReprise
+  const dejaSales = new Set(entree.salesAuDebut.map((chemin) => chemin.replaceAll('\\', '/')))
+  const repris = changementsDeDiffTree(
+    await git(['diff-tree', '-r', '-z', '--no-renames', photo.tete, photo.sha], entree.depot)
+  ).filter((changement) => !dejaSales.has(changement.chemin))
+  if (repris.length === 0) return sansReprise
+
+  const temporaire = mkdtempSync(join(tmpdir(), 'autowin-base-'))
+  try {
+    const env = { ...AUTEUR, GIT_INDEX_FILE: join(temporaire, 'index') }
+    await git(['read-tree', photo.sha], entree.depot, { env })
+    for (const paquet of parPaquets(repris.filter((c) => c.avant !== null)))
+      await git(
+        [
+          'update-index',
+          '--add',
+          ...paquet.flatMap((c) => ['--cacheinfo', `${c.modeAvant},${c.avant},${c.chemin}`])
+        ],
+        entree.depot,
+        { env }
+      )
+    for (const paquet of parPaquets(repris.filter((c) => c.avant === null)))
+      await git(
+        ['update-index', '--force-remove', '--', ...paquet.map((c) => c.chemin)],
+        entree.depot,
+        { env }
+      )
+    const arbre = (await git(['write-tree'], entree.depot, { env })).trim()
+    const brouillons = Object.fromEntries(repris.map((c) => [c.chemin, c.apres]))
+    // Le message passe par un fichier : la note des brouillons grandit avec leur nombre, et en argument elle
+    // dépasse la limite de la ligne de commande Windows dès quelques centaines de fichiers (ENAMETOOLONG).
+    const fichierDuMessage = join(temporaire, 'message')
+    writeFileSync(
+      fichierDuMessage,
+      `Base de ${entree.tache} : son travail écrit dans le dossier partagé avant sa copie en est retiré, pour entrer avec elle\n\n${CLE_DES_BROUILLONS} ${JSON.stringify(brouillons)}\n`,
+      'utf8'
+    )
+    const base = (
+      await git(
+        [
+          '-c',
+          'commit.gpgsign=false',
+          'commit-tree',
+          arbre,
+          '-p',
+          photo.tete,
+          '-F',
+          fichierDuMessage
+        ],
+        entree.depot,
+        { env: AUTEUR }
+      )
+    ).trim()
+    return { base, repris: repris.map((changement) => changement.chemin) }
+  } finally {
+    rmSync(temporaire, { recursive: true, force: true })
+  }
 }
 
 /**
@@ -469,16 +630,30 @@ async function entrerSansFile(
   const dejaIdentiques = salesVises.length
     ? await fichiersDejaIdentiques(salesVises, teteDuDepot, arbreFusionne, entree.depot, git)
     : []
-  const bloquants = salesVises.filter((chemin) => !dejaIdentiques.includes(chemin))
+  const pasIdentiques = salesVises.filter((chemin) => !dejaIdentiques.includes(chemin))
+  // Le brouillon que le tour du fil avait laissé là avant sa copie, intact depuis, cède la place à ce qui entre.
+  const brouillons = pasIdentiques.length
+    ? await brouillonsDuTourARemplacer(
+        pasIdentiques,
+        base,
+        teteDuDepot,
+        arbreFusionne,
+        entree.depot,
+        git
+      )
+    : []
+  const bloquants = pasIdentiques.filter((chemin) => !brouillons.includes(chemin))
   if (bloquants.length > 0)
     return refus(
       'modifie-non-commite',
       `Modifié et non commité dans le dossier partagé : ${liste(bloquants)}. Rien n’y a été écrit ; la copie reste.`,
       bloquants
     )
-  // `status` ne montre pas les fichiers ignorés par git : ceux que la fusion écrirait sont vérifiés à part.
+  // `status` ne montre pas les fichiers ignorés par git : ceux que la fusion écrirait sont vérifiés à part. Un chemin
+  // que `status` a listé n'est pas ignoré, et il vient d'être jugé : un fichier neuf identique ou un brouillon du tour
+  // passait sinon pour un fichier ignoré, et l'entrée le refusait.
   const ignores = await fichiersIgnoresQueLaFusionEcraserait(
-    ecart.fichiers,
+    ecart.fichiers.filter((chemin) => !sales.has(chemin)),
     teteDuDepot,
     entree.depot,
     git
@@ -537,14 +712,22 @@ async function entrerSansFile(
     ).trim()
     // Sans cet index, git refuse l'avance (« local changes would be overwritten ») alors que rien ne changerait.
     if (dejaIdentiques.length > 0) await git(['add', '--', ...dejaIdentiques], entree.depot)
+    // Le brouillon reçoit la version qui entre (fichier et index) : l'avance le trouve alors déjà à jour.
+    for (const paquet of parPaquets(brouillons))
+      await git(['checkout', commit, '--', ...paquet], entree.depot, {
+        env: { GIT_LITERAL_PATHSPECS: '1' }
+      })
     await git(
       ['-c', 'merge.autoStash=false', 'merge', '--ff-only', '--no-overwrite-ignore', '-q', commit],
       entree.depot
     )
   } catch (erreur) {
+    const brouillonsTouches = brouillons.length
+      ? ` Le brouillon que ce fil avait laissé dans le dossier partagé porte peut-être déjà la version de sa copie : ${liste(brouillons)}.`
+      : ''
     return refus(
       'echec',
-      `La branche n’a pas avancé : ${message(erreur)}. Rien n’est entré ; la copie reste.`,
+      `La branche n’a pas avancé : ${message(erreur)}. Rien n’est entré ; la copie reste.${brouillonsTouches}`,
       ecart.fichiers
     )
   }
@@ -804,7 +987,7 @@ function fichiersNonCommites(sortie: string): Set<string> {
  * Parmi les fichiers visés non commités du dossier partagé, ceux qui portent DÉJÀ, octet pour octet, ce que la fusion
  * y mettrait : leur contenu sur le disque (lu avec les filtres de git, comme `add`) est celui de l'arbre fusionné, et
  * leur index n'a rien posé d'autre (tête ou arbre fusionné). Entrer ne les réécrit pas et n'y perd rien.
- * Cause mesurée (conv-2032, 19/11/2026) : un geste du fil fait dans le dossier partagé avant l'ouverture de sa copie,
+ * Cause mesurée (19/11/2026) : un geste du fil fait dans le dossier partagé avant l'ouverture de sa copie,
  * refait ensuite dans la copie, était refusé à chaque tour, et la passe horaire attendait un commit que personne ne
  * ferait. Un fichier supprimé d'un côté, absent ou illisible n'est jamais tenu pour identique : il reste refusé.
  */
@@ -832,6 +1015,63 @@ async function fichiersDejaIdentiques(
     if (indexe === cible || indexe === deLaTete) identiques.push(chemin)
   }
   return identiques
+}
+
+/** Les brouillons notés dans le message de la base (`CLE_DES_BROUILLONS`) ; aucun si la base n'en porte pas. */
+function brouillonsNotes(commitDeLaBase: string): Map<string, string | null> {
+  const ligne = commitDeLaBase.split(/\r?\n/u).find((texte) => texte.startsWith(CLE_DES_BROUILLONS))
+  const notes = new Map<string, string | null>()
+  if (!ligne) return notes
+  try {
+    const lus: unknown = JSON.parse(ligne.slice(CLE_DES_BROUILLONS.length))
+    if (!lus || typeof lus !== 'object') return notes
+    for (const [chemin, blob] of Object.entries(lus))
+      if (blob === null || (typeof blob === 'string' && /^[0-9a-f]{40,64}$/u.test(blob)))
+        notes.set(chemin, blob)
+  } catch {
+    // Une note illisible ne remplace rien : le fichier reste refusé, et nommé.
+  }
+  return notes
+}
+
+/**
+ * Parmi les fichiers visés non commités du dossier partagé, ceux qui portent ENCORE, octet pour octet, le brouillon
+ * que le tour du fil y avait écrit avant l'ouverture de sa copie (noté dans le message de sa base). La copie a repris
+ * ce brouillon puis l'a changé : rien n'y est perdu quand l'entrée y écrit la version qui entre. Sans ce remplacement,
+ * l'entrée refusait, et personne ne commiterait jamais ce brouillon. Un fichier changé depuis par qui que ce soit, un
+ * index qui a posé autre chose, ou une fusion qui le supprime : il reste refusé, et nommé.
+ */
+async function brouillonsDuTourARemplacer(
+  chemins: readonly string[],
+  base: string,
+  tete: string,
+  arbreFusionne: string,
+  depot: string,
+  git: GitRunner
+): Promise<string[]> {
+  const notes = brouillonsNotes(await git(['cat-file', 'commit', base], depot))
+  if (notes.size === 0) return []
+  const blob = async (args: string[]): Promise<string | undefined> => {
+    try {
+      return (await git(args, depot)).trim() || undefined
+    } catch {
+      return undefined
+    }
+  }
+  const aRemplacer: string[] = []
+  for (const chemin of chemins) {
+    if (!notes.has(chemin)) continue
+    const note = notes.get(chemin)
+    const surLeDisque = join(depot, chemin)
+    if (estUnLien(surLeDisque)) continue
+    if (!(await blob(['rev-parse', '--verify', '-q', `${arbreFusionne}:${chemin}`]))) continue
+    if (note === null ? existsSync(surLeDisque) : !existsSync(surLeDisque)) continue
+    if (note && (await blob(['hash-object', '--', chemin])) !== note) continue
+    const indexe = await blob(['rev-parse', '--verify', '-q', `:${chemin}`])
+    const deLaTete = await blob(['rev-parse', '--verify', '-q', `${tete}:${chemin}`])
+    if (indexe === deLaTete) aRemplacer.push(chemin)
+  }
+  return aRemplacer
 }
 
 /**

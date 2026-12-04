@@ -20,7 +20,8 @@
  *
  * Limite connue : un script lancé du terminal (`node scripts/x.mjs`, `powershell -File x.ps1`) qui
  * écrit lui-même dans le code n'est pas vu d'avance. Ce qu'il écrit atterrit dans le dossier
- * partagé, comme avant les copies.
+ * partagé ; la copie, quand elle s'ouvre ensuite, le reprend comme travail du tour, et l'annonce le
+ * nomme (`salesAuDebut`, `copies/copie-de-tache.ts`).
  */
 
 import { decouperHeredocs } from './heredocs'
@@ -310,7 +311,10 @@ export function cibleDEcritureDansLeDepot(
     const creeIci = (dossier: string): boolean =>
       crees.some((c) => {
         const r = p.relative(dossier, c)
-        return r === '' || !(r === '..' || r.startsWith('..\\') || r.startsWith('../') || p.isAbsolute(r))
+        return (
+          r === '' ||
+          !(r === '..' || r.startsWith('..\\') || r.startsWith('../') || p.isAbsolute(r))
+        )
       })
     const ECRIT_TOUT = new Set([
       'rm',
@@ -460,7 +464,7 @@ export function cibleDEcritureDansLeDepot(
         // l'ancien dossier ferait passer un `mkdir x` lancé ailleurs pour une écriture dans le code.
         const vers = versChemin(remplacer(sansOptions[0] ?? '', cwd, variables), cwd)
         // UN `cd` VERS UN DOSSIER ABSENT ÉCHOUE : ce qui suit un `;` tourne là où l'on était. Mesuré
-        // le 2026-11-20 (conv-2041) : `cd <copie disparue> && … ; git checkout --detach 3ed38f4` a
+        // le 2026-11-20 : `cd <copie disparue> && … ; git checkout --detach 3ed38f4` a
         // sorti le dossier partagé de main, le contrôle croyant le checkout dans la copie. Un dossier
         // créé plus tôt dans la même commande (`mkdir -p x && cd x`) compte comme présent.
         if (vers !== undefined && io.existe && !io.existe(vers) && !creeIci(vers)) continue

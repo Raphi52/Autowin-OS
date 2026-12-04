@@ -760,7 +760,7 @@ describe('entrer — le travail de la copie entre dans la branche, sans toucher 
     expect(readFileSync(join(copie, 'a.txt'), 'utf8')).toBe('un\nCOPIE\ntrois\n')
   })
 
-  // conv-2032 (19/11/2026) : le dossier partagé portait, non commité, EXACTEMENT ce que la copie apportait (un geste du
+  // Vécu le 19/11/2026 : le dossier partagé portait, non commité, EXACTEMENT ce que la copie apportait (un geste du
   // fil fait avant l'ouverture de sa copie, refait ensuite dans la copie). Refusé à chaque tour, et la passe horaire
   // ne pouvait jamais le débloquer : personne d'autre ne commiterait ce fichier.
   it('un fichier non commité du dossier partagé déjà identique à ce que la copie apporte entre, sans être réécrit', async () => {
@@ -997,6 +997,128 @@ describe('entrer — le travail de la copie entre dans la branche, sans toucher 
     if (!resultat.ok || resultat.etat !== 'entree') throw new Error('entrée attendue')
     expect(resultat.avertissement).toContain('mal formé')
     expect(readFileSync(join(t.depot, 'a.txt'), 'utf8')).toBe('un\nDEUX\ntrois\n')
+  })
+})
+
+/*
+ * La copie s'ouvre à la PREMIÈRE écriture VUE par le contrôle : un script lancé du terminal a pu écrire avant dans le
+ * dossier partagé. La photo d'ouverture prenait ce travail pour le point de départ du fil : il n'entrait jamais dans
+ * la branche, et restait non commité sans que rien le dise.
+ */
+describe('ouvrir en plein tour — ce que le fil a écrit dans le dossier partagé avant sa copie entre avec elle', () => {
+  async function ouvrirEnPleinTour(
+    t: Temoin,
+    salesAuDebut: readonly string[]
+  ): Promise<{ chemin: string; repris: readonly string[] }> {
+    const resultat = await ouvrirLaCopieDeTache({
+      dossierDeDonnees: t.donnees,
+      depot: t.depot,
+      tache: TACHE,
+      sansDistant: true,
+      salesAuDebut
+    })
+    if (!resultat.ok) throw new Error(`ouverture refusée : ${resultat.raison}`)
+    return { chemin: resultat.chemin, repris: resultat.deja ? [] : (resultat.repris ?? []) }
+  }
+
+  it('un fichier modifié et un fichier créé depuis le début du tour sont repris, puis entrent dans la branche', async () => {
+    const t = await temoin()
+    writeFileSync(join(t.depot, 'a.txt'), 'un\nPAR UN SCRIPT\ntrois\n')
+    writeFileSync(join(t.depot, 'nouveau.txt'), 'créé avant la copie\n')
+
+    const { repris } = await ouvrirEnPleinTour(t, [])
+    expect(repris).toEqual(['a.txt', 'nouveau.txt'])
+
+    const resultat = await entrer(t)
+    expect(resultat).toMatchObject({ ok: true, etat: 'entree' })
+    expect(resultat.ok && resultat.etat === 'entree' ? [...resultat.fichiers].sort() : []).toEqual([
+      'a.txt',
+      'nouveau.txt'
+    ])
+    expect(await git(t.depot, 'show', 'HEAD:a.txt')).toBe('un\nPAR UN SCRIPT\ntrois\n')
+    expect(await git(t.depot, 'show', 'HEAD:nouveau.txt')).toBe('créé avant la copie\n')
+    expect(await git(t.depot, 'status', '--porcelain')).toBe('')
+  })
+
+  it('un fichier déjà modifié au début du tour (le travail d’un autre) n’est pas repris, et reste hors du commit', async () => {
+    const t = await temoin()
+    writeFileSync(join(t.depot, 'b.txt'), 'b\nAUTRE FIL\n')
+    writeFileSync(join(t.depot, 'a.txt'), 'un\nPAR UN SCRIPT\ntrois\n')
+
+    const { repris } = await ouvrirEnPleinTour(t, ['b.txt'])
+    expect(repris).toEqual(['a.txt'])
+
+    expect(await entrer(t)).toMatchObject({ ok: true, etat: 'entree', fichiers: ['a.txt'] })
+    expect(await git(t.depot, 'show', 'HEAD:b.txt')).toBe('b\n')
+    expect(readFileSync(join(t.depot, 'b.txt'), 'utf8')).toBe('b\nAUTRE FIL\n')
+    expect((await git(t.depot, 'status', '--porcelain')).trim()).toBe('M b.txt')
+  })
+
+  it('le brouillon laissé dans le dossier partagé est remplacé par la version que la copie a reprise et changée', async () => {
+    const t = await temoin()
+    writeFileSync(join(t.depot, 'a.txt'), 'un\nBROUILLON\ntrois\n')
+    const { chemin: copie } = await ouvrirEnPleinTour(t, [])
+    writeFileSync(join(copie, 'a.txt'), 'un\nFINAL\ntrois\n')
+
+    expect(await entrer(t)).toMatchObject({ ok: true, etat: 'entree', fichiers: ['a.txt'] })
+    expect(await git(t.depot, 'show', 'HEAD:a.txt')).toBe('un\nFINAL\ntrois\n')
+    expect(readFileSync(join(t.depot, 'a.txt'), 'utf8')).toBe('un\nFINAL\ntrois\n')
+    expect(await git(t.depot, 'status', '--porcelain')).toBe('')
+  })
+
+  it('un fichier repris puis changé dans le dossier partagé après l’ouverture bloque l’entrée en le nommant, sans l’écraser', async () => {
+    const t = await temoin()
+    writeFileSync(join(t.depot, 'a.txt'), 'un\nBROUILLON\ntrois\n')
+    const { chemin: copie } = await ouvrirEnPleinTour(t, [])
+    writeFileSync(join(copie, 'a.txt'), 'un\nFINAL\ntrois\n')
+    writeFileSync(join(t.depot, 'a.txt'), 'un\nQUELQU’UN D’AUTRE\ntrois\n')
+    const teteAvant = await tete(t.depot)
+
+    const resultat = await entrer(t)
+    expect(resultat).toMatchObject({ ok: false, motif: 'modifie-non-commite', fichiers: ['a.txt'] })
+    expect(readFileSync(join(t.depot, 'a.txt'), 'utf8')).toBe('un\nQUELQU’UN D’AUTRE\ntrois\n')
+    expect(await tete(t.depot)).toBe(teteAvant)
+  })
+
+  it('450 fichiers écrits par un script avant la copie (dossier généré) : la copie s’ouvre, les reprend, et ils entrent', async () => {
+    // Au-delà de ~32 000 caractères, Windows refuse la ligne de commande (ENAMETOOLONG) : la liste des
+    // brouillons ne doit jamais passer en arguments, ni dans le message de la base ni à leur remplacement.
+    const t = await temoin()
+    const dossier = join(
+      'Pont',
+      'EcransGeneres',
+      'un-dossier-de-fichiers-generes-par-un-script-du-tour'
+    )
+    mkdirSync(join(t.depot, dossier), { recursive: true })
+    const chemins = Array.from(
+      { length: 450 },
+      (_, i) =>
+        `${dossier.replaceAll('\\', '/')}/Ecran-genere-numero-${String(i).padStart(4, '0')}.txt`
+    )
+    for (const chemin of chemins) writeFileSync(join(t.depot, chemin), `brouillon ${chemin}\n`)
+
+    const { chemin: copie, repris } = await ouvrirEnPleinTour(t, [])
+    expect(repris).toHaveLength(450)
+    for (const chemin of chemins) writeFileSync(join(copie, chemin), `final ${chemin}\n`)
+
+    expect(await entrer(t)).toMatchObject({ ok: true, etat: 'entree' })
+    expect(await git(t.depot, 'show', `HEAD:${chemins[449]}`)).toBe(`final ${chemins[449]}\n`)
+    expect(readFileSync(join(t.depot, chemins[0]), 'utf8')).toBe(`final ${chemins[0]}\n`)
+    expect(await git(t.depot, 'status', '--porcelain')).toBe('')
+  }, 120_000)
+
+  it('sans la liste du début du tour (ouverture au début d’un tour), rien n’est repris', async () => {
+    const t = await temoin()
+    writeFileSync(join(t.depot, 'a.txt'), 'un\nAUTRE FIL\ntrois\n')
+    const resultat = await ouvrirLaCopieDeTache({
+      dossierDeDonnees: t.donnees,
+      depot: t.depot,
+      tache: TACHE,
+      sansDistant: true
+    })
+    expect(resultat).toMatchObject({ ok: true, deja: false })
+    expect(resultat.ok && !resultat.deja ? (resultat.repris ?? []) : ['?']).toEqual([])
+    expect(await entrer(t)).toMatchObject({ ok: true, etat: 'rien-a-entrer' })
   })
 })
 
