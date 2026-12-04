@@ -5,7 +5,12 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import * as page from '../renderer/scene-3d/page-scene-3d.mjs'
-import { NOM_PAGE_INTERACTIVE, NOM_PAGE_REACT, NOM_PAGE_SCENE_3D } from './scene-3d'
+import {
+  NOM_PAGE_INTERACTIVE,
+  NOM_PAGE_REACT,
+  NOM_PAGE_REACT_3D,
+  NOM_PAGE_SCENE_3D
+} from './scene-3d'
 
 // `<script>` sans type seulement : ceux que le navigateur EXECUTE.
 const scriptsEnLigne = (html: string): string[] =>
@@ -16,7 +21,24 @@ describe('page des scenes 3D', () => {
     expect(page.NOM_PAGE_SCENE_3D).toBe(NOM_PAGE_SCENE_3D)
     expect(page.NOM_PAGE_INTERACTIVE).toBe(NOM_PAGE_INTERACTIVE)
     expect(page.NOM_PAGE_REACT).toBe(NOM_PAGE_REACT)
+    expect(page.NOM_PAGE_REACT_3D).toBe(NOM_PAGE_REACT_3D)
   })
+
+  // Le mode dynamique en 3D (2026-12-03) : React ET le moteur three.js, tous deux en TEXTE, sous
+  // la meme amorce et la meme politique ; la page React sans 3D reste legere.
+  it('construit la page React 3D avec React et le moteur en texte, meme amorce, meme politique', async () => {
+    const [avec, react3d] = await Promise.all([
+      page.construirePageScene3d(),
+      page.construirePageScene3d({ avecMoteur: true, avecReact: true })
+    ])
+    const politique = (html: string): string | undefined =>
+      /http-equiv="Content-Security-Policy" content="([^"]+)"/u.exec(html)?.[1]
+    expect(politique(react3d)).toBe(politique(avec))
+    expect(scriptsEnLigne(react3d)).toEqual(scriptsEnLigne(avec))
+    expect(react3d).toContain(`<script type="text/plain" id="${page.ID_REACT}">`)
+    expect(react3d).toContain(`<script type="text/plain" id="${page.ID_MOTEUR_3D}">`)
+    expect(react3d).toContain('WebGLRenderer')
+  }, 30_000)
 
   // La page React : meme amorce, meme politique ; React en TEXTE, jamais execute par le navigateur.
   it('construit la page React avec la meme amorce et la meme politique, React en texte', async () => {

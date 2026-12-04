@@ -177,7 +177,9 @@ export function pageReactAutonome({
     theme,
     titre,
     // La boîte à graphiques n'est posée que si le code s'en sert : le test lit le code dans le HTML.
-    ressources: { ...ressources, moteur: '' }
+    // Le moteur three.js, seulement si la page l'avait chargé (page React 3D, amorce.js) : posé dans
+    // l'en-tête, il précède le code React qui s'en sert.
+    ressources
   })
 }
 

@@ -8,14 +8,16 @@
  * complètes ; à la fin, la page entière, et son erreur s'il y en a une.
  *
  * Même cadre du début à la fin d'une écriture (le fil garde la clé du bloc) : la page se complète
- * sous les yeux de l'utilisateur au lieu de se recharger.
+ * sous les yeux de l'utilisateur au lieu de se recharger. Une exception (2026-12-03) : le code qui
+ * se met à nommer three.js passe dans `page-react-3d.html` (`pageReactPour`), une fois, et la page
+ * s'y réaffiche entière ; une page sans 3D ne télécharge jamais le moteur.
  *
  * MÉMOIRE : le stockage de la page (`localStorage`, où `autowin.useMemoire` écrit) est chargé avant
  * la page et gardé sous `cleStockage` — la clé du FIL, pas de la page : la page suivante du fil le
  * retrouve. Chaque changement remonte aussi au bloc (`surStockage`), qui le joint au message d'un clic.
  */
 import { useEffect, useRef, useState } from 'react'
-import { NOM_PAGE_REACT, TYPE_MESSAGE_SCENE_3D } from '../../../shared/scene-3d'
+import { TYPE_MESSAGE_SCENE_3D } from '../../../shared/scene-3d'
 import {
   HAUTEUR_INITIALE_PAGE,
   SANDBOX_PAGE_INTERACTIVE,
@@ -23,6 +25,7 @@ import {
   chargerStockageDeLaPage,
   lireMessagePage,
   lireThemePourPage,
+  pageReactPour,
   reponseALaPage,
   retenirStockageDeLaPage
 } from './page-interactive'
@@ -70,10 +73,15 @@ export function CadreReactGenere({
 }: ProprietesCadreReact): React.JSX.Element {
   const cadreRef = useRef<HTMLIFrameElement>(null)
   const hoteRef = useRef<HTMLDivElement>(null)
-  const [prete, setPrete] = useState(false)
+  // La page isolée qui sert ce code : avec three.js seulement s'il le nomme.
+  const pageIsolee = pageReactPour(code)
+  // La page lancée, par son nom : un changement de page relance le cadre, qui attend son « prêt ».
+  const [pageLancee, setPageLancee] = useState<string | null>(null)
+  const prete = pageLancee === pageIsolee
   const [hauteur, setHauteur] = useState(HAUTEUR_INITIALE_PAGE)
   // Lus par l’écouteur, abonné une seule fois : il doit voir le dernier état et les derniers rappels.
   const dernier = useRef({
+    pageIsolee,
     fin,
     surLien,
     surErreur,
@@ -83,8 +91,17 @@ export function CadreReactGenere({
     surEchap
   })
   useEffect(() => {
-    dernier.current = { fin, surLien, surErreur, cleStockage, surStockage, surRessources, surEchap }
-  }, [fin, surLien, surErreur, cleStockage, surStockage, surRessources, surEchap])
+    dernier.current = {
+      pageIsolee,
+      fin,
+      surLien,
+      surErreur,
+      cleStockage,
+      surStockage,
+      surRessources,
+      surEchap
+    }
+  }, [pageIsolee, fin, surLien, surErreur, cleStockage, surStockage, surRessources, surEchap])
 
   useEffect(() => {
     const lancer = (cadre: Window, stockage: Record<string, string>): void => {
@@ -104,7 +121,7 @@ export function CadreReactGenere({
         '*'
       )
       dernier.current.surStockage?.(stockage)
-      setPrete(true)
+      setPageLancee(dernier.current.pageIsolee)
     }
     const ecouter = (event: MessageEvent): void => {
       const cadre = cadreRef.current?.contentWindow
@@ -185,14 +202,16 @@ export function CadreReactGenere({
   return (
     <div ref={hoteRef} className="page-react-cadre" hidden={masque}>
       <iframe
+        // Un cadre neuf par page isolée : son « prêt » relance la page, puis le code repart.
+        key={pageIsolee}
         ref={cadreRef}
         className="bloc-html-interactif__cadre"
         title="Page générée"
         data-testid="page-react-cadre"
         style={agrandi ? undefined : { height: `${hauteur}px` }}
-        // La page isolée React, l'une des seules adresses que le filtre de navigation de la fenêtre
+        // Une page isolée React, l'une des seules adresses que le filtre de navigation de la fenêtre
         // accepte pour un cadre (isSceneFrameUrl).
-        src={NOM_PAGE_REACT}
+        src={pageIsolee}
         sandbox={SANDBOX_PAGE_INTERACTIVE}
         referrerPolicy="no-referrer"
         allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'; fullscreen 'none'; xr-spatial-tracking 'none'"

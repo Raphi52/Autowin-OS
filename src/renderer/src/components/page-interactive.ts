@@ -14,9 +14,12 @@
 
 import {
   NOM_PAGE_INTERACTIVE,
+  NOM_PAGE_REACT,
+  NOM_PAGE_REACT_3D,
   NOM_PAGE_SCENE_3D,
   TYPE_MESSAGE_SCENE_3D
 } from '../../../shared/scene-3d'
+import { codeReactVeutLeMoteur3d } from '../../scene-3d/moteur-3d-requis.mjs'
 import {
   ecrireStockageDurable,
   lireStockageDurableBorne,
@@ -38,6 +41,15 @@ export function pageUtiliseLeMoteur3d(html: string): boolean {
  */
 export function pageIsoleePour(html: string): string {
   return pageUtiliseLeMoteur3d(html) ? NOM_PAGE_SCENE_3D : NOM_PAGE_INTERACTIVE
+}
+
+/**
+ * La page isolee d'un code React du mode dynamique (2026-12-03) : `page-react-3d.html`, qui porte
+ * aussi three.js, seulement pour le code qui le nomme (moteur-3d-requis.mjs) ; sinon la page React
+ * legere, pour le meme gain qu'au-dessus.
+ */
+export function pageReactPour(code: string): string {
+  return codeReactVeutLeMoteur3d(code) ? NOM_PAGE_REACT_3D : NOM_PAGE_REACT
 }
 
 /**

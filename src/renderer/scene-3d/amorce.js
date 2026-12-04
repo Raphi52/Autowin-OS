@@ -564,14 +564,15 @@
     const racine = document.documentElement
     racine.setAttribute('data-mode', 'page')
     appliquerTheme(page.theme)
-    // Le moteur 3D seulement si la page le nomme ; sinon sa source est lachee tout de suite.
+    // Le moteur 3D seulement si la page le nomme ; sinon sa source est lachee tout de suite. Une
+    // page React le garde : son code n'arrive qu'apres (`afficherReact`).
     if (/\b(?:THREE|OrbitControls)\b/u.test(page.html)) {
       try {
         chargerMoteur()
       } catch (erreur) {
         afficherErreur(`Moteur 3D : ${decrireErreur(erreur)}`)
       }
-    } else {
+    } else if (!texteReact) {
       texteMoteur = ''
     }
     if (typeof page.style === 'string') {
@@ -677,6 +678,10 @@
       return
     }
     try {
+      // Mode dynamique en 3D (2026-12-03) : `page-react-3d.html` porte aussi three.js, et le fil
+      // ne l'ouvre que pour un code qui le nomme (`pageReactPour`) — le moteur est donc evalue
+      // avant le premier rendu, pour que `THREE` existe quand les sections le demandent.
+      chargerMoteur()
       if (!pageReact)
         pageReact = (0, eval)(`${texteReact}
 ;autowinPageReact

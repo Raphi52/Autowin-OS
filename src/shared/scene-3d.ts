@@ -44,3 +44,10 @@ export const NOM_PAGE_INTERACTIVE = 'page-interactive.html'
  * amorce, meme politique, meme filtre de navigation que les deux autres.
  */
 export const NOM_PAGE_REACT = 'page-react.html'
+
+/**
+ * La même page React AVEC le moteur three.js (2026-12-03 : « le mode dynamique fait aussi
+ * du three.js si besoin »). Le fil n'y envoie que le code qui nomme le moteur (`pageReactPour`,
+ * page-interactive.ts) : une page sans 3D garde la page légère, sans ~750 Ko de moteur par cadre.
+ */
+export const NOM_PAGE_REACT_3D = 'page-react-3d.html'

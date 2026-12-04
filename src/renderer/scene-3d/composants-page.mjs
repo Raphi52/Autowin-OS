@@ -1,7 +1,7 @@
 /*
  * COMPOSANTS TOUT FAITS DES PAGES REACT DU FIL — `autowin.Tableau`, `autowin.Onglets`,
- * `autowin.Chiffres` et le hook `autowin.useMemoire`, posés par react-page.js dans le `autowin` que
- * reçoit le code du modèle.
+ * `autowin.Chiffres`, `autowin.Scene3D` et le hook `autowin.useMemoire`, posés par react-page.js
+ * dans le `autowin` que reçoit le code du modèle.
  *
  * Pourquoi : chaque page réécrivait son tableau triable, ses onglets et ses cartes de chiffres. Ce
  * texte, le modèle l'écrit à chaque page (l'utilisateur l'attend et le paie), et les pages ne se
@@ -25,7 +25,7 @@ import { PREFIXE_MEMOIRE } from '../../shared/ui-generative'
 import { creerModele } from './modeles-page.mjs'
 
 const h = React.createElement
-const { useCallback, useId, useRef, useState } = React
+const { useCallback, useEffect, useId, useRef, useState } = React
 
 function lireMemoire(nom, initiale) {
   try {
@@ -413,8 +413,117 @@ export function Chiffres({ chiffres }) {
   )
 }
 
+/** Libère géométries, matières et textures d'une scène three.js (scène défaite au démontage). */
+function liberer(scene) {
+  scene.traverse?.((objet) => {
+    objet.geometry?.dispose?.()
+    const matieres = Array.isArray(objet.material) ? objet.material : [objet.material]
+    for (const matiere of matieres) {
+      if (!matiere) continue
+      for (const valeur of Object.values(matiere)) if (valeur?.isTexture) valeur.dispose()
+      matiere.dispose?.()
+    }
+  })
+}
+
+/**
+ * `<autowin.Scene3D hauteur={360} camera={[0, 1.5, 5]} lumieres construire={({ THREE, scene, camera,
+ * renderer, controles, zone }) => (secondes, ecart) => {…}} />` — une scène three.js prête
+ * (2026-12-03 : « le mode dynamique fait aussi du three.js si besoin ») : rendu
+ * transparent sur toute la largeur, caméra, deux lumières douces (`lumieres={false}` les retire),
+ * rotation à la souris (OrbitControls), suivi de la largeur. `construire` peuple la scène UNE fois ;
+ * la fonction qu'il rend, s'il en rend une, anime chaque image.
+ *
+ * Pourquoi : la page se remonte à chaque section complète pendant l'écriture (react-page.js). Une
+ * scène écrite à la main sans `dispose` y laisse un contexte WebGL par remontage, et Chromium coupe
+ * les plus anciens au-delà de seize : la scène s'éteint. Ici chaque démontage rend le sien.
+ * Le moteur vient de `page-react-3d.html`, que le fil ouvre pour tout code qui nomme `Scene3D`.
+ */
+export function Scene3D({ construire, hauteur = 360, camera, lumieres = true }) {
+  const zoneRef = useRef(null)
+  // Lus une fois, au montage : `construire` est une fonction écrite en ligne, neuve à chaque rendu.
+  const reglagesRef = useRef({ construire, hauteur, camera, lumieres })
+  const THREE = globalThis.THREE
+  const moteur = Boolean(THREE && typeof THREE.WebGLRenderer === 'function')
+
+  useEffect(() => {
+    const zone = zoneRef.current
+    if (!moteur || !zone) return undefined
+    const reglages = reglagesRef.current
+    const haut = Number(reglages.hauteur) > 0 ? Number(reglages.hauteur) : 360
+    const large = () => Math.max(1, zone.clientWidth || 1)
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
+    renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2))
+    renderer.setClearColor(0x000000, 0)
+    renderer.setSize(large(), haut)
+    zone.appendChild(renderer.domElement)
+    const scene = new THREE.Scene()
+    const vue = new THREE.PerspectiveCamera(50, large() / haut, 0.1, 2000)
+    const [x, y, z] = Array.isArray(reglages.camera) ? reglages.camera : [0, 1.5, 5]
+    vue.position.set(x, y, z)
+    vue.lookAt(0, 0, 0)
+    if (reglages.lumieres !== false) {
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.2))
+      const soleil = new THREE.DirectionalLight(0xffffff, 1.6)
+      soleil.position.set(4, 6, 5)
+      scene.add(soleil)
+    }
+    const Controles = THREE.OrbitControls ?? globalThis.OrbitControls
+    const controles =
+      typeof Controles === 'function' ? new Controles(vue, renderer.domElement) : null
+    if (controles) controles.enableDamping = true
+    const animer =
+      typeof reglages.construire === 'function'
+        ? reglages.construire({ THREE, scene, camera: vue, renderer, controles, zone })
+        : null
+    const debut = performance.now()
+    let avant = debut
+    let image = 0
+    const dessiner = (maintenant = performance.now()) => {
+      image = requestAnimationFrame(dessiner)
+      if (typeof animer === 'function')
+        animer((maintenant - debut) / 1000, (maintenant - avant) / 1000)
+      avant = maintenant
+      controles?.update()
+      renderer.render(scene, vue)
+    }
+    dessiner()
+    const suivre =
+      typeof ResizeObserver === 'function'
+        ? new ResizeObserver(() => {
+            renderer.setSize(large(), haut)
+            vue.aspect = large() / haut
+            vue.updateProjectionMatrix()
+          })
+        : null
+    suivre?.observe(zone)
+    return () => {
+      cancelAnimationFrame(image)
+      suivre?.disconnect()
+      controles?.dispose?.()
+      liberer(scene)
+      renderer.dispose()
+      renderer.forceContextLoss?.()
+      renderer.domElement.remove()
+    }
+  }, [THREE, moteur])
+
+  if (!moteur) {
+    return h(
+      'div',
+      { className: 'aw-attention', role: 'status' },
+      'Scène 3D : moteur three.js absent de cette page.'
+    )
+  }
+  return h('div', {
+    ref: zoneRef,
+    className: 'aw-scene-3d',
+    style: { width: '100%', height: hauteur, position: 'relative', touchAction: 'none' }
+  })
+}
+
 /** Un bloc de l'outil `composer_reponse` (modeles-page.mjs), bâti sur les composants ci-dessus. */
 export const Modele = creerModele({ Tableau, Onglets, Chiffres })
 
 /** Ce que react-page.js pose dans le `autowin` de la page. */
-export const COMPOSANTS_PAGE = { Tableau, Onglets, Chiffres, Modele, useMemoire }
+export const COMPOSANTS_PAGE = { Tableau, Onglets, Chiffres, Scene3D, Modele, useMemoire }

@@ -34,6 +34,8 @@ export const NOM_PAGE_SCENE_3D = 'scene-3d.html'
 export const NOM_PAGE_INTERACTIVE = 'page-interactive.html'
 /** La meme page avec React et son compilateur JSX, pour les blocs ```page-react du fil (react-page.js). */
 export const NOM_PAGE_REACT = 'page-react.html'
+/** La page React AVEC le moteur three.js, pour le code React qui le nomme (pageReactPour). */
+export const NOM_PAGE_REACT_3D = 'page-react-3d.html'
 
 const DOSSIER_PAR_DEFAUT = dirname(fileURLToPath(import.meta.url))
 
@@ -174,7 +176,7 @@ export async function construirePageScene3d({
     '<meta http-equiv="x-dns-prefetch-control" content="off">' +
     '<meta name="referrer" content="no-referrer">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    `<title>${avecMoteur ? 'Scène 3D' : avecReact ? 'Page React' : 'Page interactive'}</title>` +
+    `<title>${avecReact ? 'Page dynamique' : avecMoteur ? 'Scène 3D' : 'Page interactive'}</title>` +
     `<style>${STYLE}</style></head><body>` +
     (avecMoteur ? `<script type="text/plain" id="${ID_MOTEUR_3D}">${moteur}</script>` : '') +
     (avecReact ? `<script type="text/plain" id="${ID_REACT}">${react}</script>` : '') +
@@ -188,7 +190,8 @@ export async function construirePageScene3d({
 const PAGES = [
   { nom: NOM_PAGE_SCENE_3D, avecMoteur: true },
   { nom: NOM_PAGE_INTERACTIVE, avecMoteur: false },
-  { nom: NOM_PAGE_REACT, avecMoteur: false, avecReact: true }
+  { nom: NOM_PAGE_REACT, avecMoteur: false, avecReact: true },
+  { nom: NOM_PAGE_REACT_3D, avecMoteur: true, avecReact: true }
 ]
 
 /**

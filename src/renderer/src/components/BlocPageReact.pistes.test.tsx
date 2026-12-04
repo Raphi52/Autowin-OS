@@ -270,3 +270,33 @@ describe('mémoire de la page', () => {
     expect(page?.stockage).toEqual({ 'aw-memoire:filtre': '"fini"', autre: 'pas pour l’agent' })
   })
 })
+
+/*
+ * Mode dynamique en 3D (2026-12-03, conv-2337) : le code qui se met à nommer three.js en cours
+ * d'écriture passe dans `page-react-3d.html`, un cadre neuf qui attend son « prêt » avant de
+ * recevoir le code ; sans 3D, la page légère, sans moteur.
+ */
+describe('page isolée de la page React', () => {
+  const SCENE = `function SectionScene() {
+  return <autowin.Scene3D construire={({ THREE, scene }) => scene.add(new THREE.Mesh())} />
+}
+
+function App() {
+  return <SectionScene />
+}`
+
+  it('passe dans la page 3D quand le code nomme three.js, et lui renvoie le code une fois prête', () => {
+    rendre(bloc(PAGE_A))
+    expect(cadre().getAttribute('src')).toBe('page-react.html')
+    const leger = lancer()
+    expect(dernierCode(leger)).toContain('Commandes')
+
+    rendre(bloc(SCENE))
+    expect(cadre().getAttribute('src')).toBe('page-react-3d.html')
+    // Le cadre léger est remplacé : il ne reçoit pas le code 3D.
+    expect(dernierCode(leger)).not.toContain('Scene3D')
+    const avecMoteur = lancer()
+    expect(envois(avecMoteur).some((m) => m.page)).toBe(true)
+    expect(dernierCode(avecMoteur)).toContain('autowin.Scene3D')
+  })
+})

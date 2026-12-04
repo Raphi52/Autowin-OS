@@ -94,6 +94,10 @@ describe('behaviour IPC authority', () => {
     const installee = { rendererHtmlPath: 'C:\\app\\renderer\\index.html' }
     expect(isSceneFrameUrl('file:///C:/app/renderer/page-interactive.html', installee)).toBe(true)
     expect(isSceneFrameUrl('file:///C:/app/renderer/page-react.html', installee)).toBe(true)
+    // La page React du mode dynamique qui porte aussi three.js (2026-12-03).
+    expect(isSceneFrameUrl('http://localhost:5173/page-react-3d.html', dev)).toBe(true)
+    expect(isSceneFrameUrl('file:///C:/app/renderer/page-react-3d.html', installee)).toBe(true)
+    expect(isSceneFrameUrl('file:///C:/autre/page-react-3d.html', installee)).toBe(false)
     expect(isSceneFrameUrl('file:///C:/autre/page-interactive.html', installee)).toBe(false)
   })
 })

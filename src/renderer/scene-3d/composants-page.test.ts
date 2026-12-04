@@ -277,3 +277,103 @@ describe('autowin.Chiffres', () => {
     expect(element.querySelectorAll('.aw-chiffre')).toHaveLength(2)
   })
 })
+
+/*
+ * `autowin.Scene3D` (2026-12-03 : le mode dynamique fait aussi du three.js). La page se
+ * remonte à chaque section complète pendant l'écriture : chaque remontage doit RENDRE son contexte
+ * WebGL, sinon Chromium coupe les plus anciens au-delà de seize et la scène s'éteint. Un faux
+ * moteur suffit à tenir ce contrat ; le vrai rendu se voit avec `scene-3d-apercu.mjs --react`.
+ */
+describe('autowin.Scene3D', () => {
+  const journal: string[] = []
+  const rien = (): void => undefined
+  const vecteur = (): { set: (...v: number[]) => void } => ({ set: () => undefined })
+  class Objet {
+    position = vecteur()
+  }
+  const FAUX_THREE = {
+    WebGLRenderer: class {
+      domElement = document.createElement('canvas')
+      constructor() {
+        journal.push('contexte')
+      }
+      setPixelRatio = rien
+      setClearColor = rien
+      setSize(l: number, h: number): void {
+        journal.push(`taille ${l}x${h}`)
+      }
+      render = rien
+      dispose(): void {
+        journal.push('dispose')
+      }
+      forceContextLoss(): void {
+        journal.push('contexte rendu')
+      }
+    },
+    Scene: class {
+      enfants: unknown[] = []
+      add(o: unknown): void {
+        this.enfants.push(o)
+      }
+      traverse(f: (o: unknown) => void): void {
+        f(this)
+        this.enfants.forEach(f)
+      }
+    },
+    PerspectiveCamera: class extends Objet {
+      aspect = 1
+      lookAt = rien
+      updateProjectionMatrix = rien
+    },
+    HemisphereLight: Objet,
+    DirectionalLight: Objet,
+    OrbitControls: class {
+      enableDamping = false
+      update = rien
+      dispose(): void {
+        journal.push('controles rendus')
+      }
+    }
+  }
+  const SCENE = `
+function SectionScene() {
+  return (
+    <autowin.Scene3D
+      hauteur={240}
+      construire={({ THREE, scene, camera, controles }) => {
+        globalThis.__sceneBatie = Boolean(THREE && scene && camera && controles)
+        return () => {}
+      }}
+    />
+  )
+}
+function App() { return <SectionScene /> }
+`
+
+  afterAll(() => {
+    delete (globalThis as { THREE?: unknown }).THREE
+  })
+
+  it('bâtit la scène avec le moteur de la page, puis rend son contexte WebGL au démontage', () => {
+    journal.length = 0
+    ;(globalThis as { THREE?: unknown }).THREE = FAUX_THREE
+    page(SCENE)
+    expect((globalThis as { __sceneBatie?: boolean }).__sceneBatie).toBe(true)
+    expect(element.querySelector('canvas')).not.toBeNull()
+    expect(journal).toContain('contexte')
+    expect(journal.some((ligne) => ligne.endsWith('x240'))).toBe(true)
+
+    page('function App() { return <p>sans scène</p> }')
+    expect(element.querySelector('canvas')).toBeNull()
+    expect(journal).toEqual(
+      expect.arrayContaining(['dispose', 'contexte rendu', 'controles rendus'])
+    )
+  })
+
+  it('dit que le moteur manque au lieu de casser la page', () => {
+    delete (globalThis as { THREE?: unknown }).THREE
+    page(SCENE)
+    expect(espaces(element.textContent)).toContain('moteur three.js absent')
+    expect(element.querySelector('canvas')).toBeNull()
+  })
+})

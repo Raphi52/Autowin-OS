@@ -45,6 +45,9 @@ describe('ChatView — interrupteur page React', () => {
     await h.click('.conv-item .conv-pick')
     await attendre()
     expect(bouton()?.getAttribute('aria-pressed')).toBe('false')
+    // Son nom pour l'utilisateur (conv-2337) : « Mode dynamique », 3D comprise.
+    expect(bouton()?.getAttribute('aria-label')).toBe('Mode dynamique')
+    expect(bouton()?.getAttribute('title')).toMatch(/^Mode dynamique : .*scènes 3D/u)
 
     await h.click('[data-testid="composer-page-react"]')
     await attendre()
