@@ -317,8 +317,12 @@ export function finalizeSansSecours(
     }
   }
 
+  // `--no-renames` : sans lui, un renommage n'est nommé que par son nouveau chemin. L'ancien, supprimé
+  // par la publication, passait alors pour un chemin de l'utilisateur : le garde de la transaction
+  // refusait main APRÈS que git eut écrit l'index (lot laissé préparé dans le dossier, 04/12/2026 ;
+  // worktree-manager.renommage.test.ts).
   const agentFiles = parseNullSeparatedPaths(
-    this.git(this.baseRepo, ['diff', '--name-only', '-z', `${baseSha}...${sha}`])
+    this.git(this.baseRepo, ['diff', '--name-only', '--no-renames', '-z', `${baseSha}...${sha}`])
   )
   /*
    * AUCUN FICHIER À PUBLIER = RIEN À FUSIONNER, même si `sha` n'est plus égal à HEAD.
