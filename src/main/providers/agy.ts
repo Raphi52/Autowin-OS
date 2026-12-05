@@ -10,8 +10,11 @@
  */
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { open, readdir, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { isAbsolute, join } from 'node:path'
 import { planProviderLogin, spawnLoginTerminal } from './provider-login'
+import { joinThinking } from './thinking'
 import type { Message, ProviderAdapter, SendOptions, SendResult, StreamChunk, Usage } from './types'
 import { envDuCoffre } from './cles-du-coffre'
 import { promptDuFil } from './prompt-du-fil'
@@ -55,7 +58,8 @@ export interface AgyResultat {
 }
 
 export type LigneAgy =
-  | { kind: 'texte'; texte: string; usage?: AgyUsageBrut }
+  | { kind: 'texte'; texte: string; usage?: AgyUsageBrut; raisonnement?: string }
+  | { kind: 'raisonnement'; texte: string; usage?: AgyUsageBrut }
   | {
       kind: 'statut'
       status: string
@@ -67,6 +71,51 @@ export type LigneAgy =
   | { kind: 'resultat'; resultat: AgyResultat }
   | { kind: 'connexion' }
   | { kind: 'ignore' }
+
+function extraireChampTexte(
+  objet: Record<string, unknown> | undefined,
+  cles: readonly string[]
+): string | undefined {
+  if (!objet) return undefined
+  for (const cle of cles) {
+    const val = objet[cle]
+    if (typeof val === 'string' && val) return val
+  }
+  return undefined
+}
+
+function identifiantConversationAgySur(id: string): boolean {
+  return (
+    /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/.test(id) &&
+    !id.includes('..') &&
+    !id.startsWith('/') &&
+    !id.endsWith('/')
+  )
+}
+
+/** Extrait l'identifiant de trajectoire d'agy dès la première ligne JSON qui le porte (`init`, `step_update`, `result`). */
+export function lireConversationIdAgy(ligne: string): string | undefined {
+  const brut = ligne.trim()
+  if (!brut.startsWith('{')) return undefined
+  try {
+    const evt = JSON.parse(brut) as Record<string, unknown>
+    const candidats = [
+      evt.conversation_id,
+      evt.step_update && typeof evt.step_update === 'object'
+        ? (evt.step_update as Record<string, unknown>).conversation_id
+        : undefined,
+      evt.result && typeof evt.result === 'object'
+        ? (evt.result as Record<string, unknown>).conversation_id
+        : undefined
+    ]
+    for (const c of candidats) {
+      if (typeof c === 'string' && identifiantConversationAgySur(c.trim())) return c.trim()
+    }
+  } catch {
+    /* ligne partielle ou non JSON */
+  }
+  return undefined
+}
 
 function cibleOutilAgy(params: Record<string, unknown> | undefined): string | undefined {
   if (!params) return undefined
@@ -107,10 +156,34 @@ export function lireLigneAgy(ligne: string): LigneAgy {
   if (evt.event === 'step_update' && etape && typeof etape === 'object') {
     const stepUsage =
       etape.usage && typeof etape.usage === 'object' ? (etape.usage as AgyUsageBrut) : undefined
+    const pensee = extraireChampTexte(etape, ['thinking_delta', 'thought_delta', 'thinking'])
+    if (etape.step_type === 'thinking' || etape.step_type === 'thought') {
+      const textePensee = pensee ?? extraireChampTexte(etape, ['text_delta', 'text'])
+      if (textePensee) {
+        return {
+          kind: 'raisonnement',
+          texte: textePensee,
+          ...(stepUsage ? { usage: stepUsage } : {})
+        }
+      }
+      return { kind: 'ignore' }
+    }
     if (etape.step_type === 'agent_response') {
       const d = etape.text_delta
       if (typeof d === 'string' && d) {
-        return stepUsage ? { kind: 'texte', texte: d, usage: stepUsage } : { kind: 'texte', texte: d }
+        return {
+          kind: 'texte',
+          texte: d,
+          ...(stepUsage ? { usage: stepUsage } : {}),
+          ...(pensee ? { raisonnement: pensee } : {})
+        }
+      }
+      if (pensee) {
+        return {
+          kind: 'raisonnement',
+          texte: pensee,
+          ...(stepUsage ? { usage: stepUsage } : {})
+        }
       }
       if (etape.state === 'DONE' && stepUsage) {
         return { kind: 'etape_usage', usage: stepUsage }
@@ -161,11 +234,160 @@ export function lireLigneAgy(ligne: string): LigneAgy {
     }
     return { kind: 'ignore' }
   }
+  if (
+    evt.event === 'thinking' ||
+    evt.event === 'thought' ||
+    evt.type === 'thinking' ||
+    evt.type === 'thought'
+  ) {
+    const p = extraireChampTexte(evt, [
+      'thinking_delta',
+      'thought_delta',
+      'thinking',
+      'delta',
+      'text',
+      'data'
+    ])
+    if (p) return { kind: 'raisonnement', texte: p }
+  }
   for (const champ of ['delta', 'text', 'content']) {
     const v = evt[champ]
     if (typeof v === 'string' && v) return { kind: 'texte', texte: v }
   }
   return { kind: 'ignore' }
+}
+
+/**
+ * Dossiers `appData` où Antigravity CLI écrit `brain/<conversation_id>/.system_generated/logs/`.
+ * En mode `stream-json`, agy 1.5 n'émet pas le texte du raisonnement sur stdout : il l'écrit au fil
+ * du tour dans `transcript_full.jsonl` (et `transcript.jsonl`), sur les étapes `PLANNER_RESPONSE`.
+ */
+async function dossiersAppDataAgyParDefaut(
+  env: NodeJS.ProcessEnv = process.env,
+  maison: string = homedir()
+): Promise<string[]> {
+  const surcharge = env.ANTIGRAVITY_SIDECAR_APP_DATA_DIR?.trim()
+  if (surcharge) return isAbsolute(surcharge) ? [surcharge] : []
+  const racine = join(maison, '.gemini')
+  const principal = join(racine, 'antigravity-cli')
+  const dossiers = [principal]
+  try {
+    const entrees = (await readdir(racine)).sort()
+    for (const nom of entrees) {
+      const candidat = join(racine, nom)
+      if (candidat !== principal) dossiers.push(candidat)
+    }
+  } catch {
+    /* dossier .gemini pas encore créé */
+  }
+  return dossiers
+}
+
+async function trouverFichierTranscriptAgy(
+  dossiers: readonly string[],
+  conversationId: string
+): Promise<string | undefined> {
+  if (!identifiantConversationAgySur(conversationId)) return undefined
+  for (const appData of dossiers) {
+    const logsDir = join(appData, 'brain', conversationId, '.system_generated', 'logs')
+    for (const nom of ['transcript_full.jsonl', 'transcript.jsonl']) {
+      const fichier = join(logsDir, nom)
+      try {
+        const info = await stat(fichier)
+        if (info.isFile()) return fichier
+      } catch {
+        /* absent */
+      }
+    }
+  }
+  return undefined
+}
+
+function creerLecteurTranscriptAgy(listerDossiers: () => Promise<string[]> | string[]): {
+  lire: (conversationId: string, finDuTour?: boolean) => Promise<string[]>
+} {
+  let dossiersCaches: string[] | undefined
+  let cheminCourant: string | undefined
+  let offsetOctets = 0
+  let premierePasse = true
+  let minStepIndex = 0
+  const longueursEmises = new Map<number, number>()
+
+  return {
+    async lire(conversationId: string, finDuTour = false): Promise<string[]> {
+      dossiersCaches ??= await listerDossiers()
+      const fichier = await trouverFichierTranscriptAgy(dossiersCaches, conversationId)
+      if (!fichier) return []
+      let taille = 0
+      try {
+        taille = (await stat(fichier)).size
+      } catch {
+        return []
+      }
+      if (fichier !== cheminCourant || taille < offsetOctets) {
+        cheminCourant = fichier
+        offsetOctets = 0
+      }
+      if (taille === offsetOctets) return []
+
+      const aLire = taille - offsetOctets
+      const tampon = Buffer.allocUnsafe(aLire)
+      let lus = 0
+      let descripteur
+      try {
+        descripteur = await open(fichier, 'r')
+        const lecture = await descripteur.read(tampon, 0, aLire, offsetOctets)
+        lus = lecture.bytesRead
+      } catch {
+        return []
+      } finally {
+        await descripteur?.close().catch(() => undefined)
+      }
+      if (lus <= 0) return []
+
+      const tranche = tampon.subarray(0, lus)
+      const dernierSaut = tranche.lastIndexOf(0x0a)
+      if (dernierSaut < 0 && !finDuTour) return []
+      const consommable = finDuTour ? lus : dernierSaut + 1
+      offsetOctets += consommable
+      const texteLu = tranche.subarray(0, consommable).toString('utf8')
+
+      const nouvelles: string[] = []
+      let ligneCompleteVue = false
+      for (const ligne of texteLu.split(/\r?\n/)) {
+        const brut = ligne.trim()
+        if (!brut) continue
+        let etape: Record<string, unknown>
+        try {
+          etape = JSON.parse(brut) as Record<string, unknown>
+        } catch {
+          continue
+        }
+        ligneCompleteVue = true
+        const idx = typeof etape.step_index === 'number' ? etape.step_index : -1
+        if (etape.type === 'USER_INPUT') {
+          if (premierePasse) nouvelles.length = 0
+          if (idx >= 0) minStepIndex = Math.max(minStepIndex, idx + 1)
+          continue
+        }
+        if (idx >= 0 && idx < minStepIndex) continue
+        if (etape.type !== 'PLANNER_RESPONSE' && etape.source !== 'MODEL') continue
+        const pensee = typeof etape.thinking === 'string' ? etape.thinking.trim() : ''
+        if (!pensee) continue
+        if (idx >= 0) {
+          const deja = longueursEmises.get(idx) ?? 0
+          if (pensee.length <= deja) continue
+          const trancheNeuve = pensee.slice(deja).trim()
+          longueursEmises.set(idx, pensee.length)
+          if (trancheNeuve) nouvelles.push(trancheNeuve)
+        } else {
+          nouvelles.push(pensee)
+        }
+      }
+      if (ligneCompleteVue) premierePasse = false
+      return nouvelles
+    }
+  }
 }
 
 export function normaliserUsageAgy(
@@ -248,7 +470,11 @@ export class AgyAdapter implements ProviderAdapter {
   readonly honoursSessionResume = false
 
   constructor(
-    private readonly deps: { bin?: () => string | undefined; spawnFn?: SpawnLike } = {}
+    private readonly deps: {
+      bin?: () => string | undefined
+      spawnFn?: SpawnLike
+      appDataDirs?: () => Promise<string[]> | string[]
+    } = {}
   ) {}
 
   private bin(): string | undefined {
@@ -339,20 +565,29 @@ export class AgyAdapter implements ProviderAdapter {
     let reveil: (() => void) | undefined
     let fini = false
     let reste = ''
+    let conversationIdAgy: string | undefined
+    let raisonnementDirectVu = false
     const pousser = (l: LigneAgy): void => {
+      if (l.kind === 'raisonnement' || (l.kind === 'texte' && Boolean(l.raisonnement))) {
+        raisonnementDirectVu = true
+      }
       file.push(l)
       reveil?.()
+    }
+    const traiterLigneBrute = (ligneBrute: string): void => {
+      if (!conversationIdAgy) conversationIdAgy = lireConversationIdAgy(ligneBrute)
+      pousser(lireLigneAgy(ligneBrute))
     }
     enfant.stdout?.setEncoding('utf8')
     enfant.stdout?.on('data', (morceau: string) => {
       reste += morceau
       const lignes = reste.split(/\r?\n/)
       reste = lignes.pop() ?? ''
-      for (const l of lignes) pousser(lireLigneAgy(l))
+      for (const l of lignes) traiterLigneBrute(l)
     })
     const terminer = (): void => {
       if (fini) return
-      if (reste) pousser(lireLigneAgy(reste))
+      if (reste) traiterLigneBrute(reste)
       reste = ''
       fini = true
       reveil?.()
@@ -360,34 +595,81 @@ export class AgyAdapter implements ProviderAdapter {
     enfant.on('close', terminer)
     enfant.on('error', terminer)
 
+    const lecteurTranscript = creerLecteurTranscriptAgy(
+      this.deps.appDataDirs ?? (() => dossiersAppDataAgyParDefaut())
+    )
+    const sondeTranscript = setInterval(() => reveil?.(), 400)
+    sondeTranscript.unref?.()
+
     let texte = ''
     let texteFinish = ''
     let derniereEtapeUsage: AgyUsageBrut | undefined
+    let aEmisDuRaisonnement = false
+    const reasoningFragments: string[] = []
+
+    const drainerTranscript = async (finDuTour = false): Promise<StreamChunk[]> => {
+      if (raisonnementDirectVu || !conversationIdAgy) return []
+      const pensees = await lecteurTranscript.lire(conversationIdAgy, finDuTour)
+      const morceaux: StreamChunk[] = []
+      for (const p of pensees) {
+        reasoningFragments.push(p)
+        const texteRaisonnement = aEmisDuRaisonnement ? `\n\n${p}` : p
+        aEmisDuRaisonnement = true
+        morceaux.push({ delta: '', reasoning: texteRaisonnement })
+      }
+      return morceaux
+    }
+
     try {
       for (;;) {
         const l = file.shift()
         if (!l) {
-          if (fini) break
+          for (const chunk of await drainerTranscript(fini)) yield chunk
+          if (fini && file.length === 0) break
+          if (file.length > 0) continue
           await new Promise<void>((r) => (reveil = r))
           reveil = undefined
           continue
         }
         if (l.kind === 'connexion') throw new Error(AGY_CONNEXION_REQUISE)
+        if (l.kind === 'ignore') {
+          for (const chunk of await drainerTranscript(false)) yield chunk
+          continue
+        }
+        if (l.kind === 'raisonnement') {
+          raisonnementDirectVu = true
+          aEmisDuRaisonnement = true
+          if (l.usage) derniereEtapeUsage = l.usage
+          reasoningFragments.push(l.texte)
+          yield { delta: '', reasoning: l.texte }
+          continue
+        }
         if (l.kind === 'texte') {
+          if (l.raisonnement) {
+            raisonnementDirectVu = true
+            aEmisDuRaisonnement = true
+            reasoningFragments.push(l.raisonnement)
+            yield { delta: '', reasoning: l.raisonnement }
+          } else {
+            for (const chunk of await drainerTranscript(false)) yield chunk
+          }
           texte += l.texte
           if (l.usage) derniereEtapeUsage = l.usage
           yield { delta: l.texte }
           continue
         }
         if (l.kind === 'etape_usage') {
+          for (const chunk of await drainerTranscript(false)) yield chunk
           derniereEtapeUsage = l.usage
           continue
         }
         if (l.kind === 'finish_texte') {
+          for (const chunk of await drainerTranscript(false)) yield chunk
           texteFinish = l.texte
           continue
         }
         if (l.kind === 'statut') {
+          for (const chunk of await drainerTranscript(false)) yield chunk
           yield {
             delta: '',
             status: l.status,
@@ -405,18 +687,42 @@ export class AgyAdapter implements ProviderAdapter {
                 : `agy : ${r.error || r.status || 'échec sans détail'}`
             )
           }
+          if (
+            r.conversation_id &&
+            !conversationIdAgy &&
+            identifiantConversationAgySur(r.conversation_id)
+          ) {
+            conversationIdAgy = r.conversation_id
+          }
+          for (const chunk of await drainerTranscript(true)) yield chunk
+          if (
+            (r.usage?.thinking_tokens ?? 0) > 0 &&
+            reasoningFragments.length === 0 &&
+            conversationIdAgy &&
+            !fini
+          ) {
+            await Promise.race([
+              new Promise<void>((res) => {
+                enfant.once('close', () => res())
+              }),
+              new Promise<void>((res) => setTimeout(res, 250))
+            ])
+            for (const chunk of await drainerTranscript(true)) yield chunk
+          }
           const reponseFinale =
             typeof r.response === 'string' && r.response.length > 0 ? r.response : ''
           const final = reponseFinale || texte || texteFinish
           if (final.length > texte.length && final.startsWith(texte))
             yield { delta: final.slice(texte.length) }
           const usage = normaliserUsageAgy(r.usage, derniereEtapeUsage)
+          const thinking = joinThinking(reasoningFragments)
           return {
             text: final,
             provider: this.id,
-            sessionId: r.conversation_id || undefined,
+            sessionId: r.conversation_id || conversationIdAgy || undefined,
             systemInjected: Boolean(opts.system),
             usage,
+            ...(thinking ? { thinking } : {}),
             model: model ?? 'default'
           }
         }
@@ -424,6 +730,7 @@ export class AgyAdapter implements ProviderAdapter {
       if (opts.signal?.aborted) throw new Error('agy : tour interrompu')
       throw new Error('agy : le programme s’est arrêté sans rendre de résultat')
     } finally {
+      clearInterval(sondeTranscript)
       opts.signal?.removeEventListener('abort', arreter)
       arreter()
       copieALaDemande.arreter()

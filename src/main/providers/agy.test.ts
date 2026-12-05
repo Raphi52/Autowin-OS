@@ -1,4 +1,7 @@
 import { EventEmitter } from 'node:events'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
 import {
@@ -266,5 +269,214 @@ describe('agy', () => {
       derniereEntree: 12000,
       derniereEntreeCache: 10000
     })
+  })
+
+  it('remonte le raisonnement écrit par agy dans transcript_full.jsonl au fil du tour (sortie réelle agy 1.5)', async () => {
+    const appData = mkdtempSync(join(tmpdir(), 'autowin-agy-brain-'))
+    try {
+      const convId = '7f7297fc-5889-4363-80a9-096e6c9a5861'
+      const logsDir = join(appData, 'brain', convId, '.system_generated', 'logs')
+      mkdirSync(logsDir, { recursive: true })
+      const transcriptFull = join(logsDir, 'transcript_full.jsonl')
+
+      const spawnProgressif = (() => {
+        const enfant = new EventEmitter() as EventEmitter & {
+          stdout: PassThrough
+          stderr: PassThrough
+          stdin: PassThrough
+          kill: () => void
+        }
+        enfant.stdout = new PassThrough()
+        enfant.stderr = new PassThrough()
+        enfant.stdin = new PassThrough()
+        enfant.kill = () => undefined
+        setImmediate(() => {
+          // Tour antérieur dans la même trajectoire : ne doit pas ressortir dans ce tour.
+          writeFileSync(
+            transcriptFull,
+            [
+              '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"ancien"}',
+              '{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","thinking":"Ancienne pensée à ignorer.\\n\\n"}',
+              '{"step_index":2,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"nouveau"}',
+              '{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","thinking":"Je localise d’abord le fichier.\\n\\n","tool_calls":[{"name":"read_file"}]}'
+            ].join('\n') + '\n',
+            'utf8'
+          )
+          enfant.stdout.write(
+            `{"event":"init","conversation_id":"${convId}","init":{"model":"gemini-4-carbon-high"}}\n` +
+              `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":2,"state":"DONE","step_type":"user_input"}}\n` +
+              `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":4,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"src/a.ts"}}}}\n`
+          )
+          setTimeout(() => {
+            writeFileSync(
+              transcriptFull,
+              [
+                '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"ancien"}',
+                '{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","thinking":"Ancienne pensée à ignorer.\\n\\n"}',
+                '{"step_index":2,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"nouveau"}',
+                '{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","thinking":"Je localise d’abord le fichier.\\n\\n","tool_calls":[{"name":"read_file"}]}',
+                '{"step_index":4,"source":"MODEL","type":"GENERIC","status":"DONE","content":"ok"}',
+                '{"step_index":5,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"15h45","thinking":"La cause est identifiée, je réponds.\\n\\n"}'
+              ].join('\n') + '\n',
+              'utf8'
+            )
+            enfant.stdout.end(
+              `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":4,"state":"DONE","step_type":"tool","tool_name":"read_file","duration_seconds":0.2}}\n` +
+                `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":5,"state":"ACTIVE","step_type":"agent_response","text_delta":"15h45"}}\n` +
+                `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":5,"state":"DONE","step_type":"agent_response","text_delta":"\\n","usage":{"input_tokens":100,"output_tokens":20,"thinking_tokens":15}}}\n` +
+                `{"event":"result","result":{"conversation_id":"${convId}","status":"SUCCESS","response":"15h45\\n","usage":{"input_tokens":100,"output_tokens":20,"thinking_tokens":15}}}\n`
+            )
+            setImmediate(() => enfant.emit('close', 0))
+          }, 15)
+        })
+        return enfant
+      }) as never
+
+      const a = new AgyAdapter({
+        bin: () => 'agy.exe',
+        spawnFn: spawnProgressif,
+        appDataDirs: () => [appData]
+      })
+      const g = a.send([{ role: 'user', content: 'go' }])
+      const evenements: string[] = []
+      const raisonnements: string[] = []
+      let final
+      for (;;) {
+        const s = await g.next()
+        if (s.done) {
+          final = s.value
+          break
+        }
+        if (s.value.reasoning) {
+          evenements.push(`reasoning:${s.value.reasoning}`)
+          raisonnements.push(s.value.reasoning)
+        }
+        if (s.value.delta) evenements.push(`delta:${s.value.delta}`)
+      }
+      expect(raisonnements).toEqual([
+        'Je localise d’abord le fichier.',
+        '\n\nLa cause est identifiée, je réponds.'
+      ])
+      expect(evenements[0]).toBe('reasoning:Je localise d’abord le fichier.')
+      expect(evenements[1]).toBe('reasoning:\n\nLa cause est identifiée, je réponds.')
+      expect(evenements[2]).toBe('delta:15h45')
+      expect(final.thinking).toBe(
+        'Je localise d’abord le fichier.\nLa cause est identifiée, je réponds.'
+      )
+      expect(final.text).toBe('15h45\n')
+    } finally {
+      rmSync(appData, { recursive: true, force: true })
+    }
+  })
+
+  it('se replie sur transcript.jsonl et ne dédouble rien après rotation du journal', async () => {
+    const appData = mkdtempSync(join(tmpdir(), 'autowin-agy-compact-'))
+    try {
+      const convId = 'b6ab930b-1a02-484f-a44a-8e70339356ed'
+      const logsDir = join(appData, 'brain', convId, '.system_generated', 'logs')
+      mkdirSync(logsDir, { recursive: true })
+      const compact = join(logsDir, 'transcript.jsonl')
+
+      const spawnRotation = (() => {
+        const enfant = new EventEmitter() as EventEmitter & {
+          stdout: PassThrough
+          stderr: PassThrough
+          stdin: PassThrough
+          kill: () => void
+        }
+        enfant.stdout = new PassThrough()
+        enfant.stderr = new PassThrough()
+        enfant.stdin = new PassThrough()
+        enfant.kill = () => undefined
+        setImmediate(() => {
+          writeFileSync(
+            compact,
+            [
+              `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"${'x'.repeat(200)}"}`,
+              '{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","thinking":"Première piste."}'
+            ].join('\n') + '\n',
+            'utf8'
+          )
+          enfant.stdout.write(
+            `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"run_command"}}\n`
+          )
+          setTimeout(() => {
+            // Rotation : le fichier devient plus court mais garde step_index 1 déjà émis + step_index 3 neuf.
+            writeFileSync(
+              compact,
+              [
+                '{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","thinking":"Première piste."}',
+                '{"step_index":3,"type":"PLANNER_RESPONSE","status":"DONE","thinking":"Deuxième piste."}'
+              ].join('\n') + '\n',
+              'utf8'
+            )
+            enfant.stdout.end(
+              `{"event":"result","result":{"conversation_id":"${convId}","status":"SUCCESS","response":"OK"}}\n`
+            )
+            setImmediate(() => enfant.emit('close', 0))
+          }, 15)
+        })
+        return enfant
+      }) as never
+
+      const a = new AgyAdapter({
+        bin: () => 'agy.exe',
+        spawnFn: spawnRotation,
+        appDataDirs: () => [appData]
+      })
+      const g = a.send([{ role: 'user', content: 'go' }])
+      const raisonnements: string[] = []
+      for (;;) {
+        const s = await g.next()
+        if (s.done) break
+        if (s.value.reasoning) raisonnements.push(s.value.reasoning)
+      }
+      expect(raisonnements).toEqual(['Première piste.', '\n\nDeuxième piste.'])
+    } finally {
+      rmSync(appData, { recursive: true, force: true })
+    }
+  })
+
+  it('relaie aussi un thinking_delta direct sur stdout sans le dédoubler avec le journal disque', async () => {
+    const appData = mkdtempSync(join(tmpdir(), 'autowin-agy-direct-'))
+    try {
+      const convId = 'd55eb5f7-f24c-48e4-af3d-ebff856919a9'
+      const logsDir = join(appData, 'brain', convId, '.system_generated', 'logs')
+      mkdirSync(logsDir, { recursive: true })
+      writeFileSync(
+        join(logsDir, 'transcript_full.jsonl'),
+        '{"step_index":0,"type":"USER_INPUT","status":"DONE"}\n' +
+          '{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","thinking":"Je vérifie le calcul."}\n',
+        'utf8'
+      )
+      const flux = [
+        `{"event":"init","conversation_id":"${convId}"}`,
+        `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":1,"state":"ACTIVE","step_type":"thinking","thinking_delta":"Je vérifie "}}`,
+        `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":1,"state":"DONE","step_type":"thinking","thinking_delta":"le calcul."}}`,
+        `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"42"}}`,
+        `{"event":"result","result":{"conversation_id":"${convId}","status":"SUCCESS","response":"42"}}`
+      ].join('\n')
+
+      const a = new AgyAdapter({
+        bin: () => 'agy.exe',
+        spawnFn: fauxSpawn(flux),
+        appDataDirs: () => [appData]
+      })
+      const g = a.send([{ role: 'user', content: 'go' }])
+      const raisonnements: string[] = []
+      let final
+      for (;;) {
+        const s = await g.next()
+        if (s.done) {
+          final = s.value
+          break
+        }
+        if (s.value.reasoning) raisonnements.push(s.value.reasoning)
+      }
+      expect(raisonnements).toEqual(['Je vérifie ', 'le calcul.'])
+      expect(final.thinking).toBe('Je vérifie\nle calcul.')
+    } finally {
+      rmSync(appData, { recursive: true, force: true })
+    }
   })
 })
