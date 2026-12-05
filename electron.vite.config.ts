@@ -55,7 +55,8 @@ export default defineConfig({
         input: {
           index: resolve('src/main/index.ts'),
           'brain-worker': resolve('src/main/viz/brain-worker.ts'),
-          'worktree-operation-worker': resolve('src/main/store/worktree-operation-worker.ts')
+          'worktree-operation-worker': resolve('src/main/store/worktree-operation-worker.ts'),
+          'agy-acp-relais': resolve('src/main/providers/agy-acp-relais.ts')
         },
         output: { entryFileNames: '[name].js' }
       }

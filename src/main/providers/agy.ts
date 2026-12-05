@@ -19,6 +19,7 @@ import { joinThinking } from './thinking'
 import type { Message, ProviderAdapter, SendOptions, SendResult, StreamChunk, Usage } from './types'
 import { envDuCoffre } from './cles-du-coffre'
 import { promptDuFil } from './prompt-du-fil'
+import { resoudreRelaisAgyAcp } from './agy-acp'
 import { killEscalate } from './watchdog'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
 import { spawnSurvivable, type SurvivableRun } from '../runs/survivable-spawn'
@@ -122,7 +123,15 @@ export function lireConversationIdAgy(ligne: string): string | undefined {
 
 function cibleOutilAgy(params: Record<string, unknown> | undefined): string | undefined {
   if (!params) return undefined
-  for (const cle of ['CommandLine', 'Path', 'TargetFile', 'SearchPath', 'Query', 'Pattern', 'Url']) {
+  for (const cle of [
+    'CommandLine',
+    'Path',
+    'TargetFile',
+    'SearchPath',
+    'Query',
+    'Pattern',
+    'Url'
+  ]) {
     const val = params[cle]
     if (typeof val === 'string' && val.trim()) return val.trim().replace(/\s+/g, ' ')
   }
@@ -227,9 +236,10 @@ export function lireLigneAgy(ligne: string): LigneAgy {
             : ''
         const envoye = params ? JSON.stringify(params) : ''
         const retour = typeof info?.output === 'string' ? info.output : ''
+        const verbe = etape.is_error === true ? 'échoué' : 'terminé'
         return {
           kind: 'statut',
-          status: `${nom} terminé${sec}`,
+          status: `${nom} ${verbe}${sec}`,
           ...(envoye || retour ? { statusDetail: { envoye, retour } } : {})
         }
       }
@@ -478,6 +488,8 @@ export class AgyAdapter implements ProviderAdapter {
       spawnFn?: SpawnLike
       spawnSurvivableFn?: typeof spawnSurvivable
       appDataDirs?: () => Promise<string[]> | string[]
+      acpRelais?: () => string | undefined
+      nodeBin?: () => string
     } = {}
   ) {}
 
@@ -516,9 +528,9 @@ export class AgyAdapter implements ProviderAdapter {
       Boolean(opts.execution?.cwd) ||
       Boolean(
         fil &&
-          opts.toolProfile !== 'watchdog-read-only' &&
-          opts.toolProfile !== 'lecture-seule' &&
-          opts.toolProfile !== 'sans-outil'
+        opts.toolProfile !== 'watchdog-read-only' &&
+        opts.toolProfile !== 'lecture-seule' &&
+        opts.toolProfile !== 'sans-outil'
       )
     // Le fil part par stdin (une ligne NDJSON), jamais en argument : un long fil dépassait la
     // limite de 32 767 caractères de la ligne de commande Windows → spawn ENAMETOOLONG
@@ -534,18 +546,30 @@ export class AgyAdapter implements ProviderAdapter {
       cwd,
       attenteLongue: true
     })
-    const entreeJson =
-      JSON.stringify({
-        event: 'user',
-        message: { role: 'user', content: promptDuFil(messages, opts.system) }
-      }) + '\n'
+    const relaisAcp = (this.deps.acpRelais ?? (() => resoudreRelaisAgyAcp(__dirname)))()
+    const commandeBin = relaisAcp ? (this.deps.nodeBin ?? (() => process.execPath))() : bin
+    const commandeArgs = relaisAcp ? [relaisAcp] : args
+    const entreeJson = relaisAcp
+      ? JSON.stringify({
+          bin,
+          cwd,
+          model,
+          effort: selection.effort,
+          outille,
+          prompt: promptDuFil(messages, opts.system)
+        }) + '\n'
+      : JSON.stringify({
+          event: 'user',
+          message: { role: 'user', content: promptDuFil(messages, opts.system) }
+        }) + '\n'
     // Clés du coffre, sans celles qui feraient quitter à agy la connexion par compte Google.
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       ...envDuCoffre('agy'),
       ...(fil ? { AUTOWIN_CONVERSATION_ID: fil } : {}),
       ...opts.execution?.agentEnv,
-      ...copieALaDemande.env
+      ...copieALaDemande.env,
+      ...(relaisAcp ? { ELECTRON_RUN_AS_NODE: '1' } : {})
     }
     if (opts.signal?.aborted) {
       copieALaDemande.arreter()
@@ -558,7 +582,7 @@ export class AgyAdapter implements ProviderAdapter {
     let runSurvivable: SurvivableRun | undefined
     let childPid: number | undefined
     if (this.deps.spawnFn) {
-      enfant = this.deps.spawnFn(bin, args, {
+      enfant = this.deps.spawnFn(commandeBin, commandeArgs, {
         cwd,
         env,
         stdio: ['pipe', 'pipe', 'pipe'],
@@ -574,8 +598,8 @@ export class AgyAdapter implements ProviderAdapter {
       opts.execution?.onSpawnIntent?.(spawnToken, true)
       try {
         runSurvivable = (this.deps.spawnSurvivableFn ?? spawnSurvivable)({
-          bin,
-          args,
+          bin: commandeBin,
+          args: commandeArgs,
           cwd,
           env,
           runId: spawnToken,

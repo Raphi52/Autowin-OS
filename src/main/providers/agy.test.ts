@@ -126,7 +126,9 @@ describe('agy', () => {
       return e
     }) as never
     const long = 'x'.repeat(40_000)
-    const g = new AgyAdapter({ bin: () => 'agy.exe', spawnFn }).send([{ role: 'user', content: long }])
+    const g = new AgyAdapter({ bin: () => 'agy.exe', spawnFn }).send([
+      { role: 'user', content: long }
+    ])
     while (!(await g.next()).done) {
       /* vide */
     }
@@ -202,7 +204,11 @@ describe('agy', () => {
     const optionsSpawn: Array<{ cwd?: string; env?: Record<string, string> }> = []
     const ok = '{"event":"result","result":{"status":"SUCCESS","response":"fait"}}'
     const base = fauxSpawn(ok, args)
-    const spawnFn = ((bin: string, a: string[], opts: { cwd?: string; env?: Record<string, string> }) => {
+    const spawnFn = ((
+      bin: string,
+      a: string[],
+      opts: { cwd?: string; env?: Record<string, string> }
+    ) => {
       optionsSpawn.push(opts)
       return (base as unknown as (b: string, x: string[]) => unknown)(bin, a)
     }) as never
@@ -220,7 +226,11 @@ describe('agy', () => {
 
     const gLecture = new AgyAdapter({ bin: () => 'agy.exe', spawnFn }).send(
       [{ role: 'user', content: 'surveille' }],
-      { conversationId: 'conv-42', workspaceCwd: 'D:\\MonProjet', toolProfile: 'watchdog-read-only' }
+      {
+        conversationId: 'conv-42',
+        workspaceCwd: 'D:\\MonProjet',
+        toolProfile: 'watchdog-read-only'
+      }
     )
     while (!(await gLecture.next()).done) {
       /* vide */
@@ -607,4 +617,69 @@ describe('agy', () => {
       rmSync(racine, { recursive: true, force: true })
     }
   }, 15_000)
+
+  it('passe par le relais ACP quand agy-acp-relais.js est présent et diffuse les pensées en direct', async () => {
+    const recu: Array<{ bin: string; args: string[]; stdin?: string; env?: NodeJS.ProcessEnv }> = []
+    const fauxSurvivable: typeof import('../runs/survivable-spawn').spawnSurvivable = (entree) => {
+      recu.push({ bin: entree.bin, args: entree.args, stdin: entree.stdin, env: entree.env })
+      const child = new EventEmitter() as unknown as import('node:child_process').ChildProcess
+      return {
+        child,
+        pid: 54321,
+        spawnToken: entree.runId ?? 'tok-acp',
+        journalPath: 'C:\\tmp\\agy-acp.stdout.jsonl',
+        survivable: true,
+        release: () => undefined,
+        tail: async (onLine) => {
+          onLine('{"event":"init","conversation_id":"acp-1"}')
+          onLine(
+            '{"event":"step_update","step_update":{"conversation_id":"acp-1","step_type":"thinking","thinking_delta":"Je réfléchis en direct.\\n\\n"}}'
+          )
+          onLine(
+            '{"event":"step_update","step_update":{"conversation_id":"acp-1","step_type":"agent_response","text_delta":"Réponse."}}'
+          )
+          onLine(
+            '{"event":"result","result":{"conversation_id":"acp-1","status":"SUCCESS","response":"Réponse.","usage":{"input_tokens":50,"output_tokens":10,"thinking_tokens":20,"cache_read_tokens":0}}}'
+          )
+          child.emit('close', 0)
+          return { offset: 0, stopped: false }
+        }
+      }
+    }
+
+    const a = new AgyAdapter({
+      bin: () => 'C:\\agy\\agy.exe',
+      acpRelais: () => 'C:\\app\\out\\main\\agy-acp-relais.js',
+      nodeBin: () => 'C:\\app\\electron.exe',
+      spawnSurvivableFn: fauxSurvivable
+    })
+    const g = a.send([{ role: 'user', content: 'analyse' }], {
+      conversationId: 'conv-acp',
+      model: 'gemini-4-neon-high'
+    })
+    const ordre: string[] = []
+    let final
+    for (;;) {
+      const s = await g.next()
+      if (s.done) {
+        final = s.value
+        break
+      }
+      if (s.value.reasoning) ordre.push(`reasoning:${s.value.reasoning}`)
+      if (s.value.delta) ordre.push(`delta:${s.value.delta}`)
+    }
+
+    expect(recu).toHaveLength(1)
+    expect(recu[0].bin).toBe('C:\\app\\electron.exe')
+    expect(recu[0].args).toEqual(['C:\\app\\out\\main\\agy-acp-relais.js'])
+    expect(recu[0].env?.ELECTRON_RUN_AS_NODE).toBe('1')
+    expect(JSON.parse(recu[0].stdin!)).toMatchObject({
+      bin: 'C:\\agy\\agy.exe',
+      model: 'gemini-4-neon-high',
+      outille: true
+    })
+    expect(ordre).toEqual(['reasoning:Je réfléchis en direct.\n\n', 'delta:Réponse.'])
+    expect(final.thinking).toBe('Je réfléchis en direct.')
+    expect(final.sessionId).toBe('acp-1')
+  })
 })
