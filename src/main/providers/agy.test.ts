@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -13,6 +13,9 @@ import {
   resolveAgyBin
 } from './agy'
 import { planProviderLogin } from './provider-login'
+import { recoverDetachedProviderResult } from '../runs/run-reattach'
+import { survivableExitCode } from '../runs/stdout-journal'
+import type { SurvivableRun, SurvivableSpawnInput } from '../runs/survivable-spawn'
 
 // Sortie RÉELLE d'agy 1.5.0 sans connexion (mesurée le 2026-11-04).
 const ERREUR_CONNEXION =
@@ -479,4 +482,129 @@ describe('agy', () => {
       rmSync(appData, { recursive: true, force: true })
     }
   })
+
+  it('passe par spawnSurvivable, déclare le journal avant le lancement et ne tue pas un relais réussi', async () => {
+    const recu: SurvivableSpawnInput[] = []
+    const journaux: Array<{ token: string; path: string }> = []
+    let tue = false
+    let libere = false
+    const fauxSurvivable = (entree: SurvivableSpawnInput): SurvivableRun => {
+      recu.push(entree)
+      const chemin = 'C:\\tmp\\agy-test.stdout.jsonl'
+      entree.onJournalPrepared?.(chemin)
+      const child = new EventEmitter() as EventEmitter & {
+        pid: number
+        kill: () => boolean
+      }
+      child.pid = 4242
+      child.kill = () => {
+        tue = true
+        return true
+      }
+      return {
+        child: child as never,
+        pid: 4242,
+        spawnToken: entree.runId ?? 'tok',
+        journalPath: chemin,
+        survivable: true,
+        release: () => {
+          libere = true
+        },
+        tail: async (onLine) => {
+          onLine('{"event":"init","conversation_id":"c-surv"}')
+          onLine(
+            '{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"Repris"}}'
+          )
+          onLine(
+            '{"event":"result","result":{"conversation_id":"c-surv","status":"SUCCESS","response":"Repris","usage":{"input_tokens":10,"output_tokens":5}}}'
+          )
+          child.emit('close', 0)
+          return { offset: 0, stopped: false }
+        }
+      }
+    }
+
+    const a = new AgyAdapter({ bin: () => 'agy.exe', spawnSurvivableFn: fauxSurvivable })
+    const g = a.send([{ role: 'user', content: 'continue' }], {
+      conversationId: 'conv-test',
+      onJournal: (token, path) => journaux.push({ token, path })
+    })
+    let final
+    for (;;) {
+      const s = await g.next()
+      if (s.done) {
+        final = s.value
+        break
+      }
+    }
+    expect(recu).toHaveLength(1)
+    expect(recu[0].bin).toBe('agy.exe')
+    expect(recu[0].stdin).toContain('"continue"')
+    expect(journaux).toEqual([{ token: recu[0].runId, path: 'C:\\tmp\\agy-test.stdout.jsonl' }])
+    expect(final.text).toBe('Repris')
+    expect(final.sessionId).toBe('c-surv')
+    expect(libere).toBe(true)
+    expect(tue).toBe(false)
+  })
+
+  it('survie réelle : le journal disque d’agy est relu par recoverDetachedProviderResult', async () => {
+    const racine = mkdtempSync(join(tmpdir(), 'autowin-agy-survie-'))
+    const ancienRoot = process.env.AUTOWIN_RUN_JOURNAL_ROOT
+    const ancienDetached = process.env.AUTOWIN_DETACHED_RUNS
+    const fauxCli = join(racine, 'faux-agy.cmd')
+    const scriptNode = join(racine, 'faux-agy.cjs')
+    writeFileSync(
+      scriptNode,
+      [
+        "const fs = require('node:fs');",
+        "const entree = fs.readFileSync(0, 'utf8');",
+        "if (!entree.includes('hello-survie')) process.exit(2);",
+        "console.log(JSON.stringify({ event: 'init', conversation_id: 'agy-conv-99' }));",
+        "console.log(JSON.stringify({ event: 'step_update', step_update: { step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: 'Réponse survécue' } }));",
+        "console.log(JSON.stringify({ event: 'result', result: { conversation_id: 'agy-conv-99', status: 'SUCCESS', response: 'Réponse survécue', usage: { input_tokens: 120, output_tokens: 30, cache_read_tokens: 80 } } }));"
+      ].join('\n'),
+      'utf8'
+    )
+    writeFileSync(fauxCli, `@echo off\r\n"${process.execPath}" "${scriptNode}"\r\n`, 'utf8')
+    try {
+      process.env.AUTOWIN_RUN_JOURNAL_ROOT = racine
+      delete process.env.AUTOWIN_DETACHED_RUNS
+      const journaux: Array<{ token: string; path: string }> = []
+      const a = new AgyAdapter({ bin: () => fauxCli })
+      const g = a.send([{ role: 'user', content: 'hello-survie' }], {
+        onJournal: (token, path) => journaux.push({ token, path })
+      })
+      let final
+      for (;;) {
+        const s = await g.next()
+        if (s.done) {
+          final = s.value
+          break
+        }
+      }
+      expect(final.text).toBe('Réponse survécue')
+      expect(journaux).toHaveLength(1)
+      const journalPath = journaux[0].path
+      // Attend la preuve `.exit.json` posée par le relais juste après la fermeture du script.
+      for (let essai = 0; essai < 40 && survivableExitCode(journalPath) === undefined; essai++) {
+        await new Promise((r) => setTimeout(r, 50))
+      }
+      expect(survivableExitCode(journalPath)).toBe(0)
+      expect(readFileSync(journalPath, 'utf8')).toContain('agy-conv-99')
+      const recupere = recoverDetachedProviderResult('agy', journalPath, {
+        includeAssistantText: true
+      })
+      expect(recupere).toEqual({
+        text: 'Réponse survécue',
+        sessionId: 'agy-conv-99',
+        usage: { inputTokens: 200, outputTokens: 30, cacheReadTokens: 80 }
+      })
+    } finally {
+      if (ancienRoot === undefined) delete process.env.AUTOWIN_RUN_JOURNAL_ROOT
+      else process.env.AUTOWIN_RUN_JOURNAL_ROOT = ancienRoot
+      if (ancienDetached === undefined) delete process.env.AUTOWIN_DETACHED_RUNS
+      else process.env.AUTOWIN_DETACHED_RUNS = ancienDetached
+      rmSync(racine, { recursive: true, force: true })
+    }
+  }, 15_000)
 })

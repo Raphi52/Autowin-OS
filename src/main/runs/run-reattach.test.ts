@@ -2949,3 +2949,156 @@ describe('après un redémarrage, le journal rend les tests joués (conv-1423)',
     expect(trace?.testsNonComptes).toBeUndefined()
   })
 })
+
+describe('recoverDetachedProviderResult pour agy (Gemini)', () => {
+  let dossier = ''
+
+  afterEach(() => {
+    if (dossier) rmSync(dossier, { recursive: true, force: true })
+    dossier = ''
+  })
+
+  const ecrireJournal = (lignes: unknown[], codeSortie = 0): string => {
+    dossier = mkdtempSync(join(tmpdir(), 'reattach-agy-'))
+    const journal = join(dossier, 'agy.stdout.jsonl')
+    writeFileSync(
+      journal,
+      lignes.map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n') + '\n',
+      'utf8'
+    )
+    writeSurvivableExit(journal, codeSortie)
+    return journal
+  }
+
+  it('reconstitue texte, session, usage et preuves outils depuis un journal stream-json agy', () => {
+    const journal = ecrireJournal([
+      { event: 'init', conversation_id: 'agy-sess-1' },
+      {
+        event: 'step_update',
+        step_update: {
+          step_index: 1,
+          state: 'DONE',
+          step_type: 'tool',
+          tool_name: 'read_file',
+          tool_info: {
+            name: 'read_file',
+            parameters: { Path: 'src/main/providers/agy.ts' },
+            output: 'contenu'
+          }
+        }
+      },
+      {
+        event: 'step_update',
+        step_update: {
+          step_index: 2,
+          state: 'ACTIVE',
+          step_type: 'agent_response',
+          text_delta: 'Corrigé.'
+        }
+      },
+      {
+        event: 'result',
+        result: {
+          conversation_id: 'agy-sess-1',
+          status: 'SUCCESS',
+          response: 'Corrigé.',
+          usage: { input_tokens: 1000, output_tokens: 50, cache_read_tokens: 4000 }
+        }
+      }
+    ])
+    const recupere = recoverDetachedProviderResult('agy', journal, { includeAssistantText: true })
+    expect(recupere).toEqual({
+      text: 'Corrigé.',
+      sessionId: 'agy-sess-1',
+      usage: { inputTokens: 5000, outputTokens: 50, cacheReadTokens: 4000 },
+      executionEvidence: [
+        {
+          type: 'read_file',
+          kind: 'inspection',
+          status: 'completed',
+          ok: true,
+          summary: 'read_file src/main/providers/agy.ts',
+          path: 'src/main/providers/agy.ts',
+          paths: ['src/main/providers/agy.ts'],
+          stdout: 'contenu'
+        }
+      ]
+    })
+  })
+
+  it('se replie sur le texte diffusé ou finish quand result.response est vide', () => {
+    const j1 = ecrireJournal([
+      {
+        event: 'step_update',
+        step_update: {
+          step_index: 1,
+          state: 'ACTIVE',
+          step_type: 'agent_response',
+          text_delta: 'Diffusé.'
+        }
+      },
+      { event: 'result', result: { status: 'SUCCESS', response: '' } }
+    ])
+    expect(recoverDetachedProviderResult('agy', j1)?.text).toBe('Diffusé.')
+    rmSync(dossier, { recursive: true, force: true })
+
+    const j2 = ecrireJournal([
+      {
+        event: 'step_update',
+        step_update: {
+          step_index: 2,
+          state: 'DONE',
+          step_type: 'tool',
+          tool_name: 'finish',
+          tool_info: { name: 'finish', parameters: { summary: 'Résumé finish.' } }
+        }
+      },
+      { event: 'result', result: { status: 'SUCCESS', response: '' } }
+    ])
+    expect(recoverDetachedProviderResult('agy', j2)?.text).toBe('Résumé finish.')
+  })
+
+  it('refuse un journal agy sans result réussi ou en erreur', () => {
+    const jErreur = ecrireJournal([
+      { event: 'result', result: { status: 'ERROR', error: 'quota' } }
+    ])
+    expect(recoverDetachedProviderResult('agy', jErreur)).toBeUndefined()
+    rmSync(dossier, { recursive: true, force: true })
+
+    const jTronque = ecrireJournal([
+      {
+        event: 'step_update',
+        step_update: {
+          step_index: 1,
+          state: 'ACTIVE',
+          step_type: 'agent_response',
+          text_delta: 'Incomplet'
+        }
+      }
+    ])
+    expect(recoverDetachedProviderResult('agy', jTronque)).toBeUndefined()
+  })
+
+  it('contrat : chaque moteur CLI actif (claude, codex, agy) est reconnu par recoverDetachedProviderResult', () => {
+    const echantillons: Record<'claude' | 'codex' | 'agy', unknown[]> = {
+      claude: [
+        {
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          result: 'ok claude',
+          total_cost_usd: 0.01,
+          usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0 }
+        }
+      ],
+      codex: [{ type: 'item.completed', item: { type: 'agent_message', text: 'ok codex' } }],
+      agy: [{ event: 'result', result: { status: 'SUCCESS', response: 'ok agy' } }]
+    }
+    for (const [provider, lignes] of Object.entries(echantillons)) {
+      const j = ecrireJournal(lignes)
+      expect(recoverDetachedProviderResult(provider, j)?.text).toBe(`ok ${provider}`)
+      rmSync(dossier, { recursive: true, force: true })
+      dossier = ''
+    }
+  })
+})

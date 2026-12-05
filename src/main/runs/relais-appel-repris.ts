@@ -30,6 +30,7 @@ import {
   type EtapeConnue
 } from '../providers/claude-etapes'
 import { claudeToolResultText } from '../providers/claude'
+import { lireLigneAgy } from '../providers/agy'
 import { masquerSortie } from '../providers/sortie-masquee'
 import { masquerValeurs } from '../app/coffre-cles'
 import type { RecoverableChatProviderCall } from './chat-provider-recovery'
@@ -239,6 +240,15 @@ export class LignesDuFluxClaude {
   }
 }
 
+/** Le flux brut du CLI agy (`stream-json`) → lignes du bloc Actions, mêmes libellés qu'en direct. */
+export class LignesDuFluxAgy {
+  recevoir(ligne: string, _enDirect?: boolean): LigneDAction[] {
+    const lue = lireLigneAgy(ligne)
+    if (lue.kind !== 'statut') return []
+    return [{ text: lue.status, ...(lue.statusTarget ? { target: lue.statusTarget } : {}) }]
+  }
+}
+
 /** Clé de comparaison : une ligne de fin se compare sans sa durée, que le rattrapage n'a pas. */
 function cle(ligne: string): string {
   const fin = /^(.+?) (terminé|échoué)(?: - .*)?$/.exec(ligne)
@@ -319,9 +329,11 @@ export function relayerAppelRepris(options: {
   pasDEnvoiMs?: number
   pollMs?: number
 }): RelaisAppelRepris {
-  // Seul le flux `stream-json` de Claude est lu ici ; un autre fournisseur garde l'attente seule.
-  if (options.provider !== 'claude') return { arreter: async () => undefined }
-  const lecteur = new LignesDuFluxClaude(options.lireEtapes)
+  // Seuls les flux `stream-json` de Claude et d'agy sont lus ici ; un autre fournisseur garde l'attente seule.
+  if (options.provider !== 'claude' && options.provider !== 'agy')
+    return { arreter: async () => undefined }
+  const lecteur =
+    options.provider === 'agy' ? new LignesDuFluxAgy() : new LignesDuFluxClaude(options.lireEtapes)
   // Ce relais relit `run-stdout/` sur le disque : sa sortie ne passe pas par la pompe du routeur qui
   // masque celle des moteurs (`sortie-masquee.ts`). Il masque donc lui-même, comme elle : une valeur
   // du coffre devient `[secret:NOM]`, au fil comme au journal du tour. Les lignes d'avant le

@@ -8,7 +8,8 @@
  * Les événements intermédiaires n'ont pas pu être mesurés sans connexion : ils sont lus de façon
  * tolérante (tout champ texte connu), et c'est `result.response` qui fait foi en fin de tour.
  */
-import { spawn } from 'node:child_process'
+import type { ChildProcess, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { open, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -18,7 +19,9 @@ import { joinThinking } from './thinking'
 import type { Message, ProviderAdapter, SendOptions, SendResult, StreamChunk, Usage } from './types'
 import { envDuCoffre } from './cles-du-coffre'
 import { promptDuFil } from './prompt-du-fil'
+import { killEscalate } from './watchdog'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
+import { spawnSurvivable, type SurvivableRun } from '../runs/survivable-spawn'
 import { AUTOWIN_WORKSPACE_ENV } from '../../shared/app-identity'
 
 export const AGY_PROVIDER_ID = 'agy'
@@ -473,6 +476,7 @@ export class AgyAdapter implements ProviderAdapter {
     private readonly deps: {
       bin?: () => string | undefined
       spawnFn?: SpawnLike
+      spawnSurvivableFn?: typeof spawnSurvivable
       appDataDirs?: () => Promise<string[]> | string[]
     } = {}
   ) {}
@@ -530,43 +534,102 @@ export class AgyAdapter implements ProviderAdapter {
       cwd,
       attenteLongue: true
     })
-    const enfant = (this.deps.spawnFn ?? spawn)(bin, args, {
-      cwd,
-      // Clés du coffre, sans celles qui feraient quitter à agy la connexion par compte Google.
-      env: {
-        ...process.env,
-        ...envDuCoffre('agy'),
-        ...(fil ? { AUTOWIN_CONVERSATION_ID: fil } : {}),
-        ...opts.execution?.agentEnv,
-        ...copieALaDemande.env
-      },
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true
-    })
-    enfant.stdin?.on('error', () => {
-      /* agy mort avant d'avoir lu : son événement close signale la fin */
-    })
-    enfant.stdin?.end(
+    const entreeJson =
       JSON.stringify({
         event: 'user',
         message: { role: 'user', content: promptDuFil(messages, opts.system) }
       }) + '\n'
-    )
-    const arreter = (): void => {
+    // Clés du coffre, sans celles qui feraient quitter à agy la connexion par compte Google.
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      ...envDuCoffre('agy'),
+      ...(fil ? { AUTOWIN_CONVERSATION_ID: fil } : {}),
+      ...opts.execution?.agentEnv,
+      ...copieALaDemande.env
+    }
+    if (opts.signal?.aborted) {
+      copieALaDemande.arreter()
+      throw new Error('agy : tour interrompu')
+    }
+
+    const onJournal = opts.execution?.onJournal ?? opts.onJournal
+    const spawnToken = randomUUID()
+    let enfant: ChildProcess
+    let runSurvivable: SurvivableRun | undefined
+    let childPid: number | undefined
+    if (this.deps.spawnFn) {
+      enfant = this.deps.spawnFn(bin, args, {
+        cwd,
+        env,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true
+      })
+      enfant.stdin?.on('error', () => {
+        /* agy mort avant d'avoir lu : son événement close signale la fin */
+      })
+      enfant.stdin?.end(entreeJson)
+    } else {
+      // Couche commune survivable : sortie vers un journal disque et processus détaché, pour que
+      // le tour Gemini survive à un redémarrage d'Autowin OS et reparte tout seul à l'ouverture.
+      opts.execution?.onSpawnIntent?.(spawnToken, true)
       try {
-        enfant.kill()
-      } catch {
-        /* déjà mort */
+        runSurvivable = (this.deps.spawnSurvivableFn ?? spawnSurvivable)({
+          bin,
+          args,
+          cwd,
+          env,
+          runId: spawnToken,
+          stdin: entreeJson,
+          onJournalPrepared: onJournal
+            ? (journalPath) => onJournal(spawnToken, journalPath)
+            : undefined
+        })
+      } catch (erreur) {
+        opts.execution?.onSpawnIntent?.(spawnToken, false)
+        copieALaDemande.arreter()
+        throw erreur
+      }
+      enfant = runSurvivable.child
+      childPid = enfant.pid
+      if (childPid) {
+        if (opts.execution?.onSpawned) opts.execution.onSpawned(spawnToken, childPid)
+        else {
+          opts.execution?.onProcess?.(childPid, true)
+          opts.execution?.onSpawnIntent?.(spawnToken, false)
+        }
+      } else {
+        opts.execution?.onSpawnIntent?.(spawnToken, false)
       }
     }
-    opts.signal?.addEventListener('abort', arreter, { once: true })
 
     const file: LigneAgy[] = []
     let reveil: (() => void) | undefined
     let fini = false
+    let enfantFerme = false
+    let resultatRecu = false
+    let arretDemande = false
+    let motifTerminaison: string | undefined
     let reste = ''
     let conversationIdAgy: string | undefined
     let raisonnementDirectVu = false
+
+    const arreter = (): void => {
+      if (arretDemande) return
+      arretDemande = true
+      try {
+        if (runSurvivable) killEscalate(enfant)
+        else enfant.kill()
+      } catch {
+        /* déjà mort */
+      }
+      reveil?.()
+    }
+    opts.signal?.addEventListener('abort', arreter, { once: true })
+    opts.execution?.registerTermination?.((raison) => {
+      motifTerminaison = raison
+      arreter()
+    })
+
     const pousser = (l: LigneAgy): void => {
       if (l.kind === 'raisonnement' || (l.kind === 'texte' && Boolean(l.raisonnement))) {
         raisonnementDirectVu = true
@@ -578,13 +641,6 @@ export class AgyAdapter implements ProviderAdapter {
       if (!conversationIdAgy) conversationIdAgy = lireConversationIdAgy(ligneBrute)
       pousser(lireLigneAgy(ligneBrute))
     }
-    enfant.stdout?.setEncoding('utf8')
-    enfant.stdout?.on('data', (morceau: string) => {
-      reste += morceau
-      const lignes = reste.split(/\r?\n/)
-      reste = lignes.pop() ?? ''
-      for (const l of lignes) traiterLigneBrute(l)
-    })
     const terminer = (): void => {
       if (fini) return
       if (reste) traiterLigneBrute(reste)
@@ -592,8 +648,33 @@ export class AgyAdapter implements ProviderAdapter {
       fini = true
       reveil?.()
     }
-    enfant.on('close', terminer)
-    enfant.on('error', terminer)
+    const cloreProcessus = (): void => {
+      if (enfantFerme) return
+      enfantFerme = true
+      if (childPid) opts.execution?.onProcess?.(childPid, false)
+      reveil?.()
+    }
+
+    if (runSurvivable) {
+      enfant.on('close', cloreProcessus)
+      enfant.on('error', cloreProcessus)
+      // `fini` ne tombe qu'après le drain complet du journal par `tail` : sinon les dernières
+      // lignes (dont l'événement `result`) pourraient être manquées à la fermeture du relais.
+      void runSurvivable
+        .tail(traiterLigneBrute, { isComplete: () => enfantFerme, signal: opts.signal })
+        .catch(() => undefined)
+        .finally(terminer)
+    } else {
+      enfant.stdout?.setEncoding('utf8')
+      enfant.stdout?.on('data', (morceau: string) => {
+        reste += morceau
+        const lignes = reste.split(/\r?\n/)
+        reste = lignes.pop() ?? ''
+        for (const l of lignes) traiterLigneBrute(l)
+      })
+      enfant.on('close', terminer)
+      enfant.on('error', terminer)
+    }
 
     const lecteurTranscript = creerLecteurTranscriptAgy(
       this.deps.appDataDirs ?? (() => dossiersAppDataAgyParDefaut())
@@ -625,7 +706,7 @@ export class AgyAdapter implements ProviderAdapter {
         const l = file.shift()
         if (!l) {
           for (const chunk of await drainerTranscript(fini)) yield chunk
-          if (fini && file.length === 0) break
+          if ((fini || opts.signal?.aborted || motifTerminaison) && file.length === 0) break
           if (file.length > 0) continue
           await new Promise<void>((r) => (reveil = r))
           reveil = undefined
@@ -716,6 +797,7 @@ export class AgyAdapter implements ProviderAdapter {
             yield { delta: final.slice(texte.length) }
           const usage = normaliserUsageAgy(r.usage, derniereEtapeUsage)
           const thinking = joinThinking(reasoningFragments)
+          resultatRecu = true
           return {
             text: final,
             provider: this.id,
@@ -727,12 +809,16 @@ export class AgyAdapter implements ProviderAdapter {
           }
         }
       }
+      if (motifTerminaison) throw new Error(motifTerminaison)
       if (opts.signal?.aborted) throw new Error('agy : tour interrompu')
       throw new Error('agy : le programme s’est arrêté sans rendre de résultat')
     } finally {
       clearInterval(sondeTranscript)
       opts.signal?.removeEventListener('abort', arreter)
-      arreter()
+      // En mode survivable, ne pas tuer un relais qui vient de rendre son résultat : il écrit sa
+      // preuve `.exit.json` et se ferme tout seul dès la sortie d'agy.
+      if (!resultatRecu || opts.signal?.aborted || !runSurvivable) arreter()
+      runSurvivable?.release()
       copieALaDemande.arreter()
     }
   }
