@@ -1,7 +1,14 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
-import { AGY_CONNEXION_REQUISE, AgyAdapter, lireLigneAgy, modelesAgy, resolveAgyBin } from './agy'
+import {
+  AGY_CONNEXION_REQUISE,
+  AgyAdapter,
+  enregistrerTransportsAgy,
+  lireLigneAgy,
+  modelesAgy,
+  resolveAgyBin
+} from './agy'
 import { planProviderLogin } from './provider-login'
 
 // Sortie RÉELLE d'agy 1.5.0 sans connexion (mesurée le 2026-11-04).
@@ -152,5 +159,112 @@ describe('agy', () => {
 
   it('connexion : agy.exe lancé sans argument', () => {
     expect(planProviderLogin('agy', 'C:\\L\\agy.exe').command).toBe('& "C:\\L\\agy.exe"')
+  })
+
+  it('modèle groupé + effort : résout vers l’id exact déclaré par agy models', async () => {
+    enregistrerTransportsAgy([
+      {
+        model: 'gemini-4-hydrogen',
+        transportByEffort: {
+          low: 'gemini-4-hydrogen-low',
+          high: 'gemini-4-hydrogen-high',
+          xhigh: 'gemini-4-hydrogen-xhigh'
+        }
+      }
+    ])
+    const args: string[][] = []
+    const ok = '{"event":"result","result":{"status":"SUCCESS","response":"x"}}'
+    const g = new AgyAdapter({ bin: () => 'agy.exe', spawnFn: fauxSpawn(ok, args) }).send(
+      [{ role: 'user', content: 'q' }],
+      { model: 'gemini-4-hydrogen', reasoningEffort: 'xhigh' }
+    )
+    let resultat
+    for (;;) {
+      const step = await g.next()
+      if (step.done) {
+        resultat = step.value
+        break
+      }
+    }
+    expect(args[0]).toEqual(expect.arrayContaining(['--model', 'gemini-4-hydrogen-xhigh']))
+    expect(args[0]).not.toContain('--effort')
+    expect(resultat.model).toBe('gemini-4-hydrogen-xhigh')
+  })
+
+  it('tour de chat (conversationId + workspaceCwd) : passe --dangerously-skip-permissions et le cwd du fil', async () => {
+    const args: string[][] = []
+    const optionsSpawn: Array<{ cwd?: string; env?: Record<string, string> }> = []
+    const ok = '{"event":"result","result":{"status":"SUCCESS","response":"fait"}}'
+    const base = fauxSpawn(ok, args)
+    const spawnFn = ((bin: string, a: string[], opts: { cwd?: string; env?: Record<string, string> }) => {
+      optionsSpawn.push(opts)
+      return (base as unknown as (b: string, x: string[]) => unknown)(bin, a)
+    }) as never
+
+    const gChat = new AgyAdapter({ bin: () => 'agy.exe', spawnFn }).send(
+      [{ role: 'user', content: 'construis' }],
+      { conversationId: 'conv-42', workspaceCwd: 'D:\\MonProjet' }
+    )
+    while (!(await gChat.next()).done) {
+      /* vide */
+    }
+    expect(args[0]).toContain('--dangerously-skip-permissions')
+    expect(optionsSpawn[0].cwd).toBe('D:\\MonProjet')
+    expect(optionsSpawn[0].env?.AUTOWIN_CONVERSATION_ID).toBe('conv-42')
+
+    const gLecture = new AgyAdapter({ bin: () => 'agy.exe', spawnFn }).send(
+      [{ role: 'user', content: 'surveille' }],
+      { conversationId: 'conv-42', workspaceCwd: 'D:\\MonProjet', toolProfile: 'watchdog-read-only' }
+    )
+    while (!(await gLecture.next()).done) {
+      /* vide */
+    }
+    expect(args[1]).not.toContain('--dangerously-skip-permissions')
+  })
+
+  it('result.response vide ("") ne jette pas le texte déjà diffusé ni le résumé de finish', async () => {
+    const avecTexte = [
+      '{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"Logo mis à jour."}}',
+      '{"event":"result","result":{"status":"SUCCESS","response":""}}'
+    ].join('\n')
+    const r1 = await jouer(avecTexte)
+    expect(r1.resultat.text).toBe('Logo mis à jour.')
+
+    const avecFinish = [
+      '{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_name":"finish","tool_info":{"name":"finish","parameters":{"summary":"Icône générée."}}}}',
+      '{"event":"result","result":{"status":"SUCCESS","response":""}}'
+    ].join('\n')
+    const r2 = await jouer(avecFinish)
+    expect(r2.resultat.text).toBe('Icône générée.')
+    expect(r2.deltas.join('')).toBe('Icône générée.')
+  })
+
+  it('relaie les étapes outils en status live et additionne cache_read_tokens dans usage', async () => {
+    const flux = [
+      '{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"echo bonjour"}}}}',
+      '{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_name":"run_command","duration_seconds":0.4,"tool_info":{"name":"run_command","parameters":{"CommandLine":"echo bonjour"},"output":"bonjour"}}}',
+      '{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"OK","usage":{"input_tokens":2000,"output_tokens":40,"cache_read_tokens":10000}}}',
+      '{"event":"result","result":{"status":"SUCCESS","response":"OK","usage":{"input_tokens":15000,"output_tokens":150,"cache_read_tokens":10000}}}'
+    ].join('\n')
+    const a = new AgyAdapter({ bin: () => 'agy.exe', spawnFn: fauxSpawn(flux) })
+    const g = a.send([{ role: 'user', content: 'go' }])
+    const statuts: string[] = []
+    let final
+    for (;;) {
+      const s = await g.next()
+      if (s.done) {
+        final = s.value
+        break
+      }
+      if (s.value.status) statuts.push(s.value.status)
+    }
+    expect(statuts).toEqual(['run_command : echo bonjour', 'run_command terminé - 1 s'])
+    expect(final.usage).toEqual({
+      inputTokens: 25000,
+      outputTokens: 150,
+      cacheReadTokens: 10000,
+      derniereEntree: 12000,
+      derniereEntreeCache: 10000
+    })
   })
 })

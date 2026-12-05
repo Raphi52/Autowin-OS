@@ -1,5 +1,10 @@
 import { texteFil, PastilleEnTete, type ModeleDuFil } from './chat-view-outils'
-import { OrchestratorModelSelector, type OrchestratorAccounts } from './OrchestratorModelSelector'
+import {
+  OrchestratorModelSelector,
+  type OrchestratorAccounts,
+  type OrchestratorProviderStatus
+} from './OrchestratorModelSelector'
+import { libelleFournisseur } from './provider-labels'
 import { shortModelLabel } from './model-display-label'
 import { nomDeDossier } from './conversation-groups'
 import { ForkIcon } from './chat-view-icons'
@@ -46,6 +51,7 @@ export function EnTeteDuFil({
   openRunsCount,
   pagesNonVues,
   placePanneau,
+  providerStatuses,
   runtimeIdentity,
   send,
   setBrancheMenu,
@@ -84,6 +90,7 @@ export function EnTeteDuFil({
   openRunsCount: number
   pagesNonVues: number
   placePanneau: string
+  providerStatuses?: OrchestratorProviderStatus[]
   runtimeIdentity: ChatRuntimeIdentity | null
   send: (text?: string | undefined, options?: SendOptions | undefined) => Promise<void>
   setBrancheMenu: React.Dispatch<
@@ -147,7 +154,9 @@ export function EnTeteDuFil({
               tourEnCours={active?.hasStreamingTurn === true}
             />
             <span className={`chat-runtime-provider is-${bindingEffectif?.provider ?? 'loading'}`}>
-              {bindingEffectif?.provider ?? texteFil('entete.connexion')}
+              {bindingEffectif?.provider
+                ? libelleFournisseur(bindingEffectif.provider)
+                : texteFil('entete.connexion')}
             </span>
             {/*
                     LE MODÈLE DU FIL, EN LISTE DÉROULANTE (2026-10-11). Il était affiché
@@ -160,6 +169,7 @@ export function EnTeteDuFil({
               busy={busy}
               catalogLoaded={modelCatalogLoaded}
               models={modelCatalog}
+              statuses={providerStatuses}
               binding={bindingEffectif}
               pending={modelChangePending}
               error={modelChangeError}

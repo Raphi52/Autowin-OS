@@ -36,7 +36,10 @@ import type {
 } from './chat-view-types'
 import { declarerVueChatMontee } from './vue-chat-montee'
 import { lireBrouillons } from './brouillons-persistes'
-import { type OrchestratorAccounts } from './OrchestratorModelSelector'
+import {
+  type OrchestratorAccounts,
+  type OrchestratorProviderStatus
+} from './OrchestratorModelSelector'
 import { ChatMosaic } from './ChatMosaic'
 import { WorkflowsPanel } from './WorkflowsPanel'
 // La classe `.lisere-dessus` vit dans cette feuille : importee ICI et non « heritee » d'une
@@ -348,6 +351,9 @@ export function ChatView({
     () => new Set()
   )
   const [modelCatalog, setModelCatalog] = useState<RuntimeModel[]>([])
+  const [providerStatuses, setProviderStatuses] = useState<
+    OrchestratorProviderStatus[] | undefined
+  >(undefined)
   const [orchestratorBinding, setOrchestratorBinding] = useState<{
     provider: string
     model?: string
@@ -658,6 +664,13 @@ export function ChatView({
       setModelCatalogLoaded(true)
       setRuntimeIdentity(resolved)
     }
+    void Promise.resolve(window.api.providerStatus?.())
+      .then((liste) => {
+        if (generation === runtimeRefreshGenerationRef.current && Array.isArray(liste)) {
+          setProviderStatuses(liste as OrchestratorProviderStatus[])
+        }
+      })
+      .catch(() => undefined)
     return resolved
   }
 
@@ -1790,6 +1803,7 @@ export function ChatView({
           passageSelectionne={passageSelectionne}
           phrasesAccueil={phrasesAccueil}
           placePanneau={placePanneau}
+          providerStatuses={providerStatuses}
           planDuFilOuvert={planDuFilOuvert}
           pointerMomentVideo={pointerMomentVideo}
           positionARestaurerRef={positionARestaurerRef}

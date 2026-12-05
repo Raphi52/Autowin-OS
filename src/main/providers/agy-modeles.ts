@@ -7,37 +7,109 @@
  * au moment de ce correctif.
  */
 import { execFile } from 'node:child_process'
-import { modelesAgy, resolveAgyBin } from './agy'
+import type { ReasoningEffort } from '../profil/roles'
+import { enregistrerTransportsAgy, modelesAgy, resolveAgyBin } from './agy'
 
-export type ModeleAgy = ReturnType<typeof modelesAgy>[number]
+export interface ModeleAgy {
+  id: string
+  provider: string
+  model: string
+  label: string
+  reasoningEfforts: ReasoningEffort[]
+  defaultReasoningEffort: ReasoningEffort
+  transportByEffort?: Partial<Record<ReasoningEffort, string>>
+  dynamicallyLoaded: boolean
+}
+
+const EFFORT_SUFFIX_RE = /^(gemini-[a-z0-9][a-z0-9.-]*)-(minimal|low|medium|high|xhigh|max|ultra)$/
+const LABEL_EFFORT_RE = /\s*\((minimal|low|medium|high|xhigh|max|ultra)\)\s*$/i
+const ORDRE_EFFORTS: readonly ReasoningEffort[] = [
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultra'
+]
+const ORDRE_DEFAUT: readonly ReasoningEffort[] = ['high', 'medium', 'low', 'xhigh', 'max']
+
+function extraireVariante(
+  id: string,
+  libelleBrut: string
+): {
+  baseId: string
+  effort: ReasoningEffort
+  label: string
+} {
+  const match = EFFORT_SUFFIX_RE.exec(id)
+  if (!match) {
+    return { baseId: id, effort: 'none', label: libelleBrut || id }
+  }
+  const baseId = match[1]
+  const effort = match[2] as ReasoningEffort
+  const label = libelleBrut.replace(LABEL_EFFORT_RE, '').trim() || baseId
+  return { baseId, effort, label }
+}
 
 /**
  * Lit la sortie de `agy models` : une ligne `<id>\t<libellé>` par modèle, après une ligne
- * « Fetching available models... » (mesuré, agy 1.5.0, 2026-11-04). Seuls les modèles Gemini sont
+ * « Fetching available models... » (mesuré, agy 1.5.0 / 1.5.25). Seuls les modèles Gemini sont
  * gardés : l'onglet « Gemini » les regroupe, et Claude passe par Claude Code, jamais par agy.
- * L'effort est dans l'id (`gemini-3.8-flash-high|medium|low`) : chaque variante est une entrée.
+ * Quand l'effort est encodé dans l'id (`gemini-4-hydrogen-high|medium|low|xhigh`), les variantes
+ * d'un même modèle sont regroupées sous une seule entrée avec leurs crans d'effort.
  */
 export function lireModelesAgy(sortie: string): ModeleAgy[] {
   const vus = new Set<string>()
-  return sortie.split(/\r?\n/).flatMap((ligne) => {
+  const groupes = new Map<
+    string,
+    {
+      label: string
+      efforts: Set<ReasoningEffort>
+      transports: Partial<Record<ReasoningEffort, string>>
+    }
+  >()
+
+  for (const ligne of sortie.split(/\r?\n/)) {
     const [id = '', ...reste] = ligne.trim().split('\t')
-    if (!/^gemini-[a-z0-9][a-z0-9.-]*$/.test(id) || vus.has(id)) return []
+    if (!/^gemini-[a-z0-9][a-z0-9.-]*$/.test(id) || vus.has(id)) continue
     vus.add(id)
-    return [
-      {
-        id: `agy/${id}`,
-        provider: 'agy',
-        model: id,
-        label: reste.join(' ').trim() || id,
-        reasoningEfforts: ['none'],
-        defaultReasoningEffort: 'none',
-        dynamicallyLoaded: true
-      }
-    ]
-  })
+    const { baseId, effort, label } = extraireVariante(id, reste.join(' ').trim())
+    const groupe = groupes.get(baseId) ?? {
+      label,
+      efforts: new Set<ReasoningEffort>(),
+      transports: {}
+    }
+    if (!groupes.has(baseId)) groupes.set(baseId, groupe)
+    groupe.efforts.add(effort)
+    groupe.transports[effort] = id
+  }
+
+  const resultats: ModeleAgy[] = []
+  for (const [baseId, groupe] of groupes) {
+    const reels = ORDRE_EFFORTS.filter((e) => groupe.efforts.has(e))
+    const aDesEfforts = reels.length > 0
+    const reasoningEfforts: ReasoningEffort[] = aDesEfforts ? reels : ['none']
+    const defaultReasoningEffort: ReasoningEffort = aDesEfforts
+      ? (ORDRE_DEFAUT.find((e) => reasoningEfforts.includes(e)) ?? reasoningEfforts[0])
+      : 'none'
+    const transportByEffort = aDesEfforts ? groupe.transports : undefined
+    resultats.push({
+      id: `agy/${baseId}`,
+      provider: 'agy',
+      model: baseId,
+      label: groupe.label,
+      reasoningEfforts,
+      defaultReasoningEffort,
+      ...(transportByEffort ? { transportByEffort } : {}),
+      dynamicallyLoaded: true
+    })
+  }
+  enregistrerTransportsAgy(resultats)
+  return resultats
 }
 
-/** `agy models` — environ 1,3 s mesuré ; abandonné au-delà de 15 s. */
+/** `agy models` — environ 1,3 à 5 s mesuré ; abandonné au-delà de 15 s. */
 function listerAgy(bin: string): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(bin, ['models'], { timeout: 15_000, windowsHide: true }, (erreur, stdout) =>
@@ -47,9 +119,8 @@ function listerAgy(bin: string): Promise<string> {
 }
 
 /**
- * Catalogue agy : l'entrée « défaut » (le modèle que choisit agy), puis chaque modèle Gemini que
- * `agy models` annonce. Programme absent → rien ; listage en panne → l'entrée « défaut » seule,
- * comme avant ce correctif.
+ * Catalogue agy : chaque modèle Gemini annoncé par `agy models`, ou à défaut l'entrée générique
+ * « défaut » quand le listage échoue ou ne rend aucun modèle Gemini. Programme absent → rien.
  */
 export async function catalogueAgy(
   resoudre: () => string | undefined = resolveAgyBin,
@@ -57,9 +128,10 @@ export async function catalogueAgy(
 ): Promise<ModeleAgy[]> {
   const bin = resoudre()
   if (!bin) return []
-  const defaut = modelesAgy(() => bin)
+  const defaut: ModeleAgy[] = modelesAgy(() => bin)
   try {
-    return [...defaut, ...lireModelesAgy(await lister(bin))]
+    const listes = lireModelesAgy(await lister(bin))
+    return listes.length > 0 ? listes : defaut
   } catch {
     return defaut
   }

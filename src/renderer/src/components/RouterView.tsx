@@ -43,6 +43,7 @@ const PROVIDER_LABEL = LIBELLES_FOURNISSEURS
 const RE_AUTH_HINT: Record<string, CleSettings> = {
   claude: 'routeur.reauth.claude',
   codex: 'routeur.reauth.codex',
+  agy: 'routeur.reauth.gemini',
   kimi: 'routeur.reauth.kimi',
   gemini: 'routeur.reauth.gemini'
 }
@@ -184,6 +185,11 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
           s.provider === provider ? { ...s, status: res.status, testable: s.testable } : s
         )
       )
+      if (res.status === 'authenticated') {
+        const refreshed = await window.api.models(true).catch(() => null)
+        if (Array.isArray(refreshed)) setModels(refreshed as RuntimeModel[])
+        window.dispatchEvent(new CustomEvent('autowin:quotas-stale'))
+      }
     } catch (reason) {
       // le probe borné a échoué → statut inchangé (jamais « authentifié » à tort), MAIS dit :
       // un `catch {}` muet rendait le bouton « Tester » indiscernable d'un bouton mort.
@@ -359,7 +365,7 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
                       {testing[provider] ? t('routeur.test') : t('routeur.tester')}
                     </button>
                   )}
-                  {st.status !== 'authenticated' &&
+                  {(st.status !== 'authenticated' || provider === 'agy') &&
                     st.status !== 'standby' &&
                     // Un service direct se « connecte » par sa variable d'environnement, pas par un login.
                     !provider.startsWith('api-') && (

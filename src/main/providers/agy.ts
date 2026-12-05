@@ -16,6 +16,7 @@ import type { Message, ProviderAdapter, SendOptions, SendResult, StreamChunk, Us
 import { envDuCoffre } from './cles-du-coffre'
 import { promptDuFil } from './prompt-du-fil'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
+import { AUTOWIN_WORKSPACE_ENV } from '../../shared/app-identity'
 
 export const AGY_PROVIDER_ID = 'agy'
 
@@ -38,19 +39,52 @@ export function resolveAgyBin(
   return candidats.find((c) => exists(c))
 }
 
+export interface AgyUsageBrut {
+  input_tokens?: number
+  output_tokens?: number
+  thinking_tokens?: number
+  cache_read_tokens?: number
+}
+
 export interface AgyResultat {
   status?: string
   response?: string
   error?: string
   conversation_id?: string
-  usage?: { input_tokens?: number; output_tokens?: number }
+  usage?: AgyUsageBrut
 }
 
 export type LigneAgy =
-  | { kind: 'texte'; texte: string }
+  | { kind: 'texte'; texte: string; usage?: AgyUsageBrut }
+  | {
+      kind: 'statut'
+      status: string
+      statusTarget?: string
+      statusDetail?: { envoye: string; retour: string }
+    }
+  | { kind: 'etape_usage'; usage: AgyUsageBrut }
+  | { kind: 'finish_texte'; texte: string }
   | { kind: 'resultat'; resultat: AgyResultat }
   | { kind: 'connexion' }
   | { kind: 'ignore' }
+
+function cibleOutilAgy(params: Record<string, unknown> | undefined): string | undefined {
+  if (!params) return undefined
+  for (const cle of ['CommandLine', 'Path', 'TargetFile', 'SearchPath', 'Query', 'Pattern', 'Url']) {
+    const val = params[cle]
+    if (typeof val === 'string' && val.trim()) return val.trim().replace(/\s+/g, ' ')
+  }
+  return undefined
+}
+
+function texteOutilFinish(params: Record<string, unknown> | undefined): string | undefined {
+  if (!params) return undefined
+  for (const cle of ['response', 'message', 'summary', 'result', 'text']) {
+    const val = params[cle]
+    if (typeof val === 'string' && val.trim()) return val.trim()
+  }
+  return undefined
+}
 
 /** Lit UNE ligne de sortie. Ligne vide, coupée ou non JSON → ignorée (jamais d'exception). */
 export function lireLigneAgy(ligne: string): LigneAgy {
@@ -67,13 +101,63 @@ export function lireLigneAgy(ligne: string): LigneAgy {
   if (evt.event === 'result' && evt.result && typeof evt.result === 'object') {
     return { kind: 'resultat', resultat: evt.result as AgyResultat }
   }
-  // Format réel mesuré (agy 1.5.0, connecté) : le texte arrive en
-  // step_update.text_delta sur les étapes « agent_response ».
+  // Format réel mesuré (agy 1.5.0 / 1.5.25, connecté) : le texte arrive en
+  // step_update.text_delta sur les étapes « agent_response », et les outils en step_type « tool ».
   const etape = evt.step_update as Record<string, unknown> | undefined
   if (evt.event === 'step_update' && etape && typeof etape === 'object') {
-    const d = etape.text_delta
-    if (etape.step_type === 'agent_response' && typeof d === 'string' && d) {
-      return { kind: 'texte', texte: d }
+    const stepUsage =
+      etape.usage && typeof etape.usage === 'object' ? (etape.usage as AgyUsageBrut) : undefined
+    if (etape.step_type === 'agent_response') {
+      const d = etape.text_delta
+      if (typeof d === 'string' && d) {
+        return stepUsage ? { kind: 'texte', texte: d, usage: stepUsage } : { kind: 'texte', texte: d }
+      }
+      if (etape.state === 'DONE' && stepUsage) {
+        return { kind: 'etape_usage', usage: stepUsage }
+      }
+      return { kind: 'ignore' }
+    }
+    if (etape.step_type === 'tool') {
+      const info =
+        etape.tool_info && typeof etape.tool_info === 'object'
+          ? (etape.tool_info as Record<string, unknown>)
+          : undefined
+      const nom =
+        (typeof etape.tool_name === 'string' && etape.tool_name) ||
+        (typeof info?.name === 'string' && info.name) ||
+        'outil'
+      const params =
+        info?.parameters && typeof info.parameters === 'object'
+          ? (info.parameters as Record<string, unknown>)
+          : undefined
+      if (nom === 'finish' && etape.state === 'DONE') {
+        const resume = texteOutilFinish(params)
+        if (resume) return { kind: 'finish_texte', texte: resume }
+      }
+      const cible = cibleOutilAgy(params)
+      if (etape.state === 'ACTIVE') {
+        const complet = cible ? `${nom} : ${cible}` : nom
+        const court = complet.length > 120 ? `${complet.slice(0, 117)}...` : complet
+        return {
+          kind: 'statut',
+          status: court,
+          ...(complet !== court ? { statusTarget: complet } : {})
+        }
+      }
+      if (etape.state === 'DONE') {
+        const sec =
+          typeof etape.duration_seconds === 'number' && Number.isFinite(etape.duration_seconds)
+            ? ` - ${Math.max(1, Math.round(etape.duration_seconds))} s`
+            : ''
+        const envoye = params ? JSON.stringify(params) : ''
+        const retour = typeof info?.output === 'string' ? info.output : ''
+        return {
+          kind: 'statut',
+          status: `${nom} terminé${sec}`,
+          ...(envoye || retour ? { statusDetail: { envoye, retour } } : {})
+        }
+      }
+      return { kind: 'ignore' }
     }
     return { kind: 'ignore' }
   }
@@ -84,11 +168,79 @@ export function lireLigneAgy(ligne: string): LigneAgy {
   return { kind: 'ignore' }
 }
 
+export function normaliserUsageAgy(
+  brut: AgyUsageBrut | undefined,
+  derniereEtape?: AgyUsageBrut
+): Usage | undefined {
+  if (!brut) return undefined
+  const frais = brut.input_tokens ?? 0
+  const cache = brut.cache_read_tokens ?? 0
+  const aDuCache = typeof brut.cache_read_tokens === 'number'
+  const derniereFrais = derniereEtape?.input_tokens
+  const derniereCache = derniereEtape?.cache_read_tokens ?? 0
+  const derniereEntree =
+    typeof derniereFrais === 'number' ? derniereFrais + derniereCache : undefined
+  return {
+    inputTokens: frais + cache,
+    outputTokens: brut.output_tokens ?? 0,
+    ...(aDuCache ? { cacheReadTokens: cache } : {}),
+    ...(derniereEntree !== undefined
+      ? {
+          derniereEntree,
+          ...(typeof derniereEtape?.cache_read_tokens === 'number'
+            ? { derniereEntreeCache: derniereCache }
+            : {})
+        }
+      : {})
+  }
+}
+
 function estErreurConnexion(r: AgyResultat): boolean {
   return /authenticat|log ?in|sign ?in/i.test(r.error ?? '')
 }
 
 type SpawnLike = typeof spawn
+
+export interface AgyTransportResolution {
+  model: string | undefined
+  effort: string | undefined
+}
+
+const EFFORTS_CLI_AGY = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
+const transportsParModele = new Map<string, Partial<Record<string, string>>>()
+
+/**
+ * Mémorise le mapping `(modèle groupé, effort) -> id exact annoncé par agy models`
+ * afin que l'adaptateur transmette l'identifiant réel attendu par le CLI.
+ */
+export function enregistrerTransportsAgy(
+  modeles: ReadonlyArray<{ model: string; transportByEffort?: Partial<Record<string, string>> }>
+): void {
+  for (const modele of modeles) {
+    if (modele.transportByEffort && Object.keys(modele.transportByEffort).length > 0) {
+      transportsParModele.set(modele.model, { ...modele.transportByEffort })
+    }
+  }
+}
+
+export function resoudreSelectionAgy(
+  model: string | undefined,
+  reasoningEffort: string | undefined
+): AgyTransportResolution {
+  const effort =
+    reasoningEffort && EFFORTS_CLI_AGY.has(reasoningEffort) ? reasoningEffort : undefined
+  if (!model || model === 'default') return { model: undefined, effort }
+  const transports = transportsParModele.get(model)
+  if (transports) {
+    const cible =
+      (reasoningEffort && transports[reasoningEffort]) ??
+      transports.high ??
+      transports.medium ??
+      Object.values(transports).find((v): v is string => typeof v === 'string')
+    if (cible) return { model: cible, effort: undefined }
+  }
+  return { model, effort }
+}
 
 export class AgyAdapter implements ProviderAdapter {
   readonly id = AGY_PROVIDER_ID
@@ -119,24 +271,49 @@ export class AgyAdapter implements ProviderAdapter {
   ): AsyncGenerator<StreamChunk, SendResult, void> {
     const bin = this.bin()
     if (!bin) throw new Error('agy introuvable — installe Antigravity CLI (agy.exe absent)')
-    const model = opts.model && opts.model !== 'default' ? opts.model : undefined
+    const selection = resoudreSelectionAgy(opts.model, opts.reasoningEffort)
+    const model = selection.model
+    const fil = opts.conversationId?.trim()
+    const cwd =
+      opts.execution?.cwd ??
+      opts.workspaceCwd?.trim() ??
+      process.env[AUTOWIN_WORKSPACE_ENV]?.trim() ??
+      undefined
+    // Un tour de chat outillé (hors surveillance / lecture seule / sans outil) et un run reçoivent
+    // `--dangerously-skip-permissions` : sans lui, agy lancé en mode caché (`windowsHide: true`)
+    // reste en `request-review` et son bac à sable AppContainer échoue en 0xC0000142 sur run_command.
+    const outille =
+      Boolean(opts.execution?.cwd) ||
+      Boolean(
+        fil &&
+          opts.toolProfile !== 'watchdog-read-only' &&
+          opts.toolProfile !== 'lecture-seule' &&
+          opts.toolProfile !== 'sans-outil'
+      )
     // Le fil part par stdin (une ligne NDJSON), jamais en argument : un long fil dépassait la
     // limite de 32 767 caractères de la ligne de commande Windows → spawn ENAMETOOLONG
     // (2026-11-04). `-p=` vide + --input-format stream-json : accepté par agy 1.5.0.
     const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '-p=']
     if (model) args.push('--model', model)
-    if (opts.execution?.cwd) args.push('--dangerously-skip-permissions')
+    if (selection.effort) args.push('--effort', selection.effort)
+    if (outille) args.push('--dangerously-skip-permissions')
     // LA COPIE DU FIL S'OUVRE À SA PREMIÈRE ÉCRITURE : le contrôle personnel d'agy (`hooks-des-cli.ts`)
     // trouve la conf de ce lancement par son environnement. agy laisse son contrôle attendre l'ouverture.
     const copieALaDemande = await armerCopieALaDemandeDuCli({
       conversationId: opts.conversationId,
-      cwd: opts.execution?.cwd,
+      cwd,
       attenteLongue: true
     })
     const enfant = (this.deps.spawnFn ?? spawn)(bin, args, {
-      cwd: opts.execution?.cwd,
+      cwd,
       // Clés du coffre, sans celles qui feraient quitter à agy la connexion par compte Google.
-      env: { ...process.env, ...envDuCoffre('agy'), ...copieALaDemande.env },
+      env: {
+        ...process.env,
+        ...envDuCoffre('agy'),
+        ...(fil ? { AUTOWIN_CONVERSATION_ID: fil } : {}),
+        ...opts.execution?.agentEnv,
+        ...copieALaDemande.env
+      },
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true
     })
@@ -184,6 +361,8 @@ export class AgyAdapter implements ProviderAdapter {
     enfant.on('error', terminer)
 
     let texte = ''
+    let texteFinish = ''
+    let derniereEtapeUsage: AgyUsageBrut | undefined
     try {
       for (;;) {
         const l = file.shift()
@@ -196,24 +375,42 @@ export class AgyAdapter implements ProviderAdapter {
         if (l.kind === 'connexion') throw new Error(AGY_CONNEXION_REQUISE)
         if (l.kind === 'texte') {
           texte += l.texte
+          if (l.usage) derniereEtapeUsage = l.usage
           yield { delta: l.texte }
+          continue
+        }
+        if (l.kind === 'etape_usage') {
+          derniereEtapeUsage = l.usage
+          continue
+        }
+        if (l.kind === 'finish_texte') {
+          texteFinish = l.texte
+          continue
+        }
+        if (l.kind === 'statut') {
+          yield {
+            delta: '',
+            status: l.status,
+            ...(l.statusTarget ? { statusTarget: l.statusTarget } : {}),
+            ...(l.statusDetail ? { statusDetail: l.statusDetail } : {})
+          }
           continue
         }
         if (l.kind === 'resultat') {
           const r = l.resultat
-          if (r.status === 'ERROR') {
+          if (r.status && r.status !== 'SUCCESS') {
             throw new Error(
               estErreurConnexion(r)
                 ? AGY_CONNEXION_REQUISE
-                : `agy : ${r.error || 'échec sans détail'}`
+                : `agy : ${r.error || r.status || 'échec sans détail'}`
             )
           }
-          const final = r.response ?? texte
+          const reponseFinale =
+            typeof r.response === 'string' && r.response.length > 0 ? r.response : ''
+          const final = reponseFinale || texte || texteFinish
           if (final.length > texte.length && final.startsWith(texte))
             yield { delta: final.slice(texte.length) }
-          const usage: Usage | undefined = r.usage
-            ? { inputTokens: r.usage.input_tokens ?? 0, outputTokens: r.usage.output_tokens ?? 0 }
-            : undefined
+          const usage = normaliserUsageAgy(r.usage, derniereEtapeUsage)
           return {
             text: final,
             provider: this.id,

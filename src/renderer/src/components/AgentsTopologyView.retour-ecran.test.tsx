@@ -117,4 +117,45 @@ describe('Agents Studio — retour à l’écran', () => {
     await rendre(true)
     expect(topology).toHaveBeenCalledTimes(1)
   })
+
+  it('recharge aussi les modèles quand le rafraîchissement des rôles arrive après le démarrage', async () => {
+    let ecouteur: ((event: { type: string; scope?: string }) => void) | undefined
+    let catalogueCourant = [...models]
+    ;(globalThis as unknown as { window: { api: unknown } }).window.api = {
+      models: async () => catalogueCourant,
+      topology: async () => topologie('xhigh'),
+      roles: async () => ({}),
+      profiles: async () => [],
+      onAppEvent: (cb: (event: { type: string; scope?: string }) => void) => {
+        ecouteur = cb
+        return () => undefined
+      },
+      setTopology: vi.fn(async (next: unknown) => next)
+    }
+
+    await rendre(true)
+    catalogueCourant = [
+      ...models,
+      {
+        id: 'agy/gemini-4-hydrogen',
+        provider: 'agy',
+        model: 'gemini-4-hydrogen',
+        label: 'Gemini 4 Hydrogen',
+        reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+        defaultReasoningEffort: 'high',
+        dynamicallyLoaded: true
+      }
+    ]
+    await act(async () => ecouteur?.({ type: 'refresh', scope: 'roles' }))
+    await flush()
+
+    const barre = container.querySelector<HTMLButtonElement>(
+      'button[data-testid="topology-modele-orchestrator"]'
+    )!
+    await act(async () => barre.click())
+    const ongletGemini = container.querySelector(
+      '[data-testid="topology-modele-orchestrator-liste"] [data-testid="effort-matrix-onglet-agy"]'
+    )
+    expect(ongletGemini).not.toBeNull()
+  })
 })

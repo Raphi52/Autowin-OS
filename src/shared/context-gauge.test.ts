@@ -74,6 +74,9 @@ describe('jauge de contexte', () => {
     expect(contextGauge({ inputTokens: 10, model: 'gpt-5.6-sol', provider: 'codex' })?.limit).toBe(400_000)
     expect(contextGauge({ inputTokens: 10, model: 'gpt-5.4-mini', provider: 'codex' })?.limit).toBe(400_000)
     expect(
+      contextGauge({ inputTokens: 10, model: 'gemini-4-carbon-high', provider: 'agy' })?.limit
+    ).toBe(1_000_000)
+    expect(
       contextGauge({ inputTokens: 10, model: 'Gemini 3.1 Pro (High)', provider: 'gemini' })?.limit
     ).toBe(1_000_000)
     expect(

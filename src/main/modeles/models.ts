@@ -32,6 +32,7 @@ import { ROUTED_PROVIDERS, type RoutedProvider } from '../providers/routed-provi
 import { resolveClaudeBin } from '../providers/claude'
 import { CodexCliIntrouvable } from '../providers/codex'
 import { modelesServicesHttp, SERVICES_HTTP } from '../providers/services-http'
+import { enregistrerTransportsAgy } from '../providers/agy'
 import { catalogueAgy } from '../providers/agy-modeles'
 import { catalogueGrok } from '../providers/grok-modeles'
 
@@ -54,6 +55,8 @@ export interface ImportedModel {
   reasoningEfforts: ReasoningEffort[]
   /** Effort par défaut (∈ reasoningEfforts) proposé lors d'un binding. */
   defaultReasoningEffort: ReasoningEffort
+  /** Correspondance effort -> identifiant transport exact quand un CLI encode l'effort dans l'id. */
+  transportByEffort?: Partial<Record<ReasoningEffort, string>>
   /** Contrat vérifié d'une ressource Fabric ; absent pour les providers locaux historiques. */
   compute?: ComputeBinding
   /** Rang curé du catalogue codex (asc = flagship en premier) ; absent hors listing live. */
@@ -326,11 +329,23 @@ interface ModelCatalogCache {
   discoveredAt: number
   claude?: ImportedModel[]
   codex?: ImportedModel[]
+  agy?: ImportedModel[]
 }
 
 const MODEL_CATALOG_CACHE_VERSION = 1
 
-function isValidCachedModel(model: unknown, provider: 'claude' | 'codex'): model is ImportedModel {
+function isValidTransportMap(value: unknown): boolean {
+  if (value === undefined) return true
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  return Object.entries(value).every(
+    ([effort, target]) => isReasoningEffort(effort) && typeof target === 'string' && target.length > 0
+  )
+}
+
+function isValidCachedModel(
+  model: unknown,
+  provider: 'claude' | 'codex' | 'agy'
+): model is ImportedModel {
   if (!model || typeof model !== 'object') return false
   const candidate = model as Partial<ImportedModel>
   const validTransport =
@@ -347,13 +362,14 @@ function isValidCachedModel(model: unknown, provider: 'claude' | 'codex'): model
     candidate.reasoningEfforts.length > 0 &&
     candidate.reasoningEfforts.every((effort) => isReasoningEffort(effort)) &&
     typeof candidate.defaultReasoningEffort === 'string' &&
-    candidate.reasoningEfforts.includes(candidate.defaultReasoningEffort as ReasoningEffort)
+    candidate.reasoningEfforts.includes(candidate.defaultReasoningEffort as ReasoningEffort) &&
+    isValidTransportMap(candidate.transportByEffort)
   )
 }
 
 function readCatalogCache(
   cachePath: string | undefined,
-  provider: 'claude' | 'codex'
+  provider: 'claude' | 'codex' | 'agy'
 ): ImportedModel[] | undefined {
   if (!cachePath) return undefined
   try {
@@ -368,13 +384,15 @@ function readCatalogCache(
     // aussi les caches créés avant l'ajout explicite de cette provenance.
     // Le nom d'un modèle Claude se DÉDUIT de son id : il est recalculé ici plutôt que relu, sinon un
     // cache écrit avant un changement de libellé (ex. l'ancien suffixe « · CLI ») le ramènerait.
-    return uniqueModels(
+    const restitues = uniqueModels(
       models.map((model) => ({
         ...model,
         ...(provider === 'claude' ? { label: labelClaudeModel(model.model) } : {}),
         dynamicallyLoaded: true
       }))
     )
+    if (provider === 'agy') enregistrerTransportsAgy(restitues)
+    return restitues
   } catch {
     return undefined
   }
@@ -427,10 +445,11 @@ export function loadCachedImportedModels(cachePath: string): ImportedModel[] {
   const codex = (readCatalogCache(cachePath, 'codex') ?? []).filter(
     (model) => model.visibility !== 'hide'
   )
+  const agy = readCatalogCache(cachePath, 'agy') ?? []
   // FILTRE DE SORTIE, comme dans `discoverImportedModels` : le cache disque a été écrit AVANT le
   // retrait des moteurs et peut contenir des entrées Kimi ou Gemini. Le fichier n'est PAS réécrit :
   // les données anciennes restent lisibles pour l'historique.
-  const relus = [...claude, ...codex, ...DEFAULT_IMPORTED_MODELS].filter((model) =>
+  const relus = [...claude, ...codex, ...agy, ...DEFAULT_IMPORTED_MODELS].filter((model) =>
     ROUTED_PROVIDERS.includes(model.provider as RoutedProvider)
   )
   // PROFIL VIERGE (mesuré le 2026-11-04 sur `dist/win-unpacked`, données portables neuves) : sans
@@ -462,6 +481,10 @@ export async function discoverImportedModels(
   ])
   const cacheUpdates: Partial<ModelCatalogCache> = {}
   if (codex.live) cacheUpdates.codex = codex.models
+  const agyLiveModels = agy.filter((m) => m.model !== 'default')
+  const agyLive = agyLiveModels.length > 0
+  const agyCliAbsent = agy.length === 0
+  if (agyLive) cacheUpdates.agy = agyLiveModels
   // On ne met en cache que les VERSIONS reellement decouvertes, jamais les alias du CLI : ceux-ci sont
   // disponibles en permanence (contrat du CLI), les cacher n'apporte rien et polluerait le cache d'ids
   // qui ne sont pas des modeles mais des pointeurs vers « le dernier ».
@@ -473,6 +496,11 @@ export async function discoverImportedModels(
     : codex.cliAbsent
       ? []
       : (readCatalogCache(cachePath, 'codex') ?? []).filter((m) => m.visibility !== 'hide')
+  const agyModels = agyLive
+    ? agy
+    : agyCliAbsent
+      ? []
+      : (readCatalogCache(cachePath, 'agy') ?? agy)
   // Claude se compose en DEUX couches, et il fallait les separer : les alias du CLI (socle permanent,
   // jamais caches) et les versions EXACTES (live si un service repond, sinon le dernier catalogue vu).
   // Sans cette separation, `claude.live` etant desormais toujours vrai, le cache n'aurait plus jamais
@@ -493,7 +521,7 @@ export async function discoverImportedModels(
       ...resolvedClaudeModels,
       ...codexModels,
       ...modelesServicesHttp(),
-      ...agy,
+      ...agyModels,
       ...grok,
       ...DEFAULT_IMPORTED_MODELS
     ]).filter((model) => ROUTED_PROVIDERS.includes(model.provider as RoutedProvider))

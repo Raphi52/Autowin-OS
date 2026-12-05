@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // Ces tests portent sur la voie Claude : aucun ne doit lancer le vrai CLI Codex du poste.
 vi.mock('../providers/codex-model-source', () => ({ listCodexAppServerModels: async () => [] }))
 // agy est installé ou non selon le poste : le catalogue testé n'en dépend pas.
-vi.mock('../providers/agy', () => ({ modelesAgy: () => [] }))
+vi.mock('../providers/agy', () => ({ modelesAgy: () => [], enregistrerTransportsAgy: () => undefined }))
 vi.mock('../providers/agy-modeles', () => ({ catalogueAgy: async () => [] }))
 // Même chose pour grok (CLI d'xAI).
 vi.mock('../providers/grok', () => ({ modelesGrok: () => [] }))

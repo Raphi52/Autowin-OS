@@ -227,9 +227,11 @@ export function AgentsTopologyView({
     const relire = (): void => {
       // `.catch` obligatoire : un rejet ici (topologie invalide/illisible) restait un
       // unhandledRejection muet, la vue gardait l'ANCIENNE topologie sans le dire.
-      void window.api
-        .topology()
-        .then(replaceTopology)
+      void Promise.all([window.api.models(), window.api.topology()])
+        .then(([catalog, current]) => {
+          setModels(catalog)
+          replaceTopology(current)
+        })
         .catch((reason: unknown) => {
           // `setError` SEUL ne s'affichait pas : le badge ne rend le message que si
           // `state === 'error'`. L'échec de rafraîchissement était donc totalement muet.
@@ -241,6 +243,11 @@ export function AgentsTopologyView({
           )
           setState('error')
         })
+      void Promise.resolve(window.api.providerStatus?.())
+        .then((liste) => {
+          if (Array.isArray(liste)) setStatuses(liste as OrchestratorProviderStatus[])
+        })
+        .catch(() => setStatuses(undefined))
     }
     if (revient) relire()
     const off = window.api.onAppEvent((event) => {
