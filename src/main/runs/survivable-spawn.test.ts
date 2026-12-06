@@ -46,6 +46,7 @@ async function waitUntil(predicate: () => boolean, limitMs: number): Promise<boo
 }
 
 function waitForClose(child: ReturnType<typeof spawn>): Promise<number | null> {
+  if (child.exitCode !== null) return Promise.resolve(child.exitCode)
   return new Promise((resolve, reject) => {
     child.once('error', reject)
     child.once('close', resolve)
@@ -67,12 +68,17 @@ describe('lancement survivable — la sortie n’est pas perdue avec l’app', (
       lecteur,
       `process.stdout.write(JSON.stringify({ fil: process.env.AUTOWIN_CONVERSATION_ID ?? null, relais: process.env.ELECTRON_RUN_AS_NODE ?? null }) + '\\n')\n`
     )
+    const envSansRunAsNode: NodeJS.ProcessEnv = {
+      ...process.env,
+      AUTOWIN_CONVERSATION_ID: 'conv-88'
+    }
+    delete envSansRunAsNode.ELECTRON_RUN_AS_NODE
     const run = spawnSurvivable({
       bin: process.execPath,
       args: [lecteur],
       journalRoot: root,
       runId: 'run-env',
-      env: { ...process.env, AUTOWIN_CONVERSATION_ID: 'conv-88' }
+      env: envSansRunAsNode
     })
     const lines: string[] = []
     await run.tail((line) => lines.push(line), {
@@ -80,7 +86,38 @@ describe('lancement survivable — la sortie n’est pas perdue avec l’app', (
       pollMs: 20
     })
     run.release()
-    expect(JSON.parse(lines[0])).toMatchObject({ fil: 'conv-88' })
+    expect(JSON.parse(lines[0])).toEqual({ fil: 'conv-88', relais: null })
+  })
+
+  it('conserve ELECTRON_RUN_AS_NODE et stdin quand l’appelant le demande explicitement', async () => {
+    // Le relais Windows pose ELECTRON_RUN_AS_NODE=1 pour lui-même mais ne doit retirer que SON
+    // drapeau : un processus cible qui demande explicitement ce mode (ex. relais ACP lancé par
+    // l'exécutable Electron) doit le recevoir, sinon Electron démarre en mode fenêtre sans stdin.
+    const root = tempRoot()
+    const lecteur = join(root, 'lecteur-run-as-node.cjs')
+    writeFileSync(
+      lecteur,
+      [
+        "const fs = require('node:fs')",
+        "const entree = fs.readFileSync(0, 'utf8').trim()",
+        'process.stdout.write(JSON.stringify({ runAsNode: process.env.ELECTRON_RUN_AS_NODE ?? null, entree }) + "\\n")'
+      ].join('\n')
+    )
+    const run = spawnSurvivable({
+      bin: process.execPath,
+      args: [lecteur],
+      journalRoot: root,
+      runId: 'run-env-run-as-node',
+      stdin: '{"ping":"acp"}\n',
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+    })
+    const lines: string[] = []
+    await run.tail((line) => lines.push(line), {
+      isComplete: () => run.child.exitCode !== null,
+      pollMs: 20
+    })
+    run.release()
+    expect(JSON.parse(lines[0])).toEqual({ runAsNode: '1', entree: '{"ping":"acp"}' })
   })
 
   it('écrit dans un journal fichier plutôt que dans un pipe', async () => {

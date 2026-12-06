@@ -682,4 +682,49 @@ describe('agy', () => {
     expect(final.thinking).toBe('Je réfléchis en direct.')
     expect(final.sessionId).toBe('acp-1')
   })
+
+  it('transmet ELECTRON_RUN_AS_NODE et stdin au relais ACP à travers le vrai spawnSurvivable', async () => {
+    const ancienRoot = process.env.AUTOWIN_RUN_JOURNAL_ROOT
+    const ancienDetached = process.env.AUTOWIN_DETACHED_RUNS
+    const racine = mkdtempSync(join(tmpdir(), 'autowin-agy-acp-survie-'))
+    const scriptRelais = join(racine, 'faux-relais-acp.cjs')
+    writeFileSync(
+      scriptRelais,
+      [
+        "const fs = require('node:fs');",
+        "const brut = fs.readFileSync(0, 'utf8').trim();",
+        "if (!brut) { console.log(JSON.stringify({ event: 'result', result: { status: 'ERROR', error: 'entrée ACP vide' } })); process.exit(1); }",
+        'const entree = JSON.parse(brut);',
+        "if (process.env.ELECTRON_RUN_AS_NODE !== '1') { console.log(JSON.stringify({ event: 'result', result: { status: 'ERROR', error: 'ELECTRON_RUN_AS_NODE absent' } })); process.exit(1); }",
+        "console.log(JSON.stringify({ event: 'init', conversation_id: 'acp-survie-1' }));",
+        "console.log(JSON.stringify({ event: 'result', result: { conversation_id: 'acp-survie-1', status: 'SUCCESS', response: 'recu:' + entree.prompt } }));"
+      ].join('\n'),
+      'utf8'
+    )
+    try {
+      process.env.AUTOWIN_RUN_JOURNAL_ROOT = racine
+      delete process.env.AUTOWIN_DETACHED_RUNS
+      const a = new AgyAdapter({
+        bin: () => 'C:\\agy\\agy.exe',
+        acpRelais: () => scriptRelais
+      })
+      const g = a.send([{ role: 'user', content: 'ping-acp-survie' }])
+      let final
+      for (;;) {
+        const s = await g.next()
+        if (s.done) {
+          final = s.value
+          break
+        }
+      }
+      expect(final.text).toBe('recu:ping-acp-survie')
+      expect(final.sessionId).toBe('acp-survie-1')
+    } finally {
+      if (ancienRoot === undefined) delete process.env.AUTOWIN_RUN_JOURNAL_ROOT
+      else process.env.AUTOWIN_RUN_JOURNAL_ROOT = ancienRoot
+      if (ancienDetached === undefined) delete process.env.AUTOWIN_DETACHED_RUNS
+      else process.env.AUTOWIN_DETACHED_RUNS = ancienDetached
+      rmSync(racine, { recursive: true, force: true })
+    }
+  }, 15_000)
 })

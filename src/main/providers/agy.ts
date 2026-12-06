@@ -22,7 +22,7 @@ import { promptDuFil } from './prompt-du-fil'
 import { resoudreRelaisAgyAcp } from './agy-acp'
 import { killEscalate } from './watchdog'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
-import { spawnSurvivable, type SurvivableRun } from '../runs/survivable-spawn'
+import { runtimeRelaisCourant, spawnSurvivable, type SurvivableRun } from '../runs/survivable-spawn'
 import { AUTOWIN_WORKSPACE_ENV } from '../../shared/app-identity'
 
 export const AGY_PROVIDER_ID = 'agy'
@@ -547,7 +547,9 @@ export class AgyAdapter implements ProviderAdapter {
       attenteLongue: true
     })
     const relaisAcp = (this.deps.acpRelais ?? (() => resoudreRelaisAgyAcp(__dirname)))()
-    const commandeBin = relaisAcp ? (this.deps.nodeBin ?? (() => process.execPath))() : bin
+    // En dev, éviter `electron.exe` qui verrouille node_modules/electron au redémarrage ;
+    // dans l'app installée, `runtimeRelaisCourant` garde l'exe de l'app (capable de lire app.asar).
+    const commandeBin = relaisAcp ? (this.deps.nodeBin ?? (() => runtimeRelaisCourant()))() : bin
     const commandeArgs = relaisAcp ? [relaisAcp] : args
     const entreeJson = relaisAcp
       ? JSON.stringify({
