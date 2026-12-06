@@ -228,7 +228,8 @@ const STATUTS_REPRENABLES = new Set<PlanDeLots['statut']>([
 const STATUTS_ARRETABLES = new Set<PlanDeLots['statut']>([
   'en-cours',
   'suspendu-quota',
-  'interrompu'
+  'interrompu',
+  'bloque'
 ])
 
 export const planReprenable = (plan: PlanDeLots): boolean => STATUTS_REPRENABLES.has(plan.statut)

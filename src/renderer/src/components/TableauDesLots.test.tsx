@@ -562,5 +562,17 @@ describe('TableauDesLots', () => {
       expect(hote.querySelector('[data-testid="tableau-des-lots"]')).toBeNull()
       fin()
     })
+
+    it('un plan bloqué par un lot en échec garde le bouton Arrêter', async () => {
+      const p: PlanDeLots = {
+        ...plan(),
+        statut: 'bloque',
+        raison: 'le lot 1 (échec) bloque le lot 2'
+      }
+      poserApi({ 'conv-1': { plan: p, role: 'chef' } })
+      const { hote, fin } = await monterAvecFrise('conv-1')
+      expect(hote.textContent).toContain('Arrêter (aucun nouveau lot)')
+      fin()
+    })
   })
 })

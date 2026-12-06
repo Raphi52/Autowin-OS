@@ -55,6 +55,14 @@ describe('enchainementDuLot', () => {
     expect(de(8)).toEqual({ genre: 'libre' })
     expect(de(20)).toEqual({ genre: 'file' })
   })
+  it('un lot clos directement sans fil ni dépendance n’est plus dit « en file »', () => {
+    const closDirect: LotDuPlan = {
+      ...lot(21),
+      etat: 'fait',
+      fin: H(9, 0)
+    }
+    expect(enchainementDuLot(plan, closDirect)).toEqual({ genre: 'libre' })
+  })
 })
 
 /*

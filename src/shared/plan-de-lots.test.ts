@@ -37,6 +37,7 @@ import {
   statutApresLancements,
   refuserLot,
   validerLot,
+  clorePlan,
   type PlanDeLots,
   type PlanLu
 } from './plan-de-lots'
@@ -845,6 +846,88 @@ describe('validerLot — le verdict du chef', () => {
   it('le réveil du chef lui donne ce geste pour un lot en échec dont le travail est bon', () => {
     const p = bloqueParLeLot1()
     expect(promptDeReveil(p, [1])).toMatch(/action « valider », lot N, preuve/)
+  })
+})
+
+describe('clorePlan — clôture directe par le chef sans lancer la suite', () => {
+  const PREUVE =
+    'tous les lots repris directement par le chef : 699/699 tests verts, typecheck et lint code 0.'
+
+  it('clôt un plan bloqué (échec + dépendant à faire) en terminé sans compter de tour et garde les lots déjà faits intacts', () => {
+    let p = lancerCeQuiPart(
+      planAccepte({ parallele: 2, lots: [lot(1), lot(2), { ...lot(3), apres: [2] }] })
+    )
+    p = noterFinDeTour(p, 'conv-110', { ok: true, texte: 'Lot 1 fait.' }, 2000).plan
+    const v1 = validerLot(
+      p,
+      1,
+      'Lot 1 vérifié individuellement : 42/42 tests verts.',
+      2100,
+      'aucun'
+    )
+    expect(v1.ok).toBe(true)
+    if (!v1.ok) return
+    p = noterFinDeTour(
+      v1.plan,
+      'conv-120',
+      { ok: false, erreur: 'sous-agent en panne : entrée ACP vide' },
+      3000
+    ).plan
+    expect(p.statut).toBe('bloque')
+
+    const r = clorePlan(p, PREUVE, 4000, 'aucun')
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.clos).toEqual([2, 3])
+    expect(r.plan.statut).toBe('termine')
+    expect(r.plan.raison).toBeUndefined()
+    expect(r.plan.toursLances).toBe(p.toursLances)
+    expect(r.plan.lots[0]).toMatchObject({
+      etat: 'fait',
+      raison: 'validé par le chef : Lot 1 vérifié individuellement : 42/42 tests verts.',
+      fin: 2100
+    })
+    expect(r.plan.lots[1]).toMatchObject({
+      etat: 'fait',
+      raison: `validé par le chef : ${PREUVE}`,
+      fin: 4000
+    })
+    expect(r.plan.lots[2]).toMatchObject({
+      etat: 'fait',
+      raison: `validé par le chef : ${PREUVE}`,
+      fin: 4000
+    })
+    expect(bilanDuPlan(r.plan)).toMatchObject({ faits: 3, echecs: 0, aFaire: 0, sousLeBut: 0 })
+  })
+
+  it('applique les mêmes garde-fous que validerLot et refuse si un lot tourne ou si le plan est déjà terminé', () => {
+    const enCours = lancerCeQuiPart(
+      planAccepte({ parallele: 1, lots: [lot(1), { ...lot(2), apres: [1] }] })
+    )
+    const rEnCours = clorePlan(enCours, PREUVE, 4000, 'aucun')
+    expect(rEnCours.ok).toBe(false)
+    if (!rEnCours.ok) expect(rEnCours.erreur).toMatch(/en cours/)
+
+    const bloque = noterFinDeTour(enCours, 'conv-110', { ok: false, erreur: 'panne' }, 3000).plan
+    expect(clorePlan(bloque, 'ok', 4000, 'aucun').ok).toBe(false)
+    expect(clorePlan(bloque, PREUVE, 4000, '').ok).toBe(false)
+    expect(clorePlan(bloque, PREUVE, 4000, 'aucun — détail').ok).toBe(false)
+
+    const avecMaquette = {
+      ...bloque,
+      contexte: 'But : appliquer la maquette du client sur toute la vue.'
+    }
+    const sansCoteACote = clorePlan(avecMaquette, PREUVE, 4000, 'aucun')
+    expect(sansCoteACote.ok).toBe(false)
+    if (!sansCoteACote.ok) expect(sansCoteACote.erreur).toMatch(/maquette-cote-a-cote\.mjs/)
+
+    const clos = clorePlan(bloque, PREUVE, 4000, 'une vue secondaire reste à ajuster')
+    expect(clos.ok).toBe(true)
+    if (!clos.ok) return
+    expect(bilanDuPlan(clos.plan).sousLeBut).toBe(2)
+    const dejaClos = clorePlan(clos.plan, PREUVE, 5000, 'aucun')
+    expect(dejaClos.ok).toBe(false)
+    if (!dejaClos.ok) expect(dejaClos.erreur).toMatch(/rien à clore/)
   })
 })
 

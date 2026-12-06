@@ -131,3 +131,53 @@ describe('plan_de_lots « valider » : le verdict du chef passe dans le tableau'
     expect(JSON.stringify(b.plan())).toBe(avant)
   })
 })
+
+describe('plan_de_lots « clore » et arrêt d’un plan bloqué', () => {
+  it('clôt les lots restants (échec + dépendant à faire) sans lancer le lot dépendant ni compter de tour', async () => {
+    const b = banc()
+    await lotBloqueSansRapport(b)
+    const toursAvant = b.plan()?.toursLances ?? 0
+    const lancementsAvant = b.lancements.length
+
+    const r = await b.coord.outil('conv-1', {
+      action: 'clore',
+      ecart: 'aucun',
+      preuve: PREUVE
+    })
+
+    expect(r.ok).toBe(true)
+    expect(r.clos).toEqual([1, 2])
+    expect(b.plan()?.statut).toBe('termine')
+    expect(b.lot(1)?.etat).toBe('fait')
+    expect(b.lot(2)?.etat).toBe('fait')
+    expect(b.lot(2)?.fil).toBeUndefined()
+    expect(b.lancements).toHaveLength(lancementsAvant)
+    expect(b.plan()?.toursLances).toBe(toursAvant)
+  })
+
+  it('refuse « clore » depuis le fil d’un lot ou tant qu’un lot tourne encore', async () => {
+    const b = banc()
+    await b.coord.outil('conv-1', { plan: planDeDeux() })
+    await expect(
+      b.coord.outil('conv-1', { action: 'clore', ecart: 'aucun', preuve: PREUVE })
+    ).rejects.toThrow(/en cours/)
+
+    await b.coord.surFinDeTour('conv-100', {
+      ok: true,
+      tour: 'tour-1',
+      texte: BLOCAGE_SANS_RAPPORT
+    })
+    await expect(
+      b.coord.outil('conv-100', { action: 'clore', ecart: 'aucun', preuve: PREUVE })
+    ).rejects.toThrow(/seul le fil chef/)
+  })
+
+  it('un plan bloqué peut aussi être arrêté par l’utilisateur', async () => {
+    const b = banc()
+    await lotBloqueSansRapport(b)
+    const id = b.plan()!.id
+    const r = b.coord.arreter('conv-1', id)
+    expect(r.ok).toBe(true)
+    expect(b.plan()?.statut).toBe('arrete')
+  })
+})

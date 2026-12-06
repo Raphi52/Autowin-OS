@@ -242,5 +242,45 @@ describe('plan_de_lots — découper pour juger tôt', () => {
     expect(desc).toMatch(/30\s+décisions\s+max/)
     expect(desc).toMatch(/40\s+fichiers\s+max/)
     expect(outil?.args?.remplace ?? '').toMatch(/lot clos|évinc/i)
+    expect(desc).toMatch(/« clore »/)
+    expect(outil?.argsTypes?.action).toMatchObject({ enum: expect.arrayContaining(['clore']) })
+  })
+
+  it('action « clore » au site d’appel : clôt les lots ouverts sans lancer les dépendants', async () => {
+    const { bus, coord, lances } = banc()
+    const ordonne = {
+      titre: 'Ordre',
+      lots: [
+        {
+          titre: 'Un',
+          demande: '/build lot un',
+          critere: 'le résultat se constate et ses tests passent',
+          fichiers: ['a.ts']
+        },
+        {
+          titre: 'Deux',
+          demande: '/build lot deux',
+          critere: 'le résultat se constate et ses tests passent',
+          fichiers: ['b.ts'],
+          apres: [1]
+        }
+      ]
+    }
+    await bus.exec('plan_de_lots', { plan: ordonne }, 'conv-A')
+    await coord.surFinDeTour('conv-L1', { ok: false, erreur: 'panne sous-agent' })
+    const clos = await bus.exec(
+      'plan_de_lots',
+      {
+        action: 'clore',
+        ecart: 'aucun',
+        preuve: 'les deux lots ont été finis directement et vérifiés (code 0).'
+      },
+      'conv-A'
+    )
+    expect(clos.ok).toBe(true)
+    expect(lances.map((l) => l.fil)).not.toContain('conv-L2')
+    expect(coord.plans()[0].lots[1].fil).toBeUndefined()
+    expect(coord.plans()[0].statut).toBe('termine')
+    expect(coord.plans()[0].lots.every((l) => l.etat === 'fait')).toBe(true)
   })
 })

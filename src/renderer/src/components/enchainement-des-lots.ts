@@ -42,7 +42,7 @@ export function enchainementDuLot(plan: PlanDeLots, lot: LotDuPlan): Enchainemen
   if (attente?.genre === 'prerequis') return { genre: 'apres', rangs: attente.rangs }
   if (lot.apres?.length) return { genre: 'apres', rangs: [...lot.apres].sort((a, b) => a - b) }
   const debut = lot.debut
-  if (debut === undefined) return { genre: 'file' }
+  if (debut === undefined) return lot.etat === 'fait' ? { genre: 'libre' } : { genre: 'file' }
   let relais: LotDuPlan | undefined
   for (const autre of plan.lots) {
     if (autre.rang === lot.rang || autre.fin === undefined) continue

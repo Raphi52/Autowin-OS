@@ -46,6 +46,7 @@ import {
   suiteDeLOrdreAuLot,
   suivreLesPublications,
   validerLot,
+  clorePlan,
   type ActiviteDeRun,
   type IssueDuTour,
   type LotDuPlan,
@@ -496,7 +497,7 @@ export class CoordinateurDesPlans {
   arreter(chef: string, planId: string): ResultatPlan {
     const plan = this.#planDuChef(chef, planId)
     if ('erreur' in plan) return { ok: false, erreur: plan.erreur }
-    if (!['en-cours', 'suspendu-quota', 'interrompu'].includes(plan.statut))
+    if (!['en-cours', 'suspendu-quota', 'interrompu', 'bloque'].includes(plan.statut))
       return { ok: false, erreur: `plan ${LIBELLE_STATUT[plan.statut]} : rien à arrêter.` }
     return {
       ok: true,
@@ -737,8 +738,28 @@ export class CoordinateurDesPlans {
           bilanDuPlan(apres).texte
       }
     }
+    if (action === 'clore') {
+      const vu = this.planDuFil(chef)
+      if (!vu || vu.role !== 'chef')
+        throw new Error('plan_de_lots : seul le fil chef clôt son plan.')
+      const r = clorePlan(vu.plan, args.preuve, this.#maintenant(), args.ecart)
+      if (!r.ok) throw new Error(`plan_de_lots : ${r.erreur}`)
+      this.#poser(r.plan)
+      const ecart = r.plan.lots.find((l) => r.clos.includes(l.rang))?.sousLeBut
+      const pluriel = r.clos.length > 1
+      return {
+        ok: true,
+        plan: resume(r.plan),
+        clos: r.clos,
+        detail:
+          (ecart
+            ? `plan clos SOUS LE BUT (${r.clos.length} lot${pluriel ? 's' : ''} passé${pluriel ? 's' : ''} « fait » : ${r.clos.join(', ')}) : compté à part dans l’avancement que voit l’utilisateur (« ${ecart} ») ; dis-le-lui dans ce tour. `
+            : `plan clos (${r.clos.length} lot${pluriel ? 's' : ''} passé${pluriel ? 's' : ''} « fait » : ${r.clos.join(', ')}) : « terminé » dans le tableau, sans tour compté et sans lancer de lot supplémentaire. `) +
+          bilanDuPlan(r.plan).texte
+      }
+    }
     throw new Error(
-      `plan_de_lots : action « ${action} » inconnue. Actions : deposer, etat, relancer, valider, refuser, noter, ajouter.`
+      `plan_de_lots : action « ${action} » inconnue. Actions : deposer, etat, relancer, valider, clore, refuser, noter, ajouter.`
     )
   }
 

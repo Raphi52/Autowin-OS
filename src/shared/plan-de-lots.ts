@@ -1737,6 +1737,42 @@ export function relancerLot(
  * (`ecart`, « aucun » s'il n'y en a pas) et se compte à part dans l'avancement (`bilanDuPlan`) :
  * un « fait » sous le but ne passe plus pour fini.
  */
+function verifierPreuveEtEcart(
+  plan: PlanDeLots,
+  cible: { du: string; sujet: string; critere?: string },
+  preuve: unknown,
+  ecart: unknown
+): { ok: true; preuve: string; ecart: string } | { ok: false; erreur: string } {
+  const texte = typeof preuve === 'string' ? preuve.replace(/\s+/g, ' ').trim() : ''
+  if (texte.length < PREUVE_MIN)
+    return {
+      ok: false,
+      erreur: `« preuve » attendue (${PREUVE_MIN} caractères au moins) : ce que tu as constaté sur le travail ${cible.du}${cible.critere ? `, contre son critère « ${cible.critere} »` : ''} (capture lue, parcours joué, commande et code de sortie).`
+    }
+  const ecartLu = lireEcart(ecart)
+  if (ecartLu === undefined)
+    return {
+      ok: false,
+      erreur: `« ecart » attendu : ce qui reste SOUS LE BUT du plan (« ${butDuPlan(plan)} ») dans le périmètre ${cible.du} — écrans encore en exemple, gestes ou fonctions de l'original absents —, ou « aucun » si ${cible.sujet} le tient. Un écart est compté à part dans l'avancement que voit l'utilisateur.`
+    }
+  if (ECART_AMBIGU.test(ecartLu))
+    return {
+      ok: false,
+      erreur: `« ecart » ambigu (« ${ecartLu.slice(0, 80)} ») : écris « aucun » seul si ${cible.sujet} tient le but — une précision (redémarrage, mesure à venir) va dans « preuve » —, sinon décris ce qui reste sous le but. Un lot reçu ne se recorrige pas.`
+    }
+  if (
+    ecartLu === '' &&
+    planAvecMaquette(plan) &&
+    !COTE_A_COTE.test(texte) &&
+    !SANS_ECRAN.test(texte)
+  )
+    return {
+      ok: false,
+      erreur: `le but du plan cite une maquette : « aucun » écart ne se déclare qu'après avoir posé l'écran ENTIER de l'appli, dans le même état, à côté de chaque image de la maquette (node scripts/maquette-cote-a-cote.mjs --paire <maquette.png> <capture.png>, dépôt Autowin) et lu chaque paire : cite l'image produite (cote-a-cote-N.png) dans « preuve ». Un bloc capturé seul ne prouve pas l'écran. Une différence visible va dans « ecart » ; un lot qui ne change rien à l'écran le dit dans « preuve » (« sans écran »).`
+    }
+  return { ok: true, preuve: texte, ecart: ecartLu }
+}
+
 export function validerLot(
   plan: PlanDeLots,
   rang: number,
@@ -1752,33 +1788,18 @@ export function validerLot(
       ok: false,
       erreur: `le lot ${rang} est ${LIBELLE_ETAT[lot.etat]} : seul un lot à recevoir ou en échec se valide.`
     }
-  const texte = typeof preuve === 'string' ? preuve.replace(/\s+/g, ' ').trim() : ''
-  if (texte.length < PREUVE_MIN)
-    return {
-      ok: false,
-      erreur: `« preuve » attendue (${PREUVE_MIN} caractères au moins) : ce que tu as constaté sur le travail du lot${lot.critere ? `, contre son critère « ${lot.critere} »` : ''} (capture lue, parcours joué, commande et code de sortie).`
-    }
-  const ecartLu = lireEcart(ecart)
-  if (ecartLu === undefined)
-    return {
-      ok: false,
-      erreur: `« ecart » attendu : ce qui reste SOUS LE BUT du plan (« ${butDuPlan(plan)} ») dans le périmètre du lot ${rang} — écrans encore en exemple, gestes ou fonctions de l'original absents —, ou « aucun » si le lot le tient. Un écart est compté à part dans l'avancement que voit l'utilisateur.`
-    }
-  if (ECART_AMBIGU.test(ecartLu))
-    return {
-      ok: false,
-      erreur: `« ecart » ambigu (« ${ecartLu.slice(0, 80)} ») : écris « aucun » seul si le lot ${rang} tient le but — une précision (redémarrage, mesure à venir) va dans « preuve » —, sinon décris ce qui reste sous le but. Un lot reçu ne se recorrige pas.`
-    }
-  if (ecartLu === '' && planAvecMaquette(plan) && !COTE_A_COTE.test(texte) && !SANS_ECRAN.test(texte))
-    return {
-      ok: false,
-      erreur: `le but du plan cite une maquette : « aucun » écart ne se déclare qu'après avoir posé l'écran ENTIER de l'appli, dans le même état, à côté de chaque image de la maquette (node scripts/maquette-cote-a-cote.mjs --paire <maquette.png> <capture.png>, dépôt Autowin) et lu chaque paire : cite l'image produite (cote-a-cote-N.png) dans « preuve ». Un bloc capturé seul ne prouve pas l'écran. Une différence visible va dans « ecart » ; un lot qui ne change rien à l'écran le dit dans « preuve » (« sans écran »).`
-    }
+  const controle = verifierPreuveEtEcart(
+    plan,
+    { du: `du lot ${rang}`, sujet: `le lot ${rang}`, critere: lot.critere },
+    preuve,
+    ecart
+  )
+  if (!controle.ok) return controle
   const fait = avecLot(plan, rang, {
     etat: 'fait',
-    raison: `validé par le chef : ${texte}`.slice(0, RAISON_MAX),
+    raison: `validé par le chef : ${controle.preuve}`.slice(0, RAISON_MAX),
     refus: undefined,
-    sousLeBut: ecartLu || undefined,
+    sousLeBut: controle.ecart || undefined,
     fin: maintenant
   })
   // Même fin qu'un dernier lot repris après un redémarrage (`noterFinDeTour`) : un plan interrompu
@@ -1791,6 +1812,55 @@ export function validerLot(
   return {
     ok: true,
     plan: statutApres(clos.statut === 'bloque' ? { ...clos, statut: 'en-cours' } : clos)
+  }
+}
+
+/**
+ * CLÔTURE DIRECTE DU PLAN PAR LE CHEF : quand le chef a fini lui-même les lots restants (échecs et
+ * dépendants « à faire »), les valider un par un relançait aussitôt les dépendants alors que leur
+ * travail était déjà terminé, et `validerLot` refuse « à faire » pour protéger des erreurs de rang.
+ * Ici tous les lots encore ouverts passent « fait » ensemble avec les mêmes preuves et garde-fous,
+ * le plan passe « terminé » sans lancer de lot ni compter de tour, et les lots déjà faits restent
+ * intacts. Refusé tant qu'un lot tourne encore.
+ */
+export function clorePlan(
+  plan: PlanDeLots,
+  preuve: unknown,
+  maintenant: number,
+  ecart: unknown
+): { ok: true; plan: PlanDeLots; clos: number[] } | { ok: false; erreur: string } {
+  if (plan.statut === 'termine' || plan.statut === 'refuse' || plan.statut === 'remplace')
+    return { ok: false, erreur: `plan ${LIBELLE_STATUT[plan.statut]} : rien à clore.` }
+  const enCours = plan.lots.filter((l) => l.etat === 'en-cours').map((l) => l.rang)
+  if (enCours.length)
+    return {
+      ok: false,
+      erreur: `${listeDeLots(enCours)} ${enCours.length > 1 ? 'sont' : 'est'} encore en cours : attends leur fin ou arrête-les avant de clore le plan.`
+    }
+  const ouverts = plan.lots.filter((l) => l.etat !== 'fait').map((l) => l.rang)
+  if (!ouverts.length) return { ok: false, erreur: 'tous les lots sont déjà faits : rien à clore.' }
+  const controle = verifierPreuveEtEcart(plan, { du: 'du plan', sujet: 'le plan' }, preuve, ecart)
+  if (!controle.ok) return controle
+  const raison = `validé par le chef : ${controle.preuve}`.slice(0, RAISON_MAX)
+  const sousLeBut = controle.ecart || undefined
+  const lots = plan.lots.map((l) =>
+    l.etat === 'fait'
+      ? l
+      : {
+          ...l,
+          etat: 'fait' as const,
+          raison,
+          refus: undefined,
+          sousLeBut,
+          fin: maintenant,
+          runsAPublier: undefined,
+          repriseEnFile: undefined
+        }
+  )
+  return {
+    ok: true,
+    plan: { ...plan, statut: 'termine', raison: undefined, lots },
+    clos: ouverts
   }
 }
 const PREUVE_MIN = 20
