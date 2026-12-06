@@ -64,6 +64,11 @@ interface LienVersLeChef {
   fait?: true
 }
 
+export interface FaitsSansFilDuChef {
+  total: number
+  rangs: readonly number[]
+}
+
 /**
  * Pur : chef → son signe encodé. Tout chef d'un plan en a un, même quand le plan qu'il montre n'a
  * encore aucun fil (chaîne vide : la pile seule).
@@ -71,7 +76,8 @@ interface LienVersLeChef {
 export function signesDesSuperConvs(
   convs: readonly Conv[],
   liens: ReadonlyMap<string, LienVersLeChef>,
-  occupes: ReadonlySet<string>
+  occupes: ReadonlySet<string>,
+  faitsSansFil?: ReadonlyMap<string, FaitsSansFilDuChef>
 ): Map<string, string> {
   const parId = new Map(convs.map((c) => [c.id, c]))
   const lotsDuChef = new Map<
@@ -89,9 +95,14 @@ export function signesDesSuperConvs(
       })
     lotsDuChef.set(lien.chef, lots)
   }
+  if (faitsSansFil) {
+    for (const chef of faitsSansFil.keys()) if (!lotsDuChef.has(chef)) lotsDuChef.set(chef, [])
+  }
   const signes = new Map<string, string>()
   for (const [chef, lots] of lotsDuChef) {
-    const total = Math.max(0, ...lots.map((lot) => lot.total))
+    const sansFil = faitsSansFil?.get(chef)
+    const rangsFaitsSansFil = sansFil ? new Set(sansFil.rangs) : null
+    const total = Math.max(0, sansFil?.total ?? 0, ...lots.map((lot) => lot.total))
     const parRang = new Map(lots.map((lot) => [lot.rang, lot]))
     let lettres = ''
     let question = ''
@@ -99,12 +110,13 @@ export function signesDesSuperConvs(
       const lot = parRang.get(rang)
       const fil = lot?.fil
       const c = fil ? parId.get(fil) : undefined
-      // Le plan fait foi pour un lot validé : la vue du chef le montre fait, la jauge aussi.
-      const etat: EtatDuSegment = lot?.fait
-        ? 'fini'
-        : c
-          ? SEGMENT_DE_L_ETAT[etatDuFil(c, occupes.has(c.id), false).key]
-          : 'afaire'
+      // Le plan fait foi pour un lot validé ou clos sans fil : la vue du chef le montre fait, la jauge aussi.
+      const etat: EtatDuSegment =
+        lot?.fait || rangsFaitsSansFil?.has(rang)
+          ? 'fini'
+          : c
+            ? SEGMENT_DE_L_ETAT[etatDuFil(c, occupes.has(c.id), false).key]
+            : 'afaire'
       lettres += LETTRES[etat]
       if (etat === 'question' && !question && fil) question = `|${rang}|${fil}`
     }

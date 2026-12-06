@@ -88,6 +88,36 @@ describe('signesDesSuperConvs', () => {
     })
   })
 
+  it('compte fini un lot clos sans avoir ouvert de fil, même si aucun lot du plan n’a de fil', () => {
+    const convs = [
+      fil('l1', { lastAssistantStatus: 'failed' }),
+      fil('l2', { lastAssistantStatus: 'failed' }),
+      fil('l3', { lastAssistantStatus: 'failed' }),
+      fil('l4', { lastAssistantStatus: 'failed' })
+    ]
+    const liens = new Map([
+      ['l1', { ...lien('chef', 1, 5), fait: true as const }],
+      ['l2', { ...lien('chef', 2, 5), fait: true as const }],
+      ['l3', { ...lien('chef', 3, 5), fait: true as const }],
+      ['l4', { ...lien('chef', 4, 5), fait: true as const }]
+    ])
+    const faitsSansFil = new Map([
+      ['chef', { total: 5, rangs: [5] }],
+      ['chef-seul', { total: 2, rangs: [1, 2] }]
+    ])
+    const signes = signesDesSuperConvs(convs, liens, new Set(), faitsSansFil)
+    expect(lireSigneSuperConv(signes.get('chef') ?? '')).toEqual({
+      segments: ['fini', 'fini', 'fini', 'fini', 'fini'],
+      finis: 5,
+      total: 5
+    })
+    expect(lireSigneSuperConv(signes.get('chef-seul') ?? '')).toEqual({
+      segments: ['fini', 'fini'],
+      finis: 2,
+      total: 2
+    })
+  })
+
   it('un fil hors plan n’a pas de signe', () => {
     const signes = signesDesSuperConvs([fil('seul')], new Map(), new Set())
     expect(signes.has('seul')).toBe(false)

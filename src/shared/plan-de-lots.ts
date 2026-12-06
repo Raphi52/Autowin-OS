@@ -2426,12 +2426,18 @@ export interface PlanDansLaListe {
    * « en échec » et peignait en rouge un lot que la vue du chef montre fait (plan-c10e0cd5, lot 5).
    */
   lots: Array<{ rang: number; fil: string; fait?: true }>
+  /**
+   * Rangs des lots validés ou clos dans le plan actuel qui n'ont jamais ouvert de fil : sans ce
+   * champ, un lot clos directement resterait peint « à faire » dans la jauge de la liste.
+   */
+  faitsSansFil?: number[]
 }
 
 /**
  * Pur : tous les plans gardés, réduits à ce que la liste range, dans l'ordre du coordinateur (le
  * plus récent en dernier). Un plan sans aucun fil de lot ouvert (refusé, remplacé, pas encore
- * lancé) n'a rien à ranger et n'est pas rendu. Un plan fini l'est : ses fils restent des onglets.
+ * lancé) n'a rien à ranger et n'est pas rendu, sauf s'il est actuel et porte déjà des lots faits
+ * sans fil. Un plan fini l'est : ses fils restent des onglets.
  */
 /**
  * Pur : les plans d'un chef qu'il ne montre pas (même règle que `planDuFil` : le dernier plan non
@@ -2452,6 +2458,7 @@ export function plansPourLaListe(plans: readonly PlanDeLots[]): PlanDansLaListe[
   for (const plan of plans) if (plan.statut !== 'remplace') montre.set(plan.chef, plan)
   const sortie: PlanDansLaListe[] = []
   for (const plan of plans) {
+    const actuel = montre.get(plan.chef) === plan
     const lots = plan.lots.flatMap((lot) =>
       lot.fil
         ? [
@@ -2463,13 +2470,17 @@ export function plansPourLaListe(plans: readonly PlanDeLots[]): PlanDansLaListe[
           ]
         : []
     )
-    if (lots.length > 0)
+    const faitsSansFil = actuel
+      ? plan.lots.flatMap((lot) => (!lot.fil && lot.etat === 'fait' ? [lot.rang] : []))
+      : []
+    if (lots.length > 0 || faitsSansFil.length > 0)
       sortie.push({
         id: plan.id,
         chef: plan.chef,
         total: plan.lots.length,
-        actuel: montre.get(plan.chef) === plan,
-        lots
+        actuel,
+        lots,
+        ...(faitsSansFil.length > 0 ? { faitsSansFil } : {})
       })
   }
   return sortie

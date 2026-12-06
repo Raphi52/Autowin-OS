@@ -6,6 +6,8 @@ import {
   type LienDeLot,
   liensDesPlans,
   memesLiens,
+  faitsSansFilDesPlans,
+  memesFaitsSansFil,
   chefDeLaSuperConv,
   deposable,
   rangerSousLeurChef,
@@ -20,7 +22,7 @@ import { texteDeLExport, texteDeLImport, texteIndisponible } from './export-de-f
 import { ongletDuFil } from './frise-des-lots'
 import { cleDuLancement, filsDuPanneau, useGuetBureauxDuFil } from './guet-bureaux-du-fil'
 import { lotsSousOnglets, activiteDesLots } from './lots-dans-la-liste'
-import { signesDesSuperConvs } from './signe-super-conv'
+import { signesDesSuperConvs, type FaitsSansFilDuChef } from './signe-super-conv'
 import {
   groupeRecent,
   ordonnerGroupes,
@@ -735,6 +737,10 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
    */
   const [liensDeLots, setLiensDeLots] = useState<ReadonlyMap<string, LienDeLot>>(() => new Map())
   const liensDeLotsRef = useRef<ReadonlyMap<string, LienDeLot>>(liensDeLots)
+  const [faitsSansFilDeLots, setFaitsSansFilDeLots] = useState<
+    ReadonlyMap<string, FaitsSansFilDuChef>
+  >(() => new Map())
+  const faitsSansFilRef = useRef<ReadonlyMap<string, FaitsSansFilDuChef>>(faitsSansFilDeLots)
   /** Relit tous les plans ; appelée par l'abonnement unique de la vue sur `plans-de-lots`. */
   const relirePlansRef = useRef<() => void>(() => {})
   useEffect(() => {
@@ -751,10 +757,17 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
             console.warn('[liste] plans de lots illisibles :', reponse.erreur)
             return
           }
-          const liens = liensDesPlans(reponse.plans ?? [])
-          if (memesLiens(liens, liensDeLotsRef.current)) return
-          liensDeLotsRef.current = liens
-          setLiensDeLots(liens)
+          const plans = reponse.plans ?? []
+          const liens = liensDesPlans(plans)
+          const faitsSansFil = faitsSansFilDesPlans(plans)
+          if (!memesLiens(liens, liensDeLotsRef.current)) {
+            liensDeLotsRef.current = liens
+            setLiensDeLots(liens)
+          }
+          if (!memesFaitsSansFil(faitsSansFil, faitsSansFilRef.current)) {
+            faitsSansFilRef.current = faitsSansFil
+            setFaitsSansFilDeLots(faitsSansFil)
+          }
         },
         // Le rangement n'est qu'un confort d'affichage : la liste reste à plat, l'erreur se voit.
         (erreur: unknown) => console.warn('[liste] plans de lots illisibles :', erreur)
@@ -825,8 +838,8 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
   // Le signe de chaque fil chef dans la liste : des chaînes, pour que la ligne mémorisée
   // ne se redessine que si SON signe change.
   const signesSuperConv = useMemo(
-    () => signesDesSuperConvs(convs, liensDeLots, busyConversations),
-    [convs, liensDeLots, busyConversations]
+    () => signesDesSuperConvs(convs, liensDeLots, busyConversations, faitsSansFilDeLots),
+    [convs, liensDeLots, busyConversations, faitsSansFilDeLots]
   )
   // Même garde que les titres : `convs` est refait à chaque rafraîchissement de la liste, et un Set
   // neuf redessinerait les onglets que leur `memo` protège du flux.

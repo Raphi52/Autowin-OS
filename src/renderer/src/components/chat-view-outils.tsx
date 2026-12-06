@@ -25,7 +25,7 @@ import type { PlanDansLaListe } from '../../../shared/plan-de-lots'
 import type { Langue } from '../../../shared/langue'
 import { noterLigneListe } from './rendu-long'
 import { etatDuFil } from './lots-dans-la-liste'
-import { lireSigneSuperConv } from './signe-super-conv'
+import { lireSigneSuperConv, type FaitsSansFilDuChef } from './signe-super-conv'
 import { JaugeSuperConv } from './SigneSuperConv'
 import {
   type PropositionSuite,
@@ -388,7 +388,39 @@ export function memesLiens(
       autre.chef !== lien.chef ||
       autre.rang !== lien.rang ||
       autre.total !== lien.total ||
-      autre.onglet !== lien.onglet
+      autre.onglet !== lien.onglet ||
+      autre.fait !== lien.fait
+    )
+      return false
+  }
+  return true
+}
+
+/** Pur : chef → total et rangs faits sans fil du plan qu'il montre. */
+export function faitsSansFilDesPlans(
+  plans: readonly PlanDansLaListe[]
+): Map<string, FaitsSansFilDuChef> {
+  const parChef = new Map<string, FaitsSansFilDuChef>()
+  for (const plan of plans) {
+    if (!plan.actuel || !plan.faitsSansFil?.length) continue
+    parChef.set(plan.chef, { total: plan.total, rangs: plan.faitsSansFil })
+  }
+  return parChef
+}
+
+/** Vrai si les deux tables de lots faits sans fil sont identiques : rien à re-rendre. */
+export function memesFaitsSansFil(
+  a: ReadonlyMap<string, FaitsSansFilDuChef>,
+  b: ReadonlyMap<string, FaitsSansFilDuChef>
+): boolean {
+  if (a.size !== b.size) return false
+  for (const [chef, entree] of a) {
+    const autre = b.get(chef)
+    if (
+      !autre ||
+      autre.total !== entree.total ||
+      autre.rangs.length !== entree.rangs.length ||
+      entree.rangs.some((rang, index) => autre.rangs[index] !== rang)
     )
       return false
   }

@@ -1550,6 +1550,56 @@ describe('plansPourLaListe — le geste « tous » du canal os:plansDeLots (conv
       [2, false]
     ])
   })
+
+  it('transporte les rangs faits sans fil ouvert dans faitsSansFil pour le plan actuel', () => {
+    const lance = lancerCeQuiPart(planAccepte({ lots: [lot(1), lot(2), lot(3)], parallele: 2 }))
+    const closAvecSansFil = {
+      ...lance,
+      statut: 'termine' as const,
+      lots: lance.lots.map((l) => ({ ...l, etat: 'fait' as const }))
+    }
+    expect(plansPourLaListe([closAvecSansFil])).toEqual([
+      {
+        id: 'plan-1',
+        chef: 'conv-1',
+        total: 3,
+        actuel: true,
+        lots: [
+          { rang: 1, fil: 'conv-110', fait: true },
+          { rang: 2, fil: 'conv-120', fait: true }
+        ],
+        faitsSansFil: [3]
+      }
+    ])
+
+    // Un plan entièrement clos sans aucun fil ouvert reste rendu pour peindre la jauge à N/N.
+    const toutSansFil = {
+      ...planAccepte({ lots: [lot(1), lot(2)] }),
+      id: 'plan-2',
+      chef: 'conv-2',
+      statut: 'termine' as const,
+      lots: planAccepte({ lots: [lot(1), lot(2)] }).lots.map((l) => ({
+        ...l,
+        etat: 'fait' as const
+      }))
+    }
+    expect(plansPourLaListe([toutSansFil])).toEqual([
+      {
+        id: 'plan-2',
+        chef: 'conv-2',
+        total: 2,
+        actuel: true,
+        lots: [],
+        faitsSansFil: [1, 2]
+      }
+    ])
+
+    // Un ancien plan ne porte pas faitsSansFil : la jauge ne montre que le plan actuel.
+    const recent = { ...lancerCeQuiPart(planAccepte({ lots: [lot(1), lot(2)] })), id: 'plan-3' }
+    const [ancienPourListe] = plansPourLaListe([closAvecSansFil, recent])
+    expect(ancienPourListe.actuel).toBe(false)
+    expect(ancienPourListe.faitsSansFil).toBeUndefined()
+  })
 })
 
 /*
