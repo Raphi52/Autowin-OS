@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  configureTemoinQuotaAgyMesure,
   getModelQuotaSnapshot,
   invalidateModelQuotaCache,
-  parseAgyUsageJson
+  parseAgyUsageJson,
+  resetQuotasParCompteForTests
 } from './model-quotas'
 
 const SORTIE_REELLE_AGY_USAGE = JSON.stringify({
@@ -46,6 +48,7 @@ const SORTIE_REELLE_AGY_USAGE = JSON.stringify({
 
 afterEach(() => {
   invalidateModelQuotaCache()
+  resetQuotasParCompteForTests()
 })
 
 describe('quotas Google (agy usage --json)', () => {
@@ -95,5 +98,28 @@ describe('quotas Google (agy usage --json)', () => {
       ['five-hour', 94],
       ['seven-day', 98.5]
     ])
+  })
+
+  it('notifie le témoin de levée du mur de quota lorsque agy mesure des fenêtres valides', async () => {
+    const recues: Array<{ nb: number; mesureLe: number }> = []
+    configureTemoinQuotaAgyMesure((fenetres, mesureLe) => {
+      recues.push({ nb: fenetres.length, mesureLe })
+    })
+    const now = Date.UTC(2026, 11, 5, 10, 0, 0)
+    await getModelQuotaSnapshot(
+      [
+        {
+          id: 'agy/gemini-4-hydrogen',
+          provider: 'agy',
+          model: 'gemini-4-hydrogen',
+          label: 'Gemini 4 Hydrogen',
+          reasoningEfforts: ['low', 'high'],
+          defaultReasoningEffort: 'high',
+          dynamicallyLoaded: true
+        }
+      ],
+      { force: true, now, home: 'Z:\\inexistant', agyUsageFn: async () => SORTIE_REELLE_AGY_USAGE }
+    )
+    expect(recues).toEqual([{ nb: 2, mesureLe: now }])
   })
 })

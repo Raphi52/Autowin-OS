@@ -11,20 +11,67 @@
 import type { ChildProcess, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { open, readdir, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { mkdtemp, open, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { planProviderLogin, spawnLoginTerminal } from './provider-login'
 import { joinThinking } from './thinking'
-import type { Message, ProviderAdapter, SendOptions, SendResult, StreamChunk, Usage } from './types'
+import {
+  filDeLAppel,
+  ProviderCallError,
+  type Attachment,
+  type ExecutionEvidence,
+  type Message,
+  type PromptEnvelope,
+  type ProviderAdapter,
+  type SendOptions,
+  type SendResult,
+  type StreamChunk,
+  type Usage
+} from './types'
 import { envDuCoffre } from './cles-du-coffre'
 import { promptDuFil } from './prompt-du-fil'
-import { resoudreRelaisAgyAcp, traduireConfigMcpPourAgyAcp, type AgyAcpMcpServer } from './agy-acp'
+import {
+  resoudreRelaisAgyAcp,
+  traduireConfigMcpPourAgyAcp,
+  type AgyAcpImage,
+  type AgyAcpMcpServer
+} from './agy-acp'
 import { fusionnerServeursMcp, serveursMcpActifs, type ServeurMcpUtilisateur } from './mcp-servers'
 import { killEscalate } from './watchdog'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
 import { runtimeRelaisCourant, spawnSurvivable, type SurvivableRun } from '../runs/survivable-spawn'
 import { AUTOWIN_WORKSPACE_ENV } from '../../shared/app-identity'
+import { ligneDEtape, type StatutEtape } from '../../shared/etapes-du-tour'
+import { ligneDErreurDAction } from '../../shared/erreur-d-action'
+import { estMurDeQuota } from '../../shared/reprise-quota'
+import { redactTrace } from '../../shared/trace-redact'
+import { gardeEveil } from '../app/garder-eveille'
+import { autowinAppDataRoot } from '../app/app-data'
+import { creerCoupeBoucle, erreurDeBoucle } from '../chat/coupe-boucle'
+import { addedLineFingerprints, exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
+import { artifactsFromExecutionEvidence } from './artifacts'
+import { attestIsolatedVerificationEvidence } from './causal-verification-evidence'
+import {
+  confReservationFichiers,
+  materializeClaudeAttachments,
+  NON_INTERACTIVE_ENV,
+  scriptDesGardesCourant,
+  type MaterializedAttachments
+} from './claude'
+import { attacherEvidenceALErreur } from './evidence-portee-par-erreur'
+import { isShellMutation, isVerificationCommand } from './evidence-vocabulary'
+import { executionEvidencePath } from './execution-evidence-path'
+import { classifyProviderFailure } from './provider-failure-diagnosis'
+import {
+  codeDeSortieDuResultatClaude,
+  testsDeLAppelShell,
+  testsDuTerminal
+} from './tests-du-terminal'
+import {
+  appendWorkspaceMutationEvidence,
+  captureWorkspaceMutationSnapshot
+} from './workspace-mutation-evidence'
 
 export const AGY_PROVIDER_ID = 'agy'
 
@@ -52,6 +99,7 @@ export interface AgyUsageBrut {
   output_tokens?: number
   thinking_tokens?: number
   cache_read_tokens?: number
+  cache_creation_tokens?: number
 }
 
 export interface AgyResultat {
@@ -60,6 +108,7 @@ export interface AgyResultat {
   error?: string
   conversation_id?: string
   usage?: AgyUsageBrut
+  permission_denials?: number
 }
 
 export type LigneAgy =
@@ -128,10 +177,23 @@ function cibleOutilAgy(params: Record<string, unknown> | undefined): string | un
     'CommandLine',
     'Path',
     'TargetFile',
+    'AbsolutePath',
+    'DirectoryPath',
     'SearchPath',
+    'SearchDirectory',
     'Query',
     'Pattern',
-    'Url'
+    'Url',
+    'command',
+    'commande',
+    'path',
+    'file_path',
+    'query',
+    'url',
+    'terme',
+    'question',
+    'id',
+    'toolSummary'
   ]) {
     const val = params[cle]
     if (typeof val === 'string' && val.trim()) return val.trim().replace(/\s+/g, ' ')
@@ -411,15 +473,18 @@ export function normaliserUsageAgy(
   if (!brut) return undefined
   const frais = brut.input_tokens ?? 0
   const cache = brut.cache_read_tokens ?? 0
+  const cacheEcrit = brut.cache_creation_tokens ?? 0
   const aDuCache = typeof brut.cache_read_tokens === 'number'
+  const aDuCacheEcrit = typeof brut.cache_creation_tokens === 'number' && cacheEcrit > 0
   const derniereFrais = derniereEtape?.input_tokens
   const derniereCache = derniereEtape?.cache_read_tokens ?? 0
   const derniereEntree =
     typeof derniereFrais === 'number' ? derniereFrais + derniereCache : undefined
   return {
-    inputTokens: frais + cache,
+    inputTokens: frais + cache + cacheEcrit,
     outputTokens: brut.output_tokens ?? 0,
     ...(aDuCache ? { cacheReadTokens: cache } : {}),
+    ...(aDuCacheEcrit ? { cacheCreationTokens: cacheEcrit } : {}),
     ...(derniereEntree !== undefined
       ? {
           derniereEntree,
@@ -429,6 +494,302 @@ export function normaliserUsageAgy(
         }
       : {})
   }
+}
+
+function statutEtapeAgy(brut: unknown): StatutEtape | null {
+  if (brut === 'pending') return 'pending'
+  if (brut === 'in_progress') return 'in_progress'
+  if (brut === 'done' || brut === 'completed') return 'completed'
+  if (brut === 'skipped' || brut === 'deleted') return 'deleted'
+  if (brut === 'failed') return 'pending'
+  return null
+}
+
+/**
+ * Traduit l'outil natif `update_steps` d'agy en lignes `Étape #<n> <état> · <titre>` du bloc
+ * Étapes, en diff incrémental pour ne pas répéter les étapes inchangées.
+ */
+export class SuiviEtapesAgy {
+  private readonly connues = new Map<string, { sujet: string; statut: StatutEtape }>()
+
+  traiterLigne(ligneBrute: string): { consommee: boolean; lignes: string[] } {
+    const brut = ligneBrute.trim()
+    if (!brut.startsWith('{')) return { consommee: false, lignes: [] }
+    let evt: Record<string, unknown>
+    try {
+      evt = JSON.parse(brut) as Record<string, unknown>
+    } catch {
+      return { consommee: false, lignes: [] }
+    }
+    if (evt.event !== 'step_update') return { consommee: false, lignes: [] }
+    const etape =
+      evt.step_update && typeof evt.step_update === 'object' && !Array.isArray(evt.step_update)
+        ? (evt.step_update as Record<string, unknown>)
+        : undefined
+    if (!etape || etape.step_type !== 'tool') return { consommee: false, lignes: [] }
+    const info =
+      etape.tool_info && typeof etape.tool_info === 'object' && !Array.isArray(etape.tool_info)
+        ? (etape.tool_info as Record<string, unknown>)
+        : undefined
+    const nom =
+      (typeof etape.tool_name === 'string' && etape.tool_name) ||
+      (typeof info?.name === 'string' && info.name) ||
+      ''
+    if (nom !== 'update_steps') return { consommee: false, lignes: [] }
+    const params =
+      info?.parameters && typeof info.parameters === 'object' && !Array.isArray(info.parameters)
+        ? (info.parameters as Record<string, unknown>)
+        : undefined
+    const steps = Array.isArray(params?.steps) ? params.steps : undefined
+    if (!steps) return { consommee: true, lignes: [] }
+
+    const lignes: string[] = []
+    const idsCourants = new Set<string>()
+    steps.forEach((raw, index) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return
+      const item = raw as Record<string, unknown>
+      const statut = statutEtapeAgy(item.status)
+      const sujet = typeof item.title === 'string' ? item.title.trim() : ''
+      if (!statut || !sujet) return
+      const id = String(index + 1)
+      idsCourants.add(id)
+      const avant = this.connues.get(id)
+      if (avant && avant.statut === statut && avant.sujet === sujet) return
+      if (statut === 'deleted') {
+        this.connues.delete(id)
+      } else {
+        this.connues.set(id, { sujet, statut })
+      }
+      lignes.push(ligneDEtape(id, statut, sujet))
+    })
+    for (const [id, ancien] of [...this.connues.entries()]) {
+      if (!idsCourants.has(id)) {
+        this.connues.delete(id)
+        lignes.push(ligneDEtape(id, 'deleted', ancien.sujet))
+      }
+    }
+    return { consommee: true, lignes }
+  }
+}
+
+export function agyToolEvidenceKind(nom: string, command?: string): ExecutionEvidence['kind'] {
+  if (/^(?:run_command|command_status)$/i.test(nom)) {
+    if (isVerificationCommand(command)) return 'verification'
+    if (isShellMutation(command)) return 'mutation'
+    return 'inspection'
+  }
+  if (
+    /^(?:read_file|list_files|list_dir|find_in_files|grep_search|find_by_name|view_file|view_file_outline|view_code_item|search_web|read_url_content)$/i.test(
+      nom
+    )
+  ) {
+    return 'inspection'
+  }
+  if (
+    /^(?:edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file|create_file|delete_file|notebook_edit|apply_patch)$/i.test(
+      nom
+    )
+  ) {
+    return 'mutation'
+  }
+  return 'other'
+}
+
+/** Empreintes exactes des lignes écrites par un outil d'édition natif d'agy. */
+export function agyWrittenLineFingerprints(
+  params: Record<string, unknown> | undefined
+): string[] {
+  if (!params) return []
+  const fingerprints: string[] = []
+  const wholeContent = (value: unknown): void => {
+    if (typeof value !== 'string') return
+    fingerprints.push(...value.split(/\r?\n/).filter(Boolean).map(exactLineFingerprint))
+  }
+  wholeContent(params.Content ?? params.CodeContent ?? params.content)
+  if (typeof params.Replacement === 'string') {
+    fingerprints.push(
+      ...addedLineFingerprints(
+        typeof params.Target === 'string' ? params.Target : '',
+        params.Replacement
+      )
+    )
+  }
+  if (typeof params.ReplacementContent === 'string') {
+    fingerprints.push(
+      ...addedLineFingerprints(
+        typeof params.TargetContent === 'string' ? params.TargetContent : '',
+        params.ReplacementContent
+      )
+    )
+  }
+  const listeEdits = Array.isArray(params.Edits)
+    ? params.Edits
+    : Array.isArray(params.ReplacementChunks)
+      ? params.ReplacementChunks
+      : []
+  for (const edit of listeEdits) {
+    if (!edit || typeof edit !== 'object' || Array.isArray(edit)) continue
+    const item = edit as Record<string, unknown>
+    const after =
+      typeof item.Replacement === 'string'
+        ? item.Replacement
+        : typeof item.ReplacementContent === 'string'
+          ? item.ReplacementContent
+          : undefined
+    if (after === undefined) continue
+    const before =
+      typeof item.Target === 'string'
+        ? item.Target
+        : typeof item.TargetContent === 'string'
+          ? item.TargetContent
+          : ''
+    fingerprints.push(...addedLineFingerprints(before, after))
+  }
+  return fingerprints
+}
+
+export interface PreuveOutilAgyExtrait {
+  preuve: ExecutionEvidence
+  tests?: Array<{ commande: string; codeDeSortie: number; changementDeDossier?: string }>
+  nom: string
+  params?: Record<string, unknown>
+  enErreur: boolean
+  sortie: string
+}
+
+/**
+ * Extrait une `ExecutionEvidence` structurée (et les tests lus au terminal) depuis une ligne
+ * `step_update` d'outil terminé d'agy. Partagé entre le flux en direct et la reprise après
+ * redémarrage (`run-reattach.ts`).
+ */
+export function extrairePreuveOutilAgy(
+  ligneBrute: string,
+  dossierDuTour?: string,
+  at?: number
+): PreuveOutilAgyExtrait | undefined {
+  const brut = ligneBrute.trim()
+  if (!brut.startsWith('{')) return undefined
+  let evt: Record<string, unknown>
+  try {
+    evt = JSON.parse(brut) as Record<string, unknown>
+  } catch {
+    return undefined
+  }
+  if (evt.event !== 'step_update') return undefined
+  const etape =
+    evt.step_update && typeof evt.step_update === 'object' && !Array.isArray(evt.step_update)
+      ? (evt.step_update as Record<string, unknown>)
+      : undefined
+  if (!etape || etape.step_type !== 'tool' || etape.state !== 'DONE') return undefined
+  const info =
+    etape.tool_info && typeof etape.tool_info === 'object' && !Array.isArray(etape.tool_info)
+      ? (etape.tool_info as Record<string, unknown>)
+      : undefined
+  const nom =
+    (typeof etape.tool_name === 'string' && etape.tool_name) ||
+    (typeof info?.name === 'string' && info.name) ||
+    ''
+  if (!nom || nom === 'finish' || nom === 'update_steps') return undefined
+  const params =
+    info?.parameters && typeof info.parameters === 'object' && !Array.isArray(info.parameters)
+      ? (info.parameters as Record<string, unknown>)
+      : undefined
+  const str = (valeur: unknown): string | undefined =>
+    typeof valeur === 'string' && valeur.trim() ? valeur.trim() : undefined
+  const command = str(params?.CommandLine) ?? str(params?.command)
+  const estRecherche = /^(?:grep_search|find_by_name|find_in_files|list_dir|list_files)$/i.test(nom)
+  const filePath = !estRecherche
+    ? (str(params?.Path) ??
+      str(params?.TargetFile) ??
+      str(params?.AbsolutePath) ??
+      str(params?.path) ??
+      str(params?.file_path))
+    : undefined
+  const searchPath = estRecherche
+    ? (str(params?.SearchPath) ??
+      str(params?.SearchDirectory) ??
+      str(params?.DirectoryPath) ??
+      str(params?.Path))
+    : undefined
+  const pattern = estRecherche
+    ? (str(params?.Query) ?? str(params?.Pattern) ?? str(params?.query) ?? str(params?.pattern))
+    : undefined
+  const sortieEntiere = typeof info?.output === 'string' ? info.output : ''
+  const output = sortieEntiere ? sortieEntiere.slice(-20_000) : undefined
+  const codeSortieBrut =
+    typeof info?.exit_code === 'number' && Number.isInteger(info.exit_code)
+      ? info.exit_code
+      : undefined
+  const enErreur = etape.is_error === true || (codeSortieBrut !== undefined && codeSortieBrut !== 0)
+  const estShell = nom === 'run_command' && Boolean(command)
+  const enFond = params?.IsDaemon === true
+  const codeSortiePourTests =
+    codeSortieBrut ?? codeDeSortieDuResultatClaude(enErreur, sortieEntiere)
+  const champsTests =
+    estShell && command
+      ? testsDeLAppelShell(
+          command,
+          { codeDeSortie: codeSortiePourTests, sortie: sortieEntiere },
+          {
+            enFond,
+            ...(at === undefined ? {} : { at }),
+            ...(dossierDuTour === undefined ? {} : { dossierDuTour })
+          }
+        )
+      : undefined
+  const tests =
+    estShell && command && !enFond
+      ? testsDuTerminal(
+          command,
+          { codeDeSortie: codeSortiePourTests, sortie: sortieEntiere },
+          dossierDuTour
+        )
+      : undefined
+  const fingerprints = filePath ? agyWrittenLineFingerprints(params) : []
+  const cible = command ?? filePath ?? searchPath ?? ''
+  const preuve: ExecutionEvidence = {
+    type: nom,
+    kind: agyToolEvidenceKind(nom, command),
+    status: enErreur ? 'failed' : 'completed',
+    ok: !enErreur,
+    summary: cible ? `${nom} ${cible}` : nom,
+    ...(filePath
+      ? {
+          path: filePath,
+          paths: [executionEvidencePath(filePath, dossierDuTour)],
+          ...(fingerprints.length > 0 ? { writtenLineFingerprints: fingerprints } : {})
+        }
+      : command
+        ? { command, ...(codeSortieBrut !== undefined ? { exitCode: codeSortieBrut } : {}) }
+        : {}),
+    ...(output ? { stdout: output, outputChars: sortieEntiere.length } : {}),
+    ...(searchPath ? { searchPath } : {}),
+    ...(pattern ? { pattern } : {}),
+    ...(champsTests ?? {})
+  }
+  return {
+    preuve,
+    ...(tests && tests.length > 0 ? { tests } : {}),
+    nom,
+    params,
+    enErreur,
+    sortie: sortieEntiere
+  }
+}
+
+function suffixeImagesAcp(images: readonly Attachment[]): string {
+  if (images.length === 0) return ''
+  const courantes = images.filter((a) => a.provenance !== 'message-precedent')
+  const anciennes = images.filter((a) => a.provenance === 'message-precedent')
+  const blocCourant =
+    courantes.length > 0
+      ? `\n\nPIÈCES JOINTES IMAGE DE TON MESSAGE CI-DESSUS (${courantes.length}) : ${courantes.map((a) => a.name).join(', ')}.`
+      : '\n\nTon message ci-dessus n’a AUCUNE nouvelle image jointe.'
+  const blocAncien =
+    anciennes.length > 0
+      ? `\n\nRAPPEL — IMAGES D’UN TOUR ANTÉRIEUR (${anciennes.length}), déjà envoyées plus tôt : ${anciennes.map((a) => a.name).join(', ')} — elles ne font PAS partie du message ci-dessus.`
+      : ''
+  return blocCourant + blocAncien
 }
 
 function estErreurConnexion(r: AgyResultat): boolean {
@@ -497,10 +858,47 @@ export function optionsMcpAgy(
   }
 }
 
+/**
+ * Prépare le dossier temporaire des gardes du tour pour `scripts/garde-agy-tour.mjs` :
+ * le script généré par `scriptDesGardesCourant()` et la `reservation.json` du fil.
+ * Une panne d'écriture n'empêche jamais le tour de partir.
+ */
+async function armerGardesTourAgy(
+  opts: SendOptions
+): Promise<{ env: Record<string, string>; nettoyer: () => Promise<void> }> {
+  let dossier: string | undefined
+  try {
+    dossier = await mkdtemp(join(tmpdir(), 'autowin-agy-gardes-'))
+    const script = join(dossier, 'garde-git-destructeur.mjs')
+    await writeFile(script, scriptDesGardesCourant(), 'utf8')
+    const reservation = confReservationFichiers(opts, autowinAppDataRoot())
+    if (reservation) {
+      try {
+        await writeFile(
+          join(dossier, 'reservation.json'),
+          JSON.stringify({ ...reservation, depuis: Date.now() }),
+          'utf8'
+        )
+      } catch {
+        /* sans reservation.json, le reste des gardes tourne quand même */
+      }
+    }
+    const dir = dossier
+    return {
+      env: { AUTOWIN_AGY_GARDES_SCRIPT: script },
+      nettoyer: () => rm(dir, { recursive: true, force: true }).catch(() => undefined)
+    }
+  } catch {
+    if (dossier) await rm(dossier, { recursive: true, force: true }).catch(() => undefined)
+    return { env: {}, nettoyer: async () => undefined }
+  }
+}
+
 export class AgyAdapter implements ProviderAdapter {
   readonly id = AGY_PROVIDER_ID
   readonly supportsExecution = true
-  readonly honoursSessionResume = false
+  /** `agy acp --stdio` honore `session/resume` et le CLI natif `--resume` en conservant le cache KV. */
+  readonly honoursSessionResume = true
 
   constructor(
     private readonly deps: {
@@ -528,38 +926,111 @@ export class AgyAdapter implements ProviderAdapter {
     spawnLoginTerminal(planProviderLogin(AGY_PROVIDER_ID, this.bin()).command)
   }
 
+  describePrompt(messages: Message[], opts: SendOptions, model?: string): PromptEnvelope {
+    const lastUser = [...messages].reverse().find((message) => message.role === 'user')
+    const relaisAcp = (this.deps.acpRelais ?? (() => resoudreRelaisAgyAcp(__dirname)))()
+    return {
+      provider: this.id,
+      model: model ?? opts.model,
+      transport: relaisAcp
+        ? 'agy acp --stdio · _meta.antigravity.systemPrompt.append'
+        : 'agy CLI · --input-format stream-json',
+      system: opts.system,
+      systemBlocks: opts.systemBlocks,
+      contextBlocks: opts.contextBlocks,
+      messages: lastUser ? [lastUser] : messages,
+      options: {
+        ...(opts.skillNodeTools
+          ? {
+              skillNodeTools: opts.skillNodeTools.allowedTools,
+              mcpActif: true
+            }
+          : {}),
+        resumed: Boolean(opts.resumeSessionId),
+        effort: opts.reasoningEffort,
+        toolProfile: opts.toolProfile
+      },
+      limitation:
+        'Exact à l’entrée d’agy. Les ajouts internes du CLI Antigravity et la requête finale ne sont pas exposés.'
+    }
+  }
+
   async *send(
     messages: Message[],
     opts: SendOptions = {}
   ): AsyncGenerator<StreamChunk, SendResult, void> {
     const bin = this.bin()
     if (!bin) throw new Error('agy introuvable — installe Antigravity CLI (agy.exe absent)')
+    if (opts.signal?.aborted) throw new Error('agy : tour interrompu')
     const selection = resoudreSelectionAgy(opts.model, opts.reasoningEffort)
     const model = selection.model
-    const fil = opts.conversationId?.trim()
+    const fil = filDeLAppel(opts)
     const cwd =
       opts.execution?.cwd ??
       opts.workspaceCwd?.trim() ??
       process.env[AUTOWIN_WORKSPACE_ENV]?.trim() ??
       undefined
-    // Un tour de chat outillé (hors surveillance / lecture seule / sans outil) et un run reçoivent
-    // `--dangerously-skip-permissions` : sans lui, agy lancé en mode caché (`windowsHide: true`)
-    // reste en `request-review` et son bac à sable AppContainer échoue en 0xC0000142 sur run_command.
-    const outille =
-      Boolean(opts.execution?.cwd) ||
-      Boolean(
-        fil &&
-        opts.toolProfile !== 'watchdog-read-only' &&
-        opts.toolProfile !== 'lecture-seule' &&
-        opts.toolProfile !== 'sans-outil'
-      )
+    const sansOutil = opts.toolProfile === 'sans-outil'
+    const lectureSeule =
+      !sansOutil &&
+      (opts.execution?.sandbox === 'read-only' ||
+        opts.toolProfile === 'watchdog-read-only' ||
+        opts.toolProfile === 'lecture-seule')
+    // Un tour de chat outillé (hors surveillance / lecture seule / sans outil) et un run en
+    // écriture reçoivent `--dangerously-skip-permissions` : sans lui, agy lancé en mode caché
+    // (`windowsHide: true`) reste en `request-review` et son bac à sable AppContainer échoue en
+    // 0xC0000142 sur run_command.
+    const outille = !sansOutil && !lectureSeule && (Boolean(opts.execution?.cwd) || Boolean(fil))
+    const resumeSessionId = opts.resumeSessionId?.trim() || undefined
+    const relaisAcp = (this.deps.acpRelais ?? (() => resoudreRelaisAgyAcp(__dirname)))()
+
+    // Pièces jointes non-texte du dernier message : images natives en ACP (`{ type: 'image' }`) +
+    // fichiers binaires (ou repli non-ACP) matérialisés dans un dossier passé par `--add-dir`.
+    const lastUserMessage = [...messages].reverse().find((m) => m.role === 'user')
+    const piecesNonTexte = (lastUserMessage?.attachments ?? []).filter((a) => a.kind !== 'text')
+    const imagesJointes = relaisAcp
+      ? piecesNonTexte.filter((a) => a.kind === 'image' && Boolean(a.content) && Boolean(a.mimeType))
+      : []
+    const imagesAcp: AgyAcpImage[] = imagesJointes.map((a) => ({
+      data: a.content,
+      mimeType: a.mimeType
+    }))
+    const fichiersAMaterialiser = relaisAcp
+      ? piecesNonTexte.filter((a) => a.kind !== 'image')
+      : piecesNonTexte
+    const materialized: MaterializedAttachments | undefined = fichiersAMaterialiser.length
+      ? materializeClaudeAttachments(
+          fichiersAMaterialiser,
+          'Utilise read_file uniquement pour consulter ces fichiers si nécessaire.',
+          fil
+        )
+      : undefined
+    const addDirs = materialized ? [materialized.dir] : []
+
+    let mutationBefore: Awaited<ReturnType<typeof captureWorkspaceMutationSnapshot>> | undefined
+    try {
+      mutationBefore =
+        opts.execution?.causallyIsolated && opts.execution.sandbox !== 'read-only'
+          ? await captureWorkspaceMutationSnapshot(
+              opts.execution.cwd,
+              opts.execution.causalWatchPaths
+            )
+          : undefined
+      if (opts.signal?.aborted) throw new Error('agy : tour interrompu')
+    } catch (erreur) {
+      await materialized?.cleanup()
+      throw erreur
+    }
+
     // Le fil part par stdin (une ligne NDJSON), jamais en argument : un long fil dépassait la
-    // limite de 32 767 caractères de la ligne de commande Windows → spawn ENAMETOOLONG
-    // (2026-11-04). `-p=` vide + --input-format stream-json : accepté par agy 1.5.0.
+    // limite de 32 767 caractères de la ligne de commande Windows → spawn ENAMETOOLONG.
+    // `-p=` vide + --input-format stream-json : accepté par agy 1.5.0+.
     const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '-p=']
     if (model) args.push('--model', model)
     if (selection.effort) args.push('--effort', selection.effort)
     if (outille) args.push('--dangerously-skip-permissions')
+    if (resumeSessionId) args.push('--resume', resumeSessionId)
+    for (const dir of addDirs) args.push('--add-dir', dir)
     // LA COPIE DU FIL S'OUVRE À SA PREMIÈRE ÉCRITURE : le contrôle personnel d'agy (`hooks-des-cli.ts`)
     // trouve la conf de ce lancement par son environnement. agy laisse son contrôle attendre l'ouverture.
     const copieALaDemande = await armerCopieALaDemandeDuCli({
@@ -567,11 +1038,14 @@ export class AgyAdapter implements ProviderAdapter {
       cwd,
       attenteLongue: true
     })
-    const relaisAcp = (this.deps.acpRelais ?? (() => resoudreRelaisAgyAcp(__dirname)))()
+    const gardesTour = await armerGardesTourAgy(opts)
     const mcp =
       relaisAcp && opts.skillNodeTools
         ? optionsMcpAgy(opts.skillNodeTools, (this.deps.serveursMcp ?? serveursMcpActifs)())
         : undefined
+    const promptBase =
+      relaisAcp || resumeSessionId ? promptDuFil(messages) : promptDuFil(messages, opts.system)
+    const promptFinal = `${promptBase}${suffixeImagesAcp(imagesJointes)}${materialized?.promptSuffix ?? ''}`
     // En dev, éviter `electron.exe` qui verrouille node_modules/electron au redémarrage ;
     // dans l'app installée, `runtimeRelaisCourant` garde l'exe de l'app (capable de lire app.asar).
     const commandeBin = relaisAcp ? (this.deps.nodeBin ?? (() => runtimeRelaisCourant()))() : bin
@@ -583,39 +1057,69 @@ export class AgyAdapter implements ProviderAdapter {
           model,
           effort: selection.effort,
           outille,
-          prompt: promptDuFil(messages, opts.system),
+          prompt: promptFinal,
+          ...(!resumeSessionId && opts.system ? { system: opts.system } : {}),
+          ...(resumeSessionId ? { resumeSessionId } : {}),
+          ...(lectureSeule ? { outilsLectureSeule: true } : {}),
+          ...(sansOutil ? { refuserTousOutils: true } : {}),
+          ...(addDirs.length > 0 ? { addDirs } : {}),
+          ...(imagesAcp.length > 0 ? { images: imagesAcp } : {}),
           ...(mcp ? { mcpServers: mcp.mcpServers, outilsMcpAutorises: mcp.outilsMcpAutorises } : {})
         }) + '\n'
       : JSON.stringify({
           event: 'user',
-          message: { role: 'user', content: promptDuFil(messages, opts.system) }
+          message: { role: 'user', content: promptFinal }
         }) + '\n'
     // Clés du coffre, sans celles qui feraient quitter à agy la connexion par compte Google.
+    // Comme Claude : `AUTOWIN_FIL_DU_CHAT` pour un tour de chat (pas `AUTOWIN_CONVERSATION_ID`,
+    // réservé aux étapes de run via `agentEnv` : sinon les gardes désactivent les orientations en
+    // direct), `NON_INTERACTIVE_ENV` pour couper toute fenêtre git/SSH, et `AUTOWIN_AGY_GARDES_SCRIPT`
+    // pour le pont de gardes du tour (`scripts/garde-agy-tour.mjs`).
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       ...envDuCoffre('agy'),
-      ...(fil ? { AUTOWIN_CONVERSATION_ID: fil } : {}),
+      ...(opts.conversationId?.trim() ? { AUTOWIN_FIL_DU_CHAT: opts.conversationId.trim() } : {}),
       ...opts.execution?.agentEnv,
+      ...NON_INTERACTIVE_ENV,
       ...copieALaDemande.env,
+      ...gardesTour.env,
       ...(relaisAcp ? { ELECTRON_RUN_AS_NODE: '1' } : {})
+    }
+    // Ne pas hériter d'un `AUTOWIN_CONVERSATION_ID` du processus parent dans un tour de chat :
+    // seul `agentEnv` d'un run pose cette variable (sinon le script de gardes coupe les
+    // orientations utilisateur en direct).
+    if (opts.conversationId?.trim() && !opts.execution?.agentEnv?.AUTOWIN_CONVERSATION_ID) {
+      delete env.AUTOWIN_CONVERSATION_ID
     }
     if (opts.signal?.aborted) {
       copieALaDemande.arreter()
+      await gardesTour.nettoyer()
+      await materialized?.cleanup()
       throw new Error('agy : tour interrompu')
     }
 
+    opts.observePrompt?.(this.describePrompt(messages, opts, model))
+    const libererEveil = gardeEveil.prendre()
     const onJournal = opts.execution?.onJournal ?? opts.onJournal
     const spawnToken = randomUUID()
     let enfant: ChildProcess
     let runSurvivable: SurvivableRun | undefined
     let childPid: number | undefined
     if (this.deps.spawnFn) {
-      enfant = this.deps.spawnFn(commandeBin, commandeArgs, {
-        cwd,
-        env,
-        stdio: ['pipe', 'pipe', 'pipe'],
-        windowsHide: true
-      })
+      try {
+        enfant = this.deps.spawnFn(commandeBin, commandeArgs, {
+          cwd,
+          env,
+          stdio: ['pipe', 'pipe', 'pipe'],
+          windowsHide: true
+        })
+      } catch (erreur) {
+        libererEveil()
+        copieALaDemande.arreter()
+        await gardesTour.nettoyer()
+        await materialized?.cleanup()
+        throw erreur
+      }
       enfant.stdin?.on('error', () => {
         /* agy mort avant d'avoir lu : son événement close signale la fin */
       })
@@ -638,7 +1142,10 @@ export class AgyAdapter implements ProviderAdapter {
         })
       } catch (erreur) {
         opts.execution?.onSpawnIntent?.(spawnToken, false)
+        libererEveil()
         copieALaDemande.arreter()
+        await gardesTour.nettoyer()
+        await materialized?.cleanup()
         throw erreur
       }
       enfant = runSurvivable.child
@@ -654,7 +1161,7 @@ export class AgyAdapter implements ProviderAdapter {
       }
     }
 
-    const file: LigneAgy[] = []
+    const file: Array<{ brute: string; lue: LigneAgy }> = []
     let reveil: (() => void) | undefined
     let fini = false
     let enfantFerme = false
@@ -662,6 +1169,7 @@ export class AgyAdapter implements ProviderAdapter {
     let arretDemande = false
     let motifTerminaison: string | undefined
     let reste = ''
+    let stderrTail = ''
     let conversationIdAgy: string | undefined
     let raisonnementDirectVu = false
 
@@ -682,16 +1190,16 @@ export class AgyAdapter implements ProviderAdapter {
       arreter()
     })
 
-    const pousser = (l: LigneAgy): void => {
+    const pousser = (brute: string, l: LigneAgy): void => {
       if (l.kind === 'raisonnement' || (l.kind === 'texte' && Boolean(l.raisonnement))) {
         raisonnementDirectVu = true
       }
-      file.push(l)
+      file.push({ brute, lue: l })
       reveil?.()
     }
     const traiterLigneBrute = (ligneBrute: string): void => {
       if (!conversationIdAgy) conversationIdAgy = lireConversationIdAgy(ligneBrute)
-      pousser(lireLigneAgy(ligneBrute))
+      pousser(ligneBrute, lireLigneAgy(ligneBrute))
     }
     const terminer = (): void => {
       if (fini) return
@@ -724,6 +1232,10 @@ export class AgyAdapter implements ProviderAdapter {
         reste = lignes.pop() ?? ''
         for (const l of lignes) traiterLigneBrute(l)
       })
+      enfant.stderr?.setEncoding('utf8')
+      enfant.stderr?.on('data', (morceau: string) => {
+        stderrTail = (stderrTail + morceau).slice(-800)
+      })
       enfant.on('close', terminer)
       enfant.on('error', terminer)
     }
@@ -739,6 +1251,9 @@ export class AgyAdapter implements ProviderAdapter {
     let derniereEtapeUsage: AgyUsageBrut | undefined
     let aEmisDuRaisonnement = false
     const reasoningFragments: string[] = []
+    const executionEvidence: ExecutionEvidence[] = []
+    const suiviEtapes = new SuiviEtapesAgy()
+    const coupeBoucle = creerCoupeBoucle()
 
     const drainerTranscript = async (finDuTour = false): Promise<StreamChunk[]> => {
       if (raisonnementDirectVu || !conversationIdAgy) return []
@@ -755,8 +1270,8 @@ export class AgyAdapter implements ProviderAdapter {
 
     try {
       for (;;) {
-        const l = file.shift()
-        if (!l) {
+        const entreeFile = file.shift()
+        if (!entreeFile) {
           for (const chunk of await drainerTranscript(fini)) yield chunk
           if ((fini || opts.signal?.aborted || motifTerminaison) && file.length === 0) break
           if (file.length > 0) continue
@@ -764,7 +1279,20 @@ export class AgyAdapter implements ProviderAdapter {
           reveil = undefined
           continue
         }
-        if (l.kind === 'connexion') throw new Error(AGY_CONNEXION_REQUISE)
+        const { brute: ligneBrute, lue: l } = entreeFile
+        const etapes = suiviEtapes.traiterLigne(ligneBrute)
+        if (etapes.consommee) {
+          for (const chunk of await drainerTranscript(false)) yield chunk
+          for (const ligneEtape of etapes.lignes) yield { delta: '', status: ligneEtape }
+          continue
+        }
+        if (l.kind === 'connexion') {
+          throw new ProviderCallError(AGY_CONNEXION_REQUISE, {
+            code: 'auth',
+            retryable: false,
+            resolvedModel: model ?? 'default'
+          })
+        }
         if (l.kind === 'ignore') {
           for (const chunk of await drainerTranscript(false)) yield chunk
           continue
@@ -788,7 +1316,7 @@ export class AgyAdapter implements ProviderAdapter {
           }
           texte += l.texte
           if (l.usage) derniereEtapeUsage = l.usage
-          yield { delta: l.texte }
+          yield { delta: l.texte, ...(opts.texteEnDirect ? { apercu: l.texte } : {}) }
           continue
         }
         if (l.kind === 'etape_usage') {
@@ -803,22 +1331,66 @@ export class AgyAdapter implements ProviderAdapter {
         }
         if (l.kind === 'statut') {
           for (const chunk of await drainerTranscript(false)) yield chunk
+          const preuveInfo = extrairePreuveOutilAgy(ligneBrute, cwd, Date.now())
           yield {
             delta: '',
             status: l.status,
             ...(l.statusTarget ? { statusTarget: l.statusTarget } : {}),
             ...(l.statusDetail ? { statusDetail: l.statusDetail } : {})
           }
+          if (preuveInfo) {
+            executionEvidence.push(preuveInfo.preuve)
+            if (preuveInfo.tests && preuveInfo.tests.length > 0) {
+              yield { delta: '', testsDuTerminal: preuveInfo.tests }
+            }
+            if (preuveInfo.enErreur) {
+              const ligneErr = ligneDErreurDAction(
+                preuveInfo.nom,
+                String(redactTrace(preuveInfo.sortie))
+              )
+              if (ligneErr) yield { delta: '', status: ligneErr }
+            }
+            const motifBoucle = coupeBoucle.observer(
+              preuveInfo.nom,
+              preuveInfo.params,
+              preuveInfo.enErreur,
+              preuveInfo.sortie
+            )
+            if (motifBoucle) {
+              yield { delta: '', status: motifBoucle }
+              arreter()
+              throw erreurDeBoucle(motifBoucle)
+            }
+          }
           continue
         }
         if (l.kind === 'resultat') {
           const r = l.resultat
           if (r.status && r.status !== 'SUCCESS') {
-            throw new Error(
-              estErreurConnexion(r)
-                ? AGY_CONNEXION_REQUISE
-                : `agy : ${r.error || r.status || 'échec sans détail'}`
-            )
+            const usageErreur = normaliserUsageAgy(r.usage, derniereEtapeUsage)
+            const msgErreur = estErreurConnexion(r)
+              ? AGY_CONNEXION_REQUISE
+              : `agy : ${r.error || r.status || 'échec sans détail'}`
+            const sessionPerdue = /failed to read session|session .*not found/i.test(r.error ?? '')
+            const nonRejouable =
+              estErreurConnexion(r) ||
+              estMurDeQuota(r.error) ||
+              classifyProviderFailure(r.error ?? '') === 'refused'
+            const retryable = sessionPerdue
+              ? true
+              : nonRejouable
+                ? false
+                : (usageErreur?.inputTokens ?? 0) === 0 && (usageErreur?.outputTokens ?? 0) === 0
+            throw new ProviderCallError(msgErreur, {
+              code: estErreurConnexion(r)
+                ? 'auth'
+                : sessionPerdue
+                  ? 'session-introuvable'
+                  : undefined,
+              retryable,
+              usage: usageErreur,
+              resolvedModel: model ?? 'default'
+            })
           }
           if (
             r.conversation_id &&
@@ -845,8 +1417,27 @@ export class AgyAdapter implements ProviderAdapter {
           const reponseFinale =
             typeof r.response === 'string' && r.response.length > 0 ? r.response : ''
           const final = reponseFinale || texte || texteFinish
-          if (final.length > texte.length && final.startsWith(texte))
-            yield { delta: final.slice(texte.length) }
+          if (final.length > texte.length && final.startsWith(texte)) {
+            const deltaFinal = final.slice(texte.length)
+            yield { delta: deltaFinal, ...(opts.texteEnDirect ? { apercu: deltaFinal } : {}) }
+          }
+          if (mutationBefore && opts.execution) {
+            await appendWorkspaceMutationEvidence(
+              mutationBefore,
+              opts.execution.cwd,
+              executionEvidence
+            )
+          }
+          attestIsolatedVerificationEvidence(
+            executionEvidence,
+            opts.execution?.causallyIsolated === true,
+            opts.execution?.learningOracles
+          )
+          const artifacts = artifactsFromExecutionEvidence(executionEvidence, {
+            provider: this.id,
+            model: model ?? 'default',
+            workspaceRoot: cwd
+          })
           const usage = normaliserUsageAgy(r.usage, derniereEtapeUsage)
           const thinking = joinThinking(reasoningFragments)
           resultatRecu = true
@@ -856,6 +1447,8 @@ export class AgyAdapter implements ProviderAdapter {
             sessionId: r.conversation_id || conversationIdAgy || undefined,
             systemInjected: Boolean(opts.system),
             usage,
+            ...(executionEvidence.length > 0 ? { executionEvidence } : {}),
+            ...(artifacts.length > 0 ? { artifacts } : {}),
             ...(thinking ? { thinking } : {}),
             model: model ?? 'default'
           }
@@ -863,8 +1456,21 @@ export class AgyAdapter implements ProviderAdapter {
       }
       if (motifTerminaison) throw new Error(motifTerminaison)
       if (opts.signal?.aborted) throw new Error('agy : tour interrompu')
-      throw new Error('agy : le programme s’est arrêté sans rendre de résultat')
+      const detailStderr = stderrTail
+        .trim()
+        .split(/[\r\n]+/)
+        .filter(Boolean)
+        .slice(-3)
+        .join(' | ')
+      throw new Error(
+        'agy : le programme s’est arrêté sans rendre de résultat' +
+          (detailStderr ? ` — ${detailStderr}` : '')
+      )
+    } catch (erreur) {
+      if (executionEvidence.length > 0) attacherEvidenceALErreur(erreur, executionEvidence)
+      throw erreur
     } finally {
+      libererEveil()
       clearInterval(sondeTranscript)
       opts.signal?.removeEventListener('abort', arreter)
       // En mode survivable, ne pas tuer un relais qui vient de rendre son résultat : il écrit sa
@@ -872,6 +1478,8 @@ export class AgyAdapter implements ProviderAdapter {
       if (!resultatRecu || opts.signal?.aborted || !runSurvivable) arreter()
       runSurvivable?.release()
       copieALaDemande.arreter()
+      void gardesTour.nettoyer()
+      void materialized?.cleanup()
     }
   }
 }

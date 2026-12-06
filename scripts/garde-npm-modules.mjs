@@ -4,8 +4,9 @@
  *  - `.claude/settings.json` du dépôt : les sessions Claude ouvertes dans D:\Autowin ;
  *  - `reglagesCliAutowin` (src/main/providers/claude.ts) : les agents lancés par Autowin OS, qui
  *    tournent avec `--setting-sources ''` et ne lisent donc PAS le réglage du dépôt ;
- *  - `~/.grok/hooks/garde-npm.json` et `$CODEX_HOME/hooks.json`, contrôles personnels de Grok et de
- *    Codex (src/main/providers/hooks-des-cli.ts). Même entrée sur stdin, même refus sur stdout.
+ *  - `~/.grok/hooks/garde-npm.json`, `$CODEX_HOME/hooks.json` et `~/.gemini/config/hooks.json`,
+ *    contrôles personnels de Grok, Codex et agy (src/main/providers/hooks-des-cli.ts). agy envoie
+ *    `toolCall.args.CommandLine` et attend `{ decision: 'deny', reason }`.
  *
  * LA PANNE, mesurée le 2026-10-05 (journal npm 2026-10-04T22_35_39_739Z) : un agent a lancé
  * `npm install` dans D:\Autowin pendant qu'Autowin OS tournait. npm a commencé à déplacer les
@@ -178,25 +179,36 @@ function principal() {
   } catch {
     return
   }
-  // `toolInput` : la clé propre de Grok. Il envoie aussi l'alias `tool_input` de Claude (trace du
-  // 2026-11-06), mais sa doc ne montre que la sienne : sans elle, une version sans alias passerait.
-  const commande = (entree?.tool_input ?? entree?.toolInput)?.command
+  // `toolCall` : la forme propre d'agy (`toolCall.args.CommandLine`, refus `{ decision: 'deny' }`).
+  // `toolInput` : la clé propre de Grok (il envoie aussi l'alias `tool_input` de Claude).
+  const appelAgy =
+    entree?.toolCall && typeof entree.toolCall === 'object' ? entree.toolCall : undefined
+  const argsAgy =
+    appelAgy?.args && typeof appelAgy.args === 'object' ? appelAgy.args : undefined
+  const commande = appelAgy
+    ? argsAgy?.CommandLine
+    : (entree?.tool_input ?? entree?.toolInput)?.command
   if (typeof commande !== 'string' || !/\bnpm/i.test(commande)) return
+  const cwd = (typeof argsAgy?.Cwd === 'string' && argsAgy.Cwd) || entree.cwd || process.cwd()
   let motif
   try {
-    motif = refusNpmModulesPartages(commande, entree.cwd || process.cwd(), sondeSysteme)
+    motif = refusNpmModulesPartages(commande, cwd, sondeSysteme)
   } catch {
     return
   }
   if (motif) {
     process.stdout.write(
-      JSON.stringify({
-        hookSpecificOutput: {
-          hookEventName: 'PreToolUse',
-          permissionDecision: 'deny',
-          permissionDecisionReason: motif
-        }
-      })
+      JSON.stringify(
+        appelAgy
+          ? { decision: 'deny', reason: motif }
+          : {
+              hookSpecificOutput: {
+                hookEventName: 'PreToolUse',
+                permissionDecision: 'deny',
+                permissionDecisionReason: motif
+              }
+            }
+      )
     )
   }
 }

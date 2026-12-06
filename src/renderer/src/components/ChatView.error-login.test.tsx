@@ -26,8 +26,12 @@ describe('ChatView — session expirée', () => {
     vi.restoreAllMocks()
   })
 
-  it('reconnaît le message d’auth expirée, pas un défaut ordinaire', () => {
+  it('reconnaît le message d’auth expirée (Claude et agy), pas un défaut ordinaire', () => {
     expect(estErreurAuthExpiree(AUTH)).toBe(true)
+    expect(
+      estErreurAuthExpiree("agy n'est pas connecté à ton compte Google — lance une fois agy")
+    ).toBe(true)
+    expect(estErreurAuthExpiree('Authentication required. Please visit URL')).toBe(true)
     expect(estErreurAuthExpiree('401 tests en 38 s')).toBe(false)
     expect(estErreurAuthExpiree('Budget durée dépassé')).toBe(false)
   })
@@ -51,5 +55,34 @@ describe('ChatView — session expirée', () => {
     expect(actions[0].textContent).toContain('Se reconnecter')
     await h.click('[data-testid="error-login"]')
     expect(providerLogin).toHaveBeenCalledWith('claude')
+  })
+
+  it('appelle providerLogin("agy") sur une conversation Gemini (agy)', async () => {
+    const providerLogin = vi.fn().mockResolvedValue({ ok: true })
+    const agyErr = "agy n'est pas connecté à ton compte Google — lance une fois agy"
+    h = await mountChat(
+      chatApi({
+        providerLogin,
+        conversations: vi.fn().mockResolvedValue([
+          {
+            id: 'conv-agy',
+            title: 'Fil Gemini',
+            provider: 'agy',
+            modeleChoisi: { provider: 'agy', model: 'gemini-4-neon' },
+            messages: [],
+            updatedAt: Date.now()
+          }
+        ]),
+        pilotChat: vi.fn().mockResolvedValue({ ok: false, error: agyErr })
+      })
+    )
+    await h.click('.conv-pick')
+    await h.type('ma tâche')
+    await h.click('.composer-send')
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 25))
+    })
+    await h.click('[data-testid="error-login"]')
+    expect(providerLogin).toHaveBeenCalledWith('agy')
   })
 })

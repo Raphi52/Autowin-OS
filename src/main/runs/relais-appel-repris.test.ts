@@ -330,4 +330,51 @@ describe('relayerAppelRepris — le fil voit le CLI repris', () => {
       ['run_command terminé - 2 s', false]
     ])
   })
+
+  it('relaie aussi les étapes update_steps d’agy en lignes d’étapes lors de la reprise', async () => {
+    dossier = mkdtempSync(join(tmpdir(), 'relais-repris-agy-etapes-'))
+    const chemin = join(dossier, 'agy-etapes.stdout.jsonl')
+    writeFileSync(
+      chemin,
+      [
+        { event: 'init', conversation_id: 'c-agy-e' },
+        {
+          event: 'step_update',
+          step_update: {
+            step_type: 'tool',
+            state: 'ACTIVE',
+            tool_name: 'update_steps',
+            tool_info: {
+              name: 'update_steps',
+              parameters: {
+                steps: [
+                  { title: 'Lire le code', status: 'done' },
+                  { title: 'Corriger le bug', status: 'in_progress' }
+                ]
+              }
+            }
+          }
+        }
+      ]
+        .map(L)
+        .join('\n') + '\n'
+    )
+    const envoyees: LigneDAction[] = []
+    const relais = relayerAppelRepris({
+      provider: 'agy',
+      journalPath: chemin,
+      dejaAuFil: [],
+      lireEtapes: () => [],
+      enregistrer: () => undefined,
+      envoyer: (lignes) => envoyees.push(...lignes),
+      pasDEnvoiMs: 10,
+      pollMs: 10
+    })
+    await new Promise((r) => setTimeout(r, 80))
+    await relais.arreter()
+    expect(envoyees.map((l) => l.text)).toEqual([
+      ligneDEtape('1', 'completed', 'Lire le code'),
+      ligneDEtape('2', 'in_progress', 'Corriger le bug')
+    ])
+  })
 })

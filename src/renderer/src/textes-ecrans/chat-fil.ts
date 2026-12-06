@@ -598,7 +598,7 @@ export const TEXTES_FR = {
   'question.motif.sans-session':
     'Ce fil n’a pas encore de session : envoie d’abord un message, puis repose ta question.',
   'question.motif.autre-modele':
-    'Ce fil tourne sur un autre modèle IA : la question à côté n’existe qu’avec Claude.',
+    'Ce fil tourne sur un autre modèle IA : la question à côté n’existe qu’avec Claude ou Gemini.',
   'question.motif.compte-absent':
     'Le compte qui a ouvert ce fil a été retiré : sa session n’est plus accessible.',
   'question.motif.session-introuvable':
@@ -1192,7 +1192,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'question.motif.sans-session':
     'This thread has no session yet: send a message first, then ask again.',
   'question.motif.autre-modele':
-    'This thread runs on another AI model: side questions only exist with Claude.',
+    'This thread runs on another AI model: side questions only exist with Claude or Gemini.',
   'question.motif.compte-absent':
     'The account that opened this thread was removed: its session is out of reach.',
   'question.motif.session-introuvable':

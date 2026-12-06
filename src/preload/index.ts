@@ -786,6 +786,7 @@ const api = {
   ): Promise<{ dataUrl: string }> => ipcRenderer.invoke('os:activity:image', session, path),
   claudeHooks: (): Promise<ClaudeHookItem[]> => ipcRenderer.invoke('claude:hooks:list'),
   codexHooks: (): Promise<ClaudeHookItem[]> => ipcRenderer.invoke('codex:hooks:list'),
+  agyHooks: (): Promise<ClaudeHookItem[]> => ipcRenderer.invoke('agy:hooks:list'),
   setCapabilityTool: (
     name: string,
     enabled: boolean

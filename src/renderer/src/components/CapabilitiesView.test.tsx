@@ -50,6 +50,55 @@ describe('Capabilities plugins wiring', () => {
     await act(async () => root.unmount())
     container.remove()
   })
+
+  it('charge la source Hooks Gemini (agyHooks) quand on bascule sur Gemini', async () => {
+    const agyHooks = vi.fn(async () => [
+      {
+        id: 'agy-1',
+        label: 'autowin-gardes-tour · PreToolUse',
+        description: 'node D:\\AutoWinOS\\scripts\\garde-agy-tour.mjs',
+        enabled: true,
+        mutable: false,
+        source: 'C:\\Users\\test\\.gemini\\config\\hooks.json',
+        scope: 'global',
+        event: 'PreToolUse',
+        matcher: '*'
+      }
+    ])
+    Object.defineProperty(window, 'api', {
+      configurable: true,
+      value: {
+        skills: vi.fn(async () => []),
+        claudeHooks: vi.fn(async () => []),
+        codexHooks: vi.fn(async () => []),
+        agyHooks,
+        toolUsage: vi.fn(async () => []),
+        capabilityControls: vi.fn(async () => []),
+        setCapabilityTool: vi.fn()
+      }
+    })
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(createElement(CapabilitiesView, { active: true, kind: 'hooks' }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    const boutonGemini = [...container.querySelectorAll('.cockpit-sources > button')].find((b) =>
+      b.textContent?.includes('Gemini')
+    ) as HTMLButtonElement | undefined
+    expect(boutonGemini).toBeTruthy()
+    await act(async () => {
+      boutonGemini!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(agyHooks).toHaveBeenCalled()
+    expect(container.textContent).toContain('autowin-gardes-tour · PreToolUse')
+    await act(async () => root.unmount())
+    container.remove()
+  })
 })
 
 describe('Capabilities — états dégradés honnêtes', () => {

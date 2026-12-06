@@ -3,6 +3,7 @@ import {
   conversationsCoupeesParQuota,
   coupuresParLimiteDeModele,
   estMurDeQuota,
+  instantDeRetourAnnonce,
   modeleDeLaLimite
 } from './reprise-quota'
 
@@ -151,5 +152,23 @@ describe('coupuresParLimiteDeModele', () => {
 
   it('la reprise du quota, elle, ne reprend pas ces fils : même modèle, même refus', () => {
     expect(conversationsCoupeesParQuota(convs).map((c) => c.id)).toEqual(['b'])
+  })
+})
+
+describe('quota agy (Individual quota reached · Resets in <durée>)', () => {
+  it('reconnaît le mur de quota agy et calcule son heure de retour relative', () => {
+    const refus =
+      'agy : Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h3m4s.'
+    expect(estMurDeQuota(refus)).toBe(true)
+    const depart = new Date('2026-12-06T12:00:00Z')
+    expect(instantDeRetourAnnonce(refus, depart)).toBe(
+      depart.valueOf() + (3 * 3600 + 3 * 60 + 4) * 1_000
+    )
+    expect(instantDeRetourAnnonce('Quota reached. Resets in 1d 2h 30m', depart)).toBe(
+      depart.valueOf() + (26 * 3600 + 30 * 60) * 1_000
+    )
+    expect(instantDeRetourAnnonce('Resets in 45 minutes', depart)).toBe(
+      depart.valueOf() + 45 * 60_000
+    )
   })
 })

@@ -98,7 +98,21 @@ const TOOL_TITLES: Record<
   Edit: ['outil.edit_file', 'outil.edit_file.n'],
   Write: ['outil.Write', 'outil.Write.n'],
   WebSearch: ['outil.WebSearch', 'outil.WebSearch.n'],
-  WebFetch: ['outil.WebFetch', 'outil.WebFetch.n']
+  WebFetch: ['outil.WebFetch', 'outil.WebFetch.n'],
+  // Outils natifs du CLI agy (Gemini), mappés sur les mêmes libellés localisés.
+  run_command: ['outil.run', 'outil.run.n'],
+  write_file: ['outil.Write', 'outil.Write.n'],
+  write_to_file: ['outil.Write', 'outil.Write.n'],
+  replace_file_content: ['outil.edit_file', 'outil.edit_file.n'],
+  multi_replace_file_content: ['outil.edit_file', 'outil.edit_file.n'],
+  view_file: ['outil.read_file', 'outil.read_file.n'],
+  view_file_outline: ['outil.read_file', 'outil.read_file.n'],
+  view_code_item: ['outil.read_file', 'outil.read_file.n'],
+  list_dir: ['outil.list_files', 'outil.list_files.n'],
+  find_by_name: 'outil.Glob',
+  grep_search: ['outil.find_in_files', 'outil.find_in_files.n'],
+  search_web: ['outil.WebSearch', 'outil.WebSearch.n'],
+  read_url_content: ['outil.WebFetch', 'outil.WebFetch.n']
 }
 
 /** `mcp__autowin__ask` ou `mcp_autowin_ask` → `ask` : le préfixe du serveur ne dit rien à l'utilisateur. */

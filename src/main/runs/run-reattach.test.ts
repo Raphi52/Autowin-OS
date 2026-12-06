@@ -3020,10 +3020,53 @@ describe('recoverDetachedProviderResult pour agy (Gemini)', () => {
           summary: 'read_file src/main/providers/agy.ts',
           path: 'src/main/providers/agy.ts',
           paths: ['src/main/providers/agy.ts'],
-          stdout: 'contenu'
+          stdout: 'contenu',
+          outputChars: 7
         }
       ]
     })
+  })
+
+  it('conserve ok: false, exitCode, kind verification et testsLus pour agy après redémarrage', () => {
+    const journal = ecrireJournal([
+      { event: 'init', conversation_id: 'agy-sess-2' },
+      {
+        event: 'step_update',
+        step_update: {
+          step_index: 1,
+          state: 'DONE',
+          step_type: 'tool',
+          is_error: true,
+          tool_name: 'run_command',
+          tool_info: {
+            name: 'run_command',
+            parameters: { CommandLine: 'npx vitest run src/a.test.ts' },
+            output: 'Test Files  1 failed',
+            exit_code: 1
+          }
+        }
+      },
+      {
+        event: 'result',
+        result: {
+          conversation_id: 'agy-sess-2',
+          status: 'SUCCESS',
+          response: 'Test rouge constaté.'
+        }
+      }
+    ])
+    const recupere = recoverDetachedProviderResult('agy', journal, { includeAssistantText: true })
+    expect(recupere?.executionEvidence).toEqual([
+      expect.objectContaining({
+        type: 'run_command',
+        kind: 'verification',
+        status: 'failed',
+        ok: false,
+        command: 'npx vitest run src/a.test.ts',
+        exitCode: 1,
+        testsLus: [{ commande: 'npx vitest run src/a.test.ts', codeDeSortie: 1 }]
+      })
+    ])
   })
 
   it('se replie sur le texte diffusé ou finish quand result.response est vide', () => {

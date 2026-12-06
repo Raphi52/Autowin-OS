@@ -45,7 +45,9 @@ const BILLING_BY_PROVIDER: Readonly<Record<string, BillingModel>> = {
   // OAuth ChatGPT uniquement (`codex-auth.ts`) — aucun `OPENAI_API_KEY` dans l'adaptateur.
   codex: 'subscription',
   // CLI `claude` uniquement — aucun `ANTHROPIC_API_KEY` dans l'adaptateur.
-  claude: 'subscription'
+  claude: 'subscription',
+  // CLI `agy` (Antigravity / compte Google) — sans clé API dans l'adaptateur.
+  agy: 'subscription'
 }
 
 /**

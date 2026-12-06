@@ -447,4 +447,168 @@ describe('agy-acp', () => {
       outcome: { outcome: 'selected', optionId: 'deny' }
     })
   })
+
+  it('gère systemPrompt.append, session/resume, session/fork, --add-dir, images natives et profils lecture/sans-outil', async () => {
+    const options = [
+      { optionId: 'allow', kind: 'allow_once' },
+      { optionId: 'deny', kind: 'reject_once' }
+    ]
+    expect(
+      construireReponsePermissionAcp({ toolCall: { name: 'read_file' }, options }, [], {
+        outilsLectureSeule: true
+      })
+    ).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
+    expect(
+      construireReponsePermissionAcp({ toolCall: { name: 'run_command' }, options }, [], {
+        outilsLectureSeule: true
+      })
+    ).toEqual({ outcome: { outcome: 'selected', optionId: 'deny' } })
+    expect(
+      construireReponsePermissionAcp(
+        { toolCall: { name: 'mcp_autowin_get_state' }, options },
+        ['mcp__autowin__get_state'],
+        { refuserTout: true }
+      )
+    ).toEqual({ outcome: { outcome: 'selected', optionId: 'deny' } })
+
+    const tr = creerTraducteurAcp()
+    tr.definirSession('s-code')
+    const fini = tr.traiterMiseAJour(
+      {
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'c-cmd',
+        name: 'run_command',
+        status: 'completed',
+        args: { CommandLine: 'npm test' },
+        rawOutput: { output: 'FAIL', exit_code: 2 }
+      },
+      2_000
+    )
+    expect(fini[0]).toMatchObject({
+      event: 'step_update',
+      step_update: {
+        is_error: true,
+        tool_info: { exit_code: 2, output: 'FAIL' }
+      }
+    })
+    expect(
+      tr.construireResultatSucces(
+        { usage: { inputTokens: 100, outputTokens: 10, cachedReadTokens: 50, cachedWriteTokens: 25 } },
+        2
+      )
+    ).toMatchObject({
+      result: {
+        permission_denials: 2,
+        usage: { cache_creation_tokens: 25, cache_read_tokens: 50 }
+      }
+    })
+
+    const jouerAcp = async (
+      entree: Parameters<typeof executerRelaisAcp>[0]
+    ): Promise<{
+      rpcRecus: Array<Record<string, unknown>>
+      argsSpawn: string[]
+      sorties: string[]
+    }> => {
+      const rpcRecus: Array<Record<string, unknown>> = []
+      let argsSpawn: string[] = []
+      const enfant = new EventEmitter() as EventEmitter & {
+        stdout: PassThrough
+        stderr: PassThrough
+        stdin: PassThrough
+        kill: ReturnType<typeof vi.fn>
+      }
+      enfant.stdout = new PassThrough()
+      enfant.stderr = new PassThrough()
+      enfant.stdin = new PassThrough()
+      enfant.kill = vi.fn(() => {
+        setImmediate(() => enfant.emit('close', 0))
+      })
+      let tampon = ''
+      enfant.stdin.setEncoding('utf8')
+      enfant.stdin.on('data', (morceau: string) => {
+        tampon += morceau
+        const lignes = tampon.split(/\r?\n/)
+        tampon = lignes.pop() ?? ''
+        for (const l of lignes) {
+          if (!l.trim()) continue
+          const msg = JSON.parse(l) as Record<string, unknown>
+          rpcRecus.push(msg)
+          if (msg.method === 'initialize') {
+            enfant.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }) + '\n')
+          } else if (
+            msg.method === 'session/new' ||
+            msg.method === 'session/resume' ||
+            msg.method === 'session/fork'
+          ) {
+            const result =
+              msg.method === 'session/resume'
+                ? { models: { currentModelId: 'gemini-4-carbon-low' } }
+                : { sessionId: msg.method === 'session/fork' ? 'fork-1' : 'new-1' }
+            enfant.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }) + '\n')
+          } else if (msg.method === 'session/prompt') {
+            enfant.stdout.write(
+              JSON.stringify({
+                jsonrpc: '2.0',
+                id: msg.id,
+                result: { stopReason: 'end_turn' }
+              }) + '\n'
+            )
+          }
+        }
+      })
+      const sorties: string[] = []
+      const spawnFn = vi.fn((_b: string, a: string[]) => {
+        argsSpawn = a
+        return enfant
+      }) as unknown as typeof import('node:child_process').spawn
+      await executerRelaisAcp(entree, { spawnFn, ecrireLigne: (l) => sorties.push(l) })
+      return { rpcRecus, argsSpawn, sorties }
+    }
+
+    const rNew = await jouerAcp({
+      bin: 'agy.exe',
+      outille: false,
+      prompt: 'regarde',
+      system: 'Règle système',
+      addDirs: ['C:\\tmp\\pj'],
+      images: [{ data: 'AAAA', mimeType: 'image/png' }]
+    })
+    expect(rNew.argsSpawn).toEqual(['acp', '--stdio', '--add-dir', 'C:\\tmp\\pj'])
+    expect(rNew.rpcRecus.find((m) => m.method === 'session/new')?.params).toMatchObject({
+      _meta: { antigravity: { systemPrompt: { append: 'Règle système' } } }
+    })
+    expect(rNew.rpcRecus.find((m) => m.method === 'session/prompt')?.params).toMatchObject({
+      prompt: [
+        { type: 'text', text: 'regarde' },
+        { type: 'image', data: 'AAAA', mimeType: 'image/png' }
+      ]
+    })
+
+    const rResume = await jouerAcp({
+      bin: 'agy.exe',
+      outille: true,
+      prompt: 'suite',
+      resumeSessionId: 'sess-prev'
+    })
+    expect(rResume.rpcRecus.find((m) => m.method === 'session/resume')?.params).toMatchObject({
+      sessionId: 'sess-prev'
+    })
+    expect(rResume.sorties.map((s) => JSON.parse(s))[0]).toMatchObject({
+      event: 'init',
+      conversation_id: 'sess-prev'
+    })
+
+    const rFork = await jouerAcp({
+      bin: 'agy.exe',
+      outille: false,
+      refuserTousOutils: true,
+      prompt: 'question',
+      forkSessionId: 'sess-orig'
+    })
+    expect(rFork.rpcRecus.find((m) => m.method === 'session/fork')?.params).toMatchObject({
+      sessionId: 'sess-orig'
+    })
+    expect(rFork.argsSpawn).not.toContain('--dangerously-skip-permissions')
+  })
 })

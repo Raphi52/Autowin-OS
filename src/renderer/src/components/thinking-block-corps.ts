@@ -77,11 +77,14 @@ export function derniereLigneDuRaisonnement(text: string): string {
  */
 const BATTEMENT = /^(.+?) en cours(?: - (.*))?$/
 
-/** Nom d'outil porte par une ligne d'action (`Read · cible` -> `Read`). */
+/** Nom d'outil porté par une ligne d'action (`Read · cible` ou `read_file : cible` -> nom). */
 function outilDe(ligne: string): string {
   const battement = BATTEMENT.exec(ligne)
   if (battement) return battement[1]!.trim()
-  return (ligne.split('·')[0] ?? ligne).trim()
+  if (ligne.includes('·')) return (ligne.split('·')[0] ?? ligne).trim()
+  const deuxPoints = /^([A-Za-z0-9_.-]+)\s*:\s/.exec(ligne)
+  if (deuxPoints) return deuxPoints[1]!
+  return ligne.trim()
 }
 
 /** Ligne de FIN d'action emise au resultat de l'outil : `Bash échoué - 31 s`, `Read terminé - 1 s`. */
@@ -205,11 +208,23 @@ export function statutLisible(statut: string): string {
 }
 
 function familleDe(outil: string): ActionFrise['famille'] {
-  if (/^(Read|NotebookRead)$/i.test(outil)) return 'lire'
-  if (/^(Grep|Glob|WebSearch|WebFetch|LS)$/i.test(outil)) return 'chercher'
-  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/i.test(outil)) return 'modifier'
+  if (/^(Read|NotebookRead|read_file|view_file|view_file_outline|view_code_item)$/i.test(outil))
+    return 'lire'
+  if (
+    /^(Grep|Glob|WebSearch|WebFetch|LS|grep_search|find_by_name|find_in_files|list_dir|list_files|search_web|read_url_content)$/i.test(
+      outil
+    )
+  )
+    return 'chercher'
+  if (
+    /^(Edit|Write|MultiEdit|NotebookEdit|edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|create_file|delete_file|apply_patch)$/i.test(
+      outil
+    )
+  )
+    return 'modifier'
   // Monitor lance une commande : sa tâche de fond la nomme, comme celle d'un Bash (lot 5).
-  if (/^(Bash|PowerShell|Monitor|Commande)$/i.test(outil)) return 'commande'
+  if (/^(Bash|PowerShell|Monitor|Commande|run_command|command_status)$/i.test(outil))
+    return 'commande'
   return 'autre'
 }
 

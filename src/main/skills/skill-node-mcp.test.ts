@@ -1175,3 +1175,104 @@ describe('appels simultanés', () => {
     await enAttente
   })
 })
+
+describe('compaction de schémas et lectures directes du Brain pour agy', () => {
+  it('compacte les descriptions sous plafondSchemasOctets sans perdre ni outil ni champ', () => {
+    const specs: Array<SpecCommandeSkill & DeclarationArguments> = [
+      {
+        name: 'plan_de_lots',
+        description: 'Description longue '.repeat(40),
+        args: {
+          plan: 'Texte redondant '.repeat(60),
+          lot: 'Numéro de lot '.repeat(20)
+        },
+        argsTypes: {
+          plan: {
+            type: 'object',
+            properties: {
+              titre: { type: 'string', maxLength: 80 },
+              lots: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: { demande: { type: 'string' }, critere: { type: 'string' } },
+                  required: ['demande', 'critere']
+                }
+              }
+            },
+            required: ['lots']
+          },
+          lot: { type: 'integer', minimum: 1 }
+        },
+        argsFacultatifs: ['plan', 'lot']
+      },
+      {
+        name: 'get_state',
+        description: 'Lire état '.repeat(30),
+        args: { sections: 'facultatif — sections '.repeat(25) }
+      }
+    ]
+    const lanceurTest: LanceurCommandeSkill = {
+      exec: async () => ({ ok: true }),
+      catalogue: () => specs
+    }
+    const perimetreBrut: PerimetreOutils = {
+      outils: ['plan_de_lots', 'get_state'],
+      refus: (n) => n
+    }
+    const brut = outilsPublies(lanceurTest, perimetreBrut)
+    const tailleBrute = Buffer.byteLength(JSON.stringify(brut), 'utf8')
+    const compact = outilsPublies(lanceurTest, { ...perimetreBrut, plafondSchemasOctets: 1_200 })
+    const tailleCompacte = Buffer.byteLength(JSON.stringify(compact), 'utf8')
+    expect(tailleCompacte).toBeLessThan(tailleBrute)
+    expect(tailleCompacte).toBeLessThanOrEqual(1_200)
+    expect(compact.map((o) => o.name)).toEqual(['plan_de_lots', 'get_state'])
+    const plan = compact[0]!.inputSchema.properties.plan!
+    expect(plan.type).toBe('object')
+    expect(plan.required).toEqual(['lots'])
+    expect(plan.properties?.lots?.items?.required).toEqual(['demande', 'critere'])
+    expect(compact[0]!.inputSchema.properties.lot?.type).toBe('integer')
+    expect(compact[0]!.inputSchema.properties.lot?.minimum).toBe(1)
+  })
+
+  it('lecturesDirectesDuBrain reconnaît aussi les outils natifs d’agy (read_file, grep_search, find_by_name)', () => {
+    const lignes = lecturesDirectesDuBrain(
+      [
+        {
+          type: 'read_file',
+          kind: 'inspection',
+          status: 'completed',
+          ok: true,
+          summary: 'read_file',
+          path: '//nas1/partage/brain/knowledge/domain/note.md',
+          outputChars: 420
+        },
+        {
+          type: 'grep_search',
+          kind: 'inspection',
+          status: 'completed',
+          ok: true,
+          summary: 'grep_search',
+          searchPath: '//nas1/partage/brain/knowledge/decisions',
+          pattern: 'agy'
+        },
+        {
+          type: 'find_by_name',
+          kind: 'inspection',
+          status: 'completed',
+          ok: true,
+          summary: 'find_by_name',
+          searchPath: '//nas1/partage/brain/knowledge',
+          pattern: '*.md'
+        }
+      ],
+      '//nas1/partage/brain',
+      'think'
+    )
+    expect(lignes).toEqual([
+      'lecture directe Read (think) : ok — knowledge/domain/note.md · 420 car.',
+      'recherche directe grep_search (think) : ok — « agy » · knowledge/decisions',
+      'recherche directe find_by_name (think) : ok — « *.md » · knowledge'
+    ])
+  })
+})

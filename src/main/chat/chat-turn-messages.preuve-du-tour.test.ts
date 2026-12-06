@@ -206,8 +206,8 @@ describe('preuveManquanteDuTour — le tour a écrit du code sans preuve retenue
       trace({ type: 'file_change', kind: 'mutation', path: 'src/a.ts' })
     ],
     [
-      'un outil d’écriture direct',
-      trace({ type: 'edit_file', kind: 'mutation', path: 'src/a.ts' })
+      'un outil MCP d’écriture direct',
+      trace({ type: 'mcp__autowin__edit_file', kind: 'mutation', path: 'src/a.ts' })
     ],
     ['une écriture par commande shell', trace({ kind: 'mutation', command: 'echo x > src/a.ts' })],
     [
@@ -295,6 +295,14 @@ describe('preuveManquanteDuTour — le tour a écrit du code sans preuve retenue
   it('une réponse qui se dit « Fait » ne change rien : le texte n’est pas une entrée', () => {
     // La garde ne reçoit pas le texte : ce test verrouille la signature.
     expect(Object.keys(faits({}))).not.toContain('reponse')
+  })
+
+  it('couvre aussi les écritures natives d’agy (edit_file / write_file)', () => {
+    const ecritAgy = trace({ type: 'edit_file', kind: 'mutation', path: 'src/a.ts' })
+    expect(preuveManquanteDuTour(faits({ traces: [ecritAgy] }))).toEqual({ cas: 'sans-preuve' })
+    expect(
+      preuveManquanteDuTour(faits({ traces: [ecritAgy, test('npx vitest run src/a.test.ts', 0)] }))
+    ).toBeUndefined()
   })
 })
 

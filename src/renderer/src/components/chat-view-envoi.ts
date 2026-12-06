@@ -1726,10 +1726,22 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
    * page Routeur). Offert a la place de « Renvoyer » : renvoyer le prompt echouerait a l'identique.
    */
   const ouvrirLogin = useCallback(() => {
-    void window.api.providerLogin('claude').catch((raison: unknown) => {
-      console.error('providerLogin claude', raison)
+    const id = activeRef.current
+    const conv = id ? convsRef.current.find((c) => c.id === id) : undefined
+    const dernierAssistant = id
+      ? [...(liveMessagesRef.current.get(id) ?? [])]
+          .reverse()
+          .find((m) => m.role === 'assistant')
+      : undefined
+    const erreur = dernierAssistant?.role === 'assistant' ? (dernierAssistant.error ?? '') : ''
+    const provider =
+      conv?.modeleChoisi?.provider ||
+      (/\bagy\b/i.test(erreur) ? 'agy' : undefined) ||
+      'claude'
+    void window.api.providerLogin(provider).catch((raison: unknown) => {
+      console.error(`providerLogin ${provider}`, raison)
     })
-  }, [])
+  }, [activeRef, convsRef, liveMessagesRef])
 
   /* --- envoi --- */
 

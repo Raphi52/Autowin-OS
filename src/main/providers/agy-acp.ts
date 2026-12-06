@@ -31,6 +31,11 @@ export interface AgyAcpMcpStdio {
 
 export type AgyAcpMcpServer = AgyAcpMcpHttp | AgyAcpMcpStdio
 
+export interface AgyAcpImage {
+  data: string
+  mimeType: string
+}
+
 export interface AgyAcpEntree {
   bin: string
   cwd?: string
@@ -38,10 +43,40 @@ export interface AgyAcpEntree {
   effort?: string
   outille: boolean
   prompt: string
+  /** Consigne système ajoutée au canal natif `_meta.antigravity.systemPrompt.append` sur `session/new`. */
+  system?: string
+  /** Reprend une session existante (`session/resume`) au lieu d'en ouvrir une neuve. */
+  resumeSessionId?: string
+  /** Duplique une session existante (`session/fork`) sans modifier le fil d'origine. */
+  forkSessionId?: string
+  /** Dossiers additionnels passés via `--add-dir` (ex. pièces jointes matérialisées). */
+  addDirs?: string[]
+  /** Images natives transmises en blocs `{ type: 'image', data, mimeType }` dans `session/prompt`. */
+  images?: AgyAcpImage[]
+  /** Autorise les outils natifs en lecture seule sans confirmation (`lecture-seule`, `watchdog-read-only`, `sandbox: 'read-only'`). */
+  outilsLectureSeule?: boolean
+  /** Refuse TOUTE demande d'outil (question à côté, profil `sans-outil`). */
+  refuserTousOutils?: boolean
   mcpServers?: AgyAcpMcpServer[]
   /** Outils MCP autorisés sans confirmation (format `mcp__<serveur>__<outil>` ou `mcp__<serveur>__*`). */
   outilsMcpAutorises?: string[]
 }
+
+/** Outils natifs d'agy qui ne font que lire, chercher ou mettre à jour la liste d'étapes. */
+export const OUTILS_NATIFS_LECTURE_SEULE_AGY: ReadonlySet<string> = new Set([
+  'read_file',
+  'view_file',
+  'view_file_outline',
+  'view_code_item',
+  'list_dir',
+  'list_files',
+  'find_by_name',
+  'grep_search',
+  'find_in_files',
+  'search_web',
+  'read_url_content',
+  'update_steps'
+])
 
 interface OptionPermissionAcp {
   optionId?: string
@@ -161,15 +196,21 @@ export function outilMcpAutoriseAcp(
   return false
 }
 
+export interface OptionsPermissionAcp {
+  outilsLectureSeule?: boolean
+  refuserTout?: boolean
+}
+
 /**
  * Répond à `session/request_permission` sans jamais laisser `agy acp` bloqué en attente.
- * Un outil MCP explicitement autorisé pour cet envoi (`outilsMcpAutorises`) est validé pour que les
- * tours sans `--dangerously-skip-permissions` (lecture seule) puissent appeler les outils directs
- * servis par Autowin ; toute autre demande d'action reste refusée.
+ * Un outil MCP explicitement autorisé (`outilsMcpAutorises`) ou, en profil lecture seule, un outil
+ * natif de lecture (`OUTILS_NATIFS_LECTURE_SEULE_AGY`) est validé ; `refuserTout` ferme tout
+ * (question à côté, profil `sans-outil`). Toute autre demande reste refusée.
  */
 export function construireReponsePermissionAcp(
   params: Record<string, unknown> | undefined,
-  outilsMcpAutorises?: readonly string[]
+  outilsMcpAutorises?: readonly string[],
+  optionsPermission?: OptionsPermissionAcp
 ): {
   outcome: { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' }
 } {
@@ -179,7 +220,15 @@ export function construireReponsePermissionAcp(
       ? (params.toolCall as Record<string, unknown>)
       : undefined
   const nomOutil = typeof toolCall?.name === 'string' ? toolCall.name : undefined
-  if (outilMcpAutoriseAcp(nomOutil, outilsMcpAutorises)) {
+  const autorise =
+    !optionsPermission?.refuserTout &&
+    (outilMcpAutoriseAcp(nomOutil, outilsMcpAutorises) ||
+      Boolean(
+        optionsPermission?.outilsLectureSeule &&
+          nomOutil &&
+          OUTILS_NATIFS_LECTURE_SEULE_AGY.has(nomOutil)
+      ))
+  if (autorise) {
     const accord = options.find(
       (o) =>
         typeof o?.optionId === 'string' && (o.kind === 'allow_once' || o.kind === 'allow_always')
@@ -196,6 +245,14 @@ export function construireReponsePermissionAcp(
     return { outcome: { outcome: 'selected', optionId: refus.optionId } }
   }
   return { outcome: { outcome: 'cancelled' } }
+}
+
+function extraireCodeSortieOutilAcp(update: Record<string, unknown>): number | undefined {
+  const brut = update.rawOutput
+  if (!brut || typeof brut !== 'object' || Array.isArray(brut)) return undefined
+  const obj = brut as Record<string, unknown>
+  const code = obj.exit_code ?? obj.exitCode
+  return typeof code === 'number' && Number.isInteger(code) ? code : undefined
 }
 
 function extraireTexteContenuAcp(contenu: unknown): string {
@@ -251,12 +308,15 @@ function extraireParamsOutilAcp(
 }
 
 export interface TraducteurAcp {
-  definirSession(sessionId: string, modele?: string): Record<string, unknown>
+  definirSession(sessionId: string, modele?: string, cwd?: string): Record<string, unknown>
   traiterMiseAJour(
     update: Record<string, unknown>,
     maintenantMs?: number
   ): Record<string, unknown>[]
-  construireResultatSucces(result: Record<string, unknown> | undefined): Record<string, unknown>
+  construireResultatSucces(
+    result: Record<string, unknown> | undefined,
+    permissionDenials?: number
+  ): Record<string, unknown>
   construireResultatErreur(message: string): Record<string, unknown>
 }
 
@@ -273,12 +333,15 @@ export function creerTraducteurAcp(): TraducteurAcp {
   const outilsEnCours = new Map<string, OutillageEnCours>()
 
   return {
-    definirSession(id: string, modele?: string): Record<string, unknown> {
+    definirSession(id: string, modele?: string, cwd?: string): Record<string, unknown> {
       sessionId = id
       return {
         event: 'init',
         conversation_id: id,
-        init: modele ? { model: modele } : {}
+        init: {
+          ...(modele ? { model: modele } : {}),
+          ...(cwd ? { cwd } : {})
+        }
       }
     },
 
@@ -378,6 +441,8 @@ export function creerTraducteurAcp(): TraducteurAcp {
         if (statut === 'completed' || statut === 'failed') {
           const dureeSec = Math.max(0.1, (maintenantMs - etatOutil.debutMs) / 1000)
           const sortie = extraireSortieOutilAcp(update)
+          const codeSortie = extraireCodeSortieOutilAcp(update)
+          const enErreur = statut === 'failed' || (codeSortie !== undefined && codeSortie !== 0)
           outilsEnCours.delete(id)
           sorties.push({
             event: 'step_update',
@@ -386,12 +451,13 @@ export function creerTraducteurAcp(): TraducteurAcp {
               step_type: 'tool',
               state: 'DONE',
               duration_seconds: dureeSec,
-              ...(statut === 'failed' ? { is_error: true } : {}),
+              ...(enErreur ? { is_error: true } : {}),
               tool_name: etatOutil.nom,
               tool_info: {
                 name: etatOutil.nom,
                 ...(etatOutil.params ? { parameters: etatOutil.params } : {}),
-                ...(sortie ? { output: sortie } : {})
+                ...(sortie ? { output: sortie } : {}),
+                ...(codeSortie !== undefined ? { exit_code: codeSortie } : {})
               }
             }
           })
@@ -422,7 +488,10 @@ export function creerTraducteurAcp(): TraducteurAcp {
       return []
     },
 
-    construireResultatSucces(result: Record<string, unknown> | undefined): Record<string, unknown> {
+    construireResultatSucces(
+      result: Record<string, unknown> | undefined,
+      permissionDenials = 0
+    ): Record<string, unknown> {
       const usageBrut =
         result?.usage && typeof result.usage === 'object'
           ? (result.usage as Record<string, unknown>)
@@ -440,6 +509,9 @@ export function creerTraducteurAcp(): TraducteurAcp {
               : {}),
             ...(typeof usageBrut.cachedReadTokens === 'number'
               ? { cache_read_tokens: usageBrut.cachedReadTokens }
+              : {}),
+            ...(typeof usageBrut.cachedWriteTokens === 'number' && usageBrut.cachedWriteTokens > 0
+              ? { cache_creation_tokens: usageBrut.cachedWriteTokens }
               : {})
           }
         : undefined
@@ -449,7 +521,8 @@ export function creerTraducteurAcp(): TraducteurAcp {
           ...(sessionId ? { conversation_id: sessionId } : {}),
           status: 'SUCCESS',
           response: reponseAccumulee,
-          ...(usage && Object.keys(usage).length > 0 ? { usage } : {})
+          ...(usage && Object.keys(usage).length > 0 ? { usage } : {}),
+          ...(permissionDenials > 0 ? { permission_denials: permissionDenials } : {})
         }
       }
     },
@@ -497,7 +570,10 @@ export async function executerRelaisAcp(
   deps: ExecuterRelaisAcpDeps
 ): Promise<number> {
   const args = ['acp', '--stdio']
-  if (entree.outille) args.push('--dangerously-skip-permissions')
+  if (entree.outille && !entree.refuserTousOutils) args.push('--dangerously-skip-permissions')
+  for (const dir of entree.addDirs ?? []) {
+    if (dir.trim()) args.push('--add-dir', dir.trim())
+  }
 
   const traducteur = creerTraducteurAcp()
   const emettre = (objet: Record<string, unknown>): void => {
@@ -530,6 +606,7 @@ export async function executerRelaisAcp(
   let termine = false
   let resultatEmis = false
   let sessionId = ''
+  let permissionDenials = 0
   let prochainId = 1
   let idInit = 0
   let idNew = 0
@@ -554,13 +631,19 @@ export async function executerRelaisAcp(
 
   const envoyerPrompt = (): void => {
     idPrompt = prochainId++
+    const blocsPrompt: Array<Record<string, unknown>> = [{ type: 'text', text: entree.prompt }]
+    for (const img of entree.images ?? []) {
+      if (img.data && img.mimeType) {
+        blocsPrompt.push({ type: 'image', data: img.data, mimeType: img.mimeType })
+      }
+    }
     envoyerRpc({
       jsonrpc: '2.0',
       id: idPrompt,
       method: 'session/prompt',
       params: {
         sessionId,
-        prompt: [{ type: 'text', text: entree.prompt }]
+        prompt: blocsPrompt
       }
     })
   }
@@ -676,10 +759,24 @@ export async function executerRelaisAcp(
           msg.params && typeof msg.params === 'object'
             ? (msg.params as Record<string, unknown>)
             : undefined
+        const reponse = construireReponsePermissionAcp(params, entree.outilsMcpAutorises, {
+          outilsLectureSeule: entree.outilsLectureSeule,
+          refuserTout: entree.refuserTousOutils
+        })
+        const options = Array.isArray(params?.options)
+          ? (params.options as OptionPermissionAcp[])
+          : []
+        const outcome = reponse.outcome
+        const choisie =
+          outcome.outcome === 'selected'
+            ? options.find((o) => o?.optionId === outcome.optionId)
+            : undefined
+        const accorde = choisie?.kind === 'allow_once' || choisie?.kind === 'allow_always'
+        if (!accorde) permissionDenials += 1
         envoyerRpc({
           jsonrpc: '2.0',
           id: msg.id,
-          result: construireReponsePermissionAcp(params, entree.outilsMcpAutorises)
+          result: reponse
         })
         return
       }
@@ -690,15 +787,38 @@ export async function executerRelaisAcp(
           return
         }
         idNew = prochainId++
-        envoyerRpc({
-          jsonrpc: '2.0',
-          id: idNew,
-          method: 'session/new',
-          params: {
-            cwd: entree.cwd || process.cwd(),
-            mcpServers: entree.mcpServers ?? []
-          }
-        })
+        const cwd = entree.cwd || process.cwd()
+        const mcpServers = entree.mcpServers ?? []
+        if (entree.forkSessionId) {
+          envoyerRpc({
+            jsonrpc: '2.0',
+            id: idNew,
+            method: 'session/fork',
+            params: { sessionId: entree.forkSessionId, cwd, mcpServers }
+          })
+        } else if (entree.resumeSessionId) {
+          envoyerRpc({
+            jsonrpc: '2.0',
+            id: idNew,
+            method: 'session/resume',
+            params: { sessionId: entree.resumeSessionId, cwd, mcpServers }
+          })
+        } else {
+          // `_meta.antigravity.systemPrompt.append` n'est passé qu'à l'ouverture : la session
+          // persistée le conserve à la reprise sans invalider le cache KV.
+          envoyerRpc({
+            jsonrpc: '2.0',
+            id: idNew,
+            method: 'session/new',
+            params: {
+              cwd,
+              mcpServers,
+              ...(entree.system
+                ? { _meta: { antigravity: { systemPrompt: { append: entree.system } } } }
+                : {})
+            }
+          })
+        }
         return
       }
 
@@ -708,18 +828,27 @@ export async function executerRelaisAcp(
           return
         }
         const res = msg.result as Record<string, unknown>
-        if (typeof res.sessionId !== 'string' || !res.sessionId) {
+        const idSession =
+          (typeof res.sessionId === 'string' && res.sessionId) ||
+          (!entree.forkSessionId ? entree.resumeSessionId : undefined)
+        if (!idSession) {
           clore(1, 'session ACP sans identifiant')
           return
         }
-        sessionId = res.sessionId
+        sessionId = idSession
         const modelsObj =
           res.models && typeof res.models === 'object'
             ? (res.models as Record<string, unknown>)
             : undefined
         const modeleActuel =
           typeof modelsObj?.currentModelId === 'string' ? modelsObj.currentModelId : undefined
-        emettre(traducteur.definirSession(sessionId, entree.model || modeleActuel))
+        emettre(
+          traducteur.definirSession(
+            sessionId,
+            entree.model || modeleActuel,
+            entree.cwd || process.cwd()
+          )
+        )
         if (entree.model && entree.model !== modeleActuel) {
           idSetModel = prochainId++
           envoyerRpc({
@@ -761,7 +890,7 @@ export async function executerRelaisAcp(
           msg.result && typeof msg.result === 'object'
             ? (msg.result as Record<string, unknown>)
             : undefined
-        emettre(traducteur.construireResultatSucces(res))
+        emettre(traducteur.construireResultatSucces(res, permissionDenials))
         clore(0)
       }
     }

@@ -172,7 +172,7 @@ export function buildChatPilotagePrompt(
   return (
     `Tu es l'agent d'"Autowin OS", un cockpit d'orchestration d'agents : tu CONVERSES avec l'utilisateur en français ET tu PILOTES l'application toi-même.\n` +
     `Pour agir sur l'app, émets une ou plusieurs commandes AU FORMAT EXACT : <cmd>{"name":"...","args":{...}}</cmd>. Tout texte HORS commande est ta réponse, visible dans le chat ; l'interface se met à jour EN DIRECT quand tu agis.\n` +
-    `OUTILS DIRECTS : ces commandes existent aussi en outils natifs \`mcp__autowin__<nom>\` (par exemple \`mcp__autowin__remember\`) : si tu les as, appelle-les directement (leur résultat revient dans la même réponse), jamais la même commande des deux façons. ` +
+    `OUTILS DIRECTS : ces commandes existent aussi en outils natifs \`mcp__autowin__<nom>\` (ou \`mcp_autowin_<nom>\`, par exemple \`mcp__autowin__remember\`) : si tu les as, appelle-les directement (leur résultat revient dans la même réponse), jamais la même commande des deux façons. ` +
     `\`ask\` et \`orchestrate\` restent TOUJOURS en texte <cmd> (ils clôturent ton tour)` +
     (fichiersParOutils
       ? `. Les fichiers passent par tes propres outils : Read, Grep, Glob, Edit, Write. `
@@ -225,7 +225,7 @@ export function buildChatPilotagePrompt(
     '\n' +
     horsLecture(
       `ÉTAPES VISIBLES — si tu disposes de TaskCreate et TaskUpdate : au moment où une demande d'ACTION demande au moins trois gestes distincts (lire, modifier, vérifier…), commence par TaskCreate, une étape par geste, AVANT le premier geste (l'utilisateur la suit dans le fil). ` +
-        `Passe chaque étape à in_progress avec TaskUpdate quand tu l'attaques, et à completed dès qu'elle est finie, une à une, jamais en lot à la fin. ` +
+        `Passe chaque étape à in_progress avec TaskUpdate quand tu l'attaques, et à completed dès qu'elle est finie, une à une, jamais en lot à la fin (sur Gemini : \`update_steps\`). ` +
         `Ni réponse conversationnelle ni geste unique n'en crée.\n`
     ) +
     // L'arrêt PAR NOM est refusé par `refusArretHote` : la prose tient le PID et le différé.

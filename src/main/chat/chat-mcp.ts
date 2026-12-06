@@ -35,6 +35,14 @@ import {
  */
 export const APPELS_NATIFS_MAX_PAR_ENVOI = 60
 
+/**
+ * Plafond de schémas MCP pour `agy` (Antigravity CLI 1.5). Au-delà d'environ 55 Ko de définitions
+ * MCP au total, `agy` écarte silencieusement les plus gros outils (`plan_de_lots`, `task_create`,
+ * `task_update`) : 40 Ko garantit que les 60 outils d'Autowin passent avec une marge pour d'éventuels
+ * serveurs MCP externes de l'utilisateur.
+ */
+export const PLAFOND_SCHEMAS_MCP_AGY_OCTETS = 40_000
+
 /** Les noms servis au chat : le catalogue du bus, moins ce qui porte un motif d'exclusion. */
 export function outilsDuChat(
   catalogue: ReadonlyArray<Pick<CommandSpec, 'name' | 'horsCanalNatif'>>
@@ -131,6 +139,7 @@ export async function ouvrirOutilsNatifsDuChat(
     // trace (`run-pilot-chat.ts`) et dans le détail de l'Observatoire (`appelsDeLOutil`). Les cartes,
     // le compteur d'appels en vol et le bilan des échecs passaient déjà par `actionId`.
     lecturesSimultanees: true,
+    ...(o.provider === 'agy' ? { plafondSchemasOctets: PLAFOND_SCHEMAS_MCP_AGY_OCTETS } : {}),
     refus: (nom) => {
       const motif = o.catalogue.find((c) => c.name === nom)?.horsCanalNatif
       return motif

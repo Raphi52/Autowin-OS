@@ -31,12 +31,20 @@ const PAR_OUTIL: Readonly<Record<string, Metier>> = {
   Read: 'lire',
   Glob: 'lire',
   read_file: 'lire',
+  view_file: 'lire',
+  view_file_outline: 'lire',
+  view_code_item: 'lire',
   list_files: 'lire',
+  list_dir: 'lire',
+  find_by_name: 'lire',
   proprietaire_fichier: 'lire',
   Grep: 'chercher',
   find_in_files: 'chercher',
+  grep_search: 'chercher',
   WebSearch: 'web',
   WebFetch: 'web',
+  search_web: 'web',
+  read_url_content: 'web',
   navigateur_ouvrir: 'web',
   navigateur_lire: 'web',
   navigateur_agir: 'web',
@@ -54,6 +62,11 @@ const PAR_OUTIL: Readonly<Record<string, Metier>> = {
   Edit: 'modifier',
   Write: 'modifier',
   edit_file: 'modifier',
+  write_file: 'modifier',
+  write_to_file: 'modifier',
+  replace_file_content: 'modifier',
+  multi_replace_file_content: 'modifier',
+  apply_patch: 'modifier',
   create_file: 'modifier',
   move_file: 'modifier',
   delete_file: 'modifier',
@@ -84,7 +97,15 @@ const PAR_OUTIL: Readonly<Record<string, Metier>> = {
 }
 
 /** Ce qui ne déplace personne : la liste de tâches de l'agent, et la question, qui est un état. */
-const SANS_METIER = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TaskStop', 'ask'])
+const SANS_METIER = new Set([
+  'TaskCreate',
+  'TaskUpdate',
+  'TaskList',
+  'TaskGet',
+  'TaskStop',
+  'update_steps',
+  'ask'
+])
 
 /** D12 : ce que dit la commande, mot pour mot comme la mesure qui a dimensionné le bâtiment. */
 export function metierDeLaCommande(brut: string): Metier {
@@ -107,8 +128,9 @@ export function metierDeLaCommande(brut: string): Metier {
 /** Le texte d'une commande shell, quel que soit l'outil qui la porte. */
 function texteDeCommande(args: unknown): string {
   if (typeof args !== 'object' || args === null) return ''
-  const a = args as { command?: unknown; commande?: unknown }
+  const a = args as { command?: unknown; commande?: unknown; CommandLine?: unknown }
   if (typeof a.command === 'string') return a.command
+  if (typeof a.CommandLine === 'string') return a.CommandLine
   return typeof a.commande === 'string' ? a.commande : ''
 }
 
@@ -116,6 +138,7 @@ function texteDeCommande(args: unknown): string {
 export function metierDeLOutil(nomBrut: string, args?: unknown): Metier | null {
   const nom = nomBrut.replace(/^mcp__autowin__|^mcp_autowin_/, '')
   if (SANS_METIER.has(nom)) return null
-  if (nom === 'Bash' || nom === 'run') return metierDeLaCommande(texteDeCommande(args))
+  if (nom === 'Bash' || nom === 'run' || nom === 'run_command')
+    return metierDeLaCommande(texteDeCommande(args))
   return PAR_OUTIL[nom] ?? 'commandes'
 }

@@ -41,7 +41,7 @@ export function estMurDeQuota(texte: string | undefined | null): boolean {
   // « 5-hour limit » (2026-10-28) : la limite de session du compte sous sa formulation
   // actuelle (« You've hit your 5-hour limit · resets 11pm »), relevée dans 14 journaux de tour.
   // Ignorée, un plan de lots notait ses lots coupés « fait » et brûlait son plafond sur le mur.
-  return /usage[_ ]limit|session limit|purchase more credits|hit your (?:usage|session|weekly|\d+-hour)|insufficient_quota|quota (?:exceeded|épuisé|epuise)|plan limit/i.test(
+  return /usage[_ ]limit|session limit|purchase more credits|hit your (?:usage|session|weekly|\d+-hour)|insufficient_quota|quota (?:reached|exceeded|épuisé|epuise)|plan limit/i.test(
     t
   )
 }
@@ -264,6 +264,28 @@ export function instantDeRetourAnnonce(
   if (!t) return undefined
   const depart = maintenant.valueOf()
   if (!Number.isFinite(depart)) return undefined
+  // Forme relative d'agy (« Individual quota reached. … Resets in 3h3m4s. », « Resets in 1d 2h »,
+  // « Resets in 45 minutes ») : on ajoute le délai mesuré à l'instant courant, borné au plafond.
+  const relatif = /\bresets?\s+in\s+([^.!?\n;]{1,60})/i.exec(t)
+  if (relatif) {
+    const morceaux = [
+      ...relatif[1].matchAll(
+        /(\d+)\s*(days?|jours?|hours?|hrs?|minutes?|mins?|seconds?|secs?|d|j|h|m|s)(?![a-z])/gi
+      )
+    ]
+    if (morceaux.length > 0) {
+      let deltaMs = 0
+      for (const m of morceaux) {
+        const valeur = Number(m[1])
+        const unite = m[2].toLowerCase()
+        if (unite.startsWith('d') || unite.startsWith('j')) deltaMs += valeur * 86_400_000
+        else if (unite.startsWith('h')) deltaMs += valeur * 3_600_000
+        else if (unite.startsWith('m')) deltaMs += valeur * 60_000
+        else if (unite.startsWith('s')) deltaMs += valeur * 1_000
+      }
+      if (deltaMs > 0 && deltaMs <= ECHEANCE_DATEE_MAX_MS) return depart + deltaMs
+    }
+  }
   // « resets 3:20pm », « resets 6pm », « resets 2am » — les trois formes réellement relevées.
   // « resets Sep 29, 2am » — la forme DATÉE de la limite hebdomadaire (44 occurrences dans les
   // journaux le 2026-10-22) : sans elle, le mur ne retombait qu'au redémarrage.

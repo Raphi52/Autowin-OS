@@ -6,10 +6,12 @@ import { AgentPilot, type PilotEvent } from '../agent-pilot/agent-pilot'
 import { configureAutowinAppDataBase } from '../app/app-data'
 import {
   APPELS_NATIFS_MAX_PAR_ENVOI,
+  PLAFOND_SCHEMAS_MCP_AGY_OCTETS,
   cleAppelNatif,
   ouvrirOutilsNatifsDuChat,
   outilsDuChat
 } from './chat-mcp'
+import { CATALOG } from '../commands/catalogue'
 import type { CommandSpec } from '../commands/commands'
 import { argumentsMcpNoeudSkill } from '../providers/claude'
 import type { Message, SendOptions, SendResult, StreamChunk } from '../providers/types'
@@ -806,6 +808,33 @@ describe('ouvrirOutilsNatifsDuChat — cas limites', () => {
       expect(tronque.length).toBeLessThan(130_000)
       expect(tronque).toContain('RESULTAT TRONQUE')
       expect(await appel('remember')).toBe(petit)
+    } finally {
+      await r.servis.arreter()
+    }
+  })
+
+  it('agy reçoit tous les outils du catalogue réel (plan_de_lots, task_create, task_update inclus) sous le plafond MCP', async () => {
+    const r = await ouvrirOutilsNatifsDuChat({
+      provider: 'agy',
+      catalogue: CATALOG,
+      exec: async () => ({ ok: true })
+    })
+    if (!('servis' in r)) throw new Error('serveur attendu pour agy')
+    try {
+      const liste = await rpc(r.servis.options.mcpConfig, {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/list'
+      })
+      const outils = liste.result?.tools ?? []
+      const noms = outils.map((o) => o.name)
+      expect(outils.length).toBe(outilsDuChat(CATALOG).length)
+      expect(noms).toContain('plan_de_lots')
+      expect(noms).toContain('task_create')
+      expect(noms).toContain('task_update')
+      expect(Buffer.byteLength(JSON.stringify(outils), 'utf8')).toBeLessThanOrEqual(
+        PLAFOND_SCHEMAS_MCP_AGY_OCTETS
+      )
     } finally {
       await r.servis.arreter()
     }

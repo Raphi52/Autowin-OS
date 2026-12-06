@@ -42,6 +42,8 @@ export const FICHIER_GARDE_NPM_GROK = 'garde-npm.json'
 export const FICHIER_GARDE_ECRITURE_GROK = 'garde-ecriture.json'
 /** La garde d'écriture hors copie vit à côté de la garde npm, dans `<dépôt>/scripts`. */
 export const SCRIPT_GARDE_ECRITURE = 'garde-ecriture-hors-copie.mjs'
+/** Le pont des gardes de tour d'agy vit au même endroit (`scripts/garde-agy-tour.mjs`). */
+export const SCRIPT_GARDES_TOUR_AGY = 'garde-agy-tour.mjs'
 
 /** `run_terminal_command` est le nom réel de l'outil shell de Grok (entrée tracée le 2026-11-06). */
 const OUTILS_SHELL_GROK = 'Bash|run_terminal_command'
@@ -65,8 +67,10 @@ const OUTILS_ECRITURE_AGY =
   'run_command|write_file|edit_file|write_to_file|create_file|delete_file|notebook_edit|apply_patch'
 /** agy laisse son contrôle attendre : de quoi couvrir l'ouverture entière d'une copie (150 s). */
 const DELAI_GARDE_AGY_S = 180
-/** Le nom de notre entrée dans le fichier d'agy : les autres entrées ne sont jamais touchées. */
+/** Le nom de nos entrées dans le fichier d'agy : les autres entrées ne sont jamais touchées. */
 export const NOM_GARDE_ECRITURE_AGY = 'autowin-garde-ecriture'
+export const NOM_GARDE_NPM_AGY = 'autowin-garde-npm'
+export const NOM_GARDES_TOUR_AGY = 'autowin-gardes-tour'
 
 /** Le contrôle Grok : `command` + `args`, donc lancé sans shell (forme exigée sans dossier de confiance). */
 export function controleGrokGardeNpm(script: string): Record<string, unknown> {
@@ -181,6 +185,37 @@ export function controleAgyGardeEcriture(script: string): Record<string, unknown
   }
 }
 
+/** Garde npm dans `~/.gemini/config/hooks.json` : protège `node_modules` sur `run_command`. */
+export function controleAgyGardeNpm(script: string): Record<string, unknown> | undefined {
+  if (/\s/.test(script)) return undefined
+  return {
+    PreToolUse: [
+      {
+        matcher: 'run_command',
+        hooks: [{ type: 'command', command: `node ${script}`, timeout: DELAI_GARDE_S }]
+      }
+    ]
+  }
+}
+
+/**
+ * Pont des gardes de tour Autowin pour agy : `PreToolUse` sur tous les outils (git destructeur,
+ * boucle, SQL, prod, réservation) et `PreInvocation` (format plat d'agy : orientations en direct
+ * et messages entre fils). Sans `AUTOWIN_AGY_GARDES_SCRIPT`, le script sort en silence.
+ */
+export function controleAgyGardesTour(script: string): Record<string, unknown> | undefined {
+  if (/\s/.test(script)) return undefined
+  return {
+    PreToolUse: [
+      {
+        matcher: '*',
+        hooks: [{ type: 'command', command: `node ${script}`, timeout: DELAI_GARDE_S }]
+      }
+    ],
+    PreInvocation: [{ type: 'command', command: `node ${script}`, timeout: DELAI_GARDE_S }]
+  }
+}
+
 function lireHooksAgy(brut: string): Record<string, unknown> {
   const racine = JSON.parse(brut.charCodeAt(0) === 0xfeff ? brut.slice(1) : brut) as unknown
   if (!racine || typeof racine !== 'object' || Array.isArray(racine))
@@ -188,35 +223,64 @@ function lireHooksAgy(brut: string): Record<string, unknown> {
   return racine as Record<string, unknown>
 }
 
+function installerEntreeAgy(
+  fichierHooks: string,
+  nom: string,
+  controle: Record<string, unknown> | undefined,
+  horodatage: string
+): { issue: 'cree' | 'inchange' | 'mis-a-jour' | 'chemin-avec-espace'; sauvegarde?: string } {
+  if (!controle) return { issue: 'chemin-avec-espace' }
+  const brut = lireSiPresent(fichierHooks)
+  if (brut === undefined) {
+    ecrireEntier(fichierHooks, `${JSON.stringify({ [nom]: controle }, null, 2)}\n`)
+    return { issue: 'cree' }
+  }
+  const racine = lireHooksAgy(brut)
+  if (JSON.stringify(racine[nom]) === JSON.stringify(controle)) return { issue: 'inchange' }
+  const sauvegarde = `${fichierHooks}.${horodatage}.bak`
+  copyFileSync(fichierHooks, sauvegarde, constants.COPYFILE_EXCL)
+  ecrireEntier(fichierHooks, `${JSON.stringify({ ...racine, [nom]: controle }, null, 2)}\n`)
+  return { issue: 'mis-a-jour', sauvegarde }
+}
+
 /**
- * Pose notre entrée dans le fichier d'agy. Idempotent ; les entrées des autres sont recopiées telles
- * quelles, après une copie horodatée du fichier. Fichier illisible → exception, rien n'est écrit.
+ * Pose notre entrée d'écriture dans le fichier d'agy. Idempotent ; les entrées des autres sont
+ * recopiées telles quelles, après une copie horodatée du fichier. Fichier illisible → exception.
  */
 export function installerGardeEcritureAgy(
   fichierHooks: string,
   script: string,
   horodatage: string = new Date().toISOString().replace(/[:.]/g, '-')
 ): { issue: 'cree' | 'inchange' | 'mis-a-jour' | 'chemin-avec-espace'; sauvegarde?: string } {
-  const controle = controleAgyGardeEcriture(script)
-  if (!controle) return { issue: 'chemin-avec-espace' }
-  const brut = lireSiPresent(fichierHooks)
-  if (brut === undefined) {
-    ecrireEntier(
-      fichierHooks,
-      `${JSON.stringify({ [NOM_GARDE_ECRITURE_AGY]: controle }, null, 2)}\n`
-    )
-    return { issue: 'cree' }
-  }
-  const racine = lireHooksAgy(brut)
-  if (JSON.stringify(racine[NOM_GARDE_ECRITURE_AGY]) === JSON.stringify(controle))
-    return { issue: 'inchange' }
-  const sauvegarde = `${fichierHooks}.${horodatage}.bak`
-  copyFileSync(fichierHooks, sauvegarde, constants.COPYFILE_EXCL)
-  ecrireEntier(
+  return installerEntreeAgy(
     fichierHooks,
-    `${JSON.stringify({ ...racine, [NOM_GARDE_ECRITURE_AGY]: controle }, null, 2)}\n`
+    NOM_GARDE_ECRITURE_AGY,
+    controleAgyGardeEcriture(script),
+    horodatage
   )
-  return { issue: 'mis-a-jour', sauvegarde }
+}
+
+/** Pose la garde npm dans `~/.gemini/config/hooks.json`, avec les mêmes garanties. */
+export function installerGardeNpmAgy(
+  fichierHooks: string,
+  script: string,
+  horodatage: string = new Date().toISOString().replace(/[:.]/g, '-')
+): { issue: 'cree' | 'inchange' | 'mis-a-jour' | 'chemin-avec-espace'; sauvegarde?: string } {
+  return installerEntreeAgy(fichierHooks, NOM_GARDE_NPM_AGY, controleAgyGardeNpm(script), horodatage)
+}
+
+/** Pose le pont des gardes de tour Autowin dans `~/.gemini/config/hooks.json`. */
+export function installerGardesTourAgy(
+  fichierHooks: string,
+  script: string,
+  horodatage: string = new Date().toISOString().replace(/[:.]/g, '-')
+): { issue: 'cree' | 'inchange' | 'mis-a-jour' | 'chemin-avec-espace'; sauvegarde?: string } {
+  return installerEntreeAgy(
+    fichierHooks,
+    NOM_GARDES_TOUR_AGY,
+    controleAgyGardesTour(script),
+    horodatage
+  )
 }
 
 interface ControleCodex {
@@ -547,16 +611,30 @@ function principal(): void {
   }
   const grok = installerGardeNpmGrok(dossierHooksGrok(), script)
   const codex = installerGardeNpmCodex(fichierHooksCodex(), script)
-  // La garde d'écriture, quand le dépôt la porte à côté de la garde npm.
+  const horodatage = new Date().toISOString().replace(/[:.]/g, '-')
+  const agyNpm = installerGardeNpmAgy(fichierHooksAgy(), script, `${horodatage}-npm`)
+  // La garde d'écriture et le pont des gardes de tour, quand le dépôt les porte à côté.
   const ecriture = join(dirname(script), SCRIPT_GARDE_ECRITURE)
-  const enPlus = existsSync(ecriture)
-    ? {
-        grokEcriture: installerGardeEcritureGrok(dossierHooksGrok(), ecriture),
-        codexEcriture: installerGardeEcritureCodex(fichierHooksCodex(), ecriture),
-        agyEcriture: installerGardeEcritureAgy(fichierHooksAgy(), ecriture)
-      }
-    : {}
-  process.stdout.write(`${JSON.stringify({ grok, codex, ...enPlus })}\n`)
+  const gardesTour = join(dirname(script), SCRIPT_GARDES_TOUR_AGY)
+  const enPlus = {
+    ...(existsSync(ecriture)
+      ? {
+          grokEcriture: installerGardeEcritureGrok(dossierHooksGrok(), ecriture),
+          codexEcriture: installerGardeEcritureCodex(fichierHooksCodex(), ecriture),
+          agyEcriture: installerGardeEcritureAgy(fichierHooksAgy(), ecriture, `${horodatage}-ecriture`)
+        }
+      : {}),
+    ...(existsSync(gardesTour)
+      ? {
+          agyGardesTour: installerGardesTourAgy(
+            fichierHooksAgy(),
+            gardesTour,
+            `${horodatage}-gardes`
+          )
+        }
+      : {})
+  }
+  process.stdout.write(`${JSON.stringify({ grok, codex, agyNpm, ...enPlus })}\n`)
 }
 
 if (/hooks-des-cli\.ts$/i.test(process.argv[1] ?? '')) principal()

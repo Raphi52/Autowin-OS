@@ -213,10 +213,14 @@ export function lecturesDirectesDuBrain(
     const etat = preuve.ok ? 'ok' : 'echec'
     const taille = preuve.outputChars ?? preuve.stdout?.length
     const car = taille !== undefined ? ` · ${taille} car.` : ''
-    if (/^Read$/i.test(preuve.type)) {
+    if (/^(?:Read|read_file|view_file)$/i.test(preuve.type)) {
       const note = sousLaRacine(preuve.path)
       if (note) lignes.push(`lecture directe Read (${phase}) : ${etat} — ${note}${car}`)
-    } else if (/^(Grep|Glob)$/i.test(preuve.type)) {
+    } else if (
+      /^(?:Grep|Glob|grep_search|find_in_files|find_by_name|list_dir|list_files)$/i.test(
+        preuve.type
+      )
+    ) {
       // Sans dossier, un Glob peut porter le chemin complet dans son MOTIF (`//serveur/…/knowledge/**`).
       const dossier = preuve.searchPath
         ? sousLaRacine(preuve.searchPath)
@@ -356,6 +360,13 @@ export interface PerimetreOutils {
    * `traiterMessageMcp`).
    */
   readonly lecturesSimultanees?: boolean
+  /**
+   * Plafond indicatif en octets UTF-8 pour les outils publiés dans `tools/list`. Au-delà de ~55 Ko,
+   * `agy` 1.5 écarte silencieusement les plus gros outils (`plan_de_lots`, `task_create`,
+   * `task_update`) ; borner les descriptions tout en gardant intacte toute la structure JSON Schema
+   * (noms, types, `enum`, `properties`, `items`, `required`) garantit que les 60 outils passent.
+   */
+  readonly plafondSchemasOctets?: number
 }
 
 export const PERIMETRE_NOEUD_SKILL: PerimetreOutils = {
@@ -373,6 +384,95 @@ export const PERIMETRE_NOEUD_SKILL: PerimetreOutils = {
     `REFUSÉ — \`${nom}\` est indisponible depuis un nœud de workflow. L'appel n'a pas eu lieu.`
 }
 
+function tronquerDescriptionSchema(texte: string, max: number): string {
+  const propre = texte.replace(/\s+/g, ' ').trim()
+  if (propre.length <= max) return propre
+  if (max <= 1) return propre.slice(0, max)
+  const coupe = propre.slice(0, max - 1)
+  const dernierEspace = coupe.lastIndexOf(' ')
+  const base = dernierEspace >= Math.floor(max * 0.6) ? coupe.slice(0, dernierEspace) : coupe
+  return `${base.replace(/[.,;:—–-]+$/u, '').trimEnd()}…`
+}
+
+function compacterNoeudSchema(
+  schema: SchemaArgument,
+  bornes: { parentStructure?: number; feuille?: number; imbrique?: number },
+  niveau: number
+): SchemaArgument {
+  const structure = Boolean(schema.properties || schema.items?.properties)
+  const limite =
+    niveau > 0
+      ? bornes.imbrique
+      : structure
+        ? bornes.parentStructure
+        : bornes.feuille
+  const next: SchemaArgument = { ...schema }
+  if (typeof next.description === 'string' && limite !== undefined) {
+    next.description = tronquerDescriptionSchema(next.description, limite)
+  }
+  if (next.properties) {
+    next.properties = Object.fromEntries(
+      Object.entries(next.properties).map(([cle, val]) => [
+        cle,
+        compacterNoeudSchema(val, bornes, niveau + 1)
+      ])
+    )
+  }
+  if (next.items) {
+    next.items = compacterNoeudSchema(next.items, bornes, niveau + 1)
+  }
+  return next
+}
+
+function tailleJsonOutils(outils: readonly unknown[]): number {
+  return Buffer.byteLength(JSON.stringify(outils), 'utf8')
+}
+
+function compacterOutilsPublies<
+  T extends {
+    name: string
+    description: string
+    inputSchema: ReturnType<typeof schemaEntree>
+    annotations?: AnnotationsOutil
+    _meta: { 'anthropic/maxResultSizeChars': number }
+  }
+>(outils: T[], plafondOctets: number): T[] {
+  if (plafondOctets <= 0 || tailleJsonOutils(outils) <= plafondOctets) return outils
+  const passes: Array<{
+    descOutil?: number
+    parentStructure?: number
+    feuille?: number
+    imbrique?: number
+  }> = [
+    { parentStructure: 160 },
+    { descOutil: 220, parentStructure: 120, feuille: 130 },
+    { descOutil: 140, parentStructure: 90, feuille: 85, imbrique: 70 },
+    { descOutil: 90, parentStructure: 60, feuille: 55, imbrique: 40 },
+    { descOutil: 50, parentStructure: 40, feuille: 35, imbrique: 25 }
+  ]
+  let courant = outils
+  for (const passe of passes) {
+    courant = courant.map((outil) => ({
+      ...outil,
+      description:
+        passe.descOutil !== undefined
+          ? tronquerDescriptionSchema(outil.description, passe.descOutil)
+          : outil.description,
+      inputSchema: {
+        ...outil.inputSchema,
+        properties: Object.fromEntries(
+          Object.entries(outil.inputSchema.properties).map(([cle, prop]) => [
+            cle,
+            compacterNoeudSchema(prop, passe, 0)
+          ])
+        )
+      }
+    }))
+    if (tailleJsonOutils(courant) <= plafondOctets) return courant
+  }
+  return courant
+}
+
 export function outilsPublies(
   lanceur: LanceurCommandeSkill,
   perimetre: PerimetreOutils = PERIMETRE_NOEUD_SKILL
@@ -383,7 +483,7 @@ export function outilsPublies(
   annotations?: AnnotationsOutil
   _meta: { 'anthropic/maxResultSizeChars': number }
 }> {
-  return specsDuCatalogue(lanceur)
+  const publies = specsDuCatalogue(lanceur)
     .filter((s) => perimetre.outils.includes(s.name))
     .map((s) => ({
       name: s.name,
@@ -395,6 +495,9 @@ export function outilsPublies(
       ...(s.annotations ? { annotations: s.annotations } : {}),
       _meta: { 'anthropic/maxResultSizeChars': PLAFOND_RESULTAT_OUTIL_CAR }
     }))
+  return perimetre.plafondSchemasOctets
+    ? compacterOutilsPublies(publies, perimetre.plafondSchemasOctets)
+    : publies
 }
 
 function specsDuCatalogue(lanceur: LanceurCommandeSkill): readonly SpecPubliee[] {

@@ -528,6 +528,7 @@ interface ChatApi {
   ) => Promise<{ dataUrl: string }>
   claudeHooks: () => Promise<ClaudeHookItem[]>
   codexHooks: () => Promise<ClaudeHookItem[]>
+  agyHooks: () => Promise<ClaudeHookItem[]>
   setCapabilityTool: (
     name: string,
     enabled: boolean

@@ -30,7 +30,7 @@ import {
   type EtapeConnue
 } from '../providers/claude-etapes'
 import { claudeToolResultText } from '../providers/claude'
-import { lireLigneAgy } from '../providers/agy'
+import { lireLigneAgy, SuiviEtapesAgy } from '../providers/agy'
 import { masquerSortie } from '../providers/sortie-masquee'
 import { masquerValeurs } from '../app/coffre-cles'
 import type { RecoverableChatProviderCall } from './chat-provider-recovery'
@@ -240,9 +240,13 @@ export class LignesDuFluxClaude {
   }
 }
 
-/** Le flux brut du CLI agy (`stream-json`) → lignes du bloc Actions, mêmes libellés qu'en direct. */
+/** Le flux brut du CLI agy (`stream-json`) → lignes du bloc Actions et du bloc Étapes. */
 export class LignesDuFluxAgy {
+  private readonly etapes = new SuiviEtapesAgy()
+
   recevoir(ligne: string, _enDirect?: boolean): LigneDAction[] {
+    const etapes = this.etapes.traiterLigne(ligne)
+    if (etapes.consommee) return etapes.lignes.map((text) => ({ text }))
     const lue = lireLigneAgy(ligne)
     if (lue.kind !== 'statut') return []
     if (estUnOutilDirectDuChat(lue.status)) return []

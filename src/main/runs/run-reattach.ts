@@ -17,6 +17,7 @@ import { normalizeClaudeUsage } from '../providers/claude'
 import { coutDuTourDepuisCumul } from '../providers/claude-session-cost'
 import { codexExecutionEvidenceFromItem, type CodexExecItem } from '../providers/codex'
 import {
+  extrairePreuveOutilAgy,
   lireConversationIdAgy,
   lireLigneAgy,
   normaliserUsageAgy,
@@ -1009,61 +1010,6 @@ function detachedGeminiSuccess(lines: string[]): DetachedProviderSuccess | undef
   return text ? { text } : undefined
 }
 
-function agyToolEvidenceKind(nom: string): ExecutionEvidence['kind'] {
-  if (/^(?:read_file|list_files|find_in_files|grep_search|find_by_name|view_file)$/i.test(nom))
-    return 'inspection'
-  if (
-    /^(?:edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file)$/i.test(
-      nom
-    )
-  )
-    return 'mutation'
-  return 'other'
-}
-
-function detachedAgyToolEvidence(line: string): ExecutionEvidence | undefined {
-  const evt = jsonRecord(line)
-  if (!evt || evt.event !== 'step_update') return undefined
-  const etape =
-    evt.step_update && typeof evt.step_update === 'object' && !Array.isArray(evt.step_update)
-      ? (evt.step_update as Record<string, unknown>)
-      : undefined
-  if (!etape || etape.step_type !== 'tool' || etape.state !== 'DONE') return undefined
-  const info =
-    etape.tool_info && typeof etape.tool_info === 'object' && !Array.isArray(etape.tool_info)
-      ? (etape.tool_info as Record<string, unknown>)
-      : undefined
-  const nom =
-    (typeof etape.tool_name === 'string' && etape.tool_name) ||
-    (typeof info?.name === 'string' && info.name) ||
-    ''
-  if (!nom || nom === 'finish') return undefined
-  const params =
-    info?.parameters && typeof info.parameters === 'object' && !Array.isArray(info.parameters)
-      ? (info.parameters as Record<string, unknown>)
-      : undefined
-  const command =
-    typeof params?.CommandLine === 'string' && params.CommandLine.trim()
-      ? params.CommandLine.trim()
-      : undefined
-  const filePath =
-    (typeof params?.Path === 'string' && params.Path.trim()) ||
-    (typeof params?.TargetFile === 'string' && params.TargetFile.trim()) ||
-    (typeof params?.SearchPath === 'string' && params.SearchPath.trim()) ||
-    undefined
-  const output = typeof info?.output === 'string' ? info.output.slice(-20_000) : undefined
-  const cible = command ?? filePath ?? ''
-  return {
-    type: nom,
-    kind: agyToolEvidenceKind(nom),
-    status: 'completed',
-    ok: true,
-    summary: cible ? `${nom} ${cible}` : nom,
-    ...(filePath ? { path: filePath, paths: [filePath] } : command ? { command } : {}),
-    ...(output ? { stdout: output } : {})
-  }
-}
-
 /** Relit la sortie `stream-json` d'un CLI `agy` détaché : exige un `result` réussi, comme en direct. */
 function detachedAgySuccess(lines: string[]): DetachedProviderSuccess | undefined {
   let texte = ''
@@ -1074,8 +1020,8 @@ function detachedAgySuccess(lines: string[]): DetachedProviderSuccess | undefine
   const executionEvidence: ExecutionEvidence[] = []
   for (const line of lines) {
     if (!conversationId) conversationId = lireConversationIdAgy(line)
-    const preuve = detachedAgyToolEvidence(line)
-    if (preuve) executionEvidence.push(preuve)
+    const extrait = extrairePreuveOutilAgy(line)
+    if (extrait) executionEvidence.push(extrait.preuve)
     const parsed = lireLigneAgy(line)
     if (parsed.kind === 'texte') {
       texte += parsed.texte

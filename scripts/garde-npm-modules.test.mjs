@@ -236,5 +236,29 @@ describe.skipIf(process.platform !== 'win32')(
         expect(r.stdout).toBe('')
       })
     }
+
+    it('agy (Antigravity) : npm install est refusé au format { decision: "deny", reason }', () => {
+      const r = lancer({
+        hookEventName: 'PreToolUse',
+        conversationId: 'c-1',
+        cwd: depot,
+        toolCall: { id: 'tool-1', name: 'run_command', args: { CommandLine: 'npm install' } }
+      })
+      expect(r.status).toBe(0)
+      const sortie = JSON.parse(r.stdout || '{}')
+      expect(sortie.decision, r.stdout).toBe('deny')
+      expect(sortie.reason).toMatch(/EBUSY/)
+    })
+
+    it('agy (Antigravity) : une commande sans npm passe en silence', () => {
+      const r = lancer({
+        hookEventName: 'PreToolUse',
+        conversationId: 'c-1',
+        cwd: depot,
+        toolCall: { id: 'tool-2', name: 'run_command', args: { CommandLine: 'git status' } }
+      })
+      expect(r.status).toBe(0)
+      expect(r.stdout).toBe('')
+    })
   }
 )

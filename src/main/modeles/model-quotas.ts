@@ -1038,9 +1038,18 @@ export async function quotaClaudeDuCompte(
   return sonde
 }
 
+export type TemoinQuotaAgy = (fenetres: readonly ModelQuotaWindow[], mesureLe: number) => void
+
+let temoinQuotaAgy: TemoinQuotaAgy = () => undefined
+
+export function configureTemoinQuotaAgyMesure(temoin: TemoinQuotaAgy): void {
+  temoinQuotaAgy = temoin
+}
+
 /** Vide la memoire des quotas par compte — reserve aux tests. */
 export function resetQuotasParCompteForTests(): void {
   temoinQuotaMesure = () => undefined
+  temoinQuotaAgy = () => undefined
   quotasParCompte.clear()
   sondesParCompteEnVol.clear()
   modelesDuCompte.clear()
@@ -1149,6 +1158,14 @@ async function agyQuota(
         windows: [],
         error: 'Quota Gemini non exposé par agy'
       }
+    }
+    try {
+      temoinQuotaAgy(windows, now)
+    } catch (error) {
+      console.warn(
+        '[quotas] mesure agy non transmise au mur de quota —',
+        error instanceof Error ? error.message : String(error)
+      )
     }
     return {
       status: 'available',

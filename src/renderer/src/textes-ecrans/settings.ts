@@ -33,7 +33,7 @@ export const TEXTES_FR = {
   'capacites.skills.description': 'Les procédures que les agents peuvent suivre dans chaque run.',
   'capacites.skills.vide': 'Aucune skill trouvée.',
   'capacites.hooks.description':
-    'Les scripts lancés tout seuls à certains moments d’un run, côté Claude ou Codex.',
+    'Les scripts lancés tout seuls à certains moments d’un run, côté Claude, Codex ou Gemini.',
   'capacites.hooks.vide': 'Aucun hook configuré.',
   'capacites.gates.description': 'Les contrôles de fin de run, écrits en code.',
   'capacites.gates.vide': 'Aucun contrôle de fin de run.',
@@ -47,6 +47,7 @@ export const TEXTES_FR = {
   // — CapabilitiesView : sources des relations (nommées quand l'une manque)
   'capacites.relations.hooksClaude': 'Hooks Claude',
   'capacites.relations.hooksCodex': 'Hooks Codex',
+  'capacites.relations.hooksAgy': 'Hooks Gemini',
   'capacites.relations.hooksAutowin': 'Hooks Autowin',
   'capacites.relations.toolsAutowin': 'Tools Autowin',
 
@@ -346,7 +347,7 @@ export const TEXTES_EN: Record<CleSettings, string> = {
   'capacites.skills.description': 'The procedures the agents can follow in each run.',
   'capacites.skills.vide': 'No skill found.',
   'capacites.hooks.description':
-    'The scripts started automatically at certain moments of a run, on the Claude or Codex side.',
+    'The scripts started automatically at certain moments of a run, on the Claude, Codex or Gemini side.',
   'capacites.hooks.vide': 'No hook configured.',
   'capacites.gates.description': 'End-of-run checks, written in code.',
   'capacites.gates.vide': 'No end-of-run check.',
@@ -358,6 +359,7 @@ export const TEXTES_EN: Record<CleSettings, string> = {
 
   'capacites.relations.hooksClaude': 'Claude hooks',
   'capacites.relations.hooksCodex': 'Codex hooks',
+  'capacites.relations.hooksAgy': 'Gemini hooks',
   'capacites.relations.hooksAutowin': 'Autowin hooks',
   'capacites.relations.toolsAutowin': 'Autowin tools',
 

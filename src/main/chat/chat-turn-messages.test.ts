@@ -15,7 +15,9 @@ import {
   commandeAObserveLeReel,
   exigePreuveAvantDePromettre,
   blocVisuelNonFerme,
-  nommerPiecesJointes
+  nommerPiecesJointes,
+  statusEstUneLecture,
+  statusEstUneAction
 } from './chat-turn-messages'
 
 describe('boundedTurnHistory', () => {
@@ -1094,5 +1096,19 @@ describe('buildTurnMessages — une page html-render de l’agent revient en tex
     expect(toi).toContain('TEXTE-VU')
     expect(toi).not.toContain('MOTEUR_3D')
     expect(toi).not.toMatch(/<\/?[a-z]/i)
+  })
+})
+
+describe('outils natifs agy dans statusEstUneLecture / statusEstUneAction', () => {
+  it('reconnaît les lecteurs, écrivains et commandes run_command d’agy', () => {
+    expect(statusEstUneLecture('read_file : src/a.ts')).toBe(true)
+    expect(statusEstUneLecture('grep_search : motif')).toBe(true)
+    expect(statusEstUneLecture('run_command : cat package.json')).toBe(true)
+    expect(statusEstUneAction('read_file : src/a.ts')).toBe(false)
+    expect(statusEstUneAction('run_command : cat package.json')).toBe(false)
+    expect(statusEstUneAction('run_command terminé - 1 s')).toBe(false)
+    expect(statusEstUneAction('edit_file : src/a.ts')).toBe(true)
+    expect(statusEstUneAction('write_file : src/b.ts')).toBe(true)
+    expect(statusEstUneAction('run_command : npx vitest run')).toBe(true)
   })
 })

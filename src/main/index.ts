@@ -133,6 +133,7 @@ import {
 import type { DemandeCreationBureau } from '../shared/hdesk-gestion'
 import {
   configureClaudeSessionRenewal,
+  configureTemoinQuotaAgyMesure,
   configureTemoinQuotaMesure,
   invalidateModelQuotaCache
 } from './modeles/model-quotas'
@@ -1294,6 +1295,11 @@ configureTemoinQuotaMesure((configDir, fenetres, mesureLe) => {
   const compte = claudeAccounts.current().accounts.find((account) => account.dir === configDir)
   if (compte && os.registry.leverMurSiQuotaMesure('claude', compte.id, fenetres, mesureLe)) {
     console.info(`[quotas] quota du compte ${compte.id} revenu d'après sa jauge : mur levé`)
+  }
+})
+configureTemoinQuotaAgyMesure((fenetres, mesureLe) => {
+  if (os.registry.leverMurSiQuotaMesure('agy', undefined, fenetres, mesureLe)) {
+    console.info("[quotas] quota Gemini (agy) revenu d'après sa jauge : mur levé")
   }
 })
 // Tout changement du compte actif (interface, depart d'un tour) rend le quota memorise

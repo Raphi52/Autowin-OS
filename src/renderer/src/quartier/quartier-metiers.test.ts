@@ -32,7 +32,17 @@ describe('metierDeLOutil', () => {
 
   it('ne déplace personne pour sa liste de tâches ni pour une question', () => {
     expect(metierDeLOutil('TaskUpdate')).toBeNull()
+    expect(metierDeLOutil('update_steps')).toBeNull()
     expect(metierDeLOutil('ask')).toBeNull()
+  })
+
+  it('range aussi les outils natifs d’agy et classe run_command selon CommandLine', () => {
+    expect(metierDeLOutil('view_file')).toBe('lire')
+    expect(metierDeLOutil('grep_search')).toBe('chercher')
+    expect(metierDeLOutil('write_file')).toBe('modifier')
+    expect(metierDeLOutil('search_web')).toBe('web')
+    expect(metierDeLOutil('run_command', { CommandLine: 'npx vitest run a.test.ts' })).toBe('tester')
+    expect(metierDeLOutil('run_command', { CommandLine: 'git status' })).toBe('publier')
   })
 })
 

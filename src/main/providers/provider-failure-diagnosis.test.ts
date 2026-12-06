@@ -506,3 +506,17 @@ describe('codes de terminaison/déconnexion — transport, pas erreur métier', 
     expect(describeProviderExit({ provider: 'kimi', code: 1 })).not.toContain('modèle')
   })
 })
+
+describe('diagnostic spécifique agy (Google)', () => {
+  it('classe les erreurs d’authentification, d’annulation et indique AUTOWIN_AGY_BIN', () => {
+    expect(
+      classifyProviderFailure(
+        "agy n'est pas connecté à ton compte Google — lance une fois agy dans un terminal"
+      )
+    ).toBe('auth')
+    expect(classifyProviderFailure('Authentication required. Please visit the URL')).toBe('auth')
+    expect(classifyProviderFailure('agy : tour interrompu')).toBe('cancelled')
+    expect(repairHint('agy', 'auth')).toContain('Google')
+    expect(repairHint('agy', 'cli-missing')).toContain('AUTOWIN_AGY_BIN')
+  })
+})

@@ -223,7 +223,10 @@ describe('agy', () => {
     }
     expect(args[0]).toContain('--dangerously-skip-permissions')
     expect(optionsSpawn[0].cwd).toBe('D:\\MonProjet')
-    expect(optionsSpawn[0].env?.AUTOWIN_CONVERSATION_ID).toBe('conv-42')
+    expect(optionsSpawn[0].env?.AUTOWIN_FIL_DU_CHAT).toBe('conv-42')
+    expect(optionsSpawn[0].env?.AUTOWIN_CONVERSATION_ID).toBeUndefined()
+    expect(optionsSpawn[0].env?.GIT_TERMINAL_PROMPT).toBe('0')
+    expect(optionsSpawn[0].env?.AUTOWIN_AGY_GARDES_SCRIPT).toMatch(/garde-git-destructeur\.mjs$/)
 
     const gLecture = new AgyAdapter({ bin: () => 'agy.exe', spawnFn }).send(
       [{ role: 'user', content: 'surveille' }],
@@ -809,5 +812,233 @@ describe('agy', () => {
     const entree = JSON.parse(recu[0].stdin!)
     expect(entree.mcpServers).toEqual(avecUtilisateur.mcpServers)
     expect(entree.outilsMcpAutorises).toEqual(avecUtilisateur.outilsMcpAutorises)
+  })
+
+  it('honore la reprise de session, transmet system/images natives en ACP, et produit preuves + étapes + testsDuTerminal', async () => {
+    const recu: Array<{ stdin?: string }> = []
+    const observees: Array<{ transport: string; resumed?: unknown }> = []
+    const fauxSurvivable: typeof import('../runs/survivable-spawn').spawnSurvivable = (entree) => {
+      recu.push({ stdin: entree.stdin })
+      const child = new EventEmitter() as unknown as import('node:child_process').ChildProcess
+      return {
+        child,
+        pid: 1111,
+        spawnToken: entree.runId ?? 'tok-full',
+        journalPath: 'C:\\tmp\\agy-full.stdout.jsonl',
+        survivable: true,
+        release: () => undefined,
+        tail: async (onLine) => {
+          onLine('{"event":"init","conversation_id":"acp-full-1"}')
+          onLine(
+            JSON.stringify({
+              event: 'step_update',
+              step_update: {
+                step_type: 'tool',
+                state: 'ACTIVE',
+                tool_name: 'update_steps',
+                tool_info: {
+                  name: 'update_steps',
+                  parameters: {
+                    steps: [
+                      { title: 'Corriger le parser', status: 'in_progress' },
+                      { title: 'Lancer les tests', status: 'pending' }
+                    ]
+                  }
+                }
+              }
+            })
+          )
+          onLine(
+            JSON.stringify({
+              event: 'step_update',
+              step_update: {
+                step_type: 'tool',
+                state: 'DONE',
+                duration_seconds: 1.5,
+                tool_name: 'edit_file',
+                tool_info: {
+                  name: 'edit_file',
+                  parameters: { Path: 'src/a.ts', Target: 'old', Replacement: 'nouvelleLigne' },
+                  output: 'edited'
+                }
+              }
+            })
+          )
+          onLine(
+            JSON.stringify({
+              event: 'step_update',
+              step_update: {
+                step_type: 'tool',
+                state: 'DONE',
+                duration_seconds: 2.0,
+                tool_name: 'run_command',
+                tool_info: {
+                  name: 'run_command',
+                  parameters: { CommandLine: 'npx vitest run src/a.test.ts' },
+                  output: 'Test Files 1 passed',
+                  exit_code: 0
+                }
+              }
+            })
+          )
+          onLine(
+            JSON.stringify({
+              event: 'step_update',
+              step_update: {
+                step_type: 'agent_response',
+                state: 'ACTIVE',
+                text_delta: 'Corrigé.'
+              }
+            })
+          )
+          onLine(
+            JSON.stringify({
+              event: 'result',
+              result: {
+                conversation_id: 'acp-full-1',
+                status: 'SUCCESS',
+                response: 'Corrigé.',
+                usage: {
+                  input_tokens: 100,
+                  output_tokens: 20,
+                  cache_read_tokens: 500,
+                  cache_creation_tokens: 80
+                }
+              }
+            })
+          )
+          child.emit('close', 0)
+          return { offset: 0, stopped: false }
+        }
+      }
+    }
+
+    const a = new AgyAdapter({
+      bin: () => 'C:\\agy\\agy.exe',
+      acpRelais: () => 'C:\\app\\out\\main\\agy-acp-relais.js',
+      nodeBin: () => 'C:\\app\\node.exe',
+      spawnSurvivableFn: fauxSurvivable
+    })
+    expect(a.honoursSessionResume).toBe(true)
+
+    const chunks: Array<{
+      status?: string
+      apercu?: string
+      testsDuTerminal?: Array<{ commande: string; codeDeSortie: number }>
+    }> = []
+    const g1 = a.send(
+      [
+        {
+          role: 'user',
+          content: 'regarde la capture',
+          attachments: [
+            { name: 'capture.png', mimeType: 'image/png', size: 4, kind: 'image', content: 'AAAA' },
+            {
+              name: 'ancien.png',
+              mimeType: 'image/png',
+              size: 4,
+              kind: 'image',
+              content: 'BBBB',
+              provenance: 'message-precedent'
+            }
+          ]
+        }
+      ],
+      {
+        conversationId: 'conv-full',
+        system: 'Consigne Autowin',
+        texteEnDirect: true,
+        observePrompt: (env) => observees.push({ transport: env.transport, resumed: env.options.resumed })
+      }
+    )
+    let final1
+    for (;;) {
+      const s = await g1.next()
+      if (s.done) {
+        final1 = s.value
+        break
+      }
+      chunks.push(s.value)
+    }
+
+    const entree1 = JSON.parse(recu[0].stdin!)
+    expect(entree1.system).toBe('Consigne Autowin')
+    expect(entree1.prompt).not.toContain('Consigne Autowin')
+    expect(entree1.prompt).toContain('PIÈCES JOINTES IMAGE DE TON MESSAGE CI-DESSUS (1)')
+    expect(entree1.prompt).toContain('RAPPEL — IMAGES D’UN TOUR ANTÉRIEUR (1)')
+    expect(entree1.images).toEqual([
+      { data: 'AAAA', mimeType: 'image/png' },
+      { data: 'BBBB', mimeType: 'image/png' }
+    ])
+    expect(observees).toEqual([
+      { transport: 'agy acp --stdio · _meta.antigravity.systemPrompt.append', resumed: false }
+    ])
+    const statuts = chunks.flatMap((c) => (c.status ? [c.status] : []))
+    expect(statuts).toContain('Étape #1 en cours · Corriger le parser')
+    expect(statuts).toContain('Étape #2 à faire · Lancer les tests')
+    expect(statuts.some((s) => s.includes('update_steps'))).toBe(false)
+    expect(chunks.some((c) => c.apercu === 'Corrigé.')).toBe(true)
+    expect(chunks.flatMap((c) => c.testsDuTerminal ?? [])).toEqual([
+      { commande: 'npx vitest run src/a.test.ts', codeDeSortie: 0 }
+    ])
+    expect(final1.executionEvidence).toHaveLength(2)
+    expect(final1.executionEvidence?.[0]).toMatchObject({
+      type: 'edit_file',
+      kind: 'mutation',
+      ok: true,
+      path: 'src/a.ts'
+    })
+    expect(final1.executionEvidence?.[0].writtenLineFingerprints?.length).toBeGreaterThan(0)
+    expect(final1.executionEvidence?.[1]).toMatchObject({
+      type: 'run_command',
+      kind: 'verification',
+      ok: true,
+      exitCode: 0
+    })
+    expect(final1.usage).toEqual({
+      inputTokens: 680,
+      outputTokens: 20,
+      cacheReadTokens: 500,
+      cacheCreationTokens: 80
+    })
+
+    // Second appel : reprise de session + sandbox read-only
+    const g2 = a.send([{ role: 'user', content: 'vérifie' }], {
+      conversationId: 'conv-full',
+      system: 'Consigne Autowin',
+      resumeSessionId: 'acp-full-1',
+      execution: { cwd: 'D:\\AutoWinOS', sandbox: 'read-only' }
+    })
+    while (!(await g2.next()).done) {
+      /* vide */
+    }
+    const entree2 = JSON.parse(recu[1].stdin!)
+    expect(entree2.resumeSessionId).toBe('acp-full-1')
+    expect(entree2.system).toBeUndefined()
+    expect(entree2.outille).toBe(false)
+    expect(entree2.outilsLectureSeule).toBe(true)
+  })
+
+  it('coupe une boucle d’appels identiques et attache les preuves à l’erreur', async () => {
+    const appelIdentique = JSON.stringify({
+      event: 'step_update',
+      step_update: {
+        step_type: 'tool',
+        state: 'DONE',
+        duration_seconds: 0.2,
+        tool_name: 'read_file',
+        tool_info: { name: 'read_file', parameters: { Path: 'src/a.ts' }, output: 'identique' }
+      }
+    })
+    const flux = [appelIdentique, appelIdentique, appelIdentique, appelIdentique].join('\n') + '\n'
+    const a = new AgyAdapter({ bin: () => 'agy.exe', spawnFn: fauxSpawn(flux) })
+    const g = a.send([{ role: 'user', content: 'boucle' }])
+    await expect(
+      (async () => {
+        while (!(await g.next()).done) {
+          /* vide */
+        }
+      })()
+    ).rejects.toThrow(/boucle détectée/)
   })
 })
