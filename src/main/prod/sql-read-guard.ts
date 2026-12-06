@@ -444,9 +444,79 @@ function ouEstLaBase(catalogue: SqlTargetCatalog, server: string, database: stri
     : ''
 }
 
+const MAX_BASES_CITEES = 8
+
+function dedoublonnerTries(noms: readonly string[]): string[] {
+  const vus = new Set<string>()
+  const liste: string[] = []
+  for (const nom of noms) {
+    const propre = nom.trim()
+    if (!propre) continue
+    const cle = propre.toLowerCase()
+    if (vus.has(cle)) continue
+    vus.add(cle)
+    liste.push(propre)
+  }
+  return liste.sort()
+}
+
+function formaterListeBornee(elements: readonly string[], limite = MAX_BASES_CITEES): string {
+  return `${elements.slice(0, limite).join(', ')}${elements.length > limite ? `, … (${elements.length} au total)` : ''}`
+}
+
+function serveursDevConnus(): string[] {
+  return dedoublonnerTries(getSqlCatalogConfig()?.devServers ?? [])
+}
+
+function serveursAutorisesConnus(catalogue: SqlTargetCatalog): string[] {
+  return dedoublonnerTries([...catalogue.servers(), ...serveursDevConnus()])
+}
+
+/**
+ * Résume les cibles SQL autorisées connues (serveurs de dev et bases du catalogue) en noms publics
+ * uniquement — jamais de mot de passe, colonne, table interne ni nom de conteneur.
+ */
+export function decrireCiblesAutorisees(
+  catalogue: SqlTargetCatalog,
+  opts: { server?: string; inclureServeurs?: boolean } = {}
+): string {
+  const morceaux: string[] = []
+  const devServers = serveursDevConnus()
+  const serveurCible = opts.server?.trim() ?? ''
+  const basesDuServeur = serveurCible ? catalogue.databasesFor(serveurCible) : []
+
+  if (basesDuServeur.length) {
+    morceaux.push(`Bases disponibles : ${formaterListeBornee(basesDuServeur)}.`)
+  }
+  if (opts.inclureServeurs) {
+    const serveurs = serveursAutorisesConnus(catalogue)
+    if (serveurs.length) {
+      morceaux.push(`Serveurs disponibles : ${serveurs.join(', ')}.`)
+    }
+  }
+  if (devServers.length) {
+    const detailsDev = devServers.map((s) => {
+      const dbs = catalogue.databasesFor(s)
+      return dbs.length ? `${s} (${formaterListeBornee(dbs, 4)})` : s
+    })
+    morceaux.push(`Serveurs de dev disponibles : ${detailsDev.join(', ')}.`)
+  }
+  if (!basesDuServeur.length) {
+    const basesCatalogue = catalogue
+      .servers()
+      .flatMap((s) => catalogue.databasesFor(s).map((d) => `${d} (${s})`))
+    if (basesCatalogue.length) {
+      morceaux.push(`Bases du catalogue disponibles : ${formaterListeBornee(basesCatalogue)}.`)
+    }
+  }
+  return morceaux.join(' ')
+}
+
 function serveurComplet(catalogue: SqlTargetCatalog, server: string): string {
   const prefixe = `${server.toLowerCase()}\\`
-  const candidats = catalogue.servers().filter((s) => s.toLowerCase().startsWith(prefixe))
+  const candidats = serveursAutorisesConnus(catalogue).filter((s) =>
+    s.toLowerCase().startsWith(prefixe)
+  )
   return candidats.length === 1 ? ` Tu voulais sans doute « ${candidats[0]} ».` : ''
 }
 
@@ -471,17 +541,19 @@ export function decideSqlRead(args: SqlReadArgs, catalogue: SqlTargetCatalog): S
    */
   if (!database) {
     const connues = catalogue.databasesFor(server)
+    const cibles = decrireCiblesAutorisees(catalogue, { inclureServeurs: true })
     return {
       allowed: false,
       reason: connues.length
-        ? `Argument « database » manquant. Bases disponibles sur ${server} : ${connues.slice(0, 8).join(', ')}${connues.length > 8 ? `, … (${connues.length} au total)` : ''}.`
-        : `Argument « database » manquant, et aucune base connue sur « ${server} ». Serveurs disponibles : ${catalogue.servers().join(', ')}.`
+        ? `Argument « database » manquant. Bases disponibles sur ${server} : ${formaterListeBornee(connues)}.`
+        : `Argument « database » manquant, et aucune base connue sur « ${server} ».${cibles ? ` ${cibles}` : ''}`
     }
   }
   if (!server) {
+    const cibles = decrireCiblesAutorisees(catalogue, { inclureServeurs: true })
     return {
       allowed: false,
-      reason: `Argument « server » manquant. Serveurs disponibles : ${catalogue.servers().join(', ')}.`
+      reason: `Argument « server » manquant.${cibles ? ` ${cibles}` : ''}`
     }
   }
 
@@ -497,15 +569,21 @@ export function decideSqlRead(args: SqlReadArgs, catalogue: SqlTargetCatalog): S
     if (catalogue.degraded) {
       return {
         allowed: false,
-        reason: catalogueIndisponible()
+        reason: catalogueIndisponible(catalogue)
       }
     }
     const connues = catalogue.databasesFor(server)
+    if (connues.length) {
+      const cibles = decrireCiblesAutorisees(catalogue, { server })
+      return {
+        allowed: false,
+        reason: `Base hors périmètre : « ${database} » n’est pas une base exploitée sur ${server}.${ouEstLaBase(catalogue, server, database)}${cibles ? ` ${cibles}` : ''}`
+      }
+    }
+    const cibles = decrireCiblesAutorisees(catalogue, { inclureServeurs: true })
     return {
       allowed: false,
-      reason: connues.length
-        ? `Base hors périmètre : « ${database} » n’est pas une base exploitée sur ${server}.${ouEstLaBase(catalogue, server, database)} Bases disponibles : ${connues.slice(0, 8).join(', ')}${connues.length > 8 ? `, … (${connues.length} au total)` : ''}.`
-        : `Serveur hors périmètre : « ${server} ».${serveurComplet(catalogue, server)} Serveurs disponibles : ${catalogue.servers().join(', ')}.`
+      reason: `Serveur hors périmètre : « ${server} ».${serveurComplet(catalogue, server)}${ouEstLaBase(catalogue, server, database)}${cibles ? ` ${cibles}` : ''}`
     }
   }
 
@@ -619,12 +697,13 @@ export function decideSqlRead(args: SqlReadArgs, catalogue: SqlTargetCatalog): S
 const SECRET_COLUMN_PATTERN =
   /(pwd|passw|mot_?de_?passe|mdp|secret|clef|cle_api|api_?key|apikey|token|jeton|credential)/
 
-function catalogueIndisponible(): string {
+function catalogueIndisponible(catalogue: SqlTargetCatalog): string {
   const config = getSqlCatalogConfig()
   if (!config) {
     return 'Aucun catalogue SQL configuré (fichier sql-catalog.json absent ou invalide) : aucune base n’est lisible.'
   }
-  return `Liste des bases exploitées indisponible (${config.database} injoignable) : seules les bases de développement sont lisibles pour l’instant. Réessaie, ou vérifie l’accès à ${config.server}.`
+  const cibles = decrireCiblesAutorisees(catalogue)
+  return `Liste des bases exploitées indisponible (${config.database} injoignable) : seules les bases de développement sont lisibles pour l’instant.${cibles ? ` ${cibles}` : ''} Réessaie, ou vérifie l’accès à ${config.server}.`
 }
 
 function secretColumnViolation(stripped: StrippedQuery): string | undefined {

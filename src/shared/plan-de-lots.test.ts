@@ -1770,6 +1770,84 @@ describe('noterDecision — la mémoire partagée du plan (conv-1284)', () => {
     expect(textes.at(-1)).toBe('tuiles de l’accueil au lot 18')
   })
 
+  // Entrées qui doivent faire échouer ce test si la correction était fausse :
+  // - 31e décision sans `remplace` quand le lot 1 est « fait » avec deux décisions (le: 4 et le: 5)
+  //   et que des décisions plus anciennes viennent du chef (le: 1) ou de lots ouverts (lot 2 en-cours,
+  //   lot 3 à recevoir) : doit évincer « décision lot clos ancienne » (le: 4), jamais le chef, jamais
+  //   un lot ouvert, jamais la plus récente du lot clos ;
+  // - 33e décision quand plus aucune décision de lot « fait » ne reste : doit refuser.
+  it('plan plein sans remplace : évince la plus ancienne décision d’un lot clos (fait), puis refuse si aucune n’est libérable', () => {
+    let p = planAccepte({ lots: [lot(1), lot(2), lot(3)] })
+    p = {
+      ...p,
+      lots: p.lots.map((l) =>
+        l.rang === 1
+          ? { ...l, etat: 'fait' as const }
+          : l.rang === 2
+            ? { ...l, etat: 'en-cours' as const }
+            : { ...l, etat: 'a-recevoir' as const }
+      )
+    }
+    const initiales: Array<[string, string, number]> = [
+      ['décision chef 1', 'chef', 1],
+      ['décision lot ouvert 2', 'lot 2', 2],
+      ['décision lot à recevoir 3', 'lot 3', 3],
+      ['décision lot clos ancienne', 'lot 1', 4],
+      ['décision lot clos récente', 'lot 1', 5]
+    ]
+    for (let i = 6; i <= DECISIONS_MAX; i++) initiales.push([`décision chef ${i}`, 'chef', i])
+    for (const [texte, de, le] of initiales) {
+      const n = noterDecision(p, texte, de, le)
+      if (!n.ok) throw new Error(n.erreur)
+      p = n.plan
+    }
+
+    // 31e décision sans remplace : évince la plus ancienne du lot clos (le: 4).
+    const r31 = noterDecision(p, 'décision 31', 'chef', 100)
+    expect(r31.ok).toBe(true)
+    if (!r31.ok) throw new Error(r31.erreur)
+    expect(r31.remplacee).toBe('décision lot clos ancienne')
+    const textes31 = (r31.plan.decisions ?? []).map((d) => d.texte)
+    expect(textes31).toHaveLength(DECISIONS_MAX)
+    expect(textes31).not.toContain('décision lot clos ancienne')
+    expect(textes31).toContain('décision chef 1')
+    expect(textes31).toContain('décision lot ouvert 2')
+    expect(textes31).toContain('décision lot à recevoir 3')
+    expect(textes31).toContain('décision lot clos récente')
+    expect(textes31.at(-1)).toBe('décision 31')
+
+    // 32e décision notée par un lot ouvert sans remplace : évince la seconde du lot clos (le: 5).
+    const r32 = noterDecision(r31.plan, 'décision 32', 'lot 2', 101)
+    expect(r32.ok).toBe(true)
+    if (!r32.ok) throw new Error(r32.erreur)
+    expect(r32.remplacee).toBe('décision lot clos récente')
+    expect(r32.plan.decisions).toHaveLength(DECISIONS_MAX)
+
+    // Jumeau refusé : plus aucune décision de lot clos n'est libérable → refus avec remplace.
+    const r33 = noterDecision(r32.plan, 'décision 33', 'chef', 102)
+    expect(r33.ok).toBe(false)
+    if (!r33.ok) expect(r33.erreur).toMatch(/remplace/)
+  })
+
+  it('sous le plafond : aucune éviction même si un lot est déjà clos (fait)', () => {
+    let p = planAccepte({ lots: [lot(1), lot(2)] })
+    p = { ...p, lots: p.lots.map((l) => (l.rang === 1 ? { ...l, etat: 'fait' as const } : l)) }
+    const n1 = noterDecision(p, 'décision lot clos', 'lot 1', 1)
+    if (!n1.ok) throw new Error(n1.erreur)
+    p = n1.plan
+    for (let i = 2; i < DECISIONS_MAX; i++) {
+      const n = noterDecision(p, `décision ${i}`, 'chef', i)
+      if (!n.ok) throw new Error(n.erreur)
+      p = n.plan
+    }
+    const r30 = noterDecision(p, 'décision 30', 'chef', 30)
+    expect(r30.ok).toBe(true)
+    if (!r30.ok) throw new Error(r30.erreur)
+    expect(r30.remplacee).toBeUndefined()
+    expect(r30.plan.decisions).toHaveLength(DECISIONS_MAX)
+    expect((r30.plan.decisions ?? []).map((d) => d.texte)).toContain('décision lot clos')
+  })
+
   it('remplacer : réservé au chef, numéro existant exigé', () => {
     let p = plan()
     for (let i = 1; i <= 3; i++) {

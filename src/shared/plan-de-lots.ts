@@ -73,7 +73,7 @@ const NOM_DE_MODELE = /^[a-z0-9][a-z0-9.-]{1,59}$/i
 /** Même borne que `ecrire_a_un_fil` (`TEXTE_MAX_MESSAGE_FIL`). */
 export const COMPTE_RENDU_MAX = 2_000
 const RAISON_MAX = 300
-const TITRE_MAX = 80
+export const TITRE_MAX = 80
 /**
  * LE CRITÈRE DE RÉCEPTION D'UN LOT (2026-11-13, demande de l'utilisateur : « rends le travail en lot
  * parfait », après un remake noté 8/10 et pourtant plus pauvre que l'original). Ce que l'utilisateur
@@ -671,9 +671,11 @@ export function noterDecision(
   }
   if (decisions.some((d) => d.texte.toLowerCase() === t.toLowerCase()))
     return { ok: true, plan, deja: true }
-  if (remplace === undefined && decisions.length >= DECISIONS_MAX)
-    return { ok: false, erreur: refusDecisionsPleines(decisions) }
-  const ecartee = typeof remplace === 'number' ? decisions[remplace - 1] : undefined
+  let ecartee = typeof remplace === 'number' ? decisions[remplace - 1] : undefined
+  if (!ecartee && decisions.length >= DECISIONS_MAX) {
+    ecartee = plusAncienneDecisionDeLotClos(plan, decisions)
+    if (!ecartee) return { ok: false, erreur: refusDecisionsPleines(decisions) }
+  }
   const gardees = ecartee ? decisions.filter((d) => d !== ecartee) : decisions
   return {
     ok: true,
@@ -683,15 +685,33 @@ export function noterDecision(
 }
 
 /**
- * PLAN PLEIN (conv-2205) : les décisions notées entrent dans la demande de chaque lot, d'où le
- * plafond. Sur le plan-676a4b19, six décisions du chef ont été refusées après la 30e et perdues pour
- * les lots suivants. Le refus donne donc au chef de quoi faire place : les décisions numérotées, et
- * le paramètre qui en remplace une périmée.
+ * Au plafond de décisions sans `remplace`, libère automatiquement la plus ancienne décision émise
+ * par un lot déjà clos (`fait`). Les décisions du chef et des lots encore ouverts restent intactes.
+ */
+function plusAncienneDecisionDeLotClos(
+  plan: PlanDeLots,
+  decisions: readonly DecisionDuPlan[]
+): DecisionDuPlan | undefined {
+  const lotsClos = new Set(plan.lots.filter((l) => l.etat === 'fait').map((l) => l.rang))
+  if (lotsClos.size === 0) return undefined
+  let candidate: DecisionDuPlan | undefined
+  for (const d of decisions) {
+    const m = /^lot\s+(\d+)$/i.exec(d.de.trim())
+    if (!m || !lotsClos.has(Number(m[1]))) continue
+    if (!candidate || d.le < candidate.le) candidate = d
+  }
+  return candidate
+}
+
+/**
+ * PLAN PLEIN : les décisions notées entrent dans la demande de chaque lot, d'où le plafond. Quand
+ * aucune décision de lot clos n'est libérable automatiquement, le refus numérote les décisions pour
+ * que le chef en remplace une périmée avec `remplace`.
  */
 function refusDecisionsPleines(decisions: readonly DecisionDuPlan[]): string {
   const court = (s: string): string => (s.length > 90 ? `${s.slice(0, 89)}…` : s)
   return [
-    `${DECISIONS_MAX} décisions déjà notées : le plan n’en garde pas plus. Fais-lui place : renote-la avec « remplace » = le numéro d’une décision périmée (lot déjà reçu, choix revu) :`,
+    `${DECISIONS_MAX} décisions déjà notées et aucune décision d’un lot clos n’est libérable : le plan n’en garde pas plus. Fais-lui place : renote-la avec « remplace » = le numéro d’une décision périmée (choix revu) :`,
     ...decisions.map((d, i) => `${i + 1}. ${court(d.texte)} (${d.de})`)
   ].join('\n')
 }

@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest'
-import { configureSqlCatalog as configurerCatalogueTest } from './sql-read-catalog'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  configureSqlCatalog as configurerCatalogueTest,
+  parseSqlCatalogConfig
+} from './sql-read-catalog'
 import { TEST_SQL_CATALOG } from './sql-catalog.test-fixture'
 
 configurerCatalogueTest(TEST_SQL_CATALOG)
@@ -862,5 +865,96 @@ describe('decideSqlRead — un refus de cible dit où viser', () => {
     expect(
       raison({ server: 'SRV-AUTRE', database: 'DB_ALPHA', query: 'SELECT 1 AS n' })
     ).not.toMatch(/Tu voulais/)
+  })
+})
+
+/**
+ * Refus de base ou serveur hors liste actionnables : doivent citer les serveurs de dev (y compris
+ * ceux sans `devTargets` explicites) et les bases du catalogue disponibles, sans jamais fuiter de
+ * secret ni de détail interne de configuration (table, colonnes, nom de conteneur).
+ */
+describe('decideSqlRead — refus hors liste actionnables (serveurs de dev et bases du catalogue)', () => {
+  const SERVEUR_CONTENEUR = '127.0.0.1,14330'
+  const CONFIG_AVEC_DEV = parseSqlCatalogConfig({
+    ...TEST_SQL_CATALOG,
+    devServers: ['SRV-DEV\\DEV', 'DEV-LIBRE'],
+    devConteneurs: { [SERVEUR_CONTENEUR]: 'conteneur-prive-interne' }
+  })
+
+  afterEach(() => {
+    configurerCatalogueTest(TEST_SQL_CATALOG)
+  })
+
+  // Entrées qui doivent faire échouer ce test si la correction était fausse :
+  // - base inconnue sur SRV-PROD\PROD : sans citation des serveurs de dev (`DEV-LIBRE`,
+  //   `127.0.0.1,14330`, `SRV-DEV\DEV`), l'agent ne sait pas vers quel serveur de dev basculer ;
+  // - serveur inconnu : sans citation des bases du catalogue (`DB_ALPHA`, `APP_DEV`) et des
+  //   serveurs de dev hors `devTargets` (`DEV-LIBRE`, `127.0.0.1,14330`), le refus reste incomplet ;
+  // - catalogue dégradé : sans citation des cibles de dev disponibles, le refus reste opaque.
+  it('base hors liste sur serveur connu : cite les bases du serveur ET les serveurs de dev, sans secret', () => {
+    configurerCatalogueTest(CONFIG_AVEC_DEV)
+    const d = decide({ server: 'SRV-PROD\\PROD', database: 'DB_INCONNUE', query: 'SELECT 1 AS n' })
+    expect(d.allowed).toBe(false)
+    if (!d.allowed) {
+      expect(d.reason).toContain('DB_ALPHA')
+      expect(d.reason).toContain('SRV-DEV\\DEV')
+      expect(d.reason).toContain('DEV-LIBRE')
+      expect(d.reason).toContain(SERVEUR_CONTENEUR)
+      expect(d.reason).not.toMatch(
+        /conteneur-prive-interne|COL_NOMBASE_BD|dbo\.BASES|COL_IS_EXPLOIT|password/i
+      )
+    }
+  })
+
+  it('serveur hors liste : cite tous les serveurs autorisés (dont dev sans cible fixe) et les bases du catalogue', () => {
+    configurerCatalogueTest(CONFIG_AVEC_DEV)
+    const d = decide({ server: 'SERVEUR-INCONNU', database: 'DB_INCONNUE', query: 'SELECT 1 AS n' })
+    expect(d.allowed).toBe(false)
+    if (!d.allowed) {
+      expect(d.reason).toContain('SRV-PROD\\PROD')
+      expect(d.reason).toContain('SRV-DEV\\DEV')
+      expect(d.reason).toContain('DEV-LIBRE')
+      expect(d.reason).toContain(SERVEUR_CONTENEUR)
+      expect(d.reason).toContain('DB_ALPHA')
+      expect(d.reason).toContain('APP_DEV')
+      expect(d.reason).not.toMatch(
+        /conteneur-prive-interne|COL_NOMBASE_BD|dbo\.BASES|COL_IS_EXPLOIT|password/i
+      )
+    }
+  })
+
+  it('catalogue dégradé : cite les serveurs de dev et les bases de dev encore lisibles', () => {
+    configurerCatalogueTest(CONFIG_AVEC_DEV)
+    const degrade = buildSqlTargetCatalog([{ server: 'SRV-DEV\\DEV', database: 'APP_DEV' }], true)
+    const d = decideSqlRead(
+      { server: 'SRV-PROD\\PROD', database: 'DB_ALPHA', query: 'SELECT 1 AS n' },
+      degrade
+    )
+    expect(d.allowed).toBe(false)
+    if (!d.allowed) {
+      expect(d.reason).toMatch(/indisponible|CATALOGUE/i)
+      expect(d.reason).toContain('SRV-DEV\\DEV')
+      expect(d.reason).toContain('DEV-LIBRE')
+      expect(d.reason).toContain(SERVEUR_CONTENEUR)
+      expect(d.reason).toContain('APP_DEV')
+      expect(d.reason).not.toMatch(
+        /conteneur-prive-interne|COL_NOMBASE_BD|dbo\.BASES|COL_IS_EXPLOIT|password/i
+      )
+    }
+  })
+
+  // Jumeau accepté : les cibles citées passent bien la garde, sans ouvrir aucune cible hors liste.
+  it('jumeau accepté : les serveurs de dev cités laissent lire leurs bases, pas un voisin inconnu', () => {
+    configurerCatalogueTest(CONFIG_AVEC_DEV)
+    expect(
+      decide({ server: 'DEV-LIBRE', database: 'MA_COPIE_TEST', query: 'SELECT 1 AS n' }).allowed
+    ).toBe(true)
+    expect(
+      decide({ server: SERVEUR_CONTENEUR, database: 'MA_COPIE_TEST', query: 'SELECT 1 AS n' })
+        .allowed
+    ).toBe(true)
+    expect(
+      decide({ server: 'DEV-AUTRE', database: 'MA_COPIE_TEST', query: 'SELECT 1 AS n' }).allowed
+    ).toBe(false)
   })
 })

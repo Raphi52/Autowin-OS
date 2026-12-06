@@ -472,3 +472,81 @@ describe('runSqlRead — erreurs et plafonds', () => {
     if (!out.ok) expect(out.reason).toContain('ENOENT')
   })
 })
+
+/**
+ * Refus actionnables au site d'appel `runSqlRead` : base/serveur hors liste et base inexistante sur
+ * serveur de dev doivent citer les cibles autorisées connues, sans jamais exécuter sqlcmd en cas de
+ * refus de garde ni fuiter la configuration interne.
+ */
+describe('runSqlRead — refus hors liste actionnables', () => {
+  const catalogueComplet = buildSqlTargetCatalog([
+    { server: 'SRV-PROD\\PROD', database: 'DB_ALPHA' },
+    { server: 'SRV-DEV\\DEV', database: 'APP_DEV' },
+    { server: 'SRV-DEV\\DEV', database: 'APP_RECETTE' }
+  ])
+
+  // Entrée qui doit faire échouer ce test si la correction était fausse : base inconnue sur serveur
+  // connu (doit citer les serveurs de dev en plus des bases du serveur) ou serveur inconnu (doit
+  // citer les bases du catalogue disponibles et les serveurs de dev).
+  it('base hors liste : refuse sans lancer sqlcmd et cite bases du catalogue et serveurs de dev', async () => {
+    const spawnFn = vi.fn()
+    const out = await runSqlRead(
+      { server: 'SRV-PROD\\PROD', database: 'DB_HORS_LISTE', query: 'SELECT 1 AS x' },
+      { spawnFn: spawnFn as never, sqlcmdPath: 'sqlcmd.exe', catalog: catalogueComplet }
+    )
+    expect(out.ok).toBe(false)
+    expect(spawnFn).not.toHaveBeenCalled()
+    if (!out.ok) {
+      expect(out.reason).toContain('DB_ALPHA')
+      expect(out.reason).toContain('SRV-DEV\\DEV')
+      expect(out.reason).not.toMatch(/COL_NOMBASE_BD|dbo\.BASES|COL_IS_EXPLOIT/i)
+    }
+  })
+
+  it('serveur hors liste : refuse sans lancer sqlcmd et cite serveurs de dev et bases du catalogue', async () => {
+    const spawnFn = vi.fn()
+    const out = await runSqlRead(
+      { server: 'SERVEUR-INCONNU', database: 'DB_HORS_LISTE', query: 'SELECT 1 AS x' },
+      { spawnFn: spawnFn as never, sqlcmdPath: 'sqlcmd.exe', catalog: catalogueComplet }
+    )
+    expect(out.ok).toBe(false)
+    expect(spawnFn).not.toHaveBeenCalled()
+    if (!out.ok) {
+      expect(out.reason).toContain('SRV-PROD\\PROD')
+      expect(out.reason).toContain('SRV-DEV\\DEV')
+      expect(out.reason).toContain('DB_ALPHA')
+      expect(out.reason).toContain('APP_DEV')
+      expect(out.reason).not.toMatch(/COL_NOMBASE_BD|dbo\.BASES|COL_IS_EXPLOIT/i)
+    }
+  })
+
+  // Entrée qui doit faire échouer ce test si explainSqlError n'enrichit pas Msg 911/4060 :
+  // requête sur serveur de dev avec une base qui n'existe pas.
+  it('base introuvable sur serveur de dev (Msg 911) : garde l’erreur SQL et cite les bases connues', async () => {
+    const child = fakeChild()
+    const spawnFn = vi.fn(() => child)
+    const fichier = fakeFile(
+      "Msg 911, Level 16, State 1, Server SRV-DEV\\DEV, Line 1\nDatabase 'APP_TYPO' does not exist."
+    )
+    const p = runSqlRead(
+      { server: 'SRV-DEV\\DEV', database: 'APP_TYPO', query: 'SELECT 1 AS x' },
+      {
+        spawnFn: spawnFn as never,
+        spawnSyncFn: (() => ({ stdout: '  -f <codepage>\n  -o <fichier>\n', stderr: '' })) as never,
+        sqlcmdPath: 'sqlcmd.exe',
+        catalog: catalogueComplet,
+        outputFile: fichier,
+        outputPath: 'T:\\sortie.json'
+      }
+    )
+    child.emit('close', 1)
+    const out = await p
+    expect(out.ok).toBe(false)
+    if (!out.ok) {
+      expect(out.reason).toContain('Msg 911')
+      expect(out.reason).toContain('APP_DEV')
+      expect(out.reason).toContain('APP_RECETTE')
+      expect(out.reason).not.toMatch(/COL_NOMBASE_BD|dbo\.BASES/i)
+    }
+  })
+})

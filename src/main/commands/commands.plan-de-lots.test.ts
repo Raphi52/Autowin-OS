@@ -227,4 +227,20 @@ describe('plan_de_lots — découper pour juger tôt', () => {
     expect(plan).toMatch(/premier tiers des lots/)
     expect(plan).toMatch(/jugeable par l’utilisateur/)
   })
+
+  // Entrée qui doit faire échouer ce test si la correction était fausse : omettre ou fausser l'une
+  // des 7 limites dans la description de `plan_de_lots`, ou dépasser 1 000 caractères.
+  it('la description annonce toutes les limites exactes et reste sous 1 000 caractères', () => {
+    const outil = CATALOG.find((c) => c.name === 'plan_de_lots')
+    const desc = outil?.description ?? ''
+    expect(desc.length).toBeLessThan(1000)
+    expect(desc).toMatch(/titre\s*<=\s*80/)
+    expect(desc).toMatch(/contexte\s*80\s*[-–]\s*3\s?000/)
+    expect(desc).toMatch(/demande\s*<=\s*4\s?000/)
+    expect(desc).toMatch(/critere\s*20\s*[-–]\s*600/)
+    expect(desc).toMatch(/decision\s*<=\s*300/)
+    expect(desc).toMatch(/30\s+décisions\s+max/)
+    expect(desc).toMatch(/40\s+fichiers\s+max/)
+    expect(outil?.args?.remplace ?? '').toMatch(/lot clos|évinc/i)
+  })
 })
