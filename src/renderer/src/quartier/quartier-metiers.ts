@@ -114,7 +114,7 @@ function texteDeCommande(args: unknown): string {
 
 /** Le métier d'un appel d'outil, ou `null` quand cet appel ne doit déplacer personne. */
 export function metierDeLOutil(nomBrut: string, args?: unknown): Metier | null {
-  const nom = nomBrut.replace(/^mcp__autowin__/, '')
+  const nom = nomBrut.replace(/^mcp__autowin__|^mcp_autowin_/, '')
   if (SANS_METIER.has(nom)) return null
   if (nom === 'Bash' || nom === 'run') return metierDeLaCommande(texteDeCommande(args))
   return PAR_OUTIL[nom] ?? 'commandes'

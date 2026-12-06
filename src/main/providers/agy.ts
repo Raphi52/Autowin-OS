@@ -19,7 +19,8 @@ import { joinThinking } from './thinking'
 import type { Message, ProviderAdapter, SendOptions, SendResult, StreamChunk, Usage } from './types'
 import { envDuCoffre } from './cles-du-coffre'
 import { promptDuFil } from './prompt-du-fil'
-import { resoudreRelaisAgyAcp } from './agy-acp'
+import { resoudreRelaisAgyAcp, traduireConfigMcpPourAgyAcp, type AgyAcpMcpServer } from './agy-acp'
+import { fusionnerServeursMcp, serveursMcpActifs, type ServeurMcpUtilisateur } from './mcp-servers'
 import { killEscalate } from './watchdog'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
 import { runtimeRelaisCourant, spawnSurvivable, type SurvivableRun } from '../runs/survivable-spawn'
@@ -477,6 +478,25 @@ export function resoudreSelectionAgy(
   return { model, effort }
 }
 
+/**
+ * Traduit `SendOptions.skillNodeTools` (serveur interne Autowin + serveurs MCP actifs de
+ * l'utilisateur, sauf `sansServeursUtilisateur`) vers le format ACP transmis sur stdin au relais.
+ * Le jeton `X-Autowin-Token` ne touche jamais `argv` ni le journal stdout.
+ */
+export function optionsMcpAgy(
+  outils: NonNullable<SendOptions['skillNodeTools']>,
+  serveursUtilisateur: readonly ServeurMcpUtilisateur[] = serveursMcpActifs()
+): { mcpServers: AgyAcpMcpServer[]; outilsMcpAutorises: string[] } {
+  const fusion = fusionnerServeursMcp(
+    outils.mcpConfig,
+    outils.sansServeursUtilisateur ? [] : serveursUtilisateur
+  )
+  return {
+    mcpServers: traduireConfigMcpPourAgyAcp(fusion.config),
+    outilsMcpAutorises: [...outils.allowedTools, ...fusion.autorises]
+  }
+}
+
 export class AgyAdapter implements ProviderAdapter {
   readonly id = AGY_PROVIDER_ID
   readonly supportsExecution = true
@@ -490,6 +510,7 @@ export class AgyAdapter implements ProviderAdapter {
       appDataDirs?: () => Promise<string[]> | string[]
       acpRelais?: () => string | undefined
       nodeBin?: () => string
+      serveursMcp?: () => readonly ServeurMcpUtilisateur[]
     } = {}
   ) {}
 
@@ -547,6 +568,10 @@ export class AgyAdapter implements ProviderAdapter {
       attenteLongue: true
     })
     const relaisAcp = (this.deps.acpRelais ?? (() => resoudreRelaisAgyAcp(__dirname)))()
+    const mcp =
+      relaisAcp && opts.skillNodeTools
+        ? optionsMcpAgy(opts.skillNodeTools, (this.deps.serveursMcp ?? serveursMcpActifs)())
+        : undefined
     // En dev, éviter `electron.exe` qui verrouille node_modules/electron au redémarrage ;
     // dans l'app installée, `runtimeRelaisCourant` garde l'exe de l'app (capable de lire app.asar).
     const commandeBin = relaisAcp ? (this.deps.nodeBin ?? (() => runtimeRelaisCourant()))() : bin
@@ -558,7 +583,8 @@ export class AgyAdapter implements ProviderAdapter {
           model,
           effort: selection.effort,
           outille,
-          prompt: promptDuFil(messages, opts.system)
+          prompt: promptDuFil(messages, opts.system),
+          ...(mcp ? { mcpServers: mcp.mcpServers, outilsMcpAutorises: mcp.outilsMcpAutorises } : {})
         }) + '\n'
       : JSON.stringify({
           event: 'user',

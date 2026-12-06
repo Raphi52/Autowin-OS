@@ -245,6 +245,7 @@ export class LignesDuFluxAgy {
   recevoir(ligne: string, _enDirect?: boolean): LigneDAction[] {
     const lue = lireLigneAgy(ligne)
     if (lue.kind !== 'statut') return []
+    if (estUnOutilDirectDuChat(lue.status)) return []
     return [{ text: lue.status, ...(lue.statusTarget ? { target: lue.statusTarget } : {}) }]
   }
 }

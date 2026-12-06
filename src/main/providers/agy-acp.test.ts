@@ -6,7 +6,9 @@ import {
   creerTraducteurAcp,
   envPourEnfantAgyAcp,
   executerRelaisAcp,
-  resoudreRelaisAgyAcp
+  outilMcpAutoriseAcp,
+  resoudreRelaisAgyAcp,
+  traduireConfigMcpPourAgyAcp
 } from './agy-acp'
 import { lireLigneAgy } from './agy'
 
@@ -287,6 +289,162 @@ describe('agy-acp', () => {
     expect(parsees.at(-1)).toMatchObject({
       kind: 'resultat',
       resultat: { status: 'SUCCESS', response: 'Fait.', conversation_id: 'acp-sess-42' }
+    })
+  })
+
+  it('traduit une config MCP (HTTP + stdio) vers le format ACP et ignore un JSON invalide', () => {
+    const config = JSON.stringify({
+      mcpServers: {
+        autowin: {
+          type: 'http',
+          url: 'http://127.0.0.1:4321/mcp',
+          headers: { 'X-Autowin-Token': 'jeton-secret' }
+        },
+        blender: {
+          type: 'stdio',
+          command: 'uvx',
+          args: ['blender-mcp'],
+          env: { BLENDER_HOST: 'localhost' }
+        }
+      }
+    })
+    expect(traduireConfigMcpPourAgyAcp(config)).toEqual([
+      {
+        type: 'http',
+        name: 'autowin',
+        url: 'http://127.0.0.1:4321/mcp',
+        headers: [{ name: 'X-Autowin-Token', value: 'jeton-secret' }]
+      },
+      {
+        name: 'blender',
+        command: 'uvx',
+        args: ['blender-mcp'],
+        env: [{ name: 'BLENDER_HOST', value: 'localhost' }]
+      }
+    ])
+    expect(traduireConfigMcpPourAgyAcp('pas du json')).toEqual([])
+  })
+
+  it('autorise uniquement les outils MCP déclarés et continue de refuser tout autre outil', () => {
+    const autorises = ['mcp__autowin__get_state', 'mcp__mon-serveur__*']
+    expect(outilMcpAutoriseAcp('mcp_autowin_get_state', autorises)).toBe(true)
+    expect(outilMcpAutoriseAcp('mcp_mon_serveur_lister', autorises)).toBe(true)
+    expect(outilMcpAutoriseAcp('mcp_autowin_orchestrate', autorises)).toBe(false)
+    expect(outilMcpAutoriseAcp('run_command', autorises)).toBe(false)
+
+    const options = [
+      { optionId: 'allow', kind: 'allow_once' },
+      { optionId: 'deny', kind: 'reject_once' }
+    ]
+    expect(
+      construireReponsePermissionAcp(
+        { toolCall: { name: 'mcp_autowin_get_state' }, options },
+        autorises
+      )
+    ).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
+    expect(
+      construireReponsePermissionAcp({ toolCall: { name: 'run_command' }, options }, autorises)
+    ).toEqual({ outcome: { outcome: 'selected', optionId: 'deny' } })
+  })
+
+  it('transmet mcpServers à session/new et approuve les seuls outils MCP autorisés', async () => {
+    const rpcRecus: Array<Record<string, unknown>> = []
+    const enfant = new EventEmitter() as EventEmitter & {
+      stdout: PassThrough
+      stderr: PassThrough
+      stdin: PassThrough
+      kill: ReturnType<typeof vi.fn>
+    }
+    enfant.stdout = new PassThrough()
+    enfant.stderr = new PassThrough()
+    enfant.stdin = new PassThrough()
+    enfant.kill = vi.fn(() => {
+      setImmediate(() => enfant.emit('close', 0))
+    })
+
+    let tampon = ''
+    enfant.stdin.setEncoding('utf8')
+    enfant.stdin.on('data', (morceau: string) => {
+      tampon += morceau
+      const lignes = tampon.split(/\r?\n/)
+      tampon = lignes.pop() ?? ''
+      for (const l of lignes) {
+        if (!l.trim()) continue
+        const msg = JSON.parse(l) as Record<string, unknown>
+        rpcRecus.push(msg)
+        if (msg.method === 'initialize') {
+          enfant.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }) + '\n')
+        } else if (msg.method === 'session/new') {
+          enfant.stdout.write(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: msg.id,
+              result: { sessionId: 'acp-mcp-1' }
+            }) + '\n'
+          )
+        } else if (msg.method === 'session/prompt') {
+          const options = [
+            { optionId: 'allow', kind: 'allow_once' },
+            { optionId: 'deny', kind: 'reject_once' }
+          ]
+          enfant.stdout.write(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: 'perm-mcp',
+              method: 'session/request_permission',
+              params: { toolCall: { name: 'mcp_autowin_get_state' }, options }
+            }) + '\n'
+          )
+          enfant.stdout.write(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: 'perm-shell',
+              method: 'session/request_permission',
+              params: { toolCall: { name: 'run_command' }, options }
+            }) + '\n'
+          )
+          enfant.stdout.write(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: msg.id,
+              result: { stopReason: 'end_turn' }
+            }) + '\n'
+          )
+        }
+      }
+    })
+
+    const mcpServers = [
+      {
+        type: 'http' as const,
+        name: 'autowin',
+        url: 'http://127.0.0.1:9999/mcp',
+        headers: [{ name: 'X-Autowin-Token', value: 'tok-test' }]
+      }
+    ]
+    const code = await executerRelaisAcp(
+      {
+        bin: 'agy.exe',
+        cwd: 'D:\\AutoWinOS',
+        outille: false,
+        prompt: 'etat',
+        mcpServers,
+        outilsMcpAutorises: ['mcp__autowin__get_state']
+      },
+      {
+        spawnFn: vi.fn(() => enfant) as unknown as typeof import('node:child_process').spawn,
+        ecrireLigne: () => undefined
+      }
+    )
+
+    expect(code).toBe(0)
+    const sessionNew = rpcRecus.find((m) => m.method === 'session/new')
+    expect((sessionNew?.params as Record<string, unknown>)?.mcpServers).toEqual(mcpServers)
+    expect(rpcRecus.find((m) => m.id === 'perm-mcp')?.result).toEqual({
+      outcome: { outcome: 'selected', optionId: 'allow' }
+    })
+    expect(rpcRecus.find((m) => m.id === 'perm-shell')?.result).toEqual({
+      outcome: { outcome: 'selected', optionId: 'deny' }
     })
   })
 })

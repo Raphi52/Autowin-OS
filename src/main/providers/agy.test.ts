@@ -10,6 +10,7 @@ import {
   enregistrerTransportsAgy,
   lireLigneAgy,
   modelesAgy,
+  optionsMcpAgy,
   resolveAgyBin
 } from './agy'
 import { planProviderLogin } from './provider-login'
@@ -727,4 +728,86 @@ describe('agy', () => {
       rmSync(racine, { recursive: true, force: true })
     }
   }, 15_000)
+
+  it('transmet skillNodeTools au relais ACP par stdin, jamais en argv, et respecte sansServeursUtilisateur', async () => {
+    const outils = {
+      mcpConfig: JSON.stringify({
+        mcpServers: {
+          autowin: {
+            type: 'http',
+            url: 'http://127.0.0.1:4321/mcp',
+            headers: { 'X-Autowin-Token': 'jeton-secret-agy' }
+          }
+        }
+      }),
+      allowedTools: ['mcp__autowin__get_state']
+    }
+    const blender = {
+      id: 'blender',
+      nom: 'Blender',
+      commande: 'uvx',
+      args: ['blender-mcp'],
+      env: {},
+      actif: true
+    }
+
+    const avecUtilisateur = optionsMcpAgy(outils, [blender])
+    expect(avecUtilisateur.mcpServers).toHaveLength(2)
+    expect(avecUtilisateur.outilsMcpAutorises).toEqual([
+      'mcp__autowin__get_state',
+      'mcp__blender__*'
+    ])
+
+    const sansUtilisateur = optionsMcpAgy({ ...outils, sansServeursUtilisateur: true }, [blender])
+    expect(sansUtilisateur.mcpServers).toEqual([
+      {
+        type: 'http',
+        name: 'autowin',
+        url: 'http://127.0.0.1:4321/mcp',
+        headers: [{ name: 'X-Autowin-Token', value: 'jeton-secret-agy' }]
+      }
+    ])
+    expect(sansUtilisateur.outilsMcpAutorises).toEqual(['mcp__autowin__get_state'])
+
+    const recu: Array<{ args: string[]; stdin?: string }> = []
+    const fauxSurvivable: typeof import('../runs/survivable-spawn').spawnSurvivable = (entree) => {
+      recu.push({ args: entree.args, stdin: entree.stdin })
+      const child = new EventEmitter() as unknown as import('node:child_process').ChildProcess
+      return {
+        child,
+        pid: 9876,
+        spawnToken: entree.runId ?? 'tok-mcp',
+        journalPath: 'C:\\tmp\\agy-mcp.stdout.jsonl',
+        survivable: true,
+        release: () => undefined,
+        tail: async (onLine) => {
+          onLine(
+            '{"event":"result","result":{"conversation_id":"acp-mcp","status":"SUCCESS","response":"OK"}}'
+          )
+          child.emit('close', 0)
+          return { offset: 0, stopped: false }
+        }
+      }
+    }
+
+    const a = new AgyAdapter({
+      bin: () => 'C:\\agy\\agy.exe',
+      acpRelais: () => 'C:\\app\\out\\main\\agy-acp-relais.js',
+      nodeBin: () => 'C:\\app\\node.exe',
+      serveursMcp: () => [blender],
+      spawnSurvivableFn: fauxSurvivable
+    })
+    const g = a.send([{ role: 'user', content: 'etat' }], {
+      conversationId: 'conv-mcp',
+      skillNodeTools: outils
+    })
+    while (!(await g.next()).done) {
+      /* vide */
+    }
+    expect(recu).toHaveLength(1)
+    expect(recu[0].args.join(' ')).not.toContain('jeton-secret-agy')
+    const entree = JSON.parse(recu[0].stdin!)
+    expect(entree.mcpServers).toEqual(avecUtilisateur.mcpServers)
+    expect(entree.outilsMcpAutorises).toEqual(avecUtilisateur.outilsMcpAutorises)
+  })
 })

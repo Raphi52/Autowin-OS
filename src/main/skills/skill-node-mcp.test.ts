@@ -721,6 +721,8 @@ describe('corrections de l’audit', () => {
     expect(porteLesOutilsNatifs('claude')).toBe(true)
     // `codex exec` les reçoit par `-c mcp_servers.*` (`optionsMcpCodex`, prouvé en vrai le 2026-10-31).
     expect(porteLesOutilsNatifs('codex')).toBe(true)
+    // `agy` les reçoit par son relais ACP (`session/new` `mcpServers`, `optionsMcpAgy`).
+    expect(porteLesOutilsNatifs('agy')).toBe(true)
     // Mesure du 2026-08-20 : gemini et kimi spawnaient sans drapeau MCP.
     for (const muet of ['gemini', 'kimi', 'inconnu']) {
       expect(porteLesOutilsNatifs(muet), `${muet} ne transporte pas les outils`).toBe(false)

@@ -55,12 +55,13 @@ import { sharedBrainRoot } from '../brain/brain-paths'
  *
  * `codex` passe par `codex exec` et traduit l'option en `-c mcp_servers.*` (`optionsMcpCodex`) ;
  * ajoute le 2026-10-31. Son appel HTTP direct, lui, ne la porte pas : il ne reste que
- * pour un jeton Autowin deja present. `gemini` et `kimi` spawnaient un CLI sans drapeau MCP. Ouvrir
- * un serveur pour eux reviendrait a annoncer
+ * pour un jeton Autowin deja present. `agy` passe par son relais ACP (`agy acp --stdio`) et
+ * transmet `mcpServers` dans `session/new` (`optionsMcpAgy`). `gemini` et `kimi` spawnaient un CLI
+ * sans drapeau MCP. Ouvrir un serveur pour eux reviendrait a annoncer
  * « outils natifs servis » sur un appel qui ne les recevra jamais — exactement le mensonge de trace
  * que ce chantier a corrige pour `describePrompt`.
  */
-export const PROVIDERS_OUTILS_NATIFS: readonly string[] = ['claude', 'codex']
+export const PROVIDERS_OUTILS_NATIFS: readonly string[] = ['claude', 'codex', 'agy']
 
 /** Vrai si ce provider transporte les outils d'un noeud skill sur son canal natif. */
 export function porteLesOutilsNatifs(provider: string): boolean {

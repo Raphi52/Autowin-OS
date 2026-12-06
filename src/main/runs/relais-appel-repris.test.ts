@@ -279,6 +279,16 @@ describe('relayerAppelRepris — le fil voit le CLI repris', () => {
             step_index: 2,
             state: 'ACTIVE',
             step_type: 'tool',
+            tool_name: 'mcp_autowin_get_state',
+            tool_info: { name: 'mcp_autowin_get_state' }
+          }
+        },
+        {
+          event: 'step_update',
+          step_update: {
+            step_index: 3,
+            state: 'ACTIVE',
+            step_type: 'tool',
             tool_name: 'run_command',
             tool_info: { name: 'run_command', parameters: { CommandLine: 'npm run typecheck' } }
           }

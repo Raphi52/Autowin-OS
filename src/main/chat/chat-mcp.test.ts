@@ -550,6 +550,32 @@ describe('chat — commandes servies aussi comme outils directs du modele', () =
     expect(t.statuts()).toContain('mcp__autre__outil')
   })
 
+  it('agy recoit les outils directs et filtre aussi son prefixe mcp_autowin_', async () => {
+    const t = pilote('agy', [
+      {
+        statuts: [
+          'mcp_autowin_get_state',
+          'mcp_autowin_get_state terminé - 1 s',
+          'read_file : a.ts'
+        ],
+        pendant: async (o) => {
+          await appeler(o, 'get_state', {})
+        },
+        texte: 'Voici.'
+      }
+    ])
+    await t.jouer()
+    expect(t.vus[0]!.skillNodeTools).toBeDefined()
+    expect(t.statuts().some((s) => /outils directs indisponibles/i.test(s))).toBe(false)
+    expect(t.statuts().some((s) => s.includes('mcp_autowin_'))).toBe(false)
+    expect(t.statuts()).toContain('read_file : a.ts')
+    expect(
+      t.evenements.filter(
+        (e) => e.kind === 'command' && (e as { name?: string }).name === 'get_state'
+      )
+    ).toHaveLength(1)
+  })
+
   it('retour au texte : un modele sans canal natif ne recoit rien, le <cmd> reste seul', async () => {
     const t = pilote('gemini', [
       { texte: 'je regarde <cmd>{"name":"get_state","args":{}}</cmd>' },
@@ -558,7 +584,9 @@ describe('chat — commandes servies aussi comme outils directs du modele', () =
     await t.jouer()
     expect(t.vus[0]!.skillNodeTools).toBeUndefined()
     expect(t.appelsBus('get_state')).toBe(1)
-    expect(t.statuts().some((s) => s.includes('retour au texte') && s.includes('gemini'))).toBe(true)
+    expect(t.statuts().some((s) => s.includes('retour au texte') && s.includes('gemini'))).toBe(
+      true
+    )
   })
 
   it('retour au texte : un serveur qui ne demarre pas ne casse pas le tour', async () => {

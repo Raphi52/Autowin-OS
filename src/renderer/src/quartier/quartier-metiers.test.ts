@@ -12,8 +12,10 @@ describe('metierDeLOutil', () => {
 
   it('reconnaît les outils directs de l’app, avec ou sans leur préfixe', () => {
     expect(metierDeLOutil('mcp__autowin__brain_query')).toBe('brain')
+    expect(metierDeLOutil('mcp_autowin_brain_query')).toBe('brain')
     expect(metierDeLOutil('brain_query')).toBe('brain')
     expect(metierDeLOutil('mcp__autowin__verify')).toBe('tester')
+    expect(metierDeLOutil('mcp_autowin_verify')).toBe('tester')
     expect(metierDeLOutil('mcp__autowin__ecrire_a_un_fil')).toBe('messages')
   })
 

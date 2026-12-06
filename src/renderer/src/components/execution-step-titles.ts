@@ -101,9 +101,9 @@ const TOOL_TITLES: Record<
   WebFetch: ['outil.WebFetch', 'outil.WebFetch.n']
 }
 
-/** `mcp__autowin__ask` → `ask` : le préfixe du serveur ne dit rien à l'utilisateur. */
+/** `mcp__autowin__ask` ou `mcp_autowin_ask` → `ask` : le préfixe du serveur ne dit rien à l'utilisateur. */
 export function bareToolName(name: string): string {
-  return name.replace(/^mcp__.+?__/, '')
+  return name.replace(/^mcp__.+?__/, '').replace(/^mcp_autowin_/, '')
 }
 
 /**

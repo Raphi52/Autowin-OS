@@ -15,6 +15,22 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
+export interface AgyAcpMcpHttp {
+  type: 'http'
+  name: string
+  url: string
+  headers: Array<{ name: string; value: string }>
+}
+
+export interface AgyAcpMcpStdio {
+  name: string
+  command: string
+  args: string[]
+  env: Array<{ name: string; value: string }>
+}
+
+export type AgyAcpMcpServer = AgyAcpMcpHttp | AgyAcpMcpStdio
+
 export interface AgyAcpEntree {
   bin: string
   cwd?: string
@@ -22,6 +38,9 @@ export interface AgyAcpEntree {
   effort?: string
   outille: boolean
   prompt: string
+  mcpServers?: AgyAcpMcpServer[]
+  /** Outils MCP autorisés sans confirmation (format `mcp__<serveur>__<outil>` ou `mcp__<serveur>__*`). */
+  outilsMcpAutorises?: string[]
 }
 
 interface OptionPermissionAcp {
@@ -53,15 +72,122 @@ export function resoudreRelaisAgyAcp(
 }
 
 /**
- * Répond à `session/request_permission` sans jamais laisser `agy acp` bloqué en attente.
- * En mode non outillé (lecture seule / sans outil), toute demande d'action est refusée.
- * En mode outillé, `--dangerously-skip-permissions` valide déjà les outils usuels ; si une règle
- * explicite demande encore confirmation, on la refuse plutôt que de contourner la politique.
+ * Traduit une configuration `--mcp-config` (objet `mcpServers` par nom) vers le tableau
+ * `mcpServers` attendu par `session/new` d'ACP (`agy acp --stdio`). Un JSON illisible ou une entrée
+ * incomplète sont ignorés afin de ne jamais casser le tour.
  */
-export function construireReponsePermissionAcp(params: Record<string, unknown> | undefined): {
+export function traduireConfigMcpPourAgyAcp(mcpConfig: string): AgyAcpMcpServer[] {
+  let brut: unknown
+  try {
+    brut = JSON.parse(mcpConfig)
+  } catch {
+    return []
+  }
+  if (!brut || typeof brut !== 'object' || Array.isArray(brut)) return []
+  const map = (brut as { mcpServers?: unknown }).mcpServers
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return []
+  const serveurs: AgyAcpMcpServer[] = []
+  for (const [name, entree] of Object.entries(map as Record<string, unknown>)) {
+    if (!name.trim() || !entree || typeof entree !== 'object' || Array.isArray(entree)) continue
+    const s = entree as Record<string, unknown>
+    if (typeof s.url === 'string' && s.url.trim()) {
+      const headersBruts =
+        s.headers && typeof s.headers === 'object' && !Array.isArray(s.headers)
+          ? (s.headers as Record<string, unknown>)
+          : {}
+      serveurs.push({
+        type: 'http',
+        name,
+        url: s.url,
+        headers: Object.entries(headersBruts)
+          .filter((paire): paire is [string, string] => typeof paire[1] === 'string')
+          .map(([hName, value]) => ({ name: hName, value }))
+      })
+    } else if (typeof s.command === 'string' && s.command.trim()) {
+      const args = Array.isArray(s.args)
+        ? s.args.filter((a): a is string => typeof a === 'string')
+        : []
+      const envBrut =
+        s.env && typeof s.env === 'object' && !Array.isArray(s.env)
+          ? (s.env as Record<string, unknown>)
+          : {}
+      serveurs.push({
+        name,
+        command: s.command,
+        args,
+        env: Object.entries(envBrut)
+          .filter((paire): paire is [string, string] => typeof paire[1] === 'string')
+          .map(([eName, value]) => ({ name: eName, value }))
+      })
+    }
+  }
+  return serveurs
+}
+
+/**
+ * Vrai si `nomOutil` (exposé par `agy` en `mcp_<serveur>_<outil>`) est couvert par la liste
+ * d'autorisations MCP (`mcp__<serveur>__<outil>` ou `mcp__<serveur>__*`).
+ */
+export function outilMcpAutoriseAcp(
+  nomOutil: string | undefined,
+  outilsAutorises: readonly string[] | undefined
+): boolean {
+  if (!nomOutil || !outilsAutorises?.length) return false
+  for (const regle of outilsAutorises) {
+    if (regle === nomOutil) return true
+    if (!regle.startsWith('mcp__')) continue
+    const sep = regle.indexOf('__', 5)
+    if (sep <= 5) continue
+    const serveur = regle.slice(5, sep)
+    const outil = regle.slice(sep + 2)
+    if (!outil) continue
+    const serveurAgy = serveur.replace(/-/g, '_')
+    if (outil === '*') {
+      if (
+        nomOutil.startsWith(`mcp_${serveur}_`) ||
+        nomOutil.startsWith(`mcp_${serveurAgy}_`) ||
+        nomOutil.startsWith(`mcp__${serveur}__`)
+      ) {
+        return true
+      }
+    } else if (
+      nomOutil === `mcp_${serveur}_${outil}` ||
+      nomOutil === `mcp_${serveurAgy}_${outil}` ||
+      nomOutil === `mcp__${serveur}__${outil}`
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * Répond à `session/request_permission` sans jamais laisser `agy acp` bloqué en attente.
+ * Un outil MCP explicitement autorisé pour cet envoi (`outilsMcpAutorises`) est validé pour que les
+ * tours sans `--dangerously-skip-permissions` (lecture seule) puissent appeler les outils directs
+ * servis par Autowin ; toute autre demande d'action reste refusée.
+ */
+export function construireReponsePermissionAcp(
+  params: Record<string, unknown> | undefined,
+  outilsMcpAutorises?: readonly string[]
+): {
   outcome: { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' }
 } {
   const options = Array.isArray(params?.options) ? (params.options as OptionPermissionAcp[]) : []
+  const toolCall =
+    params?.toolCall && typeof params.toolCall === 'object'
+      ? (params.toolCall as Record<string, unknown>)
+      : undefined
+  const nomOutil = typeof toolCall?.name === 'string' ? toolCall.name : undefined
+  if (outilMcpAutoriseAcp(nomOutil, outilsMcpAutorises)) {
+    const accord = options.find(
+      (o) =>
+        typeof o?.optionId === 'string' && (o.kind === 'allow_once' || o.kind === 'allow_always')
+    )
+    if (accord?.optionId) {
+      return { outcome: { outcome: 'selected', optionId: accord.optionId } }
+    }
+  }
   const refus = options.find(
     (o) =>
       typeof o?.optionId === 'string' && (o.kind === 'reject_once' || o.kind === 'reject_always')
@@ -553,7 +679,7 @@ export async function executerRelaisAcp(
         envoyerRpc({
           jsonrpc: '2.0',
           id: msg.id,
-          result: construireReponsePermissionAcp(params)
+          result: construireReponsePermissionAcp(params, entree.outilsMcpAutorises)
         })
         return
       }
@@ -570,7 +696,7 @@ export async function executerRelaisAcp(
           method: 'session/new',
           params: {
             cwd: entree.cwd || process.cwd(),
-            mcpServers: []
+            mcpServers: entree.mcpServers ?? []
           }
         })
         return
