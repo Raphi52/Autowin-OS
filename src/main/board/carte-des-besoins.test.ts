@@ -507,4 +507,54 @@ describe('lot 2 — qui a prompté, lu dans git', () => {
     expect(parFil.get('conv-3')?.demandeur?.nom).toBe('Personne Actuelle')
     expect(parFil.get('conv-2')?.demandeur).toBeUndefined()
   })
+
+  // Entrée qui doit faire échouer une correction trop permissive : une demande déclarée
+  // `besoin.nature = 'aucun'` alors que son tour a réellement écrit un fichier (`fichiersEcrits`
+  // non vide) ou exécuté une action de modification (`edit_file`) DOIT rester « sans preuve ».
+  it('une simple discussion classée besoin « aucun » sans modification sort de « sans preuve »', () => {
+    const discussion = conv('conv-disc', [
+      user('comment marche la cotisation ?', 1_000),
+      asst(1_100, [texte('Voici l’explication.')], { turnId: 't-disc' })
+    ])
+    const modifMalClassee = conv('conv-modif', [
+      user('juste un petit changement', 2_000),
+      asst(2_100, [texte('Fait.')], { turnId: 't-modif', fichiersEcrits: ['src/a.ts'] })
+    ])
+    const actionModif = conv('conv-act', [
+      user('édite le fichier', 3_000),
+      asst(3_100, [{ kind: 'action', name: 'edit_file', ok: true, data: {} }, texte('Fait.')], {
+        turnId: 't-act'
+      })
+    ])
+    const conversations = [discussion, modifMalClassee, actionModif]
+    const journal = new Map<string, EntreeDuJournal>([
+      [cleDuJournal('conv-disc', 'u1000'), { demandeur: null, besoin: { nature: 'aucun' } }],
+      [cleDuJournal('conv-modif', 'u2000'), { demandeur: null, besoin: { nature: 'aucun' } }],
+      [cleDuJournal('conv-act', 'u3000'), { demandeur: null, besoin: { nature: 'aucun' } }]
+    ])
+    const resultat = assemblerLaCarte({
+      conversations,
+      demandesParConversation: new Map(conversations.map((c) => [c.id, demandesDuFil(c)])),
+      runs: [],
+      journal,
+      calculeeA: 10,
+      dureeMs: 1
+    })
+    const parFil = new Map(
+      resultat.projets.flatMap((p) => p.demandes).map((d) => [d.conversationId, d])
+    )
+    expect(parFil.get('conv-disc')).toMatchObject({
+      statut: 'prouve',
+      constat: 'discussion ou suivi — aucune modification'
+    })
+    expect(parFil.get('conv-modif')).toMatchObject({
+      statut: 'sans-preuve',
+      constat: 'fini sans vérification'
+    })
+    expect(parFil.get('conv-act')).toMatchObject({
+      statut: 'sans-preuve',
+      constat: 'fini sans vérification'
+    })
+    expect(resultat.comptes).toEqual({ prouve: 1, refuse: 0, 'en-cours': 0, 'sans-preuve': 2 })
+  })
 })

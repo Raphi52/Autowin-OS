@@ -141,8 +141,8 @@ describe('`vitest related` atteste quand ses arguments couvrent la mutation', ()
  * exactement ce qui est arrive ici avant que le chargeur ne transporte `couvreSesArguments`. Ce bloc
  * part donc de `package.json`.
  */
-describe('l’oracle déclaré dans le dépôt atteste la commande réelle', () => {
-  const oracles = loadTrustedLearningOracles(join(__dirname, '..', '..', '..'))
+describe('l’oracle déclaré dans le dépôt atteste la commande réelle', async () => {
+  const oracles = await loadTrustedLearningOracles(join(__dirname, '..', '..', '..'))
 
   it('`vitest related` est déclaré, et son drapeau survit au chargement', () => {
     const related = oracles.find((oracle) => oracle.command === 'vitest related')

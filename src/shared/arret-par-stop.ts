@@ -1,4 +1,4 @@
-import { estMurDeQuota } from './reprise-quota'
+import { estMurDeQuota, modeleDeLaLimite } from './reprise-quota'
 
 /**
  * LE BOUTON STOP DU CHAT, RECONNU PARTOUT OÙ SON ARRÊT EST RELU.
@@ -100,4 +100,97 @@ export function interruptionSansDefaut(
   )
   if (causes.some((cause) => cause === undefined)) return undefined
   return causes.includes('limite-d-usage') ? 'limite-d-usage' : 'arret-voulu'
+}
+
+/**
+ * Motif réel d'un tour arrêté avant sa conclusion, afin de séparer les fermetures normales
+ * (fermeture ou redémarrage de l'app, bouton Stop), les limites de quota/usage et les vraies
+ * coupures ou erreurs du modèle.
+ */
+export type MotifArretDuTour = 'fermeture-app' | 'bouton-stop' | 'limite-quota' | 'erreur-modele'
+
+export const MOTIFS_ARRET_DU_TOUR: readonly MotifArretDuTour[] = [
+  'fermeture-app',
+  'bouton-stop',
+  'limite-quota',
+  'erreur-modele'
+]
+
+export const LIBELLE_MOTIF_ARRET: Readonly<Record<MotifArretDuTour, string>> = {
+  'fermeture-app': 'fermeture de l’app',
+  'bouton-stop': 'bouton Stop',
+  'limite-quota': 'limite de quota',
+  'erreur-modele': 'erreur du modèle'
+}
+
+/** Constat détaillé écrit sur la carte du fil et dans la fiche quand un tour est arrêté avant la fin. */
+export function constatTourArrete(motif: MotifArretDuTour): string {
+  return `tour arrêté avant la fin (${LIBELLE_MOTIF_ARRET[motif]})`
+}
+
+export interface EntreeMotifArretDuTour {
+  status?: 'streaming' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
+  error?: string
+  texte?: string
+  erreursActions?: readonly string[]
+}
+
+const QUOTA_SUPPLEMENTAIRE = /\bquota\s+(?:reached|atteint)\b|\blimite\s+d['’]usage\b/i
+const FERMETURE_APP_ERREUR =
+  /\b(?:l['’]application a été fermée|application fermée|fermeture de l['’]application|redémarrage de l['’]application|restart_app)\b|\[abort\] [^\n]*? interrompu : [^\n]*(?:fermeture|redémarrage|redemarrage|app\.quit|shutdown)/i
+const SENTINELLE_STOP_TEXTE = /^Tour arrêté \(bouton Stop\)/mu
+const SENTINELLE_FERMETURE_TEXTE =
+  /^(?:run\s+\S+\s+interrompu\s+—\s+l['’]application a été fermée|l['’]application a été fermée|application fermée ou redémarrée)/imu
+
+function estErreurQuota(texte: string): boolean {
+  return (
+    estMurDeQuota(texte) ||
+    modeleDeLaLimite(texte) !== undefined ||
+    QUOTA_SUPPLEMENTAIRE.test(texte) ||
+    interruptionSansDefaut(texte) === 'limite-d-usage'
+  )
+}
+
+function estErreurStop(texte: string): boolean {
+  return (
+    estArretParStop(texte) ||
+    interruptionSansDefaut(texte) === 'arret-voulu' ||
+    SENTINELLE_STOP_TEXTE.test(texte.trim())
+  )
+}
+
+/**
+ * Déduit le motif réel d'arrêt d'un tour interrompu, annulé ou en échec.
+ *
+ * Les signaux structurés (erreur du tour et erreurs d'actions) priment ; le texte libre du message
+ * n'est lu que sur les sentinelles exactes posées par l'app afin qu'une prose de l'agent parlant de
+ * quota ou du bouton Stop ne masque jamais une fermeture normale de l'app.
+ */
+export function motifArretDuTour(entree: EntreeMotifArretDuTour): MotifArretDuTour | undefined {
+  const erreur = entree.error?.trim()
+  const estArrete =
+    entree.status === 'cancelled' ||
+    entree.status === 'interrupted' ||
+    entree.status === 'failed' ||
+    Boolean(erreur)
+  if (!estArrete) return undefined
+
+  const signauxErreur = [
+    ...(erreur ? [erreur] : []),
+    ...(entree.erreursActions ?? []).map((s) => s.trim()).filter(Boolean)
+  ]
+  if (signauxErreur.length > 0) {
+    if (signauxErreur.some(estErreurQuota)) return 'limite-quota'
+    if (signauxErreur.some(estErreurStop)) return 'bouton-stop'
+    if (signauxErreur.some((s) => FERMETURE_APP_ERREUR.test(s))) return 'fermeture-app'
+    return 'erreur-modele'
+  }
+
+  const texte = entree.texte?.trim() ?? ''
+  if (texte && SENTINELLE_FERMETURE_TEXTE.test(texte)) return 'fermeture-app'
+  if (texte && SENTINELLE_STOP_TEXTE.test(texte)) return 'bouton-stop'
+
+  if (entree.status === 'cancelled') return 'bouton-stop'
+  if (entree.status === 'interrupted') return 'fermeture-app'
+  return 'erreur-modele'
 }

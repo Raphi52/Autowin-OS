@@ -189,7 +189,13 @@ export async function loadConv(ctx: FilCtx, c: Conv, filDeRepli?: readonly Msg[]
 export async function reconcilierTourNonClos(ctx: FilCtx, id: string): Promise<void> {
   const { activeRef, busyConversationsRef, liveMessagesRef, patchLast, setConversationBusy } = ctx
   const messages = liveMessagesRef.current.get(id) ?? []
-  const dernier = [...messages].reverse().find((message) => message.role === 'assistant')
+  let dernier: Msg | undefined
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === 'assistant') {
+      dernier = messages[i]
+      break
+    }
+  }
   /*
    * N'IMPORTE QUELLE bulle non close justifie la sonde, pas seulement la DERNIÈRE (
    * 2026-10-13). Au redémarrage, le main rattache une orchestration encore vivante et AJOUTE en bas
@@ -386,9 +392,13 @@ export async function replayTurnJournal(
 
 /** Recharge la conversation active depuis le store à jour (invalide le cache live). */
 export async function reloadActiveFromStore(ctx: FilCtx, id: string): Promise<void> {
-  const { liveMessagesRef, loadConv, setConvs } = ctx
+  const { convsRef, liveMessagesRef, loadConv, setConvs } = ctx
   liveMessagesRef.current.delete(id)
-  const fresh = (await window.api.conversations()) as Conv[]
+  const fresh = reutiliserConversationsInchangees(
+    convsRef.current,
+    (await window.api.conversations()) as Conv[]
+  )
+  convsRef.current = fresh
   setConvs(fresh)
   const updated = fresh.find((c) => c.id === id)
   if (updated) void loadConv(updated)

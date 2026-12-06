@@ -16,7 +16,12 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { CarteDesBesoins, DemandeDeLaCarte, StatutDemande } from '../../shared/carte-des-besoins'
+import type { MotifArretDuTour } from '../../shared/arret-par-stop'
+import type {
+  CarteDesBesoins,
+  DemandeDeLaCarte,
+  StatutDemande
+} from '../../shared/carte-des-besoins'
 import type { NatureDuBesoin } from '../../shared/ligne-besoin'
 import {
   DOSSIER_DES_FICHES,
@@ -42,6 +47,7 @@ export interface EcartDEtat {
   constatDeLaFiche: string
   etatDuBoard: StatutDemande
   constatDuBoard: string
+  motifArretDuBoard?: MotifArretDuTour
 }
 
 export interface DemandeSansFiche {
@@ -143,7 +149,8 @@ function comparer(entree: EntreeDeLaMesure): { bilan: BilanDesEcarts; ecarts: Ec
           etatDeLaFiche: ligne.etat,
           constatDeLaFiche: ligne.constat,
           etatDuBoard: demande.statut,
-          constatDuBoard: demande.constat
+          constatDuBoard: demande.constat,
+          ...(demande.motifArret ? { motifArretDuBoard: demande.motifArret } : {})
         })
     } else if (demande.besoin?.nature === 'aucun') questions += 1
     else

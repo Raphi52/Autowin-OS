@@ -18,10 +18,21 @@ import { detailRefusFixGate, SEUIL_FIX_GATE } from '../gates/hooks'
  */
 
 /**
- * Les outils de modification d'un agent de run (`--tools`, `claude.ts`). `NotebookEdit` n'y est pas,
- * et sa cible (`notebook_path`) n'alimente pas le compte du contrôle final.
+ * Les outils observés par le hook du signal de cause : les outils de modification (`Edit`, `Write`,
+ * `MultiEdit`) pour compter les retouches, et `Bash` pour détecter le premier échec de vérification
+ * (test, typecheck, lint ou build) avant lequel aucune retouche ne compte.
  */
-export const OUTILS_D_EDITION = 'Edit|Write|MultiEdit'
+export const OUTILS_D_EDITION = 'Edit|Write|MultiEdit|Bash'
+
+const OUTILS_DE_MUTATION = 'Edit|Write|MultiEdit'
+
+/**
+ * Commandes shell de vérification (alignées sur `evidence-vocabulary.ts`) : seul l'échec d'une de
+ * ces commandes arme le compteur de retouches en cours de travail.
+ */
+// fix-ok: accepter les espaces d'indentation en début de commande pour qu'une vérification indentée en échec arme aussi le compteur
+const COMMANDE_VERIFICATION =
+  /(?:^|[\r\n;&|])\s*(?:(?:npx|npm(?:\.cmd)?|pnpm|yarn)\s+(?:(?:run(?:-script)?\s+)?(?:test|t|typecheck|lint|build|check)\b|(?:vitest|jest|tsc|eslint|pytest)\b)|(?:vitest|jest|pytest|tsc|eslint|ctest)\b|(?:cargo|go|dotnet)\s+test\b|(?:python3?|py)(?:\.exe)?\s+(?:(?:-m\s+(?:pytest|unittest)\b)|[^\r\n;&|]*test[^\r\n;&|]*\.py\b)|(?:pwsh|powershell)(?:\.exe)?\s+[^\r\n;&|]*test[^\r\n;&|]*\.ps1\b|lune(?:\.exe)?\s+run\s+[^\r\n;&|]*(?:bancs?|tests?))/i
 
 const FICHIER_D_ETAT = 'cause-en-cours.json'
 
@@ -37,7 +48,11 @@ interface ReglageDuSignal {
   racine: string
   seuil: number
   outils: string
+  /** Expression des commandes shell de vérification qui arment le compteur en cas d'échec. */
+  commandeVerif: string
   jeton: string
+  /** Vrai si le lancement suit déjà un échec de vérification ou un refus du contrôle final. */
+  apresEchec?: boolean
 }
 
 /** Le disque vu par le hook : passé en paramètre pour que la décision reste autoportée. */
@@ -76,11 +91,39 @@ export function decisionSignalDeCause(
   detail: (compte: number, fichier: string) => string
 ): string | undefined {
   const entree = JSON.parse(brut)
-  if (!entree || !new RegExp(`^(?:${reglage.outils})$`).test(String(entree.tool_name))) return
+  if (!entree) return
+  const nomOutil = String(entree.tool_name ?? '')
   const evenement =
     entree.hook_event_name === 'PostToolUseFailure' ? 'PostToolUseFailure' : 'PostToolUse'
   if (entree.is_interrupt) return
   const outil = entree.tool_input ?? {}
+
+  // Un échec de commande de vérification (test, typecheck, lint, build) arme le compteur.
+  if (nomOutil === 'Bash') {
+    const resp = entree.tool_response
+    if (resp?.interrupted) return
+    const commande = String(outil.command ?? '')
+    if (!reglage.commandeVerif || !new RegExp(reglage.commandeVerif, 'i').test(commande)) return
+    const codeSortie =
+      typeof resp?.exitCode === 'number'
+        ? resp.exitCode
+        : typeof resp?.exit_code === 'number'
+          ? resp.exit_code
+          : undefined
+    const enEchec =
+      evenement === 'PostToolUseFailure' ||
+      (codeSortie !== undefined && codeSortie !== 0) ||
+      resp?.is_error === true
+    if (!enEchec) return
+    const etat: Record<string, unknown> = disque.existe(disque.etat)
+      ? JSON.parse(disque.lire(disque.etat))
+      : {}
+    etat.__echecVerification = true
+    disque.ecrire(disque.etat, JSON.stringify(etat))
+    return
+  }
+
+  if (!new RegExp(`^(?:${reglage.outils})$`).test(nomOutil)) return
   // Même lecture que la preuve d'une édition (`part.input?.file_path`, `claude.ts`).
   const plat = String(outil.file_path ?? '')
     .trim()
@@ -130,12 +173,18 @@ export function decisionSignalDeCause(
   ]
   const jeton = new RegExp(reglage.jeton)
 
-  const etat: Record<string, SuiviDuFichier> = disque.existe(disque.etat)
+  const etat: Record<string, unknown> = disque.existe(disque.etat)
     ? JSON.parse(disque.lire(disque.etat))
     : {}
-  const suivi: SuiviDuFichier = etat[cle] ?? { editions: 0 }
-  // Un appel d'outil = un compte, même en échec : `fichiersEditesParLeRun` ne filtre pas sur `ok`.
-  suivi.editions += 1
+  const echecObserve = Boolean(reglage.apresEchec || etat.__echecVerification)
+  const existant = etat[cle]
+  const suivi: SuiviDuFichier =
+    existant && typeof existant === 'object' && !Array.isArray(existant)
+      ? (existant as SuiviDuFichier)
+      : { editions: 0 }
+  // Les retouches ne comptent qu'après un échec de vérification : une construction normale en
+  // plusieurs étapes ne déclenche pas le signal. Après un échec, chaque appel compte (même raté).
+  if (echecObserve) suivi.editions += 1
   const jetons = new Set(Array.isArray(suivi.jetons) ? suivi.jetons : [])
   if (reussie)
     for (const ligne of ecrites) if (jeton.test(ligne) && ligne.trim()) jetons.add(ligne.trim())
@@ -159,7 +208,10 @@ export function decisionSignalDeCause(
   const session = String(entree.session_id ?? '')
   const prevenus = Array.isArray(suivi.signales) ? suivi.signales : []
   const signaler =
-    suivi.editions >= reglage.seuil && !presents.length && !prevenus.includes(session)
+    echecObserve &&
+    suivi.editions >= reglage.seuil &&
+    !presents.length &&
+    !prevenus.includes(session)
   if (signaler) suivi.signales = [...prevenus, session]
   etat[cle] = suivi
   disque.ecrire(disque.etat, JSON.stringify(etat))
@@ -184,12 +236,18 @@ export function decisionSignalDeCause(
  * @param fichierDEtat l'état du RUN, commun à tous ses agents. Absent : un fichier à côté du script,
  * donc propre à ce lancement.
  */
-export function scriptHookCauseEnCours(racine: string, fichierDEtat?: string): string {
+export function scriptHookCauseEnCours(
+  racine: string,
+  fichierDEtat?: string,
+  options?: { apresEchec?: boolean }
+): string {
   const reglage: ReglageDuSignal = {
     racine,
     seuil: SEUIL_FIX_GATE,
-    outils: OUTILS_D_EDITION,
-    jeton: JETON_DE_CAUSE.source
+    outils: OUTILS_DE_MUTATION,
+    commandeVerif: COMMANDE_VERIFICATION.source,
+    jeton: JETON_DE_CAUSE.source,
+    ...(options?.apresEchec ? { apresEchec: true } : {})
   }
   return `import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

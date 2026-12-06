@@ -85,8 +85,14 @@ export function detectBlindFixLoop(
    * codemod2.cjs ») : chaque refus rejouait build + nettoyage + juge. Le critère vient de
    * l'appelant (lecture du disque) ; ce module reste pur, et sans critère tout compte, comme avant.
    */
-  estFichierDuDepot: (chemin: string) => boolean = () => true
+  estFichierDuDepot: (chemin: string) => boolean = () => true,
+  /**
+   * Un échec de vérification (test, typecheck, lint ou refus du contrôle final) a-t-il déjà eu
+   * lieu ? `false` = construction normale en plusieurs étapes, fix-gate ne bloque pas.
+   */
+  apresEchecVerification = true
 ): HookViolation[] {
+  if (!apresEchecVerification) return []
   // fix-ok: un MEME fichier remonte tantot avec des anti-slash (chemin Windows), tantot en
   // `src/main/x.ts` (chemin git) ; comptes et jetons de cause etaient alors classes sous deux
   // cles distinctes, donc le seuil n'etait jamais atteint et un jeton n'en dedouanait qu'une.
@@ -224,6 +230,11 @@ export function runHooks(input: {
   causeTokensByFile?: Record<string, boolean>
   /** Le fichier vit-il dans un dépôt ? Absent = tout compte (voir `detectBlindFixLoop`). */
   estFichierDuDepot?: (chemin: string) => boolean
+  /**
+   * Un échec de vérification (test, typecheck, lint ou refus du contrôle final) a-t-il déjà eu
+   * lieu ? `false` = construction normale sans blocage fix-gate.
+   */
+  apresEchecVerification?: boolean
   evidenceOkCount?: number
   requireProof?: boolean
   requireVisualProof?: boolean
@@ -239,7 +250,8 @@ export function runHooks(input: {
         input.editsByFile,
         input.causeTokensByFile,
         SEUIL_FIX_GATE,
-        input.estFichierDuDepot
+        input.estFichierDuDepot,
+        input.apresEchecVerification ?? true
       )
     )
   if (input.requireProof) v.push(...requireProofBeforeGreen(input.evidenceOkCount ?? 0))

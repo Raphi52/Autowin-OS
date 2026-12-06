@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { texteFil, type ModeleDuFil } from './chat-view-outils'
 import { ChatFindBar } from './ChatFindBar'
 import { EnTeteDuFil } from './chat-view-entete'
@@ -378,6 +379,9 @@ export function SectionDuFil({
   travailNonPublie: string | null
   usagesAccueil: UsageDeSkill[]
 }): React.JSX.Element {
+  const surGesteLecteur = useCallback(() => {
+    gesteLecteurRef.current = true
+  }, [gesteLecteurRef])
   return (
     <section
       className={`lisere-dessus chat${dragActive ? ' is-file-dragging' : ''}`}
@@ -618,9 +622,7 @@ export function SectionDuFil({
         key={activeId ?? 'aucune'}
         conteneurRef={scrollRef}
         numeroDepart={messagesUtilisateurAvantDebut}
-        onGesteLecteur={() => {
-          gesteLecteurRef.current = true
-        }}
+        onGesteLecteur={surGesteLecteur}
       />
 
       {passageSelectionne && passageSelectionne.fil === activeId && (

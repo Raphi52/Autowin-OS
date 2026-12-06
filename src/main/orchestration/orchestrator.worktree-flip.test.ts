@@ -1782,7 +1782,10 @@ describe('Orchestrator — la garde « intégration vide » lit la mesure réell
  * l'utilisateur ; il reste un échec, sans cause d'attente.
  */
 describe('Orchestrator — refus de fusion par une base occupée : en attente de publication (conv-1431)', () => {
-  function orchestrateurRefuse(reason: 'base-dirty' | 'base-in-progress' | 'merge-failed') {
+  function orchestrateurRefuse(
+    reason: 'base-dirty' | 'base-in-progress' | 'merge-failed',
+    onRunSettled?: ReturnType<typeof vi.fn>
+  ) {
     const provider = new CapturingProvider()
     const close = vi.fn().mockResolvedValue(undefined)
     let runId = ''
@@ -1795,6 +1798,7 @@ describe('Orchestrator — refus de fusion par une base occupée : en attente de
       cost: new CostAggregator(),
       trust: new TrustLedger(),
       executionWorkspace: 'C:\base',
+      ...(onRunSettled ? { onRunSettled } : {}),
       worktrees: {
         begin: (id) => {
           runId = id
@@ -1820,12 +1824,13 @@ describe('Orchestrator — refus de fusion par une base occupée : en attente de
     reason: 'base-dirty' | 'base-in-progress' | 'merge-failed',
     tache: string
   ) {
-    const { orch, close } = orchestrateurRefuse(reason)
+    const onRunSettled = vi.fn()
+    const { orch, close } = orchestrateurRefuse(reason, onRunSettled)
     const lifecycle: RunLifecycleEvent[] = []
     const result = await runWithLifecycle(orch, tache, (event) => lifecycle.push(event))
     const fin = lifecycle.filter((event) => event.stage === 'closure').at(-1)
     if (fin?.stage !== 'closure') throw new Error('aucune clôture émise')
-    return { result, closure: fin.closure, close }
+    return { result, closure: fin.closure, close, onRunSettled }
   }
 
   it('commit demandé + base-dirty (conv-1431) → clôture red « en attente de publication », RUN.md interrupted', async () => {
@@ -1856,7 +1861,7 @@ describe('Orchestrator — refus de fusion par une base occupée : en attente de
   })
 
   it('JUMEAU refusé : un conflit de contenu (merge-failed) reste un échec, sans attente', async () => {
-    const { result, closure } = await cloture(
+    const { result, closure, onRunSettled } = await cloture(
       'merge-failed',
       'modifie le projet et publie un commit'
     )
@@ -1864,5 +1869,22 @@ describe('Orchestrator — refus de fusion par une base occupée : en attente de
     expect(closure.status).toBe('red')
     expect(closure.interruption).toBeUndefined()
     expect(statutDuRunMd(closure)).toBe('red')
+    expect(onRunSettled).toHaveBeenCalledTimes(1)
+  })
+
+  // Entrée qui doit faire échouer une correction fausse : un refus `merge-failed` avec commit
+  // demandé ci-dessus DOIT solder le run (`onRunSettled` appelé), tandis que `base-dirty` ou
+  // `base-in-progress` avec commit demandé garde l'état reprenable intact (`onRunSettled` non appelé).
+  it('commit demandé + base-dirty / base-in-progress : conserve l’état reprenable sans solder le run', async () => {
+    const baseDirty = await cloture('base-dirty', 'modifie le projet et publie un commit')
+    expect(baseDirty.closure.interruption).toBe('publication')
+    expect(baseDirty.onRunSettled).not.toHaveBeenCalled()
+
+    const baseInProgress = await cloture(
+      'base-in-progress',
+      'modifie le projet et publie un commit'
+    )
+    expect(baseInProgress.closure.interruption).toBe('publication')
+    expect(baseInProgress.onRunSettled).not.toHaveBeenCalled()
   })
 })

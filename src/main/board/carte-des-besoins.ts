@@ -16,12 +16,16 @@
  * relue à chaque calcul — elle s'écrit en fin de tour, souvent sans que le fil bouge ensuite. C'est
  * elle qui fait le post-it (`src/shared/taches-du-board.ts`) ; l'état, lui, reste celui du fil.
  */
-import { carteDuFil } from '../../renderer/src/components/carte-du-fil'
+import {
+  aModificationDansReponses,
+  carteDuFil,
+  CONSTAT_DISCUSSION_OU_SUIVI
+} from '../../renderer/src/components/carte-du-fil'
 import {
   hydrateStoredAssistant,
   type StoredAssistantMessage
 } from '../../renderer/src/components/chat-view-model'
-import type { Msg } from '../../renderer/src/components/chat-view-types'
+import type { AsstMsg, Msg } from '../../renderer/src/components/chat-view-types'
 import { groupeDe } from '../../renderer/src/components/conversation-groups'
 import {
   comptesVides,
@@ -158,6 +162,9 @@ export function demandesDuFil(
       ...(etape.texte ? { texte: etape.texte } : {}),
       statut: decision.statut,
       constat: borner(decision.constat, MAX_CONSTAT),
+      ...(etape.motifArret && decision.statut === etape.statut
+        ? { motifArret: etape.motifArret }
+        : {}),
       ...(etape.debut === undefined ? {} : { debut: etape.debut }),
       ...(references.length ? { references } : {}),
       ...(envoiRefuse ? { envoiRefuse } : {})
@@ -196,24 +203,59 @@ export function dossierGitDuFil(
 }
 
 /**
+ * Indique si le segment d'une demande comporte une écriture de fichier ou une action de
+ * modification. Sert de garde-fou lors de l'enrichissement par le journal : un tour classé
+ * « aucun besoin » ne quitte « sans preuve » que s'il n'a réellement rien modifié.
+ */
+function aModificationDansLeSegment(
+  messages: readonly MessageStockePourLaCarte[],
+  rang: number
+): boolean {
+  const reponses: AsstMsg[] = []
+  for (let i = rang + 1; i < messages.length; i += 1) {
+    const message = messages[i]
+    if (message?.role === 'user' && !message.orientation) break
+    if (message?.role === 'assistant') {
+      reponses.push(
+        hydrateStoredAssistant({
+          ...message,
+          content: message.content ?? ''
+        } as StoredAssistantMessage)
+      )
+    }
+  }
+  return aModificationDansReponses(reponses)
+}
+
+/**
  * Pose sur une demande QUI a prompté et ce que l'agent a déclaré. Copie, jamais mutation : les
  * demandes viennent de la mémoire du calculateur, que le journal ne doit pas figer.
+ *
+ * Une simple question ou discussion (`besoin.nature === 'aucun'`) terminée sans écriture ni action
+ * de modification sort de « sans preuve » afin de ne plus noyer les vraies modifications non vérifiées.
  */
 export function enrichirDemande(
   demande: DemandeDeLaCarte,
   entree: EntreeDuJournal | undefined,
-  identiteDeduite: IdentiteGit | null | undefined
+  identiteDeduite: IdentiteGit | null | undefined,
+  aModification = false
 ): DemandeDeLaCarte {
   const demandeur = entree?.demandeur
     ? demandeurDe(entree.demandeur, 'journal')
     : identiteDeduite
       ? demandeurDe(identiteDeduite, 'git-du-dossier')
       : undefined
-  if (!demandeur && !entree?.besoin) return demande
+  const simpleDiscussion =
+    entree?.besoin?.nature === 'aucun' &&
+    !aModification &&
+    demande.statut === 'sans-preuve' &&
+    demande.constat === 'fini sans vérification'
+  if (!demandeur && !entree?.besoin && !simpleDiscussion) return demande
   return {
     ...demande,
     ...(demandeur ? { demandeur } : {}),
-    ...(entree?.besoin ? { besoin: { ...entree.besoin } } : {})
+    ...(entree?.besoin ? { besoin: { ...entree.besoin } } : {}),
+    ...(simpleDiscussion ? { statut: 'prouve' as const, constat: CONSTAT_DISCUSSION_OU_SUIVI } : {})
   }
 }
 
@@ -300,7 +342,13 @@ export function assemblerLaCarte(entree: {
     const enrichies = demandes.map((brute) => {
       const cle = brute.messageId ? cleDuJournal(conversation.id, brute.messageId) : undefined
       const journalisee = cle ? entree.journal?.get(cle) : undefined
-      const enrichie = enrichirDemande(brute, journalisee, identiteDeduite)
+      const aModification =
+        journalisee?.besoin?.nature === 'aucun' &&
+        brute.statut === 'sans-preuve' &&
+        brute.constat === 'fini sans vérification'
+          ? aModificationDansLeSegment(conversation.messages, brute.rang)
+          : false
+      const enrichie = enrichirDemande(brute, journalisee, identiteDeduite, aModification)
       const fiche = cle ? entree.fiches?.get(cle) : undefined
       // Copie : la demande brute vit dans la mémoire du calculateur, la fiche change sans le fil.
       return fiche ? { ...enrichie, fiche } : enrichie

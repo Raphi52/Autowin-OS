@@ -113,17 +113,28 @@ export const ESSAIS_AUTOMATIQUES_MAX = 3
  * exiger le vert les condamnait par construction. Seul `red` interdit — celui-là a été jugé, et
  * négativement.
  */
+/** Verdicts qui interdisent tout repêchage automatique : jugé mauvais, interrompu, annulé ou actif. */
+const VERDICTS_NON_REPECHABLES: ReadonlySet<string> = new Set([
+  'red',
+  'cancelled',
+  'interrupted',
+  'running'
+])
+
+/** États de publication d'un travail dont l'intégration locale attend d'être reprise. */
+const PUBLICATIONS_EN_ATTENTE: ReadonlySet<string> = new Set([
+  'blocked',
+  'pending',
+  'cleanup-pending'
+])
+
 export function estRepechable(candidat: CandidatAuRepechage): boolean {
-  if (candidat.verdict === 'red') return false
+  if (candidat.verdict && VERDICTS_NON_REPECHABLES.has(candidat.verdict)) return false
+  if (!PUBLICATIONS_EN_ATTENTE.has(candidat.publication ?? '')) return false
 
   // La liste ci-dessus est la SEULE source : plus de condition recopiée qui dérive du bouton.
-  const bloqueMaisReprenable =
-    candidat.publication === 'blocked' &&
-    CAUSES_REESSAYABLES.has(candidat.attentionReason ?? '')
-
-  const repriseEpuisee =
-    ['pending', 'cleanup-pending'].includes(candidat.publication ?? '') &&
-    candidat.attentionReason === 'retry-exhausted'
+  const bloqueMaisReprenable = CAUSES_REESSAYABLES.has(candidat.attentionReason ?? '')
+  const repriseEpuisee = candidat.attentionReason === 'retry-exhausted'
 
   return bloqueMaisReprenable || repriseEpuisee
 }

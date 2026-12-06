@@ -488,6 +488,21 @@ export class Orchestrator {
     return this.deps.autoVerify ? resolveVerifyCmd(cwd) : undefined
   }
 
+  /**
+   * Précharge en asynchrone les oracles attestés du run avant tout appel à `executionOptions`, afin
+   * que la construction synchrone des options d'envoi ne bloque jamais le fil principal sur disque.
+   */
+  async prechargerOraclesDuRun(
+    cwd: string,
+    runId: string
+  ): Promise<readonly TrustedLearningOracle[]> {
+    const existants = runId ? this.learningOraclesByRun.get(runId) : undefined
+    if (existants) return existants
+    const charges = await loadTrustedLearningOracles(cwd)
+    this.learningOraclesByRun.set(runId, charges)
+    return charges
+  }
+
   executionOptions(
     cwd: string,
     sandbox: NonNullable<SendOptions['execution']>['sandbox'],
@@ -506,11 +521,7 @@ export class Orchestrator {
       fanOut
     })
     const causalWatchPaths = this.causalWatchPathsFor(cwd, runId)
-    let learningOracles = this.learningOraclesByRun.get(runId)
-    if (!learningOracles) {
-      learningOracles = loadTrustedLearningOracles(cwd)
-      this.learningOraclesByRun.set(runId, learningOracles)
-    }
+    const learningOracles = this.learningOraclesByRun.get(runId) ?? []
     const providerTimeoutMs = this.deps.currentExecutionQuote?.()?.limits.maxDurationMs
     const filDuRun = this.costContextByRun.get(runId)?.conversationId
     return {
@@ -589,17 +600,26 @@ export class Orchestrator {
   }
 
   /** Corps déplacé dans ./orchestrator-parcours-glouton.ts. */
-  runGreedyPipeline(...args: Parameters<typeof runGreedyPipeline>): ReturnType<typeof runGreedyPipeline> {
+  async runGreedyPipeline(
+    ...args: Parameters<typeof runGreedyPipeline>
+  ): ReturnType<typeof runGreedyPipeline> {
+    await this.prechargerOraclesDuRun(args[2], args[3])
     return runGreedyPipeline.apply(this, args)
   }
 
   /** Corps déplacé dans ./orchestrator-parcours-glouton.ts. */
-  greedyJudgeAndGate(...args: Parameters<typeof greedyJudgeAndGate>): ReturnType<typeof greedyJudgeAndGate> {
+  async greedyJudgeAndGate(
+    ...args: Parameters<typeof greedyJudgeAndGate>
+  ): ReturnType<typeof greedyJudgeAndGate> {
+    await this.prechargerOraclesDuRun(args[3], args[4])
     return greedyJudgeAndGate.apply(this, args)
   }
 
   /** Corps déplacé dans ./orchestrator-parcours-glouton.ts. */
-  runGreedyBuildPhase(...args: Parameters<typeof runGreedyBuildPhase>): ReturnType<typeof runGreedyBuildPhase> {
+  async runGreedyBuildPhase(
+    ...args: Parameters<typeof runGreedyBuildPhase>
+  ): ReturnType<typeof runGreedyBuildPhase> {
+    await this.prechargerOraclesDuRun(args[2], args[3])
     return runGreedyBuildPhase.apply(this, args)
   }
 
@@ -666,7 +686,8 @@ export class Orchestrator {
   }
 
   /** Corps déplacé dans ./orchestrator-parcours-sequentiel.ts. */
-  runInner(...args: Parameters<typeof runInner>): ReturnType<typeof runInner> {
+  async runInner(...args: Parameters<typeof runInner>): ReturnType<typeof runInner> {
+    await this.prechargerOraclesDuRun(args[1], args[8] ?? '')
     return runInner.apply(this, args)
   }
 }

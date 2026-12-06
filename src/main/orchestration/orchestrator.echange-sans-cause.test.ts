@@ -89,6 +89,15 @@ class ProviderEchange implements ProviderAdapter {
       systemInjected: true,
       sessionId: `sess-build-${this.builds}`,
       executionEvidence: [
+        {
+          type: 'command_execution',
+          kind: 'verification',
+          status: 'failed',
+          ok: false,
+          command: 'npx vitest run',
+          exitCode: 1,
+          summary: 'test exit=1'
+        },
         edit(),
         edit(),
         edit(),

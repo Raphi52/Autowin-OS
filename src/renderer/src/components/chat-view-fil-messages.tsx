@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import {
   doitIgnorerDefilementDeBascule,
   isChatNearBottom,
@@ -13,6 +13,8 @@ import { AnimationAccueilChat } from './AnimationAccueilChat'
 import { presenceDepuisRunsVivants } from './run-presence'
 import { DirectiveReceiptRow } from './ChatMessageRow'
 import { VueMesuree } from './VueMesuree'
+import { useTenirRefAJour } from './tenir-ref-a-jour'
+import { useTextesChatFil } from '../textes-ecrans/chat-fil'
 import { PointerMomentVideo, type MomentPointe } from './video-pointage-context'
 import { RunsEnDirect } from './runs-en-direct'
 import { EnvoyerDepuisLaPage, RemplirSaisieDuFil } from './saisie-du-fil'
@@ -25,38 +27,7 @@ import {
 import type { Conv, DirectiveReceipt, Msg } from './chat-view-types'
 import type { UsageDeSkill } from './chat-home-suggestions'
 
-// Extrait de ChatView.tsx tel quel, sans changement de comportement.
-/** Le fil des messages défilant, avec l’accueil quand le fil est vide et les reçus des consignes. */
-export function FilDesMessages({
-  activeDirectiveReceipts,
-  activeId,
-  activeRef,
-  annulerEnvoi,
-  basculeConvRef,
-  brouillonPresent,
-  busy,
-  busyConversations,
-  convLoad,
-  dernierScrollTopRef,
-  descenteEnVolRef,
-  filRendu,
-  followTailRef,
-  gesteLecteurRef,
-  isActive,
-  liveRuns,
-  loadConv,
-  messages,
-  phrasesAccueil,
-  pointerMomentVideo,
-  remplirSaisie,
-  envoyerDepuisLaPage,
-  repriseEnCours,
-  scrollRef,
-  setHasNewActivity,
-  setScrolledAwayFromTail,
-  surRelachementDansLeFil,
-  usagesAccueil
-}: {
+export type ProprietesFilDesMessages = {
   activeDirectiveReceipts: DirectiveReceipt[]
   activeId: string | null
   activeRef: React.RefObject<string | null>
@@ -90,7 +61,159 @@ export function FilDesMessages({
   setScrolledAwayFromTail: React.Dispatch<React.SetStateAction<boolean>>
   surRelachementDansLeFil: () => void
   usagesAccueil: UsageDeSkill[]
-}): React.JSX.Element {
+}
+
+const RUNS_EN_DIRECT_VIDE: Readonly<Record<string, ScopedLiveRun<OrchStep>>> = {}
+
+function accueilVisible(p: ProprietesFilDesMessages): boolean {
+  return p.convLoad.status === 'idle' && p.messages.length === 0 && (!p.busy || p.activeId === null)
+}
+
+function memesRecusAvantFil(
+  avant: readonly DirectiveReceipt[],
+  apres: readonly DirectiveReceipt[]
+): boolean {
+  if (avant === apres) return true
+  let i = 0
+  let j = 0
+  for (;;) {
+    while (i < avant.length && avant[i].afterMessageIndex >= 0) i += 1
+    while (j < apres.length && apres[j].afterMessageIndex >= 0) j += 1
+    if (i === avant.length && j === apres.length) return true
+    if (i === avant.length || j === apres.length) return false
+    if (avant[i] !== apres[j]) return false
+    i += 1
+    j += 1
+  }
+}
+
+/**
+ * Le fil ne se redessine que si une donnée qu'il affiche change : son propre `filRendu`, son
+ * propre `liveRuns[activeId]`, ses reçus avant fil ou son chargement. Les événements d'une AUTRE
+ * conversation (`liveRuns[autre]`, `busyConversations`), `brouillonPresent` (hors accueil) et les
+ * fonctions recréées par ChatView ne redessinent plus `VueMesuree id="chat-fil"`.
+ */
+type ProprietesFilMemorise = ProprietesFilDesMessages & {
+  dernieres: React.RefObject<ProprietesFilDesMessages>
+  pointerStable: (moment: MomentPointe) => void
+  remplirStable: (texte: string) => void
+  annulerStable: (receipt: DirectiveReceipt) => void
+  envoyerStable: ((texte: string, etatDeLaPage?: string) => void) | null
+}
+
+function memesDonneesDuFil(avant: ProprietesFilMemorise, apres: ProprietesFilMemorise): boolean {
+  if (
+    avant.activeId !== apres.activeId ||
+    avant.filRendu !== apres.filRendu ||
+    avant.messages !== apres.messages ||
+    avant.repriseEnCours !== apres.repriseEnCours ||
+    avant.convLoad.status !== apres.convLoad.status ||
+    avant.convLoad.error !== apres.convLoad.error ||
+    avant.convLoad.target?.id !== apres.convLoad.target?.id ||
+    Boolean(avant.envoyerDepuisLaPage) !== Boolean(apres.envoyerDepuisLaPage) ||
+    avant.activeRef !== apres.activeRef ||
+    avant.basculeConvRef !== apres.basculeConvRef ||
+    avant.dernierScrollTopRef !== apres.dernierScrollTopRef ||
+    avant.descenteEnVolRef !== apres.descenteEnVolRef ||
+    avant.followTailRef !== apres.followTailRef ||
+    avant.gesteLecteurRef !== apres.gesteLecteurRef ||
+    avant.scrollRef !== apres.scrollRef ||
+    !memesRecusAvantFil(avant.activeDirectiveReceipts, apres.activeDirectiveReceipts)
+  ) {
+    return false
+  }
+  const runAvant = avant.activeId ? avant.liveRuns[avant.activeId] : undefined
+  const runApres = apres.activeId ? apres.liveRuns[apres.activeId] : undefined
+  if (runAvant !== runApres) return false
+
+  const avantAccueil = accueilVisible(avant)
+  const apresAccueil = accueilVisible(apres)
+  if (avantAccueil !== apresAccueil) return false
+  if (apresAccueil) {
+    if (
+      avant.brouillonPresent !== apres.brouillonPresent ||
+      avant.isActive !== apres.isActive ||
+      avant.phrasesAccueil !== apres.phrasesAccueil ||
+      avant.usagesAccueil !== apres.usagesAccueil
+    ) {
+      return false
+    }
+    const actifsAvant =
+      avant.busyConversations.size + presenceDepuisRunsVivants(avant.liveRuns).runsActifs
+    const actifsApres =
+      apres.busyConversations.size + presenceDepuisRunsVivants(apres.liveRuns).runsActifs
+    if (actifsAvant !== actifsApres) return false
+  }
+  return true
+}
+
+/** Le fil des messages défilant, avec l’accueil quand le fil est vide et les reçus des consignes. */
+export function FilDesMessages(props: ProprietesFilDesMessages): React.JSX.Element {
+  const dernieres = useRef(props)
+  useTenirRefAJour(dernieres, props)
+  const pointerStable = useCallback(
+    (moment: MomentPointe) => dernieres.current.pointerMomentVideo(moment),
+    []
+  )
+  const remplirStable = useCallback((texte: string) => dernieres.current.remplirSaisie(texte), [])
+  const annulerStable = useCallback(
+    (receipt: DirectiveReceipt) => dernieres.current.annulerEnvoi(receipt),
+    []
+  )
+  const envoyerActif = Boolean(props.envoyerDepuisLaPage)
+  const envoyerStable = useMemo(
+    () =>
+      envoyerActif
+        ? (texte: string, etatDeLaPage?: string): void => {
+            dernieres.current.envoyerDepuisLaPage?.(texte, etatDeLaPage)
+          }
+        : null,
+    [envoyerActif]
+  )
+  return (
+    <FilDesMessagesMemorise
+      {...props}
+      dernieres={dernieres}
+      pointerStable={pointerStable}
+      remplirStable={remplirStable}
+      annulerStable={annulerStable}
+      envoyerStable={envoyerStable}
+    />
+  )
+}
+
+const FilDesMessagesMemorise = memo(FilDesMessagesRendu, memesDonneesDuFil)
+
+function FilDesMessagesRendu({
+  activeDirectiveReceipts,
+  activeId,
+  activeRef,
+  basculeConvRef,
+  brouillonPresent,
+  busy,
+  busyConversations,
+  convLoad,
+  dernierScrollTopRef,
+  descenteEnVolRef,
+  filRendu,
+  followTailRef,
+  gesteLecteurRef,
+  isActive,
+  liveRuns,
+  messages,
+  phrasesAccueil,
+  repriseEnCours,
+  scrollRef,
+  usagesAccueil,
+  dernieres,
+  pointerStable,
+  remplirStable,
+  annulerStable,
+  envoyerStable
+}: ProprietesFilMemorise): React.JSX.Element {
+  // Les libellés passent par `texteFil`, lu au rendu : le hook redessine le fil au changement de
+  // langue, que le `memo` ne verrait pas.
+  useTextesChatFil()
   // Les pages React du fil, vues par chacune (retour sans IA, page de suite, mémoire du fil). La
   // liste ne change d'identité que si une page close apparaît : écrire une réponse ne redessine pas
   // les pages au-dessus.
@@ -102,11 +225,18 @@ export function FilDesMessages({
   if (pagesDuFil.fil !== activeId || !memesPages(pagesDuFil.pages, pagesCalculees)) {
     setPagesDuFil({ fil: activeId, pages: pagesCalculees })
   }
+  // Seul le run du fil OUVERT est exposé au contexte `RunsEnDirect` (lu par `JugesPanel` sous
+  // `RunsEnDirect[conversationId]`) : l'activité d'un autre fil ne déclenche aucun re-rendu ici.
+  const runDuFil = activeId ? liveRuns[activeId] : undefined
+  const runsDuFil = useMemo(
+    () => (activeId && runDuFil ? { [activeId]: runDuFil } : RUNS_EN_DIRECT_VIDE),
+    [activeId, runDuFil]
+  )
   return (
     <div
       className={`chat-scroll scroll-y chat-scroll--ascenseur${repriseEnCours ? ' chat-scroll--reprise' : ''}`}
       ref={scrollRef}
-      onMouseUp={surRelachementDansLeFil}
+      onMouseUp={() => dernieres.current.surRelachementDansLeFil()}
       role="log"
       aria-live="polite"
       aria-relevant="additions text"
@@ -171,8 +301,8 @@ export function FilDesMessages({
             : nearBottom
         dernierScrollTopRef.current = conteneur.scrollTop
         followTailRef.current = suit
-        setScrolledAwayFromTail(!suit)
-        if (suit) setHasNewActivity(false)
+        dernieres.current.setScrolledAwayFromTail(!suit)
+        if (suit) dernieres.current.setHasNewActivity(false)
       }}
     >
       {/* Chargement du fil : squelette pendant l'attente, bandeau ACTIONNABLE en cas d'échec.
@@ -194,7 +324,7 @@ export function FilDesMessages({
             <button
               type="button"
               className="conv-load-retry"
-              onClick={() => void loadConv(convLoad.target as Conv)}
+              onClick={() => void dernieres.current.loadConv(convLoad.target as Conv)}
             >
               {texteFil('fil.reessayer')}
             </button>
@@ -213,7 +343,7 @@ export function FilDesMessages({
           agentsAuTravail={busyConversations.size + presenceDepuisRunsVivants(liveRuns).runsActifs}
           saisieRemplie={brouillonPresent}
           actif={isActive}
-          onChoisir={remplirSaisie}
+          onChoisir={remplirStable}
         />
       )}
 
@@ -223,17 +353,17 @@ export function FilDesMessages({
           <DirectiveReceiptRow
             key={`directive-receipt-${receipt.id}`}
             receipt={receipt}
-            onAnnuler={annulerEnvoi}
+            onAnnuler={annulerStable}
           />
         ))}
 
       <VueMesuree id="chat-fil" bloc cle={activeId}>
-        <PointerMomentVideo.Provider value={pointerMomentVideo}>
+        <PointerMomentVideo.Provider value={pointerStable}>
           {/* Les runs en cours, pour le bloc des juges qui se remplit en direct. */}
-          <RunsEnDirect.Provider value={liveRuns}>
+          <RunsEnDirect.Provider value={runsDuFil}>
             {/* Boutons de choix des pages interactives : ils remplissent CETTE saisie. */}
-            <RemplirSaisieDuFil.Provider value={remplirSaisie}>
-              <EnvoyerDepuisLaPage.Provider value={envoyerDepuisLaPage}>
+            <RemplirSaisieDuFil.Provider value={remplirStable}>
+              <EnvoyerDepuisLaPage.Provider value={envoyerStable}>
                 <PagesReactDuFil.Provider value={pagesDuFil}>{filRendu}</PagesReactDuFil.Provider>
               </EnvoyerDepuisLaPage.Provider>
             </RemplirSaisieDuFil.Provider>

@@ -418,4 +418,87 @@ describe('demandesDuFil — l’état suit le travail réel', () => {
     )
     expect(demande.statut).toBe('prouve')
   })
+
+  // Entrées qui doivent faire échouer une correction fausse :
+  // 1) une orchestration `merge-failed` avec « Commit demande sans identite Git publiee verifiable »
+  //    NE DOIT PAS être prise pour une attente de publication, même si le fil a un commit ensuite ;
+  // 2) un run `cleanup-pending` dont le SHA d'agent est égal à la base n'a rien publié (`false`).
+  it('attente de publication + garde « commit demandé » : passe prouvé dès que le travail arrive sur main', () => {
+    const attenteAvecCommit = {
+      kind: 'action',
+      name: 'orchestrate',
+      ok: true,
+      data: {
+        gateBlocked: true,
+        gateReasons: [
+          'intégration locale non terminée',
+          'blocage d’intégration: base-dirty — fichiers en cause: AGENTS.md',
+          'Commit demande sans identite Git publiee verifiable'
+        ]
+      }
+    }
+    const [arrive] = demandesDuFil(
+      conversation('conv-1659', [reponse(2, TOUR_ARRIVE, [attenteAvecCommit])]),
+      arriveeConnue
+    )
+    expect(arrive).toMatchObject({ statut: 'prouve', constat: 'arrivé sur main' })
+
+    const [parLeFil] = demandesDuFil(
+      conversation('conv-1672', [reponse(2, TOUR_SANS_TRACE, [attenteAvecCommit])]),
+      sansTraceDeRun(() => true)
+    )
+    expect(parLeFil.statut).toBe('prouve')
+    expect(parLeFil.constat).toContain('lien par le fil')
+
+    const [inconnu] = demandesDuFil(
+      conversation('conv-1672', [reponse(2, TOUR_SANS_TRACE, [attenteAvecCommit])]),
+      sansTraceDeRun(() => undefined)
+    )
+    expect(inconnu).toMatchObject({
+      statut: 'sans-preuve',
+      constat: 'en attente de publication — arrivée sur main inconnue'
+    })
+  })
+
+  it('DISCRIMINANT : conflit `merge-failed` + garde « commit demandé » reste refusé même si un commit du fil arrive', () => {
+    const conflitAvecCommit = {
+      kind: 'action',
+      name: 'orchestrate',
+      ok: true,
+      data: {
+        gateBlocked: true,
+        gateReasons: [
+          'intégration locale non terminée',
+          'blocage d’intégration: merge-failed — conflit sur src/a.ts',
+          'Commit demande sans identite Git publiee verifiable'
+        ]
+      }
+    }
+    const [demande] = demandesDuFil(
+      conversation('conv-1672', [reponse(2, TOUR_SANS_TRACE, [conflitAvecCommit])]),
+      sansTraceDeRun(() => true)
+    )
+    expect(demande.statut).toBe('refuse')
+  })
+
+  it('un run en `cleanup-pending` avec SHA d’agent différent de la base est déjà arrivé sur main', () => {
+    const arrivee = arriveesDepuisLesRuns([
+      {
+        conversationId: 'conv-2101',
+        turnId: 'tour-cleanup',
+        publication: 'cleanup-pending',
+        publicationAgentSha: '88f4f23c9',
+        baseSha: '61ed317fc'
+      },
+      {
+        conversationId: 'conv-2101',
+        turnId: 'tour-vide',
+        publication: 'cleanup-pending',
+        publicationAgentSha: '61ed317fc',
+        baseSha: '61ed317fc'
+      }
+    ])
+    expect(arrivee('conv-2101', 'tour-cleanup')).toBe(true)
+    expect(arrivee('conv-2101', 'tour-vide')).toBe(false)
+  })
 })

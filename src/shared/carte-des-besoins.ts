@@ -14,6 +14,8 @@
  * Types seuls : partagés par le calcul (processus principal), le pont et la vue.
  */
 
+import type { MotifArretDuTour } from './arret-par-stop'
+
 /** Les états d'une DEMANDE réelle — l'étape « à venir » de la carte du fil n'en est pas une. */
 export type StatutDemande = 'prouve' | 'refuse' | 'en-cours' | 'sans-preuve'
 
@@ -43,8 +45,10 @@ export interface DemandeDeLaCarte {
    */
   texte?: string
   statut: StatutDemande
-  /** Le constat qui justifie l'état : « npm test → exit 0 », « tour arrêté avant la fin »… */
+  /** Le constat qui justifie l'état : « npm test → exit 0 », « tour arrêté avant la fin (bouton Stop) »… */
   constat: string
+  /** Motif réel d'arrêt quand le tour s'est interrompu ou a échoué avant la fin. */
+  motifArret?: MotifArretDuTour
   /**
    * Le refus d'un envoi posé dans le tour de cette demande : la phrase du fil (`echec-publication.ts`),
    * raison et geste compris. Absent = aucun refus dans ce tour.

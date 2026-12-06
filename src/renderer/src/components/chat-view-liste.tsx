@@ -11,7 +11,7 @@ import {
   rangerSousLeurChef,
   LigneConversation
 } from './chat-view-outils'
-import type { Conv } from './chat-view-types'
+import type { Conv, DirectiveReceipt, Msg } from './chat-view-types'
 import { estCheminDeDossier, canonicalProjectPath } from '../../../shared/project-path'
 import { lireDossiersRetires } from './dossiers-du-chat'
 import { fusionnerDossiersImportes } from './chat-dossiers-import'
@@ -131,6 +131,220 @@ export type ListeDesConversationsCtx = {
   showRuns: boolean
   surviole: string | null
   toggleConvSelection: (id: string) => void
+}
+
+/**
+ * Cache incrémental des lignes du fil, indexé par l'objet `Msg` (collecté automatiquement dès que le
+ * message disparaît). Pendant le streaming, `patchLast` ne remplace que la dernière bulle : les
+ * N-1 messages clos gardent leur identité et réutilisent `askReponse`, `retryPrompt` et leur
+ * élément React `<Fragment>` en O(1), supprimant le re-balayage O(n²) à chaque delta.
+ */
+interface CallbacksLigneFil {
+  pickSuggestion: ListeDesConversationsCtx['pickSuggestion']
+  planSelection: ListeDesConversationsCtx['planSelection']
+  answerAsk: ListeDesConversationsCtx['answerAsk']
+  onInspectTurn: ListeDesConversationsCtx['onInspectTurn']
+  handleFork: ListeDesConversationsCtx['handleFork']
+  handleModifier: ListeDesConversationsCtx['handleModifier']
+  handleRevenir: ListeDesConversationsCtx['handleRevenir']
+  setOpenImage: ListeDesConversationsCtx['setOpenImage']
+  revealLiveAction: ListeDesConversationsCtx['revealLiveAction']
+  refineResumeDraft: ListeDesConversationsCtx['refineResumeDraft']
+  ouvrirLogin: ListeDesConversationsCtx['ouvrirLogin']
+  annulerEnvoi: ListeDesConversationsCtx['annulerEnvoi']
+}
+
+interface CacheAskMessage {
+  utilisateurs: readonly Msg[]
+  debut: number
+  reponse: string | undefined
+}
+
+interface CacheLigneMessage {
+  index: number
+  activeId: string | null
+  askReponse: string | undefined
+  retryPrompt: string | undefined
+  tourEnCours: boolean | undefined
+  finDuRaisonnement: number | undefined
+  autoLancerCandidats: boolean
+  receipts: DirectiveReceipt[] | undefined
+  callbacks: CallbacksLigneFil
+  element: React.JSX.Element
+}
+
+const CACHE_PROMPT_PRECEDENT = new WeakMap<Msg, string | undefined>()
+const CACHE_ASK_PAR_MESSAGE = new WeakMap<Msg, CacheAskMessage>()
+const CACHE_LIGNE_PAR_MESSAGE = new WeakMap<Msg, CacheLigneMessage>()
+// Dernière suite canonique de messages utilisateur par fil : tant qu'aucun message utilisateur n'a
+// été ajouté, retiré ou remplacé (cas de 100 % des deltas de streaming), la référence reste la même.
+const DERNIERS_UTILISATEURS_PAR_FIL = new Map<string, readonly Msg[]>()
+
+function utilisateursCanoniquesDuFil(cleFil: string, messages: readonly Msg[]): readonly Msg[] {
+  const courants: Msg[] = []
+  for (let i = 0; i < messages.length; i += 1) {
+    if (messages[i].role === 'user') courants.push(messages[i])
+  }
+  const precedents = DERNIERS_UTILISATEURS_PAR_FIL.get(cleFil)
+  if (
+    precedents &&
+    precedents.length === courants.length &&
+    precedents.every((message, rang) => message === courants[rang])
+  ) {
+    return precedents
+  }
+  if (DERNIERS_UTILISATEURS_PAR_FIL.size >= 64 && !DERNIERS_UTILISATEURS_PAR_FIL.has(cleFil)) {
+    const plusAncien = DERNIERS_UTILISATEURS_PAR_FIL.keys().next().value
+    if (plusAncien !== undefined) DERNIERS_UTILISATEURS_PAR_FIL.delete(plusAncien)
+  }
+  DERNIERS_UTILISATEURS_PAR_FIL.set(cleFil, courants)
+  return courants
+}
+
+function construireFilRendu(params: {
+  activeId: string | null
+  messages: Msg[]
+  debutFil: number
+  busy: boolean
+  doitAutoLancerCandidats: ListeDesConversationsCtx['doitAutoLancerCandidats']
+  activeDirectiveReceiptsByMessage: ListeDesConversationsCtx['activeDirectiveReceiptsByMessage']
+  callbacks: CallbacksLigneFil
+}): React.JSX.Element[] {
+  const {
+    activeId,
+    messages,
+    debutFil,
+    busy,
+    doitAutoLancerCandidats,
+    activeDirectiveReceiptsByMessage,
+    callbacks
+  } = params
+  const utilisateurs = utilisateursCanoniquesDuFil(activeId ?? '', messages)
+  let dernierUtilisateur: Msg | undefined
+  let rangUtilisateurSuivant = 0
+  for (let i = 0; i < debutFil && i < messages.length; i += 1) {
+    if (messages[i].role === 'user') {
+      dernierUtilisateur = messages[i]
+      rangUtilisateurSuivant += 1
+    }
+  }
+  const elements: React.JSX.Element[] = []
+  for (let index = debutFil; index < messages.length; index += 1) {
+    const message = messages[index]
+    const estUtilisateur = message.role === 'user'
+    const estAssistant = message.role === 'assistant'
+    if (estUtilisateur) {
+      dernierUtilisateur = message
+      rangUtilisateurSuivant += 1
+    }
+    let askReponse: string | undefined
+    if (estAssistant) {
+      const enCacheAsk = CACHE_ASK_PAR_MESSAGE.get(message)
+      if (
+        enCacheAsk &&
+        enCacheAsk.utilisateurs === utilisateurs &&
+        enCacheAsk.debut === rangUtilisateurSuivant
+      ) {
+        askReponse = enCacheAsk.reponse
+      } else {
+        askReponse = askReponseDuFil(messages, index)
+        CACHE_ASK_PAR_MESSAGE.set(message, {
+          utilisateurs,
+          debut: rangUtilisateurSuivant,
+          reponse: askReponse
+        })
+      }
+    }
+    let retryPrompt: string | undefined
+    if (estAssistant && dernierUtilisateur) {
+      if (CACHE_PROMPT_PRECEDENT.has(dernierUtilisateur)) {
+        retryPrompt = CACHE_PROMPT_PRECEDENT.get(dernierUtilisateur)
+      } else {
+        retryPrompt = lastUserPromptBefore(messages, index)
+        CACHE_PROMPT_PRECEDENT.set(dernierUtilisateur, retryPrompt)
+      }
+    }
+    const tourEnCours = estUtilisateur ? tourDuMessageEnCours(messages, index, busy) : undefined
+    const finDuRaisonnement = finDuRaisonnementRelaye(messages, index)
+    const autoLancerCandidats =
+      estAssistant &&
+      doitAutoLancerCandidats(
+        // La cle porte la conversation : `role:index` seul se RECOUVRE d'un fil a l'autre.
+        `${activeId ?? ''}#${messageKey(message, index)}`,
+        index === messages.length - 1,
+        message.done === true
+      )
+    const receipts = activeDirectiveReceiptsByMessage.get(index)
+    const enCacheLigne = CACHE_LIGNE_PAR_MESSAGE.get(message)
+    if (
+      enCacheLigne &&
+      enCacheLigne.index === index &&
+      enCacheLigne.activeId === activeId &&
+      enCacheLigne.askReponse === askReponse &&
+      enCacheLigne.retryPrompt === retryPrompt &&
+      enCacheLigne.tourEnCours === tourEnCours &&
+      enCacheLigne.finDuRaisonnement === finDuRaisonnement &&
+      enCacheLigne.autoLancerCandidats === autoLancerCandidats &&
+      enCacheLigne.receipts === receipts &&
+      enCacheLigne.callbacks === callbacks
+    ) {
+      elements.push(enCacheLigne.element)
+      continue
+    }
+    const element = (
+      <Fragment key={messageKey(message, index)}>
+        <ChatMessageRow
+          onPickSuggestion={callbacks.pickSuggestion}
+          onPlanSelection={callbacks.planSelection}
+          autoLancerCandidats={autoLancerCandidats}
+          onAnswerAsk={callbacks.answerAsk}
+          /* VERROU DURABLE : seule une VRAIE reponse (le texte que le bloc envoie) ferme la
+             question. Derive du fil, donc vrai apres un remontage comme apres un redemarrage.
+             Se fermer sur n'importe quel message posterieur avalait le clic. Le TEXTE
+             de la reponse dit aussi au bloc quelle ligne encadrer. */
+          askReponse={askReponse}
+          message={message}
+          tourEnCours={tourEnCours}
+          finDuRaisonnement={finDuRaisonnement}
+          conversationId={activeId}
+          onInspectTurn={callbacks.onInspectTurn}
+          onFork={callbacks.handleFork}
+          onModifier={callbacks.handleModifier}
+          onRevenir={callbacks.handleRevenir}
+          onOpenImage={callbacks.setOpenImage}
+          onOpenLiveAction={callbacks.revealLiveAction}
+          retryPrompt={retryPrompt}
+          onResend={callbacks.pickSuggestion}
+          onRefineResume={callbacks.refineResumeDraft}
+          onLogin={callbacks.ouvrirLogin}
+          directiveReceipts={estAssistant ? receipts : undefined}
+          onAnnulerEnvoi={callbacks.annulerEnvoi}
+        />
+        {estUtilisateur &&
+          (receipts ?? []).map((receipt) => (
+            <DirectiveReceiptRow
+              key={`directive-receipt-${receipt.id}`}
+              receipt={receipt}
+              onAnnuler={callbacks.annulerEnvoi}
+            />
+          ))}
+      </Fragment>
+    )
+    CACHE_LIGNE_PAR_MESSAGE.set(message, {
+      index,
+      activeId,
+      askReponse,
+      retryPrompt,
+      tourEnCours,
+      finDuRaisonnement,
+      autoLancerCandidats,
+      receipts,
+      callbacks,
+      element
+    })
+    elements.push(element)
+  }
+  return elements
 }
 
 /**
@@ -682,7 +896,10 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     langue
   ])
 
-  const openRunsCount = runs.filter((r) => r.summary.status === 'open').length
+  const openRunsCount = useMemo(
+    () => runs.filter((r) => r.summary.status === 'open').length,
+    [runs]
+  )
   /**
    * Fils de sous-agents RELUS depuis la trace persistée — la même source que le graphe. Sans eux, le
    * panneau affichait « Aucune orchestration » dès que la vue se remontait, alors que son propre
@@ -742,17 +959,21 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     }
   }, [liveRuns])
 
-  const visibleLiveRuns = mergeLiveAndPersisted<OrchStep>(
-    visibleScopedRuns<OrchStep>(liveRuns, activeId ?? undefined, 'conv'),
-    persistedRuns.filter((run) => run.convId === activeId)
+  const visibleLiveRuns = useMemo(
+    () =>
+      mergeLiveAndPersisted<OrchStep>(
+        visibleScopedRuns<OrchStep>(liveRuns, activeId ?? undefined, 'conv'),
+        persistedRuns.filter((run) => run.convId === activeId)
+      ),
+    [liveRuns, activeId, persistedRuns]
   )
 
   /**
-   * FIL RENDU, MÉMOÏSÉ. Mesuré : chaque caractère tapé dans le composer re-rendait la
-   * liste ENTIÈRE, et `askReponseDuFil`/`lastUserPromptBefore` balaient le fil pour CHAQUE
-   * message → O(n²) balayages par touche (400 pour 5 caractères sur 80 messages, mesuré par
-   * `ChatView.frappe-cout.test.tsx`). D'où le gel à la frappe sur une conversation longue.
-   * `input` n'est VOLONTAIREMENT pas une dépendance : le composer ne touche pas au fil.
+   * FIL RENDU, MÉMOÏSÉ INCRÉMENTALEMENT. Mesuré : chaque caractère tapé dans le composer re-rendait
+   * la liste ENTIÈRE, et chaque delta de flux re-balayait les N messages clos via `askReponseDuFil`
+   * et `lastUserPromptBefore` (O(n²)) en recréant tous les éléments `<Fragment>`. Le cache par
+   * message réutilise en O(1) chaque ligne inchangée. `input` n'est VOLONTAIREMENT pas une
+   * dépendance : le composer ne touche pas au fil.
    */
   // Un long fil s'ouvre par sa fin puis se complète par tranches (fil-progressif.ts, cause des
   // gels `vue-chat`) ; les index restent ceux du fil ENTIER, clés et balayages compris.
@@ -763,84 +984,55 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     () => messages.slice(0, debutFil).filter((message) => message.role === 'user').length,
     [messages, debutFil]
   )
-  const filRendu = useMemo(
-    () =>
-      messages.slice(debutFil).map((message, rang) => {
-        const index = debutFil + rang
-        return (
-          <Fragment key={messageKey(message, index)}>
-            <ChatMessageRow
-              onPickSuggestion={pickSuggestion}
-              onPlanSelection={planSelection}
-              autoLancerCandidats={
-                message.role === 'assistant' &&
-                doitAutoLancerCandidats(
-                  // La cle porte la conversation : `role:index` seul se RECOUVRE d'un fil a l'autre.
-                  `${activeId ?? ''}#${messageKey(message, index)}`,
-                  index === messages.length - 1,
-                  message.done === true
-                )
-              }
-              onAnswerAsk={answerAsk}
-              /* VERROU DURABLE : seule une VRAIE reponse (le texte que le bloc envoie) ferme la
-             question. Derive du fil, donc vrai apres un remontage comme apres un redemarrage.
-             Se fermer sur n'importe quel message posterieur avalait le clic. Le TEXTE
-             de la reponse dit aussi au bloc quelle ligne encadrer. */
-              askReponse={
-                message.role === 'assistant' ? askReponseDuFil(messages, index) : undefined
-              }
-              message={message}
-              tourEnCours={
-                message.role === 'user' ? tourDuMessageEnCours(messages, index, busy) : undefined
-              }
-              finDuRaisonnement={finDuRaisonnementRelaye(messages, index)}
-              conversationId={activeId}
-              onInspectTurn={onInspectTurn}
-              onFork={handleFork}
-              onModifier={handleModifier}
-              onRevenir={handleRevenir}
-              onOpenImage={setOpenImage}
-              onOpenLiveAction={revealLiveAction}
-              retryPrompt={
-                message.role === 'assistant' ? lastUserPromptBefore(messages, index) : undefined
-              }
-              onResend={pickSuggestion}
-              onRefineResume={refineResumeDraft}
-              onLogin={ouvrirLogin}
-              directiveReceipts={
-                message.role === 'assistant'
-                  ? activeDirectiveReceiptsByMessage.get(index)
-                  : undefined
-              }
-              onAnnulerEnvoi={annulerEnvoi}
-            />
-            {message.role === 'user' &&
-              (activeDirectiveReceiptsByMessage.get(index) ?? []).map((receipt) => (
-                <DirectiveReceiptRow
-                  key={`directive-receipt-${receipt.id}`}
-                  receipt={receipt}
-                  onAnnuler={annulerEnvoi}
-                />
-              ))}
-          </Fragment>
-        )
-      }),
-    [
-      debutFil,
-      messages,
-      busy,
-      doitAutoLancerCandidats,
-      activeId,
-      activeDirectiveReceiptsByMessage,
+  const callbacksLigne = useMemo<CallbacksLigneFil>(
+    () => ({
       pickSuggestion,
       planSelection,
       answerAsk,
       onInspectTurn,
       handleFork,
       handleModifier,
+      handleRevenir,
+      setOpenImage,
       revealLiveAction,
       refineResumeDraft,
-      ouvrirLogin
+      ouvrirLogin,
+      annulerEnvoi
+    }),
+    [
+      pickSuggestion,
+      planSelection,
+      answerAsk,
+      onInspectTurn,
+      handleFork,
+      handleModifier,
+      handleRevenir,
+      setOpenImage,
+      revealLiveAction,
+      refineResumeDraft,
+      ouvrirLogin,
+      annulerEnvoi
+    ]
+  )
+  const filRendu = useMemo(
+    () =>
+      construireFilRendu({
+        activeId,
+        messages,
+        debutFil,
+        busy,
+        doitAutoLancerCandidats,
+        activeDirectiveReceiptsByMessage,
+        callbacks: callbacksLigne
+      }),
+    [
+      activeId,
+      messages,
+      debutFil,
+      busy,
+      doitAutoLancerCandidats,
+      activeDirectiveReceiptsByMessage,
+      callbacksLigne
     ]
   )
 

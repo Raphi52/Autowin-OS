@@ -15,10 +15,7 @@ import { depotPrincipalSurDisque } from '../git/depot-git'
 import { memeCheminSurDisque } from '../fichiers/meme-chemin'
 import type { StatutDemande } from '../../shared/carte-des-besoins'
 import { interruptionSansDefaut } from '../../shared/arret-par-stop'
-import {
-  attendSeulementSaPublication,
-  type OrchestrationOutcome
-} from '../../shared/orchestration-outcome'
+import { attendPublicationMalgreGardeCommit } from '../../renderer/src/components/carte-du-fil'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
 
 /**
@@ -41,13 +38,20 @@ export interface RunPourArrivee {
   baseSha?: string
 }
 
+/** États de publication qui attestent que le commit de l'agent est déjà intégré sur la base. */
+const PUBLICATIONS_ARRIVEES: ReadonlySet<string> = new Set([
+  'complete',
+  'published',
+  'cleanup-pending'
+])
+
 /** Une lecture par tour : si un tour a plusieurs runs, l'un publié suffit à dire que son travail est arrivé. */
 export function arriveesDepuisLesRuns(runs: readonly RunPourArrivee[]): ArriveeDuTour {
   const parTour = new Map<string, boolean>()
   for (const run of runs) {
     const cle = `${run.conversationId}|${run.turnId}`
     const arrive =
-      run.publication === 'complete' &&
+      PUBLICATIONS_ARRIVEES.has(run.publication ?? '') &&
       typeof run.publicationAgentSha === 'string' &&
       run.publicationAgentSha !== run.baseSha
     parTour.set(cle, (parTour.get(cle) ?? false) || arrive)
@@ -265,7 +269,7 @@ function estCoupee(action: ActionDuFil): boolean {
 function estEnAttenteDePublication(action: ActionDuFil): boolean {
   if (action.name !== 'orchestrate' || typeof action.data !== 'object' || action.data === null)
     return false
-  return attendSeulementSaPublication(action.data as OrchestrationOutcome)
+  return attendPublicationMalgreGardeCommit(action.data)
 }
 
 /**
