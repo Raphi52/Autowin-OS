@@ -138,4 +138,29 @@ describe('ouvrirLaBrancheDuLot / retirerLaBrancheDuLot', () => {
       fait: 'absente'
     })
   })
+
+  it('les lots d’une vague ouvrent leur copie l’un après l’autre dans le même dépôt', async () => {
+    let enCours = 0
+    let auPlus = 0
+    const lent: GitRunner = async (args) => {
+      enCours += 1
+      auPlus = Math.max(auPlus, enCours)
+      await new Promise((r) => setTimeout(r, 5))
+      enCours -= 1
+      if (args[0] === 'rev-parse') throw new Error('branche absente')
+      return ''
+    }
+    const ouvertures = [1, 2, 3].map((n) =>
+      ouvrirLaBrancheDuLot({
+        depot: 'D:/depot-fictif',
+        dossier: `D:/depot-fictif-lots/${n}`,
+        branche: `Feature/L${n}`,
+        base: 'origin/dev',
+        runGit: lent,
+        existe: () => false
+      })
+    )
+    expect((await Promise.all(ouvertures)).every((r) => r.ok)).toBe(true)
+    expect(auPlus).toBe(1)
+  })
 })

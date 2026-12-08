@@ -10,6 +10,24 @@ import type { GitRunner } from '../runs/run-autoclose'
 export type OuvertureDeBranche =
   { ok: true; dossier: string; deja: boolean } | { ok: false; erreur: string }
 
+/**
+ * Un geste git à la fois par dépôt : les lots d'une vague s'ouvrent ensemble, et deux `git fetch` ou
+ * `git worktree add` simultanés dans le même dépôt se disputent ses verrous (`index.lock`, références).
+ */
+const files = new Map<string, Promise<unknown>>()
+function enFile<T>(depot: string, geste: () => Promise<T>): Promise<T> {
+  const cle = depot
+    .replace(/[\\/]+$/u, '')
+    .replace(/\\/gu, '/')
+    .toLowerCase()
+  const suite = (files.get(cle) ?? Promise.resolve()).then(geste, geste)
+  files.set(
+    cle,
+    suite.catch(() => undefined)
+  )
+  return suite
+}
+
 const message = (e: unknown): string => {
   const brut = e as { stderr?: unknown; message?: unknown }
   const texte = typeof brut?.stderr === 'string' && brut.stderr.trim() ? brut.stderr : brut?.message
@@ -25,14 +43,20 @@ const message = (e: unknown): string => {
  * branche qui existe déjà est reprise telle quelle : sa base ne compte plus. Une base `origin/…` est
  * d'abord rafraîchie : partir d'une référence périmée ferait refaire au lot un travail déjà fusionné.
  */
-export async function ouvrirLaBrancheDuLot(e: {
+export function ouvrirLaBrancheDuLot(e: EntreeOuverture): Promise<OuvertureDeBranche> {
+  return enFile(e.depot, () => ouvrirSansFile(e))
+}
+
+interface EntreeOuverture {
   depot: string
   dossier: string
   branche: string
   base: string
   runGit: GitRunner
   existe?: (chemin: string) => boolean
-}): Promise<OuvertureDeBranche> {
+}
+
+async function ouvrirSansFile(e: EntreeOuverture): Promise<OuvertureDeBranche> {
   const existe = e.existe ?? existsSync
   if (existe(e.dossier)) {
     const tete = await e
@@ -78,18 +102,20 @@ export type RetraitDeBranche =
  * Retire la copie d'un lot validé. Sans `--force` : git refuse une copie qui porte des fichiers
  * modifiés ou non suivis, et elle reste alors là où elle est. La branche, elle, reste dans le dépôt.
  */
-export async function retirerLaBrancheDuLot(e: {
+export function retirerLaBrancheDuLot(e: {
   depot: string
   dossier: string
   runGit: GitRunner
   existe?: (chemin: string) => boolean
 }): Promise<RetraitDeBranche> {
-  const existe = e.existe ?? existsSync
-  if (!existe(e.dossier)) return { ok: true, fait: 'absente' }
-  try {
-    await e.runGit(['worktree', 'remove', e.dossier], e.depot)
-    return { ok: true, fait: 'retiree' }
-  } catch (erreur) {
-    return { ok: false, raison: message(erreur) }
-  }
+  return enFile(e.depot, async () => {
+    const existe = e.existe ?? existsSync
+    if (!existe(e.dossier)) return { ok: true, fait: 'absente' } as const
+    try {
+      await e.runGit(['worktree', 'remove', e.dossier], e.depot)
+      return { ok: true, fait: 'retiree' } as const
+    } catch (erreur) {
+      return { ok: false, raison: message(erreur) } as const
+    }
+  })
 }
