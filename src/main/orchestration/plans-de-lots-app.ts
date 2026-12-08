@@ -83,6 +83,19 @@ export interface DepsPlans {
   /** Crée un fil enfant dans le dossier du chef ; rend son identifiant. Lève en cas d'échec. */
   creerFil: (chef: string, titre: string) => string
   /**
+   * Lots à branche (`shared/branche-de-lot.ts`) : le dossier de leur copie, son ouverture (qui y range
+   * le fil du lot) et son retrait à la validation. Absents : un lot à branche échoue à son lancement.
+   */
+  dossierDeBranche?: (plan: PlanDeLots, lot: LotDuPlan) => string
+  ouvrirBranche?: (
+    plan: PlanDeLots,
+    lot: LotDuPlan,
+    fil: string,
+    dossier: string
+  ) => Promise<{ ok: true } | { ok: false; erreur: string }>
+  /** Rend la phrase dite au chef (copie retirée, ou gardée et pourquoi). */
+  retirerBranche?: (plan: PlanDeLots, lot: LotDuPlan, dossier: string) => Promise<string>
+  /**
    * Lance un tour dans le fil ; rend la main au démarrage du tour (`lancerDansConversation`).
    * `modele` : celui du lot ; absent, le tour suit le modèle du fil.
    */
@@ -701,6 +714,7 @@ export class CoordinateurDesPlans {
       const r = validerLot(vu.plan, rang, args.preuve, this.#maintenant(), args.ecart)
       if (!r.ok) throw new Error(`plan_de_lots : ${r.erreur}`)
       this.#poser(r.plan)
+      const retrait = await this.#retirerLesBranches(r.plan, [rang])
       await this.#lancerLesSuivants(r.plan.id)
       const apres = this.#plan(r.plan.id) ?? r.plan
       const ecart = apres.lots.find((l) => l.rang === rang)?.sousLeBut
@@ -711,6 +725,7 @@ export class CoordinateurDesPlans {
           (ecart
             ? `lot ${rang} validé SOUS LE BUT : « fait », compté à part dans l’avancement que voit l’utilisateur (« ${ecart} ») ; dis-le-lui dans ce tour. `
             : `lot ${rang} validé : « fait » dans le tableau, sans tour compté. `) +
+          retrait +
           `Les lots qui l’attendaient peuvent partir. ${bilanDuPlan(apres).texte}`
       }
     }
@@ -745,6 +760,7 @@ export class CoordinateurDesPlans {
       const r = clorePlan(vu.plan, args.preuve, this.#maintenant(), args.ecart)
       if (!r.ok) throw new Error(`plan_de_lots : ${r.erreur}`)
       this.#poser(r.plan)
+      const retrait = await this.#retirerLesBranches(r.plan, r.clos)
       const ecart = r.plan.lots.find((l) => r.clos.includes(l.rang))?.sousLeBut
       const pluriel = r.clos.length > 1
       return {
@@ -755,6 +771,7 @@ export class CoordinateurDesPlans {
           (ecart
             ? `plan clos SOUS LE BUT (${r.clos.length} lot${pluriel ? 's' : ''} passé${pluriel ? 's' : ''} « fait » : ${r.clos.join(', ')}) : compté à part dans l’avancement que voit l’utilisateur (« ${ecart} ») ; dis-le-lui dans ce tour. `
             : `plan clos (${r.clos.length} lot${pluriel ? 's' : ''} passé${pluriel ? 's' : ''} « fait » : ${r.clos.join(', ')}) : « terminé » dans le tableau, sans tour compté et sans lancer de lot supplémentaire. `) +
+          retrait +
           bilanDuPlan(r.plan).texte
       }
     }
@@ -1176,11 +1193,61 @@ export class CoordinateurDesPlans {
       }
       const lance = this.#poser(marquerLance(plan, rang, fil, this.#maintenant()))
       const lotLance = lance.lots.find((l) => l.rang === rang) ?? lot
+      const dossierDeBranche = lotLance.branche
+        ? this.#deps.dossierDeBranche?.(lance, lotLance)
+        : undefined
       lancements.push(
-        this.#lancerUnLot(planId, rang, fil, promptDuLot(lance, lotLance), lotLance.modele)
+        this.#lancerUnLot(
+          planId,
+          rang,
+          fil,
+          promptDuLot(lance, lotLance, dossierDeBranche),
+          lotLance.modele,
+          dossierDeBranche
+        )
       )
     }
     await Promise.all(lancements)
+  }
+
+  /** La copie d'un lot à branche, ouverte avant son tour ; un lot sans branche passe sans rien. */
+  async #ouvrirLaBranche(
+    planId: string,
+    rang: number,
+    fil: string,
+    dossier: string | undefined
+  ): Promise<{ ok: true } | { ok: false; erreur: string }> {
+    const plan = this.#plan(planId)
+    const lot = plan?.lots.find((l) => l.rang === rang)
+    if (!plan || !lot?.branche) return { ok: true }
+    if (!dossier || !this.#deps.ouvrirBranche)
+      return { ok: false, erreur: 'lot à branche : l’ouverture de sa copie n’est pas câblée ici.' }
+    try {
+      const r = await this.#deps.ouvrirBranche(plan, lot, fil, dossier)
+      return r.ok
+        ? r
+        : { ok: false, erreur: `copie de la branche ${lot.branche} non ouverte : ${r.erreur}` }
+    } catch (e) {
+      return {
+        ok: false,
+        erreur: `copie de la branche ${lot.branche} non ouverte : ${(e as Error)?.message ?? e}`
+      }
+    }
+  }
+
+  /** Retire les copies des lots à branche reçus ; rend ce qui est à dire au chef (vide sans branche). */
+  async #retirerLesBranches(plan: PlanDeLots, rangs: readonly number[]): Promise<string> {
+    const phrases: string[] = []
+    for (const lot of plan.lots) {
+      if (!rangs.includes(lot.rang) || !lot.branche) continue
+      const dossier = this.#deps.dossierDeBranche?.(plan, lot)
+      if (!dossier || !this.#deps.retirerBranche) continue
+      const phrase = await this.#deps
+        .retirerBranche(plan, lot, dossier)
+        .catch((e: unknown) => `copie du lot ${lot.rang} gardée : ${(e as Error)?.message ?? e}`)
+      if (phrase.trim()) phrases.push(phrase.trim())
+    }
+    return phrases.length ? `${phrases.join(' ')} ` : ''
   }
 
   async #lancerUnLot(
@@ -1188,8 +1255,14 @@ export class CoordinateurDesPlans {
     rang: number,
     fil: string,
     prompt: string,
-    modele?: string
+    modele?: string,
+    dossierDeBranche?: string
   ): Promise<void> {
+    const ouverture = await this.#ouvrirLaBranche(planId, rang, fil, dossierDeBranche)
+    if (!ouverture.ok) {
+      await this.surFinDeTour(fil, { ok: false, erreur: ouverture.erreur, nonDemarre: true })
+      return
+    }
     let r: { ok: boolean; turnId?: string; error?: string }
     try {
       r = modele

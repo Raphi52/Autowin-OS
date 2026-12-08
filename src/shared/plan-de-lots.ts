@@ -1,5 +1,6 @@
 import { retirerLignePromptSuivant } from './prompt-suivant'
 import { estMurDeQuota } from './reprise-quota'
+import { consigneDeLaBrancheDuLot, lireBrancheDuLot } from './branche-de-lot'
 
 /**
  * SUPER CONVERSATION — LE PLAN DE LOTS D'UN FIL CHEF (2026-10-26).
@@ -161,6 +162,12 @@ export interface LotDuPlan {
    * un lot simple part sur un modèle léger. Absent : le modèle du fil, comme avant.
    */
   modele?: string
+  /**
+   * La branche que le lot crée depuis `base`, dans SA copie ouverte par l'app (`shared/branche-de-lot.ts`).
+   * Absente : le lot travaille dans le dossier du chef, comme avant ce champ.
+   */
+  branche?: string
+  base?: string
   etat: EtatDuLot
   /** Le fil enfant ouvert pour ce lot (gardé à la relance). */
   fil?: string
@@ -243,6 +250,8 @@ export interface LotLu {
   critere: string
   apres: number[]
   modele?: string
+  branche?: string
+  base?: string
 }
 
 export interface PlanLu {
@@ -436,8 +445,10 @@ export function lirePlanDeLots(brut: unknown): LecturePlan {
       )
     plafondTours = t
   }
+  // Même règle que `lotsAPartir` : un lot à branche écrit dans SA copie, il ne fait attendre personne.
   for (let i = 0; i < n; i++)
     for (let j = i + 1; j < n; j++) {
+      if (lots[i].branche || lots[j].branche) continue
       const communs = lots[i].fichiers.filter((f) =>
         lots[j].fichiers.some((g) => normaliserChemin(g) === normaliserChemin(f))
       )
@@ -569,7 +580,18 @@ function lireLots(
       typeof l.titre === 'string'
         ? l.titre.trim().slice(0, TITRE_MAX)
         : (demande.split('\n')[0] ?? '').slice(0, 60)
-    lots.push({ titre, demande, fichiers, critere, apres, ...(modele ? { modele } : {}) })
+    const brancheLue = lireBrancheDuLot(l, rang)
+    if (!brancheLue.ok) return brancheLue
+    const { branche, base } = brancheLue
+    lots.push({
+      titre,
+      demande,
+      fichiers,
+      critere,
+      apres,
+      ...(modele ? { modele } : {}),
+      ...(branche && base ? { branche, base } : {})
+    })
   }
   return { ok: true, lots }
 }
@@ -583,6 +605,7 @@ export function empreintePlan(plan: PlanLu): string {
     if (l.apres.length || l.modele || l.critere) base.push(l.apres)
     if (l.modele || l.critere) base.push(l.modele ?? '')
     if (l.critere) base.push(l.critere)
+    if (l.branche) base.push(l.branche, l.base ?? '')
     return base
   })
   // Le parallélisme par défaut garde la clé d'avant le 2026-11-20 (défaut 3, aujourd'hui PARALLELE_MAX) :
@@ -778,8 +801,11 @@ export function ajouterLots(
   const avertissements: string[] = []
   const vivants = plan.lots.filter((l) => l.etat === 'a-faire' || l.etat === 'en-cours')
   lus.lots.forEach((l, i) => {
-    const commun = vivants.find((v) =>
-      v.fichiers.some((f) => l.fichiers.some((g) => normaliserChemin(g) === normaliserChemin(f)))
+    if (l.branche) return
+    const commun = vivants.find(
+      (v) =>
+        !v.branche &&
+        v.fichiers.some((f) => l.fichiers.some((g) => normaliserChemin(g) === normaliserChemin(f)))
     )
     if (commun)
       avertissements.push(
@@ -904,8 +930,11 @@ export function lotsAPartir(plan: PlanDeLots, filOccupe?: (fil: string) => boole
     if (lot.etat !== 'a-faire') continue
     if (prerequisRestants(lot, etats).length) continue
     if (lot.fil && filOccupe?.(lot.fil)) continue
-    if (conflitDeFichiers(lot, pris)) continue
-    for (const f of lot.fichiers) pris.set(normaliserChemin(f), { rang: lot.rang, chemin: f })
+    // Un lot à branche écrit dans SA copie : ses fichiers ne croisent pas ceux du dossier du chef.
+    if (!lot.branche) {
+      if (conflitDeFichiers(lot, pris)) continue
+      for (const f of lot.fichiers) pris.set(normaliserChemin(f), { rang: lot.rang, chemin: f })
+    }
     partants.push(lot.rang)
     places--
     budget--
@@ -920,7 +949,7 @@ type FichiersPris = Map<string, { rang: number; chemin: string }>
 function fichiersPris(lots: readonly LotDuPlan[]): FichiersPris {
   const pris: FichiersPris = new Map()
   for (const l of lots) {
-    if (l.fichiersLiberes !== undefined) continue
+    if (l.fichiersLiberes !== undefined || l.branche) continue
     for (const f of l.fichiers) pris.set(normaliserChemin(f), { rang: l.rang, chemin: f })
   }
   return pris
@@ -2026,10 +2055,21 @@ function fratrie(plan: PlanDeLots, lot: LotDuPlan): string[] {
  */
 export const ENTETE_CONTEXTE_COMMUN = 'Contexte commun du plan (le même pour tous les lots) :'
 
-export function promptDuLot(plan: PlanDeLots, lot: LotDuPlan): string {
-  const fichiers = lot.fichiers.length
-    ? `Fichiers prévus pour ce lot : ${lot.fichiers.join(', ')}. N’en touche pas d’autres sans nécessité : d’autres fils travaillent en même temps dans ce dossier.`
-    : 'Aucun fichier annoncé pour ce lot : d’autres fils travaillent en même temps dans ce dossier.'
+export function promptDuLot(
+  plan: PlanDeLots,
+  lot: LotDuPlan,
+  /** Le dossier de la copie d'un lot à branche (`DepsPlans.dossierDeBranche`). */
+  dossierDeBranche?: string
+): string {
+  const fichiers =
+    lot.branche && lot.base && dossierDeBranche
+      ? consigneDeLaBrancheDuLot(
+          { branche: lot.branche, base: lot.base, fichiers: lot.fichiers },
+          dossierDeBranche
+        )
+      : lot.fichiers.length
+        ? `Fichiers prévus pour ce lot : ${lot.fichiers.join(', ')}. N’en touche pas d’autres sans nécessité : d’autres fils travaillent en même temps dans ce dossier.`
+        : 'Aucun fichier annoncé pour ce lot : d’autres fils travaillent en même temps dans ce dossier.'
   const lignes = [
     lot.demande,
     '',

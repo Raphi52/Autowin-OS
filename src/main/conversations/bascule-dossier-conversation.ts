@@ -7,6 +7,7 @@ import { LONGUEUR_MAX_CHEMIN_DE_COPIE } from '../git/photo-du-code'
 import type { GitRunner } from '../runs/run-autoclose'
 import { depotPrincipalSurDisque } from '../git/depot-git'
 import { DOSSIER_DES_COPIES_DE_FIL, estDansLesDonneesDeLApp } from '../../shared/copie-du-fil'
+import { estUneBrancheDeLot } from '../../shared/branche-de-lot'
 
 /**
  * POURQUOI un rangement ne pilote PAS le dossier de travail (regle du 2026-09-08).
@@ -373,6 +374,9 @@ export async function preparerLeDossierDuTour(entree: {
 }): Promise<IssueDuPassage> {
   const { fil, depotPartage } = entree
   if (!fil || !depotPartage) return 'rien'
+  // La copie d'un lot à branche est déjà la sienne, sur sa branche : une copie de plus y ferait
+  // entrer son travail en un commit de l'app, à la place des siens.
+  if (estUneBrancheDeLot(fil.projectPath)) return 'rien'
   const existe = entree.dossierExiste ?? existsSync
   const dansSaCopie = copieOuTravailleLeFil(fil)
   if (!entree.actif) {
