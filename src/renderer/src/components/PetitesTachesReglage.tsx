@@ -192,7 +192,7 @@ export function PetitesTachesReglage({
         idBase={idBase}
         // Libellé et aide sont réservés aux lecteurs d'écran (masqués dans les deux menus) :
         // l'état « non réglé » a donc AUSSI sa phrase visible juste en dessous.
-        // Non réglé = Haiku en effort low (`roles.ts`), plus le modèle du chat.
+        // Non réglé = Opus en effort low (`roles.ts`), plus le modèle du chat.
         libelle={
           petitesTaches?.reglage ? t('routeur.petites.regle') : t('routeur.petites.parDefaut')
         }

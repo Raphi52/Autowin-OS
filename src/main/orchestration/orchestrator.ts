@@ -148,9 +148,9 @@ export class Orchestrator {
     const resolu = resolvePhaseBinding(binding, phase)
     if (fige) return resolu
     const reglageDeLEtape = binding.phaseModel?.[phase as PipelinePhase]
-    // Build d'un run TRIVIAL sur le dernier Haiku (mesure et motif : roles.ts,
-    // modeleDuBuildTrivial). Un réglage de l'étape build, un binding figé ou l'interrupteur coupé
-    // gardent la main ; le juge n'est jamais concerné (rôle `judge`).
+    // Build d'un run TRIVIAL sur le dernier Haiku, seulement si l'interrupteur est allumé (mesure et
+    // motif : roles.ts, modeleDuBuildTrivial). Un réglage de l'étape build ou un binding figé gardent
+    // la main ; le juge n'est jamais concerné (rôle `judge`).
     const haiku =
       phase === 'build' && !reglageDeLEtape && this.difficulteDuRun(task) === 'trivial'
         ? this.deps.roles.modeleDuBuildTrivial?.(binding)

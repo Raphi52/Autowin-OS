@@ -555,7 +555,7 @@ export class AutowinOS {
     // Ne pas payer un appel de modèle pour apprendre qu'une demande de trois mots ne mérite rien.
     if (!meriteUneDecision(task)) return undefined
     const profiles = loadWorkflowProfiles().profiles
-    // Le modèle des petites tâches (réglage du Routeur ; Haiku par défaut) CHOISIT dans
+    // Le modèle des petites tâches (réglage du Routeur ; Opus en effort bas par défaut) CHOISIT dans
     // le catalogue. Il ne compose jamais : un « nouveau » repart sur le modèle du chat, seul à
     // écrire un graphe (`workflow-dynamic.ts`, ModeDecision).
     let decision = await demanderDecisionWorkflow(
