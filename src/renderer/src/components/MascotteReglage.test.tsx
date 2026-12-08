@@ -93,7 +93,7 @@ describe('Settings · Interface — style « Magicien / Basique » (conv-1249)',
     })
   }
 
-  it('montre le style gardé par le moteur, avec ses quatre choix', async () => {
+  it('montre le style gardé par le moteur, avec ses cinq choix', async () => {
     const c = await monter({
       mascotteAffichee: vi.fn(async () => true),
       afficherMascotte: vi.fn(),
@@ -106,7 +106,8 @@ describe('Settings · Interface — style « Magicien / Basique » (conv-1249)',
       'Magicien',
       'Basique',
       'Machine (NieR)',
-      'Panda boss'
+      'Panda boss',
+      'Crabe Claude'
     ])
   })
 
