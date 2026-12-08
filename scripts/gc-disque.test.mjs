@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -261,6 +262,98 @@ describe('inventorier — ce qui est candidat', () => {
         motif: 'git illisible : aucun reste jugé'
       })
     )
+  })
+})
+
+/*
+ * Le cas réel du 08/12 : 89 restes de copies de travail sans `.git` (retraits coupés par un fichier
+ * verrouillé avant le 27/11), au moins 22 Go. Leur dépôt n'est nommé que par une copie voisine encore liée.
+ */
+describe('inventorier — restes de copies de travail sans lien git', () => {
+  const git = (cwd, ...args) => {
+    const r = spawnSync('git', args, { cwd, encoding: 'utf8' })
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')} : ${r.stderr}`)
+    return r.stdout
+  }
+  let copies
+  let projet
+
+  beforeEach(() => {
+    copies = join(ctx.donnees, 'autowin-os', 'copies-de-taches')
+    // Chemin long : git écrit le `gitdir:` des copies sans le nom court 8.3 du temporaire Windows.
+    mkdirSync(join(poste, 'projet'))
+    projet = realpathSync.native(join(poste, 'projet'))
+    git(projet, 'init', '-q')
+    git(projet, 'config', 'user.email', 'test@example.invalid')
+    git(projet, 'config', 'user.name', 'test')
+    git(projet, 'config', 'core.autocrlf', 'false')
+    fichier(join(projet, '.gitignore'), 0, 'bin/\n')
+    fichier(join(projet, 'src', 'ecran.cs'), 0, 'class Ecran {}\n')
+    fichier(join(projet, 'tests.ps1'), 0, 'Invoke-Pester\n')
+    git(projet, 'add', '.')
+    git(projet, 'commit', '-q', '-m', 'base')
+    git(projet, 'worktree', 'add', '--detach', join(copies, 'run-lie-1'))
+  })
+
+  it('prend un reste calme dont le dépôt a tout, garde celui qui porte du travail', () => {
+    // Retrait à moitié : plus de `.git` ni de `.gitignore`, un binaire verrouillé a survécu.
+    fichier(join(copies, 'run-reste-1', 'src', 'ecran.cs'), 10, 'class Ecran {}\n')
+    fichier(join(copies, 'run-reste-1', 'bin', 'Debug', 'Appli.dll'), 10, 'binaire')
+    fichier(join(copies, 'run-inedit-1', 'src', 'ecran.cs'), 10, 'class Ecran {}\n')
+    fichier(join(copies, 'run-inedit-1', 'src', 'nouveau.cs'), 10, 'class Nouveau {}\n')
+    fichier(join(copies, 'run-recent-1', 'src', 'ecran.cs'), 2, 'class Ecran {}\n')
+
+    const bilan = inventorier(ctx)
+
+    expect(chemins(bilan.candidats)).toEqual([join(copies, 'run-reste-1')])
+    expect(bilan.candidats[0].motif).toContain(`aucun fichier que ${projet} n’ait déjà`)
+    expect(bilan.aVerifier).toContainEqual(
+      expect.objectContaining({
+        chemin: join(copies, 'run-inedit-1'),
+        motif: expect.stringContaining(`1 fichier(s) que ${projet} n’a pas`)
+      })
+    )
+  })
+
+  it('prend un reste réduit à sa jonction node_modules, sans toucher la cible', () => {
+    const cible = join(poste, 'node_modules-du-depot')
+    fichier(join(cible, 'paquet', 'index.js'), 90)
+    mkdirSync(join(copies, 'conv-2002'), { recursive: true })
+    symlinkSync(cible, join(copies, 'conv-2002', 'node_modules'), 'junction')
+    const vieux = new Date(MAINTENANT - 10 * JOUR)
+    utimesSync(join(copies, 'conv-2002'), vieux, vieux)
+
+    const bilan = inventorier(ctx)
+    const balayage = balayer(bilan.candidats, ctx)
+
+    expect(bilan.candidats).toEqual([
+      expect.objectContaining({
+        chemin: join(copies, 'conv-2002'),
+        taille: 0,
+        motif: expect.stringContaining('aucun fichier : seulement des liens')
+      })
+    ])
+    expect(balayage.echecs).toEqual([])
+    expect(existsSync(join(copies, 'conv-2002'))).toBe(false)
+    expect(existsSync(join(cible, 'paquet', 'index.js'))).toBe(true)
+  })
+
+  it('garde un run qui a encore son état, un reste sans dépôt connu, et laisse les noms posés par l’app', () => {
+    fichier(join(copies, 'run-reprenable-1', 'src', 'ecran.cs'), 10, 'class Ecran {}\n')
+    fichier(join(ctx.donnees, 'autowin-os', 'run-state', 'run-reprenable-1.json'), 10, '{}')
+    fichier(join(copies, 'run-etranger-1', 'jeu', 'carte.luau'), 10, 'return {}\n')
+    fichier(join(copies, 'a-supprimer__run-coupe-1', 'src', 'ecran.cs'), 10, 'class Ecran {}\n')
+
+    const bilan = inventorier(ctx)
+
+    expect(bilan.candidats).toEqual([])
+    expect(bilan.aVerifier.map((v) => [parse(v.chemin).base, v.motif])).toEqual(
+      expect.arrayContaining([
+        ['run-reprenable-1', expect.stringContaining('run-state')],
+        ['run-etranger-1', expect.stringContaining('aucun dépôt connu')]
+      ])
+    )
+    expect(chemins(bilan.aVerifier)).not.toContain(join(copies, 'a-supprimer__run-coupe-1'))
   })
 })
 

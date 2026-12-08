@@ -22,6 +22,11 @@
  * ou propres du dépôt (`dist`, `out`, `entreprise`, `brain`, `.autowin-data`…), les identités de
  * `claude-accounts` (seuls ses `projects/` sont jugés), un reste qu'on n'a pas pu peser en entier.
  *
+ * LES RESTES DE COPIES DE TRAVAIL SANS LIEN GIT (`autowin-os/copies-de-taches/<tâche>` sans `.git`) ont
+ * leur propre preuve, en plus du calme : leur dépôt, reconnu à leurs fichiers, a déjà tout ce qu'ils
+ * portent (`scripts/gc-copie-sans-git.mjs`). Mesuré le 08/12/2026 : 99 restes, dont 95 prouvés (39 Go),
+ * laissés par des retraits coupés par un fichier verrouillé avant que l'app ne les finisse elle-même (27/11).
+ *
  * `--balayer` DÉPLACE les candidats dans la corbeille de LEUR disque, `gc-corbeille/AAAA-MM-JJ/`, avec
  * une ligne de `MANIFEST.txt` écrite AVANT le déplacement. Rien n'est supprimé : la purge reste à
  * `scripts/gc-purger-corbeilles.mjs`, sur accord. Un disque sans corbeille connue : le reste y reste.
@@ -49,6 +54,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, extname, join, parse, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
+import { depotDeLaCopie, inedits } from './gc-copie-sans-git.mjs'
 
 const JOUR_MS = 86_400_000
 const SEUIL_CROISSANCE_OCTETS = 500 * 1024 * 1024
@@ -162,6 +168,8 @@ export function zonesDuPoste(ctx) {
   const projetsDesComptes = lister(comptes)
     .map((compte) => join(compte, 'projects'))
     .filter((projets) => existsSync(projets))
+  const racineDesCopies = join(ctx.donnees, 'autowin-os', 'copies-de-taches')
+  let depots
   return [
     {
       id: 'brouillons',
@@ -204,6 +212,18 @@ export function zonesDuPoste(ctx) {
       joursCalme: 30,
       // Un fil reprend sa session par `--resume <id>` : sans son fichier, le tour meurt à 0 message.
       reprises: sessionsReprises(ctx.donnees)
+    },
+    {
+      id: 'copies-de-taches',
+      libelle: 'Copies de travail des tâches',
+      racines: [racineDesCopies],
+      // Seuls les restes SANS lien git se jugent ici : une copie liée se trie par /git (étape 4 du skill).
+      unites: 'copies-sans-git',
+      joursCalme: 7,
+      prouver: (copie, pesee) => {
+        depots ??= depotsConnus(racineDesCopies, ctx.depot)
+        return preuveDeCopieSansGit(copie, pesee, { depots, donnees: ctx.donnees })
+      }
     },
     {
       id: 'donnees-autowin',
@@ -342,6 +362,135 @@ export function ignoresParGit(depot) {
     .map((ligne) => ligne.slice(3))
 }
 
+/**
+ * Noms que l'app pose elle-même dans la racine des copies (`src/main/copies/copie-de-tache.ts`,
+ * `src/main/store/worktree-manager-copies.ts`) : ses propres passes les finissent.
+ */
+const NOMS_POSES_PAR_L_APP = /^(?:a-supprimer__|en-creation__|entree-en-attente__|\.)/u
+
+const estUnDossier = (chemin) => {
+  try {
+    return lstatSync(chemin).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+/** Existe, même en lien cassé ; un chemin illisible compte comme présent : on ne conclut pas à l'absence. */
+const existe = (chemin) => {
+  try {
+    lstatSync(chemin)
+    return true
+  } catch (erreur) {
+    return erreur?.code !== 'ENOENT'
+  }
+}
+
+/** Les restes de copies de travail qui ont perdu tout lien git : ni fichier ni dossier `.git`. */
+export function copiesSansLienGit(racine) {
+  return lister(racine).filter(
+    (copie) =>
+      !NOMS_POSES_PAR_L_APP.test(parse(copie).base) &&
+      estUnDossier(copie) &&
+      !existe(join(copie, '.git'))
+  )
+}
+
+/**
+ * Les dépôts candidats d'un reste : ceux que nomment les copies voisines encore liées, et le dépôt
+ * d'Autowin. Chacun avec les chemins de son HEAD, pour reconnaître un reste à ses fichiers.
+ */
+function depotsConnus(racine, depot) {
+  const gitdirs = new Map()
+  const ajouter = (gitdir) => gitdir && gitdirs.set(normaliser(gitdir), gitdir)
+  for (const copie of lister(racine)) {
+    try {
+      ajouter(depotDeLaCopie(copie))
+    } catch {
+      // `.git` illisible : cette voisine ne nomme aucun dépôt
+    }
+  }
+  if (existsSync(join(depot, '.git', 'objects'))) ajouter(join(depot, '.git'))
+  const depots = []
+  for (const gitdir of gitdirs.values()) {
+    const arbre = spawnSync(
+      'git',
+      [`--git-dir=${gitdir}`, 'ls-tree', '-r', '-z', '--name-only', 'HEAD'],
+      {
+        encoding: 'utf8',
+        timeout: 120_000,
+        maxBuffer: 64 * 1024 * 1024,
+        windowsHide: true
+      }
+    )
+    if (arbre.status === 0)
+      depots.push({ gitdir, chemins: new Set(arbre.stdout.split('\0').filter(Boolean)) })
+  }
+  return depots
+}
+
+/** Jusqu'à `max` fichiers d'une copie, en chemins relatifs `a/b`, sans `.git` ni liens. */
+function fichiersDeLaCopie(copie, max = 5000) {
+  const fichiers = []
+  const pile = ['']
+  while (pile.length && fichiers.length < max) {
+    const rel = pile.pop()
+    for (const nom of lister(join(copie, rel)).map((c) => parse(c).base)) {
+      const chemin = rel ? `${rel}/${nom}` : nom
+      let infos
+      try {
+        infos = lstatSync(join(copie, chemin))
+      } catch {
+        continue
+      }
+      if (infos.isSymbolicLink()) continue
+      if (infos.isDirectory()) pile.push(chemin)
+      else fichiers.push(chemin)
+    }
+  }
+  return fichiers
+}
+
+/**
+ * La preuve qu'un reste de copie sans lien git ne porte rien que son dépôt n'ait déjà : `{ motif }` s'il
+ * peut partir, `{ garde }` sinon. Le dépôt est celui dont le HEAD porte le plus de ses fichiers, et lui
+ * seul juge : à égalité, ou sans aucun, le reste attend un tri à la main.
+ */
+export function preuveDeCopieSansGit(copie, pesee, { depots, donnees }) {
+  // Même prudence que l'app (`verdictDeReprise`) : un run reprenable chercherait sa copie, même coupée.
+  if (existsSync(join(donnees, 'autowin-os', 'run-state', `${parse(copie).base}.json`)))
+    return { garde: 'run encore décrit dans run-state : sa reprise chercherait cette copie' }
+  if (pesee.fichiers === 0)
+    return { motif: 'aucun fichier : seulement des liens ou des dossiers vides' }
+  const fichiers = fichiersDeLaCopie(copie)
+  const classes = depots
+    .map((d) => ({ gitdir: d.gitdir, score: fichiers.filter((f) => d.chemins.has(f)).length }))
+    .filter((d) => d.score > 0)
+    .sort((a, b) => b.score - a.score)
+  const lisible = (gitdir) => (parse(gitdir).base === '.git' ? dirname(gitdir) : gitdir)
+  const aLaMain = 'à juger avec scripts/gc-copie-sans-git.mjs --depot'
+  if (!classes.length) return { garde: `aucun dépôt connu ne porte ses fichiers : ${aLaMain}` }
+  if (classes[1]?.score === classes[0].score)
+    return {
+      garde: `dépôt ambigu (${lisible(classes[0].gitdir)}, ${lisible(classes[1].gitdir)}) : ${aLaMain}`
+    }
+  const depot = lisible(classes[0].gitdir)
+  let bilan
+  try {
+    bilan = inedits({ copie, depot: classes[0].gitdir })
+  } catch (erreur) {
+    return { garde: `preuve impossible : ${erreur?.message ?? erreur}` }
+  }
+  if (bilan.erreur) return { garde: `preuve impossible : ${bilan.erreur}` }
+  if (bilan.inedits.length)
+    return {
+      garde: `${bilan.inedits.length} fichier(s) que ${depot} n’a pas (${bilan.tailleInedite} octets) : travail à trier à la main`
+    }
+  return {
+    motif: `aucun fichier que ${depot} n’ait déjà (${bilan.connus} connus, ${bilan.ignores} ignorés par ses règles)`
+  }
+}
+
 /** Pourquoi ce reste ne peut pas partir, ou `null`. */
 function motifDeGarde(chemin, infos, pesee) {
   if (infos.isSymbolicLink()) return 'lien ou jonction : jamais suivi'
@@ -362,6 +511,7 @@ function unitesDe(zone, racine, ctx, autresRacines) {
     return lister(racine).filter((c) => !exclus.has(parse(c).base.toLowerCase()))
   }
   if (zone.unites === 'petits-enfants') return lister(racine).flatMap((projet) => lister(projet))
+  if (zone.unites === 'copies-sans-git') return copiesSansLienGit(racine)
   if (zone.unites !== 'ignores-git') return []
 
   const ignores = ctx.ignoresGit(racine)
@@ -418,11 +568,13 @@ function juger(chemin, zone, ctx, echeance) {
       motif: 'session reprise par un fil du chat (chat-sessions.json)'
     }
   if (ageJours < zone.joursCalme) return { rang: 'vivant', ...base, dossier: infos.isDirectory() }
-  return {
-    rang: 'candidat',
-    ...base,
-    motif: `rien de modifié depuis ${ageJours} j (seuil ${zone.joursCalme} j)`
-  }
+  const calme = `rien de modifié depuis ${ageJours} j (seuil ${zone.joursCalme} j)`
+  if (!zone.prouver) return { rang: 'candidat', ...base, motif: calme }
+  if (Date.now() > echeance)
+    return { rang: 'garde', ...base, motif: 'preuve remise à une autre passe : temps écoulé' }
+  const preuve = zone.prouver(chemin, pesee)
+  if (preuve.garde) return { rang: 'garde', ...base, motif: preuve.garde }
+  return { rang: 'candidat', ...base, motif: `${calme} ; ${preuve.motif}` }
 }
 
 function lireMemoire(chemin) {

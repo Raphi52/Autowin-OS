@@ -49,6 +49,7 @@ collègues. Chaque commande ci-dessous se lance donc avec le dépôt comme dossi
    | Fichiers ignorés par git dans le dépôt (`artifacts/`, `.arena/`, `Audit/*`, `__pycache__`, `electron.vite.config.<n>.mjs`…) | ignoré par git, 14 j de calme ; un dossier actif est jugé enfant par enfant |
    | Temporaire de Windows (`%TEMP%`) | 30 j de calme ; un dossier actif rend ses vieux fichiers ; jamais `%TEMP%/claude/` |
    | Sessions des agents Claude (`~/.claude/projects`, `claude-accounts/*/projects`) | 30 j de calme ET absente de `chat-sessions.json` (un fil qui la reprendrait mourrait à 0 message) |
+   | Restes de copies sans lien git (`autowin-os/copies-de-taches/<tâche>` sans `.git`) | 7 j de calme ET le dépôt reconnu à ses fichiers a déjà tout ce qu'il porte (`gc-copie-sans-git.mjs`), ou il n'a aucun fichier ; jamais un run encore dans `run-state/`, ni un nom posé par l'app (`a-supprimer__`, `en-creation__`, `entree-en-attente__`, `.…`) |
    | Données d'Autowin, Téléchargements | jamais par le script : pesées seulement (règles propres à l'étape 3) |
 
    Ne part JAMAIS, quel que soit l'âge : un lien ou une jonction, un dossier qui contient une copie git
@@ -113,13 +114,15 @@ collègues. Chaque commande ci-dessous se lance donc avec le dépôt comme dossi
      run>` (`src/main/copies/chemins-de-copies.ts`) ; restent les anciennes racines `bench/runs/*` et
      `autowin-os/worktrees/…`. Une copie peut appartenir à UN AUTRE dépôt (un jeu, un projet d'entreprise…) :
      lire le `gitdir:` de son fichier `.git` et lancer `git -C <ce dépôt> worktree list` ; celui
-     d'Autowin seul en a manqué 13 le 18/11. Une copie que git ne lit plus (`.git` absent, ou son
-     inscription retirée du dépôt : `git status` échoue, et un `2>/dev/null` en fait « 0 modification » ;
-     sans `.git`, `git -C` remonte au dépôt Autowin, qui porte `.autowin-data`, et répond `main` propre)
-     se juge par son contenu : `node --no-warnings scripts/gc-copie-sans-git.mjs [--depot <dépôt>]
-     <copie>...` liste ce qu'elle porte que le dépôt n'a pas (`inedits`), avec les règles d'ignorance du
-     dépôt quand la copie a perdu son `.gitignore` (`reglesDuDepot`). Elle va dans « À vérifier »
-     avec ce compte, jamais déplacée. Une copie réduite à une jonction `node_modules` aussi. Candidate si : HEAD
+     d'Autowin seul en a manqué 13 le 18/11. Un reste SANS `.git` dans `copies-de-taches` est jugé par
+     l'inventaire (zone `copies-de-taches`, étapes 1-2) : il part en corbeille avec sa preuve, ou revient
+     dans « À vérifier » avec son motif (fichiers que le dépôt n'a pas, dépôt introuvable ou ambigu,
+     run encore dans `run-state/`). Une copie dont le `.git` vise une inscription retirée du dépôt
+     (`git status` échoue, et un `2>/dev/null` en fait « 0 modification »), ou un reste hors de
+     `copies-de-taches`, se juge à la main par son contenu : `node --no-warnings
+     scripts/gc-copie-sans-git.mjs [--depot <dépôt>] <copie>...` liste ce qu'elle porte que le dépôt n'a
+     pas (`inedits`), avec les règles d'ignorance du dépôt quand la copie a perdu son `.gitignore`
+     (`reglesDuDepot`). Elle va dans « À vérifier » avec ce compte, jamais déplacée. Candidate si : HEAD
      détachée, aucune modification (`git -C <copie> status --short` vide), aucun fichier modifié depuis
      > 7 jours, absente des runs en cours et de `travauxNonPublies`. Commande en DEUX temps, jamais
      enchaînés : (1) retirer la jonction `<copie>\node_modules` (`cmd /c rmdir "<copie>\node_modules"`,
