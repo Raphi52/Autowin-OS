@@ -2,6 +2,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
 import {
+  adresseDistanteDeConfig,
   parseGitStatus,
   parseGitLog,
   type GitBranchResult,
@@ -190,12 +191,13 @@ export async function readTestsCitant(cwd: string, motif: string): Promise<strin
 export async function readGitState(cwd: string, historyLimit = 20): Promise<GitReadResult> {
   const run = execFileHorsFil
   try {
-    const [statusResult, logResult] = await Promise.allSettled([
+    const [statusResult, logResult, configResult] = await Promise.allSettled([
       run('git', ['status', '--porcelain=v2', '--branch'], { cwd, windowsHide: true }),
       run('git', ['log', '--pretty=format:%h%x09%s', '-n', String(historyLimit)], {
         cwd,
         windowsHide: true
-      })
+      }),
+      lireConfigGit(cwd)
     ])
     if (statusResult.status === 'rejected') {
       const error = statusResult.reason
@@ -205,9 +207,12 @@ export async function readGitState(cwd: string, historyLimit = 20): Promise<GitR
       const error = logResult.reason
       return { available: false, error: error instanceof Error ? error.message : String(error) }
     }
+    const state = parseGitStatus(statusResult.value.stdout)
+    const config = configResult.status === 'fulfilled' ? configResult.value : ''
+    const remoteUrl = adresseDistanteDeConfig(config, state.branch)
     return {
       available: true,
-      state: parseGitStatus(statusResult.value.stdout),
+      state: remoteUrl ? { ...state, remoteUrl } : state,
       history: parseGitLog(logResult.value.stdout)
     }
   } catch (error) {
@@ -234,23 +239,47 @@ export async function readGitState(cwd: string, historyLimit = 20): Promise<GitR
  */
 export async function readGitBranch(cwd: string): Promise<GitBranchResult> {
   try {
-    if (!(await stat(cwd)).isDirectory())
-      return { available: false, error: `${cwd} n'est pas un dossier` }
-    let dossier = resolve(cwd)
-    for (;;) {
-      const gitDir = await dossierGitDe(join(dossier, '.git'))
-      if (gitDir === 'invalide') return { available: false, error: `.git invalide dans ${dossier}` }
-      if (gitDir) {
-        const head = (await readFile(join(gitDir, 'HEAD'), 'utf8')).trim()
-        return { available: true, state: { branch: brancheDeHead(head) } }
-      }
-      const parent = dirname(dossier)
-      if (parent === dossier)
-        return { available: false, error: `aucun dépôt git au-dessus de ${cwd}` }
-      dossier = parent
-    }
+    const trouve = await trouverDossierGit(cwd)
+    if ('erreur' in trouve) return { available: false, error: trouve.erreur }
+    const head = (await readFile(join(trouve.gitDir, 'HEAD'), 'utf8')).trim()
+    return { available: true, state: { branch: brancheDeHead(head) } }
   } catch (error) {
     return { available: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/** Le dossier git du dépôt qui contient `cwd`, trouvé comme git le trouve (voir `readGitBranch`). */
+async function trouverDossierGit(cwd: string): Promise<{ gitDir: string } | { erreur: string }> {
+  if (!(await stat(cwd)).isDirectory()) return { erreur: `${cwd} n'est pas un dossier` }
+  let dossier = resolve(cwd)
+  for (;;) {
+    const gitDir = await dossierGitDe(join(dossier, '.git'))
+    if (gitDir === 'invalide') return { erreur: `.git invalide dans ${dossier}` }
+    if (gitDir) return { gitDir }
+    const parent = dirname(dossier)
+    if (parent === dossier) return { erreur: `aucun dépôt git au-dessus de ${cwd}` }
+    dossier = parent
+  }
+}
+
+/**
+ * Le texte du fichier `config` du dépôt, sans processus. Une copie `git worktree` n'a pas le sien :
+ * son dossier git désigne par `commondir` celui du dépôt principal, qui porte les distants.
+ * Rien de lisible → chaîne vide (l'adresse est alors simplement absente).
+ */
+async function lireConfigGit(cwd: string): Promise<string> {
+  try {
+    const trouve = await trouverDossierGit(cwd)
+    if ('erreur' in trouve) return ''
+    const commun = (await readFile(join(trouve.gitDir, 'commondir'), 'utf8').catch(() => '')).trim()
+    const dossier = !commun
+      ? trouve.gitDir
+      : isAbsolute(commun)
+        ? commun
+        : resolve(trouve.gitDir, commun)
+    return await readFile(join(dossier, 'config'), 'utf8')
+  } catch {
+    return ''
   }
 }
 

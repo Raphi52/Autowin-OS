@@ -1006,6 +1006,24 @@ export function SourceControlPane({
                 <b className="sc-toggle-state">{publicationAuto ? 'ON' : 'OFF'}</b>
               </button>
             </div>
+            {visibleGit.state.remoteUrl && (
+              <div className="sc-remote" data-testid="sc-git-remote">
+                {/* Une adresse web s'ouvre dans le navigateur (setWindowOpenHandler du main) ;
+                    une adresse ssh (`git@hote:…`) n'a pas de page : texte sélectionnable. */}
+                {/^https?:\/\//i.test(visibleGit.state.remoteUrl) ? (
+                  <a
+                    href={visibleGit.state.remoteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`${visibleGit.state.remoteUrl}\n${t('sc.depot.ouvrir')}`}
+                  >
+                    {visibleGit.state.remoteUrl}
+                  </a>
+                ) : (
+                  <span title={visibleGit.state.remoteUrl}>{visibleGit.state.remoteUrl}</span>
+                )}
+              </div>
+            )}
             <header className="sc-h">{t('sc.etapes')}</header>
             <div className="sc-flux" data-testid="sc-git-flux">
               {etapesGit(visibleGit.state).length === 0 ? (
