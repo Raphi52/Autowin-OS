@@ -15,8 +15,8 @@ const claude = (model: string, efforts: ImportedModel['reasoningEfforts']): Impo
   defaultReasoningEffort: efforts[0]
 })
 const CATALOGUE = [
-  claude('claude-fable-5-2', ['high', 'medium', 'max']),
-  claude('claude-haiku-5-5', ['medium', 'low', 'max'])
+  claude('claude-haiku-5-5', ['medium', 'low', 'max']),
+  claude('claude-opus-5-5', ['high', 'low', 'medium', 'xhigh', 'max'])
 ]
 const roles = {} as Record<Role, RoleBinding>
 
@@ -48,19 +48,19 @@ describe('réglage de départ d’un poste neuf', () => {
     const { poser, rendu } = amorcer(CATALOGUE)
     const ecrit = JSON.parse(readFileSync(chemin, 'utf8'))
     expect(ecrit.orchestrator).toMatchObject({
-      modelId: 'claude/claude-fable-5-2',
-      reasoningEffort: 'medium'
+      modelId: 'claude/claude-opus-5-5',
+      reasoningEffort: 'xhigh'
     })
     expect(ecrit.subagents).toHaveLength(1)
     expect(ecrit.subagents[0]).toMatchObject({
-      modelId: 'claude/claude-haiku-5-5',
-      reasoningEffort: 'max'
+      modelId: 'claude/claude-opus-5-5',
+      reasoningEffort: 'xhigh'
     })
     expect(rendu).toEqual(ecrit)
     expect(poser).toHaveBeenCalledWith({
       provider: 'claude',
-      model: 'claude-haiku-5-5',
-      reasoningEffort: 'max'
+      model: 'claude-opus-5-5',
+      reasoningEffort: 'low'
     })
   })
 

@@ -6,8 +6,8 @@
  * code, pas par le fichier : il apparaît en tête de liste chez tout le monde et ne peut pas être
  * écrasé.
  *
- * Réglage voulu : orchestrateur Fable 5.2 en effort moyen, un sous-agent Haiku 5.5 en effort max,
- * petites tâches Haiku 5.5 en effort max. Le catalogue de modèles est découvert sur chaque poste :
+ * Réglage voulu : Opus 5.5 partout — orchestrateur et un sous-agent en effort très élevé, petites
+ * tâches en effort bas (choix courts, sans outil). Le catalogue de modèles est découvert sur chaque poste :
  * si la version exacte n'y est pas, on prend la dernière de la même famille, et un effort que le
  * modèle ne propose pas retombe sur son effort par défaut — jamais un modèle inventé.
  */
@@ -26,11 +26,10 @@ interface Souhait {
   effort: ReasoningEffort
 }
 
-const ORCHESTRATEUR: Souhait = {
-  ids: ['claude/claude-fable-5-2', 'claude/fable'],
-  effort: 'medium'
-}
-const LEGER: Souhait = { ids: ['claude/claude-haiku-5-5', 'claude/haiku'], effort: 'max' }
+const OPUS = ['claude/claude-opus-5-5', 'claude/opus'] as const
+const ORCHESTRATEUR: Souhait = { ids: OPUS, effort: 'xhigh' }
+const SOUS_AGENT: Souhait = { ids: OPUS, effort: 'xhigh' }
+const PETITES_TACHES: Souhait = { ids: OPUS, effort: 'low' }
 
 function resoudre(
   souhait: Souhait,
@@ -68,20 +67,21 @@ export interface ProfilDefaut {
 }
 
 /**
- * Le profil « Défaut » pour ce catalogue, ou `null` si une des deux familles y manque (poste sans
- * Claude) : mieux vaut ne pas le proposer qu'en proposer un qui ne s'appliquerait pas.
+ * Le profil « Défaut » pour ce catalogue, ou `null` si Opus y manque (poste sans Claude) : mieux
+ * vaut ne pas le proposer qu'en proposer un qui ne s'appliquerait pas.
  */
 export function profilParDefaut(
   models: ImportedModel[],
   roles: Record<Role, RoleBinding>
 ): ProfilDefaut | null {
   const orchestrateur = resoudre(ORCHESTRATEUR, models)
-  const leger = resoudre(LEGER, models)
-  if (!orchestrateur || !leger) return null
+  const sousAgent = resoudre(SOUS_AGENT, models)
+  const leger = resoudre(PETITES_TACHES, models)
+  if (!orchestrateur || !sousAgent || !leger) return null
   const topology: AgentTopology = {
     version: 1,
     orchestrator: slot('orchestrator', orchestrateur),
-    subagents: [slot('subagent-1', leger)],
+    subagents: [slot('subagent-1', sousAgent)],
     panels: { scout: [], frame: [], terrain: [], judge: [] }
   }
   return {
@@ -90,7 +90,7 @@ export function profilParDefaut(
       id: ID_DU_PROFIL_DEFAUT,
       name: NOM_DU_PROFIL_DEFAUT,
       // Date fixe : ce profil ne change qu'avec le code.
-      updatedAt: '2026-11-10T00:00:00.000Z',
+      updatedAt: '2026-12-08T00:00:00.000Z',
       topology,
       roles
     },
