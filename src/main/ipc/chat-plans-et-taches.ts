@@ -9,6 +9,12 @@ import { homedir } from 'node:os'
 import { canonicalProjectPath } from '../../shared/project-path'
 import { CoordinateurDesPlans } from '../orchestration/plans-de-lots-app'
 import { dossierDuFilOuvertPar } from '../conversations/bascule-dossier-conversation'
+import { ouvrirLaBrancheDuLot, retirerLaBrancheDuLot } from '../orchestration/branche-de-lot-git'
+import { defaultGitRunner } from '../runs/run-autoclose'
+import {
+  DOSSIER_DES_BRANCHES_DE_LOTS,
+  nomDuDossierDeBrancheDeLot
+} from '../../shared/branche-de-lot'
 import {
   readConversationTurnFileMutations,
   readConversationTurnFilePaths,
@@ -182,6 +188,38 @@ export function demarrerLesPlansEtLesTaches(
         provider: source?.provider ?? 'claude',
         ...(dossier ? { projectPath: dossier } : {})
       }).id
+    },
+    // Lot à branche : sa copie git, dans le dépôt du chef, rangée dans les données de l'app.
+    dossierDeBranche: (plan, lot) =>
+      join(
+        ensureAutowinAppData(appDataRoot),
+        DOSSIER_DES_BRANCHES_DE_LOTS,
+        nomDuDossierDeBrancheDeLot(plan.id, lot.rang)
+      ),
+    ouvrirBranche: async (plan, lot, fil, dossier) => {
+      const depot = dossierDuFilOuvertPar(os.conversations.get(plan.chef))
+      if (!depot) return { ok: false, erreur: 'le fil chef n’est rangé dans aucun dépôt.' }
+      if (!lot.branche || !lot.base) return { ok: false, erreur: 'branche ou base absente.' }
+      const r = await ouvrirLaBrancheDuLot({
+        depot,
+        dossier,
+        branche: lot.branche,
+        base: lot.base,
+        runGit: await defaultGitRunner()
+      })
+      if (!r.ok) return r
+      os.conversations.rangerDansDossier(fil, r.dossier)
+      broadcast({ type: 'refresh', scope: 'conversations' })
+      return { ok: true }
+    },
+    retirerBranche: async (plan, lot, dossier) => {
+      const depot = dossierDuFilOuvertPar(os.conversations.get(plan.chef))
+      if (!depot) return `copie du lot ${lot.rang} gardée (${dossier}) : dépôt du chef introuvable.`
+      const r = await retirerLaBrancheDuLot({ depot, dossier, runGit: await defaultGitRunner() })
+      if (!r.ok) return `copie du lot ${lot.rang} gardée (${dossier}) : ${r.raison}`
+      return r.fait === 'retiree'
+        ? `copie du lot ${lot.rang} retirée ; sa branche ${lot.branche} reste dans le dépôt.`
+        : ''
     },
     // Le modèle d'un lot passe par la même capacité que `chat_send` (« model »).
     lancer: (fil, prompt, modele) =>
