@@ -285,6 +285,7 @@ export function creerLeDossierDuTour(
       ),
       aLaDemande:
         copieALaDemandePossible(providerDuTour, depot) && !demandeSurLeDepotPartage(demande),
+      publicationAuto: os.autoCloseEnabled(),
       // la garde « copie d'avant déjà là » et les annonces de refus vivent dans bascule-dossier-conversation.ts, testées là.
       ouvrirCopie: async () => {
         const copie = await ouvrirLaCopieDuFilPourLeTour({
@@ -358,6 +359,7 @@ export function creerLeDossierDuTour(
       annonceDeCopieOuverteALaPremiereEcriture(
         depot,
         copie.chemin,
+        os.autoCloseEnabled(),
         copie.deja ? undefined : copie.repris
       )
     )
