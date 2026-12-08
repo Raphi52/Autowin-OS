@@ -104,7 +104,7 @@ export function creerLaNotificationDeFinDeTour(ctx: ContexteIpcChat): Notificati
   if (!isolatedTestInstance && !headlessTestInstance)
     mascotteDuBureau.demarrer(
       {
-        toursEnCours: () => activeChatTurns.inFlightConversations().length,
+        filsEnCours: () => activeChatTurns.inFlightConversations(),
         autowinRegardee: () => {
           const fenetre = BrowserWindow.getFocusedWindow()
           return (

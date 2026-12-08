@@ -19,7 +19,9 @@ const etat = vi.hoisted(() => ({
     visible: boolean
     fichier?: string
   }>,
-  alimentation: new Map<string, Array<(...args: unknown[]) => void>>()
+  alimentation: new Map<string, Array<(...args: unknown[]) => void>>(),
+  /** Les feuilles d'état posées sur la page, dans l'ordre. */
+  feuilles: [] as string[]
 }))
 
 vi.mock('electron', () => {
@@ -33,7 +35,10 @@ vi.mock('electron', () => {
       on: (evenement: string, ecouteur: Ecouteur) => {
         this.contenu.set(evenement, [...(this.contenu.get(evenement) ?? []), ecouteur])
       },
-      insertCSS: () => Promise.resolve('cle'),
+      insertCSS: (feuille: string) => {
+        etat.feuilles.push(feuille)
+        return Promise.resolve('cle')
+      },
       removeInsertedCSS: () => Promise.resolve(),
       setWindowOpenHandler: () => {},
       isDestroyed: () => this.detruite
@@ -119,10 +124,11 @@ vi.mock('./mascotte-reglage', () => ({
   ecrireMascotteAffichee: () => {}
 }))
 
+import { cssDeLEtat } from './mascotte'
 import { creerMascotteDuBureau, type DependancesMascotte } from './mascotte-fenetre'
 
 const DEPS: DependancesMascotte = {
-  toursEnCours: () => 0,
+  filsEnCours: () => [],
   autowinRegardee: () => false,
   ouvrirFil: () => {},
   ouvrirAutowin: () => {},
@@ -139,6 +145,30 @@ const deverrouiller = (): void => {
 beforeEach(() => {
   etat.fenetres.length = 0
   etat.alimentation.clear()
+  etat.feuilles.length = 0
+})
+
+describe('la vraie fenêtre de la mascotte — un plan de lots (conv-2422)', () => {
+  // Entrée qui ferait échouer ce test sans la correction : un fil « pour toi » qui repart au
+  // travail sans que l'utilisateur ait regardé Autowin (chef réveillé par un lot, lot relancé).
+  it('le fil « pour toi » qui repart au travail rend la bille au travail', async () => {
+    let enCours: string[] = []
+    const mascotte = creerMascotteDuBureau()
+    mascotte.demarrer({ ...DEPS, filsEnCours: () => enCours }, true)
+    await laisserPasser()
+    await laisserPasser()
+    mascotte.finDeTour('chef', { ok: true, cancelled: false, text: 'plan déposé' })
+    // La feuille part dans la file de `rafraichir`, posée après un passage.
+    await laisserPasser()
+    expect(etat.feuilles.at(-1)).toBe(
+      cssDeLEtat({ etat: 'attente', pastille: '1', fil: 'chef' }, 'magicien')
+    )
+    enCours = ['chef', 'lot-1']
+    await new Promise((fin) => setTimeout(fin, 1700))
+    expect(etat.feuilles.at(-1)).toBe(
+      cssDeLEtat({ etat: 'travail', pastille: '2', fil: null }, 'magicien')
+    )
+  })
 })
 
 describe('la vraie fenêtre de la mascotte — reconnexion du Bureau à distance', () => {

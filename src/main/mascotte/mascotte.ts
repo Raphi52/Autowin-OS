@@ -238,22 +238,33 @@ export function issuePourLaMascotte(
  * Ce que la mascotte retient entre deux fins de tour. Un fil n'est qu'à UNE place (sa dernière
  * issue l'emporte) ; tout s'efface quand l'utilisateur regarde Autowin, comme les cartes
  * (`index.ts`, `browser-window-focus` -> `toutFermer`).
+ *
+ * Un fil qui REPART au travail en sort aussi (conv-2422, « les lots mettent pas à jour la
+ * mascotte ») : le chef d'un plan réveillé par un lot, un lot relancé, un envoi `chat_send` ou le
+ * mode auto repartent sans que l'utilisateur regarde Autowin. Resté « pour toi », le fil masquait
+ * « au travail » (l'attente l'emporte) jusqu'à la fin du plan, alors que sa réponse d'avant est
+ * déjà dépassée par le tour qui tourne.
  */
 export function creerSuiviMascotte(): {
   finDeTour: (conversationId: string, issue: IssueDeTour) => void
+  repart: (conversationId: string) => void
   regarde: () => void
   filsEnAttente: () => readonly string[]
   filsEnEchec: () => readonly string[]
 } {
   let attente: string[] = []
   let echec: string[] = []
+  const retirer = (conversationId: string): void => {
+    attente = attente.filter((id) => id !== conversationId)
+    echec = echec.filter((id) => id !== conversationId)
+  }
   return {
     finDeTour: (conversationId, issue) => {
-      attente = attente.filter((id) => id !== conversationId)
-      echec = echec.filter((id) => id !== conversationId)
+      retirer(conversationId)
       if (issue === 'echec') echec.push(conversationId)
       else attente.push(conversationId)
     },
+    repart: retirer,
     regarde: () => {
       attente = []
       echec = []
