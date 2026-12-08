@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { estUneBrancheDeLot, lireBrancheDuLot, nomDuDossierDeBrancheDeLot } from './branche-de-lot'
 import {
+  ajouterLots,
   creerPlan,
   lirePlanDeLots,
   lotsAPartir,
@@ -109,6 +110,30 @@ describe('un plan aux lots à branche', () => {
       lot(2, { branche: 'Feature/B', base: 'origin/dev' })
     ])
     expect(lotsAPartir(plan)).toEqual([1, 2])
+  })
+
+  it('le dépôt n’annonce d’attente que si aucun des deux lots n’a sa copie', () => {
+    const avertissements = (lots: Array<Record<string, unknown>>): string => {
+      const lu = lirePlanDeLots({ lots })
+      if (!lu.ok) throw new Error(lu.erreur)
+      return lu.avertissements.join(' ')
+    }
+    const branche = (n: number): Record<string, unknown> =>
+      lot(n, { branche: `Feature/U${n}`, base: 'origin/dev' })
+    expect(avertissements([branche(1), branche(2)])).not.toMatch(/même fichier/)
+    expect(avertissements([branche(1), lot(2)])).not.toMatch(/même fichier/)
+    expect(avertissements([lot(1), lot(2)])).toMatch(/lots 1 et 2 .*même fichier/)
+  })
+
+  it('l’ajout n’annonce d’attente que si aucun des deux lots n’a sa copie', () => {
+    const plan = planEnCours([lot(1, { branche: 'Feature/A', base: 'origin/dev' }), lot(2)])
+    const ajout = (extra: Record<string, unknown>): string => {
+      const r = ajouterLots(plan, [lot(3, extra)])
+      if (!r.ok) throw new Error(r.erreur)
+      return r.avertissements.join(' ')
+    }
+    expect(ajout({ branche: 'Feature/C', base: 'Feature/A' })).not.toMatch(/annonce un fichier/)
+    expect(ajout({})).toMatch(/lot 3 annonce un fichier du lot 2/)
   })
 
   it('sans branche, le même fichier fait toujours attendre le second lot', () => {

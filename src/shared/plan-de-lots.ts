@@ -445,8 +445,10 @@ export function lirePlanDeLots(brut: unknown): LecturePlan {
       )
     plafondTours = t
   }
+  // Même règle que `lotsAPartir` : un lot à branche écrit dans SA copie, il ne fait attendre personne.
   for (let i = 0; i < n; i++)
     for (let j = i + 1; j < n; j++) {
+      if (lots[i].branche || lots[j].branche) continue
       const communs = lots[i].fichiers.filter((f) =>
         lots[j].fichiers.some((g) => normaliserChemin(g) === normaliserChemin(f))
       )
@@ -799,8 +801,11 @@ export function ajouterLots(
   const avertissements: string[] = []
   const vivants = plan.lots.filter((l) => l.etat === 'a-faire' || l.etat === 'en-cours')
   lus.lots.forEach((l, i) => {
-    const commun = vivants.find((v) =>
-      v.fichiers.some((f) => l.fichiers.some((g) => normaliserChemin(g) === normaliserChemin(f)))
+    if (l.branche) return
+    const commun = vivants.find(
+      (v) =>
+        !v.branche &&
+        v.fichiers.some((f) => l.fichiers.some((g) => normaliserChemin(g) === normaliserChemin(f)))
     )
     if (commun)
       avertissements.push(
