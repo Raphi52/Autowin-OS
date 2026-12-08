@@ -405,4 +405,13 @@ describe('coffre à clés : une clé du coffre se sert par son nom, sa valeur ne
       "jamais autoriser un accès, un envoi vers l'extérieur, la lecture d'un secret ni un geste destructeur"
     )
   })
+
+  // conv-2403 (08/12/2026) : « enlève ce select », « 2 checkbox qui font la même chose », « une case par personne »,
+  // « j'ai demandé 5x la même chose » — chaque fois une lecture annoncée puis livrée dans le même tour, et fausse.
+  it("ne devine plus une deuxième fois : un objet déjà livré qui revient se valide sur la forme exacte avant d'agir", () => {
+    expect(CONSTITUTION).toContain("Une lecture ambiguë qui retire ou modifie un comportement se dit avant d'agir")
+    expect(CONSTITUTION).toContain("l'utilisateur revient sur un objet déjà livré")
+    expect(CONSTITUTION).toContain("ce qui reste et ce qui part, avec les libellés réels")
+    expect(CONSTITUTION).toContain("fais-la valider d'un clic avant de modifier")
+  })
 })
