@@ -20,6 +20,7 @@ async function issuePour(
     depotPartage: dossier,
     actif: true,
     aLaDemande,
+    publicationAuto: true,
     ouvrirCopie: async () => {
       ouvertures += 1
       return { ok: false, motif: 'echec', raison: 'non attendue' }
