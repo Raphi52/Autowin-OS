@@ -7,8 +7,13 @@
  * choisi, pas un panneau de l'app — son grain est une IMAGE (`url(`), que les couches de thème
  * générées ne recopient jamais.
  */
-.riviere {
+/* Le feutre des post-it et des noms : à la racine, car la vue Équipe reprend les noms au feutre
+   hors de la Rivière (`PucesDePersonnes.tsx`). */
+:root {
   --riviere-feutre: 'Segoe Print', 'Comic Sans MS', cursive;
+}
+
+.riviere {
   --riviere-encre: #1f2a44;
   /* Le gris des noms de jours appartient au PAPIER, qui reste clair dans tous les thèmes : écrit en
      dur, scripts/gen-malvoyant-planchers.mjs le remplaçait par le texte du thème — clair en thème

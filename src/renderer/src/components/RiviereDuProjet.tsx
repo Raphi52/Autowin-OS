@@ -86,6 +86,8 @@ import { postitsAVerifier, useSurvolDesGestes } from './verification-du-board'
 import { regrouperLesProjets, type ProjetDuFiltre } from './board-projets-du-filtre'
 import { NOM_DU_DOSSIER_PERSONNEL } from './dossiers-du-chat'
 import { cleDeDossier } from '../../../shared/board-dossiers-du-chat'
+import { couleurDePersonne } from './couleur-de-personne'
+import { PucesDePersonnes } from './PucesDePersonnes'
 import './RiviereDuProjet.css'
 import './RiviereDuProjet.noms-crayon.css'
 import './RiviereDuProjet.collegues.css'
@@ -122,18 +124,6 @@ const COLONNE_SERREE = 12
  */
 const ECHELLE_TEXTE = 0.55
 const DEMANDES_DE_LA_FICHE = 12
-const COULEURS_PERSONNES = ['#e9bd4e', '#4fb6e0', '#ff85c8', '#7cc46b', '#b48cff', '#ff9f5a']
-
-/**
- * La couleur de punaise de la i-ème personne : une couleur par personne. Au-delà de la
- * palette, l'ancien `i % 6` redonnait la couleur d'une autre ; l'angle d'or écarte chaque teinte
- * suivante de toutes les précédentes.
- */
-function couleurDePersonne(i: number): string {
-  if (i < COULEURS_PERSONNES.length) return COULEURS_PERSONNES[i]
-  const teinte = Math.round(((i - COULEURS_PERSONNES.length) * 137.508 + 20) % 360)
-  return `hsl(${teinte}, 70%, 55%)`
-}
 
 function stockage(): Storage | null {
   try {
@@ -539,33 +529,19 @@ export function RiviereDuProjet({
           </button>
         )}
         {presents.length > 0 && (
-          <span className="riviere-personnes" role="group" aria-label={t('riviere.personnes')}>
-            <button
-              type="button"
-              className={`riviere-puce${personne === null ? ' is-actif' : ''}`}
-              aria-pressed={personne === null}
-              onClick={() => setPersonne(null)}
-            >
-              {t('riviere.tous')}
-            </button>
-            {presents.map((d) => (
-              <button
-                key={d.cle}
-                type="button"
-                data-testid="riviere-personne"
-                className={`riviere-puce${personne === d.cle ? ' is-actif' : ''}`}
-                style={{ '--riviere-personne': couleurs.get(d.cle) } as React.CSSProperties}
-                aria-pressed={personne === d.cle}
-                // Barré au crayon quand une AUTRE personne est choisie : sans choix,
-                // tout le monde est affiché, donc personne n'est barré.
-                data-barre={personne !== null && personne !== d.cle ? 'true' : undefined}
-                title={d.email ?? d.nom}
-                onClick={() => setPersonne(personne === d.cle ? null : d.cle)}
-              >
-                {d.nom}
-              </button>
-            ))}
-          </span>
+          <PucesDePersonnes
+            aria={t('riviere.personnes')}
+            libelleTous={t('riviere.tous')}
+            personnes={presents.map((d) => ({
+              cle: d.cle,
+              nom: d.nom,
+              couleur: couleurs.get(d.cle),
+              titre: d.email ?? d.nom,
+              testid: 'riviere-personne'
+            }))}
+            choisie={personne}
+            onChoisir={setPersonne}
+          />
         )}
         {/* Un menu et non des puces comme les noms : les projets sont plus nombreux, et la
             barre doit tenir sur une ligne (« tout doit rentrer dans l'écran en hauteur »). Seul

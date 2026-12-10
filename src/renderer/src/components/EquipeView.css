@@ -54,6 +54,18 @@
   color: var(--text);
 }
 
+/* ---- En tête : « Tous » et un nom au feutre par collègue (puces de la Rivière) ------------------ */
+.equipe-personnes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 2px 4px;
+}
+.equipe-personnes > .equipe-listes-titre {
+  margin: 0;
+}
+
 /* ---- Le corps : deux panneaux côte à côte ----------------------------------------------------- */
 .equipe-corps {
   display: grid;
@@ -84,7 +96,6 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-.equipe-collegues,
 .equipe-fils {
   display: flex;
   flex-direction: column;
@@ -93,7 +104,6 @@
   padding: 0;
   list-style: none;
 }
-.equipe-collegue,
 .equipe-fil-ligne {
   display: flex;
   flex-direction: column;
@@ -108,32 +118,47 @@
   text-align: left;
   cursor: pointer;
 }
-.equipe-collegue:hover,
 .equipe-fil-ligne:hover {
   background: var(--surface-hover);
 }
-.equipe-collegue.is-actif,
 .equipe-fil-ligne.is-actif {
   border-color: color-mix(in srgb, var(--gold) 45%, transparent);
   background: var(--surface-selected);
 }
-.equipe-collegue-nom,
 .equipe-fil-titre {
   overflow: hidden;
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.equipe-collegue-nom {
-  font-weight: 600;
-}
-.equipe-collegue-meta,
 .equipe-fil-meta {
   overflow: hidden;
   color: var(--text-dim);
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Sous « Tous », chaque fil est signé de son auteur, précédé d'un point de la couleur de son nom en
+   tête : un point et non le texte, que le jaune rendrait illisible sur un thème clair. */
+.equipe-fil-auteur {
+  margin-right: 4px;
+  color: var(--text);
+  font-weight: 600;
+}
+.equipe-fil-auteur::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--equipe-personne);
+  vertical-align: 1px;
+}
+.equipe-fil-auteur::after {
+  content: ' ·';
+  color: var(--text-dim);
+  font-weight: 400;
 }
 .equipe-vide {
   display: flex;

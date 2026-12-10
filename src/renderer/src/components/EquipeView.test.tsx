@@ -164,33 +164,49 @@ afterEach(() => {
 })
 
 describe('vue Équipe : collègues → fils → fil', () => {
-  it('liste les collègues avec leur nombre de fils et leur dernière activité', async () => {
+  it('en haut, « Tous » puis un nom au feutre par collègue, sa couleur, ses fils en infobulle', async () => {
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX), filDUnCollegue: vi.fn() })
     const vue = await monter()
-    const collegues = parId(vue, 'equipe-collegues')
-    expect(collegues?.textContent).toContain('Alice Martin')
-    expect(parId(vue, 'equipe-collegue-alice')?.textContent).toContain('2 fils')
-    expect(parId(vue, 'equipe-collegue-alice')?.textContent).toContain('Actif le')
+    const rangee = parId(vue, 'equipe-collegues')
+    // La rangée de noms de la Rivière du Board, au-dessus des colonnes et non dans l'une d'elles.
+    expect(rangee?.className).toContain('riviere-personnes')
+    expect(rangee?.closest('.equipe-corps')).toBeNull()
+    expect(rangee?.textContent).toContain('Alice Martin')
+    expect(parId(vue, 'equipe-collegue-tous')?.getAttribute('aria-pressed')).toBe('true')
+    const alice = parId(vue, 'equipe-collegue-alice') as HTMLElement
+    expect(alice.className).toContain('riviere-puce')
+    expect(alice.style.getPropertyValue('--riviere-personne')).toBe('#e9bd4e')
+    expect(alice.title).toContain('2 fils')
+    expect(alice.title).toContain('Actif le')
     // Le singulier : « 1 fil », pas « 1 fils ».
-    expect(parId(vue, 'equipe-collegue-bruno')?.textContent).toContain('1 fil')
-    expect(parId(vue, 'equipe-collegue-bruno')?.textContent).not.toContain('1 fils')
-    expect(parId(vue, 'equipe-collegue-carole')?.textContent).toContain('Partage coupé')
-    // Le premier collègue est choisi d'office : ses fils sont listés, titre et projet.
-    const fils = parId(vue, 'equipe-fils')
-    expect(fils?.textContent).toContain('Refonte de la facturation')
-    expect(fils?.textContent).toContain('Factures')
-    expect(fils?.textContent).toContain('Export comptable')
+    expect(parId(vue, 'equipe-collegue-bruno')?.title).toContain('1 fil')
+    expect(parId(vue, 'equipe-collegue-bruno')?.title).not.toContain('1 fils')
+    expect(parId(vue, 'equipe-collegue-carole')?.title).toContain('Partage coupé')
+    // « Tous » d'office : les fils de toute l'équipe, du plus récent au plus ancien, chacun signé.
+    const lignes = [...vue.querySelectorAll('[data-testid^="equipe-fil-conv-"]')].map((b) =>
+      b.getAttribute('data-testid')
+    )
+    expect(lignes).toEqual(['equipe-fil-conv-10', 'equipe-fil-conv-11', 'equipe-fil-conv-20'])
+    expect(parId(vue, 'equipe-fil-conv-20')?.textContent).toContain('Bruno')
+    expect(parId(vue, 'equipe-fils')?.textContent).toContain('Factures')
+    expect(vue.textContent).toContain('Fils de toute l’équipe')
     expect(parId(vue, 'equipe-bandeau')).toBeNull()
   })
 
-  it('choisir un autre collègue montre SES fils ; un partage coupé le dit', async () => {
+  it('choisir un collègue ne garde que SES fils et raye les autres noms ; « Tous » les rend', async () => {
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX), filDUnCollegue: vi.fn() })
     const vue = await monter()
     await cliquer(parId(vue, 'equipe-collegue-bruno'))
+    expect(parId(vue, 'equipe-collegue-bruno')?.getAttribute('aria-pressed')).toBe('true')
+    expect(parId(vue, 'equipe-collegue-alice')?.getAttribute('data-barre')).toBe('true')
     expect(parId(vue, 'equipe-fils')?.textContent).toContain('Site vitrine')
     expect(parId(vue, 'equipe-fils')?.textContent).not.toContain('Refonte de la facturation')
     await cliquer(parId(vue, 'equipe-collegue-carole'))
     expect(parId(vue, 'equipe-fils-vide')?.textContent).toContain('Carole a coupé le partage')
+    await cliquer(parId(vue, 'equipe-collegue-tous'))
+    expect(parId(vue, 'equipe-collegue-alice')?.getAttribute('data-barre')).toBeNull()
+    expect(parId(vue, 'equipe-fils')?.textContent).toContain('Refonte de la facturation')
+    expect(parId(vue, 'equipe-fils')?.textContent).toContain('Site vitrine')
   })
 
   it('ouvre un fil en lecture : messages en Markdown, auteur, champ d’écriture en bas', async () => {
@@ -370,6 +386,7 @@ describe('vue Équipe : écrire chez un collègue (lot 4)', () => {
   it('titre « Fils d’Alice Martin » : « d’ » devant une voyelle', async () => {
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
     const vue = await monter()
+    await cliquer(parId(vue, 'equipe-collegue-alice'))
     expect(vue.textContent).toContain('Fils d’Alice Martin')
     expect(vue.textContent).not.toContain('Fils de Alice')
     await cliquer(parId(vue, 'equipe-collegue-bruno'))
@@ -405,6 +422,9 @@ describe('vue Équipe : écrire chez un collègue (lot 4)', () => {
       mesEnvois: vi.fn(async () => ({ envois: [] }))
     })
     const vue = await monter()
+    // Sous « Tous », aucun destinataire n'est choisi : pas de nouveau fil.
+    expect(parId(vue, 'equipe-nouveau-fil')).toBeNull()
+    await cliquer(parId(vue, 'equipe-collegue-alice'))
     const bouton = parId(vue, 'equipe-nouveau-fil')
     expect(bouton?.textContent).toContain('Nouveau fil chez Alice Martin')
     await cliquer(bouton)
@@ -443,6 +463,7 @@ describe('vue Équipe : écrire chez un collègue (lot 4)', () => {
       }))
     })
     const vue = await monter()
+    await cliquer(parId(vue, 'equipe-collegue-alice'))
     await cliquer(parId(vue, 'equipe-nouveau-fil'))
     expect(parId(vue, 'equipe-envoi-e-1')?.textContent).toContain('Acceptée le')
     await cliquer(parId(vue, 'equipe-envoi-voir-e-1'))

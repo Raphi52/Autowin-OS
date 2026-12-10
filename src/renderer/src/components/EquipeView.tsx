@@ -3,8 +3,10 @@
  * dans le dossier du Board, couper ou rétablir le partage des miens, écrire chez un collègue et
  * répondre à ses demandes (`EquipeDemandes.tsx`).
  *
- * Trois colonnes de lecture : les collègues (nom, nombre de fils, dernière activité), les fils du
- * collègue choisi (titre, projet, date), puis le fil ouvert. Le processus principal relit le partage
+ * En tête, la rangée de noms au feutre de la Rivière du Board (`PucesDePersonnes.tsx`) : « Tous », puis
+ * un nom par collègue, son nombre de fils et sa dernière activité en infobulle. Dessous, deux colonnes :
+ * les fils (titre, projet, date ; ceux de toute l'équipe sous « Tous », du plus récent au plus ancien,
+ * chacun signé), puis le fil ouvert. Le processus principal relit le partage
  * (`window.api.filsDesCollegues` / `filDUnCollegue`, câblés au lot 1) ; la vue le redemande toutes les
  * 10 s tant qu'elle est affichée.
  *
@@ -32,6 +34,7 @@ import {
 import { formaterDate } from '../langue'
 import { nomDeDestination } from '../textes'
 import { useTextesEquipe } from '../textes-ecrans/equipe'
+import { couleurDePersonne } from './couleur-de-personne'
 import { DemandesRecues, EcrireChezUnCollegue } from './EquipeDemandes'
 import {
   commenceParUneVoyelle,
@@ -43,6 +46,7 @@ import {
   useMesEnvois,
   type Traduire
 } from './equipe-demandes'
+import { PucesDePersonnes } from './PucesDePersonnes'
 import { Spinner } from './Spinner'
 import { ViewTopBar } from './ViewTopBar'
 import './EquipeView.css'
@@ -246,8 +250,26 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
   }, [active, relireEquipe, lireLeFil])
 
   const collegues = useMemo(() => donnees?.collegues ?? [], [donnees])
-  // Le collègue choisi, sinon le premier : la liste de ses fils n'est jamais vide d'office.
-  const collegue = collegues.find((c) => c.compte === compteChoisi) ?? collegues[0] ?? null
+  // Le collègue choisi ; aucun (ou parti du partage) = « Tous ».
+  const collegue = collegues.find((c) => c.compte === compteChoisi) ?? null
+  const couleurs = useMemo(
+    () => new Map(collegues.map((c, i) => [c.compte, couleurDePersonne(i)])),
+    [collegues]
+  )
+  const nomDe = (compte: string): string =>
+    collegues.find((c) => c.compte === compte)?.nom ?? compte
+  // Sous « Tous », les fils lisibles de toute l'équipe, le plus récent d'abord.
+  const filsAffiches = useMemo(() => {
+    const sources = collegue ? [collegue] : collegues.filter((c) => !c.coupe && !c.erreur)
+    const lignes = sources.flatMap((c) =>
+      c.fils.map((fil) => ({ compte: c.compte, nom: c.nom, fil }))
+    )
+    return collegue
+      ? lignes
+      : lignes.sort(
+          (a, b) => Date.parse(b.fil.derniereActivite) - Date.parse(a.fil.derniereActivite)
+        )
+  }, [collegue, collegues])
 
   const ouvrir = (cible: Selection): void => {
     setNouveauChez(null)
@@ -257,10 +279,11 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
     void lireLeFil(cible, false)
   }
 
-  const choisirCollegue = (compte: string): void => {
+  const choisirCollegue = (compte: string | null): void => {
     setCompteChoisi(compte)
     if (nouveauChez !== compte) setNouveauChez(null)
-    if (selectionCourante.current?.compte === compte) return
+    // « Tous » montre aussi le fil ouvert : il reste ouvert.
+    if (compte === null || selectionCourante.current?.compte === compte) return
     selectionCourante.current = null
     setSelection(null)
   }
@@ -342,96 +365,103 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
       <DemandesRecues etat={recues.etat} poser={recues.poser} t={t} />
 
       {collegues.length > 0 && (
+        <div className="equipe-personnes">
+          <h3 className="equipe-listes-titre">{t('collegues.titre')}</h3>
+          <PucesDePersonnes
+            aria={t('personnes.aria')}
+            libelleTous={t('personnes.tous')}
+            testid="equipe-collegues"
+            testidTous="equipe-collegue-tous"
+            choisie={collegue?.compte ?? null}
+            onChoisir={choisirCollegue}
+            personnes={collegues.map((c) => {
+              const activite = derniereActivite(c)
+              const etat = c.erreur
+                ? t('collegue.illisible', { erreur: c.erreur })
+                : c.coupe
+                  ? t('collegue.coupe')
+                  : t(c.fils.length === 1 ? 'collegue.fil' : 'collegue.fils', { n: c.fils.length })
+              return {
+                cle: c.compte,
+                nom: c.nom,
+                couleur: couleurs.get(c.compte),
+                titre:
+                  activite && !c.erreur
+                    ? `${etat} · ${t('collegue.activite', { date: dateCourte(activite) })}`
+                    : etat,
+                testid: `equipe-collegue-${c.compte}`
+              }
+            })}
+          />
+        </div>
+      )}
+
+      {collegues.length > 0 && (
         <div className="equipe-corps">
           <nav className="equipe-listes" aria-label={t('liste.aria')}>
-            <h3 className="equipe-listes-titre">{t('collegues.titre')}</h3>
-            <ul className="equipe-collegues" data-testid="equipe-collegues">
-              {collegues.map((c) => {
-                const activite = derniereActivite(c)
-                return (
-                  <li key={c.compte}>
-                    <button
-                      type="button"
-                      className={`equipe-collegue${c.compte === collegue?.compte ? ' is-actif' : ''}`}
-                      data-testid={`equipe-collegue-${c.compte}`}
-                      aria-pressed={c.compte === collegue?.compte}
-                      onClick={() => choisirCollegue(c.compte)}
-                    >
-                      <span className="equipe-collegue-nom">{c.nom}</span>
-                      <span className="equipe-collegue-meta">
-                        {c.erreur
-                          ? t('collegue.illisible', { erreur: c.erreur })
-                          : c.coupe
-                            ? t('collegue.coupe')
-                            : t(c.fils.length === 1 ? 'collegue.fil' : 'collegue.fils', {
-                                n: c.fils.length
-                              })}
-                        {activite && !c.erreur && (
-                          <> · {t('collegue.activite', { date: dateCourte(activite) })}</>
-                        )}
-                      </span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-
-            {collegue && (
-              <>
-                <h3 className="equipe-listes-titre">
-                  {t(commenceParUneVoyelle(collegue.nom) ? 'fils.titreElide' : 'fils.titre', {
+            <h3 className="equipe-listes-titre">
+              {collegue
+                ? t(commenceParUneVoyelle(collegue.nom) ? 'fils.titreElide' : 'fils.titre', {
                     nom: collegue.nom
-                  })}
-                </h3>
-                {!collegue.coupe && !collegue.erreur && projets.length > 0 && (
-                  <button
-                    type="button"
-                    className={`equipe-fil-ligne equipe-nouveau-fil${nouveauChez === collegue.compte ? ' is-actif' : ''}`}
-                    data-testid="equipe-nouveau-fil"
-                    aria-pressed={nouveauChez === collegue.compte}
-                    onClick={() => ouvrirNouveauFil(collegue.compte)}
-                  >
-                    <span className="equipe-fil-titre">
-                      ＋ {t('nouveau.bouton', { nom: collegue.nom })}
-                    </span>
-                  </button>
-                )}
-                {collegue.coupe || collegue.fils.length === 0 ? (
-                  <p className="equipe-vide" data-testid="equipe-fils-vide">
-                    {collegue.erreur
-                      ? t('collegue.illisible', { erreur: collegue.erreur })
-                      : collegue.coupe
-                        ? t('fils.coupe', { nom: collegue.nom })
-                        : t('fils.aucun')}
-                  </p>
-                ) : (
-                  <ul className="equipe-fils" data-testid="equipe-fils">
-                    {collegue.fils.map((f) => {
-                      const ouvert =
-                        selection?.compte === collegue.compte &&
-                        selection.conversationId === f.conversationId
-                      return (
-                        <li key={f.conversationId}>
-                          <button
-                            type="button"
-                            className={`equipe-fil-ligne${ouvert ? ' is-actif' : ''}`}
-                            data-testid={`equipe-fil-${f.conversationId}`}
-                            aria-pressed={ouvert}
-                            onClick={() =>
-                              ouvrir({ compte: collegue.compte, conversationId: f.conversationId })
-                            }
-                          >
-                            <span className="equipe-fil-titre">{f.titre || f.conversationId}</span>
-                            <span className="equipe-fil-meta">
-                              {f.projet.libelle} · {dateCourte(f.derniereActivite)}
+                  })
+                : t('fils.titreTous')}
+            </h3>
+            {collegue && !collegue.coupe && !collegue.erreur && projets.length > 0 && (
+              <button
+                type="button"
+                className={`equipe-fil-ligne equipe-nouveau-fil${nouveauChez === collegue.compte ? ' is-actif' : ''}`}
+                data-testid="equipe-nouveau-fil"
+                aria-pressed={nouveauChez === collegue.compte}
+                onClick={() => ouvrirNouveauFil(collegue.compte)}
+              >
+                <span className="equipe-fil-titre">
+                  ＋ {t('nouveau.bouton', { nom: collegue.nom })}
+                </span>
+              </button>
+            )}
+            {collegue && (collegue.coupe || collegue.erreur) ? (
+              <p className="equipe-vide" data-testid="equipe-fils-vide">
+                {collegue.erreur
+                  ? t('collegue.illisible', { erreur: collegue.erreur })
+                  : t('fils.coupe', { nom: collegue.nom })}
+              </p>
+            ) : filsAffiches.length === 0 ? (
+              <p className="equipe-vide" data-testid="equipe-fils-vide">
+                {t('fils.aucun')}
+              </p>
+            ) : (
+              <ul className="equipe-fils" data-testid="equipe-fils">
+                {filsAffiches.map(({ compte, nom, fil: f }) => {
+                  const ouvert =
+                    selection?.compte === compte && selection.conversationId === f.conversationId
+                  return (
+                    <li key={`${compte}/${f.conversationId}`}>
+                      <button
+                        type="button"
+                        className={`equipe-fil-ligne${ouvert ? ' is-actif' : ''}`}
+                        data-testid={`equipe-fil-${f.conversationId}`}
+                        aria-pressed={ouvert}
+                        onClick={() => ouvrir({ compte, conversationId: f.conversationId })}
+                      >
+                        <span className="equipe-fil-titre">{f.titre || f.conversationId}</span>
+                        <span className="equipe-fil-meta">
+                          {!collegue && (
+                            <span
+                              className="equipe-fil-auteur"
+                              style={
+                                { '--equipe-personne': couleurs.get(compte) } as React.CSSProperties
+                              }
+                            >
+                              {nom}
                             </span>
-                          </button>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                )}
-              </>
+                          )}
+                          {f.projet.libelle} · {dateCourte(f.derniereActivite)}
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
             )}
           </nav>
 
@@ -457,9 +487,7 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
                 />
               </>
             ) : !selection ? (
-              <p className="equipe-vide">
-                {collegue ? t('fil.choisir') : t('fils.choisirCollegue')}
-              </p>
+              <p className="equipe-vide">{t('fil.choisir')}</p>
             ) : fil.etat === 'chargement' ? (
               <p className="equipe-vide" role="status">
                 <Spinner size={16} />
@@ -503,11 +531,7 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
                     >
                       <div className="equipe-message-entete">
                         <span className="equipe-message-auteur">
-                          {m.role === 'user'
-                            ? collegue?.compte === selection.compte
-                              ? collegue.nom
-                              : selection.compte
-                            : t('message.agent')}
+                          {m.role === 'user' ? nomDe(selection.compte) : t('message.agent')}
                         </span>
                         <time dateTime={m.date}>{dateCourte(m.date)}</time>
                       </div>
@@ -525,7 +549,7 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
                   <EcrireChezUnCollegue
                     key={`${selection.compte}/${selection.conversationId}`}
                     compte={selection.compte}
-                    nom={collegue?.compte === selection.compte ? collegue.nom : selection.compte}
+                    nom={nomDe(selection.compte)}
                     conversationId={selection.conversationId}
                     projets={[]}
                     envois={envoisVers(
