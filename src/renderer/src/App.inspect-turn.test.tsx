@@ -106,8 +106,6 @@ describe('App inspect-turn navigation', () => {
       // Carte des besoins (2026-10-22), placée avant Maintenance dans navigation.ts.
       // Renommée « Carte du projet », puis « Board » : même identifiant `besoins`.
       'Board',
-      // Vue Équipe : les fils que les collègues partagent dans le dossier du Board, juste après lui.
-      'Équipe',
       // L'ancienne vue Tests, renommée Maintenance : même identifiant `tests`.
       'Maintenance',
       'Settings'
@@ -123,12 +121,13 @@ describe('App inspect-turn navigation', () => {
       'task-manager',
       'worktree',
       'besoins',
-      'equipe',
       'tests',
       'settings'
     ]) {
       expect(container.querySelector(`[data-testid="nav-${id}"]`)).not.toBeNull()
     }
+    // L'écran Équipe est supprimé : ses fils et ses demandes vivent dans le chat.
+    expect(container.querySelector('[data-testid="nav-equipe"]')).toBeNull()
     await act(async () => root.unmount())
   })
 

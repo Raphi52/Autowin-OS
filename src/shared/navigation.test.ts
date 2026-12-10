@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { APP_DESTINATIONS, normalizeDestination, resolveAppLocation } from './navigation'
 
 describe('registre canonique des destinations Autowin', () => {
-  it('expose les onze domaines produit, Accueil en tete', () => {
+  it('expose les dix domaines produit, Accueil en tete', () => {
     expect(APP_DESTINATIONS.map(({ id }) => id)).toEqual([
       'accueil',
       'chat',
@@ -12,10 +12,17 @@ describe('registre canonique des destinations Autowin', () => {
       'task-manager',
       'worktree',
       'besoins',
-      'equipe',
       'tests',
       'settings'
     ])
+  })
+
+  // L'écran Équipe n'existe plus : les fils des collègues et leurs demandes vivent dans le chat. Un
+  // onglet mémorisé sur `equipe`, ou un agent qui dit « Équipe », y aboutit, et la réponse ne le
+  // marque pas « non compris » comme une destination inconnue.
+  it.each(['equipe', 'Équipe', 'équipe'])('« %s » mène au chat', (nom) => {
+    expect(normalizeDestination(nom)).toBe('chat')
+    expect(resolveAppLocation(nom)).toEqual({ destination: 'chat' })
   })
 
   // L'ancien écran Tickets : ses tickets externes sont l'onglet « Tickets » du Board, sa

@@ -171,8 +171,6 @@ export const VUES_CONNUES = [
   'worktree',
   // Carte des besoins (conv-1089) — `ui-capture.vues.test.mjs` garde cette liste égale au catalogue.
   'besoins',
-  // Vue Équipe : les fils partagés des collègues.
-  'equipe',
   'settings'
 ]
 

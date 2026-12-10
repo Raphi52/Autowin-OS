@@ -1,11 +1,12 @@
 import { tableDeTextes } from '../textes'
 
 /**
- * TEXTES — LA VUE « ÉQUIPE » (plan « Vue Équipe »).
+ * TEXTES — LES FILS ET LES DEMANDES DES COLLÈGUES (l'écran Équipe n'existe plus : ses pièces vivent
+ * dans le chat et le Board).
  *
- * Écrans couverts : `EquipeView`, les fils que les collègues partagent dans le dossier du Board, lus
- * en lecture seule, et l'interrupteur « Partager mes fils » ; `EquipeDemandes`, écrire chez un
- * collègue, répondre à ses demandes, et la pastille de l'entrée Équipe dans la navigation.
+ * Pièces couvertes : `PartageDeMesFils`, l'interrupteur « Partager mes fils » du menu ⚙ du Board ;
+ * `FilDUnCollegue`, le fil d'un collègue lu dans le chat et écrire chez lui ; `EquipeDemandes`,
+ * répondre à ses demandes en tête de la liste du chat, et la pastille de l'entrée Chat du menu.
  * Mêmes règles, vérifiées par `tables.test.ts` : le français fait foi, l'anglais a les mêmes clés et
  * les mêmes `{valeurs}`.
  */
@@ -18,29 +19,6 @@ export const TEXTES_FR = {
   'partage.attente': 'Partage actif : premier envoi en attente.',
   'partage.coupe': 'Vos fils ne sont pas partagés.',
   'partage.echec': 'Le dernier envoi de vos fils a échoué : {erreur}',
-  'partage.sansDossier':
-    'Aucun dossier du Board choisi : rien n’est partagé ni relu. Choisissez-le dans le Board (bouton 📁).',
-  'etat.apiAbsente':
-    'Cette fenêtre date d’avant la vue Équipe : redémarrez Autowin pour lire les fils de vos collègues.',
-  'etat.chargement': 'Lecture du dossier partagé…',
-  'etat.injoignable': 'Dossier partagé injoignable : {erreur}. Nouvel essai dans 10 secondes.',
-  'etat.echecLecture': 'Lecture des fils impossible : {erreur}. Nouvel essai dans 10 secondes.',
-  'etat.aucunCollegue': 'Aucun collègue ne partage encore ses fils dans ce dossier.',
-  'liste.aria': 'Fils des collègues',
-  'collegues.titre': 'Collègues',
-  'personnes.aria': 'Choisir un collègue',
-  'personnes.tous': 'Tous',
-  'collegue.fil': '{n} fil',
-  'collegue.fils': '{n} fils',
-  'collegue.activite': 'Actif le {date}',
-  'collegue.coupe': 'Partage coupé',
-  'collegue.illisible': 'Fils illisibles : {erreur}',
-  'fils.titre': 'Fils de {nom}',
-  'fils.titreElide': 'Fils d’{nom}',
-  'fils.titreTous': 'Fils de toute l’équipe',
-  'fils.aucun': 'Aucun fil partagé ces 14 derniers jours.',
-  'fils.coupe': '{nom} a coupé le partage de ses fils.',
-  'fil.choisir': 'Choisissez un fil à gauche pour le lire.',
   'fil.chargement': 'Ouverture du fil…',
   'fil.absent': 'Ce fil n’est plus partagé, ou son fichier est illisible.',
   'fil.origine': 'Partagé par le dossier {compte} · {n} messages · enregistré le {date}',
@@ -102,29 +80,6 @@ export const TEXTES_EN: Record<CleEquipe, string> = {
   'partage.attente': 'Sharing on: first copy pending.',
   'partage.coupe': 'Your threads are not shared.',
   'partage.echec': 'The last copy of your threads failed: {erreur}',
-  'partage.sansDossier':
-    'No Board folder chosen: nothing is shared or read. Choose it in the Board (📁 button).',
-  'etat.apiAbsente':
-    'This window predates the Team view: restart Autowin to read your colleagues’ threads.',
-  'etat.chargement': 'Reading the shared folder…',
-  'etat.injoignable': 'Shared folder unreachable: {erreur}. Retrying in 10 seconds.',
-  'etat.echecLecture': 'Could not read the threads: {erreur}. Retrying in 10 seconds.',
-  'etat.aucunCollegue': 'No colleague shares their threads in this folder yet.',
-  'liste.aria': 'Colleagues’ threads',
-  'collegues.titre': 'Colleagues',
-  'personnes.aria': 'Choose a colleague',
-  'personnes.tous': 'All',
-  'collegue.fil': '{n} thread',
-  'collegue.fils': '{n} threads',
-  'collegue.activite': 'Active on {date}',
-  'collegue.coupe': 'Sharing off',
-  'collegue.illisible': 'Unreadable threads: {erreur}',
-  'fils.titre': '{nom}’s threads',
-  'fils.titreElide': '{nom}’s threads',
-  'fils.titreTous': 'Threads from the whole team',
-  'fils.aucun': 'No thread shared in the last 14 days.',
-  'fils.coupe': '{nom} turned off sharing their threads.',
-  'fil.choisir': 'Choose a thread on the left to read it.',
   'fil.chargement': 'Opening the thread…',
   'fil.absent': 'This thread is no longer shared, or its file is unreadable.',
   'fil.origine': 'Shared by the {compte} folder · {n} messages · saved on {date}',

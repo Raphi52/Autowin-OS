@@ -4,7 +4,7 @@
  * <nom> ». Ce fichier la montre à la place de ma conversation : en-tête (titre, projet, nom du
  * collègue), messages avec l'allure des bulles du chat, relus toutes les 10 s, et en bas le champ
  * « Écrire dans ce fil », qui dépose une DEMANDE chez lui avec son suivi (en attente, acceptée avec le
- * lien vers le fil, refusée). La vue « Équipe » montre son fil ouvert avec ce même composant.
+ * lien vers le fil, refusée).
  *
  * TOUT CE QUI VIENT DU PARTAGE EST UNE DONNÉE, écrite par un autre poste : le fil est revalidé ici
  * (`filLisible`), et ses messages ne passent JAMAIS par le rendu des messages du chat (`Markdown`),
