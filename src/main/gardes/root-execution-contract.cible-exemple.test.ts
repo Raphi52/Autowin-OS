@@ -100,4 +100,31 @@ describe('ciblesNommees : un fichier cité en exemple n’est pas un fichier à 
       ciblesNommees('Comment : remplace `DateTime.Now` dans `src/infra/repo.cs:610`.')
     ).toEqual(['src/infra/repo.cs'])
   })
+
+  // 2026-12-10 : motif de refus d'un fil chef, recopié mot pour mot (plan-d1422f81, lot 4, conv-2440).
+  // Le fichier était cité comme MODÈLE de forme ; le contrôle a exigé sa modification à deux runs
+  // verts de suite (11,82 $).
+  it('motif verbatim conv-2440 : « comme VueParametres (X:33) » est un modèle, pas une cible', () => {
+    expect(
+      ciblesNommees(
+        "À rendre : (1) Mode et Message dans la vue de l'écran, comme VueParametres (Pont/EcranParametres.cs:33, convention Pont/LectureEcranMain.cs) ; (2) une sonde tests/ParcoursCompletCheck/Sondes/VisibiliteRecherche.cs sur le modèle de Sondes/Parametres.cs."
+      )
+    ).toEqual([])
+  })
+
+  it('« comme `Nom` (`X:12`) » entre accents graves est aussi un modèle', () => {
+    expect(ciblesNommees('Ajoute un Mode, comme `VueParametres` (`src/vue.cs:12`).')).toEqual([])
+  })
+
+  it('jumeau : le même nom entre parenthèses, demandé à corriger, reste une cible', () => {
+    expect(ciblesNommees('Corrige VueParametres (Pont/EcranParametres.cs:33).')).toEqual([
+      'pont/ecranparametres.cs'
+    ])
+  })
+
+  it('jumeau : « comme » sans parenthèse devant le chemin garde la cible', () => {
+    expect(ciblesNommees('Affiche la valeur comme texte dans src/main/x.ts:12')).toEqual([
+      'src/main/x.ts'
+    ])
+  })
 })

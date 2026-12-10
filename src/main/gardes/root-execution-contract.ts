@@ -320,6 +320,17 @@ const MENTION_DE_REFERENCE = new RegExp(
 )
 
 /**
+ * « comme <Nom> (chemin:ligne) » : le chemin entre parenthèses situe le MODÈLE nommé juste avant.
+ *
+ * Défaut vécu (2026-12-10, conv-2440) : un fil chef refuse un lot en demandant « Mode et Message
+ * dans la vue de l'écran, comme VueParametres (Pont/EcranParametres.cs:33…) ». Le contrôle final a
+ * exigé la modification de ce modèle à deux runs verts de suite. Un seul mot entre « comme » et la
+ * parenthèse, la parenthèse ouverte juste avant le chemin : « Affiche la valeur comme texte dans
+ * x.ts:12 » garde sa cible.
+ */
+const MODELE_NOMME_EN_PARENTHESE = /\b(?:comme|like)\s+\x60?[\w.]+\x60?\s*\(\s*\x60?$/i
+
+/**
  * La proposition qui PRÉCÈDE un chemin, lettre de lecteur comprise.
  *
  * `CIBLE_ANCREE` commence APRÈS `D:` (le deux-points n'est pas un caractère de chemin), et `:` est
@@ -445,6 +456,7 @@ export function ciblesNommees(
     if (HORS_PERIMETRE.test(large)) continue
     if (NEGATED_MENTION_PREFIX.test(clauseBefore(texte, index))) continue
     if (MENTION_DE_REFERENCE.test(clauseAvantChemin(texte, index))) continue
+    if (MODELE_NOMME_EN_PARENTHESE.test(clauseAvantChemin(texte, index))) continue
     const avantParenthese = avantParentheseOuverte(texte, index)
     if (avantParenthese !== undefined && QUESTION_DE_LECTURE.test(avantParenthese)) continue
     const lecteur = /(?<![A-Za-z])([A-Za-z]):[\\/]$/.exec(
