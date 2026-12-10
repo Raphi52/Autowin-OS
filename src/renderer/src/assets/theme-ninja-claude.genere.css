@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs ninja-claude -- ne pas modifier a la main.
    Theme « Ninja Claude » : couleurs ecrites en dur, transposees vers la palette de Claude
    (or et rose -> terracotta, cyan, violets et gris bleutes -> gris chauds, noirs de fond -> #1f1e1d / #262624).
-   946 regles, 1324 declarations. Voir genererNinjaClaude.
+   947 regles, 1325 declarations. Voir genererNinjaClaude.
    fix-ok: jamais edite a la main -- chaque reecriture vient d'une regeneration apres un changement mesure
    de genererNinjaClaude (AskDecision.css sorti de l'exclusion pour passer en terracotta ; palette recalee
    sur les captures --code-dev). Regeneration repetee = sortie identique (cmp = 0). */
@@ -435,6 +435,9 @@
 }
 :root[data-theme='ninja-claude'] .control-source-badge.is-codex {
     color: #82f4d3
+}
+:root[data-theme='ninja-claude'] .control-source-badge.is-agy {
+    color: var(--gold)
 }
 :root[data-theme='ninja-claude'] .control-source-badge.is-native {
     border-color: rgba(174, 172, 163, 0.42);

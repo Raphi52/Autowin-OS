@@ -108,6 +108,11 @@
   font-size: 13px;
 }
 
+/* components/BlocPageReact.css — tailles */
+:root[data-theme^='malvoyant-'] .bloc-page-react__pages {
+  font-size: 13px;
+}
+
 /* components/BoutonCreux.css — tailles */
 :root[data-theme^='malvoyant-'] .bouton-creux-pastille {
   font-size: 13px;
@@ -225,6 +230,7 @@
 /* components/ChatView.css — tailles */
 :root[data-theme^='malvoyant-'] .conv-search input,
 :root[data-theme^='malvoyant-'] .conv-search-empty,
+:root[data-theme^='malvoyant-'] .chat-fil-collegue-meta,
 :root[data-theme^='malvoyant-'] .conv-date-sort,
 :root[data-theme^='malvoyant-'] .conv-group-head,
 :root[data-theme^='malvoyant-'] .conv-group-chevron,
@@ -300,7 +306,10 @@
 :root[data-theme^='malvoyant-'] .conv-bulk-bar .conv-date-sort,
 :root[data-theme^='malvoyant-'] .thinking-frise-erreur,
 :root[data-theme^='malvoyant-'] .thinking-frise-icone[data-famille='commande']::before,
-:root[data-theme^='malvoyant-'] .msg-lecture-etiquette {
+:root[data-theme^='malvoyant-'] .msg-lecture-etiquette,
+:root[data-theme^='malvoyant-'] .fil-collegue-origine,
+:root[data-theme^='malvoyant-'] .equipe-ecrire-note,
+:root[data-theme^='malvoyant-'] .equipe-envoi-etat {
   font-size: 13px;
 }
 
@@ -363,6 +372,15 @@
 
 /* components/DossiersDeTravailPanel.css — tailles */
 :root[data-theme^='malvoyant-'] .dossiers-travail__croix {
+  font-size: 13px;
+}
+
+/* components/EquipeDemandes.css — tailles */
+:root[data-theme^='malvoyant-'] .equipe-listes-titre,
+:root[data-theme^='malvoyant-'] .equipe-demande-entete,
+:root[data-theme^='malvoyant-'] .equipe-demande-cible,
+:root[data-theme^='malvoyant-'] .equipe-demande-erreur,
+:root[data-theme^='malvoyant-'] .equipe-pastille {
   font-size: 13px;
 }
 
@@ -858,6 +876,11 @@
   font-size: 13px;
 }
 
+/* components/PartageDeMesFils.css — tailles */
+:root[data-theme^='malvoyant-'] .equipe-partage-etat {
+  font-size: 13px;
+}
+
 /* components/ProdPassphraseGate.css — gris en dur */
 :root[data-theme^='malvoyant-'] .ppg,
 :root[data-theme^='malvoyant-'] .ppg-raison,
@@ -925,6 +948,11 @@
   font-size: 13px;
 }
 
+/* components/RouageDuBoard.css — tailles */
+:root[data-theme^='malvoyant-'] .besoins-rouage-partage-echec {
+  font-size: 13px;
+}
+
 /* components/RouterView.css — gris en dur */
 :root[data-theme^='malvoyant-'] .router-view,
 :root[data-theme^='malvoyant-'] .router-actions .router-standby {
@@ -986,6 +1014,7 @@
 :root[data-theme^='malvoyant-'] .sc-h,
 :root[data-theme^='malvoyant-'] .sc-ab,
 :root[data-theme^='malvoyant-'] .sc-btn,
+:root[data-theme^='malvoyant-'] .sc-remote,
 :root[data-theme^='malvoyant-'] .sc-flux-detail,
 :root[data-theme^='malvoyant-'] .sc-chev,
 :root[data-theme^='malvoyant-'] .sc-diff-title,
