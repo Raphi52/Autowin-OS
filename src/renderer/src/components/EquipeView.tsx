@@ -1,6 +1,7 @@
 /**
- * LA VUE « ÉQUIPE » (plan « Vue Équipe », lot 2) : lire les fils que les collègues partagent dans
- * le dossier du Board, en lecture seule, et couper ou rétablir le partage des miens.
+ * LA VUE « ÉQUIPE » (plan « Vue Équipe », lots 2 et 4) : lire les fils que les collègues partagent
+ * dans le dossier du Board, couper ou rétablir le partage des miens, écrire chez un collègue et
+ * répondre à ses demandes (`EquipeDemandes.tsx`).
  *
  * Trois colonnes de lecture : les collègues (nom, nombre de fils, dernière activité), les fils du
  * collègue choisi (titre, projet, date), puis le fil ouvert. Le processus principal relit le partage
@@ -14,7 +15,9 @@
  * n'est pas chargée (elle préviendrait un serveur tiers), et seul un lien http(s) s'ouvre — dehors.
  *
  * Partage injoignable, aucun dossier, aucun collègue, preload d'avant redémarrage : chaque cas a son
- * message, jamais un écran vide. Le bas du fil garde la place du champ d'écriture du lot 4.
+ * message, jamais un écran vide. Le bas du fil ouvert porte le champ « Écrire dans ce fil » ; « Nouveau
+ * fil chez <nom> », sous le collègue, ouvre le même champ pour un fil neuf d'un de ses projets. Les
+ * demandes reçues passent en tête, avant les collègues : elles attendent une réponse.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
@@ -27,8 +30,19 @@ import {
   type FilsDUnCollegue
 } from '../../../shared/fils-partages'
 import { formaterDate } from '../langue'
-import { nomDeDestination, type ValeursDeTexte } from '../textes'
-import { useTextesEquipe, type CleEquipe } from '../textes-ecrans/equipe'
+import { nomDeDestination } from '../textes'
+import { useTextesEquipe } from '../textes-ecrans/equipe'
+import { DemandesRecues, EcrireChezUnCollegue } from './EquipeDemandes'
+import {
+  commenceParUneVoyelle,
+  dateCourte,
+  envoisVers,
+  messageDErreur,
+  projetsDesFils,
+  useDemandesRecues,
+  useMesEnvois,
+  type Traduire
+} from './equipe-demandes'
 import { Spinner } from './Spinner'
 import { ViewTopBar } from './ViewTopBar'
 import './EquipeView.css'
@@ -38,19 +52,12 @@ export const RELECTURE_EQUIPE_MS = 10_000
 /** Sous cette distance du bas, le lecteur suit le fil : un message arrivé le garde en bas. */
 const SUIVI_DU_BAS_PX = 80
 
-type Traduire = (cle: CleEquipe, valeurs?: ValeursDeTexte) => string
-
 interface Selection {
   compte: string
   conversationId: string
 }
 
 type EtatDuFil = { etat: 'chargement' } | { etat: 'absent' } | { etat: 'lu'; fil: FilPartage }
-
-const messageDErreur = (e: unknown): string => (e instanceof Error ? e.message : String(e))
-
-const dateCourte = (iso: string): string =>
-  formaterDate(iso, { dateStyle: 'short', timeStyle: 'short' })
 
 /** La dernière activité d'un collègue : son fil le plus récent, sinon l'écriture de son index. */
 function derniereActivite(collegue: FilsDUnCollegue): string | undefined {
@@ -162,6 +169,10 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
   const [selection, setSelection] = useState<Selection | null>(null)
   const [fil, setFil] = useState<EtatDuFil>({ etat: 'chargement' })
   const [basculeEnCours, setBasculeEnCours] = useState(false)
+  /** Le compte chez qui le champ « Nouveau fil » est ouvert, à la place du fil lu. */
+  const [nouveauChez, setNouveauChez] = useState<string | null>(null)
+  const recues = useDemandesRecues()
+  const mesEnvois = useMesEnvois(active, RELECTURE_EQUIPE_MS)
 
   const vivant = useRef(true)
   const lectureEnCours = useRef(false)
@@ -239,6 +250,7 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
   const collegue = collegues.find((c) => c.compte === compteChoisi) ?? collegues[0] ?? null
 
   const ouvrir = (cible: Selection): void => {
+    setNouveauChez(null)
     selectionCourante.current = cible
     setSelection(cible)
     setFil({ etat: 'chargement' })
@@ -247,6 +259,7 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
 
   const choisirCollegue = (compte: string): void => {
     setCompteChoisi(compte)
+    if (nouveauChez !== compte) setNouveauChez(null)
     if (selectionCourante.current?.compte === compte) return
     selectionCourante.current = null
     setSelection(null)
@@ -277,6 +290,12 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
   }, [fil])
 
   const composants = useMemo(() => composantsMarkdown(t), [t])
+  const projets = useMemo(() => projetsDesFils(collegue?.fils ?? []), [collegue])
+  const ouvrirNouveauFil = (compte: string): void => {
+    selectionCourante.current = null
+    setSelection(null)
+    setNouveauChez(compte)
+  }
   // Un preload d'avant redémarrage n'a pas ces canaux : la vue le dit au lieu d'attendre en vain.
   const apiAbsente = typeof window.api?.filsDesCollegues !== 'function'
   const titre = nomDeDestination('equipe', langue)
@@ -320,6 +339,8 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
         </p>
       )}
 
+      <DemandesRecues etat={recues.etat} poser={recues.poser} t={t} />
+
       {collegues.length > 0 && (
         <div className="equipe-corps">
           <nav className="equipe-listes" aria-label={t('liste.aria')}>
@@ -357,7 +378,24 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
 
             {collegue && (
               <>
-                <h3 className="equipe-listes-titre">{t('fils.titre', { nom: collegue.nom })}</h3>
+                <h3 className="equipe-listes-titre">
+                  {t(commenceParUneVoyelle(collegue.nom) ? 'fils.titreElide' : 'fils.titre', {
+                    nom: collegue.nom
+                  })}
+                </h3>
+                {!collegue.coupe && !collegue.erreur && projets.length > 0 && (
+                  <button
+                    type="button"
+                    className={`equipe-fil-ligne equipe-nouveau-fil${nouveauChez === collegue.compte ? ' is-actif' : ''}`}
+                    data-testid="equipe-nouveau-fil"
+                    aria-pressed={nouveauChez === collegue.compte}
+                    onClick={() => ouvrirNouveauFil(collegue.compte)}
+                  >
+                    <span className="equipe-fil-titre">
+                      ＋ {t('nouveau.bouton', { nom: collegue.nom })}
+                    </span>
+                  </button>
+                )}
                 {collegue.coupe || collegue.fils.length === 0 ? (
                   <p className="equipe-vide" data-testid="equipe-fils-vide">
                     {collegue.erreur
@@ -398,7 +436,27 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
           </nav>
 
           <article className="equipe-lecture" data-testid="equipe-lecture">
-            {!selection ? (
+            {collegue && nouveauChez === collegue.compte ? (
+              <>
+                <header className="equipe-lecture-entete">
+                  <h3 className="equipe-lecture-titre">
+                    {t('nouveau.bouton', { nom: collegue.nom })}
+                  </h3>
+                </header>
+                <EcrireChezUnCollegue
+                  key={`${collegue.compte}/nouveau`}
+                  compte={collegue.compte}
+                  nom={collegue.nom}
+                  conversationId={null}
+                  projets={projets}
+                  envois={envoisVers(mesEnvois.envois, collegue.compte, null)}
+                  erreurDesEnvois={mesEnvois.erreur}
+                  onEnvoye={mesEnvois.ajouter}
+                  onVoirFil={(id) => ouvrir({ compte: collegue.compte, conversationId: id })}
+                  t={t}
+                />
+              </>
+            ) : !selection ? (
               <p className="equipe-vide">
                 {collegue ? t('fil.choisir') : t('fils.choisirCollegue')}
               </p>
@@ -461,12 +519,25 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
                     </div>
                   ))}
                 </div>
-                {/* La place du champ d'écriture chez le collègue (lot 4 du plan) : en attendant, le
-                    bas du fil dit qu'il se lit seulement. */}
+                {/* Le fil reste en lecture seule : ce champ dépose une DEMANDE chez le collègue, qui
+                    ne part dans son fil qu'une fois acceptée sur son poste. */}
                 <footer className="equipe-lecture-pied" data-testid="equipe-lecture-pied">
-                  {t('fil.lectureSeule', {
-                    nom: collegue?.compte === selection.compte ? collegue.nom : selection.compte
-                  })}
+                  <EcrireChezUnCollegue
+                    key={`${selection.compte}/${selection.conversationId}`}
+                    compte={selection.compte}
+                    nom={collegue?.compte === selection.compte ? collegue.nom : selection.compte}
+                    conversationId={selection.conversationId}
+                    projets={[]}
+                    envois={envoisVers(
+                      mesEnvois.envois,
+                      selection.compte,
+                      selection.conversationId
+                    )}
+                    erreurDesEnvois={mesEnvois.erreur}
+                    onEnvoye={mesEnvois.ajouter}
+                    onVoirFil={(id) => ouvrir({ compte: selection.compte, conversationId: id })}
+                    t={t}
+                  />
                 </footer>
               </>
             )}

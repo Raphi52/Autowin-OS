@@ -2,7 +2,8 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { FilPartage, FilsDesCollegues } from '../../../shared/fils-partages'
+import type { EnvoiSuivi, EtatDesDemandesRecues } from '../../../main/board/demandes-entre-postes'
+import type { CibleDeLaDemande, FilPartage, FilsDesCollegues } from '../../../shared/fils-partages'
 import { EquipeView, RELECTURE_EQUIPE_MS } from './EquipeView'
 
 /**
@@ -12,7 +13,9 @@ import { EquipeView, RELECTURE_EQUIPE_MS } from './EquipeView'
  *  - du HTML brut d'un message, une image distante ou un lien non http(s) devenus des éléments actifs ;
  *  - un partage injoignable, une lecture qui lève, aucun collègue ou un preload d'avant redémarrage
  *    rendus comme un écran vide ;
- *  - une relecture qui ne revient pas toutes les 10 s, ou qui continue la vue cachée.
+ *  - une relecture qui ne revient pas toutes les 10 s, ou qui continue la vue cachée ;
+ *  - (lot 4) écrire depuis le fil ouvert ou « Nouveau fil chez … » vers une autre cible que celle
+ *    affichée, l'état d'un envoi absent sous son champ, des demandes reçues invisibles dans la vue.
  */
 
 const PROJET = { cle: 'D:\\Factures', libelle: 'Factures' }
@@ -115,6 +118,10 @@ type Api = {
   filsDesCollegues?: () => Promise<FilsDesCollegues>
   filDUnCollegue?: (compte: string, id: string) => Promise<FilPartage | null>
   partagerMesFils?: (actif: boolean) => Promise<unknown>
+  envoyerDemandeAUnPoste?: (a: string, texte: string, cible: CibleDeLaDemande) => Promise<unknown>
+  mesEnvois?: () => Promise<{ envois: EnvoiSuivi[]; erreur?: string }>
+  demandesRecues?: () => Promise<EtatDesDemandesRecues>
+  onDemandesRecues?: (cb: (etat: EtatDesDemandesRecues) => void) => () => void
 }
 
 let racine: Root | null = null
@@ -186,7 +193,7 @@ describe('vue Équipe : collègues → fils → fil', () => {
     expect(parId(vue, 'equipe-fils-vide')?.textContent).toContain('Carole a coupé le partage')
   })
 
-  it('ouvre un fil en lecture seule : messages en Markdown, auteur, place du champ en bas', async () => {
+  it('ouvre un fil en lecture : messages en Markdown, auteur, champ d’écriture en bas', async () => {
     const filDUnCollegue = vi.fn(async () => FIL)
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX), filDUnCollegue })
     const vue = await monter()
@@ -198,9 +205,10 @@ describe('vue Équipe : collègues → fils → fil', () => {
     expect(messages[0].querySelector('strong')?.textContent).toBe('vérifier')
     expect(messages[1].textContent).toContain('Agent')
     expect(parId(vue, 'equipe-lecture')?.textContent).toContain('Partagé par le dossier alice')
-    expect(parId(vue, 'equipe-lecture-pied')?.textContent).toContain('Lecture seule')
-    // Lecture seule : aucun champ de saisie dans le fil.
-    expect(parId(vue, 'equipe-lecture')?.querySelector('textarea, input')).toBeNull()
+    // Le fil lui-même ne s'édite pas : son seul champ, en bas, dépose une demande chez le collègue.
+    // Ici sans canal d'envoi (preload d'avant redémarrage) : il dit de redémarrer.
+    expect(parId(vue, 'equipe-lecture-pied')?.textContent).toContain('Redémarrez Autowin')
+    expect(parId(vue, 'equipe-messages')?.querySelector('textarea, input')).toBeNull()
   })
 
   it('montre comme CODE les blocs html-render, html-interactif et aw-*, sans rien en exécuter', async () => {
@@ -344,5 +352,127 @@ describe('vue Équipe : relecture et partage de mes fils', () => {
     })
     const vue = await monter()
     expect(parId(vue, 'equipe-partage-etat')?.textContent).toContain('a échoué : EPERM')
+  })
+})
+
+/** Tape dans un champ contrôlé par React : la valeur passe par le setter natif, puis `input`. */
+function taper(el: Element | null, valeur: string): void {
+  expect(el).not.toBeNull()
+  const champ = el as HTMLTextAreaElement
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(champ), 'value')?.set
+  act(() => {
+    setter?.call(champ, valeur)
+    champ.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+describe('vue Équipe : écrire chez un collègue (lot 4)', () => {
+  it('titre « Fils d’Alice Martin » : « d’ » devant une voyelle', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
+    const vue = await monter()
+    expect(vue.textContent).toContain('Fils d’Alice Martin')
+    expect(vue.textContent).not.toContain('Fils de Alice')
+    await cliquer(parId(vue, 'equipe-collegue-bruno'))
+    expect(vue.textContent).toContain('Fils de Bruno')
+  })
+
+  it('le champ du fil ouvert écrit chez CE collègue, dans CE fil, et montre l’envoi', async () => {
+    const envoyerDemandeAUnPoste = vi.fn(async () => ({ ok: true, id: 'e-9' }))
+    poserApi({
+      filsDesCollegues: vi.fn(async () => INDEX),
+      filDUnCollegue: vi.fn(async () => FIL),
+      envoyerDemandeAUnPoste,
+      mesEnvois: vi.fn(async () => ({ envois: [] }))
+    })
+    const vue = await monter()
+    await cliquer(parId(vue, 'equipe-fil-conv-10'))
+    const pied = parId(vue, 'equipe-lecture-pied') as HTMLElement
+    taper(pied.querySelector('[data-testid="equipe-ecrire-texte"]'), 'Vérifie aussi la remise')
+    await cliquer(pied.querySelector('[data-testid="equipe-ecrire-envoyer"]'))
+    expect(envoyerDemandeAUnPoste).toHaveBeenCalledWith('alice', 'Vérifie aussi la remise', {
+      conversationId: 'conv-10'
+    })
+    // L'envoi apparaît aussitôt sous le champ, en attente de l'accord d'Alice.
+    expect(parId(vue, 'equipe-envoi-e-9')?.textContent).toContain('En attente de son accord')
+  })
+
+  it('« Nouveau fil chez … » propose SES projets et écrit vers le projet choisi', async () => {
+    const envoyerDemandeAUnPoste = vi.fn(async () => ({ ok: true, id: 'e-10' }))
+    poserApi({
+      filsDesCollegues: vi.fn(async () => INDEX),
+      filDUnCollegue: vi.fn(async () => FIL),
+      envoyerDemandeAUnPoste,
+      mesEnvois: vi.fn(async () => ({ envois: [] }))
+    })
+    const vue = await monter()
+    const bouton = parId(vue, 'equipe-nouveau-fil')
+    expect(bouton?.textContent).toContain('Nouveau fil chez Alice Martin')
+    await cliquer(bouton)
+    const liste = parId(vue, 'equipe-ecrire-projet') as HTMLSelectElement
+    // Les projets des fils d'Alice, pas ceux de Bruno.
+    expect([...liste.options].map((o) => o.value)).toEqual(['D:\\Compta', 'D:\\Factures'])
+    taper(parId(vue, 'equipe-ecrire-texte'), 'Ouvre un fil sur la TVA')
+    await cliquer(parId(vue, 'equipe-ecrire-envoyer'))
+    expect(envoyerDemandeAUnPoste).toHaveBeenCalledWith('alice', 'Ouvre un fil sur la TVA', {
+      nouveauFil: { projet: 'D:\\Compta' }
+    })
+    // Un collègue au partage coupé n'a aucun projet connu : pas de bouton.
+    await cliquer(parId(vue, 'equipe-collegue-carole'))
+    expect(parId(vue, 'equipe-nouveau-fil')).toBeNull()
+  })
+
+  it('un envoi accepté mène au fil ouvert chez le collègue', async () => {
+    const filDUnCollegue = vi.fn(async () => FIL)
+    poserApi({
+      filsDesCollegues: vi.fn(async () => INDEX),
+      filDUnCollegue,
+      envoyerDemandeAUnPoste: vi.fn(),
+      mesEnvois: vi.fn(async () => ({
+        envois: [
+          {
+            id: 'e-1',
+            a: 'alice',
+            texte: 'Ouvre un fil',
+            cible: { nouveauFil: { projet: 'D:\\Factures' } },
+            creeA: '2026-12-10T08:00:00.000Z',
+            statut: 'acceptee' as const,
+            conversationId: 'conv-10',
+            reponduA: '2026-12-10T08:05:00.000Z'
+          }
+        ]
+      }))
+    })
+    const vue = await monter()
+    await cliquer(parId(vue, 'equipe-nouveau-fil'))
+    expect(parId(vue, 'equipe-envoi-e-1')?.textContent).toContain('Acceptée le')
+    await cliquer(parId(vue, 'equipe-envoi-voir-e-1'))
+    expect(filDUnCollegue).toHaveBeenLastCalledWith('alice', 'conv-10')
+    expect(vue.querySelectorAll('[data-testid="equipe-message"]')).toHaveLength(2)
+  })
+
+  it('les demandes reçues s’affichent dans la vue, même sans collègue qui partage', async () => {
+    poserApi({
+      filsDesCollegues: vi.fn(async () => ({ collegues: [], partage: INDEX.partage })),
+      demandesRecues: vi.fn(async () => ({
+        demandes: [
+          {
+            compte: 'dora',
+            nom: 'Dora',
+            id: 'd-1',
+            texte: 'Relance la recette',
+            cible: { conversationId: 'conv-5' },
+            creeA: '2026-12-10T09:00:00.000Z',
+            recueA: Date.parse('2026-12-10T09:00:05.000Z')
+          }
+        ],
+        autorises: []
+      })),
+      onDemandesRecues: vi.fn(() => () => {})
+    })
+    const vue = await monter()
+    expect(parId(vue, 'equipe-demandes')?.textContent).toContain('Demandes reçues')
+    expect(parId(vue, 'equipe-demande-d-1')?.textContent).toContain('de la part du dossier dora')
+    expect(parId(vue, 'equipe-demande-accepter-d-1')).not.toBeNull()
+    expect(parId(vue, 'equipe-demande-refuser-d-1')).not.toBeNull()
   })
 })

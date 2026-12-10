@@ -37,6 +37,7 @@ import { UpdateBanner } from './components/UpdateBanner'
 import { pickTurnToResume } from './components/resume-unfinished'
 import { CarteDesBesoinsView } from './components/CarteDesBesoinsView'
 import { EquipeView } from './components/EquipeView'
+import { PastilleDemandesEquipe } from './components/EquipeDemandes'
 import { TestsView } from './components/TestsView'
 import { TaskManagerView } from './components/TaskManagerView'
 import { AgentStudioView } from './components/AgentStudioView'
@@ -689,6 +690,8 @@ export function MainApp(): React.JSX.Element {
                   )}
                 </span>
                 <span>{nomDeDestination(it.id, langue)}</span>
+                {/* Les demandes des collègues en attente d'accord : vues sans ouvrir la vue Équipe. */}
+                {it.id === 'equipe' && <PastilleDemandesEquipe />}
                 {it.id === 'settings' && preflightAlert && alerteDemarrageArmee && (
                   <span
                     className="domain-badge-alert nav-alert-badge"
