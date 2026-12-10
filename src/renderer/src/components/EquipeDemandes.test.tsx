@@ -170,6 +170,8 @@ describe('écrire chez un collègue', () => {
     taper(parId(vue, 'equipe-ecrire-texte'), 'Mon message')
     await cliquer(parId(vue, 'equipe-ecrire-envoyer'))
     expect(parId(vue, 'equipe-ecrire-erreur')?.textContent).toContain('Trop d’envois')
+    // « de » s'élide devant une voyelle : « l’Autowin d’Alice », jamais « de Alice ».
+    expect(vue.textContent).toContain('l’Autowin d’Alice Martin')
     expect((parId(vue, 'equipe-ecrire-texte') as HTMLTextAreaElement).value).toBe('Mon message')
     expect(onEnvoye).not.toHaveBeenCalled()
   })
@@ -254,6 +256,9 @@ describe('demandes reçues', () => {
     expect(parId(vue, 'equipe-demande-d-1')).toBeNull()
     expect(parId(vue, 'equipe-demande-d-2')).not.toBeNull()
     expect(parId(vue, 'equipe-demandes-retour')?.textContent).toContain('conv-42')
+    expect(parId(vue, 'equipe-demandes-retour')?.textContent).toContain(
+      'Demande d’Alice Martin acceptée'
+    )
   })
 
   it('Refuser part sur CETTE demande, rien n’est accepté', async () => {

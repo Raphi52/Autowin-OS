@@ -125,7 +125,11 @@ export function DemandesRecues({
     void geste(
       d,
       () => api(d.compte, d.id),
-      (fil) => t('recues.acceptee', { nom: d.nom, fil: fil ?? '' })
+      (fil) =>
+        t(commenceParUneVoyelle(d.nom) ? 'recues.accepteeElide' : 'recues.acceptee', {
+          nom: d.nom,
+          fil: fil ?? ''
+        })
     )
   }
 
@@ -135,7 +139,8 @@ export function DemandesRecues({
     void geste(
       d,
       () => api(d.compte, d.id),
-      () => t('recues.refusee', { nom: d.nom })
+      () =>
+        t(commenceParUneVoyelle(d.nom) ? 'recues.refuseeElide' : 'recues.refusee', { nom: d.nom })
     )
   }
 
@@ -468,7 +473,9 @@ export function EcrireChezUnCollegue({
             </p>
           )}
           <p className="equipe-ecrire-note">
-            {nouveau ? t('nouveau.aide', { nom }) : t('ecrire.aide', { nom })}
+            {nouveau
+              ? t('nouveau.aide', { nom })
+              : t(commenceParUneVoyelle(nom) ? 'ecrire.aideElide' : 'ecrire.aide', { nom })}
           </p>
         </form>
       )}

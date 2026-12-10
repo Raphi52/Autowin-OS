@@ -1210,7 +1210,9 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
 }
 
 /** Clé → raison pour laquelle son anglais reste identique au français. */
-export const IDENTIQUES_AU_FRANCAIS: Readonly<Partial<Record<keyof typeof TEXTES_FR, string>>> = {}
+export const IDENTIQUES_AU_FRANCAIS: Readonly<Partial<Record<keyof typeof TEXTES_FR, string>>> = {
+  'pageReact.position': '« Page » : le même mot en anglais'
+}
 
 export const { useTextes: useTextesChatFil, traduire: traduireChatFil } = tableDeTextes(
   TEXTES_FR,

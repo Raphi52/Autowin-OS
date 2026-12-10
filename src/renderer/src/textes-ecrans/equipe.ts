@@ -50,6 +50,8 @@ export const TEXTES_FR = {
   'ecrire.libelle': 'Écrire dans ce fil',
   'ecrire.aide':
     'Votre message part dans l’Autowin de {nom} : il ne part chez un agent qu’une fois accepté sur son poste.',
+  'ecrire.aideElide':
+    'Votre message part dans l’Autowin d’{nom} : il ne part chez un agent qu’une fois accepté sur son poste.',
   'ecrire.envoyer': 'Envoyer',
   'ecrire.envoi': 'Envoi…',
   'ecrire.indisponible': 'Redémarrez Autowin pour écrire chez vos collègues.',
@@ -80,7 +82,9 @@ export const TEXTES_FR = {
   'recues.echecReleve': 'Relève des demandes impossible : {erreur}',
   'recues.echecGeste': 'Action impossible : {erreur}',
   'recues.acceptee': 'Demande de {nom} acceptée : le tour est parti dans votre fil {fil}.',
+  'recues.accepteeElide': 'Demande d’{nom} acceptée : le tour est parti dans votre fil {fil}.',
   'recues.refusee': 'Demande de {nom} refusée : rien n’est parti.',
+  'recues.refuseeElide': 'Demande d’{nom} refusée : rien n’est parti.',
   'recues.autorises': 'Acceptés sans vous demander :',
   'recues.retirer': 'Ne plus accepter sans demander les demandes du dossier {compte}',
   'pastille.une': '{n} demande d’un collègue en attente de votre accord',
@@ -130,6 +134,8 @@ export const TEXTES_EN: Record<CleEquipe, string> = {
   'ecrire.libelle': 'Write in this thread',
   'ecrire.aide':
     'Your message goes to {nom}’s Autowin: it reaches an agent only once accepted on their computer.',
+  'ecrire.aideElide':
+    'Your message goes to {nom}’s Autowin: it reaches an agent only once accepted on their computer.',
   'ecrire.envoyer': 'Send',
   'ecrire.envoi': 'Sending…',
   'ecrire.indisponible': 'Restart Autowin to write to your colleagues.',
@@ -160,7 +166,9 @@ export const TEXTES_EN: Record<CleEquipe, string> = {
   'recues.echecReleve': 'Could not collect the requests: {erreur}',
   'recues.echecGeste': 'Action failed: {erreur}',
   'recues.acceptee': 'Request from {nom} accepted: the turn started in your thread {fil}.',
+  'recues.accepteeElide': 'Request from {nom} accepted: the turn started in your thread {fil}.',
   'recues.refusee': 'Request from {nom} declined: nothing was started.',
+  'recues.refuseeElide': 'Request from {nom} declined: nothing was started.',
   'recues.autorises': 'Accepted without asking you:',
   'recues.retirer': 'Stop accepting without asking the requests from the {compte} folder',
   'pastille.une': '{n} request from a colleague awaiting your approval',
