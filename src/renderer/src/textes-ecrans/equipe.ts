@@ -25,13 +25,6 @@ export const TEXTES_FR = {
   'fil.vide': 'Aucun message recopié dans ce fil.',
   'message.agent': 'Agent',
   'message.image': '[image non chargée : {alt}]',
-  'ecrire.libelle': 'Écrire dans ce fil',
-  'ecrire.aide':
-    'Votre message part dans l’Autowin de {nom} : il ne part chez un agent qu’une fois accepté sur son poste.',
-  'ecrire.aideElide':
-    'Votre message part dans l’Autowin d’{nom} : il ne part chez un agent qu’une fois accepté sur son poste.',
-  'ecrire.envoyer': 'Envoyer',
-  'ecrire.envoi': 'Envoi…',
   'ecrire.indisponible': 'Redémarrez Autowin pour écrire chez vos collègues.',
   'ecrire.echec': 'Demande non envoyée : {erreur}',
   'nouveau.bouton': 'Nouveau fil chez {nom}',
@@ -86,13 +79,6 @@ export const TEXTES_EN: Record<CleEquipe, string> = {
   'fil.vide': 'No message copied in this thread.',
   'message.agent': 'Agent',
   'message.image': '[image not loaded: {alt}]',
-  'ecrire.libelle': 'Write in this thread',
-  'ecrire.aide':
-    'Your message goes to {nom}’s Autowin: it reaches an agent only once accepted on their computer.',
-  'ecrire.aideElide':
-    'Your message goes to {nom}’s Autowin: it reaches an agent only once accepted on their computer.',
-  'ecrire.envoyer': 'Send',
-  'ecrire.envoi': 'Sending…',
   'ecrire.indisponible': 'Restart Autowin to write to your colleagues.',
   'ecrire.echec': 'Request not sent: {erreur}',
   'nouveau.bouton': 'New thread for {nom}',

@@ -6616,6 +6616,30 @@ button.chat-project-dot:disabled {
   max-width: 100%;
   align-self: flex-start;
 }
+/* Mes demandes à ce fil : mes bulles, comme dans mon chat, puis leur état en petit dessous. */
+.fil-collegue-envois {
+  display: contents;
+  list-style: none;
+}
+.fil-collegue-envoi-etat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 10px;
+  margin: 4px 0 0;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.fil-collegue-envoi.is-acceptee .fil-collegue-envoi-statut {
+  color: var(--ok);
+}
+.fil-collegue-envoi.is-refusee .fil-collegue-envoi-statut {
+  color: var(--err);
+}
+.fil-collegue-projet-choisi {
+  max-width: 160px;
+}
 .fil-collegue-etat {
   display: flex;
   align-items: center;
