@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { formatOrchestrationOutcome } from './orchestration-outcome'
 import {
   CONTEXTE_MAX,
   CONTEXTE_MIN,
@@ -10,7 +11,9 @@ import {
   TOURS_PAR_LOT_DEFAUT,
   ajouterLots,
   estUnMessageDuPlan,
+  issueSelonLaReponse,
   lotSelonSaDemande,
+  MARQUEUR_ATTENTE_CHEF,
   noterDecision,
   PARALLELE_MAX,
   bilanDuPlan,
@@ -1758,6 +1761,27 @@ describe('promptDuLot — ce que sait le fil d’un lot (conv-1284)', () => {
     })
     expect(lotSelonSaDemande('Lot 2 sur 2 : un texte tapé à la main')).toBeNull()
     expect(lotSelonSaDemande('')).toBeNull()
+  })
+
+  it('issueSelonLaReponse lit la dernière réponse d’un lot comme le plan la note', () => {
+    const reponses = {
+      fini: '✅ Workflow terminé · statut succeeded · coût 4,96 $\n\nAUTOWIN_BESOIN_V1: suite',
+      bloque: 'J’ai essayé deux fois.\n\n⛔ Bloqué : la base de test refuse la connexion.',
+      question: `Faut-il garder l’ancien écran ?\n\n${MARQUEUR_ATTENTE_CHEF}`
+    }
+    expect(issueSelonLaReponse(reponses.fini)).toBe('a-recevoir')
+    expect(issueSelonLaReponse(reponses.bloque)).toBe('echec')
+    expect(issueSelonLaReponse(reponses.question)).toBe('attend-chef')
+    // Un `orchestrate` raté : le tour de chat répond son seul message d'échec, tel que l'écrit l'issue.
+    const echec = formatOrchestrationOutcome(false, undefined, 'Phase build — aucun modèle')
+    expect(issueSelonLaReponse(echec)).toBe('echec')
+    // Même verdict que la fin de tour du plan sur la même réponse.
+    for (const texte of Object.values(reponses)) {
+      const plan = lancerCeQuiPart(planAccepte({ lots: [lot(1), lot(2)] }))
+      const fil = plan.lots[0].fil ?? ''
+      const note = noterFinDeTour(plan, fil, { ok: true, texte }, 1).lot?.etat
+      expect(issueSelonLaReponse(texte)).toBe(note)
+    }
   })
 
   /*

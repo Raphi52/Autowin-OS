@@ -15,6 +15,7 @@
  */
 import { nomDuPosteLisible } from './board-nom-du-poste'
 import { objetOuNull as objet } from './is-record'
+import type { EtatDuLot } from './plan-de-lots'
 
 export const FORMAT_DES_FILS = 'autowin-fils/1'
 export const FORMAT_DES_DEMANDES = 'autowin-demande/1'
@@ -109,7 +110,36 @@ export interface LotDuFilPartage {
   chef: string
   rang: number
   total: number
+  /** Où en est le lot : un segment de la jauge de son chef, comme dans ma liste. */
+  etat?: EtatDuLotPartage
 }
+
+/** Les états d'un segment de la jauge d'un fil chef (`signe-super-conv.ts`), mêmes noms. */
+export const ETATS_DE_LOT_PARTAGES = [
+  'fini',
+  'cours',
+  'question',
+  'echec',
+  'arret',
+  'afaire'
+] as const
+export type EtatDuLotPartage = (typeof ETATS_DE_LOT_PARTAGES)[number]
+
+const SEGMENT_DE_L_ETAT_DU_LOT: Record<EtatDuLot, EtatDuLotPartage> = {
+  fait: 'fini',
+  // Tour fini, pas encore reçu par le chef : son fil est « terminé » dans ma liste, donc fini.
+  'a-recevoir': 'fini',
+  'attend-publication': 'fini',
+  'en-cours': 'cours',
+  'attend-chef': 'question',
+  echec: 'echec',
+  interrompu: 'arret',
+  'a-faire': 'afaire'
+}
+
+/** Le segment que montre un lot dans la jauge de son chef, d'après son état dans le plan. */
+export const etatPartageDuLot = (etat: EtatDuLot): EtatDuLotPartage =>
+  SEGMENT_DE_L_ETAT_DU_LOT[etat]
 
 export interface FilDeLIndex {
   conversationId: string
@@ -373,7 +403,10 @@ export function lotLu(v: unknown, conversationId: string): LotDuFilPartage | und
     typeof x === 'number' && Number.isInteger(x) && x >= 1 && x <= LOTS_PAR_PLAN_MAX
   if (!o || !chef || chef === conversationId || !entier(o.rang) || !entier(o.total))
     return undefined
-  return o.rang <= o.total ? { chef, rang: o.rang, total: o.total } : undefined
+  if (o.rang > o.total) return undefined
+  // Un état inconnu (version plus récente, ou piégé) part seul : le lot reste rangé.
+  const etat = ETATS_DE_LOT_PARTAGES.find((e) => e === o.etat)
+  return { chef, rang: o.rang, total: o.total, ...(etat ? { etat } : {}) }
 }
 
 /**

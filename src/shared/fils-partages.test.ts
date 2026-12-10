@@ -190,6 +190,23 @@ describe('indexLisible', () => {
     ])
   })
 
+  it('l’état d’un lot est gardé s’il est connu ; inconnu, il part seul et le rang reste', () => {
+    const lu = indexLisible(
+      index([
+        ligne('chef'),
+        { ...ligne('lot-1'), lot: { chef: 'chef', rang: 1, total: 3, etat: 'echec' } },
+        { ...ligne('lot-2'), lot: { chef: 'chef', rang: 2, total: 3, etat: 'explose' } },
+        { ...ligne('lot-3'), lot: { chef: 'chef', rang: 3, total: 3, etat: 'question' } }
+      ])
+    )
+    expect(lu?.fils.map((f) => f.lot)).toEqual([
+      undefined,
+      { chef: 'chef', rang: 1, total: 3, etat: 'echec' },
+      { chef: 'chef', rang: 2, total: 3 },
+      { chef: 'chef', rang: 3, total: 3, etat: 'question' }
+    ])
+  })
+
   it('un index coupé ne rend aucun fil, même s’il en liste', () => {
     expect(indexLisible(index([ligne('conv-1')], { coupe: true }))).toMatchObject({
       coupe: true,

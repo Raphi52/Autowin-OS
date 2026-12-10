@@ -1,4 +1,5 @@
 import type { FilDeLIndex } from '../../../shared/fils-partages'
+import type { EtatDuSegment, SigneSuperConv } from './signe-super-conv'
 
 /**
  * LES LOTS D'UN COLLÈGUE RANGÉS SOUS LEUR FIL CHEF, COMME DANS MA LISTE (`lots-dans-la-liste.ts`).
@@ -56,4 +57,29 @@ export function planDuFilDuCollegue(
   if (!chef || !lots?.length) return null
   const total = Math.max(lots.length, ...lots.map((l) => l.lot?.total ?? 0))
   return { chef, lots, total }
+}
+
+/**
+ * Le signe du fil chef d'un collègue, celui de mes fils chefs (`signe-super-conv.ts`) : un segment
+ * par rang du plan, coloré par l'état que son Autowin dépose ou que son fil laisse lire (« à faire »
+ * sans état ni fil), le compte des finis, et le premier lot qui attend sa réponse. Même total que
+ * le plan ouvert : le plus grand connu.
+ */
+export function signeDuChef(lots: readonly FilDeLIndex[]): SigneSuperConv {
+  const total = Math.max(lots.length, ...lots.map((l) => l.lot?.total ?? 0))
+  const parRang = new Map(lots.map((l) => [l.lot?.rang, l]))
+  const segments: EtatDuSegment[] = []
+  let question: SigneSuperConv['question']
+  for (let rang = 1; rang <= total; rang += 1) {
+    const lot = parRang.get(rang)
+    const etat = lot?.lot?.etat ?? 'afaire'
+    segments.push(etat)
+    if (etat === 'question' && !question && lot) question = { rang, fil: lot.conversationId }
+  }
+  return {
+    segments,
+    finis: segments.filter((etat) => etat === 'fini').length,
+    total,
+    ...(question ? { question } : {})
+  }
 }

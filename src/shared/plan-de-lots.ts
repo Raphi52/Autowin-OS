@@ -1409,6 +1409,23 @@ export function noterFinDeTour(
   return { plan: suivant, effet: 'note', lot: suivant.lots.find((l) => l.rang === lot.rang) }
 }
 
+/** Le message d'un `orchestrate` raté, rendu seul par le tour (`formatOrchestrationOutcome`). */
+const ECHEC_DU_WORKFLOW = /^Échec du workflow\b/u
+
+/**
+ * L'issue d'un lot lue dans sa SEULE dernière réponse, pour le fil d'un collègue dont l'Autowin ne
+ * dépose pas encore l'état de ses lots. Même lecture que `noterFinDeTour` sur ce que la réponse
+ * montre : un `orchestrate` raté, un blocage déclaré, la question au chef. L'erreur du tour et son
+ * mur de quota n'y sont pas : le fil recopié ne garde que le texte.
+ */
+export function issueSelonLaReponse(texte: string): 'a-recevoir' | 'attend-chef' | 'echec' {
+  const visible = reponseVisible(texte)
+  if (ECHEC_DU_WORKFLOW.test(visible)) return 'echec'
+  const blocage = blocageDeclare(visible)
+  if (!blocage) return 'a-recevoir'
+  return ATTENTE_DU_CHEF.test(blocage) ? 'attend-chef' : 'echec'
+}
+
 /** Un lot qui n'a pas pu partir (fil non créé) : en échec, sans compter de tour. */
 export function marquerEchec(
   plan: PlanDeLots,

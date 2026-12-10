@@ -40,7 +40,9 @@ import {
   filLisible,
   identifiantLisible,
   indexLisible,
+  etatPartageDuLot,
   lotLu,
+  type EtatDuLotPartage,
   type EtatDuPartageDesFils,
   type FilDeLIndex,
   type FilPartage,
@@ -52,12 +54,25 @@ import {
   type ProjetDuFilPartage,
   type QuotaDuPoste
 } from '../../shared/fils-partages'
-import { lotSelonSaDemande } from '../../shared/plan-de-lots'
+import { issueSelonLaReponse, lotSelonSaDemande } from '../../shared/plan-de-lots'
 import { nomDuCollegue } from './board-collegues'
 import { estUnDossier } from '../fichiers/dossiers'
 
 /** Le titre que le plan donne au fil d'un lot (« Lot 2/6 — … »), seul fil où chercher son plan. */
 const TITRE_DE_LOT = /^(?:Lot|Batch)\s+\d+\s*\/\s*\d+/i
+
+/**
+ * Un lot dont le fil n'a pas encore de réponse tourne s'il a bougé dans l'heure ; au-delà, il s'est
+ * arrêté en route (app fermée, tour coupé). Un tour de lot dure rarement plus.
+ */
+export const LOT_SANS_REPONSE_EN_COURS_MS = 3_600_000
+
+/** Ce que le fichier du fil d'un lot dit : son rangement (`null` s'il n'en dit rien) et son issue. */
+interface LuDansLeFilDuLot {
+  lot: LotDuFilPartage | null
+  /** L'issue de sa dernière réponse ; absente quand il attend encore la sienne. */
+  issue?: EtatDuLotPartage
+}
 
 export const DELAI_ENTRE_PASSAGES_MS = 30_000
 export const DELAI_ENTRE_LECTURES_MS = 15_000
@@ -534,28 +549,36 @@ export function creerLecteurDesFilsCollegues(deps: {
   /** Par fichier : sa date et sa taille au dernier passage, et ce qui en a été lu. */
   const cache = new Map<string, { mtimeMs: number; size: number; index: IndexDesFils | null }>()
   /**
-   * Par fil de lot d'un collègue (`compte/conversationId`) : son rangement relu dans sa demande,
-   * `null` s'il n'en a pas. La demande d'un lot ne change plus : chaque fichier est ouvert une fois.
+   * Par fil de lot d'un collègue (`compte/conversationId`) : ce que son fichier a dit pour une
+   * version de sa ligne d'index (date et nombre de messages). Une ligne inchangée ne le rouvre pas.
    */
-  const lotsRelus = new Map<string, LotDuFilPartage | null>()
+  const lotsRelus = new Map<string, { version: string; lu: LuDansLeFilDuLot }>()
 
   /** `undefined` : fichier injoignable cette fois, il sera rouvert au passage suivant. */
-  async function lotDansSaDemande(
+  async function lireLeFilDuLot(
     fichier: string,
-    conversationId: string
-  ): Promise<LotDuFilPartage | null | undefined> {
+    conversationId: string,
+    chercherLeRangement: boolean
+  ): Promise<LuDansLeFilDuLot | undefined> {
     try {
       const s = await stat(fichier)
-      if (!s.isFile() || s.size > TAILLE_MAX_D_UN_FIL) return null
+      if (!s.isFile() || s.size > TAILLE_MAX_D_UN_FIL) return { lot: null }
       const fil = filLisible(await readFile(fichier, 'utf8'))
-      if (!fil || fil.conversationId !== conversationId) return null
+      if (!fil || fil.conversationId !== conversationId) return { lot: null }
+      let lot: LotDuFilPartage | null = null
       // Toutes les demandes : un fil trop long perd ses premiers messages au partage, et chaque
       // relance d'un lot répète sa demande.
-      for (const m of fil.messages) {
+      for (const m of chercherLeRangement ? fil.messages : []) {
         const lu = m.role === 'user' ? lotSelonSaDemande(m.texte) : null
-        if (lu) return lotLu(lu, conversationId) ?? null
+        if (lu) {
+          lot = lotLu(lu, conversationId) ?? null
+          break
+        }
       }
-      return null
+      const dernier = fil.messages.at(-1)
+      return dernier?.role === 'assistant'
+        ? { lot, issue: etatPartageDuLot(issueSelonLaReponse(dernier.texte)) }
+        : { lot }
     } catch {
       return undefined
     }
@@ -563,28 +586,46 @@ export function creerLecteurDesFilsCollegues(deps: {
 
   /**
    * Un Autowin d'avant le champ `lot` (2026-12-10) ne dit pas de quel plan chaque fil est un lot :
-   * la phrase que le plan pose dans la demande de chaque lot le dit. Seuls les titres de lot
-   * (« Lot 2/6 — … ») sont ouverts.
+   * la phrase que le plan pose dans la demande de chaque lot le dit. Un Autowin d'avant l'état du
+   * lot ne dit pas où il en est : sa dernière réponse le dit, lue comme le plan la lirait. Seuls ces
+   * fils-là sont ouverts ; un état déposé par son Autowin fait foi.
    */
   async function avecLesLotsRelus(
     dossier: string,
     compte: string,
-    fils: FilDeLIndex[]
+    fils: FilDeLIndex[],
+    instant: number
   ): Promise<FilDeLIndex[]> {
     const sortie: FilDeLIndex[] = []
     for (const f of fils) {
-      if (f.lot || !TITRE_DE_LOT.test(f.titre)) {
+      if (f.lot?.etat || (!f.lot && !TITRE_DE_LOT.test(f.titre))) {
         sortie.push(f)
         continue
       }
       const cle = `${compte}/${f.conversationId}`
-      if (!lotsRelus.has(cle)) {
+      const version = `${f.derniereActivite}|${f.nbMessages}`
+      let vu = lotsRelus.get(cle)
+      if (vu?.version !== version) {
         const fichier = join(dossier, compte, DOSSIER_DES_FILS, `${f.conversationId}.json`)
-        const lu = await lotDansSaDemande(fichier, f.conversationId)
-        if (lu !== undefined) lotsRelus.set(cle, lu)
+        const lu = await lireLeFilDuLot(fichier, f.conversationId, !f.lot)
+        if (lu !== undefined) {
+          vu = { version, lu }
+          lotsRelus.set(cle, vu)
+        }
       }
-      const lot = lotsRelus.get(cle)
-      sortie.push(lot ? { ...f, lot } : f)
+      const lot = f.lot ?? vu?.lu.lot
+      if (!lot) {
+        sortie.push(f)
+        continue
+      }
+      // Sans réponse : il tourne encore s'il a bougé il y a peu, sinon il s'est arrêté en route.
+      const etat =
+        vu &&
+        (vu.lu.issue ??
+          (instant - Date.parse(f.derniereActivite) < LOT_SANS_REPONSE_EN_COURS_MS
+            ? 'cours'
+            : 'arret'))
+      sortie.push({ ...f, lot: etat ? { ...lot, etat } : lot })
     }
     return sortie
   }
@@ -638,7 +679,7 @@ export function creerLecteurDesFilsCollegues(deps: {
           enregistreA: index.enregistreA,
           ...(index.coupe ? { coupe: true as const } : {}),
           ...(index.quota ? { quota: index.quota } : {}),
-          fils: await avecLesLotsRelus(dossier, compte, index.fils)
+          fils: await avecLesLotsRelus(dossier, compte, index.fils, maintenant())
         })
       } catch (e) {
         // Pas de fils\index.json dans ce sous-dossier : ce poste ne partage pas de fils.

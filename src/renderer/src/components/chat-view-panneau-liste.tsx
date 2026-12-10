@@ -24,7 +24,8 @@ import { couleurDePersonne } from './couleur-de-personne'
 import { DemandesRecues } from './EquipeDemandes'
 import { dateCourte, useDemandesRecues } from './equipe-demandes'
 import { ChoixDuCollegue, type PersonneAChoisir } from './ChoixDuCollegue'
-import { lignesDuCollegue, lotsDesChefs } from './lots-chez-le-collegue'
+import { lignesDuCollegue, lotsDesChefs, signeDuChef } from './lots-chez-le-collegue'
+import { JaugeSuperConv } from './SigneSuperConv'
 import { useTextesEquipe } from '../textes-ecrans/equipe'
 import type { Conv } from './chat-view-types'
 import type { CoupureParLimiteDeModele, SituationDeReprise } from '../../../shared/reprise-quota'
@@ -226,8 +227,15 @@ export function PanneauDesConversations({
       )
       .sort((a, b) => Date.parse(b.derniereActivite) - Date.parse(a.derniereActivite))
   }, [collegue, convQuery])
-  const lotsDuCollegue = useMemo(
-    () => (collegue ? lotsDesChefs(collegue.fils) : new Map<string, unknown[]>()),
+  // Le signe de chacun de ses fils chefs : pile, jauge et compte, comme ceux de ma liste.
+  const signesDuCollegue = useMemo(
+    () =>
+      new Map(
+        [...(collegue ? lotsDesChefs(collegue.fils) : [])].map(([chef, lots]) => [
+          chef,
+          signeDuChef(lots)
+        ])
+      ),
     [collegue]
   )
   // Le lot ouvert n'a pas de ligne : c'est son chef qui dit où l'on est dans la liste.
@@ -506,12 +514,13 @@ export function PanneauDesConversations({
                 (selection?.nouveau === false &&
                   selection.compte === collegue.compte &&
                   selection.conversationId === f.conversationId)
-              const lots = lotsDuCollegue.get(f.conversationId)?.length ?? 0
+              const signe = signesDuCollegue.get(f.conversationId)
+              const titre = <span className="conv-label">{f.titre || f.conversationId}</span>
               return (
                 <div
                   key={f.conversationId}
                   role="listitem"
-                  className={`conv-item chat-fil-collegue${ouvert ? ' active' : ''}`}
+                  className={`conv-item chat-fil-collegue${ouvert ? ' active' : ''}${signe ? ' conv-item--super' : ''}`}
                   data-testid={`chat-fil-collegue-${f.conversationId}`}
                 >
                   <button
@@ -527,22 +536,53 @@ export function PanneauDesConversations({
                     }
                   >
                     <span className="conv-copy">
-                      <span className="conv-label">{f.titre || f.conversationId}</span>
-                      <span className="chat-fil-collegue-meta">
-                        {/* En tête de ligne : en bout, la colonne étroite le coupait (« 4… »). */}
-                        {lots > 0 && (
-                          <span
-                            className="chat-fil-collegue-lots"
-                            data-testid={`chat-lots-du-collegue-${f.conversationId}`}
-                          >
-                            {texteFil('collegues.lots', { n: lots })}
-                            {' · '}
+                      {signe ? (
+                        // Mêmes pièces que la ligne de mes fils chefs (`chat-view-outils.tsx`).
+                        // Le raccourci n'est pas un bouton (pas de bouton dans un bouton) : au
+                        // clavier, le lot s'ouvre depuis la liste du plan, dans le fil du chef.
+                        <>
+                          <span className="conv-sc-tete">
+                            {titre}
+                            {signe.question && (
+                              <span
+                                className="conv-sc-question"
+                                title={texteFil('collegues.lots.question', {
+                                  rang: signe.question.rang,
+                                  nom: collegue.nom
+                                })}
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  ouvrirChezLeCollegue({
+                                    compte: collegue.compte,
+                                    conversationId: signe.question?.fil ?? f.conversationId,
+                                    nouveau: false
+                                  })
+                                }}
+                              >
+                                {signe.question.rang} ?
+                              </span>
+                            )}
+                            <span
+                              className={`conv-sc-compte tnum${signe.finis === signe.total ? ' is-fini' : ''}`}
+                              title={texteFil('liste.superConv.compte', {
+                                finis: signe.finis,
+                                total: signe.total
+                              })}
+                            >
+                              {signe.finis}/{signe.total}
+                            </span>
                           </span>
-                        )}
+                          <JaugeSuperConv segments={signe.segments} />
+                        </>
+                      ) : (
+                        titre
+                      )}
+                      <span className="chat-fil-collegue-meta">
                         {f.projet.libelle} · {dateCourte(f.derniereActivite)}
                       </span>
                     </span>
                   </button>
+                  {signe && <span className="conv-sc-pile" aria-hidden="true" />}
                 </div>
               )
             })}

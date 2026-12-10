@@ -105,13 +105,19 @@ const AVEC_LOTS: FilsDesCollegues = {
           ...c,
           fils: [
             ...c.fils,
-            ...[1, 2].map((rang) => ({
+            // Un plan de 3 lots : le 1 fini, le 2 attend sa réponse, le 3 n'a pas encore de fil.
+            ...([1, 2] as const).map((rang) => ({
               conversationId: `conv-lot-${rang}`,
-              titre: `Lot ${rang}/2 — facturation`,
+              titre: `Lot ${rang}/3 — facturation`,
               projet: { cle: 'D:\\Factures', libelle: 'Factures' },
               derniereActivite: '2026-12-10T08:4' + rang + ':00.000Z',
               nbMessages: 3,
-              lot: { chef: 'conv-10', rang, total: 2 }
+              lot: {
+                chef: 'conv-10',
+                rang,
+                total: 3,
+                etat: rang === 1 ? ('fini' as const) : ('question' as const)
+              }
             }))
           ]
         }
@@ -418,7 +424,7 @@ describe('liste des fils du chat : le menu des collègues', () => {
     expect(bouton()).not.toContain('chez-collegue')
   })
 
-  it('SES lots se rangent sous leur chef, qui dit combien il en mène ; une recherche les montre', async () => {
+  it('SES lots se rangent sous leur chef, qui porte la pile, la jauge et le compte de mes chefs', async () => {
     poserApi({ filsDesCollegues: vi.fn(async () => AVEC_LOTS) })
     const vue = await monter()
     await choisir(vue, 'alice')
@@ -427,8 +433,35 @@ describe('liste des fils du chat : le menu des collègues', () => {
       'chat-fil-collegue-conv-11',
       'chat-fil-collegue-conv-12'
     ])
-    expect(parId(vue, 'chat-lots-du-collegue-conv-10')?.textContent).toBe('2 lots · ')
-    expect(parId(vue, 'chat-lots-du-collegue-conv-11')).toBeNull()
+    // Mêmes pièces que la ligne de mes fils chefs (ChatView.signe-super-conv.test.tsx).
+    const chef = parId(vue, 'chat-fil-collegue-conv-10')
+    expect(chef?.classList.contains('conv-item--super')).toBe(true)
+    expect(chef?.querySelector('.conv-sc-pile')).not.toBeNull()
+    expect(
+      [...(chef?.querySelectorAll('.conv-sc-seg') ?? [])].map((s) =>
+        s.className.replace('conv-sc-seg ', '')
+      )
+    ).toEqual(['is-fini', 'is-question', 'is-afaire'])
+    const compte = chef?.querySelector('.conv-sc-compte')
+    expect(compte?.textContent).toBe('1/3')
+    expect(compte?.getAttribute('title')).toBe('1 lots finis sur 3')
+    const question = chef?.querySelector('.conv-sc-question')
+    expect(question?.textContent).toBe('2 ?')
+    expect(question?.getAttribute('title')).toBe(
+      'Le lot 2 attend une réponse chez Alice Martin — l’ouvrir'
+    )
+    const seul = parId(vue, 'chat-fil-collegue-conv-11')
+    expect(seul?.classList.contains('conv-item--super')).toBe(false)
+    expect(
+      seul?.querySelector('.conv-sc-pile, .conv-sc-jauge, .conv-sc-compte, .conv-sc-question')
+    ).toBeNull()
+    // « 2 ? » ouvre le lot qui attend, chez elle, pas son chef.
+    await cliquer(question as HTMLElement)
+    expect(etatLu(vue).selection).toEqual({
+      compte: 'alice',
+      conversationId: 'conv-lot-2',
+      nouveau: false
+    })
     const champ = vue.querySelector('.conv-search input') as HTMLInputElement
     await taper(champ, 'lot')
     expect(filsDuCollegue(vue)).toEqual([

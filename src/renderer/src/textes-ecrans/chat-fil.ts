@@ -462,7 +462,7 @@ export const TEXTES_FR = {
   'collegues.fils': '{n} fils partagés',
   'collegues.activite': 'actif le {date}',
   'collegues.liste.aria': 'Fils de {nom}',
-  'collegues.lots': '{n} lots',
+  'collegues.lots.question': 'Le lot {rang} attend une réponse chez {nom} — l’ouvrir',
   'collegues.nouveau': 'Nouveau fil chez {nom}',
   'collegues.nouveau.titre':
     'Écrire à {nom} dans un fil neuf : la demande part chez lui et attend son accord',
@@ -1074,7 +1074,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'collegues.fils': '{n} shared threads',
   'collegues.activite': 'active on {date}',
   'collegues.liste.aria': 'Threads of {nom}',
-  'collegues.lots': '{n} batches',
+  'collegues.lots.question': 'Batch {rang} is waiting for {nom}’s answer — open it',
   'collegues.nouveau': 'New thread for {nom}',
   'collegues.nouveau.titre':
     'Write to {nom} in a new thread: the request goes to them and waits for their approval',

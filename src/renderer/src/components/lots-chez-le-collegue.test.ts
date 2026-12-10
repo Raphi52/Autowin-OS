@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { FilDeLIndex } from '../../../shared/fils-partages'
+import type { EtatDuLotPartage, FilDeLIndex } from '../../../shared/fils-partages'
 import {
   lignesDuCollegue,
   lotsDesChefs,
   planDuFilDuCollegue,
+  signeDuChef,
   titreSansRang
 } from './lots-chez-le-collegue'
 
@@ -70,5 +71,35 @@ describe('les lots d’un collègue rangés sous leur chef', () => {
     ]
     expect(planDuFilDuCollegue(grandi, 'chef')?.total).toBe(48)
     expect(planDuFilDuCollegue(FILS, 'chef')?.total).toBe(3)
+  })
+
+  it('le signe d’un chef : un segment par rang du plan, le compte des finis, le premier lot qui attend', () => {
+    const avec = (
+      id: string,
+      rang: number,
+      total: number,
+      etat?: EtatDuLotPartage
+    ): FilDeLIndex => ({
+      ...fil(id),
+      lot: { chef: 'chef', rang, total, ...(etat ? { etat } : {}) }
+    })
+    // Un plan de 5 qui a grandi : le lot 1 a noté 3, le lot 4 n'a pas d'état, le 5 n'a pas de fil.
+    const lots = [
+      avec('lot-1', 1, 3, 'fini'),
+      avec('lot-2', 2, 5, 'question'),
+      avec('lot-3', 3, 5, 'question'),
+      avec('lot-4', 4, 5)
+    ]
+    expect(signeDuChef(lots)).toEqual({
+      segments: ['fini', 'question', 'question', 'afaire', 'afaire'],
+      finis: 1,
+      total: 5,
+      question: { rang: 2, fil: 'lot-2' }
+    })
+    expect(signeDuChef([avec('lot-1', 1, 1, 'fini')])).toEqual({
+      segments: ['fini'],
+      finis: 1,
+      total: 1
+    })
   })
 })

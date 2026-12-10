@@ -8,6 +8,7 @@ import { ANIMAL_PAR_DEFAUT } from '../../shared/quartier-presence'
 import { registerQuartierPresenceIpc } from './quartier-presence'
 import { registerFilsPartagesIpc } from './fils-partages'
 import { quotaDuReleve } from '../board/fils-partages'
+import { etatPartageDuLot } from '../../shared/fils-partages'
 import { dernierReleveAffiche } from '../modeles/model-quotas'
 import { registerDemandesEntrePostesIpc } from './demandes-entre-postes'
 import { registerLangueIpc } from './langue'
@@ -187,12 +188,18 @@ export function registerConversationsEtBoardIpc(
     },
     filsCharges: os.conversations.archivesChargees,
     quota: () => quotaDuReleve(dernierReleveAffiche()),
-    // Le plan que le fil montre, comme la liste des fils de ce poste : un lot, pas son chef.
+    // Le plan que le fil montre, comme la liste des fils de ce poste : un lot, pas son chef. Son état
+    // dans le plan colore son segment dans la jauge du chef, chez les collègues.
     lotDuFil: (id) => {
       const vu = deps.suiviDesPlans.coordinateur?.planDuFil(id)
-      return vu?.role === 'enfant' && vu.rang !== undefined && vu.plan.chef !== id
-        ? { chef: vu.plan.chef, rang: vu.rang, total: vu.plan.lots.length }
-        : undefined
+      if (vu?.role !== 'enfant' || vu.rang === undefined || vu.plan.chef === id) return undefined
+      const lot = vu.plan.lots.find((l) => l.rang === vu.rang)
+      return {
+        chef: vu.plan.chef,
+        rang: vu.rang,
+        total: vu.plan.lots.length,
+        ...(lot ? { etat: etatPartageDuLot(lot.etat) } : {})
+      }
     }
   })
   // Les demandes entre postes : écrire dans l'Autowin d'un collègue, répondre aux siennes. Ici aussi,
