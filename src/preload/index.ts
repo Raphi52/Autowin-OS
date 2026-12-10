@@ -77,7 +77,12 @@ import type {
   PresencesDesCollegues,
   TenueAgent
 } from '../shared/quartier-presence'
-import type { FilPartage, FilsDesCollegues } from '../shared/fils-partages'
+import type { CibleDeLaDemande, FilPartage, FilsDesCollegues } from '../shared/fils-partages'
+import type {
+  EnvoiSuivi,
+  EtatDesDemandesRecues,
+  ResultatDeDemande
+} from '../main/board/demandes-entre-postes'
 import type { EtatWhisper } from '../main/media/whisper-local'
 import type { EtatDiarisation } from '../main/media/diarisation'
 import type { EtatPiper } from '../main/media/piper-local'
@@ -917,6 +922,40 @@ const api = {
   /** Coupe (`false`) ou rétablit « Partager mes fils ». */
   partagerMesFils: (actif: boolean): Promise<EtatDuDossierDuBoard> =>
     ipcRenderer.invoke('os:fils-partage:partager', actif),
+  /** Écrit une demande dans l'Autowin d'un collègue : déposée dans MON sous-dossier du partage. */
+  envoyerDemandeAUnPoste: (
+    a: string,
+    texte: string,
+    cible: CibleDeLaDemande
+  ): Promise<ResultatDeDemande<{ id: string }>> =>
+    ipcRenderer.invoke('os:demandes-postes:envoyer', a, texte, cible),
+  /** Les demandes des collègues en attente de mon accord, et ma liste « autoriser sans demander ». */
+  demandesRecues: (): Promise<EtatDesDemandesRecues> =>
+    ipcRenderer.invoke('os:demandes-postes:recues'),
+  /** Lance le tour de la demande, puis répond « acceptee » à son expéditeur. */
+  accepterDemande: (
+    compte: string,
+    id: string
+  ): Promise<ResultatDeDemande<{ conversationId: string }>> =>
+    ipcRenderer.invoke('os:demandes-postes:accepter', compte, id),
+  /** Répond « refusee » : rien ne part. */
+  refuserDemande: (compte: string, id: string): Promise<ResultatDeDemande> =>
+    ipcRenderer.invoke('os:demandes-postes:refuser', compte, id),
+  /** Mes demandes et ce que leurs destinataires en ont fait (envoyée, acceptée, refusée). */
+  mesEnvois: (): Promise<{ envois: EnvoiSuivi[]; erreur?: string }> =>
+    ipcRenderer.invoke('os:demandes-postes:mes-envois'),
+  /** Ajoute (`true`) ou retire un compte de ma liste locale « autoriser sans demander ». */
+  autoriserSansDemander: (
+    compte: string,
+    actif: boolean
+  ): Promise<ResultatDeDemande<{ autorises: string[] }>> =>
+    ipcRenderer.invoke('os:demandes-postes:autoriser', compte, actif),
+  /** Les demandes en attente ont changé (une est arrivée, partie ou refusée). */
+  onDemandesRecues: (cb: (etat: EtatDesDemandesRecues) => void): (() => void) => {
+    const handler = (_e: unknown, etat: EtatDesDemandesRecues): void => cb(etat)
+    ipcRenderer.on('demandes-postes:recues', handler)
+    return () => ipcRenderer.removeListener('demandes-postes:recues', handler)
+  },
   /** Lier une demande de la carte à un work item, lu à la source avant d'être posé. */
   carteLierWorkItem: (cible: {
     conversationId: string

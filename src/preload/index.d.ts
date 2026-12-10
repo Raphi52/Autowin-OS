@@ -61,7 +61,12 @@ import type {
   PresencesDesCollegues,
   TenueAgent
 } from '../shared/quartier-presence'
-import type { FilPartage, FilsDesCollegues } from '../shared/fils-partages'
+import type { CibleDeLaDemande, FilPartage, FilsDesCollegues } from '../shared/fils-partages'
+import type {
+  EnvoiSuivi,
+  EtatDesDemandesRecues,
+  ResultatDeDemande
+} from '../main/board/demandes-entre-postes'
 import type { EtatWhisper } from '../main/media/whisper-local'
 import type { EtatPiper } from '../main/media/piper-local'
 import type { OrchestrationStep, OrchestrationResult } from '../main/orchestration/orchestrator'
@@ -635,6 +640,36 @@ interface ChatApi {
   filDUnCollegue?: (compte: string, conversationId: string) => Promise<FilPartage | null>
   /** Coupe (`false`) ou rétablit « Partager mes fils » ; absent = preload d'avant redémarrage. */
   partagerMesFils?: (actif: boolean) => Promise<EtatDuDossierDuBoard>
+  /** Écrit une demande dans l'Autowin d'un collègue, déposée dans MON sous-dossier du partage ;
+   *  absent = preload d'avant redémarrage. */
+  envoyerDemandeAUnPoste?: (
+    a: string,
+    texte: string,
+    cible: CibleDeLaDemande
+  ) => Promise<ResultatDeDemande<{ id: string }>>
+  /** Les demandes des collègues en attente de mon accord, et ma liste « autoriser sans
+   *  demander » ; absent = preload d'avant redémarrage. */
+  demandesRecues?: () => Promise<EtatDesDemandesRecues>
+  /** Lance le tour de la demande, puis répond « acceptee » ; absent = preload d'avant
+   *  redémarrage. */
+  accepterDemande?: (
+    compte: string,
+    id: string
+  ) => Promise<ResultatDeDemande<{ conversationId: string }>>
+  /** Répond « refusee », rien ne part ; absent = preload d'avant redémarrage. */
+  refuserDemande?: (compte: string, id: string) => Promise<ResultatDeDemande>
+  /** Mes demandes et ce que leurs destinataires en ont fait ; absent = preload d'avant
+   *  redémarrage. */
+  mesEnvois?: () => Promise<{ envois: EnvoiSuivi[]; erreur?: string }>
+  /** Ajoute (`true`) ou retire un compte de ma liste locale « autoriser sans demander » ;
+   *  absent = preload d'avant redémarrage. */
+  autoriserSansDemander?: (
+    compte: string,
+    actif: boolean
+  ) => Promise<ResultatDeDemande<{ autorises: string[] }>>
+  /** Les demandes en attente ont changé ; rend de quoi se désabonner. Absent = preload d'avant
+   *  redémarrage. */
+  onDemandesRecues?: (cb: (etat: EtatDesDemandesRecues) => void) => () => void
   /** Lier une demande de la carte à un work item, lu à la source avant d'être posé. */
   carteLierWorkItem: (cible: {
     conversationId: string

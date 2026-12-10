@@ -7,6 +7,7 @@ import { groupeDe } from '../../renderer/src/components/conversation-groups'
 import { ANIMAL_PAR_DEFAUT } from '../../shared/quartier-presence'
 import { registerQuartierPresenceIpc } from './quartier-presence'
 import { registerFilsPartagesIpc } from './fils-partages'
+import { registerDemandesEntrePostesIpc } from './demandes-entre-postes'
 import { registerLangueIpc } from './langue'
 import { registerCaptureElementIpc } from './capture-element'
 import { creerMesureDesEcarts } from '../board/ecarts-des-fiches'
@@ -179,6 +180,22 @@ export function registerConversationsEtBoardIpc(
       return { cle: groupe.key, libelle: groupe.label }
     },
     filsCharges: os.conversations.archivesChargees
+  })
+  // Les demandes entre postes : écrire dans l'Autowin d'un collègue, répondre aux siennes. Ici aussi,
+  // pour le même réglage du Board ; une demande acceptée lance un vrai tour dans le fil visé.
+  registerDemandesEntrePostesIpc({
+    dossierDuBoard,
+    donnees: ensureAutowinAppData(appDataRoot),
+    conversations: os.conversations,
+    // Même clé que celle des fils recopiés : la demande vise un projet lu dans mon index.
+    groupeDuFil: (fil) => groupeDe(fil, os.executionWorkspace),
+    // Câblé plus loin au démarrage (`chat-plans-et-taches.ts`) : relu à chaque acceptation.
+    lancer: (conversationId, prompt) =>
+      bus.lancerDansConversation
+        ? bus.lancerDansConversation(conversationId, prompt)
+        : Promise.resolve({ ok: false, error: 'lancement dans un fil non câblé' }),
+    filsCharges: os.conversations.archivesChargees,
+    filOuvert: () => broadcast({ type: 'refresh', scope: 'conversations' })
   })
   // Rend la copie du Board de fin de tour, appelée par l'observateur de fin de tour.
   const boardDuPoste = registerCarteDesBesoinsIpc({

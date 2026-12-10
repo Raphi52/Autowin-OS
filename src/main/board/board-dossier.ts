@@ -461,7 +461,7 @@ export function sousDossierDuPoste(utilisateur: string): string {
 }
 
 /** Écrit en entier ou pas du tout : un lecteur du partage ne voit jamais un fichier à moitié écrit. */
-async function ecrireEntier(fichier: string, contenu: string): Promise<void> {
+export async function ecrireEntier(fichier: string, contenu: string): Promise<void> {
   const provisoire = `${fichier}.${process.pid}.tmp`
   await writeFile(provisoire, contenu, 'utf8')
   try {

@@ -907,7 +907,23 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   `os:fils-partage:partager` — l'interrupteur « Partager mes fils » ; tout ce qui n'est pas un
     //     booleen est ignore ; n'ecrit que ce champ de `board-dossier.json` (userData).
     //   `unguarded` reste VIDE.
-    expect(handlers).toHaveLength(312)
+    // MISE A JOUR 2026-12-10 — 312 -> 318, MESURE par ce test (rouge a 318) et NOMME par
+    //   `node scripts/canaux-ipc.mjs HEAD .` : six ajouts, aucun retrait, tous dans
+    //   `ipc/demandes-entre-postes.ts` (demandes entre postes de la vue Equipe), gardes
+    //   'Demandes entre postes' des leur PREMIERE ligne :
+    //   `os:demandes-postes:envoyer` — compte destinataire revalide (`compteLisible`), texte refuse
+    //     au-dela de 8 000 caracteres, cible relue par `demandeLisible` ; 20 envois par heure ;
+    //     n'ecrit QUE `<dossier du Board>\<mon compte>\envois\<compte>\<id>.json`, id tire au sort.
+    //   `os:demandes-postes:recues` — LECTURE de l'etat en memoire ; aucun argument.
+    //   `os:demandes-postes:accepter` — compte et id revalides sur leur forme ; seule une demande
+    //     deja relue et en attente part, la vue ne fournit aucun texte ; un id note au journal local
+    //     n'est jamais relance.
+    //   `os:demandes-postes:refuser` — memes controles ; n'ecrit que la reponse dans mon sous-dossier.
+    //   `os:demandes-postes:mes-envois` — LECTURE de mes envois et des reponses, bornees en taille.
+    //   `os:demandes-postes:autoriser` — compte revalide, seul un booleen compte ; n'ecrit que
+    //     `demandes-autorisees.json` (donnees de l'app), jamais lu sur le partage.
+    //   `unguarded` reste VIDE.
+    expect(handlers).toHaveLength(318)
     expect(unguarded).toEqual([])
   })
 
