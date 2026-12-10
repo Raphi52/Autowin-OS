@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, createElement, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -272,6 +274,21 @@ describe('liste des fils du chat : la rangée des collègues', () => {
     expect(ligne?.textContent).toMatch(/09\/12\/2026/)
     expect(vue.querySelector('.conv-new-title')?.textContent).toBe('Nouveau fil chez Alice Martin')
     expect(etatLu(vue).compte).toBe('alice')
+  })
+
+  it('« Nouveau fil chez … » passe à la ligne au lieu de couper le nom ; le mien ne change pas', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
+    const vue = await monter()
+    const bouton = (): string => vue.querySelector('.conv-new-row')?.className ?? ''
+    expect(bouton()).not.toContain('chez-collegue')
+    await cliquer(parId(vue, 'chat-collegue-alice'))
+    expect(bouton()).toContain('chez-collegue')
+    // happy-dom ne met rien en page : la règle qui lève la coupure se lit dans la feuille.
+    const feuille = readFileSync(join(__dirname, 'ChatView.css'), 'utf8')
+    const regle = /\.conv-new-row\.chez-collegue \.conv-new-title \{([^}]*)\}/.exec(feuille)?.[1]
+    expect(regle).toContain('white-space: normal')
+    await cliquer(parId(vue, 'chat-collegue-moi'))
+    expect(bouton()).not.toContain('chez-collegue')
   })
 
   it('la recherche filtre SES fils sur le titre et sur le projet', async () => {

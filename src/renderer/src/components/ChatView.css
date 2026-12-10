@@ -3367,6 +3367,14 @@ button.chat-project-dot:disabled {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* « Nouveau fil chez <nom> » ne tient pas sur une ligne à la largeur par défaut : le nom coupé ne
+   se lirait plus que dans l'infobulle. Les thèmes ne fixent qu'une hauteur minimale. */
+.conv-new-row.chez-collegue .conv-new-title {
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+  text-wrap: balance;
+  white-space: normal;
+}
 
 /* PANNEAU « Réflexion » : le raisonnement du modèle, colonne dédiée à droite du fil.
    Il n'est plus dans la bulle — le fil garde la réponse, ce panneau garde la pensée. */

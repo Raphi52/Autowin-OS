@@ -285,7 +285,7 @@ export function PanneauDesConversations({
           )}
         </div>
         <button
-          className={`conv-new-row${
+          className={`conv-new-row${collegue ? ' chez-collegue' : ''}${
             (collegue ? nouveauChezLui : convViewMode !== 'mosaic' && activeId === null)
               ? ' active'
               : ''
