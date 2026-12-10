@@ -77,6 +77,7 @@ import type {
   PresencesDesCollegues,
   TenueAgent
 } from '../shared/quartier-presence'
+import type { FilPartage, FilsDesCollegues } from '../shared/fils-partages'
 import type { EtatWhisper } from '../main/media/whisper-local'
 import type { EtatDiarisation } from '../main/media/diarisation'
 import type { EtatPiper } from '../main/media/piper-local'
@@ -908,6 +909,14 @@ const api = {
   /** Les tanukis des AUTRES postes, relus sur le partage et validés (lot 2). */
   presenceDesCollegues: (): Promise<PresencesDesCollegues> =>
     ipcRenderer.invoke('os:quartier-presence:collegues'),
+  /** Les fils des AUTRES postes (index seul), relus sur le partage du Board, et l'état des miens. */
+  filsDesCollegues: (): Promise<FilsDesCollegues> => ipcRenderer.invoke('os:fils-collegues'),
+  /** Un fil entier d'un collègue ; `null` = absent ou illisible. */
+  filDUnCollegue: (compte: string, conversationId: string): Promise<FilPartage | null> =>
+    ipcRenderer.invoke('os:fil-collegue', compte, conversationId),
+  /** Coupe (`false`) ou rétablit « Partager mes fils ». */
+  partagerMesFils: (actif: boolean): Promise<EtatDuDossierDuBoard> =>
+    ipcRenderer.invoke('os:fils-partage:partager', actif),
   /** Lier une demande de la carte à un work item, lu à la source avant d'être posé. */
   carteLierWorkItem: (cible: {
     conversationId: string

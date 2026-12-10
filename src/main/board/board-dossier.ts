@@ -384,6 +384,22 @@ export function lirePartageDeLaPresence(racine: string): boolean {
 }
 
 /**
+ * « Partager mes fils » (plan « Vue Équipe ») : actif par défaut, comme la présence, coupé
+ * seulement par un `partagerFils: false` écrit dans le réglage. Rangé à part pour la même raison que
+ * `lirePartageDeLaPresence`. C'est `fils-partages.ts` qui écrit les fils sur le partage.
+ */
+export function lirePartageDesFils(racine: string): boolean {
+  try {
+    const lu = JSON.parse(readFileSync(join(racine, FICHIER_DU_REGLAGE), 'utf8')) as {
+      partagerFils?: unknown
+    }
+    return lu.partagerFils !== false
+  } catch {
+    return true
+  }
+}
+
+/**
  * L'animal des agents du poste, choisi dans les réglages de l'Accueil ; `null` = aucun
  * choix, ou une valeur inconnue (fichier modifié à la main). Rangé à part pour la même raison que
  * `lirePartageDeLaPresence`.
@@ -485,6 +501,11 @@ export interface DossierDuBoard {
    * vide = visibles pour tous). Le réglage seul : `quartier-presence.ts` l'écrit dans `presence.json`.
    */
   choisirMasquesPresence: (postes: readonly string[]) => Promise<EtatDuDossierDuBoard>
+  /**
+   * Coupe (`false`) ou rétablit « Partager mes fils ». Le réglage seul : `fils-partages.ts` écrit
+   * (ou retire) les fils de ce poste sur le partage à son prochain passage.
+   */
+  choisirPartageFils: (actif: boolean) => Promise<EtatDuDossierDuBoard>
   /** Le compte Windows du poste et le nom écrit sur ses post-it (le choisi, sinon le compte). */
   nomDuPoste: () => { compte: string; nom: string }
   /** Envoie le Board vers le dossier, sans attendre ; ne fait rien sans dossier choisi. */
@@ -525,6 +546,7 @@ export function creerDossierDuBoard(deps: {
   let animal = lireAnimalDuPoste(deps.racine)
   let tenue = lireTenueDuPoste(deps.racine)
   let masquesPresence = lireMasquesDeLaPresence(deps.racine)
+  let partagerFils = lirePartageDesFils(deps.racine)
   const nomDuPoste = (): { compte: string; nom: string } => ({ compte, nom: nomChoisi ?? compte })
   let dernier: EtatDuDossierDuBoard['dernier']
   let erreur: string | undefined
@@ -557,7 +579,9 @@ export function creerDossierDuBoard(deps: {
     ...(animal ? { animal } : {}),
     ...(tenue ? { tenue } : {}),
     // Absent = mes agents visibles pour tous.
-    ...(masquesPresence.length ? { masquerPresencePour: [...masquesPresence] } : {})
+    ...(masquesPresence.length ? { masquerPresencePour: [...masquesPresence] } : {}),
+    // Absent = mes fils partagés, le défaut : seul un partage coupé se dit.
+    ...(partagerFils ? {} : { partagerFils: false })
   })
 
   async function ecrire(travail: NonNullable<typeof enAttente>): Promise<void> {
@@ -619,8 +643,8 @@ export function creerDossierDuBoard(deps: {
 
   /**
    * Le dossier, le choix des projets, le nom, le partage de la présence, l'animal, les postes à qui
-   * mes agents sont masqués et la couleur de leur tenue : changer l'un ne doit jamais effacer les
-   * autres.
+   * mes agents sont masqués, la couleur de leur tenue et le partage des fils : changer l'un ne doit
+   * jamais effacer les autres.
    */
   async function ecrireLeReglage(
     nouveauDossier: string | null,
@@ -629,7 +653,8 @@ export function creerDossierDuBoard(deps: {
     nouveauPartage: boolean = partagerPresence,
     nouvelAnimal: AnimalAgent | null = animal,
     nouveauxMasques: readonly string[] = masquesPresence,
-    nouvelleTenue: TenueAgent | null = tenue
+    nouvelleTenue: TenueAgent | null = tenue,
+    nouveauPartageFils: boolean = partagerFils
   ): Promise<void> {
     await mkdir(deps.racine, { recursive: true })
     await writeFile(
@@ -642,7 +667,8 @@ export function creerDossierDuBoard(deps: {
           ...(nouveauPartage ? {} : { partagerPresence: false }),
           ...(nouvelAnimal ? { animal: nouvelAnimal } : {}),
           ...(nouveauxMasques.length ? { masquerPresencePour: nouveauxMasques } : {}),
-          ...(nouvelleTenue ? { tenue: nouvelleTenue } : {})
+          ...(nouvelleTenue ? { tenue: nouvelleTenue } : {}),
+          ...(nouveauPartageFils ? {} : { partagerFils: false })
         },
         null,
         2
@@ -692,6 +718,20 @@ export function creerDossierDuBoard(deps: {
       masquesPresence = retenus
       return etat()
     },
+    async choisirPartageFils(actif) {
+      await ecrireLeReglage(
+        dossier,
+        projets,
+        nomChoisi,
+        partagerPresence,
+        animal,
+        masquesPresence,
+        tenue,
+        actif
+      )
+      partagerFils = actif
+      return etat()
+    },
     async choisirProjets(choix) {
       const retenus = choix === null ? null : [...new Set(choix)]
       await ecrireLeReglage(dossier, retenus)
@@ -720,8 +760,17 @@ export function creerDossierDuBoard(deps: {
       // Le choix des projets survit à l'oubli du dossier : en rechoisir un ne doit pas
       // repartager d'un coup ce qu'on avait décoché. Le nom choisi survit aussi, et un
       // partage de présence coupé reste coupé, l'animal choisi reste, et mes
-      // agents restent masqués à ceux que j'avais décochés, dans la tenue choisie.
-      if (projets || nomChoisi || !partagerPresence || animal || masquesPresence.length || tenue)
+      // agents restent masqués à ceux que j'avais décochés, dans la tenue choisie. Des fils
+      // dont le partage est coupé le restent.
+      if (
+        projets ||
+        nomChoisi ||
+        !partagerPresence ||
+        animal ||
+        masquesPresence.length ||
+        tenue ||
+        !partagerFils
+      )
         await ecrireLeReglage(null, projets)
       else await rm(join(deps.racine, FICHIER_DU_REGLAGE), { force: true })
       dossier = null

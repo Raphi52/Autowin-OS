@@ -6,6 +6,7 @@ import { creerPublicationDeLaPresence } from '../mascotte/quartier-presence'
 import { groupeDe } from '../../renderer/src/components/conversation-groups'
 import { ANIMAL_PAR_DEFAUT } from '../../shared/quartier-presence'
 import { registerQuartierPresenceIpc } from './quartier-presence'
+import { registerFilsPartagesIpc } from './fils-partages'
 import { registerLangueIpc } from './langue'
 import { registerCaptureElementIpc } from './capture-element'
 import { creerMesureDesEcarts } from '../board/ecarts-des-fiches'
@@ -166,6 +167,19 @@ export function registerConversationsEtBoardIpc(
     }
   })
   registerQuartierPresenceIpc({ dossierDuBoard, publication: publicationDeLaPresence })
+  // Mes fils recopiés à côté de `board.json`, ceux des collègues relus (vue Équipe). Ici, où vit
+  // le seul réglage du Board : une seconde instance ne verrait pas l'interrupteur changé.
+  registerFilsPartagesIpc({
+    dossierDuBoard,
+    sousDossier: sousDossierDuPoste(nomUtilisateurCourant()),
+    conversations: os.conversations,
+    // Le projet du fil calculé comme sur le Board : même clé que les projets cochés.
+    projetDuFil: (fil) => {
+      const groupe = groupeDe(fil, os.executionWorkspace)
+      return { cle: groupe.key, libelle: groupe.label }
+    },
+    filsCharges: os.conversations.archivesChargees
+  })
   // Rend la copie du Board de fin de tour, appelée par l'observateur de fin de tour.
   const boardDuPoste = registerCarteDesBesoinsIpc({
     os,

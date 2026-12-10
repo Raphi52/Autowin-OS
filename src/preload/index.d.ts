@@ -61,6 +61,7 @@ import type {
   PresencesDesCollegues,
   TenueAgent
 } from '../shared/quartier-presence'
+import type { FilPartage, FilsDesCollegues } from '../shared/fils-partages'
 import type { EtatWhisper } from '../main/media/whisper-local'
 import type { EtatPiper } from '../main/media/piper-local'
 import type { OrchestrationStep, OrchestrationResult } from '../main/orchestration/orchestrator'
@@ -626,6 +627,14 @@ interface ChatApi {
   /** Les tanukis des AUTRES postes, relus sur le partage et validés (lot 2) ; absent =
    *  preload d'avant redémarrage. */
   presenceDesCollegues?: () => Promise<PresencesDesCollegues>
+  /** Les fils des AUTRES postes (index seul), relus sur le partage du Board, et l'état des
+   *  miens ; absent = preload d'avant redémarrage. */
+  filsDesCollegues?: () => Promise<FilsDesCollegues>
+  /** Un fil entier d'un collègue, `null` = absent ou illisible ; absent = preload d'avant
+   *  redémarrage. */
+  filDUnCollegue?: (compte: string, conversationId: string) => Promise<FilPartage | null>
+  /** Coupe (`false`) ou rétablit « Partager mes fils » ; absent = preload d'avant redémarrage. */
+  partagerMesFils?: (actif: boolean) => Promise<EtatDuDossierDuBoard>
   /** Lier une demande de la carte à un work item, lu à la source avant d'être posé. */
   carteLierWorkItem: (cible: {
     conversationId: string

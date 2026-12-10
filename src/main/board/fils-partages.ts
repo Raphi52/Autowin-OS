@@ -1,0 +1,575 @@
+/**
+ * LES FILS DU POSTE SUR LE PARTAGE DU BOARD, ET CEUX DES COLLÈGUES (plan « Vue Équipe », lot 1).
+ *
+ * Demande : une vue « Équipe » pour lire les fils des collègues. Ce module :
+ *  - recopie les fils de CE poste dans `<dossier du Board>\<compte>\fils\` : `index.json` et un
+ *    `<conversationId>.json` par fil (formats de `src/shared/fils-partages.ts`). Seulement les fils
+ *    des projets que le Board partage déjà (`projets`, `null` = tous), touchés depuis 14 jours, 200
+ *    au plus, leurs 200 derniers messages en texte seul — ni sortie d'outil, ni pièce jointe ;
+ *  - n'écrit QUE dans le sous-dossier du poste : un fil sorti de la sélection y est retiré, et
+ *    « Partager mes fils » coupé laisse un index vide marqué `coupe` ;
+ *  - relit les fils des AUTRES sous-dossiers : l'index d'abord, un fil entier à la demande, chaque
+ *    champ contrôlé (`filLisible`, `indexLisible`) comme `board-collegues.ts` le fait des Boards.
+ *
+ * Un partage réseau peut être lent ou injoignable (hors VPN) : rien ici ne bloque ni ne lève, un
+ * échec est gardé et affichable, et deux passages d'écriture sont espacés d'au moins
+ * `DELAI_ENTRE_PASSAGES_MS`. Un fil inchangé (même date, même titre, même projet) n'est pas relu
+ * dans le magasin, et un fil dont le contenu n'a pas bougé n'est pas réécrit.
+ */
+import { createHash } from 'node:crypto'
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { PersistedChatPart } from '../../shared/chat-turn'
+import {
+  DOSSIER_DES_FILS,
+  FICHIER_INDEX_DES_FILS,
+  FILS_PARTAGES_MAX,
+  FORMAT_DES_FILS,
+  JOURS_DES_FILS_PARTAGES,
+  MESSAGES_PAR_FIL_MAX,
+  CLE_DE_PROJET_MAX,
+  LIBELLE_DE_PROJET_MAX,
+  TAILLE_MAX_D_UN_FIL,
+  TAILLE_MAX_DE_L_INDEX,
+  TEXTE_DE_MESSAGE_MAX,
+  TITRE_DE_FIL_MAX,
+  compteLisible,
+  filLisible,
+  identifiantLisible,
+  indexLisible,
+  type EtatDuPartageDesFils,
+  type FilDeLIndex,
+  type FilPartage,
+  type FilsDUnCollegue,
+  type IndexDesFils,
+  type MessagePartage,
+  type PosteDuPartage,
+  type ProjetDuFilPartage
+} from '../../shared/fils-partages'
+import { nomDuCollegue } from './board-collegues'
+import { estUnDossier } from '../fichiers/dossiers'
+
+export const DELAI_ENTRE_PASSAGES_MS = 30_000
+export const DELAI_ENTRE_LECTURES_MS = 15_000
+export const COLLEGUES_MAX = 50
+const JOUR_MS = 86_400_000
+
+// ———————————————————————————————————————————————————————————————— ce qui est lu du magasin
+
+/** Ce que le magasin des conversations dit d'un fil sans ses messages (`ConversationResume`). */
+export interface ResumeDUnFilAPartager {
+  id: string
+  title: string
+  updatedAt: number
+  /** Fil marqué privé (titre masqué au village) : ses messages ne partent jamais. */
+  prive?: boolean
+}
+
+/** Un message du magasin (`Msg`), réduit à ce qui peut partir. */
+export interface MessageDuMagasin {
+  messageId?: string
+  role: 'user' | 'assistant'
+  content: string
+  ts: number
+  parts?: PersistedChatPart[]
+}
+
+/** Le magasin des conversations, vu d'ici : la liste sans messages, un fil entier à la demande. */
+export interface SourceDesFils<R extends ResumeDUnFilAPartager = ResumeDUnFilAPartager> {
+  /** Du plus récemment touché au moins récent, archivés compris. */
+  listResumes: () => readonly R[]
+  get: (id: string) => { messages: readonly MessageDuMagasin[] } | undefined
+}
+
+/** Ce que l'écrivain lit du réglage du Board, AU MOMENT d'écrire : un changement compte aussitôt. */
+export interface ReglageDesFils {
+  /** Le dossier du Board ; `null` = aucun, rien n'est écrit. */
+  dossier: string | null
+  /** Les projets partagés par le Board (`null` = tous). */
+  projets: readonly string[] | null
+  /** « Partager mes fils ». */
+  partager: boolean
+  /** Le compte Windows et le nom choisi, écrits dans chaque fichier. */
+  poste: PosteDuPartage
+}
+
+const iso = (ms: number): string => new Date(ms).toISOString()
+
+/**
+ * Le texte d'un message tel qu'il part : pour une réponse, ses seules parts de texte (les sorties
+ * d'outil, artefacts et erreurs restent sur le poste) ; sans parts, son contenu. Les pièces jointes
+ * ne sont jamais lues.
+ */
+export function texteDuMessage(m: MessageDuMagasin): string {
+  if (m.role === 'assistant' && Array.isArray(m.parts) && m.parts.length > 0)
+    return m.parts
+      .flatMap((p) => (p.kind === 'text' && typeof p.text === 'string' && p.text ? [p.text] : []))
+      .join('\n')
+  return typeof m.content === 'string' ? m.content : ''
+}
+
+/** Les messages d'un fil qui partent : texte non vide, 200 derniers, chacun borné. */
+export function messagesPartages(
+  conversationId: string,
+  messages: readonly MessageDuMagasin[]
+): MessagePartage[] {
+  const sortie: MessagePartage[] = []
+  const vus = new Set<string>()
+  messages.forEach((m, rang) => {
+    if (m.role !== 'user' && m.role !== 'assistant') return
+    const texte = texteDuMessage(m)
+    if (!texte.trim() || !Number.isFinite(m.ts)) return
+    // Un id de message qui ne peut pas nommer une ligne sûre prend son rang dans le fil.
+    const id = identifiantLisible(m.messageId) ?? `${conversationId}-${rang + 1}`
+    if (vus.has(id)) return
+    vus.add(id)
+    sortie.push({
+      id,
+      role: m.role,
+      texte:
+        texte.length > TEXTE_DE_MESSAGE_MAX
+          ? `${texte.slice(0, TEXTE_DE_MESSAGE_MAX - 1)}…`
+          : texte,
+      date: iso(m.ts)
+    })
+  })
+  return sortie.slice(-MESSAGES_PAR_FIL_MAX)
+}
+
+/** Les fils qui partent : projet partagé, touchés depuis 14 jours, non privés, 200 plus récents. */
+export function filsASelectionner<R extends ResumeDUnFilAPartager>(
+  resumes: readonly R[],
+  projets: readonly string[] | null,
+  projetDuFil: (resume: R) => ProjetDuFilPartage | undefined,
+  maintenant: number
+): { resume: R; projet: ProjetDuFilPartage }[] {
+  const depuis = maintenant - JOURS_DES_FILS_PARTAGES * JOUR_MS
+  const coches = projets === null ? null : new Set(projets)
+  const retenus: { resume: R; projet: ProjetDuFilPartage }[] = []
+  for (const resume of [...resumes].sort((a, b) => b.updatedAt - a.updatedAt)) {
+    if (retenus.length >= FILS_PARTAGES_MAX) break
+    if (!(resume.updatedAt >= depuis) || resume.prive || !identifiantLisible(resume.id)) continue
+    const projet = projetDuFil(resume)
+    // Liste blanche, comme le Board : un fil dont le projet est illisible ne part pas. Une clé
+    // trop longue serait refusée par les collègues (`indexLisible`) : elle ne part pas non plus.
+    if (!projet || (coches && !coches.has(projet.cle))) continue
+    if (!projet.cle.trim() || projet.cle.length > CLE_DE_PROJET_MAX) continue
+    const libelle = titreDuFil(projet.libelle).slice(0, LIBELLE_DE_PROJET_MAX) || projet.cle
+    retenus.push({ resume, projet: { cle: projet.cle, libelle } })
+  }
+  return retenus
+}
+
+/** Un titre d'une ligne, borné : celui de la liste des fils. */
+function titreDuFil(titre: string): string {
+  const propre = titre.replace(/\s+/g, ' ').trim()
+  return propre.length > TITRE_DE_FIL_MAX ? `${propre.slice(0, TITRE_DE_FIL_MAX - 1)}…` : propre
+}
+
+/**
+ * Le fil tel qu'il part, sans sa date d'écriture. Au-delà de `TAILLE_MAX_D_UN_FIL`, ses messages
+ * les plus anciens sont retirés : la place va aux plus récents.
+ */
+export function filAPartager(
+  resume: ResumeDUnFilAPartager,
+  projet: ProjetDuFilPartage,
+  messages: MessagePartage[],
+  poste: PosteDuPartage
+): Omit<FilPartage, 'enregistreA'> {
+  const fil = {
+    format: FORMAT_DES_FILS,
+    conversationId: resume.id,
+    titre: titreDuFil(resume.title),
+    projet,
+    poste,
+    messages
+  } satisfies Omit<FilPartage, 'enregistreA'>
+  // Chaque message mesuré une fois : 200 messages de 20 000 caractères ne se resérialisent pas 200 fois.
+  const tailles = messages.map((m) => Buffer.byteLength(JSON.stringify(m), 'utf8') + 8)
+  let total = Buffer.byteLength(JSON.stringify({ ...fil, messages: [] }), 'utf8') + 200
+  for (const t of tailles) total += t
+  let retires = 0
+  while (retires < messages.length && total > TAILLE_MAX_D_UN_FIL) total -= tailles[retires++]
+  return retires ? { ...fil, messages: messages.slice(retires) } : fil
+}
+
+const empreinteDe = (corps: string): string => createHash('sha1').update(corps).digest('hex')
+
+/** Écrit en entier ou pas du tout : un lecteur du partage ne voit jamais un fichier à moitié écrit. */
+async function ecrireEntier(fichier: string, contenu: string): Promise<void> {
+  const provisoire = `${fichier}.${process.pid}.tmp`
+  await writeFile(provisoire, contenu, 'utf8')
+  try {
+    await rename(provisoire, fichier)
+  } catch (erreur) {
+    await rm(provisoire, { force: true }).catch(() => undefined)
+    throw erreur
+  }
+}
+
+/** Un fichier de fil de ce poste : `<id>.json`, jamais l'index ni un provisoire. */
+function idDuFichier(nom: string): string | null {
+  if (!nom.endsWith('.json') || nom === FICHIER_INDEX_DES_FILS) return null
+  return identifiantLisible(nom.slice(0, -'.json'.length))
+}
+
+// ———————————————————————————————————————————————————————————————— l'écrivain
+
+export interface PartageDesFils {
+  /** Lance le passage régulier (toutes les `delaiMs`) ; à appeler quand tous les fils sont chargés. */
+  demarrer: () => void
+  /** Le réglage a changé (interrupteur, projets, nom, dossier) : le prochain passage permis le suit. */
+  reglageChange: () => void
+  etat: () => EtatDuPartageDesFils
+  /** À l'arrêt de l'app : plus aucun passage ni minuteur. */
+  arreter: () => void
+  /** Pour les tests : attend la fin du passage en cours et de celui qui attend sans délai. */
+  attendre: () => Promise<void>
+}
+
+export function creerPartageDesFils<R extends ResumeDUnFilAPartager>(deps: {
+  reglage: () => ReglageDesFils
+  /** Le sous-dossier du poste (`sousDossierDuPoste`), le même que celui de `board.json`. */
+  sousDossier: string
+  source: SourceDesFils<R>
+  /** Le projet du fil, calculé comme sur le Board : même clé que les projets partagés. */
+  projetDuFil: (resume: R) => ProjetDuFilPartage | undefined
+  maintenant?: () => number
+  delaiMs?: number
+  planifier?: (fn: () => void, ms: number) => { annuler: () => void }
+  /** L'écriture atomique ; remplacée par les tests pour simuler un partage en panne. */
+  ecrire?: (fichier: string, contenu: string) => Promise<void>
+}): PartageDesFils {
+  const maintenant = deps.maintenant ?? Date.now
+  const delaiMs = deps.delaiMs ?? DELAI_ENTRE_PASSAGES_MS
+  const ecrireFichier = deps.ecrire ?? ecrireEntier
+  const planifier =
+    deps.planifier ??
+    ((fn: () => void, ms: number): { annuler: () => void } => {
+      const t = setTimeout(fn, ms)
+      t.unref?.()
+      return { annuler: () => clearTimeout(t) }
+    })
+
+  /** Par fil écrit : sa clé rapide (date, titre, projet, poste), l'empreinte de son corps, sa ligne. */
+  let ecrits = new Map<string, { cle: string; empreinte?: string; ligne: FilDeLIndex }>()
+  /** Le dossier `fils` de ces écrits, et l'empreinte de l'index écrit : un autre dossier repart de zéro. */
+  let connu: { dossier: string; index?: string } | null = null
+  let aFaire = false
+  let passage: Promise<void> | null = null
+  let minuteur: { annuler: () => void } | null = null
+  let battement: { annuler: () => void } | null = null
+  let dernierPassage = Number.NEGATIVE_INFINITY
+  let dernier: EtatDuPartageDesFils['dernier']
+  let erreur: string | undefined
+  let arrete = false
+
+  const lireReglage = (): ReglageDesFils | null => {
+    try {
+      return deps.reglage()
+    } catch {
+      return null
+    }
+  }
+  const dossierDesFils = (r: ReglageDesFils | null): string | null =>
+    r?.dossier ? join(r.dossier, deps.sousDossier, DOSSIER_DES_FILS) : null
+
+  /** Au premier passage dans ce dossier : ce que l'index déjà écrit dit des fils (après un redémarrage). */
+  async function relireMonIndex(dossier: string): Promise<void> {
+    ecrits = new Map()
+    connu = { dossier }
+    try {
+      const index = indexLisible(await readFile(join(dossier, FICHIER_INDEX_DES_FILS), 'utf8'))
+      for (const ligne of index?.fils ?? []) ecrits.set(ligne.conversationId, { cle: '', ligne })
+    } catch {
+      // Pas encore d'index : tout sera écrit.
+    }
+  }
+
+  async function passer(): Promise<void> {
+    const r = lireReglage()
+    const ici = dossierDesFils(r)
+    if (!r || !r.dossier || !ici) {
+      erreur = undefined
+      return
+    }
+    try {
+      if (!(await estUnDossier(r.dossier)))
+        throw new Error(`Dossier introuvable ou injoignable : ${r.dossier}`)
+      await mkdir(ici, { recursive: true })
+      if (connu?.dossier !== ici) await relireMonIndex(ici)
+      // Ce qui est déjà sur le partage : un fil inchangé dont le fichier a disparu est réécrit.
+      const presents = new Set(await readdir(ici))
+      const instant = maintenant()
+      const poste = r.poste
+      const selection = r.partager
+        ? filsASelectionner(deps.source.listResumes(), r.projets, deps.projetDuFil, instant)
+        : []
+      const lignes: FilDeLIndex[] = []
+      const gardes = new Set<string>()
+      for (const { resume, projet } of selection) {
+        const derniereActivite = iso(resume.updatedAt)
+        const cle = JSON.stringify([derniereActivite, resume.title, projet, poste])
+        const avant = ecrits.get(resume.id)
+        // Après un redémarrage, la ligne de l'index déjà écrit suffit si rien n'a bougé depuis.
+        const inchange =
+          avant &&
+          (avant.cle === cle ||
+            (avant.cle === '' &&
+              avant.ligne.derniereActivite === derniereActivite &&
+              avant.ligne.titre === titreDuFil(resume.title) &&
+              avant.ligne.projet.cle === projet.cle &&
+              avant.ligne.projet.libelle === projet.libelle))
+        if (avant && inchange && presents.has(`${resume.id}.json`)) {
+          lignes.push(avant.ligne)
+          gardes.add(resume.id)
+          continue
+        }
+        const entier = deps.source.get(resume.id)
+        if (!entier) continue
+        const fil = filAPartager(
+          resume,
+          projet,
+          messagesPartages(resume.id, entier.messages),
+          poste
+        )
+        const corps = JSON.stringify(fil)
+        const empreinte = empreinteDe(corps)
+        const ligne: FilDeLIndex = {
+          conversationId: fil.conversationId,
+          titre: fil.titre,
+          projet,
+          derniereActivite,
+          nbMessages: fil.messages.length
+        }
+        if (avant?.empreinte !== empreinte) {
+          const complet: FilPartage = { ...fil, enregistreA: iso(maintenant()) }
+          await ecrireFichier(
+            join(ici, `${resume.id}.json`),
+            `${JSON.stringify(complet, null, 2)}\n`
+          )
+        }
+        ecrits.set(resume.id, { cle, empreinte, ligne })
+        lignes.push(ligne)
+        gardes.add(resume.id)
+      }
+      // L'index après les fils : il ne nomme jamais un fichier pas encore écrit.
+      const index: Omit<IndexDesFils, 'enregistreA'> = {
+        format: FORMAT_DES_FILS,
+        poste,
+        ...(r.partager ? {} : { coupe: true as const }),
+        fils: lignes
+      }
+      const empreinteIndex = empreinteDe(JSON.stringify(index))
+      if (connu?.index !== empreinteIndex) {
+        const complet: IndexDesFils = { ...index, enregistreA: iso(maintenant()) }
+        await ecrireFichier(
+          join(ici, FICHIER_INDEX_DES_FILS),
+          `${JSON.stringify(complet, null, 2)}\n`
+        )
+        connu = { dossier: ici, index: empreinteIndex }
+      }
+      // Puis les fils sortis de la sélection : l'index ne les nomme déjà plus.
+      for (const nom of presents) {
+        const id = idDuFichier(nom)
+        if (!id || gardes.has(id)) continue
+        await rm(join(ici, nom), { force: true })
+      }
+      for (const id of [...ecrits.keys()]) if (!gardes.has(id)) ecrits.delete(id)
+      dernier = { a: maintenant(), fils: lignes.length }
+      erreur = undefined
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      // Un partage en panne se signale une fois, pas à chaque passage.
+      if (message !== erreur) console.warn('[fils] fils non recopiés :', message)
+      erreur = message
+    }
+  }
+
+  function pousser(): void {
+    if (arrete || passage || minuteur || !aFaire) return
+    const reste = dernierPassage + delaiMs - maintenant()
+    if (reste > 0) {
+      minuteur = planifier(() => {
+        minuteur = null
+        pousser()
+      }, reste)
+      return
+    }
+    aFaire = false
+    dernierPassage = maintenant()
+    passage = passer()
+      .catch(() => undefined)
+      .finally(() => {
+        passage = null
+        pousser()
+      })
+  }
+
+  function demander(): void {
+    aFaire = true
+    pousser()
+  }
+
+  function battre(): void {
+    battement?.annuler()
+    battement = planifier(() => {
+      battement = null
+      if (arrete) return
+      demander()
+      battre()
+    }, delaiMs)
+  }
+
+  return {
+    demarrer() {
+      if (arrete) return
+      demander()
+      battre()
+    },
+    reglageChange: demander,
+    etat() {
+      const r = lireReglage()
+      return {
+        actif: r?.partager ?? true,
+        dossier: dossierDesFils(r),
+        ...(dernier ? { dernier } : {}),
+        ...(erreur ? { erreur } : {})
+      }
+    },
+    arreter() {
+      arrete = true
+      minuteur?.annuler()
+      minuteur = null
+      battement?.annuler()
+      battement = null
+    },
+    async attendre() {
+      while (passage) await passage
+    }
+  }
+}
+
+// ———————————————————————————————————————————————————————————————— le lecteur des collègues
+
+export interface LecteurDesFilsCollegues {
+  /** L'index des fils de chaque autre poste ; relu au plus toutes les `delaiMs`, un à la fois. */
+  lireIndex: () => Promise<{ collegues: FilsDUnCollegue[]; erreur?: string }>
+  /** Un fil entier d'un collègue, ou `null` (absent, illisible, piégé, ou ce poste lui-même). */
+  lireFil: (compte: unknown, conversationId: unknown) => Promise<FilPartage | null>
+}
+
+export function creerLecteurDesFilsCollegues(deps: {
+  /** Le dossier du Board et le sous-dossier de CE poste, qu'on ne relit pas ; `null` = aucun. */
+  ou: () => { dossier: string; poste: string } | null
+  maintenant?: () => number
+  delaiMs?: number
+}): LecteurDesFilsCollegues {
+  const maintenant = deps.maintenant ?? Date.now
+  const delaiMs = deps.delaiMs ?? DELAI_ENTRE_LECTURES_MS
+  /** Par fichier : sa date et sa taille au dernier passage, et ce qui en a été lu. */
+  const cache = new Map<string, { mtimeMs: number; size: number; index: IndexDesFils | null }>()
+  type Resultat = { collegues: FilsDUnCollegue[]; erreur?: string }
+  let dernier: { dossier: string; a: number; resultat: Resultat } | null = null
+  let enCours: Promise<Resultat> | null = null
+
+  async function relire(dossier: string, moi: string): Promise<Resultat> {
+    let entrees
+    try {
+      entrees = await readdir(dossier, { withFileTypes: true })
+    } catch (e) {
+      return {
+        collegues: [],
+        erreur: `Dossier du Board injoignable : ${e instanceof Error ? e.message : String(e)}`
+      }
+    }
+    const comptes = entrees
+      .filter((e) => e.isDirectory() && e.name.toLowerCase() !== moi.toLowerCase())
+      .flatMap((e) => {
+        const compte = compteLisible(e.name)
+        return compte ? [compte] : []
+      })
+      .sort((a, b) => a.localeCompare(b))
+      .slice(0, COLLEGUES_MAX)
+    const collegues: FilsDUnCollegue[] = []
+    for (const compte of comptes) {
+      const fichier = join(dossier, compte, DOSSIER_DES_FILS, FICHIER_INDEX_DES_FILS)
+      try {
+        const s = await stat(fichier)
+        if (!s.isFile()) continue
+        if (s.size > TAILLE_MAX_DE_L_INDEX) {
+          collegues.push({ compte, nom: compte, fils: [], erreur: 'index trop gros' })
+          continue
+        }
+        const vu = cache.get(fichier)
+        let index: IndexDesFils | null
+        if (vu && vu.mtimeMs === s.mtimeMs && vu.size === s.size) index = vu.index
+        else {
+          index = indexLisible(await readFile(fichier, 'utf8'))
+          cache.set(fichier, { mtimeMs: s.mtimeMs, size: s.size, index })
+        }
+        if (!index) {
+          collegues.push({ compte, nom: compte, fils: [], erreur: 'index illisible' })
+          continue
+        }
+        collegues.push({
+          // Le dossier dit d'où vient le fichier ; le compte écrit dedans ne prouve rien.
+          compte,
+          nom: nomDuCollegue(compte, index.poste.nom),
+          enregistreA: index.enregistreA,
+          ...(index.coupe ? { coupe: true as const } : {}),
+          fils: index.fils
+        })
+      } catch (e) {
+        // Pas de fils\index.json dans ce sous-dossier : ce poste ne partage pas de fils.
+        if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') continue
+        collegues.push({
+          compte,
+          nom: compte,
+          fils: [],
+          erreur: e instanceof Error ? e.message : String(e)
+        })
+      }
+    }
+    return { collegues }
+  }
+
+  return {
+    lireIndex() {
+      const ici = deps.ou()
+      if (!ici) return Promise.resolve({ collegues: [] })
+      const { dossier, poste } = ici
+      if (dernier && dernier.dossier === dossier && maintenant() - dernier.a < delaiMs)
+        return Promise.resolve(dernier.resultat)
+      if (enCours) return enCours
+      enCours = relire(dossier, poste)
+        .then((resultat) => {
+          dernier = { dossier, a: maintenant(), resultat }
+          return resultat
+        })
+        .finally(() => {
+          enCours = null
+        })
+      return enCours
+    },
+    async lireFil(compteBrut, idBrut) {
+      const ici = deps.ou()
+      // Le compte et l'id viennent de la vue : validés sur leur forme, aucun `..` ni chemin absolu.
+      const compte = compteLisible(compteBrut)
+      const conversationId = identifiantLisible(idBrut)
+      if (!ici || !compte || !conversationId) return null
+      if (compte.toLowerCase() === ici.poste.toLowerCase()) return null
+      const fichier = join(ici.dossier, compte, DOSSIER_DES_FILS, `${conversationId}.json`)
+      try {
+        const s = await stat(fichier)
+        if (!s.isFile() || s.size > TAILLE_MAX_D_UN_FIL) return null
+        const fil = filLisible(await readFile(fichier, 'utf8'))
+        // Un fichier qui se dit un autre fil n'est pas celui demandé.
+        if (!fil || fil.conversationId !== conversationId) return null
+        return { ...fil, poste: { compte, nom: nomDuCollegue(compte, fil.poste.nom) } }
+      } catch {
+        return null
+      }
+    }
+  }
+}

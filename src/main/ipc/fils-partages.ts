@@ -1,0 +1,92 @@
+/**
+ * LES CANAUX DES FILS PARTAGÉS (plan « Vue Équipe », lot 1).
+ *
+ * Mes fils partent sur le partage du Board (`board/fils-partages.ts`), ceux des collègues en sont
+ * relus. Trois canaux :
+ *  - `os:fils-collegues` : pour chaque collègue, son compte, son nom, l'index de ses fils et l'erreur
+ *    éventuelle ; plus l'état de l'écriture de MES fils (interrupteur, dernier passage, échec) ;
+ *  - `os:fil-collegue` : un fil entier d'un collègue, `null` s'il est absent ou illisible ;
+ *  - `os:fils-partage:partager` : l'interrupteur « Partager mes fils », rangé dans le réglage du
+ *    Board ; rend l'état du dossier du Board, que les réglages affichent déjà.
+ * Rien ici ne lève sur un partage injoignable : l'erreur est rendue, la vue l'affiche.
+ */
+import { basename } from 'node:path'
+import { ipcMain } from 'electron'
+import type { EtatDuDossierDuBoard } from '../../shared/board-dossier'
+import type { FilPartage, FilsDesCollegues, ProjetDuFilPartage } from '../../shared/fils-partages'
+import type { DossierDuBoard } from '../board/board-dossier'
+import {
+  creerLecteurDesFilsCollegues,
+  creerPartageDesFils,
+  type PartageDesFils,
+  type ResumeDUnFilAPartager,
+  type SourceDesFils
+} from '../board/fils-partages'
+import { assertTrustedRendererSender } from './ipc-senders'
+
+export function registerFilsPartagesIpc<R extends ResumeDUnFilAPartager>(deps: {
+  dossierDuBoard: Pick<DossierDuBoard, 'etat' | 'nomDuPoste' | 'choisirPartageFils'>
+  /** Le sous-dossier du poste (`sousDossierDuPoste`), le même que celui de `board.json`. */
+  sousDossier: string
+  conversations: SourceDesFils<R>
+  /** Le projet du fil, calculé comme sur le Board : même clé que les projets partagés. */
+  projetDuFil: (resume: R) => ProjetDuFilPartage | undefined
+  /** Résolue quand tous les fils sont chargés : avant, un fil archivé passerait pour retiré. */
+  filsCharges: Promise<unknown>
+}): PartageDesFils {
+  const { dossierDuBoard } = deps
+  const partage = creerPartageDesFils<R>({
+    sousDossier: deps.sousDossier,
+    source: deps.conversations,
+    projetDuFil: deps.projetDuFil,
+    // Relu à chaque passage : un projet coché, un nom ou un dossier changé compte aussitôt.
+    reglage: () => {
+      const etat = dossierDuBoard.etat()
+      const { compte, nom } = dossierDuBoard.nomDuPoste()
+      return {
+        dossier: etat.dossier,
+        projets: etat.projets ?? null,
+        partager: etat.partagerFils !== false,
+        poste: { compte, nom }
+      }
+    }
+  })
+  void deps.filsCharges.catch(() => undefined).then(() => partage.demarrer())
+  // Même dossier et même poste que la relecture des Boards : le nôtre est la cible, on ne le relit pas.
+  const lecteur = creerLecteurDesFilsCollegues({
+    ou: () => {
+      const { dossier, cible } = dossierDuBoard.etat()
+      return dossier && cible ? { dossier, poste: basename(cible) } : null
+    }
+  })
+
+  ipcMain.handle('os:fils-collegues', async (event): Promise<FilsDesCollegues> => {
+    assertTrustedRendererSender(event, 'Fils des collègues')
+    // `lireIndex` ne lève jamais : un partage injoignable rend une liste vide avec l'erreur.
+    const lu = await lecteur.lireIndex()
+    return { ...lu, partage: partage.etat() }
+  })
+
+  ipcMain.handle(
+    'os:fil-collegue',
+    (event, compte: unknown, conversationId: unknown): Promise<FilPartage | null> => {
+      assertTrustedRendererSender(event, 'Fils des collègues')
+      // Le compte et l'id sont revalidés sur leur forme : aucun `..` ni chemin absolu ne passe.
+      return lecteur.lireFil(compte, conversationId)
+    }
+  )
+
+  ipcMain.handle(
+    'os:fils-partage:partager',
+    async (event, actif: unknown): Promise<EtatDuDossierDuBoard> => {
+      assertTrustedRendererSender(event, 'Fils des collègues')
+      if (typeof actif !== 'boolean') return dossierDuBoard.etat()
+      const etat = await dossierDuBoard.choisirPartageFils(actif)
+      // Coupé : l'index vide part, et mes fils sont retirés, au prochain passage permis.
+      partage.reglageChange()
+      return etat
+    }
+  )
+
+  return partage
+}

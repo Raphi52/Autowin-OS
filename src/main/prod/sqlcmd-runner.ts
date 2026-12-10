@@ -511,7 +511,10 @@ async function runSqlcmdConteneur(
       finish({ ok: false, reason: `docker exec a échoué (conteneur « ${conteneur} ») : ${error.message}` })
     )
     child.once('close', (code) => {
-      const brut = Buffer.concat(morceaux).toString('utf8').replace(/^﻿/, '').trim()
+      const brut = Buffer.concat(morceaux)
+        .toString('utf8')
+        .replace(/^\uFEFF/, '')
+        .trim()
       finish(interpreterSortie(code, brut, stderr, explain))
     })
   })

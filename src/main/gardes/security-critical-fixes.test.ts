@@ -893,7 +893,21 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   'Conversations')` des sa PREMIERE ligne : `os:conversations:setUiGenerative` — l'interrupteur
     //   « page React » de la saisie du chat. Id valide par `guardString`, seul `true` allume ; il
     //   n'ecrit que ce champ du fil. `unguarded` reste VIDE.
-    expect(handlers).toHaveLength(306)
+    // MISE A JOUR 2026-12-10 — 306 -> 312, MESURE par ce test (rouge a 309 avant tout changement,
+    //   312 apres). ATTRIBUTION MESUREE par `node scripts/canaux-ipc.mjs 078f577e8 HEAD` puis
+    //   `HEAD .` : TROIS deja la sans mise a jour du compte — `agy:hooks:list`
+    //   (`ipc/capabilities.ts`), `os:fils:exporter` et `os:fils:importer` (`ipc/export-de-fil.ts`).
+    //   TROIS de la vue Equipe (`ipc/fils-partages.ts`), gardes des leur PREMIERE ligne par
+    //   `assertTrustedRendererSender(event, 'Fils des collègues')` :
+    //   `os:fils-collegues` — LECTURE seule des `fils\index.json` des AUTRES postes sur le partage
+    //     du Board, valides champ par champ (`indexLisible`) ; aucun argument.
+    //   `os:fil-collegue` — LECTURE d'UN fil d'un collegue : compte et id revalides sur leur forme
+    //     (`compteLisible`, `identifiantLisible` : aucun separateur, aucun `..`), son propre poste
+    //     refuse, fichier borne a 2 Mo et revalide (`filLisible`).
+    //   `os:fils-partage:partager` — l'interrupteur « Partager mes fils » ; tout ce qui n'est pas un
+    //     booleen est ignore ; n'ecrit que ce champ de `board-dossier.json` (userData).
+    //   `unguarded` reste VIDE.
+    expect(handlers).toHaveLength(312)
     expect(unguarded).toEqual([])
   })
 

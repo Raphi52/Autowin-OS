@@ -1,0 +1,583 @@
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, relative } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  FORMAT_DES_FILS,
+  MESSAGES_PAR_FIL_MAX,
+  TAILLE_MAX_D_UN_FIL,
+  filLisible,
+  indexLisible,
+  type ProjetDuFilPartage
+} from '../../shared/fils-partages'
+import { creerDossierDuBoard, FICHIER_DU_REGLAGE } from './board-dossier'
+import {
+  creerLecteurDesFilsCollegues,
+  creerPartageDesFils,
+  filAPartager,
+  messagesPartages,
+  type MessageDuMagasin,
+  type ReglageDesFils,
+  type ResumeDUnFilAPartager
+} from './fils-partages'
+
+const temporaires: string[] = []
+afterEach(() => {
+  for (const d of temporaires.splice(0)) rmSync(d, { recursive: true, force: true })
+})
+const temp = (): string => {
+  const d = mkdtempSync(join(tmpdir(), 'fils-partages-'))
+  temporaires.push(d)
+  return d
+}
+
+/** Tous les fichiers sous `racine`, en chemins relatifs séparés par `/`. */
+function fichiers(racine: string): string[] {
+  const sortie: string[] = []
+  const parcourir = (d: string): void => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const chemin = join(d, e.name)
+      if (e.isDirectory()) parcourir(chemin)
+      else sortie.push(relative(racine, chemin).replace(/\\/g, '/'))
+    }
+  }
+  parcourir(racine)
+  return sortie.sort()
+}
+
+const JOUR = 86_400_000
+const MAINTENANT = Date.parse('2026-12-10T12:00:00.000Z')
+
+interface FauxFil extends ResumeDUnFilAPartager {
+  projet: string
+  messages: MessageDuMagasin[]
+}
+
+function fauxFil(id: string, projet: string, extra: Partial<FauxFil> = {}): FauxFil {
+  return {
+    id,
+    title: `Fil ${id}`,
+    updatedAt: MAINTENANT - 3_600_000,
+    projet,
+    messages: [
+      {
+        messageId: `${id}-u1`,
+        role: 'user',
+        content: 'Corrige le bouton',
+        ts: MAINTENANT - 7_200_000
+      },
+      {
+        messageId: `${id}-a1`,
+        role: 'assistant',
+        content: '[a exécuté Bash]',
+        ts: MAINTENANT - 7_100_000,
+        parts: [
+          { kind: 'text', text: 'Je regarde le bouton.' },
+          {
+            kind: 'action',
+            name: 'Bash',
+            args: { command: 'cat secret' },
+            ok: true,
+            data: 'SORTIE-D-OUTIL'
+          },
+          { kind: 'text', text: 'C’est corrigé.' }
+        ]
+      }
+    ],
+    ...extra
+  }
+}
+
+/** Un faux magasin des conversations : la liste sans messages, un fil entier à la demande. */
+function magasin(fils: FauxFil[]): {
+  source: { listResumes: () => FauxFil[]; get: (id: string) => FauxFil | undefined }
+  lus: string[]
+} {
+  const lus: string[] = []
+  return {
+    lus,
+    source: {
+      listResumes: () => fils,
+      get: (id) => {
+        lus.push(id)
+        return fils.find((f) => f.id === id)
+      }
+    }
+  }
+}
+
+const projetDuFil = (f: FauxFil): ProjetDuFilPartage => ({ cle: f.projet, libelle: f.projet })
+
+/** Deux faux postes : `moi` (qui écrit) et `bob` (un collègue qui a déjà écrit ses fichiers). */
+function deuxPostes(): { partage: string; bob: string } {
+  const partage = temp()
+  const bob = join(partage, 'bob')
+  mkdirSync(join(bob, 'fils'), { recursive: true })
+  writeFileSync(join(bob, 'board.json'), '{"format":"autowin-board/1"}')
+  writeFileSync(
+    join(bob, 'fils', 'index.json'),
+    JSON.stringify({
+      format: FORMAT_DES_FILS,
+      poste: { compte: 'bob', nom: 'Bob' },
+      enregistreA: '2026-12-10T08:00:00.000Z',
+      fils: [
+        {
+          conversationId: 'conv-b1',
+          titre: 'Le fil de Bob',
+          projet: { cle: 'P1', libelle: 'P1' },
+          derniereActivite: '2026-12-10T08:00:00.000Z',
+          nbMessages: 1
+        },
+        // Piégé : un id qui sortirait du dossier, écarté à la relecture.
+        {
+          conversationId: '..\\moi\\fils\\conv-1',
+          titre: 'piège',
+          projet: { cle: 'P1', libelle: 'P1' },
+          derniereActivite: '2026-12-10T08:00:00.000Z',
+          nbMessages: 1
+        }
+      ]
+    })
+  )
+  writeFileSync(
+    join(bob, 'fils', 'conv-b1.json'),
+    JSON.stringify({
+      format: FORMAT_DES_FILS,
+      conversationId: 'conv-b1',
+      titre: 'Le fil de Bob',
+      projet: { cle: 'P1', libelle: 'P1' },
+      // Le compte écrit dans le fichier ne prouve rien : le dossier dit d'où il vient.
+      poste: { compte: 'moi', nom: 'Bob' },
+      enregistreA: '2026-12-10T08:00:00.000Z',
+      messages: [
+        { id: 'b1', role: 'user', texte: 'Bonjour', date: '2026-12-10T08:00:00.000Z' },
+        { id: '../x', role: 'user', texte: 'piège', date: '2026-12-10T08:00:00.000Z' }
+      ]
+    })
+  )
+  return { partage, bob }
+}
+
+function partageDe(
+  fils: FauxFil[],
+  reglage: Partial<ReglageDesFils> & { dossier: string | null },
+  options: {
+    maintenant?: () => number
+    ecrits?: string[]
+    ecrire?: (f: string, c: string) => Promise<void>
+  } = {}
+): { partage: ReturnType<typeof creerPartageDesFils<FauxFil>>; lus: string[]; r: ReglageDesFils } {
+  const { source, lus } = magasin(fils)
+  const r: ReglageDesFils = {
+    projets: null,
+    partager: true,
+    poste: { compte: 'moi', nom: 'Moi' },
+    ...reglage
+  }
+  const partage = creerPartageDesFils<FauxFil>({
+    reglage: () => r,
+    sousDossier: 'moi',
+    source,
+    projetDuFil,
+    maintenant: options.maintenant ?? (() => MAINTENANT),
+    delaiMs: 0,
+    planifier: () => ({ annuler: () => undefined }),
+    ...(options.ecrire || options.ecrits
+      ? {
+          ecrire: async (fichier: string, contenu: string) => {
+            options.ecrits?.push(relative(reglage.dossier ?? '', fichier).replace(/\\/g, '/'))
+            if (options.ecrire) await options.ecrire(fichier, contenu)
+            else writeFileSync(fichier, contenu)
+          }
+        }
+      : {})
+  })
+  return { partage, lus, r }
+}
+
+describe('messagesPartages — le texte seul', () => {
+  it('ne garde que le texte : ni sortie d’outil, ni arguments, ni pièce jointe', () => {
+    const m = messagesPartages('conv-1', fauxFil('conv-1', 'P1').messages)
+    expect(m).toEqual([
+      {
+        id: 'conv-1-u1',
+        role: 'user',
+        texte: 'Corrige le bouton',
+        date: new Date(MAINTENANT - 7_200_000).toISOString()
+      },
+      {
+        id: 'conv-1-a1',
+        role: 'assistant',
+        texte: 'Je regarde le bouton.\nC’est corrigé.',
+        date: new Date(MAINTENANT - 7_100_000).toISOString()
+      }
+    ])
+    expect(JSON.stringify(m)).not.toMatch(/SORTIE-D-OUTIL|cat secret/)
+  })
+
+  it('garde les 200 derniers, saute les vides, nomme par son rang un id illisible', () => {
+    const beaucoup: MessageDuMagasin[] = Array.from(
+      { length: MESSAGES_PAR_FIL_MAX + 3 },
+      (_, i) => ({
+        messageId: i === MESSAGES_PAR_FIL_MAX + 2 ? '../piege' : `m${i}`,
+        role: 'user',
+        content: i === 5 ? '   ' : `message ${i}`,
+        ts: MAINTENANT
+      })
+    )
+    const m = messagesPartages('conv-1', beaucoup)
+    expect(m).toHaveLength(MESSAGES_PAR_FIL_MAX)
+    // 203 messages, dont un vide : les 200 derniers commencent au troisième.
+    expect(m[0].id).toBe('m2')
+    expect(m.some((x) => x.id === 'm5')).toBe(false)
+    expect(m.at(-1)?.id).toBe(`conv-1-${MESSAGES_PAR_FIL_MAX + 3}`)
+  })
+
+  it('un fil trop gros perd ses messages les plus anciens, jamais les récents', () => {
+    const gros = Array.from({ length: 150 }, (_, i) => ({
+      id: `m${i}`,
+      role: 'assistant' as const,
+      texte: 'x'.repeat(19_000),
+      date: new Date(MAINTENANT).toISOString()
+    }))
+    const fil = filAPartager(fauxFil('conv-1', 'P1'), { cle: 'P1', libelle: 'P1' }, gros, {
+      compte: 'moi',
+      nom: 'Moi'
+    })
+    expect(fil.messages.length).toBeLessThan(150)
+    expect(fil.messages.at(-1)?.id).toBe('m149')
+    expect(
+      Buffer.byteLength(JSON.stringify({ ...fil, enregistreA: fil.messages[0].date }, null, 2))
+    ).toBeLessThanOrEqual(TAILLE_MAX_D_UN_FIL + 150 * 20)
+  })
+})
+
+describe('creerPartageDesFils — mes fils sur le partage', () => {
+  it('écrit l’index et les fils dans le SEUL sous-dossier du poste, hors projets non partagés', async () => {
+    const { partage, bob } = deuxPostes()
+    const avantBob = fichiers(bob).map((f) => [f, statSync(join(bob, f)).mtimeMs])
+    const fils = [
+      fauxFil('conv-1', 'P1'),
+      fauxFil('conv-2', 'P2'),
+      fauxFil('conv-3', 'P1', { updatedAt: MAINTENANT - 20 * JOUR }),
+      fauxFil('conv-4', 'P1', { prive: true })
+    ]
+    const { partage: p } = partageDe(fils, { dossier: partage, projets: ['P1'] })
+    p.demarrer()
+    await p.attendre()
+
+    expect(p.etat()).toMatchObject({ actif: true, dernier: { fils: 1 } })
+    expect(p.etat().erreur).toBeUndefined()
+    // Rien hors de `moi\fils\`, et le dossier de Bob n'a pas bougé.
+    expect(fichiers(partage)).toEqual([
+      'bob/board.json',
+      'bob/fils/conv-b1.json',
+      'bob/fils/index.json',
+      'moi/fils/conv-1.json',
+      'moi/fils/index.json'
+    ])
+    expect(fichiers(bob).map((f) => [f, statSync(join(bob, f)).mtimeMs])).toEqual(avantBob)
+
+    const index = indexLisible(readFileSync(join(partage, 'moi', 'fils', 'index.json'), 'utf8'))
+    expect(index?.poste).toEqual({ compte: 'moi', nom: 'Moi' })
+    expect(index?.fils).toEqual([
+      {
+        conversationId: 'conv-1',
+        titre: 'Fil conv-1',
+        projet: { cle: 'P1', libelle: 'P1' },
+        derniereActivite: new Date(MAINTENANT - 3_600_000).toISOString(),
+        nbMessages: 2
+      }
+    ])
+    const brut = readFileSync(join(partage, 'moi', 'fils', 'conv-1.json'), 'utf8')
+    expect(brut).not.toMatch(/SORTIE-D-OUTIL|cat secret/)
+    expect(filLisible(brut)?.messages.map((m) => m.texte)).toEqual([
+      'Corrige le bouton',
+      'Je regarde le bouton.\nC’est corrigé.'
+    ])
+  })
+
+  it('un fil inchangé n’est ni relu ni réécrit ; un fil modifié l’est, seul', async () => {
+    const { partage } = deuxPostes()
+    const fils = [fauxFil('conv-1', 'P1'), fauxFil('conv-5', 'P1')]
+    const ecrits: string[] = []
+    const { partage: p, lus } = partageDe(fils, { dossier: partage }, { ecrits })
+    p.demarrer()
+    await p.attendre()
+    expect(ecrits.sort()).toEqual([
+      'moi/fils/conv-1.json',
+      'moi/fils/conv-5.json',
+      'moi/fils/index.json'
+    ])
+
+    ecrits.length = 0
+    lus.length = 0
+    p.reglageChange()
+    await p.attendre()
+    expect(lus).toEqual([])
+    expect(ecrits).toEqual([])
+
+    // Touché sans changement de texte (un delta de streaming) : relu, pas réécrit ; l'index suit la date.
+    fils[0].updatedAt += 1_000
+    p.reglageChange()
+    await p.attendre()
+    expect(lus).toEqual(['conv-1'])
+    expect(ecrits).toEqual(['moi/fils/index.json'])
+
+    ecrits.length = 0
+    fils[1].messages.push({
+      role: 'user',
+      content: 'Et maintenant ?',
+      ts: MAINTENANT,
+      messageId: 'conv-5-u2'
+    })
+    fils[1].updatedAt += 2_000
+    p.reglageChange()
+    await p.attendre()
+    expect(ecrits).toEqual(['moi/fils/conv-5.json', 'moi/fils/index.json'])
+  })
+
+  it('après un redémarrage, l’index déjà écrit évite de tout réécrire', async () => {
+    const { partage } = deuxPostes()
+    const fils = [fauxFil('conv-1', 'P1')]
+    const premier = partageDe(fils, { dossier: partage })
+    premier.partage.demarrer()
+    await premier.partage.attendre()
+
+    const ecrits: string[] = []
+    const second = partageDe(fils, { dossier: partage }, { ecrits })
+    second.partage.demarrer()
+    await second.partage.attendre()
+    expect(second.lus).toEqual([])
+    expect(ecrits).not.toContain('moi/fils/conv-1.json')
+
+    // Le fichier effacé à la main : réécrit au passage suivant.
+    rmSync(join(partage, 'moi', 'fils', 'conv-1.json'))
+    second.partage.reglageChange()
+    await second.partage.attendre()
+    expect(existsSync(join(partage, 'moi', 'fils', 'conv-1.json'))).toBe(true)
+  })
+
+  it('un fil sorti de la sélection est retiré ; coupé, l’index est vide et marqué', async () => {
+    const { partage } = deuxPostes()
+    const fils = [fauxFil('conv-1', 'P1'), fauxFil('conv-2', 'P2')]
+    const { partage: p, r } = partageDe(fils, { dossier: partage })
+    p.demarrer()
+    await p.attendre()
+    expect(fichiers(join(partage, 'moi'))).toEqual([
+      'fils/conv-1.json',
+      'fils/conv-2.json',
+      'fils/index.json'
+    ])
+
+    r.projets = ['P1']
+    p.reglageChange()
+    await p.attendre()
+    expect(fichiers(join(partage, 'moi'))).toEqual(['fils/conv-1.json', 'fils/index.json'])
+    expect(
+      indexLisible(readFileSync(join(partage, 'moi', 'fils', 'index.json'), 'utf8'))?.fils
+    ).toHaveLength(1)
+
+    r.partager = false
+    p.reglageChange()
+    await p.attendre()
+    expect(fichiers(join(partage, 'moi'))).toEqual(['fils/index.json'])
+    expect(
+      indexLisible(readFileSync(join(partage, 'moi', 'fils', 'index.json'), 'utf8'))
+    ).toMatchObject({
+      coupe: true,
+      fils: []
+    })
+    expect(p.etat().actif).toBe(false)
+    // Les fichiers de Bob, eux, sont toujours là.
+    expect(existsSync(join(partage, 'bob', 'fils', 'conv-b1.json'))).toBe(true)
+  })
+
+  it('deux passages sont espacés d’au moins le délai', async () => {
+    const { partage } = deuxPostes()
+    let instant = MAINTENANT
+    const planifies: { fn: () => void; ms: number }[] = []
+    const { source } = magasin([fauxFil('conv-1', 'P1')])
+    const p = creerPartageDesFils<FauxFil>({
+      reglage: () => ({
+        dossier: partage,
+        projets: null,
+        partager: true,
+        poste: { compte: 'moi', nom: 'Moi' }
+      }),
+      sousDossier: 'moi',
+      source,
+      projetDuFil,
+      maintenant: () => instant,
+      delaiMs: 30_000,
+      planifier: (fn, ms) => {
+        planifies.push({ fn, ms })
+        return { annuler: () => undefined }
+      }
+    })
+    p.demarrer()
+    await p.attendre()
+    expect(p.etat().dernier?.a).toBe(MAINTENANT)
+    // Le battement (30 s) est planifié ; une demande 10 s après attend les 20 s qui restent.
+    instant += 10_000
+    p.reglageChange()
+    await p.attendre()
+    expect(p.etat().dernier?.a).toBe(MAINTENANT)
+    expect(planifies.map((x) => x.ms)).toEqual([30_000, 20_000])
+    instant += 20_000
+    planifies[1].fn()
+    await p.attendre()
+    expect(p.etat().dernier?.a).toBe(MAINTENANT + 30_000)
+  })
+
+  it('un partage injoignable garde l’erreur, sans lever ni bloquer', async () => {
+    const absent = join(temp(), 'absent')
+    const { partage: p } = partageDe([fauxFil('conv-1', 'P1')], { dossier: absent })
+    p.demarrer()
+    await p.attendre()
+    expect(p.etat().erreur).toMatch(/introuvable ou injoignable/)
+    expect(existsSync(absent)).toBe(false)
+
+    const { partage } = deuxPostes()
+    const enPanne = partageDe(
+      [fauxFil('conv-1', 'P1')],
+      { dossier: partage },
+      {
+        ecrire: () => Promise.reject(new Error('EACCES: accès refusé'))
+      }
+    )
+    enPanne.partage.demarrer()
+    await enPanne.partage.attendre()
+    expect(enPanne.partage.etat().erreur).toMatch(/accès refusé/)
+  })
+
+  it('sans dossier du Board, rien n’est écrit et aucune erreur', async () => {
+    const { partage: p } = partageDe([fauxFil('conv-1', 'P1')], { dossier: null })
+    p.demarrer()
+    await p.attendre()
+    expect(p.etat()).toEqual({ actif: true, dossier: null })
+  })
+})
+
+describe('creerLecteurDesFilsCollegues — les fils des AUTRES postes', () => {
+  it('relit l’index des collègues, écarte les lignes piégées, jamais le sien', async () => {
+    const { partage } = deuxPostes()
+    // Mon propre index : jamais relu comme celui d'un collègue.
+    const { partage: p } = partageDe([fauxFil('conv-1', 'P1')], { dossier: partage })
+    p.demarrer()
+    await p.attendre()
+    // Eve : un index cassé. Zoe : aucun fil partagé (pas d'index), ce n'est pas une erreur.
+    mkdirSync(join(partage, 'eve', 'fils'), { recursive: true })
+    writeFileSync(join(partage, 'eve', 'fils', 'index.json'), '{"format":"autowin-fils/1",')
+    mkdirSync(join(partage, 'zoe'), { recursive: true })
+
+    const lecteur = creerLecteurDesFilsCollegues({ ou: () => ({ dossier: partage, poste: 'MOI' }) })
+    const lu = await lecteur.lireIndex()
+    expect(lu.erreur).toBeUndefined()
+    expect(lu.collegues).toEqual([
+      {
+        compte: 'bob',
+        nom: 'Bob',
+        enregistreA: '2026-12-10T08:00:00.000Z',
+        fils: [
+          {
+            conversationId: 'conv-b1',
+            titre: 'Le fil de Bob',
+            projet: { cle: 'P1', libelle: 'P1' },
+            derniereActivite: '2026-12-10T08:00:00.000Z',
+            nbMessages: 1
+          }
+        ]
+      },
+      { compte: 'eve', nom: 'eve', fils: [], erreur: 'index illisible' }
+    ])
+  })
+
+  it('un fil entier à la demande ; compte ou id piégés, fil qui se dit un autre, le mien : refusés', async () => {
+    const { partage, bob } = deuxPostes()
+    writeFileSync(
+      join(bob, 'fils', 'conv-b2.json'),
+      readFileSync(join(bob, 'fils', 'conv-b1.json'), 'utf8') // se dit conv-b1
+    )
+    writeFileSync(join(bob, 'fils', 'conv-b3.json'), 'x'.repeat(TAILLE_MAX_D_UN_FIL + 1))
+    mkdirSync(join(partage, 'moi', 'fils'), { recursive: true })
+    writeFileSync(
+      join(partage, 'moi', 'fils', 'conv-1.json'),
+      readFileSync(join(bob, 'fils', 'conv-b1.json'))
+    )
+    const lecteur = creerLecteurDesFilsCollegues({ ou: () => ({ dossier: partage, poste: 'moi' }) })
+
+    const fil = await lecteur.lireFil('bob', 'conv-b1')
+    expect(fil?.poste).toEqual({ compte: 'bob', nom: 'Bob' })
+    expect(fil?.messages.map((m) => m.id)).toEqual(['b1'])
+
+    expect(await lecteur.lireFil('bob', 'conv-b2')).toBeNull()
+    expect(await lecteur.lireFil('bob', 'conv-b3')).toBeNull()
+    expect(await lecteur.lireFil('bob', '..\\..\\moi\\fils\\conv-1')).toBeNull()
+    expect(await lecteur.lireFil('..', 'conv-b1')).toBeNull()
+    expect(await lecteur.lireFil('bob\\..\\moi', 'conv-1')).toBeNull()
+    expect(await lecteur.lireFil('moi', 'conv-1')).toBeNull()
+    expect(await lecteur.lireFil('bob', 'absent')).toBeNull()
+    expect(await lecteur.lireFil(42, {})).toBeNull()
+  })
+
+  it('un dossier du Board injoignable rend l’erreur, aucun collègue', async () => {
+    const lecteur = creerLecteurDesFilsCollegues({
+      ou: () => ({ dossier: join(temp(), 'absent'), poste: 'moi' })
+    })
+    const lu = await lecteur.lireIndex()
+    expect(lu.collegues).toEqual([])
+    expect(lu.erreur).toMatch(/injoignable/)
+  })
+})
+
+describe('« Partager mes fils » dans le réglage du Board', () => {
+  it('actif par défaut ; coupé sans effacer les autres champs, et relu au redémarrage', async () => {
+    const racine = temp()
+    const partage = temp()
+    const board = creerDossierDuBoard({ racine, utilisateur: 'moi', delaiMs: 0 })
+    expect(board.etat().partagerFils).toBeUndefined()
+    await board.choisir(partage)
+    await board.choisirNom('Moi')
+    await board.choisirProjets(['P1'])
+    await board.choisirPartagePresence(false)
+
+    const coupe = await board.choisirPartageFils(false)
+    expect(coupe).toMatchObject({
+      dossier: partage,
+      nomChoisi: 'Moi',
+      projets: ['P1'],
+      partagerPresence: false,
+      partagerFils: false
+    })
+    expect(JSON.parse(readFileSync(join(racine, FICHIER_DU_REGLAGE), 'utf8'))).toMatchObject({
+      dossier: partage,
+      nom: 'Moi',
+      projets: ['P1'],
+      partagerPresence: false,
+      partagerFils: false
+    })
+    // Un autre réglage changé ensuite ne rallume pas le partage des fils.
+    await board.choisirPartagePresence(true)
+    const relu = creerDossierDuBoard({ racine, utilisateur: 'moi', delaiMs: 0 })
+    expect(relu.etat().partagerFils).toBe(false)
+    // Oublier le dossier garde le partage coupé.
+    await relu.effacer()
+    expect(creerDossierDuBoard({ racine, utilisateur: 'moi' }).etat().partagerFils).toBe(false)
+
+    const remis = await relu.choisirPartageFils(true)
+    expect(remis.partagerFils).toBeUndefined()
+    expect(
+      JSON.parse(readFileSync(join(racine, FICHIER_DU_REGLAGE), 'utf8')).partagerFils
+    ).toBeUndefined()
+  })
+})
