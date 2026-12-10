@@ -7,15 +7,14 @@ import type { CibleDeLaDemande, FilPartage, FilsDesCollegues } from '../../../sh
 import { EquipeView, RELECTURE_EQUIPE_MS } from './EquipeView'
 
 /**
- * La vue « Équipe » (plan « Vue Équipe », lot 2). Entrées qui doivent faire échouer ce fichier :
- *  - un bloc ```html-render```, ```html-interactif``` ou ```aw-…``` d'un fil partagé RENDU (un élément
- *    de son HTML présent dans la page, un cadre) au lieu d'être montré comme code ;
- *  - du HTML brut d'un message, une image distante ou un lien non http(s) devenus des éléments actifs ;
+ * La vue « Équipe » (plan « Vue Équipe », lot 2). Le fil ouvert, son rendu sans rien exécuter et son
+ * champ d'écriture sont couverts par `FilDUnCollegue.test.tsx`. Entrées qui doivent faire échouer ce
+ * fichier :
  *  - un partage injoignable, une lecture qui lève, aucun collègue ou un preload d'avant redémarrage
  *    rendus comme un écran vide ;
  *  - une relecture qui ne revient pas toutes les 10 s, ou qui continue la vue cachée ;
- *  - (lot 4) écrire depuis le fil ouvert ou « Nouveau fil chez … » vers une autre cible que celle
- *    affichée, l'état d'un envoi absent sous son champ, des demandes reçues invisibles dans la vue.
+ *  - (lot 4) « Nouveau fil chez … » vers une autre cible que celle affichée, des demandes reçues
+ *    invisibles dans la vue.
  */
 
 const PROJET = { cle: 'D:\\Factures', libelle: 'Factures' }
@@ -208,72 +207,6 @@ describe('vue Équipe : collègues → fils → fil', () => {
     expect(parId(vue, 'equipe-fils')?.textContent).toContain('Refonte de la facturation')
     expect(parId(vue, 'equipe-fils')?.textContent).toContain('Site vitrine')
   })
-
-  it('ouvre un fil en lecture : messages en Markdown, auteur, champ d’écriture en bas', async () => {
-    const filDUnCollegue = vi.fn(async () => FIL)
-    poserApi({ filsDesCollegues: vi.fn(async () => INDEX), filDUnCollegue })
-    const vue = await monter()
-    await cliquer(parId(vue, 'equipe-fil-conv-10'))
-    expect(filDUnCollegue).toHaveBeenCalledWith('alice', 'conv-10')
-    const messages = vue.querySelectorAll('[data-testid="equipe-message"]')
-    expect(messages).toHaveLength(2)
-    expect(messages[0].textContent).toContain('Alice Martin')
-    expect(messages[0].querySelector('strong')?.textContent).toBe('vérifier')
-    expect(messages[1].textContent).toContain('Agent')
-    expect(parId(vue, 'equipe-lecture')?.textContent).toContain('Partagé par le dossier alice')
-    // Le fil lui-même ne s'édite pas : son seul champ, en bas, dépose une demande chez le collègue.
-    // Ici sans canal d'envoi (preload d'avant redémarrage) : il dit de redémarrer.
-    expect(parId(vue, 'equipe-lecture-pied')?.textContent).toContain('Redémarrez Autowin')
-    expect(parId(vue, 'equipe-messages')?.querySelector('textarea, input')).toBeNull()
-  })
-
-  it('montre comme CODE les blocs html-render, html-interactif et aw-*, sans rien en exécuter', async () => {
-    poserApi({ filsDesCollegues: vi.fn(async () => INDEX), filDUnCollegue: vi.fn(async () => FIL) })
-    const vue = await monter()
-    await cliquer(parId(vue, 'equipe-fil-conv-10'))
-    const codes = [...vue.querySelectorAll('[data-testid="equipe-messages"] pre code')]
-    const texteDu = (langage: string): string | undefined =>
-      codes.find((c) => c.className.includes(`language-${langage}`))?.textContent ?? undefined
-    expect(texteDu('html-render')).toContain('<div id="piege-rendu">exécuté</div>')
-    expect(texteDu('html-interactif')).toContain('<button id="piege-bouton">clic</button>')
-    expect(texteDu('aw-quiz')).toContain('"question": "piege-aw"')
-    // Rien de leur HTML n'est devenu un élément de la page.
-    expect(document.getElementById('piege-rendu')).toBeNull()
-    expect(document.getElementById('piege-bouton')).toBeNull()
-    expect(vue.querySelector('iframe')).toBeNull()
-    // Le HTML brut reste du texte, l'image distante n'est pas chargée.
-    expect(document.getElementById('piege-img')).toBeNull()
-    expect(vue.querySelector('img')).toBeNull()
-    expect(parId(vue, 'equipe-messages')?.textContent).toContain('<img id="piege-img"')
-    expect(parId(vue, 'equipe-messages')?.textContent).toContain('[image non chargée : logo]')
-    // JUMEAU : le lien http(s) reste un lien, ouvert dehors ; le lien file: n'est que du texte.
-    const liens = [...vue.querySelectorAll('[data-testid="equipe-messages"] a')]
-    expect(liens.map((a) => a.getAttribute('href'))).toEqual(['https://exemple.org/doc'])
-    expect(liens[0].getAttribute('target')).toBe('_blank')
-    expect(parId(vue, 'equipe-messages')?.textContent).toContain('le secret')
-  })
-
-  it('un fil disparu du partage le dit, sans écran vide', async () => {
-    poserApi({
-      filsDesCollegues: vi.fn(async () => INDEX),
-      filDUnCollegue: vi.fn(async () => null)
-    })
-    const vue = await monter()
-    await cliquer(parId(vue, 'equipe-fil-conv-11'))
-    expect(parId(vue, 'equipe-fil-absent')?.textContent).toContain('n’est plus partagé')
-  })
-
-  it('un fil mal formé renvoyé par le partage est refusé par la revalidation', async () => {
-    const pieges = { ...FIL, format: 'autre/1' } as unknown as FilPartage
-    poserApi({
-      filsDesCollegues: vi.fn(async () => INDEX),
-      filDUnCollegue: vi.fn(async () => pieges)
-    })
-    const vue = await monter()
-    await cliquer(parId(vue, 'equipe-fil-conv-10'))
-    expect(parId(vue, 'equipe-fil-absent')).not.toBeNull()
-    expect(vue.querySelectorAll('[data-testid="equipe-message"]')).toHaveLength(0)
-  })
 })
 
 describe('vue Équipe : jamais un écran vide', () => {
@@ -411,26 +344,6 @@ describe('vue Équipe : écrire chez un collègue (lot 4)', () => {
     expect(vue.textContent).toContain('Fils de Bruno')
   })
 
-  it('le champ du fil ouvert écrit chez CE collègue, dans CE fil, et montre l’envoi', async () => {
-    const envoyerDemandeAUnPoste = vi.fn(async () => ({ ok: true, id: 'e-9' }))
-    poserApi({
-      filsDesCollegues: vi.fn(async () => INDEX),
-      filDUnCollegue: vi.fn(async () => FIL),
-      envoyerDemandeAUnPoste,
-      mesEnvois: vi.fn(async () => ({ envois: [] }))
-    })
-    const vue = await monter()
-    await cliquer(parId(vue, 'equipe-fil-conv-10'))
-    const pied = parId(vue, 'equipe-lecture-pied') as HTMLElement
-    taper(pied.querySelector('[data-testid="equipe-ecrire-texte"]'), 'Vérifie aussi la remise')
-    await cliquer(pied.querySelector('[data-testid="equipe-ecrire-envoyer"]'))
-    expect(envoyerDemandeAUnPoste).toHaveBeenCalledWith('alice', 'Vérifie aussi la remise', {
-      conversationId: 'conv-10'
-    })
-    // L'envoi apparaît aussitôt sous le champ, en attente de l'accord d'Alice.
-    expect(parId(vue, 'equipe-envoi-e-9')?.textContent).toContain('En attente de son accord')
-  })
-
   it('« Nouveau fil chez … » propose SES projets et écrit vers le projet choisi', async () => {
     const envoyerDemandeAUnPoste = vi.fn(async () => ({ ok: true, id: 'e-10' }))
     poserApi({
@@ -457,36 +370,6 @@ describe('vue Équipe : écrire chez un collègue (lot 4)', () => {
     // Un collègue au partage coupé n'a aucun projet connu : pas de bouton.
     await cliquer(parId(vue, 'equipe-collegue-carole'))
     expect(parId(vue, 'equipe-nouveau-fil')).toBeNull()
-  })
-
-  it('un envoi accepté mène au fil ouvert chez le collègue', async () => {
-    const filDUnCollegue = vi.fn(async () => FIL)
-    poserApi({
-      filsDesCollegues: vi.fn(async () => INDEX),
-      filDUnCollegue,
-      envoyerDemandeAUnPoste: vi.fn(),
-      mesEnvois: vi.fn(async () => ({
-        envois: [
-          {
-            id: 'e-1',
-            a: 'alice',
-            texte: 'Ouvre un fil',
-            cible: { nouveauFil: { projet: 'D:\\Factures' } },
-            creeA: '2026-12-10T08:00:00.000Z',
-            statut: 'acceptee' as const,
-            conversationId: 'conv-10',
-            reponduA: '2026-12-10T08:05:00.000Z'
-          }
-        ]
-      }))
-    })
-    const vue = await monter()
-    await cliquer(parId(vue, 'equipe-collegue-alice'))
-    await cliquer(parId(vue, 'equipe-nouveau-fil'))
-    expect(parId(vue, 'equipe-envoi-e-1')?.textContent).toContain('Acceptée le')
-    await cliquer(parId(vue, 'equipe-envoi-voir-e-1'))
-    expect(filDUnCollegue).toHaveBeenLastCalledWith('alice', 'conv-10')
-    expect(vue.querySelectorAll('[data-testid="equipe-message"]')).toHaveLength(2)
   })
 
   it('les demandes reçues s’affichent dans la vue, même sans collègue qui partage', async () => {

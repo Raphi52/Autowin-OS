@@ -2,21 +2,14 @@
 import { act, createElement, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type {
-  DemandeRecue,
-  EnvoiSuivi,
-  EtatDesDemandesRecues
-} from '../../../main/board/demandes-entre-postes'
-import type { CibleDeLaDemande } from '../../../shared/fils-partages'
+import type { DemandeRecue, EtatDesDemandesRecues } from '../../../main/board/demandes-entre-postes'
 import { traduireEquipe } from '../textes-ecrans/equipe'
-import { DemandesRecues, EcrireChezUnCollegue, PastilleDemandesEquipe } from './EquipeDemandes'
+import { DemandesRecues, PastilleDemandesEquipe } from './EquipeDemandes'
 import { useDemandesRecues, type Traduire } from './equipe-demandes'
 
 /**
- * Les demandes entre postes dans la vue Équipe (plan « Vue Équipe », lot 4). Entrées qui doivent
- * faire échouer ce fichier :
- *  - un envoi parti vers le mauvais compte, ou avec la mauvaise cible (fil ouvert ↔ fil neuf, projet) ;
- *  - un texte vide envoyé, ou un champ qui se vide alors que le partage a refusé l'envoi ;
+ * Les demandes reçues dans la vue Équipe (plan « Vue Équipe », lot 4) ; écrire chez un collègue est
+ * couvert par `FilDUnCollegue.test.tsx`. Entrées qui doivent faire échouer ce fichier :
  *  - Accepter ou Refuser qui part sur une autre demande, ou une demande partie sans clic ;
  *  - « Toujours accepter » qui ne passe pas par la liste locale du poste ;
  *  - une pastille qui reste figée quand l'événement du processus principal change le nombre.
@@ -75,148 +68,12 @@ const cliquer = async (el: Element | null): Promise<void> => {
   await attendre()
 }
 
-/** Tape dans un champ contrôlé par React : la valeur passe par le setter natif, puis `input`. */
-function taper(el: Element | null, valeur: string): void {
-  expect(el).not.toBeNull()
-  const champ = el as HTMLTextAreaElement
-  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(champ), 'value')?.set
-  act(() => {
-    setter?.call(champ, valeur)
-    champ.dispatchEvent(new Event('input', { bubbles: true }))
-  })
-}
-
-function choisir(el: Element | null, valeur: string): void {
-  expect(el).not.toBeNull()
-  const liste = el as HTMLSelectElement
-  act(() => {
-    liste.value = valeur
-    liste.dispatchEvent(new Event('change', { bubbles: true }))
-  })
-}
-
 afterEach(() => {
   act(() => racine?.unmount())
   hote?.remove()
   racine = null
   hote = null
   delete (window as unknown as { api?: Api }).api
-})
-
-describe('écrire chez un collègue', () => {
-  const projets = [
-    { cle: 'D:\\Compta', libelle: 'Compta' },
-    { cle: 'D:\\Factures', libelle: 'Factures' }
-  ]
-
-  function ecrire(
-    conversationId: string | null,
-    envois: EnvoiSuivi[] = [],
-    surplus: Partial<Parameters<typeof EcrireChezUnCollegue>[0]> = {}
-  ): ReactElement {
-    return createElement(EcrireChezUnCollegue, {
-      compte: 'alice',
-      nom: 'Alice Martin',
-      conversationId,
-      projets: conversationId ? [] : projets,
-      envois,
-      erreurDesEnvois: null,
-      onEnvoye: vi.fn(),
-      onVoirFil: vi.fn(),
-      t,
-      ...surplus
-    })
-  }
-
-  it('dans le fil ouvert : part vers CE compte et CE fil, puis vide le champ', async () => {
-    const envoyerDemandeAUnPoste = vi.fn(async () => ({ ok: true as const, id: 'e-1' }))
-    poserApi({ envoyerDemandeAUnPoste })
-    const onEnvoye = vi.fn()
-    const vue = await monter(ecrire('conv-10', [], { onEnvoye }))
-    const bouton = parId(vue, 'equipe-ecrire-envoyer') as HTMLButtonElement
-    // Rien à envoyer : le bouton reste grisé.
-    expect(bouton.disabled).toBe(true)
-    taper(parId(vue, 'equipe-ecrire-texte'), '  Ajoute un test  ')
-    expect(bouton.disabled).toBe(false)
-    await cliquer(bouton)
-    expect(envoyerDemandeAUnPoste).toHaveBeenCalledWith('alice', 'Ajoute un test', {
-      conversationId: 'conv-10'
-    })
-    expect((parId(vue, 'equipe-ecrire-texte') as HTMLTextAreaElement).value).toBe('')
-    expect(onEnvoye).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'e-1', a: 'alice', statut: 'envoyee' })
-    )
-  })
-
-  it('fil neuf : part vers le projet CHOISI parmi ceux du collègue', async () => {
-    const envoyerDemandeAUnPoste = vi.fn(async () => ({ ok: true as const, id: 'e-2' }))
-    poserApi({ envoyerDemandeAUnPoste })
-    const vue = await monter(ecrire(null))
-    const liste = parId(vue, 'equipe-ecrire-projet') as HTMLSelectElement
-    expect([...liste.options].map((o) => o.textContent)).toEqual(['Compta', 'Factures'])
-    choisir(liste, 'D:\\Factures')
-    taper(parId(vue, 'equipe-ecrire-texte'), 'Prépare la relance')
-    await cliquer(parId(vue, 'equipe-ecrire-envoyer'))
-    const cible: CibleDeLaDemande = { nouveauFil: { projet: 'D:\\Factures' } }
-    expect(envoyerDemandeAUnPoste).toHaveBeenCalledWith('alice', 'Prépare la relance', cible)
-  })
-
-  it('un envoi refusé par le partage le dit et GARDE le texte', async () => {
-    poserApi({
-      envoyerDemandeAUnPoste: vi.fn(async () => ({ ok: false as const, erreur: 'Trop d’envois' }))
-    })
-    const onEnvoye = vi.fn()
-    const vue = await monter(ecrire('conv-10', [], { onEnvoye }))
-    taper(parId(vue, 'equipe-ecrire-texte'), 'Mon message')
-    await cliquer(parId(vue, 'equipe-ecrire-envoyer'))
-    expect(parId(vue, 'equipe-ecrire-erreur')?.textContent).toContain('Trop d’envois')
-    // « de » s'élide devant une voyelle : « l’Autowin d’Alice », jamais « de Alice ».
-    expect(vue.textContent).toContain('l’Autowin d’Alice Martin')
-    expect((parId(vue, 'equipe-ecrire-texte') as HTMLTextAreaElement).value).toBe('Mon message')
-    expect(onEnvoye).not.toHaveBeenCalled()
-  })
-
-  it('preload d’avant redémarrage : aucun champ, demande de redémarrer', async () => {
-    poserApi({})
-    const vue = await monter(ecrire('conv-10'))
-    expect(parId(vue, 'equipe-ecrire-texte')).toBeNull()
-    expect(parId(vue, 'equipe-ecrire-indisponible')?.textContent).toContain('Redémarrez')
-  })
-
-  it('montre l’état de chaque envoi : en attente, accepté avec son fil, refusé', async () => {
-    poserApi({ envoyerDemandeAUnPoste: vi.fn() })
-    const base = { a: 'alice', cible: { nouveauFil: { projet: 'D:\\Compta' } } }
-    const envois: EnvoiSuivi[] = [
-      { ...base, id: 'e-1', texte: 'Un', creeA: '2026-12-10T08:00:00.000Z', statut: 'envoyee' },
-      {
-        ...base,
-        id: 'e-2',
-        texte: 'Deux',
-        creeA: '2026-12-10T08:10:00.000Z',
-        statut: 'acceptee',
-        conversationId: 'conv-77',
-        reponduA: '2026-12-10T08:20:00.000Z'
-      },
-      {
-        ...base,
-        id: 'e-3',
-        texte: 'Trois',
-        creeA: '2026-12-10T08:30:00.000Z',
-        statut: 'refusee',
-        reponduA: '2026-12-10T08:40:00.000Z'
-      }
-    ]
-    const onVoirFil = vi.fn()
-    const vue = await monter(ecrire(null, envois, { onVoirFil }))
-    expect(parId(vue, 'equipe-envoi-e-1')?.textContent).toContain('En attente de son accord')
-    expect(parId(vue, 'equipe-envoi-e-2')?.textContent).toContain('Acceptée le')
-    expect(parId(vue, 'equipe-envoi-e-3')?.textContent).toContain('Refusée le')
-    // Seul l'envoi accepté mène à un fil ; le lien ouvre CE fil.
-    expect(parId(vue, 'equipe-envoi-voir-e-1')).toBeNull()
-    expect(parId(vue, 'equipe-envoi-voir-e-3')).toBeNull()
-    await cliquer(parId(vue, 'equipe-envoi-voir-e-2'))
-    expect(onVoirFil).toHaveBeenCalledWith('conv-77')
-  })
 })
 
 describe('demandes reçues', () => {

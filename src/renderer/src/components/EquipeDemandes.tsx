@@ -1,12 +1,9 @@
 /**
  * LES DEMANDES ENTRE POSTES DANS LA VUE « ÉQUIPE » (plan « Vue Équipe », lot 4).
  *
- * Les deux sens d'une demande, par le partage du Board (`window.api`, câblé au lot 3) :
- *  - ÉCRIRE CHEZ UN COLLÈGUE : dans son fil ouvert (`{ conversationId }`) ou dans un fil neuf d'un de
- *    ses projets (`{ nouveauFil: { projet } }`), puis suivre chaque envoi : en attente, accepté (avec le
- *    lien vers le fil, relu toutes les 10 s comme les autres) ou refusé ;
- *  - RÉPONDRE AUX DEMANDES REÇUES : Accepter, Refuser, « Toujours accepter de … » (liste LOCALE du
- *    poste, jamais lue sur le partage).
+ * RÉPONDRE AUX DEMANDES REÇUES par le partage du Board (`window.api`, câblé au lot 3) : Accepter,
+ * Refuser, « Toujours accepter de … » (liste LOCALE du poste, jamais lue sur le partage). Écrire chez
+ * un collègue, l'autre sens, vit avec son fil ouvert dans `FilDUnCollegue.tsx`.
  * Et la pastille de l'entrée Équipe dans la navigation : le nombre de demandes en attente, tenu à
  * jour par l'événement du processus principal, pour que le destinataire la voie sans ouvrir la vue.
  *
@@ -16,16 +13,10 @@
  * dossier <compte> », le nom qu'il s'est choisi n'est qu'un libellé. Le texte d'une demande reçue
  * est une DONNÉE d'un autre poste : affiché en texte brut, jamais interprété.
  *
- * Preload d'avant redémarrage (canaux absents) : la pastille et la section se taisent, le champ
- * d'écriture dit de redémarrer.
+ * Preload d'avant redémarrage (canaux absents) : la pastille et la section se taisent.
  */
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import type {
-  DemandeRecue,
-  EnvoiSuivi,
-  EtatDesDemandesRecues
-} from '../../../main/board/demandes-entre-postes'
-import type { CibleDeLaDemande, ProjetDuFilPartage } from '../../../shared/fils-partages'
+import type { DemandeRecue, EtatDesDemandesRecues } from '../../../main/board/demandes-entre-postes'
 import { useTextesEquipe } from '../textes-ecrans/equipe'
 import {
   commenceParUneVoyelle,
@@ -276,209 +267,5 @@ export function DemandesRecues({
         </div>
       )}
     </section>
-  )
-}
-
-// ———————————————————————————————————————————————————————————————— écrire chez un collègue
-
-/** L'état de chaque envoi, sous le champ : en attente, accepté (lien vers le fil) ou refusé. */
-function SuiviDesEnvois({
-  envois,
-  filOuvert,
-  onVoirFil,
-  t
-}: {
-  envois: readonly EnvoiSuivi[]
-  filOuvert: string | null
-  onVoirFil: (conversationId: string) => void
-  t: Traduire
-}): React.JSX.Element {
-  return (
-    <ul className="equipe-envois" data-testid="equipe-envois" aria-label={t('envois.titre')}>
-      {envois.map((e) => (
-        <li
-          key={e.id}
-          className={`equipe-envoi is-${e.statut}`}
-          data-testid={`equipe-envoi-${e.id}`}
-        >
-          <p className="equipe-envoi-texte">{e.texte}</p>
-          <p className="equipe-envoi-etat">
-            <span>{t('envoi.date', { date: dateCourte(e.creeA) })}</span>
-            <span className="equipe-envoi-statut" data-testid="equipe-envoi-statut">
-              {e.statut === 'envoyee'
-                ? t('envoi.envoyee')
-                : t(e.statut === 'acceptee' ? 'envoi.acceptee' : 'envoi.refusee', {
-                    date: e.reponduA ? dateCourte(e.reponduA) : ''
-                  })}
-            </span>
-            {e.statut === 'acceptee' && e.conversationId && e.conversationId !== filOuvert && (
-              <button
-                type="button"
-                className="btn btn-sm"
-                data-testid={`equipe-envoi-voir-${e.id}`}
-                onClick={() => onVoirFil(e.conversationId as string)}
-              >
-                {t('envoi.voirFil')}
-              </button>
-            )}
-          </p>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-/**
- * Écrire chez un collègue : dans son fil ouvert (`conversationId`), ou dans un fil neuf d'un des
- * `projets` (`conversationId` nul). Monté avec une clé par cible : changer de fil vide le champ.
- */
-export function EcrireChezUnCollegue({
-  compte,
-  nom,
-  conversationId,
-  projets,
-  envois,
-  erreurDesEnvois,
-  onEnvoye,
-  onVoirFil,
-  t
-}: {
-  compte: string
-  nom: string
-  conversationId: string | null
-  projets: readonly ProjetDuFilPartage[]
-  /** Déjà filtrés sur cette cible (`envoisVers`). */
-  envois: readonly EnvoiSuivi[]
-  erreurDesEnvois: string | null
-  onEnvoye: (envoi: EnvoiSuivi) => void
-  onVoirFil: (conversationId: string) => void
-  t: Traduire
-}): React.JSX.Element {
-  const [texte, setTexte] = useState('')
-  const [projet, setProjet] = useState(projets[0]?.cle ?? '')
-  const [enCours, setEnCours] = useState(false)
-  const [erreur, setErreur] = useState<string | null>(null)
-  const vivant = useRef(true)
-  useEffect(() => {
-    vivant.current = true
-    return () => {
-      vivant.current = false
-    }
-  }, [])
-
-  const disponible = typeof window.api?.envoyerDemandeAUnPoste === 'function'
-  const nouveau = conversationId === null
-  const pret = disponible && !enCours && texte.trim() !== '' && (!nouveau || projet !== '')
-
-  const envoyer = async (): Promise<void> => {
-    const api = window.api?.envoyerDemandeAUnPoste
-    if (!api || !pret) return
-    const propre = texte.trim()
-    const cible: CibleDeLaDemande = nouveau ? { nouveauFil: { projet } } : { conversationId }
-    setEnCours(true)
-    setErreur(null)
-    try {
-      const r = await api(compte, propre, cible)
-      if (!vivant.current) return
-      if (r.ok) {
-        setTexte('')
-        onEnvoye({
-          id: r.id,
-          a: compte,
-          texte: propre,
-          cible,
-          creeA: new Date().toISOString(),
-          statut: 'envoyee'
-        })
-      } else setErreur(r.erreur)
-    } catch (e) {
-      if (vivant.current) setErreur(messageDErreur(e))
-    } finally {
-      if (vivant.current) setEnCours(false)
-    }
-  }
-
-  return (
-    <div className="equipe-ecrire" data-testid="equipe-ecrire">
-      {envois.length > 0 && (
-        <SuiviDesEnvois envois={envois} filOuvert={conversationId} onVoirFil={onVoirFil} t={t} />
-      )}
-      {erreurDesEnvois && (
-        <p className="equipe-ecrire-note is-alerte" role="alert">
-          {t('envois.echec', { erreur: erreurDesEnvois })}
-        </p>
-      )}
-      {!disponible ? (
-        <p className="equipe-ecrire-note" data-testid="equipe-ecrire-indisponible">
-          {t('ecrire.indisponible')}
-        </p>
-      ) : (
-        <form
-          className="equipe-ecrire-formulaire"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void envoyer()
-          }}
-        >
-          {nouveau && (
-            <label className="equipe-ecrire-projet">
-              <span>{t('nouveau.projet')}</span>
-              <select
-                className="select"
-                data-testid="equipe-ecrire-projet"
-                value={projet}
-                onChange={(e) => setProjet(e.currentTarget.value)}
-              >
-                {projets.map((p) => (
-                  <option key={p.cle} value={p.cle} title={p.cle}>
-                    {p.libelle}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <div className="equipe-ecrire-ligne">
-            <textarea
-              className="input"
-              data-testid="equipe-ecrire-texte"
-              rows={2}
-              value={texte}
-              placeholder={t('ecrire.libelle')}
-              aria-label={t('ecrire.libelle')}
-              onChange={(e) => setTexte(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                // Ctrl+Entrée envoie ; Entrée seule passe à la ligne, comme dans un long message.
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                  e.preventDefault()
-                  void envoyer()
-                }
-              }}
-            />
-            <button
-              type="submit"
-              className="btn btn-accent"
-              data-testid="equipe-ecrire-envoyer"
-              disabled={!pret}
-            >
-              {enCours ? t('ecrire.envoi') : t('ecrire.envoyer')}
-            </button>
-          </div>
-          {erreur && (
-            <p
-              className="equipe-ecrire-note is-alerte"
-              role="alert"
-              data-testid="equipe-ecrire-erreur"
-            >
-              {t('ecrire.echec', { erreur })}
-            </p>
-          )}
-          <p className="equipe-ecrire-note">
-            {nouveau
-              ? t('nouveau.aide', { nom })
-              : t(commenceParUneVoyelle(nom) ? 'ecrire.aideElide' : 'ecrire.aide', { nom })}
-          </p>
-        </form>
-      )}
-    </div>
   )
 }

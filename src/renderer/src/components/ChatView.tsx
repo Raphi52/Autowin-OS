@@ -62,6 +62,7 @@ import { BarriereErreur } from './BarriereErreur'
 import { VueMesuree } from './VueMesuree'
 import { lireArretsChaine, oublierArretChaine } from './arrets-chaine-persistes'
 import { HdeskGestionView } from './HdeskGestionView'
+import { FilDUnCollegueDansLeChat } from './FilDUnCollegue'
 import { NavigateurIntegre } from './NavigateurIntegre'
 import type { ElementChoisiNavigateur } from '../../../shared/navigateur'
 import {
@@ -1704,6 +1705,9 @@ export function ChatView({
       />
 
       {/* ---- Centre : mosaique multi-chat, ou le fil unique ---- */}
+      {/* Un fil d'un collègue ouvert depuis la liste prend la place du centre : ChatView.css masque
+          la mosaïque ou le fil unique sans les démonter (brouillon et position gardés). */}
+      <FilDUnCollegueDansLeChat activeId={activeId} actif={isActive} />
       {convViewMode === 'mosaic' && avisApp && <div className="chat-avis-mosaique">{avisApp}</div>}
       {convViewMode === 'mosaic' ? (
         <ChatMosaic

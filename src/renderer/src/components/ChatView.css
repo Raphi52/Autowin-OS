@@ -6501,3 +6501,207 @@ button.chat-project-dot:disabled {
   font-size: 18px;
   cursor: pointer;
 }
+
+/* ---- LE FIL D'UN COLLÈGUE (FilDUnCollegue.tsx), à la place de ma conversation -----------------
+   Ouvert depuis la liste, il prend le centre : ma conversation, ou la mosaïque, est MASQUÉE, pas
+   démontée — elle garde son brouillon et sa position, comme sous le navigateur en plein cadre
+   (NavigateurIntegre.css). Ses messages prennent l'allure des bulles du chat (`.msg`, `.msg-body`)
+   mais passent par le rendu sûr du composant, jamais par celui des messages du chat. */
+.chat-layout:has(> .fil-collegue) > .chat:not(.fil-collegue),
+.chat-layout:has(> .fil-collegue) > .chat-mosaic,
+.chat-layout:has(> .fil-collegue) > .chat-mosaic-vide,
+.chat-layout:has(> .fil-collegue) > .chat-avis-mosaique {
+  display: none;
+}
+/* Ses panneaux aussi — navigateur, bureaux, Détails — parlent de MA conversation : masqués de même.
+   Masqué, le navigateur se remesure à 0 × 0 et sa page native n'a plus de surface à l'écran. */
+.chat-layout:has(> .fil-collegue) > .navigateur-redimensionneur,
+.chat-layout:has(> .fil-collegue) > .navigateur-panneau,
+.chat-layout:has(> .fil-collegue) > .hdesk-gestion-view,
+.chat-layout:has(> .fil-collegue) > .runs-pane-resizer,
+.chat-layout:has(> .fil-collegue) > .runs-pane {
+  display: none;
+}
+/* En plein cadre, le navigateur ou les bureaux masquent tout `.chat` du centre (NavigateurIntegre.css,
+   HdeskGestionView.css), le fil du collègue compris : il est réaffiché par un sélecteur plus précis
+   que le leur, quel que soit l'ordre de chargement des feuilles. */
+.chat-layout:has(> .navigateur-panneau.is-plein-cadre) > .chat.fil-collegue,
+.chat-layout:has(> .hdesk-gestion-view.is-plein-cadre) > .chat.fil-collegue {
+  display: flex;
+}
+.fil-collegue-origine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.fil-collegue-auteur {
+  color: var(--text);
+  font-weight: 600;
+}
+.fil-collegue-projet {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gold) 16%, transparent);
+  color: var(--text);
+}
+.fil-collegue-etat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.fil-collegue-etat.is-alerte {
+  color: var(--warn);
+}
+.fil-collegue-date {
+  color: var(--text-dim);
+}
+/* Le Markdown rendu porte ses propres blocs : le `pre-wrap` de `.msg-body` doublerait les sauts. */
+.fil-collegue-texte {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.fil-collegue-texte > :first-child {
+  margin-top: 0;
+}
+.fil-collegue-texte > :last-child {
+  margin-bottom: 0;
+}
+.fil-collegue-texte a {
+  color: var(--gold);
+}
+.fil-collegue-texte pre {
+  max-height: 360px;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--bg-1);
+}
+.fil-collegue-texte code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+/* Dans un bloc, le code n'est plus une pastille en ligne : le cadre du bloc suffit. */
+.fil-collegue-texte pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  white-space: pre;
+}
+.fil-collegue-texte table {
+  border-collapse: collapse;
+}
+.fil-collegue-texte th,
+.fil-collegue-texte td {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+}
+.equipe-md-image,
+.equipe-md-lien {
+  color: var(--text-dim);
+}
+/* Le pied : le suivi de mes demandes vers ce fil, puis le champ « Écrire dans ce fil ». `.chat` n'a
+   aucun retrait : sur les côtés, celui du champ normal de la colonne (`.chat-layout .composer`), et
+   autant en bas, sinon le champ et « Envoyer » touchent les bords du cadre. */
+.fil-collegue-pied {
+  flex: none;
+  padding: var(--s2) var(--s3) var(--s3);
+  border-top: 1px solid var(--line);
+}
+
+/* ---- Écrire chez un collègue : suivi des envois, puis le champ -------------------------------- */
+.equipe-ecrire {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+.equipe-ecrire-formulaire {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+}
+.equipe-ecrire-projet {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.equipe-ecrire-ligne {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.equipe-ecrire-ligne textarea {
+  flex: 1 1 auto;
+  min-height: 40px;
+  max-height: 200px;
+  resize: vertical;
+}
+.equipe-ecrire-note {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.equipe-ecrire-note.is-alerte {
+  color: var(--warn);
+}
+.equipe-envois {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.equipe-envoi {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid color-mix(in srgb, var(--gold) 60%, transparent);
+  border-radius: var(--r1);
+  background: var(--surface-inset);
+}
+.equipe-envoi.is-acceptee {
+  border-left-color: var(--ok);
+}
+.equipe-envoi.is-refusee {
+  border-left-color: var(--err);
+}
+.equipe-envoi-texte {
+  display: -webkit-box;
+  margin: 0 0 4px;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.equipe-envoi-etat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.equipe-envoi-statut {
+  font-weight: 600;
+}
+.equipe-envoi.is-acceptee .equipe-envoi-statut {
+  color: var(--ok);
+}
+.equipe-envoi.is-refusee .equipe-envoi-statut {
+  color: var(--err);
+}
