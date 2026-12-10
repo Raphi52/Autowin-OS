@@ -131,6 +131,13 @@
   --sb-encre: #ffffff;
   --sb-glyphe: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' fill='%23ffffff' d='M8 1a4.2 4.2 0 0 1 2.2 7.8L9 9.4v3.2L8 15l-1-2.4V9.4l-1.2-.6A4.2 4.2 0 0 1 8 1z'/%3E%3C/svg%3E");
 }
+:root[data-theme='enseignes'][data-base='clair'] .shell[data-zone='equipe'],
+:root[data-theme='enseignes'][data-base='clair'] [data-testid='nav-equipe'] {
+  --sb-signe: #0f9488;
+  --sb-fonce: #0c6b63;
+  --sb-encre: #ffffff;
+  --sb-glyphe: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' fill='%23ffffff' d='M5.5 2.2a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 1 0 0-4.6zM11 3a2 2 0 1 0 0 4 2 2 0 1 0 0-4zM1 14c0-3 2-5 4.5-5s4.5 2 4.5 5zM10.6 9.2c2.4-.3 4.4 1.6 4.4 4.8h-4c0-1.9-.2-3.4-.4-4.8z'/%3E%3C/svg%3E");
+}
 :root[data-theme='enseignes'][data-base='clair'] .shell[data-zone='tests'],
 :root[data-theme='enseignes'][data-base='clair'] [data-testid='nav-tests'] {
   --sb-signe: #b8862b;

@@ -1,0 +1,277 @@
+/* LA VUE « ÉQUIPE » : les collègues et leurs fils à gauche, le fil ouvert à droite. Couleurs et
+   surfaces tirées des jetons du thème ; la racine ne peint rien, le cadre de page (`.view-page`)
+   s'en charge. */
+
+.equipe-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ---- L'interrupteur « Partager mes fils », à droite de l'en-tête ------------------------------ */
+.equipe-partage {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: 360px;
+}
+.equipe-partage-interrupteur {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.equipe-partage-interrupteur input {
+  accent-color: var(--gold);
+}
+.equipe-partage-etat {
+  color: var(--text-dim);
+  font-size: 11px;
+  text-align: right;
+}
+.equipe-partage-etat.is-alerte {
+  color: var(--warn);
+}
+
+/* ---- Le bandeau d'état : partage injoignable, aucun collègue, preload d'avant redémarrage ------ */
+.equipe-bandeau {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--container-radius-card);
+  background: var(--surface-card);
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.equipe-bandeau.is-alerte {
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  color: var(--text);
+}
+
+/* ---- Le corps : deux panneaux côte à côte ----------------------------------------------------- */
+.equipe-corps {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  gap: 12px;
+  min-height: 0;
+}
+.equipe-listes,
+.equipe-lecture {
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--container-radius-card);
+  background: var(--surface-card);
+}
+.equipe-listes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  overflow: auto;
+}
+.equipe-listes-titre {
+  margin: 6px 4px 2px;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.equipe-collegues,
+.equipe-fils {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.equipe-collegue,
+.equipe-fil-ligne {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.equipe-collegue:hover,
+.equipe-fil-ligne:hover {
+  background: var(--surface-hover);
+}
+.equipe-collegue.is-actif,
+.equipe-fil-ligne.is-actif {
+  border-color: color-mix(in srgb, var(--gold) 45%, transparent);
+  background: var(--surface-selected);
+}
+.equipe-collegue-nom,
+.equipe-fil-titre {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.equipe-collegue-nom {
+  font-weight: 600;
+}
+.equipe-collegue-meta,
+.equipe-fil-meta {
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.equipe-vide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.equipe-vide.is-alerte {
+  color: var(--warn);
+}
+
+/* ---- Le fil ouvert : en-tête, messages qui défilent, pied ------------------------------------- */
+.equipe-lecture {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.equipe-lecture-entete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.equipe-lecture-titre {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+}
+.equipe-lecture-projet {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gold) 16%, transparent);
+  color: var(--text);
+  font-size: 11px;
+}
+.equipe-lecture-origine {
+  flex-basis: 100%;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.equipe-messages {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px 14px;
+  overflow: auto;
+}
+.equipe-message {
+  max-width: 88%;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--surface-inset);
+}
+.equipe-message.is-utilisateur {
+  align-self: flex-end;
+  border-color: color-mix(in srgb, var(--gold) 35%, transparent);
+  background: color-mix(in srgb, var(--gold) 10%, var(--surface-inset));
+}
+.equipe-message.is-agent {
+  align-self: flex-start;
+}
+.equipe-message-entete {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.equipe-message-auteur {
+  color: var(--text);
+  font-weight: 600;
+}
+.equipe-message-corps {
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.equipe-message-corps > :first-child {
+  margin-top: 0;
+}
+.equipe-message-corps > :last-child {
+  margin-bottom: 0;
+}
+.equipe-message-corps a {
+  color: var(--gold);
+}
+.equipe-message-corps pre {
+  max-height: 360px;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--bg-1);
+}
+.equipe-message-corps code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+/* Dans un bloc, le code n'est plus une pastille en ligne : le cadre du bloc suffit. */
+.equipe-message-corps pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  white-space: pre;
+}
+.equipe-message-corps table {
+  border-collapse: collapse;
+}
+.equipe-message-corps th,
+.equipe-message-corps td {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+}
+.equipe-md-image,
+.equipe-md-lien {
+  color: var(--text-dim);
+}
+/* La place du champ d'écriture chez le collègue, ajouté au lot 4 du plan. */
+.equipe-lecture-pied {
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+@media (max-width: 760px) {
+  .equipe-corps {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(160px, 40%) minmax(0, 1fr);
+  }
+}

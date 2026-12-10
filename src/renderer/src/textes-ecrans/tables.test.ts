@@ -11,6 +11,7 @@ import * as chatExecution from './chat-execution'
 import * as chatFil from './chat-fil'
 import * as chatFilsEtLots from './chat-fils-et-lots'
 import * as chatPanneaux from './chat-panneaux'
+import * as equipe from './equipe'
 import * as barriereErreur from './barriere-erreur'
 import * as horsElectron from './hors-electron'
 import * as knowledge from './knowledge'
@@ -50,6 +51,7 @@ const TABLES: Readonly<Record<string, TableDEcran>> = {
   tickets,
   'board-et-maintenance': boardEtMaintenance,
   'board-projets': boardProjets,
+  equipe,
   settings,
   'chat-fils-et-lots': chatFilsEtLots,
   'reglages-et-decor': reglagesEtDecor,

@@ -36,6 +36,7 @@ import { WorktreeView } from './components/WorktreeView'
 import { UpdateBanner } from './components/UpdateBanner'
 import { pickTurnToResume } from './components/resume-unfinished'
 import { CarteDesBesoinsView } from './components/CarteDesBesoinsView'
+import { EquipeView } from './components/EquipeView'
 import { TestsView } from './components/TestsView'
 import { TaskManagerView } from './components/TaskManagerView'
 import { AgentStudioView } from './components/AgentStudioView'
@@ -805,6 +806,13 @@ export function MainApp(): React.JSX.Element {
                 section={boardSection}
                 onSectionChange={setBoardSection}
               />
+            </VueMesuree>
+          </div>
+        )}
+        {visitedTabs.has('equipe') && (
+          <div className={`view-slot${tab === 'equipe' ? ' is-active' : ''}`}>
+            <VueMesuree id="equipe">
+              <EquipeView active={tab === 'equipe'} />
             </VueMesuree>
           </div>
         )}
