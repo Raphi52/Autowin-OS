@@ -28,7 +28,6 @@ import { useTextesEquipe } from '../textes-ecrans/equipe'
 import type { Conv } from './chat-view-types'
 import type { CoupureParLimiteDeModele, SituationDeReprise } from '../../../shared/reprise-quota'
 import type { FilsDesCollegues } from '../../../shared/fils-partages'
-import type { DemandeRecue } from '../../../main/board/demandes-entre-postes'
 import './chat-demandes-recues.css'
 
 /**
@@ -58,29 +57,19 @@ function personnesDuPartage(donnees: FilsDesCollegues | null): PersonneEnPuce[] 
 
 /**
  * Les demandes des collègues en attente de mon accord, en tête de la liste (la section de
- * `EquipeDemandes.tsx`, telle quelle : rien quand il n'y a rien à traiter). « Dans votre fil
- * conv-NN » y est un simple paragraphe : son clic se lit ici, sur la ligne de la demande
- * (`equipe-demande-<id>`), et ouvre ce fil de la liste « Moi ». Le fil vient d'une demande, donc
- * d'un autre poste : ce n'est qu'un identifiant passé au chat, qui ne l'ouvre que s'il est à moi.
+ * `EquipeDemandes.tsx`, telle quelle : rien quand il n'y a rien à traiter). Ouvrir le fil visé par
+ * une demande ramène la liste sur « Moi », où il est.
  */
 function DemandesRecuesEnTete(): React.JSX.Element {
   const { t } = useTextesEquipe()
   const recues = useDemandesRecues()
-  const ouvrirLeFilVise = (e: React.MouseEvent<HTMLDivElement>): void => {
-    const cible = (e.target as Element).closest('.equipe-demande-cible')
-    const id = cible?.closest('[data-testid^="equipe-demande-"]')?.getAttribute('data-testid')
-    const demande: DemandeRecue | undefined = recues.etat?.demandes.find(
-      (d) => `equipe-demande-${d.id}` === id
-    )
-    if (!demande || !('conversationId' in demande.cible)) return
+  const ouvrirLeFilVise = (conversationId: string): void => {
     choisirCollegue(null)
-    window.dispatchEvent(
-      new CustomEvent('autowin:open-conversation', { detail: demande.cible.conversationId })
-    )
+    window.dispatchEvent(new CustomEvent('autowin:open-conversation', { detail: conversationId }))
   }
   return (
-    <div className="chat-demandes-recues" onClick={ouvrirLeFilVise}>
-      <DemandesRecues etat={recues.etat} poser={recues.poser} t={t} />
+    <div className="chat-demandes-recues">
+      <DemandesRecues etat={recues.etat} poser={recues.poser} t={t} onOuvrirFil={ouvrirLeFilVise} />
     </div>
   )
 }

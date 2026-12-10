@@ -390,7 +390,8 @@ describe('liste des fils du chat : la rangée des collègues', () => {
  * Les demandes reçues des collègues, en tête de la liste des fils. Entrées qui doivent faire échouer
  * ce bloc : une section posée sous la rangée des collègues, présente sans rien à traiter ; Accepter,
  * Refuser ou « Toujours accepter » qui partent sur une autre demande ; un clic sur « Dans votre fil
- * conv-NN » qui n'ouvre pas ce fil, ou qui laisse la liste sur le collègue choisi.
+ * conv-NN » qui n'est pas un bouton au clavier, qui n'ouvre pas ce fil, ou qui laisse la liste sur le
+ * collègue choisi ; « Dans un fil neuf » cliquable.
  */
 describe('liste des fils du chat : les demandes reçues en tête', () => {
   const DEMANDE: DemandeRecue = {
@@ -484,7 +485,7 @@ describe('liste des fils du chat : les demandes reçues en tête', () => {
     expect(parId(vue, 'equipe-demande-d-2')).toBeNull()
   })
 
-  it('un clic sur « Dans votre fil conv-42 » ouvre ce fil, la liste revient à mes fils', async () => {
+  it('« Dans votre fil conv-42 » est un bouton au clavier : Entrée ouvre ce fil, la liste revient à mes fils', async () => {
     poserDemandes([DEMANDE, DEMANDE_PROJET])
     const ouverts = ecouterOuvertures()
     const vue = await monter()
@@ -492,15 +493,28 @@ describe('liste des fils du chat : les demandes reçues en tête', () => {
     await attendre()
     expect(etatLu(vue).compte).toBe('alice')
 
-    const cible = parId(vue, 'equipe-demande-d-1')?.querySelector('.equipe-demande-cible')
-    expect(cible?.textContent).toBe('Dans votre fil conv-42')
-    await cliquer(cible ?? null)
+    const cible = (id: string): Element | null =>
+      parId(vue, `equipe-demande-${id}`)?.querySelector('.equipe-demande-cible') ?? null
+    const bouton = cible('d-1')?.querySelector('button') as HTMLButtonElement
+    expect(bouton?.textContent).toBe('Dans votre fil conv-42')
+    // Un `<button type="button">` natif et actif : le navigateur le met dans l'ordre du Tab et
+    // traduit Entrée en clic (happy-dom ne le fait pas, la capture d'écran réelle non plus).
+    expect(bouton.tagName).toBe('BUTTON')
+    expect(bouton.type).toBe('button')
+    expect(bouton.disabled).toBe(false)
+    expect(bouton.tabIndex).toBe(0)
+    bouton.focus()
+    expect(document.activeElement).toBe(bouton)
+    await cliquer(bouton)
     expect(ouverts).toEqual(['conv-42'])
     expect(etatLu(vue).compte).toBeNull()
 
-    // Un fil neuf n'existe pas encore : rien à ouvrir.
-    await cliquer(parId(vue, 'equipe-demande-d-2')?.querySelector('.equipe-demande-cible') ?? null)
-    // Ni le texte de la demande, ni ses boutons n'ouvrent quoi que ce soit.
+    // Un fil neuf n'existe pas encore : du texte seul, rien à ouvrir.
+    expect(cible('d-2')?.textContent).toContain('Dans un fil neuf')
+    expect(cible('d-2')?.querySelector('button')).toBeNull()
+    await cliquer(cible('d-2'))
+    // Ni le bloc autour du bouton, ni le texte de la demande n'ouvrent quoi que ce soit.
+    await cliquer(cible('d-1'))
     await cliquer(parId(vue, 'equipe-demande-d-1')?.querySelector('.equipe-demande-texte') ?? null)
     expect(ouverts).toEqual(['conv-42'])
   })

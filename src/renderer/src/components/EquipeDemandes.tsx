@@ -55,11 +55,14 @@ type Retour = { texte: string; alerte: boolean }
 export function DemandesRecues({
   etat,
   poser,
-  t
+  t,
+  onOuvrirFil
 }: {
   etat: EtatDesDemandesRecues | null
   poser: Dispatch<SetStateAction<EtatDesDemandesRecues | null>>
   t: Traduire
+  /** Ouvre le fil visé par une demande. Sans ce geste, « Dans votre fil … » reste du texte. */
+  onOuvrirFil?: (conversationId: string) => void
 }): React.JSX.Element | null {
   /** La demande dont un geste attend sa réponse : ses boutons sont grisés, pas de double clic. */
   const [enCours, setEnCours] = useState<string | null>(null)
@@ -149,6 +152,27 @@ export function DemandesRecues({
     }
   }
 
+  /**
+   * Où la demande ira. L'identifiant d'un fil vient d'un autre poste : il n'est que passé au chat,
+   * qui n'ouvre le fil que s'il est à moi. Un fil neuf n'existe pas encore : rien à ouvrir.
+   */
+  const cible = (d: DemandeRecue): React.ReactNode => {
+    if (!('conversationId' in d.cible))
+      return t('recues.cibleProjet', { projet: d.cible.nouveauFil.projet })
+    const { conversationId } = d.cible
+    const texte = t('recues.cibleFil', { fil: conversationId })
+    if (!onOuvrirFil) return texte
+    return (
+      <button
+        type="button"
+        className="equipe-demande-ouvrir"
+        onClick={() => onOuvrirFil(conversationId)}
+      >
+        {texte}
+      </button>
+    )
+  }
+
   return (
     <section
       className="equipe-demandes"
@@ -191,11 +215,7 @@ export function DemandesRecues({
                   <time dateTime={d.creeA}>{t('recues.date', { date: dateCourte(d.creeA) })}</time>
                 </div>
                 <p className="equipe-demande-texte">{d.texte}</p>
-                <p className="equipe-demande-cible">
-                  {'conversationId' in d.cible
-                    ? t('recues.cibleFil', { fil: d.cible.conversationId })
-                    : t('recues.cibleProjet', { projet: d.cible.nouveauFil.projet })}
-                </p>
+                <p className="equipe-demande-cible">{cible(d)}</p>
                 {d.erreur && (
                   <p className="equipe-demande-erreur" role="alert">
                     {t('recues.erreurLancement', { erreur: d.erreur })}

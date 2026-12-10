@@ -89,6 +89,20 @@
   color: var(--text-dim);
   font-size: 11px;
 }
+/* « Dans votre fil conv-NN » quand il s'ouvre : un bouton qui garde l'allure de la ligne. */
+.equipe-demande-ouvrir {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.equipe-demande-ouvrir:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
 .equipe-demande-erreur {
   margin: 0;
   color: var(--warn);
