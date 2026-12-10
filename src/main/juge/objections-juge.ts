@@ -804,7 +804,21 @@ function cleDuTest(fichier: string, racine: string): string {
  */
 // fix-ok: la consigne « SANS modifier le fichier de test » (consigneTestsDuJuge) n'était qu'une phrase de prompt ; aucun code ne la faisait respecter (grep testsDuJuge = 1 seul site). Empreinte sha256 avant/après la réparation.
 export function empreintesTestsDuJuge(text: string, racine: string): Record<string, string | null> {
-  return empreintesDesFichiers(testsDuJuge(text).map(({ fichier }) => cleDuTest(fichier, racine)))
+  return empreintesDesFichiers(
+    testsDuJuge(text)
+      .filter(({ fichier }) => !estUneDoc(fichier))
+      .map(({ fichier }) => cleDuTest(fichier, racine))
+  )
+}
+
+/**
+ * Une DOC désignée en `TEST:` n'est pas un test : c'est l'objet que le reproche demande de corriger
+ * (« TEST: docs/x.md | grep -cP "\x07" docs/x.md »). La figer refusait toute correction.
+ * fix-ok: cause mesurée — conv-2437 (lot 3 de plan-d1422f81, 10/12/2026) : la doc portait le défaut,
+ * le juge l'a désignée en TEST:, et la réparation a été refusée trois fois (« fichier de test désigné modifié »).
+ */
+function estUneDoc(fichier: string): boolean {
+  return /\.(md|markdown|txt|rst|adoc)$/i.test(fichier.trim())
 }
 
 /** Empreinte sha256 de chaque chemin ABSOLU donné (clés de `empreintesTestsDuJuge`) ; `null` si absent. */
