@@ -189,13 +189,16 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
     expect(bulles[0].querySelector('.msg-body strong')?.textContent).toBe('vérifier')
     expect(bulles[0].textContent).toContain('Alice Martin')
     expect(bulles[1].textContent).toContain('Agent')
-    // En bas, après les messages : le champ qui écrit chez elle, rien d'éditable dans le fil.
+    // En bas, après les messages : la MÊME saisie que mon chat, rien d'éditable dans le fil.
     const pied = parId(fil as HTMLElement, 'fil-collegue-pied')
     expect(fil?.lastElementChild).toBe(pied)
-    expect(
-      (pied?.querySelector('[data-testid="equipe-ecrire-texte"]') as HTMLTextAreaElement)
-        ?.placeholder
-    ).toBe('Écrire dans ce fil')
+    const saCase = pied?.querySelector('.composer textarea') as HTMLTextAreaElement
+    const maCase = h.container.querySelector(
+      '.chat:not(.fil-collegue) .composer textarea'
+    ) as HTMLTextAreaElement
+    expect(saCase).not.toBeNull()
+    expect(saCase.placeholder).toBe(maCase.placeholder)
+    expect(pied?.querySelector('[data-testid="composer-send"]')).not.toBeNull()
     expect(parId(fil as HTMLElement, 'fil-collegue-messages')?.querySelector('textarea')).toBeNull()
     // Le pied garde le retrait du champ normal de la colonne, sur les côtés et en bas : sans lui, le
     // champ, sa phrase d'aide et « Envoyer » touchaient les bords du cadre (vu sur les captures).
@@ -240,13 +243,17 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
     const envoyerDemandeAUnPoste = vi.fn(async () => ({ ok: true as const, id: 'e-9' }))
     h = await ouvrirLeFilDAlice({ envoyerDemandeAUnPoste })
     const pied = parId(h.container, 'fil-collegue-pied') as HTMLElement
-    taper(pied.querySelector('[data-testid="equipe-ecrire-texte"]'), 'Vérifie aussi la remise')
-    await cliquer(pied.querySelector('[data-testid="equipe-ecrire-envoyer"]'))
+    taper(pied.querySelector('.composer textarea'), 'Vérifie aussi la remise')
+    await cliquer(pied.querySelector('[data-testid="composer-send"]'))
     const cible: CibleDeLaDemande = { conversationId: 'conv-10' }
     expect(envoyerDemandeAUnPoste).toHaveBeenCalledWith('alice', 'Vérifie aussi la remise', cible)
     // Aucun tour ne part chez moi : ce champ n'est pas celui de ma conversation.
     expect(window.api?.pilotChat).not.toHaveBeenCalled()
-    expect(parId(pied, 'equipe-envoi-e-9')?.textContent).toContain('En attente de son accord')
+    // Ma demande s'affiche dans le fil, en bulle à moi, comme mes messages dans mon chat.
+    const bulle = parId(h.container, 'equipe-envoi-e-9') as HTMLElement
+    expect(bulle.textContent).toContain('En attente de son accord')
+    expect(bulle.classList.contains('user')).toBe(true)
+    expect(parId(h.container, 'fil-collegue-messages')?.contains(bulle)).toBe(true)
   })
 
   it('« Nouveau fil chez … » : SES projets, un envoi accepté mène à son fil ouvert', async () => {
@@ -511,7 +518,6 @@ describe('écrire chez un collègue', () => {
 
   function ecrire(
     conversationId: string | null,
-    envois: EnvoiSuivi[] = [],
     surplus: Partial<Parameters<typeof EcrireChezUnCollegue>[0]> = {}
   ): ReactElement {
     return createElement(EcrireChezUnCollegue, {
@@ -519,30 +525,31 @@ describe('écrire chez un collègue', () => {
       nom: 'Alice Martin',
       conversationId,
       projets: conversationId ? [] : projets,
-      envois,
       erreurDesEnvois: null,
       onEnvoye: vi.fn(),
-      onVoirFil: vi.fn(),
       t,
       ...surplus
     })
   }
+  const caseDe = (vue: HTMLElement): HTMLTextAreaElement =>
+    vue.querySelector('.composer textarea') as HTMLTextAreaElement
+  const envoiDe = (vue: HTMLElement): HTMLButtonElement =>
+    parId(vue, 'composer-send') as HTMLButtonElement
 
   it('dans le fil ouvert : part vers CE compte et CE fil, puis vide le champ', async () => {
     const envoyerDemandeAUnPoste = vi.fn(async () => ({ ok: true as const, id: 'e-1' }))
     poserApi({ envoyerDemandeAUnPoste })
     const onEnvoye = vi.fn()
-    const vue = await monter(ecrire('conv-10', [], { onEnvoye }))
-    const bouton = parId(vue, 'equipe-ecrire-envoyer') as HTMLButtonElement
-    // Rien à envoyer : le bouton reste grisé.
-    expect(bouton.disabled).toBe(true)
-    taper(parId(vue, 'equipe-ecrire-texte'), '  Ajoute un test  ')
-    expect(bouton.disabled).toBe(false)
-    await cliquer(bouton)
+    const vue = await monter(ecrire('conv-10', { onEnvoye }))
+    // Rien à envoyer : le bouton de la saisie fait ce qu'il fait dans mon chat, il n'envoie rien.
+    expect(envoiDe(vue).dataset.mode).not.toBe('envoi')
+    taper(caseDe(vue), '  Ajoute un test  ')
+    expect(envoiDe(vue).dataset.mode).toBe('envoi')
+    await cliquer(envoiDe(vue))
     expect(envoyerDemandeAUnPoste).toHaveBeenCalledWith('alice', 'Ajoute un test', {
       conversationId: 'conv-10'
     })
-    expect((parId(vue, 'equipe-ecrire-texte') as HTMLTextAreaElement).value).toBe('')
+    expect(caseDe(vue).value).toBe('')
     expect(onEnvoye).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'e-1', a: 'alice', statut: 'envoyee' })
     )
@@ -555,8 +562,8 @@ describe('écrire chez un collègue', () => {
     const liste = parId(vue, 'equipe-ecrire-projet') as HTMLSelectElement
     expect([...liste.options].map((o) => o.textContent)).toEqual(['Compta', 'Factures'])
     choisir(liste, 'D:\\Factures')
-    taper(parId(vue, 'equipe-ecrire-texte'), 'Prépare la relance')
-    await cliquer(parId(vue, 'equipe-ecrire-envoyer'))
+    taper(caseDe(vue), 'Prépare la relance')
+    await cliquer(envoiDe(vue))
     const cible: CibleDeLaDemande = { nouveauFil: { projet: 'D:\\Factures' } }
     expect(envoyerDemandeAUnPoste).toHaveBeenCalledWith('alice', 'Prépare la relance', cible)
   })
@@ -566,25 +573,22 @@ describe('écrire chez un collègue', () => {
       envoyerDemandeAUnPoste: vi.fn(async () => ({ ok: false as const, erreur: 'Trop d’envois' }))
     })
     const onEnvoye = vi.fn()
-    const vue = await monter(ecrire('conv-10', [], { onEnvoye }))
-    taper(parId(vue, 'equipe-ecrire-texte'), 'Mon message')
-    await cliquer(parId(vue, 'equipe-ecrire-envoyer'))
+    const vue = await monter(ecrire('conv-10', { onEnvoye }))
+    taper(caseDe(vue), 'Mon message')
+    await cliquer(envoiDe(vue))
     expect(parId(vue, 'equipe-ecrire-erreur')?.textContent).toContain('Trop d’envois')
-    // « de » s'élide devant une voyelle : « l’Autowin d’Alice », jamais « de Alice ».
-    expect(vue.textContent).toContain('l’Autowin d’Alice Martin')
-    expect((parId(vue, 'equipe-ecrire-texte') as HTMLTextAreaElement).value).toBe('Mon message')
+    expect(caseDe(vue).value).toBe('Mon message')
     expect(onEnvoye).not.toHaveBeenCalled()
   })
 
   it('preload d’avant redémarrage : aucun champ, demande de redémarrer', async () => {
     poserApi({})
     const vue = await monter(ecrire('conv-10'))
-    expect(parId(vue, 'equipe-ecrire-texte')).toBeNull()
+    expect(caseDe(vue)).toBeNull()
     expect(parId(vue, 'equipe-ecrire-indisponible')?.textContent).toContain('Redémarrez')
   })
 
-  it('montre l’état de chaque envoi : en attente, accepté avec son fil, refusé', async () => {
-    poserApi({ envoyerDemandeAUnPoste: vi.fn() })
+  it('mes demandes en bulles dans le fil : en attente, acceptée avec son fil, refusée', async () => {
     const base = { a: 'alice', cible: { nouveauFil: { projet: 'D:\\Compta' } } }
     const envois: EnvoiSuivi[] = [
       { ...base, id: 'e-1', texte: 'Un', creeA: '2026-12-10T08:00:00.000Z', statut: 'envoyee' },
@@ -606,8 +610,14 @@ describe('écrire chez un collègue', () => {
         reponduA: '2026-12-10T08:40:00.000Z'
       }
     ]
+    poserApi({ envoyerDemandeAUnPoste: vi.fn(), mesEnvois: vi.fn(async () => ({ envois })) })
     const onVoirFil = vi.fn()
-    const vue = await monter(ecrire(null, envois, { onVoirFil }))
+    const vue = await monter(
+      filDAlice({
+        cible: { compte: 'alice', conversationId: null, nouveau: true },
+        onOuvrirFil: onVoirFil
+      })
+    )
     expect(parId(vue, 'equipe-envoi-e-1')?.textContent).toContain('En attente de son accord')
     expect(parId(vue, 'equipe-envoi-e-2')?.textContent).toContain('Acceptée le')
     expect(parId(vue, 'equipe-envoi-e-3')?.textContent).toContain('Refusée le')

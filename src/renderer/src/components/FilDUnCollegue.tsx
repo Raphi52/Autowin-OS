@@ -2,9 +2,10 @@
  * LE FIL D'UN COLLÈGUE, OUVERT DANS LA COLONNE PRINCIPALE DU CHAT. La liste des fils (rangée des
  * collègues, `chat-collegue-choisi.ts`) pose une sélection : un de ses fils, ou « Nouveau fil chez
  * <nom> ». Ce fichier la montre à la place de ma conversation : en-tête (titre, projet, nom du
- * collègue), messages avec l'allure des bulles du chat, relus toutes les 10 s, et en bas le champ
- * « Écrire dans ce fil », qui dépose une DEMANDE chez lui avec son suivi (en attente, acceptée avec le
- * lien vers le fil, refusée).
+ * collègue), messages avec l'allure des bulles du chat, relus toutes les 10 s, mes demandes à ce fil
+ * en bulles à leur suite avec leur état (en attente, acceptée avec le lien vers le fil, refusée), et
+ * en bas la MÊME saisie que mon chat (`ChatComposer`), qui dépose une DEMANDE chez lui : l'utilisateur
+ * veut le même chat partout, pas un chat à part (2026-12-10).
  *
  * TOUT CE QUI VIENT DU PARTAGE EST UNE DONNÉE, écrite par un autre poste : le fil est revalidé ici
  * (`filLisible`), et ses messages ne passent JAMAIS par le rendu des messages du chat (`Markdown`),
@@ -39,7 +40,6 @@ import {
   type SelectionCollegue
 } from './chat-collegue-choisi'
 import {
-  commenceParUneVoyelle,
   dateCourte,
   envoisVers,
   messageDErreur,
@@ -48,6 +48,11 @@ import {
   type Traduire
 } from './equipe-demandes'
 import { Spinner } from './Spinner'
+import { ChatComposer, type ChatComposerHandle } from './ChatComposer'
+import type { MentionSources } from './chat-mentions'
+
+/** Chez un collègue, ni mes runs ni mes fichiers ne se citent : la saisie n'en propose aucun. */
+const SANS_MENTION: MentionSources = { runs: [], files: [] }
 
 /** Sous cette distance du bas, le lecteur suit le fil : un message arrivé le garde en bas. */
 const SUIVI_DU_BAS_PX = 80
@@ -159,8 +164,11 @@ function useFilPartage(
   return lu?.cle === cle ? lu.lecture : { etat: 'chargement' }
 }
 
-/** L'état de chaque envoi, sous le champ : en attente, accepté (lien vers le fil) ou refusé. */
-function SuiviDesEnvois({
+/**
+ * Mes demandes à ce fil, à la suite de ses messages, comme mes messages dans mon chat : ma bulle,
+ * puis son état (en attente de son accord, acceptée avec le lien vers le fil, refusée).
+ */
+function EnvoisDansLeFil({
   envois,
   filOuvert,
   onVoirFil,
@@ -172,17 +180,23 @@ function SuiviDesEnvois({
   t: Traduire
 }): React.JSX.Element {
   return (
-    <ul className="equipe-envois" data-testid="equipe-envois" aria-label={t('envois.titre')}>
+    <ul className="fil-collegue-envois" data-testid="equipe-envois" aria-label={t('envois.titre')}>
       {envois.map((e) => (
         <li
           key={e.id}
-          className={`equipe-envoi is-${e.statut}`}
+          className={`msg user fil-collegue-message fil-collegue-envoi is-${e.statut}`}
           data-testid={`equipe-envoi-${e.id}`}
         >
-          <p className="equipe-envoi-texte">{e.texte}</p>
-          <p className="equipe-envoi-etat">
-            <span>{t('envoi.date', { date: dateCourte(e.creeA) })}</span>
-            <span className="equipe-envoi-statut" data-testid="equipe-envoi-statut">
+          <div className="msg-meta">
+            <time className="fil-collegue-date" dateTime={e.creeA}>
+              {t('envoi.date', { date: dateCourte(e.creeA) })}
+            </time>
+          </div>
+          <div className="msg-body fil-collegue-texte msg-bulle" dir="auto">
+            {e.texte}
+          </div>
+          <p className="fil-collegue-envoi-etat">
+            <span className="fil-collegue-envoi-statut" data-testid="equipe-envoi-statut">
               {e.statut === 'envoyee'
                 ? t('envoi.envoyee')
                 : t(e.statut === 'acceptee' ? 'envoi.acceptee' : 'envoi.refusee', {
@@ -215,24 +229,21 @@ export function EcrireChezUnCollegue({
   nom,
   conversationId,
   projets,
-  envois,
   erreurDesEnvois,
   onEnvoye,
-  onVoirFil,
   t
 }: {
   compte: string
   nom: string
   conversationId: string | null
   projets: readonly ProjetDuFilPartage[]
-  /** Déjà filtrés sur cette cible (`envoisVers`). */
-  envois: readonly EnvoiSuivi[]
   erreurDesEnvois: string | null
   onEnvoye: (envoi: EnvoiSuivi) => void
-  onVoirFil: (conversationId: string) => void
   t: Traduire
 }): React.JSX.Element {
-  const [texte, setTexte] = useState('')
+  /** Le texte de la saisie, que `ChatComposer` garde ; lu au moment d'envoyer. */
+  const texte = useRef('')
+  const saisie = useRef<ChatComposerHandle>(null)
   const [projet, setProjet] = useState(projets[0]?.cle ?? '')
   const [enCours, setEnCours] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
@@ -246,12 +257,11 @@ export function EcrireChezUnCollegue({
 
   const disponible = typeof window.api?.envoyerDemandeAUnPoste === 'function'
   const nouveau = conversationId === null
-  const pret = disponible && !enCours && texte.trim() !== '' && (!nouveau || projet !== '')
 
   const envoyer = async (): Promise<void> => {
     const api = window.api?.envoyerDemandeAUnPoste
-    if (!api || !pret) return
-    const propre = texte.trim()
+    const propre = texte.current.trim()
+    if (!api || enCours || !propre || (nouveau && projet === '')) return
     const cible: CibleDeLaDemande = nouveau ? { nouveauFil: { projet } } : { conversationId }
     setEnCours(true)
     setErreur(null)
@@ -259,7 +269,8 @@ export function EcrireChezUnCollegue({
       const r = await api(compte, propre, cible)
       if (!vivant.current) return
       if (r.ok) {
-        setTexte('')
+        texte.current = ''
+        saisie.current?.setInput('')
         onEnvoye({
           id: r.id,
           a: compte,
@@ -278,9 +289,6 @@ export function EcrireChezUnCollegue({
 
   return (
     <div className="equipe-ecrire" data-testid="equipe-ecrire">
-      {envois.length > 0 && (
-        <SuiviDesEnvois envois={envois} filOuvert={conversationId} onVoirFil={onVoirFil} t={t} />
-      )}
       {erreurDesEnvois && (
         <p className="equipe-ecrire-note is-alerte" role="alert">
           {t('envois.echec', { erreur: erreurDesEnvois })}
@@ -291,19 +299,32 @@ export function EcrireChezUnCollegue({
           {t('ecrire.indisponible')}
         </p>
       ) : (
-        <form
-          className="equipe-ecrire-formulaire"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void envoyer()
+        <ChatComposer
+          ref={saisie}
+          busy={enCours}
+          hasActiveConversation
+          resumeAvailable={false}
+          attachmentCount={0}
+          mentionSources={SANS_MENTION}
+          skillCommands={[]}
+          ghostRecommendation={null}
+          placeholderPendantTour={false}
+          onDraftInput={(valeur) => {
+            texte.current = valeur
           }}
-        >
-          {nouveau && (
-            <label className="equipe-ecrire-projet">
-              <span>{t('nouveau.projet')}</span>
+          onDraftPresence={() => {}}
+          onBtw={() => false}
+          onSend={() => void envoyer()}
+          onQueue={() => void envoyer()}
+          onResume={() => {}}
+          onPaste={() => {}}
+          leadingNode={
+            nouveau ? (
               <select
-                className="select"
+                className="select fil-collegue-projet-choisi"
                 data-testid="equipe-ecrire-projet"
+                aria-label={t('nouveau.projet')}
+                title={t('nouveau.aide', { nom })}
                 value={projet}
                 onChange={(e) => setProjet(e.currentTarget.value)}
               >
@@ -313,49 +334,20 @@ export function EcrireChezUnCollegue({
                   </option>
                 ))}
               </select>
-            </label>
-          )}
-          <div className="equipe-ecrire-ligne">
-            <textarea
-              className="input"
-              data-testid="equipe-ecrire-texte"
-              rows={2}
-              value={texte}
-              placeholder={t('ecrire.libelle')}
-              aria-label={t('ecrire.libelle')}
-              onChange={(e) => setTexte(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                // Ctrl+Entrée envoie ; Entrée seule passe à la ligne, comme dans un long message.
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                  e.preventDefault()
-                  void envoyer()
-                }
-              }}
-            />
-            <button
-              type="submit"
-              className="btn btn-accent"
-              data-testid="equipe-ecrire-envoyer"
-              disabled={!pret}
-            >
-              {enCours ? t('ecrire.envoi') : t('ecrire.envoyer')}
-            </button>
-          </div>
-          {erreur && (
-            <p
-              className="equipe-ecrire-note is-alerte"
-              role="alert"
-              data-testid="equipe-ecrire-erreur"
-            >
-              {t('ecrire.echec', { erreur })}
-            </p>
-          )}
-          <p className="equipe-ecrire-note">
-            {nouveau
-              ? t('nouveau.aide', { nom })
-              : t(commenceParUneVoyelle(nom) ? 'ecrire.aideElide' : 'ecrire.aide', { nom })}
-          </p>
-        </form>
+            ) : undefined
+          }
+          errorNode={
+            erreur ? (
+              <p
+                className="equipe-ecrire-note is-alerte"
+                role="alert"
+                data-testid="equipe-ecrire-erreur"
+              >
+                {t('ecrire.echec', { erreur })}
+              </p>
+            ) : undefined
+          }
+        />
       )}
     </div>
   )
@@ -406,6 +398,7 @@ export function FilDUnCollegue({
   }, [lecture])
 
   const fil = lecture?.etat === 'lu' ? lecture.fil : null
+  const envois = envoisVers(mesEnvois.envois, cible.compte, cible.conversationId)
   const resume = fils.find((f) => f.conversationId === cible.conversationId)
   const titre = cible.nouveau
     ? t('nouveau.bouton', { nom })
@@ -501,7 +494,7 @@ export function FilDUnCollegue({
             {t('fil.absent')}
           </p>
         ) : lecture.fil.messages.length === 0 ? (
-          <p className="fil-collegue-etat">{t('fil.vide')}</p>
+          envois.length === 0 && <p className="fil-collegue-etat">{t('fil.vide')}</p>
         ) : (
           lecture.fil.messages.map((m) => (
             <div
@@ -526,6 +519,14 @@ export function FilDUnCollegue({
             </div>
           ))
         )}
+        {envois.length > 0 && (
+          <EnvoisDansLeFil
+            envois={envois}
+            filOuvert={cible.conversationId}
+            onVoirFil={onOuvrirFil}
+            t={t}
+          />
+        )}
       </div>
       {/* Le fil reste en lecture : ce champ dépose une DEMANDE chez le collègue, qui ne part dans son
           fil qu'une fois acceptée sur son poste. */}
@@ -536,10 +537,8 @@ export function FilDUnCollegue({
           nom={nom}
           conversationId={cible.conversationId}
           projets={cible.nouveau ? projets : []}
-          envois={envoisVers(mesEnvois.envois, cible.compte, cible.conversationId)}
           erreurDesEnvois={mesEnvois.erreur}
           onEnvoye={mesEnvois.ajouter}
-          onVoirFil={onOuvrirFil}
           t={t}
         />
       </footer>
