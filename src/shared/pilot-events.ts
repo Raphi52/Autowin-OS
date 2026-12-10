@@ -71,6 +71,11 @@ export type PilotEventKind =
    * kaizen ; l'avis lisible, lui, est déjà dans la réponse.
    */
   | 'coupure-filtre'
+  /**
+   * Occupation de la fenêtre PENDANT le tour (`data` : entrée du dernier appel, modèle, partie fixe
+   * mesurée par la sonde), relayée à chaque appel. Le panneau « Contexte » la suit en direct.
+   */
+  | 'occupation'
 
 // fix-ok: cause mesurée — la couverture de l'union n'était vérifiée par aucun contrôle compilé : un genre fantôme ajouté à `PilotEventKind` passait `npm run typecheck:web` (code 0) et vitest (3/3). Ce Record, lu par le typage du renderer et du main, le fait échouer.
 /**
@@ -101,5 +106,6 @@ export const GENRES_DU_PILOTE: Record<PilotEventKind, true> = {
   'taches-de-fond': true,
   'tests-du-terminal': true,
   'fichiers-ecrits': true,
-  'coupure-filtre': true
+  'coupure-filtre': true,
+  occupation: true
 }

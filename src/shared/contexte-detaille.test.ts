@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   composerContexte,
+  lireOccupationEnCours,
   lireReponseContexte,
   libelleCategorie,
   tokensCourts
@@ -114,6 +115,53 @@ describe('composerContexte', () => {
     const d = composerContexte(statique, 10_000, 1_000_000)
     expect(d.categories.find((c) => c.cle === 'messages')?.tokens).toBe(0)
     expect(d.utilise).toBe(fixe)
+  })
+
+  it('cite l heure la plus RECENTE : une occupation d un appel suivant rajeunit le panneau', () => {
+    // Partie fixe mesuree au debut du tour (19:46), dernier appel recu a 20:00.
+    const debut = Date.parse('2026-12-10T19:46:05')
+    const appel = Date.parse('2026-12-10T20:00:12')
+    const mesure = lireReponseContexte(REPONSE_CLI, debut)!
+    expect(composerContexte(mesure, 93_900, 1_000_000, appel).mesureLe).toBe(appel)
+    // Une jauge sans heure (memorisee avant ce champ) laisse celle de la partie fixe.
+    expect(composerContexte(mesure, 93_900, 1_000_000).mesureLe).toBe(debut)
+  })
+})
+
+describe('lireOccupationEnCours — le panneau suit le tour', () => {
+  const MAINTENANT = Date.parse('2026-12-10T20:00:12')
+
+  it('fait une jauge de l entree du dernier appel, datee de sa reception', () => {
+    const { jauge, contexte } = lireOccupationEnCours(
+      {
+        derniereEntree: 153_467,
+        derniereEntreeCache: 152_557,
+        model: 'claude-opus-5-5',
+        provider: 'claude'
+      },
+      MAINTENANT
+    )
+    expect(contexte).toBeUndefined()
+    expect(jauge?.used).toBe(153_467)
+    expect(jauge?.cacheRead).toBe(152_557)
+    expect(jauge?.mesureLe).toBe(MAINTENANT)
+  })
+
+  it('rend la partie fixe des que la sonde l a mesuree, sans jauge inventee', () => {
+    const statique = lireReponseContexte(REPONSE_CLI, MAINTENANT)!
+    const lu = lireOccupationEnCours({ provider: 'claude', contexte: statique }, MAINTENANT)
+    expect(lu).toEqual({ contexte: statique })
+  })
+
+  it('ignore ce qui est illisible plutot que de le deviner', () => {
+    expect(lireOccupationEnCours(undefined, MAINTENANT)).toEqual({})
+    expect(lireOccupationEnCours({ derniereEntree: -3, contexte: { max: 1 } }, MAINTENANT)).toEqual(
+      {}
+    )
+    // Modele inconnu : aucune fenetre, donc aucune jauge — jamais un pourcentage invente.
+    expect(
+      lireOccupationEnCours({ derniereEntree: 1_000, model: 'inconnu', provider: 'x' }, MAINTENANT)
+    ).toEqual({})
   })
 })
 

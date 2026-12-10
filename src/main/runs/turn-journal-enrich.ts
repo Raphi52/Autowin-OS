@@ -192,7 +192,9 @@ const DEJA_JOURNALISES = new Set([
   // Recopié en événement durable `fichiers-ecrits`, donc déjà dans le journal.
   'fichiers-ecrits',
   // Le texte en direct d'une page React : la même réponse que ses `delta`.
-  'apercu'
+  'apercu',
+  // L'occupation en cours de tour, pour l'écran : la dernière est écrite dans la ligne `usage`.
+  'occupation'
 ])
 
 /**

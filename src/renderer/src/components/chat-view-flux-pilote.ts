@@ -13,9 +13,13 @@ import {
   memoriserJauges
 } from './chat-view-outils'
 import { adopterLeTourPersiste, completerAvecHistorique } from './fil-affichable'
-import { type ContexteStatique } from '../../../shared/contexte-detaille'
+import { lireOccupationEnCours, type ContexteStatique } from '../../../shared/contexte-detaille'
 import { occupationDeFenetre } from '../../../shared/occupation-fenetre'
-import { contextGauge, doitCompacterAutomatiquement } from '../../../shared/context-gauge'
+import {
+  contextGauge,
+  doitCompacterAutomatiquement,
+  type ContextGauge
+} from '../../../shared/context-gauge'
 
 // Extrait de ChatView.tsx tel quel, sans changement de comportement.
 export type FluxDuPiloteCtx = {
@@ -101,8 +105,19 @@ export function useFluxDuPilote(ctx: FluxDuPiloteCtx): void {
     )
     // Rend le vidage du tampon atteignable HORS de cet effet (voir `pilotFlushRef`).
     pilotFlushRef.current = () => pilotBatcher.flush()
-    // Rend le vidage du tampon atteignable HORS de cet effet (voir `pilotFlushRef`).
-    pilotFlushRef.current = () => pilotBatcher.flush()
+    // Jauge et detail du panneau « Contexte », par fil, gardes pour la reouverture.
+    const poserJauge = (conversationId: string, jauge: ContextGauge): void =>
+      setContextGauges((current) => {
+        const suivant = { ...current, [conversationId]: jauge }
+        memoriserJauges(suivant)
+        return suivant
+      })
+    const poserContexte = (conversationId: string, contexte: ContexteStatique): void =>
+      setContextesStatiques((current) => {
+        const suivant = { ...current, [conversationId]: contexte }
+        memoriserContextes(suivant)
+        return suivant
+      })
     const off = window.api.onPilotEvent((raw) => {
       const e = raw as PilotEvent
       const conversationId = e.conversationId
@@ -160,6 +175,17 @@ export function useFluxDuPilote(ctx: FluxDuPiloteCtx): void {
         }
       }
       if (e.kind === 'done' || e.kind === 'error') setConversationBusy(conversationId, false)
+      /*
+      OCCUPATION EN COURS DE TOUR. Jauge et detail ne changeaient qu'au `done` : pendant un tour
+      lance a 19:46, le panneau disait encore « mesure a 19:40 » a 20 h, chiffres du tour d'avant.
+      Ils suivent desormais chaque appel. La compaction automatique, elle, reste au `done`.
+      */
+      if (e.kind === 'occupation') {
+        const { jauge, contexte } = lireOccupationEnCours(e.data, Date.now())
+        if (contexte) poserContexte(conversationId, contexte)
+        if (jauge) poserJauge(conversationId, jauge)
+        return
+      }
       if (e.kind === 'done' && e.usage) {
         /*
         OCCUPATION = ENTREE DU DERNIER APPEL, pas le cumul du tour.
@@ -186,19 +212,13 @@ export function useFluxDuPilote(ctx: FluxDuPiloteCtx): void {
           /** Partie fixe du contexte mesuree par le CLI pendant le tour (agent-pilot). */
           contexte?: ContexteStatique
         }
-        const contexteMesure = usage.contexte
-        if (contexteMesure)
-          setContextesStatiques((current) => {
-            const suivant = { ...current, [conversationId]: contexteMesure }
-            memoriserContextes(suivant)
-            return suivant
-          })
+        if (usage.contexte) poserContexte(conversationId, usage.contexte)
         const occupation = occupationDeFenetre({
           inputTokens: usage.inputTokens ?? 0,
           derniereEntree: usage.derniereEntree,
           derniereEntreeCache: usage.derniereEntreeCache
         })
-        const jauge = occupation.replicumul
+        const mesuree = occupation.replicumul
           ? undefined
           : contextGauge({
               inputTokens: occupation.entree,
@@ -207,12 +227,8 @@ export function useFluxDuPilote(ctx: FluxDuPiloteCtx): void {
               model: usage.model,
               provider: usage.provider
             })
-        if (jauge)
-          setContextGauges((current) => {
-            const suivant = { ...current, [conversationId]: jauge }
-            memoriserJauges(suivant)
-            return suivant
-          })
+        const jauge = mesuree ? { ...mesuree, mesureLe: Date.now() } : undefined
+        if (jauge) poserJauge(conversationId, jauge)
         /*
         COMPACTION AUTOMATIQUE AU PALIER CRITIQUE.
 

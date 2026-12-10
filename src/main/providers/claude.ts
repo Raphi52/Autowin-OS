@@ -2529,6 +2529,14 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       resolveWait?.()
       resolveWait = null
     }
+    // Le détail du contexte part à l'écran DÈS que la sonde répond (quelques secondes) : il ne
+    // change plus jusqu'à la fin du tour, et l'attendre laissait celui du tour d'avant affiché.
+    // Le résultat final le porte aussi, pour le fil qui ne regardait pas.
+    void sondeContexte?.then((issue) => {
+      if (done || !('contexte' in issue)) return
+      queue.push({ delta: '', occupation: { contexte: issue.contexte } })
+      wake()
+    })
 
     // Anti-blocage : le pump ne dépend plus du seul event `close` (qui peut ne JAMAIS tirer sur un
     // zombie). Un watchdog inactivité + cap total FORCE le réglage du generator (done+errored+wake)
@@ -2991,8 +2999,21 @@ export class ClaudeCliAdapter implements ProviderAdapter {
         if (msg?.model && msg.model !== '<synthetic>') resolvedModel = msg.model
         const usageAppel = normalizeClaudeUsage((msg as { usage?: unknown } | undefined)?.usage)
         if (usageAppel) {
+          // Un appel répond en plusieurs messages (un par bloc), tous avec le même usage : seul un
+          // appel NOUVEAU part à l'écran.
+          const nouvelAppel = usageAppel.inputTokens !== derniereEntree
           derniereEntree = usageAppel.inputTokens
           derniereEntreeCache = usageAppel.cacheReadTokens
+          if (nouvelAppel && derniereEntree > 0) {
+            queue.push({
+              delta: '',
+              occupation: {
+                derniereEntree,
+                ...(derniereEntreeCache === undefined ? {} : { derniereEntreeCache }),
+                ...(resolvedModel ? { model: resolvedModel } : {})
+              }
+            })
+          }
         }
         collectArtifacts(msg?.content)
         for (const part of msg?.content ?? []) {

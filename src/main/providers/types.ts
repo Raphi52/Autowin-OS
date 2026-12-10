@@ -320,6 +320,18 @@ export interface StreamChunk {
    * coupure, même quand l'avis n'est pas répété.
    */
   coupureFiltre?: { categorie?: string; explication?: string }
+  /**
+   * OCCUPATION DE LA FENÊTRE EN COURS DE TOUR : l'entrée de l'appel qui vient de répondre, ou la
+   * partie fixe du contexte dès que la sonde l'a mesurée. Sans elle, le panneau « Contexte » ne
+   * changeait qu'à la fin du tour : pendant un tour de vingt minutes, il montrait l'heure et les
+   * chiffres du tour d'avant. Fragment SANS texte, relayé à l'écran, jamais persisté.
+   */
+  occupation?: {
+    derniereEntree?: number
+    derniereEntreeCache?: number
+    model?: string
+    contexte?: ContexteStatique
+  }
   /** Artefacts structurés disponibles avant la fin du flux, si le supplier les émet ainsi. */
   artifacts?: ChatArtifact[]
 }

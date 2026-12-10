@@ -34,6 +34,21 @@ vi.mock('node:child_process', async (importOriginal) => ({
   }
 }))
 
+// La sonde de contexte est un second processus : ici, sa reponse est donnee d'avance.
+const CONTEXTE_SONDE = vi.hoisted(() => ({
+  categories: [{ nom: 'System prompt', tokens: 8_000, differe: false }],
+  reserve: 0,
+  outilsMcp: [],
+  fichiersMemoire: [],
+  skills: [],
+  max: 1_000_000,
+  mesureLe: 1_796_928_365_000
+}))
+vi.mock('./claude-sonde-contexte', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./claude-sonde-contexte')>()),
+  sonderContexte: async () => ({ contexte: CONTEXTE_SONDE })
+}))
+
 beforeEach(() => {
   spawnCapture.stdoutEvents = []
 })
@@ -123,5 +138,75 @@ describe('ClaudeCliAdapter — occupation de la fenetre vs depense du tour', () 
     expect(usage?.inputTokens).toBe(5_000)
     expect(usage?.derniereEntree).toBeUndefined()
     expect(usage?.derniereEntreeCache).toBeUndefined()
+  })
+})
+
+/*
+ * LE PANNEAU « CONTEXTE » SUIT LE TOUR, PAS SA FIN.
+ *
+ * Constat du 2026-12-10 : un tour lance a 19:46 tournait encore a 20 h, et le panneau disait
+ * « mesure a 19:40 » avec les chiffres du tour d'avant. La sonde avait pourtant repondu en
+ * quelques secondes, et chaque appel portait son usage : tout etait garde jusqu'au resultat final.
+ */
+describe('ClaudeCliAdapter — occupation relayee PENDANT le tour', () => {
+  async function fragments(
+    options: Record<string, unknown> = {}
+  ): Promise<Array<Record<string, unknown>>> {
+    const { ClaudeCliAdapter } = await import('./claude')
+    const gen = new ClaudeCliAdapter({ bin: 'claude' }).send(
+      [{ role: 'user', content: 'Salut' }],
+      options
+    )
+    const vus: Array<Record<string, unknown>> = []
+    let step = await gen.next()
+    while (!step.done) {
+      if (step.value.occupation) vus.push(step.value.occupation as Record<string, unknown>)
+      step = await gen.next()
+    }
+    return vus
+  }
+
+  it('relaie l’entree de CHAQUE appel des qu’il repond, une fois par appel', async () => {
+    spawnCapture.stdoutEvents = [
+      assistant('je lis', { input_tokens: 20, output_tokens: 5, cache_read_input_tokens: 90_000 }),
+      // Meme appel, bloc suivant : meme usage, rien de neuf a montrer.
+      assistant('encore', { input_tokens: 20, output_tokens: 5, cache_read_input_tokens: 90_000 }),
+      assistant('voici', { input_tokens: 40, output_tokens: 9, cache_read_input_tokens: 99_000 }),
+      {
+        type: 'result',
+        result: 'voici',
+        total_cost_usd: 0.1,
+        usage: {
+          input_tokens: 60,
+          output_tokens: 19,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 0
+        }
+      }
+    ]
+    expect(await fragments()).toEqual([
+      { derniereEntree: 90_020, derniereEntreeCache: 90_000, model: 'claude-opus-5' },
+      { derniereEntree: 99_040, derniereEntreeCache: 99_000, model: 'claude-opus-5' }
+    ])
+  })
+
+  it('relaie le detail de la sonde des qu’elle repond, avant la fin du tour', async () => {
+    spawnCapture.stdoutEvents = [
+      assistant('voici', { input_tokens: 40, output_tokens: 9, cache_read_input_tokens: 99_000 }),
+      {
+        type: 'result',
+        result: 'voici',
+        total_cost_usd: 0.1,
+        usage: {
+          input_tokens: 40,
+          output_tokens: 9,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 0
+        }
+      }
+    ]
+    const vus = await fragments({ claude: { mesurerContexte: true } })
+    expect(vus[0]).toEqual({ contexte: CONTEXTE_SONDE })
+    expect(vus).toHaveLength(2)
   })
 })

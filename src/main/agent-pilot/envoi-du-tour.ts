@@ -362,6 +362,18 @@ export async function appelDuModele(
           emit({ kind: 'tests-du-terminal', data: chunk.testsDuTerminal, iteration: i })
           if (!chunk.delta && !chunk.status) return
         }
+        // OCCUPATION EN COURS DE TOUR : le panneau « Contexte » suit chaque appel au lieu
+        // d'attendre la fin du tour. Fragment sans texte, comme les tests du terminal.
+        if (chunk.occupation) {
+          // Le modèle servi, sinon celui demandé : sans lui, aucune fenêtre n'est connue en aval.
+          const model = chunk.occupation.model ?? options.model
+          emit({
+            kind: 'occupation',
+            iteration: i,
+            data: { ...chunk.occupation, provider, ...(model ? { model } : {}) }
+          })
+          if (!chunk.delta) return
+        }
         // COUPURE DU FILTRE DE SÉCURITÉ : une donnée pour le journal du tour, que
         // lisent la rétrospective et le kaizen. L'avis lisible suit dans `delta`, s'il y en a un.
         if (chunk.coupureFiltre) {

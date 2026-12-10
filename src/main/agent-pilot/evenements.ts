@@ -147,6 +147,18 @@ export type PilotEventVariant =
       iteration: number
       data: Array<{ commande: string; codeDeSortie: number; changementDeDossier?: string }>
     }
+  /** Occupation de la fenêtre pendant le tour : entrée du dernier appel, ou partie fixe mesurée. */
+  | {
+      kind: 'occupation'
+      iteration: number
+      data: {
+        derniereEntree?: number
+        derniereEntreeCache?: number
+        model?: string
+        provider: string
+        contexte?: ContexteStatique
+      }
+    }
   /** Les fichiers du projet qu'un appel vient d'écrire ; vide = la photo du dossier n'a rien vu changer. */
   | { kind: 'fichiers-ecrits'; iteration: number; data: string[] }
   /** Réponse coupée par le filtre de sécurité du fournisseur, une par coupure. */

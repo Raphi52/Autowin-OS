@@ -372,7 +372,9 @@ export function EnTeteDuFil({
           return (
             <ContextGaugeDetail
               gauge={j}
-              contexte={statique ? composerContexte(statique, j.used, j.limit) : undefined}
+              contexte={
+                statique ? composerContexte(statique, j.used, j.limit, j.mesureLe) : undefined
+              }
               busy={busy}
               onCompact={activeId != null ? () => void send(COMPACT_REQUEST) : undefined}
             />

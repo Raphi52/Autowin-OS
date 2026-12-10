@@ -109,6 +109,12 @@ export interface ContextGauge {
   readonly cacheRead: number
   /** Part payee plein tarif a ce tour. */
   readonly fresh: number
+  /**
+   * Heure ou l'ecran a recu cette occupation (ms). Le panneau « Contexte » dit l'heure de sa
+   * mesure : sans celle-ci, il ne pouvait citer que la partie fixe, prise au DEBUT du tour.
+   * Absente d'une jauge memorisee avant ce champ.
+   */
+  readonly mesureLe?: number
 }
 
 /** Au-dela, le fil est TENDU : il reste de la place, elle ne durera pas. */
