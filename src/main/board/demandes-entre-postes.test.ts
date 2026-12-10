@@ -5,6 +5,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -17,6 +18,7 @@ import {
 } from '../../shared/fils-partages'
 import {
   ENVOIS_PAR_HEURE_MAX,
+  ENVOIS_SUIVIS_MAX,
   FICHIER_DES_COMPTES_AUTORISES,
   FICHIER_DES_DEMANDES_RECUES,
   JOURS_DE_VALIDITE,
@@ -27,8 +29,37 @@ import {
   type EtatDesDemandesRecues
 } from './demandes-entre-postes'
 
+/** Ce qui se passe entre la lecture du journal et sa réécriture ; `null` = rien. */
+const entreLectureEtEcriture = vi.hoisted(() => ({ geste: null as null | (() => Promise<void>) }))
+vi.mock('./board-dossier', async (importOriginal) => {
+  const vrai = await importOriginal<typeof import('./board-dossier')>()
+  return {
+    ...vrai,
+    ecrireEntier: async (fichier: string, contenu: string): Promise<void> => {
+      if (fichier.endsWith('demandes-recues.jsonl')) await entreLectureEtEcriture.geste?.()
+      return vrai.ecrireEntier(fichier, contenu)
+    }
+  }
+})
+
+/** Le fichier que le poste n’arrive pas à supprimer (tenu, droits refusés) ; vide = aucun. */
+const suppressionRefusee = vi.hoisted(() => ({ nom: '' }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const vrai = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...vrai,
+    unlink: async (chemin: string): Promise<void> => {
+      if (suppressionRefusee.nom && chemin.endsWith(suppressionRefusee.nom))
+        throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+      return vrai.unlink(chemin)
+    }
+  }
+})
+
 const temporaires: string[] = []
 afterEach(() => {
+  suppressionRefusee.nom = ''
+  entreLectureEtEcriture.geste = null
   for (const d of temporaires.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 const temp = (): string => {
@@ -533,6 +564,246 @@ describe('demandes entre postes — la relève', () => {
     await new Promise((r) => setTimeout(r, 0))
     expect(planifies).toEqual([10_000])
     poste.arreter()
+  })
+})
+
+describe('demandes entre postes — mes vieux envois sont retirés', () => {
+  const cible = { conversationId: 'conv-7' }
+  const HEURE = 3_600_000
+  const idDe = async (r: Promise<{ ok: boolean; id?: string }>): Promise<string> =>
+    (await r).id ?? ''
+
+  /** Un poste dont l'horloge s'avance à la main. */
+  function dansLeTemps(partage: string, compte: string, fils: string[] = []) {
+    const horloge = { decalage: 0 }
+    const p = unPoste(partage, compte, { fils, maintenant: () => Date.now() + horloge.decalage })
+    return { ...p, horloge }
+  }
+
+  /** Une demande d'il y a 30 jours posée à ce chemin du partage. */
+  function poserVieille(partage: string, ...chemin: string[]): void {
+    const nom = chemin.at(-1) ?? ''
+    mkdirSync(join(partage, ...chemin.slice(0, -1)), { recursive: true })
+    const creeA = new Date(Date.now() - 30 * JOUR).toISOString()
+    writeFileSync(
+      join(partage, ...chemin),
+      JSON.stringify(demandeBrute(nom.replace('.json', ''), { creeA }))
+    )
+  }
+
+  it('plus de 7 jours : retiré ; récent : gardé ; chez un autre poste : jamais touché', async () => {
+    const partage = temp()
+    const alice = dansLeTemps(partage, 'alice')
+    const vieux = await idDe(alice.poste.envoyer('bob', 'vieux', cible))
+    alice.horloge.decalage = (JOURS_DE_VALIDITE + 1) * JOUR
+    const recent = await idDe(alice.poste.envoyer('bob', 'récent', cible))
+    poserVieille(partage, 'bob', 'envois', 'alice', 'chez-bob.json')
+    poserVieille(partage, 'bob', 'envois', 'carol', 'chez-bob-2.json')
+
+    await alice.poste.relever()
+    expect(fichiers(partage)).toEqual([
+      `alice/envois/bob/${recent}.json`,
+      'bob/envois/alice/chez-bob.json',
+      'bob/envois/carol/chez-bob-2.json'
+    ])
+    expect(vieux).not.toBe(recent)
+  })
+
+  it('un lien posé dans mon sous-dossier ne fait rien retirer chez un autre', async () => {
+    const partage = temp()
+    poserVieille(partage, 'bob', 'envois', 'carol', 'chez-bob.json')
+    // Un dossier de destinataire qui mène chez bob, puis tout `envois` qui y mène.
+    mkdirSync(join(partage, 'alice', 'envois'), { recursive: true })
+    symlinkSync(
+      join(partage, 'bob', 'envois', 'carol'),
+      join(partage, 'alice', 'envois', 'carol'),
+      'junction'
+    )
+    mkdirSync(join(partage, 'dave'))
+    symlinkSync(join(partage, 'bob', 'envois'), join(partage, 'dave', 'envois'), 'junction')
+
+    await dansLeTemps(partage, 'alice').poste.relever()
+    await dansLeTemps(partage, 'dave').poste.relever()
+    expect(existsSync(join(partage, 'bob', 'envois', 'carol', 'chez-bob.json'))).toBe(true)
+  })
+
+  it('réponse lue : retiré après l’heure de la limite d’envois ; réponse jamais lue : gardé', async () => {
+    const partage = temp()
+    const alice = dansLeTemps(partage, 'alice')
+    const bob = unPoste(partage, 'bob', { fils: ['conv-7'] })
+    const lu = await idDe(alice.poste.envoyer('bob', 'lu', cible))
+    const sansReponse = await idDe(alice.poste.envoyer('bob', 'sans réponse', cible))
+    await bob.poste.relever()
+    await bob.poste.refuser('alice', lu)
+
+    // Pas encore lue par alice : gardé, même une heure après.
+    alice.horloge.decalage = HEURE + 1
+    await alice.poste.relever()
+    expect(existsSync(join(partage, 'alice', 'envois', 'bob', `${lu}.json`))).toBe(true)
+
+    expect((await alice.poste.mesEnvois()).envois).toHaveLength(2)
+    alice.horloge.decalage = 2 * HEURE + 2
+    await alice.poste.relever()
+    expect(fichiers(join(partage, 'alice'))).toEqual([`envois/bob/${sansReponse}.json`])
+    // La réponse reste chez bob : elle n'est pas à moi.
+    expect(existsSync(join(partage, 'bob', 'reponses', 'alice', `${lu}.json`))).toBe(true)
+  })
+
+  it('une réponse coupée de la liste des envois n’a pas été lue : son envoi reste', async () => {
+    const partage = temp()
+    const alice = dansLeTemps(partage, 'alice')
+    const bob = unPoste(partage, 'bob', { fils: ['conv-7'] })
+    const coupe = await idDe(alice.poste.envoyer('bob', 'le plus ancien', cible))
+    await bob.poste.relever()
+    await bob.poste.refuser('alice', coupe)
+    // Assez d'envois plus récents pour le pousser hors de la liste.
+    for (let i = 0; i < ENVOIS_SUIVIS_MAX; i += 1) {
+      const creeA = new Date(Date.now() + 1000 + i).toISOString()
+      writeFileSync(
+        join(partage, 'alice', 'envois', 'bob', `recent-${i}.json`),
+        JSON.stringify(demandeBrute(`recent-${i}`, { creeA }))
+      )
+    }
+
+    const { envois } = await alice.poste.mesEnvois()
+    expect(envois).toHaveLength(ENVOIS_SUIVIS_MAX)
+    expect(envois.map((e) => e.id)).not.toContain(coupe)
+    alice.horloge.decalage = 2 * HEURE
+    await alice.poste.relever()
+    expect(existsSync(join(partage, 'alice', 'envois', 'bob', `${coupe}.json`))).toBe(true)
+  })
+
+  it('un envoi de moins d’une heure reste, même répondu : il compte dans la limite', async () => {
+    const partage = temp()
+    const alice = dansLeTemps(partage, 'alice')
+    const bob = unPoste(partage, 'bob', { fils: ['conv-7'] })
+    const id = await idDe(alice.poste.envoyer('bob', 'frais', cible))
+    await bob.poste.relever()
+    await bob.poste.refuser('alice', id)
+    await alice.poste.mesEnvois()
+    await alice.poste.relever()
+    expect(fichiers(join(partage, 'alice'))).toEqual([`envois/bob/${id}.json`])
+  })
+
+  it('un envoi impossible à retirer : l’erreur reste jusqu’au tri qui réussit', async () => {
+    const partage = temp()
+    const alice = dansLeTemps(partage, 'alice')
+    poserVieille(partage, 'alice', 'envois', 'bob', 'tenue.json')
+    poserVieille(partage, 'alice', 'envois', 'bob', 'libre.json')
+    suppressionRefusee.nom = 'tenue.json'
+
+    await alice.poste.relever()
+    // Les autres partent quand même.
+    expect(fichiers(partage)).toEqual(['alice/envois/bob/tenue.json'])
+    expect((await alice.poste.recues()).erreur).toMatch(/non retirés.*EPERM/)
+    // Les relèves suivantes, partage joignable, ne l’effacent pas.
+    await alice.poste.relever()
+    expect((await alice.poste.recues()).erreur).toMatch(/non retirés/)
+
+    suppressionRefusee.nom = ''
+    alice.horloge.decalage = HEURE + 1
+    await alice.poste.relever()
+    expect(fichiers(partage)).toEqual([])
+    expect((await alice.poste.recues()).erreur).toBeUndefined()
+    expect(alice.signalements.at(-1)?.erreur).toBeUndefined()
+  })
+
+  it('au plus une fois par heure ; un partage injoignable ne lève pas et ne consomme pas l’heure', async () => {
+    const partage = temp()
+    let dossier = join(partage, 'absent')
+    const horloge = { decalage: 0 }
+    const { poste } = unPoste(partage, 'alice', {
+      ou: () => ({ dossier, poste: 'alice' }),
+      maintenant: () => Date.now() + horloge.decalage
+    })
+    poserVieille(partage, 'alice', 'envois', 'bob', 'une.json')
+    await expect(poste.relever()).resolves.toBeUndefined()
+    expect((await poste.recues()).erreur).toMatch(/injoignable/)
+    expect(fichiers(partage)).toEqual(['alice/envois/bob/une.json'])
+
+    dossier = partage
+    await poste.relever()
+    expect(fichiers(partage)).toEqual([])
+
+    poserVieille(partage, 'alice', 'envois', 'bob', 'deux.json')
+    await poste.relever()
+    expect(fichiers(partage)).toEqual(['alice/envois/bob/deux.json'])
+    horloge.decalage = HEURE + 1
+    await poste.relever()
+    expect(fichiers(partage)).toEqual([])
+  })
+})
+
+describe('demandes entre postes — le journal local est compacté', () => {
+  const ligne = (id: string, jours: number): string =>
+    `${JSON.stringify({ compte: 'alice', id, statut: 'refusee', a: new Date(Date.now() - jours * JOUR).toISOString() })}\n`
+  const idsNotes = (donnees: string): string[] =>
+    readFileSync(join(donnees, FICHIER_DES_DEMANDES_RECUES), 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => (JSON.parse(l) as { id: string }).id)
+
+  it('les ids de plus de 8 jours partent ; un id récent rejoué reste ignoré après redémarrage', async () => {
+    const partage = temp()
+    const donnees = temp()
+    writeFileSync(
+      join(donnees, FICHIER_DES_DEMANDES_RECUES),
+      ligne('ancienne', 9) + ligne('recente', 7.9)
+    )
+    await unPoste(partage, 'bob', { donnees }).poste.relever()
+    expect(idsNotes(donnees)).toEqual(['recente'])
+
+    const ici = join(partage, 'alice', 'envois', 'bob')
+    mkdirSync(ici, { recursive: true })
+    writeFileSync(join(ici, 'recente.json'), JSON.stringify(demandeBrute('recente')))
+    const apres = unPoste(partage, 'bob', { donnees })
+    await apres.poste.relever()
+    expect((await apres.poste.recues()).demandes).toEqual([])
+  })
+
+  it('un compactage qui échoue : l’erreur reste jusqu’au compactage qui réussit', async () => {
+    const partage = temp()
+    const donnees = temp()
+    writeFileSync(join(donnees, FICHIER_DES_DEMANDES_RECUES), ligne('ancienne', 9))
+    let decalage = 0
+    const bob = unPoste(partage, 'bob', { donnees, maintenant: () => Date.now() + decalage })
+    entreLectureEtEcriture.geste = async () => {
+      throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+    }
+    await bob.poste.relever()
+    expect((await bob.poste.recues()).erreur).toMatch(/Journal.*non compacté.*EPERM/)
+    expect(bob.signalements.at(-1)?.erreur).toMatch(/non compacté/)
+    await bob.poste.relever()
+    expect((await bob.poste.recues()).erreur).toMatch(/non compacté/)
+
+    entreLectureEtEcriture.geste = null
+    decalage = 3_600_001
+    await bob.poste.relever()
+    expect(idsNotes(donnees)).toEqual([])
+    expect((await bob.poste.recues()).erreur).toBeUndefined()
+    expect(bob.signalements.at(-1)?.erreur).toBeUndefined()
+  })
+
+  it('une décision prise pendant le compactage n’est pas perdue', async () => {
+    const partage = temp()
+    const donnees = temp()
+    let decalage = 0
+    const bob = unPoste(partage, 'bob', { donnees, maintenant: () => Date.now() + decalage })
+    const ici = join(partage, 'alice', 'envois', 'bob')
+    mkdirSync(ici, { recursive: true })
+    writeFileSync(join(ici, 'neuve.json'), JSON.stringify(demandeBrute('neuve')))
+    await bob.poste.relever()
+    writeFileSync(join(donnees, FICHIER_DES_DEMANDES_RECUES), ligne('vieille', 9))
+    decalage = 3_600_001
+    let refus: Promise<unknown> | undefined
+    entreLectureEtEcriture.geste = async () => {
+      // Pas attendu ici : le refus doit justement patienter que la réécriture soit finie.
+      refus = bob.poste.refuser('alice', 'neuve')
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    await bob.poste.relever()
+    expect(await refus).toEqual({ ok: true })
+    expect(idsNotes(donnees)).toEqual(['neuve'])
   })
 })
 

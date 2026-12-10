@@ -15,10 +15,13 @@
  * dans un fil neuf du projet demandé, une fois : le journal local `demandes-recues.jsonl` la note
  * AVANT le lancement, et un id noté n'est plus jamais présenté, même rejoué après un redémarrage.
  *
+ * Rien de cela ne grossit sans fin : au plus une fois par heure, la relève retire MES envois devenus
+ * inutiles (périmés, ou répondus et lus) et les lignes du journal trop vieilles pour servir.
+ *
  * Un partage réseau peut être lent ou injoignable : rien ici ne lève, l'échec est rendu à la vue.
  */
 import { randomUUID } from 'node:crypto'
-import { appendFile, lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
+import { appendFile, lstat, mkdir, readdir, readFile, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   DOSSIER_DES_ENVOIS,
@@ -50,6 +53,11 @@ export const JOURS_DE_VALIDITE = 7
 export const DEMANDES_LUES_PAR_RELEVE_MAX = 50
 export const ENVOIS_SUIVIS_MAX = 200
 export const COMPTES_AUTORISES_MAX = 50
+/**
+ * Au-delà, une ligne du journal ne sert plus : sa demande, datée d'une heure d'avance au plus quand
+ * elle a été notée, est périmée.
+ */
+export const JOURS_DE_MEMOIRE_DU_JOURNAL = JOURS_DE_VALIDITE + 1
 export const FICHIER_DES_DEMANDES_RECUES = 'demandes-recues.jsonl'
 export const FICHIER_DES_COMPTES_AUTORISES = 'demandes-autorisees.json'
 /** Une réponse ne porte qu'un id, un statut, un fil et une date. */
@@ -279,16 +287,36 @@ export function creerDemandesEntrePostes(deps: DependancesDesDemandes): Demandes
   /** Les dates de mes envois de la dernière heure ; relues une fois sur le partage. */
   let envoisRecents: number[] | null = null
   let erreurDeReleve: string | undefined
+  /** À part : une relève qui réussit n’efface pas l’échec d’un tri, qui ne repasse que dans une heure. */
+  let erreurDuTri: string | undefined
+  /** De même pour le compactage du journal, qui ne dépend pas du partage. */
+  let erreurDuJournal: string | undefined
   let chargement: Promise<void> | null = null
   let releve: Promise<void> | null = null
   let minuteur: { annuler: () => void } | null = null
   let arrete = false
+  /** Mes envois dont la vue a reçu la réponse : ils n'ont plus rien à apprendre. */
+  const reponsesLues = new Set<string>()
+  let dernierCompactage: number | null = null
+  let dernierRetrait: number | null = null
+  const dueDepuis = (dernier: number | null): boolean =>
+    dernier === null || maintenant() - dernier >= HEURE_MS
+  /** Les écritures du journal, une à une : un compactage n'écrase pas une ligne ajoutée entre-temps. */
+  let fileDuJournal: Promise<unknown> = Promise.resolve()
+  const aSonTour = <T>(geste: () => Promise<T>): Promise<T> => {
+    const fait = fileDuJournal.then(geste)
+    fileDuJournal = fait.catch(() => undefined)
+    return fait
+  }
 
-  const etat = (): EtatDesDemandesRecues => ({
-    demandes: [...enAttente.values()].sort((a, b) => a.creeA.localeCompare(b.creeA)),
-    autorises: [...autorises],
-    ...(erreurDeReleve ? { erreur: erreurDeReleve } : {})
-  })
+  const etat = (): EtatDesDemandesRecues => {
+    const erreur = erreurDeReleve ?? erreurDuTri ?? erreurDuJournal
+    return {
+      demandes: [...enAttente.values()].sort((a, b) => a.creeA.localeCompare(b.creeA)),
+      autorises: [...autorises],
+      ...(erreur ? { erreur } : {})
+    }
+  }
   const signaler = (): void => {
     try {
       deps.signaler?.(etat())
@@ -328,10 +356,68 @@ export function creerDemandesEntrePostes(deps: DependancesDesDemandes): Demandes
     return chargement
   }
 
-  async function noter(ligne: Omit<LigneDuJournal, 'a'>): Promise<void> {
-    await mkdir(deps.donnees, { recursive: true })
-    const complete: LigneDuJournal = { ...ligne, a: new Date(maintenant()).toISOString() }
-    await appendFile(journal, `${JSON.stringify(complete)}\n`, 'utf8')
+  function noter(ligne: Omit<LigneDuJournal, 'a'>): Promise<void> {
+    return aSonTour(async () => {
+      await mkdir(deps.donnees, { recursive: true })
+      const complete: LigneDuJournal = { ...ligne, a: new Date(maintenant()).toISOString() }
+      await appendFile(journal, `${JSON.stringify(complete)}\n`, 'utf8')
+    })
+  }
+
+  /** Retire du journal les lignes illisibles et les trop vieilles ; sans date, une ligne reste. */
+  function compacterLeJournal(): Promise<void> {
+    return aSonTour(async () => {
+      const lignes = (await readFile(journal, 'utf8')).split('\n').filter((l) => l.trim())
+      const gardees = lignes.filter((brute) => {
+        const l = ligneLue(brute)
+        return l && !(maintenant() - Date.parse(l.a) >= JOURS_DE_MEMOIRE_DU_JOURNAL * JOUR_MS)
+      })
+      if (gardees.length < lignes.length)
+        await ecrireEntier(journal, gardees.map((l) => `${l}\n`).join(''))
+    })
+  }
+
+  /** Un vrai dossier, pas un lien : un lien posé chez moi mènerait le retrait chez un autre. */
+  const vraiDossier = async (chemin: string): Promise<boolean> =>
+    (await lstat(chemin)).isDirectory()
+
+  /**
+   * Retire de MON sous-dossier les envois périmés (le destinataire les écarte) et ceux dont la
+   * réponse a été lue. Un envoi de moins d'une heure reste : il compte dans la limite d'envois.
+   */
+  async function retirerMesVieuxEnvois(dossier: string, moi: string): Promise<void> {
+    const chezMoi = join(dossier, moi)
+    const racine = join(chezMoi, DOSSIER_DES_ENVOIS)
+    if (!(await vraiDossier(chezMoi)) || !(await vraiDossier(racine))) return
+    /** Le premier fichier refusé : les autres sont quand même retirés, puis l’échec est dit. */
+    let echec: unknown
+    for (const e of (await readdir(racine, { withFileTypes: true })).slice(0, COLLEGUES_MAX)) {
+      // Pour `readdir`, un lien (jonction comprise) n'est pas un dossier.
+      const a = e.isDirectory() ? compteLisible(e.name) : null
+      if (!a) continue
+      for (const nom of await readdir(join(racine, a))) {
+        const id = idDuFichier(nom)
+        if (!id) continue
+        const fichier = join(racine, a, nom)
+        try {
+          const s = await lstat(fichier)
+          if (!s.isFile()) continue
+          const d = await lireEnCache(fichier, TAILLE_MAX_D_UNE_DEMANDE, demandeLisible)
+          // La date que juge le destinataire ; un fichier illisible n'a que la sienne.
+          const age = maintenant() - (d ? Date.parse(d.creeA) : s.mtimeMs)
+          const perime = age > JOURS_DE_VALIDITE * JOUR_MS
+          if (!perime && !(reponsesLues.has(cle(a, id)) && age >= HEURE_MS)) continue
+          await unlink(fichier)
+          reponsesLues.delete(cle(a, id))
+          lusDuPartage.delete(fichier)
+          lusDuPartage.delete(join(dossier, a, DOSSIER_DES_REPONSES, moi, `${id}.json`))
+        } catch (e) {
+          // Disparu : rien à dire. Tenu ou refusé : repris au prochain passage.
+          if (!estAbsent(e)) echec ??= e
+        }
+      }
+    }
+    if (echec) throw echec
   }
 
   /** Écrit la réponse dans MON sous-dossier ; un partage injoignable la garde pour la relève suivante. */
@@ -456,6 +542,20 @@ export function creerDemandesEntrePostes(deps: DependancesDesDemandes): Demandes
 
   async function relire(): Promise<void> {
     await charger()
+    if (dueDepuis(dernierCompactage)) {
+      dernierCompactage = maintenant()
+      const avant = erreurDuJournal
+      try {
+        await compacterLeJournal()
+        erreurDuJournal = undefined
+      } catch (e) {
+        // Pas encore de journal : rien à compacter. Sinon l’échec est gardé, repris dans une heure.
+        erreurDuJournal = estAbsent(e)
+          ? undefined
+          : `Journal des demandes non compacté : ${message(e)}`
+      }
+      if (erreurDuJournal !== avant) signaler()
+    }
     let change = false
     // Une demande en attente devenue trop vieille n'est plus présentée.
     for (const [k, d] of enAttente)
@@ -467,6 +567,7 @@ export function creerDemandesEntrePostes(deps: DependancesDesDemandes): Demandes
     const moi = ici && compteLisible(ici.poste)
     if (!ici || !moi) {
       erreurDeReleve = undefined
+      erreurDuTri = undefined
       if (enAttente.size > 0) {
         enAttente.clear()
         change = true
@@ -549,6 +650,19 @@ export function creerDemandesEntrePostes(deps: DependancesDesDemandes): Demandes
         change = true
       }
     if (change) signaler()
+    // En dernier : les demandes arrivées n'attendent pas le ménage.
+    if (dueDepuis(dernierRetrait)) {
+      dernierRetrait = maintenant()
+      const avant = erreurDuTri
+      try {
+        await retirerMesVieuxEnvois(ici.dossier, moi)
+        erreurDuTri = undefined
+      } catch (e) {
+        // Aucun envoi encore : rien à retirer. Sinon l'échec est gardé pour la vue.
+        erreurDuTri = estAbsent(e) ? undefined : `Anciens envois non retirés : ${message(e)}`
+      }
+      if (erreurDuTri !== avant) signaler()
+    }
   }
 
   function relever(): Promise<void> {
@@ -770,7 +884,10 @@ export function creerDemandesEntrePostes(deps: DependancesDesDemandes): Demandes
         }
       }
       envois.sort((x, y) => y.creeA.localeCompare(x.creeA))
-      return { envois: envois.slice(0, ENVOIS_SUIVIS_MAX) }
+      const rendus = envois.slice(0, ENVOIS_SUIVIS_MAX)
+      // Lue = rendue : une réponse coupée de la liste n’a rien appris à personne.
+      for (const e of rendus) if (e.reponduA) reponsesLues.add(cle(e.a, e.id))
+      return { envois: rendus }
     },
     async autoriserSansDemander(compteBrut, actif) {
       await charger()
