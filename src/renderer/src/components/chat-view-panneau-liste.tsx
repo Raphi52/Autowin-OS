@@ -529,16 +529,17 @@ export function PanneauDesConversations({
                     <span className="conv-copy">
                       <span className="conv-label">{f.titre || f.conversationId}</span>
                       <span className="chat-fil-collegue-meta">
-                        {f.projet.libelle} · {dateCourte(f.derniereActivite)}
+                        {/* En tête de ligne : en bout, la colonne étroite le coupait (« 4… »). */}
                         {lots > 0 && (
                           <span
                             className="chat-fil-collegue-lots"
                             data-testid={`chat-lots-du-collegue-${f.conversationId}`}
                           >
-                            {' · '}
                             {texteFil('collegues.lots', { n: lots })}
+                            {' · '}
                           </span>
                         )}
+                        {f.projet.libelle} · {dateCourte(f.derniereActivite)}
                       </span>
                     </span>
                   </button>

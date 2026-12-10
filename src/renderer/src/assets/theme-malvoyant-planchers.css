@@ -307,9 +307,10 @@
 :root[data-theme^='malvoyant-'] .thinking-frise-erreur,
 :root[data-theme^='malvoyant-'] .thinking-frise-icone[data-famille='commande']::before,
 :root[data-theme^='malvoyant-'] .msg-lecture-etiquette,
-:root[data-theme^='malvoyant-'] .fil-collegue-origine,
-:root[data-theme^='malvoyant-'] .equipe-ecrire-note,
-:root[data-theme^='malvoyant-'] .equipe-envoi-etat {
+:root[data-theme^='malvoyant-'] .fil-collegue-plan-kicker,
+:root[data-theme^='malvoyant-'] .fil-collegue-lot-rang,
+:root[data-theme^='malvoyant-'] .fil-collegue-envoi-etat,
+:root[data-theme^='malvoyant-'] .equipe-ecrire-note {
   font-size: 13px;
 }
 
@@ -323,6 +324,13 @@
 :root[data-theme^='malvoyant-'] .composer-input-row > .composer-stop:disabled,
 :root[data-theme^='malvoyant-'] .composer-dictee-apercu-texte {
   color: var(--text);
+}
+
+/* components/ChoixDuCollegue.css — tailles */
+:root[data-theme^='malvoyant-'] .choix-collegue-barre,
+:root[data-theme^='malvoyant-'] .choix-collegue-chevron,
+:root[data-theme^='malvoyant-'] .choix-collegue-option {
+  font-size: 13px;
 }
 
 /* components/CoffreClesSettings.css — tailles */

@@ -1,32 +1,29 @@
 /**
  * LE FIL D'UN COLLÈGUE, OUVERT DANS LA COLONNE PRINCIPALE DU CHAT. La liste des fils (rangée des
  * collègues, `chat-collegue-choisi.ts`) pose une sélection : un de ses fils, ou « Nouveau fil chez
- * <nom> ». Ce fichier la montre à la place de ma conversation : en-tête (titre, projet, nom du
- * collègue), messages avec l'allure des bulles du chat, relus toutes les 10 s, mes demandes à ce fil
- * en bulles à leur suite avec leur état (en attente, acceptée avec le lien vers le fil, refusée), et
- * en bas la MÊME saisie que mon chat (`ChatComposer`), qui dépose une DEMANDE chez lui : l'utilisateur
- * veut le même chat partout, pas un chat à part (2026-12-10).
+ * <nom> ». Ce fichier la montre à la place de ma conversation, avec les PIÈCES DE MON CHAT :
+ * l'utilisateur veut exactement le même chat partout, pas un chat à part (2026-12-10). Même en-tête
+ * (le nom du collègue à la place du modèle), mêmes lignes de message (`ChatMessageRow` : bulles,
+ * tableaux, schémas, pages), relues toutes les 10 s, mes demandes à ce fil en bulles à leur suite
+ * avec leur état, et en bas la même saisie (`ChatComposer`), avec la barre de quota et la rangée
+ * d'outils, qui dépose une DEMANDE chez lui.
  *
- * TOUT CE QUI VIENT DU PARTAGE EST UNE DONNÉE, écrite par un autre poste : le fil est revalidé ici
- * (`filLisible`), et ses messages ne passent JAMAIS par le rendu des messages du chat (`Markdown`),
- * qui exécute `html-render`, `html-interactif`, `aw-*` et les scènes 3D. Ce rendu-ci n'a aucun
- * composant `code` : ces blocs restent du code affiché. Le HTML brut d'un message reste du texte
- * (react-markdown sans `rehype-raw`), une image n'est pas chargée (elle préviendrait un serveur
- * tiers), et seul un lien http(s) s'ouvre — dehors.
+ * Le fil vient d'un autre poste : il est revalidé ici (`filLisible`) et n'apporte que du texte. Les
+ * gestes qui modifieraient SON fil (modifier, revenir, bifurquer, répondre à une question) n'ont pas
+ * de rappel : leurs boutons ne s'affichent pas.
  *
  * Ma conversation n'est pas démontée sous le fil du collègue : la feuille du chat la masque
  * (`ChatView.css`, `.chat-layout:has(> .fil-collegue)`), comme sous le navigateur en plein cadre, et
  * elle garde son brouillon et sa position.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import type { EnvoiSuivi } from '../../../main/board/demandes-entre-postes'
 import {
   filLisible,
   type CibleDeLaDemande,
   type FilDeLIndex,
   type FilPartage,
+  type MessagePartage,
   type ProjetDuFilPartage
 } from '../../../shared/fils-partages'
 import { useTextesEquipe } from '../textes-ecrans/equipe'
@@ -49,6 +46,10 @@ import {
 } from './equipe-demandes'
 import { Spinner } from './Spinner'
 import { ChatComposer, type ChatComposerHandle } from './ChatComposer'
+import { ChatMessageRow } from './ChatMessageRow'
+import { ModelQuotaIndicator } from './ModelQuotaIndicator'
+import { IconeInfini, IconePageReact, IconeTrombone, texteFil } from './chat-view-outils'
+import type { Msg } from './chat-view-types'
 import type { MentionSources } from './chat-mentions'
 
 /** Chez un collègue, ni mes runs ni mes fichiers ne se citent : la saisie n'en propose aucun. */
@@ -69,27 +70,22 @@ function memeFil(a: FilPartage, b: FilPartage): boolean {
   )
 }
 
-const LIEN_EXTERNE = /^https?:\/\//i
-
 /**
- * Le rendu Markdown d'un message partagé. Aucun composant `code` : un bloc ```html-render```,
- * ```html-interactif``` ou ```aw-…``` reste un `<pre><code>` affiché, jamais exécuté.
+ * Un message partagé, au format des messages de mon chat : sa ligne (`ChatMessageRow`) le montre
+ * comme dans mes fils. Le partage n'emporte que le texte : une réponse est une seule part de texte,
+ * terminée.
  */
-function composantsMarkdown(t: Traduire): Components {
-  return {
-    // Un lien relatif ou d'un autre schéma (file:, ms-…:) ferait naviguer la fenêtre : texte seul.
-    a: ({ href, children }) =>
-      href && LIEN_EXTERNE.test(href) ? (
-        <a href={href} target="_blank" rel="noreferrer">
-          {children}
-        </a>
-      ) : (
-        <span className="equipe-md-lien">{children}</span>
-      ),
-    img: ({ alt }) => (
-      <span className="equipe-md-image">{t('message.image', { alt: alt ?? '' })}</span>
-    )
-  }
+function messageDuChat(m: MessagePartage): Msg {
+  const ts = Date.parse(m.date)
+  return m.role === 'user'
+    ? { role: 'user', content: m.texte, messageId: m.id, ...(ts ? { ts } : {}) }
+    : {
+        role: 'assistant',
+        parts: [{ kind: 'text', text: m.texte }],
+        status: 'completed',
+        done: true,
+        messageId: m.id
+      }
 }
 
 /**
@@ -184,7 +180,7 @@ function EnvoisDansLeFil({
       {envois.map((e) => (
         <li
           key={e.id}
-          className={`msg user fil-collegue-message fil-collegue-envoi is-${e.statut}`}
+          className={`msg user fil-collegue-envoi is-${e.statut}`}
           data-testid={`equipe-envoi-${e.id}`}
         >
           <div className="msg-meta">
@@ -192,7 +188,7 @@ function EnvoisDansLeFil({
               {t('envoi.date', { date: dateCourte(e.creeA) })}
             </time>
           </div>
-          <div className="msg-body fil-collegue-texte msg-bulle" dir="auto">
+          <div className="msg-body msg-bulle" dir="auto">
             {e.texte}
           </div>
           <p className="fil-collegue-envoi-etat">
@@ -287,8 +283,10 @@ export function EcrireChezUnCollegue({
     }
   }
 
+  // Sans enveloppe : la saisie est, comme dans mon chat, un enfant direct de la colonne (`.chat >
+  // .composer`), d'où son cadre à part que chaque thème habille.
   return (
-    <div className="equipe-ecrire" data-testid="equipe-ecrire">
+    <>
       {erreurDesEnvois && (
         <p className="equipe-ecrire-note is-alerte" role="alert">
           {t('envois.echec', { erreur: erreurDesEnvois })}
@@ -319,22 +317,56 @@ export function EcrireChezUnCollegue({
           onResume={() => {}}
           onPaste={() => {}}
           leadingNode={
-            nouveau ? (
-              <select
-                className="select fil-collegue-projet-choisi"
-                data-testid="equipe-ecrire-projet"
-                aria-label={t('nouveau.projet')}
-                title={t('nouveau.aide', { nom })}
-                value={projet}
-                onChange={(e) => setProjet(e.currentTarget.value)}
+            <>
+              {/* La même rangée que ma saisie (`chat-view-saisie.tsx`) : ma barre de quota, puis
+                  ses outils. Joindre, le mode auto et la page React ne valent pas chez lui : ils
+                  restent à leur place, éteints, et l'infobulle dit pourquoi. */}
+              <ModelQuotaIndicator />
+              <button
+                type="button"
+                className="btn attachment-button"
+                disabled
+                data-testid="fil-collegue-joindre"
+                aria-label={texteFil('saisie.joindre')}
+                title={t('ecrire.horsCollegue', { outil: texteFil('saisie.joindre') })}
               >
-                {projets.map((p) => (
-                  <option key={p.cle} value={p.cle} title={p.cle}>
-                    {p.libelle}
-                  </option>
-                ))}
-              </select>
-            ) : undefined
+                <IconeTrombone />
+              </button>
+              <button
+                type="button"
+                className="btn composer-auto"
+                disabled
+                aria-label={texteFil('saisie.auto')}
+                title={t('ecrire.horsCollegue', { outil: texteFil('saisie.auto') })}
+              >
+                <IconeInfini />
+              </button>
+              <button
+                type="button"
+                className="btn composer-auto composer-page-react"
+                disabled
+                aria-label={texteFil('saisie.pageReact')}
+                title={t('ecrire.horsCollegue', { outil: texteFil('saisie.pageReact') })}
+              >
+                <IconePageReact />
+              </button>
+              {nouveau && (
+                <select
+                  className="select fil-collegue-projet-choisi"
+                  data-testid="equipe-ecrire-projet"
+                  aria-label={t('nouveau.projet')}
+                  title={t('nouveau.aide', { nom })}
+                  value={projet}
+                  onChange={(e) => setProjet(e.currentTarget.value)}
+                >
+                  {projets.map((p) => (
+                    <option key={p.cle} value={p.cle} title={p.cle}>
+                      {p.libelle}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </>
           }
           errorNode={
             erreur ? (
@@ -349,7 +381,7 @@ export function EcrireChezUnCollegue({
           }
         />
       )}
-    </div>
+    </>
   )
 }
 
@@ -382,7 +414,6 @@ export function FilDUnCollegue({
     [fils, cible.nouveau, cible.conversationId]
   )
   const mesEnvois = useMesEnvois(actif, RELECTURE_DES_COLLEGUES_MS)
-  const composants = useMemo(() => composantsMarkdown(t), [t])
   const projets = useMemo(() => projetsDesFils(fils), [fils])
   const zoneDesMessages = useRef<HTMLDivElement>(null)
   const colleAuBas = useRef(true)
@@ -398,6 +429,9 @@ export function FilDUnCollegue({
   }, [lecture])
 
   const fil = lecture?.etat === 'lu' ? lecture.fil : null
+  // Converti une fois par lecture : une relecture inchangée garde le même fil (`memeFil`), donc les
+  // mêmes messages, et `ChatMessageRow` (mémorisé) ne redessine aucune ligne.
+  const messages = useMemo(() => fil?.messages.map(messageDuChat) ?? [], [fil])
   const envois = envoisVers(mesEnvois.envois, cible.compte, cible.conversationId)
   const resume = fils.find((f) => f.conversationId === cible.conversationId)
   const titre = cible.nouveau
@@ -407,24 +441,40 @@ export function FilDUnCollegue({
 
   return (
     <section className="lisere-dessus chat fil-collegue" data-testid="fil-collegue">
-      <header className="chat-head fil-collegue-tete">
-        <div className="col chat-head-titre fil-collegue-titres">
-          <span className="chat-head-kicker" data-testid="fil-collegue-titre">
-            {titre}
-          </span>
-          <span className="fil-collegue-origine">
-            <span className="fil-collegue-auteur">{nom}</span>
-            {projet && <span className="fil-collegue-projet">{projet}</span>}
-            {fil && (
-              <span>
-                {t('fil.origine', {
-                  compte: cible.compte,
-                  n: fil.messages.length,
-                  date: dateCourte(fil.enregistreA)
-                })}
+      {/* Le même en-tête que mon fil (`chat-view-entete.tsx`) : le titre, puis la ligne où mon fil
+          dit son modèle, son identifiant et son dossier ; ici le nom du collègue, l'identifiant de
+          son fil et son projet. D'où vient la copie se lit au survol du nom. */}
+      <header className="chat-head row">
+        <div className="row gap2 chat-head-titre" style={{ alignItems: 'center', minWidth: 0 }}>
+          <div className="col" style={{ gap: 1, minWidth: 0 }}>
+            <span className="chat-head-kicker" data-testid="fil-collegue-titre">
+              {titre}
+            </span>
+            <div className="chat-runtime" data-testid="fil-collegue-origine">
+              <span
+                className="chat-runtime-provider"
+                title={
+                  fil
+                    ? t('fil.origine', {
+                        compte: cible.compte,
+                        n: fil.messages.length,
+                        date: dateCourte(fil.enregistreA)
+                      })
+                    : undefined
+                }
+              >
+                {nom}
               </span>
-            )}
-          </span>
+              {cible.conversationId && (
+                <span className="chat-runtime-state">{cible.conversationId}</span>
+              )}
+              {projet && (
+                <span className="chat-cost-dot chat-project-dot">
+                  <span aria-hidden="true">📁</span> {projet}
+                </span>
+              )}
+            </div>
+          </div>
         </div>
       </header>
       {plan && (
@@ -449,7 +499,7 @@ export function FilDUnCollegue({
                       <span className="fil-collegue-lot-rang">
                         {tl('lots.enfant.rang', {
                           rang: l.lot?.rang ?? 0,
-                          total: l.lot?.total ?? 0
+                          total: plan.total
                         })}
                       </span>
                       <span className="fil-collegue-lot-titre">
@@ -493,30 +543,11 @@ export function FilDUnCollegue({
           <p className="fil-collegue-etat is-alerte" role="alert" data-testid="fil-collegue-absent">
             {t('fil.absent')}
           </p>
-        ) : lecture.fil.messages.length === 0 ? (
+        ) : messages.length === 0 ? (
           envois.length === 0 && <p className="fil-collegue-etat">{t('fil.vide')}</p>
         ) : (
-          lecture.fil.messages.map((m) => (
-            <div
-              key={m.id}
-              className={`msg ${m.role === 'user' ? 'user' : 'assistant'} fil-collegue-message`}
-              data-testid="fil-collegue-message"
-            >
-              <div className="msg-meta">
-                <span className="msg-role">{m.role === 'user' ? nom : t('message.agent')}</span>
-                <time className="fil-collegue-date" dateTime={m.date}>
-                  {dateCourte(m.date)}
-                </time>
-              </div>
-              <div
-                className={`msg-body fil-collegue-texte${m.role === 'user' ? ' msg-bulle' : ''}`}
-                dir="auto"
-              >
-                <ReactMarkdown remarkPlugins={[remarkGfm]} components={composants}>
-                  {m.texte}
-                </ReactMarkdown>
-              </div>
-            </div>
+          messages.map((message) => (
+            <ChatMessageRow key={message.messageId} message={message} conversationId={null} />
           ))
         )}
         {envois.length > 0 && (
@@ -530,18 +561,16 @@ export function FilDUnCollegue({
       </div>
       {/* Le fil reste en lecture : ce champ dépose une DEMANDE chez le collègue, qui ne part dans son
           fil qu'une fois acceptée sur son poste. */}
-      <footer className="fil-collegue-pied" data-testid="fil-collegue-pied">
-        <EcrireChezUnCollegue
-          key={`${cible.compte}/${cible.conversationId ?? 'nouveau'}`}
-          compte={cible.compte}
-          nom={nom}
-          conversationId={cible.conversationId}
-          projets={cible.nouveau ? projets : []}
-          erreurDesEnvois={mesEnvois.erreur}
-          onEnvoye={mesEnvois.ajouter}
-          t={t}
-        />
-      </footer>
+      <EcrireChezUnCollegue
+        key={`${cible.compte}/${cible.conversationId ?? 'nouveau'}`}
+        compte={cible.compte}
+        nom={nom}
+        conversationId={cible.conversationId}
+        projets={cible.nouveau ? projets : []}
+        erreurDesEnvois={mesEnvois.erreur}
+        onEnvoye={mesEnvois.ajouter}
+        t={t}
+      />
     </section>
   )
 }

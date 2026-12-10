@@ -219,6 +219,28 @@ export function IconeInfini(): React.JSX.Element {
   )
 }
 
+/** « Joindre des fichiers » : le trombone de la rangée d'outils, ma saisie comme chez un collègue. */
+export function IconeTrombone(): React.JSX.Element {
+  return (
+    <svg className="attachment-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="m8.75 12.85 5.9-5.9a3.05 3.05 0 0 1 4.31 4.31l-7.42 7.42a5.05 5.05 0 0 1-7.14-7.14l7.25-7.25"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="m7.55 15.45 7.16-7.16a1.25 1.25 0 0 1 1.77 1.77l-6.12 6.12"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 /** Interrupteur « page React » : une page mise en page (en-tête, deux blocs), au trait comme ∞. */
 export function IconePageReact(): React.JSX.Element {
   return (

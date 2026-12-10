@@ -2120,10 +2120,23 @@ export function promptDuLot(
  */
 export function estUnMessageDuPlan(message: string | undefined): boolean {
   const texte = (message ?? '').trimStart()
-  return (
-    texte.startsWith('RÉVEIL DU PLAN DE LOTS « ') ||
-    /^Lot \d+ sur \d+ du plan « .*», confié par le fil chef \S+ \(plan-[^)\s]+\)\.$/mu.test(texte)
-  )
+  return texte.startsWith('RÉVEIL DU PLAN DE LOTS « ') || LIGNE_DU_LOT.test(texte)
+}
+
+/** La ligne que `promptDuLot` pose dans la demande de chaque lot : rang, total, chef et plan. */
+const LIGNE_DU_LOT =
+  /^Lot (\d+) sur (\d+) du plan « .*», confié par le fil chef (\S+) \((plan-[^)\s]+)\)\.$/mu
+
+/**
+ * Le rang, le total et le chef d'un lot, relus dans sa demande, ou `null` si ce texte n'est pas
+ * une demande de lot. Sert quand seul le texte du fil est connu : les fils partagés par un
+ * Autowin qui ne dit pas encore de quel plan chaque fil est un lot.
+ */
+export function lotSelonSaDemande(
+  texte: string
+): { rang: number; total: number; chef: string; plan: string } | null {
+  const m = LIGNE_DU_LOT.exec(texte)
+  return m ? { rang: Number(m[1]), total: Number(m[2]), chef: m[3], plan: m[4] } : null
 }
 
 /**

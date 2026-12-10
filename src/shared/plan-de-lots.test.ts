@@ -10,6 +10,7 @@ import {
   TOURS_PAR_LOT_DEFAUT,
   ajouterLots,
   estUnMessageDuPlan,
+  lotSelonSaDemande,
   noterDecision,
   PARALLELE_MAX,
   bilanDuPlan,
@@ -1745,6 +1746,18 @@ describe('promptDuLot — ce que sait le fil d’un lot (conv-1284)', () => {
     expect(texte).not.toMatch(/Contexte commun/)
     expect(texte).not.toMatch(/Décisions prises en route/)
     expect(estUnMessageDuPlan(texte)).toBe(true)
+  })
+
+  it('lotSelonSaDemande relit le rang, le total et le chef dans la demande d’un lot, rien ailleurs', () => {
+    const plan = lancerCeQuiPart(planAccepte({ lots: [lot(1), lot(2)] }))
+    expect(lotSelonSaDemande(promptDuLot(plan, plan.lots[1]))).toEqual({
+      rang: 2,
+      total: 2,
+      chef: plan.chef,
+      plan: plan.id
+    })
+    expect(lotSelonSaDemande('Lot 2 sur 2 : un texte tapé à la main')).toBeNull()
+    expect(lotSelonSaDemande('')).toBeNull()
   })
 
   /*

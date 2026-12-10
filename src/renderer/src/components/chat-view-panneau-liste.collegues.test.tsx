@@ -427,7 +427,7 @@ describe('liste des fils du chat : le menu des collègues', () => {
       'chat-fil-collegue-conv-11',
       'chat-fil-collegue-conv-12'
     ])
-    expect(parId(vue, 'chat-lots-du-collegue-conv-10')?.textContent).toBe(' · 2 lots')
+    expect(parId(vue, 'chat-lots-du-collegue-conv-10')?.textContent).toBe('2 lots · ')
     expect(parId(vue, 'chat-lots-du-collegue-conv-11')).toBeNull()
     const champ = vue.querySelector('.conv-search input') as HTMLInputElement
     await taper(champ, 'lot')

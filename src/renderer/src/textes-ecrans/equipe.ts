@@ -23,10 +23,9 @@ export const TEXTES_FR = {
   'fil.absent': 'Ce fil n’est plus partagé, ou son fichier est illisible.',
   'fil.origine': 'Partagé par le dossier {compte} · {n} messages · enregistré le {date}',
   'fil.vide': 'Aucun message recopié dans ce fil.',
-  'message.agent': 'Agent',
-  'message.image': '[image non chargée : {alt}]',
   'ecrire.indisponible': 'Redémarrez Autowin pour écrire chez vos collègues.',
   'ecrire.echec': 'Demande non envoyée : {erreur}',
+  'ecrire.horsCollegue': '{outil} : pas possible dans le fil d’un collègue',
   'nouveau.bouton': 'Nouveau fil chez {nom}',
   'nouveau.projet': 'Projet',
   'nouveau.aide':
@@ -77,10 +76,9 @@ export const TEXTES_EN: Record<CleEquipe, string> = {
   'fil.absent': 'This thread is no longer shared, or its file is unreadable.',
   'fil.origine': 'Shared by the {compte} folder · {n} messages · saved on {date}',
   'fil.vide': 'No message copied in this thread.',
-  'message.agent': 'Agent',
-  'message.image': '[image not loaded: {alt}]',
   'ecrire.indisponible': 'Restart Autowin to write to your colleagues.',
   'ecrire.echec': 'Request not sent: {erreur}',
+  'ecrire.horsCollegue': '{outil}: not available in a colleague’s thread',
   'nouveau.bouton': 'New thread for {nom}',
   'nouveau.projet': 'Project',
   'nouveau.aide':
@@ -117,9 +115,7 @@ export const TEXTES_EN: Record<CleEquipe, string> = {
 }
 
 /** Clé → raison pour laquelle son anglais reste identique au français. */
-export const IDENTIQUES_AU_FRANCAIS: Readonly<Partial<Record<CleEquipe, string>>> = {
-  'message.agent': 'même mot dans les deux langues, comme dans le fil du chat'
-}
+export const IDENTIQUES_AU_FRANCAIS: Readonly<Partial<Record<CleEquipe, string>>> = {}
 
 export const { useTextes: useTextesEquipe, traduire: traduireEquipe } = tableDeTextes(
   TEXTES_FR,

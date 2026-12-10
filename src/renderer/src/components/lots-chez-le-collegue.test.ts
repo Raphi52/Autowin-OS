@@ -61,4 +61,14 @@ describe('les lots d’un collègue rangés sous leur chef', () => {
     expect(planDuFilDuCollegue(FILS, 'orphelin')).toBeNull()
     expect(planDuFilDuCollegue(FILS, null)).toBeNull()
   })
+
+  it('le total du plan est le plus grand connu : un lot créé avant que le plan grandisse en garde un plus petit', () => {
+    const grandi = [
+      fil('chef'),
+      { ...fil('lot-1', { chef: 'chef', rang: 1 }), lot: { chef: 'chef', rang: 1, total: 17 } },
+      { ...fil('lot-24', { chef: 'chef', rang: 24 }), lot: { chef: 'chef', rang: 24, total: 48 } }
+    ]
+    expect(planDuFilDuCollegue(grandi, 'chef')?.total).toBe(48)
+    expect(planDuFilDuCollegue(FILS, 'chef')?.total).toBe(3)
+  })
 })

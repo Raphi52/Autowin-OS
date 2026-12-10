@@ -38,15 +38,22 @@ export function titreSansRang(titre: string): string {
   return titre.replace(/^(?:Lot|Batch)\s+\d+\s*\/\s*\d+\s*[—–-]\s*/i, '') || titre
 }
 
-/** Le plan que montre le fil ouvert chez le collègue : son chef et ses lots, ou `null`. */
+/**
+ * Le plan que montre le fil ouvert chez le collègue : son chef, ses lots et son total, ou `null`.
+ * Le total est le plus grand qu'un lot connaisse : chaque lot a noté celui du plan à sa création,
+ * et un plan qui grandit laisse ses premiers lots sur un total plus petit (« Lot 1/17 » d'un plan
+ * de 48).
+ */
 export function planDuFilDuCollegue(
   fils: readonly FilDeLIndex[],
   conversationId: string | null
-): { chef: FilDeLIndex; lots: FilDeLIndex[] } | null {
+): { chef: FilDeLIndex; lots: FilDeLIndex[]; total: number } | null {
   if (!conversationId) return null
   const ouvert = fils.find((f) => f.conversationId === conversationId)
   const chefId = ouvert?.lot?.chef ?? conversationId
   const chef = fils.find((f) => f.conversationId === chefId)
   const lots = lotsDesChefs(fils).get(chefId)
-  return chef && lots?.length ? { chef, lots } : null
+  if (!chef || !lots?.length) return null
+  const total = Math.max(lots.length, ...lots.map((l) => l.lot?.total ?? 0))
+  return { chef, lots, total }
 }

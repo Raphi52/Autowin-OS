@@ -5,7 +5,13 @@ import { useTextesChatFil } from '../textes-ecrans/chat-fil'
 import { ChatComposer, type ChatComposerHandle } from './ChatComposer'
 import { CadrageHypotheses } from './CadrageHypotheses'
 import { ModelQuotaIndicator } from './ModelQuotaIndicator'
-import { texteFil, IconeInfini, IconePageReact, type ModeleDuFil } from './chat-view-outils'
+import {
+  texteFil,
+  IconeInfini,
+  IconePageReact,
+  IconeTrombone,
+  type ModeleDuFil
+} from './chat-view-outils'
 import { BoutonQuestionACote } from './QuestionACote'
 import type { ChatAttachment, SendOptions } from './chat-view-types'
 import type { OrchestratorAccounts } from './OrchestratorModelSelector'
@@ -238,22 +244,7 @@ function SaisieRendue({
               aria-label={texteFil('saisie.joindre')}
               title={texteFil('saisie.joindre')}
             >
-              <svg className="attachment-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="m8.75 12.85 5.9-5.9a3.05 3.05 0 0 1 4.31 4.31l-7.42 7.42a5.05 5.05 0 0 1-7.14-7.14l7.25-7.25"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="m7.55 15.45 7.16-7.16a1.25 1.25 0 0 1 1.77 1.77l-6.12 6.12"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
+              <IconeTrombone />
             </button>
             {/* MODE AUTO DE CE FIL — distinct du bouton global de la liste des conversations. */}
             <button

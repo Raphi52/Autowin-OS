@@ -645,6 +645,86 @@ describe('creerLecteurDesFilsCollegues — les fils des AUTRES postes', () => {
     expect((await lecteur.lireIndex()).collegues[0]?.quota).toBeUndefined()
   })
 
+  it('un index sans rangement des lots : chef, rang et total relus une fois dans la demande de chaque lot', async () => {
+    const { partage, bob } = deuxPostes()
+    const index = JSON.parse(readFileSync(join(bob, 'fils', 'index.json'), 'utf8'))
+    const ligne = (conversationId: string, titre: string): Record<string, unknown> => ({
+      conversationId,
+      titre,
+      projet: { cle: 'P1', libelle: 'P1' },
+      derniereActivite: '2026-12-10T08:00:00.000Z',
+      nbMessages: 2
+    })
+    const fichierDuFil = (conversationId: string, ...textes: string[]): void =>
+      writeFileSync(
+        join(bob, 'fils', `${conversationId}.json`),
+        JSON.stringify({
+          format: FORMAT_DES_FILS,
+          conversationId,
+          titre: conversationId,
+          projet: { cle: 'P1', libelle: 'P1' },
+          poste: { compte: 'bob', nom: 'Bob' },
+          enregistreA: '2026-12-10T08:00:00.000Z',
+          messages: textes.map((texte, i) => ({
+            id: `m${i}`,
+            role: i % 2 ? 'assistant' : 'user',
+            texte,
+            date: '2026-12-10T08:00:00.000Z'
+          }))
+        })
+      )
+    const demande = (rang: number, chef: string): string =>
+      `/build l’écran ${rang}\n\n---\nLot ${rang} sur 2 du plan « Refonte », confié par le fil chef ${chef} (plan-0b5d53ce).\nFichiers prévus pour ce lot : a.ts.`
+    // L'Autowin de Bob n'écrit pas encore `lot` : les titres et les demandes disent le plan.
+    writeFileSync(
+      join(bob, 'fils', 'index.json'),
+      JSON.stringify({
+        ...index,
+        fils: [
+          index.fils[0],
+          ligne('conv-b5', 'Lot 1/2 — Écran A'),
+          ligne('conv-b6', 'Lot 2/2 — Écran B'),
+          // Un titre de lot sans la phrase du plan, ou un lot qui se dirait son propre chef : à plat.
+          ligne('conv-b7', 'Lot 1/3 — tapé à la main'),
+          ligne('conv-b8', 'Lot 1/2 — piégé')
+        ]
+      })
+    )
+    fichierDuFil('conv-b5', demande(1, 'conv-b1'), 'Fait.')
+    fichierDuFil('conv-b6', demande(2, 'conv-b1'))
+    fichierDuFil('conv-b7', 'Lot 1 sur 3, fais ça')
+    fichierDuFil('conv-b8', demande(1, 'conv-b8'))
+    const lecteur = creerLecteurDesFilsCollegues({
+      ou: () => ({ dossier: partage, poste: 'moi' }),
+      delaiMs: 0
+    })
+
+    const lots = async (): Promise<Record<string, unknown>> =>
+      Object.fromEntries(
+        ((await lecteur.lireIndex()).collegues[0]?.fils ?? []).map((f) => [
+          f.conversationId,
+          f.lot ?? null
+        ])
+      )
+    expect(await lots()).toEqual({
+      'conv-b1': null,
+      'conv-b5': { chef: 'conv-b1', rang: 1, total: 2 },
+      'conv-b6': { chef: 'conv-b1', rang: 2, total: 2 },
+      'conv-b7': null,
+      'conv-b8': null
+    })
+    // Relu une fois : la demande d'un lot ne change plus, le fichier n'est pas rouvert.
+    rmSync(join(bob, 'fils', 'conv-b5.json'))
+    writeFileSync(
+      join(bob, 'fils', 'index.json'),
+      readFileSync(join(bob, 'fils', 'index.json'), 'utf8').replace(
+        '08:00:00.000Z',
+        '09:00:00.000Z'
+      )
+    )
+    expect((await lots())['conv-b5']).toEqual({ chef: 'conv-b1', rang: 1, total: 2 })
+  })
+
   it('un dossier du Board injoignable rend l’erreur, aucun collègue', async () => {
     const lecteur = creerLecteurDesFilsCollegues({
       ou: () => ({ dossier: join(temp(), 'absent'), poste: 'moi' })

@@ -366,7 +366,7 @@ function filDeLIndexLu(v: unknown): FilDeLIndex | null {
 }
 
 /** Le rangement d'un lot, ou `undefined` : illisible, il est écarté seul et le fil reste à plat. */
-function lotLu(v: unknown, conversationId: string): LotDuFilPartage | undefined {
+export function lotLu(v: unknown, conversationId: string): LotDuFilPartage | undefined {
   const o = objet(v)
   const chef = o && identifiantLisible(o.chef)
   const entier = (x: unknown): x is number =>

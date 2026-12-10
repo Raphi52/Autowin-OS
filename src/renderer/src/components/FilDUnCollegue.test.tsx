@@ -14,8 +14,9 @@ import type { Traduire } from './equipe-demandes'
  * Le fil d'un collègue ouvert dans la colonne principale du chat. Entrées qui doivent faire échouer
  * ce fichier :
  *  - un fil de collègue choisi dans la liste qui ne prend pas la place de ma conversation ;
- *  - un message du collègue passé au rendu des messages du chat (`Markdown`), ou un bloc
- *    ```html-render```, ```html-interactif``` ou ```aw-…``` dont le HTML devient un élément de la page ;
+ *  - un fil de collègue qui n'est pas fait des pièces de mon chat (2026-12-10 : « le chat je veux
+ *    exactement le même de partout ») : ses messages hors des lignes de mon fil, une saisie enfermée
+ *    ailleurs que dans la colonne, sans la barre de quota ni la rangée d'outils ;
  *  - un envoi parti vers un autre compte ou un autre fil que celui affiché, ou sans son état ; un
  *    texte vide envoyé, ou un champ qui se vide alors que le partage a refusé l'envoi ;
  *  - un fil disparu, mal formé ou un preload d'avant redémarrage rendus comme un écran vide ; une
@@ -24,7 +25,7 @@ import type { Traduire } from './equipe-demandes'
  *    (son brouillon perdu) pendant la lecture du fil du collègue.
  */
 
-/** Ce que le rendu des messages du CHAT a reçu : un fil de collègue ne doit jamais y passer. */
+/** Ce que le rendu des messages du CHAT a reçu : les réponses d'un fil de collègue y passent. */
 const rendusDuChat = vi.hoisted(() => ({ textes: [] as string[] }))
 vi.mock('./Markdown', () => ({
   Markdown: ({ text }: { text: string }) => {
@@ -65,7 +66,7 @@ const INDEX: FilsDesCollegues = {
   partage: { actif: true, dossier: 'D:\\Partage\\moi\\fils' }
 }
 
-/** Un fil dont la réponse de l'agent porte chacun des pièges que le chat ne doit jamais exécuter. */
+/** Un fil dont la réponse de l'agent porte des blocs que mon chat met en forme. */
 const FIL: FilPartage = {
   format: 'autowin-fils/1',
   conversationId: 'conv-10',
@@ -164,87 +165,68 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
     return harnais
   }
 
-  it('prend la place de ma conversation : en-tête, bulles moi/agent, champ « Écrire dans ce fil » en bas', async () => {
+  it('prend la place de ma conversation, avec les pièces de mon chat : en-tête, lignes de message, saisie', async () => {
     const filDUnCollegue = vi.fn(async () => FIL)
     h = await ouvrirLeFilDAlice({ filDUnCollegue, envoyerDemandeAUnPoste: vi.fn() })
     const disposition = h.container.querySelector('.chat-layout') as HTMLElement
-    const fil = parId(h.container, 'fil-collegue')
+    const fil = parId(h.container, 'fil-collegue') as HTMLElement
+    const maConversation = h.container.querySelector('.chat:not(.fil-collegue)') as HTMLElement
     expect(filDUnCollegue).toHaveBeenCalledWith('alice', 'conv-10')
     // Dans la colonne principale, à côté de ma conversation que la feuille du chat masque alors.
-    expect(fil?.parentElement).toBe(disposition)
-    expect(fil?.className).toContain('chat')
+    expect(fil.parentElement).toBe(disposition)
+    expect(fil.className).toContain('chat')
     const css = readFileSync(join(__dirname, 'ChatView.css'), 'utf8')
     expect(css).toMatch(
       /\.chat-layout:has\(> \.fil-collegue\) > \.chat:not\(\.fil-collegue\)[^{]*\{\s*display: none;/
     )
-    // En-tête : titre, projet, nom du collègue.
-    const tete = fil?.querySelector('header')
-    expect(tete?.textContent).toContain('Refonte de la facturation')
-    expect(tete?.textContent).toContain('Factures')
-    expect(tete?.textContent).toContain('Alice Martin')
-    // Les bulles du chat : la sienne à droite comme les miennes, celle de l'agent en face.
-    const bulles = [...(fil?.querySelectorAll('[data-testid="fil-collegue-message"]') ?? [])]
-    expect(bulles.map((b) => b.className.includes('user'))).toEqual([true, false])
-    expect(bulles.every((b) => b.classList.contains('msg'))).toBe(true)
-    expect(bulles[0].querySelector('.msg-body strong')?.textContent).toBe('vérifier')
-    expect(bulles[0].textContent).toContain('Alice Martin')
-    expect(bulles[1].textContent).toContain('Agent')
-    // En bas, après les messages : la MÊME saisie que mon chat, rien d'éditable dans le fil.
-    const pied = parId(fil as HTMLElement, 'fil-collegue-pied')
-    expect(fil?.lastElementChild).toBe(pied)
-    const saCase = pied?.querySelector('.composer textarea') as HTMLTextAreaElement
-    const maCase = h.container.querySelector(
-      '.chat:not(.fil-collegue) .composer textarea'
-    ) as HTMLTextAreaElement
-    expect(saCase).not.toBeNull()
-    expect(saCase.placeholder).toBe(maCase.placeholder)
-    expect(pied?.querySelector('[data-testid="composer-send"]')).not.toBeNull()
-    expect(parId(fil as HTMLElement, 'fil-collegue-messages')?.querySelector('textarea')).toBeNull()
-    // Le pied garde le retrait du champ normal de la colonne, sur les côtés et en bas : sans lui, le
-    // champ, sa phrase d'aide et « Envoyer » touchaient les bords du cadre (vu sur les captures).
-    const regle = (selecteur: string): string =>
-      css.match(new RegExp(`\\n${selecteur.replaceAll('.', '\\.')} \\{([^}]*)\\}`))?.[1] ?? ''
-    const retraitDuChamp = regle('.chat-layout .composer').match(
-      /padding-left: (var\(--s\d\))/
-    )?.[1]
-    expect(retraitDuChamp).toBe('var(--s3)')
-    expect(regle('.fil-collegue-pied')).toContain(
-      `padding: var(--s2) ${retraitDuChamp} ${retraitDuChamp};`
-    )
-  })
-
-  it('un bloc html-interactif ou html-render du collègue reste du code affiché, jamais exécuté', async () => {
-    h = await ouvrirLeFilDAlice()
-    const fil = parId(h.container, 'fil-collegue') as HTMLElement
-    // Le rendu des messages du chat (celui qui exécute ces blocs) n'a jamais reçu son texte.
-    expect(rendusDuChat.textes.some((t) => t.includes('piege'))).toBe(false)
-    const codes = [...fil.querySelectorAll('pre code')]
-    const texteDu = (langage: string): string | undefined =>
-      codes.find((c) => c.className.includes(`language-${langage}`))?.textContent ?? undefined
-    expect(texteDu('html-interactif')).toContain('<button id="piege-bouton">clic</button>')
-    expect(texteDu('html-render')).toContain('<div id="piege-rendu">exécuté</div>')
-    expect(texteDu('aw-quiz')).toContain('"question": "piege-aw"')
-    // Rien de leur HTML n'est devenu un élément de la page, aucun cadre.
-    expect(document.getElementById('piege-bouton')).toBeNull()
-    expect(document.getElementById('piege-rendu')).toBeNull()
-    expect(document.getElementById('piege-img')).toBeNull()
-    expect(fil.querySelector('iframe, img, button#piege-bouton')).toBeNull()
-    // Le HTML brut reste du texte, l'image distante n'est pas chargée.
-    expect(fil.textContent).toContain('<img id="piege-img"')
-    expect(fil.textContent).toContain('[image non chargée : logo]')
-    // JUMEAU : le lien http(s) reste un lien, ouvert dehors ; le lien file: n'est que du texte.
-    const liens = [...fil.querySelectorAll('[data-testid="fil-collegue-messages"] a')]
-    expect(liens.map((a) => a.getAttribute('href'))).toEqual(['https://exemple.org/doc'])
-    expect(liens[0].getAttribute('target')).toBe('_blank')
-    expect(fil.textContent).toContain('le secret')
+    // Mon en-tête : le titre, puis la ligne du modèle, où se lisent le collègue, son fil, son projet.
+    const tete = fil.querySelector(':scope > header.chat-head') as HTMLElement
+    expect(tete.querySelector('.chat-head-kicker')?.textContent).toBe('Refonte de la facturation')
+    const ligne = tete.querySelector('.chat-runtime') as HTMLElement
+    expect(ligne.querySelector('.chat-runtime-provider')?.textContent).toBe('Alice Martin')
+    expect(ligne.querySelector('.chat-runtime-state')?.textContent).toBe('conv-10')
+    expect(ligne.querySelector('.chat-project-dot')?.textContent).toContain('Factures')
+    // Mes lignes de message : sa demande en bulle comme les miennes, la réponse par le rendu du chat.
+    const messages = parId(fil, 'fil-collegue-messages') as HTMLElement
+    const lignes = [...messages.querySelectorAll(':scope > .msg')]
+    expect(lignes.map((l) => (l.classList.contains('user') ? 'user' : 'agent'))).toEqual([
+      'user',
+      'agent'
+    ])
+    expect(lignes[0].querySelector('.msg-bulle')?.textContent).toBe('Peux-tu **vérifier** la TVA ?')
+    expect(rendusDuChat.textes).toContain(FIL.messages[1].texte)
+    expect(messages.querySelector('textarea')).toBeNull()
+    // En bas, la MÊME saisie que mon chat, posée comme elle directement dans la colonne : même
+    // champ, même barre de quota, même rangée d'outils.
+    const saSaisie = fil.querySelector(':scope > .composer') as HTMLElement
+    const maSaisie = maConversation.querySelector(':scope > .composer') as HTMLElement
+    expect(fil.lastElementChild).toBe(saSaisie)
+    const champ = (saisie: HTMLElement): HTMLTextAreaElement | null =>
+      saisie.querySelector('textarea')
+    expect(champ(saSaisie)?.placeholder).toBe(champ(maSaisie)?.placeholder)
+    expect(saSaisie.querySelector('[data-testid="composer-send"]')).not.toBeNull()
+    const outils = (saisie: HTMLElement): string[] =>
+      [...saisie.querySelectorAll('.attachment-button, .composer-auto')].map(
+        (b) => b.getAttribute('aria-label') ?? ''
+      )
+    expect(outils(saSaisie)).toEqual(outils(maSaisie).slice(0, 3))
+    expect(saSaisie.querySelector('.model-quota')).not.toBeNull()
+    expect(maSaisie.querySelector('.model-quota')).not.toBeNull()
+    // Joindre, le mode auto et la page React ne valent pas chez lui : présents, éteints, expliqués.
+    for (const b of saSaisie.querySelectorAll<HTMLButtonElement>(
+      '.attachment-button, .composer-auto'
+    )) {
+      expect(b.disabled).toBe(true)
+      expect(b.title).toMatch(/pas possible dans le fil d’un collègue$/)
+    }
   })
 
   it('l’envoi part chez CE collègue dans CE fil et montre son état', async () => {
     const envoyerDemandeAUnPoste = vi.fn(async () => ({ ok: true as const, id: 'e-9' }))
     h = await ouvrirLeFilDAlice({ envoyerDemandeAUnPoste })
-    const pied = parId(h.container, 'fil-collegue-pied') as HTMLElement
-    taper(pied.querySelector('.composer textarea'), 'Vérifie aussi la remise')
-    await cliquer(pied.querySelector('[data-testid="composer-send"]'))
+    const pied = parId(h.container, 'fil-collegue') as HTMLElement
+    taper(pied.querySelector(':scope > .composer textarea'), 'Vérifie aussi la remise')
+    await cliquer(pied.querySelector(':scope > .composer [data-testid="composer-send"]'))
     const cible: CibleDeLaDemande = { conversationId: 'conv-10' }
     expect(envoyerDemandeAUnPoste).toHaveBeenCalledWith('alice', 'Vérifie aussi la remise', cible)
     // Aucun tour ne part chez moi : ce champ n'est pas celui de ma conversation.
@@ -287,7 +269,9 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
     expect(parId(fil, 'equipe-envoi-e-1')?.textContent).toContain('Acceptée le')
     await cliquer(parId(fil, 'equipe-envoi-voir-e-1'))
     expect(filDUnCollegue).toHaveBeenLastCalledWith('alice', 'conv-10')
-    expect(h.container.querySelectorAll('[data-testid="fil-collegue-message"]')).toHaveLength(2)
+    expect(
+      parId(h.container, 'fil-collegue-messages')?.querySelectorAll(':scope > .msg')
+    ).toHaveLength(2)
   })
 
   it('reste au centre quand mon navigateur ou mes bureaux sont en plein cadre, et masque les panneaux de ma conversation', async () => {
@@ -483,14 +467,14 @@ describe('le fil d’un collègue : lecture', () => {
     poserApi({ filDUnCollegue: vi.fn(async () => pieges) })
     const vue = await monter(filDAlice())
     expect(parId(vue, 'fil-collegue-absent')).not.toBeNull()
-    expect(vue.querySelectorAll('[data-testid="fil-collegue-message"]')).toHaveLength(0)
+    expect(parId(vue, 'fil-collegue-messages')?.querySelectorAll('.msg')).toHaveLength(0)
   })
 
   it('preload d’avant redémarrage : le fil se dit absent, le champ dit de redémarrer', async () => {
     poserApi({})
     const vue = await monter(filDAlice())
     expect(parId(vue, 'fil-collegue-absent')).not.toBeNull()
-    expect(parId(vue, 'fil-collegue-pied')?.textContent).toContain('Redémarrez Autowin')
+    expect(parId(vue, 'equipe-ecrire-indisponible')?.textContent).toContain('Redémarrez Autowin')
   })
 
   it('relu toutes les 10 s tant qu’il est ouvert, plus une fois la vue cachée', async () => {
