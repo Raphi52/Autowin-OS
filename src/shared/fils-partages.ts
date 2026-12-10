@@ -41,7 +41,10 @@ export const LIBELLE_DE_PROJET_MAX = 400
 export const TAILLE_MAX_D_UN_FIL = 2 * 1024 * 1024
 export const TAILLE_MAX_DE_L_INDEX = 1024 * 1024
 export const TAILLE_MAX_D_UNE_DEMANDE = 64 * 1024
-/** La fenêtre du quota partagé : au-delà, une mesure ne dit plus rien de ce qui reste. */
+/**
+ * L'âge au-delà duquel un quota partagé ne s'affiche plus : la fenêtre courte (5 h) peut s'être
+ * vidée puis rechargée entre-temps, et un poste éteint ne le redépose plus.
+ */
 export const DUREE_DU_QUOTA_MS = 5 * 3_600_000
 
 // ———————————————————————————————————————————————————————————————— les formats
@@ -59,14 +62,14 @@ export interface ProjetDuFilPartage {
 }
 
 /**
- * Le quota de 5 h du compte Claude d'un poste, tel que la barre sous sa saisie le montre : ce qu'il
+ * Le quota Claude d'un poste, tel que la barre sous sa saisie le montre (`quotaDuReleve`) : ce qu'il
  * lui reste. Il part dans son `fils\index.json` : avant d'écrire chez un collègue, on voit s'il lui
  * reste de quoi faire travailler son agent.
  */
 export interface QuotaDuPoste {
   /** Ce qui reste, de 0 à 100. */
   restant: number
-  /** La fenêtre mesurée, telle que la barre la nomme (« 5 h »). */
+  /** La fenêtre mesurée, sous le nom que lui donne le fournisseur (« 5 h », « 7 j »). */
   fenetre: string
   /** ISO 8601 : quand la fenêtre se recharge, si le fournisseur le dit. */
   recharge?: string
@@ -112,7 +115,7 @@ export interface IndexDesFils {
   poste: PosteDuPartage
   enregistreA: string
   coupe?: true
-  /** Le quota de 5 h du poste ; jamais dans un index coupé. */
+  /** Le quota que la barre du poste montre ; jamais dans un index coupé. */
   quota?: QuotaDuPoste
   /** Le plus récent d'abord. */
   fils: FilDeLIndex[]
@@ -169,7 +172,7 @@ export interface FilsDUnCollegue {
   enregistreA?: string
   /** Il a coupé « Partager mes fils ». */
   coupe?: true
-  /** Son quota de 5 h, tel qu'il l'a déposé (à juger par `quotaEncoreValable`). */
+  /** Son quota, tel qu'il l'a déposé (à juger par `quotaEncoreValable`). */
   quota?: QuotaDuPoste
   fils: FilDeLIndex[]
   /** Son index est illisible (format inconnu, trop gros, droits) : `fils` est vide. */
@@ -182,7 +185,7 @@ export interface FilsDesCollegues {
   erreur?: string
   /** L'état de l'écriture de MES fils. */
   partage: EtatDuPartageDesFils
-  /** Mon quota de 5 h, le même que celui qui part sur le partage. */
+  /** Mon quota, le même que celui qui part sur le partage. */
   quota?: QuotaDuPoste
 }
 
@@ -272,7 +275,7 @@ export function quotaLisible(v: unknown): QuotaDuPoste | undefined {
 }
 
 /**
- * Un quota encore vrai : mesuré il y a moins d'une fenêtre (5 h), et sans recharge passée depuis.
+ * Un quota encore vrai : mesuré il y a moins de 5 h (`DUREE_DU_QUOTA_MS`), sans recharge passée depuis.
  * Sinon le chiffre décrit une fenêtre déjà finie (poste éteint, Autowin fermé) et tromperait.
  */
 export function quotaEncoreValable(

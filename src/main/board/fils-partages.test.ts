@@ -705,9 +705,36 @@ describe('quotaDuReleve — le quota que la barre montre, tel qu’il part', () 
     })
   })
 
-  it('rien sans relevé, sans Claude mesuré, ou sans plafond connu sur la fenêtre de 5 h', () => {
-    expect(quotaDuReleve(undefined)).toBeUndefined()
-    expect(quotaDuReleve(releve([claude({ status: 'unavailable' })]))).toBeUndefined()
+  it('sans fenêtre de 5 h publiée, celle que la barre retient : la plus basse, sous son vrai nom', () => {
+    // Relevé constaté le 10/12 : Claude ne publiait que deux fenêtres de 7 jours, et la barre
+    // montrait la plus basse (78 %, « 7 j ») ; le partage, lui, ne déposait rien.
+    const sansCinqHeures = claude({
+      windows: [
+        {
+          id: 'seven-day-fable',
+          label: 'Fable · 7 j',
+          usedPercent: 9,
+          remainingPercent: 91,
+          modelFamily: 'fable'
+        },
+        {
+          id: 'seven-day',
+          label: '7 j',
+          usedPercent: 22.2,
+          remainingPercent: 77.8,
+          resetsAt: '2026-12-14T08:00:00.000Z'
+        }
+      ]
+    })
+    expect(quotaDuReleve(releve([sansCinqHeures]))).toEqual({
+      restant: 78,
+      fenetre: '7 j',
+      recharge: '2026-12-14T08:00:00.000Z',
+      mesureA: '2026-12-10T11:58:00.000Z'
+    })
+  })
+
+  it('une fenêtre de 5 h sans plafond connu ne compte pas : la barre passe à la 7 j', () => {
     expect(
       quotaDuReleve(
         releve([
@@ -721,6 +748,29 @@ describe('quotaDuReleve — le quota que la barre montre, tel qu’il part', () 
                 limitKnown: false
               },
               { id: 'seven-day', label: '7 j', usedPercent: 90, remainingPercent: 10 }
+            ]
+          })
+        ])
+      )
+    ).toEqual({ restant: 10, fenetre: '7 j', mesureA: '2026-12-10T11:58:00.000Z' })
+  })
+
+  it('rien sans relevé, sans Claude mesuré, ou sans aucune fenêtre au plafond connu', () => {
+    expect(quotaDuReleve(undefined)).toBeUndefined()
+    expect(quotaDuReleve(releve([claude({ status: 'unavailable' })]))).toBeUndefined()
+    expect(
+      quotaDuReleve(
+        releve([
+          claude({
+            windows: [
+              {
+                id: 'local-5h',
+                label: '5 h · tokens neufs',
+                usedPercent: 0,
+                remainingPercent: 0,
+                usedTokens: 1200,
+                limitKnown: false
+              }
             ]
           })
         ])

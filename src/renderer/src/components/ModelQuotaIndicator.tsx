@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { LIBELLES_FOURNISSEURS } from './provider-labels'
-import type {
-  ModelQuota,
-  ModelQuotaLevel,
-  ModelQuotaSnapshot,
-  ModelQuotaWindow
+import {
+  fenetreDeLaBarre,
+  summaryWindowId,
+  type ModelQuota,
+  type ModelQuotaLevel,
+  type ModelQuotaSnapshot,
+  type ModelQuotaWindow
 } from '../../../shared/model-quotas'
 import type { ClaudeResetClaimResult, ClaudeResetsStatus } from '../../../shared/claude-resets'
 import { quotaGradientColor } from './quota-gradient'
@@ -70,22 +72,6 @@ function quotasByProvider(models: readonly ModelQuota[]): ModelQuota[] {
 }
 
 /**
- * Fenêtre que la barre doit RÉSUMER pour un provider donné.
- *
- * Par défaut la fenêtre courte (5 h) : c'est elle qui bloque l'utilisateur MAINTENANT, et un weekly
- * plus bas ne doit pas alarmer sur une capacité immédiate disponible.
- *
- * ChatGPT (codex) est l'exception : sur ces offres, c'est le quota HEBDOMADAIRE qui contraint
- * réellement l'usage — la 5 h se recharge dans la demi-journée alors que le 7 j, lui, dicte ce qui
- * reste utilisable sur la semaine. Afficher la 5 h y donnait une wheel rassurante et sans rapport
- * avec la limite qu'on atteint vraiment.
- */
-// eslint-disable-next-line react-refresh/only-export-components -- helper pur testé avec cet indicateur
-export function summaryWindowId(provider: string | undefined): string {
-  return provider === 'codex' ? 'seven-day' : 'five-hour'
-}
-
-/**
  * Libellé court d'une fenêtre, dérivé de son ID — PAS du provider.
  *
  * Cause du bug corrigé : l'ancien `summaryWindowLabel(provider)` annonçait « 7 j » dès que le provider
@@ -142,24 +128,12 @@ export function summaryForProvider(
     if (!snapshot?.summary) return undefined
     return { ...snapshot.summary, windowLabel: windowIdLabel(wantedId) }
   }
-  // `stale` compte AUSSI : chez ChatGPT (codex) le quota vient d'un fichier local ecrit par la CLI,
-  // donc il depasse les 15 min de fraicheur des qu'on n'utilise pas Codex — l'exclure laissait la
-  // wheel GRISE (`unknown`) alors que le popover affichait bien le 7 j. Seul `unavailable` (aucune
-  // mesure) reste hors du resume.
-  const summarizable = snapshot.models
-    .filter((model) => model.provider === provider && model.status !== 'unavailable')
-    .flatMap((model) => model.windows.filter((window) => window.limitKnown !== false))
-  // Repli assume : la fenetre voulue absente (provider qui ne l'expose pas encore) -> minimum de ce
-  // qui est connu, comportement historique prudent plutot qu'une barre vide.
-  const preferred = summarizable.filter((window) => window.id === wantedId)
-  const fellBack = preferred.length === 0
-  const pool = fellBack ? summarizable : preferred
-  if (pool.length === 0) return { status: 'unknown', windowLabel: windowIdLabel(wantedId) }
+  // Le choix de la fenêtre est partagé avec le quota déposé pour les collègues (`fenetreDeLaBarre`).
+  const choix = fenetreDeLaBarre(snapshot, provider)
+  if (!choix) return { status: 'unknown', windowLabel: windowIdLabel(wantedId) }
   // La fenêtre RETENUE est celle qui porte le minimum : c'est elle que le chiffre décrit, donc c'est
   // elle qui doit être libellée (cf. `windowIdLabel`).
-  const retained = pool.reduce((low, window) =>
-    window.remainingPercent < low.remainingPercent ? window : low
-  )
+  const { fenetre: retained, repli: fellBack, connues: summarizable } = choix
   const minimum = retained.remainingPercent
   // Statut DISSOCIÉ de la valeur : sur le chemin nominal codex la barre affiche le 7 j (voulu), mais
   // une 5 h à 2 % bloque l'utilisateur MAINTENANT — la couleur ne doit pas rassurer pendant ce temps.

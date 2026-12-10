@@ -10,8 +10,8 @@
  *    « Partager mes fils » coupé laisse un index vide marqué `coupe` ;
  *  - relit les fils des AUTRES sous-dossiers : l'index d'abord, un fil entier à la demande, chaque
  *    champ contrôlé (`filLisible`, `indexLisible`) comme `board-collegues.ts` le fait des Boards ;
- *  - dépose dans l'index le quota de 5 h du poste (`quotaDuReleve`), pour que les collègues voient
- *    ce qu'il lui reste avant de lui écrire.
+ *  - dépose dans l'index le quota que la barre du poste montre (`quotaDuReleve`), pour que les
+ *    collègues voient ce qu'il lui reste avant de lui écrire.
  *
  * Un partage réseau peut être lent ou injoignable (hors VPN) : rien ici ne bloque ni ne lève, un
  * échec est gardé et affichable, et deux passages d'écriture sont espacés d'au moins
@@ -22,7 +22,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { PersistedChatPart } from '../../shared/chat-turn'
-import type { ModelQuotaSnapshot } from '../../shared/model-quotas'
+import { fenetreDeLaBarre, type ModelQuotaSnapshot } from '../../shared/model-quotas'
 import {
   DOSSIER_DES_FILS,
   FICHIER_INDEX_DES_FILS,
@@ -101,31 +101,18 @@ const iso = (ms: number): string => new Date(ms).toISOString()
 const HEURE_MS = 3_600_000
 
 /**
- * Le quota que la barre sous la saisie montre pour Claude, tel qu'il part sur le partage : la
- * fenêtre de 5 h, et elle seule. Sans elle (non mesurée, sans plafond connu), rien ne part : un
- * repli sur une autre fenêtre, comme la barre en fait, donnerait chez les collègues un chiffre
- * qui ne serait pas celui de « 5 h ».
+ * Le quota que la barre sous la saisie montre pour Claude, tel qu'il part sur le partage : la même
+ * fenêtre (`fenetreDeLaBarre`), la 5 h, ou la plus basse des autres quand Claude ne publie pas de
+ * 5 h, sous le nom que le fournisseur lui donne (« 7 j »). Rien ne part sans fenêtre au plafond connu.
  */
 export function quotaDuReleve(releve: ModelQuotaSnapshot | undefined): QuotaDuPoste | undefined {
-  if (!releve) return undefined
-  const mesures = releve.models
-    .filter((m) => m.provider === 'claude' && m.status !== 'unavailable')
-    .flatMap((m) =>
-      m.windows
-        .filter(
-          (w) =>
-            w.id === 'five-hour' && w.limitKnown !== false && Number.isFinite(w.remainingPercent)
-        )
-        .map((w) => ({ w, mesureA: m.observedAt ?? releve.observedAt }))
-    )
-  if (mesures.length === 0) return undefined
-  const { w, mesureA } = mesures.reduce((bas, m) =>
-    m.w.remainingPercent < bas.w.remainingPercent ? m : bas
-  )
+  const choix = fenetreDeLaBarre(releve, 'claude')
+  if (!choix || !Number.isFinite(choix.fenetre.remainingPercent)) return undefined
+  const { fenetre, mesureA } = choix
   return {
-    restant: Math.round(Math.min(100, Math.max(0, w.remainingPercent))),
-    fenetre: w.label || '5 h',
-    ...(w.resetsAt ? { recharge: w.resetsAt } : {}),
+    restant: Math.round(Math.min(100, Math.max(0, fenetre.remainingPercent))),
+    fenetre: fenetre.label || fenetre.id,
+    ...(fenetre.resetsAt ? { recharge: fenetre.resetsAt } : {}),
     mesureA
   }
 }
@@ -274,7 +261,7 @@ export function creerPartageDesFils<R extends ResumeDUnFilAPartager>(deps: {
   planifier?: (fn: () => void, ms: number) => { annuler: () => void }
   /** L'écriture atomique ; remplacée par les tests pour simuler un partage en panne. */
   ecrire?: (fichier: string, contenu: string) => Promise<void>
-  /** Le quota de 5 h du poste, lu à chaque passage ; absent = aucun quota ne part. */
+  /** Le quota que la barre du poste montre, lu à chaque passage ; absent = aucun quota ne part. */
   quota?: () => QuotaDuPoste | undefined
 }): PartageDesFils {
   const maintenant = deps.maintenant ?? Date.now

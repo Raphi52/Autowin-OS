@@ -4,7 +4,7 @@
  * Mes fils partent sur le partage du Board (`board/fils-partages.ts`), ceux des collègues en sont
  * relus. Trois canaux :
  *  - `os:fils-collegues` : pour chaque collègue, son compte, son nom, l'index de ses fils, son quota
- *    de 5 h et l'erreur éventuelle ; plus l'état de l'écriture de MES fils (interrupteur, dernier
+ *    et l'erreur éventuelle ; plus l'état de l'écriture de MES fils (interrupteur, dernier
  *    passage, échec) et mon propre quota ;
  *  - `os:fil-collegue` : un fil entier d'un collègue, `null` s'il est absent ou illisible ;
  *  - `os:fils-partage:partager` : l'interrupteur « Partager mes fils », rangé dans le réglage du
@@ -39,7 +39,7 @@ export function registerFilsPartagesIpc<R extends ResumeDUnFilAPartager>(deps: {
   projetDuFil: (resume: R) => ProjetDuFilPartage | undefined
   /** Résolue quand tous les fils sont chargés : avant, un fil archivé passerait pour retiré. */
   filsCharges: Promise<unknown>
-  /** Mon quota de 5 h, tel que ma barre le montre : déposé dans mon index, rendu à ma liste. */
+  /** Mon quota, tel que ma barre le montre : déposé dans mon index, rendu à ma liste. */
   quota: () => QuotaDuPoste | undefined
 }): PartageDesFils {
   const { dossierDuBoard } = deps

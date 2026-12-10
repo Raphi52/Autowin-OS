@@ -43,7 +43,7 @@ function texteDuQuota(quota: QuotaDuPoste | undefined): string | null {
 }
 
 /**
- * « Moi », puis une ligne par collègue qui partage au moins un fil, avec son quota de 5 h. Sa
+ * « Moi », puis une ligne par collègue qui partage au moins un fil, avec son quota. Sa
  * couleur suit son rang dans le partage, AVANT ce tri : un collègue qui coupe le sien ne fait pas
  * changer de couleur ceux qui suivent.
  */
@@ -274,7 +274,7 @@ export function PanneauDesConversations({
         {/* Les demandes reçues passent avant tout : elles attendent une réponse. */}
         <DemandesRecuesEnTete />
         {/* LES COLLÈGUES, JUSTE AU-DESSUS DE LA RECHERCHE : un menu, « Moi » d'office, puis chaque
-            collègue qui partage un fil, avec la jauge de son quota de 5 h. Un collègue choisi, la
+            collègue qui partage un fil, avec la jauge de son quota. Un collègue choisi, la
             liste montre SES fils et la recherche filtre dedans. Aucun collègue, ou preload sans le
             canal : rien. */}
         {personnes.length > 0 && (

@@ -1,7 +1,7 @@
 /**
  * LE MENU QUI CHOISIT DE QUI LA LISTE DU CHAT MONTRE LES FILS : « Moi » ou un collègue qui partage
  * les siens. Un seul champ, à l'allure de la recherche juste dessous, quelle que soit la taille de
- * l'équipe : la personne choisie, son point de couleur, la jauge de son quota de 5 h et son %. Un
+ * l'équipe : la personne choisie, son point de couleur, la jauge de son quota et son %. Un
  * clic ouvre la liste de toute l'équipe, chacun avec sa jauge, pour voir avant de lui écrire s'il
  * lui reste de quoi faire travailler son agent. Un quota absent ou périmé
  * (`quotaEncoreValable`) ne montre aucune jauge plutôt qu'un chiffre faux.
@@ -84,7 +84,7 @@ export function ChoixDuCollegue({
   aria: string
   /** Le nom du champ, qui dit la personne affichée. */
   ariaBarre: string
-  /** L'heure de la lecture du partage (ms) : un quota plus vieux d'une fenêtre ne s'affiche pas. */
+  /** L'heure de la lecture du partage (ms) : un quota trop vieux ne s'affiche pas. */
   maintenant: number
   testid: string
 }): React.JSX.Element {
