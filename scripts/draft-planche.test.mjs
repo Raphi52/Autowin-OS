@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { etatsParDefaut, pagesParEtat, planche } from './draft-planche.mjs'
+import { etatsParDefaut, lireInstants, pagesParEtat, planche } from './draft-planche.mjs'
 
 // conv-2323 : 6 logos × 5 thèmes sur UNE page dépassaient les 4 000 px du cadre (HAUTEUR_MAX_PAGE,
 // page-interactive.ts) ; la capture s'arrêtait au thème clair, violet et argile n'étaient jamais relus.
@@ -81,5 +81,33 @@ describe('planche — les réglages sont posés à leur valeur de départ', () =
       ['repos']
     )
     expect(html).toContain('.dkp{--ex-accent:#c8963e;--ex-rayon:14px}')
+  })
+})
+
+describe('planche — instants figés pour les animations (--instants)', () => {
+  it('valide une liste de millisecondes positives ou nulles et refuse le reste', () => {
+    expect(lireInstants(undefined)).toEqual({ ok: true, instants: [] })
+    expect(lireInstants('0,900,2100')).toEqual({ ok: true, instants: [0, 900, 2100] })
+    expect(lireInstants('-10').ok).toBe(false)
+    expect(lireInstants('abc').ok).toBe(false)
+    expect(lireInstants('').ok).toBe(false)
+  })
+
+  it('crée une page par (état, instant) et suffixe en -Nms quand plusieurs instants sont demandés', () => {
+    expect(pagesParEtat('C:/t/p-planche.html', ['orange'], false, [900, 2100])).toEqual([
+      { etats: ['orange'], instant: 900, fichier: 'C:/t/p-planche-900ms.html' },
+      { etats: ['orange'], instant: 2100, fichier: 'C:/t/p-planche-2100ms.html' }
+    ])
+    expect(pagesParEtat('C:/t/p-planche.html', ['orange', 'sombre'], false, [2100])).toEqual([
+      { etats: ['orange'], instant: 2100, fichier: 'C:/t/p-planche-orange.html' },
+      { etats: ['sombre'], instant: 2100, fichier: 'C:/t/p-planche-sombre.html' }
+    ])
+  })
+
+  it('fige les animations à l instant demandé et l affiche dans les titres de rangée', () => {
+    const html = planche({ propositions: [{ nom: 'Cire', html: '<div class="a">x</div>' }] }, ['orange'], 1150)
+    expect(html).toContain('orange · 1150 ms · <b>1 Cire</b>')
+    expect(html).toContain('document.getAnimations()')
+    expect(html).toContain('t=1150')
   })
 })

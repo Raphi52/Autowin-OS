@@ -8,8 +8,10 @@
  * fil, et c'est elle qui a montré que l'onglet ouvert d'une maquette gardait la couleur de la barre
  * (une règle CSS plus spécifique effaçait son fond) — défaut invisible dans le carrousel du tour 1.
  *
- * Usage : node scripts/draft-planche.mjs <propositions.json> [--etats repos,clair,violet] [--une-page]
+ * Usage : node scripts/draft-planche.mjs <propositions.json> [--etats repos,clair,violet] [--instants 900,2100] [--une-page]
  *           [--largeur 760] [--out <planche.html>] [--sans-apercu]
+ *   - `--instants` : liste de millisecondes (ex. `900,2100`) pour figer les animations CSS à ces instants précis
+ *     (`document.getAnimations()`), une page par (état, instant) — pour relire impact et état final d'un /draft animé ;
  *   - UNE PAGE PAR ÉTAT dès qu'il y en a plusieurs (`<planche>-<état>.html`, une capture chacune, listées
  *     dans `pages`) : 6 maquettes × 5 thèmes sur une page dépassaient le cadre de 4 000 px et la capture
  *     perdait les derniers thèmes (conv-2323). `--une-page` remet tout sur une page ;
@@ -32,8 +34,27 @@ import { fileURLToPath } from 'node:url'
 
 const echapper = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-/** La page de relecture : une rangée par (état, proposition), libellée. */
-export function planche(spec, etats) {
+/** Valide l'option `--instants` (millisecondes ≥ 0 séparées par des virgules). */
+export function lireInstants(brut) {
+  if (brut === undefined) return { ok: true, instants: [] }
+  const morceaux = String(brut)
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0)
+  if (!morceaux.length)
+    return { ok: false, raison: '« --instants » : liste de millisecondes ≥ 0 attendue, ex. 900,2100' }
+  const instants = []
+  for (const m of morceaux) {
+    const n = Number(m)
+    if (!Number.isFinite(n) || n < 0)
+      return { ok: false, raison: `« --instants » : valeur « ${m} » invalide (millisecondes ≥ 0 attendues)` }
+    instants.push(n)
+  }
+  return { ok: true, instants }
+}
+
+/** La page de relecture : une rangée par (état, proposition), libellée. `instantMs` fige les animations CSS. */
+export function planche(spec, etats, instantMs) {
   const vars = (spec.reglages ?? [])
     // Un réglage de couleur ne porte que `couleur`, sans `valeur` (draft-reglages.mjs).
     .filter((r) => r.variable && (r.couleur !== undefined || r.valeur !== undefined))
@@ -42,6 +63,7 @@ export function planche(spec, etats) {
   let html = `<style>body{margin:0;padding:10px;box-sizing:border-box;color:#aaa;font:12px system-ui,sans-serif}
 .dkp-l{margin:14px 0 4px}.dkp-l b{color:#eee}.dkp{${vars}}${spec.css ?? ''}</style>`
   const declare = (p, etat) => Array.isArray(p.etats) && p.etats.includes(etat)
+  const marqueInstant = instantMs === undefined ? '' : ` · ${instantMs} ms`
   for (const etat of etats)
     spec.propositions.forEach((p, i) => {
       const repos = etat === 'repos' || etat === p.etatRepos
@@ -50,18 +72,33 @@ export function planche(spec, etats) {
       // (`--etats sombre`) reste posé sur toutes.
       if (!repos && !declare(p, etat) && spec.propositions.some((q) => declare(q, etat))) return
       const classe = repos ? '' : `dk-etat-${etat}`
-      html += `<div class="dkp-l">${echapper(etat)} · <b>${i + 1} ${echapper(p.nom)}</b></div>`
+      html += `<div class="dkp-l">${echapper(etat)}${marqueInstant} · <b>${i + 1} ${echapper(p.nom)}</b></div>`
       html += `<div class="dkp ${classe}"><style>${p.css ?? ''}</style>${p.html}</div>`
     })
+  if (instantMs !== undefined) {
+    html += `<script>(function(){var t=${instantMs};function f(){for(var a of document.getAnimations()){a.pause();a.currentTime=t}}f();requestAnimationFrame(function(){f();requestAnimationFrame(f)})})();</script>`
+  }
   return html
 }
 
 /** Les pages à écrire : UNE PAR ÉTAT, suffixée de son nom, dès qu'il y en a plusieurs (conv-2323 : 6 logos
  *  × 5 thèmes sur une seule page dépassaient les 4 000 px du cadre — HAUTEUR_MAX_PAGE, page-interactive.ts —
- *  et la capture s'arrêtait au 3ᵉ thème, sans que rien ne le dise). `unePage` remet tout sur une page. */
-export function pagesParEtat(sortie, etats, unePage = false) {
-  if (unePage || etats.length < 2) return [{ etats, fichier: sortie }]
-  return etats.map((etat) => ({ etats: [etat], fichier: sortie.replace(/(\.html)?$/i, `-${etat}.html`) }))
+ *  et la capture s'arrêtait au 3ᵉ thème, sans que rien ne le dise). `unePage` remet tout sur une page.
+ *  Avec `instants`, une page par (état, instant), suffixée `-<t>ms` dès qu'il y a plusieurs instants. */
+export function pagesParEtat(sortie, etats, unePage = false, instants = []) {
+  const base =
+    unePage || etats.length < 2
+      ? [{ etats, fichier: sortie }]
+      : etats.map((etat) => ({ etats: [etat], fichier: sortie.replace(/(\.html)?$/i, `-${etat}.html`) }))
+  if (!instants.length) return base
+  return base.flatMap((page) =>
+    instants.map((instant) => ({
+      etats: page.etats,
+      instant,
+      fichier:
+        instants.length > 1 ? page.fichier.replace(/(\.html)?$/i, `-${instant}ms.html`) : page.fichier
+    }))
+  )
 }
 
 /** Les états relus sans `--etats` : le repos de la 1ʳᵉ proposition, puis ceux de TOUTES les propositions
@@ -80,7 +117,7 @@ function principal(args) {
     return i >= 0 ? args[i + 1] : undefined
   }
   if (!fichier) {
-    console.log('usage : node scripts/draft-planche.mjs <propositions.json> [--etats a,b] [--une-page] [--largeur 760] [--out x.html] [--sans-apercu]')
+    console.log('usage : node scripts/draft-planche.mjs <propositions.json> [--etats a,b] [--instants 900,2100] [--une-page] [--largeur 760] [--out x.html] [--sans-apercu]')
     return 2
   }
   let spec
@@ -95,12 +132,25 @@ function principal(args) {
     return 2
   }
   const etats = option('--etats')?.split(',').filter(Boolean) ?? etatsParDefaut(spec)
+  const instantsLu = lireInstants(option('--instants'))
+  if (!instantsLu.ok) {
+    console.log(instantsLu.raison)
+    return 2
+  }
   const sortie = resolve(option('--out') ?? fichier.replace(/\.json$/i, '') + '-planche.html')
-  const pages = pagesParEtat(sortie, etats, args.includes('--une-page')).map((page) => {
-    writeFileSync(page.fichier, planche(spec, page.etats))
-    return { etats: page.etats, planche: page.fichier }
+  const pages = pagesParEtat(sortie, etats, args.includes('--une-page'), instantsLu.instants).map((page) => {
+    writeFileSync(page.fichier, planche(spec, page.etats, page.instant))
+    return page.instant === undefined
+      ? { etats: page.etats, planche: page.fichier }
+      : { etats: page.etats, instant: page.instant, planche: page.fichier }
   })
-  const rendu = { ok: true, etats, propositions: spec.propositions.length, pages }
+  const rendu = {
+    ok: true,
+    etats,
+    ...(instantsLu.instants.length ? { instants: instantsLu.instants } : {}),
+    propositions: spec.propositions.length,
+    pages
+  }
   if (!args.includes('--sans-apercu')) {
     const largeur = option('--largeur') ?? '760'
     const apercu = join(dirname(fileURLToPath(import.meta.url)), 'html-interactif-apercu.mjs')
