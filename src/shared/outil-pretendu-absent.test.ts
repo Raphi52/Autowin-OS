@@ -81,6 +81,15 @@ describe('outilsFaussementAbsents — la précision avant la couverture', () => 
     )
   })
 
+  it('NE déclenche PAS sur un nom pris dans un chemin ou un gabarit', () => {
+    // Phrase réelle : une suite proposée par l'agent, où `<run>` est l'identifiant d'une exécution.
+    const texte =
+      'la piste doit pointer vers refs/autowin/rescue/<run> quand la branche autowin/recovery/<run> n’existe pas'
+    expect(outilsFaussementAbsents(texte, [...CATALOGUE, 'run'])).toEqual([])
+    expect(outilsFaussementAbsents("scripts/verify n'existe pas", CATALOGUE)).toEqual([])
+    expect(outilsFaussementAbsents("verify/ n'existe pas", CATALOGUE)).toEqual([])
+  })
+
   it('attrape toujours l’outil cité, même après un déterminant (jumeau du cas précédent)', () => {
     const avecRun = [...CATALOGUE, 'run']
     expect(outilsFaussementAbsents("le `run` n'est pas disponible", avecRun)).toEqual(['run'])

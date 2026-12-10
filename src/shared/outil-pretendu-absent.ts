@@ -195,6 +195,9 @@ export function outilsFaussementAbsents(texte: unknown, catalogue: readonly stri
       const avant = plat[position - 1]
       const apres = plat[depuis]
       if ((avant && /[\w-]/u.test(avant)) || (apres && /[\w-]/u.test(apres))) continue
+      // Un nom pris dans un chemin ou un gabarit (`recovery/<run>`, `scripts/verify`) désigne un
+      // segment, pas l'outil : « autowin/recovery/<run> n'existe pas » a déclenché à tort.
+      if ((avant && /[/\\<]/u.test(avant)) || (apres && /[/\\>]/u.test(apres))) continue
       if (!cite[position] && precedeParUnDeterminant(plat, position)) continue
       const suite = plat.slice(depuis, depuis + PLAFOND_INTERCALAIRE + 30)
       for (const negation of NEGATIONS) {
