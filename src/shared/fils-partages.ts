@@ -41,6 +41,8 @@ export const LIBELLE_DE_PROJET_MAX = 400
 export const TAILLE_MAX_D_UN_FIL = 2 * 1024 * 1024
 export const TAILLE_MAX_DE_L_INDEX = 1024 * 1024
 export const TAILLE_MAX_D_UNE_DEMANDE = 64 * 1024
+/** La fenêtre du quota partagé : au-delà, une mesure ne dit plus rien de ce qui reste. */
+export const DUREE_DU_QUOTA_MS = 5 * 3_600_000
 
 // ———————————————————————————————————————————————————————————————— les formats
 
@@ -54,6 +56,22 @@ export interface PosteDuPartage {
 export interface ProjetDuFilPartage {
   cle: string
   libelle: string
+}
+
+/**
+ * Le quota de 5 h du compte Claude d'un poste, tel que la barre sous sa saisie le montre : ce qu'il
+ * lui reste. Il part dans son `fils\index.json` : avant d'écrire chez un collègue, on voit s'il lui
+ * reste de quoi faire travailler son agent.
+ */
+export interface QuotaDuPoste {
+  /** Ce qui reste, de 0 à 100. */
+  restant: number
+  /** La fenêtre mesurée, telle que la barre la nomme (« 5 h »). */
+  fenetre: string
+  /** ISO 8601 : quand la fenêtre se recharge, si le fournisseur le dit. */
+  recharge?: string
+  /** ISO 8601 : quand il a été mesuré. */
+  mesureA: string
 }
 
 export interface MessagePartage {
@@ -94,6 +112,8 @@ export interface IndexDesFils {
   poste: PosteDuPartage
   enregistreA: string
   coupe?: true
+  /** Le quota de 5 h du poste ; jamais dans un index coupé. */
+  quota?: QuotaDuPoste
   /** Le plus récent d'abord. */
   fils: FilDeLIndex[]
 }
@@ -149,6 +169,8 @@ export interface FilsDUnCollegue {
   enregistreA?: string
   /** Il a coupé « Partager mes fils ». */
   coupe?: true
+  /** Son quota de 5 h, tel qu'il l'a déposé (à juger par `quotaEncoreValable`). */
+  quota?: QuotaDuPoste
   fils: FilDeLIndex[]
   /** Son index est illisible (format inconnu, trop gros, droits) : `fils` est vide. */
   erreur?: string
@@ -160,6 +182,8 @@ export interface FilsDesCollegues {
   erreur?: string
   /** L'état de l'écriture de MES fils. */
   partage: EtatDuPartageDesFils
+  /** Mon quota de 5 h, le même que celui qui part sur le partage. */
+  quota?: QuotaDuPoste
 }
 
 // ———————————————————————————————————————————————————————————————— la relecture défensive
@@ -229,6 +253,35 @@ function messageLu(v: unknown): MessagePartage | null {
   const d = date(o.date)
   if (!id || !role || !t?.trim() || !d) return null
   return { id, role, texte: t, date: d }
+}
+
+/** Le quota d'un index, ou `undefined` : un quota illisible est écarté seul, l'index reste. */
+export function quotaLisible(v: unknown): QuotaDuPoste | undefined {
+  const o = objet(v)
+  if (!o || typeof o.restant !== 'number' || !Number.isFinite(o.restant)) return undefined
+  const fenetre = ligne(o.fenetre, 20)
+  const mesureA = date(o.mesureA)
+  const recharge = o.recharge === undefined ? undefined : date(o.recharge)
+  if (!fenetre || !mesureA || recharge === null) return undefined
+  return {
+    restant: Math.round(Math.min(100, Math.max(0, o.restant))),
+    fenetre,
+    ...(recharge ? { recharge } : {}),
+    mesureA
+  }
+}
+
+/**
+ * Un quota encore vrai : mesuré il y a moins d'une fenêtre (5 h), et sans recharge passée depuis.
+ * Sinon le chiffre décrit une fenêtre déjà finie (poste éteint, Autowin fermé) et tromperait.
+ */
+export function quotaEncoreValable(
+  q: QuotaDuPoste | undefined,
+  maintenant: number
+): q is QuotaDuPoste {
+  if (!q) return false
+  if (!(maintenant - Date.parse(q.mesureA) < DUREE_DU_QUOTA_MS)) return false
+  return !q.recharge || Date.parse(q.recharge) > maintenant
 }
 
 /** Le contenu d'un fichier JSON du partage, ou `null` (texte non JSON). */
@@ -309,9 +362,14 @@ export function indexLisible(contenu: unknown): IndexDesFils | null {
     format: FORMAT_DES_FILS,
     poste: qui,
     enregistreA,
-    ...(o.coupe === true ? { coupe: true as const, fils: [] } : { fils })
+    ...(o.coupe === true
+      ? { coupe: true as const, fils: [] }
+      : { ...avecQuota(quotaLisible(o.quota)), fils })
   }
 }
+
+const avecQuota = (quota: QuotaDuPoste | undefined): { quota?: QuotaDuPoste } =>
+  quota ? { quota } : {}
 
 function cibleLue(v: unknown): CibleDeLaDemande | null {
   const o = objet(v)

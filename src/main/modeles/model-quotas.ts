@@ -943,6 +943,21 @@ async function codexQuota(home: string, now: number): Promise<ProviderQuota> {
  * le cache de 60 s est indexe sur le temps, pas sur le compte, donc sans cela l'utilisateur voyait
  * encore le quota du compte precedent apres avoir change.
  */
+/**
+ * Le dernier relevé rendu à la barre de quota du compte par défaut : ce que l'utilisateur voit sous
+ * sa saisie. Le partage des fils en tire le quota qu'il dépose sur le partage du Board, sans lancer
+ * de mesure de plus.
+ */
+let releveAffiche: ModelQuotaSnapshot | undefined
+
+export function noterReleveAffiche(releve: ModelQuotaSnapshot): void {
+  releveAffiche = releve
+}
+
+export function dernierReleveAffiche(): ModelQuotaSnapshot | undefined {
+  return releveAffiche
+}
+
 export function invalidateModelQuotaCache(): void {
   cached = undefined
 }
@@ -1091,24 +1106,30 @@ export function parseAgyUsageJson(raw: string): ModelQuotaWindow[] {
   }
   const groups = payload?.command?.data?.groups
   if (!Array.isArray(groups)) return []
-  const geminiGroup = groups.find(
-    (g) => typeof g?.name === 'string' && /gemini/i.test(g.name)
-  )
+  const geminiGroup = groups.find((g) => typeof g?.name === 'string' && /gemini/i.test(g.name))
   const buckets = geminiGroup?.buckets
   if (!Array.isArray(buckets)) return []
 
   const fenetres: ModelQuotaWindow[] = []
   for (const bucket of buckets) {
-    if (typeof bucket?.remaining_fraction !== 'number' || !Number.isFinite(bucket.remaining_fraction)) {
+    if (
+      typeof bucket?.remaining_fraction !== 'number' ||
+      !Number.isFinite(bucket.remaining_fraction)
+    ) {
       continue
     }
     const remainingPercent = Math.min(100, Math.max(0, bucket.remaining_fraction * 100))
     const usedPercent = 100 - remainingPercent
     const is5h = bucket.window === '5h' || bucket.id === 'gemini-5h'
     const isWeekly = bucket.window === 'weekly' || bucket.id === 'gemini-weekly'
-    const id = is5h ? 'five-hour' : isWeekly ? 'seven-day' : String(bucket.id ?? bucket.window ?? 'quota')
+    const id = is5h
+      ? 'five-hour'
+      : isWeekly
+        ? 'seven-day'
+        : String(bucket.id ?? bucket.window ?? 'quota')
     const label = is5h ? '5 h' : isWeekly ? '7 j' : String(bucket.window ?? id)
-    const resetDate = typeof bucket.reset_time === 'string' ? new Date(bucket.reset_time) : undefined
+    const resetDate =
+      typeof bucket.reset_time === 'string' ? new Date(bucket.reset_time) : undefined
     const resetsAt =
       resetDate && Number.isFinite(resetDate.valueOf()) && resetDate.valueOf() > 0
         ? resetDate.toISOString()

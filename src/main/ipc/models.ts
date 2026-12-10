@@ -16,7 +16,12 @@
 import { ipcMain } from 'electron'
 import { assertTrustedRendererSender } from './ipc-senders'
 import { assertRuntimeTopologyAvailable } from '../topologie/runtime-topology'
-import { buildModelQuotaSnapshot, getModelQuotaSnapshot, invalidateModelQuotaCache } from '../modeles/model-quotas'
+import {
+  buildModelQuotaSnapshot,
+  getModelQuotaSnapshot,
+  invalidateModelQuotaCache,
+  noterReleveAffiche
+} from '../modeles/model-quotas'
 import { claimClaudeReset, readClaudeResets } from '../providers/claude-resets'
 import { guardString } from './ipc-guards'
 import type { AgentTopology } from '../topologie/topology'
@@ -110,56 +115,65 @@ export function registerModelsIpc({
       throw new Error('Compte de quota invalide')
     }
     const models = modelCatalog.current()
+    // Sans compte de fil, c'est le relevé de la barre : le partage des fils en tire mon quota.
+    const releve = <T extends Parameters<typeof noterReleveAffiche>[0]>(r: T): T => {
+      if (compteDuFil === undefined) noterReleveAffiche(r)
+      return r
+    }
     if (isolatedTestInstance) {
       const observedAt = new Date().toISOString()
       const fiveHourResetsAt = new Date(Date.now() + 5 * 60 * 60_000).toISOString()
       const sevenDayResetsAt = new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString()
-      return buildModelQuotaSnapshot(models, {
-        claude: {
-          status: 'available',
-          source: 'Fixture isolée Claude',
-          observedAt,
-          windows: [
-            {
-              id: 'five-hour',
-              label: '5 h',
-              usedPercent: 63,
-              remainingPercent: 37,
-              resetsAt: fiveHourResetsAt
-            },
-            {
-              id: 'seven-day',
-              label: '7 j',
-              usedPercent: 18,
-              remainingPercent: 82,
-              resetsAt: sevenDayResetsAt
-            }
-          ]
-        },
-        codex: {
-          status: 'available',
-          source: 'Fixture isolée Codex',
-          observedAt,
-          windows: [
-            {
-              id: 'five-hour',
-              label: '5 h',
-              usedPercent: 42,
-              remainingPercent: 58,
-              resetsAt: fiveHourResetsAt
-            },
-            {
-              id: 'seven-day',
-              label: '7 j',
-              usedPercent: 29,
-              remainingPercent: 71,
-              resetsAt: sevenDayResetsAt
-            }
-          ]
-        }
-      })
+      return releve(
+        buildModelQuotaSnapshot(models, {
+          claude: {
+            status: 'available',
+            source: 'Fixture isolée Claude',
+            observedAt,
+            windows: [
+              {
+                id: 'five-hour',
+                label: '5 h',
+                usedPercent: 63,
+                remainingPercent: 37,
+                resetsAt: fiveHourResetsAt
+              },
+              {
+                id: 'seven-day',
+                label: '7 j',
+                usedPercent: 18,
+                remainingPercent: 82,
+                resetsAt: sevenDayResetsAt
+              }
+            ]
+          },
+          codex: {
+            status: 'available',
+            source: 'Fixture isolée Codex',
+            observedAt,
+            windows: [
+              {
+                id: 'five-hour',
+                label: '5 h',
+                usedPercent: 42,
+                remainingPercent: 58,
+                resetsAt: fiveHourResetsAt
+              },
+              {
+                id: 'seven-day',
+                label: '7 j',
+                usedPercent: 29,
+                remainingPercent: 71,
+                resetsAt: sevenDayResetsAt
+              }
+            ]
+          }
+        })
+      )
     }
     const compteClaude = compteDuFil ? compteClaudeDuReleve(compteDuFil) : undefined
-    return getModelQuotaSnapshot(models, { force, ...(compteClaude ? { compteClaude } : {}) })
+    return releve(
+      await getModelQuotaSnapshot(models, { force, ...(compteClaude ? { compteClaude } : {}) })
+    )
   })
 }

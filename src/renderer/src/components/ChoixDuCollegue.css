@@ -1,0 +1,139 @@
+/*
+ * LE MENU DES PERSONNES, au-dessus de la recherche de la liste du chat (ChoixDuCollegue.tsx) : le
+ * champ prend l'allure de `.conv-search` (ChatView.css) pour former un bloc avec elle ; la liste
+ * ouverte passe par-dessus la recherche et défile quand l'équipe grandit.
+ */
+.choix-collegue {
+  position: relative;
+  /* Les paliers de la barre de quota (quota-gradient.ts), dans les teintes d'état du thème. */
+  --quota-rouge: var(--err);
+  --quota-orange: color-mix(in srgb, var(--err) 50%, var(--warn));
+  --quota-jaune: var(--warn);
+  --quota-vert: var(--ok);
+}
+
+.choix-collegue-barre {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--chat-recherche-fond);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.choix-collegue-barre:hover,
+.choix-collegue.is-ouvert .choix-collegue-barre {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+.choix-collegue-barre:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.choix-collegue-point {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--personne);
+}
+
+.choix-collegue-nom {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.choix-collegue-jauge {
+  flex: none;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+.choix-collegue-jauge.is-courte {
+  width: 30px;
+}
+
+.choix-collegue-jauge.is-longue {
+  width: 44px;
+}
+
+.choix-collegue-jauge > i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+}
+
+.choix-collegue-pc {
+  flex: none;
+  min-width: 30px;
+  font:
+    600 9.5px/1 ui-monospace,
+    Consolas,
+    monospace;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.choix-collegue-chevron {
+  flex: none;
+  color: var(--text-faint);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.choix-collegue-liste {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: min(280px, 50vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  /* Opaque : la liste passe par-dessus la recherche (--bg-1 est translucide en thème sombre). */
+  background: color-mix(in srgb, var(--text) 6%, var(--bg-0));
+  box-shadow: 0 12px 28px color-mix(in srgb, var(--bg-0) 60%, transparent);
+  scrollbar-width: thin;
+}
+
+.choix-collegue-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  color: var(--text);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.choix-collegue-option:hover,
+.choix-collegue-option:focus-visible {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  outline: none;
+}
+
+.choix-collegue-option[aria-selected='true'] {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  font-weight: 600;
+}

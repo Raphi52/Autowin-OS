@@ -177,13 +177,10 @@
   font-size: 11px;
   line-height: 1.4;
 }
-/* La rangée des collègues, au-dessus de la recherche : ses noms passent à la ligne au lieu de
-   déborder du panneau. */
+/* Le menu des collègues, au-dessus de la recherche (ChoixDuCollegue.css) : il garde sa hauteur
+   quand la liste des fils se resserre. */
 .chat-collegues {
   flex: none;
-}
-.chat-collegues .riviere-personnes {
-  display: flex;
 }
 /* Projet et date sous le titre d'un fil de collègue : toujours visibles, quel que soit le cran de
    densité, quand la ligne `.conv-meta` de mes fils se masque en cran serré et normal. */

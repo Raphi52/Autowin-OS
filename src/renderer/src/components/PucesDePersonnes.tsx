@@ -1,13 +1,11 @@
 /**
- * LA RANGÉE DE NOMS AU FEUTRE qui choisit UNE personne, ou « Tous » : celle de la Rivière du Board,
- * reprise telle quelle au-dessus de la recherche du chat pour y choisir un collègue. Chaque nom
- * porte la couleur de sa personne (`couleur-de-personne.ts`) ; quand une personne est choisie, les
- * autres noms sont rayés au crayon (`RiviereDuProjet.noms-crayon.css`). Un nom déjà choisi,
- * recliqué, revient à « Tous ».
+ * LA RANGÉE DE NOMS AU FEUTRE de la Rivière du Board, qui choisit UNE personne, ou « Tous ». Chaque
+ * nom porte la couleur de sa personne (`couleur-de-personne.ts`) ; quand une personne est choisie,
+ * les autres noms sont rayés au crayon (`RiviereDuProjet.noms-crayon.css`). Un nom déjà choisi,
+ * recliqué, revient à « Tous ». Le chat choisit les collègues par un menu (`ChoixDuCollegue.tsx`).
  */
 import type React from 'react'
-// Les puces (`.riviere-puce`) et le feutre des noms vivent dans les feuilles de la Rivière : la vue
-// Équipe les charge par ce composant, même quand le Board n'a jamais été ouvert.
+// Les puces (`.riviere-puce`) et le feutre des noms vivent dans les feuilles de la Rivière.
 import './RiviereDuProjet.css'
 import './RiviereDuProjet.noms-crayon.css'
 

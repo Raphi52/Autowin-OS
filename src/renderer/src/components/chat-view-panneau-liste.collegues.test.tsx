@@ -16,17 +16,23 @@ import {
 import type { Conv } from './chat-view-types'
 
 /**
- * La rangée des collègues au-dessus de la recherche de la liste des fils. Entrées qui doivent faire
+ * Le menu des collègues au-dessus de la recherche de la liste des fils. Entrées qui doivent faire
  * échouer ce fichier :
- *  - une rangée ailleurs que JUSTE au-dessus de `.conv-search`, ou présente sans `filsDesCollegues` ;
- *  - un autre choix que « Moi » au départ, un collègue sans fil partagé dans la rangée ;
+ *  - un menu ailleurs que JUSTE au-dessus de `.conv-search`, ou présent sans `filsDesCollegues` ;
+ *  - un autre choix que « Moi » au départ, un collègue sans fil partagé dans le menu ;
+ *  - une jauge de quota absente pour un quota encore vrai, ou montrée pour un quota périmé ;
+ *  - un menu qui ne s'ouvre pas à la flèche bas, ne se parcourt pas aux flèches ou ne se referme
+ *    pas sur Échap ;
  *  - un collègue choisi dont la liste montre encore MES fils, ou les siens dans le désordre ;
  *  - une recherche qui ne filtre pas ses fils sur le titre et le projet ;
- *  - « Moi » ou un second clic sur son nom qui ne rend pas mes fils ;
+ *  - « Moi » qui ne rend pas mes fils ;
  *  - un clic sur un de ses fils, ou sur « Nouveau fil chez … », qui ne pose pas la sélection lue
  *    par la colonne principale ;
  *  - une relecture qui ne revient pas toutes les 10 s, ou qui continue le chat caché.
  */
+
+/** Une date ISO d'il y a `ms` : les quotas se jugent sur l'heure réelle. */
+const ilYA = (ms: number): string => new Date(Date.now() - ms).toISOString()
 
 const INDEX: FilsDesCollegues = {
   collegues: [
@@ -34,6 +40,7 @@ const INDEX: FilsDesCollegues = {
       compte: 'alice',
       nom: 'Alice Martin',
       enregistreA: '2026-12-10T09:00:00.000Z',
+      quota: { restant: 62, fenetre: '5 h', mesureA: ilYA(60_000) },
       // Rangés dans le désordre : la liste les remet du plus récent au plus ancien.
       fils: [
         {
@@ -63,6 +70,8 @@ const INDEX: FilsDesCollegues = {
       compte: 'bruno',
       nom: 'Bruno',
       enregistreA: '2026-12-08T10:00:00.000Z',
+      // Mesuré il y a 6 h : périmé, aucune jauge.
+      quota: { restant: 90, fenetre: '5 h', mesureA: ilYA(6 * 3_600_000) },
       fils: [
         {
           conversationId: 'conv-20',
@@ -82,7 +91,8 @@ const INDEX: FilsDesCollegues = {
       fils: []
     }
   ],
-  partage: { actif: true, dossier: 'D:\\Partage\\moi\\fils' }
+  partage: { actif: true, dossier: 'D:\\Partage\\moi\\fils' },
+  quota: { restant: 37, fenetre: '5 h', mesureA: ilYA(30_000) }
 }
 
 const MES_FILS = [
@@ -200,6 +210,21 @@ async function taper(champ: HTMLInputElement, texte: string): Promise<void> {
   await attendre()
 }
 
+/** Ouvre le menu des personnes et choisit celle-là, comme à la souris. */
+async function choisir(vue: HTMLElement, compte: string): Promise<void> {
+  if (parId(vue, 'chat-collegues')?.getAttribute('aria-expanded') !== 'true')
+    await cliquer(parId(vue, 'chat-collegues'))
+  await cliquer(parId(vue, `chat-collegue-${compte}`))
+}
+
+/** Une touche sur l'élément qui a le focus. */
+async function touche(cle: string): Promise<void> {
+  act(() => {
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: cle, bubbles: true }))
+  })
+  await attendre()
+}
+
 const filsDuCollegue = (vue: HTMLElement): string[] =>
   [...vue.querySelectorAll('[data-testid^="chat-fil-collegue-"]')].map(
     (l) => l.getAttribute('data-testid') ?? ''
@@ -216,14 +241,14 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('liste des fils du chat : la rangée des collègues', () => {
-  it('sans filsDesCollegues (preload d’avant redémarrage), aucune rangée : mes fils seuls', async () => {
+describe('liste des fils du chat : le menu des collègues', () => {
+  it('sans filsDesCollegues (preload d’avant redémarrage), aucun menu : mes fils seuls', async () => {
     const vue = await monter()
     expect(parId(vue, 'chat-collegues')).toBeNull()
     expect(parId(vue, 'mon-fil-conv-1')).not.toBeNull()
   })
 
-  it('aucun collègue qui partage un fil : aucune rangée', async () => {
+  it('aucun collègue qui partage un fil : aucun menu', async () => {
     poserApi({
       filsDesCollegues: vi.fn(async () => ({ ...INDEX, collegues: [INDEX.collegues[2]] }))
     })
@@ -231,24 +256,32 @@ describe('liste des fils du chat : la rangée des collègues', () => {
     expect(parId(vue, 'chat-collegues')).toBeNull()
   })
 
-  it('JUSTE au-dessus de la recherche : « Moi » choisi, puis un nom par collègue qui partage un fil', async () => {
+  it('JUSTE au-dessus de la recherche : un champ fermé sur « Moi », qui liste l’équipe', async () => {
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
     const vue = await monter()
-    const rangee = parId(vue, 'chat-collegues')
-    expect(rangee?.className).toContain('riviere-personnes')
+    const barre = parId(vue, 'chat-collegues')
+    expect(barre?.getAttribute('aria-haspopup')).toBe('listbox')
+    expect(barre?.getAttribute('aria-expanded')).toBe('false')
     const recherche = vue.querySelector('.conv-search')
-    expect(rangee?.closest('.chat-collegues')?.nextElementSibling).toBe(recherche)
-    const moi = parId(vue, 'chat-collegue-moi')
-    expect(moi?.textContent).toBe('Moi')
-    expect(moi?.getAttribute('aria-pressed')).toBe('true')
-    expect(parId(vue, 'chat-collegue-alice')?.textContent).toBe('Alice Martin')
-    expect(parId(vue, 'chat-collegue-bruno')?.textContent).toBe('Bruno')
-    // Partage coupé : pas de nom à choisir.
-    expect(parId(vue, 'chat-collegue-carole')).toBeNull()
-    // La couleur de la personne, celle de sa punaise sur le Board.
-    expect(parId(vue, 'chat-collegue-alice')?.style.getPropertyValue('--riviere-personne')).toBe(
-      '#e9bd4e'
+    expect(barre?.closest('.chat-collegues')?.nextElementSibling).toBe(recherche)
+    expect(barre?.querySelector('.choix-collegue-nom')?.textContent).toBe('Moi')
+    // Fermé : aucune ligne de l'équipe à l'écran.
+    expect(parId(vue, 'chat-collegue-alice')).toBeNull()
+
+    await cliquer(barre)
+    expect(barre?.getAttribute('aria-expanded')).toBe('true')
+    const options = [...vue.querySelectorAll('[role="option"]')].map((o) =>
+      o.getAttribute('data-testid')
     )
+    // Moi en tête, puis les collègues qui partagent un fil ; partage coupé : pas de ligne.
+    expect(options).toEqual(['chat-collegue-moi', 'chat-collegue-alice', 'chat-collegue-bruno'])
+    expect(parId(vue, 'chat-collegue-moi')?.getAttribute('aria-selected')).toBe('true')
+    expect(parId(vue, 'chat-collegue-alice')?.textContent).toContain('Alice Martin')
+    // La couleur de la personne, celle de sa punaise sur le Board.
+    const point = parId(vue, 'chat-collegue-alice')?.querySelector<HTMLElement>(
+      '.choix-collegue-point'
+    )
+    expect(point?.style.getPropertyValue('--personne')).toBe('#e9bd4e')
     expect(parId(vue, 'chat-collegue-alice')?.title).toContain('3 fils partagés')
     // « Moi » d'office : mes fils, et le bouton reste le mien.
     expect(parId(vue, 'mon-fil-conv-1')).not.toBeNull()
@@ -256,12 +289,59 @@ describe('liste des fils du chat : la rangée des collègues', () => {
     expect(vue.querySelector('.conv-new-title')?.textContent).toBe('Nouveau fil')
   })
 
+  it('la jauge du quota de 5 h : la mienne au repos, celle de chacun dans la liste, jamais une périmée', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
+    const vue = await monter()
+    const barre = parId(vue, 'chat-collegues')
+    expect(barre?.querySelector('.choix-collegue-pc')?.textContent).toBe('37 %')
+    expect(barre?.querySelector<HTMLElement>('.choix-collegue-jauge > i')?.style.width).toBe('37%')
+    await cliquer(barre)
+    expect(
+      parId(vue, 'chat-collegue-alice')?.querySelector('.choix-collegue-pc')?.textContent
+    ).toBe('62 %')
+    expect(parId(vue, 'chat-collegue-alice')?.title).toContain('quota 5 h : 62 % restant')
+    // Bruno a été mesuré il y a 6 h : sa fenêtre est finie, aucun chiffre plutôt qu'un faux.
+    expect(parId(vue, 'chat-collegue-bruno')?.querySelector('.choix-collegue-jauge')).toBeNull()
+    expect(parId(vue, 'chat-collegue-bruno')?.querySelector('.choix-collegue-pc')).toBeNull()
+    // Choisie, Alice prend la place de « Moi » dans le champ, avec sa jauge.
+    await cliquer(parId(vue, 'chat-collegue-alice'))
+    expect(barre?.querySelector('.choix-collegue-nom')?.textContent).toBe('Alice Martin')
+    expect(barre?.querySelector('.choix-collegue-pc')?.textContent).toBe('62 %')
+    expect(barre?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('au clavier : flèche bas ouvre, les flèches parcourent, Entrée choisit, Échap referme', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
+    const vue = await monter()
+    const barre = parId(vue, 'chat-collegues') as HTMLButtonElement
+    act(() => barre.focus())
+    await touche('ArrowDown')
+    expect(barre.getAttribute('aria-expanded')).toBe('true')
+    // La personne affichée prend le focus à l'ouverture.
+    expect(document.activeElement).toBe(parId(vue, 'chat-collegue-moi'))
+    await touche('ArrowDown')
+    expect(document.activeElement).toBe(parId(vue, 'chat-collegue-alice'))
+    await touche('Escape')
+    expect(barre.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(barre)
+    expect(etatLu(vue).compte).toBeNull()
+
+    await touche('ArrowDown')
+    await touche('End')
+    expect(document.activeElement).toBe(parId(vue, 'chat-collegue-bruno'))
+    await touche('Enter')
+    expect(etatLu(vue).compte).toBe('bruno')
+    expect(barre.getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('un collègue choisi : SES fils, du plus récent au plus ancien, avec projet et date', async () => {
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
     const vue = await monter()
-    await cliquer(parId(vue, 'chat-collegue-alice'))
-    expect(parId(vue, 'chat-collegue-alice')?.getAttribute('aria-pressed')).toBe('true')
-    expect(parId(vue, 'chat-collegue-moi')?.getAttribute('aria-pressed')).toBe('false')
+    await choisir(vue, 'alice')
+    await cliquer(parId(vue, 'chat-collegues'))
+    expect(parId(vue, 'chat-collegue-alice')?.getAttribute('aria-selected')).toBe('true')
+    expect(parId(vue, 'chat-collegue-moi')?.getAttribute('aria-selected')).toBe('false')
+    await cliquer(parId(vue, 'chat-collegues'))
     expect(parId(vue, 'mon-fil-conv-1')).toBeNull()
     expect(filsDuCollegue(vue)).toEqual([
       'chat-fil-collegue-conv-10',
@@ -281,20 +361,20 @@ describe('liste des fils du chat : la rangée des collègues', () => {
     const vue = await monter()
     const bouton = (): string => vue.querySelector('.conv-new-row')?.className ?? ''
     expect(bouton()).not.toContain('chez-collegue')
-    await cliquer(parId(vue, 'chat-collegue-alice'))
+    await choisir(vue, 'alice')
     expect(bouton()).toContain('chez-collegue')
     // happy-dom ne met rien en page : la règle qui lève la coupure se lit dans la feuille.
     const feuille = readFileSync(join(__dirname, 'ChatView.css'), 'utf8')
     const regle = /\.conv-new-row\.chez-collegue \.conv-new-title \{([^}]*)\}/.exec(feuille)?.[1]
     expect(regle).toContain('white-space: normal')
-    await cliquer(parId(vue, 'chat-collegue-moi'))
+    await choisir(vue, 'moi')
     expect(bouton()).not.toContain('chez-collegue')
   })
 
   it('la recherche filtre SES fils sur le titre et sur le projet', async () => {
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
     const vue = await monter()
-    await cliquer(parId(vue, 'chat-collegue-alice'))
+    await choisir(vue, 'alice')
     const champ = vue.querySelector('.conv-search input') as HTMLInputElement
     // Par le projet, sans les accents ni la casse.
     await taper(champ, 'FACTURES')
@@ -307,26 +387,25 @@ describe('liste des fils du chat : la rangée des collègues', () => {
     expect(vue.querySelector('.conv-search-empty')).not.toBeNull()
   })
 
-  it('« Moi », ou un second clic sur son nom, rend mes fils', async () => {
+  it('« Moi » rend mes fils ; rechoisir le même collègue le garde', async () => {
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
     const vue = await monter()
-    await cliquer(parId(vue, 'chat-collegue-bruno'))
+    await choisir(vue, 'bruno')
     expect(filsDuCollegue(vue)).toEqual(['chat-fil-collegue-conv-20'])
-    await cliquer(parId(vue, 'chat-collegue-moi'))
+    await choisir(vue, 'moi')
     expect(filsDuCollegue(vue)).toEqual([])
     expect(parId(vue, 'mon-fil-conv-2')).not.toBeNull()
     expect(etatLu(vue).compte).toBeNull()
-    await cliquer(parId(vue, 'chat-collegue-bruno'))
-    await cliquer(parId(vue, 'chat-collegue-bruno'))
-    expect(filsDuCollegue(vue)).toEqual([])
-    expect(parId(vue, 'mon-fil-conv-1')).not.toBeNull()
-    expect(vue.querySelector('.conv-new-title')?.textContent).toBe('Nouveau fil')
+    await choisir(vue, 'bruno')
+    await choisir(vue, 'bruno')
+    expect(filsDuCollegue(vue)).toEqual(['chat-fil-collegue-conv-20'])
+    expect(vue.querySelector('.conv-new-title')?.textContent).toBe('Nouveau fil chez Bruno')
   })
 
   it('un de ses fils cliqué devient la sélection collègue et sa ligne passe active ; « Moi » la lève', async () => {
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
     const vue = await monter()
-    await cliquer(parId(vue, 'chat-collegue-alice'))
+    await choisir(vue, 'alice')
     await cliquer(parId(vue, 'chat-fil-collegue-conv-11')?.querySelector('button') ?? null)
     expect(etatLu(vue).selection).toEqual({
       compte: 'alice',
@@ -335,7 +414,7 @@ describe('liste des fils du chat : la rangée des collègues', () => {
     })
     expect(parId(vue, 'chat-fil-collegue-conv-11')?.className).toContain('active')
     expect(parId(vue, 'chat-fil-collegue-conv-10')?.className).not.toContain('active')
-    await cliquer(parId(vue, 'chat-collegue-moi'))
+    await choisir(vue, 'moi')
     expect(etatLu(vue).selection).toBeNull()
   })
 
@@ -343,13 +422,13 @@ describe('liste des fils du chat : la rangée des collègues', () => {
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
     const newConv = vi.fn()
     const vue = await monter(newConv)
-    await cliquer(parId(vue, 'chat-collegue-alice'))
+    await choisir(vue, 'alice')
     await cliquer(vue.querySelector('.conv-new-row'))
     expect(newConv).not.toHaveBeenCalled()
     expect(etatLu(vue).selection).toEqual({ compte: 'alice', conversationId: null, nouveau: true })
     expect(vue.querySelector('.conv-new-row')?.className).toContain('active')
     // Sous « Moi », le bouton reste le mien.
-    await cliquer(parId(vue, 'chat-collegue-moi'))
+    await choisir(vue, 'moi')
     await cliquer(vue.querySelector('.conv-new-row'))
     expect(newConv).toHaveBeenCalledTimes(1)
   })
@@ -439,14 +518,14 @@ describe('liste des fils du chat : les demandes reçues en tête', () => {
     return ouverts
   }
 
-  it('aucune demande : rien au-dessus de la rangée des collègues', async () => {
+  it('aucune demande : rien au-dessus du menu des collègues', async () => {
     poserDemandes([])
     const vue = await monter()
     expect(parId(vue, 'chat-collegues')).not.toBeNull()
     expect(parId(vue, 'equipe-demandes')).toBeNull()
   })
 
-  it('une demande : en tête, au-dessus de la rangée des collègues et de la recherche', async () => {
+  it('une demande : en tête, au-dessus du menu des collègues et de la recherche', async () => {
     poserDemandes([DEMANDE])
     const vue = await monter()
     const section = parId(vue, 'equipe-demandes')

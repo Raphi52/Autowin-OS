@@ -23,19 +23,32 @@ import {
 import { couleurDePersonne } from './couleur-de-personne'
 import { DemandesRecues } from './EquipeDemandes'
 import { dateCourte, useDemandesRecues } from './equipe-demandes'
-import { PucesDePersonnes, type PersonneEnPuce } from './PucesDePersonnes'
+import { ChoixDuCollegue, type PersonneAChoisir } from './ChoixDuCollegue'
 import { useTextesEquipe } from '../textes-ecrans/equipe'
 import type { Conv } from './chat-view-types'
 import type { CoupureParLimiteDeModele, SituationDeReprise } from '../../../shared/reprise-quota'
-import type { FilsDesCollegues } from '../../../shared/fils-partages'
+import type { FilsDesCollegues, QuotaDuPoste } from '../../../shared/fils-partages'
 import './chat-demandes-recues.css'
 
+/** « quota 5 h : 62 % restant, recharge à 15:40 », ou rien sans quota. */
+function texteDuQuota(quota: QuotaDuPoste | undefined): string | null {
+  if (!quota) return null
+  const valeurs = { fenetre: quota.fenetre, n: quota.restant }
+  if (!quota.recharge) return texteFil('collegues.quota', valeurs)
+  const heure = new Date(quota.recharge).toLocaleTimeString(langueCourante(), {
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+  return texteFil('collegues.quota.recharge', { ...valeurs, heure })
+}
+
 /**
- * Un nom par collègue qui partage au moins un fil. Sa couleur suit son rang dans le partage, AVANT
- * ce tri : un collègue qui coupe le sien ne fait pas changer de couleur ceux qui suivent.
+ * « Moi », puis une ligne par collègue qui partage au moins un fil, avec son quota de 5 h. Sa
+ * couleur suit son rang dans le partage, AVANT ce tri : un collègue qui coupe le sien ne fait pas
+ * changer de couleur ceux qui suivent.
  */
-function personnesDuPartage(donnees: FilsDesCollegues | null): PersonneEnPuce[] {
-  return (donnees?.collegues ?? []).flatMap((c, rang) => {
+function personnesDuPartage(donnees: FilsDesCollegues | null): PersonneAChoisir[] {
+  const collegues = (donnees?.collegues ?? []).flatMap((c, rang): PersonneAChoisir[] => {
     if (c.fils.length === 0) return []
     const plusRecente = c.fils.reduce((a, b) =>
       Date.parse(b.derniereActivite) > Date.parse(a.derniereActivite) ? b : a
@@ -43,16 +56,33 @@ function personnesDuPartage(donnees: FilsDesCollegues | null): PersonneEnPuce[] 
     const nombre = texteFil(c.fils.length === 1 ? 'collegues.fil' : 'collegues.fils', {
       n: c.fils.length
     })
+    const activite = texteFil('collegues.activite', {
+      date: dateCourte(plusRecente.derniereActivite)
+    })
     return [
       {
         cle: c.compte,
         nom: c.nom,
         couleur: couleurDePersonne(rang),
-        titre: `${nombre} · ${texteFil('collegues.activite', { date: dateCourte(plusRecente.derniereActivite) })}`,
+        titre: [nombre, activite, texteDuQuota(c.quota)].filter(Boolean).join(' · '),
+        ...(c.quota ? { quota: c.quota } : {}),
         testid: `chat-collegue-${c.compte}`
       }
     ]
   })
+  if (collegues.length === 0) return []
+  const moi = texteFil('collegues.moi')
+  return [
+    {
+      cle: null,
+      nom: moi,
+      couleur: 'var(--accent)',
+      titre: texteDuQuota(donnees?.quota) ?? moi,
+      ...(donnees?.quota ? { quota: donnees.quota } : {}),
+      testid: 'chat-collegue-moi'
+    },
+    ...collegues
+  ]
 }
 
 /**
@@ -174,7 +204,7 @@ export function PanneauDesConversations({
   // Le partage se relit tant que la liste est à l'écran : la vue du chat cachée la sort de l'écran.
   const refPanneau = useRef<HTMLElement>(null)
   useRelectureDesCollegues(useAfficheALEcran(refPanneau))
-  const { donnees, compte, selection } = useCollegueChoisi()
+  const { donnees, luA, compte, selection } = useCollegueChoisi()
   const personnes = personnesDuPartage(donnees)
   // Le collègue choisi, s'il partage encore un fil ; sinon « Moi ».
   const collegue = donnees?.collegues.find((c) => c.compte === compte && c.fils.length > 0) ?? null
@@ -243,16 +273,19 @@ export function PanneauDesConversations({
             (« expected true to be false »), vert ici. */}
         {/* Les demandes reçues passent avant tout : elles attendent une réponse. */}
         <DemandesRecuesEnTete />
-        {/* LES COLLÈGUES, JUSTE AU-DESSUS DE LA RECHERCHE : « Moi » d'office, puis un nom au feutre
-            par collègue qui partage un fil (la rangée du Board). Un nom choisi, la liste montre SES
-            fils et la recherche filtre dedans. Aucun collègue, ou preload sans le canal : rien. */}
+        {/* LES COLLÈGUES, JUSTE AU-DESSUS DE LA RECHERCHE : un menu, « Moi » d'office, puis chaque
+            collègue qui partage un fil, avec la jauge de son quota de 5 h. Un collègue choisi, la
+            liste montre SES fils et la recherche filtre dedans. Aucun collègue, ou preload sans le
+            canal : rien. */}
         {personnes.length > 0 && (
           <div className="chat-collegues">
-            <PucesDePersonnes
+            <ChoixDuCollegue
               aria={texteFil('collegues.aria')}
-              libelleTous={texteFil('collegues.moi')}
+              ariaBarre={texteFil('collegues.choix', {
+                nom: collegue?.nom ?? texteFil('collegues.moi')
+              })}
               testid="chat-collegues"
-              testidTous="chat-collegue-moi"
+              maintenant={luA ?? 0}
               choisie={collegue?.compte ?? null}
               onChoisir={choisirCollegue}
               personnes={personnes}

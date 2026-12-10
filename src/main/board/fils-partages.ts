@@ -9,7 +9,9 @@
  *  - n'écrit QUE dans le sous-dossier du poste : un fil sorti de la sélection y est retiré, et
  *    « Partager mes fils » coupé laisse un index vide marqué `coupe` ;
  *  - relit les fils des AUTRES sous-dossiers : l'index d'abord, un fil entier à la demande, chaque
- *    champ contrôlé (`filLisible`, `indexLisible`) comme `board-collegues.ts` le fait des Boards.
+ *    champ contrôlé (`filLisible`, `indexLisible`) comme `board-collegues.ts` le fait des Boards ;
+ *  - dépose dans l'index le quota de 5 h du poste (`quotaDuReleve`), pour que les collègues voient
+ *    ce qu'il lui reste avant de lui écrire.
  *
  * Un partage réseau peut être lent ou injoignable (hors VPN) : rien ici ne bloque ni ne lève, un
  * échec est gardé et affichable, et deux passages d'écriture sont espacés d'au moins
@@ -20,6 +22,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { PersistedChatPart } from '../../shared/chat-turn'
+import type { ModelQuotaSnapshot } from '../../shared/model-quotas'
 import {
   DOSSIER_DES_FILS,
   FICHIER_INDEX_DES_FILS,
@@ -44,7 +47,8 @@ import {
   type IndexDesFils,
   type MessagePartage,
   type PosteDuPartage,
-  type ProjetDuFilPartage
+  type ProjetDuFilPartage,
+  type QuotaDuPoste
 } from '../../shared/fils-partages'
 import { nomDuCollegue } from './board-collegues'
 import { estUnDossier } from '../fichiers/dossiers'
@@ -94,6 +98,37 @@ export interface ReglageDesFils {
 }
 
 const iso = (ms: number): string => new Date(ms).toISOString()
+const HEURE_MS = 3_600_000
+
+/**
+ * Le quota que la barre sous la saisie montre pour Claude, tel qu'il part sur le partage : la
+ * fenêtre de 5 h, et elle seule. Sans elle (non mesurée, sans plafond connu), rien ne part : un
+ * repli sur une autre fenêtre, comme la barre en fait, donnerait chez les collègues un chiffre
+ * qui ne serait pas celui de « 5 h ».
+ */
+export function quotaDuReleve(releve: ModelQuotaSnapshot | undefined): QuotaDuPoste | undefined {
+  if (!releve) return undefined
+  const mesures = releve.models
+    .filter((m) => m.provider === 'claude' && m.status !== 'unavailable')
+    .flatMap((m) =>
+      m.windows
+        .filter(
+          (w) =>
+            w.id === 'five-hour' && w.limitKnown !== false && Number.isFinite(w.remainingPercent)
+        )
+        .map((w) => ({ w, mesureA: m.observedAt ?? releve.observedAt }))
+    )
+  if (mesures.length === 0) return undefined
+  const { w, mesureA } = mesures.reduce((bas, m) =>
+    m.w.remainingPercent < bas.w.remainingPercent ? m : bas
+  )
+  return {
+    restant: Math.round(Math.min(100, Math.max(0, w.remainingPercent))),
+    fenetre: w.label || '5 h',
+    ...(w.resetsAt ? { recharge: w.resetsAt } : {}),
+    mesureA
+  }
+}
 
 /**
  * Le texte d'un message tel qu'il part : pour une réponse, ses seules parts de texte (les sorties
@@ -239,6 +274,8 @@ export function creerPartageDesFils<R extends ResumeDUnFilAPartager>(deps: {
   planifier?: (fn: () => void, ms: number) => { annuler: () => void }
   /** L'écriture atomique ; remplacée par les tests pour simuler un partage en panne. */
   ecrire?: (fichier: string, contenu: string) => Promise<void>
+  /** Le quota de 5 h du poste, lu à chaque passage ; absent = aucun quota ne part. */
+  quota?: () => QuotaDuPoste | undefined
 }): PartageDesFils {
   const maintenant = deps.maintenant ?? Date.now
   const delaiMs = deps.delaiMs ?? DELAI_ENTRE_PASSAGES_MS
@@ -269,6 +306,13 @@ export function creerPartageDesFils<R extends ResumeDUnFilAPartager>(deps: {
       return deps.reglage()
     } catch {
       return null
+    }
+  }
+  const lireQuota = (): QuotaDuPoste | undefined => {
+    try {
+      return deps.quota?.()
+    } catch {
+      return undefined
     }
   }
   const dossierDesFils = (r: ReglageDesFils | null): string | null =>
@@ -354,13 +398,27 @@ export function creerPartageDesFils<R extends ResumeDUnFilAPartager>(deps: {
         gardes.add(resume.id)
       }
       // L'index après les fils : il ne nomme jamais un fichier pas encore écrit.
+      const quota = r.partager ? lireQuota() : undefined
       const index: Omit<IndexDesFils, 'enregistreA'> = {
         format: FORMAT_DES_FILS,
         poste,
         ...(r.partager ? {} : { coupe: true as const }),
+        ...(quota ? { quota } : {}),
         fils: lignes
       }
-      const empreinteIndex = empreinteDe(JSON.stringify(index))
+      // Chaque relevé date à nouveau le quota : l'heure de sa mesure n'entre dans l'empreinte qu'à
+      // l'heure près. Un même chiffre ne réécrit l'index (jusqu'à 200 lignes, sur la GED) qu'une
+      // fois l'heure, assez pour rester valable 5 h chez les collègues ; un chiffre changé part aussitôt.
+      const empreinteIndex = empreinteDe(
+        JSON.stringify(
+          quota
+            ? {
+                ...index,
+                quota: { ...quota, mesureA: Math.floor(Date.parse(quota.mesureA) / HEURE_MS) }
+              }
+            : index
+        )
+      )
       if (connu?.index !== empreinteIndex) {
         const complet: IndexDesFils = { ...index, enregistreA: iso(maintenant()) }
         await ecrireFichier(
@@ -518,6 +576,7 @@ export function creerLecteurDesFilsCollegues(deps: {
           nom: nomDuCollegue(compte, index.poste.nom),
           enregistreA: index.enregistreA,
           ...(index.coupe ? { coupe: true as const } : {}),
+          ...(index.quota ? { quota: index.quota } : {}),
           fils: index.fils
         })
       } catch (e) {

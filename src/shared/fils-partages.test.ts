@@ -11,7 +11,9 @@ import {
   filLisible,
   identifiantLisible,
   indexLisible,
-  reponseLisible
+  quotaEncoreValable,
+  reponseLisible,
+  type QuotaDuPoste
 } from './fils-partages'
 
 const DATE = '2026-12-10T09:00:00.000Z'
@@ -180,6 +182,70 @@ describe('indexLisible', () => {
     expect(indexLisible(index([], { format: 'autowin-board/1' }))).toBeNull()
     expect(indexLisible(index([], { poste: { compte: 'a/b' } }))).toBeNull()
     expect(indexLisible(index([], { enregistreA: 'hier' }))).toBeNull()
+  })
+
+  const quota = {
+    restant: 62.4,
+    fenetre: '5 h',
+    recharge: '2026-12-10T15:40:00.000Z',
+    mesureA: DATE
+  }
+
+  it('relit le quota de 5 h du poste, arrondi et borné à 0-100', () => {
+    expect(indexLisible(index([ligne('conv-1')], { quota }))?.quota).toEqual({
+      restant: 62,
+      fenetre: '5 h',
+      recharge: '2026-12-10T15:40:00.000Z',
+      mesureA: DATE
+    })
+    expect(indexLisible(index([], { quota: { ...quota, restant: 140 } }))?.quota?.restant).toBe(100)
+    const { recharge: _sansRecharge, ...sansRecharge } = quota
+    expect(indexLisible(index([], { quota: sansRecharge }))?.quota).toEqual({
+      restant: 62,
+      fenetre: '5 h',
+      mesureA: DATE
+    })
+  })
+
+  it('un quota illisible est écarté seul : l’index et ses fils restent', () => {
+    for (const faux of [
+      { ...quota, restant: '62' },
+      { ...quota, restant: Number.NaN },
+      { ...quota, mesureA: 'hier' },
+      { ...quota, recharge: 'demain' },
+      { ...quota, fenetre: '' },
+      'plein'
+    ]) {
+      const lu = indexLisible(index([ligne('conv-1')], { quota: faux }))
+      expect(lu?.quota).toBeUndefined()
+      expect(lu?.fils).toHaveLength(1)
+    }
+  })
+
+  it('un index coupé ne rend pas de quota', () => {
+    expect(indexLisible(index([], { coupe: true, quota }))?.quota).toBeUndefined()
+  })
+})
+
+describe('quotaEncoreValable', () => {
+  const MAINTENANT = Date.parse('2026-12-10T12:00:00.000Z')
+  const mesure = (ilYA: number, recharge?: string): QuotaDuPoste => ({
+    restant: 40,
+    fenetre: '5 h',
+    ...(recharge ? { recharge } : {}),
+    mesureA: new Date(MAINTENANT - ilYA).toISOString()
+  })
+
+  it('valable : mesuré il y a moins de 5 h, avant sa recharge', () => {
+    expect(quotaEncoreValable(mesure(60_000, '2026-12-10T15:40:00.000Z'), MAINTENANT)).toBe(true)
+    expect(quotaEncoreValable(mesure(4 * 3_600_000), MAINTENANT)).toBe(true)
+  })
+
+  it('périmé : absent, mesuré il y a 5 h ou plus, ou dont la recharge est passée', () => {
+    expect(quotaEncoreValable(undefined, MAINTENANT)).toBe(false)
+    expect(quotaEncoreValable(mesure(5 * 3_600_000), MAINTENANT)).toBe(false)
+    // La fenêtre s'est rechargée depuis la mesure : le chiffre décrit une fenêtre finie.
+    expect(quotaEncoreValable(mesure(60_000, '2026-12-10T11:59:00.000Z'), MAINTENANT)).toBe(false)
   })
 })
 

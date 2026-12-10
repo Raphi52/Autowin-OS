@@ -1,6 +1,6 @@
 /**
- * LE COLLÈGUE CHOISI DANS LA LISTE DES FILS DU CHAT : la rangée de noms au-dessus de la recherche
- * (`chat-view-panneau-liste.tsx`) choisit de qui la liste montre les fils, « Moi » ou un collègue qui
+ * LE COLLÈGUE CHOISI DANS LA LISTE DES FILS DU CHAT : le menu au-dessus de la recherche
+ * (`chat-view-panneau-liste.tsx`, `ChoixDuCollegue.tsx`) choisit de qui la liste montre les fils, « Moi » ou un collègue qui
  * partage les siens dans le dossier du Board. Un de ses fils cliqué, ou « Nouveau fil chez <nom> »,
  * devient la SÉLECTION COLLÈGUE, que la colonne principale du chat lit pour l'afficher.
  *
@@ -26,9 +26,11 @@ export type SelectionCollegue =
 export interface EtatDuCollegueChoisi {
   /** La dernière lecture réussie du partage ; `null` = pas encore lu, ou preload sans le canal. */
   donnees: FilsDesCollegues | null
+  /** L'heure de cette lecture (ms) : les quotas lus se jugent à elle, jamais à l'heure du rendu. */
+  luA: number | null
   /** La dernière lecture ratée, effacée par la suivante réussie ; la précédente reste affichée. */
   erreur: string | null
-  /** Le compte choisi dans la rangée ; `null` = « Moi ». */
+  /** Le compte choisi dans le menu ; `null` = « Moi ». */
   compte: string | null
   /** Le fil (ou le fil neuf) du collègue à montrer dans la colonne principale ; `null` = aucun. */
   selection: SelectionCollegue | null
@@ -36,6 +38,7 @@ export interface EtatDuCollegueChoisi {
 
 const ETAT_DE_DEPART: EtatDuCollegueChoisi = {
   donnees: null,
+  luA: null,
   erreur: null,
   compte: null,
   selection: null
@@ -116,7 +119,7 @@ export function useRelectureDesCollegues(affiche: boolean): void {
         const lu = await lire()
         if (!vivant) return
         if (!lu || !Array.isArray(lu.collegues)) throw new Error('réponse illisible')
-        poser({ donnees: lu, erreur: null })
+        poser({ donnees: lu, luA: Date.now(), erreur: null })
       } catch (e) {
         if (vivant) poser({ erreur: messageDErreur(e) })
       } finally {

@@ -17,14 +17,17 @@ import {
   TAILLE_MAX_D_UN_FIL,
   filLisible,
   indexLisible,
-  type ProjetDuFilPartage
+  type ProjetDuFilPartage,
+  type QuotaDuPoste
 } from '../../shared/fils-partages'
+import type { ModelQuotaSnapshot } from '../../shared/model-quotas'
 import { creerDossierDuBoard, FICHIER_DU_REGLAGE } from './board-dossier'
 import {
   creerLecteurDesFilsCollegues,
   creerPartageDesFils,
   filAPartager,
   messagesPartages,
+  quotaDuReleve,
   type MessageDuMagasin,
   type ReglageDesFils,
   type ResumeDUnFilAPartager
@@ -174,6 +177,7 @@ function partageDe(
     maintenant?: () => number
     ecrits?: string[]
     ecrire?: (f: string, c: string) => Promise<void>
+    quota?: () => QuotaDuPoste | undefined
   } = {}
 ): { partage: ReturnType<typeof creerPartageDesFils<FauxFil>>; lus: string[]; r: ReglageDesFils } {
   const { source, lus } = magasin(fils)
@@ -191,6 +195,7 @@ function partageDe(
     maintenant: options.maintenant ?? (() => MAINTENANT),
     delaiMs: 0,
     planifier: () => ({ annuler: () => undefined }),
+    ...(options.quota ? { quota: options.quota } : {}),
     ...(options.ecrire || options.ecrits
       ? {
           ecrire: async (fichier: string, contenu: string) => {
@@ -460,6 +465,66 @@ describe('creerPartageDesFils — mes fils sur le partage', () => {
     expect(enPanne.partage.etat().erreur).toMatch(/accès refusé/)
   })
 
+  it('mon quota de 5 h part dans l’index ; coupé, il ne part pas', async () => {
+    const { partage } = deuxPostes()
+    const quota: QuotaDuPoste = {
+      restant: 37,
+      fenetre: '5 h',
+      recharge: '2026-12-10T15:40:00.000Z',
+      mesureA: new Date(MAINTENANT - 60_000).toISOString()
+    }
+    const { partage: p, r } = partageDe(
+      [fauxFil('conv-1', 'P1')],
+      { dossier: partage },
+      { quota: () => quota }
+    )
+    p.demarrer()
+    await p.attendre()
+    const index = (): ReturnType<typeof indexLisible> =>
+      indexLisible(readFileSync(join(partage, 'moi', 'fils', 'index.json'), 'utf8'))
+    expect(index()?.quota).toEqual(quota)
+
+    r.partager = false
+    p.reglageChange()
+    await p.attendre()
+    expect(index()?.quota).toBeUndefined()
+  })
+
+  it('une nouvelle mesure du même quota ne réécrit l’index qu’à l’heure suivante', async () => {
+    const { partage } = deuxPostes()
+    let quota: QuotaDuPoste = {
+      restant: 37,
+      fenetre: '5 h',
+      mesureA: '2026-12-10T11:10:00.000Z'
+    }
+    const ecrits: string[] = []
+    const { partage: p } = partageDe(
+      [fauxFil('conv-1', 'P1')],
+      { dossier: partage },
+      { quota: () => quota, ecrits }
+    )
+    const passer = async (): Promise<void> => {
+      p.reglageChange()
+      await p.attendre()
+    }
+    p.demarrer()
+    await p.attendre()
+    const index = (): number => ecrits.filter((f) => f === 'moi/fils/index.json').length
+    expect(index()).toBe(1)
+    // Même chiffre, mesuré 40 min plus tard dans la même heure : rien ne part.
+    quota = { ...quota, mesureA: '2026-12-10T11:50:00.000Z' }
+    await passer()
+    expect(index()).toBe(1)
+    // L'heure change : la mesure est rafraîchie, pour rester valable chez les collègues.
+    quota = { ...quota, mesureA: '2026-12-10T12:05:00.000Z' }
+    await passer()
+    expect(index()).toBe(2)
+    // Le chiffre change : il part aussitôt.
+    quota = { ...quota, restant: 30, mesureA: '2026-12-10T12:06:00.000Z' }
+    await passer()
+    expect(index()).toBe(3)
+  })
+
   it('sans dossier du Board, rien n’est écrit et aucune erreur', async () => {
     const { partage: p } = partageDe([fauxFil('conv-1', 'P1')], { dossier: null })
     p.demarrer()
@@ -530,6 +595,24 @@ describe('creerLecteurDesFilsCollegues — les fils des AUTRES postes', () => {
     expect(await lecteur.lireFil(42, {})).toBeNull()
   })
 
+  it('rend le quota d’un collègue, jamais celui d’un index coupé', async () => {
+    const { partage, bob } = deuxPostes()
+    const index = JSON.parse(readFileSync(join(bob, 'fils', 'index.json'), 'utf8'))
+    const quota = { restant: 62, fenetre: '5 h', mesureA: '2026-12-10T11:00:00.000Z' }
+    writeFileSync(join(bob, 'fils', 'index.json'), JSON.stringify({ ...index, quota }))
+    const lecteur = creerLecteurDesFilsCollegues({
+      ou: () => ({ dossier: partage, poste: 'moi' }),
+      delaiMs: 0
+    })
+    expect((await lecteur.lireIndex()).collegues[0]?.quota).toEqual(quota)
+
+    writeFileSync(
+      join(bob, 'fils', 'index.json'),
+      JSON.stringify({ ...index, quota, coupe: true, enregistreA: '2026-12-10T11:30:00.000Z' })
+    )
+    expect((await lecteur.lireIndex()).collegues[0]?.quota).toBeUndefined()
+  })
+
   it('un dossier du Board injoignable rend l’erreur, aucun collègue', async () => {
     const lecteur = creerLecteurDesFilsCollegues({
       ou: () => ({ dossier: join(temp(), 'absent'), poste: 'moi' })
@@ -578,6 +661,70 @@ describe('« Partager mes fils » dans le réglage du Board', () => {
     expect(remis.partagerFils).toBeUndefined()
     expect(
       JSON.parse(readFileSync(join(racine, FICHIER_DU_REGLAGE), 'utf8')).partagerFils
+    ).toBeUndefined()
+  })
+})
+
+describe('quotaDuReleve — le quota que la barre montre, tel qu’il part', () => {
+  const releve = (models: ModelQuotaSnapshot['models']): ModelQuotaSnapshot => ({
+    observedAt: '2026-12-10T11:59:00.000Z',
+    summary: { status: 'healthy' },
+    models
+  })
+  const claude = (
+    extra: Partial<ModelQuotaSnapshot['models'][number]> = {}
+  ): ModelQuotaSnapshot['models'][number] => ({
+    modelId: 'claude-opus',
+    model: 'claude-opus',
+    label: 'Claude Opus',
+    provider: 'claude',
+    shared: true,
+    status: 'available',
+    source: 'API',
+    observedAt: '2026-12-10T11:58:00.000Z',
+    windows: [
+      {
+        id: 'five-hour',
+        label: '5 h',
+        usedPercent: 63.4,
+        remainingPercent: 36.6,
+        resetsAt: '2026-12-10T15:40:00.000Z'
+      },
+      { id: 'seven-day', label: '7 j', usedPercent: 90, remainingPercent: 10 }
+    ],
+    ...extra
+  })
+
+  it('la fenêtre de 5 h de Claude, arrondie, avec sa recharge et l’heure de sa mesure', () => {
+    const codex = { ...claude(), provider: 'codex', modelId: 'gpt' }
+    expect(quotaDuReleve(releve([codex, claude()]))).toEqual({
+      restant: 37,
+      fenetre: '5 h',
+      recharge: '2026-12-10T15:40:00.000Z',
+      mesureA: '2026-12-10T11:58:00.000Z'
+    })
+  })
+
+  it('rien sans relevé, sans Claude mesuré, ou sans plafond connu sur la fenêtre de 5 h', () => {
+    expect(quotaDuReleve(undefined)).toBeUndefined()
+    expect(quotaDuReleve(releve([claude({ status: 'unavailable' })]))).toBeUndefined()
+    expect(
+      quotaDuReleve(
+        releve([
+          claude({
+            windows: [
+              {
+                id: 'five-hour',
+                label: '5 h',
+                usedPercent: 0,
+                remainingPercent: 0,
+                limitKnown: false
+              },
+              { id: 'seven-day', label: '7 j', usedPercent: 90, remainingPercent: 10 }
+            ]
+          })
+        ])
+      )
     ).toBeUndefined()
   })
 })

@@ -7,6 +7,8 @@ import { groupeDe } from '../../renderer/src/components/conversation-groups'
 import { ANIMAL_PAR_DEFAUT } from '../../shared/quartier-presence'
 import { registerQuartierPresenceIpc } from './quartier-presence'
 import { registerFilsPartagesIpc } from './fils-partages'
+import { quotaDuReleve } from '../board/fils-partages'
+import { dernierReleveAffiche } from '../modeles/model-quotas'
 import { registerDemandesEntrePostesIpc } from './demandes-entre-postes'
 import { registerLangueIpc } from './langue'
 import { registerCaptureElementIpc } from './capture-element'
@@ -179,7 +181,8 @@ export function registerConversationsEtBoardIpc(
       const groupe = groupeDe(fil, os.executionWorkspace)
       return { cle: groupe.key, libelle: groupe.label }
     },
-    filsCharges: os.conversations.archivesChargees
+    filsCharges: os.conversations.archivesChargees,
+    quota: () => quotaDuReleve(dernierReleveAffiche())
   })
   // Les demandes entre postes : écrire dans l'Autowin d'un collègue, répondre aux siennes. Ici aussi,
   // pour le même réglage du Board ; une demande acceptée lance un vrai tour dans le fil visé.

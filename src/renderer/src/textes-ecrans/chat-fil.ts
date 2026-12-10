@@ -455,7 +455,7 @@ export const TEXTES_FR = {
   'liste.nouveau.titre': 'Démarrer une nouvelle conversation',
   'liste.nouveau': 'Nouveau fil',
 
-  // chat-view-panneau-liste.tsx — la rangée des collègues au-dessus de la recherche
+  // chat-view-panneau-liste.tsx — le menu des collègues au-dessus de la recherche
   'collegues.aria': 'Voir les fils de',
   'collegues.moi': 'Moi',
   'collegues.fil': '{n} fil partagé',
@@ -465,6 +465,9 @@ export const TEXTES_FR = {
   'collegues.nouveau': 'Nouveau fil chez {nom}',
   'collegues.nouveau.titre':
     'Écrire à {nom} dans un fil neuf : la demande part chez lui et attend son accord',
+  'collegues.choix': 'Fils de {nom} — changer de personne',
+  'collegues.quota': 'quota {fenetre} : {n} % restant',
+  'collegues.quota.recharge': 'quota {fenetre} : {n} % restant, recharge à {heure}',
 
   'selection.annuler': 'Annuler la sélection',
   'liste.desarchiver': 'Désarchiver',
@@ -1073,6 +1076,9 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'collegues.nouveau': 'New thread for {nom}',
   'collegues.nouveau.titre':
     'Write to {nom} in a new thread: the request goes to them and waits for their approval',
+  'collegues.choix': 'Threads of {nom} — switch person',
+  'collegues.quota': '{fenetre} quota: {n}% left',
+  'collegues.quota.recharge': '{fenetre} quota: {n}% left, resets at {heure}',
 
   'selection.annuler': 'Clear selection',
   'liste.desarchiver': 'Unarchive',
