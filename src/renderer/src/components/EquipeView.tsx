@@ -26,12 +26,10 @@ import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   filLisible,
-  type EtatDuPartageDesFils,
   type FilPartage,
   type FilsDesCollegues,
   type FilsDUnCollegue
 } from '../../../shared/fils-partages'
-import { formaterDate } from '../langue'
 import { useTextesEquipe } from '../textes-ecrans/equipe'
 import { couleurDePersonne } from './couleur-de-personne'
 import { DemandesRecues, EcrireChezUnCollegue } from './EquipeDemandes'
@@ -45,6 +43,7 @@ import {
   useMesEnvois,
   type Traduire
 } from './equipe-demandes'
+import { PartageDeMesFils } from './PartageDeMesFils'
 import { PucesDePersonnes } from './PucesDePersonnes'
 import { Spinner } from './Spinner'
 import './EquipeView.css'
@@ -106,61 +105,6 @@ function composantsMarkdown(t: Traduire): Components {
       <span className="equipe-md-image">{t('message.image', { alt: alt ?? '' })}</span>
     )
   }
-}
-
-/** L'interrupteur « Partager mes fils » et l'état de l'écriture de MES fils. */
-function PartageDeMesFils({
-  partage,
-  disponible,
-  enCours,
-  onBasculer,
-  t
-}: {
-  partage: EtatDuPartageDesFils | undefined
-  disponible: boolean
-  enCours: boolean
-  onBasculer: (actif: boolean) => void
-  t: Traduire
-}): React.JSX.Element {
-  const actif = partage?.actif ?? false
-  let etat: string
-  let alerte = false
-  // L'état connu se montre même si l'interrupteur manque : seul le geste attend le redémarrage.
-  if (!partage) etat = disponible ? '' : t('partage.indisponible')
-  // Sans dossier du Board, le bandeau de la vue le dit déjà : pas deux fois le même message.
-  else if (partage.dossier === null) etat = ''
-  else if (!actif) etat = t('partage.coupe')
-  else if (partage.erreur) {
-    etat = t('partage.echec', { erreur: partage.erreur })
-    alerte = true
-  } else if (partage.dernier)
-    etat = t('partage.envoye', {
-      n: partage.dernier.fils,
-      heure: formaterDate(partage.dernier.a, { timeStyle: 'short' })
-    })
-  else etat = t('partage.attente')
-  return (
-    <div className="equipe-partage" data-testid="equipe-partage">
-      <label className="equipe-partage-interrupteur" title={t('partage.aide')}>
-        <input
-          type="checkbox"
-          data-testid="equipe-partager-mes-fils"
-          checked={actif}
-          disabled={!disponible || !partage || enCours}
-          onChange={(e) => onBasculer(e.currentTarget.checked)}
-        />
-        <span>{t('partage.libelle')}</span>
-      </label>
-      {etat && (
-        <span
-          className={`equipe-partage-etat${alerte ? ' is-alerte' : ''}`}
-          data-testid="equipe-partage-etat"
-        >
-          {etat}
-        </span>
-      )}
-    </div>
-  )
 }
 
 export function EquipeView({ active }: { active: boolean }): React.JSX.Element {

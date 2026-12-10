@@ -21,11 +21,15 @@ import {
   useRelectureDesCollegues
 } from './chat-collegue-choisi'
 import { couleurDePersonne } from './couleur-de-personne'
-import { dateCourte } from './equipe-demandes'
+import { DemandesRecues } from './EquipeDemandes'
+import { dateCourte, useDemandesRecues } from './equipe-demandes'
 import { PucesDePersonnes, type PersonneEnPuce } from './PucesDePersonnes'
+import { useTextesEquipe } from '../textes-ecrans/equipe'
 import type { Conv } from './chat-view-types'
 import type { CoupureParLimiteDeModele, SituationDeReprise } from '../../../shared/reprise-quota'
 import type { FilsDesCollegues } from '../../../shared/fils-partages'
+import type { DemandeRecue } from '../../../main/board/demandes-entre-postes'
+import './chat-demandes-recues.css'
 
 /**
  * Un nom par collègue qui partage au moins un fil. Sa couleur suit son rang dans le partage, AVANT
@@ -50,6 +54,35 @@ function personnesDuPartage(donnees: FilsDesCollegues | null): PersonneEnPuce[] 
       }
     ]
   })
+}
+
+/**
+ * Les demandes des collègues en attente de mon accord, en tête de la liste (la section de
+ * `EquipeDemandes.tsx`, telle quelle : rien quand il n'y a rien à traiter). « Dans votre fil
+ * conv-NN » y est un simple paragraphe : son clic se lit ici, sur la ligne de la demande
+ * (`equipe-demande-<id>`), et ouvre ce fil de la liste « Moi ». Le fil vient d'une demande, donc
+ * d'un autre poste : ce n'est qu'un identifiant passé au chat, qui ne l'ouvre que s'il est à moi.
+ */
+function DemandesRecuesEnTete(): React.JSX.Element {
+  const { t } = useTextesEquipe()
+  const recues = useDemandesRecues()
+  const ouvrirLeFilVise = (e: React.MouseEvent<HTMLDivElement>): void => {
+    const cible = (e.target as Element).closest('.equipe-demande-cible')
+    const id = cible?.closest('[data-testid^="equipe-demande-"]')?.getAttribute('data-testid')
+    const demande: DemandeRecue | undefined = recues.etat?.demandes.find(
+      (d) => `equipe-demande-${d.id}` === id
+    )
+    if (!demande || !('conversationId' in demande.cible)) return
+    choisirCollegue(null)
+    window.dispatchEvent(
+      new CustomEvent('autowin:open-conversation', { detail: demande.cible.conversationId })
+    )
+  }
+  return (
+    <div className="chat-demandes-recues" onClick={ouvrirLeFilVise}>
+      <DemandesRecues etat={recues.etat} poser={recues.poser} t={t} />
+    </div>
+  )
 }
 
 // Extrait de ChatView.tsx tel quel, sans changement de comportement.
@@ -219,6 +252,8 @@ export function PanneauDesConversations({
             fix-ok: cause mesuree — le bouton etait le 1er enfant de `.conv-list` (le conteneur
             scroll-y) ; ChatView.tete-panneau.test.tsx rouge sur l'ancien code
             (« expected true to be false »), vert ici. */}
+        {/* Les demandes reçues passent avant tout : elles attendent une réponse. */}
+        <DemandesRecuesEnTete />
         {/* LES COLLÈGUES, JUSTE AU-DESSUS DE LA RECHERCHE : « Moi » d'office, puis un nom au feutre
             par collègue qui partage un fil (la rangée du Board). Un nom choisi, la liste montre SES
             fils et la recherche filtre dedans. Aucun collègue, ou preload sans le canal : rien. */}

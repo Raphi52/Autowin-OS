@@ -47,3 +47,18 @@
 .besoins-rouage-actualiser {
   align-self: flex-start;
 }
+/* « Partager mes fils » : posée au bout de la barre de l'écran Équipe, la case y était poussée à
+   droite ; dans le menu, elle s'aligne à gauche comme le nom au-dessus. */
+.besoins-rouage-partage .equipe-partage {
+  max-width: none;
+  margin-left: 0;
+  align-items: flex-start;
+}
+.besoins-rouage-partage .equipe-partage-etat {
+  text-align: left;
+}
+.besoins-rouage-partage-echec {
+  margin: 4px 0 0;
+  color: var(--warn);
+  font-size: 11px;
+}

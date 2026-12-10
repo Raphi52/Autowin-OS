@@ -2,9 +2,11 @@
 import { act, createElement, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { DemandeRecue } from '../../../main/board/demandes-entre-postes'
 import type { FilsDesCollegues } from '../../../shared/fils-partages'
 import { PanneauDesConversations } from './chat-view-panneau-liste'
 import {
+  choisirCollegue,
   RELECTURE_DES_COLLEGUES_MS,
   reinitialiserCollegueChoisi,
   useCollegueChoisi
@@ -86,7 +88,15 @@ const MES_FILS = [
   { id: 'conv-2', title: 'Mon autre fil', provider: 'claude' }
 ] as Conv[]
 
-type Api = { filsDesCollegues?: () => Promise<FilsDesCollegues> }
+type Api = Pick<
+  NonNullable<Window['api']>,
+  | 'filsDesCollegues'
+  | 'demandesRecues'
+  | 'onDemandesRecues'
+  | 'accepterDemande'
+  | 'refuserDemande'
+  | 'autoriserSansDemander'
+>
 
 let racine: Root | null = null
 let hote: HTMLElement | null = null
@@ -356,5 +366,125 @@ describe('liste des fils du chat : la rangée des collègues', () => {
     expect(lire).toHaveBeenCalledTimes(3)
     await act(async () => vi.advanceTimersByTime(RELECTURE_DES_COLLEGUES_MS))
     expect(lire).toHaveBeenCalledTimes(4)
+  })
+})
+
+/**
+ * Les demandes reçues des collègues, en tête de la liste des fils. Entrées qui doivent faire échouer
+ * ce bloc : une section posée sous la rangée des collègues, présente sans rien à traiter ; Accepter,
+ * Refuser ou « Toujours accepter » qui partent sur une autre demande ; un clic sur « Dans votre fil
+ * conv-NN » qui n'ouvre pas ce fil, ou qui laisse la liste sur le collègue choisi.
+ */
+describe('liste des fils du chat : les demandes reçues en tête', () => {
+  const DEMANDE: DemandeRecue = {
+    compte: 'alice',
+    nom: 'Alice Martin',
+    id: 'd-1',
+    texte: 'Peux-tu relancer les tests ?',
+    cible: { conversationId: 'conv-42' },
+    creeA: '2026-12-10T09:00:00.000Z',
+    recueA: Date.parse('2026-12-10T09:00:05.000Z')
+  }
+  const DEMANDE_PROJET: DemandeRecue = {
+    compte: 'bruno',
+    nom: 'Bruno',
+    id: 'd-2',
+    texte: 'Ouvre un fil sur la facturation.',
+    cible: { nouveauFil: { projet: 'D:\\Factures' } },
+    creeA: '2026-12-10T09:10:00.000Z',
+    recueA: Date.parse('2026-12-10T09:10:05.000Z')
+  }
+
+  /** Le partage des collègues et les demandes reçues, comme le processus principal les rend. */
+  function poserDemandes(demandes: DemandeRecue[], api: Partial<Api> = {}): void {
+    poserApi({
+      filsDesCollegues: vi.fn(async () => INDEX),
+      demandesRecues: vi.fn(async () => ({ demandes, autorises: [] })),
+      onDemandesRecues: vi.fn(() => () => undefined),
+      ...api
+    })
+  }
+
+  const ecouteurs: Array<(e: Event) => void> = []
+  afterEach(() => {
+    for (const e of ecouteurs.splice(0)) window.removeEventListener('autowin:open-conversation', e)
+  })
+
+  /** Les ouvertures de fil demandées au chat, par l'événement que toute l'app emploie. */
+  function ecouterOuvertures(): string[] {
+    const ouverts: string[] = []
+    const ecouter = (e: Event): void => {
+      ouverts.push(String((e as CustomEvent<unknown>).detail))
+    }
+    ecouteurs.push(ecouter)
+    window.addEventListener('autowin:open-conversation', ecouter)
+    return ouverts
+  }
+
+  it('aucune demande : rien au-dessus de la rangée des collègues', async () => {
+    poserDemandes([])
+    const vue = await monter()
+    expect(parId(vue, 'chat-collegues')).not.toBeNull()
+    expect(parId(vue, 'equipe-demandes')).toBeNull()
+  })
+
+  it('une demande : en tête, au-dessus de la rangée des collègues et de la recherche', async () => {
+    poserDemandes([DEMANDE])
+    const vue = await monter()
+    const section = parId(vue, 'equipe-demandes')
+    expect(section).not.toBeNull()
+    const suit = (el: Element | null): boolean =>
+      Boolean(
+        el && section && section.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    expect(suit(vue.querySelector('.chat-collegues'))).toBe(true)
+    expect(suit(vue.querySelector('.conv-search'))).toBe(true)
+    expect(parId(vue, 'equipe-demande-d-1')?.textContent).toContain('Peux-tu relancer les tests ?')
+  })
+
+  it('Accepter, Refuser et « Toujours accepter » partent sur la demande cliquée', async () => {
+    const accepterDemande = vi.fn(async () => ({ ok: true as const, conversationId: 'conv-42' }))
+    const refuserDemande = vi.fn(async () => ({ ok: true as const }))
+    const autoriserSansDemander = vi.fn(async () => ({ ok: true as const, autorises: ['bruno'] }))
+    poserDemandes([DEMANDE, DEMANDE_PROJET], {
+      accepterDemande,
+      refuserDemande,
+      autoriserSansDemander
+    })
+    const vue = await monter()
+
+    act(() => (parId(vue, 'equipe-demande-toujours-d-2') as HTMLInputElement).click())
+    await attendre()
+    expect(autoriserSansDemander).toHaveBeenCalledWith('bruno', true)
+
+    await cliquer(parId(vue, 'equipe-demande-accepter-d-1'))
+    expect(accepterDemande).toHaveBeenCalledWith('alice', 'd-1')
+    expect(parId(vue, 'equipe-demande-d-1')).toBeNull()
+    expect(parId(vue, 'equipe-demandes-retour')?.textContent).toContain('conv-42')
+
+    await cliquer(parId(vue, 'equipe-demande-refuser-d-2'))
+    expect(refuserDemande).toHaveBeenCalledWith('bruno', 'd-2')
+    expect(parId(vue, 'equipe-demande-d-2')).toBeNull()
+  })
+
+  it('un clic sur « Dans votre fil conv-42 » ouvre ce fil, la liste revient à mes fils', async () => {
+    poserDemandes([DEMANDE, DEMANDE_PROJET])
+    const ouverts = ecouterOuvertures()
+    const vue = await monter()
+    act(() => choisirCollegue('alice'))
+    await attendre()
+    expect(etatLu(vue).compte).toBe('alice')
+
+    const cible = parId(vue, 'equipe-demande-d-1')?.querySelector('.equipe-demande-cible')
+    expect(cible?.textContent).toBe('Dans votre fil conv-42')
+    await cliquer(cible ?? null)
+    expect(ouverts).toEqual(['conv-42'])
+    expect(etatLu(vue).compte).toBeNull()
+
+    // Un fil neuf n'existe pas encore : rien à ouvrir.
+    await cliquer(parId(vue, 'equipe-demande-d-2')?.querySelector('.equipe-demande-cible') ?? null)
+    // Ni le texte de la demande, ni ses boutons n'ouvrent quoi que ce soit.
+    await cliquer(parId(vue, 'equipe-demande-d-1')?.querySelector('.equipe-demande-texte') ?? null)
+    expect(ouverts).toEqual(['conv-42'])
   })
 })

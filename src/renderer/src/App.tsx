@@ -690,8 +690,9 @@ export function MainApp(): React.JSX.Element {
                   )}
                 </span>
                 <span>{nomDeDestination(it.id, langue)}</span>
-                {/* Les demandes des collègues en attente d'accord : vues sans ouvrir la vue Équipe. */}
-                {it.id === 'equipe' && <PastilleDemandesEquipe />}
+                {/* Les demandes des collègues en attente d'accord : elles se traitent en haut de la
+                    liste des fils du chat, la pastille est donc sur l'entrée Chat. */}
+                {it.id === 'chat' && <PastilleDemandesEquipe />}
                 {it.id === 'settings' && preflightAlert && alerteDemarrageArmee && (
                   <span
                     className="domain-badge-alert nav-alert-badge"
