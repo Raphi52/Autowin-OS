@@ -78,6 +78,30 @@ describe('réveil après le mur de quota', () => {
     reveil.arreter()
   })
 
+  it('réveil coupé pour ce modèle IA : rien ne repart ; rallumé puis replanifié : repart aussitôt', async () => {
+    let autorise = false
+    const relances: string[] = []
+    const reveil = creerReveilApresQuota<Etat>({
+      demarrageMs: DEMARRAGE,
+      listerRunsReprenables: () => [suspendu('run-a', HEURE_DE_RETOUR)],
+      publicationDejaProuvee: () => false,
+      actionDeReprise: () => 'relancer',
+      mettreEnFile: (tache) => tache(),
+      relancer: async (etat) => {
+        relances.push(etat.runId)
+      },
+      reveilAutorise: () => autorise
+    })
+    reveil.replanifier()
+    await vi.advanceTimersByTimeAsync(HEURE_DE_RETOUR + MARGE_APRES_RETOUR_MS - Date.now() + PLAFOND_ATTENTE_MS)
+    expect(relances).toEqual([])
+    autorise = true
+    reveil.replanifier()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(relances).toEqual(['run-a'])
+    reveil.arreter()
+  })
+
   it('une longue attente est découpée : l’horloge murale est relue (veille du poste)', async () => {
     const lointain = Date.now() + PLAFOND_ATTENTE_MS * 3
     const { relances, reveil } = monter([suspendu('run-a', lointain)])

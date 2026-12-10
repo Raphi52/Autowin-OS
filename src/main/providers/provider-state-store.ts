@@ -7,6 +7,12 @@ export type ProviderMode = 'active' | 'standby'
 
 export interface ProviderState {
   mode: ProviderMode
+  /**
+   * `false` : un travail coupé par la limite d'usage de CE modèle IA ne repart pas seul à la levée
+   * de la limite ; il attend un geste (« Reprendre », relance dans le fil). Absent = réveil actif,
+   * le comportement d'avant ce réglage.
+   */
+  reveilApresQuota?: false
   lastProbe?: {
     status: AuthStatus
     checkedAt: number
@@ -35,9 +41,10 @@ function validProvider(provider: string): string {
 
 function sanitizeState(value: unknown): ProviderState | undefined {
   if (!value || typeof value !== 'object') return undefined
-  const input = value as { mode?: unknown; lastProbe?: unknown }
+  const input = value as { mode?: unknown; lastProbe?: unknown; reveilApresQuota?: unknown }
   if (input.mode !== 'active' && input.mode !== 'standby') return undefined
   const state: ProviderState = { mode: input.mode }
+  if (input.reveilApresQuota === false) state.reveilApresQuota = false
   if (input.lastProbe && typeof input.lastProbe === 'object') {
     const probe = input.lastProbe as { status?: unknown; checkedAt?: unknown }
     if (
@@ -55,6 +62,7 @@ function sanitizeState(value: unknown): ProviderState | undefined {
 
 export class ProviderStateStore {
   private readonly path: string
+  private readonly ecouteursDuReveil = new Set<() => void>()
 
   constructor(path?: string) {
     if (!path) throw new Error('Chemin du store provider requis.')
@@ -109,6 +117,32 @@ export class ProviderStateStore {
   setMode(provider: string, mode: ProviderMode): ProviderState {
     const id = validProvider(provider)
     return this.mutate(id, (current) => ({ ...current, mode }))
+  }
+
+  /** Le réveil après la limite d'usage est-il permis pour ce modèle IA ? Inconnu ou invalide : oui. */
+  reveilApresQuotaActif(provider: string | undefined): boolean {
+    if (!provider) return true
+    try {
+      return this.get(provider).reveilApresQuota !== false
+    } catch {
+      return true
+    }
+  }
+
+  setReveilApresQuota(provider: string, actif: boolean): ProviderState {
+    const id = validProvider(provider)
+    const etat = this.mutate(id, (current) => {
+      const { reveilApresQuota: _ancien, ...reste } = current
+      return actif ? reste : { ...reste, reveilApresQuota: false }
+    })
+    // Rallumé : un mur déjà échu doit repartir maintenant, pas au prochain mur noté.
+    for (const ecouteur of this.ecouteursDuReveil) ecouteur()
+    return etat
+  }
+
+  quandReveilChange(ecouteur: () => void): () => void {
+    this.ecouteursDuReveil.add(ecouteur)
+    return () => this.ecouteursDuReveil.delete(ecouteur)
   }
 
   recordProbe(provider: string, status: AuthStatus, checkedAt = Date.now()): ProviderState {

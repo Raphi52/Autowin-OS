@@ -122,8 +122,10 @@ export function etatDeRepriseDuFil(entree: {
   planDeLots: () => boolean
   /** Celle-ci lit le disque. */
   runAReprendre: () => boolean
+  /** Réglage par modèle IA (page Routeur). Absent : permis. */
+  reveilAutorise?: (provider: string | undefined) => boolean
 }): EtatDeRepriseDuFil | undefined {
-  const { fil, maintenant, planDeLots, runAReprendre } = entree
+  const { fil, maintenant, planDeLots, runAReprendre, reveilAutorise } = entree
   const coupe = tourDuFil(fil.messages)
   // fix-ok: cause lue dans le code — chat.ts relisait l'historique de chaque fil pour la reprise. Ce même
   // test est le drapeau du résumé (`dernierTourCoupeParQuota`) : `filsCoupesALire` ne lit que les fils retenus.
@@ -148,6 +150,7 @@ export function etatDeRepriseDuFil(entree: {
   // refuser les règles une à une, couvre aussi les anciens tours et tout futur lanceur de fond.
   // Après le plan et le run : leurs tours viennent aussi du fond, et leur raison est plus précise.
   if (coupe.runtime?.ouvertDepuisLeChat !== true) return aLaMain('hors-du-chat')
+  if (reveilAutorise && !reveilAutorise(coupe.runtime.provider)) return aLaMain('reveil-coupe')
   // Depuis la COUPURE, pas depuis maintenant : lu le lendemain, « resets 11pm » viserait un autre soir.
   const retour =
     typeof coupe.ts === 'number'
@@ -172,6 +175,8 @@ export interface DependancesDeLaReprise {
   filDansUnPlan: (id: string) => boolean
   /** Les fils qui ont un run à reprendre. Lecture disque : voir `MEMOIRE_DES_RUNS_MS`. */
   filsAvecRunAReprendre: () => ReadonlySet<string>
+  /** Réglage par modèle IA (page Routeur) : faux, le fil coupé par CE modèle attend un geste. */
+  reveilAutorise?: (provider: string | undefined) => boolean
   mettreEnFile: (tache: () => Promise<void>) => Promise<void>
   /** Ouvre un tour normal : `messages` finit par le message de reprise, que le tour enregistre. */
   lancerTour: (
@@ -213,7 +218,8 @@ export function creerRepriseDesFils(deps: DependancesDeLaReprise): {
       fil,
       maintenant: Date.now(),
       planDeLots: () => deps.filDansUnPlan(fil.id),
-      runAReprendre: () => runsEnMemoire().has(fil.id)
+      runAReprendre: () => runsEnMemoire().has(fil.id),
+      ...(deps.reveilAutorise ? { reveilAutorise: deps.reveilAutorise } : {})
     })
 
   /**

@@ -768,6 +768,8 @@ const api = {
     mode: 'active' | 'standby'
   ): Promise<{ mode: 'active' | 'standby' }> =>
     ipcRenderer.invoke('os:providerMode:set', provider, mode),
+  setProviderReveil: (provider: string, actif: boolean): Promise<unknown> =>
+    ipcRenderer.invoke('os:providerReveil:set', provider, actif),
   promptTraceSummary: (): Promise<NativePreflightTrace[]> =>
     ipcRenderer.invoke('os:promptTraceSummary'),
   authorizeDiagnostics: (): Promise<string | null> => ipcRenderer.invoke('os:authorizeDiagnostics'),

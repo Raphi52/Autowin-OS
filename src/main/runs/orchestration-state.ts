@@ -769,6 +769,18 @@ export function repriseAutoRetenueParQuota(state: OrchestrationRunState, nowMs: 
   return resumeAfter !== undefined && nowMs < resumeAfter
 }
 
+/**
+ * Le modèle IA dont la limite a coupé ce run : celui de son DERNIER agent lancé, l'appel refusé. Le
+ * mur ne note pas son modèle ; l'agent, si. Aucun agent connu : `undefined`, le réveil reste permis.
+ */
+export function providerDuMurDeQuota(state: OrchestrationRunState): string | undefined {
+  const agents = state.agents ?? []
+  for (let rang = agents.length - 1; rang >= 0; rang -= 1) {
+    if (agents[rang].provider) return agents[rang].provider
+  }
+  return undefined
+}
+
 export function clearOrchestrationState(root: string, runId: string): void {
   etatsEnVol.delete(runId)
   const cible = statePath(root, runId)

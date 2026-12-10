@@ -51,6 +51,12 @@ export interface DependancesDuReveil<Etat extends RunSuspenduParQuota> {
    * vrai `creerRepriseDesFils`). Option plutôt que changement : le contrat des runs tient.
    */
   surveillerEncore?: () => boolean
+  /**
+   * Réglage de l'utilisateur, par modèle IA (page Routeur) : faux, le mur n'est pas réveillé et le
+   * travail attend un geste. Relu à chaque replanification ET au départ dans la file : couper le
+   * réveil pendant l'attente suffit. Absent : toujours permis.
+   */
+  reveilAutorise?: (etat: Etat) => boolean
 }
 
 const cle = (etat: RunSuspenduParQuota): string =>
@@ -68,6 +74,7 @@ export function creerReveilApresQuota<Etat extends RunSuspenduParQuota>(
     const resumeAfter = etat.quotaWall?.resumeAfter
     if (resumeAfter === undefined || resumeAfter <= deps.demarrageMs) return undefined
     if (reveilles.has(cle(etat))) return undefined
+    if (deps.reveilAutorise && !deps.reveilAutorise(etat)) return undefined
     return resumeAfter + MARGE_APRES_RETOUR_MS
   }
 
@@ -80,6 +87,7 @@ export function creerReveilApresQuota<Etat extends RunSuspenduParQuota>(
         const actuel = deps.listerRunsReprenables().find((e) => e.runId === etat.runId)
         if (!actuel || cle(actuel) !== cle(etat)) return
         if (deps.publicationDejaProuvee(actuel)) return
+        if (deps.reveilAutorise && !deps.reveilAutorise(actuel)) return
         if (deps.actionDeReprise(actuel) !== 'relancer') return
         tente = true
         deps.journal?.(`${actuel.runId} -> reprise automatique : l'heure du quota est passée`)

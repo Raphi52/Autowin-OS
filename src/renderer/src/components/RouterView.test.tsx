@@ -137,6 +137,47 @@ describe('RouterView — erreurs provider locales', () => {
     expect(setProviderMode).toHaveBeenCalledWith('kimi', 'active')
   })
 
+  it('interrupteur de reprise auto après limite, indépendant par modèle IA', async () => {
+    const setProviderReveil = vi.fn(async () => ({}))
+    Object.defineProperty(window, 'api', {
+      configurable: true,
+      value: {
+        models: async () => [],
+        providerStatus: async () => [
+          { provider: 'claude', status: 'authenticated', testable: true, reveilApresQuota: true },
+          { provider: 'codex', status: 'authenticated', testable: true, reveilApresQuota: false }
+        ],
+        roles: async () => ({}),
+        providerTest: vi.fn(),
+        providerLogin: vi.fn(),
+        onAppEvent: vi.fn(() => () => undefined),
+        setProviderMode: vi.fn(),
+        setProviderReveil,
+        setRole: vi.fn()
+      }
+    })
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => root.render(createElement(RouterView, {})))
+    await flush()
+
+    const claude = container.querySelector<HTMLButtonElement>(
+      '[data-testid="router-reveil-claude"]'
+    )!
+    const codex = container.querySelector<HTMLButtonElement>('[data-testid="router-reveil-codex"]')!
+    expect(claude.textContent).toContain('oui')
+    expect(claude.getAttribute('aria-pressed')).toBe('true')
+    expect(codex.textContent).toContain('non')
+    await act(async () => claude.click())
+    await flush()
+    expect(setProviderReveil).toHaveBeenCalledWith('claude', false)
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="router-reveil-codex"]')!.click()
+    )
+    expect(setProviderReveil).toHaveBeenCalledWith('codex', true)
+  })
+
   it('présente un probe persisté comme un dernier test daté, pas comme un état courant', async () => {
     Object.defineProperty(window, 'api', {
       configurable: true,

@@ -137,7 +137,7 @@ export function registerProvidersIpc({ os, providerStateStore }: ProvidersIpcDep
       responds('agy'),
       responds('grok')
     ])
-    return [
+    const statuts = [
       ...buildProviderStatuses({
         claudeResponds,
         codexResponds,
@@ -158,6 +158,19 @@ export function registerProvidersIpc({ os, providerStateStore }: ProvidersIpcDep
         Object.fromEntries(SERVICES_HTTP.map((s) => [s.id, providerStateStore.get(s.id)]))
       )
     ]
+    return statuts.map((statut) => ({
+      ...statut,
+      reveilApresQuota: providerStateStore.reveilApresQuotaActif(statut.provider)
+    }))
+  })
+  ipcMain.handle('os:providerReveil:set', (event, provider: unknown, actif: unknown) => {
+    assertTrustedRendererSender(event, 'Réveil après quota')
+    const id = guardString(provider, 'provider')
+    if (!ROUTED_PROVIDERS.includes(id as RoutedProvider)) {
+      throw new Error('Provider non supporté.')
+    }
+    if (typeof actif !== 'boolean') throw new Error('Réglage du réveil invalide.')
+    return providerStateStore.setReveilApresQuota(id, actif)
   })
   ipcMain.handle('os:providerMode:set', (event, provider: unknown, mode: unknown) => {
     assertTrustedRendererSender(event, 'Provider mode')

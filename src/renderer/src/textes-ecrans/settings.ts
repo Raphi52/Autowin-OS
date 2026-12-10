@@ -234,6 +234,10 @@ export const TEXTES_FR = {
   'routeur.enregistrement': 'Enregistrement…',
   'routeur.reactiver': 'Réactiver',
   'routeur.mettreEnStandby': 'Mettre en standby',
+  'routeur.reveil.actif': 'Reprise auto après limite : oui',
+  'routeur.reveil.coupe': 'Reprise auto après limite : non',
+  'routeur.reveil.aide':
+    'Oui : un travail coupé par la limite d’usage de ce modèle repart seul quand elle se lève. Non : il attend ton clic « Reprendre ».',
   'routeur.actionImpossible': 'Action impossible : {raison}',
   'routeur.comptes': 'Comptes',
   'routeur.retirer': 'Retirer {nom}',
@@ -531,6 +535,10 @@ export const TEXTES_EN: Record<CleSettings, string> = {
   'routeur.enregistrement': 'Saving…',
   'routeur.reactiver': 'Reactivate',
   'routeur.mettreEnStandby': 'Put on standby',
+  'routeur.reveil.actif': 'Auto-resume after limit: on',
+  'routeur.reveil.coupe': 'Auto-resume after limit: off',
+  'routeur.reveil.aide':
+    'On: work cut off by this model’s usage limit restarts by itself when the limit lifts. Off: it waits for your “Resume” click.',
   'routeur.actionImpossible': 'Action not possible: {raison}',
   'routeur.comptes': 'Accounts',
   'routeur.retirer': 'Remove {nom}',

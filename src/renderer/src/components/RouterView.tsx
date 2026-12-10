@@ -27,6 +27,7 @@ interface ProviderStatus {
   testable: boolean
   detail?: string
   lastCheckedAt?: number
+  reveilApresQuota?: boolean
 }
 
 // Les libellés vivent dans `textes-ecrans/settings.ts` (traduction anglaise).
@@ -216,6 +217,19 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
     }
   }
 
+  const changerReveil = async (provider: string, actif: boolean): Promise<void> => {
+    setModePending((pending) => ({ ...pending, [provider]: true }))
+    oublierEchec(provider)
+    try {
+      await window.api.setProviderReveil(provider, actif)
+      await reloadCatalog()
+    } catch (reason) {
+      noterEchec(provider, reason)
+    } finally {
+      setModePending((pending) => ({ ...pending, [provider]: false }))
+    }
+  }
+
   const [launched, setLaunched] = useState<Record<string, boolean>>({})
   const reconnect = async (provider: string): Promise<void> => {
     oublierEchec(provider)
@@ -394,6 +408,19 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
                         ? t('routeur.reactiver')
                         : t('routeur.mettreEnStandby')}
                   </button>
+                  {st.reveilApresQuota !== undefined && (
+                    <button
+                      type="button"
+                      className="router-standby router-reveil"
+                      aria-pressed={st.reveilApresQuota}
+                      title={t('routeur.reveil.aide')}
+                      data-testid={`router-reveil-${provider}`}
+                      disabled={modePending[provider]}
+                      onClick={() => void changerReveil(provider, !st.reveilApresQuota)}
+                    >
+                      {st.reveilApresQuota ? t('routeur.reveil.actif') : t('routeur.reveil.coupe')}
+                    </button>
+                  )}
                 </span>
               </header>
               {providerError[provider] && (

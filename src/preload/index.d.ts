@@ -514,6 +514,7 @@ interface ChatApi {
     provider: string,
     mode: 'active' | 'standby'
   ) => Promise<{ mode: 'active' | 'standby' }>
+  setProviderReveil: (provider: string, actif: boolean) => Promise<unknown>
   promptTraceSummary: () => Promise<NativePreflightTrace[]>
   authorizeDiagnostics: () => Promise<string | null>
   promptTracesGlobal: (capability: string) => Promise<NativePreflightTrace[]>

@@ -164,6 +164,18 @@ describe('etatDeRepriseDuFil — ce que l’écran annonce et ce qui part', () =
     expect(etat(fil)?.etat).toBe('attente')
   })
 
+  it('réveil coupé pour le modèle IA du tour coupé : à la main ; les autres modèles repartent', () => {
+    const reveilAutorise = (provider: string | undefined): boolean => provider !== 'claude'
+    expect(etat(filCoupe('a'), { reveilAutorise })).toEqual({
+      etat: 'manuelle',
+      raison: 'reveil-coupe'
+    })
+    const codex = filCoupe('b', {
+      messages: [demande('x'), coupure({ runtime: { provider: 'codex', ouvertDepuisLeChat: true } })]
+    })
+    expect(etat(codex, { reveilAutorise })?.etat).toBe('attente')
+  })
+
   it('un fil marqué inactif à la main ne dépense plus de quota seul', () => {
     expect(etat(filCoupe('a', { inactive: true }))).toEqual({
       etat: 'manuelle',

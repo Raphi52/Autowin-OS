@@ -85,7 +85,8 @@ const TEXTE_DE_LA_RAISON = {
   'plan-de-lots': 'quota.raison.planDeLots',
   inactive: 'quota.raison.inactive',
   'hors-du-chat': 'quota.raison.horsDuChat',
-  branche: 'quota.raison.branche'
+  branche: 'quota.raison.branche',
+  'reveil-coupe': 'quota.raison.reveilCoupe'
 } as const satisfies Record<RaisonDeRepriseManuelle, Parameters<typeof traduireChatFil>[0]>
 
 /**

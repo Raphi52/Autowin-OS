@@ -68,6 +68,7 @@ export function demarrerLeDispatchEtLaVeille(
     isolatedTestInstance,
     notifiedTaskAlerts,
     os,
+    providerStateStore,
     repriseDesFilsActive,
     scheduledTasks
   } = ctx
@@ -87,12 +88,15 @@ export function demarrerLeDispatchEtLaVeille(
     filDansUnPlan: (id) => Boolean(suiviDesPlans.coordinateur?.planDuFil(id)),
     filsAvecRunAReprendre: () =>
       new Set(os.resumableOrchestrations().flatMap((run) => run.conversationId ?? [])),
+    reveilAutorise: (provider) => providerStateStore.reveilApresQuotaActif(provider),
     mettreEnFile: (tache) => fileDesFilsCoupes.enqueue(tache),
     lancerTour: (id, messages) =>
       os.executionSupervisor.runOutsideCurrent(() => runPilotChat(undefined, messages, id)),
     journal: (message) => console.warn('[reprise apres quota]', message)
   })
   if (repriseDesFilsActive) suiviDesFilsCoupes.reprise.replanifier()
+  if (repriseDesFilsActive)
+    providerStateStore.quandReveilChange(() => suiviDesFilsCoupes.reprise?.replanifier())
   const taskDispatcher = new ScheduledChatDispatcher(scheduledChatRuntime)
   const relay = new PowerShellWindowsRelay({
     scriptPath: relayScriptPath,
