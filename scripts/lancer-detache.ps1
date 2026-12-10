@@ -1,5 +1,5 @@
 <#
-Lance un long travail qui SURVIT à la fin du tour de chat Autowin.
+Lance un projet, une application graphique (-Visible) ou un long travail qui SURVIT à la fin du tour de chat Autowin.
 
 Cause : le CLI du chat tourne dans un Job Windows JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 (src/main/runs/survivable-spawn.ts). Tout descendant — tâche Bash run_in_background,
