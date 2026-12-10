@@ -373,6 +373,39 @@ describe('CoordinateurDesPlans — 4 lots, 2 en parallèle', () => {
     expect(b.lancements.at(-1)?.fil).toBe('conv-101')
   })
 
+  /*
+   * Vu sur plan-d1422f81 (10/12/2026) : le chef refuse le lot 4, qui repart puis finit en ÉCHEC
+   * (contrôle final). Son motif de refus restait sur le lot, et le réveil le prenait pour un lot
+   * « déjà reçu » : aucun réveil, le lot 5 bloqué derrière lui près d'une heure, sans un mot.
+   */
+  it('un lot refusé qui repart puis finit en échec réveille le chef', async () => {
+    const b = banc()
+    const deps = { ...plan4, lots: [plan4.lots[0], { ...plan4.lots[1], apres: [1] }] }
+    await b.coord.outil('conv-1', { plan: deps })
+    await b.coord.surFinDeTour('conv-100', { ok: true, texte: 'Groupe 1 traduit.' })
+    const reveils = (): Array<{ fil: string; prompt: string }> =>
+      b.lancements.filter((l) => l.fil === 'conv-1')
+    expect(reveils()).toHaveLength(1)
+    await b.coord.outil('conv-1', { action: 'refuser', lot: 1, motif: 'il manque la sonde du parcours complet' })
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    expect(reveils()).toHaveLength(1)
+    await b.coord.surFinDeTour('conv-100', { ok: false, erreur: 'refusé par le contrôle final' })
+    expect(b.coord.plans()[0].lots[0].etat).toBe('echec')
+    expect(reveils()).toHaveLength(2)
+    expect(reveils()[1].prompt).toMatch(/lot 1 « Écrans 1 » : échec/)
+  })
+
+  it('jumeau : un lot refusé pendant le tour du chef, pas encore refini, ne le réveille pas', async () => {
+    const b = await demarre()
+    await b.coord.surFinDeTour('conv-100', { ok: true })
+    const reveils = (): number => b.lancements.filter((l) => l.fil === 'conv-1').length
+    expect(reveils()).toBe(1)
+    await b.coord.outil('conv-1', { action: 'refuser', lot: 1, motif: 'il manque la sonde du parcours complet' })
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    expect(['a-faire', 'en-cours']).toContain(b.coord.plans()[0].lots[0].etat)
+    expect(reveils()).toBe(1)
+  })
+
   it('refuser : seul le chef, et un motif qui dit ce qui manque', async () => {
     const b = await demarre()
     await b.coord.surFinDeTour('conv-100', { ok: true })

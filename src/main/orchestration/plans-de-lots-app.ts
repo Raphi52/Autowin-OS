@@ -207,11 +207,18 @@ function estPlanLisible(x: unknown): x is PlanDeLots {
   )
 }
 
-/** Le chef a déjà rendu son verdict sur ce lot : validé (`validerLot`) ou refusé (`refuserLot`). */
+/**
+ * Le chef a déjà rendu son verdict sur ce lot : validé (`validerLot`), ou refusé (`refuserLot`) et
+ * pas encore refini. Le motif de refus reste sur le lot jusqu'à sa validation : seul un lot qui
+ * attend de repartir (à faire) ou qui tourne (en cours) est « déjà reçu ». Un lot refusé qui a refini
+ * — à recevoir, en échec, en attente de publication — doit réveiller le chef.
+ * fix-ok: cause mesurée — plan-d1422f81 (10/12/2026) : le lot 4, refusé puis fini en échec, était
+ * compté « déjà reçu » (`etat !== 'a-recevoir' && refus`) ; aucun réveil, le lot 5 bloqué sans un mot.
+ */
 function dejaRecuParLeChef(lot: LotDuPlan | undefined): boolean {
   if (!lot) return false
   if (lot.etat === 'fait') return (lot.raison ?? '').startsWith('validé par le chef')
-  return lot.etat !== 'a-recevoir' && lot.refus !== undefined
+  return lot.refus !== undefined && (lot.etat === 'a-faire' || lot.etat === 'en-cours')
 }
 
 /** Le tableau d'un plan en texte, pour l'agent du chef (`plan_de_lots`, action « etat »). */
