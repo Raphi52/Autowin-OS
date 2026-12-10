@@ -348,6 +348,24 @@ describe('vue Équipe : relecture et partage de mes fils', () => {
     expect(filsDesCollegues).toHaveBeenCalledTimes(2)
   })
 
+  it('ni titre ni phrase d’aide : la case « Partager mes fils » est au bout de la ligne des noms', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => INDEX), partagerMesFils: vi.fn() })
+    const vue = await monter()
+    expect(vue.querySelector('.view-topbar')).toBeNull()
+    expect(vue.textContent).not.toContain('Relus toutes les 10 secondes')
+    const barre = parId(vue, 'equipe-barre')
+    expect(parId(vue, 'equipe-view')?.firstElementChild).toBe(barre)
+    expect(barre?.contains(parId(vue, 'equipe-collegues'))).toBe(true)
+    expect(barre?.contains(parId(vue, 'equipe-partage'))).toBe(true)
+  })
+
+  it('sans collègue, la case « Partager mes fils » reste affichée', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => ({ collegues: [], partage: INDEX.partage })) })
+    const vue = await monter()
+    expect(parId(vue, 'equipe-collegues')).toBeNull()
+    expect(parId(vue, 'equipe-barre')?.contains(parId(vue, 'equipe-partage'))).toBe(true)
+  })
+
   it('l’interrupteur « Partager mes fils » montre l’état et le coupe', async () => {
     const partagerMesFils = vi.fn(async () => ({}))
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX), partagerMesFils })

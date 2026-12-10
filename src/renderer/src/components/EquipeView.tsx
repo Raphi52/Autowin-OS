@@ -32,7 +32,6 @@ import {
   type FilsDUnCollegue
 } from '../../../shared/fils-partages'
 import { formaterDate } from '../langue'
-import { nomDeDestination } from '../textes'
 import { useTextesEquipe } from '../textes-ecrans/equipe'
 import { couleurDePersonne } from './couleur-de-personne'
 import { DemandesRecues, EcrireChezUnCollegue } from './EquipeDemandes'
@@ -48,7 +47,6 @@ import {
 } from './equipe-demandes'
 import { PucesDePersonnes } from './PucesDePersonnes'
 import { Spinner } from './Spinner'
-import { ViewTopBar } from './ViewTopBar'
 import './EquipeView.css'
 
 /** Le partage se relit toutes les 10 s tant que la vue est affichée : assez pour suivre un fil. */
@@ -166,7 +164,7 @@ function PartageDeMesFils({
 }
 
 export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
-  const { langue, t } = useTextesEquipe()
+  const { t } = useTextesEquipe()
   const [donnees, setDonnees] = useState<FilsDesCollegues | null>(null)
   const [echec, setEchec] = useState<string | null>(null)
   const [compteChoisi, setCompteChoisi] = useState<string | null>(null)
@@ -321,7 +319,6 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
   }
   // Un preload d'avant redémarrage n'a pas ces canaux : la vue le dit au lieu d'attendre en vain.
   const apiAbsente = typeof window.api?.filsDesCollegues !== 'function'
-  const titre = nomDeDestination('equipe', langue)
 
   // L'état général : un message clair à la place des colonnes vides.
   let bandeau: { texte: string; alerte: boolean; attente?: boolean } | null = null
@@ -336,21 +333,6 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
 
   return (
     <section className="view-page equipe-view" data-testid="equipe-view">
-      <ViewTopBar
-        eyebrow={titre}
-        title={titre}
-        description={t('entete.aide')}
-        actions={
-          <PartageDeMesFils
-            partage={donnees?.partage}
-            disponible={!apiAbsente && Boolean(window.api?.partagerMesFils)}
-            enCours={basculeEnCours}
-            onBasculer={(actif) => void basculerPartage(actif)}
-            t={t}
-          />
-        }
-      />
-
       {bandeau && (
         <p
           className={`equipe-bandeau${bandeau.alerte ? ' is-alerte' : ''}`}
@@ -364,37 +346,51 @@ export function EquipeView({ active }: { active: boolean }): React.JSX.Element {
 
       <DemandesRecues etat={recues.etat} poser={recues.poser} t={t} />
 
-      {collegues.length > 0 && (
-        <div className="equipe-personnes">
-          <h3 className="equipe-listes-titre">{t('collegues.titre')}</h3>
-          <PucesDePersonnes
-            aria={t('personnes.aria')}
-            libelleTous={t('personnes.tous')}
-            testid="equipe-collegues"
-            testidTous="equipe-collegue-tous"
-            choisie={collegue?.compte ?? null}
-            onChoisir={choisirCollegue}
-            personnes={collegues.map((c) => {
-              const activite = derniereActivite(c)
-              const etat = c.erreur
-                ? t('collegue.illisible', { erreur: c.erreur })
-                : c.coupe
-                  ? t('collegue.coupe')
-                  : t(c.fils.length === 1 ? 'collegue.fil' : 'collegue.fils', { n: c.fils.length })
-              return {
-                cle: c.compte,
-                nom: c.nom,
-                couleur: couleurs.get(c.compte),
-                titre:
-                  activite && !c.erreur
-                    ? `${etat} · ${t('collegue.activite', { date: dateCourte(activite) })}`
-                    : etat,
-                testid: `equipe-collegue-${c.compte}`
-              }
-            })}
-          />
-        </div>
-      )}
+      {/* Ni titre ni phrase d'aide : l'entrée « Équipe » du menu nomme déjà la vue. La case du partage
+          est au bout de la ligne des noms, et y reste sans collègue : c'est elle qui fait apparaître
+          mes fils chez eux. */}
+      <div className="equipe-barre" data-testid="equipe-barre">
+        {collegues.length > 0 && (
+          <div className="equipe-personnes">
+            <h3 className="equipe-listes-titre">{t('collegues.titre')}</h3>
+            <PucesDePersonnes
+              aria={t('personnes.aria')}
+              libelleTous={t('personnes.tous')}
+              testid="equipe-collegues"
+              testidTous="equipe-collegue-tous"
+              choisie={collegue?.compte ?? null}
+              onChoisir={choisirCollegue}
+              personnes={collegues.map((c) => {
+                const activite = derniereActivite(c)
+                const etat = c.erreur
+                  ? t('collegue.illisible', { erreur: c.erreur })
+                  : c.coupe
+                    ? t('collegue.coupe')
+                    : t(c.fils.length === 1 ? 'collegue.fil' : 'collegue.fils', {
+                        n: c.fils.length
+                      })
+                return {
+                  cle: c.compte,
+                  nom: c.nom,
+                  couleur: couleurs.get(c.compte),
+                  titre:
+                    activite && !c.erreur
+                      ? `${etat} · ${t('collegue.activite', { date: dateCourte(activite) })}`
+                      : etat,
+                  testid: `equipe-collegue-${c.compte}`
+                }
+              })}
+            />
+          </div>
+        )}
+        <PartageDeMesFils
+          partage={donnees?.partage}
+          disponible={!apiAbsente && Boolean(window.api?.partagerMesFils)}
+          enCours={basculeEnCours}
+          onBasculer={(actif) => void basculerPartage(actif)}
+          t={t}
+        />
+      </div>
 
       {collegues.length > 0 && (
         <div className="equipe-corps">

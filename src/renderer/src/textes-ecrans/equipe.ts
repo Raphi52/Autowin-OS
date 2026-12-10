@@ -10,8 +10,6 @@ import { tableDeTextes } from '../textes'
  * les mêmes `{valeurs}`.
  */
 export const TEXTES_FR = {
-  'entete.aide':
-    'Les fils que vos collègues partagent dans le dossier du Board, et les demandes échangées avec eux. Relus toutes les 10 secondes.',
   'partage.libelle': 'Partager mes fils',
   'partage.aide':
     'Recopie dans le dossier du Board vos fils touchés depuis 14 jours, ceux des projets que le Board partage : seulement vos messages et les réponses des agents, sans sortie d’outil ni pièce jointe. Un fil marqué privé ne part jamais.',
@@ -96,8 +94,6 @@ export const TEXTES_FR = {
 export type CleEquipe = keyof typeof TEXTES_FR
 
 export const TEXTES_EN: Record<CleEquipe, string> = {
-  'entete.aide':
-    'The threads your colleagues share in the Board folder, and the requests exchanged with them. Refreshed every 10 seconds.',
   'partage.libelle': 'Share my threads',
   'partage.aide':
     'Copies to the Board folder your threads touched in the last 14 days, from the projects the Board shares: only your messages and the agents’ replies, no tool output or attachment. A thread marked private is never copied.',
