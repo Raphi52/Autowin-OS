@@ -1,3 +1,4 @@
+import { useMemo, useRef } from 'react'
 import { VueMesuree } from './VueMesuree'
 import { texteFil, texteDeLaSituation, LIBELLE_FILTRE_STATUT } from './chat-view-outils'
 import { LigneLimiteDeModele } from './LigneLimiteDeModele'
@@ -11,9 +12,45 @@ import {
   type RuntimeModel,
   type OrchestratorModelOption
 } from './chat-view-model'
-import type { ConversationSearchHit } from './conversation-search'
+import { replierPourRecherche, type ConversationSearchHit } from './conversation-search'
+import {
+  choisirCollegue,
+  ouvrirChezLeCollegue,
+  useAfficheALEcran,
+  useCollegueChoisi,
+  useRelectureDesCollegues
+} from './chat-collegue-choisi'
+import { couleurDePersonne } from './couleur-de-personne'
+import { dateCourte } from './equipe-demandes'
+import { PucesDePersonnes, type PersonneEnPuce } from './PucesDePersonnes'
 import type { Conv } from './chat-view-types'
 import type { CoupureParLimiteDeModele, SituationDeReprise } from '../../../shared/reprise-quota'
+import type { FilsDesCollegues } from '../../../shared/fils-partages'
+
+/**
+ * Un nom par collègue qui partage au moins un fil. Sa couleur suit son rang dans le partage, AVANT
+ * ce tri : un collègue qui coupe le sien ne fait pas changer de couleur ceux qui suivent.
+ */
+function personnesDuPartage(donnees: FilsDesCollegues | null): PersonneEnPuce[] {
+  return (donnees?.collegues ?? []).flatMap((c, rang) => {
+    if (c.fils.length === 0) return []
+    const plusRecente = c.fils.reduce((a, b) =>
+      Date.parse(b.derniereActivite) > Date.parse(a.derniereActivite) ? b : a
+    )
+    const nombre = texteFil(c.fils.length === 1 ? 'collegues.fil' : 'collegues.fils', {
+      n: c.fils.length
+    })
+    return [
+      {
+        cle: c.compte,
+        nom: c.nom,
+        couleur: couleurDePersonne(rang),
+        titre: `${nombre} · ${texteFil('collegues.activite', { date: dateCourte(plusRecente.derniereActivite) })}`,
+        testid: `chat-collegue-${c.compte}`
+      }
+    ]
+  })
+}
 
 // Extrait de ChatView.tsx tel quel, sans changement de comportement.
 /** Le panneau gauche : recherche, nouveau fil, liste des conversations (ou sélection groupée) et pied de liste. */
@@ -112,9 +149,33 @@ export function PanneauDesConversations({
   signalerFils: (ids: readonly string[]) => void
   situationsDeLaReprise: SituationDeReprise[]
 }): React.JSX.Element {
+  // Le partage se relit tant que la liste est à l'écran : la vue du chat cachée la sort de l'écran.
+  const refPanneau = useRef<HTMLElement>(null)
+  useRelectureDesCollegues(useAfficheALEcran(refPanneau))
+  const { donnees, compte, selection } = useCollegueChoisi()
+  const personnes = personnesDuPartage(donnees)
+  // Le collègue choisi, s'il partage encore un fil ; sinon « Moi ».
+  const collegue = donnees?.collegues.find((c) => c.compte === compte && c.fils.length > 0) ?? null
+  // Ses fils, du plus récent au plus ancien ; la recherche les filtre sur le titre et le projet.
+  const filsDuCollegue = useMemo(() => {
+    if (!collegue) return []
+    const terme = replierPourRecherche(convQuery.trim())
+    return collegue.fils
+      .filter(
+        (f) =>
+          !terme ||
+          replierPourRecherche(f.titre).includes(terme) ||
+          replierPourRecherche(f.projet.libelle).includes(terme)
+      )
+      .sort((a, b) => Date.parse(b.derniereActivite) - Date.parse(a.derniereActivite))
+  }, [collegue, convQuery])
+  const nouveauChezLui = Boolean(
+    collegue && selection?.nouveau && selection.compte === collegue.compte
+  )
   return (
     <VueMesuree id="chat-liste">
       <aside
+        ref={refPanneau}
         className="lisere-dessus conv-pane"
         // Le titre visible est parti (2026-10-15) : le panneau garde son NOM pour les lecteurs d'ecran.
         // « Conversations » s'écrit pareil en anglais.
@@ -158,6 +219,22 @@ export function PanneauDesConversations({
             fix-ok: cause mesuree — le bouton etait le 1er enfant de `.conv-list` (le conteneur
             scroll-y) ; ChatView.tete-panneau.test.tsx rouge sur l'ancien code
             (« expected true to be false »), vert ici. */}
+        {/* LES COLLÈGUES, JUSTE AU-DESSUS DE LA RECHERCHE : « Moi » d'office, puis un nom au feutre
+            par collègue qui partage un fil (la rangée du Board). Un nom choisi, la liste montre SES
+            fils et la recherche filtre dedans. Aucun collègue, ou preload sans le canal : rien. */}
+        {personnes.length > 0 && (
+          <div className="chat-collegues">
+            <PucesDePersonnes
+              aria={texteFil('collegues.aria')}
+              libelleTous={texteFil('collegues.moi')}
+              testid="chat-collegues"
+              testidTous="chat-collegue-moi"
+              choisie={collegue?.compte ?? null}
+              onChoisir={choisirCollegue}
+              personnes={personnes}
+            />
+          </div>
+        )}
         <div className="conv-search">
           <span aria-hidden="true">⌕</span>
           <input
@@ -173,22 +250,37 @@ export function PanneauDesConversations({
           )}
         </div>
         <button
-          className={`conv-new-row${convViewMode !== 'mosaic' && activeId === null ? ' active' : ''}`}
+          className={`conv-new-row${
+            (collegue ? nouveauChezLui : convViewMode !== 'mosaic' && activeId === null)
+              ? ' active'
+              : ''
+          }`}
           onClick={() => {
+            // Chez un collègue, le fil neuf s'écrit chez lui : la colonne principale ouvre le champ.
+            if (collegue)
+              ouvrirChezLeCollegue({ compte: collegue.compte, conversationId: null, nouveau: true })
             // En mosaique, « Nouveau » doit OUVRIR UNE FENETRE de plus : vider le fil unique,
             // masque derriere la grille, ne produisait aucun effet visible.
-            if (convViewMode === 'mosaic') void nouvelleFenetreMosaique()
+            else if (convViewMode === 'mosaic') void nouvelleFenetreMosaique()
             else newConv()
           }}
-          title={texteFil('liste.nouveau.titre')}
-          aria-current={activeId === null ? 'page' : undefined}
+          title={
+            collegue
+              ? texteFil('collegues.nouveau.titre', { nom: collegue.nom })
+              : texteFil('liste.nouveau.titre')
+          }
+          aria-current={(collegue ? nouveauChezLui : activeId === null) ? 'page' : undefined}
         >
           <span className="conv-new-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" focusable="false">
               <path d="M12 5v14M5 12h14" />
             </svg>
           </span>
-          <span className="conv-new-title">{texteFil('liste.nouveau')}</span>
+          <span className="conv-new-title">
+            {collegue
+              ? texteFil('collegues.nouveau', { nom: collegue.nom })
+              : texteFil('liste.nouveau')}
+          </span>
         </button>
         {/*
           La barre n'existe QUE pendant une sélection en cours : hors de ce moment elle n'offrait
@@ -325,16 +417,64 @@ export function PanneauDesConversations({
         {/* fix-ok: cause mesurée — chaque tranche relançait tout ChatView, un rendu du chat par tranche pendant le
               déroulé (ChatView.gel-liste-detail.test.tsx). L'état du déroulé vit dans ConvListeProgressive,
               qui porte aussi la zone `.conv-list`. */}
-        <ConvListeProgressive total={lignesAffichables} rendre={rendreLignesListe}>
-          {convs.length === 0 && (
-            <div className="c-faint" style={{ fontSize: 12, padding: 'var(--s2)' }}>
-              {texteFil('liste.vide')}
-            </div>
-          )}
-          {convs.length > 0 && conversationHits.length === 0 && (
-            <div className="conv-search-empty">{texteFil('liste.aucunResultat')}</div>
-          )}
-        </ConvListeProgressive>
+        {collegue ? (
+          // SES fils, à la place des miens. Un clic pose la sélection que la colonne principale lit.
+          <div
+            className="conv-list scroll-y"
+            role="list"
+            aria-label={texteFil('collegues.liste.aria', { nom: collegue.nom })}
+            data-testid="chat-fils-collegue"
+          >
+            {filsDuCollegue.length === 0 && (
+              <div className="conv-search-empty">{texteFil('liste.aucunResultat')}</div>
+            )}
+            {filsDuCollegue.map((f) => {
+              const ouvert =
+                selection?.nouveau === false &&
+                selection.compte === collegue.compte &&
+                selection.conversationId === f.conversationId
+              return (
+                <div
+                  key={f.conversationId}
+                  role="listitem"
+                  className={`conv-item chat-fil-collegue${ouvert ? ' active' : ''}`}
+                  data-testid={`chat-fil-collegue-${f.conversationId}`}
+                >
+                  <button
+                    type="button"
+                    className="conv-pick"
+                    aria-pressed={ouvert}
+                    onClick={() =>
+                      ouvrirChezLeCollegue({
+                        compte: collegue.compte,
+                        conversationId: f.conversationId,
+                        nouveau: false
+                      })
+                    }
+                  >
+                    <span className="conv-copy">
+                      <span className="conv-label">{f.titre || f.conversationId}</span>
+                      <span className="chat-fil-collegue-meta">
+                        {f.projet.libelle} · {dateCourte(f.derniereActivite)}
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <ConvListeProgressive total={lignesAffichables} rendre={rendreLignesListe}>
+            {convs.length === 0 && (
+              <div className="c-faint" style={{ fontSize: 12, padding: 'var(--s2)' }}>
+                {texteFil('liste.vide')}
+              </div>
+            )}
+            {convs.length > 0 && conversationHits.length === 0 && (
+              <div className="conv-search-empty">{texteFil('liste.aucunResultat')}</div>
+            )}
+          </ConvListeProgressive>
+        )}
         {/* PIED DE LISTE (demande du 2026-09-23) : filtre de statut, densite et mosaique
             vivent ici, plus dans l'en-tete. */}
         <div className="conv-foot" data-testid="conv-foot">

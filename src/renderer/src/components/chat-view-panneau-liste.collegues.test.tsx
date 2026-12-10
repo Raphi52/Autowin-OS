@@ -1,0 +1,360 @@
+// @vitest-environment happy-dom
+import { act, createElement, useState } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { FilsDesCollegues } from '../../../shared/fils-partages'
+import { PanneauDesConversations } from './chat-view-panneau-liste'
+import {
+  RELECTURE_DES_COLLEGUES_MS,
+  reinitialiserCollegueChoisi,
+  useCollegueChoisi
+} from './chat-collegue-choisi'
+import type { Conv } from './chat-view-types'
+
+/**
+ * La rangée des collègues au-dessus de la recherche de la liste des fils. Entrées qui doivent faire
+ * échouer ce fichier :
+ *  - une rangée ailleurs que JUSTE au-dessus de `.conv-search`, ou présente sans `filsDesCollegues` ;
+ *  - un autre choix que « Moi » au départ, un collègue sans fil partagé dans la rangée ;
+ *  - un collègue choisi dont la liste montre encore MES fils, ou les siens dans le désordre ;
+ *  - une recherche qui ne filtre pas ses fils sur le titre et le projet ;
+ *  - « Moi » ou un second clic sur son nom qui ne rend pas mes fils ;
+ *  - un clic sur un de ses fils, ou sur « Nouveau fil chez … », qui ne pose pas la sélection lue
+ *    par la colonne principale ;
+ *  - une relecture qui ne revient pas toutes les 10 s, ou qui continue le chat caché.
+ */
+
+const INDEX: FilsDesCollegues = {
+  collegues: [
+    {
+      compte: 'alice',
+      nom: 'Alice Martin',
+      enregistreA: '2026-12-10T09:00:00.000Z',
+      // Rangés dans le désordre : la liste les remet du plus récent au plus ancien.
+      fils: [
+        {
+          conversationId: 'conv-11',
+          titre: 'Export comptable',
+          projet: { cle: 'D:\\Compta', libelle: 'Compta' },
+          derniereActivite: '2026-12-09T16:00:00.000Z',
+          nbMessages: 4
+        },
+        {
+          conversationId: 'conv-10',
+          titre: 'Refonte de la facturation',
+          projet: { cle: 'D:\\Factures', libelle: 'Factures' },
+          derniereActivite: '2026-12-10T08:30:00.000Z',
+          nbMessages: 2
+        },
+        {
+          conversationId: 'conv-12',
+          titre: 'Relances clients',
+          projet: { cle: 'D:\\Factures', libelle: 'Factures' },
+          derniereActivite: '2026-12-08T10:00:00.000Z',
+          nbMessages: 1
+        }
+      ]
+    },
+    {
+      compte: 'bruno',
+      nom: 'Bruno',
+      enregistreA: '2026-12-08T10:00:00.000Z',
+      fils: [
+        {
+          conversationId: 'conv-20',
+          titre: 'Site vitrine',
+          projet: { cle: 'D:\\Site', libelle: 'Site' },
+          derniereActivite: '2026-12-08T09:00:00.000Z',
+          nbMessages: 1
+        }
+      ]
+    },
+    // Partage coupé : aucun fil, donc pas de nom dans la rangée.
+    {
+      compte: 'carole',
+      nom: 'Carole',
+      enregistreA: '2026-12-07T10:00:00.000Z',
+      coupe: true,
+      fils: []
+    }
+  ],
+  partage: { actif: true, dossier: 'D:\\Partage\\moi\\fils' }
+}
+
+const MES_FILS = [
+  { id: 'conv-1', title: 'Mon fil à moi', provider: 'claude' },
+  { id: 'conv-2', title: 'Mon autre fil', provider: 'claude' }
+] as Conv[]
+
+type Api = { filsDesCollegues?: () => Promise<FilsDesCollegues> }
+
+let racine: Root | null = null
+let hote: HTMLElement | null = null
+
+function poserApi(api: Api): void {
+  ;(window as unknown as { api: Api }).api = api
+}
+
+/** Un autre lecteur de l'état partagé, comme la colonne principale du chat le lira. */
+function Lecteur(): React.JSX.Element {
+  const { compte, selection } = useCollegueChoisi()
+  return createElement('pre', { 'data-testid': 'etat-lu' }, JSON.stringify({ compte, selection }))
+}
+
+/** Ce que le lecteur voit : le collègue choisi et la sélection. */
+const etatLu = (vue: HTMLElement): { compte: string | null; selection: unknown } =>
+  JSON.parse(vue.querySelector('[data-testid="etat-lu"]')?.textContent ?? '{}')
+
+/** Le panneau tel que ChatView le monte, avec SA recherche (un état) et mes fils en lignes simples. */
+function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
+  const [convQuery, setConvQuery] = useState('')
+  const rien = (): void => undefined
+  const panneau = createElement(PanneauDesConversations, {
+    activeId: 'conv-1',
+    cleRepriseQuota: '',
+    convDensity: 'normal',
+    conversationHits: MES_FILS.map((conversation) => ({ conversation, score: 1 })) as never,
+    conversationsPaneWidth: 300,
+    convQuery,
+    convs: MES_FILS,
+    convsCoupeesParQuota: [],
+    convSelectionMode: false,
+    convStatusFilter: 'toutes',
+    convViewMode: 'list',
+    coupuresParModele: [],
+    fermerToutesFenetresMosaique: rien,
+    lignesAffichables: MES_FILS.length,
+    marquerInactive: async () => undefined,
+    modelCatalog: [],
+    mosaicIds: [],
+    mosaicIdsRef: { current: [] },
+    newConv,
+    nouvelleFenetreMosaique: async () => undefined,
+    ouvrirDansMosaique: async () => undefined,
+    quitterModeSelection: rien,
+    rendreLignesListe: () =>
+      MES_FILS.map((c) =>
+        createElement('div', { key: c.id, 'data-testid': `mon-fil-${c.id}` }, c.title)
+      ),
+    reprendreConversationsCoupeesParQuota: rien,
+    reprendreSurUnAutreModele: async () => undefined,
+    repriseQuotaMasqueePour: null,
+    repriseQuotaNotice: null,
+    selectedConvIds: new Set<string>(),
+    setBulkDeleteAsking: rien,
+    setConvDensity: rien,
+    setConvFolderMenu: rien,
+    setConvQuery,
+    setConvStatusFilter: rien,
+    setConvViewMode: rien,
+    setListeTelOuverte: rien,
+    setRepriseQuotaMasqueePour: rien,
+    setSaisieCategorie: rien,
+    signalerFils: rien,
+    situationsDeLaReprise: []
+  })
+  return createElement('div', null, panneau, createElement(Lecteur))
+}
+
+async function attendre(): Promise<void> {
+  for (let i = 0; i < 5; i++) await act(async () => await Promise.resolve())
+}
+
+async function monter(newConv: () => void = () => undefined): Promise<HTMLElement> {
+  hote = document.createElement('div')
+  document.body.appendChild(hote)
+  racine = createRoot(hote)
+  act(() => racine?.render(createElement(Banc, { newConv })))
+  await attendre()
+  return hote
+}
+
+const parId = (vue: HTMLElement, id: string): HTMLElement | null =>
+  vue.querySelector(`[data-testid="${id}"]`)
+
+const cliquer = async (el: Element | null): Promise<void> => {
+  expect(el).not.toBeNull()
+  act(() => (el as HTMLElement).click())
+  await attendre()
+}
+
+/** Tape dans le champ comme au clavier : React n'entend que la valeur posée par le setter natif. */
+async function taper(champ: HTMLInputElement, texte: string): Promise<void> {
+  const poser = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+  act(() => {
+    poser?.call(champ, texte)
+    champ.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await attendre()
+}
+
+const filsDuCollegue = (vue: HTMLElement): string[] =>
+  [...vue.querySelectorAll('[data-testid^="chat-fil-collegue-"]')].map(
+    (l) => l.getAttribute('data-testid') ?? ''
+  )
+
+afterEach(() => {
+  act(() => racine?.unmount())
+  hote?.remove()
+  racine = null
+  hote = null
+  delete (window as unknown as { api?: Api }).api
+  reinitialiserCollegueChoisi()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+describe('liste des fils du chat : la rangée des collègues', () => {
+  it('sans filsDesCollegues (preload d’avant redémarrage), aucune rangée : mes fils seuls', async () => {
+    const vue = await monter()
+    expect(parId(vue, 'chat-collegues')).toBeNull()
+    expect(parId(vue, 'mon-fil-conv-1')).not.toBeNull()
+  })
+
+  it('aucun collègue qui partage un fil : aucune rangée', async () => {
+    poserApi({
+      filsDesCollegues: vi.fn(async () => ({ ...INDEX, collegues: [INDEX.collegues[2]] }))
+    })
+    const vue = await monter()
+    expect(parId(vue, 'chat-collegues')).toBeNull()
+  })
+
+  it('JUSTE au-dessus de la recherche : « Moi » choisi, puis un nom par collègue qui partage un fil', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
+    const vue = await monter()
+    const rangee = parId(vue, 'chat-collegues')
+    expect(rangee?.className).toContain('riviere-personnes')
+    const recherche = vue.querySelector('.conv-search')
+    expect(rangee?.closest('.chat-collegues')?.nextElementSibling).toBe(recherche)
+    const moi = parId(vue, 'chat-collegue-moi')
+    expect(moi?.textContent).toBe('Moi')
+    expect(moi?.getAttribute('aria-pressed')).toBe('true')
+    expect(parId(vue, 'chat-collegue-alice')?.textContent).toBe('Alice Martin')
+    expect(parId(vue, 'chat-collegue-bruno')?.textContent).toBe('Bruno')
+    // Partage coupé : pas de nom à choisir.
+    expect(parId(vue, 'chat-collegue-carole')).toBeNull()
+    // La couleur de la personne, celle de sa punaise sur le Board.
+    expect(parId(vue, 'chat-collegue-alice')?.style.getPropertyValue('--riviere-personne')).toBe(
+      '#e9bd4e'
+    )
+    expect(parId(vue, 'chat-collegue-alice')?.title).toContain('3 fils partagés')
+    // « Moi » d'office : mes fils, et le bouton reste le mien.
+    expect(parId(vue, 'mon-fil-conv-1')).not.toBeNull()
+    expect(filsDuCollegue(vue)).toEqual([])
+    expect(vue.querySelector('.conv-new-title')?.textContent).toBe('Nouveau fil')
+  })
+
+  it('un collègue choisi : SES fils, du plus récent au plus ancien, avec projet et date', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
+    const vue = await monter()
+    await cliquer(parId(vue, 'chat-collegue-alice'))
+    expect(parId(vue, 'chat-collegue-alice')?.getAttribute('aria-pressed')).toBe('true')
+    expect(parId(vue, 'chat-collegue-moi')?.getAttribute('aria-pressed')).toBe('false')
+    expect(parId(vue, 'mon-fil-conv-1')).toBeNull()
+    expect(filsDuCollegue(vue)).toEqual([
+      'chat-fil-collegue-conv-10',
+      'chat-fil-collegue-conv-11',
+      'chat-fil-collegue-conv-12'
+    ])
+    const ligne = parId(vue, 'chat-fil-collegue-conv-11')
+    expect(ligne?.textContent).toContain('Export comptable')
+    expect(ligne?.textContent).toContain('Compta')
+    expect(ligne?.textContent).toMatch(/09\/12\/2026/)
+    expect(vue.querySelector('.conv-new-title')?.textContent).toBe('Nouveau fil chez Alice Martin')
+    expect(etatLu(vue).compte).toBe('alice')
+  })
+
+  it('la recherche filtre SES fils sur le titre et sur le projet', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
+    const vue = await monter()
+    await cliquer(parId(vue, 'chat-collegue-alice'))
+    const champ = vue.querySelector('.conv-search input') as HTMLInputElement
+    // Par le projet, sans les accents ni la casse.
+    await taper(champ, 'FACTURES')
+    expect(filsDuCollegue(vue)).toEqual(['chat-fil-collegue-conv-10', 'chat-fil-collegue-conv-12'])
+    // Par le titre.
+    await taper(champ, 'comptable')
+    expect(filsDuCollegue(vue)).toEqual(['chat-fil-collegue-conv-11'])
+    await taper(champ, 'introuvable')
+    expect(filsDuCollegue(vue)).toEqual([])
+    expect(vue.querySelector('.conv-search-empty')).not.toBeNull()
+  })
+
+  it('« Moi », ou un second clic sur son nom, rend mes fils', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
+    const vue = await monter()
+    await cliquer(parId(vue, 'chat-collegue-bruno'))
+    expect(filsDuCollegue(vue)).toEqual(['chat-fil-collegue-conv-20'])
+    await cliquer(parId(vue, 'chat-collegue-moi'))
+    expect(filsDuCollegue(vue)).toEqual([])
+    expect(parId(vue, 'mon-fil-conv-2')).not.toBeNull()
+    expect(etatLu(vue).compte).toBeNull()
+    await cliquer(parId(vue, 'chat-collegue-bruno'))
+    await cliquer(parId(vue, 'chat-collegue-bruno'))
+    expect(filsDuCollegue(vue)).toEqual([])
+    expect(parId(vue, 'mon-fil-conv-1')).not.toBeNull()
+    expect(vue.querySelector('.conv-new-title')?.textContent).toBe('Nouveau fil')
+  })
+
+  it('un de ses fils cliqué devient la sélection collègue et sa ligne passe active ; « Moi » la lève', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
+    const vue = await monter()
+    await cliquer(parId(vue, 'chat-collegue-alice'))
+    await cliquer(parId(vue, 'chat-fil-collegue-conv-11')?.querySelector('button') ?? null)
+    expect(etatLu(vue).selection).toEqual({
+      compte: 'alice',
+      conversationId: 'conv-11',
+      nouveau: false
+    })
+    expect(parId(vue, 'chat-fil-collegue-conv-11')?.className).toContain('active')
+    expect(parId(vue, 'chat-fil-collegue-conv-10')?.className).not.toContain('active')
+    await cliquer(parId(vue, 'chat-collegue-moi'))
+    expect(etatLu(vue).selection).toBeNull()
+  })
+
+  it('« Nouveau fil chez … » pose la sélection « nouveau » sans créer de fil chez moi', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
+    const newConv = vi.fn()
+    const vue = await monter(newConv)
+    await cliquer(parId(vue, 'chat-collegue-alice'))
+    await cliquer(vue.querySelector('.conv-new-row'))
+    expect(newConv).not.toHaveBeenCalled()
+    expect(etatLu(vue).selection).toEqual({ compte: 'alice', conversationId: null, nouveau: true })
+    expect(vue.querySelector('.conv-new-row')?.className).toContain('active')
+    // Sous « Moi », le bouton reste le mien.
+    await cliquer(parId(vue, 'chat-collegue-moi'))
+    await cliquer(vue.querySelector('.conv-new-row'))
+    expect(newConv).toHaveBeenCalledTimes(1)
+  })
+
+  it('relu toutes les 10 s tant que le chat est affiché, plus une fois caché', async () => {
+    vi.useFakeTimers()
+    // Le vrai signal « affiché » : la liste entre ou sort de l'écran (vue du chat masquée).
+    let signaler: ((affiche: boolean) => void) | null = null
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(rappel: (entrees: { isIntersecting: boolean }[]) => void) {
+          signaler = (affiche) => rappel([{ isIntersecting: affiche }])
+        }
+        observe = (): void => undefined
+        disconnect = (): void => undefined
+      }
+    )
+    const lire = vi.fn(async () => INDEX)
+    poserApi({ filsDesCollegues: lire })
+    await monter()
+    expect(lire).toHaveBeenCalledTimes(1)
+    await act(async () => vi.advanceTimersByTime(RELECTURE_DES_COLLEGUES_MS))
+    expect(lire).toHaveBeenCalledTimes(2)
+    act(() => signaler?.(false))
+    await act(async () => vi.advanceTimersByTime(RELECTURE_DES_COLLEGUES_MS * 3))
+    expect(lire).toHaveBeenCalledTimes(2)
+    // De retour à l'écran : relu tout de suite, puis à la cadence.
+    act(() => signaler?.(true))
+    await attendre()
+    expect(lire).toHaveBeenCalledTimes(3)
+    await act(async () => vi.advanceTimersByTime(RELECTURE_DES_COLLEGUES_MS))
+    expect(lire).toHaveBeenCalledTimes(4)
+  })
+})

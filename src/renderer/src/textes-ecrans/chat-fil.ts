@@ -454,6 +454,18 @@ export const TEXTES_FR = {
   'liste.recherche.effacer': 'Effacer la recherche',
   'liste.nouveau.titre': 'Démarrer une nouvelle conversation',
   'liste.nouveau': 'Nouveau fil',
+
+  // chat-view-panneau-liste.tsx — la rangée des collègues au-dessus de la recherche
+  'collegues.aria': 'Voir les fils de',
+  'collegues.moi': 'Moi',
+  'collegues.fil': '{n} fil partagé',
+  'collegues.fils': '{n} fils partagés',
+  'collegues.activite': 'actif le {date}',
+  'collegues.liste.aria': 'Fils de {nom}',
+  'collegues.nouveau': 'Nouveau fil chez {nom}',
+  'collegues.nouveau.titre':
+    'Écrire à {nom} dans un fil neuf : la demande part chez lui et attend son accord',
+
   'selection.annuler': 'Annuler la sélection',
   'liste.desarchiver': 'Désarchiver',
   'liste.archiver': 'Archiver',
@@ -1050,6 +1062,18 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'liste.recherche.effacer': 'Clear the search',
   'liste.nouveau.titre': 'Start a new conversation',
   'liste.nouveau': 'New thread',
+
+  // chat-view-panneau-liste.tsx — the colleagues row above the search
+  'collegues.aria': 'See the threads of',
+  'collegues.moi': 'Me',
+  'collegues.fil': '{n} shared thread',
+  'collegues.fils': '{n} shared threads',
+  'collegues.activite': 'active on {date}',
+  'collegues.liste.aria': 'Threads of {nom}',
+  'collegues.nouveau': 'New thread for {nom}',
+  'collegues.nouveau.titre':
+    'Write to {nom} in a new thread: the request goes to them and waits for their approval',
+
   'selection.annuler': 'Clear selection',
   'liste.desarchiver': 'Unarchive',
   'liste.archiver': 'Archive',

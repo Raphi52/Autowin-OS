@@ -177,6 +177,26 @@
   font-size: 11px;
   line-height: 1.4;
 }
+/* La rangée des collègues, au-dessus de la recherche : ses noms passent à la ligne au lieu de
+   déborder du panneau. */
+.chat-collegues {
+  flex: none;
+}
+.chat-collegues .riviere-personnes {
+  display: flex;
+}
+/* Projet et date sous le titre d'un fil de collègue : toujours visibles, quel que soit le cran de
+   densité, quand la ligne `.conv-meta` de mes fils se masque en cran serré et normal. */
+.chat-fil-collegue-meta {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--chat-conv-meta);
+  font-size: 10px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .conv-date-sort {
   align-self: flex-end;
   display: inline-flex;
