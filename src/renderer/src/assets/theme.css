@@ -842,6 +842,12 @@ details:not(
   place-items: center;
   width: 0.8375em;
   height: 0.8375em;
+  /* L'orbite qui tourne deborde de sa boite carree (jusqu'a 1,18 em en diagonale), et ce debord
+     comptait pour l'ascenseur du conteneur : une liste qui tenait au pixel pres le voyait
+     apparaitre et disparaitre au rythme de la rotation (liste des lots, contenu 101 -> 103 px).
+     `contain: layout` fait de ce debord un simple dessin, sans rien couper. Pose sur les plans et
+     non sur .aw-atom : l'atome garde sa ligne de base, donc sa place exacte dans le texte. */
+  contain: layout;
 }
 .aw-atom__plane > * {
   grid-area: 1/1;
