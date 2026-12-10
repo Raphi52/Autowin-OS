@@ -8,6 +8,7 @@ import { gunzip, gzip } from 'node:zlib'
 import type { PlanDeLots } from '../../shared/plan-de-lots'
 import type {
   EtatDuCodeImporte,
+  ResultatDEnvoiDeFil,
   ResultatExportDeFil,
   ResultatImportDeFil
 } from '../../shared/export-de-fil'
@@ -22,6 +23,9 @@ import {
   type PaquetDeFil
 } from '../conversations/paquet-de-fil'
 import { dossierDuFilOuvertPar } from '../conversations/bascule-dossier-conversation'
+import type { DossierDuBoard } from '../board/board-dossier'
+import { creerFilsEnvoyesEntrePostes, type FilRecu } from '../board/fils-envoyes-entre-postes'
+import { ensureAutowinAppData } from '../app/app-data'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
 import { isConversation } from '../store/conversations-disk'
 import type { Conversation, ConversationStore } from '../store/conversations'
@@ -252,6 +256,30 @@ export async function importerPaquet(
   }
 }
 
+/**
+ * Le dossier du dépôt ICI quand personne n'est là pour le désigner (fil reçu d'un collègue) : le
+ * même chemin s'il existe, sinon un dossier de projet déjà connu de ce poste qui porte le même nom ;
+ * sinon aucun, et le fil garde le chemin d'origine.
+ */
+export function dossierLocalSansDemander(
+  depot: DepotDuPaquet | undefined,
+  dossiersConnus: readonly string[],
+  existe: (chemin: string) => boolean
+): string | undefined {
+  if (!depot) return undefined
+  if (existe(depot.chemin)) return depot.chemin
+  const nom = (chemin: string): string => basename(chemin.replace(/[\\/]+$/, '')).toLowerCase()
+  const voulu = nom(depot.chemin)
+  return dossiersConnus.find((d) => nom(d) === voulu && existe(d))
+}
+
+/** Ce que l'avis dit à l'arrivée d'un fil envoyé par un collègue. */
+export function texteDuFilRecu(fil: FilRecu): string {
+  return fil.resultat.ok
+    ? `Fil « ${fil.titre} » reçu de ${fil.compte} : il est dans ta liste.`
+    : `Fil « ${fil.titre} » envoyé par ${fil.compte}, non importé : ${fil.resultat.raison}`
+}
+
 /** Nom de fichier proposé : le titre du fil, sans ce que Windows refuse. */
 export function nomDuFichier(titre: string): string {
   // Les caractères de contrôle (codes < 32) d'abord, puis ceux que Windows refuse dans un nom.
@@ -267,10 +295,83 @@ export function nomDuFichier(titre: string): string {
 
 export function registerExportDeFilIpc(
   ctx: ContexteIpcChat,
-  deps: { suiviDesPlans: SuiviDesPlans }
+  deps: {
+    suiviDesPlans: SuiviDesPlans
+    /** Le dossier du Board : c'est par lui qu'un fil part chez un collègue choisi. */
+    dossierDuBoard: Pick<DossierDuBoard, 'etat'>
+  }
 ): void {
-  const { broadcast, os, pickPath, pickSavePath } = ctx
+  const { appDataRoot, broadcast, os, pickPath, pickSavePath } = ctx
   const plans = (): readonly PlanDeLots[] => deps.suiviDesPlans.coordinateur?.plans() ?? []
+  const depsImport = (): DepsImport => ({
+    store: os.conversations,
+    ...(deps.suiviDesPlans.coordinateur ? { coordinateur: deps.suiviDesPlans.coordinateur } : {}),
+    git: gitDuPoste,
+    maintenant: () => Date.now()
+  })
+  const choisirUnFichierExporte = (sender: Electron.WebContents): Promise<string | null> =>
+    pickPath(sender, 'openFile', [
+      { name: 'Fil exporté par Autowin', extensions: [EXTENSION_DU_PAQUET, 'json'] }
+    ])
+  const lire = async (
+    contenu: Buffer
+  ): Promise<{ ok: true; paquet: PaquetDeFil } | { ok: false; erreur: string }> => {
+    try {
+      return lirePaquet(await decoderPaquet(contenu))
+    } catch {
+      return { ok: false, erreur: 'ce fichier n’est pas un fil exporté par Autowin.' }
+    }
+  }
+
+  // Les fils envoyés par un collègue entrent ici sans rien demander ; les miens partent chez lui.
+  const filsEnvoyes = creerFilsEnvoyesEntrePostes({
+    // Même dossier et même sous-dossier que `board.json` : c'est là que les collègues me lisent.
+    ou: () => {
+      const { dossier, cible } = deps.dossierDuBoard.etat()
+      return dossier && cible ? { dossier, poste: basename(cible) } : null
+    },
+    donnees: ensureAutowinAppData(appDataRoot),
+    lire,
+    importer: (paquet) => {
+      const dossiersConnus = [
+        ...new Set(
+          os.conversations.listResumes().flatMap((r) => (r.projectPath ? [r.projectPath] : []))
+        )
+      ]
+      return importerPaquet(
+        depsImport(),
+        paquet,
+        dossierLocalSansDemander(paquet.dossier, dossiersConnus, existsSync)
+      )
+    },
+    // Un plan reçu avant que les plans de lots soient démarrés attend la relève suivante.
+    pret: () => Boolean(deps.suiviDesPlans.coordinateur),
+    recu: (fil) => {
+      if (fil.resultat.ok) {
+        broadcast({ type: 'refresh', scope: 'conversations' })
+        broadcast({ type: 'refresh', scope: 'plans-de-lots' })
+      }
+      broadcast({ type: 'toast', text: texteDuFilRecu(fil) })
+    }
+  })
+  void os.conversations.archivesChargees.catch(() => undefined).then(() => filsEnvoyes.demarrer())
+
+  ipcMain.handle(
+    'os:fils:envoyer-a-un-collegue',
+    async (event, compte: unknown): Promise<ResultatDEnvoiDeFil> => {
+      assertTrustedRendererSender(event, 'Envoi de fil à un collègue')
+      const choisi = await choisirUnFichierExporte(event.sender)
+      if (!choisi) return { ok: false, raison: 'annulé' }
+      let contenu: Buffer
+      try {
+        contenu = await readFile(choisi)
+      } catch {
+        return { ok: false, raison: `fichier illisible : ${basename(choisi)}.` }
+      }
+      // Le compte est revalidé sur sa forme : aucun chemin ne sort de mon sous-dossier.
+      return filsEnvoyes.envoyer(compte, contenu)
+    }
+  )
 
   ipcMain.handle(
     'os:fils:exporter',
@@ -310,9 +411,7 @@ export function registerExportDeFilIpc(
 
   ipcMain.handle('os:fils:importer', async (event): Promise<ResultatImportDeFil> => {
     assertTrustedRendererSender(event, 'Import de fil')
-    const choisi = await pickPath(event.sender, 'openFile', [
-      { name: 'Fil exporté par Autowin', extensions: [EXTENSION_DU_PAQUET, 'json'] }
-    ])
+    const choisi = await choisirUnFichierExporte(event.sender)
     if (!choisi) return { ok: false, raison: 'annulé' }
     let lecture: ReturnType<typeof lirePaquet>
     try {
@@ -343,18 +442,7 @@ export function registerExportDeFilIpc(
           }
       }
     }
-    const resultat = await importerPaquet(
-      {
-        store: os.conversations,
-        ...(deps.suiviDesPlans.coordinateur
-          ? { coordinateur: deps.suiviDesPlans.coordinateur }
-          : {}),
-        git: gitDuPoste,
-        maintenant: () => Date.now()
-      },
-      paquet,
-      dossierLocal
-    )
+    const resultat = await importerPaquet(depsImport(), paquet, dossierLocal)
     if (resultat.ok) {
       broadcast({ type: 'refresh', scope: 'conversations' })
       broadcast({ type: 'refresh', scope: 'plans-de-lots' })

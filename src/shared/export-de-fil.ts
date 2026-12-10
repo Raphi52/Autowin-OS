@@ -25,6 +25,13 @@ export type ResultatExportDeFil =
   | { ok: false; raison: string }
 
 /**
+ * Ce que rend l'envoi d'un fil exporté à un collègue choisi (canal `os:fils:envoyer-a-un-collegue`) :
+ * le fichier est déposé sur le partage du Board, son Autowin l'importera sans rien lui demander.
+ */
+export type ResultatDEnvoiDeFil =
+  { ok: true; id: string; titre: string; fils: number } | { ok: false; raison: string }
+
+/**
  * État du code du plan dans le dossier choisi à l'import : `a-jour` (la branche courante contient
  * le commit noté), `a-tirer` (le dépôt a ce commit, au besoin après `git fetch`, mais la branche
  * courante pas encore : un `git pull` l'y amène), `manquant` (aucun distant ne l'a donné),

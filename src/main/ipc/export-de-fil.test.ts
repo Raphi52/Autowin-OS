@@ -12,11 +12,13 @@ import type { LotDuPlan, PlanDeLots } from '../../shared/plan-de-lots'
 import { lirePaquet } from '../conversations/paquet-de-fil'
 import {
   decoderPaquet,
+  dossierLocalSansDemander,
   encoderPaquet,
   etatDuCode,
   importerPaquet,
   nomDuFichier,
   preparerExport,
+  texteDuFilRecu,
   type GitDuPoste
 } from './export-de-fil'
 
@@ -285,5 +287,49 @@ describe('nomDuFichier', () => {
   it('garde le titre, sans les caractères que Windows refuse', () => {
     expect(nomDuFichier('Plan : « tout » / v2?')).toBe('Plan « tout » v2.autowin-fil')
     expect(nomDuFichier('  ')).toBe('fil.autowin-fil')
+  })
+})
+
+describe('dossierLocalSansDemander — un fil reçu d’un collègue, sans personne pour choisir', () => {
+  const depot = { chemin: 'D:\\Projet-Factures', distants: [] } as unknown as Parameters<
+    typeof dossierLocalSansDemander
+  >[0]
+  it('le même chemin s’il existe ici', () => {
+    expect(dossierLocalSansDemander(depot, [], (c) => c === 'D:\\Projet-Factures')).toBe(
+      'D:\\Projet-Factures'
+    )
+  })
+  it('sinon un dossier de projet déjà connu du poste, au même nom', () => {
+    const connus = ['C:\\Code\\autre', 'E:\\dev\\projet-factures\\']
+    expect(dossierLocalSansDemander(depot, connus, (c) => c.startsWith('E:'))).toBe(
+      'E:\\dev\\projet-factures\\'
+    )
+  })
+  it('sinon aucun : le fil garde le chemin d’origine', () => {
+    expect(dossierLocalSansDemander(depot, ['C:\\Code\\autre'], () => false)).toBeUndefined()
+    expect(dossierLocalSansDemander(undefined, ['C:\\x'], () => true)).toBeUndefined()
+  })
+})
+
+describe('texteDuFilRecu', () => {
+  it('dit d’où vient le fil reçu, ou pourquoi il n’est pas entré', () => {
+    const ok = {
+      ok: true as const,
+      depart: 'conv-9',
+      fils: 1,
+      poste: 'alice',
+      code: 'inconnu' as const
+    }
+    expect(texteDuFilRecu({ compte: 'alice', id: 'a', titre: 'Export', resultat: ok })).toBe(
+      'Fil « Export » reçu de alice : il est dans ta liste.'
+    )
+    expect(
+      texteDuFilRecu({
+        compte: 'alice',
+        id: 'a',
+        titre: 'Export',
+        resultat: { ok: false, raison: 'disque plein' }
+      })
+    ).toBe('Fil « Export » envoyé par alice, non importé : disque plein')
   })
 })

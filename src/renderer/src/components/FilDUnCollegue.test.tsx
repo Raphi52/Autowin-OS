@@ -155,6 +155,8 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
       })
     )
     await attendre()
+    // Le choix d'un collègue passe par le menu au-dessus de la recherche : ouvert d'abord.
+    await cliquer(parId(harnais.container, 'chat-collegues'))
     await cliquer(parId(harnais.container, 'chat-collegue-alice'))
     await cliquer(
       parId(harnais.container, 'chat-fil-collegue-conv-10')?.querySelector('button') ?? null
@@ -268,6 +270,7 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
       })
     )
     await attendre()
+    await cliquer(parId(h.container, 'chat-collegues'))
     await cliquer(parId(h.container, 'chat-collegue-alice'))
     await cliquer(h.container.querySelector('.conv-new-row'))
     const fil = parId(h.container, 'fil-collegue') as HTMLElement
@@ -322,6 +325,7 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
       ]
       expect(aCote.map(affichage)).toEqual(['none', 'none', 'none'])
       // Jumeau : « Moi » rend ma conversation avec ses panneaux, et le plein cadre reprend sa place.
+      await cliquer(parId(h.container, 'chat-collegues'))
       await cliquer(parId(h.container, 'chat-collegue-moi'))
       expect(aCote.map(affichage)).toEqual(['block', 'flex', 'flex'])
       const pleinCadre = panneau('lisere-dessus navigateur-panneau is-plein-cadre')
@@ -337,6 +341,7 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
     // Ma conversation reste montée sous le fil du collègue : son champ garde ce que j'y ai tapé.
     const maSaisie = h.container.querySelector('.chat:not(.fil-collegue) textarea')
     expect(maSaisie).not.toBeNull()
+    await cliquer(parId(h.container, 'chat-collegues'))
     await cliquer(parId(h.container, 'chat-collegue-moi'))
     expect(parId(h.container, 'fil-collegue')).toBeNull()
     expect(h.container.querySelector('.chat:not(.fil-collegue) textarea')).toBe(maSaisie)
@@ -409,6 +414,47 @@ afterEach(() => {
   delete (window as unknown as { api?: unknown }).api
   vi.restoreAllMocks()
   vi.useRealTimers()
+})
+
+describe('le fil d’un collègue : son plan de lots, rangé comme dans mon chat', () => {
+  /** Les fils d'Alice, où conv-10 mène un plan de deux lots. */
+  const avecLots = [
+    ...INDEX.collegues[0].fils,
+    ...[2, 1].map((rang) => ({
+      ...INDEX.collegues[0].fils[0],
+      conversationId: `conv-lot-${rang}`,
+      titre: `Lot ${rang}/2 — facturation`,
+      lot: { chef: 'conv-10', rang, total: 2 }
+    }))
+  ]
+
+  it('le chef ouvert liste ses lots par rang ; un clic ouvre le lot', async () => {
+    poserApi({ filDUnCollegue: vi.fn(async () => FIL) })
+    const onOuvrirFil = vi.fn()
+    const vue = await monter(filDAlice({ fils: avecLots, onOuvrirFil }))
+    const lignes = [...vue.querySelectorAll('[data-testid^="fil-collegue-lot-"]')]
+    expect(lignes.map((l) => l.textContent)).toEqual(['Lot 1/2facturation', 'Lot 2/2facturation'])
+    act(() => (lignes[1] as HTMLElement).click())
+    expect(onOuvrirFil).toHaveBeenCalledWith('conv-lot-2')
+    expect(parId(vue, 'fil-collegue-retour')).toBeNull()
+  })
+
+  it('un lot ouvert ramène à son chef ; un fil seul n’a pas de plan', async () => {
+    poserApi({ filDUnCollegue: vi.fn(async () => null) })
+    const onOuvrirFil = vi.fn()
+    const vue = await monter(
+      filDAlice({
+        fils: avecLots,
+        onOuvrirFil,
+        cible: { compte: 'alice', conversationId: 'conv-lot-1', nouveau: false }
+      })
+    )
+    act(() => parId(vue, 'fil-collegue-retour')?.click())
+    expect(onOuvrirFil).toHaveBeenCalledWith('conv-10')
+    act(() => racine?.unmount())
+    const seul = await monter(filDAlice())
+    expect(parId(seul, 'fil-collegue-plan')).toBeNull()
+  })
 })
 
 describe('le fil d’un collègue : lecture', () => {

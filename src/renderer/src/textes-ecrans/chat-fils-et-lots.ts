@@ -310,7 +310,15 @@ export const TEXTES_FR = {
     'Ton dossier {dossier} n’a pas encore le code du plan : tire-le depuis {distant} avant de reprendre.',
   'import.code.manquantSansDistant':
     'Ton dossier {dossier} n’a pas encore le code du plan : récupère-le avant de reprendre.',
-  'import.echec': 'Import impossible : {raison}'
+  'import.echec': 'Import impossible : {raison}',
+  'envoi.bouton.titre':
+    'Importer un fil exporté (fichier .autowin-fil) chez {nom} : il entre dans sa liste sans rien lui demander',
+  'envoi.bouton.aria': 'Importer un fil chez {nom}',
+  'envoi.indisponible':
+    'Envoi à un collègue indisponible : Autowin doit redémarrer pour charger cette fonction.',
+  'envoi.fait':
+    'Fil « {titre} » déposé chez {nom} : il entre dans sa liste dès que son Autowin le relit, sans rien lui demander.',
+  'envoi.echec': 'Fil non envoyé à {nom} : {raison}'
 } as const
 
 export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
@@ -588,7 +596,15 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
     'Your folder {dossier} does not have the plan’s code yet: pull it from {distant} before resuming.',
   'import.code.manquantSansDistant':
     'Your folder {dossier} does not have the plan’s code yet: fetch it before resuming.',
-  'import.echec': 'Import failed: {raison}'
+  'import.echec': 'Import failed: {raison}',
+  'envoi.bouton.titre':
+    'Import an exported thread (.autowin-fil file) for {nom}: it enters their list without asking them',
+  'envoi.bouton.aria': 'Import a thread for {nom}',
+  'envoi.indisponible':
+    'Sending to a teammate unavailable: Autowin must restart to load this feature.',
+  'envoi.fait':
+    'Thread “{titre}” dropped for {nom}: it enters their list as soon as their Autowin reads it, without asking them.',
+  'envoi.echec': 'Thread not sent to {nom}: {raison}'
 }
 
 /** Clé → raison pour laquelle son anglais reste identique au français. */

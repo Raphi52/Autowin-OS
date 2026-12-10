@@ -1,4 +1,8 @@
-import type { ResultatExportDeFil, ResultatImportDeFil } from '../../../shared/export-de-fil'
+import type {
+  ResultatDEnvoiDeFil,
+  ResultatExportDeFil,
+  ResultatImportDeFil
+} from '../../../shared/export-de-fil'
 import { traduireChatFilsEtLots } from '../textes-ecrans/chat-fils-et-lots'
 import { langueCourante } from '../langue'
 
@@ -14,8 +18,14 @@ const t = (
 ): string => traduireChatFilsEtLots(cle, langueCourante(), valeurs)
 
 /** Le pont manque : preload chargé avant cette fonction, il faut un redémarrage. */
-export const texteIndisponible = (geste: 'export' | 'import'): string =>
-  t(geste === 'export' ? 'export.indisponible' : 'import.indisponible')
+export const texteIndisponible = (geste: 'export' | 'import' | 'envoi'): string =>
+  t(`${geste}.indisponible`)
+
+/** Après l'envoi d'un fil exporté au collègue `nom` ; `undefined` : geste annulé, rien à dire. */
+export function texteDeLEnvoi(r: ResultatDEnvoiDeFil, nom: string): string | undefined {
+  if (!r.ok) return r.raison === 'annulé' ? undefined : t('envoi.echec', { nom, raison: r.raison })
+  return t('envoi.fait', { titre: r.titre, nom })
+}
 
 /** `undefined` : geste annulé par l'utilisateur, rien à dire. */
 export function texteDeLExport(r: ResultatExportDeFil): string | undefined {

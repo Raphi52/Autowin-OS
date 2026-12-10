@@ -155,15 +155,17 @@ export function registerChatIpc(ctx: ContexteIpcChat): SuiviDuPlan {
     dossierDesRetours,
     dossierDesCopiesDeFil,
     boardDuPoste,
-    mesureDesEcarts
-  } = registerConversationsEtBoardIpc(ctx, { suiviDesFilsCoupes })
+    mesureDesEcarts,
+    dossierDuBoard
+  } = registerConversationsEtBoardIpc(ctx, { suiviDesFilsCoupes, suiviDesPlans })
 
   // Brain et apprentissage par l’issue : src/main/ipc/chat-brain.ts.
   registerBrainEtApprentissageIpc(ctx)
   // Runs, fichiers, état de l’app et plans de lots : src/main/ipc/chat-runs-et-plans.ts.
   registerRunsEtPlansIpc(ctx, { suiviDesPlans })
   // Exporter un fil et son plan de lots, l'importer d'un autre poste : src/main/ipc/export-de-fil.ts.
-  registerExportDeFilIpc(ctx, { suiviDesPlans })
+  // Un collègue choisi : le fil exporté part dans SA liste, importé chez lui sans accord.
+  registerExportDeFilIpc(ctx, { suiviDesPlans, dossierDuBoard })
   // Chat transparent : l'agent converse ET pilote l'app dans le même tour.
   // conversationId (optionnel) → le tour est PERSISTÉ dans la conversation (fil rechargeable).
   // Le corps du tour vit dans src/main/chat/run-pilot-chat.ts : il ne capturait rien d'autre que

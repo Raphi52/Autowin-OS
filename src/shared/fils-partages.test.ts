@@ -171,6 +171,25 @@ describe('indexLisible', () => {
     expect(lu?.poste).toEqual({ compte: 'alice', nom: 'Alice' })
   })
 
+  it('le rangement d’un lot est gardé s’il est lisible, écarté seul sinon', () => {
+    const lu = indexLisible(
+      index([
+        ligne('chef'),
+        { ...ligne('lot-1'), lot: { chef: 'chef', rang: 1, total: 2 } },
+        { ...ligne('lot-2'), lot: { chef: '../x', rang: 2, total: 2 } },
+        { ...ligne('lot-3'), lot: { chef: 'chef', rang: 3, total: 2 } },
+        { ...ligne('lot-4'), lot: { chef: 'lot-4', rang: 1, total: 1 } }
+      ])
+    )
+    expect(lu?.fils.map((f) => [f.conversationId, f.lot])).toEqual([
+      ['chef', undefined],
+      ['lot-1', { chef: 'chef', rang: 1, total: 2 }],
+      ['lot-2', undefined],
+      ['lot-3', undefined],
+      ['lot-4', undefined]
+    ])
+  })
+
   it('un index coupé ne rend aucun fil, même s’il en liste', () => {
     expect(indexLisible(index([ligne('conv-1')], { coupe: true }))).toMatchObject({
       coupe: true,

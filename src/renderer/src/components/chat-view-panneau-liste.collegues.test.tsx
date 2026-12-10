@@ -95,6 +95,29 @@ const INDEX: FilsDesCollegues = {
   quota: { restant: 37, fenetre: '5 h', mesureA: ilYA(30_000) }
 }
 
+/** Le même partage, où « Refonte de la facturation » mène un plan de deux lots. */
+const AVEC_LOTS: FilsDesCollegues = {
+  ...INDEX,
+  collegues: INDEX.collegues.map((c) =>
+    c.compte !== 'alice'
+      ? c
+      : {
+          ...c,
+          fils: [
+            ...c.fils,
+            ...[1, 2].map((rang) => ({
+              conversationId: `conv-lot-${rang}`,
+              titre: `Lot ${rang}/2 — facturation`,
+              projet: { cle: 'D:\\Factures', libelle: 'Factures' },
+              derniereActivite: '2026-12-10T08:4' + rang + ':00.000Z',
+              nbMessages: 3,
+              lot: { chef: 'conv-10', rang, total: 2 }
+            }))
+          ]
+        }
+  )
+}
+
 const MES_FILS = [
   { id: 'conv-1', title: 'Mon fil à moi', provider: 'claude' },
   { id: 'conv-2', title: 'Mon autre fil', provider: 'claude' }
@@ -127,6 +150,10 @@ function Lecteur(): React.JSX.Element {
 const etatLu = (vue: HTMLElement): { compte: string | null; selection: unknown } =>
   JSON.parse(vue.querySelector('[data-testid="etat-lu"]')?.textContent ?? '{}')
 
+/** Les deux gestes du bouton Importer du pied de liste : ici, ou chez le collègue choisi. */
+const importerFil = vi.fn(async () => undefined)
+const envoyerFilAUnCollegue = vi.fn(async (_compte: string, _nom: string) => undefined)
+
 /** Le panneau tel que ChatView le monte, avec SA recherche (un état) et mes fils en lignes simples. */
 function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
   const [convQuery, setConvQuery] = useState('')
@@ -145,6 +172,8 @@ function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
     convViewMode: 'list',
     coupuresParModele: [],
     fermerToutesFenetresMosaique: rien,
+    importerFil,
+    envoyerFilAUnCollegue,
     lignesAffichables: MES_FILS.length,
     marquerInactive: async () => undefined,
     modelCatalog: [],
@@ -237,6 +266,8 @@ afterEach(() => {
   hote = null
   delete (window as unknown as { api?: Api }).api
   reinitialiserCollegueChoisi()
+  importerFil.mockClear()
+  envoyerFilAUnCollegue.mockClear()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
@@ -356,6 +387,22 @@ describe('liste des fils du chat : le menu des collègues', () => {
     expect(etatLu(vue).compte).toBe('alice')
   })
 
+  it('le bouton Importer : « Moi », il importe ici ; un collègue choisi, le fil part chez lui', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
+    const vue = await monter()
+    const bouton = (): HTMLElement | null => parId(vue, 'conv-importer-fil')
+    expect(bouton()?.getAttribute('aria-label')).toBe('Importer un fil')
+    await cliquer(bouton())
+    expect(importerFil).toHaveBeenCalledTimes(1)
+    expect(envoyerFilAUnCollegue).not.toHaveBeenCalled()
+    await choisir(vue, 'alice')
+    expect(bouton()?.getAttribute('aria-label')).toBe('Importer un fil chez Alice Martin')
+    expect(bouton()?.getAttribute('title')).toContain('sans rien lui demander')
+    await cliquer(bouton())
+    expect(envoyerFilAUnCollegue).toHaveBeenCalledWith('alice', 'Alice Martin')
+    expect(importerFil).toHaveBeenCalledTimes(1)
+  })
+
   it('« Nouveau fil chez … » passe à la ligne au lieu de couper le nom ; le mien ne change pas', async () => {
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
     const vue = await monter()
@@ -369,6 +416,25 @@ describe('liste des fils du chat : le menu des collègues', () => {
     expect(regle).toContain('white-space: normal')
     await choisir(vue, 'moi')
     expect(bouton()).not.toContain('chez-collegue')
+  })
+
+  it('SES lots se rangent sous leur chef, qui dit combien il en mène ; une recherche les montre', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => AVEC_LOTS) })
+    const vue = await monter()
+    await choisir(vue, 'alice')
+    expect(filsDuCollegue(vue)).toEqual([
+      'chat-fil-collegue-conv-10',
+      'chat-fil-collegue-conv-11',
+      'chat-fil-collegue-conv-12'
+    ])
+    expect(parId(vue, 'chat-lots-du-collegue-conv-10')?.textContent).toBe(' · 2 lots')
+    expect(parId(vue, 'chat-lots-du-collegue-conv-11')).toBeNull()
+    const champ = vue.querySelector('.conv-search input') as HTMLInputElement
+    await taper(champ, 'lot')
+    expect(filsDuCollegue(vue)).toEqual([
+      'chat-fil-collegue-conv-lot-2',
+      'chat-fil-collegue-conv-lot-1'
+    ])
   })
 
   it('la recherche filtre SES fils sur le titre et sur le projet', async () => {

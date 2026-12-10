@@ -29,6 +29,8 @@ import {
   type ProjetDuFilPartage
 } from '../../../shared/fils-partages'
 import { useTextesEquipe } from '../textes-ecrans/equipe'
+import { useTextesChatFilsEtLots } from '../textes-ecrans/chat-fils-et-lots'
+import { planDuFilDuCollegue, titreSansRang } from './lots-chez-le-collegue'
 import {
   choisirCollegue,
   ouvrirChezLeCollegue,
@@ -379,7 +381,14 @@ export function FilDUnCollegue({
   onOuvrirFil: (conversationId: string) => void
 }): React.JSX.Element {
   const { t } = useTextesEquipe()
+  const { t: tl } = useTextesChatFilsEtLots()
   const lecture = useFilPartage(cible.compte, cible.conversationId, actif)
+  // Ses lots se rangent sous leur chef, comme dans mon chat : le chef ouvert mène à chacun, un lot
+  // ouvert ramène au chef.
+  const plan = useMemo(
+    () => (cible.nouveau ? null : planDuFilDuCollegue(fils, cible.conversationId)),
+    [fils, cible.nouveau, cible.conversationId]
+  )
   const mesEnvois = useMesEnvois(actif, RELECTURE_DES_COLLEGUES_MS)
   const composants = useMemo(() => composantsMarkdown(t), [t])
   const projets = useMemo(() => projetsDesFils(fils), [fils])
@@ -425,6 +434,53 @@ export function FilDUnCollegue({
           </span>
         </div>
       </header>
+      {plan && (
+        <nav
+          className="fil-collegue-plan"
+          aria-label={tl('lots.kicker')}
+          data-testid="fil-collegue-plan"
+        >
+          {cible.conversationId === plan.chef.conversationId ? (
+            <>
+              <span className="fil-collegue-plan-kicker">{tl('lots.kicker')}</span>
+              <ul className="fil-collegue-lots">
+                {plan.lots.map((l) => (
+                  <li key={l.conversationId}>
+                    <button
+                      type="button"
+                      className="fil-collegue-lot"
+                      data-testid={`fil-collegue-lot-${l.conversationId}`}
+                      title={tl('superConv.piste.titre', { rang: l.lot?.rang ?? 0 })}
+                      onClick={() => onOuvrirFil(l.conversationId)}
+                    >
+                      <span className="fil-collegue-lot-rang">
+                        {tl('lots.enfant.rang', {
+                          rang: l.lot?.rang ?? 0,
+                          total: l.lot?.total ?? 0
+                        })}
+                      </span>
+                      <span className="fil-collegue-lot-titre">
+                        {titreSansRang(l.titre) || l.conversationId}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="fil-collegue-lot fil-collegue-retour"
+              data-testid="fil-collegue-retour"
+              title={tl('superConv.retour.titre', { titre: plan.chef.titre })}
+              onClick={() => onOuvrirFil(plan.chef.conversationId)}
+            >
+              <span aria-hidden="true">←</span> {tl('superConv.retour')}
+              <span className="fil-collegue-lot-titre">{plan.chef.titre}</span>
+            </button>
+          )}
+        </nav>
+      )}
       <div
         className="chat-scroll scroll-y fil-collegue-messages"
         data-testid="fil-collegue-messages"

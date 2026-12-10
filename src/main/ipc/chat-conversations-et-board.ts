@@ -25,7 +25,7 @@ import { homedir } from 'node:os'
 import { canonicalProjectPath } from '../../shared/project-path'
 import { DOSSIER_DES_COPIES_DE_FIL } from '../../shared/copie-du-fil'
 import { branchesARattacher } from '../store/conversations'
-import type { SuiviDesFilsCoupes } from './chat-boites'
+import type { SuiviDesFilsCoupes, SuiviDesPlans } from './chat-boites'
 import type { ContexteIpcChat } from '../index'
 
 /**
@@ -41,6 +41,8 @@ import type { ContexteIpcChat } from '../index'
 /** Ce que `registerConversationsEtBoardIpc` reçoit de `registerChatIpc`, construit avant ou à côté de lui. */
 export interface DependancesConversationsEtBoard {
   suiviDesFilsCoupes: SuiviDesFilsCoupes
+  /** Les plans de lots, démarrés plus tard : le partage des fils y lit le rangement des lots. */
+  suiviDesPlans: SuiviDesPlans
 }
 
 /** Ce que `registerConversationsEtBoardIpc` rend à `registerChatIpc`, qui le passe aux modules suivants. */
@@ -50,6 +52,8 @@ export interface ConversationsEtBoard {
   dossierDesCopiesDeFil: () => string
   boardDuPoste: ReturnType<typeof registerCarteDesBesoinsIpc>
   mesureDesEcarts: ReturnType<typeof creerMesureDesEcarts>
+  /** Le réglage du Board : l'envoi d'un fil à un collègue passe par son dossier. */
+  dossierDuBoard: ReturnType<typeof creerDossierDuBoard>
 }
 
 /** IPC : conversations, Board et carte des besoins. */
@@ -182,7 +186,14 @@ export function registerConversationsEtBoardIpc(
       return { cle: groupe.key, libelle: groupe.label }
     },
     filsCharges: os.conversations.archivesChargees,
-    quota: () => quotaDuReleve(dernierReleveAffiche())
+    quota: () => quotaDuReleve(dernierReleveAffiche()),
+    // Le plan que le fil montre, comme la liste des fils de ce poste : un lot, pas son chef.
+    lotDuFil: (id) => {
+      const vu = deps.suiviDesPlans.coordinateur?.planDuFil(id)
+      return vu?.role === 'enfant' && vu.rang !== undefined && vu.plan.chef !== id
+        ? { chef: vu.plan.chef, rang: vu.rang, total: vu.plan.lots.length }
+        : undefined
+    }
   })
   // Les demandes entre postes : écrire dans l'Autowin d'un collègue, répondre aux siennes. Ici aussi,
   // pour le même réglage du Board ; une demande acceptée lance un vrai tour dans le fil visé.
@@ -268,6 +279,7 @@ export function registerConversationsEtBoardIpc(
     dossierDesRetours,
     dossierDesCopiesDeFil,
     boardDuPoste,
-    mesureDesEcarts
+    mesureDesEcarts,
+    dossierDuBoard
   }
 }

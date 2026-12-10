@@ -178,6 +178,7 @@ function partageDe(
     ecrits?: string[]
     ecrire?: (f: string, c: string) => Promise<void>
     quota?: () => QuotaDuPoste | undefined
+    lotDuFil?: (id: string) => { chef: string; rang: number; total: number } | undefined
   } = {}
 ): { partage: ReturnType<typeof creerPartageDesFils<FauxFil>>; lus: string[]; r: ReglageDesFils } {
   const { source, lus } = magasin(fils)
@@ -196,6 +197,7 @@ function partageDe(
     delaiMs: 0,
     planifier: () => ({ annuler: () => undefined }),
     ...(options.quota ? { quota: options.quota } : {}),
+    ...(options.lotDuFil ? { lotDuFil: options.lotDuFil } : {}),
     ...(options.ecrire || options.ecrits
       ? {
           ecrire: async (fichier: string, contenu: string) => {
@@ -463,6 +465,36 @@ describe('creerPartageDesFils — mes fils sur le partage', () => {
     enPanne.partage.demarrer()
     await enPanne.partage.attendre()
     expect(enPanne.partage.etat().erreur).toMatch(/accès refusé/)
+  })
+
+  it('chaque lot dit son chef dans l’index, relu à chaque passage, même pour une ligne gardée', async () => {
+    const { partage } = deuxPostes()
+    let plan: Record<string, { chef: string; rang: number; total: number }> = {
+      'conv-2': { chef: 'conv-1', rang: 1, total: 2 }
+    }
+    const { partage: p } = partageDe(
+      [fauxFil('conv-1', 'P1'), fauxFil('conv-2', 'P1'), fauxFil('conv-3', 'P1')],
+      { dossier: partage },
+      { lotDuFil: (id) => plan[id] }
+    )
+    p.demarrer()
+    await p.attendre()
+    const lots = (): Record<string, unknown> =>
+      Object.fromEntries(
+        (
+          indexLisible(readFileSync(join(partage, 'moi', 'fils', 'index.json'), 'utf8'))?.fils ?? []
+        ).map((f) => [f.conversationId, f.lot])
+      )
+    expect(lots()).toEqual({
+      'conv-1': undefined,
+      'conv-2': { chef: 'conv-1', rang: 1, total: 2 },
+      'conv-3': undefined
+    })
+    // Le plan grandit sans qu'aucun fil change : les lignes gardées prennent quand même leur lot.
+    plan = { ...plan, 'conv-3': { chef: 'conv-1', rang: 2, total: 2 } }
+    p.reglageChange()
+    await p.attendre()
+    expect(lots()['conv-3']).toEqual({ chef: 'conv-1', rang: 2, total: 2 })
   })
 
   it('mon quota de 5 h part dans l’index ; coupé, il ne part pas', async () => {

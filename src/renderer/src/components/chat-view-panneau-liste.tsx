@@ -24,6 +24,7 @@ import { couleurDePersonne } from './couleur-de-personne'
 import { DemandesRecues } from './EquipeDemandes'
 import { dateCourte, useDemandesRecues } from './equipe-demandes'
 import { ChoixDuCollegue, type PersonneAChoisir } from './ChoixDuCollegue'
+import { lignesDuCollegue, lotsDesChefs } from './lots-chez-le-collegue'
 import { useTextesEquipe } from '../textes-ecrans/equipe'
 import type { Conv } from './chat-view-types'
 import type { CoupureParLimiteDeModele, SituationDeReprise } from '../../../shared/reprise-quota'
@@ -121,6 +122,7 @@ export function PanneauDesConversations({
   coupuresParModele,
   fermerToutesFenetresMosaique,
   importerFil,
+  envoyerFilAUnCollegue,
   lignesAffichables,
   marquerInactive,
   modelCatalog,
@@ -163,6 +165,8 @@ export function PanneauDesConversations({
   fermerToutesFenetresMosaique: () => void
   /** Absent : pas de bouton d'import dans le pied de liste. */
   importerFil?: () => Promise<void>
+  /** Un collègue choisi : le bouton d'import dépose le fil exporté dans SA liste, sans son accord. */
+  envoyerFilAUnCollegue?: (compte: string, nom: string) => Promise<void>
   lignesAffichables: number
   marquerInactive: (conversationId: string, on: boolean) => Promise<void>
   modelCatalog: RuntimeModel[]
@@ -209,10 +213,11 @@ export function PanneauDesConversations({
   // Le collègue choisi, s'il partage encore un fil ; sinon « Moi ».
   const collegue = donnees?.collegues.find((c) => c.compte === compte && c.fils.length > 0) ?? null
   // Ses fils, du plus récent au plus ancien ; la recherche les filtre sur le titre et le projet.
+  // Ses lots se rangent sous leur chef, comme dans ma liste ; une recherche les montre tous.
   const filsDuCollegue = useMemo(() => {
     if (!collegue) return []
     const terme = replierPourRecherche(convQuery.trim())
-    return collegue.fils
+    return lignesDuCollegue(collegue.fils, Boolean(terme))
       .filter(
         (f) =>
           !terme ||
@@ -221,6 +226,16 @@ export function PanneauDesConversations({
       )
       .sort((a, b) => Date.parse(b.derniereActivite) - Date.parse(a.derniereActivite))
   }, [collegue, convQuery])
+  const lotsDuCollegue = useMemo(
+    () => (collegue ? lotsDesChefs(collegue.fils) : new Map<string, unknown[]>()),
+    [collegue]
+  )
+  // Le lot ouvert n'a pas de ligne : c'est son chef qui dit où l'on est dans la liste.
+  const filOuvertChezLui =
+    collegue && selection?.nouveau === false && selection.compte === collegue.compte
+      ? (collegue.fils.find((f) => f.conversationId === selection.conversationId)?.lot?.chef ??
+        selection.conversationId)
+      : null
   const nouveauChezLui = Boolean(
     collegue && selection?.nouveau && selection.compte === collegue.compte
   )
@@ -487,9 +502,11 @@ export function PanneauDesConversations({
             )}
             {filsDuCollegue.map((f) => {
               const ouvert =
-                selection?.nouveau === false &&
-                selection.compte === collegue.compte &&
-                selection.conversationId === f.conversationId
+                filOuvertChezLui === f.conversationId ||
+                (selection?.nouveau === false &&
+                  selection.compte === collegue.compte &&
+                  selection.conversationId === f.conversationId)
+              const lots = lotsDuCollegue.get(f.conversationId)?.length ?? 0
               return (
                 <div
                   key={f.conversationId}
@@ -513,6 +530,15 @@ export function PanneauDesConversations({
                       <span className="conv-label">{f.titre || f.conversationId}</span>
                       <span className="chat-fil-collegue-meta">
                         {f.projet.libelle} · {dateCourte(f.derniereActivite)}
+                        {lots > 0 && (
+                          <span
+                            className="chat-fil-collegue-lots"
+                            data-testid={`chat-lots-du-collegue-${f.conversationId}`}
+                          >
+                            {' · '}
+                            {texteFil('collegues.lots', { n: lots })}
+                          </span>
+                        )}
                       </span>
                     </span>
                   </button>
@@ -571,15 +597,33 @@ export function PanneauDesConversations({
                 : texteFil('liste.filtre.archiveesPied')}
           </button>
           <span className="conv-foot-spacer" />
-          {/* Le fil (et son plan de lots) qu'un collègue a exporté : il s'ouvre ici, prêt à reprendre. */}
-          {importerFil && (
+          {/* Le fil (et son plan de lots) qu'un collègue a exporté : il s'ouvre ici, prêt à reprendre.
+              Un collègue choisi : le fil exporté part dans SA liste, importé chez lui sans son accord. */}
+          {(collegue ? envoyerFilAUnCollegue : importerFil) && (
             <button
               type="button"
               className="conv-density-toggle"
               data-testid="conv-importer-fil"
-              title={traduireChatFilsEtLots('import.bouton.titre', langueCourante())}
-              aria-label={traduireChatFilsEtLots('import.bouton.aria', langueCourante())}
-              onClick={() => void importerFil()}
+              data-chez={collegue?.compte}
+              title={
+                collegue
+                  ? traduireChatFilsEtLots('envoi.bouton.titre', langueCourante(), {
+                      nom: collegue.nom
+                    })
+                  : traduireChatFilsEtLots('import.bouton.titre', langueCourante())
+              }
+              aria-label={
+                collegue
+                  ? traduireChatFilsEtLots('envoi.bouton.aria', langueCourante(), {
+                      nom: collegue.nom
+                    })
+                  : traduireChatFilsEtLots('import.bouton.aria', langueCourante())
+              }
+              onClick={() =>
+                void (collegue
+                  ? envoyerFilAUnCollegue?.(collegue.compte, collegue.nom)
+                  : importerFil?.())
+              }
             >
               <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
                 <path

@@ -30,6 +30,8 @@ export const DOSSIER_DES_REPONSES = 'reponses'
 export const JOURS_DES_FILS_PARTAGES = 14
 export const FILS_PARTAGES_MAX = 200
 export const MESSAGES_PAR_FIL_MAX = 200
+/** Un rang ou un total de lots au-delà ne décrit aucun plan réel : le rangement est écarté. */
+export const LOTS_PAR_PLAN_MAX = 999
 /** Un message plus long est coupé : c'est une lecture, pas une archive. */
 export const TEXTE_DE_MESSAGE_MAX = 20_000
 /** Une demande plus longue est REFUSÉE, jamais coupée : elle deviendrait une autre consigne. */
@@ -99,6 +101,16 @@ export interface FilPartage {
 }
 
 /** Une ligne de `fils\index.json` : de quoi lister un fil sans l'ouvrir. */
+/**
+ * Un fil qui est le lot d'un plan de lots : son fil chef, son rang et le nombre de lots du plan. La
+ * liste d'un collègue range ainsi ses lots sous leur chef, comme la mienne (`lots-dans-la-liste.ts`).
+ */
+export interface LotDuFilPartage {
+  chef: string
+  rang: number
+  total: number
+}
+
 export interface FilDeLIndex {
   conversationId: string
   titre: string
@@ -107,6 +119,8 @@ export interface FilDeLIndex {
   derniereActivite: string
   /** Le nombre de messages recopiés dans le fichier du fil. */
   nbMessages: number
+  /** Le fil est un lot d'un plan : où il se range. */
+  lot?: LotDuFilPartage
 }
 
 /** `fils\index.json`. `coupe` : le poste a coupé « Partager mes fils », la liste est vide. */
@@ -340,7 +354,26 @@ function filDeLIndexLu(v: unknown): FilDeLIndex | null {
   if (!conversationId || titre === null || !p || !derniereActivite) return null
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > MESSAGES_PAR_FIL_MAX)
     return null
-  return { conversationId, titre, projet: p, derniereActivite, nbMessages: n }
+  const lot = lotLu(o.lot, conversationId)
+  return {
+    conversationId,
+    titre,
+    projet: p,
+    derniereActivite,
+    nbMessages: n,
+    ...(lot ? { lot } : {})
+  }
+}
+
+/** Le rangement d'un lot, ou `undefined` : illisible, il est écarté seul et le fil reste à plat. */
+function lotLu(v: unknown, conversationId: string): LotDuFilPartage | undefined {
+  const o = objet(v)
+  const chef = o && identifiantLisible(o.chef)
+  const entier = (x: unknown): x is number =>
+    typeof x === 'number' && Number.isInteger(x) && x >= 1 && x <= LOTS_PAR_PLAN_MAX
+  if (!o || !chef || chef === conversationId || !entier(o.rang) || !entier(o.total))
+    return undefined
+  return o.rang <= o.total ? { chef, rang: o.rang, total: o.total } : undefined
 }
 
 /**

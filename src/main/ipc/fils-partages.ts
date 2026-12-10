@@ -17,6 +17,7 @@ import type { EtatDuDossierDuBoard } from '../../shared/board-dossier'
 import type {
   FilPartage,
   FilsDesCollegues,
+  LotDuFilPartage,
   ProjetDuFilPartage,
   QuotaDuPoste
 } from '../../shared/fils-partages'
@@ -41,6 +42,8 @@ export function registerFilsPartagesIpc<R extends ResumeDUnFilAPartager>(deps: {
   filsCharges: Promise<unknown>
   /** Mon quota, tel que ma barre le montre : déposé dans mon index, rendu à ma liste. */
   quota: () => QuotaDuPoste | undefined
+  /** Le plan dont le fil est un lot : chez les collègues, ses lots se rangent sous son chef. */
+  lotDuFil: (conversationId: string) => LotDuFilPartage | undefined
 }): PartageDesFils {
   const { dossierDuBoard } = deps
   const partage = creerPartageDesFils<R>({
@@ -48,6 +51,7 @@ export function registerFilsPartagesIpc<R extends ResumeDUnFilAPartager>(deps: {
     source: deps.conversations,
     projetDuFil: deps.projetDuFil,
     quota: deps.quota,
+    lotDuFil: deps.lotDuFil,
     // Relu à chaque passage : un projet coché, un nom ou un dossier changé compte aussitôt.
     reglage: () => {
       const etat = dossierDuBoard.etat()

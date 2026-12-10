@@ -18,7 +18,7 @@ import { estCheminDeDossier, canonicalProjectPath } from '../../../shared/projec
 import { lireDossiersRetires } from './dossiers-du-chat'
 import { fusionnerDossiersImportes } from './chat-dossiers-import'
 import { usePlanDuChef } from './lots-mesures'
-import { texteDeLExport, texteDeLImport, texteIndisponible } from './export-de-fil'
+import { texteDeLEnvoi, texteDeLExport, texteDeLImport, texteIndisponible } from './export-de-fil'
 import { ongletDuFil } from './frise-des-lots'
 import { cleDuLancement, filsDuPanneau, useGuetBureauxDuFil } from './guet-bureaux-du-fil'
 import { lotsSousOnglets, activiteDesLots } from './lots-dans-la-liste'
@@ -511,6 +511,24 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     )
     if (cible) await loadConv(cible)
   }, [dire, refreshConvs, loadConv])
+  /** Collègue choisi : le fil exporté part dans SA liste, son Autowin l'importe sans rien lui demander. */
+  const envoyerFilAUnCollegue = useCallback(
+    async (compte: string, nom: string): Promise<void> => {
+      const envoyer = window.api.filsEnvoyerAUnCollegue
+      if (!envoyer) return dire(texteIndisponible('envoi'))
+      try {
+        dire(texteDeLEnvoi(await envoyer(compte), nom))
+      } catch (erreur) {
+        dire(
+          texteDeLEnvoi(
+            { ok: false, raison: erreur instanceof Error ? erreur.message : String(erreur) },
+            nom
+          )
+        )
+      }
+    },
+    [dire]
+  )
 
   /**
    * Fil privé du village commun (D6) : le tanuki reste chez les collègues, sans titre.
@@ -1249,6 +1267,7 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     lignesAffichables,
     avisApp,
     exporterFil,
-    importerFil
+    importerFil,
+    envoyerFilAUnCollegue
   }
 }

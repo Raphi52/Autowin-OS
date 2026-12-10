@@ -40,7 +40,11 @@ import type {
 import type { ModelQuotaSnapshot } from '../shared/model-quotas'
 import type { ClaudeResetClaimResult, ClaudeResetsStatus } from '../shared/claude-resets'
 import type { RapportRetention } from '../shared/rapport-retention'
-import type { ResultatExportDeFil, ResultatImportDeFil } from '../shared/export-de-fil'
+import type {
+  ResultatDEnvoiDeFil,
+  ResultatExportDeFil,
+  ResultatImportDeFil
+} from '../shared/export-de-fil'
 import type { FicheDeDemande, FichesDesDemandes } from '../shared/fiche-de-demande'
 import {
   CANAL_AFFICHAGE_SESSION,
@@ -1181,6 +1185,8 @@ const api = {
   filsExporter: (conversationId: string): Promise<ResultatExportDeFil> =>
     ipcRenderer.invoke('os:fils:exporter', conversationId),
   filsImporter: (): Promise<ResultatImportDeFil> => ipcRenderer.invoke('os:fils:importer'),
+  filsEnvoyerAUnCollegue: (compte: string): Promise<ResultatDEnvoiDeFil> =>
+    ipcRenderer.invoke('os:fils:envoyer-a-un-collegue', compte),
   plansDeLots: (
     geste: GestePlanDeLots | 'tous' | 'lancer-selection',
     conversationId?: string,

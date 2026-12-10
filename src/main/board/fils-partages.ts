@@ -47,6 +47,7 @@ import {
   type IndexDesFils,
   type MessagePartage,
   type PosteDuPartage,
+  type LotDuFilPartage,
   type ProjetDuFilPartage,
   type QuotaDuPoste
 } from '../../shared/fils-partages'
@@ -263,6 +264,8 @@ export function creerPartageDesFils<R extends ResumeDUnFilAPartager>(deps: {
   ecrire?: (fichier: string, contenu: string) => Promise<void>
   /** Le quota que la barre du poste montre, lu à chaque passage ; absent = aucun quota ne part. */
   quota?: () => QuotaDuPoste | undefined
+  /** Le plan dont le fil est un lot, relu à chaque passage : les collègues rangent ses lots sous lui. */
+  lotDuFil?: (conversationId: string) => LotDuFilPartage | undefined
 }): PartageDesFils {
   const maintenant = deps.maintenant ?? Date.now
   const delaiMs = deps.delaiMs ?? DELAI_ENTRE_PASSAGES_MS
@@ -298,6 +301,13 @@ export function creerPartageDesFils<R extends ResumeDUnFilAPartager>(deps: {
   const lireQuota = (): QuotaDuPoste | undefined => {
     try {
       return deps.quota?.()
+    } catch {
+      return undefined
+    }
+  }
+  const lireLot = (conversationId: string): LotDuFilPartage | undefined => {
+    try {
+      return deps.lotDuFil?.(conversationId)
     } catch {
       return undefined
     }
@@ -391,7 +401,11 @@ export function creerPartageDesFils<R extends ResumeDUnFilAPartager>(deps: {
         poste,
         ...(r.partager ? {} : { coupe: true as const }),
         ...(quota ? { quota } : {}),
-        fils: lignes
+        // Le rangement des lots est relu à chaque passage : une ligne gardée telle quelle ne le fige pas.
+        fils: lignes.map(({ lot: _avant, ...ligne }) => {
+          const lot = lireLot(ligne.conversationId)
+          return lot ? { ...ligne, lot } : ligne
+        })
       }
       // Chaque relevé date à nouveau le quota : l'heure de sa mesure n'entre dans l'empreinte qu'à
       // l'heure près. Un même chiffre ne réécrit l'index (jusqu'à 200 lignes, sur la GED) qu'une

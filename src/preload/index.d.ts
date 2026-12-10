@@ -19,7 +19,11 @@ import type {
   PropositionAutoriteProd
 } from '../shared/prod-protection'
 import type { RapportRetention } from '../shared/rapport-retention'
-import type { ResultatExportDeFil, ResultatImportDeFil } from '../shared/export-de-fil'
+import type {
+  ResultatDEnvoiDeFil,
+  ResultatExportDeFil,
+  ResultatImportDeFil
+} from '../shared/export-de-fil'
 import type { FicheDeDemande, FichesDesDemandes } from '../shared/fiche-de-demande'
 import type { AffichageSession } from '../shared/affichage-session'
 import type { ApiNavigateur, RectNavigateur } from '../shared/navigateur'
@@ -734,6 +738,11 @@ interface ChatApi {
   filsExporter?: (conversationId: string) => Promise<ResultatExportDeFil>
   /** Importe un fichier `.autowin-fil` choisi par l'utilisateur. Absent d'un preload d'avant redémarrage. */
   filsImporter?: () => Promise<ResultatImportDeFil>
+  /**
+   * Collègue choisi : dépose un fichier `.autowin-fil` choisi par l'utilisateur dans SA liste, par le
+   * partage du Board ; son Autowin l'importe sans rien lui demander. Absent d'un preload d'avant redémarrage.
+   */
+  filsEnvoyerAUnCollegue?: (compte: string) => Promise<ResultatDEnvoiDeFil>
   /**
    * Allume (`true`) ou éteint (`false`) les réponses en page React du fil ; rend l'état retenu.
    * Absent d'un preload d'avant redémarrage.
