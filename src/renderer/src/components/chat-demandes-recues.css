@@ -1,5 +1,5 @@
 /* LES DEMANDES REÇUES EN TÊTE DE LA LISTE DES FILS DU CHAT (`chat-view-panneau-liste.tsx`). La
-   section garde son allure de `EquipeView.css` ; ici, seulement ce que la liste y change. */
+   section garde son allure de `EquipeDemandes.css` ; ici, seulement ce que la liste y change. */
 
 /* L'enveloppe ne fait que lire les clics : sans boîte, elle n'ajoute aucun écart quand la section
    est vide. */

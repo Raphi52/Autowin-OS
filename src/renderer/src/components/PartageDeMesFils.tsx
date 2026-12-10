@@ -9,7 +9,7 @@ import type { EtatDuPartageDesFils } from '../../../shared/fils-partages'
 import { formaterDate } from '../langue'
 import { useTextesEquipe } from '../textes-ecrans/equipe'
 import { messageDErreur, type Traduire } from './equipe-demandes'
-import './EquipeView.css'
+import './PartageDeMesFils.css'
 
 /** L'interrupteur « Partager mes fils » et l'état de l'écriture de MES fils. */
 export function PartageDeMesFils({

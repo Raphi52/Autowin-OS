@@ -7,8 +7,8 @@
  * choisi, pas un panneau de l'app — son grain est une IMAGE (`url(`), que les couches de thème
  * générées ne recopient jamais.
  */
-/* Le feutre des post-it et des noms : à la racine, car la vue Équipe reprend les noms au feutre
-   hors de la Rivière (`PucesDePersonnes.tsx`). */
+/* Le feutre des post-it et des noms : à la racine, car la liste des fils du chat reprend les noms
+   au feutre hors de la Rivière (`PucesDePersonnes.tsx`). */
 :root {
   --riviere-feutre: 'Segoe Print', 'Comic Sans MS', cursive;
 }

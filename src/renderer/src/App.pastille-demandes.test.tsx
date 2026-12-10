@@ -10,15 +10,14 @@ vi.mock('./components/TicketsView', () => ({ TicketsView: () => null }))
 vi.mock('./components/AgentStudioView', () => ({ AgentStudioView: () => null }))
 vi.mock('./components/KnowledgeView', () => ({ KnowledgeView: () => null }))
 vi.mock('./components/SettingsView', () => ({ SettingsView: () => null }))
-// L'écran Équipe a SA section des demandes : seule la pastille de la navigation compte ici.
-vi.mock('./components/EquipeView', () => ({ EquipeView: () => null }))
 
 import { MainApp } from './App'
 
 /**
  * La pastille des demandes reçues sur l'entrée CHAT du menu : les demandes se traitent en haut de la
- * liste des fils du chat. Entrées qui doivent faire échouer ce fichier : une pastille encore sur
- * l'entrée Équipe, absente de l'entrée Chat, ou présente sans demande en attente.
+ * liste des fils du chat. Entrées qui doivent faire échouer ce fichier : une entrée Équipe encore au
+ * menu, une pastille absente de l'entrée Chat ou posée ailleurs aussi, ou présente sans demande en
+ * attente.
  */
 const ATTENTE: EtatDesDemandesRecues = {
   demandes: [
@@ -74,10 +73,11 @@ describe('navigation : la pastille des demandes reçues', () => {
     localStorage.clear()
   })
 
-  it('une demande en attente : la pastille est sur l’entrée Chat, plus sur l’entrée Équipe', async () => {
+  it('une demande en attente : la pastille est sur l’entrée Chat, et le menu n’a plus d’entrée Équipe', async () => {
     const vue = await monter(ATTENTE)
     expect(pastilleDans(vue, 'chat')?.textContent).toBe('1')
-    expect(pastilleDans(vue, 'equipe')).toBeNull()
+    expect(vue.querySelectorAll('[data-testid="nav-equipe-demandes"]')).toHaveLength(1)
+    expect(vue.querySelector('[data-testid="nav-equipe"]')).toBeNull()
   })
 
   it('aucune demande en attente : aucune pastille', async () => {

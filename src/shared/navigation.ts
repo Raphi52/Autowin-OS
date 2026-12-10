@@ -18,9 +18,9 @@ export const APP_DESTINATIONS = [
   // board »). Icône 📌 (2026-10-28, proposition 5) : le tableau à post-it dessiné en
   // traits cyan-violet se fondait dans la pilule active violet-rose ; un émoji plein comme ses voisins.
   { id: 'besoins', label: 'Board', icon: '📌' },
-  // Vue « Équipe » (plan « Vue Équipe », 2026-12-10) : les fils que les collègues partagent dans le
-  // dossier du Board, lus en lecture seule. À côté du Board : elle passe par le même dossier partagé.
-  { id: 'equipe', label: 'Équipe', icon: '👥' },
+  // Équipe n'est plus un écran : les fils des collègues se choisissent au-dessus de la recherche du
+  // chat, leurs demandes s'y traitent, et « Partager mes fils » vit dans le menu ⚙ du Board. Le nom
+  // reste une adresse : voir `LEGACY_DESTINATIONS`.
   // Vue « Maintenance » (2026-10-22 : « la view tests est nulle, appelle-la maintenance
   // et mets des boutons pour faire toutes nos skills de maintenance »). L'identifiant reste `tests` :
   // les suites y vivent toujours, et un agent qui dit « tests » doit continuer d'y aboutir.
@@ -157,6 +157,10 @@ const LEGACY_DESTINATIONS: Readonly<Record<string, AppDestination>> = {
   tickets: 'besoins',
   ticket: 'besoins',
   veille: 'tests',
+  // L'ancien écran Équipe : ses fils de collègues et ses demandes sont dans le chat. Un onglet
+  // mémorisé sur `equipe` y retombe, sans passer pour une destination incomprise.
+  equipe: 'chat',
+  équipe: 'chat',
   // La vue Tests est multi-projets : un agent l'adresse aussi par « suite » ou « vitest ».
   test: 'tests',
   suite: 'tests',

@@ -26,7 +26,7 @@ import {
   useDemandesRecues,
   type Traduire
 } from './equipe-demandes'
-import './EquipeView.css'
+import './EquipeDemandes.css'
 
 // ———————————————————————————————————————————————————————————————— demandes reçues
 

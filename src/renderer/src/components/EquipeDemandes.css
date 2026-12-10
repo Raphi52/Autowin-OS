@@ -1,0 +1,134 @@
+/* LES DEMANDES DES COLLÈGUES (`EquipeDemandes.tsx`) : la section « Demandes reçues », en tête de la
+   liste des fils du chat (`chat-demandes-recues.css` y ajoute ce que la colonne change), et la
+   pastille de l'entrée Chat du menu. Couleurs et surfaces tirées des jetons du thème. */
+
+.equipe-listes-titre {
+  margin: 6px 4px 2px;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* ---- Les demandes reçues : elles attendent une réponse ---------------------------------------- */
+.equipe-demandes {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 45%;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
+  border-radius: var(--container-radius-card);
+  background: var(--surface-card);
+}
+.equipe-demandes > .equipe-listes-titre {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.equipe-demandes-nombre {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gold) 22%, transparent);
+  color: var(--text);
+  letter-spacing: 0;
+}
+.equipe-demandes-retour {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.equipe-demandes-retour.is-alerte {
+  color: var(--warn);
+}
+.equipe-demandes-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.equipe-demande {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--surface-inset);
+}
+.equipe-demande-entete {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.equipe-demande-origine {
+  color: var(--text);
+  font-weight: 600;
+}
+.equipe-demande-texte {
+  max-height: 160px;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.equipe-demande-cible {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.equipe-demande-erreur {
+  margin: 0;
+  color: var(--warn);
+  font-size: 11px;
+}
+.equipe-demande-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.equipe-demande-toujours,
+.equipe-autorises {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.equipe-demande-toujours {
+  margin-left: auto;
+  cursor: pointer;
+}
+.equipe-demande-toujours input {
+  accent-color: var(--gold);
+}
+
+/* ---- La pastille de l'entrée Chat dans la navigation : le nombre de demandes en attente -------- */
+.equipe-pastille {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--gold) 70%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gold) 22%, transparent);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
