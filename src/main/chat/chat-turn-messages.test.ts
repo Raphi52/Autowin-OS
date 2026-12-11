@@ -15,7 +15,9 @@ import {
   commandeAObserveLeReel,
   exigePreuveAvantDePromettre,
   blocVisuelNonFerme,
-  nommerPiecesJointes
+  nommerPiecesJointes,
+  statusEstUneLecture,
+  statusEstUneAction
 } from './chat-turn-messages'
 
 describe('boundedTurnHistory', () => {
@@ -262,6 +264,26 @@ describe('buildTurnMessages', () => {
       lastUserMessage: 'et alors ?'
     })
     expect(entries.some((entry) => entry.includes("tu en connais déjà l'historique"))).toBe(false)
+  })
+
+  it('avec un compte-rendu non vu, renvoie à SA date au lieu de l’imposer comme un fait frais', () => {
+    // Mesure du 2026-11-13 : 79 notes sur 152 avaient plus de 7 jours. La note porte sa date en
+    // tête (`consommerCompteRenduEnAttente`) ; « traite-le comme un fait établi » juste au-dessus
+    // contredisait son « revérifie avant de t'y fier ».
+    const entries = buildTurnMessages({
+      snapshot: {},
+      brainContext: '',
+      memoryEcho: '',
+      history: [],
+      resumeSessionId: 'sess-123',
+      compteRenduNonVu:
+        '[Exécuté par l’app le 16/10/2026 14:03, il y a 28 jours ; l’état a pu changer depuis, revérifie avant de t’y fier.]\nWorkflow termine — run r-42',
+      lastUserMessage: 'et alors ?'
+    })
+    const bloc = entries.find((entry) => entry.includes('run r-42'))
+    expect(bloc).toBeDefined()
+    expect(bloc).not.toContain('fait établi')
+    expect(bloc).toContain('date en tête')
   })
 
   it('sans compte-rendu non vu, le chemin de reprise reste INCHANGE', () => {
@@ -1074,5 +1096,19 @@ describe('buildTurnMessages — une page html-render de l’agent revient en tex
     expect(toi).toContain('TEXTE-VU')
     expect(toi).not.toContain('MOTEUR_3D')
     expect(toi).not.toMatch(/<\/?[a-z]/i)
+  })
+})
+
+describe('outils natifs agy dans statusEstUneLecture / statusEstUneAction', () => {
+  it('reconnaît les lecteurs, écrivains et commandes run_command d’agy', () => {
+    expect(statusEstUneLecture('read_file : src/a.ts')).toBe(true)
+    expect(statusEstUneLecture('grep_search : motif')).toBe(true)
+    expect(statusEstUneLecture('run_command : cat package.json')).toBe(true)
+    expect(statusEstUneAction('read_file : src/a.ts')).toBe(false)
+    expect(statusEstUneAction('run_command : cat package.json')).toBe(false)
+    expect(statusEstUneAction('run_command terminé - 1 s')).toBe(false)
+    expect(statusEstUneAction('edit_file : src/a.ts')).toBe(true)
+    expect(statusEstUneAction('write_file : src/b.ts')).toBe(true)
+    expect(statusEstUneAction('run_command : npx vitest run')).toBe(true)
   })
 })

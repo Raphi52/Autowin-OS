@@ -26,7 +26,17 @@ import { compactageDuFil, questionOuverte, estFini, texteDe } from './carnet-du-
 import { COMPACT_REQUEST } from '../../../shared/context-gauge'
 import { commandeJouee } from '../../../shared/chat-turn'
 import { constatsRetenus } from '../../../shared/preuve-du-tour'
-import { interruptionSansDefaut, type InterruptionSansDefaut } from '../../../shared/arret-par-stop'
+import {
+  constatTourArrete,
+  interruptionSansDefaut,
+  motifArretDuTour,
+  type InterruptionSansDefaut,
+  type MotifArretDuTour
+} from '../../../shared/arret-par-stop'
+import {
+  attendSeulementSaPublication,
+  type OrchestrationOutcome
+} from '../../../shared/orchestration-outcome'
 
 export type StatutEtape = 'prouve' | 'refuse' | 'en-cours' | 'sans-preuve' | 'a-venir'
 
@@ -66,8 +76,10 @@ export interface EtapeCarte {
    */
   texte?: string
   statut: StatutEtape
-  /** Le constat qui justifie la couleur : « npm test → exit 0 », « tour arrêté avant la fin »… */
+  /** Le constat qui justifie la couleur : « npm test → exit 0 », « tour arrêté avant la fin (bouton Stop) »… */
   constat: string
+  /** Motif réel d'arrêt quand le tour s'est interrompu ou a échoué avant la fin. */
+  motifArret?: MotifArretDuTour
   debut?: number
   /** Somme des coûts CONNUS (reçus en direct) ; absent si aucun n'est connu. */
   coutUsd?: number
@@ -194,6 +206,26 @@ const CONSTAT_D_INTERRUPTION: Record<InterruptionSansDefaut, string> = {
   'arret-voulu': 'arrêté volontairement — pas un refus'
 }
 
+/** Motif ajouté par la garde « commit demandé » sur un travail vert qui n'attend que sa publication. */
+export const RAISON_COMMIT_NON_PUBLIE = 'Commit demande sans identite Git publiee verifiable'
+
+/**
+ * Un travail vert bloqué seulement par la base (`base-dirty` / `base-in-progress`) peut aussi porter
+ * la conséquence de la garde « commit demandé » : c'est toujours une attente de publication, jamais
+ * un refus de contenu. Un conflit (`merge-failed`) ou un autre motif de contrôle reste un refus.
+ */
+export function attendPublicationMalgreGardeCommit(data: unknown): boolean {
+  if (typeof data !== 'object' || data === null) return false
+  const outcome = data as OrchestrationOutcome
+  if (attendSeulementSaPublication(outcome)) return true
+  if (outcome.gateBlocked !== true || !Array.isArray(outcome.gateReasons)) return false
+  const sansGardeCommit = outcome.gateReasons.filter(
+    (raison) => raison !== RAISON_COMMIT_NON_PUBLIE
+  )
+  if (sansGardeCommit.length === outcome.gateReasons.length) return false
+  return attendSeulementSaPublication({ ...outcome, gateReasons: sansGardeCommit })
+}
+
 function constatsDeLaReponse(reponse: AsstMsg): Constat[] {
   const constats: Constat[] = []
   for (const part of reponse.parts ?? []) {
@@ -203,6 +235,23 @@ function constatsDeLaReponse(reponse: AsstMsg): Constat[] {
     if (!issue || issue.state === 'refused') continue
     const commande = (part.data as { command?: unknown } | undefined)?.command
     const cle = part.name === 'verify' ? `commande:${String(commande ?? '')}` : part.name
+    if (
+      part.name === 'orchestrate' &&
+      issue.state === 'failed' &&
+      attendPublicationMalgreGardeCommit(part.data)
+    ) {
+      constats.push({
+        cle,
+        issue: {
+          label: 'en attente de publication',
+          state: 'ok',
+          ...(issue.why ? { why: issue.why } : {})
+        },
+        etat: 'ok',
+        ...(part.at === undefined ? {} : { at: part.at })
+      })
+      continue
+    }
     // Une orchestration coupée par la limite d'usage ou par un arrêt voulu n'a rien refusé (relevé
     // du 05 au 07/11/2026 : dix demandes « refusé », aucune panne). Elle garde sa place de dernière
     // orchestration : relancée jusqu'au vert, elle est rachetée ; laissée là, l'étape reste sans preuve.
@@ -252,11 +301,28 @@ function issuesDuSegment(reponses: readonly AsstMsg[]): Constat[] {
 
 const BLOCAGE_DECLARE = /^.*(?:⛔\s*Bloqué|⚠️\s*Non résolu).*$/mu
 
+function erreursDesActions(reponse: AsstMsg): string[] {
+  const erreurs: string[] = []
+  for (const part of reponse.parts ?? []) {
+    if (part.kind !== 'action') continue
+    if (part.ok === false && typeof part.data === 'string' && part.data.trim()) {
+      erreurs.push(part.data)
+      continue
+    }
+    if (typeof part.data === 'object' && part.data !== null) {
+      const erreur = (part.data as { error?: unknown }).error
+      if (typeof erreur === 'string' && erreur.trim()) erreurs.push(erreur)
+    }
+  }
+  return erreurs
+}
+
 function statutDuSegment(
   reponses: readonly AsstMsg[],
   auBoutDuFil: boolean,
-  questionEnAttente: boolean
-): { statut: StatutEtape; constat: string } {
+  questionEnAttente: boolean,
+  fichiers: readonly string[] = []
+): { statut: StatutEtape; constat: string; motifArret?: MotifArretDuTour } {
   if (reponses.some((reponse) => !estFini(reponse)))
     return { statut: 'en-cours', constat: 'l’agent travaille' }
   const derniere = reponses.at(-1)
@@ -264,13 +330,29 @@ function statutDuSegment(
     return auBoutDuFil
       ? { statut: 'en-cours', constat: 'en attente de la réponse' }
       : { statut: 'sans-preuve', constat: 'aucune réponse' }
-  if (derniere.status === 'failed' || derniere.error)
+  if (derniere.status === 'cancelled' || derniere.status === 'interrupted') {
+    const motifArret =
+      motifArretDuTour({
+        status: derniere.status,
+        error: derniere.error,
+        texte: texteDe(derniere),
+        erreursActions: erreursDesActions(derniere)
+      }) ?? (derniere.status === 'cancelled' ? 'bouton-stop' : 'fermeture-app')
+    return { statut: 'refuse', constat: constatTourArrete(motifArret), motifArret }
+  }
+  if (derniere.status === 'failed' || derniere.error) {
+    const motifArret = motifArretDuTour({
+      status: derniere.status ?? 'failed',
+      error: derniere.error,
+      texte: texteDe(derniere),
+      erreursActions: erreursDesActions(derniere)
+    })
     return {
       statut: 'refuse',
-      constat: derniere.error ? `tour en échec : ${nettoyer(derniere.error)}` : 'tour en échec'
+      constat: derniere.error ? `tour en échec : ${nettoyer(derniere.error)}` : 'tour en échec',
+      ...(motifArret ? { motifArret } : {})
     }
-  if (derniere.status === 'cancelled' || derniere.status === 'interrupted')
-    return { statut: 'refuse', constat: 'tour arrêté avant la fin' }
+  }
   const retenus = issuesDuSegment(reponses)
   const issues = retenus.map(({ issue }) => issue)
   const echec = issues.find((issue) => issue.state === 'failed')
@@ -289,13 +371,78 @@ function statutDuSegment(
   const preuve = issues.at(-1)
   if (preuve) return { statut: 'prouve', constat: preuve.label }
   // Une question encore posée à l'utilisateur attend sa réponse : elle n'est pas « rien à vérifier ».
-  if (!questionEnAttente && rienEcrit(reponses))
-    return { statut: 'prouve', constat: CONSTAT_RIEN_A_VERIFIER }
+  // Une écriture constatée (photo git ou trace disque) ou une action de modification garde la
+  // demande dans « sans preuve », même si la photo git est vide.
+  if (!questionEnAttente && !aModificationDansReponses(reponses, fichiers)) {
+    if (rienEcrit(reponses)) return { statut: 'prouve', constat: CONSTAT_RIEN_A_VERIFIER }
+    if (estSuiviLectureSeule(reponses))
+      return { statut: 'prouve', constat: CONSTAT_DISCUSSION_OU_SUIVI }
+  }
   return { statut: 'sans-preuve', constat: 'fini sans vérification' }
 }
 
 /** Le constat d'une demande dont aucun tour n'a touché un fichier : elle sort de « À vérifier ». */
 export const CONSTAT_RIEN_A_VERIFIER = 'rien à vérifier — aucun fichier écrit'
+
+/** Le constat d'un tour de simple discussion ou suivi (aucune écriture ni action de modification). */
+export const CONSTAT_DISCUSSION_OU_SUIVI = 'discussion ou suivi — aucune modification'
+
+/**
+ * Actions de pure lecture, consultation ou coordination de suivi : elles ne modifient ni le code
+ * ni l'état du poste. Toute autre action (édition, exécution, redémarrage, geste sur une app) est
+ * traitée comme une modification qui exige une preuve.
+ */
+const ACTIONS_DE_LECTURE_OU_SUIVI: ReadonlySet<string> = new Set([
+  'read_file',
+  'list_files',
+  'find_in_files',
+  'conversation_read',
+  'conversation_search',
+  'lire_mes_messages',
+  'brain_query',
+  'brain_read',
+  'brain_graph',
+  'sql_query',
+  'proprietaire_fichier',
+  'run_status',
+  'get_state',
+  'task_list',
+  'ticket_get',
+  'ticket_search',
+  'plan_de_lots',
+  'retrospective',
+  'skill_charger',
+  'terminal_lire',
+  'desktop_observe',
+  'bureau_cache_observer',
+  'navigateur_lire',
+  'navigateur_capture',
+  'navigateur_console',
+  'montrer_bloc',
+  'show_video',
+  'composer_reponse',
+  'ask',
+  'remember',
+  'navigate',
+  'attach_run',
+  'load_graph',
+  'marquer_travail_trie',
+  'marquer_travaux_tries'
+])
+
+/** Vrai si le segment a écrit un fichier ou lancé au moins une action hors lecture/suivi. */
+export function aModificationDansReponses(
+  reponses: readonly AsstMsg[],
+  fichiers: readonly string[] = []
+): boolean {
+  if (fichiers.length > 0) return true
+  return reponses.some((reponse) => {
+    if (reponse.fichiersEcrits && reponse.fichiersEcrits.length > 0) return true
+    return (reponse.parts ?? []).some(
+      (part) => part.kind === 'action' && !ACTIONS_DE_LECTURE_OU_SUIVI.has(part.name)
+    )
+  })
+}
 
 /**
  * AUCUN tour de la demande n'a écrit de fichier. Mesuré du 1er au 11/11/2026 : 316 demandes
@@ -310,6 +457,25 @@ export const CONSTAT_RIEN_A_VERIFIER = 'rien à vérifier — aucun fichier écr
 function rienEcrit(reponses: readonly AsstMsg[]): boolean {
   const tours = reponses.filter((reponse) => reponse.turnId)
   return tours.length > 0 && tours.every((reponse) => reponse.fichiersEcrits?.length === 0)
+}
+
+/**
+ * Un tour de suivi sans photo git (`fichiersEcrits` absent, par exemple sur un dossier hors dépôt
+ * ou lors d'un réveil de plan) qui n'a joué que des actions de lecture ou de coordination ne doit
+ * pas gonfler « sans preuve ». Un tour sans photo ET sans aucune action reste prudent (à vérifier)
+ * car un outil natif non tracé peut avoir écrit.
+ */
+function estSuiviLectureSeule(reponses: readonly AsstMsg[]): boolean {
+  const tours = reponses.filter((reponse) => reponse.turnId)
+  if (tours.length === 0) return false
+  return tours.every((reponse) => {
+    if (reponse.fichiersEcrits?.length === 0) return true
+    if (reponse.fichiersEcrits && reponse.fichiersEcrits.length > 0) return false
+    const actions = (reponse.parts ?? []).filter((part) => part.kind === 'action')
+    return (
+      actions.length > 0 && actions.every((action) => ACTIONS_DE_LECTURE_OU_SUIVI.has(action.name))
+    )
+  })
 }
 
 export type Quai = 'haut' | 'bas'
@@ -352,9 +518,27 @@ export function carteDuFil(entree: {
   const coupure = compactage?.etat === 'fait' ? compactage.laisses : -1
   const ouverte = questionOuverte(fil) !== null
 
-  const etapes: EtapeCarte[] = rangs.map((rang, k) => {
+  const segments = rangs.map((rang, k) => {
     const fin = rangs[k + 1] ?? fil.length
     const segment = fil.slice(rang + 1, fin)
+    const instants = [fil[rang], ...segment]
+      .map(instantDe)
+      .filter((instant): instant is number => instant !== undefined)
+    return { rang, segment, instants, debut: instants[0], fichiers: [] as string[] }
+  })
+
+  // Chaque fichier rejoint la dernière étape partie avant son écriture, AVANT le calcul du statut :
+  // une trace disque sur l'étape empêche de la classer « rien à vérifier ».
+  for (const trace of entree.traces ?? []) {
+    const instant = Date.parse(trace.timestamp)
+    if (!Number.isFinite(instant)) continue
+    const cible = segments.filter((s) => s.debut !== undefined && s.debut <= instant).at(-1)
+    if (!cible) continue
+    for (const chemin of trace.paths)
+      if (!cible.fichiers.includes(chemin)) cible.fichiers.push(chemin)
+  }
+
+  const etapes: EtapeCarte[] = segments.map(({ rang, segment, instants, debut, fichiers }, k) => {
     const reponses = segment.filter((m): m is AsstMsg => m.role === 'assistant') as AsstMsg[]
     const auBoutDuFil = k === rangs.length - 1
     const message = fil[rang]
@@ -374,14 +558,11 @@ export function carteDuFil(entree: {
     const entiere = estCompactage(message) ? null : lectureDeLaDemande(fil, rang, MAX_TEXTE)
     const texte = !entiere ? undefined : entiere.genre === 'accord' ? titreEntier : entiere.texte
     const question = auBoutDuFil && ouverte
-    const lu = statutDuSegment(reponses, auBoutDuFil, question)
+    const lu = statutDuSegment(reponses, auBoutDuFil, question, fichiers)
     const statut = lu.statut
     let constat = lu.constat
     if (estCompactage(message) && statut === 'sans-preuve') constat = 'l’agent repart de ce résumé'
     if (question && statut !== 'refuse') constat = 'une question t’attend'
-    const instants = [message, ...segment]
-      .map(instantDe)
-      .filter((instant): instant is number => instant !== undefined)
     const couts = reponses
       .map((reponse) => reponse.coutUsd)
       .filter((cout): cout is number => typeof cout === 'number' && Number.isFinite(cout))
@@ -395,27 +576,18 @@ export function carteDuFil(entree: {
       ...(texte && texte !== titre ? { texte } : {}),
       statut,
       constat,
-      ...(instants.length > 0 ? { debut: instants[0] } : {}),
+      ...(lu.motifArret ? { motifArret: lu.motifArret } : {}),
+      ...(debut !== undefined ? { debut } : {}),
       ...(couts.length > 0
         ? { coutUsd: Math.round(couts.reduce((a, b) => a + b, 0) * 10_000) / 10_000 }
         : {}),
-      fichiers: [],
+      fichiers,
       compactage: estCompactage(message),
       horsMemoire: rang < coupure,
       nouvelle: vueA !== undefined && instants.some((instant) => instant > vueA),
       question
     }
   })
-
-  // Chaque fichier rejoint la dernière étape partie avant son écriture.
-  for (const trace of entree.traces ?? []) {
-    const instant = Date.parse(trace.timestamp)
-    if (!Number.isFinite(instant)) continue
-    const etape = etapes.filter((e) => e.debut !== undefined && e.debut <= instant).at(-1)
-    if (!etape) continue
-    for (const chemin of trace.paths)
-      if (!etape.fichiers.includes(chemin)) etape.fichiers.push(chemin)
-  }
 
   const derniere = etapes.at(-1)
   const dernierMessage = fil.at(-1)

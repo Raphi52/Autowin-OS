@@ -37,3 +37,17 @@ export const MAX_PAGE_INTERACTIVE_CHARS = 300_000
  * amorce, meme politique, meme filtre de navigation (`isSceneFrameUrl`).
  */
 export const NOM_PAGE_INTERACTIVE = 'page-interactive.html'
+
+/**
+ * Fichier de la page isolee qui porte React et un compilateur JSX (2026-12-02), pour la vue
+ * « UI generative » : le modele y ecrit un composant React, affiche au fil de son ecriture. Meme
+ * amorce, meme politique, meme filtre de navigation que les deux autres.
+ */
+export const NOM_PAGE_REACT = 'page-react.html'
+
+/**
+ * La même page React AVEC le moteur three.js (2026-12-03 : « le mode dynamique fait aussi
+ * du three.js si besoin »). Le fil n'y envoie que le code qui nomme le moteur (`pageReactPour`,
+ * page-interactive.ts) : une page sans 3D garde la page légère, sans ~750 Ko de moteur par cadre.
+ */
+export const NOM_PAGE_REACT_3D = 'page-react-3d.html'

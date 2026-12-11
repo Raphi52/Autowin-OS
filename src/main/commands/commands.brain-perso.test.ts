@@ -16,7 +16,9 @@ import { AppCommandBus } from './commands'
  * le réseau.
  */
 const espion = vi.hoisted(() => ({
-  appels: [] as Array<{ args: Record<string, unknown>; origin?: string }>
+  appels: [] as Array<{ args: Record<string, unknown>; origin?: string }>,
+  /** Réponse imposée du serveur (dépôt réussi), à la place du vrai code sans jeton. */
+  reponse: undefined as Record<string, unknown> | undefined
 }))
 vi.mock('../brain/brain-remember', async (importOriginal) => {
   const reel = await importOriginal<typeof import('../brain/brain-remember')>()
@@ -27,6 +29,7 @@ vi.mock('../brain/brain-remember', async (importOriginal) => {
       deps: Parameters<typeof reel.rememberFact>[1]
     ) => {
       espion.appels.push({ args, ...(deps?.origin ? { origin: deps.origin } : {}) })
+      if (espion.reponse) return Promise.resolve(espion.reponse)
       return reel.rememberFact(args, { ...deps, token: '' })
     }
   }
@@ -57,6 +60,7 @@ beforeEach(() => {
   configureAutowinAppDataBase(temp('bus-brain-perso-data-'))
   perso = temp('bus-brain-perso-dossier-')
   espion.appels.length = 0
+  espion.reponse = undefined
 })
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -108,6 +112,41 @@ describe('remember range selon la portée', () => {
     expect(espion.appels).toHaveLength(1)
     expect(espion.appels[0].origin).toBeUndefined()
     expect((res.data as Record<string, unknown>).rangement).toBe('Brain d’équipe')
+  })
+
+  /**
+   * conv-2285 (2026-12-02) : le serveur avait répondu « retenu comme CANDIDAT […] un humain le
+   * promeut », mais `rangement` disait « Brain d’équipe » ; l’agent, prié par la description de
+   * l’outil de dire le rangement, a écrit « j’ai retenu au Brain d’équipe ». L’utilisateur :
+   * « alerte mensonge ». Le rangement d’un dépôt d’équipe réussi dit qu’il est EN ATTENTE.
+   */
+  it('dépôt d’équipe réussi : le rangement dit « candidat en attente », pas « Brain d’équipe » seul', async () => {
+    espion.reponse = {
+      allowed: true,
+      stored: true,
+      note: 'n.md',
+      candidateId: 'inbox/n.md',
+      detail: 'retenu comme CANDIDAT dans la boîte de réception du Brain — un humain le promeut'
+    }
+    const bus = new AppCommandBus(
+      { roles: { getBinding: () => ({ model: 'test' }) } } as never,
+      () => {}
+    )
+    const res = await bus.exec('remember', fait({ portee: 'equipe' }))
+    const rangement = String((res.data as Record<string, unknown>).rangement)
+    expect(rangement).toMatch(/^Brain d’équipe — candidat en attente de relecture humaine/u)
+    expect(rangement).toMatch(/pas encore partagé/u)
+  })
+
+  it('dépôt perso réussi : promu tout de suite, le rangement reste « Brain perso »', async () => {
+    await reglerPerso()
+    espion.reponse = { allowed: true, stored: true, note: 'n.md', detail: 'retenu' }
+    const bus = new AppCommandBus(
+      { roles: { getBinding: () => ({ model: 'test' }) } } as never,
+      () => {}
+    )
+    const res = await bus.exec('remember', fait({ portee: 'perso' }))
+    expect((res.data as Record<string, unknown>).rangement).toBe('Brain perso')
   })
 })
 

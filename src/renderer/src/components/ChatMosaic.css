@@ -73,17 +73,15 @@
   max-height: calc(100vh - 160px);
   anchor-scope: --chat-fil, --chat-saisie;
 }
-/* L'ETAT DU TOUR SE LIT SUR UN ANNEAU A PART (ChatMosaic.tsx, `.chat-mosaic-window-anneau`) :
+/* LE TOUR TERMINE SE LIT SUR UN ANNEAU A PART (ChatMosaic.tsx, `.chat-mosaic-window-anneau`) :
    `::after` et `::before` sont le panneau et le cadre du chat, et la bordure est a 0.
-   Tour EN COURS : anneau or TRES discret, pour ne pas concurrencer l or vif de la fin de tour. */
+   Le tour EN COURS n'a pas d'anneau (ChatMosaic.tsx) : ici, la seule forme ; la couleur suit. */
 .chat-mosaic-window-anneau {
   position: absolute;
   inset: 0;
   z-index: 4;
-  padding: 1px;
   border-radius: inherit;
   pointer-events: none;
-  background: rgba(212, 169, 79, 0.28);
   /* Themes a coins coupes : l'anneau suit la meme coupe que le cadre. */
   clip-path: var(--nv-chanfrein-forme, none);
   -webkit-mask:
@@ -249,11 +247,9 @@
 .chat-mosaic-window > .composer .composer-input-row > .composer-stop {
   margin-left: auto;
 }
-/* ∞ ET MICRO, DEUX RONDS DE MÊME TAILLE, comme en chat plein (24 px, ChatView.css). L'ancienne
-   règle mosaïque élargissait le micro à 28 px, et la tuile étroite (@container ≤ 320 px)
-   ramenait ∞ à 22 px : deux pastilles voisines de tailles différentes. */
-.chat-mosaic-window > .composer .composer-input-row > .composer-auto,
-.chat-mosaic-window > .composer .composer-input-row > .composer-dictee {
+/* ∞ EN ROND DE 24 PX, comme en chat plein (ChatView.css). La tuile étroite (@container ≤ 320 px)
+   le ramenait à 22 px. Le micro n'a plus de pastille ici : c'est le bouton d'envoi, champ vide. */
+.chat-mosaic-window > .composer .composer-input-row > .composer-auto {
   width: 24px;
   min-width: 24px;
   height: 24px;
@@ -263,11 +259,6 @@
 .chat-mosaic-window > .composer .composer-input-row > .composer-auto > svg {
   width: 12px;
   height: 12px;
-}
-/* En mosaïque le tracé rétrécit avec le bouton, sans changer d'épaisseur. */
-.chat-mosaic-window > .composer .composer-dictee svg {
-  width: 13px;
-  height: 13px;
 }
 .chat-mosaic-window > .composer .composer-dictee-message {
   font-size: 10px;

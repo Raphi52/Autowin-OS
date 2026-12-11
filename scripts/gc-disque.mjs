@@ -22,6 +22,11 @@
  * ou propres du dépôt (`dist`, `out`, `entreprise`, `brain`, `.autowin-data`…), les identités de
  * `claude-accounts` (seuls ses `projects/` sont jugés), un reste qu'on n'a pas pu peser en entier.
  *
+ * LES RESTES DE COPIES DE TRAVAIL SANS LIEN GIT (`autowin-os/copies-de-taches/<tâche>` sans `.git`) ont
+ * leur propre preuve, en plus du calme : leur dépôt, reconnu à leurs fichiers, a déjà tout ce qu'ils
+ * portent (`scripts/gc-copie-sans-git.mjs`). Mesuré le 08/12/2026 : 99 restes, dont 95 prouvés (39 Go),
+ * laissés par des retraits coupés par un fichier verrouillé avant que l'app ne les finisse elle-même (27/11).
+ *
  * `--balayer` DÉPLACE les candidats dans la corbeille de LEUR disque, `gc-corbeille/AAAA-MM-JJ/`, avec
  * une ligne de `MANIFEST.txt` écrite AVANT le déplacement. Rien n'est supprimé : la purge reste à
  * `scripts/gc-purger-corbeilles.mjs`, sur accord. Un disque sans corbeille connue : le reste y reste.
@@ -49,11 +54,13 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, extname, join, parse, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
+import { depotDeLaCopie, inedits } from './gc-copie-sans-git.mjs'
 
 const JOUR_MS = 86_400_000
 const SEUIL_CROISSANCE_OCTETS = 500 * 1024 * 1024
 const SEUIL_LOURD_OCTETS = 1024 * 1024 * 1024
 const SEUIL_A_VERIFIER_OCTETS = 100 * 1024 * 1024
+const SEUIL_PERTE_HORS_ZONES_OCTETS = 5 * 1024 * 1024 * 1024
 const DUREE_MAX_PAR_ZONE_MS = 180_000
 
 /** Le type d'un fichier, pour dire au bilan CE QUI s'accumule. */
@@ -163,6 +170,8 @@ export function zonesDuPoste(ctx) {
   const projetsDesComptes = lister(comptes)
     .map((compte) => join(compte, 'projects'))
     .filter((projets) => existsSync(projets))
+  const racineDesCopies = join(ctx.donnees, 'autowin-os', 'copies-de-taches')
+  let depots
   return [
     {
       id: 'brouillons',
@@ -207,10 +216,40 @@ export function zonesDuPoste(ctx) {
       reprises: sessionsReprises(ctx.donnees)
     },
     {
+      id: 'copies-de-taches',
+      libelle: 'Copies de travail des tâches',
+      racines: [racineDesCopies],
+      // Seuls les restes SANS lien git se jugent ici : une copie liée se trie par /git (étape 4 du skill).
+      unites: 'copies-sans-git',
+      joursCalme: 7,
+      prouver: (copie, pesee) => {
+        depots ??= depotsConnus(racineDesCopies, ctx.depot)
+        return preuveDeCopieSansGit(copie, pesee, { depots, donnees: ctx.donnees })
+      }
+    },
+    {
       id: 'donnees-autowin',
       libelle: "Données d'Autowin",
       // `autowin-os/` porte presque tout : pesé à part, son détail dit QUEL dossier grossit.
-      racines: [ctx.donnees, join(ctx.donnees, 'autowin-os')]
+      racines: [ctx.donnees, join(ctx.donnees, 'autowin-os')],
+      // Jugés par d'autres passes du /gc, donc jamais « sans règle » : la corbeille par
+      // `gc-purger-corbeilles.mjs`, les états de cause par `gc-causes-en-cours.mjs`, le reste par
+      // `gc-donnees-autowin.mjs` (étape 3 du skill). Leur croissance, elle, reste signalée.
+      jugesAilleurs: [
+        join(ctx.donnees, 'gc-corbeille'),
+        join(ctx.donnees, 'tmp'),
+        ...[
+          'activity',
+          'causal-trace',
+          'chat-artifacts',
+          'turn-journals',
+          'prompt-observability',
+          'runs',
+          'run-state',
+          'run-stdout',
+          'cause-en-cours'
+        ].map((dossier) => join(ctx.donnees, 'autowin-os', dossier))
+      ]
     },
     { id: 'telechargements', libelle: 'Téléchargements', racines: [join(ctx.home, 'Downloads')] }
   ]
@@ -272,6 +311,44 @@ export function peser(chemin, { exclure = [], echeance = Infinity } = {}) {
   return pesee
 }
 
+/**
+ * Les gros fichiers écrits depuis `depuisMs` sous `racine`, du plus gros au plus petit : ce qui a pris
+ * la place qu'un disque perd hors des zones. Ne suit ni lien ni jonction, saute `exclure` (pesés par
+ * leur zone) et s'arrête à `echeance` (`coupee` le dit).
+ */
+export function grosFichiersEcrits(racine, { depuisMs, seuil, exclure = [], echeance = Infinity }) {
+  const exclus = new Set(exclure.map(normaliser))
+  const fichiers = []
+  let coupee = false
+  const pile = [racine]
+  while (pile.length > 0) {
+    if (Date.now() > echeance) {
+      coupee = true
+      break
+    }
+    const courant = pile.pop()
+    let infos
+    try {
+      infos = lstatSync(courant)
+    } catch {
+      continue
+    }
+    if (infos.isSymbolicLink()) continue
+    if (infos.isDirectory()) {
+      if (!exclus.has(normaliser(courant))) for (const enfant of lister(courant)) pile.push(enfant)
+      continue
+    }
+    if (infos.size >= seuil && infos.mtimeMs >= depuisMs)
+      fichiers.push({
+        chemin: courant,
+        taille: infos.size,
+        modifie: new Date(infos.mtimeMs).toISOString()
+      })
+  }
+  fichiers.sort((a, b) => b.taille - a.taille)
+  return { fichiers: fichiers.slice(0, 5), coupee }
+}
+
 /** Les entrées ignorées par git, en chemins relatifs (`dossier/` pour un dossier). `null` si git échoue. */
 export function ignoresParGit(depot) {
   const sortie = spawnSync('git', ['-C', depot, 'status', '--porcelain', '--ignored', '-z'], {
@@ -285,6 +362,135 @@ export function ignoresParGit(depot) {
     .split('\0')
     .filter((ligne) => ligne.startsWith('!! '))
     .map((ligne) => ligne.slice(3))
+}
+
+/**
+ * Noms que l'app pose elle-même dans la racine des copies (`src/main/copies/copie-de-tache.ts`,
+ * `src/main/store/worktree-manager-copies.ts`) : ses propres passes les finissent.
+ */
+const NOMS_POSES_PAR_L_APP = /^(?:a-supprimer__|en-creation__|entree-en-attente__|\.)/u
+
+const estUnDossier = (chemin) => {
+  try {
+    return lstatSync(chemin).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+/** Existe, même en lien cassé ; un chemin illisible compte comme présent : on ne conclut pas à l'absence. */
+const existe = (chemin) => {
+  try {
+    lstatSync(chemin)
+    return true
+  } catch (erreur) {
+    return erreur?.code !== 'ENOENT'
+  }
+}
+
+/** Les restes de copies de travail qui ont perdu tout lien git : ni fichier ni dossier `.git`. */
+export function copiesSansLienGit(racine) {
+  return lister(racine).filter(
+    (copie) =>
+      !NOMS_POSES_PAR_L_APP.test(parse(copie).base) &&
+      estUnDossier(copie) &&
+      !existe(join(copie, '.git'))
+  )
+}
+
+/**
+ * Les dépôts candidats d'un reste : ceux que nomment les copies voisines encore liées, et le dépôt
+ * d'Autowin. Chacun avec les chemins de son HEAD, pour reconnaître un reste à ses fichiers.
+ */
+function depotsConnus(racine, depot) {
+  const gitdirs = new Map()
+  const ajouter = (gitdir) => gitdir && gitdirs.set(normaliser(gitdir), gitdir)
+  for (const copie of lister(racine)) {
+    try {
+      ajouter(depotDeLaCopie(copie))
+    } catch {
+      // `.git` illisible : cette voisine ne nomme aucun dépôt
+    }
+  }
+  if (existsSync(join(depot, '.git', 'objects'))) ajouter(join(depot, '.git'))
+  const depots = []
+  for (const gitdir of gitdirs.values()) {
+    const arbre = spawnSync(
+      'git',
+      [`--git-dir=${gitdir}`, 'ls-tree', '-r', '-z', '--name-only', 'HEAD'],
+      {
+        encoding: 'utf8',
+        timeout: 120_000,
+        maxBuffer: 64 * 1024 * 1024,
+        windowsHide: true
+      }
+    )
+    if (arbre.status === 0)
+      depots.push({ gitdir, chemins: new Set(arbre.stdout.split('\0').filter(Boolean)) })
+  }
+  return depots
+}
+
+/** Jusqu'à `max` fichiers d'une copie, en chemins relatifs `a/b`, sans `.git` ni liens. */
+function fichiersDeLaCopie(copie, max = 5000) {
+  const fichiers = []
+  const pile = ['']
+  while (pile.length && fichiers.length < max) {
+    const rel = pile.pop()
+    for (const nom of lister(join(copie, rel)).map((c) => parse(c).base)) {
+      const chemin = rel ? `${rel}/${nom}` : nom
+      let infos
+      try {
+        infos = lstatSync(join(copie, chemin))
+      } catch {
+        continue
+      }
+      if (infos.isSymbolicLink()) continue
+      if (infos.isDirectory()) pile.push(chemin)
+      else fichiers.push(chemin)
+    }
+  }
+  return fichiers
+}
+
+/**
+ * La preuve qu'un reste de copie sans lien git ne porte rien que son dépôt n'ait déjà : `{ motif }` s'il
+ * peut partir, `{ garde }` sinon. Le dépôt est celui dont le HEAD porte le plus de ses fichiers, et lui
+ * seul juge : à égalité, ou sans aucun, le reste attend un tri à la main.
+ */
+export function preuveDeCopieSansGit(copie, pesee, { depots, donnees }) {
+  // Même prudence que l'app (`verdictDeReprise`) : un run reprenable chercherait sa copie, même coupée.
+  if (existsSync(join(donnees, 'autowin-os', 'run-state', `${parse(copie).base}.json`)))
+    return { garde: 'run encore décrit dans run-state : sa reprise chercherait cette copie' }
+  if (pesee.fichiers === 0)
+    return { motif: 'aucun fichier : seulement des liens ou des dossiers vides' }
+  const fichiers = fichiersDeLaCopie(copie)
+  const classes = depots
+    .map((d) => ({ gitdir: d.gitdir, score: fichiers.filter((f) => d.chemins.has(f)).length }))
+    .filter((d) => d.score > 0)
+    .sort((a, b) => b.score - a.score)
+  const lisible = (gitdir) => (parse(gitdir).base === '.git' ? dirname(gitdir) : gitdir)
+  const aLaMain = 'à juger avec scripts/gc-copie-sans-git.mjs --depot'
+  if (!classes.length) return { garde: `aucun dépôt connu ne porte ses fichiers : ${aLaMain}` }
+  if (classes[1]?.score === classes[0].score)
+    return {
+      garde: `dépôt ambigu (${lisible(classes[0].gitdir)}, ${lisible(classes[1].gitdir)}) : ${aLaMain}`
+    }
+  const depot = lisible(classes[0].gitdir)
+  let bilan
+  try {
+    bilan = inedits({ copie, depot: classes[0].gitdir })
+  } catch (erreur) {
+    return { garde: `preuve impossible : ${erreur?.message ?? erreur}` }
+  }
+  if (bilan.erreur) return { garde: `preuve impossible : ${bilan.erreur}` }
+  if (bilan.inedits.length)
+    return {
+      garde: `${bilan.inedits.length} fichier(s) que ${depot} n’a pas (${bilan.tailleInedite} octets) : travail à trier à la main`
+    }
+  return {
+    motif: `aucun fichier que ${depot} n’ait déjà (${bilan.connus} connus, ${bilan.ignores} ignorés par ses règles)`
+  }
 }
 
 /** Pourquoi ce reste ne peut pas partir, ou `null`. */
@@ -307,6 +513,7 @@ function unitesDe(zone, racine, ctx, autresRacines) {
     return lister(racine).filter((c) => !exclus.has(parse(c).base.toLowerCase()))
   }
   if (zone.unites === 'petits-enfants') return lister(racine).flatMap((projet) => lister(projet))
+  if (zone.unites === 'copies-sans-git') return copiesSansLienGit(racine)
   if (zone.unites !== 'ignores-git') return []
 
   const ignores = ctx.ignoresGit(racine)
@@ -368,11 +575,13 @@ function juger(chemin, zone, ctx, echeance, pesees) {
       motif: 'session reprise par un fil du chat (chat-sessions.json)'
     }
   if (ageJours < zone.joursCalme) return { rang: 'vivant', ...base, dossier: infos.isDirectory() }
-  return {
-    rang: 'candidat',
-    ...base,
-    motif: `rien de modifié depuis ${ageJours} j (seuil ${zone.joursCalme} j)`
-  }
+  const calme = `rien de modifié depuis ${ageJours} j (seuil ${zone.joursCalme} j)`
+  if (!zone.prouver) return { rang: 'candidat', ...base, motif: calme }
+  if (Date.now() > echeance)
+    return { rang: 'garde', ...base, motif: 'preuve remise à une autre passe : temps écoulé' }
+  const preuve = zone.prouver(chemin, pesee)
+  if (preuve.garde) return { rang: 'garde', ...base, motif: preuve.garde }
+  return { rang: 'candidat', ...base, motif: `${calme} ; ${preuve.motif}` }
 }
 
 function lireMemoire(chemin) {
@@ -381,6 +590,24 @@ function lireMemoire(chemin) {
   } catch {
     return null
   }
+}
+
+/**
+ * Par disque, ce que les zones ont pris depuis la passe d'avant, d'après leurs enfants pesés. Sans
+ * `cheminMemoire` : la mémoire de l'inventaire s'écrit après sa propre pesée.
+ */
+function priseParDisque(zonesAvant, zonesApres, cheminMemoire) {
+  const prise = new Map()
+  for (const [id, apres] of Object.entries(zonesApres)) {
+    const avant = zonesAvant?.[id]?.enfants ?? {}
+    for (const chemin of new Set([...Object.keys(avant), ...Object.keys(apres.enfants)])) {
+      if (normaliser(chemin) === normaliser(cheminMemoire)) continue
+      const disque = parse(resolve(chemin)).root.toUpperCase()
+      const ecart = (apres.enfants[chemin] ?? 0) - (avant[chemin] ?? 0)
+      prise.set(disque, (prise.get(disque) ?? 0) + ecart)
+    }
+  }
+  return prise
 }
 
 function espaceDesDisques(chemins) {
@@ -400,7 +627,8 @@ function espaceDesDisques(chemins) {
 
 /**
  * L'inventaire complet du poste. `ctx` : `{ depot, donnees, temp, home, maintenant, ignoresGit }`,
- * et en option `seuilCroissance`, `seuilLourd`, `seuilAVerifier`, `dureeMaxParZoneMs`, `memoire`.
+ * et en option `seuilCroissance`, `seuilLourd`, `seuilAVerifier`, `seuilPerteHorsZones`,
+ * `dureeMaxParZoneMs`, `memoire`, et `disques` (place libre imposée, pour les tests).
  * Ne touche à rien, sauf la mémoire de l'inventaire (`autowin-os/gc-inventaire.json`) si `memoire`
  * n'est pas `false`.
  */
@@ -409,7 +637,7 @@ export function inventorier(ctx) {
   const toutesLesRacines = zones.flatMap((z) => z.racines)
   const bilan = {
     date: new Date(ctx.maintenant).toISOString(),
-    disques: espaceDesDisques([ctx.donnees, ctx.temp, ctx.home]),
+    disques: ctx.disques ?? espaceDesDisques([ctx.donnees, ctx.temp, ctx.home]),
     zones: [],
     candidats: [],
     aVerifier: [],
@@ -418,7 +646,13 @@ export function inventorier(ctx) {
   }
   const cheminMemoire = join(ctx.donnees, 'autowin-os', 'gc-inventaire.json')
   const avant = lireMemoire(cheminMemoire)
-  const memoire = { date: bilan.date, zones: {} }
+  const memoire = {
+    date: bilan.date,
+    disques: bilan.disques.map(({ disque, libre }) => ({ disque, libre })),
+    zones: {},
+    temoins: {}
+  }
+  const seuilCroissance = ctx.seuilCroissance ?? SEUIL_CROISSANCE_OCTETS
   const seuilAVerifier = ctx.seuilAVerifier ?? SEUIL_A_VERIFIER_OCTETS
   const seuilLourd = ctx.seuilLourd ?? SEUIL_LOURD_OCTETS
   const retenir = (verdict) => {
@@ -438,6 +672,7 @@ export function inventorier(ctx) {
       familles: {}
     }
     const enfants = {}
+    const jugesAilleurs = new Set((zone.jugesAilleurs ?? []).map(normaliser))
     for (const racine of zone.racines) {
       if (!existsSync(racine)) continue
       // Toute autre racine, y compris de la même zone, se pèse et se juge chez elle, une seule fois.
@@ -461,7 +696,7 @@ export function inventorier(ctx) {
           resume.familles[f] = (resume.familles[f] ?? 0) + t
         enfants[enfant] = pesee.taille
         // Une zone seulement pesée : ce qui y est lourd se montre, faute de règle pour le juger.
-        if (!zone.unites && pesee.taille >= seuilLourd)
+        if (!zone.unites && pesee.taille >= seuilLourd && !jugesAilleurs.has(normaliser(enfant)))
           bilan.aVerifier.push({
             chemin: enfant,
             zone: zone.id,
@@ -505,11 +740,10 @@ export function inventorier(ctx) {
     // Un tas qui grossit se voit, même si aucune règle ne le connaît.
     const precedent = avant?.zones?.[zone.id]
     if (precedent) {
-      const seuil = ctx.seuilCroissance ?? SEUIL_CROISSANCE_OCTETS
       for (const [chemin, taille] of Object.entries(enfants)) {
         if (normaliser(chemin) === normaliser(cheminMemoire)) continue
         const ancien = precedent.enfants?.[chemin] ?? 0
-        if (taille - ancien >= seuil)
+        if (taille - ancien >= seuilCroissance)
           bilan.croissance.push({
             zone: zone.id,
             chemin,
@@ -518,6 +752,66 @@ export function inventorier(ctx) {
             depuis: avant.date
           })
       }
+    }
+  }
+  // Un gros fichier nommé par une passe d'avant (ci-dessous) reste suivi, pour quelques stat par jour :
+  // sa croissance se lit comme celle d'une zone, et explique la place que le disque perd.
+  const priseParTemoins = new Map()
+  for (const [chemin, ancien] of Object.entries(avant?.temoins ?? {})) {
+    let taille
+    try {
+      taille = lstatSync(chemin).size
+    } catch {
+      continue
+    }
+    memoire.temoins[chemin] = taille
+    const disque = parse(resolve(chemin)).root.toUpperCase()
+    priseParTemoins.set(disque, (priseParTemoins.get(disque) ?? 0) + taille - ancien)
+    if (taille - ancien >= seuilCroissance)
+      bilan.croissance.push({
+        zone: 'temoin',
+        chemin,
+        avant: ancien,
+        apres: taille,
+        depuis: avant.date
+      })
+  }
+  // La place qu'un disque perd sans qu'aucune zone ne grossisse d'autant vit dans un tas que le ménage
+  // ne pèse pas (15/11 : 13,9 Go de copies d'agents posées à la racine de D:). Une zone qui fond ne
+  // compte pas : un balayage vers une corbeille non pesée la vide sans rendre de place.
+  if (avant?.disques) {
+    const prise = priseParDisque(avant.zones, memoire.zones, cheminMemoire)
+    const seuil = ctx.seuilPerteHorsZones ?? SEUIL_PERTE_HORS_ZONES_OCTETS
+    for (const { disque, libre } of bilan.disques) {
+      const precedent = avant.disques.find((d) => d.disque === disque)
+      if (!precedent) continue
+      const perdu = precedent.libre - libre
+      const prisParLesZones = Math.max(
+        0,
+        (prise.get(disque) ?? 0) + (priseParTemoins.get(disque) ?? 0)
+      )
+      if (perdu - prisParLesZones < seuil) continue
+      // Le tas se cherche dans le dossier personnel s'il est sur ce disque (20/11 : cache mail de
+      // Kerio et disque de Docker sous AppData\Local), sinon depuis la racine (15/11).
+      const surCeDisque = parse(resolve(ctx.home)).root.toUpperCase() === disque
+      const recherche = grosFichiersEcrits(surCeDisque ? ctx.home : disque, {
+        depuisMs: Date.parse(avant.date),
+        seuil: seuilCroissance,
+        exclure: toutesLesRacines,
+        echeance: Date.now() + (ctx.dureeMaxParZoneMs ?? DUREE_MAX_PAR_ZONE_MS)
+      })
+      for (const { chemin, taille } of recherche.fichiers) memoire.temoins[chemin] = taille
+      bilan.aVerifier.push({
+        chemin: disque,
+        zone: 'disque',
+        taille: perdu - prisParLesZones,
+        perdu,
+        prisParLesZones,
+        depuis: avant.date,
+        suspects: recherche.fichiers,
+        ...(recherche.coupee ? { rechercheCoupee: true } : {}),
+        motif: 'place perdue hors des zones suivies : un tas que le ménage ne pèse pas'
+      })
     }
   }
   bilan.candidats.sort((a, b) => b.taille - a.taille)

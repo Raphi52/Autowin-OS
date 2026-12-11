@@ -16,10 +16,12 @@ import { formatCostCoverage, formatCostEquivalent, resolveCostCoverage } from '.
  * qu'il est conditionnel.
  */
 describe('modèle de facturation — ce qu’un montant veut dire', () => {
-  it('les deux exécuteurs de cette application sont au FORFAIT (vérifié par lecture)', () => {
+  it('les exécuteurs CLI de cette application sont au FORFAIT (vérifié par lecture)', () => {
     expect(billingModelOf('codex')).toBe('subscription')
     expect(billingModelOf('claude')).toBe('subscription')
+    expect(billingModelOf('agy')).toBe('subscription')
     expect(isSubscriptionBilled('codex')).toBe(true)
+    expect(isSubscriptionBilled('agy')).toBe(true)
   })
 
   it('un provider non vérifié n’hérite JAMAIS d’un contrat par optimisme', () => {

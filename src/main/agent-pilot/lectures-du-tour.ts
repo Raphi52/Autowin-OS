@@ -1,6 +1,8 @@
 // Les deux lectures d'une demande (`deux-lectures.ts`) pour UN tour de chat : appel
 // unique au petit modèle, question à boutons, ligne « Lecture retenue ». Sorti tel quel de
 // AgentPilot.chat() (lot 2).
+import { basename } from 'node:path'
+import { estUnEnvoiDuModeAuto } from '../../shared/envoi-du-mode-auto'
 import { estUnMessageDuPlan } from '../../shared/plan-de-lots'
 import { FLUX_LECTURE_RETENUE } from '../../shared/lecture-retenue'
 import { estUneRepriseAutomatique } from '../chat/relance-taches-de-fond'
@@ -21,8 +23,10 @@ import {
   suitUneQuestionDesLectures,
   type IssueDesLectures,
   type MomentDeLaLecture,
+  type ProjetDuFil,
   type TraceDesLectures
 } from '../chat/deux-lectures'
+import { depotPrincipalSurDisque } from '../git/depot-git'
 import { estUnPromptDOrdre } from '../conversations/messages-entre-fils-app'
 import type { Attachment, Message } from '../providers/types'
 import { descriptionsDesCommandes } from './aides-du-tour'
@@ -51,7 +55,9 @@ export type LecturesDuTour = {
  */
 export function entreeDuPetitModele(
   history: Message[],
-  demande: string
+  demande: string,
+  /** Le projet de la conversation (`projetDuDossier`) : sans lui, une demande sans objet nommé retombait sur Autowin. */
+  projet?: ProjetDuFil
 ): { charge: string; images: Attachment[] } {
   // Ce que font les commandes citées (`/scout`, `/arena`) : sans elles, le petit modèle a lu
   // un fil comme nette — rejeu sur le vrai modèle du 2026-10-22, 0 question sur 3 cas visés.
@@ -73,9 +79,25 @@ export function entreeDuPetitModele(
     dernierMessageAgent(history),
     descriptions,
     restes.flatMap(({ content }) => (content.trim() ? [content.trim()] : [])),
-    images.length
+    images.length,
+    projet
   )
   return { charge, images }
+}
+
+/**
+ * Le projet d'un dossier de travail, tel que l'utilisateur l'a choisi : le dépôt PRINCIPAL qui le
+ * porte, pas la copie de travail du fil (`…/copies-de-taches/conv-2299` se nomme SaisieAudienceWeb).
+ * Hors de tout dépôt, le dossier lui-même. Rien sans dossier.
+ */
+export function projetDuDossier(
+  dossier: string | undefined,
+  depotDe: (dossier: string) => string | undefined = depotPrincipalSurDisque
+): ProjetDuFil | undefined {
+  const voulu = dossier?.trim()
+  if (!voulu) return undefined
+  const depot = depotDe(voulu) ?? voulu
+  return { nom: basename(depot.replace(/[\\/]+$/u, '')) || depot, dossier: depot }
 }
 
 export function lecturesDuTour(entree: {
@@ -92,6 +114,8 @@ export function lecturesDuTour(entree: {
   latestUserMessage: string | undefined
   history: Message[]
   conversationId: string | undefined
+  /** Le projet de la conversation (`projetDuDossier`), remis au petit modèle. */
+  projet?: ProjetDuFil
   emit: (e: PilotEventVariant) => void
   execCommand: ExecutionDeCommande
   tourEstClos: () => boolean
@@ -103,6 +127,7 @@ export function lecturesDuTour(entree: {
     latestUserMessage,
     history,
     conversationId,
+    projet,
     emit,
     execCommand,
     tourEstClos
@@ -133,15 +158,22 @@ export function lecturesDuTour(entree: {
     // l'app ou un agent, sans humain pour cliquer. (2026-10-27) s'y est arrêté net.
     !estUnMessageDuPlan(latestUserMessage) &&
     !estUnPromptDOrdre(latestUserMessage)
+  /*
+   * Jamais de QUESTION sur un envoi du mode auto : l'agent a écrit ce texte, aucune lecture n'est à
+   * départager, et le mode auto y répondrait seul (mesuré : 3 tours perdus sur 47 envois, dont un
+   * choix à l'opposé de la demande). La ligne de compréhension reste, la lecture dominante part.
+   */
   const questionPermise =
-    meriteUneLecture(latestUserMessage) && !suitUneQuestionDesLectures(history)
+    meriteUneLecture(latestUserMessage) &&
+    !suitUneQuestionDesLectures(history) &&
+    !estUnEnvoiDuModeAuto(latestUserMessage)
   let lecturesMemorisees: Promise<IssueDesLectures | undefined> | undefined
   // `moment` : celui du PREMIER appel, le seul qui interroge le petit modèle (promesse mémorisée).
   const deuxLecturesDuTour = (moment: MomentDeLaLecture): Promise<IssueDesLectures | undefined> => {
     const demande = latestUserMessage?.trim() ? latestUserMessage : undefined
     const demander = demanderDeuxLectures
     if (!lectureDuTourArmee || !demande || !demander) return Promise.resolve(undefined)
-    const { charge, images } = entreeDuPetitModele(history, demande)
+    const { charge, images } = entreeDuPetitModele(history, demande, projet)
     lecturesMemorisees ??= demander(
       CONSIGNE_DEUX_LECTURES,
       charge,

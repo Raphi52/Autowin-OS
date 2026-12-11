@@ -24,6 +24,8 @@ export interface GitState {
   ahead: number
   behind: number
   changes: GitChange[]
+  /** Adresse du dépôt distant, sans identifiants (`adresseDistanteDeConfig`) ; absente sans distant. */
+  remoteUrl?: string
 }
 export interface GitCommit {
   hash: string
@@ -141,6 +143,74 @@ export function parseGitStatus(porcelain: string): GitState {
     }
   }
   return state
+}
+
+/**
+ * L'ADRESSE DU DÉPÔT DISTANT, lue dans le texte du fichier `config` du dépôt (demande du
+ * 2026-12-08 : « dans Chat > Fichiers > Git je veux l'url du repo »). Lue dans le fichier et pas
+ * par `git remote get-url` : chaque processus git créé peut figer la fenêtre sur ce poste
+ * (`readGitBranch`, même raison).
+ *
+ * Distant retenu comme git le ferait pour la branche courante : `branch.<nom>.remote`, sinon
+ * `origin`, sinon le premier déclaré. Les `[include]` et `insteadOf` ne sont pas suivis : c'est
+ * l'adresse écrite dans la config qui s'affiche.
+ */
+export function adresseDistanteDeConfig(config: string, branche: string): string | undefined {
+  const urls = new Map<string, string>()
+  let distantDeLaBranche = ''
+  let section = ''
+  let sousSection = ''
+  for (const brute of config.split('\n')) {
+    const ligne = brute.trim()
+    if (!ligne || ligne.startsWith('#') || ligne.startsWith(';')) continue
+    const entete = /^\[\s*([A-Za-z0-9.-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]/.exec(ligne)
+    if (entete) {
+      const nom = entete[1] ?? ''
+      const citee = entete[2]
+      // `[remote "origin"]`, ou l'ancienne forme `[remote.origin]`.
+      const point = citee === undefined ? nom.indexOf('.') : -1
+      section = (point >= 0 ? nom.slice(0, point) : nom).toLowerCase()
+      sousSection =
+        citee !== undefined ? citee.replace(/\\(.)/g, '$1') : point >= 0 ? nom.slice(point + 1) : ''
+      continue
+    }
+    const entree = /^([A-Za-z][A-Za-z0-9-]*)\s*(?:=\s*(.*))?$/.exec(ligne)
+    if (!entree) continue
+    const cle = (entree[1] ?? '').toLowerCase()
+    const valeur = valeurDeConfig(entree[2] ?? '')
+    if (section === 'remote' && cle === 'url' && !urls.has(sousSection))
+      urls.set(sousSection, valeur)
+    else if (section === 'branch' && cle === 'remote' && sousSection === branche)
+      distantDeLaBranche = valeur
+  }
+  const adresse =
+    urls.get(distantDeLaBranche) || urls.get('origin') || [...urls.values()].find(Boolean)
+  return adresse ? sansIdentifiants(adresse) : undefined
+}
+
+/** Valeur d'une entrée de config git : guillemets et échappements retirés, commentaire de fin ôté. */
+function valeurDeConfig(brute: string): string {
+  let valeur = ''
+  let entreGuillemets = false
+  for (let i = 0; i < brute.length; i++) {
+    const c = brute[i]
+    if (c === '\\' && i + 1 < brute.length) {
+      const suivant = brute[++i]
+      valeur += suivant === 'n' ? '\n' : suivant === 't' ? '\t' : suivant
+    } else if (c === '"') entreGuillemets = !entreGuillemets
+    else if (!entreGuillemets && (c === '#' || c === ';')) break
+    else valeur += c
+  }
+  return valeur.trim()
+}
+
+/**
+ * Une adresse http(s) sans son `utilisateur:jeton@` : elle s'affiche à l'écran, un jeton collé dans
+ * l'adresse du distant n'a pas à y paraître. L'utilisateur d'une adresse ssh (`git@hote:…`) n'est
+ * pas un secret et reste : sans lui, l'adresse ne marcherait plus.
+ */
+export function sansIdentifiants(adresse: string): string {
+  return adresse.replace(/^(https?:\/\/)[^/@]*@/i, '$1')
 }
 
 export type DiffLineKind = 'add' | 'del' | 'context' | 'hunk' | 'meta'

@@ -136,4 +136,71 @@ describe('ChatView — signe distinctif d’une super conv dans la liste', () =>
       seul?.querySelector('.conv-sc-pile, .conv-sc-jauge, .conv-sc-compte, .conv-sc-question')
     ).toBeNull()
   })
+
+  it('passe la jauge en direct de 3/5 à 5/5 quand un lot en échec et un lot sans fil sont clos', async () => {
+    window.localStorage.setItem('autowin.chat.derniereConversation', 'conv-seul')
+    const convs = [
+      fil('conv-chef', 60),
+      fil('conv-seul', 50),
+      fil('conv-l1', 40, { lastAssistantStatus: 'failed' }),
+      fil('conv-l2', 30, { lastAssistantStatus: 'failed' }),
+      fil('conv-l3', 20, { lastAssistantStatus: 'failed' }),
+      fil('conv-l4', 10, { lastAssistantStatus: 'failed' })
+    ]
+    let planCourant = {
+      id: 'plan-clos',
+      chef: 'conv-chef',
+      titre: 'plan clos',
+      statut: 'bloque',
+      lots: [
+        { rang: 1, fil: 'conv-l1', etat: 'fait' },
+        { rang: 2, fil: 'conv-l2', etat: 'fait' },
+        { rang: 3, fil: 'conv-l3', etat: 'echec' },
+        { rang: 4, fil: 'conv-l4', etat: 'fait' },
+        { rang: 5, etat: 'a-faire' }
+      ].map((l) => ({ ...l, titre: `lot ${l.rang}`, demande: '', fichiers: [] }))
+    } as unknown as PlanDeLots
+    const abonnes: Array<(e: Record<string, unknown>) => void> = []
+    h = await mountChat(
+      chatApi({
+        conversations: vi.fn().mockResolvedValue(convs),
+        conversation: vi.fn(async (id: string) => convs.find((c) => c.id === id)),
+        plansDeLots: vi.fn(async (geste: string) =>
+          geste === 'tous'
+            ? { ok: true, plans: plansPourLaListe([planCourant]) }
+            : { ok: true, vue: null }
+        ),
+        onAppEvent: vi.fn((rappel: (e: Record<string, unknown>) => void) => {
+          abonnes.push(rappel)
+          return vi.fn()
+        })
+      })
+    )
+    await laisserFiler()
+
+    const segmentsDe = (el: HTMLElement | null): string[] =>
+      [...(el?.querySelectorAll('.conv-sc-seg') ?? [])].map((s) =>
+        s.className.replace('conv-sc-seg ', '')
+      )
+    const chef = ligne('conv-chef')
+    expect(chef?.querySelector('.conv-sc-compte')?.textContent).toBe('3/5')
+    expect(segmentsDe(chef)).toEqual(['is-fini', 'is-fini', 'is-echec', 'is-fini', 'is-afaire'])
+
+    // Clôture du plan : le lot 3 (fil en échec) et le lot 5 (sans fil) passent tous deux à fait.
+    planCourant = {
+      ...planCourant,
+      statut: 'termine',
+      lots: planCourant.lots.map((l) => ({ ...l, etat: 'fait' }))
+    } as unknown as PlanDeLots
+    await act(async () => {
+      for (const rappel of abonnes) rappel({ type: 'refresh', scope: 'plans-de-lots' })
+    })
+    await laisserFiler()
+
+    const chefApres = ligne('conv-chef')
+    const compteApres = chefApres?.querySelector('.conv-sc-compte')
+    expect(compteApres?.textContent).toBe('5/5')
+    expect(compteApres?.classList.contains('is-fini')).toBe(true)
+    expect(segmentsDe(chefApres)).toEqual(['is-fini', 'is-fini', 'is-fini', 'is-fini', 'is-fini'])
+  })
 })

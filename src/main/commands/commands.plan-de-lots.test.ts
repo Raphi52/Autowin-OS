@@ -29,7 +29,7 @@ function banc(): {
   ]
   const os = {
     executionWorkspace: depot,
-    conversations: { get: (id: string) => fils.find((f) => f.id === id), list: () => fils },
+    conversations: { get: (id: string) => fils.find((f) => f.id === id), listResumes: () => fils },
     registry: { ids: () => ['claude'] },
     roles: { all: () => ({}), getBinding: () => ({ provider: 'claude' }) },
     runsWithGate: () => [],
@@ -66,8 +66,18 @@ const plan = {
   titre: 'Démo',
   parallele: 2,
   lots: [
-    { titre: 'Un', demande: '/build lot un', fichiers: ['a.ts'] },
-    { titre: 'Deux', demande: '/build lot deux', fichiers: ['b.ts'] }
+    {
+      titre: 'Un',
+      demande: '/build lot un',
+      critere: 'le résultat se constate et ses tests passent',
+      fichiers: ['a.ts']
+    },
+    {
+      titre: 'Deux',
+      demande: '/build lot deux',
+      critere: 'le résultat se constate et ses tests passent',
+      fichiers: ['b.ts']
+    }
   ]
 }
 
@@ -93,13 +103,24 @@ describe('plan_de_lots par le bus', () => {
     expect(outil?.args?.plan).toMatch(/"apres"/)
   })
 
-  it('« apres » au site d’appel : le lot dépendant ne part qu’après la fin réussie de son prérequis', async () => {
+  it('« apres » au site d’appel : le lot dépendant ne part qu’après la réception de son prérequis', async () => {
     const { bus, coord, lances } = banc()
     const ordonne = {
       titre: 'Ordre',
       lots: [
-        { titre: 'Un', demande: '/build lot un', fichiers: ['a.ts'] },
-        { titre: 'Deux', demande: '/build lot deux', fichiers: ['b.ts'], apres: [1] }
+        {
+          titre: 'Un',
+          demande: '/build lot un',
+          critere: 'le résultat se constate et ses tests passent',
+          fichiers: ['a.ts']
+        },
+        {
+          titre: 'Deux',
+          demande: '/build lot deux',
+          critere: 'le résultat se constate et ses tests passent',
+          fichiers: ['b.ts'],
+          apres: [1]
+        }
       ]
     }
     const r = await bus.exec('plan_de_lots', { plan: ordonne }, 'conv-A')
@@ -107,6 +128,19 @@ describe('plan_de_lots par le bus', () => {
     await coord.accepter('conv-A', (r.data as { plan: { id: string } }).plan.id)
     expect(lances.map((l) => l.fil)).toEqual(['conv-L1'])
     await coord.surFinDeTour('conv-L1', { ok: true, texte: 'Lot un fait, code 0.' })
+    expect(lances.map((l) => l.fil)).not.toContain('conv-L2')
+    // La réception passe par l'outil du chef, comme son agent l'appelle.
+    const recu = await bus.exec(
+      'plan_de_lots',
+      {
+        action: 'valider',
+        lot: 1,
+        ecart: 'aucun',
+        preuve: 'capture lue : le résultat tient son critère'
+      },
+      'conv-A'
+    )
+    expect(recu.ok).toBe(true)
     expect(lances.map((l) => l.fil)).toContain('conv-L2')
   })
 
@@ -179,5 +213,74 @@ describe('plan_de_lots par le bus', () => {
     expect(reveils).toHaveLength(2)
     expect(reveils[1].prompt).not.toMatch(/Ce fil fait le lot/)
     expect(coord.plans()[0].lots[0].etat).toBe('echec')
+  })
+})
+
+/*
+ * Un remake en 18 lots découpé par couches (outils, logique, serveur, écrans, note) : rien de
+ * jugeable par l'utilisateur avant la moitié du plan, et la comparaison avec l'original au lot 13.
+ * Le seul critère de découpe que l'outil donnait au chef était « des fichiers séparés ».
+ */
+describe('plan_de_lots — découper pour juger tôt', () => {
+  it('le schéma du plan demande un résultat jugeable dans le premier tiers des lots', () => {
+    const plan = CATALOG.find((c) => c.name === 'plan_de_lots')?.args?.plan ?? ''
+    expect(plan).toMatch(/premier tiers des lots/)
+    expect(plan).toMatch(/jugeable par l’utilisateur/)
+  })
+
+  // Entrée qui doit faire échouer ce test si la correction était fausse : omettre ou fausser l'une
+  // des 7 limites dans la description de `plan_de_lots`, ou dépasser 1 000 caractères.
+  it('la description annonce toutes les limites exactes et reste sous 1 000 caractères', () => {
+    const outil = CATALOG.find((c) => c.name === 'plan_de_lots')
+    const desc = outil?.description ?? ''
+    expect(desc.length).toBeLessThan(1000)
+    expect(desc).toMatch(/titre\s*<=\s*80/)
+    expect(desc).toMatch(/contexte\s*80\s*[-–]\s*3\s?000/)
+    expect(desc).toMatch(/demande\s*<=\s*4\s?000/)
+    expect(desc).toMatch(/critere\s*20\s*[-–]\s*600/)
+    expect(desc).toMatch(/decision\s*<=\s*300/)
+    expect(desc).toMatch(/30\s+décisions\s+max/)
+    expect(desc).toMatch(/40\s+fichiers\s+max/)
+    expect(outil?.args?.remplace ?? '').toMatch(/lot clos|évinc/i)
+    expect(desc).toMatch(/« clore »/)
+    expect(outil?.argsTypes?.action).toMatchObject({ enum: expect.arrayContaining(['clore']) })
+  })
+
+  it('action « clore » au site d’appel : clôt les lots ouverts sans lancer les dépendants', async () => {
+    const { bus, coord, lances } = banc()
+    const ordonne = {
+      titre: 'Ordre',
+      lots: [
+        {
+          titre: 'Un',
+          demande: '/build lot un',
+          critere: 'le résultat se constate et ses tests passent',
+          fichiers: ['a.ts']
+        },
+        {
+          titre: 'Deux',
+          demande: '/build lot deux',
+          critere: 'le résultat se constate et ses tests passent',
+          fichiers: ['b.ts'],
+          apres: [1]
+        }
+      ]
+    }
+    await bus.exec('plan_de_lots', { plan: ordonne }, 'conv-A')
+    await coord.surFinDeTour('conv-L1', { ok: false, erreur: 'panne sous-agent' })
+    const clos = await bus.exec(
+      'plan_de_lots',
+      {
+        action: 'clore',
+        ecart: 'aucun',
+        preuve: 'les deux lots ont été finis directement et vérifiés (code 0).'
+      },
+      'conv-A'
+    )
+    expect(clos.ok).toBe(true)
+    expect(lances.map((l) => l.fil)).not.toContain('conv-L2')
+    expect(coord.plans()[0].lots[1].fil).toBeUndefined()
+    expect(coord.plans()[0].statut).toBe('termine')
+    expect(coord.plans()[0].lots.every((l) => l.etat === 'fait')).toBe(true)
   })
 })

@@ -19,6 +19,11 @@ export type PilotEventKind =
   /** Raisonnement LIVE du modèle pendant qu'il réfléchit — affiché, jamais persisté. */
   | 'reasoning'
   /**
+   * Texte de la réponse EN DIRECT d'un fil en page React, que le chat affiche pendant qu'il s'écrit
+   * (`HydratedAssistantMessage.apercu`). Jamais persisté : la réponse arrive aussi en `delta`.
+   */
+  | 'apercu'
+  /**
    * Décodage d'image de la skill look : le raisonnement émis APRÈS le chargement de `look` dans le tour.
    * Affiché dans son propre bloc, jamais dans le bloc « Raisonnement » ni dans la réponse.
    */
@@ -66,6 +71,11 @@ export type PilotEventKind =
    * kaizen ; l'avis lisible, lui, est déjà dans la réponse.
    */
   | 'coupure-filtre'
+  /**
+   * Occupation de la fenêtre PENDANT le tour (`data` : entrée du dernier appel, modèle, partie fixe
+   * mesurée par la sonde), relayée à chaque appel. Le panneau « Contexte » la suit en direct.
+   */
+  | 'occupation'
 
 // fix-ok: cause mesurée — la couverture de l'union n'était vérifiée par aucun contrôle compilé : un genre fantôme ajouté à `PilotEventKind` passait `npm run typecheck:web` (code 0) et vitest (3/3). Ce Record, lu par le typage du renderer et du main, le fait échouer.
 /**
@@ -80,6 +90,7 @@ export const GENRES_DU_PILOTE: Record<PilotEventKind, true> = {
   'stream-reset': true,
   think: true,
   reasoning: true,
+  apercu: true,
   'look-decode': true,
   command: true,
   'action-progress': true,
@@ -95,5 +106,6 @@ export const GENRES_DU_PILOTE: Record<PilotEventKind, true> = {
   'taches-de-fond': true,
   'tests-du-terminal': true,
   'fichiers-ecrits': true,
-  'coupure-filtre': true
+  'coupure-filtre': true,
+  occupation: true
 }

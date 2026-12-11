@@ -60,6 +60,13 @@ interface LienVersLeChef {
   total: number
   /** Le lot appartient au plan que montre son chef. */
   onglet: boolean
+  /** Validé dans le plan : fini, quoi que dise le dernier tour de son fil. */
+  fait?: true
+}
+
+export interface FaitsSansFilDuChef {
+  total: number
+  rangs: readonly number[]
 }
 
 /**
@@ -69,31 +76,70 @@ interface LienVersLeChef {
 export function signesDesSuperConvs(
   convs: readonly Conv[],
   liens: ReadonlyMap<string, LienVersLeChef>,
-  occupes: ReadonlySet<string>
+  occupes: ReadonlySet<string>,
+  faitsSansFil?: ReadonlyMap<string, FaitsSansFilDuChef>
 ): Map<string, string> {
   const parId = new Map(convs.map((c) => [c.id, c]))
-  const lotsDuChef = new Map<string, Array<{ fil: string; rang: number; total: number }>>()
+  const lotsDuChef = new Map<
+    string,
+    Array<{ fil: string; rang: number; total: number; fait?: true }>
+  >()
   for (const [fil, lien] of liens) {
     const lots = lotsDuChef.get(lien.chef) ?? []
-    if (lien.onglet) lots.push({ fil, rang: lien.rang, total: lien.total })
+    if (lien.onglet)
+      lots.push({
+        fil,
+        rang: lien.rang,
+        total: lien.total,
+        ...(lien.fait ? { fait: lien.fait } : {})
+      })
     lotsDuChef.set(lien.chef, lots)
+  }
+  if (faitsSansFil) {
+    for (const chef of faitsSansFil.keys()) if (!lotsDuChef.has(chef)) lotsDuChef.set(chef, [])
   }
   const signes = new Map<string, string>()
   for (const [chef, lots] of lotsDuChef) {
-    const total = Math.max(0, ...lots.map((lot) => lot.total))
-    const parRang = new Map(lots.map((lot) => [lot.rang, lot.fil]))
-    let lettres = ''
-    let question = ''
+    const sansFil = faitsSansFil?.get(chef)
+    const rangsFaitsSansFil = sansFil ? new Set(sansFil.rangs) : null
+    const total = Math.max(0, sansFil?.total ?? 0, ...lots.map((lot) => lot.total))
+    const parRang = new Map(lots.map((lot) => [lot.rang, lot]))
+    const segments: EtatDuSegment[] = []
+    let question: SigneSuperConv['question']
     for (let rang = 1; rang <= total; rang += 1) {
-      const fil = parRang.get(rang)
+      const lot = parRang.get(rang)
+      const fil = lot?.fil
       const c = fil ? parId.get(fil) : undefined
-      const etat = c ? SEGMENT_DE_L_ETAT[etatDuFil(c, occupes.has(c.id), false).key] : 'afaire'
-      lettres += LETTRES[etat]
-      if (etat === 'question' && !question && fil) question = `|${rang}|${fil}`
+      // Le plan fait foi pour un lot validé ou clos sans fil : la vue du chef le montre fait, la jauge aussi.
+      const etat: EtatDuSegment =
+        lot?.fait || rangsFaitsSansFil?.has(rang)
+          ? 'fini'
+          : c
+            ? SEGMENT_DE_L_ETAT[etatDuFil(c, occupes.has(c.id), false).key]
+            : 'afaire'
+      segments.push(etat)
+      if (etat === 'question' && !question && fil) question = { rang, fil }
     }
-    signes.set(chef, lettres + question)
+    signes.set(
+      chef,
+      codeDuSigne({
+        segments,
+        finis: segments.filter((etat) => etat === 'fini').length,
+        total: segments.length,
+        ...(question ? { question } : {})
+      })
+    )
   }
   return signes
+}
+
+/**
+ * Pur : un signe en chaîne, la forme que la ligne de liste reçoit — celle que `signesDesSuperConvs`
+ * produit pour mes chefs, ici pour un signe déjà calculé (le fil chef d'un collègue).
+ */
+export function codeDuSigne(signe: SigneSuperConv): string {
+  const lettres = signe.segments.map((etat) => LETTRES[etat]).join('')
+  return signe.question ? `${lettres}|${signe.question.rang}|${signe.question.fil}` : lettres
 }
 
 /** Pur : le signe décodé. */

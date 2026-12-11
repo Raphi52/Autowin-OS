@@ -148,9 +148,9 @@ export class Orchestrator {
     const resolu = resolvePhaseBinding(binding, phase)
     if (fige) return resolu
     const reglageDeLEtape = binding.phaseModel?.[phase as PipelinePhase]
-    // Build d'un run TRIVIAL sur le dernier Haiku (mesure et motif : roles.ts,
-    // modeleDuBuildTrivial). Un réglage de l'étape build, un binding figé ou l'interrupteur coupé
-    // gardent la main ; le juge n'est jamais concerné (rôle `judge`).
+    // Build d'un run TRIVIAL sur le dernier Haiku, seulement si l'interrupteur est allumé (mesure et
+    // motif : roles.ts, modeleDuBuildTrivial). Un réglage de l'étape build ou un binding figé gardent
+    // la main ; le juge n'est jamais concerné (rôle `judge`).
     const haiku =
       phase === 'build' && !reglageDeLEtape && this.difficulteDuRun(task) === 'trivial'
         ? this.deps.roles.modeleDuBuildTrivial?.(binding)
@@ -488,6 +488,21 @@ export class Orchestrator {
     return this.deps.autoVerify ? resolveVerifyCmd(cwd) : undefined
   }
 
+  /**
+   * Précharge en asynchrone les oracles attestés du run avant tout appel à `executionOptions`, afin
+   * que la construction synchrone des options d'envoi ne bloque jamais le fil principal sur disque.
+   */
+  async prechargerOraclesDuRun(
+    cwd: string,
+    runId: string
+  ): Promise<readonly TrustedLearningOracle[]> {
+    const existants = runId ? this.learningOraclesByRun.get(runId) : undefined
+    if (existants) return existants
+    const charges = await loadTrustedLearningOracles(cwd)
+    this.learningOraclesByRun.set(runId, charges)
+    return charges
+  }
+
   executionOptions(
     cwd: string,
     sandbox: NonNullable<SendOptions['execution']>['sandbox'],
@@ -506,11 +521,7 @@ export class Orchestrator {
       fanOut
     })
     const causalWatchPaths = this.causalWatchPathsFor(cwd, runId)
-    let learningOracles = this.learningOraclesByRun.get(runId)
-    if (!learningOracles) {
-      learningOracles = loadTrustedLearningOracles(cwd)
-      this.learningOraclesByRun.set(runId, learningOracles)
-    }
+    const learningOracles = this.learningOraclesByRun.get(runId) ?? []
     const providerTimeoutMs = this.deps.currentExecutionQuote?.()?.limits.maxDurationMs
     const filDuRun = this.costContextByRun.get(runId)?.conversationId
     return {
@@ -589,17 +600,26 @@ export class Orchestrator {
   }
 
   /** Corps déplacé dans ./orchestrator-parcours-glouton.ts. */
-  runGreedyPipeline(...args: Parameters<typeof runGreedyPipeline>): ReturnType<typeof runGreedyPipeline> {
+  async runGreedyPipeline(
+    ...args: Parameters<typeof runGreedyPipeline>
+  ): ReturnType<typeof runGreedyPipeline> {
+    await this.prechargerOraclesDuRun(args[2], args[3])
     return runGreedyPipeline.apply(this, args)
   }
 
   /** Corps déplacé dans ./orchestrator-parcours-glouton.ts. */
-  greedyJudgeAndGate(...args: Parameters<typeof greedyJudgeAndGate>): ReturnType<typeof greedyJudgeAndGate> {
+  async greedyJudgeAndGate(
+    ...args: Parameters<typeof greedyJudgeAndGate>
+  ): ReturnType<typeof greedyJudgeAndGate> {
+    await this.prechargerOraclesDuRun(args[3], args[4])
     return greedyJudgeAndGate.apply(this, args)
   }
 
   /** Corps déplacé dans ./orchestrator-parcours-glouton.ts. */
-  runGreedyBuildPhase(...args: Parameters<typeof runGreedyBuildPhase>): ReturnType<typeof runGreedyBuildPhase> {
+  async runGreedyBuildPhase(
+    ...args: Parameters<typeof runGreedyBuildPhase>
+  ): ReturnType<typeof runGreedyBuildPhase> {
+    await this.prechargerOraclesDuRun(args[2], args[3])
     return runGreedyBuildPhase.apply(this, args)
   }
 
@@ -666,7 +686,8 @@ export class Orchestrator {
   }
 
   /** Corps déplacé dans ./orchestrator-parcours-sequentiel.ts. */
-  runInner(...args: Parameters<typeof runInner>): ReturnType<typeof runInner> {
+  async runInner(...args: Parameters<typeof runInner>): ReturnType<typeof runInner> {
+    await this.prechargerOraclesDuRun(args[1], args[8] ?? '')
     return runInner.apply(this, args)
   }
 }

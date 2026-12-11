@@ -46,7 +46,7 @@ import {
 // Préparation du tour sortie de chat() (lot 2).
 import { commandesDuTour } from './commandes-du-tour'
 import { emetteurDuTour } from './emission-du-tour'
-import { lecturesDuTour } from './lectures-du-tour'
+import { lecturesDuTour, projetDuDossier } from './lectures-du-tour'
 import { messageDuTour } from './message-du-tour'
 import { piecesJointesDuFil } from './pieces-jointes-du-fil'
 import { jouerLaRouteSansModele, type RepriseApresArret } from './route-directe'
@@ -100,6 +100,7 @@ import {
   oublierSessionPersistee,
   persisterSessionDuChat
 } from './persistance-entre-tours'
+import type { CompteRenduNonVu } from '../runs/compte-rendu-non-vu-store'
 export {
   CAP_ITERATIONS_TOUR,
   DeltaCollageTracker,
@@ -199,7 +200,7 @@ export class AgentPilot {
    * note alors que la session, elle, etait rehydratee depuis le disque — le trou revenait. Les
    * methodes ci-dessous sont le SEUL acces : memoire d'abord, disque ensuite, oubli des deux.
    */
-  private readonly comptesRendusNonVus = new Map<string, string>()
+  private readonly comptesRendusNonVus = new Map<string, CompteRenduNonVu>()
 
   // Corps dans agent-pilot/persistance-entre-tours.ts (lot 1).
   private deposerCompteRendu(conversationId: string, texte: string): void {
@@ -349,7 +350,7 @@ export class AgentPilot {
     // Sous-jalons : `snapshot` recouvre trois lectures (runs, bureaux, recensement git). Les
     // marquer sépare la cause de l'effet dans l'onglet Latence de la vue Tests.
     const snapshot = snapshotDuTour(
-      await this.bus.snapshotForPrompt((nom) => timer.mark(nom)),
+      await this.bus.snapshotForPrompt((nom) => timer.mark(nom), conversationId),
       conversationId
     )
     timer.mark('snapshot')
@@ -390,6 +391,9 @@ export class AgentPilot {
       latestUserMessage,
       history,
       conversationId,
+      // Le projet du fil : sans lui, « un max d'autocomplete » rangé sur SaisieAudienceWeb était
+      // annoncé sur Autowin (kaizen conv-2299, `chargeDeuxLectures`).
+      projet: projetDuDossier(this.executionWorkspace(conversationId)),
       emit,
       execCommand,
       tourEstClos
@@ -449,6 +453,10 @@ export class AgentPilot {
       oublierSession: (id) => this.forgetPersistedChatSession(id),
       registry: this.registry
     })
+    // Le rappel des échanges passés est synchrone : son index doit être prêt avant le message d'ouverture. La
+    // construction (une fois par session) se fait par tranches, le tour attend ici sans geler l'interface.
+    // Dépendance optionnelle, comme le rappel lui-même : les bus factices des tests ne l'implémentent pas.
+    if (typeof this.bus.prechaufferRappel === 'function') await this.bus.prechaufferRappel()
     // Message d'ouverture du tour : agent-pilot/message-du-tour.ts (lot 2).
     const ouverture = messageDuTour({
       history,
@@ -493,8 +501,10 @@ export class AgentPilot {
     if (repriseApresArret) {
       // La relance du tour est celle que le modèle va faire : un second arrêt clôt le tour.
       etat.relancesApresArretRestantes = 0
-      etat.orchestrationOutcome = repriseApresArret.issue
-      etat.compteRenduOrchestration = repriseApresArret.compteRendu
+      // Lancement bloqué : aucun run n'a tourné, la clôture sera celle du modèle (route-directe.ts).
+      if (repriseApresArret.issue) etat.orchestrationOutcome = repriseApresArret.issue
+      if (repriseApresArret.compteRendu)
+        etat.compteRenduOrchestration = repriseApresArret.compteRendu
       convo.push(`RÉSULTATS:
 ${repriseApresArret.pourLeModele}`)
     }
@@ -758,7 +768,10 @@ ${repriseApresArret.pourLeModele}`)
         return
       }
 
-      const state = snapshotDuTour(await this.bus.snapshotForPrompt(), conversationId)
+      const state = snapshotDuTour(
+        await this.bus.snapshotForPrompt(undefined, conversationId),
+        conversationId
+      )
       const bloc = blocEtatSuivant(etat.dernierEtatEnvoye, state)
       etat.dernierEtatEnvoye = state
       convo.push(`TU AS ÉMIS: ${text}`)

@@ -20,6 +20,8 @@ export function estErreurAuthExpiree(message: string): boolean {
     /\bauthentication_error\b/.test(text) ||
     /\binvalid[_ ]api[_ ]key\b/.test(text) ||
     /\bnot logged ?in\b/.test(text) ||
+    /\bauthentication (?:required|failed)\b/.test(text) ||
+    /pas connect[ée][^\n]{0,30}\bcompte\b/.test(text) ||
     /\b401\b[^\n]{0,40}\b(?:oauth|token|authenticate)\b/.test(text)
   )
 }

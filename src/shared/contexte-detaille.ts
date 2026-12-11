@@ -17,6 +17,8 @@
  * dernier appel (la jauge) − partie fixe. Le total reste donc celui que l'API a facture.
  */
 
+import { contextGauge, type ContextGauge } from './context-gauge'
+
 /** Rang d'une categorie dans le panneau, et la classe CSS qui la peint. */
 export type GenreCategorie = 'utilise' | 'differe' | 'reserve' | 'libre'
 
@@ -173,7 +175,9 @@ export function lireReponseContexte(brut: unknown, mesureLe: number): ContexteSt
 export function composerContexte(
   statique: ContexteStatique,
   utilise: number,
-  limite: number
+  limite: number,
+  /** Heure de l'occupation (`ContextGauge.mesureLe`) : le panneau cite la plus recente des deux. */
+  occupationMesureeLe?: number
 ): ContexteDetaille {
   const fixes = statique.categories.filter((c) => !c.differe)
   const sommeFixe = fixes.reduce((s, c) => s + c.tokens, 0)
@@ -202,7 +206,41 @@ export function composerContexte(
     outilsMcp: statique.outilsMcp,
     fichiersMemoire: statique.fichiersMemoire,
     skills: statique.skills,
-    mesureLe: statique.mesureLe
+    // Les Messages viennent de l'occupation : une occupation plus recente que la partie fixe
+    // (appel suivant du meme tour) rajeunit le panneau entier, la partie fixe n'ayant pas change.
+    mesureLe: Math.max(statique.mesureLe, occupationMesureeLe ?? 0)
+  }
+}
+
+/**
+ * Ce qu'un evenement `occupation` du pilote apporte a l'ecran, PENDANT le tour : la jauge de
+ * l'appel qui vient de repondre, et/ou la partie fixe des que la sonde l'a mesuree. Lu sans
+ * confiance (il traverse l'IPC) : un champ illisible est ignore, jamais devine.
+ */
+export function lireOccupationEnCours(
+  data: unknown,
+  maintenant: number
+): { jauge?: ContextGauge; contexte?: ContexteStatique } {
+  if (!data || typeof data !== 'object') return {}
+  const o = data as Record<string, unknown>
+  const entree = entier(o['derniereEntree'])
+  const jauge = entree
+    ? contextGauge({
+        inputTokens: entree,
+        outputTokens: 0,
+        cacheReadTokens: entier(o['derniereEntreeCache']),
+        model: texte(o['model']),
+        provider: texte(o['provider'])
+      })
+    : undefined
+  const c = o['contexte'] as Partial<ContexteStatique> | undefined
+  const contexte =
+    c && Array.isArray(c.categories) && typeof c.mesureLe === 'number'
+      ? (c as ContexteStatique)
+      : undefined
+  return {
+    ...(jauge ? { jauge: { ...jauge, mesureLe: maintenant } } : {}),
+    ...(contexte ? { contexte } : {})
   }
 }
 

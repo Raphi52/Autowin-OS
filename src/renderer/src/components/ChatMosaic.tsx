@@ -202,9 +202,11 @@ function FenetreChatBrut({
       onFocusCapture={repris}
       onClick={poserLeFocus}
     >
-      {/* L'ETAT DU TOUR (occupe / termine non repris) se lit sur un ANNEAU A PART : `::after` et
-          `::before` sont desormais le panneau et le cadre du chat, que l'anneau dore ecrasait. */}
-      {etat && <span className="chat-mosaic-window-anneau" aria-hidden="true" />}
+      {/* Le tour TERMINE non repris se lit sur un ANNEAU A PART : `::after` et `::before` sont le
+          panneau et le cadre du chat, que l'anneau ecrasait. Le tour EN COURS n'en a pas : le point
+          du titre et le bouton Stop le disent deja, et ce lisere pale se lisait comme une bordure
+          parasite (rose sous Nebuleuse de verre). */}
+      {etat === 'attention' && <span className="chat-mosaic-window-anneau" aria-hidden="true" />}
       <header className="chat-mosaic-window-head">
         <span className="chat-mosaic-window-title">{fenetre.title || t('mosaique.sansTitre')}</span>
         {fenetre.busy && (

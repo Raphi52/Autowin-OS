@@ -51,7 +51,7 @@ function knownProviderFamily(
   if (!normalized) return undefined
   if (normalized === 'codex') return 'codex'
   if (normalized === 'claude') return 'claude'
-  if (normalized === 'gemini') return 'gemini'
+  if (normalized === 'gemini' || normalized === 'agy') return 'gemini'
   if (normalized === 'kimi') return 'kimi'
   return undefined
 }

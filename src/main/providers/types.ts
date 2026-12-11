@@ -55,6 +55,12 @@ export interface SendOptions {
    */
   toolProfile?: 'watchdog-read-only' | 'sans-outil' | 'lecture-seule'
   /**
+   * Relayer le texte de la réponse EN DIRECT, morceau par morceau, dans `StreamChunk.apercu`. Pour
+   * un appel qui affiche la réponse pendant qu'elle s'écrit (fil en page React) ; la réponse
+   * elle-même (`delta`, `text`) ne change pas. Un adaptateur qui ne sait pas le faire l'ignore.
+   */
+  texteEnDirect?: boolean
+  /**
    * Dossier de travail de CE tour, resolu depuis la conversation courante (`dossierDeTravailDuTour`).
    * Passe en argument et jamais lu dans `process.env` : la variable globale est figee au demarrage et
    * serait partagee par les tours paralleles.
@@ -266,6 +272,12 @@ export interface StreamChunk {
    */
   reasoning?: string
   /**
+   * Texte de la RÉPONSE en avant-première, morceau par morceau, seulement sur demande
+   * (`SendOptions.texteEnDirect`). Jamais persisté ni compté : la réponse arrive aussi, en entier,
+   * par `delta` — l'un OU l'autre se lit, jamais les deux.
+   */
+  apercu?: string
+  /**
    * Libellé d'ÉTAT transitoire du flux — surcharge API en cours de retente, battement d'un outil
    * long, tâche de fond démarrée ou terminée. À relayer EN DIRECT et JAMAIS à persister : ce n'est
    * ni de la réponse (`delta`) ni du raisonnement (`reasoning`), et l'écrire dans `thinking` faisait
@@ -308,6 +320,18 @@ export interface StreamChunk {
    * coupure, même quand l'avis n'est pas répété.
    */
   coupureFiltre?: { categorie?: string; explication?: string }
+  /**
+   * OCCUPATION DE LA FENÊTRE EN COURS DE TOUR : l'entrée de l'appel qui vient de répondre, ou la
+   * partie fixe du contexte dès que la sonde l'a mesurée. Sans elle, le panneau « Contexte » ne
+   * changeait qu'à la fin du tour : pendant un tour de vingt minutes, il montrait l'heure et les
+   * chiffres du tour d'avant. Fragment SANS texte, relayé à l'écran, jamais persisté.
+   */
+  occupation?: {
+    derniereEntree?: number
+    derniereEntreeCache?: number
+    model?: string
+    contexte?: ContexteStatique
+  }
   /** Artefacts structurés disponibles avant la fin du flux, si le supplier les émet ainsi. */
   artifacts?: ChatArtifact[]
 }

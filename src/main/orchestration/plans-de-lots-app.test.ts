@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { CoordinateurDesPlans, type DepsPlans } from './plans-de-lots-app'
 import { ecrireAUnFil, type ContexteFils } from '../conversations/messages-entre-fils-app'
 import { lignesDuJournal, type IoJournalFils } from '../../shared/messages-entre-fils'
+import { PARALLELE_MAX } from '../../shared/plan-de-lots'
 
 /*
  * SUPER CONVERSATION — le coordinateur côté app, sur de faux fils : aucun appel de
@@ -20,7 +21,12 @@ interface Banc {
 }
 
 function banc(
-  options: { lancer?: DepsPlans['lancer']; contenu?: string; premierFil?: number } = {}
+  options: {
+    lancer?: DepsPlans['lancer']
+    contenu?: string
+    premierFil?: number
+    extra?: Partial<DepsPlans>
+  } = {}
 ): Banc {
   const lancements: Array<{ fil: string; prompt: string }> = []
   const actifs = new Set<string>()
@@ -69,7 +75,8 @@ function banc(
       }
     },
     maintenant: () => ++horloge,
-    nouvelId: () => `p${++id}`
+    nouvelId: () => `p${++id}`,
+    ...options.extra
   }
   return {
     coord: new CoordinateurDesPlans(deps),
@@ -82,12 +89,20 @@ function banc(
   }
 }
 
+/** Ce que le chef a constaté : la preuve de sa réception (`validerLot`). */
+const PREUVE = 'capture lue : l’écran rendu tient son critère'
+
+/** Le chef reçoit le lot par son outil, comme l'agent du fil chef. */
+const recevoir = (b: Banc, rang: number, chef = 'conv-1'): Promise<Record<string, unknown>> =>
+  b.coord.outil(chef, { action: 'valider', lot: rang, ecart: 'aucun', preuve: PREUVE })
+
 const plan4 = {
   titre: 'Traduction',
   parallele: 2,
   lots: [1, 2, 3, 4].map((n) => ({
     titre: `Écrans ${n}`,
     demande: `/build traduis le groupe ${n}`,
+    critere: 'le résultat se constate et ses tests passent',
     fichiers: [`src/groupe-${n}.tsx`]
   }))
 }
@@ -179,11 +194,13 @@ describe('CoordinateurDesPlans — 4 lots, 2 en parallèle', () => {
     const messages = b.journal()
     expect(messages).toHaveLength(1)
     expect(messages[0]).toMatchObject({ a: 'conv-1', de: { fil: 'conv-100' } })
-    expect(String(messages[0].texte)).toMatch(/Lot 1\/4 « Écrans 1 » : fait dans conv-100/)
+    expect(String(messages[0].texte)).toMatch(
+      /Lot 1\/4 « Écrans 1 » : à recevoir par le chef dans conv-100/
+    )
     expect(String(messages[0].texte)).toMatch(/code 0/)
     expect(b.lancements[3].prompt).toMatch(/message de l’app, pas de l’utilisateur/)
     const plan = b.coord.plans()[0]
-    expect(plan.lots.map((l) => l.etat)).toEqual(['fait', 'en-cours', 'en-cours', 'a-faire'])
+    expect(plan.lots.map((l) => l.etat)).toEqual(['a-recevoir', 'en-cours', 'en-cours', 'a-faire'])
   })
 
   it('fin en double, ou fin d’un fil hors plan : aucun effet', async () => {
@@ -208,11 +225,55 @@ describe('CoordinateurDesPlans — 4 lots, 2 en parallèle', () => {
     await b.coord.surFinDeTour('conv-1', { ok: true })
     expect(reveils()).toBe(1)
     const reveil = b.lancements.filter((l) => l.fil === 'conv-1')[0].prompt
-    expect(reveil).toMatch(/lot 1 « Écrans 1 » : fait/)
+    expect(reveil).toMatch(/lot 1 « Écrans 1 » : à recevoir par le chef/)
     expect(reveil).toMatch(/lot 2 « Écrans 2 » : échec \(tests rouges\)/)
-    // La fin du tour de réveil ne relance rien de plus.
+    // Le réveil a fini sans recevoir le lot 1 : UN rappel, puis plus rien — pas de boucle.
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    expect(reveils()).toBe(2)
+    expect(b.lancements.filter((l) => l.fil === 'conv-1')[1].prompt).toMatch(
+      /À RECEVOIR, leurs dépendants attendent ton geste : lot 1 « Écrans 1 »/
+    )
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    expect(reveils()).toBe(2)
+  })
+
+  it('jumeau : un réveil qui a reçu ses lots ne déclenche aucun rappel', async () => {
+    const b = await demarre()
+    await b.coord.surFinDeTour('conv-100', { ok: true })
+    const reveils = (): number => b.lancements.filter((l) => l.fil === 'conv-1').length
+    expect(reveils()).toBe(1)
+    await recevoir(b, 1)
     await b.coord.surFinDeTour('conv-1', { ok: true })
     expect(reveils()).toBe(1)
+  })
+
+  /*
+   * Vu sur plan-d314ed3a (14/11) : le lot 3 finit pendant le réveil du lot 1 ; le chef les reçoit
+   * TOUS LES DEUX dans ce réveil, puis un second réveil arrive pour le lot 3 déjà validé — un tour
+   * payé pour rien.
+   */
+  it('un lot reçu par le chef pendant son réveil ne relance pas de réveil pour lui', async () => {
+    const b = await demarre()
+    await b.coord.surFinDeTour('conv-100', { ok: true })
+    const reveils = (): number => b.lancements.filter((l) => l.fil === 'conv-1').length
+    expect(reveils()).toBe(1)
+    // Pendant le réveil du lot 1, le lot 2 finit ; le chef reçoit les deux dans ce même tour.
+    await b.coord.surFinDeTour('conv-101', { ok: true })
+    await recevoir(b, 1)
+    await recevoir(b, 2)
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    expect(reveils()).toBe(1)
+  })
+
+  it('jumeau : un lot fini pendant le réveil et PAS reçu garde son réveil', async () => {
+    const b = await demarre()
+    await b.coord.surFinDeTour('conv-100', { ok: true })
+    await b.coord.surFinDeTour('conv-101', { ok: true })
+    await recevoir(b, 1)
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    const reveils = b.lancements.filter((l) => l.fil === 'conv-1')
+    expect(reveils).toHaveLength(2)
+    expect(reveils[1].prompt).toMatch(/lot 2 « Écrans 2 » : à recevoir par le chef/)
   })
 
   it('pendant un réveil, une autre fin de lot attend la fin de ce tour au lieu d’en lancer un second', async () => {
@@ -273,15 +334,90 @@ describe('CoordinateurDesPlans — 4 lots, 2 en parallèle', () => {
 
   it('tous les lots finis : plan terminé et dernier réveil du chef avec le bilan', async () => {
     const b = await demarre()
-    for (const fil of ['conv-100', 'conv-101', 'conv-102', 'conv-103']) {
+    let derniere: Record<string, unknown> = {}
+    for (const [i, fil] of ['conv-100', 'conv-101', 'conv-102', 'conv-103'].entries()) {
       await b.coord.surFinDeTour(fil, { ok: true })
+      derniere = await recevoir(b, i + 1)
       await b.coord.surFinDeTour('conv-1', { ok: true })
     }
     const plan = b.coord.plans()[0]
     expect(plan.statut).toBe('termine')
+    // Le dernier réveil annonçait le lot 4 à recevoir ; la réception rend le bilan final au chef.
     const dernier = b.lancements.filter((l) => l.fil === 'conv-1').at(-1)?.prompt ?? ''
-    expect(dernier).toMatch(/4 faits, 0 en échec, 0 en cours, 0 à faire sur 4/)
-    expect(dernier).toMatch(/Statut du plan : terminé/)
+    expect(dernier).toMatch(/3 faits, 0 en échec, 0 en cours, 0 à faire, 1 à recevoir sur 4/)
+    expect(String(derniere.detail)).toMatch(/4 faits, 0 en échec, 0 en cours, 0 à faire sur 4/)
+    expect(derniere.plan).toMatchObject({ statut: 'terminé' })
+  })
+
+  it('le lot dépendant ne part qu’à la réception de son prérequis ; un refus le renvoie avec son motif', async () => {
+    const b = banc()
+    const deps = {
+      ...plan4,
+      lots: [plan4.lots[0], { ...plan4.lots[1], apres: [1] }]
+    }
+    await b.coord.outil('conv-1', { plan: deps })
+    expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100'])
+    await b.coord.surFinDeTour('conv-100', { ok: true, texte: 'Groupe 1 traduit.' })
+    // Rendu, pas reçu : le lot 2 ne part pas, seul le chef est réveillé.
+    expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100', 'conv-1'])
+    const motif = 'le groupe 1 garde 3 chaînes en dur dans src/groupe-1.tsx (lignes 12, 40, 41)'
+    const r = await b.coord.outil('conv-1', { action: 'refuser', lot: 1, motif })
+    expect(String(r.detail)).toMatch(/lot 1 refusé : il repart dans conv-100 avec ton motif/)
+    const relance = b.lancements.at(-1)
+    expect(relance?.fil).toBe('conv-100')
+    expect(relance?.prompt).toContain(`REFUSÉ par le chef. Son motif : ${motif}`)
+    await b.coord.surFinDeTour('conv-100', { ok: true, texte: 'Chaînes retirées.' })
+    expect(b.coord.plans()[0].lots[1].etat).toBe('a-faire')
+    await recevoir(b, 1)
+    expect(b.coord.plans()[0].lots.map((l) => l.etat)).toEqual(['fait', 'en-cours'])
+    expect(b.lancements.at(-1)?.fil).toBe('conv-101')
+  })
+
+  /*
+   * Vu sur plan-d1422f81 (10/12/2026) : le chef refuse le lot 4, qui repart puis finit en ÉCHEC
+   * (contrôle final). Son motif de refus restait sur le lot, et le réveil le prenait pour un lot
+   * « déjà reçu » : aucun réveil, le lot 5 bloqué derrière lui près d'une heure, sans un mot.
+   */
+  it('un lot refusé qui repart puis finit en échec réveille le chef', async () => {
+    const b = banc()
+    const deps = { ...plan4, lots: [plan4.lots[0], { ...plan4.lots[1], apres: [1] }] }
+    await b.coord.outil('conv-1', { plan: deps })
+    await b.coord.surFinDeTour('conv-100', { ok: true, texte: 'Groupe 1 traduit.' })
+    const reveils = (): Array<{ fil: string; prompt: string }> =>
+      b.lancements.filter((l) => l.fil === 'conv-1')
+    expect(reveils()).toHaveLength(1)
+    await b.coord.outil('conv-1', { action: 'refuser', lot: 1, motif: 'il manque la sonde du parcours complet' })
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    expect(reveils()).toHaveLength(1)
+    await b.coord.surFinDeTour('conv-100', { ok: false, erreur: 'refusé par le contrôle final' })
+    expect(b.coord.plans()[0].lots[0].etat).toBe('echec')
+    expect(reveils()).toHaveLength(2)
+    expect(reveils()[1].prompt).toMatch(/lot 1 « Écrans 1 » : échec/)
+  })
+
+  it('jumeau : un lot refusé pendant le tour du chef, pas encore refini, ne le réveille pas', async () => {
+    const b = await demarre()
+    await b.coord.surFinDeTour('conv-100', { ok: true })
+    const reveils = (): number => b.lancements.filter((l) => l.fil === 'conv-1').length
+    expect(reveils()).toBe(1)
+    await b.coord.outil('conv-1', { action: 'refuser', lot: 1, motif: 'il manque la sonde du parcours complet' })
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    expect(['a-faire', 'en-cours']).toContain(b.coord.plans()[0].lots[0].etat)
+    expect(reveils()).toBe(1)
+  })
+
+  it('refuser : seul le chef, et un motif qui dit ce qui manque', async () => {
+    const b = await demarre()
+    await b.coord.surFinDeTour('conv-100', { ok: true })
+    await expect(
+      b.coord.outil('conv-100', { action: 'refuser', lot: 1, motif: 'il manque les coffres' })
+    ).rejects.toThrow(/seul le fil chef refuse/)
+    await expect(
+      b.coord.outil('conv-1', { action: 'refuser', lot: 1, motif: 'non' })
+    ).rejects.toThrow(/« motif » attendu/)
+    await expect(b.coord.outil('conv-1', { action: 'refuser', motif: 'x' })).rejects.toThrow(
+      /numéro du lot à refuser/
+    )
   })
 })
 
@@ -342,7 +478,7 @@ describe('CoordinateurDesPlans — outil du chat et redémarrage', () => {
     const r = await redemarre()
     await r.coord.surFinDeTour('conv-100', { ok: true, repris: true, texte: 'Groupe 1 traduit.' })
     const plan = r.coord.plans()[0]
-    expect(plan.lots.map((l) => l.etat)).toEqual(['fait', 'interrompu', 'a-faire', 'a-faire'])
+    expect(plan.lots.map((l) => l.etat)).toEqual(['a-recevoir', 'interrompu', 'a-faire', 'a-faire'])
     expect(plan.statut).toBe('interrompu')
     expect(r.journal()).toHaveLength(1)
     expect(r.journal()[0]).toMatchObject({ a: 'conv-1', de: { fil: 'conv-100' } })
@@ -366,7 +502,7 @@ describe('CoordinateurDesPlans — outil du chat et redémarrage', () => {
     // Sa fin, une fois le fil relâché, note le lot 2 et lance le lot suivant.
     r.actifs.delete('conv-101')
     await r.coord.surFinDeTour('conv-101', { ok: true, repris: true })
-    expect(r.coord.plans()[0].lots[1].etat).toBe('fait')
+    expect(r.coord.plans()[0].lots[1].etat).toBe('a-recevoir')
     expect(r.lancements.map((l) => l.fil)).toEqual(['conv-100', 'conv-102', 'conv-1'])
   })
 
@@ -406,6 +542,7 @@ describe('CoordinateurDesPlans — outil du chat et redémarrage', () => {
     await b.coord.accepter('conv-1', a.plan.id)
     await b.coord.surFinDeTour('conv-100', { ok: false, erreur: 'build rouge' })
     await b.coord.surFinDeTour('conv-101', { ok: true })
+    await recevoir(b, 2)
     await b.coord.surFinDeTour('conv-1', { ok: true })
     const avant = b.coord.plans()[0]
     expect(avant.statut).toBe('termine')
@@ -446,6 +583,114 @@ describe('CoordinateurDesPlans — outil du chat et redémarrage', () => {
 })
 
 /*
+ * Plan-d314ed3a (14/11/2026) : 5 correctifs d'Autowin sur main, aucun actif pendant tout le plan.
+ * Le redémarrage attend que plus rien ne tourne, et le plan relançait un lot à chaque fin : le repos
+ * ne venait jamais. Tant qu'un redémarrage attend, aucun NOUVEAU lot ne part ; au redémarrage, le
+ * plan où rien ne tournait repart seul.
+ */
+describe('CoordinateurDesPlans — un redémarrage attend le repos', () => {
+  function bancEnPause(): Banc & { attend: { oui: boolean }; rappels: Array<() => void> } {
+    const attend = { oui: false }
+    const rappels: Array<() => void> = []
+    const b = banc({
+      extra: {
+        redemarrageEnAttente: () => attend.oui,
+        planifier: (rappel) => {
+          rappels.push(rappel)
+        }
+      }
+    })
+    return { ...b, attend, rappels }
+  }
+
+  it('aucun lot de plus ne part, la pause est dite ; levée, les suivants partent', async () => {
+    const b = bancEnPause()
+    await b.coord.outil('conv-1', { plan: plan4 })
+    expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100', 'conv-101'])
+    b.attend.oui = true
+    await b.coord.surFinDeTour('conv-100', { ok: true })
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    await recevoir(b, 1)
+    const plan = b.coord.plans()[0]
+    expect(plan.lots.map((l) => l.etat)).toEqual(['fait', 'en-cours', 'a-faire', 'a-faire'])
+    expect(plan.raison).toMatch(/redémarre/)
+    expect(b.rappels.length).toBeGreaterThan(0)
+    // Le redémarrage est abandonné (moteur qui ne compile plus) : le rappel relance le plan.
+    b.attend.oui = false
+    b.rappels.splice(0).forEach((r) => r())
+    await Promise.resolve()
+    const repris = b.coord.plans()[0]
+    expect(repris.lots[2].etat).toBe('en-cours')
+    expect(repris.raison).toBeUndefined()
+  })
+
+  it('jumeau : sans redémarrage en attente, le lot suivant part sans pause', async () => {
+    const b = bancEnPause()
+    await b.coord.outil('conv-1', { plan: plan4 })
+    await b.coord.surFinDeTour('conv-100', { ok: true })
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    await recevoir(b, 1)
+    expect(b.coord.plans()[0].lots[2].etat).toBe('en-cours')
+    expect(b.rappels).toEqual([])
+  })
+
+  it('après le redémarrage, le plan en pause repart seul ; un plan interrompu attend « Reprendre »', async () => {
+    const b = bancEnPause()
+    await b.coord.outil('conv-1', { plan: plan4 })
+    b.attend.oui = true
+    for (const fil of ['conv-100', 'conv-101']) await b.coord.surFinDeTour(fil, { ok: true })
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    await recevoir(b, 1)
+    await recevoir(b, 2)
+    const relu = banc({ contenu: b.stockage.contenu, premierFil: 102 })
+    expect(relu.coord.plans()[0].statut).toBe('en-cours')
+    expect(relu.lancements).toEqual([])
+    await relu.coord.lancerApresDemarrage()
+    expect(relu.lancements.map((l) => l.fil)).toEqual(['conv-102', 'conv-103'])
+    expect(relu.coord.plans()[0].raison).toBeUndefined()
+    // Jumeau : des lots tournaient au redémarrage — rien ne repart sans « Reprendre ».
+    const coupe = banc()
+    await coupe.coord.outil('conv-1', { plan: plan4 })
+    const reluCoupe = banc({ contenu: coupe.stockage.contenu, premierFil: 102 })
+    await reluCoupe.coord.lancerApresDemarrage()
+    expect(reluCoupe.lancements).toEqual([])
+    expect(reluCoupe.coord.plans()[0].statut).toBe('interrompu')
+  })
+
+  /*
+   * Au démarrage, `lancerApresDemarrage` passe dans la file des reprises (index.ts), DERRIÈRE les runs
+   * repris, et cette file attend la fin de chacun : un plan relu en pause restait figé des heures
+   * alors que plus aucun redémarrage n'attendait. Il se revoit donc seul, dès sa relecture.
+   */
+  it('relu en pause, le plan se revoit seul sans attendre la fin des reprises du démarrage', async () => {
+    const b = bancEnPause()
+    await b.coord.outil('conv-1', { plan: plan4 })
+    b.attend.oui = true
+    for (const fil of ['conv-100', 'conv-101']) await b.coord.surFinDeTour(fil, { ok: true })
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    await recevoir(b, 1)
+    await recevoir(b, 2)
+    const rappels: Array<() => void> = []
+    const relu = banc({
+      contenu: b.stockage.contenu,
+      premierFil: 102,
+      extra: {
+        redemarrageEnAttente: () => false,
+        planifier: (rappel) => {
+          rappels.push(rappel)
+        }
+      }
+    })
+    expect(relu.coord.plans()[0].raison).toMatch(/redémarre/)
+    expect(rappels).toHaveLength(1)
+    rappels.splice(0).forEach((r) => r())
+    await new Promise((fin) => setTimeout(fin, 0))
+    expect(relu.lancements.map((l) => l.fil)).toEqual(['conv-102', 'conv-103'])
+    expect(relu.coord.plans()[0].raison).toBeUndefined()
+  })
+})
+
+/*
  * 2026-10-29 — les gestes repris des threads de claude.exe, au niveau du coordinateur :
  * un lot ne lance pas de plan (claude.exe refuse qu'une session lancée par une autre en démarre
  * une), une décision notée par un lot atteint les lots suivants, le chef ajoute des lots à son plan
@@ -456,8 +701,18 @@ describe('CoordinateurDesPlans — décisions, ajouts, modèle et garde des lots
     titre: 'Chantier',
     parallele: 1,
     lots: [
-      { titre: 'Cœur', demande: '/build le cœur', fichiers: ['src/coeur.ts'] },
-      { titre: 'Écran', demande: '/build l’écran', fichiers: ['src/ecran.tsx'] }
+      {
+        titre: 'Cœur',
+        demande: '/build le cœur',
+        critere: 'le résultat se constate et ses tests passent',
+        fichiers: ['src/coeur.ts']
+      },
+      {
+        titre: 'Écran',
+        demande: '/build l’écran',
+        critere: 'le résultat se constate et ses tests passent',
+        fichiers: ['src/ecran.tsx']
+      }
     ],
     ...extra
   })
@@ -476,6 +731,8 @@ describe('CoordinateurDesPlans — décisions, ajouts, modèle et garde des lots
     // Jumeau : plan fini, le fil redevient libre de mener un chantier à lui.
     await b.coord.surFinDeTour('conv-100', { ok: true })
     await b.coord.surFinDeTour('conv-101', { ok: true })
+    await recevoir(b, 1)
+    await recevoir(b, 2)
     expect(b.coord.plans()[0].statut).toBe('termine')
     expect(b.coord.deposer('conv-100', plan4).ok).toBe(true)
   })
@@ -509,21 +766,33 @@ describe('CoordinateurDesPlans — décisions, ajouts, modèle et garde des lots
     await b.coord.outil('conv-1', { plan: plan2({ parallele: 2 }) })
     expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100', 'conv-101'])
     await expect(
-      b.coord.outil('conv-100', { action: 'ajouter', plan: { lots: [{ demande: 'x' }] } })
+      b.coord.outil('conv-100', {
+        action: 'ajouter',
+        plan: { lots: [{ demande: 'x', critere: 'le résultat se constate et ses tests passent' }] }
+      })
     ).rejects.toThrow(/seul le fil chef/)
     const r = (await b.coord.outil('conv-1', {
       action: 'ajouter',
       plan: JSON.stringify({
         lots: [
-          { titre: 'Tests', demande: '/build les tests', fichiers: ['src/x.test.ts'], apres: [1] }
+          {
+            titre: 'Tests',
+            demande: '/build les tests',
+            critere: 'le résultat se constate et ses tests passent',
+            fichiers: ['src/x.test.ts'],
+            apres: [1]
+          }
         ]
       })
     })) as { detail: string }
     expect(r.detail).toMatch(/1 lot ajouté \(rang 3\), plafond porté à 6 tours/)
     const plan = b.coord.plans()[0]
     expect(plan.lots[2]).toMatchObject({ rang: 3, etat: 'a-faire', apres: [1] })
-    // Il attend le lot 1 : il part dès sa fin, sans geste du chef.
+    // Il attend le lot 1 : sa fin ne suffit pas, il part à la réception du chef.
     await b.coord.surFinDeTour('conv-100', { ok: true })
+    const partiAvant = b.lancements.some((l) => l.fil === 'conv-102')
+    expect(partiAvant).toBe(false)
+    await recevoir(b, 1)
     expect(
       b.lancements.some((l) => l.fil === 'conv-102' && l.prompt.startsWith('/build les tests'))
     ).toBe(true)
@@ -556,6 +825,7 @@ describe('CoordinateurDesPlans — décisions, ajouts, modèle et garde des lots
     ;(plan3.lots as unknown[]).push({
       titre: 'Tests',
       demande: '/build les tests',
+      critere: 'le résultat se constate et ses tests passent',
       fichiers: ['src/t.test.ts']
     })
     await b.coord.outil('conv-1', { plan: plan3 })
@@ -648,10 +918,70 @@ describe('CoordinateurDesPlans — décisions, ajouts, modèle et garde des lots
       tour: 'tour-ordre',
       texte: 'Fait : carte.ts créé.'
     })
-    expect(b.coord.plans()[0].lots[0].etat).toBe('fait')
+    expect(b.coord.plans()[0].lots[0].etat).toBe('a-recevoir')
     const cr = b.journal().slice(avant)
     expect(cr.map((m) => [(m.de as { fil: string }).fil, m.a])).toEqual([['conv-100', 'conv-1']])
-    expect(String(cr[0].texte)).toMatch(/^Lot 1\/2 « Cœur » : fait dans conv-100/)
+    expect(String(cr[0].texte)).toMatch(/^Lot 1\/2 « Cœur » : à recevoir par le chef dans conv-100/)
+  })
+
+  it('l’ordre du chef à un lot RENDU vaut refus : son texte est le motif, sa fin le rend à recevoir', async () => {
+    const b = banc()
+    await b.coord.outil('conv-1', { plan: plan2() })
+    await b.coord.surFinDeTour('conv-100', { ok: true, texte: 'Cœur écrit.' })
+    expect(b.coord.plans()[0].lots[0].etat).toBe('a-recevoir')
+    const corrige = 'le cœur ne gère pas le plan vide : ajoute ce cas et son test'
+    const lances: Array<{ fil: string; prompt: string }> = []
+    const r = await b.coord.lancerParOrdre('conv-1', 'conv-100', corrige, async (fil, prompt) => {
+      lances.push({ fil, prompt })
+      return { ok: true, turnId: 'tour-refus' }
+    })
+    expect(r.ok).toBe(true)
+    expect(lances[0].prompt.startsWith(corrige)).toBe(true)
+    expect(lances[0].prompt).toMatch(/l’ordre ci-dessus est le motif du refus de ton lot/)
+    expect(b.coord.plans()[0].lots[0]).toMatchObject({
+      etat: 'en-cours',
+      refus: corrige,
+      tour: 'tour-refus'
+    })
+    await b.coord.surFinDeTour('conv-100', { ok: true, tour: 'tour-refus' })
+    expect(b.coord.plans()[0].lots[0].etat).toBe('a-recevoir')
+  })
+
+  /*
+   * Course vue sur le lot 2 du plan-9817a640 (13/11) : le lot en échec est relancé (bouton
+   * « Relancer ») sans place libre, il attend « à faire » dans son fil ; 25 s plus tard, l'ordre du
+   * chef à ce fil partait HORS du plan — tour non suivi, et le lot serait reparti de zéro ensuite.
+   */
+  it('l’ordre du chef à un lot relancé qui attend une place le reprend : en cours, suivi, sans second départ', async () => {
+    const b = banc()
+    await b.coord.outil('conv-1', { plan: plan2() })
+    await b.coord.surFinDeTour('conv-100', { ok: false, erreur: 'build rouge' })
+    // Le lot 2 a pris l'unique place ; le lot 1, relancé, attend.
+    expect(b.coord.plans()[0].lots[1].etat).toBe('en-cours')
+    await b.coord.relancer('conv-1', 1)
+    const enAttente = b.coord.plans()[0]
+    expect(enAttente.lots[0]).toMatchObject({ etat: 'a-faire', fil: 'conv-100' })
+    const lances: Array<{ fil: string; prompt: string }> = []
+    const r = await b.coord.lancerParOrdre(
+      'conv-1',
+      'conv-100',
+      'reprends ton travail dans ta copie',
+      async (fil, prompt) => {
+        lances.push({ fil, prompt })
+        return { ok: true, turnId: 'tour-ordre' }
+      }
+    )
+    expect(r.ok).toBe(true)
+    expect(b.coord.plans()[0].lots[0]).toMatchObject({ etat: 'en-cours', tour: 'tour-ordre' })
+    expect(b.coord.plans()[0].toursLances).toBe(enAttente.toursLances + 1)
+    expect(lances[0].prompt).toMatch(/Ce fil fait le lot 1 sur 2/)
+    expect(lances[0].prompt).toMatch(/relance ton lot après son échec/)
+    expect(lances[0].prompt).not.toMatch(/répond à ta question/)
+    // La fin du lot 2 libère la place : le lot 1, déjà en cours, ne repart pas une seconde fois.
+    await b.coord.surFinDeTour('conv-101', { ok: true })
+    expect(b.lancements.filter((l) => l.fil === 'conv-100')).toHaveLength(1)
+    await b.coord.surFinDeTour('conv-100', { ok: true, tour: 'tour-ordre' })
+    expect(b.coord.plans()[0].lots[0].etat).toBe('a-recevoir')
   })
 
   /*
@@ -813,6 +1143,20 @@ describe('CoordinateurDesPlans — décisions, ajouts, modèle et garde des lots
     expect(plan.toursLances).toBe(0)
   })
 
+  it('un plan enregistré à 3 (l’ancien maximum) est relu au maximum d’aujourd’hui ; 2 reste 2', async () => {
+    // plan-fa346ed4 : déposé avant le 2026-11-20, il portait 3 et gardait 10 lots prêts en file.
+    for (const [enregistre, relu] of [
+      [3, PARALLELE_MAX],
+      [2, 2]
+    ] as const) {
+      const b = banc()
+      await b.coord.outil('conv-1', { plan: plan2() })
+      const disque = JSON.parse(b.stockage.contenu) as { plans: Array<Record<string, unknown>> }
+      disque.plans[0].parallele = enregistre
+      expect(banc({ contenu: JSON.stringify(disque) }).coord.plans()[0].parallele).toBe(relu)
+    }
+  })
+
   it('le contexte et les décisions survivent au disque ; une décision abîmée est sautée', async () => {
     const b = banc()
     await b.coord.outil('conv-1', {
@@ -847,23 +1191,17 @@ describe('CoordinateurDesPlans — le bouton du workflow intelligent', () => {
     lots: Array.from({ length: n }, (_, i) => ({
       titre: `${nom} ${i + 1}`,
       demande: `Traite ce candidat issu du scout interne d'Autowin :\n\n1. ${nom} ${i + 1}`,
+      critere: 'le résultat se constate et ses tests passent',
       fichiers: [`src/${nom.toLowerCase()}-${i + 1}.ts`]
     }))
   })
 
-  it('un clic lance le plan : 3 fils à la fois, le 4e part à la fin du premier', async () => {
+  it('un clic lance le plan : toutes les pistes partent ensemble, chacune dans son fil', async () => {
+    // Depuis le 2026-11-20, plus de file de 3 : des pistes sans fichier commun partent toutes.
     const b = banc()
     const r = await b.coord.lancerSelection('conv-1', selection())
     expect(r.ok).toBe(true)
-    expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100', 'conv-101', 'conv-102'])
-    await b.coord.surFinDeTour('conv-100', { ok: true, texte: 'fait' })
-    // Le fil chef est réveillé après chaque lot : on ne compare ici que les fils de lots.
-    expect(b.lancements.filter((l) => l.fil !== 'conv-1').map((l) => l.fil)).toEqual([
-      'conv-100',
-      'conv-101',
-      'conv-102',
-      'conv-103'
-    ])
+    expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100', 'conv-101', 'conv-102', 'conv-103'])
   })
 
   it('le lot garde sa demande EN TÊTE : un /build y reste reconnu', async () => {
@@ -879,7 +1217,7 @@ describe('CoordinateurDesPlans — le bouton du workflow intelligent', () => {
     await b.coord.lancerSelection('conv-1', selection())
     const r = await b.coord.lancerSelection('conv-1', selection())
     expect(r.ok && r.deja).toBe(true)
-    expect(b.lancements).toHaveLength(3)
+    expect(b.lancements).toHaveLength(4)
   })
 
   it('une AUTRE sélection pendant le plan s’ajoute à lui, au lieu d’être refusée', async () => {
@@ -900,11 +1238,13 @@ describe('CoordinateurDesPlans — le bouton du workflow intelligent', () => {
       'interrompu',
       'interrompu',
       'interrompu',
-      'a-faire'
+      'interrompu'
     ])
     const r = await apres.reprendre('conv-1', vu!.plan.id)
     expect(r.ok).toBe(true)
-    expect(apres.planDuFil('conv-1')?.plan.lots.filter((l) => l.etat === 'en-cours')).toHaveLength(3)
+    expect(apres.planDuFil('conv-1')?.plan.lots.filter((l) => l.etat === 'en-cours')).toHaveLength(
+      4
+    )
   })
 
   it('dans le fil d’un lot, le plan est refusé et l’écran sait qu’il peut enchaîner dans ce fil', async () => {
@@ -928,5 +1268,43 @@ describe('CoordinateurDesPlans — le bouton du workflow intelligent', () => {
       expect(r.repli).toBeUndefined()
       expect(r.erreur).toContain('un plan est déjà en cours')
     }
+  })
+})
+
+/*
+ * « Les lots devraient s'enchaîner pendant que les juges corrigent » (2026-11-26, plan-676a4b19 :
+ * le lot 5 attendait 13 minutes le juge du lot 4, dont le travail était déjà sur main).
+ */
+describe('CoordinateurDesPlans — le juge d’un lot démarre', () => {
+  const memeDossier = {
+    titre: 'Familles d’écrans',
+    lots: [1, 2].map((n) => ({
+      titre: `Famille ${n}`,
+      demande: `/build branche la famille ${n}`,
+      critere: 'les écrans de la famille lisent la base et leurs gestes sont relus',
+      fichiers: ['Serveur/Socle/EcransGeneres/']
+    }))
+  }
+
+  it('le lot suivant, au même dossier, part dès le démarrage du juge, une seule fois', async () => {
+    const b = banc()
+    await b.coord.outil('conv-1', { plan: memeDossier })
+    expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100'])
+
+    await b.coord.jugeDemarre('conv-100')
+    expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100', 'conv-101'])
+    const lots = b.coord.plans()[0].lots
+    expect(lots.map((l) => l.etat)).toEqual(['en-cours', 'en-cours'])
+
+    // Le juge redémarre après une correction : rien ne repart en double.
+    await b.coord.jugeDemarre('conv-100')
+    expect(b.lancements).toHaveLength(2)
+  })
+
+  it('un fil qui ne fait aucun lot ne lance rien', async () => {
+    const b = banc()
+    await b.coord.outil('conv-1', { plan: memeDossier })
+    await b.coord.jugeDemarre('conv-999')
+    expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100'])
   })
 })

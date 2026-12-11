@@ -16,8 +16,13 @@
  *  4. les bornes — `SET ROWCOUNT`, `SET LOCK_TIMEOUT`, délai de requête, délai process, plafond de
  *     sortie (cf. `sqlcmd-runner.ts`).
  */
-import { decideSqlRead, type SqlReadArgs } from '../prod/sql-read-guard'
-import { resolveSqlTargets, type CatalogDeps, type SqlTargetCatalog } from '../prod/sql-read-catalog'
+import { decideSqlRead, decrireCiblesAutorisees, type SqlReadArgs } from '../prod/sql-read-guard'
+import {
+  conteneurDuServeur,
+  resolveSqlTargets,
+  type CatalogDeps,
+  type SqlTargetCatalog
+} from '../prod/sql-read-catalog'
 import { runSqlcmdJson } from '../prod/sqlcmd-runner'
 import type { PorteProd } from '../prod/prod-gate'
 import type { GuichetProd } from '../prod/prod-guichet'
@@ -92,12 +97,15 @@ export function buildReadOnlyBatch(query: string, maxRows: number): string {
  * L'erreur de SQL Server est exacte mais opaque : on y ajoute la marche à suivre, pour que l'agent se
  * corrige du premier coup au lieu de brûler un aller-retour.
  */
-function explainSqlError(detail: string): string {
+function explainSqlError(detail: string, ciblesConnues?: string): string {
   if (/\bMsg (?:13605|13600)\b/.test(detail)) {
     return `${detail} — la lecture est enveloppée dans FOR JSON : donne un alias à chaque colonne calculée, par exemple SELECT COUNT(*) AS n.`
   }
   if (/\bMsg 13601\b/.test(detail)) {
     return `${detail} — deux colonnes portent le même nom : donne un alias distinct à chacune plutôt qu’un SELECT *.`
+  }
+  if (ciblesConnues && /\bMsg (?:911|4060)\b/.test(detail)) {
+    return `${detail} — ${ciblesConnues}`
   }
   return detail
 }
@@ -159,12 +167,19 @@ export async function runSqlRead(
   // exhaustive (3ᵉ audit du 2026-08-07).
   const batch = buildReadOnlyBatch(decision.query, maxRows + 1)
 
+  // Un serveur de dev servi par un conteneur Docker se lit par le sqlcmd du conteneur. Le conteneur
+  // vient du CATALOGUE, pour le serveur de la décision : jamais d'un argument du modèle.
+  const conteneur = conteneurDuServeur(decision.server)
+  const ciblesConnues = decrireCiblesAutorisees(catalogue, {
+    server: decision.server,
+    inclureServeurs: true
+  })
   const resultat = await runSqlcmdJson(
     decision.server,
     decision.database,
     batch,
-    deps,
-    explainSqlError
+    { ...deps, conteneur },
+    (detail) => explainSqlError(detail, ciblesConnues)
   )
   if (!resultat.ok) return { ok: false, reason: resultat.reason }
 

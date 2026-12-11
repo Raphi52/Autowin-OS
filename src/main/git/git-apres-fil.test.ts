@@ -17,6 +17,10 @@ import {
   FileGitApresFil,
   filDeLaPasse,
   lireAmont,
+  classerCommitLocal,
+  filsDuCommit,
+  filDesCommitsLocaux,
+  planEnCoursDuFil,
   planTourneEncore,
   travauxParFil,
   travauxTentesSurDisque,
@@ -27,7 +31,7 @@ import {
   LONGUEUR_MAX_PROMPT,
   promptsDesBoutons
 } from '../../renderer/src/components/bouton-prompt-html'
-import type { AutoCloseReport } from '../runs/run-autoclose'
+import type { AutoCloseReport, CommitLocal } from '../runs/run-autoclose'
 import { annonceCommitLocal } from '../chat/annonce-commit-local'
 import type { IssueDePasse } from './git-apres-fil-sans-tour'
 import { viderFichiersEnAttente } from '../gel/ecriture-hors-fil'
@@ -36,7 +40,6 @@ import { viderFichiersEnAttente } from '../gel/ecriture-hors-fil'
 function tourPublie(partiel: Partial<TourFini> = {}): TourFini {
   return {
     accord: true,
-    dossierAutowin: true,
     deFond: false,
     demande: 'Corrige le bouton du chat',
     demandesDuFil: ['Regarde le bouton du chat', 'Corrige le bouton du chat'],
@@ -75,6 +78,25 @@ describe('decisionGitApresFil — quand /git part tout seul', () => {
       lancer: true,
       fichiers: ['src/a.ts', 'src/b.ts']
     })
+  })
+
+  it('part aussi quand le passage d’un fil en copie est entré dans main local sans partir', () => {
+    const rapport = rapportLaisse({ project: { status: 'committed', files: 3 }, exclus: undefined })
+    expect(decisionGitApresFil(tourPublie({ rapport }))).toEqual({
+      lancer: true,
+      fichiers: [],
+      commitsLocaux: true
+    })
+  })
+
+  it('un passage refusé ou en attente n’a rien mis dans main local : rien à pousser', () => {
+    for (const project of [
+      { status: 'skipped', reason: 'porte-refusee', detail: 'conflit' },
+      { status: 'skipped', reason: 'porte-en-attente', detail: 'copie occupée' }
+    ] as const) {
+      const rapport = rapportLaisse({ project, exclus: undefined })
+      expect(decisionGitApresFil(tourPublie({ rapport }))).toMatchObject({ lancer: false })
+    }
   })
 
   it('l’accord absent ne lance rien : c’est le défaut, et un lancement coûte un tour', () => {
@@ -131,11 +153,10 @@ describe('decisionGitApresFil — quand /git part tout seul', () => {
       })
   })
 
-  it('hors du dépôt Autowin, jamais : les autres projets ne se publient pas d’eux-mêmes', () => {
-    expect(decisionGitApresFil(tourPublie({ dossierAutowin: false }))).toEqual({
-      lancer: false,
-      raison: 'hors-autowin'
-    })
+  it('tout dépôt déclenche, pas seulement celui d’Autowin : la décision ne lit plus le dossier', () => {
+    // 2026-11-21 (conv-2108) : un autre projet du poste se publie comme Autowin.
+    expect(decisionGitApresFil(tourPublie())).toMatchObject({ lancer: true })
+    expect(Object.keys(tourPublie())).not.toContain('dossierAutowin')
   })
 
   it('un tour de fond ne déclenche pas : sa fin a son propre suivi', () => {
@@ -509,6 +530,91 @@ describe('les fils de plan (conv-1544) : une passe dans le chef, à la fin du pl
     expect(planTourneEncore(lot)).toBe(false)
     expect(planTourneEncore(undefined)).toBe(false)
   })
+
+  it('un lot comme son chef sont « dans un plan en cours » tant que le plan tourne', () => {
+    expect(planEnCoursDuFil(lot)).toBe(true)
+    expect(planEnCoursDuFil(chef('en-cours'))).toBe(true)
+    expect(planEnCoursDuFil(chef('termine'))).toBe(false)
+    expect(planEnCoursDuFil(undefined)).toBe(false)
+  })
+})
+
+describe('les commits restés sur la branche locale : à qui ils sont, et s’ils peuvent partir', () => {
+  const runs: Record<string, string> = { 'run-4aec23b50831-1': 'conv-7' }
+  const filDuRun = (run: string): string | undefined => runs[run]
+  const commit = (partiel: Partial<CommitLocal>): CommitLocal => ({
+    sha: 'a'.repeat(40),
+    parents: 1,
+    sujet: 'fix(x): y',
+    ...partiel
+  })
+
+  it('lit le fil dans la porte, puis dans le sujet, puis dans le run de l’agent', () => {
+    expect(
+      filsDuCommit(commit({ porte: 'conv-1', sujet: 'feat(a): b (conv-2)' }), filDuRun)
+    ).toEqual(['conv-1'])
+    expect(filsDuCommit(commit({ sujet: 'fix(git): a (conv-2) (conv-3)' }), filDuRun)).toEqual([
+      'conv-2',
+      'conv-3'
+    ])
+    expect(filsDuCommit(commit({ sujet: 'agent run-4aec23b50831-1' }), filDuRun)).toEqual([
+      'conv-7'
+    ])
+    expect(
+      filsDuCommit(commit({ sujet: 'agent run-4aec23b50831-1: corrige le bouton' }), filDuRun)
+    ).toEqual(['conv-7'])
+    // Un commit de l'utilisateur, ou d'un run inconnu : aucun fil.
+    expect(filsDuCommit(commit({ sujet: 'wip' }), filDuRun)).toEqual([])
+    expect(filsDuCommit(commit({ sujet: 'agent run-inconnu-1' }), filDuRun)).toEqual([])
+  })
+
+  it('ne laisse partir que les commits de fils qui peuvent publier, plan fini', () => {
+    const deps = {
+      filDuRun,
+      publiable: (fil: string) => fil !== 'conv-9',
+      planEnCours: (fil: string) => fil === 'conv-5'
+    }
+    expect(classerCommitLocal(commit({ porte: 'conv-1' }), deps)).toBe('oui')
+    expect(classerCommitLocal(commit({ sujet: 'wip' }), deps)).toBe('non')
+    // « ne publie rien » dans ce fil : son commit ne part pas avec la branche d'un autre.
+    expect(classerCommitLocal(commit({ porte: 'conv-9' }), deps)).toBe('non')
+    expect(classerCommitLocal(commit({ sujet: 'feat(a): b (conv-1) (conv-9)' }), deps)).toBe('non')
+    // Un lot d'un plan qui tourne : la branche attend la passe de fin du plan.
+    expect(classerCommitLocal(commit({ porte: 'conv-5' }), deps)).toBe('plus-tard')
+    // Une fusion automatique n'est pas jugée : les commits qu'elle apporte le sont, chacun.
+    for (const sujet of [
+      "Merge commit 'b4940aa39f861bfd' into HEAD",
+      "Merge branch 'main' into HEAD",
+      'Merge origin/main : travail publié seul, au-dessus du distant'
+    ])
+      expect(classerCommitLocal(commit({ parents: 2, sujet }), deps)).toBe('oui')
+    // Une fusion écrite à la main se juge comme un commit : sans fil, elle ne part pas.
+    expect(
+      classerCommitLocal(commit({ parents: 2, sujet: 'fusion à la main du correctif' }), deps)
+    ).toBe('non')
+    expect(classerCommitLocal(commit({ parents: 2, sujet: 'merge: reprise (conv-1)' }), deps)).toBe(
+      'oui'
+    )
+  })
+
+  // Un redémarrage vide la file en mémoire : au démarrage, git dit ce qui attend, et la passe doit
+  // repartir dans un fil que l'app connaît, sinon personne ne la lance.
+  it('après un redémarrage, rend le fil du commit le plus récent qu’un fil connu réclame', () => {
+    const connu = (fil: string): boolean => ['conv-1900', 'conv-7'].includes(fil)
+    const commits = [
+      commit({ parents: 2, sujet: "Merge commit 'b4940aa39f861bfd' into HEAD" }),
+      commit({ sujet: 'feat(a): b (conv-404)' }),
+      commit({ sujet: 'fix(c): d (conv-1900)' }),
+      commit({ porte: 'conv-7' })
+    ]
+    expect(filDesCommitsLocaux(commits, { filDuRun, connu })).toBe('conv-1900')
+    expect(
+      filDesCommitsLocaux([commit({ sujet: 'agent run-4aec23b50831-1' })], { filDuRun, connu })
+    ).toBe('conv-7')
+    // Aucun fil connu : la passe n'aurait nulle part où se dire, elle ne part pas.
+    expect(filDesCommitsLocaux([commit({ sujet: 'wip' })], { filDuRun, connu })).toBeUndefined()
+    expect(filDesCommitsLocaux([], { filDuRun, connu })).toBeUndefined()
+  })
 })
 
 describe('les travaux d’agents restés hors de la branche (conv-1544)', () => {
@@ -585,6 +691,7 @@ describe('FileGitApresFil — une passe à la fois', () => {
           return sur.commits ?? []
         },
         annoncer: (fil, contenu) => annonces.push([fil, contenu]),
+        contenusDuFil: () => [],
         noterTravauxTentes: (ids) => tentes.push(...ids),
         journal: () => undefined
       },
@@ -620,6 +727,7 @@ describe('FileGitApresFil — une passe à la fois', () => {
         lireAmont: async () => 'avant',
         commitsDepuis: async () => [],
         annoncer: () => undefined,
+        contenusDuFil: () => [],
         journal: () => undefined
       },
       { calmeMs: 0 }
@@ -632,6 +740,50 @@ describe('FileGitApresFil — une passe à la fois', () => {
     await attendre()
     expect(passes).toHaveLength(2)
     expect(passes[1]!.fichiers).toEqual(['b.ts', 'c.ts'])
+    fins[1]!()
+    await attendre()
+  })
+
+  it('les commits restés sur main local partent avec la passe du fil', async () => {
+    const { file, fins, passes } = banc()
+    file.ajouter('conv-1', [], 'conv-1', { commitsLocaux: true })
+    await attendre()
+    expect(passes[0]).toMatchObject({ fichiers: [], commitsLocaux: true })
+    fins[0]!()
+    await attendre()
+  })
+
+  it('un fil qui reprend pendant la passe d’un autre garde ses commits locaux pour la sienne', async () => {
+    const occupes = new Set<string>()
+    const passes: Array<[string, PasseGit]> = []
+    const fins: Array<() => void> = []
+    const file = new FileGitApresFil(
+      {
+        publier: (fil, passe) => {
+          passes.push([fil, passe])
+          return new Promise((resolve) => fins.push(() => resolve(publiee)))
+        },
+        filOccupe: (fil) => occupes.has(fil),
+        lireAmont: async () => 'avant',
+        commitsDepuis: async () => [],
+        annoncer: () => undefined,
+        contenusDuFil: () => [],
+        journal: () => undefined
+      },
+      { calmeMs: 0 }
+    )
+    file.ajouter('conv-1', ['a.ts'])
+    file.ajouter('conv-2', [], 'conv-2', { commitsLocaux: true })
+    await attendre()
+    // Le second fil reprend pendant la passe du premier : sa passe est remise, pas perdue.
+    occupes.add('conv-2')
+    fins[0]!()
+    await attendre()
+    expect(passes.map(([fil]) => fil)).toEqual(['conv-1'])
+    occupes.delete('conv-2')
+    await attendre()
+    expect(passes.map(([fil]) => fil)).toEqual(['conv-1', 'conv-2'])
+    expect(passes[1]![1]).toMatchObject({ commitsLocaux: true })
     fins[1]!()
     await attendre()
   })
@@ -758,6 +910,67 @@ describe('FileGitApresFil — une passe à la fois', () => {
     ])
   })
 
+  /*
+   * Relevé du 18/11 : la même note « GIT : reste à trier », au caractère près, deux fois de suite dans
+   * un fil. La première après la fin de son tour ; la seconde après un redémarrage de l'app, dont le
+   * rattrapage des commits restés sur main local relance une passe sur les mêmes commits.
+   */
+  describe('la note à trier ne revient pas quand rien n’a changé', () => {
+    const COMMIT_D_UN_AUTRE =
+      'commits restés sur main local : af1d49bc6 « feat(lancement): x (conv-1979) » n’est réclamé par aucun fil qui peut publier'
+    function fileSur(contenus: Map<string, string[]>, aTrier: string[]): FileGitApresFil {
+      return new FileGitApresFil(
+        {
+          publier: async () => ({ publie: false, lignesShell: [], notes: [], aTrier }),
+          filOccupe: () => false,
+          lireAmont: async () => 'avant',
+          commitsDepuis: async () => [],
+          contenusDuFil: (fil) => contenus.get(fil) ?? [],
+          annoncer: (fil, contenu) => contenus.set(fil, [...(contenus.get(fil) ?? []), contenu]),
+          journal: () => undefined
+        },
+        { calmeMs: 0 }
+      )
+    }
+
+    it('après un redémarrage, la passe de rattrapage ne repose pas la même note', async () => {
+      const fil = new Map<string, string[]>()
+      fileSur(fil, [COMMIT_D_UN_AUTRE]).ajouter('conv-1980', [], 'conv-1980', {
+        commitsLocaux: true
+      })
+      await attendre()
+      expect(fil.get('conv-1980')).toHaveLength(1)
+      // Une file neuve : la mémoire de l'app est vide, le fil garde sa note.
+      fileSur(fil, [COMMIT_D_UN_AUTRE]).ajouter('conv-1980', [], 'conv-1980', {
+        commitsLocaux: true
+      })
+      await attendre()
+      expect(fil.get('conv-1980')).toHaveLength(1)
+    })
+
+    it('un nouveau changement à trier donne une note, avec tout ce qui reste à trier', async () => {
+      const fil = new Map<string, string[]>([
+        ['conv-1', [noteATrier('conv-1', [COMMIT_D_UN_AUTRE])]]
+      ])
+      fileSur(fil, [COMMIT_D_UN_AUTRE, 'b.ts : aussi touché par conv-8']).ajouter('conv-1', [
+        'b.ts'
+      ])
+      await attendre()
+      expect(fil.get('conv-1')).toHaveLength(2)
+      expect(fil.get('conv-1')![1]).toContain('af1d49bc6')
+      expect(fil.get('conv-1')![1]).toContain('aussi touché par conv-8')
+    })
+
+    it('la même note dans un AUTRE fil n’empêche pas celle-ci', async () => {
+      const fil = new Map<string, string[]>([
+        ['conv-2', [noteATrier('conv-2', [COMMIT_D_UN_AUTRE])]]
+      ])
+      fileSur(fil, [COMMIT_D_UN_AUTRE]).ajouter('conv-1', [], 'conv-1', { commitsLocaux: true })
+      await attendre()
+      expect(fil.get('conv-1')).toHaveLength(1)
+    })
+  })
+
   it('une passe en échec n’annonce rien et ne bloque pas la suivante', async () => {
     const journal = vi.fn()
     const lances: string[] = []
@@ -773,6 +986,7 @@ describe('FileGitApresFil — une passe à la fois', () => {
         lireAmont: async () => 'avant',
         commitsDepuis: async () => [{ sha: '1a2b3c4d', sujet: 'fix' }],
         annoncer,
+        contenusDuFil: () => [],
         journal
       },
       { calmeMs: 0 }

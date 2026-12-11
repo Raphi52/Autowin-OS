@@ -19,10 +19,18 @@
  *
  * Un texte STABLE (le cache de la consigne en dépend), à joindre à la consigne d'un petit modèle qui
  * lit une demande. Il ne nomme que des objets d'Autowin qu'un humain tape vraiment.
+ *
+ * fix-ok: il disait « L'agent travaille DANS Autowin OS » : sans objet nommé, une demande retombait sur
+ * Autowin — mesuré conv-2299 (2026-12-02), « il me faut un max d'autocomplete » dans un fil rangé sur
+ * D:\SaisieAudienceWeb, annoncé « … la zone de saisie des conversations d'Autowin ». Le projet de la
+ * conversation est désormais dans la charge (`chargeDeuxLectures`), et ce texte y renvoie.
  */
 export const VOCABULAIRE_AUTOWIN = [
-  "L'agent travaille DANS Autowin OS, l'application où l'utilisateur pilote des agents par des",
-  'conversations. Dans sa bouche, ces mots désignent d’abord des objets d’Autowin, pas de son projet :',
+  "L'utilisateur pilote l'agent depuis Autowin OS, une application de conversations, mais l'agent",
+  'travaille sur le PROJET de la conversation, que la charge nomme (son dossier de travail) : un écran,',
+  'un champ, une saisie ou une fonction sans autre précision appartiennent à CE projet, jamais à',
+  'Autowin, sauf si ce projet est Autowin OS lui-même ou que la demande nomme Autowin.',
+  'Seuls ces mots désignent d’abord des objets d’Autowin, pas du projet :',
   '- « conv », « conversation », « fil » : une conversation de travail avec un agent dans Autowin.',
   '  Elle se désigne par son numéro (« conv 1263 », « la 1263 »), et un numéro seul en tête de',
   '  message (« 1256 pk … ») désigne souvent une de ces conversations.',

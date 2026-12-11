@@ -1,6 +1,6 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs nier-automata -- ne pas modifier a la main.
    Theme « NieR:Automata » : les regles de la base claire qui ecrivent une couleur en dur, transposees
-   vers le papier beige et l'encre brune du jeu. 55 regles, 112 declarations. */
+   vers le papier beige et l'encre brune du jeu. 55 regles, 116 declarations. */
 
 /* ---- src/renderer/src/components/AgentsTopologyView.css ---- */
 :root[data-theme='nier-automata'][data-base='clair'] .topology-runtime-limit {
@@ -64,6 +64,10 @@
     --err: rgb(155, 79, 75);
     --info: rgb(93, 89, 78);
     --violet: rgb(147, 141, 125);
+    --chrome-clair: rgb(198, 195, 185);
+    --chrome-moyen: rgb(123, 119, 107);
+    --chrome-sombre: rgb(43, 41, 36);
+    --chrome-noir: rgb(70, 67, 58);
     --chat-rail-trait: rgb(152, 147, 131);
     --chat-rail-reponse: rgb(157, 152, 138);
     --chat-rail-juge: rgb(40, 82, 54);
@@ -209,7 +213,7 @@
 :root[data-theme='nier-automata'][data-base='clair'] .model-select-menu {
     box-shadow: 0 24px 64px rgba(27, 26, 23, 0.22)
 }
-:root[data-theme='nier-automata'][data-base='clair'] .decor-de-fond:not([data-fond]) ~ * .home-tile .home-tile__label {
+:root[data-theme='nier-automata'][data-base='clair'] .decor-de-fond ~ * .home-tile .home-tile__label {
     --text: rgb(243, 241, 236);
     --text-dim: rgb(207, 201, 183)
 }

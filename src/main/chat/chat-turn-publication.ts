@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { ConversationFileTrace } from '../activity/conversation-file-trace-spool'
 import { appliquerLeTour, ouvrirCopieDeBase, type CopieDeBase } from '../git/comparaison-a-la-base'
 import { exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
+import { texteReserve } from '../git/controle-de-separation'
 import { titreDeCommitAuto } from '../git/titre-de-commit'
 import { lireLangueReglee } from '../profil/langue-reglage'
 import type { Langue } from '../../shared/langue'
@@ -28,6 +29,7 @@ import {
 import { entrerLeTravailDeLaCopie } from '../copies/copie-de-tache'
 import { dossierDeCopieDeTache, racineDesCopiesDeTaches } from '../copies/chemins-de-copies'
 import { lireLaBaseDuFil } from '../git/photo-du-code'
+import { recalerLaBaseSurLaCopie, type RecalageDeLaBase } from '../git/copie-du-fil-a-jour'
 import { memeCheminSurDisque } from '../fichiers/meme-chemin'
 import { SUITE_QUAND_LA_PORTE_RETENTE_SEULE } from './reparation-du-refus'
 
@@ -292,13 +294,18 @@ async function importsAtteints(
   return { directs, indirects }
 }
 
-/** `type(zone): phrase (conv-N)` depuis ce que le tour a FAIT (`titre-de-commit.ts`). */
+/**
+ * `type(zone): phrase (conv-N)` depuis ce que le tour a FAIT (`titre-de-commit.ts`). `dossier` donne les
+ * profils d'entreprise du poste : un « ✅ Fait » qui cite un fichier d'`entreprise/` ne devient pas le titre,
+ * sinon le contrôle de séparation refuse le commit et le travail du tour n'entre pas.
+ */
 function messageDeCommit(
   conversationId: string,
   request: string,
   compteRendu: string | undefined,
   fichiers: readonly string[],
-  langueDuCompteRendu: Langue
+  langueDuCompteRendu: Langue,
+  dossier?: string
 ): string {
   return titreDeCommitAuto({
     id: conversationId,
@@ -306,7 +313,8 @@ function messageDeCommit(
     compteRendu,
     langueDuCompteRendu,
     fichiers,
-    repli: 'travail du chat'
+    repli: 'travail du chat',
+    ...(dossier ? { estReserve: texteReserve(dossier) } : {})
   })
 }
 
@@ -316,6 +324,48 @@ function messageDeCommit(
  */
 export function titreDeLaReprise(tache: string, fichiers: readonly string[]): string {
   return `${messageDeCommit(tache, '', undefined, fichiers, lireLangueReglee()).trim()}\n\n${ligneDePorte(tache)}`
+}
+
+/**
+ * LA COPIE QUE LE FIL A QUITTÉE PASSE AUSSI LA PORTE. Un fil passé de sa copie à un autre dossier (bascule par
+ * chemin cité, autre projet) garde sa copie notée, et sa session connaît encore son chemin : il peut continuer d'y
+ * écrire. `publierTourDeChat` ne publie que le dossier DU TOUR ; sans ce passage, ce travail restait hors du dépôt,
+ * car le ménage horaire ne refait que les entrées déjà refusées (`menageDesCopiesDeTaches`).
+ * Vécu le 20/11/2026 : conv-2020, sorti de sa copie d'un dépôt de l'utilisateur pour corriger Autowin, y a écrit
+ * une fonctionnalité entière ; la fin de tour n'a commité qu'Autowin (85e47c405), et une mise en ligne faite
+ * depuis la copie d'un autre fil l'a fait disparaître de la version publiée.
+ *
+ * Même porte que celle d'un tour fait dans la copie (`passerLaPorte`) : rien sans écart depuis la base du fil, un
+ * refus garde la copie et le dit. Un tour qui travaillait DANS sa copie n'est pas repassé ici.
+ */
+export async function publierLaCopieQuitteeDuFil(input: {
+  conversationId: string
+  turnId: string
+  request: string
+  compteRendu?: string
+  langueDuCompteRendu?: Langue
+  debut: ChatTurnStart
+  /** La copie notée sur le fil (`copieDuFil.chemin`) ; absente = rien à faire. */
+  copie: string | undefined
+  runGit?: GitRunner
+  porte: { depot: string; publication: PublicationDUneCopie; dossierDeDonnees?: string }
+}): Promise<AutoCloseReport | undefined> {
+  const { copie, debut, porte } = input
+  if (!copie || !existsSync(copie)) return undefined
+  if (debut.repo) {
+    const reels = await cheminsReels([copie, debut.repo])
+    if (memeCheminSurDisque(reels.get(copie) ?? copie, reels.get(debut.repo) ?? debut.repo))
+      return undefined
+  }
+  const runGit = input.runGit ?? (await defaultGitRunner())
+  if (!(await estUneCopieDetacheeDuDepot(copie, porte.depot, runGit))) return undefined
+  const recalage = await recalerLaBaseSurLaCopie({
+    copie,
+    conversationId: input.conversationId,
+    depot: porte.depot,
+    runGit
+  })
+  return avecLaRaisonDuRecalage(await passerLaPorte(input, copie, porte, runGit), recalage)
 }
 
 /**
@@ -383,8 +433,19 @@ export async function publierTourDeChat(input: {
     // Le dépôt de la porte est celui DU FIL (sa copie notée, `porte.depot`), jamais le premier `worktree` lu dans la
     // copie : une copie liée nomme le dépôt principal, pas le projet qui l'a ouverte.
     // fix-ok: lu dans la copie, le premier worktree est le dépôt principal : le travail d'un projet lié partirait sur sa branche.
-    if (await estUneCopieDetacheeDuDepot(debut.repo, input.porte.depot, runGit))
-      return passerLaPorte(input, debut.repo, input.porte, runGit)
+    if (await estUneCopieDetacheeDuDepot(debut.repo, input.porte.depot, runGit)) {
+      // Une copie que l'agent a posée sur main (réparation d'un refus) : la base la suit avant la porte.
+      const recalage = await recalerLaBaseSurLaCopie({
+        copie: debut.repo,
+        conversationId,
+        depot: input.porte.depot,
+        runGit
+      })
+      return avecLaRaisonDuRecalage(
+        await passerLaPorte(input, debut.repo, input.porte, runGit),
+        recalage
+      )
+    }
   }
   const autresToursEnCours = (input.autresToursEnCours ?? []).filter((dossier) => dossier.trim())
   const racines = await cheminsReels([
@@ -666,7 +727,8 @@ export async function publierTourDeChat(input: {
       input.request,
       input.compteRendu,
       publier,
-      input.langueDuCompteRendu ?? lireLangueReglee()
+      input.langueDuCompteRendu ?? lireLangueReglee(),
+      repo
     ),
     paths: publier,
     runGit,
@@ -693,7 +755,9 @@ export async function verifierCeQuiPart(
   repo: string,
   fichiers: readonly string[],
   verifier: (racine: string, fichiers: readonly string[]) => Promise<VerificationAvantPublication>,
-  ouvrirCopie: (repo: string) => Promise<CopieDeBase> = ouvrirCopieDeBase
+  ouvrirCopie: (repo: string) => Promise<CopieDeBase> = ouvrirCopieDeBase,
+  /** Pose les fichiers sur la copie ; rien à poser quand `ouvrirCopie` les y a déjà mis. */
+  appliquer: (repo: string, copie: string, fichiers: readonly string[]) => void = appliquerLeTour
 ): Promise<VerificationAvantPublication> {
   const message = (erreur: unknown): string =>
     erreur instanceof Error ? erreur.message : String(erreur)
@@ -708,7 +772,7 @@ export async function verifierCeQuiPart(
   }
   try {
     try {
-      appliquerLeTour(repo, copie.chemin, fichiers)
+      appliquer(repo, copie.chemin, fichiers)
     } catch (erreur) {
       return {
         statut: 'non-verifie',
@@ -804,6 +868,27 @@ async function estLaCopieDeLaRacineUnique(
  * Le texte d'un refus de la passe, dit à l'utilisateur tel quel. Les autres refus gardent le texte de la
  * primitive, qui nomme la cause.
  */
+/**
+ * Un refus de la porte dit aussi pourquoi la base n'a pas suivi une copie posée sur main : sans cette
+ * phrase, le tour de réparation ne saurait pas que sa tête a bougé sans ses fichiers. Elle passe DEVANT
+ * le détail, dont la fin est relue par la réparation automatique (« Autowin retentera tout seul. »).
+ */
+function avecLaRaisonDuRecalage(
+  rapportDeLaPorte: AutoCloseReport | undefined,
+  recalage: RecalageDeLaBase
+): AutoCloseReport | undefined {
+  const projet = rapportDeLaPorte?.project
+  if (
+    recalage.fait !== 'laissee' ||
+    !rapportDeLaPorte ||
+    projet?.status !== 'skipped' ||
+    projet.reason !== 'porte-refusee'
+  )
+    return rapportDeLaPorte
+  const detail = [recalage.raison, projet.detail].filter(Boolean).join(' ')
+  return { ...rapportDeLaPorte, project: { ...projet, detail } }
+}
+
 function texteDuRefusDeLaPorte(refus: {
   motif: string
   raison: string
@@ -816,7 +901,7 @@ function texteDuRefusDeLaPorte(refus: {
   if (refus.motif === 'base-absente')
     return 'La base de ce fil n’existe plus : la porte ne peut pas dire ce que le fil a changé depuis son dernier passage. Rien n’est entré dans main, et jamais toute la copie à la place.'
   // la passe horaire refait cette entrée seule (menage-des-copies-de-fil.ts) : « Autowin retentera » dit vrai.
-  // la même phrase est relue par la réparation automatique, qui ne lance alors aucun tour.
+  // la même phrase est relue par la réparation automatique, qui donne alors au tour le geste du dossier partagé.
   if (refus.motif === 'modifie-non-commite')
     return `${refus.raison} ${SUITE_QUAND_LA_PORTE_RETENTE_SEULE}`
   return refus.raison
@@ -874,7 +959,8 @@ async function passerLaPorteParLaPrimitive(
       input.request,
       input.compteRendu,
       fichiers,
-      input.langueDuCompteRendu ?? lireLangueReglee()
+      input.langueDuCompteRendu ?? lireLangueReglee(),
+      copie
     )
     const messageDuCommit = `${titre.trim()}\n\n${ligneDePorte(input.conversationId)}`
     issue = await entrerLeTravailDeLaCopie({
@@ -947,7 +1033,8 @@ async function passerLaPorte(
           input.request,
           input.compteRendu,
           fichiers,
-          input.langueDuCompteRendu ?? lireLangueReglee()
+          input.langueDuCompteRendu ?? lireLangueReglee(),
+          copie
         ),
       publication,
       runGit

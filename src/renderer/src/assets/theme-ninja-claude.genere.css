@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs ninja-claude -- ne pas modifier a la main.
    Theme « Ninja Claude » : couleurs ecrites en dur, transposees vers la palette de Claude
    (or et rose -> terracotta, cyan, violets et gris bleutes -> gris chauds, noirs de fond -> #1f1e1d / #262624).
-   943 regles, 1315 declarations. Voir genererNinjaClaude.
+   947 regles, 1325 declarations. Voir genererNinjaClaude.
    fix-ok: jamais edite a la main -- chaque reecriture vient d'une regeneration apres un changement mesure
    de genererNinjaClaude (AskDecision.css sorti de l'exclusion pour passer en terracotta ; palette recalee
    sur les captures --code-dev). Regeneration repetee = sortie identique (cmp = 0). */
@@ -436,6 +436,9 @@
 :root[data-theme='ninja-claude'] .control-source-badge.is-codex {
     color: #82f4d3
 }
+:root[data-theme='ninja-claude'] .control-source-badge.is-agy {
+    color: var(--gold)
+}
 :root[data-theme='ninja-claude'] .control-source-badge.is-native {
     border-color: rgba(174, 172, 163, 0.42);
     background: rgba(174, 172, 163, 0.1);
@@ -530,9 +533,6 @@
 }
 
 /* ---- src/renderer/src/components/ChatMosaic.css ---- */
-:root[data-theme='ninja-claude'] .chat-mosaic-window-anneau {
-    background: rgba(215, 110, 76, 0.28)
-}
 :root[data-theme='ninja-claude'] .chat-mosaic-window[data-etat='attention'] > .chat-mosaic-window-anneau {
     background: conic-gradient(
     from var(--mosaic-shiny-angle),
@@ -3026,6 +3026,23 @@
 :root[data-theme='ninja-claude'] .workflow-profile-prompt blockquote {
     border-left: 2px solid var(--container-border, rgb(59, 57, 52))
 }
+:root[data-theme='ninja-claude'] .workflow-profiles .workflow-profile-pick:hover {
+    background: color-mix(in srgb, var(--violet) 8%, transparent)
+}
+:root[data-theme='ninja-claude'] .workflow-profiles .workflow-profile-confirm {
+    border-left: 0
+}
+:root[data-theme='ninja-claude'] .workflow-profiles .wf-tn {
+    background: color-mix(in srgb, var(--bg-0) 45%, transparent)
+}
+:root[data-theme='ninja-claude'] .workflow-profiles .workflow-profiles-actions button {
+    background: color-mix(in srgb, var(--bg-0) 35%, transparent)
+}
+:root[data-theme='ninja-claude'] .workflow-profiles .workflow-profiles-actions button:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--violet) 60%, transparent);
+    background: color-mix(in srgb, var(--violet) 16%, transparent);
+    color: var(--text)
+}
 
 /* ---- src/renderer/src/components/WorktreeView.css ---- */
 :root[data-theme='ninja-claude'] .wt-topologie-vide {
@@ -3322,6 +3339,10 @@
     --accent-dim: rgb(141, 59, 32);
     --accent-soft: rgba(217, 118, 85, 0.13);
     --violet: rgb(193, 192, 186);
+    --chrome-clair: rgb(238, 237, 235);
+    --chrome-moyen: rgb(152, 149, 139);
+    --chrome-sombre: rgb(27, 26, 23);
+    --chrome-noir: rgb(6, 6, 6);
     --chat-recherche-fond: rgb(31, 30, 29);
     --chat-recherche-fond-vue: rgb(31, 30, 29);
     --chat-conv-filet-active: rgb(218, 124, 93);
@@ -3430,9 +3451,6 @@
 :root[data-theme='ninja-claude'] .aw-atom__star--edge {
     background: rgb(216, 116, 84);
     box-shadow: 0 0 0.1em 0.025em rgba(216, 116, 84, 0.55)
-}
-:root[data-theme='ninja-claude'] .decor-de-fond[data-fond='noir'] {
-    background: rgb(31, 30, 29)
 }
 
 /* ---- src/renderer/src/assets/ui-system.css ---- */

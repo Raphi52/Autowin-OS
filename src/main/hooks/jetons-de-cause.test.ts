@@ -126,13 +126,23 @@ describe('jetonsDeCauseParFichier — la cause se DECLARE, elle ne se suppose pa
 
 describe('fix-gate — ARME, et un run iteratif LEGITIME passe', () => {
   function ctx(evidence: ExecutionEvidence[], output?: string): HookContext {
+    const echecVerif: ExecutionEvidence = {
+      type: 'command_execution',
+      kind: 'verification',
+      status: 'failed',
+      ok: false,
+      command: 'npx vitest run',
+      exitCode: 1,
+      summary: 'test exit=1'
+    }
+    const retouches = Array.from({ length: 5 }, () => mutation(['src/main/boucle.ts']))
     return {
       event: 'pre-green',
       task: 'corrige le bug',
       cwd: 'D:\\depot',
       requireProof: true,
       evidenceOkCount: 1,
-      evidence,
+      evidence: [echecVerif, ...retouches, ...evidence],
       editsByFile: { 'src/main/boucle.ts': 6 },
       output,
       fichiersTouchesAvantLeRun: []

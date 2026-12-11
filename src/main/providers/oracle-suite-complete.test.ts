@@ -44,7 +44,7 @@ import {
 const RACINE = join(__dirname, '..', '..', '..')
 
 /** Chargees UNE fois, avant tout `describe` qui les lit : ne pas dependre de l ordre de collecte. */
-const oraclesDeclarees = loadTrustedLearningOracles(RACINE)
+const oraclesDeclarees = await loadTrustedLearningOracles(RACINE)
 
 const preuve = (partiel: Partial<ExecutionEvidence>): ExecutionEvidence => ({
   type: 'command_execution',
@@ -56,8 +56,8 @@ const preuve = (partiel: Partial<ExecutionEvidence>): ExecutionEvidence => ({
 })
 
 describe('les oracles déclarées', () => {
-  it('couvrent la suite complète, en plus du script historique', () => {
-    const oracles = loadTrustedLearningOracles(RACINE)
+  it('couvrent la suite complète, en plus du script historique', async () => {
+    const oracles = await loadTrustedLearningOracles(RACINE)
     const commandes = oracles.map((oracle) => oracle.command)
 
     expect(commandes).toContain('npm run test:unit')
@@ -69,11 +69,11 @@ describe('les oracles déclarées', () => {
     )
   })
 
-  it('n’attestent NI le typecheck NI le build — un vert de compilation ne prouve pas un comportement', () => {
+  it('n’attestent NI le typecheck NI le build — un vert de compilation ne prouve pas un comportement', async () => {
     // L'entrée qui doit faire échouer un élargissement trop gourmand. Ces deux commandes sont les
     // PLUS fréquentes dans les traces (50 et 39 occurrences) : les inclure serait tentant, et
     // rendrait « causalement prouvée » une leçon qu'aucun test n'a exercée.
-    const commandes = loadTrustedLearningOracles(RACINE).map((oracle) => oracle.command)
+    const commandes = (await loadTrustedLearningOracles(RACINE)).map((oracle) => oracle.command)
 
     expect(commandes.some((commande) => commande.includes('typecheck'))).toBe(false)
     expect(commandes.some((commande) => commande.includes('run build'))).toBe(false)

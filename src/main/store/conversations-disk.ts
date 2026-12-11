@@ -26,6 +26,7 @@ import {
   reponseAuDessusDesConsignes
 } from './conversations'
 import type { Conversation, ConversationChange, Msg } from './conversations'
+import { texteDesArchivesSurDisque } from './recherche-archives'
 import { ensureAutowinAppData } from '../app/app-data'
 import type { FinishedRunOutcome } from '../runs/run-interruption'
 import { isRecord, isOptionalString } from '../../shared/is-record'
@@ -65,8 +66,8 @@ export class ConversationPersistenceError extends Error {
  * reste écrit tel quel, donc rien ne se perd.
  *
  * Pourquoi `''` et pas l'absence du champ : la version précédente du binaire EXIGE un `content`
- * texte (`isConversationMessage`) et déclarerait le fichier entier illisible sans lui — le piège
- * décrit plus bas, à `backupBeforeFirstMigratedWrite`. Avec `''`, un retour arrière relit encore ses
+ * texte (`isConversationMessage`) et déclarerait le fichier entier illisible sans lui : un seul champ
+ * manquant faisait déclarer le store ENTIER corrompu. Avec `''`, un retour arrière relit encore ses
  * conversations ; seul le texte à plat de ces messages lui manquerait, leurs `parts` restant entières.
  *
  * Conséquence assumée : le texte à plat suit la version COURANTE de `flattenChatParts`, comme il le
@@ -326,7 +327,8 @@ function isConversationMessage(value: unknown): boolean {
   return true
 }
 
-function isConversation(value: unknown): value is Conversation {
+/** Exporté pour l'import d'un fil venu d'un autre poste : il refuse ce que la relecture écarterait. */
+export function isConversation(value: unknown): value is Conversation {
   if (!isRecord(value)) return false
   if (
     typeof value.id !== 'string' ||
@@ -515,8 +517,15 @@ export function conversationArchiveDir(path = conversationsPath()): string {
   return `${path}.archive`
 }
 
-/** Au-delà de ce délai sans activité, un fil quitte le snapshot pour l'archive. */
-export const SEUIL_ARCHIVE_MS = 14 * 24 * 60 * 60 * 1000
+/**
+ * Au-delà de ce délai sans activité, un fil quitte le snapshot pour l'archive (et la mémoire, où il
+ * ne garde que son résumé et son texte). Mesuré le 2026-11-13 sur une copie figée des vraies données,
+ * 521 fils actifs : le store prend +240 Mo à 14 jours, +160 Mo à 7, +133 Mo à 3, +129 Mo à 2,
+ * +122 Mo à 1, résultats de recherche identiques. 3 jours prend 90 % du gain possible ; descendre à
+ * 1 jour ne gagne que 11 Mo de plus et range les fils de la veille, ceux qu'on rouvre le plus.
+ * Ce n'est PAS la notion de fil « actif » des messages entre fils : elle a son propre seuil.
+ */
+export const SEUIL_ARCHIVE_MS = 3 * 24 * 60 * 60 * 1000
 
 /** Un id de conversation est un NOM DE FICHIER d'archive : rien qui puisse sortir du dossier. */
 const ID_ARCHIVABLE = /^[A-Za-z0-9._-]{1,120}$/
@@ -765,36 +774,15 @@ function chargerConversationsEtJournal(path: string): {
   return { conversations, supprimees }
 }
 
-/**
- * Copie de sauvegarde UNIQUE prise avant la toute premiere ecriture de ce build.
- *
- * Ce build a cesse d'ecrire `category` et `workspaceId`, que la version PRECEDENTE du binaire
- * EXIGEAIT (`isConversation` etait tout-ou-rien : un seul champ manquant faisait declarer le store
- * ENTIER corrompu). Le rollback du CODE est donc en un geste, mais il rendrait l'utilisateur a un
- * binaire incapable de relire ses propres donnees migrees. Le repli `.tmp` ne couvre pas ce cas :
- * il rattrape une ecriture INTERROMPUE, pas un snapshot valide-mais-plus-recent.
- *
- * Restauration : `copy conversations.json.pre-remake conversations.json` (et supprimer
- * `conversations.json.journal.jsonl`).
- *
- * Prise UNE SEULE FOIS : si la copie existe deja, on ne l'ecrase pas — sinon elle serait remplacee
- * par un snapshot deja migre, c'est-a-dire par exactement ce dont elle protege.
+/*
+ * Plus de copie `conversations.json.pre-remake` avant la première écriture : ce filet couvrait la
+ * conversion de septembre 2026 (retrait de `category` et `workspaceId`), dont l'original reste dans
+ * `.autowin-data/sauvegardes/`. Il se reprenait dès que la copie manquait, donc sur des données déjà
+ * converties : exactement ce dont il devait protéger, et 73 Mo qui revenaient après chaque ménage.
  */
-function backupBeforeFirstMigratedWrite(path: string): void {
-  const backup = `${path}.pre-remake`
-  if (!existsSync(path) || existsSync(backup)) return
-  try {
-    copyFileSync(path, backup)
-  } catch {
-    // Une sauvegarde impossible ne doit pas empecher l'application d'ecrire ses conversations :
-    // perdre le filet est moins grave que perdre le tour en cours.
-  }
-}
-
 function writeConversationSnapshot(all: Conversation[], path: string): void {
   try {
     mkdirSync(dirname(path), { recursive: true })
-    backupBeforeFirstMigratedWrite(path)
     const tmp = `${path}.tmp`
     writeFileSync(tmp, JSON.stringify(all.map(conversationPourLeDisque), null, 1), 'utf8')
     renameSync(tmp, path)
@@ -828,7 +816,6 @@ function writeConversationSnapshot(all: Conversation[], path: string): void {
 async function writeConversationSnapshotAsync(all: Conversation[], path: string): Promise<void> {
   try {
     await mkdir(dirname(path), { recursive: true })
-    backupBeforeFirstMigratedWrite(path)
     const tmp = `${path}.tmp`
     await writeFile(tmp, JSON.stringify(all.map(conversationPourLeDisque), null, 1), 'utf8')
     await rename(tmp, path)
@@ -993,6 +980,11 @@ export function persistConversations(
      */
     archivage?: { apresMs: number; intervalleMs: number; seuilMs?: number }
     /**
+     * Un tour, un run ou un lot de plan tourne-t-il sur ce fil ? La passe d'archivage ne range jamais
+     * un fil occupé : il serait relu en entier à la première écriture du travail en cours.
+     */
+    filOccupe?: (conversationId: string) => boolean
+    /**
      * La compaction de démarrage (snapshot réécrit, journal effacé) n'est DÉPOSÉE qu'à la résolution
      * de cette promesse — en production, l'affichage de la fenêtre. Absente (tests) : déposée tout
      * de suite, et `attendreEcrituresConversations` l'attend.
@@ -1010,6 +1002,8 @@ export function persistConversations(
     idsArchives(path).filter((id) => !actifsAuDemarrage.has(id) && !supprimees.has(id))
   )
   const migrated = store.hydrate(chargees, options)
+  // Le texte des fils archivés vit dans une base dérivée, à côté du snapshot, plus en mémoire.
+  store.texteDesArchives = texteDesArchivesSurDisque(path)
   // Le plancher persiste est releve APRES l'hydratation : hydrate calcule le sien depuis les
   // conversations vivantes, et c'est le PLUS HAUT des deux qui doit gagner. Les fils archivés, pas
   // encore relus, comptent aussi : leur id ne doit jamais être réattribué.
@@ -1022,8 +1016,8 @@ export function persistConversations(
   /** Ce que le snapshot contient : tout le store, MOINS les fils dont l'archive est la copie. */
   const actives = (): Conversation[] =>
     archivees.size > 0
-      ? store.list().filter((conversation) => !archivees.has(conversation.id))
-      : store.list()
+      ? store.listAvecMessages().filter((conversation) => !archivees.has(conversation.id))
+      : store.listAvecMessages()
   /** Compteur de changements par fil : la bascule n'archive qu'un fil que rien n'a touché depuis. */
   const versions = new Map<string, number>()
   const pending: ConversationChange[] = []
@@ -1177,32 +1171,41 @@ export function persistConversations(
     armerDelai()
   }
 
+  // fix-ok: cause mesurée — l'ancienne relecture accumulait TOUTES les archives pleines (`lues`) puis
+  // les intégrait entières, et coupait le chargeur ; banc avant (1103 archives) : heap +342,8 Mo.
+  // Désormais chaque archive est réduite à son résumé et à son texte avant la suivante.
   /**
-   * RELECTURE DES ARCHIVES, juste après le démarrage et hors de son chemin critique. Une archive
-   * illisible est GARDÉE et nommée : son fil manque à la liste, il n'est pas perdu.
+   * RELECTURE DES ARCHIVES, juste après le démarrage et hors de son chemin critique. Chaque archive est
+   * lue, normalisée, puis réduite à son résumé et à son texte AVANT la suivante : une seule archive pleine
+   * tient en mémoire à la fois. Une archive illisible est GARDÉE et nommée : son fil manque à la liste,
+   * il n'est pas perdu.
    */
   const chargerArchives = async (): Promise<number> => {
     await new Promise<void>((resolve) => setImmediate(resolve))
-    const lues: Conversation[] = []
     const illisibles: string[] = []
+    let ajoutees = 0
     for (const id of [...archivees]) {
-      const conversation = await lireArchiveAsync(path, id)
-      if (conversation) lues.push(conversation)
-      else illisibles.push(id)
+      const lue = await lireArchiveAsync(path, id)
+      if (!lue) {
+        illisibles.push(id)
+        continue
+      }
+      // MÊME normalisation que le démarrage (`hydrate`) : une migration ajoutée là s'applique aussi
+      // aux fils archivés, au lieu de les laisser dans le format de l'année de leur archivage.
+      const normalisee = new ConversationStore()
+      normalisee.hydrate([lue])
+      ajoutees += store.integrerArchives(
+        normalisee.listAvecMessages().filter((c) => archivees.has(c.id))
+      )
     }
+    // Ce que la base garde d'un fil qui n'est plus archivé (ravivé, supprimé hors de cette session) part.
+    store.texteDesArchives.elaguer(archivees)
     if (illisibles.length) {
       console.warn(
         `[conversations] ${illisibles.length} archive(s) illisible(s), gardée(s) sur le disque : ` +
           illisibles.slice(0, 5).join(', ')
       )
     }
-    // MÊME normalisation que le démarrage (`hydrate`) : une migration ajoutée là s'applique aussi
-    // aux fils archivés, au lieu de les laisser dans le format de l'année de leur archivage.
-    const normalisees = new ConversationStore()
-    normalisees.hydrate(lues.filter((c) => archivees.has(c.id)))
-    const ajoutees = store.integrerArchives(normalisees.list())
-    // Tout est dans le store : plus aucune lecture à la demande.
-    store.chargeurDArchive = undefined
     try {
       options?.onArchivesChargees?.(ajoutees)
     } catch {
@@ -1267,7 +1270,6 @@ export function persistConversations(
         const tmp = `${path}.archivage.tmp`
         try {
           await mkdir(dirname(path), { recursive: true })
-          backupBeforeFirstMigratedWrite(path)
           await writeFile(tmp, corps, 'utf8')
           // Une fermeture a posé entre-temps un snapshot COMPLET et plus récent : il gagne.
           if (snapshotsDeFermeture !== fermeturesAuDepot) {
@@ -1333,13 +1335,14 @@ export function persistConversations(
     archivageEnCours ??= (async () => {
       await archivesChargees
       const candidats = store
-        .list()
+        .listAvecMessages()
         .filter(
           (conversation) =>
             !archivees.has(conversation.id) &&
             ID_ARCHIVABLE.test(conversation.id) &&
             maintenant - conversation.updatedAt > seuilMs &&
-            !conversation.messages.some((message) => message.status === 'streaming')
+            !conversation.messages.some((message) => message.status === 'streaming') &&
+            !options?.filOccupe?.(conversation.id)
         )
       if (candidats.length === 0) return 0
       await mkdir(conversationArchiveDir(path), { recursive: true })
@@ -1371,6 +1374,8 @@ export function persistConversations(
       }
       if (basculees.length === 0) return 0
       for (const id of basculees) archivees.add(id)
+      // Pas d'attente entre la vérification de version et ce retrait : rien ne peut toucher le fil entre les deux.
+      store.archiverFils(basculees)
       await reecrireSnapshot()
       return basculees.length
     })().finally(() => {
@@ -1431,19 +1436,19 @@ export function persistConversations(
   // (`index.ts`) : des tâches laissées par celle-ci écriraient alors le même fichier en parallèle
   // de la nouvelle, ou retireraient des archives dont la seule autre copie vient d'être mise de
   // côté. La compaction, elle, ne lève plus ici : en échec, le journal garde tout.
+  // LECTURE À LA DEMANDE : un fil archivé n'est gardé que résumé et texte, son historique se relit par
+  // `store.get` depuis son seul fichier. Le chargeur reste branché toute la vie du store : sans lui, un
+  // fil archivé serait déclaré inexistant (tâche planifiée liée à un vieux fil, `chat_send` d'un agent :
+  // le répartiteur créerait un fil neuf, `task-manager/chat-dispatch.ts`).
+  store.chargeurDArchive = (id) => {
+    if (!archivees.has(id)) return undefined
+    const lue = lireArchive(path, id)
+    if (!lue) return undefined
+    const normalisee = new ConversationStore()
+    normalisee.hydrate([lue])
+    return normalisee.get(id)
+  }
   if (archivees.size > 0) {
-    // FENÊTRE DE RELECTURE : jusqu'à ce que les archives soient dans le store, un fil archivé
-    // demandé par son id (tâche planifiée liée à un vieux fil, `chat_send` d'un agent) est lu À LA
-    // DEMANDE — son seul petit fichier — au lieu d'être déclaré inexistant. Sinon le répartiteur de
-    // tâches créerait un fil neuf et y rebrancherait la tâche (`task-manager/chat-dispatch.ts`).
-    store.chargeurDArchive = (id) => {
-      if (!archivees.has(id)) return undefined
-      const lue = lireArchive(path, id)
-      if (!lue) return undefined
-      const normalisee = new ConversationStore()
-      normalisee.hydrate([lue])
-      return normalisee.get(id)
-    }
     archivesChargees = chargerArchives()
     // Le store la porte aussi : ses lecteurs n'ont pas accès à cette persistance.
     store.archivesChargees = archivesChargees

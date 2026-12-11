@@ -10,8 +10,8 @@
  * La cause n'est pas un oubli du modèle. Aucun modèle n'a lu la demande :
  * `/scout …` est routé par le code DIRECTEMENT vers l'orchestration (`agent-pilot.ts`, route
  * `explicit-skill`). Et quand le modèle orchestre lui-même, toute sa consigne lui dit de déduire
- * (constitution, Autonomie 3 ; `phase-briefs.ts`, « Ne termine JAMAIS un tour sur une question
- * dérivable »). Une phrase de plus n'y changerait rien : le contrôle doit vivre dans le code, au
+ * (constitution, Autonomie 3 et réflexe 1 : « hypothèse en une ligne » plutôt qu'une question).
+ * Une phrase de plus n'y changerait rien : le contrôle doit vivre dans le code, au
  * point de passage.
  *
  * SEULEMENT À QUASI-ÉGALITÉ (2026-10-23). La première version posait la question dès que
@@ -125,8 +125,16 @@ export function commandesNommees(demande: string): string[] {
 /** Plafond d'une description de commande remise au petit modèle. */
 const PLAFOND_DESCRIPTION = 400
 
-/** Plafond d'une lecture : c'est le libellé du bouton (`ask-options.ts`, PLAFOND_LIBELLE). */
+/** Plafond d'une lecture posée en BOUTON : son libellé (`ask-options.ts`, PLAFOND_LIBELLE). */
 const PLAFOND_LECTURE = 200
+/**
+ * Plafond d'une lecture ANNONCÉE dans le fil, qui n'est pas un bouton. La consigne demande 160
+ * caractères, mais le petit modèle ne compte pas les caractères : sur les demandes en plusieurs
+ * étapes, il rendait 220 à 230 caractères en JSON valide. Jetée à 200, sa réponse était payée,
+ * marquée « illisible » dans `cost.jsonl` (44 appels, 2026-11-12) et le fil restait sans ligne.
+ * Au-delà de ce plafond, ce n'est plus une phrase : la réponse reste refusée.
+ */
+export const PLAFOND_LECTURE_ANNONCEE = 400
 /** Extrait du dernier message de l'agent remis comme contexte : assez pour « nan, pas ça ». */
 const PLAFOND_CONTEXTE = 800
 
@@ -145,10 +153,20 @@ export function extraitDuContexte(contexte: string): string {
 const PLAFOND_DEMANDES_RESTEES = 6
 const PLAFOND_DEMANDE_RESTEE = 400
 
+/** Le projet d'une conversation : le dépôt de son dossier de travail, nommé comme l'utilisateur le voit. */
+export type ProjetDuFil = { nom: string; dossier: string }
+
 /**
- * La charge envoyée au petit modèle : ce que font les commandes citées, l'extrait de contexte s'il
- * existe, les messages restés sans réponse (`demandesResteesSansReponse`), les images jointes, puis
- * la demande.
+ * La charge envoyée au petit modèle : le projet de la conversation, ce que font les commandes
+ * citées, l'extrait de contexte s'il existe, les messages restés sans réponse
+ * (`demandesResteesSansReponse`), les images jointes, puis la demande.
+ *
+ * LE PROJET D'ABORD (kaizen conv-2299, 2026-12-02). « il me faut un max d'autocomplete », dans un fil
+ * dont le dossier de travail était D:\SaisieAudienceWeb, a été annoncé « Ajouter un maximum
+ * d'autocomplétion dans la zone de saisie des conversations d'Autowin (commandes, numéros de conv,
+ * fichiers…) ». L'utilisateur a coupé le tour : « pas dans autowin dans saisie d'audience web j'ai
+ * mis ça en CWD ». Cause : la charge ne portait AUCUN dossier, et la consigne (`VOCABULAIRE_AUTOWIN`)
+ * disait « l'agent travaille DANS Autowin OS » ; une demande sans objet nommé retombait sur Autowin.
  */
 export function chargeDeuxLectures(
   demande: string,
@@ -156,7 +174,9 @@ export function chargeDeuxLectures(
   descriptionsDesCommandes: Readonly<Record<string, string>> = {},
   demandesRestees: readonly string[] = [],
   /** Le nombre d'images jointes à la demande, remises au modèle à côté de cette charge. */
-  imagesJointes = 0
+  imagesJointes = 0,
+  /** Le projet de la conversation (`projetDuDossier`) ; absent hors de tout dossier de travail. */
+  projet?: ProjetDuFil
 ): string {
   const contexte = (dernierMessageAgent ?? '').replace(/\s+/gu, ' ').trim()
   const commandes = commandesNommees(demande)
@@ -171,6 +191,9 @@ export function chargeDeuxLectures(
     .slice(-PLAFOND_DEMANDES_RESTEES)
     .map((texte) => `- ${texte}`)
   return [
+    projet
+      ? `Projet de la conversation (son dossier de travail) : « ${projet.nom} » (${projet.dossier}). Une demande qui ne nomme pas d'autre cible porte sur CE projet.\n`
+      : '',
     commandes.length ? `Ce que font les commandes citées :\n${commandes.join('\n')}\n` : '',
     contexte
       ? `Dernier message de l'agent (extrait, pour le contexte) :\n${extraitDuContexte(contexte)}\n`
@@ -258,11 +281,12 @@ export function lectureAAnnoncer(
  * La décision tirée de la réponse du petit modèle, ou `undefined`.
  *
  * `undefined` dans TOUS les cas douteux — JSON illisible, aucune lecture, une lecture SANS
- * probabilité, deux lectures identiques, une lecture trop longue. Le travail part alors comme avant,
- * sans annonce : ce contrôle ne doit jamais devenir un mur.
+ * probabilité, deux lectures identiques, une lecture au-delà de `PLAFOND_LECTURE_ANNONCEE`. Le
+ * travail part alors comme avant, sans annonce : ce contrôle ne doit jamais devenir un mur.
  * UNE lecture valide : `retenue` sans lecture écartée. Deux lectures valides : `question`
- * si leur écart est de `ECART_MAX_POUR_DEMANDER` points ou moins ET qu'elles reprennent ses mots,
- * sinon `retenue` — la plus probable part, l'autre est nommée pour pouvoir corriger.
+ * si leur écart est de `ECART_MAX_POUR_DEMANDER` points ou moins, qu'elles reprennent ses mots ET
+ * tiennent dans un bouton ; sinon `retenue` — la plus probable part, l'autre est nommée pour
+ * pouvoir corriger.
  */
 export function lireLesLectures(reponse: unknown, demande: string): IssueDesLectures | undefined {
   if (typeof reponse !== 'string') return undefined
@@ -277,7 +301,7 @@ export function lireLesLectures(reponse: unknown, demande: string): IssueDesLect
   const lectures = (brut as { lectures?: unknown })?.lectures
   if (Array.isArray(lectures) && lectures.length === 1) {
     const seule = lireUneLecture(lectures[0])
-    if (!seule || seule.texte.length > PLAFOND_LECTURE) return undefined
+    if (!seule || seule.texte.length > PLAFOND_LECTURE_ANNONCEE) return undefined
     return { kind: 'retenue', retenue: seule.texte }
   }
   if (!Array.isArray(lectures) || lectures.length !== 2) return undefined
@@ -288,7 +312,7 @@ export function lireLesLectures(reponse: unknown, demande: string): IssueDesLect
   if (total <= 0) return undefined
   const [premiere, seconde] = [lues[0], lues[1]].sort((x, y) => y.proba - x.proba)
   const [a, b] = [premiere.texte, seconde.texte]
-  if (a.length > PLAFOND_LECTURE || b.length > PLAFOND_LECTURE) return undefined
+  if (a.length > PLAFOND_LECTURE_ANNONCEE || b.length > PLAFOND_LECTURE_ANNONCEE) return undefined
   const cle = (texte: string): string =>
     sansAccent(texte).toLowerCase().replace(/\W+/gu, ' ').trim()
   if (cle(a) === cle(b)) return undefined
@@ -296,7 +320,10 @@ export function lireLesLectures(reponse: unknown, demande: string): IssueDesLect
   // Les BOUTONS doivent être dans ses mots ; la ligne, non : sur le vrai
   // modèle, « met le tout le temps » lu « à chaque demande » perdait sa ligne faute du mot « temps ».
   const dansSesMots = reprendSesMots(a, demande) && reprendSesMots(b, demande)
-  return ecart <= ECART_MAX_POUR_DEMANDER && dansSesMots
+  // Un libellé de bouton est coupé à 200 caractères : une lecture plus longue ne se pose pas en
+  // question, elle s'annonce.
+  const tientDansUnBouton = a.length <= PLAFOND_LECTURE && b.length <= PLAFOND_LECTURE
+  return ecart <= ECART_MAX_POUR_DEMANDER && dansSesMots && tientDansUnBouton
     ? { kind: 'question', lectures: [a, b] }
     : { kind: 'retenue', retenue: a, ecartee: b }
 }

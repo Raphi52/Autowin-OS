@@ -218,6 +218,33 @@ describe('SourceControlPane (prompt-first)', () => {
     expect(container.querySelectorAll('[data-testid="sc-file"]')).toHaveLength(0)
   })
 
+  describe('vue Git : l’adresse du dépôt sous la branche (2026-12-08)', () => {
+    const vueGitAvec = async (remoteUrl?: string): Promise<Element | null> => {
+      mockApi({ ...GIT, state: { ...GIT.state!, ...(remoteUrl ? { remoteUrl } : {}) } })
+      await render()
+      await openWorkspaceView()
+      expect(container.textContent).toContain('feat/source-control')
+      return container.querySelector('[data-testid="sc-git-remote"]')
+    }
+
+    it('adresse web : un lien qui s’ouvre dans le navigateur', async () => {
+      const lien = (await vueGitAvec('https://github.com/equipe/projet.git'))?.querySelector('a')
+      expect(lien?.getAttribute('href')).toBe('https://github.com/equipe/projet.git')
+      expect(lien?.textContent).toBe('https://github.com/equipe/projet.git')
+      expect(lien?.getAttribute('target')).toBe('_blank')
+    })
+
+    it('adresse ssh : du texte, sans lien', async () => {
+      const ligne = await vueGitAvec('git@github.com:equipe/projet.git')
+      expect(ligne?.textContent).toBe('git@github.com:equipe/projet.git')
+      expect(ligne?.querySelector('a')).toBeNull()
+    })
+
+    it('aucun distant : aucune ligne', async () => {
+      expect(await vueGitAvec()).toBeNull()
+    })
+  })
+
   describe('« Publication auto » : un seul interrupteur (conv-1544)', () => {
     const bouton = (): HTMLButtonElement =>
       container.querySelector('[data-testid="sc-autoclose"]') as HTMLButtonElement

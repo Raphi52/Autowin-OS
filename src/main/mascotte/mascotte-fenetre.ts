@@ -56,8 +56,11 @@ import type { FinDeTourPourNotification } from '../app/notification-fin-de-tour'
 import type { Rect, ZoneDesCartes } from '../app/notification-popup'
 
 export type DependancesMascotte = {
-  /** Réponses de chat en cours, préparation comprise. */
-  toursEnCours: () => number
+  /**
+   * Les fils dont une réponse de chat est en cours, préparation comprise : leur nombre fait la
+   * pastille « au travail », et chacun sort de « pour toi » ou « problème » (`suivi.repart`).
+   */
+  filsEnCours: () => readonly string[]
   /** Une fenêtre d'Autowin a le focus (ni une carte, ni la mascotte). */
   autowinRegardee: () => boolean
   /** Ramène Autowin sur ce fil. */
@@ -150,9 +153,19 @@ export function creerMascotteDuBureau(): MascotteDuBureau {
     }
   }
 
+  /**
+   * Les fils en cours, relus à chaque battement : les réponses de chat n'émettent aucun événement de
+   * début. Un fil reparti au travail quitte « pour toi » avant que l'état soit calculé.
+   */
+  const filsEnCours = (): readonly string[] => {
+    const enCours = deps?.filsEnCours() ?? []
+    for (const conversationId of enCours) suivi.repart(conversationId)
+    return enCours
+  }
+
   const etatCourant = (): ReturnType<typeof etatDeLaMascotte> =>
     etatDeLaMascotte({
-      toursEnCours: deps?.toursEnCours() ?? 0,
+      toursEnCours: filsEnCours().length,
       runsActifs: runs.nombre(),
       filsEnAttente: suivi.filsEnAttente(),
       filsEnEchec: suivi.filsEnEchec()
@@ -219,6 +232,8 @@ export function creerMascotteDuBureau(): MascotteDuBureau {
   const montrerMenu = (fenetre: BrowserWindow, x: number, y: number): void => {
     const dependances = deps
     if (!dependances) return
+    // Même liste que la bille, sans attendre le prochain battement.
+    filsEnCours()
     const modele = entreesDuMenuMascotte({
       filsEnAttente: suivi.filsEnAttente(),
       filsEnEchec: suivi.filsEnEchec(),

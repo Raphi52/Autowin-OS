@@ -5,6 +5,19 @@ import type { CommandSpec } from './commands'
 import { TEXTE_MAX_MESSAGE_FIL } from '../conversations/messages-entre-fils-app'
 import { MOTIF_MAX_ARRET_FIL } from '../conversations/arreter-un-fil'
 import { APP_DESTINATIONS } from '../../shared/navigation'
+import {
+  CONTEXTE_MAX,
+  CONTEXTE_MIN,
+  CRITERE_MAX,
+  CRITERE_MIN,
+  DECISION_MAX,
+  DECISIONS_MAX,
+  DEMANDE_MAX,
+  FICHIERS_MAX,
+  LOTS_MAX,
+  PARALLELE_MAX,
+  TITRE_MAX
+} from '../../shared/plan-de-lots'
 import { LISTE_DE_TEXTES } from './catalogue-champs'
 import { CATALOGUE_CONVERSATIONS } from './catalogue-conversations'
 import { CATALOGUE_APP_ET_SAVOIR } from './catalogue-app-et-savoir'
@@ -203,42 +216,49 @@ export const CATALOG: CommandSpec[] = [
      * dès son dépôt, sans clic d'accord ; l'utilisateur garde « Arrêter » dans le tableau.
      */
     name: 'plan_de_lots',
-    description:
-      "Mener une tâche LONGUE en plusieurs fils, depuis TON fil (le chef). Action « deposer » : un plan de 2 à 20 lots (vise 3 à 8 : un lot coûte un tour) sur des fichiers séparés, estimés d'une lecture ciblée ; un lot qui a besoin du RÉSULTAT d'un autre l'attend par « apres » ; un prérequis en échec le bloque jusqu'à sa relance. Le plan PART AUSSITÔT déposé, sans clic de l'utilisateur (il peut l'arrêter) : ne dépose qu'un plan prêt, dis pourquoi tu découpes et rends la main. L'app ouvre un fil par lot (3 à la fois au plus), te réveille à chaque fin de lot : vérifie, relance (« relancer ») ou valide (« valider ») un échec, fais le bilan. Chaque lot reçoit sa demande, le « contexte », les décisions notées et la liste des autres lots ; « modele » : haiku ou sonnet pour un lot simple. Action « noter » (chef OU lot) : une décision pour les lots en cours et à venir. Action « ajouter » (chef) : des lots en plus, pas un second plan. Action « etat » : le tableau. Un fil de lot ne dépose pas de plan.",
+    description: `Mener une tâche LONGUE en plusieurs fils (chef). « deposer » : 2 à ${LOTS_MAX} lots (vise 3 à 8) sur des fichiers séparés ; « apres » attend un lot (un échec le bloque). Le plan PART AUSSITÔT déposé, sans clic de l'utilisateur : dépose-le prêt et rends la main. Réveil à chaque fin : « valider »/« refuser » avant les dépendants, « relancer »/« valider » un échec, « clore » (chef) si tous les lots ouverts sont finis directement (sans lancer la suite). Chaque lot reçoit sa demande, le « contexte », les décisions notées et la liste des autres lots. « noter » (chef/lot) : décision partagée (au-delà de ${DECISIONS_MAX}, évince la plus ancienne d'un lot clos). « ajouter » (chef) : lots en plus. « etat » : tableau. Un lot ne dépose pas de plan. Limites : titre <= ${TITRE_MAX}, contexte ${CONTEXTE_MIN}-${CONTEXTE_MAX}, demande <= ${DEMANDE_MAX}, critere ${CRITERE_MIN}-${CRITERE_MAX}, decision <= ${DECISION_MAX}, ${DECISIONS_MAX} décisions max, ${FICHIERS_MAX} fichiers max.`,
     args: {
       action:
-        'deposer|etat|relancer|valider|noter|ajouter (défaut : deposer si « plan » est donné, sinon etat)',
-      plan: 'pour deposer — { "titre", "contexte" (le but, les décisions et contraintes déjà prises, comment les lots s’emboîtent : 80 à 3 000 caractères), "parallele" (défaut 3), "plafondTours" (TOTAL des tours du plan ENTIER, relances comprises, PAS un nombre par lot — défaut : 2 × le nombre de lots ; au moins le nombre de lots, sinon le plan est refusé), "lots": [ { "titre", "demande" (le message autoporté que recevra le fil, une commande /build en tête est reconnue), "fichiers": [chemins prévus], "apres": [numéros des lots à attendre — facultatif, sans cycle], "modele" (facultatif ; absent = le modèle du fil) } ] } ; pour ajouter — { "lots": [ mêmes champs ] }, rangs à la suite, « apres » peut viser un lot déjà là',
-      lot: 'pour relancer ou valider — le numéro du lot (1, 2…)',
+        'deposer|etat|relancer|valider|clore|refuser|noter|ajouter (défaut : deposer si « plan » est donné, sinon etat)',
+      plan: `pour deposer — découpe pour qu’un résultat jugeable par l’utilisateur contre le but (un écran, un parcours complet) sorte dans le premier tiers des lots, pas seulement à la fin ; { "titre" (${TITRE_MAX} caractères max), "contexte" (le but, les décisions et contraintes déjà prises, comment les lots s’emboîtent : ${CONTEXTE_MIN} à ${CONTEXTE_MAX} caractères), "parallele" (défaut : tous les lots prêts ; baisse-le seulement pour une ressource partagée qu’aucun fichier ne nomme, une base ou un serveur), "plafondTours" (TOTAL des tours du plan ENTIER, relances comprises, PAS un nombre par lot — défaut : 2 × le nombre de lots ; au moins le nombre de lots, sinon le plan est refusé), "lots": [ { "titre" (${TITRE_MAX} caractères max), "demande" (${DEMANDE_MAX} caractères max — le message autoporté que recevra le fil, une commande /build en tête est reconnue), "critere" (OBLIGATOIRE, ${CRITERE_MIN} à ${CRITERE_MAX} caractères : ce que l’utilisateur constatera quand ce lot sera fini et comment tu le vérifieras — un écran comparé à l’original, un parcours joué, une commande et son résultat ; tu recevras le lot sur ce point), "fichiers": [chemins prévus, ${FICHIERS_MAX} max, estimés d’une lecture ciblée], "apres": [numéros des lots à attendre — facultatif, sans cycle], "modele" (facultatif : haiku ou sonnet pour un lot simple ; absent = le modèle du fil), "branche" + "base" (facultatifs, ensemble : le lot travaille dans SA copie git sur cette branche partie de base, y commite, pousse et ouvre sa PR lui-même ; rien n’entre dans ton dossier) } ] } ; pour ajouter — { "lots": [ mêmes champs ] } (seuls les lots encore ouverts comptent dans les ${LOTS_MAX} : un lot reçu libère sa place pour le travail qui manque au but), rangs à la suite, « apres » peut viser un lot déjà là, et « avant »: [N] fait attendre le lot N (pas encore parti) jusqu’à la réception du lot ajouté`,
+      lot: 'pour relancer, valider ou refuser — le numéro du lot (1, 2…)',
       preuve:
-        'pour valider — ce que tu as vérifié du travail du lot (commande, code de sortie) ; il passe « fait »',
-      decision:
-        'pour noter — la décision en une phrase (300 caractères au plus), ex. « le module s’appelle carte-du-plan.ts »'
+        'pour valider ou clore — ce que tu as constaté toi-même (capture lue, parcours joué, commande et code de sortie), 20 caractères au moins ; « valider » passe le lot « fait » et lance ses dépendants, « clore » passe tous les lots ouverts « fait » sans rien lancer',
+      ecart:
+        'pour valider ou clore, OBLIGATOIRE — ce qui reste SOUS LE BUT du plan dans le périmètre validé (écrans encore en exemple, gestes ou fonctions de l’original absents), ou « aucun » s’il le tient ; un écart est compté à part dans l’avancement que voit l’utilisateur (« 18 faits, dont 11 sous le but »)',
+      motif:
+        'pour refuser un lot à recevoir — ce qui manque, constaté, et ce qu’il doit rendre ; son fil le reçoit tel quel et repart (un tour compté)',
+      decision: `pour noter — la décision en une phrase (${DECISION_MAX} caractères max), ex. « le module s’appelle carte-du-plan.ts »`,
+      remplace: `pour noter, chef seulement, facultatif — le numéro d’une décision périmée que la nouvelle remplace (le refus d’un plan plein les numérote) ; sans lui, au-delà de ${DECISIONS_MAX} décisions, la plus ancienne d’un lot clos est évincée automatiquement (refus seulement si aucune n’est libérable)`
     },
     argsTypes: {
       action: {
         type: 'string',
-        enum: ['deposer', 'etat', 'relancer', 'valider', 'noter', 'ajouter']
+        enum: ['deposer', 'etat', 'relancer', 'valider', 'clore', 'refuser', 'noter', 'ajouter']
       },
       plan: {
         type: 'object',
         properties: {
-          titre: { type: 'string' },
-          contexte: { type: 'string', maxLength: 3000 },
-          parallele: { type: 'integer', minimum: 1, maximum: 3 },
+          titre: { type: 'string', maxLength: TITRE_MAX },
+          contexte: { type: 'string', maxLength: CONTEXTE_MAX },
+          parallele: { type: 'integer', minimum: 1, maximum: PARALLELE_MAX },
           plafondTours: { type: 'integer', minimum: 1 },
           lots: {
             type: 'array',
             items: {
               type: 'object',
               properties: {
-                titre: { type: 'string' },
-                demande: { type: 'string', maxLength: 4000 },
+                titre: { type: 'string', maxLength: TITRE_MAX },
+                demande: { type: 'string', maxLength: DEMANDE_MAX },
+                critere: { type: 'string', maxLength: CRITERE_MAX },
                 fichiers: LISTE_DE_TEXTES,
                 apres: { type: 'array', items: { type: 'integer' } },
-                modele: { type: 'string' }
+                avant: { type: 'array', items: { type: 'integer' } },
+                modele: { type: 'string' },
+                branche: { type: 'string' },
+                base: { type: 'string' }
               },
-              required: ['demande']
+              required: ['demande', 'critere']
             }
           }
         },
@@ -246,10 +266,13 @@ export const CATALOG: CommandSpec[] = [
         required: ['lots']
       },
       lot: { type: 'integer', minimum: 1 },
-      decision: { type: 'string', maxLength: 300 },
-      preuve: { type: 'string', maxLength: 300 }
+      decision: { type: 'string', maxLength: DECISION_MAX },
+      remplace: { type: 'integer', minimum: 1 },
+      preuve: { type: 'string', maxLength: 300 },
+      ecart: { type: 'string', maxLength: 300 },
+      motif: { type: 'string', maxLength: 1000 }
     },
-    argsFacultatifs: ['action', 'plan', 'lot', 'decision', 'preuve'],
+    argsFacultatifs: ['action', 'plan', 'lot', 'decision', 'remplace', 'preuve', 'ecart', 'motif'],
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,

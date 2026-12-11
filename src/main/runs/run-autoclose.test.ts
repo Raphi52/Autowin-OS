@@ -13,7 +13,9 @@ import {
   defaultGitRunner,
   detectSecret,
   parsePorcelainPaths,
+  plageDesCommitsLocaux,
   projectPublicationNeedsRetry,
+  publierLesCommitsLocaux,
   type GitRunner
 } from './run-autoclose'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
@@ -881,16 +883,17 @@ describe('enchaînement générique : push direct si le dépôt l’accepte, sin
 })
 
 /*
- * GARDE D'ENVOI (2026-11-08). Une fin de tour ou de run ne part JAMAIS vers le serveur d'un dépôt autre
- * qu'Autowin : NéoRIG a son origin sur Azure, et l'enchaînement auto y pousserait sinon. Le commit local,
- * lui, reste. ENTRÉES QUI DOIVENT FAIRE ÉCHOUER : un push direct, un repli sur branche dédiée, une PR.
- * Le jumeau (même dépôt avec le package.json d'Autowin) doit, lui, partir comme avant.
+ * TOUT DÉPÔT PART (2026-11-21, conv-2108). La garde du 2026-11-08 gardait en local le travail de tout
+ * dépôt autre qu'Autowin : conv-2106 (un dépôt de l'utilisateur, origin sur GitHub) a fini son lot avec
+ * « Envoi refusé : ce dépôt n'est pas celui d'Autowin », 85 commits restés sur le poste. Choix de
+ * l'utilisateur : l'envoi marche sur tous les dépôts. ENTRÉES QUI DOIVENT FAIRE ÉCHOUER : un dépôt sans le
+ * package.json d'Autowin qui ne pousse pas, ou qui ne se replie pas sur la branche dédiée + PR.
  */
-describe("garde d'envoi : un dépôt autre qu'Autowin ne part jamais vers son serveur", () => {
-  it('mode direct : rien n’arrive sur le distant, aucune PR, le commit reste local', async () => {
+describe("tout dépôt part vers son serveur, pas seulement celui d'Autowin", () => {
+  it('mode direct : le commit arrive sur la branche courante du distant, sans PR', async () => {
     const { repo, remote } = await repoWithRemote({ autowin: false })
     writeFileSync(join(repo, 'tiers.ts'), 'tiers\n')
-    const openPr = vi.fn(async () => 'PR interdite')
+    const openPr = vi.fn(async () => 'PR inutile')
     const res = await autoCloseRun({
       repo,
       branch: 'auto/tiers-direct',
@@ -899,22 +902,21 @@ describe("garde d'envoi : un dépôt autre qu'Autowin ne part jamais vers son se
       direct: true,
       openPr
     })
-    expect(res).toMatchObject({ status: 'skipped', reason: 'depot-tiers' })
-    expect((await realGit(['ls-remote', remote], repo)).trim()).toBe('')
+    expect(res).toMatchObject({ status: 'pushed', branch: 'travail', mode: 'direct' })
     expect(openPr).not.toHaveBeenCalled()
-    expect((await realGit(['log', '-1', '--format=%s'], repo)).trim()).toBe('travail tiers')
+    const local = (await realGit(['rev-parse', 'HEAD'], repo)).trim()
+    expect((await realGit(['rev-parse', 'travail'], remote)).trim()).toBe(local)
   })
 
-  it('mode direct refusé par le distant : ni rejeu, ni branche dédiée, ni PR', async () => {
+  it('mode direct refusé par le distant : repli sur la branche dédiée et sa PR, comme pour Autowin', async () => {
     const { repo, remote } = await repoWithRemote({ autowin: false })
-    // Le distant refuse le push direct : sans la garde, le repli sur la branche dédiée + PR aurait lieu.
     writeFileSync(
       join(remote, 'hooks', 'pre-receive'),
       '#!/bin/sh\nwhile read o n r; do [ "$r" = refs/heads/travail ] && { echo "PR requise"; exit 1; }; done\nexit 0\n',
       { mode: 0o755 }
     )
     writeFileSync(join(repo, 'repli.ts'), 'repli\n')
-    const openPr = vi.fn(async () => 'PR interdite')
+    const openPr = vi.fn(async () => 'PR tierce')
     const res = await autoCloseRun({
       repo,
       branch: 'auto/tiers-repli',
@@ -923,12 +925,19 @@ describe("garde d'envoi : un dépôt autre qu'Autowin ne part jamais vers son se
       direct: true,
       openPr
     })
-    expect(res).toMatchObject({ status: 'skipped', reason: 'depot-tiers' })
-    expect((await realGit(['ls-remote', remote], repo)).trim()).toBe('')
-    expect(openPr).not.toHaveBeenCalled()
+    expect(res).toMatchObject({
+      status: 'pushed',
+      branch: 'auto/tiers-repli',
+      mode: 'pr',
+      pr: 'PR tierce'
+    })
+    expect(openPr).toHaveBeenCalledWith(
+      expect.objectContaining({ head: 'auto/tiers-repli', base: 'travail' })
+    )
+    expect(await realGit(['branch', '--list'], remote)).toContain('auto/tiers-repli')
   })
 
-  it('mode branche : la branche dédiée n’est pas poussée non plus', async () => {
+  it('mode branche : la branche dédiée est poussée', async () => {
     const { repo, remote } = await repoWithRemote({ autowin: false })
     writeFileSync(join(repo, 'branche.ts'), 'branche\n')
     const res = await autoCloseRun({
@@ -937,11 +946,13 @@ describe("garde d'envoi : un dépôt autre qu'Autowin ne part jamais vers son se
       message: 'branche tiers',
       runGit: realGit
     })
-    expect(res).toMatchObject({ status: 'skipped', reason: 'depot-tiers' })
-    expect((await realGit(['ls-remote', remote], repo)).trim()).toBe('')
+    expect(res).toMatchObject({ status: 'pushed', branch: 'auto/tiers-branche' })
+    expect((await realGit(['ls-remote', remote], repo)).trim()).toContain(
+      'refs/heads/auto/tiers-branche'
+    )
   })
 
-  it('jumeau : le même dépôt avec le package.json d’Autowin part comme avant', async () => {
+  it('jumeau : le dépôt d’Autowin part comme avant', async () => {
     const { repo, remote } = await repoWithRemote()
     writeFileSync(join(repo, 'jumeau.ts'), 'jumeau\n')
     const openPr = vi.fn(async () => 'PR jumelle')
@@ -1130,6 +1141,43 @@ describe('commit de fin de run : contrôle des noms avant commit-tree', () => {
     expect(JSON.stringify(res)).not.toContain(TERME)
   })
 
+  /*
+   * Cas réel du 2026-11-19 : un tour de chat dans le dossier partagé laisse le terme dans un commentaire de
+   * test. Le crochet de commit le refusait, la clôture rendait « failed » avec la seule première ligne du
+   * crochet (sans le fichier), et aucun tour de réparation ne partait : l'utilisateur restait bloqué.
+   * Le contrôle passe donc AVANT `git commit`, sur les seuls chemins du tour, et nomme le fichier.
+   */
+  it('le commit du tour lui-même porte le terme : refus nommé avant le commit, rien commité ni indexé', async () => {
+    const { repo, remote } = await depotAvecProfil(PROFIL)
+    const teteAvant = (await realGit(['rev-parse', 'HEAD'], repo)).trim()
+    writeFileSync(join(repo, 'tour.test.ts'), `// cas réel : ${TERME}\n`)
+    // Un fichier indexé par un autre fil, hors du commit `--only` : il n'est ni lu, ni nommé, ni désindexé.
+    writeFileSync(join(repo, 'autre.ts'), `export const a = "${TERME}"\n`)
+    await realGit(['add', 'autre.ts'], repo)
+    writeFileSync(join(repo, 'propre.ts'), 'export const p = 1\n')
+
+    const res = await autoCloseRun({
+      repo,
+      branch: 'auto/r-commit-du-tour',
+      message: 'travail du tour',
+      paths: ['tour.test.ts', 'propre.ts'],
+      runGit: await defaultGitRunner(),
+      direct: true,
+      openPr: vi.fn(async () => 'PR inutile')
+    })
+
+    expect(res).toMatchObject({ status: 'skipped', reason: 'separation-entreprise' })
+    const detail = (res as { detail?: string }).detail ?? ''
+    expect(detail).toContain('tour.test.ts (contenu)')
+    expect(detail).not.toContain('autre.ts')
+    expect(detail).not.toContain('propre.ts')
+    expect(JSON.stringify(res)).not.toContain(TERME)
+    expect((await realGit(['rev-parse', 'HEAD'], repo)).trim()).toBe(teteAvant)
+    expect(await realGit(['log', '-p', '--all'], remote)).not.toContain(TERME)
+    // L'index est rendu tel qu'il était : seul le fichier de l'autre fil y reste.
+    expect((await realGit(['diff', '--cached', '--name-only'], repo)).trim()).toBe('autre.ts')
+  })
+
   it('un commit de rattachement qui porte le terme n’entre pas dans la branche locale ; l’envoi part, réserve dite', async () => {
     const { repo, remote } = await depotAvecProfil(PROFIL)
     await commitLocalBloque(repo)
@@ -1211,5 +1259,112 @@ describe('commit de fin de run : contrôle des noms avant commit-tree', () => {
     expect(avertissementDePublication(res)).not.toMatch(/n'a pas validé/u)
     expect(await realGit(['log', '--format=%s', 'travail'], repo)).not.toContain('Merge origin/')
     expect(await realGit(['log', '-p', '--all'], remote)).not.toContain(TERME)
+  })
+})
+
+describe('les commits restés sur la branche locale (passage de porte jamais poussé)', () => {
+  async function depotPublie(): Promise<Depot> {
+    const depot = await repoWithRemote()
+    await realGit(['push', '-u', 'origin', 'travail'], depot.repo)
+    return depot
+  }
+  async function commiter(repo: string, fichier: string, contenu = 'x\n'): Promise<string> {
+    writeFileSync(join(repo, fichier), contenu)
+    await realGit(['add', fichier], repo)
+    await realGit(['commit', '-m', `ajoute ${fichier} (conv-9)`], repo)
+    return (await realGit(['rev-parse', 'HEAD'], repo)).trim()
+  }
+
+  it('lit la plage absente du distant et les fichiers qu’elle change', async () => {
+    const { repo } = await depotPublie()
+    const base = (await realGit(['rev-parse', 'HEAD'], repo)).trim()
+    const premier = await commiter(repo, 'a.ts')
+    writeFileSync(join(repo, 'b.ts'), 'x\n')
+    await realGit(['add', 'b.ts'], repo)
+    await realGit(['commit', '-m', 'feat(b): passage (conv-9)', '-m', 'Porte: conv-9'], repo)
+    const tete = (await realGit(['rev-parse', 'HEAD'], repo)).trim()
+    expect(await plageDesCommitsLocaux(repo, realGit)).toEqual({
+      branche: 'travail',
+      amont: base,
+      base,
+      tete,
+      fichiers: ['a.ts', 'b.ts'],
+      commits: [
+        { sha: tete, parents: 1, sujet: 'feat(b): passage (conv-9)', porte: 'conv-9' },
+        { sha: premier, parents: 1, sujet: 'ajoute a.ts (conv-9)' }
+      ]
+    })
+  })
+
+  it('rien d’avance, aucun suivi du distant ou tête détachée : rien à pousser', async () => {
+    const { repo } = await depotPublie()
+    expect(await plageDesCommitsLocaux(repo, realGit)).toBeUndefined()
+    await realGit(['checkout', '-b', 'sans-suivi'], repo)
+    await commiter(repo, 'c.ts')
+    expect(await plageDesCommitsLocaux(repo, realGit)).toBeUndefined()
+    await realGit(['checkout', '--detach'], repo)
+    expect(await plageDesCommitsLocaux(repo, realGit)).toBeUndefined()
+  })
+
+  it('pousse la pointe lue, directement sur la branche, et pas un commit arrivé après', async () => {
+    const { repo, remote } = await depotPublie()
+    const tete = await commiter(repo, 'a.ts')
+    const plage = (await plageDesCommitsLocaux(repo, realGit))!
+    await commiter(repo, 'arrive-apres.ts')
+    const res = await publierLesCommitsLocaux({ repo, plage, runGit: realGit })
+    expect(res).toMatchObject({ status: 'pushed', branch: 'travail', mode: 'direct' })
+    expect((await realGit(['rev-parse', 'travail'], remote)).trim()).toBe(tete)
+  })
+
+  it('le distant a avancé : refusé, sans rejeu ni branche dédiée, rien ne part', async () => {
+    const { repo, remote } = await depotPublie()
+    await commiter(repo, 'a.ts')
+    const plage = (await plageDesCommitsLocaux(repo, realGit))!
+    // Un autre poste pousse entre la lecture de la plage et l'envoi.
+    const ailleurs = join(repo, '..', 'ailleurs')
+    await run('git', ['clone', '-q', '-b', 'travail', remote, ailleurs])
+    await run(
+      'git',
+      [
+        '-c',
+        'user.email=t@t.t',
+        '-c',
+        'user.name=T',
+        'commit',
+        '-q',
+        '--allow-empty',
+        '-m',
+        'ailleurs'
+      ],
+      { cwd: ailleurs }
+    )
+    await run('git', ['push', '-q', 'origin', 'travail'], { cwd: ailleurs })
+    const distant = (await realGit(['rev-parse', 'travail'], remote)).trim()
+    const res = await publierLesCommitsLocaux({ repo, plage, runGit: realGit })
+    expect(res).toMatchObject({ status: 'failed' })
+    expect((await realGit(['rev-parse', 'travail'], remote)).trim()).toBe(distant)
+    expect(await realGit(['branch', '--list'], remote)).not.toContain('auto/')
+  })
+
+  it('la branche a changé pendant les contrôles : la pointe jugée ne part pas ailleurs', async () => {
+    const { repo, remote } = await depotPublie()
+    const distant = (await realGit(['rev-parse', 'travail'], remote)).trim()
+    await commiter(repo, 'a.ts')
+    const plage = (await plageDesCommitsLocaux(repo, realGit))!
+    await realGit(['checkout', '-q', '-b', 'autre'], repo)
+    const res = await publierLesCommitsLocaux({ repo, plage, runGit: realGit })
+    expect(res).toMatchObject({ status: 'skipped', reason: 'invalid-publication-range' })
+    expect((await realGit(['rev-parse', 'travail'], remote)).trim()).toBe(distant)
+  })
+
+  it('un dépôt autre qu’Autowin pousse aussi ses commits locaux', async () => {
+    const { repo, remote } = await repoWithRemote({ autowin: false })
+    await realGit(['push', '-u', 'origin', 'travail'], repo)
+    await commiter(repo, 'a.ts')
+    const plage = (await plageDesCommitsLocaux(repo, realGit))!
+    const res = await publierLesCommitsLocaux({ repo, plage, runGit: realGit })
+    expect(res).toMatchObject({ status: 'pushed', branch: 'travail' })
+    const local = (await realGit(['rev-parse', 'HEAD'], repo)).trim()
+    expect((await realGit(['rev-parse', 'travail'], remote)).trim()).toBe(local)
   })
 })

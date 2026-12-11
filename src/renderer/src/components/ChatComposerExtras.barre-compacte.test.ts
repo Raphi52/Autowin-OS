@@ -9,7 +9,9 @@ const extras = lire('ChatComposerExtras.css')
  * BARRE DE PROMPT COMPACTE (2026-10-31). Demandes : « compacte la barre de prompt en
  * hauteur », « le bouton question à côté a un border et pas les autres et met-le en première position
  * et le micro en 2ème ». La mise en page se joue dans `order` et `flex` : le DOM reste celui d'avant,
- * donc seule la feuille de style porte la garantie.
+ * donc seule la feuille de style porte la garantie. Exception du 2026-12-02 (« on met joindre
+ * fichier en premier icône ») : le trombone passe en tête par sa place dans le DOM, et le micro est
+ * devenu le bouton d'envoi champ vide.
  */
 describe('barre de prompt compacte', () => {
   // 2026-10-31 : « je veux qu'elle fasse toute la largeur comme avant », puis « mets-la
@@ -73,13 +75,23 @@ describe('barre de prompt compacte', () => {
     expect(bloc).toMatch(/flex:\s*1 1 calc\(100% - 40px\)/)
   })
 
-  it('∞ et le trombone passent après la question à côté et le micro', () => {
-    const bloc =
-      extras.match(/\.composer-input-row > \.composer-auto,[^{]*\{[^}]*\}/)?.[0] ?? ''
-    expect(bloc).toContain('.attachment-button')
+  it('le trombone ouvre la rangée, ∞ passe après la question à côté', () => {
+    const bloc = extras.match(/\.composer-input-row > \.composer-auto \{[^}]*\}/)?.[0] ?? ''
     expect(bloc).toMatch(/order:\s*1/)
-    expect(bloc).not.toContain('composer-question-a-cote')
-    expect(bloc).not.toContain('composer-dictee')
+    // Le trombone garde l'ordre 0 des outils : premier dans le DOM (chat-view-saisie.tsx), il passe
+    // devant la question à côté sans règle à lui.
+    expect(extras).not.toMatch(/attachment-button[^{]*\{[^}]*order:/)
+    const saisie = lire('chat-view-saisie.tsx')
+    const trombone = saisie.indexOf('className="btn attachment-button"')
+    expect(trombone).toBeGreaterThan(0)
+    expect(trombone).toBeLessThan(saisie.indexOf('data-testid="composer-auto-toggle"'))
+    expect(trombone).toBeLessThan(saisie.indexOf('<BoutonQuestionACote'))
+  })
+
+  it('la jauge du micro se pose au bout de la rangée, avec la ligne modèle et Stop', () => {
+    const bloc = extras.match(/\.composer-input-row > \.composer-meta,[^{]*\{[^}]*\}/)?.[0] ?? ''
+    expect(bloc).toContain('.composer-dictee-niveau')
+    expect(bloc).toMatch(/order:\s*3/)
   })
 
   it.each(['theme-nebuleuse-verre.css', 'theme-holographique-clair.css'])(
@@ -88,14 +100,13 @@ describe('barre de prompt compacte', () => {
       const css = lire('..', 'assets', theme)
       // Les deux listes « icônes nues » (repos, puis survol) nomment chaque bouton : un bouton oublié
       // garde son rond blanc, c'est le défaut constaté.
-      const listes = css.match(/> :is\(\s*\.composer-auto:not\(\.actif\),[^)]*\)[^)]*\)[^)]*\)[^)]*\)/g)
+      // Liste close après `.composer-question-a-cote:not(.actif)` : le micro en est sorti.
+      const listes = css.match(/> :is\(\s*\.composer-auto:not\(\.actif\),[^)]*\)\s*\)/g)
       expect(listes?.length).toBe(2)
       for (const liste of listes ?? [])
         expect(liste).toContain('.composer-question-a-cote:not(.actif)')
       // Le survol nacré lit ses couleurs sur ces variables, posées bouton par bouton.
-      expect(css).toMatch(
-        /:is\(\.composer-auto, \.attachment-button, \.composer-question-a-cote, \.composer-dictee\)/
-      )
+      expect(css).toMatch(/:is\(\.composer-auto, \.attachment-button, \.composer-question-a-cote\)/)
     }
   )
 

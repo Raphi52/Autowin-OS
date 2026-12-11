@@ -33,7 +33,7 @@ export const TEXTES_FR = {
   'capacites.skills.description': 'Les procédures que les agents peuvent suivre dans chaque run.',
   'capacites.skills.vide': 'Aucune skill trouvée.',
   'capacites.hooks.description':
-    'Les scripts lancés tout seuls à certains moments d’un run, côté Claude ou Codex.',
+    'Les scripts lancés tout seuls à certains moments d’un run, côté Claude, Codex ou Gemini.',
   'capacites.hooks.vide': 'Aucun hook configuré.',
   'capacites.gates.description': 'Les contrôles de fin de run, écrits en code.',
   'capacites.gates.vide': 'Aucun contrôle de fin de run.',
@@ -47,6 +47,7 @@ export const TEXTES_FR = {
   // — CapabilitiesView : sources des relations (nommées quand l'une manque)
   'capacites.relations.hooksClaude': 'Hooks Claude',
   'capacites.relations.hooksCodex': 'Hooks Codex',
+  'capacites.relations.hooksAgy': 'Hooks Gemini',
   'capacites.relations.hooksAutowin': 'Hooks Autowin',
   'capacites.relations.toolsAutowin': 'Tools Autowin',
 
@@ -206,8 +207,8 @@ export const TEXTES_FR = {
   'routeur.petites.parDefaut': 'Par défaut',
   'routeur.petites.application':
     'S’applique au prochain choix de workflow, aux deux lectures, au rangement du premier message et à l’arbitrage d’une dérive.',
-  'routeur.petites.nonRegle': 'Non réglé : Haiku par défaut, en effort low.',
-  'routeur.petites.revenir': 'Revenir au défaut (Haiku)',
+  'routeur.petites.nonRegle': 'Non réglé : Opus par défaut, en effort low.',
+  'routeur.petites.revenir': 'Revenir au défaut (Opus)',
   'routeur.petites.routage.libelle': 'Les questions du chat passent par ce modèle',
   'routeur.petites.routage.aide':
     'Une question sans action (« que vaut… », « où est… ») part sur ce modèle, moins cher. Toute demande d’action reste sur le modèle du chat. Décochée, tout le chat reste sur son modèle. Le modèle léger garde tous les outils du chat.',
@@ -223,7 +224,7 @@ export const TEXTES_FR = {
   'routeur.petites.couvre.texteHorsChamp':
     'Les **réponses du chat** et l’écriture d’un **nouveau workflow** (Orchestrateur), le travail lui-même (**Sous-agents**).',
   'routeur.petites.couvre.texteNonRegle':
-    '**Haiku** en effort low quand le chat est sur Claude ; sinon le **modèle du chat**, en effort low.',
+    '**Opus** en effort low quand le chat est sur Claude ; sinon le **modèle du chat**, en effort low.',
 
   // — RouterView : carte d'un provider et comptes Claude
   'routeur.dernierTest': 'Dernier test : {statut}',
@@ -346,7 +347,7 @@ export const TEXTES_EN: Record<CleSettings, string> = {
   'capacites.skills.description': 'The procedures the agents can follow in each run.',
   'capacites.skills.vide': 'No skill found.',
   'capacites.hooks.description':
-    'The scripts started automatically at certain moments of a run, on the Claude or Codex side.',
+    'The scripts started automatically at certain moments of a run, on the Claude, Codex or Gemini side.',
   'capacites.hooks.vide': 'No hook configured.',
   'capacites.gates.description': 'End-of-run checks, written in code.',
   'capacites.gates.vide': 'No end-of-run check.',
@@ -358,6 +359,7 @@ export const TEXTES_EN: Record<CleSettings, string> = {
 
   'capacites.relations.hooksClaude': 'Claude hooks',
   'capacites.relations.hooksCodex': 'Codex hooks',
+  'capacites.relations.hooksAgy': 'Gemini hooks',
   'capacites.relations.hooksAutowin': 'Autowin hooks',
   'capacites.relations.toolsAutowin': 'Autowin tools',
 
@@ -503,8 +505,8 @@ export const TEXTES_EN: Record<CleSettings, string> = {
   'routeur.petites.parDefaut': 'Default',
   'routeur.petites.application':
     'Applies to the next workflow choice, to the two readings, to the filing of the first message and to drift arbitration.',
-  'routeur.petites.nonRegle': 'Not set: Haiku by default, at low effort.',
-  'routeur.petites.revenir': 'Back to the default (Haiku)',
+  'routeur.petites.nonRegle': 'Not set: Opus by default, at low effort.',
+  'routeur.petites.revenir': 'Back to the default (Opus)',
   'routeur.petites.routage.libelle': 'Chat questions go to this model',
   'routeur.petites.routage.aide':
     'A question with no action (“what is…”, “where is…”) goes to this model, which costs less. Any action request stays on the chat model. Unticked, the whole chat stays on its model. The light model keeps all the chat’s tools.',
@@ -520,7 +522,7 @@ export const TEXTES_EN: Record<CleSettings, string> = {
   'routeur.petites.couvre.texteHorsChamp':
     'The **chat answers** and writing a **new workflow** (Orchestrator), the work itself (**Sub-agents**).',
   'routeur.petites.couvre.texteNonRegle':
-    '**Haiku** at low effort when the chat runs on Claude; otherwise the **chat model**, at low effort.',
+    '**Opus** at low effort when the chat runs on Claude; otherwise the **chat model**, at low effort.',
 
   'routeur.dernierTest': 'Last test: {statut}',
   'routeur.test': 'Testing…',

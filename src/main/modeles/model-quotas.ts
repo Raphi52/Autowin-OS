@@ -6,9 +6,11 @@
  * balayage coutait 5046 entrees de `readdirSync` recursif, 3741 `statSync`, puis jusqu'a 800
  * lectures de queue — 56 Mo lus SANS rendre la main. Un `*Sync` reintroduit ici regele l'UI.
  */
+import { execFile } from 'node:child_process'
 import { open, readFile, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { resolveAgyBin } from '../providers/agy'
 import { claudeAccountEnv } from '../providers/claude-accounts'
 import type { ImportedModel } from './models'
 import { SERVICES_HTTP, serviceHttpActif } from '../providers/services-http'
@@ -41,6 +43,8 @@ let cached:
       codex: ProviderQuota
       /** Gardé à part : le relevé Claude reste celui du dernier sondage (60 s), pendant que les services directs se mettent à jour à chaque réponse. */
       claude: ProviderQuota
+      /** Gardé à part : le relevé Gemini (agy) reste celui du dernier sondage (60 s). */
+      agy?: ProviderQuota
     }
   | undefined
 let collectionSequence = 0
@@ -939,6 +943,21 @@ async function codexQuota(home: string, now: number): Promise<ProviderQuota> {
  * le cache de 60 s est indexe sur le temps, pas sur le compte, donc sans cela l'utilisateur voyait
  * encore le quota du compte precedent apres avoir change.
  */
+/**
+ * Le dernier relevé rendu à la barre de quota du compte par défaut : ce que l'utilisateur voit sous
+ * sa saisie. Le partage des fils en tire le quota qu'il dépose sur le partage du Board, sans lancer
+ * de mesure de plus.
+ */
+let releveAffiche: ModelQuotaSnapshot | undefined
+
+export function noterReleveAffiche(releve: ModelQuotaSnapshot): void {
+  releveAffiche = releve
+}
+
+export function dernierReleveAffiche(): ModelQuotaSnapshot | undefined {
+  return releveAffiche
+}
+
 export function invalidateModelQuotaCache(): void {
   cached = undefined
 }
@@ -957,6 +976,25 @@ const sondesParCompteEnVol = new Map<string, Promise<ModelQuotaWindow[] | undefi
 
 const cleDeCompte = (configDir: string | undefined): string => configDir ?? '<defaut>'
 
+/**
+ * TÉMOIN DE MESURE D'UN COMPTE : le main y branche la levée du mur de quota du registre
+ * (`ProviderRegistry.leverMurSiQuotaMesure`). Sans lui, un quota remis à zéro avant l'heure annoncée
+ * remplissait la jauge pendant que les tours restaient refusés sans appel. Injecté, même patron que
+ * `configureClaudeSessionRenewal` : par défaut il ne fait rien, ce module ne connaît pas le registre.
+ */
+export type TemoinQuotaMesure = (
+  configDir: string | undefined,
+  fenetres: readonly ModelQuotaWindow[],
+  /** Départ de la sonde : une mesure partie avant un refus décrit l'état d'avant lui. */
+  mesureLe: number
+) => void
+
+let temoinQuotaMesure: TemoinQuotaMesure = () => undefined
+
+export function configureTemoinQuotaMesure(temoin: TemoinQuotaMesure): void {
+  temoinQuotaMesure = temoin
+}
+
 /** La sonde de la barre de quota (compte actif) alimente la meme memoire : pas de double sonde. */
 function memoriserQuotaDuCompte(
   configDir: string | undefined,
@@ -964,6 +1002,16 @@ function memoriserQuotaDuCompte(
   now: number
 ): void {
   quotasParCompte.set(cleDeCompte(configDir), { expiresAt: now + CACHE_MS, fenetres })
+  if (!fenetres) return
+  // Un témoin en panne ne doit jamais casser la jauge : il est DIT dans les journaux, pas avalé.
+  try {
+    temoinQuotaMesure(configDir, fenetres, now)
+  } catch (error) {
+    console.warn(
+      '[quotas] mesure du compte non transmise au mur de quota —',
+      error instanceof Error ? error.message : String(error)
+    )
+  }
 }
 
 /**
@@ -1005,8 +1053,18 @@ export async function quotaClaudeDuCompte(
   return sonde
 }
 
+export type TemoinQuotaAgy = (fenetres: readonly ModelQuotaWindow[], mesureLe: number) => void
+
+let temoinQuotaAgy: TemoinQuotaAgy = () => undefined
+
+export function configureTemoinQuotaAgyMesure(temoin: TemoinQuotaAgy): void {
+  temoinQuotaAgy = temoin
+}
+
 /** Vide la memoire des quotas par compte — reserve aux tests. */
 export function resetQuotasParCompteForTests(): void {
+  temoinQuotaMesure = () => undefined
+  temoinQuotaAgy = () => undefined
   quotasParCompte.clear()
   sondesParCompteEnVol.clear()
   modelesDuCompte.clear()
@@ -1020,10 +1078,137 @@ export function resetQuotasParCompteForTests(): void {
  * l'application. Ce relevé remplace la seule partie Claude par les chiffres du compte choisi. Sans
  * mesure, la barre le dit : les replis du compte actif parleraient d'un AUTRE abonnement.
  */
+/**
+ * Extrait les fenêtres Gemini (5 h et 7 j) de `agy usage --json`.
+ * Ignore les groupes non-Gemini et les dates d'époque nulle (`1970-01-01`).
+ */
+export function parseAgyUsageJson(raw: string): ModelQuotaWindow[] {
+  let payload: {
+    status?: unknown
+    command?: {
+      data?: {
+        groups?: Array<{
+          name?: unknown
+          buckets?: Array<{
+            id?: unknown
+            window?: unknown
+            remaining_fraction?: unknown
+            reset_time?: unknown
+          }>
+        }>
+      }
+    }
+  }
+  try {
+    payload = JSON.parse(raw) as typeof payload
+  } catch {
+    return []
+  }
+  const groups = payload?.command?.data?.groups
+  if (!Array.isArray(groups)) return []
+  const geminiGroup = groups.find((g) => typeof g?.name === 'string' && /gemini/i.test(g.name))
+  const buckets = geminiGroup?.buckets
+  if (!Array.isArray(buckets)) return []
+
+  const fenetres: ModelQuotaWindow[] = []
+  for (const bucket of buckets) {
+    if (
+      typeof bucket?.remaining_fraction !== 'number' ||
+      !Number.isFinite(bucket.remaining_fraction)
+    ) {
+      continue
+    }
+    const remainingPercent = Math.min(100, Math.max(0, bucket.remaining_fraction * 100))
+    const usedPercent = 100 - remainingPercent
+    const is5h = bucket.window === '5h' || bucket.id === 'gemini-5h'
+    const isWeekly = bucket.window === 'weekly' || bucket.id === 'gemini-weekly'
+    const id = is5h
+      ? 'five-hour'
+      : isWeekly
+        ? 'seven-day'
+        : String(bucket.id ?? bucket.window ?? 'quota')
+    const label = is5h ? '5 h' : isWeekly ? '7 j' : String(bucket.window ?? id)
+    const resetDate =
+      typeof bucket.reset_time === 'string' ? new Date(bucket.reset_time) : undefined
+    const resetsAt =
+      resetDate && Number.isFinite(resetDate.valueOf()) && resetDate.valueOf() > 0
+        ? resetDate.toISOString()
+        : undefined
+    fenetres.push({
+      id,
+      label,
+      usedPercent,
+      remainingPercent,
+      ...(resetsAt ? { resetsAt } : {})
+    })
+  }
+  return fenetres.sort((a, b) => {
+    const ordre = (id: string): number => (id === 'five-hour' ? 0 : id === 'seven-day' ? 1 : 2)
+    return ordre(a.id) - ordre(b.id)
+  })
+}
+
+function runAgyUsage(bin: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(bin, ['usage', '--json'], { timeout: 10_000, windowsHide: true }, (erreur, stdout) =>
+      erreur ? reject(erreur) : resolve(String(stdout))
+    )
+  })
+}
+
+async function agyQuota(
+  now: number,
+  options: {
+    agyUsageFn?: () => Promise<string>
+  } = {}
+): Promise<ProviderQuota | undefined> {
+  const lire =
+    options.agyUsageFn ??
+    (() => {
+      const bin = resolveAgyBin()
+      return bin ? runAgyUsage(bin) : Promise.resolve('')
+    })
+  try {
+    const raw = await lire()
+    if (!raw) return undefined
+    const windows = parseAgyUsageJson(raw)
+    if (windows.length === 0) {
+      return {
+        status: 'unavailable',
+        source: 'Quota Gemini (agy)',
+        windows: [],
+        error: 'Quota Gemini non exposé par agy'
+      }
+    }
+    try {
+      temoinQuotaAgy(windows, now)
+    } catch (error) {
+      console.warn(
+        '[quotas] mesure agy non transmise au mur de quota —',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+    return {
+      status: 'available',
+      source: 'Quota Gemini (agy)',
+      observedAt: new Date(now).toISOString(),
+      windows
+    }
+  } catch {
+    return {
+      status: 'unavailable',
+      source: 'Quota Gemini (agy)',
+      windows: [],
+      error: 'Sonde quota agy indisponible'
+    }
+  }
+}
+
 async function releveDuCompteChoisi(
   models: readonly ImportedModel[],
   configDir: string | undefined,
   codex: ProviderQuota,
+  agy: ProviderQuota | undefined,
   options: {
     fetchFn?: typeof fetch
     home?: string
@@ -1051,7 +1236,7 @@ async function releveDuCompteChoisi(
       }
   return buildModelQuotaSnapshot(
     models,
-    { ...Object.fromEntries(quotasServicesHttp), claude, codex },
+    { ...Object.fromEntries(quotasServicesHttp), claude, codex, ...(agy ? { agy } : {}) },
     observedAt
   )
 }
@@ -1064,6 +1249,8 @@ export async function getModelQuotaSnapshot(
     now?: number
     force?: boolean
     renouvelerSession?: RenouvellementSessionClaude
+    /** Sonde `agy usage --json` injectable pour les tests. */
+    agyUsageFn?: () => Promise<string>
     /** Le compte choisi pour le fil ouvert, quand ce n'est pas le compte actif. */
     compteClaude?: { configDir: string | undefined }
   } = {}
@@ -1073,7 +1260,12 @@ export async function getModelQuotaSnapshot(
     if (quotasServicesHttp.size === 0) return cached.value
     return buildModelQuotaSnapshot(
       models,
-      { ...Object.fromEntries(quotasServicesHttp), claude: cached.claude, codex: cached.codex },
+      {
+        ...Object.fromEntries(quotasServicesHttp),
+        claude: cached.claude,
+        codex: cached.codex,
+        ...(cached.agy ? { agy: cached.agy } : {})
+      },
       cached.value.observedAt
     )
   }
@@ -1083,11 +1275,15 @@ export async function getModelQuotaSnapshot(
       cached && cached.expiresAt > now
         ? cached.codex
         : await codexQuota(options.home ?? homedir(), now)
-    return releveDuCompteChoisi(models, compteClaude.configDir, codex, { ...reste, now })
+    return releveDuCompteChoisi(models, compteClaude.configDir, codex, cached?.agy, {
+      ...reste,
+      now
+    })
   }
   const currentCollectionSequence = ++collectionSequence
   const home = options.home ?? homedir()
-  const [claude, codex] = await Promise.all([
+  const aDesModelesAgy = models.some((m) => m.provider === 'agy')
+  const [claude, codex, agy] = await Promise.all([
     claudeQuota(
       options.fetchFn ?? fetch,
       home,
@@ -1095,11 +1291,12 @@ export async function getModelQuotaSnapshot(
       options.renouvelerSession ?? renouvellementSession
     ),
     codexQuota(home, now),
+    aDesModelesAgy ? agyQuota(now, { agyUsageFn: options.agyUsageFn }) : Promise.resolve(undefined),
     sonderQuotasServicesHttp(options.fetchFn ?? fetch, now)
   ])
   const value = buildModelQuotaSnapshot(
     models,
-    { ...Object.fromEntries(quotasServicesHttp), claude, codex },
+    { ...Object.fromEntries(quotasServicesHttp), claude, codex, ...(agy ? { agy } : {}) },
     new Date(now).toISOString()
   )
   if (!cached || currentCollectionSequence >= cached.collectionSequence) {
@@ -1108,7 +1305,8 @@ export async function getModelQuotaSnapshot(
       collectionSequence: currentCollectionSequence,
       value,
       codex,
-      claude
+      claude,
+      ...(agy ? { agy } : {})
     }
   }
   return value

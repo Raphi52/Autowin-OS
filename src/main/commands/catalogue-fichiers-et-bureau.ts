@@ -2,7 +2,25 @@
 // Entrées sorties telles quelles de commands/catalogue.ts, dans le même ordre :
 // catalogue.ts les remet bout à bout dans CATALOG. Seuls des TYPES viennent de '../commands'.
 import type { CommandSpec } from './commands'
+import type { SchemaArgument } from '../skills/skill-node-mcp'
 import { PHRASE_PAS_A_PAS_NAVIGATEUR, LISTE_DE_TEXTES } from './catalogue-champs'
+import { DESCRIPTION_COMPOSER_REPONSE } from './composer-reponse-command'
+
+/**
+ * Types d'un geste du bureau caché : ceux d'un geste seul de `bureau_cache_agir`, et ceux de chaque
+ * entrée de sa liste `gestes` — une seule déclaration pour que les deux formes ne divergent pas.
+ */
+const CHAMPS_D_UN_GESTE: Readonly<Record<string, SchemaArgument>> = {
+  element: { type: 'string', maxLength: 200 },
+  valeur: { type: 'string', maxLength: 5000 },
+  x: { type: 'integer', minimum: 0, maximum: 32767 },
+  y: { type: 'integer', minimum: 0, maximum: 32767 },
+  texte: { type: 'string', maxLength: 1000 },
+  entree: { type: 'boolean' },
+  touche: { type: 'string' },
+  molette: { type: 'integer', minimum: -20, maximum: 20 },
+  sansClic: { type: 'boolean' }
+}
 
 export const CATALOGUE_FICHIERS_ET_BUREAU: CommandSpec[] = [
   {
@@ -36,6 +54,22 @@ export const CATALOGUE_FICHIERS_ET_BUREAU: CommandSpec[] = [
     args: {
       path: 'chemin de la vidéo, relatif au dossier de travail (ou absolu dans ce dossier)'
     },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false
+    }
+  },
+  {
+    /**
+     * L'APPARENCE D'UNE RÉPONSE PAR MODÈLES : le modèle donne le contenu, la page vient des
+     * gabarits (et d'un bloc libre pour le reste). Voir `composer-reponse-command.ts`.
+     */
+    name: 'composer_reponse',
+    description: DESCRIPTION_COMPOSER_REPONSE,
+    args: { blocs: 'la liste ordonnée des blocs { modele, …champs }' },
+    argsTypes: { blocs: { type: 'array', items: { type: 'object' } } },
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
@@ -287,9 +321,26 @@ export const CATALOGUE_FICHIERS_ET_BUREAU: CommandSpec[] = [
   {
     name: 'bureau_cache_observer',
     description:
-      'Capturer TON bureau Windows caché : l’image est jointe à ta prochaine lecture (PNG, pixels réels — ce sont les coordonnées de bureau_cache_agir). Le résultat porte aussi `arbre` : les éléments de la fenêtre (type, nom, repère @lecture:eN, id, état, valeur, « remplissable », position = centre en pixels de cette image), lus par l’accessibilité de Windows ; vise-les par `element` dans bureau_cache_agir, de préférence par leur repère. Arbre vide (page web, rendu GPU) : vise x/y sur l’image. Une page web ou un rendu GPU peut sortir uni (`statut: uni`) : lis alors le titre de la fenêtre ou pilote le navigateur par son port de débogage. Seulement les bureaux de cette conversation',
+      'Capturer TON bureau Windows caché : l’image est jointe à ta prochaine lecture (PNG, pixels réels — ce sont les coordonnées de bureau_cache_agir). Le résultat porte aussi `arbre` : les éléments de la fenêtre (type, nom, repère @lecture:eN, id, état, valeur, « remplissable », position = centre en pixels de cette image), lus par l’accessibilité de Windows ; vise-les par `element` dans bureau_cache_agir, de préférence par leur repère. Arbre vide (page web, rendu GPU) : vise x/y sur l’image. Écran chargé : l’arbre est coupé, et il cite alors les ZONES où lire le reste ; `racine` relit une zone seule (ses éléments, avec leurs repères). Écran qui CHARGE : `attendreElement`, `attendreTexte` ou `attendreFenetre` capture dès que la cible est là, au lieu d’observer en boucle. Une page web ou un rendu GPU peut sortir uni (`statut: uni`) : lis alors le titre de la fenêtre ou pilote le navigateur par son port de débogage. Seulement les bureaux de cette conversation',
     args: {
+      racine:
+        'facultatif — ne lire QU’UNE zone de l’arbre : repère @lecture:eN (le plus sûr), id, nom ou libellé d’un élément (200 caractères au plus) ; l’arbre rendu ne porte que ses descendants. L’image reste entière',
+      attendreElement:
+        'facultatif — attendre qu’un élément apparaisse avant la capture : id, nom ou libellé, résolu comme `element` de bureau_cache_agir (pas un repère : il vise un élément déjà lu). L’élément vu porte son repère dans `arbre`',
+      attendreTexte:
+        'facultatif — attendre qu’un élément CONTIENNE ce texte (nom, libellé ou valeur, sans la casse) avant la capture',
+      attendreFenetre:
+        'facultatif — attendre une fenêtre dont le titre contient ce texte (sans la casse) avant la capture',
+      delaiMs:
+        'facultatif — avec une attente : délai maximal en millisecondes, entier de 0 à 30000 (défaut 10000). Écoulé = capture et arbre de cet instant, `attente.trouve: false`',
       id: 'facultatif — identifiant du bureau. Absent = `chat-<id du fil>`'
+    },
+    argsTypes: {
+      racine: { type: 'string', maxLength: 200 },
+      attendreElement: { type: 'string', maxLength: 200 },
+      attendreTexte: { type: 'string', maxLength: 200 },
+      attendreFenetre: { type: 'string', maxLength: 200 },
+      delaiMs: { type: 'integer', minimum: 0, maximum: 30000 }
     },
     annotations: {
       readOnlyHint: true,
@@ -301,10 +352,12 @@ export const CATALOGUE_FICHIERS_ET_BUREAU: CommandSpec[] = [
   {
     name: 'bureau_cache_agir',
     description:
-      'Cliquer, taper, appuyer une touche ou faire défiler dans TON bureau Windows caché (jamais la vraie souris ni le vrai clavier de l’utilisateur). Soit `element` : appuyer sur un élément de l’`arbre` de bureau_cache_observer (WPF : par l’accessibilité, où un clic posté échoue ; autre : clic à son centre, défilé à l’écran si besoin), plus sûr qu’un point. Vise-le par son REPÈRE @lecture:eN : refusé (`code: PERIME`) s’il a disparu ou changé depuis la lecture, sans appuyer sur un autre ; relis alors l’arbre. Avec `valeur`, tu REMPLIS ce champ (toute technologie, jamais un mot de passe). `element` = un seul appui ou un remplissage, sans frappe ni touche ; deux appuis rebasculent une case. Soit un clic au point (x, y), sauf `sansClic`, puis la frappe éventuelle. `action.apres` dit ce qui a changé : rien = re-observe. Un refus porte un `code` (PERIME, AMBIGU, INTROUVABLE, INACTIF, HORS_ECRAN, REFUSE…) et dit quoi faire. Seulement les bureaux de cette conversation',
+      'Cliquer, taper, appuyer une touche ou faire défiler dans TON bureau Windows caché (jamais la vraie souris ni le vrai clavier). Soit `element` : un élément de l’`arbre` de bureau_cache_observer (WPF : par l’accessibilité ; sinon clic à son centre, défilé si besoin). Vise son REPÈRE @lecture:eN : refusé (`code: PERIME`) s’il a changé depuis la lecture ; relis alors l’arbre. Avec `valeur`, tu REMPLIS ce champ (jamais un mot de passe). `element` = un seul appui ou remplissage, sans frappe ; deux appuis rebasculent une case. Soit un clic en (x, y), sauf `sansClic`, puis la frappe. `arrive` : oui, non (refusé avant envoi) ou incertain (a pu porter) ; `refaisable` : le refaire ne double rien. `action.apres` : ce qui a changé ; rien = re-observe, sans refaire un geste non refaisable. Un refus porte un `code` (PERIME, AMBIGU, INTROUVABLE, INACTIF…) et dit quoi faire. `gestes` : plusieurs gestes dans l’ordre, arrêt au premier refus. Seulement les bureaux de cette conversation',
     args: {
+      gestes:
+        'facultatif — à la place d’un geste seul : liste de 1 à 10 gestes, chacun un objet avec les champs d’un geste seul (element, valeur, x, y, texte, entree, touche, molette, sansClic), ex. [{"element":"@k3f9a2:e5","valeur":"Dupont"},{"element":"@k3f9a2:e8"}]. Tous vérifiés avant le premier : un geste mal formé = rien n’est joué',
       element:
-        'facultatif — repère @lecture:eN (le plus sûr), id, nom ou libellé d’un élément de l’arbre (200 caractères au plus), à la place de x/y. Plusieurs éléments ou aucun : le refus liste les candidats ou les plus proches',
+        'facultatif — repère @lecture:eN (le plus sûr), id, nom ou libellé d’un élément de l’arbre (200 caractères au plus), à la place de x/y. Plusieurs éléments ou aucun : le refus liste les candidats, les plus proches, ou à défaut ceux à viser à l’écran',
       valeur:
         'facultatif — avec `element` : texte à mettre dans ce champ, qui REMPLACE son contenu (5000 caractères au plus ; vide = vider le champ)',
       x: 'facultatif — entier, pixels de la capture de bureau_cache_observer (0 à 32767), avec y ; sans `element`',
@@ -314,18 +367,13 @@ export const CATALOGUE_FICHIERS_ET_BUREAU: CommandSpec[] = [
       touche:
         'facultatif — une touche nommée : Tab, Echap, Retour, Entree, Suppr, Haut, Bas, Gauche, Droite, Debut, Fin, PageHaut, PageBas, CtrlA, CtrlC, CtrlV, CtrlX, CtrlZ',
       molette: 'facultatif — crans de molette, entier de -20 à 20 (positif = vers le haut)',
-      sansClic: 'facultatif — booléen, taper sans recliquer (garde le curseur posé)',
+      sansClic:
+        'facultatif — booléen, taper sans recliquer (garde le curseur posé) ; sans x/y, la frappe part vers le focus clavier',
       id: 'facultatif — identifiant du bureau. Absent = `chat-<id du fil>`'
     },
     argsTypes: {
-      element: { type: 'string', maxLength: 200 },
-      valeur: { type: 'string', maxLength: 5000 },
-      x: { type: 'integer', minimum: 0, maximum: 32767 },
-      y: { type: 'integer', minimum: 0, maximum: 32767 },
-      texte: { type: 'string', maxLength: 1000 },
-      entree: { type: 'boolean' },
-      molette: { type: 'integer', minimum: -20, maximum: 20 },
-      sansClic: { type: 'boolean' }
+      ...CHAMPS_D_UN_GESTE,
+      gestes: { type: 'array', items: { type: 'object', properties: CHAMPS_D_UN_GESTE } }
     },
     annotations: {
       readOnlyHint: false,
@@ -337,8 +385,8 @@ export const CATALOGUE_FICHIERS_ET_BUREAU: CommandSpec[] = [
   /**
    * NAVIGATEUR INTÉGRÉ DU CHAT (lot 4/5, 2026-10-29) : le panneau navigateur à côté du
    * fil, que l'utilisateur voit pendant que l'agent lit, capture et agit. Même contrat que
-   * `bureau_cache_*` : le fil est celui de l'APPEL, jamais un argument ; les deux garde-fous (pas de
-   * saisie dans un mot de passe, accord par site hors poste local) vivent dans le moteur
+   * `bureau_cache_*` : le fil est celui de l'APPEL, jamais un argument ; les garde-fous (pas de saisie
+   * dans un mot de passe, page qui change de site avant l'envoi) vivent dans le moteur
    * (`navigateur-integre.ts`), l'outil ne fait que rendre leur refus lisible. Aucun ne porte
    * `horsCanalNatif` : ils passent en outils directs (`chat-mcp.ts`).
    */
@@ -388,7 +436,7 @@ export const CATALOGUE_FICHIERS_ET_BUREAU: CommandSpec[] = [
   {
     name: 'navigateur_agir',
     description:
-      'Agir dans la page de l’onglet actif du navigateur intégré, sous les yeux de l’utilisateur (cible surlignée) : `clic`, `saisir`, `touche` ou `defiler`. Cible : `ref` (numéro de navigateur_lire, à préférer), `selecteur` CSS, ou `x` et `y` ; sans cible, saisir et touche vont au champ actif. Garde-fous du code : jamais de saisie dans un mot de passe ou un code (l’utilisateur se connecte lui-même) ; hors poste local, la première action d’écriture sur un site attend SON accord (120 s sans réponse = refus). Relis ou capture ensuite pour vérifier' +
+      'Agir dans la page de l’onglet actif du navigateur intégré, sous les yeux de l’utilisateur (cible surlignée) : `clic`, `saisir`, `touche` ou `defiler`. Cible : `ref` (numéro de navigateur_lire, à préférer), `selecteur` CSS, ou `x` et `y` ; sans cible, saisir et touche vont au champ actif. Garde-fous du code : jamais de `texte` dans un mot de passe ou un code (l’utilisateur se connecte lui-même), sauf `depuisCoffre` : le NOM d’un mot de passe du coffre lié à un site, que l’app tape dans un champ de mot de passe SEULEMENT si la page est exactement sur ce site, sans que tu voies la valeur. Relis ou capture ensuite pour vérifier' +
       PHRASE_PAS_A_PAS_NAVIGATEUR,
     args: {
       action: 'clic|saisir|touche|defiler',
@@ -397,6 +445,8 @@ export const CATALOGUE_FICHIERS_ET_BUREAU: CommandSpec[] = [
       x: 'facultatif — avec y, pixels CSS depuis le bord gauche de la zone visible de la page',
       y: 'facultatif — avec x, pixels CSS depuis le haut de la zone visible de la page',
       texte: 'pour saisir — le texte à taper (10 000 caractères au plus)',
+      depuisCoffre:
+        'pour saisir, à la place de `texte` — NOM d’un mot de passe du coffre lié au site de la page (ex. `PORTAIL_PASSWORD`), jamais sa valeur',
       touche: 'pour touche — « Enter », « Tab », « Escape », « ArrowDown », « Control+A »…',
       crans:
         'pour defiler — crans de molette, entier de -20 à 20 (positif = vers le bas ; défaut 3)'
@@ -407,9 +457,10 @@ export const CATALOGUE_FICHIERS_ET_BUREAU: CommandSpec[] = [
       x: { type: 'number' },
       y: { type: 'number' },
       texte: { type: 'string', maxLength: 10_000 },
+      depuisCoffre: { type: 'string', maxLength: 128 },
       crans: { type: 'integer', minimum: -20, maximum: 20 }
     },
-    argsFacultatifs: ['ref', 'selecteur', 'x', 'y', 'texte', 'touche', 'crans'],
+    argsFacultatifs: ['ref', 'selecteur', 'x', 'y', 'texte', 'depuisCoffre', 'touche', 'crans'],
     annotations: {
       readOnlyHint: false,
       destructiveHint: true,

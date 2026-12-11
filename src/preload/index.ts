@@ -40,6 +40,11 @@ import type {
 import type { ModelQuotaSnapshot } from '../shared/model-quotas'
 import type { ClaudeResetClaimResult, ClaudeResetsStatus } from '../shared/claude-resets'
 import type { RapportRetention } from '../shared/rapport-retention'
+import type {
+  ResultatDEnvoiDeFil,
+  ResultatExportDeFil,
+  ResultatImportDeFil
+} from '../shared/export-de-fil'
 import type { FicheDeDemande, FichesDesDemandes } from '../shared/fiche-de-demande'
 import {
   CANAL_AFFICHAGE_SESSION,
@@ -76,6 +81,19 @@ import type {
   PresencesDesCollegues,
   TenueAgent
 } from '../shared/quartier-presence'
+import type {
+  ChangementDeReglage,
+  CibleDeLaDemande,
+  FilPartage,
+  FilsDesCollegues,
+  ResultatCopieDUnFil,
+  ResultatDeReglage
+} from '../shared/fils-partages'
+import type {
+  EnvoiSuivi,
+  EtatDesDemandesRecues,
+  ResultatDeDemande
+} from '../main/board/demandes-entre-postes'
 import type { EtatWhisper } from '../main/media/whisper-local'
 import type { EtatDiarisation } from '../main/media/diarisation'
 import type { EtatPiper } from '../main/media/piper-local'
@@ -173,8 +191,6 @@ const navigateur: ApiNavigateur = {
   basculerMode: (mode) => ipcRenderer.invoke(CANAUX_NAVIGATEUR.basculerMode, mode),
   prendreElementsChoisis: (conversationId) =>
     ipcRenderer.invoke(CANAUX_NAVIGATEUR.prendreElementsChoisis, conversationId),
-  repondreAccord: (origine, reponse) =>
-    ipcRenderer.invoke(CANAUX_NAVIGATEUR.repondreAccord, origine, reponse),
   reglages: {
     lire: () => ipcRenderer.invoke(CANAUX_NAVIGATEUR.reglagesLire),
     ecrire: (reglages) => ipcRenderer.invoke(CANAUX_NAVIGATEUR.reglagesEcrire, reglages)
@@ -692,6 +708,8 @@ const api = {
     ipcRenderer.invoke('os:profiles:save', profile),
   applyProfile: (id: string): Promise<{ topology: AgentTopology }> =>
     ipcRenderer.invoke('os:profiles:apply', id),
+  deleteProfile: (id: string): Promise<AutowinProfile[]> =>
+    ipcRenderer.invoke('os:profiles:delete', id),
   providerLogin: (provider: string): Promise<{ ok: true }> =>
     ipcRenderer.invoke('os:providerLogin', provider),
   /** Compte Claude propre a une conversation (`null` = compte de l'application). */
@@ -791,6 +809,7 @@ const api = {
   ): Promise<{ dataUrl: string }> => ipcRenderer.invoke('os:activity:image', session, path),
   claudeHooks: (): Promise<ClaudeHookItem[]> => ipcRenderer.invoke('claude:hooks:list'),
   codexHooks: (): Promise<ClaudeHookItem[]> => ipcRenderer.invoke('codex:hooks:list'),
+  agyHooks: (): Promise<ClaudeHookItem[]> => ipcRenderer.invoke('agy:hooks:list'),
   setCapabilityTool: (
     name: string,
     enabled: boolean
@@ -914,6 +933,58 @@ const api = {
   /** Les tanukis des AUTRES postes, relus sur le partage et validés (lot 2). */
   presenceDesCollegues: (): Promise<PresencesDesCollegues> =>
     ipcRenderer.invoke('os:quartier-presence:collegues'),
+  /** Les fils des AUTRES postes (index seul), relus sur le partage du Board, et l'état des miens. */
+  filsDesCollegues: (): Promise<FilsDesCollegues> => ipcRenderer.invoke('os:fils-collegues'),
+  /** Un fil entier d'un collègue ; `null` = absent ou illisible. */
+  filDUnCollegue: (compte: string, conversationId: string): Promise<FilPartage | null> =>
+    ipcRenderer.invoke('os:fil-collegue', compte, conversationId),
+  /** « Importer chez moi » : son fil copié dans MA liste, sous le modèle IA d'un fil neuf. */
+  filDUnCollegueImporter: (compte: string, conversationId: string): Promise<ResultatCopieDUnFil> =>
+    ipcRenderer.invoke('os:fil-collegue:importer', compte, conversationId),
+  /** Le modèle ou le compte que je choisis pour SON fil : son Autowin l'applique, sans lui demander. */
+  filDUnCollegueRegler: (
+    compte: string,
+    conversationId: string,
+    changement: ChangementDeReglage
+  ): Promise<ResultatDeReglage> =>
+    ipcRenderer.invoke('os:fil-collegue:regler', compte, conversationId, changement),
+  /** Coupe (`false`) ou rétablit « Partager mes fils ». */
+  partagerMesFils: (actif: boolean): Promise<EtatDuDossierDuBoard> =>
+    ipcRenderer.invoke('os:fils-partage:partager', actif),
+  /** Écrit une demande dans l'Autowin d'un collègue : déposée dans MON sous-dossier du partage. */
+  envoyerDemandeAUnPoste: (
+    a: string,
+    texte: string,
+    cible: CibleDeLaDemande
+  ): Promise<ResultatDeDemande<{ id: string }>> =>
+    ipcRenderer.invoke('os:demandes-postes:envoyer', a, texte, cible),
+  /** Les demandes des collègues en attente de mon accord, et ma liste « autoriser sans demander ». */
+  demandesRecues: (): Promise<EtatDesDemandesRecues> =>
+    ipcRenderer.invoke('os:demandes-postes:recues'),
+  /** Lance le tour de la demande, puis répond « acceptee » à son expéditeur. */
+  accepterDemande: (
+    compte: string,
+    id: string
+  ): Promise<ResultatDeDemande<{ conversationId: string }>> =>
+    ipcRenderer.invoke('os:demandes-postes:accepter', compte, id),
+  /** Répond « refusee » : rien ne part. */
+  refuserDemande: (compte: string, id: string): Promise<ResultatDeDemande> =>
+    ipcRenderer.invoke('os:demandes-postes:refuser', compte, id),
+  /** Mes demandes et ce que leurs destinataires en ont fait (envoyée, acceptée, refusée). */
+  mesEnvois: (): Promise<{ envois: EnvoiSuivi[]; erreur?: string }> =>
+    ipcRenderer.invoke('os:demandes-postes:mes-envois'),
+  /** Ajoute (`true`) ou retire un compte de ma liste locale « autoriser sans demander ». */
+  autoriserSansDemander: (
+    compte: string,
+    actif: boolean
+  ): Promise<ResultatDeDemande<{ autorises: string[] }>> =>
+    ipcRenderer.invoke('os:demandes-postes:autoriser', compte, actif),
+  /** Les demandes en attente ont changé (une est arrivée, partie ou refusée). */
+  onDemandesRecues: (cb: (etat: EtatDesDemandesRecues) => void): (() => void) => {
+    const handler = (_e: unknown, etat: EtatDesDemandesRecues): void => cb(etat)
+    ipcRenderer.on('demandes-postes:recues', handler)
+    return () => ipcRenderer.removeListener('demandes-postes:recues', handler)
+  },
   /** Lier une demande de la carte à un work item, lu à la source avant d'être posé. */
   carteLierWorkItem: (cible: {
     conversationId: string
@@ -980,6 +1051,9 @@ const api = {
   /** Fil privé pour le village commun (D6) : son tanuki part sans titre. */
   conversationsSetPrive: (id: string, on: boolean): Promise<boolean> =>
     ipcRenderer.invoke('os:conversations:setPrive', id, on),
+  /** Réponses en page React pour ce fil (interrupteur de la saisie du chat). */
+  conversationsSetUiGenerative: (id: string, on: boolean): Promise<boolean> =>
+    ipcRenderer.invoke('os:conversations:setUiGenerative', id, on),
   /** `dossier` : la copie séparée où la branche travaille dès sa création. */
   conversationsFork: (
     id: string,
@@ -1129,6 +1203,15 @@ const api = {
    * numéro du lot, pour le seul geste « relancer » (lot 3). « tous » : tous
    * les plans en un appel, sans fil, pour ranger la liste des conversations.
    */
+  /**
+   * Exporter un fil avec son plan de lots entier dans un fichier à passer à un collègue, et
+   * importer celui qu'il a envoyé : le fil s'ouvre ici, plan interrompu, prêt à « Reprendre ».
+   */
+  filsExporter: (conversationId: string): Promise<ResultatExportDeFil> =>
+    ipcRenderer.invoke('os:fils:exporter', conversationId),
+  filsImporter: (): Promise<ResultatImportDeFil> => ipcRenderer.invoke('os:fils:importer'),
+  filsEnvoyerAUnCollegue: (compte: string): Promise<ResultatDEnvoiDeFil> =>
+    ipcRenderer.invoke('os:fils:envoyer-a-un-collegue', compte),
   plansDeLots: (
     geste: GestePlanDeLots | 'tous' | 'lancer-selection',
     conversationId?: string,

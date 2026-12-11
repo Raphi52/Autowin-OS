@@ -35,3 +35,10 @@ export const DEFAULT_ORCHESTRATION_BUDGET: Readonly<OrchestrationBudgetSettings>
   maxChatProviderCalls: 50_000,
   maxTotalTokens: 1_000_000_000
 })
+
+/**
+ * Plafond ferme de passages pour une boucle de réparation avant escalade avec motif explicite.
+ * Borne aussi le mode « jusqu'au vert » quand les refus changent légèrement ou oscillent entre deux
+ * motifs sans jamais atteindre trois refus identiques consécutifs.
+ */
+export const PLAFOND_FERME_REPARATIONS = 50

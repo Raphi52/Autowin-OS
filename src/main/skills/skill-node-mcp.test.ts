@@ -223,6 +223,61 @@ describe('appel d’outil', () => {
   })
 })
 
+/**
+ * Ce que le CLI Claude 2.1.323 envoie VRAIMENT (sonde du 2026-11-13) : d'abord `server/discover` au
+ * protocole du 2026-07-28, puis, faute de réponse moderne, `initialize` en proposant `2025-11-25`.
+ */
+describe('protocole MCP — négociation de version et méthodes inconnues', () => {
+  const initialiser = async (protocolVersion: string): Promise<unknown> => {
+    const rep = await traiterMessageMcp(
+      { jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion } },
+      lanceur()
+    )
+    return (rep.corps as { result: { protocolVersion: unknown } }).result.protocolVersion
+  }
+
+  it.each(['2025-11-25', '2025-06-18', '2025-03-26'])(
+    'initialize rend la version %s que le client propose, puisque le serveur la sert',
+    async (version) => {
+      expect(await initialiser(version)).toBe(version)
+    }
+  )
+
+  it.each(['2026-07-28', '1900-01-01'])(
+    'une version proposée que le serveur ne sert pas (%s) n’est jamais renvoyée : il rend sa plus récente',
+    async (version) => {
+      expect(await initialiser(version)).toBe('2025-11-25')
+    }
+  )
+
+  it('server/discover reçoit « méthode inconnue » (-32601), pas un faux succès vide', async () => {
+    const rep = await traiterMessageMcp(
+      {
+        jsonrpc: '2.0',
+        id: 'server-discover-probe-1',
+        method: 'server/discover',
+        params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' } }
+      },
+      lanceur()
+    )
+    expect(rep.statut).toBe(200)
+    const corps = rep.corps as { id: unknown; result?: unknown; error?: { code: number } }
+    expect(corps.id).toBe('server-discover-probe-1')
+    expect(corps.result).toBeUndefined()
+    expect(corps.error?.code).toBe(-32601)
+  })
+
+  it('toute autre méthode inconnue avec un id reçoit -32601', async () => {
+    const rep = await traiterMessageMcp({ id: 7, method: 'resources/list' }, lanceur())
+    expect((rep.corps as { error?: { code: number } }).error?.code).toBe(-32601)
+  })
+
+  it('ping reste un succès vide : c’est une méthode du protocole, pas une inconnue', async () => {
+    const rep = await traiterMessageMcp({ jsonrpc: '2.0', id: 8, method: 'ping' }, lanceur())
+    expect(rep.corps).toEqual({ jsonrpc: '2.0', id: 8, result: {} })
+  })
+})
+
 describe('transport', () => {
   const poster = async (
     url: string,
@@ -272,6 +327,27 @@ describe('transport', () => {
       expect(entree.type).toBe('http')
       expect(entree.url).toBe(serveur.url)
       expect(entree.headers['X-Autowin-Token']).toBe(serveur.jeton)
+    } finally {
+      await serveur.arreter()
+    }
+  })
+
+  it('un GET (flux d’événements que le serveur n’offre pas) reçoit 405 ; le POST reste servi', async () => {
+    const serveur = await demarrerServeurOutilsNoeudSkill(lanceur())
+    try {
+      const get = await fetch(serveur.url, {
+        method: 'GET',
+        headers: { accept: 'text/event-stream', 'X-Autowin-Token': serveur.jeton }
+      })
+      expect(get.status).toBe(405)
+      const decouverte = await poster(
+        serveur.url,
+        { jsonrpc: '2.0', id: 'd', method: 'server/discover' },
+        serveur.jeton
+      )
+      // 200 et non 404 : au protocole du 2026-07-28, un 404 portant -32601 désigne un serveur MODERNE.
+      expect(decouverte.statut).toBe(200)
+      expect(JSON.parse(decouverte.texte).error.code).toBe(-32601)
     } finally {
       await serveur.arreter()
     }
@@ -645,6 +721,8 @@ describe('corrections de l’audit', () => {
     expect(porteLesOutilsNatifs('claude')).toBe(true)
     // `codex exec` les reçoit par `-c mcp_servers.*` (`optionsMcpCodex`, prouvé en vrai le 2026-10-31).
     expect(porteLesOutilsNatifs('codex')).toBe(true)
+    // `agy` les reçoit par son relais ACP (`session/new` `mcpServers`, `optionsMcpAgy`).
+    expect(porteLesOutilsNatifs('agy')).toBe(true)
     // Mesure du 2026-08-20 : gemini et kimi spawnaient sans drapeau MCP.
     for (const muet of ['gemini', 'kimi', 'inconnu']) {
       expect(porteLesOutilsNatifs(muet), `${muet} ne transporte pas les outils`).toBe(false)
@@ -1095,5 +1173,106 @@ describe('appels simultanés', () => {
     expect(texteDeLaReponse(passee)).toBe('lu')
     liberer()
     await enAttente
+  })
+})
+
+describe('compaction de schémas et lectures directes du Brain pour agy', () => {
+  it('compacte les descriptions sous plafondSchemasOctets sans perdre ni outil ni champ', () => {
+    const specs: Array<SpecCommandeSkill & DeclarationArguments> = [
+      {
+        name: 'plan_de_lots',
+        description: 'Description longue '.repeat(40),
+        args: {
+          plan: 'Texte redondant '.repeat(60),
+          lot: 'Numéro de lot '.repeat(20)
+        },
+        argsTypes: {
+          plan: {
+            type: 'object',
+            properties: {
+              titre: { type: 'string', maxLength: 80 },
+              lots: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: { demande: { type: 'string' }, critere: { type: 'string' } },
+                  required: ['demande', 'critere']
+                }
+              }
+            },
+            required: ['lots']
+          },
+          lot: { type: 'integer', minimum: 1 }
+        },
+        argsFacultatifs: ['plan', 'lot']
+      },
+      {
+        name: 'get_state',
+        description: 'Lire état '.repeat(30),
+        args: { sections: 'facultatif — sections '.repeat(25) }
+      }
+    ]
+    const lanceurTest: LanceurCommandeSkill = {
+      exec: async () => ({ ok: true }),
+      catalogue: () => specs
+    }
+    const perimetreBrut: PerimetreOutils = {
+      outils: ['plan_de_lots', 'get_state'],
+      refus: (n) => n
+    }
+    const brut = outilsPublies(lanceurTest, perimetreBrut)
+    const tailleBrute = Buffer.byteLength(JSON.stringify(brut), 'utf8')
+    const compact = outilsPublies(lanceurTest, { ...perimetreBrut, plafondSchemasOctets: 1_200 })
+    const tailleCompacte = Buffer.byteLength(JSON.stringify(compact), 'utf8')
+    expect(tailleCompacte).toBeLessThan(tailleBrute)
+    expect(tailleCompacte).toBeLessThanOrEqual(1_200)
+    expect(compact.map((o) => o.name)).toEqual(['plan_de_lots', 'get_state'])
+    const plan = compact[0]!.inputSchema.properties.plan!
+    expect(plan.type).toBe('object')
+    expect(plan.required).toEqual(['lots'])
+    expect(plan.properties?.lots?.items?.required).toEqual(['demande', 'critere'])
+    expect(compact[0]!.inputSchema.properties.lot?.type).toBe('integer')
+    expect(compact[0]!.inputSchema.properties.lot?.minimum).toBe(1)
+  })
+
+  it('lecturesDirectesDuBrain reconnaît aussi les outils natifs d’agy (read_file, grep_search, find_by_name)', () => {
+    const lignes = lecturesDirectesDuBrain(
+      [
+        {
+          type: 'read_file',
+          kind: 'inspection',
+          status: 'completed',
+          ok: true,
+          summary: 'read_file',
+          path: '//nas1/partage/brain/knowledge/domain/note.md',
+          outputChars: 420
+        },
+        {
+          type: 'grep_search',
+          kind: 'inspection',
+          status: 'completed',
+          ok: true,
+          summary: 'grep_search',
+          searchPath: '//nas1/partage/brain/knowledge/decisions',
+          pattern: 'agy'
+        },
+        {
+          type: 'find_by_name',
+          kind: 'inspection',
+          status: 'completed',
+          ok: true,
+          summary: 'find_by_name',
+          searchPath: '//nas1/partage/brain/knowledge',
+          pattern: '*.md'
+        }
+      ],
+      '//nas1/partage/brain',
+      'think'
+    )
+    expect(lignes).toEqual([
+      'lecture directe Read (think) : ok — knowledge/domain/note.md · 420 car.',
+      'recherche directe grep_search (think) : ok — « agy » · knowledge/decisions',
+      'recherche directe find_by_name (think) : ok — « *.md » · knowledge'
+    ])
   })
 })

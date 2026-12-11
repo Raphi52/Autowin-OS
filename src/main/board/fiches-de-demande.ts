@@ -28,6 +28,7 @@
 import { appendFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { LIBELLES_STATUT } from '../../renderer/src/components/carte-du-fil'
+import { MOTIFS_ARRET_DU_TOUR, type MotifArretDuTour } from '../../shared/arret-par-stop'
 import { STATUTS_DEMANDE, type StatutDemande } from '../../shared/carte-des-besoins'
 import type { FicheDeDemande, FichesDesDemandes } from '../../shared/fiche-de-demande'
 import type { LigneBesoin } from '../../shared/ligne-besoin'
@@ -57,6 +58,8 @@ export interface LigneDeFiche {
   classement: ClassementDeLaFiche
   etat: StatutDemande
   constat: string
+  /** Motif réel d'arrêt quand le tour s'est interrompu ou a échoué avant la fin. */
+  motifArret?: MotifArretDuTour
 }
 
 interface RetraitDuFil {
@@ -223,11 +226,13 @@ export function ficheNeuve(entree: {
   texte: string
   etat: StatutDemande
   constat: string
+  motifArret?: MotifArretDuTour
   quand: number
 }): string {
   const iso = new Date(entree.quand).toISOString()
   return `${[
     `status: ${entree.etat}`,
+    ...(entree.motifArret ? [`motif-arret: ${entree.motifArret}`] : []),
     `session: ${entree.conversationId}`,
     'regime: leger',
     `demande: ${entree.messageId}`,
@@ -242,14 +247,26 @@ export function ficheNeuve(entree: {
   ].join('\n')}\n${ligneDeResultat(entree.quand, entree.etat, entree.constat)}`
 }
 
-/** Réécrit l'état dans l'en-tête seul : le texte de l'utilisateur commence après la première ligne vide. */
-export function ficheMiseAJour(texte: string, etat: StatutDemande, quand: number): string {
+/** Réécrit l'état (et le motif d'arrêt) dans l'en-tête seul : le texte de l'utilisateur commence après la première ligne vide. */
+export function ficheMiseAJour(
+  texte: string,
+  etat: StatutDemande,
+  quand: number,
+  motifArret?: MotifArretDuTour
+): string {
   const fin = texte.indexOf('\n\n')
   if (fin < 0) return texte
-  const entete = texte
+  let entete = texte
     .slice(0, fin)
     .replace(/^status: .*$/mu, `status: ${etat}`)
     .replace(/^maj: .*$/mu, `maj: ${new Date(quand).toISOString()}`)
+  if (motifArret) {
+    entete = /^motif-arret: .*$/mu.test(entete)
+      ? entete.replace(/^motif-arret: .*$/mu, `motif-arret: ${motifArret}`)
+      : entete.replace(/^status: .*$/mu, (ligne) => `${ligne}\nmotif-arret: ${motifArret}`)
+  } else {
+    entete = entete.replace(/\nmotif-arret: .*$/mu, '').replace(/^motif-arret: .*\n/mu, '')
+  }
   return `${entete}${texte.slice(fin)}`
 }
 
@@ -258,16 +275,22 @@ export function ficheMiseAJour(texte: string, etat: StatutDemande, quand: number
  * texte d'utilisateur qui écrit « status: » plus bas ne compte pas —, le titre = la première ligne
  * non vide sous `## Besoin`.
  */
-export function resumeDeLaFiche(texte: string): { statut?: StatutDemande; titre: string } {
+export function resumeDeLaFiche(texte: string): {
+  statut?: StatutDemande
+  motifArret?: MotifArretDuTour
+  titre: string
+} {
   const fin = texte.indexOf('\n\n')
   const entete = fin < 0 ? texte : texte.slice(0, fin)
   const lu = /^status: (.+)$/mu.exec(entete)?.[1]?.trim()
   const statut = STATUTS_DEMANDE.find((s) => s === lu)
+  const luMotif = /^motif-arret: (.+)$/mu.exec(entete)?.[1]?.trim()
+  const motifArret = MOTIFS_ARRET_DU_TOUR.find((m) => m === luMotif)
   const titreDuBesoin = '\n## Besoin\n'
   const debut = texte.indexOf(titreDuBesoin)
   const besoin = debut < 0 ? '' : texte.slice(debut + titreDuBesoin.length)
   const titre = uneLigne(besoin.split('\n').find((ligne) => ligne.trim()) ?? '').slice(0, 120)
-  return { ...(statut ? { statut } : {}), titre }
+  return { ...(statut ? { statut } : {}), ...(motifArret ? { motifArret } : {}), titre }
 }
 
 /** Une demande dont la fiche dit autre chose que le Board : ce qu'il faut faire suivre à la fiche. */
@@ -276,6 +299,7 @@ export interface EcartAResynchroniser {
   messageId: string
   etatDuBoard: StatutDemande
   constatDuBoard: string
+  motifArretDuBoard?: MotifArretDuTour
 }
 
 export function creerFichesDeDemande(deps: {
@@ -358,7 +382,8 @@ export function creerFichesDeDemande(deps: {
     fiche: string,
     ajout: string,
     etat: StatutDemande,
-    quand: number
+    quand: number,
+    motifArret?: MotifArretDuTour
   ): Promise<boolean> {
     const chemin = join(dossier, fiche)
     let texte: string
@@ -368,7 +393,7 @@ export function creerFichesDeDemande(deps: {
       if ((erreur as NodeJS.ErrnoException).code === 'ENOENT') return false
       throw erreur
     }
-    await writeFile(chemin, `${ficheMiseAJour(texte, etat, quand)}${ajout}`, 'utf8')
+    await writeFile(chemin, `${ficheMiseAJour(texte, etat, quand, motifArret)}${ajout}`, 'utf8')
     return true
   }
 
@@ -397,15 +422,22 @@ export function creerFichesDeDemande(deps: {
           messageId,
           ...(demandeLe === undefined ? {} : { demandeLe }),
           etat: demande.statut,
-          constat: demande.constat
+          constat: demande.constat,
+          ...(demande.motifArret ? { motifArret: demande.motifArret } : {})
         }
         const resultat = ligneDeResultat(quand, demande.statut, demande.constat)
 
         // Reprise ou continuation du MÊME message : on met l'état à jour, sans refaire de bloc.
         if (deja) {
-          if (deja.etat === demande.statut && deja.constat === demande.constat) return deja
-          await ajouter(deja.fiche, resultat, demande.statut, quand)
-          const ligne: LigneDeFiche = { ...deja, ...commun }
+          if (
+            deja.etat === demande.statut &&
+            deja.constat === demande.constat &&
+            deja.motifArret === demande.motifArret
+          )
+            return deja
+          await ajouter(deja.fiche, resultat, demande.statut, quand, demande.motifArret)
+          const { motifArret: _ancienMotif, ...sansAncienMotif } = deja
+          const ligne: LigneDeFiche = { ...sansAncienMotif, ...commun }
           await enregistrer(index, ligne)
           return ligne
         }
@@ -417,7 +449,7 @@ export function creerFichesDeDemande(deps: {
         const place = placerLaDemande(evenement.besoin, conversationId, index)
         if (place.fiche) {
           const bloc = `\n## Suite (${horodatage(quand)}, ${conversationId})\n${texte}\n${resultat}`
-          if (await ajouter(place.fiche, bloc, demande.statut, quand)) {
+          if (await ajouter(place.fiche, bloc, demande.statut, quand, demande.motifArret)) {
             const ligne: LigneDeFiche = {
               ...commun,
               fiche: place.fiche,
@@ -445,6 +477,7 @@ export function creerFichesDeDemande(deps: {
             texte,
             etat: demande.statut,
             constat: demande.constat,
+            ...(demande.motifArret ? { motifArret: demande.motifArret } : {}),
             quand
           }),
           'utf8'
@@ -491,7 +524,8 @@ export function creerFichesDeDemande(deps: {
             role: 'copie',
             classement: original.classement,
             etat: demande.statut,
-            constat: demande.constat
+            constat: demande.constat,
+            ...(demande.motifArret ? { motifArret: demande.motifArret } : {})
           })
           ajoutees += 1
         }
@@ -570,15 +604,18 @@ export function creerFichesDeDemande(deps: {
             ligne.fiche,
             ligneDeResultat(quand, ecart.etatDuBoard, ecart.constatDuBoard),
             ecart.etatDuBoard,
-            quand
+            quand,
+            ecart.motifArretDuBoard
           )
           // Fiche disparue du disque : rien à suivre, elle ne compte plus dans la comparaison.
           if (!suivie) continue
+          const { motifArret: _ancienMotif, ...sansAncienMotif } = ligne
           await enregistrer(index, {
-            ...ligne,
+            ...sansAncienMotif,
             ts: quand,
             etat: ecart.etatDuBoard,
-            constat: ecart.constatDuBoard
+            constat: ecart.constatDuBoard,
+            ...(ecart.motifArretDuBoard ? { motifArret: ecart.motifArretDuBoard } : {})
           })
           corrigees += 1
         }

@@ -19,6 +19,11 @@ import type {
   PropositionAutoriteProd
 } from '../shared/prod-protection'
 import type { RapportRetention } from '../shared/rapport-retention'
+import type {
+  ResultatDEnvoiDeFil,
+  ResultatExportDeFil,
+  ResultatImportDeFil
+} from '../shared/export-de-fil'
 import type { FicheDeDemande, FichesDesDemandes } from '../shared/fiche-de-demande'
 import type { AffichageSession } from '../shared/affichage-session'
 import type { ApiNavigateur, RectNavigateur } from '../shared/navigateur'
@@ -60,6 +65,19 @@ import type {
   PresencesDesCollegues,
   TenueAgent
 } from '../shared/quartier-presence'
+import type {
+  CibleDeLaDemande,
+  FilPartage,
+  ChangementDeReglage,
+  FilsDesCollegues,
+  ResultatCopieDUnFil,
+  ResultatDeReglage
+} from '../shared/fils-partages'
+import type {
+  EnvoiSuivi,
+  EtatDesDemandesRecues,
+  ResultatDeDemande
+} from '../main/board/demandes-entre-postes'
 import type { EtatWhisper } from '../main/media/whisper-local'
 import type { EtatPiper } from '../main/media/piper-local'
 import type { OrchestrationStep, OrchestrationResult } from '../main/orchestration/orchestrator'
@@ -461,6 +479,7 @@ interface ChatApi {
   profiles: () => Promise<AutowinProfile[]>
   saveProfile: (profile: unknown) => Promise<AutowinProfile[]>
   applyProfile: (id: string) => Promise<{ topology: AgentTopology }>
+  deleteProfile: (id: string) => Promise<AutowinProfile[]>
   providerLogin: (provider: string) => Promise<{ ok: true }>
   /** Compte Claude propre a une conversation (`null` = compte de l'application). */
   conversationSetClaudeAccount: (id: string, accountId: string | null) => Promise<string | null>
@@ -526,6 +545,7 @@ interface ChatApi {
   ) => Promise<{ dataUrl: string }>
   claudeHooks: () => Promise<ClaudeHookItem[]>
   codexHooks: () => Promise<ClaudeHookItem[]>
+  agyHooks: () => Promise<ClaudeHookItem[]>
   setCapabilityTool: (
     name: string,
     enabled: boolean
@@ -623,6 +643,53 @@ interface ChatApi {
   /** Les tanukis des AUTRES postes, relus sur le partage et validés (lot 2) ; absent =
    *  preload d'avant redémarrage. */
   presenceDesCollegues?: () => Promise<PresencesDesCollegues>
+  /** Les fils des AUTRES postes (index seul), relus sur le partage du Board, et l'état des
+   *  miens ; absent = preload d'avant redémarrage. */
+  filsDesCollegues?: () => Promise<FilsDesCollegues>
+  /** Un fil entier d'un collègue, `null` = absent ou illisible ; absent = preload d'avant
+   *  redémarrage. */
+  filDUnCollegue?: (compte: string, conversationId: string) => Promise<FilPartage | null>
+  /** « Importer chez moi » : son fil copié dans MA liste ; absent = preload d'avant redémarrage. */
+  filDUnCollegueImporter?: (compte: string, conversationId: string) => Promise<ResultatCopieDUnFil>
+  /** Le modèle ou le compte que je choisis pour SON fil, appliqué par son Autowin sans lui demander ;
+   *  absent = preload d'avant redémarrage. */
+  filDUnCollegueRegler?: (
+    compte: string,
+    conversationId: string,
+    changement: ChangementDeReglage
+  ) => Promise<ResultatDeReglage>
+  /** Coupe (`false`) ou rétablit « Partager mes fils » ; absent = preload d'avant redémarrage. */
+  partagerMesFils?: (actif: boolean) => Promise<EtatDuDossierDuBoard>
+  /** Écrit une demande dans l'Autowin d'un collègue, déposée dans MON sous-dossier du partage ;
+   *  absent = preload d'avant redémarrage. */
+  envoyerDemandeAUnPoste?: (
+    a: string,
+    texte: string,
+    cible: CibleDeLaDemande
+  ) => Promise<ResultatDeDemande<{ id: string }>>
+  /** Les demandes des collègues en attente de mon accord, et ma liste « autoriser sans
+   *  demander » ; absent = preload d'avant redémarrage. */
+  demandesRecues?: () => Promise<EtatDesDemandesRecues>
+  /** Lance le tour de la demande, puis répond « acceptee » ; absent = preload d'avant
+   *  redémarrage. */
+  accepterDemande?: (
+    compte: string,
+    id: string
+  ) => Promise<ResultatDeDemande<{ conversationId: string }>>
+  /** Répond « refusee », rien ne part ; absent = preload d'avant redémarrage. */
+  refuserDemande?: (compte: string, id: string) => Promise<ResultatDeDemande>
+  /** Mes demandes et ce que leurs destinataires en ont fait ; absent = preload d'avant
+   *  redémarrage. */
+  mesEnvois?: () => Promise<{ envois: EnvoiSuivi[]; erreur?: string }>
+  /** Ajoute (`true`) ou retire un compte de ma liste locale « autoriser sans demander » ;
+   *  absent = preload d'avant redémarrage. */
+  autoriserSansDemander?: (
+    compte: string,
+    actif: boolean
+  ) => Promise<ResultatDeDemande<{ autorises: string[] }>>
+  /** Les demandes en attente ont changé ; rend de quoi se désabonner. Absent = preload d'avant
+   *  redémarrage. */
+  onDemandesRecues?: (cb: (etat: EtatDesDemandesRecues) => void) => () => void
   /** Lier une demande de la carte à un work item, lu à la source avant d'être posé. */
   carteLierWorkItem: (cible: {
     conversationId: string
@@ -680,6 +747,23 @@ interface ChatApi {
    * tanuki reste chez les collègues, sans titre. Absent d'un preload d'avant redémarrage.
    */
   conversationsSetPrive?: (id: string, on: boolean) => Promise<boolean>
+  /**
+   * Exporte le fil et, s'il mène un plan de lots ou en fait partie, le plan entier avec chaque fil
+   * de lot, dans un fichier `.autowin-fil`. Absent d'un preload d'avant redémarrage.
+   */
+  filsExporter?: (conversationId: string) => Promise<ResultatExportDeFil>
+  /** Importe un fichier `.autowin-fil` choisi par l'utilisateur. Absent d'un preload d'avant redémarrage. */
+  filsImporter?: () => Promise<ResultatImportDeFil>
+  /**
+   * Collègue choisi : dépose un fichier `.autowin-fil` choisi par l'utilisateur dans SA liste, par le
+   * partage du Board ; son Autowin l'importe sans rien lui demander. Absent d'un preload d'avant redémarrage.
+   */
+  filsEnvoyerAUnCollegue?: (compte: string) => Promise<ResultatDEnvoiDeFil>
+  /**
+   * Allume (`true`) ou éteint (`false`) les réponses en page React du fil ; rend l'état retenu.
+   * Absent d'un preload d'avant redémarrage.
+   */
+  conversationsSetUiGenerative?: (id: string, on: boolean) => Promise<boolean>
   /** `dossier` : la copie séparée où la branche travaille dès sa création. */
   conversationsFork: (
     id: string,

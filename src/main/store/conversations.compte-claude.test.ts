@@ -39,9 +39,10 @@ describe('ConversationStore — compte Claude par conversation', () => {
   it('chaque appel lit le compte sur SA conversation, sans toucher au compte actif', () => {
     const index = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
     const branchement = index.slice(index.indexOf('configureClaudeCompteDuFil((conversationId)'))
-    expect(branchement.slice(0, 300)).toContain(
-      'os.conversations.get(conversationId)?.claudeAccountId'
-    )
+    // Le fil passe par `compteRetenuDuFil` (un lot sans choix suit son chef, depuis le 28/11/2026),
+    // qui lit d'abord le choix posé sur la conversation elle-même.
+    expect(branchement.slice(0, 300)).toContain('compteRetenuDuFil(\n    conversationId,')
+    expect(branchement.slice(0, 300)).toContain('os.conversations.get(fil)?.claudeAccountId')
     expect(index).not.toContain('appliquerCompteDeConversation')
 
     const os = readFileSync(join(process.cwd(), 'src/main/app/os.ts'), 'utf8')

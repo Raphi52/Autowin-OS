@@ -127,6 +127,53 @@ describe('cibleDEcritureDansLeDepot — le terminal', () => {
     ).toBeUndefined()
   })
 
+  // Rapport de défaut : un script PowerShell a réécrit un fichier du dépôt par une variable, sans
+  // ouvrir la copie ; la suite du travail est partie dans la copie, le dépôt ne compilait plus.
+  it.each([
+    ["$f = 'src/a.ts'\nSet-Content -Path $f -Value $c -NoNewline", 'src/a.ts'],
+    ["$f = 'src/a.ts'\n(Get-Content $f) -replace 'a','b' | Set-Content $f", 'src/a.ts'],
+    ["$f = 'src/a.ts'\n$c | Out-File -FilePath $f -Encoding utf8", 'src/a.ts'],
+    [
+      "$path = 'src/a.cs'\n$content = @'\n// l'export : une ligne par dossier\nvar l = items.Where(i => i.Ok);\n'@\n[System.IO.File]::WriteAllText($path, $content, [System.Text.UTF8Encoding]::new($true))",
+      'src/a.cs'
+    ],
+    ['[IO.File]::WriteAllText("$PWD/src/b.ts", $c)', 'src/b.ts'],
+    ["[IO.File]::Copy('/tmp/a.ts', 'src/c.ts', $true)", 'src/c.ts'],
+    ["$xml.Save('src/app.csproj')", 'src/app.csproj'],
+    ["$dir = 'src'\ncd $dir\nNew-Item -ItemType File neuf.ts", 'src/neuf.ts'],
+    ["@'\nSet-Content src/d.ts x\n'@ | iex", 'src/d.ts']
+  ])('PowerShell : une écriture par variable ou par .NET est vue : cas %#', (shell, vise) => {
+    expect(cible(appel('PowerShell', { shell }))).toBe(path.resolve(depot, vise))
+  })
+
+  it('une cible illisible lancée depuis le code compte comme une écriture dans le code', () => {
+    expect(cible(appel('PowerShell', { shell: 'Set-Content $inconnu x' }))).toBe(depot)
+    expect(cible(appel('Bash', { shell: 'echo x > "$SORTIE"' }))).toBe(depot)
+    expect(cible(appel('Bash', { shell: 'rm -f src/*.tmp' }))).toBe(path.join(depot, 'src'))
+  })
+
+  it.each([
+    ["$f = 'src/a.ts'\nGet-Content $f | Select-String x"],
+    ["$t = Join-Path $env:TEMP 'x.txt'\nSet-Content $t x"],
+    ['git fetch 2>$null'],
+    ['Get-ChildItem | Out-File $env:TEMP\\liste.txt'],
+    ['D=$(mktemp -d) && echo x > "$D/a"'],
+    ['echo x > "$TMPDIR/a"'],
+    ['T=$(cygpath -m "$TEMP")/juge && rm -rf "$T" && mkdir -p "$T/main"'],
+    ['T=$(cat /tmp/judge_T.txt); lune run bancs/a > $T/a.log'],
+    ['T=$(cygpath -m "$TEMP")/juge; F="$T/main/a.luau"; cp "$T/a.orig" "$F"'],
+    ['Set-Content /tmp/$nom x'],
+    ["$c = @'\nrm -rf src\n'@\nWrite-Output $c"]
+  ])('PowerShell ou sh : lecture, `$null` ou dossier temporaire, rien à isoler : %s', (shell) => {
+    expect(cible(appel('PowerShell', { shell }))).toBeUndefined()
+  })
+
+  it('une cible illisible lancée hors du code (la copie, un dossier inconnu) ne compte pas', () => {
+    const copie = path.join(depot, '.autowin-data/autowin-os/copies-de-taches/conv-1')
+    expect(cible(appel('PowerShell', { shell: 'Set-Content $f x', cwd: copie }))).toBeUndefined()
+    expect(cible(appel('Bash', { shell: 'cd "$AILLEURS" && echo x > "$f"' }))).toBeUndefined()
+  })
+
   it('une commande lancée depuis un dossier ignoré (la copie elle-même) n’écrit pas dans le code', () => {
     const copie = path.join(depot, '.autowin-data/autowin-os/copies-de-taches/conv-1')
     expect(cible(appel('Bash', { shell: 'git commit -am x', cwd: copie }))).toBeUndefined()
@@ -144,6 +191,49 @@ describe('cibleDEcritureDansLeDepot — le terminal', () => {
     expect(
       cible(appel('Bash', { shell: `cd "$AILLEURS" && rm ${path.join(depot, 'src/a.ts')}` }))
     ).toBe(path.join(depot, 'src/a.ts'))
+  })
+
+  describe('un `cd` vers un dossier absent échoue : la suite tourne là où l’on était', () => {
+    // Mesuré le 2026-11-20 (conv-2041, séquence 1171) : la copie du fil chef avait disparu, son
+    // `cd` a échoué (« No such file or directory ») et le `;` a lancé le checkout dans le dossier
+    // partagé, sorti de main. Le contrôle croyait la commande dans la copie et l'a laissée passer ;
+    // le lot suivant (conv-2055) est mort au lancement sur `git rev-parse refs/heads/HEAD`.
+    const copieDisparue = path.resolve('/ailleurs/copies-de-taches/conv-2041')
+    const copieOuverte = path.resolve('/ailleurs/copies-de-taches/conv-9')
+    const existants = new Set([depot, path.join(depot, 'src'), copieOuverte])
+    const surDisque = (a: AppelVuParLeControle): string | undefined =>
+      cibleDEcritureDansLeDepot(a, depot, { ...io, existe: (c: string) => existants.has(c) })
+
+    it('le rejeu exact de conv-2041 : le checkout vise le dossier partagé', () => {
+      const shell =
+        `cd "${copieDisparue}" && git status --short | head -3; ` +
+        'git checkout --detach 3ed38f4 2>&1 | tail -1; ' +
+        'git diff 4db0ca7 3ed38f4 -- src/a.cs | head -60'
+      expect(surDisque(appel('Bash', { shell }))).toBe(depot)
+    })
+
+    it('PowerShell : un Set-Location raté laisse l’écriture dans le code', () => {
+      const shell = `Set-Location "${copieDisparue}"; Set-Content src/a.ts x`
+      expect(surDisque(appel('PowerShell', { shell }))).toBe(path.join(depot, 'src/a.ts'))
+    })
+
+    it('contrôle négatif : vers un dossier qui existe, la commande part bien ailleurs', () => {
+      const shell = `cd "${copieOuverte}" && git status; git checkout --detach 3ed38f4`
+      expect(surDisque(appel('Bash', { shell }))).toBeUndefined()
+      expect(surDisque(appel('Bash', { shell: 'cd src && touch neuf.ts' }))).toBe(
+        path.join(depot, 'src/neuf.ts')
+      )
+    })
+
+    it('un dossier créé plus tôt dans la même commande compte comme présent', () => {
+      const essai = path.resolve('/tmp/essai-autowin')
+      expect(
+        surDisque(appel('Bash', { shell: `mkdir -p "${essai}" && cd "${essai}" && touch a.txt` }))
+      ).toBeUndefined()
+      expect(
+        surDisque(appel('Bash', { shell: `mkdir -p "${essai}/x/y" && cd "${essai}/x"; touch b` }))
+      ).toBeUndefined()
+    })
   })
 
   it('une commande enveloppée (`bash -lc`, `powershell -Command`, `cmd /c`) est lue de l’intérieur', () => {
@@ -178,6 +268,38 @@ describe('cibleDEcritureDansLeDepot — chemins à la Git Bash sous Windows', ()
         ioWin
       )
     ).toBe('D:\\Depot\\src\\a.ts')
+  })
+
+  /*
+   * conv-2474 (11/12/2026) : un /draft qui ne touchait pas au code lançait l'app d'un dépôt de
+   * l'utilisateur sur le bureau caché en effaçant une variable d'environnement
+   * (`Remove-Item Env:APP_SERVEUR`). Le contrôle y a lu le fichier `<dépôt>\Env:APP_SERVEUR`, a
+   * refusé la commande et ouvert une copie de travail pour un tour de maquettes.
+   */
+  describe('un lecteur PowerShell (Env:, HKCU:, Variable:…) n’est pas un fichier du dépôt', () => {
+    const w = path.win32
+    const ioWin = { path: w, windows: true, estIgnore: () => false, decoupeHeredocs: decouperHeredocs }
+    const depotWin = 'D:\\Depot'
+    const cibleWin = (shell: string): string | undefined =>
+      cibleDEcritureDansLeDepot(appel('Bash', { shell, cwd: depotWin }), depotWin, ioWin)
+
+    it.each([
+      [
+        `powershell -NoProfile -Command "$env:APP_ETAT='C:\\Temp\\conv-2474\\accueil.json'; Remove-Item Env:APP_SERVEUR -ErrorAction SilentlyContinue; & powershell -NoProfile -File D:\\Outils\\scripts\\hdesk-lancer.ps1 -Id chat-conv-2474"`
+      ],
+      ['powershell -Command "Remove-Item -Path Env:\\APP_COMPTE"'],
+      ['powershell -Command "Remove-Item HKCU:\\Software\\Essai -Recurse"'],
+      ['powershell -Command "New-Item -Path Variable:essai -Value 1"']
+    ])('n’écrit pas dans le code : %s', (shell) => {
+      expect(cibleWin(shell)).toBeUndefined()
+    })
+
+    it('jumeau : un vrai fichier du dépôt reste une écriture, relatif ou absolu', () => {
+      expect(cibleWin('powershell -Command "Remove-Item wwwroot\\charte.css"')).toBe(
+        'D:\\Depot\\wwwroot\\charte.css'
+      )
+      expect(cibleWin('powershell -Command "Remove-Item D:\\Depot\\Env.cs"')).toBe('D:\\Depot\\Env.cs')
+    })
   })
 })
 
@@ -276,5 +398,14 @@ describe('module Codex, Grok et agy — le même contrôle, généré pour être
       motif("node --input-type=module <<'EOF'\nconst f = (x) => x.endsWith('.ts')\nEOF")
     ).toBeUndefined()
     expect(motif('echo x > src/a.ts')).toContain(copie)
+    // Les aides internes (variables, appels .NET) voyagent avec la fonction sérialisée.
+    expect(motif("$f = 'src/a.ts'\n[IO.File]::WriteAllText($f, $c)")).toContain(copie)
+    // Rejeu de conv-2041 sur le VRAI disque : le `cd` vers une copie disparue échoue, le checkout
+    // qui suit le `;` vise le dossier partagé. Vers un dossier présent, il part ailleurs.
+    const disparue = path.join(dir, 'copies-de-taches', 'conv-2041')
+    expect(
+      motif(`cd "${disparue}" && git status --short; git checkout --detach 3ed38f4`)
+    ).toContain(copie)
+    expect(motif(`cd "${dir}" && git status --short; git checkout --detach 3ed38f4`)).toBeUndefined()
   })
 })

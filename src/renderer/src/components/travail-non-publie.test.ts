@@ -126,6 +126,30 @@ describe('le prompt que « Traiter » dépose', () => {
     expect(prompt).toContain('2026-08-20')
   })
 
+  it('nomme le DÉPÔT et la base de chaque travail : la conversation neuve s’ouvre dans le projet actif', () => {
+    // Mesuré le 2026-11-21 (conv-2109) : trois travaux d'un dépôt A traités depuis une conversation
+    // ouverte dans un dépôt B — les trois pistes « n'existaient pas » là, alors que leurs branches
+    // étaient intactes dans le dépôt A. Le prompt ne disait pas où chercher.
+    const prompt =
+      promptTravauxNonPublies([
+        {
+          ...enAttente('run-1', ['Pont/Plan.cs']),
+          workspacePath: 'D:\\DepotA',
+          baseSha: '40624c2c83dd05a1bd2e49050cf05bed68e3c8cd'
+        }
+      ]) ?? ''
+
+    expect(prompt).toContain('dépôt D:\\DepotA')
+    expect(prompt).toContain('base 40624c2c83dd05a1bd2e49050cf05bed68e3c8cd')
+    expect(prompt).toContain('git -C <dépôt>')
+  })
+
+  it('ne parle pas de dépôt quand l’interface ne le connaît pas', () => {
+    const prompt = promptTravauxNonPublies([enAttente('run-1', ['src/a.ts'])]) ?? ''
+    expect(prompt).not.toContain('— dépôt ')
+    expect(prompt).not.toContain('git -C <dépôt>')
+  })
+
   it('EXIGE un diagnostic avant republication — sinon il promettrait ce qui ne peut pas marcher', () => {
     // Mesuré le 2026-08-24 : les quatorze travaux réels étaient TOUS refusés pour ascendance rompue.
     // Un prompt qui dirait « republie-les » enverrait l'agent contre un mur, quatorze fois.

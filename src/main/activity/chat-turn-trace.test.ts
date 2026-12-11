@@ -176,5 +176,6 @@ describe('evenementGesteAgent — un geste fini de l’agent, sans contenu', () 
   it('ignore un début de geste et les commandes d’Autowin déjà tracées', () => {
     expect(gesteDeLaLigne('Read · D:\\depot\\x.ts')).toBeUndefined()
     expect(gesteDeLaLigne('mcp__autowin__verify terminé - 5 s')).toBeUndefined()
+    expect(gesteDeLaLigne('mcp_autowin_verify terminé - 5 s')).toBeUndefined()
   })
 })

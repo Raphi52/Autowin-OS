@@ -105,4 +105,25 @@ describe('bloc Actions — frise C3', () => {
       'ok'
     ])
   })
+
+  it('replie les actions agy (`outil : cible` + `outil terminé - N s`) sur une seule ligne avec la bonne famille', () => {
+    const actions = actionsDuTour(
+      [
+        'read_file : src/a.ts',
+        'read_file terminé - 1 s',
+        'edit_file : src/a.ts',
+        'edit_file terminé - 2 s',
+        'run_command : npm test',
+        'run_command échoué - 3 s'
+      ],
+      undefined,
+      false
+    )
+    expect(actions).toHaveLength(3)
+    expect(actions.map((a) => [a.outil, a.famille, a.etat, a.secondes])).toEqual([
+      ['read_file', 'lire', 'ok', 1],
+      ['edit_file', 'modifier', 'ok', 2],
+      ['run_command', 'commande', 'ko', 3]
+    ])
+  })
 })

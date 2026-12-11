@@ -35,6 +35,14 @@ import {
  */
 export const APPELS_NATIFS_MAX_PAR_ENVOI = 60
 
+/**
+ * Plafond de schémas MCP pour `agy` (Antigravity CLI 1.5). Au-delà d'environ 55 Ko de définitions
+ * MCP au total, `agy` écarte silencieusement les plus gros outils (`plan_de_lots`, `task_create`,
+ * `task_update`) : 40 Ko garantit que les 60 outils d'Autowin passent avec une marge pour d'éventuels
+ * serveurs MCP externes de l'utilisateur.
+ */
+export const PLAFOND_SCHEMAS_MCP_AGY_OCTETS = 40_000
+
 /** Les noms servis au chat : le catalogue du bus, moins ce qui porte un motif d'exclusion. */
 export function outilsDuChat(
   catalogue: ReadonlyArray<Pick<CommandSpec, 'name' | 'horsCanalNatif'>>
@@ -43,14 +51,17 @@ export function outilsDuChat(
 }
 
 /**
- * Vrai si ce battement d'outil du CLI parle d'un outil direct de l'app (`mcp__autowin__…`).
+ * Vrai si ce battement d'outil du CLI parle d'un outil direct de l'app (`mcp__autowin__…` sous
+ * Claude, `mcp_autowin_…` sous agy).
  *
  * Le pilote affiche deja l'appel en carte d'action (commande + resultat) : le battement du CLI le
  * REPETAIT dans le fil. Mesure du 2026-10-10 dans l'instance cachee (tour b96ff4a2) : « mcp__autowin__
  * get_state — 0 s » au-dessus de la carte « 1 action terminee » du meme appel.
  */
 export function estUnOutilDirectDuChat(statut: string): boolean {
-  return statut.startsWith(`mcp__${NOM_SERVEUR_MCP}__`)
+  return (
+    statut.startsWith(`mcp__${NOM_SERVEUR_MCP}__`) || statut.startsWith(`mcp_${NOM_SERVEUR_MCP}_`)
+  )
 }
 
 /** Cle d'un appel : nom + arguments a cles triees. Sert a ne jamais executer deux fois. */
@@ -128,6 +139,7 @@ export async function ouvrirOutilsNatifsDuChat(
     // trace (`run-pilot-chat.ts`) et dans le détail de l'Observatoire (`appelsDeLOutil`). Les cartes,
     // le compteur d'appels en vol et le bilan des échecs passaient déjà par `actionId`.
     lecturesSimultanees: true,
+    ...(o.provider === 'agy' ? { plafondSchemasOctets: PLAFOND_SCHEMAS_MCP_AGY_OCTETS } : {}),
     refus: (nom) => {
       const motif = o.catalogue.find((c) => c.name === nom)?.horsCanalNatif
       return motif

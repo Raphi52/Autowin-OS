@@ -14,7 +14,12 @@ const fil = (id: string, etat: Partial<Conv> = {}): Conv => ({
   ...etat
 })
 
-const lien = (chef: string, rang: number, total: number, onglet = true) => ({
+const lien = (
+  chef: string,
+  rang: number,
+  total: number,
+  onglet = true
+): { chef: string; rang: number; total: number; onglet: boolean; fait?: true } => ({
   chef,
   rang,
   total,
@@ -47,7 +52,10 @@ describe('signesDesSuperConvs', () => {
   })
 
   it('le raccourci vise la PREMIÈRE question par rang', () => {
-    const convs = [fil('a', { lastAssistantAsksUser: true }), fil('b', { lastAssistantAsksUser: true })]
+    const convs = [
+      fil('a', { lastAssistantAsksUser: true }),
+      fil('b', { lastAssistantAsksUser: true })
+    ]
     const liens = new Map([
       ['b', lien('chef', 4, 4)],
       ['a', lien('chef', 2, 4)]
@@ -60,6 +68,54 @@ describe('signesDesSuperConvs', () => {
     const signes = signesDesSuperConvs([fil('vieux')], liens, new Set())
     expect(signes.get('chef')).toBe('')
     expect(lireSigneSuperConv('')).toEqual({ segments: [], finis: 0, total: 0 })
+  })
+
+  it('un lot validé dans le plan reste fini même si une reprise de son fil a échoué après (plan-c10e0cd5)', () => {
+    const convs = [
+      fil('l1', { lastAssistantStatus: 'failed' }),
+      fil('l2', { lastAssistantStatus: 'failed' })
+    ]
+    const liens = new Map([
+      ['l1', { ...lien('chef', 1, 2), fait: true as const }],
+      ['l2', lien('chef', 2, 2)]
+    ])
+    expect(
+      lireSigneSuperConv(signesDesSuperConvs(convs, liens, new Set()).get('chef') ?? '')
+    ).toEqual({
+      segments: ['fini', 'echec'],
+      finis: 1,
+      total: 2
+    })
+  })
+
+  it('compte fini un lot clos sans avoir ouvert de fil, même si aucun lot du plan n’a de fil', () => {
+    const convs = [
+      fil('l1', { lastAssistantStatus: 'failed' }),
+      fil('l2', { lastAssistantStatus: 'failed' }),
+      fil('l3', { lastAssistantStatus: 'failed' }),
+      fil('l4', { lastAssistantStatus: 'failed' })
+    ]
+    const liens = new Map([
+      ['l1', { ...lien('chef', 1, 5), fait: true as const }],
+      ['l2', { ...lien('chef', 2, 5), fait: true as const }],
+      ['l3', { ...lien('chef', 3, 5), fait: true as const }],
+      ['l4', { ...lien('chef', 4, 5), fait: true as const }]
+    ])
+    const faitsSansFil = new Map([
+      ['chef', { total: 5, rangs: [5] }],
+      ['chef-seul', { total: 2, rangs: [1, 2] }]
+    ])
+    const signes = signesDesSuperConvs(convs, liens, new Set(), faitsSansFil)
+    expect(lireSigneSuperConv(signes.get('chef') ?? '')).toEqual({
+      segments: ['fini', 'fini', 'fini', 'fini', 'fini'],
+      finis: 5,
+      total: 5
+    })
+    expect(lireSigneSuperConv(signes.get('chef-seul') ?? '')).toEqual({
+      segments: ['fini', 'fini'],
+      finis: 2,
+      total: 2
+    })
   })
 
   it('un fil hors plan n’a pas de signe', () => {

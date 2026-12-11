@@ -221,8 +221,11 @@ export function jourFractionnaire(instant: number, bornes: readonly number[]): n
   return n - 1e-6
 }
 
-/** L'état manuel qui tient encore : posé APRÈS la dernière demande du fil. */
-function manuelValable(
+/**
+ * L'état manuel qui tient encore : posé APRÈS la dernière demande du fil. Exporté pour l'onglet
+ * Recherche, qui doit montrer un post-it au même étage que la rivière.
+ */
+export function manuelValable(
   manuel: EtatManuel | undefined,
   instant: number,
   etatPreuve: StatutDemande

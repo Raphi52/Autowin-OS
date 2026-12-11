@@ -728,3 +728,82 @@ describe('demandes recopiées dans une branche', () => {
     expect((await fiches.fichesDesDemandes())['conv-2']).toBeUndefined()
   })
 })
+
+describe('motif réel d’arrêt enregistré dans RUN.md et index.jsonl', () => {
+  it.each([
+    {
+      cas: 'fermeture de l’app',
+      asst: { status: 'interrupted' as const },
+      motif: 'fermeture-app',
+      constat: 'tour arrêté avant la fin (fermeture de l’app)'
+    },
+    {
+      cas: 'bouton Stop',
+      asst: { status: 'cancelled' as const },
+      motif: 'bouton-stop',
+      constat: 'tour arrêté avant la fin (bouton Stop)'
+    },
+    {
+      cas: 'limite de quota',
+      asst: {
+        status: 'interrupted' as const,
+        error: 'agy : Individual quota reached. Resets in 4h.'
+      },
+      motif: 'limite-quota',
+      constat: 'tour arrêté avant la fin (limite de quota)'
+    },
+    {
+      cas: 'erreur du modèle',
+      asst: { status: 'interrupted' as const, error: 'agy : entrée ACP vide' },
+      motif: 'erreur-modele',
+      constat: 'tour arrêté avant la fin (erreur du modèle)'
+    }
+  ])(
+    'enregistre distinctement $cas dans la fiche et son index',
+    async ({ asst, motif, constat }) => {
+      const racine = racineTemporaire()
+      const fiches = creerFichesDeDemande({ racine })
+      const conversation = fil('conv-1', [
+        utilisateur('m1', 'Corrige le défaut'),
+        reponse('m2', undefined, asst)
+      ])
+      const ligne = await fiches.noterTour(
+        tour(conversation, 'conv-1', 'm1', { nature: 'nouveau' })
+      )
+      expect(ligne).toMatchObject({ etat: 'refuse', constat, motifArret: motif })
+
+      const texte = readFileSync(cheminDe(racine, ligne), 'utf8')
+      expect(texte).toContain(`motif-arret: ${motif}\n`)
+      expect(texte).toContain(`refusé — ${constat}`)
+
+      const brutIndex = readFileSync(join(racine, DOSSIER_DES_FICHES, INDEX_DES_FICHES), 'utf8')
+      const entree = JSON.parse(brutIndex.trim().split('\n')[0])
+      expect(entree).toMatchObject({ etat: 'refuse', constat, motifArret: motif })
+    }
+  )
+
+  it('retire motif-arret de l’en-tête et de l’index quand le tour repris passe au vert', async () => {
+    const racine = racineTemporaire()
+    const fiches = creerFichesDeDemande({ racine })
+    const messages = [utilisateur('m1', 'Corrige le défaut')]
+    const arrete = await fiches.noterTour(
+      tour(
+        fil('conv-1', [...messages, reponse('m2', undefined, { status: 'interrupted' })]),
+        'conv-1',
+        'm1',
+        { nature: 'nouveau' }
+      )
+    )
+    expect(arrete?.motifArret).toBe('fermeture-app')
+    expect(readFileSync(cheminDe(racine, arrete), 'utf8')).toContain('motif-arret: fermeture-app\n')
+
+    const repris = await fiches.noterTour(
+      tour(fil('conv-1', [...messages, reponse('m2', [verify(0)])]), 'conv-1', 'm1', null)
+    )
+    expect(repris?.etat).toBe('prouve')
+    expect(repris?.motifArret).toBeUndefined()
+    const texteApres = readFileSync(cheminDe(racine, repris), 'utf8')
+    expect(texteApres).not.toContain('motif-arret:')
+    expect(texteApres).toContain('refusé — tour arrêté avant la fin (fermeture de l’app)')
+  })
+})

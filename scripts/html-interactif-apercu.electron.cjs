@@ -76,6 +76,13 @@ function sondeParent(parametres) {
         },
         '*'
       )
+      // Mode dynamique (CadreReactGenere.tsx) : le code React, entier, apres la racine vide.
+      if (typeof parametres.react === 'string') {
+        cadre.contentWindow.postMessage(
+          { type: 'autowin-scene-3d', react: { code: parametres.react, fin: true } },
+          '*'
+        )
+      }
     } else if (message.etat === 'hauteur') {
       cadre.style.height = `${message.hauteur}px`
     } else if (message.etat === 'stockage') {
@@ -560,6 +567,7 @@ app
       await contenu.executeJavaScript(
         `${config.protocole}\n;(${sondeParent.toString()})(${JSON.stringify({
           html: config.html,
+          react: config.react,
           url: urlScene
         })})`
       )

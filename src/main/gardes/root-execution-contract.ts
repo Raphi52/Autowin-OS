@@ -136,7 +136,10 @@ function verificationTargetsRequest(task: string, item: ExecutionEvidence): bool
   if (item.kind !== 'verification' || !successfulEvidence(item) || (item.exitCode ?? 0) !== 0) {
     return false
   }
-  const requested = task
+  // Seule la demande propre choisit la commande attendue : « vitest à côté de chaque .tsx », lu dans
+  // le contexte commun d'un plan, faisait refuser `tests.ps1` (code 0, vitest compris) trois fois de
+  // suite au lot 7 de plan-02e10bc4 (run-26218cd842c9-1, 2026-11-20).
+  const requested = demandePropre(task)
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
     .toLowerCase()
@@ -317,6 +320,17 @@ const MENTION_DE_REFERENCE = new RegExp(
 )
 
 /**
+ * « comme <Nom> (chemin:ligne) » : le chemin entre parenthèses situe le MODÈLE nommé juste avant.
+ *
+ * Défaut vécu (2026-12-10, conv-2440) : un fil chef refuse un lot en demandant « Mode et Message
+ * dans la vue de l'écran, comme VueParametres (Pont/EcranParametres.cs:33…) ». Le contrôle final a
+ * exigé la modification de ce modèle à deux runs verts de suite. Un seul mot entre « comme » et la
+ * parenthèse, la parenthèse ouverte juste avant le chemin : « Affiche la valeur comme texte dans
+ * x.ts:12 » garde sa cible.
+ */
+const MODELE_NOMME_EN_PARENTHESE = /\b(?:comme|like)\s+\x60?[\w.]+\x60?\s*\(\s*\x60?$/i
+
+/**
  * La proposition qui PRÉCÈDE un chemin, lettre de lecteur comprise.
  *
  * `CIBLE_ANCREE` commence APRÈS `D:` (le deux-points n'est pas un caractère de chemin), et `:` est
@@ -373,6 +387,16 @@ const HORS_PERIMETRE =
 const MARQUEUR_DOSSIER_JOINT = '=== DOSSIER DE PREUVE AUTOWIN OS ==='
 
 /**
+ * La demande PROPRE au tour ou au lot : sans le dossier de preuve joint (une donnée rapportée) ni le
+ * contexte commun d'un plan de lots (recopié dans chaque lot, il décrit le dépôt). Ce qui suit ces
+ * marqueurs n'exige ni un fichier (`ciblesNommees`) ni une commande de test
+ * (`verificationTargetsRequest`).
+ */
+function demandePropre(task: string): string {
+  return task.split(MARQUEUR_DOSSIER_JOINT)[0].split(ENTETE_CONTEXTE_COMMUN)[0]
+}
+
+/**
  * Un chemin cité AVEC sa lettre de lecteur (`D:/Depot/src/x.ts:12`), ramené au chemin dans son dépôt.
  *
  * Un run écrit dans une copie du dépôt : ses chemins modifiés finissent par `src/x.ts`, jamais par
@@ -394,12 +418,35 @@ function relatifAuDepot(
   return chemin
 }
 
+/**
+ * Le chemin cité vit-il dans la copie du run ? Une ligne ancrée désigne un fichier EXISTANT : un
+ * chemin dont même le dossier manque dans la copie vise un autre dépôt (l'ancienne version d'une
+ * application qu'on refait, un outil voisin), cité comme preuve. Exiger sa modification refusait
+ * un travail juste à chaque passage. Le dossier seul suffit pour garder la cible : un fichier
+ * DÉPLACÉ dans un sous-dossier ou remonté dans le dossier parent (`cibleDeplacee`) reste ainsi
+ * contrôlé tant que son ancien dossier existe.
+ */
+function citeeDansLaCopie(
+  racine: string,
+  chemin: string,
+  existe: (chemin: string) => boolean
+): boolean {
+  const base = racine.replace(/[\\/]+$/u, '')
+  if (existe(`${base}/${chemin}`)) return true
+  const coupure = chemin.lastIndexOf('/')
+  return coupure > 0 && existe(`${base}/${chemin.slice(0, coupure)}`)
+}
+
+/**
+ * `racine` : la copie où le run écrit. Absente (contrat d'une conversation, copie inconnue), aucun
+ * chemin n'est écarté pour son absence : le contrôle garde sa forme d'avant.
+ */
 export function ciblesNommees(
   task: string,
-  existe: (chemin: string) => boolean = existsSync
+  existe: (chemin: string) => boolean = existsSync,
+  racine?: string
 ): string[] {
-  const demande = task.split(MARQUEUR_DOSSIER_JOINT)[0].split(ENTETE_CONTEXTE_COMMUN)[0]
-  const texte = demande.normalize('NFD').replace(/\p{Diacritic}/gu, '')
+  const texte = demandePropre(task).normalize('NFD').replace(/\p{Diacritic}/gu, '')
   const cibles: string[] = []
   for (const match of texte.matchAll(CIBLE_ANCREE)) {
     const index = match.index ?? 0
@@ -409,6 +456,7 @@ export function ciblesNommees(
     if (HORS_PERIMETRE.test(large)) continue
     if (NEGATED_MENTION_PREFIX.test(clauseBefore(texte, index))) continue
     if (MENTION_DE_REFERENCE.test(clauseAvantChemin(texte, index))) continue
+    if (MODELE_NOMME_EN_PARENTHESE.test(clauseAvantChemin(texte, index))) continue
     const avantParenthese = avantParentheseOuverte(texte, index)
     if (avantParenthese !== undefined && QUESTION_DE_LECTURE.test(avantParenthese)) continue
     const lecteur = /(?<![A-Za-z])([A-Za-z]):[\\/]$/.exec(
@@ -417,6 +465,7 @@ export function ciblesNommees(
     const chemin = lecteur
       ? relatifAuDepot(lecteur[1], normalized(match[1]), existe)
       : normalized(match[1])
+    if (racine && !citeeDansLaCopie(racine, chemin, existe)) continue
     if (!cibles.includes(chemin)) cibles.push(chemin)
   }
   return cibles
@@ -428,17 +477,22 @@ function memeChemin(a: string, b: string): boolean {
 }
 
 /**
- * Le fichier modifié est-il la cible nommée, DÉPLACÉE dans un sous-dossier de son ancien dossier ?
+ * Le fichier modifié est-il la cible nommée, DÉPLACÉE dans un sous-dossier de son ancien dossier,
+ * ou REMONTÉE dans le dossier parent de celui-ci ?
  *
  * Une demande écrite avant un rangement de dossiers cite l'ancien chemin (`src/main/x.ts:32`) alors
- * que le fichier vit désormais en `src/main/app/x.ts`. Exiger l'ancien chemin rendait la cible
- * insatisfaisable : seul un faux fichier recréé à l'ancien endroit aurait levé le refus. Le même nom
- * sous l'ancien dossier ne vaut que si l'ancien chemin n'existe PLUS dans la copie qui porte la
- * modification : tant qu'il existe, un homonyme dans un sous-dossier reste un autre fichier.
+ * que le fichier vit désormais en `src/main/app/x.ts`, ou l'inverse : la réparation elle-même sort
+ * `Pont/EcransGeneres/PagesImage.cs` de son dossier vers `Pont/PagesImage.cs`. Exiger l'ancien chemin
+ * rendait la cible insatisfaisable : seul un faux fichier recréé à l'ancien endroit aurait levé le
+ * refus. Le même nom ne vaut que si l'ancien chemin n'existe PLUS dans la copie qui porte la
+ * modification : tant qu'il existe, l'homonyme reste un autre fichier. La remontée s'arrête au
+ * parent direct et jamais à la racine : un nom seul au sommet ne s'ancre à aucun dossier cité.
  */
 // fix-ok: memeChemin ne compare que les fins de chemin ; une demande citant src/main/crash-handlers.ts:32
 // (déplacé en src/main/app/crash-handlers.ts, absent de HEAD) rendait « manquee » sur le fichier réel
-// modifié, mesuré par le test « cible déplacée » rouge avant ce correctif.
+// modifié, mesuré par le test « cible déplacée » rouge avant ce correctif. Même refus à tort, sens
+// inverse, au 29/11/2026 : Pont/EcransGeneres/PagesImage.cs remonté en Pont/PagesImage.cs dans un
+// dépôt de l'utilisateur — test « cible remontée dans son dossier parent » rouge avant ce correctif.
 function cibleDeplacee(
   touche: string,
   cible: string,
@@ -447,17 +501,35 @@ function cibleDeplacee(
   const coupure = cible.lastIndexOf('/')
   if (coupure <= 0) return false
   const dossier = cible.slice(0, coupure + 1)
-  if (!touche.endsWith(cible.slice(coupure))) return false
+  const nom = cible.slice(coupure)
+  if (!touche.endsWith(nom)) return false
+  const racine =
+    racineSousLAncienDossier(touche, dossier) ?? racineDansLeParent(touche, dossier, nom)
+  return racine !== undefined && !existe(`${racine}${cible}`)
+}
+
+/** Racine de la copie quand `touche` vit dans un SOUS-dossier de `dossier` (jamais dans `dossier` même). */
+function racineSousLAncienDossier(touche: string, dossier: string): string | undefined {
   let racine: string
   if (touche.startsWith(dossier)) racine = ''
   else {
     const position = touche.lastIndexOf(`/${dossier}`)
-    if (position < 0) return false
+    if (position < 0) return undefined
     racine = touche.slice(0, position + 1)
   }
   // Au moins un dossier de plus entre l'ancien dossier et le nom : sinon c'est la cible elle-même.
-  if (!touche.slice(racine.length + dossier.length).includes('/')) return false
-  return !existe(`${racine}${cible}`)
+  return touche.slice(racine.length + dossier.length).includes('/') ? racine : undefined
+}
+
+/** Racine de la copie quand `touche` est `<parent de dossier><nom>` ; `nom` commence par « / ». */
+function racineDansLeParent(touche: string, dossier: string, nom: string): string | undefined {
+  const coupure = dossier.lastIndexOf('/', dossier.length - 2)
+  if (coupure <= 0) return undefined
+  const attendu = `${dossier.slice(0, coupure)}${nom}`
+  if (touche === attendu) return ''
+  return touche.endsWith(`/${attendu}`)
+    ? touche.slice(0, touche.length - attendu.length)
+    : undefined
 }
 
 /**
@@ -489,9 +561,10 @@ function ressembleAUnChemin(valeur: string): boolean {
 export function cibleNommeeTouchee(
   task: string,
   evidence: readonly ExecutionEvidence[],
-  existe: (chemin: string) => boolean = existsSync
+  existe: (chemin: string) => boolean = existsSync,
+  racine?: string
 ): 'sans-objet' | 'touchee' | 'manquee' {
-  const cibles = ciblesNommees(task, existe)
+  const cibles = ciblesNommees(task, existe, racine)
   if (cibles.length === 0) return 'sans-objet'
   const touches = evidence
     .filter((item) => item.kind === 'mutation' && successfulEvidence(item))
@@ -548,7 +621,9 @@ export function etatDeCloture(
   task: string,
   phases: readonly { phase: string; text?: string; executionEvidence?: ExecutionEvidence[] }[],
   evidenceOk: boolean,
-  mutationDemandee: boolean
+  mutationDemandee: boolean,
+  /** La copie où le run a écrit : un fichier cité qui n'y est pas n'est pas une cible. */
+  racine?: string
 ): { status: 'green' | 'red'; dod: Array<{ label: string; checked: boolean }> } {
   const lectureSeule = runEnLectureSeule(phases)
   const checks = rootRequirementChecks(task, { phases: [...phases] }).filter(
@@ -572,10 +647,15 @@ export function etatDeCloture(
     !lectureSeule &&
     cibleNommeeTouchee(
       task,
-      phases.flatMap((phase) => phase.executionEvidence ?? [])
+      phases.flatMap((phase) => phase.executionEvidence ?? []),
+      existsSync,
+      racine
     ) === 'manquee'
   if (cibleManquee) {
-    checks.push({ label: libelleCibleNommee(ciblesNommees(task)), checked: false })
+    checks.push({
+      label: libelleCibleNommee(ciblesNommees(task, existsSync, racine)),
+      checked: false
+    })
   }
   // Garde « cadrage refusé » (18/09) : si le DERNIER frame porte encore le refus des cas
   // limites, le run n'a pas de cadrage valide — il ne ferme pas vert. Un frame refait après passe.

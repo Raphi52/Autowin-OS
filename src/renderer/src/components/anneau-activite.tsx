@@ -19,8 +19,9 @@
  * Les couleurs sont des JETONS (anneau-activite.css, a partir des jetons du theme) : le meme dessin
  * vaut pour tous les themes, comme les capsules du fil.
  */
-import React from 'react'
+import React, { useEffect, useRef } from 'react'
 import './anneau-activite.css'
+import { brancherLeReflet } from './reflet-du-pin'
 import {
   ANIMATIONS_D_ATTERRISSAGE,
   casesDuVerdict,
@@ -117,6 +118,31 @@ export function LegendeDesOutils({
         </span>
       ))}
     </>
+  )
+}
+
+/**
+ * LE REFLET DU CADRE : la lumiere de l'anneau du bouton de verre, rejouee sur le bord du bloc
+ * (reflet-du-pin.ts, place dans anneau-activite.css) — le seul reflet de l'anneau. Deux canvas : la
+ * lumiere douce (lueur et verre), puis l'anneau net par-dessus. A poser DANS chaque bloc encadre qui
+ * peut etre EN COURS, en premier enfant de son `<summary>` quand le bloc est un `<details>` : hors du
+ * `summary`, un `<details>` replie ne l'afficherait pas.
+ * SEULEMENT TANT QUE LE BLOC N'A PAS FINI (« cette animation doit etre que sur les blocs qui ont pas
+ * fini », 2026-11-13) : `actif` est l'etat « en cours » du bloc (`is-live`). Fini, le reflet est
+ * retire, canvas et memoire compris : reste l'anneau noir et son liseré de la feuille.
+ */
+export function RefletDuCadre({ actif }: { actif: boolean }): React.JSX.Element | null {
+  return actif ? <RefletEnCours /> : null
+}
+
+function RefletEnCours(): React.JSX.Element {
+  const conteneur = useRef<HTMLSpanElement>(null)
+  useEffect(() => (conteneur.current ? brancherLeReflet(conteneur.current) : undefined), [])
+  return (
+    <span ref={conteneur} className="cadre-reflet" aria-hidden="true">
+      <canvas className="cadre-reflet__lumiere" />
+      <canvas className="cadre-reflet__anneau" />
+    </span>
   )
 }
 

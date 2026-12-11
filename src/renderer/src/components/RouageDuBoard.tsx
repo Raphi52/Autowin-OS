@@ -4,7 +4,8 @@
  * la liste des projets).
  *
  * Il ouvre un menu posé par-dessus la rivière : « Actualiser » (sorti de l'en-tête), « Ton nom sur
- * le Board » (le même réglage que Settings · Interface), puis la liste des projets recopiés
+ * le Board » (le même réglage que Settings · Interface), « Partager mes fils » (la recopie de mes
+ * fils pour les collègues, relue à chaque ouverture du menu), puis la liste des projets recopiés
  * (`ProjetsPartagesDuBoard`, passée en `children` : elle n'existe qu'une fois un dossier choisi).
  */
 import React, { useEffect, useRef, useState } from 'react'
@@ -12,6 +13,7 @@ import type { EtatDuDossierDuBoard } from '../../../shared/board-dossier'
 import { useTextesBoardEtMaintenance } from '../textes-ecrans/board-et-maintenance'
 import { useTextesBoardProjets } from '../textes-ecrans/board-projets'
 import { NomSurLeBoardCompact } from './NomSurLeBoardReglage'
+import { PartageDeMesFilsDuBoard } from './PartageDeMesFils'
 import './RouageDuBoard.css'
 
 export function RouageDuBoard({
@@ -70,6 +72,7 @@ export function RouageDuBoard({
           {chargement ? tBoard('vue.calcul') : tBoard('vue.actualiser')}
         </button>
         <NomSurLeBoardCompact onEnregistre={onNomEnregistre} />
+        <PartageDeMesFilsDuBoard ouvert={ouvert} />
         {children}
       </div>
     </details>

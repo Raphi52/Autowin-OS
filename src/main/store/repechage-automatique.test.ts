@@ -66,6 +66,63 @@ describe('qui mérite d’être repêché sans demander à personne', () => {
   it('ne touche pas à un travail qui n’attend rien', () => {
     expect(estRepechable(candidat({ publication: 'pending' }))).toBe(false)
   })
+
+  // Entrées qui doivent faire échouer une correction fausse :
+  // - un travail validé vert encore en `pending` ou `cleanup-pending` avec `base-dirty` / `base-in-progress`,
+  //   ou `blocked` avec `retry-exhausted`, DOIT être repêché dès que la base est libre ;
+  // - un travail interrompu, annulé ou en cours (`interrupted`, `cancelled`, `running`) NE DOIT JAMAIS
+  //   être repêché même avec `base-dirty` ou `retry-exhausted`.
+  it('repêche un travail validé vert en attente (`pending` / `cleanup-pending`) bloqué par la base, ou `blocked` + `retry-exhausted`', () => {
+    expect(
+      estRepechable(
+        candidat({ publication: 'pending', attentionReason: 'base-dirty', verdict: 'green' })
+      )
+    ).toBe(true)
+    expect(
+      estRepechable(
+        candidat({ publication: 'pending', attentionReason: 'base-in-progress', verdict: 'green' })
+      )
+    ).toBe(true)
+    expect(
+      estRepechable(
+        candidat({ publication: 'blocked', attentionReason: 'retry-exhausted', verdict: 'green' })
+      )
+    ).toBe(true)
+  })
+
+  it('reprend immédiatement un travail vert `pending` + `base-dirty` dès que le dépôt est libre', () => {
+    const enAttente = candidat({
+      runId: 'vert-pending',
+      publication: 'pending',
+      attentionReason: 'base-dirty',
+      verdict: 'green'
+    })
+    // Dépôt encore occupé : aucune tentative.
+    expect(travauxARepecher([enAttente], new Map(), 1_000, new Map(), () => true)).toEqual([])
+    // Dépôt libre : repris immédiatement même après le plafond.
+    expect(
+      travauxARepecher(
+        [enAttente],
+        new Map([['vert-pending', 999]]),
+        1_000,
+        new Map([['vert-pending', ESSAIS_AUTOMATIQUES_MAX + 2]]),
+        () => false
+      )
+    ).toEqual(['vert-pending'])
+  })
+
+  it('DISCRIMINANT : ne repêche JAMAIS un travail interrompu, annulé ou encore en cours', () => {
+    for (const verdict of ['interrupted', 'cancelled', 'running'] as const) {
+      expect(
+        estRepechable(candidat({ publication: 'blocked', attentionReason: 'base-dirty', verdict }))
+      ).toBe(false)
+      expect(
+        estRepechable(
+          candidat({ publication: 'pending', attentionReason: 'retry-exhausted', verdict })
+        )
+      ).toBe(false)
+    }
+  })
 })
 
 describe('à quelle cadence le balayage repasse', () => {

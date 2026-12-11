@@ -1,5 +1,4 @@
-import { estDepotAutowin } from '../git/git-apres-fil'
-import { controleDeSeparation } from '../git/controle-de-separation'
+import { controleDeSeparation, texteReserve } from '../git/controle-de-separation'
 import { titreDeCommitAuto } from '../git/titre-de-commit'
 import type { TypageAvantPublication } from '../verify/typage-avant-publication'
 
@@ -14,8 +13,9 @@ import type { TypageAvantPublication } from '../verify/typage-avant-publication'
  *     `HEAD:refs/heads/<branche auto>` et sa PR ne sont que le repli quand un dépôt refuse ce push.
  *  2. **On ne déplace jamais le HEAD local** — pas de `checkout -b` : l'utilisateur travaille peut-être
  *     dans ce dépôt. Le commit va sur la branche courante, la publication sur une branche distante.
- *  3. **Un dépôt qui n'est pas Autowin ne part jamais** (`estDepotAutowin`, avant tout push et toute
- *     PR) : un tour dans un autre projet ne pousse pas vers son serveur. Le commit local reste.
+ *  Ces règles valent pour TOUT dépôt, pas seulement celui d'Autowin (2026-11-21) : un tour dans un
+ *  autre projet pousse vers son serveur comme ici. Seuls le crochet `ALLOW_MAIN_PUSH` et le contrôle des
+ *  noms d'entreprise sont propres au dépôt d'Autowin, et ils s'éteignent seuls ailleurs.
  *
  * Le périmètre est explicite : les dépôts sont PARTAGÉS entre conversations, donc on ne commite QUE ce
  * qu'une preuve rattache au run — jamais `add -A`, ni « tout ce qui a changé pendant le run », qui
@@ -137,13 +137,10 @@ export type AutoCloseResult =
         /** Tour d'un fil en copie : la porte attend (fichier non commité dans le dossier partagé…). */
         | 'porte-en-attente'
         /**
-         * Dépôt qui n'est pas celui d'Autowin : aucun envoi (ni push, ni branche dédiée, ni PR). Le
-         * commit local, lui, reste ; l'annonce du fil le dit.
-         */
-        | 'depot-tiers'
-        /**
-         * Un élément réservé à l'entreprise (nom, terme, fichier privé) était dans un commit que le rejeu
-         * allait créer : ce commit n'a pas été fait, rien n'est parti. `detail` ne dit que « commit ».
+         * Un élément réservé à l'entreprise (nom, terme, fichier privé) était dans un commit à créer : ce
+         * commit n'a pas été fait, rien n'est parti. `detail` vaut « commit » pour un commit du rejeu (déjà
+         * dans l'historique local, aucun fichier à corriger) ; pour le commit du travail lui-même, il nomme
+         * les fichiers fautifs (`controleDeSeparation`), jamais le terme.
          */
         | 'separation-entreprise'
       detail?: string
@@ -242,6 +239,22 @@ export async function autoCloseRun(input: AutoCloseInput): Promise<AutoCloseResu
     }
 
     const baseSha = (await runGit(['rev-parse', 'HEAD'], repo)).trim()
+    // fix-ok: cause mesurée — le crochet de commit refusait un nom réservé, et la clôture rendait
+    // « failed » avec sa seule première ligne : aucun fichier nommé, aucun tour de réparation lancé
+    // (test « le commit du tour lui-même porte le terme »). Le même contrôle passe ici AVANT le commit,
+    // sur les seuls chemins du commit, et son refus nomme les fichiers (jamais le terme).
+    const separation = await controleDeSeparation({
+      copie: repo,
+      base: baseSha,
+      arbre: (await runGit(['write-tree'], repo)).trim(),
+      message,
+      git: runGit,
+      ...(paths?.length ? { chemins: paths } : {})
+    })
+    if (!separation.ok) {
+      await runGit(['read-tree', indexTree], repo)
+      return { status: 'skipped', reason: 'separation-entreprise', detail: separation.raison }
+    }
     await runGit(
       paths?.length
         ? ['commit', '--only', '-m', message, '--', ...paths]
@@ -470,11 +483,16 @@ async function publishRunCommits(input: {
    * dédiée puis on ouvre une PR vers la branche courante.
    */
   direct?: boolean
+  /**
+   * Le push direct seul, sans rejeu ni branche dédiée (`publierLesCommitsLocaux`) : refusé, rien ne
+   * part. `branch` n'est alors jamais poussée, sa garde de nom ne s'applique pas.
+   */
+  seulementDirect?: boolean
   openPr?: PrOpener
   title?: string
 }): Promise<AutoCloseResult> {
   const { repo, publication, branch, runGit } = input
-  if (PROTECTED.test(branch.trim())) {
+  if (!input.seulementDirect && PROTECTED.test(branch.trim())) {
     return { status: 'skipped', reason: 'protected-branch', detail: branch }
   }
   const { baseSha, publishedSha } = publication
@@ -529,11 +547,8 @@ async function publishRunCommits(input: {
 
     const remotes = (await runGit(['remote'], repo)).trim()
     if (!remotes) return { status: 'skipped', reason: 'no-remote' }
-    // GARDE D'ENVOI : seul le dépôt d'Autowin part vers son serveur. Un autre dépôt (NéoRIG : origin
-    // sur Azure) garde son commit local, sans push direct, sans branche dédiée, sans PR.
-    // fix-ok: cause mesurée — publishRunCommits n'avait aucune garde de dépôt : sur un témoin sans
-    // package.json Autowin, les 3 tests « garde d'envoi » rendaient status « pushed » (run-autoclose.test.ts).
-    if (!estDepotAutowin(repo)) return { status: 'skipped', reason: 'depot-tiers' }
+    // Tout dépôt part vers son serveur, pas seulement celui d'Autowin (2026-11-21, choix de l'utilisateur :
+    // la garde « dépôt tiers » du 08/11 gardait en local tout le travail d'un dépôt de l'utilisateur, conv-2106).
     let base: string | undefined
     let directRefused: string | undefined
     if (input.direct) {
@@ -548,6 +563,8 @@ async function publishRunCommits(input: {
         } catch (error) {
           directRefused = (error instanceof Error ? error.message : String(error)).slice(0, 300)
         }
+        if (input.seulementDirect)
+          return { status: 'failed', error: `push direct refusé : ${directRefused}` }
         const rejeu = await rejouerSurLeDistant({
           repo,
           runGit,
@@ -574,6 +591,8 @@ async function publishRunCommits(input: {
         )
       }
     }
+    if (input.seulementDirect)
+      return { status: 'failed', error: 'tête détachée : aucune branche courante où pousser' }
     await runGit(['push', 'origin', `${publishedSha}:refs/heads/${branch}`], repo)
     if (!input.direct || !base) return { status: 'pushed', branch, files: files.length }
     try {
@@ -668,6 +687,117 @@ async function publishLegacyRunCommits(input: {
   } catch (error) {
     return { status: 'failed', error: error instanceof Error ? error.message : String(error) }
   }
+}
+
+/** Un commit de la plage, avec ce qu'il dit de son fil. */
+export interface CommitLocal {
+  sha: string
+  /** Plus d'un parent : une fusion, dont les commits apportés sont aussi dans la plage. */
+  parents: number
+  sujet: string
+  /** Le fil d'un passage de porte (ligne finale `Porte: conv-N`, `garder-un-essai.ts`). */
+  porte?: string
+}
+
+/** Les commits de la branche courante que le distant n'a pas, et les fichiers qu'ils changent. */
+export interface PlageDesCommitsLocaux {
+  branche: string
+  /** La pointe de `origin/<branche>` lue ici. Différente de `base` : le distant a des commits que la branche n'a pas. */
+  amont: string
+  /** Le dernier commit commun avec `origin/<branche>`. */
+  base: string
+  /** La pointe lue ici : c'est elle qui est contrôlée puis poussée, pas un HEAD relu plus tard. */
+  tete: string
+  fichiers: string[]
+  /** Tous les commits de `base..tete`, fusions et commits qu'elles apportent compris. */
+  commits: CommitLocal[]
+}
+
+/**
+ * LES COMMITS RESTÉS SUR LA BRANCHE LOCALE : le passage d'un fil en copie y entre sans partir
+ * (`garder-un-essai.ts`). `undefined` = rien à pousser : tête détachée, aucun suivi de
+ * `origin/<branche>`, ou aucune avance. Une lecture git qui échoue au-delà lève : l'appelant le dit.
+ */
+export async function plageDesCommitsLocaux(
+  repo: string,
+  runGit: GitRunner
+): Promise<PlageDesCommitsLocaux | undefined> {
+  const branche = (await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], repo)).trim()
+  if (!branche || branche === 'HEAD') return undefined
+  const suivi = `refs/remotes/origin/${branche}`
+  // Hors ligne, le suivi déjà connu sert : s'il est en retard, le push direct est refusé
+  // (`publierLesCommitsLocaux` ne tente rien d'autre), et rien n'est perdu.
+  await runGit(['fetch', '--quiet', 'origin', `+refs/heads/${branche}:${suivi}`], repo).catch(
+    () => ''
+  )
+  let amont: string
+  try {
+    amont = (await runGit(['rev-parse', '--verify', suivi], repo)).trim()
+  } catch {
+    return undefined
+  }
+  const tete = (await runGit(['rev-parse', 'HEAD'], repo)).trim()
+  const base = (await runGit(['merge-base', amont, tete], repo)).trim()
+  if (!base || base === tete) return undefined
+  // `-z` : sans lui, git cite entre guillemets un chemin accentué, que les contrôles ne trouveraient pas.
+  const fichiers = (await runGit(['diff', '--name-only', '-z', '--no-renames', base, tete], repo))
+    .split('\0')
+    .map((chemin) => chemin.trim())
+    .filter(Boolean)
+  // Champs séparés par une tabulation, commits par un octet nul : un sujet ne contient ni l'un ni l'autre.
+  const commits = (
+    await runGit(
+      [
+        'log',
+        '-z',
+        '--format=%H%x09%P%x09%(trailers:key=Porte,valueonly,separator=%x2C)%x09%s',
+        `${base}..${tete}`
+      ],
+      repo
+    )
+  )
+    .split('\0')
+    .filter((ligne) => ligne.trim())
+    .map((ligne): CommitLocal => {
+      const [sha = '', parents = '', porte = '', ...sujet] = ligne.trim().split('\t')
+      return {
+        sha,
+        parents: parents.split(' ').filter(Boolean).length,
+        sujet: sujet.join('\t'),
+        ...(porte.trim() ? { porte: porte.trim() } : {})
+      }
+    })
+  return { branche, amont, base, tete, fichiers, commits }
+}
+
+/**
+ * Pousse `plage.tete`, et rien d'autre, par le PUSH DIRECT de toute publication (secret, garde de
+ * dépôt). Ni rejeu au-dessus d'un distant qui a avancé, ni branche dédiée : l'un comme l'autre
+ * enverrait un état que le typage et les tests de la passe n'ont pas jugé. Refusé, il reste sur la
+ * branche locale, et la passe le dit.
+ */
+export async function publierLesCommitsLocaux(input: {
+  repo: string
+  plage: PlageDesCommitsLocaux
+  runGit: GitRunner
+}): Promise<AutoCloseResult> {
+  const { repo, plage, runGit } = input
+  // Une autre branche pendant les contrôles (plusieurs minutes) : la pointe jugée n'est pas la sienne.
+  const courante = (await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], repo)).trim()
+  if (courante !== plage.branche)
+    return {
+      status: 'skipped',
+      reason: 'invalid-publication-range',
+      detail: `la branche courante est ${courante}, plus ${plage.branche}`
+    }
+  return publishRunCommits({
+    repo,
+    publication: { baseSha: plage.base, publishedSha: plage.tete },
+    branch: plage.branche,
+    runGit,
+    direct: true,
+    seulementDirect: true
+  })
 }
 
 /** Nom de branche de publication d'un run — stable, lisible, jamais protégé. */
@@ -863,14 +993,16 @@ export function projectPublicationNeedsRetry(report: AutoCloseReport): boolean {
 
 /**
  * Message de commit : `type(zone): phrase (run-…)` tiré de la tâche du run (`titre-de-commit.ts`)
- * Une tâche qui ne nomme pas le travail garde l'ancien `auto(run-…): …`.
+ * Une tâche qui ne nomme pas le travail garde l'ancien `auto(run-…): …`. Une tâche qui nomme l'entreprise
+ * non plus : le contrôle de séparation refuserait le commit du run entier.
  */
-function autoCloseMessage(task: string, runId: string): string {
+function autoCloseMessage(task: string, runId: string, projectRepo: string): string {
   return titreDeCommitAuto({
     id: runId,
     demande: task,
     zoneParDefaut: 'agent',
-    repli: 'travail agent'
+    repli: 'travail agent',
+    estReserve: texteReserve(projectRepo)
   })
 }
 
@@ -900,7 +1032,7 @@ export async function closeGreenRunOnDisk(input: {
   const runGit: GitRunner = input.runGit ?? (await defaultGitRunner())
 
   const branch = autoCloseBranch(input.runId)
-  const message = autoCloseMessage(input.task, input.runId)
+  const message = autoCloseMessage(input.task, input.runId, input.projectRepo)
 
   /**
    * Publie un dépôt en n'y prenant QUE ce que le run a produit.

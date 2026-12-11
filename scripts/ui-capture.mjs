@@ -81,6 +81,10 @@
  *                                    `saisie:<texte>` (conv-1338) = pose ce texte dans le premier
  *                                    `textarea` AU MILIEU de la chaine : `--taper` joue apres les
  *                                    clics, donc rien ne pouvait cliquer ce que la frappe ouvre.
+ *                                    `souris:<x>,<y>` = VRAIE souris posee a ce point de page, sans
+ *                                    clic : le survol d'une scene dessinee (toile de l'Accueil).
+ *                                    Le Quartier se charge APRES la vue : un seul geste tombe avant
+ *                                    lui (clic-sans-effet) ; repeter l'etape (`>>`) sur quelques s.
  *         [--state attention|occupe|atterrissage-reussi|atterrissage-echec|arrivee]
  *         [--state-selector <sel>] force un etat DOM (defaut
  *                                    `.chat-mosaic-window`) que la navigation seule ne produit pas.
@@ -235,6 +239,13 @@ export const verdictMouvement = ({ selecteur, occurrences }) => {
       echecs.push(`occurrence-invisible(${nom}, ${taille})`)
       return
     }
+    // HORS DE LA FENETRE : non photographiee, donc non mesuree — ni immobile, ni a court d'images.
+    // La photographier faisait expirer TOUT le releve (Chrome ne rend pas une zone hors fenetre),
+    // et un selecteur qui vise aussi les tours plus anciens d'un fil en a toujours.
+    if (occurrence.horsChamp) {
+      echecs.push(`occurrence-hors-champ(${nom}, ${taille})`)
+      return
+    }
     const ratios = occurrence.ratios ?? []
     if (ratios.length === 0) {
       // Une seule frame ne prouve rien : sans deuxieme instant, « immobile » et « pas mesure » sont
@@ -276,7 +287,9 @@ export const accuseDImage = (message) =>
  * selecteur de clic ordinaire.
  */
 export const gesteDeLEtape = (etape) => {
-  const prefixe = /^(alt-souris|alt|selection|survol|point|saisie):\s*(.+)$/u.exec(etape.trim())
+  const prefixe = /^(alt-souris|alt|selection|survol|point|saisie|souris):\s*(.+)$/u.exec(
+    etape.trim()
+  )
   if (!prefixe) return { geste: 'clic', selecteur: etape.trim() }
   const geste = {
     'alt-souris': 'alt-souris',
@@ -284,7 +297,8 @@ export const gesteDeLEtape = (etape) => {
     selection: 'selection',
     survol: 'survol',
     point: 'point',
-    saisie: 'saisie'
+    saisie: 'saisie',
+    souris: 'souris'
   }[prefixe[1]]
   return { geste, selecteur: prefixe[2].trim() }
 }
@@ -320,6 +334,16 @@ export const scriptDuPoint = (selecteur) => `(() => {
   const r = cible.getBoundingClientRect()
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
 })()`
+
+/**
+ * Le point de `souris:<x>,<y>`, en pixels de page, ou `null` s'il ne se lit pas. Pure. Une scene
+ * dessinee dans une toile (le Quartier de l'Accueil) n'a aucun element a viser : son survol ne se
+ * prouve qu'en posant la vraie souris a un point lu sur une premiere capture.
+ */
+export const pointDeLaSouris = (texte) => {
+  const m = /^(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)$/u.exec(texte.trim())
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : null
+}
 
 /** Les ordres d'un vrai clic gauche, Alt tenu (`modifiers: 1` dans le pilotage du navigateur). */
 export const clicAltSouris = ({ x, y }) => [
@@ -1535,6 +1559,11 @@ const main = async () => {
     // photo, qui force une image, montrait l'Observatory. Avec le flux, on attend en plus la fin du
     // fondu apres CHAQUE etape : l'etape suivante vise un element de la vue qui vient de s'ouvrir.
     await ouvrirFlux()
+    // UN CLIC DE L'UTILISATEUR PART D'UNE FENETRE QUI A LE FOCUS (2026-11-25, conv-2163). La fenetre
+    // cachee, elle, ne l'a jamais : `document.hasFocus()` y vaut false, et ce qui l'exige echoue en
+    // silence — mesure : clic sur l'identifiant `conv-XXX` de l'en-tete, `navigator.clipboard.writeText`
+    // refuse, presse-papiers vide, `clic-sans-effet` (code 5). Meme emulation que pour --taper.
+    await envoyer('Emulation.setFocusEmulationEnabled', { enabled: true })
     declencheurTrouve = true
     for (const etape of etapes) {
       const geste = gesteDeLEtape(etape)
@@ -1549,6 +1578,11 @@ const main = async () => {
         // Le geste capture l'element AVANT de changer de vue (1,5 s au plus, alt-clic.ts) : une
         // capture prend environ 1 s dans l'instance cachee, soit plus que la pause ordinaire.
         await new Promise((r) => setTimeout(r, 2500))
+      } else if (geste.geste === 'souris') {
+        // La vraie souris, sans clic : le navigateur choisit lui-meme l'element sous le point.
+        const point = pointDeLaSouris(geste.selecteur)
+        trouve = Boolean(point)
+        if (point) await envoyer('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
       } else {
         trouve = await evaluer(scriptDuGeste(geste))
       }
@@ -2024,11 +2058,20 @@ const main = async () => {
         total: noeuds.length,
         boites: noeuds.slice(0, ${PLAFOND}).map((n) => {
           const r = n.getBoundingClientRect()
+          // La photo ne prend que la part de la boite DANS la fenetre : Chrome ne rend jamais
+          // celle d'une zone hors de la fenetre, et la capture expirait apres 120 s.
+          const gauche = Math.max(r.left, 0)
+          const haut = Math.max(r.top, 0)
+          const largeurVue = Math.min(r.right, window.innerWidth) - gauche
+          const hauteurVue = Math.min(r.bottom, window.innerHeight) - haut
           return {
-            x: r.left + window.scrollX,
-            y: r.top + window.scrollY,
+            x: gauche + window.scrollX,
+            y: haut + window.scrollY,
             largeur: Math.round(r.width),
-            hauteur: Math.round(r.height)
+            hauteur: Math.round(r.height),
+            largeurVue: Math.round(largeurVue),
+            hauteurVue: Math.round(hauteurVue),
+            horsChamp: r.width >= 1 && r.height >= 1 && (largeurVue < 1 || hauteurVue < 1)
           }
         })
       }
@@ -2076,11 +2119,11 @@ const main = async () => {
 
     const occurrences = []
     for (const boite of boites.boites) {
-      if (boite.largeur < 1 || boite.hauteur < 1) {
+      if (boite.largeur < 1 || boite.hauteur < 1 || boite.horsChamp) {
         occurrences.push({ ...boite, ratios: [] })
         continue
       }
-      const clip = { x: boite.x, y: boite.y, width: boite.largeur, height: boite.hauteur }
+      const clip = { x: boite.x, y: boite.y, width: boite.largeurVue, height: boite.hauteurVue }
       const prises = []
       for (let f = 0; f < frames; f++) {
         // scale 1 : le rendu VRAI. C'est ici que se joue l'honnetete de l'outil.
@@ -2160,7 +2203,9 @@ const main = async () => {
         intervalle,
         ...(tauxDeLecture !== 1 ? { ralenti: Math.round(1 / tauxDeLecture) } : {}),
         occurrencesTotal: boites.total,
-        occurrencesMesurees: occurrences.length,
+        // Seules celles qui ont ete photographiees : une occurrence hors champ ou invisible est
+        // listee, pas mesuree.
+        occurrencesMesurees: occurrences.filter((o) => o.ratios.length > 0).length,
         ...(boites.total > occurrences.length
           ? { tronque: `${boites.total - occurrences.length} occurrence(s) non mesuree(s)` }
           : {}),

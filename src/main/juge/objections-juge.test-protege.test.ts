@@ -46,6 +46,30 @@ describe('le fichier TEST: du juge est protégé pendant la réparation', () => 
     writeFileSync(join(r, 'src', 'b.test.ts'), 'nouveau')
     expect(motifsTestModifie(avant, empreintesTestsDuJuge(verdict('src/b.test.ts'), r))).toEqual([])
   })
+  // Vu sur conv-2437 (lot 3 de plan-d1422f81, 10/12/2026) : « TEST: docs/recherche-nationale.md |
+  // grep -cP "\x07" … (doit rendre 0) ». La doc était l'OBJET du reproche : figée, chaque correction
+  // était refusée, et le lot a dû repartir dans un travail neuf.
+  it('une doc désignée en TEST: est l’objet à corriger, pas un test : elle n’est pas figée', () => {
+    const r = racine()
+    mkdirSync(join(r, 'docs'))
+    writeFileSync(join(r, 'docs', 'recherche.md'), 'web\\src\x07ccueil')
+    const v = 'DEFAUT: x\nOBJECTIONS:\n- MAJEUR: BEL dans la doc | TEST: docs/recherche.md | grep -cP "\\x07" docs/recherche.md'
+    const avant = empreintesTestsDuJuge(v, r)
+    writeFileSync(join(r, 'docs', 'recherche.md'), 'web\\src\\accueil')
+    expect(motifsTestModifie(avant, empreintesTestsDuJuge(v, r))).toEqual([])
+  })
+  it('jumeau : un vrai test désigné en TEST: reste figé à côté d’une doc', () => {
+    const r = racine()
+    mkdirSync(join(r, 'docs'))
+    writeFileSync(join(r, 'docs', 'recherche.md'), 'avant')
+    const v = `${verdict('src/a.test.ts')}\n- MAJEUR: doc | TEST: docs/recherche.md | grep -c x docs/recherche.md`
+    const avant = empreintesTestsDuJuge(v, r)
+    writeFileSync(join(r, 'docs', 'recherche.md'), 'apres')
+    writeFileSync(join(r, 'src', 'a.test.ts'), 'expect(1).toBe(1)')
+    const motifs = motifsTestModifie(avant, empreintesTestsDuJuge(v, r))
+    expect(motifs).toHaveLength(1)
+    expect(motifs[0]).toContain('src/a.test.ts')
+  })
   it('chemin relatif avec \\ et chemin absolu désignent le même fichier', () => {
     const r = racine()
     const avant = empreintesTestsDuJuge(verdict('src\\a.test.ts'), r)

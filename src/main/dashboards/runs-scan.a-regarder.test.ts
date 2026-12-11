@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -8,6 +8,9 @@ import {
   compterHorsFenetreARegarder,
   demandeUnRegard,
   LIMITE_RUNS_SNAPSHOT,
+  listerHorsFenetreARegarder,
+  raisonDuRegard,
+  rangementDans,
   scanRunsPourSnapshot,
   SEUIL_ROUGE_ANCIEN_JOURS
 } from './runs-scan'
@@ -97,6 +100,16 @@ function racineAvecHistorique(): string {
       ligneDeJournal: `[${dateAvant(1)}] Reprise — gate BLOQUÉ: intégration locale non terminée; blocage d’intégration: base-dirty — cause: des fichiers non committés de la base bloquent la publication`
     },
     {
+      // Jumeau du rangement ci-dessous : rangé, puis le journal a bougé APRÈS (une reprise). Le
+      // rangement ne couvre que ce qu'on a vu : ce rouge redemande un regard.
+      nom: 'rouge-range-puis-repris',
+      status: 'red',
+      joursDepuis: 10,
+      dod: [0, 2],
+      ligneDeJournal: `[${dateAvant(8)}] Rangé : travail repris dans conv-autre, vert.`,
+      cloture: `[${dateAvant(3)}] Orchestration en échec: le juge refuse la reprise.`
+    },
+    {
       // Jumeau de l'abandon ci-dessous : la phrase est CITÉE dans une note, elle n'est pas la ligne de
       // clôture. Ce rouge n'a donc pas été abandonné, et il compte.
       nom: 'rouge-10j-cite-la-mention',
@@ -106,6 +119,14 @@ function racineAvecHistorique(): string {
       ligneDeJournal: `[${dateAvant(10)}] Note : la phrase « Abandonné : l'app s'est arrêtée avant la clôture » est citée ici, sans clôture.`
     },
     // NON COMPTÉS
+    {
+      // Rangé après lecture, motif écrit : le travail a été repris ailleurs. Rien ne change son statut.
+      nom: 'rouge-range',
+      status: 'red',
+      joursDepuis: 10,
+      dod: [0, 2],
+      ligneDeJournal: `[${dateAvant(1)}] Rangé : relancé dans le même fil, vert le lendemain.`
+    },
     { nom: 'rouge-31j', status: 'red', joursDepuis: SEUIL_ROUGE_ANCIEN_JOURS + 1 },
     {
       nom: 'rouge-reecrit-recemment',
@@ -243,17 +264,138 @@ describe('demandeUnRegard — la règle, cas par cas', () => {
   it('un vert qui attend la réponse de l’utilisateur demande un regard', () => {
     expect(demandeUnRegard(r({ decisionAttendue: true }), 5)).toBe(true)
   })
+
+  // fix-ok: cause mesurée — `demandeUnRegard` ne lisait aucune marque de rangement : un run lu et classé (repris ailleurs, doublon) restait compté jusqu'à ses 30 jours, ou pour toujours s'il était ouvert.
+  // Le rangement est un geste écrit, avec son motif : il sort le run du compte quel que soit le cas
+  // qui l'y mettait, sans toucher au statut. Chaque cas a son jumeau compté juste au-dessus.
+  it('un run rangé ne demande plus de regard, quel que soit le cas qui l’y mettait', () => {
+    expect(demandeUnRegard(r({ status: 'red', dodChecked: 0 }), 10, false, false, true)).toBe(false)
+    expect(demandeUnRegard(r({ status: 'open', dodChecked: 0 }), 400, false, false, true)).toBe(
+      false
+    )
+    expect(demandeUnRegard(r({ decisionAttendue: true }), 5, false, false, true)).toBe(false)
+    expect(
+      demandeUnRegard(
+        r({ status: 'interrupted', interruption: 'publication' }),
+        2,
+        false,
+        false,
+        true
+      )
+    ).toBe(false)
+    expect(demandeUnRegard(r({ status: 'interrupted' }), 1, true, false, true)).toBe(false)
+  })
+})
+
+describe('raisonDuRegard — ce qui met un run dans le compte, nommé', () => {
+  const r = (over: Partial<RunSummary>): RunSummary => ({
+    status: 'green',
+    dodTotal: 1,
+    dodChecked: 1,
+    journalEvents: 0,
+    defauts: 0,
+    ...over
+  })
+
+  it('nomme chaque cas compté, et rien pour un cas exclu', () => {
+    expect(raisonDuRegard(r({ decisionAttendue: true }), 5)).toBe('decision-attendue')
+    expect(raisonDuRegard(r({ status: 'interrupted', interruption: 'publication' }), 2)).toBe(
+      'publication-refusee'
+    )
+    expect(raisonDuRegard(r({ status: 'interrupted' }), 1, true)).toBe('integration-bloquee')
+    expect(raisonDuRegard(r({ status: 'red', dodChecked: 0 }), 10)).toBe('rouge-recent')
+    expect(raisonDuRegard(r({ status: 'open', dodChecked: 0 }), 400)).toBe('ouvert-fige')
+    expect(raisonDuRegard(r({ status: 'unknown', dodChecked: 0 }), 400)).toBe('statut-illisible')
+    expect(raisonDuRegard(r({ status: 'running', dodChecked: 0 }), 400)).toBe('statut-fossile')
+    expect(raisonDuRegard(r({}), 7)).toBeNull()
+    expect(raisonDuRegard(r({ status: 'red', dodChecked: 0 }), 10, false, false, true)).toBeNull()
+  })
+})
+
+describe('rangementDans — la marque posée par scripts/ranger-runs.mjs', () => {
+  const md = (journal: string): string =>
+    `status: red\nsession: conv-1\n\n## Besoin\n- [ ] critère\n\n## Journal\n${journal}\n\n## Défauts\n`
+
+  it('lit la ligne de journal « [date] Rangé : motif »', () => {
+    expect(
+      rangementDans(
+        md('[2026-12-03] Rangé : repris dans conv-12, vert.\n[2026-11-20] Orchestration lancée.')
+      )
+    ).toBe(true)
+  })
+
+  it('une phrase qui CITE le rangement n’est pas un rangement', () => {
+    expect(rangementDans(md('[2026-11-20] Note : « Rangé : motif » est cité ici.'))).toBe(false)
+  })
+
+  it('un rangement sans motif n’en est pas un', () => {
+    expect(rangementDans(md('[2026-12-03] Rangé : \n[2026-11-20] Orchestration lancée.'))).toBe(
+      false
+    )
+  })
+
+  it('une ligne de journal datée APRÈS le rangement le périme : le run a bougé depuis', () => {
+    expect(
+      rangementDans(
+        md(
+          '[2026-12-04] Orchestration en échec: reprise refusée.\n[2026-12-03] Rangé : repris ailleurs.\n[2026-11-20] Orchestration lancée.'
+        )
+      )
+    ).toBe(false)
+  })
+
+  it('une ligne du même jour que le rangement ne le périme pas', () => {
+    expect(
+      rangementDans(
+        md('[2026-12-03] Rangé : repris ailleurs.\n[2026-12-03] Orchestration en échec: refus.')
+      )
+    ).toBe(true)
+  })
 })
 
 describe('compterHorsFenetreARegarder — ce que le chat compte vraiment', () => {
-  it('compte les 7 travaux qui demandent un regard, sur 15 hors fenêtre', async () => {
+  it('compte les 8 travaux qui demandent un regard, sur 17 hors fenêtre', async () => {
     const root = racineAvecHistorique()
-    expect(await compterHorsFenetreARegarder(root)).toBe(7)
+    expect(await compterHorsFenetreARegarder(root)).toBe(8)
   })
 
   it('le total hors fenêtre reste celui du scan (le Board le garde)', async () => {
     const root = racineAvecHistorique()
-    expect((await scanRunsPourSnapshot(root)).horsFenetre).toBe(15)
+    expect((await scanRunsPourSnapshot(root)).horsFenetre).toBe(17)
+  })
+
+  it('la liste nomme les mêmes runs que le compte, chacun avec sa raison', async () => {
+    const root = racineAvecHistorique()
+    const liste = await listerHorsFenetreARegarder(root)
+    expect(liste).toHaveLength(await compterHorsFenetreARegarder(root))
+    const parSujet = Object.fromEntries(liste.map((l) => [l.subject, l.raison]))
+    expect(parSujet).toEqual({
+      'rouge-10j': 'rouge-recent',
+      'rouge-29j': 'rouge-recent',
+      'ouvert-3j': 'ouvert-fige',
+      'rouge-dod-complete': 'rouge-recent',
+      'attente-de-publication': 'publication-refusee',
+      'integration-bloquee': 'integration-bloquee',
+      'rouge-range-puis-repris': 'rouge-recent',
+      'rouge-10j-cite-la-mention': 'rouge-recent'
+    })
+  })
+
+  // Le script de rangement garde la date du fichier (sinon les runs rangés rempliraient la fenêtre
+  // des 24 plus récents) : le relevé en cache doit voir le changement par la taille.
+  it('un rangement posé sans changer la date du fichier sort le run du compte suivant', async () => {
+    const root = racineAvecHistorique()
+    expect(await compterHorsFenetreARegarder(root)).toBe(8)
+    const p = join(root, 'conv-ancien', 'rouge-10j-workspace', 'RUN.md')
+    const avant = statSync(p)
+    const md = readFileSync(p, 'utf8').replace(
+      '## Journal\n',
+      `## Journal\n[${dateAvant(0)}] Rangé : test du cache.\n`
+    )
+    writeFileSync(p, md, 'utf8')
+    utimesSync(p, avant.atime, avant.mtime)
+    expect(statSync(p).mtimeMs).toBe(avant.mtimeMs)
+    expect(await compterHorsFenetreARegarder(root)).toBe(7)
   })
 
   // fix-ok: cause mesurée — le `catch` rendait null en silence : un RUN.md illisible sortait du compte sans trace. Ce test casse si le signal disparaît.
@@ -261,7 +403,7 @@ describe('compterHorsFenetreARegarder — ce que le chat compte vraiment', () =>
     const root = racineAvecIllisible()
     const avertir = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
-      expect(await compterHorsFenetreARegarder(root)).toBe(7)
+      expect(await compterHorsFenetreARegarder(root)).toBe(8)
       expect(avertir).toHaveBeenCalledWith(
         expect.stringMatching(/RUN\.md illisible.*illisible-workspace/),
         expect.anything()
@@ -294,10 +436,10 @@ describe('chemin chaud — le compte n’ajoute aucune lecture au tour de chat',
   it('le premier appel rend le total sans attendre le compte, puis le compte arrive', async () => {
     const root = racineAvecHistorique()
     const premier = await scanRunsPourSnapshot(root)
-    expect(premier.horsFenetre).toBe(15)
+    expect(premier.horsFenetre).toBe(17)
     expect(premier.horsFenetreARegarder).toBeUndefined()
     await vi.waitFor(async () =>
-      expect((await scanRunsPourSnapshot(root)).horsFenetreARegarder).toBe(7)
+      expect((await scanRunsPourSnapshot(root)).horsFenetreARegarder).toBe(8)
     )
   })
 

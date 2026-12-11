@@ -1,14 +1,14 @@
 import {
   appendFileSync,
   closeSync,
-  existsSync,
   fstatSync,
   mkdirSync,
   openSync,
   readSync,
   readdirSync
 } from 'node:fs'
-import { join } from 'node:path'
+import { appendFile, mkdir } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 
 /**
  * Ledger d'activité des agents IN-APP — append-only JSONL, un fichier par jour
@@ -175,9 +175,26 @@ export class TraceLedger {
     return join(this.dir, `trace-${d}.jsonl`)
   }
 
+  /*
+   * HORS DU FIL PRINCIPAL (2026-11-28). `gels.jsonl`, 27/11 12:40 : un `appendFileSync` de ce journal a
+   * figé la fenêtre 3,4 s, appelé par `bus.trace` (src/main/index.ts) à CHAQUE commande du bus. La
+   * ligne part donc sur le pool d'E/S de Node, sans aucun appel synchrone, dossier compris. Ce que
+   * l'écriture bloquante donnait sans y penser, gardé ici :
+   *  - l'ORDRE : une seule boucle d'écriture par fichier (`ecritures`), qui pose toujours la tête
+   *    de sa file ;
+   *  - la RELECTURE : les lignes pas encore posées (`enAttente`) font partie du journal (`recent`) ;
+   *  - le COMPTE des échecs : chaque événement que le disque refuse compte UN échec, et n'est pas
+   *    réessayé, comme avant ;
+   *  - l'ARRÊT de l'app : `flushSync`, dans `before-quit`, pose en bloquant ce qui attend encore.
+   * Prix assumé : une mort BRUTALE du processus perd les lignes pas encore posées.
+   */
+  /** Lignes pas encore posées, par fichier, dans l'ordre. `flushSync` remplace la file qu'il pose. */
+  private readonly enAttente = new Map<string, string[]>()
+  private readonly ecritures = new Map<string, Promise<void>>()
+
   append(e: Omit<TraceEvent, 'ts'>): void {
+    let ligne: string
     try {
-      if (!existsSync(this.dir)) mkdirSync(this.dir, { recursive: true })
       const ev: TraceEvent = {
         ts: new Date().toISOString(),
         source: e.source,
@@ -186,27 +203,90 @@ export class TraceLedger {
         ok: e.ok,
         ...(e.data ? { data: e.data } : {})
       }
-      appendFileSync(this.fileFor(new Date()), `${JSON.stringify(ev)}\n`, 'utf8')
+      ligne = `${JSON.stringify(ev)}\n`
     } catch (erreur) {
       // Le tracage ne doit JAMAIS casser l'action tracee — mais son echec est desormais COMPTE.
       this.ecrituresEchouees += 1
       this.noter(erreur)
+      return
+    }
+    const fichier = this.fileFor(new Date())
+    const file = this.enAttente.get(fichier)
+    if (file) file.push(ligne)
+    else this.enAttente.set(fichier, [ligne])
+    // Une boucle déjà en route posera, à sa prochaine passe, la ligne qui vient d'arriver.
+    if (!this.ecritures.has(fichier)) {
+      this.ecritures.set(
+        fichier,
+        Promise.resolve().then(() => this.poserLaFile(fichier))
+      )
     }
   }
 
-  /** Derniers n événements (fichiers du plus récent au plus ancien). */
-  recent(n = 300): TraceEvent[] {
-    let files: string[] = []
-    try {
-      files = readdirSync(this.dir)
-        .filter((f) => f.startsWith('trace-') && f.endsWith('.jsonl'))
-        .sort()
-        .reverse()
-    } catch (erreur) {
-      this.lecturesEchouees += 1
-      this.noter(erreur)
-      return []
+  /** Pose la file d'un fichier, lot après lot, jusqu'à ce qu'elle soit vide. Ne jette jamais. */
+  private async poserLaFile(fichier: string): Promise<void> {
+    for (let file = this.enAttente.get(fichier); file && file.length > 0;) {
+      const lot = file.length
+      try {
+        await mkdir(this.dir, { recursive: true })
+        await appendFile(fichier, file.slice(0, lot).join(''), 'utf8')
+      } catch (erreur) {
+        this.ecrituresEchouees += lot
+        this.noter(erreur)
+      }
+      // `flushSync` a pu poser cette file pendant l'écriture : on ne retire que de la file écrite.
+      if (this.enAttente.get(fichier) === file) {
+        file.splice(0, lot)
+        if (file.length === 0) this.enAttente.delete(fichier)
+      }
+      file = this.enAttente.get(fichier)
     }
+    this.ecritures.delete(fichier)
+  }
+
+  /**
+   * Pose en BLOQUANT ce qui n'est pas encore sur le disque — réservé à l'arrêt de l'app. Une ligne
+   * dont l'écriture était déjà en route peut alors être posée deux fois : un doublon, préféré à une
+   * trace perdue (même choix que `flushConversationFileTraces`). Ne jette jamais.
+   */
+  flushSync(): void {
+    for (const [fichier, lignes] of [...this.enAttente]) {
+      this.enAttente.delete(fichier)
+      try {
+        mkdirSync(this.dir, { recursive: true })
+        appendFileSync(fichier, lignes.join(''), 'utf8')
+      } catch (erreur) {
+        this.ecrituresEchouees += lignes.length
+        this.noter(erreur)
+      }
+    }
+  }
+
+  /** Attend que les lignes en route soient posées. Pour les TESTS : la production n'attend jamais. */
+  async attendreEcritures(): Promise<void> {
+    while (this.ecritures.size > 0) await Promise.all([...this.ecritures.values()])
+  }
+
+  /** Derniers n événements (fichiers du plus récent au plus ancien), lignes en route comprises. */
+  recent(n = 300): TraceEvent[] {
+    const enRoute = new Map(
+      [...this.enAttente].map(([fichier, lignes]) => [basename(fichier), lignes] as const)
+    )
+    const surDisque = new Set<string>()
+    try {
+      for (const f of readdirSync(this.dir)) {
+        if (f.startsWith('trace-') && f.endsWith('.jsonl')) surDisque.add(f)
+      }
+    } catch (erreur) {
+      // Un dossier pas encore créé par la première écriture en route n'est pas une lecture ratée.
+      const absent = (erreur as NodeJS.ErrnoException).code === 'ENOENT'
+      if (!absent || enRoute.size === 0) {
+        this.lecturesEchouees += 1
+        this.noter(erreur)
+        return []
+      }
+    }
+    const files = [...new Set([...surDisque, ...enRoute.keys()])].sort().reverse()
     const out: TraceEvent[] = []
     for (const f of files) {
       if (out.length >= n) break
@@ -216,9 +296,13 @@ export class TraceLedger {
           OCTETS_MAX,
           Math.max(OCTETS_MIN, (n - out.length) * OCTETS_PAR_EVENEMENT)
         )
-        const { texte, lus } = queueUtf8(join(this.dir, f), budget)
+        const { texte, lus } = surDisque.has(f)
+          ? queueUtf8(join(this.dir, f), budget)
+          : { texte: '', lus: 0 }
         this.octetsLus += lus
-        const lines = texte.trimEnd().split(SAUT_DE_LIGNE).reverse()
+        // Une ligne qui vient d'atterrir est sur le disque ET encore en file : comptée une fois.
+        const memoire = (enRoute.get(f) ?? []).filter((ligne) => !texte.includes(ligne))
+        const lines = [...texte.trimEnd().split(SAUT_DE_LIGNE), ...memoire].reverse()
         for (const line of lines) {
           if (out.length >= n) break
           if (!line.trim()) continue

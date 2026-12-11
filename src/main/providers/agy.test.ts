@@ -1,8 +1,22 @@
 import { EventEmitter } from 'node:events'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
-import { AGY_CONNEXION_REQUISE, AgyAdapter, lireLigneAgy, modelesAgy, resolveAgyBin } from './agy'
+import {
+  AGY_CONNEXION_REQUISE,
+  AgyAdapter,
+  enregistrerTransportsAgy,
+  lireLigneAgy,
+  modelesAgy,
+  optionsMcpAgy,
+  resolveAgyBin
+} from './agy'
 import { planProviderLogin } from './provider-login'
+import { recoverDetachedProviderResult } from '../runs/run-reattach'
+import { survivableExitCode } from '../runs/stdout-journal'
+import type { SurvivableRun, SurvivableSpawnInput } from '../runs/survivable-spawn'
 
 // Sortie RÉELLE d'agy 1.5.0 sans connexion (mesurée le 2026-11-04).
 const ERREUR_CONNEXION =
@@ -113,7 +127,9 @@ describe('agy', () => {
       return e
     }) as never
     const long = 'x'.repeat(40_000)
-    const g = new AgyAdapter({ bin: () => 'agy.exe', spawnFn }).send([{ role: 'user', content: long }])
+    const g = new AgyAdapter({ bin: () => 'agy.exe', spawnFn }).send([
+      { role: 'user', content: long }
+    ])
     while (!(await g.next()).done) {
       /* vide */
     }
@@ -152,5 +168,877 @@ describe('agy', () => {
 
   it('connexion : agy.exe lancé sans argument', () => {
     expect(planProviderLogin('agy', 'C:\\L\\agy.exe').command).toBe('& "C:\\L\\agy.exe"')
+  })
+
+  it('modèle groupé + effort : résout vers l’id exact déclaré par agy models', async () => {
+    enregistrerTransportsAgy([
+      {
+        model: 'gemini-4-hydrogen',
+        transportByEffort: {
+          low: 'gemini-4-hydrogen-low',
+          high: 'gemini-4-hydrogen-high',
+          xhigh: 'gemini-4-hydrogen-xhigh'
+        }
+      }
+    ])
+    const args: string[][] = []
+    const ok = '{"event":"result","result":{"status":"SUCCESS","response":"x"}}'
+    const g = new AgyAdapter({ bin: () => 'agy.exe', spawnFn: fauxSpawn(ok, args) }).send(
+      [{ role: 'user', content: 'q' }],
+      { model: 'gemini-4-hydrogen', reasoningEffort: 'xhigh' }
+    )
+    let resultat
+    for (;;) {
+      const step = await g.next()
+      if (step.done) {
+        resultat = step.value
+        break
+      }
+    }
+    expect(args[0]).toEqual(expect.arrayContaining(['--model', 'gemini-4-hydrogen-xhigh']))
+    expect(args[0]).not.toContain('--effort')
+    expect(resultat.model).toBe('gemini-4-hydrogen-xhigh')
+  })
+
+  it('tour de chat (conversationId + workspaceCwd) : passe --dangerously-skip-permissions et le cwd du fil', async () => {
+    const args: string[][] = []
+    const optionsSpawn: Array<{ cwd?: string; env?: Record<string, string> }> = []
+    const ok = '{"event":"result","result":{"status":"SUCCESS","response":"fait"}}'
+    const base = fauxSpawn(ok, args)
+    const spawnFn = ((
+      bin: string,
+      a: string[],
+      opts: { cwd?: string; env?: Record<string, string> }
+    ) => {
+      optionsSpawn.push(opts)
+      return (base as unknown as (b: string, x: string[]) => unknown)(bin, a)
+    }) as never
+
+    const gChat = new AgyAdapter({ bin: () => 'agy.exe', spawnFn }).send(
+      [{ role: 'user', content: 'construis' }],
+      { conversationId: 'conv-42', workspaceCwd: 'D:\\MonProjet' }
+    )
+    while (!(await gChat.next()).done) {
+      /* vide */
+    }
+    expect(args[0]).toContain('--dangerously-skip-permissions')
+    expect(optionsSpawn[0].cwd).toBe('D:\\MonProjet')
+    expect(optionsSpawn[0].env?.AUTOWIN_FIL_DU_CHAT).toBe('conv-42')
+    expect(optionsSpawn[0].env?.AUTOWIN_CONVERSATION_ID).toBeUndefined()
+    expect(optionsSpawn[0].env?.GIT_TERMINAL_PROMPT).toBe('0')
+    expect(optionsSpawn[0].env?.AUTOWIN_AGY_GARDES_SCRIPT).toMatch(/garde-git-destructeur\.mjs$/)
+
+    const gLecture = new AgyAdapter({ bin: () => 'agy.exe', spawnFn }).send(
+      [{ role: 'user', content: 'surveille' }],
+      {
+        conversationId: 'conv-42',
+        workspaceCwd: 'D:\\MonProjet',
+        toolProfile: 'watchdog-read-only'
+      }
+    )
+    while (!(await gLecture.next()).done) {
+      /* vide */
+    }
+    expect(args[1]).not.toContain('--dangerously-skip-permissions')
+  })
+
+  it('result.response vide ("") ne jette pas le texte déjà diffusé ni le résumé de finish', async () => {
+    const avecTexte = [
+      '{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"Logo mis à jour."}}',
+      '{"event":"result","result":{"status":"SUCCESS","response":""}}'
+    ].join('\n')
+    const r1 = await jouer(avecTexte)
+    expect(r1.resultat.text).toBe('Logo mis à jour.')
+
+    const avecFinish = [
+      '{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_name":"finish","tool_info":{"name":"finish","parameters":{"summary":"Icône générée."}}}}',
+      '{"event":"result","result":{"status":"SUCCESS","response":""}}'
+    ].join('\n')
+    const r2 = await jouer(avecFinish)
+    expect(r2.resultat.text).toBe('Icône générée.')
+    expect(r2.deltas.join('')).toBe('Icône générée.')
+  })
+
+  it('relaie les étapes outils en status live et additionne cache_read_tokens dans usage', async () => {
+    const flux = [
+      '{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"echo bonjour"}}}}',
+      '{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_name":"run_command","duration_seconds":0.4,"tool_info":{"name":"run_command","parameters":{"CommandLine":"echo bonjour"},"output":"bonjour"}}}',
+      '{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"OK","usage":{"input_tokens":2000,"output_tokens":40,"cache_read_tokens":10000}}}',
+      '{"event":"result","result":{"status":"SUCCESS","response":"OK","usage":{"input_tokens":15000,"output_tokens":150,"cache_read_tokens":10000}}}'
+    ].join('\n')
+    const a = new AgyAdapter({ bin: () => 'agy.exe', spawnFn: fauxSpawn(flux) })
+    const g = a.send([{ role: 'user', content: 'go' }])
+    const statuts: string[] = []
+    let final
+    for (;;) {
+      const s = await g.next()
+      if (s.done) {
+        final = s.value
+        break
+      }
+      if (s.value.status) statuts.push(s.value.status)
+    }
+    expect(statuts).toEqual(['run_command : echo bonjour', 'run_command terminé - 1 s'])
+    expect(final.usage).toEqual({
+      inputTokens: 25000,
+      outputTokens: 150,
+      cacheReadTokens: 10000,
+      derniereEntree: 12000,
+      derniereEntreeCache: 10000
+    })
+  })
+
+  it('remonte le raisonnement écrit par agy dans transcript_full.jsonl au fil du tour (sortie réelle agy 1.5)', async () => {
+    const appData = mkdtempSync(join(tmpdir(), 'autowin-agy-brain-'))
+    try {
+      const convId = '7f7297fc-5889-4363-80a9-096e6c9a5861'
+      const logsDir = join(appData, 'brain', convId, '.system_generated', 'logs')
+      mkdirSync(logsDir, { recursive: true })
+      const transcriptFull = join(logsDir, 'transcript_full.jsonl')
+
+      const spawnProgressif = (() => {
+        const enfant = new EventEmitter() as EventEmitter & {
+          stdout: PassThrough
+          stderr: PassThrough
+          stdin: PassThrough
+          kill: () => void
+        }
+        enfant.stdout = new PassThrough()
+        enfant.stderr = new PassThrough()
+        enfant.stdin = new PassThrough()
+        enfant.kill = () => undefined
+        setImmediate(() => {
+          // Tour antérieur dans la même trajectoire : ne doit pas ressortir dans ce tour.
+          writeFileSync(
+            transcriptFull,
+            [
+              '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"ancien"}',
+              '{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","thinking":"Ancienne pensée à ignorer.\\n\\n"}',
+              '{"step_index":2,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"nouveau"}',
+              '{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","thinking":"Je localise d’abord le fichier.\\n\\n","tool_calls":[{"name":"read_file"}]}'
+            ].join('\n') + '\n',
+            'utf8'
+          )
+          enfant.stdout.write(
+            `{"event":"init","conversation_id":"${convId}","init":{"model":"gemini-4-carbon-high"}}\n` +
+              `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":2,"state":"DONE","step_type":"user_input"}}\n` +
+              `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":4,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"src/a.ts"}}}}\n`
+          )
+          setTimeout(() => {
+            writeFileSync(
+              transcriptFull,
+              [
+                '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"ancien"}',
+                '{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","thinking":"Ancienne pensée à ignorer.\\n\\n"}',
+                '{"step_index":2,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"nouveau"}',
+                '{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","thinking":"Je localise d’abord le fichier.\\n\\n","tool_calls":[{"name":"read_file"}]}',
+                '{"step_index":4,"source":"MODEL","type":"GENERIC","status":"DONE","content":"ok"}',
+                '{"step_index":5,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"15h45","thinking":"La cause est identifiée, je réponds.\\n\\n"}'
+              ].join('\n') + '\n',
+              'utf8'
+            )
+            enfant.stdout.end(
+              `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":4,"state":"DONE","step_type":"tool","tool_name":"read_file","duration_seconds":0.2}}\n` +
+                `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":5,"state":"ACTIVE","step_type":"agent_response","text_delta":"15h45"}}\n` +
+                `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":5,"state":"DONE","step_type":"agent_response","text_delta":"\\n","usage":{"input_tokens":100,"output_tokens":20,"thinking_tokens":15}}}\n` +
+                `{"event":"result","result":{"conversation_id":"${convId}","status":"SUCCESS","response":"15h45\\n","usage":{"input_tokens":100,"output_tokens":20,"thinking_tokens":15}}}\n`
+            )
+            setImmediate(() => enfant.emit('close', 0))
+          }, 15)
+        })
+        return enfant
+      }) as never
+
+      const a = new AgyAdapter({
+        bin: () => 'agy.exe',
+        spawnFn: spawnProgressif,
+        appDataDirs: () => [appData]
+      })
+      const g = a.send([{ role: 'user', content: 'go' }])
+      const evenements: string[] = []
+      const raisonnements: string[] = []
+      let final
+      for (;;) {
+        const s = await g.next()
+        if (s.done) {
+          final = s.value
+          break
+        }
+        if (s.value.reasoning) {
+          evenements.push(`reasoning:${s.value.reasoning}`)
+          raisonnements.push(s.value.reasoning)
+        }
+        if (s.value.delta) evenements.push(`delta:${s.value.delta}`)
+      }
+      expect(raisonnements).toEqual([
+        'Je localise d’abord le fichier.',
+        '\n\nLa cause est identifiée, je réponds.'
+      ])
+      expect(evenements[0]).toBe('reasoning:Je localise d’abord le fichier.')
+      expect(evenements[1]).toBe('reasoning:\n\nLa cause est identifiée, je réponds.')
+      expect(evenements[2]).toBe('delta:15h45')
+      expect(final.thinking).toBe(
+        'Je localise d’abord le fichier.\nLa cause est identifiée, je réponds.'
+      )
+      expect(final.text).toBe('15h45\n')
+    } finally {
+      rmSync(appData, { recursive: true, force: true })
+    }
+  })
+
+  it('se replie sur transcript.jsonl et ne dédouble rien après rotation du journal', async () => {
+    const appData = mkdtempSync(join(tmpdir(), 'autowin-agy-compact-'))
+    try {
+      const convId = 'b6ab930b-1a02-484f-a44a-8e70339356ed'
+      const logsDir = join(appData, 'brain', convId, '.system_generated', 'logs')
+      mkdirSync(logsDir, { recursive: true })
+      const compact = join(logsDir, 'transcript.jsonl')
+
+      const spawnRotation = (() => {
+        const enfant = new EventEmitter() as EventEmitter & {
+          stdout: PassThrough
+          stderr: PassThrough
+          stdin: PassThrough
+          kill: () => void
+        }
+        enfant.stdout = new PassThrough()
+        enfant.stderr = new PassThrough()
+        enfant.stdin = new PassThrough()
+        enfant.kill = () => undefined
+        setImmediate(() => {
+          writeFileSync(
+            compact,
+            [
+              `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"${'x'.repeat(200)}"}`,
+              '{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","thinking":"Première piste."}'
+            ].join('\n') + '\n',
+            'utf8'
+          )
+          enfant.stdout.write(
+            `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"run_command"}}\n`
+          )
+          setTimeout(() => {
+            // Rotation : le fichier devient plus court mais garde step_index 1 déjà émis + step_index 3 neuf.
+            writeFileSync(
+              compact,
+              [
+                '{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","thinking":"Première piste."}',
+                '{"step_index":3,"type":"PLANNER_RESPONSE","status":"DONE","thinking":"Deuxième piste."}'
+              ].join('\n') + '\n',
+              'utf8'
+            )
+            enfant.stdout.end(
+              `{"event":"result","result":{"conversation_id":"${convId}","status":"SUCCESS","response":"OK"}}\n`
+            )
+            setImmediate(() => enfant.emit('close', 0))
+          }, 15)
+        })
+        return enfant
+      }) as never
+
+      const a = new AgyAdapter({
+        bin: () => 'agy.exe',
+        spawnFn: spawnRotation,
+        appDataDirs: () => [appData]
+      })
+      const g = a.send([{ role: 'user', content: 'go' }])
+      const raisonnements: string[] = []
+      for (;;) {
+        const s = await g.next()
+        if (s.done) break
+        if (s.value.reasoning) raisonnements.push(s.value.reasoning)
+      }
+      expect(raisonnements).toEqual(['Première piste.', '\n\nDeuxième piste.'])
+    } finally {
+      rmSync(appData, { recursive: true, force: true })
+    }
+  })
+
+  it('relaie aussi un thinking_delta direct sur stdout sans le dédoubler avec le journal disque', async () => {
+    const appData = mkdtempSync(join(tmpdir(), 'autowin-agy-direct-'))
+    try {
+      const convId = 'd55eb5f7-f24c-48e4-af3d-ebff856919a9'
+      const logsDir = join(appData, 'brain', convId, '.system_generated', 'logs')
+      mkdirSync(logsDir, { recursive: true })
+      writeFileSync(
+        join(logsDir, 'transcript_full.jsonl'),
+        '{"step_index":0,"type":"USER_INPUT","status":"DONE"}\n' +
+          '{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","thinking":"Je vérifie le calcul."}\n',
+        'utf8'
+      )
+      const flux = [
+        `{"event":"init","conversation_id":"${convId}"}`,
+        `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":1,"state":"ACTIVE","step_type":"thinking","thinking_delta":"Je vérifie "}}`,
+        `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":1,"state":"DONE","step_type":"thinking","thinking_delta":"le calcul."}}`,
+        `{"event":"step_update","step_update":{"conversation_id":"${convId}","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"42"}}`,
+        `{"event":"result","result":{"conversation_id":"${convId}","status":"SUCCESS","response":"42"}}`
+      ].join('\n')
+
+      const a = new AgyAdapter({
+        bin: () => 'agy.exe',
+        spawnFn: fauxSpawn(flux),
+        appDataDirs: () => [appData]
+      })
+      const g = a.send([{ role: 'user', content: 'go' }])
+      const raisonnements: string[] = []
+      let final
+      for (;;) {
+        const s = await g.next()
+        if (s.done) {
+          final = s.value
+          break
+        }
+        if (s.value.reasoning) raisonnements.push(s.value.reasoning)
+      }
+      expect(raisonnements).toEqual(['Je vérifie ', 'le calcul.'])
+      expect(final.thinking).toBe('Je vérifie\nle calcul.')
+    } finally {
+      rmSync(appData, { recursive: true, force: true })
+    }
+  })
+
+  it('passe par spawnSurvivable, déclare le journal avant le lancement et ne tue pas un relais réussi', async () => {
+    const recu: SurvivableSpawnInput[] = []
+    const journaux: Array<{ token: string; path: string }> = []
+    let tue = false
+    let libere = false
+    const fauxSurvivable = (entree: SurvivableSpawnInput): SurvivableRun => {
+      recu.push(entree)
+      const chemin = 'C:\\tmp\\agy-test.stdout.jsonl'
+      entree.onJournalPrepared?.(chemin)
+      const child = new EventEmitter() as EventEmitter & {
+        pid: number
+        kill: () => boolean
+      }
+      child.pid = 4242
+      child.kill = () => {
+        tue = true
+        return true
+      }
+      return {
+        child: child as never,
+        pid: 4242,
+        spawnToken: entree.runId ?? 'tok',
+        journalPath: chemin,
+        survivable: true,
+        release: () => {
+          libere = true
+        },
+        tail: async (onLine) => {
+          onLine('{"event":"init","conversation_id":"c-surv"}')
+          onLine(
+            '{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"Repris"}}'
+          )
+          onLine(
+            '{"event":"result","result":{"conversation_id":"c-surv","status":"SUCCESS","response":"Repris","usage":{"input_tokens":10,"output_tokens":5}}}'
+          )
+          child.emit('close', 0)
+          return { offset: 0, stopped: false }
+        }
+      }
+    }
+
+    const a = new AgyAdapter({ bin: () => 'agy.exe', spawnSurvivableFn: fauxSurvivable })
+    const g = a.send([{ role: 'user', content: 'continue' }], {
+      conversationId: 'conv-test',
+      onJournal: (token, path) => journaux.push({ token, path })
+    })
+    let final
+    for (;;) {
+      const s = await g.next()
+      if (s.done) {
+        final = s.value
+        break
+      }
+    }
+    expect(recu).toHaveLength(1)
+    expect(recu[0].bin).toBe('agy.exe')
+    expect(recu[0].stdin).toContain('"continue"')
+    expect(journaux).toEqual([{ token: recu[0].runId, path: 'C:\\tmp\\agy-test.stdout.jsonl' }])
+    expect(final.text).toBe('Repris')
+    expect(final.sessionId).toBe('c-surv')
+    expect(libere).toBe(true)
+    expect(tue).toBe(false)
+  })
+
+  it('survie réelle : le journal disque d’agy est relu par recoverDetachedProviderResult', async () => {
+    const racine = mkdtempSync(join(tmpdir(), 'autowin-agy-survie-'))
+    const ancienRoot = process.env.AUTOWIN_RUN_JOURNAL_ROOT
+    const ancienDetached = process.env.AUTOWIN_DETACHED_RUNS
+    const fauxCli = join(racine, 'faux-agy.cmd')
+    const scriptNode = join(racine, 'faux-agy.cjs')
+    writeFileSync(
+      scriptNode,
+      [
+        "const fs = require('node:fs');",
+        "const entree = fs.readFileSync(0, 'utf8');",
+        "if (!entree.includes('hello-survie')) process.exit(2);",
+        "console.log(JSON.stringify({ event: 'init', conversation_id: 'agy-conv-99' }));",
+        "console.log(JSON.stringify({ event: 'step_update', step_update: { step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: 'Réponse survécue' } }));",
+        "console.log(JSON.stringify({ event: 'result', result: { conversation_id: 'agy-conv-99', status: 'SUCCESS', response: 'Réponse survécue', usage: { input_tokens: 120, output_tokens: 30, cache_read_tokens: 80 } } }));"
+      ].join('\n'),
+      'utf8'
+    )
+    writeFileSync(fauxCli, `@echo off\r\n"${process.execPath}" "${scriptNode}"\r\n`, 'utf8')
+    try {
+      process.env.AUTOWIN_RUN_JOURNAL_ROOT = racine
+      delete process.env.AUTOWIN_DETACHED_RUNS
+      const journaux: Array<{ token: string; path: string }> = []
+      const a = new AgyAdapter({ bin: () => fauxCli })
+      const g = a.send([{ role: 'user', content: 'hello-survie' }], {
+        onJournal: (token, path) => journaux.push({ token, path })
+      })
+      let final
+      for (;;) {
+        const s = await g.next()
+        if (s.done) {
+          final = s.value
+          break
+        }
+      }
+      expect(final.text).toBe('Réponse survécue')
+      expect(journaux).toHaveLength(1)
+      const journalPath = journaux[0].path
+      // Attend la preuve `.exit.json` posée par le relais juste après la fermeture du script.
+      for (let essai = 0; essai < 40 && survivableExitCode(journalPath) === undefined; essai++) {
+        await new Promise((r) => setTimeout(r, 50))
+      }
+      expect(survivableExitCode(journalPath)).toBe(0)
+      expect(readFileSync(journalPath, 'utf8')).toContain('agy-conv-99')
+      const recupere = recoverDetachedProviderResult('agy', journalPath, {
+        includeAssistantText: true
+      })
+      expect(recupere).toEqual({
+        text: 'Réponse survécue',
+        sessionId: 'agy-conv-99',
+        usage: { inputTokens: 200, outputTokens: 30, cacheReadTokens: 80 }
+      })
+    } finally {
+      if (ancienRoot === undefined) delete process.env.AUTOWIN_RUN_JOURNAL_ROOT
+      else process.env.AUTOWIN_RUN_JOURNAL_ROOT = ancienRoot
+      if (ancienDetached === undefined) delete process.env.AUTOWIN_DETACHED_RUNS
+      else process.env.AUTOWIN_DETACHED_RUNS = ancienDetached
+      rmSync(racine, { recursive: true, force: true })
+    }
+  }, 15_000)
+
+  it('passe par le relais ACP quand agy-acp-relais.js est présent et diffuse les pensées en direct', async () => {
+    const recu: Array<{ bin: string; args: string[]; stdin?: string; env?: NodeJS.ProcessEnv }> = []
+    const fauxSurvivable: typeof import('../runs/survivable-spawn').spawnSurvivable = (entree) => {
+      recu.push({ bin: entree.bin, args: entree.args, stdin: entree.stdin, env: entree.env })
+      const child = new EventEmitter() as unknown as import('node:child_process').ChildProcess
+      return {
+        child,
+        pid: 54321,
+        spawnToken: entree.runId ?? 'tok-acp',
+        journalPath: 'C:\\tmp\\agy-acp.stdout.jsonl',
+        survivable: true,
+        release: () => undefined,
+        tail: async (onLine) => {
+          onLine('{"event":"init","conversation_id":"acp-1"}')
+          onLine(
+            '{"event":"step_update","step_update":{"conversation_id":"acp-1","step_type":"thinking","thinking_delta":"Je réfléchis en direct.\\n\\n"}}'
+          )
+          onLine(
+            '{"event":"step_update","step_update":{"conversation_id":"acp-1","step_type":"agent_response","text_delta":"Réponse."}}'
+          )
+          onLine(
+            '{"event":"result","result":{"conversation_id":"acp-1","status":"SUCCESS","response":"Réponse.","usage":{"input_tokens":50,"output_tokens":10,"thinking_tokens":20,"cache_read_tokens":0}}}'
+          )
+          child.emit('close', 0)
+          return { offset: 0, stopped: false }
+        }
+      }
+    }
+
+    const a = new AgyAdapter({
+      bin: () => 'C:\\agy\\agy.exe',
+      acpRelais: () => 'C:\\app\\out\\main\\agy-acp-relais.js',
+      nodeBin: () => 'C:\\app\\electron.exe',
+      spawnSurvivableFn: fauxSurvivable
+    })
+    const g = a.send([{ role: 'user', content: 'analyse' }], {
+      conversationId: 'conv-acp',
+      model: 'gemini-4-neon-high'
+    })
+    const ordre: string[] = []
+    let final
+    for (;;) {
+      const s = await g.next()
+      if (s.done) {
+        final = s.value
+        break
+      }
+      if (s.value.reasoning) ordre.push(`reasoning:${s.value.reasoning}`)
+      if (s.value.delta) ordre.push(`delta:${s.value.delta}`)
+    }
+
+    expect(recu).toHaveLength(1)
+    expect(recu[0].bin).toBe('C:\\app\\electron.exe')
+    expect(recu[0].args).toEqual(['C:\\app\\out\\main\\agy-acp-relais.js'])
+    expect(recu[0].env?.ELECTRON_RUN_AS_NODE).toBe('1')
+    expect(JSON.parse(recu[0].stdin!)).toMatchObject({
+      bin: 'C:\\agy\\agy.exe',
+      model: 'gemini-4-neon-high',
+      outille: true
+    })
+    expect(ordre).toEqual(['reasoning:Je réfléchis en direct.\n\n', 'delta:Réponse.'])
+    expect(final.thinking).toBe('Je réfléchis en direct.')
+    expect(final.sessionId).toBe('acp-1')
+  })
+
+  it('transmet ELECTRON_RUN_AS_NODE et stdin au relais ACP à travers le vrai spawnSurvivable', async () => {
+    const ancienRoot = process.env.AUTOWIN_RUN_JOURNAL_ROOT
+    const ancienDetached = process.env.AUTOWIN_DETACHED_RUNS
+    const racine = mkdtempSync(join(tmpdir(), 'autowin-agy-acp-survie-'))
+    const scriptRelais = join(racine, 'faux-relais-acp.cjs')
+    writeFileSync(
+      scriptRelais,
+      [
+        "const fs = require('node:fs');",
+        "const brut = fs.readFileSync(0, 'utf8').trim();",
+        "if (!brut) { console.log(JSON.stringify({ event: 'result', result: { status: 'ERROR', error: 'entrée ACP vide' } })); process.exit(1); }",
+        'const entree = JSON.parse(brut);',
+        "if (process.env.ELECTRON_RUN_AS_NODE !== '1') { console.log(JSON.stringify({ event: 'result', result: { status: 'ERROR', error: 'ELECTRON_RUN_AS_NODE absent' } })); process.exit(1); }",
+        "console.log(JSON.stringify({ event: 'init', conversation_id: 'acp-survie-1' }));",
+        "console.log(JSON.stringify({ event: 'result', result: { conversation_id: 'acp-survie-1', status: 'SUCCESS', response: 'recu:' + entree.prompt } }));"
+      ].join('\n'),
+      'utf8'
+    )
+    try {
+      process.env.AUTOWIN_RUN_JOURNAL_ROOT = racine
+      delete process.env.AUTOWIN_DETACHED_RUNS
+      const a = new AgyAdapter({
+        bin: () => 'C:\\agy\\agy.exe',
+        acpRelais: () => scriptRelais
+      })
+      const g = a.send([{ role: 'user', content: 'ping-acp-survie' }])
+      let final
+      for (;;) {
+        const s = await g.next()
+        if (s.done) {
+          final = s.value
+          break
+        }
+      }
+      expect(final.text).toBe('recu:ping-acp-survie')
+      expect(final.sessionId).toBe('acp-survie-1')
+    } finally {
+      if (ancienRoot === undefined) delete process.env.AUTOWIN_RUN_JOURNAL_ROOT
+      else process.env.AUTOWIN_RUN_JOURNAL_ROOT = ancienRoot
+      if (ancienDetached === undefined) delete process.env.AUTOWIN_DETACHED_RUNS
+      else process.env.AUTOWIN_DETACHED_RUNS = ancienDetached
+      rmSync(racine, { recursive: true, force: true })
+    }
+  }, 15_000)
+
+  it('transmet skillNodeTools au relais ACP par stdin, jamais en argv, et respecte sansServeursUtilisateur', async () => {
+    const outils = {
+      mcpConfig: JSON.stringify({
+        mcpServers: {
+          autowin: {
+            type: 'http',
+            url: 'http://127.0.0.1:4321/mcp',
+            headers: { 'X-Autowin-Token': 'jeton-secret-agy' }
+          }
+        }
+      }),
+      allowedTools: ['mcp__autowin__get_state']
+    }
+    const blender = {
+      id: 'blender',
+      nom: 'Blender',
+      commande: 'uvx',
+      args: ['blender-mcp'],
+      env: {},
+      actif: true
+    }
+
+    const avecUtilisateur = optionsMcpAgy(outils, [blender])
+    expect(avecUtilisateur.mcpServers).toHaveLength(2)
+    expect(avecUtilisateur.outilsMcpAutorises).toEqual([
+      'mcp__autowin__get_state',
+      'mcp__blender__*'
+    ])
+
+    const sansUtilisateur = optionsMcpAgy({ ...outils, sansServeursUtilisateur: true }, [blender])
+    expect(sansUtilisateur.mcpServers).toEqual([
+      {
+        type: 'http',
+        name: 'autowin',
+        url: 'http://127.0.0.1:4321/mcp',
+        headers: [{ name: 'X-Autowin-Token', value: 'jeton-secret-agy' }]
+      }
+    ])
+    expect(sansUtilisateur.outilsMcpAutorises).toEqual(['mcp__autowin__get_state'])
+
+    const recu: Array<{ args: string[]; stdin?: string }> = []
+    const fauxSurvivable: typeof import('../runs/survivable-spawn').spawnSurvivable = (entree) => {
+      recu.push({ args: entree.args, stdin: entree.stdin })
+      const child = new EventEmitter() as unknown as import('node:child_process').ChildProcess
+      return {
+        child,
+        pid: 9876,
+        spawnToken: entree.runId ?? 'tok-mcp',
+        journalPath: 'C:\\tmp\\agy-mcp.stdout.jsonl',
+        survivable: true,
+        release: () => undefined,
+        tail: async (onLine) => {
+          onLine(
+            '{"event":"result","result":{"conversation_id":"acp-mcp","status":"SUCCESS","response":"OK"}}'
+          )
+          child.emit('close', 0)
+          return { offset: 0, stopped: false }
+        }
+      }
+    }
+
+    const a = new AgyAdapter({
+      bin: () => 'C:\\agy\\agy.exe',
+      acpRelais: () => 'C:\\app\\out\\main\\agy-acp-relais.js',
+      nodeBin: () => 'C:\\app\\node.exe',
+      serveursMcp: () => [blender],
+      spawnSurvivableFn: fauxSurvivable
+    })
+    const g = a.send([{ role: 'user', content: 'etat' }], {
+      conversationId: 'conv-mcp',
+      skillNodeTools: outils
+    })
+    while (!(await g.next()).done) {
+      /* vide */
+    }
+    expect(recu).toHaveLength(1)
+    expect(recu[0].args.join(' ')).not.toContain('jeton-secret-agy')
+    const entree = JSON.parse(recu[0].stdin!)
+    expect(entree.mcpServers).toEqual(avecUtilisateur.mcpServers)
+    expect(entree.outilsMcpAutorises).toEqual(avecUtilisateur.outilsMcpAutorises)
+  })
+
+  it('honore la reprise de session, transmet system/images natives en ACP, et produit preuves + étapes + testsDuTerminal', async () => {
+    const recu: Array<{ stdin?: string }> = []
+    const observees: Array<{ transport: string; resumed?: unknown }> = []
+    const fauxSurvivable: typeof import('../runs/survivable-spawn').spawnSurvivable = (entree) => {
+      recu.push({ stdin: entree.stdin })
+      const child = new EventEmitter() as unknown as import('node:child_process').ChildProcess
+      return {
+        child,
+        pid: 1111,
+        spawnToken: entree.runId ?? 'tok-full',
+        journalPath: 'C:\\tmp\\agy-full.stdout.jsonl',
+        survivable: true,
+        release: () => undefined,
+        tail: async (onLine) => {
+          onLine('{"event":"init","conversation_id":"acp-full-1"}')
+          onLine(
+            JSON.stringify({
+              event: 'step_update',
+              step_update: {
+                step_type: 'tool',
+                state: 'ACTIVE',
+                tool_name: 'update_steps',
+                tool_info: {
+                  name: 'update_steps',
+                  parameters: {
+                    steps: [
+                      { title: 'Corriger le parser', status: 'in_progress' },
+                      { title: 'Lancer les tests', status: 'pending' }
+                    ]
+                  }
+                }
+              }
+            })
+          )
+          onLine(
+            JSON.stringify({
+              event: 'step_update',
+              step_update: {
+                step_type: 'tool',
+                state: 'DONE',
+                duration_seconds: 1.5,
+                tool_name: 'edit_file',
+                tool_info: {
+                  name: 'edit_file',
+                  parameters: { Path: 'src/a.ts', Target: 'old', Replacement: 'nouvelleLigne' },
+                  output: 'edited'
+                }
+              }
+            })
+          )
+          onLine(
+            JSON.stringify({
+              event: 'step_update',
+              step_update: {
+                step_type: 'tool',
+                state: 'DONE',
+                duration_seconds: 2.0,
+                tool_name: 'run_command',
+                tool_info: {
+                  name: 'run_command',
+                  parameters: { CommandLine: 'npx vitest run src/a.test.ts' },
+                  output: 'Test Files 1 passed',
+                  exit_code: 0
+                }
+              }
+            })
+          )
+          onLine(
+            JSON.stringify({
+              event: 'step_update',
+              step_update: {
+                step_type: 'agent_response',
+                state: 'ACTIVE',
+                text_delta: 'Corrigé.'
+              }
+            })
+          )
+          onLine(
+            JSON.stringify({
+              event: 'result',
+              result: {
+                conversation_id: 'acp-full-1',
+                status: 'SUCCESS',
+                response: 'Corrigé.',
+                usage: {
+                  input_tokens: 100,
+                  output_tokens: 20,
+                  cache_read_tokens: 500,
+                  cache_creation_tokens: 80
+                }
+              }
+            })
+          )
+          child.emit('close', 0)
+          return { offset: 0, stopped: false }
+        }
+      }
+    }
+
+    const a = new AgyAdapter({
+      bin: () => 'C:\\agy\\agy.exe',
+      acpRelais: () => 'C:\\app\\out\\main\\agy-acp-relais.js',
+      nodeBin: () => 'C:\\app\\node.exe',
+      spawnSurvivableFn: fauxSurvivable
+    })
+    expect(a.honoursSessionResume).toBe(true)
+
+    const chunks: Array<{
+      status?: string
+      apercu?: string
+      testsDuTerminal?: Array<{ commande: string; codeDeSortie: number }>
+    }> = []
+    const g1 = a.send(
+      [
+        {
+          role: 'user',
+          content: 'regarde la capture',
+          attachments: [
+            { name: 'capture.png', mimeType: 'image/png', size: 4, kind: 'image', content: 'AAAA' },
+            {
+              name: 'ancien.png',
+              mimeType: 'image/png',
+              size: 4,
+              kind: 'image',
+              content: 'BBBB',
+              provenance: 'message-precedent'
+            }
+          ]
+        }
+      ],
+      {
+        conversationId: 'conv-full',
+        system: 'Consigne Autowin',
+        texteEnDirect: true,
+        observePrompt: (env) => observees.push({ transport: env.transport, resumed: env.options.resumed })
+      }
+    )
+    let final1
+    for (;;) {
+      const s = await g1.next()
+      if (s.done) {
+        final1 = s.value
+        break
+      }
+      chunks.push(s.value)
+    }
+
+    const entree1 = JSON.parse(recu[0].stdin!)
+    expect(entree1.system).toBe('Consigne Autowin')
+    expect(entree1.prompt).not.toContain('Consigne Autowin')
+    expect(entree1.prompt).toContain('PIÈCES JOINTES IMAGE DE TON MESSAGE CI-DESSUS (1)')
+    expect(entree1.prompt).toContain('RAPPEL — IMAGES D’UN TOUR ANTÉRIEUR (1)')
+    expect(entree1.images).toEqual([
+      { data: 'AAAA', mimeType: 'image/png' },
+      { data: 'BBBB', mimeType: 'image/png' }
+    ])
+    expect(observees).toEqual([
+      { transport: 'agy acp --stdio · _meta.antigravity.systemPrompt.append', resumed: false }
+    ])
+    const statuts = chunks.flatMap((c) => (c.status ? [c.status] : []))
+    expect(statuts).toContain('Étape #1 en cours · Corriger le parser')
+    expect(statuts).toContain('Étape #2 à faire · Lancer les tests')
+    expect(statuts.some((s) => s.includes('update_steps'))).toBe(false)
+    expect(chunks.some((c) => c.apercu === 'Corrigé.')).toBe(true)
+    expect(chunks.flatMap((c) => c.testsDuTerminal ?? [])).toEqual([
+      { commande: 'npx vitest run src/a.test.ts', codeDeSortie: 0 }
+    ])
+    expect(final1.executionEvidence).toHaveLength(2)
+    expect(final1.executionEvidence?.[0]).toMatchObject({
+      type: 'edit_file',
+      kind: 'mutation',
+      ok: true,
+      path: 'src/a.ts'
+    })
+    expect(final1.executionEvidence?.[0].writtenLineFingerprints?.length).toBeGreaterThan(0)
+    expect(final1.executionEvidence?.[1]).toMatchObject({
+      type: 'run_command',
+      kind: 'verification',
+      ok: true,
+      exitCode: 0
+    })
+    expect(final1.usage).toEqual({
+      inputTokens: 680,
+      outputTokens: 20,
+      cacheReadTokens: 500,
+      cacheCreationTokens: 80
+    })
+
+    // Second appel : reprise de session + sandbox read-only
+    const g2 = a.send([{ role: 'user', content: 'vérifie' }], {
+      conversationId: 'conv-full',
+      system: 'Consigne Autowin',
+      resumeSessionId: 'acp-full-1',
+      execution: { cwd: 'D:\\AutoWinOS', sandbox: 'read-only' }
+    })
+    while (!(await g2.next()).done) {
+      /* vide */
+    }
+    const entree2 = JSON.parse(recu[1].stdin!)
+    expect(entree2.resumeSessionId).toBe('acp-full-1')
+    expect(entree2.system).toBeUndefined()
+    expect(entree2.outille).toBe(false)
+    expect(entree2.outilsLectureSeule).toBe(true)
+  })
+
+  it('coupe une boucle d’appels identiques et attache les preuves à l’erreur', async () => {
+    const appelIdentique = JSON.stringify({
+      event: 'step_update',
+      step_update: {
+        step_type: 'tool',
+        state: 'DONE',
+        duration_seconds: 0.2,
+        tool_name: 'read_file',
+        tool_info: { name: 'read_file', parameters: { Path: 'src/a.ts' }, output: 'identique' }
+      }
+    })
+    const flux = [appelIdentique, appelIdentique, appelIdentique, appelIdentique].join('\n') + '\n'
+    const a = new AgyAdapter({ bin: () => 'agy.exe', spawnFn: fauxSpawn(flux) })
+    const g = a.send([{ role: 'user', content: 'boucle' }])
+    await expect(
+      (async () => {
+        while (!(await g.next()).done) {
+          /* vide */
+        }
+      })()
+    ).rejects.toThrow(/boucle détectée/)
   })
 })

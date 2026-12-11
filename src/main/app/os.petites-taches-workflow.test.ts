@@ -77,11 +77,11 @@ describe('choix automatique du workflow — modèle des petites tâches', () => 
     })
   })
 
-  // Non réglé, le défaut n'est plus le modèle du chat mais l'alias Haiku du CLI.
-  it('non réglé : alias haiku, effort low', async () => {
+  // Non réglé, le défaut n'est pas le modèle du chat mais l'alias Opus du CLI, en effort bas.
+  it('non réglé : alias opus, effort low', async () => {
     await expect(appelDuChoix(new RoleModelConfig({ orchestrator: CHAT }))).resolves.toEqual({
       provider: 'claude',
-      model: 'haiku',
+      model: 'opus',
       reasoningEffort: 'low'
     })
   })

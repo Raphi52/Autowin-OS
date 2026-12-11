@@ -77,6 +77,8 @@
  *     remplace le Mixer et ses boutons précalculés : page ```html-interactif là aussi.
  *   - `data-calque="Nom"` dans le `html` et « etats » par proposition (conv-1470) : le panneau de la
  *     proposition affichée liste ses calques et bascule ses états (draft-calques.mjs) ; page aussi.
+ *     « etatsTitre » et « etatRepos » nomment ce panneau et l'état de départ, pour des états qui
+ *     sont des THÈMES (« Thèmes · clair · sombre ») plutôt que des états d'interaction.
  *   Sortie : le fichier .md avec la clôture ```html-render — ou ```html-interactif avec une scène,
  *   des réglages ou des axes —, à contrôler par scripts/html-render-apercu.mjs (code 0) — html-interactif-apercu.mjs
  *   pour une page, plus scene-3d-apercu.mjs pour une scène — puis à poser dans le fil par `montrer_bloc`
@@ -162,9 +164,12 @@ export function verifierPropositions(spec) {
    * carrousel qui dit lui-même que le sujet est en 3D exige la scène.
    */
   if (spec.scene3d === undefined) {
-    const texte = [spec.intro, ...(Array.isArray(spec.propositions) ? spec.propositions : []).map(
-      (p) => [p?.resume, p?.visuel, p?.fonctionnement].join(' ')
-    )].join(' ')
+    const texte = [
+      spec.intro,
+      ...(Array.isArray(spec.propositions) ? spec.propositions : []).map((p) =>
+        [p?.resume, p?.visuel, p?.fonctionnement].join(' ')
+      )
+    ].join(' ')
     if (/\bblender\b|\.blend\b|\.glb\b|\bmod[ée]lis[ée]s?\b|\b3\s?d\b/iu.test(texte))
       erreurs.push(
         '« scene3d » : le sujet est modélisé en 3D (le texte le dit) — montre les modèles dans une scène three.js, pas des images redessinées'
@@ -172,6 +177,23 @@ export function verifierPropositions(spec) {
   }
   if (spec.mixer !== undefined && typeof spec.mixer !== 'boolean')
     erreurs.push('« mixer » : true ou false attendu')
+  /*
+   * UN CHAMP DE PROPOSITION POSÉ EN TÊTE EST PERDU (conv-2023, 2026-11-19) : « etatsTitre » et
+   * « etatRepos » mis à la racine du JSON n'ont rien nommé, le panneau a gardé « États · repos »
+   * sans aucun message. Ces champs se lisent proposition par proposition (draft-calques.mjs,
+   * draft-axes.mjs) ; « css », lui, existe aux deux niveaux.
+   */
+  for (const cle of [
+    'etats',
+    'etatsTitre',
+    'etatRepos',
+    'visuel',
+    'fonctionnement',
+    'resume',
+    'html'
+  ])
+    if (spec[cle] !== undefined)
+      erreurs.push(`« ${cle} » en tête du JSON est ignoré : il se pose sur chaque proposition`)
   const propositions = spec.propositions
   if (!Array.isArray(propositions) || propositions.length < 2 || propositions.length > 10) {
     erreurs.push('« propositions » : de 2 à 10 attendues')

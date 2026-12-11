@@ -38,6 +38,11 @@ export function providerCapabilities(env: ProviderCapabilitiesEnv = {}): Provide
       hookFiles: [{ path: join(home, '.codex', 'hooks.json'), scope: 'global' }]
     },
     {
+      id: 'agy',
+      label: 'Gemini',
+      hookFiles: [{ path: join(home, '.gemini', 'config', 'hooks.json'), scope: 'global' }]
+    },
+    {
       id: 'claude',
       label: 'Claude',
       hookFiles: [

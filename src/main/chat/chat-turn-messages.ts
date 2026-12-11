@@ -505,7 +505,7 @@ export function buildTurnMessageBlocks(parts: TurnMessageParts): TurnMessageBloc
         {
           name: nonVu ? 'repriseSessionAvecTourManquant' : 'repriseSession',
           text: nonVu
-            ? `Suite de NOTRE conversation en cours. Ta session en contient l'historique, À UNE EXCEPTION : le tour ci-dessous a été exécuté par l'application SANS passer par toi, il est donc absent de ta session. Traite-le comme un fait établi de cette conversation.\n\nTOI (tour exécuté par l'app, hors de ta session):\n${nonVu}`
+            ? `Suite de NOTRE conversation en cours. Ta session en contient l'historique, À UNE EXCEPTION : le tour ci-dessous a été exécuté par l'application SANS passer par toi, il est donc absent de ta session. C'est un fait de cette conversation, à la date en tête : l'état qu'il décrit est celui de ce moment-là.\n\nTOI (tour exécuté par l'app, hors de ta session):\n${nonVu}`
             : `Suite de NOTRE conversation en cours. Ta session en porte normalement l'historique. Si ce n'est PAS le cas -- tu ne sais plus de quoi parle la demande, ou elle refere a un echange que tu ne retrouves pas --, ne devine pas et ne fouille pas le code : appelle conversation_search sur les mots de la demande, puis conversation_read sur l'identifiant rendu. L'identifiant de la conversation courante est activeConversationId, dans l'ETAT DE L'APP ci-dessus.`
         },
         { name: 'orientationsDuTourPrecedent', text: orientationsDuTourPrecedent(parts.history) },
@@ -1150,8 +1150,9 @@ export function questionPoseeSansAvoirLu(
  * On ne reconnait que des lecteurs SURS. Un `Bash` quelconque (npm, git commit, rm) n'est pas une
  * lecture : la liste est fermee, pas heuristique.
  */
-// WebFetch / WebSearch OBSERVENT le monde comme Read : un chiffre lu sur le web n'est pas devine.
-const LECTEURS_NATIFS = /^(Read|Grep|Glob|WebFetch|WebSearch)\b/
+// WebFetch / WebSearch et outils natifs d'agy OBSERVENT le monde comme Read.
+const LECTEURS_NATIFS =
+  /^(Read|Grep|Glob|WebFetch|WebSearch|read_file|view_file|view_file_outline|view_code_item|list_dir|list_files|find_by_name|grep_search|find_in_files|search_web|read_url_content)\b/
 // fix-ok: turn 852bb2fd-25e4-40dd-a959-57d9337b084c -- `cd D:/x; sed -n ...` n'etait pas
 // reconnu (ancre sur le 1er mot) : relance « question sans lecture » a tort, question affichee 2x.
 // MEME DEFAUT, AUTRES FORMES (2026-09-25) : `cd X; date; tail ...`, `N=...; tail ...` et
@@ -1286,7 +1287,7 @@ export { statutComplet } from '../../shared/chat-turn'
  * un tour qui avait agi, et la garde « annonce sans action » se taisait (2026-10-19).
  */
 function commandeBash(texte: string): string | null {
-  const bash = /^Bash(?:\s*·\s*(.*))?$/s.exec(texte)
+  const bash = /^(?:Bash|run_command)(?:\s*[·:]\s*(.*))?$/s.exec(texte)
   return bash ? (bash[1] ?? '') : null
 }
 
@@ -1319,9 +1320,9 @@ function lecturePure(commande: string): boolean {
  * Pure, et non plus « le 1er mot lit » : depuis que `statusEstUneLecture` reconnait une
  * lecture n'importe ou dans la commande, `date; rm -rf x; cat y` CONTIENT une lecture -- mais il agit.
  */
-// `Workflow` : lancer un chantier est une action, sinon le tour qui en lance un passerait
-// pour une annonce sans geste, et finirait sans bloc de clôture.
-const ECRIVAINS_NATIFS = /^(Write|Edit|MultiEdit|NotebookEdit|Workflow)\b/
+// `Workflow` et écrivains natifs de Claude + agy comptent comme une action d'écriture.
+const ECRIVAINS_NATIFS =
+  /^(Write|Edit|MultiEdit|NotebookEdit|Workflow|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|create_file|delete_file|notebook_edit|apply_patch)\b/
 
 export function statusEstUneAction(status: string | undefined): boolean {
   const texte = (status ?? '').trim()
@@ -1586,8 +1587,8 @@ function aEcritDuCode(trace: ExecutionEvidence, dossier: string): boolean {
  * dit vrai. La couverture d'un rouge est `preuve-du-tour.ts`, la règle du Board : la relance ne peut
  * pas réclamer ce que le Board a déjà accepté.
  *
- * Muette avec Codex, Gemini et Kimi sans avoir à les nommer : ses écrivains sont ceux de Claude, et
- * 0 tour sur 790 en 30 jours n'a utilisé un autre modèle. Sans fait lisible, rien ne part.
+ * Couvre Claude (`Edit`/`Write`) et agy (`edit_file`/`write_file`…) ; muette pour Codex/Kimi qui
+ * n'ont pas ces outils natifs d'écriture dans `traces`. Sans fait lisible, rien ne part.
  */
 export function preuveManquanteDuTour(faits: FaitsDePreuveDuTour): PreuveManquante | undefined {
   if (faits.orchestrationLancee || faits.verifyRefuse) return undefined

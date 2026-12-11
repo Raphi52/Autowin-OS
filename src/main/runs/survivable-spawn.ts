@@ -250,9 +250,13 @@ const { closeSync, openSync } = require('node:fs')
 const powershellArgs = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8'))
 const journalPath = Buffer.from(process.argv[3], 'base64').toString('utf8')
 const diagnosticPath = Buffer.from(process.argv[4], 'base64').toString('utf8')
+const electronRunAsNode = process.argv[5]
 powershellArgs.push('-RelayPid', String(process.pid))
 const childEnv = { ...process.env }
-delete childEnv.ELECTRON_RUN_AS_NODE
+// Le relais pose ELECTRON_RUN_AS_NODE pour son propre démarrage : ne le transmettre au processus
+// cible que si l'appelant l'a explicitement demandé (ex. relais Node lancé via l'exécutable Electron).
+if (electronRunAsNode === undefined) delete childEnv.ELECTRON_RUN_AS_NODE
+else childEnv.ELECTRON_RUN_AS_NODE = electronRunAsNode
 const journalFd = openSync(journalPath, 'a')
 const diagnosticFd = openSync(diagnosticPath, 'a')
 const child = spawn('powershell.exe', powershellArgs, {
@@ -327,7 +331,7 @@ function contexteRuntimeCourant(): ContexteRuntimeRelais {
 
 /** Choix fait une fois par processus : le PATH ne change pas en cours de route, le disque peut ramer. */
 let runtimeRelaisMemorise: string | undefined
-function runtimeRelaisCourant(): string {
+export function runtimeRelaisCourant(): string {
   if (runtimeRelaisMemorise === undefined) {
     runtimeRelaisMemorise = runtimeDuRelais()
     if (runtimeRelaisMemorise === process.execPath && process.versions.electron) {
@@ -341,15 +345,22 @@ function runtimeRelaisCourant(): string {
   return runtimeRelaisMemorise
 }
 
+function ecrireScriptRelaisSiAbsent(chemin: string, contenu: string): void {
+  if (existsSync(chemin)) return
+  try {
+    writeFileSync(chemin, contenu, { encoding: 'utf8', flag: 'wx' })
+  } catch (erreur) {
+    if ((erreur as NodeJS.ErrnoException)?.code !== 'EEXIST') throw erreur
+  }
+}
+
 function windowsSurvivalRelayPaths(root: string): { powershell: string; node: string } {
   const runtime = join(root, '.runtime')
   mkdirSync(runtime, { recursive: true })
   const powershell = join(runtime, 'windows-survivable-runner-v12.ps1')
-  const node = join(runtime, 'windows-survivable-relay-v3.cjs')
-  if (!existsSync(powershell))
-    writeFileSync(powershell, WINDOWS_SURVIVAL_RELAY, { encoding: 'utf8', flag: 'wx' })
-  if (!existsSync(node))
-    writeFileSync(node, WINDOWS_SURVIVAL_NODE_RELAY, { encoding: 'utf8', flag: 'wx' })
+  const node = join(runtime, 'windows-survivable-relay-v4.cjs')
+  ecrireScriptRelaisSiAbsent(powershell, WINDOWS_SURVIVAL_RELAY)
+  ecrireScriptRelaisSiAbsent(node, WINDOWS_SURVIVAL_NODE_RELAY)
   return { powershell, node }
 }
 
@@ -458,7 +469,8 @@ function invocationRelais(
       relayPaths.node,
       Buffer.from(JSON.stringify(powershellArgs), 'utf8').toString('base64'),
       Buffer.from(journalPath, 'utf8').toString('base64'),
-      Buffer.from(diagnosticPath, 'utf8').toString('base64')
+      Buffer.from(diagnosticPath, 'utf8').toString('base64'),
+      ...(baseEnv.ELECTRON_RUN_AS_NODE !== undefined ? [baseEnv.ELECTRON_RUN_AS_NODE] : [])
     ],
     env: { ...baseEnv, ELECTRON_RUN_AS_NODE: '1' },
     relay: true,

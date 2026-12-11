@@ -16,6 +16,7 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs'
+import { type FileHandle, open } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { delierLesDependances } from './dependances-copie-agent'
 import { isSameProcessIdentity } from '../app/process-identity'
@@ -1190,7 +1191,44 @@ export function markSpawnIntent(
   rmSync(intentPath, { force: true })
 }
 
-/** Transfert atomique intention → PID : aucun crash ne peut laisser une fenêtre sans lease. */
+/** Les compléments de bail partis en fond : `attendreBauxEnCours` les attend. */
+const complementsDeBail = new Set<Promise<void>>()
+
+/**
+ * Complète un bail EXISTANT hors du fil principal, et ne le recrée jamais.
+ *
+ * `r+` ouvre sans créer : si le CLI a fini entre-temps, `markProcess(false)` a retiré le bail, et
+ * une écriture en `w` le ferait renaître pour un PID mort (ou recyclé, qui garderait la copie).
+ * Écrire en tête PUIS tronquer : un lecteur ne voit jamais le fichier vide, au pire l'ancienne
+ * valeur. Un échec laisse le bail tel que le renommage l'a posé, toujours valable : identité
+ * inconnue, que `hasActiveProcesses` traite en gardant la copie.
+ */
+async function completerBail(chemin: string, contenu: string): Promise<void> {
+  let fichier: FileHandle
+  try {
+    fichier = await open(chemin, 'r+')
+  } catch (erreur) {
+    if ((erreur as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw erreur
+  }
+  try {
+    const octets = Buffer.from(contenu, 'utf8')
+    await fichier.write(octets, 0, octets.length, 0)
+    await fichier.truncate(octets.length)
+  } finally {
+    await fichier.close()
+  }
+}
+
+/**
+ * Transfert atomique intention → PID : aucun crash ne peut laisser une fenêtre sans lease.
+ *
+ * Le RENOMMAGE reste synchrone : dès le retour, `hasActiveProcesses` lit le bail du PID et plus
+ * l'intention. Le contenu, lui, se complète en fond : `writeFileSync` sur ce fichier tout juste
+ * renommé a figé la fenêtre jusqu'à 3,2 s (16 gels, 26,7 s sur 7 jours, `gels.jsonl` du
+ * 21 au 28/11/2026). D'ici là, le bail garde l'horodatage de l'intention, que `hasActiveProcesses`
+ * lit comme un bail sans identité. Un arrêt de l'app avant la fin laisse ce même bail valable.
+ */
 export function confirmSpawn(
   this: WorktreeManager,
   agentId: string,
@@ -1204,10 +1242,21 @@ export function confirmSpawn(
   const intentPath = join(leaseDir, `spawn-pending-${token}`)
   const leasePath = join(leaseDir, String(pid))
   renameSync(intentPath, leasePath)
-  writeFileSync(
-    leasePath,
-    JSON.stringify({ identity: this.processIdentity(pid) ?? null, recordedAt: Date.now() })
-  )
+  const contenu = JSON.stringify({
+    identity: this.processIdentity(pid) ?? null,
+    recordedAt: Date.now()
+  })
+  const complement = completerBail(leasePath, contenu)
+    .catch((erreur: unknown) => {
+      console.warn(`[worktree] bail ${leasePath} non complété :`, erreur)
+    })
+    .finally(() => complementsDeBail.delete(complement))
+  complementsDeBail.add(complement)
+}
+
+/** Attend les compléments de bail encore en route, sans tenir le fil. */
+export async function attendreBauxEnCours(this: WorktreeManager): Promise<void> {
+  while (complementsDeBail.size > 0) await Promise.all(complementsDeBail)
 }
 
 /** Nettoie les leases de PID morts et indique si un CLI vivant possède encore la copie. */
@@ -1376,7 +1425,37 @@ export function cleanupAgentWorktree(
     }
   }
 
-  const cleanup = this.cleanupWorktree(quarantinePath, false, { raison: 'quarantaine' })
+  let cleanup = this.cleanupWorktree(quarantinePath, false, { raison: 'quarantaine' })
+  /*
+   * RETRAIT A MOITIE : git a deja defait la copie, seuls des fichiers verrouilles sont restes.
+   *
+   * Mesure le 2026-11-27 (copie `run-25e43b1371c2-1`, worktree-manager.retrait-a-moitie.test.ts) :
+   * `git worktree remove` avait retire le lien `.git` et les fichiers suivis ; des fichiers tenus
+   * par un processus (190 Mo de modules et de binaires) survivaient. Le reste etait remis a sa
+   * place, puis `unpublishedFiles` y lancait git : sans `.git`, git remonte au depot PARENT (le
+   * dossier d'Autowin, qui ignore ses copies) et plante — exception lue « fusion refusee » sur un
+   * travail deja publie, dans 9 runs. Et si le parent ne plantait pas, git y lirait SON etat a lui.
+   *
+   * Rien n'est a sauver dans ce reste : la quarantaine a ete PROUVEE sans fichier non publie juste
+   * au-dessus (`quarantinedFiles`), et le commit vit sur `branch`. Mesure sur la copie d'origine :
+   * ses 783 sources restantes etaient identiques au commit publie. Le retrait git EST fait ; seul
+   * le disque est en retard. Le reste reprend son nom avec
+   * la fiche « retrait commence », que `reprendreSuppressionsCommencees` finit au passage suivant une
+   * fois le verrou tombe — puis la suite continue comme un rangement reussi. Aucun git n'est lance
+   * dans le reste. Une copie encore liee (refus avant tout geste) garde le chemin d'origine.
+   */
+  if (!cleanup.ok && existsSync(quarantinePath) && this.ownershipIssue(quarantinePath)) {
+    try {
+      if (existsSync(path)) throw new Error(`${path} existe déjà`)
+      renameSync(quarantinePath, path)
+    } catch (erreur) {
+      // Le verrou tient aussi le dossier : le reste demeure en quarantaine, nommé au balayage.
+      this.noterEchecDeBalayage(quarantinePath, `reste du retrait non déplacé : ${message(erreur)}`)
+      return { ok: false, advanced: false, files: [] }
+    }
+    if (!this.noterSuppressionCommencee(path)) return { ok: false, advanced: false, files: [] }
+    cleanup = { ok: true, detail: 'retrait git fait ; le reste verrouillé est confié au balayage' }
+  }
   if (cleanup.ok) {
     /*
      * L'historique CLI se purge sur le chemin D'ORIGINE, jamais sur celui de la quarantaine.
@@ -1580,7 +1659,12 @@ export function preservedIgnoredFiles(this: WorktreeManager, repo: string): stri
     if (chemin.endsWith('/')) return false
     // Bruit régénérable nommé fichier par fichier : caches et empreintes de build. Ceux-là ne sont
     // pas des livrables, et ils étaient déjà écartés avant ce correctif — on ne change rien pour eux.
-    return !/(?:^|\/)(?:\.eslintcache|\.DS_Store)$|\.tsbuildinfo$/.test(chemin)
+    // `<Projet>_<hasard>_wpftmp.csproj` : projet temporaire de la compilation WPF, effacé en fin de
+    // build et laissé seulement par un build coupé (mesuré le 2026-12-03 : un lot validé
+    // bloqué « rouge » par lui seul).
+    return !/(?:^|\/)(?:\.eslintcache|\.DS_Store)$|\.tsbuildinfo$|_wpftmp\.(?:cs|vb|fs)proj$/.test(
+      chemin
+    )
   })
 }
 

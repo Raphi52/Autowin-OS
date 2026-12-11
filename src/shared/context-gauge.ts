@@ -87,9 +87,9 @@ export const CONTEXT_WINDOWS: readonly ContextWindow[] = [
   { match: 'terra', provider: 'codex', tokens: 400_000, source: 'OpenAI — famille GPT-5, contexte 400k' },
   { match: 'luna', provider: 'codex', tokens: 400_000, source: 'OpenAI — famille GPT-5, contexte 400k' },
   { match: 'gpt-5', provider: 'codex', tokens: 400_000, source: 'OpenAI — famille GPT-5, contexte 400k' },
-  // Google — les lignes Gemini Pro et Flash annoncent 1 M d'entree. L'adaptateur qui les servait
-  // (`providers/gemini.ts`) a ete RETIRE le 2026-09-04 : l'entree reste ici parce que la jauge doit
-  // encore mesurer les tours DEJA ecrits sous ce moteur, que l'historique relit.
+  // Google — les lignes Gemini (via agy aujourd'hui, et l'ancien moteur `gemini` conservé pour
+  // relire l'historique) annoncent 1 M de contexte d'entrée.
+  { match: 'gemini', provider: 'agy', tokens: 1_000_000, source: 'Google — Gemini 4 / Pro / Flash via agy, contexte 1M' },
   { match: 'gemini', provider: 'gemini', tokens: 1_000_000, source: 'Google — Gemini Pro/Flash, contexte 1M' },
   // Moonshot — Kimi for Coding, 256 k.
   { match: 'kimi', provider: 'kimi', tokens: 256_000, source: 'Moonshot — Kimi, contexte 256k' }
@@ -109,6 +109,12 @@ export interface ContextGauge {
   readonly cacheRead: number
   /** Part payee plein tarif a ce tour. */
   readonly fresh: number
+  /**
+   * Heure ou l'ecran a recu cette occupation (ms). Le panneau « Contexte » dit l'heure de sa
+   * mesure : sans celle-ci, il ne pouvait citer que la partie fixe, prise au DEBUT du tour.
+   * Absente d'une jauge memorisee avant ce champ.
+   */
+  readonly mesureLe?: number
 }
 
 /** Au-dela, le fil est TENDU : il reste de la place, elle ne durera pas. */

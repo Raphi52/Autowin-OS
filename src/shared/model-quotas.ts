@@ -80,3 +80,65 @@ export function prochainResetUtile(
   }
   return meilleur?.iso
 }
+
+/**
+ * Fenêtre que la barre de quota sous la saisie doit RÉSUMER pour un provider donné.
+ *
+ * Par défaut la fenêtre courte (5 h) : c'est elle qui bloque l'utilisateur MAINTENANT, et un weekly
+ * plus bas ne doit pas alarmer sur une capacité immédiate disponible.
+ *
+ * ChatGPT (codex) est l'exception : sur ces offres, c'est le quota HEBDOMADAIRE qui contraint
+ * réellement l'usage — la 5 h se recharge dans la demi-journée alors que le 7 j, lui, dicte ce qui
+ * reste utilisable sur la semaine. Afficher la 5 h y donnait une wheel rassurante et sans rapport
+ * avec la limite qu'on atteint vraiment.
+ */
+export function summaryWindowId(provider: string | undefined): string {
+  return provider === 'codex' ? 'seven-day' : 'five-hour'
+}
+
+/** La fenêtre dont la barre affiche le chiffre, et de quoi la dater et la colorer. */
+export interface FenetreDeLaBarre {
+  fenetre: ModelQuotaWindow
+  /** Quand elle a été mesurée : l'heure du modèle qui la porte, sinon celle du relevé. */
+  mesureA: string
+  /** La fenêtre voulue (`summaryWindowId`) n'est pas publiée : la barre a pris la plus basse des autres. */
+  repli: boolean
+  /** Toutes les fenêtres du provider au plafond connu, dont la barre tire sa couleur. */
+  connues: ModelQuotaWindow[]
+}
+
+/**
+ * LA règle qui choisit le chiffre de la barre, seule source : la barre (`summaryForProvider`) et le
+ * quota déposé sur le partage des fils (`quotaDuReleve`) la suivent toutes deux. Deux copies avaient
+ * divergé : la barre montrait la 7 j quand Claude ne publiait pas de 5 h, le partage ne déposait rien.
+ *
+ * `stale` compte AUSSI : chez ChatGPT (codex) le quota vient d'un fichier local écrit par la CLI, donc
+ * il dépasse les 15 min de fraîcheur dès qu'on n'utilise pas Codex — l'exclure laissait la wheel GRISE
+ * alors que le popover affichait bien le 7 j. Seul `unavailable` (aucune mesure) reste dehors, comme
+ * toute fenêtre sans plafond connu (`limitKnown: false`, son % ne veut rien dire).
+ *
+ * Repli assumé : la fenêtre voulue absente (provider qui ne l'expose pas encore) -> la plus basse de
+ * ce qui est connu, plutôt qu'une barre vide. La fenêtre RETENUE est celle qui porte ce minimum.
+ */
+export function fenetreDeLaBarre(
+  snapshot: ModelQuotaSnapshot | undefined,
+  provider: string
+): FenetreDeLaBarre | undefined {
+  if (!snapshot) return undefined
+  const mesurees = snapshot.models
+    .filter((model) => model.provider === provider && model.status !== 'unavailable')
+    .flatMap((model) =>
+      model.windows
+        .filter((fenetre) => fenetre.limitKnown !== false)
+        .map((fenetre) => ({ fenetre, mesureA: model.observedAt ?? snapshot.observedAt }))
+    )
+  const voulue = summaryWindowId(provider)
+  const preferees = mesurees.filter((m) => m.fenetre.id === voulue)
+  const repli = preferees.length === 0
+  const candidates = repli ? mesurees : preferees
+  if (candidates.length === 0) return undefined
+  const retenue = candidates.reduce((bas, m) =>
+    m.fenetre.remainingPercent < bas.fenetre.remainingPercent ? m : bas
+  )
+  return { ...retenue, repli, connues: mesurees.map((m) => m.fenetre) }
+}

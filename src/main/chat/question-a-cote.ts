@@ -49,10 +49,14 @@ import {
   dossierModAutowin,
   ecrireConfigMcp,
   environnementAgent,
+  NON_INTERACTIVE_ENV,
   OUTILS_TOUR_DE_CHAT,
   reglagesCliAutowin,
   resolveClaudeBin
 } from '../providers/claude'
+import { lireLigneAgy, optionsMcpAgy, resolveAgyBin } from '../providers/agy'
+import { executerRelaisAcp } from '../providers/agy-acp'
+import { envDuCoffre } from '../providers/cles-du-coffre'
 import { loadChatSessions, type ChatSessionIndex } from '../runs/chat-session-store'
 import { AUTOWIN_WORKSPACE_ENV } from '../../shared/app-identity'
 import type { IssueQuestionACote, MotifSansReponse } from '../../shared/question-a-cote'
@@ -165,11 +169,32 @@ export function sessionDuTourEnCours(
     if (!dernier) return undefined
     const debut = readFileSync(join(dossierTours, dernier.nom), 'utf8').split('\n', 1)[0] ?? ''
     const entete = JSON.parse(debut) as { kind?: string; provider?: string; token?: string }
-    if (entete.kind !== 'provider-journal' || entete.provider !== 'claude') return undefined
+    if (
+      entete.kind !== 'provider-journal' ||
+      (entete.provider !== 'claude' && entete.provider !== 'agy')
+    ) {
+      return undefined
+    }
     if (!entete.token || !/^[0-9a-f-]{36}$/i.test(entete.token)) return undefined
     const journal = join(racine, 'run-stdout', `${entete.token}.stdout.jsonl`)
     if (!existsSync(journal) || existsSync(`${journal}.exit.json`)) return undefined
-    const init = JSON.parse(readFileSync(journal, 'utf8').split('\n', 1)[0] ?? '') as {
+    const premiereLigne = readFileSync(journal, 'utf8').split('\n', 1)[0] ?? ''
+    if (entete.provider === 'agy') {
+      const init = JSON.parse(premiereLigne) as {
+        event?: string
+        conversation_id?: string
+        init?: { model?: string; cwd?: string }
+      }
+      if (init.event !== 'init' || !init.conversation_id) return undefined
+      return {
+        sessionId: init.conversation_id,
+        fournisseur: 'agy',
+        modele: init.init?.model ?? '',
+        compte: '',
+        dossier: init.init?.cwd || process.env[AUTOWIN_WORKSPACE_ENV] || ''
+      }
+    }
+    const init = JSON.parse(premiereLigne) as {
       subtype?: string
       session_id?: string
       model?: string
@@ -278,7 +303,50 @@ function finDErreur(texte: string): string {
   return texte.trim().split('\n').slice(-2).join(' ').slice(0, 400)
 }
 
-const SANS_SESSION = /no conversation found/i
+const SANS_SESSION = /no conversation found|failed to read session|session not found/i
+
+/** Traduit les lignes NDJSON émises par le relais ACP d'agy pour une question à côté. */
+export function lireSortieAgy(lignes: readonly string[], code: number): IssueQuestionACote {
+  let texteFlux = ''
+  let reponseFinale = ''
+  let erreur = ''
+  let refus = 0
+  let statutErreur = false
+  for (const ligne of lignes) {
+    const lue = lireLigneAgy(ligne)
+    if (lue.kind === 'texte') {
+      texteFlux += lue.texte
+    } else if (lue.kind === 'resultat') {
+      reponseFinale = lue.resultat.response ?? ''
+      if (lue.resultat.error) erreur = lue.resultat.error
+      if (lue.resultat.status === 'ERROR') statutErreur = true
+      try {
+        const brut = JSON.parse(ligne) as { result?: { permission_denials?: unknown[] } }
+        if (Array.isArray(brut.result?.permission_denials)) {
+          refus = Math.max(refus, brut.result.permission_denials.length)
+        }
+      } catch {
+        /* ligne déjà lue */
+      }
+    }
+  }
+  if (SANS_SESSION.test(erreur) || SANS_SESSION.test(reponseFinale)) {
+    return { ok: false, motif: 'session-introuvable' }
+  }
+  const reponse = nettoyerReponse(reponseFinale || texteFlux)
+  if (statutErreur || code !== 0 || !reponse) {
+    return {
+      ok: false,
+      motif: 'echec',
+      detail: finDErreur(erreur) || `code ${code}`
+    }
+  }
+  return {
+    ok: true,
+    reponse,
+    outilRefuse: refus > 0
+  }
+}
 
 /** Traduit ce que le CLI a rendu. */
 export function lireSortie(
@@ -330,6 +398,8 @@ export interface DependancesQuestionACote {
   lancer?: (bin: string, args: string[], options: SpawnOptions) => ChildProcess
   ouvrirOutils?: typeof ouvrirOutilsNatifsDuChat
   binaire?: () => Promise<string>
+  binaireAgy?: () => string | undefined
+  executerAgyAcp?: typeof executerRelaisAcp
   delaiMs?: number
 }
 
@@ -357,7 +427,12 @@ export class QuestionsACote {
     this.annuler(conversationId)
     const session = this.sessionDuFil(conversationId)
     if (!session) return { ok: false, motif: 'sans-session' }
-    if (session.fournisseur !== 'claude') return { ok: false, motif: 'autre-modele' }
+    if (session.fournisseur !== 'claude' && session.fournisseur !== 'agy') {
+      return { ok: false, motif: 'autre-modele' }
+    }
+    if (session.fournisseur === 'agy') {
+      return await this.poserAgy(conversationId, session, question)
+    }
     const comptes = this.deps.comptes()
     const compte = session.compte ? comptes.find((c) => c.id === session.compte) : undefined
     if (session.compte && !compte) return { ok: false, motif: 'compte-absent' }
@@ -414,6 +489,72 @@ export class QuestionsACote {
     } finally {
       if (this.enCours.get(conversationId) === jeton) this.enCours.delete(conversationId)
       await configMcp?.nettoyer()
+      await outils?.arreter()
+    }
+  }
+
+  /**
+   * Question à côté sur un fil Gemini (`agy`) : reprend la session par `session/fork` (ACP),
+   * déclare les mêmes serveurs MCP (refusés à l'exécution) pour préserver le cache KV, et refuse
+   * toute permission d'outil natif (`refuserTousOutils: true`).
+   */
+  private async poserAgy(
+    conversationId: string,
+    session: SessionDuFil,
+    question: string
+  ): Promise<IssueQuestionACote> {
+    let annulee = false
+    let delaiEcoule = false
+    const controleur = new AbortController()
+    const jeton = {
+      annuler: (): void => {
+        annulee = true
+        controleur.abort()
+      }
+    }
+    this.enCours.set(conversationId, jeton)
+    let outils: OutilsNatifsDuChat | undefined
+    let minuteur: ReturnType<typeof setTimeout> | undefined
+    try {
+      const issue = await (this.deps.ouvrirOutils ?? ouvrirOutilsNatifsDuChat)({
+        provider: 'agy',
+        catalogue: this.deps.catalogue(),
+        exec: refusOutil
+      })
+      if ('servis' in issue) outils = issue.servis
+      if (annulee) return { ok: false, motif: 'annulee' }
+      const bin = (this.deps.binaireAgy ?? resolveAgyBin)()
+      if (!bin) return { ok: false, motif: 'echec', detail: 'agy introuvable' }
+      const dossier = session.dossier || process.env[AUTOWIN_WORKSPACE_ENV] || undefined
+      const mcp = outils ? optionsMcpAgy(outils.options) : undefined
+      const lignes: string[] = []
+      minuteur = setTimeout(() => {
+        delaiEcoule = true
+        controleur.abort()
+      }, this.deps.delaiMs ?? DELAI_QUESTION_MS)
+      const code = await (this.deps.executerAgyAcp ?? executerRelaisAcp)(
+        {
+          bin,
+          cwd: dossier,
+          model: session.modele || undefined,
+          outille: false,
+          refuserTousOutils: true,
+          forkSessionId: session.sessionId,
+          prompt: messageDeQuestion(question),
+          ...(mcp ? { mcpServers: mcp.mcpServers, outilsMcpAutorises: [] } : {})
+        },
+        {
+          ecrireLigne: (ligne) => lignes.push(ligne),
+          env: { ...process.env, ...envDuCoffre('agy'), ...NON_INTERACTIVE_ENV },
+          signal: controleur.signal
+        }
+      )
+      if (annulee) return { ok: false, motif: 'annulee' }
+      if (delaiEcoule) return { ok: false, motif: 'delai' }
+      return lireSortieAgy(lignes, code)
+    } finally {
+      if (minuteur) clearTimeout(minuteur)
+      if (this.enCours.get(conversationId) === jeton) this.enCours.delete(conversationId)
       await outils?.arreter()
     }
   }

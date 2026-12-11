@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import donnees from '../assets/quartier/donnees.json'
+import { zoneTouchee } from './quartier-calques'
 import {
   bornerVue,
   MARGE_BORD,
@@ -16,9 +17,19 @@ import {
 // La vue au repos, en pixels de scène, pour une fenêtre de 1745 × 938 (menu de 236 px) : 1344 × 835.
 const VUE_L = 1344
 const VUE_H = 835
-const CLIQUABLES = (
-  donnees as unknown as { obj: { cle?: string; nom?: string; w: number; h: number }[] }
-).obj.filter((o) => o.cle && o.nom)
+interface Cliquable {
+  cle?: string
+  nom?: string
+  x: number
+  y: number
+  w: number
+  h: number
+  zh?: number[]
+}
+// Le clic zoome sur la zone visée (`zoneTouchee`), pas sur l'empreinte découpée.
+const CLIQUABLES = (donnees as unknown as { obj: Cliquable[] }).obj
+  .filter((o) => o.cle && o.nom)
+  .map((o) => ({ ...o, ...zoneTouchee(o) }))
 
 describe('le zoom au clic (conv-1424, « beaucoup plus proche »)', () => {
   it('chaque élément cliquable remplit presque la vue, sans en sortir', () => {
@@ -63,9 +74,7 @@ describe('le zoom au clic (conv-1424, « beaucoup plus proche »)', () => {
 })
 
 describe('la roue et la clé, au bord de la peinture, se centrent au zoom (conv-1424)', () => {
-  const objets = (
-    donnees as unknown as { obj: { cle?: string; x: number; y: number; w: number; h: number }[] }
-  ).obj
+  const objets = CLIQUABLES
   // Fenêtres courantes, la vue au repos en pixels de scène : 1745 × 938, 2560 × 1440, 3440 × 1440.
   const VUES: [number, number][] = [
     [1344, 835],

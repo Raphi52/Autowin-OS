@@ -16,7 +16,7 @@ import { ipcMain } from 'electron'
 import { assertTrustedRendererSender } from './ipc-senders'
 import { guardBoolean, guardString } from './ipc-guards'
 import { listCapabilities, setCapabilityEnabled } from '../gardes/capability-controls'
-import { listClaudeHooks, listCodexHooks } from '../providers/claude-hooks'
+import { listAgyHooks, listClaudeHooks, listCodexHooks } from '../providers/claude-hooks'
 import { promptConfigChange } from '../activity/prompt-config-change'
 import { appendPromptConfigActivity } from '../activity/prompt-config-store'
 import { appendConvActivity } from '../activity/conv-activity'
@@ -51,6 +51,10 @@ export function registerCapabilitiesIpc({
   ipcMain.handle('codex:hooks:list', (event) => {
     assertTrustedRendererSender(event, 'Codex hooks')
     return listCodexHooks()
+  })
+  ipcMain.handle('agy:hooks:list', (event) => {
+    assertTrustedRendererSender(event, 'Gemini hooks')
+    return listAgyHooks()
   })
   ipcMain.handle('os:capabilities:tools:set', async (event, name: string, enabled: unknown) => {
     assertTrustedRendererSender(event, 'Capabilities')

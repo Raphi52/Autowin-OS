@@ -143,7 +143,15 @@ export async function bureauDeVerification(
   onProgress?: (text: string) => void
 ): Promise<string | undefined> {
   const workspace = bus.workspaceDuTour
-  const worktrees = bus.os.worktrees
+  // La copie naît du dépôt du FIL (`coordinateurDuDepot`), comme celle d'un run. Un objet `os` monté
+  // sans elle (tests) garde le gestionnaire unique d'avant.
+  // fix-ok: `bus.os.worktrees` était toujours celui du dossier principal (Autowin) — mesuré conv-2299
+  // (2026-12-02) : fil sur SaisieAudienceWeb, ses fichiers recopiés dans une copie d'Autowin, puis
+  // `npm run test:unit` d'Autowin 22 min (26 570 tests, 8 rouges sans rapport) au lieu de refuser.
+  const worktrees =
+    typeof bus.os.coordinateurDuDepot === 'function'
+      ? bus.os.coordinateurDuDepot(workspace)
+      : bus.os.worktrees
   if (!workspace || !worktrees) return undefined
   const runId = cleDuBureauDeVerification(conversationId)
   const beginOptions = {

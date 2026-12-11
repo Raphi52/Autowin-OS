@@ -633,14 +633,15 @@ describe('Envoyer en gel fondu bleu-rose', () => {
 })
 
 /**
- * ICONES NUES « LINEAIRE B » (2026-10-17). Le mode auto, le trombone et le micro
+ * ICONES NUES « LINEAIRE B » (2026-10-17). Le mode auto et le trombone
  * perdent leur rond blanc : le trace seul, en couleur du texte. Le survol pose un aplat gris
  * (langage des boutons holographiques), plus le rose de `.btn`. Les etats qui PORTENT une
- * information gardent leur habit : mode auto allume (or), micro en ecoute ou en transcription.
+ * information gardent leur habit : mode auto allume (or). Le micro a quitte cette rangee le
+ * 2026-12-02 : c'est le bouton d'envoi quand le champ est vide.
  */
 describe('Icones de la saisie nues (Lineaire B)', () => {
   // La question à côté (QuestionACote.tsx) aussi ; ouverte (.actif), elle garde son habit.
-  const NUES = `${PREFIXE} .composer-input-row > :is(.composer-auto:not(.actif), .attachment-button, .composer-question-a-cote:not(.actif), .composer-dictee:not(.is-recording):not(.is-transcribing))`
+  const NUES = `${PREFIXE} .composer-input-row > :is(.composer-auto:not(.actif), .attachment-button, .composer-question-a-cote:not(.actif))`
   /** Le formateur peut couper `:is(...)` sur plusieurs lignes : on compare sans ces blancs. */
   const aplati = (s: string): string =>
     s.replace(/\s+/g, ' ').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').trim()
@@ -674,7 +675,7 @@ describe('Icones de la saisie nues (Lineaire B)', () => {
 
   it('tire ses gris du texte et du fond, et son cadre du nacre du bloc de question', () => {
     const jetons = derniere(
-      `${PREFIXE} .composer-input-row > :is(.composer-auto, .attachment-button, .composer-question-a-cote, .composer-dictee)`
+      `${PREFIXE} .composer-input-row > :is(.composer-auto, .attachment-button, .composer-question-a-cote)`
     )
     expect(jetons['--nv-pastille-gris']).toBe('color-mix(in srgb, var(--text) 14%, var(--bg-0))')
     expect(jetons['--nv-pastille-gris-clair']).toBe(
@@ -1592,23 +1593,20 @@ describe('Lampe a lave des capsules : le dernier tour seul', () => {
   })
   const TOUR_FINI = `${PREFIXE} .msg.assistant.msg--rail:has(~ .msg.assistant.msg--rail)`
 
-  it('vide les gouttes du cadre sur un tour fini', () => {
-    const jetons = regles.find((r) => r.selecteurs.includes(TOUR_FINI))?.decls
-    expect(jetons).toEqual({
-      '--thinking-capsule-lave-chaud': 'transparent',
-      '--thinking-capsule-lave-froid': 'transparent',
-      '--thinking-capsule-lave-milieu': 'transparent'
-    })
+  // Le cadre des blocs porte l'anneau chrome, fige au repos (anneau-activite.css) : il n'a plus de
+  // gouttes a vider sur un tour fini, et des jetons de gouttes restes ici ne peindraient plus rien.
+  it('ne fournit plus de gouttes au cadre des blocs', () => {
+    const jetonsDeGouttes = regles.flatMap((r) =>
+      Object.keys(r.decls).filter((prop) => prop.startsWith('--thinking-capsule-lave-'))
+    )
+    expect(jetonsDeGouttes).toEqual([])
   })
 
-  it('rend aux pastilles et aux tranches leur degrade fixe', () => {
+  // Les tranches de la pile d'images ne sont plus ici : elles portent le chrome du bord des blocs
+  // (ArtifactPreview.css), que la garde d'anneau-activite.test.tsx interdit aux themes de repeindre.
+  it('rend aux pastilles leur degrade fixe', () => {
     const fige = regles.find((r) =>
       r.selecteurs.some((s) => s.startsWith(`${TOUR_FINI} :is(`) && s.endsWith('::before'))
-    )
-    // Par la CLASSE des tranches, jamais `> span` : sous `:has()`, une balise nue fait restyler
-    // toutes les balises de ce nom à chaque frappe (has-cible-nue.test.ts).
-    expect(fige?.selecteurs).toContain(
-      `${TOUR_FINI} .artifact-pile__tranches > .artifact-pile__tranche`
     )
     expect(fige?.decls.background).toBe(
       'linear-gradient(90deg, var(--capsule-froid), var(--capsule-chaud))'

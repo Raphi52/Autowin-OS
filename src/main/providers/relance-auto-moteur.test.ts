@@ -221,6 +221,64 @@ describe('relance automatique du moteur', () => {
     await vi.advanceTimersByTimeAsync(2_000)
     expect(relances).toHaveLength(1)
   })
+
+  /**
+   * Sous Windows, une simple LECTURE d'un fichier (compilation de la mesure, grep d'un agent)
+   * remet à jour sa date d'accès, que la surveillance signale comme un changement. Prise pour une
+   * modification pendant la mesure, elle relançait l'app sur le même code (2026-12-02 19:02 :
+   * moteur ac911da6cc10 avant et après, la page de la vue UI générative perdue).
+   */
+  function mesureLente(sourcesPlusRecentes: boolean) {
+    let libererMesure: (r: ResultatCompilation) => void = () => {}
+    let surChangement: (c: string) => void = () => {}
+    const relances: string[] = []
+    let appels = 0
+    const armee = armerRelanceAutoMoteur(
+      {
+        surveiller: (cb) => {
+          surChangement = cb
+          return () => {}
+        },
+        compiler: () => {
+          appels++
+          if (appels === 1) return new Promise((r) => (libererMesure = r))
+          return Promise.resolve({ ok: true, empreinte: 'B' })
+        },
+        auRepos: () => true,
+        annoncer: () => {},
+        relancer: (c) => relances.push(c),
+        sourcesModifieesDepuisLeDemarrage: async () => sourcesPlusRecentes
+      },
+      REGLAGES
+    )
+    return {
+      armee,
+      relances,
+      signal: () => surChangement('src/main/x.ts'),
+      libererMesure: (r: ResultatCompilation) => libererMesure(r)
+    }
+  }
+
+  it('un signal pendant la mesure SANS source plus récente que le démarrage (lecture) ne relance pas', async () => {
+    const m = mesureLente(false)
+    m.signal()
+    // Le signal compile avant la fin de la mesure : sa décision attend l'empreinte du moteur chargé.
+    await vi.advanceTimersByTimeAsync(150)
+    m.libererMesure({ ok: true, empreinte: 'B' })
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(m.armee.etat().empreinteChargee).toBe('B')
+    expect(m.relances).toEqual([])
+  })
+
+  it('un signal pendant la mesure AVEC une source plus récente que le démarrage relance', async () => {
+    const m = mesureLente(true)
+    m.signal()
+    await vi.advanceTimersByTimeAsync(150)
+    m.libererMesure({ ok: true, empreinte: 'B' })
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(m.armee.etat().empreinteChargee).toBeNull()
+    expect(m.relances).toHaveLength(1)
+  })
 })
 
 /**

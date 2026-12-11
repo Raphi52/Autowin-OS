@@ -72,6 +72,19 @@
   --err: #b23a34;
   --info: #0f6f9c;
   --violet: #5a48c8;
+  /* Le metal plus clair : sur fond pale, un noir pur ferait un trait dur. L'eclat reste blanc, un
+     reflet de metal. */
+  --chrome-eclat: #ffffff;
+  --chrome-clair: #b9bec6;
+  --chrome-moyen: #6b717b;
+  --chrome-sombre: #23262c;
+  --chrome-noir: #3a3e46;
+  /* Le liseré clair reste lisible sur l'anneau gris fonce. */
+  --chrome-lisere: rgba(255, 255, 255, 0.7);
+  /* La lumiere du reflet reste allumee : composee sur le fond clair (reflet-du-pin.ts), elle
+     l'eclaircit vers le blanc. Peinte comme sur fond noir, elle y laissait des taches bleues et
+     orangees (film du 2026-11-13). */
+  --reflet-lueur: 1;
 
   /* --------------------------------------------------------------------------
      LE CHAT SUIT ENFIN LE THEME. Les 116 jetons `--chat-*` valent, dans theme.css, la couleur
@@ -573,6 +586,10 @@
 :root[data-base='clair'] .cosmic-outline .chat-runtime-state.is-busy {
   color: var(--text-dim);
 }
+/* Identifiant copié par un clic (ChatView) : la couleur « réussi » passe devant le gris ci-dessus. */
+:root[data-base='clair'] .cosmic-outline .chat-runtime-state.is-copie {
+  color: var(--ok);
+}
 :root[data-base='clair'] .cosmic-outline .chat-conv-title {
   color: var(--text);
 }
@@ -694,7 +711,7 @@
 
 /* VOILE DE BRUME — direction choisie par l'utilisateur le 2026-09-03, parmi
    trois propositions. Le décor n'est pas une image mais une scène 3D montée à la
-   racine (`home-decor-scene.ts`) : on ne la retouche donc PAS, on pose un voile
+   racine : on ne la retouche donc PAS, on pose un voile
    ivoire par-dessus. Le cosmos reste là, lavé comme un ciel de jour, et le fond
    se cale juste sous le blanc des fenêtres pour qu'elles se détachent encore.
    Réversible d'une ligne : c'est l'argument qui a fait préférer cette voie au
@@ -886,7 +903,7 @@
    lave le cosmos en mode clair (direction choisie le 2026-09-03) etait pose sur
    `.home-view::after` — un element `absolute` INTERIEUR a la vue Accueil. Il ne
    couvrait donc ni la bande de 28 px, ni les marges de la coque, ou le decor
-   continuait de s'effacer en noir opaque (home-decor-scene.ts, FOND_DECOR).
+   continuait de s'effacer en noir opaque.
 
    On pose le meme voile sur le DECOR lui-meme, qui est `fixed inset: 0` : toute
    la surface est lavee, bande du haut comprise, et le texte sombre du theme
@@ -899,29 +916,23 @@
    l'accueil pas le theme choisi »). Lave a 86-90 %, le decor n'etait plus le fond choisi dans le
    menu de l'Accueil (Cyberpunk, Planetes) mais des formes grises propres au theme clair. Le decor
    s'affiche donc tel quel sous tous les themes, et c'est ce qui est POSE dessus qui s'eclaircit :
-   les etiquettes des tuiles, juste en dessous. Le fond « Aucun » garde l'aplat du theme.
+   les etiquettes des tuiles, juste en dessous.
    ============================================================================ */
 /* Etiquettes des tuiles (titre, filet, compteur, « Actualiser ») : posees a meme le decor, hors des
-   panneaux. Encre claire tant qu'une scene est affichee ; sur « Aucun » (`data-fond='noir'`), elles
-   gardent l'encre du theme. Le decor est le frere qui PRECEDE le contenu dans `.shell` (App.tsx),
-   d'ou le `~` plutot qu'un `:has` sur la racine. */
-:root[data-base='clair'] .decor-de-fond:not([data-fond]) ~ * .home-tile .home-tile__label {
+   panneaux, en encre claire sur la scene. Le decor est le frere qui PRECEDE le contenu dans `.shell`
+   (App.tsx), d'ou le `~` plutot qu'un `:has` sur la racine. */
+:root[data-base='clair'] .decor-de-fond ~ * .home-tile .home-tile__label {
   --text: #ece8f7;
   --text-dim: #b9b2d4;
   --line: rgba(255, 255, 255, 0.18);
   --line-strong: rgba(255, 255, 255, 0.3);
 }
-:root[data-base='clair'] .decor-de-fond:not([data-fond]) ~ * .home-tile .home-tile__label h2 {
+:root[data-base='clair'] .decor-de-fond ~ * .home-tile .home-tile__label h2 {
   color: var(--text);
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.95);
 }
-:root[data-base='clair'] .decor-de-fond:not([data-fond]) ~ * .home-tile .home-tile__action {
+:root[data-base='clair'] .decor-de-fond ~ * .home-tile .home-tile__action {
   background: rgba(255, 255, 255, 0.045);
-}
-/* « Aucun » en clair : l'aplat de la page du theme, pas le noir de la base sombre (theme.css).
-   `:where` garde le poids le plus faible : les themes qui posent leur propre aplat le gardent. */
-:root[data-base='clair'] :where(.decor-de-fond[data-fond='noir']) {
-  background: var(--bg-0);
 }
 
 /* SPECIAL MALVOYANT -- deux themes d accessibilite. Texte courant >= 7:1 (AAA), texte
@@ -1078,13 +1089,8 @@
   background: var(--bg-2);
 }
 /* Fond decoratif (image galaxie du body) : du bruit visuel derriere le texte. On le remplace par
-   l'aplat du theme. Le decor 3D de l'Accueil n'est PLUS retire ici (2026-10-22 : « c le
-   select de l'accueil qui fait foi pour le fond de l'accueil pas le theme choisi ») : il suit le
-   menu Fond de l'Accueil, dont « Aucun » reprend cet aplat. */
+   l'aplat du theme. Le decor de l'Accueil n'est PAS retire ici : le Quartier reste son fond. */
 :root[data-theme^='malvoyant-'] body {
-  background: var(--bg-0);
-}
-:root[data-theme^='malvoyant-'] .decor-de-fond[data-fond='noir'] {
   background: var(--bg-0);
 }
 

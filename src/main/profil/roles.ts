@@ -192,11 +192,15 @@ const DEFAULT_BINDINGS: Record<Role, RoleBinding> = {
  * le RETIRE du catalogue dès qu'une version nommée existe, et l'écran Routeur l'affichait alors
  * « haiku (indisponible) » (capture du 2026-10-22). Il n'est posé que si le chat est sur Claude :
  * un autre moteur garde son propre modèle. Un réglage du Routeur passe toujours devant.
+ *
+ * OPUS PAR DÉFAUT (2026-12-08). Demande de l'utilisateur : retirer Haiku des réglages par défaut,
+ * pour suivre le profil « Défaut » (Opus 5.5 en effort bas sur les petites tâches). Même mécanique :
+ * le DERNIER OPUS du catalogue (`claude/opus-latest`), sinon l'alias `opus` du CLI.
  */
 export const EFFORT_PETITES_TACHES_NON_REGLE: ReasoningEffort = 'low'
 
 /** Repli sans catalogue : l'alias de famille du CLI Claude, jamais un id versionné. */
-export const MODELE_PETITES_TACHES_NON_REGLE_CLAUDE = 'haiku'
+export const MODELE_PETITES_TACHES_NON_REGLE_CLAUDE = 'opus'
 
 export function bindingDesPetitesTaches(
   reglage: RoleBinding | undefined,
@@ -208,7 +212,7 @@ export function bindingDesPetitesTaches(
     return {
       provider: 'claude',
       model:
-        (catalog && resolveAlias('claude/haiku-latest', catalog)?.model) ??
+        (catalog && resolveAlias('claude/opus-latest', catalog)?.model) ??
         MODELE_PETITES_TACHES_NON_REGLE_CLAUDE,
       reasoningEffort: EFFORT_PETITES_TACHES_NON_REGLE
     }
@@ -253,18 +257,18 @@ export function bindingDuTourChat(entree: {
  * le rôle `judge` : il reste le contrôle final.
  *
  * Seulement si le rôle d'exécution est sur Claude (un autre moteur garde son modèle). Sans catalogue,
- * l'alias `haiku` du CLI, comme pour les petites tâches. Réversible : `"buildTrivialSurHaiku": false`
- * dans `roles.json` rend le build trivial au modèle du rôle.
+ * l'alias `haiku` du CLI.
+ *
+ * COUPÉ PAR DÉFAUT (2026-12-08). Demande de l'utilisateur : plus de Haiku dans les réglages par
+ * défaut. Le build trivial garde le modèle du rôle ; `"buildTrivialSurHaiku": true` dans `roles.json`
+ * le remet sur Haiku.
  */
 export function modeleDuBuildTrivial(
   binding: RoleBinding,
   catalog?: ImportedModel[]
 ): string | undefined {
   if (binding.provider !== 'claude') return undefined
-  return (
-    (catalog && resolveAlias('claude/haiku-latest', catalog)?.model) ??
-    MODELE_PETITES_TACHES_NON_REGLE_CLAUDE
-  )
+  return (catalog && resolveAlias('claude/haiku-latest', catalog)?.model) ?? 'haiku'
 }
 
 /** Ce que l'écran Routeur lit : le réglage posé (null = jamais posé) et le binding qui part. */
@@ -277,7 +281,8 @@ export interface PetitesTachesEtat {
 
 /**
  * Contenu de `roles.json` : les quatre rôles, plus le réglage des petites tâches et l'interrupteur du
- * build trivial sur Haiku (absent = actif, `false` = le build trivial suit le rôle) s'ils sont posés.
+ * build trivial sur Haiku (absent ou `false` = le build trivial suit le rôle, `true` = Haiku) s'ils
+ * sont posés.
  */
 export type RolesPersistes = Partial<Record<Role, RoleBinding>> & {
   petitesTaches?: RoleBinding
@@ -291,7 +296,7 @@ export class RoleModelConfig {
   private catalog?: ImportedModel[]
   /** Réglage EXPLICITE des petites tâches ; absent = suit le modèle du chat. */
   private petitesTaches?: RoleBinding
-  /** Interrupteur du build trivial sur Haiku tel que posé ; absent = actif. */
+  /** Interrupteur du build trivial sur Haiku tel que posé ; absent = coupé. */
   private buildTrivialSurHaiku?: boolean
   /** Routage des questions pures du chat sur les petites tâches ; absent = actif. */
   private chatLectureSeuleSurHaiku?: boolean
@@ -340,10 +345,10 @@ export class RoleModelConfig {
 
   /**
    * Le modèle du build d'un run TRIVIAL joué par `binding`, ou `undefined` pour garder celui du rôle :
-   * interrupteur coupé, ou rôle sur un autre moteur que Claude ({@link modeleDuBuildTrivial}).
+   * interrupteur pas allumé, ou rôle sur un autre moteur que Claude ({@link modeleDuBuildTrivial}).
    */
   modeleDuBuildTrivial(binding: RoleBinding): string | undefined {
-    if (this.buildTrivialSurHaiku === false) return undefined
+    if (this.buildTrivialSurHaiku !== true) return undefined
     return modeleDuBuildTrivial(binding, this.catalog)
   }
 

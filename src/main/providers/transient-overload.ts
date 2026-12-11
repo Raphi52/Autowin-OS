@@ -24,9 +24,12 @@ export function isTransientOverload(message: string): boolean {
   if (/\b(429|401|403|404)\b/.test(text)) return false
   return (
     /\b(529|503|502|504)\b/.test(text) ||
+    /\b500\b[^.\n]{0,40}internal/i.test(text) ||
     /overloaded/.test(text) ||
     /surcharg/.test(text) ||
-    /temporarily unavailable|service unavailable|try again in a moment/.test(text)
+    /temporarily unavailable|service unavailable|try again in a moment|deadline[_ ]exceeded|\bunavailable\b/.test(
+      text
+    )
   )
 }
 

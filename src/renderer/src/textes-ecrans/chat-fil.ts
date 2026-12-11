@@ -420,6 +420,22 @@ export const TEXTES_FR = {
   'pj.retirerNom': 'Retirer {nom}',
   'pj.retirer': 'Retirer',
   'saisie.auto': 'Mode auto de cette conversation',
+  'saisie.pageReact': 'Mode dynamique',
+  'saisie.pageReact.titre':
+    'Mode dynamique : ce fil répond par une page vivante (tableaux, graphiques, scènes 3D), affichée pendant qu’elle s’écrit. Un lien de la page fait écrire la suivante.',
+  'saisie.pageReact.eteindre': 'Revenir aux réponses en texte',
+  'pageReact.erreur': 'La page n’a pas pu s’afficher : {erreur}',
+  'pageReact.clicSansGeste':
+    'Un lien de la page a essayé d’envoyer un message sans clic : rien n’est parti.',
+  'pageReact.saisieAbsente': 'Lien « {texte} » : aucune saisie à remplir ici.',
+  'pageReact.barre': 'Actions de la page dynamique',
+  'pageReact.navigation': 'Pages déjà écrites dans ce fil',
+  'pageReact.precedente': '‹ Page précédente',
+  'pageReact.suivante': 'Page suivante ›',
+  'pageReact.position': 'Page {rang} / {total}',
+  'pageReact.dejaEcrite': 'déjà écrite, réaffichée sans IA',
+  'pageReact.revenir': 'Revenir à cette réponse',
+  'pageReact.corrigerMessage': 'Corrige la page React affichée : {probleme}',
   'saisie.auto.mosaique': 'Mode auto de CETTE conversation : renvoie tout seul la suite proposée.',
   'saisie.arreterTour': 'Arrêter ce tour',
   'statut.indisponible': 'Statut indisponible : redémarre Autowin OS pour activer « Archiver ».',
@@ -438,6 +454,29 @@ export const TEXTES_FR = {
   'liste.recherche.effacer': 'Effacer la recherche',
   'liste.nouveau.titre': 'Démarrer une nouvelle conversation',
   'liste.nouveau': 'Nouveau fil',
+
+  // chat-view-panneau-liste.tsx — le menu des collègues au-dessus de la recherche
+  'collegues.aria': 'Voir les fils de',
+  'collegues.moi': 'Moi',
+  'collegues.fil': '{n} fil partagé',
+  'collegues.fils': '{n} fils partagés',
+  'collegues.activite': 'actif le {date}',
+  'collegues.liste.aria': 'Fils de {nom}',
+  'collegues.lots.question': 'Le lot {rang} attend une réponse chez {nom} — l’ouvrir',
+  'collegues.menu.titre':
+    'Le fil de {nom} : le renommer, le ranger, l’archiver ou le supprimer se fait sur son poste.',
+  'collegues.menu.ouvrir': 'Ouvrir son fil',
+  'collegues.menu.importer': 'Importer chez moi',
+  'collegues.menu.importer.titre':
+    'Copier ce fil de {nom} dans ta liste, pour le continuer avec ton agent : son fil à lui ne change pas.',
+  'collegues.menu.copier': 'Copier l’identifiant',
+  'collegues.nouveau': 'Nouveau fil chez {nom}',
+  'collegues.nouveau.titre':
+    'Écrire à {nom} dans un fil neuf : la demande part chez lui et attend son accord',
+  'collegues.choix': 'Fils de {nom} — changer de personne',
+  'collegues.quota': 'quota {fenetre} : {n} % restant',
+  'collegues.quota.recharge': 'quota {fenetre} : {n} % restant, recharge à {heure}',
+
   'selection.annuler': 'Annuler la sélection',
   'liste.desarchiver': 'Désarchiver',
   'liste.archiver': 'Archiver',
@@ -448,6 +487,17 @@ export const TEXTES_FR = {
   'quota.reprendre.titre':
     'Relance les conversations dont le dernier tour a ete coupe par un quota epuise',
   'quota.reprendre': 'Reprendre les conversations coupées par le quota ({n})',
+  'quota.limiteModele.une':
+    '{n} conversation arrêtée par la limite de {modele} : elle ne repart pas seule, choisis un autre modèle.',
+  'quota.limiteModele.plusieurs':
+    '{n} conversations arrêtées par la limite de {modele} : elles ne repartent pas seules, choisis un autre modèle.',
+  'quota.limiteModele.choisir': 'Autre modèle…',
+  'quota.limiteModele.choisir.libelle':
+    'Modèle sur lequel reprendre les conversations bloquées par {modele}',
+  'quota.limiteModele.reprendre': 'Reprendre sur ce modèle ({n})',
+  'quota.limiteModele.refuse': '{modele} n’a pas été retenu : aucune conversation reprise.',
+  'quota.limiteModele.reprendre.titre':
+    'Passe ces conversations sur le modèle choisi, puis les reprend. Aucune ne change de modèle sans ce clic.',
   'liste.vide': 'Aucune conversation — écris un message pour en démarrer une.',
   'liste.aucunResultat': 'Aucun message ou titre trouvé.',
   'liste.filtre.titre': 'Statut affiché : {statut} — cliquer pour changer',
@@ -467,6 +517,12 @@ export const TEXTES_FR = {
   'menu.marquerPrive': 'Marquer privé au village',
   'menu.retirerPrive': 'Ne plus marquer privé',
   'menu.prive.titre': 'Les collègues voient toujours son tanuki, mais plus le titre de ce fil',
+  'menu.signaler': 'Signaler un problème sur ce fil',
+  'menu.signaler.titre':
+    'Ouvre un fil neuf prérempli avec /kaizen et le numéro de ce fil : écris ce qui n’a pas marché, puis envoie',
+  'selection.signaler': 'Signaler un problème ({n})',
+  'selection.signaler.titre':
+    'Ouvre un fil neuf prérempli avec /kaizen et les numéros des fils sélectionnés',
   'menu.selectionner': 'Sélectionner',
   'menu.supprimer': 'Supprimer',
   'branches.aria': 'Branches du depot',
@@ -494,7 +550,8 @@ export const TEXTES_FR = {
   'entete.connexion': 'connexion…',
   'entete.modeleApplication': 'modèle de l’application',
   'entete.identifiant':
-    "Identifiant de cette conversation : {id}. C'est ce nom que l'agent emploie quand il parle d'une conversation.",
+    "Identifiant de cette conversation : {id}. C'est ce nom que l'agent emploie quand il parle d'une conversation. Clic : le copier.",
+  'entete.identifiantCopie': '{id} copié dans le presse-papiers',
   'entete.aucuneOuverte': 'Aucune conversation ouverte',
   'entete.aucune': 'aucune conversation',
   'entete.dossierAssigne': 'Dossier de travail assigné à cette conversation : {chemin}',
@@ -564,7 +621,7 @@ export const TEXTES_FR = {
   'question.motif.sans-session':
     'Ce fil n’a pas encore de session : envoie d’abord un message, puis repose ta question.',
   'question.motif.autre-modele':
-    'Ce fil tourne sur un autre modèle IA : la question à côté n’existe qu’avec Claude.',
+    'Ce fil tourne sur un autre modèle IA : la question à côté n’existe qu’avec Claude ou Gemini.',
   'question.motif.compte-absent':
     'Le compte qui a ouvert ce fil a été retiré : sa session n’est plus accessible.',
   'question.motif.session-introuvable':
@@ -981,6 +1038,22 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'pj.retirerNom': 'Remove {nom}',
   'pj.retirer': 'Remove',
   'saisie.auto': 'Auto mode for this conversation',
+  'saisie.pageReact': 'Dynamic mode',
+  'saisie.pageReact.titre':
+    'Dynamic mode: this thread answers with a live page (tables, charts, 3D scenes), shown while it is being written. A link in the page makes the next one get written.',
+  'saisie.pageReact.eteindre': 'Back to text replies',
+  'pageReact.erreur': 'The page could not be displayed: {erreur}',
+  'pageReact.clicSansGeste':
+    'A link in the page tried to send a message without a click: nothing was sent.',
+  'pageReact.saisieAbsente': 'Link “{texte}”: no input to fill here.',
+  'pageReact.barre': 'Dynamic page actions',
+  'pageReact.navigation': 'Pages already written in this thread',
+  'pageReact.precedente': '‹ Previous page',
+  'pageReact.suivante': 'Next page ›',
+  'pageReact.position': 'Page {rang} / {total}',
+  'pageReact.dejaEcrite': 'already written, shown again without AI',
+  'pageReact.revenir': 'Back to this reply',
+  'pageReact.corrigerMessage': 'Fix the displayed React page: {probleme}',
   'saisie.auto.mosaique':
     'Auto mode for THIS conversation: sends the proposed next step by itself.',
   'saisie.arreterTour': 'Stop this turn',
@@ -1000,6 +1073,29 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'liste.recherche.effacer': 'Clear the search',
   'liste.nouveau.titre': 'Start a new conversation',
   'liste.nouveau': 'New thread',
+
+  // chat-view-panneau-liste.tsx — the colleagues row above the search
+  'collegues.aria': 'See the threads of',
+  'collegues.moi': 'Me',
+  'collegues.fil': '{n} shared thread',
+  'collegues.fils': '{n} shared threads',
+  'collegues.activite': 'active on {date}',
+  'collegues.liste.aria': 'Threads of {nom}',
+  'collegues.lots.question': 'Batch {rang} is waiting for {nom}’s answer — open it',
+  'collegues.menu.titre':
+    '{nom}’s thread: renaming, filing, archiving or deleting it happens on their computer.',
+  'collegues.menu.ouvrir': 'Open their thread',
+  'collegues.menu.importer': 'Import to my list',
+  'collegues.menu.importer.titre':
+    'Copy this thread of {nom} into your list, to continue it with your agent: their thread stays as it is.',
+  'collegues.menu.copier': 'Copy the identifier',
+  'collegues.nouveau': 'New thread for {nom}',
+  'collegues.nouveau.titre':
+    'Write to {nom} in a new thread: the request goes to them and waits for their approval',
+  'collegues.choix': 'Threads of {nom} — switch person',
+  'collegues.quota': '{fenetre} quota: {n}% left',
+  'collegues.quota.recharge': '{fenetre} quota: {n}% left, resets at {heure}',
+
   'selection.annuler': 'Clear selection',
   'liste.desarchiver': 'Unarchive',
   'liste.archiver': 'Archive',
@@ -1010,6 +1106,16 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'quota.reprendre.titre':
     'Relaunches the conversations whose last turn was cut off by an exhausted quota',
   'quota.reprendre': 'Resume the conversations cut off by the quota ({n})',
+  'quota.limiteModele.une':
+    '{n} conversation stopped by the {modele} limit: it will not resume on its own, pick another model.',
+  'quota.limiteModele.plusieurs':
+    '{n} conversations stopped by the {modele} limit: they will not resume on their own, pick another model.',
+  'quota.limiteModele.choisir': 'Another model…',
+  'quota.limiteModele.choisir.libelle': 'Model to resume the conversations blocked by {modele} on',
+  'quota.limiteModele.reprendre': 'Resume on this model ({n})',
+  'quota.limiteModele.refuse': '{modele} was not accepted: no conversation resumed.',
+  'quota.limiteModele.reprendre.titre':
+    'Switches these conversations to the chosen model, then resumes them. None changes model without this click.',
   'liste.vide': 'No conversation — write a message to start one.',
   'liste.aucunResultat': 'No message or title found.',
   'liste.filtre.titre': 'Status shown: {statut} — click to change',
@@ -1029,6 +1135,12 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'menu.marquerPrive': 'Mark private in the village',
   'menu.retirerPrive': 'Unmark private',
   'menu.prive.titre': 'Teammates still see its tanuki, but no longer the title of this thread',
+  'menu.signaler': 'Report a problem with this thread',
+  'menu.signaler.titre':
+    'Opens a new thread prefilled with /kaizen and this thread’s number: write what went wrong, then send',
+  'selection.signaler': 'Report a problem ({n})',
+  'selection.signaler.titre':
+    'Opens a new thread prefilled with /kaizen and the numbers of the selected threads',
   'menu.selectionner': 'Select',
   'menu.supprimer': 'Delete',
   'branches.aria': 'Repository branches',
@@ -1056,7 +1168,8 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'entete.connexion': 'connecting…',
   'entete.modeleApplication': 'app model',
   'entete.identifiant':
-    'Identifier of this conversation: {id}. This is the name the agent uses when it talks about a conversation.',
+    'Identifier of this conversation: {id}. This is the name the agent uses when it talks about a conversation. Click to copy it.',
+  'entete.identifiantCopie': '{id} copied to the clipboard',
   'entete.aucuneOuverte': 'No conversation open',
   'entete.aucune': 'no conversation',
   'entete.dossierAssigne': 'Working folder assigned to this conversation: {chemin}',
@@ -1125,7 +1238,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'question.motif.sans-session':
     'This thread has no session yet: send a message first, then ask again.',
   'question.motif.autre-modele':
-    'This thread runs on another AI model: side questions only exist with Claude.',
+    'This thread runs on another AI model: side questions only exist with Claude or Gemini.',
   'question.motif.compte-absent':
     'The account that opened this thread was removed: its session is out of reach.',
   'question.motif.session-introuvable':
@@ -1143,7 +1256,9 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
 }
 
 /** Clé → raison pour laquelle son anglais reste identique au français. */
-export const IDENTIQUES_AU_FRANCAIS: Readonly<Partial<Record<keyof typeof TEXTES_FR, string>>> = {}
+export const IDENTIQUES_AU_FRANCAIS: Readonly<Partial<Record<keyof typeof TEXTES_FR, string>>> = {
+  'pageReact.position': '« Page » : le même mot en anglais'
+}
 
 export const { useTextes: useTextesChatFil, traduire: traduireChatFil } = tableDeTextes(
   TEXTES_FR,

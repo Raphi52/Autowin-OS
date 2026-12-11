@@ -126,7 +126,9 @@ describe('clôture — le doublon se refuse sans relire le journal en bloquant',
     appendTurnEvent(root, 'conv-a', 'tour-1', { kind: 'done' })
 
     expect(lecturesDe(chemin)).toBe(0)
-    // La clôture reste posée tout de suite : la garantie contre le tour zombie ne bouge pas.
+    // La clôture part hors du fil, sans relecture ni écriture bloquante, et arrive sur le disque.
+    expect(ecritureBloquante).not.toHaveBeenCalled()
+    await attendreEcrituresJournal()
     expect(fs.readFileSync(chemin, 'utf8')).toContain('"kind":"done"')
     lectureBloquante.mockClear()
     expect(() => appendTurnEvent(root, 'conv-a', 'tour-1', { kind: 'done' })).toThrow(/déjà écrite/)

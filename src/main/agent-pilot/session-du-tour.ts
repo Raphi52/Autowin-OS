@@ -138,10 +138,12 @@ export function sessionDuTour(entree: {
   // nouvelle session sous le compte qui l'a RÉELLEMENT ouverte, pas sous celui du départ.
   const cleDeSession = (compte: string | undefined): string =>
     cleAvecDossier(workspaceDeSession, compte)
-  // Le compte choisi pour le fil prime sur celui de l'application : le compte actif peut
-  // bouger sous ce fil sans que sa session cesse d'être la bonne.
+  // Le compte Claude n'appartient qu'aux sessions Claude : changer de compte Claude ne doit pas
+  // périmer une session `agy` (qui utilise le compte Google indépendant).
   const compteDuTour = (): string | undefined =>
-    claudeCompteDuFil(conversationId)?.id ?? claudeActiveAccountId()
+    provider === 'claude'
+      ? (claudeCompteDuFil(conversationId)?.id ?? claudeActiveAccountId())
+      : undefined
   const compteAuDepart = compteDuTour()
   const sessionKey = cleDeSession(compteAuDepart)
   // Hydrate depuis le disque au premier tour du process : c'est ce qui fait survivre la reprise a
@@ -194,6 +196,9 @@ export function sessionDuTour(entree: {
     // La destination est le cwd exact du tour : le CLI range la session sous ce nom-là.
     const depuis = dansLaCopie ? dossierAvant : chemin
     if (known.key !== cleAvecDossier(depuis, compteAuDepart)) return false
+    // `agy acp` reprend ses sessions par identifiant quel que soit le cwd : aucune recopie disque
+    // n'est nécessaire entre le dossier principal et sa copie de tâche.
+    if (provider === 'agy') return true
     return (
       suivreSessionEntreDossiers({
         configDir: configDuCompte(),

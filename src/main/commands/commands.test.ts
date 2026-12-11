@@ -12,6 +12,7 @@ import {
 import { pickResumeForTask } from '../runs/orchestration-state'
 import { exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
 import { readBrainTraces } from '../activity/brain-trace-spool'
+import { resumeDuFil } from '../store/conversations'
 import { WorktreeManager } from '../store/worktree-manager'
 import { RunWorktreeCoordinator } from '../store/run-worktree-coordinator'
 import { TraceStore } from '../activity/trace-store'
@@ -23,6 +24,8 @@ import {
   formatOrchestrationOutcomePourLeModele
 } from '../../shared/orchestration-outcome'
 import { racineDe } from '../store/worktree-manager.test-helpers'
+import { loadConvRunTrace } from '../runs/conv-runs'
+import { attendreFichier } from '../gel/ecriture-hors-fil'
 
 /*
  * RACINE APP-DATA PROPRE A CE FICHIER.
@@ -97,7 +100,12 @@ function fakeOs(): any {
     conversations: {
       get: (id: string) => conversations.get(id),
       remove: (id: string) => conversations.delete(id),
-      list: () => [...conversations.values()],
+      // fix-ok: cause mesurée — `listAvecMessages is not a function` : le kaizen (orchestration-tache.ts)
+      // lit encore les messages ; la fixture doit garder les deux lectures, pas seulement le résumé.
+      listAvecMessages: () => [...conversations.values()],
+      // Le kaizen et la carte lisent la version texte : la fixture la porte aussi, comme `listAvecMessages`.
+      listAvecTexte: () => [...conversations.values()],
+      listResumes: () => [...conversations.values()].map(resumeDuFil),
       rangerDansDossier: (id: string, projectPath: string | null) => {
         const conversation = conversations.get(id)
         if (!conversation) return undefined
@@ -485,13 +493,12 @@ describe('AppCommandBus orchestration cancel (#2)', () => {
   })
 
   it('écrit trace.json à CHAQUE étape, avant de la diffuser — pas seulement à la fin du run', async () => {
-    // Une interface rechargée en plein run doit pouvoir relire le fil déjà joué.
+    // Une interface rechargée en plein run doit pouvoir relire le fil déjà joué. Elle le relit par
+    // `loadConvRunTrace` (IPC du chat) : l'étape déposée y est visible avant d'être posée sur disque.
+    // fix-ok: la trace se pose désormais hors du fil (`deposerFichier`) ; relue sur le disque à la diffusion, elle rendait [0, 0] au lieu de [1, 2] (mesuré).
     const os = fakeOs()
     let runPath: string | undefined
-    const lireTrace = (chemin: string): Array<{ step: string }> | null => {
-      const fichier = join(dirname(chemin), 'trace.json')
-      return existsSync(fichier) ? JSON.parse(readFileSync(fichier, 'utf8')) : null
-    }
+    const lireTrace = (chemin: string): Array<{ step: string }> | null => loadConvRunTrace(chemin)
     const etapesSurDisqueALaDiffusion: number[] = []
     const vu: { pendantLeRun: Array<{ step: string }> | null } = { pendantLeRun: null }
     os.runTask = async (...args: unknown[]) => {
@@ -518,11 +525,17 @@ describe('AppCommandBus orchestration cancel (#2)', () => {
     try {
       await bus.exec('orchestrate', { task: `/build trace par étape ${Date.now()}` }, 'conv-1')
       expect(runPath).toBeTypeOf('string')
-      // Chaque diffusion trouve DÉJÀ son étape sur disque : l'interface qui relit ne la rate pas.
+      // Chaque diffusion trouve DÉJÀ son étape à la relecture : l'interface qui relit ne la rate pas.
       expect(etapesSurDisqueALaDiffusion).toEqual([1, 2])
       // Le run n'a pas encore rendu la main, et le fil est déjà là.
       expect(vu.pendantLeRun?.map((s) => s.step)).toEqual(['exec', 'judge'])
+      // Et il atterrit bien dans `trace.json`, hors du fil principal.
+      const fichier = join(dirname(runPath!), 'trace.json')
+      expect(await attendreFichier(fichier)).toBe(true)
+      expect(JSON.parse(readFileSync(fichier, 'utf8'))).toHaveLength(2)
     } finally {
+      // Une trace encore en route recréerait le dossier après son retrait.
+      await attendreFichier()
       if (runPath) supprimerArbre(dirname(runPath))
     }
   })
@@ -1422,9 +1435,11 @@ describe('AppCommandBus command execution policy', () => {
         runPaths: []
       }))
       const sourceGet = os.conversations.get
-      const sourceList = os.conversations.list
+      const sourceList = os.conversations.listAvecMessages
+      const sourceTexte = os.conversations.listAvecTexte
       os.conversations.get = (id: string) => autres.find((c) => c.id === id) ?? sourceGet(id)
-      os.conversations.list = () => [...sourceList(), ...autres]
+      os.conversations.listAvecMessages = () => [...sourceList(), ...autres]
+      os.conversations.listAvecTexte = () => [...sourceTexte(), ...autres]
       const bus = new AppCommandBus(os, () => {})
 
       const result = await bus.exec(
@@ -2763,5 +2778,32 @@ describe('issue d’orchestration — les notes déposées par l’étape learn 
     expect(formatOrchestrationOutcome(true, res.data as never)).toContain(
       'Brain : aucune leçon proposée'
     )
+  })
+})
+
+describe('filOccupe : ce que la passe d’archivage ne range jamais', () => {
+  const plan = (chef: string, statut: string) => ({
+    planDuFil: (fil: string) =>
+      fil === chef ? ({ plan: { chef, statut }, role: 'chef' } as never) : undefined
+  })
+
+  it('tour ou publication en vol, run en cours, plan qui tourne : occupé ; sinon libre', () => {
+    const bus = new AppCommandBus({} as never, () => undefined)
+    expect(bus.filOccupe('conv-1')).toBe(false)
+
+    bus.conversationsEnVol = () => ['conv-1']
+    expect(bus.filOccupe('conv-1')).toBe(true)
+    expect(bus.filOccupe('conv-2')).toBe(false)
+
+    bus.registerOrchestration('conv-2')
+    expect(bus.filOccupe('conv-2')).toBe(true)
+    bus.clearOrchestration('conv-2')
+    expect(bus.filOccupe('conv-2')).toBe(false)
+
+    bus.plansDeLots = { ...plan('conv-3', 'en-cours') } as never
+    expect(bus.filOccupe('conv-3')).toBe(true)
+    // Jumeau : le même chef, plan terminé, est libre.
+    bus.plansDeLots = { ...plan('conv-3', 'termine') } as never
+    expect(bus.filOccupe('conv-3')).toBe(false)
   })
 })

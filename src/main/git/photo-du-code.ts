@@ -92,7 +92,7 @@ async function photographier(
     conserver: { parFil: number; ageMaxMs: number }
   },
   git: GitRunner
-): Promise<{ ref: string; sha: string } | null> {
+): Promise<PhotoDuCode | null> {
   const ref = refDePhoto(entree.conversationId, entree.quand)
   if (!ref) return null
   const repo = await racineDuDepot(entree.dossier, git)
@@ -181,7 +181,7 @@ async function photographier(
       dejaPhoto === sha && dernierePhoto && refEncoreFraiche ? dernierePhoto[0] : ref
     if (refUtilisee === ref) await git(['update-ref', ref, sha], repo)
     await elaguer(repo, entree.conversationId, entree.quand, entree.conserver, git)
-    return { ref: refUtilisee, sha }
+    return { ref: refUtilisee, sha, ...(parent ? { tete: parent } : {}) }
   } finally {
     rmSync(temporaire, { recursive: true, force: true })
   }
@@ -216,6 +216,17 @@ async function elaguer(
 }
 
 /**
+ * Une photo rangée. `tete` : le dernier commit du dossier lu au moment de la photo (absent dans un dépôt sans
+ * commit). Ce qui diffère entre lui et la photo était donc non commité à cet instant ; le parent du commit de la
+ * photo ne le dit pas, car une photo inchangée est reprise telle quelle d'un tour précédent.
+ */
+export interface PhotoDuCode {
+  ref: string
+  sha: string
+  tete?: string
+}
+
+/**
  * Photographie le code du dossier d'un tour. `null` sans dépôt git, sur un identifiant invalide, sur
  * une panne ou au-delà du délai : le tour part alors sans photo, il n'est JAMAIS retenu.
  */
@@ -227,7 +238,7 @@ export async function photographierLeCode(entree: {
   limiteOctets?: number
   conserver?: { parFil: number; ageMaxMs: number }
   delaiMaxMs?: number
-}): Promise<{ ref: string; sha: string } | null> {
+}): Promise<PhotoDuCode | null> {
   let minuteur: ReturnType<typeof setTimeout> | undefined
   try {
     const git = entree.runGit ?? (await defaultGitRunner())

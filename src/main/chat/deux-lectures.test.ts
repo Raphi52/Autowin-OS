@@ -3,6 +3,7 @@ import {
   AVIS_DEUX_LECTURES,
   CONSIGNE_DEUX_LECTURES,
   ECART_MAX_POUR_DEMANDER,
+  PLAFOND_LECTURE_ANNONCEE,
   annonceDeLaLectureRetenue,
   chargeDeuxLectures,
   consigneDeLectureRetenue,
@@ -120,6 +121,16 @@ describe('lireDeuxLectures — la réponse du petit modèle', () => {
     )
     expect(lireDeuxLectures(longue, DEMANDE_767)).toBeUndefined()
   })
+
+  it('à égalité, une lecture trop longue pour un bouton est annoncée au lieu d’être perdue', () => {
+    const longue = `une task ${'très '.repeat(60)}via arena`
+    expect(
+      lireLesLectures(
+        reponse(['une task pratique évaluée via arena', 50], [longue, 50]),
+        DEMANDE_767
+      )
+    ).toEqual({ kind: 'retenue', retenue: 'une task pratique évaluée via arena', ecartee: longue })
+  })
 })
 
 describe('lireLesLectures — question ou lecture retenue (conv-1123)', () => {
@@ -202,8 +213,24 @@ describe('une seule lecture : annoncée quand même (conv-1240, « met le tout l
     })
   })
 
+  it('une lecture seule de plus de 200 caractères est annoncée : la limite d’un bouton ne la vise pas', () => {
+    // Réponse réelle du petit modèle (run-stdout, 2026-11-12) : 227 caractères, JSON valide. Jetée
+    // à 200, elle finissait « illisible » dans cost.jsonl et le fil n’affichait aucune ligne.
+    const demande =
+      'corrige le plan de lots pour relancer un lot bloqué après redémarrage, teste le blocage de ce matin et vérifie les 26 fichiers du lot 3'
+    const comprise =
+      "Corriger le plan de lots pour qu'il repère un lot bloqué après redémarrage (fil muet, plus de modification) et le relance, avec un test du blocage de ce matin, puis vérifier de près les 26 fichiers du lot 3 avant de le valider."
+    expect(comprise.length).toBeGreaterThan(200)
+    expect(lireLesLectures(reponse([comprise, 100]), demande)).toEqual({
+      kind: 'retenue',
+      retenue: comprise
+    })
+  })
+
   it('une lecture seule trop longue ou sans probabilité n’est pas annoncée', () => {
-    expect(lireLesLectures(reponse([`temps ${'x'.repeat(250)}`, 100]), DEMANDE)).toBeUndefined()
+    expect(
+      lireLesLectures(reponse([`temps ${'x'.repeat(PLAFOND_LECTURE_ANNONCEE)}`, 100]), DEMANDE)
+    ).toBeUndefined()
     expect(
       lireLesLectures(JSON.stringify({ lectures: [{ texte: COMPRISE }] }), DEMANDE)
     ).toBeUndefined()
@@ -584,5 +611,24 @@ describe('un avis de l’app n’est pas la réponse de l’agent (conv-1641)', 
 
   it('un message vide sans turnId n’est pas un avis à repérer', () => {
     expect(contenusDesAvisDeLApp([{ role: 'assistant', content: '  ' }]).size).toBe(0)
+  })
+})
+
+describe('le projet de la conversation (kaizen conv-2299)', () => {
+  const PROJET = { nom: 'SaisieAudienceWeb', dossier: 'D:\\SaisieAudienceWeb' }
+
+  it('la charge nomme le projet en tête et dit qu’une demande sans autre cible le vise', () => {
+    const charge = chargeDeuxLectures("il me faut un max d'autocomplete", undefined, {}, [], 0, PROJET)
+    expect(charge.startsWith('Projet de la conversation (son dossier de travail) : « SaisieAudienceWeb » (D:\\SaisieAudienceWeb).')).toBe(true)
+    expect(charge).toContain("Une demande qui ne nomme pas d'autre cible porte sur CE projet.")
+  })
+
+  it('sans projet, la charge ne parle d’aucun projet', () => {
+    expect(chargeDeuxLectures("il me faut un max d'autocomplete")).not.toContain('Projet de la conversation')
+  })
+
+  it('la consigne ne place plus l’agent DANS Autowin : elle renvoie au projet de la charge', () => {
+    expect(CONSIGNE_DEUX_LECTURES).not.toContain('travaille DANS Autowin OS')
+    expect(CONSIGNE_DEUX_LECTURES).toContain('le PROJET de la conversation, que la charge nomme')
   })
 })

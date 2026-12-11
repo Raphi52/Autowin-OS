@@ -25,7 +25,7 @@ import type { PlanDansLaListe } from '../../../shared/plan-de-lots'
 import type { Langue } from '../../../shared/langue'
 import { noterLigneListe } from './rendu-long'
 import { etatDuFil } from './lots-dans-la-liste'
-import { lireSigneSuperConv } from './signe-super-conv'
+import { lireSigneSuperConv, type FaitsSansFilDuChef } from './signe-super-conv'
 import { JaugeSuperConv } from './SigneSuperConv'
 import {
   type PropositionSuite,
@@ -132,8 +132,8 @@ export function ecrireDossiersRetires(retires: string[]): void {
   if (erreur) traceSilentFailure('dossiers-retires:persist', erreur)
 }
 /**
- * Dossier de travail choisi POUR LE PROCHAIN fil, memorise entre les sessions JUSQU'A ce que ce
- * fil naisse : il est alors vide (`consommerDossierNouveauFil`), il ne sert qu'une fois.
+ * Dernier dossier de travail choisi pour un fil neuf, memorise entre les sessions : chaque fil neuf
+ * y nait, jusqu'au choix suivant sur la pastille.
  */
 export const CLE_DOSSIER_NOUVEAU_FIL = 'autowin.chat.dossierNouveauFil'
 
@@ -215,6 +215,40 @@ export function IconeInfini(): React.JSX.Element {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </svg>
+  )
+}
+
+/** « Joindre des fichiers » : le trombone de la rangée d'outils, ma saisie comme chez un collègue. */
+export function IconeTrombone(): React.JSX.Element {
+  return (
+    <svg className="attachment-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="m8.75 12.85 5.9-5.9a3.05 3.05 0 0 1 4.31 4.31l-7.42 7.42a5.05 5.05 0 0 1-7.14-7.14l7.25-7.25"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="m7.55 15.45 7.16-7.16a1.25 1.25 0 0 1 1.77 1.77l-6.12 6.12"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+/** Interrupteur « page React » : une page mise en page (en-tête, deux blocs), au trait comme ∞. */
+export function IconePageReact(): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+        <rect x="3.5" y="4" width="17" height="16" rx="2.5" />
+        <path d="M3.5 9h17M9.5 9v11" />
+      </g>
     </svg>
   )
 }
@@ -325,6 +359,8 @@ export interface LienDeLot {
   total: number
   /** Le lot appartient au plan que montre son chef : il a son onglet dans la super conv. */
   onglet: boolean
+  /** Validé dans le plan : voir `PlanDansLaListe.lots`. */
+  fait?: true
 }
 /**
  * Pur : fil de lot → son chef, son rang et le total, d'après la réponse du geste « tous ».
@@ -341,7 +377,8 @@ export function liensDesPlans(plans: readonly PlanDansLaListe[]): Map<string, Li
           chef: plan.chef,
           rang: lot.rang,
           total: plan.total,
-          onglet: plan.actuel
+          onglet: plan.actuel,
+          ...(lot.fait ? { fait: true as const } : {})
         })
   return liens
 }
@@ -373,7 +410,39 @@ export function memesLiens(
       autre.chef !== lien.chef ||
       autre.rang !== lien.rang ||
       autre.total !== lien.total ||
-      autre.onglet !== lien.onglet
+      autre.onglet !== lien.onglet ||
+      autre.fait !== lien.fait
+    )
+      return false
+  }
+  return true
+}
+
+/** Pur : chef → total et rangs faits sans fil du plan qu'il montre. */
+export function faitsSansFilDesPlans(
+  plans: readonly PlanDansLaListe[]
+): Map<string, FaitsSansFilDuChef> {
+  const parChef = new Map<string, FaitsSansFilDuChef>()
+  for (const plan of plans) {
+    if (!plan.actuel || !plan.faitsSansFil?.length) continue
+    parChef.set(plan.chef, { total: plan.total, rangs: plan.faitsSansFil })
+  }
+  return parChef
+}
+
+/** Vrai si les deux tables de lots faits sans fil sont identiques : rien à re-rendre. */
+export function memesFaitsSansFil(
+  a: ReadonlyMap<string, FaitsSansFilDuChef>,
+  b: ReadonlyMap<string, FaitsSansFilDuChef>
+): boolean {
+  if (a.size !== b.size) return false
+  for (const [chef, entree] of a) {
+    const autre = b.get(chef)
+    if (
+      !autre ||
+      autre.total !== entree.total ||
+      autre.rangs.length !== entree.rangs.length ||
+      entree.rangs.some((rang, index) => autre.rangs[index] !== rang)
     )
       return false
   }
@@ -423,16 +492,89 @@ export function rangerSousLeurChef<T extends { hit: { conversation: { id: string
 }
 
 /**
+ * L'EN-TÊTE D'UN GROUPE DE LA LISTE (« Récent », un dossier, une catégorie) : son nom, son compte, et
+ * le clic qui le replie. Partagé par ma liste et par celle d'un collègue, pour qu'il n'en existe
+ * qu'un. L'en-tête est AUSSI la zone de dépôt : viser un titre est plus facile que viser un
+ * interstice, et ça évite d'inventer une cible invisible. On ne dépose pas sur un groupe dérivé
+ * (« Auto-kaizen » vient du champ `autoKaizen`, « Divers » est l'absence de dossier) — y traîner une
+ * conversation ne voudrait rien dire. Sans `depot` (la liste d'un collègue), rien ne s'y dépose.
+ */
+export function TeteDeGroupe({
+  cle,
+  libelle,
+  kind,
+  depth,
+  nombre,
+  replie,
+  onBasculer,
+  depot
+}: {
+  cle: string
+  libelle: string
+  kind: ConversationGroupKind
+  depth: number
+  nombre: number
+  replie: boolean
+  onBasculer: () => void
+  depot?: {
+    survole: boolean
+    setSurvole: Dispatch<SetStateAction<string | null>>
+    rangerDans: (id: string, cle: string) => void
+  }
+}): React.JSX.Element {
+  const accepte = depot !== undefined && deposable(kind)
+  return (
+    <div
+      className={`conv-group${replie ? ' is-collapsed' : ''}${depot?.survole ? ' is-drop' : ''}`}
+      data-testid={`conv-group-${cle}`}
+      data-depth={depth}
+      {...(depot
+        ? {
+            onDragOver: (e: React.DragEvent) => {
+              if (!accepte) return
+              e.preventDefault()
+              depot.setSurvole(cle)
+            },
+            onDragLeave: () => depot.setSurvole((c) => (c === cle ? null : c)),
+            onDrop: (e: React.DragEvent) => {
+              e.preventDefault()
+              depot.setSurvole(null)
+              const id = e.dataTransfer.getData('text/autowin-conversation')
+              if (id && accepte) depot.rangerDans(id, cle)
+            }
+          }
+        : {})}
+    >
+      <button
+        className="conv-group-head"
+        onClick={onBasculer}
+        aria-expanded={!replie}
+        title={accepte ? cle : libelle}
+        style={{ paddingLeft: 8 + depth * 14 }}
+      >
+        <span className="conv-group-chevron" aria-hidden="true">
+          {replie ? '▸' : '▾'}
+        </span>
+        <span className="conv-group-label">{libelle}</span>
+        <span className="conv-group-count tnum">{nombre}</span>
+      </button>
+    </div>
+  )
+}
+
+/**
  * UNE LIGNE DE LA LISTE DES CONVERSATIONS, memorisee (heal gels vue chat, 2026-09-18).
  * Mesure dans l'app (serveur de dev, 637 lignes) : changer de conversation recreait TOUTES les
  * lignes (~430 ms par bascule, surtout de la creation d'elements). Une ligne ne se re-rend plus que
  * si SES donnees changent : a la bascule, seules l'ancienne et la nouvelle ligne active bougent.
  * Les actions passent par `actionsRef` (toujours les dernieres, sans invalider la memoire).
  */
-type ActionsLigneConversation = {
+export type ActionsLigneConversation = {
   loadConv: (c: Conv) => Promise<void>
   basculerDansMosaique: (id: string) => Promise<void>
   toggleConvSelection: (id: string) => void
+  /** « N ? » d'un fil chef : ouvre ce lot. Absent : l'événement qui ouvre un de MES fils. */
+  ouvrirLot?: (fil: string) => void
 }
 export const LigneConversation = memo(function LigneConversation({
   c,
@@ -450,7 +592,8 @@ export const LigneConversation = memo(function LigneConversation({
   convSelectionMode,
   convViewMode,
   actionsRef,
-  setConvMenu
+  setConvMenu,
+  collegue
 }: {
   c: Conv
   snippet?: string
@@ -474,6 +617,13 @@ export const LigneConversation = memo(function LigneConversation({
   convViewMode: string
   actionsRef: { readonly current: ActionsLigneConversation }
   setConvMenu: Dispatch<SetStateAction<{ conv: Conv; top: number; left: number } | null>>
+  /**
+   * Le nom du collègue dont c'est le fil, lu sur le partage : la ligne est la même que celle de mes
+   * fils, mais sans glisser ni case de sélection. Ses identifiants désignent aussi MES fils : ranger
+   * ou supprimer partirait sur le mien. Son menu ⋮ est celui que la liste du collègue passe par
+   * `setConvMenu` (`ListeDUnCollegue.tsx`), jamais le mien. Son lot en question attend SA réponse.
+   */
+  collegue?: string
 }): React.JSX.Element {
   // Le gel de la liste compte ses lignes redessinées (`rendu-long.ts`).
   noterLigneListe(c.id)
@@ -481,6 +631,7 @@ export const LigneConversation = memo(function LigneConversation({
   const conversationState = etatDuFil(c, occupe, nonVue, questionDUnLot)
   const stateDescription = `${conversationState.label} — ${conversationState.detail}`
   const signe = superConv === undefined ? null : lireSigneSuperConv(superConv)
+  const lecture = collegue !== undefined
   return (
     <div
       className={`conv-item${actif ? ' active' : ''}${c.surlignee ? ' surlignee' : ''}${signe ? ' conv-item--super' : ''}`}
@@ -490,13 +641,17 @@ export const LigneConversation = memo(function LigneConversation({
       // Le glisser est un RACCOURCI, pas le seul chemin : le menu ⋮ offre la même
       // action au clavier. Une fonction qui n'existe qu'au glisser exclut de fait
       // ceux qui ne peuvent pas glisser.
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.setData('text/autowin-conversation', c.id)
-        e.dataTransfer.effectAllowed = 'move'
-      }}
+      draggable={!lecture}
+      onDragStart={
+        lecture
+          ? undefined
+          : (e) => {
+              e.dataTransfer.setData('text/autowin-conversation', c.id)
+              e.dataTransfer.effectAllowed = 'move'
+            }
+      }
     >
-      {convSelectionMode && convViewMode !== 'mosaic' && (
+      {!lecture && convSelectionMode && convViewMode !== 'mosaic' && (
         <input
           type="checkbox"
           className="conv-select-box"
@@ -554,14 +709,21 @@ export const LigneConversation = memo(function LigneConversation({
                 {signe.question && (
                   <span
                     className="conv-sc-question"
-                    title={t('liste.superConv.question', { rang: signe.question.rang })}
+                    title={
+                      lecture
+                        ? t('collegues.lots.question', { rang: signe.question.rang, nom: collegue })
+                        : t('liste.superConv.question', { rang: signe.question.rang })
+                    }
                     onClick={(event) => {
                       event.stopPropagation()
-                      window.dispatchEvent(
-                        new CustomEvent('autowin:open-conversation', {
-                          detail: signe.question?.fil
-                        })
-                      )
+                      const fil = signe.question?.fil
+                      if (!fil) return
+                      const ouvrirLot = actionsRef.current.ouvrirLot
+                      if (ouvrirLot) ouvrirLot(fil)
+                      else
+                        window.dispatchEvent(
+                          new CustomEvent('autowin:open-conversation', { detail: fil })
+                        )
                     }}
                   >
                     {signe.question.rang} ?

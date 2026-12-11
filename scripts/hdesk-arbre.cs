@@ -27,6 +27,10 @@
 // lecture recoit un identifiant, chaque element un repere « @<lecture>:e<n> », et la lecture est gardee
 // sur disque (<registre>/<bureau>.lectures.txt, les LECTURES_GARDEES dernieres). Un appui par repere
 // retrouve l'element VIVANT par son RuntimeId et refuse (code PERIME) s'il a disparu ou change de nom.
+//
+// ATTENTE (2026-11-26, reprise de la commande wait de vercel-labs/agent-desktop) : un ecran qui charge
+// obligeait l'agent a observer en boucle, une capture et un arbre dans son contexte a chaque fois.
+// Attendre relit le bureau jusqu'a voir un element, un texte ou une fenetre, puis rend UNE lecture.
 // fix-ok: 3 édits mesurés sur une fenêtre WPF réelle (2026-11-03) : le refus « Doublon » citait aussi les 2 étiquettes Text, et « Valider tout » ne citait pas « Valider la saisie » (distance 9 > seuil 7).
 using System;
 using System.Collections.Generic;
@@ -55,6 +59,8 @@ public class AutowinHdeskArbre {
   /** Candidats cites dans un refus « plusieurs elements » ; plus proches cites dans « introuvable ». */
   const int CANDIDATS_MAX = 10;
   const int PROCHES_MAX = 5;
+  /** Elements a l'ecran cites quand rien n'est proche de la cible (« introuvable ») : ~50 caracteres chacun. */
+  const int A_VISER_MAX = 15;
   /** Lectures gardees par bureau : un repere d'une lecture plus ancienne est refuse (PERIME). */
   const int LECTURES_GARDEES = 5;
   /** Ecart toleré (pixels) pour reconnaitre un element dont le fournisseur change de RuntimeId. */
@@ -77,9 +83,11 @@ public class AutowinHdeskArbre {
    * Resultat d'un appui. Code (refus) : INVALIDE, PERIME, INTROUVABLE, AMBIGU, INACTIF, HORS_ECRAN,
    * REFUSE, SANS_ARBRE ; hdesk-act.ps1 le place en tete du message, « [PERIME] ... ».
    * Rid/Hwnd/Avant : de quoi dire, apres le geste, ce qui a change (EtatApres).
+   * Tente : l'appel d'accessibilite est parti ; un refus apres lui (exception) n'exclut pas qu'il ait porte.
    */
   public class Resultat {
     public string Erreur, Code;
+    public bool Tente;
     public string Appui;
     public string Json = "";
     public int X, Y;
@@ -93,6 +101,16 @@ public class AutowinHdeskArbre {
     "Button", "CheckBox", "RadioButton", "MenuItem", "TabItem", "ListItem", "TreeItem", "Hyperlink",
     "ComboBox", "SplitButton", "Edit", "DataItem", "HeaderItem", "Spinner", "Slider"
   });
+
+  // Conteneurs ou un agent peut DESCENDRE (LireZone) : gardes meme sans nom quand ils sont a l'ecran, pour
+  // porter un repere. Mesure du 2026-11-26 (ecran WPF d'un pilote de tests de l'utilisateur) : 95 elements,
+  // le texte rendu a l'agent coupe a 4 000 caracteres apres le 4e des 9 scenarios ; la liste qui les porte
+  // n'a ni nom ni identifiant, elle etait tue et rien ne permettait de lire seulement elle.
+  static readonly HashSet<string> Zones = new HashSet<string>(new string[] {
+    "List", "Tree", "Table", "DataGrid", "Tab", "Group", "Pane", "Document", "ToolBar", "Custom"
+  });
+  /** Plus petit cote d'une zone sans nom gardee : en dessous, c'est un decor, pas une region a lire. */
+  const int ZONE_COTE_MIN = 24;
 
   static string Propre(string s) {
     if (s == null) return "";
@@ -139,9 +157,7 @@ public class AutowinHdeskArbre {
     return res;
   }
 
-  static List<Element> Collecter(IntPtr d, List<string> titres) {
-    var fenetres = new List<IntPtr>();
-    EnumDesktopWindows(d, (h, l) => { if (IsWindowVisible(h)) fenetres.Add(h); return true; }, IntPtr.Zero);
+  static CacheRequest DemandeLecture() {
     var cr = new CacheRequest();
     cr.Add(AutomationElement.NameProperty);
     cr.Add(AutomationElement.AutomationIdProperty);
@@ -159,6 +175,13 @@ public class AutowinHdeskArbre {
     cr.Add(AutomationElement.IsValuePatternAvailableProperty);
     cr.Add(AutomationElement.IsScrollItemPatternAvailableProperty);
     cr.AutomationElementMode = AutomationElementMode.Full;
+    return cr;
+  }
+
+  static List<Element> Collecter(IntPtr d, List<string> titres) {
+    var fenetres = new List<IntPtr>();
+    EnumDesktopWindows(d, (h, l) => { if (IsWindowVisible(h)) fenetres.Add(h); return true; }, IntPtr.Zero);
+    var cr = DemandeLecture();
     var res = new List<Element>();
     foreach (var h in fenetres) {
       AutomationElementCollection tous;
@@ -238,9 +261,14 @@ public class AutowinHdeskArbre {
         if (texte != null) el.Libelle = Propre(texte.Current.Name);
       } catch { }
     }
-    // Un element sans nom, sans identifiant ni libelle ne peut etre ni lu ni vise : on le tait.
-    if (el.Nom == "" && el.Id == "" && el.Libelle == "") return null;
+    // Un element sans nom, sans identifiant ni libelle ne peut etre ni lu ni vise : on le tait. Sauf une
+    // zone a l'ecran (Zones) : son repere permet de lire seulement elle.
+    if (el.Nom == "" && el.Id == "" && el.Libelle == "" && !EstZoneVisible(el)) return null;
     return el;
+  }
+
+  static bool EstZoneVisible(Element el) {
+    return Zones.Contains(el.Type) && el.AvecRect && !el.HorsEcran && el.L >= ZONE_COTE_MIN && el.H >= ZONE_COTE_MIN;
   }
 
   static string JsonElement(Element el, int ox, int oy) {
@@ -345,20 +373,168 @@ public class AutowinHdeskArbre {
   public static string Lire(string bureau, int plafond, string fichier) {
     return SurLeBureau(bureau, d => {
       var titres = new List<string>();
-      var els = Collecter(d, titres);
-      int n = Math.Min(els.Count, Math.Max(0, plafond));
-      string lecture = string.IsNullOrEmpty(fichier) ? "" : NouvelleLecture();
-      if (lecture != "") {
-        for (int i = 0; i < n; i++) els[i].Ref = "@" + lecture + ":e" + (i + 1);
-        GarderLecture(fichier, lecture, els, n);
+      return JsonLecture(bureau, plafond, fichier, titres, Collecter(d, titres), null, null);
+    });
+  }
+
+  // Numerote et garde la lecture (si `fichier`), puis la rend en JSON ; `racine` = la zone lue, s'il y en a une.
+  // `attente` : le JSON du champ « attente », construit APRES la numerotation (il recoit les elements
+  // numerotes) pour porter les reperes.
+  static string JsonLecture(string bureau, int plafond, string fichier, List<string> titres, List<Element> els, Element racine, Func<List<Element>, string> attente) {
+    int n = Math.Min(els.Count, Math.Max(0, plafond));
+    string lecture = string.IsNullOrEmpty(fichier) ? "" : NouvelleLecture();
+    if (lecture != "") {
+      for (int i = 0; i < n; i++) els[i].Ref = "@" + lecture + ":e" + (i + 1);
+      GarderLecture(fichier, lecture, els, n);
+    }
+    var sb = new StringBuilder("{\"bureau\":").Append(Js(bureau));
+    if (lecture != "") sb.Append(",\"lecture\":").Append(Js(lecture));
+    if (attente != null) sb.Append(",\"attente\":").Append(attente(els));
+    if (racine != null) sb.Append(",\"racine\":").Append(JsonElement(racine, 0, 0));
+    sb.Append(",\"fenetres\":[");
+    for (int i = 0; i < titres.Count; i++) sb.Append(i > 0 ? "," : "").Append(Js(titres[i]));
+    sb.Append("],\"total\":").Append(els.Count).Append(",\"omis\":").Append(els.Count - n).Append(",\"elements\":[");
+    for (int i = 0; i < n; i++) sb.Append(i > 0 ? "," : "").Append(JsonElement(els[i], 0, 0));
+    return sb.Append("]}").ToString();
+  }
+
+  /**
+   * Lecture d'une zone ou apres une attente : Json, ou refus (Code + Erreur) quand la racine ne se resout
+   * pas. Expiree : l'attente a atteint son delai sans voir sa cible ; Json montre l'ecran a cet instant.
+   */
+  public class Lecture { public string Json = "", Code, Erreur; public bool Expiree; }
+
+  /**
+   * LECTURE PAR ZONE (idee reprise de la lecture par racine de vercel-labs/agent-desktop) : au-dela de la
+   * limite de texte, l'agent perdait le reste d'un ecran charge sans moyen de le demander. `racine` =
+   * repere (@lecture:eN), identifiant, nom ou libelle d'un element, resolu comme un appui (memes refus :
+   * PERIME, INVALIDE, INTROUVABLE, AMBIGU, SANS_ARBRE) mais en preferant une zone (Zones) a son
+   * etiquette. Seuls ses DESCENDANTS sont rendus, numerotes dans une nouvelle lecture gardee comme les
+   * autres ; `racine` du JSON = l'element lui-meme. Meme forme de JSON que Lire.
+   * ox/oy : origine de la capture recadree, pour citer des positions en pixels de l'IMAGE dans les refus.
+   */
+  public static Lecture LireZone(string bureau, int plafond, string fichier, string racine, int ox, int oy) {
+    racine = (racine ?? "").Trim();
+    return SurLeBureau(bureau, d => {
+      var res = new Lecture();
+      var titres = new List<string>();
+      LireLaZone(res, bureau, plafond, fichier, titres, Collecter(d, titres), racine, ox, oy, null);
+      return res;
+    });
+  }
+
+  // Zone `racine` lue parmi des elements deja collectes : res.Json, ou refus dans res.Code/res.Erreur.
+  static void LireLaZone(Lecture res, string bureau, int plafond, string fichier, List<string> titres, List<Element> els, string racine, int ox, int oy, Func<List<Element>, string> attente) {
+    var r = new Resultat();
+    var el = Resoudre(els, racine, fichier, r, ox, oy, Zones, "");
+    if (el == null) { res.Code = r.Code; res.Erreur = r.Erreur; return; }
+    AutomationElementCollection tous;
+    using (DemandeLecture().Activate()) { tous = el.Ae.FindAll(TreeScope.Descendants, Condition.TrueCondition); }
+    var titre = el.Fenetre >= 0 && el.Fenetre < titres.Count ? titres[el.Fenetre] : "";
+    var dedans = new List<Element>();
+    foreach (AutomationElement e in tous) {
+      var x = Decrire(e, 0);
+      if (x == null) continue;
+      x.Hwnd = el.Hwnd;
+      dedans.Add(x);
+    }
+    el.Fenetre = 0;
+    res.Json = JsonLecture(bureau, plafond, fichier, new List<string> { titre }, dedans, el, attente);
+  }
+
+  // ---- Attendre qu'une chose apparaisse --------------------------------------------------------------
+
+  /** Delai maximal d'une attente : un appel d'outil du chat est coupe vers 60 s, capture et lecture comprises. */
+  const int ATTENTE_MAX_MS = 30000;
+  /** Pause entre deux relectures. Table des caracteres : 340 elements lus en ~64 ms (mesure du 2026-11-03). */
+  const int ATTENTE_PAS_MS = 200;
+
+  static bool Contient(string s, string cible) {
+    return !string.IsNullOrEmpty(s) && s.IndexOf(cible, StringComparison.OrdinalIgnoreCase) >= 0;
+  }
+
+  /**
+   * Lecture APRES une attente : relit le bureau toutes les ATTENTE_PAS_MS jusqu'a voir la cible ou jusqu'a
+   * `delaiMs` (borne a ATTENTE_MAX_MS), puis rend la lecture de cet instant (forme de Lire, ou de LireZone
+   * si `racine`), avec `attente` {quoi, cible, trouve, attenteMs, element?, nombre?, plusieurs?, fenetre?, detail?}.
+   * `quoi` :
+   *  - « element » : resolu comme un appui (identifiant, nom ou libelle, exact puis « contient ») ; plusieurs
+   *    correspondances = present (plusieurs: true). Un repere ne s'attend pas : il vise un element deja lu.
+   *  - « texte » : nom, libelle ou valeur d'un element qui le contient, sans la casse (la valeur d'un champ
+   *    mot de passe n'est jamais lue, donc jamais comparee).
+   *  - « fenetre » : titre d'une fenetre visible du bureau qui le contient, sans la casse.
+   * Pas encore la (`trouve: false`, Expiree) : `detail` dit ce qui en approche (element) ou les fenetres ouvertes.
+   * ox/oy : origine de la capture recadree, pour les positions citees dans `detail`.
+   */
+  public static Lecture Attendre(string bureau, int plafond, string fichier, string racine, string quoi, string cible, int delaiMs, int ox, int oy) {
+    racine = (racine ?? "").Trim();
+    cible = (cible ?? "").Trim();
+    quoi = (quoi ?? "").Trim().ToLowerInvariant();
+    var refus = new Lecture { Code = "INVALIDE" };
+    if (quoi != "element" && quoi != "texte" && quoi != "fenetre") { refus.Erreur = "Attente inconnue '" + quoi + "' : element, texte ou fenetre."; return refus; }
+    if (cible == "") { refus.Erreur = "Rien a attendre : passe le nom, l'id ou le libelle d'un element, un texte, ou un titre de fenetre."; return refus; }
+    if (quoi == "element" && cible.StartsWith("@")) {
+      refus.Erreur = "Un repere (" + cible + ") vise un element deja lu : pour attendre qu'un element apparaisse, passe son nom, son libelle ou son id.";
+      return refus;
+    }
+    int delai = Math.Max(0, Math.Min(ATTENTE_MAX_MS, delaiMs));
+    return SurLeBureau(bureau, d => {
+      var sw = Stopwatch.StartNew();
+      List<string> titres = null;
+      List<Element> els = null;
+      Element vu = null;
+      string fenetre = null, detail = "";
+      int nombre = 0;
+      bool trouve = false, plusieurs = false;
+      while (true) {
+        if (quoi == "fenetre") {
+          // Titres seuls, sans l'arbre : une fenetre sans arbre d'accessibilite (rendu GPU) compte aussi.
+          foreach (var t in Fenetres(d).Values) if (Contient(t, cible)) { fenetre = t; break; }
+          trouve = fenetre != null;
+        } else {
+          titres = new List<string>();
+          els = Collecter(d, titres);
+          if (quoi == "element") {
+            var r = new Resultat();
+            vu = Resoudre(els, cible, "", r, ox, oy, Agissables, ", ou x/y sur l'image");
+            plusieurs = r.Code == "AMBIGU";
+            trouve = vu != null || plusieurs;
+            detail = r.Erreur ?? "";
+          } else {
+            var t = Filtrer(els, e => Contient(e.Nom, cible) || Contient(e.Libelle, cible) || Contient(e.Valeur, cible));
+            nombre = t.Count;
+            trouve = nombre > 0;
+            vu = trouve ? t[0] : null;
+          }
+        }
+        if (trouve || sw.ElapsedMilliseconds >= delai) break;
+        Thread.Sleep(ATTENTE_PAS_MS);
       }
-      var sb = new StringBuilder("{\"bureau\":").Append(Js(bureau));
-      if (lecture != "") sb.Append(",\"lecture\":").Append(Js(lecture));
-      sb.Append(",\"fenetres\":[");
-      for (int i = 0; i < titres.Count; i++) sb.Append(i > 0 ? "," : "").Append(Js(titres[i]));
-      sb.Append("],\"total\":").Append(els.Count).Append(",\"omis\":").Append(els.Count - n).Append(",\"elements\":[");
-      for (int i = 0; i < n; i++) sb.Append(i > 0 ? "," : "").Append(JsonElement(els[i], 0, 0));
-      return sb.Append("]}").ToString();
+      long ms = sw.ElapsedMilliseconds;
+      if (els == null) { titres = new List<string>(); els = Collecter(d, titres); }
+      if (!trouve && quoi == "fenetre") {
+        var ouvertes = new List<string>();
+        foreach (var t in Fenetres(d).Values) if (ouvertes.Count < TITRES_MAX) ouvertes.Add("'" + Court(t) + "'");
+        detail = ouvertes.Count == 0 ? "Aucune fenetre titree dans ce bureau." : "Fenetres ouvertes : " + string.Join(", ", ouvertes.ToArray()) + ".";
+      }
+      // Lecture d'une zone : ses elements sont relus a part ; l'element vu y prend son repere par son
+      // RuntimeId, comme un repere retrouve son element vivant.
+      Func<List<Element>, string> attente = numerotes => {
+        if (vu != null && vu.Ref == "" && vu.Rid != "")
+          foreach (var e in numerotes) if (e.Rid == vu.Rid && e.Ref != "") { vu = e; break; }
+        var sb = new StringBuilder("{\"quoi\":").Append(Js(quoi)).Append(",\"cible\":").Append(Js(cible));
+        sb.Append(",\"trouve\":").Append(trouve ? "true" : "false").Append(",\"attenteMs\":").Append(ms);
+        if (vu != null) sb.Append(",\"element\":").Append(JsonElement(vu, 0, 0));
+        if (nombre > 1) sb.Append(",\"nombre\":").Append(nombre);
+        if (plusieurs) sb.Append(",\"plusieurs\":true");
+        if (fenetre != null) sb.Append(",\"fenetre\":").Append(Js(fenetre));
+        if (detail != "") sb.Append(",\"detail\":").Append(Js(detail));
+        return sb.Append('}').ToString();
+      };
+      var res = new Lecture { Expiree = !trouve };
+      if (racine == "") res.Json = JsonLecture(bureau, plafond, fichier, titres, els, null, attente);
+      else LireLaZone(res, bureau, plafond, fichier, titres, els, racine, ox, oy, attente);
+      return res;
     });
   }
 
@@ -371,13 +547,13 @@ public class AutowinHdeskArbre {
     return r;
   }
 
-  // Plusieurs correspondances : si UNE seule est d'un type agissable, c'est elle (le bouton plutot que
-  // son etiquette Text qui porte le meme nom). Sinon : ambigu (null).
-  static Element Departager(List<Element> t) {
+  // Plusieurs correspondances : si UNE seule est d'un type prefere, c'est elle (le bouton plutot que
+  // son etiquette Text qui porte le meme nom ; la liste plutot que son titre). Sinon : ambigu (null).
+  static Element Departager(List<Element> t, HashSet<string> preferes) {
     if (t.Count == 1) return t[0];
     Element seul = null;
     foreach (var e in t) {
-      if (!Agissables.Contains(e.Type)) continue;
+      if (!preferes.Contains(e.Type)) continue;
       if (seul != null) return null;
       seul = e;
     }
@@ -399,7 +575,7 @@ public class AutowinHdeskArbre {
     return p[b.Length];
   }
 
-  static string Introuvable(List<Element> els, string cible, int ox, int oy) {
+  static string Introuvable(List<Element> els, string cible, int ox, int oy, HashSet<string> preferes) {
     string bas = cible.ToLowerInvariant();
     int seuil = Math.Max(3, cible.Length * 6 / 10);
     // Proche = peu de lettres a changer, OU un mot de 4 lettres au moins en commun (« Valider tout »
@@ -420,20 +596,31 @@ public class AutowinHdeskArbre {
     }
     proches.Sort((a, b) => a.Key.CompareTo(b.Key));
     var sb = new StringBuilder("Aucun element '").Append(cible).Append("' dans ce bureau");
-    if (proches.Count == 0)
-      return sb.Append(", ni aucun element proche. Lis l'arbre (bureau_cache_observer) pour voir les noms disponibles.").ToString();
+    if (proches.Count == 0) {
+      // Rien de proche : l'element n'est pas a l'ecran (page pas encore ouverte, appli tout juste
+      // relancee). Mesure du 19/11/2026 : 6 refus de ce genre sur 4 fils, chacun suivi d'une relecture
+      // de l'arbre pour savoir quoi viser. On cite donc ce qui EST a l'ecran et se laisse appuyer.
+      var aViser = Filtrer(els, e => preferes.Contains(e.Type) && e.Actif && e.AvecRect && !e.HorsEcran && e.Montre() != "");
+      if (aViser.Count == 0)
+        return sb.Append(", ni aucun element proche. Lis l'arbre (bureau_cache_observer) pour voir les noms disponibles.").ToString();
+      sb.Append(", ni aucun element proche : il n'est pas a l'ecran en ce moment. A viser maintenant (").Append(aViser.Count).Append(") :");
+      for (int i = 0; i < aViser.Count && i < A_VISER_MAX; i++) sb.Append("\n").Append(Decrit(aViser[i], ox, oy));
+      if (aViser.Count > A_VISER_MAX) sb.Append("\n... et ").Append(aViser.Count - A_VISER_MAX).Append(" autres : lis l'arbre (bureau_cache_observer).");
+      return sb.ToString();
+    }
     sb.Append(". Les plus proches :");
     for (int i = 0; i < proches.Count && i < PROCHES_MAX; i++) sb.Append("\n").Append(Decrit(proches[i].Value, ox, oy));
     return sb.ToString();
   }
 
-  static string Ambigu(List<Element> tous, string cible, int ox, int oy) {
+  // `autreMoyen` : la fin de la consigne, apres « son identifiant (id) » (« , ou x/y sur l'image » pour un appui).
+  static string Ambigu(List<Element> tous, string cible, int ox, int oy, HashSet<string> preferes, string autreMoyen) {
     // Mesure WPF du 2026-11-03 : chaque bouton « Doublon » a aussi son etiquette Text du meme nom ; on ne
-    // cite que les elements agissables quand il y en a au moins deux.
-    var agissables = Filtrer(tous, e => Agissables.Contains(e.Type));
+    // cite que les elements preferes quand il y en a au moins deux.
+    var agissables = Filtrer(tous, e => preferes.Contains(e.Type));
     var t = agissables.Count >= 2 ? agissables : tous;
     var sb = new StringBuilder("Plusieurs elements '").Append(cible).Append("' (").Append(t.Count)
-      .Append(") : vise le repere (@...) de l'un d'eux, son identifiant (id), ou x/y sur l'image.");
+      .Append(") : vise le repere (@...) de l'un d'eux, son identifiant (id)").Append(autreMoyen).Append(".");
     for (int i = 0; i < t.Count && i < CANDIDATS_MAX; i++) sb.Append("\n").Append(Decrit(t[i], ox, oy));
     if (t.Count > CANDIDATS_MAX) sb.Append("\n... et ").Append(t.Count - CANDIDATS_MAX).Append(" autres.");
     return sb.ToString();
@@ -454,6 +641,34 @@ public class AutowinHdeskArbre {
   }
 
   static readonly Regex Repere = new Regex("^@([a-z0-9]{4,16}):e([0-9]{1,5})$");
+
+  // Cible -> element VIVANT, ou null avec r.Code/r.Erreur. Repere (@lecture:eN), puis identifiant exact, nom
+  // ou libelle exact, la meme chose sans la casse, puis « contient » (sans la casse). Plusieurs : celui
+  // d'un type `preferes` s'il est seul. Commun a l'appui (Agissables) et a la lecture par zone (Zones).
+  static Element Resoudre(List<Element> els, string cible, string fichier, Resultat r, int ox, int oy, HashSet<string> preferes, string autreMoyen) {
+    if (els.Count == 0) {
+      r.Code = "SANS_ARBRE";
+      r.Erreur = "Aucun element lisible dans ce bureau (page web, rendu GPU ou fenetre sans arbre d'accessibilite) : vise x/y sur l'image de bureau_cache_observer.";
+      return null;
+    }
+    if (cible == "") { r.Code = "INVALIDE"; r.Erreur = "Cible vide : passe un repere (@lecture:eN), un id ou un nom de l'arbre."; return null; }
+    if (cible.StartsWith("@")) return ParRepere(els, cible, fichier, r, ox, oy);
+    PoserReperes(els, fichier);
+    var t = Filtrer(els, e => e.Id == cible);
+    if (t.Count == 0) t = Filtrer(els, e => e.Nom == cible || e.Libelle == cible);
+    if (t.Count == 0) t = Filtrer(els, e => string.Equals(e.Nom, cible, StringComparison.OrdinalIgnoreCase) || string.Equals(e.Libelle, cible, StringComparison.OrdinalIgnoreCase));
+    if (t.Count == 0) {
+      string bas = cible.ToLowerInvariant();
+      t = Filtrer(els, e => e.Nom.ToLowerInvariant().Contains(bas) || e.Libelle.ToLowerInvariant().Contains(bas) || e.Id.ToLowerInvariant().Contains(bas));
+    }
+    if (t.Count == 0) { r.Code = "INTROUVABLE"; r.Erreur = Introuvable(els, cible, ox, oy, preferes); return null; }
+    var el = Departager(t, preferes);
+    // Zone sans conteneur parmi les candidats : un onglet (TabItem) porte aussi son contenu, et son
+    // etiquette Text du meme nom ne doit pas le rendre ambigu.
+    if (el == null && preferes != Agissables) el = Departager(t, Agissables);
+    if (el == null) { r.Code = "AMBIGU"; r.Erreur = Ambigu(t, cible, ox, oy, preferes, autreMoyen); }
+    return el;
+  }
 
   // Repere -> element VIVANT, ou refus (code + message). Meme element = meme RuntimeId dans la meme
   // fenetre, meme type et meme nom ; a defaut de RuntimeId stable, un seul element de memes type, nom,
@@ -683,29 +898,8 @@ public class AutowinHdeskArbre {
     cible = (cible ?? "").Trim();
     return SurLeBureau(bureau, d => {
       var r = new Resultat();
-      var els = Collecter(d, new List<string>());
-      if (els.Count == 0) {
-        r.Code = "SANS_ARBRE";
-        r.Erreur = "Aucun element lisible dans ce bureau (page web, rendu GPU ou fenetre sans arbre d'accessibilite) : vise x/y sur l'image de bureau_cache_observer.";
-        return r;
-      }
-      Element el;
-      if (cible.StartsWith("@")) {
-        el = ParRepere(els, cible, fichier, r, ox, oy);
-        if (el == null) return r;
-      } else {
-        PoserReperes(els, fichier);
-        var t = Filtrer(els, e => e.Id == cible);
-        if (t.Count == 0) t = Filtrer(els, e => e.Nom == cible || e.Libelle == cible);
-        if (t.Count == 0) t = Filtrer(els, e => string.Equals(e.Nom, cible, StringComparison.OrdinalIgnoreCase) || string.Equals(e.Libelle, cible, StringComparison.OrdinalIgnoreCase));
-        if (t.Count == 0) {
-          string bas = cible.ToLowerInvariant();
-          t = Filtrer(els, e => e.Nom.ToLowerInvariant().Contains(bas) || e.Libelle.ToLowerInvariant().Contains(bas) || e.Id.ToLowerInvariant().Contains(bas));
-        }
-        if (t.Count == 0) { r.Code = "INTROUVABLE"; r.Erreur = Introuvable(els, cible, ox, oy); return r; }
-        el = Departager(t);
-        if (el == null) { r.Code = "AMBIGU"; r.Erreur = Ambigu(t, cible, ox, oy); return r; }
-      }
+      var el = Resoudre(Collecter(d, new List<string>()), cible, fichier, r, ox, oy, Agissables, ", ou x/y sur l'image");
+      if (el == null) return r;
       if (!el.Actif) { r.Code = "INACTIF"; r.Erreur = "Element inactif, rien n'a ete appuye :\n" + Decrit(el, ox, oy); return r; }
       r.Json = JsonElement(el, ox, oy);
       r.Rid = el.Rid;
@@ -717,6 +911,7 @@ public class AutowinHdeskArbre {
         try {
           var vp = (ValuePattern)el.Ae.GetCurrentPattern(ValuePattern.Pattern);
           if (vp.Current.IsReadOnly) { r.Code = "REFUSE"; r.Erreur = "Champ en lecture seule, rien n'a ete rempli :\n" + Decrit(el, ox, oy); return r; }
+          r.Tente = true;
           vp.SetValue(valeur ?? "");
           r.Appui = "accessibilite:SetValue";
         } catch (Exception e) {
@@ -726,13 +921,16 @@ public class AutowinHdeskArbre {
         return r;
       }
       if (el.Techno == "WPF" && (el.Invoke || el.Toggle || el.Selection || el.Deplier)) {
+        // Tente juste avant l'appel qui agit : un motif introuvable (GetCurrentPattern) n'a rien envoye.
         try {
-          if (el.Invoke) { ((InvokePattern)el.Ae.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); r.Appui = "accessibilite:Invoke"; }
-          else if (el.Toggle) { ((TogglePattern)el.Ae.GetCurrentPattern(TogglePattern.Pattern)).Toggle(); r.Appui = "accessibilite:Toggle"; }
-          else if (el.Selection) { ((SelectionItemPattern)el.Ae.GetCurrentPattern(SelectionItemPattern.Pattern)).Select(); r.Appui = "accessibilite:Select"; }
+          if (el.Invoke) { var p = (InvokePattern)el.Ae.GetCurrentPattern(InvokePattern.Pattern); r.Tente = true; p.Invoke(); r.Appui = "accessibilite:Invoke"; }
+          else if (el.Toggle) { var p = (TogglePattern)el.Ae.GetCurrentPattern(TogglePattern.Pattern); r.Tente = true; p.Toggle(); r.Appui = "accessibilite:Toggle"; }
+          else if (el.Selection) { var p = (SelectionItemPattern)el.Ae.GetCurrentPattern(SelectionItemPattern.Pattern); r.Tente = true; p.Select(); r.Appui = "accessibilite:Select"; }
           else {
             var p = (ExpandCollapsePattern)el.Ae.GetCurrentPattern(ExpandCollapsePattern.Pattern);
-            if (p.Current.ExpandCollapseState == ExpandCollapseState.Collapsed) p.Expand(); else p.Collapse();
+            bool replie = p.Current.ExpandCollapseState == ExpandCollapseState.Collapsed;
+            r.Tente = true;
+            if (replie) p.Expand(); else p.Collapse();
             r.Appui = "accessibilite:ExpandCollapse";
           }
         } catch (Exception e) {

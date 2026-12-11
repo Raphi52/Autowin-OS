@@ -45,7 +45,7 @@ describe('boutons de la saisie en mosaique — meme rangee qu en chat plein', ()
     expect(champ['min-width']).toBe('0')
   })
 
-  it('∞ et micro passent SOUS la ligne d ecriture, comme sous la barre de quotas du chat plein', () => {
+  it('∞ passe SOUS la ligne d ecriture, comme sous la barre de quotas du chat plein', () => {
     const coupure = declarations('.chat-mosaic-window > .composer .composer-input-row::before')
     expect(coupure.content).toBe("''")
     // order 0 = celui des outils : premier enfant, il passe juste apres champ + Envoyer (-1).
@@ -53,14 +53,11 @@ describe('boutons de la saisie en mosaique — meme rangee qu en chat plein', ()
     expect(coupure.flex).toBe('1 0 100%')
   })
 
-  it('∞ et micro sont deux ronds de meme taille', () => {
-    const auto = declarations('.chat-mosaic-window > .composer .composer-input-row > .composer-auto')
-    const micro = declarations(
-      '.chat-mosaic-window > .composer .composer-input-row > .composer-dictee'
-    )
+  it('∞ est un rond de 24 px, sans pastille micro a cote (le micro est le bouton d envoi)', () => {
+    const rangee = '.chat-mosaic-window > .composer .composer-input-row'
+    const auto = declarations(`${rangee} > .composer-auto`)
     expect(auto.width).toBe('24px')
     expect(auto.height).toBe('24px')
-    expect(micro.width).toBe(auto.width)
-    expect(micro.height).toBe(auto.height)
+    expect(declarations(`${rangee} > .composer-dictee`)).toEqual({})
   })
 })

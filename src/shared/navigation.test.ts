@@ -17,6 +17,14 @@ describe('registre canonique des destinations Autowin', () => {
     ])
   })
 
+  // L'écran Équipe n'existe plus : les fils des collègues et leurs demandes vivent dans le chat. Un
+  // onglet mémorisé sur `equipe`, ou un agent qui dit « Équipe », y aboutit, et la réponse ne le
+  // marque pas « non compris » comme une destination inconnue.
+  it.each(['equipe', 'Équipe', 'équipe'])('« %s » mène au chat', (nom) => {
+    expect(normalizeDestination(nom)).toBe('chat')
+    expect(resolveAppLocation(nom)).toEqual({ destination: 'chat' })
+  })
+
   // L'ancien écran Tickets : ses tickets externes sont l'onglet « Tickets » du Board, sa
   // veille « Autowin OS » un bloc de Maintenance. Ses noms mènent là, pas en silence sur le chat.
   it.each([
@@ -28,6 +36,14 @@ describe('registre canonique des destinations Autowin', () => {
   ])('« %s » mène à la nouvelle place des tickets', (nom, attendu) => {
     expect(resolveAppLocation(nom)).toEqual(attendu)
   })
+
+  // Sans ces noms, « va sur la recherche du board » retomberait en silence sur le chat.
+  it.each(['recherche du board', 'Recherche board', 'board search'])(
+    '« %s » ouvre l’onglet Recherche du Board',
+    (nom) => {
+      expect(resolveAppLocation(nom)).toEqual({ destination: 'besoins', section: 'recherche' })
+    }
+  )
 
   it.each([
     ['chat', 'chat'],

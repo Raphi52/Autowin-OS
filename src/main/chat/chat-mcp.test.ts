@@ -6,10 +6,12 @@ import { AgentPilot, type PilotEvent } from '../agent-pilot/agent-pilot'
 import { configureAutowinAppDataBase } from '../app/app-data'
 import {
   APPELS_NATIFS_MAX_PAR_ENVOI,
+  PLAFOND_SCHEMAS_MCP_AGY_OCTETS,
   cleAppelNatif,
   ouvrirOutilsNatifsDuChat,
   outilsDuChat
 } from './chat-mcp'
+import { CATALOG } from '../commands/catalogue'
 import type { CommandSpec } from '../commands/commands'
 import { argumentsMcpNoeudSkill } from '../providers/claude'
 import type { Message, SendOptions, SendResult, StreamChunk } from '../providers/types'
@@ -550,6 +552,32 @@ describe('chat — commandes servies aussi comme outils directs du modele', () =
     expect(t.statuts()).toContain('mcp__autre__outil')
   })
 
+  it('agy recoit les outils directs et filtre aussi son prefixe mcp_autowin_', async () => {
+    const t = pilote('agy', [
+      {
+        statuts: [
+          'mcp_autowin_get_state',
+          'mcp_autowin_get_state terminé - 1 s',
+          'read_file : a.ts'
+        ],
+        pendant: async (o) => {
+          await appeler(o, 'get_state', {})
+        },
+        texte: 'Voici.'
+      }
+    ])
+    await t.jouer()
+    expect(t.vus[0]!.skillNodeTools).toBeDefined()
+    expect(t.statuts().some((s) => /outils directs indisponibles/i.test(s))).toBe(false)
+    expect(t.statuts().some((s) => s.includes('mcp_autowin_'))).toBe(false)
+    expect(t.statuts()).toContain('read_file : a.ts')
+    expect(
+      t.evenements.filter(
+        (e) => e.kind === 'command' && (e as { name?: string }).name === 'get_state'
+      )
+    ).toHaveLength(1)
+  })
+
   it('retour au texte : un modele sans canal natif ne recoit rien, le <cmd> reste seul', async () => {
     const t = pilote('gemini', [
       { texte: 'je regarde <cmd>{"name":"get_state","args":{}}</cmd>' },
@@ -558,7 +586,9 @@ describe('chat — commandes servies aussi comme outils directs du modele', () =
     await t.jouer()
     expect(t.vus[0]!.skillNodeTools).toBeUndefined()
     expect(t.appelsBus('get_state')).toBe(1)
-    expect(t.statuts().some((s) => s.includes('retour au texte') && s.includes('gemini'))).toBe(true)
+    expect(t.statuts().some((s) => s.includes('retour au texte') && s.includes('gemini'))).toBe(
+      true
+    )
   })
 
   it('retour au texte : un serveur qui ne demarre pas ne casse pas le tour', async () => {
@@ -778,6 +808,33 @@ describe('ouvrirOutilsNatifsDuChat — cas limites', () => {
       expect(tronque.length).toBeLessThan(130_000)
       expect(tronque).toContain('RESULTAT TRONQUE')
       expect(await appel('remember')).toBe(petit)
+    } finally {
+      await r.servis.arreter()
+    }
+  })
+
+  it('agy reçoit tous les outils du catalogue réel (plan_de_lots, task_create, task_update inclus) sous le plafond MCP', async () => {
+    const r = await ouvrirOutilsNatifsDuChat({
+      provider: 'agy',
+      catalogue: CATALOG,
+      exec: async () => ({ ok: true })
+    })
+    if (!('servis' in r)) throw new Error('serveur attendu pour agy')
+    try {
+      const liste = await rpc(r.servis.options.mcpConfig, {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/list'
+      })
+      const outils = liste.result?.tools ?? []
+      const noms = outils.map((o) => o.name)
+      expect(outils.length).toBe(outilsDuChat(CATALOG).length)
+      expect(noms).toContain('plan_de_lots')
+      expect(noms).toContain('task_create')
+      expect(noms).toContain('task_update')
+      expect(Buffer.byteLength(JSON.stringify(outils), 'utf8')).toBeLessThanOrEqual(
+        PLAFOND_SCHEMAS_MCP_AGY_OCTETS
+      )
     } finally {
       await r.servis.arreter()
     }

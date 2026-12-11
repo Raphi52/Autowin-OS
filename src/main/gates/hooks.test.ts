@@ -8,6 +8,12 @@ import {
   requireVisualProofForFrontDiff,
   runHooks
 } from './hooks'
+import {
+  createDefaultHookBus,
+  estEchecDeVerification,
+  fichiersEditesApresEchec
+} from '../hooks/default-gate-hooks'
+import type { ExecutionEvidence } from '../providers/types'
 
 // Fixtures construites par concaténation : ce sont des DONNÉES de test du détecteur,
 // pas de vrais sleeps — la concat évite que le hook anti-flaky statique se déclenche ici.
@@ -290,5 +296,194 @@ describe('fix-gate : chemin absolu et chemin relatif au depot designent le MEME 
 
   it('un jeton depose sous le chemin relatif dedouane le compte du chemin absolu', () => {
     expect(detectBlindFixLoop({ [abs]: 4 }, { 'src/main/x.ts': true })).toEqual([])
+  })
+})
+
+/**
+ * Fix-gate ne compte les retouches d'un même fichier qu'APRÈS un échec de vérification (test,
+ * typecheck, lint ou refus du contrôle final), afin qu'une construction normale en plusieurs
+ * étapes ne déclenche plus de faux blocage.
+ *
+ * Entrées qui feraient échouer ces tests si la correction était fausse :
+ * - 4 édits d'un fichier avec `apresEchecVerification: false` (échoue si `detectBlindFixLoop` ignore le drapeau) ;
+ * - 3 édits suivis d'un `vitest` vert (`ok: true`) sans échec préalable dans `createDefaultHookBus`
+ *   (échoue si `syncGateHooksHandler` compte encore les édits de construction) ;
+ * - 3 édits de construction + 1 échec de vérification + 2 édits de reprise (échoue si les édits avant
+ *   l'échec sont encore additionnés à ceux d'après) ;
+ * - jumeau : 1 échec de vérification (test, typecheck, lint ou refus du contrôle final) + 3 édits
+ *   sans cause (échoue si la correction désarme fix-gate de façon inconditionnelle).
+ */
+describe('fix-gate : ne compter les retouches qu’après un échec de vérification', () => {
+  const edit = (fichier: string): ExecutionEvidence => ({
+    type: 'Edit',
+    kind: 'mutation',
+    status: 'ok',
+    ok: true,
+    summary: 'edit',
+    paths: [fichier]
+  })
+  const verif = (command: string, ok: boolean, exitCode = ok ? 0 : 1): ExecutionEvidence => ({
+    type: 'command_execution',
+    kind: 'verification',
+    status: ok ? 'done' : 'failed',
+    ok,
+    command,
+    exitCode,
+    summary: `${command} exit=${exitCode}`
+  })
+
+  it('detectBlindFixLoop et runHooks : 3+ édits sans échec préalable ne bloquent pas', () => {
+    expect(detectBlindFixLoop({ 'src/main/a.ts': 4 }, {}, 3, () => true, false)).toEqual([])
+    expect(
+      runHooks({ editsByFile: { 'src/main/a.ts': 4 }, apresEchecVerification: false })
+    ).toEqual([])
+  })
+
+  it('jumeau : avec échec préalable, 3+ édits sans cause bloquent toujours', () => {
+    expect(detectBlindFixLoop({ 'src/main/a.ts': 3 }, {}, 3, () => true, true)).toHaveLength(1)
+    expect(
+      runHooks({ editsByFile: { 'src/main/a.ts': 3 }, apresEchecVerification: true })
+    ).toHaveLength(1)
+    expect(
+      runHooks({
+        editsByFile: { 'src/main/a.ts': 3 },
+        causeTokensByFile: { 'src/main/a.ts': true },
+        apresEchecVerification: true
+      })
+    ).toEqual([])
+  })
+
+  it('estEchecDeVerification reconnaît test, typecheck, lint et refus du contrôle final, pas un succès ni un Edit raté', () => {
+    expect(estEchecDeVerification(verif('npx vitest run a.test.ts', false, 1))).toBe(true)
+    expect(estEchecDeVerification(verif('npm run typecheck', false, 2))).toBe(true)
+    expect(estEchecDeVerification(verif('npm run lint', false, 1))).toBe(true)
+    expect(
+      estEchecDeVerification({
+        type: 'gate_refusal',
+        kind: 'other',
+        status: 'blocked',
+        ok: false,
+        summary: 'Refus du contrôle final : test rouge'
+      })
+    ).toBe(true)
+    expect(estEchecDeVerification(verif('npx vitest run a.test.ts', true, 0))).toBe(false)
+    expect(
+      estEchecDeVerification({
+        type: 'Edit',
+        kind: 'mutation',
+        status: 'failed',
+        ok: false,
+        summary: 'old_string introuvable',
+        path: 'src/main/a.ts'
+      })
+    ).toBe(false)
+  })
+
+  it('fichiersEditesApresEchec ignore les édits de construction et ne compte que ceux après l’échec', () => {
+    const constructionSeule = [
+      edit('src/main/a.ts'),
+      edit('src/main/a.ts'),
+      edit('src/main/a.ts'),
+      verif('npx vitest run a.test.ts', true)
+    ]
+    expect(fichiersEditesApresEchec(constructionSeule)).toEqual({})
+
+    const troisAvantDeuxApres = [
+      edit('src/main/a.ts'),
+      edit('src/main/a.ts'),
+      edit('src/main/a.ts'),
+      verif('npm run typecheck', false, 2),
+      edit('src/main/a.ts'),
+      edit('src/main/a.ts'),
+      verif('npm run typecheck', true, 0)
+    ]
+    expect(fichiersEditesApresEchec(troisAvantDeuxApres)).toEqual({ 'src/main/a.ts': 2 })
+
+    const troisApresEchec = [
+      edit('src/main/a.ts'),
+      verif('npm run lint', false, 1),
+      edit('src/main/a.ts'),
+      edit('src/main/a.ts'),
+      edit('src/main/a.ts'),
+      verif('npm run lint', true, 0)
+    ]
+    expect(fichiersEditesApresEchec(troisApresEchec)).toEqual({ 'src/main/a.ts': 3 })
+  })
+
+  it('bus pre-green : 4 édits en construction normale passent, 3 édits après échec sans cause bloquent', async () => {
+    const bus = createDefaultHookBus(async () => ({ exitCode: 0 }))
+    const sansEchec = await bus.run('pre-green', {
+      task: 'construis la fonctionnalité',
+      cwd: 'D:\\depot',
+      requireProof: true,
+      evidenceOkCount: 1,
+      evidence: [
+        edit('src/main/construction.ts'),
+        edit('src/main/construction.ts'),
+        edit('src/main/construction.ts'),
+        edit('src/main/construction.ts'),
+        verif('npx vitest run', true)
+      ],
+      editsByFile: { 'src/main/construction.ts': 4 },
+      fichiersTouchesAvantLeRun: []
+    })
+    expect(sansEchec.reasons.join(' ')).not.toContain('fix-gate')
+
+    const apresEchec = await bus.run('pre-green', {
+      task: 'corrige le bug',
+      cwd: 'D:\\depot',
+      requireProof: true,
+      evidenceOkCount: 1,
+      evidence: [
+        verif('npx vitest run', false),
+        edit('src/main/reprise.ts'),
+        edit('src/main/reprise.ts'),
+        edit('src/main/reprise.ts'),
+        verif('npx vitest run', true)
+      ],
+      editsByFile: { 'src/main/reprise.ts': 3 },
+      fichiersTouchesAvantLeRun: []
+    })
+    expect(apresEchec.blocked).toBe(true)
+    expect(apresEchec.reasons.join(' ')).toContain('fix-gate')
+  })
+
+  it('bus pre-green : mentionner « contrôle final » ou « hook fix-gate » dans la tâche ou le résumé ne vaut pas refus préalable', async () => {
+    const bus = createDefaultHookBus(async () => ({ exitCode: 0 }))
+    const proseSansRefus = await bus.run('pre-green', {
+      task: 'Ne compter les retouches qu’après un échec de vérification ou un refus du contrôle final (hook fix-gate)',
+      output: 'Le blocage au contrôle final a été ajusté sans faux positif.',
+      cwd: 'D:\\depot',
+      requireProof: true,
+      evidenceOkCount: 1,
+      evidence: [
+        edit('src/main/construction.ts'),
+        edit('src/main/construction.ts'),
+        edit('src/main/construction.ts'),
+        edit('src/main/construction.ts'),
+        verif('npx vitest run', true)
+      ],
+      editsByFile: { 'src/main/construction.ts': 4 },
+      fichiersTouchesAvantLeRun: []
+    })
+    expect(proseSansRefus.reasons.join(' ')).not.toContain('fix-gate')
+
+    // Jumeau : un vrai passage [RÉPARATION 1] après refus du contrôle final arme bien le compteur.
+    const apresRefusReel = await bus.run('pre-green', {
+      task: '[RÉPARATION 1] Le gate a bloqué : test rouge',
+      cwd: 'D:\\depot',
+      requireProof: true,
+      evidenceOkCount: 1,
+      evidence: [
+        edit('src/main/reprise.ts'),
+        edit('src/main/reprise.ts'),
+        edit('src/main/reprise.ts'),
+        verif('npx vitest run', true)
+      ],
+      editsByFile: { 'src/main/reprise.ts': 3 },
+      fichiersTouchesAvantLeRun: []
+    })
+    expect(apresRefusReel.blocked).toBe(true)
+    expect(apresRefusReel.reasons.join(' ')).toContain('fix-gate')
   })
 })

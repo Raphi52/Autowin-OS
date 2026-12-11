@@ -75,7 +75,7 @@ describe('App inspect-turn navigation', () => {
     await act(async () => root.unmount())
   })
 
-  it('renders exactly the twelve canonical product destinations', async () => {
+  it('renders exactly the canonical product destinations', async () => {
     Object.defineProperty(window, 'api', {
       configurable: true,
       value: {
@@ -126,6 +126,8 @@ describe('App inspect-turn navigation', () => {
     ]) {
       expect(container.querySelector(`[data-testid="nav-${id}"]`)).not.toBeNull()
     }
+    // L'écran Équipe est supprimé : ses fils et ses demandes vivent dans le chat.
+    expect(container.querySelector('[data-testid="nav-equipe"]')).toBeNull()
     await act(async () => root.unmount())
   })
 

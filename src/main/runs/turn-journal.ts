@@ -10,7 +10,7 @@ import {
   rmSync,
   statSync
 } from 'node:fs'
-import { appendFile, open, readFile, readdir, stat } from 'node:fs/promises'
+import { appendFile, mkdir, open, readFile, readdir, stat } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import {
   fusionnerGestes,
@@ -79,15 +79,13 @@ export function turnJournalPath(root: string, conversationId: string, turnId: st
  * ÉCRITURE PAR LOTS — un tour de chat, ce sont ~300 deltas ; un `mkdirSync` + un `appendFileSync`
  * SYNCHRONES par delta bloquaient le process MAIN autant de fois, pendant le streaming.
  *
- * Deux économies, sans rien retirer à la durabilité :
- *  - le dossier de conversation n'est créé QU'UNE fois par tour (mémoire de ce qui a été créé) ;
- *  - les événements NON terminaux s'accumulent dans un tampon vidé par lots (`FLUSH_EVERY`), par un
- *    délai court (`FLUSH_DELAY_MS`), à la RELECTURE du même journal, et — surtout — sur TOUT chemin
- *    terminal (`done`/`error`/`cancelled`/`failed`), qui écrit tampon + événement d'un seul coup.
+ * Deux économies :
+ *  - plus aucun appel synchrone : le dossier se crée hors du fil, avec chaque lot ;
+ *  - les événements NON terminaux s'accumulent dans un tampon vidé par lots (`FLUSH_EVERY`) ou par un
+ *    délai court (`FLUSH_DELAY_MS`) ; un événement terminal (`done`/`error`/`cancelled`/`failed`)
+ *    part aussitôt, tampon + événement d'un seul coup.
  *
- * Le prix assumé : un crash brutal dans la fenêtre de tampon peut perdre les derniers deltas d'un
- * tour INACHEVÉ — jamais la clôture, jamais un tour terminé. Même ordre de perte qu'un
- * `appendFileSync` non `fsync`é, et la reprise vise précisément les tours inachevés.
+ * Le prix assumé, en cas de mort brutale du process, est décrit avec l'écriture hors du fil, plus bas.
  */
 const FLUSH_EVERY = 64
 const FLUSH_DELAY_MS = 250
@@ -105,24 +103,27 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>()
  * fermeture forcée. Une telle attente ne doit pas pouvoir geler l'interface : l'écriture courante
  * part donc sur le pool d'I/O de Node.
  *
- * Ce qui reste SYNCHRONE, et pourquoi — la garantie « jamais la clôture » ne se négocie pas :
- *  - un événement TERMINAL (`done`/`error`/`cancelled`/`failed`) : un par tour, écrit quand le tour
- *    est déjà fini (aucun streaming à figer). S'il partait en asynchrone et que le process mourait
- *    avant, le tour repasserait « inachevé » et la reprise le rejouerait — un tour ZOMBIE ;
- *  - l'arrêt de l'app (`flushAllTurnJournals`, appelé dans `before-quit`, qui est synchrone).
+ * La CLÔTURE d'un tour (`done`/`error`/`cancelled`/`failed`) part elle aussi hors du fil, AUSSITÔT,
+ * sans attendre le lot (2026-11-28) : écrite en bloquant, elle a figé la fenêtre 1,6 s le 25/11 à
+ * 20:03 (`gels.jsonl`, `appendFileSync` appelé par `appendTurnEvent` à la clôture). Une clôture en
+ * route est déjà une clôture pour tous les lecteurs de ce processus : `readTurnJournal`, les
+ * inventaires (`toursEnMemoireSeulement`, et la relecture complète quand la queue du disque ne la
+ * montre pas encore) et le refus des doublons recollent la mémoire. Seul reste SYNCHRONE l'arrêt de
+ * l'app (`flushAllTurnJournals`, appelé dans `before-quit`, qui est synchrone) : il pose tout ce qui
+ * n'est pas encore sur le disque, clôtures comprises.
  *
  * Les INVENTAIRES ne vident plus les tampons (2026-11-05 : 90 s de fenêtre figée en une
- * matinée, `appendFileSync` appelé par `flushAllTurnJournals` depuis chaque inventaire). Une ligne
- * en mémoire n'est jamais une clôture — une clôture part sur le disque aussitôt —, donc elle ne peut
- * pas rendre « terminé » un tour : l'inventaire recolle la mémoire (`toursEnMemoireSeulement`), et
- * le ménage saute un journal en cours d'écriture.
+ * matinée, `appendFileSync` appelé par `flushAllTurnJournals` depuis chaque inventaire) : ils
+ * recollent la mémoire, et le ménage saute un journal en cours d'écriture.
  *
- * ORDRE et COMPLÉTUDE : une seule écriture est en vol par journal (`chaines`), et les lignes soumises
- * restent lisibles en mémoire (`enVol`) tant qu'elles ne sont pas sur le disque — `readTurnJournal`
- * recolle disque + en vol + tampon, donc une relecture ne rend jamais un tour tronqué.
+ * ORDRE et COMPLÉTUDE : une seule boucle d'écriture par journal (`chaines`), qui pose toujours la
+ * TÊTE de `enVol` ; les lignes y restent lisibles tant qu'elles ne sont pas sur le disque —
+ * `readTurnJournal` recolle disque + en vol + tampon, donc une relecture ne rend jamais un tour
+ * tronqué. Une écriture refusée garde ses lignes en tête : la suivante les pose d'abord, dans l'ordre.
  *
- * Le prix assumé, inchangé : une mort BRUTALE du process peut perdre les derniers deltas d'un tour
- * INACHEVÉ — jamais sa clôture, jamais un tour terminé.
+ * Le prix assumé : une mort BRUTALE du process (pas une fermeture, qui vide tout) perd ce qui n'est
+ * pas encore posé, quelques millisecondes en temps normal, la durée du mur quand le disque cale —
+ * clôture comprise : le tour repasse alors « inachevé » au démarrage suivant, qui le reprend.
  */
 const enVol = new Map<string, string[]>()
 const chaines = new Map<string, Promise<void>>()
@@ -152,43 +153,53 @@ function prendreTampon(path: string): string[] {
   return lines
 }
 
-function retirerEnVol(path: string, combien: number): void {
-  const reste = (enVol.get(path) ?? []).slice(combien)
-  if (reste.length === 0) enVol.delete(path)
-  else enVol.set(path, reste)
-}
-
 /**
  * Écrit le tampon SANS bloquer le fil principal. Les lignes passent en `enVol` (donc toujours
- * relisibles) et n'en sortent qu'une fois posées sur le disque.
+ * relisibles) et n'en sortent qu'une fois posées sur le disque. Aucun appel synchrone, dossier
+ * compris : un `existsSync` ou un `mkdirSync` attendrait le même disque que l'écriture.
  */
 function flushPathAsync(path: string): void {
   const lines = prendreTampon(path)
-  if (lines.length === 0) return
-  const payload = lines.join('')
-  enVol.set(path, [...(enVol.get(path) ?? []), ...lines])
-  const precedent = chaines.get(path) ?? Promise.resolve()
-  const suite: Promise<void> = precedent
-    .then(async () => {
-      ensureDir(dirname(path))
-      await appendFile(path, payload, 'utf8')
-    })
-    .then(
-      () => {
-        retirerEnVol(path, lines.length)
-      },
-      () => {
-        // Échec d'écriture : les lignes RESTENT en `enVol` pour que la relecture du tour courant les
-        // voie encore, et l'arrêt de l'app les reprendra en synchrone. Se taire, jamais perdre.
-      }
-    )
-    .finally(() => {
-      if (chaines.get(path) === suite) chaines.delete(path)
-    })
-  chaines.set(path, suite)
+  // Ajoutées à la file EN PLACE : la boucle en route reconnaît sa file pour n'en retirer que son lot.
+  const file = enVol.get(path)
+  if (file) file.push(...lines)
+  else if (lines.length > 0) enVol.set(path, [...lines])
+  // Une boucle déjà en route posera, à sa prochaine passe, les lignes qui viennent d'arriver. La
+  // boucle part au tour de micro-tâches suivant, jamais dans cet appel : elle est inscrite avant
+  // de pouvoir se retirer.
+  if (chaines.has(path) || !enVol.get(path)?.length) return
+  chaines.set(
+    path,
+    Promise.resolve().then(() => poserLaFile(path))
+  )
 }
 
-/** Écrit le tampon TOUT DE SUITE, en bloquant — réservé à la clôture d'un tour et à l'arrêt. */
+/** Pose la file d'un journal, lot après lot, jusqu'à ce qu'elle soit vide ou refusée. */
+async function poserLaFile(path: string): Promise<void> {
+  for (let file = enVol.get(path); file && file.length > 0; file = enVol.get(path)) {
+    const lot = file.length
+    try {
+      await mkdir(dirname(path), { recursive: true })
+      await appendFile(path, file.slice(0, lot).join(''), 'utf8')
+    } catch {
+      // Échec d'écriture : les lignes RESTENT en tête de `enVol`, relisibles ; la prochaine écriture
+      // de ce journal les pose d'abord, et l'arrêt de l'app en synchrone. Se taire, jamais perdre.
+      break
+    }
+    // L'arrêt a pu reprendre ces lignes pendant l'écriture : on ne retire que de la file posée.
+    if (enVol.get(path) === file) {
+      file.splice(0, lot)
+      if (file.length === 0) enVol.delete(path)
+    }
+  }
+  chaines.delete(path)
+}
+
+/**
+ * Écrit le journal TOUT DE SUITE, en bloquant — réservé à l'arrêt de l'app. Une ligne dont
+ * l'écriture était déjà en route peut alors être posée deux fois : un doublon, préféré à une clôture
+ * perdue (même choix que `flushConversationFileTraces`).
+ */
 function flushPathSync(path: string): void {
   const restant = enVol.get(path) ?? []
   const lines = [...restant, ...prendreTampon(path)]
@@ -198,10 +209,7 @@ function flushPathSync(path: string): void {
   appendFileSync(path, lines.join(''), 'utf8')
 }
 
-/**
- * Vide le tampon d'un journal sur disque, en bloquant (rien à faire s'il est vide).
- * Appelé sur les chemins qui EXIGENT le disque : clôture de tour, arrêt de l'app.
- */
+/** Vide le tampon d'un journal sur disque, en bloquant (rien à faire s'il est vide). */
 export function flushTurnJournal(root: string, conversationId: string, turnId: string): void {
   flushPathSync(turnJournalPath(root, conversationId, turnId))
 }
@@ -360,8 +368,8 @@ export function appendTurnEvent(
       }
       return
     }
-    // Clôture du tour : le disque AVANT de rendre la main, sinon le tour repasse « inachevé ».
-    flushPathSync(path)
+    // Clôture du tour : elle part TOUT DE SUITE, derrière l'écriture en route, sans tenir le fil.
+    flushPathAsync(path)
     retenir(cloturesPosees, path, new Set([signatureCloture(horodate)]))
     return
   }
@@ -421,7 +429,8 @@ const QUEUE_OCTETS = 8_192
  * Mesure du 2026-09-05 (`gels.jsonl`) : l'inventaire des tours inachevés a bloqué l'application
  * 2124 ms, dont 1730 ms dans 946 `readFileSync` — un journal ENTIER ouvert et analysé ligne à ligne
  * par tour, pour n'en retenir qu'une poignée. Or un événement terminal vide le tampon
- * IMMÉDIATEMENT (voir `TERMINAL_KINDS` dans `appendTurnEvent`) : il est donc en FIN de fichier.
+ * AUSSITÔT, derrière ce qui est en route (voir `TERMINAL_KINDS` dans `appendTurnEvent`) : il est donc
+ * en FIN de fichier une fois posé ; tant qu'il est en route, la relecture complète le trouve en mémoire.
  *
  * On relit ce seul bloc final. La première ligne du bloc est jetée quand elle peut être coupée par
  * la troncature de lecture — juger sur une ligne incomplète serait deviner. Et toute incertitude

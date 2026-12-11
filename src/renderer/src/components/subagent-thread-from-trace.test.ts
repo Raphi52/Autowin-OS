@@ -170,6 +170,17 @@ describe('fil des sous-agents reconstruit depuis la trace persistée', () => {
 
     expect(runs[0].steps[0]).toMatchObject({ provider: 'gemini', model: 'gemini-2.5-pro' })
   })
+
+  it('reconnaît le provider agy comme famille Gemini', () => {
+    const runs = scopedRunsFromTimeline(
+      timeline([
+        turn('turn-agy', [event({ kind: 'verdict', provider: 'agy', model: 'gemini-4-neon-high' })])
+      ]),
+      'conv-1',
+      new Map([['turn-agy', { provider: 'claude', model: 'claude-opus-5' }]])
+    )
+    expect(runs[0].steps[0]).toMatchObject({ provider: 'agy', model: 'gemini-4-neon-high' })
+  })
 })
 
 describe('fusion direct + persisté', () => {

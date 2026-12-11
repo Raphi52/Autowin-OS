@@ -71,6 +71,11 @@ export type PilotEventVariant =
   | { kind: 'think'; text: string; iteration?: number }
   /** Raisonnement LIVE du modèle pendant qu'il réfléchit — affiché, jamais persisté dans le message. */
   | { kind: 'reasoning'; text: string; iteration: number }
+  /**
+   * Texte de la réponse EN DIRECT, morceau par morceau, dans un fil en page React qui affiche sa
+   * page pendant qu'elle s'écrit. Jamais persisté : la réponse arrive aussi en `delta`.
+   */
+  | { kind: 'apercu'; text: string; iteration: number }
   | {
       kind: 'command'
       actionId: string
@@ -141,6 +146,18 @@ export type PilotEventVariant =
       kind: 'tests-du-terminal'
       iteration: number
       data: Array<{ commande: string; codeDeSortie: number; changementDeDossier?: string }>
+    }
+  /** Occupation de la fenêtre pendant le tour : entrée du dernier appel, ou partie fixe mesurée. */
+  | {
+      kind: 'occupation'
+      iteration: number
+      data: {
+        derniereEntree?: number
+        derniereEntreeCache?: number
+        model?: string
+        provider: string
+        contexte?: ContexteStatique
+      }
     }
   /** Les fichiers du projet qu'un appel vient d'écrire ; vide = la photo du dossier n'a rien vu changer. */
   | { kind: 'fichiers-ecrits'; iteration: number; data: string[] }

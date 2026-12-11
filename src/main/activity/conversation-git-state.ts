@@ -122,7 +122,8 @@ export async function readConversationGitState(
       branch: baseGit.state?.branch ?? '',
       ahead: baseGit.state?.ahead ?? 0,
       behind: baseGit.state?.behind ?? 0,
-      changes
+      changes,
+      ...(baseGit.state?.remoteUrl ? { remoteUrl: baseGit.state.remoteUrl } : {})
     }
   }
 }

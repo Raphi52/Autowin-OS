@@ -70,5 +70,6 @@ colle a la FORME de l'idee : mindmap (idees autour d'un centre), timeline (dates
 gitGraph (branches), journey (parcours vecu), kanban, treeView-beta (arborescence de fichiers),
 ishikawa-beta (causes d'un defaut), venn-beta, radar-beta, treemap-beta, block-beta,
 architecture-beta (libelles accentues entre guillemets). C'est bien plus court et plus lisible qu'un
-SVG dessine a la main. Une syntaxe invalide retombe simplement sur le texte source : verifie ta
-syntaxe, elle n'est pas rattrapee.
+SVG dessine a la main. Une syntaxe invalide retombe simplement sur le texte source, elle n'est pas
+rattrapee : ecris le schema dans `.autowin-tmp/<id du fil>/`, puis `node scripts/mermaid-syntaxe.mjs
+<fichier>` (depot Autowin) le passe au meme analyseur que le fil — code 0 exige avant de le montrer.

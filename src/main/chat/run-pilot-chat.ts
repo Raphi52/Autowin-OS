@@ -322,7 +322,7 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
     await os.waitUntilReady()
     const bindingDuChat =
       bindingOverride ?? recovery?.runtimeBinding ?? os.roles.getBinding('orchestrator')
-    // TRI AVANT LE TOUR : une question pure part sur les petites tâches (Haiku), le reste sur le modèle
+    // TRI AVANT LE TOUR : une question pure part sur les petites tâches, le reste sur le modèle
     // du chat. Un modèle choisi pour ce fil, une reprise ou une suite de tour gardent le leur.
     // fix-ok: cause mesurée — chaque tour partait sur `orchestrator` (Opus) sans tri : 374 tours en
     // lecture seule sur 7 jours, 362 $ au tarif Opus (turn-journals + cost.jsonl).

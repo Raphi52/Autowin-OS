@@ -55,12 +55,13 @@ import { sharedBrainRoot } from '../brain/brain-paths'
  *
  * `codex` passe par `codex exec` et traduit l'option en `-c mcp_servers.*` (`optionsMcpCodex`) ;
  * ajoute le 2026-10-31. Son appel HTTP direct, lui, ne la porte pas : il ne reste que
- * pour un jeton Autowin deja present. `gemini` et `kimi` spawnaient un CLI sans drapeau MCP. Ouvrir
- * un serveur pour eux reviendrait a annoncer
+ * pour un jeton Autowin deja present. `agy` passe par son relais ACP (`agy acp --stdio`) et
+ * transmet `mcpServers` dans `session/new` (`optionsMcpAgy`). `gemini` et `kimi` spawnaient un CLI
+ * sans drapeau MCP. Ouvrir un serveur pour eux reviendrait a annoncer
  * « outils natifs servis » sur un appel qui ne les recevra jamais — exactement le mensonge de trace
  * que ce chantier a corrige pour `describePrompt`.
  */
-export const PROVIDERS_OUTILS_NATIFS: readonly string[] = ['claude', 'codex']
+export const PROVIDERS_OUTILS_NATIFS: readonly string[] = ['claude', 'codex', 'agy']
 
 /** Vrai si ce provider transporte les outils d'un noeud skill sur son canal natif. */
 export function porteLesOutilsNatifs(provider: string): boolean {
@@ -70,8 +71,29 @@ export function porteLesOutilsNatifs(provider: string): boolean {
 /** Nom du serveur cote client. Les outils apparaissent donc en `mcp__autowin__<commande>`. */
 export const NOM_SERVEUR_MCP = 'autowin'
 
-/** Version de protocole rendue par defaut si le client n'en propose aucune. */
-const PROTOCOLE_DEFAUT = '2025-06-18'
+/**
+ * Les versions MCP que ce serveur sert, la plus recente d'abord : celles du transport « Streamable
+ * HTTP » a poignee de main `initialize` (2025-03-26 a 2025-11-25), ou `tools/list` et `tools/call`,
+ * nos deux seules methodes, n'ont pas change. Recopiee de `SUPPORTED_PROTOCOL_VERSIONS` du SDK
+ * TypeScript MCP (branche v1.x, `src/types.ts`), sans les versions du transport HTTP+SSE.
+ *
+ * Le protocole du 2026-07-28 n'y est PAS : il supprime `initialize` et exige a chaque requete des
+ * metadonnees et des en-tetes que ce serveur ne lit pas. Le servir est un chantier a part ; d'ici la,
+ * le client le sonde par `server/discover`, recoit -32601 et se replie sur `initialize` (mesure sur le
+ * CLI Claude 2.1.323, qui propose alors 2025-11-25).
+ */
+const VERSIONS_SERVIES = ['2025-11-25', '2025-06-18', '2025-03-26'] as const
+
+/**
+ * La regle de negociation de la specification : la version proposee si on la sert, sinon notre plus
+ * recente. Renvoyer une version qu'on ne sert pas ferait croire au client qu'on parle sa langue.
+ */
+function versionNegociee(proposee: unknown): string {
+  return VERSIONS_SERVIES.find((version) => version === proposee) ?? VERSIONS_SERVIES[0]
+}
+
+/** Code JSON-RPC « methode inconnue ». */
+const METHODE_INCONNUE = -32601
 
 export interface ServeurOutilsNoeudSkill {
   /** URL a mettre dans `--mcp-config`. */
@@ -191,10 +213,14 @@ export function lecturesDirectesDuBrain(
     const etat = preuve.ok ? 'ok' : 'echec'
     const taille = preuve.outputChars ?? preuve.stdout?.length
     const car = taille !== undefined ? ` · ${taille} car.` : ''
-    if (/^Read$/i.test(preuve.type)) {
+    if (/^(?:Read|read_file|view_file)$/i.test(preuve.type)) {
       const note = sousLaRacine(preuve.path)
       if (note) lignes.push(`lecture directe Read (${phase}) : ${etat} — ${note}${car}`)
-    } else if (/^(Grep|Glob)$/i.test(preuve.type)) {
+    } else if (
+      /^(?:Grep|Glob|grep_search|find_in_files|find_by_name|list_dir|list_files)$/i.test(
+        preuve.type
+      )
+    ) {
       // Sans dossier, un Glob peut porter le chemin complet dans son MOTIF (`//serveur/…/knowledge/**`).
       const dossier = preuve.searchPath
         ? sousLaRacine(preuve.searchPath)
@@ -334,6 +360,13 @@ export interface PerimetreOutils {
    * `traiterMessageMcp`).
    */
   readonly lecturesSimultanees?: boolean
+  /**
+   * Plafond indicatif en octets UTF-8 pour les outils publiés dans `tools/list`. Au-delà de ~55 Ko,
+   * `agy` 1.5 écarte silencieusement les plus gros outils (`plan_de_lots`, `task_create`,
+   * `task_update`) ; borner les descriptions tout en gardant intacte toute la structure JSON Schema
+   * (noms, types, `enum`, `properties`, `items`, `required`) garantit que les 60 outils passent.
+   */
+  readonly plafondSchemasOctets?: number
 }
 
 export const PERIMETRE_NOEUD_SKILL: PerimetreOutils = {
@@ -351,6 +384,95 @@ export const PERIMETRE_NOEUD_SKILL: PerimetreOutils = {
     `REFUSÉ — \`${nom}\` est indisponible depuis un nœud de workflow. L'appel n'a pas eu lieu.`
 }
 
+function tronquerDescriptionSchema(texte: string, max: number): string {
+  const propre = texte.replace(/\s+/g, ' ').trim()
+  if (propre.length <= max) return propre
+  if (max <= 1) return propre.slice(0, max)
+  const coupe = propre.slice(0, max - 1)
+  const dernierEspace = coupe.lastIndexOf(' ')
+  const base = dernierEspace >= Math.floor(max * 0.6) ? coupe.slice(0, dernierEspace) : coupe
+  return `${base.replace(/[.,;:—–-]+$/u, '').trimEnd()}…`
+}
+
+function compacterNoeudSchema(
+  schema: SchemaArgument,
+  bornes: { parentStructure?: number; feuille?: number; imbrique?: number },
+  niveau: number
+): SchemaArgument {
+  const structure = Boolean(schema.properties || schema.items?.properties)
+  const limite =
+    niveau > 0
+      ? bornes.imbrique
+      : structure
+        ? bornes.parentStructure
+        : bornes.feuille
+  const next: SchemaArgument = { ...schema }
+  if (typeof next.description === 'string' && limite !== undefined) {
+    next.description = tronquerDescriptionSchema(next.description, limite)
+  }
+  if (next.properties) {
+    next.properties = Object.fromEntries(
+      Object.entries(next.properties).map(([cle, val]) => [
+        cle,
+        compacterNoeudSchema(val, bornes, niveau + 1)
+      ])
+    )
+  }
+  if (next.items) {
+    next.items = compacterNoeudSchema(next.items, bornes, niveau + 1)
+  }
+  return next
+}
+
+function tailleJsonOutils(outils: readonly unknown[]): number {
+  return Buffer.byteLength(JSON.stringify(outils), 'utf8')
+}
+
+function compacterOutilsPublies<
+  T extends {
+    name: string
+    description: string
+    inputSchema: ReturnType<typeof schemaEntree>
+    annotations?: AnnotationsOutil
+    _meta: { 'anthropic/maxResultSizeChars': number }
+  }
+>(outils: T[], plafondOctets: number): T[] {
+  if (plafondOctets <= 0 || tailleJsonOutils(outils) <= plafondOctets) return outils
+  const passes: Array<{
+    descOutil?: number
+    parentStructure?: number
+    feuille?: number
+    imbrique?: number
+  }> = [
+    { parentStructure: 160 },
+    { descOutil: 220, parentStructure: 120, feuille: 130 },
+    { descOutil: 140, parentStructure: 90, feuille: 85, imbrique: 70 },
+    { descOutil: 90, parentStructure: 60, feuille: 55, imbrique: 40 },
+    { descOutil: 50, parentStructure: 40, feuille: 35, imbrique: 25 }
+  ]
+  let courant = outils
+  for (const passe of passes) {
+    courant = courant.map((outil) => ({
+      ...outil,
+      description:
+        passe.descOutil !== undefined
+          ? tronquerDescriptionSchema(outil.description, passe.descOutil)
+          : outil.description,
+      inputSchema: {
+        ...outil.inputSchema,
+        properties: Object.fromEntries(
+          Object.entries(outil.inputSchema.properties).map(([cle, prop]) => [
+            cle,
+            compacterNoeudSchema(prop, passe, 0)
+          ])
+        )
+      }
+    }))
+    if (tailleJsonOutils(courant) <= plafondOctets) return courant
+  }
+  return courant
+}
+
 export function outilsPublies(
   lanceur: LanceurCommandeSkill,
   perimetre: PerimetreOutils = PERIMETRE_NOEUD_SKILL
@@ -361,7 +483,7 @@ export function outilsPublies(
   annotations?: AnnotationsOutil
   _meta: { 'anthropic/maxResultSizeChars': number }
 }> {
-  return specsDuCatalogue(lanceur)
+  const publies = specsDuCatalogue(lanceur)
     .filter((s) => perimetre.outils.includes(s.name))
     .map((s) => ({
       name: s.name,
@@ -373,6 +495,9 @@ export function outilsPublies(
       ...(s.annotations ? { annotations: s.annotations } : {}),
       _meta: { 'anthropic/maxResultSizeChars': PLAFOND_RESULTAT_OUTIL_CAR }
     }))
+  return perimetre.plafondSchemasOctets
+    ? compacterOutilsPublies(publies, perimetre.plafondSchemasOctets)
+    : publies
 }
 
 function specsDuCatalogue(lanceur: LanceurCommandeSkill): readonly SpecPubliee[] {
@@ -460,7 +585,12 @@ function enTexte(valeur: unknown): string {
  * qui doit ouvrir un socket finit par ne plus etre joue.
  */
 export async function traiterMessageMcp(
-  message: { method?: string; id?: unknown; params?: { name?: string; arguments?: unknown } },
+  message: {
+    jsonrpc?: string
+    method?: string
+    id?: unknown
+    params?: { name?: string; arguments?: unknown; protocolVersion?: unknown; _meta?: unknown }
+  },
   lanceur: LanceurCommandeSkill,
   observer?: (appel: AppelMcpObserve) => void,
   perimetre: PerimetreOutils = PERIMETRE_NOEUD_SKILL
@@ -473,7 +603,7 @@ export async function traiterMessageMcp(
   switch (message.method) {
     case 'initialize':
       return repondre({
-        protocolVersion: PROTOCOLE_DEFAUT,
+        protocolVersion: versionNegociee(message.params?.protocolVersion),
         capabilities: { tools: {} },
         serverInfo: { name: NOM_SERVEUR_MCP, version: '1.0.0' }
       })
@@ -565,10 +695,25 @@ export async function traiterMessageMcp(
         })
       }
     }
+    case 'ping':
+      if (typeof id === 'undefined') return { statut: 202 }
+      return repondre({})
     default:
       // Notification (aucun `id`) : rien a rendre, et surtout pas une erreur.
       if (typeof id === 'undefined') return { statut: 202 }
-      return repondre({})
+      /*
+       * Une methode inconnue est une ERREUR, jamais un succes vide : un `{}` a `server/discover`
+       * annoncait un serveur moderne sans aucune version. En HTTP 200 et non 404 : au protocole du
+       * 2026-07-28, un 404 portant -32601 designe un serveur moderne, ce que ce serveur n'est pas.
+       */
+      return {
+        statut: 200,
+        corps: {
+          jsonrpc: '2.0',
+          id,
+          error: { code: METHODE_INCONNUE, message: `Method not found: ${message.method ?? ''}` }
+        }
+      }
   }
 }
 
@@ -629,6 +774,13 @@ export async function demarrerServeurOutilsNoeudSkill(
         // Un port en loopback est joignable par tout process de la machine : le jeton n'est pas
         // decoratif.
         res.writeHead(401).end('jeton invalide')
+        return
+      }
+      // fix-ok: cause mesurée — le CLI 2.1.323 ouvre un GET (flux d'événements) après `initialize` ;
+      // sans ce refus, son corps vide passait pour une notification (202) et un `{}` répondait à
+      // `server/discover`. La spécification veut 405 pour un flux qu'on n'offre pas.
+      if (req.method !== 'POST') {
+        res.writeHead(405, { allow: 'POST' }).end()
         return
       }
       let message: Record<string, unknown>

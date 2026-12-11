@@ -5,7 +5,10 @@ import { dirname, join } from 'node:path'
 import { copieALaDemandePossible } from '../copies/copie-a-la-demande-possible'
 import {
   NOM_GARDE_ECRITURE_AGY,
+  NOM_GARDE_NPM_AGY,
+  NOM_GARDES_TOUR_AGY,
   SCRIPT_GARDE_ECRITURE,
+  SCRIPT_GARDES_TOUR_AGY,
   controleDeCopiePret,
   dossierHooksGrok,
   fichierHooksAgy,
@@ -13,7 +16,9 @@ import {
   installerGardeEcritureAgy,
   installerGardeEcritureCodex,
   installerGardeEcritureGrok,
-  installerGardeNpmCodex
+  installerGardeNpmAgy,
+  installerGardeNpmCodex,
+  installerGardesTourAgy
 } from './hooks-des-cli'
 
 /*
@@ -75,6 +80,23 @@ describe('installerGardeEcritureAgy', () => {
       issue: 'chemin-avec-espace'
     })
     expect(() => readFileSync(fichier, 'utf8')).toThrow()
+  })
+
+  it('pose aussi la garde npm (run_command) et le pont des gardes de tour (PreToolUse + PreInvocation plat) sans écraser les autres entrées', () => {
+    const fichier = fichierHooksAgy(maison)
+    const pont = join(dirname(ecriture), SCRIPT_GARDES_TOUR_AGY)
+    expect(installerGardeEcritureAgy(fichier, ecriture, '1')).toEqual({ issue: 'cree' })
+    expect(installerGardeNpmAgy(fichier, scriptNpm, '2').issue).toBe('mis-a-jour')
+    expect(installerGardesTourAgy(fichier, pont, '3').issue).toBe('mis-a-jour')
+    const contenu = JSON.parse(readFileSync(fichier, 'utf8'))
+    expect(contenu[NOM_GARDE_ECRITURE_AGY]).toBeDefined()
+    expect(contenu[NOM_GARDE_NPM_AGY].PreToolUse[0].matcher).toBe('run_command')
+    expect(contenu[NOM_GARDES_TOUR_AGY].PreToolUse[0].matcher).toBe('*')
+    expect(contenu[NOM_GARDES_TOUR_AGY].PreInvocation).toEqual([
+      { type: 'command', command: `node ${pont}`, timeout: 10 }
+    ])
+    expect(installerGardeNpmAgy(fichier, scriptNpm, '4')).toEqual({ issue: 'inchange' })
+    expect(installerGardesTourAgy(fichier, pont, '5')).toEqual({ issue: 'inchange' })
   })
 })
 

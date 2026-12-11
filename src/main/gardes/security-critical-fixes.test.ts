@@ -85,6 +85,7 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     'os:topology:set',
     'os:profiles:apply',
     'os:profiles:save',
+    'os:profiles:delete',
     'os:conversations:remove',
     'os:conversations:rename',
     'os:openFolder',
@@ -878,7 +879,71 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   (liste), `os:brain-affectations:enregistrer` (cwd + Brain equipe ou perso, valides avant
     //   `brain-affectation.ts`), `os:brain-affectations:retirer` (cwd). Un refus rend une raison
     //   lisible sans rien ecrire (`brain-affectation-canaux.ts`). `unguarded` reste VIDE.
-    expect(handlers).toHaveLength(305)
+    // MISE A JOUR 2026-11-12 — 305 -> 306, MESURE par ce test (rouge a 306) : un seul ajout, aucun
+    //   retrait, dans `ipc/profiles.ts`, garde `assertTrustedRendererSender(event, 'Profiles')` des
+    //   sa PREMIERE ligne : `os:profiles:delete` — retire UN profil enregistre d'Agent Studio, id
+    //   valide par `guardString` ; le profil « Défaut », porte par le code, est refuse. Il ne
+    //   touche pas la topologie en place. `unguarded` reste VIDE.
+    // MISE A JOUR 2026-11-24 — 306 -> 305, MESURE par ce test (rouge a 305) : un seul retrait, aucun
+    //   ajout, dans `ipc/navigateur.ts` : `navigateur:repondre-accord`. L'accord par site du navigateur
+    //   integre est retire (l'utilisateur autorise l'agent partout) ; le moteur ne pose plus de
+    //   question et n'ecrit plus `navigateur-sites.json`. `unguarded` reste VIDE.
+    // MISE A JOUR 2026-12-02 — 305 -> 306, MESURE par ce test (rouge a 306) : un seul ajout, aucun
+    //   retrait, dans `ipc/conversations.ts`, garde `assertTrustedRendererSender(event,
+    //   'Conversations')` des sa PREMIERE ligne : `os:conversations:setUiGenerative` — l'interrupteur
+    //   « page React » de la saisie du chat. Id valide par `guardString`, seul `true` allume ; il
+    //   n'ecrit que ce champ du fil. `unguarded` reste VIDE.
+    // MISE A JOUR 2026-12-10 — 306 -> 312, MESURE par ce test (rouge a 309 avant tout changement,
+    //   312 apres). ATTRIBUTION MESUREE par `node scripts/canaux-ipc.mjs 078f577e8 HEAD` puis
+    //   `HEAD .` : TROIS deja la sans mise a jour du compte — `agy:hooks:list`
+    //   (`ipc/capabilities.ts`), `os:fils:exporter` et `os:fils:importer` (`ipc/export-de-fil.ts`).
+    //   TROIS de la vue Equipe (`ipc/fils-partages.ts`), gardes des leur PREMIERE ligne par
+    //   `assertTrustedRendererSender(event, 'Fils des collègues')` :
+    //   `os:fils-collegues` — LECTURE seule des `fils\index.json` des AUTRES postes sur le partage
+    //     du Board, valides champ par champ (`indexLisible`) ; aucun argument.
+    //   `os:fil-collegue` — LECTURE d'UN fil d'un collegue : compte et id revalides sur leur forme
+    //     (`compteLisible`, `identifiantLisible` : aucun separateur, aucun `..`), son propre poste
+    //     refuse, fichier borne a 2 Mo et revalide (`filLisible`).
+    //   `os:fils-partage:partager` — l'interrupteur « Partager mes fils » ; tout ce qui n'est pas un
+    //     booleen est ignore ; n'ecrit que ce champ de `board-dossier.json` (userData).
+    //   `unguarded` reste VIDE.
+    // MISE A JOUR 2026-12-10 — 312 -> 318, MESURE par ce test (rouge a 318) et NOMME par
+    //   `node scripts/canaux-ipc.mjs HEAD .` : six ajouts, aucun retrait, tous dans
+    //   `ipc/demandes-entre-postes.ts` (demandes entre postes de la vue Equipe), gardes
+    //   'Demandes entre postes' des leur PREMIERE ligne :
+    //   `os:demandes-postes:envoyer` — compte destinataire revalide (`compteLisible`), texte refuse
+    //     au-dela de 8 000 caracteres, cible relue par `demandeLisible` ; 20 envois par heure ;
+    //     n'ecrit QUE `<dossier du Board>\<mon compte>\envois\<compte>\<id>.json`, id tire au sort.
+    //   `os:demandes-postes:recues` — LECTURE de l'etat en memoire ; aucun argument.
+    //   `os:demandes-postes:accepter` — compte et id revalides sur leur forme ; seule une demande
+    //     deja relue et en attente part, la vue ne fournit aucun texte ; un id note au journal local
+    //     n'est jamais relance.
+    //   `os:demandes-postes:refuser` — memes controles ; n'ecrit que la reponse dans mon sous-dossier.
+    //   `os:demandes-postes:mes-envois` — LECTURE de mes envois et des reponses, bornees en taille.
+    //   `os:demandes-postes:autoriser` — compte revalide, seul un booleen compte ; n'ecrit que
+    //     `demandes-autorisees.json` (donnees de l'app), jamais lu sur le partage.
+    //   `unguarded` reste VIDE.
+    // MISE A JOUR 2026-12-11 — 318 -> 320, MESURE par ce test (rouge a 320) et NOMME par
+    //   `node scripts/canaux-ipc.mjs 051716ee8 HEAD` puis `HEAD .` : deux ajouts, aucun retrait.
+    //   `os:fils:envoyer-a-un-collegue` (`ipc/export-de-fil.ts`) — deja la sans mise a jour du
+    //     compte ; garde 'Envoi de fil à un collègue' des sa PREMIERE ligne. Le fichier vient d'un
+    //     selecteur ouvert par l'app (la vue ne fournit aucun chemin), borne a 20 Mo et relu comme
+    //     un paquet d'export ; compte revalide (`compteLisible`), le sien refuse ; n'ecrit QUE
+    //     `<dossier du Board>\<mon compte>\fils-envoyes\<compte>\<id>.autowin-fil`, id tire au sort.
+    //   `os:fil-collegue:importer` (`ipc/fils-partages.ts`) — « Importer chez moi » ; garde 'Fils
+    //     des collègues' des sa PREMIERE ligne. Compte et id revalides par le lecteur de
+    //     `os:fil-collegue` (memes controles, son propre poste refuse) ; la vue ne fournit ni texte
+    //     ni dossier ni modele IA ; cree UN fil dans MA liste (`importerTranscript`), rien d'autre.
+    //   `unguarded` reste VIDE.
+    // MISE A JOUR 2026-12-11 — 320 -> 321, MESURE par ce test (rouge a 321 avec 320 attendus) :
+    //   `os:fil-collegue:regler` (`ipc/fils-partages.ts`) — le modele ou le compte que je choisis
+    //     pour le fil d'un collegue ; garde 'Fils des collègues' des sa PREMIERE ligne. Compte,
+    //     id et changement revalides (`compteLisible`, `identifiantLisible`, `changementLisible` :
+    //     un seul champ, modele relu par `modeleLisible`) ; le sien refuse ; n'ecrit QUE
+    //     `<dossier du Board>\<mon compte>\reglages\<compte>\<id>.json`. Le poste qui le relit
+    //     n'applique qu'a un fil qu'il partage, un modele de SON catalogue, un compte a LUI.
+    //   `unguarded` reste VIDE.
+    expect(handlers).toHaveLength(321)
     expect(unguarded).toEqual([])
   })
 

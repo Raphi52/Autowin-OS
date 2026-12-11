@@ -6,20 +6,30 @@ import {
   type LienDeLot,
   liensDesPlans,
   memesLiens,
+  faitsSansFilDesPlans,
+  memesFaitsSansFil,
   chefDeLaSuperConv,
-  deposable,
   rangerSousLeurChef,
-  LigneConversation
+  LigneConversation,
+  TeteDeGroupe
 } from './chat-view-outils'
-import type { Conv } from './chat-view-types'
+import type { Conv, DirectiveReceipt, Msg } from './chat-view-types'
 import { estCheminDeDossier, canonicalProjectPath } from '../../../shared/project-path'
 import { lireDossiersRetires } from './dossiers-du-chat'
 import { fusionnerDossiersImportes } from './chat-dossiers-import'
 import { usePlanDuChef } from './lots-mesures'
+import {
+  texteDeLaCopie,
+  texteDeLEnvoi,
+  texteDeLExport,
+  texteDeLImport,
+  texteIndisponible
+} from './export-de-fil'
+import { choisirCollegue } from './chat-collegue-choisi'
 import { ongletDuFil } from './frise-des-lots'
-import { filsDuPanneau, useGuetBureauxDuFil } from './guet-bureaux-du-fil'
+import { cleDuLancement, filsDuPanneau, useGuetBureauxDuFil } from './guet-bureaux-du-fil'
 import { lotsSousOnglets, activiteDesLots } from './lots-dans-la-liste'
-import { signesDesSuperConvs } from './signe-super-conv'
+import { signesDesSuperConvs, type FaitsSansFilDuChef } from './signe-super-conv'
 import {
   groupeRecent,
   ordonnerGroupes,
@@ -48,6 +58,7 @@ import {
 import { ChatMessageRow, DirectiveReceiptRow } from './ChatMessageRow'
 import { noterDeclencheursListe, declencheursDeListe } from './rendu-long'
 import { estNonVue } from './conversation-seen'
+import type { OutilDuPanneau } from './panneau-outil'
 
 // Extrait de ChatView.tsx tel quel, sans changement de comportement.
 export type ListeDesConversationsCtx = {
@@ -93,6 +104,8 @@ export type ListeDesConversationsCtx = {
   messages: import('./chat-view-types').Msg[]
   mosaicIds: string[]
   onInspectTurn: ((target: import('../observatory-focus').InspectTurnTarget) => void) | undefined
+  /** Retire du compteur rouge, dans tous les fils, ce qui n'existe plus (voir `panneau-outil.ts`). */
+  oublierNouveaute: (outil: OutilDuPanneau, cle: string) => void
   ouvrirLogin: () => void
   pickSuggestion: (prompt: string, suite?: readonly string[] | undefined) => void
   planSelection: (
@@ -120,12 +133,227 @@ export type ListeDesConversationsCtx = {
   setDossierNouveauFil: React.Dispatch<React.SetStateAction<string | null>>
   setDossiersMemorises: React.Dispatch<React.SetStateAction<string[]>>
   setOpenImage: React.Dispatch<React.SetStateAction<{ src: string; name: string } | null>>
-  setPanneauOutil: React.Dispatch<React.SetStateAction<'navigateur' | 'bureaux' | null>>
+  /** Compte ces clés sur le chiffre rouge d'une icône de l'en-tête (voir `panneau-outil.ts`). */
+  signalerNouveaute: (place: string, outil: OutilDuPanneau, cles: readonly string[]) => void
   setSelectedConvIds: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>
   setSurvole: React.Dispatch<React.SetStateAction<string | null>>
   showRuns: boolean
   surviole: string | null
   toggleConvSelection: (id: string) => void
+}
+
+/**
+ * Cache incrémental des lignes du fil, indexé par l'objet `Msg` (collecté automatiquement dès que le
+ * message disparaît). Pendant le streaming, `patchLast` ne remplace que la dernière bulle : les
+ * N-1 messages clos gardent leur identité et réutilisent `askReponse`, `retryPrompt` et leur
+ * élément React `<Fragment>` en O(1), supprimant le re-balayage O(n²) à chaque delta.
+ */
+interface CallbacksLigneFil {
+  pickSuggestion: ListeDesConversationsCtx['pickSuggestion']
+  planSelection: ListeDesConversationsCtx['planSelection']
+  answerAsk: ListeDesConversationsCtx['answerAsk']
+  onInspectTurn: ListeDesConversationsCtx['onInspectTurn']
+  handleFork: ListeDesConversationsCtx['handleFork']
+  handleModifier: ListeDesConversationsCtx['handleModifier']
+  handleRevenir: ListeDesConversationsCtx['handleRevenir']
+  setOpenImage: ListeDesConversationsCtx['setOpenImage']
+  revealLiveAction: ListeDesConversationsCtx['revealLiveAction']
+  refineResumeDraft: ListeDesConversationsCtx['refineResumeDraft']
+  ouvrirLogin: ListeDesConversationsCtx['ouvrirLogin']
+  annulerEnvoi: ListeDesConversationsCtx['annulerEnvoi']
+}
+
+interface CacheAskMessage {
+  utilisateurs: readonly Msg[]
+  debut: number
+  reponse: string | undefined
+}
+
+interface CacheLigneMessage {
+  index: number
+  activeId: string | null
+  askReponse: string | undefined
+  retryPrompt: string | undefined
+  tourEnCours: boolean | undefined
+  finDuRaisonnement: number | undefined
+  autoLancerCandidats: boolean
+  receipts: DirectiveReceipt[] | undefined
+  callbacks: CallbacksLigneFil
+  element: React.JSX.Element
+}
+
+const CACHE_PROMPT_PRECEDENT = new WeakMap<Msg, string | undefined>()
+const CACHE_ASK_PAR_MESSAGE = new WeakMap<Msg, CacheAskMessage>()
+const CACHE_LIGNE_PAR_MESSAGE = new WeakMap<Msg, CacheLigneMessage>()
+// Dernière suite canonique de messages utilisateur par fil : tant qu'aucun message utilisateur n'a
+// été ajouté, retiré ou remplacé (cas de 100 % des deltas de streaming), la référence reste la même.
+const DERNIERS_UTILISATEURS_PAR_FIL = new Map<string, readonly Msg[]>()
+
+function utilisateursCanoniquesDuFil(cleFil: string, messages: readonly Msg[]): readonly Msg[] {
+  const courants: Msg[] = []
+  for (let i = 0; i < messages.length; i += 1) {
+    if (messages[i].role === 'user') courants.push(messages[i])
+  }
+  const precedents = DERNIERS_UTILISATEURS_PAR_FIL.get(cleFil)
+  if (
+    precedents &&
+    precedents.length === courants.length &&
+    precedents.every((message, rang) => message === courants[rang])
+  ) {
+    return precedents
+  }
+  if (DERNIERS_UTILISATEURS_PAR_FIL.size >= 64 && !DERNIERS_UTILISATEURS_PAR_FIL.has(cleFil)) {
+    const plusAncien = DERNIERS_UTILISATEURS_PAR_FIL.keys().next().value
+    if (plusAncien !== undefined) DERNIERS_UTILISATEURS_PAR_FIL.delete(plusAncien)
+  }
+  DERNIERS_UTILISATEURS_PAR_FIL.set(cleFil, courants)
+  return courants
+}
+
+function construireFilRendu(params: {
+  activeId: string | null
+  messages: Msg[]
+  debutFil: number
+  busy: boolean
+  doitAutoLancerCandidats: ListeDesConversationsCtx['doitAutoLancerCandidats']
+  activeDirectiveReceiptsByMessage: ListeDesConversationsCtx['activeDirectiveReceiptsByMessage']
+  callbacks: CallbacksLigneFil
+}): React.JSX.Element[] {
+  const {
+    activeId,
+    messages,
+    debutFil,
+    busy,
+    doitAutoLancerCandidats,
+    activeDirectiveReceiptsByMessage,
+    callbacks
+  } = params
+  const utilisateurs = utilisateursCanoniquesDuFil(activeId ?? '', messages)
+  let dernierUtilisateur: Msg | undefined
+  let rangUtilisateurSuivant = 0
+  for (let i = 0; i < debutFil && i < messages.length; i += 1) {
+    if (messages[i].role === 'user') {
+      dernierUtilisateur = messages[i]
+      rangUtilisateurSuivant += 1
+    }
+  }
+  const elements: React.JSX.Element[] = []
+  for (let index = debutFil; index < messages.length; index += 1) {
+    const message = messages[index]
+    const estUtilisateur = message.role === 'user'
+    const estAssistant = message.role === 'assistant'
+    if (estUtilisateur) {
+      dernierUtilisateur = message
+      rangUtilisateurSuivant += 1
+    }
+    let askReponse: string | undefined
+    if (estAssistant) {
+      const enCacheAsk = CACHE_ASK_PAR_MESSAGE.get(message)
+      if (
+        enCacheAsk &&
+        enCacheAsk.utilisateurs === utilisateurs &&
+        enCacheAsk.debut === rangUtilisateurSuivant
+      ) {
+        askReponse = enCacheAsk.reponse
+      } else {
+        askReponse = askReponseDuFil(messages, index)
+        CACHE_ASK_PAR_MESSAGE.set(message, {
+          utilisateurs,
+          debut: rangUtilisateurSuivant,
+          reponse: askReponse
+        })
+      }
+    }
+    let retryPrompt: string | undefined
+    if (estAssistant && dernierUtilisateur) {
+      if (CACHE_PROMPT_PRECEDENT.has(dernierUtilisateur)) {
+        retryPrompt = CACHE_PROMPT_PRECEDENT.get(dernierUtilisateur)
+      } else {
+        retryPrompt = lastUserPromptBefore(messages, index)
+        CACHE_PROMPT_PRECEDENT.set(dernierUtilisateur, retryPrompt)
+      }
+    }
+    const tourEnCours = estUtilisateur ? tourDuMessageEnCours(messages, index, busy) : undefined
+    const finDuRaisonnement = finDuRaisonnementRelaye(messages, index)
+    const autoLancerCandidats =
+      estAssistant &&
+      doitAutoLancerCandidats(
+        // La cle porte la conversation : `role:index` seul se RECOUVRE d'un fil a l'autre.
+        `${activeId ?? ''}#${messageKey(message, index)}`,
+        index === messages.length - 1,
+        message.done === true
+      )
+    const receipts = activeDirectiveReceiptsByMessage.get(index)
+    const enCacheLigne = CACHE_LIGNE_PAR_MESSAGE.get(message)
+    if (
+      enCacheLigne &&
+      enCacheLigne.index === index &&
+      enCacheLigne.activeId === activeId &&
+      enCacheLigne.askReponse === askReponse &&
+      enCacheLigne.retryPrompt === retryPrompt &&
+      enCacheLigne.tourEnCours === tourEnCours &&
+      enCacheLigne.finDuRaisonnement === finDuRaisonnement &&
+      enCacheLigne.autoLancerCandidats === autoLancerCandidats &&
+      enCacheLigne.receipts === receipts &&
+      enCacheLigne.callbacks === callbacks
+    ) {
+      elements.push(enCacheLigne.element)
+      continue
+    }
+    const element = (
+      <Fragment key={messageKey(message, index)}>
+        <ChatMessageRow
+          onPickSuggestion={callbacks.pickSuggestion}
+          onPlanSelection={callbacks.planSelection}
+          autoLancerCandidats={autoLancerCandidats}
+          onAnswerAsk={callbacks.answerAsk}
+          /* VERROU DURABLE : seule une VRAIE reponse (le texte que le bloc envoie) ferme la
+             question. Derive du fil, donc vrai apres un remontage comme apres un redemarrage.
+             Se fermer sur n'importe quel message posterieur avalait le clic. Le TEXTE
+             de la reponse dit aussi au bloc quelle ligne encadrer. */
+          askReponse={askReponse}
+          message={message}
+          tourEnCours={tourEnCours}
+          finDuRaisonnement={finDuRaisonnement}
+          conversationId={activeId}
+          onInspectTurn={callbacks.onInspectTurn}
+          onFork={callbacks.handleFork}
+          onModifier={callbacks.handleModifier}
+          onRevenir={callbacks.handleRevenir}
+          onOpenImage={callbacks.setOpenImage}
+          onOpenLiveAction={callbacks.revealLiveAction}
+          retryPrompt={retryPrompt}
+          onResend={callbacks.pickSuggestion}
+          onRefineResume={callbacks.refineResumeDraft}
+          onLogin={callbacks.ouvrirLogin}
+          directiveReceipts={estAssistant ? receipts : undefined}
+          onAnnulerEnvoi={callbacks.annulerEnvoi}
+        />
+        {estUtilisateur &&
+          (receipts ?? []).map((receipt) => (
+            <DirectiveReceiptRow
+              key={`directive-receipt-${receipt.id}`}
+              receipt={receipt}
+              onAnnuler={callbacks.annulerEnvoi}
+            />
+          ))}
+      </Fragment>
+    )
+    CACHE_LIGNE_PAR_MESSAGE.set(message, {
+      index,
+      activeId,
+      askReponse,
+      retryPrompt,
+      tourEnCours,
+      finDuRaisonnement,
+      autoLancerCandidats,
+      receipts,
+      callbacks,
+      element
+    })
+    elements.push(element)
+  }
+  return elements
 }
 
 /**
@@ -178,6 +406,7 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     messages,
     mosaicIds,
     onInspectTurn,
+    oublierNouveaute,
     ouvrirLogin,
     pickSuggestion,
     planSelection,
@@ -193,10 +422,10 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     setDossierNouveauFil,
     setDossiersMemorises,
     setOpenImage,
-    setPanneauOutil,
     setSelectedConvIds,
     setSurvole,
     showRuns,
+    signalerNouveaute,
     surviole,
     toggleConvSelection
   } = ctx
@@ -237,6 +466,98 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
       await refreshConvs()
     },
     [refreshConvs]
+  )
+
+  /**
+   * Exporter le fil, et son plan de lots entier s'il en a un, pour un collègue ; importer le sien
+   * puis l'ouvrir. Même contrat que `marquerInactive` : un pont absent (preload d'avant redémarrage)
+   * se dit, et tout ce que le geste rend s'affiche dans l'avis de l'app.
+   */
+  const dire = useCallback(
+    (texte: string | undefined): void => {
+      if (texte) setAppNotice((current) => newestNotice(current, { text: texte }))
+    },
+    [setAppNotice]
+  )
+  const exporterFil = useCallback(
+    async (conversationId: string): Promise<void> => {
+      const exporter = window.api.filsExporter
+      if (!exporter) return dire(texteIndisponible('export'))
+      try {
+        dire(texteDeLExport(await exporter(conversationId)))
+      } catch (erreur) {
+        dire(
+          texteDeLExport({
+            ok: false,
+            raison: erreur instanceof Error ? erreur.message : String(erreur)
+          })
+        )
+      }
+    },
+    [dire]
+  )
+  const importerFil = useCallback(async (): Promise<void> => {
+    const importer = window.api.filsImporter
+    if (!importer) return dire(texteIndisponible('import'))
+    let resultat: Awaited<ReturnType<typeof importer>>
+    try {
+      resultat = await importer()
+    } catch (erreur) {
+      return dire(
+        texteDeLImport({
+          ok: false,
+          raison: erreur instanceof Error ? erreur.message : String(erreur)
+        })
+      )
+    }
+    dire(texteDeLImport(resultat))
+    if (!resultat.ok) return
+    await refreshConvs()
+    const cible = ((await window.api.conversations()) as Conv[]).find(
+      (c) => c.id === resultat.depart
+    )
+    if (cible) await loadConv(cible)
+  }, [dire, refreshConvs, loadConv])
+  /** Collègue choisi : le fil exporté part dans SA liste, son Autowin l'importe sans rien lui demander. */
+  const envoyerFilAUnCollegue = useCallback(
+    async (compte: string, nom: string): Promise<void> => {
+      const envoyer = window.api.filsEnvoyerAUnCollegue
+      if (!envoyer) return dire(texteIndisponible('envoi'))
+      try {
+        dire(texteDeLEnvoi(await envoyer(compte), nom))
+      } catch (erreur) {
+        dire(
+          texteDeLEnvoi(
+            { ok: false, raison: erreur instanceof Error ? erreur.message : String(erreur) },
+            nom
+          )
+        )
+      }
+    },
+    [dire]
+  )
+  /**
+   * « Importer chez moi » (menu ⋮ du fil d'un collègue) : son fil copié dans MA liste. La liste
+   * revient à « Moi » et le fil copié s'ouvre, prêt à continuer.
+   */
+  const importerChezMoi = useCallback(
+    async (compte: string, conversationId: string, nom: string): Promise<void> => {
+      const copier = window.api.filDUnCollegueImporter
+      if (!copier) return dire(texteIndisponible('copie'))
+      let resultat: Awaited<ReturnType<typeof copier>>
+      try {
+        resultat = await copier(compte, conversationId)
+      } catch (erreur) {
+        resultat = { ok: false, raison: erreur instanceof Error ? erreur.message : String(erreur) }
+      }
+      dire(texteDeLaCopie(resultat, nom))
+      if (!resultat.ok) return
+      choisirCollegue(null)
+      await refreshConvs()
+      const cible = ((await window.api.conversations()) as Conv[]).find((c) => c.id === resultat.id)
+      if (cible) await loadConv(cible)
+    },
+    [dire, refreshConvs, loadConv]
   )
 
   /**
@@ -464,6 +785,10 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
    */
   const [liensDeLots, setLiensDeLots] = useState<ReadonlyMap<string, LienDeLot>>(() => new Map())
   const liensDeLotsRef = useRef<ReadonlyMap<string, LienDeLot>>(liensDeLots)
+  const [faitsSansFilDeLots, setFaitsSansFilDeLots] = useState<
+    ReadonlyMap<string, FaitsSansFilDuChef>
+  >(() => new Map())
+  const faitsSansFilRef = useRef<ReadonlyMap<string, FaitsSansFilDuChef>>(faitsSansFilDeLots)
   /** Relit tous les plans ; appelée par l'abonnement unique de la vue sur `plans-de-lots`. */
   const relirePlansRef = useRef<() => void>(() => {})
   useEffect(() => {
@@ -480,10 +805,17 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
             console.warn('[liste] plans de lots illisibles :', reponse.erreur)
             return
           }
-          const liens = liensDesPlans(reponse.plans ?? [])
-          if (memesLiens(liens, liensDeLotsRef.current)) return
-          liensDeLotsRef.current = liens
-          setLiensDeLots(liens)
+          const plans = reponse.plans ?? []
+          const liens = liensDesPlans(plans)
+          const faitsSansFil = faitsSansFilDesPlans(plans)
+          if (!memesLiens(liens, liensDeLotsRef.current)) {
+            liensDeLotsRef.current = liens
+            setLiensDeLots(liens)
+          }
+          if (!memesFaitsSansFil(faitsSansFil, faitsSansFilRef.current)) {
+            faitsSansFilRef.current = faitsSansFil
+            setFaitsSansFilDeLots(faitsSansFil)
+          }
         },
         // Le rangement n'est qu'un confort d'affichage : la liste reste à plat, l'erreur se voit.
         (erreur: unknown) => console.warn('[liste] plans de lots illisibles :', erreur)
@@ -509,10 +841,10 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
   const ongletDuFilOuvert =
     planDuFilOuvert && activeId ? ongletDuFil(planDuFilOuvert, activeId) : null
   /*
-   * LES BUREAUX CACHÉS DU CHANTIER (2026-10-31) : le panneau s'ouvre quand le fil lance un
-   * bureau, et il remplace le bloc qui s'affichait dans le fil. Toute la super conv compte : un lot
-   * ouvre son bureau dans son propre fil. Vide en mosaïque : plusieurs fils à l'écran, le panneau les
-   * montre tous et rien ne s'ouvre seul, faute de place à côté d'eux.
+   * LES BUREAUX CACHÉS DU CHANTIER (2026-10-31) : un bureau lancé par le fil ajoute 1 au compteur
+   * rouge de l'icône écran (2026-11-19 : il n'ouvre plus le panneau tout seul), et le retire en se
+   * fermant (2026-11-21). Toute la super conv compte : un lot ouvre son bureau dans son propre fil.
+   * Vide en mosaïque : plusieurs fils à l'écran, l'en-tête n'a pas d'icône où compter.
    */
   const filsDesBureaux = useMemo(
     () => filsDuPanneau(convViewMode === 'mosaic' ? null : activeId, chefDuFilOuvert, liensDeLots),
@@ -521,7 +853,12 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
   useGuetBureauxDuFil({
     actif: isActive,
     fils: filsDesBureaux,
-    onBureauLance: () => setPanneauOutil('bureaux')
+    // Les fils guettés sont ceux du fil affiché (vide sans fil) : c'est son icône qui compte,
+    // même quand le bureau vient d'un lot de sa super conv.
+    onBureauLance: (bureau) => {
+      if (activeId) signalerNouveaute(activeId, 'bureaux', [cleDuLancement(bureau)])
+    },
+    onBureauFerme: (cle) => oublierNouveaute('bureaux', cle)
   })
   /*
    * Les titres des onglets de la super conv. La signature garde la MÊME Map tant
@@ -549,8 +886,8 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
   // Le signe de chaque fil chef dans la liste : des chaînes, pour que la ligne mémorisée
   // ne se redessine que si SON signe change.
   const signesSuperConv = useMemo(
-    () => signesDesSuperConvs(convs, liensDeLots, busyConversations),
-    [convs, liensDeLots, busyConversations]
+    () => signesDesSuperConvs(convs, liensDeLots, busyConversations, faitsSansFilDeLots),
+    [convs, liensDeLots, busyConversations, faitsSansFilDeLots]
   )
   // Même garde que les titres : `convs` est refait à chaque rafraîchissement de la liste, et un Set
   // neuf redessinerait les onglets que leur `memo` protège du flux.
@@ -620,7 +957,10 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     langue
   ])
 
-  const openRunsCount = runs.filter((r) => r.summary.status === 'open').length
+  const openRunsCount = useMemo(
+    () => runs.filter((r) => r.summary.status === 'open').length,
+    [runs]
+  )
   /**
    * Fils de sous-agents RELUS depuis la trace persistée — la même source que le graphe. Sans eux, le
    * panneau affichait « Aucune orchestration » dès que la vue se remontait, alors que son propre
@@ -680,17 +1020,21 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     }
   }, [liveRuns])
 
-  const visibleLiveRuns = mergeLiveAndPersisted<OrchStep>(
-    visibleScopedRuns<OrchStep>(liveRuns, activeId ?? undefined, 'conv'),
-    persistedRuns.filter((run) => run.convId === activeId)
+  const visibleLiveRuns = useMemo(
+    () =>
+      mergeLiveAndPersisted<OrchStep>(
+        visibleScopedRuns<OrchStep>(liveRuns, activeId ?? undefined, 'conv'),
+        persistedRuns.filter((run) => run.convId === activeId)
+      ),
+    [liveRuns, activeId, persistedRuns]
   )
 
   /**
-   * FIL RENDU, MÉMOÏSÉ. Mesuré : chaque caractère tapé dans le composer re-rendait la
-   * liste ENTIÈRE, et `askReponseDuFil`/`lastUserPromptBefore` balaient le fil pour CHAQUE
-   * message → O(n²) balayages par touche (400 pour 5 caractères sur 80 messages, mesuré par
-   * `ChatView.frappe-cout.test.tsx`). D'où le gel à la frappe sur une conversation longue.
-   * `input` n'est VOLONTAIREMENT pas une dépendance : le composer ne touche pas au fil.
+   * FIL RENDU, MÉMOÏSÉ INCRÉMENTALEMENT. Mesuré : chaque caractère tapé dans le composer re-rendait
+   * la liste ENTIÈRE, et chaque delta de flux re-balayait les N messages clos via `askReponseDuFil`
+   * et `lastUserPromptBefore` (O(n²)) en recréant tous les éléments `<Fragment>`. Le cache par
+   * message réutilise en O(1) chaque ligne inchangée. `input` n'est VOLONTAIREMENT pas une
+   * dépendance : le composer ne touche pas au fil.
    */
   // Un long fil s'ouvre par sa fin puis se complète par tranches (fil-progressif.ts, cause des
   // gels `vue-chat`) ; les index restent ceux du fil ENTIER, clés et balayages compris.
@@ -701,84 +1045,55 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     () => messages.slice(0, debutFil).filter((message) => message.role === 'user').length,
     [messages, debutFil]
   )
-  const filRendu = useMemo(
-    () =>
-      messages.slice(debutFil).map((message, rang) => {
-        const index = debutFil + rang
-        return (
-          <Fragment key={messageKey(message, index)}>
-            <ChatMessageRow
-              onPickSuggestion={pickSuggestion}
-              onPlanSelection={planSelection}
-              autoLancerCandidats={
-                message.role === 'assistant' &&
-                doitAutoLancerCandidats(
-                  // La cle porte la conversation : `role:index` seul se RECOUVRE d'un fil a l'autre.
-                  `${activeId ?? ''}#${messageKey(message, index)}`,
-                  index === messages.length - 1,
-                  message.done === true
-                )
-              }
-              onAnswerAsk={answerAsk}
-              /* VERROU DURABLE : seule une VRAIE reponse (le texte que le bloc envoie) ferme la
-             question. Derive du fil, donc vrai apres un remontage comme apres un redemarrage.
-             Se fermer sur n'importe quel message posterieur avalait le clic. Le TEXTE
-             de la reponse dit aussi au bloc quelle ligne encadrer. */
-              askReponse={
-                message.role === 'assistant' ? askReponseDuFil(messages, index) : undefined
-              }
-              message={message}
-              tourEnCours={
-                message.role === 'user' ? tourDuMessageEnCours(messages, index, busy) : undefined
-              }
-              finDuRaisonnement={finDuRaisonnementRelaye(messages, index)}
-              conversationId={activeId}
-              onInspectTurn={onInspectTurn}
-              onFork={handleFork}
-              onModifier={handleModifier}
-              onRevenir={handleRevenir}
-              onOpenImage={setOpenImage}
-              onOpenLiveAction={revealLiveAction}
-              retryPrompt={
-                message.role === 'assistant' ? lastUserPromptBefore(messages, index) : undefined
-              }
-              onResend={pickSuggestion}
-              onRefineResume={refineResumeDraft}
-              onLogin={ouvrirLogin}
-              directiveReceipts={
-                message.role === 'assistant'
-                  ? activeDirectiveReceiptsByMessage.get(index)
-                  : undefined
-              }
-              onAnnulerEnvoi={annulerEnvoi}
-            />
-            {message.role === 'user' &&
-              (activeDirectiveReceiptsByMessage.get(index) ?? []).map((receipt) => (
-                <DirectiveReceiptRow
-                  key={`directive-receipt-${receipt.id}`}
-                  receipt={receipt}
-                  onAnnuler={annulerEnvoi}
-                />
-              ))}
-          </Fragment>
-        )
-      }),
-    [
-      debutFil,
-      messages,
-      busy,
-      doitAutoLancerCandidats,
-      activeId,
-      activeDirectiveReceiptsByMessage,
+  const callbacksLigne = useMemo<CallbacksLigneFil>(
+    () => ({
       pickSuggestion,
       planSelection,
       answerAsk,
       onInspectTurn,
       handleFork,
       handleModifier,
+      handleRevenir,
+      setOpenImage,
       revealLiveAction,
       refineResumeDraft,
-      ouvrirLogin
+      ouvrirLogin,
+      annulerEnvoi
+    }),
+    [
+      pickSuggestion,
+      planSelection,
+      answerAsk,
+      onInspectTurn,
+      handleFork,
+      handleModifier,
+      handleRevenir,
+      setOpenImage,
+      revealLiveAction,
+      refineResumeDraft,
+      ouvrirLogin,
+      annulerEnvoi
+    ]
+  )
+  const filRendu = useMemo(
+    () =>
+      construireFilRendu({
+        activeId,
+        messages,
+        debutFil,
+        busy,
+        doitAutoLancerCandidats,
+        activeDirectiveReceiptsByMessage,
+        callbacks: callbacksLigne
+      }),
+    [
+      activeId,
+      messages,
+      debutFil,
+      busy,
+      doitAutoLancerCandidats,
+      activeDirectiveReceiptsByMessage,
+      callbacksLigne
     ]
   )
 
@@ -851,46 +1166,20 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
         restant -= quota
         return (
           <Fragment key={groupe.key}>
-            {/*
-                  L'en-tête est AUSSI la zone de dépôt : viser un titre est plus facile que viser un
-                  interstice, et ça évite d'inventer une cible invisible. On ne dépose pas sur un
-                  groupe dérivé (« Auto-kaizen » vient du champ `autoKaizen`, « Divers » est l'absence
-                  de dossier) — y traîner une conversation ne voudrait rien dire.
-                */}
-            <div
-              className={`conv-group${replie ? ' is-collapsed' : ''}${
-                surviole === groupe.key ? ' is-drop' : ''
-              }`}
-              data-testid={`conv-group-${groupe.key}`}
-              data-depth={groupe.depth}
-              onDragOver={(e) => {
-                if (!deposable(groupe.kind)) return
-                e.preventDefault()
-                setSurvole(groupe.key)
+            <TeteDeGroupe
+              cle={groupe.key}
+              libelle={groupe.label}
+              kind={groupe.kind}
+              depth={groupe.depth}
+              nombre={groupe.items.length}
+              replie={replie}
+              onBasculer={() => basculerGroupe(groupe.key, replie)}
+              depot={{
+                survole: surviole === groupe.key,
+                setSurvole,
+                rangerDans: (id, cle) => void actionsListeRef.current.rangerDans(id, cle)
               }}
-              onDragLeave={() => setSurvole((c) => (c === groupe.key ? null : c))}
-              onDrop={(e) => {
-                e.preventDefault()
-                setSurvole(null)
-                const id = e.dataTransfer.getData('text/autowin-conversation')
-                if (id && deposable(groupe.kind))
-                  void actionsListeRef.current.rangerDans(id, groupe.key)
-              }}
-            >
-              <button
-                className="conv-group-head"
-                onClick={() => basculerGroupe(groupe.key, replie)}
-                aria-expanded={!replie}
-                title={deposable(groupe.kind) ? groupe.key : groupe.label}
-                style={{ paddingLeft: 8 + groupe.depth * 14 }}
-              >
-                <span className="conv-group-chevron" aria-hidden="true">
-                  {replie ? '▸' : '▾'}
-                </span>
-                <span className="conv-group-label">{groupe.label}</span>
-                <span className="conv-group-count tnum">{groupe.items.length}</span>
-              </button>
-            </div>
+            />
             {!replie &&
               (rangeesParGroupe[indexGroupe] ?? [])
                 .slice(0, quota)
@@ -980,6 +1269,10 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     filRendu,
     rendreLignesListe,
     lignesAffichables,
-    avisApp
+    avisApp,
+    exporterFil,
+    importerFil,
+    envoyerFilAUnCollegue,
+    importerChezMoi
   }
 }

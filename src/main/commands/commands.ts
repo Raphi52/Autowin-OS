@@ -31,12 +31,13 @@ import {
   type ContexteFils
 } from '../conversations/messages-entre-fils-app'
 import type { CoordinateurDesPlans } from '../orchestration/plans-de-lots-app'
-import { SEUIL_ARCHIVE_MS } from '../store/conversations-disk'
+import { planTourneEncore } from '../git/git-apres-fil'
 import {
   type TaskCreateDeps
 } from '../task-manager/task-create-command'
 import { preparerVideoAMontrer } from './show-video-command'
 import { preparerBlocAMontrer } from './montrer-bloc-command'
+import { preparerReponseComposee } from './composer-reponse-command'
 import type { PorteProd } from '../prod/prod-gate'
 import type { GuichetProd } from '../prod/prod-guichet'
 import type {
@@ -53,10 +54,10 @@ import type {
   EntreeRegistre,
   GesteElement,
   GesteTv,
-  ImageTv,
   ResultatFermeture,
   ResultatGeste
 } from '../bureau/hdesk-tv'
+import type { AttenteArbre, ImageAvecArbre } from '../bureau/hdesk-arbre'
 import type { DemandeCreationBureau, ResultatCreationBureau } from '../../shared/hdesk-gestion'
 import type {
   ActionAgentNavigateur
@@ -107,6 +108,13 @@ import * as editionIsolee from './edition-isolee'
 import * as outilsBureauNavigateur from './outils-bureau-navigateur'
 import * as instantanes from './instantanes'
 import * as apprentissage from './apprentissage'
+
+/**
+ * Un fil touché depuis moins que ce délai est un destinataire d'`ecrire_a_un_fil`. Volontairement
+ * distinct du seuil de rangement dans l'archive (`SEUIL_ARCHIVE_MS`, quelques jours) : ranger un fil
+ * pour la mémoire ne doit retirer personne des messages entre fils.
+ */
+export const SEUIL_FIL_ACTIF_MS = 14 * 24 * 60 * 60 * 1000
 
 export class AppCommandBus {
   /**
@@ -184,6 +192,19 @@ export class AppCommandBus {
   /** Nombre d'orchestrations en vol : la relance automatique du moteur attend qu'il tombe à zéro. */
   orchestrationsEnVol(): number {
     return this.activeOrchestrations.size
+  }
+
+  /**
+   * Un travail tourne-t-il sur ce fil : tour de chat ou publication en vol, run (orchestration),
+   * ou plan de lots dont il est le chef ? Lu par la passe d'archivage, qui ne range jamais un fil
+   * occupé (`persistConversations`, option `filOccupe`).
+   */
+  filOccupe(convId: string): boolean {
+    return (
+      (this.conversationsEnVol?.() ?? []).includes(convId) ||
+      this.activeOrchestrations.has(convId) ||
+      planTourneEncore(this.plansDeLots?.planDuFil?.(convId))
+    )
   }
 
   /**
@@ -306,6 +327,12 @@ export class AppCommandBus {
   redemarrerAuRepos?: (demande: { cause: string; avantRelance?: () => void }) => boolean
 
   /**
+   * Vrai quand un redémarrage (demandé ou moteur modifié) attend le repos : les plans de lots ne
+   * lancent plus de nouveau lot (`plans-de-lots-app.ts`). Absent -> jamais de pause.
+   */
+  redemarrageEnAttente?: () => boolean
+
+  /**
    * Fermeture d'un bureau caché (`bureau_cache_fermer`), câblée tardivement depuis index.ts sur
    * `fermerHdesk` : le bus ne connaît pas le chemin des scripts de l'app installée. Absent ->
    * l'outil annonce l'indisponibilité au lieu de prétendre avoir fermé.
@@ -319,8 +346,15 @@ export class AppCommandBus {
    * annonce l'indisponibilité.
    */
   lancerBureauCache?: (demande: DemandeCreationBureau) => Promise<ResultatCreationBureau>
-  /** L'image, et l'arbre d'accessibilité en texte quand il a pu être lu (hdesk-arbre.ts). */
-  observerBureauCache?: (id: string) => Promise<ImageTv & { arbre?: string }>
+  /**
+   * L'image, et l'arbre d'accessibilité en texte quand il a pu être lu (hdesk-arbre.ts) ; `racine` = ne
+   * lire qu'une zone de l'arbre ; `attente` = attendre un élément, un texte ou une fenêtre avant la capture.
+   */
+  observerBureauCache?: (
+    id: string,
+    racine?: string,
+    attente?: AttenteArbre
+  ) => Promise<ImageAvecArbre>
   agirBureauCache?: (geste: GesteTv | GesteElement) => Promise<ResultatGeste>
   ficheBureauCache?: (id: string) => EntreeRegistre | undefined
 
@@ -364,7 +398,8 @@ export class AppCommandBus {
    * Coordinateur des plans de lots, câblé tardivement depuis index.ts. Absent -> refus.
    * `lancerParOrdre` : l'ordre d'un chef vers un lot bloqué vaut relance du lot.
    */
-  plansDeLots?: Pick<CoordinateurDesPlans, 'outil' | 'lancerParOrdre'>
+  plansDeLots?: Pick<CoordinateurDesPlans, 'outil' | 'lancerParOrdre'> &
+    Partial<Pick<CoordinateurDesPlans, 'planDuFil' | 'lancerApresDemarrage' | 'jugeDemarre'>>
 
   /**
    * Le Task Manager (stockage, minuteur, rafraîchissement de l'écran), câblé TARDIVEMENT depuis
@@ -467,6 +502,15 @@ export class AppCommandBus {
   }
 
   /**
+   * Prépare l'index du rappel AVANT le tour. `rappelPourDemande` est synchrone : il ne doit pas construire lui-même
+   * l'index (plusieurs secondes sur le fil principal). La construction se fait par tranches ; le tour attend ici,
+   * l'interface reste libre. Une fois prêt, cet appel ne coûte rien.
+   */
+  prechaufferRappel(): Promise<void> {
+    return this.os.conversations.prechaufferIndex()
+  }
+
+  /**
    * Les echanges passes que la demande suppose connus, prets a etre injectes dans le tour.
    *
    * Passe par le bus plutot que d'exposer le store : l'appelant (`agent-pilot`) n'a pas a connaitre
@@ -543,8 +587,11 @@ export class AppCommandBus {
   }
 
   /** Corps : `commands/instantanes.ts` (lot 6). */
-  snapshotForPrompt(jalon?: (nom: string) => void): Promise<PromptSnapshot> {
-    return instantanes.snapshotForPrompt(this, jalon)
+  snapshotForPrompt(
+    jalon?: (nom: string) => void,
+    conversationId?: string
+  ): Promise<PromptSnapshot> {
+    return instantanes.snapshotForPrompt(this, jalon, conversationId)
   }
 
   /**
@@ -632,20 +679,26 @@ export class AppCommandBus {
   }
 
   /**
-   * Les fils vus par `ecrire_a_un_fil`. Actif = connu ET touché depuis moins que le
-   * seuil d'archivage (`SEUIL_ARCHIVE_MS`) ; lu dans la liste en mémoire, sans charger d'archive.
+   * Les fils vus par `ecrire_a_un_fil`. Actif = connu ET touché depuis moins de
+   * `SEUIL_FIL_ACTIF_MS` ; lu dans les résumés (fils rangés dans l'archive compris), sans charger d'archive.
    * Le dossier d'un fil suit la même règle que son tour (`dossierRangeSur`).
    */
   /** @internal */ contexteDesFils(maintenant = Date.now()): ContexteFils {
     const actifs = new Map<string, true>()
-    for (const c of this.os.conversations?.list?.() ?? []) {
-      if (typeof c.updatedAt === 'number' && maintenant - c.updatedAt < SEUIL_ARCHIVE_MS)
+    for (const c of this.os.conversations?.listResumes?.() ?? []) {
+      if (typeof c.updatedAt === 'number' && maintenant - c.updatedAt < SEUIL_FIL_ACTIF_MS)
         actifs.set(c.id, true)
+    }
+    // Le chef d'un lot, lu dans les plans : un lot peut travailler dans un autre dépôt que son chef.
+    const chefDuLot = (fil: string): string | undefined => {
+      const p = this.plansDeLots?.planDuFil?.(fil)
+      return p?.role === 'enfant' ? p.plan.chef : undefined
     }
     return {
       estActif: (fil) => actifs.has(fil),
       filsActifs: () => [...actifs.keys()],
-      dossierDe: (fil) => (actifs.has(fil) ? this.dossierRangeSur(fil) : undefined)
+      dossierDe: (fil) => (actifs.has(fil) ? this.dossierRangeSur(fil) : undefined),
+      lienDePlan: (x, y) => chefDuLot(y) === x || chefDuLot(x) === y
     }
   }
 
@@ -656,6 +709,11 @@ export class AppCommandBus {
   ecrireDepuisLeFil(de: string, a: string, texte: string): void {
     ecrireAUnFil({ destinataire: a, texte, nature: 'info' }, { fil: de }, this.contexteDesFils())
     this.broadcast({ type: 'refresh', scope: 'messages-fils' })
+  }
+
+  /** Le fil répond-il en page React (`Conversation.uiGenerative`, interrupteur de la saisie) ? */
+  pageReactDuFil(conversationId: string): boolean {
+    return this.os.conversations?.get?.(conversationId)?.uiGenerative === true
   }
 
   /**
@@ -747,6 +805,14 @@ export class AppCommandBus {
         this.trace?.(name, redactedArgs(name, args), true)
         noterIssue(true)
         return { ok: true, data: bloc.resume, blocs: [bloc.bloc] }
+      }
+      if (name === 'composer_reponse') {
+        // Même pose que `montrer_bloc` : la page part dans le fil, son résumé seul vers le modèle IA.
+        const page = preparerReponseComposee(args)
+        if (!page.ok) throw new Error(`composer_reponse refusé : ${page.raison}`)
+        this.trace?.(name, redactedArgs(name, args), true)
+        noterIssue(true)
+        return { ok: true, data: page.resume, blocs: [page.bloc] }
       }
       if (name === 'desktop_act') {
         // kaizen, tour 78a0d7d3-6a84-4d86-a3a7-fd1b5cc1393f : un clic sur la barre des taches
@@ -890,6 +956,7 @@ export class AppCommandBus {
       case 'bureau_cache_fermer':
       case 'reload_env':
       case 'coffre_ranger_presse_papier':
+      case 'coffre_generer_mot_de_passe':
         return executerApplication(this, name, a, conversationId, onProgress)
       case 'verify':
       case 'brain_query':
@@ -904,6 +971,7 @@ export class AppCommandBus {
       case 'task_delete':
       case 'task_list':
       case 'sql_query':
+      case 'declarer_hors_production':
       case 'ticket_get':
       case 'ticket_update':
       case 'ticket_search':

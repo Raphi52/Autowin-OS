@@ -517,4 +517,100 @@ describe('la session du premier tour, encore en cours', () => {
     expect(sessionDuTourEnCours('conv-absent', [], racine)).toBeUndefined()
     expect(sessionDuTourEnCours('conv-9', [], journaux(null).racine)).toBeUndefined()
   })
+
+  it('lit aussi une session agy en cours depuis le journal ACP du premier tour', () => {
+    const racine = mkdtempSync(join(tmpdir(), 'question-a-cote-agy-'))
+    racines.push(racine)
+    const token = '69430ac6-a9d0-4e3f-9e68-4fb8ebabacb2'
+    mkdirSync(join(racine, 'turn-journals', 'conv-agy'), { recursive: true })
+    mkdirSync(join(racine, 'run-stdout'), { recursive: true })
+    writeFileSync(
+      join(racine, 'turn-journals', 'conv-agy', 'tour.jsonl'),
+      `${JSON.stringify({ kind: 'provider-journal', provider: 'agy', token })}\n`
+    )
+    writeFileSync(
+      join(racine, 'run-stdout', `${token}.stdout.jsonl`),
+      `${JSON.stringify({
+        event: 'init',
+        conversation_id: 'agy-sess-1',
+        init: { model: 'gemini-3.1-pro-high', cwd: 'D:\\AutoWinOS' }
+      })}\n`
+    )
+    expect(sessionDuTourEnCours('conv-agy', [], racine)).toEqual({
+      sessionId: 'agy-sess-1',
+      fournisseur: 'agy',
+      modele: 'gemini-3.1-pro-high',
+      compte: '',
+      dossier: 'D:\\AutoWinOS'
+    })
+  })
+})
+
+describe('question à côté sur un fil Gemini (agy)', () => {
+  it('fork la session agy via ACP sans aucun outil autorisé et nettoie les marqueurs techniques', async () => {
+    const appelsAcp: Array<Record<string, unknown>> = []
+    const { service, arreter, ouvrirOutils } = monter(
+      {
+        binaireAgy: () => 'agy.exe',
+        executerAgyAcp: async (entree, deps) => {
+          appelsAcp.push(entree as unknown as Record<string, unknown>)
+          deps.ecrireLigne(
+            JSON.stringify({
+              event: 'result',
+              result: {
+                status: 'SUCCESS',
+                response: 'C’est dans agy-acp.ts.\nAUTOWIN_FIN_V1',
+                permission_denials: [{ tool: 'read_file' }]
+              }
+            })
+          )
+          return 0
+        }
+      },
+      {
+        'conv-agy': {
+          key: 'agy:gemini-3.1-pro-high::D:\\AutoWinOS:c0:w0',
+          sessionId: 'sess-agy-42'
+        }
+      }
+    )
+
+    const issue = await service.poser('conv-agy', 'Quel fichier gère ACP ?')
+    expect(issue).toEqual({ ok: true, reponse: 'C’est dans agy-acp.ts.', outilRefuse: true })
+    expect(ouvrirOutils).toHaveBeenCalledWith(expect.objectContaining({ provider: 'agy' }))
+    expect(appelsAcp).toHaveLength(1)
+    expect(appelsAcp[0]).toMatchObject({
+      bin: 'agy.exe',
+      cwd: 'D:\\AutoWinOS',
+      model: 'gemini-3.1-pro-high',
+      outille: false,
+      refuserTousOutils: true,
+      forkSessionId: 'sess-agy-42',
+      outilsMcpAutorises: []
+    })
+    expect(arreter).toHaveBeenCalledTimes(1)
+  })
+
+  it('classe une erreur "failed to read session" en session-introuvable', async () => {
+    const { service } = monter(
+      {
+        binaireAgy: () => 'agy.exe',
+        executerAgyAcp: async (_entree, deps) => {
+          deps.ecrireLigne(
+            JSON.stringify({
+              event: 'result',
+              result: { status: 'ERROR', error: 'failed to read session: not found' }
+            })
+          )
+          return 1
+        }
+      },
+      { 'conv-agy': { key: 'agy:gemini-3.1-pro-high::D:\\AutoWinOS:c0:w0', sessionId: 'sess-perdue' } }
+    )
+
+    expect(await service.poser('conv-agy', 'q')).toEqual({
+      ok: false,
+      motif: 'session-introuvable'
+    })
+  })
 })

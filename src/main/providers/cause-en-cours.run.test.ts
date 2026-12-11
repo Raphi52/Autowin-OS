@@ -49,7 +49,7 @@ function run(): Run {
     ecrire: (contenu) => writeFileSync(join(depot, FICHIER), contenu, 'utf8'),
     lancement: (session) => {
       const script = join(dossierNeuf('hook-cause-run-reglages-'), 'cause-en-cours.mjs')
-      writeFileSync(script, scriptHookCauseEnCours(depot, etat), 'utf8')
+      writeFileSync(script, scriptHookCauseEnCours(depot, etat, { apresEchec: true }), 'utf8')
       return (texte = {}) => {
         const entree = {
           hook_event_name: 'PostToolUse',
@@ -154,6 +154,12 @@ describe('signalDeCauseDuLancement — où vit l’état', () => {
       sandbox: 'workspace-write' as const,
       agentEnv: { AUTOWIN_HDESK_ID: 'run-080cb6b764d3-1' }
     }
+    const echecVerif = JSON.stringify({
+      hook_event_name: 'PostToolUseFailure',
+      tool_name: 'Bash',
+      tool_input: { command: 'npx vitest run src/x.test.ts' },
+      error: 'Exit code 1'
+    })
     const entree = JSON.stringify({
       hook_event_name: 'PostToolUse',
       tool_name: 'Edit',
@@ -163,6 +169,7 @@ describe('signalDeCauseDuLancement — où vit l’état', () => {
     for (let i = 0; i < 3; i++) {
       const reglages = dossierNeuf('hook-cause-run-reglages-')
       const script = (await signalDeCauseDuLancement(reglages, execution)) as string
+      if (i === 0) spawnSync(process.execPath, [script], { input: echecVerif, encoding: 'utf8' })
       sorties.push(
         spawnSync(process.execPath, [script], { input: entree, encoding: 'utf8' }).stdout
       )

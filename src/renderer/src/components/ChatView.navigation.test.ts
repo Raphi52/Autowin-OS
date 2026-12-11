@@ -53,10 +53,14 @@ describe('navigation pendant une reponse', () => {
   })
 
   it('synchronise le routage live avant de publier une nouvelle selection', () => {
+    // Les deux corps vivent dans des modules voisins (chat-view-fil.ts, chat-view-gestes-mosaique.ts),
+    // ChatView n'en garde que les relais : la fin du corps est l'accolade de la colonne 0.
     const load = source.match(
-      /async function loadConv\(c: Conv[^)]*\): Promise<void> \{[\s\S]*?\n\s{2}\}/
+      /async function loadConv\(ctx: FilCtx, c: Conv[^)]*\): Promise<void> \{[\s\S]*?\n\}/
     )?.[0]
-    const fresh = source.match(/function newConv\(\): void \{[\s\S]*?\n\s{2}\}/)?.[0]
+    const fresh = source.match(
+      /function newConv\(ctx: GestesMosaiqueCtx\): void \{[\s\S]*?\n\}/
+    )?.[0]
 
     expect(load).toBeDefined()
     expect(fresh).toBeDefined()
@@ -86,8 +90,9 @@ describe('navigation pendant une reponse', () => {
     expect(source.match(/data-testid="composer-send"/g)).toBeNull()
     expect(source).toContain('stopPilotTurn()')
     expect(source).toContain('resumePilotTurn()')
-    // L'invariant : la File du composer appelle bien queueCurrentMessage().
-    expect(source).toMatch(/onQueue=\{\(\) => queueCurrentMessage\(\)\}/)
+    // L'invariant : la File du composer appelle bien queueCurrentMessage() — celui du DERNIER rendu de
+    // ChatView, lu dans `dernieres` : la saisie ne se redessine plus à chaque morceau de réponse.
+    expect(source).toMatch(/onQueue=\{\(\) => dernieres\.current\.queueCurrentMessage\(\)\}/)
     // Le bouton principal ne fait qu une chose a la fois : Reprendre, File, ou Envoyer.
     expect(composerSource).toContain('props.onResume()')
     expect(composerSource).toContain('props.onQueue()')

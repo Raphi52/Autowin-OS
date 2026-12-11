@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { ensureAutowinAppData } from '../app/app-data'
+import { autowinAppDataRoot, ensureAutowinAppData } from '../app/app-data'
+import { attendreFichier, deposerFichier } from '../gel/ecriture-hors-fil'
 import type { AutoCloseReport } from './run-autoclose'
 
 /**
@@ -39,8 +40,10 @@ export function loadAutoClose(path = autoClosePath()): boolean {
  * redémarrage suivant : le rapport ne vivait qu'en mémoire. Le panneau Git relit ce fichier au
  * démarrage. Fichier : %APPDATA%\autowin-os\autoclose-last.json.
  */
+const LAST_REPORT_FILE = 'autoclose-last.json'
+
 function lastReportPath(): string {
-  return join(ensureAutowinAppData(), 'autoclose-last.json')
+  return join(ensureAutowinAppData(), LAST_REPORT_FILE)
 }
 
 /** Le dernier rapport persisté, ou `undefined` (absent, illisible ou de forme inattendue). */
@@ -63,15 +66,23 @@ export function loadLastAutoCloseReport(path = lastReportPath()): AutoCloseRepor
   }
 }
 
-/** Écrit le rapport ; `false` si le disque ne le porte pas (le rapport reste alors en mémoire). */
-export function saveLastAutoCloseReport(report: AutoCloseReport, path = lastReportPath()): boolean {
-  try {
-    mkdirSync(dirname(path), { recursive: true })
-    writeFileSync(path, JSON.stringify(report, null, 2), 'utf8')
-    return true
-  } catch {
-    return false
-  }
+/**
+ * Écrit le rapport HORS DU FIL PRINCIPAL, et rend, une fois l'écriture finie, `false` si le disque ne
+ * le porte pas (le rapport reste alors en mémoire).
+ *
+ * `gels.jsonl`, 22/11 05:09 : écrit par `writeFileSync`, il a figé la fenêtre 3,2 s en 10 écritures
+ * d'affilée, appelé par le setter `lastAutoClose` (src/main/app/os.ts). Une rafale ne pose plus que
+ * son dernier rapport, et l'arrêt de l'app pose en bloquant celui qui attend encore
+ * (`viderFichiersEnAttente`, dans `before-quit`). Le chemin par défaut se calcule sans toucher au
+ * disque : `ensureAutowinAppData` ferait un `mkdirSync` à chaque rapport, et l'écriture crée elle-même
+ * son dossier.
+ */
+export function saveLastAutoCloseReport(
+  report: AutoCloseReport,
+  path = join(autowinAppDataRoot(), LAST_REPORT_FILE)
+): Promise<boolean> {
+  deposerFichier(path, JSON.stringify(report, null, 2))
+  return attendreFichier(path)
 }
 
 /** Écrit l'état et dit explicitement si le disque porte réellement le réglage demandé. */

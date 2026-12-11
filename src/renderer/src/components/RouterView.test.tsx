@@ -512,7 +512,7 @@ describe('RouterView — modèle des petites tâches', () => {
     )
     expect(
       container.querySelector('[data-testid="router-petites-taches-defaut"]')?.textContent
-    ).toBe('Non réglé : Haiku par défaut, en effort low.')
+    ).toBe('Non réglé : Opus par défaut, en effort low.')
     // Identifiants propres : le sélecteur du chat est sur la même page.
     expect(props?.idBase).toBe('router-petites-taches-modele')
     expect(container.querySelector('.router-petites-taches-reset')).toBeNull()
@@ -536,7 +536,7 @@ describe('RouterView — modèle des petites tâches', () => {
     expect(propsSelecteur[propsSelecteur.length - 1].libelle).toBe('Réglé')
   })
 
-  it('« Revenir au défaut (Haiku) » efface le réglage', async () => {
+  it('« Revenir au défaut (Opus) » efface le réglage', async () => {
     const setPetitesTaches = vi.fn(async () => ({ reglage: null, effectif }))
     await monter({
       petitesTaches: async () => ({
@@ -547,7 +547,7 @@ describe('RouterView — modèle des petites tâches', () => {
     })
 
     const bouton = container.querySelector<HTMLButtonElement>('.router-petites-taches-reset')
-    expect(bouton?.textContent).toBe('Revenir au défaut (Haiku)')
+    expect(bouton?.textContent).toBe('Revenir au défaut (Opus)')
     await act(async () => bouton?.click())
     await flush()
 

@@ -97,6 +97,7 @@ export interface RunWorktreeCoordinatorDeps {
         | 'recoveryInventoryAsync'
         | 'describeAsync'
         | 'describeForLaunch'
+        | 'decrireCopieExistante'
         | 'hasActiveProcessesAsync'
         | 'validateRecoveryContextAsync'
         | 'readConflictDiffAsync'
@@ -2844,7 +2845,11 @@ export class RunWorktreeCoordinator {
       let orphanContext = observed.get(runId)?.context
       if (!record && !inventory) {
         try {
-          orphanContext = this.manager.describe(runId)
+          // Copie déjà sur disque : sa base est son point de départ, pas la pointe du jour
+          // (`decrireCopieExistante`). `describe` seul reste la voie des doublures qui ne l'ont pas.
+          orphanContext = this.manager.decrireCopieExistante
+            ? this.manager.decrireCopieExistante(runId)
+            : this.manager.describe(runId)
         } catch {
           orphanContext = undefined
         }

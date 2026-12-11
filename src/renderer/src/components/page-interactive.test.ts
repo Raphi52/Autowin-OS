@@ -4,7 +4,7 @@
  * (scripts/html-interactif-apercu) passent par ces memes fonctions.
  */
 import { describe, expect, it } from 'vitest'
-import { TYPE_MESSAGE_SCENE_3D } from '../../../shared/scene-3d'
+import { NOM_PAGE_REACT, NOM_PAGE_REACT_3D, TYPE_MESSAGE_SCENE_3D } from '../../../shared/scene-3d'
 import {
   HAUTEUR_MAX_PAGE,
   MAX_STOCKAGE_PAGE,
@@ -13,6 +13,7 @@ import {
   empreintePage,
   lienOuvrable,
   lireMessagePage,
+  pageReactPour,
   reponseALaPage,
   retenirStockageDeLaPage,
   stockageDeLaPage,
@@ -27,6 +28,22 @@ describe('VARIABLES_DU_THEME', () => {
     const jetons = ['--text', '--text-dim', '--line', '--bg-0', '--bg-1', '--bg-2', '--bg-3']
     const couleurs = ['--gold', '--rose', '--ok', '--warn', '--err']
     expect(VARIABLES_DU_THEME).toEqual(expect.arrayContaining([...jetons, ...couleurs]))
+  })
+})
+
+// Mode dynamique en 3D (2026-12-03) : le moteur three.js ne part que dans le cadre du code qui le
+// nomme ; une page sans 3D garde la page legere.
+describe('pageReactPour', () => {
+  it('envoie le code qui nomme le moteur ou la scene toute faite dans la page React 3D', () => {
+    expect(pageReactPour('function A() { const s = new THREE.Scene() }')).toBe(NOM_PAGE_REACT_3D)
+    expect(pageReactPour('new OrbitControls(camera, el)')).toBe(NOM_PAGE_REACT_3D)
+    expect(pageReactPour('<autowin.Scene3D construire={f} />')).toBe(NOM_PAGE_REACT_3D)
+  })
+
+  it('garde la page React legere pour un code sans 3D, mot voisin compris', () => {
+    expect(pageReactPour('')).toBe(NOM_PAGE_REACT)
+    expect(pageReactPour('<autowin.Tableau lignes={l} />')).toBe(NOM_PAGE_REACT)
+    expect(pageReactPour('const THREEFOLD = 3; const threeD = 1')).toBe(NOM_PAGE_REACT)
   })
 })
 

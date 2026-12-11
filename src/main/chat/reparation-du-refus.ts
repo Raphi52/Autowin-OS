@@ -14,10 +14,19 @@ import { ENTETE_REPRISE_AUTOMATIQUE } from './relance-taches-de-fond'
 const MARQUE = 'Envoi refusé, réparation lancée par Autowin'
 
 /**
- * La fin du texte d'un refus que la porte réessaie seule (fichier non commité dans le dossier partagé) :
- * un tour du modèle n'y changerait rien. La phrase vit ici, à côté de celui qui la relit.
+ * La fin du texte d'un refus pour un fichier visé modifié et non commité dans le dossier partagé : la passe
+ * horaire refait l'entrée seule, mais seulement une fois ce fichier commité. La phrase vit ici, à côté de
+ * celui qui la relit pour donner au tour de réparation le geste propre à ce cas.
+ *
+ * Ce refus ne lançait autrefois aucun tour (« un tour du modèle n'y changerait rien ») : faux quand le fichier
+ * est un reste du fil lui-même (écrit avant l'ouverture de sa copie, ou par un script du terminal), que
+ * personne ne commitera. Mesuré le 2026-11-19 (conv-2032) : trois refus de suite, l'utilisateur bloqué.
  */
 export const SUITE_QUAND_LA_PORTE_RETENTE_SEULE = 'Autowin retentera tout seul.'
+
+/** Le geste d'un refus pour un fichier modifié à part dans le dossier partagé. */
+const GESTE_DU_DOSSIER_PARTAGE =
+  'Ce refus vient d’un fichier modifié et non commité dans le dossier partagé (le dépôt lui-même, pas ta copie) : la porte ne l’écrase jamais. Regarde d’abord à qui il est (`proprietaire_fichier`). À ce fil (écrit avant l’ouverture de sa copie, ou par un script lancé du terminal) : pose dans le dossier partagé la version de ta copie, car un fichier déjà identique à ce qui entre passe la porte. À un autre fil ou à l’utilisateur : n’y touche pas, nomme-le dans ton compte rendu ; Autowin refait l’entrée seul dès qu’il est commité.'
 
 /** Ce message est-il le tour de réparation composé ici ? */
 export function estUneReparationDuRefus(message: string | undefined): boolean {
@@ -32,7 +41,11 @@ export function composerPromptDeReparation(detail: string | undefined): string {
     raison
       ? `Raison donnée par l’app : ${raison}`
       : 'Raison non précisée par l’app : retrouve-la (fusion à blanc avec main, contrôle des noms réservés, base du fil).',
-    'Règle la cause dans la copie de ce fil, sans rien demander à l’utilisateur : corrige les fichiers nommés (un conflit se tranche par contenu, en gardant les deux apports ; un nom réservé se retire), puis rejoue les tests de ce que tu touches.',
+    ...(raison?.endsWith(SUITE_QUAND_LA_PORTE_RETENTE_SEULE) ? [GESTE_DU_DOSSIER_PARTAGE] : []),
+    'Règle la cause là où ce fil travaille (sa copie, ou son dossier s’il n’en a pas), sans rien demander à l’utilisateur : corrige les fichiers nommés (un conflit se tranche par contenu, en gardant les deux apports ; un nom réservé se retire), puis rejoue les tests de ce que tu touches.',
+    // La porte publie depuis le point de départ du fil, qui ne suit que la TÊTE de la copie
+    // (`recalerLaBaseSurLaCopie`) : des fichiers fusionnés à la main sur l'ancienne tête rejouent le conflit.
+    'Un conflit avec main se règle en posant la copie sur main : sa tête sur le dernier commit de main (`git checkout --detach <commit>`), ton travail reposé dessus. Le fil repart alors de ce commit ; fusionner les fichiers sans déplacer la tête ferait refuser l’envoi une seconde fois.',
     'Ne commite pas et ne pousse pas : l’app refait l’entrée dans main à la fin de ce tour.',
     'Termine par un compte rendu pour l’utilisateur : la cause, ce que tu as corrigé, et ce qui bloque encore s’il reste un blocage.'
   ].join('\n')
@@ -44,7 +57,6 @@ export type DecisionDeReparation =
       lancer: false
       raison:
         | 'pas-un-refus-de-la-porte'
-        | 'retente-seule'
         | 'deja-tentee'
         | 'tour-de-fond'
         | 'lot-de-plan'
@@ -79,11 +91,17 @@ export function decisionDeReparation(tour: TourRefuse): DecisionDeReparation {
   const { status, reason, detail } = (
     typeof projet === 'object' && projet !== null ? projet : {}
   ) as { status?: unknown; reason?: unknown; detail?: unknown }
-  if (status !== 'skipped' || reason !== 'porte-refusee')
-    return { lancer: false, raison: 'pas-un-refus-de-la-porte' }
   const texte = typeof detail === 'string' ? detail : undefined
-  if (texte?.trimEnd().endsWith(SUITE_QUAND_LA_PORTE_RETENTE_SEULE))
-    return { lancer: false, raison: 'retente-seule' }
+  // Un tour hors copie (dossier partagé) dont le commit porte un nom réservé : le même geste que la porte
+  // d'une copie qui refuse pour cette raison, et la même réparation. « commit » seul désigne un commit
+  // déjà fait (rejeu) : aucun fichier du tour à corriger, rien à lancer.
+  const nomReserveDuTour =
+    status === 'skipped' &&
+    reason === 'separation-entreprise' &&
+    Boolean(texte?.trim()) &&
+    texte?.trim() !== 'commit'
+  if (!nomReserveDuTour && (status !== 'skipped' || reason !== 'porte-refusee'))
+    return { lancer: false, raison: 'pas-un-refus-de-la-porte' }
   if (estUneReparationDuRefus(tour.demande)) return { lancer: false, raison: 'deja-tentee' }
   if (tour.deFond) return { lancer: false, raison: 'tour-de-fond' }
   if (tour.lotDePlan) return { lancer: false, raison: 'lot-de-plan' }

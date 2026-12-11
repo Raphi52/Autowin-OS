@@ -1,16 +1,22 @@
 // @vitest-environment happy-dom
 /**
- * LE GUET QUI OUVRE LE PANNEAU DES BUREAUX CACHÉS (2026-10-31).
+ * LE GUET QUI ANNONCE LES BUREAUX CACHÉS LANCÉS PAR LE FIL (2026-10-31 ; chiffre rouge depuis le 2026-11-19).
  *
- * Entrées qui doivent faire échouer ce fichier : un panneau qui revient seul sur un bureau déjà vu, un
+ * Entrées qui doivent faire échouer ce fichier : un bureau déjà vu annoncé de nouveau, deux lancements
+ * d'une même lecture comptés pour un, un
  * bureau d'avant l'ouverture de l'app pris pour un lancement, une relance dans le même bureau ignorée,
  * une liste redemandée plus vite que 5 s (120,2 s figées), une liste en échec sans attente.
+ *
+ * FERMETURES (2026-11-21 : « quand le hdesk se ferme ça doit faire -1 a ce compteur ») : doivent
+ * aussi faire échouer ce fichier un bureau fermé jamais annoncé, annoncé deux fois, une fermeture
+ * survenue sur un autre fil perdue au retour, une liste en échec prise pour « tout est fermé ».
  */
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BureauTv } from '../../../main/bureau/hdesk-tv'
 import {
+  cleDuLancement,
   filsDuPanneau,
   useGuetBureauxDuFil,
   type GuetBureauxApi,
@@ -36,6 +42,7 @@ describe('useGuetBureauxDuFil', () => {
   let racine: Root | null = null
   let liste: BureauTv[] = []
   const rappel = vi.fn()
+  const fermeture = vi.fn()
   let api: GuetBureauxApi & { hdeskTvBureaux: ReturnType<typeof vi.fn> }
 
   beforeEach(() => {
@@ -43,6 +50,7 @@ describe('useGuetBureauxDuFil', () => {
     sessionStorage.clear()
     liste = []
     rappel.mockClear()
+    fermeture.mockClear()
     api = { hdeskTvBureaux: vi.fn(async () => liste) }
   })
 
@@ -60,6 +68,7 @@ describe('useGuetBureauxDuFil', () => {
           actif: true,
           fils: ['conv-1'],
           onBureauLance: rappel,
+          onBureauFerme: fermeture,
           api,
           depuis: DEPUIS,
           ...props
@@ -85,7 +94,7 @@ describe('useGuetBureauxDuFil', () => {
     expect(rappel).toHaveBeenCalledTimes(1)
   })
 
-  it('un panneau refermé ne revient pas après un remontage, mais revient pour un autre bureau', async () => {
+  it('un bureau déjà annoncé ne l’est plus après un remontage, un autre bureau l’est', async () => {
     liste = [lance('a')]
     await rendre()
     expect(rappel).toHaveBeenCalledTimes(1)
@@ -106,13 +115,53 @@ describe('useGuetBureauxDuFil', () => {
     liste = [lance('a', '09:30:00')]
     await attendre(5000)
     expect(rappel).toHaveBeenCalledTimes(2)
+    // Le lancement d'avant, lui, n'existe plus.
+    expect(fermeture).toHaveBeenCalledTimes(1)
+    expect(fermeture).toHaveBeenCalledWith(cleDuLancement(lance('a')), 'conv-1')
   })
 
-  it('plusieurs lancements d’un coup : le plus récent, celui que la liste donne en tête', async () => {
+  it('un bureau qui se ferme est annoncé, une seule fois, et pas ceux qui restent', async () => {
+    liste = [lance('b', '09:20:00'), lance('a')]
+    await rendre()
+    expect(fermeture).not.toHaveBeenCalled()
+    liste = [lance('b', '09:20:00')]
+    await attendre(5000)
+    expect(fermeture).toHaveBeenCalledTimes(1)
+    expect(fermeture).toHaveBeenCalledWith(cleDuLancement(lance('a')), 'conv-1')
+    await attendre(20000)
+    expect(fermeture).toHaveBeenCalledTimes(1)
+  })
+
+  it('fermé pendant qu’on regardait un autre fil : annoncé au retour', async () => {
+    liste = [lance('a')]
+    await rendre()
+    api.hdeskTvBureaux.mockImplementation(async () => [])
+    await rendre({ fils: ['conv-2'] })
+    expect(fermeture).not.toHaveBeenCalled()
+    await rendre({ fils: ['conv-1'] })
+    expect(fermeture).toHaveBeenCalledTimes(1)
+    expect(fermeture).toHaveBeenCalledWith(cleDuLancement(lance('a')), 'conv-1')
+  })
+
+  it('liste en échec : aucun bureau n’est pris pour fermé', async () => {
+    liste = [lance('a')]
+    await rendre()
+    api.hdeskTvBureaux.mockRejectedValue(new Error('capture morte'))
+    await attendre(5000)
+    // Une seule erreur : la lecture suivante attend 5 s, et retrouve le bureau.
+    api.hdeskTvBureaux.mockImplementation(async () => liste)
+    await attendre(5000)
+    expect(api.hdeskTvBureaux).toHaveBeenCalledTimes(3)
+    expect(fermeture).not.toHaveBeenCalled()
+  })
+
+  it('plusieurs lancements d’un coup : chacun compte, le plus récent en tête', async () => {
     liste = [lance('recent', '09:20:00'), lance('ancien')]
     await rendre()
-    expect(rappel).toHaveBeenCalledTimes(1)
-    expect(rappel.mock.lastCall?.[0].id).toBe('recent')
+    expect(rappel).toHaveBeenCalledTimes(2)
+    expect(rappel.mock.calls.map(([bureau]) => bureau.id)).toEqual(['recent', 'ancien'])
+    await attendre(5000)
+    expect(rappel).toHaveBeenCalledTimes(2)
   })
 
   it('un bureau d’avant l’ouverture de l’app n’est pas un lancement, ni un bureau sans date', async () => {

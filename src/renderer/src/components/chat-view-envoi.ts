@@ -73,6 +73,8 @@ import { filDeLaVueMontee } from './vue-chat-montee'
 export type ToursEtEnvoiCtx = {
   activeId: string | null
   activeRef: React.RefObject<string | null>
+  /** Le panneau d'outil ouvert sur le fil neuf passe au fil que l'envoi vient de créer. */
+  adopterPanneauDuFilNeuf: (conversationId: string) => void
   annulerEnvoiEnAttente: (
     conversationId: string,
     receipt: import('./chat-view-types').DirectiveReceipt
@@ -100,7 +102,6 @@ export type ToursEtEnvoiCtx = {
   composerDraftsRef: React.RefObject<Map<string, import('./chat-view-types').ComposerDraft>>
   composerRef: React.RefObject<import('./ChatComposer').ChatComposerHandle | null>
   composerSelectionGenerationRef: React.RefObject<number>
-  consommerDossierNouveauFil: () => void
   convs: import('./chat-view-types').Conv[]
   convsRef: React.RefObject<import('./chat-view-types').Conv[]>
   depotPresent: boolean
@@ -157,6 +158,8 @@ export type ToursEtEnvoiCtx = {
   ) => void
   poserCompteArme: (conversationId: string) => Promise<void>
   poserModeleArme: (conversationId: string) => Promise<void>
+  /** L'interrupteur « page React » armé sur le fil neuf (`chat-view-page-react.ts`). */
+  poserPageArmee: (conversationId: string) => Promise<void>
   positionARestaurerRef: React.RefObject<import('./position-lecture').PositionLecture | null>
   publierFil: (conversationId: string | null, fil: import('./chat-view-types').Msg[]) => void
   queueRef: React.RefObject<Map<string, import('./chat-view-types').QueuedDirective[]>>
@@ -213,6 +216,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
   const {
     activeId,
     activeRef,
+    adopterPanneauDuFilNeuf,
     annulerEnvoiEnAttente,
     annulerRelanceProgrammee,
     autoActif,
@@ -237,7 +241,6 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     composerDraftsRef,
     composerRef,
     composerSelectionGenerationRef,
-    consommerDossierNouveauFil,
     convs,
     convsRef,
     depotPresent,
@@ -269,6 +272,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     patchLast,
     poserCompteArme,
     poserModeleArme,
+    poserPageArmee,
     positionARestaurerRef,
     publierFil,
     queueRef,
@@ -1589,7 +1593,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
    * UNE SÉLECTION EN PLUSIEURS LOTS PART EN SUPER CONVERSATION (2026-10-30). Depuis le
    * 22/10, 4 sélections ont prévu 12 lots dans la file du fil (`pickRef`) : 4 sont partis, jamais un
    * lot 2. Cette file vit dans la vue : Stop, un redémarrage ou un remontage l'effacent sans trace.
-   * Le plan, lui, est sur disque (`plans-de-lots-app.ts`), fait 3 lots à la fois et se reprend.
+   * Le plan, lui, est sur disque (`plans-de-lots-app.ts`), lance ensemble tous les lots prêts et se reprend.
    * `repli` : la file du fil reste la voie d'un fil qui ne peut pas mener de plan (le fil d'un lot).
    */
   const planSelectionRef = useRef<
@@ -1722,10 +1726,22 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
    * page Routeur). Offert a la place de « Renvoyer » : renvoyer le prompt echouerait a l'identique.
    */
   const ouvrirLogin = useCallback(() => {
-    void window.api.providerLogin('claude').catch((raison: unknown) => {
-      console.error('providerLogin claude', raison)
+    const id = activeRef.current
+    const conv = id ? convsRef.current.find((c) => c.id === id) : undefined
+    const dernierAssistant = id
+      ? [...(liveMessagesRef.current.get(id) ?? [])]
+          .reverse()
+          .find((m) => m.role === 'assistant')
+      : undefined
+    const erreur = dernierAssistant?.role === 'assistant' ? (dernierAssistant.error ?? '') : ''
+    const provider =
+      conv?.modeleChoisi?.provider ||
+      (/\bagy\b/i.test(erreur) ? 'agy' : undefined) ||
+      'claude'
+    void window.api.providerLogin(provider).catch((raison: unknown) => {
+      console.error(`providerLogin ${provider}`, raison)
     })
-  }, [])
+  }, [activeRef, convsRef, liveMessagesRef])
 
   /* --- envoi --- */
 
@@ -1983,13 +1999,15 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         convId = c.id
         // Le dossier arme dans « Nouveau fil » devient le dossier de travail DES le premier tour :
         // `dossierDeTravailDuTour` lit le rangement de la conversation, il doit donc etre pose avant.
+        // Il reste arme ensuite : le fil neuf suivant repart du meme dossier.
         if (dossierNouveauFilRef.current) {
           await window.api.conversationsSetProject?.(c.id, dossierNouveauFilRef.current)
-          consommerDossierNouveauFil()
         }
         // Le modèle et le compte armés dans « Nouveau fil » se posent de même AVANT le premier tour.
         await poserModeleArme(c.id)
         await poserCompteArme(c.id)
+        // L'interrupteur « page React » aussi : le premier tour doit déjà répondre en page.
+        await poserPageArmee(c.id)
         const shouldAdoptCreatedConversation =
           activeRef.current === null &&
           composerDraftKeyRef.current === sendDraftKey &&
@@ -2002,6 +2020,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
           setActiveId(c.id)
           composerDraftKeyRef.current = c.id
           composerDraftsRef.current.set(c.id, { input: '', attachments: [], error: null })
+          adopterPanneauDuFilNeuf(c.id)
         }
         // L'intention prise AVANT la creation se pose sur le fil qui vient de naitre.
         if (autoNouveauFilRef.current) {

@@ -159,6 +159,8 @@ export async function appelDuModele(
     // Le fil qui écrit : le hook des agents réserve en son nom les fichiers édités, et refuse
     // ceux qu'un autre fil tient encore (shared/reservation-fichiers.ts).
     ...(conversationId ? { conversationId } : {}),
+    // Fil en page React : sa page s'affiche pendant qu'elle s'écrit (`apercu`).
+    ...(tour.pageEnDirect ? { texteEnDirect: true } : {}),
     observePrompt: (observed) => {
       observed.systemBlocks = blocsSystemeDeCetEnvoi
       observed.contextBlocks = contextBlocks
@@ -360,6 +362,18 @@ export async function appelDuModele(
           emit({ kind: 'tests-du-terminal', data: chunk.testsDuTerminal, iteration: i })
           if (!chunk.delta && !chunk.status) return
         }
+        // OCCUPATION EN COURS DE TOUR : le panneau « Contexte » suit chaque appel au lieu
+        // d'attendre la fin du tour. Fragment sans texte, comme les tests du terminal.
+        if (chunk.occupation) {
+          // Le modèle servi, sinon celui demandé : sans lui, aucune fenêtre n'est connue en aval.
+          const model = chunk.occupation.model ?? options.model
+          emit({
+            kind: 'occupation',
+            iteration: i,
+            data: { ...chunk.occupation, provider, ...(model ? { model } : {}) }
+          })
+          if (!chunk.delta) return
+        }
         // COUPURE DU FILTRE DE SÉCURITÉ : une donnée pour le journal du tour, que
         // lisent la rétrospective et le kaizen. L'avis lisible suit dans `delta`, s'il y en a un.
         if (chunk.coupureFiltre) {
@@ -411,6 +425,13 @@ export async function appelDuModele(
         if (chunk.reasoning) {
           emit({ kind: 'reasoning', text: chunk.reasoning, iteration: i })
           return
+        }
+        // Le texte en direct d'une page React : un aperçu, pas encore la réponse, qui arrive par
+        // `delta` ; il ne compte donc pas comme premier mot.
+        // Relayé pour un fil en page React seul : ailleurs, personne ne l'affiche.
+        if (chunk.apercu) {
+          if (tour.pageEnDirect) emit({ kind: 'apercu', text: chunk.apercu, iteration: i })
+          if (!chunk.delta) return
         }
         if (!sawFirstChunk) {
           sawFirstChunk = true

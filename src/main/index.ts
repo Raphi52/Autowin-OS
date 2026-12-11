@@ -67,6 +67,7 @@ import {
   configureClaudeCompteDuFil,
   configureClaudeNomDuCompte,
   configureClaudeActiveAccountId,
+  compteRetenuDuFil,
   withClaudeAccountEnv
 } from './providers/claude-accounts'
 import {
@@ -130,7 +131,12 @@ import {
   registreParDefaut
 } from './bureau/hdesk-gestion'
 import type { DemandeCreationBureau } from '../shared/hdesk-gestion'
-import { configureClaudeSessionRenewal, invalidateModelQuotaCache } from './modeles/model-quotas'
+import {
+  configureClaudeSessionRenewal,
+  configureTemoinQuotaAgyMesure,
+  configureTemoinQuotaMesure,
+  invalidateModelQuotaCache
+} from './modeles/model-quotas'
 import { renouvelerSessionClaude } from './providers/claude-session-renewal'
 import { appPreflightProbes, resolveBinOnPath, watchAppPreflight } from './preflight/preflight-probes'
 import { type ReasoningEffort, type Role, type RoleBinding } from './profil/roles'
@@ -484,6 +490,11 @@ const ownsInstanceLock = app.requestSingleInstanceLock(
   startupTaskOccurrence ? { autowinTaskOccurrence: startupTaskOccurrence } : {}
 )
 if (!ownsInstanceLock) {
+  // Sans cette ligne, le perdant finit sans un mot (code 0) : lancé par le bouton « Lancer » d'un
+  // fil dont le dossier est ce dépôt, il ne laissait ni fenêtre ni raison à l'utilisateur.
+  console.log(
+    'Autowin est déjà ouvert sur ces données : cette instance s’arrête et remet la fenêtre existante au premier plan.'
+  )
   app.quit()
   // `app.quit()` programme la fermeture mais laisse le module continuer synchroniquement. Sans cet
   // arrêt dur, le perdant construit encore l'OS et peut lire/reprendre les mêmes checkpoints.
@@ -709,9 +720,10 @@ const finishedRunOutcomeByTurnId = ((): ((turnId: string) => FinishedRunOutcome 
 const conversationsEcartees: string[] = []
 
 /**
- * Les fils ARCHIVÉS (inactifs depuis 14 jours) ne sont pas relus par le démarrage : ils arrivent
- * juste après, et la liste est alors rafraîchie. La bascule vers l'archive tourne 2 minutes après
- * le démarrage, puis une fois par jour — jamais sur le chemin critique. Voir `conversations-disk.ts`.
+ * Les fils ARCHIVÉS (inactifs depuis 3 jours, `SEUIL_ARCHIVE_MS`) ne sont pas relus par le démarrage :
+ * ils arrivent juste après, et la liste est alors rafraîchie. La bascule vers l'archive tourne 2 minutes
+ * après le démarrage, puis une fois par jour — jamais sur le chemin critique — et ne range jamais un
+ * fil occupé (tour, run, plan). Voir `conversations-disk.ts`.
  */
 const persistanceConversations = {
   resumableTurnIds,
@@ -721,6 +733,8 @@ const persistanceConversations = {
     if (ajoutees > 0) broadcast({ type: 'refresh', scope: 'conversations' })
   },
   archivage: { apresMs: 2 * 60_000, intervalleMs: 24 * 60 * 60_000 },
+  // Appelé par la passe, 2 minutes après le démarrage : `bus` est alors construit.
+  filOccupe: (conversationId: string) => bus.filOccupe(conversationId),
   // Réécriture de `conversations.json` (0,4 à 0,9 s mesurées) : après la fenêtre.
   compactionApres: interfaceVisible
 }
@@ -836,7 +850,9 @@ async function pickPath(
   sender: Electron.WebContents,
   kind: 'openDirectory' | 'openFile',
   // Filtre facultatif (« Parcourir… » des bureaux cachés : .exe seulement).
-  filters?: Electron.FileFilter[]
+  filters?: Electron.FileFilter[],
+  // Titre facultatif : ce que l'app demande (« Où est le dossier X sur ce poste ? »).
+  title?: string
 ): Promise<string | null> {
   if (headlessTestInstance) return null
   const parent = BrowserWindow.fromWebContents(sender)
@@ -850,7 +866,8 @@ async function pickPath(
   }
   const result = await dialog.showOpenDialog(visible, {
     properties: [kind],
-    ...(filters ? { filters } : {})
+    ...(filters ? { filters } : {}),
+    ...(title ? { title } : {})
   })
   return result.canceled ? null : (result.filePaths[0] ?? null)
 }
@@ -1209,7 +1226,7 @@ let preflightWatchHandle: { stop: () => void } | null = null
 // toute la session et relance le service s'il meurt (2026-09-04).
 let brainSupervisionHandle: { stop: () => void } | null = null
 /** Relance automatique du moteur en développement (`relance-auto-moteur.ts`), coupée à la fermeture. */
-let relanceMoteurHandle: Pick<RelanceMoteurArmee, 'arreter' | 'mettreEnFile'> | null = null
+let relanceMoteurHandle: Pick<RelanceMoteurArmee, 'arreter' | 'mettreEnFile' | 'etat'> | null = null
 
 const providerStateStore = new ProviderStateStore(
   join(app.getPath('userData'), 'provider-state.json')
@@ -1244,9 +1261,17 @@ configureClaudeAccountEnv(() => claudeAccounts.env())
 configureClaudeActiveAccountId(() => claudeAccounts.active().id)
 // Le compte CHOISI pour un fil voyage avec ses appels : il ne passe plus par le compte
 // actif, global, que n'importe quel autre fil pouvait changer sous lui. Compte retire entre-temps :
-// rien, le tour suit alors le compte de l'application au lieu de casser.
+// rien, le tour suit alors le compte de l'application au lieu de casser. Un lot de plan sans choix
+// suit celui de son chef (`compteRetenuDuFil`), exécutions du lot comprises.
 configureClaudeCompteDuFil((conversationId) => {
-  const choisi = os.conversations.get(conversationId)?.claudeAccountId
+  const choisi = compteRetenuDuFil(
+    conversationId,
+    (fil) => os.conversations.get(fil)?.claudeAccountId,
+    (fil) => {
+      const vu = bus.plansDeLots?.planDuFil?.(fil)
+      return vu?.role === 'enfant' ? vu.plan.chef : undefined
+    }
+  )
   return choisi ? claudeAccounts.compteDuFil(choisi) : undefined
 })
 // Le nom de la puce d'un compte : un refus de quota le cite au lieu de « compte-3 » ou « default ».
@@ -1263,6 +1288,20 @@ configureCopieDuFilDuChat((conversationId) => copieNotee(os.conversations.get(co
 // La sonde de quota fait renouveler par le CLI la session expiree du compte qu'elle lit : sans ce
 // cablage, la barre restait sur les chiffres d'avant la bascule jusqu'au prochain message.
 configureClaudeSessionRenewal((configDir) => renouvelerSessionClaude(configDir))
+// La jauge d'un compte qui mesure du quota disponible fait tomber le mur de quota de CE compte : un
+// quota remis à zéro avant l'heure annoncée par le refus redevient utilisable sans redémarrage. Le
+// compte se retrouve par son dossier, pas par le compte actif, qui a pu changer pendant la sonde.
+configureTemoinQuotaMesure((configDir, fenetres, mesureLe) => {
+  const compte = claudeAccounts.current().accounts.find((account) => account.dir === configDir)
+  if (compte && os.registry.leverMurSiQuotaMesure('claude', compte.id, fenetres, mesureLe)) {
+    console.info(`[quotas] quota du compte ${compte.id} revenu d'après sa jauge : mur levé`)
+  }
+})
+configureTemoinQuotaAgyMesure((fenetres, mesureLe) => {
+  if (os.registry.leverMurSiQuotaMesure('agy', undefined, fenetres, mesureLe)) {
+    console.info("[quotas] quota Gemini (agy) revenu d'après sa jauge : mur levé")
+  }
+})
 // Tout changement du compte actif (interface, depart d'un tour) rend le quota memorise
 // faux et la liste des comptes de l'interface perimee : on jette l'un et on previent l'autre.
 claudeAccounts.onActiveChange(() => {
@@ -1548,7 +1587,7 @@ async function menagesApresAffichage(): Promise<void> {
   try {
     const tracesPurgees = await collectCausalTraces(join(app.getPath('userData'), 'causal-trace'), {
       protectedConversationIds: os.conversations
-        .list()
+        .listResumes()
         .filter((conversation) => conversation.updatedAt >= T0_DEMARRAGE)
         .map((conversation) => conversation.id)
     })
@@ -1667,6 +1706,9 @@ bus.conversationsEnVol = conversationsOccupees
 // `remove_conversation(s)` arrête le tour et le run du fil supprimé, comme le Stop.
 bus.toursDeChat = activeChatTurns
 bus.redemarrerAuRepos = (demande) => relanceMoteurHandle?.mettreEnFile(demande) ?? false
+// `relanceEnAttente` et non la seule demande : un moteur qui ne compile plus annule l'attente, et
+// un plan en pause pour un redémarrage qui ne viendra pas resterait figé.
+bus.redemarrageEnAttente = () => relanceMoteurHandle?.etat().relanceEnAttente ?? false
 // Outil `bureau_cache_fermer` (lot 1) : meme racine de scripts que la TV et les gestes,
 // `app.asar.unpacked` une fois installee.
 bus.fermerBureauCache = (demande) =>
@@ -1680,7 +1722,8 @@ bus.lancerBureauCache = (demande) =>
 // mesurée sur la Table des caractères) ; `element` appuie par nom.
 const outilsHdeskDuChat = outilsBureauCacheDuChat({
   capteur: () => (capteurHdesk ??= new CapteurHdesk(racineScriptsHorsArchive(app.getAppPath()))),
-  lireArbre: (id) => lireArbreHdesk(racineScriptsHorsArchive(app.getAppPath()), id),
+  lireArbre: (id, options) =>
+    lireArbreHdesk(racineScriptsHorsArchive(app.getAppPath()), id, options),
   agir: (geste) => agirHdesk(racineScriptsHorsArchive(app.getAppPath()), geste)
 })
 bus.observerBureauCache = outilsHdeskDuChat.observer
@@ -2615,10 +2658,13 @@ app.whenReady().then(async () => {
     }
     // Le travail continue dans ce fil : son lot n'est pas interrompu. Fait AVANT d'attendre,
     // parce que la file de démarrage peut retarder la relance jusqu'à la fin d'un autre run : pendant
-    // ce temps, « Reprendre » y aurait lancé un second agent. `bloquer` n'est pas adopté : plus rien
-    // ne tourne, et son lot attend le clic.
-    if ((reprise === 'rattacher' || reprise === 'relancer') && resumableRun.conversationId)
+    // ce temps, « Reprendre » y aurait lancé un second agent. Une relance, elle, attend dans la file
+    // sans que rien ne tourne (des heures, derrière d'autres runs) : son lot est marqué, et reste
+    // relançable. `bloquer` n'est pas adopté : plus rien ne tourne, et son lot attend le clic.
+    if (reprise === 'rattacher' && resumableRun.conversationId)
       suiviDuPlan.agentRepris(resumableRun.conversationId, resumableRun.turnId)
+    if (reprise === 'relancer' && resumableRun.conversationId)
+      suiviDuPlan.repriseEnFile(resumableRun.conversationId, resumableRun.turnId)
     if ((reprise === 'rattacher' || reprise === 'bloquer') && resumableRun) {
       const conversationId = resumableRun.conversationId ?? '__autonomous__'
       const recordedTurnRuntime = resumableRun.turnId
@@ -2806,6 +2852,10 @@ app.whenReady().then(async () => {
       void startupResumeQueue.enqueue(() => relaunchResumableRun(resumableRun))
     }
   }
+  // Après les reprises, dans la même file : un plan mis en pause avant ce redémarrage repart.
+  void startupResumeQueue.enqueue(async () => {
+    await bus.plansDeLots?.lancerApresDemarrage?.()
+  })
 
   const preflightStartedAt = Date.now()
   let brainLaunch: BrainLaunchOutcome | undefined
@@ -2958,9 +3008,12 @@ app.on('before-quit', (event) => {
   // Les petits magasins JSON s'ecrivent hors du fil principal : ce qui reste en
   // attente doit etre pose avant l'arret. `flushScheduledTasks` le fait deja, mais il peut disparaitre.
   viderFichiersEnAttente()
-  // Le journal de tour ecrit par LOTS : ce qui dort en tampon doit atteindre le disque avant
-  // l'arret, sinon la reprise d'un tour en vol perdrait ses derniers deltas.
+  // Le journal de tour ecrit par LOTS, hors du fil : ce qui dort en tampon ou est encore en route,
+  // clotures comprises, doit atteindre le disque avant l'arret, sinon la reprise se tromperait.
   flushAllTurnJournals()
+  // Le ledger d'activite s'ecrit hors du fil (appendFileSync figeait la fenetre 3,4 s) : ce qui
+  // attend encore doit atteindre le disque avant l'arret.
+  ledger.flushSync()
   // Les appels modele s'ecrivent hors du fil principal : ce qui est encore en vol doit atteindre
   // le disque avant l'arret, sinon l'Observatory perdrait les derniers appels de la session.
   flushAllPromptCalls()

@@ -251,3 +251,50 @@ describe('cibleNommeeTouchee — cible déplacée dans un sous-dossier', () => {
     })
   })
 })
+
+/**
+ * Le rangement inverse : la demande cite `Pont/EcransGeneres/PagesImage.cs:12`, et la réparation
+ * REMONTE le fichier d'un dossier (`Pont/PagesImage.cs`) parce que l'ancien dossier se compile
+ * sans WPF. Le travail était juste, le contrôle le refusait comme « cible non modifiée ».
+ */
+describe('cibleNommeeTouchee — cible remontée dans son dossier parent', () => {
+  const demande =
+    'Le banc SocleBeta casse : `Pont/EcransGeneres/PagesImage.cs:12` utilise WPF, répare-le.'
+  const copie = ['D:', 'Depot', 'copie']
+  const chemin = (...segments: string[]): string => [...copie, ...segments].join(SEP)
+  const absente = (): boolean => false
+  const presente = (): boolean => true
+
+  it('ancien chemin absent, même fichier remonté dans le dossier parent → touchee', () => {
+    const remonte = chemin('Pont', 'PagesImage.cs')
+    expect(cibleNommeeTouchee(demande, [mutation([remonte])], absente)).toBe('touchee')
+  })
+
+  it('chemin relatif remonté → touchee', () => {
+    expect(cibleNommeeTouchee(demande, [mutation(['Pont/PagesImage.cs'])], absente)).toBe('touchee')
+  })
+
+  it('jumeau : ancien chemin TOUJOURS présent → le fichier du parent ne compte pas, manquee', () => {
+    const remonte = chemin('Pont', 'PagesImage.cs')
+    expect(cibleNommeeTouchee(demande, [mutation([remonte])], presente)).toBe('manquee')
+  })
+
+  it('homonyme dans un dossier VOISIN, ni parent ni sous-dossier → manquee', () => {
+    const voisin = chemin('Pont', 'Autre', 'PagesImage.cs')
+    expect(cibleNommeeTouchee(demande, [mutation([voisin])], absente)).toBe('manquee')
+  })
+
+  it('homonyme deux dossiers plus haut, à la racine de la copie → manquee', () => {
+    const racine = chemin('PagesImage.cs')
+    expect(cibleNommeeTouchee(demande, [mutation([racine])], absente)).toBe('manquee')
+  })
+
+  it('l’existence est sondée à la racine de la copie qui porte la modification', () => {
+    const sondes: string[] = []
+    cibleNommeeTouchee(demande, [mutation([chemin('Pont', 'PagesImage.cs')])], (sonde) => {
+      sondes.push(sonde)
+      return false
+    })
+    expect(sondes).toEqual(['d:/depot/copie/pont/ecransgeneres/pagesimage.cs'])
+  })
+})

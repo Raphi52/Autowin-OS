@@ -177,6 +177,11 @@
   font-size: 11px;
   line-height: 1.4;
 }
+/* Le menu des collègues, au-dessus de la recherche (ChoixDuCollegue.css) : il garde sa hauteur
+   quand la liste des fils se resserre. */
+.chat-collegues {
+  flex: none;
+}
 .conv-date-sort {
   align-self: flex-end;
   display: inline-flex;
@@ -1382,11 +1387,6 @@
     padding: 0 8px;
     font-size: 11px;
     line-height: 24px;
-  }
-  .composer-input-row > .composer-dictee {
-    width: 24px;
-    min-width: 24px;
-    height: 24px;
   }
 }
 .composer textarea {
@@ -3352,6 +3352,14 @@ button.chat-project-dot:disabled {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* « Nouveau fil chez <nom> » ne tient pas sur une ligne à la largeur par défaut : le nom coupé ne
+   se lirait plus que dans l'infobulle. Les thèmes ne fixent qu'une hauteur minimale. */
+.conv-new-row.chez-collegue .conv-new-title {
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+  text-wrap: balance;
+  white-space: normal;
+}
 
 /* PANNEAU « Réflexion » : le raisonnement du modèle, colonne dédiée à droite du fil.
    Il n'est plus dans la bulle — le fil garde la réponse, ce panneau garde la pensée. */
@@ -5273,38 +5281,6 @@ button.chat-project-dot:disabled {
   overflow-wrap: anywhere;
 }
 
-/* DICTÉE — le micro du champ de saisie. Même bouton en chat plein et en mosaïque : il reste une
-   icône carrée, sans libellé, parce qu'en mosaïque la rangée est étroite. */
-.composer-dictee {
-  flex: 0 0 auto;
-  align-self: stretch;
-  width: 34px;
-  min-width: 34px;
-  padding: 0;
-  font-size: 15px;
-  line-height: 1;
-  /* L'icône est un tracé SVG : elle se centre, elle ne se cale plus sur la ligne de texte. */
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.composer-dictee svg {
-  display: block;
-}
-.composer-dictee.is-recording {
-  border-color: rgba(239, 69, 88, 0.7);
-  background: rgba(239, 69, 88, 0.16);
-  color: var(--chat-dictee);
-  /* Le point rouge qui bat : la seule façon de voir, sans lire, que le micro est OUVERT. */
-  animation: composer-dictee-pulse 1.1s ease-in-out infinite;
-}
-.composer-dictee.is-transcribing {
-  opacity: 0.6;
-}
-.composer-dictee:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
 /* JAUGE DE NIVEAU : pendant l'écoute, elle bouge au son. Sans elle, rien à l'écran ne dit que la
    voix entre tant qu'une phrase n'est pas finie — l'utilisateur croit alors que ça ne marche pas. */
 .composer-dictee-niveau {
@@ -5421,6 +5397,30 @@ button.chat-project-dot:disabled {
   border-color: color-mix(in srgb, var(--chat-etat-echec) 45%, transparent);
   color: var(--chat-etat-echec);
 }
+.conv-reprise-quota .conv-date-sort:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* LIMITE D'UN SEUL MODELE : sa phrase, la liste des autres modeles, puis le bouton. */
+.conv-reprise-modele {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* Seule dans le bloc, la phrase passerait sous la croix de fermeture du coin haut-droit. */
+.conv-reprise-modele .conv-auto-notice {
+  padding-right: 20px;
+}
+.conv-reprise-modele-choix {
+  width: 100%;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg-1);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+}
 /* MESSAGE ORIENTE EN COURS DE TOUR (2026-09-04).
    Un message tape pendant qu'un tour tourne n'ouvre PAS un nouveau tour : il rejoint la reponse en
    cours. Rien ne le distinguait dans le fil, donc l'utilisateur le croyait perdu. Marque DISCRETE :
@@ -5444,8 +5444,9 @@ button.chat-project-dot:disabled {
 }
 
 /* BARRE D'OUTILS RONDE ET MINIMALISTE (demande utilisateur) — la 2e rangée porte,
-   dans l'ordre : trombone, micro, puis la ligne modèle/effort/prix/quota (remontée depuis
-   sa propre ligne), et Envoyer/Orienter/Stop ancrés à droite. Tous les boutons sont des
+   dans l'ordre : trombone, puis la ligne modèle/effort/prix/quota (remontée depuis
+   sa propre ligne), et Envoyer/Orienter/Stop ancrés à droite (Envoyer est le micro quand le champ
+   est vide). Tous les boutons sont des
    pastilles rondes de 32px, icône seule ; le libellé reste dans le DOM (accessibilité + tests)
    mais n'est plus peint. */
 .composer-btn-label {
@@ -5465,11 +5466,9 @@ button.chat-project-dot:disabled {
   line-height: 1;
 }
 .composer-input-row > .attachment-button,
-.composer-input-row > .composer-dictee,
 .composer-input-row > .composer-stop,
 .composer-input-row > .composer-send,
 .cosmic-outline .composer-input-row > .attachment-button,
-.cosmic-outline .composer-input-row > .composer-dictee,
 .cosmic-outline .composer-input-row > .composer-stop,
 .cosmic-outline .composer-input-row > .composer-send {
   display: inline-flex;
@@ -5586,17 +5585,14 @@ button.chat-project-dot:disabled {
   width: 16px;
   height: 16px;
 }
-.composer-input-row > .composer-dictee svg {
-  width: 16px;
-  height: 16px;
-}
 /* LE MICRO, CENTRÉ À TOUS LES ZOOMS (2026-10-10). Le tracé remplit TOUTE la boîte du bouton et y
    est peint par un masque étiré à 100 % : il est arrondi au pixel exactement comme le rond, donc
    concentrique à chaque cran Ctrl+molette. Un <svg> de 16 px centré par flex était arrondi à part
    et glissait d'un demi-pixel selon le zoom (cf. IconeMicroTrait, ChatComposer.tsx).
-   LA TAILLE DU MICRO VIT DANS LA viewBox, pas dans une largeur : 24 unités de tracé sur 40,6 =
-   13 px dans les 22 px intérieurs du rond de 24 px (« COMPOSER PLUS BAS », plus bas dans ce
-   fichier : c'est la taille réelle du micro, l'ancien <svg> y faisait 13 px). JAMAIS de
+   LA TAILLE DU MICRO VIT DANS LA viewBox, pas dans une largeur : 24 unités de tracé sur 40,6.
+   Depuis le 2026-12-02 il vit dans le bouton d'envoi (34 px, « COMPOSER PLUS BAS », plus bas
+   dans ce fichier) : 19 px dans ses 32 px intérieurs, la taille de l'avion voisin ; 13 px dans
+   la tuile étroite de la mosaïque, où le bouton passe à 24 px. JAMAIS de
    `translate` ici : un décalage fixe réglé à un zoom est faux aux autres. Verrouillé par
    ChatComposer.dictee.centrage.test.ts. */
 .composer-dictee-trait {
@@ -5782,8 +5778,8 @@ button.chat-project-dot:disabled {
   transform: translateY(0);
 }
 
-/* COMPOSER PLUS BAS (2026-09-04) : sous la barre de quotas il ne reste que le micro,
-   le trombone et le modele — en petit. Envoyer remonte SUR la ligne d'ecriture, en couleur vive. */
+/* COMPOSER PLUS BAS (2026-09-04) : sous la barre de quotas il ne reste que le trombone et le
+   modele — en petit. Envoyer remonte SUR la ligne d'ecriture, en couleur vive. */
 .composer-input-row > textarea {
   flex: 1 1 auto;
 }
@@ -5807,10 +5803,24 @@ button.chat-project-dot:disabled {
   background: linear-gradient(135deg, var(--chat-envoi-vert-survol), var(--chat-envoi-bleu-survol));
   color: var(--chat-sur-vif-survol);
 }
+/* LE MICRO EN ÉCOUTE (2026-12-02) : champ vide, le bouton d'envoi sert de micro
+   (ChatComposer.tsx). Pendant l'écoute il prend la teinte de Stop (`--err`) et bat : la seule
+   façon de voir, sans lire, que le micro est OUVERT. Un thème qui peint `.composer-send.is-stop`
+   à poids égal, chargé après ce fichier, garde son propre rouge. */
+.composer-input-row > .composer-send.is-recording:not(:disabled),
+.cosmic-outline .composer-input-row > .composer-send.is-recording:not(:disabled),
+.cosmic-outline .composer-input-row > .composer-send.is-recording:hover:not(:disabled) {
+  border: 1px solid color-mix(in srgb, var(--err) 65%, var(--on-accent) 18%);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--err) 86%, var(--on-accent) 14%),
+    var(--err)
+  );
+  color: var(--on-accent);
+  animation: composer-dictee-pulse 1.1s ease-in-out infinite;
+}
 .composer-input-row > .attachment-button,
-.composer-input-row > .composer-dictee,
-.cosmic-outline .composer-input-row > .attachment-button,
-.cosmic-outline .composer-input-row > .composer-dictee {
+.cosmic-outline .composer-input-row > .attachment-button {
   width: 24px;
   min-width: 24px;
   height: 24px;
@@ -5818,8 +5828,7 @@ button.chat-project-dot:disabled {
   border-radius: 999px;
 }
 .composer-input-row > .attachment-button .attachment-icon,
-.cosmic-outline .composer-input-row > .attachment-button .attachment-icon,
-.composer-input-row > .composer-dictee svg {
+.cosmic-outline .composer-input-row > .attachment-button .attachment-icon {
   width: 13px;
   height: 13px;
 }
@@ -5983,18 +5992,15 @@ button.chat-project-dot:disabled {
    Jeton --text plutôt qu'un blanc figé (2026-09-09) : plein et quasi blanc en sombre (écart
    imperceptible), et il suit les thèmes clairs — un blanc figé y rendait les trois
    pastilles invisibles sur fond pâle. */
-/* `.btn` dans le sélecteur du trombone : même poids (0,4,0) que ∞ et le micro, qui en gagnent un
-   par `:not(.actif)` / `:not(.is-recording)`. Sans lui, `:root[data-theme=…] .btn` (0,3,0),
+/* `.btn` dans le sélecteur du trombone : même poids (0,4,0) que ∞, qui en gagne un
+   par `:not(.actif)`. Sans lui, `:root[data-theme=…] .btn` (0,3,0),
    chargé après, voilait son seul contour (thème nebuleuse-verre). */
 .composer-input-row > .composer-auto:not(.actif):not(:disabled),
-.composer-input-row > .attachment-button.btn:not(:disabled),
-.composer-input-row > .composer-dictee:not(.is-recording):not(:disabled) {
+.composer-input-row > .attachment-button.btn:not(:disabled) {
   border-color: var(--text);
   color: var(--text);
   opacity: 1;
 }
-/* Le micro n'a plus de règle ici : son tracé (`.composer-dictee-trait`) est peint en
-   `currentColor`, donc il prend déjà le `--text` posé sur le bouton juste au-dessus. */
 .composer-input-row > .attachment-button:not(:disabled) .attachment-icon {
   stroke: var(--text);
   color: var(--text);
@@ -6487,4 +6493,80 @@ button.chat-project-dot:disabled {
   color: var(--text);
   font-size: 18px;
   cursor: pointer;
+}
+
+/* ---- LE FIL D'UN COLLÈGUE (FilDUnCollegue.tsx), à la place de ma conversation -----------------
+   Ouvert depuis la liste, il prend le centre : ma conversation, ou la mosaïque, est MASQUÉE, pas
+   démontée — elle garde son brouillon et sa position, comme sous le navigateur en plein cadre
+   (NavigateurIntegre.css). Il est fait des pièces de mon fil : mêmes lignes de message, même en-tête,
+   même saisie posée directement dans la colonne (`.chat > .composer`). */
+.chat-layout:has(> .fil-collegue) > .chat:not(.fil-collegue),
+.chat-layout:has(> .fil-collegue) > .chat-mosaic,
+.chat-layout:has(> .fil-collegue) > .chat-mosaic-vide,
+.chat-layout:has(> .fil-collegue) > .chat-avis-mosaique {
+  display: none;
+}
+/* Ses panneaux aussi — navigateur, bureaux, Détails — parlent de MA conversation : masqués de même.
+   Masqué, le navigateur se remesure à 0 × 0 et sa page native n'a plus de surface à l'écran. */
+.chat-layout:has(> .fil-collegue) > .navigateur-redimensionneur,
+.chat-layout:has(> .fil-collegue) > .navigateur-panneau,
+.chat-layout:has(> .fil-collegue) > .hdesk-gestion-view,
+.chat-layout:has(> .fil-collegue) > .runs-pane-resizer,
+.chat-layout:has(> .fil-collegue) > .runs-pane {
+  display: none;
+}
+/* En plein cadre, le navigateur ou les bureaux masquent tout `.chat` du centre (NavigateurIntegre.css,
+   HdeskGestionView.css), le fil du collègue compris : il est réaffiché par un sélecteur plus précis
+   que le leur, quel que soit l'ordre de chargement des feuilles. */
+.chat-layout:has(> .navigateur-panneau.is-plein-cadre) > .chat.fil-collegue,
+.chat-layout:has(> .hdesk-gestion-view.is-plein-cadre) > .chat.fil-collegue {
+  display: flex;
+}
+/* Mes demandes à ce fil : mes bulles, comme dans mon chat, puis leur état en petit dessous. */
+.fil-collegue-envois {
+  display: contents;
+  list-style: none;
+}
+.fil-collegue-envoi-etat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 10px;
+  margin: 4px 0 0;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.fil-collegue-envoi.is-acceptee .fil-collegue-envoi-statut {
+  color: var(--ok);
+}
+.fil-collegue-envoi.is-refusee .fil-collegue-envoi-statut {
+  color: var(--err);
+}
+.fil-collegue-projet-choisi {
+  max-width: 160px;
+}
+.fil-collegue-etat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.fil-collegue-etat.is-alerte {
+  color: var(--warn);
+}
+.fil-collegue-date {
+  color: var(--text-dim);
+}
+/* ---- Écrire chez un collègue : un avis au-dessus du champ, au retrait du champ -------------------- */
+.equipe-ecrire-note {
+  margin: 0;
+  padding: 0 var(--s3);
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.equipe-ecrire-note.is-alerte {
+  color: var(--warn);
 }

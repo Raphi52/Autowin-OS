@@ -67,6 +67,11 @@ export interface EtatDuDossierDuBoard {
    * agents. Absent = visibles pour tous, le défaut.
    */
   masquerPresencePour?: string[]
+  /**
+   * « Partager mes fils » (vue Équipe) : `false` = ce poste ne recopie plus ses fils sur le
+   * partage. Absent = actif, le défaut, comme la présence.
+   */
+  partagerFils?: false
 }
 
 /** Rend `null` quand la valeur n'est pas un état manuel lisible : la vue n'est pas une source sûre. */

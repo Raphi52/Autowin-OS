@@ -7,16 +7,16 @@
  * (le même que celui du message de réponse). Un run « complete » dont le SHA de l'agent est la base
  * n'a rien apporté : il ne prouve rien.
  */
-import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ConversationPourLaCarte, MessageStockePourLaCarte } from './carte-des-besoins'
+import { dossierDeLectureDuFil } from '../conversations/bascule-dossier-conversation'
+import { depotPrincipalSurDisque } from '../git/depot-git'
+import { memeCheminSurDisque } from '../fichiers/meme-chemin'
 import type { StatutDemande } from '../../shared/carte-des-besoins'
 import { interruptionSansDefaut } from '../../shared/arret-par-stop'
-import {
-  attendSeulementSaPublication,
-  type OrchestrationOutcome
-} from '../../shared/orchestration-outcome'
+import { attendPublicationMalgreGardeCommit } from '../../renderer/src/components/carte-du-fil'
+import { execFileHorsFil } from '../gel/execution-hors-fil'
 
 /**
  * Vrai = le travail du tour est arrivé ; faux = un run existe mais rien n'est arrivé ; inconnu = aucune
@@ -25,6 +25,8 @@ import {
  */
 export type ArriveeDuTour = ((conversationId: string, turnId: string) => boolean | undefined) & {
   filApres?: (conversationId: string, depuis: number) => boolean | undefined
+  /** Le dossier dont le journal de main a été lu : `filApres` ne répond que pour les fils de ce dépôt. */
+  depotDuJournal?: string
 }
 
 /** Les seuls champs d'un run qui disent s'il a publié quelque chose. */
@@ -36,13 +38,20 @@ export interface RunPourArrivee {
   baseSha?: string
 }
 
+/** États de publication qui attestent que le commit de l'agent est déjà intégré sur la base. */
+const PUBLICATIONS_ARRIVEES: ReadonlySet<string> = new Set([
+  'complete',
+  'published',
+  'cleanup-pending'
+])
+
 /** Une lecture par tour : si un tour a plusieurs runs, l'un publié suffit à dire que son travail est arrivé. */
 export function arriveesDepuisLesRuns(runs: readonly RunPourArrivee[]): ArriveeDuTour {
   const parTour = new Map<string, boolean>()
   for (const run of runs) {
     const cle = `${run.conversationId}|${run.turnId}`
     const arrive =
-      run.publication === 'complete' &&
+      PUBLICATIONS_ARRIVEES.has(run.publication ?? '') &&
       typeof run.publicationAgentSha === 'string' &&
       run.publicationAgentSha !== run.baseSha
     parTour.set(cle, (parTour.get(cle) ?? false) || arrive)
@@ -83,15 +92,33 @@ export function filApresDesCommits(
 }
 
 /**
- * Le journal de `main` du dépôt où vit `dossier`. Lecture seule ; une erreur git remonte, et la lecture
- * des arrivées la traite comme un journal inconnu.
+ * D'habitude 0,1 à 0,4 s ; `gels.jsonl` du 2026-11-13 a mesuré un même `git log` tenu 60 s puis 120 s.
+ * Au-delà de ce délai, la commande est tuée et le journal reste inconnu jusqu'à la relecture suivante.
  */
-export function lireLogDeMain(dossier: string): string {
-  return execFileSync(
+const DELAI_MAX_DU_JOURNAL_MS = 15_000
+
+/**
+ * Le journal de `main` du dépôt où vit `dossier`. Lecture seule, hors du fil principal
+ * (`execution-hors-fil.ts`) : en synchrone, ce `git log` a figé toute la fenêtre jusqu'à 120 s.
+ * Une erreur git (ou le délai dépassé) rejette, et la lecture des arrivées la traite comme un journal
+ * inconnu.
+ */
+export async function lireLogDeMain(
+  dossier: string,
+  executer: typeof execFileHorsFil = execFileHorsFil
+): Promise<string> {
+  const { stdout } = await executer(
     'git',
     ['log', 'main', '--format=%aI%x09%s', '--fixed-strings', '--grep=(conv-'],
-    { cwd: dossier, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 }
+    {
+      cwd: dossier,
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: DELAI_MAX_DU_JOURNAL_MS,
+      maxBuffer: 64 * 1024 * 1024
+    }
   )
+  return stdout
 }
 
 /** Les runs de tous les dépôts du dossier `worktrees` (un sous-dossier `.runs` par dépôt). */
@@ -135,14 +162,47 @@ function lireUnRun(chemin: string): RunPourArrivee | undefined {
 /**
  * Le Board relit les runs à chaque calcul : une lecture sert `ttlMs` (30 s). Une publication qui vient
  * d'arriver peut donc tarder de 30 s à se voir, ce qui est sans conséquence pour une carte.
+ *
+ * Le journal de main se lit EN FOND et la carte ne l'attend jamais : elle répond avec le dernier journal
+ * lu (inconnu tant que le premier n'est pas arrivé), et un journal qui arrive sert dès l'appel suivant,
+ * sans attendre l'échéance. Une seule lecture est en vol à la fois : un git figé ne s'empile pas.
  */
 export function creerLectureDesArrivees(
   racineWorktrees: string,
-  options: { maintenant?: () => number; ttlMs?: number; lireLog?: () => string } = {}
+  options: { maintenant?: () => number; ttlMs?: number; lireLog?: () => Promise<string> } = {}
 ): () => ArriveeDuTour {
   const maintenant = options.maintenant ?? Date.now
   const ttlMs = options.ttlMs ?? 30_000
   let cache: { quand: number; arrivee: ArriveeDuTour } | undefined
+  let filApres = filApresDesCommits(undefined)
+  let journalEnVol = false
+  const relireLeJournal = (): void => {
+    const lireLog = options.lireLog
+    if (!lireLog || journalEnVol) return
+    journalEnVol = true
+    let lecture: Promise<string>
+    try {
+      lecture = lireLog()
+    } catch (erreur) {
+      lecture = Promise.reject(erreur)
+    }
+    lecture.then(
+      (journal) => {
+        journalEnVol = false
+        filApres = filApresDesCommits(journal)
+      },
+      (erreur: unknown) => {
+        journalEnVol = false
+        // Journal illisible (git absent, dépôt introuvable, délai dépassé) : le fil ne répond pas, il
+        // reste inconnu — jamais un ancien journal qui dirait « rien n'est arrivé » à tort.
+        filApres = filApresDesCommits(undefined)
+        console.warn(
+          '[board] journal de main illisible pour les arrivées :',
+          erreur instanceof Error ? erreur.message : erreur
+        )
+      }
+    )
+  }
   return () => {
     const quand = maintenant()
     if (cache && quand - cache.quand < ttlMs) return cache.arrivee
@@ -157,24 +217,14 @@ export function creerLectureDesArrivees(
         erreur instanceof Error ? erreur.message : erreur
       )
     }
-    // Journal de main illisible (git absent, dépôt introuvable) : le fil ne répond pas, il reste inconnu.
-    let journal: string | undefined
-    try {
-      journal = options.lireLog?.()
-    } catch (erreur) {
-      console.warn(
-        '[board] journal de main illisible pour les arrivées :',
-        erreur instanceof Error ? erreur.message : erreur
-      )
-    }
+    relireLeJournal()
     const tours = arriveesDepuisLesRuns(runs)
-    const filApres = filApresDesCommits(journal)
     cache = {
       quand,
       arrivee: Object.assign(
         (conversationId: string, turnId: string) => tours(conversationId, turnId),
         {
-          filApres
+          filApres: (conversationId: string, depuis: number) => filApres(conversationId, depuis)
         }
       )
     }
@@ -219,7 +269,31 @@ function estCoupee(action: ActionDuFil): boolean {
 function estEnAttenteDePublication(action: ActionDuFil): boolean {
   if (action.name !== 'orchestrate' || typeof action.data !== 'object' || action.data === null)
     return false
-  return attendSeulementSaPublication(action.data as OrchestrationOutcome)
+  return attendPublicationMalgreGardeCommit(action.data)
+}
+
+/**
+ * Le journal de main lu est celui d'UN dépôt (`depotDuJournal`, le dépôt de l'app) : il ne juge que les
+ * fils qui y travaillent. Pour un fil rangé dans un autre projet ou hors de tout dépôt, il ne contient
+ * pas les commits du fil : y lire « aucun commit après la demande » le refusait à tort.
+ * Le dossier du fil suit la règle de ses tours (`dossierDeLectureDuFil`) : sans dossier utilisable, il
+ * travaille dans le dépôt de l'app. Sinon on compare les dépôts PRINCIPAUX, lus sur disque sans lancer
+ * git (la carte se calcule dans le fil principal) : une copie de fil posée sous le dossier de l'app peut
+ * appartenir à un autre dépôt, ce qu'une comparaison de chemins ne verrait pas.
+ */
+// fix-ok: cause mesurée — `filApres` lisait le journal de main du seul dépôt de l'app pour TOUT fil : sur le
+// rejeu des 1636 fils du poste, la demande d'un fil rangé hors de tout dépôt sortait « refusé — pas encore
+// arrivé sur main » d'après un commit de ce fil antérieur à la demande dans le dépôt de l'app (5 tests rouges).
+function travailleDansLeDepotDuJournal(
+  conversation: ConversationPourLaCarte,
+  depotDuJournal: string | undefined
+): boolean {
+  const dossierRange = dossierDeLectureDuFil(conversation.projectPath, '')
+  if (!dossierRange) return true
+  if (!depotDuJournal) return false
+  const depotDuFil = depotPrincipalSurDisque(dossierRange)
+  const depot = depotPrincipalSurDisque(depotDuJournal)
+  return depotDuFil !== undefined && depot !== undefined && memeCheminSurDisque(depotDuFil, depot)
 }
 
 /**
@@ -270,7 +344,10 @@ export function arbitrerParLArrivee(
   // fix-ok: cause mesurée — la règle « travail arrivé sur main → prouvé » contredit « sans lien → sans preuve » :
   // sur le rejeu des données réelles, deux demandes en attente sans trace de run sortaient sans preuve alors
   // qu'un commit du fil était arrivé après elles. Le constat garde le niveau de lien réel.
-  const arrive = debut === undefined ? undefined : arrivee.filApres?.(conversation.id, debut)
+  const arrive =
+    debut === undefined || !travailleDansLeDepotDuJournal(conversation, arrivee.depotDuJournal)
+      ? undefined
+      : arrivee.filApres?.(conversation.id, debut)
   if (arrive === false) return refuse
   if (arrive === true)
     return {

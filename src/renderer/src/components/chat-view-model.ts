@@ -136,6 +136,12 @@ export interface HydratedAssistantMessage {
    */
   lookDecode?: string
   /**
+   * Texte EN DIRECT d'un fil en page React (événements `apercu`) : la page qui s'écrit, montrée
+   * avant que la réponse arrive en bloc entier. TRANSITOIRE : effacé dès que la réponse arrive
+   * (`delta`) ou que le tour finit, jamais persisté, jamais mêlé à la réponse.
+   */
+  apercu?: string | undefined
+  /**
    * COUT DU TOUR tel que le fournisseur l'a rendu dans l'evenement `done` (`usage.costUsd`).
    * Recopie, jamais recalcule : le seul chiffre de reference reste celui du main.
    */
@@ -1013,6 +1019,11 @@ function reduireEvenementDuPilote(
     const merged = `${message.lookDecode ?? ''}${event.text}`
     return { ...message, turnId, lookDecode: merged.slice(-REASONING_MAX) }
   }
+  // Aperçu d'une page React : à part, comme le raisonnement. Pas de borne : la page entière sert,
+  // et la réponse qui le remplace l'efface (plus bas).
+  if (event.kind === 'apercu' && event.text) {
+    return { ...message, turnId, apercu: `${message.apercu ?? ''}${event.text}` }
+  }
   const heure = typeof event.at === 'number' ? { at: event.at } : {}
   if (event.kind === 'tests-du-terminal') {
     // Même réduction que le tour enregistré : le direct et le relu ne peuvent pas diverger.
@@ -1128,8 +1139,31 @@ function reduireEvenementDuPilote(
     // Reçus plus tôt dans le tour : un delta ou la clôture ne doivent pas les effacer.
     ...(message.testsDuTerminal ? { testsDuTerminal: message.testsDuTerminal } : {}),
     ...(message.fichiersEcrits ? { fichiersEcrits: message.fichiersEcrits } : {}),
-    ...(next.reponsesRemplacees ? { reponsesRemplacees: next.reponsesRemplacees } : {})
+    ...(next.reponsesRemplacees ? { reponsesRemplacees: next.reponsesRemplacees } : {}),
+    // La réponse arrivée (ou le tour clos) remplace l'aperçu. Écrit `undefined` : les appelants
+    // FONDENT ce retour dans le message (Object.assign), un champ omis y resterait.
+    ...(message.apercu === undefined
+      ? {}
+      : done
+        ? { apercu: undefined }
+        : turnEvent.kind === 'delta'
+          ? { apercu: apercuApresLaReponse(message.apercu, turnEvent.text) }
+          : {})
   }
+}
+
+/**
+ * Ce qui reste de l'aperçu quand un texte de réponse arrive. Seule SA réponse l'efface : celle qui
+ * commence comme lui (tout, ou le début s'il a déjà pris de l'avance). Un AUTRE texte — la ligne de
+ * compréhension que l'app calcule en parallèle du modèle (`lectures-du-tour.ts`) — le laisse
+ * intact : l'effacer retirait de la page en cours le texte déjà reçu.
+ */
+function apercuApresLaReponse(apercu: string, recu: string): string | undefined {
+  const deja = apercu.trimStart()
+  const reponse = recu.trimStart()
+  if (reponse.startsWith(deja)) return undefined
+  if (deja.startsWith(reponse)) return deja.slice(reponse.length) || undefined
+  return apercu
 }
 
 /** Libelle du cout d'un tour ; rien quand le fournisseur ne l'a pas chiffre (jamais « 0 $ » invente). */

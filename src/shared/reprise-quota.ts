@@ -37,13 +37,59 @@ export function estMurDeQuota(texte: string | undefined | null): boolean {
   // « Opus limit » est EXCLU à dessein : c'est la limite d'UN modèle, alors que
   // le mur que ce vocabulaire ferme est celui du COMPTE entier (`quotaWallKey`, registry.ts) — il
   // refuserait aussi Sonnet et Haiku jusqu'à l'heure annoncée. Sa vraie réponse est de changer de
-  // modèle, ce qu'aucun code ne sait faire aujourd'hui.
+  // modèle : c'est `modeleDeLaLimite`, plus bas, qui la reconnaît.
   // « 5-hour limit » (2026-10-28) : la limite de session du compte sous sa formulation
   // actuelle (« You've hit your 5-hour limit · resets 11pm »), relevée dans 14 journaux de tour.
   // Ignorée, un plan de lots notait ses lots coupés « fait » et brûlait son plafond sur le mur.
-  return /usage[_ ]limit|session limit|purchase more credits|hit your (?:usage|session|weekly|\d+-hour)|insufficient_quota|quota (?:exceeded|épuisé|epuise)|plan limit/i.test(
+  return /usage[_ ]limit|session limit|purchase more credits|hit your (?:usage|session|weekly|\d+-hour)|insufficient_quota|quota (?:reached|exceeded|épuisé|epuise)|plan limit/i.test(
     t
   )
+}
+
+/** Les noms que porte une limite du COMPTE : ceux-là ferment tous les modèles, pas un seul. */
+const LIMITE_DU_COMPTE = /^(?:usage|session|weekly|daily|monthly|plan|rate|\d+-hour)$/i
+
+/**
+ * LE MODÈLE QUI A ATTEINT SA LIMITE, quand le refus ne vise que lui.
+ *
+ * Texte réellement stocké le 2026-11-12 : « You've reached your Fable limit. Switch to
+ * another model to continue. ». Il n'annonce aucune heure : seul un autre modèle répond. Ce n'est
+ * donc ni le mur du compte (`estMurDeQuota` reste faux, les autres modèles restent ouverts) ni un fil
+ * qui repart seul. Rend le nom du modèle tel que le refus l'écrit, ou rien.
+ */
+export function modeleDeLaLimite(texte: string | undefined | null): string | undefined {
+  const t = (texte ?? '').trim()
+  if (!t || estMurDeQuota(t)) return undefined
+  // La forme du refus, pas le nom seul : « Opus limit documentation » n'a rien refusé.
+  const refus = /\b(?:reached|hit) your ([A-Za-z][\w.-]*(?: [\w.-]+)?) limit\b/i.exec(t)
+  if (!refus) return undefined
+  const nom = refus[1]
+  return nom.split(' ').some((mot) => LIMITE_DU_COMPTE.test(mot)) ? undefined : nom
+}
+
+/** Une ligne du bandeau de reprise : les fils coupés par la limite d'un même modèle. */
+export interface CoupureParLimiteDeModele {
+  modele: string
+  ids: string[]
+}
+
+/**
+ * Les fils dont le dernier tour est mort sur la limite d'UN modèle, groupés par modèle, dans l'ordre
+ * de la liste. Un fil dont un tour tourne déjà est écarté, comme pour le quota. Rien ne les relance :
+ * changer de modèle reste le geste de l'utilisateur.
+ */
+export function coupuresParLimiteDeModele(
+  conversations: readonly ConversationCandidateQuota[],
+  enCours: ReadonlySet<string> = new Set()
+): CoupureParLimiteDeModele[] {
+  const parModele = new Map<string, string[]>()
+  for (const c of conversations) {
+    if (c.lastAssistantStatus !== 'failed' || enCours.has(c.id)) continue
+    const modele = modeleDeLaLimite(c.lastAssistantError)
+    if (!modele) continue
+    parModele.set(modele, [...(parModele.get(modele) ?? []), c.id])
+  }
+  return [...parModele].map(([modele, ids]) => ({ modele, ids }))
 }
 
 /**
@@ -58,6 +104,36 @@ export const MARQUE_REPRISE_APRES_QUOTA =
 /** Ce message est-il l'essai automatique, et non une phrase de l'utilisateur qui en parle ? */
 export function estUneRepriseApresQuota(message: string | undefined | null): boolean {
   return (message ?? '').trimStart().startsWith(MARQUE_REPRISE_APRES_QUOTA)
+}
+
+/**
+ * Le tour qui porte l'attente : le dernier message HORS consignes. Une consigne écrite pendant un tour
+ * ne répond à rien ; une demande arrivée après la coupure a repris la main.
+ *
+ * fix-ok: une consigne écrite sous une réponse déjà commencée passe en fin de fil (`append`,
+ * `store/conversations.ts`) ; lu par `at(-1)`, ce fil passait pour « pas coupé », sans départ et sans
+ * raison affichée (5 tests rouges sur cet ordre réel).
+ */
+export function tourDuFil<T extends { orientation?: boolean }>(
+  messages: readonly T[]
+): T | undefined {
+  for (let rang = messages.length - 1; rang >= 0; rang -= 1) {
+    if (!messages[rang].orientation) return messages[rang]
+  }
+  return undefined
+}
+
+/**
+ * Ce tour est-il une coupure par le QUOTA ? C'est la première condition de la reprise : un fil dont le
+ * dernier tour ne l'est pas n'a aucun état de reprise. Le résumé la porte aussi
+ * (`dernierTourCoupeParQuota`), pour écarter ces fils sans relire leur historique.
+ */
+export function estTourCoupeParQuota(tour: {
+  role: string
+  status?: string
+  error?: string
+}): boolean {
+  return tour.role === 'assistant' && tour.status === 'failed' && estMurDeQuota(tour.error)
 }
 
 /**
@@ -188,6 +264,28 @@ export function instantDeRetourAnnonce(
   if (!t) return undefined
   const depart = maintenant.valueOf()
   if (!Number.isFinite(depart)) return undefined
+  // Forme relative d'agy (« Individual quota reached. … Resets in 3h3m4s. », « Resets in 1d 2h »,
+  // « Resets in 45 minutes ») : on ajoute le délai mesuré à l'instant courant, borné au plafond.
+  const relatif = /\bresets?\s+in\s+([^.!?\n;]{1,60})/i.exec(t)
+  if (relatif) {
+    const morceaux = [
+      ...relatif[1].matchAll(
+        /(\d+)\s*(days?|jours?|hours?|hrs?|minutes?|mins?|seconds?|secs?|d|j|h|m|s)(?![a-z])/gi
+      )
+    ]
+    if (morceaux.length > 0) {
+      let deltaMs = 0
+      for (const m of morceaux) {
+        const valeur = Number(m[1])
+        const unite = m[2].toLowerCase()
+        if (unite.startsWith('d') || unite.startsWith('j')) deltaMs += valeur * 86_400_000
+        else if (unite.startsWith('h')) deltaMs += valeur * 3_600_000
+        else if (unite.startsWith('m')) deltaMs += valeur * 60_000
+        else if (unite.startsWith('s')) deltaMs += valeur * 1_000
+      }
+      if (deltaMs > 0 && deltaMs <= ECHEANCE_DATEE_MAX_MS) return depart + deltaMs
+    }
+  }
   // « resets 3:20pm », « resets 6pm », « resets 2am » — les trois formes réellement relevées.
   // « resets Sep 29, 2am » — la forme DATÉE de la limite hebdomadaire (44 occurrences dans les
   // journaux le 2026-10-22) : sans elle, le mur ne retombait qu'au redémarrage.

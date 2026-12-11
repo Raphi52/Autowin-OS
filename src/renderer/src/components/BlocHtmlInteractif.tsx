@@ -54,7 +54,7 @@ import {
   titreDePage,
   type AvisPage
 } from './page-interactive'
-import { pageAutonome, type RessourcesPage } from './page-autonome'
+import { pageAutonome, telecharger, type RessourcesPage } from './page-autonome'
 import { RemplirSaisieDuFil } from './saisie-du-fil'
 import './BlocHtmlInteractif.css'
 
@@ -96,22 +96,6 @@ function ouvrirParLeFil(hote: HTMLElement, href: string): void {
   hote.appendChild(ancre)
   ancre.click()
   ancre.remove()
-}
-
-/**
- * Le fichier part par le telechargement de Chromium, donc par la boite « Enregistrer sous » de
- * Windows. Ancre posee HORS du fil : le clic des liens du Markdown ne doit pas la voir.
- */
-function telecharger(contenu: string, nom: string): void {
-  const adresse = URL.createObjectURL(new Blob([contenu], { type: 'text/html;charset=utf-8' }))
-  const ancre = document.createElement('a')
-  ancre.href = adresse
-  ancre.download = nom
-  ancre.hidden = true
-  document.body.appendChild(ancre)
-  ancre.click()
-  ancre.remove()
-  window.setTimeout(() => URL.revokeObjectURL(adresse), 60_000)
 }
 
 export function BlocHtmlInteractif({ html }: { html: string }): React.JSX.Element {

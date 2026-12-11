@@ -146,11 +146,11 @@ export function registerConversationsIpc({
   })
   // Recherche par CONTENU pour la barre laterale : la liste envoyee au renderer n'a pas les
   // messages, seul le processus principal peut dire quelles conversations portent le terme.
-  ipcMain.handle('os:conversations:searchContent', (event, rawTerme: unknown) => {
+  ipcMain.handle('os:conversations:searchContent', async (event, rawTerme: unknown) => {
     assertTrustedRendererSender(event, 'Conversations content search')
     const terme = typeof rawTerme === 'string' ? rawTerme : ''
     if (terme.trim().length === 0) return []
-    return os.conversations.rechercherParContenu(terme)
+    return os.conversations.rechercherParContenuAsync(terme)
   })
   ipcMain.handle('os:conversation', (event, rawId: unknown) => {
     assertTrustedRendererSender(event, 'Conversation detail')
@@ -265,6 +265,18 @@ export function registerConversationsIpc({
     const updated = os.conversations.marquerPrive(id, rawOn === true)
     if (updated) broadcast({ type: 'refresh', scope: 'conversations' })
     return updated?.prive === true
+  })
+  /**
+   * Réponses en page React pour CE fil (interrupteur de la saisie du chat). Rend l'état retenu ;
+   * seul `true` allume, toute autre valeur éteint. Le rafraîchissement relit les résumés, qui portent
+   * le champ jusqu'à la saisie.
+   */
+  ipcMain.handle('os:conversations:setUiGenerative', (event, rawId: string, rawOn: unknown) => {
+    assertTrustedRendererSender(event, 'Conversations')
+    const id = guardString(rawId, 'id')
+    const updated = os.conversations.marquerUiGenerative(id, rawOn === true)
+    if (updated) broadcast({ type: 'refresh', scope: 'conversations' })
+    return updated?.uiGenerative === true
   })
   /**
    * Choisir le compte Claude d'UNE conversation. Rend l'id retenu, ou null si aucun choix propre

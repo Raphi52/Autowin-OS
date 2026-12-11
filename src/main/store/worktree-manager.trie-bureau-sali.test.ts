@@ -66,6 +66,36 @@ describe('WorktreeManager — un bureau SALI trie se tait, et ressort des qu’i
     expect(avant).toMatch(/^[0-9a-f]{64}$/)
   })
 
+  /*
+   * MESURE le 2026-12-03 (conv-2321 puis conv-2324) : le travail sali d'un depot de l'utilisateur,
+   * marque TRIE, revenait dans la liste un quart d'heure plus tard. Le dossier des copies est
+   * COMMUN a tous les depots, donc le gestionnaire du dossier principal (premier interroge)
+   * trouvait la copie sale d'un AUTRE depot, posait l'empreinte dans SA propre config et repondait
+   * « marque » : le gestionnaire du depot qui recense ce travail n'etait jamais interroge.
+   */
+  it('un depot ne marque pas la copie salie d’un AUTRE depot qui partage le dossier des copies', () => {
+    const principal = tempRepo()
+    const autre = tempRepo()
+    const racine = join(principal, '.autowin-data', 'worktrees')
+    mkdirSync(racine, { recursive: true })
+    const bureau = join(racine, 'agent__run-etranger-1')
+    git(autre, 'worktree', 'add', '-q', '--detach', bureau, 'HEAD')
+    writeFileSync(join(bureau, 'livrable.txt'), 'travail de l’autre dépôt\n')
+    const gestionnaire = (baseRepo: string): WorktreeManager =>
+      new WorktreeManager({ racineCopiesDeTaches: racineDe(racine), baseRepo, worktreeRoot: racine })
+    const duPrincipal = gestionnaire(principal)
+    const deLAutre = gestionnaire(autre)
+    expect(deLAutre.travauxNonPublies()).toContain('run-etranger-1')
+
+    expect(duPrincipal.marquerTravailTrie('run-etranger-1')).toBe(false)
+    expect(() =>
+      git(principal, 'config', '--local', '--get', 'autowin-trie-sali.run-etranger-1.empreinte')
+    ).toThrow()
+
+    expect(deLAutre.marquerTravailTrie('run-etranger-1')).toBe(true)
+    expect(deLAutre.travauxNonPublies()).not.toContain('run-etranger-1')
+  })
+
   it('oublier le verdict fait ressortir le bureau sali', () => {
     const { wm } = bureauSali()
     wm.marquerTravailTrie('run-sali-1')

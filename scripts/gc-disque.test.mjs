@@ -4,12 +4,14 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
+  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, parse, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -287,6 +289,98 @@ describe('inventorier — ce qui est candidat', () => {
   })
 })
 
+/*
+ * Le cas réel du 08/12 : 89 restes de copies de travail sans `.git` (retraits coupés par un fichier
+ * verrouillé avant le 27/11), au moins 22 Go. Leur dépôt n'est nommé que par une copie voisine encore liée.
+ */
+describe('inventorier — restes de copies de travail sans lien git', () => {
+  const git = (cwd, ...args) => {
+    const r = spawnSync('git', args, { cwd, encoding: 'utf8' })
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')} : ${r.stderr}`)
+    return r.stdout
+  }
+  let copies
+  let projet
+
+  beforeEach(() => {
+    copies = join(ctx.donnees, 'autowin-os', 'copies-de-taches')
+    // Chemin long : git écrit le `gitdir:` des copies sans le nom court 8.3 du temporaire Windows.
+    mkdirSync(join(poste, 'projet'))
+    projet = realpathSync.native(join(poste, 'projet'))
+    git(projet, 'init', '-q')
+    git(projet, 'config', 'user.email', 'test@example.invalid')
+    git(projet, 'config', 'user.name', 'test')
+    git(projet, 'config', 'core.autocrlf', 'false')
+    fichier(join(projet, '.gitignore'), 0, 'bin/\n')
+    fichier(join(projet, 'src', 'ecran.cs'), 0, 'class Ecran {}\n')
+    fichier(join(projet, 'tests.ps1'), 0, 'Invoke-Pester\n')
+    git(projet, 'add', '.')
+    git(projet, 'commit', '-q', '-m', 'base')
+    git(projet, 'worktree', 'add', '--detach', join(copies, 'run-lie-1'))
+  })
+
+  it('prend un reste calme dont le dépôt a tout, garde celui qui porte du travail', () => {
+    // Retrait à moitié : plus de `.git` ni de `.gitignore`, un binaire verrouillé a survécu.
+    fichier(join(copies, 'run-reste-1', 'src', 'ecran.cs'), 10, 'class Ecran {}\n')
+    fichier(join(copies, 'run-reste-1', 'bin', 'Debug', 'Appli.dll'), 10, 'binaire')
+    fichier(join(copies, 'run-inedit-1', 'src', 'ecran.cs'), 10, 'class Ecran {}\n')
+    fichier(join(copies, 'run-inedit-1', 'src', 'nouveau.cs'), 10, 'class Nouveau {}\n')
+    fichier(join(copies, 'run-recent-1', 'src', 'ecran.cs'), 2, 'class Ecran {}\n')
+
+    const bilan = inventorier(ctx)
+
+    expect(chemins(bilan.candidats)).toEqual([join(copies, 'run-reste-1')])
+    expect(bilan.candidats[0].motif).toContain(`aucun fichier que ${projet} n’ait déjà`)
+    expect(bilan.aVerifier).toContainEqual(
+      expect.objectContaining({
+        chemin: join(copies, 'run-inedit-1'),
+        motif: expect.stringContaining(`1 fichier(s) que ${projet} n’a pas`)
+      })
+    )
+  })
+
+  it('prend un reste réduit à sa jonction node_modules, sans toucher la cible', () => {
+    const cible = join(poste, 'node_modules-du-depot')
+    fichier(join(cible, 'paquet', 'index.js'), 90)
+    mkdirSync(join(copies, 'conv-2002'), { recursive: true })
+    symlinkSync(cible, join(copies, 'conv-2002', 'node_modules'), 'junction')
+    const vieux = new Date(MAINTENANT - 10 * JOUR)
+    utimesSync(join(copies, 'conv-2002'), vieux, vieux)
+
+    const bilan = inventorier(ctx)
+    const balayage = balayer(bilan.candidats, ctx)
+
+    expect(bilan.candidats).toEqual([
+      expect.objectContaining({
+        chemin: join(copies, 'conv-2002'),
+        taille: 0,
+        motif: expect.stringContaining('aucun fichier : seulement des liens')
+      })
+    ])
+    expect(balayage.echecs).toEqual([])
+    expect(existsSync(join(copies, 'conv-2002'))).toBe(false)
+    expect(existsSync(join(cible, 'paquet', 'index.js'))).toBe(true)
+  })
+
+  it('garde un run qui a encore son état, un reste sans dépôt connu, et laisse les noms posés par l’app', () => {
+    fichier(join(copies, 'run-reprenable-1', 'src', 'ecran.cs'), 10, 'class Ecran {}\n')
+    fichier(join(ctx.donnees, 'autowin-os', 'run-state', 'run-reprenable-1.json'), 10, '{}')
+    fichier(join(copies, 'run-etranger-1', 'jeu', 'carte.luau'), 10, 'return {}\n')
+    fichier(join(copies, 'a-supprimer__run-coupe-1', 'src', 'ecran.cs'), 10, 'class Ecran {}\n')
+
+    const bilan = inventorier(ctx)
+
+    expect(bilan.candidats).toEqual([])
+    expect(bilan.aVerifier.map((v) => [parse(v.chemin).base, v.motif])).toEqual(
+      expect.arrayContaining([
+        ['run-reprenable-1', expect.stringContaining('run-state')],
+        ['run-etranger-1', expect.stringContaining('aucun dépôt connu')]
+      ])
+    )
+    expect(chemins(bilan.aVerifier)).not.toContain(join(copies, 'a-supprimer__run-coupe-1'))
+  })
+})
+
 describe('inventorier — ce qui grossit et ce qui pèse', () => {
   it('signale un tas qui a grossi depuis la passe d’avant, même sans règle pour lui', () => {
     fichier(join(ctx.donnees, 'autowin-os', 'chat-artifacts', 'a.png'), 1, 'xx')
@@ -316,6 +410,83 @@ describe('inventorier — ce qui grossit et ce qui pèse', () => {
 
     expect(zone('sessions-claude').familles).toEqual({ journal: 7 })
     expect(zone('donnees-autowin').familles).toEqual({ texte: 3 })
+  })
+
+  it('signale la place qu’un disque perd hors de toute zone suivie', () => {
+    // Passe du 15/11 : D: avait perdu 13 Go en un jour, dans des copies d'agents posées à la racine
+    // du disque, que le ménage ne pesait pas.
+    const disque = parse(resolve(ctx.donnees)).root.toUpperCase()
+    const espace = (libre) => [{ disque, libre, total: 1000 }]
+    fichier(join(ctx.depot, '.autowin-tmp', 'conv-1', 'a.txt'), 1, 'xxx')
+    inventorier({ ...ctx, disques: espace(100) })
+    fichier(join(ctx.depot, '.autowin-tmp', 'conv-1', 'b.txt'), 1, 'xxxx')
+
+    const bilan = inventorier({ ...ctx, disques: espace(80), seuilPerteHorsZones: 10 })
+
+    expect(bilan.aVerifier).toContainEqual(
+      expect.objectContaining({ chemin: disque, taille: 16, perdu: 20, prisParLesZones: 4 })
+    )
+  })
+
+  it('nomme les gros fichiers écrits hors des zones, puis dit de combien ils ont grossi', () => {
+    // Passe du 20/11 : C: avait perdu 16,8 Go en un jour, dont 12,8 hors des zones. Le cache mail de
+    // Kerio (12,5 Go) et le disque de Docker (6,5 Go), dans AppData\Local, ont été trouvés à la main.
+    const disque = parse(resolve(ctx.home)).root.toUpperCase()
+    const espace = (libre) => [{ disque, libre, total: 1000 }]
+    fichier(join(ctx.home, 'AppData', 'Local', 'Ancien', 'archive.bin'), 10, 'x'.repeat(40))
+    inventorier({ ...ctx, disques: espace(100) })
+    const cache = join(ctx.home, 'AppData', 'Local', 'Kerio', 'cache.FDB')
+    fichier(cache, 0, 'x'.repeat(30))
+    fichier(join(ctx.home, 'AppData', 'Local', 'Kerio', 'debug.log'), 0, 'x')
+    // Pesé par sa zone : ni compté hors des zones, ni suspect.
+    fichier(join(ctx.home, 'Downloads', 'installeur.exe'), 0, 'x'.repeat(50))
+
+    const bilan = inventorier({ ...ctx, disques: espace(20), seuilPerteHorsZones: 10 })
+
+    expect(bilan.aVerifier.find((v) => v.chemin === disque)?.suspects).toEqual([
+      expect.objectContaining({ chemin: cache, taille: 30 })
+    ])
+    fichier(cache, 0, 'x'.repeat(45))
+    const lendemain = inventorier({ ...ctx, disques: espace(5), seuilPerteHorsZones: 10 })
+    expect(lendemain.croissance).toContainEqual(
+      expect.objectContaining({ zone: 'temoin', chemin: cache, avant: 30, apres: 45 })
+    )
+    // Sa croissance explique la place perdue : pas de nouvelle alerte, ni de nouvelle recherche.
+    expect(lendemain.aVerifier.filter((v) => v.chemin === disque)).toEqual([])
+  })
+
+  it('ne signale rien quand les zones expliquent la place perdue, ni quand un balayage les vide', () => {
+    const disque = parse(resolve(ctx.donnees)).root.toUpperCase()
+    const espace = (libre) => [{ disque, libre, total: 1000 }]
+    const gros = join(ctx.depot, '.autowin-tmp', 'conv-1', 'a.txt')
+    fichier(gros, 1, 'x'.repeat(30))
+    inventorier({ ...ctx, disques: espace(100) })
+    fichier(join(ctx.depot, '.autowin-tmp', 'conv-1', 'b.txt'), 1, 'x'.repeat(20))
+    const expliquee = inventorier({ ...ctx, disques: espace(80), seuilPerteHorsZones: 10 })
+    // Un balayage déplace hors des zones sans rendre de place : la zone fond, le disque ne bouge pas.
+    rmSync(gros)
+    const balayee = inventorier({ ...ctx, disques: espace(80), seuilPerteHorsZones: 10 })
+
+    for (const bilan of [expliquee, balayee])
+      expect(bilan.aVerifier.filter((v) => v.chemin === disque)).toEqual([])
+  })
+
+  it('ne dit « sans règle » que d’un tas lourd qu’aucune autre passe du /gc ne juge', () => {
+    // Passes du 11 au 13/11 : la corbeille, runs/ et chat-artifacts/ revenaient chaque jour à côté
+    // du seul vrai tas sans règle (quartier-3d).
+    fichier(join(ctx.donnees, 'gc-corbeille', '2026-11-01', 'MANIFEST.txt'), 1, 'xx')
+    fichier(join(ctx.donnees, 'tmp', 'a.txt'), 1, 'xx')
+    for (const dossier of ['runs', 'chat-artifacts', 'run-stdout', 'cause-en-cours'])
+      fichier(join(ctx.donnees, 'autowin-os', dossier, 'a.txt'), 1, 'xx')
+    fichier(join(ctx.donnees, 'quartier-3d', 'travail', 'rendu.png'), 1, 'xx')
+    fichier(join(ctx.donnees, 'autowin-os', 'tmp', 'a.txt'), 1, 'xx')
+
+    const bilan = inventorier(ctx)
+    const sansRegle = bilan.aVerifier.filter((v) => v.motif.includes('aucune règle'))
+
+    expect(chemins(sansRegle).sort()).toEqual(
+      [join(ctx.donnees, 'autowin-os', 'tmp'), join(ctx.donnees, 'quartier-3d')].sort()
+    )
   })
 })
 

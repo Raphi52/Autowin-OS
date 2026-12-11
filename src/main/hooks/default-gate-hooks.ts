@@ -11,7 +11,63 @@ import {
 } from '../gates/hooks'
 import type { HookHandler } from './hook-bus'
 import type { ExecutionEvidence } from '../providers/types'
+import { isVerificationCommand } from '../providers/evidence-vocabulary'
 import { exigenceAppuiSourcesNeuves } from '../kaizen/autowin-kaizen-context'
+
+const REFUS_CONTROLE_FINAL =
+  /(?:refus du contrôle final|contrôle final|hook fix-gate|le gate a bloqué|gate_refusal|controle_final|\[RÉPARATION\b)/i
+
+/** Marqueur injecté dans une reprise après refus du contrôle final (jamais de la prose libre). */
+const MARQUEUR_REPARATION_CONTROLE_FINAL = /\[RÉPARATION\s+\d+\]/i
+
+/**
+ * Une preuve d'exécution représente-t-elle un échec de vérification (test, typecheck, lint ou
+ * refus du contrôle final) ? Une commande réussie ou un simple `Edit` en échec n'en est pas un.
+ */
+export function estEchecDeVerification(item: ExecutionEvidence): boolean {
+  if (item.testsLus?.some((t) => t.codeDeSortie !== 0)) return true
+  const enEchec =
+    !item.ok ||
+    (item.exitCode !== undefined && item.exitCode !== 0) ||
+    item.status === 'failed' ||
+    item.status === 'error' ||
+    item.status === 'blocked'
+  if (!enEchec) return false
+  if (item.kind === 'verification') return true
+  if (item.command && isVerificationCommand(item.command)) return true
+  if (item.kind !== 'mutation' && REFUS_CONTROLE_FINAL.test(`${item.type} ${item.summary}`)) {
+    return true
+  }
+  return false
+}
+
+/**
+ * Retouches par fichier comptées UNIQUEMENT après un premier échec de vérification (test,
+ * typecheck, lint ou refus du contrôle final). Une construction normale en plusieurs passes avant
+ * tout échec ne déclenche pas fix-gate.
+ */
+export function fichiersEditesApresEchec(
+  evidence: readonly ExecutionEvidence[] | undefined,
+  cwd?: string,
+  dejaEnEchec = false
+): Record<string, number> {
+  if (!evidence?.length) return {}
+  let apresEchec = dejaEnEchec
+  const apres: ExecutionEvidence[] = []
+  for (const item of evidence) {
+    if (!apresEchec) {
+      if (estEchecDeVerification(item)) apresEchec = true
+      continue
+    }
+    apres.push(item)
+  }
+  return apres.length ? fichiersEditesParLeRun(apres, cwd) : {}
+}
+
+function aRefusDuControleFinal(ctx: HookContext): boolean {
+  // fix-ok: ne jamais traiter une mention libre de « contrôle final » dans la tâche ou le résumé comme un refus préalable ; seul un marqueur [RÉPARATION n] signale une reprise après refus du contrôle final
+  return MARQUEUR_REPARATION_CONTROLE_FINAL.test(ctx.task ?? '')
+}
 
 /**
  * Un handler pre-green qui RÉUTILISE les hooks synchrones existants (gates/hooks.ts :
@@ -19,22 +75,29 @@ import { exigenceAppuiSourcesNeuves } from '../kaizen/autowin-kaizen-context'
  * comme handler du bus (unification demandée, zéro duplication).
  */
 async function syncGateHooksHandler(ctx: HookContext): Promise<HookResult> {
+  // fix-ok: ne compter les retouches fix-gate qu'après un échec de vérification (test, typecheck, lint ou refus du contrôle final) afin qu'une construction normale en plusieurs étapes ne déclenche plus de faux blocage
+  const aDesPreuves = Boolean(ctx.evidence && ctx.evidence.length > 0)
+  const refusControleFinal = aRefusDuControleFinal(ctx)
+  const editsPourFixGate = aDesPreuves
+    ? fichiersEditesApresEchec(ctx.evidence, ctx.cwd, refusControleFinal)
+    : ctx.editsByFile
+  const apresEchecVerification = aDesPreuves
+    ? Object.keys(editsPourFixGate ?? {}).length > 0
+    : true
   const violations = runHooks({
     requireProof: ctx.requireProof,
     evidenceOkCount: ctx.evidenceOkCount,
     producedDiff: ctx.producedDiff,
-    /*
-     * FIX-GATE ARME (2026-09-12). Il exige un jeton de cause des `3` editions du meme fichier.
-     * Sa porte de sortie existe enfin : `jetonsDeCauseParFichier` collecte les `CausalHypothesis`
-     * / `fix-ok:` / `check:` deposes dans le fichier corrige ou nommes dans le texte du run. Un
-     * run qui itere en nommant sa cause passe ; un run qui itere en aveugle est refuse — c est
-     * exactement ce que le hook a toujours dit faire, et qu il ne faisait pas.
-     */
-    editsByFile: ctx.editsByFile,
+    editsByFile: editsPourFixGate,
     estFichierDuDepot: estDansUnDepotGit(ctx.cwd),
+    apresEchecVerification,
     causeTokensByFile:
       ctx.causeTokensByFile ??
-      (await jetonsDeCauseParFichier(ctx.output, ctx.evidence, Object.keys(ctx.editsByFile ?? {})))
+      (await jetonsDeCauseParFichier(
+        ctx.output,
+        ctx.evidence,
+        Object.keys(editsPourFixGate ?? {})
+      ))
   })
   return violations.length
     ? { block: true, reason: violations.map((h) => `hook ${h.hook}: ${h.detail}`).join('; ') }

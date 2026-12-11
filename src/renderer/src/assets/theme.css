@@ -64,6 +64,20 @@
   --info: var(--cyan);
   --violet: #8f7cff;
 
+  /* Anneau holographique des blocs du fil (anneau-activite.css) : un anneau noir et son liseré,
+     sous la lumiere du bouton de verre, rejouee depuis la video elle-meme (reflet-du-pin.ts : ses
+     couleurs viennent de la texture, aucun jeton ne les choisit). Le metal a ses jetons a part : il
+     est NEUTRE, et le texte du theme est teinte (lavande en Nebuleuse). Les nuances de metal
+     servent aussi aux tranches de la pile d'images (ArtifactPreview.css). */
+  --chrome-eclat: #ffffff;
+  --chrome-clair: #e9ecf0;
+  --chrome-moyen: #8a9099;
+  --chrome-sombre: #16181c;
+  --chrome-noir: #050507;
+  --chrome-lisere: rgba(255, 255, 255, 0.2);
+  /* La lumiere du reflet (0 a 1), AJOUTEE au fond `--bg-0`, comme sur la video. */
+  --reflet-lueur: 1;
+
   /* Espacement (échelle 4px) */
   --s1: 4px;
   --s2: 8px;
@@ -828,6 +842,12 @@ details:not(
   place-items: center;
   width: 0.8375em;
   height: 0.8375em;
+  /* L'orbite qui tourne deborde de sa boite carree (jusqu'a 1,18 em en diagonale), et ce debord
+     comptait pour l'ascenseur du conteneur : une liste qui tenait au pixel pres le voyait
+     apparaitre et disparaitre au rythme de la rotation (liste des lots, contenu 101 -> 103 px).
+     `contain: layout` fait de ce debord un simple dessin, sans rien couper. Pose sur les plans et
+     non sur .aw-atom : l'atome garde sa ligne de base, donc sa place exacte dans le texte. */
+  contain: layout;
 }
 .aw-atom__plane > * {
   grid-area: 1/1;
@@ -974,18 +994,3 @@ details:not(
   height: 100%;
 }
 
-/* FOND NOIR choisi dans les réglages de l'Accueil (« un fond noir ou l'image cyberpunk ou
-   les planetes ») : aucune scène 3D n'est montée, l'hôte peint l'aplat. Sans lui, le fond 2D du
-   `body` (la galaxie PNG du thème d'origine) reparaissait à la place du noir demandé. */
-.decor-de-fond[data-fond='noir'] {
-  background: #000;
-}
-
-/* Fond d'accueil « Nier Automata (radar) » (menu Fond de l'Accueil, defaut sous ce theme) : le radar
-   du Pod (balayage anime en SMIL) et la devise YoRHa, peints sur l'hote du decor, sans scene 3D. */
-.decor-de-fond[data-fond='nier'] {
-  background:
-    url('./nier-automata-devise.svg') left 240px bottom 18px / 420px auto no-repeat,
-    url('./nier-automata-radar.svg') right -12vmin center / 95vmin 95vmin no-repeat,
-    #dad4bb;
-}

@@ -1,0 +1,13 @@
+/* LES DEMANDES REÇUES EN TÊTE DE LA LISTE DES FILS DU CHAT (`chat-view-panneau-liste.tsx`). La
+   section garde son allure de `EquipeDemandes.css` ; ici, seulement ce que la liste y change. */
+
+/* L'enveloppe ne sert qu'à viser la section d'ici : sans boîte, elle n'ajoute aucun écart quand la
+   section est vide. */
+.chat-demandes-recues {
+  display: contents;
+}
+/* Colonne étroite : la case « Toujours accepter de … » reste devant son texte, qui passe à la ligne
+   à côté d'elle au lieu de tomber dessous. */
+.chat-demandes-recues .equipe-demande-toujours {
+  flex-wrap: nowrap;
+}

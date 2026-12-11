@@ -295,20 +295,156 @@ describe('carteDuFil — la couleur suit la PREUVE', () => {
       expect(etape.statut).toBe('sans-preuve')
       expect(etape.constat).toBe('une question t’attend')
     })
+
+    // Entrées qui doivent faire échouer une correction fausse :
+    // 1) un tour qui appelle une action de modification (`edit_file`, `run`, `restart_app`) alors que
+    //    `fichiersEcrits` est vide (ou qu'une trace disque existe) ne doit JAMAIS sortir de « sans preuve » ;
+    // 2) un tour de suivi sans photo git (`fichiersEcrits` absent) mais composé uniquement d'actions
+    //    de lecture ou coordination (`plan_de_lots`, `conversation_read`, `sql_query`) ne doit PAS
+    //    gonfler « sans preuve ».
+    it('un tour de simple suivi (actions lecture/coordination seules, sans photo git) sort de « sans preuve »', () => {
+      const action = (name: string): unknown => ({ kind: 'action', name, ok: true, data: {} })
+      const etape = etapeDe({}, [
+        action('plan_de_lots'),
+        action('conversation_read'),
+        action('lire_mes_messages'),
+        texte('Suivi du plan mis à jour.')
+      ])
+      expect(etape.statut).toBe('prouve')
+      expect(etape.constat).toBe('discussion ou suivi — aucune modification')
+    })
+
+    it('DISCRIMINANT : `fichiersEcrits: []` avec une action de modification (`edit_file`) reste « sans preuve »', () => {
+      const edit = { kind: 'action', name: 'edit_file', ok: true, data: { path: 'src/a.ts' } }
+      const etape = etapeDe({ fichiersEcrits: [] }, [edit, texte('Modifié.')])
+      expect(etape.statut).toBe('sans-preuve')
+      expect(etape.constat).toBe('fini sans vérification')
+    })
+
+    it('DISCRIMINANT : un tour mixte (lecture + action de modification `restart_app`) reste « sans preuve »', () => {
+      const lecture = { kind: 'action', name: 'conversation_read', ok: true, data: {} }
+      const modif = { kind: 'action', name: 'restart_app', ok: true, data: {} }
+      const etape = etapeDe({}, [lecture, modif, texte('Redémarré.')])
+      expect(etape.statut).toBe('sans-preuve')
+      expect(etape.constat).toBe('fini sans vérification')
+    })
+
+    it('DISCRIMINANT : une trace disque sur l’étape empêche « rien à vérifier » même si `fichiersEcrits` est vide', () => {
+      const { etapes } = carteDuFil({
+        fil: [
+          user('modifie a.ts', 1_000),
+          asst(1_100, [texte('fait')], { turnId: 't1', fichiersEcrits: [] })
+        ],
+        traces: [{ timestamp: new Date(1_200).toISOString(), paths: ['src/a.ts'] }]
+      })
+      expect(etapes[0].statut).toBe('sans-preuve')
+      expect(etapes[0].constat).toBe('fini sans vérification')
+    })
+
+    it('une orchestration validée en attente de publication avec garde « commit demandé » n’est pas refusée', () => {
+      // Entrée qui doit faire échouer une correction trop large : `merge-failed` avec la même garde
+      // « commit demandé » doit rester refusé.
+      const attenteAvecCommit = {
+        kind: 'action',
+        name: 'orchestrate',
+        ok: true,
+        data: {
+          gateBlocked: true,
+          gateReasons: [
+            'intégration locale non terminée',
+            'blocage d’intégration: base-dirty — fichiers en cause: src/a.ts',
+            'Commit demande sans identite Git publiee verifiable'
+          ]
+        }
+      }
+      const conflitAvecCommit = {
+        kind: 'action',
+        name: 'orchestrate',
+        ok: true,
+        data: {
+          gateBlocked: true,
+          gateReasons: [
+            'intégration locale non terminée',
+            'blocage d’intégration: merge-failed — conflit sur src/a.ts',
+            'Commit demande sans identite Git publiee verifiable'
+          ]
+        }
+      }
+      const attente = etapeDe({}, [attenteAvecCommit])
+      expect(attente.statut).toBe('prouve')
+      expect(attente.constat).toContain('en attente de publication')
+      expect(etapeDe({}, [conflitAvecCommit]).statut).toBe('refuse')
+    })
   })
 
-  it('un tour en échec ou arrêté : refusé', () => {
+  it('un tour en échec ou arrêté : refusé avec son motif réel d’arrêt', () => {
     const echec = carteDuFil({
       fil: [user('a', 1), asst(2, [texte('x')], { status: 'failed', error: 'quota épuisé' })]
     })
     expect(echec.etapes[0]).toMatchObject({
       statut: 'refuse',
-      constat: 'tour en échec : quota épuisé'
+      constat: 'tour en échec : quota épuisé',
+      motifArret: 'limite-quota'
     })
-    const arrete = carteDuFil({ fil: [user('a', 1), asst(2, [], { status: 'cancelled' })] })
-    expect(arrete.etapes[0]).toMatchObject({
+    const stop = carteDuFil({ fil: [user('a', 1), asst(2, [], { status: 'cancelled' })] })
+    expect(stop.etapes[0]).toMatchObject({
       statut: 'refuse',
-      constat: 'tour arrêté avant la fin'
+      constat: 'tour arrêté avant la fin (bouton Stop)',
+      motifArret: 'bouton-stop'
+    })
+    const fermeture = carteDuFil({ fil: [user('a', 1), asst(2, [], { status: 'interrupted' })] })
+    expect(fermeture.etapes[0]).toMatchObject({
+      statut: 'refuse',
+      constat: 'tour arrêté avant la fin (fermeture de l’app)',
+      motifArret: 'fermeture-app'
+    })
+    const quota = carteDuFil({
+      fil: [
+        user('a', 1),
+        asst(2, [], {
+          status: 'interrupted',
+          error: 'agy : Individual quota reached. Resets in 4h.'
+        })
+      ]
+    })
+    expect(quota.etapes[0]).toMatchObject({
+      statut: 'refuse',
+      constat: 'tour arrêté avant la fin (limite de quota)',
+      motifArret: 'limite-quota'
+    })
+    const erreurModele = carteDuFil({
+      fil: [
+        user('a', 1),
+        asst(
+          2,
+          [
+            {
+              kind: 'action',
+              name: 'orchestrate',
+              ok: false,
+              data: { error: 'Fan-out build : agy : entrée ACP vide' }
+            }
+          ],
+          { status: 'interrupted' }
+        )
+      ]
+    })
+    expect(erreurModele.etapes[0]).toMatchObject({
+      statut: 'refuse',
+      constat: 'tour arrêté avant la fin (erreur du modèle)',
+      motifArret: 'erreur-modele'
+    })
+    // Discriminant : une prose de l'agent parlant de quota pendant un arrêt app reste fermeture-app.
+    const proseInoffensive = carteDuFil({
+      fil: [
+        user('a', 1),
+        asst(2, [texte('Je regarde pourquoi quota exceeded arrive.')], { status: 'interrupted' })
+      ]
+    })
+    expect(proseInoffensive.etapes[0]).toMatchObject({
+      statut: 'refuse',
+      constat: 'tour arrêté avant la fin (fermeture de l’app)',
+      motifArret: 'fermeture-app'
     })
   })
 

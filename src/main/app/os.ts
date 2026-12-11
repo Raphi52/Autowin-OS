@@ -83,7 +83,11 @@ import {
   type AutoCloseReport,
   type VerificationAvantPublication
 } from '../runs/run-autoclose'
-import { publierTourDeChat, type ChatTurnStart } from '../chat/chat-turn-publication'
+import {
+  publierLaCopieQuitteeDuFil,
+  publierTourDeChat,
+  type ChatTurnStart
+} from '../chat/chat-turn-publication'
 import { estUnPassageDePorte } from '../orchestration/garder-un-essai'
 import type { TypageAvantPublication } from '../verify/typage-avant-publication'
 import { sharedBrainRoot } from '../brain/brain-context'
@@ -397,7 +401,7 @@ export class AutowinOS {
     const deps = {
       ...this.orchestratorDeps,
       executionWorkspace: depot,
-      worktrees: this.copiesParDepot ? this.copiesParDepot.pour(workspace) : this.worktrees,
+      worktrees: this.coordinateurDuDepot(workspace),
       decompose: this.decomposeurPour(depot),
       // Hors de tout dépôt, rien ne se publie : le run n'a pas de racine où publier.
       closeGreenRun: racine ? this.fermetureDeRunPour(racine) : undefined
@@ -551,7 +555,7 @@ export class AutowinOS {
     // Ne pas payer un appel de modèle pour apprendre qu'une demande de trois mots ne mérite rien.
     if (!meriteUneDecision(task)) return undefined
     const profiles = loadWorkflowProfiles().profiles
-    // Le modèle des petites tâches (réglage du Routeur ; Haiku par défaut) CHOISIT dans
+    // Le modèle des petites tâches (réglage du Routeur ; Opus en effort bas par défaut) CHOISIT dans
     // le catalogue. Il ne compose jamais : un « nouveau » repart sur le modèle du chat, seul à
     // écrire un graphe (`workflow-dynamic.ts`, ModeDecision).
     let decision = await demanderDecisionWorkflow(
@@ -1049,11 +1053,15 @@ export class AutowinOS {
   }
   private set lastAutoClose(report: AutoCloseReport | undefined) {
     this.dernierRapport = report
-    if (report && !saveLastAutoCloseReport(report)) {
-      console.warn(
-        '[cloture auto] dernier rapport non persisté : il ne survivra pas au redémarrage'
-      )
-    }
+    // Écrit hors du fil : le setter rend la main tout de suite, un refus du disque se dit à l'arrivée.
+    if (!report) return
+    void saveLastAutoCloseReport(report).then((pose) => {
+      if (!pose) {
+        console.warn(
+          '[cloture auto] dernier rapport non persisté : il ne survivra pas au redémarrage'
+        )
+      }
+    })
   }
 
   setAutoClose(enabled: boolean): void {
@@ -1126,51 +1134,58 @@ export class AutowinOS {
       // Le dépôt de la porte est celui DU FIL, noté sur sa copie : un projet lié ou un autre dépôt git ne se devine
       // pas dans sa copie. Le dépôt d'Autowin ne sert que de repli, pour un fil qui n'a pas de copie notée.
       // fix-ok: sans le dépôt du fil, la porte viserait Autowin et le travail d'un projet lié n'entrerait pas dans sa branche.
-      const depot =
-        this.conversations.get(tour.conversationId)?.copieDuFil?.depot ??
-        this.worktreeManager?.baseRepo
+      const copieDuFil = this.conversations.get(tour.conversationId)?.copieDuFil
+      const depot = copieDuFil?.depot ?? this.worktreeManager?.baseRepo
+      // La porte d'un fil en copie : la publication d'une copie, la même que « Garder ».
+      const porte =
+        worktrees && depot
+          ? {
+              depot,
+              publication: {
+                ouvrir: (runId: string) =>
+                  worktrees.beginAsync(runId, 'Porte du fil', true, {
+                    task: `porte du fil ${tour.conversationId}`,
+                    role: 'command' as const,
+                    conversationId: tour.conversationId
+                  }),
+                fermer: (runId: string, publier: boolean) =>
+                  worktrees.endAsync(runId, { merge: publier })
+              },
+              // la porte reçoit le dossier de données, sans quoi la racine unique n'entre jamais par la primitive.
+              dossierDeDonnees: ensureAutowinAppData()
+            }
+          : undefined
       const report = await publierTourDeChat({
         ...tour,
         autresToursEnCours: enCours,
         traces: await readRecentConversationFileTraces(),
-        // La porte d'un fil en copie : la publication d'une copie, la même que « Garder ».
-        ...(worktrees && depot
-          ? {
-              porte: {
-                depot,
-                publication: {
-                  ouvrir: (runId: string) =>
-                    worktrees.beginAsync(runId, 'Porte du fil', true, {
-                      task: `porte du fil ${tour.conversationId}`,
-                      role: 'command',
-                      conversationId: tour.conversationId
-                    }),
-                  fermer: (runId: string, publier: boolean) =>
-                    worktrees.endAsync(runId, { merge: publier })
-                },
-                // la porte reçoit le dossier de données, sans quoi la racine unique n'entre jamais par la primitive.
-                dossierDeDonnees: ensureAutowinAppData()
-              }
-            }
-          : {})
+        ...(porte ? { porte } : {})
       })
-      if (report) {
-        this.lastAutoClose = report
+      // Le travail laissé dans la copie notée d'un fil qui n'y travaillait plus à ce tour (conv-2020, 20/11/2026) :
+      // sans ce passage, il ne serait jamais entré dans son dépôt (voir `publierLaCopieQuitteeDuFil`).
+      const rapportDeLaCopie =
+        porte && copieDuFil?.chemin
+          ? await publierLaCopieQuitteeDuFil({ ...tour, copie: copieDuFil.chemin, porte })
+          : undefined
+      for (const rendu of [report, rapportDeLaCopie]) {
+        if (!rendu) continue
+        this.lastAutoClose = rendu
         // fix-ok: seul le panneau Git recevait le refus d'un tour ; l'écriture dans le fil n'existait
         // qu'à la reprise au démarrage. Le refus d'un tour va désormais dans le fil de ce tour.
-        annonceRefusDuProjet(this.conversations, tour.conversationId, report.project)
+        annonceRefusDuProjet(this.conversations, tour.conversationId, rendu.project)
         // Le panneau ne garde que le DERNIER rapport : le journal garde chaque issue, motif compris.
-        const laisses = (report.exclus ?? []).map((e) => `${e.path} (${e.motif})`).join(', ')
+        const laisses = (rendu.exclus ?? []).map((e) => `${e.path} (${e.motif})`).join(', ')
         console.log(
           '[enchainement chat]',
-          report.runId,
+          rendu.runId,
+          rendu === rapportDeLaCopie ? '(copie quittée par le fil)' : '',
           '→',
-          JSON.stringify(report.project).slice(0, 400),
+          JSON.stringify(rendu.project).slice(0, 400),
           laisses ? `; laissés en attente : ${laisses}` : ''
         )
-        // Même signal que la fin d'une tâche d'agent : le panneau Git relit le dernier rapport.
-        this.worktreeActivityListener?.(this.getWorktreeActivity())
       }
+      // Même signal que la fin d'une tâche d'agent : le panneau Git relit le dernier rapport.
+      if (report || rapportDeLaCopie) this.worktreeActivityListener?.(this.getWorktreeActivity())
       return report
     })
     this.chatTurnPublications = next.catch(() => undefined)
@@ -1298,9 +1313,21 @@ export class AutowinOS {
     return this.tousLesCoordinateurs().flatMap((coordinateur) => coordinateur.activity())
   }
 
-  /** Les coordinateurs ouverts, tous dépôts confondus (un objet monté sans constructeur n'a que le principal). */
-  private tousLesCoordinateurs(): RunWorktreeCoordinator[] {
+  /**
+   * Les coordinateurs ouverts, tous dépôts confondus (un objet monté sans constructeur n'a que le principal).
+   * Public : le tri des travaux non publiés (`marquer_travail_trie`) cherche le dépôt de chaque travail.
+   */
+  tousLesCoordinateurs(): RunWorktreeCoordinator[] {
     return this.copiesParDepot?.tous() ?? (this.worktrees ? [this.worktrees] : [])
+  }
+
+  /**
+   * Le gestionnaire de copies du dépôt qui porte `dossier` : celui du dossier principal pour lui et ses
+   * copies, celui de l'autre dépôt sinon (ouvert à la première demande), aucun hors de tout dépôt.
+   * Public : la copie de vérification (`bureauDeVerification`) naît du dépôt du FIL, comme celle d'un run.
+   */
+  coordinateurDuDepot(dossier?: string): RunWorktreeCoordinator | undefined {
+    return this.copiesParDepot ? this.copiesParDepot.pour(dossier) : this.worktrees
   }
 
   /** Le coordinateur qui suit cet agent : celui de son dépôt, sinon celui du dossier principal. */
@@ -1963,6 +1990,9 @@ export class AutowinOS {
   budget(): ReturnType<CostAggregator['budgetStatus']> {
     return this.cost.budgetStatus()
   }
+  reperesDeCout(conversationId?: string): ReturnType<CostAggregator['reperesDeCout']> {
+    return this.cost.reperesDeCout(conversationId)
+  }
   trustRanking(): ReturnType<TrustLedger['ranking']> {
     return this.trust.ranking()
   }
@@ -2032,7 +2062,10 @@ export class AutowinOS {
    * n'est jamais passée s'affichait comme un run vert ordinaire.
    */
   async listRuns(): Promise<RunEntry[]> {
-    const avecConversation = attachConversationIds(await scanRuns(), this.conversations.list())
+    const avecConversation = attachConversationIds(
+      await scanRuns(),
+      this.conversations.listResumes()
+    )
     return attachPublicationStates(
       avecConversation,
       this.tousLesCoordinateurs().flatMap((coordinateur) => coordinateur.runRecords())

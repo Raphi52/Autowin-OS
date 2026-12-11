@@ -271,8 +271,10 @@ describe.skipIf(process.platform !== 'win32')(
  */
 describe('processus de capture — lancement lent et fil sans bureau (conv-1077)', () => {
   const fauxLanceur = (
-    bureaux: string[],
-    bloqueMs = 0
+    /** Les bureaux vivants que rend `list`, ou l'erreur qu'il rend à la place. */
+    bureaux: string[] | { erreur: string },
+    bloqueMs = 0,
+    demarrageMs = 5
   ): { lancer: LanceurCapture; lancements: number[]; tues: number[] } => {
     const lancements: number[] = []
     const tues: number[] = []
@@ -282,6 +284,8 @@ describe('processus de capture — lancement lent et fil sans bureau (conv-1077)
       while (Date.now() - debut < bloqueMs) {
         // attente active voulue
       }
+      // Comme hdesk-tv.ps1 : la demande attend dans le tube que le script soit prêt (`pret`).
+      const pretA = Date.now() + demarrageMs
       const n = lancements.push(Date.now())
       const stdout = new PassThrough()
       const stdin = new PassThrough()
@@ -299,9 +303,13 @@ describe('processus de capture — lancement lent et fil sans bureau (conv-1077)
       stdin.setEncoding('utf8')
       stdin.on('data', (ligne: string) => {
         if (ligne.trim() === 'list')
-          setTimeout(() => stdout.write(`${JSON.stringify({ bureaux })}\n`), 10)
+          setTimeout(
+            () =>
+              stdout.write(`${JSON.stringify(Array.isArray(bureaux) ? { bureaux } : bureaux)}\n`),
+            Math.max(0, pretA - Date.now()) + 10
+          )
       })
-      setTimeout(() => stdout.write('{"pret":true}\n'), 5)
+      setTimeout(() => stdout.write('{"pret":true}\n'), demarrageMs)
       return proc as unknown as ChildProcessWithoutNullStreams
     }
     return { lancer, lancements, tues }
@@ -318,6 +326,36 @@ describe('processus de capture — lancement lent et fil sans bureau (conv-1077)
       expect(f.lancements).toHaveLength(1)
       // Jumeau : l'inactivité arrête toujours le processus, une fois la demande servie.
       expect(f.tues).toHaveLength(0)
+      await new Promise((r) => setTimeout(r, 250))
+      expect(f.tues).toHaveLength(1)
+    } finally {
+      c.detruire()
+      rmSync(reg, { recursive: true, force: true })
+    }
+  })
+
+  /*
+   * 2026-11-13 : le même cercle, une marche plus loin. `spawn powershell.exe` a encore figé l'app
+   * jusqu'à 20 s, 17 fois dans la journée (gels.jsonl : 11 entre 10:23 et 10:29 UTC, 6 entre 16:20 et
+   * 16:23). Chaque lancement repartait 8,5 à 8,8 s après la fin du précédent : les 8 s du minuteur
+   * d'inactivité, plus le délai de la nouvelle demande (0,5 s après un autre gel qui le retenait).
+   * Une fois lancé, le script mettait plus de 8 s à se dire prêt (0,5 s en temps normal). Le minuteur
+   * le tuait alors que sa première demande attendait encore sa réponse.
+   * fix-ok: entrée qui fait échouer si le correctif est faux — script prêt 300 ms après son lancement pour 100 ms d'inactivité (rouge mesuré avant correction : « expected { ok: false, …(1) } »).
+   */
+  it('démarrage plus lent que le délai d’inactivité : la demande en attente n’est pas tuée', async () => {
+    // ENTRÉE QUI DOIT FAIRE ÉCHOUER CE TEST si le minuteur court pendant une demande : un script qui
+    // se dit prêt 300 ms après son lancement, pour 100 ms d'inactivité.
+    const f = fauxLanceur(['a'], 0, 300)
+    const reg = mkdtempSync(join(tmpdir(), 'tv-demarrage-reg-'))
+    const c = new CapteurHdesk(tmpdir(), reg, { lancer: f.lancer, inactiviteMs: 100 })
+    try {
+      expect(await c.listeVivants()).toEqual({ ok: true, vivants: ['a'] })
+      expect(f.tues).toHaveLength(0)
+      // La demande suivante reprend le MÊME processus : pas de nouveau lancement qui figerait l'app.
+      expect(await c.listeVivants()).toEqual({ ok: true, vivants: ['a'] })
+      expect(f.lancements).toHaveLength(1)
+      // Jumeau : sans demande en attente, l'inactivité arrête toujours le processus.
       await new Promise((r) => setTimeout(r, 250))
       expect(f.tues).toHaveLength(1)
     } finally {
@@ -357,6 +395,27 @@ describe('processus de capture — lancement lent et fil sans bureau (conv-1077)
         { id: 'vivant', travail: 'preuve', conversationId: 'conv-1' }
       ])
       expect(f.lancements).toHaveLength(1)
+    } finally {
+      c.detruire()
+      rmSync(reg, { recursive: true, force: true })
+    }
+  })
+
+  /*
+   * 2026-11-21 : le guet du fil retire 1 au chiffre rouge pour chaque bureau absent de la liste.
+   * Une liste en erreur rendue vide les aurait tous « fermés » d'un coup.
+   */
+  it('liste en erreur : la lecture échoue, elle ne rend pas « aucun bureau », la fiche reste', async () => {
+    const f = fauxLanceur({ erreur: 'capture indisponible' })
+    const reg = mkdtempSync(join(tmpdir(), 'tv-erreur-reg-'))
+    writeFileSync(
+      join(reg, 'vivant.json'),
+      JSON.stringify({ id: 'vivant', travail: 'preuve', conversationId: 'conv-1' })
+    )
+    const c = new CapteurHdesk(tmpdir(), reg, { lancer: f.lancer })
+    try {
+      await expect(c.bureaux('conv-1')).rejects.toThrow('capture indisponible')
+      expect(lireRegistre(reg).map((e) => e.id)).toEqual(['vivant'])
     } finally {
       c.detruire()
       rmSync(reg, { recursive: true, force: true })
@@ -523,14 +582,28 @@ describe('TV interactive — geste vers hdesk-act', () => {
   })
   it('refuse un identifiant hors ^[a-zA-Z0-9_-]+$ sans rien lancer', async () => {
     expect(() => argumentsAct('R', { id: 'a b;calc', x: 1, y: 1 })).toThrow(/invalide/)
+    // Refusé avant le script : rien n'est parti, le refaire ne double rien.
     expect(await agirHdesk('R', { id: '../x', x: 1, y: 1 })).toEqual({
       ok: false,
-      message: 'Identifiant de bureau invalide.'
+      message: 'Identifiant de bureau invalide.',
+      arrive: 'non',
+      refaisable: true
     })
   })
   it('refuse des coordonnées non finies ou négatives', () => {
     expect(() => argumentsAct('R', { id: 'a', x: NaN, y: 1 })).toThrow()
     expect(() => argumentsAct('R', { id: 'a', x: -1, y: 1 })).toThrow()
+    expect(() => argumentsAct('R', { id: 'a', x: 1 })).toThrow(/Coordonnées invalides/)
+  })
+  // « Appuie, puis tape sans recliquer » ne donne pas de point : la frappe part vers le focus clavier
+  // (scripts/hdesk-act.cs). Un clic ou la molette sans point restent refusés.
+  it('sans x/y : frappe sans clic acceptée, sans -X/-Y ; clic ou molette refusés', () => {
+    const a = argumentsAct('R', { id: 'a', sansClic: true, touche: 'Entree' })
+    expect(a.slice(5)).toEqual(['-InstanceId', 'a', '-Touche', 'Entree', '-SansClic'])
+    expect(() => argumentsAct('R', { id: 'a', touche: 'Entree' })).toThrow(/focus clavier/)
+    expect(() => argumentsAct('R', { id: 'a', sansClic: true, molette: 2 })).toThrow(
+      /focus clavier/
+    )
   })
   // Hdesk-act.cs range x et y sur 16 bits (lParam) — x = 70000 cliquait AILLEURS, sans erreur.
   it('refuse des coordonnées énormes (> 32767) ; jumeau accepté à 32767', () => {
@@ -577,6 +650,8 @@ describe.skipIf(process.platform !== 'win32')('journal des gestes — vrai hdesk
         reg
       )
       expect(r.ok).toBe(false)
+      // Ligne JSON du vrai script sur stdout : le bureau n'existe pas, rien n'est parti.
+      expect(r).toMatchObject({ arrive: 'non', refaisable: true })
       const brut = readFileSync(join(reg, `${id}.gestes.jsonl`), 'utf8')
       expect(brut).not.toContain('secret123')
       expect(lignes(reg, id)).toEqual([
@@ -711,15 +786,33 @@ describe('refus de hdesk-act — code en tête', () => {
   it('un refus sans code reste un message, sans code inventé', () => {
     expect(refusAct('Bureau introuvable.')).toEqual({ ok: false, message: 'Bureau introuvable.' })
   })
+  // Le refus dit aussi, par sa ligne JSON de stdout, si le geste est parti et s'il peut être refait.
+  it('lit `arrive` et `refaisable` de la ligne JSON de stdout ; valeurs inconnues ignorées', () => {
+    expect(
+      refusAct(
+        '[REFUSE] Appui par l’accessibilite refuse.',
+        '{"instanceId":"a","arrive":"incertain","refaisable":false}\n'
+      )
+    ).toEqual({
+      ok: false,
+      code: 'REFUSE',
+      message: 'Appui par l’accessibilite refuse.',
+      arrive: 'incertain',
+      refaisable: false
+    })
+    expect(refusAct('x', '{"arrive":"peut-etre","refaisable":"oui"}')).toEqual({
+      ok: false,
+      message: 'x'
+    })
+    expect(refusAct('x', 'pas de json')).toEqual({ ok: false, message: 'x' })
+  })
 })
 
 describe('remplir un champ — valeur sur l’entrée standard', () => {
   it('-Remplir -TexteEntree, la valeur jamais dans la ligne de commande ; vide = vider', () => {
     const g = { id: 'b1', element: '@k3f9a2:e4', valeur: 'mot-a-garder' }
     const a = argumentsElement('R', g)
-    expect(a).toEqual(
-      expect.arrayContaining(['-Element', '@k3f9a2:e4', '-Remplir', '-TexteEntree'])
-    )
+    expect(a).toEqual(expect.arrayContaining(['-Element:@k3f9a2:e4', '-Remplir', '-TexteEntree']))
     expect(a.join(' ')).not.toContain('mot-a-garder')
     expect(texteDuGeste(g)).toBe('mot-a-garder')
     expect(texteDuGeste({ id: 'b1', element: 'x', valeur: '' })).toBe('')
@@ -752,6 +845,13 @@ describe('TV interactive — retour de hdesk-act', () => {
   })
   it('reste ok sans JSON lisible', () => {
     expect(resultatAct('rien')).toEqual({ ok: true })
+  })
+  it('garde `arrive` et `refaisable` du geste réussi', () => {
+    const out = '{"instanceId":"a","x":1,"y":2,"messages":2,"arrive":"oui","refaisable":false}'
+    expect(resultatAct(out)).toMatchObject({
+      ok: true,
+      action: { arrive: 'oui', refaisable: false }
+    })
   })
 })
 
@@ -1031,7 +1131,9 @@ describe.skipIf(process.platform !== 'win32' || !process.env.AUTOWIN_HDESK_REEL)
         // 2026-10-31 : le refus dit OU sont les fenetres (titre + rectangle ecran),
         // sans quoi l'agent retente a l'aveugle (6 echecs sur 16 en 10 jours).
         expect(brut).toMatchObject({
-          message: expect.stringMatching(/Fenetres visibles .*"[^"]*" \(-?\d+,-?\d+\)-\(-?\d+,-?\d+\)/)
+          message: expect.stringMatching(
+            /Fenetres visibles .*"[^"]*" \(-?\d+,-?\d+\)-\(-?\d+,-?\d+\)/
+          )
         })
       } finally {
         c.detruire()

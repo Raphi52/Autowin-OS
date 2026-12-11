@@ -44,6 +44,7 @@ import {
   transmettreDossiersDuChat
 } from './dossiers-du-chat'
 import { RiviereDuProjet } from './RiviereDuProjet'
+import { RechercheDuBoard } from './RechercheDuBoard'
 import type { SourceDeTache } from './TachesDeLaDemande'
 import { TicketsView } from './TicketsView'
 import { ViewTopBar } from './ViewTopBar'
@@ -96,6 +97,9 @@ export function CarteDesBesoinsView({
   // quand ils avaient leur propre écran.
   const [ticketsOuverts, setTicketsOuverts] = useState(section === 'tickets')
   if (section === 'tickets' && !ticketsOuverts) setTicketsOuverts(true)
+  // La recherche aussi : montée à la première visite, puis gardée, pour retrouver sa saisie au retour.
+  const [rechercheOuverte, setRechercheOuverte] = useState(section === 'recherche')
+  if (section === 'recherche' && !rechercheOuverte) setRechercheOuverte(true)
   const [carte, setCarte] = useState<CarteDesBesoins | null>(null)
   // La fiche RUN.md de chaque demande : le lien « RUN.md » des post-it.
   const [fiches, setFiches] = useState<FichesDesDemandes>({})
@@ -357,10 +361,11 @@ export function CarteDesBesoinsView({
         onSelect={choisirSection}
         tabs={[
           { id: 'demandes', label: t('vue.onglet.demandes') },
-          { id: 'tickets', label: t('vue.onglet.tickets') }
+          { id: 'tickets', label: t('vue.onglet.tickets') },
+          { id: 'recherche', label: t('vue.onglet.recherche') }
         ]}
-        // Les compteurs, le dossier et le rouage parlent des post-it : ils ne suivent pas l'onglet
-        // Tickets, qui porte sa propre barre (source, filtres, actions).
+        // Les compteurs, le dossier et le rouage parlent des post-it : ils ne suivent ni l'onglet
+        // Tickets, qui porte sa propre barre (source, filtres, actions), ni la Recherche.
         actions={
           section === 'demandes' && (
             <span className="besoins-entete">
@@ -516,6 +521,20 @@ export function CarteDesBesoinsView({
           hidden={section !== 'tickets'}
         >
           <TicketsView active={active && section === 'tickets'} />
+        </div>
+      )}
+
+      {rechercheOuverte && (
+        <div
+          className="besoins-onglet"
+          data-testid="besoins-onglet-recherche"
+          hidden={section !== 'recherche'}
+        >
+          <RechercheDuBoard
+            actif={active && section === 'recherche'}
+            carte={carteAffichee}
+            ouvrir={ouvrir}
+          />
         </div>
       )}
     </section>

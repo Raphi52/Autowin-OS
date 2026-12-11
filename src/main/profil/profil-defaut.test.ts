@@ -15,43 +15,48 @@ const claude = (model: string, efforts: ImportedModel['reasoningEfforts']): Impo
 })
 
 const roles = {} as Record<Role, RoleBinding>
+// Fable et Haiku restent au catalogue : le profil doit quand même choisir Opus partout.
 const CATALOGUE = [
   claude('claude-fable-5-2', ['high', 'low', 'medium', 'max']),
-  claude('claude-haiku-5-5', ['medium', 'low', 'max'])
+  claude('claude-haiku-5-5', ['medium', 'low', 'max']),
+  claude('claude-opus-5-5', ['high', 'low', 'medium', 'xhigh', 'max'])
 ]
 
 describe('profil « Défaut » fourni avec l’application', () => {
-  it('pose Fable 5.2 moyen en orchestrateur, Haiku 5.5 max en sous-agent et en petites tâches', () => {
+  it('pose Opus 5.5 très élevé en orchestrateur et en sous-agent, Opus 5.5 léger en petites tâches', () => {
     const defaut = profilParDefaut(CATALOGUE, roles)
     expect(defaut?.profile.name).toBe('Défaut')
     expect(defaut?.profile.topology.orchestrator).toMatchObject({
-      modelId: 'claude/claude-fable-5-2',
-      reasoningEffort: 'medium'
+      modelId: 'claude/claude-opus-5-5',
+      reasoningEffort: 'xhigh'
     })
     expect(defaut?.profile.topology.subagents).toEqual([
       {
         slotId: 'subagent-1',
         provider: 'claude',
-        modelId: 'claude/claude-haiku-5-5',
-        reasoningEffort: 'max'
+        modelId: 'claude/claude-opus-5-5',
+        reasoningEffort: 'xhigh'
       }
     ])
     expect(defaut?.petitesTaches).toEqual({
       provider: 'claude',
-      model: 'claude-haiku-5-5',
-      reasoningEffort: 'max'
+      model: 'claude-opus-5-5',
+      reasoningEffort: 'low'
     })
     // La topologie proposée doit passer la validation qui garde l'application d'un profil.
     expect(() => assertTopology(defaut!.profile.topology, CATALOGUE)).not.toThrow()
   })
 
   it('un effort que le modèle ne propose pas retombe sur son effort par défaut', () => {
-    const defaut = profilParDefaut(
-      [claude('claude-fable-5-2', ['high']), claude('claude-haiku-5-5', ['low'])],
-      roles
-    )
+    const defaut = profilParDefaut([claude('claude-opus-5-5', ['high', 'low'])], roles)
     expect(defaut?.profile.topology.orchestrator.reasoningEffort).toBe('high')
+    expect(defaut?.profile.topology.subagents[0].reasoningEffort).toBe('high')
     expect(defaut?.petitesTaches.reasoningEffort).toBe('low')
+  })
+
+  it('sans Opus au catalogue, le profil n’est pas proposé (jamais de repli sur Haiku)', () => {
+    const sansOpus = [claude('claude-fable-5-2', ['high']), claude('claude-haiku-5-5', ['low'])]
+    expect(profilParDefaut(sansOpus, roles)).toBeNull()
   })
 
   it('sans modèle Claude au catalogue, le profil n’est pas proposé', () => {

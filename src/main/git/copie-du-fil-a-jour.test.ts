@@ -7,7 +7,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { arbreDeLaCopie } from '../orchestration/garder-un-essai'
 import { defaultGitRunner } from '../runs/run-autoclose'
-import { ligneDeMiseAJour, mettreLaCopieDuFilAJour } from './copie-du-fil-a-jour'
+import {
+  ligneDeMiseAJour,
+  mettreLaCopieDuFilAJour,
+  recalerLaBaseSurLaCopie
+} from './copie-du-fil-a-jour'
 import { ouvrirLaCopieDeTache } from '../copies/copie-de-tache'
 import { avancerLaBaseDuFil, lireLaBaseDuFil } from './photo-du-code'
 
@@ -164,5 +168,112 @@ describe('mettreLaCopieDuFilAJour — la copie suit main sans rien perdre', () =
     const { repo, copie } = await depotEtCopie()
     const issue = await mettreLaCopieDuFilAJour({ copie, conversationId: 'conv-2', depot: repo })
     expect(issue).toEqual({ fait: 'laissee', raison: 'la copie n’a pas de base' })
+  })
+})
+
+describe('recalerLaBaseSurLaCopie — la base suit la copie posée sur main, jamais plus loin', () => {
+  it('l’agent a commité dans sa copie posée sur main : la base s’arrête au commit de main', async () => {
+    const { repo, copie } = await depotEtCopie()
+    const avant = await lireLaBaseDuFil({ dossier: copie, conversationId: 'conv-1' })
+    await unAutreFilPublie(repo)
+    const main = await git(repo, 'rev-parse', 'HEAD')
+    await git(copie, 'checkout', '-q', '--detach', main)
+    writeFileSync(join(copie, 'd.txt'), 'travail commité par l’agent\n')
+    await git(copie, 'add', 'd.txt')
+    await git(copie, 'commit', '-qm', 'travail du fil')
+
+    const issue = await recalerLaBaseSurLaCopie({ copie, conversationId: 'conv-1', depot: repo })
+
+    expect(issue).toEqual({ fait: 'recalee', depuis: avant, vers: main })
+    // Le commit de l'agent reste hors de la base : la porte le publiera.
+    const base = (await lireLaBaseDuFil({ dossier: copie, conversationId: 'conv-1' })) as string
+    expect(await git(copie, 'diff', '--name-only', base, 'HEAD')).toBe('d.txt')
+  })
+
+  it('tête restée au point de départ : rien ne bouge', async () => {
+    const { repo, copie } = await depotEtCopie()
+    const avant = await lireLaBaseDuFil({ dossier: copie, conversationId: 'conv-1' })
+    writeFileSync(join(copie, 'a.txt'), 'travail du fil\n')
+    await unAutreFilPublie(repo)
+
+    const issue = await recalerLaBaseSurLaCopie({ copie, conversationId: 'conv-1', depot: repo })
+
+    expect(issue).toEqual({ fait: 'inchangee' })
+    expect(await lireLaBaseDuFil({ dossier: copie, conversationId: 'conv-1' })).toBe(avant)
+  })
+})
+
+/*
+ * Mesuré le 2026-12-03 : la copie d'un fil s'ouvre sur une PHOTO du dossier partagé, posée juste
+ * au-dessus de main avec le travail non commité des autres fils (32 fichiers ce jour-là). Après un
+ * refus, l'agent pose sa tête sur ce commit de main, comme on le lui demande. Le dernier commit de
+ * main commun à la tête et à la base est alors le même : la base ne suivait pas, la porte publiait le
+ * « retrait » des 32 fichiers étrangers et refusait une seconde fois (« modifié et non commité »).
+ */
+describe('recalerLaBaseSurLaCopie — base posée sur une photo du dossier partagé', () => {
+  /** La copie s'ouvre pendant qu'un autre fil a laissé `c.txt` modifié et non commité. */
+  async function copieOuverteSurUnePhoto(): Promise<{
+    repo: string
+    copie: string
+    photo: string
+    main: string
+  }> {
+    const racine = mkdtempSync(join(tmpdir(), 'autowin-copie-photo-'))
+    dossiers.push(racine)
+    const repo = join(racine, 'depot')
+    mkdirSync(repo)
+    await git(repo, 'init', '-b', 'main')
+    await git(repo, 'config', 'user.name', 'Test')
+    await git(repo, 'config', 'user.email', 'test@example.invalid')
+    writeFileSync(join(repo, 'a.txt'), 'a d’origine\n')
+    writeFileSync(join(repo, 'c.txt'), 'c d’origine\n')
+    await git(repo, 'add', '-A')
+    await git(repo, 'commit', '-m', 'base')
+    writeFileSync(join(repo, 'c.txt'), 'c modifié par un autre fil, non commité\n')
+    const ouverte = await ouvrirLaCopieDeTache({
+      dossierDeDonnees: racine,
+      depot: repo,
+      tache: 'conv-1',
+      sansDistant: true
+    })
+    if (!ouverte.ok) throw new Error(ouverte.raison)
+    const photo = (await lireLaBaseDuFil({ dossier: ouverte.chemin, conversationId: 'conv-1' }))!
+    return { repo, copie: ouverte.chemin, photo, main: await git(repo, 'rev-parse', 'HEAD') }
+  }
+
+  it('l’agent pose sa tête sur main sous la photo : la base suit, la porte ne voit que son travail', async () => {
+    const { repo, copie, photo, main } = await copieOuverteSurUnePhoto()
+    expect(photo).not.toBe(main)
+    await git(copie, 'checkout', '-q', '-f', '--detach', main)
+    writeFileSync(join(copie, 'a.txt'), 'travail du fil\n')
+
+    const issue = await recalerLaBaseSurLaCopie({ copie, conversationId: 'conv-1', depot: repo })
+
+    expect(issue).toEqual({ fait: 'recalee', depuis: photo, vers: main })
+    const base = (await lireLaBaseDuFil({ dossier: copie, conversationId: 'conv-1' })) as string
+    const arbre = await arbreDeLaCopie(copie, await defaultGitRunner())
+    expect(await git(copie, 'diff', '--name-only', base, arbre)).toBe('a.txt')
+  })
+
+  it('tête restée sur la photo : rien ne bouge', async () => {
+    const { repo, copie, photo } = await copieOuverteSurUnePhoto()
+    writeFileSync(join(copie, 'a.txt'), 'travail du fil\n')
+
+    const issue = await recalerLaBaseSurLaCopie({ copie, conversationId: 'conv-1', depot: repo })
+
+    expect(issue).toEqual({ fait: 'inchangee' })
+    expect(await lireLaBaseDuFil({ dossier: copie, conversationId: 'conv-1' })).toBe(photo)
+  })
+
+  it('tête sur main mais le fichier de l’autre fil gardé tel que sur la photo : la base reste', async () => {
+    const { repo, copie, photo, main } = await copieOuverteSurUnePhoto()
+    await git(copie, 'checkout', '-q', '-f', '--detach', main)
+    writeFileSync(join(copie, 'c.txt'), 'c modifié par un autre fil, non commité\n')
+
+    const issue = await recalerLaBaseSurLaCopie({ copie, conversationId: 'conv-1', depot: repo })
+
+    expect(issue.fait).toBe('laissee')
+    expect(issue.fait === 'laissee' && issue.raison).toMatch(/c\.txt/)
+    expect(await lireLaBaseDuFil({ dossier: copie, conversationId: 'conv-1' })).toBe(photo)
   })
 })

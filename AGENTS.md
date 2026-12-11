@@ -32,6 +32,17 @@
   Une interface nouvelle se regarde sur un thème sombre ET un clair : `--theme nebuleuse-verre`
   puis `--theme holographique-clair`.
 
+## Scripts — chercher avant d'écrire, ranger selon leur durée de vie
+- Avant d'écrire un script : `node scripts/trouver-script.mjs <mots>` cherche dans l'en-tête de ceux
+  du dépôt et donne leur usage ; `--tout` rend le catalogue par famille.
+- Script pour CE travail seulement (sonde, mesure, correctif d'un coup, preuve d'un tour) :
+  `.autowin-tmp/<id du fil>/`, ignoré par git et purgé par `/gc` après 7 jours sans modification.
+- `scripts/` ne reçoit qu'un outil que d'autres demandes rappelleront : la première ligne de son
+  commentaire d'en-tête dit ce qu'il fait (`scripts/trouver-script.test.mjs` refuse sinon), et il a son test.
+  Propre à une entreprise → `entreprise/<nom>/scripts/`.
+- Un script de `scripts/` que plus rien n'appelle ni ne lance est proposé à la purge par `/gc`
+  (`scripts/gc-scripts-inutilises.mjs`).
+
 ## Interface — déclinable avec nos thèmes, par défaut
 - Une couleur passe par un jeton : `var(--text)`, `--text-dim`, `--line`, `--bg-0` à `3`, `--gold`,
   `--rose`, `--ok`, `--warn`, `--err`. Transparence : `color-mix(in srgb, var(--gold) 30%, transparent)`.
@@ -50,6 +61,8 @@
   3. un push vers GitHub qui envoie un nom ou un terme d'entreprise (fichier d'un commit envoyé,
      chemin ou message de commit) : `scripts/separation-avant-push.mjs`, mêmes règles que le test.
   Il ne vérifie PAS qu'un push a été demandé.
+- Au commit, les mêmes règles refusent déjà un nom ou un terme d'entreprise : dans les fichiers
+  (`.githooks/pre-commit`) et dans le message (`.githooks/commit-msg`), copies de travail comprises.
 - `scripts/garde-npm-modules.mjs` : refuse une commande npm qui modifie `node_modules`
   pendant que l'app tourne (l'exe Electron est verrouillé, l'install casse à mi-chemin).
 - `scripts/couleurs-en-dur.mjs` : le commit (`.githooks/pre-commit`) et la suite refusent qu'un
@@ -57,6 +70,9 @@
   littéral de `theme.css` n'ait pas de valeur claire. Plafonds par fichier :
   `scripts/couleurs-en-dur.plancher.json` ; `--baisser` enregistre une baisse, sans jamais monter.
   Le commit d'une copie de travail d'agent n'y passe pas : seule la suite l'y tient.
+- `scripts/appels-bloquants.mjs` : même cliquet pour `execFileSync`, `execSync` et `spawnSync` dans
+  `src/main` hors tests (ils figent la fenêtre) — plafonds : `scripts/appels-bloquants.plancher.json`.
+  À la place : `execFileHorsFil` (`src/main/gel/execution-hors-fil.ts`) avec un délai maximal.
 
 ## Règles du dépôt — refusées par le hook des agents (`src/shared/garde-git-destructeur.ts`)
 - Arrêt d'Electron/node PAR NOM, `git stash`, `reset --hard`, `checkout`/`restore` de tout l'arbre,
@@ -81,6 +97,18 @@
   l'événement `provider-journal` du même journal de tour.
 - `scripts/conversations-sur-disque.mjs` est un MODULE à importer
   (`texteDuMessage`, `lireArchives`, `ajouterArchives`), pas une commande : lancé seul, il ne sort rien.
+- Défauts et usage MESURÉS, la matière d'un scout sur ce dépôt (une source, un relevé) :
+  - gels de la fenêtre : `node scripts/gels-classement.mjs --jours 7` les classe par appelant, remonté
+    au fichier:ligne des sources ; `--json` donne `sources` et `carte` à ses `--top` premiers appelants ;
+  - erreurs d'outil qui reviennent d'un fil à l'autre : `murs-rencontres.json`, chaque mur daté
+    porte `derniereFois` (une chaîne seule = ancien format, sans date) ;
+  - pistes déjà proposées, prises ou ignorées : `scout-pistes.json` ; une piste reproposée se compte
+    en valeurs distinctes de `run`, jamais en lignes ;
+  - saisies de l'utilisateur : `saisies-utilisateur.jsonl` (`voie` : `message` ou `orientation`) ;
+    la remise de chaque consigne envoyée pendant un tour : `orientations-en-cours.jsonl` (`par` :
+    `controle` = à l'outil suivant, `tour` = entre deux appels au modèle, `rendue` = en fin de tour) ;
+  - dépense d'un fil : `node scripts/cout-du-fil.mjs <id du fil>` la répartit par exécution et par
+    étape, et range les refus du contrôle final par origine (juge, fix-gate, nettoyage).
 
 ## Conventions
 - Français partout : commentaires, libellés, messages de commit.

@@ -32,7 +32,7 @@
  * Sortie : le bilan en JSON. Code 0 = passe faite, 1 = purge échouée ou corbeille générale illisible,
  * 2 = commande refusée.
  */
-import { appendFileSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -42,7 +42,7 @@ const JOURS_DE_GARDE = 14
 const NOM_DE_LA_RACINE = 'gc-corbeille'
 const NOM_DATE = /^(\d{4})-(\d{2})-(\d{2})$/u
 /** Sauvegardes de l'historique des conversations : uniques, et jamais recréées à l'identique. */
-const NOM_PROTEGE = /^conversations\.json|\.pre-remake$/iu
+export const NOM_PROTEGE = /^conversations\.json|\.pre-remake$/iu
 
 const absente = (erreur) => erreur?.code === 'ENOENT'
 
@@ -211,6 +211,9 @@ export function purgerLesCorbeilles({
       fichiers: vue.fichiers
     }
     try {
+      // La corbeille de `%TEMP%` (`%LOCALAPPDATA%/autowin-gc/`) n'a pas d'app qui crée `autowin-os`
+      // à côté d'elle : sa première purge s'arrêtait sur ENOENT (conv-1798, 23/11).
+      mkdirSync(donnees, { recursive: true })
       appendFileSync(journal, `${JSON.stringify({ ...ligne, geste: 'purge' })}\n`)
     } catch (erreur) {
       bilan.echecs.push({ nom, erreur: `journal impossible à écrire : ${erreur.message}` })

@@ -1,8 +1,98 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { TraceLedger } from './ledger'
+
+/*
+ * COMPTEUR DES APPELS DISQUE, armé seulement pendant une mesure (modèle :
+ * src/main/store/historique-cli-copie.test.ts). Un appel synchrone est noté par son nom ; tout appel,
+ * synchrone ou non, compte aussi dans le tour de boucle où il part (`depuisLeTour`, remis à zéro à
+ * chaque tour `setImmediate`). `lire` relit le disque SANS être compté : le test attend la ligne par
+ * lui, et ne dépend donc d'aucune fonction du module mesuré. `retardMs` simule un disque qui cale.
+ */
+const disque = vi.hoisted(() => ({
+  actif: false,
+  synchrones: [] as string[],
+  asynchrones: 0,
+  depuisLeTour: 0,
+  maxParTour: 0,
+  retardMs: 0,
+  lire: undefined as unknown as (chemin: string, encodage: 'utf8') => string
+}))
+function noterAppel(nom: string | undefined): void {
+  if (!disque.actif) return
+  if (nom) disque.synchrones.push(nom)
+  else disque.asynchrones += 1
+  disque.depuisLeTour += 1
+  disque.maxParTour = Math.max(disque.maxParTour, disque.depuisLeTour)
+}
+vi.mock('node:fs', async (importOriginal) => {
+  const reel = await importOriginal<typeof import('node:fs')>()
+  disque.lire = reel.readFileSync as typeof disque.lire
+  const comptees = Object.fromEntries(
+    (
+      [
+        'appendFileSync',
+        'writeFileSync',
+        'existsSync',
+        'mkdirSync',
+        'openSync',
+        'readSync',
+        'fstatSync',
+        'readdirSync',
+        'readFileSync'
+      ] as const
+    ).map((nom) => {
+      const f = reel[nom] as (...a: unknown[]) => unknown
+      return [nom, (...args: unknown[]) => (noterAppel(nom), f(...args))]
+    })
+  )
+  return { ...reel, ...comptees }
+})
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const reel = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...reel,
+    mkdir: (async (...args: Parameters<typeof reel.mkdir>) => {
+      noterAppel(undefined)
+      return reel.mkdir(...args)
+    }) as typeof reel.mkdir,
+    appendFile: async (...args: Parameters<typeof reel.appendFile>) => {
+      noterAppel(undefined)
+      if (disque.retardMs > 0) await new Promise((fin) => setTimeout(fin, disque.retardMs))
+      return reel.appendFile(...args)
+    }
+  }
+})
+
+/**
+ * Lance `travail` en faisant tourner la boucle d'événements à côté (phase `setImmediate`), le compteur
+ * armé. Rend le nombre de tours : zéro tour = le travail n'a jamais rendu la main.
+ */
+async function sousLaBoucle(travail: () => Promise<void>): Promise<{ tours: number }> {
+  let tours = 0
+  let actif = true
+  const tourner = (): void => {
+    if (!actif) return
+    tours += 1
+    disque.depuisLeTour = 0
+    setImmediate(tourner)
+  }
+  Object.assign(disque, { synchrones: [], asynchrones: 0, depuisLeTour: 0, maxParTour: 0 })
+  disque.actif = true
+  setImmediate(tourner)
+  try {
+    await travail()
+  } finally {
+    disque.actif = false
+    actif = false
+  }
+  return { tours }
+}
+
+const fichierDuJour = (racine: string): string =>
+  join(racine, `trace-${new Date().toISOString().slice(0, 10)}.jsonl`)
 
 /** Saut de ligne sans sequence d'echappement : cinq fois dans cette session un `\n` injecte a ete
  * transforme en vrai retour a la ligne, cassant la source. */
@@ -12,7 +102,7 @@ const dir = mkdtempSync(join(tmpdir(), 'aos-ledger-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 describe('TraceLedger — traçage append-only des agents in-app', () => {
-  it('append puis relit (du plus récent au plus ancien)', () => {
+  it('append puis relit (du plus récent au plus ancien)', async () => {
     const l = new TraceLedger(dir)
     l.append({ source: 'bus', name: 'navigate', detail: '{"tab":"memory"}', ok: true })
     l.append({ source: 'bus', name: 'create_conversation', ok: true })
@@ -21,6 +111,9 @@ describe('TraceLedger — traçage append-only des agents in-app', () => {
     expect(r).toHaveLength(3)
     expect(r[0].name).toBe('judge') // le plus récent d'abord
     expect(r[2]).toMatchObject({ source: 'bus', name: 'navigate', ok: true })
+    // Posées sur le disque : une AUTRE instance (le test suivant) les relit.
+    await l.attendreEcritures()
+    expect(l.recent(10).map((e) => e.name)).toEqual(r.map((e) => e.name))
   })
 
   it('cap n respecté', () => {
@@ -32,7 +125,7 @@ describe('TraceLedger — traçage append-only des agents in-app', () => {
     const l = new TraceLedger(join(dir, 'sub-nexiste-pas'))
     expect(l.recent()).toEqual([])
     expect(() => l.append({ source: 'pilot', name: 'x' })).not.toThrow()
-    expect(l.recent()).toHaveLength(1) // le dossier a été créé au premier append
+    expect(l.recent()).toHaveLength(1) // relue avant même d'être posée
   })
 })
 
@@ -110,15 +203,17 @@ describe('TraceLedger — bornes et santé, candidats du scout interne', () => {
     }
   })
 
-  it('65 — un échec d’écriture est compté et nommé, sans jeter', () => {
+  it('65 — un échec d’écriture est compté et nommé, sans jeter', async () => {
     const parent = mkdtempSync(join(tmpdir(), 'aos-ledger-ko-'))
     try {
-      // Le « dossier » du ledger est en réalité un FICHIER : `mkdirSync` échouera.
+      // Le « dossier » du ledger est en réalité un FICHIER : `mkdir` échouera.
       const occupe = join(parent, 'occupe')
       writeFileSync(occupe, 'pas un dossier', 'utf8')
       const l = new TraceLedger(join(occupe, 'trace'))
       expect(() => l.append({ source: 'bus', name: 'navigate', ok: true })).not.toThrow()
+      await l.attendreEcritures()
       const sante = l.sante()
+      // UN échec par événement que le disque refuse, comme quand l'écriture était bloquante.
       expect(sante.ecrituresEchouees).toBe(1)
       expect(sante.derniereErreur).toBeTruthy()
       expect(sante.enBonneSante).toBe(false)
@@ -156,6 +251,96 @@ describe('TraceLedger — bornes et santé, candidats du scout interne', () => {
         enBonneSante: true
       })
     } finally {
+      rmSync(local, { recursive: true, force: true })
+    }
+  })
+})
+
+/**
+ * GEL MESURÉ (`gels.jsonl`, 27/11 12:40) : un `appendFileSync` de ce journal a figé la fenêtre 3,4 s,
+ * appelé par `bus.trace` (src/main/index.ts) — une ligne pour CHAQUE commande du bus.
+ */
+describe('TraceLedger — écrire sans tenir le fil principal', () => {
+  // Entrée qui ferait échouer une fausse correction : UN `append` sur un dossier déjà là. L'ancien
+  // code le pose par `existsSync` + `appendFileSync` dans le tour de boucle de l'appel ; une façade
+  // (`queueMicrotask(() => appendFileSync(…))`) aussi : l'un et l'autre laissent un nom synchrone.
+  it('append ne fait AUCUN appel disque bloquant, et la ligne arrive sur le disque', async () => {
+    const local = mkdtempSync(join(tmpdir(), 'aos-ledger-horsfil-'))
+    try {
+      const l = new TraceLedger(local)
+      const { tours } = await sousLaBoucle(async () => {
+        l.append({ source: 'bus', name: 'navigate', ok: true })
+        await vi.waitFor(() =>
+          expect(disque.lire(fichierDuJour(local), 'utf8')).toContain('"navigate"')
+        )
+      })
+      expect(disque.synchrones).toEqual([])
+      expect(disque.asynchrones).toBeGreaterThan(0)
+      expect(tours).toBeGreaterThan(0)
+      expect(disque.maxParTour).toBeLessThanOrEqual(2)
+    } finally {
+      rmSync(local, { recursive: true, force: true })
+    }
+  })
+
+  it('garde l’ORDRE des lignes quand les événements arrivent pendant une écriture lente', async () => {
+    const local = mkdtempSync(join(tmpdir(), 'aos-ledger-ordre-'))
+    disque.retardMs = 20
+    try {
+      const l = new TraceLedger(local)
+      for (let i = 0; i < 30; i += 1) {
+        l.append({ source: 'bus', name: `e${i}`, ok: true })
+        if (i % 7 === 0) await new Promise((fin) => setTimeout(fin, 5))
+      }
+      // Relu AVANT d'être posé : les lignes en route font partie du journal.
+      expect(l.recent(30).map((e) => e.name)).toEqual(
+        Array.from({ length: 30 }, (_, i) => `e${29 - i}`)
+      )
+      await l.attendreEcritures()
+      const noms = disque
+        .lire(fichierDuJour(local), 'utf8')
+        .split(SAUT)
+        .filter((ligne) => ligne.trim())
+        .map((ligne) => (JSON.parse(ligne) as { name: string }).name)
+      expect(noms).toEqual(Array.from({ length: 30 }, (_, i) => `e${i}`))
+      expect(l.sante().ecrituresEchouees).toBe(0)
+    } finally {
+      disque.retardMs = 0
+      rmSync(local, { recursive: true, force: true })
+    }
+  })
+
+  it('chaque événement refusé par le disque compte un échec, même écrit par lot', async () => {
+    const parent = mkdtempSync(join(tmpdir(), 'aos-ledger-ko-lot-'))
+    try {
+      const occupe = join(parent, 'occupe')
+      writeFileSync(occupe, 'pas un dossier', 'utf8')
+      const l = new TraceLedger(join(occupe, 'trace'))
+      for (let i = 0; i < 3; i += 1) l.append({ source: 'bus', name: `e${i}` })
+      await l.attendreEcritures()
+      expect(l.sante().ecrituresEchouees).toBe(3)
+    } finally {
+      rmSync(parent, { recursive: true, force: true })
+    }
+  })
+
+  // Jumeau accepté, même borne de l'autre côté : à l'ARRÊT de l'app, ce qui attend part en bloquant.
+  it('flushSync (arrêt de l’app) pose en bloquant ce qui n’est pas encore sur le disque', async () => {
+    const local = mkdtempSync(join(tmpdir(), 'aos-ledger-arret-'))
+    disque.retardMs = 300
+    try {
+      const l = new TraceLedger(local)
+      l.append({ source: 'bus', name: 'derniere', ok: true })
+      Object.assign(disque, { synchrones: [] })
+      disque.actif = true
+      l.flushSync()
+      disque.actif = false
+      expect(disque.synchrones).toContain('appendFileSync')
+      expect(disque.lire(fichierDuJour(local), 'utf8')).toContain('"derniere"')
+      await l.attendreEcritures()
+    } finally {
+      disque.actif = false
+      disque.retardMs = 0
       rmSync(local, { recursive: true, force: true })
     }
   })

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   MOTIF_STOP_DU_CHAT,
+  constatTourArrete,
   estArretParStop,
   interruptionSansDefaut,
+  motifArretDuTour,
   motifArreterUnFil
 } from './arret-par-stop'
 
@@ -143,5 +145,93 @@ describe('interruptionSansDefaut — limite d’usage ou arrêt voulu, pas une p
         'Le grep trouve « arret demande par conv-1 (arreter_un_fil) : x » dans un fichier'
       )
     ).toBeUndefined()
+  })
+})
+
+describe('motifArretDuTour — sépare fermeture app, bouton Stop, quota et erreur modèle', () => {
+  it('classe fermeture/redémarrage de l’app distinctement', () => {
+    expect(motifArretDuTour({ status: 'interrupted' })).toBe('fermeture-app')
+    expect(
+      motifArretDuTour({
+        status: 'interrupted',
+        texte: 'run f0c2b4ec interrompu — l’application a été fermée'
+      })
+    ).toBe('fermeture-app')
+    expect(
+      motifArretDuTour({
+        status: 'interrupted',
+        error: "[abort] claude CLI interrompu : fermeture de l'application"
+      })
+    ).toBe('fermeture-app')
+    expect(constatTourArrete('fermeture-app')).toBe('tour arrêté avant la fin (fermeture de l’app)')
+  })
+
+  it('classe le clic Arrêter (bouton Stop) et arreter_un_fil distinctement', () => {
+    expect(motifArretDuTour({ status: 'cancelled' })).toBe('bouton-stop')
+    expect(
+      motifArretDuTour({
+        status: 'interrupted',
+        error: `[abort] claude CLI interrompu : ${MOTIF_STOP_DU_CHAT}`
+      })
+    ).toBe('bouton-stop')
+    expect(
+      motifArretDuTour({
+        status: 'interrupted',
+        texte: 'Tour arrêté (bouton Stop) avant toute réponse — rien n’a été exécuté.'
+      })
+    ).toBe('bouton-stop')
+    expect(constatTourArrete('bouton-stop')).toBe('tour arrêté avant la fin (bouton Stop)')
+  })
+
+  it('classe une limite de quota/usage distinctement (compte, modèle ou agy)', () => {
+    expect(
+      motifArretDuTour({
+        status: 'interrupted',
+        error: 'agy : Individual quota reached. Please upgrade your subscription.'
+      })
+    ).toBe('limite-quota')
+    expect(
+      motifArretDuTour({
+        status: 'cancelled',
+        erreursActions: ["You've hit your 5-hour limit · resets 11pm (Europe/Paris)"]
+      })
+    ).toBe('limite-quota')
+    expect(
+      motifArretDuTour({
+        status: 'failed',
+        error: "You've reached your Opus limit. Switch to another model."
+      })
+    ).toBe('limite-quota')
+    expect(constatTourArrete('limite-quota')).toBe('tour arrêté avant la fin (limite de quota)')
+  })
+
+  it('classe une coupure ou erreur du modèle distinctement', () => {
+    expect(
+      motifArretDuTour({
+        status: 'interrupted',
+        error: 'agy : entrée ACP vide'
+      })
+    ).toBe('erreur-modele')
+    expect(
+      motifArretDuTour({
+        status: 'interrupted',
+        erreursActions: [
+          "Fan-out build (rôle subagent) : aucun modèle n'a produit de sortie\n• agy : entrée ACP vide"
+        ]
+      })
+    ).toBe('erreur-modele')
+    expect(motifArretDuTour({ status: 'failed', error: 'Claude CLI exit 1' })).toBe('erreur-modele')
+    expect(constatTourArrete('erreur-modele')).toBe('tour arrêté avant la fin (erreur du modèle)')
+  })
+
+  it('discriminants : la prose du modèle citant quota ou Stop ne masque pas une fermeture app, et un tour completed n’a aucun motif', () => {
+    expect(
+      motifArretDuTour({
+        status: 'interrupted',
+        texte:
+          'Analyse en cours : le bouton Stop et les messages quota exceeded doivent être traités.'
+      })
+    ).toBe('fermeture-app')
+    expect(motifArretDuTour({ status: 'completed' })).toBeUndefined()
   })
 })

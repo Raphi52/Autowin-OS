@@ -6,7 +6,7 @@ import { useTextesSettings, type CleSettings } from '../textes-ecrans/settings'
 
 export type CapabilityKind = 'skills' | 'hooks' | 'gates' | 'tools' | 'plugins'
 type Kind = CapabilityKind
-type HookModel = 'claude' | 'codex'
+type HookModel = 'claude' | 'codex' | 'agy'
 
 interface Item {
   id: string
@@ -55,13 +55,15 @@ const META: Record<Kind, { title: string; empty: CleSettings; description: CleSe
 
 const HOOK_SOURCES: Array<{ id: HookModel; label: string }> = [
   { id: 'claude', label: 'Claude' },
-  { id: 'codex', label: 'Codex' }
+  { id: 'codex', label: 'Codex' },
+  { id: 'agy', label: 'Gemini' }
 ]
 
 function sourceClass(source?: string): string {
   if (!source) return 'is-neutral'
   if (source.includes('claude')) return 'is-claude'
   if (source.includes('codex')) return 'is-codex'
+  if (source.includes('gemini') || source.includes('agy')) return 'is-agy'
   if (source.includes('native')) return 'is-native'
   return 'is-neutral'
 }
@@ -116,9 +118,13 @@ export function CapabilitiesView({
             ? window.api.claudeHooks()
             : kind === 'hooks' && hookModel === 'codex'
               ? window.api.codexHooks()
-              : kind === 'tools' && toolSource === 'real'
-                ? window.api.toolUsage()
-                : window.api.capabilityControls(kind)
+              : kind === 'hooks' && hookModel === 'agy'
+                ? window.api.agyHooks
+                  ? window.api.agyHooks()
+                  : Promise.resolve([])
+                : kind === 'tools' && toolSource === 'real'
+                  ? window.api.toolUsage()
+                  : window.api.capabilityControls(kind)
       request
         .then((nextItems) => {
           if (!current) return
@@ -159,6 +165,12 @@ export function CapabilitiesView({
         relationKind: 'hook',
         relationSource: 'Codex',
         load: () => window.api.codexHooks()
+      },
+      {
+        label: 'capacites.relations.hooksAgy',
+        relationKind: 'hook',
+        relationSource: 'Gemini',
+        load: () => (window.api.agyHooks ? window.api.agyHooks() : Promise.resolve([]))
       },
       {
         label: 'capacites.relations.hooksAutowin',

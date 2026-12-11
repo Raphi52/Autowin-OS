@@ -13,7 +13,6 @@ import { tachesDeFondEnCours } from '../providers/taches-de-fond-suivies'
 import type { AppSnapshot, PromptSnapshot } from './types'
 import type { AppCommandBus } from './commands'
 import { pendantOperation } from '../gel/gel-main'
-import { lastUserMessageAt } from '../store/conversations'
 import { skillsInvocables } from './skills'
 import { listerCles } from '../app/coffre-cles'
 import { LEGENDE_RUNS_NON_EXAMINES } from '../dashboards/runs-scan'
@@ -116,21 +115,20 @@ export async function snapshot(bus: AppCommandBus, jalon?: (nom: string) => void
     // tete, elle faisait depasser les 120 000 caracteres de `resultat-de-commande-borne.ts` et la
     // coupe emportait `travauxNonPublies`, jamais lu. Ici, la coupe ne retire que les
     // fils les plus anciens.
+    // La date du dernier message utilisateur vient du résumé, pas des messages : un fil archivé n'aura
+    // plus ses messages en mémoire, et son résumé doit suffire à la photo.
     conversations: bus.os.conversations
-      .list()
+      .listResumes()
       // Le nom `category` de CETTE sortie est un contrat d'agent : il reste, sa source devient
       // `provider` (les deux valeurs etaient toujours egales).
-      .map((c) => {
-        const userAt = lastUserMessageAt(c.messages ?? [])
-        return {
-          id: c.id,
-          title: c.title,
-          category: c.provider,
-          updatedAt: c.updatedAt,
-          ...(userAt !== undefined ? { lastUserMessageAt: userAt } : {}),
-          ...(bus.tourDeChatActif?.(c.id) ? { tourEnCours: true } : {})
-        }
-      })
+      .map((c) => ({
+        id: c.id,
+        title: c.title,
+        category: c.provider,
+        updatedAt: c.updatedAt,
+        ...(c.lastUserMessageAt !== undefined ? { lastUserMessageAt: c.lastUserMessageAt } : {}),
+        ...(bus.tourDeChatActif?.(c.id) ? { tourEnCours: true } : {})
+      }))
   }
 }
 
@@ -157,8 +155,26 @@ export function travauxNonAnnonces(
   return nouveaux
 }
 
+/**
+ * Les repères de coût du fil du TOUR (jamais de l'onglet affiché : un tour peut se jouer dans un fil
+ * que l'utilisateur ne regarde pas). Absents tant que rien n'est mesuré : une légende seule ne dit rien.
+ */
+function reperesDeCoutPourLePrompt(
+  bus: AppCommandBus,
+  conversationId: string | undefined
+): Pick<PromptSnapshot, 'reperesDeCout'> {
+  const reperes = bus.os.reperesDeCout?.(conversationId)
+  if (!reperes || !(reperes.ceFil || reperes.uneExecution || reperes.unTourDeChat)) return {}
+  return { reperesDeCout: reperes }
+}
+
 /** Version réduite pour l'injection prompt — voir {@link PromptSnapshot}. */
-export async function snapshotForPrompt(bus: AppCommandBus, jalon?: (nom: string) => void): Promise<PromptSnapshot> {
+export async function snapshotForPrompt(
+  bus: AppCommandBus,
+  jalon?: (nom: string) => void,
+  /** Fil du tour : seuls ses repères de coût sont servis. */
+  conversationId?: string
+): Promise<PromptSnapshot> {
   const full = await bus.snapshot(jalon)
   return {
     tab: full.tab,
@@ -178,6 +194,7 @@ export async function snapshotForPrompt(bus: AppCommandBus, jalon?: (nom: string
     conversationsCount: full.conversations.length,
     ...(skillsInvocables().length > 0 ? { skillsDisponibles: skillsInvocables() } : {}),
     ...clesDuCoffrePourLePrompt(),
+    ...reperesDeCoutPourLePrompt(bus, conversationId),
     ...(bus.travauxNonAnnonces(full.travauxNonPublies).length > 0
       ? {
           travauxNonFusionnes: {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { catalogueAgy, lireModelesAgy } from './agy-modeles'
 
-// Sortie RÉELLE de `agy models` (agy 1.5.0, compte connecté, 2026-11-04).
+// Sorties RÉELLES de `agy models` (agy 1.5.0 et 1.5.25, compte connecté).
 const SORTIE_REELLE = [
   'Fetching available models...',
   'gemini-3.8-flash-high\tGemini 3.8 Flash (High)',
@@ -13,28 +13,64 @@ const SORTIE_REELLE = [
   ''
 ].join('\r\n')
 
+const SORTIE_REELLE_HYDROGEN = [
+  'Fetching available models...',
+  'gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)',
+  'gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)',
+  'gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)',
+  'gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)',
+  ''
+].join('\r\n')
+
 describe('modèles agy', () => {
-  it('sortie réelle : les 3 Gemini, avec leur libellé, et rien d’autre', () => {
+  it('regroupe les variantes d’effort d’un même modèle Gemini avec ses crans', () => {
     const modeles = lireModelesAgy(SORTIE_REELLE)
-    expect(modeles.map((m) => [m.id, m.model, m.label])).toEqual([
-      ['agy/gemini-3.8-flash-high', 'gemini-3.8-flash-high', 'Gemini 3.8 Flash (High)'],
-      ['agy/gemini-3.8-flash-medium', 'gemini-3.8-flash-medium', 'Gemini 3.8 Flash (Medium)'],
-      ['agy/gemini-3.8-flash-low', 'gemini-3.8-flash-low', 'Gemini 3.8 Flash (Low)']
+    expect(modeles).toEqual([
+      {
+        id: 'agy/gemini-3.8-flash',
+        provider: 'agy',
+        model: 'gemini-3.8-flash',
+        label: 'Gemini 3.8 Flash',
+        reasoningEfforts: ['low', 'medium', 'high'],
+        defaultReasoningEffort: 'high',
+        transportByEffort: {
+          high: 'gemini-3.8-flash-high',
+          medium: 'gemini-3.8-flash-medium',
+          low: 'gemini-3.8-flash-low'
+        },
+        dynamicallyLoaded: true
+      }
     ])
-    expect(modeles.every((m) => m.provider === 'agy' && m.dynamicallyLoaded)).toBe(true)
   })
 
-  it('catalogue : l’entrée défaut d’abord, puis les modèles listés', async () => {
+  it('sortie réelle 1.5.25 : regroupe Gemini 4 Hydrogen (Low/Medium/High/XHigh)', () => {
+    const modeles = lireModelesAgy(SORTIE_REELLE_HYDROGEN)
+    expect(modeles).toEqual([
+      {
+        id: 'agy/gemini-4-hydrogen',
+        provider: 'agy',
+        model: 'gemini-4-hydrogen',
+        label: 'Gemini 4 Hydrogen',
+        reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+        defaultReasoningEffort: 'high',
+        transportByEffort: {
+          low: 'gemini-4-hydrogen-low',
+          medium: 'gemini-4-hydrogen-medium',
+          high: 'gemini-4-hydrogen-high',
+          xhigh: 'gemini-4-hydrogen-xhigh'
+        },
+        dynamicallyLoaded: true
+      }
+    ])
+  })
+
+  it('catalogue : rend les modèles Gemini listés quand le listage réussit (sans doublon default)', async () => {
     const modeles = await catalogueAgy(
       () => 'agy.exe',
-      async () => SORTIE_REELLE
+      async () => SORTIE_REELLE_HYDROGEN
     )
-    expect(modeles.map((m) => m.model)).toEqual([
-      'default',
-      'gemini-3.8-flash-high',
-      'gemini-3.8-flash-medium',
-      'gemini-3.8-flash-low'
-    ])
+    expect(modeles.map((m) => m.model)).toEqual(['gemini-4-hydrogen'])
+    expect(modeles[0].reasoningEfforts).toEqual(['low', 'medium', 'high', 'xhigh'])
   })
 
   it('listage en panne (non connecté, délai dépassé) : l’entrée défaut seule', async () => {
@@ -43,6 +79,14 @@ describe('modèles agy', () => {
       async () => {
         throw new Error('Authentication required')
       }
+    )
+    expect(modeles.map((m) => m.model)).toEqual(['default'])
+  })
+
+  it('listage sans aucun modèle Gemini : repli sur l’entrée défaut', async () => {
+    const modeles = await catalogueAgy(
+      () => 'agy.exe',
+      async () => 'Fetching available models...\nclaude-sonnet-4-6\tClaude Sonnet 4.6\n'
     )
     expect(modeles.map((m) => m.model)).toEqual(['default'])
   })
@@ -60,9 +104,18 @@ describe('modèles agy', () => {
     expect(lance).toBe(false)
   })
 
-  it('ligne sans libellé ou doublon : id repris, une seule entrée', () => {
-    expect(lireModelesAgy('gemini-4-pro\ngemini-4-pro\tGemini 4 Pro').map((m) => m.label)).toEqual([
-      'gemini-4-pro'
+  it('ligne sans suffixe d’effort ou doublon : entrée unique en effort Standard', () => {
+    const modeles = lireModelesAgy('gemini-4-pro\ngemini-4-pro\tGemini 4 Pro')
+    expect(modeles).toEqual([
+      {
+        id: 'agy/gemini-4-pro',
+        provider: 'agy',
+        model: 'gemini-4-pro',
+        label: 'gemini-4-pro',
+        reasoningEfforts: ['none'],
+        defaultReasoningEffort: 'none',
+        dynamicallyLoaded: true
+      }
     ])
   })
 })

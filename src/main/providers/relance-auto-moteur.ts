@@ -201,6 +201,8 @@ export function armerRelanceAutoMoteur(
   let empreinteChargee: string | null | undefined
   let mesureInitialeEnCours = true
   let modifieePendantMesure = false
+  /** Un signal a voulu compiler avant la fin de la mesure : sa décision attend l'empreinte chargée. */
+  let deciderApresMesure = false
   let compilationEnCours = false
   let recompilerEnsuite = false
   let relanceEnAttente = false
@@ -288,6 +290,11 @@ export function armerRelanceAutoMoteur(
 
   const compilerEtDecider = async (): Promise<void> => {
     if (arrete || relancee) return
+    // Sans l'empreinte du moteur chargé, toute compilation passerait pour un changement.
+    if (empreinteChargee === undefined) {
+      deciderApresMesure = true
+      return
+    }
     if (compilationEnCours) {
       recompilerEnsuite = true
       return
@@ -369,17 +376,28 @@ export function armerRelanceAutoMoteur(
     }
     mesureInitialeEnCours = false
     if (arrete) return
+    // Un signal pendant la mesure ne prouve pas une écriture : sous Windows, une simple LECTURE
+    // (la compilation de la mesure elle-même, le grep d'un agent) remet à jour la date d'accès, que
+    // la surveillance signale aussi. Seule une date de MODIFICATION postérieure au démarrage le
+    // prouve : relue APRÈS la mesure, elle couvre aussi une écriture faite pendant la compilation.
+    if (modifieePendantMesure && !modifieesAvant) {
+      modifieesAvant = deps.sourcesModifieesDepuisLeDemarrage
+        ? await deps.sourcesModifieesDepuisLeDemarrage().catch(() => true)
+        : true
+      if (arrete) return
+    }
     // Le moteur en service a compilé au démarrage : une mesure en échec, ou des sources plus
     // récentes que lui, veulent dire que le code chargé n'est plus celui du disque.
-    empreinteChargee =
-      initiale.ok && !modifieePendantMesure && !modifieesAvant ? initiale.empreinte : null
+    empreinteChargee = initiale.ok && !modifieesAvant ? initiale.empreinte : null
     journal(
       empreinteChargee
         ? `surveillance armée (moteur ${empreinteChargee.slice(0, 12)})`
         : 'surveillance armée (sources modifiées depuis le démarrage : la prochaine compilation réussie relancera)'
     )
-    if (empreinteChargee === null && !attente && !compilationEnCours) {
-      // Rien d'autre ne déclencherait la vérification : le changement a eu lieu avant la surveillance.
+    if ((empreinteChargee === null || deciderApresMesure) && !attente && !compilationEnCours) {
+      // Rien d'autre ne déclencherait la vérification : le changement a eu lieu avant la surveillance,
+      // ou son signal est arrivé pendant la mesure et attendait l'empreinte chargée.
+      deciderApresMesure = false
       void compilerEtDecider()
     }
   })()

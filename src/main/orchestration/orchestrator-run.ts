@@ -930,7 +930,10 @@ ${annonceCommit}`
     // plus ni reprenable ni présenté au tri. Un appel encore en vol (membre de fan-out) retarde
     // seulement la marque jusqu'à son règlement : une date ne lève jamais un verrou.
     const suspenduParQuota = murDeQuota !== undefined
-    const terminalRun = (!green && !suspenduParQuota) || integrated || retained
+    // Un travail validé vert qui attend seulement sa publication garde son état reprenable même si
+    // la garde « commit demandé » a posé `green = false` faute de SHA publié à cet instant.
+    const terminalRun =
+      (!green && !suspenduParQuota && !enAttenteDePublication) || integrated || retained
     if (murDeQuota) {
       const resumeAfter = instantDeRetourAnnonce(murDeQuota)
       const mur = { reason: murDeQuota, ...(resumeAfter !== undefined ? { resumeAfter } : {}) }

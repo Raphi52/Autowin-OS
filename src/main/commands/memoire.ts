@@ -127,6 +127,16 @@ export async function executerMemoire(
           detail: `${outcome.detail} — Repli : ce dossier est assigné au Brain perso, mais aucun Brain perso n’est réglé (Réglages › Diagnostic › Brain perso) : la note est destinée au Brain d’équipe, pas au perso. Dis-le à l’utilisateur.`
         }
       }
+      /*
+       * LE RANGEMENT DIT L’ÉTAT, PAS SEULEMENT LA DESTINATION (conv-2285, 2026-12-02). La description
+       * de l’outil demande de dire « où tu l’as rangé (champ `rangement`) » ; « Brain d’équipe » seul
+       * s’est recopié en « j’ai retenu au Brain d’équipe », alors que le serveur disait CANDIDAT en
+       * attente : l’utilisateur l’a relevé comme un mensonge. Le perso, lui, est promu tout de suite.
+       */
+      const rangementDit =
+        !envPerso && outcome.stored
+          ? `${rangement} — candidat en attente de relecture humaine : pas encore partagé, ni trouvable par brain_query`
+          : rangement
       /**
        * L'ÉCRITURE VERS LE BRAIN EST UN APPEL AU BRAIN, et elle n'en laissait aucune trace.
        *
@@ -180,12 +190,12 @@ export async function executerMemoire(
           return {
             ...outcome,
             ...(learning ? { learning } : {}),
-            rangement,
+            rangement: rangementDit,
             detail: `${outcome.detail} (non rattaché à ce fil : aucune conversation active)`
           }
         }
       }
-      return { ...outcome, ...(learning ? { learning } : {}), rangement }
+      return { ...outcome, ...(learning ? { learning } : {}), rangement: rangementDit }
     }
     default:
       throw new Error(`commande inconnue: ${name}`)

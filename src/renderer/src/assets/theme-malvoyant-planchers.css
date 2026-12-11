@@ -10,6 +10,9 @@
 :root[data-theme^='malvoyant-'] .topology-assign-button,
 :root[data-theme^='malvoyant-'] .topology-runtime-limit,
 :root[data-theme^='malvoyant-'] .studio-modeles .agents-topology .topology-toolbar .topology-state,
+:root[data-theme^='malvoyant-'] .studio-modeles .topology-workspace .slot-unresolved,
+:root[data-theme^='malvoyant-'] .studio-modeles .topology-workspace .topology-ligne-role,
+:root[data-theme^='malvoyant-'] .studio-modeles .topology-workspace .router-default > .ce-que-ca-couvre dt,
 :root[data-theme^='malvoyant-'] .studio-modeles.studio-modeles .agents-topology .topology-workspace .topology-runtime-limit {
   font-size: 13px;
 }
@@ -102,6 +105,16 @@
 
 /* components/BlocHtmlInteractif.css — tailles */
 :root[data-theme^='malvoyant-'] .bloc-html-interactif__barre button {
+  font-size: 13px;
+}
+
+/* components/BlocPageReact.css — tailles */
+:root[data-theme^='malvoyant-'] .bloc-page-react__pages {
+  font-size: 13px;
+}
+
+/* components/BoutonCreux.css — tailles */
+:root[data-theme^='malvoyant-'] .bouton-creux-pastille {
   font-size: 13px;
 }
 
@@ -284,6 +297,7 @@
 :root[data-theme^='malvoyant-'] .conv-mosaic-close-all,
 :root[data-theme^='malvoyant-'] .msg-provider-status,
 :root[data-theme^='malvoyant-'] .composer-dictee-message,
+:root[data-theme^='malvoyant-'] .conv-reprise-modele-choix,
 :root[data-theme^='malvoyant-'] .msg-orientation-tag,
 :root[data-theme^='malvoyant-'] .conv-auto-notice,
 :root[data-theme^='malvoyant-'] .conv-pane[data-density='compact'] .conv-label,
@@ -291,7 +305,9 @@
 :root[data-theme^='malvoyant-'] .conv-bulk-bar .conv-date-sort,
 :root[data-theme^='malvoyant-'] .thinking-frise-erreur,
 :root[data-theme^='malvoyant-'] .thinking-frise-icone[data-famille='commande']::before,
-:root[data-theme^='malvoyant-'] .msg-lecture-etiquette {
+:root[data-theme^='malvoyant-'] .msg-lecture-etiquette,
+:root[data-theme^='malvoyant-'] .fil-collegue-envoi-etat,
+:root[data-theme^='malvoyant-'] .equipe-ecrire-note {
   font-size: 13px;
 }
 
@@ -305,6 +321,13 @@
 :root[data-theme^='malvoyant-'] .composer-input-row > .composer-stop:disabled,
 :root[data-theme^='malvoyant-'] .composer-dictee-apercu-texte {
   color: var(--text);
+}
+
+/* components/ChoixDuCollegue.css — tailles */
+:root[data-theme^='malvoyant-'] .choix-collegue-barre,
+:root[data-theme^='malvoyant-'] .choix-collegue-chevron,
+:root[data-theme^='malvoyant-'] .choix-collegue-option {
+  font-size: 13px;
 }
 
 /* components/CoffreClesSettings.css — tailles */
@@ -354,6 +377,15 @@
 
 /* components/DossiersDeTravailPanel.css — tailles */
 :root[data-theme^='malvoyant-'] .dossiers-travail__croix {
+  font-size: 13px;
+}
+
+/* components/EquipeDemandes.css — tailles */
+:root[data-theme^='malvoyant-'] .equipe-listes-titre,
+:root[data-theme^='malvoyant-'] .equipe-demande-entete,
+:root[data-theme^='malvoyant-'] .equipe-demande-cible,
+:root[data-theme^='malvoyant-'] .equipe-demande-erreur,
+:root[data-theme^='malvoyant-'] .equipe-pastille {
   font-size: 13px;
 }
 
@@ -752,11 +784,15 @@
   color: var(--text);
 }
 
+/* components/ModeleDeroulant.css — tailles */
+:root[data-theme^='malvoyant-'] .modele-deroulant .modele-deroulant-barre > em,
+:root[data-theme^='malvoyant-'] .modele-deroulant .modele-deroulant-etat {
+  font-size: 13px;
+}
+
 /* components/NavigateurIntegre.css — tailles */
 :root[data-theme^='malvoyant-'] .navigateur-mode,
-:root[data-theme^='malvoyant-'] .navigateur-cadre-tete,
-:root[data-theme^='malvoyant-'] .navigateur-accord-texte span,
-:root[data-theme^='malvoyant-'] .navigateur-pilule {
+:root[data-theme^='malvoyant-'] .navigateur-cadre-tete {
   font-size: 13px;
 }
 
@@ -845,6 +881,11 @@
   font-size: 13px;
 }
 
+/* components/PartageDeMesFils.css — tailles */
+:root[data-theme^='malvoyant-'] .equipe-partage-etat {
+  font-size: 13px;
+}
+
 /* components/ProdPassphraseGate.css — gris en dur */
 :root[data-theme^='malvoyant-'] .ppg,
 :root[data-theme^='malvoyant-'] .ppg-raison,
@@ -893,6 +934,11 @@
   font-size: 13px;
 }
 
+/* components/RechercheDuBoard.css — tailles */
+:root[data-theme^='malvoyant-'] .recherche-etage {
+  font-size: 13px;
+}
+
 /* components/RiviereDuProjet.collegues.css — tailles */
 :root[data-theme^='malvoyant-'] .riviere-fiche-collegue,
 :root[data-theme^='malvoyant-'] .riviere-fiche-taches-collegue {
@@ -904,6 +950,11 @@
 :root[data-theme^='malvoyant-'] .riviere-fiche-manuel,
 :root[data-theme^='malvoyant-'] .riviere-fiche-runmd,
 :root[data-theme^='malvoyant-'] .riviere-fiche-runmd-texte {
+  font-size: 13px;
+}
+
+/* components/RouageDuBoard.css — tailles */
+:root[data-theme^='malvoyant-'] .besoins-rouage-partage-echec {
   font-size: 13px;
 }
 
@@ -968,6 +1019,7 @@
 :root[data-theme^='malvoyant-'] .sc-h,
 :root[data-theme^='malvoyant-'] .sc-ab,
 :root[data-theme^='malvoyant-'] .sc-btn,
+:root[data-theme^='malvoyant-'] .sc-remote,
 :root[data-theme^='malvoyant-'] .sc-flux-detail,
 :root[data-theme^='malvoyant-'] .sc-chev,
 :root[data-theme^='malvoyant-'] .sc-diff-title,
@@ -1229,7 +1281,9 @@
 :root[data-theme^='malvoyant-'] .wf-badge,
 :root[data-theme^='malvoyant-'] .wf-tn-head,
 :root[data-theme^='malvoyant-'] .workflow-profiles-note,
-:root[data-theme^='malvoyant-'] .workflow-graph-hint {
+:root[data-theme^='malvoyant-'] .workflow-graph-hint,
+:root[data-theme^='malvoyant-'] .workflow-profiles .workflow-profile-mesures,
+:root[data-theme^='malvoyant-'] .workflow-profiles .wf-badge {
   font-size: 13px;
 }
 

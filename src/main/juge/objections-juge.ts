@@ -93,6 +93,32 @@ const ENTETE_QUESTIONS = /^\s*questions?\s+au\s+build\s*:/i
 const PREFIXE_QUESTION = /^\**\s*QUESTION\s*\**\s*:\s*\**\s*/i
 /** Une section suivante du contrat du juge (SCORE:, VERDICT:, …) ferme la liste. */
 const AUTRE_SECTION = /^\s*[A-ZÉÈÀ_ ]{3,}\s*:/
+/**
+ * UN TITRE LIBRE DANS LA SECTION : SES PUCES NUES NE SONT PAS DES REPROCHES.
+ *
+ * fix-ok: run build-traite-ensemble-3-candidats-issus-mwfcozv5 (2026-11-13) — le juge rend VALIDE 86,
+ * objections toutes OK, puis « **Résumé pour le fil chef :** » et trois puces nues (« **Fait :** … »,
+ * « **Reste :** … ») : la demande du lot lui dit de finir par un résumé. `AUTRE_SECTION` ne reconnaît
+ * qu'un titre en majuscules nu ; ces puces restaient dans la section, non étiquetées donc MAJEUR,
+ * et le VALIDE devenait « Promis mais pas fait ».
+ *
+ * Un titre libre (en début de ligne et hors puce : titre markdown `#`, ligne en gras, libellé en gras
+ * suivi de « : », ligne finie par « : ») SUSPEND la section au lieu de la fermer : sous lui, une puce
+ * étiquetée MAJEUR/MINEUR/OK (et ses sous-puces) compte encore, une puce nue non. Mesure sur les
+ * 1 265 verdicts distincts des runs du poste : 11 placent un titre libre DANS la section, suivi de
+ * puces MAJEUR ou MINEUR (« **Objection 1 (cause par fil) : non corrigée.** » puis trois MAJEUR) —
+ * fermer net les ferait passer en vert ; les 8 VALIDE à puces nues sous un tel titre ne portaient
+ * que des constats (sources, matrices cible → preuve, résumé pour le chef).
+ * Une ligne en retrait est la suite d'une puce, jamais un titre.
+ */
+const TITRE_LIBRE =
+  /^(?:#{1,6}\s+\S|\*\*[^*]+\*\*\s*:?\s*$|\*\*[^*]+?(?::\s*\*\*|\*\*\s*:)|\S.*:\s*\**\s*$)/
+/**
+ * Une puce qui OUVRE sur une gravité en majuscules reste un reproche sous un titre libre, même si
+ * son étiquette échappe à `ETIQUETTE` : 7 objections réelles, sous « Écarts à corriger dans ce run : »
+ * ou « Objections du juge précédent : », s'écrivaient « MINEUR — … » ou « MINEUR (objection 2) : … ».
+ */
+const GRAVITE_ANNONCEE = /^\**\s*(?:MAJEUR|MINEUR|OK)\b/
 const PUCE = /^\s*(?:[-*•]|\d+[.)])\s+/
 /** Gravité déclarée par le juge : seules MAJEUR (ou l'absence d'étiquette) bloquent. */
 /** Une puce explicitement etiquetee MAJEUR par le juge. */
@@ -132,6 +158,15 @@ const NOMME_UNE_FORME =
 const PORTE_UN_EFFET =
   /\b(lit|lisent|ignore\w*|rend|rendent|rendu|attach\w*|disparai\w*|disparu|appel\w*|compte\w*|casse\w*|plante\w*|echou\w*|echec|rouge\w*|faux|fausse?s?|(?<!\b(?:les|des|de|ces|mes|tes|ses|nos|vos|leurs|autres|plusieurs|quelques|aux|une|cette|chaque|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|\d+)\s+)passes?|passe(?!s?\b)\w*|manqu\w*|bloqu\w*|aucun test\w*|sans test\w*|pas de test\w*|code de sortie)\b/
 
+// « compte rendu » nomme le document que chaque lot doit écrire : ni « compte » ni « rendu » n'y est un
+// effet. Le juge le cite donc souvent, et sans cette exception une remarque de forme sur ce document
+// bloquait à tous les passages. Le verbe (« le banc en compte 9 ») et un effet écrit à côté restent pris.
+const NOM_COMPTE_RENDU = /\bcomptes?[\s-]+rendus?\b/g
+
+function porteUnEffet(normalisee: string): boolean {
+  return PORTE_UN_EFFET.test(normalisee.replace(NOM_COMPTE_RENDU, ' '))
+}
+
 /**
  * Une remarque qui ne touche que la forme : une forme nommée, et aucun effet. Un écart de périmètre
  * (« ÉTENDUE — ») ne l'est jamais : une partie de la demande manque, ce n'est pas un mot mal placé.
@@ -139,16 +174,44 @@ const PORTE_UN_EFFET =
 export function remarqueDeForme(texte: string): boolean {
   const normalisee = normaliser(texte)
   if (/^\**\s*etendue\b/.test(normalisee)) return false
-  return NOMME_UNE_FORME.test(normaliser(horsCitations(texte))) && !PORTE_UN_EFFET.test(normalisee)
+  return NOMME_UNE_FORME.test(normaliser(horsCitations(texte))) && !porteUnEffet(normalisee)
+}
+
+/**
+ * LE JUGE DIT LUI-MÊME QUE LA REMARQUE N'EMPÊCHE PAS DE LIVRER : « c'est acceptable », « sans effet sur
+ * la conclusion ». Mesuré le 2026-12-03 : deux VALIDE notés 80 et 84 ont fini rouges sur un seul
+ * « OK: forme — » chacun, où le détecteur d'effet avait lu « le serveur les rend » et « le manque est
+ * signalé au chef ». Le détecteur reste lexical ; l'acceptation écrite par le juge est le seul signal
+ * qui le contredit sans deviner. Une acceptation niée (« pas acceptable », « pas du tout acceptable »)
+ * ne compte pas, ni un effet borné à autre chose que le verdict (« sans effet sur le dépôt »).
+ */
+const ACCEPTEE_PAR_LE_JUGE =
+  /\bacceptables?\b|\bsans (?:effet|consequence|incidence) sur (?:la conclusion|le verdict|le resultat|la livraison)\b/
+const ACCEPTATION_NIEE = /\b(?:pas|plus|jamais|guere|peu|non)\b[^.;:!?]{0,24}\bacceptables?\b/
+
+function accepteeParLeJuge(texte: string): boolean {
+  const normalisee = normaliser(horsCitations(texte))
+  return ACCEPTEE_PAR_LE_JUGE.test(normalisee) && !ACCEPTATION_NIEE.test(normalisee)
+}
+
+/** « OK: forme — » qui porte un effet, mais que le juge accepte : un avertissement, pas un refus. */
+function okDeFormeAccepte(gravite: string, texte: string): boolean {
+  return /^ok$/i.test(gravite) && /^forme\s*[—–-]/i.test(texte) && accepteeParLeJuge(texte)
 }
 
 /**
  * Une puce étiquetée bloque-t-elle ? MAJEUR oui. MINEUR oui, sauf une remarque de forme. OK non, sauf
- * « OK: forme — » qui porte un effet : le juge ne déclasse pas un défaut en simple constat de forme.
+ * « OK: forme — » qui porte un effet : le juge ne déclasse pas un défaut en simple constat de forme —
+ * à moins d'écrire qu'il l'accepte (`okDeFormeAccepte`). Un MINEUR dit acceptable reste un défaut :
+ * le juge a choisi l'étiquette qui demande une réparation.
  */
 function bloqueLaPuceEtiquetee(gravite: string, texte: string): boolean {
   if (/^ok$/i.test(gravite))
-    return /^forme\s*[—–-]/i.test(texte) && PORTE_UN_EFFET.test(normaliser(texte))
+    return (
+      /^forme\s*[—–-]/i.test(texte) &&
+      porteUnEffet(normaliser(texte)) &&
+      !okDeFormeAccepte(gravite, texte)
+    )
   return !(gravite.toUpperCase() === 'MINEUR' && remarqueDeForme(texte))
 }
 
@@ -171,7 +234,7 @@ interface PuceDuJuge {
   enLigne: boolean
   retrait: number
   bloquante: boolean
-  /** MINEUR de forme : notée, elle ne bloque pas. */
+  /** MINEUR de forme, ou OK de forme que le juge accepte : notée, elle ne bloque pas. */
   forme: boolean
 }
 
@@ -218,6 +281,8 @@ function pucesDuJuge(text: string): PuceDuJuge[] {
    * Une sous-puce (plus indentee que la puce precedente) herite donc de l'etiquette de sa parente.
    */
   let parente: { retrait: number; etiquette: string | null } | null = null
+  // Sous un titre libre (`TITRE_LIBRE`) : seules les puces étiquetées restent des objections.
+  let sousUnTitreLibre = false
   for (const [index, ligne] of lignes.entries()) {
     // Les questions au build ne sont pas des objections : leur entête ferme la section.
     if (ENTETE_QUESTIONS.test(ligne)) {
@@ -226,6 +291,7 @@ function pucesDuJuge(text: string): PuceDuJuge[] {
     }
     if (ENTETE_OBJECTIONS.test(ligne)) {
       dansLaSection = true
+      sousUnTitreLibre = false
       parente = null
       // Forme en ligne : « OBJECTIONS: aucune » ou « OBJECTIONS: X ».
       const reste = ligne.replace(ENTETE_OBJECTIONS, '').trim()
@@ -247,6 +313,11 @@ function pucesDuJuge(text: string): PuceDuJuge[] {
       dansLaSection = false
       continue
     }
+    if (!PUCE.test(ligne) && TITRE_LIBRE.test(ligne)) {
+      sousUnTitreLibre = true
+      parente = null
+      continue
+    }
     if (!PUCE.test(ligne)) continue
     const contenu = ligne.replace(PUCE, '').trim()
     if (!contenu) continue
@@ -259,6 +330,7 @@ function pucesDuJuge(text: string): PuceDuJuge[] {
     const sousPuce = !etiquette && parente !== null && retrait > parente.retrait
     const gravite = etiquette ? etiquette[1] : sousPuce && parente ? parente.etiquette : null
     if (!sousPuce) parente = { retrait, etiquette: etiquette ? etiquette[1] : null }
+    if (sousUnTitreLibre && !gravite && !GRAVITE_ANNONCEE.test(contenu)) continue
     // Etiquette bornee au VALIDE : sur un refus, MINEUR/OK ne masquent pas les raisons (reparation 4).
     // fix-ok: (2026-09-24) — run kaizen-…-mufvgag5 clos « succeeded » sur un VALIDE 82 dont
     // une puce MINEUR etait un vrai trou (drapeau `orientation` jamais transmis par run-pilot-chat.ts).
@@ -274,7 +346,10 @@ function pucesDuJuge(text: string): PuceDuJuge[] {
       enLigne: false,
       retrait,
       bloquante,
-      forme: !!gravite && gravite.toUpperCase() === 'MINEUR' && remarqueDeForme(texte)
+      forme:
+        !!gravite &&
+        ((gravite.toUpperCase() === 'MINEUR' && remarqueDeForme(texte)) ||
+          (okDeFormeAccepte(gravite, texte) && porteUnEffet(normaliser(texte))))
     })
   }
   return objections
@@ -729,7 +804,21 @@ function cleDuTest(fichier: string, racine: string): string {
  */
 // fix-ok: la consigne « SANS modifier le fichier de test » (consigneTestsDuJuge) n'était qu'une phrase de prompt ; aucun code ne la faisait respecter (grep testsDuJuge = 1 seul site). Empreinte sha256 avant/après la réparation.
 export function empreintesTestsDuJuge(text: string, racine: string): Record<string, string | null> {
-  return empreintesDesFichiers(testsDuJuge(text).map(({ fichier }) => cleDuTest(fichier, racine)))
+  return empreintesDesFichiers(
+    testsDuJuge(text)
+      .filter(({ fichier }) => !estUneDoc(fichier))
+      .map(({ fichier }) => cleDuTest(fichier, racine))
+  )
+}
+
+/**
+ * Une DOC désignée en `TEST:` n'est pas un test : c'est l'objet que le reproche demande de corriger
+ * (« TEST: docs/x.md | grep -cP "\x07" docs/x.md »). La figer refusait toute correction.
+ * fix-ok: cause mesurée — conv-2437 (lot 3 de plan-d1422f81, 10/12/2026) : la doc portait le défaut,
+ * le juge l'a désignée en TEST:, et la réparation a été refusée trois fois (« fichier de test désigné modifié »).
+ */
+function estUneDoc(fichier: string): boolean {
+  return /\.(md|markdown|txt|rst|adoc)$/i.test(fichier.trim())
 }
 
 /** Empreinte sha256 de chaque chemin ABSOLU donné (clés de `empreintesTestsDuJuge`) ; `null` si absent. */
@@ -898,7 +987,12 @@ export function verdictPanelValide(membresDuPanel: MembreDuPanel[]): string {
   return `VALIDE\n\nOBJECTIONS:\n${puces.map((p) => `- ${p}`).join('\n')}`
 }
 
-/** Les puces de la section OBJECTIONS, étiquette de gravité CONSERVÉE. */
+/**
+ * Les puces de la section OBJECTIONS, étiquette de gravité CONSERVÉE.
+ * Un titre libre (`TITRE_LIBRE`) n'y écarte pas les puces nues : le vote du membre les étiquette
+ * (OK s'il approuve, MAJEUR s'il refuse) ; les écarter ferait perdre au verdict agrégé les MAJEUR
+ * d'un dissident qui a rangé ses reproches sous un titre.
+ */
 function objectionsBrutesDuJuge(text: string): string[] {
   const lignes = (text ?? '').split(/\r?\n/)
   const puces: string[] = []

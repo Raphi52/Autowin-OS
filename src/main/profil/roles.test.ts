@@ -282,16 +282,19 @@ describe('role-store Autowin OS', () => {
     expect(Object.keys(JSON.parse(readFileSync(path, 'utf8')))).not.toContain('petitesTaches')
   })
 
-  // L'interrupteur du build trivial sur Haiku — `false` le coupe, et il survit au disque.
-  it('garde l’interrupteur du build trivial sur Haiku, et le relit', () => {
+  // L'interrupteur du build trivial sur Haiku — absent ou `false` = coupé, `true` l'allume ;
+  // il survit au disque.
+  it('build trivial sur Haiku : coupé par défaut, allumé seulement par `true`, et relu', () => {
+    const opus = { provider: 'claude', model: 'claude-opus-5-5' }
+    expect(new RoleModelConfig(bindings).modeleDuBuildTrivial(opus)).toBeUndefined()
     saveRoleBindings(bindings, undefined, false)
+    expect(new RoleModelConfig(loadRoleBindings()).modeleDuBuildTrivial(opus)).toBeUndefined()
+    saveRoleBindings(bindings, undefined, true)
     const relus = loadRoleBindings()
-    expect(relus).toEqual({ ...bindings, buildTrivialSurHaiku: false })
+    expect(relus).toEqual({ ...bindings, buildTrivialSurHaiku: true })
     const config = new RoleModelConfig(relus)
-    expect(config.getBuildTrivialSurHaiku()).toBe(false)
-    expect(config.modeleDuBuildTrivial({ provider: 'claude', model: 'claude-opus-5-5' })).toBe(
-      undefined
-    )
+    expect(config.getBuildTrivialSurHaiku()).toBe(true)
+    expect(config.modeleDuBuildTrivial(opus)).toBe('haiku')
   })
 
   it('écarte un interrupteur du build trivial qui n’est pas un booléen', () => {
@@ -321,22 +324,22 @@ describe('role-store Autowin OS', () => {
 describe('modèle des petites tâches', () => {
   const chat = { provider: 'claude', model: 'claude-opus-5-5', reasoningEffort: 'xhigh' as const }
 
-  // Les petites tâches non réglées partent sur l'alias Haiku du CLI, plus sur le chat.
-  it('non réglé, chat sur Claude : alias haiku en effort low, quel que soit le modèle du chat', () => {
+  // Les petites tâches non réglées partent sur l'alias Opus du CLI, jamais sur Haiku.
+  it('non réglé, chat sur Claude : alias opus en effort low, quel que soit le modèle du chat', () => {
     const cfg = new RoleModelConfig({ orchestrator: chat })
     expect(cfg.getPetitesTaches()).toBeUndefined()
     expect(cfg.bindingDesPetitesTaches()).toEqual({
       provider: 'claude',
-      model: 'haiku',
+      model: 'opus',
       reasoningEffort: 'low'
     })
     cfg.setBinding('orchestrator', { provider: 'claude', model: 'claude-sonnet-4-6' })
-    expect(cfg.bindingDesPetitesTaches().model).toBe('haiku')
+    expect(cfg.bindingDesPetitesTaches().model).toBe('opus')
   })
 
   // Capture du 2026-10-22 : l'alias brut est retiré du catalogue dès qu'une version nommée existe
   // (`models.ts`, dropRedundantClaudeAliases), et le Routeur affichait « haiku (indisponible) ».
-  it('non réglé, avec catalogue : le DERNIER Haiku nommé du catalogue, jamais l’alias retiré', () => {
+  it('non réglé, avec catalogue : le DERNIER Opus nommé du catalogue, jamais Haiku', () => {
     const modele = (model: string) => ({
       id: `claude/${model}`,
       provider: 'claude',
@@ -346,19 +349,19 @@ describe('modèle des petites tâches', () => {
       defaultReasoningEffort: 'medium' as const
     })
     const catalogue = [
+      modele('claude-opus-4-7'),
       modele('claude-opus-5-5'),
-      modele('claude-haiku-4-5-20251001'),
       modele('claude-haiku-5-5')
     ]
     const cfg = new RoleModelConfig({ orchestrator: chat }, catalogue)
     expect(cfg.bindingDesPetitesTaches()).toEqual({
       provider: 'claude',
-      model: 'claude-haiku-5-5',
+      model: 'claude-opus-5-5',
       reasoningEffort: 'low'
     })
-    // Catalogue sans aucun Haiku : repli sur l'alias du CLI.
-    cfg.setCatalog([modele('claude-opus-5-5')])
-    expect(cfg.bindingDesPetitesTaches().model).toBe('haiku')
+    // Catalogue sans aucun Opus : repli sur l'alias du CLI, pas sur le Haiku présent.
+    cfg.setCatalog([modele('claude-haiku-5-5')])
+    expect(cfg.bindingDesPetitesTaches().model).toBe('opus')
   })
 
   it('non réglé, chat sur un autre moteur : suit le modèle du chat en effort low', () => {
@@ -375,11 +378,11 @@ describe('modèle des petites tâches', () => {
     expect(cfg.bindingDesPetitesTaches()).toEqual({ provider: 'claude' })
   })
 
-  it('effacé : revient au défaut (alias haiku), pas au dernier réglage', () => {
+  it('effacé : revient au défaut (alias opus), pas au dernier réglage', () => {
     const cfg = new RoleModelConfig({ orchestrator: chat })
       .setPetitesTaches({ provider: 'claude', model: 'claude-sonnet-4-6' })
       .setPetitesTaches(undefined)
-    expect(cfg.bindingDesPetitesTaches().model).toBe('haiku')
+    expect(cfg.bindingDesPetitesTaches().model).toBe('opus')
   })
 })
 

@@ -1,0 +1,30 @@
+/* « PARTAGER MES FILS » (`PartageDeMesFils.tsx`) : la case et l'état du dernier envoi de mes fils.
+   Le menu ⚙ du Board l'aligne à gauche (`RouageDuBoard.css`). Couleurs tirées des jetons du thème. */
+
+.equipe-partage {
+  display: flex;
+  margin-left: auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: 360px;
+}
+.equipe-partage-interrupteur {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.equipe-partage-interrupteur input {
+  accent-color: var(--gold);
+}
+.equipe-partage-etat {
+  color: var(--text-dim);
+  font-size: 11px;
+  text-align: right;
+}
+.equipe-partage-etat.is-alerte {
+  color: var(--warn);
+}

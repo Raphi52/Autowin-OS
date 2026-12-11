@@ -11,6 +11,7 @@ import {
 } from '../copies/chemins-de-copies'
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { texteReserve } from '../git/controle-de-separation'
 import type { FinalizeResult } from './worktree-manager-types'
 import {
   SAFE_ID,
@@ -159,6 +160,15 @@ export function finalizeSansSecours(
   // happait sur un HEAD détaché d'un dépôt tiers avant que la garde d'après ne dise « étrangère ».
   const ownershipIssue = this.ownershipIssue(path)
   if (ownershipIssue) {
+    // Une reprise dont le commit est DEJA publie, sur un dossier qui a perdu son lien git (retrait
+    // coupe par un verrou), n'a rien a fusionner : c'est un rangement a finir. `cleanupPublished`
+    // n'ecrit rien dans un dossier dont l'appartenance n'est pas prouvee (garde identique).
+    if (
+      options.expectedAgentSha &&
+      this.isPublished(options.expectedAgentSha, expectedBaseBranch)
+    ) {
+      return this.cleanupPublished(agentId, options.expectedAgentSha, expectedBaseBranch)
+    }
     return {
       outcome: 'blocked',
       agentId,
@@ -307,8 +317,12 @@ export function finalizeSansSecours(
     }
   }
 
+  // `--no-renames` : sans lui, un renommage n'est nommé que par son nouveau chemin. L'ancien, supprimé
+  // par la publication, passait alors pour un chemin de l'utilisateur : le garde de la transaction
+  // refusait main APRÈS que git eut écrit l'index (lot laissé préparé dans le dossier, 04/12/2026 ;
+  // worktree-manager.renommage.test.ts).
   const agentFiles = parseNullSeparatedPaths(
-    this.git(this.baseRepo, ['diff', '--name-only', '-z', `${baseSha}...${sha}`])
+    this.git(this.baseRepo, ['diff', '--name-only', '--no-renames', '-z', `${baseSha}...${sha}`])
   )
   /*
    * AUCUN FICHIER À PUBLIER = RIEN À FUSIONNER, même si `sha` n'est plus égal à HEAD.
@@ -805,7 +819,7 @@ export function commitCopyIfDirty(
   const dirty = this.git(path, ['status', '--porcelain=v1', '-z']).length > 0
   if (dirty) {
     this.git(path, ['add', '-A'])
-    const message = messageCommitAgent(agentId, task)
+    const message = messageCommitAgent(agentId, task, texteReserve(path))
     try {
       this.git(path, ['-c', 'commit.gpgsign=false', 'commit', '-q', '-m', message])
     } catch (erreur) {

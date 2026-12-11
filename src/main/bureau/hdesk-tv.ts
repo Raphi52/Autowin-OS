@@ -187,8 +187,12 @@ export function origineCapture(reponse: Record<string, unknown>): OrigineCapture
  */
 export function pointEcran(g: GesteTv, origine: OrigineCapture | undefined): GesteTv {
   // Négatif = invalide aussi : -1 + origine 7 donnait 6, un clic valide à un point jamais visé.
-  if (!origine || !Number.isFinite(g?.x) || !Number.isFinite(g?.y) || g.x < 0 || g.y < 0) return g
-  return { ...g, x: g.x + origine.x, y: g.y + origine.y }
+  // Sans point (frappe vers le focus clavier) : rien à convertir.
+  const x = g?.x
+  const y = g?.y
+  if (!origine || x === undefined || y === undefined) return g
+  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0) return g
+  return { ...g, x: x + origine.x, y: y + origine.y }
 }
 
 /** Traduit une reponse `shot` en etat de TV. Bureau introuvable = ferme pendant qu'on regarde. */
@@ -312,8 +316,13 @@ export class CapteurHdesk {
     )
       return []
     const r = await this.demander('list')
-    const vivants = Array.isArray(r.bureaux) ? (r.bureaux as string[]) : []
-    if (!r.erreur && Array.isArray(r.bureaux)) purgerBureauxFermes(this.registre, vivants)
+    // UNE ERREUR N'EST PAS UNE LISTE VIDE (2026-11-21) : le guet du fil lit une liste vide comme
+    // « tous ses bureaux fermés » et retire 1 au chiffre rouge par bureau. Il espace la lecture
+    // suivante sur une erreur, mais seulement si elle remonte.
+    if (typeof r.erreur === 'string') throw new Error(r.erreur)
+    if (!Array.isArray(r.bureaux)) throw new Error('Liste des bureaux illisible.')
+    const vivants = r.bureaux.map(String)
+    purgerBureauxFermes(this.registre, vivants)
     return fusionnerBureaux(vivants, lireRegistre(this.registre), conversationId)
   }
 
@@ -407,7 +416,11 @@ export class CapteurHdesk {
     // 21/10 : il a figé l'app ~20 s, le minuteur de 8 s armé AVANT était expiré au retour, le processus
     // tué avant sa première réponse, relancé 500 ms plus tard — 6 lancements, 120,2 s figées.
     const p = this.demarrer()
-    this.rearmer()
+    // fix-ok: cause mesurée 2026-11-13 — gels.jsonl : 17 `spawn powershell.exe` jusqu'à 20 s, chacun relancé 8,5 à 8,8 s après le précédent ; le minuteur d'inactivité tuait le script encore en démarrage, sa demande en attente (test « démarrage plus lent » rouge)
+    // UNE DEMANDE EN ATTENTE N'EST PAS DE L'INACTIVITÉ : le minuteur ne court qu'entre deux
+    // demandes. Un script lent à se dire prêt reste borné par `delai` (15 s), pas par les 8 s
+    // d'inactivité ; sinon il meurt avant sa première réponse, et la demande suivante le relance.
+    this.suspendreInactivite()
     return new Promise<Reponse>((resolve, reject) => {
       const delai = setTimeout(() => {
         this.arreter()
@@ -415,6 +428,7 @@ export class CapteurHdesk {
       }, 15000)
       this.attente.push((r) => {
         clearTimeout(delai)
+        if (this.proc === p && this.attente.length === 0) this.rearmer()
         if (r.erreur === 'Processus de capture arrete.') reject(new Error(r.erreur))
         else resolve(r)
       })
@@ -470,8 +484,13 @@ export class CapteurHdesk {
   }
 
   private rearmer(): void {
-    if (this.minuterie) clearTimeout(this.minuterie)
+    this.suspendreInactivite()
     this.minuterie = setTimeout(() => this.arreter(), this.inactiviteMs)
+  }
+
+  private suspendreInactivite(): void {
+    if (this.minuterie) clearTimeout(this.minuterie)
+    this.minuterie = null
   }
 
   /** Repli : une capture = un hdesk-observe.ps1 (plus lent, meme resultat). */
@@ -511,8 +530,12 @@ export class CapteurHdesk {
  */
 export interface GesteTv {
   id: string
-  x: number
-  y: number
+  /**
+   * Point du clic, en pixels de l'écran du bureau. Absents ENSEMBLE avec `sansClic` : la frappe part
+   * vers le focus clavier (« appuie, puis tape sans recliquer » ne donne pas de point).
+   */
+  x?: number
+  y?: number
   texte?: string
   entree?: boolean
   /** Touche nommée (liste TOUCHES_TV), crans de molette (+ = haut), frappe sans reclic. */
@@ -558,10 +581,23 @@ export const VALEUR_MAX = 5000
 export function argumentsAct(racine: string, g: GesteTv, registre?: string): string[] {
   if (typeof g?.id !== 'string' || !ID_BUREAU.test(g.id))
     throw new Error('Identifiant de bureau invalide.')
-  if (!Number.isFinite(g.x) || !Number.isFinite(g.y) || g.x < 0 || g.y < 0)
-    throw new Error('Coordonnées invalides.')
-  if (g.x > COORDONNEE_MAX || g.y > COORDONNEE_MAX)
-    throw new Error(`Coordonnées hors bornes (${COORDONNEE_MAX} au plus).`)
+  const versLeFocus = g.x === undefined && g.y === undefined
+  if (versLeFocus) {
+    if (g.sansClic !== true || g.molette !== undefined)
+      throw new Error('Sans x/y, seule une frappe sans clic part (vers le focus clavier).')
+  } else {
+    if (
+      g.x === undefined ||
+      g.y === undefined ||
+      !Number.isFinite(g.x) ||
+      !Number.isFinite(g.y) ||
+      g.x < 0 ||
+      g.y < 0
+    )
+      throw new Error('Coordonnées invalides.')
+    if (g.x > COORDONNEE_MAX || g.y > COORDONNEE_MAX)
+      throw new Error(`Coordonnées hors bornes (${COORDONNEE_MAX} au plus).`)
+  }
   if (typeof g.texte === 'string' && g.texte.length > FRAPPE_MAX)
     throw new Error(`Texte trop long (${FRAPPE_MAX} caractères au plus).`)
   const args = [
@@ -571,12 +607,10 @@ export function argumentsAct(racine: string, g: GesteTv, registre?: string): str
     '-File',
     join(racine, 'scripts', 'hdesk-act.ps1'),
     '-InstanceId',
-    g.id,
-    '-X',
-    String(Math.round(g.x)),
-    '-Y',
-    String(Math.round(g.y))
+    g.id
   ]
+  if (g.x !== undefined && g.y !== undefined)
+    args.push('-X', String(Math.round(g.x)), '-Y', String(Math.round(g.y)))
   // Le texte part sur l'entrée standard (`texteDuGeste`), jamais dans la ligne de commande : celle-ci
   // se lit depuis tout processus du poste (Gestionnaire des tâches, WMI), et un code de connexion y
   // passait en clair.
@@ -607,7 +641,15 @@ export type ActionHdesk = {
   appui?: string
   /** Appui par élément : ce qui a changé dans sa fenêtre après le geste (scripts/hdesk-arbre.cs, EtatApres). */
   apres?: ApresGeste
+  arrive?: ArriveeGeste
+  /** Le refaire à l'identique ne peut rien doubler (remplir, sélectionner) ; faux pour un appui ou un clic. */
+  refaisable?: boolean
 }
+/**
+ * Le geste a-t-il atteint l'application (scripts/hdesk-act.ps1) : `oui` (son effet se lit dans `apres` ou
+ * sur une capture), `non` (refusé avant tout envoi), `incertain` (coupé en route, il a pu porter).
+ */
+export type ArriveeGeste = 'oui' | 'non' | 'incertain'
 export interface ApresGeste {
   changement?: boolean
   attenteMs?: number
@@ -620,30 +662,35 @@ export interface ApresGeste {
  * `code` : celui d'un refus d'appui par élément (« [PERIME] … », scripts/hdesk-arbre.cs) — PERIME,
  * INVALIDE, INTROUVABLE, AMBIGU, INACTIF, HORS_ECRAN, REFUSE, SANS_ARBRE.
  */
-export type ResultatGeste =
-  { ok: true; action?: ActionHdesk } | { ok: false; message: string; code?: string }
-
-/** Refus de hdesk-act.ps1 (stderr) : son code entre crochets en tête, s'il y en a un. */
-export function refusAct(message: string): { ok: false; message: string; code?: string } {
-  const m = /^\[([A-Z_]+)\]\s*/.exec(message)
-  return m ? { ok: false, message: message.slice(m[0].length), code: m[1] } : { ok: false, message }
+export type ResultatGeste = { ok: true; action?: ActionHdesk } | RefusGeste
+export interface RefusGeste {
+  ok: false
+  message: string
+  code?: string
+  arrive?: ArriveeGeste
+  refaisable?: boolean
 }
 
-// hdesk-act.ps1 ecrit son JSON {instanceId,x,y,cible,messages} sur la derniere ligne JSON de stdout.
+/**
+ * Refus de hdesk-act.ps1 : son message (stderr), code entre crochets en tête s'il y en a un, et ce que
+ * dit sa ligne JSON de stdout (`out`) — le geste est-il parti, peut-il être refait.
+ */
+export function refusAct(message: string, out = ''): RefusGeste {
+  const m = /^\[([A-Z_]+)\]\s*/.exec(message)
+  const refus: RefusGeste = m
+    ? { ok: false, message: message.slice(m[0].length), code: m[1] }
+    : { ok: false, message }
+  const ligne = derniereLigneJson(String(out || ''))
+  if (ligne?.arrive === 'oui' || ligne?.arrive === 'non' || ligne?.arrive === 'incertain')
+    refus.arrive = ligne.arrive
+  if (typeof ligne?.refaisable === 'boolean') refus.refaisable = ligne.refaisable
+  return refus
+}
+
+// hdesk-act.ps1 ecrit son JSON {instanceId,x,y,cible,messages,arrive,refaisable} sur la derniere ligne JSON de stdout.
 export function resultatAct(out: string): ResultatGeste {
-  const lignes = String(out || '')
-    .split(/\r?\n/)
-    .reverse()
-  for (const l of lignes) {
-    const t = l.trim()
-    if (!t.startsWith('{')) continue
-    try {
-      return { ok: true, action: JSON.parse(t) as ActionHdesk }
-    } catch {
-      /* ligne non JSON : on continue */
-    }
-  }
-  return { ok: true }
+  const action = derniereLigneJson(String(out || ''))
+  return action ? { ok: true, action: action as ActionHdesk } : { ok: true }
 }
 
 /**
@@ -683,8 +730,10 @@ export function argumentsElement(racine: string, g: GesteElement, registre?: str
     join(racine, 'scripts', 'hdesk-act.ps1'),
     '-InstanceId',
     g.id,
-    '-Element',
-    element
+    // Valeur COLLÉE au paramètre : séparée, un nom qui commence par un tiret (« — », « -x ») est lu par
+    // PowerShell comme un nom de paramètre — « — » seul sortait en code 2, sans message (mesure du
+    // 2026-11-26, sur un écran qui compte 19 éléments nommés « — »).
+    `-Element:${element}`
   ]
   const o = g.origine
   if (o && Number.isInteger(o.x) && Number.isInteger(o.y) && o.x >= 0 && o.y >= 0)
@@ -722,7 +771,13 @@ export function agirHdesk(
       ? argumentsElement(racine, g, registre)
       : argumentsAct(racine, g, registre)
   } catch (e) {
-    return Promise.resolve({ ok: false, message: (e as Error).message })
+    // Refusé avant le script : rien n'est parti.
+    return Promise.resolve({
+      ok: false,
+      message: (e as Error).message,
+      arrive: 'non',
+      refaisable: true
+    })
   }
   const texte = texteDuGeste(g)
   return new Promise((resolve) => {
@@ -731,8 +786,17 @@ export function agirHdesk(
       args,
       { windowsHide: true, timeout: 20000 },
       (err, out, errOut) => {
-        if (err) resolve(refusAct(String(errOut || err.message).trim()))
-        else resolve(resultatAct(String(out)))
+        if (!err) {
+          resolve(resultatAct(String(out)))
+          return
+        }
+        const refus = refusAct(String(errOut || err.message).trim(), String(out ?? ''))
+        // Script coupé à son délai : il a pu envoyer le geste avant, le refaire pourrait le doubler.
+        if (err.killed && !refus.arrive) {
+          refus.arrive = 'incertain'
+          refus.refaisable = false
+        }
+        resolve(refus)
       }
     )
     // Entrée standard fermée dans tous les cas : sans texte, le script ne la lit pas. Un processus

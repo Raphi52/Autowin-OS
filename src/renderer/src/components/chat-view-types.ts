@@ -124,6 +124,8 @@ export type Conv = {
     orientation?: boolean
   }>
   messageCount?: number
+  /** Réponses en page React (interrupteur de la saisie, `Conversation.uiGenerative`). */
+  uiGenerative?: boolean
   /**
    * Dernier message de L'UTILISATEUR, servi par la projection IPC. C'est la cle du tri « plus
    * recentes » : `updatedAt` bouge aussi sur une touche non-utilisateur (rangement, RUN.md, fork).

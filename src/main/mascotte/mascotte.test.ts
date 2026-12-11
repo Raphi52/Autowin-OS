@@ -120,6 +120,29 @@ describe('mascotte du bureau — Bille · pastille (conv-1145)', () => {
     expect(suivi.filsEnEchec()).toEqual([])
   })
 
+  // « les lots mettent pas à jour la mascotte » (conv-2422) : le chef d'un plan, réveillé par
+  // un lot, ou un lot relancé, repartait sans que personne ait regardé Autowin ; resté « pour toi »,
+  // il masquait « au travail » jusqu'à la fin du plan.
+  it('un fil qui repart au travail n’attend plus l’utilisateur, échec compris', () => {
+    const suivi = creerSuiviMascotte()
+    suivi.finDeTour('chef', 'prete')
+    suivi.finDeTour('lot-1', 'echec')
+    suivi.finDeTour('lot-2', 'prete')
+    suivi.repart('chef')
+    suivi.repart('lot-1')
+    expect(suivi.filsEnAttente()).toEqual(['lot-2'])
+    expect(suivi.filsEnEchec()).toEqual([])
+    suivi.repart('lot-2')
+    expect(
+      etatDeLaMascotte({
+        ...VIDE,
+        toursEnCours: 3,
+        filsEnAttente: suivi.filsEnAttente(),
+        filsEnEchec: suivi.filsEnEchec()
+      })
+    ).toEqual({ etat: 'travail', pastille: '3', fil: null })
+  })
+
   it('même règle que la carte de fin de tour : arrêté, de fond ou regardé ne compte pas', () => {
     const fin = { ok: true, cancelled: false, text: 'fini' }
     expect(issuePourLaMascotte(fin, false)).toBe('prete')

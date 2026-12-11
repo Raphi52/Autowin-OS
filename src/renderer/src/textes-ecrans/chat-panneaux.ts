@@ -142,6 +142,7 @@ export const TEXTES_FR = {
   'sc.brain.proximite.titre': 'Proximité avec la demande (0 à 1)',
   // SourceControlPane.tsx — vue « Git »
   'sc.branche': 'Branche',
+  'sc.depot.ouvrir': 'Ouvrir le dépôt dans le navigateur',
   // Un seul interrupteur, qui porte les deux accords (publier, puis /git sur le reste).
   'sc.publicationAuto': 'Publication auto',
   'sc.publicationAuto.active.titre':
@@ -592,6 +593,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'sc.brain.proximite.titre': 'Closeness to the request (0 to 1)',
   // SourceControlPane.tsx — vue « Git »
   'sc.branche': 'Branch',
+  'sc.depot.ouvrir': 'Open the repository in the browser',
   'sc.publicationAuto': 'Auto-publish',
   'sc.publicationAuto.active.titre':
     'On — you no longer need to type /git. After each successful chat turn or agent task that changed files: commit of those files, then push to the current branch (if the repository refuses: dedicated branch and PR). Whatever also touches a file of another thread goes out through a /git started on its own, 3 minutes after the thread’s last turn, with typing and tests replayed before pushing. A batch plan goes out in one pass in its lead thread, once it stops running. Finished agent-run work left in its working copy goes out through a /git in the thread that started it, one attempt per work. Never when your request forbids publishing. Each /git started costs one model turn. Click: turn off.',

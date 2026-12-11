@@ -24,6 +24,7 @@ export const TEXTES_FR = {
   // donc en français côté moteur ; `ChatFilsEtLots.langue.test.tsx` vérifie qu'ils ne divergent pas.
   'lots.etat.a-faire': 'à faire',
   'lots.etat.en-cours': 'en cours',
+  'lots.etat.a-recevoir': 'à recevoir par le chef',
   'lots.etat.fait': 'fait',
   'lots.etat.echec': 'échec',
   'lots.etat.interrompu': 'interrompu',
@@ -41,14 +42,18 @@ export const TEXTES_FR = {
   'lots.statut.remplace': 'remplacé par un plan corrigé',
   'lots.bilan.faits.un': '{n} fait',
   'lots.bilan.faits.plusieurs': '{n} faits',
+  'lots.bilan.sousLeBut': ' (dont {n} sous le but)',
   'lots.bilan.interrompus.un': ', {n} interrompu',
   'lots.bilan.interrompus.plusieurs': ', {n} interrompus',
   'lots.bilan.attendChef.un': ', {n} attend le chef',
   'lots.bilan.attendChef.plusieurs': ', {n} attendent le chef',
+  'lots.bilan.aRecevoir': ', {n} à recevoir',
+  'lots.bilan.attendPublication.un': ', {n} attend sa publication',
+  'lots.bilan.attendPublication.plusieurs': ', {n} attendent leur publication',
   'lots.bilan.tours.un': '{n} tour',
   'lots.bilan.tours.plusieurs': '{n} tours',
   'lots.bilan.texte':
-    '{faits}, {echecs} en échec, {enCours} en cours, {aFaire} à faire{interrompus}{attendChef} sur {total} — {tours} sur {plafond}',
+    '{faits}{sousLeBut}, {echecs} en échec, {enCours} en cours, {aFaire} à faire{aRecevoir}{interrompus}{attendChef}{attendPublication} sur {total} — {tours} sur {plafond}',
   'lots.parallele.un': '{n} fil en parallèle',
   'lots.parallele.plusieurs': '{n} fils en parallèle',
   'lots.cout.titre':
@@ -109,9 +114,13 @@ export const TEXTES_FR = {
   'superConv.relais.titre': 'Sans dépendance : parti quand le lot {rang} a fini',
   'superConv.libre': 'sans attente',
   'superConv.libre.titre': 'Sans dépendance : parti sans attendre la fin d’un autre lot',
+  'superConv.attendFichiers': 'attend le {rang}',
+  'superConv.attendFichiers.titre':
+    'Attend la fin du lot {rang} : ils modifient tous les deux {fichiers}, donc ils ne tournent pas en même temps',
+  'superConv.plafond': 'plafond atteint',
+  'superConv.plafond.titre': 'Le plan a lancé ses {n} tours : il ne lance plus de lot',
   'superConv.enFile': 'en file',
-  'superConv.enFile.titre':
-    'Sans dépendance : part dès qu’une place se libère ({n} lots à la fois)',
+  'superConv.enFile.titre': 'Part dès qu’une place se libère ({n} lots à la fois)',
   'superConv.piste.titre': 'Ouvrir le lot {rang}',
   'superConv.anciens': 'Plan précédent · {titre}',
   'superConv.anciens.ouvrir': 'Ouvrir le lot {rang} de « {titre} »',
@@ -273,12 +282,54 @@ export const TEXTES_FR = {
   'reprise.motif.interrupted': 'le tour précédent a été interrompu avant la fin',
   'reprise.motif.failed': 'le tour précédent a échoué',
   'reprise.motifDetail': '{motif} : {detail}',
-  'reprise.invite': '{motif}. Précise ci-dessous ce qui doit changer :'
+  'reprise.invite': '{motif}. Précise ci-dessous ce qui doit changer :',
+  // — Exporter un fil avec son plan de lots, l'importer d'un collègue (menu du fil, pied de liste).
+  'export.menu': 'Exporter avec son plan…',
+  'export.menu.titre':
+    'Écrit ce fil, et le plan de lots entier s’il en a un, dans un fichier à passer à un collègue',
+  'export.indisponible':
+    'Export indisponible : Autowin doit redémarrer pour charger cette fonction.',
+  'export.fait': 'Exporté dans {chemin} : {fils} fil(s).',
+  'export.fait.plan': 'Plan « {titre} » : {faits} lots faits sur {lots}.',
+  'export.nonPublies':
+    'Lots {rangs} en cours : leur travail non publié reste sur ce poste, ils repartiront de leur fil chez ton collègue.',
+  'export.nonPousse':
+    'Le commit {commit} n’est sur aucun distant : pousse-le, sinon ton collègue n’aura pas le code.',
+  'export.echec': 'Export impossible : {raison}',
+  'import.bouton.titre': 'Importer un fil exporté par un collègue (fichier .autowin-fil)',
+  'import.bouton.aria': 'Importer un fil',
+  'import.indisponible':
+    'Import indisponible : Autowin doit redémarrer pour charger cette fonction.',
+  'import.fait': 'Importé du poste de {poste} : {fils} fil(s).',
+  'import.fait.plan':
+    'Plan « {titre} » ({faits} lots faits sur {lots}) en pause : clique « Reprendre » dans son tableau quand tu es prêt.',
+  'import.code.a-jour': 'Ton dossier {dossier} a déjà le code du plan.',
+  'import.code.a-tirer':
+    'Le code du plan est dans ton dépôt mais pas dans ta branche : fais un git pull dans {dossier} avant de reprendre.',
+  'import.code.manquant':
+    'Ton dossier {dossier} n’a pas encore le code du plan : tire-le depuis {distant} avant de reprendre.',
+  'import.code.manquantSansDistant':
+    'Ton dossier {dossier} n’a pas encore le code du plan : récupère-le avant de reprendre.',
+  'import.echec': 'Import impossible : {raison}',
+  'envoi.bouton.titre':
+    'Importer un fil exporté (fichier .autowin-fil) chez {nom} : il entre dans sa liste sans rien lui demander',
+  'envoi.bouton.aria': 'Importer un fil chez {nom}',
+  'envoi.indisponible':
+    'Envoi à un collègue indisponible : Autowin doit redémarrer pour charger cette fonction.',
+  'envoi.fait':
+    'Fil « {titre} » déposé chez {nom} : il entre dans sa liste dès que son Autowin le relit, sans rien lui demander.',
+  'envoi.echec': 'Fil non envoyé à {nom} : {raison}',
+  'copie.indisponible':
+    'Copie d’un fil de collègue indisponible : Autowin doit redémarrer pour charger cette fonction.',
+  'copie.fait':
+    'Fil « {titre} » de {nom} copié dans ta liste ({messages} messages, texte seul) : écris pour le continuer.',
+  'copie.echec': 'Fil de {nom} non copié : {raison}'
 } as const
 
 export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'lots.etat.a-faire': 'to do',
   'lots.etat.en-cours': 'running',
+  'lots.etat.a-recevoir': 'awaiting lead review',
   'lots.etat.fait': 'done',
   'lots.etat.echec': 'failed',
   'lots.etat.interrompu': 'interrupted',
@@ -296,14 +347,18 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'lots.statut.remplace': 'replaced by a corrected plan',
   'lots.bilan.faits.un': '{n} done',
   'lots.bilan.faits.plusieurs': '{n} done',
+  'lots.bilan.sousLeBut': ' ({n} below the goal)',
   'lots.bilan.interrompus.un': ', {n} interrupted',
   'lots.bilan.interrompus.plusieurs': ', {n} interrupted',
   'lots.bilan.attendChef.un': ', {n} waiting for the lead',
   'lots.bilan.attendChef.plusieurs': ', {n} waiting for the lead',
+  'lots.bilan.aRecevoir': ', {n} awaiting lead review',
+  'lots.bilan.attendPublication.un': ', {n} waiting to be published',
+  'lots.bilan.attendPublication.plusieurs': ', {n} waiting to be published',
   'lots.bilan.tours.un': '{n} turn',
   'lots.bilan.tours.plusieurs': '{n} turns',
   'lots.bilan.texte':
-    '{faits}, {echecs} failed, {enCours} running, {aFaire} to do{interrompus}{attendChef} out of {total} — {tours} of {plafond}',
+    '{faits}{sousLeBut}, {echecs} failed, {enCours} running, {aFaire} to do{aRecevoir}{interrompus}{attendChef}{attendPublication} out of {total} — {tours} of {plafond}',
   'lots.parallele.un': '{n} thread in parallel',
   'lots.parallele.plusieurs': '{n} threads in parallel',
   'lots.cout.titre':
@@ -362,9 +417,13 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'superConv.relais.titre': 'No dependency: started when batch {rang} finished',
   'superConv.libre': 'no wait',
   'superConv.libre.titre': 'No dependency: started without waiting for another batch',
+  'superConv.attendFichiers': 'waits for {rang}',
+  'superConv.attendFichiers.titre':
+    'Waits for batch {rang} to finish: both change {fichiers}, so they do not run at the same time',
+  'superConv.plafond': 'limit reached',
+  'superConv.plafond.titre': 'The plan has launched its {n} rounds: it starts no more batches',
   'superConv.enFile': 'queued',
-  'superConv.enFile.titre':
-    'No dependency: starts as soon as a slot frees up ({n} batches at a time)',
+  'superConv.enFile.titre': 'Starts as soon as a slot frees up ({n} batches at a time)',
   'superConv.piste.titre': 'Open batch {rang}',
   'superConv.anciens': 'Earlier plan · {titre}',
   'superConv.anciens.ouvrir': 'Open batch {rang} of “{titre}”',
@@ -517,7 +576,45 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'reprise.motif.interrupted': 'the previous turn was interrupted before the end',
   'reprise.motif.failed': 'the previous turn failed',
   'reprise.motifDetail': '{motif}: {detail}',
-  'reprise.invite': '{motif}. Say below what must change:'
+  'reprise.invite': '{motif}. Say below what must change:',
+  'export.menu': 'Export with its plan…',
+  'export.menu.titre':
+    'Writes this thread, and its whole batch plan if it has one, to a file to hand to a teammate',
+  'export.indisponible': 'Export unavailable: Autowin must restart to load this feature.',
+  'export.fait': 'Exported to {chemin}: {fils} thread(s).',
+  'export.fait.plan': 'Plan “{titre}”: {faits} batches done out of {lots}.',
+  'export.nonPublies':
+    'Batches {rangs} running: their unpublished work stays on this machine, they will restart from their thread at your teammate’s.',
+  'export.nonPousse':
+    'Commit {commit} is on no remote: push it, or your teammate will not have the code.',
+  'export.echec': 'Export failed: {raison}',
+  'import.bouton.titre': 'Import a thread exported by a teammate (.autowin-fil file)',
+  'import.bouton.aria': 'Import a thread',
+  'import.indisponible': 'Import unavailable: Autowin must restart to load this feature.',
+  'import.fait': 'Imported from {poste}’s machine: {fils} thread(s).',
+  'import.fait.plan':
+    'Plan “{titre}” ({faits} batches done out of {lots}) paused: click “Resume” in its table when you are ready.',
+  'import.code.a-jour': 'Your folder {dossier} already has the plan’s code.',
+  'import.code.a-tirer':
+    'The plan’s code is in your repository but not on your branch: run git pull in {dossier} before resuming.',
+  'import.code.manquant':
+    'Your folder {dossier} does not have the plan’s code yet: pull it from {distant} before resuming.',
+  'import.code.manquantSansDistant':
+    'Your folder {dossier} does not have the plan’s code yet: fetch it before resuming.',
+  'import.echec': 'Import failed: {raison}',
+  'envoi.bouton.titre':
+    'Import an exported thread (.autowin-fil file) for {nom}: it enters their list without asking them',
+  'envoi.bouton.aria': 'Import a thread for {nom}',
+  'envoi.indisponible':
+    'Sending to a teammate unavailable: Autowin must restart to load this feature.',
+  'envoi.fait':
+    'Thread “{titre}” dropped for {nom}: it enters their list as soon as their Autowin reads it, without asking them.',
+  'envoi.echec': 'Thread not sent to {nom}: {raison}',
+  'copie.indisponible':
+    'Copying a teammate’s thread unavailable: Autowin must restart to load this feature.',
+  'copie.fait':
+    'Thread “{titre}” from {nom} copied into your list ({messages} messages, text only): write to continue it.',
+  'copie.echec': '{nom}’s thread not copied: {raison}'
 }
 
 /** Clé → raison pour laquelle son anglais reste identique au français. */
@@ -548,9 +645,18 @@ export function texteDuBilan(plan: PlanDeLots, langue: Langue): string {
     t(auPluriel(n, langue) ? plusieurs : un, { n })
   return t('lots.bilan.texte', {
     faits: pluriel(b.faits, 'lots.bilan.faits.un', 'lots.bilan.faits.plusieurs'),
+    sousLeBut: b.sousLeBut ? t('lots.bilan.sousLeBut', { n: b.sousLeBut }) : '',
     echecs: b.echecs,
     enCours: b.enCours,
     aFaire: b.aFaire,
+    aRecevoir: b.aRecevoir ? t('lots.bilan.aRecevoir', { n: b.aRecevoir }) : '',
+    attendPublication: b.attendPublication
+      ? pluriel(
+          b.attendPublication,
+          'lots.bilan.attendPublication.un',
+          'lots.bilan.attendPublication.plusieurs'
+        )
+      : '',
     interrompus: b.interrompus
       ? pluriel(b.interrompus, 'lots.bilan.interrompus.un', 'lots.bilan.interrompus.plusieurs')
       : '',

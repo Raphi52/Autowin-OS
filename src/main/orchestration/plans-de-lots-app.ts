@@ -4,6 +4,8 @@ import { deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
 import { autowinAppDataRoot } from '../app/app-data'
 import {
   LIBELLE_STATUT,
+  MOTIF_MAX,
+  RAISON_PAUSE_REDEMARRAGE,
   adopterLotRepris,
   ajouterLots,
   bilanDuPlan,
@@ -12,8 +14,10 @@ import {
   decisionDeDepot,
   empreintePlan,
   fichiersBloquesParLaBase,
+  finDeLaPause,
   interrompreAuDemarrage,
   libelleEtat,
+  libererFichiersDuLot,
   lirePlanDeLots,
   lotsAPartir,
   marquerEchec,
@@ -23,15 +27,26 @@ import {
   noterDecision,
   noterDemandeDeCommit,
   noterFinDeTour,
+  noterRepriseEnFile,
   noterTourDuLot,
+  paralleleRelu,
+  pauseAvantRedemarrage,
   promptDeReveil,
+  coutDuPlan,
+  estimationDuPlan,
+  repereDUnLot,
+  texteCoutAttendu,
   promptDuLot,
+  refuserLot,
   relancerLot,
+  reprendreLotEnAttente,
   reprendrePlan,
+  repriseAbandonnee as repriseAbandonneeDuPlan,
   statutApresLancements,
   suiteDeLOrdreAuLot,
   suivreLesPublications,
   validerLot,
+  clorePlan,
   type ActiviteDeRun,
   type IssueDuTour,
   type LotDuPlan,
@@ -45,7 +60,7 @@ import {
  * Le fil chef dépose un plan (`plan_de_lots`), qui part aussitôt (plus de clic
  * d'accord ; « Lancer le plan » ne reste que pour un plan déposé avant ce changement). Ensuite
  * l'app, et non l'agent :
- *  - ouvre un fil par lot dans le dossier du chef et y lance la demande (au plus 3 à la fois) ;
+ *  - ouvre un fil par lot dans le dossier du chef et y lance la demande (tous les lots prêts ensemble) ;
  *  - à la fin du tour d'un fil enfant (`surFinDeTour`, branché dans index.ts AUTOUR du tour compté
  *    par `trackPreparation`, sinon le chef passerait pour occupé), note le lot, écrit au chef un
  *    compte rendu dans le journal des messages entre fils (expéditeur : le fil enfant), lance le
@@ -61,10 +76,25 @@ import {
 
 export const NOM_FICHIER_PLANS = 'plans-de-lots.json'
 const PLANS_GARDES = 50
+/** Une minute : le redémarrage, lui, revérifie le repos toutes les quelques secondes. */
+const REVUE_DE_PAUSE_MS = 60_000
 
 export interface DepsPlans {
   /** Crée un fil enfant dans le dossier du chef ; rend son identifiant. Lève en cas d'échec. */
   creerFil: (chef: string, titre: string) => string
+  /**
+   * Lots à branche (`shared/branche-de-lot.ts`) : le dossier de leur copie, son ouverture (qui y range
+   * le fil du lot) et son retrait à la validation. Absents : un lot à branche échoue à son lancement.
+   */
+  dossierDeBranche?: (plan: PlanDeLots, lot: LotDuPlan) => string
+  ouvrirBranche?: (
+    plan: PlanDeLots,
+    lot: LotDuPlan,
+    fil: string,
+    dossier: string
+  ) => Promise<{ ok: true } | { ok: false; erreur: string }>
+  /** Rend la phrase dite au chef (copie retirée, ou gardée et pourquoi). */
+  retirerBranche?: (plan: PlanDeLots, lot: LotDuPlan, dossier: string) => Promise<string>
   /**
    * Lance un tour dans le fil ; rend la main au démarrage du tour (`lancerDansConversation`).
    * `modele` : celui du lot ; absent, le tour suit le modèle du fil.
@@ -88,11 +118,27 @@ export interface DepsPlans {
    * « ordre » : un fil inactif reçoit un tour, un fil occupé le lit à son prochain outil. Lève sur refus.
    */
   ordonner?: (de: string, a: string, texte: string) => Promise<unknown>
+  /**
+   * Vrai quand un redémarrage d'Autowin attend que plus rien ne tourne (`relance-auto-moteur.ts`) :
+   * aucun nouveau lot ne part, pour que ce repos vienne. Absent : jamais de pause. L'ordre du chef
+   * à un lot (`lancerParOrdre`) part quand même : c'est son geste explicite.
+   */
+  redemarrageEnAttente?: () => boolean
+  /**
+   * Rappel différé pendant une pause : un redémarrage abandonné (moteur qui ne compile plus) ne
+   * prévient personne, le plan revérifie lui-même. Défaut : `setTimeout` qui ne retient pas l'app.
+   */
+  planifier?: (rappel: () => void, delaiMs: number) => void
   /** Prévient l'écran (tableau d'avancement). */
   signaler?: () => void
   stockage?: { lire: () => string; ecrire: (contenu: string) => void }
   maintenant?: () => number
   nouvelId?: () => string
+  /**
+   * Dépense d'un fil telle que le registre des coûts la tient (`CostAggregator.depenseDuFil`). Sert
+   * le coût attendu au dépôt et la dépense réelle à chaque réveil du chef. Absent : rien n'est chiffré.
+   */
+  depenseDuFil?: (fil: string) => number | undefined
   journaliser?: (message: string, detail?: unknown) => void
 }
 
@@ -117,6 +163,7 @@ export function stockageFichier(chemin = cheminFichierPlans()): NonNullable<Deps
 const ETATS = new Set([
   'a-faire',
   'en-cours',
+  'a-recevoir',
   'fait',
   'echec',
   'interrompu',
@@ -160,6 +207,20 @@ function estPlanLisible(x: unknown): x is PlanDeLots {
   )
 }
 
+/**
+ * Le chef a déjà rendu son verdict sur ce lot : validé (`validerLot`), ou refusé (`refuserLot`) et
+ * pas encore refini. Le motif de refus reste sur le lot jusqu'à sa validation : seul un lot qui
+ * attend de repartir (à faire) ou qui tourne (en cours) est « déjà reçu ». Un lot refusé qui a refini
+ * — à recevoir, en échec, en attente de publication — doit réveiller le chef.
+ * fix-ok: cause mesurée — plan-d1422f81 (10/12/2026) : le lot 4, refusé puis fini en échec, était
+ * compté « déjà reçu » (`etat !== 'a-recevoir' && refus`) ; aucun réveil, le lot 5 bloqué sans un mot.
+ */
+function dejaRecuParLeChef(lot: LotDuPlan | undefined): boolean {
+  if (!lot) return false
+  if (lot.etat === 'fait') return (lot.raison ?? '').startsWith('validé par le chef')
+  return lot.refus !== undefined && (lot.etat === 'a-faire' || lot.etat === 'en-cours')
+}
+
 /** Le tableau d'un plan en texte, pour l'agent du chef (`plan_de_lots`, action « etat »). */
 export function tableauTexte(plan: PlanDeLots): string {
   return plan.lots
@@ -178,11 +239,21 @@ export class CoordinateurDesPlans {
   readonly #enAttente = new Map<string, { planId: string; rangs: Set<number> }>()
   /** Chefs dont un tour de réveil est lancé et pas encore fini. */
   readonly #reveilEnCours = new Set<string>()
+  /** Les lots annoncés par le réveil en cours de chaque chef (`#rappelerLaReception`). */
+  readonly #rangsDuReveil = new Map<string, { planId: string; rangs: number[] }>()
+  /** Réceptions déjà rappelées une fois : « plan:rang:fin ». */
+  readonly #rappels = new Set<string>()
+  /** Un rappel de pause est déjà prévu (`#revoirLaPause`) : un seul à la fois. */
+  #pauseRevue = false
 
   constructor(deps: DepsPlans) {
     this.#deps = deps
     this.#stockage = deps.stockage ?? stockageFichier()
     this.#charger()
+    // Un plan relu en pause n'attend pas `lancerApresDemarrage` : au démarrage, celui-ci passe dans
+    // la file des reprises (index.ts), derrière des runs repris qu'elle attend jusqu'à leur fin.
+    if (this.#plans.some((p) => p.statut === 'en-cours' && p.raison === RAISON_PAUSE_REDEMARRAGE))
+      this.#revoirLaPause()
   }
 
   #maintenant(): number {
@@ -220,6 +291,7 @@ export class CoordinateurDesPlans {
       // `repris`, compte, et « Reprendre » n'y lance jamais un second agent.
       const interrompu = interrompreAuDemarrage({
         ...p,
+        parallele: paralleleRelu(p.parallele),
         avertissements: p.avertissements ?? [],
         // Une décision abîmée sur disque est sautée, pas le plan.
         ...(p.decisions
@@ -244,6 +316,12 @@ export class CoordinateurDesPlans {
       if (apres !== p) change = true
       return apres
     })
+    // Un lot rendu avant le redémarrage attend toujours le chef : le prochain tour fini du chef le
+    // réveille pour lui (la file des réveils, elle, est morte avec l'app).
+    for (const p of this.#plans)
+      if (p.statut === 'en-cours')
+        for (const l of p.lots)
+          if (l.etat === 'a-recevoir') this.#noterAttente(p.chef, p.id, l.rang)
     if (change) this.#enregistrer()
   }
 
@@ -272,6 +350,32 @@ export class CoordinateurDesPlans {
 
   plans(): readonly PlanDeLots[] {
     return this.#plans
+  }
+
+  /** Un id de plan libre sur ce poste : `id` lui-même s'il n'est pas pris. */
+  idDePlanLibre(id: string): string {
+    if (!this.#plan(id)) return id
+    let neuf: string
+    do neuf = `plan-${this.#deps.nouvelId?.() ?? randomUUID().slice(0, 8)}`
+    while (this.#plan(neuf))
+    return neuf
+  }
+
+  /**
+   * Un plan venu d'un AUTRE poste (paquet d'export, `conversations/paquet-de-fil.ts`), ses fils déjà
+   * importés. Il est posé TEL QUEL — interrompu par la préparation : rien ne part avant « Reprendre ».
+   * Ses lots rendus attendent le chef, comme au démarrage (`#charger`) : son prochain tour fini le
+   * réveille pour eux. Lève si le plan est illisible, son chef inconnu ou son id déjà pris.
+   */
+  importer(plan: PlanDeLots): PlanDeLots {
+    if (!estPlanLisible(plan)) throw new Error('plan du paquet illisible : import refusé.')
+    if (!this.#deps.existe(plan.chef))
+      throw new Error(`fil chef ${plan.chef} absent : plan non importé.`)
+    if (this.#plan(plan.id)) throw new Error(`le plan ${plan.id} existe déjà sur ce poste.`)
+    const pose = this.#poser({ ...plan, parallele: paralleleRelu(plan.parallele) })
+    for (const lot of pose.lots)
+      if (lot.etat === 'a-recevoir') this.#noterAttente(pose.chef, pose.id, lot.rang)
+    return pose
   }
 
   /** Le plan que montre un fil : celui qu'il mène (chef), sinon celui dont il fait un lot. */
@@ -345,7 +449,7 @@ export class CoordinateurDesPlans {
    * lots vivait dans la file en mémoire de la vue : depuis le 22/10, sur 4 sélections et 12 lots
    * prévus, 4 sont partis et aucun lot 2 n'a jamais quitté cette file (Stop, redémarrage, ou verrou
    * d'envoi), sans une trace. Puis, : « tu aurais dû tout paralléliser avec
-   * une super conv ». Le clic dépose donc un plan et le lance : durable, 3 fils à la fois, repris
+   * une super conv ». Le clic dépose donc un plan et le lance : durable, tous les fils prêts ensemble, repris
    * après un redémarrage, suspendu par le quota, et les lots aux fichiers communs passent l'un après
    * l'autre.
    *
@@ -413,7 +517,7 @@ export class CoordinateurDesPlans {
   arreter(chef: string, planId: string): ResultatPlan {
     const plan = this.#planDuChef(chef, planId)
     if ('erreur' in plan) return { ok: false, erreur: plan.erreur }
-    if (!['en-cours', 'suspendu-quota', 'interrompu'].includes(plan.statut))
+    if (!['en-cours', 'suspendu-quota', 'interrompu', 'bloque'].includes(plan.statut))
       return { ok: false, erreur: `plan ${LIBELLE_STATUT[plan.statut]} : rien à arrêter.` }
     return {
       ok: true,
@@ -436,6 +540,22 @@ export class CoordinateurDesPlans {
       const adopte = adopterLotRepris(plan, fil, tour)
       if (adopte !== plan) this.#poser(adopte)
     }
+  }
+
+  /**
+   * Au redémarrage, le travail de ce fil est mis dans la file des reprises : il ne tourne pas encore.
+   * Son lot est montré en cours mais reste relançable ; son départ effectif passe par `agentRepris`.
+   */
+  repriseEnFile(fil: string, tour?: string): void {
+    for (const plan of [...this.#plans]) {
+      const note = noterRepriseEnFile(plan, fil, tour, this.#maintenant())
+      if (note !== plan) this.#poser(note)
+    }
+  }
+
+  /** La reprise de ce tour, quand son tour de file arrive : vrai si son lot a été relancé entre-temps. */
+  repriseAbandonnee(fil: string, tour?: string): boolean {
+    return this.#plans.some((plan) => repriseAbandonneeDuPlan(plan, fil, tour))
   }
 
   /** Reprise par l'utilisateur (quota, redémarrage, arrêt) : jamais automatique. */
@@ -504,6 +624,13 @@ export class CoordinateurDesPlans {
       // « Arrêter » dans le tableau. Un plan déjà lancé (même contenu redéposé) n'est pas relancé.
       if (r.plan.statut !== 'attente-accord')
         return { ok: true, plan: resume(r.plan), detail: r.detail }
+      // Le coût attendu se mesure sur les lots déjà faits du poste, jamais sur une exécution seule
+      // (kaizen de conv-2153 : 100 à 400 $ annoncés, environ 2 000 $ dépensés).
+      const depense = this.#deps.depenseDuFil
+      const repere = depense ? repereDUnLot(this.#plans, depense) : undefined
+      if (repere)
+        this.#poser({ ...r.plan, estimationUsd: estimationDuPlan(r.plan.lots.length, repere) })
+      const coutAttendu = depense ? ` ${texteCoutAttendu(r.plan.lots.length, repere)}` : ''
       const lance = await this.accepter(chef, r.plan.id)
       if (!lance.ok)
         throw new Error(`plan_de_lots : plan ${r.plan.id} déposé mais non lancé — ${lance.erreur}`)
@@ -512,7 +639,7 @@ export class CoordinateurDesPlans {
         plan: resume(lance.plan),
         detail:
           `${r.detail} LANCÉ : ${lance.detail}. L’app ouvre un fil par lot et te réveillera à chaque fin de lot ; ` +
-          'l’utilisateur peut l’arrêter dans le tableau au-dessus de la zone de saisie. Dis-le-lui en une phrase, puis termine ton tour.'
+          `l’utilisateur peut l’arrêter dans le tableau au-dessus de la zone de saisie.${coutAttendu} Dis-le-lui en une phrase${coutAttendu ? ', coût compris' : ''}, puis termine ton tour.`
       }
     }
     if (action === 'etat') {
@@ -530,7 +657,7 @@ export class CoordinateurDesPlans {
       const vu = this.planDuFil(chef)
       if (!vu) throw new Error('plan_de_lots : aucun plan dans ce fil — rien où noter.')
       const de = vu.role === 'chef' ? 'chef' : `lot ${vu.rang}`
-      const r = noterDecision(vu.plan, args.decision, de, this.#maintenant())
+      const r = noterDecision(vu.plan, args.decision, de, this.#maintenant(), args.remplace)
       if (!r.ok) throw new Error(`plan_de_lots : ${r.erreur}`)
       if (r.deja)
         return { ok: true, plan: resume(r.plan), detail: 'décision déjà notée : rien de nouveau.' }
@@ -542,6 +669,7 @@ export class CoordinateurDesPlans {
         plan: resume(r.plan),
         detail:
           `décision notée (${de}) : ` +
+          (r.remplacee ? `elle remplace « ${r.remplacee} », retirée du plan ; ` : '') +
           (prevenus.length
             ? `envoyée aux lots en cours : ${prevenus.join(', ')} ; `
             : 'aucun lot en cours à prévenir ; ') +
@@ -590,19 +718,72 @@ export class CoordinateurDesPlans {
       const rang = Number(args.lot)
       if (!Number.isInteger(rang) || rang < 1)
         throw new Error('plan_de_lots : « lot » — numéro du lot à valider attendu (1, 2…).')
-      const r = validerLot(vu.plan, rang, args.preuve, this.#maintenant())
+      const r = validerLot(vu.plan, rang, args.preuve, this.#maintenant(), args.ecart)
+      if (!r.ok) throw new Error(`plan_de_lots : ${r.erreur}`)
+      this.#poser(r.plan)
+      const retrait = await this.#retirerLesBranches(r.plan, [rang])
+      await this.#lancerLesSuivants(r.plan.id)
+      const apres = this.#plan(r.plan.id) ?? r.plan
+      const ecart = apres.lots.find((l) => l.rang === rang)?.sousLeBut
+      return {
+        ok: true,
+        plan: resume(apres),
+        detail:
+          (ecart
+            ? `lot ${rang} validé SOUS LE BUT : « fait », compté à part dans l’avancement que voit l’utilisateur (« ${ecart} ») ; dis-le-lui dans ce tour. `
+            : `lot ${rang} validé : « fait » dans le tableau, sans tour compté. `) +
+          retrait +
+          `Les lots qui l’attendaient peuvent partir. ${bilanDuPlan(apres).texte}`
+      }
+    }
+    if (action === 'refuser') {
+      const vu = this.planDuFil(chef)
+      // Même règle que « valider » : le verdict sur un lot appartient au chef.
+      if (!vu || vu.role !== 'chef')
+        throw new Error('plan_de_lots : seul le fil chef refuse un lot de son plan.')
+      const rang = Number(args.lot)
+      if (!Number.isInteger(rang) || rang < 1)
+        throw new Error('plan_de_lots : « lot » — numéro du lot à refuser attendu (1, 2…).')
+      const r = refuserLot(vu.plan, rang, args.motif)
       if (!r.ok) throw new Error(`plan_de_lots : ${r.erreur}`)
       this.#poser(r.plan)
       await this.#lancerLesSuivants(r.plan.id)
       const apres = this.#plan(r.plan.id) ?? r.plan
+      const lot = apres.lots.find((l) => l.rang === rang)
       return {
         ok: true,
         plan: resume(apres),
-        detail: `lot ${rang} validé : « fait » dans le tableau, sans tour compté. ${bilanDuPlan(apres).texte}`
+        detail:
+          (lot?.etat === 'en-cours'
+            ? `lot ${rang} refusé : il repart dans ${lot.fil ?? 'son fil'} avec ton motif (un tour compté) ; tu le recevras de nouveau à sa fin. `
+            : `lot ${rang} refusé : il repartira avec ton motif dès qu’une place se libère. `) +
+          bilanDuPlan(apres).texte
+      }
+    }
+    if (action === 'clore') {
+      const vu = this.planDuFil(chef)
+      if (!vu || vu.role !== 'chef')
+        throw new Error('plan_de_lots : seul le fil chef clôt son plan.')
+      const r = clorePlan(vu.plan, args.preuve, this.#maintenant(), args.ecart)
+      if (!r.ok) throw new Error(`plan_de_lots : ${r.erreur}`)
+      this.#poser(r.plan)
+      const retrait = await this.#retirerLesBranches(r.plan, r.clos)
+      const ecart = r.plan.lots.find((l) => r.clos.includes(l.rang))?.sousLeBut
+      const pluriel = r.clos.length > 1
+      return {
+        ok: true,
+        plan: resume(r.plan),
+        clos: r.clos,
+        detail:
+          (ecart
+            ? `plan clos SOUS LE BUT (${r.clos.length} lot${pluriel ? 's' : ''} passé${pluriel ? 's' : ''} « fait » : ${r.clos.join(', ')}) : compté à part dans l’avancement que voit l’utilisateur (« ${ecart} ») ; dis-le-lui dans ce tour. `
+            : `plan clos (${r.clos.length} lot${pluriel ? 's' : ''} passé${pluriel ? 's' : ''} « fait » : ${r.clos.join(', ')}) : « terminé » dans le tableau, sans tour compté et sans lancer de lot supplémentaire. `) +
+          retrait +
+          bilanDuPlan(r.plan).texte
       }
     }
     throw new Error(
-      `plan_de_lots : action « ${action} » inconnue. Actions : deposer, etat, relancer, valider, noter, ajouter.`
+      `plan_de_lots : action « ${action} » inconnue. Actions : deposer, etat, relancer, valider, clore, refuser, noter, ajouter.`
     )
   }
 
@@ -613,7 +794,9 @@ export class CoordinateurDesPlans {
   async surFinDeTour(fil: string, issue: IssueDuTour): Promise<void> {
     try {
       // 1. Le fil est un chef : son tour vient de finir, les comptes rendus en attente partent.
-      if (this.#reveilEnCours.delete(fil) || this.#enAttente.has(fil)) await this.#reveiller(fil)
+      const finDeReveil = this.#reveilEnCours.delete(fil)
+      if (finDeReveil) this.#rappelerLaReception(fil)
+      if (finDeReveil || this.#enAttente.has(fil)) await this.#reveiller(fil)
       // 2. Le fil fait un lot : en cours, interrompu dont l'agent a survécu au redémarrage, ou en
       //    échec et rattrapé par un travail validé dans son fil (`noterFinDeTour`).
       const plan = this.#plans.find((p) =>
@@ -690,12 +873,33 @@ export class CoordinateurDesPlans {
   }
 
   /**
+   * LE JUGE D'UN LOT DÉMARRE (2026-11-26, « les lots devraient s'enchaîner pendant que les juges
+   * corrigent ») : la construction du lot est finie, il rend ses fichiers et les lots qui les
+   * attendaient partent tout de suite, sans attendre que le juge ait fini de relire et de faire
+   * corriger. Appelé par le signal « étape démarrée » des runs (`commands/orchestration.ts`) ;
+   * un fil qui ne fait aucun lot en cours ne change rien.
+   */
+  async jugeDemarre(fil: string): Promise<void> {
+    for (const plan of this.#plans) {
+      if (plan.statut !== 'en-cours') continue
+      const libere = libererFichiersDuLot(plan, fil, this.#maintenant())
+      if (libere === plan) continue
+      const rang = libere.lots.find((l) => l.fil === fil)?.rang
+      this.#journal(
+        `plan ${plan.id} : le juge du lot ${rang} démarre, ses fichiers passent aux lots suivants`
+      )
+      this.#poser(libere)
+      await this.#lancerLesSuivants(plan.id)
+    }
+  }
+
+  /**
    * LE LOT BLOQUÉ RÉVEILLÉ PAR L'ORDRE DU CHEF (2026-10-29, demande de l'utilisateur :
    * « réveiller directement un lot bloqué par la réponse du chef » au lieu de répondre puis relancer).
    * `ecrire_a_un_fil` (commands.ts) fait passer par ici le lancement du tour d'un ordre : si
    * l'expéditeur est le CHEF d'un plan et le destinataire le fil d'un de ses lots qui ATTEND sa
-   * réponse (« attend le chef ») ou en ÉCHEC, ce tour
-   * vaut relance — mêmes règles que `relancerLot` (plafond, quota), un tour compté, le lot marqué en
+   * réponse (« attend le chef »), en ÉCHEC ou À RECEVOIR (l'ordre vaut alors refus, `refuserLot`),
+   * ce tour vaut relance — mêmes règles que `relancerLot` (plafond, quota), un tour compté, le lot marqué en
    * cours AVANT le lancement (aucun second agent par `#lancerLesSuivants`), et sa fin notée comme
    * celle d'un lot. Tout autre ordre part tel quel. Un refus (plafond) ne lance rien : l'ordre reste
    * en attente et la raison remonte au chef par le détail de son envoi. Le tour part avec le MODÈLE
@@ -711,19 +915,33 @@ export class CoordinateurDesPlans {
       modele?: string
     ) => Promise<{ ok: boolean; turnId?: string; error?: string }>
   ): Promise<{ ok: boolean; turnId?: string; error?: string }> {
+    // Un lot « à faire » déjà parti une fois dans ce fil (`fin` posée) attend une place après une
+    // relance : l'ordre le prend. Sans ce cas, l'ordre partait hors du plan, et le lot repartait de
+    // zéro dans le même fil à la place suivante.
     const reprenable = (l: LotDuPlan): boolean =>
-      l.fil === fil && (l.etat === 'attend-chef' || l.etat === 'echec')
+      l.fil === fil &&
+      (l.etat === 'attend-chef' ||
+        l.etat === 'echec' ||
+        l.etat === 'a-recevoir' ||
+        (l.etat === 'a-faire' && l.fin !== undefined))
     const plan = this.#plans.find((p) => p.chef === de && p.lots.some(reprenable))
     const lot = plan?.lots.find(reprenable)
     if (!plan || !lot) return lancer(fil, prompt)
-    const relance = relancerLot(plan, lot.rang)
+    // Un ordre à un lot rendu est un refus : son texte en est le motif, et sa fin le rend de nouveau
+    // à recevoir. Sans ce cas, le tour partait hors du plan et le lot restait « à recevoir » dessous.
+    const relance =
+      lot.etat === 'a-recevoir'
+        ? refuserLot(plan, lot.rang, prompt.slice(0, MOTIF_MAX))
+        : lot.etat === 'a-faire'
+          ? reprendreLotEnAttente(plan, lot.rang)
+          : relancerLot(plan, lot.rang)
     if (!relance.ok)
       return { ok: false, error: `lot ${lot.rang} du plan ${plan.id} : ${relance.erreur}` }
     const lance = this.#poser(marquerLance(relance.plan, lot.rang, fil, this.#maintenant()))
     const lotLance = lance.lots.find((l) => l.rang === lot.rang) ?? lot
     let r: { ok: boolean; turnId?: string; error?: string }
     try {
-      const suite = prompt + suiteDeLOrdreAuLot(lance, lotLance)
+      const suite = prompt + suiteDeLOrdreAuLot(lance, lotLance, lot.etat)
       r = lotLance.modele ? await lancer(fil, suite, lotLance.modele) : await lancer(fil, suite)
     } catch (e) {
       r = { ok: false, error: (e as Error)?.message ?? String(e) }
@@ -827,6 +1045,29 @@ export class CoordinateurDesPlans {
       : plan
   }
 
+  /**
+   * UN RAPPEL, UN SEUL, PAR RÉCEPTION OUBLIÉE (2026-11-13). Un réveil du chef qui finit sans avoir
+   * validé ni refusé un lot rendu laisse ses dépendants à l'arrêt, et rien ne relancerait le chef :
+   * le plan s'endormait sans bruit. Ses lots encore « à recevoir » repartent une fois dans un
+   * nouveau réveil ; une seconde omission reste visible dans le tableau (« attend la réception du
+   * chef »), sans boucle de réveils. Clé : le lot ET sa fin — un lot refusé puis rendu de nouveau
+   * a droit à son propre rappel.
+   */
+  #rappelerLaReception(chef: string): void {
+    const reveil = this.#rangsDuReveil.get(chef)
+    this.#rangsDuReveil.delete(chef)
+    const plan = reveil && this.#plan(reveil.planId)
+    if (!reveil || !plan) return
+    for (const rang of reveil.rangs) {
+      const lot = plan.lots.find((l) => l.rang === rang)
+      if (lot?.etat !== 'a-recevoir') continue
+      const cle = `${plan.id}:${rang}:${lot.fin ?? ''}`
+      if (this.#rappels.has(cle)) continue
+      this.#rappels.add(cle)
+      this.#noterAttente(chef, plan.id, rang)
+    }
+  }
+
   #noterAttente(chef: string, planId: string, rang: number): void {
     const attente = this.#enAttente.get(chef)
     if (attente && attente.planId === planId) attente.rangs.add(rang)
@@ -849,11 +1090,25 @@ export class CoordinateurDesPlans {
     }
     // Chef occupé : il lira le compte rendu à son prochain outil ; le réveil part à la fin du tour.
     if (this.#deps.tourActif(chef)) return
+    // Un lot fini pendant le tour du chef, et que le chef a déjà reçu dans ce tour (validé ou
+    // refusé), ne vaut pas un réveil de plus : sans ce tri, le chef payait un tour pour répondre
+    // « déjà reçu ».
+    for (const rang of [...attente.rangs])
+      if (dejaRecuParLeChef(plan.lots.find((l) => l.rang === rang))) attente.rangs.delete(rang)
+    if (!attente.rangs.size) {
+      this.#enAttente.delete(chef)
+      return
+    }
     this.#enAttente.delete(chef)
     this.#reveilEnCours.add(chef)
+    this.#rangsDuReveil.set(chef, { planId: attente.planId, rangs: [...attente.rangs] })
     let r: { ok: boolean; error?: string }
     try {
-      r = await this.#deps.lancer(chef, promptDeReveil(plan, [...attente.rangs]))
+      const depense = this.#deps.depenseDuFil
+      r = await this.#deps.lancer(
+        chef,
+        promptDeReveil(plan, [...attente.rangs], depense ? coutDuPlan(plan, depense) : undefined)
+      )
     } catch (e) {
       r = { ok: false, error: (e as Error)?.message ?? String(e) }
     }
@@ -861,6 +1116,7 @@ export class CoordinateurDesPlans {
       // Pas de tour lancé : la fin de tour attendue ne viendra pas. Les rangs restent en attente
       // pour le prochain tour du chef, quel qu'il soit.
       this.#reveilEnCours.delete(chef)
+      this.#rangsDuReveil.delete(chef)
       for (const rang of attente.rangs) this.#noterAttente(chef, attente.planId, rang)
       this.#journal(`réveil du chef ${chef} non lancé`, r.error)
     }
@@ -870,6 +1126,32 @@ export class CoordinateurDesPlans {
    * Lance tout ce qui peut partir. Chaque lot est MARQUÉ lancé avant le moindre `await` : un appel
    * concurrent (fin d'un autre lot, double clic) voit la place prise et ne le relance pas.
    */
+  /**
+   * Au démarrage, une fois les reprises de l'app en file : un plan resté en cours, où rien ne
+   * tournait (mis en pause avant le redémarrage), lance ce qui peut partir. Un plan interrompu
+   * attend toujours « Reprendre ».
+   */
+  async lancerApresDemarrage(): Promise<void> {
+    for (const plan of this.#plans.filter((p) => p.statut === 'en-cours'))
+      await this.#lancerLesSuivants(plan.id)
+  }
+
+  /** Revoit les plans en pause plus tard : le redémarrage attendu peut avoir été abandonné. */
+  #revoirLaPause(): void {
+    if (this.#pauseRevue) return
+    this.#pauseRevue = true
+    const rappel = (): void => {
+      this.#pauseRevue = false
+      for (const plan of this.#plans)
+        if (plan.statut === 'en-cours' && plan.raison === RAISON_PAUSE_REDEMARRAGE)
+          this.#lancerLesSuivants(plan.id).catch((e) =>
+            this.#journal(`plan ${plan.id} : reprise après la pause non lancée`, e)
+          )
+    }
+    if (this.#deps.planifier) this.#deps.planifier(rappel, REVUE_DE_PAUSE_MS)
+    else setTimeout(rappel, REVUE_DE_PAUSE_MS).unref?.()
+  }
+
   async #lancerLesSuivants(planId: string): Promise<void> {
     const lancements: Array<Promise<void>> = []
     for (;;) {
@@ -877,6 +1159,18 @@ export class CoordinateurDesPlans {
       if (!plan) break
       if (plan.statut === 'en-cours' && !this.#deps.existe(plan.chef)) {
         this.#poser(this.#arretChefSupprime(plan))
+        break
+      }
+      // Un redémarrage attend que plus rien ne tourne : aucun nouveau lot, pour que ce repos vienne.
+      const pause = this.#deps.redemarrageEnAttente?.()
+        ? pauseAvantRedemarrage(plan, this.#deps.tourActif)
+        : finDeLaPause(plan)
+      if (pause !== plan) {
+        this.#poser(pause)
+        continue
+      }
+      if (pause.raison === RAISON_PAUSE_REDEMARRAGE) {
+        this.#revoirLaPause()
         break
       }
       // Jamais un second agent dans un fil où un tour tourne encore (agent repris, saisie manuelle).
@@ -906,11 +1200,61 @@ export class CoordinateurDesPlans {
       }
       const lance = this.#poser(marquerLance(plan, rang, fil, this.#maintenant()))
       const lotLance = lance.lots.find((l) => l.rang === rang) ?? lot
+      const dossierDeBranche = lotLance.branche
+        ? this.#deps.dossierDeBranche?.(lance, lotLance)
+        : undefined
       lancements.push(
-        this.#lancerUnLot(planId, rang, fil, promptDuLot(lance, lotLance), lotLance.modele)
+        this.#lancerUnLot(
+          planId,
+          rang,
+          fil,
+          promptDuLot(lance, lotLance, dossierDeBranche),
+          lotLance.modele,
+          dossierDeBranche
+        )
       )
     }
     await Promise.all(lancements)
+  }
+
+  /** La copie d'un lot à branche, ouverte avant son tour ; un lot sans branche passe sans rien. */
+  async #ouvrirLaBranche(
+    planId: string,
+    rang: number,
+    fil: string,
+    dossier: string | undefined
+  ): Promise<{ ok: true } | { ok: false; erreur: string }> {
+    const plan = this.#plan(planId)
+    const lot = plan?.lots.find((l) => l.rang === rang)
+    if (!plan || !lot?.branche) return { ok: true }
+    if (!dossier || !this.#deps.ouvrirBranche)
+      return { ok: false, erreur: 'lot à branche : l’ouverture de sa copie n’est pas câblée ici.' }
+    try {
+      const r = await this.#deps.ouvrirBranche(plan, lot, fil, dossier)
+      return r.ok
+        ? r
+        : { ok: false, erreur: `copie de la branche ${lot.branche} non ouverte : ${r.erreur}` }
+    } catch (e) {
+      return {
+        ok: false,
+        erreur: `copie de la branche ${lot.branche} non ouverte : ${(e as Error)?.message ?? e}`
+      }
+    }
+  }
+
+  /** Retire les copies des lots à branche reçus ; rend ce qui est à dire au chef (vide sans branche). */
+  async #retirerLesBranches(plan: PlanDeLots, rangs: readonly number[]): Promise<string> {
+    const phrases: string[] = []
+    for (const lot of plan.lots) {
+      if (!rangs.includes(lot.rang) || !lot.branche) continue
+      const dossier = this.#deps.dossierDeBranche?.(plan, lot)
+      if (!dossier || !this.#deps.retirerBranche) continue
+      const phrase = await this.#deps
+        .retirerBranche(plan, lot, dossier)
+        .catch((e: unknown) => `copie du lot ${lot.rang} gardée : ${(e as Error)?.message ?? e}`)
+      if (phrase.trim()) phrases.push(phrase.trim())
+    }
+    return phrases.length ? `${phrases.join(' ')} ` : ''
   }
 
   async #lancerUnLot(
@@ -918,8 +1262,14 @@ export class CoordinateurDesPlans {
     rang: number,
     fil: string,
     prompt: string,
-    modele?: string
+    modele?: string,
+    dossierDeBranche?: string
   ): Promise<void> {
+    const ouverture = await this.#ouvrirLaBranche(planId, rang, fil, dossierDeBranche)
+    if (!ouverture.ok) {
+      await this.surFinDeTour(fil, { ok: false, erreur: ouverture.erreur, nonDemarre: true })
+      return
+    }
     let r: { ok: boolean; turnId?: string; error?: string }
     try {
       r = modele

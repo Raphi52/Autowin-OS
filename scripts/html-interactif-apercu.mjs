@@ -1,5 +1,5 @@
 /**
- * Aperçu d'un bloc ```html-interactif TEL QUE LE FIL LE FAIT TOURNER, avec un verdict machine.
+ * Aperçu d'un bloc ```html-interactif, ou d'une page ```page-react du mode dynamique (--react, 3D comprise), TEL QUE LE FIL LE FAIT TOURNER, avec un verdict machine.
  *
  * Pourquoi il existe (conv-1292, 2026-10-29) : une page interactive du fil (BlocHtmlInteractif.tsx)
  * est du CODE qui s'execute, dans un cadre isole sans reseau, ou la politique de securite refuse
@@ -22,6 +22,11 @@
  *   Un fichier contenant une cloture ```html-interactif : le n-ieme bloc est pris. Sinon le fichier
  *   entier est le contenu du bloc. `--clair` : jetons du theme clair (fond clair, `color-scheme`
  *   light). `--theme <id>` : jetons de src/renderer/src/assets/theme-<id>.css en plus.
+ *   `--react` (2026-12-03) : le fichier porte une page du MODE DYNAMIQUE (cloture
+ *   ```page-react, ou le fichier entier). Elle tourne comme dans le fil (CadreReactGenere.tsx) :
+ *   `page-react.html`, ou `page-react-3d.html` si son code nomme three.js (`pageReactPour`), une
+ *   racine vide, puis le code entier (`fin`). Pris d'office quand le fichier n'a que des clotures
+ *   ```page-react. Une ```page-react suite ne se lit pas seule : donne la page entiere.
  *   `--out` absent : `.autowin-tmp/html-interactif-apercu/<fichier>-<empreinte du chemin>`, propre a
  *   la page. Un dossier unique pour tous faisait lire a un fil les captures d'un autre fil lance en
  *   meme temps (2 fils sur 6 du banc conv-1304 l'utilisaient). Les chemins sont dans le JSON rendu.
@@ -78,6 +83,7 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import {
   construirePageScene3d,
+  NOM_PAGE_REACT_3D,
   NOM_PAGE_SCENE_3D
 } from '../src/renderer/scene-3d/page-scene-3d.mjs'
 import {
@@ -92,7 +98,8 @@ import {
 const RACINE = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PAGE_INTERACTIVE = join(RACINE, 'src/renderer/src/components/page-interactive.ts')
 const SCENE_3D_PARTAGE = join(RACINE, 'src/shared/scene-3d.ts')
-const FORME = 'html-interactif'
+/** La racine ou le cadre du fil monte une page du mode dynamique (CadreReactGenere.tsx). */
+const RACINE_REACT = '<div id="autowin-racine-react"></div>'
 
 function argument(nom, defaut) {
   const i = process.argv.indexOf(nom)
@@ -113,13 +120,23 @@ if (!fichier || fichier.startsWith('--') || !existsSync(fichier)) {
 }
 
 const texte = readFileSync(fichier, 'utf8').replace(/\r\n/gu, '\n')
-const blocs = [...texte.matchAll(/^(`{3,})html-interactif[^\n]*\n([\s\S]*?)^\1[ \t]*$/gmu)].map(
+const blocsHtml = [...texte.matchAll(/^(`{3,})html-interactif[^\n]*\n([\s\S]*?)^\1[ \t]*$/gmu)].map(
   (m) => m[2]
 )
+const blocsReact = [...texte.matchAll(/^(`{3,})page-react[^\n]*\n([\s\S]*?)^\1[ \t]*$/gmu)].map(
+  (m) => m[2]
+)
+// Mode dynamique : demande, ou seul genre de cloture du fichier.
+const react = process.argv.includes('--react') || (blocsHtml.length === 0 && blocsReact.length > 0)
+const FORME = react ? 'page-react' : 'html-interactif'
+const blocs = react ? blocsReact : blocsHtml
 const rang = Number(argument('--bloc', '1'))
 // Le fil prend le contenu ENTRE les clotures, sans le saut de ligne final (markdown-blocs.ts).
-const html = blocs.length > 0 ? blocs[rang - 1]?.replace(/\n$/u, '') : texte
-if (html === undefined) {
+const contenu = blocs.length > 0 ? blocs[rang - 1]?.replace(/\n$/u, '') : texte
+// En mode dynamique, la page recoit une racine vide, puis le code React (`codeReact`).
+const html = react && contenu !== undefined ? RACINE_REACT : contenu
+const codeReact = react ? contenu : undefined
+if (contenu === undefined) {
   sortir(2, {
     defauts: ['usage'],
     erreur: `bloc ${rang} absent : ${blocs.length} bloc(s) ${FORME}`
@@ -214,19 +231,23 @@ try {
 }
 // Les bornes, lues dans le protocole compile plutot que recopiees ici.
 const bornes = new Function(`${protocole}; return globalThis.__pageInteractive`)()
-if (html.length > bornes.MAX_PAGE_INTERACTIVE_CHARS) {
+if (contenu.length > bornes.MAX_PAGE_INTERACTIVE_CHARS) {
   sortir(4, {
     defauts: ['trop-long'],
-    erreur: `${html.length} caracteres > ${bornes.MAX_PAGE_INTERACTIVE_CHARS} : le fil montrera le bloc en code, sans l'executer`
+    erreur: `${contenu.length} caracteres > ${bornes.MAX_PAGE_INTERACTIVE_CHARS} : le fil montrera le bloc en code, sans l'executer`
   })
 }
 
 // La page isolee que le FIL choisirait (conv-1304, `pageIsoleePour`) : sans moteur 3D si le HTML
 // ne nomme pas `THREE`. L'apercu la construit telle qu'elle sera servie.
-const nomPage = bornes.pageIsoleePour(html)
+// Mode dynamique : la page React, avec three.js si le code le nomme (`pageReactPour`).
+const nomPage = react ? bornes.pageReactPour(codeReact) : bornes.pageIsoleePour(html)
 let page
 try {
-  page = await construirePageScene3d({ avecMoteur: nomPage === NOM_PAGE_SCENE_3D })
+  page = await construirePageScene3d({
+    avecMoteur: nomPage === NOM_PAGE_SCENE_3D || nomPage === NOM_PAGE_REACT_3D,
+    avecReact: react
+  })
 } catch (erreur) {
   sortir(1, { defauts: ['technique'], erreur: `construction de la page : ${erreur}` })
 }
@@ -262,7 +283,17 @@ writeFileSync(
     '</style></head><body><section class="hote"></section></body></html>'
 )
 
-const config = { pages, page: nomPage, html, protocole, largeurs, attente, out, scenario }
+const config = {
+  pages,
+  page: nomPage,
+  html,
+  react: codeReact,
+  protocole,
+  largeurs,
+  attente,
+  out,
+  scenario
+}
 const cheminConfig = join(out, 'config.json')
 writeFileSync(cheminConfig, JSON.stringify(config))
 
@@ -346,6 +377,7 @@ const CODES = [
 const codeSortie = CODES.find(([, noms]) => noms.some((nom) => defauts.includes(nom)))?.[0] ?? 0
 sortir(codeSortie, {
   defauts,
+  page: nomPage,
   captures: resultats.flatMap((r) => [r.png, ...r.gestes.map((g) => g.png)]),
   largeurs: resultats
 })

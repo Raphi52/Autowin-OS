@@ -145,3 +145,32 @@ describe('readGitBranch — la branche du badge, sans processus', () => {
     expect(await branche('dossier absent')).toBeUndefined()
   })
 })
+
+/*
+ * L'ADRESSE DU DEPOT (onglet Git, demande du 2026-12-08) : lue dans `config` (aucun `git` de plus,
+ * cf. `lireConfigGit`), la meme depuis un sous-dossier et depuis une copie `git worktree`, qui n'a
+ * pas de `config` a elle (son `commondir` designe celui du depot principal).
+ */
+describe('readGitState — adresse du depot distant', () => {
+  it('rend l adresse de git remote get-url, sans jeton', async () => {
+    const depot = cas['branche avec barre oblique']!
+    git(depot, 'remote', 'add', 'origin', 'https://moi:jeton-fictif@github.com/equipe/projet.git')
+    expect(git(depot, 'remote', 'get-url', 'origin').trim()).toBe(
+      'https://moi:jeton-fictif@github.com/equipe/projet.git'
+    )
+    const lu = await readGitState(depot)
+    expect(lu.state?.remoteUrl).toBe('https://github.com/equipe/projet.git')
+    expect((await readGitState(cas['sous-dossier du depot']!)).state?.remoteUrl).toBe(
+      'https://github.com/equipe/projet.git'
+    )
+    expect((await readGitState(cas['copie git worktree']!)).state?.remoteUrl).toBe(
+      'https://github.com/equipe/projet.git'
+    )
+  })
+
+  it('aucun distant : pas d adresse', async () => {
+    const lu = await readGitState(cas['HEAD detache']!)
+    expect(lu.available).toBe(true)
+    expect(lu.state && 'remoteUrl' in lu.state).toBe(false)
+  })
+})

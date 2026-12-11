@@ -6,7 +6,12 @@
  * navigateur est joue par amorce.page.test.ts.
  */
 import { describe, expect, it } from 'vitest'
-import { POLITIQUE_PAGE_AUTONOME, pageAutonome, pageUtiliseGraphiques } from './page-autonome'
+import {
+  POLITIQUE_PAGE_AUTONOME,
+  pageAutonome,
+  pageReactAutonome,
+  pageUtiliseGraphiques
+} from './page-autonome'
 import { nomFichierDePage, titreDePage, extraitDeLErreur } from './page-interactive'
 
 const theme = {
@@ -69,6 +74,31 @@ describe('pageAutonome', () => {
     expect(pageUtiliseGraphiques('autowin.graphique("#a", {})')).toBe(true)
     expect(pageUtiliseGraphiques('autowin . graphique("#a", {})')).toBe(true)
     expect(pageUtiliseGraphiques('<p>graphique</p>')).toBe(false)
+  })
+})
+
+// Une page dynamique 3D enregistree tourne seule : le moteur three.js que sa page avait charge
+// part avec elle, AVANT le code React qui s'en sert ; une page sans 3D ne l'emporte pas.
+describe('pageReactAutonome', () => {
+  const enregistrerReact = (code: string, moteur: string): string =>
+    pageReactAutonome({
+      code,
+      style: '',
+      theme,
+      titre: 'Page',
+      ressources: { moteur, graphiques: '', react: 'var autowinPageReact = {}' }
+    })
+
+  it('emporte le moteur 3D charge par la page, avant le code React', () => {
+    const fichier = enregistrerReact('function App() { new THREE.Scene() }', 'var THREE_MOTEUR = 1')
+    expect(fichier).toContain('var THREE_MOTEUR = 1')
+    expect(fichier.indexOf('var THREE_MOTEUR = 1')).toBeLessThan(
+      fichier.indexOf('autowinPageReact.afficher')
+    )
+  })
+
+  it('n emporte pas le moteur quand la page ne l a pas charge', () => {
+    expect(enregistrerReact('function App() { return null }', '')).not.toContain('THREE_MOTEUR')
   })
 })
 

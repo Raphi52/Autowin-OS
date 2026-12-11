@@ -9,7 +9,7 @@ import {
   nomRepeteLeLibelle,
   partiesDistinctes
 } from './artifact-outils'
-import { RondDIcone } from './anneau-activite'
+import { RondDIcone, RefletDuCadre } from './anneau-activite'
 import { Spinner } from './Spinner'
 
 /* PILE D'IMAGES (2026-10-18).
@@ -179,6 +179,7 @@ export function ArtifactPile({
             setOuverte((courant) => !courant)
           }}
         >
+          <RefletDuCadre actif={live} />
           <span className="anneau-tete">
             <RondDIcone>{ICONE_IMAGE}</RondDIcone>
             <span className="anneau-col">

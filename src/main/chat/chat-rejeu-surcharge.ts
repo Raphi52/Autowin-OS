@@ -53,7 +53,7 @@ export interface DecisionRejeu {
  * `error_during_execution` deja facture reste terminal et ne passe jamais par ici.
  */
 export function estCrashDExecutionDuCli(message: string): boolean {
-  return /error_during_execution/i.test(message)
+  return /error_during_execution|failed to read session/i.test(message)
 }
 
 /**

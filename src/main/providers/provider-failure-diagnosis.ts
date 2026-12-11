@@ -150,7 +150,11 @@ export function classifyProviderFailure(message: string): ProviderFailureKind {
   ) {
     return 'budget'
   }
-  if (/non authentifi|unauthorized|401|session (oauth )?(absente|expir)|not logged in/.test(text)) {
+  if (
+    /non authentifi|unauthorized|401|session (oauth )?(absente|expir)|not logged in|pas connect[ée]|authentication (?:required|failed)/.test(
+      text
+    )
+  ) {
     return 'auth'
   }
   if (/enoent|introuvable|not found|command not found/.test(text)) return 'cli-missing'
@@ -175,7 +179,9 @@ export function classifyProviderFailure(message: string): ProviderFailureKind {
   if (/tool call could not be parsed/.test(text)) return 'malformed-tool-call'
   if (/\[abort\]/.test(text)) return 'cancelled'
   if (
-    /codex exec annul[ée]|claude cli annul[ée]|kimi code annul[ée]|envoi gemini annul[ée]/.test(text)
+    /codex exec annul[ée]|claude cli annul[ée]|kimi code annul[ée]|envoi gemini annul[ée]|agy : tour interrompu/.test(
+      text
+    )
   ) {
     return 'cancelled'
   }
@@ -193,6 +199,8 @@ export function repairHint(provider: string, kind: ProviderFailureKind): string 
     if (provider === 'codex')
       return 'Connecte-toi à ChatGPT : bouton « Se reconnecter » de la page Routeur, ou `codex login`.'
     if (provider === 'claude') return 'Reconnecte le CLI : `claude auth login`.'
+    if (provider === 'agy')
+      return 'Connecte-toi à Google : bouton « Se reconnecter » de la page Routeur, ou lance `agy` dans un terminal.'
     if (provider === 'kimi') return 'Reconnecte Kimi depuis la page Routeur.'
     return 'Reconnecte ce provider depuis la page Routeur.'
   }
@@ -200,7 +208,8 @@ export function repairHint(provider: string, kind: ProviderFailureKind): string 
     return `Le CLI ${provider} s’est arrêté anormalement (process tué ou crashé) — relance la phase ; si ça se répète, vérifie la session Windows et les antivirus/quotas mémoire.`
   }
   if (kind === 'cli-missing') {
-    return `Le CLI ${provider} n’a pas été trouvé — installe-le, ou désigne-le via ${provider.toUpperCase()}_BIN.`
+    const envVar = provider === 'agy' ? 'AUTOWIN_AGY_BIN' : `${provider.toUpperCase()}_BIN`
+    return `Le CLI ${provider} n’a pas été trouvé — installe-le, ou désigne-le via ${envVar}.`
   }
   if (kind === 'cancelled') {
     return (

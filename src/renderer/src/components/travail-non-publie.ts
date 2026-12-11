@@ -18,6 +18,10 @@ export interface EntreeTravail {
   travailNonPublie?: boolean
   fichiersNonPublies?: string[]
   dateNonPublie?: string
+  /** Dossier du dépôt où le run a travaillé : pas forcément le projet de la conversation qui traite. */
+  workspacePath?: string
+  /** SHA de départ enregistré du run : la base de `git merge-base --is-ancestor`. */
+  baseSha?: string
 }
 
 /**
@@ -98,9 +102,18 @@ export function promptTravauxNonPublies(entrees: readonly EntreeTravail[]): stri
     const fichiers = entree.fichiersNonPublies ?? []
     const quoi = fichiers.length ? fichiers.join(', ') : '(fichiers inconnus)'
     const date = entree.dateNonPublie ? ` — ${entree.dateNonPublie}` : ''
-    return `- ${entree.agentId}${date} (piste : autowin/recovery/${entree.agentId}) : ${quoi}`
+    const depot = entree.workspacePath ? ` — dépôt ${entree.workspacePath}` : ''
+    const base = entree.baseSha ? ` ; base ${entree.baseSha}` : ''
+    return `- ${entree.agentId}${date}${depot} (piste : autowin/recovery/${entree.agentId}${base}) : ${quoi}`
   })
   const reste = enAttente.length - lignes.length
+  /*
+   * LE DÉPÔT EST NOMMÉ parce que la conversation neuve s'ouvre dans le PROJET ACTIF, pas dans celui
+   * du run. Mesuré le 2026-11-21 : trois travaux d'un dépôt traités depuis une conversation posée
+   * dans un autre — les trois pistes « n'existaient pas » là, et le SHA de départ, que ce prompt
+   * exige de vérifier, n'était écrit nulle part.
+   */
+  const depotsNommes = enAttente.some((entree) => entree.workspacePath)
 
   /*
    * « TRAITER » LANCE `/git` — il ne redecrit pas la procedure.
@@ -133,6 +146,12 @@ export function promptTravauxNonPublies(entrees: readonly EntreeTravail[]): stri
     'pas l’endroit où son travail a survécu. VÉRIFIE-la (`git rev-parse --verify`) et, si la branche',
     'n’existe pas, cherche les autres cachettes puis DIS-le dans ta réponse — mesuré :',
     'la branche annoncée n’existait pas, le travail était dans une copie détachée, et personne ne l’a su.',
+    ...(depotsNommes
+      ? [
+          'Chaque travail vit dans le dépôt nommé sur sa ligne, qui n’est pas forcément le dossier de',
+          'cette conversation : lance tes commandes là-bas (`git -C <dépôt>`).'
+        ]
+      : []),
     '',
     ...lignes,
     ...(reste > 0 ? [`- … et ${reste} autres.`] : []),

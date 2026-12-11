@@ -29,7 +29,8 @@
   isolation: isolate;
   box-sizing: border-box;
   width: min(100%, 720px);
-  border-radius: 16px;
+  --cadre-rayon: 16px;
+  border-radius: var(--cadre-rayon);
   font-size: 12px;
   line-height: 1.5;
   /* Verre fume, reflet ETEINT : un bloc fini ne tire pas l'oeil (meme regle que les capsules). */
@@ -40,43 +41,28 @@
     var(--chat-capsule-reflet-fin) 100%
   );
 }
-/* BORD DEGRADE de 2 px : un calque evide par masque, comme les capsules — `border-image` ignore
-   l'arrondi, et un fond `border-box` masquerait le fil sous le cadre.
-   LAMPE A LAVE (2026-10-27 : « les borders bleu rose partout ou yen a », sur la capture
-   des blocs Raisonnement / Actions / Etapes) : trois gouttes posees sur le degrade du bord, aux
-   couleurs que le THEME donne (`--thinking-capsule-lave-*`). Gouttes FIGEES
-   (2026-11-05, « refais une version tres peu gourmande, enleve toute l'ancienne lave couteuse ») :
-   leur position animee faisait repeindre ce calque a chaque image. Le cadre reste dessine ICI
-   seul : un theme ne fait que fournir ces jetons. Sans eux, gouttes transparentes : le bord est le
-   degrade fixe d'avant. */
-.cadre-anneau::before {
+/* ANNEAU HOLOGRAPHIQUE — le bord de 3 px de TOUS les blocs encadres du fil : ce cadre (Raisonnement,
+   Actions, Etapes, Chantier, Orchestration, barre d'activite, capsule d'image), le decodage d'une
+   image (LookDecodeBlock.css) et la scene 3D (Bloc3D.css). Le modele de l'utilisateur est l'anneau
+   d'un bouton de verre (l'epingle Pinterest 941744972113082896) : un anneau NOIR cerne d'un liseré
+   clair tres fin (« on dirait un vrai bouton car le border est noir avec un liseré très fin »), sur
+   lequel court la lumiere. Les blocs le partagent ici pour qu'une retouche les suive tous.
+   CE CALQUE N'EST QUE L'ANNEAU ETEINT : la lumiere, ses couleurs et sa lueur sont REJOUEES par
+   dessus, image par image, depuis la video elle-meme (LE REFLET DU PIN, plus bas). Lui reste ce
+   qu'on voit avant le chargement de la texture. Jamais d'eclat fixe ici : sous le reflet, il ferait
+   « un reflet qui balaye un reflet » (2026-11-12).
+   Calque EVIDE par masque : `border-image` ignore l'arrondi, et un fond `border-box` masquerait le
+   fil sous le cadre. Le LISERE est une ombre INTERIEURE du calque : elle tombe dans l'anneau (le
+   masque la garde) et suit l'arrondi. */
+:is(.cadre-anneau, .look-decode-block, .bloc-3d)::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
-  padding: 2px;
+  padding: 3px;
   border-radius: inherit;
-  background:
-    radial-gradient(
-      ellipse 60% 120% at 85% 30%,
-      var(--thinking-capsule-lave-chaud, transparent) 0%,
-      color-mix(in srgb, var(--thinking-capsule-lave-chaud, transparent) 80%, transparent) 35%,
-      transparent 100%
-    ),
-    radial-gradient(
-      ellipse 65% 130% at 12% 70%,
-      var(--thinking-capsule-lave-froid, transparent) 0%,
-      var(--thinking-capsule-lave-froid, transparent) 35%,
-      transparent 100%
-    ),
-    radial-gradient(
-      ellipse 45% 110% at 50% 100%,
-      var(--thinking-capsule-lave-milieu, transparent) 0%,
-      transparent 100%
-    ),
-    linear-gradient(90deg, var(--capsule-froid), var(--capsule-chaud));
-  background-origin: border-box;
-  background-repeat: no-repeat;
+  background: var(--chrome-noir);
+  box-shadow: inset 0 0 0 1px var(--chrome-lisere);
   pointer-events: none;
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
@@ -84,8 +70,51 @@
   -webkit-mask-composite: xor;
   mask-composite: exclude;
 }
-/* EN COURS : reflet ALLUME et la seule lueur du cadre, dans la couleur chaude (« rose = en cours,
-   seule lueur qui bat » dans Holographique). */
+
+/* LE REFLET DU PIN (reflet-du-pin.ts) : la lumiere de l'anneau du bouton de verre, REJOUEE image par
+   image sur le bord du bloc, depuis la video elle-meme (texture relevee par scripts/anneau-du-pin.py).
+   `RefletDuCadre` (anneau-activite.tsx), pose dans chaque bloc encadre qui peut etre en cours, et
+   SEULEMENT TANT QU'IL N'A PAS FINI (« cette animation doit etre que sur les blocs qui ont pas fini »,
+   2026-11-13) : fini, il ne reste que l'anneau noir et son liseré. Le decodage d'une image et la
+   scene 3D, jamais en cours, n'en ont pas. Deux canvas superposes, la
+   LUMIERE (lueur dehors et verre du bloc, a demi-resolution, que le navigateur lisse en l'etirant),
+   puis l'ANNEAU net. Ils debordent de 10 px de chaque cote (`MARGE` dans reflet-du-pin.ts) : la
+   lueur sort du bloc, comme sur la video ; sur les cotes, le fil coupe ce qui depasse
+   (`.chat-scroll`, overflow-x hidden), sans barre horizontale. Dessous, l'anneau noir et son liseré
+   (plus haut).
+   L'ARRONDI PAR `--cadre-rayon`, que le canvas lit pour suivre le bord : chaque bloc encadre la
+   declare avec son arrondi. `--reflet-lueur` (0 a 1) regle la lumiere. La lumiere est composee sur
+   `--bg-0` : elle eclaircit le fond, en theme clair comme en sombre.
+   SEULEMENT A L'ECRAN (« les animations sur les blocs dans le chat doivent etre en fonction de la ou
+   je regarde ») : seul un canvas visible est repeint. Pas de neutralisation sous
+   `prefers-reduced-motion` : ce poste a le mouvement reduit actif, et le reflet y disparaitrait. */
+.cadre-reflet {
+  position: absolute;
+  top: -10px;
+  left: -10px;
+  width: calc(100% + 20px);
+  height: calc(100% + 20px);
+  z-index: -1;
+  pointer-events: none;
+}
+.cadre-reflet > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* Ces deux blocs gardent leur bord d'1 px, devenu transparent dans leur feuille : l'anneau se pose
+   SUR lui pour le decodage. La scene 3D coupe ce qui depasse (`overflow: hidden`) et son cadre de
+   scene est opaque : l'anneau y reste dedans, et passe AU-DESSUS de la scene. */
+.look-decode-block::before {
+  inset: -1px;
+}
+.bloc-3d::before {
+  z-index: 2;
+}
+/* EN COURS : le verre s'ALLUME, et le rond garde sa lueur chaude (plus bas). Plus d'aura fixe autour
+   du cadre : la lueur passe avec le reflet (« l'aura lumineuse autour du bouton suit la vague
+   reflet », 2026-11-13). */
 .cadre-anneau.is-live {
   background: radial-gradient(
     55% 85% at 50% 0%,
@@ -93,7 +122,6 @@
     var(--chat-capsule-reflet-milieu) 55%,
     var(--chat-capsule-reflet-fin) 100%
   );
-  box-shadow: 0 0 14px color-mix(in srgb, var(--capsule-chaud) 35%, transparent);
 }
 .thinking-block.cadre-anneau {
   margin: 2px 0 6px;

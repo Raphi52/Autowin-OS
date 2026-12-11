@@ -41,8 +41,8 @@ import { findNpmGlobalFile, npmPrefixCandidates } from './npm-global-resolve'
 import { tmpdir } from 'node:os'
 import { scriptHookGardes } from '../../shared/garde-git-destructeur'
 import { NOM_FICHIER_RAPPELS } from '../../shared/rappels-outils'
-import { refusReglageProd, refusSqlAgent } from '../prod/prod-run-guard'
-import { chargerAutoriteProd } from '../store/prod-autorite-store'
+import { basesNonProdDuTexte, refusReglageProd, refusSqlAgent } from '../prod/prod-run-guard'
+import { chargerAutoriteProd, cheminAutoriteProd } from '../store/prod-autorite-store'
 import { autowinAppDataRoot } from '../app/app-data'
 import { fusionnerServeursMcp, serveursMcpActifs, type ServeurMcpUtilisateur } from './mcp-servers'
 import { isAbsolute, join } from 'node:path'
@@ -108,7 +108,7 @@ import { abortFailure } from './abort-diagnostic'
 import { advisorAccepte } from './claude-advisor'
 import { cheminRegistreReservations } from '../fichiers/reservation-fichiers-app'
 import { gardeEveil } from '../app/garder-eveille'
-import { creerCoupeBoucle } from '../chat/coupe-boucle'
+import { creerCoupeBoucle, erreurDeBoucle, sortieComparable } from '../chat/coupe-boucle'
 import { avancementDepuisCommande } from './arene-avancement'
 import {
   describeExitCode,
@@ -1120,7 +1120,9 @@ export function scriptDesGardesCourant(): string {
   // d'outil : un run ne peut pas les faire taire, puisqu'il n'écrit pas dans ce dossier.
   // fix-ok: branchement neuf, mesuré rouge puis vert : claude.rappels-outils.test.ts sans cette ligne → aucun rappel (sortie vide) ; 3 édits = import, appel, remise sur une ligne (3 tests lisent cet appel dans le source).
   const rappels = dossierModsAutowin ? join(dossierModsAutowin, NOM_FICHIER_RAPPELS) : undefined
-  return scriptHookGardes(refusReglageProd, refusSqlAgent, basesNonProdDeclarees(), dossierModsAutowin, rappels)
+  // conv-2195 : le chemin de la déclaration est passé pour que le hook la RELISE à chaque appel SQL ;
+  // la liste figée ne sert plus que de valeur de départ.
+  return scriptHookGardes(refusReglageProd, refusSqlAgent, basesNonProdDeclarees(), dossierModsAutowin, rappels, cheminAutoriteProd(autowinAppDataRoot()), basesNonProdDuTexte)
 }
 
 /**
@@ -2479,6 +2481,8 @@ export class ClaudeCliAdapter implements ProviderAdapter {
     const tachesDeFondARelancer: TacheDeFondARelancer[] = []
     const coupeBoucle = creerCoupeBoucle()
     const entreesOutils = new Map<string, unknown>()
+    /** Le message du modèle qui a demandé chaque appel : des appels parallèles comptent un essai. */
+    const messagesOutils = new Map<string, string>()
     /**
      * UNE SURVEILLANCE `Monitor` N'EST PAS UNE COMMANDE DE FOND (lot 5, 2026-10-31).
      *
@@ -2525,6 +2529,14 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       resolveWait?.()
       resolveWait = null
     }
+    // Le détail du contexte part à l'écran DÈS que la sonde répond (quelques secondes) : il ne
+    // change plus jusqu'à la fin du tour, et l'attendre laissait celui du tour d'avant affiché.
+    // Le résultat final le porte aussi, pour le fil qui ne regardait pas.
+    void sondeContexte?.then((issue) => {
+      if (done || !('contexte' in issue)) return
+      queue.push({ delta: '', occupation: { contexte: issue.contexte } })
+      wake()
+    })
 
     // Anti-blocage : le pump ne dépend plus du seul event `close` (qui peut ne JAMAIS tirer sur un
     // zombie). Un watchdog inactivité + cap total FORCE le réglage du generator (done+errored+wake)
@@ -2843,15 +2855,16 @@ export class ClaudeCliAdapter implements ProviderAdapter {
         return
       }
       if (t === 'stream_event') {
-        // Raisonnement INCREMENTAL : la seule source temps reel. `text_delta` est volontairement
-        // ignore ici — le texte de reponse reste pris sur l'evenement `assistant`, sans quoi il
-        // serait compte deux fois.
+        // Raisonnement INCREMENTAL : la seule source temps reel. `text_delta` ne nourrit jamais la
+        // reponse ici — elle reste prise sur l'evenement `assistant`, sans quoi elle serait comptee
+        // deux fois ; sur demande (`texteEnDirect`), il part seulement en apercu, plus bas.
         const ev = o['event'] as
           | {
               type?: string
               delta?: {
                 type?: string
                 thinking?: string
+                text?: string
                 stop_reason?: string
                 stop_details?: { category?: unknown; explanation?: unknown }
               }
@@ -2910,6 +2923,16 @@ export class ClaudeCliAdapter implements ProviderAdapter {
           partialThinkingSeen = true
           reasoningFragments.push(delta.thinking)
           queue.push({ delta: '', reasoning: delta.thinking })
+        }
+        // Une page affichee pendant qu'elle s'ecrit (fil en page React) : chaque morceau du
+        // texte, en apercu seulement. La reponse, elle, arrive toujours par l'evenement `assistant`.
+        if (
+          opts.texteEnDirect &&
+          ev?.type === 'content_block_delta' &&
+          delta?.type === 'text_delta' &&
+          delta.text
+        ) {
+          queue.push({ delta: '', apercu: delta.text })
         }
         return
       }
@@ -2976,8 +2999,21 @@ export class ClaudeCliAdapter implements ProviderAdapter {
         if (msg?.model && msg.model !== '<synthetic>') resolvedModel = msg.model
         const usageAppel = normalizeClaudeUsage((msg as { usage?: unknown } | undefined)?.usage)
         if (usageAppel) {
+          // Un appel répond en plusieurs messages (un par bloc), tous avec le même usage : seul un
+          // appel NOUVEAU part à l'écran.
+          const nouvelAppel = usageAppel.inputTokens !== derniereEntree
           derniereEntree = usageAppel.inputTokens
           derniereEntreeCache = usageAppel.cacheReadTokens
+          if (nouvelAppel && derniereEntree > 0) {
+            queue.push({
+              delta: '',
+              occupation: {
+                derniereEntree,
+                ...(derniereEntreeCache === undefined ? {} : { derniereEntreeCache }),
+                ...(resolvedModel ? { model: resolvedModel } : {})
+              }
+            })
+          }
         }
         collectArtifacts(msg?.content)
         for (const part of msg?.content ?? []) {
@@ -3022,6 +3058,7 @@ export class ClaudeCliAdapter implements ProviderAdapter {
             }
             // B — mémorise l'appel outil ; la preuve (ok/échec) arrive dans le tool_result associé.
             entreesOutils.set(part.id, part.input)
+            if (msg?.id) messagesOutils.set(part.id, msg.id)
             const filePath = String(part.input?.file_path ?? '')
             const command = String(part.input?.command ?? filePath)
             const recherche = /^(Grep|Glob)$/i.test(part.name)
@@ -3141,13 +3178,15 @@ export class ClaudeCliAdapter implements ProviderAdapter {
             call.name,
             entreesOutils.get(part.tool_use_id),
             part.is_error === true,
-            outputEntier
+            sortieComparable(part.content),
+            messagesOutils.get(part.tool_use_id)
           )
           entreesOutils.delete(part.tool_use_id)
+          messagesOutils.delete(part.tool_use_id)
           if (motifBoucle) {
             queue.push({ delta: '', status: motifBoucle })
             killEscalate(child)
-            forceSettle(new Error(motifBoucle))
+            forceSettle(erreurDeBoucle(motifBoucle))
           }
           // TESTS DU TERMINAL : la commande et son issue sont tenues ICI et nulle part
           // ailleurs — le fil n'en recevait que les deux lignes de texte ci-dessus. Une commande en

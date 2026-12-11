@@ -16,6 +16,14 @@ import type { ExecutionEvidence } from '../providers/types'
 import { normalizeClaudeUsage } from '../providers/claude'
 import { coutDuTourDepuisCumul } from '../providers/claude-session-cost'
 import { codexExecutionEvidenceFromItem, type CodexExecItem } from '../providers/codex'
+import {
+  extrairePreuveOutilAgy,
+  lireConversationIdAgy,
+  lireLigneAgy,
+  normaliserUsageAgy,
+  type AgyResultat,
+  type AgyUsageBrut
+} from '../providers/agy'
 import { isSameProcessIdentity } from '../app/process-identity'
 import { separationEntreBlocsTexte } from '../../shared/collage-blocs-texte'
 
@@ -1002,6 +1010,56 @@ function detachedGeminiSuccess(lines: string[]): DetachedProviderSuccess | undef
   return text ? { text } : undefined
 }
 
+/** Relit la sortie `stream-json` d'un CLI `agy` détaché : exige un `result` réussi, comme en direct. */
+function detachedAgySuccess(lines: string[]): DetachedProviderSuccess | undefined {
+  let texte = ''
+  let texteFinish = ''
+  let conversationId: string | undefined
+  let derniereEtapeUsage: AgyUsageBrut | undefined
+  let resultat: AgyResultat | undefined
+  const executionEvidence: ExecutionEvidence[] = []
+  for (const line of lines) {
+    if (!conversationId) conversationId = lireConversationIdAgy(line)
+    const extrait = extrairePreuveOutilAgy(line)
+    if (extrait) executionEvidence.push(extrait.preuve)
+    const parsed = lireLigneAgy(line)
+    if (parsed.kind === 'texte') {
+      texte += parsed.texte
+      if (parsed.usage) derniereEtapeUsage = parsed.usage
+    } else if (parsed.kind === 'raisonnement') {
+      if (parsed.usage) derniereEtapeUsage = parsed.usage
+    } else if (parsed.kind === 'etape_usage') {
+      derniereEtapeUsage = parsed.usage
+    } else if (parsed.kind === 'finish_texte') {
+      texteFinish = parsed.texte
+    } else if (parsed.kind === 'resultat') {
+      resultat = parsed.resultat
+    }
+  }
+  if (!resultat) return undefined
+  if (resultat.status && resultat.status !== 'SUCCESS') return undefined
+  const reponseFinale =
+    typeof resultat.response === 'string' && resultat.response.length > 0 ? resultat.response : ''
+  const final = reponseFinale || texte || texteFinish
+  if (!final.trim()) return undefined
+  const sessionId = resultat.conversation_id || conversationId || undefined
+  const usageBrut = normaliserUsageAgy(resultat.usage, derniereEtapeUsage)
+  return {
+    text: final,
+    ...(usageBrut
+      ? {
+          usage: {
+            inputTokens: usageBrut.inputTokens,
+            outputTokens: usageBrut.outputTokens,
+            cacheReadTokens: usageBrut.cacheReadTokens ?? 0
+          }
+        }
+      : {}),
+    ...(sessionId ? { sessionId } : {}),
+    ...(executionEvidence.length > 0 ? { executionEvidence } : {})
+  }
+}
+
 export function recoverDetachedProviderResult(
   provider: string,
   journalPath: string,
@@ -1013,6 +1071,7 @@ export function recoverDetachedProviderResult(
   if (provider === 'claude')
     return detachedClaudeSuccess(lines, options?.includeAssistantText === true)
   if (provider === 'codex') return detachedCodexSuccess(lines)
+  if (provider === 'agy') return detachedAgySuccess(lines)
   if (provider === 'gemini') return detachedGeminiSuccess(lines)
   if (provider === 'kimi') return detachedKimiSuccess(lines)
   return undefined

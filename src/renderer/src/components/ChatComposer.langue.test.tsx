@@ -52,8 +52,9 @@ afterEach(async () => {
 })
 
 describe('zone de saisie du chat — langue', () => {
+  // Une pièce jointe suffit à rendre le bouton à l'envoi : champ vide, il serait le micro.
   it('bascule en anglais sans être remontée, puis revient au français', async () => {
-    const zone = await monter(proprietes())
+    const zone = await monter(proprietes({ attachmentCount: 1 }))
     const champ = () => zone.querySelector('textarea')!
     const envoyer = () => zone.querySelector('[data-testid="composer-send"]')!
     expect(champ().getAttribute('placeholder')).toBe('Écrire à l’agent ou déposer des fichiers…')
@@ -63,17 +64,25 @@ describe('zone de saisie du chat — langue', () => {
     expect(champ().getAttribute('placeholder')).toBe('Write to the agent or drop files…')
     expect(envoyer().getAttribute('aria-label')).toBe('Send the message')
     expect(envoyer().textContent).toContain('Send')
-    expect(
-      zone.querySelector('[data-testid="composer-dictee"]')?.getAttribute('aria-label')
-    ).toMatch(/^(Dictate with the microphone|Install speech recognition \(local Whisper\))$/)
 
     await act(async () => appliquerLangue('fr'))
     expect(champ().getAttribute('placeholder')).toBe('Écrire à l’agent ou déposer des fichiers…')
   })
 
+  it('champ vide : le bouton d’envoi parle du micro, dans la langue choisie', async () => {
+    appliquerLangue('en')
+    const zone = await monter(proprietes())
+    const libelle = zone.querySelector('[data-testid="composer-send"]')?.getAttribute('aria-label')
+    expect(libelle).toMatch(
+      /^(Dictate with the microphone|Install speech recognition \(local Whisper\))$/
+    )
+  })
+
   it('pendant un tour : « Steer », et le champ dit qu’on oriente sans interrompre', async () => {
     appliquerLangue('en')
-    const zone = await monter(proprietes({ busy: true, placeholderPendantTour: true }))
+    const zone = await monter(
+      proprietes({ busy: true, placeholderPendantTour: true, attachmentCount: 1 })
+    )
     expect(zone.querySelector('textarea')?.getAttribute('placeholder')).toBe(
       'Steer the agent without interrupting it (Enter)'
     )

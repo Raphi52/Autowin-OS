@@ -1,8 +1,9 @@
 // REJOUER LA LIGNE COMPRÉHENSION D'UN VRAI MESSAGE, sur le vrai petit modèle, hors de l'app.
 //
-// Usage (depuis le dépôt) : npx tsx scripts/rejeu-comprehension.mjs <conv-id> <position> [--sans-images]
+// Usage (depuis le dépôt) : npx tsx scripts/rejeu-comprehension.mjs <conv-id> <position> [--sans-images] [--sans-projet]
 //   <position> : celle du message de l'utilisateur à rejouer (outil conversation_read, champ position).
 //   --sans-images : même rejeu sans les captures, pour comparer avec le comportement sans elles.
+//   --sans-projet : même rejeu sans le projet du fil (son dossier de travail), comme avant le 02/12/2026.
 //
 // Pourquoi : prouver une correction de la compréhension exige le VRAI modèle sur le VRAI message
 // (fil, messages coupés, captures). Le rejeu passe par le code de l'app lui-même — composition de
@@ -30,7 +31,7 @@ import {
   annonceDeLaLectureRetenue
 } from '../src/main/chat/deux-lectures.ts'
 import { lecteurDeDeuxLectures } from '../src/main/chat/deux-lectures-appel.ts'
-import { entreeDuPetitModele } from '../src/main/agent-pilot/lectures-du-tour.ts'
+import { entreeDuPetitModele, projetDuDossier } from '../src/main/agent-pilot/lectures-du-tour.ts'
 import { ProviderRegistry } from '../src/main/providers/registry.ts'
 import { ClaudeCliAdapter } from '../src/main/providers/claude.ts'
 import { configureClaudeAccountEnv } from '../src/main/providers/claude-accounts.ts'
@@ -82,7 +83,12 @@ const historique = avecTexte.map((m) => ({
   ...(m.role === 'assistant' && avis.has(m.content) ? { avisDeLApp: true } : {})
 }))
 const demande = historique.at(-1).content
-const { charge, images } = entreeDuPetitModele(historique, demande)
+// Le projet du fil, comme dans l’app (`projetDuDossier`) : `--sans-projet` rejoue la composition d’avant le 02/12/2026.
+const { charge, images } = entreeDuPetitModele(
+  historique,
+  demande,
+  process.argv.includes('--sans-projet') ? undefined : projetDuDossier(fil.projectPath)
+)
 
 // Les réglages de l'app : modèle des petites tâches, compte Claude actif, Git Bash du CLI.
 const lireJson = (nom) => {

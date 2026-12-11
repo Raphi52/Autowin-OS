@@ -18,7 +18,7 @@
  *      `secretColumnViolation`) : `*` et toute colonne de mot de passe / clé sont refusés avant
  *      d'atteindre le serveur.
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { runSqlcmdJson, type SqlcmdDeps } from './sqlcmd-runner'
 
 export interface SqlTarget {
@@ -29,7 +29,8 @@ export interface SqlTarget {
 /**
  * CONFIGURATION DU CATALOGUE — plus aucune valeur d'entreprise dans le code. Le serveur, la base, la
  * table et les colonnes de l'autorité viennent d'un fichier propre à chaque utilisateur
- * (`<userData>/sql-catalog.json`, chargé au démarrage par `index.ts`). SANS configuration, le
+ * (`<userData>/sql-catalog.json`, chargé au démarrage par `index.ts`, puis RELU dès qu'il change —
+ * `rechargerSiModifie`, sans redémarrage). SANS configuration, le
  * catalogue est VIDE et marqué `degraded` : aucune base n'est lisible. Défaut FERMÉ.
  */
 export interface SqlCatalogConfig {
@@ -49,11 +50,24 @@ export interface SqlCatalogConfig {
   devTargets: SqlTarget[]
   /** Serveurs de développement dont TOUTES les bases sont lisibles. */
   devServers: string[]
+  /**
+   * Serveurs de développement servis par un conteneur Docker local (SQL Server sous Linux, compte
+   * `sa`, aucune authentification Windows) : serveur → nom du conteneur, ex.
+   * `{ "127.0.0.1,14330": "app-sql" }`. Chacun compte comme un serveur de `devServers` (toutes ses
+   * bases lisibles, sans clic) ; sa lecture passe par le `sqlcmd` du conteneur, avec le mot de passe
+   * que le conteneur connaît déjà (`MSSQL_SA_PASSWORD`) : aucun secret dans ce fichier ni dans Autowin.
+   * Vécu le 03/12/2026 (conv-2319) : sans cela, lire une copie de dev Docker exigeait une déclaration
+   * hors production, donc des clics de l'utilisateur pour une lecture qu'il avait déjà accordée.
+   */
+  devConteneurs?: Record<string, string>
 }
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
 const TABLE = /^[A-Za-z_][A-Za-z0-9_]{0,127}(\.[A-Za-z_][A-Za-z0-9_]{0,127})?$/
-const NOM_CIBLE = /^[A-Za-z0-9_\-\\.]{1,128}$/
+/** Un serveur peut porter son port à la manière de SQL Server : `hôte,port`. */
+const NOM_CIBLE = /^[A-Za-z0-9_\-\\.]{1,128}(,\d{1,5})?$/
+/** Nom de conteneur Docker : jamais un tiret en tête (il deviendrait une option de `docker exec`). */
+const NOM_CONTENEUR = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/
 
 const chaine = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 
@@ -86,15 +100,56 @@ export function parseSqlCatalogConfig(value: unknown): SqlCatalogConfig | undefi
     if (!NOM_CIBLE.test(n)) return undefined
     devServers.push(n)
   }
-  return { server, database, table, databaseColumn, serverColumn, exploitColumn, devTargets, devServers }
+  const devConteneurs: Record<string, string> = {}
+  const conteneurs = v.devConteneurs
+  if (conteneurs !== undefined && (typeof conteneurs !== 'object' || conteneurs === null || Array.isArray(conteneurs))) {
+    return undefined
+  }
+  for (const [s, c] of Object.entries((conteneurs ?? {}) as Record<string, unknown>)) {
+    const n = chaine(s)
+    const conteneur = chaine(c)
+    if (!NOM_CIBLE.test(n) || !NOM_CONTENEUR.test(conteneur)) return undefined
+    devConteneurs[n] = conteneur
+    if (!devServers.some((d) => d.toLowerCase() === n.toLowerCase())) devServers.push(n)
+  }
+  return {
+    server,
+    database,
+    table,
+    databaseColumn,
+    serverColumn,
+    exploitColumn,
+    devTargets,
+    devServers,
+    ...(Object.keys(devConteneurs).length ? { devConteneurs } : {})
+  }
 }
 
 let configuration: SqlCatalogConfig | undefined
 
 /**
+ * Le fichier d'où vient la configuration, et sa signature au moment de la lecture. Sert à le RELIRE
+ * dès qu'il change. Vécu conv-2195 (27/11/2026) : une copie de test déclarée avec l'accord de
+ * l'utilisateur restait refusée parce que le fichier n'était lu qu'au démarrage, et le redémarrage
+ * attendait derrière dix tâches — trois tours perdus pour une simple lecture de dev.
+ */
+let fichier: { path: string; signature: string } | undefined
+
+function signatureDe(path: string): string {
+  try {
+    const s = statSync(path)
+    return `${s.mtimeMs}|${s.size}`
+  } catch {
+    return 'absent'
+  }
+}
+
+/**
  * Charge `sql-catalog.json`. Fichier absent, illisible ou invalide → aucune configuration (fermé).
+ * Le fichier reste suivi : toute modification ultérieure est relue au prochain appel.
  */
 export function loadSqlCatalogConfigFile(path: string): SqlCatalogConfig | undefined {
+  const signature = signatureDe(path)
   let config: SqlCatalogConfig | undefined
   try {
     if (existsSync(path)) config = parseSqlCatalogConfig(JSON.parse(readFileSync(path, 'utf8')))
@@ -102,16 +157,31 @@ export function loadSqlCatalogConfigFile(path: string): SqlCatalogConfig | undef
     config = undefined
   }
   configureSqlCatalog(config)
+  fichier = { path, signature }
   return config
 }
 
-/** Installe (ou retire, sans argument) la configuration. Vide le cache. */
+/**
+ * Relit le fichier s'il a changé depuis sa dernière lecture. Un `stat` par appel : négligeable devant
+ * une requête SQL. Le fichier devenu absent ou invalide FERME l'accès, comme au démarrage — jamais
+ * de repli sur l'ancienne configuration.
+ */
+function rechargerSiModifie(): void {
+  if (fichier && signatureDe(fichier.path) !== fichier.signature) loadSqlCatalogConfigFile(fichier.path)
+}
+
+/**
+ * Installe (ou retire, sans argument) la configuration. Vide le cache. Une configuration posée à la
+ * main (tests) n'est plus liée à un fichier : elle ne sera pas écrasée par une relecture.
+ */
 export function configureSqlCatalog(config?: SqlCatalogConfig): void {
   configuration = config
   cache = undefined
+  fichier = undefined
 }
 
 export function getSqlCatalogConfig(): SqlCatalogConfig | undefined {
+  rechargerSiModifie()
   return configuration
 }
 
@@ -144,6 +214,15 @@ export function estServeurDev(server: string | undefined): boolean {
   if (typeof server !== 'string' || !configuration) return false
   const s = server.trim().toLowerCase()
   return configuration.devServers.some((d) => d.toLowerCase() === s)
+}
+
+/** Le conteneur Docker qui sert ce serveur de dev (`devConteneurs`), sinon `undefined`. */
+export function conteneurDuServeur(server: string | undefined): string | undefined {
+  rechargerSiModifie()
+  if (typeof server !== 'string' || !configuration?.devConteneurs) return undefined
+  const s = server.trim().toLowerCase()
+  const trouve = Object.entries(configuration.devConteneurs).find(([d]) => d.toLowerCase() === s)
+  return trouve?.[1]
 }
 
 export interface SqlTargetCatalog {
@@ -224,6 +303,7 @@ export interface CatalogDeps extends SqlcmdDeps {
  * les cibles fixes — donc aucune base de production. Défaut FERMÉ, et visible.
  */
 export async function resolveSqlTargets(deps: CatalogDeps = {}): Promise<SqlTargetCatalog> {
+  rechargerSiModifie()
   const maintenant = (deps.now ?? Date.now)()
   if (cache && cache.expire > maintenant) return cache.catalogue
 
@@ -252,6 +332,7 @@ export type LectureBasesExploitees =
  * complète.
  */
 export async function lireBasesExploitees(deps: SqlcmdDeps = {}): Promise<LectureBasesExploitees> {
+  rechargerSiModifie()
   const config = configuration
   if (!config) return { ok: false, erreur: 'aucun catalogue SQL configuré (sql-catalog.json).' }
   const resultat = await runSqlcmdJson(

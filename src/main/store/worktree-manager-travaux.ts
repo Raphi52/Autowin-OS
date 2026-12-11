@@ -151,6 +151,9 @@ export function empreinteBureauSali(this: WorktreeManager, agentId: string): str
   if (!SAFE_ID.test(agentId)) return undefined
   const bureau = this.pathFor(agentId)
   if (!existsSync(bureau) || !existsSync(join(bureau, '.git'))) return undefined
+  // Le dossier des copies est commun à tous les dépôts : une copie d'un AUTRE dépôt n'a rien à
+  // marquer ici (mesuré le 2026-12-03, worktree-manager.trie-bureau-sali.test.ts).
+  if (this.ownershipIssue(bureau)) return undefined
   try {
     const tete = this.git(bureau, ['rev-parse', 'HEAD']).trim()
     if (!HEX_SHA.test(tete) || /^0+$/.test(tete)) return undefined

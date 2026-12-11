@@ -6,6 +6,7 @@ import { DEFAULT_MAX_AGE_MS, planJournalGc } from './journal-gc'
 import {
   JOURNAL_RETENTION_MS,
   appendTurnEvent,
+  attendreEcrituresJournal,
   listConversationTurnIds,
   pruneFinishedTurnJournals
 } from './turn-journal'
@@ -49,7 +50,7 @@ describe('purge du journal de tour — meme fenetre, verifiee sur disque', () =>
     rmSync(root, { recursive: true, force: true })
   })
 
-  it('garde un tour termine de 4 jours et supprime celui de 8 jours', () => {
+  it('garde un tour termine de 4 jours et supprime celui de 8 jours', async () => {
     const now = Date.parse('2026-09-02T12:00:00Z')
     for (const [turnId, age] of [
       ['tour-jeune', 4 * JOUR],
@@ -57,6 +58,8 @@ describe('purge du journal de tour — meme fenetre, verifiee sur disque', () =>
     ] as const) {
       appendTurnEvent(root, 'conv-131', turnId, { kind: 'delta', text: 'x' })
       appendTurnEvent(root, 'conv-131', turnId, { kind: 'done' })
+      // La cloture part hors du fil : on date le fichier une fois pose.
+      await attendreEcrituresJournal()
       const chemin = join(root, 'conv-131', `${turnId}.jsonl`)
       const instant = (now - age) / 1000
       utimesSync(chemin, instant, instant)

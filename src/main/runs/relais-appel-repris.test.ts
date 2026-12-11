@@ -245,4 +245,136 @@ describe('relayerAppelRepris — le fil voit le CLI repris', () => {
     await relais.arreter()
     expect(envoyees).toEqual([])
   })
+
+  it('relaie aussi les étapes outils d’un appel agy (Gemini) repris après redémarrage', async () => {
+    dossier = mkdtempSync(join(tmpdir(), 'relais-repris-agy-'))
+    const chemin = join(dossier, 'agy.stdout.jsonl')
+    writeFileSync(
+      chemin,
+      [
+        { event: 'init', conversation_id: 'c-agy' },
+        {
+          event: 'step_update',
+          step_update: {
+            step_index: 1,
+            state: 'ACTIVE',
+            step_type: 'tool',
+            tool_name: 'read_file',
+            tool_info: { name: 'read_file', parameters: { Path: 'src/a.ts' } }
+          }
+        },
+        {
+          event: 'step_update',
+          step_update: {
+            step_index: 1,
+            state: 'DONE',
+            step_type: 'tool',
+            tool_name: 'read_file',
+            duration_seconds: 1.2
+          }
+        },
+        {
+          event: 'step_update',
+          step_update: {
+            step_index: 2,
+            state: 'ACTIVE',
+            step_type: 'tool',
+            tool_name: 'mcp_autowin_get_state',
+            tool_info: { name: 'mcp_autowin_get_state' }
+          }
+        },
+        {
+          event: 'step_update',
+          step_update: {
+            step_index: 3,
+            state: 'ACTIVE',
+            step_type: 'tool',
+            tool_name: 'run_command',
+            tool_info: { name: 'run_command', parameters: { CommandLine: 'npm run typecheck' } }
+          }
+        }
+      ]
+        .map(L)
+        .join('\n') + '\n'
+    )
+    const envoyees: LigneDAction[] = []
+    const relais = relayerAppelRepris({
+      provider: 'agy',
+      journalPath: chemin,
+      dejaAuFil: [{ text: 'read_file : src/a.ts' }, { text: 'read_file terminé - 1 s' }],
+      dejaEnregistrees: 2,
+      lireEtapes: () => [],
+      enregistrer: () => undefined,
+      envoyer: (lignes) => envoyees.push(...lignes),
+      pasDEnvoiMs: 10,
+      pollMs: 10
+    })
+    await new Promise((r) => setTimeout(r, 80))
+    appendFileSync(
+      chemin,
+      L({
+        event: 'step_update',
+        step_update: {
+          step_index: 2,
+          state: 'DONE',
+          step_type: 'tool',
+          tool_name: 'run_command',
+          duration_seconds: 2
+        }
+      }) + '\n'
+    )
+    await new Promise((r) => setTimeout(r, 80))
+    await relais.arreter()
+    expect(envoyees.map((l) => [l.text, Boolean(l.rejouee)])).toEqual([
+      ['run_command : npm run typecheck', false],
+      ['run_command terminé - 2 s', false]
+    ])
+  })
+
+  it('relaie aussi les étapes update_steps d’agy en lignes d’étapes lors de la reprise', async () => {
+    dossier = mkdtempSync(join(tmpdir(), 'relais-repris-agy-etapes-'))
+    const chemin = join(dossier, 'agy-etapes.stdout.jsonl')
+    writeFileSync(
+      chemin,
+      [
+        { event: 'init', conversation_id: 'c-agy-e' },
+        {
+          event: 'step_update',
+          step_update: {
+            step_type: 'tool',
+            state: 'ACTIVE',
+            tool_name: 'update_steps',
+            tool_info: {
+              name: 'update_steps',
+              parameters: {
+                steps: [
+                  { title: 'Lire le code', status: 'done' },
+                  { title: 'Corriger le bug', status: 'in_progress' }
+                ]
+              }
+            }
+          }
+        }
+      ]
+        .map(L)
+        .join('\n') + '\n'
+    )
+    const envoyees: LigneDAction[] = []
+    const relais = relayerAppelRepris({
+      provider: 'agy',
+      journalPath: chemin,
+      dejaAuFil: [],
+      lireEtapes: () => [],
+      enregistrer: () => undefined,
+      envoyer: (lignes) => envoyees.push(...lignes),
+      pasDEnvoiMs: 10,
+      pollMs: 10
+    })
+    await new Promise((r) => setTimeout(r, 80))
+    await relais.arreter()
+    expect(envoyees.map((l) => l.text)).toEqual([
+      ligneDEtape('1', 'completed', 'Lire le code'),
+      ligneDEtape('2', 'in_progress', 'Corriger le bug')
+    ])
+  })
 })

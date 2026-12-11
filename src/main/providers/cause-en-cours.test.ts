@@ -49,12 +49,19 @@ interface Banc {
   hook: (entree: unknown) => { sortie: string; code: number | null }
 }
 
-function banc(creerScript: (racine: string) => string = scriptHookCauseEnCours): Banc {
+function banc(
+  creerScript: (
+    racine: string,
+    fichierDEtat?: string,
+    options?: { apresEchec?: boolean }
+  ) => string = scriptHookCauseEnCours,
+  options: { apresEchec?: boolean } = { apresEchec: true }
+): Banc {
   const reglages = dossierNeuf('hook-cause-reglages-')
   const depot = dossierNeuf('hook-cause-depot-')
   mkdirSync(join(depot, '.git'))
   const script = join(reglages, 'cause-en-cours.mjs')
-  writeFileSync(script, creerScript(depot), 'utf8')
+  writeFileSync(script, creerScript(depot, undefined, options), 'utf8')
   return {
     depot,
     reglages,
@@ -326,6 +333,77 @@ describe('signal de cause — le VRAI script du hook, lancé par node', () => {
   })
 })
 
+/**
+ * Signal en cours de travail : ne compter les édits d'un même fichier qu'APRÈS un échec de
+ * vérification (test, typecheck, lint ou lancement après refus du contrôle final).
+ *
+ * Entrées qui feraient échouer ces tests si la correction était fausse :
+ * - 4 édits d'un fichier sans aucun échec Bash préalable : échoue si le hook compte encore la
+ *   construction normale ;
+ * - 3 édits de construction + 1 `Bash` `npx vitest run` en échec (`PostToolUseFailure`) + 2 édits :
+ *   échoue si les 3 édits d'avant échec sont encore dans le compteur ;
+ * - 1 `Bash` réussi (`PostToolUse` code 0) ou 1 `Bash` non-vérification en échec (`ls inexistant`)
+ *   + 3 édits : échoue si n'importe quel Bash arme le compteur ;
+ * - jumeau : 1 `Bash` `npm run typecheck` en échec + 3 édits sans jeton : échoue si le hook reste
+ *   muet après un vrai échec de vérification.
+ */
+describe('signal de cause — uniquement après un échec de vérification', () => {
+  const bashEchec = (depot: string, command: string): Record<string, unknown> => ({
+    hook_event_name: 'PostToolUseFailure',
+    tool_name: 'Bash',
+    cwd: depot,
+    tool_input: { command },
+    error: 'Exit code 1',
+    is_interrupt: false
+  })
+
+  const bashSucces = (depot: string, command: string): Record<string, unknown> => ({
+    hook_event_name: 'PostToolUse',
+    tool_name: 'Bash',
+    cwd: depot,
+    tool_input: { command },
+    tool_response: { stdout: 'ok', stderr: '', interrupted: false }
+  })
+
+  it('4 édits sans échec préalable : aucun avertissement', () => {
+    const { depot, hook } = banc(scriptHookCauseEnCours, { apresEchec: false })
+    for (let i = 0; i < 4; i++) expect(hook(edition(depot)).sortie).toBe('')
+  })
+
+  it('3 édits de construction, puis échec vitest, puis 2 édits : toujours aucun avertissement', () => {
+    const { depot, hook } = banc(scriptHookCauseEnCours, { apresEchec: false })
+    for (let i = 0; i < 3; i++) expect(hook(edition(depot)).sortie).toBe('')
+    expect(hook(bashEchec(depot, 'npx vitest run a.test.ts')).sortie).toBe('')
+    expect(hook(edition(depot)).sortie).toBe('')
+    expect(hook(edition(depot)).sortie).toBe('')
+  })
+
+  it('jumeau : après échec typecheck ou lint, la 3e retouche sans jeton avertit', () => {
+    for (const cmd of ['npm run typecheck', 'npm run lint', 'npx vitest run a.test.ts']) {
+      const { depot, hook } = banc(scriptHookCauseEnCours, { apresEchec: false })
+      expect(hook(bashEchec(depot, cmd)).sortie).toBe('')
+      expect(hook(edition(depot)).sortie).toBe('')
+      expect(hook(edition(depot)).sortie).toBe('')
+      expect(contexte(hook(edition(depot)).sortie)).toContain(`3 édits de ${FICHIER}`)
+    }
+  })
+
+  it('un Bash réussi ou une commande hors vérification en échec n’arme pas le compteur', () => {
+    const { depot, hook } = banc(scriptHookCauseEnCours, { apresEchec: false })
+    expect(hook(bashSucces(depot, 'npx vitest run a.test.ts')).sortie).toBe('')
+    expect(hook(bashEchec(depot, 'ls fichier-inexistant')).sortie).toBe('')
+    for (let i = 0; i < 4; i++) expect(hook(edition(depot)).sortie).toBe('')
+  })
+
+  it('une commande de vérification indentée en échec arme aussi le compteur', () => {
+    const { depot, hook } = banc(scriptHookCauseEnCours, { apresEchec: false })
+    expect(hook(bashEchec(depot, '  npx vitest run a.test.ts')).sortie).toBe('')
+    expect(hook(edition(depot)).sortie).toBe('')
+    expect(hook(edition(depot)).sortie).toBe('')
+    expect(contexte(hook(edition(depot)).sortie)).toContain(`3 édits de ${FICHIER}`)
+  })
+})
+
 describe('signal de cause — mêmes règles que le contrôle final', () => {
   it('le seuil est celui du contrôle : silence juste en dessous, message juste au seuil', () => {
     const { depot, hook } = banc()
@@ -470,7 +548,8 @@ function messageSse(geste: Geste | undefined, rang: number): unknown[] {
 async function requetesApresChaqueGeste(
   depot: string,
   gestes: (cheminFichier: string) => Geste[],
-  fichierInitial?: string
+  fichierInitial?: string,
+  optionsHook?: { apresEchec?: boolean }
 ): Promise<string[]> {
   // Préfixe d'un dossier de réglages d'agent : le nettoyeur de fin de suite l'épargne.
   const dir = mkdtempSync(join(tmpdir(), 'autowin-os-settings-'))
@@ -482,7 +561,7 @@ async function requetesApresChaqueGeste(
     const garde = join(dir, 'garde.mjs')
     writeFileSync(garde, '', 'utf8')
     const hookCause = join(dir, 'cause-en-cours.mjs')
-    writeFileSync(hookCause, scriptHookCauseEnCours(depot), 'utf8')
+    writeFileSync(hookCause, scriptHookCauseEnCours(depot, undefined, optionsHook), 'utf8')
     const settings = join(dir, 'settings.json')
     writeFileSync(
       settings,
@@ -537,7 +616,7 @@ async function requetesApresChaqueGeste(
           '--permission-mode',
           'bypassPermissions',
           '--tools',
-          'Read,Edit,Write',
+          'Read,Edit,Write,Bash',
           '--model',
           'claude-sonnet-4-5'
         ],
@@ -572,7 +651,7 @@ async function requetesApresChaqueGeste(
 const SIGNAL = 'Refus à venir au contrôle final'
 
 describe.skipIf(!CLI)('vrai CLI — l’agent est prévenu à côté du résultat de son outil', () => {
-  it('3 modifications sans jeton : le message arrive après la 3e, pas avant', async () => {
+  it('3 modifications en construction normale sans échec préalable : aucun message', async () => {
     const depot = dossierNeuf('hook-cause-cli-')
     mkdirSync(join(depot, '.git'))
     const apres = await requetesApresChaqueGeste(depot, (f) => [
@@ -582,11 +661,28 @@ describe.skipIf(!CLI)('vrai CLI — l’agent est prévenu à côté du résulta
     ])
     expect(apres[0]).not.toContain(SIGNAL)
     expect(apres[1]).not.toContain(SIGNAL)
-    expect(apres[2]).toContain(SIGNAL)
-    expect(apres[2]).toContain('3 édits de src/cible.ts')
+    expect(apres[2]).not.toContain(SIGNAL)
   }, 60_000)
 
-  it('`Write` sur un fichier existant : un ancien jeton recopié ne fait pas taire le signal', async () => {
+  it('après un échec de vérification, 3 modifications sans jeton : le message arrive après la 3e, pas avant', async () => {
+    const depot = dossierNeuf('hook-cause-cli-')
+    mkdirSync(join(depot, '.git'))
+    const apres = await requetesApresChaqueGeste(
+      depot,
+      (f) => [
+        { outil: 'Bash', entree: { command: 'npm test' } },
+        { outil: 'Write', entree: { file_path: f, content: 'const a = 1\nconst b = 1\n' } },
+        { outil: 'Edit', entree: { file_path: f, old_string: 'a = 1', new_string: 'a = 2' } },
+        { outil: 'Edit', entree: { file_path: f, old_string: 'b = 1', new_string: 'b = 2' } }
+      ]
+    )
+    expect(apres[1]).not.toContain(SIGNAL)
+    expect(apres[2]).not.toContain(SIGNAL)
+    expect(apres[3]).toContain(SIGNAL)
+    expect(apres[3]).toContain('3 édits de src/cible.ts')
+  }, 60_000)
+
+  it('`Write` sur un fichier existant après échec : un ancien jeton recopié ne fait pas taire le signal', async () => {
     const depot = dossierNeuf('hook-cause-cli-')
     mkdirSync(join(depot, '.git'))
     const apres = await requetesApresChaqueGeste(
@@ -597,7 +693,8 @@ describe.skipIf(!CLI)('vrai CLI — l’agent est prévenu à côté du résulta
         { outil: 'Write', entree: { file_path: f, content: '// fix-ok: ancien\nconst a = 3\n' } },
         { outil: 'Write', entree: { file_path: f, content: '// fix-ok: ancien\nconst a = 4\n' } }
       ],
-      '// fix-ok: ancien\nconst a = 1\n'
+      '// fix-ok: ancien\nconst a = 1\n',
+      { apresEchec: true }
     )
     expect(apres[2]).not.toContain(SIGNAL)
     expect(apres[3]).toContain(SIGNAL)

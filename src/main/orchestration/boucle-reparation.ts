@@ -6,6 +6,7 @@ import {
   refusEnProgres
 } from '../gates/stopgate'
 import { reservesMineuresAuFrein } from '../juge/objections-juge'
+import { PLAFOND_FERME_REPARATIONS } from './orchestration-budget'
 
 /**
  * POURQUOI CE MODULE — objection du juge, tour
@@ -91,6 +92,11 @@ export function deciderDuPassage(entree: {
   panneDesJuges?: string
   /** La note rendue par le juge DANS ce passage (absente : refus avant le juge, ou note illisible). */
   noteDuJuge?: number
+  /**
+   * Plafond ferme de passages avant escalade, appliqué même en mode « jusqu'au vert ». Absent ou
+   * non fini : retombe sur `PLAFOND_FERME_REPARATIONS` (`orchestration-budget.ts`).
+   */
+  plafondFerme?: number
 }): PassageDeReparation {
   const { attempt, reparationsAccordees, plafondDur, motifsCourants, etat } = entree
   const enProgres = refusEnProgres({
@@ -116,8 +122,19 @@ export function deciderDuPassage(entree: {
     ...(entree.panneDesJuges ? { panneDesJuges: entree.panneDesJuges } : {}),
     noteEnProgres: enProgres
   })
+  const plafondEffectif =
+    entree.plafondFerme !== undefined && Number.isFinite(entree.plafondFerme)
+      ? Math.max(0, Math.floor(entree.plafondFerme))
+      : PLAFOND_FERME_REPARATIONS
+  const arretFerme =
+    !arret && attempt + 1 >= plafondEffectif
+      ? `Réparation interrompue : plafond ferme de ${plafondEffectif} passage(s) atteint — escalade requise pour éviter une boucle de reprise sans fin${
+          motifsCourants.length > 0 ? ` (dernier refus : ${motifsCourants[0]})` : ''
+        }.`
+      : undefined
+  const arretFinal = arret ?? arretFerme
   const trace = traceDuPassage(attempt, plafondDur, entree.jusquAuVert)
-  if (arret) return { ...(trace ? { trace } : {}), arret, etatSuivant: etat }
+  if (arretFinal) return { ...(trace ? { trace } : {}), arret: arretFinal, etatSuivant: etat }
   return {
     ...(trace ? { trace } : {}),
     etatSuivant: {

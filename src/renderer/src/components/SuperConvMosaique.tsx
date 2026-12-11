@@ -135,8 +135,27 @@ function texteDEnchainement(
       texte: t('superConv.relais', { rang: e.rang }),
       titre: t('superConv.relais.titre', { rang: e.rang })
     }
+  if (e.genre === 'fichiers')
+    return {
+      texte: t('superConv.attendFichiers', { rang: e.rang }),
+      titre: t('superConv.attendFichiers.titre', {
+        rang: e.rang,
+        fichiers: e.fichiers.map(cheminCourt).join(', ')
+      })
+    }
+  if (e.genre === 'plafond')
+    return {
+      texte: t('superConv.plafond'),
+      titre: t('superConv.plafond.titre', { n: plan.plafondTours })
+    }
   if (e.genre === 'libre') return { texte: t('superConv.libre'), titre: t('superConv.libre.titre') }
   return { texte: t('superConv.enFile'), titre: t('superConv.enFile.titre', { n: plan.parallele }) }
+}
+
+/** « D:\Projet\Serveur\Recopie » → « Serveur\Recopie » : la fin du chemin suffit à le reconnaître. */
+function cheminCourt(chemin: string): string {
+  const morceaux = chemin.split(/[\\/]+/u).filter(Boolean)
+  return morceaux.slice(-2).join(chemin.includes('\\') ? '\\' : '/')
 }
 
 /**
@@ -147,6 +166,7 @@ function texteDEnchainement(
  * Un lot qui tourne compte sa durée sur l'horloge du bandeau (`useMaintenant`), relevée toutes les
  * RELEVE_MS : la durée n'est donc jamais figée.
  * Sans `onOuvrir` (la vue du lot lui-même), le titre n'est plus un bouton : il n'y a rien à ouvrir.
+ * Sans `onRelancer` (le plan d'un collègue), aucun bouton « Relancer » : rien d'ici ne pilote son plan.
  */
 function LigneDeLot({
   plan,
@@ -158,7 +178,8 @@ function LigneDeLot({
   nonLu,
   occupe,
   onOuvrir,
-  onRelancer
+  onRelancer,
+  sansEnchainement = false
 }: {
   plan: PlanDeLots
   lot: LotDuPlan
@@ -169,21 +190,29 @@ function LigneDeLot({
   nonLu: boolean
   occupe: boolean
   onOuvrir?: (rang: number) => void
-  onRelancer: (rang: number) => void
+  onRelancer?: (rang: number) => void
+  /** Le plan d'un collègue : ses dépendances et ses départs ne sont pas partagés, rien ne s'invente. */
+  sansEnchainement?: boolean
 }): React.JSX.Element {
   const { langue, t } = useTextesChatFilsEtLots()
   const cout = coutDuFil(couts, lot.fil)
   const libelleCout = cout ? summarizeConversationCost(cout).label : ''
   const mot = t(CLE_ETAT[lot.etat])
-  const dit = lot.raison ?? phrase ?? ''
-  const enchainement = texteDEnchainement(plan, lot, t)
+  const enchainement = sansEnchainement
+    ? { texte: '', titre: '' }
+    : texteDEnchainement(plan, lot, t)
+  // Un lot qui attend un autre lot pour un fichier commun le DIT en clair sur sa ligne : sinon
+  // « attend le 10 » laisse deviner pourquoi deux lots prêts ne tournent pas ensemble.
+  const attendFichiers = lot.etat === 'a-faire' && enchainementDuLot(plan, lot).genre === 'fichiers'
+  const dit = lot.raison ?? phrase ?? (attendFichiers ? enchainement.titre : '')
   const enCours = lot.etat === 'en-cours'
   const heures = lot.debut
     ? `${heure(lot.debut)} → ${lot.fin ? heure(lot.fin) : enCours ? '…' : INCONNU}`
     : ''
   const fin = lot.fin ?? (enCours ? maintenant : undefined)
   const duree = lot.debut && fin ? (formatDuration(fin - lot.debut) ?? INCONNU) : INCONNU
-  const titreDuLot = `${lot.rang} · ${lot.titre}`
+  // Un lot dont le titre n'est pas connu (le rang d'un collègue sans fil) garde un repère lisible.
+  const titreDuLot = `${lot.rang} · ${lot.titre || INCONNU}`
   const infobulle = [
     titreDuLot,
     [mot, enchainement.texte, heures, lot.debut ? duree : '', libelleCout]
@@ -219,7 +248,11 @@ function LigneDeLot({
         </span>
       )}
       <span className="scm-pastille">{mot}</span>
-      <span className="scm-enchainement" data-testid={`scm-piste-${lot.rang}-enchainement`}>
+      <span
+        className="scm-enchainement"
+        data-testid={`scm-piste-${lot.rang}-enchainement`}
+        title={enchainement.titre}
+      >
         {enchainement.texte}
       </span>
       <span className="scm-heures">{heures}</span>
@@ -235,7 +268,9 @@ function LigneDeLot({
       </span>
       <span className="scm-phrase">{dit}</span>
       <span className="scm-ligne-geste">
-        <BoutonRelance plan={plan} lot={lot} occupe={occupe} onRelancer={onRelancer} />
+        {onRelancer && (
+          <BoutonRelance plan={plan} lot={lot} occupe={occupe} onRelancer={onRelancer} />
+        )}
       </span>
     </div>
   )
@@ -341,6 +376,7 @@ export function BandeauSuperConv({
   plan,
   onglet,
   gestesDuPlan = false,
+  chezUnCollegue = false,
   questions,
   nonLus,
   onOuvrirLot,
@@ -354,6 +390,13 @@ export function BandeauSuperConv({
    * même geste à l'écran, c'est lequel croire.
    */
   gestesDuPlan?: boolean
+  /**
+   * Le plan d'un collègue, lu sur le partage (`lots-chez-le-collegue.ts`). Ce poste ne tient ni ses
+   * coûts, ni ce que disent ses lots, ni ses anciens plans : ses identifiants de fils y désignent
+   * MES fils, les lire montrerait mes chiffres sous ses lots. Ses tours ne sont pas partagés. Et
+   * rien d'ici ne pilote son plan : ni Relancer, ni Arrêter, ni Reprendre.
+   */
+  chezUnCollegue?: boolean
   /** Les fils de lot qui attendent ta réponse. STABLE d'un rendu à l'autre. */
   questions?: ReadonlySet<string>
   /** Les lots finis depuis ton dernier passage, par rang. */
@@ -365,8 +408,9 @@ export function BandeauSuperConv({
   const { langue, t } = useTextesChatFilsEtLots()
   const maintenant = useMaintenant(planEnMouvement(plan))
   const attendTaReponse = (lot: LotDuPlan): boolean => Boolean(lot.fil && questions?.has(lot.fil))
-  const couts = useCoutsDesLots(plan)
-  const phrases = usePhrasesDesLots(plan, maintenant)
+  // Sans plan, ces lectures ne partent pas : voir `chezUnCollegue`.
+  const couts = useCoutsDesLots(chezUnCollegue ? null : plan)
+  const phrases = usePhrasesDesLots(chezUnCollegue ? null : plan, maintenant)
   const frise = calculerFrise(plan, maintenant)
   // Même mémoire que le tableau des lots : réduire l'un réduit l'autre, retenu sur le poste.
   const [reduits, setReduits] = useState<string[]>(lireReduits)
@@ -389,6 +433,8 @@ export function BandeauSuperConv({
         setGeste({ enCours: false, erreur: e instanceof Error ? e.message : String(e) })
     )
   }
+  const relancer = chezUnCollegue ? undefined : (rang: number): void => agir('relancer', rang)
+  const gestes = gestesDuPlan && !chezUnCollegue
 
   if (onglet !== 'chef') {
     const lot = plan.lots.find((l) => l.rang === onglet)
@@ -412,7 +458,7 @@ export function BandeauSuperConv({
           <div className="scm-pistes">
             <div
               role="list"
-              className={`scm-lignes${relanceAuClic(plan, lot, langue) ? ' scm-lignes--relance' : ''}`}
+              className={`scm-lignes${relancer && relanceAuClic(plan, lot, langue) ? ' scm-lignes--relance' : ''}`}
             >
               <LigneDeLot
                 plan={plan}
@@ -423,7 +469,8 @@ export function BandeauSuperConv({
                 question={attendTaReponse(lot)}
                 nonLu={false}
                 occupe={geste.enCours}
-                onRelancer={(rang) => agir('relancer', rang)}
+                onRelancer={relancer}
+                sansEnchainement={chezUnCollegue}
               />
             </div>
           </div>
@@ -438,7 +485,7 @@ export function BandeauSuperConv({
   }
 
   const faits = plan.lots.filter((l) => l.etat === 'fait').length
-  const relancables = plan.lots.some((l) => relanceAuClic(plan, l, langue))
+  const relancables = Boolean(relancer) && plan.lots.some((l) => relanceAuClic(plan, l, langue))
   return (
     <section
       className={`scm-bandeau scm-bandeau--chef${reduit ? ' is-reduit' : ''}`}
@@ -455,9 +502,7 @@ export function BandeauSuperConv({
           {t('superConv.chiffre.faits')}
         </span>
         <span className="scm-chiffre">
-          <b>
-            {plan.toursLances}/{plan.plafondTours}
-          </b>{' '}
+          <b>{chezUnCollegue ? INCONNU : `${plan.toursLances}/${plan.plafondTours}`}</b>{' '}
           {t('superConv.chiffre.tours')}
         </span>
         <span className="scm-chiffre" title={t('lots.cout.titre')}>
@@ -468,7 +513,7 @@ export function BandeauSuperConv({
           {t('superConv.chiffre.ecoule')}
         </span>
         <span className="scm-actions">
-          {gestesDuPlan && planReprenable(plan) ? (
+          {gestes && planReprenable(plan) ? (
             <button
               type="button"
               className="scm-geste scm-geste--principal"
@@ -479,7 +524,7 @@ export function BandeauSuperConv({
               {t('lots.reprendre')}
             </button>
           ) : null}
-          {gestesDuPlan && planArretable(plan) ? (
+          {gestes && planArretable(plan) ? (
             <button
               type="button"
               className="scm-geste"
@@ -495,10 +540,13 @@ export function BandeauSuperConv({
             className="scm-reduire"
             data-testid="scm-reduire"
             aria-expanded={!reduit}
+            aria-label={reduit ? t('lots.agrandir') : t('lots.reduire')}
             title={reduit ? t('lots.agrandir.titre') : t('lots.reduire.titre')}
             onClick={basculer}
           >
-            {reduit ? t('lots.agrandir') : t('lots.reduire')}
+            {/* Une flèche plutôt que le mot (2026-11-26) : bas = déplié, haut = réduit, comme les
+                chevrons du fil (CadrageHypotheses.css). Le mot reste dans aria-label et l'infobulle. */}
+            <span className="scm-reduire-fleche" aria-hidden="true" />
           </button>
         </span>
       </div>
@@ -523,11 +571,12 @@ export function BandeauSuperConv({
                   nonLu={Boolean(nonLus?.has(lot.rang))}
                   occupe={geste.enCours}
                   onOuvrir={onOuvrirLot}
-                  onRelancer={(rang) => agir('relancer', rang)}
+                  onRelancer={relancer}
+                  sansEnchainement={chezUnCollegue}
                 />
               ))}
           </div>
-          <PlansPrecedents chef={plan.chef} questions={questions} />
+          {!chezUnCollegue && <PlansPrecedents chef={plan.chef} questions={questions} />}
         </div>
       )}
       {geste.erreur ? (

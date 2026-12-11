@@ -33,6 +33,7 @@ describe('ChatView — compte armé pour le fil neuf', () => {
       ]
     }
     const ordre: string[] = []
+    const claudeAccountSwitch = vi.fn().mockResolvedValue({ ...comptes, activeId: 'compte-2' })
     const conversationSetClaudeAccount = vi.fn(async (_id: string, compte: string | null) => {
       ordre.push('compte')
       return compte
@@ -47,7 +48,7 @@ describe('ChatView — compte armé pour le fil neuf', () => {
         conversationsCreate: vi.fn().mockResolvedValue(conversation('NEUF')),
         conversation: vi.fn().mockResolvedValue(conversation('NEUF')),
         claudeAccounts: vi.fn().mockResolvedValue(comptes),
-        claudeAccountSwitch: vi.fn().mockResolvedValue({ ...comptes, activeId: 'compte-2' }),
+        claudeAccountSwitch,
         conversationSetClaudeAccount,
         pilotChat
       })
@@ -75,6 +76,8 @@ describe('ChatView — compte armé pour le fil neuf', () => {
     // Aucun fil encore : rien à mémoriser, mais la puce montre bien le choix armé.
     expect(conversationSetClaudeAccount).not.toHaveBeenCalled()
     expect(puce?.getAttribute('aria-pressed')).toBe('true')
+    // Et il devient le compte de l'application : les fils suivants partent dessus sans rechoisir.
+    expect(claudeAccountSwitch).toHaveBeenCalledWith('compte-2')
 
     await harness.type('premier message')
     await harness.click('.composer-send')

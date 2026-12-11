@@ -114,6 +114,13 @@ describe('lancement réel — le signal de cause suit l’agent de run', () => {
     capture.apresLancement = (l) => {
       const commande = l.reglages.hooks.PostToolUse[0].hooks[0].command
       const script = /^node "(.+)"$/.exec(commande)?.[1] as string
+      const echecVerif = JSON.stringify({
+        hook_event_name: 'PostToolUseFailure',
+        tool_name: 'Bash',
+        tool_input: { command: 'npm run typecheck' },
+        error: 'Exit code 2'
+      })
+      spawnSync(process.execPath, [script], { input: echecVerif, encoding: 'utf8' })
       const entree = JSON.stringify({
         hook_event_name: 'PostToolUse',
         tool_name: 'Edit',

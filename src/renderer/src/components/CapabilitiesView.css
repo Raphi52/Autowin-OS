@@ -227,6 +227,11 @@
   background: rgba(52, 217, 170, 0.1);
   color: #82f4d3;
 }
+.control-source-badge.is-agy {
+  border-color: color-mix(in srgb, var(--gold) 42%, transparent);
+  background: color-mix(in srgb, var(--gold) 12%, transparent);
+  color: var(--gold);
+}
 .control-source-badge.is-native {
   border-color: rgba(159, 104, 233, 0.42);
   background: rgba(159, 104, 233, 0.1);

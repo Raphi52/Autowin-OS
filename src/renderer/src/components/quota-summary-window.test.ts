@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { ModelQuotaSnapshot } from '../../../shared/model-quotas'
-import { summaryForProvider, summaryWindowId, windowIdLabel } from './ModelQuotaIndicator'
+import { summaryWindowId, type ModelQuotaSnapshot } from '../../../shared/model-quotas'
+import { summaryForProvider, windowIdLabel } from './ModelQuotaIndicator'
 
 /**
  * Constate sur capture (2026-07-29, modele « GPT-5.4 · ChatGPT » selectionne) : la wheel resumait la
