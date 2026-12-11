@@ -18,7 +18,14 @@ import { estCheminDeDossier, canonicalProjectPath } from '../../../shared/projec
 import { lireDossiersRetires } from './dossiers-du-chat'
 import { fusionnerDossiersImportes } from './chat-dossiers-import'
 import { usePlanDuChef } from './lots-mesures'
-import { texteDeLEnvoi, texteDeLExport, texteDeLImport, texteIndisponible } from './export-de-fil'
+import {
+  texteDeLaCopie,
+  texteDeLEnvoi,
+  texteDeLExport,
+  texteDeLImport,
+  texteIndisponible
+} from './export-de-fil'
+import { choisirCollegue } from './chat-collegue-choisi'
 import { ongletDuFil } from './frise-des-lots'
 import { cleDuLancement, filsDuPanneau, useGuetBureauxDuFil } from './guet-bureaux-du-fil'
 import { lotsSousOnglets, activiteDesLots } from './lots-dans-la-liste'
@@ -528,6 +535,29 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
       }
     },
     [dire]
+  )
+  /**
+   * « Importer chez moi » (menu ⋮ du fil d'un collègue) : son fil copié dans MA liste. La liste
+   * revient à « Moi » et le fil copié s'ouvre, prêt à continuer.
+   */
+  const importerChezMoi = useCallback(
+    async (compte: string, conversationId: string, nom: string): Promise<void> => {
+      const copier = window.api.filDUnCollegueImporter
+      if (!copier) return dire(texteIndisponible('copie'))
+      let resultat: Awaited<ReturnType<typeof copier>>
+      try {
+        resultat = await copier(compte, conversationId)
+      } catch (erreur) {
+        resultat = { ok: false, raison: erreur instanceof Error ? erreur.message : String(erreur) }
+      }
+      dire(texteDeLaCopie(resultat, nom))
+      if (!resultat.ok) return
+      choisirCollegue(null)
+      await refreshConvs()
+      const cible = ((await window.api.conversations()) as Conv[]).find((c) => c.id === resultat.id)
+      if (cible) await loadConv(cible)
+    },
+    [dire, refreshConvs, loadConv]
   )
 
   /**
@@ -1242,6 +1272,7 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     avisApp,
     exporterFil,
     importerFil,
-    envoyerFilAUnCollegue
+    envoyerFilAUnCollegue,
+    importerChezMoi
   }
 }

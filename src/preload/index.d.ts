@@ -65,7 +65,12 @@ import type {
   PresencesDesCollegues,
   TenueAgent
 } from '../shared/quartier-presence'
-import type { CibleDeLaDemande, FilPartage, FilsDesCollegues } from '../shared/fils-partages'
+import type {
+  CibleDeLaDemande,
+  FilPartage,
+  FilsDesCollegues,
+  ResultatCopieDUnFil
+} from '../shared/fils-partages'
 import type {
   EnvoiSuivi,
   EtatDesDemandesRecues,
@@ -642,6 +647,8 @@ interface ChatApi {
   /** Un fil entier d'un collègue, `null` = absent ou illisible ; absent = preload d'avant
    *  redémarrage. */
   filDUnCollegue?: (compte: string, conversationId: string) => Promise<FilPartage | null>
+  /** « Importer chez moi » : son fil copié dans MA liste ; absent = preload d'avant redémarrage. */
+  filDUnCollegueImporter?: (compte: string, conversationId: string) => Promise<ResultatCopieDUnFil>
   /** Coupe (`false`) ou rétablit « Partager mes fils » ; absent = preload d'avant redémarrage. */
   partagerMesFils?: (actif: boolean) => Promise<EtatDuDossierDuBoard>
   /** Écrit une demande dans l'Autowin d'un collègue, déposée dans MON sous-dossier du partage ;

@@ -30,18 +30,21 @@ type MenuOuvert = { conv: Conv; top: number; left: number } | null
  * Le même bouton et la même boîte que mon menu (`MenuConversation`, mêmes classes), mais pas ses
  * gestes : renommer, ranger, archiver, signaler ou supprimer partent sur le fil de MON poste qui
  * porte le même identifiant. Il n'offre que ce qui vaut pour le fil d'un autre ; son infobulle dit
- * où se font les autres.
+ * où se font les autres. « Importer chez moi » copie son fil dans MA liste pour que je le continue.
  */
 function MenuDUnFilDeCollegue({
   menu,
   nom,
   onFermer,
-  onOuvrir
+  onOuvrir,
+  onImporter
 }: {
   menu: NonNullable<MenuOuvert>
   nom: string
   onFermer: () => void
   onOuvrir: (conversationId: string) => void
+  /** Absent : l'écran n'a pas le geste (rendu sans liste à moi), l'entrée ne s'offre pas. */
+  onImporter?: (conversationId: string) => void
 }): React.JSX.Element {
   const id = menu.conv.id
   return createPortal(
@@ -70,6 +73,22 @@ function MenuDUnFilDeCollegue({
           </span>
           {texteFil('collegues.menu.ouvrir')}
         </button>
+        {onImporter && (
+          <button
+            role="menuitem"
+            data-testid="conv-menu-collegue-importer"
+            title={texteFil('collegues.menu.importer.titre', { nom })}
+            onClick={() => {
+              onFermer()
+              onImporter(id)
+            }}
+          >
+            <span className="conv-menu-ic" aria-hidden="true">
+              ⤓
+            </span>
+            {texteFil('collegues.menu.importer')}
+          </button>
+        )}
         <button
           role="menuitem"
           data-testid="conv-menu-collegue-copier"
@@ -100,11 +119,14 @@ function MenuDUnFilDeCollegue({
 export function ListeDUnCollegue({
   collegue,
   convQuery,
-  selection
+  selection,
+  importerChezMoi
 }: {
   collegue: Collegue
   convQuery: string
   selection: SelectionCollegue | null
+  /** « Importer chez moi » (menu ⋮) : son fil copié dans MA liste, puis ouvert. */
+  importerChezMoi?: (compte: string, conversationId: string, nom: string) => Promise<void>
 }): React.JSX.Element {
   const langue = useLangue()
   const [replis, setReplis] = useState<Readonly<Record<string, boolean>>>({})
@@ -219,6 +241,9 @@ export function ListeDUnCollegue({
           nom={collegue.nom}
           onFermer={() => setMenu(null)}
           onOuvrir={(id) => actionsRef.current.ouvrirLot?.(id)}
+          {...(importerChezMoi
+            ? { onImporter: (id: string) => void importerChezMoi(compte, id, collegue.nom) }
+            : {})}
         />
       )}
     </div>

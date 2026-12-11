@@ -7,6 +7,7 @@
  *    et l'erreur éventuelle ; plus l'état de l'écriture de MES fils (interrupteur, dernier
  *    passage, échec) et mon propre quota ;
  *  - `os:fil-collegue` : un fil entier d'un collègue, `null` s'il est absent ou illisible ;
+ *  - `os:fil-collegue:importer` : « Importer chez moi », son fil copié dans MA liste ;
  *  - `os:fils-partage:partager` : l'interrupteur « Partager mes fils », rangé dans le réglage du
  *    Board ; rend l'état du dossier du Board, que les réglages affichent déjà.
  * Rien ici ne lève sur un partage injoignable : l'erreur est rendue, la vue l'affiche.
@@ -19,12 +20,15 @@ import type {
   FilsDesCollegues,
   LotDuFilPartage,
   ProjetDuFilPartage,
-  QuotaDuPoste
+  QuotaDuPoste,
+  ResultatCopieDUnFil
 } from '../../shared/fils-partages'
 import type { DossierDuBoard } from '../board/board-dossier'
 import {
+  copierUnFilDeCollegue,
   creerLecteurDesFilsCollegues,
   creerPartageDesFils,
+  type CopieDUnFilDeCollegue,
   type PartageDesFils,
   type ResumeDUnFilAPartager,
   type SourceDesFils
@@ -44,6 +48,12 @@ export function registerFilsPartagesIpc<R extends ResumeDUnFilAPartager>(deps: {
   quota: () => QuotaDuPoste | undefined
   /** Le plan dont le fil est un lot : chez les collègues, ses lots se rangent sous son chef. */
   lotDuFil: (conversationId: string) => LotDuFilPartage | undefined
+  /** Le dossier d'un collègue sur ce poste, s'il y est (`dossierIciSansDemander`). */
+  dossierIci: (chemin: string) => string | undefined
+  /** Le modèle IA d'un fil neuf : celui de l'orchestrateur, comme « Nouveau fil ». */
+  fournisseur: () => string
+  /** Crée le fil copié dans ma liste (`importerTranscript`) et redessine la liste. */
+  importerUnFil: (copie: CopieDUnFilDeCollegue) => { id: string; title: string }
 }): PartageDesFils {
   const { dossierDuBoard } = deps
   const partage = creerPartageDesFils<R>({
@@ -87,6 +97,19 @@ export function registerFilsPartagesIpc<R extends ResumeDUnFilAPartager>(deps: {
       assertTrustedRendererSender(event, 'Fils des collègues')
       // Le compte et l'id sont revalidés sur leur forme : aucun `..` ni chemin absolu ne passe.
       return lecteur.lireFil(compte, conversationId)
+    }
+  )
+
+  ipcMain.handle(
+    'os:fil-collegue:importer',
+    (event, compte: unknown, conversationId: unknown): Promise<ResultatCopieDUnFil> => {
+      assertTrustedRendererSender(event, 'Fils des collègues')
+      return copierUnFilDeCollegue(
+        { lecteur, dossierIci: deps.dossierIci, importer: deps.importerUnFil },
+        compte,
+        conversationId,
+        deps.fournisseur()
+      )
     }
   )
 

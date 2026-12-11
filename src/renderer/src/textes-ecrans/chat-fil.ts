@@ -466,6 +466,9 @@ export const TEXTES_FR = {
   'collegues.menu.titre':
     'Le fil de {nom} : le renommer, le ranger, l’archiver ou le supprimer se fait sur son poste.',
   'collegues.menu.ouvrir': 'Ouvrir son fil',
+  'collegues.menu.importer': 'Importer chez moi',
+  'collegues.menu.importer.titre':
+    'Copier ce fil de {nom} dans ta liste, pour le continuer avec ton agent : son fil à lui ne change pas.',
   'collegues.menu.copier': 'Copier l’identifiant',
   'collegues.nouveau': 'Nouveau fil chez {nom}',
   'collegues.nouveau.titre':
@@ -1082,6 +1085,9 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'collegues.menu.titre':
     '{nom}’s thread: renaming, filing, archiving or deleting it happens on their computer.',
   'collegues.menu.ouvrir': 'Open their thread',
+  'collegues.menu.importer': 'Import to my list',
+  'collegues.menu.importer.titre':
+    'Copy this thread of {nom} into your list, to continue it with your agent: their thread stays as it is.',
   'collegues.menu.copier': 'Copy the identifier',
   'collegues.nouveau': 'New thread for {nom}',
   'collegues.nouveau.titre':

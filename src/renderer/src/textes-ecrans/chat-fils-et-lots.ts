@@ -318,7 +318,12 @@ export const TEXTES_FR = {
     'Envoi à un collègue indisponible : Autowin doit redémarrer pour charger cette fonction.',
   'envoi.fait':
     'Fil « {titre} » déposé chez {nom} : il entre dans sa liste dès que son Autowin le relit, sans rien lui demander.',
-  'envoi.echec': 'Fil non envoyé à {nom} : {raison}'
+  'envoi.echec': 'Fil non envoyé à {nom} : {raison}',
+  'copie.indisponible':
+    'Copie d’un fil de collègue indisponible : Autowin doit redémarrer pour charger cette fonction.',
+  'copie.fait':
+    'Fil « {titre} » de {nom} copié dans ta liste ({messages} messages, texte seul) : écris pour le continuer.',
+  'copie.echec': 'Fil de {nom} non copié : {raison}'
 } as const
 
 export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
@@ -604,7 +609,12 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
     'Sending to a teammate unavailable: Autowin must restart to load this feature.',
   'envoi.fait':
     'Thread “{titre}” dropped for {nom}: it enters their list as soon as their Autowin reads it, without asking them.',
-  'envoi.echec': 'Thread not sent to {nom}: {raison}'
+  'envoi.echec': 'Thread not sent to {nom}: {raison}',
+  'copie.indisponible':
+    'Copying a teammate’s thread unavailable: Autowin must restart to load this feature.',
+  'copie.fait':
+    'Thread “{titre}” from {nom} copied into your list ({messages} messages, text only): write to continue it.',
+  'copie.echec': '{nom}’s thread not copied: {raison}'
 }
 
 /** Clé → raison pour laquelle son anglais reste identique au français. */

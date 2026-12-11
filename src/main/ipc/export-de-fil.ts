@@ -257,20 +257,31 @@ export async function importerPaquet(
 }
 
 /**
- * Le dossier du dépôt ICI quand personne n'est là pour le désigner (fil reçu d'un collègue) : le
- * même chemin s'il existe, sinon un dossier de projet déjà connu de ce poste qui porte le même nom ;
- * sinon aucun, et le fil garde le chemin d'origine.
+ * Le dossier d'un collègue ICI quand personne n'est là pour le désigner (fil reçu, fil copié par
+ * « Importer chez moi ») : le même chemin s'il existe, sinon un dossier de projet déjà connu de ce
+ * poste qui porte le même nom ; sinon aucun, et le fil garde le chemin d'origine.
  */
 export function dossierLocalSansDemander(
-  depot: DepotDuPaquet | undefined,
+  chemin: string | undefined,
   dossiersConnus: readonly string[],
   existe: (chemin: string) => boolean
 ): string | undefined {
-  if (!depot) return undefined
-  if (existe(depot.chemin)) return depot.chemin
-  const nom = (chemin: string): string => basename(chemin.replace(/[\\/]+$/, '')).toLowerCase()
-  const voulu = nom(depot.chemin)
+  if (!chemin) return undefined
+  if (existe(chemin)) return chemin
+  const nom = (c: string): string => basename(c.replace(/[\\/]+$/, '')).toLowerCase()
+  const voulu = nom(chemin)
   return dossiersConnus.find((d) => nom(d) === voulu && existe(d))
+}
+
+/** `dossierLocalSansDemander` sur le disque de ce poste, parmi les dossiers de mes fils. */
+export function dossierIciSansDemander(
+  chemin: string | undefined,
+  conversations: Pick<ConversationStore, 'listResumes'>
+): string | undefined {
+  const dossiersConnus = [
+    ...new Set(conversations.listResumes().flatMap((r) => (r.projectPath ? [r.projectPath] : [])))
+  ]
+  return dossierLocalSansDemander(chemin, dossiersConnus, existsSync)
 }
 
 /** Ce que l'avis dit à l'arrivée d'un fil envoyé par un collègue. */
@@ -332,18 +343,12 @@ export function registerExportDeFilIpc(
     },
     donnees: ensureAutowinAppData(appDataRoot),
     lire,
-    importer: (paquet) => {
-      const dossiersConnus = [
-        ...new Set(
-          os.conversations.listResumes().flatMap((r) => (r.projectPath ? [r.projectPath] : []))
-        )
-      ]
-      return importerPaquet(
+    importer: (paquet) =>
+      importerPaquet(
         depsImport(),
         paquet,
-        dossierLocalSansDemander(paquet.dossier, dossiersConnus, existsSync)
-      )
-    },
+        dossierIciSansDemander(paquet.dossier?.chemin, os.conversations)
+      ),
     // Un plan reçu avant que les plans de lots soient démarrés attend la relève suivante.
     pret: () => Boolean(deps.suiviDesPlans.coordinateur),
     recu: (fil) => {

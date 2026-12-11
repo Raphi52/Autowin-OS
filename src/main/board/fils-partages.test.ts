@@ -24,8 +24,10 @@ import {
 import type { ModelQuotaSnapshot } from '../../shared/model-quotas'
 import { creerDossierDuBoard, FICHIER_DU_REGLAGE } from './board-dossier'
 import {
+  copierUnFilDeCollegue,
   creerLecteurDesFilsCollegues,
   creerPartageDesFils,
+  type CopieDUnFilDeCollegue,
   filAPartager,
   messagesPartages,
   quotaDuReleve,
@@ -871,6 +873,108 @@ describe('creerLecteurDesFilsCollegues — les fils des AUTRES postes', () => {
     const lu = await lecteur.lireIndex()
     expect(lu.collegues).toEqual([])
     expect(lu.erreur).toMatch(/injoignable/)
+  })
+})
+
+describe('copierUnFilDeCollegue — « Importer chez moi » : son fil dans MA liste', () => {
+  /** Le fil `conv-b9` de Bob, rangé sous `projet`, avec ses messages partagés. */
+  function filDeBob(projet: string, messages: unknown[]): string {
+    const { partage, bob } = deuxPostes()
+    writeFileSync(
+      join(bob, 'fils', 'conv-b9.json'),
+      JSON.stringify({
+        format: FORMAT_DES_FILS,
+        conversationId: 'conv-b9',
+        titre: 'Refonte des factures',
+        projet: { cle: projet, libelle: 'Factures' },
+        poste: { compte: 'bob', nom: 'Bob' },
+        enregistreA: '2026-12-10T08:00:00.000Z',
+        messages
+      })
+    )
+    return partage
+  }
+  const DEUX_MESSAGES = [
+    { id: 'u1', role: 'user', texte: 'Refais la facture', date: '2026-12-10T07:00:00.000Z' },
+    { id: 'a1', role: 'assistant', texte: 'C’est refait.', date: '2026-12-10T07:05:00.000Z' }
+  ]
+  function copieur(partage: string, ici: Record<string, string> = {}) {
+    const importes: CopieDUnFilDeCollegue[] = []
+    const demandes: string[] = []
+    return {
+      importes,
+      demandes,
+      deps: {
+        lecteur: creerLecteurDesFilsCollegues({ ou: () => ({ dossier: partage, poste: 'moi' }) }),
+        dossierIci: (chemin: string) => {
+          demandes.push(chemin)
+          return ici[chemin]
+        },
+        importer: (copie: CopieDUnFilDeCollegue) => {
+          importes.push(copie)
+          return { id: 'conv-900', title: copie.title }
+        }
+      }
+    }
+  }
+
+  it('crée un fil chez moi avec son titre, ses messages et mon modèle IA, rangé dans MON dossier du projet', async () => {
+    const partage = filDeBob('D:\\Projets\\Factures', DEUX_MESSAGES)
+    const { deps, importes } = copieur(partage, { 'D:\\Projets\\Factures': 'E:\\Code\\Factures' })
+
+    const r = await copierUnFilDeCollegue(deps, 'bob', 'conv-b9', 'codex')
+
+    expect(r).toEqual({ ok: true, id: 'conv-900', titre: 'Refonte des factures', messages: 2 })
+    expect(importes).toEqual([
+      {
+        title: 'Refonte des factures',
+        provider: 'codex',
+        projectPath: 'E:\\Code\\Factures',
+        messages: [
+          {
+            role: 'user',
+            content: 'Refais la facture',
+            ts: Date.parse('2026-12-10T07:00:00.000Z')
+          },
+          {
+            role: 'assistant',
+            content: 'C’est refait.',
+            ts: Date.parse('2026-12-10T07:05:00.000Z')
+          }
+        ]
+      }
+    ])
+  })
+
+  it('dossier absent ici : il garde le sien ; une catégorie reste une catégorie', async () => {
+    const absent = copieur(filDeBob('D:\\Projets\\Factures', DEUX_MESSAGES))
+    await copierUnFilDeCollegue(absent.deps, 'bob', 'conv-b9', 'claude')
+    expect(absent.importes[0]?.projectPath).toBe('D:\\Projets\\Factures')
+
+    const categorie = copieur(filDeBob('Clients', DEUX_MESSAGES))
+    await copierUnFilDeCollegue(categorie.deps, 'bob', 'conv-b9', 'claude')
+    expect(categorie.importes[0]?.projectPath).toBe('Clients')
+    expect(categorie.demandes).toEqual([])
+  })
+
+  it('fil introuvable, le mien ou sans message : rien n’est créé, la raison est dite', async () => {
+    const partage = filDeBob('D:\\Projets\\Factures', [])
+    const { deps, importes } = copieur(partage)
+
+    expect(await copierUnFilDeCollegue(deps, 'bob', 'conv-b9', 'claude')).toEqual({
+      ok: false,
+      raison: 'son fil n’a aucun message partagé.'
+    })
+    for (const [compte, id] of [
+      ['bob', 'absent'],
+      ['moi', 'conv-b9'],
+      ['..', 'conv-b9']
+    ])
+      expect(await copierUnFilDeCollegue(deps, compte, id, 'claude')).toEqual({
+        ok: false,
+        raison: 'son fil est introuvable sur le partage.'
+      })
+    expect(importes).toEqual([])
   })
 })
 

@@ -7,6 +7,7 @@ import { groupeDe } from '../../renderer/src/components/conversation-groups'
 import { ANIMAL_PAR_DEFAUT } from '../../shared/quartier-presence'
 import { registerQuartierPresenceIpc } from './quartier-presence'
 import { registerFilsPartagesIpc } from './fils-partages'
+import { dossierIciSansDemander } from './export-de-fil'
 import { quotaDuReleve } from '../board/fils-partages'
 import { etatPartageDuLot } from '../../shared/fils-partages'
 import { dernierReleveAffiche } from '../modeles/model-quotas'
@@ -200,6 +201,14 @@ export function registerConversationsEtBoardIpc(
         total: vu.plan.lots.length,
         ...(lot ? { etat: etatPartageDuLot(lot.etat) } : {})
       }
+    },
+    // « Importer chez moi » : son dossier pris ICI comme pour un fil qu'il m'envoie.
+    dossierIci: (chemin) => dossierIciSansDemander(chemin, os.conversations),
+    fournisseur: () => os.roles.all().orchestrator.provider,
+    importerUnFil: (copie) => {
+      const fil = os.conversations.importerTranscript(copie)
+      broadcast({ type: 'refresh', scope: 'conversations' })
+      return fil
     }
   })
   // Les demandes entre postes : écrire dans l'Autowin d'un collègue, répondre aux siennes. Ici aussi,

@@ -923,7 +923,19 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   `os:demandes-postes:autoriser` — compte revalide, seul un booleen compte ; n'ecrit que
     //     `demandes-autorisees.json` (donnees de l'app), jamais lu sur le partage.
     //   `unguarded` reste VIDE.
-    expect(handlers).toHaveLength(318)
+    // MISE A JOUR 2026-12-11 — 318 -> 320, MESURE par ce test (rouge a 320) et NOMME par
+    //   `node scripts/canaux-ipc.mjs 051716ee8 HEAD` puis `HEAD .` : deux ajouts, aucun retrait.
+    //   `os:fils:envoyer-a-un-collegue` (`ipc/export-de-fil.ts`) — deja la sans mise a jour du
+    //     compte ; garde 'Envoi de fil à un collègue' des sa PREMIERE ligne. Le fichier vient d'un
+    //     selecteur ouvert par l'app (la vue ne fournit aucun chemin), borne a 20 Mo et relu comme
+    //     un paquet d'export ; compte revalide (`compteLisible`), le sien refuse ; n'ecrit QUE
+    //     `<dossier du Board>\<mon compte>\fils-envoyes\<compte>\<id>.autowin-fil`, id tire au sort.
+    //   `os:fil-collegue:importer` (`ipc/fils-partages.ts`) — « Importer chez moi » ; garde 'Fils
+    //     des collègues' des sa PREMIERE ligne. Compte et id revalides par le lecteur de
+    //     `os:fil-collegue` (memes controles, son propre poste refuse) ; la vue ne fournit ni texte
+    //     ni dossier ni modele IA ; cree UN fil dans MA liste (`importerTranscript`), rien d'autre.
+    //   `unguarded` reste VIDE.
+    expect(handlers).toHaveLength(320)
     expect(unguarded).toEqual([])
   })
 

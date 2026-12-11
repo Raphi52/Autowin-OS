@@ -159,6 +159,7 @@ const etatLu = (vue: HTMLElement): { compte: string | null; selection: unknown }
 /** Les deux gestes du bouton Importer du pied de liste : ici, ou chez le collègue choisi. */
 const importerFil = vi.fn(async () => undefined)
 const envoyerFilAUnCollegue = vi.fn(async (_compte: string, _nom: string) => undefined)
+const importerChezMoi = vi.fn(async (_compte: string, _id: string, _nom: string) => undefined)
 
 /** Le panneau tel que ChatView le monte, avec SA recherche (un état) et mes fils en lignes simples. */
 function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
@@ -180,6 +181,7 @@ function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
     fermerToutesFenetresMosaique: rien,
     importerFil,
     envoyerFilAUnCollegue,
+    importerChezMoi,
     lignesAffichables: MES_FILS.length,
     marquerInactive: async () => undefined,
     modelCatalog: [],
@@ -298,6 +300,7 @@ afterEach(() => {
   reinitialiserCollegueChoisi()
   importerFil.mockClear()
   envoyerFilAUnCollegue.mockClear()
+  importerChezMoi.mockClear()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
@@ -456,7 +459,7 @@ describe('liste des fils du chat : le menu des collègues', () => {
     expect(menu?.classList.contains('conv-menu-pop')).toBe(true)
     expect(
       [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].map((b) => b.textContent)
-    ).toEqual(['↗Ouvrir son fil', '⧉Copier l’identifiant'])
+    ).toEqual(['↗Ouvrir son fil', '⤓Importer chez moi', '⧉Copier l’identifiant'])
     expect(menu?.getAttribute('title')).toContain('se fait sur son poste')
     await cliquer(document.querySelector('[data-testid="conv-menu-collegue-ouvrir"]'))
     expect(document.querySelector('[data-testid="conv-menu-collegue"]')).toBeNull()
@@ -465,6 +468,21 @@ describe('liste des fils du chat : le menu des collègues', () => {
       conversationId: 'conv-11',
       nouveau: false
     })
+  })
+
+  /*
+   * 2026-12-11 : « Importer chez moi » au menu ⋮ du fil d'un collègue copie son fil dans MA liste.
+   * ENTRÉE QUI DOIT FAIRE ÉCHOUER CE TEST : une entrée absente, ou qui part sans le compte du
+   * collègue et l'identifiant de SON fil.
+   */
+  it('« Importer chez moi » copie son fil dans ma liste, avec son compte et l’identifiant de son fil', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
+    const vue = await monter()
+    await choisir(vue, 'alice')
+    await cliquer(ligne(vue, 'conv-11')?.querySelector('.conv-menu-trigger') ?? null)
+    await cliquer(document.querySelector('[data-testid="conv-menu-collegue-importer"]'))
+    expect(document.querySelector('[data-testid="conv-menu-collegue"]')).toBeNull()
+    expect(importerChezMoi).toHaveBeenCalledWith('alice', 'conv-11', 'Alice Martin')
   })
 
   it('le bouton Importer : « Moi », il importe ici ; un collègue choisi, le fil part chez lui', async () => {

@@ -89,6 +89,13 @@ export interface MessagePartage {
   date: string
 }
 
+/**
+ * Ce que rend « Importer chez moi » (menu ⋮ du fil d'un collègue, canal `os:fil-collegue:importer`) :
+ * le fil créé dans MA liste, à ouvrir, et combien de ses messages partagés il a repris.
+ */
+export type ResultatCopieDUnFil =
+  { ok: true; id: string; titre: string; messages: number } | { ok: false; raison: string }
+
 /** `fils\<conversationId>.json` : un fil recopié. */
 export interface FilPartage {
   format: typeof FORMAT_DES_FILS

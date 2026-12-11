@@ -3,6 +3,7 @@ import type {
   ResultatExportDeFil,
   ResultatImportDeFil
 } from '../../../shared/export-de-fil'
+import type { ResultatCopieDUnFil } from '../../../shared/fils-partages'
 import { traduireChatFilsEtLots } from '../textes-ecrans/chat-fils-et-lots'
 import { langueCourante } from '../langue'
 
@@ -18,13 +19,20 @@ const t = (
 ): string => traduireChatFilsEtLots(cle, langueCourante(), valeurs)
 
 /** Le pont manque : preload chargé avant cette fonction, il faut un redémarrage. */
-export const texteIndisponible = (geste: 'export' | 'import' | 'envoi'): string =>
+export const texteIndisponible = (geste: 'export' | 'import' | 'envoi' | 'copie'): string =>
   t(`${geste}.indisponible`)
 
 /** Après l'envoi d'un fil exporté au collègue `nom` ; `undefined` : geste annulé, rien à dire. */
 export function texteDeLEnvoi(r: ResultatDEnvoiDeFil, nom: string): string | undefined {
   if (!r.ok) return r.raison === 'annulé' ? undefined : t('envoi.echec', { nom, raison: r.raison })
   return t('envoi.fait', { titre: r.titre, nom })
+}
+
+/** Après « Importer chez moi » sur un fil du collègue `nom`. */
+export function texteDeLaCopie(r: ResultatCopieDUnFil, nom: string): string {
+  return r.ok
+    ? t('copie.fait', { titre: r.titre, nom, messages: r.messages })
+    : t('copie.echec', { nom, raison: r.raison })
 }
 
 /** `undefined` : geste annulé par l'utilisateur, rien à dire. */

@@ -291,22 +291,20 @@ describe('nomDuFichier', () => {
 })
 
 describe('dossierLocalSansDemander — un fil reçu d’un collègue, sans personne pour choisir', () => {
-  const depot = { chemin: 'D:\\Projet-Factures', distants: [] } as unknown as Parameters<
-    typeof dossierLocalSansDemander
-  >[0]
+  const chemin = 'D:\\Projet-Factures'
   it('le même chemin s’il existe ici', () => {
-    expect(dossierLocalSansDemander(depot, [], (c) => c === 'D:\\Projet-Factures')).toBe(
+    expect(dossierLocalSansDemander(chemin, [], (c) => c === 'D:\\Projet-Factures')).toBe(
       'D:\\Projet-Factures'
     )
   })
   it('sinon un dossier de projet déjà connu du poste, au même nom', () => {
     const connus = ['C:\\Code\\autre', 'E:\\dev\\projet-factures\\']
-    expect(dossierLocalSansDemander(depot, connus, (c) => c.startsWith('E:'))).toBe(
+    expect(dossierLocalSansDemander(chemin, connus, (c) => c.startsWith('E:'))).toBe(
       'E:\\dev\\projet-factures\\'
     )
   })
   it('sinon aucun : le fil garde le chemin d’origine', () => {
-    expect(dossierLocalSansDemander(depot, ['C:\\Code\\autre'], () => false)).toBeUndefined()
+    expect(dossierLocalSansDemander(chemin, ['C:\\Code\\autre'], () => false)).toBeUndefined()
     expect(dossierLocalSansDemander(undefined, ['C:\\x'], () => true)).toBeUndefined()
   })
 })

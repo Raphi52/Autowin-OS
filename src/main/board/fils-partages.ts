@@ -52,9 +52,11 @@ import {
   type PosteDuPartage,
   type LotDuFilPartage,
   type ProjetDuFilPartage,
-  type QuotaDuPoste
+  type QuotaDuPoste,
+  type ResultatCopieDUnFil
 } from '../../shared/fils-partages'
 import { issueSelonLaReponse, lotSelonSaDemande } from '../../shared/plan-de-lots'
+import { estCheminDeDossier } from '../../shared/project-path'
 import { nomDuCollegue } from './board-collegues'
 import { estUnDossier } from '../fichiers/dossiers'
 
@@ -733,4 +735,51 @@ export function creerLecteurDesFilsCollegues(deps: {
       }
     }
   }
+}
+
+// ———————————————————————————————————————————————————————————————— « Importer chez moi »
+
+/** Ce que `importerTranscript` du magasin attend pour créer le fil copié dans MA liste. */
+export interface CopieDUnFilDeCollegue {
+  title: string
+  provider: string
+  projectPath?: string
+  messages: { role: 'user' | 'assistant'; content: string; ts: number }[]
+}
+
+/**
+ * « IMPORTER CHEZ MOI » (menu ⋮ du fil d'un collègue, 2026-12-11 : « il copie son fil dans ma liste
+ * pour que je le continue »). Son fil, tel qu'il est partagé (texte seul, les 200 derniers messages),
+ * devient un fil de MA liste, sous le modèle IA `provider` d'un fil neuf : mon agent reçoit ces messages en historique à mon
+ * premier envoi. Son dossier est cherché ICI (`dossierIci` : même chemin, ou un projet connu du même
+ * nom) ; absent, il garde le sien, signalé comme tout dossier absent. Une catégorie reste une
+ * catégorie : le magasin range un libellé sans en faire un chemin (`rangerDansDossier`).
+ */
+export async function copierUnFilDeCollegue(
+  deps: {
+    lecteur: Pick<LecteurDesFilsCollegues, 'lireFil'>
+    dossierIci: (chemin: string) => string | undefined
+    importer: (copie: CopieDUnFilDeCollegue) => { id: string; title: string }
+  },
+  compte: unknown,
+  conversationId: unknown,
+  provider: string
+): Promise<ResultatCopieDUnFil> {
+  // Le lecteur revalide le compte et l'id, et refuse ce poste lui-même.
+  const fil = await deps.lecteur.lireFil(compte, conversationId)
+  if (!fil) return { ok: false, raison: 'son fil est introuvable sur le partage.' }
+  const messages = fil.messages.flatMap((m) => {
+    const ts = Date.parse(m.date)
+    return Number.isFinite(ts) ? [{ role: m.role, content: m.texte, ts }] : []
+  })
+  if (!messages.length) return { ok: false, raison: 'son fil n’a aucun message partagé.' }
+  const cle = fil.projet.cle.trim()
+  const projectPath = estCheminDeDossier(cle) ? (deps.dossierIci(cle) ?? cle) : cle
+  const cree = deps.importer({
+    title: fil.titre,
+    provider,
+    ...(projectPath ? { projectPath } : {}),
+    messages
+  })
+  return { ok: true, id: cree.id, titre: cree.title, messages: messages.length }
 }

@@ -123,6 +123,7 @@ export function PanneauDesConversations({
   fermerToutesFenetresMosaique,
   importerFil,
   envoyerFilAUnCollegue,
+  importerChezMoi,
   lignesAffichables,
   marquerInactive,
   modelCatalog,
@@ -167,6 +168,8 @@ export function PanneauDesConversations({
   importerFil?: () => Promise<void>
   /** Un collègue choisi : le bouton d'import dépose le fil exporté dans SA liste, sans son accord. */
   envoyerFilAUnCollegue?: (compte: string, nom: string) => Promise<void>
+  /** « Importer chez moi » au menu ⋮ du fil d'un collègue : son fil copié dans MA liste. */
+  importerChezMoi?: (compte: string, conversationId: string, nom: string) => Promise<void>
   lignesAffichables: number
   marquerInactive: (conversationId: string, on: boolean) => Promise<void>
   modelCatalog: RuntimeModel[]
@@ -468,7 +471,12 @@ export function PanneauDesConversations({
         {collegue ? (
           // SES fils, à la place des miens, dans mes groupes et mes lignes. Un clic pose la
           // sélection que la colonne principale lit.
-          <ListeDUnCollegue collegue={collegue} convQuery={convQuery} selection={selection} />
+          <ListeDUnCollegue
+            collegue={collegue}
+            convQuery={convQuery}
+            selection={selection}
+            {...(importerChezMoi ? { importerChezMoi } : {})}
+          />
         ) : (
           <ConvListeProgressive total={lignesAffichables} rendre={rendreLignesListe}>
             {convs.length === 0 && (

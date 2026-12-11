@@ -81,7 +81,12 @@ import type {
   PresencesDesCollegues,
   TenueAgent
 } from '../shared/quartier-presence'
-import type { CibleDeLaDemande, FilPartage, FilsDesCollegues } from '../shared/fils-partages'
+import type {
+  CibleDeLaDemande,
+  FilPartage,
+  FilsDesCollegues,
+  ResultatCopieDUnFil
+} from '../shared/fils-partages'
 import type {
   EnvoiSuivi,
   EtatDesDemandesRecues,
@@ -923,6 +928,9 @@ const api = {
   /** Un fil entier d'un collègue ; `null` = absent ou illisible. */
   filDUnCollegue: (compte: string, conversationId: string): Promise<FilPartage | null> =>
     ipcRenderer.invoke('os:fil-collegue', compte, conversationId),
+  /** « Importer chez moi » : son fil copié dans MA liste, sous le modèle IA d'un fil neuf. */
+  filDUnCollegueImporter: (compte: string, conversationId: string): Promise<ResultatCopieDUnFil> =>
+    ipcRenderer.invoke('os:fil-collegue:importer', compte, conversationId),
   /** Coupe (`false`) ou rétablit « Partager mes fils ». */
   partagerMesFils: (actif: boolean): Promise<EtatDuDossierDuBoard> =>
     ipcRenderer.invoke('os:fils-partage:partager', actif),
