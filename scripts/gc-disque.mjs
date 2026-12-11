@@ -97,7 +97,9 @@ const PROTEGES_DU_DEPOT = [
   'build/',
   'entreprise/',
   'brain/',
-  '.git/'
+  '.git/',
+  // Les mods portent leur config locale, ignorée par git car propre au poste (tsconfig, types).
+  'mods/'
 ]
 
 /** Un reste du dépôt qui ne se déplace jamais, quel que soit son âge. */
@@ -330,7 +332,12 @@ function horsDesAutresZones(chemin, autresRacines) {
 }
 
 /** Juge un reste : candidat (calme, sans garde), gardé (avec son motif) ou vivant. */
-function juger(chemin, zone, ctx, echeance) {
+/**
+ * `pesees` : pesées déjà faites par la boucle de la zone, par chemin normalisé. Les reprendre évite
+ * de parcourir deux fois le même arbre sur le même budget de temps (mesuré le 13/11 : 100 dossiers
+ * des brouillons et des instances de capture coupés avant d'être jugés).
+ */
+function juger(chemin, zone, ctx, echeance, pesees) {
   let infos
   try {
     infos = lstatSync(chemin)
@@ -339,7 +346,7 @@ function juger(chemin, zone, ctx, echeance) {
   }
   if (infos.isSymbolicLink())
     return { rang: 'garde', chemin, zone: zone.id, taille: 0, motif: motifDeGarde(chemin, infos) }
-  const pesee = peser(chemin, { echeance })
+  const pesee = pesees?.get(normaliser(chemin)) ?? (ctx.peser ?? peser)(chemin, { echeance })
   const garde = motifDeGarde(chemin, infos, pesee)
   const ageJours = Math.floor((ctx.maintenant - pesee.plusRecentMs) / JOUR_MS)
   const base = {
@@ -435,9 +442,12 @@ export function inventorier(ctx) {
       if (!existsSync(racine)) continue
       // Toute autre racine, y compris de la même zone, se pèse et se juge chez elle, une seule fois.
       const autres = toutesLesRacines.filter((r) => r !== racine)
+      const pesees = new Map()
       for (const enfant of lister(racine)) {
         if (autres.some((r) => normaliser(r) === normaliser(enfant))) continue
-        const pesee = peser(enfant, { exclure: autres, echeance })
+        const pesee = (ctx.peser ?? peser)(enfant, { exclure: autres, echeance })
+        // Sans autre zone logée dedans, cette pesée vaut celle du jugement : `juger` la reprend.
+        if (!autres.some((r) => estSous(r, enfant))) pesees.set(normaliser(enfant), pesee)
         if (pesee.coupee)
           bilan.sondesEnEchec.push({
             zone: zone.id,
@@ -479,9 +489,9 @@ export function inventorier(ctx) {
         continue
       }
       for (const unite of unites) {
-        const verdict = juger(unite, zone, ctx, echeance)
+        const verdict = juger(unite, zone, ctx, echeance, pesees)
         if (zone.descendre && verdict.rang === 'vivant' && verdict.dossier)
-          for (const enfant of lister(unite)) retenir(juger(enfant, zone, ctx, echeance))
+          for (const enfant of lister(unite)) retenir(juger(enfant, zone, ctx, echeance, pesees))
         else retenir(verdict)
       }
     }

@@ -19,6 +19,7 @@ import {
   depotEtDonnees,
   familleDe,
   inventorier,
+  peser,
   protegeDuDepot
 } from './gc-disque.mjs'
 
@@ -73,6 +74,29 @@ describe('inventorier — ce qui est candidat', () => {
 
     expect(chemins(bilan.candidats)).toEqual([join(ctx.depot, '.autowin-tmp', 'conv-1')])
     expect(bilan.candidats[0].familles).toEqual({ image: 1 })
+  })
+
+  it('pèse chaque reste une seule fois : la pesée de la zone sert aussi à le juger', () => {
+    // Le 13/11, le budget de 3 min par zone a coupé 100 dossiers des brouillons et des instances de
+    // capture : chacun était parcouru deux fois, une pour peser la zone, une pour le juger.
+    fichier(join(ctx.depot, '.autowin-tmp', 'conv-1', 'rendu.png'), 10)
+    fichier(join(ctx.depot, 'Audit', 'headless-instances', 'sonde-adf', 'Cookies'), 9)
+    const pesees = []
+    ctx.peser = (chemin, options) => {
+      pesees.push(chemin)
+      return peser(chemin, options)
+    }
+
+    const bilan = inventorier(ctx)
+
+    expect(chemins(bilan.candidats)).toEqual(
+      expect.arrayContaining([
+        join(ctx.depot, '.autowin-tmp', 'conv-1'),
+        join(ctx.depot, 'Audit', 'headless-instances', 'sonde-adf')
+      ])
+    )
+    for (const reste of chemins(bilan.candidats))
+      expect(pesees.filter((c) => c === reste)).toHaveLength(1)
   })
 
   it('prend une instance de capture calme, et jamais un environnement Python ni un cache', () => {
@@ -367,7 +391,11 @@ describe('outils', () => {
       'src/node_modules/',
       'entreprise/',
       'brain/x/',
-      '.env.local'
+      '.env.local',
+      // La config locale du mod (13/11 : `tsconfig.json` étend `.claude-plugin/types/`), ignorée par
+      // git parce que propre au poste, pas parce que jetable.
+      'mods/autowin/tsconfig.json',
+      'mods/autowin/.claude-plugin/types/'
     ])
       expect(protegeDuDepot(rel)).toBe(true)
     for (const rel of [

@@ -25,8 +25,9 @@
  *    voir `src/main/fichiers/fs-supprimer.ts`).
  *  - LE JOURNAL est écrit AVANT de supprimer : une purge impossible à tracer n'a pas lieu.
  *
- * Usage, depuis le dépôt Autowin :
- *   node --no-warnings scripts/gc-purger-corbeilles.mjs --racine <chemin absolu>/.autowin-data/gc-corbeille [--cette-fois]
+ * Usage, depuis le dépôt Autowin (`npx tsx` : `fs-supprimer.ts` s'importe en TypeScript, `node` seul
+ * s'arrête sur ERR_UNKNOWN_FILE_EXTENSION) :
+ *   npx tsx scripts/gc-purger-corbeilles.mjs --racine <chemin absolu>/.autowin-data/gc-corbeille [--cette-fois]
  *
  * Sortie : le bilan en JSON. Code 0 = passe faite, 1 = purge échouée ou corbeille générale illisible,
  * 2 = commande refusée.

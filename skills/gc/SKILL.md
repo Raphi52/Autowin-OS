@@ -33,7 +33,8 @@ collègues. Chaque commande ci-dessous se lance donc avec le dépôt comme dossi
 `scripts/gc-scripts-inutilises.mjs` prend le dossier courant pour le dépôt.
 0. **Relire la veille.** `conversation_read` sur CETTE conversation : ne re-rapporte pas une
    proposition de purge déjà faite et restée sans réponse, rappelle-la en une ligne.
-1. **Inventaire du poste** (lecture seule, une minute environ), depuis le dépôt Autowin :
+1. **Inventaire du poste** (lecture seule, 5 min mesurées le 13/11 pour 32 Go de restes : lance-le
+   en arrière-plan et attends sa fin dans le même tour), depuis le dépôt Autowin :
    `node --no-warnings scripts/gc-disque.mjs`. Les chemins se déduisent de l'emplacement du script :
    `node <chemin du dépôt>/scripts/gc-disque.mjs` marche depuis n'importe quel dossier, et lancé
    depuis une copie de travail rangée dans `.autowin-data`, il vise quand même le dépôt qui la porte. Il pèse sans suivre les liens ni les jonctions et rend en JSON : `disques` (place libre),
@@ -129,7 +130,8 @@ collègues. Chaque commande ci-dessous se lance donc avec le dépôt comme dossi
    script signalé ce jour-là, et le dire.
 6. **Purger ou proposer.** Pour CHAQUE racine de `corbeilles` (rendue par l'inventaire), lancer la
    passe qui seule décide de ce qui part :
-   `node --no-warnings scripts/gc-purger-corbeilles.mjs --racine <racine>`.
+   `npx tsx scripts/gc-purger-corbeilles.mjs --racine <racine>` (il importe un module TypeScript :
+   `node` seul s'arrête sur `ERR_UNKNOWN_FILE_EXTENSION`).
    Elle rend un bilan JSON et ne supprime rien sans accord — mais avec l'accord, elle supprime DÈS ce
    lancement : lire d'abord `accordDonne` de chaque racine dans `corbeilles`, et ne jamais présenter
    la passe comme une lecture seule quand il vaut `true`. Une corbeille de 14 jours pile n'est pas
