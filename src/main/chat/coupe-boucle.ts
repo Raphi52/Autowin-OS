@@ -49,6 +49,18 @@ export function sortieComparable(contenu: unknown): string {
     .join('\n')
 }
 
+/**
+ * Les outils qui REGARDENT sans rien changer (Claude, Gemini, outils d'Autowin par leur suffixe).
+ * Leur sortie peut changer d'un appel à l'autre (une capture d'un écran qui s'anime) sans que
+ * l'agent ait rien fait : elle ne compte pas comme un pas en avant.
+ */
+const LECTURE_SEULE =
+  /^(?:Read|Grep|Glob|LS|NotebookRead|ToolSearch|TaskList|TaskGet|TaskOutput|WebSearch|WebFetch|read_file|list_files|list_dir|find_in_files|grep_search|find_by_name|view_file|view_file_outline|view_code_item|search_web|read_url_content|retrospective)$|(?:^|_)(?:observer|observe|lire|read|capture|console|query|search|graph|get_state|status|list)$/i
+
+export function outilEnLectureSeule(outil: string): boolean {
+  return LECTURE_SEULE.test(outil.replace(/^mcp_{1,2}[a-z0-9-]+?_{1,2}/i, ''))
+}
+
 export function creerCoupeBoucle(
   limites = { memeAppel: MEME_APPEL_MAX, echecs: ECHECS_D_AFFILEE_MAX }
 ): {
@@ -60,7 +72,18 @@ export function creerCoupeBoucle(
     message?: string
   ): string | undefined
 } {
-  const vus = new Map<string, number>()
+  /** Par appel (outil + arguments + résultat) : combien de fois d'affilée, et à quelle époque. */
+  const vus = new Map<string, { n: number; epoque: number }>()
+  /**
+   * L'ÉPOQUE avance à chaque ACTION qui rend un résultat jamais vu : le monde a bougé (conv-2474,
+   * 11/12/2026 — l'app relancée sur un autre thème entre deux gestes de survol identiques, coupés au
+   * 4e thème). Un appel rejoué dans une autre époque repart à 1 ; rejoué sans que rien n'ait bougé,
+   * il s'additionne. Une LECTURE (`outilEnLectureSeule`) n'avance jamais l'époque, même si sa
+   * sortie change : regarder n'est pas agir. Prix accepté : une boucle qui intercale une action à
+   * sortie toujours neuve (une commande qui affiche l'heure) n'est plus vue ici ; les échecs
+   * d'affilée restent comptés.
+   */
+  let epoque = 0
   let echecs = 0
   /** Le message du modèle dont un échec a déjà été compté : ses autres échecs ne recomptent pas. */
   let messageCompte: string | undefined
@@ -84,8 +107,10 @@ export function creerCoupeBoucle(
         messageCompte = message
       }
       const cle = `${outil}\u0000${JSON.stringify(entree ?? null)}\u0000${sortie}`
-      const n = (vus.get(cle) ?? 0) + 1
-      vus.set(cle, n)
+      const avant = vus.get(cle)
+      if (!avant && !outilEnLectureSeule(outil)) epoque += 1
+      const n = avant && avant.epoque === epoque ? avant.n + 1 : 1
+      vus.set(cle, { n, epoque })
       if (n >= limites.memeAppel)
         return `boucle détectée : ${outil} appelé ${n} fois avec les mêmes arguments et le même résultat — tour arrêté`
       if (echecs >= limites.echecs)

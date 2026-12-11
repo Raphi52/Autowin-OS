@@ -117,6 +117,64 @@ describe('coupeBoucle', () => {
     expect(c.observer('Edit', { m: 14 }, true, 'refus 14', 'msg_14')).toMatch(/8 essais/)
   })
 
+  /*
+   * conv-2474 (11/12/2026) : « implémente 1234 », quatre thèmes à capturer. Pour CHAQUE thème, l'app
+   * est refermée puis relancée sur le thème suivant, et le même geste de survol est rejoué
+   * (bureau_cache_agir rend toujours « Geste envoyé (sans relecture de la fenêtre) »). Au 4e
+   * thème, le tour était coupé en « boucle détectée » alors que le monde avait changé trois fois.
+   */
+  const AGIR = 'mcp__autowin__bureau_cache_agir'
+  const survol = {
+    gestes: [
+      { x: 1169, y: 414 },
+      { x: 1169, y: 414 },
+      { touche: 'Tab', sansClic: true },
+      { touche: 'Tab', sansClic: true }
+    ]
+  }
+  const gesteEnvoye = '{"ok":true,"joues":4,"detail":"Geste envoyé (sans relecture de la fenêtre)."}'
+  const capture = (n: string): string => `{"statut":"ok"}\n[image ${n}]`
+
+  it('conv-2474 : le même geste rejoué après chaque relance de l’app n’est pas une boucle', () => {
+    const c = creerCoupeBoucle()
+    const themes = ['barbie', 'petale', 'rosenoir', 'framboise', 'cinquieme']
+    themes.forEach((theme, i) => {
+      expect(c.observer('mcp__autowin__bureau_cache_fermer', {}, false, `{"ferme":true,"pid":${100 + i}}`)).toBeUndefined()
+      expect(
+        c.observer('Bash', { command: `lancer-theme.ps1 -Theme ${theme}` }, false, `{"pid":${200 + i},"pret":true}`)
+      ).toBeUndefined()
+      expect(
+        c.observer('mcp__autowin__bureau_cache_observer', { attendreTexte: 'A traiter' }, false, capture(`${theme}-repos`))
+      ).toBeUndefined()
+      expect(c.observer(AGIR, survol, false, gesteEnvoye)).toBeUndefined()
+      expect(
+        c.observer('mcp__autowin__bureau_cache_observer', { racine: 'Tout' }, false, capture(`${theme}-survol`))
+      ).toBeUndefined()
+    })
+  })
+
+  it('jumeau : le même geste avec seulement des CAPTURES entre deux reste une boucle', () => {
+    const c = creerCoupeBoucle()
+    for (let i = 0; i < 3; i++) {
+      expect(c.observer(AGIR, survol, false, gesteEnvoye)).toBeUndefined()
+      // L'écran bouge (horloge, animation) mais rien n'a été fait : une lecture ne remet pas à zéro.
+      expect(
+        c.observer('mcp__autowin__bureau_cache_observer', { racine: 'Tout' }, false, capture(`anime-${i}`))
+      ).toBeUndefined()
+    }
+    expect(c.observer(AGIR, survol, false, gesteEnvoye)).toMatch(/4 fois/)
+  })
+
+  it('jumeau : deux appels d’action qui alternent sans rien produire de neuf restent une boucle', () => {
+    const c = creerCoupeBoucle()
+    let motif: string | undefined
+    for (let i = 0; i < 8 && !motif; i++)
+      motif =
+        c.observer('Bash', { command: 'npm test' }, false, 'FAIL a.test.ts') ??
+        c.observer('Edit', { file_path: 'a.ts', old_string: 'x', new_string: 'y' }, false, 'ok')
+    expect(motif).toMatch(/4 fois/)
+  })
+
   it('l’arrêt du coupe-circuit n’est pas rejouable : le rejeu refaisait la même boucle', () => {
     const e = erreurDeBoucle("boucle détectée : 8 essais d'affilée sans un seul outil réussi — tour arrêté")
     expect(e).toBeInstanceOf(ProviderCallError)
