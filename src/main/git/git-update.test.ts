@@ -99,6 +99,54 @@ describe('checkForUpdate', () => {
     expect(await checkForUpdate('/r', run)).toMatchObject({ available: true, behind: 3 })
   })
 
+  // Vécu le 2026-11-12 : main portait un commit local qui modifiait un paragraphe de
+  // skills/gc/SKILL.md réécrit en amont. Le bouton proposait « Mettre à jour » (un rebase), échouait
+  // sur ce conflit, et l'utilisateur a recliqué 8 fois en redémarrant l'app entre-temps. Le conflit
+  // se calcule AVANT le clic : merge-tree sort en code 1 avec la liste des fichiers en conflit.
+  it('fusion en conflit → la sonde NOMME les fichiers avant le clic', async () => {
+    const sortieMergeTree = [
+      '6033c47df58dcc981352b8e77641d70be4704417',
+      '100644 4fb2bff58604c5b4b5d3dafbf89f038608ef4427 1\tskills/gc/SKILL.md',
+      '100644 05a167daa609b571d49d89e0d850e1d545274c7e 2\tskills/gc/SKILL.md',
+      '100644 250e8ca2fabda6ab83ce901bd82a16c9cbb7d552 3\tskills/gc/SKILL.md',
+      '',
+      'Auto-merging skills/gc/SKILL.md',
+      'CONFLICT (content): Merge conflict in skills/gc/SKILL.md',
+      ''
+    ].join(NL)
+    const reponses: Record<string, string> = DIVERGE_SANS_APPORT
+    const run: GitRunner = async (args) => {
+      const key = args.join(' ')
+      if (key === 'merge-tree --write-tree HEAD origin/main') {
+        throw Object.assign(new Error('Command failed: git merge-tree'), {
+          code: 1,
+          stdout: sortieMergeTree
+        })
+      }
+      return { stdout: reponses[key] ?? '' }
+    }
+    expect(await checkForUpdate('/r', run)).toMatchObject({
+      available: true,
+      behind: 3,
+      conflitsPrevus: ['skills/gc/SKILL.md']
+    })
+  })
+
+  it('merge-tree en échec SANS liste de conflits → aucun conflit inventé', async () => {
+    const reponses: Record<string, string> = DIVERGE_SANS_APPORT
+    const run: GitRunner = async (args) => {
+      const key = args.join(' ')
+      if (key === 'merge-tree --write-tree HEAD origin/main') {
+        // git trop ancien : code 129 et l'aide sur la sortie d'erreur, rien d'exploitable.
+        throw Object.assign(new Error('usage: git merge-tree'), { code: 129, stdout: '' })
+      }
+      return { stdout: reponses[key] ?? '' }
+    }
+    const statut = await checkForUpdate('/r', run)
+    expect(statut.available).toBe(true)
+    expect(statut.conflitsPrevus).toBeUndefined()
+  })
+
   it('hors repo git / fetch échoue → indisponible silencieux (pas de throw)', async () => {
     const run = runnerFrom({}, 'fetch')
     const r = await checkForUpdate('/r', run)
@@ -246,6 +294,74 @@ describe('applyUpdate', () => {
     const r = await applyUpdate('/r', { strategy: 'rebase' }, run, async () => {})
     expect(r.ok).toBe(true)
     expect(calls).toContainEqual(['rebase', 'origin/main'])
+  })
+
+  // La sortie EXACTE rendue le 2026-11-12 par la vraie `applyUpdate` sur ce dépôt : le message
+  // affiché recopiait les conseils de git (« git rebase --continue ») alors que le rebase venait
+  // d'être annulé, et ne nommait pas le fichier en cause.
+  const REBASE_EN_CONFLIT =
+    `Command failed: git rebase origin/main${NL}Rebasing (1/2)${CR}Rebasing (2/2)${CR}` +
+    `error: could not apply 760b3e4d... docs(gc): la sonde des runs bloqués lit isBlocked(e.summary), 0 bloqué contre 66 sinon (conv-51)${NL}` +
+    `hint: Resolve all conflicts manually, mark them as resolved with${NL}` +
+    `hint: "git add/rm <conflicted_files>", then run "git rebase --continue".${NL}` +
+    `hint: You can instead skip this commit: run "git rebase --skip".${NL}`
+
+  it('rebase en CONFLIT → nomme le fichier et le commit, lus AVANT l’annulation, sans les conseils d’un rebase déjà annulé', async () => {
+    const calls: string[][] = []
+    let rebaseOuvert = false
+    const run: GitRunner = async (args) => {
+      calls.push(args)
+      const key = args.join(' ')
+      if (key === 'rev-parse --abbrev-ref HEAD') return { stdout: 'main' }
+      if (key === 'rev-list --count origin/main..HEAD') return { stdout: '2' }
+      if (key === 'status --porcelain') return { stdout: '' }
+      if (key === 'diff --name-only --diff-filter=U') {
+        return { stdout: rebaseOuvert ? `skills/gc/SKILL.md${NL}` : '' }
+      }
+      if (key === 'rebase origin/main') {
+        rebaseOuvert = true
+        throw new Error(REBASE_EN_CONFLIT)
+      }
+      if (key === 'rebase --abort') rebaseOuvert = false
+      return { stdout: '' }
+    }
+    const r = await applyUpdate('/r', { strategy: 'rebase' }, run, async () => {})
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('skills/gc/SKILL.md')
+    expect(r.error).toContain('760b3e4d')
+    expect(r.error).toContain('docs(gc)')
+    expect(r.error).toMatch(/intact/i)
+    expect(r.error).not.toContain('rebase --continue')
+    expect(calls).toContainEqual(['rebase', '--abort'])
+  })
+
+  it('annulation du rebase RATÉE → le dit, au lieu d’annoncer « annulée, INTACT »', async () => {
+    let head = 'aaaaaaaa11111111'
+    const run: GitRunner = async (args) => {
+      const key = args.join(' ')
+      if (key === 'rev-parse --abbrev-ref HEAD') return { stdout: 'main' }
+      if (key === 'rev-parse HEAD') return { stdout: head }
+      if (key === 'rev-list --count origin/main..HEAD') return { stdout: '2' }
+      if (key === 'status --porcelain') return { stdout: '' }
+      if (key === 'diff --name-only --diff-filter=U') {
+        return { stdout: head === 'aaaaaaaa11111111' ? '' : `skills/gc/SKILL.md${NL}` }
+      }
+      if (key === 'rebase origin/main') {
+        head = 'cccccccc22222222'
+        throw new Error(REBASE_EN_CONFLIT)
+      }
+      if (key === 'rebase --abort') {
+        throw new Error(
+          'Command failed: git rebase --abort\nerror: The following untracked working tree files would be overwritten by reset'
+        )
+      }
+      return { stdout: '' }
+    }
+    const r = await applyUpdate('/r', { strategy: 'rebase' }, run, async () => {})
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('annulation aussi')
+    expect(r.error).toContain('would be overwritten by reset')
+    expect(r.error).not.toMatch(/INTACT/)
   })
 
   it('dépôt déjà en conflit → refuse avant stash ou mise à jour', async () => {
@@ -618,7 +734,9 @@ describe('checkForUpdate — qui a poussé quoi (commits entrants)', () => {
 
   it('beaucoup de fichiers → liste tronquée, total conservé', () => {
     const files = Array.from({ length: INCOMING_FILES_MAX + 5 }, (_, i) => `f${i}.ts`)
-    const [commit] = parseIncomingCommits(`${RS}h${US}a${US}d${US}s${NL}${NL}${files.join(NL)}${NL}`)
+    const [commit] = parseIncomingCommits(
+      `${RS}h${US}a${US}d${US}s${NL}${NL}${files.join(NL)}${NL}`
+    )
     expect(commit.files).toHaveLength(INCOMING_FILES_MAX)
     expect(commit.fileCount).toBe(INCOMING_FILES_MAX + 5)
   })

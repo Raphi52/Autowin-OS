@@ -119,7 +119,10 @@ import type { WorkflowProfilesFile } from '../main/workflow/workflow-profiles'
 import type { AutowinProfile } from '../main/profil/profile-store'
 import type { ShadowRouteResult } from '../main/modeles/shadow-router'
 import type { ShadowRoutingPilotState } from '../main/modeles/model-routing-shadow-setting'
-import type { PersistedCheckpoint, CheckpointForkManifest } from '../main/topologie/wire-checkpoint-fork'
+import type {
+  PersistedCheckpoint,
+  CheckpointForkManifest
+} from '../main/topologie/wire-checkpoint-fork'
 import type { OrchestrationRunState } from '../main/runs/orchestration-state'
 import type { CommandResult, AppSnapshot } from '../main/commands/commands'
 import type { TraceEventV1, TracePayload } from '../main/activity/trace-event'
@@ -475,8 +478,7 @@ const api = {
     etapesTotales: number
   }): Promise<boolean> => ipcRenderer.invoke('os:presence', etat),
   /** Connecté à distance ? Sur un écran de téléphone ? (`affichage-session.ts`) */
-  affichageSession: (): Promise<AffichageSession> =>
-    ipcRenderer.invoke(CANAL_AFFICHAGE_SESSION),
+  affichageSession: (): Promise<AffichageSession> => ipcRenderer.invoke(CANAL_AFFICHAGE_SESSION),
   onAffichageSession: (cb: (etat: AffichageSession) => void): (() => void) => {
     const h = (_e: unknown, etat: AffichageSession): void => cb(etat)
     ipcRenderer.on(CANAL_AFFICHAGE_SESSION_MAJ, h)
@@ -496,7 +498,8 @@ const api = {
   ): Promise<'magicien' | 'basique' | 'machine' | 'panda'> =>
     ipcRenderer.invoke('os:mascotte:choisir-style', style),
   /** Le thème appliqué, pour que la mascotte passe en machine sous le thème NieR. */
-  themeMascotte: (theme: string): Promise<boolean> => ipcRenderer.invoke('os:mascotte:theme', theme),
+  themeMascotte: (theme: string): Promise<boolean> =>
+    ipcRenderer.invoke('os:mascotte:theme', theme),
   /** La vraie page de la mascotte, pour l'accueil d'un fil vide. */
   mascottePage: (): Promise<{ html: string; largeur: number; hauteur: number }> =>
     ipcRenderer.invoke('os:mascotte:page'),
@@ -522,6 +525,8 @@ const api = {
     reference?: string
     dirty?: boolean
     strategies?: UpdateStrategy[]
+    /** Fichiers sur lesquels l'intégration buterait contre les commits locaux (sonde sans effet). */
+    conflitsPrevus?: string[]
     /** Commits qui arriveront (auteur, date, sujet, fichiers) — absent si git n'a pas pu les lire. */
     incoming?: IncomingCommit[]
     error?: string
@@ -712,8 +717,9 @@ const api = {
   topology: (): Promise<AgentTopology> => ipcRenderer.invoke('os:topology:get'),
   setTopology: (topology: AgentTopology): Promise<AgentTopology> =>
     ipcRenderer.invoke('os:topology:set', topology),
-  capabilityControls: (kind: 'skills' | 'hooks' | 'tools' | 'plugins' | 'gates'): Promise<CapabilityItem[]> =>
-    ipcRenderer.invoke('os:capabilities:list', kind),
+  capabilityControls: (
+    kind: 'skills' | 'hooks' | 'tools' | 'plugins' | 'gates'
+  ): Promise<CapabilityItem[]> => ipcRenderer.invoke('os:capabilities:list', kind),
   skills: (): Promise<SkillRegistryItem[]> => ipcRenderer.invoke('skills:registry:list'),
   promptCalls: (conversationId: string): Promise<PromptCallRecord[]> =>
     ipcRenderer.invoke('os:promptCalls', conversationId),
@@ -808,8 +814,10 @@ const api = {
   brainReglage: (): Promise<BrainReglageState> => ipcRenderer.invoke('os:brain-reglage'),
   choisirDossierBrain: (): Promise<string | null> =>
     ipcRenderer.invoke('os:brain-reglage:choisir-dossier'),
-  enregistrerBrainReglage: (entree: { chemin?: string; depot?: string }): Promise<BrainReglageState> =>
-    ipcRenderer.invoke('os:brain-reglage:enregistrer', entree),
+  enregistrerBrainReglage: (entree: {
+    chemin?: string
+    depot?: string
+  }): Promise<BrainReglageState> => ipcRenderer.invoke('os:brain-reglage:enregistrer', entree),
   resetBrainReglage: (): Promise<BrainReglageState> => ipcRenderer.invoke('os:brain-reglage:reset'),
   // Brain PERSO : même formulaire, son propre réglage.
   brainPerso: (): Promise<BrainPersoState> => ipcRenderer.invoke('os:brain-perso'),

@@ -543,6 +543,31 @@ describe('SOUPLESSE hors de main — proposer, jamais choisir à sa place', () =
     expect(repair!.getAttribute('aria-label')).toContain('Faire réparer')
   })
 
+  // Vécu le 2026-11-12 : la sonde savait que le rebase buterait sur skills/gc/SKILL.md, mais le
+  // bouton affichait « Mettre à jour ». Chaque clic échouait ; un redémarrage effaçait l'erreur et
+  // remettait le même bouton. 8 essais. Un conflit PRÉVU se dit avant le clic, et survit au redémarrage.
+  it('conflit PRÉVU par la sonde → pas de « Mettre à jour » voué à l’échec, « Faire réparer » d’emblée', async () => {
+    const applyUpdate = vi.fn()
+    api({
+      checkUpdate: vi.fn().mockResolvedValue({
+        available: true,
+        behind: 233,
+        branch: 'main',
+        strategies: ['rebase', 'merge'],
+        conflitsPrevus: ['skills/gc/SKILL.md']
+      }),
+      applyUpdate
+    })
+    await render()
+    expect(container.querySelector('[data-testid="update-apply"]')).toBeNull()
+    expect(container.querySelector('[data-testid="update-more"]')).toBeNull()
+    const statut = container.querySelector('[data-testid="update-error"]')
+    expect(statut?.textContent).toContain('skills/gc/SKILL.md')
+    expect(statut?.textContent).toContain('233')
+    expect(container.querySelector('[data-testid="update-repair"]')).not.toBeNull()
+    expect(applyUpdate).not.toHaveBeenCalled()
+  })
+
   it('aucun bouton « Faire réparer » sans blocage', async () => {
     api()
     await render()
@@ -708,9 +733,9 @@ describe('rail replié : les alternatives tiennent dans la largeur d’une icôn
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="update-more"]')!.click()
     })
-    expect(
-      container.querySelector('[data-testid="update-choice-rebase"]')!.textContent
-    ).toContain('Rebaser sur origin/main')
+    expect(container.querySelector('[data-testid="update-choice-rebase"]')!.textContent).toContain(
+      'Rebaser sur origin/main'
+    )
   })
 })
 
@@ -883,14 +908,15 @@ describe('qui a poussé quoi — décider AVANT de fusionner', () => {
 
   it('l’œil est FERMÉ tant que la liste est repliée et s’OUVRE avec elle (A5, conv-182)', async () => {
     api({
-      checkUpdate: vi.fn().mockResolvedValue({ available: true, behind: 1, branch: 'main', incoming })
+      checkUpdate: vi
+        .fn()
+        .mockResolvedValue({ available: true, behind: 1, branch: 'main', incoming })
     })
     await render()
     const toggle = container.querySelector<HTMLButtonElement>(
       '[data-testid="update-incoming-toggle"]'
     )!
-    const oeil = (): string | null =>
-      toggle.querySelector('svg')?.getAttribute('data-oeil') ?? null
+    const oeil = (): string | null => toggle.querySelector('svg')?.getAttribute('data-oeil') ?? null
     expect(oeil()).toBe('ferme')
     await act(async () => toggle.click())
     expect(oeil()).toBe('ouvert')
@@ -909,7 +935,9 @@ describe('qui a poussé quoi — décider AVANT de fusionner', () => {
 
   it('rail replié → icône seule, la liste s’ouvre À CÔTÉ du rail', async () => {
     api({
-      checkUpdate: vi.fn().mockResolvedValue({ available: true, behind: 1, branch: 'main', incoming })
+      checkUpdate: vi
+        .fn()
+        .mockResolvedValue({ available: true, behind: 1, branch: 'main', incoming })
     })
     await render(true)
     const toggle = container.querySelector<HTMLButtonElement>(

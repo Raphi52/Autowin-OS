@@ -21,6 +21,8 @@ interface UpdateInfo {
   strategies?: UpdateStrategy[]
   /** Ce qui arrivera : auteur, date, sujet, fichiers. Absent si git n'a pas pu le lire. */
   incoming?: IncomingCommit[]
+  /** Fichiers sur lesquels l'intégration buterait contre les commits locaux : aucune voie ne passe. */
+  conflitsPrevus?: string[]
   error?: string
 }
 
@@ -307,7 +309,9 @@ export function UpdateBanner({
       const encorePossibles = fresh.strategies?.length
         ? fresh.strategies
         : (['fast-forward'] as UpdateStrategy[])
-      if (!fresh.available) {
+      // Plus rien à intégrer, ou un conflit apparu depuis l'affichage : aucune voie ne passerait,
+      // on montre l'état frais au lieu de lancer un essai voué à l'échec.
+      if (!fresh.available || fresh.conflitsPrevus?.length) {
         applyOwnsBanner.current = false
         setApplying(null)
         setInfo(fresh)
@@ -384,6 +388,17 @@ export function UpdateBanner({
     : applyError
       ? t('maj.echecReessayer', { erreur: applyError })
       : `${nomDuBouton} — ${detail}. ${aideDeVoie(primary)}`
+  // Conflit PRÉVU par la sonde : « Mettre à jour » ne pouvait qu'échouer, et un redémarrage effaçait
+  // l'erreur pour remettre ce même bouton (8 essais le 2026-11-12). Le blocage se dit avant le clic,
+  // et « Faire réparer » devient le geste proposé.
+  const conflitPrevu = info.conflitsPrevus?.length
+    ? t('maj.conflitPrevu', {
+        nombre: info.behind,
+        reference,
+        fichiers: info.conflitsPrevus.join(', ')
+      })
+    : undefined
+  const blocage = applyError ?? conflitPrevu
   return (
     <div className="rail-update" data-testid="update-banner">
       <div className="rail-update-row">
@@ -429,45 +444,47 @@ export function UpdateBanner({
             </svg>
           </button>
         )}
-        <button
-          type="button"
-          className={`rail-update-btn capsule-bouton${buttonState}`}
-          data-testid="update-apply"
-          disabled={applying !== null}
-          aria-label={actionLabel}
-          title={actionLabel}
-          onClick={() => void apply(primary)}
-        >
-          {/* MÊME GUEULE QUE DÉTAILS : le balisage de la capsule, dessiné par les règles
+        {!conflitPrevu && (
+          <button
+            type="button"
+            className={`rail-update-btn capsule-bouton${buttonState}`}
+            data-testid="update-apply"
+            disabled={applying !== null}
+            aria-label={actionLabel}
+            title={actionLabel}
+            onClick={() => void apply(primary)}
+          >
+            {/* MÊME GUEULE QUE DÉTAILS : le balisage de la capsule, dessiné par les règles
               `.capsule-bouton` de ChatView.css. Le nombre de commits va dans la pastille sombre. */}
-          <span className="thinking-capsule">
-            <span className="thinking-capsule-icone rail-update-icon" aria-hidden="true">
-              <svg
-                viewBox="0 0 24 24"
-                width="17"
-                height="17"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M4.5 9A8 8 0 0 1 18 5.5" />
-                <path d="M18 2.5v3h-3.5" />
-                <path d="M19.5 15A8 8 0 0 1 6 18.5" />
-                <path d="M6 21.5v-3h3.5" />
-              </svg>
+            <span className="thinking-capsule">
+              <span className="thinking-capsule-icone rail-update-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  width="17"
+                  height="17"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M4.5 9A8 8 0 0 1 18 5.5" />
+                  <path d="M18 2.5v3h-3.5" />
+                  <path d="M19.5 15A8 8 0 0 1 6 18.5" />
+                  <path d="M6 21.5v-3h3.5" />
+                </svg>
+              </span>
+              {!collapsed && (
+                <>
+                  <span className="thinking-label rail-update-label">
+                    {applying ? t('maj.miseAJour') : nomDuBouton}
+                  </span>
+                  <span className="thinking-duree rail-update-count">+{info.behind}</span>
+                </>
+              )}
             </span>
-            {!collapsed && (
-              <>
-                <span className="thinking-label rail-update-label">
-                  {applying ? t('maj.miseAJour') : nomDuBouton}
-                </span>
-                <span className="thinking-duree rail-update-count">+{info.behind}</span>
-              </>
-            )}
-          </span>
-        </button>
+          </button>
+        )}
       </div>
       {incomingOpen && incoming.length > 0 && (
         <ol
@@ -503,7 +520,7 @@ export function UpdateBanner({
           )}
         </ol>
       )}
-      {alternatives.length > 0 && (
+      {alternatives.length > 0 && !conflitPrevu && (
         <button
           type="button"
           className="rail-update-more"
@@ -517,7 +534,7 @@ export function UpdateBanner({
           ⋯
         </button>
       )}
-      {choicesOpen && (
+      {choicesOpen && !conflitPrevu && (
         <div className="rail-update-choices" data-testid="update-choices" role="group">
           {alternatives.map((strategy) => (
             <button
@@ -539,15 +556,15 @@ export function UpdateBanner({
           ))}
         </div>
       )}
-      {applyError && (
+      {blocage && (
         <>
           <span
             className={`rail-update-error${collapsed ? ' is-visually-hidden' : ''}`}
             data-testid="update-error"
             role="status"
-            title={applyError}
+            title={blocage}
           >
-            {applyError}
+            {blocage}
           </span>
           {/* Le geste que l'utilisateur refaisait à chaque blocage : on l'automatise (pré-rempli). */}
           <button
@@ -555,7 +572,7 @@ export function UpdateBanner({
             className={`rail-update-repair capsule-bouton${collapsed ? ' is-glyph' : ''}`}
             data-testid="update-repair"
             aria-label={t('maj.faireReparerAria')}
-            onClick={() => void reparerBlocageUpdate(applyError)}
+            onClick={() => void reparerBlocageUpdate(blocage)}
             title={t('maj.faireReparerAide')}
           >
             {/* Capsule comme Détails : la clé est DESSINÉE (trait blanc dans le rond

@@ -42,6 +42,12 @@ export interface UpdateStatus {
   conflictOperation?: 'merge' | 'unknown'
   /** Stratégies applicables ici, la première étant la recommandée. */
   strategies?: UpdateStrategy[]
+  /**
+   * Fichiers sur lesquels intégrer la référence entrerait en conflit avec les commits locaux,
+   * calculés sans toucher l'arbre. Présent = aucune voie automatique ne peut passer : l'interface
+   * propose la réparation au lieu d'un bouton qui échouerait à chaque clic.
+   */
+  conflitsPrevus?: string[]
   /** Branche SORTIE (≠ la référence comparée) — à afficher pour lever toute ambiguïté. */
   branch?: string
   /** Référence de comparaison réellement utilisée (`origin/main`, ou l'upstream en repli). */
@@ -121,23 +127,54 @@ async function readIncoming(
 }
 
 /**
- * Vrai si fusionner `reference` ne changerait AUCUN fichier : l'arbre fusionné est celui de HEAD.
- *
- * Cas réel (2026-11-05) : `main` comptait 3 commits « à récupérer » qui étaient notre
- * propre travail, publié par une copie isolée sous d'autres hashes. Le compte de commits disait
- * « +3 », le contenu disait « rien » — et le bouton restait affiché sur main. `merge-tree` calcule
- * la fusion en mémoire, sans toucher l'arbre de travail. Le moindre doute (conflit = code 1, git
- * trop ancien, sortie vide) rend `false` : on ne cache jamais une vraie mise à jour sur un doute.
+ * Chemins en conflit dans la sortie de `git merge-tree --write-tree` : après la ligne de l'arbre,
+ * une ligne `<mode> <objet> <étape>\t<chemin>` par version en conflit, jusqu'à la première ligne vide.
+ * Fonction PURE, pour être testée sans dépôt.
  */
-async function rienARecuperer(run: GitRunner, cwd: string, reference: string): Promise<boolean> {
+export function fichiersEnConflitDeMergeTree(sortie: string): string[] {
+  const chemins = new Set<string>()
+  for (const ligne of sortie.split(/\r?\n/).slice(1)) {
+    if (ligne.trim() === '') break
+    const entree = /^\d{6} [0-9a-f]{7,64} [1-3]\t(.+)$/.exec(ligne)
+    if (entree) chemins.add(entree[1].replace(/^"|"$/g, ''))
+  }
+  return [...chemins]
+}
+
+/**
+ * Fusion de `reference` dans HEAD calculée EN MÉMOIRE par `merge-tree`, sans toucher l'arbre.
+ *
+ * `identique` : la fusion ne changerait AUCUN fichier. Cas réel (2026-11-05) : `main` comptait
+ * 3 commits « à récupérer » qui étaient notre propre travail, publié par une copie isolée sous
+ * d'autres hashes. Le compte disait « +3 », le contenu disait « rien » — et le bouton restait affiché.
+ *
+ * `conflits` : la fusion buterait sur ces fichiers. Cas réel (2026-11-12) : un commit local modifiait
+ * un paragraphe réécrit en amont ; le bouton tentait un rebase voué à l'échec, à chaque clic. Git sort
+ * alors en code 1 mais écrit quand même l'arbre et la liste des conflits sur sa sortie standard.
+ *
+ * Le moindre doute (git trop ancien, sortie vide ou illisible) rend « pas identique, aucun conflit » :
+ * on ne cache jamais une vraie mise à jour, et on n'invente jamais un conflit.
+ */
+async function simulerFusion(
+  run: GitRunner,
+  cwd: string,
+  reference: string
+): Promise<{ identique: boolean; conflits: string[] }> {
+  let sortie: string
   try {
-    const fusion = (await run(['merge-tree', '--write-tree', 'HEAD', reference], cwd)).stdout
-      .split(/\r?\n/)[0]
-      .trim()
+    sortie = (await run(['merge-tree', '--write-tree', 'HEAD', reference], cwd)).stdout
+  } catch (erreur) {
+    const { code, stdout } = erreur as { code?: unknown; stdout?: unknown }
+    const conflits =
+      code === 1 && typeof stdout === 'string' ? fichiersEnConflitDeMergeTree(stdout) : []
+    return { identique: false, conflits }
+  }
+  try {
+    const fusion = sortie.split(/\r?\n/)[0].trim()
     const actuel = (await run(['rev-parse', 'HEAD^{tree}'], cwd)).stdout.trim()
-    return fusion.length > 0 && fusion === actuel
+    return { identique: fusion.length > 0 && fusion === actuel, conflits: [] }
   } catch {
-    return false
+    return { identique: false, conflits: [] }
   }
 }
 
@@ -189,8 +226,12 @@ export async function checkForUpdate(
     const behind = Number.parseInt(raw, 10)
     if (!Number.isFinite(behind)) return { available: false, behind: 0 }
     // Des commits en retard qui n'apportent aucun fichier : rien à récupérer, donc pas de bouton.
-    if (behind > 0 && (await rienARecuperer(run, cwd, reference))) {
-      return { available: false, behind, branch, reference }
+    // Des commits qui butent sur les nôtres : on le sait AVANT le clic, l'interface le dit.
+    let conflitsPrevus: string[] = []
+    if (behind > 0) {
+      const simulation = await simulerFusion(run, cwd, reference)
+      if (simulation.identique) return { available: false, behind, branch, reference }
+      conflitsPrevus = simulation.conflits
     }
     // L'état de l'arbre est REMONTÉ, plus utilisé pour interdire : l'interface peut annoncer « ton
     // travail en cours sera mis de côté puis remis » au lieu de refuser après le clic.
@@ -204,9 +245,7 @@ export async function checkForUpdate(
     // non poussés ne recevait que `fast-forward` — donc un bouton qui ne pouvait QUE échouer.
     let ahead = 0
     try {
-      const rawAhead = (
-        await run(['rev-list', '--count', `${reference}..HEAD`], cwd)
-      ).stdout.trim()
+      const rawAhead = (await run(['rev-list', '--count', `${reference}..HEAD`], cwd)).stdout.trim()
       const parsed = Number.parseInt(rawAhead, 10)
       if (Number.isFinite(parsed)) ahead = parsed
     } catch {
@@ -221,6 +260,7 @@ export async function checkForUpdate(
       dirty,
       conflicted: false,
       strategies: strategiesFor(branch, ahead > 0, dirty),
+      ...(conflitsPrevus.length > 0 ? { conflitsPrevus } : {}),
       ...(incoming ? { incoming } : {})
     }
   } catch (error) {
@@ -364,6 +404,29 @@ async function fichiersLocauxTouchesParLaMaj(run: GitRunner, cwd: string): Promi
   }
 }
 
+/**
+ * Ce qui reste d'une fusion ou d'un rebase après sa tentative d'annulation : des fichiers encore en
+ * conflit, ou un HEAD qui n'est pas revenu sur son commit de départ. `undefined` = rien d'ouvert.
+ * Sonde illisible → `undefined` : on ne fabrique pas une alarme sur un doute.
+ */
+async function operationEncoreOuverte(
+  run: GitRunner,
+  cwd: string,
+  headAvant: string
+): Promise<string | undefined> {
+  try {
+    const restants = (await run(['diff', '--name-only', '--diff-filter=U'], cwd)).stdout.trim()
+    if (restants) return `${restants.split(/\r?\n/).length} fichier(s) encore en conflit`
+    const head = (await run(['rev-parse', 'HEAD'], cwd)).stdout.trim()
+    if (headAvant && head && head !== headAvant) {
+      return `HEAD sur ${head.slice(0, 8)} au lieu de ${headAvant.slice(0, 8)}`
+    }
+    return undefined
+  } catch {
+    return undefined
+  }
+}
+
 export async function applyUpdate(
   cwd: string,
   options: ApplyOptions = {},
@@ -470,19 +533,41 @@ export async function applyUpdate(
         switchedToMain = false
       }
     } catch (updateError) {
+      // Les fichiers en conflit se lisent AVANT l'annulation, qui les efface : c'est la seule
+      // information qui dise à l'utilisateur pourquoi recliquer ne servirait à rien.
+      let conflits: string[] = []
+      if (strategy === 'merge' || strategy === 'rebase') {
+        try {
+          conflits = (await run(['diff', '--name-only', '--diff-filter=U'], cwd)).stdout
+            .split(/\r?\n/)
+            .map((chemin) => chemin.trim())
+            .filter(Boolean)
+        } catch {
+          /* liste illisible : le diagnostic retombe sur la raison brute de git */
+        }
+      }
       // Une fusion/rebase en conflit doit être ANNULÉE : sans stash à remettre, il s'agit seulement de
       // rendre l'arbre propre. Le travail local n'a jamais bougé.
-      if (strategy === 'merge') {
+      if (strategy === 'merge' || strategy === 'rebase') {
+        let echecAnnulation: unknown
         try {
-          await run(['merge', '--abort'], cwd)
-        } catch {
-          /* le merge a pu échouer avant de commencer */
+          await run([strategy, '--abort'], cwd)
+        } catch (erreurAnnulation) {
+          // Normal si l'opération a échoué avant de commencer : seul l'état vérifié ci-dessous tranche.
+          echecAnnulation = erreurAnnulation
         }
-      } else if (strategy === 'rebase') {
-        try {
-          await run(['rebase', '--abort'], cwd)
-        } catch {
-          /* le rebase a pu échouer avant de commencer */
+        // « Annulée » et « INTACT » sont des garanties AFFICHÉES : on les vérifie au lieu de les
+        // supposer. Constaté le 2026-11-12 sur une copie : Windows a refusé d'effacer des fichiers au
+        // départ du rebase, l'annulation a refusé de les écraser, et le dépôt est resté au milieu du
+        // rebase sous un message qui le disait annulé.
+        const resteOuverte = await operationEncoreOuverte(run, cwd, headBefore)
+        if (resteOuverte) {
+          const raison = echecAnnulation ?? updateError
+          return {
+            ok: false,
+            strategy,
+            error: `La mise à jour a échoué, et son annulation aussi : le dépôt est resté au milieu ${strategy === 'rebase' ? 'du rebase' : 'de la fusion'} (${resteOuverte}). Rien n'est perdu, tes commits restent dans l'historique git, mais ne relance pas la mise à jour : « Faire réparer » termine l'annulation. Raison rapportée par git : ${raison instanceof Error ? raison.message : String(raison)}`
+          }
         }
       }
 
@@ -503,7 +588,7 @@ export async function applyUpdate(
       return {
         ok: false,
         strategy,
-        error: diagnostiquerEchecMaj(updateError, dirty, currentBranch)
+        error: diagnostiquerEchecMaj(updateError, dirty, currentBranch, conflits)
       }
     }
     const npmInstalled = packageSignature(cwd) !== before
@@ -577,9 +662,19 @@ const defaultNpmInstall = (cwd: string): Promise<void> =>
 export function diagnostiquerEchecMaj(
   erreur: unknown,
   arbreSale: boolean,
-  brancheCourante: string
+  brancheCourante: string,
+  conflits: readonly string[] = []
 ): string {
   const brut = erreur instanceof Error ? erreur.message : String(erreur)
+  // Un CONFLIT de contenu : git le prouve par ses fichiers non fusionnés. Ses conseils (« git rebase
+  // --continue ») ne sont PAS recopiés : la tentative est déjà annulée quand l'utilisateur les lit.
+  if (conflits.length > 0) {
+    const commit = /could not apply ([0-9a-f]{7,64})\.\.\.\s*([^\n]*)/i.exec(brut)
+    const auteurLocal = commit
+      ? `ton commit local « ${commit[2].trim()} » (${commit[1]})`
+      : 'tes commits locaux'
+    return `Conflit : origin/main et ${auteurLocal} modifient tous les deux ${conflits.join(', ')}. La tentative a été annulée et ton travail local est INTACT (aucun stash). Recliquer ne changera rien : « Faire réparer » confie ce conflit à un agent, qui le tranche en lisant les deux versions.`
+  }
   const texte = brut.toLowerCase()
   const divergence =
     texte.includes('diverging branches') ||
