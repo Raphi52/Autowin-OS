@@ -242,11 +242,17 @@ function expiresLabel(iso: string | undefined): string {
 
 export function ModelQuotaIndicator({
   provider,
-  comptes
+  comptes,
+  lireLeCompteChoisi = true
 }: {
   provider?: string
   /** Choix du compte Claude (même chemin que la pop-up de modèle). Absent = bloc masqué. */
   comptes?: OrchestratorAccounts
+  /**
+   * Faux : les puces sont les comptes d'un AUTRE poste (le fil d'un collègue). La barre lit alors
+   * mes quotas, jamais ceux d'un compte de ce poste qui porterait le même identifiant.
+   */
+  lireLeCompteChoisi?: boolean
 }): React.JSX.Element {
   const { t } = useTextesChatPanneaux()
   const [resets, setResets] = useState<ClaudeResetsStatus>()
@@ -266,7 +272,7 @@ export function ModelQuotaIndicator({
    * LA BARRE PARLE DU MÊME COMPTE QUE LA PUCE : celui choisi pour le fil ouvert, sinon
    * le compte de l'application. Changer de fil ou de compte recrée cette lecture, donc relit aussitôt.
    */
-  const compteDuFil = comptes?.selectedId
+  const compteDuFil = lireLeCompteChoisi ? comptes?.selectedId : undefined
   const lireQuotas = useCallback(
     (force: boolean): Promise<ModelQuotaSnapshot> => {
       if (compteDuFil) return window.api.modelQuotas(force, compteDuFil)

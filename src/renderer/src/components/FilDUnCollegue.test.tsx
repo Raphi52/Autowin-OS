@@ -685,3 +685,125 @@ describe('écrire chez un collègue', () => {
     expect(onVoirFil).toHaveBeenCalledWith('conv-77')
   })
 })
+
+/*
+ * 2026-12-11 : « il manque la barre du haut de la conv dans laquelle je peux choisir le modèle et
+ * j'aimerais aussi pouvoir switcher de compte chez lui », puis « ils règlent SON fil, chez lui, sans
+ * lui demander ». L'en-tête de son fil prend MON sélecteur de modèle, la fenêtre de ma barre de quota
+ * MES puces de compte, nourris par son partage ; chaque choix part vers SON fil.
+ *
+ * ENTRÉES QUI DOIVENT FAIRE ÉCHOUER CE BLOC : un sélecteur refait à côté du mien ; un choix parti vers
+ * un autre compte ou un autre fil ; ses comptes absents de la fenêtre de quota ; ma barre qui lit mes
+ * quotas avec l'identifiant de SON compte ; un Autowin pas à jour rendu comme un sélecteur vide.
+ */
+describe('le fil d’un collègue : son modèle et son compte, réglés depuis mon en-tête', () => {
+  const OPUS = { provider: 'claude', model: 'claude-opus-5-5', reasoningEffort: 'xhigh' }
+  const CATALOGUE = [
+    {
+      id: 'claude/opus',
+      provider: 'claude',
+      model: 'claude-opus-5-5',
+      label: 'Claude Opus 5.5',
+      reasoningEfforts: ['high', 'xhigh']
+    },
+    { id: 'claude/sonnet', provider: 'claude', model: 'claude-sonnet-5', label: 'Claude Sonnet 5' },
+    { id: 'codex/gpt', provider: 'codex', model: 'gpt-5.6', label: 'GPT 5.6' }
+  ]
+  const REGLAGES = {
+    modeleParDefaut: { provider: 'claude', model: 'claude-sonnet-5' },
+    comptes: {
+      comptes: [
+        { id: 'default', nom: 'Compte 1', offre: 'max' },
+        { id: 'compte-2', nom: 'Compte 2', offre: 'pro' }
+      ],
+      actif: 'default'
+    },
+    fournisseurs: ['claude']
+  }
+  const filsAvecModele = [{ ...INDEX.collegues[0].fils[0], modele: OPUS, compte: 'compte-2' }]
+
+  function api(surplus: Record<string, unknown> = {}): Record<string, ReturnType<typeof vi.fn>> {
+    const a = {
+      filDUnCollegue: vi.fn(async () => FIL),
+      models: vi.fn(async () => CATALOGUE),
+      filDUnCollegueRegler: vi.fn(async () => ({ ok: true })),
+      envoyerDemandeAUnPoste: vi.fn(),
+      modelQuotas: vi.fn(async () => ({ fetchedAt: '2026-12-11T09:00:00.000Z', providers: [] })),
+      ...surplus
+    }
+    poserApi(a)
+    return a as Record<string, ReturnType<typeof vi.fn>>
+  }
+
+  async function ouvrirLeSelecteur(vue: HTMLElement): Promise<HTMLDetailsElement> {
+    const selecteur = vue.querySelector<HTMLDetailsElement>('[data-testid="fil-collegue-modele"]')
+    expect(selecteur).not.toBeNull()
+    await act(async () => {
+      selecteur!.open = true
+      selecteur!.dispatchEvent(new Event('toggle'))
+    })
+    await attendre()
+    return selecteur!
+  }
+
+  it('l’en-tête montre son fournisseur et le modèle de SON fil, dans mon sélecteur', async () => {
+    api()
+    const vue = await monter(filDAlice({ fils: filsAvecModele, reglages: REGLAGES }))
+    const origine = parId(vue, 'fil-collegue-origine')
+    expect(origine?.textContent).toContain('Alice Martin')
+    expect(origine?.querySelector('.chat-runtime-provider.is-claude')?.textContent).toBe('Claude')
+    const selecteur = vue.querySelector('[data-testid="fil-collegue-modele"] summary')
+    expect(selecteur?.textContent).toContain('Opus 5.5')
+    expect(parId(vue, 'fil-collegue-modele-absent')).toBeNull()
+  })
+
+  it('choisir le modèle par défaut ou un compte dans mon menu part vers SON fil', async () => {
+    const a = api()
+    const vue = await monter(filDAlice({ fils: filsAvecModele, reglages: REGLAGES }))
+    await ouvrirLeSelecteur(vue)
+    // Ses fournisseurs filtrent mon catalogue : un modèle codex serait refusé chez lui.
+    expect(document.body.textContent).not.toContain('GPT 5.6')
+    const defaut = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="conv-model-defaut"] button'
+    )
+    expect(defaut?.textContent).toContain('Sonnet 5')
+    // Chez lui, seul SON fil change : rien ne dit qu'Agents Studio suit, comme dans mon fil.
+    const aide = document.body.querySelector('[data-testid="conv-model-defaut"] .router-hint')
+    expect(aide?.textContent).toBe(t('reglage.defautAide', { nom: 'Alice Martin' }))
+    await cliquer(defaut)
+    expect(a.filDUnCollegueRegler).toHaveBeenCalledWith('alice', 'conv-10', { modele: null })
+
+    await ouvrirLeSelecteur(vue)
+    const puce = document.body.querySelector('[data-testid="conv-claude-account-default"]')
+    expect(puce?.textContent).toContain('Compte 1')
+    await cliquer(puce)
+    expect(a.filDUnCollegueRegler).toHaveBeenLastCalledWith('alice', 'conv-10', {
+      compte: 'default'
+    })
+  })
+
+  it('la fenêtre de ma barre de quota porte SES comptes, sans lire mes quotas avec son compte', async () => {
+    const a = api()
+    const vue = await monter(filDAlice({ fils: filsAvecModele, reglages: REGLAGES }))
+    await cliquer(parId(vue, 'model-quota-trigger'))
+    const puces = parId(document.body, 'model-quota-accounts')
+    expect(puces?.textContent).toContain('Compte 1')
+    expect(puces?.textContent).toContain('Compte 2')
+    // La puce choisie est celle de SON fil.
+    expect(parId(document.body, 'model-quota-account-compte-2')?.getAttribute('aria-pressed')).toBe(
+      'true'
+    )
+    for (const appel of a.modelQuotas.mock.calls) expect(appel[1]).toBeUndefined()
+    await cliquer(parId(document.body, 'model-quota-account-default'))
+    expect(a.filDUnCollegueRegler).toHaveBeenCalledWith('alice', 'conv-10', {
+      compte: 'default'
+    })
+  })
+
+  it('un Autowin pas à jour ne partage pas son modèle : la place le dit, sans sélecteur', async () => {
+    api()
+    const vue = await monter(filDAlice())
+    expect(vue.querySelector('[data-testid="fil-collegue-modele"]')).toBeNull()
+    expect(parId(vue, 'fil-collegue-modele-absent')?.textContent).toBe(t('reglage.nonPartage'))
+  })
+})

@@ -59,6 +59,11 @@ export interface OrchestratorModelDefaut {
   /** Vrai quand la conversation suit déjà le défaut (aucun choix propre). */
   actif: boolean
   onChoisir: () => void
+  /**
+   * L'aide sous ce choix. Absente = celle de mon fil, où le choix devient aussi l'orchestrateur
+   * d'Agents Studio ; le fil d'un collègue dit que seul SON fil change.
+   */
+  aide?: string
 }
 
 /**
@@ -335,7 +340,7 @@ export function OrchestratorModelSelector({
                     modele: defaut.label
                   })}
                 </button>
-                <p className="router-hint">{t('selecteur.defaut.aide')}</p>
+                <p className="router-hint">{defaut.aide ?? t('selecteur.defaut.aide')}</p>
               </div>
             )}
             {matrixRows.length > 0 && (

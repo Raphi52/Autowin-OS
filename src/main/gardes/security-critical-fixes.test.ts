@@ -935,7 +935,15 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //     `os:fil-collegue` (memes controles, son propre poste refuse) ; la vue ne fournit ni texte
     //     ni dossier ni modele IA ; cree UN fil dans MA liste (`importerTranscript`), rien d'autre.
     //   `unguarded` reste VIDE.
-    expect(handlers).toHaveLength(320)
+    // MISE A JOUR 2026-12-11 — 320 -> 321, MESURE par ce test (rouge a 321 avec 320 attendus) :
+    //   `os:fil-collegue:regler` (`ipc/fils-partages.ts`) — le modele ou le compte que je choisis
+    //     pour le fil d'un collegue ; garde 'Fils des collègues' des sa PREMIERE ligne. Compte,
+    //     id et changement revalides (`compteLisible`, `identifiantLisible`, `changementLisible` :
+    //     un seul champ, modele relu par `modeleLisible`) ; le sien refuse ; n'ecrit QUE
+    //     `<dossier du Board>\<mon compte>\reglages\<compte>\<id>.json`. Le poste qui le relit
+    //     n'applique qu'a un fil qu'il partage, un modele de SON catalogue, un compte a LUI.
+    //   `unguarded` reste VIDE.
+    expect(handlers).toHaveLength(321)
     expect(unguarded).toEqual([])
   })
 

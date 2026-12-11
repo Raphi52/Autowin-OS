@@ -18,8 +18,10 @@ import {
   filLisible,
   indexLisible,
   type LotDuFilPartage,
+  type ModeleDuFilPartage,
   type ProjetDuFilPartage,
-  type QuotaDuPoste
+  type QuotaDuPoste,
+  type ReglagesDuPoste
 } from '../../shared/fils-partages'
 import type { ModelQuotaSnapshot } from '../../shared/model-quotas'
 import { creerDossierDuBoard, FICHIER_DU_REGLAGE } from './board-dossier'
@@ -31,6 +33,7 @@ import {
   filAPartager,
   messagesPartages,
   quotaDuReleve,
+  reglagesDuPostePartages,
   type MessageDuMagasin,
   type ReglageDesFils,
   type ResumeDUnFilAPartager
@@ -182,6 +185,8 @@ function partageDe(
     ecrire?: (f: string, c: string) => Promise<void>
     quota?: () => QuotaDuPoste | undefined
     lotDuFil?: (id: string) => LotDuFilPartage | undefined
+    reglageDuFil?: (fil: FauxFil) => { modele?: ModeleDuFilPartage; compte?: string } | undefined
+    reglagesDuPoste?: () => ReglagesDuPoste
   } = {}
 ): { partage: ReturnType<typeof creerPartageDesFils<FauxFil>>; lus: string[]; r: ReglageDesFils } {
   const { source, lus } = magasin(fils)
@@ -201,6 +206,8 @@ function partageDe(
     planifier: () => ({ annuler: () => undefined }),
     ...(options.quota ? { quota: options.quota } : {}),
     ...(options.lotDuFil ? { lotDuFil: options.lotDuFil } : {}),
+    ...(options.reglageDuFil ? { reglageDuFil: options.reglageDuFil } : {}),
+    ...(options.reglagesDuPoste ? { reglagesDuPoste: options.reglagesDuPoste } : {}),
     ...(options.ecrire || options.ecrits
       ? {
           ecrire: async (fichier: string, contenu: string) => {
@@ -587,6 +594,57 @@ describe('creerPartageDesFils — mes fils sur le partage', () => {
     expect(index()).toBe(3)
   })
 
+  it('le modèle et le compte de chaque fil, mes comptes et mon modèle par défaut partent ; coupé, rien', async () => {
+    const { partage } = deuxPostes()
+    const OPUS = { provider: 'claude', model: 'claude-opus-5-5', reasoningEffort: 'xhigh' }
+    let reglages: Record<string, { modele?: typeof OPUS; compte?: string }> = {
+      'conv-2': { modele: OPUS, compte: 'compte-2' }
+    }
+    const { partage: p, r } = partageDe(
+      [fauxFil('conv-1', 'P1'), fauxFil('conv-2', 'P1')],
+      { dossier: partage },
+      {
+        reglageDuFil: (fil) => reglages[fil.id],
+        reglagesDuPoste: () => ({
+          modeleParDefaut: { provider: 'claude', model: 'claude-sonnet-5' },
+          comptes: { comptes: [{ id: 'compte-2', nom: 'Compte 2', offre: 'max' }] },
+          fournisseurs: ['claude', 'codex']
+        })
+      }
+    )
+    p.demarrer()
+    await p.attendre()
+    const index = (): ReturnType<typeof indexLisible> =>
+      indexLisible(readFileSync(join(partage, 'moi', 'fils', 'index.json'), 'utf8'))
+    expect(index()?.fils.map((f) => [f.conversationId, f.modele, f.compte])).toEqual([
+      ['conv-1', undefined, undefined],
+      ['conv-2', OPUS, 'compte-2']
+    ])
+    expect(index()).toMatchObject({
+      modeleParDefaut: { provider: 'claude', model: 'claude-sonnet-5' },
+      comptes: { comptes: [{ id: 'compte-2', nom: 'Compte 2', offre: 'max' }] },
+      fournisseurs: ['claude', 'codex']
+    })
+    expect(p.partageLeFil('conv-2')).toBe(true)
+    expect(p.partageLeFil('conv-9')).toBe(false)
+
+    // Un modèle changé sans qu'aucun message bouge : la ligne gardée prend quand même le nouveau.
+    reglages = { 'conv-1': { compte: 'compte-2' } }
+    p.reglageChange()
+    await p.attendre()
+    expect(index()?.fils.map((f) => [f.conversationId, f.modele, f.compte])).toEqual([
+      ['conv-1', undefined, 'compte-2'],
+      ['conv-2', undefined, undefined]
+    ])
+
+    r.partager = false
+    p.reglageChange()
+    await p.attendre()
+    expect(index()).toMatchObject({ coupe: true, fils: [] })
+    expect(index()?.comptes).toBeUndefined()
+    expect(p.partageLeFil('conv-1')).toBe(false)
+  })
+
   it('sans dossier du Board, rien n’est écrit et aucune erreur', async () => {
     const { partage: p } = partageDe([fauxFil('conv-1', 'P1')], { dossier: null })
     p.demarrer()
@@ -673,6 +731,22 @@ describe('creerLecteurDesFilsCollegues — les fils des AUTRES postes', () => {
       JSON.stringify({ ...index, quota, coupe: true, enregistreA: '2026-12-10T11:30:00.000Z' })
     )
     expect((await lecteur.lireIndex()).collegues[0]?.quota).toBeUndefined()
+  })
+
+  it('rend le modèle par défaut, les comptes et les fournisseurs d’un collègue', async () => {
+    const { partage, bob } = deuxPostes()
+    const index = JSON.parse(readFileSync(join(bob, 'fils', 'index.json'), 'utf8'))
+    const reglages = {
+      modeleParDefaut: { provider: 'claude', model: 'claude-opus-5-5' },
+      comptes: { comptes: [{ id: 'default', nom: 'Compte 1' }], actif: 'default' },
+      fournisseurs: ['claude']
+    }
+    writeFileSync(join(bob, 'fils', 'index.json'), JSON.stringify({ ...index, ...reglages }))
+    const lecteur = creerLecteurDesFilsCollegues({
+      ou: () => ({ dossier: partage, poste: 'moi' }),
+      delaiMs: 0
+    })
+    expect((await lecteur.lireIndex()).collegues[0]).toMatchObject(reglages)
   })
 
   it('un index sans rangement des lots : chef, rang et total relus une fois dans la demande de chaque lot', async () => {
@@ -1017,6 +1091,45 @@ describe('« Partager mes fils » dans le réglage du Board', () => {
     expect(
       JSON.parse(readFileSync(join(racine, FICHIER_DU_REGLAGE), 'utf8')).partagerFils
     ).toBeUndefined()
+  })
+})
+
+describe('reglagesDuPostePartages — mon modèle par défaut, mes comptes et mes fournisseurs', () => {
+  it('chaque compte sous son étiquette, sinon « Compte N », avec son offre, jamais son adresse', () => {
+    const r = reglagesDuPostePartages({
+      orchestrateur: { provider: 'claude', model: 'claude-opus-5-5', reasoningEffort: 'xhigh' },
+      comptes: [
+        { id: 'default', email: 'quelqu.un@exemple.fr', subscriptionType: 'max' },
+        { id: 'compte-2', label: 'Équipe', email: 'autre@exemple.fr', subscriptionType: 'team' },
+        { id: 'compte-3' }
+      ],
+      compteActif: 'compte-2',
+      fournisseurs: ['claude', 'codex', 'claude']
+    })
+    expect(r).toEqual({
+      modeleParDefaut: { provider: 'claude', model: 'claude-opus-5-5', reasoningEffort: 'xhigh' },
+      comptes: {
+        comptes: [
+          { id: 'default', nom: 'Compte 1', offre: 'max' },
+          { id: 'compte-2', nom: 'Équipe', offre: 'team' },
+          { id: 'compte-3', nom: 'Compte 3' }
+        ],
+        actif: 'compte-2'
+      },
+      fournisseurs: ['claude', 'codex']
+    })
+    expect(JSON.stringify(r)).not.toContain('@')
+  })
+
+  it('sans compte ni fournisseur, rien ne part pour eux', () => {
+    expect(
+      reglagesDuPostePartages({
+        orchestrateur: { provider: 'codex' },
+        comptes: [],
+        compteActif: 'default',
+        fournisseurs: []
+      })
+    ).toEqual({ modeleParDefaut: { provider: 'codex' } })
   })
 })
 

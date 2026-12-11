@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   FORMAT_DES_DEMANDES,
   FORMAT_DES_FILS,
+  FORMAT_DES_REGLAGES,
   FORMAT_DES_REPONSES,
   MESSAGES_PAR_FIL_MAX,
   TEXTE_DE_DEMANDE_MAX,
@@ -12,6 +13,7 @@ import {
   identifiantLisible,
   indexLisible,
   quotaEncoreValable,
+  reglageLisible,
   reponseLisible,
   type QuotaDuPoste
 } from './fils-partages'
@@ -310,6 +312,122 @@ describe('demandeLisible', () => {
     const t = 'x'.repeat(TEXTE_DE_DEMANDE_MAX)
     expect(demandeLisible(demande({ texte: t }))?.texte).toBe(t)
     expect(demandeLisible(demande({ texte: 'a\u0000b\u202ec' }))?.texte).toBe('abc')
+  })
+})
+
+describe('le modèle et les comptes partagés', () => {
+  const index = (
+    extra: Record<string, unknown>,
+    fils: unknown[] = []
+  ): Record<string, unknown> => ({
+    format: FORMAT_DES_FILS,
+    poste: { compte: 'alice', nom: 'Alice' },
+    enregistreA: DATE,
+    fils,
+    ...extra
+  })
+  const ligne = (conversationId: string, extra: Record<string, unknown> = {}) => ({
+    conversationId,
+    titre: 'Un fil',
+    projet: { cle: 'D:\\Projet', libelle: 'Projet' },
+    derniereActivite: DATE,
+    nbMessages: 3,
+    ...extra
+  })
+  const OPUS = { provider: 'claude', model: 'claude-opus-5-5', reasoningEffort: 'xhigh' }
+
+  it('garde le modèle et le compte propres d’un fil, écarte seul ce qui est illisible', () => {
+    const lu = indexLisible(
+      index({}, [
+        ligne('conv-1', { modele: OPUS, compte: 'compte-2' }),
+        ligne('conv-2', { modele: { provider: '../claude' }, compte: 'a\\b' }),
+        ligne('conv-3', { modele: { provider: 'codex', reasoningEffort: 'très haut !' } })
+      ])
+    )
+    expect(lu?.fils.map((f) => [f.conversationId, f.modele, f.compte])).toEqual([
+      ['conv-1', OPUS, 'compte-2'],
+      ['conv-2', undefined, undefined],
+      ['conv-3', undefined, undefined]
+    ])
+  })
+
+  it('garde le modèle par défaut, les comptes sans adresse et les fournisseurs du poste', () => {
+    const lu = indexLisible(
+      index({
+        modeleParDefaut: OPUS,
+        comptes: {
+          comptes: [
+            { id: 'default', nom: 'Compte 1', offre: 'max' },
+            { id: '../x', nom: 'Piégé' },
+            { id: 'compte-2', nom: 'Compte 2', email: 'quelqu.un@exemple.fr' }
+          ],
+          actif: 'compte-2'
+        },
+        fournisseurs: ['claude', 'codex', '../evil', 'claude']
+      })
+    )
+    expect(lu?.modeleParDefaut).toEqual(OPUS)
+    expect(lu?.comptes).toEqual({
+      comptes: [
+        { id: 'default', nom: 'Compte 1', offre: 'max' },
+        { id: 'compte-2', nom: 'Compte 2' }
+      ],
+      actif: 'compte-2'
+    })
+    expect(lu?.fournisseurs).toEqual(['claude', 'codex'])
+  })
+
+  it('un compte actif hors de la liste est oublié ; une liste vide ne part pas', () => {
+    const lu = indexLisible(
+      index({ comptes: { comptes: [{ id: 'default', nom: 'Compte 1' }], actif: 'autre' } })
+    )
+    expect(lu?.comptes).toEqual({ comptes: [{ id: 'default', nom: 'Compte 1' }] })
+    expect(indexLisible(index({ comptes: { comptes: [] } }))?.comptes).toBeUndefined()
+  })
+
+  it('un index coupé ne dit ni modèle, ni comptes, ni fournisseurs', () => {
+    const lu = indexLisible(
+      index({
+        coupe: true,
+        modeleParDefaut: OPUS,
+        comptes: { comptes: [{ id: 'default', nom: 'Compte 1' }] },
+        fournisseurs: ['claude']
+      })
+    )
+    expect(lu).toMatchObject({ coupe: true, fils: [] })
+    expect(lu?.modeleParDefaut).toBeUndefined()
+    expect(lu?.comptes).toBeUndefined()
+    expect(lu?.fournisseurs).toBeUndefined()
+  })
+})
+
+describe('reglageLisible', () => {
+  const reglage = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    format: FORMAT_DES_REGLAGES,
+    de: { compte: 'bob', nom: 'Bob' },
+    a: 'alice',
+    conversationId: 'conv-12',
+    modele: { valeur: { provider: 'claude', model: 'claude-opus-5-5' }, a: DATE },
+    compte: { valeur: 'compte-2', a: DATE },
+    ...extra
+  })
+
+  it('relit un choix de modèle et de compte, ou leur retour au défaut', () => {
+    expect(reglageLisible(JSON.stringify(reglage()))).toEqual(reglage())
+    const defaut = reglage({ modele: { valeur: null, a: DATE }, compte: { valeur: null, a: DATE } })
+    expect(reglageLisible(defaut)).toEqual(defaut)
+    const seul = reglage({ compte: undefined })
+    expect(reglageLisible(seul)).toEqual({ ...seul, compte: undefined })
+  })
+
+  it('tout ou rien : fil piégé, destinataire piégé, champ illisible, rien à régler', () => {
+    expect(reglageLisible(reglage({ conversationId: '../conv-1' }))).toBeNull()
+    expect(reglageLisible(reglage({ a: '..\\alice' }))).toBeNull()
+    expect(reglageLisible(reglage({ modele: { valeur: { provider: '' }, a: DATE } }))).toBeNull()
+    expect(reglageLisible(reglage({ compte: { valeur: 'a/b', a: DATE } }))).toBeNull()
+    expect(reglageLisible(reglage({ compte: { valeur: 'compte-2', a: 'hier' } }))).toBeNull()
+    expect(reglageLisible(reglage({ modele: undefined, compte: undefined }))).toBeNull()
+    expect(reglageLisible(reglage({ format: FORMAT_DES_DEMANDES }))).toBeNull()
   })
 })
 

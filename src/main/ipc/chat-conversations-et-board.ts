@@ -8,7 +8,8 @@ import { ANIMAL_PAR_DEFAUT } from '../../shared/quartier-presence'
 import { registerQuartierPresenceIpc } from './quartier-presence'
 import { registerFilsPartagesIpc } from './fils-partages'
 import { dossierIciSansDemander } from './export-de-fil'
-import { quotaDuReleve } from '../board/fils-partages'
+import { quotaDuReleve, reglagesDuPostePartages } from '../board/fils-partages'
+import { validerModeleDeConversation } from '../chat/modele-de-conversation'
 import { etatPartageDuLot } from '../../shared/fils-partages'
 import { dernierReleveAffiche } from '../modeles/model-quotas'
 import { registerDemandesEntrePostesIpc } from './demandes-entre-postes'
@@ -65,10 +66,12 @@ export function registerConversationsEtBoardIpc(
 ): ConversationsEtBoard {
   const {
     activeChatTurns,
+    agentModelsReady,
     appDataRoot,
     broadcast,
     bus,
     causalTrace,
+    claudeAccounts,
     dossierDuTour,
     fichesDeDemande,
     isolatedTestInstance,
@@ -209,6 +212,39 @@ export function registerConversationsEtBoardIpc(
       const fil = os.conversations.importerTranscript(copie)
       broadcast({ type: 'refresh', scope: 'conversations' })
       return fil
+    },
+    // Le modèle et le compte que le fil s'est choisis : l'en-tête de mon fil chez un collègue.
+    reglageDuFil: (fil) => ({
+      ...(fil.modeleChoisi ? { modele: fil.modeleChoisi } : {}),
+      ...(fil.claudeAccountId ? { compte: fil.claudeAccountId } : {})
+    }),
+    reglagesDuPoste: () => {
+      const etat = claudeAccounts.current()
+      return reglagesDuPostePartages({
+        orchestrateur: os.roles.all().orchestrator,
+        comptes: etat.accounts,
+        compteActif: etat.activeId,
+        // `ctx.agentModels` relu à chaque passage : le catalogue se rafraîchit en route.
+        fournisseurs: ctx.agentModels.map((m) => m.provider)
+      })
+    },
+    donnees: ensureAutowinAppData(appDataRoot),
+    // Le choix d'un collègue pour un de MES fils, par le même chemin que mon en-tête
+    // (`os:conversations:setModel`) : validé contre mon catalogue, rien d'autre ne change.
+    appliquerModele: async (id, modele) => {
+      let binding: ReturnType<typeof validerModeleDeConversation> | null = null
+      if (modele) {
+        await agentModelsReady
+        binding = validerModeleDeConversation(modele, ctx.agentModels)
+      }
+      if (!os.conversations.choisirModele(id, binding)) throw new Error(`fil inconnu : ${id}`)
+      broadcast({ type: 'refresh', scope: 'conversations' })
+    },
+    appliquerCompte: (id, compte) => {
+      if (compte !== null && !claudeAccounts.find(compte))
+        throw new Error(`compte inconnu sur ce poste : ${compte}`)
+      if (!os.conversations.choisirCompteClaude(id, compte)) throw new Error(`fil inconnu : ${id}`)
+      broadcast({ type: 'refresh', scope: 'conversations' })
     }
   })
   // Les demandes entre postes : écrire dans l'Autowin d'un collègue, répondre aux siennes. Ici aussi,

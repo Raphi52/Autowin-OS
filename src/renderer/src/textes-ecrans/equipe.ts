@@ -26,6 +26,17 @@ export const TEXTES_FR = {
   'ecrire.indisponible': 'Redémarrez Autowin pour écrire chez vos collègues.',
   'ecrire.echec': 'Demande non envoyée : {erreur}',
   'ecrire.horsCollegue': '{outil} : pas possible dans le fil d’un collègue',
+  'reglage.aide':
+    'Ce choix règle le fil de {nom}, chez lui : son Autowin l’applique sans lui demander.',
+  'reglage.defautAide':
+    'Ce choix ne vaut que pour ce fil de {nom} : son Autowin l’applique, rien d’autre ne change chez lui.',
+  'reglage.enAttente': 'Envoyé : en attente de l’Autowin de {nom}.',
+  'reglage.pasPris':
+    'L’Autowin de {nom} n’a pas encore pris ce choix : il est peut-être fermé, ou pas à jour.',
+  'reglage.echec': 'Choix non envoyé : {erreur}',
+  'reglage.nonPartage': 'modèle non partagé',
+  'reglage.nonPartageAide':
+    'L’Autowin de {nom} doit être mis à jour pour partager le modèle de ses fils et ses comptes.',
   'nouveau.bouton': 'Nouveau fil chez {nom}',
   'nouveau.projet': 'Projet',
   'nouveau.aide':
@@ -79,6 +90,17 @@ export const TEXTES_EN: Record<CleEquipe, string> = {
   'ecrire.indisponible': 'Restart Autowin to write to your colleagues.',
   'ecrire.echec': 'Request not sent: {erreur}',
   'ecrire.horsCollegue': '{outil}: not available in a colleague’s thread',
+  'reglage.aide':
+    'This choice sets {nom}’s thread, on their computer: their Autowin applies it without asking.',
+  'reglage.defautAide':
+    'This choice only applies to this thread of {nom}: their Autowin applies it, nothing else changes for them.',
+  'reglage.enAttente': 'Sent: waiting for {nom}’s Autowin.',
+  'reglage.pasPris':
+    '{nom}’s Autowin has not taken this choice yet: it may be closed, or not up to date.',
+  'reglage.echec': 'Choice not sent: {erreur}',
+  'reglage.nonPartage': 'model not shared',
+  'reglage.nonPartageAide':
+    '{nom}’s Autowin must be updated to share the model of their threads and their accounts.',
   'nouveau.bouton': 'New thread for {nom}',
   'nouveau.projet': 'Project',
   'nouveau.aide':

@@ -68,8 +68,10 @@ import type {
 import type {
   CibleDeLaDemande,
   FilPartage,
+  ChangementDeReglage,
   FilsDesCollegues,
-  ResultatCopieDUnFil
+  ResultatCopieDUnFil,
+  ResultatDeReglage
 } from '../shared/fils-partages'
 import type {
   EnvoiSuivi,
@@ -649,6 +651,13 @@ interface ChatApi {
   filDUnCollegue?: (compte: string, conversationId: string) => Promise<FilPartage | null>
   /** « Importer chez moi » : son fil copié dans MA liste ; absent = preload d'avant redémarrage. */
   filDUnCollegueImporter?: (compte: string, conversationId: string) => Promise<ResultatCopieDUnFil>
+  /** Le modèle ou le compte que je choisis pour SON fil, appliqué par son Autowin sans lui demander ;
+   *  absent = preload d'avant redémarrage. */
+  filDUnCollegueRegler?: (
+    compte: string,
+    conversationId: string,
+    changement: ChangementDeReglage
+  ) => Promise<ResultatDeReglage>
   /** Coupe (`false`) ou rétablit « Partager mes fils » ; absent = preload d'avant redémarrage. */
   partagerMesFils?: (actif: boolean) => Promise<EtatDuDossierDuBoard>
   /** Écrit une demande dans l'Autowin d'un collègue, déposée dans MON sous-dossier du partage ;

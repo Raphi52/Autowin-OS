@@ -10,7 +10,9 @@
  *
  * Le fil vient d'un autre poste : il est revalidé ici (`filLisible`) et n'apporte que du texte. Les
  * gestes qui modifieraient SON fil (modifier, revenir, bifurquer, répondre à une question) n'ont pas
- * de rappel : leurs boutons ne s'affichent pas.
+ * de rappel : leurs boutons ne s'affichent pas. Seuls son modèle (sélecteur de l'en-tête) et son
+ * compte Claude (puces de la fenêtre de quota) se règlent d'ici, chez lui, sans lui demander
+ * (`reglage-du-fil-collegue.ts`).
  *
  * Ma conversation n'est pas démontée sous le fil du collègue : la feuille du chat la masque
  * (`ChatView.css`, `.chat-layout:has(> .fil-collegue)`), comme sous le navigateur en plein cadre, et
@@ -24,7 +26,8 @@ import {
   type FilDeLIndex,
   type FilPartage,
   type MessagePartage,
-  type ProjetDuFilPartage
+  type ProjetDuFilPartage,
+  type ReglagesDuPoste
 } from '../../../shared/fils-partages'
 import { useTextesEquipe } from '../textes-ecrans/equipe'
 import { convDuFilDuCollegue, planDuCollegue } from './lots-chez-le-collegue'
@@ -50,6 +53,15 @@ import { Spinner } from './Spinner'
 import { ChatComposer, type ChatComposerHandle } from './ChatComposer'
 import { ChatMessageRow } from './ChatMessageRow'
 import { ModelQuotaIndicator } from './ModelQuotaIndicator'
+import { OrchestratorModelSelector, type OrchestratorAccounts } from './OrchestratorModelSelector'
+import { libelleFournisseur } from './provider-labels'
+import {
+  catalogueDuCollegue,
+  comptesDuCollegue,
+  libelleDuModele,
+  useMonCatalogue,
+  useReglageDuFilDuCollegue
+} from './reglage-du-fil-collegue'
 import {
   IconeInfini,
   IconePageReact,
@@ -235,6 +247,7 @@ export function EcrireChezUnCollegue({
   projets,
   erreurDesEnvois,
   onEnvoye,
+  comptes,
   t
 }: {
   compte: string
@@ -243,6 +256,8 @@ export function EcrireChezUnCollegue({
   projets: readonly ProjetDuFilPartage[]
   erreurDesEnvois: string | null
   onEnvoye: (envoi: EnvoiSuivi) => void
+  /** Ses comptes Claude, choisis pour SON fil dans la fenêtre de ma barre de quota. */
+  comptes?: OrchestratorAccounts
   t: Traduire
 }): React.JSX.Element {
   /** Le texte de la saisie, que `ChatComposer` garde ; lu au moment d'envoyer. */
@@ -326,10 +341,10 @@ export function EcrireChezUnCollegue({
           onPaste={() => {}}
           leadingNode={
             <>
-              {/* La même rangée que ma saisie (`chat-view-saisie.tsx`) : ma barre de quota, puis
-                  ses outils. Joindre, le mode auto et la page React ne valent pas chez lui : ils
+              {/* La même rangée que ma saisie (`chat-view-saisie.tsx`) : ma barre de quota, dont
+                  la fenêtre porte SES comptes pour son fil, puis ses outils. Joindre, le mode auto et la page React ne valent pas chez lui : ils
                   restent à leur place, éteints, et l'infobulle dit pourquoi. */}
-              <ModelQuotaIndicator />
+              <ModelQuotaIndicator comptes={comptes} lireLeCompteChoisi={false} />
               <button
                 type="button"
                 className="btn attachment-button"
@@ -401,12 +416,15 @@ export function FilDUnCollegue({
   cible,
   nom,
   fils,
+  reglages,
   actif,
   onOuvrirFil
 }: {
   cible: SelectionCollegue
   nom: string
   fils: readonly FilDeLIndex[]
+  /** Son modèle par défaut, ses comptes et ses fournisseurs ; absents = son Autowin n'est pas à jour. */
+  reglages?: ReglagesDuPoste
   /** Faux : la vue est cachée, ni le fil ni le suivi des envois ne se relisent. */
   actif: boolean
   /** « Voir le fil » d'un envoi accepté : ouvre ce fil du collègue. */
@@ -452,6 +470,28 @@ export function FilDUnCollegue({
   // La perle de mon en-tête, d'après ce que le partage en dit : le dernier message lu, et l'état
   // qu'un lot de plan dépose (`convDuFilDuCollegue`, la règle de sa ligne dans la liste).
   const commeMonFil = resume ? convDuFilDuCollegue(resume) : null
+  // Son modèle et son compte, réglés d'ici : mon sélecteur et mes puces, nourris par son partage.
+  const reglage = useReglageDuFilDuCollegue(cible.compte, cible.conversationId, resume)
+  const catalogue = useMonCatalogue()
+  const modeleParDefaut = reglages?.modeleParDefaut
+  const reglable = !cible.nouveau && reglage.disponible && modeleParDefaut !== undefined
+  const modeleAffiche = reglage.modele ?? modeleParDefaut
+  const etatDuReglage = reglage.erreur
+    ? t('reglage.echec', { erreur: reglage.erreur })
+    : reglage.sansPrise
+      ? t('reglage.pasPris', { nom })
+      : reglage.attente && !reglage.envoi
+        ? t('reglage.enAttente', { nom })
+        : null
+  const comptes = reglable
+    ? comptesDuCollegue(reglages?.comptes, reglage.compte, {
+        occupe: reglage.envoi,
+        // Sous les puces, seul un échec se dit (« Action impossible : … ») ; l'attente se lit
+        // dans l'en-tête, sous le sélecteur.
+        erreur: reglage.erreur ?? (reglage.sansPrise ? t('reglage.pasPris', { nom }) : null),
+        choisir: (id) => reglage.regler({ compte: id })
+      })
+    : undefined
   const dernierId = fil?.messages.at(-1)?.id ?? null
   const remonter = (): void => {
     const zone = zoneDesMessages.current
@@ -498,6 +538,55 @@ export function FilDUnCollegue({
               >
                 {nom}
               </span>
+              {/* Mon sélecteur de modèle (`chat-view-entete.tsx`), ouvert vers le bas, avec mes puces
+                  de compte : il règle SON fil, chez lui. Un Autowin pas à jour ne partage ni son
+                  modèle ni ses comptes : la place le dit. */}
+              {reglable && modeleAffiche ? (
+                <>
+                  <span className={`chat-runtime-provider is-${modeleAffiche.provider}`}>
+                    {libelleFournisseur(modeleAffiche.provider)}
+                  </span>
+                  <OrchestratorModelSelector
+                    busy={false}
+                    catalogLoaded={catalogue.charge}
+                    models={catalogueDuCollegue(catalogue.modeles, reglages?.fournisseurs)}
+                    binding={modeleAffiche}
+                    pending={reglage.envoi}
+                    error={etatDuReglage}
+                    onSelect={(option) =>
+                      reglage.regler({
+                        modele: {
+                          provider: option.provider,
+                          model: option.model,
+                          ...(option.reasoningEffort
+                            ? { reasoningEffort: option.reasoningEffort }
+                            : {})
+                        }
+                      })
+                    }
+                    comptes={comptes}
+                    ouverture="bas"
+                    defaut={{
+                      label: libelleDuModele(modeleParDefaut, catalogue.modeles),
+                      actif: reglage.modele === null,
+                      onChoisir: () => reglage.regler({ modele: null }),
+                      aide: t('reglage.defautAide', { nom })
+                    }}
+                    aide={t('reglage.aide', { nom })}
+                    idBase="fil-collegue-modele"
+                  />
+                </>
+              ) : (
+                !cible.nouveau && (
+                  <span
+                    className="fil-collegue-modele-absent"
+                    data-testid="fil-collegue-modele-absent"
+                    title={t('reglage.nonPartageAide', { nom })}
+                  >
+                    {t('reglage.nonPartage')}
+                  </span>
+                )
+              )}
               {cible.conversationId && (
                 <span className="chat-runtime-state">{cible.conversationId}</span>
               )}
@@ -550,7 +639,7 @@ export function FilDUnCollegue({
       </div>
       {/* L'ascenseur à crans de mon fil, un cran par message de l'utilisateur. */}
       <AscenseurDuFil
-        key={`${cible.compte}/${cible.conversationId ?? 'nouveau'}`}
+        key={`ascenseur:${cible.compte}/${cible.conversationId ?? 'nouveau'}`}
         conteneurRef={zoneDesMessages}
         numeroDepart={0}
       />
@@ -589,13 +678,14 @@ export function FilDUnCollegue({
       {/* Le fil reste en lecture : ce champ dépose une DEMANDE chez le collègue, qui ne part dans son
           fil qu'une fois acceptée sur son poste. */}
       <EcrireChezUnCollegue
-        key={`${cible.compte}/${cible.conversationId ?? 'nouveau'}`}
+        key={`saisie:${cible.compte}/${cible.conversationId ?? 'nouveau'}`}
         compte={cible.compte}
         nom={nom}
         conversationId={cible.conversationId}
         projets={cible.nouveau ? projets : []}
         erreurDesEnvois={mesEnvois.erreur}
         onEnvoye={mesEnvois.ajouter}
+        comptes={comptes}
         t={t}
       />
     </section>
@@ -633,6 +723,7 @@ export function FilDUnCollegueDansLeChat({
       cible={selection}
       nom={collegue.nom}
       fils={collegue.fils}
+      reglages={collegue}
       actif={actif}
       onOuvrirFil={(conversationId) =>
         ouvrirChezLeCollegue({ compte: collegue.compte, conversationId, nouveau: false })

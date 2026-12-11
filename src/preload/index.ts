@@ -82,10 +82,12 @@ import type {
   TenueAgent
 } from '../shared/quartier-presence'
 import type {
+  ChangementDeReglage,
   CibleDeLaDemande,
   FilPartage,
   FilsDesCollegues,
-  ResultatCopieDUnFil
+  ResultatCopieDUnFil,
+  ResultatDeReglage
 } from '../shared/fils-partages'
 import type {
   EnvoiSuivi,
@@ -931,6 +933,13 @@ const api = {
   /** « Importer chez moi » : son fil copié dans MA liste, sous le modèle IA d'un fil neuf. */
   filDUnCollegueImporter: (compte: string, conversationId: string): Promise<ResultatCopieDUnFil> =>
     ipcRenderer.invoke('os:fil-collegue:importer', compte, conversationId),
+  /** Le modèle ou le compte que je choisis pour SON fil : son Autowin l'applique, sans lui demander. */
+  filDUnCollegueRegler: (
+    compte: string,
+    conversationId: string,
+    changement: ChangementDeReglage
+  ): Promise<ResultatDeReglage> =>
+    ipcRenderer.invoke('os:fil-collegue:regler', compte, conversationId, changement),
   /** Coupe (`false`) ou rétablit « Partager mes fils ». */
   partagerMesFils: (actif: boolean): Promise<EtatDuDossierDuBoard> =>
     ipcRenderer.invoke('os:fils-partage:partager', actif),

@@ -2,12 +2,15 @@
  * LES CANAUX DES FILS PARTAGÉS (plan « Vue Équipe », lot 1).
  *
  * Mes fils partent sur le partage du Board (`board/fils-partages.ts`), ceux des collègues en sont
- * relus. Trois canaux :
+ * relus. Cinq canaux :
  *  - `os:fils-collegues` : pour chaque collègue, son compte, son nom, l'index de ses fils, son quota
  *    et l'erreur éventuelle ; plus l'état de l'écriture de MES fils (interrupteur, dernier
  *    passage, échec) et mon propre quota ;
  *  - `os:fil-collegue` : un fil entier d'un collègue, `null` s'il est absent ou illisible ;
  *  - `os:fil-collegue:importer` : « Importer chez moi », son fil copié dans MA liste ;
+ *  - `os:fil-collegue:regler` : le modèle ou le compte que je choisis pour son fil, déposé pour son
+ *    Autowin qui l'applique (`reglages-entre-postes.ts`) ; les choix des collègues pour MES fils
+ *    sont relevés et appliqués ici ;
  *  - `os:fils-partage:partager` : l'interrupteur « Partager mes fils », rangé dans le réglage du
  *    Board ; rend l'état du dossier du Board, que les réglages affichent déjà.
  * Rien ici ne lève sur un partage injoignable : l'erreur est rendue, la vue l'affiche.
@@ -16,9 +19,13 @@ import { basename } from 'node:path'
 import { ipcMain } from 'electron'
 import type { EtatDuDossierDuBoard } from '../../shared/board-dossier'
 import type {
+  FilDeLIndex,
   FilPartage,
   FilsDesCollegues,
   LotDuFilPartage,
+  ModeleDuFilPartage,
+  ReglagesDuPoste,
+  ResultatDeReglage,
   ProjetDuFilPartage,
   QuotaDuPoste,
   ResultatCopieDUnFil
@@ -33,6 +40,7 @@ import {
   type ResumeDUnFilAPartager,
   type SourceDesFils
 } from '../board/fils-partages'
+import { creerReglagesEntrePostes } from '../board/reglages-entre-postes'
 import { assertTrustedRendererSender } from './ipc-senders'
 
 export function registerFilsPartagesIpc<R extends ResumeDUnFilAPartager>(deps: {
@@ -54,6 +62,16 @@ export function registerFilsPartagesIpc<R extends ResumeDUnFilAPartager>(deps: {
   fournisseur: () => string
   /** Crée le fil copié dans ma liste (`importerTranscript`) et redessine la liste. */
   importerUnFil: (copie: CopieDUnFilDeCollegue) => { id: string; title: string }
+  /** Le modèle et le compte que le fil s'est choisis : l'en-tête de son fil chez un collègue. */
+  reglageDuFil: (resume: R) => Pick<FilDeLIndex, 'modele' | 'compte'> | undefined
+  /** Mon modèle par défaut, mes comptes Claude (sans adresse) et mes fournisseurs. */
+  reglagesDuPoste: () => ReglagesDuPoste
+  /** Le dossier de données du poste : le journal des réglages reçus des collègues. */
+  donnees: string
+  /** Pose le modèle d'un de MES fils, choisi par un collègue ; lève s'il est inconnu ici. */
+  appliquerModele: (conversationId: string, modele: ModeleDuFilPartage | null) => Promise<void>
+  /** Pose le compte Claude d'un de MES fils, choisi par un collègue ; lève s'il est inconnu ici. */
+  appliquerCompte: (conversationId: string, compte: string | null) => void
 }): PartageDesFils {
   const { dossierDuBoard } = deps
   const partage = creerPartageDesFils<R>({
@@ -62,6 +80,8 @@ export function registerFilsPartagesIpc<R extends ResumeDUnFilAPartager>(deps: {
     projetDuFil: deps.projetDuFil,
     quota: deps.quota,
     lotDuFil: deps.lotDuFil,
+    reglageDuFil: deps.reglageDuFil,
+    reglagesDuPoste: deps.reglagesDuPoste,
     // Relu à chaque passage : un projet coché, un nom ou un dossier changé compte aussitôt.
     reglage: () => {
       const etat = dossierDuBoard.etat()
@@ -74,14 +94,29 @@ export function registerFilsPartagesIpc<R extends ResumeDUnFilAPartager>(deps: {
       }
     }
   })
-  void deps.filsCharges.catch(() => undefined).then(() => partage.demarrer())
   // Même dossier et même poste que la relecture des Boards : le nôtre est la cible, on ne le relit pas.
-  const lecteur = creerLecteurDesFilsCollegues({
-    ou: () => {
-      const { dossier, cible } = dossierDuBoard.etat()
-      return dossier && cible ? { dossier, poste: basename(cible) } : null
-    }
+  const ou = (): { dossier: string; poste: string } | null => {
+    const { dossier, cible } = dossierDuBoard.etat()
+    return dossier && cible ? { dossier, poste: basename(cible) } : null
+  }
+  const lecteur = creerLecteurDesFilsCollegues({ ou })
+  // Les choix des collègues pour MES fils : appliqués sans demander, à un fil que je partage.
+  const reglages = creerReglagesEntrePostes({
+    ou,
+    nom: () => dossierDuBoard.nomDuPoste().nom,
+    donnees: deps.donnees,
+    filPartage: (conversationId) => partage.partageLeFil(conversationId),
+    appliquerModele: deps.appliquerModele,
+    appliquerCompte: deps.appliquerCompte,
+    // Mon index repart : le collègue voit son choix pris dans l'en-tête de mon fil.
+    applique: () => partage.reglageChange()
   })
+  void deps.filsCharges
+    .catch(() => undefined)
+    .then(() => {
+      partage.demarrer()
+      reglages.demarrer()
+    })
 
   ipcMain.handle('os:fils-collegues', async (event): Promise<FilsDesCollegues> => {
     assertTrustedRendererSender(event, 'Fils des collègues')
@@ -110,6 +145,20 @@ export function registerFilsPartagesIpc<R extends ResumeDUnFilAPartager>(deps: {
         conversationId,
         deps.fournisseur()
       )
+    }
+  )
+
+  ipcMain.handle(
+    'os:fil-collegue:regler',
+    (
+      event,
+      compte: unknown,
+      conversationId: unknown,
+      changement: unknown
+    ): Promise<ResultatDeReglage> => {
+      assertTrustedRendererSender(event, 'Fils des collègues')
+      // Le compte, l'id et le changement sont revalidés : aucun chemin ni champ inconnu ne passe.
+      return reglages.envoyer(compte, conversationId, changement)
     }
   )
 

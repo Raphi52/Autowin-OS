@@ -51,8 +51,10 @@ import {
   type MessagePartage,
   type PosteDuPartage,
   type LotDuFilPartage,
+  type ModeleDuFilPartage,
   type ProjetDuFilPartage,
   type QuotaDuPoste,
+  type ReglagesDuPoste,
   type ResultatCopieDUnFil
 } from '../../shared/fils-partages'
 import { issueSelonLaReponse, lotSelonSaDemande } from '../../shared/plan-de-lots'
@@ -137,6 +139,43 @@ export function quotaDuReleve(releve: ModelQuotaSnapshot | undefined): QuotaDuPo
     fenetre: fenetre.label || fenetre.id,
     ...(fenetre.resetsAt ? { recharge: fenetre.resetsAt } : {}),
     mesureA
+  }
+}
+
+/**
+ * Ce que le poste partage de ses réglages, pour que l'en-tête de son fil, chez un collègue, montre
+ * son modèle et ses comptes : le modèle de l'application, chaque compte Claude sous son étiquette
+ * (sinon « Compte N », son rang) avec son offre, et les fournisseurs de son catalogue. Jamais
+ * l'adresse d'un compte : une adresse personnelle n'a rien à faire sur la GED.
+ */
+export function reglagesDuPostePartages(p: {
+  orchestrateur: ModeleDuFilPartage
+  /** `email` est lu avec le compte, jamais repris. */
+  comptes: readonly { id: string; label?: string; email?: string; subscriptionType?: string }[]
+  compteActif: string
+  fournisseurs: readonly string[]
+}): ReglagesDuPoste {
+  const { provider, model, reasoningEffort } = p.orchestrateur
+  const comptes = p.comptes.map((c, rang) => {
+    const offre = c.subscriptionType?.trim()
+    return { id: c.id, nom: c.label?.trim() || `Compte ${rang + 1}`, ...(offre ? { offre } : {}) }
+  })
+  const fournisseurs = [...new Set(p.fournisseurs)]
+  return {
+    modeleParDefaut: {
+      provider,
+      ...(model ? { model } : {}),
+      ...(reasoningEffort ? { reasoningEffort } : {})
+    },
+    ...(comptes.length
+      ? {
+          comptes: {
+            comptes,
+            ...(comptes.some((c) => c.id === p.compteActif) ? { actif: p.compteActif } : {})
+          }
+        }
+      : {}),
+    ...(fournisseurs.length ? { fournisseurs } : {})
   }
 }
 
@@ -265,6 +304,8 @@ export interface PartageDesFils {
   demarrer: () => void
   /** Le réglage a changé (interrupteur, projets, nom, dossier) : le prochain passage permis le suit. */
   reglageChange: () => void
+  /** Le fil est dans l'index du dernier passage réussi : un collègue le voit, il peut le régler. */
+  partageLeFil: (conversationId: string) => boolean
   etat: () => EtatDuPartageDesFils
   /** À l'arrêt de l'app : plus aucun passage ni minuteur. */
   arreter: () => void
@@ -288,6 +329,13 @@ export function creerPartageDesFils<R extends ResumeDUnFilAPartager>(deps: {
   quota?: () => QuotaDuPoste | undefined
   /** Le plan dont le fil est un lot, relu à chaque passage : les collègues rangent ses lots sous lui. */
   lotDuFil?: (conversationId: string) => LotDuFilPartage | undefined
+  /**
+   * Le modèle et le compte que le fil s'est choisis, relus à chaque passage : l'en-tête de son fil,
+   * chez un collègue, les montre, et un choix qu'il y fait revient ici (`reglages-entre-postes.ts`).
+   */
+  reglageDuFil?: (resume: R) => Pick<FilDeLIndex, 'modele' | 'compte'> | undefined
+  /** Le modèle par défaut, les comptes et les fournisseurs du poste, relus à chaque passage. */
+  reglagesDuPoste?: () => ReglagesDuPoste
 }): PartageDesFils {
   const maintenant = deps.maintenant ?? Date.now
   const delaiMs = deps.delaiMs ?? DELAI_ENTRE_PASSAGES_MS
@@ -334,6 +382,26 @@ export function creerPartageDesFils<R extends ResumeDUnFilAPartager>(deps: {
       return undefined
     }
   }
+  const lireReglageDuFil = (resume: R | undefined): Pick<FilDeLIndex, 'modele' | 'compte'> => {
+    try {
+      const r = resume && deps.reglageDuFil?.(resume)
+      return {
+        ...(r?.modele ? { modele: r.modele } : {}),
+        ...(r?.compte ? { compte: r.compte } : {})
+      }
+    } catch {
+      return {}
+    }
+  }
+  const lireReglagesDuPoste = (): ReglagesDuPoste => {
+    try {
+      return deps.reglagesDuPoste?.() ?? {}
+    } catch {
+      return {}
+    }
+  }
+  /** Les fils du dernier passage réussi : seuls eux se règlent depuis un autre poste. */
+  let partages = new Set<string>()
   const dossierDesFils = (r: ReglageDesFils | null): string | null =>
     r?.dossier ? join(r.dossier, deps.sousDossier, DOSSIER_DES_FILS) : null
 
@@ -354,6 +422,8 @@ export function creerPartageDesFils<R extends ResumeDUnFilAPartager>(deps: {
     const ici = dossierDesFils(r)
     if (!r || !r.dossier || !ici) {
       erreur = undefined
+      // Plus de dossier : plus aucun collègue ne voit mes fils, aucun ne les règle.
+      partages = new Set()
       return
     }
     try {
@@ -418,15 +488,22 @@ export function creerPartageDesFils<R extends ResumeDUnFilAPartager>(deps: {
       }
       // L'index après les fils : il ne nomme jamais un fichier pas encore écrit.
       const quota = r.partager ? lireQuota() : undefined
+      const resumes = new Map(selection.map(({ resume }) => [resume.id, resume]))
       const index: Omit<IndexDesFils, 'enregistreA'> = {
         format: FORMAT_DES_FILS,
         poste,
         ...(r.partager ? {} : { coupe: true as const }),
         ...(quota ? { quota } : {}),
-        // Le rangement des lots est relu à chaque passage : une ligne gardée telle quelle ne le fige pas.
-        fils: lignes.map(({ lot: _avant, ...ligne }) => {
+        ...(r.partager ? lireReglagesDuPoste() : {}),
+        // Le rangement des lots et le modèle de chaque fil sont relus à chaque passage : une ligne
+        // gardée telle quelle ne les fige pas.
+        fils: lignes.map(({ lot: _lot, modele: _modele, compte: _compte, ...ligne }) => {
           const lot = lireLot(ligne.conversationId)
-          return lot ? { ...ligne, lot } : ligne
+          return {
+            ...ligne,
+            ...(lot ? { lot } : {}),
+            ...lireReglageDuFil(resumes.get(ligne.conversationId))
+          }
         })
       }
       // Chaque relevé date à nouveau le quota : l'heure de sa mesure n'entre dans l'empreinte qu'à
@@ -457,6 +534,7 @@ export function creerPartageDesFils<R extends ResumeDUnFilAPartager>(deps: {
         await rm(join(ici, nom), { force: true })
       }
       for (const id of [...ecrits.keys()]) if (!gardes.has(id)) ecrits.delete(id)
+      partages = gardes
       dernier = { a: maintenant(), fils: lignes.length }
       erreur = undefined
     } catch (e) {
@@ -509,6 +587,7 @@ export function creerPartageDesFils<R extends ResumeDUnFilAPartager>(deps: {
       battre()
     },
     reglageChange: demander,
+    partageLeFil: (conversationId) => partages.has(conversationId),
     etat() {
       const r = lireReglage()
       return {
@@ -681,6 +760,9 @@ export function creerLecteurDesFilsCollegues(deps: {
           enregistreA: index.enregistreA,
           ...(index.coupe ? { coupe: true as const } : {}),
           ...(index.quota ? { quota: index.quota } : {}),
+          ...(index.modeleParDefaut ? { modeleParDefaut: index.modeleParDefaut } : {}),
+          ...(index.comptes ? { comptes: index.comptes } : {}),
+          ...(index.fournisseurs ? { fournisseurs: index.fournisseurs } : {}),
           fils: await avecLesLotsRelus(dossier, compte, index.fils, maintenant())
         })
       } catch (e) {

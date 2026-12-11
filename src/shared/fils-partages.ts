@@ -20,12 +20,20 @@ import type { EtatDuLot } from './plan-de-lots'
 export const FORMAT_DES_FILS = 'autowin-fils/1'
 export const FORMAT_DES_DEMANDES = 'autowin-demande/1'
 export const FORMAT_DES_REPONSES = 'autowin-reponse/1'
+export const FORMAT_DES_REGLAGES = 'autowin-reglage/1'
 
 /** Sous `<dossier du Board>\<compte>\` : les fils recopiés, les demandes envoyées, les réponses. */
 export const DOSSIER_DES_FILS = 'fils'
 export const FICHIER_INDEX_DES_FILS = 'index.json'
 export const DOSSIER_DES_ENVOIS = 'envois'
 export const DOSSIER_DES_REPONSES = 'reponses'
+/** Le modèle ou le compte choisi pour le fil d'un collègue : `reglages\<son compte>\<fil>.json`. */
+export const DOSSIER_DES_REGLAGES = 'reglages'
+/** Un réglage ne porte qu'un modèle et un compte. */
+export const TAILLE_MAX_D_UN_REGLAGE = 4 * 1024
+/** Les comptes et les fournisseurs partagés, au plus : les suivants sont écartés. */
+export const COMPTES_PARTAGES_MAX = 20
+export const FOURNISSEURS_PARTAGES_MAX = 30
 
 /** Les fils recopiés : touchés depuis 14 jours, 200 au plus, leurs 200 derniers messages. */
 export const JOURS_DES_FILS_PARTAGES = 14
@@ -148,6 +156,33 @@ const SEGMENT_DE_L_ETAT_DU_LOT: Record<EtatDuLot, EtatDuLotPartage> = {
 export const etatPartageDuLot = (etat: EtatDuLot): EtatDuLotPartage =>
   SEGMENT_DE_L_ETAT_DU_LOT[etat]
 
+/**
+ * Le modèle IA d'un fil, comme mon en-tête le choisit (`ModeleDuFil`) : son fournisseur, son modèle
+ * et son effort. Il part pour que l'en-tête de son fil, chez un collègue, montre le même sélecteur.
+ */
+export interface ModeleDuFilPartage {
+  provider: string
+  model?: string
+  reasoningEffort?: string
+}
+
+/**
+ * Un compte Claude du poste, tel qu'un collègue le choisit pour un de ses fils : son identifiant et
+ * un nom, jamais son adresse (`nom` : l'étiquette que le poste lui a donnée, sinon « Compte N »).
+ */
+export interface CompteDuPoste {
+  id: string
+  nom: string
+  /** Son niveau d'abonnement (« max », « team »), ce qui distingue deux comptes de même nom. */
+  offre?: string
+}
+
+/** Les comptes Claude du poste, et celui que son application utilise quand un fil n'en fixe aucun. */
+export interface ComptesDuPoste {
+  comptes: CompteDuPoste[]
+  actif?: string
+}
+
 export interface FilDeLIndex {
   conversationId: string
   titre: string
@@ -158,6 +193,10 @@ export interface FilDeLIndex {
   nbMessages: number
   /** Le fil est un lot d'un plan : où il se range. */
   lot?: LotDuFilPartage
+  /** Le modèle que le fil s'est choisi ; absent = celui de l'application (`modeleParDefaut`). */
+  modele?: ModeleDuFilPartage
+  /** Le compte Claude que le fil s'est choisi ; absent = celui de l'application. */
+  compte?: string
 }
 
 /** `fils\index.json`. `coupe` : le poste a coupé « Partager mes fils », la liste est vide. */
@@ -168,9 +207,18 @@ export interface IndexDesFils {
   coupe?: true
   /** Le quota que la barre du poste montre ; jamais dans un index coupé. */
   quota?: QuotaDuPoste
+  /** Le modèle de l'application, celui d'un fil qui n'en choisit aucun ; jamais dans un index coupé. */
+  modeleParDefaut?: ModeleDuFilPartage
+  /** Ses comptes Claude, que ses collègues peuvent choisir pour un de ses fils. */
+  comptes?: ComptesDuPoste
+  /** Les fournisseurs de son catalogue : un modèle d'un autre fournisseur serait refusé chez lui. */
+  fournisseurs?: string[]
   /** Le plus récent d'abord. */
   fils: FilDeLIndex[]
 }
+
+/** Ce qu'un poste partage de ses réglages, à côté de ses fils (`IndexDesFils`). */
+export type ReglagesDuPoste = Pick<IndexDesFils, 'modeleParDefaut' | 'comptes' | 'fournisseurs'>
 
 /** Où une demande doit partir chez son destinataire : un fil existant, ou un fil neuf d'un projet. */
 export type CibleDeLaDemande = { conversationId: string } | { nouveauFil: { projet: string } }
@@ -188,6 +236,35 @@ export interface DemandeEntrePostes {
   texte: string
   cible: CibleDeLaDemande
 }
+
+/** Un changement daté : `valeur` nulle = revenir au réglage de l'application. */
+export interface ChangementDate<T> {
+  valeur: T | null
+  /** ISO 8601 : quand il a été choisi ; seul le plus récent compte. */
+  a: string
+}
+
+/**
+ * `reglages\<compte destinataire>\<conversationId>.json`, écrit dans le sous-dossier de
+ * l'EXPÉDITEUR : le modèle ou le compte qu'il choisit pour un fil de son collègue. Un fichier par
+ * fil, réécrit à chaque choix ; chaque champ garde sa date, pour qu'un choix de compte n'efface pas
+ * un choix de modèle pas encore lu. Le destinataire l'applique sans demander (décision du
+ * 2026-12-11), seulement à un fil qu'il partage et à un modèle ou un compte qu'il connaît.
+ */
+export interface ReglageEntrePostes {
+  format: typeof FORMAT_DES_REGLAGES
+  de: PosteDuPartage
+  a: string
+  conversationId: string
+  modele?: ChangementDate<ModeleDuFilPartage>
+  compte?: ChangementDate<string>
+}
+
+/** Ce que je change au fil d'un collègue, un champ à la fois : `null` = le réglage de son application. */
+export type ChangementDeReglage = { modele: ModeleDuFilPartage | null } | { compte: string | null }
+
+/** Ce que rend le dépôt de mon choix (canal `os:fil-collegue:regler`). */
+export type ResultatDeReglage = { ok: true } | { ok: false; erreur: string }
 
 /** `reponses\<compte expéditeur>\<id>.json`, écrit dans le sous-dossier du DESTINATAIRE. */
 export interface ReponseEntrePostes {
@@ -225,6 +302,10 @@ export interface FilsDUnCollegue {
   coupe?: true
   /** Son quota, tel qu'il l'a déposé (à juger par `quotaEncoreValable`). */
   quota?: QuotaDuPoste
+  /** Ses réglages partagés : absents chez un Autowin d'avant le 2026-12-11. */
+  modeleParDefaut?: ModeleDuFilPartage
+  comptes?: ComptesDuPoste
+  fournisseurs?: string[]
   fils: FilDeLIndex[]
   /** Son index est illisible (format inconnu, trop gros, droits) : `fils` est vide. */
   erreur?: string
@@ -392,13 +473,93 @@ function filDeLIndexLu(v: unknown): FilDeLIndex | null {
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > MESSAGES_PAR_FIL_MAX)
     return null
   const lot = lotLu(o.lot, conversationId)
+  const modele = modeleLisible(o.modele)
+  const compte = identifiantLisible(o.compte)
   return {
     conversationId,
     titre,
     projet: p,
     derniereActivite,
     nbMessages: n,
-    ...(lot ? { lot } : {})
+    ...(lot ? { lot } : {}),
+    ...(modele ? { modele } : {}),
+    ...(compte ? { compte } : {})
+  }
+}
+
+/** `claude`, `api-xai`, `openrouter` : jamais de séparateur de chemin. */
+const FOURNISSEUR = /^[a-z0-9][\w.-]{0,59}$/i
+/** `high`, `xhigh`, `none` : un mot. */
+const EFFORT = /^[\w-]{1,30}$/
+const MODELE_MAX = 200
+const NOM_DE_COMPTE_MAX = 100
+const OFFRE_MAX = 30
+
+/** Un fournisseur lisible, ou `null`. */
+function fournisseur(v: unknown): string | null {
+  return typeof v === 'string' && FOURNISSEUR.test(v) ? v : null
+}
+
+/** Un modèle partagé, ou `undefined` : tout ou rien, un modèle à moitié lu en désignerait un autre. */
+export function modeleLisible(v: unknown): ModeleDuFilPartage | undefined {
+  const o = objet(v)
+  const provider = o && fournisseur(o.provider)
+  if (!o || !provider) return undefined
+  if (o.model !== undefined && (typeof o.model !== 'string' || o.model.length > MODELE_MAX))
+    return undefined
+  const model = typeof o.model === 'string' ? ligne(o.model, MODELE_MAX) : undefined
+  if (model === '') return undefined
+  const effort = o.reasoningEffort
+  if (effort !== undefined && (typeof effort !== 'string' || !EFFORT.test(effort))) return undefined
+  return {
+    provider,
+    ...(model ? { model } : {}),
+    ...(effort ? { reasoningEffort: effort } : {})
+  }
+}
+
+/**
+ * Les comptes d'un poste, ou `undefined` (aucun lisible). Seuls l'identifiant, le nom et l'offre
+ * sont repris : une adresse écrite là par un autre Autowin ne passe pas.
+ */
+function comptesLisibles(v: unknown): ComptesDuPoste | undefined {
+  const o = objet(v)
+  if (!o || !Array.isArray(o.comptes)) return undefined
+  const vus = new Set<string>()
+  const comptes: CompteDuPoste[] = []
+  for (const brut of o.comptes.slice(0, COMPTES_PARTAGES_MAX)) {
+    const c = objet(brut)
+    const id = c && identifiantLisible(c.id)
+    const nom = c && ligne(c.nom, NOM_DE_COMPTE_MAX)
+    if (!c || !id || !nom || vus.has(id)) continue
+    vus.add(id)
+    const offre = ligne(c.offre, OFFRE_MAX)
+    comptes.push({ id, nom, ...(offre ? { offre } : {}) })
+  }
+  if (!comptes.length) return undefined
+  // Un actif qui n'est pas dans la liste ne désigne aucune puce.
+  const actif = typeof o.actif === 'string' && vus.has(o.actif) ? o.actif : undefined
+  return { comptes, ...(actif ? { actif } : {}) }
+}
+
+/** Les fournisseurs lisibles, sans doublon ; `undefined` s'il n'en reste aucun. */
+function fournisseursLisibles(v: unknown): string[] | undefined {
+  if (!Array.isArray(v)) return undefined
+  const lus = [
+    ...new Set(v.slice(0, FOURNISSEURS_PARTAGES_MAX).flatMap((f) => fournisseur(f) ?? []))
+  ]
+  return lus.length ? lus : undefined
+}
+
+/** Les réglages qu'un index partage, chacun écarté seul s'il est illisible. */
+function reglagesDuPosteLus(o: Record<string, unknown>): ReglagesDuPoste {
+  const modeleParDefaut = modeleLisible(o.modeleParDefaut)
+  const comptes = comptesLisibles(o.comptes)
+  const fournisseurs = fournisseursLisibles(o.fournisseurs)
+  return {
+    ...(modeleParDefaut ? { modeleParDefaut } : {}),
+    ...(comptes ? { comptes } : {}),
+    ...(fournisseurs ? { fournisseurs } : {})
   }
 }
 
@@ -440,7 +601,7 @@ export function indexLisible(contenu: unknown): IndexDesFils | null {
     enregistreA,
     ...(o.coupe === true
       ? { coupe: true as const, fils: [] }
-      : { ...avecQuota(quotaLisible(o.quota)), fils })
+      : { ...avecQuota(quotaLisible(o.quota)), ...reglagesDuPosteLus(o), fils })
   }
 }
 
@@ -480,6 +641,44 @@ export function demandeLisible(contenu: unknown): DemandeEntrePostes | null {
   const t = texte(o.texte, TEXTE_DE_DEMANDE_MAX)
   if (!t?.trim()) return null
   return { format: FORMAT_DES_DEMANDES, id, de, a, creeA, texte: t, cible }
+}
+
+/** Un changement daté lisible, `null` (illisible) ou `undefined` (absent). */
+function changementLu<T>(
+  v: unknown,
+  valeurLue: (x: unknown) => T | null | undefined
+): ChangementDate<T> | null | undefined {
+  if (v === undefined) return undefined
+  const o = objet(v)
+  const a = o && date(o.a)
+  if (!o || !a) return null
+  if (o.valeur === null) return { valeur: null, a }
+  const valeur = valeurLue(o.valeur)
+  return valeur ? { valeur, a } : null
+}
+
+/**
+ * Le réglage qu'un collègue choisit pour un de MES fils, ou `null`. Tout ou rien : il change un fil
+ * sans demander, un champ illisible le refuse entier ; sans modèle ni compte, il ne règle rien.
+ */
+export function reglageLisible(contenu: unknown): ReglageEntrePostes | null {
+  const o = json(contenu)
+  if (!o || o.format !== FORMAT_DES_REGLAGES) return null
+  const de = poste(o.de)
+  const a = compteLisible(o.a)
+  const conversationId = identifiantLisible(o.conversationId)
+  const modele = changementLu(o.modele, modeleLisible)
+  const compte = changementLu(o.compte, identifiantLisible)
+  if (!de || !a || !conversationId || modele === null || compte === null) return null
+  if (!modele && !compte) return null
+  return {
+    format: FORMAT_DES_REGLAGES,
+    de,
+    a,
+    conversationId,
+    ...(modele ? { modele } : {}),
+    ...(compte ? { compte } : {})
+  }
 }
 
 /** La réponse d'un collègue à une demande, ou `null`. Tout ou rien, comme la demande. */
