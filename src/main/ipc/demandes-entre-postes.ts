@@ -2,13 +2,14 @@
  * LES CANAUX DES DEMANDES ENTRE POSTES (plan « Vue Équipe », lot 3).
  *
  * Écrire dans l'Autowin d'un collègue, et répondre à ceux qui écrivent dans le mien, par le partage
- * du Board (`board/demandes-entre-postes.ts`). Six canaux, gardés dès leur première ligne :
+ * du Board (`board/demandes-entre-postes.ts`). Sept canaux, gardés dès leur première ligne :
  *  - `os:demandes-postes:envoyer` (compte, texte, cible) : dépose la demande dans MON sous-dossier ;
- *  - `os:demandes-postes:recues` : les demandes en attente de mon accord, et ma liste d'autorisés ;
+ *  - `os:demandes-postes:recues` : les demandes qui attendent, et mes réglages de l'accord ;
  *  - `os:demandes-postes:accepter` (compte, id) : lance le tour, puis répond « acceptee » ;
  *  - `os:demandes-postes:refuser` (compte, id) : répond « refusee », rien ne part ;
  *  - `os:demandes-postes:mes-envois` : mes demandes et ce que leurs destinataires en ont fait ;
- *  - `os:demandes-postes:autoriser` (compte, actif) : la liste LOCALE « autoriser sans demander ».
+ *  - `os:demandes-postes:autoriser` (compte, actif) : la liste LOCALE « autoriser sans demander » ;
+ *  - `os:demandes-postes:tout-accepter` (actif) : le réglage LOCAL « tout accepter », vrai par défaut.
  * Et un événement vers la vue, `demandes-postes:recues`, quand les demandes en attente changent.
  * Rien ici ne lève sur un partage injoignable : l'erreur est rendue, la vue l'affiche.
  */
@@ -126,6 +127,15 @@ export function registerDemandesEntrePostesIpc<R extends FilDuMagasin>(deps: {
     ): Promise<ResultatDeDemande<{ autorises: string[] }>> => {
       assertTrustedRendererSender(event, 'Demandes entre postes')
       return demandes.autoriserSansDemander(compte, actif)
+    }
+  )
+
+  ipcMain.handle(
+    'os:demandes-postes:tout-accepter',
+    (event, actif: unknown): Promise<ResultatDeDemande<{ toutAccepter: boolean }>> => {
+      assertTrustedRendererSender(event, 'Demandes entre postes')
+      // Seul un booléen compte ; n'écrit que le fichier des réglages, dans les données de l'app.
+      return demandes.accepterToutSansDemander(actif)
     }
   )
 

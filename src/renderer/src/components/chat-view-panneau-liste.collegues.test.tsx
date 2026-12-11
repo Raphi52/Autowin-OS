@@ -687,7 +687,7 @@ describe('liste des fils du chat : les demandes reçues en tête', () => {
   function poserDemandes(demandes: DemandeRecue[], api: Partial<Api> = {}): void {
     poserApi({
       filsDesCollegues: vi.fn(async () => INDEX),
-      demandesRecues: vi.fn(async () => ({ demandes, autorises: [] })),
+      demandesRecues: vi.fn(async () => ({ demandes, toutAccepter: false, autorises: [] })),
       onDemandesRecues: vi.fn(() => () => undefined),
       ...api
     })

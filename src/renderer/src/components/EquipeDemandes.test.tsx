@@ -4,14 +4,17 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DemandeRecue, EtatDesDemandesRecues } from '../../../main/board/demandes-entre-postes'
 import { traduireEquipe } from '../textes-ecrans/equipe'
-import { DemandesRecues, PastilleDemandesEquipe } from './EquipeDemandes'
+import { AccordDesDemandesDuBoard, DemandesRecues, PastilleDemandesEquipe } from './EquipeDemandes'
 import { useDemandesRecues, type Traduire } from './equipe-demandes'
 
 /**
  * Les demandes reçues dans la vue Équipe (plan « Vue Équipe », lot 4) ; écrire chez un collègue est
  * couvert par `FilDUnCollegue.test.tsx`. Entrées qui doivent faire échouer ce fichier :
  *  - Accepter ou Refuser qui part sur une autre demande, ou une demande partie sans clic ;
- *  - « Toujours accepter » qui ne passe pas par la liste locale du poste ;
+ *  - « Toujours accepter » qui ne passe pas par la liste locale du poste, ou qui se montre quand le
+ *    poste accepte déjà tout ;
+ *  - la case « Lancer les demandes des collègues sans me demander » qui n'est pas cochée par défaut,
+ *    ou dont le geste ne passe pas par le réglage local ;
  *  - une pastille qui reste figée quand l'événement du processus principal change le nombre.
  */
 
@@ -35,7 +38,11 @@ const DEMANDE_PROJET: DemandeRecue = {
   creeA: '2026-12-10T09:10:00.000Z',
   recueA: Date.parse('2026-12-10T09:10:05.000Z')
 }
-const ETAT: EtatDesDemandesRecues = { demandes: [DEMANDE, DEMANDE_PROJET], autorises: [] }
+const ETAT: EtatDesDemandesRecues = {
+  demandes: [DEMANDE, DEMANDE_PROJET],
+  toutAccepter: false,
+  autorises: []
+}
 
 type Api = Partial<NonNullable<Window['api']>>
 
@@ -174,9 +181,35 @@ describe('demandes reçues', () => {
     expect(parId(vue, 'equipe-autorises')).toBeNull()
   })
 
+  it('tout accepter : la demande au départ refusé reste, sans « Toujours accepter » ni liste', async () => {
+    const etat: EtatDesDemandesRecues = {
+      demandes: [{ ...DEMANDE, erreur: 'fil occupé' }],
+      toutAccepter: true,
+      autorises: ['alice']
+    }
+    poserApi({ demandesRecues: vi.fn(async () => etat), onDemandesRecues: vi.fn(() => () => {}) })
+    const vue = await monter(createElement(Section))
+    expect(parId(vue, 'equipe-demande-accepter-d-1')).not.toBeNull()
+    expect(parId(vue, 'equipe-demande-toujours-d-1')).toBeNull()
+    expect(parId(vue, 'equipe-autorises')).toBeNull()
+  })
+
+  it('tout accepter, rien en attente : aucune section, même avec des comptes dans la liste', async () => {
+    poserApi({
+      demandesRecues: vi.fn(async () => ({
+        demandes: [],
+        toutAccepter: true,
+        autorises: ['alice']
+      })),
+      onDemandesRecues: vi.fn(() => () => {})
+    })
+    const vue = await monter(createElement(Section))
+    expect(parId(vue, 'equipe-demandes')).toBeNull()
+  })
+
   it('rien en attente, aucun autorisé : aucune section', async () => {
     poserApi({
-      demandesRecues: vi.fn(async () => ({ demandes: [], autorises: [] })),
+      demandesRecues: vi.fn(async () => ({ demandes: [], toutAccepter: false, autorises: [] })),
       onDemandesRecues: vi.fn(() => () => {})
     })
     const vue = await monter(createElement(Section))
@@ -201,13 +234,13 @@ describe('pastille de l’entrée Équipe', () => {
     expect(pastille()?.getAttribute('title')).toBe(
       '2 demandes de collègues en attente de votre accord'
     )
-    act(() => pousser?.({ demandes: [DEMANDE], autorises: [] }))
+    act(() => pousser?.({ demandes: [DEMANDE], toutAccepter: false, autorises: [] }))
     expect(pastille()?.textContent).toBe('1')
     expect(pastille()?.getAttribute('title')).toBe(
       '1 demande d’un collègue en attente de votre accord'
     )
     // Plus rien en attente : plus de pastille.
-    act(() => pousser?.({ demandes: [], autorises: [] }))
+    act(() => pousser?.({ demandes: [], toutAccepter: false, autorises: [] }))
     expect(pastille()).toBeNull()
     act(() => racine?.unmount())
     racine = null
@@ -227,7 +260,7 @@ describe('pastille de l’entrée Équipe', () => {
       })
     })
     const vue = await monter(createElement(PastilleDemandesEquipe))
-    act(() => pousser?.({ demandes: [DEMANDE], autorises: [] }))
+    act(() => pousser?.({ demandes: [DEMANDE], toutAccepter: false, autorises: [] }))
     // La lecture partie au montage revient APRÈS, avec un état plus ancien.
     await act(async () => rendre?.(ETAT))
     await attendre()
@@ -238,5 +271,54 @@ describe('pastille de l’entrée Équipe', () => {
     poserApi({})
     const vue = await monter(createElement(PastilleDemandesEquipe))
     expect(parId(vue, 'nav-equipe-demandes')).toBeNull()
+  })
+})
+
+describe('« Lancer les demandes des collègues sans me demander » (menu ⚙ du Board)', () => {
+  const caseTout = (vue: HTMLElement): HTMLInputElement =>
+    parId(vue, 'equipe-tout-accepter') as HTMLInputElement
+
+  it('cochée par défaut ; la décocher passe par le réglage local et le dit', async () => {
+    const accepterToutSansDemander = vi.fn(async (actif: boolean) => ({
+      ok: true as const,
+      toutAccepter: actif
+    }))
+    poserApi({
+      demandesRecues: vi.fn(async () => ({ demandes: [], toutAccepter: true, autorises: [] })),
+      onDemandesRecues: vi.fn(() => () => {}),
+      accepterToutSansDemander
+    })
+    const vue = await monter(createElement(AccordDesDemandesDuBoard))
+    expect(caseTout(vue).checked).toBe(true)
+    expect(caseTout(vue).disabled).toBe(false)
+    expect(caseTout(vue).parentElement?.textContent).toBe(
+      'Lancer les demandes des collègues sans me demander'
+    )
+    await cliquer(caseTout(vue))
+    expect(accepterToutSansDemander).toHaveBeenLastCalledWith(false)
+    expect(caseTout(vue).checked).toBe(false)
+  })
+
+  it('un refus du réglage est dit, la case garde l’état connu', async () => {
+    poserApi({
+      demandesRecues: vi.fn(async () => ({ demandes: [], toutAccepter: true, autorises: [] })),
+      onDemandesRecues: vi.fn(() => () => {}),
+      accepterToutSansDemander: vi.fn(async () => ({ ok: false as const, erreur: 'disque plein' }))
+    })
+    const vue = await monter(createElement(AccordDesDemandesDuBoard))
+    await cliquer(caseTout(vue))
+    expect(caseTout(vue).checked).toBe(true)
+    expect(vue.querySelector('[role="alert"]')?.textContent).toContain('disque plein')
+  })
+
+  it('processus principal ou preload d’avant ce réglage : case grisée, redémarrage demandé', async () => {
+    poserApi({
+      demandesRecues: vi.fn(async () => ({ demandes: [], autorises: [] })),
+      onDemandesRecues: vi.fn(() => () => {}),
+      accepterToutSansDemander: vi.fn()
+    })
+    const vue = await monter(createElement(AccordDesDemandesDuBoard))
+    expect(caseTout(vue).disabled).toBe(true)
+    expect(vue.textContent).toContain('Redémarrez Autowin pour régler l’accord des demandes.')
   })
 })

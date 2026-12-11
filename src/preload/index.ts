@@ -950,7 +950,7 @@ const api = {
     cible: CibleDeLaDemande
   ): Promise<ResultatDeDemande<{ id: string }>> =>
     ipcRenderer.invoke('os:demandes-postes:envoyer', a, texte, cible),
-  /** Les demandes des collègues en attente de mon accord, et ma liste « autoriser sans demander ». */
+  /** Les demandes des collègues qui attendent, et mes réglages de l'accord. */
   demandesRecues: (): Promise<EtatDesDemandesRecues> =>
     ipcRenderer.invoke('os:demandes-postes:recues'),
   /** Lance le tour de la demande, puis répond « acceptee » à son expéditeur. */
@@ -971,6 +971,11 @@ const api = {
     actif: boolean
   ): Promise<ResultatDeDemande<{ autorises: string[] }>> =>
     ipcRenderer.invoke('os:demandes-postes:autoriser', compte, actif),
+  /** Lance sans demander (`true`, par défaut) ou fait attendre mon accord les demandes de tous. */
+  accepterToutSansDemander: (
+    actif: boolean
+  ): Promise<ResultatDeDemande<{ toutAccepter: boolean }>> =>
+    ipcRenderer.invoke('os:demandes-postes:tout-accepter', actif),
   /** Les demandes en attente ont changé (une est arrivée, partie ou refusée). */
   onDemandesRecues: (cb: (etat: EtatDesDemandesRecues) => void): (() => void) => {
     const handler = (_e: unknown, etat: EtatDesDemandesRecues): void => cb(etat)

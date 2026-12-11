@@ -1,14 +1,17 @@
 /**
  * LES DEMANDES ENTRE POSTES DANS LA VUE « ÉQUIPE » (plan « Vue Équipe », lot 4).
  *
- * RÉPONDRE AUX DEMANDES REÇUES par le partage du Board (`window.api`, câblé au lot 3) : Accepter,
- * Refuser, « Toujours accepter de … » (liste LOCALE du poste, jamais lue sur le partage). Écrire chez
- * un collègue, l'autre sens, vit avec son fil ouvert dans `FilDUnCollegue.tsx`.
+ * RÉPONDRE AUX DEMANDES REÇUES par le partage du Board (`window.api`, câblé au lot 3). Par défaut,
+ * elles partent sans rien demander ; la case du menu ⚙ du Board (`AccordDesDemandesDuBoard`) le
+ * règle pour ce poste. Décochée, chaque demande attend ici : Accepter, Refuser, « Toujours accepter
+ * de … » (liste LOCALE du poste, jamais lue sur le partage). Cochée, n'attend ici qu'une demande dont
+ * le départ a échoué (fil occupé, projet absent). Écrire chez un collègue, l'autre sens, vit avec son
+ * fil ouvert dans `FilDUnCollegue.tsx`.
  * Et la pastille de l'entrée Équipe dans la navigation : le nombre de demandes en attente, tenu à
  * jour par l'événement du processus principal, pour que le destinataire la voie sans ouvrir la vue.
  *
- * Rien ne part sans l'accord du destinataire : la vue n'envoie que des gestes (accepter, refuser) sur
- * des demandes déjà relues et validées par le processus principal, jamais leur texte. L'expéditeur
+ * La vue n'envoie que des gestes (accepter, refuser, régler) sur des demandes déjà relues et
+ * validées par le processus principal, jamais leur texte. L'expéditeur
  * n'est connu que par le sous-dossier où sa demande a été lue : l'interface dit « de la part du
  * dossier <compte> », le nom qu'il s'est choisi n'est qu'un libellé. Le texte d'une demande reçue
  * est une DONNÉE d'un autre poste : affiché en texte brut, jamais interprété.
@@ -27,6 +30,7 @@ import {
   type Traduire
 } from './equipe-demandes'
 import './EquipeDemandes.css'
+import './PartageDeMesFils.css'
 
 // ———————————————————————————————————————————————————————————————— demandes reçues
 
@@ -77,7 +81,10 @@ export function DemandesRecues({
 
   if (!etat) return null
   const { demandes, autorises, erreur } = etat
-  if (demandes.length === 0 && autorises.length === 0 && !erreur && !retour) return null
+  // Tout accepter rend la liste par collègue sans effet : ni sa case, ni ses comptes ne se montrent.
+  const parCollegue = etat.toutAccepter !== true
+  const listeVisible = parCollegue && autorises.length > 0
+  if (demandes.length === 0 && !listeVisible && !erreur && !retour) return null
 
   /** Retire la demande traitée tout de suite ; l'événement du processus principal confirmera. */
   const retirer = (d: DemandeRecue): void =>
@@ -240,26 +247,28 @@ export function DemandesRecues({
                   >
                     {t('recues.refuser')}
                   </button>
-                  <label
-                    className="equipe-demande-toujours"
-                    title={t('recues.toujoursAide', { compte: d.compte })}
-                  >
-                    <input
-                      type="checkbox"
-                      data-testid={`equipe-demande-toujours-${d.id}`}
-                      checked={autorise}
-                      disabled={!window.api?.autoriserSansDemander}
-                      onChange={(e) => void autoriser(d.compte, e.currentTarget.checked)}
-                    />
-                    <span>
-                      {t(
-                        commenceParUneVoyelle(d.nom) ? 'recues.toujoursElide' : 'recues.toujours',
-                        {
-                          nom: d.nom
-                        }
-                      )}
-                    </span>
-                  </label>
+                  {parCollegue && (
+                    <label
+                      className="equipe-demande-toujours"
+                      title={t('recues.toujoursAide', { compte: d.compte })}
+                    >
+                      <input
+                        type="checkbox"
+                        data-testid={`equipe-demande-toujours-${d.id}`}
+                        checked={autorise}
+                        disabled={!window.api?.autoriserSansDemander}
+                        onChange={(e) => void autoriser(d.compte, e.currentTarget.checked)}
+                      />
+                      <span>
+                        {t(
+                          commenceParUneVoyelle(d.nom) ? 'recues.toujoursElide' : 'recues.toujours',
+                          {
+                            nom: d.nom
+                          }
+                        )}
+                      </span>
+                    </label>
+                  )}
                 </div>
               </li>
             )
@@ -268,7 +277,7 @@ export function DemandesRecues({
       )}
       {/* La liste « autoriser sans demander » se retire d'ici même quand aucune demande n'attend :
           sinon une autorisation donnée une fois ne se reprendrait plus. */}
-      {autorises.length > 0 && (
+      {listeVisible && (
         <div className="equipe-autorises" data-testid="equipe-autorises">
           <span>{t('recues.autorises')}</span>
           {autorises.map((c) => (
@@ -287,5 +296,71 @@ export function DemandesRecues({
         </div>
       )}
     </section>
+  )
+}
+
+/**
+ * « Lancer les demandes des collègues sans me demander », dans le menu ⚙ du Board sous « Partager mes
+ * fils » : cochée par défaut. Décochée, chaque demande attend l'accord de ce poste dans la section
+ * « Demandes reçues ». L'état suit l'événement du processus principal, comme cette section. Preload
+ * ou processus principal d'avant ce réglage (canal ou champ absent) : la case grisée le dit.
+ */
+export function AccordDesDemandesDuBoard(): React.JSX.Element {
+  const { t } = useTextesEquipe()
+  const { etat, poser } = useDemandesRecues()
+  const [enCours, setEnCours] = useState(false)
+  const [echec, setEchec] = useState<string | null>(null)
+  const vivant = useRef(true)
+  useEffect(() => {
+    vivant.current = true
+    return () => {
+      vivant.current = false
+    }
+  }, [])
+
+  const regler = window.api?.accepterToutSansDemander
+  const connu = typeof etat?.toutAccepter === 'boolean'
+  const disponible = typeof regler === 'function' && connu
+
+  const basculer = async (actif: boolean): Promise<void> => {
+    if (!regler) return
+    setEnCours(true)
+    try {
+      const r = await regler(actif)
+      if (!vivant.current) return
+      if (r.ok) {
+        poser((avant) => (avant ? { ...avant, toutAccepter: r.toutAccepter } : avant))
+        setEchec(null)
+      } else setEchec(r.erreur)
+    } catch (e) {
+      if (vivant.current) setEchec(messageDErreur(e))
+    } finally {
+      if (vivant.current) setEnCours(false)
+    }
+  }
+
+  return (
+    <div className="besoins-rouage-partage" data-testid="besoins-rouage-accord">
+      <div className="equipe-partage">
+        <label className="equipe-partage-interrupteur" title={t('accord.aide')}>
+          <input
+            type="checkbox"
+            data-testid="equipe-tout-accepter"
+            checked={etat?.toutAccepter ?? true}
+            disabled={!disponible || enCours}
+            onChange={(e) => void basculer(e.currentTarget.checked)}
+          />
+          <span>{t('accord.libelle')}</span>
+        </label>
+        {etat && !disponible && (
+          <span className="equipe-partage-etat">{t('accord.indisponible')}</span>
+        )}
+      </div>
+      {echec && (
+        <p className="besoins-rouage-partage-echec" role="alert">
+          {t('recues.echecGeste', { erreur: echec })}
+        </p>
+      )}
+    </div>
   )
 }

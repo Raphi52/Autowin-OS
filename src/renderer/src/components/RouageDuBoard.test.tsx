@@ -10,7 +10,8 @@ import { RouageDuBoard } from './RouageDuBoard'
  * le nom d'usage », au-dessus de la liste des projets). Entrée qui doit faire échouer ce fichier :
  * « Actualiser » ou le nom absents du menu, la liste des projets posée au-dessus du nom, un nom
  * enregistré qui ne recalcule pas le Board, ou « Partager mes fils » absent sous le nom, lu menu
- * fermé, ou dont la case ne coupe pas le partage.
+ * fermé, ou dont la case ne coupe pas le partage, ou « Lancer les demandes des collègues sans me
+ * demander » absent sous lui.
  */
 beforeAll(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -73,6 +74,7 @@ describe('RouageDuBoard', () => {
       'besoins-actualiser',
       'besoins-rouage-nom',
       'besoins-rouage-partage',
+      'besoins-rouage-accord',
       'liste-des-projets'
     ])
     expect(par(vue, 'besoins-rouage-nom-saisie')).not.toBeNull()

@@ -40,11 +40,11 @@ export const TEXTES_FR = {
   'nouveau.bouton': 'Nouveau fil chez {nom}',
   'nouveau.projet': 'Projet',
   'nouveau.aide':
-    'Un fil neuf s’ouvre dans ce projet chez {nom}, s’il accepte. Projets proposés : ceux de ses fils partagés.',
+    'Un fil neuf s’ouvre dans ce projet chez {nom}. Projets proposés : ceux de ses fils partagés.',
   'envois.titre': 'Vos demandes',
   'envois.echec': 'Suivi de vos demandes illisible : {erreur}',
   'envoi.date': 'Envoyée le {date}',
-  'envoi.envoyee': 'En attente de son accord',
+  'envoi.envoyee': 'En attente de son Autowin',
   'envoi.acceptee': 'Acceptée le {date}',
   'envoi.refusee': 'Refusée le {date}',
   'envoi.voirFil': 'Voir le fil',
@@ -68,6 +68,10 @@ export const TEXTES_FR = {
   'recues.refuseeElide': 'Demande d’{nom} refusée : rien n’est parti.',
   'recues.autorises': 'Acceptés sans vous demander :',
   'recues.retirer': 'Ne plus accepter sans demander les demandes du dossier {compte}',
+  'accord.libelle': 'Lancer les demandes des collègues sans me demander',
+  'accord.aide':
+    'Coché par défaut : la demande d’un collègue part tout de suite dans votre Autowin. Décoché : chacune attend votre accord, sauf celles des collègues que vous acceptez toujours. Réglage gardé sur ce poste seulement.',
+  'accord.indisponible': 'Redémarrez Autowin pour régler l’accord des demandes.',
   'pastille.une': '{n} demande d’un collègue en attente de votre accord',
   'pastille.plusieurs': '{n} demandes de collègues en attente de votre accord'
 }
@@ -104,11 +108,11 @@ export const TEXTES_EN: Record<CleEquipe, string> = {
   'nouveau.bouton': 'New thread for {nom}',
   'nouveau.projet': 'Project',
   'nouveau.aide':
-    'A new thread opens in this project on {nom}’s computer, if they accept. Projects offered: those of their shared threads.',
+    'A new thread opens in this project on {nom}’s computer. Projects offered: those of their shared threads.',
   'envois.titre': 'Your requests',
   'envois.echec': 'Could not read the follow-up of your requests: {erreur}',
   'envoi.date': 'Sent on {date}',
-  'envoi.envoyee': 'Waiting for their approval',
+  'envoi.envoyee': 'Waiting for their Autowin',
   'envoi.acceptee': 'Accepted on {date}',
   'envoi.refusee': 'Declined on {date}',
   'envoi.voirFil': 'See the thread',
@@ -132,6 +136,10 @@ export const TEXTES_EN: Record<CleEquipe, string> = {
   'recues.refuseeElide': 'Request from {nom} declined: nothing was started.',
   'recues.autorises': 'Accepted without asking you:',
   'recues.retirer': 'Stop accepting without asking the requests from the {compte} folder',
+  'accord.libelle': 'Run colleagues’ requests without asking me',
+  'accord.aide':
+    'On by default: a colleague’s request runs right away in your Autowin. Off: each one waits for your approval, except from colleagues you always accept. Setting kept on this computer only.',
+  'accord.indisponible': 'Restart Autowin to set the approval of requests.',
   'pastille.une': '{n} request from a colleague awaiting your approval',
   'pastille.plusieurs': '{n} requests from colleagues awaiting your approval'
 }

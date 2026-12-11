@@ -249,7 +249,7 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
     expect(window.api?.pilotChat).not.toHaveBeenCalled()
     // Ma demande s'affiche dans le fil, en bulle à moi, comme mes messages dans mon chat.
     const bulle = parId(h.container, 'equipe-envoi-e-9') as HTMLElement
-    expect(bulle.textContent).toContain('En attente de son accord')
+    expect(bulle.textContent).toContain('En attente de son Autowin')
     expect(bulle.classList.contains('user')).toBe(true)
     expect(parId(h.container, 'fil-collegue-messages')?.contains(bulle)).toBe(true)
   })
@@ -675,7 +675,7 @@ describe('écrire chez un collègue', () => {
         onOuvrirFil: onVoirFil
       })
     )
-    expect(parId(vue, 'equipe-envoi-e-1')?.textContent).toContain('En attente de son accord')
+    expect(parId(vue, 'equipe-envoi-e-1')?.textContent).toContain('En attente de son Autowin')
     expect(parId(vue, 'equipe-envoi-e-2')?.textContent).toContain('Acceptée le')
     expect(parId(vue, 'equipe-envoi-e-3')?.textContent).toContain('Refusée le')
     // Seul l'envoi accepté mène à un fil ; le lien ouvre CE fil.

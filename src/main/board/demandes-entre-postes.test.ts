@@ -85,15 +85,34 @@ function fichiers(racine: string): string[] {
 const JOUR = 86_400_000
 
 /**
+ * Un dossier de données où le poste a décoché « tout accepter » : la plupart des tests jouent les
+ * gestes Accepter et Refuser, qui n'ont lieu que sur un poste qui demande son accord. Un réglage
+ * déjà posé (redémarrage) est gardé.
+ */
+function donneesQuiDemandent(donnees = temp()): string {
+  const fichier = join(donnees, FICHIER_DES_COMPTES_AUTORISES)
+  if (!existsSync(fichier))
+    writeFileSync(fichier, JSON.stringify({ comptes: [], toutAccepter: false }))
+  return donnees
+}
+
+/**
  * Un poste : son sous-dossier du partage, son dossier de données, ses fils, et un `lancer` espion.
- * Deux postes partagent le même `partage` : c'est l'aller-retour entre deux Autowin.
+ * Deux postes partagent le même `partage` : c'est l'aller-retour entre deux Autowin. Sans
+ * `toutAccepter: true`, il demande son accord (`donneesQuiDemandent`).
  */
 function unPoste(
   partage: string,
   compte: string,
-  options: Partial<DependancesDesDemandes> & { fils?: string[]; donnees?: string } = {}
+  options: Partial<DependancesDesDemandes> & {
+    fils?: string[]
+    donnees?: string
+    toutAccepter?: boolean
+  } = {}
 ) {
-  const donnees = options.donnees ?? temp()
+  const donnees = options.toutAccepter
+    ? (options.donnees ?? temp())
+    : donneesQuiDemandent(options.donnees)
   const fils = new Set(options.fils ?? [])
   const lancer = vi.fn(
     async (_id: string, _prompt: string) => ({ ok: true }) as { ok: boolean; error?: string }
@@ -245,21 +264,100 @@ describe('demandes entre postes — aller-retour entre deux postes', () => {
   })
 })
 
-describe('demandes entre postes — jamais sans l’accord du destinataire (D5)', () => {
+describe('demandes entre postes — tout accepter, le réglage par défaut', () => {
+  it('sans réglage, la demande d’un collègue part à la relève, une fois, et l’expéditeur le lit', async () => {
+    const partage = temp()
+    const alice = unPoste(partage, 'alice')
+    const bob = unPoste(partage, 'bob', { fils: ['conv-7'], toutAccepter: true })
+    expect((await bob.poste.recues()).toutAccepter).toBe(true)
+    const envoi = await alice.poste.envoyer('bob', 'Vas-y', { conversationId: 'conv-7' })
+    const id = envoi.ok ? envoi.id : ''
+
+    await bob.poste.relever()
+    await bob.poste.relever()
+    expect(bob.lancer).toHaveBeenCalledTimes(1)
+    expect(bob.lancer).toHaveBeenCalledWith('conv-7', 'Demande de Alice depuis son Autowin : Vas-y')
+    expect((await bob.poste.recues()).demandes).toEqual([])
+    expect((await alice.poste.mesEnvois()).envois).toMatchObject([{ id, statut: 'acceptee' }])
+  })
+
+  it('décoché, la demande attend l’accord, même après un redémarrage ; recoché, elle part', async () => {
+    const partage = temp()
+    const donnees = temp()
+    const alice = unPoste(partage, 'alice')
+    const bob = unPoste(partage, 'bob', { fils: ['conv-7'], donnees, toutAccepter: true })
+
+    expect(await bob.poste.accepterToutSansDemander(false)).toEqual({
+      ok: true,
+      toutAccepter: false
+    })
+    // Rangé dans le dossier de données du poste, jamais sur le partage.
+    expect(JSON.parse(readFileSync(join(donnees, FICHIER_DES_COMPTES_AUTORISES), 'utf8'))).toEqual({
+      comptes: [],
+      toutAccepter: false
+    })
+    expect(existsSync(join(partage, 'bob', FICHIER_DES_COMPTES_AUTORISES))).toBe(false)
+    expect(bob.signalements.at(-1)?.toutAccepter).toBe(false)
+
+    await alice.poste.envoyer('bob', 'Attends', { conversationId: 'conv-7' })
+    const apres = unPoste(partage, 'bob', { fils: ['conv-7'], donnees, toutAccepter: true })
+    await apres.poste.relever()
+    await apres.poste.relever()
+    expect(apres.lancer).not.toHaveBeenCalled()
+    expect((await apres.poste.recues()).demandes).toHaveLength(1)
+
+    expect(await apres.poste.accepterToutSansDemander(true)).toEqual({
+      ok: true,
+      toutAccepter: true
+    })
+    await apres.poste.relever()
+    expect(apres.lancer).toHaveBeenCalledTimes(1)
+  })
+
+  it('changer un réglage ne perd pas l’autre ; une valeur qui n’est pas un booléen est refusée', async () => {
+    const bob = unPoste(temp(), 'bob', { toutAccepter: true })
+    await bob.poste.autoriserSansDemander('alice', true)
+    await bob.poste.accepterToutSansDemander(false)
+    await bob.poste.autoriserSansDemander('carol', true)
+    expect(
+      JSON.parse(readFileSync(join(bob.donnees, FICHIER_DES_COMPTES_AUTORISES), 'utf8'))
+    ).toEqual({ comptes: ['alice', 'carol'], toutAccepter: false })
+    expect(await bob.poste.accepterToutSansDemander('oui')).toMatchObject({ ok: false })
+    expect((await bob.poste.recues()).toutAccepter).toBe(false)
+  })
+
+  it('un réglage illisible demande l’accord plutôt que de tout lancer', async () => {
+    const partage = temp()
+    const donnees = temp()
+    writeFileSync(join(donnees, FICHIER_DES_COMPTES_AUTORISES), '{ pas du json')
+    const alice = unPoste(partage, 'alice')
+    const bob = unPoste(partage, 'bob', { fils: ['conv-7'], donnees, toutAccepter: true })
+    await alice.poste.envoyer('bob', 'Lance-toi', { conversationId: 'conv-7' })
+    await bob.poste.relever()
+    expect(bob.lancer).not.toHaveBeenCalled()
+    expect((await bob.poste.recues()).toutAccepter).toBe(false)
+  })
+})
+
+describe('demandes entre postes — le poste qui demande son accord (D5)', () => {
   it('une demande d’un compte non autorisé n’est jamais lancée sans accepter()', async () => {
     const partage = temp()
     const alice = unPoste(partage, 'alice')
     const bob = unPoste(partage, 'bob', { fils: ['conv-7'] })
     await alice.poste.envoyer('bob', 'Lance-toi', { conversationId: 'conv-7' })
-    // Une liste « autorisés » posée sur le PARTAGE (chez alice et chez bob) ne vaut rien.
+    // Des réglages posés sur le PARTAGE (chez alice et chez bob) ne valent rien.
     mkdirSync(join(partage, 'bob'), { recursive: true })
     for (const ou of [join(partage, 'alice'), join(partage, 'bob')])
-      writeFileSync(join(ou, FICHIER_DES_COMPTES_AUTORISES), JSON.stringify({ comptes: ['alice'] }))
+      writeFileSync(
+        join(ou, FICHIER_DES_COMPTES_AUTORISES),
+        JSON.stringify({ comptes: ['alice'], toutAccepter: true })
+      )
 
     for (let i = 0; i < 3; i++) await bob.poste.relever()
     expect(bob.lancer).not.toHaveBeenCalled()
     expect((await bob.poste.recues()).demandes).toHaveLength(1)
     expect((await bob.poste.recues()).autorises).toEqual([])
+    expect((await bob.poste.recues()).toutAccepter).toBe(false)
   })
 
   it('un compte de la liste LOCALE « autoriser sans demander » part à la relève, une fois', async () => {
@@ -277,7 +375,8 @@ describe('demandes entre postes — jamais sans l’accord du destinataire (D5)'
     expect(
       JSON.parse(readFileSync(join(bob.donnees, FICHIER_DES_COMPTES_AUTORISES), 'utf8'))
     ).toEqual({
-      comptes: ['alice']
+      comptes: ['alice'],
+      toutAccepter: false
     })
     expect(existsSync(join(partage, 'bob', FICHIER_DES_COMPTES_AUTORISES))).toBe(false)
 
@@ -478,7 +577,7 @@ describe('demandes entre postes — fichiers piégés écartés', () => {
     const bob = creerDemandesEntrePostes({
       ou: () => ({ dossier, poste: 'bob' }),
       nom: () => 'Bob',
-      donnees: temp(),
+      donnees: donneesQuiDemandent(),
       filExiste: () => true,
       ouvrirFil: () => ({ ok: false, erreur: 'non' }),
       lancer: vi.fn(async () => ({ ok: true }))

@@ -943,7 +943,13 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //     `<dossier du Board>\<mon compte>\reglages\<compte>\<id>.json`. Le poste qui le relit
     //     n'applique qu'a un fil qu'il partage, un modele de SON catalogue, un compte a LUI.
     //   `unguarded` reste VIDE.
-    expect(handlers).toHaveLength(321)
+    // MISE A JOUR 2026-12-11 — 321 -> 322, MESURE par ce test (rouge a 322 avec 321 attendus) :
+    //   `os:demandes-postes:tout-accepter` (`ipc/demandes-entre-postes.ts`) — le reglage LOCAL
+    //     « tout accepter » des demandes entre postes ; garde 'Demandes entre postes' des sa
+    //     PREMIERE ligne. Seul un booleen compte ; n'ecrit que `demandes-autorisees.json` (donnees
+    //     de l'app), jamais lu sur le partage.
+    //   `unguarded` reste VIDE.
+    expect(handlers).toHaveLength(322)
     expect(unguarded).toEqual([])
   })
 
