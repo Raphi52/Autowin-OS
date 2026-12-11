@@ -260,10 +260,34 @@ async function touche(cle: string): Promise<void> {
   await attendre()
 }
 
-const filsDuCollegue = (vue: HTMLElement): string[] =>
-  [...vue.querySelectorAll('[data-testid^="chat-fil-collegue-"]')].map(
-    (l) => l.getAttribute('data-testid') ?? ''
+/** Les lignes de SA liste, une fois chacune (« Récent » en répète), dans l'ordre d'affichage. */
+const filsDuCollegue = (vue: HTMLElement): string[] => [
+  ...new Set(
+    [...vue.querySelectorAll('[data-testid="chat-fils-collegue"] .conv-item')].map(
+      (l) => `chat-fil-collegue-${l.getAttribute('data-conversation-id') ?? ''}`
+    )
   )
+]
+
+/** La première ligne de SA liste pour ce fil (celle de « Récent »). */
+const ligne = (vue: HTMLElement, id: string): HTMLElement | null =>
+  vue.querySelector(`[data-testid="chat-fils-collegue"] [data-conversation-id="${id}"]`)
+
+/** Ses groupes tels qu'affichés : nom, compte, et les fils de chacun. */
+function groupesAffiches(vue: HTMLElement): Array<{ nom: string; compte: string; fils: string[] }> {
+  const groupes: Array<{ nom: string; compte: string; fils: string[] }> = []
+  for (const el of vue.querySelector('[data-testid="chat-fils-collegue"]')?.children ?? []) {
+    if (el.classList.contains('conv-group'))
+      groupes.push({
+        nom: el.querySelector('.conv-group-label')?.textContent ?? '',
+        compte: el.querySelector('.conv-group-count')?.textContent ?? '',
+        fils: []
+      })
+    else if (el.classList.contains('conv-item'))
+      groupes.at(-1)?.fils.push(el.getAttribute('data-conversation-id') ?? '')
+  }
+  return groupes
+}
 
 afterEach(() => {
   act(() => racine?.unmount())
@@ -371,7 +395,7 @@ describe('liste des fils du chat : le menu des collègues', () => {
     expect(barre.getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('un collègue choisi : SES fils, du plus récent au plus ancien, avec projet et date', async () => {
+  it('un collègue choisi : SES fils, du plus récent au plus ancien', async () => {
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
     const vue = await monter()
     await choisir(vue, 'alice')
@@ -385,12 +409,62 @@ describe('liste des fils du chat : le menu des collègues', () => {
       'chat-fil-collegue-conv-11',
       'chat-fil-collegue-conv-12'
     ])
-    const ligne = parId(vue, 'chat-fil-collegue-conv-11')
-    expect(ligne?.textContent).toContain('Export comptable')
-    expect(ligne?.textContent).toContain('Compta')
-    expect(ligne?.textContent).toMatch(/09\/12\/2026/)
+    expect(ligne(vue, 'conv-11')?.textContent).toContain('Export comptable')
     expect(vue.querySelector('.conv-new-title')?.textContent).toBe('Nouveau fil chez Alice Martin')
     expect(etatLu(vue).compte).toBe('alice')
+  })
+
+  /*
+   * 2026-12-11 : « tout le reste que t'as oublié en oubliant de regarder l'existant ». Sa liste
+   * avait ses propres lignes : ni perle d'état, ni groupes, projet et date à la place de la ligne
+   * de détail. ENTRÉE QUI DOIT FAIRE ÉCHOUER CE TEST : une ligne qui n'est pas celle de mes fils,
+   * des fils à plat sans « Récent » ni groupe par projet, ou un geste de MES fils (glisser, ⋮)
+   * offert sur les siens.
+   */
+  it('SA liste a mes groupes et mes lignes : « Récent », un groupe par projet, la perle et le détail', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
+    const vue = await monter()
+    await choisir(vue, 'alice')
+    expect(groupesAffiches(vue)).toEqual([
+      { nom: 'Récent', compte: '3', fils: ['conv-10', 'conv-11', 'conv-12'] },
+      { nom: 'Factures', compte: '2', fils: ['conv-10', 'conv-12'] },
+      { nom: 'Compta', compte: '1', fils: ['conv-11'] }
+    ])
+    const export_ = ligne(vue, 'conv-11')
+    // La perle d'état de mes lignes, et leur ligne de détail : l'identifiant et le nombre de messages.
+    expect(export_?.querySelector('.conv-state-slot .conversation-state')).not.toBeNull()
+    expect(export_?.querySelector('.conv-meta')?.textContent).toContain('conv-11')
+    expect(export_?.querySelector('.conv-meta')?.textContent).toContain('4 messages')
+    // Ses identifiants désignent aussi mes fils : rien ne s'y glisse vers un de mes groupes.
+    expect(export_?.getAttribute('draggable')).toBe('false')
+    // Un groupe se replie comme les miens.
+    await cliquer(vue.querySelector('[data-testid="conv-group-Factures"] .conv-group-head'))
+    expect(groupesAffiches(vue)[1]).toEqual({ nom: 'Factures', compte: '2', fils: [] })
+  })
+
+  /*
+   * 2026-12-11 : « le menu Actions à droite de chaque conv aussi ». ENTRÉE QUI DOIT FAIRE ÉCHOUER
+   * CE TEST : un fil de collègue sans ⋮, ou un ⋮ qui offre un geste de MON menu (renommer, ranger,
+   * archiver, supprimer), qui partirait sur mon fil du même identifiant.
+   */
+  it('chaque fil de collègue a son menu ⋮ : ouvrir ou copier, jamais un geste sur mon fil', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
+    const vue = await monter()
+    await choisir(vue, 'alice')
+    await cliquer(ligne(vue, 'conv-11')?.querySelector('.conv-menu-trigger') ?? null)
+    const menu = document.querySelector('[data-testid="conv-menu-collegue"]')
+    expect(menu?.classList.contains('conv-menu-pop')).toBe(true)
+    expect(
+      [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].map((b) => b.textContent)
+    ).toEqual(['↗Ouvrir son fil', '⧉Copier l’identifiant'])
+    expect(menu?.getAttribute('title')).toContain('se fait sur son poste')
+    await cliquer(document.querySelector('[data-testid="conv-menu-collegue-ouvrir"]'))
+    expect(document.querySelector('[data-testid="conv-menu-collegue"]')).toBeNull()
+    expect(etatLu(vue).selection).toEqual({
+      compte: 'alice',
+      conversationId: 'conv-11',
+      nouveau: false
+    })
   })
 
   it('le bouton Importer : « Moi », il importe ici ; un collègue choisi, le fil part chez lui', async () => {
@@ -434,7 +508,7 @@ describe('liste des fils du chat : le menu des collègues', () => {
       'chat-fil-collegue-conv-12'
     ])
     // Mêmes pièces que la ligne de mes fils chefs (ChatView.signe-super-conv.test.tsx).
-    const chef = parId(vue, 'chat-fil-collegue-conv-10')
+    const chef = ligne(vue, 'conv-10')
     expect(chef?.classList.contains('conv-item--super')).toBe(true)
     expect(chef?.querySelector('.conv-sc-pile')).not.toBeNull()
     expect(
@@ -450,7 +524,7 @@ describe('liste des fils du chat : le menu des collègues', () => {
     expect(question?.getAttribute('title')).toBe(
       'Le lot 2 attend une réponse chez Alice Martin — l’ouvrir'
     )
-    const seul = parId(vue, 'chat-fil-collegue-conv-11')
+    const seul = ligne(vue, 'conv-11')
     expect(seul?.classList.contains('conv-item--super')).toBe(false)
     expect(
       seul?.querySelector('.conv-sc-pile, .conv-sc-jauge, .conv-sc-compte, .conv-sc-question')
@@ -505,14 +579,14 @@ describe('liste des fils du chat : le menu des collègues', () => {
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
     const vue = await monter()
     await choisir(vue, 'alice')
-    await cliquer(parId(vue, 'chat-fil-collegue-conv-11')?.querySelector('button') ?? null)
+    await cliquer(ligne(vue, 'conv-11')?.querySelector('.conv-pick') ?? null)
     expect(etatLu(vue).selection).toEqual({
       compte: 'alice',
       conversationId: 'conv-11',
       nouveau: false
     })
-    expect(parId(vue, 'chat-fil-collegue-conv-11')?.className).toContain('active')
-    expect(parId(vue, 'chat-fil-collegue-conv-10')?.className).not.toContain('active')
+    expect(ligne(vue, 'conv-11')?.className).toContain('active')
+    expect(ligne(vue, 'conv-10')?.className).not.toContain('active')
     await choisir(vue, 'moi')
     expect(etatLu(vue).selection).toBeNull()
   })

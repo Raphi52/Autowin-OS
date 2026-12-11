@@ -230,7 +230,6 @@
 /* components/ChatView.css — tailles */
 :root[data-theme^='malvoyant-'] .conv-search input,
 :root[data-theme^='malvoyant-'] .conv-search-empty,
-:root[data-theme^='malvoyant-'] .chat-fil-collegue-meta,
 :root[data-theme^='malvoyant-'] .conv-date-sort,
 :root[data-theme^='malvoyant-'] .conv-group-head,
 :root[data-theme^='malvoyant-'] .conv-group-chevron,
@@ -307,8 +306,6 @@
 :root[data-theme^='malvoyant-'] .thinking-frise-erreur,
 :root[data-theme^='malvoyant-'] .thinking-frise-icone[data-famille='commande']::before,
 :root[data-theme^='malvoyant-'] .msg-lecture-etiquette,
-:root[data-theme^='malvoyant-'] .fil-collegue-plan-kicker,
-:root[data-theme^='malvoyant-'] .fil-collegue-lot-rang,
 :root[data-theme^='malvoyant-'] .fil-collegue-envoi-etat,
 :root[data-theme^='malvoyant-'] .equipe-ecrire-note {
   font-size: 13px;

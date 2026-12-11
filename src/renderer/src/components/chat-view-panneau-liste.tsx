@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useRef } from 'react'
 import { VueMesuree } from './VueMesuree'
 import { texteFil, texteDeLaSituation, LIBELLE_FILTRE_STATUT } from './chat-view-outils'
 import { LigneLimiteDeModele } from './LigneLimiteDeModele'
@@ -12,7 +12,7 @@ import {
   type RuntimeModel,
   type OrchestratorModelOption
 } from './chat-view-model'
-import { replierPourRecherche, type ConversationSearchHit } from './conversation-search'
+import type { ConversationSearchHit } from './conversation-search'
 import {
   choisirCollegue,
   ouvrirChezLeCollegue,
@@ -24,8 +24,7 @@ import { couleurDePersonne } from './couleur-de-personne'
 import { DemandesRecues } from './EquipeDemandes'
 import { dateCourte, useDemandesRecues } from './equipe-demandes'
 import { ChoixDuCollegue, type PersonneAChoisir } from './ChoixDuCollegue'
-import { lignesDuCollegue, lotsDesChefs, signeDuChef } from './lots-chez-le-collegue'
-import { JaugeSuperConv } from './SigneSuperConv'
+import { ListeDUnCollegue } from './ListeDUnCollegue'
 import { useTextesEquipe } from '../textes-ecrans/equipe'
 import type { Conv } from './chat-view-types'
 import type { CoupureParLimiteDeModele, SituationDeReprise } from '../../../shared/reprise-quota'
@@ -213,37 +212,6 @@ export function PanneauDesConversations({
   const personnes = personnesDuPartage(donnees)
   // Le collègue choisi, s'il partage encore un fil ; sinon « Moi ».
   const collegue = donnees?.collegues.find((c) => c.compte === compte && c.fils.length > 0) ?? null
-  // Ses fils, du plus récent au plus ancien ; la recherche les filtre sur le titre et le projet.
-  // Ses lots se rangent sous leur chef, comme dans ma liste ; une recherche les montre tous.
-  const filsDuCollegue = useMemo(() => {
-    if (!collegue) return []
-    const terme = replierPourRecherche(convQuery.trim())
-    return lignesDuCollegue(collegue.fils, Boolean(terme))
-      .filter(
-        (f) =>
-          !terme ||
-          replierPourRecherche(f.titre).includes(terme) ||
-          replierPourRecherche(f.projet.libelle).includes(terme)
-      )
-      .sort((a, b) => Date.parse(b.derniereActivite) - Date.parse(a.derniereActivite))
-  }, [collegue, convQuery])
-  // Le signe de chacun de ses fils chefs : pile, jauge et compte, comme ceux de ma liste.
-  const signesDuCollegue = useMemo(
-    () =>
-      new Map(
-        [...(collegue ? lotsDesChefs(collegue.fils) : [])].map(([chef, lots]) => [
-          chef,
-          signeDuChef(lots)
-        ])
-      ),
-    [collegue]
-  )
-  // Le lot ouvert n'a pas de ligne : c'est son chef qui dit où l'on est dans la liste.
-  const filOuvertChezLui =
-    collegue && selection?.nouveau === false && selection.compte === collegue.compte
-      ? (collegue.fils.find((f) => f.conversationId === selection.conversationId)?.lot?.chef ??
-        selection.conversationId)
-      : null
   const nouveauChezLui = Boolean(
     collegue && selection?.nouveau && selection.compte === collegue.compte
   )
@@ -498,95 +466,9 @@ export function PanneauDesConversations({
               déroulé (ChatView.gel-liste-detail.test.tsx). L'état du déroulé vit dans ConvListeProgressive,
               qui porte aussi la zone `.conv-list`. */}
         {collegue ? (
-          // SES fils, à la place des miens. Un clic pose la sélection que la colonne principale lit.
-          <div
-            className="conv-list scroll-y"
-            role="list"
-            aria-label={texteFil('collegues.liste.aria', { nom: collegue.nom })}
-            data-testid="chat-fils-collegue"
-          >
-            {filsDuCollegue.length === 0 && (
-              <div className="conv-search-empty">{texteFil('liste.aucunResultat')}</div>
-            )}
-            {filsDuCollegue.map((f) => {
-              const ouvert =
-                filOuvertChezLui === f.conversationId ||
-                (selection?.nouveau === false &&
-                  selection.compte === collegue.compte &&
-                  selection.conversationId === f.conversationId)
-              const signe = signesDuCollegue.get(f.conversationId)
-              const titre = <span className="conv-label">{f.titre || f.conversationId}</span>
-              return (
-                <div
-                  key={f.conversationId}
-                  role="listitem"
-                  className={`conv-item chat-fil-collegue${ouvert ? ' active' : ''}${signe ? ' conv-item--super' : ''}`}
-                  data-testid={`chat-fil-collegue-${f.conversationId}`}
-                >
-                  <button
-                    type="button"
-                    className="conv-pick"
-                    aria-pressed={ouvert}
-                    onClick={() =>
-                      ouvrirChezLeCollegue({
-                        compte: collegue.compte,
-                        conversationId: f.conversationId,
-                        nouveau: false
-                      })
-                    }
-                  >
-                    <span className="conv-copy">
-                      {signe ? (
-                        // Mêmes pièces que la ligne de mes fils chefs (`chat-view-outils.tsx`).
-                        // Le raccourci n'est pas un bouton (pas de bouton dans un bouton) : au
-                        // clavier, le lot s'ouvre depuis la liste du plan, dans le fil du chef.
-                        <>
-                          <span className="conv-sc-tete">
-                            {titre}
-                            {signe.question && (
-                              <span
-                                className="conv-sc-question"
-                                title={texteFil('collegues.lots.question', {
-                                  rang: signe.question.rang,
-                                  nom: collegue.nom
-                                })}
-                                onClick={(event) => {
-                                  event.stopPropagation()
-                                  ouvrirChezLeCollegue({
-                                    compte: collegue.compte,
-                                    conversationId: signe.question?.fil ?? f.conversationId,
-                                    nouveau: false
-                                  })
-                                }}
-                              >
-                                {signe.question.rang} ?
-                              </span>
-                            )}
-                            <span
-                              className={`conv-sc-compte tnum${signe.finis === signe.total ? ' is-fini' : ''}`}
-                              title={texteFil('liste.superConv.compte', {
-                                finis: signe.finis,
-                                total: signe.total
-                              })}
-                            >
-                              {signe.finis}/{signe.total}
-                            </span>
-                          </span>
-                          <JaugeSuperConv segments={signe.segments} />
-                        </>
-                      ) : (
-                        titre
-                      )}
-                      <span className="chat-fil-collegue-meta">
-                        {f.projet.libelle} · {dateCourte(f.derniereActivite)}
-                      </span>
-                    </span>
-                  </button>
-                  {signe && <span className="conv-sc-pile" aria-hidden="true" />}
-                </div>
-              )
-            })}
-          </div>
+          // SES fils, à la place des miens, dans mes groupes et mes lignes. Un clic pose la
+          // sélection que la colonne principale lit.
+          <ListeDUnCollegue collegue={collegue} convQuery={convQuery} selection={selection} />
         ) : (
           <ConvListeProgressive total={lignesAffichables} rendre={rendreLignesListe}>
             {convs.length === 0 && (

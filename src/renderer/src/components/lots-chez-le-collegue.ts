@@ -1,5 +1,17 @@
-import type { FilDeLIndex } from '../../../shared/fils-partages'
+import type { EtatDuLotPartage, FilDeLIndex } from '../../../shared/fils-partages'
+import type { Langue } from '../../../shared/langue'
+import type { EtatDuLot, LotDuPlan, PlanDeLots } from '../../../shared/plan-de-lots'
+import type { LienDeLot } from './chat-view-outils'
+import type { Conv } from './chat-view-types'
+import {
+  groupeRecent,
+  groupesVisibles,
+  grouperConversations,
+  ordonnerGroupes,
+  type ConversationGroup
+} from './conversation-groups'
 import type { EtatDuSegment, SigneSuperConv } from './signe-super-conv'
+import type { OngletSuperConv } from './SuperConvMosaique'
 
 /**
  * LES LOTS D'UN COLLÈGUE RANGÉS SOUS LEUR FIL CHEF, COMME DANS MA LISTE (`lots-dans-la-liste.ts`).
@@ -24,6 +36,87 @@ export function lotsDesChefs(fils: readonly FilDeLIndex[]): ReadonlyMap<string, 
   return lots
 }
 
+/**
+ * Un fil d'un collègue au format de MES fils, pour la ligne de ma liste (`LigneConversation`). Son
+ * index ne dit pas qui a écrit le dernier message : la perle d'un fil seul est celle d'un fil
+ * terminé. Celle d'un lot suit l'état que son partage dit, comme le segment de sa jauge (un lot en
+ * cours se dit par `occupe`, à la ligne).
+ */
+export function convDuFilDuCollegue(f: FilDeLIndex): Conv {
+  const etat = f.lot?.etat
+  return {
+    id: f.conversationId,
+    title: f.titre || f.conversationId,
+    provider: '',
+    messageCount: f.nbMessages,
+    updatedAt: Date.parse(f.derniereActivite) || 0,
+    ...(etat === 'echec' ? { lastAssistantStatus: 'failed' as const } : {}),
+    ...(etat === 'arret' ? { lastAssistantStatus: 'interrupted' as const } : {}),
+    ...(etat === 'question' ? { lastAssistantAsksUser: true } : {})
+  }
+}
+
+/** Un fil d'un collègue, tel que les groupes de ma liste le rangent (`conversation-groups.ts`). */
+export interface EntreeDuCollegue {
+  id: string
+  /** Son projet le groupe, sous le nom qu'il porte chez lui. */
+  categorie: string
+  /** La forme que `rangerSousLeurChef` lit, comme un résultat de recherche de ma liste. */
+  hit: { conversation: Conv }
+  fil: FilDeLIndex
+}
+
+const dateDuFil = (f: FilDeLIndex): number => Date.parse(f.derniereActivite) || 0
+
+/**
+ * Les groupes de sa liste, ceux de la mienne : « Récent » en tête (ses 20 derniers fils), puis un
+ * groupe par projet, le plus récent d'abord. `fils` : ceux qui ont une ligne (`lignesDuCollegue`).
+ * Une recherche déplie tout, comme dans ma liste.
+ */
+export function groupesDuCollegue(
+  fils: readonly FilDeLIndex[],
+  replis: Readonly<Record<string, boolean>>,
+  recherche: boolean,
+  langue: Langue
+): ConversationGroup<EntreeDuCollegue>[] {
+  const entrees = [...fils]
+    .sort((a, b) => dateDuFil(b) - dateDuFil(a))
+    .map((fil) => {
+      const conversation = convDuFilDuCollegue(fil)
+      return {
+        id: fil.conversationId,
+        categorie: fil.projet.libelle || fil.projet.cle,
+        hit: { conversation },
+        fil
+      }
+    })
+  const recent = groupeRecent(entrees, (e) => dateDuFil(e.fil), undefined, langue)
+  return [
+    ...(recent ? [recent] : []),
+    ...ordonnerGroupes(
+      groupesVisibles(grouperConversations(entrees, undefined, langue), recherche ? {} : replis),
+      (groupe) => dateDuFil(groupe.items[0].fil),
+      'desc'
+    )
+  ]
+}
+
+/** Ses lots vers leur chef présent, au format de mes liens (`liensDesPlans`) : la recherche les range sous lui. */
+export function liensDuCollegue(fils: readonly FilDeLIndex[]): Map<string, LienDeLot> {
+  const presents = new Set(fils.map((f) => f.conversationId))
+  const liens = new Map<string, LienDeLot>()
+  for (const f of fils)
+    if (f.lot && presents.has(f.lot.chef) && f.lot.chef !== f.conversationId)
+      liens.set(f.conversationId, {
+        chef: f.lot.chef,
+        rang: f.lot.rang,
+        total: f.lot.total,
+        onglet: true,
+        ...(f.lot.etat === 'fini' ? { fait: true as const } : {})
+      })
+  return liens
+}
+
 /** Les fils qui ont une ligne : tous pendant une recherche, sinon sans les lots rangés sous un chef. */
 export function lignesDuCollegue(fils: readonly FilDeLIndex[], recherche: boolean): FilDeLIndex[] {
   if (recherche) return [...fils]
@@ -39,24 +132,80 @@ export function titreSansRang(titre: string): string {
   return titre.replace(/^(?:Lot|Batch)\s+\d+\s*\/\s*\d+\s*[—–-]\s*/i, '') || titre
 }
 
+/** L'état d'un lot dans le plan, d'après le segment que son partage dit (`etatPartageDuLot`, à l'envers). */
+const ETAT_DU_SEGMENT: Record<EtatDuLotPartage, EtatDuLot> = {
+  fini: 'fait',
+  cours: 'en-cours',
+  question: 'attend-chef',
+  echec: 'echec',
+  arret: 'interrompu',
+  afaire: 'a-faire'
+}
+
+/** Ce que le fil ouvert chez un collègue montre de son plan, dans MA vue du plan (`BandeauSuperConv`). */
+export interface PlanChezLeCollegue {
+  plan: PlanDeLots
+  /** Le chef ouvert, ou le rang du lot ouvert. */
+  onglet: OngletSuperConv
+  /** Les fils de ses lots qui attendent sa réponse : leur ligne porte l'animation de question. */
+  questions: ReadonlySet<string>
+}
+
 /**
- * Le plan que montre le fil ouvert chez le collègue : son chef, ses lots et son total, ou `null`.
- * Le total est le plus grand qu'un lot connaisse : chaque lot a noté celui du plan à sa création,
- * et un plan qui grandit laisse ses premiers lots sur un total plus petit (« Lot 1/17 » d'un plan
- * de 48).
+ * Le plan que montre le fil ouvert chez le collègue, au format de MES plans, ou `null`. Son index ne
+ * dit de chaque lot que son rang, son total et son état : le reste du plan (demandes, heures, tours)
+ * ne quitte pas son poste. Un lot par rang : un rang sans fil reste « à faire », comme le segment
+ * de sa jauge. Le total est le plus grand qu'un lot connaisse : chaque lot a noté celui du plan à
+ * sa création, et un plan qui grandit laisse ses premiers lots sur un total plus petit (« Lot 1/17 »
+ * d'un plan de 48).
  */
-export function planDuFilDuCollegue(
+export function planDuCollegue(
   fils: readonly FilDeLIndex[],
   conversationId: string | null
-): { chef: FilDeLIndex; lots: FilDeLIndex[]; total: number } | null {
+): PlanChezLeCollegue | null {
   if (!conversationId) return null
   const ouvert = fils.find((f) => f.conversationId === conversationId)
   const chefId = ouvert?.lot?.chef ?? conversationId
   const chef = fils.find((f) => f.conversationId === chefId)
-  const lots = lotsDesChefs(fils).get(chefId)
-  if (!chef || !lots?.length) return null
-  const total = Math.max(lots.length, ...lots.map((l) => l.lot?.total ?? 0))
-  return { chef, lots, total }
+  const lesSiens = lotsDesChefs(fils).get(chefId)
+  if (!chef || !lesSiens?.length) return null
+  const total = Math.max(lesSiens.length, ...lesSiens.map((l) => l.lot?.total ?? 0))
+  const parRang = new Map(lesSiens.map((l) => [l.lot?.rang, l]))
+  const lots: LotDuPlan[] = []
+  const questions = new Set<string>()
+  for (let rang = 1; rang <= total; rang += 1) {
+    const f = parRang.get(rang)
+    const etat = ETAT_DU_SEGMENT[f?.lot?.etat ?? 'afaire']
+    if (f && etat === 'attend-chef') questions.add(f.conversationId)
+    lots.push({
+      rang,
+      titre: f ? titreSansRang(f.titre) || f.conversationId : '',
+      demande: '',
+      fichiers: [],
+      etat,
+      ...(f ? { fil: f.conversationId } : {})
+    })
+  }
+  return {
+    plan: {
+      id: `collegue:${chefId}`,
+      chef: chefId,
+      cle: '',
+      titre: chef.titre,
+      parallele: 1,
+      // Ses tours ne sont pas partagés : le bandeau les écrit « — » (`chezUnCollegue`).
+      plafondTours: 0,
+      toursLances: 0,
+      // Le statut ne règle ici que l'attente d'un lot « à faire » : jamais « en cours », sinon un
+      // plafond de 0 tour ferait dire « plafond atteint » à tous ses lots en attente.
+      statut: lots.every((l) => l.etat === 'fait') ? 'termine' : 'interrompu',
+      avertissements: [],
+      creeLe: 0,
+      lots
+    },
+    onglet: ouvert?.lot?.chef === chefId ? ouvert.lot.rang : 'chef',
+    questions
+  }
 }
 
 /**

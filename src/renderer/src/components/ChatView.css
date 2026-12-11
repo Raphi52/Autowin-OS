@@ -182,18 +182,6 @@
 .chat-collegues {
   flex: none;
 }
-/* Projet et date sous le titre d'un fil de collègue : toujours visibles, quel que soit le cran de
-   densité, quand la ligne `.conv-meta` de mes fils se masque en cran serré et normal. */
-.chat-fil-collegue-meta {
-  display: block;
-  margin-top: 2px;
-  overflow: hidden;
-  color: var(--chat-conv-meta);
-  font-size: 10px;
-  line-height: 1.3;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .conv-date-sort {
   align-self: flex-end;
   display: inline-flex;
@@ -6533,70 +6521,6 @@ button.chat-project-dot:disabled {
 .chat-layout:has(> .navigateur-panneau.is-plein-cadre) > .chat.fil-collegue,
 .chat-layout:has(> .hdesk-gestion-view.is-plein-cadre) > .chat.fil-collegue {
   display: flex;
-}
-/* Le plan de lots d'un fil de collègue, sous son en-tête : le chef liste ses lots, un lot ramène
-   au chef, comme dans mon chat. La liste défile au-delà de quelques lots. */
-.fil-collegue-plan {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: 4px;
-  padding: var(--s2) var(--s3);
-  border-bottom: 1px solid var(--line);
-}
-.fil-collegue-plan-kicker {
-  color: var(--gold);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.fil-collegue-lots {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: 168px;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-.fil-collegue-lot {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  padding: 3px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--r1);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-.fil-collegue-lot:hover,
-.fil-collegue-lot:focus-visible {
-  border-color: var(--line);
-  background: color-mix(in srgb, var(--gold) 8%, transparent);
-}
-.fil-collegue-lot-rang {
-  flex: none;
-  color: var(--gold);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.fil-collegue-lot-titre {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.fil-collegue-retour {
-  width: auto;
-  max-width: 100%;
-  align-self: flex-start;
 }
 /* Mes demandes à ce fil : mes bulles, comme dans mon chat, puis leur état en petit dessous. */
 .fil-collegue-envois {

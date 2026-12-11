@@ -492,16 +492,89 @@ export function rangerSousLeurChef<T extends { hit: { conversation: { id: string
 }
 
 /**
+ * L'EN-TÊTE D'UN GROUPE DE LA LISTE (« Récent », un dossier, une catégorie) : son nom, son compte, et
+ * le clic qui le replie. Partagé par ma liste et par celle d'un collègue, pour qu'il n'en existe
+ * qu'un. L'en-tête est AUSSI la zone de dépôt : viser un titre est plus facile que viser un
+ * interstice, et ça évite d'inventer une cible invisible. On ne dépose pas sur un groupe dérivé
+ * (« Auto-kaizen » vient du champ `autoKaizen`, « Divers » est l'absence de dossier) — y traîner une
+ * conversation ne voudrait rien dire. Sans `depot` (la liste d'un collègue), rien ne s'y dépose.
+ */
+export function TeteDeGroupe({
+  cle,
+  libelle,
+  kind,
+  depth,
+  nombre,
+  replie,
+  onBasculer,
+  depot
+}: {
+  cle: string
+  libelle: string
+  kind: ConversationGroupKind
+  depth: number
+  nombre: number
+  replie: boolean
+  onBasculer: () => void
+  depot?: {
+    survole: boolean
+    setSurvole: Dispatch<SetStateAction<string | null>>
+    rangerDans: (id: string, cle: string) => void
+  }
+}): React.JSX.Element {
+  const accepte = depot !== undefined && deposable(kind)
+  return (
+    <div
+      className={`conv-group${replie ? ' is-collapsed' : ''}${depot?.survole ? ' is-drop' : ''}`}
+      data-testid={`conv-group-${cle}`}
+      data-depth={depth}
+      {...(depot
+        ? {
+            onDragOver: (e: React.DragEvent) => {
+              if (!accepte) return
+              e.preventDefault()
+              depot.setSurvole(cle)
+            },
+            onDragLeave: () => depot.setSurvole((c) => (c === cle ? null : c)),
+            onDrop: (e: React.DragEvent) => {
+              e.preventDefault()
+              depot.setSurvole(null)
+              const id = e.dataTransfer.getData('text/autowin-conversation')
+              if (id && accepte) depot.rangerDans(id, cle)
+            }
+          }
+        : {})}
+    >
+      <button
+        className="conv-group-head"
+        onClick={onBasculer}
+        aria-expanded={!replie}
+        title={accepte ? cle : libelle}
+        style={{ paddingLeft: 8 + depth * 14 }}
+      >
+        <span className="conv-group-chevron" aria-hidden="true">
+          {replie ? '▸' : '▾'}
+        </span>
+        <span className="conv-group-label">{libelle}</span>
+        <span className="conv-group-count tnum">{nombre}</span>
+      </button>
+    </div>
+  )
+}
+
+/**
  * UNE LIGNE DE LA LISTE DES CONVERSATIONS, memorisee (heal gels vue chat, 2026-09-18).
  * Mesure dans l'app (serveur de dev, 637 lignes) : changer de conversation recreait TOUTES les
  * lignes (~430 ms par bascule, surtout de la creation d'elements). Une ligne ne se re-rend plus que
  * si SES donnees changent : a la bascule, seules l'ancienne et la nouvelle ligne active bougent.
  * Les actions passent par `actionsRef` (toujours les dernieres, sans invalider la memoire).
  */
-type ActionsLigneConversation = {
+export type ActionsLigneConversation = {
   loadConv: (c: Conv) => Promise<void>
   basculerDansMosaique: (id: string) => Promise<void>
   toggleConvSelection: (id: string) => void
+  /** « N ? » d'un fil chef : ouvre ce lot. Absent : l'événement qui ouvre un de MES fils. */
+  ouvrirLot?: (fil: string) => void
 }
 export const LigneConversation = memo(function LigneConversation({
   c,
@@ -519,7 +592,8 @@ export const LigneConversation = memo(function LigneConversation({
   convSelectionMode,
   convViewMode,
   actionsRef,
-  setConvMenu
+  setConvMenu,
+  collegue
 }: {
   c: Conv
   snippet?: string
@@ -543,6 +617,13 @@ export const LigneConversation = memo(function LigneConversation({
   convViewMode: string
   actionsRef: { readonly current: ActionsLigneConversation }
   setConvMenu: Dispatch<SetStateAction<{ conv: Conv; top: number; left: number } | null>>
+  /**
+   * Le nom du collègue dont c'est le fil, lu sur le partage : la ligne est la même que celle de mes
+   * fils, mais sans glisser ni case de sélection. Ses identifiants désignent aussi MES fils : ranger
+   * ou supprimer partirait sur le mien. Son menu ⋮ est celui que la liste du collègue passe par
+   * `setConvMenu` (`ListeDUnCollegue.tsx`), jamais le mien. Son lot en question attend SA réponse.
+   */
+  collegue?: string
 }): React.JSX.Element {
   // Le gel de la liste compte ses lignes redessinées (`rendu-long.ts`).
   noterLigneListe(c.id)
@@ -550,6 +631,7 @@ export const LigneConversation = memo(function LigneConversation({
   const conversationState = etatDuFil(c, occupe, nonVue, questionDUnLot)
   const stateDescription = `${conversationState.label} — ${conversationState.detail}`
   const signe = superConv === undefined ? null : lireSigneSuperConv(superConv)
+  const lecture = collegue !== undefined
   return (
     <div
       className={`conv-item${actif ? ' active' : ''}${c.surlignee ? ' surlignee' : ''}${signe ? ' conv-item--super' : ''}`}
@@ -559,13 +641,17 @@ export const LigneConversation = memo(function LigneConversation({
       // Le glisser est un RACCOURCI, pas le seul chemin : le menu ⋮ offre la même
       // action au clavier. Une fonction qui n'existe qu'au glisser exclut de fait
       // ceux qui ne peuvent pas glisser.
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.setData('text/autowin-conversation', c.id)
-        e.dataTransfer.effectAllowed = 'move'
-      }}
+      draggable={!lecture}
+      onDragStart={
+        lecture
+          ? undefined
+          : (e) => {
+              e.dataTransfer.setData('text/autowin-conversation', c.id)
+              e.dataTransfer.effectAllowed = 'move'
+            }
+      }
     >
-      {convSelectionMode && convViewMode !== 'mosaic' && (
+      {!lecture && convSelectionMode && convViewMode !== 'mosaic' && (
         <input
           type="checkbox"
           className="conv-select-box"
@@ -623,14 +709,21 @@ export const LigneConversation = memo(function LigneConversation({
                 {signe.question && (
                   <span
                     className="conv-sc-question"
-                    title={t('liste.superConv.question', { rang: signe.question.rang })}
+                    title={
+                      lecture
+                        ? t('collegues.lots.question', { rang: signe.question.rang, nom: collegue })
+                        : t('liste.superConv.question', { rang: signe.question.rang })
+                    }
                     onClick={(event) => {
                       event.stopPropagation()
-                      window.dispatchEvent(
-                        new CustomEvent('autowin:open-conversation', {
-                          detail: signe.question?.fil
-                        })
-                      )
+                      const fil = signe.question?.fil
+                      if (!fil) return
+                      const ouvrirLot = actionsRef.current.ouvrirLot
+                      if (ouvrirLot) ouvrirLot(fil)
+                      else
+                        window.dispatchEvent(
+                          new CustomEvent('autowin:open-conversation', { detail: fil })
+                        )
                     }}
                   >
                     {signe.question.rang} ?

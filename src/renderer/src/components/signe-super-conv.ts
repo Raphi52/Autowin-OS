@@ -104,8 +104,8 @@ export function signesDesSuperConvs(
     const rangsFaitsSansFil = sansFil ? new Set(sansFil.rangs) : null
     const total = Math.max(0, sansFil?.total ?? 0, ...lots.map((lot) => lot.total))
     const parRang = new Map(lots.map((lot) => [lot.rang, lot]))
-    let lettres = ''
-    let question = ''
+    const segments: EtatDuSegment[] = []
+    let question: SigneSuperConv['question']
     for (let rang = 1; rang <= total; rang += 1) {
       const lot = parRang.get(rang)
       const fil = lot?.fil
@@ -117,12 +117,29 @@ export function signesDesSuperConvs(
           : c
             ? SEGMENT_DE_L_ETAT[etatDuFil(c, occupes.has(c.id), false).key]
             : 'afaire'
-      lettres += LETTRES[etat]
-      if (etat === 'question' && !question && fil) question = `|${rang}|${fil}`
+      segments.push(etat)
+      if (etat === 'question' && !question && fil) question = { rang, fil }
     }
-    signes.set(chef, lettres + question)
+    signes.set(
+      chef,
+      codeDuSigne({
+        segments,
+        finis: segments.filter((etat) => etat === 'fini').length,
+        total: segments.length,
+        ...(question ? { question } : {})
+      })
+    )
   }
   return signes
+}
+
+/**
+ * Pur : un signe en chaîne, la forme que la ligne de liste reçoit — celle que `signesDesSuperConvs`
+ * produit pour mes chefs, ici pour un signe déjà calculé (le fil chef d'un collègue).
+ */
+export function codeDuSigne(signe: SigneSuperConv): string {
+  const lettres = signe.segments.map((etat) => LETTRES[etat]).join('')
+  return signe.question ? `${lettres}|${signe.question.rang}|${signe.question.fil}` : lettres
 }
 
 /** Pur : le signe décodé. */

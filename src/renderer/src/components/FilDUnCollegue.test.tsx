@@ -34,6 +34,19 @@ vi.mock('./Markdown', () => ({
   },
   extractRecommendation: (): string | null => null
 }))
+/**
+ * L'ascenseur à crans de mon fil ne se dessine qu'avec une vraie mise en page (happy-dom n'en a pas) :
+ * ce témoin dit qu'il est monté, et sur quel fil.
+ */
+vi.mock('./AscenseurDuFil', () => ({
+  AscenseurDuFil: ({ conteneurRef }: { conteneurRef: { current: HTMLElement | null } }) =>
+    createElement('i', {
+      'data-testid': 'ascenseur-du-fil',
+      ref: () => {
+        if (conteneurRef.current) conteneurRef.current.dataset.temoinAscenseur = 'oui'
+      }
+    })
+}))
 
 const { chatApi, conversation, installRafShim, mountChat } = await import('./ChatView.harness')
 const { EcrireChezUnCollegue, FilDUnCollegue } = await import('./FilDUnCollegue')
@@ -159,8 +172,11 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
     // Le choix d'un collègue passe par le menu au-dessus de la recherche : ouvert d'abord.
     await cliquer(parId(harnais.container, 'chat-collegues'))
     await cliquer(parId(harnais.container, 'chat-collegue-alice'))
+    // Sa ligne est celle de mes fils (`LigneConversation`) : la première, dans « Récent ».
     await cliquer(
-      parId(harnais.container, 'chat-fil-collegue-conv-10')?.querySelector('button') ?? null
+      harnais.container.querySelector(
+        '[data-testid="chat-fils-collegue"] [data-conversation-id="conv-10"] .conv-pick'
+      )
     )
     return harnais
   }
@@ -407,7 +423,15 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('le fil d’un collègue : son plan de lots, rangé comme dans mon chat', () => {
+/*
+ * 2026-12-11 : « pk t'as refait la vue plan de lot au lieu de reprendre ce que j'avais déjà ». Le
+ * fil chef d'un collègue montrait sa propre liste, sous l'en-tête. Il prend maintenant la vue du plan
+ * de mes fils chefs (`BandeauSuperConv`), au même endroit : sous le fil, au-dessus de la saisie.
+ *
+ * ENTRÉE QUI DOIT FAIRE ÉCHOUER CE TEST SI LA CORRECTION EST FAUSSE : une liste refaite à côté de
+ * ma vue du plan, ou un bloc du plan posé ailleurs que juste au-dessus de la saisie.
+ */
+describe('le fil d’un collègue : son plan de lots, dans ma vue du plan', () => {
   /** Les fils d'Alice, où conv-10 mène un plan de deux lots. */
   const avecLots = [
     ...INDEX.collegues[0].fils,
@@ -415,22 +439,33 @@ describe('le fil d’un collègue : son plan de lots, rangé comme dans mon chat
       ...INDEX.collegues[0].fils[0],
       conversationId: `conv-lot-${rang}`,
       titre: `Lot ${rang}/2 — facturation`,
-      lot: { chef: 'conv-10', rang, total: 2 }
+      lot: { chef: 'conv-10', rang, total: 2, etat: rang === 1 ? ('fini' as const) : undefined }
     }))
   ]
 
-  it('le chef ouvert liste ses lots par rang ; un clic ouvre le lot', async () => {
-    poserApi({ filDUnCollegue: vi.fn(async () => FIL) })
+  it('le chef ouvert montre ma vue du plan, juste au-dessus de la saisie ; une ligne ouvre son lot', async () => {
+    poserApi({ filDUnCollegue: vi.fn(async () => FIL), envoyerDemandeAUnPoste: vi.fn() })
     const onOuvrirFil = vi.fn()
     const vue = await monter(filDAlice({ fils: avecLots, onOuvrirFil }))
-    const lignes = [...vue.querySelectorAll('[data-testid^="fil-collegue-lot-"]')]
-    expect(lignes.map((l) => l.textContent)).toEqual(['Lot 1/2facturation', 'Lot 2/2facturation'])
+    const bloc = parId(vue, 'fil-collegue-plan')
+    expect(bloc?.querySelector('[data-testid="scm-frise"]')).not.toBeNull()
+    expect(bloc?.querySelector('[data-testid="scm-chiffre-faits"]')?.textContent).toContain('1/2')
+    // À sa place : après le fil (et son ascenseur), juste avant la saisie, comme dans mon chat.
+    const messages = parId(vue, 'fil-collegue-messages')
+    expect(
+      messages && bloc
+        ? messages.compareDocumentPosition(bloc) & Node.DOCUMENT_POSITION_FOLLOWING
+        : 0
+    ).toBeTruthy()
+    expect(bloc?.nextElementSibling?.classList.contains('composer')).toBe(true)
+    const lignes = [...(bloc?.querySelectorAll('[role="listitem"] .scm-nom') ?? [])]
+    expect(lignes.map((l) => l.textContent)).toEqual(['1 · facturation', '2 · facturation'])
     act(() => (lignes[1] as HTMLElement).click())
     expect(onOuvrirFil).toHaveBeenCalledWith('conv-lot-2')
-    expect(parId(vue, 'fil-collegue-retour')).toBeNull()
+    expect(parId(vue, 'scm-retour')).toBeNull()
   })
 
-  it('un lot ouvert ramène à son chef ; un fil seul n’a pas de plan', async () => {
+  it('un lot ouvert montre sa ligne et « ← Retour » vers son chef ; un fil seul n’a pas de plan', async () => {
     poserApi({ filDUnCollegue: vi.fn(async () => null) })
     const onOuvrirFil = vi.fn()
     const vue = await monter(
@@ -440,11 +475,49 @@ describe('le fil d’un collègue : son plan de lots, rangé comme dans mon chat
         cible: { compte: 'alice', conversationId: 'conv-lot-1', nouveau: false }
       })
     )
-    act(() => parId(vue, 'fil-collegue-retour')?.click())
+    expect(parId(vue, 'scm-piste-reduite')?.textContent).toContain('1 · facturation')
+    act(() => parId(vue, 'scm-retour')?.click())
     expect(onOuvrirFil).toHaveBeenCalledWith('conv-10')
     act(() => racine?.unmount())
     const seul = await monter(filDAlice())
     expect(parId(seul, 'fil-collegue-plan')).toBeNull()
+  })
+})
+
+/*
+ * 2026-12-11 : « tout le reste que t'as oublié en oubliant de regarder l'existant ». Son fil
+ * n'avait ni la perle d'état de mon en-tête, ni l'ascenseur à crans, ni le bouton qui ramène au
+ * dernier message. ENTRÉE QUI DOIT FAIRE ÉCHOUER CE TEST : une de ces pièces
+ * absente, ou un bouton « dernier message » montré quand on est déjà en bas.
+ */
+describe('le fil d’un collègue : les pièces de mon fil autour des messages', () => {
+  it('l’en-tête porte ma perle d’état ; le fil a mon ascenseur à crans', async () => {
+    poserApi({ filDUnCollegue: vi.fn(async () => FIL) })
+    const vue = await monter(filDAlice())
+    const origine = parId(vue, 'fil-collegue-origine')
+    expect(
+      origine?.querySelector('[data-testid="chat-runtime-etat"] .conversation-state')
+    ).not.toBeNull()
+    expect(parId(vue, 'ascenseur-du-fil')).not.toBeNull()
+    expect(parId(vue, 'fil-collegue-messages')?.dataset.temoinAscenseur).toBe('oui')
+  })
+
+  it('loin du bas, le bouton de mon fil ramène au dernier message ; en bas, il n’est pas là', async () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400)
+    poserApi({ filDUnCollegue: vi.fn(async () => FIL) })
+    const vue = await monter(filDAlice())
+    const zone = parId(vue, 'fil-collegue-messages') as HTMLElement
+    expect(parId(vue, 'fil-collegue-dernier')).toBeNull()
+    act(() => {
+      zone.scrollTop = 100
+      zone.dispatchEvent(new Event('scroll'))
+    })
+    const bouton = parId(vue, 'fil-collegue-dernier')
+    expect(bouton?.classList.contains('chat-jump-latest')).toBe(true)
+    act(() => bouton?.click())
+    expect(zone.scrollTop).toBe(2000)
+    expect(parId(vue, 'fil-collegue-dernier')).toBeNull()
   })
 })
 

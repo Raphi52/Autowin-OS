@@ -9,9 +9,9 @@ import {
   faitsSansFilDesPlans,
   memesFaitsSansFil,
   chefDeLaSuperConv,
-  deposable,
   rangerSousLeurChef,
-  LigneConversation
+  LigneConversation,
+  TeteDeGroupe
 } from './chat-view-outils'
 import type { Conv, DirectiveReceipt, Msg } from './chat-view-types'
 import { estCheminDeDossier, canonicalProjectPath } from '../../../shared/project-path'
@@ -1136,46 +1136,20 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
         restant -= quota
         return (
           <Fragment key={groupe.key}>
-            {/*
-                  L'en-tête est AUSSI la zone de dépôt : viser un titre est plus facile que viser un
-                  interstice, et ça évite d'inventer une cible invisible. On ne dépose pas sur un
-                  groupe dérivé (« Auto-kaizen » vient du champ `autoKaizen`, « Divers » est l'absence
-                  de dossier) — y traîner une conversation ne voudrait rien dire.
-                */}
-            <div
-              className={`conv-group${replie ? ' is-collapsed' : ''}${
-                surviole === groupe.key ? ' is-drop' : ''
-              }`}
-              data-testid={`conv-group-${groupe.key}`}
-              data-depth={groupe.depth}
-              onDragOver={(e) => {
-                if (!deposable(groupe.kind)) return
-                e.preventDefault()
-                setSurvole(groupe.key)
+            <TeteDeGroupe
+              cle={groupe.key}
+              libelle={groupe.label}
+              kind={groupe.kind}
+              depth={groupe.depth}
+              nombre={groupe.items.length}
+              replie={replie}
+              onBasculer={() => basculerGroupe(groupe.key, replie)}
+              depot={{
+                survole: surviole === groupe.key,
+                setSurvole,
+                rangerDans: (id, cle) => void actionsListeRef.current.rangerDans(id, cle)
               }}
-              onDragLeave={() => setSurvole((c) => (c === groupe.key ? null : c))}
-              onDrop={(e) => {
-                e.preventDefault()
-                setSurvole(null)
-                const id = e.dataTransfer.getData('text/autowin-conversation')
-                if (id && deposable(groupe.kind))
-                  void actionsListeRef.current.rangerDans(id, groupe.key)
-              }}
-            >
-              <button
-                className="conv-group-head"
-                onClick={() => basculerGroupe(groupe.key, replie)}
-                aria-expanded={!replie}
-                title={deposable(groupe.kind) ? groupe.key : groupe.label}
-                style={{ paddingLeft: 8 + groupe.depth * 14 }}
-              >
-                <span className="conv-group-chevron" aria-hidden="true">
-                  {replie ? '▸' : '▾'}
-                </span>
-                <span className="conv-group-label">{groupe.label}</span>
-                <span className="conv-group-count tnum">{groupe.items.length}</span>
-              </button>
-            </div>
+            />
             {!replie &&
               (rangeesParGroupe[indexGroupe] ?? [])
                 .slice(0, quota)

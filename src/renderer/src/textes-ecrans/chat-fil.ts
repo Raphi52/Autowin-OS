@@ -463,6 +463,10 @@ export const TEXTES_FR = {
   'collegues.activite': 'actif le {date}',
   'collegues.liste.aria': 'Fils de {nom}',
   'collegues.lots.question': 'Le lot {rang} attend une réponse chez {nom} — l’ouvrir',
+  'collegues.menu.titre':
+    'Le fil de {nom} : le renommer, le ranger, l’archiver ou le supprimer se fait sur son poste.',
+  'collegues.menu.ouvrir': 'Ouvrir son fil',
+  'collegues.menu.copier': 'Copier l’identifiant',
   'collegues.nouveau': 'Nouveau fil chez {nom}',
   'collegues.nouveau.titre':
     'Écrire à {nom} dans un fil neuf : la demande part chez lui et attend son accord',
@@ -1075,6 +1079,10 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'collegues.activite': 'active on {date}',
   'collegues.liste.aria': 'Threads of {nom}',
   'collegues.lots.question': 'Batch {rang} is waiting for {nom}’s answer — open it',
+  'collegues.menu.titre':
+    '{nom}’s thread: renaming, filing, archiving or deleting it happens on their computer.',
+  'collegues.menu.ouvrir': 'Open their thread',
+  'collegues.menu.copier': 'Copy the identifier',
   'collegues.nouveau': 'New thread for {nom}',
   'collegues.nouveau.titre':
     'Write to {nom} in a new thread: the request goes to them and waits for their approval',

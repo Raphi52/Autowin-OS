@@ -3,7 +3,7 @@ import type { EtatDuLotPartage, FilDeLIndex } from '../../../shared/fils-partage
 import {
   lignesDuCollegue,
   lotsDesChefs,
-  planDuFilDuCollegue,
+  planDuCollegue,
   signeDuChef,
   titreSansRang
 } from './lots-chez-le-collegue'
@@ -54,23 +54,60 @@ describe('les lots d’un collègue rangés sous leur chef', () => {
   })
 
   it('le chef ouvert, ou un de ses lots, montre le même plan ; un fil seul n’en montre aucun', () => {
-    const duChef = planDuFilDuCollegue(FILS, 'chef')
-    expect(duChef?.chef.conversationId).toBe('chef')
-    expect(duChef?.lots).toHaveLength(3)
-    expect(planDuFilDuCollegue(FILS, 'lot-2')?.chef.conversationId).toBe('chef')
-    expect(planDuFilDuCollegue(FILS, 'seul')).toBeNull()
-    expect(planDuFilDuCollegue(FILS, 'orphelin')).toBeNull()
-    expect(planDuFilDuCollegue(FILS, null)).toBeNull()
+    const duChef = planDuCollegue(FILS, 'chef')
+    expect(duChef?.plan.chef).toBe('chef')
+    expect(duChef?.onglet).toBe('chef')
+    expect(duChef?.plan.lots.map((l) => l.fil)).toEqual(['lot-1', 'lot-2', 'lot-3'])
+    const duLot = planDuCollegue(FILS, 'lot-2')
+    expect(duLot?.plan.chef).toBe('chef')
+    expect(duLot?.onglet).toBe(2)
+    expect(planDuCollegue(FILS, 'seul')).toBeNull()
+    expect(planDuCollegue(FILS, 'orphelin')).toBeNull()
+    expect(planDuCollegue(FILS, null)).toBeNull()
   })
 
-  it('le total du plan est le plus grand connu : un lot créé avant que le plan grandisse en garde un plus petit', () => {
+  it('le plan a un lot par rang, au plus grand total connu : un rang sans fil reste « à faire »', () => {
     const grandi = [
       fil('chef'),
       { ...fil('lot-1', { chef: 'chef', rang: 1 }), lot: { chef: 'chef', rang: 1, total: 17 } },
       { ...fil('lot-24', { chef: 'chef', rang: 24 }), lot: { chef: 'chef', rang: 24, total: 48 } }
     ]
-    expect(planDuFilDuCollegue(grandi, 'chef')?.total).toBe(48)
-    expect(planDuFilDuCollegue(FILS, 'chef')?.total).toBe(3)
+    const { plan } = planDuCollegue(grandi, 'chef')!
+    expect(plan.lots.map((l) => l.rang)).toEqual(Array.from({ length: 48 }, (_, i) => i + 1))
+    expect(plan.lots[1]).toMatchObject({ rang: 2, etat: 'a-faire' })
+    expect(plan.lots[1].fil).toBeUndefined()
+    expect(plan.lots[23].fil).toBe('lot-24')
+    expect(planDuCollegue(FILS, 'chef')?.plan.lots).toHaveLength(3)
+  })
+
+  it('chaque lot prend l’état que son partage dit, sous le nom du plan, et son titre sans rang', () => {
+    const avec = (id: string, rang: number, etat?: EtatDuLotPartage): FilDeLIndex => ({
+      ...fil(id),
+      titre: `Lot ${rang}/6 — Titre ${rang}`,
+      lot: { chef: 'chef', rang, total: 6, ...(etat ? { etat } : {}) }
+    })
+    const fils = [
+      { ...fil('chef'), titre: 'Refonte' },
+      avec('l1', 1, 'fini'),
+      avec('l2', 2, 'cours'),
+      avec('l3', 3, 'question'),
+      avec('l4', 4, 'echec'),
+      avec('l5', 5, 'arret'),
+      avec('l6', 6)
+    ]
+    const vue = planDuCollegue(fils, 'chef')!
+    expect(vue.plan.titre).toBe('Refonte')
+    expect(vue.plan.lots.map((l) => l.etat)).toEqual([
+      'fait',
+      'en-cours',
+      'attend-chef',
+      'echec',
+      'interrompu',
+      'a-faire'
+    ])
+    expect(vue.plan.lots[0].titre).toBe('Titre 1')
+    // Le lot qui attend sa réponse : la ligne du plan porte l'animation de question, comme chez moi.
+    expect([...vue.questions]).toEqual(['l3'])
   })
 
   it('le signe d’un chef : un segment par rang du plan, le compte des finis, le premier lot qui attend', () => {

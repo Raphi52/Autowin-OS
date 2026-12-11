@@ -27,8 +27,10 @@ import {
   type ProjetDuFilPartage
 } from '../../../shared/fils-partages'
 import { useTextesEquipe } from '../textes-ecrans/equipe'
-import { useTextesChatFilsEtLots } from '../textes-ecrans/chat-fils-et-lots'
-import { planDuFilDuCollegue, titreSansRang } from './lots-chez-le-collegue'
+import { convDuFilDuCollegue, planDuCollegue } from './lots-chez-le-collegue'
+import { BandeauSuperConv } from './SuperConvMosaique'
+import { BarriereErreur } from './BarriereErreur'
+import { AscenseurDuFil } from './AscenseurDuFil'
 import {
   choisirCollegue,
   ouvrirChezLeCollegue,
@@ -48,7 +50,13 @@ import { Spinner } from './Spinner'
 import { ChatComposer, type ChatComposerHandle } from './ChatComposer'
 import { ChatMessageRow } from './ChatMessageRow'
 import { ModelQuotaIndicator } from './ModelQuotaIndicator'
-import { IconeInfini, IconePageReact, IconeTrombone, texteFil } from './chat-view-outils'
+import {
+  IconeInfini,
+  IconePageReact,
+  IconeTrombone,
+  PastilleEnTete,
+  texteFil
+} from './chat-view-outils'
 import type { Msg } from './chat-view-types'
 import type { MentionSources } from './chat-mentions'
 
@@ -405,12 +413,11 @@ export function FilDUnCollegue({
   onOuvrirFil: (conversationId: string) => void
 }): React.JSX.Element {
   const { t } = useTextesEquipe()
-  const { t: tl } = useTextesChatFilsEtLots()
   const lecture = useFilPartage(cible.compte, cible.conversationId, actif)
-  // Ses lots se rangent sous leur chef, comme dans mon chat : le chef ouvert mène à chacun, un lot
+  // Son plan dans MA vue du plan (`BandeauSuperConv`) : le chef ouvert mène à chaque lot, un lot
   // ouvert ramène au chef.
   const plan = useMemo(
-    () => (cible.nouveau ? null : planDuFilDuCollegue(fils, cible.conversationId)),
+    () => (cible.nouveau ? null : planDuCollegue(fils, cible.conversationId)),
     [fils, cible.nouveau, cible.conversationId]
   )
   const mesEnvois = useMesEnvois(actif, RELECTURE_DES_COLLEGUES_MS)
@@ -418,6 +425,10 @@ export function FilDUnCollegue({
   const zoneDesMessages = useRef<HTMLDivElement>(null)
   const colleAuBas = useRef(true)
   const dernierFilAffiche = useRef<string | null>(null)
+  // Le bouton « dernier message » de mon fil : loin du bas, il ramène au bas ; un message arrivé
+  // depuis le dernier passage en bas le fait dire « dernière réponse ».
+  const [loinDuBas, setLoinDuBas] = useState(false)
+  const [vuJusquA, setVuJusquA] = useState<string | null>(null)
 
   // Le fil s'ouvre sur son dernier message ; une relecture qui en ajoute suit le bas si on y était.
   useEffect(() => {
@@ -438,12 +449,26 @@ export function FilDUnCollegue({
     ? t('nouveau.bouton', { nom })
     : fil?.titre || resume?.titre || cible.conversationId
   const projet = fil?.projet.libelle ?? resume?.projet.libelle
+  // La perle de mon en-tête, d'après ce que le partage en dit : le dernier message lu, et l'état
+  // qu'un lot de plan dépose (`convDuFilDuCollegue`, la règle de sa ligne dans la liste).
+  const commeMonFil = resume ? convDuFilDuCollegue(resume) : null
+  const dernierId = fil?.messages.at(-1)?.id ?? null
+  const remonter = (): void => {
+    const zone = zoneDesMessages.current
+    if (!zone) return
+    colleAuBas.current = true
+    zone.scrollTop = zone.scrollHeight
+    setLoinDuBas(false)
+    setVuJusquA(dernierId)
+  }
 
   return (
     <section className="lisere-dessus chat fil-collegue" data-testid="fil-collegue">
       {/* Le même en-tête que mon fil (`chat-view-entete.tsx`) : le titre, puis la ligne où mon fil
-          dit son modèle, son identifiant et son dossier ; ici le nom du collègue, l'identifiant de
-          son fil et son projet. D'où vient la copie se lit au survol du nom. */}
+          dit son état, son modèle, son identifiant et son dossier ; ici sa perle d'état, le nom du
+          collègue, l'identifiant de son fil et son projet. Pas de jauge de contexte : son occupation
+          ne se partage pas, et ma règle ne se dessine qu'avec elle. D'où vient la copie se lit au
+          survol du nom. */}
       <header className="chat-head row">
         <div className="row gap2 chat-head-titre" style={{ alignItems: 'center', minWidth: 0 }}>
           <div className="col" style={{ gap: 1, minWidth: 0 }}>
@@ -451,6 +476,14 @@ export function FilDUnCollegue({
               {titre}
             </span>
             <div className="chat-runtime" data-testid="fil-collegue-origine">
+              <PastilleEnTete
+                occupe={resume?.lot?.etat === 'cours'}
+                messageCount={fil?.messages.length ?? resume?.nbMessages ?? 0}
+                lastMessageRole={fil?.messages.at(-1)?.role}
+                lastAssistantStatus={commeMonFil?.lastAssistantStatus}
+                asksUser={commeMonFil?.lastAssistantAsksUser === true}
+                tourEnCours={false}
+              />
               <span
                 className="chat-runtime-provider"
                 title={
@@ -477,53 +510,6 @@ export function FilDUnCollegue({
           </div>
         </div>
       </header>
-      {plan && (
-        <nav
-          className="fil-collegue-plan"
-          aria-label={tl('lots.kicker')}
-          data-testid="fil-collegue-plan"
-        >
-          {cible.conversationId === plan.chef.conversationId ? (
-            <>
-              <span className="fil-collegue-plan-kicker">{tl('lots.kicker')}</span>
-              <ul className="fil-collegue-lots">
-                {plan.lots.map((l) => (
-                  <li key={l.conversationId}>
-                    <button
-                      type="button"
-                      className="fil-collegue-lot"
-                      data-testid={`fil-collegue-lot-${l.conversationId}`}
-                      title={tl('superConv.piste.titre', { rang: l.lot?.rang ?? 0 })}
-                      onClick={() => onOuvrirFil(l.conversationId)}
-                    >
-                      <span className="fil-collegue-lot-rang">
-                        {tl('lots.enfant.rang', {
-                          rang: l.lot?.rang ?? 0,
-                          total: plan.total
-                        })}
-                      </span>
-                      <span className="fil-collegue-lot-titre">
-                        {titreSansRang(l.titre) || l.conversationId}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="fil-collegue-lot fil-collegue-retour"
-              data-testid="fil-collegue-retour"
-              title={tl('superConv.retour.titre', { titre: plan.chef.titre })}
-              onClick={() => onOuvrirFil(plan.chef.conversationId)}
-            >
-              <span aria-hidden="true">←</span> {tl('superConv.retour')}
-              <span className="fil-collegue-lot-titre">{plan.chef.titre}</span>
-            </button>
-          )}
-        </nav>
-      )}
       <div
         className="chat-scroll scroll-y fil-collegue-messages"
         data-testid="fil-collegue-messages"
@@ -531,7 +517,10 @@ export function FilDUnCollegue({
         role="log"
         onScroll={(e) => {
           const z = e.currentTarget
-          colleAuBas.current = z.scrollHeight - z.scrollTop - z.clientHeight < SUIVI_DU_BAS_PX
+          const enBas = z.scrollHeight - z.scrollTop - z.clientHeight < SUIVI_DU_BAS_PX
+          colleAuBas.current = enBas
+          setLoinDuBas(!enBas)
+          if (enBas) setVuJusquA(dernierId)
         }}
       >
         {lecture === null ? null : lecture.etat === 'chargement' ? (
@@ -559,6 +548,44 @@ export function FilDUnCollegue({
           />
         )}
       </div>
+      {/* L'ascenseur à crans de mon fil, un cran par message de l'utilisateur. */}
+      <AscenseurDuFil
+        key={`${cible.compte}/${cible.conversationId ?? 'nouveau'}`}
+        conteneurRef={zoneDesMessages}
+        numeroDepart={0}
+      />
+      {loinDuBas && (
+        <button
+          type="button"
+          className="chat-jump-latest"
+          data-testid="fil-collegue-dernier"
+          onClick={remonter}
+        >
+          {dernierId !== vuJusquA
+            ? texteFil('fil.derniereReponse')
+            : texteFil('fil.dernierMessage')}
+        </button>
+      )}
+      {/* Sa vue du plan, celle de mes fils chefs et à la même place, juste au-dessus de la saisie
+          (`chat-view-section-fil.tsx`) : même bloc, mêmes lignes, même « ← Retour ». */}
+      {plan && cible.conversationId && (
+        <BarriereErreur zone="chat-lots" cle={`${cible.compte}/${plan.plan.chef}`}>
+          <div className="scm-chat" data-testid="fil-collegue-plan">
+            <BandeauSuperConv
+              key={plan.plan.id}
+              plan={plan.plan}
+              onglet={plan.onglet}
+              chezUnCollegue
+              questions={plan.questions}
+              onOuvrirLot={(rang) => {
+                const lot = plan.plan.lots.find((l) => l.rang === rang)?.fil
+                if (lot) onOuvrirFil(lot)
+              }}
+              onRetour={() => onOuvrirFil(plan.plan.chef)}
+            />
+          </div>
+        </BarriereErreur>
+      )}
       {/* Le fil reste en lecture : ce champ dépose une DEMANDE chez le collègue, qui ne part dans son
           fil qu'une fois acceptée sur son poste. */}
       <EcrireChezUnCollegue
