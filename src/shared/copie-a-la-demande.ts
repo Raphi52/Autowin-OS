@@ -81,6 +81,9 @@ export function cibleDEcritureDansLeDepot(
     // Une variable, un motif ou une sous-commande ne se résout pas ici.
     if (/[$%`*?(){}]/.test(t)) return undefined
     if (/^(\/dev\/(null|stdout|stderr)|nul|con)$/i.test(t)) return undefined
+    // Un lecteur PowerShell qui n'est pas un disque (`Remove-Item Env:X`, `HKCU:\…`) : aucun fichier.
+    // Lu comme relatif, `Env:X` devenait `<dépôt>\Env:X` et ouvrait une copie (conv-2474).
+    if (/^(env|variable|function|alias|hklm|hkcu|cert|wsman|registry):/i.test(t)) return undefined
     if (io.windows) {
       const m = /^\/([a-zA-Z])(\/.*)?$/.exec(t)
       if (m) t = `${m[1].toUpperCase()}:${m[2] ?? '/'}`

@@ -269,6 +269,38 @@ describe('cibleDEcritureDansLeDepot — chemins à la Git Bash sous Windows', ()
       )
     ).toBe('D:\\Depot\\src\\a.ts')
   })
+
+  /*
+   * conv-2474 (11/12/2026) : un /draft qui ne touchait pas au code lançait l'app d'un dépôt de
+   * l'utilisateur sur le bureau caché en effaçant une variable d'environnement
+   * (`Remove-Item Env:APP_SERVEUR`). Le contrôle y a lu le fichier `<dépôt>\Env:APP_SERVEUR`, a
+   * refusé la commande et ouvert une copie de travail pour un tour de maquettes.
+   */
+  describe('un lecteur PowerShell (Env:, HKCU:, Variable:…) n’est pas un fichier du dépôt', () => {
+    const w = path.win32
+    const ioWin = { path: w, windows: true, estIgnore: () => false, decoupeHeredocs: decouperHeredocs }
+    const depotWin = 'D:\\Depot'
+    const cibleWin = (shell: string): string | undefined =>
+      cibleDEcritureDansLeDepot(appel('Bash', { shell, cwd: depotWin }), depotWin, ioWin)
+
+    it.each([
+      [
+        `powershell -NoProfile -Command "$env:APP_ETAT='C:\\Temp\\conv-2474\\accueil.json'; Remove-Item Env:APP_SERVEUR -ErrorAction SilentlyContinue; & powershell -NoProfile -File D:\\Outils\\scripts\\hdesk-lancer.ps1 -Id chat-conv-2474"`
+      ],
+      ['powershell -Command "Remove-Item -Path Env:\\APP_COMPTE"'],
+      ['powershell -Command "Remove-Item HKCU:\\Software\\Essai -Recurse"'],
+      ['powershell -Command "New-Item -Path Variable:essai -Value 1"']
+    ])('n’écrit pas dans le code : %s', (shell) => {
+      expect(cibleWin(shell)).toBeUndefined()
+    })
+
+    it('jumeau : un vrai fichier du dépôt reste une écriture, relatif ou absolu', () => {
+      expect(cibleWin('powershell -Command "Remove-Item wwwroot\\charte.css"')).toBe(
+        'D:\\Depot\\wwwroot\\charte.css'
+      )
+      expect(cibleWin('powershell -Command "Remove-Item D:\\Depot\\Env.cs"')).toBe('D:\\Depot\\Env.cs')
+    })
+  })
 })
 
 /** Le contrôle et l'app, simulés : l'app répond quand le contrôle a posé sa demande. */
