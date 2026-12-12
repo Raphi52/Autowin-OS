@@ -19,8 +19,9 @@
  * destination déjà présente (une deuxième passe n'écrase jamais la première), lien ou jonction dans une
  * entrée protégée (jamais suivi). Code 1 : copie différente ou impossible, les sources restent en place.
  *
- * Usage, depuis le dépôt Autowin :
- *   node --no-warnings scripts/gc-abriter-sauvegardes.mjs --corbeille <racine>/gc-corbeille/<AAAA-MM-JJ> --vers <dépôt>/.autowin-data/sauvegardes
+ * Usage, depuis le dépôt Autowin (`npx tsx` : il importe un module TypeScript, `node` seul s'arrête sur
+ * ERR_UNKNOWN_FILE_EXTENSION) :
+ *   npx tsx scripts/gc-abriter-sauvegardes.mjs --corbeille <racine>/gc-corbeille/<AAAA-MM-JJ> --vers <dépôt>/.autowin-data/sauvegardes
  * Sortie : JSON `{ corbeille, vers, abrites: [{ chemin, octets }], octets }`.
  */
 import {

@@ -174,8 +174,9 @@ collègues. Chaque commande ci-dessous se lance donc avec le dépôt comme dossi
    - **Corbeille `gardees`** (sauvegarde `conversations.json*` ou `*.pre-remake`, manifeste manquant,
      dossier illisible) : jamais purgée d'office, ni par `--cette-fois` ni à la main. Elle repart à la
      question habituelle, avec son motif. Le bon geste, pour une sauvegarde : la mettre à l'abri avec
-     `node --no-warnings scripts/gc-abriter-sauvegardes.mjs --corbeille <racine>/<AAAA-MM-JJ> --vers
-     <dépôt>/.autowin-data/sauvegardes` (copie comparée octet par octet, `ORIGINE.txt`, puis retrait de
+     `npx tsx scripts/gc-abriter-sauvegardes.mjs --corbeille <racine>/<AAAA-MM-JJ> --vers
+     <dépôt>/.autowin-data/sauvegardes` (`npx tsx`, comme la purge : `node` seul s'arrête à l'import ;
+     copie comparée octet par octet, `ORIGINE.txt`, puis retrait de
      la corbeille ; le reste ne bouge pas), puis relancer le script et poser la question.
    - **Retirer l'accord** : supprimer les fichiers `accord` dès que l'utilisateur le demande, et le dire.
    Une passe qui pose une question de purge finit par `AUTOWIN_FIN_V1` et ne met NI la purge dans sa

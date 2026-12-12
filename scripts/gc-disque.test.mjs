@@ -400,6 +400,44 @@ describe('inventorier — ce qui grossit et ce qui pèse', () => {
     expect(existsSync(join(ctx.donnees, 'autowin-os', 'gc-inventaire.json'))).toBe(true)
   })
 
+  it('pèse les corbeilles dans leur zone : une grosse corbeille ne coupe pas les données', () => {
+    // Passe du 12/12 : la corbeille de 31 Gio du 13/11 a pris les 3 min de la zone des données
+    // d'Autowin, et 123 de ses enfants, `autowin-os/` compris, n'ont pas été pesés.
+    ctx.localAppData = join(poste, 'Local')
+    const jour = join(ctx.donnees, 'gc-corbeille', '2026-11-07')
+    fichier(join(jour, 'brouillon', 'a.png'), 30, 'x'.repeat(4))
+    fichier(join(poste, 'Local', 'autowin-gc', 'gc-corbeille', '2026-11-07', 's.jsonl'), 30, 'xx')
+    fichier(join(ctx.donnees, 'autowin-os', 'runs', 'RUN.md'), 1, 'x'.repeat(3))
+    ctx.dureeMaxParZoneMs = 40
+    ctx.peser = (chemin, options) => {
+      // Une corbeille lourde : sa pesée dure plus que le budget de sa zone.
+      if (chemin.includes('gc-corbeille')) while (Date.now() <= options.echeance);
+      return peser(chemin, options)
+    }
+
+    const bilan = inventorier(ctx)
+    const zone = (id) => bilan.zones.find((z) => z.id === id)
+
+    expect(bilan.sondesEnEchec.filter((s) => s.zone === 'donnees-autowin')).toEqual([])
+    expect(zone('donnees-autowin').familles).toEqual({ texte: 3 })
+    expect(bilan.sondesEnEchec.map((s) => s.zone)).toContain('corbeilles')
+  })
+
+  it('pèse les corbeilles des deux disques, sans les montrer comme un tas lourd sans règle', () => {
+    ctx.localAppData = join(poste, 'Local')
+    const jourD = join(ctx.donnees, 'gc-corbeille', '2026-11-07')
+    const jourC = join(poste, 'Local', 'autowin-gc', 'gc-corbeille', '2026-11-07')
+    fichier(join(jourD, 'brouillon', 'a.png'), 30, 'x'.repeat(4))
+    fichier(join(jourC, 's.jsonl'), 30, 'xx')
+
+    const bilan = inventorier(ctx)
+
+    expect(bilan.zones.find((z) => z.id === 'corbeilles').taille).toBe(6)
+    expect(bilan.zones.find((z) => z.id === 'donnees-autowin').taille).toBe(0)
+    expect(chemins(bilan.aVerifier)).not.toEqual(expect.arrayContaining([jourD]))
+    expect(chemins(bilan.aVerifier)).not.toEqual(expect.arrayContaining([jourC]))
+  })
+
   it('pèse par type, sans compter deux fois une zone logée dans une autre', () => {
     const comptes = join(ctx.donnees, 'autowin-os', 'claude-accounts', 'compte-1')
     fichier(join(comptes, 'projects', 'p', 's.jsonl'), 1, 'x'.repeat(7))

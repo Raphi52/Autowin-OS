@@ -171,6 +171,7 @@ export function zonesDuPoste(ctx) {
     .map((compte) => join(compte, 'projects'))
     .filter((projets) => existsSync(projets))
   const racineDesCopies = join(ctx.donnees, 'autowin-os', 'copies-de-taches')
+  const corbeilles = corbeillesConnues(ctx).map((c) => c.racine)
   let depots
   return [
     {
@@ -232,11 +233,10 @@ export function zonesDuPoste(ctx) {
       libelle: "Données d'Autowin",
       // `autowin-os/` porte presque tout : pesé à part, son détail dit QUEL dossier grossit.
       racines: [ctx.donnees, join(ctx.donnees, 'autowin-os')],
-      // Jugés par d'autres passes du /gc, donc jamais « sans règle » : la corbeille par
-      // `gc-purger-corbeilles.mjs`, les états de cause par `gc-causes-en-cours.mjs`, le reste par
-      // `gc-donnees-autowin.mjs` (étape 3 du skill). Leur croissance, elle, reste signalée.
+      // Jugés par d'autres passes du /gc, donc jamais « sans règle » : les états de cause par
+      // `gc-causes-en-cours.mjs`, le reste par `gc-donnees-autowin.mjs` (étape 3 du skill). La
+      // corbeille a sa zone, plus bas. Leur croissance, elle, reste signalée.
       jugesAilleurs: [
-        join(ctx.donnees, 'gc-corbeille'),
         join(ctx.donnees, 'tmp'),
         ...[
           'activity',
@@ -250,6 +250,16 @@ export function zonesDuPoste(ctx) {
           'cause-en-cours'
         ].map((dossier) => join(ctx.donnees, 'autowin-os', dossier))
       ]
+    },
+    {
+      id: 'corbeilles',
+      libelle: 'Corbeilles du ménage',
+      // Pesées à part, avec leur propre budget : le 12/12, la corbeille de 31 Gio du 13/11 avait pris
+      // les 3 min des données d'Autowin, et `autowin-os/` n'était plus pesé. Pesées sur les deux
+      // disques, elles rendent neutre un balayage (ce que la zone perd, la corbeille le gagne).
+      // Leurs jours se purgent par `gc-purger-corbeilles.mjs` : jamais « lourds sans règle ».
+      racines: corbeilles,
+      jugesAilleurs: corbeilles.flatMap((racine) => lister(racine))
     },
     { id: 'telechargements', libelle: 'Téléchargements', racines: [join(ctx.home, 'Downloads')] }
   ]
