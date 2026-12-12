@@ -1150,10 +1150,39 @@ export function parseAgyUsageJson(raw: string): ModelQuotaWindow[] {
 
 function runAgyUsage(bin: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(bin, ['usage', '--json'], { timeout: 10_000, windowsHide: true }, (erreur, stdout) =>
-      erreur ? reject(erreur) : resolve(String(stdout))
+    execFile(
+      bin,
+      ['usage', '--json'],
+      { timeout: 10_000, windowsHide: true },
+      (erreur, stdout, stderr) =>
+        // agy écrit sa raison (compte refusé, réseau…) sur stderr et sort en 1 : c'est elle que
+        // l'onglet Gemini doit montrer, pas le « Command failed » générique de Node.
+        erreur
+          ? reject(new Error(String(stderr).trim() || erreur.message))
+          : resolve(String(stdout))
     )
   })
+}
+
+/**
+ * POURQUOI L'ONGLET GEMINI EST VIDE, dans les mots de l'utilisateur.
+ *
+ * Constaté le 12/12 : agy répondait « Eligibility check failed: Your current account is not
+ * eligible for Antigravity » et la barre disait seulement « Sonde quota agy indisponible » —
+ * rien n'indiquait que le compte Google était à vérifier. Le lien de connexion qu'agy imprime
+ * porte un jeton : il n'est jamais recopié.
+ */
+export function raisonEchecAgy(echec: unknown): string {
+  const texte = echec instanceof Error ? echec.message : String(echec ?? '')
+  if (/not eligible|eligibility check failed/i.test(texte)) {
+    return 'Google refuse ce compte pour Gemini (Antigravity) : vérifie le compte Google connecté à agy en lançant « agy » dans un terminal'
+  }
+  const premiereLigne = texte
+    .split(/\r?\n/)
+    .map((ligne) => ligne.replace(/https?:\/\/\S+/g, '').trim())
+    .find((ligne) => ligne.length > 0)
+  const raison = premiereLigne?.replace(/^error:\s*/i, '').slice(0, 160)
+  return raison ? `Sonde quota agy indisponible : ${raison}` : 'Sonde quota agy indisponible'
 }
 
 async function agyQuota(
@@ -1194,12 +1223,12 @@ async function agyQuota(
       observedAt: new Date(now).toISOString(),
       windows
     }
-  } catch {
+  } catch (echec) {
     return {
       status: 'unavailable',
       source: 'Quota Gemini (agy)',
       windows: [],
-      error: 'Sonde quota agy indisponible'
+      error: raisonEchecAgy(echec)
     }
   }
 }

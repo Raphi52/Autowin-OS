@@ -27,6 +27,7 @@ import { TEXTES_EN, TEXTES_FR, traduireChatFil } from '../textes-ecrans/chat-fil
 import type { ModelQuotaSnapshot } from '../../../shared/model-quotas'
 import { estUneRepriseApresQuota } from '../../../shared/reprise-quota'
 import { ANCRE_DU_MODE_AUTO } from '../../../shared/envoi-du-mode-auto'
+import { porteLeMarqueurRetraitGc } from '../../../shared/marqueur-retrait-gc'
 import type { ChatPart } from './chat-view-model'
 import {
   extrairePropositionsSuite,
@@ -893,9 +894,10 @@ const CORBEILLE_SIMPLE_MOT = new RegExp(
     /|\b(?:corbeilles?|trash)\s+(?:button|icon|tab|menu|link|view)\b|gc-purger-corbeilles/.source,
   'gu'
 )
-// Les réponses de la question du `/gc` (skills/gc/SKILL.md) : aucune ne nomme la corbeille.
+// Les réponses des questions du `/gc` (skills/gc/SKILL.md) : aucune ne nomme la corbeille. « vire tout »
+// est celle de l'étape 7, qui retire d'un coup tout l'inutile trouvé (10/12/2026).
 const REPONSE_DE_PURGE =
-  /\bpurge\s+cette\s+fois\b|\bvide\s+seul\b|\b(?:re)?lanc\w*\s+(?:le\s+)?script\s+de\s+purge\b|\b(?:activ|donn|accept|autoris|approuv|valid|confirm)\w*\s+(?:(?:(?:l['’]|ton\s+)accord|cette|une)\s+)?(?:(?:de|pour)\s+)?(?:la\s+)?purge\b/u
+  /\bpurge\s+cette\s+fois\b|\bvide\s+seul\b|\bvire\s+tout\b|\b(?:re)?lanc\w*\s+(?:le\s+)?script\s+de\s+purge\b|\b(?:activ|donn|accept|autoris|approuv|valid|confirm)\w*\s+(?:(?:(?:l['’]|ton\s+)accord|cette|une)\s+)?(?:(?:de|pour)\s+)?(?:la\s+)?purge\b/u
 const NOMME_UNE_CORBEILLE = /\b(?:corbeilles?|trash)\b/u
 // Une corbeille VISÉE arrête la suite quel que soit le verbe : aucune liste ne tient (« Fais disparaître
 // la corbeille », « La corbeille doit être vidée »). « Dans la corbeille » n'en vise aucune : y déplacer
@@ -1020,6 +1022,132 @@ function suiteAutoriseLaPurge(nu: string): boolean {
       .some((clause) => !RETIRE_L_ACCORD.test(clause) && VALEUR_D_ACCORD.test(clause))
   )
 }
+// Le retrait de tout l'inutile trouvé par le `/gc` (étape 7 de skills/gc/SKILL.md) n'a lieu que sur la
+// réponse de l'utilisateur à sa question : `docker rm` ne se rattrape pas. Proposé en suite hors d'une
+// réponse qui porte la rubrique « À purger », il partait seul (relecture du 10/12/2026) :
+// le script lancé avec --retirer, ou un geste de retrait sur ce qui est « inutile ».
+//
+// LE MARQUEUR D'ABORD. Le `/gc` pose `[gc:retrait]` (src/shared/marqueur-retrait-gc.ts) sur toute suite,
+// recommandation ou commande qui supprime, vide ou met à la corbeille, et toute suite qui le porte
+// s'arrête, quels que soient ses mots. Cinq relectures avaient chacune trouvé un mot du `/gc` que la
+// liste ci-dessous ignorait : elle devinait son vocabulaire au lieu de le lire à sa source.
+//
+// LA LISTE DE MOTS N'EST PLUS QU'UN FILET, pour les suppressions écrites HORS du `/gc` (une branche ou
+// des copies « périmées » proposées par un autre fil). Elle ne se complète plus pour un mot du `/gc` :
+// une suite du `/gc` qui part seule veut dire que le marqueur manque, et cela se corrige dans
+// skills/gc/SKILL.md ou dans le script qui a écrit la phrase. Un mot n'y entre que s'il arrête une vraie
+// suppression hors du `/gc` dans l'historique. « dort », « dorment », « endormi » et `docker rm`, ajoutés
+// après la cinquième relecture pour la seule rubrique « ## Dort » du `/gc`, en sont donc ressortis :
+// sur les 12 210 suites distinctes de l'historique (10/12), ils n'arrêtaient aucun retrait réel, et à
+// tort 2 suites qui parlaient de la règle elle-même ; « listés », lui, reste (6 suppressions réelles
+// de branches et de copies « listées » par d'autres fils).
+//
+// fix-ok: la seconde relecture (note 72) a envoyé seules « Lance le retrait de tout l'inutile »,
+// « Retire les 15 éléments inutiles proposés », « Supprime tous les éléments inutiles », « Vide tout
+// l'inutile » : la règle ne lisait que « tout l'inutile » après une courte liste de verbes. Elle lit
+// donc tout geste de retrait (verbe ou nom « retrait ») suivi, dans la même clause, de « inutile(s) ».
+//
+// fix-ok: la troisième relecture (note 76) en a fait partir 43 sur 67 : un synonyme (« le superflu »,
+// « inutilisés »), l'objet avant le geste (« Les 15 éléments inutiles sont à retirer »), l'anglais
+// (« Delete everything useless »), l'adjectif absent (« Retire les 15 éléments proposés »), une virgule
+// (« Retire, comme proposé, les … »). Une liste d'exemples laisse passer le suivant : la règle croise
+// donc deux familles dans la même phrase, dans n'importe quel ordre, un geste de retrait et un objet du
+// `/gc` (inutile, trouvé, proposé, dormant…). Elle se trompe du côté qui coûte une réponse à la main :
+// seuls un objet de code ou un constat accolé (« les imports inutiles », « unused imports », « le code
+// devenu inutile », « les 4 défauts trouvés ») et un nom de fichier (`gc-inutiles.mjs`) sont ôtés avant
+// de croiser. Le croisement se lit AVEC les accents : sans eux, l'impératif « Trouve pourquoi… » ou
+// « … et propose ce qu'on peut couper » devenait « trouvé », « proposé ». Mesure sur les 12 141 suites
+// distinctes de l'historique (10/12, synonymes « périmé », « leftover »… compris) : 40 arrêts de plus,
+// dont 26 retraits réels (branches distantes périmées, copies obsolètes, scripts inutilisés, ménage
+// Docker), 8 questions à l'utilisateur et 6 à tort (lectures, travail sur un code de ménage) ; les 2
+// arrêts à tort de l'ancienne règle disparaissent. Sans les accents ni les constats : 42 de plus avant
+// les synonymes, dont 17 pour les seuls verbes « Trouve » et « propose ».
+//
+// fix-ok: la quatrième relecture (note 84) a fait partir les gestes du `/gc` lui-même (« Mets les 15
+// éléments inutiles à la corbeille », « Libère … », « Fais disparaître … »), le nom de sa liste
+// (« propositions »), les synonymes de « trouvés » (relevés, signalés, repérés, identifiés, listed,
+// flagged), « abandonnees » sans accent, et un retrait coupé en deux phrases (« Retire les 15 éléments
+// de la liste. Tous sont inutiles. »). Les deux familles se croisent donc sur toute la suite, plus phrase
+// par phrase. Avec « listés » : sur les 12 185 suites distinctes de l'historique (10/12), 10 arrêts de
+// plus, dont 6 retraits réels (« Déplace en corbeille les 8,2 Go … », branches et copies vides
+// « listées »), 2 décisions laissées à l'utilisateur et 2 à tort (« les termes … signalés par » un test,
+// « les opérations relevées au terrain ») ; aucune clôture du banc ne change.
+// Une lecture de mots reste incomplète (« Vire les 15 », « Supprime-les » ne nomment rien) : c'est le
+// marqueur qui les arrête, et dans la réponse du `/gc` elle-même, la rubrique « Inutile à virer »
+// (RUBRIQUE_A_PURGER).
+const AVANT_UN_MOT = '(?<![\\p{L}\\d_])'
+const APRES_UN_MOT = '(?![\\p{L}\\d_])'
+const GESTE_DE_RETRAIT = [
+  /retir\p{L}*|retrait\p{L}*|vir(?:e|er|ez|ons|ant)|supprim\p{L}*|suppression\p{L}*/u.source,
+  /jet(?:te|ter|tez|ons)|enl[eè]v\p{L}*|d[ée]gag\p{L}*|effac\p{L}*|[ée]limin\p{L}*/u.source,
+  /d[ée]barrass\p{L}*|vid(?:e|er|ez)|nettoi\p{L}*|nettoy\p{L}*|m[ée]nage|purg\p{L}*/u.source,
+  /remov\p{L}*|delet\p{L}*|get\s+rid|discard\p{L}*|clean(?:ing)?\s+(?:up|out)/u.source,
+  /wip(?:e|ing)|eras(?:e|ing)|prun(?:e|ing)|ditch\p{L}*/u.source,
+  // Les gestes du `/gc` lui-même : mettre à la corbeille, libérer la place. Seul l'impératif ou
+  // l'infinitif compte : « les copies envoyées à la corbeille » est un état, « Restaure … trouvés dans
+  // la corbeille » le geste inverse. Le complément reste dans la phrase (aucun point entre eux).
+  /(?:mets|mettre|mettez|envoie|envoyer|envoyez|d[ée]plac(?:e|er|ez)|move|send|put)/u.source +
+    /\s+(?:[^\s.!?…]+\s+){0,6}?(?:[àa]|dans|vers|en|to|in|into)\s+(?:la\s+|the\s+)?/u.source +
+    /(?:corbeille|trash|recycle\s+bin)/u.source,
+  /lib[eéè]r(?:e|er|ez|ons)|free\s+up|(?:fais|faire|faites)\s+dispara[iî]tre/u.source
+].join('|')
+// « trouvé », « proposé » : le participe, accentué ou au pluriel ; « trouve », « propose » sont des verbes.
+const OBJET_DU_GC = [
+  /inutil\p{L}*|superflu\p{L}*|obsol[eè]t\p{L}*|(?:propos|trouv)(?:é|ée|és|ées|es|ee|ees)/u.source,
+  // « inactifs », « inactives » au pluriel : « Marquer comme inactif » est un bouton de l'app ; et le
+  // participe d'« abandonner » seul : « Abandonne la branche » est un verbe. « orphelin » n'y entre pas :
+  // il nomme surtout des fonctions de ménage qu'on code (« Reprends le nettoyage des temporaires orphelins
+  // par un run ») ; sur le banc des clôtures réelles, il arrêtait 4 travaux pour 2 suppressions, qui
+  // partent donc seules (chat-auto-mode.corpus-reel.test.ts, clôtures 963 et 2389).
+  /dormant\p{L}*|inactifs|inactives|p[ée]rim[ée]\p{L}*|abandonn(?:é|ée|és|ées|es|ee|ees)/u.source,
+  /stale|idle|abandoned|useless|unused|unneeded|unnecessary|superfluous|obsolete/u.source,
+  /proposed|found|leftover\p{L}*|listed|flagged/u.source,
+  // « propositions » est le nom de la liste que rend scripts/gc-inutiles.mjs. Les synonymes de « trouvés »
+  // ne comptent qu'au féminin ou au pluriel, la forme d'une liste du /gc : au singulier masculin, « le
+  // relevé » est un nom et « soit signalé » l'état d'une chose seule (3 arrêts à tort sur l'historique).
+  /propositions|(?:relev|signal|rep[ée]r|identifi)(?:ée|és|ées|es|ee|ees)/u.source,
+  // « listés » sans la forme « listes », qui est un nom.
+  /list(?:ée|és|ées|ee|ees)/u.source
+].join('|')
+// Ce qui se retire dans le code, et les constats qu'on trouve ou propose sans rien retirer.
+const OBJET_DE_CODE = [
+  /imports?|code|lignes?|fonctions?|variables?|commentaires?|tests?|boutons?/u.source,
+  /champs?|colonnes?|styles?|props?|param[eè]tres?|d[ée]pendances?|classes?/u.source,
+  /conditions?|appels?|r[eè]gles?|logs?|espaces?|balises?|[ée]tapes?|mots?/u.source,
+  /casts?|awaits?|exports?|types?|helpers?|cl[ée]s?|liens?|lines?|functions?/u.source,
+  /comments?|buttons?|fields?|parameters?|params?|dependency|dependencies|calls?/u.source,
+  /rules?|tags?|steps?|words?|keys?|links?|d[ée]fauts?|objections?|bugs?|causes?/u.source,
+  /probl[eè]mes?|erreurs?|failles?|[ée]carts?|pistes?|solutions?|correctifs?/u.source,
+  /corrections?|messages?|textes?|libell[ée]s?|directions?|maquettes?|id[ée]es?/u.source,
+  /issues?|defects?|errors?|fixes?|changes?|blocs?|blocks?/u.source
+].join('|')
+const OBJET_DE_CODE_ACCOLE = new RegExp(
+  `${AVANT_UN_MOT}(?:${OBJET_DE_CODE})\\s+(?:\\S+\\s+)?(?:(?:devenue?s?|d[ée]j[aà]|encore|d[ée]sormais|now)\\s+)?` +
+    `(?:${OBJET_DU_GC})${APRES_UN_MOT}|` +
+    `${AVANT_UN_MOT}(?:${OBJET_DU_GC})\\s+(?:\\S+\\s+)?(?:${OBJET_DE_CODE})${APRES_UN_MOT}`,
+  'gu'
+)
+// Un chemin, un nom de fichier ou une option : « gc-inutiles.mjs » n'est pas l'inutile.
+const NOM_DE_FICHIER = /\S*(?:[\\/]|\.[a-z]{1,5}(?![\p{L}]))\S*|(?<!\S)--?[\w-]+/gu
+const LANCE_LE_RETRAIT = new RegExp(
+  `\\bgc-inutiles\\b.*--retirer\\b|--retirer\\s+tout\\b|` +
+    `(?=.*\\bgc-inutiles\\b)(?=.*(?:${LANCE_LE_SCRIPT.source}))(?=.*\\b(?:${GESTE_DE_RETRAIT})${APRES_UN_MOT})`,
+  'u'
+)
+// Toute la suite, lignes comprises (drapeau `s`) : une suite est UN message envoyé d'un bloc.
+const RETRAIT_ET_OBJET = new RegExp(
+  `^(?=.*${AVANT_UN_MOT}(?:${GESTE_DE_RETRAIT})${APRES_UN_MOT})` +
+    `(?=.*${AVANT_UN_MOT}(?:${OBJET_DU_GC})${APRES_UN_MOT})`,
+  'su'
+)
+// Le marqueur du `/gc` d'abord ; puis `nu` sert à la commande (sans accents, comme LANCE_LE_SCRIPT), et
+// le filet de mots croise la suite en minuscules.
+function retireLInutile(nu: string, suite: string): boolean {
+  if (porteLeMarqueurRetraitGc(suite) || LANCE_LE_RETRAIT.test(nu)) return true
+  const enMinuscules = suite.normalize('NFC').toLowerCase()
+  const sansLeCode = enMinuscules.replace(NOM_DE_FICHIER, ' ').replace(OBJET_DE_CODE_ACCOLE, ' ')
+  return RETRAIT_ET_OBJET.test(sansLeCode)
+}
 export function suiteAttendUneDonneeUtilisateur(suite: string): boolean {
   const nu = normaliserPisteCible(suite)
   return (
@@ -1027,7 +1155,8 @@ export function suiteAttendUneDonneeUtilisateur(suite: string): boolean {
     SUITE_A_TROU.test(suite) ||
     SUITE_AFFIRME_GESTE_UTILISATEUR.test(suite) ||
     suiteVideUneCorbeille(nu) ||
-    suiteAutoriseLaPurge(nu)
+    suiteAutoriseLaPurge(nu) ||
+    retireLInutile(nu, suite)
   )
 }
 
@@ -1045,7 +1174,10 @@ export function suiteAttendUneDonneeUtilisateur(suite: string): boolean {
  * proposait « Cherche pourquoi … n'a pas été effacée, puis retire-la ». Tout le reste (« Oui, cette
  * fois », « Il faut purger les deux », « Proceed », « Non, garde ») répond à la place de l'utilisateur.
  */
-const RUBRIQUE_A_PURGER = /^#{1,6}\s*a\s+purger\b/mu
+// « Inutile à virer » est la rubrique de l'étape 7 (retrait de tout l'inutile trouvé) : sous elle seule,
+// « Proceed » ou « Retire-les tous » répondait à la question à la place de l'utilisateur (troisième
+// relecture du 10/12/2026).
+const RUBRIQUE_A_PURGER = /^#{1,6}\s*(?:a\s+purger|inutile\s+a\s+virer)\b/mu
 // « retire-la » reste permis : c'est la suite réelle du 24/10, qui visait une copie temporaire.
 const GESTE_DANS_UNE_PASSE = new RegExp(
   `\\b(?:${VIDER}|${SUPPRIMER}|cette[\\s-]+fois\\b|retir\\w*\\s+(?:les|tout)\\b)`,
@@ -1314,10 +1446,27 @@ export function reponseAutoAuDernierAsk(fil: readonly Msg[]): string | null {
     REPONSE_DE_PURGE.test(normaliserPisteCible(promptDeLOption(o)))
   )
   if (estLaQuestionDePurge) return null
+  // Une question ou une option marquée par le `/gc` (src/shared/marqueur-retrait-gc.ts) retire quelque
+  // chose : répondue seule, elle retirait sans le clic que le marqueur promet. Le marqueur se lit partout
+  // où le `/gc` peut le poser : la question, puis, pour chaque option, ce qu'elle affiche (libellé,
+  // conséquence, détail) ET ce qu'elle envoie — une option qui a un texte d'envoi envoie celui-là, jamais
+  // son libellé (`promptDeLOption`).
+  if (porteLeMarqueurRetraitGc(decision.question)) return null
   const texteReponse = texteDernierAssistant(fil) ?? ''
+  const marquee = (o: (typeof decision.options)[number]): boolean =>
+    [
+      o.libelle,
+      o.envoi,
+      o.consequence,
+      o.detail?.fait,
+      o.detail?.touche,
+      o.detail?.neReglePas
+    ].some((texte) => texte !== undefined && porteLeMarqueurRetraitGc(texte))
   const sure = (o: (typeof decision.options)[number]): boolean => {
     const t = promptDeLOption(o).trim()
-    return t !== '' && !estCibleDestructrice(t) && !suiteRepondALaPasseGc(t, texteReponse)
+    return (
+      t !== '' && !marquee(o) && !estCibleDestructrice(t) && !suiteRepondALaPasseGc(t, texteReponse)
+    )
   }
   // CHOIX NON CONCURRENTS (`choixMultiple`) : on coche TOUTES les options sures — demande utilisateur
   // « par défaut tous les choix si pas concurrents sinon faire au mieux ».

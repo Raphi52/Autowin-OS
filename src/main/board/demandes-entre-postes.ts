@@ -8,9 +8,11 @@
  * Il relit ceux des autres : leurs `envois\<mon compte>\` pour les demandes qui me sont adressées,
  * leurs `reponses\<mon compte>\` pour le sort des miennes.
  *
- * Une demande reçue ne part JAMAIS sans l'accord de ce poste : `accepter`, ou son expéditeur dans la
- * liste locale « autoriser sans demander », rangée dans le dossier de données du poste et jamais lue
- * sur le partage. Le sous-dossier où elle est lue dit seul d'où elle vient : une demande qui se dit
+ * Par défaut, une demande reçue part sans rien demander (« tout accepter », `toutAccepter`). Un poste
+ * qui décoche ce réglage ne la lance qu'avec son accord : `accepter`, ou son expéditeur dans la liste
+ * locale « autoriser sans demander ». Ces deux réglages sont rangés dans le dossier de données du
+ * poste, jamais lus sur le partage : un fichier posé là par un autre poste n'accorde rien.
+ * Le sous-dossier où elle est lue dit seul d'où elle vient : une demande qui se dit
  * d'un autre compte est écartée. Acceptée, elle lance un vrai tour (`lancer`) dans le fil visé ou
  * dans un fil neuf du projet demandé, une fois : le journal local `demandes-recues.jsonl` la note
  * AVANT le lancement, et un id noté n'est plus jamais présenté, même rejoué après un redémarrage.
@@ -59,6 +61,7 @@ export const COMPTES_AUTORISES_MAX = 50
  */
 export const JOURS_DE_MEMOIRE_DU_JOURNAL = JOURS_DE_VALIDITE + 1
 export const FICHIER_DES_DEMANDES_RECUES = 'demandes-recues.jsonl'
+/** Les deux réglages locaux de l'accord : `{ comptes, toutAccepter }`. */
 export const FICHIER_DES_COMPTES_AUTORISES = 'demandes-autorisees.json'
 /** Une réponse ne porte qu'un id, un statut, un fil et une date. */
 const TAILLE_MAX_D_UNE_REPONSE = 4 * 1024
@@ -69,7 +72,7 @@ const JOUR_MS = 86_400_000
 
 // ———————————————————————————————————————————————————————————————— ce que la vue reçoit
 
-/** Une demande reçue, en attente de l'accord de ce poste. */
+/** Une demande reçue qui attend : l'accord de ce poste, ou un nouvel essai après un départ refusé. */
 export interface DemandeRecue {
   /** Le sous-dossier où elle a été lue : seul il dit d'où elle vient. */
   compte: string
@@ -89,7 +92,9 @@ export interface DemandeRecue {
 export interface EtatDesDemandesRecues {
   /** La plus ancienne d'abord. */
   demandes: DemandeRecue[]
-  /** Les comptes dont les demandes partent sans demander (liste locale de ce poste). */
+  /** Les demandes de tous les collègues partent sans demander : vrai par défaut (réglage local). */
+  toutAccepter: boolean
+  /** Les comptes dont les demandes partent sans demander quand `toutAccepter` est décoché. */
   autorises: string[]
   /** La dernière relève a échoué (partage injoignable) ; effacée par la suivante réussie. */
   erreur?: string
@@ -188,6 +193,9 @@ export interface DemandesEntrePostes {
     compte: unknown,
     actif: unknown
   ) => Promise<ResultatDeDemande<{ autorises: string[] }>>
+  accepterToutSansDemander: (
+    actif: unknown
+  ) => Promise<ResultatDeDemande<{ toutAccepter: boolean }>>
 }
 
 export interface DependancesDesDemandes {
@@ -284,6 +292,7 @@ export function creerDemandesEntrePostes(deps: DependancesDesDemandes): Demandes
   /** Mes envois et les réponses à eux, par date et taille : un fichier inchangé n'est pas relu. */
   const lusDuPartage = new Map<string, { empreinte: string; valeur: unknown }>()
   let autorises: string[] = []
+  let toutAccepter = true
   /** Les dates de mes envois de la dernière heure ; relues une fois sur le partage. */
   let envoisRecents: number[] | null = null
   let erreurDeReleve: string | undefined
@@ -313,6 +322,7 @@ export function creerDemandesEntrePostes(deps: DependancesDesDemandes): Demandes
     const erreur = erreurDeReleve ?? erreurDuTri ?? erreurDuJournal
     return {
       demandes: [...enAttente.values()].sort((a, b) => a.creeA.localeCompare(b.creeA)),
+      toutAccepter,
       autorises: [...autorises],
       ...(erreur ? { erreur } : {})
     }
@@ -325,9 +335,13 @@ export function creerDemandesEntrePostes(deps: DependancesDesDemandes): Demandes
     }
   }
   const estAutorise = (compte: string): boolean =>
-    autorises.some((c) => c.toLowerCase() === compte.toLowerCase())
+    toutAccepter || autorises.some((c) => c.toLowerCase() === compte.toLowerCase())
 
-  /** Le journal et la liste des autorisés, lus une fois. Illisibles : rien de traité, personne d'autorisé. */
+  /**
+   * Le journal et les réglages de l'accord, lus une fois. Journal illisible : rien de traité.
+   * Réglages absents : rien n'a été choisi, tout part. Illisibles : un choix existait, on ne sait
+   * plus lequel ; personne n'est autorisé, ce poste demande son accord.
+   */
   function charger(): Promise<void> {
     chargement ??= (async () => {
       try {
@@ -342,18 +356,31 @@ export function creerDemandesEntrePostes(deps: DependancesDesDemandes): Demandes
       }
       try {
         const o = objetOuNull(JSON.parse(await readFile(fichierDesAutorises, 'utf8')))
-        const comptes = Array.isArray(o?.comptes) ? o.comptes : []
+        if (!o) throw new Error('réglages illisibles')
+        const comptes = Array.isArray(o.comptes) ? o.comptes : []
         autorises = comptes
           .flatMap((c) => {
             const compte = compteLisible(c)
             return compte ? [compte] : []
           })
           .slice(0, COMPTES_AUTORISES_MAX)
-      } catch {
+        // Un fichier écrit avant ce réglage ne le porte pas : la valeur par défaut.
+        toutAccepter = o.toutAccepter === undefined || o.toutAccepter === true
+      } catch (e) {
         autorises = []
+        toutAccepter = estAbsent(e)
       }
     })()
     return chargement
+  }
+
+  /** Les deux réglages de l'accord, écrits ensemble : changer l'un ne perd jamais l'autre. */
+  async function enregistrerLesReglages(comptes: string[], tout: boolean): Promise<void> {
+    await mkdir(deps.donnees, { recursive: true })
+    await ecrireEntier(
+      fichierDesAutorises,
+      `${JSON.stringify({ comptes, toutAccepter: tout }, null, 2)}\n`
+    )
   }
 
   function noter(ligne: Omit<LigneDuJournal, 'a'>): Promise<void> {
@@ -898,17 +925,26 @@ export function creerDemandesEntrePostes(deps: DependancesDesDemandes): Demandes
         return { ok: false, erreur: `${COMPTES_AUTORISES_MAX} comptes autorisés au plus.` }
       const suivants = actif ? [...autres, compte].sort((x, y) => x.localeCompare(y)) : autres
       try {
-        await mkdir(deps.donnees, { recursive: true })
-        await ecrireEntier(
-          fichierDesAutorises,
-          `${JSON.stringify({ comptes: suivants }, null, 2)}\n`
-        )
+        await enregistrerLesReglages(suivants, toutAccepter)
       } catch (e) {
         return { ok: false, erreur: `Liste non enregistrée : ${message(e)}` }
       }
       autorises = suivants
       signaler()
       return { ok: true, autorises: [...autorises] }
+    },
+    async accepterToutSansDemander(actif) {
+      await charger()
+      if (typeof actif !== 'boolean') return { ok: false, erreur: 'Réglage illisible.' }
+      try {
+        await enregistrerLesReglages(autorises, actif)
+      } catch (e) {
+        return { ok: false, erreur: `Réglage non enregistré : ${message(e)}` }
+      }
+      // Les demandes qui attendaient partent à la relève suivante, sans autre geste.
+      toutAccepter = actif
+      signaler()
+      return { ok: true, toutAccepter }
     }
   }
 }

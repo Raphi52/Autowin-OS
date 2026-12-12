@@ -5,6 +5,7 @@ import { autowinAppDataRoot } from '../app/app-data'
 import { lignesDuJournal } from '../../shared/messages-entre-fils'
 import {
   NOM_JOURNAL_ORIENTATIONS,
+  deposerDonnee,
   deposerOrientation,
   solderOrientations,
   type IoJournalOrientations
@@ -61,6 +62,23 @@ export function deposerOrientationDuFil(
     })
   } catch (e) {
     console.warn('[orientations] dépôt impossible, relecture entre deux appels seulement', e)
+  }
+}
+
+/**
+ * Dépose une DONNÉE de l'app (extraits des notes proches) pour le prochain outil de l'appel en
+ * cours du fil. Panne d'écriture = rien de remis, le tour garde ce qu'il avait.
+ */
+export function deposerDonneeDuFil(
+  fil: string,
+  texte: string,
+  io: IoJournalOrientations = ioNode,
+  journal = cheminJournalOrientations()
+): void {
+  try {
+    deposerDonnee(io, journal, { id: randomUUID(), at: Date.now(), fil, texte })
+  } catch (e) {
+    console.warn('[orientations] dépôt de donnée impossible', e)
   }
 }
 

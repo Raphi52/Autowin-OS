@@ -63,12 +63,94 @@ export const CONSIGNE_FILTRE = [
   'Aucun autre mot.'
 ].join('\n')
 
-/** `filtre` = choix dans la liste de `brain_query` ; absent = condensé d'une note de `brain_read`. */
+/**
+ * TRI DES NOTES PROCHES (2026-12-12).
+ *
+ * POURQUOI : chaque tour ne recevait que le CHEMIN des notes proches, dont environ une sur trois hors
+ * sujet, et l'agent devait penser à ouvrir les bonnes. Mem0 ou Zep, eux, injectent un extrait déjà
+ * trié. Mais un appel au petit modèle par le CLI Claude coûte 11 à 12 s (mesuré le 12/12, Opus comme
+ * Haiku : le lancement domine), sur 390 tours sur 500 qui ont des notes proches. Choix de
+ * l'utilisateur : le tour n'attend pas ; le tri tourne EN PARALLÈLE et ses extraits arrivent au
+ * premier outil que l'agent appelle (`brain/notes-proches-extraits.ts`).
+ */
+export const CONSIGNE_NOTES_PROCHES = [
+  "Tu reçois le MESSAGE qu'un utilisateur vient d'envoyer à un agent, et des notes numérotées d'une base de savoir, trouvées par proximité de mots.",
+  'Pour chaque note qui sert VRAIMENT ce message : une ligne « [n] » seule, puis au plus 4 puces courtes avec ce qui sert (faits, chiffres, chemins, décisions et leur motif), mot pour mot quand c’est technique.',
+  "Omets les notes sans rapport. Rien d'inventé, aucun commentaire, aucune introduction.",
+  'Si aucune note ne sert, réponds exactement : AUCUN_RAPPORT'
+].join('\n')
+
+/** Au-delà, une note est coupée avant le petit modèle : il trie, il n'a pas à tout lire. */
+export const NOTE_PROCHE_MAX_CARACTERES = 4_000
+/** Extrait gardé par note : ce qui dépasse 4 puces courtes est du bavardage. */
+const EXTRAIT_MAX_CARACTERES = 700
+
+/** `filtre` = choix dans la liste de `brain_query` ; `notesProches` = tri des notes proches du tour ; absent = condensé d'une note de `brain_read`. */
 export type Condenseur = (
   charge: string,
   conversationId?: string,
-  tache?: 'filtre'
+  tache?: 'filtre' | 'notesProches'
 ) => Promise<string>
+
+/**
+ * Découpe la réponse du tri : chaque « [n] » ouvre l'extrait de la note n. Un numéro hors liste,
+ * en double ou sans contenu est ignoré : seuls des chemins venus de la liste sortent.
+ */
+export function decouperExtraitsNotesProches(
+  reponse: string,
+  total: number
+): Array<{ indice: number; extrait: string }> {
+  const sections: Array<{ indice: number; lignes: string[] }> = []
+  for (const ligne of reponse.split(/\r?\n/)) {
+    const entete = /^\s*\[(\d+)\]\s*(.*)$/.exec(ligne)
+    if (entete) {
+      sections.push({ indice: Number(entete[1]) - 1, lignes: entete[2] ? [entete[2]] : [] })
+    } else if (sections.length && ligne.trim()) {
+      sections[sections.length - 1].lignes.push(ligne.trim())
+    }
+  }
+  const vus = new Set<number>()
+  const extraits: Array<{ indice: number; extrait: string }> = []
+  for (const { indice, lignes } of sections) {
+    const extrait = lignes.join('\n').trim().slice(0, EXTRAIT_MAX_CARACTERES)
+    if (indice < 0 || indice >= total || vus.has(indice) || !extrait) continue
+    vus.add(indice)
+    extraits.push({ indice, extrait })
+  }
+  return extraits
+}
+
+export const EN_TETE_EXTRAITS = 'BRAIN — extraits des notes proches, triés sur ta demande :'
+
+/**
+ * Trie les notes proches sur le message et rend le bloc d'extraits, '' si aucune ne sert. Jette sur
+ * panne ou réponse illisible : l'appelant n'injecte alors rien, le tour garde les chemins seuls.
+ */
+export async function extraireNotesProches(
+  message: string,
+  notes: ReadonlyArray<{ path: string; texte: string }>,
+  trier: Condenseur,
+  conversationId?: string
+): Promise<string> {
+  if (notes.length === 0) return ''
+  const charge = [
+    `MESSAGE : ${message}`,
+    '',
+    'NOTES :',
+    ...notes.map(
+      (n, i) => `[${i + 1}] ${n.path}\n${n.texte.slice(0, NOTE_PROCHE_MAX_CARACTERES)}\n`
+    )
+  ].join('\n')
+  const reponse = (await trier(charge, conversationId, 'notesProches')).trim()
+  if (reponse === 'AUCUN_RAPPORT') return ''
+  const extraits = decouperExtraitsNotesProches(reponse, notes.length)
+  if (extraits.length === 0) throw new Error(`réponse illisible : « ${reponse.slice(0, 60)} »`)
+  return [
+    EN_TETE_EXTRAITS,
+    ...extraits.map(({ indice, extrait }) => `- ${notes[indice].path}\n${extrait}`),
+    '(`brain_read` pour la note entière.)'
+  ].join('\n')
+}
 
 export function condenseurDuBrain(deps: {
   registry: Pick<ProviderRegistry, 'send'>
@@ -77,14 +159,27 @@ export function condenseurDuBrain(deps: {
 }): Condenseur {
   return async (charge, conversationId, tache) => {
     const binding = deps.roles.bindingDesPetitesTaches()
-    const consigne = tache === 'filtre' ? CONSIGNE_FILTRE : CONSIGNE_CONDENSEUR
+    const consigne =
+      tache === 'filtre'
+        ? CONSIGNE_FILTRE
+        : tache === 'notesProches'
+          ? CONSIGNE_NOTES_PROCHES
+          : CONSIGNE_CONDENSEUR
     const reponse = await deps.registry
       .send(binding.provider, [{ role: 'user', content: charge }], {
         system: consigne,
         // Le coût reste rangé sous `condenseBrain` (même famille : le Brain allégé par le petit
         // modèle) ; le bloc système dit lequel des deux appels c'était.
         systemBlocks: [
-          { name: tache === 'filtre' ? 'filtreBrain' : 'condenseBrain', chars: consigne.length }
+          {
+            name:
+              tache === 'filtre'
+                ? 'filtreBrain'
+                : tache === 'notesProches'
+                  ? 'notesProchesBrain'
+                  : 'condenseBrain',
+            chars: consigne.length
+          }
         ],
         model: binding.model,
         reasoningEffort: binding.reasoningEffort,

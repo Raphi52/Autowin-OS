@@ -31,6 +31,7 @@ const ATTENTE: EtatDesDemandesRecues = {
       recueA: Date.parse('2026-12-10T09:00:05.000Z')
     }
   ],
+  toutAccepter: false,
   autorises: []
 }
 
@@ -81,7 +82,7 @@ describe('navigation : la pastille des demandes reçues', () => {
   })
 
   it('aucune demande en attente : aucune pastille', async () => {
-    const vue = await monter({ demandes: [], autorises: [] })
+    const vue = await monter({ demandes: [], toutAccepter: false, autorises: [] })
     expect(vue.querySelector('[data-testid="nav-equipe-demandes"]')).toBeNull()
   })
 })

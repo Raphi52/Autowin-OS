@@ -667,8 +667,8 @@ interface ChatApi {
     texte: string,
     cible: CibleDeLaDemande
   ) => Promise<ResultatDeDemande<{ id: string }>>
-  /** Les demandes des collègues en attente de mon accord, et ma liste « autoriser sans
-   *  demander » ; absent = preload d'avant redémarrage. */
+  /** Les demandes des collègues qui attendent, et mes réglages de l'accord ; absent = preload
+   *  d'avant redémarrage. */
   demandesRecues?: () => Promise<EtatDesDemandesRecues>
   /** Lance le tour de la demande, puis répond « acceptee » ; absent = preload d'avant
    *  redémarrage. */
@@ -687,6 +687,11 @@ interface ChatApi {
     compte: string,
     actif: boolean
   ) => Promise<ResultatDeDemande<{ autorises: string[] }>>
+  /** Lance sans demander (`true`, par défaut) ou fait attendre mon accord les demandes de tous ;
+   *  absent = preload d'avant redémarrage. */
+  accepterToutSansDemander?: (
+    actif: boolean
+  ) => Promise<ResultatDeDemande<{ toutAccepter: boolean }>>
   /** Les demandes en attente ont changé ; rend de quoi se désabonner. Absent = preload d'avant
    *  redémarrage. */
   onDemandesRecues?: (cb: (etat: EtatDesDemandesRecues) => void) => () => void

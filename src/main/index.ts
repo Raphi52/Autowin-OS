@@ -1,4 +1,3 @@
-
 import { enregistrerIpcServeursMcp } from './providers/mcp-servers'
 import { registerProdPassphraseIpc } from './prod/prod-passphrase-ipc'
 import { PorteProd } from './prod/prod-gate'
@@ -70,14 +69,7 @@ import {
   compteRetenuDuFil,
   withClaudeAccountEnv
 } from './providers/claude-accounts'
-import {
-  app,
-  shell,
-  BrowserWindow,
-  dialog,
-  globalShortcut,
-  ipcMain
-} from 'electron'
+import { app, shell, BrowserWindow, dialog, globalShortcut, ipcMain } from 'electron'
 import { installerRaccourciCapture, type RaccourciInstalle } from './app/raccourci-global'
 import { dirname, join } from 'path'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
@@ -138,17 +130,22 @@ import {
   invalidateModelQuotaCache
 } from './modeles/model-quotas'
 import { renouvelerSessionClaude } from './providers/claude-session-renewal'
-import { appPreflightProbes, resolveBinOnPath, watchAppPreflight } from './preflight/preflight-probes'
+import {
+  appPreflightProbes,
+  resolveBinOnPath,
+  watchAppPreflight
+} from './preflight/preflight-probes'
 import { type ReasoningEffort, type Role, type RoleBinding } from './profil/roles'
 import { AppCommandBus, type AppEvent } from './commands/commands'
 import { compensateOutcomeCuration } from './brain/outcome-learning-curation'
-import {
-  reconcileCurationIntents
-} from './brain/outcome-learning-curation-transaction'
+import { reconcileCurationIntents } from './brain/outcome-learning-curation-transaction'
 import { OutcomeLearningLedger } from './activity/outcome-learning-ledger'
 import { resultatsDesEvenements } from './scout/scout-memoire'
 import { PariPhaseStore } from './activity/pari-phase-store'
-import { OutcomeLearningSupervisor, parseOutcomeLearningMode } from './brain/outcome-learning-supervisor'
+import {
+  OutcomeLearningSupervisor,
+  parseOutcomeLearningMode
+} from './brain/outcome-learning-supervisor'
 import { WindowsDesktopController } from './bureau/desktop-control'
 import { captureElectronDesktop } from './bureau/electron-desktop-capture'
 import { AgentPilot } from './agent-pilot/agent-pilot'
@@ -205,10 +202,7 @@ import {
 } from './runs/chat-provider-recovery'
 import { appendConvActivity } from './activity/conv-activity'
 import { reconcileLateRunLifecycle } from './activity/late-run-usage-settlement'
-import {
-  deletePromptCalls,
-  flushAllPromptCalls
-} from './activity/prompt-observability'
+import { deletePromptCalls, flushAllPromptCalls } from './activity/prompt-observability'
 import { appendObservedOrchestrationOutcome } from './activity/orchestration-outcome-trace'
 import { executionCostCoverageFields } from '../shared/orchestration-outcome'
 import { installTraceEventSink, TraceStore } from './activity/trace-store'
@@ -225,14 +219,9 @@ import { ProfileStore } from './profil/profile-store'
 import { capabilityEnabled } from './gardes/capability-controls'
 import { amorcerRegistreOutils } from './chat/registre-outils'
 import { ROUTED_PROVIDERS, type RoutedProvider } from './providers/routed-providers'
-import {
-  defaultBehaviourWorkspace
-} from './behaviour/behaviour-files'
+import { defaultBehaviourWorkspace } from './behaviour/behaviour-files'
 import { ApprovedBehaviourWorkspaces, isTrustedRendererUrl } from './behaviour/behaviour-access'
-import {
-  assertTrustedRendererSender,
-  behaviourRendererOptions
-} from './ipc/ipc-senders'
+import { assertTrustedRendererSender, behaviourRendererOptions } from './ipc/ipc-senders'
 import { createWindowing } from './app/window'
 import {
   claudeExeEnCours,
@@ -251,7 +240,10 @@ import { FabricControlPlane, type FabricNodeSummary } from './compute-fabric/con
 import { FetchFabricManifestClient } from './compute-fabric/manifest-client'
 import { createFabricNodeTransportStore } from './compute-fabric/node-transport-store'
 import { createFabricProductBindings } from './compute-fabric/product-bridge'
-import { createShadowRoutingRuntime, shadowRoutingEnvOverride } from './modeles/model-routing-shadow'
+import {
+  createShadowRoutingRuntime,
+  shadowRoutingEnvOverride
+} from './modeles/model-routing-shadow'
 import {
   loadShadowRoutingPilotSetting,
   type ShadowRoutingPilotState
@@ -326,7 +318,11 @@ import {
   type RelanceMoteurArmee
 } from './providers/relance-auto-moteur'
 import { creerSuiviDesPublications } from './git/publications-en-vol'
-import { annoncerFermeture, cheminJournalArrets, journaliserCauseFermeture } from './app/journal-arrets'
+import {
+  annoncerFermeture,
+  cheminJournalArrets,
+  journaliserCauseFermeture
+} from './app/journal-arrets'
 import {
   copieNotee,
   dossierDeLectureDuFil,
@@ -358,9 +354,7 @@ import { fusionnerRepriseDuFil, recapMessage, summarizeJournal } from './runs/jo
 import type { FinishedRunOutcome } from './runs/run-interruption'
 import { tailJournalOnce } from './runs/stdout-journal'
 import { summarizeInterruptedWorktrees } from './store/interrupted-worktree-summary'
-import {
-  retenirMenageDemarrage
-} from './store/inventaire-disque'
+import { retenirMenageDemarrage } from './store/inventaire-disque'
 import { defaultProcessIdentity } from './store/worktree-manager'
 import {
   appendExecutionEvidenceFileTrace,
@@ -388,7 +382,11 @@ import {
   taskOccurrenceFromArgs
 } from './task-manager/windows-relay'
 import { OUTILS_NOEUD_SKILL } from './skills/skill-node-tools'
-import { solderOrientationsDuFil } from './conversations/orientations-en-cours-app'
+import {
+  deposerDonneeDuFil,
+  solderOrientationsDuFil
+} from './conversations/orientations-en-cours-app'
+import { creerExtraitsNotesProches, lireNoteProche } from './brain/notes-proches-extraits'
 
 /**
  * ATTRIBUTION du démarrage. Le jalon « module principal évalué » est posé AVANT les 167 imports
@@ -776,8 +774,7 @@ let scheduledTaskScheduler: TaskScheduler | undefined
 let watchdogEngine: WatchdogEngine | undefined
 /** Branche apres la creation de la passerelle Outlook : repond au mail d'une regle `outlook-mail`. */
 let mailWatchdogReplier:
-  | ((itemId: string, body: string) => Promise<{ ok: boolean; erreur?: string }>)
-  | undefined
+  ((itemId: string, body: string) => Promise<{ ok: boolean; erreur?: string }>) | undefined
 const pendingScheduledOccurrences = new Set<string>()
 
 /** Diffuse un événement d'app à toutes les fenêtres (UI live quand un agent pilote). */
@@ -1141,7 +1138,13 @@ const titresBrainDuTour = createBrainTitresDuTour({
   brainPerso: () => envDuBrainPerso(),
   persoInjoignable: relancerBrainPerso,
   // Les notes déjà servies survivent au redémarrage (137 lignes resservies du 13 au 30/10).
-  relireTraces: () => readBrainTraces()
+  relireTraces: () => readBrainTraces(),
+  // Tri en parallèle par le petit modèle ; ses extraits arrivent au premier outil de l'agent.
+  apresTitres: creerExtraitsNotesProches({
+    lire: (path, conversationId) => lireNoteProche(path, dossierDuTour(conversationId)),
+    trieur: () => bus.condenseurBrain,
+    deposer: deposerDonneeDuFil
+  })
 })
 // BRAIN PERSO dans le contexte des travaux en arrière-plan (2026-10-28) : chaque run
 // cherche aussi dans le Brain perso, notes préfixées `perso:` (`orchestrator.ts`).
@@ -2046,7 +2049,7 @@ function contexteIpcChat() {
     },
     set watchdogEngine(valeur: typeof watchdogEngine) {
       watchdogEngine = valeur
-    },
+    }
   }
 }
 export type ContexteIpcChat = ReturnType<typeof contexteIpcChat>
@@ -2135,7 +2138,12 @@ app.whenReady().then(async () => {
         const courant = cheminRaccourciDemarrerDev(app.getPath('appData'), process.execPath)
         for (const chemin of cheminsRaccourcisDemarrerDev(app.getPath('appData'))) {
           if (chemin === courant) continue
-          const autre = aligneArgumentsRaccourciDemarrerDev({ shell, existe: existsSync, chemin, racineDepot: racineExe })
+          const autre = aligneArgumentsRaccourciDemarrerDev({
+            shell,
+            existe: existsSync,
+            chemin,
+            racineDepot: racineExe
+          })
           if (autre.etat === 'echec') console.warn('[raccourci menu demarrer dev]', autre.raison)
         }
       }
@@ -2154,7 +2162,9 @@ app.whenReady().then(async () => {
           racineDepot: app.getAppPath(),
           icone: poserIconeVersionnee({
             source: iconeRaccourciDev(app.getAppPath(), true),
-            dossier: dossierIconesVersionnees(process.env['LOCALAPPDATA'] ?? app.getPath('appData')),
+            dossier: dossierIconesVersionnees(
+              process.env['LOCALAPPDATA'] ?? app.getPath('appData')
+            ),
             existe: existsSync,
             lire: (chemin) => readFileSync(chemin),
             ecrire: (chemin, contenu) => {

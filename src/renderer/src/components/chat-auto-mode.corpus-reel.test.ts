@@ -82,7 +82,17 @@ describe('banc — les règles d’arrêt rejouées sur des clôtures réelles',
   it('la pause « donnée que toi seul possèdes » reste rarissime', () => {
     // Elle exige un secret nomme. Si elle grimpe, c'est qu'elle mord sur des phrases ordinaires —
     // exactement le defaut vecu le 2026-09-22 avec « Voici le message du bandeau… ».
+    // Re-mesure du 2026-12-10 : 4 → 16. Les 12 clôtures de plus, relues une à une, proposent
+    // toutes une suppression que seul l'utilisateur décide (branches de secours distantes « périmées » sur
+    // GitHub et Azure, copies de travail « obsolètes », 78 dossiers « abandonnés ») : la règle du retrait de
+    // l'inutile du /gc (retireLInutile) les arrête, et c'est voulu. « orphelin » en a été retiré : il
+    // arrêtait surtout du travail (4 clôtures : 870 et 1023 lisent, 1498 et 1499 reprennent un run de
+    // ménage), mais aussi 2 suppressions qui partent donc seules, la sonde orpheline (963, des scripts du
+    // dépôt que git rend) et les journaux d'activité orphelins (2389, des fichiers de données que rien ne
+    // rend). Compromis assumé : 4 arrêts à tort contre 2 retraits laissés au mode auto. Borne étroite dans
+    // les deux sens.
     const { raisons } = decisionsDuCorpus()
-    expect(raisons['suite-attend-utilisateur'] ?? 0).toBeLessThanOrEqual(5)
+    expect(raisons['suite-attend-utilisateur'] ?? 0).toBeGreaterThanOrEqual(14)
+    expect(raisons['suite-attend-utilisateur'] ?? 0).toBeLessThanOrEqual(18)
   })
 })

@@ -28,14 +28,18 @@ export const memeCompte = (a: string, b: string): boolean => a.toLowerCase() ===
 
 // ———————————————————————————————————————————————————————————————— demandes reçues
 
-/** Ce qui vient du processus principal est déjà validé ; ceci garde la vue d'une réponse tronquée. */
+/**
+ * Ce qui vient du processus principal est déjà validé ; ceci garde la vue d'une réponse tronquée.
+ * `toutAccepter` n'est pas exigé : un processus principal d'avant ce réglage ne le porte pas, et la
+ * vue garde alors la case « Toujours accepter de … » de chaque demande.
+ */
 function etatLisible(v: unknown): v is EtatDesDemandesRecues {
   const o = v as Partial<EtatDesDemandesRecues> | null
   return Boolean(o) && Array.isArray(o?.demandes) && Array.isArray(o?.autorises)
 }
 
 /**
- * Les demandes en attente de mon accord : lues une fois au montage, puis tenues par l'événement
+ * Les demandes qui attendent et mes réglages de l'accord : lus une fois au montage, puis tenues par l'événement
  * `onDemandesRecues`. Un événement arrivé avant la première lecture l'emporte : il est plus récent.
  */
 export function useDemandesRecues(): {
@@ -57,7 +61,8 @@ export function useDemandesRecues(): {
       },
       (e: unknown) => {
         if (vivant && !evenementRecu)
-          poser({ demandes: [], autorises: [], erreur: messageDErreur(e) })
+          // Réglages illisibles : la vue montre celui par défaut, tout accepter.
+          poser({ demandes: [], toutAccepter: true, autorises: [], erreur: messageDErreur(e) })
       }
     )
     return () => {

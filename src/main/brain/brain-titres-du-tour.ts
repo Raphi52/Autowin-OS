@@ -155,6 +155,15 @@ interface OptionsTitresDuTour {
    * les notes déjà montrées par fil. Absent = mémoire vierge (tests).
    */
   relireTraces?: () => readonly BrainTrace[]
+  /**
+   * Lancé SANS être attendu quand des notes sont servies : leur tri en parallèle par le petit
+   * modèle (`notes-proches-extraits.ts`). Le tour rend ses chemins sans l'attendre.
+   */
+  apresTitres?: (
+    titres: readonly TitreBrain[],
+    requete: string,
+    meta: { conversationId: string; turnId?: string }
+  ) => Promise<void>
 }
 
 /**
@@ -269,7 +278,15 @@ export function createBrainTitresDuTour(
     const titres = [...selectionnerTitres(resultat, dejaMontres), ...titresPerso]
     const bloc = rendreTitres(titres)
     if (meta?.conversationId) {
-      if (titres.length > 0) memoriser(meta.conversationId, titres)
+      if (titres.length > 0) {
+        memoriser(meta.conversationId, titres)
+        const conversationId = meta.conversationId
+        void Promise.resolve()
+          .then(() =>
+            options.apresTitres?.(titres, requete, { conversationId, turnId: meta.turnId })
+          )
+          .catch((e) => console.warn('[notes-proches] tri en parallèle en échec —', e))
+      }
       emettreTrace({
         timestamp: new Date().toISOString(),
         conversationId: meta.conversationId,
