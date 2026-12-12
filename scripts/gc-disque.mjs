@@ -18,7 +18,8 @@
  *     CALME : aucun de ses fichiers modifié depuis le délai de sa zone. Le reste est seulement pesé.
  *
  * CE QUI NE PART JAMAIS : un lien ou une jonction (jamais suivi), une copie git (dossier qui porte
- * `.git`), un environnement Python (`pyvenv.cfg`), un `node_modules`, un cache, les dossiers construits
+ * `.git`), un disque virtuel (`.vhdx`, peut-être monté), un environnement Python (`pyvenv.cfg`), un
+ * `node_modules`, un cache (les caches d'outils ont leur passe : `gc-caches-outils.mjs`), les dossiers construits
  * ou propres du dépôt (`dist`, `out`, `entreprise`, `brain`, `.autowin-data`…), les identités de
  * `claude-accounts` (seuls ses `projects/` sont jugés), un reste qu'on n'a pas pu peser en entier.
  *
@@ -62,6 +63,7 @@ const SEUIL_LOURD_OCTETS = 1024 * 1024 * 1024
 const SEUIL_A_VERIFIER_OCTETS = 100 * 1024 * 1024
 const SEUIL_PERTE_HORS_ZONES_OCTETS = 5 * 1024 * 1024 * 1024
 const DUREE_MAX_PAR_ZONE_MS = 180_000
+const DISQUE_VIRTUEL = /\.a?vhdx?$/iu
 
 /** Le type d'un fichier, pour dire au bilan CE QUI s'accumule. */
 const FAMILLES = {
@@ -162,6 +164,49 @@ export function sessionsReprises(donnees) {
   }
 }
 
+/** Un installeur se re-télécharge : dans les Téléchargements, lui seul est un reste. */
+const INSTALLEURS = new Set(['.exe', '.msi', '.msix', '.msixbundle', '.appx', '.appxbundle'])
+export const estUnInstalleur = (chemin) =>
+  INSTALLEURS.has(extname(chemin).toLowerCase()) && !estUnDossier(chemin)
+
+/**
+ * Les zones que seul `%LOCALAPPDATA%` situe. Mesuré le 10/12/2026 : 10,7 Go de profils de bureaux
+ * cachés (`hdesk-lancer.ps1` en crée un par bureau, `webview2/<id>` et `profils/<id>`, et rien ne les
+ * retirait), plus les vidages de plantage et rapports d'erreur de Windows.
+ */
+function zonesDeLocalAppData(localAppData) {
+  if (!localAppData) return []
+  const hdesk = join(localAppData, 'autowin-hdesk')
+  const wer = join(localAppData, 'Microsoft', 'Windows', 'WER')
+  return [
+    {
+      id: 'bureaux-caches',
+      libelle: 'Profils des bureaux cachés',
+      // Les profils nommés à la racine (`edge-teams`, `chrome-claude-ai`…) portent une connexion
+      // durable : seuls ceux d'un bureau, créés par `hdesk-lancer.ps1`, se jugent ici.
+      racines: [join(hdesk, 'webview2'), join(hdesk, 'profils')],
+      unites: 'enfants',
+      joursCalme: 30,
+      // Un bureau ouvert a sa fiche `<id>.json` dans le registre : son profil sert.
+      prouver: (chemin) =>
+        existsSync(join(hdesk, `${parse(chemin).base}.json`))
+          ? { garde: 'bureau caché encore ouvert (fiche du registre présente)' }
+          : { motif: 'bureau caché fermé' }
+    },
+    {
+      id: 'diagnostics-windows',
+      libelle: 'Vidages de plantage et rapports d’erreur de Windows',
+      racines: [
+        join(localAppData, 'CrashDumps'),
+        join(wer, 'ReportArchive'),
+        join(wer, 'ReportQueue')
+      ],
+      unites: 'enfants',
+      joursCalme: 14
+    }
+  ]
+}
+
 /** Les zones du poste. `unites` dit comment découper une zone en restes ; sans `unites`, elle est seulement pesée. */
 export function zonesDuPoste(ctx) {
   const comptes = join(ctx.donnees, 'autowin-os', 'claude-accounts')
@@ -199,7 +244,9 @@ export function zonesDuPoste(ctx) {
       libelle: 'Dossier temporaire de Windows',
       racines: [ctx.temp],
       unites: 'enfants',
-      joursCalme: 30,
+      // 14 jours (30 avant le 10/12/2026) : les agents y posent captures, preuves et copies de travail
+      // d'une tâche (profil utilisateur) ; 9 Go y avaient moins de 30 jours ce jour-là.
+      joursCalme: 14,
       exclus: ['claude'],
       // `Outlook Logging` : 13 Go de journaux de septembre, et un seul fichier récent gardait tout.
       descendre: true
@@ -249,7 +296,17 @@ export function zonesDuPoste(ctx) {
         ].map((dossier) => join(ctx.donnees, 'autowin-os', dossier))
       ]
     },
-    { id: 'telechargements', libelle: 'Téléchargements', racines: [join(ctx.home, 'Downloads')] }
+    ...zonesDeLocalAppData(ctx.localAppData),
+    {
+      id: 'telechargements',
+      libelle: 'Téléchargements',
+      racines: [join(ctx.home, 'Downloads')],
+      // Seuls les installeurs posés à la racine partent ; le reste est à l'utilisateur, seulement pesé.
+      unites: 'enfants',
+      filtre: estUnInstalleur,
+      signalerLourds: true,
+      joursCalme: 30
+    }
   ]
 }
 
@@ -299,6 +356,7 @@ export function peser(chemin, { exclure = [], echeance = Infinity } = {}) {
     }
     pesee.taille += infos.size
     pesee.fichiers += 1
+    if (DISQUE_VIRTUEL.test(courant)) pesee.contientDisqueVirtuel = true
     pesee.plusRecentMs = Math.max(pesee.plusRecentMs, infos.mtimeMs)
     const famille = familleDe(courant)
     pesee.familles[famille] = (pesee.familles[famille] ?? 0) + infos.size
@@ -494,7 +552,10 @@ export function preuveDeCopieSansGit(copie, pesee, { depots, donnees }) {
 /** Pourquoi ce reste ne peut pas partir, ou `null`. */
 function motifDeGarde(chemin, infos, pesee) {
   if (infos.isSymbolicLink()) return 'lien ou jonction : jamais suivi'
-  if (!infos.isDirectory()) return null
+  // 10/12/2026 : le swap de WSL (`%TEMP%/<guid>/swap.vhdx`, 3,8 Go) vit dans le temporaire.
+  const virtuel = 'disque virtuel : peut être monté (WSL, Docker)'
+  if (!infos.isDirectory()) return DISQUE_VIRTUEL.test(chemin) ? virtuel : null
+  if (pesee?.contientDisqueVirtuel) return virtuel
   if (existsSync(join(chemin, 'pyvenv.cfg')))
     return 'environnement Python : servi sans être modifié'
   const nom = parse(chemin).base.toLowerCase()
@@ -508,7 +569,9 @@ function motifDeGarde(chemin, infos, pesee) {
 function unitesDe(zone, racine, ctx, autresRacines) {
   if (zone.unites === 'enfants') {
     const exclus = new Set((zone.exclus ?? []).map((n) => n.toLowerCase()))
-    return lister(racine).filter((c) => !exclus.has(parse(c).base.toLowerCase()))
+    return lister(racine).filter(
+      (c) => !exclus.has(parse(c).base.toLowerCase()) && (!zone.filtre || zone.filtre(c))
+    )
   }
   if (zone.unites === 'petits-enfants') return lister(racine).flatMap((projet) => lister(projet))
   if (zone.unites === 'copies-sans-git') return copiesSansLienGit(racine)
@@ -686,7 +749,8 @@ export function inventorier(ctx) {
           resume.familles[f] = (resume.familles[f] ?? 0) + t
         enfants[enfant] = pesee.taille
         // Une zone seulement pesée : ce qui y est lourd se montre, faute de règle pour le juger.
-        if (!zone.unites && pesee.taille >= seuilLourd && !jugesAilleurs.has(normaliser(enfant)))
+        const sansRegle = !zone.unites || (zone.signalerLourds && !zone.filtre?.(enfant))
+        if (sansRegle && pesee.taille >= seuilLourd && !jugesAilleurs.has(normaliser(enfant)))
           bilan.aVerifier.push({
             chemin: enfant,
             zone: zone.id,

@@ -2,12 +2,13 @@
 name: gc
 description: >-
   GARBAGE COLLECTOR du poste, invoqué chaque jour par le Task Manager (et à la main sur « /gc »,
-  « fais le ménage », « le disque se remplit », « .autowin-data est trop gros »). Empêche le disque
-  de se remplir des restes du travail avec l'IA — brouillons, captures, images, vidéos, scripts
-  jetables, .md, journaux, sessions, installeurs, instances cachées — où qu'ils soient : dépôt
-  Autowin, données d'Autowin, temporaire de Windows, sessions Claude. Pèse tout, signale ce qui
-  grossit, DÉPLACE en corbeille datée ce qui est prouvé mort (réversible) et ne purge que sur accord.
-  Signale aussi les SCRIPTS INUTILISÉS de `scripts/`.
+  « fais le ménage », « le disque se remplit », « nettoie le PC », « .autowin-data est trop gros »).
+  Garde le PC propre : ne reste que ce qui sert. Restes du travail avec l'IA (brouillons, captures,
+  scripts jetables, journaux, sessions, profils de bureaux cachés), temporaire de Windows, vidages
+  de plantage, installeurs, caches d'outils (npm, uv, pip, NuGet, Docker), corbeille de Windows.
+  Pèse tout, signale ce qui grossit, DÉPLACE en corbeille datée ce qui est prouvé mort (restaurable),
+  vide les caches d'outils non servis depuis 30 jours, ne purge que sur accord. Signale ce qui DORT
+  et les SCRIPTS INUTILISÉS, puis propose en UNE question de virer tout l'inutile trouvé.
   Ne pas utiliser pour le code mort de `src/` (→ `residus`) ni pour le travail non publié ou une
   copie de travail modifiée (→ `git`).
 ---
@@ -19,7 +20,10 @@ Le disque ne se remplit pas de restes. Ce n'est pas une liste de catégories à 
 s'accumule se pèse, ce qui grossit se voit, et ce qui est prouvé mort part en corbeille. Mesuré le
 07/11/2026 sur un poste de dev : l'ancien `/gc`, borné à `.autowin-data`, ne voyait pas 14 Go
 d'instances cachées de capture, 11 Go de brouillons des fils, 22 Go de temporaire Windows (dont 13 Go
-de journaux d'Outlook) ni 7 Go de sessions Claude.
+de journaux d'Outlook) ni 7 Go de sessions Claude. Mesuré le 10/12/2026 : il ne voyait pas non plus
+8,9 Go de cache npm (87 % des entrées non écrites depuis 30 jours), 10,7 Go de profils de bureaux
+cachés jamais retirés, 15,8 Go dans la corbeille de Windows, ni Rust, Playwright et un banc Docker
+intouchés depuis 7 à 11 semaines. Le but est un PC qui ne garde que ce qui sert.
 
 ## Le livrable
 Un BILAN court (format plus bas) : place libre par disque, ce qui est parti en corbeille (par zone et
@@ -47,10 +51,13 @@ collègues. Chaque commande ci-dessous se lance donc avec le dépôt comme dossi
    | Brouillons des fils (`<dépôt>/.autowin-tmp/*`) | aucun de ses fichiers modifié depuis 7 j |
    | Instances cachées de capture (`<dépôt>/Audit/headless-instances/*`) | aucun fichier modifié depuis 7 j (un profil vivant s'écrit sans cesse) |
    | Fichiers ignorés par git dans le dépôt (`artifacts/`, `.arena/`, `Audit/*`, `__pycache__`, `electron.vite.config.<n>.mjs`…) | ignoré par git, 14 j de calme ; un dossier actif est jugé enfant par enfant |
-   | Temporaire de Windows (`%TEMP%`) | 30 j de calme ; un dossier actif rend ses vieux fichiers ; jamais `%TEMP%/claude/` |
+   | Temporaire de Windows (`%TEMP%`) | 14 j de calme ; un dossier actif rend ses vieux fichiers ; jamais `%TEMP%/claude/` ni un disque virtuel (`swap.vhdx` de WSL) |
+   | Profils des bureaux cachés (`%LOCALAPPDATA%/autowin-hdesk/webview2/*`, `profils/*`) | 30 j de calme ET pas de fiche `<id>.json` dans le registre (bureau ouvert) ; jamais les profils nommés de la racine (`edge-teams`, `chrome-claude-ai`…) |
+   | Vidages de plantage et rapports d'erreur (`%LOCALAPPDATA%/CrashDumps`, `WER/ReportArchive`, `WER/ReportQueue`) | 14 j de calme |
+   | Installeurs des Téléchargements (`.exe`, `.msi`, `.msix`, `.appx` à la racine) | 30 j de calme ; le reste des Téléchargements est seulement pesé |
    | Sessions des agents Claude (`~/.claude/projects`, `claude-accounts/*/projects`) | 30 j de calme ET absente de `chat-sessions.json` (un fil qui la reprendrait mourrait à 0 message) |
    | Restes de copies sans lien git (`autowin-os/copies-de-taches/<tâche>` sans `.git`) | 7 j de calme ET le dépôt reconnu à ses fichiers a déjà tout ce qu'il porte (`gc-copie-sans-git.mjs`), ou il n'a aucun fichier ; jamais un run encore dans `run-state/`, ni un nom posé par l'app (`a-supprimer__`, `en-creation__`, `entree-en-attente__`, `.…`) |
-   | Données d'Autowin, Téléchargements | jamais par le script : pesées seulement (règles propres à l'étape 3) |
+   | Données d'Autowin | jamais par le script : pesées seulement (règles propres à l'étape 3) |
 
    Ne part JAMAIS, quel que soit l'âge : un lien ou une jonction, un dossier qui contient une copie git
    (même enfouie), un environnement Python (`pyvenv.cfg`), un `node_modules`, un cache, les dossiers
@@ -66,9 +73,28 @@ collègues. Chaque commande ci-dessous se lance donc avec le dépôt comme dossi
    disque (`.autowin-data/gc-corbeille/AAAA-MM-JJ/` pour le disque des données,
    `%LOCALAPPDATA%/autowin-gc/gc-corbeille/AAAA-MM-JJ/` pour celui de `%TEMP%`) : un simple renommage,
    jamais une copie. Sa ligne de `MANIFEST.txt` (chemin d'origine, place dans la corbeille, taille,
-   motif) est écrite AVANT le déplacement : c'est elle qui permet de restaurer. Code 1 : lire
+   motif) est écrite AVANT le déplacement : c'est elle qui permet de restaurer, avec
+   `node --no-warnings scripts/gc-restaurer.mjs <chemin d'origine>` (`--liste` : ce qui se restaure
+   encore ; refuse si la place est occupée ; note `# restauré` dans le manifeste). Code 1 : lire
    `balayage.echecs` (fichier tenu ouvert par un programme) et `sondesEnEchec` — ces restes sont
    restés en place, le dire au bilan. Code 2 : commande refusée, rien n'a bougé.
+2b. **Caches des outils et ce qui dort**, depuis le dépôt :
+   `node --no-warnings scripts/gc-caches-outils.mjs --nettoyer` (quelques minutes la première fois).
+   Un cache d'outil se re-télécharge : ce qui n'y a pas servi depuis 30 jours part DIRECTEMENT, sans
+   corbeille ni question (décision de l'utilisateur, 2026-12-10) — npm entrée par entrée
+   (index non réécrit depuis 30 j, contenu qu'aucune entrée restante ne cite), pip, NuGet (HTTP et
+   greffons), electron, yarn fichier par fichier, `uv cache prune`, `pnpm store prune`, et pour Docker
+   le cache de construction de plus de 30 jours et les images orphelines (`docker image prune -f`,
+   jamais `-a`, jamais un volume). Jamais touchés : `~/.nuget/packages` (servi à chaque build), les
+   outils installés, les conteneurs. Chaque geste a sa ligne dans `autowin-os/gc-caches.jsonl`, écrite
+   avant. Reporter `nettoyages` (libéré par cache) dans « Caches », `sondesEnEchec` dans « À vérifier ».
+   **`dormants`** (signalés, jamais retirés) : outils installés sans écriture depuis 60 j (Rust,
+   Playwright, Gradle, Maven, modèles Hugging Face), conteneurs Docker arrêtés depuis 30 j (image,
+   volumes), dépôts voisins du dépôt Autowin sans écriture depuis 60 j (avec leurs modifications non
+   commitées). Ils vont dans « Dort », avec taille, âge et commande (marquée `[gc:retrait]`, à recopier
+   telle quelle : « Le marqueur de retrait », plus bas) ; leur retrait passe par la question de l'étape 7 — jamais un volume Docker sans que l'utilisateur le nomme. `docker.disque` dit la taille du disque de Docker face à son contenu : Docker le
+   compacte lui-même à l'arrêt (mesuré le 10/12 : 85 → 27 Go sans geste), le signaler seulement si
+   l'écart dépasse 20 Go deux passes de suite.
 3. **Données d'Autowin — règles propres.** Elles demandent la liste des fils vivants, que le script
    n'a pas. Chaque candidat porte une PREUVE de mort, sinon il reste :
    | Catégorie | Preuve de mort |
@@ -156,17 +182,25 @@ collègues. Chaque commande ci-dessous se lance donc avec le dépôt comme dossi
      `{"enabled": true}`) : le script a déjà purgé ce qui avait plus de 14 jours. Reporter `purgees`,
      `gardees` et `echecs`. Chaque purge, accord permanent ou `--cette-fois`, a sa ligne dans le
      `gc-purges.jsonl` à côté de l'accord.
+   - **Corbeille de Windows** (fichiers jetés par l'utilisateur, irrécupérables une fois vidés) :
+     `node --no-warnings scripts/gc-corbeille-windows.mjs` la pèse par âge de suppression, lecteur
+     par lecteur, pour l'utilisateur courant seulement. Ce qui a été jeté il y a plus de 30 jours
+     (`tailleAncienne`, `plusGros`) rejoint la MÊME question que les corbeilles du `/gc`. Accord
+     permanent (`accord.donne`, fichier `autowin-os/gc-corbeille-windows-auto.json`) : lancer
+     `--vider` sans demander, et reporter `videes`, `libere`, `echecs`.
    - **Pas d'accord** : `aPurger` liste les candidates. Poser la question par `ask`, avec exactement
      ces réponses : « Oui, purge cette fois », « Oui, purge et vide seul à l’avenir », « Non, garde ».
      Le mode auto reconnaît la question à ces textes, et c'est ce qui l'empêche de répondre à la place
      de l'utilisateur : une reformulation retire cette protection. Une seule question pour toutes les
      racines.
    - **Réponse « Oui, purge cette fois »** : relancer le script sur chaque racine en ajoutant
-     `--cette-fois`, jamais `rm -rf` ni `rmSync` (une jonction peut vider sa cible). L'option ne
+     `--cette-fois`, et `gc-corbeille-windows.mjs --vider --cette-fois` si la question la nommait,
+     jamais `rm -rf` ni `rmSync` (une jonction peut vider sa cible). L'option ne
      s'ajoute jamais sans cette réponse de l'utilisateur, dans ce fil. Mêmes contrôles et même journal
      que l'accord permanent, pour cette passe seulement : le fichier d'accord reste absent.
    - **Réponse « et vide seul à l’avenir »** : écrire `{"enabled": true}` dans le fichier `accord` de
-     chaque racine, puis relancer le script. Il ne s'écrit jamais sans cette réponse de l'utilisateur,
+     chaque racine (et dans `gc-corbeille-windows-auto.json` si la question nommait la corbeille de
+     Windows), puis relancer le script. Il ne s'écrit jamais sans cette réponse de l'utilisateur,
      dans ce fil. Un `/gc` qui est allé chercher cet accord ailleurs (« il l'a dit la semaine
      dernière ») s'abstient.
    - **Corbeille `gardees`** (sauvegarde `conversations.json*` ou `*.pre-remake`, manifeste manquant,
@@ -180,20 +214,80 @@ collègues. Chaque commande ci-dessous se lance donc avec le dépôt comme dossi
    rubrique Recommandé NI dans une ligne de suite : elle s'afficherait comme un bouton de suite, et un
    clic purgerait sans passer par la question. Le mode auto, lui, ne répond jamais à cette question
    et n'envoie rien par-dessus.
+7. **Proposer de virer tout l'inutile trouvé — UNE question.** Garder le JSON de l'étape 1 (ou 2) et
+   celui de l'étape 2b dans des fichiers (`> "$TEMP/gc-inventaire.json"`, `> "$TEMP/gc-caches.json"`),
+   puis, depuis le dépôt :
+   `node --no-warnings scripts/gc-inutiles.mjs --inventaire "$TEMP/gc-inventaire.json" --caches "$TEMP/gc-caches.json" > "$TEMP/gc-inutiles.json"`
+   (lecture seule ; ce fichier EST la liste montrée, `--retirer tout` le relit). Il rend `propositions`
+   (id, quoi, chemin, taille, preuve), `refusees` (avec motif), `total` et `parType`. Y entrent, chacun
+   avec sa preuve que rien ne se perd : les copies git laissées par les fils dans `.autowin-tmp/`,
+   `%TEMP%`, les instances de capture (7 j calmes, propres, rien qu'elles ne portent, aucun fichier
+   ignoré par git hors dossiers de construction ; jamais `copies-de-taches`, gérée par l'app), les
+   outils dormants sans réglages ni identifiants de l'utilisateur, les conteneurs Docker arrêtés depuis
+   30 j qui n'ont rien écrit hors de leurs volumes, avec leur image seulement si elle vient d'un
+   registre (sinon elle est gardée, annoncée « gardée » et hors du total ; jamais un volume), les dépôts
+   dormants propres, tout poussés et sans fichier ignoré hors construction (`.env`, base locale).
+   `propositions` vide → rien à demander, le dire en une ligne.
+   Sinon, poser par `ask` la question « Virer tout l'inutile trouvé (<total>) ? », la liste chiffrée
+   au-dessus (quoi · taille · preuve, du plus gros au plus petit, refusées à part avec leur motif),
+   avec exactement ces options : « Oui, vire tout l’inutile », « Je choisis », « Non, garde ». Le
+   mode auto la reconnaît à « vire tout » et n'y répond jamais. Une passe ne pose qu'UNE question
+   (`ask` clôt le tour) : si l'étape 6 a la sienne, elle passe d'abord et celle-ci revient à la passe
+   suivante.
+   - **« Oui, vire tout l’inutile »** : relancer avec `--retirer tout --question "$TEMP/gc-inutiles.json"`
+     (sans elle, « tout » est refusé). Seule la liste montrée part : ce qui est apparu depuis reste
+     (`retrait.notes`). Chaque élément est revérifié juste avant (copie modifiée, conteneur relancé ou
+     qui a écrit depuis : il reste, `retrait.echecs` le dit), journalisé dans
+     `autowin-os/gc-inutiles.jsonl` avant le geste, puis mis dans la corbeille de son disque (copies,
+     outils, dépôts : restaurables jusqu'à la purge par `scripts/gc-restaurer.mjs`). Les conteneurs
+     Docker sont supprimés, et leur image seulement si la question l'a annoncée (venue d'un registre,
+     empreinte relue juste avant). Le bilan ne dit pas « libéré » : `retrait.enCorbeille` rend sa place
+     à la purge, `retrait.supprimeDansDocker` quand Docker réduit son disque virtuel.
+   - **« Je choisis »** : reposer la question à choix multiple, une option par proposition
+     (« quoi · taille »), plus « Oui, vire tout l’inutile » ; puis `--retirer <id>,<id>` des cochées.
+   - **« Non, garde »** : rien ne bouge. La passe suivante ne repose la question que si la liste a
+     changé.
+   `--retirer` ne se lance jamais sans cette réponse de l'utilisateur, dans ce fil. Comme à l'étape 6,
+   la passe qui pose cette question finit par `AUTOWIN_FIN_V1` et ne met le retrait NI dans sa rubrique
+   Recommandé NI dans une ligne de suite : un clic retirerait sans la question. Le mode auto bloque de
+   lui-même une suite qui porte `[gc:retrait]` ou lance `gc-inutiles.mjs --retirer`.
+
+## Le marqueur de retrait
+`[gc:retrait]` (constante `MARQUEUR_RETRAIT_GC`, `src/shared/marqueur-retrait-gc.ts`) marque ce qui
+supprime, vide, désinstalle ou met à la corbeille. Le mode auto n'envoie JAMAIS seule une suite qui le
+porte : elle attend le clic de l'utilisateur. Il ne devine pas tes mots, il lit ce marqueur.
+- Toute ligne de suite (`AUTOWIN_PROMPT_V1`) et toute rubrique « 👉 Recommandé » de ce `/gc` qui retire
+  quoi que ce soit (dormants, copies, conteneurs, scripts inutilisés, corbeilles…) COMMENCE par
+  `[gc:retrait]`, recopié à l'identique :
+  `AUTOWIN_PROMPT_V1: [80] [gc:retrait] Retire les 3 conteneurs qui dorment (12 Go)`.
+- De même pour toute option d'une question `ask` qui retire : le marqueur ouvre son libellé ET son
+  texte d'envoi (`envoi`) quand elle en a un (« [gc:retrait] Désinstalle Rust (2 Go) ») ; le mode auto ne
+  la choisit ni ne la coche jamais seul. Une question qui propose un retrait peut aussi porter le
+  marqueur : le mode auto n'y répond alors jamais seul, même par « Non ». Les réponses des questions des
+  étapes 6 et 7 restent écrites exactement comme elles y sont données, sans marqueur.
+- Les commandes de retrait rendues par les scripts le portent déjà (`dormants[].commande` de
+  `scripts/gc-caches-outils.mjs`) : les recopier telles quelles, marqueur compris, au bilan comme dans
+  une suite.
+- Une suite qui ne retire rien (relire, peser, corriger un script) ne le porte pas.
+- Il ne remplace pas les questions des étapes 6 et 7 : la passe qui en pose une ne met toujours le geste
+  NI dans sa rubrique Recommandé NI dans une ligne de suite.
 
 ## Format du bilan
 ```
 # GC — AAAA-MM-JJ
 Place libre : C: X Go · D: Y Go — mis en corbeille aujourd'hui : Z Go (rendus à la purge)
 ## Collecté        (zone · nombre · taille · type dominant · motif)
+## Caches          (cache · avant → après · libéré — journal gc-caches.jsonl)
 ## Grossit         (chemin · avant → après, depuis la passe d'avant)
 ## Purgé           (corbeille · âge · taille — journal gc-purges.jsonl)
-## À purger        (corbeille · âge · taille — attend ton accord ; copies git ; scripts inutilisés · nombre · liste)
+## À purger        (corbeille · âge · taille — attend ton accord ; corbeille de Windows > 30 j ; copies git ; scripts inutilisés · nombre · liste)
+## Dort            (outil, conteneur ou dépôt · taille · sans écriture depuis · commande marquée [gc:retrait])
+## Inutile à virer (quoi · taille · preuve — total, et la question de l'étape 7 ; refusés et leur motif)
 ## À vérifier      (lourds sans règle, restes gardés et leur motif, sondes en échec)
 ```
 
 ## Garde-fous
-- Aucune suppression définitive sans accord explicite, sauf la passe des causes : `scripts/gc-causes-en-cours.mjs --supprimer`, lancée par le /gc quotidien sans attendre l'accord (décision de l'utilisateur, 2026-11-10). `scripts/gc-disque.mjs` ne fait que déplacer ; `scripts/gc-purger-corbeilles.mjs` seul purge les corbeilles, sur accord ; aucune édition de `conversations.json`.
+- Aucune suppression définitive sans accord explicite, sauf deux passes décidées par l'utilisateur : celle des causes (`scripts/gc-causes-en-cours.mjs --supprimer`, 2026-11-10) et celle des caches d'outils (`scripts/gc-caches-outils.mjs --nettoyer`, 2026-12-10 : leur contenu se re-télécharge). La corbeille de Windows, elle, est faite de fichiers de l'utilisateur : `--vider` seulement sur accord. `scripts/gc-disque.mjs` ne fait que déplacer ; `scripts/gc-purger-corbeilles.mjs` seul purge les corbeilles, sur accord ; `scripts/gc-inutiles.mjs --retirer` seulement sur la réponse à la question de l'étape 7 ; aucune édition de `conversations.json`.
 - Jamais de collecte sur un fichier modifié dans les dernières 24 h (conversation peut-être en cours).
 - Pas d'`orchestrate`, pas de commit, pas de kill de processus.
 - Une sonde qui échoue (fichier illisible, `get_state` muet, git illisible) → la zone ou la catégorie

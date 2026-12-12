@@ -96,16 +96,98 @@ describe('inventorier — ce qui est candidat', () => {
     )
   })
 
-  it('dans le temporaire de Windows : 30 jours de calme, et jamais le dossier claude', () => {
+  it('dans le temporaire de Windows : 14 jours de calme, et jamais le dossier claude', () => {
     fichier(join(ctx.temp, 'Outlook Logging', 'OUTLOOK-1.etl'), 46)
-    fichier(join(ctx.temp, 'installeur.msi'), 31)
-    fichier(join(ctx.temp, 'recent.txt'), 29)
+    fichier(join(ctx.temp, 'installeur.msi'), 15)
+    fichier(join(ctx.temp, 'recent.txt'), 13)
     fichier(join(ctx.temp, 'claude', 'session', 'vieux.json'), 90)
 
     const bilan = inventorier(ctx)
 
     expect(chemins(bilan.candidats).sort()).toEqual(
       [join(ctx.temp, 'Outlook Logging'), join(ctx.temp, 'installeur.msi')].sort()
+    )
+  })
+
+  it('jamais un disque virtuel du temporaire, même calme (swap de WSL)', () => {
+    fichier(join(ctx.temp, 'A67C44B8-GUID', 'swap.vhdx'), 40)
+    fichier(join(ctx.temp, 'vieux.vhdx'), 40)
+
+    const bilan = inventorier(ctx)
+
+    expect(bilan.candidats).toEqual([])
+    expect(bilan.aVerifier.map((v) => [v.chemin, v.motif]).sort()).toEqual(
+      [
+        [join(ctx.temp, 'A67C44B8-GUID'), 'disque virtuel : peut être monté (WSL, Docker)'],
+        [join(ctx.temp, 'vieux.vhdx'), 'disque virtuel : peut être monté (WSL, Docker)']
+      ].sort()
+    )
+  })
+
+  it('les profils de bureaux cachés fermés depuis 30 jours, jamais un bureau ouvert ni un profil nommé', () => {
+    ctx.localAppData = join(poste, 'Local')
+    const hdesk = join(ctx.localAppData, 'autowin-hdesk')
+    fichier(join(hdesk, 'webview2', 'capfiche-315', 'EBWebView', 'Local State'), 45)
+    fichier(join(hdesk, 'profils', 'chat-conv-1019', 'Default', 'Cookies'), 31)
+    fichier(join(hdesk, 'profils', 'chat-conv-2429', 'Default', 'Cookies'), 3)
+    fichier(join(hdesk, 'webview2', 'ouvert-1', 'EBWebView', 'Local State'), 60)
+    fichier(join(hdesk, 'ouvert-1.json'), 0, '{}')
+    fichier(join(hdesk, 'edge-teams', 'Default', 'Cookies'), 90)
+
+    const bilan = inventorier(ctx)
+    const candidats = bilan.candidats.filter((c) => c.zone === 'bureaux-caches')
+
+    expect(chemins(candidats).sort()).toEqual(
+      [join(hdesk, 'webview2', 'capfiche-315'), join(hdesk, 'profils', 'chat-conv-1019')].sort()
+    )
+    expect(candidats[0].motif).toMatch(/bureau caché fermé$/u)
+    expect(bilan.aVerifier).toContainEqual(
+      expect.objectContaining({
+        chemin: join(hdesk, 'webview2', 'ouvert-1'),
+        motif: 'bureau caché encore ouvert (fiche du registre présente)'
+      })
+    )
+  })
+
+  it('les vidages de plantage et rapports d’erreur de Windows de plus de 14 jours', () => {
+    ctx.localAppData = join(poste, 'Local')
+    const wer = join(ctx.localAppData, 'Microsoft', 'Windows', 'WER')
+    fichier(join(ctx.localAppData, 'CrashDumps', 'electron.exe.1234.dmp'), 20)
+    fichier(join(ctx.localAppData, 'CrashDumps', 'node.exe.99.dmp'), 2)
+    fichier(join(wer, 'ReportArchive', 'AppCrash_x', 'Report.wer'), 15)
+
+    const bilan = inventorier(ctx)
+
+    expect(chemins(bilan.candidats.filter((c) => c.zone === 'diagnostics-windows')).sort()).toEqual(
+      [
+        join(ctx.localAppData, 'CrashDumps', 'electron.exe.1234.dmp'),
+        join(wer, 'ReportArchive', 'AppCrash_x')
+      ].sort()
+    )
+  })
+
+  it('dans les Téléchargements, seuls les installeurs de plus de 30 jours partent', () => {
+    const telechargements = join(ctx.home, 'Downloads')
+    fichier(join(telechargements, 'Docker Desktop Installer.exe'), 40, 'x'.repeat(10))
+    fichier(join(telechargements, 'Git-2.54.0-64-bit.exe'), 10)
+    fichier(join(telechargements, 'contrat.pdf'), 400)
+    fichier(join(telechargements, 'photos', 'vacances.jpg'), 400, 'x'.repeat(10))
+    fichier(join(telechargements, 'outil.exe', 'lisezmoi.txt'), 400)
+
+    const bilan = inventorier(ctx)
+
+    expect(chemins(bilan.candidats)).toEqual([
+      join(telechargements, 'Docker Desktop Installer.exe')
+    ])
+    // Le reste n'a pas de règle : ce qui y est lourd se montre, comme avant.
+    expect(bilan.aVerifier).toContainEqual(
+      expect.objectContaining({
+        chemin: join(telechargements, 'photos'),
+        motif: 'lourd, et aucune règle de restes ne juge cette zone'
+      })
+    )
+    expect(chemins(bilan.aVerifier)).not.toContain(
+      join(telechargements, 'Docker Desktop Installer.exe')
     )
   })
 

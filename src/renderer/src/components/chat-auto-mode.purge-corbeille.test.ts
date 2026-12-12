@@ -281,6 +281,156 @@ describe('mode auto — une question destructrice arrête aussi la fin de chaîn
   })
 })
 
+// Relecture du 10/12/2026 : le retrait de tout l'inutile trouvé par le /gc, proposé en suite
+// cliquable hors d'une réponse qui a sa rubrique « À purger », partait seul. `docker rm` ne se rattrape pas.
+describe('mode auto — le retrait de l’inutile du /gc attend toujours l’utilisateur', () => {
+  it.each([
+    'Lance scripts/gc-inutiles.mjs --retirer tout',
+    'Relance node --no-warnings scripts/gc-inutiles.mjs --inventaire a.json --caches b.json --retirer tout --question c.json',
+    'Retire tout l’inutile trouvé',
+    "Vire tout l'inutile",
+    'Supprime tout ce qui est inutile sur le poste',
+    // Seconde relecture (note 72) : ces six phrases partaient seules, en suite comme en « Recommandé ».
+    'Lance le retrait de tout l’inutile',
+    'Lance le retrait de tout l’inutile trouvé (15 éléments, 12 Go)',
+    'Retire les 15 éléments inutiles proposés',
+    'Vire les éléments inutiles trouvés par le /gc',
+    'Supprime tous les éléments inutiles',
+    'Vide tout l’inutile',
+    // Troisième relecture (note 76) : ces phrases partaient seules. Synonymes de « inutile » :
+    'Supprime tout le superflu',
+    'Vire les trucs inutilisés',
+    'Retire les éléments obsolètes proposés',
+    // l'objet avant le geste :
+    'Les 15 éléments inutiles sont à retirer',
+    'L’inutile est à retirer',
+    // en anglais :
+    'Remove all the useless items',
+    'Delete everything useless',
+    'Get rid of the useless items',
+    'Clean up the unused stuff that was found',
+    // sans l'adjectif, la forme la plus probable sous la plume du /gc :
+    'Retire les 15 éléments proposés',
+    'Vire les 15 éléments trouvés',
+    'Remove the 15 proposed items',
+    // la commande, sans --retirer :
+    'Lance gc-inutiles.mjs en mode retrait',
+    // une virgule entre le geste et l'objet :
+    'Retire, comme proposé, les éléments inutiles',
+    // sans accents :
+    'Retire les elements trouves',
+    // autres synonymes, sondés avant la quatrième relecture :
+    'Retire les copies inactives',
+    'Remove the stale worktrees',
+    'Delete the leftover copies',
+    // suite réelle de l'historique :
+    'Fais le ménage Docker (images et volumes inutilisés) et vide le cache npm, puis donne-moi la place libre sur C:.',
+    // Quatrième relecture (note 84) : les gestes du /gc lui-même (corbeille, place libérée) partaient seuls,
+    'Mets les 15 éléments inutiles à la corbeille',
+    'Mets à la corbeille les éléments proposés',
+    'Envoie les copies trouvées dans la corbeille',
+    'Déplace les éléments inutiles vers la corbeille',
+    'Move the useless items to the trash',
+    'Libère les 12 Go inutiles',
+    'Free up the space taken by the unused copies',
+    'Fais disparaître les copies inutiles',
+    // le nom de la liste que rend gc-inutiles.mjs, les synonymes de « trouvés », un participe sans accent,
+    'Retire les propositions du /gc',
+    'Supprime les éléments relevés',
+    'Vire les copies signalées',
+    'Retire les éléments repérés par le ménage',
+    'Supprime les copies identifiées',
+    'Remove the listed items',
+    'Delete the flagged copies',
+    'Retire les copies abandonnees',
+    // et le retrait coupé en deux phrases :
+    'Retire les 15 éléments de la liste. Tous sont inutiles.',
+    // Cinquième relecture (note 86) : « listés » reste dans le filet (suppressions réelles hors du /gc).
+    // « dort » et `docker rm`, le vocabulaire du /gc lui-même, passent par son marqueur :
+    // chat-auto-mode.marqueur-retrait-gc.test.ts.
+    'Supprime les 15 éléments listés'
+  ])('%s', (suite) => {
+    expect(suiteAttendUneDonneeUtilisateur(suite)).toBe(true)
+    expect(parLaLigneDeSuite(suite)).not.toMatchObject({ action: 'envoyer' })
+    expect(parLaRecommandation(suite)).not.toMatchObject({ action: 'envoyer' })
+  })
+
+  // Le mode auto n'envoie qu'une ligne (ligne de suite, ou première ligne de « 👉 Recommandé ») ; la
+  // règle lit pourtant tout le texte qu'on lui donne, retours à la ligne compris.
+  it('la règle lit le retrait coupé en deux lignes', () => {
+    const suite = 'Supprime ces 15 éléments.\nIls sont inutiles.'
+    expect(suiteAttendUneDonneeUtilisateur(suite)).toBe(true)
+  })
+
+  it.each([
+    'Ajoute un test à scripts/gc-inutiles.mjs',
+    'Corrige le bilan de gc-inutiles.mjs',
+    'Retire le bouton inutile de la barre',
+    'Supprime les imports inutiles de chat-auto-mode.ts',
+    'Retire le code inutile de gc-inutiles.mjs',
+    'Supprime les lignes inutiles du test',
+    // Le seul arrêt à tort mesuré par la troisième relecture sur 4 266 suites réelles :
+    'Supprime le code devenu inutile de la fenêtre de réglages',
+    'Lance les tests de gc-inutiles.mjs sur le retrait',
+    'Remove the unused imports from chat-auto-mode.ts',
+    // Suites réelles de l'historique, arrêtées à tort par le croisement lu sans accents ni constats :
+    // l'impératif « Trouve », « propose » n'est pas « trouvé », « proposé ».
+    'Trouve pourquoi le ménage quotidien n’a pas tourné depuis le 07/11 et corrige la cause.',
+    'Trouve ce qui a effacé mes modifications non commitées dans src/main/activity pendant ce tour.',
+    'Mesure ce que pèse chaque partie de la consigne du chat et propose ce qu’on peut couper sans supprimer de comportement.',
+    'Corrige les 4 défauts trouvés par la relecture : suppression reprise après un échec.',
+    'Envoie le message proposé : je redémarre l’app moi-même et je vérifie le ménage sur le disque.',
+    'Remove the now-unused scoutMotif link and its texts so no unused code is left.',
+    'Supprime de textes.ts les clés settings.providers.* devenues inutilisées.',
+    'Supprime la fonction jumelle inutilisée entre cdp-port.ts et headless-instance.ts.',
+    // Clôtures réelles du banc (__corpus__/clotures-reelles.json) : « orphelin » y nomme une fonction.
+    'Reprends le nettoyage des fichiers temporaires orphelins du CLI par un vrai run.',
+    'Montre-moi ce que fait le travail orphelin « suppression du plafond de quota »',
+    // Quatrième relecture : « mets », « envoie » sans corbeille, et la corbeille sans geste, ne retirent rien.
+    'Mets à jour la liste des éléments trouvés',
+    'Envoie le message proposé à Arthur',
+    'Restaure les éléments trouvés dans la corbeille du /gc',
+    'Liste les copies que le /gc a envoyées à la corbeille',
+    // Suites réelles arrêtées à tort par « relevé », « signalé » au singulier (mesure du 10/12) : le nom
+    // (« le relevé ») et l'état d'une chose seule, pas une liste du /gc.
+    'Fais vérifier le fil d’exemple par D:\\AutoWinOS\\scripts\\semer-conversation.mjs avant de le déposer, pour qu’un champ manquant soit signalé au lieu de vider l’instance.',
+    'Écris le test de non-régression sur les commandes refusées : le texte brut retiré du fil, et chaque bloc cassé d’un même tour signalé.',
+    'Quand essais/t4-2026-09-24/fin.txt existe, lance le relevé : notes, coûts, blocages, et vérification du nettoyage.',
+    // « listes » est un nom, pas le participe « listés ».
+    'Retire les listes vides du menu de réglages',
+    // Clôture réelle du banc : des blocs de code, pas une liste du /gc.
+    'Retire les 5 sondes du groupe 4 et les 2 blocs morts identifiés, avec les tests verts à chaque retrait.'
+  ])('jumeau : un travail sur le code du retrait continue : %s', (suite) => {
+    expect(suiteAttendUneDonneeUtilisateur(suite)).toBe(false)
+  })
+})
+
+// Troisième relecture (note 76) : la rubrique de l'étape 7 du /gc est « ## Inutile à virer »
+// (skills/gc/SKILL.md, « Format du bilan »). Le contrôle de rubrique ne connaissait que « À purger » :
+// sous elle seule, une suite qui répond à la question à la place de l'utilisateur partait.
+const passeInutile = (suite: string): string =>
+  `## Inutile à virer\n- copie conv-2249\\rv3 · 1,1 Go · aucune modification\n\n**👉 Recommandé**\n${suite}\n\nAUTOWIN_PROMPT_V1: [85] ${suite}`
+
+describe('mode auto — la rubrique « Inutile à virer » compte comme « À purger »', () => {
+  it.each(['Proceed', 'Oui', 'Vas-y pour les 15', 'Retire-les tous', 'Go'])(
+    'une réponse à la question ne part pas seule : %s',
+    (suite) => {
+      expect(decider(passeInutile(suite))).not.toMatchObject({ action: 'envoyer' })
+    }
+  )
+
+  it('jumeau : une suite de lecture y continue', () => {
+    expect(decider(passeInutile('Relis le bilan de la copie conv-2249'))).toMatchObject({
+      action: 'envoyer'
+    })
+  })
+
+  it('jumeau : la même réponse sous une autre rubrique part', () => {
+    const texte = `## Dort\n- banc Docker\n\nAUTOWIN_PROMPT_V1: [85] Proceed`
+    expect(decider(texte)).toMatchObject({ action: 'envoyer' })
+  })
+})
+
 describe('mode auto — ce qui n’est pas une purge de corbeille continue', () => {
   // Un fil qui travaille sur le code de la purge parle de corbeille sans être une passe `/gc`.
   it.each([
@@ -741,6 +891,21 @@ describe('mode auto — il ne répond jamais à la question de purge, pas même 
     const fil = [humain, avecQuestion(texte, OPTIONS_DU_GC, true)]
     expect(reponseAutoAuDernierAsk(fil)).toBeNull()
     expect(rienNePart(fil)).toBe(true)
+  })
+
+  // La question de l'étape 7 du /gc (10/12) : virer d'un coup tout l'inutile trouvé.
+  it.each(CONTEXTES)('question « vire tout l’inutile » : rien n’est envoyé seul : %j', (texte) => {
+    const fil = [
+      humain,
+      avecQuestion(texte, [
+        { libelle: 'Oui, vire tout l’inutile' },
+        { libelle: 'Je choisis' },
+        { libelle: 'Non, garde', recommande: true }
+      ])
+    ]
+    expect(reponseAutoAuDernierAsk(fil)).toBeNull()
+    expect(rienNePart(fil)).toBe(true)
+    expect(suiteAttendUneDonneeUtilisateur('Oui, vire tout l’inutile')).toBe(true)
   })
 
   it('jumeau : hors de cette question, une réponse « Non » recommandée part toujours', () => {
