@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { REGLES_ECRAN_UTILISATEUR, REGLES_VISUELLES } from './chat-pilotage-prompt'
 
@@ -14,6 +16,27 @@ describe('preuve visuelle des modifications front', () => {
     expect(prompt).toContain('desktop_observe')
     expect(prompt).toContain('avant de dire « fait »')
     expect(prompt).toContain('nomme dans ta clôture ce que la capture MONTRE')
+  })
+
+  /**
+   * DEFAUT VECU (conv-400, 12/12/2026) : une icône d'onglet a été « vérifiée » sur un `next dev` lancé
+   * par l'agent, et l'utilisateur renvoyé à Ctrl+Maj+R. Il ouvrait un `next start` et une pile Docker
+   * compilés AVANT le changement : seuls une recompilation et une relance pouvaient le lui montrer.
+   * La règle exigeait le bon ÉTAT de l'écran, rien sur la bonne INSTANCE, et aucun outil ne la nommait.
+   */
+  it('exige la preuve sur l INSTANCE que l utilisateur ouvre, outil compris, sans conseil de rechargement', () => {
+    expect(REGLES_VISUELLES).toContain("sur l'INSTANCE qu'il ouvre")
+    // Même fil, tour suivant : vérifié dans Chrome, alors que l'onglet était celui du navigateur intégré.
+    expect(REGLES_VISUELLES).toContain("le navigateur intégré d'Autowin n'est pas Chrome")
+    expect(REGLES_VISUELLES).toContain('`node scripts/instances-servies.mjs <dépôt>`')
+    expect(REGLES_VISUELLES).toContain('recompilée PUIS relancée')
+    expect(REGLES_VISUELLES).toContain('ne lui conseille jamais de recharger sa page à la place')
+  })
+
+  it('l outil cité par la règle existe dans le dépôt Autowin', () => {
+    expect(
+      existsSync(path.join(__dirname, '..', '..', '..', 'scripts', 'instances-servies.mjs'))
+    ).toBe(true)
   })
 
   /**
