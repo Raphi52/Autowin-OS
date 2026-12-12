@@ -4,6 +4,7 @@ import {
   getModelQuotaSnapshot,
   invalidateModelQuotaCache,
   parseAgyUsageJson,
+  raisonEchecAgy,
   resetQuotasParCompteForTests
 } from './model-quotas'
 
@@ -121,5 +122,50 @@ describe('quotas Google (agy usage --json)', () => {
       { force: true, now, home: 'Z:\\inexistant', agyUsageFn: async () => SORTIE_REELLE_AGY_USAGE }
     )
     expect(recues).toEqual([{ nb: 2, mesureLe: now }])
+  })
+
+  /** Sortie d'erreur réelle de `agy usage --json` (agy 1.5.30, 12/12), lien de connexion abrégé. */
+  const REFUS_DU_COMPTE = [
+    'Error: Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue.',
+    '',
+    'Alternatively, try signing in with another personal Google account.',
+    '',
+    'Please verify your account in your browser to continue:',
+    'https://accounts.google.com/v3/signin/continue?plt=JETON'
+  ].join('\n')
+
+  it('un compte Google refusé par agy le dit dans l’onglet Gemini, sans recopier le lien de connexion', async () => {
+    const snap = await getModelQuotaSnapshot(
+      [
+        {
+          id: 'agy/gemini-4-hydrogen',
+          provider: 'agy',
+          model: 'gemini-4-hydrogen',
+          label: 'Gemini 4 Hydrogen',
+          reasoningEfforts: ['low', 'high'],
+          defaultReasoningEffort: 'high',
+          dynamicallyLoaded: true
+        }
+      ],
+      {
+        force: true,
+        now: Date.UTC(2026, 11, 12, 16, 0, 0),
+        home: 'Z:\\inexistant',
+        agyUsageFn: async () => {
+          throw new Error(REFUS_DU_COMPTE)
+        }
+      }
+    )
+    const gemini = snap.models.find((m) => m.provider === 'agy')!
+    expect(gemini.status).toBe('unavailable')
+    expect(gemini.error).toMatch(/Google refuse ce compte/)
+    expect(gemini.error).not.toMatch(/https?:\/\//)
+  })
+
+  it('une autre erreur d’agy garde sa première ligne, sans lien', () => {
+    expect(raisonEchecAgy(new Error('Error: network unreachable\nsee https://x.test/aide'))).toBe(
+      'Sonde quota agy indisponible : network unreachable'
+    )
+    expect(raisonEchecAgy(new Error(''))).toBe('Sonde quota agy indisponible')
   })
 })
