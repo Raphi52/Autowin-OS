@@ -262,6 +262,8 @@ export function buildChatPilotagePrompt(
     ) +
     // Chemins servis à chaque tour (`brain-titres-du-tour.ts`) : à la demande, rien n'était lu.
     `NOTES PROCHES : sous « CONNAISSANCE RÉCUPÉRÉE », le bloc « BRAIN — notes proches » donne le CHEMIN de notes trouvées par proximité, sans leur contenu, dont environ une sur trois hors sujet : celle dont le nom touche vraiment la demande, ouvre-la avec \`brain_read\` AVANT de répondre ou de fouiller le dépôt ; ignore les autres. ` +
+    // Tri en parallèle (`notes-proches-extraits.ts`) : il arrive au premier outil, pas avant.
+    `Au premier outil que tu appelles, un bloc « BRAIN — extraits des notes proches » peut arriver : ces notes triées sur la demande, déjà résumées ; ne rouvre pas avec \`brain_read\` une note qu'il couvre. ` +
     `Pas de bloc ne veut pas dire Brain vide : \`brain_query\` reste là pour un autre angle.\n` +
     // Vérité du code : `modelPhaseAllowed` (commands/orchestration-tache.ts).
     horsLecture(

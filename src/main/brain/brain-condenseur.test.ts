@@ -3,7 +3,8 @@ import {
   condenserLecture,
   decouperListeBrain,
   filtrerListeBrain,
-  SEUIL_CONDENSE
+  SEUIL_CONDENSE,
+  type Condenseur
 } from './brain-condenseur'
 import { fusionnerListesBrain } from './brain-perso'
 import { AppCommandBus } from '../commands/commands'
@@ -75,7 +76,7 @@ const chemin = (n: number, prefixe = ''): string => `\`${prefixe}knowledge/domai
 
 describe('filtrerListeBrain (conv-1571)', () => {
   it('garde les notes choisies, dans l’ordre du petit modèle, recomposées depuis les blocs d’origine', async () => {
-    const f = vi.fn(async (_charge: string, _conv?: string, _tache?: 'filtre') => '7, 2, 12, 5')
+    const f = vi.fn<Condenseur>(async () => '7, 2, 12, 5')
     const r = await filtrerListeBrain(resultat(12), {}, f, 'conv-1')
     expect(r.knowledge.startsWith('[BRAIN REFERENCE DATA')).toBe(true)
     for (const n of [7, 2, 12, 5]) expect(r.knowledge).toContain(chemin(n))

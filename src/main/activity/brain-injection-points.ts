@@ -171,6 +171,31 @@ export const BRAIN_INJECTION_POINTS: readonly BrainInjectionPoint[] = [
       "Chaque tour de chat reçoit le chemin des 3 notes les plus proches au plus (jamais leur contenu), rien quand aucune n'est proche ; le modèle ouvre les utiles avec `brain_read`. Avec un Brain perso réglé, jusqu'à 3 notes perso en plus, préfixées perso:."
   },
   {
+    id: 'chat-notes-proches-extraits',
+    label: 'Chat · extraits triés des notes proches, au premier outil',
+    kind: 'push',
+    injecte: true,
+    emission: 'spool',
+    sites: [
+      { file: 'src/main/brain/notes-proches-extraits.ts', anchor: 'if (bloc) deps.deposer(' },
+      // Lecture des notes servies, avant le tri : Brain perso puis Brain d'équipe.
+      {
+        file: 'src/main/brain/notes-proches-extraits.ts',
+        anchor: 'const lu = await runBrainRead('
+      },
+      {
+        file: 'src/main/brain/notes-proches-extraits.ts',
+        anchor: 'const lu = await runBrainRead({ path }'
+      }
+    ],
+    trace: {
+      file: 'src/main/brain/notes-proches-extraits.ts',
+      anchor: 'point: POINT_EXTRAITS_NOTES_PROCHES'
+    },
+    pourquoi:
+      "En parallèle du tour, le petit modèle trie les notes proches sur le message ; les extraits utiles sont remis au premier outil de l'agent, comme une donnée de l'app. Le tour ne l'attend pas (11 à 12 s mesurés)."
+  },
+  {
     id: 'ui-brain-search',
     label: 'Interface · recherche Brain manuelle',
     kind: 'search',
