@@ -28,10 +28,22 @@ import {
 } from './model-aliases'
 import { claudeCliModelIds } from '../providers/claude-cli-catalog'
 import { versionInstallee } from '../providers/claude-cli-update'
-import { listCodexAppServerModels, type CodexAppServerModel } from '../providers/codex-model-source'
+import {
+  listCodexAppServerModels,
+  type CodexAppServerModel,
+  type CodexModelSourceOptions
+} from '../providers/codex-model-source'
 import { ROUTED_PROVIDERS, type RoutedProvider } from '../providers/routed-providers'
-import { resolveClaudeBin, versionMinimaleFastClaude } from '../providers/claude'
-import { CodexCliIntrouvable } from '../providers/codex'
+import {
+  compteFastClaude,
+  droitFastClaude,
+  resolveClaudeBin,
+  sonderFastClaude,
+  versionMinimaleFastClaude
+} from '../providers/claude'
+import { CodexCliIntrouvable, compteFastCodex, droitFastCodex } from '../providers/codex'
+import { releverDroitsFast, restreindreFastResponses } from '../providers/fast-mode'
+import type { SendOptions } from '../providers/types'
 import { modelesServicesHttp, SERVICES_HTTP } from '../providers/services-http'
 import { enregistrerTransportsAgy } from '../providers/agy'
 import { catalogueAgy } from '../providers/agy-modeles'
@@ -56,7 +68,9 @@ export interface ImportedModel {
   reasoningEfforts: ReasoningEffort[]
   /** Effort par défaut (∈ reasoningEfforts) proposé lors d'un binding. */
   defaultReasoningEffort: ReasoningEffort
-  /** Le modèle accepte la demande Fast. Le compte et le service peuvent encore la refuser. */
+  /** Capacité technique conservée en cache. Ne permet jamais à elle seule une demande Fast. */
+  fastCompatible?: boolean
+  /** Droit actuel du compte sur la voie du chat. Recalculé avant transmission aux écrans. */
   supportsFast?: boolean
   /** Correspondance effort -> identifiant transport exact quand un CLI encode l'effort dans l'id. */
   transportByEffort?: Partial<Record<ReasoningEffort, string>>
@@ -119,10 +133,16 @@ interface DiscoveryResult {
  * 0.166 : `gpt-5.6-terra` + `ultra` répond (code 0), alors que le filtre l'aurait retiré.
  */
 async function discoverCodexModels(
-  listModelsFn: () => Promise<CodexAppServerModel[]>
+  listModelsFn: (options?: CodexModelSourceOptions) => Promise<CodexAppServerModel[]>
 ): Promise<DiscoveryResult> {
+  const compte = compteFastCodex('codex-exec')
+  let verifie = false
   try {
-    const payload = await listModelsFn()
+    const payload = await listModelsFn({
+      onCompteVerifie: () => {
+        verifie = true
+      }
+    })
     const discovered = payload.flatMap<ImportedModel>((entry, priority) => {
       if (entry.hidden) return []
       if (typeof entry.model !== 'string' || !/^[a-z0-9][a-z0-9.-]*$/.test(entry.model)) return []
@@ -148,20 +168,31 @@ async function discoverCodexModels(
           reasoningEfforts: efforts,
           defaultReasoningEffort,
           // https://learn.chatgpt.com/docs/agent-configuration/speed
-          // Seul le compte fait foi. « priority » est l'identifiant de Fast, le nom est traduit.
-          supportsFast:
-            (Array.isArray(entry.additionalSpeedTiers) &&
-              entry.additionalSpeedTiers.includes('fast')) ||
-            (Array.isArray(entry.serviceTiers) &&
-              entry.serviceTiers.some((tier) => tier?.id === 'priority')),
+          // https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/typescript/v2/Model.ts
+          // serviceTiers remplace additionalSpeedTiers. Le nom est traduit, seul l'id fait foi.
+          fastCompatible:
+            entry.serviceTiers === undefined
+              ? Array.isArray(entry.additionalSpeedTiers) &&
+                entry.additionalSpeedTiers.includes('fast')
+              : Array.isArray(entry.serviceTiers) &&
+                entry.serviceTiers.some((tier) => tier?.id === 'priority'),
           priority,
           visibility: 'list',
           dynamicallyLoaded: true
         }
       ]
     })
+    const compatibles = discovered.filter((m) => m.fastCompatible).map((m) => m.model)
+    restreindreFastResponses(compatibles)
+    releverDroitsFast(
+      'codex-exec',
+      verifie && compte === compteFastCodex('codex-exec') ? compte : undefined,
+      compatibles
+    )
     return { models: discovered, live: discovered.length > 0 }
   } catch (error) {
+    releverDroitsFast('codex-exec', undefined, [])
+    restreindreFastResponses([])
     return { models: [], live: false, cliAbsent: error instanceof CodexCliIntrouvable }
   }
 }
@@ -304,7 +335,7 @@ async function discoverClaudeModels(
     provider: 'claude',
     model,
     label: labelClaudeModel(model),
-    supportsFast: accepteFast(model),
+    fastCompatible: accepteFast(model),
     reasoningEfforts: [...CLAUDE_EFFORTS],
     defaultReasoningEffort: model.includes('haiku') ? 'medium' : 'high',
     dynamicallyLoaded: true
@@ -408,12 +439,12 @@ function readCatalogCache(
     // du CLI Claude peut aussi rendre caduc le « true » enregistré au relevé précédent.
     const accepteFast = provider === 'claude' ? capaciteFastClaude() : undefined
     const restitues = uniqueModels(
-      models.map(({ supportsFast, ...model }) => ({
+      models.map(({ supportsFast, fastCompatible = supportsFast, ...model }) => ({
         ...model,
-        ...(typeof supportsFast === 'boolean' && provider !== 'agy'
+        ...(typeof fastCompatible === 'boolean' && provider !== 'agy'
           ? {
-              supportsFast:
-                supportsFast && (provider === 'codex' || accepteFast?.(model.model) === true)
+              fastCompatible:
+                fastCompatible && (provider === 'codex' || accepteFast?.(model.model) === true)
             }
           : {}),
         ...(provider === 'claude' ? { label: labelClaudeModel(model.model) } : {}),
@@ -499,11 +530,13 @@ export async function discoverImportedModels(
   fetchFn: typeof fetch = fetch,
   cachePath?: string,
   cliModelIds: ClaudeCliModelIdsFn = realClaudeCliModelIds,
-  listCodexModelsFn: () => Promise<CodexAppServerModel[]> = listCodexAppServerModels
+  listCodexModelsFn: (
+    options?: CodexModelSourceOptions
+  ) => Promise<CodexAppServerModel[]> = listCodexAppServerModels
 ): Promise<ImportedModel[]> {
   // agy : `agy models` liste les modèles Gemini du compte, en parallèle des deux autres.
   const [claude, codex, agy, grok] = await Promise.all([
-    discoverClaudeModels(fetchFn, cliModelIds),
+    discoverClaudeModels(fetchFn, cliModelIds).then(verifierDroitsClaude),
     discoverCodexModels(listCodexModelsFn),
     catalogueAgy(),
     catalogueGrok()
@@ -521,7 +554,7 @@ export async function discoverImportedModels(
   if (claude.live && claudeToCache.length > 0) cacheUpdates.claude = claudeToCache
   writeCatalogCache(cachePath, cacheUpdates)
   const codexModels = codex.live
-    ? codex.models
+    ? codex.models.map(avecDroitFast)
     : codex.cliAbsent
       ? []
       : (readCatalogCache(cachePath, 'codex') ?? []).filter((m) => m.visibility !== 'hide')
@@ -536,10 +569,11 @@ export async function discoverImportedModels(
   // ete relu — on aurait perdu les versions epinglees des qu'un service se taisait.
   // Ce que le CLI fournit (alias + binaire) est TOUJOURS la ; on n'y ajoute le cache que si la source
   // cachable s'est taue, sinon on dupliquerait ce que le service vient de rendre.
+  const claudeDirect = claude.models.map(avecDroitFast)
   const discoveredClaudeModels =
     claudeToCache.length > 0
-      ? claude.models
-      : [...claude.models, ...(readCatalogCache(cachePath, 'claude') ?? [])]
+      ? claudeDirect
+      : [...claudeDirect, ...(readCatalogCache(cachePath, 'claude') ?? [])]
   const resolvedClaudeModels = resolveClaudeAliasLabels(uniqueModels(discoveredClaudeModels))
   // FILTRE DE SORTIE — le catalogue ne propose que des moteurs RÉELLEMENT routés. Gardé même si
   // plus aucune voie retirée n'est sondée : `DEFAULT_IMPORTED_MODELS` ou un futur ajout pourraient
@@ -557,7 +591,41 @@ export async function discoverImportedModels(
   )
 }
 
-// OpenRouter retiré du catalogue (2026-11-04) : jugé inutilisable par l'utilisateur.
+async function verifierDroitsClaude(releve: DiscoveryResult): Promise<DiscoveryResult> {
+  const compte = compteFastClaude()
+  const candidats = compte ? uniqueModels(releve.models).filter((m) => m.fastCompatible) : []
+  const autorises = await Promise.all(
+    candidats.map(async ({ model }) => ((await sonderFastClaude(model)) ? model : undefined))
+  )
+  releverDroitsFast(
+    'claude-print',
+    compte === compteFastClaude() ? compte : undefined,
+    autorises.filter((id): id is string => id !== undefined)
+  )
+  return releve
+}
+
+/** Après sélection du modèle effectif. Un compte épinglé peut différer du compte de Routage. */
+export function fastAutorise(
+  provider: string,
+  model: string | undefined,
+  opts: SendOptions = {}
+): boolean {
+  if (provider === 'claude') return Boolean(droitFastClaude({ ...opts, model }))
+  return provider === 'codex' && Boolean(droitFastCodex(model, opts))
+}
+
+// La même entrée peut survivre à un changement de compte, à un refus ou à une redécouverte.
+// Les objets envoyés aux écrans sont sérialisés à la lecture. Ne jamais figer ce droit sur disque.
+function avecDroitFast(modele: ImportedModel): ImportedModel {
+  if (!modele.fastCompatible) return modele
+  return {
+    ...modele,
+    get supportsFast() {
+      return fastAutorise(modele.provider, modele.model)
+    }
+  }
+}
 
 /**
  * Retire les ALIAS de famille (`claude/opus`, `claude/fable`…) des qu'une VERSION NOMMEE de la meme

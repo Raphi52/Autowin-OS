@@ -1,6 +1,7 @@
 import {
   filDeLAppel,
   ProviderCallError,
+  type FastModeDenied,
   type Message,
   type PromptEnvelope,
   type ProviderAdapter,
@@ -13,6 +14,11 @@ import { estMurDeQuota, instantDeRetourAnnonce } from '../../shared/reprise-quot
 import type { ExecutionSupervisor } from '../orchestration/execution-supervisor'
 import type { ModelQuotaWindow } from '../../shared/model-quotas'
 import { masquerErreur, masquerSortie } from './sortie-masquee'
+
+type ResoudreCibleFast = (
+  provider: string,
+  opts: SendOptions
+) => { model: string; fastMode: boolean } | undefined
 
 /**
  * Plafond DUR de coordination : même si un adaptateur défaille (promesse jamais réglée, event `close`
@@ -201,6 +207,15 @@ export class ProviderRegistry {
     this.temoinAppelReussi = temoin
   }
 
+  private resoudreCibleFast?: ResoudreCibleFast
+  private signalerRefusFast?: (refus: FastModeDenied) => void
+
+  /** Seule la règle injectée lit le choix et les droits courants. Sans elle, tout reste en Standard. */
+  configurerFast(resoudre: ResoudreCibleFast, signaler: (refus: FastModeDenied) => void): void {
+    this.resoudreCibleFast = resoudre
+    this.signalerRefusFast = signaler
+  }
+
   /** Un témoin en panne (disque plein…) ne doit jamais faire échouer le tour : il est DIT, pas avalé. */
   private signalerAppelReussi(providerId: string): void {
     try {
@@ -299,34 +314,44 @@ export class ProviderRegistry {
   }
 
   private resolve(id: string, opts: SendOptions): { id: string; opts: SendOptions } {
-    this.get(id)
+    const requested = this.get(id)
+    // Un appel (notamment « Tester ») peut imposer Standard. Il ne peut jamais imposer Fast.
+    const { fastMode, ...standard } = opts
     if (id.startsWith('fabric:') && opts.execution) {
       throw new Error(
         'Une ressource Fabric local-tools ne peut pas recevoir une exécution distante'
       )
     }
-    if (opts.execution) {
-      const requested = this.get(id)
-      if (requested.supportsExecution === true) return { id, opts }
-
-      // Un rôle NON-exécuteur demandant une exécution est délégué à un runner outillé local : le
-      // 1er exécuteur déclaré. La préférence explicite pour `codex` a été retirée le 2026-09-04 —
-      // son adaptateur n'étant plus enregistré, elle ne pouvait plus élire personne.
-      const executors = [...this.adapters.values()].filter((a) => a.supportsExecution === true)
-      const localExecutor = executors[0]
+    if (opts.execution && requested.supportsExecution !== true) {
+      // Une délégation perd la cible initiale. Même si les deux fournisseurs ont la préférence,
+      // rien ne prouve quel modèle l'exécuteur choisira par défaut.
+      const localExecutor = [...this.adapters.values()].find((a) => a.supportsExecution === true)
       if (localExecutor) {
         return {
           id: localExecutor.id,
-          opts: { ...opts, model: undefined, reasoningEffort: undefined }
+          opts: { ...standard, model: undefined, reasoningEffort: undefined }
         }
       }
-      return { id, opts }
+      return { id, opts: standard }
     }
-    // Chat direct : route vers l'adaptateur du provider DEMANDÉ (le binding de rôle) tel quel. Chaque adaptateur streame nativement en mode conversation (send =
-    // AsyncGenerator yield delta). Plus d'intermédiaire « transport » : le provider affiché EST
-    // celui qui répond (fin de la redirection silencieuse + du throw obligatoire).
-    this.get(id)
-    return { id, opts }
+    const cible = standard.model ? this.resoudreCibleFast?.(id, standard) : undefined
+    // L'adaptateur revérifie le droit sur l'identifiant exact. Résoudre le même alias aussi
+    // en Standard pour que changer de vitesse ne change jamais le modèle de l'appel.
+    if (cible) standard.model = cible.model
+    if (fastMode === false || cible?.fastMode !== true) {
+      return { id, opts: standard }
+    }
+    return {
+      id,
+      opts: {
+        ...standard,
+        fastMode: true,
+        onFastModeDenied: (refus) => {
+          this.signalerRefusFast?.(refus)
+          standard.onFastModeDenied?.(refus)
+        }
+      }
+    }
   }
 
   describePrompt(
@@ -335,19 +360,22 @@ export class ProviderRegistry {
     opts: SendOptions = {},
     model?: string
   ): PromptEnvelope {
-    const route = this.resolve(id, opts)
+    const route = this.resolve(id, { ...opts, model: opts.model ?? model })
     const adapter = this.get(route.id)
     const resolved = { ...route.opts, system: route.opts.system ?? this.systemBlock }
     return (
-      adapter.describePrompt?.(messages, resolved, resolved.model ?? model) ?? {
+      adapter.describePrompt?.(messages, resolved, resolved.model) ?? {
         provider: route.id,
-        model: resolved.model ?? model,
+        model: resolved.model,
         transport: 'ProviderAdapter.send',
         system: resolved.system,
         systemBlocks: resolved.systemBlocks,
         contextBlocks: resolved.contextBlocks,
         messages,
-        options: { resumed: Boolean(resolved.resumeSessionId) },
+        options: {
+          resumed: Boolean(resolved.resumeSessionId),
+          fastModeRequested: resolved.fastMode === true
+        },
         limitation:
           'Capture exacte à la frontière Autowin OS ; ajouts internes du provider non observables.'
       }

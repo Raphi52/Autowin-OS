@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, onTestFinished, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -57,6 +57,7 @@ vi.mock('../runs/survivable-spawn', () => ({
 import {
   CodexAdapter,
   CodexStructuralFailure,
+  compteFastCodex,
   codexExecSpec,
   codexApiEffort,
   codexExecutionEvidenceFromItem,
@@ -67,6 +68,28 @@ import { startDeviceLogin, pollForToken, refreshTokens, CODEX_CLIENT_ID } from '
 import { FICHIER_CONTROLES_DE_CONFIANCE } from './hooks-des-cli'
 import { autowinAppDataRoot, configureAutowinAppDataBase } from '../app/app-data'
 import type { Message, PromptEnvelope } from './types'
+import { droitFast, releverDroitsFast } from './fast-mode'
+import { EXCLUSIONS_COFFRE } from './cles-du-coffre'
+
+const astra = 'gpt-6.3-astra'
+function autoriserAstra(voie: 'codex-exec' | 'codex-responses'): void {
+  const compte = compteFastCodex(voie)
+  expect(compte).toBeDefined()
+  releverDroitsFast(voie, compte, [astra])
+}
+
+function compteResponsesLocal(): void {
+  const dossier = mkdtempSync(join(tmpdir(), 'codex-responses-'))
+  configureAutowinAppDataBase(dossier)
+  mkdirSync(autowinAppDataRoot(), { recursive: true })
+  writeFileSync(join(autowinAppDataRoot(), 'auth.json'), '{}')
+  onTestFinished(() => {
+    releverDroitsFast('codex-responses', undefined, [])
+    releverDroitsFast('codex-exec', undefined, [])
+    configureAutowinAppDataBase(undefined)
+    rmSync(dossier, { recursive: true, force: true })
+  })
+}
 
 describe('codexApiEffort — clamp au set Responses réel (live 2026-07-24)', () => {
   it('valides passés tels quels : low/medium/high/xhigh/max', () => {
@@ -315,6 +338,9 @@ describe('CodexAdapter — inférence + injection (mocké, hors-ligne)', () => {
   })
 
   it('Fast puis Standard dans le corps Responses, sans toucher à l’effort ni au modèle', async () => {
+    compteResponsesLocal()
+    autoriserAstra('codex-responses')
+    const onFastModeDenied = vi.fn()
     const corps: Record<string, unknown>[] = []
     const fetchFn = vi.fn(async (_url: unknown, init?: RequestInit) => {
       corps.push(JSON.parse(String(init?.body)))
@@ -327,6 +353,7 @@ describe('CodexAdapter — inférence + injection (mocké, hors-ligne)', () => {
         model: 'gpt-6.3-astra',
         reasoningEffort: 'xhigh',
         fastMode,
+        onFastModeDenied,
         observePrompt: (trace: PromptEnvelope) => traces.push(trace)
       }
       const gen = adapter.send(conv, opts)
@@ -347,11 +374,16 @@ describe('CodexAdapter — inférence + injection (mocké, hors-ligne)', () => {
     expect(corps[1]).not.toHaveProperty('service_tier')
     expect(corps[0]).toEqual({ ...corps[1], service_tier: 'priority' })
     expect(corps[2]).toEqual(corps[1])
+    expect(onFastModeDenied).not.toHaveBeenCalled()
+    expect(droitFast('codex-responses', compteFastCodex('codex-responses'), astra)).toBeDefined()
   })
 
   it.each([403, 200])(
     'Fast refusé par Responses (HTTP %i) remonte sans second envoi',
     async (status) => {
+      compteResponsesLocal()
+      autoriserAstra('codex-responses')
+      const onFastModeDenied = vi.fn()
       const message = 'Fast mode disabled by organization'
       const fetchFn = vi.fn(async () =>
         status === 403
@@ -362,14 +394,83 @@ describe('CodexAdapter — inférence + injection (mocké, hors-ligne)', () => {
       )
       const adapter = new CodexAdapter({ fetchFn, loadTokensFn: () => tokens })
       await expect(
-        adapter.send(conv, { fastMode: true, model: 'gpt-6.3-astra' }).next()
+        adapter.send(conv, { fastMode: true, model: 'gpt-6.3-astra', onFastModeDenied }).next()
       ).rejects.toMatchObject({
         message: expect.stringContaining(message),
         retryable: false
       })
       expect(fetchFn).toHaveBeenCalledTimes(1)
+      expect(onFastModeDenied).toHaveBeenCalledWith({
+        transport: 'codex-responses',
+        model: astra,
+        reason: 'service_tier_denied'
+      })
+      expect(
+        droitFast('codex-responses', compteFastCodex('codex-responses'), astra)
+      ).toBeUndefined()
     }
   )
+
+  it('une réponse Fast commencée avant un refus ne réautorise pas le modèle', async () => {
+    compteResponsesLocal()
+    autoriserAstra('codex-responses')
+    const corps: Record<string, unknown>[] = []
+    let finir!: (response: Response) => void
+    const attente = new Promise<Response>((resolve) => {
+      finir = resolve
+    })
+    const succes = (service_tier: string) =>
+      sseRes([
+        'data: ' +
+          JSON.stringify({ type: 'response.completed', response: { model: astra, service_tier } }) +
+          '\n'
+      ])
+    const fetchFn = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      corps.push(JSON.parse(String(init?.body)))
+      if (corps.length === 1) return attente
+      if (corps.length === 2) return new Response('Fast mode disabled', { status: 403 })
+      return succes('default')
+    })
+    const adapter = new CodexAdapter({ fetchFn, loadTokensFn: () => tokens })
+    const envoyer = async () => {
+      const flux = adapter.send(conv, { fastMode: true, model: astra })
+      let pas = await flux.next()
+      while (!pas.done) pas = await flux.next()
+    }
+    const enCours = envoyer()
+    await expect(envoyer()).rejects.toMatchObject({ retryable: false })
+    finir(succes('priority'))
+    await enCours
+    await envoyer()
+    expect(corps.map((c) => c.service_tier)).toEqual(['priority', 'priority', undefined])
+  })
+
+  it('Responses exige son propre accord actuel et ne reprend jamais celui de codex exec', async () => {
+    compteResponsesLocal()
+    releverDroitsFast('codex-exec', compteFastCodex('codex-responses'), [astra])
+    const corps: Record<string, unknown>[] = []
+    const fetchFn = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      corps.push(JSON.parse(String(init?.body)))
+      const response = { model: astra, service_tier: corps.length === 2 ? 'priority' : 'default' }
+      return sseRes(['data: ' + JSON.stringify({ type: 'response.completed', response }) + '\n'])
+    })
+    const adapter = new CodexAdapter({ fetchFn, loadTokensFn: () => tokens })
+    for (const model of [astra, astra, astra, 'autre-modele', astra]) {
+      if (corps.length === 4)
+        writeFileSync(join(autowinAppDataRoot(), 'auth.json'), '{"autre":true}')
+      const flux = adapter.send(conv, { fastMode: true, model, reasoningEffort: 'xhigh' })
+      let pas = await flux.next()
+      while (!pas.done) pas = await flux.next()
+    }
+    expect(corps.map((c) => c.service_tier)).toEqual([
+      undefined,
+      undefined,
+      'priority',
+      undefined,
+      undefined
+    ])
+    expect(corps.every((c) => (c.reasoning as { effort: string }).effort === 'xhigh')).toBe(true)
+  })
 
   it('sérialise réellement le texte, les images et les fichiers joints', async () => {
     let captured: Record<string, unknown> = {}
@@ -562,17 +663,22 @@ describe('Codex — la relecture des contrôles levée seulement pour des contr�
 
   beforeEach(() => {
     dossier = mkdtempSync(join(tmpdir(), 'codex-controles-'))
+    for (const nom of EXCLUSIONS_COFFRE.codex) vi.stubEnv(nom, undefined)
     mkdirSync(join(dossier, 'depot', '.git'), { recursive: true })
     // Le chemin du fichier des contrôles vient de CODEX_HOME, comme pour Codex : jamais le vrai.
     process.env.CODEX_HOME = join(dossier, 'maison')
     process.env.CODEX_BIN = 'codex-test'
     mkdirSync(process.env.CODEX_HOME)
+    writeFileSync(join(process.env.CODEX_HOME, 'auth.json'), '{}')
+    autoriserAstra('codex-exec')
     // La liste de confiance du poste vit dans le dossier de données de l'app : celui du test.
     configureAutowinAppDataBase(join(dossier, 'donnees'))
     mkdirSync(autowinAppDataRoot(), { recursive: true })
     lancements.length = 0
   })
   afterEach(() => {
+    vi.unstubAllEnvs()
+    releverDroitsFast('codex-exec', undefined, [])
     for (const [cle, valeur] of [
       ['CODEX_HOME', avant.home],
       ['CODEX_BIN', avant.bin]
@@ -622,14 +728,52 @@ describe('Codex — la relecture des contrôles levée seulement pour des contr�
     'service_tier_not_allowed'
   ])('un refus Fast de codex exec est terminal pour cet appel (%s)', async (refus) => {
     const adapter = new CodexAdapter({ loadTokensFn: () => null })
+    const compte = compteFastCodex('codex-exec')
+    releverDroitsFast('codex-exec', compte, [astra, 'autre-modele'])
+    const onFastModeDenied = vi.fn()
     refusDuCli.mockReturnValueOnce(refus)
     await expect(
-      adapter.send(conv, { fastMode: true, model: 'gpt-6.3-astra' }).next()
+      adapter.send(conv, { fastMode: true, model: 'gpt-6.3-astra', onFastModeDenied }).next()
     ).rejects.toMatchObject({
       message: expect.stringContaining(refus),
       retryable: false
     })
     expect(lancements).toHaveLength(1)
+    expect(onFastModeDenied).toHaveBeenCalledOnce()
+    expect(Boolean(droitFast('codex-exec', compte, 'autre-modele'))).toBe(
+      !refus.includes('account')
+    )
+    const rejouer = async () => {
+      const flux = adapter.send(conv, { model: astra, fastMode: true, reasoningEffort: 'xhigh' })
+      let pas = await flux.next()
+      while (!pas.done) pas = await flux.next()
+      const args = lancements.at(-1)!.args
+      expect(args).toContain('model_reasoning_effort="xhigh"')
+      return args.includes('service_tier="fast"')
+    }
+    expect(await rejouer()).toBe(false)
+    autoriserAstra('codex-exec')
+    expect(await rejouer()).toBe(true)
+    process.env.CODEX_HOME = join(dossier, 'inconnu')
+    expect(await rejouer()).toBe(false)
+  })
+
+  it('un agent qui change de connexion ne reçoit pas le droit de la session CLI', async () => {
+    const adapter = new CodexAdapter({ loadTokensFn: () => null })
+    const flux = adapter.send(conv, {
+      model: astra,
+      fastMode: true,
+      reasoningEffort: 'xhigh',
+      execution: {
+        cwd: join(dossier, 'depot'),
+        sandbox: 'read-only',
+        agentEnv: { CODEX_API_KEY: 'factice' }
+      }
+    })
+    let pas = await flux.next()
+    while (!pas.done) pas = await flux.next()
+    expect(lancements[0].args).not.toContain('service_tier="fast"')
+    expect(lancements[0].args).toContain('model_reasoning_effort="xhigh"')
   })
 
   it.each(['chat', 'agent'])(

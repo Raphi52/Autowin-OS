@@ -47,6 +47,25 @@ describe('probeResultStatus (test réel à la demande)', () => {
 })
 
 describe('buildProviderStatuses (chargement)', () => {
+  it('publie la préférence même en veille ou sans connexion, sans en déduire un droit', () => {
+    const statuts = buildProviderStatuses({
+      claudeResponds: false,
+      codexResponds: true,
+      now: NOW,
+      states: {
+        claude: { mode: 'standby', fastMode: true },
+        codex: { mode: 'active', fastMode: true, lastProbe: { status: 'expired', checkedAt: NOW } },
+        agy: { mode: 'active', fastMode: false }
+      }
+    })
+    expect(statuts.map((s) => [s.provider, s.status, s.fastMode])).toEqual([
+      ['claude', 'standby', true],
+      ['codex', 'expired', true],
+      ['agy', 'absent', false],
+      ['grok', 'absent', undefined]
+    ])
+  })
+
   it('publie Claude et ChatGPT, en présence, avec testable correct', () => {
     const out = buildProviderStatuses({
       claudeResponds: true,

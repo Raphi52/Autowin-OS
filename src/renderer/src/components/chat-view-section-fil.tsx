@@ -40,10 +40,8 @@ import type {
 } from './chat-view-types'
 import type { ActionPassage } from './passage-selectionne'
 import type { ChatComposerHandle } from './ChatComposer'
-import type {
-  OrchestratorAccounts,
-  OrchestratorProviderStatus
-} from './OrchestratorModelSelector'
+import type { OrchestratorAccounts } from './OrchestratorModelSelector'
+import type { ProviderStatus } from './vitesse-fournisseur'
 import type { ContexteStatique } from '../../../shared/contexte-detaille'
 import type { CopieAffichee } from './copie-du-fil-entete'
 import type { FrictionEchecsRepetes } from '../../../shared/friction-echecs-repetes'
@@ -292,7 +290,7 @@ export function SectionDuFil({
   passageSelectionne: (PassageAffiche & { fil: string | null }) | null
   phrasesAccueil: string[]
   placePanneau: string
-  providerStatuses?: OrchestratorProviderStatus[]
+  providerStatuses?: ProviderStatus[]
   planDuFilOuvert: PlanDeLots | null
   pointerMomentVideo: (moment: MomentPointe) => void
   positionARestaurerRef: React.RefObject<PositionLecture | null>
@@ -420,6 +418,7 @@ export function SectionDuFil({
       <EnTeteDuFil
         active={active}
         activeId={activeId}
+        isActive={isActive}
         basculerNavigateur={basculerNavigateur}
         bindingEffectif={bindingEffectif}
         bureauxNonVus={bureauxNonVus}

@@ -227,7 +227,11 @@ function SaisieRendue({
         leadingNode={
           <>
             {/* La barre des quotas ouvre la popup et detache la rangee d'outils du champ. */}
-            <ModelQuotaIndicator provider={bindingEffectif?.provider} comptes={comptes} />
+            <ModelQuotaIndicator
+              provider={bindingEffectif?.provider}
+              comptes={comptes}
+              comptesGemini
+            />
             {/* EN TÊTE DE LA RANGÉE (2026-12-02 : « on met joindre fichier en premier icône ») : le
                       premier dans le DOM après la jauge (sortie du flux), sans `order` à part.
                       `btn` comme ∞ voisin : même fond, même survol, même état

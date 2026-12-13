@@ -43,6 +43,47 @@ describe('ProviderStateStore', () => {
     })
   })
 
+  it('relit Fast par fournisseur sans toucher à la veille ni au dernier test', () => {
+    const { path } = fixture()
+    const store = new ProviderStateStore(path)
+    const autre = new ProviderStateStore(path)
+    expect(store.get('codex').fastMode ?? false).toBe(false)
+    store.setMode('codex', 'standby')
+    autre.recordProbe('codex', 'expired', 1000)
+    const claude = autre.setFastMode('claude', true)
+    const attendu = {
+      mode: 'standby',
+      lastProbe: { status: 'expired', checkedAt: 1000 },
+      fastMode: true
+    }
+    expect(store.setFastMode('codex', true)).toEqual(attendu)
+    const relu = new ProviderStateStore(path)
+    expect(relu.get('codex')).toEqual(attendu)
+    autre.setMode('codex', 'active')
+    autre.noterAppelReussi('codex', 2000)
+    expect(relu.get('codex').fastMode).toBe(true)
+    relu.setFastMode('codex', false)
+    expect(new ProviderStateStore(path).get('codex')).toEqual({
+      mode: 'active',
+      lastProbe: { status: 'authenticated', checkedAt: 2000 },
+      fastMode: false
+    })
+    expect(store.get('claude')).toEqual(claude)
+  })
+
+  it.each(['true', 1, {}, null])(
+    'ignore Fast mal typé sur disque et refuse de l’écrire (%j)',
+    (valeur) => {
+      const { path } = fixture()
+      const contenu = JSON.stringify({ codex: { mode: 'standby', fastMode: valeur } })
+      writeFileSync(path, contenu)
+      const store = new ProviderStateStore(path)
+      expect(store.get('codex')).toEqual({ mode: 'standby' })
+      expect(() => store.setFastMode('codex', valeur as boolean)).toThrow(/bool/i)
+      expect(readFileSync(path, 'utf8')).toBe(contenu)
+    }
+  )
+
   it('retombe sur les défauts si le fichier est corrompu', () => {
     const { path } = fixture()
     writeFileSync(path, '{cassé', 'utf8')

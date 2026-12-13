@@ -104,9 +104,14 @@ export function switchComposerDraft(ctx: BrouillonsCtx, key: string): void {
   composerRef.current?.setInput(draft.input)
   setAttachments(draft.attachments)
   setAttachmentError(draft.error)
-  // Ouvrir une conversation (existante ou neuve) pose le curseur DANS le champ de saisie :
-  // sans ça, chaque bascule coûtait un clic de plus (demandé le 2026-09-06).
-  requestAnimationFrame(() => composerRef.current?.focus())
+  // La saisie prend le clavier à l'ouverture, sauf si l'utilisateur l'a déjà donné à un autre
+  // contrôle entre-temps. Reprendre le focus fermerait le menu qu'il vient d'ouvrir.
+  const focusInitial = document.activeElement
+  requestAnimationFrame(() => {
+    if (composerDraftKeyRef.current !== key) return
+    const focus = document.activeElement
+    if (focus === focusInitial || focus === document.body) composerRef.current?.focus()
+  })
 }
 
 export async function addFiles(

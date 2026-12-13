@@ -1,10 +1,8 @@
 import { texteFil, PastilleEnTete, type ModeleDuFil } from './chat-view-outils'
-import {
-  OrchestratorModelSelector,
-  type OrchestratorAccounts,
-  type OrchestratorProviderStatus
-} from './OrchestratorModelSelector'
+import { OrchestratorModelSelector, type OrchestratorAccounts } from './OrchestratorModelSelector'
+import type { ProviderStatus } from './vitesse-fournisseur'
 import { libelleFournisseur } from './provider-labels'
+import { ModeFastDuFil } from './ModeFastFournisseur'
 import { shortModelLabel } from './model-display-label'
 import { nomDeDossier } from './conversation-groups'
 import { ForkIcon } from './chat-view-icons'
@@ -25,6 +23,7 @@ import type { CopieAffichee } from './copie-du-fil-entete'
 export function EnTeteDuFil({
   active,
   activeId,
+  isActive,
   basculerNavigateur,
   bindingEffectif,
   bureauxNonVus,
@@ -64,6 +63,7 @@ export function EnTeteDuFil({
 }: {
   active: Conv | undefined
   activeId: string | null
+  isActive: boolean
   basculerNavigateur: () => void
   bindingEffectif: ModeleDuFil | null
   bureauxNonVus: number
@@ -90,7 +90,7 @@ export function EnTeteDuFil({
   openRunsCount: number
   pagesNonVues: number
   placePanneau: string
-  providerStatuses?: OrchestratorProviderStatus[]
+  providerStatuses?: ProviderStatus[]
   runtimeIdentity: ChatRuntimeIdentity | null
   send: (text?: string | undefined, options?: SendOptions | undefined) => Promise<void>
   setBrancheMenu: React.Dispatch<
@@ -175,6 +175,7 @@ export function EnTeteDuFil({
               error={modelChangeError}
               onSelect={(option) => void changerModeleDuFil(option)}
               comptes={comptesDeConversation}
+              comptesGemini
               ouverture="bas"
               defaut={{
                 label: runtimeIdentity?.modelLabel
@@ -184,6 +185,23 @@ export function EnTeteDuFil({
                 onChoisir: () => void changerModeleDuFil(null)
               }}
             />
+            {isActive && bindingEffectif && (
+              <ModeFastDuFil
+                key={JSON.stringify([
+                  activeId,
+                  bindingEffectif.provider,
+                  bindingEffectif.model,
+                  comptesDeConversation?.selectedId,
+                  comptesDeConversation?.activeId
+                ])}
+                binding={bindingEffectif}
+                models={modelCatalog}
+                statuses={providerStatuses}
+                comptes={comptesDeConversation}
+                compteEpingle={active?.claudeAccountId}
+                changement={!modelCatalogLoaded || modelChangePending}
+              />
+            )}
             {/*
                   L'IDENTIFIANT de la conversation, a la place de « interface prete ».
 

@@ -121,7 +121,7 @@ export function registerChatIpc(ctx: ContexteIpcChat): SuiviDuPlan {
   registerFixturesDeTestIpc(ctx)
   // Le canal de l'inventaire des skills vit dans src/main/ipc/skills.ts.
   registerSkillsIpc({ skillSourcesPath: join(app.getPath('userData'), 'skill-sources.json') })
-  registerProvidersIpc({ os, providerStateStore })
+  registerProvidersIpc({ os, providerStateStore, broadcast })
   // Les canaux des comptes Claude multiples vivent dans src/main/ipc/claude-accounts.ts.
   registerClaudeAccountsIpc({ os, claudeAccounts })
   // L’orchestration disciplinée (`os:orchestrate`) : src/main/ipc/chat-orchestrate.ts.
