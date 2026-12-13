@@ -456,8 +456,31 @@ describe('RouterView — comptes Gemini', () => {
     )
   })
 
+  it('pendant la première lecture (agy models, 2 à 3 s), la rangée le dit au lieu de rester vide', async () => {
+    let rendre: (charge: Record<string, unknown>) => void = () => undefined
+    await monter({
+      agyAccounts: () =>
+        new Promise<Record<string, unknown>>((resolve) => {
+          rendre = resolve
+        })
+    })
+
+    const lecture = bloc()!.querySelector('[data-testid="agy-accounts-lecture"]')
+    expect(lecture!.getAttribute('role')).toBe('status')
+    expect(lecture!.textContent).toContain('Lecture des comptes Gemini…')
+    expect(cartes()).toHaveLength(0)
+
+    await act(async () => rendre(deuxComptes('compte-2')))
+    await flush()
+
+    expect(bloc()!.querySelector('[data-testid="agy-accounts-lecture"]')).toBeNull()
+    expect(cartes()).toHaveLength(3)
+  })
+
   it('relit la liste quand le principal annonce un changement (compte revenu du terminal)', async () => {
-    let ecouteur: (event: { type: string; scope?: string }) => void = () => undefined
+    // Tous les abonnés reçoivent l'événement, comme le pont réel : Réglages écoute les rôles, et
+    // les comptes Gemini ont leur propre abonnement.
+    const ecouteurs: Array<(event: { type: string; scope?: string }) => void> = []
     const agyAccounts = vi
       .fn()
       .mockResolvedValueOnce({
@@ -467,15 +490,15 @@ describe('RouterView — comptes Gemini', () => {
       .mockResolvedValue(deuxComptes('default'))
     await monter({
       agyAccounts,
-      onAppEvent: vi.fn((callback: typeof ecouteur) => {
-        ecouteur = callback
+      onAppEvent: vi.fn((callback: (typeof ecouteurs)[number]) => {
+        ecouteurs.push(callback)
         return () => undefined
       })
     })
     expect(cartes()).toHaveLength(1)
 
     await act(async () => {
-      ecouteur({ type: 'refresh', scope: 'agyAccounts' })
+      for (const ecouteur of ecouteurs) ecouteur({ type: 'refresh', scope: 'agyAccounts' })
     })
     await flush()
 

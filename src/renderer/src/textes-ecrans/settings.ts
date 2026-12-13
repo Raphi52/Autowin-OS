@@ -258,6 +258,7 @@ export const TEXTES_FR = {
     'Un seul compte Gemini actif pour toute l’app : basculer ne redemande pas de connexion. La bascule attend la fin du tour Gemini en cours. Ajouter un compte ouvre un terminal de connexion Google.',
   'routeur.comptesGemini.connexionEnCours':
     'Connexion en cours dans un terminal : la carte du nouveau compte apparaîtra ici. Cliquer une carte abandonne cet ajout et reprend ce compte.',
+  'routeur.comptesGemini.lecture': 'Lecture des comptes Gemini…',
   'routeur.comptesGemini.gratuit': 'gratuit',
   'routeur.comptesGemini.payant': 'payant',
   'routeur.standby.aide':
@@ -572,6 +573,7 @@ export const TEXTES_EN: Record<CleSettings, string> = {
     'Only one Gemini account is active for the whole app: switching does not ask you to sign in again. Switching waits until the current Gemini turn is over. Adding an account opens a Google sign-in terminal.',
   'routeur.comptesGemini.connexionEnCours':
     'Sign-in in progress in a terminal: the new account’s card will appear here. Clicking a card cancels this addition and goes back to that account.',
+  'routeur.comptesGemini.lecture': 'Reading Gemini accounts…',
   'routeur.comptesGemini.gratuit': 'free',
   'routeur.comptesGemini.payant': 'paid',
   'routeur.standby.aide':
