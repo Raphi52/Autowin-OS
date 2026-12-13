@@ -174,6 +174,8 @@ export const TEXTES_FR = {
   'markdown.htmlIgnore':
     'Rendu HTML ignoré — {taille} caractères, au-delà de la limite de {limite}. Voir la source.',
   'markdown.copier': 'Copier',
+  'markdown.horsDossier': 'Ouverture bloquée, fichier hors du dossier de travail.',
+  'markdown.ouvertureImpossible': 'Impossible d’ouvrir ce fichier.',
 
   // BlocDonnees
   'donnees.statut.fait': 'fait',
@@ -369,6 +371,8 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'markdown.htmlIgnore':
     'HTML render skipped — {taille} characters, over the {limite} limit. See the source.',
   'markdown.copier': 'Copy',
+  'markdown.horsDossier': 'Opening blocked. The file is outside the workspace.',
+  'markdown.ouvertureImpossible': 'Could not open this file.',
 
   'donnees.statut.fait': 'done',
   'donnees.statut.enCours': 'in progress',

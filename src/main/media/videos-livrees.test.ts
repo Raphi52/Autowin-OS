@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,6 +20,15 @@ import { cheminsVideoCites, cleDeVideo, videosLivreesDuTour } from './videos-liv
 
 let racine: string
 const debut = Date.now()
+vi.mock('electron', () => ({
+  app: {
+    getPath: (nom: string) => {
+      if (nom !== 'documents') throw new Error(nom)
+      return join(racine, 'Documents')
+    }
+  }
+}))
+vi.mock('./video-ffprobe', () => ({ mesurerVideo: async () => ({ ok: true, fps: 30 }) }))
 
 function video(rel: string, ancienne = false): string {
   const chemin = join(racine, rel)
@@ -80,6 +89,35 @@ describe('cheminsVideoCites — lire les chemins de vidéo dans une réponse', (
 })
 
 describe('videosLivreesDuTour — quelle vidéo montrer', () => {
+  it('joint une seule fois la vidéo livrée par lien dans Documents/Autowin, hors du projet', async () => {
+    const chemin = video('Documents/Autowin/Projet/PROJET.mp4')
+    const lien = `🎬 **[Regarder PROJET](${chemin.replaceAll('\\', '/')})**`
+    const projet = join(racine, 'projet')
+    const vues = new Set<string>()
+    const cartes = await videosLivreesDuTour(lien, projet, debut, vues)
+    expect(cartes).toMatchObject([{ kind: 'video', source: { originalPath: chemin } }])
+    expect(await videosLivreesDuTour(chemin, projet, debut, vues)).toEqual([])
+  })
+
+  it('écarte les anciennes vidéos, les voisins et les jonctions hors des livraisons', async () => {
+    const ancienne = video('Documents/Autowin/Projet/ancienne.mp4', true)
+    const voisine = video('Documents/Autowin-bis/privee.mp4')
+    const ailleurs = video('Documents/Autre/film.mp4')
+    const lien = join(racine, 'Documents/Autowin/lien')
+    symlinkSync(join(racine, 'Documents/Autre'), lien, 'junction')
+    const texte = [
+      ancienne,
+      voisine,
+      ailleurs,
+      join(lien, 'film.mp4'),
+      '../Documents/Autre/film.mp4'
+    ].join(' ')
+    expect(
+      await videosLivreesDuTour(texte, join(racine, 'projet'), debut, new Set(), preparerOk)
+    ).toEqual([])
+    expect(preparerOk).not.toHaveBeenCalled()
+  })
+
   it('montre une vidéo du dossier modifiée pendant le tour', async () => {
     const chemin = video('out/pub.mp4')
     const cartes = await videosLivreesDuTour(
@@ -108,7 +146,13 @@ describe('videosLivreesDuTour — quelle vidéo montrer', () => {
 
   it('résout un chemin relatif au dossier du tour', async () => {
     video('out/relatif.mp4')
-    const cartes = await videosLivreesDuTour('rendu : out/relatif.mp4', racine, debut, new Set(), preparerOk)
+    const cartes = await videosLivreesDuTour(
+      'rendu : out/relatif.mp4',
+      racine,
+      debut,
+      new Set(),
+      preparerOk
+    )
     expect(cartes).toHaveLength(1)
   })
 
@@ -139,7 +183,13 @@ describe('videosLivreesDuTour — quelle vidéo montrer', () => {
       if (String(args.path) === casse) throw new Error('ffprobe a planté')
       return preparerOk(args)
     })
-    const cartes = await videosLivreesDuTour(`${casse} ${bonne}`, racine, debut, new Set(), preparer)
+    const cartes = await videosLivreesDuTour(
+      `${casse} ${bonne}`,
+      racine,
+      debut,
+      new Set(),
+      preparer
+    )
     expect(cartes.map((c) => c.path)).toEqual([bonne])
   })
 
@@ -154,7 +204,13 @@ describe('videosLivreesDuTour — quelle vidéo montrer', () => {
 
   it('borne à 3 cartes par réponse', async () => {
     const chemins = ['a', 'b', 'c', 'd', 'e'].map((n) => video(`out/${n}.mp4`))
-    const cartes = await videosLivreesDuTour(chemins.join(' '), racine, debut, new Set(), preparerOk)
+    const cartes = await videosLivreesDuTour(
+      chemins.join(' '),
+      racine,
+      debut,
+      new Set(),
+      preparerOk
+    )
     expect(cartes).toHaveLength(3)
   })
 

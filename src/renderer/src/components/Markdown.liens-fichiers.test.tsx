@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ArtifactVideoPlayer } from './ArtifactVideoPlayer'
 import { Markdown } from './Markdown'
 
 let container: HTMLDivElement
@@ -23,6 +24,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   act(() => root.unmount())
   container.remove()
 })
@@ -32,6 +34,62 @@ function render(text: string): void {
 }
 
 describe('Markdown — les liens vers des fichiers sont cliquables', () => {
+  const chemin = 'C:/Users/test/Documents/Autowin/Projet/PROJET.mp4'
+  const texte = `🎬 **[Regarder PROJET](${chemin})**`
+
+  it('lance le lecteur de la réponse, même si le chemin Windows emploie des barres inverses', async () => {
+    const lecteur = (originalPath: string) =>
+      createElement(ArtifactVideoPlayer, {
+        src: 'blob:film',
+        artifact: {
+          id: 'film',
+          kind: 'video',
+          name: 'PROJET.mp4',
+          createdAt: 1,
+          size: 15,
+          mimeType: 'video/mp4',
+          source: { provider: 'autowin', originalPath }
+        }
+      })
+    act(() =>
+      root.render(
+        createElement(
+          'div',
+          { 'data-turn-id': 'tour' },
+          createElement(Markdown, { text: texte }),
+          lecteur('D:\\autre\\PROJET.mp4'),
+          lecteur(chemin.replaceAll('/', '\\'))
+        )
+      )
+    )
+    const [autre, bon] = container.querySelectorAll('video')
+    const ignorer = vi.spyOn(autre, 'play').mockResolvedValue()
+    const lire = vi.spyOn(bon, 'play').mockResolvedValue()
+    await act(async () => container.querySelector<HTMLAnchorElement>('a.md-ref')!.click())
+    expect(lire).toHaveBeenCalledOnce()
+    expect(ignorer).not.toHaveBeenCalled()
+    expect(ouvertures).toEqual([])
+  })
+
+  it('sans lecteur, un refus indique pourquoi et laisse le chemin récupérable', async () => {
+    render(texte)
+    vi.spyOn(window.api, 'revealFile').mockResolvedValueOnce({ ok: false, reason: 'hors-racine' })
+    const lien = container.querySelector<HTMLAnchorElement>('a.md-ref')!
+    await act(async () => lien.click())
+    const erreur = container.querySelector('[role="alert"]')
+    expect(erreur?.textContent).toContain('hors du dossier')
+    expect(erreur?.textContent).toContain(chemin)
+    await act(async () => lien.click())
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('signale aussi une ouverture en échec au lieu de perdre la promesse rejetée', async () => {
+    render('[preuve](preuve.pdf)')
+    vi.spyOn(window.api, 'revealFile').mockRejectedValueOnce(new Error('IPC'))
+    await act(async () => container.querySelector<HTMLAnchorElement>('a.md-ref')!.click())
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('preuve.pdf')
+  })
+
   it('rend un lien fichier en <a> et l’ouvre au clic avec sa ligne', () => {
     render('preuve : [orchestrator.ts:80](src/main/orchestration/orchestrator.ts:80)')
     const lien = container.querySelector('a.md-ref') as HTMLAnchorElement | null

@@ -177,6 +177,7 @@ export function ArtifactVideoPlayer({
     >
       <video
         ref={videoRef}
+        data-source-video={chemin}
         className="artifact-preview__video"
         controls
         // Une vidéo de plus de 16 Mo vient d'`autowin-media://`, une autre origine : sans CORS, le

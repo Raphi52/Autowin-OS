@@ -3,10 +3,10 @@
  * que des éléments React). Gère : blocs ``` ```, `code` inline, **gras**, liens
  * `[texte](http…)` + auto-liens http(s), listes `- `/`* `, tableaux GFM
  * (`| a | b |` + ligne séparatrice, alignement par `:`), et sauts de ligne.
- * Les liens ne sont créés que pour les schémas http/https (ouverts en externe par
- * le setWindowOpenHandler du main). Suffisant pour des réponses de chat.
+ * Les liens web s'ouvrent en externe. Les fichiers passent par le lecteur de la
+ * réponse ou par le contrôle du processus principal.
  */
-import { memo, useMemo, useRef } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { MAX_INLINE_HTML_CHARS, prepareChatHtml } from './chat-html-inline'
 import { useAjusterALaLargeur } from './ajuster-a-la-largeur'
 import { retirerLignePromptSuivant } from '../../../shared/prompt-suivant'
@@ -548,39 +548,66 @@ function renderTextBlock(block: string): React.ReactNode[] {
   return out
 }
 
-/**
- * `code` inline, **gras**, *italique*, ~~barre~~, liens markdown et auto-liens http(s) dans une ligne.
- *
- * La cible d'un lien markdown n'est plus restreinte a http(s). Les skills citent leurs preuves en
- * `[orchestrator.ts:80](src/main/orchestration/orchestrator.ts:80)` : le motif http-seul ne matchait pas, donc la
- * ligne sortait LITTERALEMENT, crochets et parentheses compris, encombrant chaque cellule de tableau.
- * Une cible qui DESIGNE un fichier (`parseFileRef`) est maintenant cliquable : le clic passe par
- * `window.api.revealFile`, qui resout le chemin contre la racine du workspace COTE MAIN et ouvre le
- * fichier. Pas de `href` relatif (il se resoudrait contre l'origine de l'app) : on garde
- * `href="#"` + `preventDefault`. Une cible qui n'est pas un fichier (ancre, mailto, dossier) reste
- * rendue en `code`, ce qui supprime le bruit sans promettre un clic qui ne marcherait pas.
- */
-/**
- * Reference de fichier citee par un agent. Cliquable UNIQUEMENT si la cible ressemble a un
- * fichier ; sinon on retombe sur l'ancien rendu `code` (aucun clic promis a tort).
- */
+/** Le texte peut précéder la carte. Au clic, chercher le chemin entier dans cette réponse
+ * uniquement pour ne pas jouer une version antérieure ou un fichier homonyme. */
+function lecteurDeLaReponse(lien: HTMLAnchorElement, chemin: string): HTMLVideoElement | undefined {
+  const lecteurs = lien
+    .closest('[data-turn-id]')
+    ?.querySelectorAll<HTMLVideoElement>('video[data-source-video]')
+  if (!lecteurs?.length) return
+  const cle = (p: string): string =>
+    /^[a-z]:[\\/]/i.test(p) ? p.replaceAll('\\', '/').toLowerCase() : p
+  return Array.from(lecteurs).find((v) => cle(v.dataset.sourceVideo ?? '') === cle(chemin))
+}
+
 function FileRefLink({ label, target }: { label: string; target: string }): React.ReactElement {
+  const [erreur, setErreur] = useState<string>()
+  const { t } = useTextesArtefactsEtBandeaux()
   const ref = parseFileRef(target)
   if (!ref) return <code className="md-ref">{label}</code>
+  const ouvrir = async (lien: HTMLAnchorElement): Promise<void> => {
+    setErreur(undefined)
+    try {
+      const video = lecteurDeLaReponse(lien, ref.path)
+      if (video) {
+        video.scrollIntoView({ block: 'center' })
+        video.focus({ preventScroll: true })
+        await video.play()
+        return
+      }
+      const resultat = await window.api?.revealFile?.(ref.path, ref.line)
+      if (!resultat?.ok) setErreur(resultat?.reason ?? 'indisponible')
+    } catch {
+      setErreur('indisponible')
+    }
+  }
   return (
-    <a
-      className="md-ref md-ref-link"
-      href="#"
-      data-path={ref.path}
-      data-line={ref.line === undefined ? undefined : String(ref.line)}
-      title={ref.line === undefined ? ref.path : `${ref.path}:${ref.line}`}
-      onClick={(e) => {
-        e.preventDefault()
-        void window.api?.revealFile?.(ref.path, ref.line)
-      }}
-    >
-      {label}
-    </a>
+    <>
+      <a
+        className="md-ref md-ref-link"
+        href="#"
+        data-path={ref.path}
+        data-line={ref.line === undefined ? undefined : String(ref.line)}
+        title={ref.line === undefined ? ref.path : `${ref.path}:${ref.line}`}
+        onClick={(e) => {
+          e.preventDefault()
+          void ouvrir(e.currentTarget)
+        }}
+      >
+        {label}
+      </a>
+      {erreur && (
+        <span role="alert" style={{ overflowWrap: 'anywhere' }}>
+          {' — '}
+          {erreur === 'hors-racine'
+            ? t('markdown.horsDossier')
+            : erreur === 'introuvable'
+              ? t('apercu.fichierIntrouvable')
+              : t('markdown.ouvertureImpossible')}{' '}
+          <code>{ref.path}</code>
+        </span>
+      )}
+    </>
   )
 }
 

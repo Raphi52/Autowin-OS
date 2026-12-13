@@ -1,5 +1,5 @@
-import { statSync } from 'node:fs'
-import { basename, isAbsolute, resolve } from 'node:path'
+import { realpath, stat } from 'node:fs/promises'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { ChatArtifact } from '../../shared/artifacts'
 import { artifactKindFor } from '../providers/artifacts'
 import { preparerVideoAMontrer, type VideoAMontrer } from '../commands/show-video-command'
@@ -16,7 +16,7 @@ import { preparerVideoAMontrer, type VideoAMontrer } from '../commands/show-vide
  * Pertinent = cité dans la réponse ET modifié depuis le début du tour. Une vidéo ancienne
  * simplement nommée (« la v1 est restée à côté ») ne déclenche rien. Le chemin d'une commande
  * `<cmd>` n'est pas lu : `show_video` en fait déjà sa carte. Même filtre que `show_video`
- * (dossier du tour, taille, ffprobe) : un refus ne montre rien et ne fait pas échouer le tour.
+ * (taille, ffprobe), avec le dossier des livraisons en plus pour les vidéos neuves.
  */
 
 /** Au-delà, une réponse qui énumère des rendus noierait le fil sous les lecteurs. */
@@ -29,6 +29,27 @@ const TOLERANCE_MS = 2_000
 export function cleDeVideo(chemin: string): string {
   const absolu = resolve(chemin)
   return process.platform === 'win32' ? absolu.toLowerCase() : absolu
+}
+
+function dansDossier(dossier: string, chemin: string): boolean {
+  const rel = relative(dossier, chemin)
+  return !isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep) && !rel.includes(':')
+}
+
+/**
+ * Le profil demande de déposer le film final dans Documents/Autowin. Seule la détection
+ * des vidéos neuves peut y prendre une copie pour le lecteur. Ni le modèle ni le lien ne
+ * choisissent cette racine et une jonction ne doit pas permettre d'en sortir.
+ */
+async function dossierDeLivraison(chemin: string): Promise<string | undefined> {
+  const { app } = await import('electron')
+  const documents = app?.getPath('documents')
+  if (!documents) return
+  const dossier = join(documents, 'Autowin')
+  if (!dansDossier(dossier, chemin)) return
+  const [base, cible] = await Promise.all([realpath(documents), realpath(chemin)])
+  if (cleDeVideo(cible) !== cleDeVideo(join(base, relative(documents, chemin)))) return
+  return dossier
 }
 
 /** Chemins de vidéo (.mp4, .webm, .mov…) cités dans le texte parlé, dans l'ordre, sans doublon. */
@@ -85,16 +106,25 @@ export async function videosLivreesDuTour(
     const absolu = versAbsolu(cite)
     const cle = cleDeVideo(absolu)
     if (dejaMontrees.has(cle) || confieesAShowVideo.has(cle)) continue
-    let ecritA: number
+    let dossier = racine
     try {
-      ecritA = statSync(absolu).mtimeMs
-    } catch {
+      if (!dansDossier(racine, absolu)) {
+        if (!isAbsolute(cite)) continue
+        const livraison = await dossierDeLivraison(absolu)
+        if (!livraison) continue
+        dossier = livraison
+      }
+      const fichier = await stat(absolu)
+      if (!fichier.isFile() || fichier.mtimeMs < debutDuTourMs - TOLERANCE_MS) continue
+    } catch (erreur) {
+      // Une citation n'implique pas que le fichier existe. Conserver les autres échecs au journal.
+      if ((erreur as NodeJS.ErrnoException).code !== 'ENOENT')
+        console.warn('[videos-livrees] vérification impossible pour', absolu, erreur)
       continue
     }
-    if (ecritA < debutDuTourMs - TOLERANCE_MS) continue
     let video: VideoAMontrer
     try {
-      video = await preparer({ path: absolu }, racine)
+      video = await preparer({ path: absolu }, dossier)
     } catch (erreur) {
       // Montrer est un SUPPLÉMENT au tour, déjà payé : son échec reste visible au journal, il ne
       // fait pas tomber la réponse. La vidéo suivante est quand même examinée.
