@@ -454,6 +454,24 @@ describe('NavigateurIntegre — le panneau', () => {
     expect(conteneur!.querySelector('[role="tablist"]')).toBeTruthy()
   })
 
+  it('onglet : l’icône du site devant le titre, remplacée par le sablier en chargement', async () => {
+    const icone = 'data:image/svg+xml;base64,PHN2Zz4='
+    await monter()
+    await nav.pousser({
+      onglets: [{ ...onglet('onglet-1'), icone }, onglet('onglet-2', 'https://exemple.fr/')]
+    })
+    const [avec, sans] = conteneur!.querySelectorAll('[role="tab"]')
+    expect(avec.querySelector('img.navigateur-onglet-icone')?.getAttribute('src')).toBe(icone)
+    expect(avec.querySelector('img')?.getAttribute('alt')).toBe('')
+    expect(sans.querySelector('img')).toBeNull()
+    await nav.pousser({
+      onglets: [{ ...onglet('onglet-1'), icone, chargement: true }, onglet('onglet-2')]
+    })
+    const enChargement = conteneur!.querySelectorAll('[role="tab"]')[0]
+    expect(enChargement.querySelector('img')).toBeNull()
+    expect(enChargement.querySelector('.spinner')).toBeTruthy()
+  })
+
   // « il a pas d'onglet le navigateur ? » (2026-10-30) : repliés dans un compteur, on ne
   // les trouvait pas. La rangée est toujours là, juste sous l'adresse, même sans aucun onglet.
   it('onglets toujours visibles juste sous l’adresse, + au bout, sans compteur', async () => {

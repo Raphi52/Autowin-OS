@@ -161,6 +161,13 @@
 .navigateur-adresse.a-une-vue:not(:focus-within) .navigateur-adresse-champ {
   color: transparent;
 }
+/* Sa SÉLECTION aussi : le clic dans la capsule sélectionne toute l'adresse, et elle survit à la perte
+   du focus (page cliquée, adresse chargée). Un thème qui colore `::selection` (nebuleuse-verre : texte
+   blanc) la repeignait alors par-dessus la lecture — deux adresses superposées. */
+.navigateur-adresse.a-une-vue:not(:focus-within) .navigateur-adresse-champ::selection {
+  color: transparent;
+  background: transparent;
+}
 .navigateur-adresse-vue {
   position: absolute;
   inset: 0;
@@ -362,6 +369,13 @@
 }
 .navigateur-onglet.is-actif .navigateur-onglet-titre {
   color: var(--text);
+}
+/* L'icône du site (favicon), lue en `data:` par le processus principal ; le sablier la remplace en chargement. */
+.navigateur-onglet-icone {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
 }
 .navigateur-onglet-libelle {
   overflow: hidden;

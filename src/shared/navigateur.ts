@@ -19,6 +19,8 @@ export interface OngletNavigateur {
   chargement: boolean
   peutReculer: boolean
   peutAvancer: boolean
+  /** Icône du site (favicon) en `data:`, lue par le processus principal ; absente tant que la page n'en donne pas. */
+  icone?: string
 }
 
 /** Mode de la page active : choisir un élément (un clic), ou aucun. */

@@ -52,6 +52,7 @@ import {
 } from 'electron'
 import { autowinAppDataRoot } from '../app/app-data'
 import type { SecretPourSaisie } from '../app/coffre-cles'
+import { lireIconeDuSite, TAILLE_MAX_ICONE, type IconeRecuperee } from './navigateur-icone'
 import {
   appelPage,
   MONDE_ISOLE_NAVIGATEUR,
@@ -181,6 +182,8 @@ export interface VueNavigateur {
   url(): string
   titre(): string
   chargement(): boolean
+  /** Icône du site en `data:` (navigateur-icone.ts), null tant que la page n'en a pas donné de lisible. */
+  icone?(): string | null
   peutReculer(): boolean
   peutAvancer(): boolean
   reculer(): void
@@ -1371,6 +1374,7 @@ export class GestionnaireNavigateur {
 
   private decrireOnglet(onglet: OngletInterne): OngletNavigateur {
     const url = onglet.vue.url()
+    const icone = onglet.vue.icone?.()
     return {
       id: onglet.id,
       conversationId: onglet.conversationId,
@@ -1378,7 +1382,8 @@ export class GestionnaireNavigateur {
       titre: onglet.vue.titre() || url,
       chargement: onglet.vue.chargement(),
       peutReculer: onglet.vue.peutReculer(),
-      peutAvancer: onglet.vue.peutAvancer()
+      peutAvancer: onglet.vue.peutAvancer(),
+      ...(icone ? { icone } : {})
     }
   }
 
@@ -2094,6 +2099,28 @@ export function creerFabriqueElectron(fenetre: BrowserWindow): FabriqueVueNaviga
       fenetre.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
     })
 
+    /*
+     * Chromium donne les adresses des icônes proposées par la page à chaque document.
+     * On lit l'icône avec la session de l'onglet et on ne passe que l'image (navigateur-icone.ts). Une
+     * nouvelle page efface l'icône de la précédente, et une lecture partie avant elle est oubliée.
+     */
+    let icone: string | null = null
+    let lectureIcone = 0
+    contenu.on('did-navigate', () => {
+      lectureIcone++
+      icone = null
+    })
+    contenu.on('page-favicon-updated', (_evenement, propositions) => {
+      const lecture = ++lectureIcone
+      void lireIconeDuSite(propositions, (url) => recupererIcone(contenu.session, url)).then(
+        (lue) => {
+          if (lecture !== lectureIcone || contenu.isDestroyed()) return
+          icone = lue
+          ecouteurs.surChangement()
+        }
+      )
+    })
+
     const changer = (): void => ecouteurs.surChangement()
     contenu.on('did-start-loading', changer)
     contenu.on('did-stop-loading', changer)
@@ -2136,6 +2163,7 @@ export function creerFabriqueElectron(fenetre: BrowserWindow): FabriqueVueNaviga
       url: () => contenu.getURL(),
       titre: () => contenu.getTitle(),
       chargement: () => contenu.isLoading(),
+      icone: () => icone,
       peutReculer: () => contenu.navigationHistory.canGoBack(),
       peutAvancer: () => contenu.navigationHistory.canGoForward(),
       reculer: () => contenu.navigationHistory.goBack(),
@@ -2251,6 +2279,27 @@ export function creerFabriqueElectron(fenetre: BrowserWindow): FabriqueVueNaviga
       }
     },
     ouvrirExterne: (url) => ouvrirDansChrome(url)
+  }
+}
+
+/** Délai d'une lecture d'icône : un site lent ne retient pas l'onglet, il reste sans icône. */
+const DELAI_ICONE_MS = 5000
+
+/**
+ * Lit une icône avec la session de l'onglet (cookies, proxy de la page). Une icône annoncée plus
+ * lourde que `TAILLE_MAX_ICONE` n'est pas téléchargée.
+ */
+async function recupererIcone(ses: Session, url: string): Promise<IconeRecuperee> {
+  const reponse = await ses.fetch(url, { signal: AbortSignal.timeout(DELAI_ICONE_MS) })
+  const annoncee = Number(reponse.headers.get('content-length'))
+  if (!reponse.ok || annoncee > TAILLE_MAX_ICONE) {
+    await reponse.body?.cancel()
+    return { ok: false, type: null, octets: new Uint8Array() }
+  }
+  return {
+    ok: true,
+    type: reponse.headers.get('content-type'),
+    octets: new Uint8Array(await reponse.arrayBuffer())
   }
 }
 
