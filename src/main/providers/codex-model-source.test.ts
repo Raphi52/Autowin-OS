@@ -7,7 +7,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { listCodexAppServerModels, type CodexAppServerModel } from './codex-model-source'
 
 function fakeAppServer(
-  pages: Record<string, { data: CodexAppServerModel[]; nextCursor?: string }>
+  pages: Record<string, { data: CodexAppServerModel[]; nextCursor?: string }>,
+  reponses: Record<string, unknown> = {}
 ) {
   const stdout = new PassThrough()
   const stderr = new PassThrough()
@@ -33,6 +34,9 @@ function fakeAppServer(
         params?: { cursor?: string }
       }
       requests.push(request)
+      if (request.method in reponses) {
+        stdout.write(JSON.stringify({ id: request.id, result: reponses[request.method] }) + '\n')
+      }
       if (request.method === 'initialize') {
         stdout.write(`${JSON.stringify({ id: request.id, result: { userAgent: 'fixture' } })}\n`)
       }
@@ -46,6 +50,72 @@ function fakeAppServer(
 }
 
 describe('Codex app-server model source', () => {
+  it.each([
+    ['session vérifiée', 'pro', { planType: 'pro' }, '', true, true],
+    ['usage refusé', 'pro', { planType: 'pro' }, '', false, false],
+    ['usage inconnu', 'pro', { planType: 'pro' }, '', null, false],
+    ['ancien CLI sans accord', 'pro', { planType: 'pro' }, '', undefined, false],
+    ['compte absent', undefined, { planType: 'pro' }, '', true, false],
+    [
+      'session expirée et catalogue embarqué',
+      'pro',
+      { planType: 'pro' },
+      '401 token_expired',
+      true,
+      false
+    ],
+    ['limites inconnues', 'pro', null, '', true, false],
+    ['forfait différent', 'pro', { planType: 'plus' }, '', true, false],
+    ['dépenses bloquées', 'pro', { planType: 'pro', spendControlReached: true }, '', true, false]
+  ] as const)(
+    'conserve Astra et distingue les droits du compte — %s',
+    async (_, planType, rateLimits, erreur, ordinaryUsageAllowed, autorise) => {
+      const astra = {
+        id: 'gpt-6.3-astra',
+        model: 'gpt-6.3-astra',
+        displayName: 'Astra',
+        hidden: false,
+        isDefault: true,
+        additionalSpeedTiers: ['fast'],
+        serviceTiers: [{ id: 'priority', name: 'Fast' }],
+        defaultReasoningEffort: 'xhigh',
+        supportedReasoningEfforts: [{ reasoningEffort: 'xhigh' }]
+      }
+      const fixture = fakeAppServer(
+        { first: { data: [astra] } },
+        {
+          'account/read': { account: planType ? { type: 'chatgpt', planType } : null },
+          'account/rateLimits/read': { rateLimits, ordinaryUsageAllowed }
+        }
+      )
+      // Le CLI émet le diagnostic en traitant la requête, après le branchement des flux.
+      if (erreur)
+        fixture.child.stdin.prependOnceListener('data', () => {
+          fixture.child.stderr.write('x'.repeat(4096))
+          fixture.child.stderr.write('\n' + erreur)
+        })
+      const onCompteVerifie = vi.fn()
+      const liste = await listCodexAppServerModels({
+        spawnFn: () => fixture.child as never,
+        codexBin: 'codex-factice',
+        onCompteVerifie
+      })
+      expect(liste).toEqual([astra])
+      expect(onCompteVerifie).toHaveBeenCalledTimes(autorise ? 1 : 0)
+      expect(fixture.requests[3]).toMatchObject({
+        method: 'account/read',
+        params: { refreshToken: false }
+      })
+      expect(fixture.requests.map((req) => req.method)).toEqual([
+        'initialize',
+        'initialized',
+        'model/list',
+        'account/read',
+        ...(planType ? ['account/rateLimits/read'] : [])
+      ])
+    }
+  )
+
   it('initializes the CLI, follows pagination and includes hidden account models', async () => {
     const fixture = fakeAppServer({
       first: {

@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PromptEnvelope } from './types'
+import { configureClaudeActiveAccountId, configureClaudeCompteDuFil } from './claude-accounts'
+import { droitFast, releverDroitsFast } from './fast-mode'
+import { EXCLUSIONS_COFFRE } from './cles-du-coffre'
 import {
   appendClaudeSelectionArgs,
   ClaudeCliAdapter,
@@ -18,6 +21,7 @@ import { ConversationStore } from '../store/conversations'
 const spawnCapture = vi.hoisted(() => ({
   args: [] as string[],
   panneReglages: false,
+  pendantReglages: undefined as (() => void) | undefined,
   settings: undefined as Record<string, unknown> | undefined,
   stdin: '',
   stdoutEvents: [] as Array<Record<string, unknown>>
@@ -27,6 +31,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return {
     ...fs,
     writeFile: (...args: Parameters<typeof fs.writeFile>) => {
+      if (basename(String(args[0])) === 'settings.json') spawnCapture.pendantReglages?.()
       if (spawnCapture.panneReglages && basename(String(args[0])) === 'settings.json')
         return Promise.reject(new Error('ENOSPC'))
       return fs.writeFile(...args)
@@ -85,9 +90,20 @@ beforeEach(() => {
 })
 
 describe('ClaudeCliAdapter — Fast en mode non interactif', () => {
+  const autoriser = () =>
+    releverDroitsFast('claude-print', 'local', [
+      'claude-opus-5',
+      'claude-opus-5-5',
+      'claude-fable-5-2'
+    ])
   beforeEach(() => {
+    configureClaudeActiveAccountId(() => 'local')
+    for (const nom of EXCLUSIONS_COFFRE.claude) vi.stubEnv(nom, undefined)
+    autoriser()
     vi.stubEnv('AUTOWIN_OS_WORKSPACE', process.cwd())
     vi.stubEnv('CLAUDE_CODE_DISABLE_FAST_MODE', '')
+    vi.stubEnv('CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK', '')
+    vi.stubEnv('CLAUDE_CODE_SKIP_FAST_MODE_NETWORK_ERRORS', '')
     for (const voie of [
       'BEDROCK',
       'FOUNDRY',
@@ -98,7 +114,13 @@ describe('ClaudeCliAdapter — Fast en mode non interactif', () => {
     ])
       vi.stubEnv(`CLAUDE_CODE_USE_${voie}`, '')
   })
-  afterEach(() => vi.unstubAllEnvs())
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    spawnCapture.pendantReglages = undefined
+    configureClaudeActiveAccountId(() => undefined)
+    configureClaudeCompteDuFil(() => undefined)
+    releverDroitsFast('claude-print', undefined, [])
+  })
 
   it.each(['claude-opus-5', 'claude-opus-5-5', 'claude-fable-5-2'])(
     'fusionne Fast dans les réglages de %s, puis revient en Standard sur la même session',
@@ -171,6 +193,121 @@ describe('ClaudeCliAdapter — Fast en mode non interactif', () => {
     }
   )
 
+  it('signale un refus Fast même si Claude a répondu en Standard, sans perdre la réponse', async () => {
+    const onFastModeDenied = vi.fn()
+    spawnCapture.stdoutEvents = [
+      {
+        type: 'result',
+        result: 'réponse conservée',
+        fast_mode_state: 'off',
+        fast_mode_disabled_reason: 'preference'
+      }
+    ]
+    const flux = new ClaudeCliAdapter({ bin: 'claude' }).send([{ role: 'user', content: 'x' }], {
+      model: 'claude-opus-5',
+      reasoningEffort: 'xhigh',
+      fastMode: true,
+      onFastModeDenied
+    })
+    let pas = await flux.next()
+    while (!pas.done) pas = await flux.next()
+    expect(pas.value.text).toBe('réponse conservée')
+    expect(onFastModeDenied).toHaveBeenCalledWith({
+      model: 'claude-opus-5',
+      transport: 'claude-print',
+      reason: 'preference'
+    })
+    // « preference » désigne l'organisation, donc aussi ses autres modèles.
+    expect(droitFast('claude-print', 'local', 'claude-opus-5-5')).toBeUndefined()
+    const appel = async () => {
+      const gen = new ClaudeCliAdapter({ bin: 'claude' }).send([{ role: 'user', content: 'x' }], {
+        model: 'claude-opus-5',
+        fastMode: true,
+        reasoningEffort: 'xhigh',
+        conversationId: 'local'
+      })
+      let etape = await gen.next()
+      while (!etape.done) etape = await gen.next()
+      expect(spawnCapture.args[spawnCapture.args.indexOf('--effort') + 1]).toBe('xhigh')
+      return spawnCapture.settings?.fastMode
+    }
+    expect(await appel()).toBeUndefined()
+    autoriser()
+    expect(await appel()).toBe(true)
+    configureClaudeCompteDuFil(() => ({ id: 'autre', nom: 'Autre', env: {} }))
+    expect(await appel()).toBeUndefined()
+  })
+
+  it.each([
+    ['preference', undefined, true],
+    ['model_not_allowed', 'off', true],
+    ['pending', 'on', false]
+  ] as const)(
+    'traite le signal %s dès l’initialisation, même si le résultat omet le motif',
+    async (motif, etatFinal, refus) => {
+      const onFastModeDenied = vi.fn()
+      const model = 'claude-opus-5'
+      spawnCapture.stdoutEvents = [
+        {
+          type: 'system',
+          subtype: 'init',
+          fast_mode_state: 'off',
+          fast_mode_disabled_reason: motif
+        },
+        { type: 'result', result: 'ok', fast_mode_state: etatFinal }
+      ]
+      const flux = new ClaudeCliAdapter({ bin: 'claude' }).send([{ role: 'user', content: 'x' }], {
+        model,
+        fastMode: true,
+        onFastModeDenied
+      })
+      let pas = await flux.next()
+      while (!pas.done) pas = await flux.next()
+      expect(pas.value.text).toBe('ok')
+      expect(onFastModeDenied).toHaveBeenCalledTimes(refus ? 1 : 0)
+      if (refus)
+        expect(onFastModeDenied).toHaveBeenCalledWith({
+          transport: 'claude-print',
+          model,
+          reason: motif
+        })
+      expect(Boolean(droitFast('claude-print', 'local', model))).toBe(!refus)
+      expect(Boolean(droitFast('claude-print', 'local', 'claude-fable-5-2'))).toBe(
+        motif !== 'preference'
+      )
+    }
+  )
+
+  it('revérifie le compte au lancement si le fil a changé pendant les écritures', async () => {
+    spawnCapture.pendantReglages = () => configureClaudeActiveAccountId(() => 'autre')
+    const traces: PromptEnvelope[] = []
+    const gen = new ClaudeCliAdapter({ bin: 'claude' }).send([{ role: 'user', content: 'x' }], {
+      model: 'claude-opus-5',
+      reasoningEffort: 'xhigh',
+      fastMode: true,
+      observePrompt: (t) => traces.push(t)
+    })
+    let pas = await gen.next()
+    while (!pas.done) pas = await gen.next()
+    expect(spawnCapture.settings).not.toHaveProperty('fastMode')
+    expect(spawnCapture.settings).toHaveProperty('hooks.PreToolUse')
+    expect(traces.at(-1)?.options.fastModeRequested).toBe(false)
+  })
+
+  it('un ralentissement temporaire ne retire pas le droit du compte', async () => {
+    const onFastModeDenied = vi.fn()
+    spawnCapture.stdoutEvents = [{ type: 'result', result: 'ok', fast_mode_state: 'cooldown' }]
+    const gen = new ClaudeCliAdapter({ bin: 'claude' }).send([{ role: 'user', content: 'x' }], {
+      model: 'claude-opus-5',
+      fastMode: true,
+      onFastModeDenied
+    })
+    let pas = await gen.next()
+    while (!pas.done) pas = await gen.next()
+    expect(onFastModeDenied).not.toHaveBeenCalled()
+    expect(droitFast('claude-print', 'local', 'claude-opus-5')).toBeDefined()
+  })
+
   it('ne lance pas un appel Fast sans les réglages demandés si leur écriture échoue', async () => {
     spawnCapture.panneReglages = true
     try {
@@ -190,6 +327,7 @@ describe('ClaudeCliAdapter — Fast en mode non interactif', () => {
     ['Fast mode has been disabled by your organization.', undefined],
     ['Permission denied', 403]
   ] as const)('ne rejoue pas un refus de compte (%s)', async (result, statut) => {
+    const onFastModeDenied = vi.fn()
     spawnCapture.stdoutEvents = [
       {
         type: 'result',
@@ -202,12 +340,15 @@ describe('ClaudeCliAdapter — Fast en mode non interactif', () => {
     ]
     const gen = new ClaudeCliAdapter({ bin: 'claude' }).send([{ role: 'user', content: 'x' }], {
       model: 'claude-opus-5',
+      onFastModeDenied,
       fastMode: true
     })
     await expect(gen.next()).rejects.toMatchObject({
       message: expect.stringContaining(result),
       retryable: false
     })
+    // Un simple 403 ne dit pas quel droit est en cause.
+    expect(onFastModeDenied).toHaveBeenCalledTimes(statut ? 0 : 1)
   })
 })
 

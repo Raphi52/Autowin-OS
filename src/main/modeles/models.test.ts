@@ -2,6 +2,37 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { configureClaudeActiveAccountId } from '../providers/claude-accounts'
+import { EXCLUSIONS_COFFRE } from '../providers/cles-du-coffre'
+import { droitFast, releverDroitsFast } from '../providers/fast-mode'
+import { configureAutowinAppDataBase } from '../app/app-data'
+
+// Seule l'initialisation du CLI est permise. Le double ne reçoit aucun texte utilisateur.
+const initialiser = vi.hoisted(() => vi.fn())
+vi.mock('node:child_process', async (original) => ({
+  ...(await original<typeof import('node:child_process')>()),
+  execFile: (
+    _bin: string,
+    args: string[],
+    _options: unknown,
+    fin: (err: null, sortie: string) => void
+  ) => ({
+    stdin: {
+      on: vi.fn(),
+      end: (ligne: string) => {
+        const demande = JSON.parse(ligne)
+        const response = initialiser(args, demande)
+        fin(
+          null,
+          JSON.stringify({
+            type: 'control_response',
+            response: { subtype: 'success', request_id: demande.request_id, response }
+          })
+        )
+      }
+    }
+  })
+}))
 
 // Les catalogues et la version du CLI sont simulés, sans requête sur un compte.
 vi.mock('../providers/codex-model-source', () => ({ listCodexAppServerModels: async () => [] }))
@@ -16,6 +47,7 @@ vi.mock('../providers/grok-modeles', () => ({ catalogueGrok: async () => [] }))
 import {
   DEFAULT_IMPORTED_MODELS,
   discoverImportedModels,
+  fastAutorise,
   findModel,
   loadCachedImportedModels
 } from './models'
@@ -29,8 +61,13 @@ import { createDefaultTopology } from '../topologie/topology'
 const CLES_DU_POSTE = ['GEMINI_API_KEY', 'MISTRAL_API_KEY', 'CEREBRAS_API_KEY', 'GITHUB_MODELS_TOKEN', 'NVIDIA_API_KEY']
 beforeEach(() => {
   for (const cle of CLES_DU_POSTE) vi.stubEnv(cle, '')
+  for (const cle of [...EXCLUSIONS_COFFRE.claude, ...EXCLUSIONS_COFFRE.codex])
+    vi.stubEnv(cle, undefined)
   vi.mocked(versionInstallee).mockReturnValue('2.1.346')
   vi.stubEnv('CLAUDE_CODE_DISABLE_FAST_MODE', '')
+  vi.stubEnv('CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK', '')
+  vi.stubEnv('CLAUDE_CODE_SKIP_FAST_MODE_NETWORK_ERRORS', '')
+  vi.stubEnv('CODEX_HOME', join(tmpdir(), 'codex-sans-session'))
   for (const voie of [
     'BEDROCK',
     'FOUNDRY',
@@ -42,6 +79,11 @@ beforeEach(() => {
     vi.stubEnv(`CLAUDE_CODE_USE_${voie}`, '')
 })
 afterEach(() => {
+  configureClaudeActiveAccountId(() => undefined)
+  configureAutowinAppDataBase(undefined)
+  releverDroitsFast('claude-print', undefined, [])
+  releverDroitsFast('codex-exec', undefined, [])
+  initialiser.mockReset()
   vi.unstubAllEnvs()
 })
 
@@ -238,7 +280,7 @@ describe('cache disque du dernier catalogue vu', () => {
     throw new Error('API KO')
   })
 
-  it('Fast suit model/list et le cache, indépendamment du nom et de l’effort', async () => {
+  it('model/list sans preuve du compte et le cache conservent la compatibilité, jamais le droit Fast', async () => {
     const chemin = makeCachePath()
     const entree = (
       model: string,
@@ -260,6 +302,7 @@ describe('cache disque du dernier catalogue vu', () => {
       entree('nouveau-a', { additionalSpeedTiers }),
       entree('nouveau-b', { serviceTiers }),
       entree('sans-vitesse'),
+      entree('palier-retire', { additionalSpeedTiers, serviceTiers: [] }),
       entree('autre', {
         additionalSpeedTiers: ['ultrafast'],
         serviceTiers: [{ id: 'flex', name: 'Fast' }]
@@ -278,7 +321,8 @@ describe('cache disque du dernier catalogue vu', () => {
       expect(codex.map((m) => m.model)).toEqual(
         donnees.filter((m) => !m.hidden).map((m) => m.model)
       )
-      expect(codex.filter((m) => m.supportsFast).map((m) => m.model)).toEqual([
+      expect(codex.some((m) => m.supportsFast)).toBe(false)
+      expect(codex.filter((m) => m.fastCompatible).map((m) => m.model)).toEqual([
         'gpt-6.3-astra',
         'nouveau-a',
         'nouveau-b'
@@ -290,7 +334,122 @@ describe('cache disque du dernier catalogue vu', () => {
     }
     // Un nouveau relevé du même modèle prime sur l'ancien, même s'il retire Fast.
     await decouvrir([entree('gpt-6.3-astra')])
+    expect(loadCachedImportedModels(chemin)[0].fastCompatible).toBe(false)
+  })
+
+  it('Astra perd Fast dès le changement de compte, le refus ou le repli, jusqu’au prochain accord', async () => {
+    const chemin = makeCachePath()
+    const maison = join(chemin, '..')
+    configureAutowinAppDataBase(maison)
+    vi.stubEnv('CODEX_HOME', maison)
+    writeFileSync(join(maison, 'auth.json'), '{}')
+    const entree = {
+      id: 'gpt-6.3-astra',
+      model: 'gpt-6.3-astra',
+      displayName: 'Astra',
+      isDefault: true,
+      hidden: false,
+      additionalSpeedTiers: ['fast'],
+      serviceTiers: [{ id: 'priority', name: 'Fast' }],
+      supportedReasoningEfforts: [{ reasoningEffort: 'xhigh' }],
+      defaultReasoningEffort: 'xhigh'
+    }
+    const lire = async (accord: boolean, liste = [entree]) => {
+      const catalogue = await discoverImportedModels(
+        deadFetch,
+        chemin,
+        noCliIds,
+        async (options) => {
+          if (accord) options?.onCompteVerifie?.()
+          return liste
+        }
+      )
+      return catalogue.find((m) => m.provider === 'codex')!
+    }
+    const modele = await lire(true)
+    expect(modele.supportsFast).toBe(true)
+    expect(JSON.parse(readFileSync(chemin, 'utf8')).codex[0]).not.toHaveProperty('supportsFast')
     expect(loadCachedImportedModels(chemin)[0].supportsFast).not.toBe(true)
+    expect(fastAutorise('codex', 'sans-accord')).toBe(false)
+    vi.stubEnv('CODEX_HOME', join(maison, 'inconnu'))
+    expect(modele.supportsFast).toBe(false)
+    vi.stubEnv('CODEX_HOME', maison)
+    expect((await lire(false)).supportsFast).toBe(false)
+    expect(modele.supportsFast).toBe(false)
+    expect((await lire(true)).supportsFast).toBe(true)
+    const { compteFastCodex } = await import('../providers/codex')
+    droitFast('codex-exec', compteFastCodex('codex-exec'), entree.model)!.refuser({}, 'refus')
+    expect(modele.supportsFast).toBe(false)
+    expect((await lire(true)).supportsFast).toBe(true)
+    const repli = await lire(false, [])
+    expect(repli.fastCompatible).toBe(true)
+    expect(repli.supportsFast).not.toBe(true)
+    expect(modele.supportsFast).toBe(false)
+    expect(repli.reasoningEfforts).toEqual(['xhigh'])
+  })
+
+  it('Claude exige l’accord initialize du modèle et du compte courant, y compris pour Fable', async () => {
+    const chemin = makeCachePath()
+    const opus = 'claude-opus-5-5'
+    const fable = 'claude-fable-5-2'
+    const service = async () => Response.json({ data: [{ id: opus }, { id: fable }] })
+    const lire = () => discoverImportedModels(service, chemin, noCliIds)
+    let actif: string | undefined = 'local'
+    configureClaudeActiveAccountId(() => actif)
+    initialiser.mockImplementation((args: string[]) =>
+      args[args.indexOf('--model') + 1] === opus
+        ? { fast_mode_state: 'on' }
+        : { fast_mode_state: 'off', fast_mode_disabled_reason: 'sdk_opt_in_required' }
+    )
+    const modeles = await lire()
+    expect(initialiser).toHaveBeenCalledTimes(2)
+    for (const [args, demande] of initialiser.mock.calls) {
+      expect(args).toEqual(
+        expect.arrayContaining(['-p', '--no-session-persistence', '--strict-mcp-config'])
+      )
+      expect(args).not.toContain('/fast')
+      expect(JSON.parse(args[args.indexOf('--settings') + 1])).toEqual({ fastMode: true })
+      expect(demande).toEqual({
+        type: 'control_request',
+        request_id: expect.any(String),
+        request: { subtype: 'initialize' }
+      })
+    }
+    const visibles = () => modeles.filter((m) => m.supportsFast).map((m) => m.model)
+    expect(visibles()).toEqual([opus])
+    expect(loadCachedImportedModels(chemin).some((m) => m.supportsFast)).toBe(false)
+    actif = undefined
+    expect(visibles()).toEqual([])
+    actif = 'autre'
+    expect(visibles()).toEqual([])
+    initialiser.mockReturnValue({ fast_mode_state: 'off', fast_mode_disabled_reason: 'preference' })
+    await lire()
+    expect(visibles()).toEqual([])
+    initialiser.mockReturnValue({ fast_mode_state: 'on' })
+    await lire()
+    expect(visibles()).toEqual([opus, fable])
+    droitFast('claude-print', actif, opus)!.refuser({}, 'model_not_allowed')
+    expect(visibles()).toEqual([fable])
+    initialiser.mockReturnValue({ fast_mode_state: 'off', fast_mode_disabled_reason: 'pending' })
+    await lire()
+    expect(visibles()).toEqual([])
+    initialiser.mockReturnValue({ fast_mode_state: 'on' })
+    await lire()
+    expect(visibles()).toEqual([opus, fable])
+    // Changer de plateforme ou de région ne transporte jamais l'autorisation précédente.
+    vi.stubEnv('CLAUDE_CODE_USE_VERTEX', '1')
+    vi.stubEnv('VERTEX_REGION_CLAUDE_FABLE_5_2', 'global')
+    expect(visibles()).toEqual([])
+    await lire()
+    expect(visibles()).toEqual([fable])
+    vi.stubEnv('VERTEX_REGION_CLAUDE_FABLE_5_2', 'eu')
+    expect(visibles()).toEqual([])
+    vi.stubEnv('CLAUDE_CODE_USE_VERTEX', '')
+    expect(visibles()).toEqual([])
+    await lire()
+    expect(visibles()).toEqual([opus, fable])
+    await discoverImportedModels(deadFetch, chemin, noCliIds)
+    expect(visibles()).toEqual([])
   })
 
   it('Fast reste absent d’un ancien cache et une valeur non booléenne ne vaut pas accord', () => {
@@ -309,13 +468,18 @@ describe('cache disque du dernier catalogue vu', () => {
       JSON.stringify({
         version: 1,
         discoveredAt: 1,
-        codex: [entree('codex', 'gpt-6.3-astra'), entree('codex', 'autre', 'true')],
+        codex: [
+          entree('codex', 'gpt-6.3-astra'),
+          entree('codex', 'autre', 'true'),
+          entree('codex', 'ancien', true)
+        ],
         claude: [entree('claude', 'claude-opus-5'), entree('claude', 'claude-sonnet-5', true)],
         agy: [entree('agy', 'gemini', true)]
       })
     )
     const catalogue = loadCachedImportedModels(chemin)
-    expect(catalogue).toHaveLength(5)
+    expect(catalogue).toHaveLength(6)
+    expect(catalogue.filter((m) => m.fastCompatible).map((m) => m.model)).toEqual(['ancien'])
     expect(catalogue.some((m) => m.supportsFast)).toBe(false)
   })
 
@@ -341,7 +505,8 @@ describe('cache disque du dernier catalogue vu', () => {
         'claude-opus-5-6',
         'claude-sonnet-5-5'
       ])
-      expect(catalogue.filter((m) => m.supportsFast).map((m) => m.model)).toEqual(attendus)
+      expect(catalogue.some((m) => m.supportsFast)).toBe(false)
+      expect(catalogue.filter((m) => m.fastCompatible).map((m) => m.model)).toEqual(attendus)
     }
   )
 
@@ -349,10 +514,12 @@ describe('cache disque du dernier catalogue vu', () => {
     const chemin = makeCachePath()
     const service = async () => Response.json({ data: [{ id: 'claude-opus-5-5' }] })
     const direct = await discoverImportedModels(service, chemin, noCliIds)
-    expect(direct.filter((m) => m.supportsFast).map((m) => m.model)).toEqual(['claude-opus-5-5'])
-    expect(loadCachedImportedModels(chemin)[0].supportsFast).toBe(true)
-    vi.mocked(versionInstallee).mockReturnValue('2.1.279')
+    expect(direct.some((m) => m.supportsFast)).toBe(false)
+    expect(direct.filter((m) => m.fastCompatible).map((m) => m.model)).toEqual(['claude-opus-5-5'])
     expect(loadCachedImportedModels(chemin)[0].supportsFast).not.toBe(true)
+    expect(loadCachedImportedModels(chemin)[0].fastCompatible).toBe(true)
+    vi.mocked(versionInstallee).mockReturnValue('2.1.279')
+    expect(loadCachedImportedModels(chemin)[0].fastCompatible).toBe(false)
     vi.mocked(versionInstallee).mockReturnValue('2.1.346')
     vi.stubEnv('CLAUDE_CODE_DISABLE_FAST_MODE', '1')
     const repli = await discoverImportedModels(deadFetch, chemin, noCliIds)
@@ -368,7 +535,7 @@ describe('cache disque du dernier catalogue vu', () => {
           'claude-fable-5-2'
         ])
       )
-        .filter((m) => m.supportsFast)
+        .filter((m) => m.fastCompatible)
         .map((m) => m.model)
     vi.stubEnv('VERTEX_REGION_CLAUDE_FABLE_5_2', 'global')
     vi.mocked(versionInstallee).mockReturnValue('2.1.321')

@@ -33,6 +33,8 @@ type SpawnCodex = (
 ) => ChildProcessWithoutNullStreams
 
 export interface CodexModelSourceOptions {
+  /** Une liste seule peut venir du catalogue embarqué, même après un 401. */
+  onCompteVerifie?: () => void
   spawnFn?: SpawnCodex
   timeoutMs?: number
   codexBin?: string
@@ -80,9 +82,13 @@ export async function listCodexAppServerModels(
     let nextId = 1
     let pendingId = 1
     let pages = 0
+    let verification: 'compte' | 'limites' | undefined
+    let forfait: string | undefined
+    let compteModifie = false
     const models: CodexAppServerModel[] = []
     const seenCursors = new Set<string>()
-    const stderr: string[] = []
+    let stderr = ''
+    let catalogueDeRepli = false
     const lines = createInterface({ input: child.stdout })
 
     const cleanup = (): void => {
@@ -122,20 +128,31 @@ export async function listCodexAppServerModels(
     }
 
     const timeout = setTimeout(
-      () => finish(new Error(`Codex app-server silencieux après ${timeoutMs} ms`)),
+      () =>
+        finish(
+          verification ? undefined : new Error(`Codex app-server silencieux après ${timeoutMs} ms`)
+        ),
       timeoutMs
     )
     timeout.unref?.()
 
     child.stderr.on('data', (chunk: Buffer | string) => {
-      if (stderr.join('').length < 4_096) stderr.push(String(chunk))
+      // Le diagnostic du repli peut suivre des milliers de caractères de démarrage, voire
+      // être coupé entre deux blocs. Borner le texte conservé, jamais la détection.
+      const suite = stderr + String(chunk)
+      catalogueDeRepli ||= /\b(?:401|403)\b|token_expired|fallback|failed to refresh models/i.test(
+        suite
+      )
+      stderr = suite.slice(-4096)
     })
-    child.once('error', (error) => finish(error))
+    child.once('error', (error) => finish(verification ? undefined : error))
+    child.stdin.once('error', (error) => finish(verification ? undefined : error))
     child.once('close', (code) => {
-      if (!settled) {
+      if (!settled && verification) finish()
+      else if (!settled) {
         finish(
           new Error(
-            `Codex app-server fermé avant le catalogue (${code ?? 'signal'})${stderr.length ? `: ${stderr.join('').trim()}` : ''}`
+            `Codex app-server fermé avant le catalogue (${code ?? 'signal'})${stderr ? `: ${stderr.trim()}` : ''}`
           )
         )
       }
@@ -144,15 +161,68 @@ export async function listCodexAppServerModels(
       if (settled || !line.trim()) return
       let message: {
         id?: number
+        method?: string
         error?: { message?: string }
-        result?: { data?: CodexAppServerModel[]; nextCursor?: string | null }
+        result?: {
+          data?: CodexAppServerModel[]
+          nextCursor?: string | null
+          account?: { type?: string; planType?: string } | null
+          ordinaryUsageAllowed?: boolean | null
+          rateLimits?: {
+            planType?: string
+            rateLimitReachedType?: string | null
+            spendControlReached?: boolean
+          }
+        }
       }
       try {
         message = JSON.parse(line)
       } catch {
         return
       }
+      if (message.method === 'account/updated') compteModifie = true
       if (message.id !== pendingId) return
+      // https://learn.chatgpt.com/docs/app-server — account/read sans renouvellement lit la
+      // session locale. Corroborer par les limites du même compte, sans lancer de tour de modèle.
+      // Un refus, un CLI ancien ou un réseau absent ne coûtent pas la liste déjà complète.
+      if (verification === 'compte') {
+        const compte = message.result?.account
+        forfait = compte?.planType
+        if (
+          message.error ||
+          compte?.type !== 'chatgpt' ||
+          typeof forfait !== 'string' ||
+          !forfait.trim() ||
+          forfait === 'unknown'
+        ) {
+          finish()
+          return
+        }
+        verification = 'limites'
+        pendingId = ++nextId
+        send({ id: pendingId, method: 'account/rateLimits/read', params: {} })
+        return
+      }
+      if (verification === 'limites') {
+        const limites = message.result?.rateLimits
+        // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server-protocol/schema/typescript/v2/GetAccountRateLimitsResponse.ts
+        // Le forfait seul ne prouve même pas le droit d'usage courant. L'accord du compte
+        // s'ajoute au palier annoncé pour le modèle, sans jamais s'y substituer.
+        if (
+          !message.error &&
+          !compteModifie &&
+          !catalogueDeRepli &&
+          message.result?.ordinaryUsageAllowed === true &&
+          limites &&
+          limites.planType === forfait &&
+          !limites.rateLimitReachedType &&
+          !limites.spendControlReached
+        ) {
+          options.onCompteVerifie?.()
+        }
+        finish()
+        return
+      }
       if (message.error) {
         finish(new Error(message.error.message ?? 'Erreur Codex app-server'))
         return
@@ -170,7 +240,11 @@ export async function listCodexAppServerModels(
       pages += 1
       const cursor = message.result.nextCursor
       if (!cursor) {
-        finish()
+        if (options.onCompteVerifie && models.length) {
+          verification = 'compte'
+          pendingId = ++nextId
+          send({ id: pendingId, method: 'account/read', params: { refreshToken: false } })
+        } else finish()
         return
       }
       if (pages >= 50) {

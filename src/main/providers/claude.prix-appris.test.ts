@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PromptCallRecord } from '../activity/prompt-observability'
+import { configureClaudeActiveAccountId } from './claude-accounts'
+import { releverDroitsFast } from './fast-mode'
+import { EXCLUSIONS_COFFRE } from './cles-du-coffre'
 
 /**
  * PREUVE SUR LE CHEMIN RÉEL DE L'ADAPTATEUR : le prix que le CLI facture à une réponse complète
@@ -97,17 +100,26 @@ describe('adaptateur Claude — le prix facturé par le CLI tarife les appels co
   beforeEach(() => {
     vi.stubEnv('AUTOWIN_OS_WORKSPACE', process.cwd())
   })
-  afterEach(() => vi.unstubAllEnvs())
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    configureClaudeActiveAccountId(() => undefined)
+    releverDroitsFast('claude-print', undefined, [])
+  })
 
   it('un coût Fast ne remplace jamais le tarif Standard appris, même à la reprise', async () => {
     // Le double simule un compte Anthropic compatible, quel que soit le poste qui exécute la suite.
     vi.stubEnv('CLAUDE_CODE_DISABLE_FAST_MODE', '')
+    vi.stubEnv('CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK', '')
+    vi.stubEnv('CLAUDE_CODE_SKIP_FAST_MODE_NETWORK_ERRORS', '')
+    for (const nom of EXCLUSIONS_COFFRE.claude) vi.stubEnv(nom, undefined)
     for (const nom of Object.keys(process.env))
       if (nom.startsWith('CLAUDE_CODE_USE_')) vi.stubEnv(nom, '')
     const { recoverUnpricedCallsUsage } = await import('../activity/cli-usage-recovery')
     const { ClaudeCliAdapter } = await import('./claude')
     const adapter = new ClaudeCliAdapter({ bin: 'claude' })
     const model = 'claude-opus-5-5'
+    configureClaudeActiveAccountId(() => 'test-prix')
+    releverDroitsFast('claude-print', 'test-prix', [model])
     const root = transcriptDeLAppelCoupe(model)
     const estimer = (): number | undefined =>
       recoverUnpricedCallsUsage([appelCoupe], { projectsRoots: [root] }).get('call-coupe')
