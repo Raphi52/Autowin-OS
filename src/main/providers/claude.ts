@@ -2447,6 +2447,18 @@ export class ClaudeCliAdapter implements ProviderAdapter {
     // derniere tentative quand le CLI abandonne sur un appel d'outil illisible (voir
     // `recupererCmdFermeeEnOutilNatif`).
     const textesMessages: MessageTexte[] = []
+    // Texte d'un message que le CLI FABRIQUE (`<synthetic>`), retenu jusqu'au `result` : quand ce
+    // `result` est en erreur, il porte le MÊME texte, qui devient l'erreur du tour. Diffusé tout de
+    // suite, il s'affichait deux fois — comme réponse puis comme erreur.
+    let texteSynthetiqueRetenu = ''
+    const diffuserTexteSynthetique = (): void => {
+      const retenu = texteSynthetiqueRetenu
+      texteSynthetiqueRetenu = ''
+      if (!retenu) return
+      const separation = separationEntreBlocsTexte(text, retenu)
+      text += separation + retenu
+      queue.push({ delta: separation + retenu })
+    }
     // Surcharge API : derniere tentative annoncee par le CLI + presence d'un event `result`. Les deux
     // servent a distinguer un tour REELLEMENT vide d'un tour mort sur retries epuises.
     let lastRetry: { attempt: number; maxRetries: number; status: string } | null = null
@@ -3086,7 +3098,9 @@ export class ClaudeCliAdapter implements ProviderAdapter {
         }
         collectArtifacts(msg?.content)
         for (const part of msg?.content ?? []) {
-          if (part.type === 'text' && part.text) {
+          if (part.type === 'text' && part.text && msg?.model === '<synthetic>') {
+            texteSynthetiqueRetenu += (texteSynthetiqueRetenu ? '\n\n' : '') + part.text
+          } else if (part.type === 'text' && part.text) {
             /*
              * SÉPARATION DES BLOCS RECOLLÉS — voir `shared/collage-blocs-texte.ts` pour la mesure.
              * Sans elle, un bloc qui finit par une phrase et un bloc suivant qui OUVRE une fence
@@ -3102,12 +3116,10 @@ export class ClaudeCliAdapter implements ProviderAdapter {
                 ? '\n\n'
                 : separationEntreBlocsTexte(text, part.text)
             tourDuCliClos = false
-            if (msg?.model !== '<synthetic>') {
-              const id = msg?.id ?? ''
-              const dernier = textesMessages[textesMessages.length - 1]
-              if (dernier && dernier.id === id) dernier.texte += separation + part.text
-              else textesMessages.push({ id, debut: text.length, texte: part.text })
-            }
+            const id = msg?.id ?? ''
+            const dernier = textesMessages[textesMessages.length - 1]
+            if (dernier && dernier.id === id) dernier.texte += separation + part.text
+            else textesMessages.push({ id, debut: text.length, texte: part.text })
             text += separation + part.text
             queue.push({ delta: separation + part.text })
           } else if (part.type === 'thinking' && part.thinking) {
@@ -3304,6 +3316,8 @@ export class ClaudeCliAdapter implements ProviderAdapter {
           })
         }
       } else if (t === 'result') {
+        if (o['is_error'] === true) texteSynthetiqueRetenu = ''
+        else diffuserTexteSynthetique()
         if (typeof o['result'] === 'string' && !text) text = o['result'] as string
         if (resultatDeChantier) {
           /*
@@ -3641,6 +3655,8 @@ export class ClaudeCliAdapter implements ProviderAdapter {
         }
         buffer = ''
       }
+      // CLI sorti sans `result` : rien d'autre ne portera ce texte, il reste le seul diagnostic.
+      diffuserTexteSynthetique()
       if (tailError && !errored) {
         errored = tailError instanceof Error ? tailError : new Error(String(tailError))
       }

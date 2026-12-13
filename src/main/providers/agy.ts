@@ -79,6 +79,18 @@ export const AGY_PROVIDER_ID = 'agy'
 export const AGY_CONNEXION_REQUISE =
   "agy n'est pas connecté à ton compte Google — lance une fois `agy login` dans un terminal (bouton « Se connecter » du moteur) puis réessaie"
 
+/**
+ * Message rendu quand Google exige de vérifier le compte (erreur VALIDATION_REQUIRED du service).
+ * Le CLI ne la remonte pas en erreur : il remplace la réponse par sa bannière et déclare SUCCESS.
+ */
+export const AGY_VERIFICATION_REQUISE =
+  'Google demande de vérifier ton compte avant de continuer avec Gemini — lance agy dans un terminal (bouton « Se connecter » du moteur), ouvre le lien de vérification dans ton navigateur, puis réessaie'
+
+/** Bannière exacte du CLI (« ⚠ Verification Required »), seule dans la réponse. */
+function estBanniereVerification(texte: string): boolean {
+  return /^\s*⚠?\s*Verification Required\s*$/.test(texte)
+}
+
 /** Emplacement de l'installeur officiel ; le PATH n'est hérité qu'après redémarrage de l'app. */
 export function resolveAgyBin(
   env: NodeJS.ProcessEnv = process.env,
@@ -137,6 +149,7 @@ export type LigneAgy =
   | { kind: 'finish_texte'; texte: string }
   | { kind: 'resultat'; resultat: AgyResultat }
   | { kind: 'connexion' }
+  | { kind: 'verification' }
   | { kind: 'ignore' }
 
 function extraireChampTexte(
@@ -236,7 +249,11 @@ export function lireLigneAgy(ligne: string): LigneAgy {
     return { kind: 'ignore' }
   }
   if (evt.event === 'result' && evt.result && typeof evt.result === 'object') {
-    return { kind: 'resultat', resultat: evt.result as AgyResultat }
+    const resultat = evt.result as AgyResultat
+    if (typeof resultat.response === 'string' && estBanniereVerification(resultat.response)) {
+      return { kind: 'verification' }
+    }
+    return { kind: 'resultat', resultat }
   }
   // Format réel mesuré (agy 1.5.0 / 1.5.25, connecté) : le texte arrive en
   // step_update.text_delta sur les étapes « agent_response », et les outils en step_type « tool ».
@@ -258,6 +275,7 @@ export function lireLigneAgy(ligne: string): LigneAgy {
     }
     if (etape.step_type === 'agent_response') {
       const d = etape.text_delta
+      if (typeof d === 'string' && estBanniereVerification(d)) return { kind: 'verification' }
       if (typeof d === 'string' && d) {
         return {
           kind: 'texte',
@@ -1305,12 +1323,15 @@ export class AgyAdapter implements ProviderAdapter {
           for (const ligneEtape of etapes.lignes) yield { delta: '', status: ligneEtape }
           continue
         }
-        if (l.kind === 'connexion') {
-          throw new ProviderCallError(AGY_CONNEXION_REQUISE, {
-            code: 'auth',
-            retryable: false,
-            resolvedModel: model ?? 'default'
-          })
+        if (l.kind === 'connexion' || l.kind === 'verification') {
+          throw new ProviderCallError(
+            l.kind === 'connexion' ? AGY_CONNEXION_REQUISE : AGY_VERIFICATION_REQUISE,
+            {
+              code: 'auth',
+              retryable: false,
+              resolvedModel: model ?? 'default'
+            }
+          )
         }
         if (l.kind === 'ignore') {
           for (const chunk of await drainerTranscript(false)) yield chunk

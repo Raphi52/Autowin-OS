@@ -6,6 +6,7 @@ import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
 import {
   AGY_CONNEXION_REQUISE,
+  AGY_VERIFICATION_REQUISE,
   AgyAdapter,
   agyConnecte,
   enregistrerTransportsAgy,
@@ -81,6 +82,37 @@ describe('agy', () => {
     await expect(
       jouer('Authentication required. Please visit the URL to log in:\n')
     ).rejects.toThrow(AGY_CONNEXION_REQUISE)
+  })
+
+  it('compte Google à vérifier (sortie réelle) : échec clair, aucun texte rendu comme réponse', async () => {
+    // Sortie RÉELLE de gemini-4-neon-xhigh par le relais ACP, mesurée le 2026-12-13 : le CLI
+    // remplace la réponse par sa bannière et déclare pourtant SUCCESS.
+    const sortie =
+      '{"event":"init","conversation_id":"bd537f3d-94a4-4fe3-995b-5a01575fb8ee","init":{"model":"gemini-4-neon-xhigh","cwd":"D:\\\\AutoWinOS"}}\n' +
+      '{"event":"step_update","step_update":{"conversation_id":"bd537f3d-94a4-4fe3-995b-5a01575fb8ee","step_type":"agent_response","state":"ACTIVE","text_delta":"\\n⚠ Verification Required\\n"}}\n' +
+      '{"event":"result","result":{"conversation_id":"bd537f3d-94a4-4fe3-995b-5a01575fb8ee","status":"SUCCESS","response":"\\n⚠ Verification Required\\n"}}\n'
+    const a = new AgyAdapter({ bin: () => 'agy.exe', spawnFn: fauxSpawn(sortie) })
+    const g = a.send([{ role: 'user', content: 'salut' }])
+    const deltas: string[] = []
+    const erreur = await (async () => {
+      for (;;) {
+        const r = await g.next()
+        if (r.done) return undefined
+        deltas.push(r.value.delta)
+      }
+    })().catch((e: unknown) => e)
+    expect(erreur).toMatchObject({
+      message: AGY_VERIFICATION_REQUISE,
+      code: 'auth',
+      retryable: false
+    })
+    expect(deltas.join('')).not.toContain('Verification Required')
+    // Une vraie réponse qui cite ces mots reste du texte.
+    expect(
+      lireLigneAgy(
+        '{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"La Verification Required est faite."}}'
+      )
+    ).toMatchObject({ kind: 'texte' })
   })
 
   it('autre erreur : son détail remonte', async () => {
