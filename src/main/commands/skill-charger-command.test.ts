@@ -1,3 +1,4 @@
+import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { chargerSkillPourLeModele, nomDeSkillDemande } from './skill-charger-command'
 import { CATALOG } from './commands'
@@ -19,6 +20,14 @@ describe('skill_charger — le modèle charge une skill qu’il a choisie', () =
     // Le front-matter (sélecteur) n'est pas rendu : seulement le corps à suivre.
     expect(r.procedure).not.toMatch(/^\s*---\s*\nname:/u)
     expect(r.dossier?.replace(/\\/gu, '/')).toMatch(/skills\/look$/u)
+  })
+
+  it('fournit avec /draft la procédure de conception qu’il appelle pour chaque maquette', () => {
+    const draft = chargerSkillPourLeModele({ nom: 'draft' })
+    const design = chargerSkillPourLeModele({ nom: 'frontend-design' })
+    expect(draft.dossier).toBeDefined()
+    expect(design.dossier).toBe(join(dirname(draft.dossier ?? ''), 'frontend-design'))
+    expect(design.procedure).toContain('# Frontend Design')
   })
 
   it('accepte « /look » et la ligne entière recopiée de skillsDisponibles', () => {

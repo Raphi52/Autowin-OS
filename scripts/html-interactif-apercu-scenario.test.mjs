@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { EventEmitter } from 'node:events'
+import { describe, expect, it, vi } from 'vitest'
 import {
   ATTENTE_LANCEMENT_MAX_MS,
   ATTENTE_MAX_MS,
+  DELAI_VERIFICATION_MS,
+  ajusterFenetre,
   attendreLancement,
   decrireEtape,
   dossierDeSortie,
@@ -15,6 +18,58 @@ import {
 } from './html-interactif-apercu-scenario.mjs'
 
 const lire = (etapes) => lireScenario(JSON.stringify(etapes))
+
+describe('ajusterFenetre avant capture hors écran', () => {
+  function fenetreDeTest() {
+    const webContents = new EventEmitter()
+    const peindre = (width, height) =>
+      webContents.emit('paint', {}, {}, { getSize: () => ({ width, height }) })
+    return { webContents, peindre, getContentSize: () => [500, 900], setContentSize: vi.fn() }
+  }
+
+  it('attend une image à la nouvelle taille même après un dernier dessin de l’ancienne fenêtre', async () => {
+    const f = fenetreDeTest()
+    const capture = vi.fn()
+    const fini = ajusterFenetre(f, 500, 1138).then(capture)
+    expect(f.setContentSize).toHaveBeenCalledWith(500, 1178)
+    f.peindre(500, 900)
+    f.peindre(480, 1178)
+    await Promise.resolve()
+    expect(capture).not.toHaveBeenCalled()
+    f.peindre(500, 1178)
+    await fini
+    expect(capture).toHaveBeenCalledTimes(1)
+    expect(f.webContents.listenerCount('paint')).toBe(0)
+  })
+
+  it('écoute avant le redimensionnement et accepte les arrondis à l’échelle Windows', async () => {
+    const f = fenetreDeTest()
+    f.setContentSize.mockImplementation(() => f.peindre(501, 1179))
+    await ajusterFenetre(f, 500, 1138)
+    expect(f.webContents.listenerCount('paint')).toBe(0)
+  })
+
+  it('ne demande pas un nouveau dessin si le cadre tient déjà', async () => {
+    const f = fenetreDeTest()
+    await ajusterFenetre(f, 500, 800)
+    expect(f.setContentSize).not.toHaveBeenCalled()
+    expect(f.webContents.listenerCount('paint')).toBe(0)
+  })
+
+  it('signale la dernière image trop petite et libère l’écoute si le rendu reste bloqué', async () => {
+    vi.useFakeTimers()
+    try {
+      const f = fenetreDeTest()
+      const fini = expect(ajusterFenetre(f, 500, 1138)).rejects.toThrow(/500x1138.*500x900/)
+      f.peindre(500, 900)
+      await vi.advanceTimersByTimeAsync(DELAI_VERIFICATION_MS)
+      await fini
+      expect(f.webContents.listenerCount('paint')).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
 
 // conv-1586 (2026-11-05) : la sonde partait après 1,5 s fixes. Sous charge, la page n'avait pas encore
 // dit « lancee » : « page jamais lancée » sur un carrousel sain, puis « parameter 1 is not of type

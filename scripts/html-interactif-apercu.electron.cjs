@@ -586,13 +586,7 @@ app
       await pause(700)
       const hauteurFinale = await hauteurCadre()
       // La fenetre doit contenir tout le cadre : une capture ne voit que la zone affichee.
-      const ajusterFenetre = async (h) => {
-        const [, actuelle] = fenetre.getContentSize()
-        if (h + 20 > actuelle) {
-          fenetre.setContentSize(largeur, Math.min(h + 40, 4200))
-          await pause(300)
-        }
-      }
+      const ajusterFenetre = (h) => outils.ajusterFenetre(fenetre, largeur, h)
       await ajusterFenetre(hauteurFinale)
       const zone = async () => ({
         x: 0,

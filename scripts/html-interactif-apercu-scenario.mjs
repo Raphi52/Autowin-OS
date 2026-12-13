@@ -50,6 +50,40 @@ export const ATTENTE_MAX_MS = 15_000
 export const DELAI_VERIFICATION_MS = 2_000
 
 /**
+ * Après setContentSize, la fenêtre peut déjà mesurer 500x1178 et la dernière image encore
+ * 500x900 (UnknownVizError après 300 ms). Attendre le dessin qui couvre la capture.
+ * La marge absorbe les arrondis de mise à l'échelle, sans exiger une taille au pixel près.
+ */
+export async function ajusterFenetre(fenetre, largeur, hauteur) {
+  const [, actuelle] = fenetre.getContentSize()
+  const minimum = hauteur + 20
+  if (minimum <= actuelle) return
+
+  const contenu = fenetre.webContents
+  let derniere = 'aucune'
+  let minuterie, observer
+  try {
+    await new Promise((resolve, reject) => {
+      observer = (_event, _zone, image) => {
+        const { width, height } = image.getSize()
+        derniere = `${width}x${height}`
+        if (width >= largeur && height >= minimum) resolve()
+      }
+      contenu.on('paint', observer)
+      minuterie = setTimeout(() => {
+        reject(
+          new Error(`Capture ${largeur}x${hauteur} impossible, dernière image reçue : ${derniere}`)
+        )
+      }, DELAI_VERIFICATION_MS)
+      fenetre.setContentSize(largeur, Math.min(hauteur + 40, 4200))
+    })
+  } finally {
+    clearTimeout(minuterie)
+    contenu.off('paint', observer)
+  }
+}
+
+/**
  * Attente du DEMARRAGE de la page avant toute mesure (electron.cjs) : la page dit `lancee` (ou
  * `erreur`) quand l'amorce a pose son HTML (amorce.js). Avant conv-1586 (2026-11-05), la sonde
  * partait apres 1,5 s FIXES : sous charge, la page n'avait pas encore demarre — « page jamais
