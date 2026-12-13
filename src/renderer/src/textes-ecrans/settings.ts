@@ -248,11 +248,18 @@ export const TEXTES_FR = {
   'routeur.vitesse.claude': 'Avec Fast, Claude utilise des crédits payants hors abonnement.',
   'routeur.vitesse.nonConfirmee': 'Préférence de vitesse non confirmée.',
   'routeur.actionImpossible': 'Action impossible : {raison}',
-  'routeur.comptes': 'Comptes',
+  'routeur.comptes': 'Comptes Claude',
   'routeur.retirer': 'Retirer {nom}',
   'routeur.ajouterCompte': '+ Ajouter un compte',
   'routeur.comptes.aide':
     'Chaque compte garde sa propre session : basculer ne redemande pas de connexion. Ajouter un compte ouvre un terminal de login dédié.',
+  'routeur.comptesGemini': 'Comptes Gemini',
+  'routeur.comptesGemini.aide':
+    'Un seul compte Gemini actif pour toute l’app : basculer ne redemande pas de connexion. La bascule attend la fin du tour Gemini en cours. Ajouter un compte ouvre un terminal de connexion Google.',
+  'routeur.comptesGemini.connexionEnCours':
+    'Connexion en cours dans un terminal : la carte du nouveau compte apparaîtra ici. Cliquer une carte abandonne cet ajout et reprend ce compte.',
+  'routeur.comptesGemini.gratuit': 'gratuit',
+  'routeur.comptesGemini.payant': 'payant',
   'routeur.standby.aide':
     'Aucun test ni login automatique. Les modèles restent disponibles dans le catalogue.',
   'routeur.loginLance':
@@ -555,11 +562,18 @@ export const TEXTES_EN: Record<CleSettings, string> = {
   'routeur.vitesse.claude': 'Fast uses paid credits outside your Claude subscription.',
   'routeur.vitesse.nonConfirmee': 'Speed preference could not be confirmed.',
   'routeur.actionImpossible': 'Action not possible: {raison}',
-  'routeur.comptes': 'Accounts',
+  'routeur.comptes': 'Claude accounts',
   'routeur.retirer': 'Remove {nom}',
   'routeur.ajouterCompte': '+ Add an account',
   'routeur.comptes.aide':
     'Each account keeps its own session: switching does not ask you to sign in again. Adding an account opens a dedicated login terminal.',
+  'routeur.comptesGemini': 'Gemini accounts',
+  'routeur.comptesGemini.aide':
+    'Only one Gemini account is active for the whole app: switching does not ask you to sign in again. Switching waits until the current Gemini turn is over. Adding an account opens a Google sign-in terminal.',
+  'routeur.comptesGemini.connexionEnCours':
+    'Sign-in in progress in a terminal: the new account’s card will appear here. Clicking a card cancels this addition and goes back to that account.',
+  'routeur.comptesGemini.gratuit': 'free',
+  'routeur.comptesGemini.payant': 'paid',
   'routeur.standby.aide':
     'No test and no automatic login. The models stay available in the catalogue.',
   'routeur.loginLance': 'Login started in a terminal — finish signing in, then click “Test”.',

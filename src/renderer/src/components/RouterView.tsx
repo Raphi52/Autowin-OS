@@ -8,7 +8,7 @@ import type { RuntimeModel, OrchestratorModelOption } from './chat-view-model'
 import { agentStudioProviderIds } from './provider-catalog'
 import { libraryModels } from './model-library'
 import { shortModelLabel } from './model-display-label'
-import type { ClaudeAccountEntry } from '../../../preload/index.d'
+import type { AgyAccountsPayload, ClaudeAccountEntry } from '../../../preload/index.d'
 import { Spinner } from './Spinner'
 import { formaterDate } from '../langue'
 import { useTextesSettings, type CleSettings } from '../textes-ecrans/settings'
@@ -129,6 +129,159 @@ function ProviderSpeed({
   )
 }
 
+/**
+ * Electron enveloppe le rejet d'un `ipcMain.handle` : « Error invoking remote method '<canal>':
+ * Error: <message> » (gabarit lu dans node_modules/electron/dist/electron.exe, Electron 44.11.3).
+ * Le principal rédige déjà ses refus pour l'utilisateur (« Changement de compte Gemini refusé :
+ * Gemini (agy) travaille encore… ») : affichés avec l'enveloppe, ils ne se lisaient plus en clair.
+ */
+const ENVELOPPE_IPC = /^Error invoking remote method '[^']*': (?:[A-Za-z]*Error: )?/
+
+const raisonLisible = (raison: unknown): string =>
+  (raison instanceof Error ? raison.message : String(raison)).replace(ENVELOPPE_IPC, '')
+
+/**
+ * Un geste sur les comptes d'un fournisseur (ajout, bascule, retrait), le même pour Claude et
+ * Gemini : un seul à la fois, la liste reprise telle que le principal la rend, l'échec affiché.
+ */
+function useGesteDeComptes(reloadCatalog: () => Promise<void>): {
+  occupe: boolean
+  erreur: string | null
+  signalerEchec: (raison: unknown) => void
+  lancer: <C>(action: () => Promise<C>, appliquer: (charge: C) => void) => Promise<void>
+} {
+  const [occupe, setOccupe] = useState(false)
+  /** Dernier échec d'une action de compte (ajout/bascule/retrait) — affiché, jamais avalé. */
+  const [erreur, setErreur] = useState<string | null>(null)
+  const signalerEchec = useCallback((raison: unknown) => setErreur(raisonLisible(raison)), [])
+
+  // Toute mutation de comptes rend la liste a jour : on la reprend telle quelle plutot que de
+  // recalculer l'etat cote renderer, pour qu'il n'existe qu'UNE verite (celle du store principal).
+  const lancer = async <C,>(
+    action: () => Promise<C>,
+    appliquer: (charge: C) => void
+  ): Promise<void> => {
+    if (occupe) return
+    setOccupe(true)
+    setErreur(null)
+    try {
+      appliquer(await action())
+      // Le compte actif change AUSSI les quotas mesures : la barre de quota de la zone de saisie
+      // vit dans un autre composant. Le signal part AVANT `reloadCatalog()`, qui re-teste l'auth en
+      // lancant les CLI (plusieurs secondes) : place APRES, la barre restait sur le quota de
+      // l'ancien compte pendant toute cette attente, et semblait ne se mettre a jour qu'au clic.
+      window.dispatchEvent(new CustomEvent('autowin:quotas-stale'))
+      // Le compte actif change l'identite du CLI : le badge d'auth affiche ne vaut plus rien tant
+      // qu'il n'a pas ete re-teste. On recharge donc les statuts au lieu de laisser un vert perime.
+      await reloadCatalog()
+      // SECOND signal, apres le re-test d'auth : la sonde de quota lancee a l'instant de la bascule
+      // peut encore repondre pour l'ANCIEN compte (appel deja en vol, ou 429 sur le nouveau token).
+      // Sans cette relecture, la barre restait sur le chiffre precedent jusqu'au clic.
+      window.dispatchEvent(new CustomEvent('autowin:quotas-stale'))
+    } catch (error) {
+      // fail-open sur la LISTE (on garde l'affichage précédent plutôt qu'un écran vide), mais
+      // l'échec est DIT : un `catch {}` muet rendait « + Ajouter un compte » sans effet apparent —
+      // rien ne se créait et aucune raison n'était visible, donc rien de diagnosticable.
+      setErreur(raisonLisible(error))
+    } finally {
+      setOccupe(false)
+    }
+  }
+  return { occupe, erreur, signalerEchec, lancer }
+}
+
+/** La rangée de cartes de comptes, identique pour Claude et Gemini : seules leurs règles diffèrent. */
+function RangeeDeComptes({
+  famille,
+  titre,
+  aide,
+  comptes,
+  geste,
+  retirable,
+  niveau = (tier) => tier,
+  actifCliquable = false,
+  enCours,
+  onBasculer,
+  onRetirer,
+  onAjouter
+}: {
+  /** Préfixe des `data-testid` : `claude` ou `agy`. */
+  famille: string
+  titre: string
+  aide: string
+  comptes: ClaudeAccountEntry[]
+  geste: { occupe: boolean; erreur: string | null }
+  retirable: (compte: ClaudeAccountEntry) => boolean
+  niveau?: (tier: string) => string
+  /** La carte active reste cliquable quand sa session n'est plus en place (ajout Gemini ouvert). */
+  actifCliquable?: boolean
+  /** Une connexion ouverte dans un terminal, annoncée sous les cartes. */
+  enCours?: string
+  onBasculer: (id: string) => void
+  onRetirer: (id: string) => void
+  onAjouter: () => void
+}): React.JSX.Element {
+  const { t } = useTextesSettings()
+  return (
+    <div className="router-accounts" data-testid={`${famille}-accounts`}>
+      <span className="router-accounts-title">{titre}</span>
+      <div className="router-accounts-list">
+        {comptes.map((account) => (
+          <span key={account.id} className="router-account">
+            <button
+              type="button"
+              className={`router-account-chip${account.active ? ' is-active' : ''}`}
+              aria-pressed={account.active}
+              disabled={geste.occupe || (account.active && !actifCliquable)}
+              title={account.email ?? account.displayName}
+              onClick={() => onBasculer(account.id)}
+            >
+              {account.displayName}
+              {account.tier && <em className="router-account-tier">{niveau(account.tier)}</em>}
+            </button>
+            {retirable(account) && (
+              <button
+                type="button"
+                className="router-account-remove"
+                aria-label={t('routeur.retirer', { nom: account.displayName })}
+                disabled={geste.occupe}
+                onClick={() => onRetirer(account.id)}
+              >
+                ×
+              </button>
+            )}
+          </span>
+        ))}
+        <button
+          type="button"
+          className="router-account-add"
+          disabled={geste.occupe}
+          onClick={onAjouter}
+        >
+          {t('routeur.ajouterCompte')}
+        </button>
+      </div>
+      {enCours && (
+        <p className="router-hint" role="status">
+          {enCours}
+        </p>
+      )}
+      {geste.erreur && (
+        <p className="router-account-error" role="alert" data-testid={`${famille}-account-error`}>
+          {t('routeur.actionImpossible', { raison: geste.erreur })}
+        </p>
+      )}
+      <p className="router-hint">{aide}</p>
+    </div>
+  )
+}
+
+// Le principal rend le niveau Gemini en français (« gratuit », « payant ») : la puce le traduit.
+const NIVEAU_GEMINI: Record<string, CleSettings> = {
+  gratuit: 'routeur.comptesGemini.gratuit',
+  payant: 'routeur.comptesGemini.payant'
+}
+
 export function RouterView({ active = true }: { active?: boolean }): React.JSX.Element {
   const { t } = useTextesSettings()
   const [models, setModels] = useState<RuntimeModel[]>([])
@@ -141,9 +294,7 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
   const [modePending, setModePending] = useState<Record<string, boolean>>({})
   const [speedChanges, setSpeedChanges] = useState<Record<string, SpeedChange | undefined>>({})
   const [accounts, setAccounts] = useState<ClaudeAccountEntry[]>([])
-  const [accountBusy, setAccountBusy] = useState(false)
-  /** Dernier échec d'une action de compte (ajout/bascule/retrait) — affiché, jamais avalé. */
-  const [accountError, setAccountError] = useState<string | null>(null)
+  const [comptesAgy, setComptesAgy] = useState<AgyAccountsPayload | null>(null)
   /** Dernier échec d'une action LOCALE à un provider (test / mode / reconnexion), par provider.
    *  Trois `catch` muets rendaient « Tester », « Se reconnecter » et « Mettre en standby »
    *  apparemment sans effet — et `changeProviderMode` n'en avait aucun, donc rejet non géré. */
@@ -190,6 +341,20 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
     setBinding(nextRoles.orchestrator ?? null)
     setLoaded(true)
   }, [])
+  const gesteClaude = useGesteDeComptes(reloadCatalog)
+  const gesteAgy = useGesteDeComptes(reloadCatalog)
+  const signalerEchecAgy = gesteAgy.signalerEchec
+
+  const reloadComptesAgy = useCallback(async (): Promise<void> => {
+    try {
+      // Appel optionnel, comme `claudeAccounts` : un preload plus ancien n'a pas ce canal.
+      const charge = await window.api.agyAccounts?.()
+      if (charge) setComptesAgy(charge)
+    } catch (raison) {
+      // La liste précédente reste affichée, et la panne est dite sous les cartes.
+      signalerEchecAgy(raison)
+    }
+  }, [signalerEchecAgy])
 
   const invalidatePendingReloads = (): void => {
     reloadGenerationRef.current += 1
@@ -205,12 +370,15 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
     void Promise.resolve().then(reloadCatalog)
     const off = window.api.onAppEvent((event) => {
       if (event.type === 'refresh' && event.scope === 'roles') void reloadCatalog()
+      // Le principal annonce chaque changement de compte Gemini (bascule, compte revenu du terminal
+      // de connexion) : sans cette relecture, sa carte n'apparaissait qu'en rouvrant Réglages.
+      if (event.type === 'refresh' && event.scope === 'agyAccounts') void reloadComptesAgy()
     })
     return () => {
       invalidatePendingReloads()
       off()
     }
-  }, [active, reloadCatalog])
+  }, [active, reloadCatalog, reloadComptesAgy])
 
   const byProvider = useMemo(() => {
     const map = new Map<string, RuntimeModel[]>()
@@ -364,38 +532,11 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
     void Promise.resolve().then(reloadAccounts)
   }, [active, reloadAccounts])
 
-  // Toute mutation de comptes rend la liste a jour : on la reprend telle quelle plutot que de
-  // recalculer l'etat cote renderer, pour qu'il n'existe qu'UNE verite (celle du store principal).
-  const runAccountAction = async (
-    action: () => Promise<{ accounts: ClaudeAccountEntry[] } | { ok: true }>
-  ): Promise<void> => {
-    if (accountBusy) return
-    setAccountBusy(true)
-    setAccountError(null)
-    try {
-      const result = await action()
-      if ('accounts' in result) setAccounts(result.accounts)
-      // Le compte actif change AUSSI les quotas mesures : la barre de quota de la zone de saisie
-      // vit dans un autre composant. Le signal part AVANT `reloadCatalog()`, qui re-teste l'auth en
-      // lancant les CLI (plusieurs secondes) : place APRES, la barre restait sur le quota de
-      // l'ancien compte pendant toute cette attente, et semblait ne se mettre a jour qu'au clic.
-      window.dispatchEvent(new CustomEvent('autowin:quotas-stale'))
-      // Le compte actif change l'identite du CLI : le badge d'auth affiche ne vaut plus rien tant
-      // qu'il n'a pas ete re-teste. On recharge donc les statuts au lieu de laisser un vert perime.
-      await reloadCatalog()
-      // SECOND signal, apres le re-test d'auth : la sonde de quota lancee a l'instant de la bascule
-      // peut encore repondre pour l'ANCIEN compte (appel deja en vol, ou 429 sur le nouveau token).
-      // Sans cette relecture, la barre restait sur le chiffre precedent jusqu'au clic.
-      window.dispatchEvent(new CustomEvent('autowin:quotas-stale'))
-    } catch (error) {
-      // fail-open sur la LISTE (on garde l'affichage précédent plutôt qu'un écran vide), mais
-      // l'échec est DIT : un `catch {}` muet rendait « + Ajouter un compte » sans effet apparent —
-      // rien ne se créait et aucune raison n'était visible, donc rien de diagnosticable.
-      setAccountError(error instanceof Error ? error.message : String(error))
-    } finally {
-      setAccountBusy(false)
-    }
-  }
+  useEffect(() => {
+    if (!active) return
+    // Différé d'une micro-tâche, pour la même raison que la liste Claude juste au-dessus.
+    void Promise.resolve().then(reloadComptesAgy)
+  }, [active, reloadComptesAgy])
 
   const changeDefaultModel = async (option: OrchestratorModelOption): Promise<void> => {
     if (modelPending) return
@@ -530,61 +671,60 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
                 </p>
               )}
               {provider === 'claude' && (
-                <div className="router-accounts" data-testid="claude-accounts">
-                  <span className="router-accounts-title">{t('routeur.comptes')}</span>
-                  <div className="router-accounts-list">
-                    {accounts.map((account) => (
-                      <span key={account.id} className="router-account">
-                        <button
-                          type="button"
-                          className={`router-account-chip${account.active ? ' is-active' : ''}`}
-                          aria-pressed={account.active}
-                          disabled={accountBusy || account.active}
-                          title={account.email ?? account.displayName}
-                          onClick={() =>
-                            void runAccountAction(() => window.api.claudeAccountSwitch(account.id))
-                          }
-                        >
-                          {account.displayName}
-                          {account.tier && <em className="router-account-tier">{account.tier}</em>}
-                        </button>
-                        {account.id !== 'default' && (
-                          <button
-                            type="button"
-                            className="router-account-remove"
-                            aria-label={t('routeur.retirer', { nom: account.displayName })}
-                            disabled={accountBusy}
-                            onClick={() =>
-                              void runAccountAction(() =>
-                                window.api.claudeAccountRemove(account.id)
-                              )
-                            }
-                          >
-                            ×
-                          </button>
-                        )}
-                      </span>
-                    ))}
-                    <button
-                      type="button"
-                      className="router-account-add"
-                      disabled={accountBusy}
-                      onClick={() => void runAccountAction(() => window.api.claudeAccountAdd())}
-                    >
-                      {t('routeur.ajouterCompte')}
-                    </button>
-                  </div>
-                  {accountError && (
-                    <p
-                      className="router-account-error"
-                      role="alert"
-                      data-testid="claude-account-error"
-                    >
-                      {t('routeur.actionImpossible', { raison: accountError })}
-                    </p>
-                  )}
-                  <p className="router-hint">{t('routeur.comptes.aide')}</p>
-                </div>
+                <RangeeDeComptes
+                  famille="claude"
+                  titre={t('routeur.comptes')}
+                  aide={t('routeur.comptes.aide')}
+                  comptes={accounts}
+                  geste={gesteClaude}
+                  retirable={(account) => account.id !== 'default'}
+                  onBasculer={(id) =>
+                    void gesteClaude.lancer(
+                      () => window.api.claudeAccountSwitch(id),
+                      (charge) => setAccounts(charge.accounts)
+                    )
+                  }
+                  onRetirer={(id) =>
+                    void gesteClaude.lancer(
+                      () => window.api.claudeAccountRemove(id),
+                      (charge) => setAccounts(charge.accounts)
+                    )
+                  }
+                  onAjouter={() =>
+                    void gesteClaude.lancer(
+                      () => window.api.claudeAccountAdd(),
+                      (charge) => setAccounts(charge.accounts)
+                    )
+                  }
+                />
+              )}
+              {provider === 'agy' && (
+                <RangeeDeComptes
+                  famille="agy"
+                  titre={t('routeur.comptesGemini')}
+                  aide={t('routeur.comptesGemini.aide')}
+                  comptes={comptesAgy?.accounts ?? []}
+                  geste={gesteAgy}
+                  // Le principal refuse de retirer le compte actif (sa session est celle qu'agy lit)
+                  // et le compte par défaut (la session d'origine du poste) : pas de croix sur eux.
+                  retirable={(account) => account.id !== 'default' && !account.active}
+                  niveau={(tier) => (NIVEAU_GEMINI[tier] ? t(NIVEAU_GEMINI[tier]) : tier)}
+                  // Pendant un ajout, la session active est rangée et retirée pour `agy login` :
+                  // cliquer sa carte abandonne l'ajout et la remet en place.
+                  actifCliquable={comptesAgy?.addPending}
+                  enCours={
+                    comptesAgy?.addPending ? t('routeur.comptesGemini.connexionEnCours') : undefined
+                  }
+                  onBasculer={(id) =>
+                    void gesteAgy.lancer(() => window.api.agyAccountSwitch(id), setComptesAgy)
+                  }
+                  onRetirer={(id) =>
+                    void gesteAgy.lancer(() => window.api.agyAccountRemove(id), setComptesAgy)
+                  }
+                  onAjouter={() =>
+                    void gesteAgy.lancer(() => window.api.agyAccountAdd(), setComptesAgy)
+                  }
+                />
               )}
               {st.detail && st.status !== 'standby' && (
                 <p

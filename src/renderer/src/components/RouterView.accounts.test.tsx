@@ -74,6 +74,8 @@ describe('RouterView — comptes Claude', () => {
     await act(async () => root.render(createElement(RouterView, {})))
     await flush()
 
+    // Le titre nomme Claude : sans lui, la rangée Claude et la rangée Gemini se confondraient.
+    expect(container.querySelector('.router-accounts-title')!.textContent).toBe('Comptes Claude')
     expect(chips().map((chip) => chip.textContent)).toEqual([
       'prenom.nom@example.comteam',
       'perso@gmail.commax'
@@ -279,5 +281,204 @@ describe('RouterView — comptes Claude', () => {
     expect(tiers).toEqual(['team', 'max'])
     // Le nom seul ne suffit plus a les separer : c'est bien la pastille qui porte la distinction.
     expect(chips()[0].textContent).not.toBe(chips()[1].textContent)
+  })
+})
+
+/**
+ * Comptes Gemini (agy) : la même rangée de cartes que Claude, sur les canaux `agyAccounts*`.
+ * Une seule session Gemini pour toute l'app : la bascule est REFUSÉE pendant un tour Gemini, et ce
+ * refus doit se lire en clair (pas l'enveloppe technique d'Electron, pas un catch muet).
+ */
+describe('RouterView — comptes Gemini', () => {
+  const deuxComptes = (actif: string): Record<string, unknown> => ({
+    activeId: actif,
+    addPending: false,
+    accounts: [
+      {
+        id: 'default',
+        displayName: 'perso@gmail.com',
+        email: 'perso@gmail.com',
+        tier: 'gratuit',
+        active: actif === 'default'
+      },
+      {
+        id: 'compte-2',
+        displayName: 'abonne@gmail.com',
+        email: 'abonne@gmail.com',
+        tier: 'payant',
+        active: actif === 'compte-2'
+      },
+      {
+        id: 'compte-3',
+        displayName: 'autre@gmail.com',
+        email: 'autre@gmail.com',
+        tier: '',
+        active: actif === 'compte-3'
+      }
+    ]
+  })
+  const statutGemini = async (): Promise<unknown[]> => [
+    { provider: 'agy', status: 'authenticated', testable: true }
+  ]
+  const bloc = (): HTMLElement | null =>
+    container.querySelector<HTMLElement>('[data-provider="agy"] [data-testid="agy-accounts"]')
+  const cartes = (): HTMLButtonElement[] =>
+    Array.from(bloc()?.querySelectorAll<HTMLButtonElement>('.router-account-chip') ?? [])
+  const croix = (): HTMLButtonElement[] =>
+    Array.from(bloc()?.querySelectorAll<HTMLButtonElement>('.router-account-remove') ?? [])
+
+  async function monter(api: Record<string, unknown>): Promise<void> {
+    mountWith({ models: async () => [], providerStatus: statutGemini, ...api })
+    await act(async () => root.render(createElement(RouterView, {})))
+    await flush()
+  }
+
+  it('liste les comptes sous un titre propre à Gemini, niveau en puce, actif mis en avant', async () => {
+    await monter({ agyAccounts: async () => deuxComptes('compte-2') })
+
+    expect(bloc()!.querySelector('.router-accounts-title')!.textContent).toBe('Comptes Gemini')
+    expect(bloc()!.closest('.router-accounts-list')).toBeNull()
+    expect(bloc()!.querySelector('.router-accounts-list')).not.toBeNull()
+    expect(cartes().map((carte) => carte.textContent)).toEqual([
+      'perso@gmail.comgratuit',
+      'abonne@gmail.compayant',
+      // Niveau inconnu (« ») : aucune puce plutôt qu'une puce vide.
+      'autre@gmail.com'
+    ])
+    expect(cartes()[1].className).toContain('is-active')
+    expect(cartes()[1].getAttribute('aria-pressed')).toBe('true')
+    expect(cartes()[1].disabled).toBe(true)
+    expect(cartes()[0].disabled).toBe(false)
+    expect(cartes()[0].title).toBe('perso@gmail.com')
+    // Ni le compte par défaut ni le compte actif ne se retirent : seul compte-3 a sa croix.
+    expect(croix().map((bouton) => bouton.getAttribute('aria-label'))).toEqual([
+      'Retirer autre@gmail.com'
+    ])
+    expect(bloc()!.textContent).toContain('Un seul compte Gemini actif pour toute l’app')
+    // Le bloc Claude, s'il était là, ne porterait pas ce titre : il n'existe pas sans fournisseur Claude.
+    expect(container.querySelector('[data-testid="claude-accounts"]')).toBeNull()
+  })
+
+  it('bascule en un clic et re-teste les statuts', async () => {
+    const agyAccountSwitch = vi.fn(async () => deuxComptes('default'))
+    const providerStatus = vi.fn(statutGemini)
+    await monter({
+      providerStatus,
+      agyAccounts: async () => deuxComptes('compte-2'),
+      agyAccountSwitch
+    })
+
+    const avant = providerStatus.mock.calls.length
+    await act(async () => {
+      cartes()[0].click()
+    })
+    await flush()
+
+    expect(agyAccountSwitch).toHaveBeenCalledWith('default')
+    expect(cartes()[0].getAttribute('aria-pressed')).toBe('true')
+    expect(cartes()[1].disabled).toBe(false)
+    expect(providerStatus.mock.calls.length).toBeGreaterThan(avant)
+  })
+
+  it('ajoute un compte : connexion en cours annoncée, la carte active redevient cliquable', async () => {
+    const enAttente = { ...deuxComptes('default'), addPending: true }
+    const agyAccountAdd = vi.fn(async () => enAttente)
+    await monter({ agyAccounts: async () => deuxComptes('default'), agyAccountAdd })
+
+    expect(bloc()!.querySelector('[role="status"]')).toBeNull()
+    await act(async () => {
+      bloc()!.querySelector<HTMLButtonElement>('.router-account-add')!.click()
+    })
+    await flush()
+
+    expect(agyAccountAdd).toHaveBeenCalled()
+    expect(bloc()!.querySelector('[role="status"]')!.textContent).toContain('Connexion en cours')
+    // La session de la carte active a été rangée pour la connexion : la cliquer abandonne l'ajout
+    // et la reprend. Désactivée, elle laissait l'utilisateur sans retour si le terminal est fermé.
+    expect(cartes()[0].getAttribute('aria-pressed')).toBe('true')
+    expect(cartes()[0].disabled).toBe(false)
+  })
+
+  it('retire un compte rangé par sa croix', async () => {
+    const agyAccountRemove = vi.fn(async () => ({
+      ...deuxComptes('compte-2'),
+      accounts: (deuxComptes('compte-2').accounts as unknown[]).slice(0, 2)
+    }))
+    await monter({ agyAccounts: async () => deuxComptes('compte-2'), agyAccountRemove })
+
+    await act(async () => {
+      croix()[0].click()
+    })
+    await flush()
+
+    expect(agyAccountRemove).toHaveBeenCalledWith('compte-3')
+    expect(cartes()).toHaveLength(2)
+    expect(croix()).toHaveLength(0)
+  })
+
+  it('le refus pendant un tour Gemini se lit en clair, la liste reste en place', async () => {
+    const refus =
+      'Changement de compte Gemini refusé : Gemini (agy) travaille encore (1 processus : agy). ' +
+      'Réessaie quand le tour Gemini en cours est fini.'
+    await monter({
+      agyAccounts: async () => deuxComptes('compte-2'),
+      // Le rejet tel qu'Electron 44 le livre au renderer depuis un `ipcMain.handle` qui lève.
+      agyAccountSwitch: async () => {
+        throw new Error(`Error invoking remote method 'os:agyAccounts:switch': Error: ${refus}`)
+      }
+    })
+    await act(async () => {
+      cartes()[0].click()
+    })
+    await flush()
+
+    const alerte = container.querySelector<HTMLElement>('[data-testid="agy-account-error"]')
+    expect(alerte!.getAttribute('role')).toBe('alert')
+    expect(alerte!.className).toBe('router-account-error')
+    expect(alerte!.textContent).toBe(`Action impossible : ${refus}`)
+    expect(cartes()).toHaveLength(3)
+    expect(cartes()[1].getAttribute('aria-pressed')).toBe('true')
+    // L'échec Gemini ne s'affiche pas sous les comptes Claude.
+    expect(container.querySelector('[data-testid="claude-account-error"]')).toBeNull()
+  })
+
+  it('un échec de lecture de la liste est dit, pas avalé', async () => {
+    await monter({
+      agyAccounts: async () => {
+        throw new Error(
+          "Error invoking remote method 'os:agyAccounts:list': Error: coffre illisible"
+        )
+      }
+    })
+
+    expect(container.querySelector('[data-testid="agy-account-error"]')!.textContent).toBe(
+      'Action impossible : coffre illisible'
+    )
+  })
+
+  it('relit la liste quand le principal annonce un changement (compte revenu du terminal)', async () => {
+    let ecouteur: (event: { type: string; scope?: string }) => void = () => undefined
+    const agyAccounts = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ...deuxComptes('default'),
+        accounts: (deuxComptes('default').accounts as unknown[]).slice(0, 1)
+      })
+      .mockResolvedValue(deuxComptes('default'))
+    await monter({
+      agyAccounts,
+      onAppEvent: vi.fn((callback: typeof ecouteur) => {
+        ecouteur = callback
+        return () => undefined
+      })
+    })
+    expect(cartes()).toHaveLength(1)
+
+    await act(async () => {
+      ecouteur({ type: 'refresh', scope: 'agyAccounts' })
+    })
+    await flush()
+
+    expect(cartes()).toHaveLength(3)
   })
 })
