@@ -7,6 +7,8 @@ export type ProviderMode = 'active' | 'standby'
 
 export interface ProviderState {
   mode: ProviderMode
+  /** Préférence uniquement. L'autorisation du compte ne se conserve jamais sur disque. */
+  fastMode?: boolean
   lastProbe?: {
     status: AuthStatus
     checkedAt: number
@@ -35,9 +37,10 @@ function validProvider(provider: string): string {
 
 function sanitizeState(value: unknown): ProviderState | undefined {
   if (!value || typeof value !== 'object') return undefined
-  const input = value as { mode?: unknown; lastProbe?: unknown }
+  const input = value as { mode?: unknown; fastMode?: unknown; lastProbe?: unknown }
   if (input.mode !== 'active' && input.mode !== 'standby') return undefined
   const state: ProviderState = { mode: input.mode }
+  if (typeof input.fastMode === 'boolean') state.fastMode = input.fastMode
   if (input.lastProbe && typeof input.lastProbe === 'object') {
     const probe = input.lastProbe as { status?: unknown; checkedAt?: unknown }
     if (
@@ -109,6 +112,12 @@ export class ProviderStateStore {
   setMode(provider: string, mode: ProviderMode): ProviderState {
     const id = validProvider(provider)
     return this.mutate(id, (current) => ({ ...current, mode }))
+  }
+
+  setFastMode(provider: string, fastMode: boolean): ProviderState {
+    const id = validProvider(provider)
+    if (typeof fastMode !== 'boolean') throw new Error('Mode Fast invalide, booléen attendu.')
+    return this.mutate(id, (current) => ({ ...current, fastMode }))
   }
 
   recordProbe(provider: string, status: AuthStatus, checkedAt = Date.now()): ProviderState {

@@ -1,21 +1,16 @@
 /**
  * LES CANAUX DES FOURNISSEURS DE MODÈLES, sortis de `src/main/index.ts`.
  *
- * Quatre canaux : lancer une connexion, lire le statut d'authentification au chargement de la page
- * Routeur, basculer un fournisseur entre actif et veille, et tester réellement une connexion.
- *
- * Déplacement MÉCANIQUE depuis `index.ts` : corps identiques, mêmes gardes d'expéditeur, mêmes
- * refus (fournisseur hors liste, mode inconnu), mêmes bornes de temps. Deux règles de fond que le
- * déplacement ne touche pas :
- *   - le statut au CHARGEMENT reste local et pas cher : `claude`/`kimi`/`gemini` n'y sont sondés
- *     que pour leur PRÉSENCE, jamais déclarés authentifiés sans un test réel ;
- *   - le TEST explicite passe par le superviseur d'exécution, avec un vrai mini-appel borné.
- *
- * La sonde `probeProviderConnection` vient avec eux : le canal de test en était le seul appelant.
+ * La présence, la veille et le choix de vitesse se lisent localement. Seul « Tester »
+ * déclenche un appel de contrôle, toujours en Standard et sous le superviseur d'exécution.
  */
 import { ipcMain } from 'electron'
 import { assertTrustedRendererSender } from './ipc-senders'
-import { guardString } from './ipc-guards'
+import { guardBoolean, guardString } from './ipc-guards'
+import type { AppEvent } from '../commands/commands'
+import { fastAutorise, findModel, type ImportedModel } from '../modeles/models'
+import { quandDroitsFastChangent } from '../providers/fast-mode'
+import type { SendOptions } from '../providers/types'
 import { ROUTED_PROVIDERS, type RoutedProvider } from '../providers/routed-providers'
 import {
   buildProviderStatuses,
@@ -26,12 +21,39 @@ import {
 import { SERVICES_HTTP } from '../providers/services-http'
 import { compileExecutionQuote } from '../orchestration/execution-quote'
 import type { AutowinOS } from '../app/os'
-import type { ProviderStateStore, ProviderMode } from '../providers/provider-state-store'
+import type { ProviderState, ProviderStateStore } from '../providers/provider-state-store'
 
 /** Ce que les canaux des fournisseurs prenaient dans `index.ts` — désormais passé explicitement. */
 export type ProvidersIpcDeps = {
   os: AutowinOS
   providerStateStore: ProviderStateStore
+  broadcast: (event: AppEvent) => void
+}
+
+function fournisseurRoute(provider: unknown): RoutedProvider {
+  const id = guardString(provider, 'provider')
+  if (!ROUTED_PROVIDERS.includes(id)) throw new Error('Provider non supporté.')
+  return id
+}
+
+function connexionPerdue(etat: ProviderState): boolean {
+  return etat.lastProbe?.status === 'expired' || etat.lastProbe?.status === 'absent'
+}
+
+// La vitesse et l'effort sont indépendants (https://learn.chatgpt.com/docs/agent-configuration/speed
+// et https://code.claude.com/docs/en/fast-mode). supportsFast décrit la voie du chat. Un agent
+// peut utiliser un autre compte ou demander service_tier par exec au lieu de Responses.
+// https://learn.chatgpt.com/docs/config-file/config-reference
+// https://developers.openai.com/api/docs/guides/fast-mode
+function accepteFast(modele: ImportedModel, opts: SendOptions = {}): boolean {
+  const compatible = opts.execution
+    ? (modele.fastCompatible ?? modele.supportsFast)
+    : modele.supportsFast
+  return (
+    compatible === true &&
+    modele.fastCompatible !== false &&
+    fastAutorise(modele.provider, modele.model, opts)
+  )
 }
 
 /**
@@ -43,7 +65,7 @@ const PROVIDER_PROBE_TIMEOUT_MS = 20_000
 
 async function probeProviderConnection(
   id: RoutedProvider,
-  { os, providerStateStore }: ProvidersIpcDeps
+  { os, providerStateStore }: Pick<ProvidersIpcDeps, 'os' | 'providerStateStore'>
 ): Promise<{ provider: RoutedProvider; status: ReturnType<typeof probeResultStatus> | 'standby' }> {
   if (providerStateStore.get(id).mode === 'standby') {
     return { provider: id, status: 'standby' }
@@ -75,6 +97,7 @@ async function probeProviderConnection(
         // Probe minimal : aucun kit système injecté, pour éviter de facturer le contexte applicatif.
         os.registry.send(id, [{ role: 'user', content: 'ping' }], {
           system: '',
+          fastMode: false,
           signal: timeoutController.signal
         }),
         timeout
@@ -98,7 +121,44 @@ async function probeProviderConnection(
   }
 }
 
-export function registerProvidersIpc({ os, providerStateStore }: ProvidersIpcDeps): void {
+export function registerProvidersIpc({
+  os,
+  providerStateStore,
+  broadcast
+}: ProvidersIpcDeps): void {
+  const actualiser = (): void => broadcast({ type: 'refresh', scope: 'roles' })
+  quandDroitsFastChangent(actualiser)
+  os.registry.configurerFast(
+    (provider, opts) => {
+      const { model } = opts
+      if (!model || !ROUTED_PROVIDERS.includes(provider)) return
+      const catalogue = os.roles.getCatalog()
+      if (!catalogue) return
+      const cible =
+        findModel(catalogue, model.includes('/') ? model : `${provider}/${model}`) ??
+        catalogue.find((m) => m.provider === provider && m.model === model)
+      // Laisser intacts les identifiants des fournisseurs sans gestion de la vitesse.
+      if (cible?.provider !== provider || (cible.fastCompatible ?? cible.supportsFast) !== true)
+        return
+      const etat = providerStateStore.get(provider)
+      return {
+        model: cible.model,
+        fastMode:
+          etat.fastMode === true &&
+          etat.mode === 'active' &&
+          !connexionPerdue(etat) &&
+          accepteFast(cible, opts)
+      }
+    },
+    ({ model }) => {
+      // L'adaptateur a retiré le droit, y compris si Claude a répondu en Standard.
+      broadcast({
+        type: 'toast',
+        text: `Fast refusé pour ${model}. Ce modèle restera en Standard sur cette connexion jusqu’à une nouvelle autorisation.`
+      })
+      actualiser()
+    }
+  )
   // Chaque appel réel réussi remet le statut à jour (2026-10-28). Sans lui, seul le
   // bouton « Tester » l'écrivait : un « expiré » du 13/10 a bloqué quinze jours tout choix de modèle
   // Claude dans les sélecteurs, alors que tous les tours passaient.
@@ -110,8 +170,7 @@ export function registerProvidersIpc({ os, providerStateStore }: ProvidersIpcDep
     os.startProviderLogin(guardString(provider, 'provider'))
     return { ok: true }
   })
-  // Page Routeur — statut d'auth au CHARGEMENT (cheap/local) : présence du CLI seulement, connecté
-  // pour ChatGPT (JAMAIS « authenticated » sans probe réel). Borné.
+  // La présence d'un CLI ne suffit pas à déclarer le compte connecté.
   ipcMain.handle('os:providerStatus', async (event) => {
     assertTrustedRendererSender(event, 'Provider status')
     const bounded = (p: Promise<boolean>): Promise<boolean> =>
@@ -130,7 +189,7 @@ export function registerProvidersIpc({ os, providerStateStore }: ProvidersIpcDep
         }
       })
     }
-    // Aucun spawn de sondage pour les moteurs retirés (Kimi, Gemini) : leur statut n'est plus publié.
+    // Aucun sondage des anciens identifiants kimi et gemini.
     const [claudeResponds, codexResponds, agyResponds, grokResponds] = await Promise.all([
       responds('claude'),
       responds('codex'),
@@ -161,21 +220,28 @@ export function registerProvidersIpc({ os, providerStateStore }: ProvidersIpcDep
   })
   ipcMain.handle('os:providerMode:set', (event, provider: unknown, mode: unknown) => {
     assertTrustedRendererSender(event, 'Provider mode')
-    const id = guardString(provider, 'provider')
-    if (!ROUTED_PROVIDERS.includes(id as RoutedProvider)) {
-      throw new Error('Provider non supporté.')
-    }
+    const id = fournisseurRoute(provider)
     if (mode !== 'active' && mode !== 'standby') throw new Error('Mode provider invalide.')
-    return providerStateStore.setMode(id, mode as ProviderMode)
+    return providerStateStore.setMode(id, mode)
   })
-  // Bouton « Tester » — probe RÉEL borné à la demande (claude/kimi) : un vrai mini-tour dont
+  ipcMain.handle('os:providerFastMode:set', (event, provider: unknown, fastMode: unknown) => {
+    assertTrustedRendererSender(event, 'Provider Fast mode')
+    const id = fournisseurRoute(provider)
+    const activer = guardBoolean(fastMode, 'fastMode')
+    // Le retour à Standard reste possible après la disparition du modèle ou du compte.
+    if (
+      activer &&
+      (connexionPerdue(providerStateStore.get(id)) ||
+        !os.roles.getCatalog()?.some((m) => m.provider === id && accepteFast(m)))
+    ) {
+      throw new Error('Fast indisponible pour les modèles de ce compte.')
+    }
+    return providerStateStore.setFastMode(id, activer)
+  })
+  // Bouton « Tester » — probe RÉEL borné à la demande : un vrai mini-tour dont
   // l'erreur d'auth révèle l'expiration. Timeout/exception → unknown (jamais authenticated).
   ipcMain.handle('os:providerTest', async (event, provider: unknown) => {
     assertTrustedRendererSender(event, 'Provider test')
-    const id = guardString(provider, 'provider')
-    if (!ROUTED_PROVIDERS.includes(id as RoutedProvider)) {
-      throw new Error('Provider non supporté.')
-    }
-    return probeProviderConnection(id as RoutedProvider, { os, providerStateStore })
+    return probeProviderConnection(fournisseurRoute(provider), { os, providerStateStore })
   })
 }

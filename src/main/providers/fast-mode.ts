@@ -8,6 +8,13 @@ interface Releve {
 }
 
 const droits = new Map<FastModeTransport, Releve>()
+let actualiser: (() => void) | undefined
+
+/** Une réponse peut rétablir un droit sans rechargement du catalogue. Les refus passent
+ * par onFastModeDenied pour transmettre aussi l'avis propre à l'appel. */
+export function quandDroitsFastChangent(temoin: (() => void) | undefined): void {
+  actualiser = temoin
+}
 
 export interface DroitFast {
   refuser(opts: SendOptions, reason: string, portee?: 'compte' | 'modele'): void
@@ -23,17 +30,16 @@ export function porteeRefusFast(message: string): 'compte' | 'modele' {
 /** Une réponse qui annonce explicitement son palier prouve ce modèle et cette voie seulement. */
 export function confirmerFastResponses(compte: string, model: string): void {
   const releve = droits.get('codex-responses')
-  if (releve?.compte === compte) releve.modeles.add(model)
-  else releverDroitsFast('codex-responses', compte, [model])
+  const connus = releve?.compte === compte ? releve.modeles : []
+  releverDroitsFast('codex-responses', compte, [...connus, model])
 }
 
 /** Une perte de capacité au catalogue vaut aussi pour les anciennes preuves HTTP. */
 export function restreindreFastResponses(compatibles: readonly string[]): void {
   const releve = droits.get('codex-responses')
   if (!releve) return
-  for (const modele of releve.modeles) {
-    if (!compatibles.includes(modele)) releve.modeles.delete(modele)
-  }
+  const conserves = [...releve.modeles].filter((modele) => compatibles.includes(modele))
+  releverDroitsFast('codex-responses', releve.compte, conserves)
 }
 
 export function releverDroitsFast(
@@ -41,8 +47,20 @@ export function releverDroitsFast(
   compte: string | undefined,
   modeles: readonly string[]
 ): void {
-  if (!compte || !modeles.length) droits.delete(transport)
-  else droits.set(transport, { compte, modeles: new Set(modeles) })
+  if (!compte || !modeles.length) {
+    if (droits.delete(transport)) actualiser?.()
+    return
+  }
+  const avant = droits.get(transport)
+  const suivants = new Set(modeles)
+  if (
+    avant?.compte === compte &&
+    avant.modeles.size === suivants.size &&
+    modeles.every((m) => avant.modeles.has(m))
+  )
+    return
+  droits.set(transport, { compte, modeles: suivants })
+  actualiser?.()
 }
 
 /** L'appel conserve le compte de départ. Un refus tardif ne doit jamais pénaliser un autre compte. */

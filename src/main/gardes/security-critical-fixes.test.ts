@@ -949,7 +949,13 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //     PREMIERE ligne. Seul un booleen compte ; n'ecrit que `demandes-autorisees.json` (donnees
     //     de l'app), jamais lu sur le partage.
     //   `unguarded` reste VIDE.
-    expect(handlers).toHaveLength(322)
+    // 2026-12-13 — 322 → 326 mesurés avant Fast, puis 327 avec le nouveau canal.
+    //   ipc/agy-comptes.ts : os:agyAccounts:list, :add, :switch et :remove vérifient
+    //   l'expéditeur avant tout accès aux comptes Gemini (« Gemini accounts … »).
+    //   ipc/providers.ts : os:providerFastMode:set vérifie l'expéditeur (« Provider Fast mode »),
+    //   le fournisseur et le booléen. L'activation exige un droit actuel sur un modèle du compte.
+    //   Seule la préférence locale est enregistrée. Aucun canal sans garde.
+    expect(handlers).toHaveLength(327)
     expect(unguarded).toEqual([])
   })
 
