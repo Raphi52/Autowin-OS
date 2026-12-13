@@ -36,10 +36,8 @@ import type {
 } from './chat-view-types'
 import { declarerVueChatMontee } from './vue-chat-montee'
 import { lireBrouillons } from './brouillons-persistes'
-import {
-  type OrchestratorAccounts,
-  type OrchestratorProviderStatus
-} from './OrchestratorModelSelector'
+import type { OrchestratorAccounts } from './OrchestratorModelSelector'
+import { lireStatutsFournisseurs, useStatutsFournisseurs } from './vitesse-fournisseur'
 import { ChatMosaic } from './ChatMosaic'
 import { WorkflowsPanel } from './WorkflowsPanel'
 // La classe `.lisere-dessus` vit dans cette feuille : importee ICI et non « heritee » d'une
@@ -69,6 +67,7 @@ import {
   type RuntimeModel,
   type ModeleDuFil,
   texteFil,
+  traceSilentFailure,
   lireJaugesMemorisees,
   lireContextesMemorises,
   NEW_DRAFT_KEY,
@@ -352,9 +351,7 @@ export function ChatView({
     () => new Set()
   )
   const [modelCatalog, setModelCatalog] = useState<RuntimeModel[]>([])
-  const [providerStatuses, setProviderStatuses] = useState<
-    OrchestratorProviderStatus[] | undefined
-  >(undefined)
+  const [providerStatuses, setProviderStatuses] = useStatutsFournisseurs()
   const [orchestratorBinding, setOrchestratorBinding] = useState<{
     provider: string
     model?: string
@@ -642,38 +639,55 @@ export function ChatView({
   function getComposerDraft(key: string): ComposerDraft {
     return composerDraftsRef.current.get(key) ?? { input: '', attachments: [], error: null }
   }
-  async function refreshRuntimeIdentity(forceModels = false): Promise<ChatRuntimeIdentity> {
-    const generation = ++runtimeRefreshGenerationRef.current
-    const [models, roles] = await Promise.all([window.api.models(forceModels), window.api.roles()])
-    const catalog = models as RuntimeModel[]
-    const binding = roles.orchestrator
-    const resolved = resolveChatRuntimeIdentity(
-      {
-        orchestrator: {
-          slotId: 'orchestrator',
-          provider: binding.provider,
-          modelId: binding.model ?? '',
-          reasoningEffort: binding.reasoningEffort ?? 'auto'
-        }
-      },
-      catalog,
-      binding
-    )
-    if (generation === runtimeRefreshGenerationRef.current) {
+  const refreshRuntimeIdentity = useCallback(
+    async (forceModels = false): Promise<ChatRuntimeIdentity> => {
+      const generation = ++runtimeRefreshGenerationRef.current
+      // Au changement de compte, même le modèle resté à l'écran doit refaire la preuve du droit.
+      setModelCatalog((actuels) =>
+        actuels.some((m) => m.supportsFast)
+          ? actuels.map((m) => (m.supportsFast ? { ...m, supportsFast: false } : m))
+          : actuels
+      )
+      const [models, roles] = await Promise.all([
+        window.api.models(forceModels),
+        window.api.roles()
+      ])
+      const catalog = models as RuntimeModel[]
+      const binding = roles.orchestrator
+      const resolved = resolveChatRuntimeIdentity(
+        {
+          orchestrator: {
+            slotId: 'orchestrator',
+            provider: binding.provider,
+            modelId: binding.model ?? '',
+            reasoningEffort: binding.reasoningEffort ?? 'auto'
+          }
+        },
+        catalog,
+        binding
+      )
+      if (generation !== runtimeRefreshGenerationRef.current) return resolved
       setModelCatalog(catalog)
       setOrchestratorBinding(binding)
       setModelCatalogLoaded(true)
       setRuntimeIdentity(resolved)
-    }
-    void Promise.resolve(window.api.providerStatus?.())
-      .then((liste) => {
-        if (generation === runtimeRefreshGenerationRef.current && Array.isArray(liste)) {
-          setProviderStatuses(liste as OrchestratorProviderStatus[])
-        }
-      })
-      .catch(() => undefined)
-    return resolved
-  }
+      // Le modèle et l'effort restent utilisables. Seule la vitesse attend le statut du même
+      // chargement ou une confirmation plus récente, reçue de Routage entre-temps.
+      setProviderStatuses((actuels) => actuels.map((s) => ({ ...s, vitesseEnAttente: true })))
+      void lireStatutsFournisseurs()
+        .then((appliquer) => {
+          if (generation === runtimeRefreshGenerationRef.current) {
+            setProviderStatuses(appliquer)
+          }
+        })
+        .catch((error: unknown) => {
+          if (generation === runtimeRefreshGenerationRef.current) setProviderStatuses([])
+          traceSilentFailure('provider-status', error)
+        })
+      return resolved
+    },
+    [setProviderStatuses]
+  )
 
   // ---- Relais vers les modules voisins (chat-view-*.ts) : mêmes noms, mêmes signatures ; chaque
   // relais passe au module les valeurs de CE rendu, comme le faisait la fonction quand elle vivait ici.
@@ -1291,8 +1305,11 @@ export function ChatView({
   useEffect(() => brancherLeChatAuMontageRef.current(), [])
 
   useEffect(() => {
-    if (isActive) void Promise.resolve().then(() => refreshRuntimeIdentity())
-  }, [isActive])
+    if (!isActive) return
+    void Promise.resolve()
+      .then(() => refreshRuntimeIdentity())
+      .catch((error: unknown) => traceSilentFailure('chat-runtime', error))
+  }, [isActive, refreshRuntimeIdentity])
   useFluxDuPilote({
     busyConversationsRef, compactionAutoRef, compactionEnAttenteRef, dernierMessageUtilisateurDe,
     lancerCompactionAuto, liveMessagesRef, patchLast, pilotFlushRef, publierFil,

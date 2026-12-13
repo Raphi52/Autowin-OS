@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { ModeFastFournisseur } from './ModeFastFournisseur'
+import {
+  lireStatutsFournisseurs,
+  useStatutsFournisseurs,
+  type ProviderStatus
+} from './vitesse-fournisseur'
 import { LIBELLES_FOURNISSEURS } from './provider-labels'
 import './RouterView.css'
 import { ModuleHeader } from './ModuleHeader'
@@ -19,10 +25,6 @@ import { useTextesSettings, type CleSettings } from '../textes-ecrans/settings'
  * Invariant : un badge ne ment jamais — « authentifié » n'apparaît que sur preuve réelle
  * (claude et ChatGPT via le bouton « Tester »).
  */
-type ProviderStatus = Awaited<ReturnType<typeof window.api.providerStatus>>[number] & {
-  fastMode?: boolean
-}
-
 // Les libellés vivent dans `textes-ecrans/settings.ts` (traduction anglaise).
 const STATUS_LABEL: Record<ProviderStatus['status'], CleSettings> = {
   authenticated: 'routeur.statut.authenticated',
@@ -46,87 +48,6 @@ interface Binding {
   provider: string
   model?: string
   reasoningEffort?: string
-}
-
-type SpeedChange = { pending: true } | { pending: false; reason?: string }
-
-function ProviderSpeed({
-  status,
-  models,
-  change,
-  onChange
-}: {
-  status: ProviderStatus
-  models: RuntimeModel[]
-  change?: SpeedChange
-  onChange: (fast: boolean) => void
-}): React.JSX.Element | null {
-  const { t } = useTextesSettings()
-  const description = useId()
-  const { provider, fastMode = false } = status
-  const fournisseur = PROVIDER_LABEL[provider] ?? provider
-  // Le catalogue complet inclut les alias masqués dans la bibliothèque. Deux alias de même
-  // libellé ne doivent pas faire croire à deux modèles compatibles différents.
-  const compatibles = new Set(
-    models
-      .filter((m) => m.provider === provider && m.supportsFast === true)
-      .map((m) => shortModelLabel(m.label || m.model, provider))
-  )
-  if (!compatibles.size && !fastMode) return null
-
-  // La préférence de service (service_tier) ne garantit pas la vitesse de la réponse.
-  // https://learn.chatgpt.com/docs/config-file/config-reference
-  // https://developers.openai.com/api/docs/guides/fast-mode
-  const cout =
-    provider === 'codex' || provider === 'claude' ? t(`routeur.vitesse.${provider}`) : null
-  return (
-    <div
-      className="router-speed"
-      role="group"
-      aria-label={t('routeur.vitesse.groupe', { fournisseur })}
-      aria-busy={!!change?.pending}
-    >
-      <div className="router-speed-choice">
-        <strong>{t('routeur.vitesse.titre')}</strong>
-        <span className="router-speed-options">
-          {[false, true].map((fast) => (
-            <button
-              key={String(fast)}
-              type="button"
-              aria-pressed={fastMode === fast}
-              aria-describedby={description}
-              aria-disabled={change?.pending || undefined}
-              disabled={fast && !compatibles.size}
-              onClick={() => {
-                if (!change?.pending && (fastMode !== fast || change)) onChange(fast)
-              }}
-            >
-              {fast ? 'Fast' : 'Standard'}
-            </button>
-          ))}
-        </span>
-        {change?.pending && <span role="status">{t('routeur.enregistrement')}</span>}
-      </div>
-      <div id={description} className="router-speed-info">
-        {compatibles.size ? (
-          <>
-            {cout && <strong>{cout}</strong>}
-            <span>{t('routeur.vitesse.portee', { fournisseur })}</span>
-            <span>
-              <b>{t('routeur.vitesse.modeles')}</b> · {[...compatibles].join(' · ')}
-            </span>
-          </>
-        ) : (
-          <strong>{t('routeur.vitesse.indisponible')}</strong>
-        )}
-      </div>
-      {change && !change.pending && (
-        <p className="router-account-error" role="alert">
-          {t('routeur.vitesse.nonConfirmee')} {change.reason}
-        </p>
-      )}
-    </div>
-  )
 }
 
 /**
@@ -285,14 +206,13 @@ const NIVEAU_GEMINI: Record<string, CleSettings> = {
 export function RouterView({ active = true }: { active?: boolean }): React.JSX.Element {
   const { t } = useTextesSettings()
   const [models, setModels] = useState<RuntimeModel[]>([])
-  const [statuses, setStatuses] = useState<ProviderStatus[]>([])
+  const [statuses, setStatuses] = useStatutsFournisseurs()
   const [binding, setBinding] = useState<Binding | null>(null)
   const [loaded, setLoaded] = useState(false)
   /** Échec du CHARGEMENT du catalogue — distinct d'un catalogue vide. */
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [testing, setTesting] = useState<Record<string, boolean>>({})
   const [modePending, setModePending] = useState<Record<string, boolean>>({})
-  const [speedChanges, setSpeedChanges] = useState<Record<string, SpeedChange | undefined>>({})
   const [accounts, setAccounts] = useState<ClaudeAccountEntry[]>([])
   const [comptesAgy, setComptesAgy] = useState<AgyAccountsPayload | null>(null)
   /** Dernier échec d'une action LOCALE à un provider (test / mode / reconnexion), par provider.
@@ -303,6 +223,8 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
   const [modelError, setModelError] = useState<string | null>(null)
   const [catalogActive, setCatalogActive] = useState(active)
   const reloadGenerationRef = useRef(0)
+  const lectureClaude = useRef(0)
+  const [erreurLectureClaude, setErreurLectureClaude] = useState<string | null>(null)
 
   if (catalogActive !== active) {
     setCatalogActive(active)
@@ -321,12 +243,12 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
     // Un échec de chargement N'EST PAS un poste vide : avaler les rejets affichait « Aucun provider
     // détecté. » sur une panne IPC, indiscernable d'un catalogue réellement vide et sans recours.
     let nextModels: unknown
-    let nextStatuses: unknown
+    let nextStatuses: Awaited<ReturnType<typeof lireStatutsFournisseurs>>
     let roles: unknown
     try {
       ;[nextModels, nextStatuses, roles] = await Promise.all([
         window.api.models(),
-        window.api.providerStatus(),
+        lireStatutsFournisseurs(),
         window.api.roles()
       ])
     } catch (reason) {
@@ -336,11 +258,11 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
     }
     if (generation !== reloadGenerationRef.current) return
     setModels(nextModels as RuntimeModel[])
-    setStatuses(nextStatuses as ProviderStatus[])
+    setStatuses(nextStatuses)
     const nextRoles = roles as Record<string, Binding>
     setBinding(nextRoles.orchestrator ?? null)
     setLoaded(true)
-  }, [])
+  }, [setStatuses])
   const gesteClaude = useGesteDeComptes(reloadCatalog)
   const gesteAgy = useGesteDeComptes(reloadCatalog)
   const signalerEchecAgy = gesteAgy.signalerEchec
@@ -358,6 +280,7 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
 
   const invalidatePendingReloads = (): void => {
     reloadGenerationRef.current += 1
+    lectureClaude.current += 1
   }
 
   const refreshBinding = useCallback(async (): Promise<void> => {
@@ -365,10 +288,31 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
     setBinding(roles.orchestrator ?? null)
   }, [])
 
+  const reloadAccounts = useCallback(async (): Promise<void> => {
+    const numero = ++lectureClaude.current
+    try {
+      // Un ancien preload peut ne pas encore exposer cette liste.
+      const payload = await window.api.claudeAccounts?.()
+      if (numero !== lectureClaude.current || !payload) return
+      setAccounts(payload.accounts)
+      setErreurLectureClaude(null)
+    } catch (raison) {
+      if (numero !== lectureClaude.current) return
+      setAccounts([])
+      setErreurLectureClaude(raison instanceof Error ? raison.message : String(raison))
+    }
+  }, [])
+  // La carte du compte actif et le droit Fast doivent suivre la même bascule.
+  const actualiserClaude = useEffectEvent(() => {
+    void reloadAccounts()
+    void reloadCatalog()
+  })
+
   useEffect(() => {
     if (!active) return
     void Promise.resolve().then(reloadCatalog)
     const off = window.api.onAppEvent((event) => {
+      if (event.type === 'refresh' && event.scope === 'claudeAccounts') actualiserClaude()
       if (event.type === 'refresh' && event.scope === 'roles') void reloadCatalog()
       // Le principal annonce chaque changement de compte Gemini (bascule, compte revenu du terminal
       // de connexion) : sans cette relecture, sa carte n'apparaissait qu'en rouvrant Réglages.
@@ -468,38 +412,6 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
     }
   }
 
-  const changeProviderSpeed = async (provider: string, fastMode: boolean): Promise<void> => {
-    const update = (change?: SpeedChange): void =>
-      setSpeedChanges((prev) => ({ ...prev, [provider]: change }))
-    update({ pending: true })
-    try {
-      const saved = await window.api.setProviderFastMode(provider, fastMode)
-      const recorded = 'fastMode' in saved ? saved.fastMode : undefined
-      const generation = reloadGenerationRef.current
-      const refreshed: ProviderStatus[] = await window.api.providerStatus()
-      const current = refreshed.find((s) => s.provider === provider)
-      if (
-        !current ||
-        (recorded ?? false) !== fastMode ||
-        (current.fastMode ?? false) !== fastMode
-      ) {
-        update({ pending: false })
-        return
-      }
-      // Garder le focus clavier et les autres fournisseurs intacts. Un nouveau chargement
-      // complet ou un test terminé entre-temps reste prioritaire pour l'authentification.
-      if (generation === reloadGenerationRef.current) {
-        const previous = statuses.find((s) => s.provider === provider)
-        updateStatus(provider, (s) =>
-          !s || s === previous ? current : { ...s, fastMode: current.fastMode }
-        )
-      }
-      update()
-    } catch (reason) {
-      update({ pending: false, reason: raisonDe(reason) })
-    }
-  }
-
   const [launched, setLaunched] = useState<Record<string, boolean>>({})
   const reconnect = async (provider: string): Promise<void> => {
     oublierEchec(provider)
@@ -513,22 +425,9 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
     }
   }
 
-  const reloadAccounts = useCallback(async (): Promise<void> => {
-    // Appel OPTIONNEL, comme partout ailleurs dans le renderer (`checkUpdate?.()`, `appCommand?.()`).
-    // Sans le `?.`, l'effet lançait un rejet NON GÉRÉ dès qu'un test montait cette vue sans stubber
-    // `claudeAccounts` : la suite affichait 3733 tests verts et sortait quand même en exit 1, avec
-    // 6 « Unhandled Rejection ». Un preload plus ancien que le renderer — le cas d'une app packagée
-    // pas encore réinstallée — produirait exactement le même plantage en production.
-    const payload = await window.api.claudeAccounts?.().catch(() => null)
-    if (payload) setAccounts(payload.accounts)
-  }, [])
-
   useEffect(() => {
     if (!active) return
-    // Différé d'une micro-tâche, comme l'effet du catalogue juste au-dessus : un `setAccounts`
-    // atteint SYNCHRONEMENT depuis un effet (stub de test qui résout immédiatement) déclenche des
-    // rendus en cascade, et `react-hooks/set-state-in-effect` le refuse — c'était la seule des dix
-    // erreurs de lint du dépôt qui m'appartienne.
+    // Même si le pont échoue immédiatement, l'erreur ne doit pas déclencher un rendu dans l'effet.
     void Promise.resolve().then(reloadAccounts)
   }, [active, reloadAccounts])
 
@@ -655,12 +554,7 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
                   </button>
                 </span>
               </header>
-              <ProviderSpeed
-                status={st}
-                models={models}
-                change={speedChanges[provider]}
-                onChange={(fast) => void changeProviderSpeed(provider, fast)}
-              />
+              <ModeFastFournisseur status={st} models={models} />
               {providerError[provider] && (
                 <p
                   className="router-account-error"
@@ -676,7 +570,7 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
                   titre={t('routeur.comptes')}
                   aide={t('routeur.comptes.aide')}
                   comptes={accounts}
-                  geste={gesteClaude}
+                  geste={{ ...gesteClaude, erreur: gesteClaude.erreur ?? erreurLectureClaude }}
                   retirable={(account) => account.id !== 'default'}
                   onBasculer={(id) =>
                     void gesteClaude.lancer(

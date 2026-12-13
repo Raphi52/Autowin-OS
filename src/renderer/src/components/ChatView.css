@@ -5870,6 +5870,7 @@ button.chat-project-dot:disabled {
   overflow: visible;
 }
 .chat-runtime > span + .model-select-shell::before,
+.chat-runtime > .chat-vitesse + span::before,
 .chat-runtime > .model-select-shell + span::before {
   margin-right: 6px;
   color: inherit;
@@ -5906,6 +5907,83 @@ button.chat-project-dot:disabled {
 }
 .chat-runtime .model-select[open] .model-select-chevron {
   transform: translateY(1px) rotate(225deg);
+}
+
+/* La vitesse reste lisible même si le nom du dossier doit passer sur la ligne suivante. */
+.cosmic-outline .chat-runtime:has(.chat-vitesse) {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+/* Les thèmes ramènent la largeur minimale des voisins à zéro. Réserver la place de
+   « Standard » évite de déplacer l'identifiant du fil au passage à « Fast ». */
+:root .cosmic-outline .chat-runtime > button.chat-vitesse,
+.chat-runtime > .chat-vitesse {
+  min-width: 6.7em;
+}
+.chat-runtime > .chat-vitesse {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 22px;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+  font-size: max(11px, 1em);
+  text-transform: none;
+  cursor: pointer;
+}
+.chat-vitesse:enabled::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: translateY(-1px) rotate(45deg);
+}
+.chat-vitesse[aria-expanded='true']::after {
+  transform: translateY(1px) rotate(225deg);
+}
+.chat-vitesse:enabled:hover,
+.chat-vitesse[aria-expanded='true'],
+.chat-vitesse[data-fast='true'] {
+  border-color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 12%, transparent);
+}
+.chat-vitesse:disabled {
+  border-color: transparent;
+  color: var(--text-dim);
+  cursor: default;
+}
+.chat-vitesse:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+.chat-vitesse-menu {
+  position: fixed;
+  z-index: 9000;
+  box-sizing: border-box;
+  width: min(340px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  /* En fenêtre étroite, le menu recouvre aussi la deuxième ligne de commandes. */
+  background: rgb(from var(--chat-effort-fond) r g b / 1);
+  font: 14px/1.45 var(--font);
+}
+.chat-vitesse-menu .router-speed {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.chat-vitesse-menu .router-speed-choice > strong {
+  flex-basis: 100%;
 }
 /* Retour au modèle par défaut de l'application, en tête du menu d'un fil. */
 .model-select-defaut {

@@ -240,7 +240,7 @@ export const TEXTES_FR = {
     'Dès le prochain appel, ce choix concerne tous les fils et agents qui utilisent {fournisseur}. Fast s’applique uniquement aux modèles compatibles, selon la disponibilité du service.',
   'routeur.vitesse.modeles': 'Modèles compatibles avec Fast',
   'routeur.vitesse.indisponible':
-    'Aucun modèle compatible. La préférence Fast est mémorisée mais ne s’applique plus. Tu peux revenir à Standard.',
+    'Aucun modèle compatible avec un accès Fast vérifié pour ce compte. Les appels restent en Standard. Tu peux effacer la préférence Fast en choisissant Standard.',
   // Le coût doit se lire avant le choix, même si le fournisseur est en veille.
   // https://learn.chatgpt.com/docs/agent-configuration/speed
   // https://code.claude.com/docs/en/fast-mode
@@ -557,7 +557,7 @@ export const TEXTES_EN: Record<CleSettings, string> = {
     'From the next request, this preference applies to all threads and agents using {fournisseur}. Fast applies only to compatible models and depends on service availability.',
   'routeur.vitesse.modeles': 'Models that support Fast',
   'routeur.vitesse.indisponible':
-    'No compatible models. Your Fast preference is saved but no longer applies. You can switch back to Standard.',
+    'No compatible model has verified Fast access for this account. Requests use Standard. Select Standard to clear your saved Fast preference.',
   'routeur.vitesse.codex': 'Fast may use more of your ChatGPT allowance.',
   'routeur.vitesse.claude': 'Fast uses paid credits outside your Claude subscription.',
   'routeur.vitesse.nonConfirmee': 'Speed preference could not be confirmed.',

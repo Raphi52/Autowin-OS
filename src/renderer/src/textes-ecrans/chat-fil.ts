@@ -549,6 +549,8 @@ export const TEXTES_FR = {
   'entete.nouvelle': 'Nouvelle conversation',
   'entete.connexion': 'connexion…',
   'entete.modeleApplication': 'modèle de l’application',
+  'entete.vitesseIndisponible':
+    'Standard · Fast indisponible ou non vérifié pour ce compte et ce modèle',
   'entete.identifiant':
     "Identifiant de cette conversation : {id}. C'est ce nom que l'agent emploie quand il parle d'une conversation. Clic : le copier.",
   'entete.identifiantCopie': '{id} copié dans le presse-papiers',
@@ -1167,6 +1169,8 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'entete.nouvelle': 'New conversation',
   'entete.connexion': 'connecting…',
   'entete.modeleApplication': 'app model',
+  'entete.vitesseIndisponible':
+    'Standard · Fast unavailable or unverified for this account and model',
   'entete.identifiant':
     'Identifier of this conversation: {id}. This is the name the agent uses when it talks about a conversation. Click to copy it.',
   'entete.identifiantCopie': '{id} copied to the clipboard',
