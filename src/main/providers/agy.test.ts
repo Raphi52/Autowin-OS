@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import {
   AGY_CONNEXION_REQUISE,
   AgyAdapter,
+  agyConnecte,
   enregistrerTransportsAgy,
   lireLigneAgy,
   modelesAgy,
@@ -166,8 +167,54 @@ describe('agy', () => {
     expect(modelesAgy(() => 'agy.exe')[0].provider).toBe('agy')
   })
 
-  it('connexion : agy.exe lancé sans argument', () => {
-    expect(planProviderLogin('agy', 'C:\\L\\agy.exe').command).toBe('& "C:\\L\\agy.exe"')
+  it('connexion : `agy login` sur le binaire résolu', () => {
+    expect(planProviderLogin('agy', 'C:\\L\\agy.exe').command).toBe('& "C:\\L\\agy.exe" login')
+  })
+
+  it('connexion sans agy installé : installeur officiel, puis `agy login` à son emplacement', () => {
+    // Un `agy` nu tombait sur « n'est pas reconnu » dans le terminal : le bouton semblait mort.
+    const commande = planProviderLogin('agy').command
+    expect(commande).toContain('irm https://antigravity.google/cli/install.ps1 | iex')
+    expect(commande).toMatch(/& "\$env:LOCALAPPDATA\\agy\\bin\\agy\.exe" login$/)
+    expect(commande.indexOf('install.ps1')).toBeLessThan(commande.indexOf('agy.exe'))
+  })
+
+  it('statut : prêt seulement si `agy login --status` répond 0, pas sur la simple présence', async () => {
+    // Défaut : auth() rendait vrai dès que agy.exe existait, compte Google relié ou non.
+    const sondes: string[] = []
+    const session = (relie: boolean) => async (bin: string) => {
+      sondes.push(bin)
+      return relie
+    }
+    expect(
+      await new AgyAdapter({ bin: () => 'C:\\L\\agy.exe', session: session(true) }).auth()
+    ).toBe(true)
+    expect(sondes).toEqual(['C:\\L\\agy.exe'])
+    expect(await new AgyAdapter({ bin: () => 'agy.exe', session: session(false) }).auth()).toBe(
+      false
+    )
+    expect(await new AgyAdapter({ bin: () => undefined, session: session(true) }).auth()).toBe(
+      false
+    )
+    expect(sondes).toHaveLength(2)
+  })
+
+  it('sonde de session : `agy login --status`, code 0 seul = relié, lancement raté = non relié', async () => {
+    // Codes mesurés sur agy 1.5.30 : 1 et « Error: not signed in » sans compte Google relié.
+    const enfant = (issue: 0 | 1 | 'error') =>
+      ((bin: string, args: string[], options: { windowsHide?: boolean }) => {
+        expect(bin).toBe('C:\\L\\agy.exe')
+        expect(args).toEqual(['login', '--status'])
+        expect(options.windowsHide).toBe(true)
+        const e = new EventEmitter()
+        setImmediate(() =>
+          issue === 'error' ? e.emit('error', new Error('ENOENT')) : e.emit('close', issue)
+        )
+        return e
+      }) as never
+    expect(await agyConnecte('C:\\L\\agy.exe', enfant(0))).toBe(true)
+    expect(await agyConnecte('C:\\L\\agy.exe', enfant(1))).toBe(false)
+    expect(await agyConnecte('C:\\L\\agy.exe', enfant('error'))).toBe(false)
   })
 
   it('modèle groupé + effort : résout vers l’id exact déclaré par agy models', async () => {
@@ -948,7 +995,8 @@ describe('agy', () => {
         conversationId: 'conv-full',
         system: 'Consigne Autowin',
         texteEnDirect: true,
-        observePrompt: (env) => observees.push({ transport: env.transport, resumed: env.options.resumed })
+        observePrompt: (env) =>
+          observees.push({ transport: env.transport, resumed: env.options.resumed })
       }
     )
     let final1

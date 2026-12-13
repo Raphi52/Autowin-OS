@@ -8,7 +8,7 @@
  * Les événements intermédiaires n'ont pas pu être mesurés sans connexion : ils sont lus de façon
  * tolérante (tout champ texte connu), et c'est `result.response` qui fait foi en fin de tour.
  */
-import type { ChildProcess, spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdtemp, open, readdir, rm, stat, writeFile } from 'node:fs/promises'
@@ -77,7 +77,7 @@ export const AGY_PROVIDER_ID = 'agy'
 
 /** Message rendu quand agy réclame une connexion : le tour échoue tout de suite, sans attendre 60 s. */
 export const AGY_CONNEXION_REQUISE =
-  "agy n'est pas connecté à ton compte Google — lance une fois agy dans un terminal (bouton « Se connecter » du moteur) puis réessaie"
+  "agy n'est pas connecté à ton compte Google — lance une fois `agy login` dans un terminal (bouton « Se connecter » du moteur) puis réessaie"
 
 /** Emplacement de l'installeur officiel ; le PATH n'est hérité qu'après redémarrage de l'app. */
 export function resolveAgyBin(
@@ -92,6 +92,19 @@ export function resolveAgyBin(
     if (dossier.trim()) candidats.push(join(dossier.trim(), 'agy.exe'))
   }
   return candidats.find((c) => exists(c))
+}
+
+/**
+ * LE COMPTE GOOGLE D'AGY EST-IL RELIÉ ? La réponse vient de lui : `agy login --status` sort en 0
+ * s'il l'est, en 1 sinon (« Error: not signed in », mesuré sur agy 1.5.30 en 0,3 s). Même contrat
+ * que `codexCliConnecte` ; le délai est borné par l'appelant (page Routage).
+ */
+export function agyConnecte(bin: string, spawnFn: typeof spawn = spawn): Promise<boolean> {
+  return new Promise((resolve) => {
+    const enfant = spawnFn(bin, ['login', '--status'], { stdio: 'ignore', windowsHide: true })
+    enfant.once('error', () => resolve(false))
+    enfant.once('close', (code) => resolve(code === 0))
+  })
 }
 
 export interface AgyUsageBrut {
@@ -903,6 +916,8 @@ export class AgyAdapter implements ProviderAdapter {
   constructor(
     private readonly deps: {
       bin?: () => string | undefined
+      /** Le compte Google d'agy est-il relié ? Défaut : `agy login --status`. */
+      session?: (bin: string) => Promise<boolean>
       spawnFn?: SpawnLike
       spawnSurvivableFn?: typeof spawnSurvivable
       appDataDirs?: () => Promise<string[]> | string[]
@@ -916,9 +931,13 @@ export class AgyAdapter implements ProviderAdapter {
     return (this.deps.bin ?? resolveAgyBin)()
   }
 
-  /** Programme présent = prêt ; une session expirée se voit au premier tour (message de connexion). */
+  /**
+   * Prêt = programme présent ET compte Google relié, d'après agy lui-même. La seule présence
+   * affichait Gemini prêt alors qu'agy répondait « not logged into Antigravity » à chaque appel.
+   */
   async auth(): Promise<boolean> {
-    return this.bin() !== undefined
+    const bin = this.bin()
+    return bin !== undefined && (this.deps.session ?? agyConnecte)(bin)
   }
 
   /** agy n'est pas sur le PATH de l'app : on lui passe son chemin résolu. */

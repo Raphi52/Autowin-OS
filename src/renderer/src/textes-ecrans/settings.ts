@@ -192,7 +192,7 @@ export const TEXTES_FR = {
   'routeur.reauth.kimi':
     'CLI Kimi introuvable — installer/authentifier Kimi, puis relance « Tester ».',
   'routeur.reauth.gemini':
-    'Session Gemini absente — reconnecte le compte Google, puis relance « Tester ».',
+    'Gemini passe par Antigravity CLI (agy) — « Se reconnecter » l’installe s’il manque, puis ouvre la connexion Google dans ton navigateur ; une fois connecté, clique « Tester ».',
 
   // — RouterView : en-tête, modèle du chat et des petites tâches
   'routeur.eyebrow': 'Providers et modèles connectés',
@@ -491,7 +491,7 @@ export const TEXTES_EN: Record<CleSettings, string> = {
     'Codex CLI missing or signed out — install it (npm i -g --prefix "%APPDATA%\\npm" @openai/codex), sign in to ChatGPT, then reopen the page.',
   'routeur.reauth.kimi': 'Kimi CLI not found — install/authenticate Kimi, then run “Test” again.',
   'routeur.reauth.gemini':
-    'Gemini session missing — reconnect the Google account, then run “Test” again.',
+    'Gemini runs through the Antigravity CLI (agy) — “Sign in again” installs it if missing, then opens Google sign-in in your browser; once signed in, click “Test”.',
 
   'routeur.eyebrow': 'Connected providers and models',
   'routeur.titre': 'Router',

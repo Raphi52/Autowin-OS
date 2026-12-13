@@ -364,6 +364,45 @@ describe('RouterView — erreurs provider locales', () => {
     expect(claude.textContent).not.toContain('Login lancé')
   })
 
+  it('login lancé sur un provider « Non connecté » : « Tester » apparaît, comme le dit le message', async () => {
+    // Défaut : le message disait « clique « Tester » » alors que le statut absent cachait ce bouton,
+    // donc la connexion finie n'avait aucun moyen d'être constatée.
+    const providerTest = vi.fn(async () => ({ provider: 'agy', status: 'authenticated' }))
+    Object.defineProperty(window, 'api', {
+      configurable: true,
+      value: {
+        models: async () => [],
+        providerStatus: async () => [{ provider: 'agy', status: 'absent', testable: false }],
+        roles: async () => ({}),
+        providerTest,
+        providerLogin: vi.fn(async () => undefined),
+        setProviderMode: vi.fn(),
+        onAppEvent: vi.fn(() => () => undefined),
+        setRole: vi.fn()
+      }
+    })
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => root.render(createElement(RouterView, { active: true })))
+    await flush()
+
+    const gemini = container.querySelector<HTMLElement>('[data-provider="agy"]')!
+    const boutonTester = (): HTMLButtonElement | undefined =>
+      Array.from(gemini.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent === 'Tester'
+      )
+    expect(boutonTester()).toBeUndefined()
+
+    await act(async () => gemini.querySelector<HTMLButtonElement>('.router-reconnect')!.click())
+    await flush()
+    expect(gemini.textContent).toContain('Login lancé')
+    await act(async () => boutonTester()!.click())
+    await flush()
+    expect(providerTest).toHaveBeenCalledWith('agy')
+    expect(gemini.getAttribute('data-status')).toBe('authenticated')
+  })
+
   it('annonce le chargement du catalogue au lieu d’un écran blanc', async () => {
     // Défaut : `loaded === false` ne rendait RIEN — indiscernable d'un catalogue vide.
     const attente = deferred<unknown[]>()

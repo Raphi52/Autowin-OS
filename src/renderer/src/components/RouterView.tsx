@@ -356,7 +356,9 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
                     : t(STATUS_LABEL[st.status])}
                 </span>
                 <span className="router-actions">
-                  {st.status !== 'standby' && st.testable && (
+                  {/* Après « Se reconnecter », le message renvoie vers « Tester » : le bouton doit
+                      donc exister même si le statut chargé (absent) ne le proposait pas. */}
+                  {st.status !== 'standby' && (st.testable || launched[provider]) && (
                     <button
                       type="button"
                       onClick={() => void test(provider)}

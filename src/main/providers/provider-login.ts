@@ -52,9 +52,22 @@ export function planProviderLogin(provider: string, bin?: string, configDir?: st
       // préfixe de compte, ni stockage côté Autowin. L'app ne voit jamais le jeton.
       return { kind: 'terminal', command: bin ? `& "${bin}" login` : 'codex login' }
     case 'agy':
-      // agy lancé SANS argument ouvre sa connexion Google (mesuré) ; sa session vit
-      // dans son propre dossier, l'app ne voit jamais le jeton.
-      return { kind: 'terminal', command: bin ? `& "${bin}"` : 'agy' }
+      // `agy login` (« Sign in to your account », `agy help login`, agy 1.5.30) ouvre directement la
+      // connexion Google dans le navigateur, là où agy nu ouvre son interface de discussion. Sa
+      // session vit dans son propre dossier, l'app ne voit jamais le jeton.
+      if (bin) return { kind: 'terminal', command: `& "${bin}" login` }
+      // Sans binaire trouvé, un `agy` nu échouait dans le terminal (« n'est pas reconnu ») et le
+      // bouton semblait mort. On passe par l'installeur officiel, qui vérifie l'empreinte SHA-512 du
+      // binaire et le pose dans %LOCALAPPDATA%\agy\bin (là où `resolveAgyBin` le cherche), puis on
+      // lance agy à cet emplacement : le PATH du terminal, hérité de l'app, ne le connaît pas encore.
+      // Source : https://antigravity.google/docs/getting-started?tab=cli (« Windows PowerShell »).
+      return {
+        kind: 'terminal',
+        command:
+          "Write-Host 'Antigravity CLI (agy) absent : installation officielle depuis antigravity.google...'; " +
+          'irm https://antigravity.google/cli/install.ps1 | iex; ' +
+          '& "$env:LOCALAPPDATA\\agy\\bin\\agy.exe" login'
+      }
     case 'grok':
       // `grok login` ouvre la connexion SuperGrok dans le navigateur ; la session vit dans
       // ~/.grok/auth.json, l'app ne voit jamais le jeton.
