@@ -7,10 +7,18 @@ import { join } from 'node:path'
 import { RunWorktreeCoordinator } from './run-worktree-coordinator'
 import type { FinalizeResult } from './worktree-manager'
 import { WorktreeRunStateStore } from './worktree-run-state'
+import { attendreFichier, depotEnCours } from '../gel/ecriture-hors-fil'
 import { pointsDeRepriseVivantsSur, saveOrchestrationState } from '../runs/orchestration-state'
 
 const TEST_SHA = '1'.repeat(40)
 const PUBLISHED_SHA = 'a'.repeat(40)
+
+async function retirerDossierDeTest(racine: string): Promise<void> {
+  // Les manifestes sont écrits hors du fil principal. Un renommage encore en cours
+  // pourrait recréer le dossier ou empêcher sa suppression sous Windows.
+  expect(await attendreFichier()).toBe(true)
+  rmSync(racine, { recursive: true, force: true })
+}
 
 function fakeManager(
   over: Partial<{
@@ -91,7 +99,7 @@ function fakeManager(
 }
 
 describe('RunWorktreeCoordinator (flip live)', () => {
-  it('reprend exactement la copie durable du run au lieu de recréer un bureau vide', () => {
+  it('reprend exactement la copie durable du run au lieu de recréer un bureau vide', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-resume-worktree-'))
     try {
       const runId = 'run-resume'
@@ -154,7 +162,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         baseSha: TEST_SHA
       })
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -226,7 +234,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         publicationAgentSha: expect.anything()
       })
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -301,7 +309,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       await expect(first).resolves.toBe(worktreePath)
     } finally {
       releaseFirst?.()
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -369,7 +377,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       ).rejects.toThrow(/processus.*actif/i)
       expect(prepareAsync).not.toHaveBeenCalled()
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -430,7 +438,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       ).rejects.toThrow(/déjà actif/i)
       expect(prepareAsync).toHaveBeenCalledTimes(1)
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -488,7 +496,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         files: [{ path: 'src/human-after-publish.ts', kind: 'mod' }]
       })
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -547,7 +555,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       expect(classifierRefusDeReprise((refus as Error).message)).toBe('publication-acquise')
       expect(prepareAsync).not.toHaveBeenCalled()
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -596,7 +604,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       ).resolves.toBe(worktreePath)
       expect(prepareAsync).toHaveBeenCalledTimes(1)
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -686,7 +694,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       })
       expect(stored?.excludedDirtyFiles).toHaveLength(500)
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -714,7 +722,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         state: 'blocked'
       })
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -747,7 +755,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     expect(co.activity()[0]).toMatchObject({ state: 'merged', endedAtMs: 5 })
   })
 
-  it('retient un run vert de tournoi sans appeler finalize et persiste green/held', () => {
+  it('retient un run vert de tournoi sans appeler finalize et persiste green/held', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-held-'))
     try {
       const finalize = vi.fn()
@@ -779,7 +787,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       })
       expect(stateStore.get('run-held')).toMatchObject({ verdict: 'green', publication: 'held' })
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -822,7 +830,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       expect(discardAsync).toHaveBeenCalledWith('held-run')
       expect(pointsDeRepriseVivantsSur(racine, 3_000).has('held-run')).toBe(false)
     } finally {
-      rmSync(racine, { recursive: true, force: true })
+      await retirerDossierDeTest(racine)
     }
   })
 
@@ -878,7 +886,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     expect(onPublished).toHaveBeenCalledWith({ baseSha: TEST_SHA, agentSha: PUBLISHED_SHA })
   })
 
-  it('restaure la publication causale durable quand le callback memoire est mort', () => {
+  it('restaure la publication causale durable quand le callback memoire est mort', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-causal-restart-'))
     try {
       const stateStore = new WorktreeRunStateStore(root, 'repo-a')
@@ -933,11 +941,11 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         agentSha: PUBLISHED_SHA
       })
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
-  it('restaure la publication causale apres un crash entre fusion Git et callback', () => {
+  it('restaure la publication causale apres un crash entre fusion Git et callback', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-causal-post-publication-crash-'))
     try {
       const runId = 'run-post-publication-crash'
@@ -990,11 +998,11 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       })
       expect(stateStore.get(runId)).toMatchObject({ publication: 'complete' })
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
-  it('rejoue puis acquitte un callback perdu apres le manifeste complete sans worktree', () => {
+  it('rejoue puis acquitte un callback perdu apres le manifeste complete sans worktree', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-causal-complete-crash-'))
     try {
       const runId = 'run-complete-callback-crash'
@@ -1047,7 +1055,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       })
       expect(replayAfterAck).not.toHaveBeenCalled()
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -1102,7 +1110,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       await vi.waitFor(() => expect(stateStore.get(runId)?.causalPublicationDeliveredAtMs).toBe(20))
       expect(onActivity.mock.calls.length).toBeGreaterThan(eventsBeforePush)
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -1151,11 +1159,11 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       await vi.waitFor(() => expect(stateStore.get(runId)?.causalPublicationDeliveredAtMs).toBe(30))
       expect(recoveredPush).toHaveBeenCalledTimes(1)
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
-  it('n invente pas la base causale d un ancien manifeste qui ne l a jamais persistee', () => {
+  it('n invente pas la base causale d un ancien manifeste qui ne l a jamais persistee', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-causal-legacy-publication-'))
     try {
       const runId = 'run-legacy-publication'
@@ -1193,7 +1201,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       expect(onRecoveredPublication).not.toHaveBeenCalled()
       expect(stateStore.get(runId)).toMatchObject({ publication: 'complete' })
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -1477,7 +1485,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     })
   })
 
-  it('après redémarrage ne republie jamais un retour dont seul le rangement restait', () => {
+  it('après redémarrage ne republie jamais un retour dont seul le rangement restait', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-cleanup-restart-'))
     try {
       const stateStore = new WorktreeRunStateStore(root, 'repo-a')
@@ -1535,11 +1543,11 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         recovered: true
       })
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
-  it('recontrôle une ref réapparue derrière un manifeste complete', () => {
+  it('recontrôle une ref réapparue derrière un manifeste complete', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-complete-ref-restart-'))
     try {
       const stateStore = new WorktreeRunStateStore(root, 'repo-a')
@@ -1584,14 +1592,14 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         files: [{ path: 'late.txt', kind: 'mod' }]
       })
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
   // Le CONTRAT est que les reprises soient BORNÉES, pas qu'elles soient six : le chiffre découle du
   // barème d'attentes (`delai-de-reprise.ts`). L'écrire en dur ici a fait rougir ce test le jour où
   // le barème est passé à sept — un test qui code une constante d'un autre module la fige à son insu.
-  it('borne durablement les retries de rangement au plafond du barème', () => {
+  it('borne durablement les retries de rangement au plafond du barème', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-cleanup-budget-'))
     try {
       const stateStore = new WorktreeRunStateStore(root, 'repo-a')
@@ -1678,7 +1686,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         worktreeAvailable: true
       })
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -1727,7 +1735,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     ])
   })
 
-  it('bloque et rend actionnable une copie sans manifeste dès le démarrage', () => {
+  it('bloque et rend actionnable une copie sans manifeste dès le démarrage', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-orphan-no-manifest-'))
     try {
       const stateStore = new WorktreeRunStateStore(root, 'repo-a')
@@ -1763,11 +1771,11 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         publication: 'blocked'
       })
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
-  it('sort de working une copie sans manifeste quand son processus disparaît', () => {
+  it('sort de working une copie sans manifeste quand son processus disparaît', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-orphan-process-exit-'))
     try {
       const stateStore = new WorktreeRunStateStore(root, 'repo-a')
@@ -1808,11 +1816,11 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         publication: 'blocked'
       })
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
-  it('persiste un verdict rouge et le conserve après deux redémarrages', () => {
+  it('persiste un verdict rouge et le conserve après deux redémarrages', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-coordinator-restart-'))
     try {
       const stateStore = new WorktreeRunStateStore(root, 'repo-a')
@@ -1847,7 +1855,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       expect(second.activity()[0]).toMatchObject({ agentId: 'run-red', state: 'ready' })
       expect(third.activity()[0]).toMatchObject({ agentId: 'run-red', state: 'ready' })
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
   it.each([
@@ -1861,7 +1869,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     ['running', 'not-requested', 'interrupted']
   ] as const)(
     'fait converger un run %s récupéré dès que son processus disparaît',
-    (verdict, publication, expectedState) => {
+    async (verdict, publication, expectedState) => {
       const root = mkdtempSync(join(tmpdir(), `autowin-${verdict}-process-exit-`))
       try {
         const stateStore = new WorktreeRunStateStore(root, 'repo-a')
@@ -1908,12 +1916,12 @@ describe('RunWorktreeCoordinator (flip live)', () => {
           })
         }
       } finally {
-        rmSync(root, { recursive: true, force: true })
+        await retirerDossierDeTest(root)
       }
     }
   )
 
-  it('ne finalise jamais un manifeste vert forge au redemarrage', () => {
+  it('ne finalise jamais un manifeste vert forge au redemarrage', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-forged-restart-'))
     try {
       const stateStore = new WorktreeRunStateStore(root, 'repo-a')
@@ -1954,11 +1962,11 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         publication: 'blocked'
       })
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
-  it('bloque une reprise structurellement valide que Git ne peut pas prouver', () => {
+  it('bloque une reprise structurellement valide que Git ne peut pas prouver', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-unproven-restart-'))
     try {
       const stateStore = new WorktreeRunStateStore(root, 'repo-a')
@@ -2006,7 +2014,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         detail: 'contexte Git non prouve'
       })
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -2017,7 +2025,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
    * l'activite generale. On les LISTE — jamais on ne les supprime : le travail d'un agent tue par la
    * fermeture de l'app est recuperable, et une suppression est irreversible.
    */
-  it('liste les copies isolees des runs interrompus, sans jamais les supprimer', () => {
+  it('liste les copies isolees des runs interrompus, sans jamais les supprimer', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-interrupted-worktrees-'))
     try {
       const stateStore = new WorktreeRunStateStore(root, 'repo-a')
@@ -2066,7 +2074,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       // Contrainte dure : lister n'est pas nettoyer. Une suppression ici serait irreversible.
       expect(remove).not.toHaveBeenCalled()
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -2197,12 +2205,12 @@ describe('RunWorktreeCoordinator — cause conservee quand la reprise de publica
    * ORACLE COMMUN aux variantes synchrone et asynchrone : deux tests qui divergeraient laisseraient
    * la production asynchrone muette sans que le signal rougisse.
    */
-  function laCauseEstConservee(
+  async function laCauseEstConservee(
     coordinator: RunWorktreeCoordinator,
     stateStore: WorktreeRunStateStore,
     runId: string,
     cause: string
-  ): void {
+  ): Promise<void> {
     // 1. L'activite (ce que lit l'IPC -> renderer, et l'orchestrateur via `finalActivity`).
     expect(coordinator.activity()[0]).toMatchObject({
       agentId: runId,
@@ -2210,8 +2218,11 @@ describe('RunWorktreeCoordinator — cause conservee quand la reprise de publica
       attentionReason: 'merge-failed',
       detail: cause
     })
-    // 2. Le manifeste durable : c'est lui qui attrape une perte APRES redemarrage, qu'une
-    //    assertion sur `activity()` seule manquerait completement.
+    // get() peut encore lire la valeur en mémoire. Attendre son écriture prouve la persistance
+    // et évite de supprimer le dossier pendant que le manifeste y est renommé.
+    const chemin = stateStore.pathFor(runId)
+    expect(await attendreFichier(chemin)).toBe(true)
+    expect(depotEnCours(chemin)).toBeUndefined()
     expect(stateStore.get(runId)).toMatchObject({
       publication: 'blocked',
       attentionReason: 'merge-failed',
@@ -2219,7 +2230,7 @@ describe('RunWorktreeCoordinator — cause conservee quand la reprise de publica
     })
   }
 
-  it('chemin SYNCHRONE — conserve `merge-failed` ET le message de l’exception', () => {
+  it('chemin SYNCHRONE — conserve `merge-failed` ET le message de l’exception', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-cause-sync-'))
     try {
       const runId = 'run-cause-sync'
@@ -2235,9 +2246,9 @@ describe('RunWorktreeCoordinator — cause conservee quand la reprise de publica
         nowFn: () => 30
       })
 
-      laCauseEstConservee(coordinator, stateStore, runId, SENTINELLE)
+      await laCauseEstConservee(coordinator, stateStore, runId, SENTINELLE)
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -2262,14 +2273,16 @@ describe('RunWorktreeCoordinator — cause conservee quand la reprise de publica
         nowFn: () => 30
       })
 
-      await new Promise((resolve) => setTimeout(resolve, 20))
-      laCauseEstConservee(coordinator, stateStore, runId, SENTINELLE)
+      await vi.waitFor(() =>
+        expect(coordinator.activity()[0]?.attentionReason).toBe('merge-failed')
+      )
+      await laCauseEstConservee(coordinator, stateStore, runId, SENTINELLE)
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
-  it('une valeur jetee qui n’est pas une Error reste lisible (String), jamais « [object Object] »', () => {
+  it('une valeur jetee qui n’est pas une Error reste lisible (String), jamais « [object Object] »', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-cause-non-error-'))
     try {
       const runId = 'run-cause-non-error'
@@ -2285,9 +2298,9 @@ describe('RunWorktreeCoordinator — cause conservee quand la reprise de publica
         nowFn: () => 30
       })
 
-      laCauseEstConservee(coordinator, stateStore, runId, SENTINELLE)
+      await laCauseEstConservee(coordinator, stateStore, runId, SENTINELLE)
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 
@@ -2312,10 +2325,12 @@ describe('RunWorktreeCoordinator — cause conservee quand la reprise de publica
         nowFn: () => 30
       })
 
-      await new Promise((resolve) => setTimeout(resolve, 20))
-      laCauseEstConservee(coordinator, stateStore, runId, SENTINELLE)
+      await vi.waitFor(() =>
+        expect(coordinator.activity()[0]?.attentionReason).toBe('merge-failed')
+      )
+      await laCauseEstConservee(coordinator, stateStore, runId, SENTINELLE)
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      await retirerDossierDeTest(root)
     }
   })
 })
