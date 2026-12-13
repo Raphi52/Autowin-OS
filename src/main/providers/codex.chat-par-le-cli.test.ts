@@ -47,6 +47,7 @@ vi.mock('../runs/survivable-spawn', () => ({
 }))
 
 import {
+  binaireCodexPourConnexion,
   CodexAdapter,
   CodexCliIntrouvable,
   codexExecSpec,
@@ -124,7 +125,10 @@ async function tour(
 
 describe('un tour de chat sans jeton Autowin', () => {
   it('part par le CLI, dans le dossier du fil, sans aucun appel HTTP', async () => {
-    const { resultat, fetchFn } = await tour({ conversationId: 'conv-9', workspaceCwd: 'D:\\projet' })
+    const { resultat, fetchFn } = await tour({
+      conversationId: 'conv-9',
+      workspaceCwd: 'D:\\projet'
+    })
 
     expect(fetchFn).not.toHaveBeenCalled()
     expect(resultat.text).toBe('pong')
@@ -272,6 +276,26 @@ describe('un CLI dans un dossier trop long pour Windows', () => {
     expect(codexLauncher('D:\\npm-court', () => true, 'win32', 'x64').executable).toMatch(
       /codex\.exe$/
     )
+  })
+})
+
+describe('« Se reconnecter » authentifie le Codex que les tours lancent', () => {
+  it('binaire natif résolu → lui ; lancement par node → le raccourci npm ; introuvable → installer', () => {
+    expect(
+      binaireCodexPourConnexion(() => ({ executable: 'C:\\n\\codex.exe', prefixArgs: [] }))
+    ).toBe('C:\\n\\codex.exe')
+    const entree = join('C:\\npm', 'node_modules', '@openai', 'codex', 'bin', 'codex.js')
+    const parNode = () => ({ executable: 'node', prefixArgs: [entree] })
+    expect(binaireCodexPourConnexion(parNode, (p) => p === join('C:\\npm', 'codex.cmd'))).toBe(
+      join('C:\\npm', 'codex.cmd')
+    )
+    expect(binaireCodexPourConnexion(parNode, () => false)).toBeUndefined()
+    // Absent, ou compagnon au chemin trop long : `undefined`, et le bouton installe sous %APPDATA%\npm.
+    expect(
+      binaireCodexPourConnexion(() => {
+        throw new CodexCliIntrouvable('Codex CLI introuvable')
+      })
+    ).toBeUndefined()
   })
 })
 

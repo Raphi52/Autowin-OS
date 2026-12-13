@@ -188,7 +188,7 @@ export const TEXTES_FR = {
   'routeur.reauth.claude':
     'CLI Claude introuvable ou non authentifié — installer/authentifier Claude, puis relance « Tester ».',
   'routeur.reauth.codex':
-    'CLI Codex absent ou non connecté — installe-le (npm i -g --prefix "%APPDATA%\\npm" @openai/codex), connecte-toi à ChatGPT, puis rouvre la page.',
+    'ChatGPT passe par Codex CLI — « Se reconnecter » l’installe s’il manque (Node.js requis), puis ouvre la connexion ChatGPT ; une fois connecté, clique « Tester ».',
   'routeur.reauth.kimi':
     'CLI Kimi introuvable — installer/authentifier Kimi, puis relance « Tester ».',
   'routeur.reauth.gemini':
@@ -488,7 +488,7 @@ export const TEXTES_EN: Record<CleSettings, string> = {
   'routeur.reauth.claude':
     'Claude CLI not found or not authenticated — install/authenticate Claude, then run “Test” again.',
   'routeur.reauth.codex':
-    'Codex CLI missing or signed out — install it (npm i -g --prefix "%APPDATA%\\npm" @openai/codex), sign in to ChatGPT, then reopen the page.',
+    'ChatGPT runs through the Codex CLI — “Sign in again” installs it if missing (Node.js required), then opens ChatGPT sign-in; once signed in, click “Test”.',
   'routeur.reauth.kimi': 'Kimi CLI not found — install/authenticate Kimi, then run “Test” again.',
   'routeur.reauth.gemini':
     'Gemini runs through the Antigravity CLI (agy) — “Sign in again” installs it if missing, then opens Google sign-in in your browser; once signed in, click “Test”.',

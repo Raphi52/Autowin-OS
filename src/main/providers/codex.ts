@@ -24,6 +24,7 @@ import {
 } from './watchdog'
 import { spawnSurvivable } from '../runs/survivable-spawn'
 import { findNpmGlobalFile } from './npm-global-resolve'
+import { planProviderLogin, spawnLoginTerminal } from './provider-login'
 import { dossierModAutowin, gardeNpmDuDepot, materializeClaudeAttachments } from './claude'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
 import {
@@ -494,6 +495,28 @@ export function codexLauncher(
     return { executable: nativeBinary, prefixArgs: [] }
   }
   return { executable: 'node', prefixArgs: [entrypoint] }
+}
+
+/**
+ * QUEL CODEX AUTHENTIFIER ? Celui que les tours lancent (`codexLauncher`) : le binaire natif, ou à
+ * défaut le raccourci `codex.cmd` que npm pose à la racine du même préfixe
+ * (`<préfixe>\node_modules\@openai\codex\bin\codex.js` → `<préfixe>\codex.cmd`). `undefined` = rien
+ * de lançable : « Se reconnecter » installe alors Codex avant la connexion (`planProviderLogin`).
+ */
+export function binaireCodexPourConnexion(
+  lanceur: () => { executable: string; prefixArgs: string[] } = codexLauncher,
+  exists: (path: string) => boolean = existsSync
+): string | undefined {
+  let resolu: { executable: string; prefixArgs: string[] }
+  try {
+    resolu = lanceur()
+  } catch {
+    return undefined
+  }
+  if (resolu.prefixArgs.length === 0) return resolu.executable
+  const prefixe = dirname(dirname(dirname(dirname(dirname(resolu.prefixArgs[0])))))
+  const raccourci = join(prefixe, 'codex.cmd')
+  return exists(raccourci) ? raccourci : undefined
 }
 
 /**
@@ -1030,6 +1053,11 @@ export class CodexAdapter implements ProviderAdapter {
 
   async auth(): Promise<boolean> {
     return this.loadTokensFn() !== null || this.cliConnecteFn()
+  }
+
+  /** « Se reconnecter » : le Codex que les tours lancent, ou son installation s'il manque. */
+  startLogin(): void {
+    spawnLoginTerminal(planProviderLogin(this.id, binaireCodexPourConnexion()).command)
   }
 
   describePrompt(messages: Message[], opts: SendOptions, model?: string): PromptEnvelope {

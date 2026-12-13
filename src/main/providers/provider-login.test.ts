@@ -11,11 +11,22 @@ describe('planProviderLogin', () => {
     })
   })
   it('ChatGPT se connecte par le login officiel du CLI, dans un terminal', () => {
-    expect(planProviderLogin('codex')).toEqual({ kind: 'terminal', command: 'codex login' })
     expect(planProviderLogin('codex', 'C:\\outils\\codex.exe')).toEqual({
       kind: 'terminal',
       command: '& "C:\\outils\\codex.exe" login'
     })
+  })
+  it('ChatGPT sans Codex installé : npm l’installe là où l’app le cherche, puis `codex login`', () => {
+    // Défaut : un `codex login` nu tombait sur « n'est pas reconnu » et le bouton semblait mort.
+    const commande = planProviderLogin('codex').command
+    expect(commande).toContain('npm install -g --prefix "$env:APPDATA\\npm" @openai/codex')
+    expect(commande).toMatch(/& "\$env:APPDATA\\npm\\codex\.cmd" login$/)
+    expect(commande.indexOf('npm install')).toBeLessThan(commande.indexOf('codex.cmd'))
+    // Sans npm, ou npm en échec : on s'arrête sur un message, au lieu d'un « codex n'est pas reconnu ».
+    expect(commande).toMatch(/Get-Command npm[^}]*return \}/)
+    expect(commande).toMatch(/\$LASTEXITCODE -ne 0\) \{[^}]*return \}/)
+    // La commande traverse `cmd /c start` : rien hors ASCII, sinon les accents arrivent abîmés.
+    expect(commande).toMatch(/^[\x20-\x7e]+$/)
   })
   it('MOTEURS RETIRÉS : Kimi et Gemini n’ont plus AUCUN plan de connexion', () => {
     // Contrôle négatif du retrait : réinjecter l'un de ces moteurs doit lever ici, plutôt
@@ -35,18 +46,29 @@ describe('spawnLoginTerminal', () => {
     const spawnFn = vi.fn(() => ({ unref })) as unknown as typeof import('node:child_process').spawn
     spawnLoginTerminal('claude auth login', { spawnFn })
     expect(spawnFn).toHaveBeenCalledTimes(1)
-    const [exe, args, options] = (spawnFn as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]
+    const [exe, args, options] = (spawnFn as unknown as { mock: { calls: unknown[][] } }).mock
+      .calls[0]
     expect(exe).toBe('cmd.exe')
     // `start` crée une fenêtre visible ; ExecutionPolicy Bypass pour les shims .ps1 ; commande après -Command
     expect(args).toEqual(
-      expect.arrayContaining(['/c', 'start', 'powershell', '-ExecutionPolicy', 'Bypass', '-NoExit', '-Command'])
+      expect.arrayContaining([
+        '/c',
+        'start',
+        'powershell',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-NoExit',
+        '-Command'
+      ])
     )
     expect((args as string[])[(args as string[]).length - 1]).toBe('claude auth login')
     expect(options).toMatchObject({ detached: true, stdio: 'ignore', windowsHide: false })
     expect(unref).toHaveBeenCalled()
   })
   it('passe cwd quand fourni (codex → racine repo pour npm run)', () => {
-    const spawnFn = vi.fn(() => ({ unref: vi.fn() })) as unknown as typeof import('node:child_process').spawn
+    const spawnFn = vi.fn(() => ({
+      unref: vi.fn()
+    })) as unknown as typeof import('node:child_process').spawn
     spawnLoginTerminal('npm run codex:login', { spawnFn, cwd: 'C:\\Travail\\Autowin OS' })
     expect(spawnFn).toHaveBeenCalledWith(
       'cmd.exe',

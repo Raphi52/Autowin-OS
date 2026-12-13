@@ -50,7 +50,23 @@ export function planProviderLogin(provider: string, bin?: string, configDir?: st
     case 'codex':
       // La session vit dans le dossier du CLI (`~/.codex`), commun à toutes ses installations : ni
       // préfixe de compte, ni stockage côté Autowin. L'app ne voit jamais le jeton.
-      return { kind: 'terminal', command: bin ? `& "${bin}" login` : 'codex login' }
+      if (bin) return { kind: 'terminal', command: `& "${bin}" login` }
+      // Sans Codex trouvé, un `codex login` nu tombait sur « n'est pas reconnu » et le bouton
+      // semblait mort. On l'installe par npm, la voie que `codexLauncher` sait relire (il cherche le
+      // paquet @openai/codex sous %APPDATA%\npm puis dans le PATH) ; le script PowerShell d'OpenAI
+      // pose son binaire ailleurs, où l'app ne le retrouverait pas. Puis on lance le raccourci posé
+      // par npm, à son emplacement : le PATH du terminal, hérité de l'app, peut ne pas le connaître.
+      // Texte en ASCII : la commande traverse `cmd /c start`, qui abîme les accents.
+      // Source : https://github.com/openai/codex (« npm install -g @openai/codex »).
+      return {
+        kind: 'terminal',
+        command:
+          "if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { Write-Host 'Codex a besoin de Node.js (npm) : installe-le depuis https://nodejs.org puis reclique Se reconnecter.'; return }; " +
+          "Write-Host 'Codex CLI absent : installation officielle (npm install -g @openai/codex)...'; " +
+          'npm install -g --prefix "$env:APPDATA\\npm" @openai/codex; ' +
+          "if ($LASTEXITCODE -ne 0) { Write-Host 'Installation de Codex en echec : voir le message de npm ci-dessus.'; return }; " +
+          '& "$env:APPDATA\\npm\\codex.cmd" login'
+      }
     case 'agy':
       // `agy login` (« Sign in to your account », `agy help login`, agy 1.5.30) ouvre directement la
       // connexion Google dans le navigateur, là où agy nu ouvre son interface de discussion. Sa
@@ -86,7 +102,10 @@ type SpawnLike = typeof spawn
  * `start` alloue une console visible ; `-ExecutionPolicy Bypass` exécute les shims .ps1 (ex. claude.ps1).
  * Les arguments de la commande passent APRÈS `-Command` (jamais concaténés dans le titre `start`).
  */
-export function spawnLoginTerminal(command: string, opts: { spawnFn?: SpawnLike; cwd?: string } = {}): void {
+export function spawnLoginTerminal(
+  command: string,
+  opts: { spawnFn?: SpawnLike; cwd?: string } = {}
+): void {
   const spawnFn = opts.spawnFn ?? spawn
   const args = [
     '/c',

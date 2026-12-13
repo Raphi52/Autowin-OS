@@ -43,7 +43,8 @@
  *                                    dedie, aucun vol de focus, aucun reste ouvert derriere.
  *         [--scroll <selecteur CSS>] AMENE la cible dans le cadre avant de declencher (une vue
  *                                    longue cache sa moitie basse : la capture serait verte et
- *                                    montrerait autre chose). Cible absente = echec nomme, code 9.
+ *                                    montrerait autre chose). La cible est ATTENDUE 20 s apres le
+ *                                    clic (vue qui charge ses donnees) ; absente = echec nomme, code 9.
  *                                    Dans le chat, un vrai coup de molette precede le cadrage (le
  *                                    fil se recolle en bas sans geste du lecteur). La cible est
  *                                    REMESUREE au moment de la photo (`cadrage`) : hors du cadre =
@@ -488,6 +489,28 @@ export async function attendreFinDeTransition(
     attendu = true
     if (Date.now() - debut >= delaiMs) return { enTransition, attendu }
     await new Promise((r) => setTimeout(r, pasMs))
+  }
+}
+
+/**
+ * Attend qu'un element existe (`present()` lit la page), `delaiMs` au plus ; rend vrai s'il est la.
+ * Partage par `--attendre` (avant le clic) et `--scroll` (apres) : une vue qui rend son contenu une
+ * fois ses donnees lues APRES le clic (Settings > Providers) n'a pas encore sa cible a cet instant.
+ */
+export async function attendreElement(
+  present,
+  {
+    delaiMs = 20_000,
+    pasMs = 250,
+    maintenant = Date.now,
+    dormir = (ms) => new Promise((r) => setTimeout(r, ms))
+  } = {}
+) {
+  const debut = maintenant()
+  for (;;) {
+    if (await present()) return true
+    if (maintenant() - debut >= delaiMs) return false
+    await dormir(pasMs)
   }
 }
 
@@ -1519,12 +1542,10 @@ const main = async () => {
   const cibleAttendue = argument('--attendre')
   if (cibleAttendue) {
     const delaiMs = 20_000
-    const debut = Date.now()
-    let presente = false
-    while (!presente && Date.now() - debut < delaiMs) {
-      presente = await evaluer(`Boolean(document.querySelector(${JSON.stringify(cibleAttendue)}))`)
-      if (!presente) await new Promise((r) => setTimeout(r, 250))
-    }
+    const presente = await attendreElement(
+      () => evaluer(`Boolean(document.querySelector(${JSON.stringify(cibleAttendue)}))`),
+      { delaiMs }
+    )
     if (!presente) {
       await restaurerVue()
       socket.close()
@@ -1714,8 +1735,10 @@ const main = async () => {
       () => null
     )
   if (cibleDefilement) {
-    const trouve = await evaluer(
-      `Boolean(document.querySelector(${JSON.stringify(cibleDefilement)}))`
+    // Attendue, pas lue une seule fois : la cible peut n'apparaitre qu'une fois les donnees de la
+    // vue chargees, apres le clic (cartes de Settings > Providers, rendues apres lecture des statuts).
+    const trouve = await attendreElement(() =>
+      evaluer(`Boolean(document.querySelector(${JSON.stringify(cibleDefilement)}))`)
     )
     if (!trouve) {
       const etatPage = await mesurerDom().catch(() => ({}))
