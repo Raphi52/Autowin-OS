@@ -1,4 +1,5 @@
 import { abortFailure } from './abort-diagnostic'
+import { ProviderCallError } from './types'
 import type {
   Message,
   PromptEnvelope,
@@ -385,6 +386,7 @@ export function codexExecSpec(
     images?: readonly string[]
     config?: readonly string[]
     controlesVerifies?: boolean
+    fastMode?: boolean
   } = {}
 ): CodexExecSpec {
   const commonArgs = [
@@ -433,6 +435,9 @@ export function codexExecSpec(
     '-c',
     'tools.web_search=true',
     ...(reasoningEffort ? ['-c', `model_reasoning_effort="${reasoningEffort}"`] : []),
+    // https://learn.chatgpt.com/docs/config-file/config-reference — le CLI traduit fast en priority.
+    // --ephemeral et --ignore-user-config : sans demande, le prochain exec repart en Standard.
+    ...(extras.fastMode === true ? ['-c', 'service_tier="fast"'] : []),
     '-'
   ]
   const launcher = codexLauncher(appData, entrypointExists)
@@ -670,7 +675,12 @@ async function executerCodex(
     undefined,
     undefined,
     undefined,
-    { images, config: [...(mcp?.config ?? [])], controlesVerifies: controles.contourner }
+    {
+      images,
+      config: [...(mcp?.config ?? [])],
+      controlesVerifies: controles.contourner,
+      fastMode: opts.fastMode
+    }
   )
   const mutationBefore =
     execution.causallyIsolated && execution.sandbox !== 'read-only'
@@ -695,6 +705,7 @@ async function executerCodex(
     messages: messages.filter((message) => message.role !== 'system'),
     options: {
       argv: spec.args[0] === 'exec' ? spec.args : spec.args.slice(1),
+      fastModeRequested: opts.fastMode === true,
       cwd: spec.cwd,
       sandbox: execution.sandbox
     },
@@ -886,7 +897,21 @@ async function executerCodex(
           `stderr=${stderr.trim().slice(-800) || 'none'}`,
           `diagnostic=${diagnostic}`
         ].join('\n')
-        reject(codexStructuralFailure(new Error(`codex exec échec\n${termination}`)))
+        const echec = codexStructuralFailure(new Error(`codex exec échec\n${termination}`))
+        // Un refus du palier concerne cet appel, pas le fournisseur entier. Conserver
+        // notamment la classification existante d'un quota épuisé.
+        if (
+          opts.fastMode === true &&
+          !(echec instanceof CodexStructuralFailure) &&
+          /service[_ ]tier|fast[_ ]mode/i.test(diagnostic) &&
+          /not (?:available|supported|allowed|enabled|permitted)|unavailable|unsupported|disabled|forbidden|denied/i.test(
+            diagnostic.replaceAll('_', ' ')
+          )
+        ) {
+          reject(new ProviderCallError(echec.message, { retryable: false }))
+          return
+        }
+        reject(echec)
         return
       }
       if (!finalText.trim()) {
@@ -1064,14 +1089,20 @@ export class CodexAdapter implements ProviderAdapter {
     return {
       provider: this.id,
       model: model ?? opts.model ?? this.model,
-      transport: this.loadTokensFn()
-        ? 'Codex Responses API · instructions + input'
-        : 'Codex CLI exec · système + fil',
+      transport:
+        !opts.execution && this.loadTokensFn()
+          ? 'Codex Responses API · instructions + input'
+          : 'Codex CLI exec · système + fil',
       system: opts.system,
       systemBlocks: opts.systemBlocks,
       contextBlocks: opts.contextBlocks,
       messages: messages.filter((message) => message.role !== 'system'),
-      options: { store: false, stream: true, effort: opts.reasoningEffort },
+      options: {
+        store: false,
+        stream: true,
+        effort: opts.reasoningEffort,
+        fastModeRequested: opts.fastMode === true
+      },
       limitation:
         'Corps applicatif capturé avant sérialisation. Les instructions internes du service Codex ne sont pas exposées.'
     }
@@ -1162,6 +1193,9 @@ export class CodexAdapter implements ProviderAdapter {
       input,
       store: false,
       stream: true,
+      // https://developers.openai.com/api/docs/guides/fast-mode — le service peut rétrograder
+      // la demande. Seule la réponse ferait foi sur le palier effectivement facturé.
+      ...(opts.fastMode === true ? { service_tier: 'priority' } : {}),
       reasoning: apiEffort ? { effort: apiEffort } : undefined
     }
     const serializedBody = JSON.stringify(body)
@@ -1171,7 +1205,7 @@ export class CodexAdapter implements ProviderAdapter {
       transport: 'Codex Responses API fetch body',
       system: body.instructions,
       messages: [{ role: 'user', content: serializedBody }],
-      options: { body },
+      options: { body, fastModeRequested: opts.fastMode === true },
       limitation:
         'Corps JSON exact remis a fetch. Les instructions internes du service Codex ne sont pas exposees.'
     })
@@ -1195,9 +1229,16 @@ export class CodexAdapter implements ProviderAdapter {
     if (!res.ok || !res.body) {
       // Surface le CORPS du 4xx (l'API y nomme la raison exacte) — sinon le status seul est aveugle.
       const detail = await res.text().catch(() => '')
-      throw codexStructuralFailure(
+      const echec = codexStructuralFailure(
         new Error(`codex responses HTTP ${res.status}${detail ? ` — ${detail.slice(0, 600)}` : ''}`)
       )
+      if (
+        opts.fastMode === true &&
+        [400, 403].includes(res.status) &&
+        !(echec instanceof CodexStructuralFailure)
+      )
+        throw new ProviderCallError(echec.message, { retryable: false })
+      throw echec
     }
 
     // Parse le flux SSE : events `response.output_text.delta` (delta) + `response.completed`.
@@ -1218,8 +1259,11 @@ export class CodexAdapter implements ProviderAdapter {
         const ev = JSON.parse(payload) as {
           type?: string
           delta?: string
+          message?: string
+          error?: { message?: string }
           response?: {
             id?: string
+            error?: { message?: string }
             usage?: {
               input_tokens?: number
               output_tokens?: number
@@ -1238,6 +1282,15 @@ export class CodexAdapter implements ProviderAdapter {
               mime_type?: string
             }>
           }
+        }
+        // https://developers.openai.com/api/reference/resources/responses/streaming-events
+        // Le service peut refuser après l'ouverture du flux HTTP 200. Un tel événement
+        // ne doit ni produire un succès vide, ni déclencher une nouvelle dépense.
+        if (ev.type === 'response.failed' || ev.type === 'error') {
+          const detail = ev.response?.error?.message ?? ev.error?.message ?? ev.message ?? ev.type
+          throw new ProviderCallError(`Codex Responses : ${String(detail).slice(0, 600)}`, {
+            retryable: false
+          })
         }
         if (ev.type === 'response.output_text.delta' && typeof ev.delta === 'string')
           return ev.delta
@@ -1286,7 +1339,8 @@ export class CodexAdapter implements ProviderAdapter {
             }
           }
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof ProviderCallError) throw error
         /* event non-JSON — ignoré */
       }
       return null

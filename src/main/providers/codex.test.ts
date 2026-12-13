@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 
 // Les lancements de `codex exec`, rejoués sans processus : on lit les arguments remis au CLI.
 const lancements = vi.hoisted(() => [] as Array<{ args: string[] }>)
+const refusDuCli = vi.hoisted(() => vi.fn<() => string | undefined>())
 vi.mock('../runs/survivable-spawn', () => ({
   spawnSurvivable: (entree: { args: string[] }) => {
     lancements.push(entree)
@@ -35,12 +36,17 @@ vi.mock('../runs/survivable-spawn', () => ({
             )
           }
         }
+        const refus = refusDuCli()
         onLine(
-          JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'pong' } })
+          JSON.stringify(
+            refus
+              ? { type: 'turn.failed', error: { message: refus } }
+              : { type: 'item.completed', item: { type: 'agent_message', text: 'pong' } }
+          )
         )
         queueMicrotask(() => {
-          child.exitCode = 0
-          child.emit('close', 0)
+          child.exitCode = refus ? 1 : 0
+          child.emit('close', child.exitCode)
         })
         return { offset: 1, stopped: false }
       }
@@ -60,7 +66,7 @@ import {
 import { startDeviceLogin, pollForToken, refreshTokens, CODEX_CLIENT_ID } from './codex-auth'
 import { FICHIER_CONTROLES_DE_CONFIANCE } from './hooks-des-cli'
 import { autowinAppDataRoot, configureAutowinAppDataBase } from '../app/app-data'
-import type { Message } from './types'
+import type { Message, PromptEnvelope } from './types'
 
 describe('codexApiEffort — clamp au set Responses réel (live 2026-07-24)', () => {
   it('valides passés tels quels : low/medium/high/xhigh/max', () => {
@@ -308,6 +314,63 @@ describe('CodexAdapter — inférence + injection (mocké, hors-ligne)', () => {
     expect(captured.reasoning).toEqual({ effort: 'high' })
   })
 
+  it('Fast puis Standard dans le corps Responses, sans toucher à l’effort ni au modèle', async () => {
+    const corps: Record<string, unknown>[] = []
+    const fetchFn = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      corps.push(JSON.parse(String(init?.body)))
+      return sseRes(['data: {"type":"response.completed","response":{"service_tier":"default"}}\n'])
+    })
+    const adapter = new CodexAdapter({ fetchFn, loadTokensFn: () => tokens })
+    const traces: PromptEnvelope[] = []
+    for (const fastMode of [true, false, undefined]) {
+      const opts = {
+        model: 'gpt-6.3-astra',
+        reasoningEffort: 'xhigh',
+        fastMode,
+        observePrompt: (trace: PromptEnvelope) => traces.push(trace)
+      }
+      const gen = adapter.send(conv, opts)
+      let step = await gen.next()
+      while (!step.done) step = await gen.next()
+      expect(adapter.describePrompt(conv, opts).options.fastModeRequested).toBe(fastMode === true)
+      expect(traces.at(-1)?.options).toMatchObject({
+        body: corps.at(-1),
+        fastModeRequested: fastMode === true
+      })
+    }
+    expect(corps[1]).toMatchObject({
+      model: 'gpt-6.3-astra',
+      reasoning: { effort: 'xhigh' },
+      store: false,
+      stream: true
+    })
+    expect(corps[1]).not.toHaveProperty('service_tier')
+    expect(corps[0]).toEqual({ ...corps[1], service_tier: 'priority' })
+    expect(corps[2]).toEqual(corps[1])
+  })
+
+  it.each([403, 200])(
+    'Fast refusé par Responses (HTTP %i) remonte sans second envoi',
+    async (status) => {
+      const message = 'Fast mode disabled by organization'
+      const fetchFn = vi.fn(async () =>
+        status === 403
+          ? new Response(message, { status })
+          : sseRes([
+              `data: ${JSON.stringify({ type: 'response.failed', response: { error: { message } } })}\n`
+            ])
+      )
+      const adapter = new CodexAdapter({ fetchFn, loadTokensFn: () => tokens })
+      await expect(
+        adapter.send(conv, { fastMode: true, model: 'gpt-6.3-astra' }).next()
+      ).rejects.toMatchObject({
+        message: expect.stringContaining(message),
+        retryable: false
+      })
+      expect(fetchFn).toHaveBeenCalledTimes(1)
+    }
+  )
+
   it('sérialise réellement le texte, les images et les fichiers joints', async () => {
     let captured: Record<string, unknown> = {}
     const fetchFn = vi.fn(async (_url: string, init: RequestInit) => {
@@ -552,6 +615,70 @@ describe('Codex — la relecture des contrôles levée seulement pour des contr�
       preuves: (pas.value.executionEvidence ?? []) as Array<{ type: string }>
     }
   }
+
+  it.each([
+    'service_tier priority is not available for this account',
+    'Fast mode is unavailable for this account',
+    'service_tier_not_allowed'
+  ])('un refus Fast de codex exec est terminal pour cet appel (%s)', async (refus) => {
+    const adapter = new CodexAdapter({ loadTokensFn: () => null })
+    refusDuCli.mockReturnValueOnce(refus)
+    await expect(
+      adapter.send(conv, { fastMode: true, model: 'gpt-6.3-astra' }).next()
+    ).rejects.toMatchObject({
+      message: expect.stringContaining(refus),
+      retryable: false
+    })
+    expect(lancements).toHaveLength(1)
+  })
+
+  it.each(['chat', 'agent'])(
+    'Fast puis Standard sur codex exec (%s), même à la relance',
+    async (voie) => {
+      const adapter = new CodexAdapter({ loadTokensFn: () => null })
+      const traces: PromptEnvelope[] = []
+      const cwd = join(dossier, 'depot')
+      for (const fastMode of [true, true, false, undefined]) {
+        const flux = adapter.send(conv, {
+          model: 'gpt-6.3-astra',
+          reasoningEffort: 'xhigh',
+          fastMode,
+          workspaceCwd: cwd,
+          execution: voie === 'agent' ? { cwd, sandbox: 'read-only' } : undefined,
+          resumeSessionId: lancements.length ? 'session-precedente' : undefined,
+          observePrompt: (trace) => traces.push(trace)
+        })
+        let pas = await flux.next()
+        while (!pas.done) pas = await flux.next()
+        const args = lancements.at(-1)!.args
+        expect(traces.at(-1)?.options).toMatchObject({
+          argv: args,
+          fastModeRequested: fastMode === true
+        })
+        const index = args.indexOf('service_tier="fast"')
+        if (fastMode)
+          expect(args.slice(index - 1, index + 1)).toEqual(['-c', 'service_tier="fast"'])
+        else expect(args.some((arg) => arg.includes('service_tier'))).toBe(false)
+      }
+      const standard = lancements[2].args
+      expect(standard).toEqual(
+        expect.arrayContaining([
+          '--ignore-user-config',
+          '--ephemeral',
+          '--model',
+          'gpt-6.3-astra',
+          'model_reasoning_effort="xhigh"',
+          'tools.web_search=true',
+          'read-only'
+        ])
+      )
+      expect(lancements[3].args).toEqual(standard)
+      for (const { args } of lancements.slice(0, 2)) {
+        const index = args.indexOf('service_tier="fast"')
+        expect([...args.slice(0, index - 1), ...args.slice(index + 1)]).toEqual(standard)
+      }
+    }
+  )
 
   it('le contrôle listé par le poste et la garde npm seuls : Codex part avec l’option, et --ignore-user-config reste', async () => {
     listeDuPoste()

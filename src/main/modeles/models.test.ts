@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// Ces tests portent sur la voie Claude : aucun ne doit lancer le vrai CLI Codex du poste.
+// Les catalogues et la version du CLI sont simulés, sans requête sur un compte.
 vi.mock('../providers/codex-model-source', () => ({ listCodexAppServerModels: async () => [] }))
+vi.mock('../providers/claude-cli-update', () => ({ versionInstallee: vi.fn() }))
 // agy est installé ou non selon le poste : le catalogue testé n'en dépend pas.
 vi.mock('../providers/agy', () => ({ modelesAgy: () => [], enregistrerTransportsAgy: () => undefined }))
 vi.mock('../providers/agy-modeles', () => ({ catalogueAgy: async () => [] }))
@@ -19,6 +20,8 @@ import {
   loadCachedImportedModels
 } from './models'
 import { appendClaudeSelectionArgs } from '../providers/claude'
+import { versionInstallee } from '../providers/claude-cli-update'
+import type { CodexAppServerModel } from '../providers/codex-model-source'
 import { createDefaultTopology } from '../topologie/topology'
 
 // Clés réelles du poste (setx MISTRAL_API_KEY…) : le catalogue les lit dans process.env et ajouterait
@@ -26,6 +29,17 @@ import { createDefaultTopology } from '../topologie/topology'
 const CLES_DU_POSTE = ['GEMINI_API_KEY', 'MISTRAL_API_KEY', 'CEREBRAS_API_KEY', 'GITHUB_MODELS_TOKEN', 'NVIDIA_API_KEY']
 beforeEach(() => {
   for (const cle of CLES_DU_POSTE) vi.stubEnv(cle, '')
+  vi.mocked(versionInstallee).mockReturnValue('2.1.346')
+  vi.stubEnv('CLAUDE_CODE_DISABLE_FAST_MODE', '')
+  for (const voie of [
+    'BEDROCK',
+    'FOUNDRY',
+    'ANTHROPIC_AWS',
+    'ANTHROPIC_GOOGLE_CLOUD',
+    'MANTLE',
+    'VERTEX'
+  ])
+    vi.stubEnv(`CLAUDE_CODE_USE_${voie}`, '')
 })
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -222,6 +236,150 @@ describe('cache disque du dernier catalogue vu', () => {
   )
   const deadFetch = vi.fn(async () => {
     throw new Error('API KO')
+  })
+
+  it('Fast suit model/list et le cache, indépendamment du nom et de l’effort', async () => {
+    const chemin = makeCachePath()
+    const entree = (
+      model: string,
+      champs: Partial<CodexAppServerModel> = {}
+    ): CodexAppServerModel => ({
+      id: model,
+      model,
+      displayName: model,
+      hidden: false,
+      isDefault: false,
+      defaultReasoningEffort: 'xhigh',
+      supportedReasoningEfforts: [{ reasoningEffort: 'xhigh' }],
+      ...champs
+    })
+    const serviceTiers = [{ id: 'priority', name: 'Fast', description: '…' }]
+    const additionalSpeedTiers = ['fast']
+    const donnees = [
+      entree('gpt-6.3-astra', { additionalSpeedTiers, serviceTiers }),
+      entree('nouveau-a', { additionalSpeedTiers }),
+      entree('nouveau-b', { serviceTiers }),
+      entree('sans-vitesse'),
+      entree('autre', {
+        additionalSpeedTiers: ['ultrafast'],
+        serviceTiers: [{ id: 'flex', name: 'Fast' }]
+      }),
+      entree('masque', { additionalSpeedTiers, hidden: true }),
+      entree('malforme', {
+        additionalSpeedTiers: 'fast',
+        serviceTiers: [null]
+      } as unknown as CodexAppServerModel)
+    ]
+    const decouvrir = (liste: CodexAppServerModel[]) =>
+      discoverImportedModels(deadFetch, chemin, noCliIds, async () => liste)
+    const direct = await decouvrir(donnees)
+    for (const catalogue of [direct, loadCachedImportedModels(chemin), await decouvrir([])]) {
+      const codex = catalogue.filter((m) => m.provider === 'codex')
+      expect(codex.map((m) => m.model)).toEqual(
+        donnees.filter((m) => !m.hidden).map((m) => m.model)
+      )
+      expect(codex.filter((m) => m.supportsFast).map((m) => m.model)).toEqual([
+        'gpt-6.3-astra',
+        'nouveau-a',
+        'nouveau-b'
+      ])
+      expect(codex[0]).toMatchObject({
+        reasoningEfforts: ['xhigh'],
+        defaultReasoningEffort: 'xhigh'
+      })
+    }
+    // Un nouveau relevé du même modèle prime sur l'ancien, même s'il retire Fast.
+    await decouvrir([entree('gpt-6.3-astra')])
+    expect(loadCachedImportedModels(chemin)[0].supportsFast).not.toBe(true)
+  })
+
+  it('Fast reste absent d’un ancien cache et une valeur non booléenne ne vaut pas accord', () => {
+    const chemin = makeCachePath()
+    const entree = (provider: string, model: string, supportsFast?: unknown) => ({
+      provider,
+      model,
+      supportsFast,
+      id: `${provider}/${model}`,
+      label: model,
+      reasoningEfforts: ['high'],
+      defaultReasoningEffort: 'high'
+    })
+    writeFileSync(
+      chemin,
+      JSON.stringify({
+        version: 1,
+        discoveredAt: 1,
+        codex: [entree('codex', 'gpt-6.3-astra'), entree('codex', 'autre', 'true')],
+        claude: [entree('claude', 'claude-opus-5'), entree('claude', 'claude-sonnet-5', true)],
+        agy: [entree('agy', 'gemini', true)]
+      })
+    )
+    const catalogue = loadCachedImportedModels(chemin)
+    expect(catalogue).toHaveLength(5)
+    expect(catalogue.some((m) => m.supportsFast)).toBe(false)
+  })
+
+  it.each([
+    [undefined, []],
+    ['illisible', []],
+    ['2.1.218', []],
+    ['2.1.219', ['claude-opus-5']],
+    ['2.1.279', ['claude-opus-5']],
+    ['2.1.280', ['claude-opus-5', 'claude-opus-5-5']],
+    ['2.1.320', ['claude-opus-5', 'claude-opus-5-5']],
+    ['2.1.321', ['claude-opus-5', 'claude-opus-5-5', 'claude-fable-5-2']]
+  ] as const)(
+    'Fast sur les seuls identifiants compatibles avec Claude Code %s',
+    async (version, attendus) => {
+      vi.mocked(versionInstallee).mockReturnValue(version)
+      const catalogue = await discoverImportedModels(deadFetch, undefined, () => [
+        'claude-opus-5',
+        'claude-opus-5-5',
+        'claude-fable-5-2',
+        'claude-fable-5-1',
+        'claude-opus-4-8',
+        'claude-opus-5-6',
+        'claude-sonnet-5-5'
+      ])
+      expect(catalogue.filter((m) => m.supportsFast).map((m) => m.model)).toEqual(attendus)
+    }
+  )
+
+  it('Fast Claude du service local est revérifié au démarrage et au repli sur le cache', async () => {
+    const chemin = makeCachePath()
+    const service = async () => Response.json({ data: [{ id: 'claude-opus-5-5' }] })
+    const direct = await discoverImportedModels(service, chemin, noCliIds)
+    expect(direct.filter((m) => m.supportsFast).map((m) => m.model)).toEqual(['claude-opus-5-5'])
+    expect(loadCachedImportedModels(chemin)[0].supportsFast).toBe(true)
+    vi.mocked(versionInstallee).mockReturnValue('2.1.279')
+    expect(loadCachedImportedModels(chemin)[0].supportsFast).not.toBe(true)
+    vi.mocked(versionInstallee).mockReturnValue('2.1.346')
+    vi.stubEnv('CLAUDE_CODE_DISABLE_FAST_MODE', '1')
+    const repli = await discoverImportedModels(deadFetch, chemin, noCliIds)
+    expect(repli.find((m) => m.model === 'claude-opus-5-5')?.supportsFast).not.toBe(true)
+  })
+
+  it('Fast sur Agent Platform requiert Fable 5.2, la bonne région et Claude Code 2.1.322', async () => {
+    vi.stubEnv('CLAUDE_CODE_USE_VERTEX', '1')
+    const modeles = async () =>
+      (
+        await discoverImportedModels(deadFetch, undefined, () => [
+          'claude-opus-5-5',
+          'claude-fable-5-2'
+        ])
+      )
+        .filter((m) => m.supportsFast)
+        .map((m) => m.model)
+    vi.stubEnv('VERTEX_REGION_CLAUDE_FABLE_5_2', 'global')
+    vi.mocked(versionInstallee).mockReturnValue('2.1.321')
+    expect(await modeles()).toEqual([])
+    vi.mocked(versionInstallee).mockReturnValue('2.1.322')
+    expect(await modeles()).toEqual(['claude-fable-5-2'])
+    vi.stubEnv('VERTEX_REGION_CLAUDE_FABLE_5_2', 'us-central1')
+    expect(await modeles()).toEqual([])
+    vi.stubEnv('CLAUDE_CODE_USE_VERTEX', '')
+    vi.stubEnv('CLAUDE_CODE_USE_BEDROCK', '1')
+    expect(await modeles()).toEqual([])
   })
 
   it('écrit le cache à chaque listing réussi, puis le relit quand l’API est KO', async () => {

@@ -945,6 +945,46 @@ export interface ClaudeAdapterOptions {
 /** Les seules valeurs de `--effort` que le CLI Claude accepte (mesure du 2026-09-01 sur 2.1.251). */
 const EFFORTS_CLI_CLAUDE = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
 
+/**
+ * Correctif minimal de Claude Code 2.1 pour demander Fast par `-p --settings` (depuis 2.1.205).
+ * https://code.claude.com/docs/en/fast-mode et https://code.claude.com/docs/en/env-vars
+ * Identifiants exacts uniquement : un alias peut changer de cible. Le CLI décide des droits,
+ * des crédits et de l'activation propre à Fable. Jamais de commande /fast qui changerait de modèle.
+ */
+export function versionMinimaleFastClaude(
+  modele: string | undefined,
+  env: NodeJS.ProcessEnv = process.env
+): number | undefined {
+  const actif = (valeur?: string): boolean => Boolean(valeur && !/^(0|false|off|no)$/i.test(valeur))
+  if (actif(env.CLAUDE_CODE_DISABLE_FAST_MODE)) return undefined
+  if (
+    ['BEDROCK', 'FOUNDRY', 'ANTHROPIC_AWS', 'ANTHROPIC_GOOGLE_CLOUD', 'MANTLE'].some((voie) =>
+      actif(env[`CLAUDE_CODE_USE_${voie}`])
+    )
+  )
+    return undefined
+  if (actif(env.CLAUDE_CODE_USE_VERTEX)) {
+    // https://code.claude.com/docs/en/google-vertex-ai — la région du modèle prime.
+    const region = env.VERTEX_REGION_CLAUDE_FABLE_5_2 || env.CLOUD_ML_REGION
+    return modele === 'claude-fable-5-2' && ['global', 'us', 'eu'].includes(region ?? '')
+      ? 322
+      : undefined
+  }
+  if (modele === 'claude-opus-5') return 219
+  if (modele === 'claude-opus-5-5') return 280
+  if (modele === 'claude-fable-5-2') return 321
+  return undefined
+}
+
+function demandeFastClaude(opts: SendOptions): boolean {
+  if (opts.fastMode !== true) return false
+  const env = opts.execution?.agentEnv
+  return (
+    versionMinimaleFastClaude(opts.model, env ? { ...process.env, ...env } : process.env) !==
+    undefined
+  )
+}
+
 /** Ajoute au spawn les choix Agents réellement supportés par le CLI installé. */
 export function appendClaudeSelectionArgs(args: string[], opts: SendOptions): void {
   if (opts.model) args.push('--model', opts.model)
@@ -993,6 +1033,7 @@ export function claudeTransportEnvelope(
   args: string[]
 ): PromptEnvelope {
   const lastUserMessage = [...messages].reverse().find((message) => message.role === 'user')
+  const fastModeRequested = demandeFastClaude(opts) && args.includes('--settings')
   return {
     provider: 'claude',
     model: opts.model,
@@ -1005,9 +1046,12 @@ export function claudeTransportEnvelope(
         attachments: lastUserMessage?.attachments
       }
     ],
-    options: { argv: [...args] },
+    options: { argv: [...args], fastModeRequested },
     limitation:
-      'Arguments exacts remis au CLI Claude. Les ajouts internes du CLI et la requete Anthropic finale ne sont pas exposes.'
+      'Arguments exacts remis au CLI Claude. Les ajouts internes du CLI et la requête Anthropic finale ne sont pas exposés.' +
+      (fastModeRequested && opts.model === 'claude-fable-5-2'
+        ? ' Sur Anthropic, Fast exige aussi une activation préalable avec /fast sur Fable 5.2.'
+        : '')
   }
 }
 
@@ -1680,6 +1724,7 @@ export class ClaudeCliAdapter implements ProviderAdapter {
             }
           : {}),
         resumed: Boolean(opts.resumeSessionId),
+        fastModeRequested: demandeFastClaude({ ...opts, model: model ?? opts.model }),
         effort: opts.reasoningEffort
       },
       limitation:
@@ -2048,7 +2093,9 @@ export class ClaudeCliAdapter implements ProviderAdapter {
      * Le fichier vit dans un dossier temporaire nettoye a la fermeture du process : on ne modifie
      * JAMAIS le settings.json de l'utilisateur, qui reste son kit.
      */
+    const fastModeRequested = demandeFastClaude(opts)
     let settingsDir: string | undefined
+    let erreurReglagesFast: ProviderCallError | undefined
     /** Arrêt du guet de la copie à la demande de ce lancement (`armerCopieALaDemande`). */
     let arreterCopieALaDemande: () => void = () => undefined
     try {
@@ -2071,16 +2118,20 @@ export class ClaudeCliAdapter implements ProviderAdapter {
         hookTests = join(settingsDir, 'tests-non-comptes.mjs')
         await writeFileAsync(hookTests, scriptHookTestsNonComptes(), 'utf8')
       }
+      const reglages = reglagesCliAutowin(
+        hookGarde,
+        await gardeNpmDuLancement(settingsDir, modAutowin)
+      )
+      // Fichier neuf à chaque -p, y compris --resume. Sans activation explicite, le CLI reste
+      // en Standard et les réglages personnels sont exclus par --setting-sources "".
+      if (fastModeRequested) reglages.fastMode = true
       await writeFileAsync(
         settingsFile,
         JSON.stringify(
           avecHooksTourDuProjet(
             avecSignalDeCause(
               avecGardeEcriture(
-                avecAvertissementDesTests(
-                  reglagesCliAutowin(hookGarde, await gardeNpmDuLancement(settingsDir, modAutowin)),
-                  hookTests
-                ),
+                avecAvertissementDesTests(reglages, hookTests),
                 await gardeEcritureDuLancement(settingsDir, modAutowin)
               ),
               await signalDeCauseDuLancement(settingsDir, execution)
@@ -2115,9 +2166,17 @@ export class ClaudeCliAdapter implements ProviderAdapter {
         conversationId: opts.conversationId,
         cwd: execution?.cwd ?? readOnlyCwd
       })
-    } catch {
-      // Impossible d'ecrire : on garde le comportement d'origine (sans ces reglages), mais le
-      // dossier deja cree ne reste pas derriere (`claude.prompt-systeme.test.ts`).
+    } catch (error) {
+      // Le repli sans réglages reste possible en Standard. Fast exige ce fichier. Propager
+      // l'échec via le nettoyage commun d'avant lancement, y compris pour les pièces jointes.
+      if (fastModeRequested) {
+        erreurReglagesFast = new ProviderCallError(
+          `Réglages Fast de Claude indisponibles : ${error}`,
+          {
+            retryable: false
+          }
+        )
+      }
       const dossierPartiel = settingsDir
       settingsDir = undefined
       await nettoyerTemporairesDeLAppel({ settingsDir: dossierPartiel })
@@ -2177,6 +2236,7 @@ export class ClaudeCliAdapter implements ProviderAdapter {
      * Gardes : `claude.nettoyage-sur-exception-avant-spawn.test.ts`, `claude.prompt-systeme.test.ts`.
      */
     try {
+      if (erreurReglagesFast) throw erreurReglagesFast
       if (systemInjected && system!.length > 4_000) {
         // Asynchrone, comme les reglages juste au-dessus : ce fichier s'ecrit a CHAQUE appel, et une
         // ecriture synchrone tient la fenetre pendant toute lenteur du disque (99 s mesurees sur le
@@ -2968,7 +3028,16 @@ export class ClaudeCliAdapter implements ProviderAdapter {
         tourDuCliClos = true
         // Ce que le CLI vient de facturer, modèle par modèle : ce prix tarifera les appels coupés
         // avant la grille recopiée à la main (`activity/cli-usage-recovery.ts`).
-        enregistrerTarifsCli(o)
+        // Même sans confirmation de vitesse, ne jamais apprendre le prix d'une demande Fast.
+        // Après --resume, modelUsage seul peut mêler les vitesses de plusieurs tours.
+        const vitesse = (o.usage as { speed?: unknown } | undefined)?.speed
+        if (
+          !fastModeRequested &&
+          (vitesse === undefined || vitesse === 'standard') &&
+          (o.fast_mode_state === undefined || o.fast_mode_state === 'off')
+        ) {
+          enregistrerTarifsCli(opts.resumeSessionId ? { ...o, modelUsage: undefined } : o)
+        }
         resultatDeChantier = suiviChantiers.resultatRecu(o)
         // Le premier `result` d'un chantier ne clôt rien. Mesuré : il arrive après la fin du chantier
         // (182,8 s sur 182,8), parfois 2,9 s avant le second, et ce qui les sépare peut durer si
@@ -3398,9 +3467,16 @@ export class ClaudeCliAdapter implements ProviderAdapter {
             ((normalizedUsage.costUsd ?? 0) === 0 &&
               (normalizedUsage.inputTokens ?? 0) === 0 &&
               (normalizedUsage.outputTokens ?? 0) === 0)
+          // Un compte peut refuser Fast avant le premier jeton, sans nommer le mode dans le texte.
+          const refusFast =
+            fastModeRequested &&
+            (o.api_error_status === 401 ||
+              o.api_error_status === 403 ||
+              /fast[_ ]mode/i.test(reported) ||
+              Boolean(o.fast_mode_disabled_reason))
           errored = new ProviderCallError(`Claude a interrompu l'appel : ${detail}`, {
             code,
-            retryable: code === 'error_during_execution' && rienConsomme,
+            retryable: code === 'error_during_execution' && rienConsomme && !refusFast,
             usage: normalizedUsage,
             resolvedModel
           })
