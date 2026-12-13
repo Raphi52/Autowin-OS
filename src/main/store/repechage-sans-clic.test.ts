@@ -70,6 +70,32 @@ describe('un travail fini rentre tout seul, sans qu’on clique', () => {
     expect(await coord.repecherLesTravauxEnAttente()).toEqual([])
   })
 
+  it('NE repêche PAS une copie publiée qui n’est plus une copie git : aucun essai ne la rangera', async () => {
+    const { coord } = coordinateur(() => 1_000_000)
+    dormant(coord, 'amputee', {
+      verdict: 'green',
+      publication: 'cleanup-pending',
+      detail:
+        'La copie D:\\Autowin\\.autowin-data\\autowin-os\\worktrees\\e266078474bea37a\\agent__amputee n’est pas une racine de travail : git remonte sur d:/autowin (arbre partagé) — aucune écriture n’y est faite.'
+    })
+
+    expect(await coord.repecherLesTravauxEnAttente()).toEqual([])
+  })
+
+  it('NE repêche PAS une copie dont le contexte ne correspond plus au dépôt', async () => {
+    const { coord } = coordinateur(() => 1_000_000)
+    // Mesuré le 2026-11-13 : sept fiches de copies de vérification disparues le 30/10, relancées
+    // à chaque démarrage avec ce refus, que la reprise classe déjà comme définitif.
+    dormant(coord, 'contexte-mort', {
+      verdict: 'green',
+      publication: 'blocked',
+      attentionReason: 'merge-failed',
+      detail: 'Le contexte durable ne correspond pas à ce dépôt.'
+    })
+
+    expect(await coord.repecherLesTravauxEnAttente()).toEqual([])
+  })
+
   it('ne remet pas le couvert au balayage suivant : un travail tenté est laissé au repos', async () => {
     let horloge = 1_000_000
     const { coord } = coordinateur(() => horloge)

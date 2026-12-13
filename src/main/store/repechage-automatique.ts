@@ -1,3 +1,5 @@
+import { classifierRefusDeReprise } from '../runs/resume-refusal'
+
 /**
  * QUI repêcher tout seul, et à quelle cadence.
  *
@@ -63,12 +65,24 @@ export const CAUSES_REESSAYABLES: ReadonlySet<string> = new Set([
  */
 export const CAUSES_OBSERVABLES: ReadonlySet<string> = new Set(['base-dirty'])
 
+/**
+ * Un refus qu'aucun essai ne lèvera : la copie n'en est plus une (dossier sans `.git`, git remonte
+ * sur l'arbre partagé), ou son contexte durable ne correspond plus au dépôt. Réessayer ne fait que
+ * réécrire la fiche du run sur le disque. Ni le coordinateur ni le balayage ne réessaient donc ;
+ * le classement est celui de la reprise, qui butait sur les mêmes phrases.
+ */
+export function refusDefinitif(detail: string | undefined): boolean {
+  const refus = classifierRefusDeReprise(detail ?? '')
+  return refus === 'copie-durable-absente' || refus === 'contexte-de-reprise-invalide'
+}
+
 /** L'état d'un run, réduit aux seuls champs qui décident du repêchage. */
 export interface CandidatAuRepechage {
   runId: string
   publication?: string
   attentionReason?: string
   verdict?: string
+  detail?: string
 }
 
 /**
@@ -160,6 +174,8 @@ export function travauxARepecher(
   return candidats
     .filter((candidat) => {
       if (!estRepechable(candidat)) return false
+      // Le bouton reste libre de réessayer : seul le filet automatique renonce.
+      if (refusDefinitif(candidat.detail)) return false
       /*
        * ATTENTE ACTIVE plutot que comptage, quand l'etat se relit.
        *
