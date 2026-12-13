@@ -175,6 +175,7 @@ export function EnTeteDuFil({
               error={modelChangeError}
               onSelect={(option) => void changerModeleDuFil(option)}
               comptes={comptesDeConversation}
+              comptesGemini
               ouverture="bas"
               defaut={{
                 label: runtimeIdentity?.modelLabel

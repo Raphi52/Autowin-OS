@@ -5,7 +5,8 @@ import {
   type OrchestratorModelOption,
   type RuntimeModel
 } from './chat-view-model'
-import { ModelEffortMatrix, type ModelEffortRow } from './ModelEffortMatrix'
+import { ModelEffortMatrix, ongletDeLaMatrice, type ModelEffortRow } from './ModelEffortMatrix'
+import { ComptesGemini } from './ComptesGemini'
 import { effortLabel } from './model-effort-labels'
 import { useTextesChatPanneaux } from '../textes-ecrans/chat-panneaux'
 import { shortModelLabel } from './model-display-label'
@@ -85,6 +86,7 @@ export function OrchestratorModelSelector({
   error,
   onSelect,
   comptes,
+  comptesGemini = false,
   ouverture = 'haut',
   defaut,
   libelle,
@@ -102,6 +104,11 @@ export function OrchestratorModelSelector({
   onSelect: (option: OrchestratorModelOption) => void
   /** Absent = aucun bloc « Compte » (cas de Routage : rien ne change pour lui). */
   comptes?: OrchestratorAccounts
+  /**
+   * Vrai = sous l'onglet Gemini, les comptes Gemini de CE poste (`ComptesGemini`). Faux (défaut) :
+   * le fil d'un collègue tourne sur son poste, et Routage a ses propres cartes.
+   */
+  comptesGemini?: boolean
   /**
    * Sens d'ouverture du menu flottant. `haut` (défaut) : posé AU-DESSUS du bouton, comme dans la
    * barre de saisie d'avant. `bas` : sous le bouton — obligatoire en tête de conversation, où un
@@ -157,6 +164,12 @@ export function OrchestratorModelSelector({
     return () => window.removeEventListener('resize', mesurerAncre)
   }, [ancre, mesurerAncre])
   const [expandedModel, setExpandedModel] = useState<string | null>(null)
+  /*
+   * L'ONGLET DE LA MATRICE EST TENU ICI : la pop-up montre sous la matrice les comptes du fournisseur
+   * de l'onglet ouvert (ceux de Claude sous Claude, ceux de Gemini sous Gemini), elle doit donc le
+   * connaître. Remis à zéro à la fermeture : la pop-up se rouvre sur l'onglet du modèle en cours.
+   */
+  const [ongletMatrice, setOngletMatrice] = useState<string | undefined>(undefined)
   useEffect(() => {
     const closeOnOutsideClick = (event: MouseEvent): void => {
       const dropdown = dropdownRef.current
@@ -168,6 +181,7 @@ export function OrchestratorModelSelector({
       ) {
         dropdown.removeAttribute('open')
         setAncre(null)
+        setOngletMatrice(undefined)
         setExpandedModel(null)
       }
     }
@@ -237,6 +251,15 @@ export function OrchestratorModelSelector({
     binding?.provider && (currentCatalogModel ?? binding?.model)
       ? `${binding.provider}:${currentCatalogModel ?? binding.model}`
       : null
+  // Sans matrice, aucun onglet : le bloc des comptes Claude reste montré, comme avant.
+  const fournisseurDesComptes =
+    matrixRows.length > 0
+      ? ongletDeLaMatrice(matrixRows, activeMatrixKey, ongletMatrice)
+      : undefined
+  const comptesClaudeVisibles =
+    comptes !== undefined &&
+    comptes.accounts.length > 0 &&
+    (fournisseurDesComptes === undefined || fournisseurDesComptes === 'claude')
 
   /*
    * PENDANT UN TOUR, LE MODÈLE EST VERROUILLÉ, PAS LE COMPTE (2026-10-21). La pop-up reste donc
@@ -271,6 +294,7 @@ export function OrchestratorModelSelector({
       }
       dropdown.open = false
       setAncre(null)
+      setOngletMatrice(undefined)
       setExpandedModel(null)
     }
     document.addEventListener('pointerdown', closeOnOutsidePointer)
@@ -295,7 +319,10 @@ export function OrchestratorModelSelector({
         }}
         onToggle={(event) => {
           if ((event.currentTarget as HTMLDetailsElement).open) mesurerAncre()
-          else setAncre(null)
+          else {
+            setAncre(null)
+            setOngletMatrice(undefined)
+          }
         }}
       >
         <summary aria-disabled={disabled}>
@@ -355,6 +382,8 @@ export function OrchestratorModelSelector({
                     ? binding.reasoningEffort
                     : undefined
                 }
+                onglet={ongletMatrice}
+                onOnglet={setOngletMatrice}
                 onSelect={onSelect}
                 onClose={() => dropdownRef.current?.removeAttribute('open')}
               />
@@ -460,7 +489,7 @@ export function OrchestratorModelSelector({
                 </section>
               )
             })}
-            {comptes && comptes.accounts.length > 0 && (
+            {comptesClaudeVisibles && (
               <div className="router-accounts" data-testid="conv-claude-accounts">
                 <span className="router-accounts-title">{t('quota.compte')}</span>
                 <div className="router-accounts-list">
@@ -497,6 +526,9 @@ export function OrchestratorModelSelector({
                 )}
                 <p className="router-hint">{t('selecteur.compte.aide')}</p>
               </div>
+            )}
+            {comptesGemini && fournisseurDesComptes === 'agy' && (
+              <ComptesGemini idTest="conv-gemini" />
             )}
             </div>,
             document.body

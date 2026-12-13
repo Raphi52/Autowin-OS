@@ -5,7 +5,7 @@ import { langueCourante } from '../langue'
  * TEXTES — CHAT — CONTRÔLE DE SOURCE, MODÈLES, QUOTAS ET COÛT (traduction anglaise, 2026-10-27).
  *
  * Écrans couverts : SourceControlPane, TravauxNonPublies, ProjectPane, ModelQuotaIndicator, ModelActivityLogPane,
- * OrchestratorModelSelector, ModelEffortMatrix, ContextGaugeIndicator, ConversationCostIndicator.
+ * OrchestratorModelSelector, ModelEffortMatrix, ComptesGemini, ContextGaugeIndicator, ConversationCostIndicator.
  *
  * Une table par groupe d'écrans pour que les lots de traduction, menés en même temps, n'écrivent
  * jamais dans le même fichier. Règles communes, vérifiées par `tables.test.ts` : le FRANÇAIS fait
@@ -272,6 +272,15 @@ export const TEXTES_FR = {
   'quota.compte': 'Compte de cette conversation',
   'quota.actionImpossible': 'Action impossible : {erreur}',
   'quota.pied': 'Capacité restante · la barre suit le fournisseur sélectionné ci-dessus',
+
+  // ComptesGemini.tsx — un seul compte Gemini actif pour toute l'application
+  'comptesGemini.titre': 'Compte Gemini de toute l’application',
+  'comptesGemini.aide':
+    'Un seul compte Gemini sert toute l’application : en changer ici le change pour toutes les conversations, dès leur prochain tour Gemini.',
+  'comptesGemini.lecture': 'Lecture des comptes Gemini…',
+  'comptesGemini.ajouter': '+ Ajouter un compte',
+  'comptesGemini.connexionEnCours': 'Connexion en cours…',
+  'comptesGemini.rouvrir': 'Rouvrir la fenêtre de connexion Gemini',
 
   // OrchestratorModelSelector.tsx
   'selecteur.statut.authentifie': 'Authentifié',
@@ -721,6 +730,15 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'quota.compte': 'Account for this conversation',
   'quota.actionImpossible': 'Action not possible: {erreur}',
   'quota.pied': 'Remaining capacity · the bar follows the provider selected above',
+
+  // ComptesGemini.tsx — a single active Gemini account for the whole app
+  'comptesGemini.titre': 'Gemini account for the whole app',
+  'comptesGemini.aide':
+    'A single Gemini account serves the whole app: switching it here switches it for every conversation, from its next Gemini turn.',
+  'comptesGemini.lecture': 'Reading Gemini accounts…',
+  'comptesGemini.ajouter': '+ Add an account',
+  'comptesGemini.connexionEnCours': 'Signing in…',
+  'comptesGemini.rouvrir': 'Reopen the Gemini sign-in window',
 
   // OrchestratorModelSelector.tsx
   'selecteur.statut.authentifie': 'Authenticated',
