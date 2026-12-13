@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PromptCallRecord } from '../activity/prompt-observability'
 
 /**
@@ -47,7 +47,7 @@ const RESULTAT_REEL =
 const MODELE = 'claude-haiku-6-adaptateur'
 
 /** Transcript d'un appel coupé : une requête aux tokens exacts de la ligne réelle. */
-function transcriptDeLAppelCoupe(): string {
+function transcriptDeLAppelCoupe(modele = MODELE): string {
   const root = mkdtempSync(join(tmpdir(), 'autowin-prix-appris-adaptateur-'))
   const projet = join(root, 'D--AutoWinOS')
   mkdirSync(projet, { recursive: true })
@@ -58,7 +58,7 @@ function transcriptDeLAppelCoupe(): string {
       timestamp: '2026-11-05T12:00:00.000Z',
       requestId: 'req-coupee',
       message: {
-        model: MODELE,
+        model: modele,
         usage: {
           input_tokens: 2,
           cache_read_input_tokens: 13095,
@@ -95,7 +95,53 @@ const appelCoupe = {
 
 describe('adaptateur Claude — le prix facturé par le CLI tarife les appels coupés', () => {
   beforeEach(() => {
-    process.env.AUTOWIN_OS_WORKSPACE = process.cwd()
+    vi.stubEnv('AUTOWIN_OS_WORKSPACE', process.cwd())
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('un coût Fast ne remplace jamais le tarif Standard appris, même à la reprise', async () => {
+    // Le double simule un compte Anthropic compatible, quel que soit le poste qui exécute la suite.
+    vi.stubEnv('CLAUDE_CODE_DISABLE_FAST_MODE', '')
+    for (const nom of Object.keys(process.env))
+      if (nom.startsWith('CLAUDE_CODE_USE_')) vi.stubEnv(nom, '')
+    const { recoverUnpricedCallsUsage } = await import('../activity/cli-usage-recovery')
+    const { ClaudeCliAdapter } = await import('./claude')
+    const adapter = new ClaudeCliAdapter({ bin: 'claude' })
+    const model = 'claude-opus-5-5'
+    const root = transcriptDeLAppelCoupe(model)
+    const estimer = (): number | undefined =>
+      recoverUnpricedCallsUsage([appelCoupe], { projectsRoots: [root] }).get('call-coupe')
+        ?.estimatedUsd
+    const tour = async (cout: number, demande: boolean, vitesse?: string, cumulSeul = false) => {
+      const ligne = JSON.parse(RESULTAT_REEL.replaceAll('claude-haiku-5-5', model))
+      ligne.session_id = 'session-prix-fast'
+      ligne.fast_mode_state = vitesse === 'fast' ? 'on' : 'off'
+      ligne.usage.speed = vitesse
+      ligne.modelUsage[model].costUSD = cout
+      if (cumulSeul) delete ligne.model_usage_since_last_result
+      else ligne.model_usage_since_last_result[model].costUSD = cout
+      spawnCapture.stdoutLines = [JSON.stringify(ligne)]
+      const gen = adapter.send([{ role: 'user', content: 'x' }], {
+        model,
+        fastMode: demande,
+        resumeSessionId: ligne.session_id,
+        toolProfile: 'watchdog-read-only'
+      })
+      let step = await gen.next()
+      while (!step.done) step = await gen.next()
+    }
+
+    await tour(0.01, false, 'standard')
+    expect(estimer()).toBeCloseTo(0.01, 12)
+    await tour(0.02, true)
+    expect(estimer()).toBeCloseTo(0.01, 12)
+    await tour(0.03, false, 'fast')
+    expect(estimer()).toBeCloseTo(0.01, 12)
+    // Un cumul de session peut encore contenir les tours Fast précédents.
+    await tour(0.04, false, 'standard', true)
+    expect(estimer()).toBeCloseTo(0.01, 12)
+    await tour(0.015, false, 'standard')
+    expect(estimer()).toBeCloseTo(0.015, 12)
   })
 
   it('retient le costUSD de la réponse complète et s’en sert pour l’appel coupé', async () => {

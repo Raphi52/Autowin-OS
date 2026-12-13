@@ -100,6 +100,8 @@ export interface SendOptions {
   }
   /** Niveau d'effort choisi dans Agents, si le provider le supporte. */
   reasoningEffort?: string
+  /** Demande pour ce seul appel, après vérification du modèle. Absent = Standard. */
+  fastMode?: boolean
   /**
    * Bloc système à injecter (le kit condensé SOUL.md). Le routeur le fournit ;
    * chaque adaptateur est responsable de le poser sur SON canal natif

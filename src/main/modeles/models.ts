@@ -27,9 +27,10 @@ import {
   resolveAlias
 } from './model-aliases'
 import { claudeCliModelIds } from '../providers/claude-cli-catalog'
+import { versionInstallee } from '../providers/claude-cli-update'
 import { listCodexAppServerModels, type CodexAppServerModel } from '../providers/codex-model-source'
 import { ROUTED_PROVIDERS, type RoutedProvider } from '../providers/routed-providers'
-import { resolveClaudeBin } from '../providers/claude'
+import { resolveClaudeBin, versionMinimaleFastClaude } from '../providers/claude'
 import { CodexCliIntrouvable } from '../providers/codex'
 import { modelesServicesHttp, SERVICES_HTTP } from '../providers/services-http'
 import { enregistrerTransportsAgy } from '../providers/agy'
@@ -55,6 +56,8 @@ export interface ImportedModel {
   reasoningEfforts: ReasoningEffort[]
   /** Effort par défaut (∈ reasoningEfforts) proposé lors d'un binding. */
   defaultReasoningEffort: ReasoningEffort
+  /** Le modèle accepte la demande Fast. Le compte et le service peuvent encore la refuser. */
+  supportsFast?: boolean
   /** Correspondance effort -> identifiant transport exact quand un CLI encode l'effort dans l'id. */
   transportByEffort?: Partial<Record<ReasoningEffort, string>>
   /** Contrat vérifié d'une ressource Fabric ; absent pour les providers locaux historiques. */
@@ -144,6 +147,13 @@ async function discoverCodexModels(
           label: entry.displayName || entry.model,
           reasoningEfforts: efforts,
           defaultReasoningEffort,
+          // https://learn.chatgpt.com/docs/agent-configuration/speed
+          // Seul le compte fait foi. « priority » est l'identifiant de Fast, le nom est traduit.
+          supportsFast:
+            (Array.isArray(entry.additionalSpeedTiers) &&
+              entry.additionalSpeedTiers.includes('fast')) ||
+            (Array.isArray(entry.serviceTiers) &&
+              entry.serviceTiers.some((tier) => tier?.id === 'priority')),
           priority,
           visibility: 'list',
           dynamicallyLoaded: true
@@ -258,6 +268,21 @@ export type ClaudeCliModelIdsFn = () => string[]
 
 const realClaudeCliModelIds: ClaudeCliModelIdsFn = () => claudeCliModelIds(resolveClaudeBin())
 
+/** Une lecture locale par catalogue. Un binaire sans version prouvée reste en Standard. */
+function capaciteFastClaude(): (modele: string) => boolean {
+  const version = versionInstallee(resolveClaudeBin())
+  const chiffres = version?.match(/^(\d+)\.(\d+)\.(\d+)$/)
+  if (!chiffres) return () => false
+  const [, majeure, mineure, correctif] = chiffres.map(Number)
+  return (modele) => {
+    const minimum = versionMinimaleFastClaude(modele)
+    return (
+      minimum !== undefined &&
+      (majeure > 2 || (majeure === 2 && (mineure > 1 || (mineure === 1 && correctif >= minimum))))
+    )
+  }
+}
+
 async function discoverClaudeModels(
   fetchFn: typeof fetch,
   cliModelIds: ClaudeCliModelIdsFn = realClaudeCliModelIds
@@ -273,15 +298,18 @@ async function discoverClaudeModels(
   //     « Claude Opus 5 » au lieu d'un vague « dernier », sans service tiers ni appel paye. Le CLI est
   //     present par construction : l'app le spawne pour tout appel Claude ;
   //  3. les versions d'un service local s'il y en a un (facultatif, pour epingler).
-  const fromCli = cliModelIds().map<ImportedModel>((model) => ({
+  const accepteFast = capaciteFastClaude()
+  const modeleNomme = (model: string): ImportedModel => ({
     id: `claude/${model}`,
     provider: 'claude',
     model,
     label: labelClaudeModel(model),
+    supportsFast: accepteFast(model),
     reasoningEfforts: [...CLAUDE_EFFORTS],
     defaultReasoningEffort: model.includes('haiku') ? 'medium' : 'high',
     dynamicallyLoaded: true
-  }))
+  })
+  const fromCli = cliModelIds().map(modeleNomme)
   const aliases = claudeAliasModels(fromCli)
   try {
     const response = await fetchFn('http://127.0.0.1:8787/models', {
@@ -294,15 +322,7 @@ async function discoverClaudeModels(
     const discovered = (payload.data ?? [])
       .map((entry) => entry.id)
       .filter((id): id is string => typeof id === 'string' && /^claude-[a-z0-9-]+$/.test(id))
-      .map<ImportedModel>((model) => ({
-        id: `claude/${model}`,
-        provider: 'claude',
-        model,
-        label: labelClaudeModel(model),
-        reasoningEfforts: [...CLAUDE_EFFORTS],
-        defaultReasoningEffort: model.includes('haiku') ? 'medium' : 'high',
-        dynamicallyLoaded: true
-      }))
+      .map(modeleNomme)
     // Alias, puis modeles NOMMES du CLI installe, puis versions d'un service local. `uniqueModels` en
     // aval dedoublonne : un id present a la fois dans le binaire et dans le service ne sort qu'une fois.
     // `live` est toujours vrai : alias et binaire sont le CLI lui-meme, pas une supposition.
@@ -384,9 +404,18 @@ function readCatalogCache(
     // aussi les caches créés avant l'ajout explicite de cette provenance.
     // Le nom d'un modèle Claude se DÉDUIT de son id : il est recalculé ici plutôt que relu, sinon un
     // cache écrit avant un changement de libellé (ex. l'ancien suffixe « · CLI ») le ramènerait.
+    // Garder les anciennes entrées sans leur inventer Fast. Une mise à jour ou une restriction
+    // du CLI Claude peut aussi rendre caduc le « true » enregistré au relevé précédent.
+    const accepteFast = provider === 'claude' ? capaciteFastClaude() : undefined
     const restitues = uniqueModels(
-      models.map((model) => ({
+      models.map(({ supportsFast, ...model }) => ({
         ...model,
+        ...(typeof supportsFast === 'boolean' && provider !== 'agy'
+          ? {
+              supportsFast:
+                supportsFast && (provider === 'codex' || accepteFast?.(model.model) === true)
+            }
+          : {}),
         ...(provider === 'claude' ? { label: labelClaudeModel(model.model) } : {}),
         dynamicallyLoaded: true
       }))

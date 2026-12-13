@@ -21,6 +21,9 @@ export interface CodexAppServerModel {
   isDefault: boolean
   defaultReasoningEffort: string
   supportedReasoningEfforts: Array<{ reasoningEffort: string }>
+  /** Deux représentations observées dans model/list avec Codex 0.177.4. */
+  additionalSpeedTiers?: string[]
+  serviceTiers?: Array<{ id: string; name?: string; description?: string }>
 }
 
 type SpawnCodex = (

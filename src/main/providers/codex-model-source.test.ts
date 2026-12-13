@@ -56,6 +56,8 @@ describe('Codex app-server model source', () => {
             displayName: 'GPT-5.6-Sol',
             hidden: false,
             isDefault: true,
+            additionalSpeedTiers: ['fast'],
+            serviceTiers: [{ id: 'priority', name: 'Fast', description: '…' }],
             defaultReasoningEffort: 'medium',
             supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }]
           }
@@ -87,6 +89,11 @@ describe('Codex app-server model source', () => {
     })
 
     expect(models.map((model) => model.model)).toEqual(['gpt-5.6-sol', 'codex-auto-review'])
+    expect(models[0]).toMatchObject({
+      additionalSpeedTiers: ['fast'],
+      serviceTiers: [{ id: 'priority', name: 'Fast', description: '…' }]
+    })
+    expect(models[1].serviceTiers).toBeUndefined()
     expect(fixture.requests.map((request) => request.method)).toEqual([
       'initialize',
       'initialized',

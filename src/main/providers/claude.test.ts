@@ -2,9 +2,11 @@ import { EventEmitter } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PromptEnvelope } from './types'
 import {
   appendClaudeSelectionArgs,
+  ClaudeCliAdapter,
   claudeContentArtifacts,
   claudeTransportEnvelope,
   materializeClaudeAttachments
@@ -15,13 +17,30 @@ import { ConversationStore } from '../store/conversations'
 // Capture le spawn : args réels + ce qui est écrit sur stdin, pour prouver l'anti-ENAMETOOLONG.
 const spawnCapture = vi.hoisted(() => ({
   args: [] as string[],
+  panneReglages: false,
+  settings: undefined as Record<string, unknown> | undefined,
   stdin: '',
   stdoutEvents: [] as Array<Record<string, unknown>>
 }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...fs,
+    writeFile: (...args: Parameters<typeof fs.writeFile>) => {
+      if (spawnCapture.panneReglages && basename(String(args[0])) === 'settings.json')
+        return Promise.reject(new Error('ENOSPC'))
+      return fs.writeFile(...args)
+    }
+  }
+})
 vi.mock('node:child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:child_process')>()),
   spawn: (_bin: string, args: string[]) => {
     spawnCapture.args = args
+    // Le fichier disparaît à la fin de l'appel. On lit celui qui est donné au processus.
+    const index = args.indexOf('--settings')
+    spawnCapture.settings =
+      index < 0 ? undefined : JSON.parse(readFileSync(args[index + 1], 'utf8'))
     const child = new EventEmitter() as EventEmitter & Record<string, unknown>
     const stdout = new EventEmitter()
     child.stdout = stdout
@@ -63,6 +82,133 @@ vi.mock('node:child_process', async (importOriginal) => ({
 
 beforeEach(() => {
   spawnCapture.stdoutEvents = []
+})
+
+describe('ClaudeCliAdapter — Fast en mode non interactif', () => {
+  beforeEach(() => {
+    vi.stubEnv('AUTOWIN_OS_WORKSPACE', process.cwd())
+    vi.stubEnv('CLAUDE_CODE_DISABLE_FAST_MODE', '')
+    for (const voie of [
+      'BEDROCK',
+      'FOUNDRY',
+      'ANTHROPIC_AWS',
+      'ANTHROPIC_GOOGLE_CLOUD',
+      'MANTLE',
+      'VERTEX'
+    ])
+      vi.stubEnv(`CLAUDE_CODE_USE_${voie}`, '')
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
+  it.each(['claude-opus-5', 'claude-opus-5-5', 'claude-fable-5-2'])(
+    'fusionne Fast dans les réglages de %s, puis revient en Standard sur la même session',
+    async (model) => {
+      const adapter = new ClaudeCliAdapter({ bin: 'claude' })
+      const traces: PromptEnvelope[] = []
+      const fichiers = new Set<string>()
+      const messages = [{ role: 'user' as const, content: 'suite' }]
+      for (const fastMode of [true, false, undefined]) {
+        const opts = {
+          model,
+          fastMode,
+          reasoningEffort: 'xhigh',
+          resumeSessionId: 'session-locale',
+          observePrompt: (trace: PromptEnvelope) => traces.push(trace)
+        }
+        const gen = adapter.send(messages, opts)
+        let step = await gen.next()
+        while (!step.done) step = await gen.next()
+        const { args, settings } = spawnCapture
+        expect(args.filter((arg) => arg === '--settings')).toHaveLength(1)
+        fichiers.add(args[args.indexOf('--settings') + 1])
+        expect(args).toContain('-p')
+        expect(args[args.indexOf('--model') + 1]).toBe(model)
+        expect(args[args.indexOf('--effort') + 1]).toBe('xhigh')
+        expect(args[args.indexOf('--resume') + 1]).toBe('session-locale')
+        expect(args[args.indexOf('--setting-sources') + 1]).toBe('')
+        expect(args).toContain('--strict-mcp-config')
+        expect(args).toContain('--disable-slash-commands')
+        expect(spawnCapture.stdin).toBe('suite')
+        expect(settings).toMatchObject({
+          crossSessionInbound: 'refuse',
+          autoMemoryDirectory: '',
+          hooks: {
+            PreToolUse: expect.arrayContaining([
+              expect.objectContaining({ matcher: expect.stringContaining('Bash') })
+            ])
+          }
+        })
+        if (fastMode) expect(settings?.fastMode).toBe(true)
+        else expect(settings).not.toHaveProperty('fastMode')
+        expect(adapter.describePrompt(messages, opts).options.fastModeRequested).toBe(
+          fastMode === true
+        )
+        expect(traces.at(-1)?.options).toMatchObject({
+          argv: args,
+          fastModeRequested: fastMode === true
+        })
+        if (fastMode && model === 'claude-fable-5-2')
+          expect(traces.at(-1)?.limitation).toContain('/fast')
+      }
+      expect(fichiers.size).toBe(3)
+    }
+  )
+
+  it.each(['opus', 'claude-opus-4-8', 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-opus-5'])(
+    'ne force rien sur %s si le modèle ou le poste exclut Fast',
+    async (model) => {
+      if (model === 'claude-opus-5') vi.stubEnv('CLAUDE_CODE_DISABLE_FAST_MODE', '1')
+      const gen = new ClaudeCliAdapter({ bin: 'claude' }).send([{ role: 'user', content: 'x' }], {
+        model,
+        fastMode: true
+      })
+      let step = await gen.next()
+      while (!step.done) step = await gen.next()
+      const { args, settings } = spawnCapture
+      expect(args[args.indexOf('--model') + 1]).toBe(model)
+      expect(settings).toBeDefined()
+      expect(settings).not.toHaveProperty('fastMode')
+    }
+  )
+
+  it('ne lance pas un appel Fast sans les réglages demandés si leur écriture échoue', async () => {
+    spawnCapture.panneReglages = true
+    try {
+      spawnCapture.args = []
+      const gen = new ClaudeCliAdapter({ bin: 'claude' }).send([{ role: 'user', content: 'x' }], {
+        model: 'claude-opus-5',
+        fastMode: true
+      })
+      await expect(gen.next()).rejects.toThrow('ENOSPC')
+      expect(spawnCapture.args).toEqual([])
+    } finally {
+      spawnCapture.panneReglages = false
+    }
+  })
+
+  it.each([
+    ['Fast mode has been disabled by your organization.', undefined],
+    ['Permission denied', 403]
+  ] as const)('ne rejoue pas un refus de compte (%s)', async (result, statut) => {
+    spawnCapture.stdoutEvents = [
+      {
+        type: 'result',
+        is_error: true,
+        subtype: 'error_during_execution',
+        api_error_status: statut,
+        result,
+        usage: {}
+      }
+    ]
+    const gen = new ClaudeCliAdapter({ bin: 'claude' }).send([{ role: 'user', content: 'x' }], {
+      model: 'claude-opus-5',
+      fastMode: true
+    })
+    await expect(gen.next()).rejects.toMatchObject({
+      message: expect.stringContaining(result),
+      retryable: false
+    })
+  })
 })
 
 describe('ClaudeCliAdapter — plafond de depense provider', () => {
