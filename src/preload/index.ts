@@ -124,6 +124,11 @@ export interface ClaudeAccountsPayload {
   activeId: string
   accounts: ClaudeAccountEntry[]
 }
+/** Comptes Gemini (agy) : la charge des comptes Claude, `tier` valant « gratuit », « payant » ou « ». */
+export interface AgyAccountsPayload extends ClaudeAccountsPayload {
+  /** Une connexion `agy login` est ouverte pour ajouter un compte, pas encore revenue. */
+  addPending: boolean
+}
 import type { BehaviourComposition } from '../main/behaviour/behaviour-composition'
 import type { BrainTrace } from '../main/activity/brain-trace-spool'
 import type { ConversationFileTrace } from '../main/activity/conversation-file-trace-spool'
@@ -733,6 +738,13 @@ const api = {
     ipcRenderer.invoke('os:claudeAccounts:switch', id),
   claudeAccountRemove: (id: string): Promise<ClaudeAccountsPayload> =>
     ipcRenderer.invoke('os:claudeAccounts:remove', id),
+  /** Comptes Gemini (agy) — une session active, les autres rangées dans le coffre Windows. */
+  agyAccounts: (): Promise<AgyAccountsPayload> => ipcRenderer.invoke('os:agyAccounts:list'),
+  agyAccountAdd: (): Promise<AgyAccountsPayload> => ipcRenderer.invoke('os:agyAccounts:add'),
+  agyAccountSwitch: (id: string): Promise<AgyAccountsPayload> =>
+    ipcRenderer.invoke('os:agyAccounts:switch', id),
+  agyAccountRemove: (id: string): Promise<AgyAccountsPayload> =>
+    ipcRenderer.invoke('os:agyAccounts:remove', id),
   topology: (): Promise<AgentTopology> => ipcRenderer.invoke('os:topology:get'),
   setTopology: (topology: AgentTopology): Promise<AgentTopology> =>
     ipcRenderer.invoke('os:topology:set', topology),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { catalogueAgy, lireModelesAgy } from './agy-modeles'
+import { catalogueAgy, lireModelesAgy, niveauDuCompteAgy } from './agy-modeles'
 
 // Sorties RÉELLES de `agy models` (agy 1.5.0 et 1.5.25, compte connecté).
 const SORTIE_REELLE = [
@@ -117,5 +117,29 @@ describe('modèles agy', () => {
         dynamicallyLoaded: true
       }
     ])
+  })
+})
+
+describe('niveauDuCompteAgy — le niveau se lit aux modèles que le compte ouvre', () => {
+  // Sortie RÉELLE du 13/12/2026 (agy 1.5.30, compte gratuit) : Hydrogen seul.
+  const GRATUIT = [
+    'Fetching available models...',
+    'gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)',
+    'gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)',
+    'gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)',
+    'gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)'
+  ].join('\r\n')
+
+  it('Hydrogen seul → gratuit ; Neon ou Carbon → payant', () => {
+    expect(niveauDuCompteAgy(GRATUIT)).toBe('gratuit')
+    expect(niveauDuCompteAgy(`${GRATUIT}\r\ngemini-4-neon-high\tGemini 4 Neon (High)`)).toBe(
+      'payant'
+    )
+    expect(niveauDuCompteAgy(`${GRATUIT}\r\ngemini-4-carbon\tGemini 4 Carbon`)).toBe('payant')
+  })
+
+  it('aucun modèle Gemini (session absente) ou famille inconnue → niveau inconnu', () => {
+    expect(niveauDuCompteAgy('Please sign in')).toBeUndefined()
+    expect(niveauDuCompteAgy(`${GRATUIT}\r\ngemini-5-oxygen-high\tGemini 5 Oxygen`)).toBeUndefined()
   })
 })

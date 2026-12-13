@@ -20,6 +20,8 @@ import { gestionnaireNavigateur, registerNavigateurIpc } from './ipc/navigateur'
 import { registerQuestionACoteIpc } from './ipc/question-a-cote'
 import { registerTerminalIpc } from './ipc/terminal'
 import { importerLeCoffreAuDemarrage, registerCoffreClesIpc } from './ipc/coffre-cles'
+import { registerAgyComptesIpc } from './ipc/agy-comptes'
+import { creerComptesAgy } from './providers/agy-comptes'
 import {
   environnementDuTerminal,
   fermerTerminauxAvantSortie,
@@ -1444,6 +1446,18 @@ const modelCatalog = new ModelCatalogRefresher(
 // topologie AVANT le refresh empêche un ancien roles.json de survivre à tout le démarrage.
 syncRuntimeTopology(agentTopology)
 const agentModelsReady = modelCatalog.refresh(true)
+// Comptes Gemini (agy) multiples : une seule session active pour toute l'app, rangée et recopiée
+// dans le coffre Windows à chaque bascule (providers/agy-comptes.ts). La connexion passe par le
+// « Se reconnecter » existant ; après une bascule, le catalogue relit les modèles du nouveau compte.
+const comptesAgy = creerComptesAgy(join(app.getPath('userData'), 'agy-comptes.json'), {
+  lancerConnexion: () => os.startProviderLogin('agy'),
+  rechargerCatalogue: () => modelCatalog.refresh(true)
+})
+// Le quota affiché appartient au compte : celui d'avant la bascule devient faux.
+comptesAgy.onChange(() => {
+  invalidateModelQuotaCache()
+  broadcast({ type: 'refresh', scope: 'agyAccounts' })
+})
 // MISE A JOUR DU CLI CLAUDE, en tache de fond, des qu'une version est publiee (sinon au plus une fois
 // par 12 h, quand les versions sont illisibles). C'est LUI qui porte la liste de modeles : mesure du 2026-09-09, `claude-fable-5-1` n'existait dans aucune source tant que
 // le binaire installe restait en 2.1.251. On ne bloque PAS le demarrage dessus ; quand la mise a jour
@@ -2226,6 +2240,8 @@ app.whenReady().then(async () => {
   })
   // Coffre à clés (réglages « Clés ») : lister, ajouter, retirer, réimporter — jamais une valeur.
   registerCoffreClesIpc()
+  // Comptes Gemini (agy) : lister, ajouter, basculer, retirer — jamais une session.
+  registerAgyComptesIpc({ comptesAgy })
   // Mods d'Autowin chargés par chaque run : hors archive, comme les scripts du bureau caché.
   definirDossierModsAutowin(join(racineScriptsHorsArchive(app.getAppPath()), 'mods', 'autowin'))
   registerProdPassphraseIpc(ipcMain, {

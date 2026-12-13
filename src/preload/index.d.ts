@@ -135,6 +135,11 @@ export interface ClaudeAccountsPayload {
   activeId: string
   accounts: ClaudeAccountEntry[]
 }
+/** Comptes Gemini (agy) : la charge des comptes Claude, `tier` valant « gratuit », « payant » ou « ». */
+export interface AgyAccountsPayload extends ClaudeAccountsPayload {
+  /** Une connexion `agy login` est ouverte pour ajouter un compte, pas encore revenue. */
+  addPending: boolean
+}
 
 interface ChatApi {
   captureTestPage: () => Promise<string>
@@ -499,6 +504,15 @@ interface ChatApi {
   claudeAccountAdd: (label?: string) => Promise<ClaudeAccountsPayload>
   claudeAccountSwitch: (id: string) => Promise<ClaudeAccountsPayload>
   claudeAccountRemove: (id: string) => Promise<ClaudeAccountsPayload>
+  /**
+   * Comptes Gemini (agy) : une seule session active, les autres rangées dans le coffre Windows.
+   * Un refus (agy encore en cours, compte actif à retirer) rejette avec un message déjà rédigé.
+   * `refresh` de portée `agyAccounts` après chaque changement.
+   */
+  agyAccounts: () => Promise<AgyAccountsPayload>
+  agyAccountAdd: () => Promise<AgyAccountsPayload>
+  agyAccountSwitch: (id: string) => Promise<AgyAccountsPayload>
+  agyAccountRemove: (id: string) => Promise<AgyAccountsPayload>
   topology: () => Promise<AgentTopology>
   setTopology: (topology: AgentTopology) => Promise<AgentTopology>
   capabilityControls: (kind: 'skills' | 'hooks' | 'tools' | 'plugins' | 'gates') => Promise<CapabilityItem[]>
