@@ -280,25 +280,27 @@ describe('cache disque du dernier catalogue vu', () => {
     throw new Error('API KO')
   })
 
+  const entree = (
+    model: string,
+    champs: Partial<CodexAppServerModel> = {}
+  ): CodexAppServerModel => ({
+    id: model,
+    model,
+    displayName: model,
+    hidden: false,
+    isDefault: false,
+    defaultReasoningEffort: 'xhigh',
+    supportedReasoningEfforts: [{ reasoningEffort: 'xhigh' }],
+    ...champs
+  })
+  const serviceTiers = [{ id: 'priority', name: 'Fast', description: '…' }]
+  const additionalSpeedTiers = ['fast']
+  const astra = entree('gpt-6.3-astra', { additionalSpeedTiers, serviceTiers, isDefault: true })
+
   it('model/list sans preuve du compte et le cache conservent la compatibilité, jamais le droit Fast', async () => {
     const chemin = makeCachePath()
-    const entree = (
-      model: string,
-      champs: Partial<CodexAppServerModel> = {}
-    ): CodexAppServerModel => ({
-      id: model,
-      model,
-      displayName: model,
-      hidden: false,
-      isDefault: false,
-      defaultReasoningEffort: 'xhigh',
-      supportedReasoningEfforts: [{ reasoningEffort: 'xhigh' }],
-      ...champs
-    })
-    const serviceTiers = [{ id: 'priority', name: 'Fast', description: '…' }]
-    const additionalSpeedTiers = ['fast']
     const donnees = [
-      entree('gpt-6.3-astra', { additionalSpeedTiers, serviceTiers }),
+      astra,
       entree('nouveau-a', { additionalSpeedTiers }),
       entree('nouveau-b', { serviceTiers }),
       entree('sans-vitesse'),
@@ -337,24 +339,37 @@ describe('cache disque du dernier catalogue vu', () => {
     expect(loadCachedImportedModels(chemin)[0].fastCompatible).toBe(false)
   })
 
+  it('un profil remplacé pendant le relevé ne reçoit aucun droit, même avec le même catalogue', async () => {
+    const chemin = makeCachePath()
+    const maison = join(chemin, '..')
+    configureAutowinAppDataBase(maison)
+    vi.stubEnv('CODEX_HOME', maison)
+    const profil = join(maison, 'auth.json')
+    writeFileSync(profil, '{}')
+    const lire = (remplacer: boolean) =>
+      discoverImportedModels(deadFetch, chemin, noCliIds, async (options) => {
+        if (remplacer) writeFileSync(profil, '{ "autre": true }')
+        options?.onCompteVerifie?.()
+        return [astra, entree('sans-vitesse')]
+      })
+    const initial = await lire(false)
+    expect(initial.find((m) => m.model === astra.model)?.supportsFast).toBe(true)
+    expect(fastAutorise('codex', 'sans-vitesse')).toBe(false)
+    const remplace = await lire(true)
+    expect(remplace.find((m) => m.model === astra.model)).toMatchObject({
+      fastCompatible: true,
+      supportsFast: false
+    })
+    expect(fastAutorise('codex', astra.model)).toBe(false)
+  })
+
   it('Astra perd Fast dès le changement de compte, le refus ou le repli, jusqu’au prochain accord', async () => {
     const chemin = makeCachePath()
     const maison = join(chemin, '..')
     configureAutowinAppDataBase(maison)
     vi.stubEnv('CODEX_HOME', maison)
     writeFileSync(join(maison, 'auth.json'), '{}')
-    const entree = {
-      id: 'gpt-6.3-astra',
-      model: 'gpt-6.3-astra',
-      displayName: 'Astra',
-      isDefault: true,
-      hidden: false,
-      additionalSpeedTiers: ['fast'],
-      serviceTiers: [{ id: 'priority', name: 'Fast' }],
-      supportedReasoningEfforts: [{ reasoningEffort: 'xhigh' }],
-      defaultReasoningEffort: 'xhigh'
-    }
-    const lire = async (accord: boolean, liste = [entree]) => {
+    const lire = async (accord: boolean, liste = [astra]) => {
       const catalogue = await discoverImportedModels(
         deadFetch,
         chemin,
@@ -378,7 +393,7 @@ describe('cache disque du dernier catalogue vu', () => {
     expect(modele.supportsFast).toBe(false)
     expect((await lire(true)).supportsFast).toBe(true)
     const { compteFastCodex } = await import('../providers/codex')
-    droitFast('codex-exec', compteFastCodex('codex-exec'), entree.model)!.refuser({}, 'refus')
+    droitFast('codex-exec', compteFastCodex('codex-exec'), astra.model)!.refuser({}, 'refus')
     expect(modele.supportsFast).toBe(false)
     expect((await lire(true)).supportsFast).toBe(true)
     const repli = await lire(false, [])

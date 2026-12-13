@@ -84,6 +84,7 @@ export async function listCodexAppServerModels(
     let pages = 0
     let verification: 'compte' | 'limites' | undefined
     let forfait: string | undefined
+    let forfaitAnnonce: string | undefined
     let compteModifie = false
     const models: CodexAppServerModel[] = []
     const seenCursors = new Set<string>()
@@ -162,6 +163,7 @@ export async function listCodexAppServerModels(
       let message: {
         id?: number
         method?: string
+        params?: { authMode?: string | null; planType?: string | null; reason?: string | null }
         error?: { message?: string }
         result?: {
           data?: CodexAppServerModel[]
@@ -180,7 +182,21 @@ export async function listCodexAppServerModels(
       } catch {
         return
       }
-      if (message.method === 'account/updated') compteModifie = true
+      if (message.method === 'account/updated') {
+        // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server-protocol/schema/typescript/v2/AccountUpdatedNotification.ts
+        // Seule la fin du routage initial garantit le même titulaire. Toute autre notification
+        // invalide le relevé entier, même si deux comptes ont le même forfait.
+        const annonce = message.params
+        if (
+          forfaitAnnonce === undefined &&
+          annonce?.reason === 'workspaceRoutingReady' &&
+          annonce.authMode === 'chatgpt' &&
+          typeof annonce.planType === 'string'
+        ) {
+          forfaitAnnonce = annonce.planType
+        } else compteModifie = true
+        return
+      }
       if (message.id !== pendingId) return
       // https://learn.chatgpt.com/docs/app-server — account/read sans renouvellement lit la
       // session locale. Corroborer par les limites du même compte, sans lancer de tour de modèle.
@@ -211,6 +227,7 @@ export async function listCodexAppServerModels(
         if (
           !message.error &&
           !compteModifie &&
+          (forfaitAnnonce === undefined || forfaitAnnonce === forfait) &&
           !catalogueDeRepli &&
           message.result?.ordinaryUsageAllowed === true &&
           limites &&
