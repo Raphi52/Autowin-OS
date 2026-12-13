@@ -358,6 +358,17 @@ describe('onglets par fil', () => {
     })
   })
 
+  it('l’onglet porte l’icône du site quand la page en a donné une, et rien sinon', () => {
+    nav.ouvrir('conv-a', 'http://127.0.0.1:3001/')
+    nav.ouvrir('conv-a', 'https://sans-icone.fr/')
+    const icone = 'data:image/svg+xml;base64,PHN2Zz4='
+    Object.assign(fabrique.vues[0], { icone: () => icone })
+    Object.assign(fabrique.vues[1], { icone: () => null })
+    const [avec, sans] = nav.etat('conv-a').onglets
+    expect(avec.icone).toBe(icone)
+    expect(sans).not.toHaveProperty('icone')
+  })
+
   it('fermer l’onglet actif active son voisin ; un fil oublié ferme tous ses onglets', () => {
     const a1 = nav.ouvrir('conv-a', 'https://un.fr')
     const a2 = nav.ouvrir('conv-a', 'https://deux.fr')

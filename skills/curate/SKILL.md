@@ -48,6 +48,10 @@ description: >-
    dossier parent de son propre `tooling/` (la copie locale `%LOCALAPPDATA%\<dossier du Brain>`), où l'`inbox/` est
    vide — il rend alors `candidates: []` sans erreur, ce qui se lit à tort comme « file déjà vide »
    (mesuré : 0 rapporté alors que 18 candidats attendaient).
+   L'index de comparaison suit `--brain` (`<brainRoot>/tooling/index`) ; s'il est introuvable, le script
+   s'arrête en code 1 en le nommant. Avant le 2026-11-13, il visait l'index de sa propre copie et rendait
+   `nearest: []` pour tous, donc `promote` partout, doublons compris (test :
+   `brain/tooling/tests/test_brain_curate_index.py`). Un rapport où AUCUN candidat n'a de voisin est suspect.
    Redirige vers un fichier, le modèle d'embedding pollue stderr de barres de progression.
 2 bis. **Filtre de pertinence — AVANT toute promotion.** Le Brain ne garde que ce qui sert le
    TRAVAIL : le métier (agences, CONTOSO, SQL, clients), le code et l'architecture des projets, les

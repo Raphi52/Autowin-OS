@@ -8,7 +8,12 @@ import type { VerdictBureau } from './verdict-bureau'
 import { WorktreeManager, type FinalizeResult, type WorktreeRunContext } from './worktree-manager'
 import { delaiDeReprise, ESSAIS_MAX } from './delai-de-reprise'
 import { CAUSES_REESSAYABLES } from './repechage-automatique'
-import { estRepechable, INTERVALLE_BALAYAGE_MS, travauxARepecher } from './repechage-automatique'
+import {
+  estRepechable,
+  INTERVALLE_BALAYAGE_MS,
+  refusDefinitif,
+  travauxARepecher
+} from './repechage-automatique'
 import { avertissementCollisionProbable } from './avertissement-collision-probable'
 import {
   messageSansSigneDeVie,
@@ -2361,12 +2366,17 @@ export class RunWorktreeCoordinator {
       tracked.publicationAgentSha = res.agentSha ?? tracked.publicationAgentSha ?? res.publishedSha
       tracked.worktreeAvailable = res.worktreeAvailable ?? true
       tracked.files = res.files.map((path) => ({ path, kind: 'mod' as const }))
-      const retries = (this.retryCounts.get(tracked.runId) ?? 0) + 1
+      // Essais épuisés d'emblée quand aucun essai ne peut aboutir : le compte enregistré au plafond
+      // empêche aussi le démarrage suivant de relancer le rangement.
+      const retries = refusDefinitif(res.detail)
+        ? MAX_AUTOMATIC_RETRIES
+        : (this.retryCounts.get(tracked.runId) ?? 0) + 1
       this.retryCounts.set(tracked.runId, retries)
       if (retries < MAX_AUTOMATIC_RETRIES) {
         this.waitingForRetry.add(tracked.runId)
         this.scheduleRecoveryRetry()
       } else {
+        this.waitingForRetry.delete(tracked.runId)
         tracked.attentionReason = 'retry-exhausted'
       }
     }

@@ -1415,6 +1415,44 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     expect(co.activity()[0]).toMatchObject({ state: 'merged', publication: 'complete' })
   })
 
+  /**
+   * BOUCLE MESURÉE le 2026-11-13 : deux copies publiées dont le dossier a perdu son `.git` (depuis
+   * le 05/10 et le 18/10). Leur rangement est refusé, car git remonte sur l'arbre partagé, et aucun
+   * essai ne peut y changer quoi que ce soit. Classé « réessayable », il repartait pour sept essais à
+   * chaque repêchage, trois repêchages par démarrage, et chaque essai réécrivait la fiche du run sur
+   * le disque : l'une de ces écritures a gelé l'app 12,7 s.
+   */
+  it('ne réessaie pas le rangement d’une copie qui n’est plus une copie git', () => {
+    const refus: FinalizeResult = {
+      outcome: 'cleanup-pending',
+      agentId: 'run-1',
+      files: [],
+      publishedSha: 'abc123',
+      detail:
+        'La copie D:\\Autowin\\.autowin-data\\autowin-os\\worktrees\\e266078474bea37a\\agent__run-1 n’est pas une racine de travail : git remonte sur d:/autowin (arbre partagé) — aucune écriture n’y est faite.'
+    }
+    const finalize = vi.fn<(id: string) => FinalizeResult>().mockReturnValue(refus)
+    const cleanupPublished = vi
+      .fn<(id: string, sha: string, baseBranch?: string) => FinalizeResult>()
+      .mockReturnValue(refus)
+    const co = new RunWorktreeCoordinator({
+      manager: fakeManager({ finalize, cleanupPublished }),
+      nowFn: () => 9
+    })
+    co.begin('run-1', 'Builder', true)
+
+    expect(co.end('run-1')?.outcome).toBe('cleanup-pending')
+    co.retryRecovery()
+
+    expect(cleanupPublished).not.toHaveBeenCalled()
+    expect(co.activity()[0]).toMatchObject({
+      publication: 'cleanup-pending',
+      attentionReason: 'retry-exhausted'
+    })
+    // Au plafond, le démarrage suivant classe ses essais comme épuisés et ne relance rien.
+    expect(co.activity()[0]?.retryCount).toBe(ESSAIS_MAX)
+  })
+
   it('expose séparément une publication réussie avec du travail tardif conservé', () => {
     const finalize = vi.fn<(id: string) => FinalizeResult>().mockReturnValue({
       outcome: 'published-residue',

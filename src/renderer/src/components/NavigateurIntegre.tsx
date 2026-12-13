@@ -642,7 +642,13 @@ export function NavigateurIntegre({
                     title={onglet.url}
                     onClick={() => agir(apiNavigateur()?.activerOnglet(onglet.id))}
                   >
-                    {onglet.chargement && <span className="spinner" aria-hidden="true" />}
+                    {onglet.chargement ? (
+                      <span className="spinner" aria-hidden="true" />
+                    ) : (
+                      onglet.icone && (
+                        <img className="navigateur-onglet-icone" src={onglet.icone} alt="" />
+                      )
+                    )}
                     <span className="navigateur-onglet-libelle">{titre}</span>
                   </button>
                   <button

@@ -97,6 +97,30 @@ def _overlap(retriever, title: str, body: str, k: int = 5) -> list[dict]:
     ]
 
 
+def index_par_defaut(brain: Path) -> Path:
+    """L'index du Brain VISE (`<brain>/tooling/index`), pas celui de la copie du script.
+
+    Lance depuis la copie installee avec `--brain <Brain partage>`, l'ancien defaut (`<script>/index`)
+    visait un dossier inexistant : voir `_exiger_index_lisible`.
+    """
+    return brain.resolve() / "tooling" / "index"
+
+
+def _exiger_index_lisible(index: Path) -> None:
+    """Refuse de comparer les candidats a un index absent.
+
+    Le lecteur d'index ne signale rien quand il n'a rien a lire : chaque candidat sortait alors
+    `nearest: []` et `promote`, et `--apply` aurait promu des doublons (mesure du 2026-11-13 :
+    deux fusions sur cinq candidats passees inapercues). Un index valide porte soit le pointeur
+    `CURRENT` (generations publiees par brain_index.py), soit l'ancien format a plat (`meta.jsonl`).
+    """
+    if not ((index / "CURRENT").is_file() or (index / "meta.jsonl").is_file()):
+        raise FileNotFoundError(
+            f"index du Brain introuvable : {index} — reindexer (brain_index.py --out {index}) "
+            "ou passer --index vers l'index du Brain vise"
+        )
+
+
 def curate(root: Path, index: Path, apply: bool, threshold: float, reviewer: str | None = None) -> dict:
     if apply and not reviewer:
         raise ValueError("reviewer is required when applying promotions")
@@ -115,6 +139,7 @@ def curate(root: Path, index: Path, apply: bool, threshold: float, reviewer: str
             results.append(entry)
             continue
         if retriever is None:
+            _exiger_index_lisible(Path(index))
             sys.path.insert(0, str(Path(__file__).resolve().parent))
             from brain_retrieval import BrainRetriever
             retriever = BrainRetriever(index)
@@ -281,12 +306,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     here = Path(__file__).resolve().parent
     parser.add_argument("--brain", type=Path, default=here.parent)
-    parser.add_argument("--index", type=Path, default=here / "index")
+    parser.add_argument("--index", type=Path, help="defaut : <brain>/tooling/index")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--merge-threshold", type=float, default=MERGE_THRESHOLD)
     parser.add_argument("--reviewer", help="Distinct agent identifier; required with --apply")
     args = parser.parse_args()
-    report = curate(args.brain.resolve(), args.index, args.apply, args.merge_threshold, reviewer=args.reviewer)
+    index = args.index or index_par_defaut(args.brain)
+    try:
+        report = curate(args.brain.resolve(), index, args.apply, args.merge_threshold, reviewer=args.reviewer)
+    except FileNotFoundError as exc:
+        raise SystemExit(str(exc)) from exc
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
 
