@@ -120,7 +120,7 @@ validate_initial_workspace() {
     echo "AUTOWIN_GUARD:unmerged-files" >&2
     exit 96
   }
-  for operation_name in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD REBASE_HEAD BISECT_START rebase-merge rebase-apply sequencer; do
+  for operation_name in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_START rebase-merge rebase-apply sequencer; do
     operation_path=$(git rev-parse --git-path "$operation_name") || exit 96
     [ ! -e "$operation_path" ] || {
       echo "AUTOWIN_GUARD:operation-in-progress" >&2

@@ -222,6 +222,21 @@ describe('WorktreeManager — acquisition (21/81 de la suite d’origine)', () =
     expect(() => wm.acquire('builder')).not.toThrow()
   })
 
+  it('REBASE_HEAD orphelin, sans rebase-merge ni rebase-apply → intègre quand même', () => {
+    const repo = tempRepo()
+    const wm = manager(repo)
+    const path = wm.acquire('builder')
+    writeFileSync(join(path, 'b.txt'), 'travail de la copie\n')
+    const rebaseHead = join(repo, git(repo, 'rev-parse', '--git-path', 'REBASE_HEAD'))
+    writeFileSync(rebaseHead, `${git(repo, 'rev-parse', 'HEAD')}\n`)
+    expect(git(repo, 'status')).not.toMatch(/rebas/i)
+
+    const res = wm.finalize('builder')
+
+    expect(res).toMatchObject({ outcome: 'merged' })
+    expect(readFileSync(join(repo, 'b.txt'), 'utf8').trimEnd()).toBe('travail de la copie')
+  })
+
   it('index utilisateur modifié pendant la publication → bloque sans avancer HEAD', () => {
     const repo = tempRepo()
     const baseSha = git(repo, 'rev-parse', 'HEAD')

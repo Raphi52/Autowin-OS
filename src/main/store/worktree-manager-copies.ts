@@ -1335,11 +1335,13 @@ export function operationInProgress(
 ): string[] | undefined {
   const conflictOut = this.tryGitFn(repo, ['diff', '--name-only', '-z', '--diff-filter=U'])
   const conflictFiles = parseNullSeparatedPaths(conflictOut.stdout)
+  // Pas de `REBASE_HEAD` : un rebase en cours se lit à `rebase-merge` ou `rebase-apply`, comme le
+  // fait `git status`. Seul, ce fichier est un reste qu'un rebase interrompu peut laisser ; le
+  // compter refusait toute intégration tant qu'il traînait, alors qu'aucune opération n'avait lieu.
   const operationPaths = [
     'MERGE_HEAD',
     'CHERRY_PICK_HEAD',
     'REVERT_HEAD',
-    'REBASE_HEAD',
     'BISECT_START',
     'rebase-merge',
     'rebase-apply',
