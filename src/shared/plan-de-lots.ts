@@ -9,9 +9,8 @@ import { consigneDeLaBrancheDuLot, lireBrancheDuLot } from './branche-de-lot'
  * contrôle final, réparations en boucle). Lancer plusieurs fils existait déjà, mais personne ne
  * les suivait : aucun fil ne savait quand ses fils enfants avaient fini.
  *
- * Un fil chef dépose un plan (outil `plan_de_lots`) ; l'utilisateur l'accepte d'un clic ; l'app
- * (`main/plans-de-lots-app.ts`) ouvre un fil par lot, au plus `PARALLELE_MAX` à la fois, et réveille
- * le chef à chaque fin de fil enfant avec un compte rendu dans le journal des messages entre fils.
+ * Un fil chef dépose un plan. Les contrôles automatiques libèrent la suite, les anomalies
+ * réveillent le chef et seul le jugement final peut terminer le plan.
  *
  * CE MODULE EST LE CALCUL PUR : lecture stricte du plan, lots à lancer, fin d'un lot, bilan, textes.
  * Aucune E/S, aucun lancement. Il sert aussi l'écran (tableau d'avancement).
@@ -93,7 +92,7 @@ export const MOTIF_MAX = 1_000
  * relance.
  */
 /**
- * `a-recevoir` (2026-11-13) : le tour du lot a fini sans blocage, mais rien ne le déclare encore
+ * `a-recevoir` : le tour a fini sans blocage et sans preuve automatique. Rien ne le déclare encore
  * « fait ». Mesuré sur les 47 plans du poste : 240 lots « faits » sur 279 l'étaient par la seule fin
  * de leur tour, et leurs dépendants partaient AVANT que le chef ait regardé — le réveil du chef
  * n'arrêtait rien. Le lot attend donc le geste du chef : « valider » (preuve) le fait passer « fait »
@@ -122,8 +121,7 @@ export type StatutDuPlan =
   | 'suspendu-quota'
   | 'plafond-atteint'
   /**
-   * Plus rien ne tourne et les lots restants attendent un lot en échec (« apres »). Distinct de
-   * « plafond atteint » : ici la relance du lot fautif reste permise (lot 2).
+   * Échec d’un lot ou jugement final négatif ou indisponible. Le chef peut encore intervenir.
    */
   | 'bloque'
   | 'interrompu'
@@ -190,17 +188,17 @@ export interface LotDuPlan {
    */
   repriseEnFile?: { depuis: number; tour?: string }
   /**
-   * Heure où le juge de ce lot a démarré : sa construction est finie, ses fichiers sont RENDUS aux
-   * lots suivants pendant que le juge relit et fait corriger (`libererFichiersDuLot`). Effacée quand
-   * le lot repart de zéro (`marquerLance`).
-   */
-  fichiersLiberes?: number
-  /**
    * Tours dont la reprise en file a été remplacée par une relance : quand leur tour de file arrive,
    * ils ne repartent pas (`repriseAbandonnee`), sinon deux agents travailleraient dans le même fil.
    */
   reprisesAbandonnees?: string[]
 }
+
+/** La réservation survit à un arrêt brutal. Une reprise ne doit jamais repayer le même jugement. */
+export type JugementFinal =
+  | { etat: 'en-cours' }
+  | { etat: 'accepte'; detail: string }
+  | { etat: 'refuse' | 'indisponible'; detail: string; chefPrevenu?: boolean }
 
 export interface PlanDeLots {
   id: string
@@ -214,6 +212,7 @@ export interface PlanDeLots {
   /** Tours lancés dans les fils enfants (lancements et relances). */
   toursLances: number
   statut: StatutDuPlan
+  jugementFinal?: JugementFinal
   raison?: string
   avertissements: string[]
   creeLe: number
@@ -283,7 +282,7 @@ export const LIBELLE_STATUT: Record<StatutDuPlan, string> = {
   termine: 'terminé',
   'suspendu-quota': 'suspendu : limite de quota',
   'plafond-atteint': 'arrêté : plafond de tours atteint',
-  bloque: 'bloqué : un lot attendu a échoué',
+  bloque: 'bloqué',
   interrompu: 'interrompu par un redémarrage',
   arrete: 'arrêté',
   refuse: 'refusé',
@@ -552,7 +551,7 @@ function lireLots(
     if (typeof l.critere !== 'string' || !l.critere.trim())
       return {
         ok: false,
-        erreur: `lot ${rang} : critere vide — ce que l’utilisateur constatera quand ce lot sera fini, et comment le chef le vérifiera (un écran comparé à l’original, un parcours joué, une commande et son résultat). Le chef reçoit le lot sur ce point avant que ses dépendants partent.`
+        erreur: `lot ${rang} : critere vide — indique ce que l’utilisateur constatera et comment le vérifier (un écran comparé à l’original, un parcours joué, une commande et son résultat).`
       }
     const critere = l.critere.trim().replace(/\s+/g, ' ')
     if (critere.length < CRITERE_MIN)
@@ -819,6 +818,8 @@ export function ajouterLots(
   }))
   const etendu: PlanDeLots = {
     ...plan,
+    // L’avis sur un ensemble antérieur ne couvre pas les lots ajoutés.
+    jugementFinal: undefined,
     statut: 'en-cours',
     raison: undefined,
     plafondTours: plan.plafondTours + nouveaux.length * TOURS_PAR_LOT_DEFAUT,
@@ -945,33 +946,14 @@ export function lotsAPartir(plan: PlanDeLots, filOccupe?: (fil: string) => boole
 /** Chemin normalisé → le lot qui le modifie, et le chemin tel qu'il l'a annoncé (pour l'écran). */
 type FichiersPris = Map<string, { rang: number; chemin: string }>
 
-/** Un lot dont le juge a démarré ne tient plus ses fichiers (`libererFichiersDuLot`). */
+/** Seules les branches séparées peuvent écrire en même temps dans les mêmes fichiers. */
 function fichiersPris(lots: readonly LotDuPlan[]): FichiersPris {
   const pris: FichiersPris = new Map()
   for (const l of lots) {
-    if (l.fichiersLiberes !== undefined || l.branche) continue
+    if (l.branche) continue
     for (const f of l.fichiers) pris.set(normaliserChemin(f), { rang: l.rang, chemin: f })
   }
   return pris
-}
-
-/**
- * Le juge du lot en cours dans `fil` a démarré : sa construction est finie, il rend ses fichiers.
- * « Les lots devraient s'enchaîner pendant que les juges corrigent » (Raphaël, 26/11/2026) : le
- * lot 4 de plan-676a4b19 avait réuni son travail sur main à 11:28, son juge a tourné jusqu'à
- * 11:41, et le lot suivant, au même dossier, attendait. Le prix accepté : une correction demandée
- * par le juge peut toucher un fichier que le lot suivant modifie aussi ; la réunion sur main les
- * fusionne, et un vrai conflit reste un échec à arbitrer. Rend `plan` tel quel s'il n'y a rien à
- * rendre (aucun lot en cours dans ce fil, ou déjà rendu).
- */
-export function libererFichiersDuLot(
-  plan: PlanDeLots,
-  fil: string,
-  maintenant: number
-): PlanDeLots {
-  const lot = plan.lots.find((l) => l.fil === fil && l.etat === 'en-cours')
-  if (!lot || lot.fichiersLiberes !== undefined) return plan
-  return avecLot(plan, lot.rang, { fichiersLiberes: maintenant })
 }
 
 const prerequisRestants = (lot: LotDuPlan, etats: ReadonlyMap<number, EtatDuLot>): number[] =>
@@ -1044,9 +1026,7 @@ export function marquerLance(
     tour: undefined,
     raison: undefined,
     debut: premierDebut ?? maintenant,
-    fin: undefined,
-    // Il reconstruit : il reprend ses fichiers jusqu'au démarrage de son prochain juge.
-    fichiersLiberes: undefined
+    fin: undefined
   })
   return { ...p, toursLances: plan.toursLances + 1 }
 }
@@ -1088,11 +1068,45 @@ function blocagesParPrerequis(plan: PlanDeLots): Array<{ lot: LotDuPlan; bloques
     .map((b) => ({ lot: b.lot, bloques: [...b.rangs].sort((x, y) => x - y) }))
 }
 
-/**
- * Recalcule le statut d'un plan en cours : terminé, bloqué par un prérequis en échec, ou arrêté par
- * le plafond. Le plafond épuisé prime : aucune relance n'y est possible.
- */
+const tousFaits = (plan: PlanDeLots): boolean =>
+  plan.lots.length > 0 && plan.lots.every((l) => l.etat === 'fait')
+
+export function jugementFinalAttendu(plan: PlanDeLots): boolean {
+  return plan.statut === 'en-cours' && !plan.jugementFinal && tousFaits(plan)
+}
+
+/** Un arrêt de l’utilisateur et une suspension de quota priment sur la fin du dernier lot. */
 function statutApres(plan: PlanDeLots): PlanDeLots {
+  if (
+    tousFaits(plan) &&
+    ['en-cours', 'interrompu', 'plafond-atteint', 'bloque'].includes(plan.statut)
+  ) {
+    const avis = plan.jugementFinal
+    if (avis?.etat === 'accepte')
+      return { ...plan, statut: 'termine', raison: `Jugement final favorable — ${avis.detail}` }
+    if (avis && avis.etat !== 'en-cours') {
+      const motif = avis.etat === 'refuse' ? 'défavorable' : 'indisponible'
+      return { ...plan, statut: 'bloque', raison: `Jugement final ${motif} — ${avis.detail}` }
+    }
+    const raison = avis
+      ? 'Jugement final en cours.'
+      : 'Tous les lots sont faits. Jugement final en attente.'
+    return plan.statut === 'en-cours' && plan.raison === raison
+      ? plan
+      : { ...plan, statut: 'en-cours', raison }
+  }
+  if (
+    plan.lots.length &&
+    (plan.statut === 'en-cours' || plan.statut === 'interrompu') &&
+    plan.lots.every((l) => l.etat === 'fait' || l.etat === 'echec')
+  ) {
+    const echecs = plan.lots.filter((l) => l.etat === 'echec').map((l) => l.rang)
+    return {
+      ...plan,
+      statut: 'bloque',
+      raison: `Jugement final impossible tant que ${listeDeLots(echecs)} ${echecs.length > 1 ? 'sont' : 'est'} en échec.`
+    }
+  }
   if (plan.statut !== 'en-cours') return plan
   const enCours = plan.lots.some((l) => l.etat === 'en-cours')
   const restants = plan.lots.filter((l) => l.etat === 'a-faire').length
@@ -1101,14 +1115,6 @@ function statutApres(plan: PlanDeLots): PlanDeLots {
   const attendent = plan.lots.filter((l) => l.etat === 'attend-chef').map((l) => l.rang)
   const aPublier = plan.lots.filter((l) => l.etat === 'attend-publication').map((l) => l.rang)
   const aRecevoir = plan.lots.filter((l) => l.etat === 'a-recevoir').map((l) => l.rang)
-  if (
-    !enCours &&
-    restants === 0 &&
-    attendent.length === 0 &&
-    aPublier.length === 0 &&
-    aRecevoir.length === 0
-  )
-    return { ...plan, statut: 'termine', raison: undefined }
   // Un lot qui attend sa publication n'a besoin d'aucun tour : le plan reste en cours, plafond
   // épuisé ou non, et ses dépendants partiront quand son travail sera dans la base.
   if (!enCours && aPublier.length && attendent.length === 0 && lotsAPartir(plan).length === 0) {
@@ -1159,7 +1165,14 @@ function statutApres(plan: PlanDeLots): PlanDeLots {
 
 /** Ce que dit le tableau d'un lot rendu : l'utilisateur voit pourquoi la suite ne part pas encore. */
 const RAISON_A_RECEVOIR =
-  'travail rendu : le chef le vérifie sur son critère et le but du plan avant que la suite parte.'
+  'preuve automatique absente, le chef vérifie le critère et le but du plan avant que la suite parte.'
+/** Les deux voies de preuve (fin du tour ou publication ultérieure) lèvent le refus précédent. */
+const LOT_PROUVE = {
+  etat: 'fait',
+  raison: 'contrôles automatiques réussis',
+  refus: undefined
+} as const
+const LOT_A_RECEVOIR = { etat: 'a-recevoir', raison: RAISON_A_RECEVOIR } as const
 
 export interface IssueDuTour {
   ok: boolean
@@ -1178,7 +1191,8 @@ export interface IssueDuTour {
    */
   echecOrchestration?: string
   /**
-   * Un `orchestrate` du tour a été VALIDÉ par le contrôle final (`outcome.status === 'succeeded'`).
+   * Les contrôles du travail lancé ont réussi (`outcome.status === 'succeeded'`).
+   * Cette preuve vaut pour le lot. Seul le juge du plan donne un avis sur l’ensemble.
    * Seul signe qu'un tour dans le fil d'un lot en échec a rattrapé son travail : une simple réponse
    * dans ce fil finit `ok` elle aussi.
    */
@@ -1295,12 +1309,12 @@ export function raisonDAttenteDePublication(
  * Exception : dans le fil d'un lot en ÉCHEC, un tour dont l'`orchestrate` est validé le rattrape.
  * Un échec ne relance rien. Un mur de QUOTA suspend le plan entier : aucun lot ne repart seul.
  *
- * Un tour réussi rend le lot « à recevoir », jamais « fait » : seul le chef le reçoit (`validerLot`),
- * et ses dépendants attendent ce geste.
+ * La preuve automatique fait partir les dépendants. Une simple réponse, même affirmative,
+ * laisse le lot « à recevoir » et ses dépendants attendent le chef.
  *
  * Exception : la fin du tour REPRIS d'un lot interrompu (son agent a survécu au redémarrage) est
  * notée — sinon son résultat et son compte rendu étaient perdus (objection du juge).
- * Le plan reste interrompu (rien ne repart seul), et se termine si plus aucun lot n'attend. Un
+ * Le plan reste interrompu tant que des lots attendent encore. Un
  * agent PERDU (mort avec l'app) n'apporte rien : le lot reste interrompu, « Reprendre » le relance.
  *
  * Un tour fini sans erreur dont la réponse se déclare bloquée (« ⛔ Bloqué », « ⚠️ Non résolu »)
@@ -1327,7 +1341,10 @@ export function noterFinDeTour(
     lot.etat === 'interrompu' && issue.repris === true && issue.perdu !== true
   // Lot en échec repris À LA MAIN dans son fil (hors « Relancer ») : un travail validé par le
   // contrôle final le rattrape. Sans cela le tableau le gardait en échec et proposait de tout refaire.
-  const rattrapage = lot.etat === 'echec' && issue.orchestrationReussie === true
+  const rattrapage =
+    lot.etat === 'echec' &&
+    issue.orchestrationReussie === true &&
+    (!issue.tour || issue.tour !== lot.tour)
   if (lot.etat !== 'en-cours' && !reprisApresRedemarrage && !rattrapage)
     return { plan, effet: 'deja-note', lot }
   // Le tour du rattrapage n'est jamais celui du premier essai : ce contrôle ne vaut que pour l'essai.
@@ -1335,59 +1352,56 @@ export function noterFinDeTour(
     return { plan, effet: 'autre-tour', lot }
   const erreur = (issue.erreur ?? '').trim()
   const echecOrchestration = (issue.echecOrchestration ?? '').trim()
-  const mur = [issue.ok ? '' : erreur, echecOrchestration].find(estMurDeQuota)
+  const mur = [erreur, echecOrchestration].find(estMurDeQuota)
+  const visible = reponseVisible(issue.texte)
   // Un `orchestrate` en échec clôt le tour sur son seul message d'échec : rien n'a été livré.
-  const orchestrationRatee = !mur && echecOrchestration !== ''
-  const blocage =
-    issue.ok && !mur && !orchestrationRatee
-      ? blocageDeclare(reponseVisible(issue.texte))
-      : undefined
-  const reussi = issue.ok && !blocage && !mur && !orchestrationRatee
-  if (rattrapage) {
-    // Un rattrapage qui ne réussit pas laisse le lot tel quel : son échec d'origine reste la raison.
-    if (!reussi) return { plan, effet: 'deja-note', lot }
-    // Aucun tour rendu ni compté : le plan ne l'a pas lancé. Un plan bloqué par ce seul lot repart,
-    // ses dépendants partiront quand le chef l'aura reçu ; arrêté par le plafond, il le reste.
-    const fait = avecLot(plan, lot.rang, {
-      etat: 'a-recevoir',
-      raison: RAISON_A_RECEVOIR,
-      fin: maintenant
-    })
-    const suivant = statutApres(plan.statut === 'bloque' ? { ...fait, statut: 'en-cours' } : fait)
-    return { plan: suivant, effet: 'note', lot: suivant.lots.find((l) => l.rang === lot.rang) }
-  }
+  const orchestrationRatee = !mur && (echecOrchestration !== '' || ECHEC_DU_WORKFLOW.test(visible))
+  const blocage = issue.ok && !mur && !orchestrationRatee ? blocageDeclare(visible) : undefined
+  const reussi =
+    issue.ok === true &&
+    !erreur &&
+    !issue.annule &&
+    !issue.perdu &&
+    !issue.nonDemarre &&
+    !blocage &&
+    !mur &&
+    !orchestrationRatee
+  const prouve = reussi && issue.orchestrationReussie === true
+  // Un rattrapage sans preuve laisse l’échec d’origine intact et ne rend aucun tour.
+  if (rattrapage && !prouve) return { plan, effet: 'deja-note', lot }
   // Un blocage sur la question posée au chef n'est pas un échec — le lot attend.
   const attendChef = blocage !== undefined && ATTENTE_DU_CHEF.test(blocage)
   // Refusé à l'intégration par le travail non commité d'un autre fil : vérifié, gardé de côté.
   const bloquants = orchestrationRatee ? fichiersBloquesParLaBase(echecOrchestration) : undefined
-  const raison = mur
-    ? // La ligne du mur en tête : `reprendrePlan` la relit (`estMurDeQuota`) après la coupe.
-      (ligneDuMur(mur) ?? mur).slice(0, RAISON_MAX)
-    : attendChef
-      ? `question posée au chef ${plan.chef} : le lot attend sa réponse.`
+  const resultat = (): Pick<LotDuPlan, 'etat' | 'raison' | 'refus'> => {
+    if (reussi) return prouve ? LOT_PROUVE : LOT_A_RECEVOIR
+    if (attendChef)
+      return {
+        etat: 'attend-chef',
+        raison: `question posée au chef ${plan.chef} : le lot attend sa réponse.`
+      }
+    if (bloquants)
+      return { etat: 'attend-publication', raison: raisonDAttenteDePublication(bloquants) }
+    // La ligne du mur en tête : `reprendrePlan` la relit après la coupe.
+    const raison = mur
+      ? (ligneDuMur(mur) ?? mur)
       : blocage
-        ? `le fil se déclare bloqué : ${blocage}`.slice(0, RAISON_MAX)
-        : bloquants
-          ? raisonDAttenteDePublication(bloquants)
-          : orchestrationRatee
-            ? `le travail lancé a échoué : ${echecOrchestration}`.slice(0, RAISON_MAX)
-            : issue.ok
-              ? RAISON_A_RECEVOIR
-              : issue.annule
-                ? 'tour arrêté avant la fin'
-                : (erreur || 'le tour a échoué sans message').slice(0, RAISON_MAX)
+        ? `le fil se déclare bloqué : ${blocage}`
+        : orchestrationRatee
+          ? `le travail lancé a échoué : ${echecOrchestration || visible}`
+          : issue.annule
+            ? 'tour arrêté avant la fin'
+            : erreur || 'le tour a échoué sans message'
+    return { etat: 'echec', raison: raison.slice(0, RAISON_MAX) }
+  }
   let suivant = avecLot(plan, lot.rang, {
-    etat: reussi
-      ? 'a-recevoir'
-      : attendChef
-        ? 'attend-chef'
-        : bloquants
-          ? 'attend-publication'
-          : 'echec',
-    raison,
+    ...resultat(),
     fin: maintenant,
+    repriseEnFile: undefined,
     runsAPublier: undefined
   })
+  if (rattrapage && suivant.statut === 'bloque')
+    suivant = { ...suivant, statut: 'en-cours', raison: undefined }
   // TOUR RENDU (2026-10-29, demande de l'utilisateur) : le mur de quota, et
   // tout lancement qui n'a jamais démarré — premier départ ou relance par le chef, l'utilisateur ou
   // un ordre. `marquerLance` compte le tour AVANT le lancement ; il n'a rien coûté. Une seule fois,
@@ -1400,11 +1414,6 @@ export function noterFinDeTour(
       statut: 'suspendu-quota',
       raison: `limite de quota atteinte pendant le lot ${lot.rang} : aucun lot ne repart seul.`
     }
-  if (
-    suivant.statut === 'interrompu' &&
-    suivant.lots.every((l) => l.etat === 'fait' || l.etat === 'echec')
-  )
-    suivant = { ...suivant, statut: 'termine', raison: undefined }
   suivant = statutApres(suivant)
   return { plan: suivant, effet: 'note', lot: suivant.lots.find((l) => l.rang === lot.rang) }
 }
@@ -1463,9 +1472,8 @@ const RUN_PUBLIE: ReadonlySet<string> = new Set(['published', 'complete', 'clean
 
 /**
  * LE LOT SUIT SON TRAVAIL GARDÉ DE CÔTÉ. Pour chaque lot qui attend sa publication : un run de son
- * fil vu BLOQUÉ (jugé autrement que rouge) est retenu ; la publication d'un run retenu fait passer
- * le lot « à recevoir » : publié n'est pas reçu, le chef le vérifie comme tout lot rendu. Rend les
- * rangs publiés, et le plan tel quel si rien ne change.
+ * fil vu BLOQUÉ est retenu. Seule sa publication avec contrôles réussis libère la suite.
+ * Sans résultat des contrôles, le chef garde la réception.
  */
 export function suivreLesPublications(
   plan: PlanDeLots,
@@ -1479,10 +1487,18 @@ export function suivreLesPublications(
     const duFil = activites.filter((a) => a.conversationId === lot.fil)
     if (!duFil.length) continue
     const retenus = lot.runsAPublier ?? []
-    if (duFil.some((a) => retenus.includes(a.agentId) && RUN_PUBLIE.has(a.publication ?? ''))) {
+    const publie = duFil.find(
+      (a) => retenus.includes(a.agentId) && RUN_PUBLIE.has(a.publication ?? '')
+    )
+    if (publie) {
+      const resultat =
+        publie.verdict === 'green'
+          ? { ...LOT_PROUVE, raison: `${LOT_PROUVE.raison}, publication confirmée` }
+          : publie.verdict === 'red'
+            ? { etat: 'echec' as const, raison: 'échec des contrôles à la publication' }
+            : LOT_A_RECEVOIR
       suivant = avecLot(suivant, lot.rang, {
-        etat: 'a-recevoir',
-        raison: RAISON_A_RECEVOIR,
+        ...resultat,
         runsAPublier: undefined,
         fin: maintenant
       })
@@ -1531,6 +1547,29 @@ export function statutApresLancements(plan: PlanDeLots): PlanDeLots {
  * ne repart pas seul ; un agent reconnu vivant ensuite remet son lot en cours (`adopterLotRepris`).
  */
 export function interrompreAuDemarrage(plan: PlanDeLots): PlanDeLots {
+  const avis = plan.jugementFinal
+  // Ne jamais déduire un accord du seul état des lots ou repayer un avis devenu illisible.
+  if (avis !== undefined && tousFaits(plan)) {
+    if (
+      avis &&
+      avis.etat !== 'en-cours' &&
+      ['accepte', 'refuse', 'indisponible'].includes(avis.etat) &&
+      typeof avis.detail === 'string' &&
+      avis.detail.trim()
+    )
+      return plan
+    return statutApres({
+      ...plan,
+      statut: plan.statut === 'termine' ? 'en-cours' : plan.statut,
+      jugementFinal: {
+        etat: 'indisponible',
+        detail:
+          avis?.etat === 'en-cours'
+            ? 'Redémarrage pendant la relecture. Aucun résultat enregistré, aucun second appel automatique.'
+            : 'Décision illisible sur disque. Aucun second appel automatique.'
+      }
+    })
+  }
   const tournait = plan.lots.some((l) => l.etat === 'en-cours')
   // Aucun lot ne tournait : rien n'a été interrompu, le plan reste tel quel. Un lot qui attend le
   // chef repart par son ordre, un lot qui attend sa publication par la base, un lot rendu par la
@@ -1573,7 +1612,8 @@ export function pauseAvantRedemarrage(
   plan: PlanDeLots,
   filOccupe?: (fil: string) => boolean
 ): PlanDeLots {
-  if (lotsAPartir(plan, filOccupe).length === 0) return finDeLaPause(plan)
+  if (!jugementFinalAttendu(plan) && lotsAPartir(plan, filOccupe).length === 0)
+    return finDeLaPause(plan)
   return plan.raison === RAISON_PAUSE_REDEMARRAGE
     ? plan
     : { ...plan, raison: RAISON_PAUSE_REDEMARRAGE }
@@ -1769,8 +1809,8 @@ export function relancerLot(
  * raison du lot. Aucun tour n'est compté : rien n'est lancé. Mêmes suites qu'un rattrapage
  * (`noterFinDeTour`) : un plan bloqué par ce seul lot repart, un plan arrêté par le plafond le reste.
  *
- * C'est aussi LA RÉCEPTION d'un lot rendu (« à recevoir », 2026-11-13) : le seul chemin vers « fait »
- * d'un tour réussi. La preuve dit ce que le chef a constaté sur le critère du lot ; une preuve d'un
+ * C'est aussi LA RÉCEPTION d'un lot rendu sans preuve automatique. La preuve dit ce que le chef
+ * a constaté sur le critère du lot ; une preuve d'un
  * mot (« ok », « vu ») ne dit rien de vérifiable et se refuse.
  *
  * L'ÉCART AU BUT (2026-11-28, kaizen de conv-2153). Le critère d'un lot est un échantillon (« un geste
@@ -1848,16 +1888,11 @@ export function validerLot(
     sousLeBut: controle.ecart || undefined,
     fin: maintenant
   })
-  // Même fin qu'un dernier lot repris après un redémarrage (`noterFinDeTour`) : un plan interrompu
-  // dont plus aucun lot n'attend se termine, au lieu d'attendre un « Reprendre » sans rien à
-  // reprendre.
-  const clos =
-    fait.statut === 'interrompu' && fait.lots.every((l) => l.etat === 'fait' || l.etat === 'echec')
-      ? { ...fait, statut: 'termine' as const, raison: undefined }
-      : fait
   return {
     ok: true,
-    plan: statutApres(clos.statut === 'bloque' ? { ...clos, statut: 'en-cours' } : clos)
+    plan: statutApres(
+      fait.statut === 'bloque' ? { ...fait, statut: 'en-cours', raison: undefined } : fait
+    )
   }
 }
 
@@ -1866,7 +1901,7 @@ export function validerLot(
  * dépendants « à faire »), les valider un par un relançait aussitôt les dépendants alors que leur
  * travail était déjà terminé, et `validerLot` refuse « à faire » pour protéger des erreurs de rang.
  * Ici tous les lots encore ouverts passent « fait » ensemble avec les mêmes preuves et garde-fous,
- * le plan passe « terminé » sans lancer de lot ni compter de tour, et les lots déjà faits restent
+ * le plan attend le juge sans lancer de lot ni compter de tour, et les lots déjà faits restent
  * intacts. Refusé tant qu'un lot tourne encore.
  */
 export function clorePlan(
@@ -1905,7 +1940,13 @@ export function clorePlan(
   )
   return {
     ok: true,
-    plan: { ...plan, statut: 'termine', raison: undefined, lots },
+    // Recevoir les lots ne donne pas au chef le droit de lever une pause de l’utilisateur.
+    plan: statutApres({
+      ...plan,
+      statut:
+        plan.statut === 'arrete' || plan.statut === 'suspendu-quota' ? plan.statut : 'en-cours',
+      lots
+    }),
     clos: ouverts
   }
 }
@@ -2094,10 +2135,10 @@ export function promptDuLot(
     `Lot ${lot.rang} sur ${plan.lots.length} du plan « ${plan.titre} », confié par le fil chef ${plan.chef} (${plan.id}).`,
     fichiers
   ]
-  // Le chef reçoit le lot sur ce critère avant que la suite parte : le lot sait sur quoi il sera jugé.
+  // Le critère reste utile à la vérification manuelle et à la relecture de l’ensemble.
   if (lot.critere)
     lignes.push(
-      `Critère de réception : ${lot.critere}. Le chef reçoit ton lot sur ce point, et sur le but du plan, avant que les lots qui en dépendent partent : ta réponse finale en donne la preuve constatée.`
+      `Critère de réception : ${lot.critere}. Donne la preuve constatée. Les contrôles automatiques réussis libèrent les lots suivants. En cas d’anomalie ou de preuve manquante, le chef intervient. Un seul juge relit ensuite l’ensemble du plan.`
     )
   if (lot.refus)
     lignes.push(
@@ -2215,7 +2256,9 @@ export function suiteDeLOrdreAuLot(
     '---',
     `Ce fil fait le lot ${lot.rang} sur ${plan.lots.length} du plan « ${plan.titre} » (${plan.id}) : ${pourquoi}`,
     ...(lot.critere
-      ? [`Critère de réception : ${lot.critere}. Le chef le revérifiera avant que la suite parte.`]
+      ? [
+          `Critère de réception : ${lot.critere}. Les contrôles automatiques réussis libèrent la suite. Tout blocage ou absence de preuve revient au chef.`
+        ]
       : []),
     'Ta réponse finale sera remise au fil chef comme compte rendu : inutile de lui écrire en plus. Termine-la par un résumé court — ce qui est fait, la preuve, ce qui reste.'
   ].join('\n')
@@ -2369,9 +2412,9 @@ export function promptDeReveil(
   const ecarts = plan.lots
     .filter((l) => l.etat === 'fait' && l.sousLeBut)
     .map((l) => `lot ${l.rang} « ${l.titre} » : ${l.sousLeBut}`)
-  return [
+  const entete = [
     `RÉVEIL DU PLAN DE LOTS « ${plan.titre} » (${plan.id}) — message de l’app, pas de l’utilisateur.`,
-    `Lots qui viennent de finir : ${nouveaux.length ? nouveaux.join(' ; ') : 'aucun'}.`,
+    ...(nouveaux.length ? [`Lots qui viennent de finir : ${nouveaux.join(' ; ')}.`] : []),
     `Avancement : ${bilan.texte}. Statut du plan : ${LIBELLE_STATUT[plan.statut]}${plan.raison ? ` — ${plan.raison}` : ''}.`,
     ...(cout ? [texteCoutDuPlan(plan, cout)] : []),
     `But du plan : ${butDuPlan(plan)}`,
@@ -2384,7 +2427,15 @@ export function promptDeReveil(
       ? [
           `Décisions notées par les lots : ${desLots.map((d) => `« ${d.texte} » (${d.de})`).join(' ; ')}.`
         ]
-      : []),
+      : [])
+  ]
+  if (plan.jugementFinal?.etat === 'refuse' || plan.jugementFinal?.etat === 'indisponible')
+    return [
+      ...entete,
+      'Les lots sont faits, mais le plan reste bloqué. Explique à l’utilisateur ce qui empêche la clôture. Vérifie le problème signalé et, si une correction manque, ajoute un lot ciblé. Aucun second jugement ne part automatiquement sur le même travail.'
+    ].join('\n')
+  return [
+    ...entete,
     'Les comptes rendus détaillés sont dans les messages de tes fils (en tête de ce tour, ou par lire_mes_messages).',
     'Ce que tu fais maintenant :',
     // Juger un lot contre sa seule demande laissait un remake moins bon que l'original passer
@@ -2426,7 +2477,7 @@ export function promptDeReveil(
           // gardait « échec » et « Relancer » pour l'utilisateur (`validerLot`).
           '- un lot en échec dont le travail est pourtant bon (bloqué par un rouge qui n’est pas le sien, par exemple) : vérifie-le, puis passe-le « fait » avec plan_de_lots (action « valider », lot N, preuve : ce que tu as vérifié, ecart : ce qui reste sous le but, ou « aucun ») — aucun tour compté ;',
           '- une décision qui vaut pour les lots à venir : note-la (action « noter ») ; du travail qui manque au chantier : ajoute des lots (action « ajouter ») plutôt qu’un second plan ;',
-          '- les lots suivants partent seuls dès que tu as reçu leurs prérequis : n’en lance aucun à la main ;',
+          '- les lots suivants partent seuls dès que leurs prérequis sont prouvés ou validés. Un seul juge relit l’ensemble après le dernier lot. N’en lance aucun à la main.',
           '- quand le plan est terminé ou arrêté, rends à l’utilisateur le bilan assemblé : ce qui est fait, avec quelle preuve, ce qui reste.',
           ...(aRecevoir.length ? [] : ['Si rien n’est à faire, réponds en une ligne.'])
         ])

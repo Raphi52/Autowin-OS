@@ -109,8 +109,10 @@ function planAvecLeLotEnEchecDans(fil: string): PlanDeLots {
 }
 
 describe('tour de chat → plan de lots : le travail validé dans le fil d’un lot en échec', () => {
-  it('l’issue porte la réussite de l’orchestration, et le lot en échec est rendu au chef', async () => {
-    const { fil, resultat } = await tourQuiFinitSur({ status: 'succeeded', valid: true })
+  it('un résultat contrôlé rattrape le lot en échec sans réveiller le chef', async () => {
+    const { fil, resultat } = await tourQuiFinitSur({
+      status: 'succeeded', valid: true, gateBlocked: false, reused: false
+    })
     const issue = issueDuResultat(resultat)
     expect(issue.orchestrationReussie).toBe(true)
     expect(issue.echecOrchestration).toBeUndefined()
@@ -119,7 +121,7 @@ describe('tour de chat → plan de lots : le travail validé dans le fil d’un 
     expect(plan.lots[0].etat).toBe('echec')
     const note = noterFinDeTour(plan, fil, issue, 4)
     expect(note.effet).toBe('note')
-    expect(note.lot?.etat).toBe('a-recevoir')
+    expect(note.lot?.etat).toBe('fait')
   })
 
   it('jumeau : une orchestration refusée ne porte pas de réussite, le lot reste en échec', async () => {
@@ -137,6 +139,19 @@ describe('tour de chat → plan de lots : le travail validé dans le fil d’un 
 
   it('jumeau : un tour sans orchestration ne porte pas de réussite', async () => {
     const { resultat } = await tourQuiFinitSur(undefined)
+    expect(issueDuResultat(resultat).orchestrationReussie).toBeUndefined()
+  })
+
+  it.each([
+    { valid: false },
+    { gateBlocked: true },
+    { workRetained: true },
+    { reused: true },
+    { verdictDuJuge: { valide: false } }
+  ])('un statut succeeded ne libère pas les dépendants avec %o', async (defaut) => {
+    const { resultat } = await tourQuiFinitSur({
+      status: 'succeeded', valid: true, gateBlocked: false, reused: false, ...defaut
+    })
     expect(issueDuResultat(resultat).orchestrationReussie).toBeUndefined()
   })
 })

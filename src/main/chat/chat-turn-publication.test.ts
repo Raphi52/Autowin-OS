@@ -1534,7 +1534,7 @@ describe('fil passé en copie — la porte vers la branche locale, jamais une br
 
     expect(espion.pushs()).toEqual([])
     expect(await brancheDistantes(repo)).toEqual(['refs/heads/travail'])
-    expect(report?.project).toMatchObject({ status: 'committed', files: 1 })
+    expect(report?.project).toMatchObject({ status: 'committed', files: 1, chemins: ['mine.ts'] })
     expect((await run('git', ['show', 'travail:mine.ts'], { cwd: repo })).stdout).toBe(
       'export const a = 1\n'
     )

@@ -24,6 +24,8 @@ export interface OrchestrationOutcome {
   livrableEntier?: unknown
   /** Le verdict du juge LU par l'orchestrateur : `{ valide, note? }`. */
   verdictDuJuge?: unknown
+  /** Les contrôles du lot précèdent la relecture commune du plan. */
+  controleDuLot?: boolean
   valid?: unknown
   gateBlocked?: unknown
   costUsd?: unknown
@@ -1315,6 +1317,16 @@ function deliveredClosingBlock(outcome?: OrchestrationOutcome, faits: string[] =
    */
   const sujet = runLabelFromPath(asString(outcome?.runPath))
   const surSujet = sujet ? ` — sujet : « ${sujet} »` : ''
+  if (outcome?.controleDuLot) {
+    return [
+      '---',
+      '✅ Fait',
+      ...liste(`Les contrôles automatiques du lot ont réussi${surSujet}.`),
+      '📍 Maintenant : le plan peut enchaîner les lots suivants.',
+      '⏳ Reste à faire : la relecture commune à la fin du plan.',
+      '👉 Recommandé : aucune intervention sur ce lot.'
+    ]
+  }
   /*
    * PORTEE INCONNUE — et c'est le trou que mon premier correctif portait.
    *
@@ -1429,10 +1441,12 @@ function authoritativeDeliveredClosingBlockSpan(
    * le RETIRERAIT au rechargement — exactement la regression deja vecue le 21/08.
    */
   const formeLivree = /^\d+\. Le résultat demandé a été produit et validé( — sujet : .+)?\.$/u
+  const formeLot = /^\d+\. Les contrôles automatiques du lot ont réussi( — sujet : .+)?\.$/u
   if (
     fact < 0 ||
     (factLine !== '1. Workflow livré : gate validé et RUN fermé green.' &&
       !(factLine && formeLivree.test(factLine)) &&
+      !(factLine && formeLot.test(factLine)) &&
       !(factLine && formeAnalyse.test(factLine)))
   ) {
     return undefined

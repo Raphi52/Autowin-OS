@@ -97,6 +97,7 @@ function bancReel(
     (options.reprisDesLeChargement ?? []).map((fil) => [fil, reprise(fil)])
   )
   const coord: CoordinateurDesPlans = new CoordinateurDesPlans({
+    jugerPlan: async () => ({ ok: true, detail: 'Vérification commune réussie.' }),
     creerFil: () => {
       const fil = `conv-${prochain++}`
       fils.add(fil)
@@ -217,6 +218,7 @@ describe('plans de lots — chef occupé, avec le vrai registre des tours', () =
     expect(reveilsDuChef(b)[2]).toMatch(/lot 3 « Écrans 3 » : à recevoir par le chef/)
     // Sa réception termine le plan ; la fin de ce dernier réveil ne relance rien.
     await recevoir(b, 3)
+    expect(b.coord.plans()[0].jugementFinal?.etat).toBe('accepte')
     expect(b.coord.plans()[0].statut).toBe('termine')
     await b.finir('conv-1')
     expect(reveilsDuChef(b)).toHaveLength(3)

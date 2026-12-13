@@ -2,19 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   attenteDuLot,
   creerPlan,
-  libererFichiersDuLot,
   lirePlanDeLots,
   lotsAPartir,
   marquerLance,
+  noterFinDeTour,
   type PlanDeLots
 } from './plan-de-lots'
 
-/**
- * « Les lots devraient s'enchaîner pendant que les juges corrigent » (Raphaël, 26/11/2026,
- * plan-676a4b19). Mesuré : le lot 4 a réuni son travail sur main à 11:28, son juge a tourné
- * jusqu'à 11:41, et le lot 5, qui annonçait le même dossier, a attendu ces 13 minutes.
- * Dès que le juge d'un lot démarre, sa construction est finie : ses fichiers sont rendus.
- */
 const CONTEXTE =
   'Rendre les écrans fonctionnels, un lot par famille. Décidé : chaque lot écrit son lecteur et son écrivain dans le même dossier du socle.'
 
@@ -38,33 +32,32 @@ function lancerCeQuiPart(plan: PlanDeLots): PlanDeLots {
   return p
 }
 
-describe('libererFichiersDuLot — le lot suivant part pendant que le juge corrige', () => {
+describe('libération des fichiers du lot après ses contrôles', () => {
   const DOSSIER = 'Serveur/Socle/EcransGeneres/'
 
-  it('le juge du lot 4 démarre : le lot 5, au même dossier, part sans attendre la fin du lot 4', () => {
+  it('le lot suivant au même dossier part dès la fin des contrôles du premier', () => {
     let p = lancerCeQuiPart(planEnCours([lot(4, [DOSSIER]), lot(5, [DOSSIER])]))
     expect(p.lots.map((l) => l.etat)).toEqual(['en-cours', 'a-faire'])
     expect(attenteDuLot(p, p.lots[1])).toEqual({ genre: 'fichiers', rang: 1, fichiers: [DOSSIER] })
 
-    p = libererFichiersDuLot(p, 'conv-110', 2500)
+    p = noterFinDeTour(p, 'conv-110', { ok: true, orchestrationReussie: true }, 2500).plan
 
-    expect(p.lots[0]).toMatchObject({ etat: 'en-cours', fichiersLiberes: 2500 })
+    expect(p.lots[0]).toMatchObject({ etat: 'fait', fin: 2500 })
     expect(attenteDuLot(p, p.lots[1])).toBeUndefined()
     expect(lotsAPartir(p)).toEqual([2])
   })
 
   it('un lot relancé reconstruit : il reprend ses fichiers', () => {
     let p = lancerCeQuiPart(planEnCours([lot(1, ['src/a.ts']), lot(2, ['src/a.ts'])]))
-    p = libererFichiersDuLot(p, 'conv-110', 2500)
+    p = noterFinDeTour(p, 'conv-110', { ok: false }, 2500).plan
     p = marquerLance(p, 1, 'conv-110', 3000)
-    expect(p.lots[0].fichiersLiberes).toBeUndefined()
+    expect(p.lots[0].etat).toBe('en-cours')
     expect(lotsAPartir(p)).toEqual([])
   })
 
-  it('rien ne change pour un fil qui ne fait aucun lot en cours, ni pour un lot déjà libéré', () => {
+  it('un signal de juge enregistré par une ancienne version ne libère plus le dossier', () => {
     const p = lancerCeQuiPart(planEnCours([lot(1, ['src/a.ts']), lot(2, ['src/a.ts'])]))
-    expect(libererFichiersDuLot(p, 'conv-999', 2500)).toBe(p)
-    const libere = libererFichiersDuLot(p, 'conv-110', 2500)
-    expect(libererFichiersDuLot(libere, 'conv-110', 2600)).toBe(libere)
+    const ancien = { ...p.lots[0], fichiersLiberes: 2500 }
+    expect(lotsAPartir({ ...p, lots: [ancien, p.lots[1]] })).toEqual([])
   })
 })

@@ -38,6 +38,7 @@ function banc(): {
   const lances: Array<{ fil: string; prompt: string }> = []
   let n = 0
   const coord = new CoordinateurDesPlans({
+    jugerPlan: async () => ({ ok: true, detail: 'Parcours complet vérifié.' }),
     creerFil: (chef) => {
       const id = `conv-L${++n}`
       fils.push({
@@ -297,6 +298,7 @@ describe('plan_de_lots — découper pour juger tôt', () => {
     expect(clos.ok).toBe(true)
     expect(lances.map((l) => l.fil)).not.toContain('conv-L2')
     expect(coord.plans()[0].lots[1].fil).toBeUndefined()
+    expect(coord.plans()[0].jugementFinal?.etat).toBe('accepte')
     expect(coord.plans()[0].statut).toBe('termine')
     expect(coord.plans()[0].lots.every((l) => l.etat === 'fait')).toBe(true)
   })

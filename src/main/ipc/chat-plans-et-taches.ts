@@ -8,6 +8,8 @@ import { ensureAutowinAppData } from '../app/app-data'
 import { homedir } from 'node:os'
 import { canonicalProjectPath } from '../../shared/project-path'
 import { CoordinateurDesPlans } from '../orchestration/plans-de-lots-app'
+import { tacheDeJugementDuPlan } from '../orchestration/jugement-du-plan'
+import { jugerPlan } from '../commands/jugement-plan'
 import { dossierDuFilOuvertPar } from '../conversations/bascule-dossier-conversation'
 import { ouvrirLaBrancheDuLot, retirerLaBrancheDuLot } from '../orchestration/branche-de-lot-git'
 import { defaultGitRunner } from '../runs/run-autoclose'
@@ -179,6 +181,10 @@ export function demarrerLesPlansEtLesTaches(
    * comptes rendus par le journal des messages entre fils, l'expéditeur étant le fil du lot.
    */
   const coordinateurDesPlans = new CoordinateurDesPlans({
+    jugerPlan: (plan) =>
+      os.executionSupervisor.runOutsideCurrent(() =>
+        jugerPlan(bus, plan.chef, tacheDeJugementDuPlan(plan))
+      ),
     creerFil: (chef, titre) => {
       const source = os.conversations.get(chef)
       // Le dépôt du chef, jamais sa copie : le lot y aurait écrit par-dessus son chef.

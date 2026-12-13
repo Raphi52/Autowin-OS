@@ -12,6 +12,7 @@ function banc(): { coord: CoordinateurDesPlans; lots: () => string[] } {
   let prochain = 1
   let contenu = ''
   const deps: DepsPlans = {
+    jugerPlan: async () => ({ ok: true, detail: 'Le plan tient ses critères.' }),
     creerFil: () => {
       const fil = `lot-${prochain++}`
       fils.add(fil)

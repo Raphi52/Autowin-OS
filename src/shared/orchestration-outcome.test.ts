@@ -40,6 +40,17 @@ describe('projection Markdown multi-fragments', () => {
  * étaient tous disponibles. Ces cas figent le contraire : jamais de succès prétendu, toujours les faits.
  */
 describe('formatOrchestrationOutcome — jamais un faux succès', () => {
+  it('un lot contrôlé attend le juge du plan sans proposer de le lancer dans son fil', () => {
+    const issue = {
+      status: 'succeeded', valid: true, gateBlocked: false, reused: false,
+      controleDuLot: true, phaseOutputs: [{ phase: 'build', text: '' }]
+    }
+    const texte = formatOrchestrationOutcome(true, issue)
+    expect(texte).toContain('contrôles automatiques du lot')
+    expect(texte).toContain('fin du plan')
+    expect(texte).not.toMatch(/lancer (?:clean|judge)|produit et validé/i)
+  })
+
   it('rend visible le destin Brain de la leçon sans dépendre du texte du modèle', () => {
     const text = formatOrchestrationOutcome(true, {
       status: 'succeeded',

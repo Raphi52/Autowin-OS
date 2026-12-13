@@ -106,6 +106,8 @@ export type AutoCloseResult =
   | {
       status: 'committed'
       files: number
+      /** Fichiers effectivement réunis, pour tester un lot sur la base commune. */
+      chemins?: readonly string[]
       /** Tour d'un fil en copie : ce que la porte dit de plus (sa base qui n'a pas pu avancer). */
       detail?: string
     }

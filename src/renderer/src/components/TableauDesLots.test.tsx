@@ -113,6 +113,27 @@ describe('TableauDesLots', () => {
     fin()
   })
 
+  it('montre le refus final sans attribuer un échec à un lot réussi', async () => {
+    const p = plan()
+    const raison = 'Jugement final défavorable — les deux écrans ne communiquent pas.'
+    poserApi({
+      'conv-1': {
+        plan: {
+          ...p,
+          statut: 'bloque',
+          lots: p.lots.map((l) => ({ ...l, etat: 'fait' })),
+          raison,
+          jugementFinal: { etat: 'refuse', detail: raison }
+        },
+        role: 'chef'
+      }
+    })
+    const { hote, fin } = await monter('conv-1')
+    expect(hote.querySelector('.tdl-statut')?.textContent).toBe('bloqué')
+    expect(hote.querySelector('.tdl-raison')?.textContent).toBe(raison)
+    fin()
+  })
+
   it('plan en cours : état de chaque lot et fil qui le traite, sans bouton de lancement', async () => {
     let p: PlanDeLots = { ...plan(), statut: 'en-cours' }
     p = marquerLance(p, 1, 'conv-100', 2)
@@ -169,7 +190,7 @@ describe('TableauDesLots', () => {
     const lot1 = hote.querySelector('[data-lot-etat="a-recevoir"]')
     expect(lot1?.classList.contains('tdl-lot--a-recevoir')).toBe(true)
     expect(lot1?.querySelector('.tdl-pastille')?.textContent).toBe('à recevoir par le chef')
-    expect(lot1?.textContent).toContain('le chef le vérifie sur son critère')
+    expect(lot1?.textContent).toContain('preuve automatique absente, le chef vérifie le critère')
     expect(hote.textContent).toContain(
       '0 fait, 0 en échec, 0 en cours, 2 à faire, 1 à recevoir sur 3'
     )

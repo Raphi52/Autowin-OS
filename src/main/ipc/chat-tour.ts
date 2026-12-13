@@ -10,10 +10,13 @@ import {
 import { creerAvisAvantTour } from '../chat/avis-avant-tour'
 import { modeleDuTour } from '../chat/modele-de-conversation'
 import { lancerLaReparationDuRefus } from '../chat/reparation-du-refus'
+import { controlerRetourDuLot } from '../chat/controle-lot-direct'
+import { jugementDuTour } from '../commands/jugement-plan'
 import type { SuiviDuPlan } from '../runs/relaunch-resumable-run'
 import { typerCeQuiPart, typeurTsc } from '../verify/typage-avant-publication'
 import {
   revenirSiSaCopieADisparu,
+  dossierDuFilOuvertPar,
   refuserTourSiDossierDisparu,
   type IssueDuPassage
 } from '../conversations/bascule-dossier-conversation'
@@ -291,6 +294,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
           tourDeFond: args[5]?.background === true
         })
         let publicationDuTour: Promise<AutoCloseReport | undefined> = Promise.resolve(undefined)
+        const lot = jugementDuTour(bus, conversationId, resultat.turnId) === 'lot'
         if (debutPublication && resultat.ok && !resultat.cancelled) {
           const demande = [...args[1]].reverse().find((m) => m.role === 'user')?.content ?? ''
           const finPublication = publicationsEnVol.debut(conversationId)
@@ -315,7 +319,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
             typerAvantPublication: (repo, fichiers) =>
               typerCeQuiPart({ repo, fichiers, typer: typeurTsc(process.execPath) })
           })
-          publicationDuTour = rapportDuTour.catch(() => undefined)
+          publicationDuTour = lot ? rapportDuTour : rapportDuTour.catch(() => undefined)
           void rapportDuTour
             // Ce que l'enchaînement n'a pas pu rendre à son fil : `/git` s'en charge, si
             // l'utilisateur l'a accordé (voir git-apres-fil.ts).
@@ -346,7 +350,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
             .finally(finPublication)
           // La porte a refusé le travail du fil : l'app lance elle-même le tour qui règle la cause, une
           // fois la publication close. Sans lui, l'utilisateur devait lire le refus et le demander.
-          void publicationDuTour.then((rapport) => {
+          if (!lot) void publicationDuTour.then((rapport) => {
             const { envoyerTour } = reparationDuRefus
             if (!envoyerTour) return
             lancerLaReparationDuRefus(
@@ -391,7 +395,11 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
           .catch((error) => console.warn('[bloc git du tour] non posé :', error))
           // Après le bloc : c'est lui qui pose la dernière mise à jour du fil, donc le départ du calme.
           .finally(planifierLeMenageDesCopies)
-        return resultat
+        if (!lot) return resultat
+        return await controlerRetourDuLot(resultat, publicationDuTour, (chemins) => {
+          const depot = dossierDuFilOuvertPar(os.conversations.get(conversationId))
+          return bus.verifierAvantPublication(depot ?? os.executionWorkspace, chemins)
+        })
       } finally {
         retirerCopieALaDemande()
         finirTour()

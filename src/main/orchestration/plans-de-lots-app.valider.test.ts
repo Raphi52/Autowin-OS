@@ -50,6 +50,7 @@ function banc() {
   let horloge = 1_000
   let stocke = ''
   const deps: DepsPlans = {
+    jugerPlan: async () => ({ ok: true, detail: 'Le plan tient ses critères.' }),
     creerFil: () => {
       const fil = `conv-${prochain++}`
       fils.add(fil)

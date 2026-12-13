@@ -104,7 +104,7 @@ const sansCritere = (plan: PlanLu): PlanLu => ({
 /** Ce que le chef a constaté : la preuve de sa réception. */
 const PREUVE = 'capture lue : l’écran rendu tient son critère'
 
-/** La réception par le chef (`validerLot`) : le seul chemin d'un tour réussi vers « fait ». */
+/** La réception par le chef d'un lot dépourvu de preuve automatique. */
 function recevoir(plan: PlanDeLots, ...rangs: number[]): PlanDeLots {
   let p = plan
   for (const rang of rangs) {
@@ -411,11 +411,11 @@ describe('noterFinDeTour — fin d’un fil enfant', () => {
   const deuxEnCours = (): PlanDeLots =>
     lancerCeQuiPart(planAccepte({ parallele: 2, lots: [lot(1), lot(2), lot(3), lot(4)] }))
 
-  it('fin réussie : lot À RECEVOIR, jamais « fait » tout seul ; sa place se libère pour un lot libre', () => {
+  it('fin sans preuve automatique : lot À RECEVOIR, sa place se libère pour un lot libre', () => {
     const r = noterFinDeTour(deuxEnCours(), 'conv-110', { ok: true, tour: 't1' }, 3000)
     expect(r.effet).toBe('note')
     expect(r.lot?.etat).toBe('a-recevoir')
-    expect(r.lot?.raison).toMatch(/le chef le vérifie sur son critère/)
+    expect(r.lot?.raison).toMatch(/preuve automatique absente, le chef vérifie le critère/)
     expect(lotsAPartir(r.plan)).toEqual([3])
     expect(bilanDuPlan(r.plan).texte).toMatch(
       /^0 fait, 0 en échec, 1 en cours, 2 à faire, 1 à recevoir/
@@ -683,7 +683,7 @@ describe('noterFinDeTour — fin d’un fil enfant', () => {
     expect(suggestion.lot?.etat).toBe('a-recevoir')
   })
 
-  it('tous les lots finis et reçus : plan terminé, bilan complet', () => {
+  it('un échec isolé empêche la clôture même après réception des autres lots', () => {
     let p = lancerCeQuiPart(planAccepte({ parallele: 3, lots: [lot(1), lot(2), lot(3)] }))
     p = noterFinDeTour(p, 'conv-110', { ok: true }, 3000).plan
     p = noterFinDeTour(p, 'conv-120', { ok: false, erreur: 'build rouge' }, 3001).plan
@@ -691,7 +691,8 @@ describe('noterFinDeTour — fin d’un fil enfant', () => {
     // Tous les tours sont finis, mais deux lots n'ont pas été reçus : le plan n'est pas terminé.
     expect(p.statut).toBe('en-cours')
     p = recevoir(p, 1, 3)
-    expect(p.statut).toBe('termine')
+    expect(p.statut).toBe('bloque')
+    expect(p.raison).toMatch(/lot 2 est en échec/)
     const b = bilanDuPlan(p)
     expect(b).toMatchObject({ total: 3, faits: 2, echecs: 1, enCours: 0, aFaire: 0 })
     expect(b.texte).toBe('2 faits, 1 en échec, 0 en cours, 0 à faire sur 3 — 3 tours sur 6')
@@ -857,7 +858,7 @@ describe('clorePlan — clôture directe par le chef sans lancer la suite', () =
   const PREUVE =
     'tous les lots repris directement par le chef : 699/699 tests verts, typecheck et lint code 0.'
 
-  it('clôt un plan bloqué (échec + dépendant à faire) en terminé sans compter de tour et garde les lots déjà faits intacts', () => {
+  it('prépare le jugement du plan bloqué sans compter de tour et garde les lots déjà faits intacts', () => {
     let p = lancerCeQuiPart(
       planAccepte({ parallele: 2, lots: [lot(1), lot(2), { ...lot(3), apres: [2] }] })
     )
@@ -883,8 +884,9 @@ describe('clorePlan — clôture directe par le chef sans lancer la suite', () =
     expect(r.ok).toBe(true)
     if (!r.ok) return
     expect(r.clos).toEqual([2, 3])
-    expect(r.plan.statut).toBe('termine')
-    expect(r.plan.raison).toBeUndefined()
+    expect(r.plan.statut).toBe('en-cours')
+    expect(r.plan.raison).toMatch(/jugement final en attente/i)
+    expect(r.plan.jugementFinal).toBeUndefined()
     expect(r.plan.toursLances).toBe(p.toursLances)
     expect(r.plan.lots[0]).toMatchObject({
       etat: 'fait',
@@ -1067,7 +1069,7 @@ describe('redémarrage : lot dont l’agent a survécu', () => {
     expect(r.lot).toMatchObject({ etat: 'echec', raison: 'agent perdu' })
   })
 
-  it('le dernier lot interrompu fini par son agent repris, sans lot restant : plan terminé à sa réception', () => {
+  it('un échec à la reprise bloque le jugement même après la dernière réception', () => {
     let p = interrompreAuDemarrage(lancerCeQuiPart(planAccepte({ lots: [lot(1), lot(2)] })))
     p = noterFinDeTour(p, 'conv-110', { ok: true, repris: true }, 5000).plan
     expect(p.statut).toBe('interrompu')
@@ -1075,7 +1077,7 @@ describe('redémarrage : lot dont l’agent a survécu', () => {
     // Plus aucun agent ne tourne, mais le lot 1 n'est pas reçu : rien n'est encore terminé.
     expect(p.statut).toBe('interrompu')
     p = recevoir(p, 1)
-    expect(p.statut).toBe('termine')
+    expect(p.statut).toBe('bloque')
     expect(bilanDuPlan(p)).toMatchObject({ faits: 1, echecs: 1, interrompus: 0 })
   })
 
@@ -1323,7 +1325,7 @@ describe('apres — dépendances explicites entre lots', () => {
     expect(lotsAPartir(r.plan)).toEqual([1])
   })
 
-  it('jumeau : l’échec d’un lot dont personne ne dépend laisse les autres finir, plan terminé', () => {
+  it('jumeau : l’échec d’un lot indépendant laisse les autres finir mais bloque la clôture', () => {
     let p = lancerCeQuiPart(planAccepte({ parallele: 3, lots: [lot(1), dep(2, [1]), lot(3)] }))
     p = noterFinDeTour(p, 'conv-130', { ok: false, erreur: 'rouge' }, 3000).plan
     p = recevoir(noterFinDeTour(p, 'conv-110', { ok: true }, 3001).plan, 1)
@@ -1331,7 +1333,7 @@ describe('apres — dépendances explicites entre lots', () => {
     expect(lotsAPartir(p)).toEqual([2])
     p = noterFinDeTour(lancerCeQuiPart(p), 'conv-120', { ok: true }, 3002).plan
     p = recevoir(p, 2)
-    expect(p.statut).toBe('termine')
+    expect(p.statut).toBe('bloque')
   })
 
   it('plusieurs lots bloquants : chacun est nommé avec les lots qu’il bloque', () => {
@@ -1493,7 +1495,7 @@ describe('textes remis aux fils', () => {
   it('le message d’un lot lui donne son critère de réception ; un lot d’avant ce champ n’en parle pas', () => {
     const texte = promptDuLot(p, p.lots[0])
     expect(texte).toMatch(
-      /Critère de réception : le résultat se constate et ses tests passent\. Le chef reçoit ton lot sur ce point/
+      /Critère de réception : le résultat se constate et ses tests passent\. .*contrôles automatiques.*Un seul juge/
     )
     const ancien = { ...p.lots[0], critere: undefined }
     expect(promptDuLot(p, ancien)).not.toMatch(/Critère de réception/)
@@ -1832,7 +1834,10 @@ describe('promptDuLot — ce que sait le fil d’un lot (conv-1284)', () => {
     expect(relance.plan.raison).toBeUndefined()
     const repart = lancerCeQuiPart(relance.plan)
     const rendus = noterFinDeTour(repart, 'conv-110', { ok: true }, 4002).plan
-    expect(recevoir(rendus, 1, 2).statut).toBe('termine')
+    expect(recevoir(rendus, 1, 2)).toMatchObject({
+      statut: 'en-cours',
+      raison: expect.stringMatching(/jugement final en attente/i)
+    })
     // Un lot qui en attend un autre en attente reste à faire, sans « bloqué ».
     const chaine = lancerCeQuiPart(planAccepte({ lots: [lot(1), { ...lot(2), apres: [1] }] }))
     const enAttente = noterFinDeTour(
@@ -2173,9 +2178,15 @@ describe('ajouterLots — un plan lancé grandit au lieu d’en exiger un second
     let plan = lancerCeQuiPart(planAccepte({ lots: [lot(1), lot(2)] }))
     plan = noterFinDeTour(plan, 'conv-110', { ok: true }, 5).plan
     plan = recevoir(noterFinDeTour(plan, 'conv-120', { ok: true }, 6).plan, 1, 2)
+    expect(plan.statut).toBe('en-cours')
+    plan = statutApresLancements({
+      ...plan,
+      jugementFinal: { etat: 'accepte', detail: 'Plan conforme.' }
+    })
     expect(plan.statut).toBe('termine')
     const r = ajouterLots(plan, JSON.stringify([lot(3)]))
     if (!r.ok) throw new Error(r.erreur)
+    expect(r.plan.jugementFinal).toBeUndefined()
     expect(r.plan.statut).toBe('en-cours')
     expect(lotsAPartir(r.plan)).toEqual([3])
   })

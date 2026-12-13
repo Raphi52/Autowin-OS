@@ -7,6 +7,7 @@ import type { Role, RoleBinding, RoleModelConfig, ReasoningEffort } from '../pro
 import { type CostAggregator } from '../dashboards/cost'
 import type { TrustLedger } from '../trust/ledger'
 import { HookBus } from '../hooks/hook-bus'
+import type { ClosureEvaluation } from '../gates/stopgate'
 import {
   porteeDeLecon,
   createIndependentLearningAttestation,
@@ -20,6 +21,7 @@ import {
   type NodePhase
 } from '../skills/skill-pipeline'
 import { isMutationTask } from './task-mutation-classifier'
+import { routeSkillRequest } from '../skills/skill-routing'
 import { type PhaseInstructionOverride } from '../workflow/workflow-instruction'
 import {
   worstCaseVisits,
@@ -375,11 +377,13 @@ export function dernierJugeLitLeTexteFinal(acquis: ReadonlyArray<{ phase: NodePh
 /** Nombre d'appels réellement promis par le graphe, panels et synthèses compris. */
 export function appelsRequisParWorkflow(
   graph: WorkflowGraph,
-  allocation?: WorkflowRunOverride['allocation']
+  allocation?: WorkflowRunOverride['allocation'],
+  jugementPlan?: OrchestrationRunOptions['jugementPlan']
 ): number {
   const visits = worstCaseVisits(graph)
   let total = 0
   for (const node of graph.nodes) {
+    if (jugementPlan === 'lot' && !phaseDuLot(node.phase)) continue
     const passages = visits.get(node.id) ?? 0
     if (passages === 0) continue
     const membres =
@@ -640,12 +644,48 @@ export function attestJudgeApprovedLearning(
 }
 
 export interface OrchestrationRunOptions {
+  /** Interne au plan de lots. Le jugement final est réservé à une demande /judge. */
+  jugementPlan?: 'lot' | 'final'
   /** `hold` conserve un run vert dans sa copie isolée et interdit sa publication automatique. */
   publication?: 'auto' | 'hold'
   /** Source Git immuable imposée aux bras d'un contrefactuel. */
   sourceSnapshot?: { workspaceId: string; baseSha: string; contentHash: string }
   /** Reprise interne : conserve l'identité qui possède déjà la copie Git durable du run. */
   resumeRunId?: string
+}
+
+/** Le marqueur final ne doit jamais réduire une demande de travail ordinaire à une relecture. */
+export function jugementPlanEffectif(
+  task: string,
+  mode: OrchestrationRunOptions['jugementPlan']
+): OrchestrationRunOptions['jugementPlan'] {
+  return mode === 'final' && routeSkillRequest(task)?.explicitPhase !== 'judge' ? undefined : mode
+}
+
+/** Le devis, les étapes reprises et celles à jouer doivent exclure les mêmes appels. */
+export function phaseDuLot(phase: NodePhase): boolean {
+  return phase !== 'judge' && !PHASES_APRES_VERDICT.has(phase)
+}
+
+/** Un contrôle local autorise la suite du plan sans produire de vote ni attester de leçon. */
+export function conclureLot(
+  gate: ClosureEvaluation,
+  push: (s: OrchestrationStep) => void,
+  onPhase?: (p: OrchestrationPhase) => void
+): {
+  valid: boolean
+  gate: ClosureEvaluation
+  learningAttestations: IndependentLearningAttestation[]
+} {
+  onPhase?.({ step: 'gate' })
+  push({
+    step: 'gate',
+    role: 'gate',
+    detail: gate.blocked
+      ? `Lot bloqué par les contrôles automatiques : ${gate.reasons.join('; ')}`
+      : 'Contrôles automatiques du lot réussis. Relecture réservée à la fin du plan.'
+  })
+  return { valid: !gate.blocked, gate, learningAttestations: [] }
 }
 
 export interface BrainRetrievalEvent {
@@ -665,6 +705,7 @@ export interface BrainRetrievalEvent {
 
 /** Snapshot immuable des modeles et panels admis pour un run entier. */
 export interface OrchestrationRuntimeSnapshot {
+  jugementPlan?: OrchestrationRunOptions['jugementPlan']
   roles: Record<Role, RoleBinding>
   phaseFanOut: Partial<Record<PipelinePhase, RoleBinding[]>>
   judgeFanOut: RoleBinding[]

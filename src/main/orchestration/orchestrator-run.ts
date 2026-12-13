@@ -44,8 +44,10 @@ import {
   hasVerifiedExternalGitMutation,
   instantaneAssaini,
   jetonDeReservation,
+  jugementPlanEffectif,
   limitGreedyPlan,
   murDeQuotaDuRun,
+  phaseDuLot,
   raisonsDArretDuRun,
   watchdogClaimsFromEvidence
 } from './orchestrator-contrats'
@@ -126,9 +128,12 @@ export async function run(
   // Un tournoi compare des solutions, pas seulement des textes : même une tâche classée
   // lecture-seule doit donc disposer de son propre bureau attestable et conservé.
   const requiresIsolatedWorkspace = isMut || runOptions.publication === 'hold'
-  const workflow = this.workflowDuRun()
   const phases = this.effectivePhases(task)
   const explicitPhase = routeSkillRequest(task)?.explicitPhase
+  const jugementPlan = jugementPlanEffectif(task, runOptions.jugementPlan)
+  const phasesDuDevis = jugementPlan === 'lot' ? phases.filter(phaseDuLot) : phases
+  // Le /judge final ne réserve ni les équipes ni le découpage du profil de la conversation.
+  const workflow = jugementPlan === 'final' ? undefined : this.workflowDuRun()
   // Étape nommée ou build d'un run qui modifie, désactivés dans Settings › Skills : refus AVANT le
   // premier appel, comme les autres refus de départ.
   const refusEtape = refusEtapeDesactivee({
@@ -150,20 +155,23 @@ export async function run(
           }
         }
       : undefined
-  const appelsWorkflow = workflowGraph ? appelsRequisParWorkflow(workflowGraph, impose) : undefined
-  if (executionQuote && workflow?.explicit && workflowGraph) {
-    // Une sélection manuelle engage le graphe affiché. Le devis doit donc refléter ses phases et
-    // la borne de reprise qu'il porte, puis lui réserver les places nécessaires sans dépasser le
-    // plafond d'appels déjà fixé par le régime / l'utilisateur.
-    executionQuote.phases = [...phases]
-    // En mode bloquant, une arête rouge décrit le chemin de reprise à afficher, pas
-    // l'autorisation de repayer ce chemin sans nouvelle stratégie humaine. En mesure seule
-    // (défaut, décision du 12/08), la reprise bornée par le graphe se joue automatiquement :
-    // « 1 prompt = 1 réussite » exige que le juge rouge déclenche la réparation sans tour humain.
-    executionQuote.limits.maxRecoveries =
-      executionQuote.limits.spendEnforcement === 'blocking'
-        ? 0
-        : (recoveriesFromGraph(workflowGraph) ?? executionQuote.limits.maxRecoveries)
+  if (jugementPlan === 'lot' && impose) delete impose.judgeMembers
+  const appelsWorkflow = workflowGraph
+    ? appelsRequisParWorkflow(workflowGraph, impose, jugementPlan)
+    : undefined
+  const grapheImpose = workflow?.explicit && workflowGraph
+  if (executionQuote && (jugementPlan || grapheImpose)) {
+    executionQuote.phases = [...phasesDuDevis]
+    // Un refus remonte au plan dès le premier passage. Hors plan, les reprises du graphe
+    // explicite restent automatiques sauf si le plafond de dépense l'interdit.
+    if (jugementPlan || executionQuote.limits.spendEnforcement === 'blocking') {
+      executionQuote.limits.maxRecoveries = 0
+    } else if (grapheImpose) {
+      executionQuote.limits.maxRecoveries =
+        recoveriesFromGraph(grapheImpose) ?? executionQuote.limits.maxRecoveries
+    }
+  }
+  if (executionQuote && grapheImpose) {
     const mandatory = appelsWorkflow!
     const maxPanel = Math.max(
       impose?.judgeMembers ?? 1,
@@ -217,13 +225,17 @@ export async function run(
     ? instantaneAssaini(runtimeSnapshot, this.deps.roles.all(), this.deps.registry.ids())
     : undefined
   for (const note of assainissement?.notes ?? []) onDelta?.('exec', `[binding] ${note}\n`)
-  const admittedRuntime: OrchestrationRuntimeSnapshot = assainissement?.instantane ?? {
+  const instantane: OrchestrationRuntimeSnapshot = assainissement?.instantane ?? {
     roles: this.deps.roles.all(),
     phaseFanOut: Object.fromEntries(
       phases.map((phase) => [phase, [...(this.deps.phaseFanOut?.(phase) ?? [])]])
     ),
     judgeFanOut: [...(this.deps.judgeFanOut?.() ?? [])]
   }
+  // La reprise doit connaître le mode même quand le moteur a créé lui-même l'instantané.
+  const admittedRuntime = instantane.jugementPlan === jugementPlan
+    ? instantane
+    : { ...instantane, jugementPlan }
   if (executionQuote && !executionQuote.allocation) {
     const usage = this.deps.currentExecutionUsage?.()
     const completedPhases = resumeOutputs
@@ -238,7 +250,7 @@ export async function run(
       ])
     ) as Partial<Record<PipelinePhase, number>>
     executionQuote.allocation = allocateExecutionTopology(executionQuote, {
-      phases,
+      phases: phasesDuDevis,
       completedPhases,
       startedAgents: usage?.startedAgents ?? usage?.startedCalls ?? 0,
       startedCalls: usage?.startedCalls ?? 0,
@@ -247,9 +259,10 @@ export async function run(
         !explicitPhase && !workflowGraph && !bindingOverride && this.deps.decompose
       ),
       phaseFanOut,
-      judgeFanOut: bindingOverride
-        ? 0
-        : (impose?.judgeMembers ?? admittedRuntime.judgeFanOut.length),
+      judgeFanOut:
+        bindingOverride || jugementPlan
+          ? 0
+          : (impose?.judgeMembers ?? admittedRuntime.judgeFanOut.length),
       // Un graphe à boucles rejoue des nœuds : provisionner sa seule chaîne ferait accepter un run
       // qui serait ensuite coupé en plein milieu, faute de places.
       ...(workflowGraph
@@ -257,7 +270,9 @@ export async function run(
             worstCaseNodeExecutions: worstCaseNodeExecutions(workflowGraph),
             worstCaseProviderCalls: appelsWorkflow
           }
-        : {})
+        : jugementPlan === 'lot'
+          ? { worstCaseNodeExecutions: phasesDuDevis.length }
+          : {})
     })
     // Le workflow impose son allocation PAR-DESSUS le calcul du devis, clé par clé : c'est tout
     // l'intérêt de comparer « 5 juges » à « 1 juge ». Ce qu'il ne dit pas reste ce que le devis a
@@ -307,6 +322,9 @@ export async function run(
       executionQuote.allocation.maxGreedyNodes >= 2
         ? { mode: 'build-only', maxNodes: executionQuote.allocation.maxGreedyNodes }
         : { mode: 'disabled', maxNodes: 1 }
+  }
+  if (executionQuote?.allocation && jugementPlan) {
+    executionQuote.allocation.judgeMembers = jugementPlan === 'lot' ? 0 : 1
   }
   if (requiresIsolatedWorkspace && !this.deps.worktrees) {
     throw new Error(
@@ -572,7 +590,8 @@ export async function run(
             signal,
             collectedContext,
             bindingOverride,
-            admittedRuntime
+            admittedRuntime,
+            jugementPlan
           )
           green = !greedyResult.gateBlocked
           produced = greedyResult
@@ -595,7 +614,8 @@ export async function run(
       bindingOverride,
       onBrainRetrieved,
       turnId,
-      admittedRuntime
+      admittedRuntime,
+      jugementPlan
     )
     green = !result.gateBlocked
     produced = result

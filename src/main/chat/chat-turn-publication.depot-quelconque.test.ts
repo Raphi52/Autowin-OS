@@ -126,7 +126,7 @@ describe('copie d’un dépôt qui n’est pas Autowin — la porte entre le tra
       }
     })
 
-    expect(rapport?.project).toMatchObject({ status: 'committed', files: 1 })
+    expect(rapport?.project).toMatchObject({ status: 'committed', files: 1, chemins: ['mine.cs'] })
     expect(await git(autreDepot.depot, 'show', 'travail:mine.cs')).toBe('class A {}')
     // Rien n'est parti vers le distant, ni d'un dépôt ni de l'autre.
     expect(await git(autreDepot.distant, 'rev-parse', 'travail')).toBe(teteAutreDepotAvant)

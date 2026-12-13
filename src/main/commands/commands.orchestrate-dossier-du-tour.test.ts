@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { AppCommandBus } from './commands'
+import { CoordinateurDesPlans } from '../orchestration/plans-de-lots-app'
+import { tacheDeJugementDuPlan } from '../orchestration/jugement-du-plan'
+import { jugerPlan } from './jugement-plan'
 
 /**
  * UN RUN PART DANS LE DOSSIER DE SA CONVERSATION (2026-09-17).
@@ -34,7 +37,8 @@ const INDEX_RUN_OPTIONS = 17
 function osQuiCaptureLeDossier(
   global: string,
   projectPath: string | undefined,
-  vus: { workspace?: string }
+  vus: { workspace?: string; jugementPlan?: string; instantane?: string },
+  depot?: string
 ): OsDouble {
   const conversation = {
     id: 'conv-1',
@@ -43,6 +47,7 @@ function osQuiCaptureLeDossier(
     provider: 'claude',
     messages: [],
     runPaths: [],
+    ...(depot ? { copieDuFil: { chemin: projectPath, depot } } : {}),
     createdAt: 1,
     updatedAt: 2,
     projectPath
@@ -59,13 +64,15 @@ function osQuiCaptureLeDossier(
     roles: { all: () => ({}), getBinding: () => ({ provider: 'claude' }) },
     runsWithGate: () => [],
     budget: () => ({ spent: 0 }),
+    captureOrchestrationRuntime: () => ({ roles: {}, phaseFanOut: {}, judgeFanOut: [] }),
     listBrains: () => [],
     loadBrainGraph: () => ({ nodes: [], links: [] }),
     chat: async () => ({ text: '', provider: 'claude', systemInjected: false }),
     runTask: async (...args: unknown[]) => {
-      const runOptions = args[INDEX_RUN_OPTIONS] as { workspace?: string } | undefined
-      vus.workspace = runOptions?.workspace
+      Object.assign(vus, args[INDEX_RUN_OPTIONS])
+      vus.instantane = (args[14] as { jugementPlan?: string })?.jugementPlan
       return {
+        ...(vus.jugementPlan === 'final' ? { verdictDuJuge: { valide: true } } : {}),
         task: String(args[0] ?? ''),
         gateBlocked: false,
         gateReasons: [],
@@ -79,6 +86,71 @@ function osQuiCaptureLeDossier(
 }
 
 describe('orchestrate — le run part dans le dossier range sur la conversation', () => {
+  it('réserve le contrôle local au tour en cours du lot, sans option accessible au modèle', async () => {
+    const vus: { jugementPlan?: string; instantane?: string } = {}
+    const bus = new AppCommandBus(osQuiCaptureLeDossier(espace('lot'), undefined, vus), () => {})
+    const coord = new CoordinateurDesPlans({
+      creerFil: () => 'conv-1',
+      lancer: async () => ({ ok: true, turnId: 'tour-du-lot' }),
+      tourActif: () => false,
+      existe: () => true,
+      ecrire: () => {},
+      stockage: { lire: () => '', ecrire: () => {} }
+    })
+    bus.plansDeLots = coord
+    const demande = { task: '/build corrige la typo', jugementPlan: 'lot' }
+    await bus.exec('orchestrate', demande, 'conv-1')
+    expect(vus.jugementPlan).toBeUndefined()
+    const critere = 'les tests de la correction passent'
+    await coord.outil('chef', { plan: { lots: [
+      { demande: demande.task, critere }, { demande: '/build suite', critere, apres: [1] }
+    ] } })
+    await bus.exec('orchestrate', demande, 'conv-1', undefined, 'autre-tour')
+    expect(vus.jugementPlan).toBeUndefined()
+    const lot = await bus.exec('orchestrate', demande, 'conv-1', undefined, 'tour-du-lot')
+    expect(vus.jugementPlan).toBe('lot')
+    expect(vus.instantane).toBe('lot')
+    expect(lot.data).toMatchObject({ controleDuLot: true })
+    expect(lot.data).not.toHaveProperty('verdictDuJuge')
+    await coord.surFinDeTour('conv-1', { ok: false, tour: 'tour-du-lot' })
+    delete vus.jugementPlan
+    await bus.exec('orchestrate', demande, 'conv-1')
+    expect(vus.jugementPlan).toBeUndefined()
+  })
+
+  it('juge les deux lots dans le dépôt commun, même si le chef a une copie plus ancienne', async () => {
+    const depot = espace('reuni')
+    const vus: { workspace?: string; jugementPlan?: string; instantane?: string } = {}
+    const os = osQuiCaptureLeDossier(espace('global'), espace('chef'), vus, depot)
+    const bus = new AppCommandBus(os, () => {})
+    const lancements: string[] = []
+    let fils = 0
+    const coord = new CoordinateurDesPlans({
+      creerFil: () => `lot-${++fils}`,
+      lancer: async (fil) => {
+        lancements.push(fil)
+        return { ok: true }
+      },
+      tourActif: () => false,
+      existe: () => true,
+      ecrire: () => {},
+      stockage: { lire: () => '', ecrire: () => {} },
+      jugerPlan: (plan) => jugerPlan(bus, plan.chef, tacheDeJugementDuPlan(plan))
+    })
+    bus.plansDeLots = coord
+    const critere = 'les deux écrans sont accessibles'
+    await coord.outil('conv-1', { plan: { lots: [
+      { demande: 'Ajoute une liste', critere },
+      { demande: 'Ouvre le détail depuis la liste', critere, apres: [1] }
+    ] } })
+    await coord.surFinDeTour('lot-1', { ok: true, orchestrationReussie: true })
+    expect(vus.jugementPlan).toBeUndefined()
+    await coord.surFinDeTour('lot-2', { ok: true, orchestrationReussie: true })
+    expect(lancements).toEqual(['lot-1', 'lot-2'])
+    expect(vus).toMatchObject({ workspace: depot, jugementPlan: 'final', instantane: 'final' })
+    expect(coord.plans()[0]).toMatchObject({ statut: 'termine', jugementFinal: { etat: 'accepte' } })
+  })
+
   it('transmet le dossier de la conversation, pas le dossier global fige au demarrage', async () => {
     const global = espace('global')
     const projet = espace('projet')

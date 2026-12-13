@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { CoordinateurDesPlans, type DepsPlans } from './plans-de-lots-app'
 
 /*
@@ -148,7 +148,7 @@ describe('lot vérifié mais bloqué par le travail non commité d’un autre fi
     expect(b.lot(1)?.etat).toBe('attend-publication')
   })
 
-  it('le travail gardé de côté finit publié : le lot est à recevoir, le suivant part à sa réception', async () => {
+  it('le travail publié avec contrôles réussis libère son dépendant sans nouveau réveil', async () => {
     const b = banc({ proprietaires: ['conv-1650'] })
     await lotBloqueParLaBase(b)
     await b.coord.surFinDeTour('conv-1', { ok: true })
@@ -163,20 +163,10 @@ describe('lot vérifié mais bloqué par le travail non commité d’un autre fi
       { agentId: 'run-a', conversationId: 'conv-100', publication: 'published', verdict: 'green' }
     ])
     await new Promise((r) => setTimeout(r, 0))
-    // Publié n'est pas reçu : le chef le vérifie comme tout lot rendu.
-    expect(b.lot(1)?.etat).toBe('a-recevoir')
-    expect(b.lancements.map((l) => l.fil)).not.toContain('conv-101')
+    expect(b.lancements.filter((l) => l.fil === 'conv-1')).toHaveLength(1)
     expect(
-      b.ecrits.some(
-        (e) => e.a === 'conv-1' && /Lot 1\/2 « Injection » : à recevoir par le chef/.test(e.texte)
-      )
+      b.ecrits.some((e) => e.a === 'conv-1' && /Lot 1\/2 « Injection » : fait/.test(e.texte))
     ).toBe(true)
-    await b.coord.outil('conv-1', {
-      action: 'valider',
-      lot: 1,
-      ecart: 'aucun',
-      preuve: 'capture lue : le coffre masque les valeurs, tests verts'
-    })
     expect(b.lot(1)?.etat).toBe('fait')
     expect(b.lot(2)?.fil).toBe('conv-101')
     expect(b.lancements.map((l) => l.fil)).toContain('conv-101')
@@ -226,7 +216,38 @@ describe('lot vérifié mais bloqué par le travail non commité d’un autre fi
         verdict: 'green'
       }
     ])
-    expect(relu.plans()[0].lots[0].etat).toBe('a-recevoir')
+    expect(relu.plans()[0].lots[0].etat).toBe('fait')
+    expect(relu.plans()[0].lots[1].etat).toBe('en-cours')
+  })
+
+  it('la publication tardive du dernier lot déclenche un seul jugement', async () => {
+    const b = banc()
+    const juger = vi.fn(async () => ({ ok: true, detail: 'Ensemble vérifié.' }))
+    b.deps.jugerPlan = juger
+    await b.coord.outil('conv-1', { plan: plan2 })
+    await b.coord.surFinDeTour('conv-100', { ok: true, orchestrationReussie: true })
+    await b.coord.surFinDeTour('conv-101', { ok: true, echecOrchestration: ECHEC_BASE })
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    const run = { agentId: 'dernier', conversationId: 'conv-101', verdict: 'green' }
+    b.coord.surActiviteDesRuns([{ ...run, publication: 'blocked' }])
+    expect(juger).not.toHaveBeenCalled()
+    for (const publication of ['published', 'complete'])
+      b.coord.surActiviteDesRuns([{ ...run, publication }])
+    await vi.waitFor(() => expect(b.coord.plans()[0].statut).toBe('termine'))
+    expect(juger).toHaveBeenCalledTimes(1)
+    expect(b.lancements.filter((l) => l.fil === 'conv-1')).toHaveLength(1)
+  })
+
+  it('une publication sans preuve garde le contrôle du chef', async () => {
+    const b = banc()
+    await lotBloqueParLaBase(b)
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    const run = { agentId: 'inconnu', conversationId: 'conv-100' }
+    for (const publication of ['blocked', 'published'])
+      b.coord.surActiviteDesRuns([{ ...run, publication }])
+    expect(b.lot(1)?.etat).toBe('a-recevoir')
+    expect(b.lot(2)?.etat).toBe('a-faire')
+    await vi.waitFor(() => expect(b.lancements.filter((l) => l.fil === 'conv-1')).toHaveLength(2))
   })
 
   it('aucun fil connu ne tient les fichiers : aucune demande, et le chef apprend qu’il faut les commiter', async () => {

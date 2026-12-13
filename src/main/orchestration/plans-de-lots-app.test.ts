@@ -48,6 +48,7 @@ function banc(
   let horloge = 1_000
   let id = 0
   const deps: DepsPlans = {
+    jugerPlan: async () => ({ ok: true, detail: 'Le plan tient ses critères.' }),
     creerFil: () => {
       const fil = `conv-${prochain++}`
       fils.add(fil)
@@ -545,7 +546,8 @@ describe('CoordinateurDesPlans — outil du chat et redémarrage', () => {
     await recevoir(b, 2)
     await b.coord.surFinDeTour('conv-1', { ok: true })
     const avant = b.coord.plans()[0]
-    expect(avant.statut).toBe('termine')
+    expect(avant.statut).toBe('bloque')
+    expect(avant.jugementFinal).toBeUndefined()
     const r = await b.coord.relancer('conv-1', 1, a.plan.id)
     expect(r.ok).toBe(true)
     const apres = b.coord.plans()[0]
@@ -1271,11 +1273,7 @@ describe('CoordinateurDesPlans — le bouton du workflow intelligent', () => {
   })
 })
 
-/*
- * « Les lots devraient s'enchaîner pendant que les juges corrigent » (2026-11-26, plan-676a4b19 :
- * le lot 5 attendait 13 minutes le juge du lot 4, dont le travail était déjà sur main).
- */
-describe('CoordinateurDesPlans — le juge d’un lot démarre', () => {
+describe('CoordinateurDesPlans — lots sur le même dossier', () => {
   const memeDossier = {
     titre: 'Familles d’écrans',
     lots: [1, 2].map((n) => ({
@@ -1286,25 +1284,24 @@ describe('CoordinateurDesPlans — le juge d’un lot démarre', () => {
     }))
   }
 
-  it('le lot suivant, au même dossier, part dès le démarrage du juge, une seule fois', async () => {
+  it('la réussite des contrôles libère le dossier une seule fois', async () => {
     const b = banc()
     await b.coord.outil('conv-1', { plan: memeDossier })
     expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100'])
 
-    await b.coord.jugeDemarre('conv-100')
+    await b.coord.surFinDeTour('conv-100', { ok: true, orchestrationReussie: true })
     expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100', 'conv-101'])
     const lots = b.coord.plans()[0].lots
-    expect(lots.map((l) => l.etat)).toEqual(['en-cours', 'en-cours'])
+    expect(lots.map((l) => l.etat)).toEqual(['fait', 'en-cours'])
 
-    // Le juge redémarre après une correction : rien ne repart en double.
-    await b.coord.jugeDemarre('conv-100')
+    await b.coord.surFinDeTour('conv-100', { ok: true, orchestrationReussie: true })
     expect(b.lancements).toHaveLength(2)
   })
 
   it('un fil qui ne fait aucun lot ne lance rien', async () => {
     const b = banc()
     await b.coord.outil('conv-1', { plan: memeDossier })
-    await b.coord.jugeDemarre('conv-999')
+    await b.coord.surFinDeTour('conv-999', { ok: true, orchestrationReussie: true })
     expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100'])
   })
 })

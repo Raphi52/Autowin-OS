@@ -93,6 +93,23 @@ describe('état reprenable d’orchestration (survie niveau 3)', () => {
     expect(loadOrchestrationStates(root)[0].runtimeSnapshot).toEqual(runtimeSnapshot)
   })
 
+  it('isole les acquis du lot même si une demande hors plan utilise le même modèle', () => {
+    const binding = { provider: 'codex', model: 'modele' }
+    const commun = {
+      roles: { orchestrator: binding, subagent: binding, judge: binding, scout: binding },
+      phaseFanOut: {}, judgeFanOut: []
+    }
+    const lot = {
+      ...state('lot', 1000, ['build']), conversationId: 'fil', bindingOverride: binding,
+      runtimeSnapshot: { ...commun, jugementPlan: 'lot' as const }
+    }
+    saveOrchestrationState(root, lot)
+    const relu = loadOrchestrationStates(root)
+    const demande = { task: lot.task, conversationId: 'fil', bindingOverride: binding, nowMs: 2000 }
+    expect(pickResumeForTask(relu, { ...demande, runtimeSnapshot: commun })).toBeNull()
+    expect(pickResumeForTask(relu, { ...demande, runtimeSnapshot: lot.runtimeSnapshot })?.runId).toBe('lot')
+  })
+
   it('ignore un runtimeSnapshot present mais structurellement invalide', () => {
     writeFileSync(
       join(root, 'invalid-runtime.json'),

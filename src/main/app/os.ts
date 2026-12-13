@@ -64,9 +64,11 @@ import { ConversationStore } from '../store/conversations'
 import { TrustLedger } from '../trust/ledger'
 import {
   Orchestrator,
+  jugementPlanEffectif,
   watchdogClaimsFromEvidence,
   type BrainRetrievalEvent,
   type OrchestrationResult,
+  type OrchestrationRunOptions,
   type OrchestrationRuntimeSnapshot,
   type OrchestrationStep,
   type OrchestrationPhase,
@@ -1667,6 +1669,7 @@ export class AutowinOS {
     onLateCausalMutationClaims?: WatchdogMutationClaimsSink,
     runOptions: {
       workflowOverride?: WorkflowRunOverride
+      jugementPlan?: OrchestrationRunOptions['jugementPlan']
       publication?: 'auto' | 'hold'
       sourceSnapshot?: { workspaceId: string; baseSha: string; contentHash: string }
       /**
@@ -1713,12 +1716,16 @@ export class AutowinOS {
           // Une sélection de candidats scout ne rejoue pas le scout du workflow du fil (
           // `selection-sans-scout.ts`). Le workflow actif de la vue, devenu une simple valeur par
           // défaut, passe par le même filtre : il n'y a plus de workflow imposé.
+          // Choisir dynamiquement un profil peut déjà appeler un modèle avant le juge unique.
+          const jugementPlan = jugementPlanEffectif(task, runOptions.jugementPlan)
           const workflowDuRun =
-            runOptions.workflowOverride ??
-            workflowSansScoutPourSelection(
-              await this.poseConversationWorkflow(conversationId, task),
-              task
-            )
+            jugementPlan === 'final'
+              ? undefined
+              : (runOptions.workflowOverride ??
+                workflowSansScoutPourSelection(
+                  await this.poseConversationWorkflow(conversationId, task),
+                  task
+                ))
           const orchestrator = this.orchestrateurPour(workflowDuRun, task, runOptions.workspace)
           const result = await orchestrator.run(
             task,
@@ -1737,6 +1744,7 @@ export class AutowinOS {
             causalWatchPaths,
             onLateCausalMutationClaims,
             {
+              jugementPlan,
               publication: runOptions.publication,
               sourceSnapshot: runOptions.sourceSnapshot,
               resumeRunId: resumeControl?.runId

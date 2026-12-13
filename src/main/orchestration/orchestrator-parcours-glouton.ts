@@ -24,7 +24,22 @@ import { consigneBureauCache } from '../consignes/consigne-bureau-cache'
 import { evidenceDeLErreur } from '../providers/evidence-portee-par-erreur'
 import { describeFanoutFailure, explainRoleFailure } from '../providers/provider-failure-diagnosis'
 import { runGreedy, type GreedyNode } from './greedy-scheduler'
-import { GreedyTaskNode, OrchestrationPhase, OrchestrationResult, OrchestrationRuntimeSnapshot, OrchestrationStep, attestJudgeApprovedLearning, bindingDeRepliPourPhase, costOfTrace, evidenceSatisfiesTask, lireVerdictJuge, porterVersPhaseSuivante, workspaceIsolationNotice } from './orchestrator-contrats'
+import {
+  GreedyTaskNode,
+  OrchestrationPhase,
+  OrchestrationResult,
+  OrchestrationRunOptions,
+  OrchestrationRuntimeSnapshot,
+  OrchestrationStep,
+  attestJudgeApprovedLearning,
+  bindingDeRepliPourPhase,
+  conclureLot,
+  costOfTrace,
+  evidenceSatisfiesTask,
+  lireVerdictJuge,
+  porterVersPhaseSuivante,
+  workspaceIsolationNotice
+} from './orchestrator-contrats'
 import type { Orchestrator } from './orchestrator'
 
 /**
@@ -45,7 +60,8 @@ export async function runGreedyPipeline(
   signal?: AbortSignal,
   collectedContext = '',
   bindingOverride?: RoleBinding,
-  runtimeSnapshot?: OrchestrationRuntimeSnapshot
+  runtimeSnapshot?: OrchestrationRuntimeSnapshot,
+  jugementPlan?: OrchestrationRunOptions['jugementPlan']
 ): Promise<OrchestrationResult> {
   const trace: OrchestrationStep[] = []
   const push = (s: OrchestrationStep): void => {
@@ -81,7 +97,8 @@ export async function runGreedyPipeline(
     bindingOverride,
     runtimeSnapshot,
     // Ni en echec ni saute = livre. Une sous-tache absente de ces deux listes ne bloque rien.
-    [...new Set([...greedy.failed, ...greedy.skipped])]
+    [...new Set([...greedy.failed, ...greedy.skipped])],
+    jugementPlan
   )
 
   return {
@@ -94,7 +111,8 @@ export async function runGreedyPipeline(
     quote: this.deps.currentExecutionQuote?.(),
     phaseOutputs: greedy.orderedOutputs.map((output) => ({
       phase: 'build' as PipelinePhase,
-      text: output.text
+      text: output.text,
+      ...(jugementPlan === 'lot' ? { executionEvidence: output.evidence } : {})
     })),
     ...(learningAttestations.length ? { learningAttestations } : {}),
     trace,
@@ -125,7 +143,8 @@ export async function greedyJudgeAndGate(
    * defaut mesure le 2026-08-22 : `A` en echec, `C` sautee, et pourtant `valid: true` avec zero
    * raison.
    */
-  travauxNonLivres: string[] = []
+  travauxNonLivres: string[] = [],
+  jugementPlan?: OrchestrationRunOptions['jugementPlan']
 ): Promise<{
   valid: boolean
   gate: ReturnType<typeof evaluateClosure>
@@ -154,12 +173,15 @@ export async function greedyJudgeAndGate(
     // l'etait. Test orchestrator.greedy rouge avant / vert apres. Sans raison du hook : `red` garde.
     status:
       evidenceOk && !(hookOutcome.blocked && hookOutcome.reasons.length === 0) ? 'green' : 'red',
-    dod: [{ checked: evidenceOk, hasContent: true }]
+    dod: [{ checked: evidenceOk, hasContent: true }],
+    // Sans juge, ce contrôle est le dernier qui puisse refuser une sous-tâche omise.
+    travauxNonLivres: jugementPlan === 'lot' ? travauxNonLivres : undefined
   })
   if (hookOutcome.blocked) {
     preGate.blocked = true
     preGate.reasons.push(...hookOutcome.reasons)
   }
+  if (jugementPlan === 'lot') return conclureLot(preGate, push, onPhase)
   /**
    * ON N'INTERROMPT PLUS EN ROUTE — on CONSTATE, et on répare après coup.
    *
@@ -377,7 +399,7 @@ export async function runGreedyBuildPhase(
   runtimeSnapshot?: OrchestrationRuntimeSnapshot
 ): Promise<{
   aggregate: string
-  orderedOutputs: { id: string; text: string }[]
+  orderedOutputs: { id: string; text: string; evidence: ExecutionEvidence[] }[]
   evidence: ExecutionEvidence[]
   failed: string[]
   skipped: string[]
@@ -457,7 +479,6 @@ export async function runGreedyBuildPhase(
   const fallbackProvider = subBindings[0].provider
   const sandbox = isMutationTask(task) ? 'danger-full-access' : 'read-only'
   const evidence: ExecutionEvidence[] = []
-  const outputs: { id: string; text: string }[] = []
   const nodes: GreedyNode<{ text: string; evidence: ExecutionEvidence[] }>[] = plan.map(
     (node) => ({
       id: node.id,
@@ -853,7 +874,6 @@ export async function runGreedyBuildPhase(
           nodeText = synth.text
         }
         evidence.push(...nodeEvidence)
-        outputs.push({ id: node.id, text: nodeText })
         return { text: nodeText, evidence: nodeEvidence }
       }
     })
@@ -884,9 +904,10 @@ export async function runGreedyBuildPhase(
       })
     }
   })
+  // L'ordonnanceur conserve déjà chaque réponse avec ses preuves, même en finissant dans le désordre.
   const orderedOutputs = plan
-    .map((node) => outputs.find((output) => output.id === node.id))
-    .filter((output): output is { id: string; text: string } => Boolean(output))
+    .filter(({ id }) => Object.hasOwn(run.results, id))
+    .map(({ id }) => ({ id, ...run.results[id] }))
   return {
     aggregate: orderedOutputs
       .map((output) => `[sous-tâche ${output.id}]\n${output.text}`)

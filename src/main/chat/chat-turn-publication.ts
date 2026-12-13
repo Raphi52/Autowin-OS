@@ -987,6 +987,7 @@ async function passerLaPorteParLaPrimitive(
   return rapport(input, {
     status: 'committed',
     files: issue.fichiers.length,
+    chemins: issue.fichiers,
     ...(issue.avertissement ? { detail: issue.avertissement } : {})
   })
 }
@@ -1059,6 +1060,7 @@ async function passerLaPorte(
   return rapport(input, {
     status: 'committed',
     files: issue.fichiers.length,
+    chemins: issue.fichiers,
     ...(dePlus.length ? { detail: dePlus.join(' ') } : {})
   })
 }

@@ -234,6 +234,13 @@ export function creerRelanceDeRunReprenable(
     )
     if (!resumableRun) return
     fin.run = resumableRun
+    const jugementPlan = resumableRun.runtimeSnapshot?.jugementPlan
+    // Le coordinateur a déjà réservé cette relecture sur disque. Après une coupure, il
+    // signale l'absence de réponse au chef. La file des reprises ne doit pas la repayer.
+    if (jugementPlan === 'final') {
+      fin.issue = issueDuRunPerdu('Jugement final interrompu, signalé au chef du plan.')
+      return
+    }
     // Avant tout chargement : c'est la reprise elle-même qui a fait mourir l'app (OOM du 26/10).
     if (gardePlantage?.aPlanteAuparavant(resumableRun.runId)) {
       os.forgetResumableOrchestration(resumableRun.runId)
@@ -527,7 +534,7 @@ export function creerRelanceDeRunReprenable(
           runtimeSnapshot,
           undefined,
           undefined,
-          { workspace: deps.dossierDuFil?.(conversationId) }
+          { workspace: deps.dossierDuFil?.(conversationId), ...(jugementPlan ? { jugementPlan } : {}) }
         )
       )
       .then(async (result) => {
@@ -568,6 +575,7 @@ export function creerRelanceDeRunReprenable(
         // Meme projection que le run direct : une reprise n'a pas de raison de mentir sur son cout.
         const delivered = {
           ...result,
+          ...(jugementPlan === 'lot' ? { controleDuLot: true } : {}),
           ...executionCostCoverageFields(
             result.usage,
             resumedLearningAuthor.model ?? resumeBinding.model
@@ -576,6 +584,8 @@ export function creerRelanceDeRunReprenable(
         }
         durableResumeTurn.succeed(delivered)
         fin.issue = issueDuRunRepris(delivered)
+        if (jugementPlan === 'lot' && result.valid && !result.gateBlocked && !result.retainedWorkspace)
+          fin.issue.orchestrationReussie = true
         const deliveryStatus = result.gateBlocked || !result.valid ? 'red' : 'green'
         if (resumedRunFile) {
           saveConvRunTrace(resumedRunFile.path, resumedSteps)

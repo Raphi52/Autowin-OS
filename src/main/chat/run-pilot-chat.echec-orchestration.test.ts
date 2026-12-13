@@ -45,15 +45,15 @@ const MUR =
   "Fan-out build (rôle subagent) : aucun modèle n'a produit de sortie\n• claude (claude-opus-5-5) : Claude a interrompu l'appel : You've hit your weekly limit · resets 4am (Europe/Paris)"
 const TEXTE = `Échec du workflow : ${MUR}`
 
-async function tourQuiFinitSur(outcome: Record<string, unknown> | undefined) {
+async function tourQuiFinitSur(outcome: Record<string, unknown> | undefined, texte = TEXTE) {
   let t = 1000
   const store = new ConversationStore(() => t++)
   const fil = store.create({ title: 'Lot 1/6', provider: 'claude' })
   const pilot = {
     chat: vi.fn(async (_messages: unknown, surEvenement: (e: unknown) => void) => {
-      surEvenement({ kind: 'delta', streamId: '0:0', text: TEXTE })
-      surEvenement({ kind: 'done', text: TEXTE, ...(outcome ? { outcome } : {}) })
-      return { text: TEXTE }
+      surEvenement({ kind: 'delta', streamId: '0:0', text: texte })
+      surEvenement({ kind: 'done', text: texte, ...(outcome ? { outcome } : {}) })
+      return { text: texte }
     })
   }
   const os = avecRepli({
@@ -159,8 +159,14 @@ describe('tour de chat → plan de lots : l’orchestration coupée par la limit
     expect(note.plan.statut).not.toBe('suspendu-quota')
   })
 
-  it('une orchestration réussie ne porte aucune erreur : le lot est rendu, à recevoir par le chef', async () => {
+  it('une réponse visible en échec ne libère jamais le lot même avec un statut de réussite', async () => {
     const { fil, resultat } = await tourQuiFinitSur({ status: 'succeeded', valid: true })
+    const issue = issueDuResultat(resultat)
+    expect(noterFinDeTour(planAvecLeLotDans(fil), fil, issue, 3).lot?.etat).toBe('echec')
+  })
+
+  it('un succès sans preuve complète reste à vérifier par le chef', async () => {
+    const { fil, resultat } = await tourQuiFinitSur({ status: 'succeeded', valid: true }, 'Terminé.')
     const issue = issueDuResultat(resultat)
     expect(issue.echecOrchestration).toBeUndefined()
     expect(noterFinDeTour(planAvecLeLotDans(fil), fil, issue, 3).lot?.etat).toBe('a-recevoir')

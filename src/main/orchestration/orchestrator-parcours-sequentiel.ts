@@ -69,7 +69,36 @@ import { CONTRAT_ETENDUE, consigneDeDecisionDEtendue, doitTrancherLEtendue, lign
 import { TOURS_OUTILS_MAX, compteRenduDesOutils, demandeUnOutil, executerOutilsDuNoeud, lanceurQuiCompteLesNotes, type LanceurCommandeSkill } from '../skills/skill-node-tools'
 import { demarrerServeurOutilsNoeudSkill, lecturesDirectesDuBrain, libelleAppelObserve, porteLesOutilsNatifs, type ServeurOutilsNoeudSkill } from '../skills/skill-node-mcp'
 import { sharedBrainRoot } from '../brain/brain-paths'
-import { BrainRetrievalEvent, GreedyTaskNode, JUDGE_FORMAT_CONTRACT, JUDGE_PHASE_CAP, JUDGE_TOOLSET_CONTRACT, OrchestrationPhase, OrchestrationResult, OrchestrationRuntimeSnapshot, OrchestrationStep, PhasePromptBlock, attestJudgeApprovedLearning, bindingDePhaseValide, bindingDeRepliPourPhase, consigneCandidatesBrain, costOfTrace, dernierJugeLitLeTexteFinal, evidenceSatisfiesTask, lireVerdictJuge, phasesApresBuildDeReparation, porterVersPhaseSuivante, sandboxForPhase, sansRetourReparationJuge, taskForPipelineContext, verdictDePhase, workspaceIsolationNotice } from './orchestrator-contrats'
+import {
+  BrainRetrievalEvent,
+  GreedyTaskNode,
+  JUDGE_FORMAT_CONTRACT,
+  JUDGE_PHASE_CAP,
+  JUDGE_TOOLSET_CONTRACT,
+  OrchestrationPhase,
+  OrchestrationResult,
+  OrchestrationRunOptions,
+  OrchestrationRuntimeSnapshot,
+  OrchestrationStep,
+  PhasePromptBlock,
+  attestJudgeApprovedLearning,
+  bindingDePhaseValide,
+  bindingDeRepliPourPhase,
+  conclureLot,
+  consigneCandidatesBrain,
+  costOfTrace,
+  dernierJugeLitLeTexteFinal,
+  evidenceSatisfiesTask,
+  lireVerdictJuge,
+  phaseDuLot,
+  phasesApresBuildDeReparation,
+  porterVersPhaseSuivante,
+  sandboxForPhase,
+  sansRetourReparationJuge,
+  taskForPipelineContext,
+  verdictDePhase,
+  workspaceIsolationNotice
+} from './orchestrator-contrats'
 import type { Orchestrator } from './orchestrator'
 import { citationIntrouvableSurDisque } from './orchestrator'
 
@@ -95,7 +124,8 @@ export async function runInner(
   bindingOverride?: RoleBinding,
   onBrainRetrieved?: (event: BrainRetrievalEvent) => void,
   turnId?: string,
-  runtimeSnapshot?: OrchestrationRuntimeSnapshot
+  runtimeSnapshot?: OrchestrationRuntimeSnapshot,
+  jugementPlan?: OrchestrationRunOptions['jugementPlan']
 ): Promise<OrchestrationResult> {
   if (!runtimeSnapshot) {
     throw new Error("Snapshot runtime manquant dans le coeur d'orchestration")
@@ -308,7 +338,10 @@ export async function runInner(
   // Une phase dont le livrable est VIDE n'est PAS un acquis : la sauter perdrait le travail
   // (constaté en réel — un run interrompu avait persisté `frame` avec 0 caractère). On ne reprend
   // donc que les phases porteuses de contenu ; les autres seront rejouées normalement.
-  const usableResume = resumeOutputs.filter((output) => output.text.trim().length > 0)
+  // Un ancien avis ne peut ni valider un lot ni remplacer la relecture du plan entier.
+  const usableResume = resumeOutputs.filter(
+    (output) => output.text.trim().length > 0 && (!jugementPlan || phaseDuLot(output.phase))
+  )
   const phaseOutputs: {
     phase: NodePhase
     text: string
@@ -2164,6 +2197,8 @@ export async function runInner(
     if (issue.kind === 'ecarts' && !signal?.aborted) await reprendreLeCadrage(issue.ecarts)
   }
   for (const phase of suitePhases()) {
+    // Conserver la suite du travail (notamment clean) même après un juge intermédiaire.
+    if (jugementPlan === 'lot' && !phaseDuLot(phase)) continue
     const phasesDejaJouees = phasesJouees
     await executePipelinePhase(phase)
     if (phase === 'frame') await relireLeCadrage(phasesJouees > phasesDejaJouees)
@@ -2306,6 +2341,10 @@ export async function runInner(
     // run qui n'a joue que scout/frame/terrain n'a aucune mutation a prouver, meme si la phrase de
     // l'utilisateur en annoncait une pour la suite.
     const cloture = etatDeCloture(task, phaseOutputs, evidenceOk, isMutationTask(task), workCwd)
+    // Un profil limité au juge ne laisse rien à contrôler une fois la relecture reportée.
+    if (jugementPlan === 'lot' && phaseOutputs.length === 0) {
+      cloture.dod.push({ label: 'Travail du lot à contrôler', checked: false })
+    }
     /*
      * Le travail NON LIVRE compte a CHAQUE sortie de cloture, pas seulement a la derniere.
      * Un juge externe a compte le 2026-08-22 : six sites `evaluateClosure` dans ce fichier, DEUX
@@ -2318,7 +2357,11 @@ export async function runInner(
       // bloquant forcait `red`, donc le refus s'ouvrait sur « Échec déjà déclaré » alors que le run
       // n'avait rien declare : seul le fix-gate bloquait, et il porte deja sa raison (meme defaut
       // que 11f829ad au gate final). Sans raison du hook, on garde `red` pour ne pas bloquer muet.
-      status: hookOutcome.blocked && hookOutcome.reasons.length === 0 ? 'red' : cloture.status,
+      status:
+        (hookOutcome.blocked && hookOutcome.reasons.length === 0) ||
+        (jugementPlan === 'lot' && !evidenceOk)
+          ? 'red'
+          : cloture.status,
       dod: cloture.dod.map((check) => ({ ...check, hasContent: true })),
       travauxNonLivres: [...travauxNonLivres]
     })
@@ -2326,6 +2369,7 @@ export async function runInner(
       preGate.blocked = true
       preGate.reasons.push(...hookOutcome.reasons)
     }
+    if (jugementPlan === 'lot') return conclureLot(preGate, push, onPhase)
     if (preGate.blocked) {
       onPhase?.({ step: 'gate' })
       push({
@@ -2542,7 +2586,8 @@ ${CONTRAT_QUESTIONS_AU_BUILD}`
       judgeBinding.model
     )
     judgeEnvelope.systemBlocks = judgeBlocks
-    const judgeMembers = bindingOverride ? [] : this.resolveJudgeFanOut(runtimeSnapshot)
+    const judgeMembers =
+      bindingOverride || jugementPlan === 'final' ? [] : this.resolveJudgeFanOut(runtimeSnapshot)
     const singleJudgeExecution = {
       phase: 'judge' as const,
       agentId: 'judge:single',
@@ -2771,8 +2816,9 @@ ${CONTRAT_QUESTIONS_AU_BUILD}`
     const reserves = evidenceOk ? reservesMineuresDuScout(phaseNommee, verdict.text) : []
     // Piste 5 : une relecture seule qui nomme ses objections est LIVRÉE — son verdict
     // est la réponse. Le vote du juge, lui, reste `red` dans la calibration ci-dessous.
+    // Pour le plan, une relecture rendue avec des défauts reste un refus de clôture.
     const defautsRelus =
-      evidenceOk && !verdictDuJuge
+      jugementPlan !== 'final' && evidenceOk && !verdictDuJuge
         ? defautsDeLaRelectureSeule(phaseNommee, phaseOutputs.length, verdict.text)
         : []
     const ok = evidenceOk && (verdictDuJuge || reserves.length > 0 || defautsRelus.length > 0)
@@ -3174,6 +3220,12 @@ ${CONTRAT_QUESTIONS_AU_BUILD}`
     }
     const verdictDuPassagePrecedent = attempt > 0 ? lastJudgeMemoire : ''
     let r = await judgeAndGate()
+    // Le coordinateur reçoit le premier refus. Ni échange, ni réparation, ni capitalisation.
+    if (jugementPlan) {
+      valid = r.valid
+      gate = r.gate
+      break
+    }
     // Refus « sans cause » seul : une question au build, puis contrôle + juge dans CE passage.
     if (r.refusAvantJuge && (await echangerAvantReparation(r.gate.reasons))) {
       r = await judgeAndGate()
@@ -3360,7 +3412,7 @@ ${CONTRAT_QUESTIONS_AU_BUILD}`
     motifsPrecedents = passage.etatSuivant.motifsPrecedents
     meilleureNote = passage.etatSuivant.meilleureNote
   }
-  if (gate.blocked) {
+  if (gate.blocked && !jugementPlan) {
     const motifBloque = motifChaineApresJugeNonJouee({
       noeudsDeclares: graphePilote ? noeudsApresJuge(graphePilote) : [],
       gateBloque: true

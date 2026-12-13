@@ -230,6 +230,8 @@ function isRoleBinding(value: unknown): value is RoleBinding {
 
 function isRuntimeSnapshot(value: unknown): value is OrchestrationRuntimeSnapshot {
   if (!isRecord(value) || !isRecord(value.roles)) return false
+  if (value.jugementPlan !== undefined && value.jugementPlan !== 'lot' && value.jugementPlan !== 'final')
+    return false
   const roles = value.roles
   if (!ALL_ROLES.every((role) => isRoleBinding(roles[role]))) return false
   if (!isRecord(value.phaseFanOut)) return false
@@ -1157,7 +1159,7 @@ export interface ResumeLookup {
   /** Empêche de rejouer des phases produites par un autre modèle. */
   bindingOverride?: RoleBinding
   /** Topologie du nouveau run; requise hors override pour ne pas melanger des acquis de modeles. */
-  runtimeSnapshot?: OrchestrationRuntimeSnapshot
+  runtimeSnapshot?: OrchestrationRunState['runtimeSnapshot']
   nowMs: number
   /** Au-dela, l'acquis est trop vieux pour etre reinjecte sans surprendre (defaut 24 h). */
   maxAgeMs?: number
@@ -1437,6 +1439,9 @@ export function pickResumeForTask(
     // changements ne prouve que l'ancien provider a cessé d'être facturé.
     if ((state.usage?.activeCalls ?? 0) > 0) return true
     if (state.resumeDisposition) return false
+    // Un travail ordinaire, un lot et la relecture du plan ne partagent pas leurs acquis,
+    // même si le texte et le modèle choisi sont identiques.
+    if (state.runtimeSnapshot?.jugementPlan !== lookup.runtimeSnapshot?.jugementPlan) return false
     return (
       bindingIdentity(state.bindingOverride) === bindingIdentity(lookup.bindingOverride) &&
       (lookup.bindingOverride !== undefined ||

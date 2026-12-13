@@ -114,6 +114,7 @@ import {
   suivreLeTour
 } from './ultrathink-du-tour'
 import type { IssueDuTour } from '../../shared/plan-de-lots'
+import { isDeliveredOrchestrationOutcome } from '../../shared/orchestration-outcome'
 import { solderOrientationsDuFil } from '../conversations/orientations-en-cours-app'
 import { estUnFluxDeBloc } from '../commands/montrer-bloc-command'
 import { FLUX_LECTURE_RETENUE } from '../../shared/lecture-retenue'
@@ -1044,7 +1045,10 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
           // rester du texte libre que rien ne peut filtrer ni compter.
           const issue = pilotEvent.outcome
           if (issue?.status === 'failed') echecOrchestration = raisonDeLEchec(issue)
-          if (issue?.status === 'succeeded') orchestrationReussie = true
+          if (issue && isDeliveredOrchestrationOutcome(issue)) {
+            const verdict = issue.verdictDuJuge as { valide?: unknown } | undefined
+            orchestrationReussie = verdict?.valide !== false
+          }
           if (conversationId && issue && Object.keys(issue).length > 0) {
             try {
               const outcomeEvent = appendObservedOrchestrationOutcome(causalTrace, {
@@ -1213,13 +1217,14 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
           typeof pilotEvent.data === 'object'
         ) {
           const outcome = pilotEvent.data as Record<string, unknown>
-          if (outcome.valid === true && outcome.gateBlocked !== true) {
+          if (isDeliveredOrchestrationOutcome(outcome)) {
+            const preuve = outcome.controleDuLot === true ? 'contrôles du lot réussis' : 'judge vert'
             verification = {
               complete: true,
               evidence:
                 typeof outcome.runPath === 'string'
-                  ? `judge vert, RUN ${outcome.runPath}`
-                  : 'judge vert et gate validée'
+                  ? `${preuve}, RUN ${outcome.runPath}`
+                  : `${preuve} et gate validée`
             }
           }
         }

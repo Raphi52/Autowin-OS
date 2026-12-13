@@ -825,6 +825,26 @@ describe('relance — le plan de lots du fil suit le run repris', () => {
     expect(b.observe.clotures).toHaveLength(1)
   })
 
+  it('reprend le lot avec ses seuls contrôles locaux et en transmet la réussite', async () => {
+    const s = suivi()
+    const b = banc({
+      etat: { runtimeSnapshot: { ...TOPOLOGIE_PERSISTEE, jugementPlan: 'lot' } as never },
+      sabotage: (d) => ({ ...d, plansDeLots: s.dep })
+    })
+    await b.relance()
+    expect(b.observe.runTaskArgs[17]).toMatchObject({ jugementPlan: 'lot' })
+    expect(s.fins[0][1].orchestrationReussie).toBe(true)
+  })
+
+  it('ne redémarre jamais une relecture finale déjà réservée par le plan', async () => {
+    const b = banc({
+      etat: { task: '/judge Relis tout', runtimeSnapshot: { ...TOPOLOGIE_PERSISTEE, jugementPlan: 'final' } as never }
+    })
+    await b.relance()
+    expect(b.observe.runTaskArgs).toEqual([])
+    expect(b.observe.cartes).toEqual([])
+  })
+
   it('annonce la fin APRÈS la clôture du run, jamais avant', async () => {
     const ordre: string[] = []
     const s = suivi()

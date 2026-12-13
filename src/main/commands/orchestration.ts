@@ -2,6 +2,8 @@
 // Les membres du bus lus ici sont publics et marqués @internal : ce module fait partie du bus.
 import type { AppCommandBus } from './commands'
 import { watchdogEvidenceIdentity } from './orchestration-entrees'
+import { jugementDuTour } from './jugement-plan'
+import { dossierDuFilOuvertPar } from '../conversations/bascule-dossier-conversation'
 import { composerTacheDOrchestration, collecterContexteDOrchestration } from './orchestration-tache'
 import { actionFingerprint } from './rejeu'
 import type { RoleBinding } from '../profil/roles'
@@ -75,9 +77,13 @@ export async function executerOrchestration(
         convId,
         causalWatchPaths
       )
+      const jugementPlan = convId === conversationId
+        ? jugementDuTour(bus, convId, turnId, a.origine)
+        : undefined
       const fingerprint = actionFingerprint('orchestrate', {
         convId,
         task,
+        jugementPlan,
         bindingOverride,
         causalWatchPaths,
         watchdogEvidenceId
@@ -160,7 +166,8 @@ export async function executerOrchestration(
       bus.claimOrchestration(convId, orchestrationRank, abortController)
       try {
         await bus.os.waitUntilReady?.()
-        const runtimeSnapshot = bus.os.captureOrchestrationRuntime?.()
+        const capture = bus.os.captureOrchestrationRuntime?.()
+        const runtimeSnapshot = capture && jugementPlan ? { ...capture, jugementPlan } : capture
         // REPRISE depuis le chat : le chemin de reprise n'existait qu'au REDEMARRAGE de l'app, donc
         // « reprend » relancait de zero et REPAYAIT les phases deja produites (2026-07-29). On cherche
         // un acquis de la MEME tache dans LA MEME conversation, recent et non vide.
@@ -406,14 +413,6 @@ export async function executerOrchestration(
               )
             }
             bus.broadcast({ type: 'orchestrate-phase', convId, runPath, phase })
-            // Le juge démarre : la construction est finie. Si ce fil fait un lot de plan, il rend
-            // ses fichiers et les lots suivants partent pendant que le juge relit (`jugeDemarre`).
-            if (phase.step === 'judge' && convId)
-              void bus.plansDeLots
-                ?.jugeDemarre?.(convId)
-                ?.catch((erreur: unknown) =>
-                  console.warn(`[plans de lots] juge de ${convId} : lancement des suivants`, erreur)
-                )
           },
           (step, delta, note, raisonnement) => {
             // Une NOTE (« Bash en cours — 2 min 30 s ») voyage sur le meme evenement mais dans
@@ -559,13 +558,13 @@ export async function executerOrchestration(
           runtimeSnapshot,
           causalWatchPaths,
           onLateMutationClaims,
-          // LE DOSSIER DU TOUR SUIT JUSQU'AU PIPELINE (2026-09-17).
-          // La correction du 2026-09-16 n'avait rebranche que les commandes de fichier et
-          // `verify` : `orchestrate` laissait l'orchestrateur lire `deps.executionWorkspace`,
-          // fige au demarrage de l'app. Une conversation rangee sur un AUTRE depot lancait donc
-          // son run dans le depot d'Autowin. Mesure : une demande visant
-          // D:/ContosoV3Desktop a produit un run analysant D:/AutoWinOS, 11,65 $ perdus.
-          { workspace: bus.workspaceDuTour }
+          {
+            // Le dossier du tour prime, sauf pour relire les lots réunis après l’ouverture de la copie du chef.
+            workspace: jugementPlan === 'final'
+              ? dossierDuFilOuvertPar(conversation) ?? bus.os.executionWorkspace
+              : bus.workspaceDuTour,
+            ...(jugementPlan ? { jugementPlan } : {})
+          }
         )
         if (!r.gateBlocked) {
           const causalEvidence = causalWatchPaths.length
@@ -651,7 +650,9 @@ export async function executerOrchestration(
                     r.defautsDuTravailRelu,
                     costCoverage ?? 'coût non rapporté'
                   )
-                : `Juge: validé — clôture autorisée (${costCoverage ?? 'coût non rapporté'}).`)
+                : jugementPlan === 'lot'
+                  ? `Contrôles du lot réussis, jugement à la fin du plan (${costCoverage ?? 'coût non rapporté'}).`
+                  : `Juge: validé — clôture autorisée (${costCoverage ?? 'coût non rapporté'}).`)
           )
         }
         bus.broadcast({
@@ -716,6 +717,7 @@ export async function executerOrchestration(
             text: ''
           })),
           status: r.gateBlocked ? 'failed' : 'succeeded',
+          ...(jugementPlan === 'lot' ? { controleDuLot: true } : {}),
           // Le texte du juge ne voyage pas (il vit dans RUN.md) : son verdict LU, si.
           ...(r.verdictDuJuge ? { verdictDuJuge: r.verdictDuJuge } : {}),
           reused: run?.reused ?? false,
