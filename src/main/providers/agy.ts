@@ -82,9 +82,11 @@ export const AGY_CONNEXION_REQUISE =
 /**
  * Message rendu quand Google exige de vérifier le compte (erreur VALIDATION_REQUIRED du service).
  * Le CLI ne la remonte pas en erreur : il remplace la réponse par sa bannière et déclare SUCCESS.
+ * Il dit OÙ est le lien, pas « fais-le » : l'agent qui le lit mène la vérification lui-même, seule
+ * la validation sur le téléphone revient à l'utilisateur (parcours mesuré le 2026-12-13).
  */
 export const AGY_VERIFICATION_REQUISE =
-  'Google demande de vérifier ton compte avant de continuer avec Gemini — lance agy dans un terminal (bouton « Se connecter » du moteur), ouvre le lien de vérification dans ton navigateur, puis réessaie'
+  'Google demande de vérifier le compte de Gemini (agy) avant de continuer : `agy -p salut` affiche le lien de vérification, qui s’ouvre dans un navigateur ; la validation se termine sur le téléphone du compte (QR code ou selfie)'
 
 /** Bannière exacte du CLI (« ⚠ Verification Required »), seule dans la réponse. */
 function estBanniereVerification(texte: string): boolean {

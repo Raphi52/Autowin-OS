@@ -24,6 +24,15 @@ describe('prompt chat : pas de rendu de geste faisable', () => {
     expect(existsSync(join(__dirname, '..', '..', '..', 'scripts', 'outlook-local-lien-connexion.ps1'))).toBe(true)
   })
 
+  // « Consentement » sans borne rendait à l'utilisateur la vérification de SON compte Google,
+  // demandée pour SA propre demande, avant même d'ouvrir le lien.
+  it('sa demande vaut accord pour connecter ou verifier son compte, et le geste rendu arrive pret', () => {
+    expect(REGLES_ECRAN_UTILISATEUR).not.toContain('ou son consentement, en disant')
+    expect(REGLES_ECRAN_UTILISATEUR).toContain('consentement a une decision NEUVE')
+    expect(REGLES_ECRAN_UTILISATEUR).toContain('sa demande vaut accord')
+    expect(REGLES_ECRAN_UTILISATEUR).toContain('QR code pret a scanner')
+  })
+
   it('laisse le test anti-robot a l utilisateur', () => {
     expect(REGLES_ECRAN_UTILISATEUR).toContain('un test anti-robot (captcha : ne le resous jamais)')
   })
