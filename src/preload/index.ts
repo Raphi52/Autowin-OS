@@ -109,6 +109,7 @@ import type { BehaviourFile } from '../main/behaviour/behaviour-files'
 import type { ImportedModel } from '../main/modeles/models'
 import type { PromptCallRecord, CostBreakdownRow } from '../main/activity/prompt-observability'
 import type { ProviderDisplayStatus, ProviderStatus } from '../main/providers/provider-status'
+import type { ProviderState } from '../main/providers/provider-state-store'
 import type { SemanticTemporalProjectionV1 } from '../main/knowledge/semantic-temporal-projection'
 
 export interface ClaudeAccountEntry {
@@ -785,6 +786,8 @@ const api = {
     mode: 'active' | 'standby'
   ): Promise<{ mode: 'active' | 'standby' }> =>
     ipcRenderer.invoke('os:providerMode:set', provider, mode),
+  setProviderFastMode: (provider: string, fastMode: boolean): Promise<ProviderState> =>
+    ipcRenderer.invoke('os:providerFastMode:set', provider, fastMode),
   promptTraceSummary: (): Promise<NativePreflightTrace[]> =>
     ipcRenderer.invoke('os:promptTraceSummary'),
   authorizeDiagnostics: (): Promise<string | null> => ipcRenderer.invoke('os:authorizeDiagnostics'),

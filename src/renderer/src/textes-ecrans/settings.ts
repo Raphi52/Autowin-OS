@@ -234,6 +234,19 @@ export const TEXTES_FR = {
   'routeur.enregistrement': 'Enregistrement…',
   'routeur.reactiver': 'Réactiver',
   'routeur.mettreEnStandby': 'Mettre en standby',
+  'routeur.vitesse.titre': 'Vitesse préférée',
+  'routeur.vitesse.groupe': 'Vitesse préférée pour {fournisseur}',
+  'routeur.vitesse.portee':
+    'Dès le prochain appel, ce choix concerne tous les fils et agents qui utilisent {fournisseur}. Fast s’applique uniquement aux modèles compatibles, selon la disponibilité du service.',
+  'routeur.vitesse.modeles': 'Modèles compatibles avec Fast',
+  'routeur.vitesse.indisponible':
+    'Aucun modèle compatible. La préférence Fast est mémorisée mais ne s’applique plus. Tu peux revenir à Standard.',
+  // Le coût doit se lire avant le choix, même si le fournisseur est en veille.
+  // https://learn.chatgpt.com/docs/agent-configuration/speed
+  // https://code.claude.com/docs/en/fast-mode
+  'routeur.vitesse.codex': 'Avec Fast, ChatGPT peut consommer plus de quota.',
+  'routeur.vitesse.claude': 'Avec Fast, Claude utilise des crédits payants hors abonnement.',
+  'routeur.vitesse.nonConfirmee': 'Préférence de vitesse non confirmée.',
   'routeur.actionImpossible': 'Action impossible : {raison}',
   'routeur.comptes': 'Comptes',
   'routeur.retirer': 'Retirer {nom}',
@@ -531,6 +544,16 @@ export const TEXTES_EN: Record<CleSettings, string> = {
   'routeur.enregistrement': 'Saving…',
   'routeur.reactiver': 'Reactivate',
   'routeur.mettreEnStandby': 'Put on standby',
+  'routeur.vitesse.titre': 'Preferred speed',
+  'routeur.vitesse.groupe': 'Preferred speed for {fournisseur}',
+  'routeur.vitesse.portee':
+    'From the next request, this preference applies to all threads and agents using {fournisseur}. Fast applies only to compatible models and depends on service availability.',
+  'routeur.vitesse.modeles': 'Models that support Fast',
+  'routeur.vitesse.indisponible':
+    'No compatible models. Your Fast preference is saved but no longer applies. You can switch back to Standard.',
+  'routeur.vitesse.codex': 'Fast may use more of your ChatGPT allowance.',
+  'routeur.vitesse.claude': 'Fast uses paid credits outside your Claude subscription.',
+  'routeur.vitesse.nonConfirmee': 'Speed preference could not be confirmed.',
   'routeur.actionImpossible': 'Action not possible: {raison}',
   'routeur.comptes': 'Accounts',
   'routeur.retirer': 'Remove {nom}',

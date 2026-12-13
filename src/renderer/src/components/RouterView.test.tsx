@@ -1,19 +1,14 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { appliquerLangue } from '../langue'
+import * as selecteur from './OrchestratorModelSelector'
+import { RouterView } from './RouterView'
 
 // Les props REÇUES sont observées : le sélecteur de modèle par défaut ignorait les statuts
 // providers que cette vue avait déjà chargés, donc rien n'empêchait de choisir un provider expiré.
-const propsSelecteur: Record<string, unknown>[] = []
-vi.mock('./OrchestratorModelSelector', () => ({
-  OrchestratorModelSelector: (props: Record<string, unknown>) => {
-    propsSelecteur.push(props)
-    return createElement('div', { 'data-testid': 'model-selector' })
-  }
-}))
-
-import { RouterView } from './RouterView'
+const renduSelecteur = vi.spyOn(selecteur, 'OrchestratorModelSelector')
 
 ;(
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -486,9 +481,231 @@ describe('RouterView — erreurs provider locales', () => {
   })
 })
 
+describe('RouterView — vitesse par fournisseur, de l’écran au pont Electron', () => {
+  const invoke = vi.fn<(canal: string, ...args: unknown[]) => Promise<unknown>>()
+  let api: typeof window.api
+
+  beforeAll(async () => {
+    // On ne remplace que les réponses du processus principal. Le vrai pont doit transmettre
+    // le fournisseur et le booléen dans cet ordre, y compris au retour à Standard.
+    vi.doMock('electron', () => ({
+      contextBridge: {
+        exposeInMainWorld: (nom: string, valeur: typeof window.api) => {
+          if (nom === 'api') api = valeur
+        }
+      },
+      ipcRenderer: { invoke, on: vi.fn(), removeListener: vi.fn() }
+    }))
+    const electron = process as { contextIsolated?: boolean }
+    const avant = electron.contextIsolated
+    electron.contextIsolated = true
+    try {
+      await import('../../../preload/index')
+    } finally {
+      electron.contextIsolated = avant
+    }
+  })
+
+  afterAll(() => vi.doUnmock('electron'))
+  afterEach(() => act(() => appliquerLangue('fr')))
+
+  const carte = (id: string): HTMLElement => container.querySelector(`[data-provider="${id}"]`)!
+  const vitesse = (id: string): HTMLElement | null => carte(id).querySelector('.router-speed')
+  const choix = (id: string, nom: string): HTMLButtonElement => {
+    const bouton = Array.from(carte(id).querySelectorAll('button')).find(
+      (b) => b.textContent === nom
+    )
+    expect(bouton, `${id} · ${nom}`).toBeDefined()
+    return bouton!
+  }
+  const clic = (id: string, nom: string): Promise<void> => act(async () => choix(id, nom).click())
+  const ouvrir = async (): Promise<void> => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => root.render(createElement(RouterView)))
+  }
+
+  async function monter({ compatible = true, fastMode = false, sansStatut = false } = {}) {
+    const cible = { provider: 'codex', model: 'gpt-6.3-astra', reasoningEffort: 'high' }
+    const modeles = [
+      { ...cible, label: 'GPT-6.3 Astra', supportsFast: compatible, reasoningEfforts: ['high'] },
+      { provider: 'codex', model: 'autre', label: 'Autre', supportsFast: false },
+      { provider: 'claude', model: 'opus', label: 'Claude Opus 5.5', supportsFast: true },
+      { provider: 'agy', model: 'gemini', supportsFast: false },
+      { provider: 'grok', model: 'grok' },
+      { provider: 'agy', model: 'inconnu', supportsFast: 'true' }
+    ].map((m) => ({ ...m, id: m.provider + ':' + m.model, dynamicallyLoaded: m.model !== 'opus' }))
+    const etats = [
+      { provider: 'codex', status: 'authenticated', testable: true, fastMode },
+      { provider: 'claude', status: 'standby', testable: true, fastMode: false }
+    ]
+    const lire = vi.fn(async () => structuredClone(etats))
+    if (sansStatut) lire.mockResolvedValueOnce([etats[1]])
+    const ecrire = vi.fn(async (provider: string, fast: boolean) => {
+      const etat = etats.find((e) => e.provider === provider)!
+      etat.fastMode = fast
+      return { mode: etat.status === 'standby' ? 'standby' : 'active', fastMode: fast || undefined }
+    })
+    invoke.mockReset().mockImplementation(async (canal, provider, valeur) => {
+      switch (canal) {
+        case 'os:models:list':
+          return modeles
+        case 'os:providerStatus':
+          return lire()
+        case 'os:roles':
+          return { orchestrator: cible }
+        case 'os:petitesTaches':
+          return { reglage: null, effectif: cible }
+        case 'os:claudeAccounts:list':
+          return { accounts: [] }
+        case 'os:providerFastMode:set':
+          return ecrire(provider as string, valeur as boolean)
+        case 'os:providerTest':
+          return { provider, status: 'authenticated' }
+        case 'os:providerMode:set':
+          etats.find((e) => e.provider === provider)!.status =
+            valeur === 'standby' ? 'standby' : 'authenticated'
+          return { mode: valeur }
+        default:
+          throw new Error('Canal inattendu ' + canal)
+      }
+    })
+    Object.defineProperty(window, 'api', { configurable: true, value: api })
+    await ouvrir()
+    return { lire, ecrire, etats }
+  }
+
+  it('annonce avant le clic la portée, la disponibilité, les modèles et le coût propre à chacun', async () => {
+    const { ecrire } = await monter()
+    const groupe = vitesse('codex')
+    expect(groupe?.getAttribute('role')).toBe('group')
+    expect(groupe?.getAttribute('aria-label')).toContain('ChatGPT')
+    const aide = document.getElementById(choix('codex', 'Fast').getAttribute('aria-describedby')!)!
+    expect(aide.textContent).toContain('tous les fils et agents')
+    expect(aide.textContent).toContain('prochain appel')
+    expect(aide.textContent).toContain('GPT-6.3 Astra')
+    expect(aide.textContent).not.toContain('Autre')
+    expect(aide.textContent).toContain('quota')
+    expect(aide.textContent).toContain('disponibilité')
+    expect(vitesse('claude')?.textContent).toContain('crédits payants hors abonnement')
+    expect(vitesse('claude')?.textContent).toContain('Opus 5.5')
+    expect(vitesse('agy')).toBeNull()
+    expect(vitesse('grok')).toBeNull()
+    expect(choix('codex', 'Standard').getAttribute('aria-pressed')).toBe('true')
+    expect(ecrire).not.toHaveBeenCalled()
+    act(() => appliquerLangue('en'))
+    expect(vitesse('codex')?.textContent).toContain('all threads and agents')
+    expect(vitesse('codex')?.textContent).toContain('allowance')
+    expect(vitesse('claude')?.textContent).toContain('paid credits')
+  })
+
+  it('relit et retrouve le choix après réouverture, sans changer l’effort, le modèle ou la veille', async () => {
+    const { lire, ecrire } = await monter()
+    const modele = (): string | null =>
+      container.querySelector('#chat-orchestrator-model summary')!.textContent
+    const avant = modele()
+    expect(avant).toContain('Astra')
+    expect(avant).toContain('Élevé')
+    await clic('codex', 'Fast')
+    expect(invoke).toHaveBeenCalledWith('os:providerFastMode:set', 'codex', true)
+    expect(lire).toHaveBeenCalledTimes(2)
+    expect(choix('codex', 'Fast').getAttribute('aria-pressed')).toBe('true')
+    expect(choix('claude', 'Standard').getAttribute('aria-pressed')).toBe('true')
+    expect(modele()).toBe(avant)
+    act(() => root.unmount())
+    container.remove()
+    await ouvrir()
+    expect(choix('codex', 'Fast').getAttribute('aria-pressed')).toBe('true')
+    await clic('claude', 'Fast')
+    expect(carte('claude').dataset.status).toBe('standby')
+    expect(choix('claude', 'Fast').getAttribute('aria-pressed')).toBe('true')
+    await clic('codex', 'Standard')
+    expect(invoke).toHaveBeenCalledWith('os:providerFastMode:set', 'codex', false)
+    expect(choix('codex', 'Standard').getAttribute('aria-pressed')).toBe('true')
+    expect(carte('codex').querySelector('[role="alert"]')).toBeNull()
+    expect(invoke.mock.calls.map(([canal]) => canal)).not.toContain('os:providerMode:set')
+    expect(invoke.mock.calls.map(([canal]) => canal)).not.toContain('os:setRole')
+    await clic('claude', 'Réactiver')
+    await clic('claude', 'Tester')
+    expect(invoke).toHaveBeenCalledWith('os:providerMode:set', 'claude', 'active')
+    expect(invoke).toHaveBeenCalledWith('os:providerTest', 'claude')
+    expect(choix('claude', 'Fast').getAttribute('aria-pressed')).toBe('true')
+    expect(ecrire).toHaveBeenCalledTimes(3)
+  })
+
+  it('adopte le statut relu si seul le catalogue connaissait ce fournisseur à l’ouverture', async () => {
+    await monter({ sansStatut: true })
+    expect(carte('codex').dataset.status).toBe('unknown')
+    expect(choix('codex', 'Standard').getAttribute('aria-pressed')).toBe('true')
+    await clic('codex', 'Fast')
+    expect(carte('codex').dataset.status).toBe('authenticated')
+    expect(choix('codex', 'Fast').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('conserve aussi le résultat de Tester pour un fournisseur visible sans statut initial', async () => {
+    const { ecrire } = await monter({ sansStatut: true })
+    await clic('codex', 'Tester')
+    expect(carte('codex').dataset.status).toBe('authenticated')
+    expect(choix('codex', 'Standard').getAttribute('aria-pressed')).toBe('true')
+    expect(ecrire).not.toHaveBeenCalled()
+  })
+
+  it('sans modèle compatible, ne permet que le retour à Standard si Fast était mémorisé', async () => {
+    const { ecrire } = await monter({ compatible: false, fastMode: true })
+    expect(vitesse('codex')?.textContent).toContain('Aucun modèle compatible')
+    expect(choix('codex', 'Fast').disabled).toBe(true)
+    await clic('codex', 'Fast')
+    expect(ecrire).not.toHaveBeenCalled()
+    await clic('codex', 'Standard')
+    expect(ecrire).toHaveBeenCalledWith('codex', false)
+    expect(vitesse('codex')).toBeNull()
+  })
+
+  it('attend la fin de l’écriture, refuse un double clic et montre le rejet sur le bon fournisseur', async () => {
+    const { ecrire } = await monter()
+    const attente = deferred<void>()
+    ecrire.mockImplementationOnce(async () => {
+      await attente.promise
+      throw new Error('écriture refusée')
+    })
+    await clic('codex', 'Fast')
+    expect(vitesse('codex')?.getAttribute('aria-busy')).toBe('true')
+    expect(choix('codex', 'Fast').getAttribute('aria-pressed')).toBe('false')
+    await clic('codex', 'Fast')
+    expect(ecrire).toHaveBeenCalledTimes(1)
+    await act(async () => attente.resolve())
+    expect(carte('codex').querySelector('[role="alert"]')?.textContent).toContain(
+      'écriture refusée'
+    )
+    expect(carte('claude').querySelector('[role="alert"]')).toBeNull()
+    expect(choix('codex', 'Standard').getAttribute('aria-pressed')).toBe('true')
+    await clic('codex', 'Fast')
+    expect(carte('codex').querySelector('[role="alert"]')).toBeNull()
+    expect(choix('codex', 'Fast').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('ne confirme pas Fast si la réponse ou la relecture le contredit ou échoue', async () => {
+    const { ecrire, lire, etats } = await monter()
+    ecrire.mockResolvedValueOnce({ mode: 'active', fastMode: undefined })
+    await clic('codex', 'Fast')
+    expect(carte('codex').querySelector('[role="alert"]')?.textContent).toContain('non confirmée')
+    lire.mockResolvedValueOnce([{ ...etats[0], fastMode: false }, etats[1]])
+    await clic('codex', 'Fast')
+    expect(carte('codex').querySelector('[role="alert"]')?.textContent).toContain('non confirmée')
+    expect(choix('codex', 'Fast').getAttribute('aria-pressed')).toBe('false')
+    lire.mockRejectedValueOnce(new Error('statut inaccessible'))
+    await clic('codex', 'Fast')
+    expect(carte('codex').querySelector('[role="alert"]')?.textContent).toContain(
+      'statut inaccessible'
+    )
+    expect(choix('codex', 'Fast').getAttribute('aria-pressed')).toBe('false')
+  })
+})
+
 describe('RouterView — le modèle par défaut connaît l’état des providers', () => {
   it('passe les statuts chargés au sélecteur de modèle par défaut', async () => {
-    propsSelecteur.length = 0
+    renduSelecteur.mockClear()
     Object.defineProperty(window, 'api', {
       configurable: true,
       value: {
@@ -507,7 +724,7 @@ describe('RouterView — le modèle par défaut connaît l’état des providers
     await act(async () => root.render(createElement(RouterView, {})))
     await flush()
 
-    const dernier = propsSelecteur[propsSelecteur.length - 1]
+    const dernier = renduSelecteur.mock.lastCall![0]
     expect(dernier.statuses).toEqual([{ provider: 'codex', status: 'expired', testable: true }])
   })
 })
@@ -516,7 +733,7 @@ describe('RouterView — modèle des petites tâches', () => {
   const effectif = { provider: 'claude', model: 'haiku', reasoningEffort: 'low' }
 
   async function monter(api: Record<string, unknown>): Promise<void> {
-    propsSelecteur.length = 0
+    renduSelecteur.mockClear()
     Object.defineProperty(window, 'api', {
       configurable: true,
       value: {
@@ -537,7 +754,7 @@ describe('RouterView — modèle des petites tâches', () => {
   }
 
   const selecteurDesPetitesTaches = (): Record<string, unknown> | undefined =>
-    [...propsSelecteur].reverse().find((props) => props.binding === effectif)
+    renduSelecteur.mock.calls.findLast(([props]) => props.binding === effectif)?.[0]
 
   it('non réglé : affiche la section, le modèle effectif et « Par défaut » (Haiku)', async () => {
     await monter({ petitesTaches: async () => ({ reglage: null, effectif }) })
@@ -572,7 +789,7 @@ describe('RouterView — modèle des petites tâches', () => {
 
     expect(setPetitesTaches).toHaveBeenCalledWith('claude', 'claude-haiku-4-5', 'low')
     expect(container.querySelector('.router-petites-taches-reset')).not.toBeNull()
-    expect(propsSelecteur[propsSelecteur.length - 1].libelle).toBe('Réglé')
+    expect(renduSelecteur.mock.lastCall![0].libelle).toBe('Réglé')
   })
 
   it('« Revenir au défaut (Opus) » efface le réglage', async () => {

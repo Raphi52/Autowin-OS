@@ -1190,6 +1190,8 @@ export interface RuntimeModel {
   provider: string
   model: string
   label?: string
+  /** Capacité du modèle, indépendante de la préférence du fournisseur et de l'effort. */
+  supportsFast?: boolean
   reasoningEfforts?: string[]
   defaultReasoningEffort?: string
 }

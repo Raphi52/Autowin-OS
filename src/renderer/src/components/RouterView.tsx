@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { LIBELLES_FOURNISSEURS } from './provider-labels'
 import './RouterView.css'
 import { ModuleHeader } from './ModuleHeader'
@@ -19,18 +19,12 @@ import { useTextesSettings, type CleSettings } from '../textes-ecrans/settings'
  * Invariant : un badge ne ment jamais — « authentifié » n'apparaît que sur preuve réelle
  * (claude et ChatGPT via le bouton « Tester »).
  */
-type AuthStatus = 'authenticated' | 'expired' | 'installed-untested' | 'absent' | 'unknown'
-type ProviderDisplayStatus = AuthStatus | 'standby' | 'ready'
-interface ProviderStatus {
-  provider: string
-  status: ProviderDisplayStatus
-  testable: boolean
-  detail?: string
-  lastCheckedAt?: number
+type ProviderStatus = Awaited<ReturnType<typeof window.api.providerStatus>>[number] & {
+  fastMode?: boolean
 }
 
 // Les libellés vivent dans `textes-ecrans/settings.ts` (traduction anglaise).
-const STATUS_LABEL: Record<ProviderDisplayStatus, CleSettings> = {
+const STATUS_LABEL: Record<ProviderStatus['status'], CleSettings> = {
   authenticated: 'routeur.statut.authenticated',
   expired: 'routeur.statut.expired',
   'installed-untested': 'routeur.statut.installedUntested',
@@ -54,6 +48,87 @@ interface Binding {
   reasoningEffort?: string
 }
 
+type SpeedChange = { pending: true } | { pending: false; reason?: string }
+
+function ProviderSpeed({
+  status,
+  models,
+  change,
+  onChange
+}: {
+  status: ProviderStatus
+  models: RuntimeModel[]
+  change?: SpeedChange
+  onChange: (fast: boolean) => void
+}): React.JSX.Element | null {
+  const { t } = useTextesSettings()
+  const description = useId()
+  const { provider, fastMode = false } = status
+  const fournisseur = PROVIDER_LABEL[provider] ?? provider
+  // Le catalogue complet inclut les alias masqués dans la bibliothèque. Deux alias de même
+  // libellé ne doivent pas faire croire à deux modèles compatibles différents.
+  const compatibles = new Set(
+    models
+      .filter((m) => m.provider === provider && m.supportsFast === true)
+      .map((m) => shortModelLabel(m.label || m.model, provider))
+  )
+  if (!compatibles.size && !fastMode) return null
+
+  // La préférence de service (service_tier) ne garantit pas la vitesse de la réponse.
+  // https://learn.chatgpt.com/docs/config-file/config-reference
+  // https://developers.openai.com/api/docs/guides/fast-mode
+  const cout =
+    provider === 'codex' || provider === 'claude' ? t(`routeur.vitesse.${provider}`) : null
+  return (
+    <div
+      className="router-speed"
+      role="group"
+      aria-label={t('routeur.vitesse.groupe', { fournisseur })}
+      aria-busy={!!change?.pending}
+    >
+      <div className="router-speed-choice">
+        <strong>{t('routeur.vitesse.titre')}</strong>
+        <span className="router-speed-options">
+          {[false, true].map((fast) => (
+            <button
+              key={String(fast)}
+              type="button"
+              aria-pressed={fastMode === fast}
+              aria-describedby={description}
+              aria-disabled={change?.pending || undefined}
+              disabled={fast && !compatibles.size}
+              onClick={() => {
+                if (!change?.pending && (fastMode !== fast || change)) onChange(fast)
+              }}
+            >
+              {fast ? 'Fast' : 'Standard'}
+            </button>
+          ))}
+        </span>
+        {change?.pending && <span role="status">{t('routeur.enregistrement')}</span>}
+      </div>
+      <div id={description} className="router-speed-info">
+        {compatibles.size ? (
+          <>
+            {cout && <strong>{cout}</strong>}
+            <span>{t('routeur.vitesse.portee', { fournisseur })}</span>
+            <span>
+              <b>{t('routeur.vitesse.modeles')}</b> · {[...compatibles].join(' · ')}
+            </span>
+          </>
+        ) : (
+          <strong>{t('routeur.vitesse.indisponible')}</strong>
+        )}
+      </div>
+      {change && !change.pending && (
+        <p className="router-account-error" role="alert">
+          {t('routeur.vitesse.nonConfirmee')} {change.reason}
+        </p>
+      )}
+    </div>
+  )
+}
+
 export function RouterView({ active = true }: { active?: boolean }): React.JSX.Element {
   const { t } = useTextesSettings()
   const [models, setModels] = useState<RuntimeModel[]>([])
@@ -64,6 +139,7 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [testing, setTesting] = useState<Record<string, boolean>>({})
   const [modePending, setModePending] = useState<Record<string, boolean>>({})
+  const [speedChanges, setSpeedChanges] = useState<Record<string, SpeedChange | undefined>>({})
   const [accounts, setAccounts] = useState<ClaudeAccountEntry[]>([])
   const [accountBusy, setAccountBusy] = useState(false)
   /** Dernier échec d'une action de compte (ajout/bascule/retrait) — affiché, jamais avalé. */
@@ -163,6 +239,18 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
       testable: true
     }
 
+  // Le catalogue suffit à faire apparaître la carte. Son premier statut peut donc arriver
+  // après un clic sur « Tester » ou après la relecture d'une préférence.
+  const updateStatus = (
+    provider: string,
+    change: (previous: ProviderStatus | undefined) => ProviderStatus
+  ): void =>
+    setStatuses((prev) => {
+      const previous = prev.find((s) => s.provider === provider)
+      const next = change(previous)
+      return previous ? prev.map((s) => (s === previous ? next : s)) : [...prev, next]
+    })
+
   const raisonDe = (reason: unknown): string =>
     reason instanceof Error ? reason.message : String(reason)
   const noterEchec = (provider: string, reason: unknown): void =>
@@ -179,12 +267,8 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
     setTesting((t) => ({ ...t, [provider]: true }))
     oublierEchec(provider)
     try {
-      const res = (await window.api.providerTest(provider)) as { status: AuthStatus }
-      setStatuses((prev) =>
-        prev.map((s) =>
-          s.provider === provider ? { ...s, status: res.status, testable: s.testable } : s
-        )
-      )
+      const res = await window.api.providerTest(provider)
+      updateStatus(provider, (s) => ({ ...(s ?? statusOf(provider)), status: res.status }))
       if (res.status === 'authenticated') {
         const refreshed = await window.api.models(true).catch(() => null)
         if (Array.isArray(refreshed)) setModels(refreshed as RuntimeModel[])
@@ -213,6 +297,38 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
       noterEchec(provider, reason)
     } finally {
       setModePending((pending) => ({ ...pending, [provider]: false }))
+    }
+  }
+
+  const changeProviderSpeed = async (provider: string, fastMode: boolean): Promise<void> => {
+    const update = (change?: SpeedChange): void =>
+      setSpeedChanges((prev) => ({ ...prev, [provider]: change }))
+    update({ pending: true })
+    try {
+      const saved = await window.api.setProviderFastMode(provider, fastMode)
+      const recorded = 'fastMode' in saved ? saved.fastMode : undefined
+      const generation = reloadGenerationRef.current
+      const refreshed: ProviderStatus[] = await window.api.providerStatus()
+      const current = refreshed.find((s) => s.provider === provider)
+      if (
+        !current ||
+        (recorded ?? false) !== fastMode ||
+        (current.fastMode ?? false) !== fastMode
+      ) {
+        update({ pending: false })
+        return
+      }
+      // Garder le focus clavier et les autres fournisseurs intacts. Un nouveau chargement
+      // complet ou un test terminé entre-temps reste prioritaire pour l'authentification.
+      if (generation === reloadGenerationRef.current) {
+        const previous = statuses.find((s) => s.provider === provider)
+        updateStatus(provider, (s) =>
+          !s || s === previous ? current : { ...s, fastMode: current.fastMode }
+        )
+      }
+      update()
+    } catch (reason) {
+      update({ pending: false, reason: raisonDe(reason) })
     }
   }
 
@@ -398,6 +514,12 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
                   </button>
                 </span>
               </header>
+              <ProviderSpeed
+                status={st}
+                models={models}
+                change={speedChanges[provider]}
+                onChange={(fast) => void changeProviderSpeed(provider, fast)}
+              />
               {providerError[provider] && (
                 <p
                   className="router-account-error"

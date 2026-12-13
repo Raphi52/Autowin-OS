@@ -92,6 +92,7 @@ import type { BehaviourFile } from '../main/behaviour/behaviour-files'
 import type { ImportedModel } from '../main/modeles/models'
 import type { PromptCallRecord, CostBreakdownRow } from '../main/activity/prompt-observability'
 import type { ProviderDisplayStatus, ProviderStatus } from '../main/providers/provider-status'
+import type { ProviderState } from '../main/providers/provider-state-store'
 import type { SemanticTemporalProjectionV1 } from '../main/knowledge/semantic-temporal-projection'
 import type { BehaviourComposition } from '../main/behaviour/behaviour-composition'
 import type { BrainTrace } from '../main/activity/brain-trace-spool'
@@ -525,6 +526,7 @@ interface ChatApi {
     provider: string,
     mode: 'active' | 'standby'
   ) => Promise<{ mode: 'active' | 'standby' }>
+  setProviderFastMode: (provider: string, fastMode: boolean) => Promise<ProviderState>
   promptTraceSummary: () => Promise<NativePreflightTrace[]>
   authorizeDiagnostics: () => Promise<string | null>
   promptTracesGlobal: (capability: string) => Promise<NativePreflightTrace[]>

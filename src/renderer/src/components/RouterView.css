@@ -97,9 +97,11 @@
 .router-actions {
   margin-left: auto;
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
-.router-actions button {
+.router-actions button,
+.router-speed-options button {
   border: 1px solid var(--container-border);
   background: var(--surface-card);
   color: inherit;
@@ -112,6 +114,68 @@
 .router-actions button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+.router-speed {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.router-speed-choice,
+.router-speed-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.router-speed-choice > strong {
+  font-size: 0.9em;
+}
+.router-speed-options {
+  gap: 4px;
+}
+.router-speed-options button {
+  min-height: 32px;
+  min-width: 5em;
+}
+.router-speed-options button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.router-speed-options button[aria-pressed='true'] {
+  background: var(--surface-selected);
+  border-color: var(--gold);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.router-speed-options button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.router-speed-options button:disabled,
+.router-speed-options button[aria-disabled='true'] {
+  color: var(--text-dim);
+  cursor: default;
+}
+.router-speed-options button:disabled {
+  border: 1px dashed var(--text-dim);
+  background: none;
+}
+.router-speed-info {
+  margin-top: 6px;
+  display: grid;
+  gap: 2px;
+  font-size: 0.88em;
+  line-height: 1.45;
+}
+.router-speed-info > strong {
+  color: var(--warn);
+}
+.router-speed .router-account-error {
+  color: var(--text);
+  border-color: var(--err);
+  background: color-mix(in srgb, var(--err) 8%, transparent);
 }
 /* Retour au modèle du chat pour les petites tâches : même bouton que `.router-actions`. */
 .router-petites-taches-reset {
@@ -170,6 +234,8 @@
 }
 .router-models > li {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: baseline;
   gap: 8px;
   font-size: 0.9em;
