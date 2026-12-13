@@ -59,13 +59,19 @@ function commandSpec(options: CodexModelSourceOptions): { command: string; args:
   return { command: launcher.executable, args: [...launcher.prefixArgs, 'app-server'] }
 }
 
-/**
- * Interroge le catalogue du compte actuellement connecté au Codex CLI via le
- * protocole officiel app-server. Toutes les pages et les modèles masqués sont lus.
- */
-export async function listCodexAppServerModels(
-  options: CodexModelSourceOptions = {}
-): Promise<CodexAppServerModel[]> {
+type CodexRequest =
+  | { method: 'account/rateLimits/read' }
+  | {
+      method: 'model/list'
+      params: { cursor: string | null; limit: number; includeHidden: boolean }
+    }
+
+/** Une seule requête en attente par processus, du premier échange à la dernière page. */
+async function queryCodexAppServer<T>(
+  options: CodexModelSourceOptions,
+  first: CodexRequest,
+  read: (result: unknown) => { value: T } | { next: CodexRequest }
+): Promise<T> {
   const spec = commandSpec(options)
   const spawnFn: SpawnCodex =
     options.spawnFn ?? ((command, args, spawnOptions) => spawn(command, args, spawnOptions))
@@ -75,17 +81,14 @@ export async function listCodexAppServerModels(
   })
   const timeoutMs = options.timeoutMs ?? 10_000
 
-  return new Promise<CodexAppServerModel[]>((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     let settled = false
-    let nextId = 1
     let pendingId = 1
-    let pages = 0
-    const models: CodexAppServerModel[] = []
-    const seenCursors = new Set<string>()
     const stderr: string[] = []
     const lines = createInterface({ input: child.stdout })
 
     const cleanup = (): void => {
+      settled = true
       clearTimeout(timeout)
       lines.close()
       try {
@@ -95,34 +98,20 @@ export async function listCodexAppServerModels(
       }
       killEscalate(child)
     }
-    const finish = (error?: Error): void => {
+    const fail = (error: Error): void => {
       if (settled) return
-      settled = true
       cleanup()
-      if (error) reject(error)
-      else resolve(models)
+      reject(error)
     }
     const send = (message: unknown): void => {
       child.stdin.write(`${JSON.stringify(message)}\n`)
     }
-    const requestPage = (cursor: string | null): void => {
-      if (cursor !== null) {
-        if (seenCursors.has(cursor)) {
-          finish(new Error(`Curseur de pagination Codex cyclique: ${cursor}`))
-          return
-        }
-        seenCursors.add(cursor)
-      }
-      pendingId = ++nextId
-      send({
-        id: pendingId,
-        method: 'model/list',
-        params: { cursor, limit: 100, includeHidden: true }
-      })
+    const request = (query: CodexRequest): void => {
+      send({ id: ++pendingId, ...query })
     }
 
     const timeout = setTimeout(
-      () => finish(new Error(`Codex app-server silencieux après ${timeoutMs} ms`)),
+      () => fail(new Error(`Codex app-server silencieux après ${timeoutMs} ms`)),
       timeoutMs
     )
     timeout.unref?.()
@@ -130,12 +119,14 @@ export async function listCodexAppServerModels(
     child.stderr.on('data', (chunk: Buffer | string) => {
       if (stderr.join('').length < 4_096) stderr.push(String(chunk))
     })
-    child.once('error', (error) => finish(error))
+    child.once('error', fail)
+    child.stdin.on('error', fail)
+    lines.on('error', fail)
     child.once('close', (code) => {
       if (!settled) {
-        finish(
+        fail(
           new Error(
-            `Codex app-server fermé avant le catalogue (${code ?? 'signal'})${stderr.length ? `: ${stderr.join('').trim()}` : ''}`
+            `Codex app-server fermé avant la réponse à ${first.method} (${code ?? 'signal'})${stderr.length ? `: ${stderr.join('').trim()}` : ''}`
           )
         )
       }
@@ -145,39 +136,33 @@ export async function listCodexAppServerModels(
       let message: {
         id?: number
         error?: { message?: string }
-        result?: { data?: CodexAppServerModel[]; nextCursor?: string | null }
+        result?: unknown
       }
       try {
         message = JSON.parse(line)
       } catch {
         return
       }
-      if (message.id !== pendingId) return
+      if (message?.id !== pendingId) return
       if (message.error) {
-        finish(new Error(message.error.message ?? 'Erreur Codex app-server'))
+        fail(new Error(message.error.message ?? 'Erreur Codex app-server'))
         return
       }
       if (pendingId === 1) {
         send({ method: 'initialized' })
-        requestPage(null)
+        request(first)
         return
       }
-      if (!Array.isArray(message.result?.data)) {
-        finish(new Error('Réponse model/list Codex invalide'))
-        return
+      try {
+        const reply = read(message.result)
+        if ('next' in reply) request(reply.next)
+        else {
+          cleanup()
+          resolve(reply.value)
+        }
+      } catch (error) {
+        fail(error instanceof Error ? error : new Error(String(error)))
       }
-      models.push(...message.result.data)
-      pages += 1
-      const cursor = message.result.nextCursor
-      if (!cursor) {
-        finish()
-        return
-      }
-      if (pages >= 50) {
-        finish(new Error('Pagination Codex incomplète après 50 pages'))
-        return
-      }
-      requestPage(cursor)
     })
 
     send({
@@ -188,5 +173,49 @@ export async function listCodexAppServerModels(
         capabilities: {}
       }
     })
+  })
+}
+
+/** Catalogue du compte connecté, toutes les pages et les modèles masqués compris. */
+export function listCodexAppServerModels(
+  options: CodexModelSourceOptions = {}
+): Promise<CodexAppServerModel[]> {
+  const models: CodexAppServerModel[] = []
+  const seenCursors = new Set<string>()
+  const page = (cursor: string | null): CodexRequest => ({
+    method: 'model/list',
+    params: { cursor, limit: 100, includeHidden: true }
+  })
+  return queryCodexAppServer<CodexAppServerModel[]>(options, page(null), (raw) => {
+    const result = raw as { data?: CodexAppServerModel[]; nextCursor?: string | null }
+    if (!Array.isArray(result?.data)) throw new Error('Réponse model/list Codex invalide')
+    models.push(...result.data)
+    const cursor = result.nextCursor
+    if (!cursor) return { value: models }
+    if (seenCursors.size + 1 >= 50) throw new Error('Pagination Codex incomplète après 50 pages')
+    if (seenCursors.has(cursor)) throw new Error(`Curseur de pagination Codex cyclique: ${cursor}`)
+    seenCursors.add(cursor)
+    return { next: page(cursor) }
+  })
+}
+
+interface CodexLimits {
+  limitId?: string | null
+  primary?: unknown
+  secondary?: unknown
+}
+
+export interface CodexRateLimitsResponse {
+  rateLimits?: CodexLimits
+  rateLimitsByLimitId?: Record<string, CodexLimits> | null
+}
+
+/** Lecture seule du compte connecté. https://developers.openai.com/codex/app-server/ § Rate limits (ChatGPT). */
+export function readCodexRateLimits(
+  options: CodexModelSourceOptions = {}
+): Promise<CodexRateLimitsResponse> {
+  return queryCodexAppServer(options, { method: 'account/rateLimits/read' }, (result) => {
+    if (!result || typeof result !== 'object') throw new Error('Réponse de quota Codex invalide')
+    return { value: result as CodexRateLimitsResponse }
   })
 }

@@ -4,10 +4,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
-import { listCodexAppServerModels, type CodexAppServerModel } from './codex-model-source'
+import {
+  listCodexAppServerModels,
+  readCodexRateLimits,
+  type CodexAppServerModel
+} from './codex-model-source'
 
 function fakeAppServer(
-  pages: Record<string, { data: CodexAppServerModel[]; nextCursor?: string }>
+  pages: Record<string, { data: CodexAppServerModel[]; nextCursor?: string }>,
+  limits?: unknown
 ) {
   const stdout = new PassThrough()
   const stderr = new PassThrough()
@@ -36,16 +41,34 @@ function fakeAppServer(
       if (request.method === 'initialize') {
         stdout.write(`${JSON.stringify({ id: request.id, result: { userAgent: 'fixture' } })}\n`)
       }
+      if (request.method === 'account/rateLimits/read') {
+        stdout.write(`${JSON.stringify({ id: request.id, result: limits })}\n`)
+      }
       if (request.method === 'model/list') {
         const page = pages[request.params?.cursor ?? 'first']
         if (page) stdout.write(`${JSON.stringify({ id: request.id, result: page })}\n`)
       }
     }
   })
-  return { child, requests }
+  // Les tests du protocole ne dépendent ni d'APPDATA ni d'un vrai binaire sur le poste.
+  const options = { codexBin: 'codex-factice', spawnFn: () => child as never, timeoutMs: 1_000 }
+  return { child, requests, options }
 }
 
 describe('Codex app-server model source', () => {
+  it('lit le quota du compte sans lancer de tour ni interroger le catalogue', async () => {
+    const limits = { rateLimits: { primary: { usedPercent: 0, windowDurationMins: 10080 } } }
+    const fixture = fakeAppServer({}, limits)
+    const result = await readCodexRateLimits(fixture.options)
+    expect(result).toEqual(limits)
+    expect(fixture.requests.map((request) => request.method)).toEqual([
+      'initialize',
+      'initialized',
+      'account/rateLimits/read'
+    ])
+    expect(fixture.child.kill).toHaveBeenCalled()
+  })
+
   it('initializes the CLI, follows pagination and includes hidden account models', async () => {
     const fixture = fakeAppServer({
       first: {
@@ -79,14 +102,7 @@ describe('Codex app-server model source', () => {
       }
     })
 
-    const models = await listCodexAppServerModels({
-      spawnFn: vi.fn(() => fixture.child as never),
-      // La suite redirige `APPDATA` vers un dossier de test isole : la resolution du CLI y echoue
-      // (`Codex CLI npm introuvable`). Ces tests portent sur le PROTOCOLE app-server, pas sur la
-      // resolution — `codexBin` la court-circuite, et `spawnFn` factice rend le chemin sans effet.
-      codexBin: 'codex-factice',
-      timeoutMs: 1_000
-    })
+    const models = await listCodexAppServerModels(fixture.options)
 
     expect(models.map((model) => model.model)).toEqual(['gpt-5.6-sol', 'codex-auto-review'])
     expect(models[0]).toMatchObject({
@@ -112,16 +128,9 @@ describe('Codex app-server model source', () => {
   it('fails closed and terminates a silent app-server after the deadline', async () => {
     const fixture = fakeAppServer({})
 
-    await expect(
-      listCodexAppServerModels({
-        spawnFn: vi.fn(() => fixture.child as never),
-      // La suite redirige `APPDATA` vers un dossier de test isole : la resolution du CLI y echoue
-      // (`Codex CLI npm introuvable`). Ces tests portent sur le PROTOCOLE app-server, pas sur la
-      // resolution — `codexBin` la court-circuite, et `spawnFn` factice rend le chemin sans effet.
-      codexBin: 'codex-factice',
-        timeoutMs: 10
-      })
-    ).rejects.toThrow(/silencieux/i)
+    await expect(listCodexAppServerModels({ ...fixture.options, timeoutMs: 10 })).rejects.toThrow(
+      /silencieux/i
+    )
     expect(fixture.child.kill).toHaveBeenCalled()
   })
 
@@ -140,16 +149,7 @@ describe('Codex app-server model source', () => {
     )
     const fixture = fakeAppServer(pages)
 
-    await expect(
-      listCodexAppServerModels({
-        spawnFn: vi.fn(() => fixture.child as never),
-      // La suite redirige `APPDATA` vers un dossier de test isole : la resolution du CLI y echoue
-      // (`Codex CLI npm introuvable`). Ces tests portent sur le PROTOCOLE app-server, pas sur la
-      // resolution — `codexBin` la court-circuite, et `spawnFn` factice rend le chemin sans effet.
-      codexBin: 'codex-factice',
-        timeoutMs: 1_000
-      })
-    ).rejects.toThrow(/pagination/i)
+    await expect(listCodexAppServerModels(fixture.options)).rejects.toThrow(/pagination/i)
     expect(fixture.requests.filter((request) => request.method === 'model/list')).toHaveLength(50)
   })
 
@@ -158,16 +158,7 @@ describe('Codex app-server model source', () => {
       first: { data: [], nextCursor: 'first' }
     })
 
-    await expect(
-      listCodexAppServerModels({
-        spawnFn: vi.fn(() => fixture.child as never),
-      // La suite redirige `APPDATA` vers un dossier de test isole : la resolution du CLI y echoue
-      // (`Codex CLI npm introuvable`). Ces tests portent sur le PROTOCOLE app-server, pas sur la
-      // resolution — `codexBin` la court-circuite, et `spawnFn` factice rend le chemin sans effet.
-      codexBin: 'codex-factice',
-        timeoutMs: 1_000
-      })
-    ).rejects.toThrow(/curseur/i)
+    await expect(listCodexAppServerModels(fixture.options)).rejects.toThrow(/curseur/i)
     expect(fixture.requests.filter((request) => request.method === 'model/list')).toHaveLength(2)
   })
 })
