@@ -44,13 +44,13 @@ const rendre = (texte: string): HTMLElement | null => {
   return container.querySelector('.md-final-summary')
 }
 
-const trio = (fait: string): string =>
+const trio = (fait: string, recommandation = '👉 Recommandé — relancer.'): string =>
   [
     fait,
     '1. Corrigé le défaut.',
     '📍 Maintenant — état courant.',
     '⏳ Reste à faire — rien.',
-    '👉 Recommandé — relancer.'
+    recommandation
   ].join('\n')
 
 describe('le liseré du bloc de clôture s’ouvre et se ferme au bon endroit', () => {
@@ -94,6 +94,40 @@ describe('le liseré du bloc de clôture s’ouvre et se ferme au bon endroit', 
     const recoLongue = [trio('✅ Fait'), 'Suite immédiate de la recommandation.'].join('\n')
     expect(rendre(recoLongue)?.textContent).toContain('Suite immédiate')
   })
+
+  it('ne prend pas le paragraphe suivant si le conseil figure déjà sur la ligne du titre', () => {
+    const cadre = rendre(trio('✅ Fait') + '\n\nUne précision indépendante.')
+    expect(cadre?.textContent).toContain('relancer.')
+    expect(cadre?.textContent).not.toContain('Une précision')
+    expect(container.textContent).toContain('Une précision')
+  })
+
+  it.each(['👉 Recommandé', '**👉 Recommandé**', '👉 **Recommandé** :'])(
+    'inclut le premier paragraphe après le titre seul « %s » et laisse la note dehors',
+    (titre) => {
+      const texte = [
+        trio('✅ Fait', titre),
+        'Construire le film autour de cette journée.\nCommencer par le travail déjà accompli.',
+        'Note indépendante.'
+      ].join('\n\n')
+
+      const cadre = rendre(texte)
+      expect(cadre?.textContent).toContain('Construire le film')
+      expect(cadre?.textContent).toContain('Commencer par le travail')
+      expect(cadre?.textContent).not.toContain('Note indépendante')
+      expect(container.textContent).toContain('Note indépendante')
+    }
+  )
+
+  it.each(['⚠️ Avertissement', '## Autre sujet', '```txt\nExemple\n```'])(
+    'laisse hors du cadre le bloc distinct « %s » après un titre sans conseil',
+    (suite) => {
+      const cadre = rendre(trio('✅ Fait', '👉 Recommandé') + '\n\n' + suite)
+      expect(cadre?.textContent).toContain('Recommandé')
+      expect(cadre?.textContent).not.toMatch(/Avertissement|Autre sujet|Exemple/u)
+      expect(container.textContent).toMatch(/Avertissement|Autre sujet|Exemple/u)
+    }
+  )
 
   it('garde dans le cadre la rubrique facultative « ❓ À éclaircir », posée avant la recommandation', () => {
     const avecQuestions = [
