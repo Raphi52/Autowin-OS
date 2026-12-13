@@ -1,5 +1,6 @@
 import { abortFailure } from './abort-diagnostic'
 import { ProviderCallError } from './types'
+import { confirmerFastResponses, droitFast, porteeRefusFast, type DroitFast } from './fast-mode'
 import type {
   Message,
   PromptEnvelope,
@@ -34,10 +35,11 @@ import {
   verifierControlesCodex
 } from './hooks-des-cli'
 import { autowinAppDataRoot } from '../app/app-data'
-import { envDuCoffre } from './cles-du-coffre'
+import { envDuCoffre, EXCLUSIONS_COFFRE } from './cles-du-coffre'
 import { AUTOWIN_WORKSPACE_ENV } from '../../shared/app-identity'
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import type { ProviderArtifactCandidate } from '../../shared/artifacts'
@@ -667,58 +669,60 @@ async function executerCodex(
           // Les contrôles tiers que le poste déclare de confiance : une donnée hors git, jamais le code.
           controlesDeConfiance: join(autowinAppDataRoot(), FICHIER_CONTROLES_DE_CONFIANCE)
         })
-  const spec = codexExecSpec(
-    execution.cwd,
-    model,
-    execution.sandbox,
-    opts.reasoningEffort,
-    undefined,
-    undefined,
-    undefined,
-    {
-      images,
-      config: [...(mcp?.config ?? [])],
-      controlesVerifies: controles.contourner,
-      fastMode: opts.fastMode
-    }
-  )
   const mutationBefore =
     execution.causallyIsolated && execution.sandbox !== 'read-only'
-      ? await captureWorkspaceMutationSnapshot(spec.cwd, execution.causalWatchPaths)
+      ? await captureWorkspaceMutationSnapshot(execution.cwd, execution.causalWatchPaths)
       : undefined
   if (opts.signal?.aborted) throw abortFailure('codex exec', opts.signal)
-  // Seulement pour un lancement qui a vraiment lieu : un tour annulé avant n'a rien à signaler.
-  if (controles.avertissement)
-    onProgress?.({ delta: '', reasoning: `⚠️ ${controles.avertissement}` })
-  const prompt = [
-    opts.system,
-    ...messages.filter((message) => message.role !== 'system').map((m) => m.content),
-    pieces?.promptSuffix.trim()
-  ]
-    .filter(Boolean)
-    .join('\n\n')
-  opts.observePrompt?.({
-    provider: 'codex',
-    model,
-    transport: `Codex CLI exec JSONL · ${execution.sandbox}`,
-    system: opts.system,
-    messages: messages.filter((message) => message.role !== 'system'),
-    options: {
-      argv: spec.args[0] === 'exec' ? spec.args : spec.args.slice(1),
-      fastModeRequested: opts.fastMode === true,
-      cwd: spec.cwd,
-      sandbox: execution.sandbox
-    },
-    limitation:
-      'Arguments exacts remis au CLI Codex ; ses instructions internes ne sont pas exposées.'
-  })
-  assertArgvWithinLimit('codex exec', spec.args) // le prompt part sur stdin ; garde anti-régression
-  // LA COPIE DU FIL S'OUVRE À SA PREMIÈRE ÉCRITURE (`copies/copie-a-la-demande-app.ts`). Seulement si
-  // Codex fait tourner ses contrôles personnels pour ce lancement : sans eux, personne ne la demande.
+  // LA COPIE DU FIL S'OUVRE À SA PREMIÈRE ÉCRITURE. Préparer l'environnement avant de
+  // contrôler le compte, après les dernières attentes et juste avant de former la commande.
   const copieALaDemande = controles.contourner
-    ? await armerCopieALaDemandeDuCli({ conversationId: opts.conversationId, cwd: spec.cwd })
+    ? await armerCopieALaDemandeDuCli({ conversationId: opts.conversationId, cwd: execution.cwd })
     : undefined
   return await new Promise<SendResult>((resolvePromise, reject) => {
+    if (opts.signal?.aborted) throw abortFailure('codex exec', opts.signal)
+    const droit = opts.fastMode === true ? droitFastCodex(model, opts, 'codex-exec') : undefined
+    const spec = codexExecSpec(
+      execution.cwd,
+      model,
+      execution.sandbox,
+      opts.reasoningEffort,
+      undefined,
+      undefined,
+      undefined,
+      {
+        images,
+        config: [...(mcp?.config ?? [])],
+        controlesVerifies: controles.contourner,
+        fastMode: Boolean(droit)
+      }
+    )
+    // Seulement pour un lancement qui a vraiment lieu : un tour annulé avant n'a rien à signaler.
+    if (controles.avertissement)
+      onProgress?.({ delta: '', reasoning: `⚠️ ${controles.avertissement}` })
+    const prompt = [
+      opts.system,
+      ...messages.filter((message) => message.role !== 'system').map((m) => m.content),
+      pieces?.promptSuffix.trim()
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+    opts.observePrompt?.({
+      provider: 'codex',
+      model,
+      transport: `Codex CLI exec JSONL · ${execution.sandbox}`,
+      system: opts.system,
+      messages: messages.filter((message) => message.role !== 'system'),
+      options: {
+        argv: spec.args[0] === 'exec' ? spec.args : spec.args.slice(1),
+        fastModeRequested: Boolean(droit),
+        cwd: spec.cwd,
+        sandbox: execution.sandbox
+      },
+      limitation:
+        'Arguments exacts remis au CLI Codex ; ses instructions internes ne sont pas exposées.'
+    })
+    assertArgvWithinLimit('codex exec', spec.args) // le prompt part sur stdin ; garde anti-régression
     const spawnToken = randomUUID()
     execution.onSpawnIntent?.(spawnToken, true)
     // Lancement par la couche COMMUNE : sortie vers un journal fichier, processus detache. Avant,
@@ -898,15 +902,10 @@ async function executerCodex(
           `diagnostic=${diagnostic}`
         ].join('\n')
         const echec = codexStructuralFailure(new Error(`codex exec échec\n${termination}`))
-        // Un refus du palier concerne cet appel, pas le fournisseur entier. Conserver
-        // notamment la classification existante d'un quota épuisé.
+        // Conserver la classification existante d'un quota épuisé.
         if (
-          opts.fastMode === true &&
           !(echec instanceof CodexStructuralFailure) &&
-          /service[_ ]tier|fast[_ ]mode/i.test(diagnostic) &&
-          /not (?:available|supported|allowed|enabled|permitted)|unavailable|unsupported|disabled|forbidden|denied/i.test(
-            diagnostic.replaceAll('_', ' ')
-          )
+          signalerRefusCodex(droit, opts, diagnostic)
         ) {
           reject(new ProviderCallError(echec.message, { retryable: false }))
           return
@@ -1050,6 +1049,66 @@ function accountIdFromJwt(token: string): string | undefined {
   }
 }
 
+// Les deux connexions sont indépendantes. La date et l'identité du fichier permettent de
+// périmer un relevé dès le changement de session, sans jamais lire le contenu d'auth.json.
+export function compteFastCodex(
+  voie: 'codex-exec' | 'codex-responses',
+  env: NodeJS.ProcessEnv = process.env
+): string | undefined {
+  // Une clé imposée à exec peut remplacer la session dont app-server a vérifié les droits.
+  if (voie === 'codex-exec' && EXCLUSIONS_COFFRE.codex.some((nom) => nom in env)) return
+  const dossier =
+    voie === 'codex-exec'
+      ? env.CODEX_HOME?.trim() || join(homedir(), '.codex')
+      : autowinAppDataRoot()
+  const fichier = join(dossier, 'auth.json')
+  try {
+    const info = statSync(fichier, { throwIfNoEntry: false })
+    return info?.isFile()
+      ? `${fichier}:${info.ino}:${info.size}:${info.ctimeMs}:${info.mtimeMs}`
+      : undefined
+  } catch {
+    // Un profil illisible n'autorise rien, sans casser le catalogue ni l'envoi Standard.
+    return undefined
+  }
+}
+
+function voieChatCodex(): 'codex-exec' | 'codex-responses' {
+  return existsSync(join(autowinAppDataRoot(), 'auth.json')) ? 'codex-responses' : 'codex-exec'
+}
+
+export function droitFastCodex(
+  model: string | undefined,
+  opts: SendOptions,
+  voie: 'codex-exec' | 'codex-responses' = opts.execution ? 'codex-exec' : voieChatCodex()
+): ReturnType<typeof droitFast> {
+  const env = opts.execution?.agentEnv
+  return droitFast(
+    voie,
+    compteFastCodex(voie, env ? { ...process.env, ...env } : process.env),
+    model
+  )
+}
+
+function signalerRefusCodex(
+  droit: DroitFast | undefined,
+  opts: SendOptions,
+  message: string
+): boolean {
+  if (!droit) return false
+  const texte = message.replaceAll('_', ' ')
+  if (
+    !/service tier|fast mode|priority (?:tier|processing)/i.test(texte) ||
+    /temporar|cooldown|rate limit|try again|overload/i.test(texte) ||
+    !/not (?:available|supported|allowed|enabled|permitted)|unavailable|unsupported|disabled|forbidden|denied/i.test(
+      texte
+    )
+  )
+    return false
+  droit.refuser(opts, 'service_tier_denied', porteeRefusFast(texte))
+  return true
+}
+
 export interface CodexAdapterOptions {
   fetchFn?: FetchLike
   /** Fournit/rafraîchit les tokens ; défaut = store Autowin OS. */
@@ -1086,13 +1145,15 @@ export class CodexAdapter implements ProviderAdapter {
   }
 
   describePrompt(messages: Message[], opts: SendOptions, model?: string): PromptEnvelope {
+    const responses = !opts.execution && this.loadTokensFn() !== null
+    const voie = responses ? 'codex-responses' : 'codex-exec'
+    const cible = model ?? opts.model ?? this.model
     return {
       provider: this.id,
-      model: model ?? opts.model ?? this.model,
-      transport:
-        !opts.execution && this.loadTokensFn()
-          ? 'Codex Responses API · instructions + input'
-          : 'Codex CLI exec · système + fil',
+      model: cible,
+      transport: responses
+        ? 'Codex Responses API · instructions + input'
+        : 'Codex CLI exec · système + fil',
       system: opts.system,
       systemBlocks: opts.systemBlocks,
       contextBlocks: opts.contextBlocks,
@@ -1101,7 +1162,7 @@ export class CodexAdapter implements ProviderAdapter {
         store: false,
         stream: true,
         effort: opts.reasoningEffort,
-        fastModeRequested: opts.fastMode === true
+        fastModeRequested: opts.fastMode === true && Boolean(droitFastCodex(cible, opts, voie))
       },
       limitation:
         'Corps applicatif capturé avant sérialisation. Les instructions internes du service Codex ne sont pas exposées.'
@@ -1174,6 +1235,8 @@ export class CodexAdapter implements ProviderAdapter {
     }
     const system = opts.system
     const systemInjected = typeof system === 'string' && system.length > 0
+    // L'identité de la session doit rester la même pendant la lecture et tout renouvellement.
+    const avantLecture = compteFastCodex('codex-responses')
     const token = await this.accessToken()
 
     // Responses API : `instructions` = système natif ; `input` = historique (role=system ignoré).
@@ -1187,6 +1250,9 @@ export class CodexAdapter implements ProviderAdapter {
     // L'effort DOIT être clampé au set Responses (low|medium|high) : un effort maison (ultra/xhigh/max)
     // envoyé brut fait échouer la requête en HTTP 400.
     const apiEffort = codexApiEffort(opts.reasoningEffort)
+    const compte = avantLecture === compteFastCodex('codex-responses') ? avantLecture : undefined
+    const accord = droitFast('codex-responses', compte, opts.model ?? this.model)
+    const droit = opts.fastMode === true ? accord : undefined
     const body = {
       model: opts.model ?? this.model,
       instructions: systemInjected ? system : undefined,
@@ -1195,7 +1261,7 @@ export class CodexAdapter implements ProviderAdapter {
       stream: true,
       // https://developers.openai.com/api/docs/guides/fast-mode — le service peut rétrograder
       // la demande. Seule la réponse ferait foi sur le palier effectivement facturé.
-      ...(opts.fastMode === true ? { service_tier: 'priority' } : {}),
+      ...(droit ? { service_tier: 'priority' } : {}),
       reasoning: apiEffort ? { effort: apiEffort } : undefined
     }
     const serializedBody = JSON.stringify(body)
@@ -1205,7 +1271,7 @@ export class CodexAdapter implements ProviderAdapter {
       transport: 'Codex Responses API fetch body',
       system: body.instructions,
       messages: [{ role: 'user', content: serializedBody }],
-      options: { body, fastModeRequested: opts.fastMode === true },
+      options: { body, fastModeRequested: Boolean(droit) },
       limitation:
         'Corps JSON exact remis a fetch. Les instructions internes du service Codex ne sont pas exposees.'
     })
@@ -1232,9 +1298,10 @@ export class CodexAdapter implements ProviderAdapter {
       const echec = codexStructuralFailure(
         new Error(`codex responses HTTP ${res.status}${detail ? ` — ${detail.slice(0, 600)}` : ''}`)
       )
+      const refus = signalerRefusCodex(droit, opts, detail)
       if (
-        opts.fastMode === true &&
-        [400, 403].includes(res.status) &&
+        droit &&
+        (refus || [400, 403].includes(res.status)) &&
         !(echec instanceof CodexStructuralFailure)
       )
         throw new ProviderCallError(echec.message, { retryable: false })
@@ -1263,6 +1330,8 @@ export class CodexAdapter implements ProviderAdapter {
           error?: { message?: string }
           response?: {
             id?: string
+            model?: string
+            service_tier?: string
             error?: { message?: string }
             usage?: {
               input_tokens?: number
@@ -1288,6 +1357,7 @@ export class CodexAdapter implements ProviderAdapter {
         // ne doit ni produire un succès vide, ni déclencher une nouvelle dépense.
         if (ev.type === 'response.failed' || ev.type === 'error') {
           const detail = ev.response?.error?.message ?? ev.error?.message ?? ev.message ?? ev.type
+          signalerRefusCodex(droit, opts, JSON.stringify(ev.response?.error ?? ev.error ?? ev))
           throw new ProviderCallError(`Codex Responses : ${String(detail).slice(0, 600)}`, {
             retryable: false
           })
@@ -1295,6 +1365,18 @@ export class CodexAdapter implements ProviderAdapter {
         if (ev.type === 'response.output_text.delta' && typeof ev.delta === 'string')
           return ev.delta
         if (ev.type === 'response.completed') {
+          // https://developers.openai.com/api/docs/guides/fast-mode — le palier retourné
+          // peut différer de la demande. Un appel déjà autorisé ne peut pas rétablir un
+          // droit retiré entre son départ et sa réponse par un refus concurrent.
+          const palier = ev.response?.service_tier
+          if (
+            !accord &&
+            compte &&
+            (palier === 'priority' || palier === 'fast') &&
+            ev.response?.model === body.model &&
+            compteFastCodex('codex-responses') === compte
+          )
+            confirmerFastResponses(compte, body.model)
           const measured = ev.response?.usage
           if (
             measured &&

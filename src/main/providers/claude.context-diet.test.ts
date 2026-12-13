@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import ts from 'typescript'
 import { argumentsModsAutowin } from './claude'
 
 /**
@@ -17,19 +18,31 @@ import { argumentsModsAutowin } from './claude'
  */
 const source = readFileSync(join(__dirname, 'claude.ts'), 'utf8')
 
+// Un « else » dans une fonction auxiliaire ne doit pas faire compter ses outils dans le chat.
+const fichier = ts.createSourceFile('claude.ts', source, ts.ScriptTarget.Latest)
+function conditionDans(racine: ts.Node, condition: string): ts.IfStatement {
+  function chercher(noeud: ts.Node): ts.IfStatement | undefined {
+    if (ts.isIfStatement(noeud) && noeud.expression.getText(fichier) === condition) return noeud
+    return ts.forEachChild(noeud, chercher)
+  }
+  const branche = chercher(racine)
+  if (!branche) throw new Error(`Condition introuvable dans claude.ts — ${condition}`)
+  return branche
+}
+
+const choix = conditionDans(fichier, 'execution')
+const execBlock = choix.thenStatement.getText(fichier)
+let alternative = choix.elseStatement
+while (alternative && ts.isIfStatement(alternative)) alternative = alternative.elseStatement
+if (!alternative || !ts.isBlock(alternative)) throw new Error('Branche du chat introuvable')
+const chat = alternative
+const chatBranch = chat.getText(fichier)
+
 describe('spawn CLI — regime de contexte', () => {
   it('restreint les outils CHARGES, pas seulement autorises', () => {
     expect(source).toContain("'--tools',")
     expect(source).toContain("'--allowedTools',")
     // Les deux doivent recevoir la MEME liste : sinon on autorise un outil non charge (ou l'inverse).
-    // Tranche bornee a la branche EXECUTEUR seule. Elle allait jusqu'a `systemPromptDir`, donc elle
-    // englobait aussi les branches suivantes ; depuis que celles-ci passent leur propre constante
-    // d'outils web, la tranche large voyait deux variables et le test echouait alors qu'aucune
-    // propriete n'etait cassee. C'est l'instrument qui etait trop large, pas le code qui a derive.
-    const execBlock = source.slice(
-      source.indexOf('if (execution) {'),
-      source.indexOf('} else if (materialized) {')
-    )
     /**
      * `--tools` recoit la liste a VIRGULES, `--allowedTools` la MEME liste en arguments SEPARES.
      *
@@ -47,16 +60,11 @@ describe('spawn CLI — regime de contexte', () => {
     // Mesuré sur le CLI 2.1.314 le 2026-10-31 : +3 211 jetons par appel (13 827 → 17 038). Sur 35
     // journaux de run en 3 jours : aucun `sleep` refusé, aucune tâche de fond restée ouverte. Le jour
     // où un run en aura besoin, ce test rouge rappellera ce coût : on ne le charge pas par symétrie.
-    const execBlock = source.slice(
-      source.indexOf('if (execution) {'),
-      source.indexOf('} else if (materialized) {')
-    )
     const outilsDuRun = execBlock.slice(execBlock.indexOf('const tools ='), execBlock.indexOf('args.push'))
     expect(outilsDuRun).toContain("'Read,Grep,Glob,Bash'")
     for (const absent of ['Monitor', 'TaskStop', 'OUTILS_ARRIERE_PLAN'])
       expect(outilsDuRun).not.toContain(absent)
     // Le chat les charge ET les autorise : un seul des deux serait un outil annoncé puis refusé.
-    const chatBranch = source.slice(source.indexOf('} else {'), source.indexOf('let settingsDir'))
     expect(chatBranch).toMatch(/'--tools',\s*OUTILS_TOUR_DE_CHAT,/)
     expect(chatBranch).toMatch(/\.\.\.autorises\(OUTILS_ARRIERE_PLAN\)/)
     // Sans dossier de travail, le tour n'a pas de shell : ni l'un ni l'autre n'y a sa place.
@@ -135,7 +143,6 @@ describe('spawn CLI — regime de contexte', () => {
     // La propriete « aucune ECRITURE » a donc ete RETIREE ici volontairement, pas cassee par
     // accident : ce qui la remplace est verifie par `claude.chat-full-tools.test.ts`, et la garde
     // d'ecriture reste, elle, sur le fond autonome (watchdog).
-    const chatBranch = source.slice(source.indexOf('} else {'), source.indexOf('let settingsDir'))
     expect(chatBranch).toContain("'--add-dir'")
     for (const outil of ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit']) {
       expect(chatBranch, `${outil} doit etre autorise sur le tour de chat`).toMatch(
@@ -148,14 +155,15 @@ describe('spawn CLI — regime de contexte', () => {
     // Ce test verrouillait l'inverse : Bash uniquement par perimetres `Bash(git …:*)`. La decision
     // utilisateur du 2026-08-26 l'a renverse. Ce qui reste FALSIFIABLE, et qui est le vrai risque :
     // que l'ouverture ait ete faite « en gros » et ait emporte le fond autonome avec elle.
-    const chatBranch = source.slice(source.indexOf('} else {'), source.indexOf('let settingsDir'))
     // Bash est desormais autorise NU sur le chat (plus aucun perimetre par prefixe).
     expect([...chatBranch.matchAll(/(?<![A-Za-z,])'Bash'/g)]).toHaveLength(1)
     expect(chatBranch).not.toContain('CHAT_READ_ONLY_SHELL')
 
     // DISCRIMINANT : la sous-branche `watchdog-read-only`, elle, ne recoit ni shell ni ecriture.
-    const debutWatchdog = source.indexOf("toolProfile === 'watchdog-read-only'")
-    const watchdog = source.slice(debutWatchdog, source.indexOf('} else {', debutWatchdog))
+    const watchdog = conditionDans(
+      chat,
+      "opts.toolProfile === 'watchdog-read-only'"
+    ).thenStatement.getText(fichier)
     for (const interdit of ['Bash', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']) {
       expect(watchdog, `${interdit} ne doit pas etre ouvert au fond autonome`).not.toMatch(
         new RegExp(`'${interdit}'`)
@@ -168,7 +176,6 @@ describe('spawn CLI — regime de contexte', () => {
     // de fonder une reponse et ne pouvait plus que deviner. La propriete a preserver n'etait pas
     // « aucun outil », c'etait « aucun dossier devine » — et elle tient toujours : rien n'est ajoute au
     // disque, seul le web reste. Changement demande par l'utilisateur le 2026-08-13.
-    const chatBranch = source.slice(source.indexOf('} else {'), source.indexOf('let settingsDir'))
     expect(chatBranch).not.toContain("'--add-dir', readOnlyWorkspace, '--tools', 'Read'")
     /**
      * Assertion recalee sur la PROPRIETE, pas sur la mise en forme.

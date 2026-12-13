@@ -6,15 +6,15 @@
  *    (`installed-untested`). La vraie validité vient d'un PROBE réel à la demande (bouton « Tester ») ;
  *    un probe qui timeout/jette → `unknown` (jamais `authenticated` par défaut).
  *
- * Claude et ChatGPT (`codex`) sont les seuls moteurs dont un statut est publié. Kimi et Gemini sont
- * retirés : plus de sondage, plus d'entrée dans la signature. Un état ENCORE enregistré sur disque
- * pour l'un d'eux est ignoré, jamais republié (contrôle négatif dans le banc).
+ * Les anciens identifiants `kimi` et `gemini` ne sont plus publiés, même si le disque les
+ * contient encore. L'accès actuel à Gemini porte l'identifiant `agy`.
  *
  * Module PUR (aucune I/O directe) : les entrées (présence CLI, résultat de probe) sont injectées,
  * donc entièrement testable hors réseau. Le câblage réel (adapter.auth(), appel minimal) vit dans
  * l'IPC main.
  */
 import { serviceHttpActif, type ServiceHttp } from './services-http'
+import type { ProviderState } from './provider-state-store'
 
 export type AuthStatus =
   | 'authenticated' // preuve réelle de validité
@@ -32,6 +32,8 @@ export type ProviderDisplayStatus = AuthStatus | 'standby' | 'ready'
 
 export interface ProviderStatus {
   provider: string
+  /** Choix mémorisé, indépendant des droits actuels et du statut de connexion. */
+  fastMode?: boolean
   status: ProviderDisplayStatus
   /** true si un bouton « Tester » (probe réel) a du sens pour ce provider dans cet état. */
   testable: boolean
@@ -39,14 +41,18 @@ export interface ProviderStatus {
   lastCheckedAt?: number
 }
 
-interface ProviderStateSnapshot {
-  mode: 'active' | 'standby'
-  lastProbe?: { status: AuthStatus; checkedAt: number }
+function preference(
+  provider: string,
+  state?: ProviderState
+): Pick<ProviderStatus, 'provider' | 'fastMode'> {
+  return typeof state?.fastMode === 'boolean'
+    ? { provider, fastMode: state.fastMode }
+    : { provider }
 }
 
 /** Coupe le callback avant tout spawn/réseau lorsque le provider est volontairement en veille. */
 export async function probePresenceUnlessStandby(
-  state: Pick<ProviderStateSnapshot, 'mode'>,
+  state: Pick<ProviderState, 'mode'>,
   probe: () => Promise<boolean>
 ): Promise<boolean> {
   return state.mode === 'standby' ? false : probe()
@@ -80,11 +86,12 @@ function isTestable(status: AuthStatus): boolean {
 function statutDuProvider(
   provider: string,
   cliResponds: boolean,
-  state: ProviderStateSnapshot | undefined
+  state: ProviderState | undefined
 ): ProviderStatus {
+  const choix = preference(provider, state)
   if (state?.mode === 'standby') {
     return {
-      provider,
+      ...choix,
       status: 'standby',
       testable: false,
       detail: 'En standby — aucun probe ni reconnexion automatique.'
@@ -92,7 +99,7 @@ function statutDuProvider(
   }
   if (state?.lastProbe) {
     return {
-      provider,
+      ...choix,
       status: state.lastProbe.status,
       // Un probe persisté est une preuve datée, jamais un oracle courant : toujours retestable.
       testable: true,
@@ -100,7 +107,7 @@ function statutDuProvider(
     }
   }
   const fallback = presenceStatus(cliResponds)
-  return { provider, status: fallback, testable: isTestable(fallback) }
+  return { ...choix, status: fallback, testable: isTestable(fallback) }
 }
 
 /**
@@ -110,14 +117,15 @@ function statutDuProvider(
 export function statutsServicesHttp(
   services: readonly ServiceHttp[],
   env: NodeJS.ProcessEnv,
-  states?: Partial<Record<string, ProviderStateSnapshot>>
+  states?: Partial<Record<string, ProviderState>>
 ): ProviderStatus[] {
   return services.map((s) => {
     if (states?.[s.id]?.mode === 'standby') return statutDuProvider(s.id, false, states[s.id])
-    if (serviceHttpActif(s, env)) return { provider: s.id, status: 'ready', testable: false }
+    const choix = preference(s.id, states?.[s.id])
+    if (serviceHttpActif(s, env)) return { ...choix, status: 'ready', testable: false }
     const variable = s.apiKeyEnv ?? s.activeEnv ?? '?'
     return {
-      provider: s.id,
+      ...choix,
       status: 'absent',
       testable: false,
       detail: s.apiKeyEnv ? `Clé manquante (${variable})` : `Service local non activé (${variable})`
@@ -139,7 +147,7 @@ export function buildProviderStatuses(inputs: {
    * disque peut encore porter des entrées de moteurs RETIRÉS, et la garde est de ne pas les
    * publier — pas de refuser de les lire.
    */
-  states?: Partial<Record<string, ProviderStateSnapshot>>
+  states?: Partial<Record<string, ProviderState>>
 }): ProviderStatus[] {
   return [
     statutDuProvider('claude', inputs.claudeResponds, inputs.states?.claude),

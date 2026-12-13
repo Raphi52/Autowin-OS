@@ -117,6 +117,12 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
     teteRetenueParLeVerrou
   } = ctx
   let disposed = false
+  let generationComptes = 0
+  const relireIdentite = (): void => {
+    void refreshRuntimeIdentity().catch((error: unknown) =>
+      traceSilentFailure('chat-runtime', error)
+    )
+  }
   const selectionInitiale = Promise.resolve().then(async () => {
     await refreshConvs()
     // ALIGNEMENT AU MONTAGE : le main est la source de vérité de la conversation active. Le scout
@@ -148,7 +154,7 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
     } catch {
       // L'alignement est un confort : son échec ne doit pas empêcher la vue de fonctionner.
     }
-    void refreshRuntimeIdentity()
+    relireIdentite()
     void Promise.resolve(window.api.behaviourComposition?.())
       .then((comp) => {
         if (!disposed && comp?.inspection?.workspace) {
@@ -370,14 +376,19 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
         // Écrite en fin de tour, une fiche neuve se montre sans rouvrir le fil.
         void refreshFiches()
       }
-      if (e.scope === 'roles') refreshRuntimeIdentity()
+      if (e.scope === 'roles' || e.scope === 'claudeAccounts') relireIdentite()
       // Le compte Claude actif a change COTE MAIN (depart d'un tour, rotation sur quota epuise) :
       // la puce « compte actif » et la barre de quota parlaient encore de l'ancien.
       if (e.scope === 'claudeAccounts') {
+        const generation = ++generationComptes
+        // Ne pas rattacher les nouveaux droits au compte précédent si le catalogue revient avant.
+        setComptesClaude(null)
         void window.api
           .claudeAccounts?.()
           .then((payload) => {
-            if (payload && payload.accounts.length > 0) setComptesClaude(payload)
+            if (!disposed && generation === generationComptes && payload?.accounts.length) {
+              setComptesClaude(payload)
+            }
           })
           .catch((error: unknown) => traceSilentFailure('claude-accounts-refresh', error))
         window.dispatchEvent(new CustomEvent('autowin:quotas-stale'))

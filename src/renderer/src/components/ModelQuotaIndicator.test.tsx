@@ -596,3 +596,178 @@ describe('indicateur de quotas modèles', () => {
     await act(async () => root.unmount())
   })
 })
+
+/*
+ * LES COMPTES DE LA BARRE DE QUOTA SUIVENT L'ONGLET OUVERT, comme ceux du sélecteur de modèle.
+ * Entrée qui ferait échouer ces tests si la correction était fausse : quotas Claude ET Gemini,
+ * comptes Claude fournis, onglet Gemini cliqué → ni compte Claude, ni compte Gemini avant la
+ * correction ; après, les comptes Gemini de l'application.
+ */
+describe('indicateur de quotas — comptes de l’onglet ouvert', () => {
+  beforeAll(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  })
+  afterEach(() => {
+    document.body.replaceChildren()
+    window.localStorage.removeItem('autowin:quota-provider')
+    Reflect.deleteProperty(window, 'api')
+    vi.restoreAllMocks()
+  })
+
+  const quota = (provider: string, label: string) => ({
+    modelId: `${provider}/x`,
+    model: 'x',
+    label,
+    provider,
+    shared: true,
+    status: 'fresh',
+    source: label,
+    observedAt: '2026-12-13T08:00:00.000Z',
+    windows: [{ id: 'five-hour', label: '5 h', usedPercent: 40, remainingPercent: 60 }]
+  })
+  const chargeGemini = (actif: string) => ({
+    activeId: actif,
+    addPending: false,
+    accounts: [
+      {
+        id: 'default',
+        displayName: 'perso@exemple.fr',
+        tier: 'gratuit',
+        active: actif === 'default'
+      },
+      { id: 'agy-2', displayName: 'pro@exemple.fr', tier: 'payant', active: actif === 'agy-2' }
+    ]
+  })
+  const comptesClaude = {
+    accounts: [{ id: 'default', displayName: 'Compte Claude principal', tier: 'max' }],
+    selectedId: undefined,
+    activeId: 'default',
+    busy: false,
+    error: null,
+    onSelect: () => {}
+  }
+
+  const monter = async (surcharges: Record<string, unknown> = {}, comptesGemini = true) => {
+    const api = {
+      modelQuotas: vi.fn(async () => ({
+        observedAt: '2026-12-13T08:00:00.000Z',
+        summary: { remainingPercent: 60, status: 'healthy' },
+        models: [quota('claude', 'Claude Opus'), quota('agy', 'Gemini')]
+      })),
+      agyAccounts: vi.fn(async () => chargeGemini('default')),
+      agyAccountSwitch: vi.fn(async (id: string) => chargeGemini(id)),
+      agyAccountAdd: vi.fn(async () => chargeGemini('default')),
+      onAppEvent: vi.fn(() => () => {}),
+      ...surcharges
+    }
+    Object.defineProperty(window, 'api', { configurable: true, value: api })
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(
+        createElement(ModelQuotaIndicator, {
+          provider: 'claude',
+          comptes: comptesClaude,
+          comptesGemini
+        })
+      )
+      await Promise.resolve()
+    })
+    await act(async () => {
+      ;(document.body.querySelector('[data-testid="model-quota-trigger"]') as HTMLElement).click()
+    })
+    return { api, root }
+  }
+  const ongletGemini = async (): Promise<void> => {
+    await act(async () => {
+      ;(
+        document.body.querySelector('[data-testid="model-quota-provider-agy"]') as HTMLElement
+      ).click()
+    })
+  }
+
+  it('onglet Claude : les comptes Claude, aucun compte Gemini', async () => {
+    const { api, root } = await monter()
+    expect(document.body.querySelector('[data-testid="model-quota-accounts"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="model-quota-gemini-accounts"]')).toBeNull()
+    expect(api.agyAccounts).not.toHaveBeenCalled()
+    await act(async () => root.unmount())
+  })
+
+  it('onglet Gemini : les comptes Gemini avec leur niveau, plus aucun compte Claude', async () => {
+    const { root } = await monter()
+    await ongletGemini()
+    expect(document.body.querySelector('[data-testid="model-quota-accounts"]')).toBeNull()
+    const bloc = document.body.querySelector('[data-testid="model-quota-gemini-accounts"]')
+    expect(bloc).not.toBeNull()
+    const actif = document.body.querySelector('[data-testid="model-quota-gemini-account-default"]')
+    expect(actif?.classList.contains('router-account-chip')).toBe(true)
+    expect(actif?.getAttribute('aria-pressed')).toBe('true')
+    expect(
+      document.body.querySelector(
+        '[data-testid="model-quota-gemini-account-agy-2"] em.router-account-tier'
+      )?.textContent
+    ).toBe('payant')
+    expect(bloc?.textContent).toContain('+ Ajouter un compte')
+    expect(bloc?.textContent).not.toContain('cette conversation')
+    await act(async () => root.unmount())
+  })
+
+  it('bascule : le compte choisi devient actif et la barre relit ses quotas', async () => {
+    const { api, root } = await monter()
+    await ongletGemini()
+    const lecturesAvant = api.modelQuotas.mock.calls.length
+    await act(async () => {
+      ;(
+        document.body.querySelector(
+          '[data-testid="model-quota-gemini-account-agy-2"]'
+        ) as HTMLElement
+      ).click()
+      await Promise.resolve()
+    })
+    expect(api.agyAccountSwitch).toHaveBeenCalledWith('agy-2')
+    expect(
+      document.body
+        .querySelector('[data-testid="model-quota-gemini-account-agy-2"]')
+        ?.getAttribute('aria-pressed')
+    ).toBe('true')
+    expect(api.modelQuotas.mock.calls.length).toBeGreaterThan(lecturesAvant)
+    await act(async () => root.unmount())
+  })
+
+  it('erreur : le refus du processus principal s’affiche tel quel, le compte actif reste', async () => {
+    const refus =
+      'Changement de compte Gemini refusé : Gemini (agy) travaille encore (1 processus : agy acp --stdio).'
+    const { root } = await monter({
+      agyAccountSwitch: vi.fn(async () => {
+        throw new Error(`Error invoking remote method 'os:agyAccounts:switch': Error: ${refus}`)
+      })
+    })
+    await ongletGemini()
+    await act(async () => {
+      ;(
+        document.body.querySelector(
+          '[data-testid="model-quota-gemini-account-agy-2"]'
+        ) as HTMLElement
+      ).click()
+    })
+    const erreur = document.body.querySelector('[data-testid="model-quota-gemini-account-error"]')
+    expect(erreur?.getAttribute('role')).toBe('alert')
+    expect(erreur?.textContent).toBe(refus)
+    expect(
+      document.body
+        .querySelector('[data-testid="model-quota-gemini-account-default"]')
+        ?.getAttribute('aria-pressed')
+    ).toBe('true')
+    await act(async () => root.unmount())
+  })
+
+  it('sans comptesGemini (fil d’un collègue) : onglet Gemini sans compte', async () => {
+    const { api, root } = await monter({}, false)
+    await ongletGemini()
+    expect(document.body.querySelector('[data-testid="model-quota-gemini-accounts"]')).toBeNull()
+    expect(api.agyAccounts).not.toHaveBeenCalled()
+    await act(async () => root.unmount())
+  })
+})

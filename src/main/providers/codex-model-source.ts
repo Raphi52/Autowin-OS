@@ -33,6 +33,8 @@ type SpawnCodex = (
 ) => ChildProcessWithoutNullStreams
 
 export interface CodexModelSourceOptions {
+  /** Une liste seule peut venir du catalogue embarqué, même après un 401. */
+  onCompteVerifie?: () => void
   spawnFn?: SpawnCodex
   timeoutMs?: number
   codexBin?: string
@@ -60,17 +62,18 @@ function commandSpec(options: CodexModelSourceOptions): { command: string; args:
 }
 
 type CodexRequest =
-  | { method: 'account/rateLimits/read' }
+  | { method: 'account/read'; params: { refreshToken: false } }
+  | { method: 'account/rateLimits/read'; params?: Record<string, never> }
   | {
       method: 'model/list'
       params: { cursor: string | null; limit: number; includeHidden: boolean }
     }
 
-/** Une seule requête en attente par processus, du premier échange à la dernière page. */
+/** Le catalogue et les droits éventuels sont lus dans la même session du CLI. */
 async function queryCodexAppServer<T>(
   options: CodexModelSourceOptions,
   first: CodexRequest,
-  read: (result: unknown) => { value: T } | { next: CodexRequest }
+  read: (result: unknown) => { value: T; verifierCompte?: boolean } | { next: CodexRequest }
 ): Promise<T> {
   const spec = commandSpec(options)
   const spawnFn: SpawnCodex =
@@ -84,7 +87,11 @@ async function queryCodexAppServer<T>(
   return new Promise<T>((resolve, reject) => {
     let settled = false
     let pendingId = 1
-    const stderr: string[] = []
+    let verification: { catalogue: T; forfait?: string } | undefined
+    let forfaitAnnonce: string | undefined
+    let compteModifie = false
+    let stderr = ''
+    let catalogueDeRepli = false
     const lines = createInterface({ input: child.stdout })
 
     const cleanup = (): void => {
@@ -98,8 +105,15 @@ async function queryCodexAppServer<T>(
       }
       killEscalate(child)
     }
+    const finish = (value: T): void => {
+      cleanup()
+      resolve(value)
+    }
     const fail = (error: Error): void => {
       if (settled) return
+      // Seul le contrôle facultatif des droits peut échouer après une réponse complète.
+      // Une lecture directe du quota ou une pagination inachevée doit signaler l'erreur.
+      if (verification) return finish(verification.catalogue)
       cleanup()
       reject(error)
     }
@@ -117,7 +131,13 @@ async function queryCodexAppServer<T>(
     timeout.unref?.()
 
     child.stderr.on('data', (chunk: Buffer | string) => {
-      if (stderr.join('').length < 4_096) stderr.push(String(chunk))
+      // Le diagnostic du repli peut suivre des milliers de caractères de démarrage, voire
+      // être coupé entre deux blocs. Borner le texte conservé, jamais la détection.
+      const suite = stderr + String(chunk)
+      catalogueDeRepli ||= /\b(?:401|403)\b|token_expired|fallback|failed to refresh models/i.test(
+        suite
+      )
+      stderr = suite.slice(-4096)
     })
     child.once('error', fail)
     child.stdin.on('error', fail)
@@ -126,7 +146,7 @@ async function queryCodexAppServer<T>(
       if (!settled) {
         fail(
           new Error(
-            `Codex app-server fermé avant la réponse à ${first.method} (${code ?? 'signal'})${stderr.length ? `: ${stderr.join('').trim()}` : ''}`
+            `Codex app-server fermé avant la réponse à ${first.method} (${code ?? 'signal'})${stderr ? `: ${stderr.trim()}` : ''}`
           )
         )
       }
@@ -135,12 +155,31 @@ async function queryCodexAppServer<T>(
       if (settled || !line.trim()) return
       let message: {
         id?: number
+        method?: string
+        params?: { authMode?: string | null; planType?: string | null; reason?: string | null }
         error?: { message?: string }
-        result?: unknown
+        result?: CodexRateLimitsResponse & {
+          account?: { type?: string; planType?: string } | null
+        }
       }
       try {
         message = JSON.parse(line)
       } catch {
+        return
+      }
+      if (message?.method === 'account/updated') {
+        // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server-protocol/schema/typescript/v2/AccountUpdatedNotification.ts
+        // Seule la fin du routage initial garantit le même titulaire. Toute autre notification
+        // invalide le relevé entier, même si deux comptes ont le même forfait.
+        const annonce = message.params
+        if (
+          forfaitAnnonce === undefined &&
+          annonce?.reason === 'workspaceRoutingReady' &&
+          annonce.authMode === 'chatgpt' &&
+          typeof annonce.planType === 'string'
+        ) {
+          forfaitAnnonce = annonce.planType
+        } else compteModifie = true
         return
       }
       if (message?.id !== pendingId) return
@@ -154,12 +193,46 @@ async function queryCodexAppServer<T>(
         return
       }
       try {
-        const reply = read(message.result)
-        if ('next' in reply) request(reply.next)
-        else {
-          cleanup()
-          resolve(reply.value)
+        if (verification) {
+          // https://learn.chatgpt.com/docs/app-server — corroborer la session locale par les
+          // limites du même compte, sans renouveler la connexion ni lancer de tour de modèle.
+          if (verification.forfait === undefined) {
+            const compte = message.result?.account
+            const forfait = compte?.planType
+            if (
+              compte?.type !== 'chatgpt' ||
+              typeof forfait !== 'string' ||
+              !forfait.trim() ||
+              forfait === 'unknown'
+            ) {
+              return finish(verification.catalogue)
+            }
+            verification.forfait = forfait
+            return request({ method: 'account/rateLimits/read', params: {} })
+          }
+          const { forfait, catalogue } = verification
+          verification = undefined
+          const limites = message.result?.rateLimits
+          // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server-protocol/schema/typescript/v2/GetAccountRateLimitsResponse.ts
+          // Le forfait seul ne prouve pas le droit d'usage courant.
+          if (
+            !compteModifie &&
+            (forfaitAnnonce === undefined || forfaitAnnonce === forfait) &&
+            !catalogueDeRepli &&
+            message.result?.ordinaryUsageAllowed === true &&
+            limites?.planType === forfait &&
+            !limites.rateLimitReachedType &&
+            !limites.spendControlReached
+          ) {
+            options.onCompteVerifie?.()
+          }
+          return finish(catalogue)
         }
+        const reply = read(message.result)
+        if ('next' in reply) return request(reply.next)
+        if (!reply.verifierCompte) return finish(reply.value)
+        verification = { catalogue: reply.value }
+        request({ method: 'account/read', params: { refreshToken: false } })
       } catch (error) {
         fail(error instanceof Error ? error : new Error(String(error)))
       }
@@ -191,7 +264,9 @@ export function listCodexAppServerModels(
     if (!Array.isArray(result?.data)) throw new Error('Réponse model/list Codex invalide')
     models.push(...result.data)
     const cursor = result.nextCursor
-    if (!cursor) return { value: models }
+    if (!cursor) {
+      return { value: models, verifierCompte: !!options.onCompteVerifie && models.length > 0 }
+    }
     if (seenCursors.size + 1 >= 50) throw new Error('Pagination Codex incomplète après 50 pages')
     if (seenCursors.has(cursor)) throw new Error(`Curseur de pagination Codex cyclique: ${cursor}`)
     seenCursors.add(cursor)
@@ -201,11 +276,15 @@ export function listCodexAppServerModels(
 
 interface CodexLimits {
   limitId?: string | null
+  planType?: string
+  rateLimitReachedType?: string | null
+  spendControlReached?: boolean
   primary?: unknown
   secondary?: unknown
 }
 
 export interface CodexRateLimitsResponse {
+  ordinaryUsageAllowed?: boolean | null
   rateLimits?: CodexLimits
   rateLimitsByLimitId?: Record<string, CodexLimits> | null
 }

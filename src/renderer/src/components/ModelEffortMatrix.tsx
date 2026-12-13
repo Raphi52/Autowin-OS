@@ -17,6 +17,21 @@ export function fournisseurDeLigne(row: { model: string; option: { provider: str
 }
 
 /**
+ * L'onglet affiché : celui choisi s'il existe encore, sinon celui du modèle actif, sinon le premier.
+ * Exporté pour la pop-up hôte, qui montre sous la matrice les comptes du fournisseur de CET onglet.
+ */
+// eslint-disable-next-line react-refresh/only-export-components -- helper pur partagé avec la pop-up hôte
+export function ongletDeLaMatrice(
+  rows: Array<{ key: string; model: string; option: { provider: string } }>,
+  activeKey: string | null,
+  onglet?: string
+): string | undefined {
+  if (onglet && rows.some((row) => fournisseurDeLigne(row) === onglet)) return onglet
+  const active = rows.find((row) => row.key === activeKey)
+  return active ? fournisseurDeLigne(active) : rows[0] && fournisseurDeLigne(rows[0])
+}
+
+/**
  * Une ligne de la matrice : un modèle du catalogue et les crans d'effort qu'il expose.
  * `blocked` = provider injoignable (expiré / absent / standby) : la ligne reste visible,
  * mais aucun cran n'est cliquable — le refus se voit AU MOMENT du choix.
@@ -42,6 +57,8 @@ export function ModelEffortMatrix({
   activeKey,
   activeEffort,
   variant = 'overlay',
+  onglet: ongletPilote,
+  onOnglet,
   onSelect,
   onClose
 }: {
@@ -56,6 +73,12 @@ export function ModelEffortMatrix({
    * la popup hôte gère sa propre fermeture.
    */
   variant?: 'overlay' | 'inline'
+  /**
+   * Onglet tenu par l'hôte (avec `onOnglet`) : la pop-up du chat doit savoir quel fournisseur est
+   * ouvert pour montrer SES comptes. Sans `onOnglet`, la matrice garde son onglet pour elle.
+   */
+  onglet?: string
+  onOnglet?: (provider: string) => void
   onSelect: (option: OrchestratorModelOption) => void
   onClose: () => void
 }): React.JSX.Element {
@@ -80,12 +103,9 @@ export function ModelEffortMatrix({
       columns: sortEfforts([...new Set(groupRows.flatMap((row) => row.efforts))])
     }))
   }, [rows])
-  const groupeActif =
-    groups.find((group) => group.rows.some((row) => row.key === activeKey))?.provider ??
-    groups[0]?.provider
-  const [onglet, setOnglet] = useState<string | undefined>(undefined)
-  const ongletAffiche =
-    onglet && groups.some((group) => group.provider === onglet) ? onglet : groupeActif
+  const [ongletInterne, setOngletInterne] = useState<string | undefined>(undefined)
+  const setOnglet = onOnglet ?? setOngletInterne
+  const ongletAffiche = ongletDeLaMatrice(rows, activeKey, onOnglet ? ongletPilote : ongletInterne)
   const groupesAffiches =
     groups.length > 1 ? groups.filter((group) => group.provider === ongletAffiche) : groups
   /** Cran mémorisé par ligne : le cran actif pour la ligne active, sinon le défaut du catalogue. */

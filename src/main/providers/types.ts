@@ -35,6 +35,15 @@ export interface Message {
   attachments?: Attachment[]
 }
 
+export type FastModeTransport = 'codex-exec' | 'codex-responses' | 'claude-print'
+
+/** Un signal de la voie réellement appelée, sans identifiant de compte ni texte du serveur. */
+export interface FastModeDenied {
+  transport: FastModeTransport
+  model: string
+  reason: string
+}
+
 /** Options d'un tour d'envoi. */
 export interface SendOptions {
   /** Modèle exact choisi dans Agents. */
@@ -102,6 +111,8 @@ export interface SendOptions {
   reasoningEffort?: string
   /** Demande pour ce seul appel, après vérification du modèle. Absent = Standard. */
   fastMode?: boolean
+  /** Le catalogue retire déjà le droit. Permet de prévenir les écrans, même sur succès en Standard. */
+  onFastModeDenied?: (denial: FastModeDenied) => void
   /**
    * Bloc système à injecter (le kit condensé SOUL.md). Le routeur le fournit ;
    * chaque adaptateur est responsable de le poser sur SON canal natif

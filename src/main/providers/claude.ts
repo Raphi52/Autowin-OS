@@ -13,7 +13,7 @@ import {
 } from './watchdog'
 import { contextWindowFor } from '../../shared/context-gauge'
 import { verifyTimeoutMs } from '../commands/verify-command'
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { StringDecoder } from 'node:string_decoder'
 import { closeSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -81,8 +81,9 @@ import type { ProviderArtifactCandidate } from '../../shared/artifacts'
 import { addedLineFingerprints, exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
 import { artifactsFromExecutionEvidence, normalizeProviderArtifacts } from './artifacts'
 import { estCaptureDeBureauCache } from '../bureau/captures-de-bureau-cache'
-import { claudeCompteDuFil, withClaudeAccountEnv } from './claude-accounts'
-import { envDuCoffre } from './cles-du-coffre'
+import { claudeActiveAccountId, claudeCompteDuFil, withClaudeAccountEnv } from './claude-accounts'
+import { droitFast, porteeRefusFast, type DroitFast } from './fast-mode'
+import { envDuCoffre, EXCLUSIONS_COFFRE } from './cles-du-coffre'
 import { coutDuTourDepuisCumul } from './claude-session-cost'
 import { sonderContexte, type IssueSonde } from './claude-sonde-contexte'
 import {
@@ -945,6 +946,14 @@ export interface ClaudeAdapterOptions {
 /** Les seules valeurs de `--effort` que le CLI Claude accepte (mesure du 2026-09-01 sur 2.1.251). */
 const EFFORTS_CLI_CLAUDE = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
 
+function actif(valeur?: string): boolean {
+  return Boolean(valeur && !/^(0|false|off|no)$/i.test(valeur))
+}
+
+function regionFable(env: NodeJS.ProcessEnv): string | undefined {
+  return env.VERTEX_REGION_CLAUDE_FABLE_5_2 || env.CLOUD_ML_REGION
+}
+
 /**
  * Correctif minimal de Claude Code 2.1 pour demander Fast par `-p --settings` (depuis 2.1.205).
  * https://code.claude.com/docs/en/fast-mode et https://code.claude.com/docs/en/env-vars
@@ -955,8 +964,12 @@ export function versionMinimaleFastClaude(
   modele: string | undefined,
   env: NodeJS.ProcessEnv = process.env
 ): number | undefined {
-  const actif = (valeur?: string): boolean => Boolean(valeur && !/^(0|false|off|no)$/i.test(valeur))
-  if (actif(env.CLAUDE_CODE_DISABLE_FAST_MODE)) return undefined
+  if (
+    actif(env.CLAUDE_CODE_DISABLE_FAST_MODE) ||
+    actif(env.CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK) ||
+    actif(env.CLAUDE_CODE_SKIP_FAST_MODE_NETWORK_ERRORS)
+  )
+    return undefined
   if (
     ['BEDROCK', 'FOUNDRY', 'ANTHROPIC_AWS', 'ANTHROPIC_GOOGLE_CLOUD', 'MANTLE'].some((voie) =>
       actif(env[`CLAUDE_CODE_USE_${voie}`])
@@ -965,8 +978,7 @@ export function versionMinimaleFastClaude(
     return undefined
   if (actif(env.CLAUDE_CODE_USE_VERTEX)) {
     // https://code.claude.com/docs/en/google-vertex-ai — la région du modèle prime.
-    const region = env.VERTEX_REGION_CLAUDE_FABLE_5_2 || env.CLOUD_ML_REGION
-    return modele === 'claude-fable-5-2' && ['global', 'us', 'eu'].includes(region ?? '')
+    return modele === 'claude-fable-5-2' && ['global', 'us', 'eu'].includes(regionFable(env) ?? '')
       ? 322
       : undefined
   }
@@ -976,13 +988,133 @@ export function versionMinimaleFastClaude(
   return undefined
 }
 
-function demandeFastClaude(opts: SendOptions): boolean {
-  if (opts.fastMode !== true) return false
-  const env = opts.execution?.agentEnv
-  return (
-    versionMinimaleFastClaude(opts.model, env ? { ...process.env, ...env } : process.env) !==
-    undefined
+export function compteFastClaude(opts?: SendOptions): string | undefined {
+  const fil = opts && claudeCompteDuFil(filDeLAppel(opts))
+  const id = fil?.id ?? claudeActiveAccountId()
+  // Une connexion imposée par l'environnement peut masquer celle du profil sélectionné.
+  if (!id || EXCLUSIONS_COFFRE.claude.some((nom) => nom in process.env)) return
+  const env = opts?.execution?.agentEnv
+  if (
+    env &&
+    Object.keys(env).some((cle) =>
+      /^(?:CLAUDE_CONFIG_DIR|CLAUDE_CODE_USE_|ANTHROPIC_|CLAUDE_CODE_OAUTH_TOKEN|VERTEX_REGION_|CLOUD_ML_REGION|GOOGLE_CLOUD_PROJECT|GOOGLE_APPLICATION_CREDENTIALS)/i.test(
+        cle
+      )
+    )
   )
+    return
+  if (!actif(process.env.CLAUDE_CODE_USE_VERTEX)) return id
+  const { ANTHROPIC_VERTEX_PROJECT_ID: projet } = process.env
+  return JSON.stringify([id, 'vertex', regionFable(process.env), projet])
+}
+
+export function droitFastClaude(opts: SendOptions): DroitFast | undefined {
+  const env = opts.execution?.agentEnv
+    ? { ...process.env, ...opts.execution.agentEnv }
+    : process.env
+  if (versionMinimaleFastClaude(opts.model, env) === undefined) return
+  return droitFast('claude-print', compteFastClaude(opts), opts.model)
+}
+
+function demandeFastClaude(opts: SendOptions): DroitFast | undefined {
+  return opts.fastMode === true ? droitFastClaude(opts) : undefined
+}
+
+// https://code.claude.com/docs/en/agent-sdk/typescript#sdkresultmessage
+// Seuls les codes documentés passent aux écrans. « model_not_allowed » est propre au modèle,
+// « preference » s'applique à l'organisation. Une pause pour limite de débit ne retire rien.
+function signalerRefusClaude(
+  droit: DroitFast,
+  opts: SendOptions,
+  evenement: Record<string, unknown>
+): void {
+  const raison = evenement.fast_mode_disabled_reason
+  if (evenement.fast_mode_state === 'cooldown') return
+  if (evenement.type === 'system' && (!raison || raison === 'pending')) return
+  if (typeof raison !== 'string' || !raison) {
+    if (evenement.fast_mode_state === 'off') droit.refuser(opts, 'off')
+  } else if (['free', 'preference', 'extra_usage_disabled'].includes(raison)) {
+    droit.refuser(opts, raison, 'compte')
+  } else {
+    const codes = [
+      'network_error',
+      'not_first_party',
+      'disabled_by_env',
+      'model_not_allowed',
+      'sdk_opt_in_required',
+      'pending'
+    ]
+    droit.refuser(opts, codes.includes(raison) ? raison : 'unknown')
+  }
+}
+
+/**
+ * https://code.claude.com/docs/en/agent-sdk/typescript#sdkcontrolinitializeresponse
+ * https://github.com/anthropics/claude-agent-sdk-python/blob/main/src/claude_agent_sdk/_internal/query.py
+ * Le contrôle initialize précède le premier tour. Aucun message utilisateur, outil, /fast ni
+ * session enregistrée. Sans opt-in éphémère, le CLI répondrait seulement sdk_opt_in_required.
+ * Exiger « on » pour le modèle demandé couvre aussi l'activation préalable propre à Fable.
+ */
+export function sonderFastClaude(model: string): Promise<boolean> {
+  const requestId = randomUUID()
+  const demande = {
+    type: 'control_request',
+    request_id: requestId,
+    request: { subtype: 'initialize' }
+  }
+  const args = [
+    '-p',
+    '--verbose',
+    '--input-format',
+    'stream-json',
+    '--output-format',
+    'stream-json',
+    '--no-session-persistence',
+    '--setting-sources',
+    '',
+    '--strict-mcp-config',
+    '--disable-slash-commands',
+    '--tools',
+    '',
+    '--model',
+    model,
+    '--settings',
+    JSON.stringify({ fastMode: true })
+  ]
+  return new Promise<boolean>((resolve) => {
+    const enfant = execFile(
+      resolveClaudeBin(),
+      args,
+      {
+        windowsHide: true,
+        timeout: 5000,
+        env: withClaudeAccountEnv(process.env)
+      },
+      (erreur, sortie) => {
+        if (erreur) return resolve(false)
+        for (const ligne of sortie.split('\n')) {
+          if (!ligne.trim()) continue
+          let message
+          try {
+            message = JSON.parse(ligne)
+          } catch {
+            return resolve(false)
+          }
+          const controle = message?.response
+          if (message?.type !== 'control_response' || controle?.request_id !== requestId) continue
+          const etat = controle.response
+          return resolve(
+            controle.subtype === 'success' &&
+              etat?.fast_mode_state === 'on' &&
+              !etat.fast_mode_disabled_reason
+          )
+        }
+        resolve(false)
+      }
+    )
+    enfant.stdin?.on('error', () => resolve(false))
+    enfant.stdin?.end(JSON.stringify(demande) + '\n')
+  })
 }
 
 /** Ajoute au spawn les choix Agents réellement supportés par le CLI installé. */
@@ -1030,10 +1162,10 @@ export function claudeTransportEnvelope(
   messages: Message[],
   opts: SendOptions,
   materialized: MaterializedAttachments | undefined,
-  args: string[]
+  args: string[],
+  fastModeRequested = Boolean(demandeFastClaude(opts)) && args.includes('--settings')
 ): PromptEnvelope {
   const lastUserMessage = [...messages].reverse().find((message) => message.role === 'user')
-  const fastModeRequested = demandeFastClaude(opts) && args.includes('--settings')
   return {
     provider: 'claude',
     model: opts.model,
@@ -1724,7 +1856,7 @@ export class ClaudeCliAdapter implements ProviderAdapter {
             }
           : {}),
         resumed: Boolean(opts.resumeSessionId),
-        fastModeRequested: demandeFastClaude({ ...opts, model: model ?? opts.model }),
+        fastModeRequested: Boolean(demandeFastClaude({ ...opts, model: model ?? opts.model })),
         effort: opts.reasoningEffort
       },
       limitation:
@@ -2093,7 +2225,9 @@ export class ClaudeCliAdapter implements ProviderAdapter {
      * Le fichier vit dans un dossier temporaire nettoye a la fermeture du process : on ne modifie
      * JAMAIS le settings.json de l'utilisateur, qui reste son kit.
      */
-    const fastModeRequested = demandeFastClaude(opts)
+    let droit = demandeFastClaude(opts)
+    let fastModeRequested = Boolean(droit)
+    let retourStandard: (() => Promise<void>) | undefined
     let settingsDir: string | undefined
     let erreurReglagesFast: ProviderCallError | undefined
     /** Arrêt du guet de la copie à la demande de ce lancement (`armerCopieALaDemande`). */
@@ -2124,23 +2258,23 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       )
       // Fichier neuf à chaque -p, y compris --resume. Sans activation explicite, le CLI reste
       // en Standard et les réglages personnels sont exclus par --setting-sources "".
-      if (fastModeRequested) reglages.fastMode = true
+      const standard = avecHooksTourDuProjet(
+        avecSignalDeCause(
+          avecGardeEcriture(
+            avecAvertissementDesTests(reglages, hookTests),
+            await gardeEcritureDuLancement(settingsDir, modAutowin)
+          ),
+          await signalDeCauseDuLancement(settingsDir, execution)
+        ),
+        execution?.cwd ?? readOnlyCwd
+      )
       await writeFileAsync(
         settingsFile,
-        JSON.stringify(
-          avecHooksTourDuProjet(
-            avecSignalDeCause(
-              avecGardeEcriture(
-                avecAvertissementDesTests(reglages, hookTests),
-                await gardeEcritureDuLancement(settingsDir, modAutowin)
-              ),
-              await signalDeCauseDuLancement(settingsDir, execution)
-            ),
-            execution?.cwd ?? readOnlyCwd
-          )
-        ),
+        JSON.stringify(fastModeRequested ? { ...standard, fastMode: true } : standard),
         'utf8'
       )
+      if (fastModeRequested)
+        retourStandard = () => writeFileAsync(settingsFile, JSON.stringify(standard), 'utf8')
       args.push('--settings', settingsFile)
       // RÉSERVATION DES FICHIERS : le fil qui écrit, lu par le hook à côté de son script.
       // Son propre filet : un échec ici ne doit pas retirer les autres gardes du lancement.
@@ -2262,8 +2396,6 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       }
       appendClaudeSelectionArgs(args, opts)
 
-      opts.observePrompt?.(claudeTransportEnvelope(messages, opts, materialized, args))
-
       // Un `claude update` en cours retire le binaire quelques secondes : on attend qu'il revienne.
       await attendreMiseAJourClaudeCli()
       envDuTour = environnementAgent(
@@ -2286,6 +2418,18 @@ export class ClaudeCliAdapter implements ProviderAdapter {
             : {})
         },
         execution?.agentEnv
+      )
+      // Pendant les écritures ou la mise à jour, le compte du fil peut changer ou un autre
+      // appel recevoir un refus. Contrôler en même temps que le choix effectif de l'environnement.
+      if (retourStandard) {
+        droit = demandeFastClaude(opts)
+        if (!droit) {
+          await retourStandard()
+          fastModeRequested = false
+        }
+      }
+      opts.observePrompt?.(
+        claudeTransportEnvelope(messages, opts, materialized, args, fastModeRequested)
       )
       assertArgvWithinLimit('claude CLI', args) // anti-ENAMETOOLONG : le prompt passe par stdin
       execution?.onSpawnIntent?.(spawnToken, true)
@@ -2752,6 +2896,10 @@ export class ClaudeCliAdapter implements ProviderAdapter {
     const chantiersSignales = new Set<string>()
     const handleEvent = (o: Record<string, unknown>): void => {
       const t = o['type']
+      // https://code.claude.com/docs/en/agent-sdk/typescript#sdksystemmessage
+      // Le motif peut n'être émis qu'à l'initialisation. « pending » attend encore le contrôle.
+      if (droit && t === 'system' && o.subtype === 'init' && o.fast_mode_state === 'off')
+        signalerRefusClaude(droit, opts, o)
       if (t === 'system' && o['subtype'] === 'init' && typeof o['session_id'] === 'string') {
         sessionDesEtapes = o['session_id'] as string
         // La session garde `Workflow` aux tours suivants (`workflowDuTour`, claude-workflow.ts).
@@ -3043,6 +3191,7 @@ export class ClaudeCliAdapter implements ProviderAdapter {
         // Même sans confirmation de vitesse, ne jamais apprendre le prix d'une demande Fast.
         // Après --resume, modelUsage seul peut mêler les vitesses de plusieurs tours.
         const vitesse = (o.usage as { speed?: unknown } | undefined)?.speed
+        if (droit) signalerRefusClaude(droit, opts, o)
         if (
           !fastModeRequested &&
           (vitesse === undefined || vitesse === 'standard') &&
@@ -3488,6 +3637,13 @@ export class ClaudeCliAdapter implements ProviderAdapter {
               o.api_error_status === 403 ||
               /fast[_ ]mode/i.test(reported) ||
               Boolean(o.fast_mode_disabled_reason))
+          if (
+            droit &&
+            /fast[_ ]mode/i.test(reported) &&
+            !/temporar|cooldown|rate limit|try again/i.test(reported) &&
+            /disabled|not allowed|not enabled|forbidden|denied/i.test(reported)
+          )
+            droit.refuser(opts, 'fast_mode_denied', porteeRefusFast(reported))
           errored = new ProviderCallError(`Claude a interrompu l'appel : ${detail}`, {
             code,
             retryable: code === 'error_during_execution' && rienConsomme && !refusFast,

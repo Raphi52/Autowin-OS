@@ -11,6 +11,7 @@ import {
 import type { ClaudeResetClaimResult, ClaudeResetsStatus } from '../../../shared/claude-resets'
 import { quotaGradientColor } from './quota-gradient'
 import type { OrchestratorAccounts } from './OrchestratorModelSelector'
+import { ComptesGemini } from './ComptesGemini'
 import { createPortal } from 'react-dom'
 import { formaterDate, formaterNombre } from '../langue'
 import {
@@ -243,11 +244,14 @@ function expiresLabel(iso: string | undefined): string {
 export function ModelQuotaIndicator({
   provider,
   comptes,
+  comptesGemini = false,
   lireLeCompteChoisi = true
 }: {
   provider?: string
   /** Choix du compte Claude (même chemin que la pop-up de modèle). Absent = bloc masqué. */
   comptes?: OrchestratorAccounts
+  /** Vrai = sous l'onglet Gemini, les comptes Gemini de CE poste (absent dans le fil d'un collègue). */
+  comptesGemini?: boolean
   /**
    * Faux : les puces sont les comptes d'un AUTRE poste (le fil d'un collègue). La barre lit alors
    * mes quotas, jamais ceux d'un compte de ce poste qui porterait le même identifiant.
@@ -611,6 +615,7 @@ export function ModelQuotaIndicator({
                 )}
               </div>
             )}
+            {affiche === 'agy' && comptesGemini && <ComptesGemini idTest="model-quota-gemini" />}
             {error && <p className="model-quota-error">{error}</p>}
             <div className="model-quota-list">
               {/* Seules les barres de l'onglet ouvert (2026-11-04) : la liste montrait les

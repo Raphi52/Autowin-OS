@@ -38,7 +38,12 @@ describe('navigation pendant une reponse', () => {
     expect(creation).toContain('category: identity.provider')
     expect(creation).toContain('provider: identity.provider')
     expect(creation).not.toMatch(/provider:\s*['"]claude['"]/)
-    expect(source).toContain("if (e.scope === 'roles') refreshRuntimeIdentity()")
+    expect(source).toMatch(
+      /if \(e\.scope === 'roles' \|\| e\.scope === 'claudeAccounts'\)\s+relireIdentite\(\)/
+    )
+    expect(source).toMatch(
+      /const relireIdentite = \(\): void => \{\s*void refreshRuntimeIdentity\(\)/
+    )
     expect(source).toContain('window.api.roles()')
     // Depuis le 2026-10-11, le sélecteur pose le modèle de LA conversation
     // (2026-11-04), il pose AUSSI l'orchestrateur d'Agents Studio, en un seul endroit.

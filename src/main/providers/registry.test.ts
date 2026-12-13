@@ -1,12 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { ProviderRegistry } from './registry'
-import type {
-  Message,
-  ProviderAdapter,
-  SendOptions,
-  SendResult,
-  StreamChunk
-} from './types'
+import type { Message, ProviderAdapter, SendOptions, SendResult, StreamChunk } from './types'
 
 class MockProvider implements ProviderAdapter {
   readonly id: string
@@ -24,7 +18,8 @@ class MockProvider implements ProviderAdapter {
     opts: SendOptions = {}
   ): AsyncGenerator<StreamChunk, SendResult, void> {
     const systemInjected = typeof opts.system === 'string' && opts.system.length > 0
-    const lastUser = [...messages].reverse().find((message) => message.role === 'user')?.content ?? ''
+    const lastUser =
+      [...messages].reverse().find((message) => message.role === 'user')?.content ?? ''
     const firstSystemLine = systemInjected ? opts.system!.split('\n')[0].trim() : ''
     const replyPieces = [
       `echo(${this.id}): ${lastUser}`,
@@ -168,6 +163,67 @@ describe('ProviderRegistry — contrat d’adaptateur', () => {
     ).rejects.toThrow(/local-tools/i)
     expect(fabricSend).not.toHaveBeenCalled()
     expect(codexSend).not.toHaveBeenCalled()
+  })
+})
+
+describe('ProviderRegistry — demande Fast', () => {
+  it('ne laisse jamais une option entrante activer Fast sans accord du registre', async () => {
+    const codex = new MockProvider('codex')
+    const envoi = vi.spyOn(codex, 'send')
+    const reg = new ProviderRegistry().register(codex)
+    const options = Object.freeze({ fastMode: true, model: 'gpt-6.3-astra' })
+    await reg.send('codex', conv, options)
+    expect(envoi.mock.calls[0][1]?.fastMode).toBeUndefined()
+    expect(reg.describePrompt('codex', conv, options).options?.fastModeRequested).toBe(false)
+  })
+
+  it('réévalue l’accord entre description et envoi et respecte un appel forcé en Standard', async () => {
+    const codex = new MockProvider('codex')
+    const envoi = vi.spyOn(codex, 'send')
+    const reg = new ProviderRegistry().register(codex)
+    let accord = true
+    reg.configurerFast(
+      (id, opts) =>
+        id === 'codex' && opts.model === 'a' ? { model: opts.model, fastMode: accord } : undefined,
+      vi.fn()
+    )
+    const options = Object.freeze({
+      model: 'a',
+      reasoningEffort: 'high',
+      resumeSessionId: 'session'
+    })
+    expect(reg.describePrompt('codex', conv, options, 'b').options?.fastModeRequested).toBe(true)
+    expect(reg.describePrompt('codex', conv, {}, 'a').options?.fastModeRequested).toBe(true)
+    accord = false
+    await reg.send('codex', conv, options)
+    accord = true
+    await reg.send('codex', conv, { ...options, fastMode: false })
+    await reg.send('codex', conv, options)
+    expect(envoi.mock.calls.map(([, opts]) => opts?.fastMode)).toEqual([undefined, undefined, true])
+    for (const [messages, opts] of envoi.mock.calls) {
+      expect(messages).toBe(conv)
+      expect(opts).toMatchObject(options)
+    }
+  })
+
+  it('ne reporte ni Fast ni le modèle annoncé sur un autre exécuteur, même autorisé', async () => {
+    const codex = Object.assign(new MockProvider('codex'), { supportsExecution: true as const })
+    const envoi = vi.spyOn(codex, 'send')
+    const reg = new ProviderRegistry().register(new MockProvider('agy')).register(codex)
+    const autorise = vi.fn(() => ({ model: 'autre', fastMode: true }))
+    reg.configurerFast(autorise, vi.fn())
+    const options: SendOptions = {
+      model: 'modele-initial',
+      fastMode: true,
+      execution: { cwd: '.', sandbox: 'read-only' }
+    }
+    const description = reg.describePrompt('agy', conv, options, options.model)
+    expect(description.provider).toBe('codex')
+    expect(description.model).toBeUndefined()
+    expect(description.options?.fastModeRequested).toBe(false)
+    await reg.send('agy', conv, options)
+    expect(envoi.mock.calls[0][1]?.fastMode).toBeUndefined()
+    expect(autorise).not.toHaveBeenCalled()
   })
 })
 

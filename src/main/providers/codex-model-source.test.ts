@@ -12,7 +12,8 @@ import {
 
 function fakeAppServer(
   pages: Record<string, { data: CodexAppServerModel[]; nextCursor?: string }>,
-  limits?: unknown
+  reponses: Record<string, unknown> = {},
+  annoncesAvantReponse: Record<string, readonly unknown[]> = {}
 ) {
   const stdout = new PassThrough()
   const stderr = new PassThrough()
@@ -38,11 +39,14 @@ function fakeAppServer(
         params?: { cursor?: string }
       }
       requests.push(request)
+      for (const params of annoncesAvantReponse[request.method] ?? []) {
+        stdout.write(JSON.stringify({ method: 'account/updated', params }) + '\n')
+      }
+      if (request.method in reponses) {
+        stdout.write(JSON.stringify({ id: request.id, result: reponses[request.method] }) + '\n')
+      }
       if (request.method === 'initialize') {
         stdout.write(`${JSON.stringify({ id: request.id, result: { userAgent: 'fixture' } })}\n`)
-      }
-      if (request.method === 'account/rateLimits/read') {
-        stdout.write(`${JSON.stringify({ id: request.id, result: limits })}\n`)
       }
       if (request.method === 'model/list') {
         const page = pages[request.params?.cursor ?? 'first']
@@ -58,7 +62,7 @@ function fakeAppServer(
 describe('Codex app-server model source', () => {
   it('lit le quota du compte sans lancer de tour ni interroger le catalogue', async () => {
     const limits = { rateLimits: { primary: { usedPercent: 0, windowDurationMins: 10080 } } }
-    const fixture = fakeAppServer({}, limits)
+    const fixture = fakeAppServer({}, { 'account/rateLimits/read': limits })
     const result = await readCodexRateLimits(fixture.options)
     expect(result).toEqual(limits)
     expect(fixture.requests.map((request) => request.method)).toEqual([
@@ -67,6 +71,142 @@ describe('Codex app-server model source', () => {
       'account/rateLimits/read'
     ])
     expect(fixture.child.kill).toHaveBeenCalled()
+  })
+
+  const astra = {
+    id: 'gpt-6.3-astra',
+    model: 'gpt-6.3-astra',
+    displayName: 'Astra',
+    hidden: false,
+    isDefault: true,
+    additionalSpeedTiers: ['fast'],
+    serviceTiers: [{ id: 'priority', name: 'Fast' }],
+    defaultReasoningEffort: 'xhigh',
+    supportedReasoningEfforts: [{ reasoningEffort: 'xhigh' }]
+  }
+  const compte = { authMode: 'chatgpt', planType: 'pro' }
+  const initialisation = { ...compte, reason: 'workspaceRoutingReady' }
+  const changement = { ...compte, reason: null }
+
+  async function verifierReleve(
+    fixture: ReturnType<typeof fakeAppServer>,
+    autorise: boolean,
+    avecLimites = true
+  ): Promise<void> {
+    const onCompteVerifie = vi.fn()
+    const liste = await listCodexAppServerModels({ ...fixture.options, onCompteVerifie })
+    expect(liste).toEqual([astra])
+    expect(onCompteVerifie).toHaveBeenCalledTimes(autorise ? 1 : 0)
+    expect(fixture.requests[3]).toMatchObject({
+      method: 'account/read',
+      params: { refreshToken: false }
+    })
+    expect(fixture.requests.map((req) => req.method)).toEqual([
+      'initialize',
+      'initialized',
+      'model/list',
+      'account/read',
+      ...(avecLimites ? ['account/rateLimits/read'] : [])
+    ])
+  }
+
+  it.each([
+    ['annonce initiale du même compte', [initialisation], [], true],
+    ['changement au même forfait pendant account/read', [changement], [], false],
+    ['changement au même forfait après l’annonce', [initialisation], [changement], false],
+    ['changement avant l’annonce', [changement, initialisation], [], false],
+    ['seconde annonce pendant la lecture des limites', [initialisation], [initialisation], false],
+    ['raison absente', [compte], [], false],
+    ['raison inconnue', [{ ...compte, reason: 'unknown' }], [], false],
+    ['autre forfait annoncé', [{ ...initialisation, planType: 'plus' }], [], false],
+    ['autre connexion annoncée', [{ ...initialisation, authMode: 'apikey' }], [], false],
+    ['déconnexion', [initialisation], [{ authMode: null, planType: null }], false]
+  ] as const)('Astra et account/updated — %s', async (_, avantCompte, avantLimites, autorise) => {
+    const fixture = fakeAppServer(
+      { first: { data: [astra] } },
+      {
+        'account/read': { account: { type: 'chatgpt', planType: 'pro' } },
+        'account/rateLimits/read': { rateLimits: { planType: 'pro' }, ordinaryUsageAllowed: true }
+      },
+      { 'account/read': avantCompte, 'account/rateLimits/read': avantLimites }
+    )
+    await verifierReleve(fixture, autorise)
+  })
+
+  it.each([
+    ['session vérifiée', 'pro', { planType: 'pro' }, '', true, true],
+    ['usage refusé', 'pro', { planType: 'pro' }, '', false, false],
+    ['usage inconnu', 'pro', { planType: 'pro' }, '', null, false],
+    ['ancien CLI sans accord', 'pro', { planType: 'pro' }, '', undefined, false],
+    ['compte absent', undefined, { planType: 'pro' }, '', true, false],
+    [
+      'session expirée et catalogue embarqué',
+      'pro',
+      { planType: 'pro' },
+      '401 token_expired',
+      true,
+      false
+    ],
+    ['limites inconnues', 'pro', null, '', true, false],
+    ['forfait différent', 'pro', { planType: 'plus' }, '', true, false],
+    [
+      'limite atteinte malgré la permission ordinaire',
+      'pro',
+      { planType: 'pro', rateLimitReachedType: 'rate_limit_reached' },
+      '',
+      true,
+      false
+    ],
+    ['dépenses bloquées', 'pro', { planType: 'pro', spendControlReached: true }, '', true, false]
+  ] as const)(
+    'conserve Astra et distingue les droits du compte — %s',
+    async (_, planType, rateLimits, erreur, ordinaryUsageAllowed, autorise) => {
+      // L'annonce de démarrage ne remplace aucun des contrôles de session ni de repli.
+      for (const annonces of [[], [initialisation]]) {
+        const fixture = fakeAppServer(
+          { first: { data: [astra] } },
+          {
+            'account/read': { account: planType ? { type: 'chatgpt', planType } : null },
+            'account/rateLimits/read': { rateLimits, ordinaryUsageAllowed }
+          },
+          { 'account/read': annonces }
+        )
+        // Le CLI émet le diagnostic en traitant la requête, après le branchement des flux.
+        if (erreur)
+          fixture.child.stdin.prependOnceListener('data', () => {
+            fixture.child.stderr.write('x'.repeat(4096))
+            fixture.child.stderr.write('\n' + erreur)
+          })
+        await verifierReleve(fixture, autorise, Boolean(planType))
+      }
+    }
+  )
+
+  it('un quota silencieux préserve le catalogue complet mais échoue en lecture directe', async () => {
+    const catalogue = fakeAppServer(
+      { first: { data: [], nextCursor: 'suite' }, suite: { data: [astra] } },
+      { 'account/read': { account: { type: 'chatgpt', planType: 'pro' } } }
+    )
+    const onCompteVerifie = vi.fn()
+    await expect(
+      listCodexAppServerModels({ ...catalogue.options, timeoutMs: 10, onCompteVerifie })
+    ).resolves.toEqual([astra])
+    expect(catalogue.requests.map((req) => req.method)).toEqual([
+      'initialize',
+      'initialized',
+      'model/list',
+      'model/list',
+      'account/read',
+      'account/rateLimits/read'
+    ])
+    expect(onCompteVerifie).not.toHaveBeenCalled()
+    expect(catalogue.child.kill).toHaveBeenCalled()
+
+    const quota = fakeAppServer({})
+    await expect(readCodexRateLimits({ ...quota.options, timeoutMs: 10 })).rejects.toThrow(
+      /silencieux/i
+    )
+    expect(quota.child.kill).toHaveBeenCalled()
   })
 
   it('initializes the CLI, follows pagination and includes hidden account models', async () => {
