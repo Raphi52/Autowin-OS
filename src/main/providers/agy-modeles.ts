@@ -109,6 +109,25 @@ export function lireModelesAgy(sortie: string): ModeleAgy[] {
   return resultats
 }
 
+/** Le niveau d'un compte Gemini, seul indice qu'agy en donne : les modèles qu'il lui ouvre. */
+export type NiveauAgy = 'gratuit' | 'payant'
+
+/**
+ * Déduit le niveau de la sortie de `agy models`. Mesuré le 13/12/2026 sur un compte gratuit : les
+ * seuls modèles listés sont les variantes de Gemini 4 Hydrogen ; Neon et Carbon n'apparaissent que
+ * pour un abonnement payant. Un modèle d'une autre famille laisse le niveau inconnu plutôt que de
+ * le deviner, comme une sortie sans aucun modèle Gemini (session absente ou expirée).
+ */
+export function niveauDuCompteAgy(sortie: string): NiveauAgy | undefined {
+  const ids = sortie
+    .split(/\r?\n/)
+    .map((ligne) => ligne.trim().split('\t')[0] ?? '')
+    .filter((id) => /^gemini-[a-z0-9][a-z0-9.-]*$/.test(id))
+  if (ids.length === 0) return undefined
+  if (ids.some((id) => /-(neon|carbon)(-|$)/.test(id))) return 'payant'
+  return ids.every((id) => /-hydrogen(-|$)/.test(id)) ? 'gratuit' : undefined
+}
+
 /** `agy models` — environ 1,3 à 5 s mesuré ; abandonné au-delà de 15 s. */
 function listerAgy(bin: string): Promise<string> {
   return new Promise((resolve, reject) => {
