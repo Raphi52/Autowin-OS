@@ -7,13 +7,12 @@ import { outilsDuChat } from '../chat/chat-mcp'
 import { AppCommandBus, CATALOG } from './commands'
 import { cheminJournalMessagesFils } from '../conversations/messages-entre-fils-app'
 import { CoordinateurDesPlans } from '../orchestration/plans-de-lots-app'
+import { outilsPublies } from '../skills/skill-node-mcp'
 import { lignesDuJournal } from '../../shared/messages-entre-fils'
 
 /*
- * L'outil `plan_de_lots` AU SITE D'APPEL : le vrai bus, le vrai coordinateur, le vrai
- * journal des messages entre fils. Ce qui est verrouillé : le chef est le fil de l'APPEL (jamais un
- * argument), l'outil ne lance rien, et le compte rendu d'un lot part du fil enfant vers le chef par
- * `ecrireDepuisLeFil` (mêmes règles que `ecrire_a_un_fil`).
+ * Le vrai bus et le vrai coordinateur gardent le fil de l'appel comme chef. Un simple texte
+ * de réussite ne prouve rien, même s'il cite un code de sortie. Il reste à recevoir par le chef.
  */
 let base: string
 const maintenant = Date.now()
@@ -103,7 +102,25 @@ describe('plan_de_lots par le bus', () => {
     expect(outil?.args?.plan).toMatch(/"apres"/)
   })
 
-  it('« apres » au site d’appel : le lot dépendant ne part qu’après la réception de son prérequis', async () => {
+  it('annonce au chef les contrôles par lot, les anomalies et le seul juge final', () => {
+    const { bus } = banc()
+    const [outil] = outilsPublies(
+      { exec: bus.exec.bind(bus) as never, catalogue: () => bus.catalog() },
+      { outils: ['plan_de_lots'], refus: () => '' }
+    )
+    const { description, inputSchema } = outil
+    const args = inputSchema.properties
+    expect(description).toMatch(/contrôles automatiques.*dépendants/i)
+    expect(description).toMatch(/chef.*uniquement en cas d.anomalie/i)
+    expect(description).toMatch(/un seul juge IA.*fin du plan/i)
+    expect(args.plan.description).toMatch(/critere.*juge final/i)
+    expect(args.action.description).toMatch(/anomalie/i)
+    expect(args.preuve.description).toMatch(/juge final/i)
+    const texte = [description, ...Object.values(args).map((a) => a.description)].join(' ')
+    expect(texte).not.toMatch(/réveil à chaque|tu recevras le lot|réveille.*à chaque fin/i)
+  })
+
+  it('« apres » sans contrôle automatique réussi, le dépendant attend la réception du chef', async () => {
     const { bus, coord, lances } = banc()
     const ordonne = {
       titre: 'Ordre',
@@ -156,7 +173,7 @@ describe('plan_de_lots par le bus', () => {
 
   // Depuis le 2026-10-27 (« je ne veux pas avoir à confirmer, je veux que ça se lance tout
   // seul »), le dépôt par l'agent VAUT lancement : plus de clic « Lancer le plan » à attendre.
-  it('le chef est le fil de l’appel ; déposer lance aussitôt ; un lot fini écrit au chef depuis SON fil', async () => {
+  it('déposer lance aussitôt, un succès sans preuve automatique remonte au fil de l’appel', async () => {
     const { bus, coord, lances } = banc()
     const r = await bus.exec('plan_de_lots', { plan, chef: 'conv-pirate' }, 'conv-A')
     expect(r.ok).toBe(true)

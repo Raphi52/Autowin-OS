@@ -132,6 +132,55 @@ describe('avis de rangement ecrit APRES la fin du tour (conv-23)', () => {
     expect(apres.messages.at(-1)).toMatchObject({ role: 'user', content: 'et aussi X' })
   })
 
+  it('garde la réponse du /draft accessible quand la copie s’ouvre après une précision', () => {
+    const store = new ConversationStore(() => 1000)
+    const { id } = store.create({ title: 't', provider: 'codex' })
+    store.beginTurn(id, { content: '/draft une galerie' }, { turnId: 't1' })
+    store.applyTurnEvent(id, 't1', { kind: 'delta', streamId: '0:0', text: 'Je prépare…' })
+    const preciser = (content: string) =>
+      store.append(id, { role: 'user', content, orientation: true, avantLaReponseEnCours: true })
+    preciser('plus de détails')
+    store.append(id, {
+      role: 'assistant',
+      content: '📂 Copie ouverte',
+      avantLaReponseEnCours: true,
+      auDessusDeLaReponseDuTour: true
+    })
+    // Au rafraîchissement, un avis en dernière position absorberait les blocs suivants.
+    expect(store.get(id)!.messages.at(-1)).toMatchObject({ orientation: true, coupeLaReponse: 1 })
+    store.applyTurnEvent(id, 't1', {
+      kind: 'delta',
+      streamId: 'bloc-fichier:1',
+      text: '\n```html-interactif\n<p>Galerie</p>\n```\n'
+    })
+    preciser('et les variantes')
+    expect(store.get(id)!.messages.at(-1)).toMatchObject({ orientation: true, coupeLaReponse: 2 })
+    store.applyTurnEvent(id, 't1', { kind: 'done' })
+    const messages = store.get(id)!.messages
+    expect(messages.map((m) => m.turnId ?? m.content)).toEqual([
+      '/draft une galerie',
+      '📂 Copie ouverte',
+      't1',
+      'plus de détails',
+      'et les variantes'
+    ])
+    expect(texteDernierAssistant(filAffiche(messages))).toContain('<p>Galerie</p>')
+  })
+
+  it('ne remonte jamais un avis au-dessus d’une nouvelle demande', () => {
+    const { store, id } = tourTermine()
+    store.append(id, { role: 'user', content: 'autre demande' })
+    const apres = store.append(id, {
+      role: 'assistant',
+      content: '📂 Copie ouverte',
+      auDessusDeLaReponseDuTour: true
+    })
+    expect(apres.messages.slice(-2).map((m) => m.content)).toEqual([
+      'autre demande',
+      '📂 Copie ouverte'
+    ])
+  })
+
   it('sans reponse de tour en fin de fil, l avis s ajoute simplement a la fin', () => {
     const store = new ConversationStore(() => 1000)
     const { id } = store.create({ title: 't', provider: 'claude' })

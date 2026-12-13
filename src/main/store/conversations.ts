@@ -124,13 +124,17 @@ export function pointDeCoupure(precedent: Msg | undefined): number | undefined {
  * écrites pendant le même tour. Avant (2026-10-31) : seule la 1re consigne d'un tour
  * notait sa coupure — pour la 2e, le message juste au-dessus était la 1re, pas la réponse.
  */
-export function reponseAuDessusDesConsignes(messages: readonly Msg[]): Msg | undefined {
+function rangAuDessusDesConsignes(messages: readonly Msg[]): number {
   for (let rang = messages.length - 1; rang >= 0; rang -= 1) {
     const message = messages[rang]
     if (message.role === 'user' && message.orientation) continue
-    return message
+    return rang
   }
-  return undefined
+  return -1
+}
+
+export function reponseAuDessusDesConsignes(messages: readonly Msg[]): Msg | undefined {
+  return messages[rangAuDessusDesConsignes(messages)]
 }
 
 /**
@@ -1533,23 +1537,23 @@ export class ConversationStore {
      * Le texte en cours de tour vit dans `parts` (`content` n'est ecrit qu'a la cloture) : c'est
      * donc `parts` qu'on interroge, jamais `content`.
      *
-     * LIMITE ASSUMEE : le texte produit APRES l'injection rejoint le meme message assistant, donc
-     * il se relira au-dessus de la consigne. Fix complet = SCINDER le message au point d'injection
-     * (clore sur le texte courant, puis `beginContinuationTurn`) ; non fait ici, cela touche le
-     * routage des deltas par `turnId`.
+     * La réponse et les consignes restent contiguës : à la relecture, `couperAuxConsignes` répartit
+     * les parts de cette réponse autour des consignes.
      */
     const brouillonEnCoursEstVierge =
       dernier?.role === 'assistant' &&
       dernier.status === 'streaming' &&
       !dernier.content?.trim() &&
       !flattenChatParts(dernier.parts ?? []).trim()
-    // La reponse d'un tour porte son `turnId` des `beginTurn` : c'est ce qui la distingue d'un avis.
-    const reponseDuTourEnFin = dernier?.role === 'assistant' && Boolean(dernier.turnId)
-    const rangReponseEnCours =
-      (m.avantLaReponseEnCours === true && brouillonEnCoursEstVierge) ||
-      (m.auDessusDeLaReponseDuTour === true && reponseDuTourEnFin)
-        ? conversation.messages.length - 1
-        : -1
+    let rangReponseEnCours =
+      m.avantLaReponseEnCours && brouillonEnCoursEstVierge ? conversation.messages.length - 1 : -1
+    if (m.auDessusDeLaReponseDuTour) {
+      // Un avis sous une consigne deviendrait la cible des prochains blocs du tour.
+      // L'écran les ignorerait car cet avis est déjà clos et sans turnId (conv-2507).
+      const rang = rangAuDessusDesConsignes(conversation.messages)
+      const reponse = conversation.messages[rang]
+      if (reponse?.role === 'assistant' && reponse.turnId) rangReponseEnCours = rang
+    }
     const previous =
       rangReponseEnCours >= 0 ? conversation.messages[rangReponseEnCours - 1] : dernier
     const message: Msg = {
