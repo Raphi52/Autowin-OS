@@ -513,6 +513,15 @@ interface ChatApi {
   agyAccountAdd: () => Promise<AgyAccountsPayload>
   agyAccountSwitch: (id: string) => Promise<AgyAccountsPayload>
   agyAccountRemove: (id: string) => Promise<AgyAccountsPayload>
+  /**
+   * Comptes ChatGPT (Codex) multiples : un CODEX_HOME par compte, bascule sans reconnexion. Même
+   * charge que les comptes Claude, `tier` valant le forfait (« plus », « pro »…).
+   * `refresh` de portée `codexAccounts` à chaque changement du compte actif.
+   */
+  codexAccounts: () => Promise<ClaudeAccountsPayload>
+  codexAccountAdd: () => Promise<ClaudeAccountsPayload>
+  codexAccountSwitch: (id: string) => Promise<ClaudeAccountsPayload>
+  codexAccountRemove: (id: string) => Promise<ClaudeAccountsPayload>
   topology: () => Promise<AgentTopology>
   setTopology: (topology: AgentTopology) => Promise<AgentTopology>
   capabilityControls: (kind: 'skills' | 'hooks' | 'tools' | 'plugins' | 'gates') => Promise<CapabilityItem[]>

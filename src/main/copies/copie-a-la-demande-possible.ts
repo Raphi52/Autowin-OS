@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { autowinAppDataRoot } from '../app/app-data'
 import { dossierModAutowin, gardeNpmDuDepot } from '../providers/claude'
 import { FICHIER_CONTROLES_DE_CONFIANCE, controleDeCopiePret } from '../providers/hooks-des-cli'
+import { withCodexAccountEnv } from '../providers/codex-comptes'
 
 /** Les CLI dont le contrôle avant outil vit dans leurs réglages personnels, hors de l'app. */
 const CLI_A_CONTROLE_PERSONNEL = new Set(['codex', 'grok', 'agy'])
@@ -28,6 +29,8 @@ export function copieALaDemandePossible(
       dossierModAutowin([typeof __dirname === 'string' ? __dirname : undefined])
     ),
     cwd,
-    controlesDeConfiance: join(autowinAppDataRoot(), FICHIER_CONTROLES_DE_CONFIANCE)
+    controlesDeConfiance: join(autowinAppDataRoot(), FICHIER_CONTROLES_DE_CONFIANCE),
+    // Codex lit le `hooks.json` du dossier de son compte actif (`codex-comptes.ts`).
+    env: withCodexAccountEnv(process.env)
   })
 }

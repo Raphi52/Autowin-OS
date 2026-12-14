@@ -559,6 +559,8 @@ describe('RouterView — vitesse par fournisseur, de l’écran au pont Electron
           return { reglage: null, effectif: cible }
         case 'os:claudeAccounts:list':
           return { accounts: [] }
+        case 'os:codexAccounts:list':
+          return { activeId: 'default', accounts: [] }
         case 'os:providerFastMode:set':
           return ecrire(provider as string, valeur as boolean)
         case 'os:providerTest':

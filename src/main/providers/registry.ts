@@ -118,13 +118,23 @@ function messageCompteChoisiVide(nomDuCompte: string, refus: string): string {
  * Le compte ACTIF est épuisé : le tour s'arrête, il ne change jamais de compte tout seul. Le nom dit
  * QUEL compte est vide ; le refus d'origine reste cité en entier, car la reprise y relit l'heure.
  */
-function messageCompteActifVide(nomDuCompte: string | undefined, refus: string): string {
+function messageCompteActifVide(
+  providerId: string,
+  nomDuCompte: string | undefined,
+  refus: string
+): string {
   const retour = jusquAuRetour(instantDeRetourAnnonce(refus))
-  const compte = nomDuCompte ? `Le compte « ${nomDuCompte} »` : 'Le compte Claude en cours'
+  // Les comptes ChatGPT se choisissent dans Réglages, pas par les puces de la saisie (celles de Claude).
+  const chatgpt = providerId === 'codex'
+  const compte = nomDuCompte
+    ? `Le compte « ${nomDuCompte} »`
+    : `Le compte ${chatgpt ? 'ChatGPT' : 'Claude'} en cours`
+  const geste = chatgpt
+    ? 'bascule sur un autre compte ChatGPT dans Réglages, carte ChatGPT'
+    : 'choisis un autre compte avec les puces au-dessus de la saisie'
   return (
     `${compte} a son quota épuisé${retour}. ` +
-    `Le tour s'arrête sans changer de compte : pour continuer, choisis un autre compte ` +
-    `avec les puces au-dessus de la saisie. ` +
+    `Le tour s'arrête sans changer de compte : pour continuer, ${geste}. ` +
     `Refus du fournisseur : ${refus.slice(0, 300)}`
   )
 }
@@ -277,7 +287,9 @@ export class ProviderRegistry {
     refus: string
   ): string | undefined {
     if (compteChoisi) return messageCompteChoisiVide(compteChoisi.nom, refus)
-    if (compteActif) return messageCompteActifVide(this.nomDe(providerId, compteActif), refus)
+    if (compteActif) {
+      return messageCompteActifVide(providerId, this.nomDe(providerId, compteActif), refus)
+    }
     return undefined
   }
 

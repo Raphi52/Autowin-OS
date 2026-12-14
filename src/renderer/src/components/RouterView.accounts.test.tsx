@@ -505,3 +505,103 @@ describe('RouterView — comptes Gemini', () => {
     expect(cartes()).toHaveLength(3)
   })
 })
+
+/**
+ * Comptes ChatGPT (Codex) : la même rangée de cartes, sur les canaux `codexAccounts*`, sous la
+ * carte ChatGPT. Un compte = un dossier de session ; l'identité vient du CLI (`account/read`).
+ */
+describe('RouterView — comptes ChatGPT', () => {
+  const deuxComptes = (actif: string): Record<string, unknown> => ({
+    activeId: actif,
+    accounts: [
+      {
+        id: 'default',
+        displayName: 'raphael@example.com',
+        email: 'raphael@example.com',
+        tier: 'prolite',
+        active: actif === 'default'
+      },
+      {
+        id: 'compte-2',
+        displayName: 'perso@example.com',
+        email: 'perso@example.com',
+        tier: 'plus',
+        active: actif === 'compte-2'
+      }
+    ]
+  })
+  const bloc = (): HTMLElement | null =>
+    container.querySelector<HTMLElement>('[data-provider="codex"] [data-testid="codex-accounts"]')
+  const cartes = (): HTMLButtonElement[] =>
+    Array.from(bloc()?.querySelectorAll<HTMLButtonElement>('.router-account-chip') ?? [])
+
+  async function monter(api: Record<string, unknown>): Promise<void> {
+    mountWith({
+      models: async () => [],
+      providerStatus: async () => [{ provider: 'codex', status: 'authenticated', testable: true }],
+      ...api
+    })
+    await act(async () => root.render(createElement(RouterView, {})))
+    await flush()
+  }
+
+  it('liste les comptes sous « Comptes ChatGPT », forfait en puce, croix sauf sur le compte par défaut', async () => {
+    await monter({ codexAccounts: async () => deuxComptes('default') })
+
+    expect(bloc()!.querySelector('.router-accounts-title')!.textContent).toBe('Comptes ChatGPT')
+    expect(cartes().map((carte) => carte.textContent)).toEqual([
+      'raphael@example.comprolite',
+      'perso@example.complus'
+    ])
+    expect(cartes()[0].getAttribute('aria-pressed')).toBe('true')
+    expect(bloc()!.querySelectorAll('.router-account-remove')).toHaveLength(1)
+    expect(bloc()!.querySelector('.router-account-add')!.textContent).toBe('+ Ajouter un compte')
+  })
+
+  it('bascule en un clic, ajoute par le bouton : la liste rendue par le principal s’affiche', async () => {
+    const codexAccountSwitch = vi.fn(async () => deuxComptes('compte-2'))
+    const codexAccountAdd = vi.fn(async () => deuxComptes('compte-2'))
+    await monter({
+      codexAccounts: async () => deuxComptes('default'),
+      codexAccountSwitch,
+      codexAccountAdd
+    })
+
+    await act(async () => {
+      cartes()[1].click()
+    })
+    await flush()
+    expect(codexAccountSwitch).toHaveBeenCalledWith('compte-2')
+    expect(cartes()[1].getAttribute('aria-pressed')).toBe('true')
+
+    await act(async () => {
+      bloc()!.querySelector<HTMLButtonElement>('.router-account-add')!.click()
+    })
+    await flush()
+    expect(codexAccountAdd).toHaveBeenCalled()
+  })
+
+  it('pendant la première lecture, la rangée le dit ; un échec est dit en clair', async () => {
+    await monter({ codexAccounts: () => new Promise(() => undefined) })
+    expect(bloc()!.querySelector('[data-testid="codex-accounts-lecture"]')!.textContent).toContain(
+      'Lecture des comptes ChatGPT…'
+    )
+
+    act(() => root.unmount())
+    root = createRoot(container)
+    await monter({
+      codexAccounts: async () => {
+        throw new Error("Error invoking remote method 'os:codexAccounts:list': Error: disque plein")
+      }
+    })
+    expect(container.querySelector('[data-testid="codex-account-error"]')!.textContent).toBe(
+      'Action impossible : disque plein'
+    )
+  })
+
+  it('un Autowin sans ces canaux n’affiche pas de rangée ChatGPT', async () => {
+    await monter({})
+    expect(container.querySelector('[data-provider="codex"]')).not.toBeNull()
+    expect(bloc()).toBeNull()
+  })
+})

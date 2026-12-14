@@ -6,6 +6,7 @@ import { PassThrough } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 import {
   listCodexAppServerModels,
+  readCodexAccount,
   readCodexRateLimits,
   type CodexAppServerModel
 } from './codex-model-source'
@@ -60,6 +61,29 @@ function fakeAppServer(
 }
 
 describe('Codex app-server model source', () => {
+  it('lit le compte connecté (email, forfait) dans le dossier du compte visé', async () => {
+    const compte = { type: 'chatgpt', email: 'perso@example.com', planType: 'plus' }
+    const fixture = fakeAppServer({}, { 'account/read': { account: compte } })
+    let envVu: NodeJS.ProcessEnv | undefined
+    const spawnFn = (...appel: [string, string[], { env?: NodeJS.ProcessEnv }]): never => {
+      envVu = appel[2].env
+      return fixture.options.spawnFn()
+    }
+    const env = { PATH: 'p', CODEX_HOME: 'C:/comptes/compte-2' }
+    await expect(readCodexAccount({ ...fixture.options, spawnFn, env })).resolves.toEqual(compte)
+    expect(fixture.requests.at(-1)).toMatchObject({
+      method: 'account/read',
+      params: { refreshToken: false }
+    })
+    // Le CLI tourne dans le dossier du compte visé, sinon il lirait la session d'un autre.
+    expect(envVu).toEqual(env)
+  })
+
+  it('sans session, account/read rend null', async () => {
+    const fixture = fakeAppServer({}, { 'account/read': { account: null } })
+    await expect(readCodexAccount(fixture.options)).resolves.toBeNull()
+  })
+
   it('lit le quota du compte sans lancer de tour ni interroger le catalogue', async () => {
     const limits = { rateLimits: { primary: { usedPercent: 0, windowDurationMins: 10080 } } }
     const fixture = fakeAppServer({}, { 'account/rateLimits/read': limits })

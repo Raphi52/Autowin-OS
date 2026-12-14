@@ -745,6 +745,13 @@ const api = {
     ipcRenderer.invoke('os:agyAccounts:switch', id),
   agyAccountRemove: (id: string): Promise<AgyAccountsPayload> =>
     ipcRenderer.invoke('os:agyAccounts:remove', id),
+  /** Comptes ChatGPT (Codex) multiples — un CODEX_HOME par compte, bascule sans reconnexion. */
+  codexAccounts: (): Promise<ClaudeAccountsPayload> => ipcRenderer.invoke('os:codexAccounts:list'),
+  codexAccountAdd: (): Promise<ClaudeAccountsPayload> => ipcRenderer.invoke('os:codexAccounts:add'),
+  codexAccountSwitch: (id: string): Promise<ClaudeAccountsPayload> =>
+    ipcRenderer.invoke('os:codexAccounts:switch', id),
+  codexAccountRemove: (id: string): Promise<ClaudeAccountsPayload> =>
+    ipcRenderer.invoke('os:codexAccounts:remove', id),
   topology: (): Promise<AgentTopology> => ipcRenderer.invoke('os:topology:get'),
   setTopology: (topology: AgentTopology): Promise<AgentTopology> =>
     ipcRenderer.invoke('os:topology:set', topology),

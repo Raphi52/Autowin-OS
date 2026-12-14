@@ -200,6 +200,26 @@ describe('mur de quota — isolation par compte', () => {
     await expect(registry.send('claude', UN_TOUR)).rejects.toThrow(/quota/i)
   })
 
+  it('ChatGPT : le compte épuisé est nommé, le geste renvoie à Réglages, l’autre compte repart', async () => {
+    const codex = new FauxProvider('codex')
+    let compteActif = 'default'
+    const registry = new ProviderRegistry(
+      undefined,
+      undefined,
+      () => compteActif,
+      undefined,
+      (_fournisseur, compte) => (compte === 'default' ? 'pro@example.com' : undefined)
+    ).register(codex)
+
+    codex.erreur = MUR_DE_QUOTA
+    await expect(registry.send('codex', UN_TOUR)).rejects.toThrow(
+      /Le compte « pro@example\.com » a son quota épuisé.*bascule sur un autre compte ChatGPT dans Réglages/
+    )
+    codex.erreur = undefined
+    compteActif = 'compte-2'
+    await expect(registry.send('codex', UN_TOUR)).resolves.toMatchObject({ text: 'ok' })
+  })
+
   it('sans resolveur de compte, le comportement d’avant est INCHANGÉ (non-régression)', async () => {
     const codex = new FauxProvider('codex')
     const registry = new ProviderRegistry().register(codex)

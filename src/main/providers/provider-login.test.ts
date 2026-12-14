@@ -16,6 +16,16 @@ describe('planProviderLogin', () => {
       command: '& "C:\\outils\\codex.exe" login'
     })
   })
+  it('compte ChatGPT ajouté : la connexion écrit dans SON dossier, pas dans ~/.codex', () => {
+    // Sans ce préfixe, ajouter un second compte remplacerait la session du premier.
+    expect(planProviderLogin('codex', 'C:\\outils\\codex.exe', 'C:\\d\\compte-2').command).toBe(
+      '$env:CODEX_HOME = "C:\\d\\compte-2"; & "C:\\outils\\codex.exe" login'
+    )
+    expect(planProviderLogin('codex', undefined, 'C:\\d\\compte-2').command).toMatch(
+      /\$env:CODEX_HOME = "C:\\d\\compte-2"; & "\$env:APPDATA\\npm\\codex\.cmd" login$/
+    )
+  })
+
   it('ChatGPT sans Codex installé : npm l’installe là où l’app le cherche, puis `codex login`', () => {
     // Défaut : un `codex login` nu tombait sur « n'est pas reconnu » et le bouton semblait mort.
     const commande = planProviderLogin('codex').command

@@ -99,7 +99,7 @@ function useGesteDeComptes(reloadCatalog: () => Promise<void>): {
   return { occupe, erreur, lancer }
 }
 
-/** La rangée de cartes de comptes, identique pour Claude et Gemini : seules leurs règles diffèrent. */
+/** La rangée de cartes de comptes, identique pour Claude, ChatGPT et Gemini : seules leurs règles diffèrent. */
 function RangeeDeComptes({
   famille,
   titre,
@@ -115,7 +115,7 @@ function RangeeDeComptes({
   onRetirer,
   onAjouter
 }: {
-  /** Préfixe des `data-testid` : `claude` ou `agy`. */
+  /** Préfixe des `data-testid` : `claude`, `codex` ou `agy`. */
   famille: string
   titre: string
   aide: string
@@ -220,6 +220,12 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
   const reloadGenerationRef = useRef(0)
   const lectureClaude = useRef(0)
   const [erreurLectureClaude, setErreurLectureClaude] = useState<string | null>(null)
+  /** Comptes ChatGPT (Codex) : `null` tant que la première lecture (2 à 4 s par compte) n'a pas rendu. */
+  const [comptesChatgpt, setComptesChatgpt] = useState<ClaudeAccountEntry[] | null>(null)
+  const lectureChatgpt = useRef(0)
+  const [erreurLectureChatgpt, setErreurLectureChatgpt] = useState<string | null>(null)
+  // Un Autowin plus ancien n'expose pas ces canaux : pas de rangée, rien de cassé.
+  const chatgptDisponible = typeof window.api?.codexAccounts === 'function'
 
   if (catalogActive !== active) {
     setCatalogActive(active)
@@ -259,6 +265,7 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
     setLoaded(true)
   }, [setStatuses])
   const gesteClaude = useGesteDeComptes(reloadCatalog)
+  const gesteChatgpt = useGesteDeComptes(reloadCatalog)
   const comptesGemini = useComptesGemini({
     actif: active,
     // Comme après un geste Claude : le compte actif change l'identité d'agy, donc ses statuts et
@@ -272,6 +279,7 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
   const invalidatePendingReloads = (): void => {
     reloadGenerationRef.current += 1
     lectureClaude.current += 1
+    lectureChatgpt.current += 1
   }
 
   const refreshBinding = useCallback(async (): Promise<void> => {
@@ -293,6 +301,20 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
       setErreurLectureClaude(raison instanceof Error ? raison.message : String(raison))
     }
   }, [])
+  const reloadComptesChatgpt = useCallback(async (): Promise<void> => {
+    if (typeof window.api?.codexAccounts !== 'function') return
+    const numero = ++lectureChatgpt.current
+    try {
+      const charge = await window.api.codexAccounts()
+      if (numero !== lectureChatgpt.current) return
+      setComptesChatgpt(charge.accounts)
+      setErreurLectureChatgpt(null)
+    } catch (raison) {
+      if (numero !== lectureChatgpt.current) return
+      setComptesChatgpt([])
+      setErreurLectureChatgpt(messageDuRefus(raison))
+    }
+  }, [])
   // La carte du compte actif et le droit Fast doivent suivre la même bascule.
   const actualiserClaude = useEffectEvent(() => {
     void reloadAccounts()
@@ -304,13 +326,14 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
     void Promise.resolve().then(reloadCatalog)
     const off = window.api.onAppEvent((event) => {
       if (event.type === 'refresh' && event.scope === 'claudeAccounts') actualiserClaude()
+      if (event.type === 'refresh' && event.scope === 'codexAccounts') void reloadComptesChatgpt()
       if (event.type === 'refresh' && event.scope === 'roles') void reloadCatalog()
     })
     return () => {
       invalidatePendingReloads()
       off()
     }
-  }, [active, reloadCatalog])
+  }, [active, reloadCatalog, reloadComptesChatgpt])
 
   const byProvider = useMemo(() => {
     const map = new Map<string, RuntimeModel[]>()
@@ -417,7 +440,8 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
     if (!active) return
     // Même si le pont échoue immédiatement, l'erreur ne doit pas déclencher un rendu dans l'effet.
     void Promise.resolve().then(reloadAccounts)
-  }, [active, reloadAccounts])
+    void Promise.resolve().then(reloadComptesChatgpt)
+  }, [active, reloadAccounts, reloadComptesChatgpt])
 
   const changeDefaultModel = async (option: OrchestratorModelOption): Promise<void> => {
     if (modelPending) return
@@ -570,6 +594,37 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
                     void gesteClaude.lancer(
                       () => window.api.claudeAccountAdd(),
                       (charge) => setAccounts(charge.accounts)
+                    )
+                  }
+                />
+              )}
+              {provider === 'codex' && chatgptDisponible && (
+                <RangeeDeComptes
+                  famille="codex"
+                  titre={t('routeur.comptesChatgpt')}
+                  aide={t('routeur.comptesChatgpt.aide')}
+                  comptes={comptesChatgpt ?? []}
+                  geste={{ ...gesteChatgpt, erreur: gesteChatgpt.erreur ?? erreurLectureChatgpt }}
+                  retirable={(account) => account.id !== 'default'}
+                  lecture={
+                    comptesChatgpt === null ? t('routeur.comptesChatgpt.lecture') : undefined
+                  }
+                  onBasculer={(id) =>
+                    void gesteChatgpt.lancer(
+                      () => window.api.codexAccountSwitch(id),
+                      (charge) => setComptesChatgpt(charge.accounts)
+                    )
+                  }
+                  onRetirer={(id) =>
+                    void gesteChatgpt.lancer(
+                      () => window.api.codexAccountRemove(id),
+                      (charge) => setComptesChatgpt(charge.accounts)
+                    )
+                  }
+                  onAjouter={() =>
+                    void gesteChatgpt.lancer(
+                      () => window.api.codexAccountAdd(),
+                      (charge) => setComptesChatgpt(charge.accounts)
                     )
                   }
                 />

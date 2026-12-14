@@ -253,6 +253,10 @@ export const TEXTES_FR = {
   'routeur.ajouterCompte': '+ Ajouter un compte',
   'routeur.comptes.aide':
     'Chaque compte garde sa propre session : basculer ne redemande pas de connexion. Ajouter un compte ouvre un terminal de login dédié.',
+  'routeur.comptesChatgpt': 'Comptes ChatGPT',
+  'routeur.comptesChatgpt.aide':
+    'Un seul compte ChatGPT actif pour toute l’app, chacun avec sa propre session : basculer ne redemande pas de connexion. Ajouter un compte ouvre un terminal de connexion ChatGPT ; son adresse s’affiche à la prochaine ouverture de cette page.',
+  'routeur.comptesChatgpt.lecture': 'Lecture des comptes ChatGPT…',
   'routeur.comptesGemini': 'Comptes Gemini',
   'routeur.comptesGemini.aide':
     'Un seul compte Gemini actif pour toute l’app : basculer ne redemande pas de connexion. La bascule attend la fin du tour Gemini en cours. Ajouter un compte ouvre un terminal de connexion Google.',
@@ -568,6 +572,10 @@ export const TEXTES_EN: Record<CleSettings, string> = {
   'routeur.ajouterCompte': '+ Add an account',
   'routeur.comptes.aide':
     'Each account keeps its own session: switching does not ask you to sign in again. Adding an account opens a dedicated login terminal.',
+  'routeur.comptesChatgpt': 'ChatGPT accounts',
+  'routeur.comptesChatgpt.aide':
+    'Only one ChatGPT account is active for the whole app, each with its own session: switching does not ask you to sign in again. Adding an account opens a ChatGPT sign-in terminal; its address shows up the next time you open this page.',
+  'routeur.comptesChatgpt.lecture': 'Reading ChatGPT accounts…',
   'routeur.comptesGemini': 'Gemini accounts',
   'routeur.comptesGemini.aide':
     'Only one Gemini account is active for the whole app: switching does not ask you to sign in again. Switching waits until the current Gemini turn is over. Adding an account opens a Google sign-in terminal.',

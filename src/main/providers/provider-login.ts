@@ -47,10 +47,12 @@ export function planProviderLogin(provider: string, bin?: string, configDir?: st
         command: prefix + (bin ? `& "${bin}" auth login` : 'claude auth login')
       }
     }
-    case 'codex':
-      // La session vit dans le dossier du CLI (`~/.codex`), commun à toutes ses installations : ni
-      // préfixe de compte, ni stockage côté Autowin. L'app ne voit jamais le jeton.
-      if (bin) return { kind: 'terminal', command: `& "${bin}" login` }
+    case 'codex': {
+      // La session vit dans le dossier du CLI (`~/.codex`), commun à toutes ses installations. Un
+      // compte ChatGPT ajouté a le sien (`CODEX_HOME`, `codex-comptes.ts`) : fixé AVANT l'appel, comme
+      // `CLAUDE_CONFIG_DIR`. Le compte par défaut garde l'env du terminal. L'app ne voit jamais le jeton.
+      const compte = configDir ? `$env:CODEX_HOME = "${configDir}"; ` : ''
+      if (bin) return { kind: 'terminal', command: `${compte}& "${bin}" login` }
       // Sans Codex trouvé, un `codex login` nu tombait sur « n'est pas reconnu » et le bouton
       // semblait mort. On l'installe par npm, la voie que `codexLauncher` sait relire (il cherche le
       // paquet @openai/codex sous %APPDATA%\npm puis dans le PATH) ; le script PowerShell d'OpenAI
@@ -65,8 +67,10 @@ export function planProviderLogin(provider: string, bin?: string, configDir?: st
           "Write-Host 'Codex CLI absent : installation officielle (npm install -g @openai/codex)...'; " +
           'npm install -g --prefix "$env:APPDATA\\npm" @openai/codex; ' +
           "if ($LASTEXITCODE -ne 0) { Write-Host 'Installation de Codex en echec : voir le message de npm ci-dessus.'; return }; " +
+          compte +
           '& "$env:APPDATA\\npm\\codex.cmd" login'
       }
+    }
     case 'agy':
       // `agy login` (« Sign in to your account », `agy help login`, agy 1.5.30) ouvre directement la
       // connexion Google dans le navigateur, là où agy nu ouvre son interface de discussion. Sa

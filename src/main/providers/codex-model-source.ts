@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { codexLauncher } from './codex'
+import { withCodexAccountEnv } from './codex-comptes'
 import { killEscalate } from './watchdog'
 
 /*
@@ -29,13 +30,18 @@ export interface CodexAppServerModel {
 type SpawnCodex = (
   command: string,
   args: string[],
-  options: { stdio: ['pipe', 'pipe', 'pipe']; windowsHide: boolean }
+  options: { stdio: ['pipe', 'pipe', 'pipe']; windowsHide: boolean; env?: NodeJS.ProcessEnv }
 ) => ChildProcessWithoutNullStreams
 
 export interface CodexModelSourceOptions {
   /** Une liste seule peut venir du catalogue embarqué, même après un 401. */
   onCompteVerifie?: () => void
   spawnFn?: SpawnCodex
+  /**
+   * L'env du CLI. Par défaut celui du compte ChatGPT actif (`CODEX_HOME`) : le catalogue et le
+   * quota sont ceux de l'abonnement en cours. La sonde d'identité y pose le dossier du compte lu.
+   */
+  env?: NodeJS.ProcessEnv
   timeoutMs?: number
   codexBin?: string
   appData?: string
@@ -80,7 +86,8 @@ async function queryCodexAppServer<T>(
     options.spawnFn ?? ((command, args, spawnOptions) => spawn(command, args, spawnOptions))
   const child = spawnFn(spec.command, spec.args, {
     stdio: ['pipe', 'pipe', 'pipe'],
-    windowsHide: true
+    windowsHide: true,
+    env: options.env ?? withCodexAccountEnv(process.env)
   })
   const timeoutMs = options.timeoutMs ?? 10_000
 
@@ -287,6 +294,18 @@ export interface CodexRateLimitsResponse {
   ordinaryUsageAllowed?: boolean | null
   rateLimits?: CodexLimits
   rateLimitsByLimitId?: Record<string, CodexLimits> | null
+}
+
+/**
+ * Le compte connecté au dossier du CLI, `null` sans session : `{ type: 'chatgpt', email, planType,
+ * workspaceName }` (mesuré sur codex-cli 0.177.4). `refreshToken: false` : lire ne renouvelle rien.
+ */
+export function readCodexAccount(options: CodexModelSourceOptions = {}): Promise<unknown> {
+  return queryCodexAppServer(
+    options,
+    { method: 'account/read', params: { refreshToken: false } },
+    (result) => ({ value: (result as { account?: unknown } | null)?.account ?? null })
+  )
 }
 
 /** Lecture seule du compte connecté. https://developers.openai.com/codex/app-server/ § Rate limits (ChatGPT). */

@@ -28,6 +28,7 @@ import {
   claudeNomDuCompte,
   claudeAccountEnv
 } from '../providers/claude-accounts'
+import { codexActiveAccountId, codexNomDuCompte } from '../providers/codex-comptes'
 import { ClaudeCliAdapter, dossierModAutowin } from '../providers/claude'
 import { CodexAdapter } from '../providers/codex'
 import type { Message } from '../providers/types'
@@ -662,18 +663,28 @@ export class AutowinOS {
   private readonly datesDesCheckpoints = new DatesDesCheckpoints()
 
   constructor() {
-    // Le 3e argument separe le mur de quota PAR COMPTE : deux abonnements Claude distincts ne
-    // partagent pas leur quota, donc l'epuisement de l'un ne doit pas fermer la porte a l'autre.
-    // Les autres providers n'ont qu'un compte -> `undefined` -> cle = le provider, comme avant.
+    // Le 3e argument separe le mur de quota PAR COMPTE : deux abonnements Claude (ou ChatGPT)
+    // distincts ne partagent pas leur quota, donc l'epuisement de l'un ne doit pas fermer la porte a
+    // l'autre. Les autres providers n'ont qu'un compte -> `undefined` -> cle = le provider, comme avant.
     this.registry = new ProviderRegistry(
       CONSTITUTION,
       this.executionSupervisor,
-      (providerId) => (providerId === 'claude' ? claudeActiveAccountId() : undefined),
+      (providerId) =>
+        providerId === 'claude'
+          ? claudeActiveAccountId()
+          : providerId === 'codex'
+            ? codexActiveAccountId()
+            : undefined,
       // 4e argument : le compte CHOISI pour le fil de l'appel. Un refus de quota ne change jamais de
       // compte : le tour s'arrête et nomme celui qui est vide. Les autres providers rendent `undefined`.
       (providerId, fil) => (providerId === 'claude' ? claudeCompteDuFil(fil) : undefined),
       // 5e argument : le nom d'un compte, pour qu'un refus de quota dise QUEL compte est vide.
-      (providerId, compte) => (providerId === 'claude' ? claudeNomDuCompte(compte) : undefined)
+      (providerId, compte) =>
+        providerId === 'claude'
+          ? claudeNomDuCompte(compte)
+          : providerId === 'codex'
+            ? codexNomDuCompte(compte)
+            : undefined
     )
       // Claude d'abord : il reste l'exécuteur par défaut (`executors[0]` du registre). ChatGPT se
       // choisit, il n'est jamais élu seul. Kimi et Gemini sont retirés : leurs adaptateurs n'existent
@@ -1551,7 +1562,7 @@ export class AutowinOS {
   startProviderLogin(provider: string, configDir?: string): void {
     const adapter = this.registry.get(provider)
     if (adapter.startLogin) {
-      adapter.startLogin()
+      adapter.startLogin(configDir)
       return
     }
     // `configDir` n'est renseigné que par le multi-comptes Claude : il dirige le login vers le

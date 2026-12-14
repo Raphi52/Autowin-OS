@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { resolveAgyBin } from '../providers/agy'
 import { claudeAccountEnv } from '../providers/claude-accounts'
 import { readCodexRateLimits, type CodexRateLimitsResponse } from '../providers/codex-model-source'
+import { VARIABLE_COMPTE_CODEX, codexAccountEnv } from '../providers/codex-comptes'
 import type { ImportedModel } from './models'
 import { SERVICES_HTTP, serviceHttpActif } from '../providers/services-http'
 import type {
@@ -919,7 +920,8 @@ async function codexQuota(
 
 async function codexLocalQuota(home: string, now: number): Promise<ProviderQuota> {
   try {
-    const root = join(home, '.codex', 'sessions')
+    // Un compte ChatGPT ajouté écrit ses journaux dans son propre dossier (`codex-comptes.ts`).
+    const root = join(codexAccountEnv()[VARIABLE_COMPTE_CODEX] ?? join(home, '.codex'), 'sessions')
     const noms = (await readdir(root, { recursive: true })) as string[]
     const candidates = (
       await Promise.all(

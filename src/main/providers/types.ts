@@ -569,8 +569,11 @@ export interface ProviderAdapter {
    * Retourne true si prêt à servir des complétions.
    */
   auth(): Promise<boolean>
-  /** Ouvre, si disponible, le flux de connexion interactif officiel du provider. */
-  startLogin?(): void
+  /**
+   * Ouvre, si disponible, le flux de connexion interactif officiel du provider. `configDir` : le
+   * dossier de session d'un compte visé (multi-comptes ChatGPT), sinon le compte actif.
+   */
+  startLogin?(configDir?: string): void
 
   /**
    * Envoie une conversation et streame la réponse.

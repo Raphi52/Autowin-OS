@@ -21,6 +21,12 @@ import { registerQuestionACoteIpc } from './ipc/question-a-cote'
 import { registerTerminalIpc } from './ipc/terminal'
 import { importerLeCoffreAuDemarrage, registerCoffreClesIpc } from './ipc/coffre-cles'
 import { registerAgyComptesIpc } from './ipc/agy-comptes'
+import { registerCodexComptesIpc } from './ipc/codex-comptes'
+import {
+  configureComptesCodex,
+  creerComptesCodex,
+  recopierControlesCodex
+} from './providers/codex-comptes'
 import { creerComptesAgy } from './providers/agy-comptes'
 import {
   environnementDuTerminal,
@@ -1313,6 +1319,23 @@ claudeAccounts.onActiveChange(() => {
   invalidateModelQuotaCache()
   broadcast({ type: 'refresh', scope: 'claudeAccounts' })
 })
+// Comptes ChatGPT (Codex) multiples, même magasin : un compte = un dossier `CODEX_HOME`. Tout
+// lancement de Codex (tour, sonde, quota, catalogue, connexion) lit le compte actif par ce seul canal ;
+// tant qu'aucun second compte n'existe, il ne pose rien et Codex se lance comme avant.
+const comptesCodex = creerComptesCodex(
+  join(app.getPath('userData'), 'codex-comptes.json'),
+  join(app.getPath('userData'), 'codex-comptes')
+)
+configureComptesCodex({
+  actif: () => ({ id: comptesCodex.active().id, env: comptesCodex.env() }),
+  nom: (id) => comptesCodex.compteDuFil(id)?.nom
+})
+// Les contrôles personnels de Codex ont pu être réinstallés depuis la dernière bascule.
+recopierControlesCodex(comptesCodex.active().dir)
+comptesCodex.onActiveChange(() => {
+  invalidateModelQuotaCache()
+  broadcast({ type: 'refresh', scope: 'codexAccounts' })
+})
 // Le cache est chargé AVANT la topologie : un bridge momentanément incomplet ne rase pas les bindings existants.
 let agentModels = loadCachedImportedModels(modelCatalogCachePath)
 jalonDemarrage('catalogue de modeles relu')
@@ -2242,6 +2265,12 @@ app.whenReady().then(async () => {
   registerCoffreClesIpc()
   // Comptes Gemini (agy) : lister, ajouter, basculer, retirer — jamais une session.
   registerAgyComptesIpc({ comptesAgy })
+  // Comptes ChatGPT (Codex) : lister, ajouter, basculer, retirer — jamais un jeton.
+  registerCodexComptesIpc({
+    os,
+    comptesCodex,
+    rechargerCatalogue: () => modelCatalog.refresh(true)
+  })
   // Mods d'Autowin chargés par chaque run : hors archive, comme les scripts du bureau caché.
   definirDossierModsAutowin(join(racineScriptsHorsArchive(app.getAppPath()), 'mods', 'autowin'))
   registerProdPassphraseIpc(ipcMain, {

@@ -27,6 +27,7 @@ import {
 import { spawnSurvivable } from '../runs/survivable-spawn'
 import { findNpmGlobalFile } from './npm-global-resolve'
 import { planProviderLogin, spawnLoginTerminal } from './provider-login'
+import { VARIABLE_COMPTE_CODEX, codexAccountEnv, withCodexAccountEnv } from './codex-comptes'
 import { dossierModAutowin, gardeNpmDuDepot, materializeClaudeAttachments } from './claude'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
 import {
@@ -366,7 +367,8 @@ export function environnementCodex(
   base: NodeJS.ProcessEnv,
   agentEnv?: Record<string, string>
 ): NodeJS.ProcessEnv {
-  return { ...base, ...envDuCoffre('codex'), ...(agentEnv ?? {}) }
+  // Le compte ChatGPT actif d'abord (son `CODEX_HOME`) : une clé du coffre ou l'env d'agent passe devant.
+  return { ...withCodexAccountEnv(base), ...envDuCoffre('codex'), ...(agentEnv ?? {}) }
 }
 
 export function codexExecSpec(
@@ -540,7 +542,9 @@ export function codexCliConnecte(spawnFn: typeof spawn = spawn): Promise<boolean
   return new Promise((resolve) => {
     const child = spawnFn(lanceur.executable, [...lanceur.prefixArgs, 'login', 'status'], {
       stdio: 'ignore',
-      windowsHide: true
+      windowsHide: true,
+      // La session du compte ChatGPT actif, celle que les tours utiliseront.
+      env: withCodexAccountEnv(process.env)
     })
     child.once('error', () => resolve(false))
     child.once('close', (code) => resolve(code === 0))
@@ -660,7 +664,8 @@ async function executerCodex(
     execution.sandbox === 'read-only'
       ? { contourner: false }
       : verifierControlesCodex({
-          fichierHooks: fichierHooksCodex(),
+          // Le `hooks.json` du compte ChatGPT actif : c'est celui que ce `codex exec` lira.
+          fichierHooks: fichierHooksCodex(withCodexAccountEnv(process.env)),
           // Le script du dépôt de l'app, jamais celui d'une copie : c'est lui que `hooks.json` nomme.
           script: gardeNpmDuDepot(
             dossierModAutowin([typeof __dirname === 'string' ? __dirname : undefined])
@@ -1082,12 +1087,9 @@ export function droitFastCodex(
   opts: SendOptions,
   voie: 'codex-exec' | 'codex-responses' = opts.execution ? 'codex-exec' : voieChatCodex()
 ): ReturnType<typeof droitFast> {
-  const env = opts.execution?.agentEnv
-  return droitFast(
-    voie,
-    compteFastCodex(voie, env ? { ...process.env, ...env } : process.env),
-    model
-  )
+  // Le droit Fast se relève par session : celle du compte ChatGPT actif.
+  const env = { ...withCodexAccountEnv(process.env), ...opts.execution?.agentEnv }
+  return droitFast(voie, compteFastCodex(voie, env), model)
 }
 
 function signalerRefusCodex(
@@ -1140,8 +1142,13 @@ export class CodexAdapter implements ProviderAdapter {
   }
 
   /** « Se reconnecter » : le Codex que les tours lancent, ou son installation s'il manque. */
-  startLogin(): void {
-    spawnLoginTerminal(planProviderLogin(this.id, binaireCodexPourConnexion()).command)
+  /**
+   * Sans dossier visé, la connexion vise le compte ChatGPT ACTIF : sinon « Se reconnecter », sur un
+   * second compte, écraserait la session du compte par défaut sans le dire.
+   */
+  startLogin(configDir?: string): void {
+    const cible = configDir ?? codexAccountEnv()[VARIABLE_COMPTE_CODEX]
+    spawnLoginTerminal(planProviderLogin(this.id, binaireCodexPourConnexion(), cible).command)
   }
 
   describePrompt(messages: Message[], opts: SendOptions, model?: string): PromptEnvelope {

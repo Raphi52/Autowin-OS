@@ -955,7 +955,14 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   ipc/providers.ts : os:providerFastMode:set vérifie l'expéditeur (« Provider Fast mode »),
     //   le fournisseur et le booléen. L'activation exige un droit actuel sur un modèle du compte.
     //   Seule la préférence locale est enregistrée. Aucun canal sans garde.
-    expect(handlers).toHaveLength(327)
+    // 2026-12-14 — 327 → 331, MESURÉ par ce test (rouge à 331) et NOMMÉ par
+    //   `node scripts/canaux-ipc.mjs HEAD .` : quatre ajouts, aucun retrait, tous dans
+    //   `ipc/codex-comptes.ts` (comptes ChatGPT multiples), gardés « ChatGPT accounts … » dès leur
+    //   PREMIÈRE ligne. `:list` LIT l'identité par `codex app-server` (`account/read`, sans
+    //   renouveler la session) ; `:add` crée un dossier sous les données de l'app et ouvre la connexion
+    //   officielle du CLI ; `:switch` et `:remove` revalident l'id (`guardString`) et ne touchent que
+    //   `codex-comptes.json` et le dossier du compte nommé. Aucun jeton ne transite.
+    expect(handlers).toHaveLength(331)
     expect(unguarded).toEqual([])
   })
 

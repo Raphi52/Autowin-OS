@@ -356,6 +356,11 @@ async function ecrireHorsDuFil(path: string, data: string): Promise<void> {
 }
 
 export interface AccountsStoreDeps {
+  /**
+   * Le même magasin sert aux comptes ChatGPT (Codex) : un compte y est aussi un dossier de session,
+   * désigné par `CODEX_HOME` au lieu de `CLAUDE_CONFIG_DIR` (`codex-comptes.ts`). Par défaut, Claude.
+   */
+  famille?: { nom: string; variableEnv: string }
   readFile?: (path: string) => string
   /** Un échec se dit par une exception ou une promesse rejetée : les deux deviennent `persistError`. */
   writeFile?: (path: string, data: string) => void | Promise<void>
@@ -367,13 +372,15 @@ export interface AccountsStoreDeps {
 /** Store persistant. Les dépendances sont injectables pour que les tests ne touchent aucun disque. */
 export class ClaudeAccountsStore {
   private state: ClaudeAccountsState
-  private readonly deps: Required<AccountsStoreDeps>
+  private readonly deps: Required<Omit<AccountsStoreDeps, 'famille'>>
+  private readonly famille: { nom: string; variableEnv: string }
 
   constructor(
     private readonly statePath: string,
     private readonly accountsRoot: string,
     deps: AccountsStoreDeps = {}
   ) {
+    this.famille = deps.famille ?? { nom: 'Claude', variableEnv: 'CLAUDE_CONFIG_DIR' }
     this.deps = {
       readFile: deps.readFile ?? ((path) => readFileSync(path, 'utf8')),
       writeFile: deps.writeFile ?? ecrireHorsDuFil,
@@ -441,7 +448,7 @@ export class ClaudeAccountsStore {
     try {
       this.activeChangeListener(this.state.activeId)
     } catch (error) {
-      console.error('[claude-accounts] signal de changement de compte en echec:', error)
+      console.error(`[comptes ${this.famille.nom}] signal de changement de compte en echec:`, error)
     }
   }
 
@@ -456,7 +463,7 @@ export class ClaudeAccountsStore {
       // qui casse), mais plus jamais SILENCIEUX : sans persistance, tout compte ajouté est perdu
       // au prochain démarrage — c'est un defaut majeur qui doit se voir.
       this.persistError = error instanceof Error ? error.message : String(error)
-      console.error(`[claude-accounts] persist ECHEC sur ${this.statePath}:`, error)
+      console.error(`[comptes ${this.famille.nom}] persist ECHEC sur ${this.statePath}:`, error)
     }
   }
 
@@ -468,9 +475,14 @@ export class ClaudeAccountsStore {
     return activeAccountOf(this.state)
   }
 
-  /** L'env à fusionner dans TOUT spawn du CLI Claude (run, sonde d'auth, login). */
+  /** L'env à fusionner dans TOUT spawn du CLI (run, sonde d'auth, login). */
   env(): Record<string, string> {
-    return accountEnv(this.active())
+    return this.envDe(this.active())
+  }
+
+  /** `{}` pour un compte sans dossier : le CLI retombe sur son identité par défaut, comme avant. */
+  envDe(account: ClaudeAccount | undefined): Record<string, string> {
+    return account?.dir ? { [this.famille.variableEnv]: account.dir } : {}
   }
 
   async add(label?: string): Promise<ClaudeAccount> {
@@ -493,14 +505,14 @@ export class ClaudeAccountsStore {
       // L'état refusé reste la dernière valeur déposée : la fermeture de l'app la poserait, avec
       // le compte qu'on vient de refuser. On dépose l'état d'avant à sa place.
       void this.persist()
-      throw new Error(`compte Claude non enregistre (etat non ecrit) : ${refus}`)
+      throw new Error(`compte ${this.famille.nom} non enregistre (etat non ecrit) : ${refus}`)
     }
     return account
   }
 
   switchTo(id: string): ClaudeAccount {
     if (!this.state.accounts.some((account) => account.id === id)) {
-      throw new Error(`compte Claude inconnu : ${id}`)
+      throw new Error(`compte ${this.famille.nom} inconnu : ${id}`)
     }
     this.state = { ...this.state, activeId: id }
     void this.persist()
@@ -566,6 +578,6 @@ export class ClaudeAccountsStore {
     const decrit = describeAccounts(this.state.accounts, this.state.activeId).find(
       (account) => account.id === id
     )
-    return { id, nom: decrit?.displayName ?? accountDisplayName(compte), env: accountEnv(compte) }
+    return { id, nom: decrit?.displayName ?? accountDisplayName(compte), env: this.envDe(compte) }
   }
 }
