@@ -72,8 +72,9 @@
  *     draft-reglages.mjs) ; l'aperçu change tout de suite, chaque proposition garde ses valeurs et
  *     ses boutons les portent.
  *     Le carrousel devient là aussi une page ```html-interactif.
- *   - « visuel » et « fonctionnement » (conv-1338) : les deux axes d'une proposition, sur TOUTES ou
- *     sur aucune. Ils s'affichent sur la fiche et ouvrent le mélange par axe (draft-axes.mjs), qui
+ *   - « visuel » et « fonctionnement » (conv-1338) : les deux axes d'une proposition, distincts
+ *     au premier tour. « affinage » cite une structure imposée ou déjà choisie (conv-2507).
+ *     Les axes s'affichent sur la fiche et ouvrent le mélange par axe (draft-axes.mjs), qui
  *     remplace le Mixer et ses boutons précalculés : page ```html-interactif là aussi.
  *   - `data-calque="Nom"` dans le `html` et « etats » par proposition (conv-1470) : le panneau de la
  *     proposition affichée liste ses calques et bascule ses états (draft-calques.mjs) ; page aussi.
@@ -575,14 +576,15 @@ export function pageDuCarrousel3d(spec) {
   return pageDuCarrousel(spec)
 }
 
-/**
- * Le bloc complet, clôture comprise, prêt à recopier dans la réponse : ```html-render sans scène,
- * ```html-interactif avec (la scène tourne dans la page, voir `pageDuCarrousel3d`).
- */
-export const blocDuCarrousel = (spec) =>
-  carrouselEnPage(spec)
-    ? '```html-interactif\n' + pageDuCarrousel(spec) + '\n```\n'
-    : '```html-render\n' + carrouselDraft(spec) + '\n```\n'
+/** La vérification et le fichier de sortie partagent le même rendu. */
+function renduDuCarrousel(spec) {
+  const interactif = carrouselEnPage(spec)
+  const html = interactif ? pageDuCarrousel(spec) : carrouselDraft(spec)
+  const ouverture = interactif ? '```html-interactif' : '```html-render'
+  return { html, bloc: ouverture + '\n' + html + '\n```\n' }
+}
+
+export const blocDuCarrousel = (spec) => renduDuCarrousel(spec).bloc
 
 const lanceEnCli = Boolean(
   process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('scripts/draft-carrousel.mjs')
@@ -602,11 +604,14 @@ if (lanceEnCli) {
     const spec = JSON.parse(readFileSync(fichier, 'utf8'))
     const erreurs = verifierPropositions(spec)
     if (erreurs.length) sortir(2, { ok: false, erreurs })
+    const { verifierDiversite } = await import('./draft-diversite.mjs')
+    const { html, bloc } = renduDuCarrousel(spec)
+    const diversite = await verifierDiversite(spec, html)
+    if (diversite.erreurs.length) sortir(2, { ok: false, ...diversite })
     const i = process.argv.indexOf('--out')
     const sortie = resolve(
       i > 0 && process.argv[i + 1] ? process.argv[i + 1] : fichier.replace(/\.json$/i, '') + '.md'
     )
-    const bloc = blocDuCarrousel(spec)
     mkdirSync(dirname(sortie), { recursive: true })
     writeFileSync(sortie, bloc)
     sortir(0, {
