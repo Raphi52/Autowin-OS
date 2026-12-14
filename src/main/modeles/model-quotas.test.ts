@@ -79,6 +79,91 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs())
 
 describe('quotas modèles', () => {
+  it('affiche le quota ChatGPT hebdomadaire seul, même sans journal Codex lisible', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'autowin-quota-codex-'))
+    temporaryHomes.push(home)
+    mkdirSync(join(home, '.codex', 'sessions'), { recursive: true })
+    const now = Date.parse('2026-07-23T18:00:00Z')
+    const codexRateLimitsFn = vi.fn(async () => ({
+      rateLimitsByLimitId: {
+        codex: {
+          primary: { usedPercent: 0, windowDurationMins: 10080, resetsAt: 1785261742 },
+          secondary: null
+        }
+      },
+      rateLimits: { limitId: 'codex_other', primary: { usedPercent: 91, windowDurationMins: 300 } }
+    }))
+    const options = { home, now, fetchFn: vi.fn(), codexRateLimitsFn }
+    const snapshot = await getModelQuotaSnapshot(models, { ...options, force: true })
+    expect(snapshot.models.find((m) => m.provider === 'codex')).toMatchObject({
+      status: 'available',
+      source: 'Compte ChatGPT (Codex)',
+      observedAt: '2026-07-23T18:00:00.000Z',
+      windows: [
+        {
+          id: 'seven-day',
+          label: '7 j',
+          remainingPercent: 100,
+          usedPercent: 0,
+          resetsAt: '2026-07-28T18:02:22.000Z'
+        }
+      ]
+    })
+    await getModelQuotaSnapshot(models, options)
+    expect(codexRateLimitsFn).toHaveBeenCalledTimes(1)
+    await getModelQuotaSnapshot(models, {
+      ...options,
+      force: true,
+      compteClaude: { configDir: join(home, 'autre') }
+    })
+    expect(codexRateLimitsFn).toHaveBeenCalledTimes(2)
+  })
+
+  it('lit aussi les deux durées de la réponse simple avec un compte Claude de fil', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'autowin-quota-codex-fil-'))
+    temporaryHomes.push(home)
+    const snapshot = await getModelQuotaSnapshot(models, {
+      home,
+      fetchFn: vi.fn(),
+      now: Date.parse('2026-07-25T18:00:00Z'),
+      compteClaude: { configDir: join(home, 'autre') },
+      codexRateLimitsFn: async () => ({
+        rateLimits: {
+          primary: { usedPercent: 13, windowDurationMins: 300 },
+          secondary: { usedPercent: 55, windowDurationMins: 10080 }
+        }
+      })
+    })
+    expect(snapshot.models.find((m) => m.provider === 'codex')?.windows).toMatchObject([
+      { id: 'five-hour', remainingPercent: 87 },
+      { id: 'seven-day', remainingPercent: 45 }
+    ])
+  })
+
+  it('ne transforme pas un quota absent ou celui d’un autre service en pourcentage', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'autowin-quota-codex-vide-'))
+    temporaryHomes.push(home)
+    for (const codexRateLimitsFn of [
+      async () => ({ rateLimits: { primary: {}, secondary: null } }),
+      async () => ({ rateLimits: { limitId: 'codex_other', primary: { usedPercent: 0 } } }),
+      async () => {
+        throw new Error('diagnostic privé')
+      }
+    ]) {
+      const snap = await getModelQuotaSnapshot(models, {
+        home,
+        fetchFn: vi.fn(),
+        force: true,
+        codexRateLimitsFn
+      })
+      expect(snap.models.find((m) => m.provider === 'codex')).toMatchObject({
+        status: 'unavailable',
+        windows: []
+      })
+      expect(JSON.stringify(snap)).not.toContain('diagnostic privé')
+    }
+  })
+
   it('prend le dernier événement Codex non nul et classe ses fenêtres', async () => {
     const jsonl = [
       JSON.stringify({
@@ -95,7 +180,8 @@ describe('quotas modèles', () => {
             secondary: { used_percent: 47, window_minutes: 10080, resets_at: 1785261742 }
           }
         }
-      })
+      }),
+      JSON.stringify({ payload: { type: 'token_count', rate_limits: { primary: null } } })
     ].join('\n')
 
     expect(parseLatestCodexRateLimitSample(jsonl).windows).toEqual([
@@ -255,6 +341,9 @@ describe('quotas modèles', () => {
       home,
       fetchFn,
       force: true,
+      codexRateLimitsFn: async () => {
+        throw new Error('Codex hors ligne')
+      },
       now: Date.parse('2026-07-24T01:00:00Z')
     })
 

@@ -12,6 +12,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { resolveAgyBin } from '../providers/agy'
 import { claudeAccountEnv } from '../providers/claude-accounts'
+import { readCodexRateLimits, type CodexRateLimitsResponse } from '../providers/codex-model-source'
 import type { ImportedModel } from './models'
 import { SERVICES_HTTP, serviceHttpActif } from '../providers/services-http'
 import type {
@@ -145,10 +146,25 @@ function window(
 function codexWindow(raw: unknown): ModelQuotaWindow | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
   const record = raw as Record<string, unknown>
-  const minutes = typeof record.window_minutes === 'number' ? record.window_minutes : undefined
+  const duration = record.windowDurationMins ?? record.window_minutes
+  const minutes = typeof duration === 'number' ? duration : undefined
   const id = minutes === 300 ? 'five-hour' : minutes === 10_080 ? 'seven-day' : `window-${minutes}`
   const label = minutes === 300 ? '5 h' : minutes === 10_080 ? '7 j' : `${minutes ?? '?'} min`
-  return window(id, label, raw, true)
+  return window(
+    id,
+    label,
+    {
+      used_percent: record.usedPercent ?? record.used_percent ?? record.utilization,
+      resets_at: record.resetsAt ?? record.resets_at
+    },
+    true
+  )
+}
+
+function codexWindows(limits: { primary?: unknown; secondary?: unknown }): ModelQuotaWindow[] {
+  return [codexWindow(limits.primary), codexWindow(limits.secondary)].filter(
+    (entry): entry is ModelQuotaWindow => entry !== undefined
+  )
 }
 
 export function parseLatestCodexRateLimitSample(jsonl: string): {
@@ -167,9 +183,8 @@ export function parseLatestCodexRateLimitSample(jsonl: string): {
         primary?: unknown
         secondary?: unknown
       }
-      const windows = [codexWindow(limits.primary), codexWindow(limits.secondary)].filter(
-        (entry): entry is ModelQuotaWindow => entry !== undefined
-      )
+      const windows = codexWindows(limits)
+      if (!windows.length) continue
       const observedAt = resetIso(event.timestamp)
       return { windows, ...(observedAt ? { observedAt } : {}) }
     } catch {
@@ -867,7 +882,42 @@ async function claudeLocalQuota(home: string, now: number): Promise<ProviderQuot
   }
 }
 
-async function codexQuota(home: string, now: number): Promise<ProviderQuota> {
+// Les tours --ephemeral ne laissent pas de journal et les anciens peuvent être compressés.
+// Les demandes simultanées (ouverture de la fenêtre, retour au premier plan) partagent la lecture.
+let codexEnVol: Promise<CodexRateLimitsResponse> | undefined
+function quotaCodexConnecte(): Promise<CodexRateLimitsResponse> {
+  codexEnVol ??= readCodexRateLimits().finally(() => {
+    codexEnVol = undefined
+  })
+  return codexEnVol
+}
+
+async function codexQuota(
+  home: string,
+  now: number,
+  lire: (() => Promise<CodexRateLimitsResponse>) | undefined
+): Promise<ProviderQuota> {
+  if (!lire) return codexLocalQuota(home, now)
+  const source = 'Compte ChatGPT (Codex)'
+  let error = 'Ce compte ne communique pas son quota Codex'
+  try {
+    const result = await lire()
+    const limits = result.rateLimitsByLimitId?.codex ?? result.rateLimits
+    if (limits && (!limits.limitId || limits.limitId === 'codex')) {
+      const windows = codexWindows(limits)
+      if (windows.length) {
+        return { status: 'available', source, observedAt: new Date(now).toISOString(), windows }
+      }
+    }
+  } catch {
+    // Le diagnostic brut du CLI peut contenir des chemins ou des données de connexion.
+    error = 'Impossible de lire le quota du compte ChatGPT auprès de Codex'
+  }
+  const local = await codexLocalQuota(home, now)
+  return local.windows.length ? local : { status: 'unavailable', source, windows: [], error }
+}
+
+async function codexLocalQuota(home: string, now: number): Promise<ProviderQuota> {
   try {
     const root = join(home, '.codex', 'sessions')
     const noms = (await readdir(root, { recursive: true })) as string[]
@@ -1278,6 +1328,8 @@ export async function getModelQuotaSnapshot(
     now?: number
     force?: boolean
     renouvelerSession?: RenouvellementSessionClaude
+    /** Un dossier de test ne doit jamais interroger le vrai compte Codex du poste. */
+    codexRateLimitsFn?: () => Promise<CodexRateLimitsResponse>
     /** Sonde `agy usage --json` injectable pour les tests. */
     agyUsageFn?: () => Promise<string>
     /** Le compte choisi pour le fil ouvert, quand ce n'est pas le compte actif. */
@@ -1298,19 +1350,24 @@ export async function getModelQuotaSnapshot(
       cached.value.observedAt
     )
   }
+  const home = options.home ?? homedir()
+  const lireCodex =
+    options.codexRateLimitsFn ??
+    (options.home === undefined && models.some((m) => m.provider === 'codex')
+      ? quotaCodexConnecte
+      : undefined)
   if (options.compteClaude) {
     const { compteClaude, ...reste } = options
     const codex =
-      cached && cached.expiresAt > now
+      !options.force && cached && cached.expiresAt > now
         ? cached.codex
-        : await codexQuota(options.home ?? homedir(), now)
+        : await codexQuota(home, now, lireCodex)
     return releveDuCompteChoisi(models, compteClaude.configDir, codex, cached?.agy, {
       ...reste,
       now
     })
   }
   const currentCollectionSequence = ++collectionSequence
-  const home = options.home ?? homedir()
   const aDesModelesAgy = models.some((m) => m.provider === 'agy')
   const [claude, codex, agy] = await Promise.all([
     claudeQuota(
@@ -1319,7 +1376,7 @@ export async function getModelQuotaSnapshot(
       now,
       options.renouvelerSession ?? renouvellementSession
     ),
-    codexQuota(home, now),
+    codexQuota(home, now, lireCodex),
     aDesModelesAgy ? agyQuota(now, { agyUsageFn: options.agyUsageFn }) : Promise.resolve(undefined),
     sonderQuotasServicesHttp(options.fetchFn ?? fetch, now)
   ])
