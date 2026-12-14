@@ -119,11 +119,7 @@ export function pointDeCoupure(precedent: Msg | undefined): number | undefined {
   return n > 0 ? n : undefined
 }
 
-/**
- * Le message que coupe une NOUVELLE consigne : le dernier du fil, en sautant les consignes déjà
- * écrites pendant le même tour. Avant (2026-10-31) : seule la 1re consigne d'un tour
- * notait sa coupure — pour la 2e, le message juste au-dessus était la 1re, pas la réponse.
- */
+/** Les précisions d'un même tour restent groupées sous la réponse qu'elles interrompent. */
 function rangAuDessusDesConsignes(messages: readonly Msg[]): number {
   for (let rang = messages.length - 1; rang >= 0; rang -= 1) {
     const message = messages[rang]
@@ -1549,7 +1545,7 @@ export class ConversationStore {
       m.avantLaReponseEnCours && brouillonEnCoursEstVierge ? conversation.messages.length - 1 : -1
     if (m.auDessusDeLaReponseDuTour) {
       // Un avis sous une consigne deviendrait la cible des prochains blocs du tour.
-      // L'écran les ignorerait car cet avis est déjà clos et sans turnId (conv-2507).
+      // L'écran les ignorerait car cet avis est déjà clos et sans turnId.
       const rang = rangAuDessusDesConsignes(conversation.messages)
       const reponse = conversation.messages[rang]
       if (reponse?.role === 'assistant' && reponse.turnId) rangReponseEnCours = rang
