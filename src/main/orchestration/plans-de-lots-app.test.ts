@@ -387,7 +387,11 @@ describe('CoordinateurDesPlans — 4 lots, 2 en parallèle', () => {
     const reveils = (): Array<{ fil: string; prompt: string }> =>
       b.lancements.filter((l) => l.fil === 'conv-1')
     expect(reveils()).toHaveLength(1)
-    await b.coord.outil('conv-1', { action: 'refuser', lot: 1, motif: 'il manque la sonde du parcours complet' })
+    await b.coord.outil('conv-1', {
+      action: 'refuser',
+      lot: 1,
+      motif: 'il manque la sonde du parcours complet'
+    })
     await b.coord.surFinDeTour('conv-1', { ok: true })
     expect(reveils()).toHaveLength(1)
     await b.coord.surFinDeTour('conv-100', { ok: false, erreur: 'refusé par le contrôle final' })
@@ -396,12 +400,44 @@ describe('CoordinateurDesPlans — 4 lots, 2 en parallèle', () => {
     expect(reveils()[1].prompt).toMatch(/lot 1 « Écrans 1 » : échec/)
   })
 
+  it('un ordre ne contourne pas les refus antérieurs, même après relecture du plan', async () => {
+    const b = banc()
+    const motif = 'La mesure dépasse encore le seuil demandé.'
+    await b.coord.outil('conv-1', {
+      plan: { ...plan4, lots: [plan4.lots[0], { ...plan4.lots[1], apres: [1] }], plafondTours: 8 }
+    })
+    for (let i = 0; i < 2; i++) {
+      await b.coord.surFinDeTour('conv-100', { ok: true })
+      await b.coord.outil('conv-1', { action: 'refuser', lot: 1, motif })
+      await b.coord.surFinDeTour('conv-1', { ok: true })
+    }
+    await b.coord.surFinDeTour('conv-100', { ok: true })
+    const suite = new CoordinateurDesPlans(b.deps)
+    const avant = b.lancements.length
+    for (let i = 0; i < 2; i++) {
+      const r = await suite.lancerParOrdre('conv-1', 'conv-100', motif, b.deps.lancer)
+      expect(r.ok).toBe(false)
+      expect(r.error).toContain('Relancer')
+    }
+    expect(suite.plans()[0].lots.map((l) => l.etat)).toEqual(['echec', 'a-faire'])
+    expect(suite.plans()[0].toursLances).toBe(3)
+    expect(b.lancements).toHaveLength(avant)
+    const copie = { ...plan4.lots[0], titre: 'Nouvelle piste' }
+    await expect(suite.outil('conv-1', { action: 'ajouter', lots: [copie] })).rejects.toThrow(
+      /lot 1.*sans relance/
+    )
+  })
+
   it('jumeau : un lot refusé pendant le tour du chef, pas encore refini, ne le réveille pas', async () => {
     const b = await demarre()
     await b.coord.surFinDeTour('conv-100', { ok: true })
     const reveils = (): number => b.lancements.filter((l) => l.fil === 'conv-1').length
     expect(reveils()).toBe(1)
-    await b.coord.outil('conv-1', { action: 'refuser', lot: 1, motif: 'il manque la sonde du parcours complet' })
+    await b.coord.outil('conv-1', {
+      action: 'refuser',
+      lot: 1,
+      motif: 'il manque la sonde du parcours complet'
+    })
     await b.coord.surFinDeTour('conv-1', { ok: true })
     expect(['a-faire', 'en-cours']).toContain(b.coord.plans()[0].lots[0].etat)
     expect(reveils()).toBe(1)
@@ -892,6 +928,50 @@ describe('CoordinateurDesPlans — décisions, ajouts, modèle et garde des lots
   }
   const ordre =
     'Ordre de conv-1 (message msg-1, écrit par l’agent de ce fil) :\n\nle module s’appelle carte.ts'
+
+  it('après un refus, le dernier tour reste disponible pour la réponse même après redémarrage', async () => {
+    const b = banc()
+    await bloque(b)
+    const plan = b.coord.plans()[0]
+    const refus = 'Attendre le contrôle déjà programmé avant de reprendre.'
+    const sauvegarde = {
+      ...plan,
+      plafondTours: 12,
+      toursLances: 11,
+      lots: [
+        { ...plan.lots[0], refus },
+        { ...plan.lots[1], etat: 'fait' }
+      ]
+    }
+    const relu = banc({ contenu: JSON.stringify({ version: 1, plans: [sauvegarde] }) })
+    relu.fils.add('conv-100')
+    await relu.coord.lancerApresDemarrage()
+    const avant = relu.coord.plans()[0]
+    expect(await relu.coord.relancer('conv-1', 1, plan.id)).toMatchObject({
+      ok: false,
+      erreur: expect.stringMatching(/réponse du chef/)
+    })
+    await expect(relu.coord.outil('conv-1', { action: 'relancer', lot: 1 })).rejects.toThrow(
+      /réponse du chef/
+    )
+    expect(relu.lancements).toHaveLength(0)
+    expect(relu.coord.plans()[0]).toEqual(avant)
+    const appels: string[] = []
+    await relu.coord.lancerParOrdre('conv-1', 'conv-100', ordre, async (_fil, prompt) => {
+      appels.push(prompt)
+      return { ok: true, turnId: 'dernier' }
+    })
+    expect(appels).toHaveLength(1)
+    expect(appels[0]).toContain(ordre)
+    expect(appels[0]).toContain('répond à ta question')
+    expect(appels[0]).not.toContain('motif du refus')
+    expect(relu.coord.plans()[0].toursLances).toBe(12)
+    expect(relu.coord.plans()[0].lots[0]).toMatchObject({
+      etat: 'en-cours',
+      refus,
+      tour: 'dernier'
+    })
+  })
 
   it('l’ordre du chef relance le lot bloqué dans SON fil : en cours, un tour compté, sa fin notée', async () => {
     const b = banc()

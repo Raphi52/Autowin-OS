@@ -116,9 +116,75 @@ describe('plan_de_lots par le bus', () => {
     expect(description).toMatch(/un seul juge IA.*fin du plan/i)
     expect(args.plan.description).toMatch(/critere.*juge final/i)
     expect(args.action.description).toMatch(/anomalie/i)
+    expect(args.action).toMatchObject({ enum: expect.arrayContaining(['bloquer']) })
+    expect(args.motif.description).toContain('1000')
     expect(args.preuve.description).toMatch(/juge final/i)
     const texte = [description, ...Object.values(args).map((a) => a.description)].join(' ')
     expect(texte).not.toMatch(/réveil à chaque|tu recevras le lot|réveille.*à chaque fin/i)
+  })
+
+  it('trois refus successifs sur le dernier lot ne lancent pas un quatrième essai', async () => {
+    const { bus, coord, lances } = banc()
+    const contexte =
+      'But : livrer la version locale. ' +
+      'Résultats intermédiaires. '.repeat(24) +
+      'Fin de nuit visée 07:00 Paris.'
+    await bus.exec('plan_de_lots', { plan: { ...plan, contexte, plafondTours: 8 } }, 'conv-A')
+    await coord.surFinDeTour('conv-L1', { ok: true, orchestrationReussie: true })
+    for (const pic of [301, 282, 283]) {
+      await coord.surFinDeTour('conv-L2', { ok: true, texte: 'Contrôle du seuil, code 2.' })
+      const refus = await bus.exec(
+        'plan_de_lots',
+        { action: 'refuser', lot: 2, motif: `Pic de ${pic} Mo. Seuil de 150 Mo dépassé.` },
+        'conv-A'
+      )
+      expect(refus.ok).toBe(true)
+      await coord.surFinDeTour('conv-A', { ok: true })
+    }
+    expect(lances.filter((l) => l.fil === 'conv-L2')).toHaveLength(3)
+    const reveils = lances.filter((l) => l.fil === 'conv-A')
+    expect(reveils).toHaveLength(3)
+    expect(reveils[0].prompt).toContain('Fin de nuit visée 07:00 Paris.')
+    expect(reveils.at(-1)?.prompt).toContain('Fin de nuit visée 07:00 Paris.')
+    expect(reveils.at(-1)?.prompt).toContain('sans relance')
+    const p = coord.plans()[0]
+    expect(p).toMatchObject({ statut: 'bloque', toursLances: 4 })
+    expect(p.lots[1]).toMatchObject({ etat: 'echec', raison: expect.stringContaining('283 Mo') })
+    expect(p.jugementFinal).toBeUndefined()
+    const doublon = { ...plan.lots[1], titre: 'Encore un essai' }
+    const ajout = await bus.exec(
+      'plan_de_lots',
+      { action: 'ajouter', plan: { lots: [doublon] } },
+      'conv-A'
+    )
+    expect(ajout.ok).toBe(false)
+    expect(coord.plans()[0].plafondTours).toBe(8)
+    expect((await bus.exec('plan_de_lots', { action: 'relancer', lot: 2 }, 'conv-A')).ok).toBe(
+      false
+    )
+    expect((await coord.relancer('conv-A', 2, p.id)).ok).toBe(true)
+    expect(coord.plans()[0].lots[1].etat).toBe('en-cours')
+  })
+
+  it('le chef peut signaler une impasse dès la première réception sans réveil ni fausse réussite', async () => {
+    const { bus, coord, lances } = banc()
+    await bus.exec('plan_de_lots', { plan }, 'conv-A')
+    await coord.surFinDeTour('conv-L1', { ok: true })
+    const motif = 'La fenêtre de travail est terminée, le contrôle échoue encore.'
+    const r = await bus.exec('plan_de_lots', { action: 'bloquer', lot: 1, motif }, 'conv-A')
+    expect(r.ok).toBe(true)
+    await coord.surFinDeTour('conv-A', { ok: true })
+    expect(coord.plans()[0].lots.map((l) => l.etat)).toEqual(['echec', 'en-cours'])
+    expect(lances.map((l) => l.fil)).toEqual(['conv-L1', 'conv-L2', 'conv-A'])
+    expect(r.data).toMatchObject({ detail: expect.stringContaining('sans relance') })
+    const distinct = { ...plan.lots[0], demande: 'Vérifier la navigation au clavier.' }
+    const ajout = await bus.exec(
+      'plan_de_lots',
+      { action: 'ajouter', plan: { lots: [distinct] } },
+      'conv-A'
+    )
+    expect(ajout.ok).toBe(true)
+    expect(coord.plans()[0].lots[2].etat).toBe('en-cours')
   })
 
   it('« apres » sans contrôle automatique réussi, le dépendant attend la réception du chef', async () => {
@@ -231,6 +297,38 @@ describe('plan_de_lots par le bus', () => {
     expect(reveils).toHaveLength(2)
     expect(reveils[1].prompt).not.toMatch(/Ce fil fait le lot/)
     expect(coord.plans()[0].lots[0].etat).toBe('echec')
+  })
+
+  // 2026-12-14 (conv-2487, plan-9691af36) : au plafond, le lot qui attendait le chef ne pouvait
+  // plus repartir, même à la demande de l'utilisateur. « rallonger » accorde le tour manquant.
+  it('« rallonger » au plafond : l’ordre du chef relance ensuite le lot en attente', async () => {
+    const { bus, coord } = banc()
+    await bus.exec('plan_de_lots', { plan: { ...plan, plafondTours: 2 } }, 'conv-A')
+    await coord.surFinDeTour('conv-L1', {
+      ok: true,
+      texte: '⛔ Bloqué : j’attends la réponse du chef'
+    })
+    await coord.surFinDeTour('conv-L2', { ok: true, orchestrationReussie: true })
+    expect(coord.plans()[0].statut).toBe('plafond-atteint')
+    const reveils: string[] = []
+    bus.tourDeChatActif = () => false
+    bus.lancerDansConversation = async (fil) => {
+      reveils.push(fil)
+      return { ok: true, turnId: `ordre-${reveils.length}` }
+    }
+    const ordre = { destinataire: 'conv-L1', texte: 'Quota libre, reprends.', nature: 'ordre' }
+    await bus.exec('ecrire_a_un_fil', ordre, 'conv-A')
+    expect(reveils).toEqual([])
+    const r = await bus.exec('plan_de_lots', { action: 'rallonger', tours: 1 }, 'conv-A')
+    expect(r.ok).toBe(true)
+    expect(String((r.data as { detail?: string }).detail)).toContain('plafond porté de 2 à 3 tours')
+    expect(coord.plans()[0]).toMatchObject({ statut: 'en-cours', plafondTours: 3 })
+    const refus = await bus.exec('plan_de_lots', { action: 'rallonger', tours: 1 }, 'conv-L2')
+    expect(refus.ok).toBe(false)
+    // Un texte neuf : le même dans les 10 minutes serait refusé comme doublon.
+    await bus.exec('ecrire_a_un_fil', { ...ordre, texte: 'Tour accordé, reprends.' }, 'conv-A')
+    expect(reveils).toEqual(['conv-L1'])
+    expect(coord.plans()[0]).toMatchObject({ toursLances: 3, lots: [{ etat: 'en-cours' }, {}] })
   })
 })
 

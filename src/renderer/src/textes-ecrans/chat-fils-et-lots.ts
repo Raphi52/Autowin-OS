@@ -67,6 +67,7 @@ export const TEXTES_FR = {
   'lots.duree.lancePasFini': 'lancé, pas fini',
   'lots.duree.finNonNotee': 'lancé à {heure}, fin non notée',
   'lots.relance.plafond': 'plafond de {plafond} tours atteint : relance impossible.',
+  'lots.relance.attenteChef': 'La réponse du chef relancera ce lot.',
   'lots.relance.titre':
     'Relancer le lot {rang} dans {fil} — compte un tour ({lances} sur {plafond})',
   'lots.relance.nouveauFil': 'un nouveau fil',
@@ -372,6 +373,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'lots.duree.lancePasFini': 'started, not finished',
   'lots.duree.finNonNotee': 'started at {heure}, end not recorded',
   'lots.relance.plafond': 'cap of {plafond} turns reached: cannot relaunch.',
+  'lots.relance.attenteChef': "The lead's answer will restart this batch.",
   'lots.relance.titre':
     'Relaunch batch {rang} in {fil} — counts as one turn ({lances} of {plafond})',
   'lots.relance.nouveauFil': 'a new thread',

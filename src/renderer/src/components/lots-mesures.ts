@@ -248,12 +248,10 @@ export function relanceAuClic(
   lot: LotDuPlan,
   langue: Langue
 ): { possible: true } | { possible: false; raison: string } | null {
-  // Mêmes états que le geste (`lotRelancable`) : un lot qui attend le chef ou sa publication, ou un
-  // lot en cours dont la reprise attend encore dans la file, garde aussi son bouton.
-  if (!lotRelancable(lot)) return null
-  if (relancerLot(plan, lot.rang).ok) return { possible: true }
-  // Le seul refus qui garde un bouton : sans lui, l'utilisateur ne saurait pas pourquoi rien ne
-  // repart. Les autres (quota, redémarrage, arrêt) ont déjà leur bouton « Reprendre ».
+  const attendChef = lot.etat === 'attend-chef'
+  if (!lotRelancable(lot) && !attendChef) return null
+  if (relancerLot(plan, lot.rang, 'tableau').ok) return { possible: true }
+  // Le plafond prime sur une réponse attendue. Une pause du plan a son bouton « Reprendre ».
   if (plan.toursLances >= plan.plafondTours && STATUTS_RELANCE_GRISEE.has(plan.statut))
     return {
       possible: false,
@@ -261,6 +259,8 @@ export function relanceAuClic(
         plafond: plan.plafondTours
       })
     }
+  if (attendChef && plan.statut === 'en-cours')
+    return { possible: false, raison: traduireChatFilsEtLots('lots.relance.attenteChef', langue) }
   return null
 }
 

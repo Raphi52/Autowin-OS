@@ -15,7 +15,10 @@ import {
   DEMANDE_MAX,
   FICHIERS_MAX,
   LOTS_MAX,
+  MOTIF_MAX,
   PARALLELE_MAX,
+  RALLONGE_MAX,
+  RENVOIS_MAX,
   TITRE_MAX
 } from '../../shared/plan-de-lots'
 import { LISTE_DE_TEXTES } from './catalogue-champs'
@@ -210,25 +213,36 @@ export const CATALOG: CommandSpec[] = [
   },
   {
     name: 'plan_de_lots',
-    description: `Les contrôles automatiques réussis d’un lot libèrent ses dépendants. Le chef se réveille uniquement en cas d’anomalie. Un seul juge IA examine le travail réuni à la fin du plan. « deposer » répartit le travail en 2 à ${LOTS_MAX} lots (vise 3 à 8) sur des fichiers séparés. « apres » désigne les prérequis. Un échec bloque les dépendants. Sur échec, blocage ou preuve manquante, interviens selon l’état du lot. Le plan PART AUSSITÔT déposé, sans clic de l'utilisateur. Dépose-le prêt et rends la main. Chaque lot reçoit sa demande, le « contexte », les décisions notées et la liste des autres lots. « etat » affiche le tableau. « noter » partage une décision (chef ou lot). Le chef peut « ajouter » des lots ou « clore » ceux finis directement. Un lot ne dépose pas de plan. Limites : titre <= ${TITRE_MAX}, contexte ${CONTEXTE_MIN}-${CONTEXTE_MAX}, demande <= ${DEMANDE_MAX}, critere ${CRITERE_MIN}-${CRITERE_MAX}, decision <= ${DECISION_MAX}, ${DECISIONS_MAX} décisions max, ${FICHIERS_MAX} fichiers max.`,
+    description: `Les contrôles automatiques réussis d’un lot libèrent ses dépendants. Le chef se réveille uniquement en cas d’anomalie. Un seul juge IA examine le travail réuni à la fin du plan. « deposer » répartit le travail en 2 à ${LOTS_MAX} lots (vise 3 à 8) sur des fichiers séparés. « apres » désigne les prérequis. Un échec bloque les dépendants. Sur échec, blocage ou preuve manquante, interviens selon l’état du lot. Le plan PART AUSSITÔT déposé, sans clic de l'utilisateur. Dépose-le prêt et rends la main. Chaque lot reçoit sa demande, le « contexte », les décisions notées et la liste des autres lots. « etat » affiche le tableau. « noter » partage une décision (chef ou lot). Le chef peut « ajouter » des lots, « rallonger » le plafond à la demande de l’utilisateur ou « clore » ceux finis directement. Un lot ne dépose pas de plan. Limites : titre <= ${TITRE_MAX}, contexte ${CONTEXTE_MIN}-${CONTEXTE_MAX}, demande <= ${DEMANDE_MAX}, critere ${CRITERE_MIN}-${CRITERE_MAX}, decision <= ${DECISION_MAX}, ${DECISIONS_MAX} décisions max, ${FICHIERS_MAX} fichiers max.`,
     args: {
       action:
-        'deposer|etat|relancer|valider|clore|refuser|noter|ajouter (défaut : deposer avec un plan, sinon etat). Sur anomalie, relancer un échec, refuser un lot à recevoir ou valider sur preuve. Aucune action après un succès automatique.',
+        'deposer|etat|relancer|valider|clore|refuser|bloquer|noter|ajouter|rallonger (défaut : deposer avec un plan, sinon etat). Sur anomalie, valider sur preuve, refuser pour corriger ou bloquer sans relance. Aucune action après un succès automatique.',
       plan: `pour deposer — découpe pour qu’un résultat jugeable par l’utilisateur contre le but (un écran, un parcours complet) sorte dans le premier tiers des lots, pas seulement à la fin ; { "titre" (${TITRE_MAX} caractères max), "contexte" (le but, les décisions et contraintes déjà prises, comment les lots s’emboîtent : ${CONTEXTE_MIN} à ${CONTEXTE_MAX} caractères), "parallele" (défaut : tous les lots prêts ; baisse-le seulement pour une ressource partagée qu’aucun fichier ne nomme, une base ou un serveur), "plafondTours" (TOTAL des tours du plan ENTIER, relances comprises, PAS un nombre par lot — défaut : 2 × le nombre de lots ; au moins le nombre de lots, sinon le plan est refusé), "lots": [ { "titre" (${TITRE_MAX} caractères max), "demande" (${DEMANDE_MAX} caractères max — le message autoporté que recevra le fil, une commande /build en tête est reconnue), "critere" (OBLIGATOIRE, ${CRITERE_MIN} à ${CRITERE_MAX} caractères : résultat observable et preuve attendue pour les contrôles automatiques et le juge final — écran comparé à l’original, parcours joué, commande et résultat), "fichiers": [chemins prévus, ${FICHIERS_MAX} max, estimés d’une lecture ciblée], "apres": [numéros des lots à attendre — facultatif, sans cycle], "modele" (facultatif : haiku ou sonnet pour un lot simple ; absent = le modèle du fil), "branche" + "base" (facultatifs, ensemble : le lot travaille dans SA copie git sur cette branche partie de base, y commite, pousse et ouvre sa PR lui-même ; rien n’entre dans ton dossier) } ] } ; pour ajouter — { "lots": [ mêmes champs ] } (seuls les lots encore ouverts comptent dans les ${LOTS_MAX} : un lot fait libère sa place pour le travail qui manque au but), rangs à la suite, « apres » peut viser un lot déjà là, et « avant »: [N] fait attendre le lot N (pas encore parti) jusqu’à la réussite du lot ajouté`,
-      lot: 'numéro du lot (1, 2…) en anomalie, à relancer, valider ou refuser',
+      lot: 'numéro du lot (1, 2…) en anomalie, à relancer, valider, refuser ou bloquer',
+      tours: `pour rallonger — tours ajoutés au plafond (1 à ${RALLONGE_MAX}, un par lot au plus sur la vie du plan), seulement sur demande de l’utilisateur`,
       preuve:
         'pour valider ou clore — constat personnel de 20 caractères au moins (capture lue, parcours joué, commande et code de sortie). « valider » libère les dépendants. « clore » marque tous les lots ouverts comme faits sans les lancer. Ces gestes ne remplacent pas le juge final.',
       ecart:
         'obligatoire pour valider ou clore — ce qui reste sous le but du plan, ou « aucun » si le résultat le tient. Le tableau distingue les lots sous le but et le juge final examine les écarts.',
-      motif:
-        'pour refuser un lot à recevoir — décris le défaut constaté et le résultat attendu. Le fil repart avec ce motif (un tour compté).',
+      motif: `pour refuser ou bloquer un lot à recevoir (${CRITERE_MIN} à ${MOTIF_MAX} caractères). Décris le défaut et le résultat attendu. « refuser » le renvoie en correction (${RENVOIS_MAX} renvois maximum puis échec). « bloquer » enregistre l’échec sans relance.`,
       decision: `pour noter — la décision en une phrase (${DECISION_MAX} caractères max), ex. « le module s’appelle carte-du-plan.ts »`,
       remplace: `pour noter, chef seulement, facultatif — le numéro d’une décision périmée que la nouvelle remplace (le refus d’un plan plein les numérote) ; sans lui, au-delà de ${DECISIONS_MAX} décisions, la plus ancienne d’un lot clos est évincée automatiquement (refus seulement si aucune n’est libérable)`
     },
     argsTypes: {
       action: {
         type: 'string',
-        enum: ['deposer', 'etat', 'relancer', 'valider', 'clore', 'refuser', 'noter', 'ajouter']
+        enum: [
+          'deposer',
+          'etat',
+          'relancer',
+          'valider',
+          'clore',
+          'refuser',
+          'bloquer',
+          'noter',
+          'ajouter',
+          'rallonger'
+        ]
       },
       plan: {
         type: 'object',
@@ -260,13 +274,24 @@ export const CATALOG: CommandSpec[] = [
         required: ['lots']
       },
       lot: { type: 'integer', minimum: 1 },
+      tours: { type: 'integer', minimum: 1, maximum: RALLONGE_MAX },
       decision: { type: 'string', maxLength: DECISION_MAX },
       remplace: { type: 'integer', minimum: 1 },
       preuve: { type: 'string', maxLength: 300 },
       ecart: { type: 'string', maxLength: 300 },
-      motif: { type: 'string', maxLength: 1000 }
+      motif: { type: 'string', maxLength: MOTIF_MAX }
     },
-    argsFacultatifs: ['action', 'plan', 'lot', 'decision', 'remplace', 'preuve', 'ecart', 'motif'],
+    argsFacultatifs: [
+      'action',
+      'plan',
+      'lot',
+      'tours',
+      'decision',
+      'remplace',
+      'preuve',
+      'ecart',
+      'motif'
+    ],
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,

@@ -153,9 +153,7 @@ describe('TableauDesLots', () => {
     fin()
   })
 
-  // 2026-10-29 : le lot qui a posé sa question au chef s'affiche « attend le chef », en
-  // pointillé d'alerte et non en rouge, le bilan le compte à part, et « Relancer » reste possible.
-  it('un lot qui attend la réponse du chef : son état à lui, compté à part, relançable', async () => {
+  it('un lot qui attend la réponse du chef reste visible sans pouvoir renvoyer sa question', async () => {
     let p: PlanDeLots = { ...plan(), statut: 'en-cours' }
     p = marquerLance(p, 1, 'conv-100', 2)
     p = marquerLance(p, 2, 'conv-101', 2)
@@ -175,9 +173,11 @@ describe('TableauDesLots', () => {
       '0 fait, 0 en échec, 1 en cours, 1 à faire, 1 attend le chef sur 3'
     )
     const relance = hote.querySelector('[data-testid="tdl-lot-1-relancer"]') as HTMLButtonElement
-    expect(relance?.disabled).toBe(false)
+    expect(relance?.disabled).toBe(true)
+    expect(relance.title).toContain('réponse du chef')
+    expect(lot1?.textContent).toContain(relance.title)
     await act(async () => relance.click())
-    expect(appels.at(-1)).toEqual(['relancer', 'conv-1', 'plan-a', 1])
+    expect(appels.some(([action]) => action === 'relancer')).toBe(false)
     fin()
   })
 
@@ -222,6 +222,18 @@ describe('TableauDesLots', () => {
       expect(b1?.disabled).toBe(false)
       expect(bouton(hote, 2)).toBeNull()
       expect(bouton(hote, 3)).toBeNull()
+      await act(async () => b1?.click())
+      expect(appels.at(-1)).toEqual(['relancer', 'conv-1', 'plan-a', 1])
+      fin()
+    })
+
+    it('un échec réservé à une reprise manuelle garde le bouton du tableau', async () => {
+      const p = planAvecEchec()
+      p.lots[0] = { ...p.lots[0], relanceManuelle: true }
+      poserApi({ 'conv-1': { plan: p, role: 'chef' } })
+      const { hote, fin } = await monter('conv-1')
+      const b1 = bouton(hote, 1)
+      expect(b1?.disabled).toBe(false)
       await act(async () => b1?.click())
       expect(appels.at(-1)).toEqual(['relancer', 'conv-1', 'plan-a', 1])
       fin()

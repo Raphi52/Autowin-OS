@@ -37,11 +37,14 @@ import {
   promptDeReveil,
   promptDuLot,
   relancerLot,
+  reprendreLotEnAttente,
   reprendrePlan,
   statutApresLancements,
   refuserLot,
   validerLot,
   clorePlan,
+  RALLONGE_MAX,
+  rallongerPlan,
   type PlanDeLots,
   type PlanLu
 } from './plan-de-lots'
@@ -817,20 +820,53 @@ describe('validerLot — le verdict du chef', () => {
    * réception est refusée tant que la preuve ne cite pas l'écran entier posé à côté de la maquette.
    */
   it('plan qui cite une maquette : « aucun » écart refusé sans comparaison côte à côte de l’écran entier', () => {
-    const p = { ...bloqueParLeLot1(), contexte: 'But : appliquer à SaisieAudienceWeb les 8 modifications demandées par le client dans sa maquette « Audience 16157 ».' }
-    const blocSeul = validerLot(p, 1, 'Bloc calendrier capturé et comparé à maquette-04 : conforme ; 45/45 constats.', 4000, 'aucun')
+    const p = {
+      ...bloqueParLeLot1(),
+      contexte:
+        'But : appliquer à SaisieAudienceWeb les 8 modifications demandées par le client dans sa maquette « Audience 16157 ».'
+    }
+    const blocSeul = validerLot(
+      p,
+      1,
+      'Bloc calendrier capturé et comparé à maquette-04 : conforme ; 45/45 constats.',
+      4000,
+      'aucun'
+    )
     expect(blocSeul.ok).toBe(false)
     if (!blocSeul.ok) expect(blocSeul.erreur).toMatch(/écran ENTIER .*maquette-cote-a-cote\.mjs/)
-    expect(validerLot(p, 1, 'cote-a-cote-4.png lue : fiche entière face à maquette-04, aucune différence visible.', 4000, 'aucun').ok).toBe(true)
-    expect(validerLot(p, 1, 'Lecture par l’API seule, sans écran : 471/471 tests.', 4000, 'aucun').ok).toBe(true)
-    expect(validerLot(p, 1, 'Bloc calendrier capturé seul.', 4000, 'le reste de la fiche n’a pas été comparé').ok).toBe(true)
+    expect(
+      validerLot(
+        p,
+        1,
+        'cote-a-cote-4.png lue : fiche entière face à maquette-04, aucune différence visible.',
+        4000,
+        'aucun'
+      ).ok
+    ).toBe(true)
+    expect(
+      validerLot(p, 1, 'Lecture par l’API seule, sans écran : 471/471 tests.', 4000, 'aucun').ok
+    ).toBe(true)
+    expect(
+      validerLot(
+        p,
+        1,
+        'Bloc calendrier capturé seul.',
+        4000,
+        'le reste de la fiche n’a pas été comparé'
+      ).ok
+    ).toBe(true)
     // Contrôle négatif : un plan sans maquette garde la réception d'avant.
-    expect(validerLot(bloqueParLeLot1(), 1, 'Bloc calendrier capturé et lu : conforme.', 4000, 'aucun').ok).toBe(true)
+    expect(
+      validerLot(bloqueParLeLot1(), 1, 'Bloc calendrier capturé et lu : conforme.', 4000, 'aucun')
+        .ok
+    ).toBe(true)
   })
 
   it('le réveil du chef d’un plan à maquette demande l’écran entier côte à côte, et seulement lui', () => {
     const avec = { ...bloqueParLeLot1(), contexte: 'But : appliquer la maquette du client.' }
-    expect(promptDeReveil(avec, [1])).toMatch(/le plan cite une maquette : pose l’écran ENTIER .*maquette-cote-a-cote\.mjs/)
+    expect(promptDeReveil(avec, [1])).toMatch(
+      /le plan cite une maquette : pose l’écran ENTIER .*maquette-cote-a-cote\.mjs/
+    )
     expect(promptDeReveil(bloqueParLeLot1(), [1])).not.toMatch(/maquette-cote-a-cote/)
   })
 
@@ -1791,7 +1827,7 @@ describe('promptDuLot — ce que sait le fil d’un lot (conv-1284)', () => {
    * « attend le chef » — un état à part. Noté « échec » jusque-là, il passait pour un lot cassé
    * (bilan du chef dans le test réel : « il attendait seulement, il n'avait pas échoué »).
    */
-  it('la question bloquante d’un lot le met en « attend le chef », relançable (ni « fait » ni « échec »)', () => {
+  it('une question bloque la relance simple et réserve la reprise à la réponse du chef', () => {
     const plan = lancerCeQuiPart(planAccepte({ lots: [lot(1), lot(2)] }))
     const fin = noterFinDeTour(
       plan,
@@ -1806,7 +1842,9 @@ describe('promptDuLot — ce que sait le fil d’un lot (conv-1284)', () => {
     expect(bilanDuPlan(fin.plan).texte).toMatch(
       /0 en échec, 1 en cours, 0 à faire, 1 attend le chef sur 2/
     )
-    expect(relancerLot(fin.plan, 1).ok).toBe(true)
+    expect(relancerLot(fin.plan, 1).ok).toBe(false)
+    expect(reprendreLotEnAttente(fin.plan, 1).ok).toBe(true)
+    expect(promptDeReveil(fin.plan, [1])).toContain('si la réponse permet de reprendre')
     // Apostrophe droite tolérée : le marqueur est réécrit à la main par l'agent.
     const droite = noterFinDeTour(
       plan,
@@ -1829,10 +1867,10 @@ describe('promptDuLot — ce que sait le fil d’un lot (conv-1284)', () => {
     expect(fin.statut).toBe('en-cours')
     expect(fin.raison).toMatch(/le lot 1 attend la réponse du chef/)
     // Le lot repart (réponse du chef) : la raison s'efface, et sa fin termine le plan.
-    const relance = relancerLot(fin, 1)
+    const relance = reprendreLotEnAttente(fin, 1)
     if (!relance.ok) throw new Error(relance.erreur)
     expect(relance.plan.raison).toBeUndefined()
-    const repart = lancerCeQuiPart(relance.plan)
+    const repart = marquerLance(relance.plan, 1, 'conv-110', 4002)
     const rendus = noterFinDeTour(repart, 'conv-110', { ok: true }, 4002).plan
     expect(recevoir(rendus, 1, 2)).toMatchObject({
       statut: 'en-cours',
@@ -1863,7 +1901,8 @@ describe('promptDuLot — ce que sait le fil d’un lot (conv-1284)', () => {
     p = noterFinDeTour(p, 'conv-120', { ok: true }, 4001).plan
     const apres = interrompreAuDemarrage(p)
     expect(apres).toBe(p)
-    expect(relancerLot(apres, 1).ok).toBe(true)
+    expect(relancerLot(apres, 1).ok).toBe(false)
+    expect(reprendreLotEnAttente(apres, 1).ok).toBe(true)
     // Jumeau : un lot qui tournait au moment du redémarrage interrompt toujours le plan.
     const enCours = noterFinDeTour(
       plan,
@@ -1872,6 +1911,27 @@ describe('promptDuLot — ce que sait le fil d’un lot (conv-1284)', () => {
       4000
     ).plan
     expect(interrompreAuDemarrage(enCours).statut).toBe('interrompu')
+  })
+
+  it('au plafond, le bilan compte le lot en attente et écarte les ordres impossibles', () => {
+    const p = lancerCeQuiPart(planAccepte({ lots: [lot(1), lot(2)], plafondTours: 2 }))
+    const q = noterFinDeTour(p, 'conv-110', { ok: true, texte: MARQUEUR_ATTENTE_CHEF }, 4000)
+    const fin = noterFinDeTour(
+      q.plan,
+      'conv-120',
+      { ok: true, orchestrationReussie: true },
+      4001
+    ).plan
+    expect(fin.statut).toBe('plafond-atteint')
+    expect(fin.raison).toContain('1 lot restant')
+    expect(fin.raison).toContain('le lot 1 attend la réponse du chef')
+    const ancien = { ...fin, raison: 'plafond de 2 tours atteint : 0 lot restant.' }
+    expect(interrompreAuDemarrage(ancien).raison).toBe(fin.raison)
+    const reveil = promptDeReveil(fin, [1])
+    expect(reveil).not.toContain('nature « ordre »')
+    expect(reveil).not.toContain('relance-le')
+    expect(reveil).toContain('sans lancer de tour')
+    expect(reprendreLotEnAttente(fin, 1).ok).toBe(false)
   })
 
   it('jumeau : un blocage qui n’attend pas le chef reste un échec', () => {
@@ -2248,5 +2308,47 @@ describe('ajouterLots — un plan lancé grandit au lieu d’en exiger un second
     if (!r.ok) throw new Error(r.erreur)
     expect(r.avertissements.join(' ')).toMatch(/lot 3 annonce un fichier du lot 1/)
     expect(lotsAPartir(r.plan)).toEqual([])
+  })
+})
+
+describe('rallongerPlan — tours accordés par le chef à la demande de l’utilisateur', () => {
+  /** Le cas de plan-9691af36 : plafond atteint, un lot attend la réponse du chef. */
+  function auPlafondAvecUneAttente(): PlanDeLots {
+    const p = lancerCeQuiPart(planAccepte({ lots: [lot(1), lot(2)], plafondTours: 2 }))
+    const q = noterFinDeTour(p, 'conv-110', { ok: true, texte: MARQUEUR_ATTENTE_CHEF }, 4000)
+    return noterFinDeTour(q.plan, 'conv-120', { ok: true, orchestrationReussie: true }, 4001).plan
+  }
+
+  it('un tour accordé rouvre le plan et laisse l’ordre du chef reprendre le lot en attente', () => {
+    const fin = auPlafondAvecUneAttente()
+    expect(reprendreLotEnAttente(fin, 1).ok).toBe(false)
+    const r = rallongerPlan(fin, 1)
+    if (!r.ok) throw new Error(r.erreur)
+    expect(r.plan.plafondTours).toBe(3)
+    expect(r.plan.toursAccordes).toBe(1)
+    expect(r.plan.statut).toBe('en-cours')
+    expect(r.plan.raison).toBe('le lot 1 attend la réponse du chef.')
+    expect(r.plan.toursLances).toBe(fin.toursLances)
+    expect(r.plan.lots).toEqual(fin.lots)
+    expect(reprendreLotEnAttente(r.plan, 1).ok).toBe(true)
+  })
+
+  it('bornes : un entier de 1 à RALLONGE_MAX, et pas plus de tours accordés que de lots', () => {
+    const fin = auPlafondAvecUneAttente()
+    for (const tours of [0, -1, 1.5, Number.NaN, RALLONGE_MAX + 1])
+      expect(rallongerPlan(fin, tours).ok).toBe(false)
+    const deux = rallongerPlan(fin, 2)
+    if (!deux.ok) throw new Error(deux.erreur)
+    const trop = rallongerPlan(deux.plan, 1)
+    expect(trop.ok).toBe(false)
+    if (!trop.ok) expect(trop.erreur).toContain('2 tours déjà accordés')
+  })
+
+  it('jumeau : ni pause de l’utilisateur levée, ni plan fini rouvert', () => {
+    const fin = auPlafondAvecUneAttente()
+    for (const statut of ['arrete', 'suspendu-quota', 'termine', 'refuse', 'remplace'] as const)
+      expect(rallongerPlan({ ...fin, statut }, 1).ok).toBe(false)
+    const tousFaits = { ...fin, lots: fin.lots.map((l) => ({ ...l, etat: 'fait' as const })) }
+    expect(rallongerPlan(tousFaits, 1).ok).toBe(false)
   })
 })

@@ -47,6 +47,7 @@ import {
   suivreLesPublications,
   validerLot,
   clorePlan,
+  rallongerPlan,
   type ActiviteDeRun,
   type IssueDuTour,
   type JugementFinal,
@@ -227,7 +228,7 @@ function estPlanLisible(x: unknown): x is PlanDeLots {
  */
 function dejaRecuParLeChef(lot: LotDuPlan | undefined): boolean {
   if (!lot) return false
-  if (lot.etat === 'fait') return true
+  if (lot.etat === 'fait' || lot.relanceManuelle) return true
   return lot.refus !== undefined && (lot.etat === 'a-faire' || lot.etat === 'en-cours')
 }
 
@@ -609,7 +610,7 @@ export class CoordinateurDesPlans {
       if ('erreur' in lu) return { ok: false, erreur: lu.erreur }
       plan = lu
     }
-    const r = relancerLot(plan, rang)
+    const r = relancerLot(plan, rang, planId === undefined ? 'chef' : 'tableau')
     if (!r.ok) return { ok: false, erreur: r.erreur }
     this.#poser(r.plan)
     await this.#lancerLesSuivants(r.plan.id)
@@ -760,7 +761,7 @@ export class CoordinateurDesPlans {
           `${apres.jugementFinal ? apres.raison : 'Les lots qui l’attendaient peuvent partir.'} ${bilanDuPlan(apres).texte}`
       }
     }
-    if (action === 'refuser') {
+    if (action === 'refuser' || action === 'bloquer') {
       const vu = this.planDuFil(chef)
       // Même règle que « valider » : le verdict sur un lot appartient au chef.
       if (!vu || vu.role !== 'chef')
@@ -768,9 +769,10 @@ export class CoordinateurDesPlans {
       const rang = Number(args.lot)
       if (!Number.isInteger(rang) || rang < 1)
         throw new Error('plan_de_lots : « lot » — numéro du lot à refuser attendu (1, 2…).')
-      const r = refuserLot(vu.plan, rang, args.motif)
+      const r = refuserLot(vu.plan, rang, args.motif, action)
       if (!r.ok) throw new Error(`plan_de_lots : ${r.erreur}`)
       this.#poser(r.plan)
+      if (r.blocage) return { ok: true, plan: resume(r.plan), detail: r.blocage }
       await this.#lancerLesSuivants(r.plan.id)
       const apres = this.#plan(r.plan.id) ?? r.plan
       const lot = apres.lots.find((l) => l.rang === rang)
@@ -807,8 +809,29 @@ export class CoordinateurDesPlans {
           `${apres.raison ?? LIBELLE_STATUT[apres.statut]} ${bilanDuPlan(apres).texte}`
       }
     }
+    if (action === 'rallonger') {
+      const vu = this.planDuFil(chef)
+      if (!vu || vu.role !== 'chef')
+        throw new Error('plan_de_lots : seul le fil chef accorde des tours à son plan.')
+      const r = rallongerPlan(vu.plan, Number(args.tours))
+      if (!r.ok) throw new Error(`plan_de_lots : ${r.erreur}`)
+      this.#poser(r.plan)
+      await this.#lancerLesSuivants(r.plan.id)
+      const apres = this.#plan(r.plan.id) ?? r.plan
+      const attendent = apres.lots.filter((l) => l.etat === 'attend-chef').map((l) => l.rang)
+      return {
+        ok: true,
+        plan: resume(apres),
+        detail:
+          `plafond porté de ${vu.plan.plafondTours} à ${apres.plafondTours} tours. ` +
+          (attendent.length
+            ? `Lot ${attendent.join(', ')} en attente : ta réponse par ecrire_a_un_fil, nature « ordre », le relance. `
+            : '') +
+          bilanDuPlan(apres).texte
+      }
+    }
     throw new Error(
-      `plan_de_lots : action « ${action} » inconnue. Actions : deposer, etat, relancer, valider, clore, refuser, noter, ajouter.`
+      `plan_de_lots : action « ${action} » inconnue. Actions : deposer, etat, relancer, valider, clore, refuser, bloquer, noter, ajouter, rallonger.`
     )
   }
 
@@ -931,11 +954,15 @@ export class CoordinateurDesPlans {
     const relance =
       lot.etat === 'a-recevoir'
         ? refuserLot(plan, lot.rang, prompt.slice(0, MOTIF_MAX))
-        : lot.etat === 'a-faire'
+        : lot.etat === 'a-faire' || lot.etat === 'attend-chef'
           ? reprendreLotEnAttente(plan, lot.rang)
           : relancerLot(plan, lot.rang)
     if (!relance.ok)
       return { ok: false, error: `lot ${lot.rang} du plan ${plan.id} : ${relance.erreur}` }
+    if ('blocage' in relance && typeof relance.blocage === 'string') {
+      this.#poser(relance.plan)
+      return { ok: false, error: relance.blocage }
+    }
     const lance = this.#poser(marquerLance(relance.plan, lot.rang, fil, this.#maintenant()))
     const lotLance = lance.lots.find((l) => l.rang === lot.rang) ?? lot
     let r: { ok: boolean; turnId?: string; error?: string }
