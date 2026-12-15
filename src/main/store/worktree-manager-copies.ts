@@ -29,6 +29,7 @@ import {
   assertSafeId,
   parseNullSeparatedPaths,
   SPAWN_INTENT_MAX_AGE_MS,
+  COPIE_DE_VERIFICATION,
   ABANDONED_AGENT_MIN_AGE_MS,
   RESIDU_SANS_ENJEU_MIN_AGE_MS,
   DETAIL_POINT_DE_REPRISE_VIVANT,
@@ -38,7 +39,7 @@ import {
   tracerRetraitDeCopieAsync,
   FETCH_ORIGIN_TIMEOUT_MS
 } from './worktree-manager-outils'
-import { WorktreeManager } from './worktree-manager'
+import type { WorktreeManager } from './worktree-manager'
 import { raisonDeLErreur as message } from '../../shared/raison-de-l-erreur'
 import {
   agentIdDeCopieHeritee,
@@ -560,7 +561,7 @@ function deciderApresAppartenance(
      * La marge de 24 h, elle, demeure : `verify` ne pose aucun lease, l'age seul protege un test
      * en cours.
      */
-    if (!WorktreeManager.COPIE_DE_VERIFICATION.test(agentId)) return { etape: 'preserver', agentId }
+    if (!COPIE_DE_VERIFICATION.test(agentId)) return { etape: 'preserver', agentId }
   }
 
   const head = this.tryGitFn(path, ['rev-parse', 'HEAD'])

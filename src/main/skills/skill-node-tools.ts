@@ -1,4 +1,4 @@
-import { parseOrderedPilotTokens } from '../agent-pilot/agent-pilot'
+import { parseOrderedPilotTokens } from '../agent-pilot/jetons-de-commande'
 
 /**
  * Les OUTILS d'un nœud SKILL de workflow.

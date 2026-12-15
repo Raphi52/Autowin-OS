@@ -373,13 +373,7 @@ export const PERIMETRE_NOEUD_SKILL: PerimetreOutils = {
   // Sûr ici : ni carte ni trace causale, l'observateur reçoit une ligne qui porte sa
   // cible, et le compteur de notes ne compte que `remember`, qui n'est pas une lecture.
   lecturesSimultanees: true,
-  // GETTER, pas une valeur : le cycle d'import skill-node-mcp -> skill-node-tools -> agent-pilot ->
-  // chat-mcp -> skill-node-mcp fait lire OUTILS_NOEUD_SKILL avant son initialisation si on le copie
-  // au chargement (mesure le 2026-10-02 sur 7cec6570 : TypeError « reading 'includes' »). Lu a
-  // l'appel, le cycle est deja resolu.
-  get outils() {
-    return OUTILS_NOEUD_SKILL
-  },
+  outils: OUTILS_NOEUD_SKILL,
   refus: (nom) =>
     `REFUSÉ — \`${nom}\` est indisponible depuis un nœud de workflow. L'appel n'a pas eu lieu.`
 }
@@ -400,12 +394,7 @@ function compacterNoeudSchema(
   niveau: number
 ): SchemaArgument {
   const structure = Boolean(schema.properties || schema.items?.properties)
-  const limite =
-    niveau > 0
-      ? bornes.imbrique
-      : structure
-        ? bornes.parentStructure
-        : bornes.feuille
+  const limite = niveau > 0 ? bornes.imbrique : structure ? bornes.parentStructure : bornes.feuille
   const next: SchemaArgument = { ...schema }
   if (typeof next.description === 'string' && limite !== undefined) {
     next.description = tronquerDescriptionSchema(next.description, limite)

@@ -13,12 +13,14 @@ import {
   PASSE_RETENTION_TIMEOUT_MS,
   tryGitAsync,
   ARGS_REFS_RETENTION,
+  ARCHIVE_SALVAGE,
+  EDITION_OUTIL,
   type VerdictRetention,
   refsDeRetention,
   entreeDeRetention,
   cheminDeStatutPorcelain
 } from './worktree-manager-outils'
-import { WorktreeManager } from './worktree-manager'
+import type { WorktreeManager } from './worktree-manager'
 
 /** Inventorie les copies Autowin récupérables après un arrêt du processus. */
 /**
@@ -510,7 +512,7 @@ export function travauxNonPublies(this: WorktreeManager, baseRef = 'HEAD'): stri
       .split('\n')
       .map((ligne) => ligne.trim())
       .filter((agentId) => SAFE_ID.test(agentId))
-      .filter((agentId) => !WorktreeManager.ARCHIVE_SALVAGE.test(agentId))
+      .filter((agentId) => !ARCHIVE_SALVAGE.test(agentId))
     /*
      * LES BUREAUX EN HEAD DETACHE, l'autre moitie du recensement (cf. `commitDuTravail`).
      *
@@ -641,7 +643,7 @@ export function travauxNonPublies(this: WorktreeManager, baseRef = 'HEAD'): stri
         ),
         ...salis
       ])
-    ].filter((agentId) => !WorktreeManager.EDITION_OUTIL.test(agentId))
+    ].filter((agentId) => !EDITION_OUTIL.test(agentId))
   } catch {
     // Un depot qui ne repond pas ne prouve AUCUNE perte : on n'annonce rien plutot que d'alarmer.
     return []

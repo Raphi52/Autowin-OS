@@ -7,10 +7,15 @@ import { appendFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { WorktreeOperationWorkerLike } from './worktree-operation-client'
 import { LIGNES } from './worktree-manager-empreintes'
-import { WorktreeManager } from './worktree-manager'
 import { agentIdDeCopieHeritee, agentIdDeCopieNeuve } from '../copies/chemins-de-copies'
 
 export const SAFE_ID = /^[A-Za-z0-9_-]+$/
+
+// Les archives et les éditions refusées restent récupérables sans revenir dans le travail à trier.
+export const ARCHIVE_SALVAGE = /^salvage-/
+export const EDITION_OUTIL = /^command-(edit|verify)-/
+// La copie de vérification reflète l'arbre de travail et ne produit aucun nouveau travail.
+export const COPIE_DE_VERIFICATION = /^command-verify-/
 
 /** Un SHA git tel que `rev-parse` le rend : c'est ce qu'on accepte comme adresse de travail. */
 export const HEX_SHA = /^[0-9a-f]{7,40}$/i
@@ -331,6 +336,10 @@ export type CandidatRetention = { nom: string; sha: string; famille: string; age
 /** Ce que git sait d'une ref de retention — la forme qui traverse le worker (aucune fonction). */
 export type VerdictRetention = { candidat: CandidatRetention; apporteQuelqueChose: boolean }
 
+export function familleDeRefAutowin(ref: string): string | undefined {
+  return /^refs\/autowin\/([^/]+)\//.exec(ref)?.[1]
+}
+
 /** Lit la sortie de `for-each-ref` et rend les refs retenues, avec leur famille et leur age. */
 export function refsDeRetention(stdout: string, maintenant: number): CandidatRetention[] {
   const candidats: CandidatRetention[] = []
@@ -340,7 +349,7 @@ export function refsDeRetention(stdout: string, maintenant: number): CandidatRet
     const estBranche =
       refname.startsWith('refs/heads/autowin/') ||
       /^refs[/]remotes[/][^/]+[/]autowin[/]/.test(refname)
-    const famille = estBranche ? 'branche' : (WorktreeManager.familleDeRefAutowin(refname) ?? '')
+    const famille = estBranche ? 'branche' : (familleDeRefAutowin(refname) ?? '')
     if (!famille) continue
     const secondes = Number(ts)
     candidats.push({

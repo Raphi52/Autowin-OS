@@ -32,6 +32,10 @@ export type {
 // Outils de module et méthodes de la classe découpés en modules voisins (lot 3).
 import {
   attacherMethodes,
+  ARCHIVE_SALVAGE,
+  EDITION_OUTIL,
+  COPIE_DE_VERIFICATION,
+  familleDeRefAutowin,
   GIT_COMMAND_TIMEOUT_MS,
   INVENTAIRE_RECUPERATION_TIMEOUT_MS,
   FINALIZE_TIMEOUT_MS,
@@ -544,46 +548,9 @@ export class WorktreeManager {
   declare bureauPorteDuTravailNonCommitte: typeof travaux.bureauPorteDuTravailNonCommitte
   declare commitDuTravail: typeof travaux.commitDuTravail
 
-  /*
-   * UNE ARCHIVE DE SALVAGE N'EST PAS DU TRAVAIL EN ATTENTE.
-   *
-   * `salvage` archive tout travail qu'il JETTE sur `autowin/recovery/salvage-<date>-<id>` avant de
-   * nettoyer le bureau : c'est ce qui rend le verdict reversible. Comme le recensement enumere
-   * `refs/heads/autowin/recovery/*` sans regarder l'origine de la branche, il recomptait ces
-   * archives comme du travail a trier. Mesure du 2026-08-29 : trier 2 travaux faisait
-   * passer le compteur de 2 a CINQ — le tri produisait plus qu'il ne resolvait, et la liste ne
-   * pouvait jamais se vider.
-   *
-   * L'ancre est le PREFIXE, pas une sous-chaine : `run-salvage-du-panier-1` reste du vrai travail.
-   * Rien n'est detruit — la branche archivee reste dans git, seulement hors du recensement.
-   */
-  static readonly ARCHIVE_SALVAGE = /^salvage-/
-
-  /*
-   * UNE EDITION REFUSEE PAR LE TEST N'EST PAS DU TRAVAIL EN ATTENTE DE PUBLICATION.
-   *
-   * Meme raisonnement pour `command-verify-*` (la copie ne fait que REJOUER les tests, elle n'ecrit
-   * rien) : sur cette installation, 19 copies `command-edit-*` et 6 `command-verify-*` sur 26.
-   *
-   * `edit_file` ouvre une copie isolee nommee `command-edit-<...>`, y pose UN remplacement, lance la
-   * verification, et ne publie QUE si elle passe. Une copie `command-edit-*` qui survit est donc, par
-   * construction, une edition que le test a REFUSEE : la fusionner remettrait du rouge dans la base.
-   * Le recensement la comptait pourtant comme « travail termine jamais publie », au meme titre qu'un
-   * run entier.
-   *
-   * MESURE sur cette installation le 2026-09-04 : 30 branches de secours, 23 sauvetages, et surtout
-   * 134 marqueurs `refs/autowin/trie/` — 134 tris deja faits a la main pour une liste qui repart a
-   * chaque edition. Le bandeau ne pouvait pas se vider, puisque l'outil qui ecrit le code alimentait
-   * lui-meme la file qu'il demandait de trier.
-   *
-   * Rien n'est detruit : branche de secours, sauvetage et copie restent en place, `salvage` peut
-   * toujours les ouvrir nommement. Ils ne CRIENT simplement plus. Les travaux de run (`run-*`), eux,
-   * restent recenses : ce sont les seuls qui portent du travail acheve non publie.
-   */
-  static readonly EDITION_OUTIL = /^command-(edit|verify)-/
-
-  /** La copie de `verify` (`cleDuBureauDeVerification`) : ses fichiers sales sont un miroir du depot. */
-  static readonly COPIE_DE_VERIFICATION = /^command-verify-/
+  static readonly ARCHIVE_SALVAGE = ARCHIVE_SALVAGE
+  static readonly EDITION_OUTIL = EDITION_OUTIL
+  static readonly COPIE_DE_VERIFICATION = COPIE_DE_VERIFICATION
 
   /**
    * COMBIEN DE TEMPS UNE BRANCHE `autowin/*` MERITE-T-ELLE D'ETRE GARDEE — quatorze jours.
@@ -667,10 +634,7 @@ export class WorktreeManager {
   declare recenserRetentionAsync: OmitThisParameter<typeof travaux.recenserRetentionAsync>
 
   /** La famille d'une ref `refs/autowin/<famille>/<id>`, ou `undefined` si la forme n'est pas celle-la. */
-  static familleDeRefAutowin(ref: string): string | undefined {
-    const m = /^refs\/autowin\/([^/]+)\//.exec(ref)
-    return m ? m[1] : undefined
-  }
+  static readonly familleDeRefAutowin = familleDeRefAutowin
   declare bureauPeutPorterDuTravail: OmitThisParameter<typeof travaux.bureauPeutPorterDuTravail>
   declare travauxNonPublies: OmitThisParameter<typeof travaux.travauxNonPublies>
   declare apercuTravauxNonPublies: OmitThisParameter<typeof travaux.apercuTravauxNonPublies>

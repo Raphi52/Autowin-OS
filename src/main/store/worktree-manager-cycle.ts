@@ -16,6 +16,7 @@ import {
   canonicalPath,
   parseNullSeparatedPaths,
   ARGS_STATUT_DE_LA_BASE,
+  COPIE_DE_VERIFICATION,
   argsDeRetraitDeCopie,
   DETAIL_POINT_DE_REPRISE_VIVANT,
   OptionsDeRetrait,
@@ -25,7 +26,7 @@ import {
   tracerRetraitDeCopie,
   tracerRetraitDeCopieAsync
 } from './worktree-manager-outils'
-import { WorktreeManager } from './worktree-manager'
+import type { WorktreeManager } from './worktree-manager'
 
 /**
  * LA REF QUE HEAD DESIGNE ET QUI N'EXISTE PLUS — sinon `undefined`.
@@ -368,9 +369,7 @@ export function rafraichirSiBasePerimee(
   // `verify` y recopie les fichiers non commites du depot (`synchroniserBureauDeVerification`).
   // Les compter comme du travail bloquait la copie a la premiere avancee de la base, et chaque
   // `verify` retombait sur le dossier partage (17 verdicts sur 37 le 23/10).
-  const restes = WorktreeManager.COPIE_DE_VERIFICATION.test(agentId)
-    ? []
-    : this.unpublishedFiles(path)
+  const restes = COPIE_DE_VERIFICATION.test(agentId) ? [] : this.unpublishedFiles(path)
   if (restes.length > 0) {
     throw new Error(
       `Bureau ${agentId} sur une base périmée : sa tête ne descend pas de ` +
@@ -425,10 +424,15 @@ function brancheDuDossierPartage(this: WorktreeManager): string {
   if (tete.code !== 0) return this.currentBaseBranch()
   const sha = tete.stdout.trim()
   const branches = ['main', 'master'].filter(
-    (b) => this.tryGitFn(this.baseRepo, ['rev-parse', '--verify', '--quiet', `refs/heads/${b}`]).code === 0
+    (b) =>
+      this.tryGitFn(this.baseRepo, ['rev-parse', '--verify', '--quiet', `refs/heads/${b}`]).code ===
+      0
   )
   for (const branche of branches) {
-    const pointe = this.tryGitFn(this.baseRepo, ['rev-parse', `refs/heads/${branche}`]).stdout.trim()
+    const pointe = this.tryGitFn(this.baseRepo, [
+      'rev-parse',
+      `refs/heads/${branche}`
+    ]).stdout.trim()
     if (pointe !== sha) continue
     const remis = this.tryGitFn(this.baseRepo, ['switch', '-q', branche])
     if (remis.code === 0) return branche
@@ -441,7 +445,11 @@ function brancheDuDossierPartage(this: WorktreeManager): string {
   const ecart = reference
     ? (() => {
         const n = Number(
-          this.tryGitFn(this.baseRepo, ['rev-list', '--count', `refs/heads/${reference}..HEAD`]).stdout.trim()
+          this.tryGitFn(this.baseRepo, [
+            'rev-list',
+            '--count',
+            `refs/heads/${reference}..HEAD`
+          ]).stdout.trim()
         )
         return n > 0
           ? `, ${n} commit${n > 1 ? 's' : ''} absent${n > 1 ? 's' : ''} de ${reference}`
