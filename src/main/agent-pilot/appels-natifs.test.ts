@@ -75,6 +75,26 @@ describe('appels directs du modèle — drapeaux du tour (appels-natifs.ts)', ()
     expect(etat.anyActionFailed).toBe(false)
   })
 
+  it('`verify` sans objet (projet sans tests déclarés) n’est pas un échec, mais reste un refus', () => {
+    // conv-2580 : compté comme un échec, ce refus relançait deux fois un tour déjà fini.
+    const refus = (sansObjet: boolean): CommandResult => ({
+      ok: true,
+      data: { allowed: false, ...(sansObjet ? { sansObjet: true } : {}), ok: false, exitCode: null }
+    })
+    const compter = (r: CommandResult): EtatDuTour => {
+      const etat = nouvelEtat()
+      outils(etat, { ok: true }).comptabiliserCommande('verify', { cible: 'a.cs' }, r, 'v-1')
+      return etat
+    }
+    expect(compter(refus(true))).toMatchObject({
+      anyActionFailed: false,
+      echecDeLaDerniereIteration: false,
+      verifyRefuseCeTour: true
+    })
+    // Tout autre refus (cible absente, copie impossible) reste un échec à corriger.
+    expect(compter(refus(false))).toMatchObject({ anyActionFailed: true, verifyRefuseCeTour: true })
+  })
+
   it('un appel direct en échec passe par la même comptabilité', async () => {
     const etat = nouvelEtat()
     await outils(etat, { ok: false, error: 'refusé' }).executerAppelNatif('edit_file', {

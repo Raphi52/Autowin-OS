@@ -103,8 +103,15 @@ export function appelsNatifsDuTour(entree: {
      * reprise du meme fichier avec un contenu corrige rende la MEME clef.
      */
     const cleCible = cleDEchec(nom, args)
+    /*
+     * UN CONTROLE SANS OBJET N'EST PAS UN ECHEC : `verify` dans un projet sans tests declares n'a rien
+     * a corriger. Compte comme tel, il relancait deux fois un tour deja fini (« ta dernière action a
+     * ÉCHOUÉ », 14 min et trois comptes rendus, 2026-12-15). La carte dit toujours le refus, et
+     * `verifyRefuseCeTour` garde la demande de preuve.
+     */
+    const sansObjet = (r.data as { sansObjet?: unknown } | null | undefined)?.sansObjet === true
     // Rejouee avec succes sur la MEME cible : l'echec est repare, il ne pese plus sur la cloture.
-    if (commandSucceeded) {
+    if (commandSucceeded || sansObjet) {
       etat.commandesEnEchecNonRattrape.delete(cleCible)
       etat.actionIdParEchec.delete(cleCible)
       return { reussie: true, rejeu: false }
