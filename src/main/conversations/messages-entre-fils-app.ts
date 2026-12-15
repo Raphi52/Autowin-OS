@@ -159,14 +159,26 @@ export function ecrireAUnFil(
     throw new Error(
       `ecrire_a_un_fil : le fil « ${a} » est inconnu, archivé ou supprimé. Fils actifs du même dépôt : ${filsDuMemeDepot()}.`
     )
+  const natureBrute = champ(args, 'nature') || 'info'
+  if (!(NATURES_MESSAGE_FIL as readonly string[]).includes(natureBrute))
+    throw new Error(
+      `ecrire_a_un_fil : nature « ${natureBrute} » inconnue. Choisis parmi : ${NATURES_MESSAGE_FIL.join(', ')}.`
+    )
+  const nature = natureBrute as NatureMessageFil
+  /*
+   * LE MÊME DÉPÔT N'EST EXIGÉ QUE D'UN ORDRE : lui seul fait travailler le destinataire. Les autres
+   * natures informent un fil NOMMÉ. Exigé de toutes, il a refusé trois messages utiles le 2026-12-15 :
+   * un fil ouvert sur un projet corrigeait Autowin sans pouvoir parler au fil qui tenait le même fichier.
+   */
   const dossierA = ctx.dossierDe(a)
   const lieParUnPlan = ctx.lienDePlan?.(de, a) === true
   if (
+    nature === 'ordre' &&
     !lieParUnPlan &&
     (dossierDe === undefined || dossierA === undefined || !memeDepot(dossierDe, dossierA))
   )
     throw new Error(
-      `ecrire_a_un_fil : ${a} travaille dans un autre dossier (${dossierA ?? 'inconnu'}) que ton fil (${dossierDe ?? 'inconnu'}) ; les messages ne vont qu’à un fil du même dépôt.`
+      `ecrire_a_un_fil : ${a} travaille dans un autre dossier (${dossierA ?? 'inconnu'}) que ton fil (${dossierDe ?? 'inconnu'}) ; un ordre ne va qu’à un fil du même dépôt. Une information (« info », « question », « reponse », « decouverte ») passe.`
     )
   const texte = typeof args.texte === 'string' ? args.texte : ''
   if (!texte.trim()) throw new Error('ecrire_a_un_fil : texte vide.')
@@ -174,12 +186,6 @@ export function ecrireAUnFil(
     throw new Error(
       `ecrire_a_un_fil : texte de ${texte.length} caractères, la limite est ${TEXTE_MAX_MESSAGE_FIL}. Raccourcis-le : rien n’est coupé à ta place.`
     )
-  const natureBrute = champ(args, 'nature') || 'info'
-  if (!(NATURES_MESSAGE_FIL as readonly string[]).includes(natureBrute))
-    throw new Error(
-      `ecrire_a_un_fil : nature « ${natureBrute} » inconnue. Choisis parmi : ${NATURES_MESSAGE_FIL.join(', ')}.`
-    )
-  const nature = natureBrute as NatureMessageFil
   const preuve = champ(args, 'preuve')
   if (preuve.length > PREUVE_MAX_MESSAGE_FIL)
     throw new Error(

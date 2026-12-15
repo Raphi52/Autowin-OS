@@ -46,10 +46,13 @@ const contexte = (): ContexteFils => {
   }
 }
 const envoyer = (de: string, a: string): ReturnType<typeof ecrireAUnFil> =>
-  ecrireAUnFil({ destinataire: a, texte: `de ${de} à ${a}` }, { fil: de }, contexte(), {
-    journal,
-    maintenant: 1_000_000
-  })
+  // Un ORDRE : la seule nature à qui le même dépôt est demandé.
+  ecrireAUnFil(
+    { destinataire: a, texte: `de ${de} à ${a}`, nature: 'ordre' },
+    { fil: de },
+    contexte(),
+    { journal, maintenant: 1_000_000 }
+  )
 
 describe('ecrire_a_un_fil depuis une copie séparée du dépôt', () => {
   it('le fil de la copie écrit au fil du dossier principal', () => {
@@ -60,7 +63,7 @@ describe('ecrire_a_un_fil depuis une copie séparée du dépôt', () => {
     expect(envoyer('conv-P', 'conv-C')).toMatchObject({ ok: true, a: 'conv-C' })
   })
 
-  it('un autre dépôt reste refusé, depuis la copie comme depuis le dossier principal', () => {
+  it('un ordre vers un autre dépôt reste refusé, depuis la copie comme depuis le dossier principal', () => {
     expect(() => envoyer('conv-C', 'conv-X')).toThrow(/autre dossier/)
     expect(() => envoyer('conv-P', 'conv-X')).toThrow(/autre dossier/)
   })

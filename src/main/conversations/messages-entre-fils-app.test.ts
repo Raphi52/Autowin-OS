@@ -85,7 +85,10 @@ describe('ecrire_a_un_fil', () => {
     [{ destinataire: 'conv-404', texte: 'x' }, /inconnu, archivé ou supprimé.*conv-B/],
     [{ destinataire: 'conv-Z', texte: 'x' }, /inconnu, archivé ou supprimé/],
     [{ destinataire: 'conv-A', texte: 'x' }, /ton propre fil/],
-    [{ destinataire: 'conv-X', texte: 'x' }, /autre dossier \(D:\/autre\).*\(D:\/depot\)/],
+    [
+      { destinataire: 'conv-X', texte: 'x', nature: 'ordre' },
+      /autre dossier \(D:\/autre\).*\(D:\/depot\)/
+    ],
     [{ destinataire: 'conv-B', texte: '   ' }, /texte vide/],
     [{ destinataire: 'conv-B', texte: 'a'.repeat(2001) }, /2001 caractères, la limite est 2000/],
     [
@@ -101,6 +104,22 @@ describe('ecrire_a_un_fil', () => {
   it('jumeau accepté : 2000 caractères exactement passent', () => {
     expect(envoyer({ destinataire: 'conv-B', texte: 'a'.repeat(2000) }).ok).toBe(true)
   })
+
+  /*
+   * Trois messages utiles refusés le 2026-12-15 : des fils d'un autre projet corrigeaient Autowin, et
+   * ne pouvaient ni prévenir le fil qui tenait les mêmes fichiers, ni recevoir sa réponse.
+   */
+  it.each(['info', 'decouverte', 'question', 'reponse'])(
+    'un message « %s » passe vers un fil d’un autre dépôt : il informe, il ne lance rien',
+    (nature) => {
+      expect(envoyer({ destinataire: 'conv-X', texte: 'x', nature })).toMatchObject({
+        ok: true,
+        a: 'conv-X',
+        nature
+      })
+      expect(lignes()).toHaveLength(1)
+    }
+  )
 
   it('un chef et son lot rangé dans un autre dépôt se parlent dans les deux sens ; un voisin reste refusé', () => {
     // Un plan mené depuis Autowin peut faire travailler ses lots dans le dépôt d'un jeu : sans ce

@@ -133,7 +133,7 @@ describe('ecrire_a_un_fil / lire_mes_messages par le bus', () => {
     expect(ctx.estActif('conv-15j')).toBe(false)
   })
 
-  it('le chef d’un plan répond à son lot rangé dans un autre dépôt ; un fil hors du plan reste refusé', async () => {
+  it('le chef d’un plan répond à son lot rangé dans un autre dépôt ; l’ordre d’un fil hors du plan reste refusé', async () => {
     // Cas mesuré : le lot attendait la réponse du chef, et `ecrire_a_un_fil` refusait parce que
     // le lot travaille dans le dépôt du jeu, le chef dans celui d'Autowin.
     const depot = process.cwd()
@@ -182,7 +182,7 @@ describe('ecrire_a_un_fil / lire_mes_messages par le bus', () => {
       expect(retour.ok).toBe(true)
       const voisin = await b.exec(
         'ecrire_a_un_fil',
-        { destinataire: 'conv-lot', texte: 'x' },
+        { destinataire: 'conv-lot', texte: 'x', nature: 'ordre' },
         'conv-voisin'
       )
       expect(voisin.error).toMatch(/autre dossier/)
