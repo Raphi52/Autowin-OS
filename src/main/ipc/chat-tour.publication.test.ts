@@ -7,6 +7,7 @@ import { reprisesDePublication } from '../verify/controles-de-publication'
 import type { publierLaCopieQuitteeDuFil, publierTourDeChat } from '../chat/chat-turn-publication'
 import { creerLeTourDuChat } from './chat-tour'
 import { AutowinOS } from '../app/os'
+import { composerPromptDeReparation } from '../chat/reparation-du-refus'
 
 const doubles = vi.hoisted(() => ({
   git: vi.fn(async (args: string[]) => (args.includes('--show-toplevel') ? process.cwd() : '')),
@@ -59,6 +60,7 @@ async function fin(
     auto?: boolean
     apres?: boolean
     pendant?: () => void
+    envoyerTour?: () => Promise<{ ok?: boolean }>
   } = {}
 ) {
   const demande = options.demande ?? 'Corrige la facture'
@@ -120,7 +122,7 @@ async function fin(
     notifierFinDeTour: vi.fn(),
     suiviGitApresFil: { file: { ajouter } },
     suiviDesPlans: { coordinateur },
-    reparationDuRefus: {},
+    reparationDuRefus: { envoyerTour: options.envoyerTour },
     planifierLeMenageDesCopies: vi.fn()
   }
   const { tourCompteDesReception } = creerLeTourDuChat(ctx as never, deps as never)
@@ -220,6 +222,48 @@ describe('fin de tour réelle, Git simulé', () => {
     ])
     const { publier } = await fin({ demande: '/git publie', avant: 'Corrige' })
     expect(publier).toHaveBeenCalledWith(expect.objectContaining({ request: 'Corrige' }))
+  })
+  /*
+   * L'APP S'INTERDISAIT SA PROPRE PUBLICATION (2026-12-15, conv-2589). Son message de réparation dit au
+   * modèle « Ne commite pas et ne pousse pas » ; lu comme une demande de l'utilisateur, il bloquait le
+   * fil pour toujours. 5 réparations sur 5 concernées (conv-2544, 2587, 2589, 2590, 2594).
+   */
+  describe('le tour de réparation écrit par Autowin', () => {
+    const reparation = composerPromptDeReparation(
+      'Modifié et non commité dans le dossier partagé : src/a.ts. Autowin retentera tout seul.'
+    )
+    const porteRefusee = {
+      runId: 'fil',
+      branch: 'main',
+      at: '2026-12-15',
+      project: { status: 'skipped' as const, reason: 'porte-refusee' as const, detail: 'conflit' }
+    }
+    it('publie : sa consigne au modèle n’est pas une interdiction de l’utilisateur', async () => {
+      const { publier } = await fin({ avant: 'Corrige la facture', demande: reparation })
+      expect(publier).toHaveBeenCalledWith(
+        expect.objectContaining({ request: 'Corrige la facture' })
+      )
+    })
+    it('un tour suivant de l’utilisateur publie aussi, la réparation restée dans le fil', async () => {
+      const { publier } = await fin({ avant: reparation, demande: 'Corrige le total' })
+      expect(publier).toHaveBeenCalledTimes(1)
+    })
+    it('ne lève jamais une interdiction posée par l’utilisateur', async () => {
+      const { publier, append } = await fin({ avant: 'Ne publie rien', demande: reparation })
+      expect(publier).not.toHaveBeenCalled()
+      expect(append).toHaveBeenCalledWith(
+        'fil',
+        expect.objectContaining({ content: expect.stringContaining('« Ne publie rien »') })
+      )
+    })
+    it('refusé à son tour, ne lance pas une seconde réparation', async () => {
+      doubles.direct.mockResolvedValue(porteRefusee as never)
+      const envoyerTour = vi.fn(async () => ({ ok: true }))
+      await fin({ avant: 'Corrige la facture', demande: reparation, envoyerTour })
+      expect(envoyerTour).not.toHaveBeenCalled()
+      await fin({ demande: 'Corrige la facture', envoyerTour })
+      expect(envoyerTour).toHaveBeenCalledTimes(1)
+    })
   })
   it('un refus renouvelé entre les deux passages interdit la copie quittée et le rattrapage du lot', async () => {
     doubles.direct.mockImplementationOnce(async () => {

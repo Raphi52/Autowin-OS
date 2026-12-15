@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { formeDuChemin } from '../fichiers/meme-chemin'
 import { estUnEnvoiDuModeAuto } from '../../shared/envoi-du-mode-auto'
+import { estUneRepriseAutomatique } from '../chat/relance-taches-de-fond'
 import { lireSaisies } from '../store/journal-saisie'
 import { deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
 import type { StatutDuPlan } from '../../shared/plan-de-lots'
@@ -180,6 +181,15 @@ export function publicationInterditeDans(textes: readonly string[]): boolean {
   )
 }
 
+/** La phrase du fil qui interdit l'envoi : le refus la cite, l'utilisateur sait quoi lever. */
+function phraseQuiInterdit(textes: readonly string[]): string | undefined {
+  return textes
+    .flatMap((texte) => texte.split(/(?<=[.!?])\s+|\r?\n/u))
+    .find((phrase) => publicationInterditeDans([phrase]))
+    ?.trim()
+    .slice(0, 120)
+}
+
 function horsCitations(texte: string): string {
   return texte
     .replace(/^\s*>.*$/gm, '')
@@ -196,7 +206,11 @@ interface SourcePublication {
   }
 }
 
-/** Une suggestion peut avoir le rôle user. Son texte ne vaut ni décision ni levée d'un refus. */
+/**
+ * Une suggestion ou une reprise écrite par Autowin peut avoir le rôle user. Son texte ne vaut ni
+ * décision ni levée d'un refus. La réparation d'un refus dit au modèle « Ne commite pas et ne pousse
+ * pas » : lue comme une demande, elle interdisait pour toujours l'envoi qu'elle devait débloquer.
+ */
 function demandesHumaines(os: SourcePublication, fil: string, courante?: string): string[] {
   const conversation = os.conversations.get(fil)
   if (!conversation) return []
@@ -209,7 +223,10 @@ function demandesHumaines(os: SourcePublication, fil: string, courante?: string)
   const humaines = textes.filter((t) => !automatiques.has(t.trim()))
   // Les orientations et les premiers messages peuvent déjà être sortis de la fenêtre du chat.
   return [...saisies.filter((s) => !s.origine).map((s) => s.texte), ...humaines].filter(
-    (t) => !estUnEnvoiDuModeAuto(t) && /[\p{L}\p{N}]/u.test(horsCitations(t))
+    (t) =>
+      !estUnEnvoiDuModeAuto(t) &&
+      !estUneRepriseAutomatique(t) &&
+      /[\p{L}\p{N}]/u.test(horsCitations(t))
   )
 }
 
@@ -255,7 +272,16 @@ export function autorisationDuFil(
   })
   const commandeDuLot = chef && DEJA_UNE_PUBLICATION.test(horsCitations(locales.at(-1) ?? ''))
   const refus = motif ?? (commandeDuLot ? 'deja-une-publication' : undefined)
-  return { demande, demandesDuFil, ...(refus ? { refus: explication[refus] } : {}) }
+  if (!refus) return { demande, demandesDuFil }
+  const phrase =
+    refus === 'publication-interdite' ? phraseQuiInterdit([...demandesDuFil].reverse()) : undefined
+  return {
+    demande,
+    demandesDuFil,
+    refus: phrase
+      ? `Publication interdite par une demande du fil : « ${phrase} »`
+      : explication[refus]
+  }
 }
 
 /**

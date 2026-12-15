@@ -205,6 +205,12 @@ describe('refus du contrôle des noms sur un commit de fin de run, avertissement
     expect(avertissementDePublication(rattachementRefuse)).toContain('/git')
   })
 
+  it('une raison déjà ponctuée ne double pas le point', () => {
+    expect(
+      phraseDuRefus({ titre: 'Envoi refusé', raison: 'Tests absents.', action: 'Relance.' })
+    ).toBe('⛔ Envoi refusé : Tests absents. Relance.')
+  })
+
   it('un envoi sans réserve n’a pas d’avertissement', () => {
     expect(
       avertissementDePublication({
