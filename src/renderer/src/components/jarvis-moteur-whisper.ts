@@ -19,6 +19,9 @@
  *    résultat arrivé après l'arrêt ferait agir Jarvis micro éteint.
  */
 import {
+  MS_PAROLE_MINIMUM,
+  MS_SILENCE_FIN,
+  SEUIL_MIN,
   SEUIL_PAROLE,
   TAUX_WHISPER,
   avancerVad,
@@ -49,6 +52,9 @@ export interface MoteurVocal {
    */
   onniveau?: ((rms: number) => void) | null
   seuilParole?: number
+  /** Seul Jarvis anticipe la fin d'un ordre. L’enregistreur garde le son entier. */
+  commandeVocale?: boolean
+  verrouiller?(verrouille: boolean): void
 }
 
 export type FabriqueMoteur = new () => MoteurVocal
@@ -81,9 +87,17 @@ export interface DependancesWhisper {
   transcrire: (wav: Uint8Array) => Promise<string>
 }
 
-/** 4096 échantillons ≈ 85 ms à 48 kHz : assez court pour une découpe fine, assez long pour ne pas
- * saturer le fil du renderer. */
+/** À 16 kHz, 4 096 échantillons retardent chaque observation de 256 ms. Pour les ordres,
+ * une mesure toutes les 64 ms permet de travailler pendant le silence de fin. */
 const TAILLE_TAMPON = 4096
+const TAILLE_TAMPON_COMMANDE = 1024
+/** La virgule après le nom peut durer un quart de seconde. Un calcul à cet instant
+ * ralentirait l’ordre qui suit. Une fois la phrase engagée, on peut anticiper plus tôt. */
+const MS_PAUSE_INITIALE = 300
+const MS_PAUSE_COMMANDE = 180
+/** Un aperçu lancé à 1,2 s sur un ordre bref occupe encore le processeur à sa fin.
+ * La dictée et l'enregistrement gardent leur cadence d'affichage. */
+const MS_APERCU_COMMANDE = 2400
 
 /**
  * LES PARTIELS — ce qui dit « je t'entends » PENDANT que tu parles.
@@ -155,13 +169,18 @@ export function fabriqueWhisper(deps: DependancesWhisper): FabriqueMoteur {
     onerror: ((e: unknown) => void) | null = null
     onniveau: ((rms: number) => void) | null = null
     seuilParole = SEUIL_PAROLE
+    commandeVocale = false
 
     private actif = false
+    private verrouille = false
+    private session = 0
     private flux: FluxAudio | null = null
     private ctx: ContexteAudio | null = null
     private source: NoeudConnectable | null = null
     private noeud: NoeudTraitement | null = null
     private vad: EtatVad = etatVadInitial
+    /** Un aperçu de la phrase précédente peut revenir alors que l’on parle de nouveau. */
+    private phrase = 0
     /** Les transcriptions sont mises à la queue : deux CLI whisper en parallèle se disputeraient le CPU. */
     private file: Promise<void> = Promise.resolve()
     /**
@@ -170,12 +189,11 @@ export function fabriqueWhisper(deps: DependancesWhisper): FabriqueMoteur {
      * booléen remis à false à la fin de A laisserait un partiel démarrer à côté de B.
      */
     private figesEnAttente = 0
-    /** Un partiel est-il en vol ? Un seul à la fois, jamais deux. */
-    private partielEnCours = false
-    /** Échantillons de parole écoulés depuis le dernier partiel émis ou tenté. */
-    private depuisPartiel = 0
-    /** Partiels déjà tentés DANS LA PHRASE en cours : c'est ce qui distingue le premier des suivants. */
-    private partielsEmis = 0
+    /** Un seul calcul facultatif à la fois, aperçu ou fin probable. */
+    private apercuEnCours = false
+    private anticipation: Promise<string | null> | null = null
+    /** Une pause suivie d'une reprise a déjà mobilisé Whisper, comme un aperçu en pleine voix. */
+    private depuisApercu: number | null = null
 
     start(): void {
       if (this.actif) return
@@ -195,6 +213,19 @@ export function fabriqueWhisper(deps: DependancesWhisper): FabriqueMoteur {
       this.stop()
     }
 
+    verrouiller(verrouille: boolean): void {
+      this.verrouille = verrouille
+      if (verrouille) this.oublierAudio()
+    }
+
+    /** Les calculs peuvent finir après un déverrouillage ou un redémarrage du même moteur. */
+    private oublierAudio(): void {
+      this.session += 1
+      this.vad = etatVadInitial
+      this.anticipation = null
+      this.depuisApercu = null
+    }
+
     private async ouvrir(): Promise<void> {
       try {
         const flux = await deps.micro()
@@ -207,7 +238,8 @@ export function fabriqueWhisper(deps: DependancesWhisper): FabriqueMoteur {
         const ctx = deps.contexte()
         this.ctx = ctx
         this.source = ctx.createMediaStreamSource(flux)
-        const noeud = ctx.createScriptProcessor(TAILLE_TAMPON, 1, 1)
+        const taille = this.commandeVocale ? TAILLE_TAMPON_COMMANDE : TAILLE_TAMPON
+        const noeud = ctx.createScriptProcessor(taille, 1, 1)
         this.noeud = noeud
         noeud.onaudioprocess = (e): void => this.auBloc(e.inputBuffer.getChannelData(0))
         this.source.connect(noeud)
@@ -221,89 +253,112 @@ export function fabriqueWhisper(deps: DependancesWhisper): FabriqueMoteur {
     }
 
     private auBloc(donnees: Float32Array): void {
-      if (!this.actif || !this.ctx) return
+      if (!this.actif || !this.ctx || this.verrouille) return
       // COPIE obligatoire : le tampon du noeud est réutilisé au bloc suivant, le garder tel quel
       // ferait transcrire de l'audio écrasé.
       const bloc = new Float32Array(donnees)
       const taux = this.ctx.sampleRate || TAUX_WHISPER
       // La jauge est nourrie ICI, sur le signal brut : après `encoderWav16k` le gain de
       // normalisation aurait déjà remonté un micro faible, et la jauge afficherait « plein ».
-      this.onniveau?.(niveau(bloc))
-      const pas = avancerVad(this.vad, bloc, taux, seuilValide(this.seuilParole))
+      const rms = niveau(bloc)
+      this.onniveau?.(rms)
+      const seuil = seuilValide(this.seuilParole)
+      // Une syllabe faible sous le seuil choisi mérite quand même d'être retranscrite.
+      // Vérifier aussi le dernier bloc, avant que la découpe ne réinitialise le silence.
+      if (rms >= SEUIL_MIN) this.anticipation = null
+      const pas = avancerVad(this.vad, bloc, taux, seuil)
       const parlaitAvant = this.vad.parle
       this.vad = pas.etat
-      if (pas.segment) {
-        this.depuisPartiel = 0
-        this.partielsEmis = 0
-        this.enfiler(pas.segment, taux)
+      if (!parlaitAvant && this.vad.parle) this.phrase += 1
+      if (!this.vad.parle) {
+        if (pas.segment) this.enfiler(pas.segment, taux, this.anticipation)
+        this.anticipation = null
+        this.depuisApercu = null
         return
       }
-      // La phrase s'est terminée sans produire de segment (trop courte) : les compteurs repartent.
-      if (parlaitAvant && !this.vad.parle) {
-        this.depuisPartiel = 0
-        this.partielsEmis = 0
+      if (this.depuisApercu !== null) this.depuisApercu += bloc.length
+      if (this.figesEnAttente > 0 || this.apercuEnCours) return
+      if (this.vad.echantillonsSilence > 0) {
+        if (rms < SEUIL_MIN) this.anticiperFin(taux)
+        return
       }
-      if (this.vad.parle) this.depuisPartiel += bloc.length
       this.peutEtrePartiel(taux)
     }
 
-    /** Un partiel part-il maintenant ? Toutes les gardes sont ICI, pas dispersées. */
-    private peutEtrePartiel(taux: number): void {
-      if (!this.interimResults || !this.vad.parle) return
-      if (this.figesEnAttente > 0 || this.partielEnCours) return
-      if (this.vad.echantillonsParole < (MS_PARTIEL_MINIMUM / 1000) * taux) return
-      if (this.partielsEmis > 0 && this.depuisPartiel < (MS_PARTIEL_INTERVALLE / 1000) * taux)
-        return
-      this.depuisPartiel = 0
-      this.partielsEmis += 1
-      this.partielEnCours = true
-      const apercu = coller(this.vad.tampon)
-      void this.transcrirePartiel(apercu, taux)
+    /** Le silence restant est provisoire. Seule la vraie fin de phrase autorise l'envoi. */
+    private anticiperFin(taux: number): void {
+      if (!this.commandeVocale || this.anticipation) return
+      const { echantillonsParole, echantillonsSilence, tampon } = this.vad
+      if (echantillonsParole < (MS_PAROLE_MINIMUM / 1000) * taux) return
+      const pause =
+        echantillonsParole < (MS_PARTIEL_MINIMUM / 1000) * taux
+          ? MS_PAUSE_INITIALE
+          : MS_PAUSE_COMMANDE
+      if (echantillonsSilence < (pause / 1000) * taux) return
+      const reste = Math.ceil((MS_SILENCE_FIN / 1000) * taux) - echantillonsSilence
+      this.anticipation = this.preparer(coller([...tampon, new Float32Array(reste)]), taux)
     }
 
-    private async transcrirePartiel(apercu: Float32Array, taux: number): Promise<void> {
-      try {
-        const texte = await deps.transcrire(encoderWav16k(apercu, taux))
-        // Le micro peut avoir été coupé, ou la phrase figée pendant la transcription : dans les deux
-        // cas ce partiel est périmé et l'afficher ferait mentir le widget.
-        if (!this.actif || !this.vad.parle) return
-        const propre = texte.trim()
-        if (propre === '') return
+    private preparer(audio: Float32Array, taux: number): Promise<string | null> {
+      this.depuisApercu = 0
+      this.apercuEnCours = true
+      return this.transcrire(encoderWav16k(audio, taux)).finally(() => {
+        this.apercuEnCours = false
+      })
+    }
+
+    private peutEtrePartiel(taux: number): void {
+      if (!this.interimResults) return
+      const minimum = this.commandeVocale ? MS_APERCU_COMMANDE : MS_PARTIEL_MINIMUM
+      if (this.vad.echantillonsParole < (minimum / 1000) * taux) return
+      if (this.depuisApercu !== null && this.depuisApercu < (MS_PARTIEL_INTERVALLE / 1000) * taux)
+        return
+      const phrase = this.phrase
+      void this.preparer(coller(this.vad.tampon), taux).then((texte) => {
+        // Un aperçu manqué ou périmé ne doit ni armer la phrase suivante ni couper l'écoute.
+        if (!texte || !this.vad.parle || this.phrase !== phrase) return
         this.onresult?.({
           resultIndex: 0,
-          results: [Object.assign([{ transcript: propre }], { isFinal: false })]
+          results: [Object.assign([{ transcript: texte }], { isFinal: false })]
         })
+      })
+    }
+
+    /** null signale un échec technique, distinct d'un silence reconnu. */
+    private async transcrire(wav: Uint8Array): Promise<string | null> {
+      try {
+        return (await deps.transcrire(wav)).trim()
       } catch {
-        // Un partiel raté ne vaut PAS une erreur remontée : la phrase figée reste le chemin qui
-        // compte, et afficher « transcription impossible » sur un simple aperçu couperait l'écoute.
-      } finally {
-        this.partielEnCours = false
+        return null
       }
     }
 
-    private enfiler(segment: Float32Array, taux: number): void {
+    private enfiler(
+      segment: Float32Array,
+      taux: number,
+      anticipation: Promise<string | null> | null
+    ): void {
+      const session = this.session
       this.figesEnAttente += 1
       this.file = this.file.then(async () => {
-        if (!this.actif) return
-        const wav = encoderWav16k(segment, taux)
-        let texte: string | null = null
-        for (let essai = 0; essai < 2 && texte === null; essai += 1) {
-          try {
-            texte = await deps.transcrire(wav)
-          } catch {
-            texte = null
-          }
+        let texte = anticipation ? await anticipation : null
+        if (this.session !== session) return
+        if (!texte) {
+          // Un aperçu vide ou en erreur n'est pas une preuve de silence. Reprendre le vrai son.
+          const wav = encoderWav16k(segment, taux)
+          texte = await this.transcrire(wav)
+          if (texte === null && !anticipation && this.session === session)
+            texte = await this.transcrire(wav)
         }
-        if (!this.actif) return
+        if (this.session !== session) return
         if (texte === null) {
           this.onerror?.({ error: 'transcription-impossible' })
           return
         }
-        const propre = texte.trim()
-        if (propre === '') return
+        if (texte === '') return
         this.onresult?.({
           resultIndex: 0,
-          results: [Object.assign([{ transcript: propre }], { isFinal: true })]
+          results: [Object.assign([{ transcript: texte }], { isFinal: true })]
         })
       })
       this.file = this.file.finally(() => {
@@ -323,9 +378,7 @@ export function fabriqueWhisper(deps: DependancesWhisper): FabriqueMoteur {
       this.source = null
       this.flux = null
       this.ctx = null
-      this.vad = etatVadInitial
-      this.depuisPartiel = 0
-      this.partielsEmis = 0
+      this.oublierAudio()
     }
   }
 }

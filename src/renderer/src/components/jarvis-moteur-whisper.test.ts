@@ -145,6 +145,33 @@ describe('moteur Whisper local', () => {
     expect(h.resultats).toEqual([])
   })
 
+  it('ne relance pas un aperçu pendant le silence qui termine la phrase', async () => {
+    const transcrire = vi.fn(async () => 'Jarvis, ouvre le chat')
+    const h = monter(transcrire)
+    h.moteur.interimResults = true
+    h.moteur.start()
+    await Promise.resolve()
+    await parlerSansFinir(24)
+    await dire(0, 3) // 2,7 s : l’intervalle entre deux aperçus vient d’expirer
+    expect(h.finaux).toEqual([false])
+    await dire(0, 4)
+    expect(h.finaux).toEqual([false, true])
+    expect(transcrire).toHaveBeenCalledTimes(2)
+  })
+
+  it('un aperçu tardif de la première phrase ne peut pas éveiller la suivante', async () => {
+    const apercu = Promise.withResolvers<string>()
+    const h = monter(vi.fn(async () => 'première phrase').mockReturnValueOnce(apercu.promise))
+    h.moteur.interimResults = true
+    h.moteur.start()
+    await Promise.resolve()
+    await dire(13, 7)
+    await parlerSansFinir(5)
+    apercu.resolve('Jarvis')
+    await dire(0, 0)
+    expect(h.resultats).toEqual(['première phrase'])
+  })
+
   it('jette un partiel revenu APRÈS l’arrêt : il afficherait de la parole micro éteint', async () => {
     let libere: ((t: string) => void) | null = null
     const h = monter(() => new Promise<string>((r) => (libere = r)))
@@ -263,6 +290,142 @@ describe('moteur Whisper local', () => {
     await new Promise((r) => setTimeout(r, 0))
     expect(appels).toBe(2)
     expect(h.erreurs).toEqual(['transcription-impossible'])
+  })
+})
+
+describe('fin de commande vocale', () => {
+  async function ecouter(transcrire: (wav: Uint8Array) => Promise<string>) {
+    const h = monter(transcrire)
+    h.moteur.commandeVocale = true
+    h.moteur.interimResults = true
+    h.moteur.start()
+    await Promise.resolve()
+    return h
+  }
+
+  it('prépare la transcription pendant la pause, sans rien émettre avant 700 ms', async () => {
+    const transcrire = vi.fn(async () => 'Jarvis, ouvre le chat')
+    const h = await ecouter(transcrire)
+    await dire(16, 2)
+    expect(transcrire).toHaveBeenCalledTimes(1)
+    await dire(0, 4)
+    expect(h.resultats).toEqual([])
+    await dire(0, 1)
+    expect(h.finaux).toEqual([true])
+    expect(h.resultats).toEqual(['Jarvis, ouvre le chat'])
+    expect(transcrire).toHaveBeenCalledTimes(1)
+  })
+
+  it('ne traite qu’une fois un ordre bref avec une petite pause après le nom', async () => {
+    const transcrire = vi.fn(async () => 'Jarvis ouvre le chat')
+    const h = await ecouter(transcrire)
+    await dire(6, 2)
+    await parlerSansFinir(10)
+    expect(transcrire).not.toHaveBeenCalled()
+    await dire(0, 2)
+    expect(transcrire).toHaveBeenCalledTimes(1)
+    await dire(0, 5)
+    expect(transcrire).toHaveBeenCalledTimes(1)
+    expect(h.finaux).toEqual([true])
+  })
+
+  it('prépare le nom dit seul et maintient les aperçus sur les phrases longues', async () => {
+    const transcrire = vi.fn(async () => 'Jarvis')
+    const h = await ecouter(transcrire)
+    await dire(6, 4)
+    expect(transcrire).toHaveBeenCalledTimes(1)
+    expect(h.resultats).toEqual([])
+    await dire(0, 3)
+    await parlerSansFinir(25)
+    expect(h.finaux).toEqual([true, false])
+  })
+
+  it('attend un résultat encore en calcul au lieu de lancer Whisper deux fois', async () => {
+    const enCours = Promise.withResolvers<string>()
+    const transcrire = vi.fn(() => enCours.promise)
+    const h = await ecouter(transcrire)
+    await dire(8, 3)
+    expect(transcrire).toHaveBeenCalledTimes(1)
+    await dire(0, 4)
+    enCours.resolve('Jarvis ouvre le chat')
+    await dire(0, 0)
+    expect(transcrire).toHaveBeenCalledTimes(1)
+    expect(h.resultats).toEqual(['Jarvis ouvre le chat'])
+  })
+
+  it('jette le premier ordre si la voix reprend, même après 600 ms de pause', async () => {
+    const transcrire = vi
+      .fn(async () => 'Jarvis ouvre le dossier bleu')
+      .mockResolvedValueOnce('Jarvis ouvre le dossier')
+    const h = await ecouter(transcrire)
+    await dire(8, 6)
+    expect(transcrire).toHaveBeenCalledTimes(1)
+    await dire(3, 7)
+    expect(h.resultats).toEqual(['Jarvis ouvre le dossier bleu'])
+    expect(h.finaux).toEqual([true])
+  })
+
+  it('espace aussi les aperçus quand une pause vient de mobiliser Whisper', async () => {
+    const transcrire = vi.fn(async () => 'Jarvis ouvre le chat').mockResolvedValueOnce('Jarvis')
+    const h = await ecouter(transcrire)
+    await dire(14, 2)
+    await parlerSansFinir(12)
+    expect(transcrire).toHaveBeenCalledTimes(1)
+    expect(h.resultats).toEqual([])
+    await dire(0, 7)
+    expect(transcrire).toHaveBeenCalledTimes(2)
+    expect(h.resultats).toEqual(['Jarvis ouvre le chat'])
+  })
+
+  it('conserve la fin faible sous le seuil du micro dans le son transmis', async () => {
+    const transcrire = vi.fn(async (wav: Uint8Array) =>
+      new DataView(wav.buffer).getInt16(wav.length - 2, true) > 0
+        ? 'Jarvis ouvre le dossier bleu'
+        : 'Jarvis ouvre le dossier'
+    )
+    const h = await ecouter(transcrire)
+    await dire(8, 6)
+    const faible = new Float32Array(TAILLE_BLOC).fill(0.008)
+    FauxContexte.dernier!.noeud.onaudioprocess?.({ inputBuffer: { getChannelData: () => faible } })
+    await dire(0, 0)
+    expect(h.resultats).toEqual(['Jarvis ouvre le dossier bleu'])
+  })
+
+  it.each(['vide', 'erreur'])('reprend le son complet après une anticipation %s', async (cas) => {
+    const transcrire = vi.fn(async () => 'Jarvis ouvre le chat')
+    if (cas === 'vide') transcrire.mockResolvedValueOnce('  ')
+    else transcrire.mockRejectedValueOnce(new Error('échec'))
+    const h = await ecouter(transcrire)
+    await dire(8, 7)
+    expect(transcrire).toHaveBeenCalledTimes(2)
+    expect(h.resultats).toEqual(['Jarvis ouvre le chat'])
+    expect(h.erreurs).toEqual([])
+  })
+
+  it('ne prépare rien pour un bruit court ni pendant un enregistrement', async () => {
+    const transcrire = vi.fn(async () => 'bruit')
+    const h = await ecouter(transcrire)
+    await dire(3, 8)
+    h.moteur.stop()
+    const enregistrement = monter(transcrire)
+    enregistrement.moteur.interimResults = true
+    enregistrement.moteur.start()
+    await Promise.resolve()
+    await dire(8, 6)
+    expect(transcrire).not.toHaveBeenCalled()
+    await dire(0, 1)
+    expect(transcrire).toHaveBeenCalledTimes(1)
+  })
+
+  it('un arrêt suivi d’une reprise invalide même un résultat final en vol', async () => {
+    const enCours = Promise.withResolvers<string>()
+    const h = await ecouter(() => enCours.promise)
+    await dire(8, 7)
+    h.moteur.stop()
+    h.moteur.start()
+    enCours.resolve('Jarvis ouvre le chat')
+    await dire(0, 0)
+    expect(h.resultats).toEqual([])
   })
 })
 

@@ -21,7 +21,7 @@ export const SEUIL_PAROLE = 0.012
 /** Silence à partir duquel la phrase est réputée finie. Assez long pour tolérer une respiration. */
 export const MS_SILENCE_FIN = 700
 /** En deçà, ce n'était pas une phrase : bruit, souffle, claquement. */
-const MS_PAROLE_MINIMUM = 350
+export const MS_PAROLE_MINIMUM = 350
 /** Audio conservé AVANT le déclenchement : c'est lui qui sauve la première syllabe. */
 const MS_PRE_ROLL = 400
 /** Une parole qui ne s'arrête jamais est coupée ici, plutôt que de gonfler la mémoire sans fin. */

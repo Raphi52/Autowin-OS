@@ -155,9 +155,6 @@ const apiJarvis = (): ApiJarvis | undefined => (window as unknown as { api?: Api
 const SONDAGE_MS = 4_000
 const MAX_EVENEMENTS = 12
 
-/** Longueur du debut de phrase repris dans le titre de la conversation Jarvis. */
-
-
 /**
  * Le nom regle, RELU EN DIRECT.
  *
@@ -412,7 +409,7 @@ export function JarvisWidget(): React.JSX.Element {
         setEnvoi(null)
       }
     },
-    [dire]
+    [dire, nomRef]
   )
 
   const auResultat = useCallback(
@@ -456,7 +453,7 @@ export function JarvisWidget(): React.JSX.Element {
         if (reaction.ordre && actifRef.current) void envoyer(reaction.ordre)
       }
     },
-    [envoyer]
+    [envoyer, nomRef]
   )
 
   /**
@@ -505,6 +502,8 @@ export function JarvisWidget(): React.JSX.Element {
       finauxVusRef.current = new WeakSet()
       moteur.continuous = true
       moteur.interimResults = true
+      if ('commandeVocale' in moteur) moteur.commandeVocale = mode === 'jarvis'
+      moteur.verrouiller?.(microCoupeRef.current)
       moteur.lang = 'fr-FR'
       moteur.onresult = auResultat
       moteur.seuilParole = seuilRef.current
@@ -548,6 +547,12 @@ export function JarvisWidget(): React.JSX.Element {
   const basculerMicro = useCallback((): void => {
     const suivant = !microCoupeRef.current
     microCoupeRef.current = suivant
+    moteurRef.current?.verrouiller?.(suivant)
+    if (suivant) {
+      const etat = { ...ecouteRef.current, partiel: '', eveille: false, eveilAnnonce: false }
+      ecouteRef.current = etat
+      setEcoute(etat)
+    }
     setMicroCoupe(suivant)
   }, [])
 
@@ -762,7 +767,8 @@ export function JarvisWidget(): React.JSX.Element {
       if (barre) {
         const fraction = verrouille ? 0 : jaugeDepuisNiveau(niveauRef.current)
         barre.style.width = `${Math.round(fraction * 100)}%`
-        barre.dataset.parle = !verrouille && niveauRef.current >= seuilRef.current ? 'true' : 'false'
+        barre.dataset.parle =
+          !verrouille && niveauRef.current >= seuilRef.current ? 'true' : 'false'
       }
       creteRef.current = Math.max(niveauRef.current, creteRef.current * DECROISSANCE_CRETE)
       // `setVerdict` ne re-rend QUE si le verdict change : React abandonne un état identique.
