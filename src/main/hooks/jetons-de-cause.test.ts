@@ -202,6 +202,21 @@ describe('fix-gate — ARME, et un run iteratif LEGITIME passe', () => {
     const verdict = await bus().run('pre-green', ctx([mutation(['src/main/boucle.ts'])], texte))
     expect(verdict.reasons.join(' ')).not.toContain('fix-gate')
   })
+
+  it('à la reprise de trois correctifs Codex, exige une cause par fichier et aucune pour le libellé', async () => {
+    const fichiers = ['src/main/boucle.ts', 'src/main/voisine.ts']
+    const ancien = mutation(fichiers, { path: fichiers.join(', ') })
+    const preuves = [ancien, ancien, ancien]
+    const premiere = 'CausalHypothesis: src/main/boucle.ts — le compteur repartait à zéro.'
+    const seconde = 'CausalHypothesis: src/main/voisine.ts — la lecture doublait les entrées.'
+    const refus = await bus().run('pre-green', ctx(preuves, premiere))
+    expect(refus.blocked).toBe(true)
+    expect(refus.reasons.join(' ')).toContain('3 édits de src/main/voisine.ts sans cause')
+    expect(refus.reasons.join(' ')).not.toContain(ancien.path)
+
+    const accord = await bus().run('pre-green', ctx(preuves, [premiere, seconde].join('\n')))
+    expect(accord).toEqual({ blocked: false, reasons: [] })
+  })
 })
 
 // tour 82a4f5d1-d92f-4d73-9f6f-cac70db65ecb (turnEvents 5:gate) : le refus fix-gate est revenu 2 fois

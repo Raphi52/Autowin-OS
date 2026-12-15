@@ -162,6 +162,19 @@ export function appuiSourcesNeuvesHandler(ctx: HookContext): HookResult {
     : { block: false }
 }
 
+function cheminsDeMutation(item: ExecutionEvidence): string[] {
+  const paths = item.paths ?? []
+  const path = item.path
+  // fix-ok: Codex affiche les deux chemins réunis dans `path`. Compter aussi ce libellé créait
+  // un troisième fichier sans cause. Une virgule seule peut appartenir à un vrai nom de fichier.
+  const libelle = item.type === 'file_change' && paths.length > 1 && path === paths.join(', ')
+  return [
+    ...paths,
+    ...(path && !libelle ? [path] : []),
+    ...Object.keys(item.pathFingerprints ?? {})
+  ]
+}
+
 /**
  * Les fichiers que le RUN a REELLEMENT edites, derives de ses propres preuves d execution.
  *
@@ -197,15 +210,7 @@ export function fichiersEditesParLeRun(
   const releves = new Set<string>()
   for (const item of evidence ?? []) {
     if (item.kind !== 'mutation') continue
-    const chemins = new Set(
-      [
-        ...(item.paths ?? []),
-        ...(item.path ? [item.path] : []),
-        ...Object.keys(item.pathFingerprints ?? {})
-      ]
-        .map(normalise)
-        .filter(Boolean)
-    )
+    const chemins = new Set(cheminsDeMutation(item).map(normalise).filter(Boolean))
     if (item.type === 'workspace_delta') {
       for (const chemin of chemins) releves.add(chemin)
       continue
@@ -264,12 +269,7 @@ export async function jetonsDeCauseParFichier(
         jetons[norm(chemin)] = true
     }
     if (!JETON_DE_CAUSE.test(`${item.diff ?? ''}\n${item.summary ?? ''}`)) continue
-    const chemins = [
-      ...(item.paths ?? []),
-      ...(item.path ? [item.path] : []),
-      ...Object.keys(item.pathFingerprints ?? {})
-    ]
-    for (const c of chemins) if (norm(c)) jetons[norm(c)] = true
+    for (const c of cheminsDeMutation(item)) if (norm(c)) jetons[norm(c)] = true
   }
 
   // Source 2 — le jeton ecrit dans le texte du run, sur une ligne qui nomme un fichier edite.
