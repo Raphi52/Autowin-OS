@@ -8,7 +8,6 @@ import { isAbsolute, join, relative, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
   decideRelatedVerify,
-  estUnTexteDerivable,
   decideVerifyCommand,
   porteeAvantPublication,
   scriptVitestUnique,
@@ -23,6 +22,7 @@ import { readTestsCitant } from '../git/git-read-main'
 import type { VerificationAvantPublication } from '../runs/run-autoclose'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { comparerALaBase } from '../git/comparaison-a-la-base'
+import { declareVitest, dossierDeTests, parDossierDeTests } from '../verify/projet-de-tests'
 import { restaurer } from './publication'
 import type { MesureVerifiee } from './publication'
 
@@ -37,32 +37,131 @@ import type { MesureVerifiee } from './publication'
  * JAMAIS de repli sur la suite complète ici : à chaque fin de tour, elle coûterait plusieurs minutes
  * et bloquerait toute publication sur le moindre rouge préexistant du dépôt. Une recherche
  * impossible donne `non-verifie`, distinct de l'absence établie de tests applicables.
+ *
+ * LE CONTRÔLE APPLICABLE EST CELUI QUE LE PROJET DÉCLARE (2026-12-15). Devenu bloquant le matin même,
+ * ce contrôle supposait vitest à la racine : un projet à tests dans `web/`, un jeu Godot et tous les
+ * projets C# ne pouvaient plus rien envoyer. Un fichier se juge donc, dans l'ordre, par :
+ *   1. les tests vitest du projet le plus proche de lui (`dossierDeTests`) ;
+ *   2. sinon, la suite que le dépôt déclare sans vitest (`npm test`), jouée entière : elle est le
+ *      seul contrôle de ce dépôt ;
+ *   3. sinon rien ne le juge, et il est NOMMÉ dans `sansTest`.
  */
 export async function verifierAvantPublication(
   bus: AppCommandBus,
   repo: string,
   fichiers: readonly string[]
 ): Promise<VerificationAvantPublication> {
-  const textes = fichiers.filter(estUnTexteDerivable)
-  const cites = textes.length ? await readTestsCitant(repo, '.md') : undefined
-  // Seule une recherche réussie et vide établit l'absence de tests sur la documentation.
-  const aTester = cites?.length === 0 ? fichiers.filter((f) => !estUnTexteDerivable(f)) : fichiers
-  if (textes.length && aTester.length === 0)
-    return { statut: 'sans-objet', raison: 'Documentation seule, aucun test ne cite ce format.' }
-  const portee = await porteeAvantPublication(aTester, async (motif) =>
-    motif === '.md' ? cites : readTestsCitant(repo, motif)
-  )
-  if (!portee) {
-    return { statut: 'non-verifie', raison: `aucun test ciblable pour ${fichiers.join(', ')}` }
+  const tri = await testsDeCeQuiPart(repo, fichiers)
+  if (!tri) {
+    return {
+      statut: 'non-verifie',
+      raison: `recherche des tests impossible pour ${fichiers.join(', ')}`
+    }
   }
-  const decision = decideRelatedVerify(repo, portee)
-  if (!decision.allowed) return { statut: 'non-verifie', raison: decision.reason }
-  const binDuDepot = join(repo, 'node_modules', '.bin')
+  // Une suite entière ne dit rien d'une documentation que personne ne teste.
+  const suite = tri.sansTest.some((f) => !/\.md$/iu.test(f))
+    ? await suiteDuProjet(bus, repo)
+    : undefined
+  if (suite && suite.statut !== 'vert') return suite
+  const sansTest = suite ? [] : tri.sansTest
+  if (tri.portee.length === 0) {
+    return (
+      suite ?? {
+        statut: 'sans-objet',
+        raison: `aucun test déclaré par le projet ne couvre ${sansTest.join(', ')}`,
+        sansTest
+      }
+    )
+  }
+  const verdict = await verifierLaPortee(bus, repo, fichiers, tri.portee)
+  return verdict.statut === 'vert' && sansTest.length ? { ...verdict, sansTest } : verdict
+}
+
+/**
+ * Ce qu'il faut rejouer pour chaque fichier, et ceux que rien ne rejoue. `undefined` : la recherche
+ * elle-même a échoué, ce qui ne se lit jamais comme « personne ne le teste ».
+ */
+async function testsDeCeQuiPart(
+  repo: string,
+  fichiers: readonly string[]
+): Promise<{ portee: string[]; sansTest: string[] } | undefined> {
+  const portee = new Set<string>()
+  const sansTest: string[] = []
+  const dejaCherches = new Map<string, Promise<readonly string[] | undefined>>()
+  let rechercheImpossible = false
+  const citant = async (motif: string): Promise<readonly string[] | undefined> => {
+    const recherche = dejaCherches.get(motif) ?? readTestsCitant(repo, motif)
+    dejaCherches.set(motif, recherche)
+    const trouves = await recherche
+    if (!trouves) rechercheImpossible = true
+    return trouves
+  }
+  for (const fichier of fichiers) {
+    const trouves =
+      (await porteeAvantPublication([fichier], citant)) ??
+      // Hors du graphe d'imports et des familles connues : seuls le jugent les tests qui le nomment.
+      (await citant(fichier.slice(fichier.lastIndexOf('/') + 1)))
+    if (rechercheImpossible) return undefined
+    const jouables = (trouves ?? []).filter((chemin) => dossierDeTests(repo, chemin) !== undefined)
+    if (jouables.length) jouables.forEach((chemin) => portee.add(chemin))
+    else sansTest.push(fichier)
+  }
+  return { portee: [...portee], sansTest }
+}
+
+/** La suite déclarée par un dépôt sans vitest ; `undefined` s'il n'en déclare pas. */
+async function suiteDuProjet(
+  bus: AppCommandBus,
+  repo: string
+): Promise<VerificationAvantPublication | undefined> {
+  if (declareVitest(repo) || !decideVerifyCommand(repo).allowed) return undefined
+  const mesure = await bus.mesurerAvecRapport(repo, [], join(repo, 'node_modules', '.bin'))
+  if (!mesure.allowed)
+    return { statut: 'non-verifie', raison: mesure.reason ?? 'suite du projet indisponible' }
+  if (mesure.ok)
+    return { statut: 'vert', commande: mesure.command, testsJoues: 0, suiteDuProjet: true }
+  return {
+    statut: 'echec',
+    commande: mesure.command,
+    detail:
+      mesure.exitCode === null
+        ? 'tests coupés au plafond de temps'
+        : `code de sortie ${mesure.exitCode}`,
+    testsEnEchec: []
+  }
+}
+
+/** `mesurerParLots`, projet de tests par projet de tests (`web/`, racine…), puis réuni. */
+async function mesurerParProjet(
+  bus: AppCommandBus,
+  racine: string,
+  cible: readonly string[],
+  /** Les paquets viennent de là : la copie comparée n'a pas toujours les siens. */
+  depotDesPaquets: string
+): Promise<MesureVerifiee> {
+  const mesures: MesureVerifiee[] = []
+  for (const [dossier, chemins] of parDossierDeTests(racine, cible)) {
+    const mesure = await bus.mesurerParLots(
+      join(racine, dossier),
+      chemins,
+      join(depotDesPaquets, dossier, 'node_modules', '.bin')
+    )
+    mesures.push(dossier ? { ...mesure, command: `${mesure.command} (${dossier}/)` } : mesure)
+  }
+  return reunirLesMesures(mesures)
+}
+
+async function verifierLaPortee(
+  bus: AppCommandBus,
+  repo: string,
+  fichiers: readonly string[],
+  portee: readonly string[]
+): Promise<VerificationAvantPublication> {
   const versRelatif = (chemin: string): string =>
     (isAbsolute(chemin) ? relative(repo, chemin) : chemin).split(sep).join('/')
   const fichierExiste = (chemin: string): boolean =>
     existsSync(isAbsolute(chemin) ? chemin : join(repo, chemin))
-  const mesure = await bus.mesurerParLots(repo, portee, binDuDepot)
+  const mesure = await mesurerParProjet(bus, repo, portee, repo)
   if (!mesure.allowed) {
     return { statut: 'non-verifie', raison: mesure.reason ?? 'vérification indisponible' }
   }
@@ -95,8 +194,8 @@ export async function verifierAvantPublication(
    */
   const brut = lectureBruteDuRapport(mesure.rapport)
   const suites = [...new Set((brut?.suitesEnEchec ?? []).map(versRelatif))]
-  if (suites.length > 0 && decideRelatedVerify(repo, suites).allowed) {
-    const seules = await bus.mesurerParLots(repo, suites, binDuDepot)
+  if (suites.length > 0 && suites.every((suite) => dossierDeTests(repo, suite) !== undefined)) {
+    const seules = await mesurerParProjet(bus, repo, suites, repo)
     if (seules.allowed && seules.exitCode !== null) {
       const rapportSeules = echecsDuRapport(seules.rapport, fichierExiste)
       if (seules.ok && rapportSeules.concluant && rapportSeules.testsJoues > 0) {
@@ -120,7 +219,7 @@ export async function verifierAvantPublication(
           fichiers,
           suites,
           mesurer: async (racine, cible) => {
-            const m = await bus.mesurerParLots(racine, cible, binDuDepot)
+            const m = await mesurerParProjet(bus, racine, cible, repo)
             return {
               lancee: m.allowed,
               ok: m.ok,
@@ -191,8 +290,25 @@ export async function mesurerParLots(
   if (lots.length <= 1) return await bus.mesurerAvecRapport(workspaceRoot, cible, binDir)
   const mesures: MesureVerifiee[] = []
   for (const lot of lots) mesures.push(await bus.mesurerAvecRapport(workspaceRoot, lot, binDir))
+  return reunirLesMesures(mesures)
+}
+
+/** Plusieurs lancements en une seule mesure : un refus, un rouge ou une coupure les vaut tous. */
+function reunirLesMesures(mesures: readonly MesureVerifiee[]): MesureVerifiee {
+  if (mesures.length === 1) return mesures[0]
   const refus = mesures.find((m) => !m.allowed)
   if (refus) return refus
+  if (mesures.length === 0) {
+    return {
+      allowed: false,
+      reason: 'aucun projet de tests pour ces fichiers',
+      ok: false,
+      exitCode: null,
+      command: '',
+      output: '',
+      parPortee: false
+    }
+  }
   const rapport = fusionnerRapportsVitest(mesures.map((m) => m.rapport))
   return {
     allowed: true,
@@ -201,7 +317,7 @@ export async function mesurerParLots(
     exitCode: mesures.some((m) => m.exitCode === null)
       ? null
       : (mesures.find((m) => m.exitCode !== 0)?.exitCode ?? 0),
-    command: `${mesures[0].command} (${lots.length} lancements)`,
+    command: `${mesures[0].command} (${mesures.length} lancements)`,
     output: mesures.map((m) => m.output).join('\n'),
     parPortee: mesures.every((m) => m.parPortee),
     ...(rapport ? { rapport } : {})

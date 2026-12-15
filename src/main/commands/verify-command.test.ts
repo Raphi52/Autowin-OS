@@ -151,7 +151,7 @@ describe('cablage de la commande verify', () => {
     for (const interdit of ['command', 'commande', 'script', 'args:  {', 'shell']) {
       expect(args.includes(`${interdit}:`)).toBe(false)
     }
-    expect(source).toContain('cibleDeVerification(cible, decision.cwd)')
+    expect(source).toContain('cibleDeVerification(cible, workspaceRoot ?? decision.cwd)')
   })
 
   it('la decision passe par le module teste, jamais par une commande recue', () => {

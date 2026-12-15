@@ -5,7 +5,11 @@ import { readFile, readdir, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
-import { delierLesDependances, lierLesDependances } from '../store/dependances-copie-agent'
+import {
+  delierLesDependances,
+  lierLesDependances,
+  lierLesProjetsImbriques
+} from '../store/dependances-copie-agent'
 import { echecsDuRapport, verdictDifferentiel } from '../commands/verify-command'
 
 /**
@@ -108,6 +112,8 @@ export async function ouvrirCopieDeBase(
     await git(repo, ['-c', 'core.longpaths=true', 'worktree', 'add', '--detach', chemin, commit])
     const liaison = lierLesDependances(repo, chemin)
     if (liaison.fait === 'echec') throw new Error(`modules non reliés : ${liaison.raison}`)
+    const echecs = lierLesProjetsImbriques([repo], chemin)
+    if (echecs.length) throw new Error(`modules non reliés : ${echecs.join(' ; ')}`)
   } catch (erreur) {
     await fermer()
     throw erreur

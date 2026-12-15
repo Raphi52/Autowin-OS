@@ -134,6 +134,10 @@ type Verification =
       dejaRouges?: string[]
       /** Suites rouges seulement à cause d'un travail qui ne part pas (autres fils) : NOMMÉES. */
       rougesDAilleurs?: string[]
+      /** La suite entière déclarée par un projet sans vitest : verte, sans compte. */
+      suiteDuProjet?: true
+      /** Fichiers qu'aucun test déclaré par le projet ne couvre : partis, et NOMMÉS. */
+      sansTest?: string[]
     }
   | { statut: 'echec'; commande: string; detail: string; testsEnEchec: string[] }
   | { statut: 'non-verifie'; raison: string }
@@ -151,11 +155,14 @@ const MOTIFS_EXCLUSION: Record<string, CleDuPanneau> = {
 function libelleVerification(verification: Verification): string {
   if (verification.statut === 'vert') {
     const n = verification.testsJoues
-    const verts = tx(n > 1 ? 'sc.verif.verts.plusieurs' : 'sc.verif.verts.un', { n })
+    const verts = verification.suiteDuProjet
+      ? tx('sc.verif.suiteDuProjet', { commande: verification.commande })
+      : tx(n > 1 ? 'sc.verif.verts.plusieurs' : 'sc.verif.verts.un', { n })
     const nommes: Array<[string, string[] | undefined]> = [
       [tx('sc.verif.instables'), verification.instablesSousCharge],
       [tx('sc.verif.dejaRouges'), verification.dejaRouges],
-      [tx('sc.verif.rougesDAilleurs'), verification.rougesDAilleurs]
+      [tx('sc.verif.rougesDAilleurs'), verification.rougesDAilleurs],
+      [tx('sc.verif.sansTest'), verification.sansTest]
     ]
     return [
       verts,

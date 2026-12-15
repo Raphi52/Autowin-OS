@@ -13,6 +13,7 @@ import {
   cibleDeVerification,
   decideVerifyCommand,
   decideVerifyScript,
+  dossierDuVerify,
   libelleDuVerifyCible,
   TYPES_DE_VERIFICATION,
   porteeDuVert,
@@ -32,6 +33,9 @@ import {
   VERIFY_SANS_ISOLATION
 } from '../verify/verification-isolee'
 import { readLastCommitFiles } from '../git/git-read-main'
+import { depotPrincipalSurDisque } from '../git/depot-git'
+import { lierLesProjetsImbriques } from '../store/dependances-copie-agent'
+import { dossierDeVerification } from '../verify/projet-de-tests'
 import { readGitState } from '../git/git-read-main'
 import { SAUT_PORTEE, archiverSortie } from './publication'
 
@@ -100,11 +104,18 @@ export async function runVerify(
       }
     }
     const bureauScript = await bus.bureauDeVerification(conversationId, onProgress)
-    const cwd = bureauScript ?? bus.workspaceDuTour
+    const racine = bureauScript ?? bus.workspaceDuTour
+    const cwd =
+      racine &&
+      join(
+        racine,
+        dossierDeVerification(racine, (dossier) => decideVerifyScript(type, dossier).allowed)
+      )
     const decision = decideVerifyScript(type, cwd)
     if (!decision.allowed) {
       return {
         allowed: false,
+        ...(decision.sansObjet ? { sansObjet: true } : {}),
         reason: decision.reason,
         ok: false,
         exitCode: null,
@@ -174,6 +185,13 @@ export async function bureauDeVerification(
       ...(await bus.fichiersNonCommites(workspace)),
       ...((await fichiersRestesDansLaCopie(bureau)) ?? [])
     ])
+    // Les paquets de `web/` : ceux du fil s'il les a installés, sinon ceux du dépôt.
+    const principal = depotPrincipalSurDisque(workspace)
+    const nonRelies = lierLesProjetsImbriques(
+      [workspace, ...(principal ? [principal] : [])],
+      bureau
+    )
+    if (nonRelies.length) onProgress?.(`paquets non reliés — ${nonRelies.join(' ; ')}`)
     // Le premier `verify` d'une conversation paie la creation de la copie : le dire evite de
     // lire cette attente comme un blocage.
     onProgress?.(
@@ -196,11 +214,18 @@ export async function runVerifyAt(
   cible?: string,
   /** Signal d'arret du tour : le Stop de l'utilisateur tue la verification en cours. */
   signal?: AbortSignal
-): Promise<VerifyOutcome & { allowed: boolean; reason?: string }> {
-  const decision = decideVerifyCommand(workspaceRoot)
+): Promise<VerifyOutcome & { allowed: boolean; reason?: string; sansObjet?: true }> {
+  /*
+   * LE PROJET D'ABORD. La cible se donne depuis la racine du depot, meme quand ses tests vivent dans
+   * `web/` : elle y est validee, puis jouee dans son projet. Vecu le 2026-12-15 :
+   * une cible `web/src/…/ecran.test.tsx` etait refusee faute de `package.json` a la racine.
+   */
+  const projet = workspaceRoot ? dossierDuVerify(workspaceRoot, cible) : ''
+  const decision = decideVerifyCommand(workspaceRoot && join(workspaceRoot, projet))
   if (!decision.allowed) {
     return {
       allowed: false,
+      ...(decision.sansObjet ? { sansObjet: true } : {}),
       reason: decision.reason,
       ok: false,
       exitCode: null,
@@ -208,6 +233,8 @@ export async function runVerifyAt(
       output: ''
     }
   }
+  const dansLeProjet = (chemin: string): string =>
+    projet ? chemin.slice(projet.length + 1) : chemin
   /*
    * LA CIBLE, validee ici et nulle part ailleurs. Un refus est RENDU avec son motif plutot
    * qu'ignore en silence : un refus muet renverrait le modele a la devinette, et c'est exactement
@@ -219,7 +246,7 @@ export async function runVerifyAt(
   let argv = decision.command.split(' ')
   let etiquette = decision.command
   if (cible !== undefined && cible.trim() !== '') {
-    const verdict = cibleDeVerification(cible, decision.cwd)
+    const verdict = cibleDeVerification(cible, workspaceRoot ?? decision.cwd)
     if (!verdict.ok) {
       return {
         allowed: false,
@@ -239,12 +266,16 @@ export async function runVerifyAt(
      * On ROUTE donc, au lieu de refuser.
      */
     if (verdict.parPortee) {
-      const parPortee = await bus.runRelatedVerifyAt(decision.cwd, [verdict.chemin], signal)
+      const parPortee = await bus.runRelatedVerifyAt(
+        decision.cwd,
+        [dansLeProjet(verdict.chemin)],
+        signal
+      )
       // Portee indeterminable (projet sans vitest, chemin non exploitable) : on retombe sur la
       // suite complete plutot que de rendre un refus. Un vert plus large n'est jamais un faux vert.
       if (parPortee.allowed) return parPortee
     } else {
-      argv = [...argv, '--', verdict.chemin]
+      argv = [...argv, '--', dansLeProjet(verdict.chemin)]
       etiquette = libelleDuVerifyCible(decision.command, verdict.chemin)
     }
   }
@@ -285,9 +316,12 @@ export async function runVerifyAt(
    * Meme regle stricte : un commit qui touche autre chose que du code n'a pas de portee derivable,
    * et la suite entiere reprend la main.
    */
-  const derivee =
-    porteeDerivableDesChangements(await bus.fichiersNonCommites(decision.cwd)) ??
-    porteeDerivableDesChangements(await readLastCommitFiles(decision.cwd))
+  // Dans un projet imbrique, git nomme ses fichiers depuis la racine : sa suite entiere est jouee,
+  // plutot qu'une portee aux chemins faux qui sortirait verte sans rien mesurer.
+  const derivee = projet
+    ? undefined
+    : (porteeDerivableDesChangements(await bus.fichiersNonCommites(decision.cwd)) ??
+      porteeDerivableDesChangements(await readLastCommitFiles(decision.cwd)))
   if (etiquette === decision.command && derivee) {
     const parPortee = await bus.runRelatedVerifyAt(decision.cwd, derivee, signal)
     // Portee indeterminable (projet sans vitest, chemin non exploitable) : on retombe sur la suite
@@ -366,13 +400,18 @@ export async function spawnVerify(
   label: string,
   onProgress?: (text: string) => void,
   signal?: AbortSignal,
-  /** Dossier des binaires à mettre en tête du PATH ; défaut : celui du dossier du tour. */
+  /** Dossier des binaires à mettre en tête du PATH ; défaut : celui de `cwd`, sinon du dossier du tour. */
   binDir?: string
 ): Promise<VerifyOutcome & { allowed: boolean; reason?: string }> {
   const [file, ...rest] = argv
+  const duProjet = join(cwd, 'node_modules', '.bin')
   const sharedBin =
     binDir ??
-    (bus.workspaceDuTour ? join(bus.workspaceDuTour, 'node_modules', '.bin') : undefined)
+    (existsSync(duProjet)
+      ? duProjet
+      : bus.workspaceDuTour
+        ? join(bus.workspaceDuTour, 'node_modules', '.bin')
+        : undefined)
   const env =
     sharedBin && existsSync(sharedBin)
       ? {

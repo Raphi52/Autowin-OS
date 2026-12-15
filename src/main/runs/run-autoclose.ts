@@ -962,7 +962,12 @@ export interface AutoCloseReport {
  *  - `non-verifie` bloque la publication. Seule une absence établie de tests est sans objet.
  */
 export type VerificationAvantPublication =
-  | { statut: 'sans-objet'; raison: string }
+  | {
+      statut: 'sans-objet'
+      raison: string
+      /** Les fichiers qu'aucun test déclaré par le projet ne couvre : ceux-là seuls peuvent partir. */
+      sansTest?: string[]
+    }
   | {
       statut: 'vert'
       commande: string
@@ -979,6 +984,10 @@ export type VerificationAvantPublication =
       dejaRouges?: string[]
       /** Suites rouges dans l'arbre partagé, vertes avec ce qui part : le travail d'autres fils. */
       rougesDAilleurs?: string[]
+      /** La suite ENTIÈRE déclarée par un projet sans vitest : elle rend un code, pas un compte. */
+      suiteDuProjet?: true
+      /** Fichiers partis avec les autres, qu'aucun test déclaré par le projet ne couvre : NOMMÉS. */
+      sansTest?: string[]
     }
   | { statut: 'echec'; commande: string; detail: string; testsEnEchec: string[] }
   | { statut: 'non-verifie'; raison: string; copieIndisponible?: true }

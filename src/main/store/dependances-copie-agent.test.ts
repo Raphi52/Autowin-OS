@@ -11,7 +11,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
-import { delierLesDependances, lierLesDependances, messageLiaison } from './dependances-copie-agent'
+import {
+  delierLesDependances,
+  lierLesDependances,
+  lierLesProjetsImbriques,
+  messageLiaison
+} from './dependances-copie-agent'
 
 /**
  * LE DÉFAUT, mesuré le 2026-08-25 sur le run `je-vois-toujours-le-fond-d-ecran-…`.
@@ -202,5 +207,49 @@ describe('effacer une copie ne traverse pas la jonction', () => {
     expect(avecStat).toEqual({ fait: 'refuse-vrai-dossier' })
     expect(existsSync(join(copie, 'node_modules'))).toBe(true)
     expect(existsSync(join(base, 'node_modules', 'un-paquet', 'index.js'))).toBe(true)
+  })
+})
+
+describe('les projets imbriqués (`web/`) suivent aussi', () => {
+  const avecWeb = (): { base: string; copie: string } => {
+    const lieux = bac()
+    for (const racine of [lieux.base, lieux.copie]) {
+      mkdirSync(join(racine, 'web'))
+      writeFileSync(join(racine, 'web', 'package.json'), '{}', 'utf8')
+    }
+    mkdirSync(join(lieux.base, 'web', 'node_modules'))
+    writeFileSync(join(lieux.base, 'web', 'node_modules', 'a.txt'), 'ok', 'utf8')
+    return lieux
+  }
+
+  it('relie `web/node_modules`, puis le retire sans vider les paquets du dépôt', () => {
+    const { base, copie } = avecWeb()
+
+    expect(lierLesProjetsImbriques([base], copie)).toEqual([])
+    expect(existsSync(join(copie, 'web', 'node_modules', 'a.txt'))).toBe(true)
+
+    // `git worktree remove` passe après ce retrait : un lien oublié viderait le dépôt à travers lui.
+    delierLesDependances(copie)
+    expect(existsSync(join(copie, 'web', 'node_modules'))).toBe(false)
+    expect(existsSync(join(base, 'web', 'node_modules', 'a.txt'))).toBe(true)
+  })
+
+  it('retire le lien même si le `package.json` du projet a disparu de la copie', () => {
+    const { base, copie } = avecWeb()
+    lierLesProjetsImbriques([base], copie)
+    unlinkSync(join(copie, 'web', 'package.json'))
+
+    delierLesDependances(copie)
+    expect(existsSync(join(copie, 'web', 'node_modules'))).toBe(false)
+  })
+
+  it('prend la première source installée et laisse les vrais paquets d’une copie', () => {
+    const { base, copie } = avecWeb()
+    mkdirSync(join(copie, 'web', 'node_modules'))
+    writeFileSync(join(copie, 'web', 'node_modules', 'a-moi.txt'), 'intact', 'utf8')
+
+    expect(lierLesProjetsImbriques([join(base, 'absent'), base], copie)).toEqual([])
+    delierLesDependances(copie)
+    expect(existsSync(join(copie, 'web', 'node_modules', 'a-moi.txt'))).toBe(true)
   })
 })

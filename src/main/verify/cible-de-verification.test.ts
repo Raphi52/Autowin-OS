@@ -150,7 +150,8 @@ describe('le chat peut réellement nommer une cible', () => {
 
   it('la cible traverse le dispatch jusqu’à l’exécution', () => {
     expect(source).toMatch(/case 'verify':[\s\S]{0,200}?a\.cible/)
-    expect(source).toContain('cibleDeVerification(cible, decision.cwd)')
+    // Validée depuis la racine du dépôt, jouée dans son projet (`web/`) : `projet-de-tests.publication.test.ts`.
+    expect(source).toContain('cibleDeVerification(cible, workspaceRoot ?? decision.cwd)')
   })
 
   it('une cible REFUSÉE n’exécute rien, et rend son motif', () => {
@@ -160,7 +161,7 @@ describe('le chat peut réellement nommer une cible', () => {
   })
 
   it('l’argv est construit ICI, argument par argument — jamais une chaîne interpolée', () => {
-    expect(source).toContain("argv = [...argv, '--', verdict.chemin]")
+    expect(source).toContain("argv = [...argv, '--', dansLeProjet(verdict.chemin)]")
   })
 })
 
@@ -271,7 +272,7 @@ describe('le routage est réellement branché', () => {
     // L'appel porte desormais le `signal` d'arret (bouton Stop) en dernier argument : on exige la
     // meme cible, quel que soit ce qui suit (aligne le 2026-10-22).
     expect(source).toMatch(
-      /verdict\.parPortee[\s\S]{0,400}?runRelatedVerifyAt\(decision\.cwd, \[verdict\.chemin\][,)]/
+      /verdict\.parPortee[\s\S]{0,400}?runRelatedVerifyAt\(\s*decision\.cwd,\s*\[dansLeProjet\(verdict\.chemin\)\][,)]/
     )
   })
 
@@ -281,6 +282,6 @@ describe('le routage est réellement branché', () => {
   })
 
   it('un fichier de test continue de se jouer directement', () => {
-    expect(source).toContain("argv = [...argv, '--', verdict.chemin]")
+    expect(source).toContain("argv = [...argv, '--', dansLeProjet(verdict.chemin)]")
   })
 })

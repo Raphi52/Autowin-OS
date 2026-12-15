@@ -1,6 +1,7 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { resolveVerifyCmd } from '../hooks/resolve-verify-cmd'
+import { declareVitest, dossierDeVerification, scriptsDeclares } from '../verify/projet-de-tests'
 import { sansSequencesAnsi } from '../../shared/ansi'
 
 /**
@@ -18,7 +19,9 @@ import { sansSequencesAnsi } from '../../shared/ansi'
  */
 
 export type VerifyDecision =
-  { allowed: true; command: string; cwd: string } | { allowed: false; reason: string }
+  | { allowed: true; command: string; cwd: string }
+  /** `sansObjet` : le projet ne déclare pas cette preuve. Rien à corriger, contrairement aux autres refus. */
+  | { allowed: false; reason: string; sansObjet?: true }
 
 /**
  * Decide s'il y a une verification executable, et LAQUELLE. Les arguments eventuels du modele sont
@@ -35,6 +38,7 @@ export function decideVerifyCommand(
   if (!command) {
     return {
       allowed: false,
+      sansObjet: true,
       reason: 'le projet ne déclare aucun script « test » — rien à rejouer (pas de faux vert)'
     }
   }
@@ -156,17 +160,6 @@ export function verifyTimeoutOutcome(
 export const VERIFY_RELATED_ANGLE_MORT =
   'portée = les tests qui importent le(s) fichier(s) édité(s) ; un test qui ne les exerce que par un chemin d’exécution (import dynamique, processus lancé) n’est pas rejoué'
 
-function scriptsDeclares(dir: string): Record<string, string> | null {
-  const chemin = join(dir, 'package.json')
-  if (!existsSync(chemin)) return null
-  try {
-    return (JSON.parse(readFileSync(chemin, 'utf8')) as { scripts?: Record<string, string> })
-      .scripts ?? {}
-  } catch {
-    return null
-  }
-}
-
 /**
  * PREUVE AUTRE QUE LES TESTS — `lint` et `typecheck`.
  *
@@ -220,6 +213,7 @@ export function decideVerifyScript(
   if (!scripts || typeof scripts[type] !== 'string' || !(scripts[type] as string).trim()) {
     return {
       allowed: false,
+      sansObjet: true,
       reason: `le projet ne déclare aucun script « ${type} » — rien à rejouer (pas de faux vert)`
     }
   }
@@ -266,18 +260,6 @@ export function scriptVitestUnique(
     return !ENCHAINEMENT.test(corps)
   }
   return false
-}
-
-/** Conserve pour la voie de PORTEE, qui n'ajoute aucun drapeau : seul « vitest existe-t-il ? » compte. */
-function declareVitest(
-  cwd: string,
-  lireScripts: (dir: string) => Record<string, string> | null = scriptsDeclares
-): boolean {
-  const scripts = lireScripts(cwd)
-  if (!scripts) return false
-  return ['test:unit', 'test:run', 'tests', 'test'].some((nom) =>
-    (scripts[nom] ?? '').includes('vitest')
-  )
 }
 
 export type RelatedVerifyDecision =
@@ -754,6 +736,10 @@ export function cibleDeVerification(
 export const libelleDuVerifyCible = (commande: string, chemin: string): string =>
   `${commande} -- ${chemin}`
 
+/** Le projet du dépôt où `verify` se joue : celui du fichier visé, sinon celui qui déclare des tests. */
+export const dossierDuVerify = (depot: string, cible?: string): string =>
+  dossierDeVerification(depot, (dossier) => decideVerifyCommand(dossier).allowed, cible)
+
 /**
  * CE QUE `verify` ÉCRIRAIT POUR CE FICHIER, sans rien lancer (2026-11-01). `null` s'il le
  * refuse, ou s'il ne le jouerait pas directement : une source part en `vitest related`, qu'aucune
@@ -763,9 +749,9 @@ export const libelleDuVerifyCible = (commande: string, chemin: string): string =
  * formes (`.git/`, `src/.git/`, `.Test.`), 0 sur 84 une fois la question posée ici (sonde du 01/11).
  */
 export function libelleDuVerifySur(fichier: string, dossier: string): string | null {
-  const decision = decideVerifyCommand(dossier)
+  const decision = decideVerifyCommand(join(dossier, dossierDuVerify(dossier, fichier)))
   if (!decision.allowed) return null
-  const verdict = cibleDeVerification(fichier, decision.cwd)
+  const verdict = cibleDeVerification(fichier, dossier)
   if (!verdict.ok || verdict.parPortee) return null
   return libelleDuVerifyCible(decision.command, verdict.chemin)
 }

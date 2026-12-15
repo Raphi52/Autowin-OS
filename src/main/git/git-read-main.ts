@@ -166,6 +166,7 @@ export async function readTestsCitant(cwd: string, motif: string): Promise<strin
         '*.test.tsx',
         '*.test.js',
         '*.test.jsx',
+        '*.test.mjs',
         '*.spec.ts',
         '*.spec.tsx'
       ],

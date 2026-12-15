@@ -678,6 +678,34 @@ describe('SourceControlPane (prompt-first)', () => {
     )
   })
 
+  it('la suite d’un projet sans vitest et les fichiers sans test sont dits, sans « 0 vert »', async () => {
+    mockApi(GIT)
+    const api = (window as unknown as { api: Record<string, unknown> }).api
+    api.getAutoClose = () =>
+      Promise.resolve({
+        enabled: true,
+        last: {
+          runId: 'conv-1 · tour cccccccc',
+          branch: 'auto/conv-1-cccccccc',
+          at: '2026-12-15T12:00:00.000Z',
+          source: 'chat',
+          project: { status: 'pushed', branch: 'main', files: 2, mode: 'direct' },
+          verification: {
+            statut: 'vert',
+            commande: 'npm test',
+            testsJoues: 0,
+            suiteDuProjet: true,
+            sansTest: ['App.cs']
+          }
+        }
+      })
+    await render()
+    await openWorkspaceView()
+    expect(container.querySelector('[data-testid="sc-autoclose-verification"]')?.textContent).toBe(
+      'Tests rejoués avant de pousser · npm test vert — sans test : App.cs'
+    )
+  })
+
   it('les rouges laissés passer (déjà là, ou venus d’ailleurs) sont NOMMÉS, jamais tus', async () => {
     // 2026-10-11 : un rouge déjà présent au dernier commit, ou dû au travail non publié
     // d'un autre fil, ne bloque plus la publication — le panneau doit dire lesquels sont passés.

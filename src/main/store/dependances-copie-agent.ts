@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, symlinkSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import { projetsImbriques, sousDossiers } from '../verify/projet-de-tests'
 
 /**
  * Rend les dependances du depot ATTEIGNABLES depuis une copie agent.
@@ -81,6 +82,23 @@ export function lierLesDependances(
   }
 }
 
+/**
+ * Relie aussi les paquets des projets IMBRIQUÉS (`web/node_modules`) : sans eux, vitest ne charge pas
+ * les tests d'un dépôt dont les écrans vivent dans `web/` (2026-12-15).
+ *
+ * RÉSERVÉ aux copies où l'app est seule à lancer quelque chose (contrôle d'envoi, `verify`). Jamais
+ * dans la copie d'un fil : son agent y lance `npm ci`, qui viderait à travers le lien les paquets du
+ * dépôt. `sources` par ordre de préférence. Rend les échecs, jamais une exception.
+ */
+export function lierLesProjetsImbriques(sources: readonly string[], copie: string): string[] {
+  return projetsImbriques(copie).flatMap((projet) => {
+    const source = sources.find((s) => existsSync(join(s, projet, DOSSIER_DEPENDANCES)))
+    if (!source) return []
+    const liaison = lierLesDependances(join(source, projet), join(copie, projet))
+    return liaison.fait === 'echec' ? [`${projet} : ${liaison.raison}`] : []
+  })
+}
+
 /** Phrase destinee a la TRACE du run : un lien pose en silence ne s'explique pas quand il manque. */
 export function messageLiaison(resultat: LiaisonDependances): string {
   switch (resultat.fait) {
@@ -122,6 +140,9 @@ export type RetraitDependances =
  * ATTENTION, mesure le 2026-10-05 sous Electron 44.5.1 (Node 24) : `fs.rmSync({recursive})`
  * TRAVERSE desormais la jonction et VIDE sa cible. Toute suppression recursive passe donc par
  * `supprimerArbre` (`src/main/fichiers/fs-supprimer.ts`), qui retire un lien sans jamais le suivre.
+ *
+ * Les liens des projets imbriques (`lierLesProjetsImbriques`) partent d'abord : `git worktree remove`
+ * passe apres cette fonction, et viderait les paquets du depot a travers un lien oublie.
  */
 export function delierLesDependances(
   worktreePath: string,
@@ -139,6 +160,15 @@ export function delierLesDependances(
     retirer: (chemin) => unlinkSync(chemin)
   }
 ): RetraitDependances {
+  for (const projet of sousDossiers(worktreePath)) {
+    const lien = join(worktreePath, projet, DOSSIER_DEPENDANCES)
+    if (!systeme.estUnLien(lien)) continue
+    try {
+      systeme.retirer(lien)
+    } catch (erreur) {
+      return { fait: 'echec', raison: erreur instanceof Error ? erreur.message : String(erreur) }
+    }
+  }
   const cible = join(worktreePath, DOSSIER_DEPENDANCES)
   const lien = systeme.estUnLien(cible)
   if (lien === undefined) return { fait: 'rien-a-retirer' }

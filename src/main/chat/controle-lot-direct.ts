@@ -36,7 +36,8 @@ export async function controlerRetourDuLot(
     // Sans preuve ou en cas de test instable, le chef doit examiner le résultat.
     const prouve =
       preuve?.statut === 'vert' &&
-      preuve.testsJoues > 0 &&
+      (preuve.testsJoues > 0 || preuve.suiteDuProjet === true) &&
+      !preuve.sansTest?.length &&
       !preuve.instablesSousCharge?.length &&
       !preuve.dejaRouges?.length &&
       !preuve.rougesDAilleurs?.length

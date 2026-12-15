@@ -136,8 +136,16 @@ export async function controlerAvantPublication(
       manque: verification.copieIndisponible ? 'copie' : 'tests',
       refus: 'Tests non vérifiés : ' + verification.raison
     }
-  if (verification.statut === 'sans-objet' && fichiers.every((f) => /\.md$/iu.test(f))) return bilan
-  if (verification.statut !== 'vert' || !(verification.testsJoues > 0))
+  // Sans objet = établi fichier par fichier par la vérification, jamais déduit d'un simple silence.
+  if (
+    verification.statut === 'sans-objet' &&
+    fichiers.every((f) => /\.md$/iu.test(f) || verification.sansTest?.includes(f))
+  )
+    return bilan
+  if (
+    verification.statut !== 'vert' ||
+    !(verification.testsJoues > 0 || verification.suiteDuProjet)
+  )
     return { ...bilan, manque: 'tests', refus: 'Aucun test applicable n’a été joué.' }
   if (
     verification.instablesSousCharge?.length ||
