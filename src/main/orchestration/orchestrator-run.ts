@@ -789,7 +789,12 @@ export async function run(
     // (run « reprend-pardon-mthg437j », 2,13 $) n'est plus representable.
     const finalizeDiagnosis = raisonDeBlocageIntegration(finalized)
     const finalActivity = activityForRun()
-    if (retained && produced && isolatedCwd) {
+    // Une copie retenue mais VIDE ne retient aucun travail : l'annoncer faisait passer pour « non
+    // livré » une relecture validée qui n'avait rien écrit. Vécu le 2026-12-15 (plan-47f5975b) : le
+    // juge final validait, le plan restait bloqué. Les deux mesures doivent dire « vide » ; une
+    // copie non mesurée ou sans activité connue reste annoncée retenue.
+    const copieRetenueVide = copieMesureeVide && finalActivity?.files.length === 0
+    if (retained && produced && isolatedCwd && !copieRetenueVide) {
       produced.retainedWorkspace = {
         runId,
         path: finalActivity?.worktreePath ?? isolatedCwd,

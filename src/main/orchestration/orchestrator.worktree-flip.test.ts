@@ -1012,7 +1012,71 @@ describe('Orchestrator — flip live worktree', () => {
         expect.any(String),
         expect.objectContaining({ merge: false, retainGreen: true })
       )
-      expect(result.retainedWorkspace?.path).toBe('C:\\wt\\analyse')
+      // Copie conservée, mais vide : aucun travail n'y reste (voir le cas suivant).
+      expect(result.retainedWorkspace).toBeUndefined()
+    })
+
+    /*
+     * Plan plan-47f5975b (conv-2596, 15/12/2026) : publication du fil interdite, donc `hold`. Le juge
+     * final, en lecture seule, valide sans écrire un fichier. Annoncé « travail retenu », il passait
+     * pour non livré et le plan restait bloqué : « Aucune validation exploitable du plan par le juge ».
+     */
+    it.each([
+      ['copie mesurée vide', async () => [], false],
+      ['copie avec un fichier', async () => ['src/a.ts'], true],
+      [
+        'copie non mesurable',
+        async () => {
+          throw new Error('git indisponible')
+        },
+        true
+      ]
+    ] as const)('publication retenue : %s', async (_cas, fichiersChangesDeLaCopie, retenu) => {
+      let actualRunId = ''
+      const { orch } = makeOrchestrator({
+        begin: (runId) => {
+          actualRunId = runId
+          return 'C:\\wt\\juge'
+        },
+        end: vi.fn(),
+        fichiersChangesDeLaCopie,
+        // Comme en production : la liste n'est remplie qu'à la finalisation.
+        activity: () => [
+          {
+            agentId: actualRunId,
+            agentName: 'Juge du plan',
+            state: 'ready',
+            files: [],
+            startedAtMs: 1,
+            worktreePath: 'C:\\wt\\juge',
+            baseSha: 'abc123',
+            verdict: 'green',
+            publication: 'held'
+          }
+        ]
+      })
+
+      const result = await orch.run(
+        'relis le travail réuni du plan',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { publication: 'hold' }
+      )
+
+      expect(result).toMatchObject({ valid: true, gateBlocked: false })
+      expect(result.retainedWorkspace !== undefined).toBe(retenu)
     })
 
     it('run jugé vert mais finalisation bloquée → résultat rouge, reprise conservée et aucune clôture', async () => {
