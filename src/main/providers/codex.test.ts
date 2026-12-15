@@ -248,6 +248,34 @@ describe('CodexAdapter — inférence + injection (mocké, hors-ligne)', () => {
     expect(step.value.systemInjected).toBe(true)
   })
 
+  it('demande et relaie le résumé du chat Responses sans le doubler ni le mêler à la réponse', async () => {
+    let demande: Record<string, unknown> = {}
+    const fetchFn = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      demande = JSON.parse(String(init?.body))
+      return sseRes([
+        'data: {"type":"response.reasoning_summary_text.delta","item_id":"rs1","summary_index":0,"delta":"Deux "}\n',
+        'data: {"type":"response.reasoning_summary_text.delta","item_id":"rs1","summary_index":0,"delta":"cas."}\n',
+        'data: {"type":"response.reasoning_summary_text.done","item_id":"rs1","summary_index":0,"text":"Deux cas."}\n',
+        'data: {"type":"response.output_item.done","item":{"type":"reasoning","id":"rs1","summary":[{"type":"summary_text","text":"Deux cas."},{"type":"summary_text","text":"Un seul convient."}]}}\n',
+        'data: {"type":"response.output_text.delta","delta":"Résultat"}\n',
+        'data: {"type":"response.completed","response":{"id":"r"}}'
+      ])
+    })
+    const flux = new CodexAdapter({ fetchFn, loadTokensFn: () => tokens }).send(conv, {
+      conversationId: 'conv-9',
+      reasoningEffort: 'high'
+    })
+    const direct: string[] = []
+    let pas = await flux.next()
+    for (; !pas.done; pas = await flux.next()) {
+      if (pas.value.reasoning) direct.push(pas.value.reasoning)
+    }
+    expect(demande.reasoning).toEqual({ effort: 'high', summary: 'auto' })
+    expect(direct).toEqual(['Deux ', 'cas.', '\n\nUn seul convient.'])
+    expect(pas.value.thinking).toBe(direct.join(''))
+    expect(pas.value.text).toBe('Résultat')
+  })
+
   it('normalise une image générée du flux Responses en artefact', async () => {
     const fetchFn = vi.fn(async () =>
       sseRes([

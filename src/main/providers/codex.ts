@@ -50,10 +50,8 @@ import { attestIsolatedVerificationEvidence } from './causal-verification-eviden
 
 /**
  * Adaptateur voie Codex — abonnement ChatGPT via OAuth device-code (cf. codex-auth).
- * Inférence par HTTP direct sur l'API Responses (chatgpt.com/backend-api/codex),
- * PAS de spawn CLI. Injection système via le champ NATIF `instructions` (les
- * messages role=system y sont ignorés) — divergence protocole vs Claude, mais
- * équivalence de CONTENU (même bloc SOUL).
+ * Le chat utilise la session du CLI ou, si Autowin possède sa propre session,
+ * l'API Responses avec le système dans le champ natif `instructions`.
  */
 const CODEX_RESPONSES_URL = 'https://chatgpt.com/backend-api/codex/responses'
 
@@ -144,6 +142,8 @@ export function salvageOnWatchdogTrip(
 
 export interface CodexExecItem {
   type?: string
+  server?: string
+  tool?: string
   status?: string
   command?: string
   exit_code?: number
@@ -605,17 +605,25 @@ export function contratHorsRun(opts: SendOptions): NonNullable<SendOptions['exec
   }
 }
 
-/**
- * Note LISIBLE d'un item d'exécution Codex, pour le relais live. Rend `undefined` quand l'item
- * n'apprend rien d'affichable — mieux vaut le silence qu'une ligne vide dans le fil.
- */
-function noteDeProgression(
-  item: { type?: string; command?: string },
-  ok: boolean
-): string | undefined {
-  const libelle = item.command?.trim() || item.type
-  if (!libelle) return undefined
-  return `${libelle} — ${ok ? 'terminé' : 'échec'}`
+// Le bloc Actions reconnaît « outil terminé/échoué - cible » (actionsDuTour).
+// Le nom complet d'un outil direct évite de doubler sa carte dans le chat.
+function statutActionCodex(item: CodexExecItem, ok: boolean): string {
+  const issue = ok ? 'terminé' : 'échoué'
+  if (item.type === 'command_execution') {
+    const commande = item.command?.trim().replace(/[\r\n]+/g, ' ')
+    return `Terminal ${issue}${commande ? ` - ${commande}` : ''}`
+  }
+  if (item.type === 'mcp_tool_call' && item.server && item.tool)
+    return `mcp__${item.server}__${item.tool} ${issue}`
+  return `${item.type} ${issue}`
+}
+
+function estTourDeChat(opts: SendOptions): boolean {
+  return Boolean(opts.conversationId?.trim()) && !opts.execution
+}
+
+function demanderResume(opts: SendOptions): boolean {
+  return estTourDeChat(opts) && opts.reasoningEffort !== 'none'
 }
 
 async function runCodexExec(
@@ -627,8 +635,7 @@ async function runCodexExec(
   onProgress?: (chunk: StreamChunk) => void
 ): Promise<SendResult> {
   if (opts.signal?.aborted) throw abortFailure('codex exec', opts.signal)
-  const execution = opts.execution
-  if (!execution) throw new Error('Contrat d’exécution Codex absent')
+  const execution = opts.execution ?? contratHorsRun(opts)
   // Les pièces jointes du dernier message, comme chez Claude : les images partent par `--image`, le
   // reste se lit depuis son chemin. Sans ça, un chat par le CLI les perdait sans le dire.
   const dernierMessage = [...messages].reverse().find((message) => message.role === 'user')
@@ -697,7 +704,12 @@ async function executerCodex(
       undefined,
       {
         images,
-        config: [...(mcp?.config ?? [])],
+        // https://learn.chatgpt.com/docs/config-file/config-reference#model_reasoning_summary
+        // L'effort seul laisse le résumé à « none » sur le modèle du chat.
+        config: [
+          ...(mcp?.config ?? []),
+          ...(demanderResume(opts) ? ['-c', 'model_reasoning_summary="detailed"'] : [])
+        ],
         controlesVerifies: controles.contourner,
         fastMode: Boolean(droit)
       }
@@ -762,6 +774,15 @@ async function executerCodex(
     let lastStructuredError = ''
     let finalText = ''
     const reasoningFragments: string[] = []
+    const chat = estTourDeChat(opts)
+    let paragrapheCommence = false
+    // Le chat concatène les fragments tels quels. Chaque élément du CLI est déjà
+    // un paragraphe entier, contrairement aux fragments de texte de Responses.
+    const relayerParagraphe = (texte: string): void => {
+      if (!texte.trim()) return
+      onProgress?.({ delta: '', reasoning: paragrapheCommence && chat ? `\n\n${texte}` : texte })
+      paragrapheCommence = true
+    }
     let sessionId: string | undefined
     let usage: SendResult['usage']
     const executionEvidence: ExecutionEvidence[] = []
@@ -823,37 +844,36 @@ async function executerCodex(
             sessionId = event.thread_id
           if (event.type === 'item.completed') {
             const item = event.item as
-              | {
-                  type?: string
-                  text?: string
-                  status?: string
-                  command?: string
-                  aggregated_output?: string
-                  exit_code?: number
-                  changes?: unknown
-                  message?: string
-                }
-              | undefined
-            // Le message final part par `delta` a la fin du generateur : le relayer ici aussi
-            // l'afficherait DEUX fois. Un message SUIVI d'un autre n'etait pas le final : il part en
-            // progression, sinon tout ce que le modele dit entre deux outils se perd.
+              (CodexExecItem & { text?: string; phase?: string }) | undefined
+            // Le CLI marque les messages d'avancement « commentary ». Seuls les anciens
+            // messages sans phase doivent attendre le suivant pour savoir s'ils sont finaux.
+            // https://github.com/openai/codex/blob/main/codex-rs/exec/src/event_processor_with_jsonl_output.rs
             if (item?.type === 'agent_message' && item.text) {
-              if (finalText) onProgress?.({ delta: '', reasoning: finalText })
-              finalText = item.text
+              if (finalText) relayerParagraphe(finalText)
+              if (chat && item.phase === 'commentary') {
+                relayerParagraphe(item.text)
+                finalText = ''
+              } else finalText = item.text
             } else if (item?.type === 'reasoning') {
-              // Raisonnement CONSERVÉ (plus jeté) : accumulé pour l'observation post-mortem, ET
-              // relayé en direct — c'est la seule chose qui se passe pendant l'attente.
               if (item.text) {
                 reasoningFragments.push(item.text)
-                onProgress?.({ delta: '', reasoning: item.text })
+                // La liseuse est en texte simple. Seuls les titres Markdown sur leur
+                // propre ligne perdent leurs marqueurs, jamais une expression « 2 ** 3 ».
+                relayerParagraphe(
+                  chat ? item.text.replace(/^\*\*([^*\r\n]+)\*\*$/gm, '$1') : item.text
+                )
               }
             } else if (item?.type && !estAvisDuContournementDesControles(item)) {
               const itemEvidence = codexExecutionEvidenceFromItem(item, spec.cwd)
               executionEvidence.push(...itemEvidence)
               const ok = itemEvidence.every((entry) => entry.ok)
               if (!ok) lastStructuredError = JSON.stringify(event).slice(-4_000)
-              const note = noteDeProgression(item, ok)
-              if (note) onProgress?.({ delta: '', reasoning: note })
+              if (chat) onProgress?.({ delta: '', status: statutActionCodex(item, ok) })
+              else {
+                // Les cartes d'exécution n'ont qu'un fil de progression.
+                const libelle = item.command?.trim() || item.type
+                onProgress?.({ delta: '', reasoning: `${libelle} — ${ok ? 'terminé' : 'échec'}` })
+              }
             }
           }
           if (event.type === 'turn.completed') {
@@ -1201,8 +1221,7 @@ export class CodexAdapter implements ProviderAdapter {
      * Un jeton déjà présent garde son chemin d'origine.
      */
     const parLeCli = !opts.execution && this.loadTokensFn() === null
-    const optsExec = parLeCli ? { ...opts, execution: contratHorsRun(opts) } : opts
-    if (optsExec.execution) {
+    if (parLeCli || opts.execution) {
       // Pompe : le grain fin du CLI sort AU FIL DE L'EAU, le texte final ferme le flux. Même forme
       // que l'adaptateur Claude ; avant, un unique `yield` après l'attente rendait le sous-agent
       // muet du début à la fin.
@@ -1213,7 +1232,7 @@ export class CodexAdapter implements ProviderAdapter {
         resolveWait?.()
         resolveWait = undefined
       }
-      const running = runCodexExec(messages, optsExec, optsExec.model ?? this.model, (chunk) => {
+      const running = runCodexExec(messages, opts, opts.model ?? this.model, (chunk) => {
         queue.push(chunk)
         reveiller()
       })
@@ -1269,7 +1288,12 @@ export class CodexAdapter implements ProviderAdapter {
       // https://developers.openai.com/api/docs/guides/fast-mode — le service peut rétrograder
       // la demande. Seule la réponse ferait foi sur le palier effectivement facturé.
       ...(droit ? { service_tier: 'priority' } : {}),
-      reasoning: apiEffort ? { effort: apiEffort } : undefined
+      // https://developers.openai.com/api/docs/guides/reasoning#reasoning-summaries
+      reasoning: demanderResume(opts)
+        ? { effort: apiEffort, summary: 'auto' }
+        : apiEffort
+          ? { effort: apiEffort }
+          : undefined
     }
     const serializedBody = JSON.stringify(body)
     opts.observePrompt?.({
@@ -1315,7 +1339,26 @@ export class CodexAdapter implements ProviderAdapter {
       throw echec
     }
 
-    // Parse le flux SSE : events `response.output_text.delta` (delta) + `response.completed`.
+    // https://developers.openai.com/api/reference/resources/responses/streaming-events
+    // Les événements de fin répètent le texte des fragments. Chaque partie du résumé
+    // n'est affichée qu'une fois, même si sa fin arrive seule ou complète un fragment.
+    const resumes = new Map<string, string>()
+    const partieDuResume = (
+      id: string,
+      index: number,
+      valeur: string,
+      complet: boolean
+    ): string => {
+      const cle = `${id}:${index}`
+      const avant = resumes.get(cle) ?? ''
+      if (complet && !valeur.startsWith(avant)) return ''
+      const ajout = complet ? valeur.slice(avant.length) : valeur
+      if (!ajout) return ''
+      const separateur = !avant && resumes.size ? '\n\n' : ''
+      resumes.set(cle, avant + ajout)
+      return separateur + ajout
+    }
+
     const reader = res.body.getReader()
     const decoder = new TextDecoder()
     let buffer = ''
@@ -1323,8 +1366,7 @@ export class CodexAdapter implements ProviderAdapter {
     let usage: SendResult['usage']
     const artifactCandidates: ProviderArtifactCandidate[] = []
 
-    // Traite une ligne SSE ; retourne un delta éventuel à yield (ou null).
-    const parseLine = (raw: string): string | null => {
+    const parseLine = (raw: string): StreamChunk | null => {
       const line = raw.trim()
       if (!line.startsWith('data:')) return null
       const payload = line.slice(5).trim()
@@ -1333,6 +1375,9 @@ export class CodexAdapter implements ProviderAdapter {
         const ev = JSON.parse(payload) as {
           type?: string
           delta?: string
+          item_id?: string
+          summary_index?: number
+          text?: string
           message?: string
           error?: { message?: string }
           response?: {
@@ -1350,6 +1395,7 @@ export class CodexAdapter implements ProviderAdapter {
             type?: string
             result?: string
             id?: string
+            summary?: Array<{ type?: string; text?: string }>
             content?: Array<{
               type?: string
               image_url?: string
@@ -1369,8 +1415,20 @@ export class CodexAdapter implements ProviderAdapter {
             retryable: false
           })
         }
-        if (ev.type === 'response.output_text.delta' && typeof ev.delta === 'string')
-          return ev.delta
+        if (ev.type === 'response.output_text.delta' && typeof ev.delta === 'string') {
+          text += ev.delta
+          return { delta: ev.delta }
+        }
+        if (
+          ev.type === 'response.reasoning_summary_text.delta' ||
+          ev.type === 'response.reasoning_summary_text.done'
+        ) {
+          const complet = ev.type === 'response.reasoning_summary_text.done'
+          const valeur = complet ? ev.text : ev.delta
+          if (typeof valeur !== 'string') return null
+          const reasoning = partieDuResume(ev.item_id ?? '', ev.summary_index ?? 0, valeur, complet)
+          return reasoning ? { delta: '', reasoning } : null
+        }
         if (ev.type === 'response.completed') {
           // https://developers.openai.com/api/docs/guides/fast-mode — le palier retourné
           // peut différer de la demande. Un appel déjà autorisé ne peut pas rétablir un
@@ -1397,6 +1455,17 @@ export class CodexAdapter implements ProviderAdapter {
           }
         }
         if (ev.type === 'response.output_item.done' && ev.item) {
+          if (ev.item.type === 'reasoning') {
+            const id = ev.item.id ?? ''
+            const reasoning = (ev.item.summary ?? [])
+              .map((part, index) =>
+                part.type === 'summary_text' && typeof part.text === 'string'
+                  ? partieDuResume(id, index, part.text, true)
+                  : ''
+              )
+              .join('')
+            return reasoning ? { delta: '', reasoning } : null
+          }
           if (ev.item.type === 'image_generation_call' && typeof ev.item.result === 'string') {
             artifactCandidates.push({
               id: ev.item.id,
@@ -1443,20 +1512,14 @@ export class CodexAdapter implements ProviderAdapter {
       while ((nl = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, nl)
         buffer = buffer.slice(nl + 1)
-        const delta = parseLine(line)
-        if (delta !== null) {
-          text += delta
-          yield { delta }
-        }
+        const chunk = parseLine(line)
+        if (chunk) yield chunk
       }
     }
     // Flush du reliquat : dernier `data: {...}` (delta ou response.completed) sans '\n'.
     if (buffer.trim()) {
-      const delta = parseLine(buffer)
-      if (delta !== null) {
-        text += delta
-        yield { delta }
-      }
+      const chunk = parseLine(buffer)
+      if (chunk) yield chunk
     }
 
     const artifacts = normalizeProviderArtifacts(artifactCandidates, {
@@ -1467,6 +1530,7 @@ export class CodexAdapter implements ProviderAdapter {
       text,
       provider: this.id,
       systemInjected,
+      thinking: joinThinking([[...resumes.values()].join('\n\n')]),
       usage,
       artifacts: artifacts.length ? artifacts : undefined
     }

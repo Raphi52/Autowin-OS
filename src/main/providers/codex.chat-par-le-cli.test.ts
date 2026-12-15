@@ -104,7 +104,13 @@ afterEach(() => {
 async function tour(
   opts: SendOptions,
   messages: Message[] = [{ role: 'user', content: 'ping' }]
-): Promise<{ resultat: SendResult; reflexion: string[]; textes: string[]; fetchFn: unknown }> {
+): Promise<{
+  resultat: SendResult
+  reflexion: string[]
+  actions: string[]
+  textes: string[]
+  fetchFn: unknown
+}> {
   process.env.CODEX_BIN = 'codex-test'
   flux.lignes = flux.lignes.length > 0 ? flux.lignes : finDeTour
   const fetchFn = vi.fn()
@@ -114,11 +120,13 @@ async function tour(
   })
   const stream = adapter.send(messages, opts)
   const reflexion: string[] = []
+  const actions: string[] = []
   const textes: string[] = []
   for (;;) {
     const pas = await stream.next()
-    if (pas.done) return { resultat: pas.value, reflexion, textes, fetchFn }
+    if (pas.done) return { resultat: pas.value, reflexion, actions, textes, fetchFn }
     if (pas.value.reasoning) reflexion.push(pas.value.reasoning)
+    if (pas.value.status) actions.push(pas.value.status)
     if (pas.value.delta) textes.push(pas.value.delta)
   }
 }
@@ -151,6 +159,64 @@ describe('un tour de chat sans jeton Autowin', () => {
     const { reflexion, textes } = await tour({ conversationId: 'conv-9' })
     expect(reflexion).toEqual(['je lis le fichier'])
     expect(textes).toEqual(['fini'])
+  })
+
+  it('demande le résumé du chat même avec la configuration du poste ignorée', async () => {
+    await tour({ conversationId: 'conv-9', reasoningEffort: 'xhigh' })
+    const { args } = flux.lancements[0]!
+    const i = args.indexOf('model_reasoning_summary="detailed"')
+    expect(i).toBeGreaterThan(0)
+    expect(args[i - 1]).toBe('-c')
+    expect(args).toContain('model_reasoning_effort="xhigh"')
+  })
+
+  it('ne force pas de résumé sans fil, sans réflexion ou pendant une exécution séparée', async () => {
+    await tour({})
+    await tour({ conversationId: 'conv-9', reasoningEffort: 'none' })
+    await tour({
+      conversationId: 'conv-9',
+      execution: { cwd: process.cwd(), sandbox: 'read-only' }
+    })
+    for (const { args } of flux.lancements)
+      expect(args.join(' ')).not.toContain('model_reasoning_summary')
+  })
+
+  it('sépare les paragraphes dans leur ordre d’arrivée, les actions et la réponse', async () => {
+    flux.lignes = [
+      {
+        type: 'item.completed',
+        item: { type: 'agent_message', phase: 'commentary', text: 'Je vérifie.' }
+      },
+      { type: 'item.completed', item: { type: 'reasoning', text: 'Deux cas possibles.' } },
+      {
+        type: 'item.completed',
+        item: { type: 'command_execution', command: 'npm test', exit_code: 0 }
+      },
+      { type: 'item.completed', item: { type: 'reasoning', text: 'Le second est exclu.' } },
+      {
+        type: 'item.completed',
+        item: { type: 'agent_message', phase: 'final_answer', text: 'Résultat' }
+      }
+    ]
+    const { reflexion, actions, textes, resultat } = await tour({ conversationId: 'conv-9' })
+    expect(reflexion.join('')).toBe('Je vérifie.\n\nDeux cas possibles.\n\nLe second est exclu.')
+    expect(actions).toEqual([expect.stringContaining('npm test')])
+    expect(resultat.thinking).toBe('Deux cas possibles.\nLe second est exclu.')
+    expect(textes).toEqual(['Résultat'])
+  })
+
+  it('rend les titres du résumé en texte et garde l’échec dans Actions', async () => {
+    flux.lignes = [
+      { type: 'item.completed', item: { type: 'reasoning', text: '**Vérification**\n2 ** 3 = 8' } },
+      {
+        type: 'item.completed',
+        item: { type: 'command_execution', command: 'npm test', exit_code: 1 }
+      },
+      ...finDeTour
+    ]
+    const { reflexion, actions } = await tour({ conversationId: 'conv-9' })
+    expect(actions).toEqual(['Terminal échoué - npm test'])
+    expect(reflexion).toEqual(['Vérification\n2 ** 3 = 8'])
   })
 
   it('joint les images par `--image`, sans avaler le `-` final, et liste les autres pièces', async () => {
