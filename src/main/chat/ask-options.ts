@@ -18,6 +18,8 @@ export interface ReponseAskDetail {
 
 export interface ReponseAsk {
   libelle: string
+  /** Une partie du choix manque à l'écran. Le clic reste possible, jamais la décision automatique. */
+  incomplete?: true
   consequence?: string
   recommande?: true
   detail?: ReponseAskDetail
@@ -46,19 +48,22 @@ function detail(valeur: unknown): ReponseAskDetail | undefined {
 }
 
 function reponse(valeur: unknown): ReponseAsk | null {
-  if (typeof valeur === 'string') {
-    const libelle = borne(valeur, PLAFOND_LIBELLE)
-    return libelle ? { libelle } : null
-  }
-  if (!valeur || typeof valeur !== 'object' || Array.isArray(valeur)) return null
-  const brut = valeur as Record<string, unknown>
+  const objet = typeof valeur === 'string' ? { libelle: valeur } : valeur
+  if (!objet || typeof objet !== 'object' || Array.isArray(objet)) return null
+  const brut = objet as Record<string, unknown>
   const libelle = borne(brut.libelle, PLAFOND_LIBELLE)
   if (!libelle) return null
   const consequence = borne(brut.consequence, PLAFOND_LIGNE)
   const envoi = borne(brut.envoi, PLAFOND_LIGNE)
   const detaille = detail(brut.detail)
+  const incomplete =
+    libelle !== String(brut.libelle).trim() ||
+    (brut.envoi !== undefined && envoi !== String(brut.envoi).trim()) ||
+    (brut.consequence !== undefined && !consequence) ||
+    (brut.detail !== undefined && !detaille)
   return {
     libelle,
+    ...(incomplete && { incomplete: true }),
     ...(consequence && { consequence }),
     ...(brut.recommande === true && { recommande: true as const }),
     ...(detaille && { detail: detaille }),
@@ -83,19 +88,20 @@ export function choixMultipleDemande(brut: unknown): boolean {
 }
 
 export function normaliserReponsesAsk(brut: unknown): ReponseAsk[] {
-  const reponses = (Array.isArray(brut) ? brut : [])
+  if (!Array.isArray(brut)) return []
+  const reponses = brut
     .map(reponse)
     .filter((option): option is ReponseAsk => option !== null)
     .slice(0, PLAFOND_REPONSES)
+  // Aucun sous-ensemble issu d'une question invalide ne doit passer pour le choix complet.
+  if (reponses.length >= 2 && reponses.length !== brut.length) reponses[0].incomplete = true
   let dejaRecommandee = false
   return reponses.map((option) => {
     if (!option.recommande) return option
     if (dejaRecommandee) {
       // On retire la marque sans jeter l'option : ce qui tombe, c'est la recommandation en double.
-      const sansMarque: ReponseAsk = { libelle: option.libelle }
-      if (option.consequence) sansMarque.consequence = option.consequence
-      if (option.detail) sansMarque.detail = option.detail
-      if (option.envoi) sansMarque.envoi = option.envoi
+      const sansMarque = { ...option }
+      delete sansMarque.recommande
       return sansMarque
     }
     dejaRecommandee = true

@@ -1,7 +1,340 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Msg } from './chat-view-types'
-import { PROMPT_NOUVELLE_CIBLE, deciderRelanceAuto } from './chat-auto-mode'
+import { CLE_MODE_AUTO_CONVS } from './chat-auto-convs'
+import { PROMPT_NOUVELLE_CIBLE, deciderRelanceAuto, signatureTour } from './chat-auto-mode'
 import { retirerLignePromptSuivant, signalFinExplicite } from '../../../shared/prompt-suivant'
+
+const { chatApi, conversation, installRafShim, mountChat } = await import('./ChatView.harness')
+describe('ChatView — autorisation au moment de l’envoi', () => {
+  beforeAll(installRafShim)
+  let h: Awaited<ReturnType<typeof mountChat>> | undefined
+  afterEach(async () => {
+    await h?.unmount()
+    h = undefined
+    vi.restoreAllMocks()
+    window.localStorage.clear()
+  })
+
+  async function monter(
+    visible: boolean,
+    messages: unknown[] = [],
+    reprise = false,
+    consigne?: string,
+    tourEnCours = false
+  ) {
+    const pilotChat = vi.fn().mockResolvedValue({ ok: true })
+    const fichierExiste = vi.fn<() => Promise<boolean>>().mockResolvedValue(true)
+    let emettre!: (e: Record<string, unknown>) => void
+    const minuteurs = new Map<number, () => void>()
+    const observerMinuteurs = (): void => {
+      const vrai = window.setTimeout.bind(window)
+      let numero = 0
+      vi.spyOn(window, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+        // Ne capturer que les sondes de fichier de cinq minutes. Le changement de fil
+        // arme aussi des minuteurs indépendants du mode auto.
+        if (ms === undefined || ms < 299_000 || ms > 300_000) return vrai(fn, ms)
+        minuteurs.set(--numero, fn)
+        return numero
+      }) as typeof window.setTimeout)
+      const annuler = window.clearTimeout.bind(window)
+      vi.spyOn(window, 'clearTimeout').mockImplementation(((id?: number) => {
+        if (id !== undefined && minuteurs.delete(id)) return
+        annuler(id)
+      }) as typeof window.clearTimeout)
+    }
+    if (reprise) observerMinuteurs()
+    if (reprise) window.localStorage.setItem(CLE_MODE_AUTO_CONVS, JSON.stringify(['A']))
+    const repriseEnAttente = vi.fn().mockResolvedValue(null)
+    if (consigne)
+      repriseEnAttente.mockResolvedValueOnce({ conversationId: 'A', consigne, poseeA: Date.now() })
+    h = await mountChat(
+      chatApi({
+        pilotChat,
+        fichierExiste,
+        repriseEnAttente,
+        ...(tourEnCours && { pilotChatActive: vi.fn().mockResolvedValue({ active: true }) }),
+        conversations: vi
+          .fn()
+          .mockResolvedValue([conversation('A', messages), conversation('B', [])]),
+        conversation: vi.fn(async (id: string) => conversation(id, id === 'A' ? messages : [])),
+        onPilotEvent: vi.fn((cb) => {
+          emettre = cb as typeof emettre
+          return vi.fn()
+        })
+      })
+    )
+    if (visible || !reprise) await h.click('.conv-item .conv-pick')
+    if (!reprise) await h.click('[data-testid="composer-auto-toggle"]')
+    if (!visible && !reprise)
+      await act(async () =>
+        document.querySelectorAll<HTMLElement>('.conv-item .conv-pick')[1].click()
+      )
+    if (!reprise) observerMinuteurs()
+    const terminer = async (text: string, streamId = 's', resoudre?: () => void) => {
+      await act(async () => emettre({ conversationId: 'A', kind: 'delta', text, streamId }))
+      await act(async () => {
+        emettre({ conversationId: 'A', kind: 'done' })
+        resoudre?.()
+      })
+    }
+    const question = async (question: string, options: string[]) => {
+      const commande = { conversationId: 'A', name: 'ask', actionId: '0:0' }
+      const data = { question, options }
+      await act(async () => emettre({ ...commande, kind: 'command', args: data }))
+      await act(async () => emettre({ ...commande, kind: 'result', ok: true, data }))
+    }
+    return { pilotChat, fichierExiste, terminer, minuteurs, question, repriseEnAttente }
+  }
+
+  it.each([
+    ['Résultat prêt.\nAUTOWIN_FIN_V1', 0],
+    ['Veux-tu transmettre le rapport au client ?', 0],
+    ['Reprise après chargement du projet.', 1]
+  ] as const)(
+    'au redémarrage, la consigne tient compte du dernier tour (%s)',
+    async (texte, appels) => {
+      const { pilotChat, repriseEnAttente, minuteurs } = await monter(
+        false,
+        [
+          { role: 'user', content: 'Relis le dossier', ts: Date.now() },
+          { role: 'assistant', content: texte }
+        ],
+        true,
+        'Relis les notes du dossier.'
+      )
+      await act(async () => vi.waitFor(() => expect(repriseEnAttente).toHaveBeenCalledTimes(2)))
+      expect(pilotChat).toHaveBeenCalledTimes(appels)
+      expect(minuteurs.size).toBe(0)
+    }
+  )
+
+  it.each([true, false])(
+    'au démarrage, une fin interdit même la reprise gratuite (visible %s)',
+    async (visible) => {
+      const { pilotChat, minuteurs, fichierExiste } = await monter(
+        visible,
+        [
+          { role: 'user', content: 'Relis les notes', ts: Date.now() },
+          {
+            role: 'assistant',
+            content: '👉 Recommandé — quand fin.txt existe, relis les notes.\nAUTOWIN_FIN_V1'
+          }
+        ],
+        true
+      )
+      expect(minuteurs.size).toBe(0)
+      expect(fichierExiste).not.toHaveBeenCalled()
+      expect(pilotChat).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    ['Résultat prêt.\nAUTOWIN_FIN_V1', 0],
+    ['Veux-tu transmettre le rapport au client ?', 0],
+    ['Le chargement est terminé.', 1]
+  ] as const)(
+    'une consigne en file attend la réponse complète du tour encore actif (%s)',
+    async (texte, appels) => {
+      const { pilotChat, terminer, repriseEnAttente, minuteurs } = await monter(
+        false,
+        [{ role: 'user', content: 'Relis le dossier', ts: Date.now() }],
+        true,
+        'Relis les notes du dossier.',
+        true
+      )
+      await act(async () => vi.waitFor(() => expect(repriseEnAttente).toHaveBeenCalledTimes(2)))
+      expect(pilotChat).not.toHaveBeenCalled()
+      await terminer(texte)
+      expect(pilotChat).toHaveBeenCalledTimes(appels)
+      expect(minuteurs.size).toBe(0)
+    }
+  )
+
+  it.each([true, false])(
+    'le même fil peut enchaîner deux textes de même longueur (visible %s)',
+    async (visible) => {
+      const { pilotChat, terminer } = await monter(visible)
+      // Le second texte est la réponse à « Relis A ». Il arrive AVANT la résolution de pilotChat.
+      let repondre!: () => void
+      pilotChat.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            repondre = () => resolve({ ok: true })
+          })
+      )
+      await terminer('AUTOWIN_PROMPT_V1: Relis A')
+      await terminer('AUTOWIN_PROMPT_V1: Relis B', 'second', () => repondre())
+      expect(pilotChat.mock.calls.map((c) => c[0].at(-1).content)).toEqual(['Relis A', 'Relis B'])
+    }
+  )
+
+  it.each([true, false])(
+    'une question Oui/Non ne vaut pas accord (visible %s)',
+    async (visible) => {
+      const { pilotChat, terminer, minuteurs, question } = await monter(visible)
+      await question('Veux-tu transmettre le rapport au client ?', ['Oui', 'Non'])
+      await terminer('AUTOWIN_PROMPT_V1: Quand fin.txt existe, relis-le.')
+      expect(pilotChat).not.toHaveBeenCalled()
+      expect(minuteurs.size).toBe(0)
+    }
+  )
+
+  it.each([true, false])(
+    'une fin annule aussi le choix délégué dans la vue (visible %s)',
+    async (visible) => {
+      const { pilotChat, terminer, minuteurs, question } = await monter(visible, [
+        { role: 'user', content: 'Choisis entre JSON et YAML pour le format local.' }
+      ])
+      await question('Quel format local ?', ['JSON', 'YAML'])
+      await terminer(
+        'CIBLE: cache\nAUTOWIN_PROMPT_V1: Quand fin.txt existe, relis-le.\nAUTOWIN_FIN_V1'
+      )
+      expect(pilotChat).not.toHaveBeenCalled()
+      expect(minuteurs.size).toBe(0)
+    }
+  )
+
+  it.each([true, false])(
+    'un choix local délégué ne part qu’une fois (visible %s)',
+    async (visible) => {
+      const { pilotChat, terminer, question } = await monter(visible, [
+        { role: 'user', content: 'Choisis entre JSON et YAML pour le format local.' }
+      ])
+      await question('Quel format local ?', ['JSON', 'YAML'])
+      await terminer('Deux formats possibles.')
+      expect(pilotChat).toHaveBeenCalledTimes(1)
+      expect(pilotChat.mock.calls[0][0].at(-1).content).toMatch(/^JSON\s+\(Mode auto/u)
+    }
+  )
+
+  it.each([true, false])(
+    'une question dans le texte suspend aussi une attente (visible %s)',
+    async (visible) => {
+      const { pilotChat, terminer, minuteurs } = await monter(visible)
+      await terminer(
+        'Veux-tu transmettre le rapport au client ?\nAUTOWIN_PROMPT_V1: Quand fin.txt existe, relis-le.'
+      )
+      expect(minuteurs.size).toBe(0)
+      expect(pilotChat).not.toHaveBeenCalled()
+    }
+  )
+
+  it('ne lance pas le candidat du tableau si le tour se déclare terminé', async () => {
+    const { pilotChat, terminer, minuteurs } = await monter(true, [
+      { role: 'user', content: 'Traite et publie le candidat « Ligne choisie ».' }
+    ])
+    await terminer(
+      [
+        'CIBLE: 1',
+        '',
+        '| Score | Type | Quoi | Ancrage | Preuve |',
+        '| ---: | --- | --- | --- | --- |',
+        '| 92 | fix | Ligne choisie | src/a.ts:1 | aucun appelant |',
+        '| 84 | new | Autre piste | src/b.ts:2 | test |',
+        '',
+        'AUTOWIN_FIN_V1'
+      ].join('\n')
+    )
+    expect(h!.container.querySelector('[data-testid="candidats-pick"]')).not.toBeNull()
+    expect(pilotChat).not.toHaveBeenCalled()
+    expect(minuteurs.size).toBe(0)
+  })
+
+  it('l’affichage seul ne commande pas la recherche de nouvelles cibles', async () => {
+    const { pilotChat, terminer } = await monter(true)
+    await terminer('👉 Recommandé — rien')
+    expect(pilotChat).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])(
+    'une recherche explicitement demandée reste possible (visible %s)',
+    async (visible) => {
+      const { pilotChat, terminer } = await monter(visible, [
+        { role: 'user', content: 'Propose-moi de nouvelles cibles.' }
+      ])
+      await terminer('👉 Recommandé — rien')
+      expect(pilotChat).toHaveBeenCalledTimes(1)
+      expect(JSON.stringify(pilotChat.mock.calls)).toContain('nouvelles cibles concrètes')
+    }
+  )
+
+  it.each([true, false])(
+    'une question humaine annule une attente déjà prévue (visible %s)',
+    async (visible) => {
+      const { pilotChat, terminer, minuteurs, question } = await monter(visible)
+      await terminer('👉 Recommandé — quand fin.txt existe, relis les notes.')
+      expect(minuteurs.size).toBe(1)
+      await question('Veux-tu transmettre le rapport au client ?', ['Oui', 'Non'])
+      await terminer('AUTOWIN_PROMPT_V1: Quand fin.txt existe, relis les notes.', 'question')
+      expect(minuteurs.size).toBe(0)
+      expect(pilotChat).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([true, false])(
+    'une fin annule la minuterie avant le premier réveil (visible %s)',
+    async (visible) => {
+      const { pilotChat, terminer, minuteurs, fichierExiste } = await monter(visible)
+      await terminer('👉 Recommandé — quand fin.txt existe, relis les notes.')
+      expect(minuteurs.size).toBe(1)
+      await terminer('Terminé.\nAUTOWIN_FIN_V1', 'fin')
+      expect(minuteurs.size).toBe(0)
+      expect(fichierExiste).not.toHaveBeenCalled()
+      expect(pilotChat).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([true, false])(
+    'une attente utile ne part qu’une fois même si le réveil est rejoué (visible %s)',
+    async (visible) => {
+      const { pilotChat, terminer, minuteurs } = await monter(visible)
+      await terminer('👉 Recommandé — quand fin.txt existe, relis les notes.')
+      expect(minuteurs.size).toBe(1)
+      const [id, sonde] = [...minuteurs][0]
+      minuteurs.delete(id)
+      await act(async () => {
+        sonde()
+        sonde()
+      })
+      expect(pilotChat).toHaveBeenCalledTimes(1)
+      expect(pilotChat.mock.calls[0][0].at(-1).content).toContain('relis les notes')
+      expect(minuteurs.size).toBe(0)
+    }
+  )
+
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false]
+  ])(
+    'fin reçue pendant une vérification déjà partie (visible %s, présent %s)',
+    async (visible, present) => {
+      const { pilotChat, terminer, minuteurs, fichierExiste } = await monter(visible)
+      let conclure!: (present: boolean) => void
+      fichierExiste.mockImplementation(
+        () =>
+          new Promise((r) => {
+            conclure = r
+          })
+      )
+      await terminer('👉 Recommandé — quand fin.txt existe, relis les notes.')
+      expect(minuteurs.size).toBe(1)
+      const [id, sonde] = [...minuteurs][0]
+      minuteurs.delete(id)
+      await act(async () => {
+        sonde()
+      })
+      expect(fichierExiste).toHaveBeenCalledTimes(1)
+      await terminer('Terminé.\nAUTOWIN_FIN_V1', 'fin')
+      await act(async () => conclure(present))
+      expect(pilotChat).not.toHaveBeenCalled()
+      expect(minuteurs.size).toBe(0)
+    }
+  )
+})
 
 const agent = (texte: string): Msg =>
   ({ role: 'assistant', content: texte, parts: [{ kind: 'text', text: texte }] }) as unknown as Msg
@@ -14,7 +347,80 @@ const base = {
 }
 
 describe('mode auto — signal de fin explicite AUTOWIN_FIN_V1', () => {
-  it("arrête sur la ligne de fin, même quand la rubrique ne dit pas « rien »", () => {
+  it.each([true, false])(
+    'la fin prime même avec question, scout et attente (recherche %s)',
+    (recherche) => {
+      const t = agent(
+        'CIBLE: cache\nAUTOWIN_PROMPT_V1: Quand fin.txt existe, relis-le.\nAUTOWIN_FIN_V1'
+      )
+      if (t.role !== 'assistant') throw Error()
+      t.parts.push({
+        kind: 'action',
+        name: 'ask',
+        ok: true,
+        data: {
+          question: 'Quel format local ?',
+          options: ['JSON', 'YAML']
+        }
+      })
+      const fil = [
+        {
+          role: 'user',
+          content: 'Choisis toi-même entre JSON et YAML pour le format local.'
+        } as Msg,
+        t
+      ]
+      expect(
+        deciderRelanceAuto({ ...base, fil, tourEstUnScout: true, proposerNouvelleCible: recherche })
+      ).toMatchObject({ action: 'arreter', raison: 'fin-explicite' })
+    }
+  )
+
+  it.each([
+    '`AUTOWIN_FIN_V1`',
+    '> AUTOWIN_FIN_V1',
+    '    AUTOWIN_FIN_V1',
+    '~~~\nAUTOWIN_FIN_V1\n~~~'
+  ])('une citation ne commande rien (%s)', (exemple) => {
+    expect(
+      deciderRelanceAuto({ ...base, fil: [agent(exemple + '\nAUTOWIN_PROMPT_V1: Relis A')] })
+    ).toMatchObject({ action: 'envoyer', texte: 'Relis A' })
+  })
+
+  it('sans identifiant, distingue deux suites de même longueur et reconnaît une relecture', () => {
+    const fil = [agent('AUTOWIN_PROMPT_V1: Relis A')]
+    const dernierTourTraite = signatureTour(fil)
+    if (fil[0].role !== 'assistant') throw Error()
+    expect(signatureTour([{ ...fil[0], turnId: 'pending' }])).toBe(dernierTourTraite)
+    expect(
+      deciderRelanceAuto({ ...base, dernierTourTraite, fil: structuredClone(fil) })
+    ).toMatchObject({ raison: 'deja-traite' })
+    expect(
+      deciderRelanceAuto({ ...base, dernierTourTraite, fil: [agent('AUTOWIN_PROMPT_V1: Relis B')] })
+    ).toMatchObject({ action: 'envoyer', texte: 'Relis B' })
+  })
+
+  it('un tour identifié reste le même après relecture, même avec davantage d’historique', () => {
+    const a = { ...agent('AUTOWIN_PROMPT_V1: Relis A'), turnId: 't' }
+    if (a.role !== 'assistant') throw Error()
+    expect(signatureTour([a])).toBe(
+      signatureTour([agent('historique'), { ...a, messageId: 'persisté' }])
+    )
+    expect(signatureTour([a])).not.toBe(signatureTour([{ ...a, turnId: 't2' }]))
+  })
+  it('sans identifiant, relit la même question même si ses champs ont changé d’ordre', () => {
+    const fil = (inverse: boolean, autre = false): Msg[] => {
+      const question = 'Quel format local ?'
+      const options = ['JSON', autre ? 'CSV' : 'YAML']
+      const data = inverse ? { options, question } : { question, options }
+      return [
+        { role: 'assistant', parts: [{ kind: 'action', name: 'ask', ok: true, data }] } as Msg
+      ]
+    }
+    expect(signatureTour(fil(false))).toBe(signatureTour(fil(true)))
+    expect(signatureTour(fil(false))).not.toBe(signatureTour(fil(false, true)))
+  })
+  it('arrête sur la ligne de fin, même quand la rubrique ne dit pas « rien »', () => {
     const texte = ['✅ Fait', '- titres allongés', '👉 Recommandé — aucune suite, le travail est livré', 'AUTOWIN_FIN_V1'].join('\n')
     expect(deciderRelanceAuto({ ...base, fil: [agent(texte)] })).toMatchObject({
       action: 'arreter',

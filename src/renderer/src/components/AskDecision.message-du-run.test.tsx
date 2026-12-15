@@ -92,8 +92,8 @@ describe('le fil garde le run ET ajoute sa carte', () => {
       { role: 'user' as const, content: 'ajoute les tests' },
       { role: 'assistant' as const, content: '', parts: [actionRun(issueLivree)] }
     ]
-    // Mode auto : la recommandée part seule.
-    expect(reponseAutoAuDernierAsk(fil as never)).toBe('Oui, branche + PR')
+    // Une recommandation ne permet pas de publier.
+    expect(reponseAutoAuDernierAsk(fil as never)).toBeNull()
     // Une réponse cliquée ferme la question.
     const repondu = [...fil, { role: 'user' as const, content: 'Pas maintenant' }]
     expect(askReponseDuFil(repondu as never, 1)).toBe('Pas maintenant')
@@ -159,12 +159,7 @@ describe('AskDecisionBlock — la carte du run', () => {
   })
 })
 
-/*
- * « en mode auto ca répond tout seul » : la question du run passe par la MEME porte
- * que `ask` (`deciderRelanceAuto`), donc le mode auto y repond seul — la recommandee — et une
- * reponse destructrice attend toujours l'humain.
- */
-describe('mode auto — répond seul à la question du run', () => {
+describe('mode auto — une question du run qui engage la personne attend son accord', () => {
   const base = {
     actif: true,
     occupe: false,
@@ -182,10 +177,9 @@ describe('mode auto — répond seul à la question du run', () => {
       }
     ] as never
 
-  it('envoie la réponse recommandée du run', () => {
+  it('ne publie pas sur recommandation du run', () => {
     const d = deciderRelanceAuto({ ...base, fil: filAvec(issueLivree) })
-    expect(d).toMatchObject({ action: 'envoyer' })
-    expect(d.action === 'envoyer' && d.texte).toContain('Oui, branche + PR')
+    expect(d).toMatchObject({ action: 'arreter', raison: 'suite-attend-utilisateur' })
   })
 
   it('ne répond jamais seul une réponse destructrice', () => {

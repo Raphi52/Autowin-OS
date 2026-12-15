@@ -82,17 +82,15 @@ describe('rubrique « Reste à faire » — bornée à elle-même', () => {
     expect(lignesDeRubrique(t, 'Reste à faire', 'exacte')).toEqual(['- a'])
     expect(lignesDeRubrique(`**❓️ À éclaircir**\n${t}`, 'Fait')).toEqual([])
   })
-  it('« Reste à faire » entièrement fini, suivi de questions : la fin reste lue', () => {
+  it('une fin déduite ne masque pas une question humaine', () => {
     const t =
       '⏳ Reste à faire\n- Aucune suite nécessaire.\n❓ À éclaircir\n1. Et les archives ?\n👉 Recommandé\n- lance X'
-    expect(decision(t)).toMatchObject({ action: 'arreter', raison: 'reste-rien' })
+    expect(decision(t)).toMatchObject({ action: 'arreter', raison: 'suite-attend-utilisateur' })
   })
-  // Choix de l'utilisateur : des questions ouvertes n'arrêtent pas le mode auto, la suite part.
-  // ENTRÉE QUI DOIT FAIRE ÉCHOUER : une porte d'arrêt ajoutée sur la seule présence de la rubrique.
-  it('des questions « ❓ À éclaircir » n’arrêtent pas le mode auto quand une suite existe', () => {
+  it('une proposition sous les questions attend aussi', () => {
     const t =
       '⏳ Reste à faire\n- Brancher la vue Tickets\n❓ À éclaircir\n1. Et les archives ?\n👉 Recommandé\n- lance le banc'
-    expect(decision(t)).not.toMatchObject({ action: 'arreter' })
+    expect(decision(t)).toMatchObject({ action: 'arreter', raison: 'suite-attend-utilisateur' })
   })
   it('sur plusieurs clôtures dans un message, seule la DERNIÈRE compte', () => {
     const t =

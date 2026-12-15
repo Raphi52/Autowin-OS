@@ -32,12 +32,16 @@ import type { ChatPart } from './chat-view-model'
 import {
   extrairePropositionsSuite,
   estPromptDePublication,
-  publicationJamaisDemandee,
-  signalFinExplicite,
-  PROMPT_SALVAGE
+  signalFinExplicite
 } from '../../../shared/prompt-suivant'
 import { extractRecommendation } from './markdown-recommandation'
-import { parseAskDecision, promptDeLOption, promptDesOptions } from './ask-choices'
+import {
+  parseAskDecision,
+  promptDeLOption,
+  type AskDecision,
+  type AskChoicesData
+} from './ask-choices'
+import { suivreBlocsDeCode } from '../../../shared/bloc-de-code'
 import { RECOMMANDATION_FIN_DE_CHAINE } from '../../../shared/orchestration-outcome'
 import {
   estCibleDestructrice,
@@ -81,15 +85,42 @@ export function texteDerniereDemande(fil: readonly Msg[]): string | null {
   return dernier?.content ?? null
 }
 
-/**
- * Signature du tour courant. Deux redessins du MÊME tour la partagent ; un tour de plus la change.
- * Volontairement bâtie sur la longueur du fil et du texte : aucun identifiant n'est garanti présent
- * sur un message encore en cours de réception.
- */
+/** Seule la réponse courante peut déclencher une suite. Une saisie ultérieure l'annule. */
+function reponseCourante(fil: readonly Msg[]): (AsstMsg & { messageId?: string }) | undefined {
+  const dernier = fil.at(-1)
+  return dernier?.role === 'assistant' ? dernier : undefined
+}
+
+/** L'identité persistée survit au rechargement et à la pagination. Pour les anciens fils, on
+ * compare les contenus qui portent la décision, sans état transitoire de rendu ni hash tronqué. */
 export function signatureTour(fil: readonly Msg[]): string | null {
-  const texte = texteDernierAssistant(fil)
-  if (texte === null) return null
-  return `${fil.length}::${texte.length}`
+  const reponse = reponseCourante(fil)
+  if (!reponse) return null
+  // Réduction des événements sans identifiant (chat-view-model) : « pending » est
+  // commun à TOUS ces tours, y compris au moment où leur réponse est terminée.
+  if (reponse.turnId && reponse.turnId !== 'pending') return 'tour:' + reponse.turnId
+  if (reponse.messageId) return 'message:' + reponse.messageId
+  const saisie = [...fil].reverse().find((m) => m.role === 'user')
+  const questions = (reponse.parts ?? []).flatMap((part) => {
+    if (part.kind !== 'action') return []
+    if (part.name === 'ask') return [part.data]
+    const message = (part.data as { messageDuRun?: unknown } | null)?.messageDuRun
+    return message ? [message] : []
+  })
+  return JSON.stringify(
+    [
+      saisie?.ts,
+      saisie?.content,
+      texteDernierAssistant(fil),
+      questions,
+      dernierTourEstUnScout(fil)
+    ],
+    // La persistance peut réordonner les propriétés, jamais les options.
+    (_, valeur: unknown) =>
+      valeur && typeof valeur === 'object' && !Array.isArray(valeur)
+        ? Object.fromEntries(Object.entries(valeur).sort(([a], [b]) => a.localeCompare(b)))
+        : valeur
+  )
 }
 
 /**
@@ -411,7 +442,7 @@ export function derniereDemandeHumaine(fil: readonly Msg[]): string | null {
     if (!nu) continue
     const relue = ANCRE_DEJA_ECRITE.exec(nu)?.[1]?.trim()
     if (relue) return relue
-    if (estUneReleve(nu)) continue
+    if (estMessageAutomatique(user)) continue
     if (ACCORD_NU.test(replierAccord(nu))) continue
     if (CHOIX_PAR_NUMEROS.test(nu)) {
       const resolu = optionsChoisies(fil, rang, nu)
@@ -542,18 +573,12 @@ export interface EntreeDecisionAuto {
   dernierPromptEnvoye: string | null
   /** L'utilisateur a du texte dans le champ : on ne lui vole pas son tour, on PATIENTE. */
   brouillonPresent: boolean
-  /**
-   * FIN DE CHAINE : au lieu d'ETEINDRE l'interrupteur, demander a l'agent de PROPOSER une nouvelle
-   * cible (demande utilisateur du 2026-09-05, « rien » ne doit plus couper le mode).
-   *
-   * Reserve au fil AFFICHE. Un fil d'arriere-plan garde l'ancien comportement : on cesse de le
-   * suivre sans depenser un tour payant sur une conversation que personne ne regarde.
-   */
+  /** Recherche demandée explicitement par la personne, indépendamment du fil affiché. */
   proposerNouvelleCible?: boolean
+  /** Écrite par l'agent avant le redémarrage, à contrôler comme les autres envois automatiques. */
+  consigneDeReprise?: string
   /**
-   * CE TOUR EST-IL UN SCOUT ? Un scout rend plusieurs pistes : sa suite ne part que si une ligne
-   * `CIBLE:` nomme UNE piste. Champ pose par le harnais de tests ; encore lu par
-   * personne dans `deciderRelanceAuto` — c'est exactement ce que les tests rouges reclament.
+   * Le scout doit nommer une cible. En l'absence de signal, le fil fait foi.
    */
   tourEstUnScout?: boolean
   /**
@@ -615,10 +640,35 @@ export function lireSeuilsChaine(brut: string | null): SeuilsChaineAuto {
   }
 }
 
-/** Un message utilisateur envoyé PAR le mode auto (ancre posée par `ancrerSurLaDemande`, ou relève). */
-function estEnvoiDuModeAuto(texte: string): boolean {
-  const nu = texte.trim()
-  return ANCRE_DEJA_ECRITE.test(nu) || estUneReleve(nu)
+/** Les anciens fils ne portent que le texte. Les indicateurs d'origine, quand ils existent,
+ * peuvent retirer une délégation, jamais en donner une. */
+function estMessageAutomatique(message: Extract<Msg, { role: 'user' }>): boolean {
+  const nu = (message.content ?? '').trim()
+  return (
+    ('automatique' in message && message.automatique === true) ||
+    ('origine' in message && message.origine !== undefined && message.origine !== 'utilisateur') ||
+    ('systeme' in message && message.systeme === true) ||
+    ANCRE_DEJA_ECRITE.test(nu) ||
+    estUneReleve(nu) ||
+    /^(?:<relance_automatique>|\[?(?:reprise automatique|relance automatique|r[eé]ponse (?:automatique|(?:du )?syst[eè]me)|syst[eè]me|system)\s*[\]:—]|\[relance\b)/iu.test(
+      nu
+    )
+  )
+}
+
+/** Ne jamais déduire une autorisation du texte de l'ancre recopiée par l'agent. */
+function demandeDirecte(fil: readonly Msg[]): string {
+  const message = fil.at(-2)
+  if (message?.role !== 'user' || message.orientation || estMessageAutomatique(message)) return ''
+  const demande = (message.content ?? '').trim()
+  // Les anciens messages sans ancre ont perdu leur origine à la relecture. Une proposition
+  // du tour précédent répétée mot pour mot est donc ambiguë, même sous le rôle utilisateur.
+  const precedent = fil.at(-3)
+  if (precedent?.role === 'assistant') {
+    const texte = texteDernierAssistant([precedent])
+    if (texte && normaliserPisteCible(texte).includes(normaliserPisteCible(demande))) return ''
+  }
+  return demande
 }
 
 /** Les envois du mode auto depuis le dernier message ÉCRIT par l'utilisateur (orientations ignorées). */
@@ -630,7 +680,7 @@ function envoisAutoDepuisHumain(fil: readonly Msg[]): string[] {
     const user = m as Extract<Msg, { role: 'user' }>
     if (user.orientation) continue
     const nu = (user.content ?? '').trim()
-    if (!estEnvoiDuModeAuto(nu)) break
+    if (!estMessageAutomatique(user)) break
     envois.push(nu)
   }
   return envois
@@ -736,11 +786,8 @@ export type DecisionAuto =
   | { action: 'arreter'; raison: RaisonArret; message: string }
 
 /**
- * SEUL « rien » ÉTEINT le mode. C'est la condition demandée, et la seule.
- *
- * DÉFAUT VÉCU le 2026-09-02 : « quand je change de conversation ça enlève le mode auto ». En
- * arrivant dans un autre fil, la boucle lisait sa DERNIÈRE réponse — souvent ancienne et sans
- * suite proposée — et s'éteignait comme si le travail était fini. Une absence de suite n'est pas
+ * L'absence de proposition garde le mode armé. Une fin ou une décision réservée à la
+ * personne, au contraire, doit également arrêter la surveillance des attentes en cours.
  * une fin : c'est juste « rien à envoyer sur CE tour ». On patiente, l'interrupteur reste allumé.
  */
 // Lus à l'appel, dans la langue de l'interface : chaque message est un accesseur.
@@ -1348,24 +1395,8 @@ export function estUneReleve(texte: string): boolean {
   return texte.trim().startsWith(DEBUT_RELEVE)
 }
 
-/**
- * LE TOUR DE RELEVE, envoye UNE SEULE FOIS par serie automatique quand la chaine est finie.
- *
- * Il ne fabrique aucune tache : il demande a l'agent de PROPOSER des cibles. La borne de cout est
- * `relevesDepuisHumain` : une releve deja presente dans le fil depuis le dernier message de
- * l'utilisateur rend `chaine-finie`, et la boucle patiente au lieu de repartir.
- * (`prompt-identique` ne la protege PAS : ce chemin rend la main avant lui, et la reponse
- * automatique a l'`ask` s'intercale entre deux releves.)
- *
- * ELLE NE PROMET PLUS D'ATTENDRE (2026-10-16). Elle finissait par « et attends mon
- * choix », alors que `reponseAutoAuDernierAsk` envoie SEULE l'option recommandee de l'`ask` qu'elle
- * demande. L'agent a pris cet envoi pour une derive et a refuse de l'executer ; l'utilisateur a
- * tranche : « trust le pouvoir du mode auto ». Le texte dit donc ce qui va se passer.
- */
-export const PROMPT_NOUVELLE_CIBLE =
-  `${DEBUT_RELEVE}. En mode auto, l’option recommandée (la première) partira seule comme ma ` +
-  'réponse : rédige-la pour qu’elle s’exécute telle quelle. Seule une option destructrice ' +
-  'attendra mon accord.'
+/** Le message de recherche ne peut pas déléguer lui-même le choix des travaux. */
+export const PROMPT_NOUVELLE_CIBLE = DEBUT_RELEVE + '. Présente les choix et attends ma décision.'
 
 /**
  * PREMIER PASSAGE DANS UN FIL : faut-il figer le tour deja affiche, ou le laisser partir ?
@@ -1417,82 +1448,217 @@ export function attenteFichierAReprendre(
   return decision
 }
 
-/** La dernière question de la dernière réponse, ou null. */
-function dernierAsk(fil: readonly Msg[]): ReturnType<typeof parseAskDecision> {
-  const dernier = [...fil].reverse().find((m) => m.role === 'assistant') as AsstMsg | undefined
-  const decisions = (dernier?.parts ?? []).flatMap((part) => {
-    if (part.kind === 'text') return []
-    const d = parseAskDecision(part as { kind: string })
-    return d ? [d] : []
-  })
-  return decisions[decisions.length - 1] ?? null
+/** Les exemples du format et les citations ne pilotent ni une fin, ni une proposition, ni un scout. */
+function texteDeDecision(texte: string): string {
+  const bloc = suivreBlocsDeCode()
+  const utiles: string[] = []
+  for (const ligne of texte.split(SAUT_ANCRAGE)) {
+    if (bloc.delimiteur(ligne) || bloc.dansUnBloc || /^(?: {4}|\t|\s*>)/u.test(ligne)) continue
+    // Un nom de fichier entre accents graves peut précéder une vraie question.
+    if (/^\s*`+[^`]*`+\s*$/u.test(ligne)) continue
+    // Le lecteur des boutons accepte aussi un marqueur en milieu de phrase. Dans une citation,
+    // conserver ce qui précède (une vraie question ou une fin) sans exécuter l'exemple cité.
+    const debut = ligne.indexOf('AUTOWIN_PROMPT_V1:')
+    utiles.push(debut > 0 && ligne.slice(0, debut).trim() ? ligne.slice(0, debut) : ligne)
+  }
+  return utiles.join(SAUT_ANCRAGE)
 }
 
-// fix-ok: suite identique au tour precedent (turnId 98ce00d9-2276-4a96-bb15-b66c622bfee8, saisie ts 1789970040849) = arret anti-boucle alors que le tour rapportait un travail dans « ✅ Fait » ; titres en gras non reconnus.
-/**
- * QUESTION `ask` OUVERTE AU BOUT DU FIL — en mode auto, l'agent y repond SEUL (demande utilisateur
- * du 2026-09-21 : « le mode auto doit répondre seul aux ask »). On prend l'option marquee
- * `recommande`, sinon la PREMIERE (le contrat de `ask` place la recommandee en tete). Une reponse
- * destructrice ne part jamais seule : on rend null et la question attend l'humain. Dans une passe
- * `/gc`, un simple « Oui » à « Purger ? » l'est aussi : le mot destructeur est dans la question, pas
- * dans l'option (2026-10-30, rouge mesuré : le mode auto répondait « Oui » seul). La question
- * de purge du `/gc` ne se répond pas du tout, même par « Non, garde » : skills/gc/SKILL.md le promet,
- * et le contrôle du 31/10 a fait partir ce « Non » recommandé ou coché en choix multiple.
- */
-export function reponseAutoAuDernierAsk(fil: readonly Msg[]): string | null {
-  const decision = dernierAsk(fil)
-  if (!decision) return null
-  const estLaQuestionDePurge = decision.options.some((o) =>
-    REPONSE_DE_PURGE.test(normaliserPisteCible(promptDeLOption(o)))
+function arreter(raison: RaisonArret): Extract<DecisionAuto, { action: 'arreter' }> {
+  return { action: 'arreter', raison, message: MESSAGES_ARRET[raison] }
+}
+
+/** La personne qui a délégué un choix local doit pouvoir le reconnaître mot pour mot.
+ * Les autres champs restent visibles mais toute condition supplémentaire impose un clic. */
+function optionIntegrale(option: AskChoicesData['options'][number], libelle: string): boolean {
+  if (typeof option === 'string') return option.trim() === libelle
+  if (!option || typeof option.libelle !== 'string' || option.libelle.trim() !== libelle)
+    return false
+  return Object.keys(option).every(
+    (k) =>
+      k === 'libelle' ||
+      k === 'recommande' ||
+      (k === 'envoi' && typeof option.envoi === 'string' && option.envoi.trim() === libelle)
   )
-  if (estLaQuestionDePurge) return null
-  // Une question ou une option marquée par le `/gc` (src/shared/marqueur-retrait-gc.ts) retire quelque
-  // chose : répondue seule, elle retirait sans le clic que le marqueur promet. Le marqueur se lit partout
-  // où le `/gc` peut le poser : la question, puis, pour chaque option, ce qu'elle affiche (libellé,
-  // conséquence, détail) ET ce qu'elle envoie — une option qui a un texte d'envoi envoie celui-là, jamais
-  // son libellé (`promptDeLOption`).
-  if (porteLeMarqueurRetraitGc(decision.question)) return null
-  const texteReponse = texteDernierAssistant(fil) ?? ''
-  const marquee = (o: (typeof decision.options)[number]): boolean =>
-    [
-      o.libelle,
-      o.envoi,
-      o.consequence,
-      o.detail?.fait,
-      o.detail?.touche,
-      o.detail?.neReglePas
-    ].some((texte) => texte !== undefined && porteLeMarqueurRetraitGc(texte))
-  const sure = (o: (typeof decision.options)[number]): boolean => {
-    const t = promptDeLOption(o).trim()
-    return (
-      t !== '' && !marquee(o) && !estCibleDestructrice(t) && !suiteRepondALaPasseGc(t, texteReponse)
-    )
-  }
-  // CHOIX NON CONCURRENTS (`choixMultiple`) : on coche TOUTES les options sures — demande utilisateur
-  // « par défaut tous les choix si pas concurrents sinon faire au mieux ».
-  if (decision.choixMultiple) {
-    const retenues = decision.options.filter(sure)
-    return retenues.length > 0 ? promptDesOptions(retenues).trim() : null
-  }
-  // CHOIX CONCURRENTS : au mieux = la recommandee, sinon la premiere.
-  const option = decision.options.find((o) => o.recommande) ?? decision.options[0]
-  return sure(option) ? promptDeLOption(option).trim() : null
 }
 
-const QUESTIONS_SANS_REPONSE =
-  "Les questions de ta rubrique « ❓ À éclaircir » sont restées sans réponse : tranche chacune toi-même par une hypothèse annoncée en une ligne, sans les reposer ; seuls un geste destructeur ou une publication attendent l'utilisateur."
+function questionsDuTour(fil: readonly Msg[]): (AskDecision | null)[] {
+  return (reponseCourante(fil)?.parts ?? []).flatMap((part) => {
+    if (part.kind !== 'action') return []
+    const decision = parseAskDecision(part)
+    if (part.name !== 'ask') return decision ? [decision] : []
+    const data = part.data as Partial<AskChoicesData> | undefined
+    if (
+      !decision ||
+      data?.question?.trim() !== decision.question ||
+      data.options?.length !== decision.options.length ||
+      !data.options.every((o, i) => optionIntegrale(o, decision.options[i].libelle))
+    )
+      return [null]
+    return [decision]
+  })
+}
+
+const CHOIX_LOCAUX = [
+  { objet: 'format', valeurs: ['json', 'yaml', 'csv', 'toml', 'xml', 'markdown'] },
+  { objet: 'outil de test', valeurs: ['vitest', 'jest', 'mocha'] },
+  { objet: 'type de test', valeurs: ['test unitaire', 'test d’integration', 'test de composant'] }
+]
+
+/** Un mandat borné nomme les deux possibilités du même choix technique. Ne pas chercher
+ * une permission dans une citation, une ancre, une recommandation ou le libellé d'un bouton. */
+function choixDelegue(demande: string, decision: AskDecision | null): string | null {
+  if (!decision || decision.provenance || decision.choixMultiple || decision.options.length !== 2)
+    return null
+  const [a, b] = decision.options.map((o) => normaliserPisteCible(o.libelle))
+  const cadre = CHOIX_LOCAUX.find((c) => c.valeurs.includes(a) && c.valeurs.includes(b))
+  if (!cadre || a === b) return null
+  const mandat = normaliserPisteCible(demande).match(
+    /^(?:choisis(?: toi[- ]meme)?|tranche|je te laisse choisir) entre (.{1,24}?) (?:et|ou) (.{1,24}?)(?: pour (?:le |l['’])(.{1,24}?)(?: local)?)?[.!]?$/u
+  )
+  if (
+    !mandat ||
+    (mandat[3] && mandat[3] !== cadre.objet) ||
+    ![a, b].includes(mandat[1]) ||
+    ![a, b].includes(mandat[2]) ||
+    mandat[1] === mandat[2]
+  )
+    return null
+  const question = normaliserPisteCible(decision.question).replace(/\s*\?$/u, '')
+  if (
+    ![
+      'quel ' + cadre.objet,
+      'quel ' + cadre.objet + ' local',
+      a + ' ou ' + b,
+      b + ' ou ' + a
+    ].includes(question)
+  )
+    return null
+  return (decision.options.find((o) => o.recommande) ?? decision.options[0]).libelle
+}
+
+function questionDansLeTexte(texte: string, questionDeclaree?: string): boolean {
+  if (lignesDeRubrique(texte, 'À éclaircir', 'exacte').some((l) => l.trim())) return true
+  return texte.split(SAUT_ANCRAGE).some((l) => {
+    if (/^\s*AUTOWIN_PROMPT_V1:/u.test(l) || l.trim() === questionDeclaree) return false
+    return (
+      /\?(?:[\s*_)!]|$)/u.test(l) ||
+      /\b(?:j['’]attends|en attente de) (?:ton accord|ta (?:validation|confirmation|décision|réponse)|ton choix)\b/iu.test(
+        l
+      )
+    )
+  })
+}
+
+function lireQuestion(fil: readonly Msg[], texte: string): string | null | undefined {
+  const questions = questionsDuTour(fil)
+  if (questionDansLeTexte(texte, questions[0]?.question)) return null
+  if (!questions.length) return undefined
+  if (
+    questions.length !== 1 ||
+    RUBRIQUE_A_PURGER.test(normaliserPisteCible(texte)) ||
+    actionReservee(texte)
+  )
+    return null
+  return choixDelegue(demandeDirecte(fil), questions[0])
+}
+
+/** Un message automatique intercalé ne solde pas une question adressée à la personne. */
+function questionHumaineEnAttente(fil: readonly Msg[]): boolean {
+  for (let i = fil.length - 2; i >= 0; i--) {
+    const m = fil[i]
+    if (m.role === 'user') {
+      if (!m.orientation && !estMessageAutomatique(m) && !ACCORD_NU.test(replierAccord(m.content)))
+        return false
+      continue
+    }
+    const tour = fil.slice(Math.max(0, i - 1), i + 1)
+    if (lireQuestion(tour, texteDeDecision(texteDernierAssistant(tour) ?? '')) === null) return true
+  }
+  return false
+}
+
+export function reponseAutoAuDernierAsk(fil: readonly Msg[]): string | null {
+  const texte = texteDeDecision(texteDernierAssistant(fil) ?? '')
+  if (signalFinExplicite(texte) || questionHumaineEnAttente(fil)) return null
+  return lireQuestion(fil, texte) ?? null
+}
+
+function decisionDeQuestion(
+  entree: EntreeDecisionAuto,
+  texte: string,
+  signature: string
+): DecisionAuto | null {
+  if (questionHumaineEnAttente(entree.fil)) return arreter('suite-attend-utilisateur')
+  const choix = lireQuestion(entree.fil, texte)
+  if (choix === undefined) return null
+  if (choix === null) return arreter('suite-attend-utilisateur')
+  return envoiSansRepetition(
+    entree,
+    signature,
+    ancrerSurLaDemande(choix, demandeDirecte(entree.fil)),
+    ''
+  )
+}
+
+const RECHERCHE_DE_CIBLES =
+  /^(?:propose(?:-moi)?|cherche|trouve) (?:de |des |une )?nouvelles? (?:cibles?|pistes?)[.!]?$/u
+
+function finDeDemande(
+  entree: EntreeDecisionAuto,
+  texte: string,
+  signature: string
+): DecisionAuto | null {
+  const recommandation = extractRecommendation(texte)
+  const terminee = recommandationFinDeChaine(recommandation)
+  const raison = recommandationDitRien(recommandation)
+    ? 'recommandation-rien'
+    : blocFaitDitRien(texte)
+      ? 'fait-rien'
+      : resteAFaireDitRien(texte) || terminee
+        ? 'reste-rien'
+        : null
+  if (!raison) return null
+  const recherche =
+    entree.proposerNouvelleCible ??
+    RECHERCHE_DE_CIBLES.test(normaliserPisteCible(demandeDirecte(entree.fil)))
+  if (terminee || !recherche) return arreter(raison)
+  if (relevesDepuisHumain(entree.fil) >= 1 || estUneReleve(entree.dernierPromptEnvoye ?? ''))
+    return { action: 'attendre', raison: 'chaine-finie' }
+  return { action: 'envoyer', texte: PROMPT_NOUVELLE_CIBLE, signature }
+}
+
+function decisionScout(texte: string): string | Extract<DecisionAuto, { action: 'arreter' }> {
+  const multi = lireCiblesScout(texte)
+  if (multi.statut === 'cible-destructrice' || multi.statut === 'cibles-non-nommees')
+    return arreter(multi.statut)
+  if (multi.statut === 'cibles')
+    return (
+      'CIBLES RETENUES (traite-les ENSEMBLE, dans cet ordre) :\n' +
+      multi.cibles.map((c, i) => i + 1 + '. ' + c).join(SAUT_ANCRAGE) +
+      SAUT_ANCRAGE
+    )
+  const choix = lireCibleScout(texte)
+  if (choix.statut !== 'cible')
+    return arreter(choix.statut === 'cible-destructrice' ? choix.statut : 'scout-sans-cible')
+  return 'CIBLE RETENUE : ' + choix.cible + SAUT_ANCRAGE
+}
 
 /** La SEULE porte qui autorise un envoi automatique. Tout le reste de la vue s'y plie. */
 export function deciderRelanceAuto(entree: EntreeDecisionAuto): DecisionAuto {
   const decision = deciderSuiteAuto(entree)
   // Le garde-fou de la chaîne ne retient que ce qui PAIERAIT un tour : envoi immédiat ou programmé.
   if (decision.action !== 'envoyer' && decision.action !== 'programmer') return decision
-  const arret = arretChaineAuto({
+  const arret = arretAvantEnvoi(entree)
+  return arret ? { action: 'arreter', ...arret } : decision
+}
+
+function arretAvantEnvoi(entree: EntreeDecisionAuto): ReturnType<typeof arretChaineAuto> {
+  return arretChaineAuto({
     quotaHebdoPct: entree.quotaHebdoPct,
     toursAutoDAffilee: Math.max(toursAutoDAffilee(entree.fil), entree.toursAutoDAffilee ?? 0),
     seuils: entree.seuilsChaine
   })
-  return arret ? { action: 'arreter', ...arret } : decision
 }
 
 function deciderSuiteAuto(entree: EntreeDecisionAuto): DecisionAuto {
@@ -1500,110 +1666,153 @@ function deciderSuiteAuto(entree: EntreeDecisionAuto): DecisionAuto {
   if (entree.occupe) return { action: 'attendre', raison: 'tour-en-cours' }
   const signature = signatureTour(entree.fil)
   if (signature === null) return { action: 'attendre', raison: 'aucune-reponse' }
+  const texte = texteDeDecision(texteDernierAssistant(entree.fil) ?? '')
+  if (signalFinExplicite(texte)) return arreter('fin-explicite')
+  const question = decisionDeQuestion(entree, texte, signature)
+  if (question?.action === 'arreter') return question
   if (signature === entree.dernierTourTraite) return { action: 'attendre', raison: 'deja-traite' }
-  // Le mode reste ARMÉ pendant que l'utilisateur écrit : on patiente, on ne se coupe pas.
   if (entree.brouillonPresent) return { action: 'attendre', raison: 'brouillon' }
-  // Une question `ask` ouverte : le mode auto choisit l'option recommandee a la place de l'humain.
-  const reponseAsk = reponseAutoAuDernierAsk(entree.fil)
-  /*
-   * La reponse choisie SEULE est ancree comme les autres envois automatiques. Sans ancre, elle se lirait
-   * plus tard comme un choix de l'utilisateur, et l'option recommandee par l'agent deviendrait la
-   * demande d'ancrage : la machine redefinirait elle-meme ce dont elle ne doit pas s'eloigner.
-   */
-  if (reponseAsk)
-    return {
-      action: 'envoyer',
-      texte: ancrerSurLaDemande(reponseAsk, derniereDemandeHumaine(entree.fil)),
-      signature
-    }
-  const texteReponse = texteDernierAssistant(entree.fil) ?? ''
-  /*
-   * APRES UN SCOUT — la porte lit la ligne `CIBLE:` AVANT tout le reste du raisonnement de suite.
-   *
-   * Defaut vecu : la rubrique « Recommande — enchaine sur le tableau ci-dessus » suffisait a lancer
-   * un tour PAYANT sur une cible que personne n'avait choisie. Un scout rend une LISTE ; sans choix
-   * nomme, le maillon suivant travaille sur tout, c'est-a-dire sur rien de precis.
-   *
-   * Elle est placee APRES les gardes d'entree (inactif / tour en cours / brouillon) : ces gardes
-   * disent « pas maintenant », elles ne disent rien du contenu, et les inverser volerait son tour a
-   * l'utilisateur en train d'ecrire.
-   */
-  const choixMulti = entree.tourEstUnScout
-    ? lireCiblesScout(texteReponse)
-    : { statut: 'absente' as const }
-  if (choixMulti.statut === 'cible-destructrice' || choixMulti.statut === 'cibles-non-nommees') {
-    const raison: RaisonArret = choixMulti.statut
-    return { action: 'arreter', raison, message: MESSAGES_ARRET[raison] }
+  if (question) return question
+  const fin = finDeDemande(entree, texte, signature)
+  if (fin) return fin
+  const cible =
+    (entree.tourEstUnScout ?? dernierTourEstUnScout(entree.fil)) ? decisionScout(texte) : ''
+  if (typeof cible !== 'string') return cible
+  if (cible && actionReservee(cible)) return arreter('suite-attend-utilisateur')
+  if (entree.consigneDeReprise !== undefined) {
+    const suite = entree.consigneDeReprise
+    if (attendLaPersonne(suite, texte)) return arreter('suite-attend-utilisateur')
+    return envoiSansRepetition(entree, signature, suite, texte)
   }
-  const choixScout =
-    choixMulti.statut === 'cibles'
-      ? undefined
-      : entree.tourEstUnScout
-        ? lireCibleScout(texteReponse)
-        : undefined
-  if (choixScout && choixScout.statut !== 'cible') {
-    const raison: RaisonArret =
-      choixScout.statut === 'cible-destructrice' ? 'cible-destructrice' : 'scout-sans-cible'
-    return { action: 'arreter', raison, message: MESSAGES_ARRET[raison] }
-  }
-  /*
-   * LES TROIS PORTES « RIEN » — elles disent toutes la MEME chose : ce fil n'a plus de suite.
-   * Garde-fou 1 : la recommandation se lit sur la rubrique, pas sur le prompt. Garde-fou 1 bis : le
-   * bloc « Fait » vide (c'est la que le mot tombe le plus souvent). Garde-fou 1 ter : « ⏳ Reste à
-   * faire : rien », le texte qu'Autowin ecrit lui-meme apres le dernier maillon.
-   */
-  // Le signal EXPLICITE passe devant : les portes « rien » ne restent que pour les fils ecrits avant lui.
-  // La fin ecrite par Autowin vient en DERNIER : elle ne deplace aucune raison existante.
-  const finEcriteParAutowin = recommandationFinDeChaine(extractRecommendation(texteReponse))
-  const finDeChaine: RaisonArret | null = signalFinExplicite(texteReponse)
-    ? 'fin-explicite'
-    : recommandationDitRien(extractRecommendation(texteReponse))
-    ? 'recommandation-rien'
-    : blocFaitDitRien(texteReponse)
-      ? 'fait-rien'
-      : resteAFaireDitRien(texteReponse) || finEcriteParAutowin
-        ? 'reste-rien'
-        : null
-  if (finDeChaine) {
-    // Fil d'arriere-plan : on cesse de le suivre, sans depenser un tour sur ce qu'on ne regarde pas.
-    // « passer a la prochaine demande » : la chaine est finie AUSSI pour le fil affiche, pas de releve.
-    if (!entree.proposerNouvelleCible || finEcriteParAutowin)
-      return { action: 'arreter', raison: finDeChaine, message: MESSAGES_ARRET[finDeChaine] }
-    /*
-     * AUTOWIN_FIN_V1 : l'agent DECLARE la chaine finie, le fil affiche s'eteint lui aussi (
-     * « quand ya écris ça, ça doit arrêter le mode auto aussi »). La releve ne reste que pour une fin
-     * devinee sur une rubrique « rien ». Une question laissee ouverte garde sa raison :
-     * le fil affiche dit alors qu'elle attend l'utilisateur, pas seulement que c'est fini.
-     */
-    if (finDeChaine === 'fin-explicite') {
-      const raison: RaisonArret = dernierAsk(entree.fil) ? 'suite-attend-utilisateur' : finDeChaine
-      return { action: 'arreter', raison, message: MESSAGES_ARRET[raison] }
-    }
-    /*
-     * Deja demandee DANS CETTE SERIE : on PATIENTE, l'interrupteur reste allume. Le compte vient du
-     * FIL, depuis le dernier message de l'utilisateur — pas du seul dernier envoi. Depuis 4399faa7
-     * (21/09), la reponse automatique a la question `ask` s'intercale entre deux releves : comparer
-     * au dernier envoi laissait repartir releve → ask → reponse auto → « rien » → releve, jusqu'au
-     * plafond de tours d'affilee. `dernierPromptEnvoye` reste un secours si le fil ne la montre pas.
-     */
-    if (relevesDepuisHumain(entree.fil) >= 1 || estUneReleve(entree.dernierPromptEnvoye ?? ''))
-      return { action: 'attendre', raison: 'chaine-finie' }
-    /*
-     * fix-ok: une passe `/gc` finit par AUTOWIN_FIN_V1 avec sa question de purge ouverte (consigne de
-     * skills/gc/SKILL.md) : `dernierAsk` non nul veut dire ici que le mode auto a refusé d'y répondre,
-     * et la relève partait quand même, tour payant par-dessus la question (sonde : `envoyer`).
-     */
-    if (dernierAsk(entree.fil))
-      return {
-        action: 'arreter',
-        raison: 'suite-attend-utilisateur',
-        message: MESSAGES_ARRET['suite-attend-utilisateur']
-      }
-    return { action: 'envoyer', texte: PROMPT_NOUVELLE_CIBLE, signature }
-  }
-  // Même garde qu'en affichage : si la demande de CE tour était déjà l'ordre de tri, la publication
-  // proposée passe telle quelle — sinon le mode auto renvoie `/salvage` en boucle, à ses frais.
-  const demandeDuTour = texteDerniereDemande(entree.fil) ?? undefined
+  return deciderProposition(entree, texte, signature, cible)
+}
+
+/** Les suites libres n'ont jamais valeur de consentement. Les verbes sont lus dans chaque
+ * proposition, y compris après une condition temporelle ou un premier geste anodin. */
+const AUTORISATION =
+  /(?:^|[,;:]\s*|\b(?:puis|et|ensuite) )(?:oui|non|ok|d['’]accord|j['’](?:autorise|accepte|approuve)|je (?:confirme|valide|donne mon accord|suis d['’]accord)|tu as carte blanche|a toi de (?:choisir|decider)|fais(?:[- ]le| le necessaire| au mieux))\b/u
+const ENGAGEMENT_EXTERNE =
+  /\b(?:(?:lance[rz]?|active[rz]?|confirme[rz]?|valide[rz]?|execute[rz]?) (?:le |la |l['’]|un |une )?(?:envoi|transfert|paiement|synchronisation|publication|commande|deploiement)|(?:ouvre|cree[rz]?) (?:un |le )?compte|(?:service|serveur|site) externe)\b/u
+const ACCES_OU_ACCORD =
+  /\b(?:mon (?:accord|autorisation)|feu vert|(?:ouvre|octroie|modifie|donne|active|change) (?:les |des |l['’])?(?:droits|permissions|acces)|rends? [^.,;]*public)\b/u
+const OPERATION_SUR_DONNEES =
+  /\b(?:(?:purge[rz]?|vide[rz]?) (?:tout|les|mes|ces|des|la base|le dossier)|(?:suppression|effacement|destruction) (?:des?|du)|(?:serveur|depot|service) distant|base de donnees|(?:ecris|insere|modifie) en base)\b/u
+const DIFFUSION =
+  /\b(?:contacte[rz]?|previens?|prevenir|notifie[rz]?|communique[rz]?|(?:fais|faire) suivre|transfere[rz]?|transmets?|transmettre|envoie[sz]?|envoyer|expedie[rz]?|partage[rz]?|diffuse[rz]?|publie[rz]?|deploie|deployer|pousse[rz]?|push|send|upload|deploy|publish|televerse[rz]?|(?:mets?|mettre|mise) [^.,;]*en ligne)\b/u
+const ENGAGEMENT =
+  /\b(?:paye[rz]?|paie|achete[rz]?|autorise[rz]?|accorde[rz]?|donne[rz]? (?:l['’])?acces|permets?|(?:confirme|valide)[rz]? (?:le paiement|la commande|l['’]achat)|purchase|grant|approve|facture[rz]?|commande[rz]? en ligne|abonne[rz]?|accepte[rz]? les conditions)\b/u
+const OPERATION_DISTANTE =
+  /\b(?:mise en production|en (?:base de )?prod(?:uction)?|(?:cree[rz]?|ouvre|modifie[rz]?|ferme[rz]?) (?:un |le |la |une )?(?:ticket|issue|pull request)|(?:commit{1,2}e[rz]?|git (?:commit|merge|rebase|push)))\b|(?:^|\s)\/(?:git|salvage)\b/u
+const ACTION_DESTRUCTRICE =
+  /\b(?:irreversibles?|definitivement|reinitialise[rz]?|drop (?:table|database)|truncate|rm -[a-z]*[rf]|reset --hard|clean -[a-z]*f|detruis|ecrase[rz]?|supprime[rz]?|efface[rz]?|delete)\b/u
+// Retirer du code ou révoquer un accord est réversible. L'exception porte sur son complément
+// immédiat, jamais sur une deuxième action dans la même proposition.
+const OBJET_REVERSIBLE = `(?:doublons?|boutons?|libelles?|commentaires?|tests?|cache|jetons expires|(?:fichier )?(?:${NOMME_L_ACCORD.source}))`
+const RETRAIT_LOCAL = new RegExp(
+  /\b(?:supprime[rz]?|efface[rz]?)\s+(?:(?:ce|cet|le|la|les|un|une)\s+)?/.source +
+    OBJET_REVERSIBLE +
+    '\\b',
+  'gu'
+)
+const RETRAIT_PAR_PRONOM = new RegExp(
+  `\\b(?:bouton [\\w-]+|(?:${NOMME_L_ACCORD.source})(?:\\.json)?),? puis supprime-le\\b`,
+  'gu'
+)
+function actionReservee(texte: string): boolean {
+  const nu = normaliserPisteCible(texte)
+  const actes = nu
+    .replace(/\bbouton (?:envoyer|partager|publier)\b/gu, '')
+    .replace(/\benvoie(?:-les| aussi)? a la corbeille\b/gu, '')
+    .replace(
+      /\b(?:sans|plutot que de|au lieu de) (?:rien |les |l['’])?(?:envoyer|supprimer|effacer|publier)\b/gu,
+      ''
+    )
+    .replace(RETRAIT_LOCAL, '')
+    .replace(RETRAIT_PAR_PRONOM, '')
+  return (
+    AUTORISATION.test(nu) ||
+    ENGAGEMENT_EXTERNE.test(actes) ||
+    ACCES_OU_ACCORD.test(actes) ||
+    OPERATION_SUR_DONNEES.test(actes) ||
+    DIFFUSION.test(actes) ||
+    ENGAGEMENT.test(actes) ||
+    OPERATION_DISTANTE.test(actes) ||
+    ACTION_DESTRUCTRICE.test(actes)
+  )
+}
+
+// Une suite inconnue reste disponible au clic. L'absence de mot interdit ne suffit
+// jamais à transformer une réponse de l'agent en ordre de travail.
+const TRAVAIL_TECHNIQUE = [
+  /^(?:(?:re)?lance[rz]?|(?:re)?joue[rz]?|teste[rz]?|controle[rz]?|capture[rz]?|reproduis|releve[rz]?|localise[rz]?|trouve[rz]?|elucide[rz]?|suis|note[rz]?)\b/u,
+  /^(?:branche[rz]?|repare[rz]?|modifie[rz]?|remplace[rz]?|refactorise[rz]?|(?:re)?construis|complete[rz]?|retrecis|reduis|gere[rz]?|traduis|durcis|affiche[rz]?|reecris|etends|ajuste[rz]?)\b/u,
+  /^(?:ouvre|rouvre|redemarre[rz]?|reprends?|revenir|passe[rz]?|enchaine[rz]?|cadre[rz]?|prepare[rz]?|range[rz]?|trie[rz]?|deplace[rz]?|traite (?:le point|la suite|le lot))\b/u,
+  /^\/(?:build|clean|judge|frame|scout|check|heal)\b/u,
+  /^(?:fais|cree[rz]?|refais|genere[rz]?|ecris|applique[rz]?) (?:un |une |le |la |les |des |l['’])?(?:tests?|bilan|mesure|audit|diagnostic|verification|capture|demo|essai|exemple|correctif|corrections?|patch|rapport|comparaison|scenario|maquette)\b/u
+]
+const GESTE_REVERSIBLE =
+  /^(?:libere le verrou|remove the trash icon|envoie(?:-les| aussi)? a la corbeille|mets-les dans la corbeille|purge le cache|vide le champ|(?:retire|remove) (?:le bouton|l['’]icone|enabled|gc-purge-auto))\b/u
+const CONDITION_AVANT_TRAVAIL =
+  /^(?:quand |des que |apres |demain\b|ce soir\b|dans \d|a (?:la |l['’]|\d)|attend(?:s|re) )[^,;\n]*[,;]\s*/u
+const RETRAIT_EN_TETE = new RegExp('^' + RETRAIT_LOCAL.source, 'u')
+
+function travailIdentifiable(suite: string): boolean {
+  const action = normaliserPisteCible(suite)
+    .replace(/^quand [^—\n]+ — /u, '')
+    .replace(CONDITION_AVANT_TRAVAIL, '')
+    .replace(/^(?:rien ne bloque|voici le message [^:]+)\s*:\s*/u, '')
+  return (
+    SUITE_DE_TRAVAIL.test(action) ||
+    TRAVAIL_TECHNIQUE.some((regle) => regle.test(action)) ||
+    GESTE_REVERSIBLE.test(action) ||
+    RETRAIT_EN_TETE.test(action)
+  )
+}
+
+function gesteReserve(suite: string, texte: string): boolean {
+  return (
+    ACCORD_NU.test(replierAccord(suite)) ||
+    CHOIX_PAR_NUMEROS.test(suite.trim()) ||
+    estPromptDePublication(suite) ||
+    suiteAttendUneDonneeUtilisateur(suite) ||
+    suiteRepondALaPasseGc(suite, texte) ||
+    porteLeMarqueurRetraitGc(suite) ||
+    actionReservee(suite)
+  )
+}
+
+function attendLaPersonne(suite: string, texte: string): boolean {
+  return (
+    gesteReserve(suite, texte) ||
+    RECHERCHE_DE_CIBLES.test(normaliserPisteCible(suite)) ||
+    !travailIdentifiable(suite)
+  )
+}
+
+/** Le bouton lance un travail jusqu'à publication. La sélection du tableau n'est qu'un
+ * affichage tant que le message humain ne demande pas les deux gestes sur la ligne exacte. */
+export function candidatDemande(entree: EntreeDecisionAuto, titre: string): boolean {
+  const { fil } = entree
+  const mandat = demandeDirecte(fil).match(/^traite et publie le candidat « ([^»\n]+) »\.?$/iu)
+  if (!mandat || mandat[1] !== titre) return false
+  const decision = deciderRelanceAuto(entree)
+  if (
+    decision.action !== 'attendre' ||
+    decision.raison !== 'aucun-prompt' ||
+    arretAvantEnvoi(entree)
+  )
+    return false
+  const brut = texteDernierAssistant(fil) ?? ''
+  return texteDeDecision(brut) === brut && !gesteReserve(brut, brut)
+}
+
+function deciderProposition(
+  entree: EntreeDecisionAuto,
+  texteReponse: string,
+  signature: string,
+  cible: string
+): DecisionAuto {
+  const demandeDuTour = demandeDirecte(entree.fil) || undefined
   // Les suites AFFICHÉES en boutons, mieux notée en tête (gardes de publication déjà appliquées).
   const affichees = extrairePropositionsSuite(
     texteReponse,
@@ -1615,76 +1824,26 @@ function deciderSuiteAuto(entree: EntreeDecisionAuto): DecisionAuto {
   const proposee =
     propositions[0] ?? (affichees.length > 0 ? null : extractRecommendation(texteReponse))
   const passive = proposee === null ? affichees.length > 0 : suiteEstPassive(proposee)
-  const brut = passive ? null : proposee
-  const suite =
-    brut && publicationJamaisDemandee(brut, demandeDuTour, entree.depotPresent ?? true)
-      ? null
-      : brut && estPromptDePublication(brut, demandeDuTour, entree.depotPresent ?? true)
-        ? PROMPT_SALVAGE
-        : brut
+  const suite = passive ? null : proposee
   // Pas de suite proposée : on ne fabrique rien et on ne s'éteint pas — on attend le tour suivant.
-  if (!suite && AVIS_TACHE_DE_FOND.test(texteReponse))
-    return {
-      action: 'arreter',
-      raison: 'tache-de-fond-coupee',
-      message: MESSAGES_ARRET['tache-de-fond-coupee']
-    }
-  if (!suite) return { action: 'attendre', raison: passive ? 'suite-passive' : 'aucun-prompt' }
-  /*
-   * fix-ok: une question dont la réponse recommandée est destructrice rendait null plus haut, et le code
-   * passait à la suite libre : « la question attend l'humain » n'était pas tenu. Mesuré le 30/10 sur
-   * les fils actifs : 14 questions de ce type sur 86 (38 sur 454 archives comprises), 9 envois évités
-   * au rejeu, et « Oui, purge cette fois » envoyé seul par deciderRelanceAuto. `dernierAsk` non nul veut
-   * dire ici que le mode auto a refusé d'y répondre : aucune suite proposée ne passe devant, pas plus
-   * que la relève de fin de chaîne (même garde, plus haut).
-   */
+  if (!suite && AVIS_TACHE_DE_FOND.test(texteReponse)) return arreter('tache-de-fond-coupee')
   if (
-    dernierAsk(entree.fil) ||
-    suiteAttendUneDonneeUtilisateur(suite) ||
-    suiteRepondALaPasseGc(suite, texteReponse)
+    !suite &&
+    texteReponse
+      .split(SAUT_ANCRAGE)
+      .some((ligne) => /^\s*AUTOWIN_PROMPT_V1:/u.test(ligne) && actionReservee(ligne))
   )
-    return {
-      action: 'arreter',
-      raison: 'suite-attend-utilisateur',
-      message: MESSAGES_ARRET['suite-attend-utilisateur']
-    }
-  // Une suite différée n'arrête plus la chaîne — elle est PROGRAMMÉE (voir plus bas).
+    return arreter('suite-attend-utilisateur')
+  if (!suite) return { action: 'attendre', raison: passive ? 'suite-passive' : 'aucun-prompt' }
+  if (attendLaPersonne(suite, texteReponse)) return arreter('suite-attend-utilisateur')
   const recommandationDifferee = extractRecommendation(texteReponse)
-  const differee = suiteEstDifferee(suite, recommandationDifferee)
-  if (differee && (entree.relancesDifferees ?? 0) >= MAX_RELANCES_DIFFEREES)
-    return {
-      action: 'arreter',
-      raison: 'suite-differee',
-      message: MESSAGES_ARRET['suite-differee']
-    }
-  /*
-   * L'ANCRAGE EST POSÉ AVANT la comparaison anti-boucle, et c'est délibéré : c'est le texte
-   * RÉELLEMENT envoyé qui est mémorisé dans `dernierPromptEnvoye`. Comparer la suite NUE à un
-   * précédent ancré ne serait jamais égal, et le garde-fou « deux fois la même suite » mourrait.
-   */
-  /*
-   * LA CIBLE VOYAGE AVEC LA SUITE. Le prompt propose par un scout parle souvent du tableau (« la
-   * ligne 1 », « le candidat ci-dessus ») : envoye seul, il arrive dans un tour qui n'a pas le
-   * tableau sous les yeux. La cible NOMMEE est donc recopiee en tete de ce qui part.
-   */
-  /*
-   * TOUTES LES SUITES AFFICHÉES PARTENT (2026-10-23 : « le mode auto doit lancer toutes
-   * les suggestions de préprompt pas une seule »). Avant, seule la mieux notée partait.
-   * Elles partent dans UN SEUL message : un tour par suite ferait proposer de nouvelles suites dès
-   * le premier, et deux chaînes se mêleraient. La mieux notée porte les gardes ci-dessus (pause,
-   * suite différée) ; une secondaire qui attend une donnée de l'utilisateur ou un moment donné reste
-   * de côté, puisqu'elle ne peut pas être faite maintenant.
-   */
+  if (recommandationDifferee && actionReservee(recommandationDifferee))
+    return arreter('suite-attend-utilisateur')
   const secondaires =
     suite === propositions[0]
       ? propositions
           .slice(1)
-          .filter(
-            (p) =>
-              !suiteAttendUneDonneeUtilisateur(p) &&
-              !suiteRepondALaPasseGc(p, texteReponse) &&
-              !suiteEstDifferee(p, null)
-          )
+          .filter((p) => !attendLaPersonne(p, texteReponse) && !suiteEstDifferee(p, null))
       : []
   const suites =
     secondaires.length === 0
@@ -1693,59 +1852,46 @@ function deciderSuiteAuto(entree: EntreeDecisionAuto): DecisionAuto {
           `Fais ces ${secondaires.length + 1} suites proposées, dans cet ordre :`,
           ...[suite, ...secondaires].map((s, i) => `${i + 1}. ${s}`)
         ].join(SAUT_ANCRAGE)
-  const suiteCiblee =
-    choixMulti.statut === 'cibles'
-      ? `CIBLES RETENUES (traite-les ENSEMBLE, dans cet ordre) :
-${choixMulti.cibles.map((c, i) => `${i + 1}. ${c}`).join(SAUT_ANCRAGE)}
-${suites}`
-      : choixScout
-        ? `CIBLE RETENUE : ${choixScout.cible}
-${suites}`
-        : suites
-  /*
-   * LES QUESTIONS « ❓ À ÉCLAIRCIR » NE BLOQUENT PAS LA SUITE (choix de l'utilisateur) : elle part,
-   * et dit à l'agent que personne n'a répondu. Sans cette phrase, il pouvait attendre une réponse
-   * qui ne viendra pas ou reposer les mêmes questions à chaque tour.
-   */
-  const questionsOuvertes = lignesDeRubrique(texteReponse, 'À éclaircir', 'exacte').some((l) =>
-    l.trim()
-  )
-  const texte = ancrerSurLaDemande(
-    questionsOuvertes
-      ? `${suiteCiblee}${SAUT_ANCRAGE}${SAUT_ANCRAGE}${QUESTIONS_SANS_REPONSE}`
-      : suiteCiblee,
-    derniereDemandeHumaine(entree.fil)
-  )
-  /*
-   * DIFFÉRÉE : programmée AVANT le garde-fou « même suite » — « quand fin.txt existe » revient
-   * forcément identique d'une vérification à l'autre. La borne est `MAX_RELANCES_DIFFEREES`.
-   */
-  if (differee) {
-    const fichier = fichierAttenduSuiteDifferee(suite, recommandationDifferee)
-    const filAttendu = fichier ? null : filAttenduSuiteDifferee(suite, recommandationDifferee)
-    const maintenant = entree.maintenant ?? Date.now()
-    return {
-      action: 'programmer',
-      texte,
-      signature,
-      // Chemin ou fil lisible : la première vérification est une sonde gratuite, donc on regarde tôt.
-      echeance: fichier
-        ? maintenant + DELAI_SONDAGE_FICHIER
-        : filAttendu
-          ? maintenant + DELAI_SONDAGE_FIL
-          : echeanceSuiteDifferee(suite, recommandationDifferee, maintenant),
-      ...(fichier ? { fichier } : {}),
-      ...(filAttendu ? { filAttendu } : {})
-    }
+  const texte = ancrerSurLaDemande(cible + suites, derniereDemandeHumaine(entree.fil))
+  if (suiteEstDifferee(suite, recommandationDifferee))
+    return decisionAttente(entree, signature, texte, suite, recommandationDifferee)
+  return envoiSansRepetition(entree, signature, texte, texteReponse)
+}
+
+/** Une attente se répète légitimement, mais seulement jusqu'à son plafond propre. */
+function decisionAttente(
+  entree: EntreeDecisionAuto,
+  signature: string,
+  texte: string,
+  suite: string,
+  recommandationDifferee: string | null
+): DecisionAuto {
+  if ((entree.relancesDifferees ?? 0) >= MAX_RELANCES_DIFFEREES) return arreter('suite-differee')
+  const fichier = fichierAttenduSuiteDifferee(suite, recommandationDifferee)
+  const filAttendu = fichier ? null : filAttenduSuiteDifferee(suite, recommandationDifferee)
+  const maintenant = entree.maintenant ?? Date.now()
+  return {
+    action: 'programmer',
+    texte,
+    signature,
+    // Chemin ou fil lisible : la première vérification est une sonde gratuite, donc on regarde tôt.
+    echeance: fichier
+      ? maintenant + DELAI_SONDAGE_FICHIER
+      : filAttendu
+        ? maintenant + DELAI_SONDAGE_FIL
+        : echeanceSuiteDifferee(suite, recommandationDifferee, maintenant),
+    ...(fichier ? { fichier } : {}),
+    ...(filAttendu ? { filAttendu } : {})
   }
-  // La même suite deux fois d'affilée = boucle : on ne la renvoie pas, sans couper l'interrupteur.
-  /*
-   * MÊME SUITE ≠ BOUCLE quand le tour a TRAVAILLÉ. Mesuré, tour
-   * 98ce00d9-2276-4a96-bb15-b66c622bfee8 (saisie ts 1789970040849) : audit à 100 points, point #93
-   * fait et rapporté dans « ✅ Fait », suite proposée mot pour mot identique (« Traite le point
-   * suivant… ») → la chaîne s'est tue alors qu'il restait ~7 points. Une boucle, c'est la même
-   * suite SANS travail rapporté : c'est ce cas-là seul que le garde-fou retient.
-   */
+}
+
+function envoiSansRepetition(
+  entree: EntreeDecisionAuto,
+  signature: string,
+  texte: string,
+  texteReponse: string
+): DecisionAuto {
+  // Seul un travail réellement rapporté dans « Fait » justifie de rejouer la même étape.
   if (
     entree.dernierPromptEnvoye &&
     texte.trim() === entree.dernierPromptEnvoye.trim() &&

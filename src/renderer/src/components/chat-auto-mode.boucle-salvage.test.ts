@@ -15,7 +15,6 @@ const agent = (texte: string): Msg =>
   ({ role: 'assistant', content: texte, parts: [{ kind: 'text', text: texte }] }) as unknown as Msg
 const humain = (texte: string): Msg => ({ role: 'user', content: texte }) as Msg
 
-const SAUT = String.fromCharCode(10)
 const base = {
   actif: true,
   occupe: false,
@@ -31,17 +30,12 @@ const REPONSE_PUBLIER = [
 ].join('\n')
 
 describe('mode auto — le tri deja joue ne se rejoue pas', () => {
-  it('quand la demande du tour ETAIT le tri, la publication part telle quelle', () => {
+  it('une demande de tri ne délègue pas la publication', () => {
     const decision = deciderRelanceAuto({
       ...base,
       fil: [humain(PROMPT_SALVAGE), agent(REPONSE_PUBLIER)]
     })
-    expect(decision.action).toBe('envoyer')
-    // La SUITE elle-meme est la publication. Le rappel de tache initiale ajoute plus bas cite le
-    // texte du premier message et peut donc contenir le mot : seul le debut de l'envoi compte.
-    expect(decision.action === 'envoyer' && decision.texte.split(SAUT)[0]).toBe(
-      'Pousse les 6 commits locaux sur le depot distant.'
-    )
+    expect(decision).toMatchObject({ action: 'arreter', raison: 'suite-attend-utilisateur' })
   })
 
   /*
@@ -58,12 +52,12 @@ describe('mode auto — le tri deja joue ne se rejoue pas', () => {
     expect(decision.action).not.toBe('envoyer')
   })
 
-  it('publication demandee par l utilisateur : le tri passe toujours avant', () => {
+  it('ne transforme pas une publication en mandat plus large de trier et publier les autres travaux', () => {
     const decision = deciderRelanceAuto({
       ...base,
       fil: [humain('corrige le bouton stop puis pousse tout'), agent(REPONSE_PUBLIER)]
     })
-    expect(decision.action === 'envoyer' && decision.texte.split(SAUT)[0]).toBe(PROMPT_SALVAGE)
+    expect(decision).toMatchObject({ action: 'arreter', raison: 'suite-attend-utilisateur' })
   })
 
   it('la derniere demande se lit sur le dernier message utilisateur', () => {
@@ -72,25 +66,15 @@ describe('mode auto — le tri deja joue ne se rejoue pas', () => {
   })
 })
 
-/*
- * DOSSIER SANS DEPOT GIT — le drapeau ne s'arretait pas a mi-chemin.
- *
- * `estPromptDePublication` recevait bien `depotPresent`, mais `publicationJamaisDemandee` non : sans
- * depot, une suite de publication etait SUPPRIMEE au lieu d'etre laissee telle quelle. Or sans objets
- * git il n'y a ni tri a proposer ni boucle a craindre — la suite de l'agent doit passer intacte.
- * Releve le 2026-09-13 en triant la remise `wip-5-candidats`, qui portait deja ce cablage.
- */
-describe('mode auto — sans depot git, la suite de publication passe intacte', () => {
-  it('une suite de publication non demandee n est plus supprimee quand il n y a pas de depot', () => {
+// Le drapeau de présence Git ne donne aucune autorisation de publier.
+describe('mode auto — autorisation indépendante du dépôt', () => {
+  it('sans dépôt, une publication non demandée attend aussi', () => {
     const decision = deciderRelanceAuto({
       ...base,
       depotPresent: false,
       fil: [humain('corrige le bouton stop'), agent(REPONSE_PUBLIER)]
     })
-    expect(decision.action).toBe('envoyer')
-    expect(decision.action === 'envoyer' && decision.texte.split(SAUT)[0]).toBe(
-      'Pousse les 6 commits locaux sur le depot distant.'
-    )
+    expect(decision).toMatchObject({ action: 'arreter', raison: 'suite-attend-utilisateur' })
   })
 
   it('avec un depot, le garde-fou mord exactement comme avant', () => {

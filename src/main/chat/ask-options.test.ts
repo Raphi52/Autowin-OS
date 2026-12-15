@@ -70,4 +70,12 @@ describe('normaliserReponsesAsk — le contrat elargi accepte l’ancienne forme
     ])
     expect(reponses[0].detail).toBeUndefined()
   })
+
+  it('signale les choix tronqués au mode auto, sans retirer le bouton', () => {
+    const long = 'JSON' + ' '.repeat(410) + 'et publie'
+    const options = normaliserReponsesAsk([{ libelle: 'JSON', envoi: long }, 'YAML'])
+    expect(options).toHaveLength(2)
+    expect(options[0]).toMatchObject({ libelle: 'JSON', incomplete: true })
+    expect(normaliserReponsesAsk(['JSON', 'YAML', null])[0].incomplete).toBe(true)
+  })
 })

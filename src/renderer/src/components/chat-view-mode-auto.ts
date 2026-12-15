@@ -1,10 +1,108 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { CLE_MODE_AUTO_CONVS, EVT_ARMER_MODE_AUTO } from './chat-auto-convs'
 import { useTenirRefAJour } from './tenir-ref-a-jour'
-import { CLE_DOSSIER_NOUVEAU_FIL, type ModeleDuFil } from './chat-view-outils'
+import { texteFil, CLE_DOSSIER_NOUVEAU_FIL, type ModeleDuFil } from './chat-view-outils'
 import { estCheminDeDossier } from '../../../shared/project-path'
 import { lireToursAuto } from './tours-auto-persistes'
-import { lireSeuilsChaine, CLE_SEUILS_CHAINE_AUTO } from './chat-auto-mode'
+import {
+  lireSeuilsChaine,
+  CLE_SEUILS_CHAINE_AUTO,
+  type DecisionAuto,
+  DELAI_SONDAGE_FIL,
+  DELAI_SONDAGE_FICHIER,
+  DUREE_MAX_SONDAGE_FIL,
+  DUREE_MAX_SONDAGE_FICHIER
+} from './chat-auto-mode'
+
+export type AttenteAuto = Extract<DecisionAuto, { action: 'programmer' }>
+export type MinuteurAuto = { minuteur: number }
+
+type SondeAttente = {
+  verifier: () => Promise<boolean | undefined>
+  delai: number
+  duree: number
+  expiration: string
+}
+
+/** Seul un résultat positif explicite autorise l'envoi. Une erreur de lecture reste une
+ * attente bornée et gratuite. Une API indisponible est signalée sans lancer de tour. */
+function sondeAttendue(attente: AttenteAuto, dossier?: string): SondeAttente | string | null {
+  const { fichier, filAttendu } = attente
+  if (fichier) {
+    const existe = window.api.fichierExiste
+    if (!existe) return texteFil('auto.verifFichierIndisponible', { fichier })
+    return {
+      verifier: async () => (await existe(fichier, dossier)) ?? undefined,
+      delai: DELAI_SONDAGE_FICHIER,
+      duree: DUREE_MAX_SONDAGE_FICHIER,
+      expiration: texteFil('auto.fichierToujoursAbsent', {
+        fichier,
+        heures: DUREE_MAX_SONDAGE_FICHIER / 3_600_000
+      })
+    }
+  }
+  if (!filAttendu) return null
+  const actif = window.api.pilotChatActive
+  if (!actif) return texteFil('auto.verifFilIndisponible', { fil: filAttendu })
+  return {
+    verifier: async () => {
+      const etat = await actif(filAttendu)
+      return typeof etat?.active === 'boolean' ? !etat.active : undefined
+    },
+    delai: DELAI_SONDAGE_FIL,
+    duree: DUREE_MAX_SONDAGE_FIL,
+    expiration: texteFil('auto.filToujoursPasFini', {
+      fil: filAttendu,
+      heures: DUREE_MAX_SONDAGE_FIL / 3_600_000
+    })
+  }
+}
+
+interface ProgrammationAuto {
+  id: string
+  attente: AttenteAuto
+  registre: Map<string, MinuteurAuto>
+  dossier: () => string | undefined
+  toujoursValide: () => boolean
+  envoyer: () => void
+  signaler: (message: string) => void
+}
+
+/** Le même objet reste inscrit pendant la lecture asynchrone. Une ancienne réponse ne peut
+ * donc ni effacer la nouvelle attente du fil, ni relancer une attente déjà annulée. */
+export function programmerAttenteAuto(p: ProgrammationAuto): void {
+  const { id, attente, registre } = p
+  const etat = { minuteur: 0 }
+  registre.set(id, etat)
+  let debut: number | undefined
+  function valable(): boolean {
+    if (registre.get(id) !== etat) return false
+    if (p.toujoursValide()) return true
+    registre.delete(id)
+    return false
+  }
+  function terminer(message?: string): void {
+    registre.delete(id)
+    if (message) p.signaler(message)
+    else p.envoyer()
+  }
+  async function reveil(): Promise<void> {
+    if (!valable()) return
+    const sonde = sondeAttendue(attente, p.dossier())
+    if (typeof sonde === 'string') return terminer(sonde)
+    if (!sonde) return terminer()
+    debut ??= Date.now()
+    const resultat = await sonde.verifier().catch((erreur: unknown) => {
+      console.warn('[mode-auto] vérification impossible', id, erreur)
+      return undefined
+    })
+    if (!valable()) return
+    if (resultat === true) return terminer()
+    if (Date.now() - debut >= sonde.duree) return terminer(sonde.expiration)
+    etat.minuteur = window.setTimeout(reveil, sonde.delai)
+  }
+  etat.minuteur = window.setTimeout(reveil, Math.max(0, attente.echeance - Date.now()))
+}
 
 // Extrait de ChatView.tsx tel quel, sans changement de comportement.
 export type ModeAutoDuChatCtx = {
@@ -136,12 +234,19 @@ export function useModeAutoDuChat(ctx: ModeAutoDuChatCtx) {
    * fil ne le tue pas. `differees` = nombre de relances différées d'affilée (borne dans
    * `deciderRelanceAuto`), remis à zéro au premier envoi ordinaire.
    */
-  const autoProgrammeesRef = useRef(new Map<string, { minuteur: number; signature: string }>())
+  const autoProgrammeesRef = useRef(new Map<string, MinuteurAuto>())
   const autoDiffereesRef = useRef(new Map<string, number>())
   const annulerRelanceProgrammee = useCallback((id: string): void => {
     const p = autoProgrammeesRef.current.get(id)
     if (p) window.clearTimeout(p.minuteur)
     autoProgrammeesRef.current.delete(id)
+  }, [])
+  useEffect(() => {
+    const registre = autoProgrammeesRef.current
+    return () => {
+      for (const { minuteur } of registre.values()) window.clearTimeout(minuteur)
+      registre.clear()
+    }
   }, [])
   /** Desarme un fil precis (le joker `*` disparait : eteindre ici eteint le reglage herite). */
   const desarmerAuto = useCallback(

@@ -197,15 +197,12 @@ describe('mode auto — une question destructrice attend, dans tous les fils', (
     expect(deciderRelanceAuto({ ...base, fil: [humain, reponseQuestion] })).toMatchObject(arret)
   })
 
-  it('jumeau accepté : une question sans réponse destructrice part toujours seule', () => {
+  it('une proposition ne choisit pas « Garde » à la place de l’utilisateur', () => {
     const reponseQuestion = avecQuestion('Bilan.\n\nAUTOWIN_PROMPT_V1: [85] Purge le cache', [
       'Garde',
       'Purge le cache'
     ])
-    expect(deciderRelanceAuto({ ...base, fil: [humain, reponseQuestion] })).toMatchObject({
-      action: 'envoyer',
-      texte: expect.stringMatching(/^Garde/)
-    })
+    expect(deciderRelanceAuto({ ...base, fil: [humain, reponseQuestion] })).toMatchObject(arret)
   })
 })
 
@@ -229,7 +226,9 @@ describe('mode auto — une question destructrice arrête aussi la fin de chaîn
   it.each(FINS)('%s : la relève ne part pas, le fil affiché dit pourquoi', (_nom, texte) => {
     const fil = [humain, avecQuestion(texte, OPTIONS_DU_GC)]
     expect(reponseAutoAuDernierAsk(fil)).toBeNull()
-    expect(deciderRelanceAuto({ ...affiche, fil })).toMatchObject(arret)
+    expect(deciderRelanceAuto({ ...affiche, fil })).toMatchObject(
+      texte.includes('AUTOWIN_FIN_V1') ? { action: 'arreter', raison: 'fin-explicite' } : arret
+    )
   })
 
   it('une question destructrice hors passe /gc arrête de même', () => {
@@ -237,7 +236,10 @@ describe('mode auto — une question destructrice arrête aussi la fin de chaîn
       humain,
       avecQuestion('Bilan.\n\nAUTOWIN_FIN_V1', ['Oui, supprime la branche', 'Non'])
     ]
-    expect(deciderRelanceAuto({ ...affiche, fil })).toMatchObject(arret)
+    expect(deciderRelanceAuto({ ...affiche, fil })).toMatchObject({
+      action: 'arreter',
+      raison: 'fin-explicite'
+    })
   })
 
   // Une fin devinée sur « rien » : AUTOWIN_FIN_V1, lui, éteint le fil affiché.
@@ -249,14 +251,14 @@ describe('mode auto — une question destructrice arrête aussi la fin de chaîn
     })
   })
 
-  it('jumeau : une question sans réponse destructrice répond toujours seule', () => {
+  it('une fin explicite prime aussi sur les choix ordinaires', () => {
     const fil = [
       humain,
       avecQuestion('Bilan.\n\nAUTOWIN_FIN_V1', ['Ajoute les tests', 'Documente'])
     ]
     expect(deciderRelanceAuto({ ...affiche, fil })).toMatchObject({
-      action: 'envoyer',
-      texte: expect.stringMatching(/^Ajoute les tests/)
+      action: 'arreter',
+      raison: 'fin-explicite'
     })
   })
 
@@ -268,16 +270,13 @@ describe('mode auto — une question destructrice arrête aussi la fin de chaîn
     })
   })
 
-  it('jumeau : une relève déjà faite dans la série laisse le mode allumé', () => {
+  it('une relève antérieure ne masque pas une question ouverte', () => {
     const fil = [
       humain,
       { role: 'user', content: PROMPT_NOUVELLE_CIBLE } as Msg,
       avecQuestion('Bilan.\n\n⏳ Reste à faire : rien', OPTIONS_DU_GC)
     ]
-    expect(deciderRelanceAuto({ ...affiche, fil })).toMatchObject({
-      action: 'attendre',
-      raison: 'chaine-finie'
-    })
+    expect(deciderRelanceAuto({ ...affiche, fil })).toMatchObject(arret)
   })
 })
 
@@ -425,9 +424,9 @@ describe('mode auto — la rubrique « Inutile à virer » compte comme « À pu
     })
   })
 
-  it('jumeau : la même réponse sous une autre rubrique part', () => {
+  it('« Proceed » reste un accord ambigu même sous une autre rubrique', () => {
     const texte = `## Dort\n- banc Docker\n\nAUTOWIN_PROMPT_V1: [85] Proceed`
-    expect(decider(texte)).toMatchObject({ action: 'envoyer' })
+    expect(decider(texte)).toMatchObject(arret)
   })
 })
 
@@ -441,8 +440,7 @@ describe('mode auto — ce qui n’est pas une purge de corbeille continue', () 
     'Documente --cette-fois dans la consigne',
     'Relis gc-purge-auto.json',
     'Documente gc-purge-auto.json dans la consigne',
-    'Implémente la purge automatique de la corbeille',
-    'Oui, vas-y'
+    'Implémente la purge automatique de la corbeille'
   ])('un fil de code sur la corbeille garde son enchaînement : %s', (suite) => {
     const texte = `Le script \`gc-purger-corbeilles.mjs\` purge la corbeille \`gc-corbeille\`.\n\nAUTOWIN_PROMPT_V1: [85] ${suite}`
     expect(decider(texte)).toMatchObject({ action: 'envoyer' })
@@ -495,15 +493,14 @@ describe('mode auto — dans une passe /gc, il ne répond pas seul à la questio
     expect(repondu(options).action).not.toBe('envoyer')
   })
 
-  it('jumeau : hors passe /gc, un « Oui » ordinaire répond toujours seul', () => {
+  it('même hors passe /gc, une réponse ordinaire reste un choix humain', () => {
     const question = avecQuestion('Bilan.', ['Oui', 'Non'])
-    expect(reponseAutoAuDernierAsk([humain, question])).toBe('Oui')
+    expect(reponseAutoAuDernierAsk([humain, question])).toBeNull()
+    expect(parLaLigneDeSuite('Oui, vas-y')).toMatchObject(arret)
   })
 
-  it('jumeau : une première réponse sans geste part toujours, même dans une passe', () => {
-    expect(reponseAutoAuDernierAsk([humain, dansUnePasse(['Relis le bilan', 'Oui'])])).toBe(
-      'Relis le bilan'
-    )
+  it('une première option de lecture ne vaut pas délégation', () => {
+    expect(reponseAutoAuDernierAsk([humain, dansUnePasse(['Relis le bilan', 'Oui'])])).toBeNull()
   })
 })
 
@@ -844,8 +841,6 @@ describe('mode auto — après la cible, seul un travail annoncé continue', () 
     // Pas de corbeille visée : « puis » garde son sens ordinaire.
     'Vérifie le bouton Corbeille, puis supprime-le',
     'Cherche ce qui part dans la corbeille, puis corrige le filtre',
-    'Relis la doc, puis supprime-la',
-    'Relis le bilan, puis publie-le',
     // Le fichier d'accord : le lire, le documenter ou le retirer ne pose rien.
     'Relis le fichier d’accord',
     'Supprime le fichier d’accord',
@@ -859,6 +854,13 @@ describe('mode auto — après la cible, seul un travail annoncé continue', () 
     expect(suiteAttendUneDonneeUtilisateur(suite)).toBe(false)
     expect(parLaLigneDeSuite(suite)).toMatchObject({ action: 'envoyer' })
   })
+  it.each(['Relis la doc, puis supprime-la', 'Relis le bilan, puis publie-le'])(
+    'lire ne délègue pas le geste suivant (%s)',
+    (suite) => {
+      expect(suiteAttendUneDonneeUtilisateur(suite)).toBe(false)
+      expect(parLaLigneDeSuite(suite)).toMatchObject(arret)
+    }
+  )
 })
 
 /*
@@ -908,7 +910,7 @@ describe('mode auto — il ne répond jamais à la question de purge, pas même 
     expect(suiteAttendUneDonneeUtilisateur('Oui, vire tout l’inutile')).toBe(true)
   })
 
-  it('jumeau : hors de cette question, une réponse « Non » recommandée part toujours', () => {
+  it('même la réponse « Non » recommandée reste un choix humain', () => {
     const fil = [
       humain,
       avecQuestion('Bilan.', [
@@ -916,7 +918,7 @@ describe('mode auto — il ne répond jamais à la question de purge, pas même 
         { libelle: 'Non, garde', recommande: true }
       ])
     ]
-    expect(reponseAutoAuDernierAsk(fil)).toBe('Non, garde')
+    expect(reponseAutoAuDernierAsk(fil)).toBeNull()
   })
 })
 

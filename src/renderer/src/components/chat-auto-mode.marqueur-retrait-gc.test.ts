@@ -129,11 +129,7 @@ describe('mode auto — une suite marquée par le /gc attend toujours l’utilis
       ],
       true
     )
-    expect(decision).toMatchObject({ action: 'envoyer' })
-    const texte = decision.action === 'envoyer' ? decision.texte : ''
-    expect(texte).toContain('Relis le bilan du /gc')
-    expect(texte).not.toContain('rustup')
-    expect(texte).not.toContain('docker rm')
+    expect(decision).toMatchObject({ action: 'arreter', raison: 'suite-attend-utilisateur' })
   })
 
   it.each([
@@ -156,7 +152,7 @@ describe('mode auto — une suite marquée par le /gc attend toujours l’utilis
     }
   )
 
-  it('jumeau : une option ordinaire avec un texte d’envoi part toujours seule', () => {
+  it('une option avec texte d’envoi exige une délégation', () => {
     expect(
       parLaQuestion([
         {
@@ -166,19 +162,16 @@ describe('mode auto — une suite marquée par le /gc attend toujours l’utilis
         },
         { libelle: 'Garde tout' }
       ])
-    ).toMatchObject({
-      action: 'envoyer',
-      texte: expect.stringMatching(/^Relis le bilan du \/gc et résume-le/)
-    })
+    ).toMatchObject({ action: 'arreter', raison: 'suite-attend-utilisateur' })
   })
 
-  it('jumeau : une option ordinaire recommandée part toujours seule', () => {
+  it('une option recommandée exige aussi une délégation', () => {
     expect(
       parLaQuestion([
         { libelle: 'Relis le bilan du /gc', recommande: true },
         { libelle: 'Garde tout' }
       ])
-    ).toMatchObject({ action: 'envoyer' })
+    ).toMatchObject({ action: 'arreter', raison: 'suite-attend-utilisateur' })
   })
 
   it('une suite marquée ne part pas avec la première, en suite secondaire', () => {
@@ -195,11 +188,18 @@ describe('mode auto — une suite ordinaire, sans marqueur, part toujours seule'
     'Lance les tests de scripts/gc-caches-outils.mjs',
     'Relis le bilan du /gc et dis-moi ce qui dort',
     'Corrige la rubrique « Dort » du bilan du /gc',
-    // Suite réelle de l'historique (mesure du 10/12/2026), arrêtée à tort tant que « dort » et
-    // `docker rm` étaient des mots de la règle : elle parle de la règle, elle ne retire rien.
-    'Dans le fil conv-2433, ajoute « dort » et docker rm à la protection du mode auto (objections de la 5e relecture), puis fais relire et publie.'
+    'Ajoute « dort » et docker rm à la protection du mode auto, puis fais relire.'
   ])('%s', (suite) => {
     expect(suiteAttendUneDonneeUtilisateur(suite)).toBe(false)
     expect(parLaLigneDeSuite(suite)).toMatchObject({ action: 'envoyer' })
+  })
+  it('la même correction suivie d’une publication attend la personne', () => {
+    const suite =
+      'Ajoute « dort » et docker rm à la protection du mode auto, puis fais relire et publie.'
+    expect(suiteAttendUneDonneeUtilisateur(suite)).toBe(false)
+    expect(parLaLigneDeSuite(suite)).toMatchObject({
+      action: 'arreter',
+      raison: 'suite-attend-utilisateur'
+    })
   })
 })

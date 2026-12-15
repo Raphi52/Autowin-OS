@@ -100,7 +100,7 @@ describe('deciderRelanceAuto — envoi', () => {
 })
 
 describe('fin de chaîne — proposer une cible au lieu d’éteindre (conv-307)', () => {
-  it('DEMANDE une nouvelle cible sur « rien » quand le fil est AFFICHÉ', () => {
+  it('demande une nouvelle cible seulement sur demande explicite', () => {
     const fil = [agent(REPONSE_RIEN)]
     expect(deciderRelanceAuto({ ...base, fil, proposerNouvelleCible: true })).toMatchObject({
       action: 'envoyer',
@@ -118,7 +118,7 @@ describe('fin de chaîne — proposer une cible au lieu d’éteindre (conv-307)
       })
     ).toMatchObject({ action: 'attendre', raison: 'chaine-finie' })
   })
-  it('un fil d’ARRIÈRE-PLAN garde l’arrêt : pas de tour payant sur ce qu’on ne regarde pas', () => {
+  it('sans recherche demandée, aucune relève ne part', () => {
     const fil = [agent(REPONSE_RIEN)]
     expect(deciderRelanceAuto({ ...base, fil })).toMatchObject({ action: 'arreter' })
   })
@@ -331,7 +331,7 @@ describe('le mode auto reste accroché à la tâche initiale', () => {
   it('l’anti-boucle survit à l’ancrage : la même suite deux fois n’est pas renvoyée', () => {
     const fil = [
       demande('ma demande de départ'),
-      reponse('👉 Recommandé — suite\nAUTOWIN_PROMPT_V1: Refais la même chose')
+      reponse('👉 Recommandé — suite\nAUTOWIN_PROMPT_V1: Rejoue les tests du module')
     ]
     const premier = deciderRelanceAuto({
       actif: true,

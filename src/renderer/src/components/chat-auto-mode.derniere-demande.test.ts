@@ -25,12 +25,12 @@ const demande = (texte: string, orientation?: boolean): Msg =>
   }) as unknown as Msg
 const reponse = (texte: string): Msg =>
   ({ role: 'assistant', parts: [{ kind: 'text', text: texte }] }) as unknown as Msg
-const question = (options: string[]): Msg =>
+const question = (options: string[], sujet = 'Quelle cible ?'): Msg =>
   ({
     role: 'assistant',
     parts: [
-      { kind: 'text', text: 'Quelle cible ensuite ?' },
-      { kind: 'action', name: 'ask', ok: true, data: { question: 'Quelle cible ?', options } }
+      { kind: 'text', text: 'Choix technique.' },
+      { kind: 'action', name: 'ask', ok: true, data: { question: sujet, options } }
     ]
   }) as unknown as Msg
 
@@ -117,7 +117,8 @@ describe('l’envoi automatique dit qu’il n’a PAS été tapé par l’utilis
 
 describe('la réponse choisie seule par le mode auto est ancrée', () => {
   it('sinon l’option recommandée par l’agent deviendrait la demande d’ancrage', () => {
-    const fil = [demande('Répare le bouton mode auto'), question(['Voie A', 'Voie B'])]
+    const mandat = 'Choisis toi-même entre JSON et YAML pour le format local.'
+    const fil = [demande(mandat), question(['JSON', 'YAML'], 'Quel format local ?')]
     const d = deciderRelanceAuto({
       actif: true,
       occupe: false,
@@ -128,11 +129,8 @@ describe('la réponse choisie seule par le mode auto est ancrée', () => {
     })
     expect(d.action).toBe('envoyer')
     if (d.action !== 'envoyer') return
-    expect(d.texte.startsWith('Voie A')).toBe(true)
-    expect(d.texte).toContain('« Répare le bouton mode auto »')
-    // Le tour suivant relit l'ancre dans cet envoi, pas « Voie A ».
-    expect(derniereDemandeHumaine([...fil, demande(d.texte), reponse('fait')])).toBe(
-      'Répare le bouton mode auto'
-    )
+    expect(d.texte.startsWith('JSON')).toBe(true)
+    expect(d.texte).toContain('« ' + mandat + ' »')
+    expect(derniereDemandeHumaine([...fil, demande(d.texte), reponse('fait')])).toBe(mandat)
   })
 })

@@ -77,8 +77,11 @@ async function monter(
 }
 
 describe('ChatView — le clic automatique sur les candidats', () => {
-  it('(a) un scout qui SE TERMINE en mode auto lance le workflow sur la ligne choisie', async () => {
-    const { pilotChat, emettre } = await monter([], true)
+  it('(a) le workflow complet est demandé pour la ligne choisie, publication comprise', async () => {
+    const { pilotChat, emettre } = await monter(
+      [{ role: 'user', content: 'Traite et publie le candidat « Ligne choisie ».' }],
+      true
+    )
     await act(async () => {
       emettre({ conversationId: 'A', kind: 'delta', text: TEXTE_SCOUT, streamId: 's' })
     })
@@ -95,6 +98,19 @@ describe('ChatView — le clic automatique sur les candidats', () => {
       'Ligne ecartee'
     )
   })
+
+  it.each(['scout', 'Oui', 'Traite et publie le candidat « Autre piste ».'])(
+    'une case cochée sans mandat pour ce candidat ne lance rien (%s)',
+    async (content) => {
+      const { pilotChat, emettre } = await monter([{ role: 'user', content }], true)
+      await act(async () =>
+        emettre({ conversationId: 'A', kind: 'delta', text: TEXTE_SCOUT, streamId: 's' })
+      )
+      await act(async () => emettre({ conversationId: 'A', kind: 'done' }))
+      expect(h!.container.querySelector('[data-testid="candidats-pick"]')).not.toBeNull()
+      expect(pilotChat).not.toHaveBeenCalled()
+    }
+  )
 
   it('(b) une conversation ROUVERTE ne relance pas un workflow deja paye', async () => {
     const { pilotChat } = await monter(messageTermine(), true)

@@ -57,16 +57,16 @@ function jouerSerie(reponses: Msg[]): { releves: number; fil: Msg[]; derniere: s
 }
 
 describe('relève du mode auto — une seule par série automatique', () => {
-  it('cycle relève → ask répondu seul → travail → « rien » : PAS de deuxième relève', () => {
+  it('la relève attend le choix humain et ne lance pas un second tour', () => {
     const serie = jouerSerie([
       askMsg(['Ajoute les tests du module', 'Documente le module']),
       agent(RIEN)
     ])
     expect(serie.releves).toBe(1)
-    expect(serie.derniere).toBe('chaine-finie')
+    expect(serie.derniere).toBe('arreter')
   })
 
-  it('le fil suffit : après un redémarrage (mémoire vide), la relève déjà dans le fil compte', () => {
+  it('après redémarrage, la relève compte et sa réponse automatique ne clôt pas la question', () => {
     const fil = [
       humain(DEMANDE),
       agent(RIEN),
@@ -77,8 +77,8 @@ describe('relève du mode auto — une seule par série automatique', () => {
     ]
     expect(relevesDepuisHumain(fil)).toBe(1)
     expect(deciderRelanceAuto({ ...base, fil })).toMatchObject({
-      action: 'attendre',
-      raison: 'chaine-finie'
+      action: 'arreter',
+      raison: 'suite-attend-utilisateur'
     })
   })
 
@@ -115,22 +115,15 @@ describe('relève du mode auto — une seule par série automatique', () => {
   })
 })
 
-/*
- * LA RELÈVE NE PROMET PLUS D'ATTENDRE. (2026-10-16) : elle disait « et attends mon
- * choix », alors que `reponseAutoAuDernierAsk` répond SEUL à la question qu'elle demande. L'agent a
- * pris l'option envoyée pour une dérive et a refusé de l'exécuter ; l'utilisateur a tranché :
- * « trust le pouvoir du mode auto ». Le texte change, donc les relèves DÉJÀ écrites dans les fils
- * (et dans `dernierPromptEnvoye`) doivent rester reconnues, sinon la relève repartirait en double.
- */
+// Les anciennes relèves restent détectées après le changement du texte proposé.
 const RELEVE_AVANT_CONV_996 =
   'La chaîne de ce fil est terminée. Ne lance aucun chantier : propose-moi avec `ask` 2 à 10 ' +
   'nouvelles cibles concrètes issues de ce qui vient d’être fait, et attends mon choix.'
 
-describe('texte de la relève — l’option recommandée part seule', () => {
-  it('annonce que l’option recommandée partira seule, sans promettre d’attendre un choix', () => {
-    expect(PROMPT_NOUVELLE_CIBLE).not.toMatch(/attends mon choix/i)
-    expect(PROMPT_NOUVELLE_CIBLE).toMatch(/option recommandée/)
-    expect(PROMPT_NOUVELLE_CIBLE).toMatch(/partira seule/)
+describe('texte de la relève — la personne garde le choix', () => {
+  it('ne promet pas de choisir automatiquement', () => {
+    expect(PROMPT_NOUVELLE_CIBLE).toContain('attends ma décision')
+    expect(PROMPT_NOUVELLE_CIBLE).not.toContain('partira seule')
   })
 
   it('une relève à l’ANCIEN texte, déjà dans le fil, compte encore : pas de deuxième relève', () => {
@@ -144,8 +137,8 @@ describe('texte de la relève — l’option recommandée part seule', () => {
     ]
     expect(relevesDepuisHumain(fil)).toBe(1)
     expect(deciderRelanceAuto({ ...base, fil })).toMatchObject({
-      action: 'attendre',
-      raison: 'chaine-finie'
+      action: 'arreter',
+      raison: 'suite-attend-utilisateur'
     })
   })
 

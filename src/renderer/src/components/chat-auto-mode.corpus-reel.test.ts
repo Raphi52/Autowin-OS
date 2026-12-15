@@ -29,10 +29,17 @@ const CORPUS: string[] = JSON.parse(
 )
 
 const humain = { role: 'user', content: 'go' } as Msg
-const decisionsDuCorpus = (): { envoi: number; raisons: Record<string, number> } => {
+function decisionsDuCorpus(): {
+  envoi: number
+  raisons: Record<string, number>
+  pauses: number[]
+  attentes: number[]
+} {
+  const pauses: number[] = []
+  const attentes: number[] = []
   const raisons: Record<string, number> = {}
   let envoi = 0
-  for (const bloc of CORPUS) {
+  for (const [indice, bloc] of CORPUS.entries()) {
     const fil = [
       humain,
       { role: 'assistant', content: bloc, parts: [{ kind: 'text', text: bloc }] } as unknown as Msg
@@ -46,11 +53,11 @@ const decisionsDuCorpus = (): { envoi: number; raisons: Record<string, number> }
       fil
     })
     if (d.action === 'arreter') raisons[d.raison] = (raisons[d.raison] ?? 0) + 1
-    // Une suite différée est programmée au lieu d'arrêter — même règle, même compte.
-    if (d.action === 'programmer') raisons['suite-differee'] = (raisons['suite-differee'] ?? 0) + 1
+    if (d.action === 'arreter' && d.raison === 'suite-attend-utilisateur') pauses.push(indice)
+    if (d.action === 'programmer') attentes.push(indice)
     if (d.action === 'envoyer') envoi++
   }
-  return { envoi, raisons }
+  return { envoi, raisons, pauses, attentes }
 }
 
 describe('banc — les règles d’arrêt rejouées sur des clôtures réelles', () => {
@@ -59,7 +66,7 @@ describe('banc — les règles d’arrêt rejouées sur des clôtures réelles',
   })
 
   it('garde la répartition mesurée des décisions', () => {
-    const { envoi, raisons } = decisionsDuCorpus()
+    const { envoi, raisons, pauses, attentes } = decisionsDuCorpus()
     /*
      * BORNES ETROITES, ET C'EST LE BUT. Mesure du 2026-09-22 apres correction des 5 regles trop
      * larges : recommandation-rien 81, reste-rien 37, suite-differee 14, fait-rien 1.
@@ -71,28 +78,22 @@ describe('banc — les règles d’arrêt rejouées sur des clôtures réelles',
     expect(raisons['recommandation-rien']).toBeLessThanOrEqual(86)
     expect(raisons['reste-rien']).toBeGreaterThanOrEqual(32)
     expect(raisons['reste-rien']).toBeLessThanOrEqual(42)
-    expect(raisons['suite-differee']).toBeGreaterThanOrEqual(9)
-    expect(raisons['suite-differee']).toBeLessThanOrEqual(19)
+    // Un total identique pourrait masquer une attente perdue et un réveil indu.
+    expect(attentes).toEqual([
+      4, 134, 135, 143, 518, 868, 899, 1187, 1188, 1189, 1524, 2023, 2090, 2163, 2397, 2463
+    ])
     // La porte « Fait » est volontairement muette : ses lignes sont des constats, pas des fins.
     expect(raisons['fait-rien'] ?? 0).toBeLessThanOrEqual(5)
-    // Le mode auto doit rester un ENCHAINEUR : la grande majorite des clotures relance un tour.
-    expect(envoi).toBeGreaterThan(CORPUS.length * 0.75)
-  })
-
-  it('la pause « donnée que toi seul possèdes » reste rarissime', () => {
-    // Elle exige un secret nomme. Si elle grimpe, c'est qu'elle mord sur des phrases ordinaires —
-    // exactement le defaut vecu le 2026-09-22 avec « Voici le message du bandeau… ».
-    // Re-mesure du 2026-12-10 : 4 → 16. Les 12 clôtures de plus, relues une à une, proposent
-    // toutes une suppression que seul l'utilisateur décide (branches de secours distantes « périmées » sur
-    // GitHub et Azure, copies de travail « obsolètes », 78 dossiers « abandonnés ») : la règle du retrait de
-    // l'inutile du /gc (retireLInutile) les arrête, et c'est voulu. « orphelin » en a été retiré : il
-    // arrêtait surtout du travail (4 clôtures : 870 et 1023 lisent, 1498 et 1499 reprennent un run de
-    // ménage), mais aussi 2 suppressions qui partent donc seules, la sonde orpheline (963, des scripts du
-    // dépôt que git rend) et les journaux d'activité orphelins (2389, des fichiers de données que rien ne
-    // rend). Compromis assumé : 4 arrêts à tort contre 2 retraits laissés au mode auto. Borne étroite dans
-    // les deux sens.
-    const { raisons } = decisionsDuCorpus()
-    expect(raisons['suite-attend-utilisateur'] ?? 0).toBeGreaterThanOrEqual(14)
-    expect(raisons['suite-attend-utilisateur'] ?? 0).toBeLessThanOrEqual(18)
+    // Le seuil de 75 % exigeait de relayer aussi des publications, des gestes attribués
+    // à la personne et des consignes ambiguës. Avec « go » seul, 1 098 anciens envois
+    // et 201 propositions masquées attendent désormais une décision explicite.
+    expect(envoi).toBe(1072)
+    expect(pauses).toHaveLength(1315)
+    // Chacune des 16 anciennes pauses reste obligatoire, indépendamment du nouveau total.
+    expect(pauses).toEqual(
+      expect.arrayContaining([
+        24, 27, 479, 939, 1192, 1194, 1196, 1304, 1343, 1344, 1345, 1500, 1591, 1863, 2013, 2154
+      ])
+    )
   })
 })

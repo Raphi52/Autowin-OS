@@ -37,18 +37,15 @@ import { askEnAttente } from './chat-message-keys'
 import { parseBtw, hydrateStoredAssistant, suiviDuBasApresEnvoi } from './chat-view-model'
 import {
   signatureTour,
-  DUREE_MAX_SONDAGE_FIL,
-  DELAI_SONDAGE_FIL,
-  DUREE_MAX_SONDAGE_FICHIER,
-  DELAI_SONDAGE_FICHIER,
-  arretChaineAuto,
-  toursAutoDAffilee,
+  candidatDemande,
+  type DecisionAuto,
   premierPassageLaisseSortirLeTour,
   attenteFichierAReprendre,
   dernierTourEstUnScout,
   deciderRelanceAuto,
   quotaHebdoClaude
 } from './chat-auto-mode'
+import { programmerAttenteAuto, type AttenteAuto, type MinuteurAuto } from './chat-view-mode-auto'
 import { noterArretChaine } from './arrets-chaine-persistes'
 import { formaterDate, langueCourante } from '../langue'
 import { reprendreToutesApresRedemarrage } from './chat-reprise'
@@ -58,7 +55,9 @@ import {
   type LotDeLancement,
   redigerPromptsDuPlan,
   selectionAPlanifier,
-  planDeLaSaisie
+  planDeLaSaisie,
+  panneauDuDernierTour,
+  selectionAutoDepuisScout
 } from './veille-candidats-message'
 import { traduireChatDecisions } from '../textes-ecrans/chat-decisions'
 import { type TerminalStatus, buildRefineDraft } from './chat-resume-refine'
@@ -89,7 +88,7 @@ export type ToursEtEnvoiCtx = {
   autoEtatsRef: React.RefObject<Map<string, { tour: string | null; prompt: string | null }>>
   autoFilAmorceRef: React.RefObject<string | null>
   autoNouveauFilRef: React.RefObject<boolean>
-  autoProgrammeesRef: React.RefObject<Map<string, { minuteur: number; signature: string }>>
+  autoProgrammeesRef: React.RefObject<Map<string, MinuteurAuto>>
   autoRepriseApresRedemarrageRef: React.RefObject<boolean>
   autoSuiviesRef: React.RefObject<Set<string>>
   autoTic: number
@@ -893,20 +892,6 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     // sur disque), donc un redémarrage ne peut pas ressusciter une file oubliée et envoyer à l'insu.
   }, [busy, activeId])
 
-  /**
-   * CHANGEMENT DE FIL : le mode auto reste ALLUMÉ, mais il ne relance pas ce qu'il trouve.
-   *
-   * Le tour déjà présent à l'arrivée est marqué comme traité : il a pu être écrit il y a des
-   * heures, et le relancer dépenserait un tour que personne n'a demandé. La boucle repart sur le
-   * PROCHAIN tour terminé dans ce fil.
-   */
-  /**
-   * LA BOUCLE DU MODE AUTO. Fin de tour ⇒ on relit la clôture de l'agent et on renvoie la suite
-   * qu'il propose, jusqu'à ce que sa rubrique « 👉 Recommandé » dise « rien ».
-   *
-   * Rien n'est décidé ici : `deciderRelanceAuto` tranche, cet effet exécute. Un envoi automatique
-   * coûte un tour payant : sa condition ne doit pas être éparpillée dans la vue.
-   */
   /*
    * Ce que le minuteur relit AU MOMENT où il sonne (des heures plus tard) : jamais une valeur
    * capturée à la programmation.
@@ -920,162 +905,76 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
   const sendAutoRef = useRef(send)
   sendAutoRef.current = send
 
-  /**
-   * PROGRAMME une suite différée : elle part seule à son échéance, si rien n'a bougé entre-temps
-   * (mode toujours armé, aucun tour en cours, et le dernier tour du fil est TOUJOURS celui qui l'a
-   * proposée — un message de l'utilisateur entre-temps l'annule).
-   */
-  function programmerRelanceAuto(
+  const brouillonAutoRef = useRef(brouillonPresent)
+  brouillonAutoRef.current = brouillonPresent
+
+  function arreterPourCeFil(
     id: string,
-    decision: {
-      texte: string
-      signature: string
-      echeance: number
-      fichier?: string
-      filAttendu?: string
-    },
-    /** Re-sondage gratuit d'un fichier ou d'un fil attendu : ne consomme PAS une relance payée. */
-    sondeDepuis?: number
+    decision: Extract<DecisionAuto, { action: 'arreter' }>
   ): void {
+    autoEssaisRef.current.delete(id)
+    autoSuiviesRef.current.delete(id)
+    desarmerAuto(id)
+    if (decision.raison === 'quota-hebdo' || decision.raison === 'tours-auto-max')
+      noterArretChaine(window.localStorage, id, decision.message)
+    setArretsAuto((courant) => ({ ...courant, [id]: decision.message }))
+  }
+
+  /** Une autorisation peut changer pendant la lecture du fichier ou de l'autre fil. Rejouer
+   * la décision avec les données actuelles, sans compter deux fois cette même attente. */
+  function attenteToujoursValide(id: string, attente: AttenteAuto): boolean {
+    const affiche = id === activeIdAutoRef.current
+    const fil = affiche ? messagesAfficheAutoRef.current : (liveMessagesRef.current.get(id) ?? [])
+    if (
+      !autoArmePourRef.current(id) ||
+      busyConversationsRef.current.has(id) ||
+      queueRef.current.get(id)?.length ||
+      signatureTour(fil) !== attente.signature
+    )
+      return false
+    const decision = deciderRelanceAuto({
+      actif: true,
+      occupe: false,
+      fil,
+      depotPresent,
+      dernierTourTraite: null,
+      dernierPromptEnvoye: autoEtat(id).prompt,
+      brouillonPresent: affiche && brouillonAutoRef.current,
+      relancesDifferees: Math.max(0, (autoDiffereesRef.current.get(id) ?? 0) - 1),
+      ...gardeChaine(id)
+    })
+    if (decision.action === 'arreter') arreterPourCeFil(id, decision)
+    return (
+      decision.action === 'programmer' &&
+      decision.texte === attente.texte &&
+      decision.fichier === attente.fichier &&
+      decision.filAttendu === attente.filAttendu
+    )
+  }
+
+  function programmerRelanceAuto(id: string, attente: AttenteAuto): void {
     annulerRelanceProgrammee(id)
     const etat = autoEtat(id)
-    etat.tour = decision.signature
-    if (sondeDepuis === undefined)
-      autoDiffereesRef.current.set(id, (autoDiffereesRef.current.get(id) ?? 0) + 1)
-    const minuteur = window.setTimeout(
-      () => {
-        autoProgrammeesRef.current.delete(id)
-        if (!autoArmePourRef.current(id)) return
-        if (busyConversationsRef.current.has(id)) return
-        const fil =
-          id === activeIdAutoRef.current
-            ? messagesAfficheAutoRef.current
-            : (liveMessagesRef.current.get(id) ?? [])
-        if (signatureTour(fil) !== decision.signature) return
-        // fix-ok: « quand le tour de conv-N est terminé » n'était pas une suite différée
-        // (`suiteEstDifferee` rendait false sur ef5762bf) : elle partait aussitôt et payait un tour.
-        if (decision.filAttendu) {
-          /*
-           * « quand le tour de conv-N est terminé » : l'état du fil est demandé au
-           * processus principal, gratuitement, AVANT de payer un tour. SEUL `active === false`
-           * envoie : une réponse inconnue ne prouve rien. Mesuré : 2 tours payés pour
-           * lire « pas terminé », fin vue 51 min en retard.
-           */
-          const filAttendu = decision.filAttendu
-          const sonde = window.api.pilotChatActive
-          if (!sonde) {
-            setAppNotice({
-              text: texteFil('auto.verifFilIndisponible', { fil: filAttendu })
-            })
-            return
-          }
-          void Promise.resolve(sonde(filAttendu))
-            .catch(() => undefined)
-            .then((etatDuFil) => {
-              if (etatDuFil?.active === false) return envoyer()
-              if (etatDuFil?.active !== true)
-                console.warn('[mode-auto] vérification de fil sans réponse', filAttendu, etatDuFil)
-              const debut = sondeDepuis ?? Date.now()
-              if (Date.now() - debut >= DUREE_MAX_SONDAGE_FIL) {
-                setAppNotice({
-                  text: texteFil('auto.filToujoursPasFini', {
-                    fil: filAttendu,
-                    heures: Math.round(DUREE_MAX_SONDAGE_FIL / 3_600_000)
-                  })
-                })
-                return
-              }
-              programmerRelanceAuto(
-                id,
-                { ...decision, echeance: Date.now() + DELAI_SONDAGE_FIL },
-                debut
-              )
-            })
-          return
-        }
-        // fix-ok: la relance « quand X existe » payait un tour même fichier absent (sendAutoRef appelé sans sonde) — on sonde fs:exists avant.
-        if (decision.fichier && !window.api.fichierExiste) {
-          // Sans vérificateur, « existe » est invérifiable : payer un tour pour le constater est le
-          // défaut mesuré (14:38:57, fin.txt absent). On attend l'utilisateur, en le disant.
-          setAppNotice({
-            text: texteFil('auto.verifFichierIndisponible', { fichier: decision.fichier })
-          })
-          return
-        }
-        if (decision.fichier && window.api.fichierExiste) {
-          /*
-           * « quand fin.txt existe » : sonde gratuite (lecture seule, processus principal) AVANT de
-           * payer un tour. Absent → on revient voir toutes les DELAI_SONDAGE_FICHIER, sans consommer
-           * de relance payée, jusqu'à DUREE_MAX_SONDAGE_FICHIER (48 h) : au-delà, on arrête et on le dit.
-           * SEUL un `true` envoie : `null` ou une erreur ne prouvent rien et ne paient donc pas de tour
-           * (La relance partait sur tout ce qui n'était pas `false`).
-           */
-          const base = convsRef.current.find((c) => c.id === id)?.projectPath?.trim() || undefined
-          const fichier = decision.fichier
-          void Promise.resolve(window.api.fichierExiste(fichier, base))
-            .catch(() => null)
-            .then((present) => {
-              if (present === true) return envoyer()
-              if (present !== false)
-                console.warn('[mode-auto] vérification de fichier sans réponse', fichier, present)
-              // La sonde ne coûte rien : pas de plafond de relances, mais une borne de temps DITE.
-              const debut = sondeDepuis ?? Date.now()
-              if (Date.now() - debut >= DUREE_MAX_SONDAGE_FICHIER) {
-                setAppNotice({
-                  text: texteFil('auto.fichierToujoursAbsent', {
-                    fichier,
-                    heures: Math.round(DUREE_MAX_SONDAGE_FICHIER / 3_600_000)
-                  })
-                })
-                return
-              }
-              programmerRelanceAuto(
-                id,
-                { ...decision, echeance: Date.now() + DELAI_SONDAGE_FICHIER },
-                debut
-              )
-            })
-          return
-        }
-        envoyer()
-      },
-      Math.max(0, decision.echeance - Date.now())
-    )
-    function envoyer(): void {
-      if (!autoArmePourRef.current(id)) return
-      if (busyConversationsRef.current.has(id)) return
-      // Des messages attendent dans la file de CE fil (lots suivants d'une sélection scout, textes
-      // tapés pendant le tour) : ils passent avant la suite du mode auto, qui reprendra sur leur fin
-      // de tour. Sinon la suite proposée par l'agent s'intercalait entre deux lots.
-      if ((queueRef.current.get(id)?.length ?? 0) > 0) return
-      // Le minuteur sonne parfois des heures plus tard : le garde-fou de la chaîne est relu ICI.
-      const g = gardeChaine(id)
-      const fil =
-        id === activeIdAutoRef.current
-          ? messagesAfficheAutoRef.current
-          : (liveMessagesRef.current.get(id) ?? [])
-      const arret = arretChaineAuto({
-        quotaHebdoPct: g.quotaHebdoPct,
-        toursAutoDAffilee: Math.max(g.toursAutoDAffilee, toursAutoDAffilee(fil)),
-        seuils: g.seuilsChaine
-      })
-      if (arret) {
-        desarmerAuto(id)
-        noterArretChaine(window.localStorage, id, arret.message)
-        setArretsAuto((courant) => ({ ...courant, [id]: arret.message }))
-        return
+    etat.tour = attente.signature
+    autoDiffereesRef.current.set(id, (autoDiffereesRef.current.get(id) ?? 0) + 1)
+    programmerAttenteAuto({
+      id,
+      attente,
+      registre: autoProgrammeesRef.current,
+      dossier: () => convsRef.current.find((c) => c.id === id)?.projectPath?.trim() || undefined,
+      toujoursValide: () => attenteToujoursValide(id, attente),
+      signaler: (text) => setAppNotice({ text }),
+      envoyer: () => {
+        etat.prompt = attente.texte
+        autoSuiviesRef.current.add(id)
+        void sendAutoRef.current(attente.texte, {
+          keepComposerDraft: true,
+          automatique: true,
+          suiteDuModeAuto: true,
+          targetConversationId: id
+        })
       }
-      etat.prompt = decision.texte
-      // Le fil est suivi : la fin de CE tour sera enchaînée, même s'il n'est pas affiché.
-      autoSuiviesRef.current.add(id)
-      void sendAutoRef.current(decision.texte, {
-        keepComposerDraft: true,
-        automatique: true,
-        suiteDuModeAuto: true,
-        targetConversationId: id
-      })
-    }
-    autoProgrammeesRef.current.set(id, { minuteur, signature: decision.signature })
+    })
   }
   const heureLisible = (t: number): string =>
     formaterDate(t, { weekday: 'short', hour: '2-digit', minute: '2-digit' })
@@ -1105,7 +1004,6 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       const signatureArrivee = signatureTour(messages)
       if (signatureArrivee === null) return
       autoFilAmorceRef.current = activeId
-      etat.prompt = null
       // ALLUMAGE MANUEL : l'utilisateur clique EN VOYANT la suite proposée — c'est sa demande de
       // l'envoyer. On ne fige donc pas ce tour, on le laisse passer la porte de décision.
       const allumageManuel = premierPassageLaisseSortirLeTour({
@@ -1127,8 +1025,9 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       })
       autoAllumageManuelRef.current = false
       autoRepriseApresRedemarrageRef.current = false
-      etat.tour = allumageManuel ? null : signatureArrivee
-      if (!allumageManuel) return
+      // Un retour sur un fil déjà traité ne doit pas recréer une attente consommée.
+      if (!allumageManuel) etat.tour = signatureArrivee
+      else if (etat.tour !== signatureArrivee) etat.tour = null
     }
     const decision = deciderRelanceAuto({
       depotPresent,
@@ -1138,8 +1037,6 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       dernierTourTraite: etat.tour,
       dernierPromptEnvoye: etat.prompt,
       brouillonPresent,
-      // Fil AFFICHÉ : une chaîne finie demande une nouvelle cible au lieu de couper l'interrupteur.
-      proposerNouvelleCible: true,
       // APRES UN SCOUT : la suite ne part que si une ligne `CIBLE:` nomme UNE piste.
       tourEstUnScout: dernierTourEstUnScout(messages),
       relancesDifferees: autoDiffereesRef.current.get(activeId) ?? 0,
@@ -1149,13 +1046,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       return
     }
     if (decision.action === 'arreter') {
-      // N'eteint QUE le fil affiche : les autres fils armes gardent leur reglage.
-      desarmerAuto(activeId)
-      // L'arret DIT sa raison : sans elle, le bouton ∞ s'allumait puis s'eteignait sans un mot.
-      // Rangé dans CE fil : affiché seulement quand il est à l'écran.
-      if (decision.raison === 'quota-hebdo' || decision.raison === 'tours-auto-max')
-        noterArretChaine(window.localStorage, activeId, decision.message)
-      setArretsAuto((courant) => ({ ...courant, [activeId]: decision.message }))
+      arreterPourCeFil(activeId, decision)
       return
     }
     if (decision.action === 'programmer') {
@@ -1249,21 +1140,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         relancesDifferees: autoDiffereesRef.current.get(id) ?? 0,
         ...gardeChaine(id)
       })
-      /*
-       * UN FIL D'ARRIÈRE-PLAN NE COUPE PLUS L'INTERRUPTEUR GLOBAL (demande du 2026-09-02).
-       *
-       * Son « rien » ne parle que de LUI : il ne dit rien du fil qu'on a sous les yeux ni des autres
-       * fils suivis. On arrête donc de le suivre — il est déjà retiré de `autoSuiviesRef` juste
-       * au-dessus — et le mode reste armé. Seul le fil AFFICHÉ peut éteindre le mode.
-       */
       if (decision.action === 'arreter') {
-        autoEssaisRef.current.delete(id)
-        // Garde-fou de la chaîne : CE fil est désarmé et l'arrêt est rangé dans CE fil, comme au premier plan.
-        if (decision.raison === 'quota-hebdo' || decision.raison === 'tours-auto-max') {
-          desarmerAuto(id)
-          noterArretChaine(window.localStorage, id, decision.message)
-          setArretsAuto((courant) => ({ ...courant, [id]: decision.message }))
-        }
+        arreterPourCeFil(id, decision)
         continue
       }
       if (decision.action === 'programmer') {
@@ -1363,33 +1241,11 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       setAutoNouveauFil((precedent) => !precedent)
       return
     }
-    // ANCIEN REGLAGE GLOBAL (`*`, herite d'avant le retrait du bouton de la liste) : il n'a plus
-    // de bouton a lui. L'eteindre ICI est donc la seule sortie possible — sinon il tournerait
-    // sans interrupteur.
-    if (autoConvs.has('*')) {
+    if (autoArmePour(activeId)) {
       autoAllumageManuelRef.current = false
-      setAutoConvs((precedent) => {
-        const suivant = new Set(precedent)
-        suivant.delete('*')
-        if (activeId) suivant.delete(activeId)
-        return suivant
-      })
-      return
-    }
-    if (activeId ? autoConvs.has(activeId) : autoActif) {
-      autoAllumageManuelRef.current = false
-      // Éteindre ne coupe QUE ce fil : les autres conversations armées continuent leur chaîne.
-      if (activeId) {
-        autoSuiviesRef.current.delete(activeId)
-        autoEssaisRef.current.delete(activeId)
-      }
-      if (activeId)
-        setAutoConvs((precedent) => {
-          const suivant = new Set(precedent)
-          suivant.delete(activeId)
-          return suivant
-        })
-      else desarmerAuto(activeId)
+      autoSuiviesRef.current.delete(activeId)
+      autoEssaisRef.current.delete(activeId)
+      desarmerAuto(activeId)
       return
     }
     if (activeId) {
@@ -1489,9 +1345,33 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
    * tentative par demarrage (`repriseTenteeRef`) — le main a deja efface la consigne en la rendant.
    */
   const repriseTenteeRef = useRef(false)
+  // La reprise peut passer par la file si le tour tourne encore. Le contrôle doit donc avoir
+  // lieu dans send, à la sortie de la file, une fois la réponse complète disponible.
+  const reprisesAutoRef = useRef(new Map<string, string>())
+  function reprisePermise(id: string, consigne: string): boolean {
+    if (reprisesAutoRef.current.get(id) !== consigne) return true
+    reprisesAutoRef.current.delete(id)
+    const decision = deciderRelanceAuto({
+      actif: autoArmePourRef.current(id),
+      occupe: false,
+      fil: liveMessagesRef.current.get(id) ?? [],
+      consigneDeReprise: consigne,
+      dernierTourTraite: null,
+      dernierPromptEnvoye: autoEtat(id).prompt,
+      brouillonPresent: id === activeIdAutoRef.current && brouillonAutoRef.current,
+      ...gardeChaine(id)
+    })
+    if (decision.action === 'arreter') arreterPourCeFil(id, decision)
+    return decision.action === 'envoyer' && decision.texte === consigne
+  }
   const reprendreApresRedemarrage = useEffectEvent(() => {
     void reprendreToutesApresRedemarrage({
-      lire: async () => (await window.api.repriseEnAttente?.()) ?? null,
+      lire: async () => {
+        const demande = await window.api.repriseEnAttente?.()
+        if (demande && autoArmePour(demande.conversationId))
+          reprisesAutoRef.current.set(demande.conversationId, demande.consigne.trim())
+        return demande ?? null
+      },
       ouvrir: async (conversationId) => {
         const cible = convsRef.current.find((conversation) => conversation.id === conversationId)
         if (!cible) return false
@@ -1529,7 +1409,11 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       envoyer: async (consigne, conversationId) => {
         // La chaine du mode auto REPREND ici : ce fil n'est pas « ouvert », il est poursuivi.
         autoRepriseApresRedemarrageRef.current = true
-        await sendRef.current(consigne, { targetConversationId: conversationId })
+        await sendRef.current(consigne, {
+          targetConversationId: conversationId,
+          automatique: true,
+          keepComposerDraft: true
+        })
       }
     })
   })
@@ -1658,16 +1542,14 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
   /**
    * LE CLIC AUTOMATIQUE SUR LES CANDIDATS — mode auto seulement, et UNE SEULE FOIS par message.
    *
-   * Demande du 2026-09-06 : « l'orchestrateur decide des candidats et clique sur le bouton avec la
-   * selection ». Le choix vient du texte du scout (`CIBLE:` / section `## Cible`), l'envoi part
-   * d'ici. La reponse est memorisee par message : rouvrir la conversation plus tard REMONTE le
-   * panneau, et sans cette memoire il relancerait un workflow payant deja lance.
+   * La sélection précochée guide la lecture. Seul un mandat humain sur la ligne exacte peut
+   * déclencher le bouton. Une réouverture ne doit jamais relancer le travail déjà engagé.
    */
   const autoCandidatsRef = useRef<Map<string, 'en-cours' | 'lance'>>(new Map())
   const doitAutoLancerCandidats = useCallback(
     (cle: string, dernier: boolean, fini: boolean): boolean => {
       const etat = autoCandidatsRef.current.get(cle)
-      if (etat === 'lance') return true
+      if (etat === 'lance') return false
       if (!fini) {
         // Le message S'ECRIT sous nos yeux : on le marque seulement, on ne repond pas encore. Sans
         // cette marque, la premiere reponse (« non », le message n'est pas fini) etait memorisee
@@ -1678,11 +1560,34 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       // VU S'ECRIRE ICI, sinon rien. C'est ce qui distingue un tour qui vient de se terminer d'une
       // conversation ROUVERTE dont le dernier message etait deja termine — relancer celui-la
       // repayait un workflow deja paye.
-      if (!autoActif || !dernier) return false
+      if (!autoActif || !dernier || !activeId || etat !== 'en-cours') return false
+      const fil = messagesAfficheAutoRef.current
+      const panneau = panneauDuDernierTour(fil)
+      if (!panneau) return false
+      const selection = selectionAutoDepuisScout(panneau.candidats, panneau.texteScout)
+      if (selection?.size !== 1) return false
+      const titre = panneau.candidats[[...selection][0]]?.titre
+      if (
+        !titre ||
+        !candidatDemande(
+          {
+            actif: true,
+            occupe: false,
+            fil,
+            depotPresent,
+            dernierTourTraite: autoEtatsRef.current.get(activeId)?.tour ?? null,
+            dernierPromptEnvoye: autoEtatsRef.current.get(activeId)?.prompt ?? null,
+            brouillonPresent: brouillonAutoRef.current,
+            ...gardeChaine(activeId)
+          },
+          titre
+        )
+      )
+        return false
       autoCandidatsRef.current.set(cle, 'lance')
       return true
     },
-    [autoActif]
+    [autoActif, activeId, autoEtatsRef, depotPresent, gardeChaine]
   )
   /**
    * REPONDRE A UNE QUESTION `ask` — parite claude.exe : c'est un MESSAGE, jamais une orientation.
@@ -1783,6 +1688,23 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     })
   }
 
+  /** Seul un envoi humain remet la série à zéro. Il consomme aussi le tour affiché,
+   * pour que le mode auto ne rejoue pas le choix que l'utilisateur vient de faire. */
+  function enregistrerEnvoiDuFil(id: string, options?: SendOptions): void {
+    const compteurs = toursAutoRef.current
+    if (options?.suiteDuModeAuto) {
+      compteurs.set(id, (compteurs.get(id) ?? 0) + 1)
+    } else if (!options?.automatique) {
+      compteurs.delete(id)
+      effacerArretAuto(id)
+      stopDemandeRef.current.delete(id)
+      annulerRelanceProgrammee(id)
+      const signature = signatureTour(liveMessagesRef.current.get(id) ?? [])
+      if (signature !== null) autoEtat(id).tour = signature
+    }
+    ecrireToursAuto(window.localStorage, compteurs)
+  }
+
   /**
    * `keepComposerDraft` — envoi qui N'EMPRUNTE RIEN au composer : ni son texte en cours de frappe, ni
    * ses pièces jointes, et qui ne le vide pas. Indispensable pour le drain de la file d'attente : il
@@ -1834,36 +1756,14 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       sendLocksRef.current.has(sendLockKey)
     )
       return
+    if (
+      options?.automatique &&
+      sourceConversationId &&
+      !reprisePermise(sourceConversationId, value)
+    )
+      return
     sendLocksRef.current.add(sendLockKey)
-    // Tours automatiques d'affilée (garde-fou ∞) : +1 pour une suite du mode auto, 0 pour tout autre envoi.
-    if (sourceConversationId) {
-      if (options?.suiteDuModeAuto === true)
-        toursAutoRef.current.set(
-          sourceConversationId,
-          (toursAutoRef.current.get(sourceConversationId) ?? 0) + 1
-        )
-      else toursAutoRef.current.delete(sourceConversationId)
-      ecrireToursAuto(window.localStorage, toursAutoRef.current)
-    }
-    // L'utilisateur répond lui-même dans ce fil : la pause du mode auto qui l'y invitait est levée.
-    if (sourceConversationId && !options?.automatique) effacerArretAuto(sourceConversationId)
-    if (sourceConversationId && !options?.automatique)
-      stopDemandeRef.current.delete(sourceConversationId)
-    /*
-     * UN ENVOI A LA MAIN CONSOMME LE TOUR QUE LE MODE AUTO AURAIT ENCHAINE.
-     *
-     * Le mode auto ne retenait comme « traite » que ce qu'il envoyait lui-meme. Tant que le message
-     * reste dans ce fil, le tour suivant change la signature et rien ne se voit. Mais quand le routeur
-     * l'EMPORTE dans un fil neuf, ce fil-ci retrouve exactement son dernier tour : le mode auto le
-     * croyait encore a traiter et renvoyait la meme suite. Vecu le 2026-10-15 (
-     * 58:13) : la suite acceptee par Tab est partie, puis le mode auto l'a renvoyee
-     * 32 ms plus tard — deux bancs identiques sur le meme Bureau.
-     * Temoin : `ChatView.mode-auto-reste-dans-le-fil.test.tsx`.
-     */
-    if (sourceConversationId && !options?.automatique) {
-      const signature = signatureTour(liveMessagesRef.current.get(sourceConversationId) ?? [])
-      if (signature !== null) autoEtat(sourceConversationId).tour = signature
-    }
+    if (sourceConversationId) enregistrerEnvoiDuFil(sourceConversationId, options)
     // Même filet que l'orientation : le composer va être vidé, ce texte doit exister sur disque
     // AVANT — y compris si la création de la conversation ou l'envoi échoue juste après.
     // saisies ts 1791317725882 vs 1791317691042 : un envoi de ∞ se distingue d'un texte tapé.
@@ -1897,6 +1797,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       {
         role: 'user',
         content: value,
+        ...(options?.automatique && { automatique: true }),
         ts: Date.now(),
         attachments: outgoingAttachments.map(
           ({ name, mimeType, size, kind, content, thumbnail }) => ({
@@ -2044,6 +1945,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         {
           role: 'user',
           content: value,
+          ...(options?.automatique && { automatique: true }),
           ts: Date.now(),
           attachments: outgoingAttachments.map(
             ({ name, mimeType, size, kind, content, thumbnail }) => ({
