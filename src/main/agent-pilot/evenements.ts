@@ -70,7 +70,7 @@ export type PilotEventVariant =
   /** `iteration` : le fil en fait le flux `fallback:<iteration>` (effaçable par une relance, D2). */
   | { kind: 'think'; text: string; iteration?: number }
   /** Raisonnement LIVE du modèle pendant qu'il réfléchit — affiché, jamais persisté dans le message. */
-  | { kind: 'reasoning'; text: string; iteration: number }
+  | { kind: 'reasoning'; text: string; iteration: number; paragrapheComplet?: true }
   /**
    * Texte de la réponse EN DIRECT, morceau par morceau, dans un fil en page React qui affiche sa
    * page pendant qu'elle s'écrit. Jamais persisté : la réponse arrive aussi en `delta`.
@@ -201,6 +201,7 @@ export interface PilotEvent {
    */
   kind: PilotEventKind
   text?: string
+  paragrapheComplet?: true
   /**
    * Issue d'orchestration STRUCTUREE, portee par le `done`. `text` en est la mise en forme humaine ;
    * la trace, elle, a besoin des champs (gateBlocked, valid, reused) pour etre filtrable et

@@ -8,6 +8,7 @@ import {
   cibleEntiereDe,
   statutComplet,
   type ChatTurnEvent,
+  type ChatTurnRuntime,
   type ChatTurnStatus,
   type PersistedChatActionPart,
   type PersistedChatArtifactPart,
@@ -19,6 +20,7 @@ import {
   type PipelinePrompt,
   type TestDuTerminal
 } from '../../../shared/chat-turn'
+import { relireBlocsCodex } from '../../../shared/decodage-image-codex'
 import { langueCourante } from '../langue'
 import { traduireChatFil } from '../textes-ecrans/chat-fil'
 import { parseAskDecision, type AskDecision } from './ask-choices'
@@ -190,6 +192,7 @@ export interface HydratedAssistantMessage {
 
 export interface StoredAssistantMessage {
   content: string
+  runtime?: ChatTurnRuntime
   turnId?: string
   turnConversationId?: string
   parts?: ChatPart[]
@@ -919,6 +922,7 @@ export function hydrateStoredAssistant(message: StoredAssistantMessage): Hydrate
   // Relu tolérant : une entrée abîmée est jetée, elle ne fait pas tomber l'affichage du tour.
   const testsDuTerminal = lireTestsDuTerminal(message.testsDuTerminal)
   const fichiersEcrits = lireFichiersEcrits(message.fichiersEcrits)
+  const { reasoning, lookDecode, actionsLog } = relireBlocsCodex(message)
   return {
     role: 'assistant',
     ...(message.turnId ? { turnId: message.turnId } : {}),
@@ -932,14 +936,14 @@ export function hydrateStoredAssistant(message: StoredAssistantMessage): Hydrate
     ...(message.error ? { error: message.error } : {}),
     // Le raisonnement SURVIT au rechargement : sans cette ligne, le bloc « Réflexion » d'un tour
     // relu reste vide alors que le tour l'a bien conservé.
-    ...(message.reasoning ? { reasoning: message.reasoning } : {}),
+    ...(reasoning ? { reasoning } : {}),
     // Le décodage d'image survit au rechargement, dans SON bloc : jamais versé dans le raisonnement.
-    ...(message.lookDecode ? { lookDecode: message.lookDecode } : {}),
+    ...(lookDecode ? { lookDecode } : {}),
     // Le JOURNAL DES ACTIONS survit de la même façon : sans cette ligne, le bloc « Actions » d'un
     // tour relu est vide alors que le tour l'a bien conservé. `providerStatus` (l'en-tête repliée)
     // reprend la DERNIÈRE ligne, exactement ce que montrait le direct à la fin du tour.
-    ...(message.actionsLog?.length
-      ? { providerStatusLog: message.actionsLog, providerStatus: message.actionsLog.at(-1)! }
+    ...(actionsLog?.length
+      ? { providerStatusLog: actionsLog, providerStatus: actionsLog.at(-1)! }
       : {}),
     // La DURÉE DU RAISONNEMENT survit de la même façon : sans elle, la capsule d'un tour relu
     // disait « Raisonnement terminé » sans compteur (R5).

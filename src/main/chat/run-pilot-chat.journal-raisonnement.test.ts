@@ -334,6 +334,40 @@ describe('tour de chat — la pensée regroupée dans le journal fichier', () =>
     expect(reponse?.reasoning).toBe('Je regarde la capture.')
   })
 
+  it('après look, sépare les comptes rendus complets, la progression et les commandes en direct et à la relecture', async () => {
+    direct.evenements.length = 0
+    const observation = '**Vu le 15/12 à 09:02.** Le bouton est visible.'
+    const { reponse, journal } = await reponseDuTour(async (emettre, store, filId) => {
+      emettre({
+        kind: 'command',
+        actionId: 'a',
+        name: 'skill_charger',
+        args: { nom: 'look' },
+        iteration: 0
+      })
+      emettre({ kind: 'result', actionId: 'a', name: 'skill_charger', ok: true, iteration: 0 })
+      const paragraphe = (text: string) =>
+        emettre({ kind: 'reasoning', text, paragrapheComplet: true, iteration: 0 })
+      paragraphe('Je prépare la capture.')
+      emettre({ kind: 'provider-status', text: 'PowerShell · npm test', iteration: 0 })
+      paragraphe('\n\n' + observation)
+      paragraphe('\n\nJe vérifie les tests.')
+      expect(store.get(filId)?.messages.find((m) => m.role === 'assistant')?.lookDecode).toBe(
+        observation
+      )
+      emettre({ kind: 'provider-status', text: 'PowerShell terminé - 2 s', iteration: 0 })
+      emettre({ kind: 'done', text: 'Fin' })
+      return { text: 'Fin' }
+    })
+    expect(reponse?.lookDecode).toBe(observation)
+    expect(reponse?.reasoning).toBe('Je prépare la capture.\n\nJe vérifie les tests.')
+    expect(reponse?.actionsLog).toEqual(['PowerShell · npm test', 'PowerShell terminé - 2 s'])
+    expect(direct.evenements.filter((e) => e.kind === 'look-decode').map((e) => e.text)).toEqual([
+      observation
+    ])
+    expect(JSON.stringify(journal)).not.toContain('Le bouton est visible')
+  })
+
   it('sans skill look, le raisonnement reste dans reasoning et lookDecode reste absent', async () => {
     const { reponse } = await reponseDuTour(async (surEvenement) => {
       for (const morceau of ['Je lis ', 'le fichier'])

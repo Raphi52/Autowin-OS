@@ -62,6 +62,74 @@ describe('le raisonnement reste lisible en entier', () => {
 describe('le décodage de l’image (skill look) reste à part du raisonnement', () => {
   const enCours = { ...base, status: 'streaming' } as unknown as Message
 
+  it('relit les anciennes commandes ChatGPT accolées aux observations, sans modifier le message', () => {
+    const observation = '**Vu le 15/12 à 09:02.** « Actions » contient deux lignes.'
+    const commande = '"C:\\Windows\\powershell.exe" -NoProfile -Command "git status" — terminé'
+    const archive = {
+      content: 'Réponse',
+      runtime: { provider: 'codex' },
+      parts: [{ kind: 'action' as const, name: 'skill_charger', ok: true }],
+      reasoning: 'Je vérifie.' + commande,
+      lookDecode:
+        'mcp_tool_call — terminé' +
+        observation +
+        'file_change — terminé' +
+        '"pwsh.exe" -Command \'npm test\' — échecJe corrige.web_search — terminéVU LE 15/12 · Fin.'
+    }
+    const relu = hydrateStoredAssistant(archive)
+    expect(relu.lookDecode).toBe(observation + '\n\nVU LE 15/12 · Fin.')
+    expect(relu.reasoning).toBe('Je vérifie.\n\nJe corrige.')
+    expect(relu.providerStatusLog).toEqual([
+      'PowerShell terminé - git status',
+      'apply_patch terminé',
+      'PowerShell échoué - npm test',
+      'WebSearch terminé'
+    ])
+    expect(relu.providerStatus).toBe('WebSearch terminé')
+    expect(relu.parts).toEqual(archive.parts)
+    expect(archive.lookDecode).toContain('mcp_tool_call')
+  })
+
+  it('ne crée pas de décodage pour une suite de commandes sans observation', () => {
+    const relu = hydrateStoredAssistant({
+      content: '',
+      runtime: { provider: 'codex' },
+      lookDecode: '"pwsh.exe" -Command "git status" — terminéfile_change — échec'
+    })
+    expect(relu.lookDecode).toBeUndefined()
+    expect(relu.providerStatusLog).toEqual([
+      'PowerShell terminé - git status',
+      'apply_patch échoué'
+    ])
+  })
+
+  it('retrouve les actions même si la limite du tour a coupé la première commande', () => {
+    const observation = 'VU LE 15/12 · Le bouton est visible.'
+    const suite = 'status" — terminé' + observation + '"pwsh.exe" -Command "npm test" — échec'
+    const relu = hydrateStoredAssistant({
+      content: '',
+      runtime: { provider: 'codex' },
+      lookDecode: suite.padStart(REASONING_MAX, 'x')
+    })
+    expect(relu.lookDecode).toBe(observation)
+    expect(relu.reasoning).toBeUndefined()
+    expect(relu.providerStatusLog?.[0]).toMatch(/^Terminal terminé - …/)
+    expect(relu.providerStatusLog?.[1]).toBe('PowerShell échoué - npm test')
+  })
+
+  it('respecte le texte cité dans une observation et le journal déjà séparé', () => {
+    const lookDecode = 'VU LE 15/12. Texte lu « file_change — terminé ».'
+    for (const cas of [
+      { runtime: { provider: 'claude' } },
+      { runtime: { provider: 'codex' }, actionsLog: ['PowerShell terminé - git status'] },
+      { runtime: { provider: 'codex' } }
+    ]) {
+      const relu = hydrateStoredAssistant({ content: '', lookDecode, ...cas })
+      expect(relu.lookDecode).toBe(lookDecode)
+      expect(relu.providerStatusLog).toEqual(cas.actionsLog)
+    }
+  })
+
   it('le décodage arrive dans le message, s’y concatène, et ne touche ni le raisonnement, ni la réponse, ni le statut', () => {
     const un = reduceAssistantPilotEvent(enCours, {
       kind: 'look-decode',

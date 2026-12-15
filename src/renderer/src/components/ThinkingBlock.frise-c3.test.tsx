@@ -4,7 +4,7 @@
  * bilan dans l'en-tete, barre de temps (un segment par action), frise avec l'etat de chaque action.
  * L'etat vient des lignes de FIN emises par `claude.ts` au resultat d'outil (`Bash échoué - 31 s`).
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ThinkingBlock } from './ThinkingBlock'
@@ -70,7 +70,13 @@ describe('bloc Actions — frise C3', () => {
   // de temps sous la ligne devient le ROND a gauche — le nombre, teinte par l'exception la
   // plus grave — et la seconde ligne porte la legende des outils, colores seulement sur
   // l'exception. Visible bloc plie.
-  it('dessine le rond, sa couleur, la legende et une ligne de frise par action', async () => {
+  it('dessine le rond, sa couleur, la legende et une ligne de frise par action', async ({
+    onTestFinished
+  }) => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)

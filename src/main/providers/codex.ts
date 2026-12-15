@@ -848,7 +848,11 @@ async function executerCodex(
     // un paragraphe entier, contrairement aux fragments de texte de Responses.
     const relayerParagraphe = (texte: string): void => {
       if (!texte.trim()) return
-      onProgress?.({ delta: '', reasoning: paragrapheCommence && chat ? `\n\n${texte}` : texte })
+      onProgress?.({
+        delta: '',
+        reasoning: paragrapheCommence && chat ? `\n\n${texte}` : texte,
+        ...(chat ? { paragrapheComplet: true } : {})
+      })
       paragrapheCommence = true
     }
     let sessionId: string | undefined

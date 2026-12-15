@@ -108,6 +108,7 @@ async function tour(
 ): Promise<{
   resultat: SendResult
   reflexion: string[]
+  paragraphesComplets: string[]
   actions: string[]
   textes: string[]
   fetchFn: unknown
@@ -121,11 +122,15 @@ async function tour(
   })
   const stream = adapter.send(messages, opts)
   const reflexion: string[] = []
+  const paragraphesComplets: string[] = []
   const actions: string[] = []
   const textes: string[] = []
   for (;;) {
     const pas = await stream.next()
-    if (pas.done) return { resultat: pas.value, reflexion, actions, textes, fetchFn }
+    if (pas.done)
+      return { resultat: pas.value, reflexion, paragraphesComplets, actions, textes, fetchFn }
+    if (pas.value.paragrapheComplet && pas.value.reasoning)
+      paragraphesComplets.push(pas.value.reasoning)
     if (pas.value.reasoning) reflexion.push(pas.value.reasoning)
     if (pas.value.status) actions.push(statutComplet(pas.value.status, pas.value.statusTarget))
     if (pas.value.delta) textes.push(pas.value.delta)
@@ -199,7 +204,10 @@ describe('un tour de chat sans jeton Autowin', () => {
         item: { type: 'agent_message', phase: 'final_answer', text: 'Résultat' }
       }
     ]
-    const { reflexion, actions, textes, resultat } = await tour({ conversationId: 'conv-9' })
+    const { reflexion, paragraphesComplets, actions, textes, resultat } = await tour({
+      conversationId: 'conv-9'
+    })
+    expect(paragraphesComplets).toEqual(reflexion)
     expect(reflexion.join('')).toBe('Je vérifie.\n\nDeux cas possibles.\n\nLe second est exclu.')
     expect(actions).toEqual([expect.stringContaining('npm test')])
     expect(resultat.thinking).toBe('Deux cas possibles.\nLe second est exclu.')

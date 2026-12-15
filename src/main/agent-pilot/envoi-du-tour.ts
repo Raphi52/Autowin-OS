@@ -423,7 +423,12 @@ export async function appelDuModele(
           return
         }
         if (chunk.reasoning) {
-          emit({ kind: 'reasoning', text: chunk.reasoning, iteration: i })
+          emit({
+            kind: 'reasoning',
+            text: chunk.reasoning,
+            iteration: i,
+            ...(chunk.paragrapheComplet ? { paragrapheComplet: true } : {})
+          })
           return
         }
         // Le texte en direct d'une page React : un aperçu, pas encore la réponse, qui arrive par

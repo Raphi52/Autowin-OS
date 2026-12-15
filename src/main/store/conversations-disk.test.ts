@@ -20,7 +20,12 @@ import {
 
 const dir = mkdtempSync(join(tmpdir(), 'aos-convs-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
-afterEach(() => vi.useRealTimers())
+afterEach(async () => {
+  vi.useRealTimers()
+  // Un rechargement peut encore réécrire son fichier après la dernière assertion.
+  // Le test suivant et la suppression du dossier doivent attendre cette écriture.
+  await attendreEcrituresConversations()
+})
 
 describe('conversations-disk — persistance à chaque mutation', () => {
   it('roundtrip complet : mutations → disque → rechargement dans un store neuf', async () => {

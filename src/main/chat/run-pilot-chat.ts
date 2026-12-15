@@ -12,6 +12,7 @@
  * le tour figerait la valeur `undefined` du démarrage.
  */
 import { occupationDeFenetre } from '../../shared/occupation-fenetre'
+import { estCompteRenduLook } from '../../shared/decodage-image-codex'
 import { seedTraceActionOrdinal, traceActionEventId } from '../activity/trace-event'
 import { emitToLiveWindows } from '../app/renderer-emit'
 import { BrowserWindow, type WebContents } from 'electron'
@@ -260,11 +261,6 @@ export function annoncerFinDeTour(
 }
 
 /**
- * Le chargement de la skill look ouvre le décodage d'image du tour : le raisonnement qui suit EST ce
- * décodage. Le nom se lit comme le chargeur le lit (`nomDeSkillDemande` : sans barre, premier mot), et
- * se compare sans casse, parce que le chargeur ouvre `look` quelle que soit la casse tapée.
- */
-/**
  * Vide les tampons dans l'ordre. Un vidage qui lève ne prive pas les suivants de leur rafale : ils
  * partent quand même, puis l'erreur remonte (si plusieurs lèvent, c'est la dernière qui remonte).
  */
@@ -278,6 +274,7 @@ function viderLesTampons(tampons: ReadonlyArray<{ vider(): void }>): void {
   }
 }
 
+/** Même normalisation que le chargeur de skills, y compris pour « /LOOK ». */
 function chargeLaSkillLook(evenement: { kind: string; name?: unknown; args?: unknown }): boolean {
   if (evenement.kind !== 'command' || evenement.name !== 'skill_charger') return false
   const args = evenement.args
@@ -430,8 +427,7 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
       { suite: raisonnementDejaEcrit }
     )
     /**
-     * LE DÉCODAGE D'IMAGE (skill look) a son propre tampon. Une fois `look` chargé dans ce tour, la pensée
-     * va ICI et non dans le raisonnement général : elle s'affiche à part, et le modèle ne la relit jamais.
+     * Le décodage d'image a son propre tampon : il s'affiche à part et le modèle ne le relit jamais.
      * Une reprise repart d'un tour déjà commencé : `look` peut avoir été chargé dans l'essai coupé, et une
      * action déjà réglée n'est pas réémise à la reprise. Le journal du tour garde la commande, et c'est lui
      * qui la relit (les actions réglées ne couvrent que le dernier appel du fournisseur).
@@ -1218,7 +1214,8 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
         ) {
           const outcome = pilotEvent.data as Record<string, unknown>
           if (isDeliveredOrchestrationOutcome(outcome)) {
-            const preuve = outcome.controleDuLot === true ? 'contrôles du lot réussis' : 'judge vert'
+            const preuve =
+              outcome.controleDuLot === true ? 'contrôles du lot réussis' : 'judge vert'
             verification = {
               complete: true,
               evidence:
@@ -1251,14 +1248,25 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
         }
         // Accumule la pensee ; un evenement d'une autre sorte (action, commande, texte, fin) ecrit
         // dans le tour la rafale qui vient de finir.
-        // Charger la skill look ouvre le décodage d'image pour le reste du tour : sa pensée ne va plus
-        // dans le raisonnement général.
-        // fix-ok: sans ce tri, toute la pensée du tour irait au raisonnement général et le décodage resterait vide.
+        // Le CLI livre des paragraphes complets : même après look, il alterne comptes rendus,
+        // résumés et avancement. Les flux mot par mot ne permettent pas de lire un en-tête.
         if (chargeLaSkillLook(pilotEvent)) lookActif = true
-        const versLeDecodage = pilotEvent.kind === 'reasoning' && lookActif
-        if (versLeDecodage) lookDecodeDuTour.recevoir(pilotEvent)
-        else if (pilotEvent.kind === 'reasoning') raisonnementDuTour.recevoir(pilotEvent)
-        else {
+        const versLeDecodage =
+          pilotEvent.kind === 'reasoning' &&
+          lookActif &&
+          (!pilotEvent.paragrapheComplet || estCompteRenduLook(pilotEvent.text ?? ''))
+        if (pilotEvent.kind === 'reasoning') {
+          const bloc = versLeDecodage ? lookDecodeDuTour : raisonnementDuTour
+          if (lookActif && pilotEvent.paragrapheComplet) {
+            // Deux paragraphes successifs peuvent changer de bloc sans commande intermédiaire.
+            const precedent = versLeDecodage ? raisonnementDuTour : lookDecodeDuTour
+            precedent.vider()
+            const suite = versLeDecodage ? lookDecodeDejaEcrit : raisonnementDejaEcrit
+            if (!suite && !bloc.texte && pilotEvent.text)
+              pilotEvent = { ...pilotEvent, text: pilotEvent.text.trimStart() }
+          }
+          bloc.recevoir(pilotEvent)
+        } else {
           // Un événement qui n'est pas de la pensée vide les deux tampons, chacun ce qu'il contient.
           raisonnementDuTour.recevoir(pilotEvent)
           lookDecodeDuTour.recevoir(pilotEvent)

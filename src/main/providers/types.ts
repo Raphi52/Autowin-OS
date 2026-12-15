@@ -284,6 +284,8 @@ export interface StreamChunk {
    * de réflexion avant le premier mot avec un gros modèle).
    */
   reasoning?: string
+  /** Un élément entier peut porter l'en-tête d'une observation. Un fragment isolé ne suffit pas. */
+  paragrapheComplet?: true
   /**
    * Texte de la RÉPONSE en avant-première, morceau par morceau, seulement sur demande
    * (`SendOptions.texteEnDirect`). Jamais persisté ni compté : la réponse arrive aussi, en entier,
