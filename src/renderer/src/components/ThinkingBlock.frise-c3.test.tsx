@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ThinkingBlock } from './ThinkingBlock'
-import { actionsDuTour, bilanDesActions } from './thinking-block-corps'
+import { actionsDuTour, bilanDesActions, statutLisible } from './thinking-block-corps'
 
 const JOURNAL = [
   'Read · src/a.ts',
@@ -23,6 +23,37 @@ const JOURNAL = [
 ]
 
 describe('bloc Actions — frise C3', () => {
+  it('garde une ligne par commande ChatGPT et rattache l’échec à celle qui finit en premier', () => {
+    const journal = [
+      'PowerShell · npm test',
+      'PowerShell_2 · git status',
+      'PowerShell_2 échoué - 1 s',
+      'PowerShell_2 erreur - Erreur git'
+    ]
+    expect(statutLisible(journal[1]!)).toBe('PowerShell · git status')
+    expect(actionsDuTour(journal, undefined)).toMatchObject([
+      { texte: 'PowerShell · npm test', famille: 'commande', etat: 'encours' },
+      {
+        texte: 'PowerShell · git status — 1 s',
+        outil: 'PowerShell',
+        famille: 'commande',
+        etat: 'ko',
+        erreur: 'Erreur git'
+      }
+    ])
+    const fin = actionsDuTour([...journal, 'PowerShell terminé - 12 s'], undefined, true)
+    expect(fin.map((a) => [a.etat, a.secondes])).toEqual([
+      ['ok', 12],
+      ['ko', 1]
+    ])
+  })
+
+  it('ne lit pas un état ou un tiret dans la commande comme une fin d’action', () => {
+    const commande = "PowerShell · rg 'terminé - ok — fin' src"
+    const journal = [commande, 'PowerShell terminé - 3 s']
+    expect(actionsDuTour(journal, undefined).map((a) => a.texte)).toEqual([commande + ' — 3 s'])
+  })
+
   it('replie fins et battements sur la ligne de leur action, avec état et durée', () => {
     const actions = actionsDuTour(JOURNAL, 'Bash en cours - 7 s')
     expect(actions.map((a) => [a.texte, a.etat, a.secondes, a.famille])).toEqual([

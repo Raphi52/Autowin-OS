@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { statutComplet } from '../../shared/chat-turn'
 
 const flux = vi.hoisted(() => ({
   lignes: [] as Array<Record<string, unknown>>,
@@ -126,7 +127,7 @@ async function tour(
     const pas = await stream.next()
     if (pas.done) return { resultat: pas.value, reflexion, actions, textes, fetchFn }
     if (pas.value.reasoning) reflexion.push(pas.value.reasoning)
-    if (pas.value.status) actions.push(pas.value.status)
+    if (pas.value.status) actions.push(statutComplet(pas.value.status, pas.value.statusTarget))
     if (pas.value.delta) textes.push(pas.value.delta)
   }
 }
@@ -217,6 +218,92 @@ describe('un tour de chat sans jeton Autowin', () => {
     const { reflexion, actions } = await tour({ conversationId: 'conv-9' })
     expect(actions).toEqual(['Terminal échoué - npm test'])
     expect(reflexion).toEqual(['Vérification\n2 ** 3 = 8'])
+  })
+
+  it('annonce chaque commande dès son départ et suit les fins en ordre inverse', async () => {
+    const commande = (id: string, texte: string) => ({
+      id,
+      type: 'command_execution',
+      command: `"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "${texte}"`
+    })
+    const lente = commande('item_42', 'npm test')
+    const rapide = commande('item_43', 'git status')
+    flux.lignes = [
+      { type: 'item.started', item: lente },
+      { type: 'item.started', item: rapide },
+      {
+        type: 'item.completed',
+        item: { ...rapide, exit_code: 1, aggregated_output: 'Erreur git' }
+      },
+      { type: 'item.completed', item: { ...lente, exit_code: 0 } },
+      ...finDeTour
+    ]
+    const { actions, reflexion, resultat } = await tour({ conversationId: 'conv-9' })
+    expect(actions).toEqual([
+      'PowerShell · npm test',
+      'PowerShell_2 · git status',
+      expect.stringMatching(/^PowerShell_2 échoué - \d+ s$/),
+      'PowerShell_2 erreur - Erreur git',
+      expect.stringMatching(/^PowerShell terminé - \d+ s$/)
+    ])
+    expect(reflexion).toEqual([])
+    expect(resultat.executionEvidence?.filter((e) => e.type === 'command_execution')).toHaveLength(
+      2
+    )
+  })
+
+  it('affiche une commande encore ouverte sans attendre de résultat ni de résumé', async () => {
+    flux.lignes = [
+      { type: 'item.started', item: { id: 'a', type: 'command_execution', command: 'npm test' } },
+      ...finDeTour
+    ]
+    const { actions, reflexion } = await tour({ conversationId: 'conv-9', reasoningEffort: 'none' })
+    expect(actions).toEqual(['Terminal · npm test'])
+    expect(reflexion).toEqual([])
+  })
+
+  it('montre le fichier modifié, la recherche et le nom complet des outils directs', async () => {
+    const modif = {
+      type: 'file_change',
+      id: 'a',
+      changes: [{ path: 'src/test.ts', kind: 'update' }]
+    }
+    const web = { type: 'web_search', id: 'b', query: '' }
+    const outil = { type: 'mcp_tool_call', id: 'c', server: 'autowin', tool: 'verify' }
+    flux.lignes = [
+      { type: 'item.started', item: modif },
+      { type: 'item.completed', item: { ...modif, status: 'completed' } },
+      { type: 'item.started', item: web },
+      { type: 'item.completed', item: { ...web, query: 'docs' } },
+      { type: 'item.started', item: outil },
+      { type: 'item.completed', item: { ...outil, status: 'completed' } },
+      ...finDeTour
+    ]
+    const { actions } = await tour({ conversationId: 'conv-9' })
+    expect(actions).toEqual([
+      'apply_patch · src/test.ts',
+      expect.stringMatching(/^apply_patch terminé - \d+ s$/),
+      'WebSearch · docs',
+      expect.stringMatching(/^WebSearch terminé - \d+ s$/),
+      'mcp__autowin__verify',
+      expect.stringMatching(/^mcp__autowin__verify terminé - \d+ s$/)
+    ])
+  })
+
+  it('garde la commande longue et masque les valeurs sensibles jusque dans son erreur', async () => {
+    const debut = 'node exemple.js ' + 'argument '.repeat(18)
+    const appel = { id: 'a', type: 'command_execution', command: debut + '--token=exemple' }
+    flux.lignes = [
+      { type: 'item.started', item: appel },
+      {
+        type: 'item.completed',
+        item: { ...appel, exit_code: 1, aggregated_output: 'refus\nBearer exemple' }
+      },
+      ...finDeTour
+    ]
+    const { actions } = await tour({ conversationId: 'conv-9' })
+    expect(actions[0]).toBe('Terminal · ' + debut + '--token=[REDACTED]')
+    expect(actions[2]).toBe('Terminal erreur - refus · Bearer [REDACTED]')
   })
 
   it('joint les images par `--image`, sans avaler le `-` final, et liste les autres pièces', async () => {

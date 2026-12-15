@@ -38,6 +38,9 @@ import {
 import { autowinAppDataRoot } from '../app/app-data'
 import { envDuCoffre, EXCLUSIONS_COFFRE } from './cles-du-coffre'
 import { AUTOWIN_WORKSPACE_ENV } from '../../shared/app-identity'
+import { dureeLisible } from '../../shared/duree-lisible'
+import { ligneDErreurDAction } from '../../shared/erreur-d-action'
+import { redactTrace } from '../../shared/trace-redact'
 import { spawn } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -141,7 +144,9 @@ export function salvageOnWatchdogTrip(
 }
 
 export interface CodexExecItem {
+  id?: string
   type?: string
+  query?: string
   server?: string
   tool?: string
   status?: string
@@ -605,17 +610,79 @@ export function contratHorsRun(opts: SendOptions): NonNullable<SendOptions['exec
   }
 }
 
-// Le bloc Actions reconnaît « outil terminé/échoué - cible » (actionsDuTour).
-// Le nom complet d'un outil direct évite de doubler sa carte dans le chat.
-function statutActionCodex(item: CodexExecItem, ok: boolean): string {
-  const issue = ok ? 'terminé' : 'échoué'
+function actionCodex(
+  item: CodexExecItem,
+  cwd: string
+): { outil: string; cible?: string } | undefined {
   if (item.type === 'command_execution') {
-    const commande = item.command?.trim().replace(/[\r\n]+/g, ' ')
-    return `Terminal ${issue}${commande ? ` - ${commande}` : ''}`
+    // Le CLI préfixe chaque commande Windows du chemin complet de PowerShell.
+    // Seule la ligne du chat perd ce préfixe, la preuve garde la commande brute.
+    const commande = item.command?.trim() ?? ''
+    const ps =
+      /^(?:"(?:[^"]*[\\/])?(?:powershell|pwsh)\.exe"|(?:powershell|pwsh)(?:\.exe)?) (?:-NoProfile )?-(?:Command|c) (.+)$/is.exec(
+        commande
+      )
+    if (!ps) return { outil: 'Terminal', cible: commande }
+    return { outil: 'PowerShell', cible: ps[1]!.replace(/^(['"])(.*)\1$/s, '$2') }
   }
+  if (item.type === 'file_change')
+    return { outil: 'apply_patch', cible: structuredEvidenceFields(item, cwd).path }
+  if (item.type === 'web_search') return { outil: 'WebSearch', cible: item.query }
+  // Le nom complet permet au pilote d'écarter les outils qui ont déjà leur carte.
   if (item.type === 'mcp_tool_call' && item.server && item.tool)
-    return `mcp__${item.server}__${item.tool} ${issue}`
-  return `${item.type} ${issue}`
+    return { outil: `mcp__${item.server}__${item.tool}` }
+  return undefined
+}
+
+/** Un départ puis une fin comme chez Claude. Seule la fin constitue une preuve. */
+function suiviActionsCodex(cwd: string, emettre?: (chunk: StreamChunk) => void) {
+  const ouvertes = new Map<string, { outil: string; debut: number; annoncee: boolean }>()
+  const annoncer = (outil: string, cible: string): void => {
+    const entiere = String(redactTrace(cible)).trim()
+    const courte = entiere.slice(0, 120).replace(/[\r\n]+/g, ' ')
+    emettre?.({
+      delta: '',
+      status: courte ? `${outil} · ${courte}` : outil,
+      ...(entiere !== courte ? { statusTarget: entiere } : {})
+    })
+  }
+  return (item: CodexExecItem, ok?: boolean): void => {
+    const id = item.id
+    const depart = id ? ouvertes.get(id) : undefined
+    if (ok === undefined) {
+      if (!id || depart) return
+      const action = actionCodex(item, cwd)
+      if (!action) return
+      // Le journal associe une fin à son outil. Deux commandes simultanées
+      // peuvent finir dans l'ordre inverse, voire avec une durée identique.
+      const occupes = new Set(Array.from(ouvertes.values(), (a) => a.outil))
+      let outil = action.outil
+      for (let n = 2; occupes.has(outil); n++) outil = `${action.outil}_${n}`
+      // Le CLI ne livre parfois la requête web qu'avec le résultat.
+      const annoncee = item.type !== 'web_search' || Boolean(action.cible)
+      ouvertes.set(id, { outil, debut: Date.now(), annoncee })
+      if (annoncee) annoncer(outil, action.cible ?? '')
+      return
+    }
+
+    const issue = ok ? 'terminé' : 'échoué'
+    if (!id || !depart) {
+      // Ancien flux sans départ : une seule ligne, sans inventer de durée.
+      const action = actionCodex(item, cwd)
+      if (!action) return
+      const cible = String(redactTrace(action.cible ?? '')).replace(/[\r\n]+/g, ' ')
+      emettre?.({ delta: '', status: `${action.outil} ${issue}${cible ? ` - ${cible}` : ''}` })
+      return
+    }
+    ouvertes.delete(id)
+    if (!depart.annoncee) annoncer(depart.outil, item.query ?? '')
+    const duree = dureeLisible((Date.now() - depart.debut) / 1000)
+    emettre?.({ delta: '', status: `${depart.outil} ${issue} - ${duree}` })
+    if (!ok && item.aggregated_output) {
+      const erreur = ligneDErreurDAction(depart.outil, String(redactTrace(item.aggregated_output)))
+      if (erreur) emettre?.({ delta: '', status: erreur })
+    }
+  }
 }
 
 function estTourDeChat(opts: SendOptions): boolean {
@@ -775,6 +842,7 @@ async function executerCodex(
     let finalText = ''
     const reasoningFragments: string[] = []
     const chat = estTourDeChat(opts)
+    const suivreAction = chat ? suiviActionsCodex(spec.cwd, onProgress) : undefined
     let paragrapheCommence = false
     // Le chat concatène les fragments tels quels. Chaque élément du CLI est déjà
     // un paragraphe entier, contrairement aux fragments de texte de Responses.
@@ -842,9 +910,9 @@ async function executerCodex(
           }
           if (event.type === 'thread.started' && typeof event.thread_id === 'string')
             sessionId = event.thread_id
+          const item = event.item as (CodexExecItem & { text?: string; phase?: string }) | undefined
+          if (event.type === 'item.started' && item) suivreAction?.(item)
           if (event.type === 'item.completed') {
-            const item = event.item as
-              (CodexExecItem & { text?: string; phase?: string }) | undefined
             // Le CLI marque les messages d'avancement « commentary ». Seuls les anciens
             // messages sans phase doivent attendre le suivant pour savoir s'ils sont finaux.
             // https://github.com/openai/codex/blob/main/codex-rs/exec/src/event_processor_with_jsonl_output.rs
@@ -868,7 +936,7 @@ async function executerCodex(
               executionEvidence.push(...itemEvidence)
               const ok = itemEvidence.every((entry) => entry.ok)
               if (!ok) lastStructuredError = JSON.stringify(event).slice(-4_000)
-              if (chat) onProgress?.({ delta: '', status: statutActionCodex(item, ok) })
+              if (suivreAction) suivreAction(item, ok)
               else {
                 // Les cartes d'exécution n'ont qu'un fil de progression.
                 const libelle = item.command?.trim() || item.type

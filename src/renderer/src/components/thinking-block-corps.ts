@@ -75,7 +75,7 @@ export function derniereLigneDuRaisonnement(text: string): string {
  * Regle : un battement ne cree PAS de ligne, il MET A JOUR la ligne de son outil (la derniere du
  * meme nom). Si l'action n'a jamais ete annoncee, le battement devient lui-meme cette ligne.
  */
-const BATTEMENT = /^(.+?) en cours(?: - (.*))?$/
+const BATTEMENT = /^([^·]+?) en cours(?: - (.*))?$/
 
 /** Nom d'outil porté par une ligne d'action (`Read · cible` ou `read_file : cible` -> nom). */
 function outilDe(ligne: string): string {
@@ -88,7 +88,11 @@ function outilDe(ligne: string): string {
 }
 
 /** Ligne de FIN d'action emise au resultat de l'outil : `Bash échoué - 31 s`, `Read terminé - 1 s`. */
-const FIN = /^(.+?) (terminé|échoué)(?: - (.*))?$/
+const FIN = /^([^·]+?) (terminé|échoué)(?: - (.*))?$/
+
+// Le numéro distingue les actions simultanées du même outil jusqu'à leur fin.
+// Il ne fait partie ni du nom dans la légende ni de la commande affichée.
+const OUTIL_PARALLELE = /^(PowerShell|Terminal|apply_patch|WebSearch)_\d+(?=\s|$)/
 
 export type EtatAction = 'ok' | 'ko' | 'encours'
 
@@ -193,7 +197,9 @@ export function statutLisible(statut: string): string {
   const tache = TACHE.exec(statut)
   if (!tache) {
     const reste = /^tache de fond (.*)$/su.exec(statut)
-    return reste ? tx('pensee.commandeDeFond', { suite: reste[1]! }) : statut
+    return reste
+      ? tx('pensee.commandeDeFond', { suite: reste[1]! })
+      : statut.replace(OUTIL_PARALLELE, '$1')
   }
   const nom = (tache[2] ?? '').trim()
   const issue = tache[1]!
@@ -223,7 +229,7 @@ function familleDe(outil: string): ActionFrise['famille'] {
   )
     return 'modifier'
   // Monitor lance une commande : sa tâche de fond la nomme, comme celle d'un Bash (lot 5).
-  if (/^(Bash|PowerShell|Monitor|Commande|run_command|command_status)$/i.test(outil))
+  if (/^(Bash|PowerShell|Terminal|Monitor|Commande|run_command|command_status)$/i.test(outil))
     return 'commande'
   return 'autre'
 }
@@ -251,7 +257,8 @@ export function actionsDuTour(
 ): ActionFrise[] {
   // Les lignes d'ÉTAPES (TaskCreate / TaskUpdate du CLI) ne sont pas des actions : elles nourrissent
   // le bloc Étapes (shared/etapes-du-tour.ts). Celles d'un CHANTIER nourrissent sa carte.
-  const lignes = (statusLog?.length ? statusLog : status ? [status] : []).flatMap((ligne, i) =>
+  const journal = statusLog?.length ? statusLog : status ? [status] : []
+  const lignes = journal.flatMap((ligne, i) =>
     ligne && !estLigneDEtape(ligne) && !estLigneDeChantier(ligne) ? [{ ligne, i }] : []
   )
   const sortie: ActionFrise[] = []
@@ -358,16 +365,25 @@ export function actionsDuTour(
     }
     if (fin) fermeeEnDernier = index
     const action = sortie[index]!
-    if (!fin && BATTEMENT.test(action.texte)) action.texte = ligne
-    else
-      action.texte = suite
-        ? `${action.texte.split(' — ')[0]!} — ${suite}`
-        : action.texte.split(' — ')[0]!
+    // Un « — » peut faire partie de la commande. Repartir du libellé original
+    // évite de la couper en remplaçant la durée du battement précédent.
+    const depart = journal[ORIGINE.get(action)!]!
+    const sansDepart = BATTEMENT.test(depart)
+    if (!fin && sansDepart) action.texte = ligne
+    else {
+      const libelle = sansDepart ? action.texte : depart
+      action.texte = suite ? `${libelle} — ${suite}` : libelle
+    }
     action.secondes = secondesDe(suite) ?? action.secondes
     if (fin) action.etat = fin[2] === 'échoué' ? 'ko' : 'ok'
   }
   dater()
   for (const a of sortie) {
+    if (OUTIL_PARALLELE.test(a.outil)) {
+      a.outil = a.outil.replace(OUTIL_PARALLELE, '$1')
+      a.texte = a.texte.replace(OUTIL_PARALLELE, '$1')
+      a.famille = familleDe(a.outil)
+    }
     if (!a.tache) continue
     // La ligne garde l'etat le plus grave de la commande et de sa tache : une commande lancee en
     // arriere-plan rend la main en 0 s mais sa tache tourne encore.
