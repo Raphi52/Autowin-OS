@@ -19,7 +19,6 @@ describe('preuves communes avant une publication', () => {
     panne,
     async () => ({ statut: 'sans-objet' }),
     async () => ({ statut: 'vert', projets: ['web'] }),
-    async () => ({ statut: 'vert', projets: ['node'], dejaRouges: 1 }),
     async () => ({ statut: 'non-verifie', raison: 'tsc absent' })
   ])('arrêt avant les tests si le typage applicable manque ou échoue (cas %#)', async (typer) => {
     const verifier = vi.fn(tests)
@@ -34,10 +33,32 @@ describe('preuves communes avant une publication', () => {
     async () => ({ statut: 'non-verifie', raison: 'indisponible' }),
     async () => ({ statut: 'sans-objet', raison: 'texte ne prouvant rien sur du code' }),
     async () => ({ statut: 'vert', commande: 'vitest', testsJoues: 0 }),
-    async () => ({ statut: 'vert', commande: 'vitest', testsJoues: 1, instablesSousCharge: ['a'] })
+    // Un « sans objet » qui ne nomme pas TOUS les fichiers n'établit rien pour les autres.
+    async () => ({ statut: 'sans-objet', raison: 'un seul des deux', sansTest: ['autre.cs'] })
   ])('bloque si les tests applicables ne sont pas prouvés (cas %#)', async (verifier) => {
     const resultat = await controlerAvantPublication('repo', ['src/main/app.ts'], typage, verifier)
     expect(resultat.refus).toBeTruthy()
+  })
+
+  /*
+   * Choix de l'utilisateur du 2026-10-01 et du 2026-10-11 : ces rouges ne sont pas dus à ce qui part.
+   * Bloqués le 2026-12-15 au matin sans qu'il l'ait demandé, ils ont retenu conv-2580, vérifié, pour
+   * `champs.test.tsx`, rouge en lot et vert seul.
+   */
+  it.each([
+    { instablesSousCharge: ['web/src/champs.test.tsx'] },
+    { dejaRouges: ['a.test.ts'] },
+    { rougesDAilleurs: ['b.test.ts'] }
+  ])('laisse partir en le gardant au rapport : %o', async (nomme) => {
+    const resultat = await controlerAvantPublication(
+      'repo',
+      ['src/main/app.ts'],
+      async () => ({ statut: 'vert', projets: ['node'], dejaRouges: 1 }),
+      async () => ({ statut: 'vert', commande: 'vitest', testsJoues: 3, ...nomme })
+    )
+    expect(resultat.refus).toBeUndefined()
+    expect(resultat.verification).toMatchObject(nomme)
+    expect(resultat.typage).toMatchObject({ dejaRouges: 1 })
   })
 
   it('un document sans contrôle applicable est distinct d’un échec', async () => {

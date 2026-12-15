@@ -91,7 +91,14 @@ export interface PreuvesDePublication {
   refus?: string
 }
 
-/** La passe de rattrapage doit demander les mêmes preuves que le premier passage. */
+/**
+ * La passe de rattrapage doit demander les mêmes preuves que le premier passage.
+ *
+ * CE QUI PART EN ÉTANT NOMMÉ — choix de l'utilisateur, à ne pas resserrer sans lui : une suite rouge
+ * en lot mais verte seule (2026-10-01), un rouge ou une erreur de typage déjà au dernier commit, un
+ * rouge venu du travail d'un autre fil (2026-10-11). Rien de tout cela n'est dû à ce qui part. Les
+ * bloquer, le 2026-12-15, a retenu un travail vérifié pour un test instable sans rapport.
+ */
 export async function controlerAvantPublication(
   repo: string,
   fichiers: readonly string[],
@@ -114,11 +121,7 @@ export async function controlerAvantPublication(
     }
   if (projets.some((p) => typage.statut !== 'vert' || !typage.projets.includes(p)))
     return { typage, manque: 'typage', refus: 'Typage incomplet pour ' + projets.join(', ') }
-  if (typage.statut === 'vert') {
-    if (typage.dejaRouges)
-      return { typage, refus: 'Le typage comporte encore des erreurs préexistantes.' }
-    reprisesDePublication.disponible(repo, 'typage')
-  }
+  if (typage.statut === 'vert') reprisesDePublication.disponible(repo, 'typage')
   const verification = await mesurer('Tests', verifier)
   const bilan = { typage, verification }
   if (verification.statut === 'echec')
@@ -147,12 +150,6 @@ export async function controlerAvantPublication(
     !(verification.testsJoues > 0 || verification.suiteDuProjet)
   )
     return { ...bilan, manque: 'tests', refus: 'Aucun test applicable n’a été joué.' }
-  if (
-    verification.instablesSousCharge?.length ||
-    verification.dejaRouges?.length ||
-    verification.rougesDAilleurs?.length
-  )
-    return { ...bilan, refus: 'Des tests restent en échec ou instables.' }
   reprisesDePublication.disponible(repo, 'tests')
   return bilan
 }
