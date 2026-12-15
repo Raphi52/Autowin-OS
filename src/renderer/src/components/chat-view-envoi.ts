@@ -1691,6 +1691,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
   /** Seul un envoi humain remet la série à zéro. Il consomme aussi le tour affiché,
    * pour que le mode auto ne rejoue pas le choix que l'utilisateur vient de faire. */
   function enregistrerEnvoiDuFil(id: string, options?: SendOptions): void {
+    // Tout nouvel envoi remplace l'attente de ce fil, y compris une suite automatique immédiate.
+    annulerRelanceProgrammee(id)
     const compteurs = toursAutoRef.current
     if (options?.suiteDuModeAuto) {
       compteurs.set(id, (compteurs.get(id) ?? 0) + 1)
@@ -1698,7 +1700,6 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       compteurs.delete(id)
       effacerArretAuto(id)
       stopDemandeRef.current.delete(id)
-      annulerRelanceProgrammee(id)
       const signature = signatureTour(liveMessagesRef.current.get(id) ?? [])
       if (signature !== null) autoEtat(id).tour = signature
     }

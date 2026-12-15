@@ -82,10 +82,12 @@ describe('ChatView — image tapee pendant un tour', () => {
       finir: async () => {
         await act(async () => {
           finirLeTour?.()
-          await new Promise((resolve) => setTimeout(resolve, 0))
-        })
-        await act(async () => {
-          await new Promise((resolve) => setTimeout(resolve, 0))
+          // La vue clôt le tour après deux rendus. Deux minuteurs peuvent sonner avant
+          // le second rendu et faire passer un message encore en file pour une perte.
+          await premierTour
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          )
         })
       }
     }

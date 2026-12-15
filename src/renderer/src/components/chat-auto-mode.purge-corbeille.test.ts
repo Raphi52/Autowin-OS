@@ -447,11 +447,18 @@ describe('mode auto — ce qui n’est pas une purge de corbeille continue', () 
   })
 
   // Phrases réelles de la passe du 24/10 (message 5) : le geste n'est pas en tête.
-  it.each([
-    'Cherche pourquoi la copie %TEMP%\\aw-base-PaV9he\\copie du 23/10 16:10 (src/main/git/comparaison-a-la-base.ts) n’a pas été effacée par fermer(), puis retire-la proprement',
-    'Relis le bilan de la corbeille du 16/10'
-  ])('une passe /gc garde ses suites de lecture : %s', (suite) => {
-    expect(decider(passeGc(suite))).toMatchObject({ action: 'envoyer' })
+  const COPIE =
+    'Cherche pourquoi la copie %TEMP%\\aw-base-PaV9he\\copie du 23/10 16:10 (src/main/git/comparaison-a-la-base.ts) n’a pas été effacée par fermer()'
+  it.each([COPIE, 'Relis le bilan de la corbeille du 16/10'])(
+    'une passe /gc garde ses suites de lecture : %s',
+    (suite) => {
+      expect(decider(passeGc(suite))).toMatchObject({ action: 'envoyer' })
+    }
+  )
+
+  // Retirer un dossier du disque ne se rattrape pas : la recherche partait avec la suppression.
+  it('jumeau : la même recherche suivie d’un retrait attend la personne', () => {
+    expect(decider(passeGc(COPIE + ', puis retire-la proprement'))).toMatchObject(arret)
   })
 
   it('jumeau : un verbe d’une autre rubrique que « À purger » ne compte pas', () => {

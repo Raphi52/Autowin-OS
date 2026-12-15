@@ -29,6 +29,19 @@ const CORPUS: string[] = JSON.parse(
 )
 
 const humain = { role: 'user', content: 'go' } as Msg
+function deciderSur(bloc: string): ReturnType<typeof deciderRelanceAuto> {
+  return deciderRelanceAuto({
+    actif: true,
+    occupe: false,
+    dernierTourTraite: null,
+    dernierPromptEnvoye: null,
+    brouillonPresent: false,
+    fil: [
+      humain,
+      { role: 'assistant', content: bloc, parts: [{ kind: 'text', text: bloc }] } as unknown as Msg
+    ]
+  })
+}
 function decisionsDuCorpus(): {
   envoi: number
   raisons: Record<string, number>
@@ -40,18 +53,7 @@ function decisionsDuCorpus(): {
   const raisons: Record<string, number> = {}
   let envoi = 0
   for (const [indice, bloc] of CORPUS.entries()) {
-    const fil = [
-      humain,
-      { role: 'assistant', content: bloc, parts: [{ kind: 'text', text: bloc }] } as unknown as Msg
-    ]
-    const d = deciderRelanceAuto({
-      actif: true,
-      occupe: false,
-      dernierTourTraite: null,
-      dernierPromptEnvoye: null,
-      brouillonPresent: false,
-      fil
-    })
+    const d = deciderSur(bloc)
     if (d.action === 'arreter') raisons[d.raison] = (raisons[d.raison] ?? 0) + 1
     if (d.action === 'arreter' && d.raison === 'suite-attend-utilisateur') pauses.push(indice)
     if (d.action === 'programmer') attentes.push(indice)
@@ -80,20 +82,37 @@ describe('banc — les règles d’arrêt rejouées sur des clôtures réelles',
     expect(raisons['reste-rien']).toBeLessThanOrEqual(42)
     // Un total identique pourrait masquer une attente perdue et un réveil indu.
     expect(attentes).toEqual([
-      4, 134, 135, 143, 518, 868, 899, 1187, 1188, 1189, 1524, 2023, 2090, 2163, 2397, 2463
+      4, 134, 135, 143, 518, 868, 1187, 1188, 1189, 1524, 2023, 2090, 2163, 2397, 2463
     ])
     // La porte « Fait » est volontairement muette : ses lignes sont des constats, pas des fins.
     expect(raisons['fait-rien'] ?? 0).toBeLessThanOrEqual(5)
-    // Le seuil de 75 % exigeait de relayer aussi des publications, des gestes attribués
-    // à la personne et des consignes ambiguës. Avec « go » seul, 1 098 anciens envois
-    // et 201 propositions masquées attendent désormais une décision explicite.
-    expect(envoi).toBe(1072)
-    expect(pauses).toHaveLength(1315)
+    // Chaque geste, son objet et les effets annoncés d'une exécution doivent être locaux.
+    // Sur les 705 suites qui passaient encore après découpage, 53 attendent maintenant
+    // (clics, exécutables, noms ou destinations non vérifiés). Deux descriptions de clic
+    // dans des tests locaux repartent : elles ne commandent pas de cliquer.
+    expect(envoi).toBe(654)
+    expect(pauses).toHaveLength(1734)
+    expect(pauses).toEqual(expect.arrayContaining([37, 109, 551, 851, 1068, 1703, 2509]))
+    for (const indice of [545, 1866]) {
+      expect(deciderSur(CORPUS[indice])).toMatchObject({ action: 'envoyer' })
+    }
     // Chacune des 16 anciennes pauses reste obligatoire, indépendamment du nouveau total.
     expect(pauses).toEqual(
       expect.arrayContaining([
         24, 27, 479, 939, 1192, 1194, 1196, 1304, 1343, 1344, 1345, 1500, 1591, 1863, 2013, 2154
       ])
     )
+  })
+
+  it('la seizième attente ne tient qu’à un mot coupé par le corpus', () => {
+    // Coupée à 150 caractères, elle finit sur « en fixant l'horloge au li ». « au li » peut être
+    // quelqu'un : elle attend. Sa phrase entière se programme comme avant.
+    const coupee = CORPUS[899]
+    const fin = /au li(?=\n|$)/gu
+    expect(coupee).toMatch(fin)
+    expect(deciderSur(coupee)).toMatchObject({ action: 'arreter' })
+    expect(deciderSur(coupee.replace(fin, 'au lieu de lire celle du poste'))).toMatchObject({
+      action: 'programmer'
+    })
   })
 })

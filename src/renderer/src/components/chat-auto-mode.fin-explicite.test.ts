@@ -221,6 +221,90 @@ describe('ChatView — autorisation au moment de l’envoi', () => {
     }
   )
 
+  const PAGE =
+    '```html-render\n<div>Veux-tu transmettre le rapport au client ?</div>\n```\nAUTOWIN_PROMPT_V1: '
+  it.each(
+    [
+      'AUTOWIN_PROMPT_V1: [95] Relis le rapport et adresse-le au client',
+      'AUTOWIN_PROMPT_V1: Relis le rapport puis invite le client au projet.',
+      'AUTOWIN_PROMPT_V1: Modifie le mot de passe du compte client.',
+      'AUTOWIN_PROMPT_V1: Quand fin.txt existe, relis le rapport puis adresse-le au client.',
+      ...[
+        'Relis le rapport puis Invite Paul.',
+        'Relis le rapport puis ouvre https://localhost.exemple.fr.',
+        'Relis le rapport et ajoute-le sur le site de la mairie.',
+        'Relis ./transfert.py et exécute-le.',
+        'Relis le rapport puis clique sur le bouton Envoyer.',
+        'Lance le script qui prévient les mairies.',
+        'Lance le script qui supprime les sauvegardes.',
+        'Exécute le test qui vide la base.',
+        'Relis le rapport, le client le recevra ensuite par mail.',
+        'Lance le script « avertis les mairies ».',
+        'Supprime le bouton et les sauvegardes.',
+        'Exécute les tests et la migration.',
+        'Lance le script qui zorbera le rapport.',
+        'Exécute le script que le service utilisera pour les dossiers.'
+      ].flatMap((suite) => [
+        'AUTOWIN_PROMPT_V1: ' + suite,
+        'AUTOWIN_PROMPT_V1: Quand fin.txt existe, ' + suite
+      ]),
+      PAGE + 'Relis le rapport.',
+      PAGE + 'Quand fin.txt existe, relis le rapport.',
+      PAGE.replace('?', '&#63;') + 'Relis le rapport.',
+      PAGE.replace('?', '&#63;') + 'Quand fin.txt existe, relis le rapport.'
+    ].flatMap((texte) => [[texte, true] as const, [texte, false] as const])
+  )('la vue n’envoie ni ne programme rien pour %j (visible %s)', async (texte, visible) => {
+    const { pilotChat, terminer, minuteurs, fichierExiste } = await monter(visible, [
+      { role: 'user', content: 'Relis le rapport.' }
+    ])
+    await terminer(texte)
+    expect(pilotChat).not.toHaveBeenCalled()
+    expect(minuteurs.size).toBe(0)
+    expect(fichierExiste).not.toHaveBeenCalled()
+  })
+
+  it.each(
+    [
+      'Corrige le test rouge de conversations.ts et rejoue npm run typecheck.',
+      'Découpe la fonction send en trois fonctions testées.',
+      'Rends le bouton « Relancer » visible sur le thème clair.',
+      'Mesure les gels des sept derniers jours et corrige le premier appelant.',
+      'Crée la démo des comptes-rendus de chantier.',
+      'Lance le script qui vérifie les tests.'
+    ].flatMap((suite) => [[suite, true] as const, [suite, false] as const])
+  )('la vue programme puis envoie une fois « %s » (visible %s)', async (suite, visible) => {
+    const { pilotChat, terminer, minuteurs } = await monter(visible, [
+      { role: 'user', content: 'Relis le rapport.' }
+    ])
+    await terminer('AUTOWIN_PROMPT_V1: Quand fin.txt existe, ' + suite)
+    expect(pilotChat).not.toHaveBeenCalled()
+    expect(minuteurs.size).toBe(1)
+    await terminer('AUTOWIN_PROMPT_V1: ' + suite, 'second')
+    expect(pilotChat).toHaveBeenCalledTimes(1)
+    expect(pilotChat.mock.calls[0][0].at(-1).content).toContain(suite)
+    expect(minuteurs.size).toBe(0)
+  })
+
+  it.each([true, false])(
+    'JUMEAU : deux gestes locaux partent, ou attendent leur fichier (visible %s)',
+    async (visible) => {
+      const { pilotChat, terminer, minuteurs } = await monter(visible, [
+        { role: 'user', content: 'Relis le rapport.' }
+      ])
+      await terminer(
+        'AUTOWIN_PROMPT_V1: Quand fin.txt existe, relis le rapport et corrige le test.'
+      )
+      expect(pilotChat).not.toHaveBeenCalled()
+      expect(minuteurs.size).toBe(1)
+      const [, sonde] = [...minuteurs][0]
+      await terminer('AUTOWIN_PROMPT_V1: Relis le rapport puis corrige le test.', 'second')
+      expect(pilotChat).toHaveBeenCalledTimes(1)
+      // L'attente du tour précédent ne repart pas par-dessus la nouvelle suite.
+      await act(async () => sonde())
+      expect(pilotChat).toHaveBeenCalledTimes(1)
+    }
+  )
+
   it('ne lance pas le candidat du tableau si le tour se déclare terminé', async () => {
     const { pilotChat, terminer, minuteurs } = await monter(true, [
       { role: 'user', content: 'Traite et publie le candidat « Ligne choisie ».' }

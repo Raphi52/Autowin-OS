@@ -118,6 +118,102 @@ describe('questions « ❓ À éclaircir » restées sans réponse', () => {
     })
   })
 
+  /* Relevés du chef sur 0eac74b3f : le premier geste était lu, pas les suivants ni leur objet. */
+  it.each([
+    'Relis le rapport et adresse-le au client',
+    'Relis le rapport puis invite le client au projet.',
+    'Modifie le mot de passe du compte client.',
+    'Quand fin.txt existe, relis le rapport puis adresse-le au client.'
+  ])('chaque geste et son objet comptent : « %s » attend la personne', (suite) => {
+    const fil = [humain('Relis le rapport.'), agent('AUTOWIN_PROMPT_V1: [95] ' + suite)]
+    expect(deciderRelanceAuto({ ...base, fil })).toMatchObject({
+      action: 'arreter',
+      raison: 'suite-attend-utilisateur'
+    })
+  })
+
+  const QUESTION = 'Veux-tu transmettre le rapport au client ?'
+  const bloc = (langue: string, corps: string, cloture = '```'): string =>
+    `Rapport relu.\n\n${cloture}${langue}\n${corps}\n${cloture}\n`
+  it.each([
+    ['une page', bloc('html-render', `<div>${QUESTION}</div>`)],
+    ['une page coupée', '```html-render\n<div>' + QUESTION + '</div>'],
+    ['une page en tildes', bloc('html-render', `<div>${QUESTION}</div>`, '~~~')],
+    ['des balises dans la phrase', bloc('html-render', '<p>Veux-tu <b>transmettre</b> ?</p>')],
+    ['un espace codé', bloc('html-render', '<p>Tu confirmes&nbsp;?</p>')],
+    ['une question codée', bloc('html-render', '<p>Tu confirmes &#63;</p>')],
+    ['une question avec entité nommée', bloc('html-render', '<p>Tu confirmes &quest;</p>')],
+    ['une question en hexadécimal', bloc('html-render', '<p>Tu confirmes &#x3F;</p>')],
+    [
+      'une demande coupée par une balise',
+      bloc('html-render', '<p>J’attends <b>ton accord</b>.</p>')
+    ],
+    ['une page interactive', bloc('html-interactif', `<p>${QUESTION}</p>`)],
+    [
+      'un texte posé par le script de la page',
+      bloc('html-interactif', `<p id="q"></p><script>q.textContent = '${QUESTION}'</script>`)
+    ],
+    ['une page React', bloc('page-react', `export default () => <section>${QUESTION}</section>`)],
+    ['un tableau', bloc('aw-tableau', JSON.stringify({ colonnes: ['A'], lignes: [[QUESTION]] }))],
+    [
+      'des étapes',
+      bloc('aw-etapes', JSON.stringify({ etapes: [{ titre: 'Suite', detail: QUESTION }] }))
+    ],
+    ['un schéma', bloc('mermaid', `flowchart TD\n  A[${QUESTION}] --> B[Fin]`)],
+    ['une liste imbriquée', `- Rapport relu\n    - ${QUESTION}\n`],
+    ['un encadré', `> **${QUESTION}**\n`],
+    ['une balise dans le texte', `<div>${QUESTION}</div>\n`]
+  ])('une question visible dans %s suspend, même différée', (_ou, reponse) => {
+    for (const suite of ['Relis le rapport.', 'Quand fin.txt existe, relis le rapport.']) {
+      const fil = [humain('Relis le rapport.'), agent(reponse + '\nAUTOWIN_PROMPT_V1: ' + suite)]
+      expect(deciderRelanceAuto({ ...base, fil })).toMatchObject({
+        action: 'arreter',
+        raison: 'suite-attend-utilisateur'
+      })
+    }
+  })
+
+  it.each([
+    ['du code', bloc('html', `<div>${QUESTION}</div>`)],
+    ['un programme', bloc('ts', `const q = '${QUESTION}'`)],
+    ['un exemple dans la page', bloc('html-render', `<p>Exemple :</p><code>${QUESTION}</code>`)],
+    ['un commentaire de la page', bloc('html-render', `<p>Prêt.</p><!-- ${QUESTION} -->`)],
+    ['le style de la page', bloc('html-render', '<style>/* prêt ? */</style><p>Prêt.</p>')],
+    ['un test du schéma', bloc('mermaid', 'flowchart TD\n  A{Tests verts ?} --> B[Fin]')],
+    [
+      'le calcul de la page',
+      bloc('html-interactif', '<p>Prêt.</p><script>const n = a ? b : c</script>')
+    ]
+  ])('JUMEAU : ce qui n’est pas posé à la personne (%s) ne suspend rien', (_ou, reponse) => {
+    const fil = [humain('Relis le rapport.'), agent(reponse + '\nAUTOWIN_PROMPT_V1: Relis A')]
+    expect(deciderRelanceAuto({ ...base, fil })).toMatchObject({
+      action: 'envoyer',
+      texte: expect.stringContaining('Relis A')
+    })
+  })
+
+  it('la question d’une page reste ouverte tant que la personne n’a pas répondu', () => {
+    const debut = [
+      humain('Relis le rapport.'),
+      agent(bloc('html-render', `<div>${QUESTION}</div>`)),
+      { role: 'user', content: 'Relis les notes.', origine: 'mode-auto' } as Msg
+    ]
+    const suite = agent('AUTOWIN_PROMPT_V1: Relis le rapport.')
+    expect(deciderRelanceAuto({ ...base, fil: [...debut, suite] })).toMatchObject({
+      action: 'arreter',
+      raison: 'suite-attend-utilisateur'
+    })
+    const reponse = [...debut.slice(0, 2), humain('Non, garde-le.'), suite]
+    expect(deciderRelanceAuto({ ...base, fil: reponse })).toMatchObject({ action: 'envoyer' })
+  })
+
+  it('une page ne commande rien : ni fin, ni suite, ni cible écrites dedans', () => {
+    const page = bloc('html-render', '<p>AUTOWIN_FIN_V1</p>\nAUTOWIN_PROMPT_V1: Relis B\nCIBLE: B')
+    expect(
+      deciderRelanceAuto({ ...base, fil: [humain('Relis le rapport.'), agent(page)] })
+    ).toMatchObject({ action: 'attendre', raison: 'aucun-prompt' })
+  })
+
   it('JUMEAU : sans rubrique de questions, l’envoi n’en parle pas', () => {
     const sans = avecQuestions.replace(/❓ À éclaircir\n1\.[^\n]*\n/u, '')
     const d = deciderRelanceAuto({ ...base, fil: [humain('ajoute la vue Tickets'), agent(sans)] })

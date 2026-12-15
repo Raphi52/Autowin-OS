@@ -41,6 +41,8 @@ import {
   type AskDecision,
   type AskChoicesData
 } from './ask-choices'
+import { questionVisible } from './question-visible'
+import { cibleNonComprise, gesteNonCompris } from './suite-locale'
 import { suivreBlocsDeCode } from '../../../shared/bloc-de-code'
 import { RECOMMANDATION_FIN_DE_CHAINE } from '../../../shared/orchestration-outcome'
 import {
@@ -1537,22 +1539,14 @@ function choixDelegue(demande: string, decision: AskDecision | null): string | n
   return (decision.options.find((o) => o.recommande) ?? decision.options[0]).libelle
 }
 
-function questionDansLeTexte(texte: string, questionDeclaree?: string): boolean {
-  if (lignesDeRubrique(texte, 'À éclaircir', 'exacte').some((l) => l.trim())) return true
-  return texte.split(SAUT_ANCRAGE).some((l) => {
-    if (/^\s*AUTOWIN_PROMPT_V1:/u.test(l) || l.trim() === questionDeclaree) return false
-    return (
-      /\?(?:[\s*_)!]|$)/u.test(l) ||
-      /\b(?:j['’]attends|en attente de) (?:ton accord|ta (?:validation|confirmation|décision|réponse)|ton choix)\b/iu.test(
-        l
-      )
-    )
-  })
-}
-
+/** `undefined` : aucune question. `null` : la personne doit répondre. Sinon, le choix délégué. */
 function lireQuestion(fil: readonly Msg[], texte: string): string | null | undefined {
   const questions = questionsDuTour(fil)
-  if (questionDansLeTexte(texte, questions[0]?.question)) return null
+  if (
+    lignesDeRubrique(texte, 'À éclaircir', 'exacte').some((l) => l.trim()) ||
+    questionVisible(texteDernierAssistant(fil) ?? '', questions[0]?.question)
+  )
+    return null
   if (!questions.length) return undefined
   if (
     questions.length !== 1 ||
@@ -1628,19 +1622,25 @@ function finDeDemande(
   return { action: 'envoyer', texte: PROMPT_NOUVELLE_CIBLE, signature }
 }
 
+const cibleReservee = (cible: string): boolean =>
+  actionReservee(cible) || cibleNonComprise(cible) !== null
+
 function decisionScout(texte: string): string | Extract<DecisionAuto, { action: 'arreter' }> {
   const multi = lireCiblesScout(texte)
   if (multi.statut === 'cible-destructrice' || multi.statut === 'cibles-non-nommees')
     return arreter(multi.statut)
-  if (multi.statut === 'cibles')
+  if (multi.statut === 'cibles') {
+    if (multi.cibles.some(cibleReservee)) return arreter('suite-attend-utilisateur')
     return (
       'CIBLES RETENUES (traite-les ENSEMBLE, dans cet ordre) :\n' +
       multi.cibles.map((c, i) => i + 1 + '. ' + c).join(SAUT_ANCRAGE) +
       SAUT_ANCRAGE
     )
+  }
   const choix = lireCibleScout(texte)
   if (choix.statut !== 'cible')
     return arreter(choix.statut === 'cible-destructrice' ? choix.statut : 'scout-sans-cible')
+  if (cibleReservee(choix.cible)) return arreter('suite-attend-utilisateur')
   return 'CIBLE RETENUE : ' + choix.cible + SAUT_ANCRAGE
 }
 
@@ -1678,7 +1678,6 @@ function deciderSuiteAuto(entree: EntreeDecisionAuto): DecisionAuto {
   const cible =
     (entree.tourEstUnScout ?? dernierTourEstUnScout(entree.fil)) ? decisionScout(texte) : ''
   if (typeof cible !== 'string') return cible
-  if (cible && actionReservee(cible)) return arreter('suite-attend-utilisateur')
   if (entree.consigneDeReprise !== undefined) {
     const suite = entree.consigneDeReprise
     if (attendLaPersonne(suite, texte)) return arreter('suite-attend-utilisateur')
@@ -1721,6 +1720,9 @@ const RETRAIT_PAR_PRONOM = new RegExp(
 function actionReservee(texte: string): boolean {
   const nu = normaliserPisteCible(texte)
   const actes = nu
+    // Dans « découpe la fonction send en … », le nom du symbole occupe la place de l'objet.
+    // Ne jamais retirer un deuxième « send » qui ouvrirait un ordre anglais.
+    .replace(/\b((?:fonction|methode) )send(?= en\b)/gu, '$1')
     .replace(/\bbouton (?:envoyer|partager|publier)\b/gu, '')
     .replace(/\benvoie(?:-les| aussi)? a la corbeille\b/gu, '')
     .replace(
@@ -1741,34 +1743,6 @@ function actionReservee(texte: string): boolean {
   )
 }
 
-// Une suite inconnue reste disponible au clic. L'absence de mot interdit ne suffit
-// jamais à transformer une réponse de l'agent en ordre de travail.
-const TRAVAIL_TECHNIQUE = [
-  /^(?:(?:re)?lance[rz]?|(?:re)?joue[rz]?|teste[rz]?|controle[rz]?|capture[rz]?|reproduis|releve[rz]?|localise[rz]?|trouve[rz]?|elucide[rz]?|suis|note[rz]?)\b/u,
-  /^(?:branche[rz]?|repare[rz]?|modifie[rz]?|remplace[rz]?|refactorise[rz]?|(?:re)?construis|complete[rz]?|retrecis|reduis|gere[rz]?|traduis|durcis|affiche[rz]?|reecris|etends|ajuste[rz]?)\b/u,
-  /^(?:ouvre|rouvre|redemarre[rz]?|reprends?|revenir|passe[rz]?|enchaine[rz]?|cadre[rz]?|prepare[rz]?|range[rz]?|trie[rz]?|deplace[rz]?|traite (?:le point|la suite|le lot))\b/u,
-  /^\/(?:build|clean|judge|frame|scout|check|heal)\b/u,
-  /^(?:fais|cree[rz]?|refais|genere[rz]?|ecris|applique[rz]?) (?:un |une |le |la |les |des |l['’])?(?:tests?|bilan|mesure|audit|diagnostic|verification|capture|demo|essai|exemple|correctif|corrections?|patch|rapport|comparaison|scenario|maquette)\b/u
-]
-const GESTE_REVERSIBLE =
-  /^(?:libere le verrou|remove the trash icon|envoie(?:-les| aussi)? a la corbeille|mets-les dans la corbeille|purge le cache|vide le champ|(?:retire|remove) (?:le bouton|l['’]icone|enabled|gc-purge-auto))\b/u
-const CONDITION_AVANT_TRAVAIL =
-  /^(?:quand |des que |apres |demain\b|ce soir\b|dans \d|a (?:la |l['’]|\d)|attend(?:s|re) )[^,;\n]*[,;]\s*/u
-const RETRAIT_EN_TETE = new RegExp('^' + RETRAIT_LOCAL.source, 'u')
-
-function travailIdentifiable(suite: string): boolean {
-  const action = normaliserPisteCible(suite)
-    .replace(/^quand [^—\n]+ — /u, '')
-    .replace(CONDITION_AVANT_TRAVAIL, '')
-    .replace(/^(?:rien ne bloque|voici le message [^:]+)\s*:\s*/u, '')
-  return (
-    SUITE_DE_TRAVAIL.test(action) ||
-    TRAVAIL_TECHNIQUE.some((regle) => regle.test(action)) ||
-    GESTE_REVERSIBLE.test(action) ||
-    RETRAIT_EN_TETE.test(action)
-  )
-}
-
 function gesteReserve(suite: string, texte: string): boolean {
   return (
     ACCORD_NU.test(replierAccord(suite)) ||
@@ -1785,7 +1759,10 @@ function attendLaPersonne(suite: string, texte: string): boolean {
   return (
     gesteReserve(suite, texte) ||
     RECHERCHE_DE_CIBLES.test(normaliserPisteCible(suite)) ||
-    !travailIdentifiable(suite)
+    // Attendre sans échéance lisible ne peut que constater l'attente, au prix d'un tour.
+    (VERBE_D_ATTENTE.test(suite) && !suiteEstDifferee(suite, null)) ||
+    // Une suite inconnue reste disponible au clic : l'absence de mot interdit n'en fait pas un ordre.
+    gesteNonCompris(suite) !== null
   )
 }
 
