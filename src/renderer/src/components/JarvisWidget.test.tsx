@@ -3,8 +3,7 @@ import { act, createElement, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { JarvisWidget } from './JarvisWidget'
-import { titreJarvis } from './jarvis-nom'
-import { ecrireNomJarvis } from './jarvis-nom'
+import { ecrireNomJarvis, titreJarvis } from './jarvis-nom'
 import { ecouteInitiale, phraseDeJarvis } from './jarvis-voice'
 
 ;(
@@ -460,16 +459,16 @@ describe('widget Jarvis', () => {
 
   describe('écoute LOCALE (whisper.cpp)', () => {
     /** Rejoue une phrase dans le micro : de la parole, puis le silence qui la termine. */
-    const direAuMicro = async (): Promise<void> => {
+    const direAuMicro = async (blocsParles = 8, blocsSilencieux = 9): Promise<void> => {
       const contexte = FakeAudio.micro
       if (!contexte) throw new Error('aucun micro ouvert')
       const parole = new Float32Array(1_600).map((_, i) => Math.sin(i / 3) * 0.3)
       const silence = new Float32Array(1_600)
       await act(async () => {
-        for (let i = 0; i < 8; i += 1) {
+        for (let i = 0; i < blocsParles; i += 1) {
           contexte.noeud.onaudioprocess?.({ inputBuffer: { getChannelData: () => parole } })
         }
-        for (let i = 0; i < 9; i += 1) {
+        for (let i = 0; i < blocsSilencieux; i += 1) {
           contexte.noeud.onaudioprocess?.({ inputBuffer: { getChannelData: () => silence } })
         }
         await Promise.resolve()
@@ -595,7 +594,11 @@ describe('widget Jarvis', () => {
       expect(FakeRecognition.instances).toHaveLength(0)
       expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalled()
 
-      await direAuMicro()
+      await direAuMicro(8, 3)
+      expect(whisperTranscrire).toHaveBeenCalledTimes(1)
+      expect(FakeAudio.frequences).toEqual([])
+      expect(pilotChat).not.toHaveBeenCalled()
+      await direAuMicro(0, 4)
       expect(whisperTranscrire).toHaveBeenCalledTimes(1)
       // le WAV envoyé au processus principal est bien un WAV
       const wav = whisperTranscrire.mock.calls[0][0]
@@ -607,6 +610,32 @@ describe('widget Jarvis', () => {
         'c-jarvis'
       )
       expect(c.textContent).toContain('Jarvis, ouvre le task manager')
+    })
+
+    it('verrouiller le micro annule un ordre en calcul, même après déverrouillage', async () => {
+      const enCours = Promise.withResolvers<string>()
+      const whisperTranscrire = vi
+        .fn(async () => 'Jarvis ouvre le chat')
+        .mockReturnValueOnce(enCours.promise)
+      brancherWhisper(true, { whisperTranscrire })
+      const c = rendre()
+      await flush()
+      clic(c, 'jarvis-bascule')
+      await flush()
+      await direAuMicro()
+      clic(c, 'jarvis-mute-micro')
+      await direAuMicro()
+      clic(c, 'jarvis-mute-micro')
+      await act(async () => enCours.resolve('Jarvis ouvre le dossier'))
+      expect(pilotChat).not.toHaveBeenCalled()
+      expect(whisperTranscrire).toHaveBeenCalledTimes(1)
+      await direAuMicro()
+      expect(pilotChat).toHaveBeenCalledTimes(1)
+      expect(pilotChat).toHaveBeenCalledWith(
+        [{ role: 'user', content: 'ouvre le chat' }],
+        'c-jarvis'
+      )
+      expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(1)
     })
 
     it('MONTRE l’échec du moteur au lieu d’afficher « écoute en cours » sur un moteur mort', async () => {
@@ -724,7 +753,9 @@ describe('le widget suit le NOM RÉGLÉ', () => {
       'c-alfred'
     )
     // Le nom est un réglage PERSISTANT : on le rend au suivant tel qu'il l'a trouvé.
-    ecrireNomJarvis(window.localStorage, '')
+    act(() => {
+      ecrireNomJarvis(window.localStorage, '')
+    })
   })
 
   it('le titre de conversation porte le nom réglé', () => {
