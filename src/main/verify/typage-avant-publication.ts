@@ -19,9 +19,8 @@ import { appliquerLeTour, ouvrirCopieDeBase, type CopieDeBase } from '../git/com
  * dessus (même copie que `comparaison-a-la-base.ts`). Coût mesuré sur ce dépôt : 9 s pour
  * `tsconfig.node.json`, 14 s pour `tsconfig.web.json`, joués seulement pour les projets touchés.
  *
- * UN ROUGE DÉJÀ PRÉSENT NE BLOQUE PAS (même règle que les tests, choix de l'utilisateur) :
- * si le typage est rouge, il est rejoué sur le dernier commit seul, et seule une erreur NOUVELLE
- * bloque. Une erreur se reconnaît à son fichier, son code et son message, sans ligne ni colonne :
+ * Si le typage est rouge, le rejeu distingue les erreurs antérieures des nouvelles. Les deux
+ * restent visibles pour la décision de publication. Une erreur se reconnaît sans ligne ni colonne :
  * une ligne ajoutée plus haut ne la fait pas passer pour nouvelle.
  *
  * Ce que cela NE prouve PAS : le comportement (les tests s'en chargent ensuite), ni les fichiers hors
@@ -110,7 +109,7 @@ export type TypageAvantPublication =
       dejaRouges?: number
     }
   | { statut: 'echec'; projets: ProjetTypage[]; commande: string; erreurs: string[] }
-  | { statut: 'non-verifie'; raison: string }
+  | { statut: 'non-verifie'; raison: string; copieIndisponible?: true }
 
 export function commandeDeTypage(projet: ProjetTypage): string {
   return `tsc --noEmit -p ${CONFIG_DU_PROJET[projet]} --composite false`
@@ -212,6 +211,7 @@ export async function typerCeQuiPart(entree: {
   } catch (erreur) {
     return {
       statut: 'non-verifie',
+      copieIndisponible: true,
       raison: `copie propre du dernier commit impossible : ${erreur instanceof Error ? erreur.message : String(erreur)}`
     }
   }

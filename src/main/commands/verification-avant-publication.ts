@@ -8,6 +8,7 @@ import { isAbsolute, join, relative, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
   decideRelatedVerify,
+  estUnTexteDerivable,
   decideVerifyCommand,
   porteeAvantPublication,
   scriptVitestUnique,
@@ -34,17 +35,22 @@ import type { MesureVerifiee } from './publication'
  * (`porteeAvantPublication`) : c'est ce qui rejoue `chat-ipc-contract.test.ts`, qui LIT `index.ts`.
  *
  * JAMAIS de repli sur la suite complète ici : à chaque fin de tour, elle coûterait plusieurs minutes
- * et bloquerait toute publication sur le moindre rouge préexistant du dépôt. Sans portée, la
- * publication part comme avant et le rapport dit `non-verifie`, avec sa raison.
+ * et bloquerait toute publication sur le moindre rouge préexistant du dépôt. Une recherche
+ * impossible donne `non-verifie`, distinct de l'absence établie de tests applicables.
  */
 export async function verifierAvantPublication(
   bus: AppCommandBus,
   repo: string,
   fichiers: readonly string[]
 ): Promise<VerificationAvantPublication> {
-  const portee = await porteeAvantPublication(
-    fichiers,
-    async (motif) => await readTestsCitant(repo, motif)
+  const textes = fichiers.filter(estUnTexteDerivable)
+  const cites = textes.length ? await readTestsCitant(repo, '.md') : undefined
+  // Seule une recherche réussie et vide établit l'absence de tests sur la documentation.
+  const aTester = cites?.length === 0 ? fichiers.filter((f) => !estUnTexteDerivable(f)) : fichiers
+  if (textes.length && aTester.length === 0)
+    return { statut: 'sans-objet', raison: 'Documentation seule, aucun test ne cite ce format.' }
+  const portee = await porteeAvantPublication(aTester, async (motif) =>
+    motif === '.md' ? cites : readTestsCitant(repo, motif)
   )
   if (!portee) {
     return { statut: 'non-verifie', raison: `aucun test ciblable pour ${fichiers.join(', ')}` }

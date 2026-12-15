@@ -1,3 +1,4 @@
+import { controlesReussis } from './controles-de-publication.test-helpers'
 import { execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,7 +8,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ouvrirLaCopieDeTache } from '../copies/copie-de-tache'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import type { GitRunner } from '../runs/run-autoclose'
-import { photographierDebutDeTour, publierLaCopieQuitteeDuFil } from './chat-turn-publication'
+import {
+  photographierDebutDeTour,
+  publierLaCopieQuitteeDuFil,
+  publierTourDeChat
+} from './chat-turn-publication'
+import type { TravailEnAttente } from '../verify/controles-de-publication'
 
 /*
  * UN FIL SORTI DE SA COPIE Y LAISSE DU TRAVAIL : IL ENTRE QUAND MÊME DANS LE DÉPÔT DE LA COPIE.
@@ -93,7 +99,146 @@ const porteDe = (
   }
 })
 
+describe.each(['active', 'quittée'])('Git simulé — copie %s', (etat) => {
+  it.each(['interdit', 'copie absente', 'tests rouges', 'retrait', 'vérifié'])(
+    'ne fait entrer que le contenu autorisé et contrôlé (%s)',
+    async (cas) => {
+      const depot = mkdtempSync(join(tmpdir(), 'copie-simulee-'))
+      dirs.push(depot)
+      const copie = join(depot, 'travail')
+      mkdirSync(copie)
+      const fichier = join(copie, 'code.ts')
+      writeFileSync(fichier, 'local')
+      const commun = join(depot, '.git')
+      const git = vi.fn<GitRunner>(async (args, cwd) => {
+        if (args.includes('--abbrev-ref')) return [join(commun, 'copie'), commun, 'HEAD'].join('\n')
+        if (args.includes('--git-common-dir')) return commun
+        if (args.includes('--show-toplevel')) return cwd
+        if (args.includes('--git-path')) return join(copie, 'index')
+        if (args.includes('--numstat')) return '1\t0\tcode.ts\0'
+        if (args.includes('write-tree')) return 'source'
+        if (args.includes('commit-tree')) return 'passage'
+        if (args.includes('merge-tree')) return 'fusion'
+        if (args[0] === 'rev-parse' || args[0] === 'merge-base') return 'base'
+        if (['read-tree', 'add', 'update-ref', '-c'].includes(args[0])) return ''
+        throw new Error('Commande inattendue : ' + args.join(' '))
+      })
+      const fermer = vi.fn(async (agentId: string, publier: boolean) =>
+        publier ? { agentId, outcome: 'merged' as const, committed: true } : undefined
+      )
+      let interdit = cas === 'interdit'
+      const verifier = vi.fn(async () => {
+        interdit = cas === 'retrait'
+        return cas === 'tests rouges'
+          ? {
+              statut: 'echec' as const,
+              commande: 'vitest',
+              testsEnEchec: ['code'],
+              detail: 'échec'
+            }
+          : controlesReussis.verifierAvantPublication()
+      })
+      const publier = etat === 'active' ? publierTourDeChat : publierLaCopieQuitteeDuFil
+      const rapport = await publier({
+        conversationId: 'conv-R',
+        turnId: 'tour',
+        request: 'Corrige',
+        langueDuCompteRendu: 'fr',
+        debut: { repo: etat === 'active' ? copie : depot, startedAt: DEBUT, dirty: [] },
+        copie,
+        traces: [],
+        runGit: git,
+        refusDePublication: () => (interdit ? 'Sans commit ni push' : undefined),
+        porte: { depot, publication: { ouvrir: async () => join(depot, 'publication'), fermer } },
+        ouvrirCopie: async () => {
+          if (cas === 'copie absente') throw new Error('copie occupée')
+          return { chemin: join(depot, 'verification'), fermer: async () => {} }
+        },
+        verifierAvantPublication: verifier
+      })
+      const nombre = cas === 'vérifié' ? 1 : 0
+      if (cas === 'interdit') expect(git).not.toHaveBeenCalled()
+      expect(verifier).toHaveBeenCalledTimes(cas === 'interdit' || cas === 'copie absente' ? 0 : 1)
+      expect(git.mock.calls.filter(([args]) => args.includes('commit'))).toHaveLength(nombre)
+      expect(git.mock.calls.filter(([args]) => args.includes('update-ref'))).toHaveLength(nombre)
+      expect(fermer.mock.calls.filter(([, entree]) => entree)).toHaveLength(nombre)
+      expect(rapport?.project).toMatchObject(
+        nombre
+          ? { status: 'committed', files: 1 }
+          : {
+              status: 'skipped',
+              reason:
+                cas === 'tests rouges'
+                  ? 'tests-rouges'
+                  : cas === 'copie absente'
+                    ? 'controle-indisponible'
+                    : 'publication-interdite'
+            }
+      )
+      expect(readFileSync(fichier, 'utf8')).toBe('local')
+    }
+  )
+})
+
 describe('fil sorti de sa copie — le travail laissé dedans entre dans le dépôt de la copie', () => {
+  it.each(['active', 'quittée'])(
+    'un contrôle absent retient la copie %s et sa base jusqu’au contrôle de la fusion',
+    async (etat) => {
+      const { appli, metier, copie, dossierDeDonnees } = await filSortiDeSaCopie()
+      const avant = await git(metier.depot, 'rev-parse', 'HEAD')
+      const debut = await photographierDebutDeTour(
+        etat === 'active' ? copie : appli.depot,
+        realGit,
+        DEBUT
+      )
+      writeFileSync(join(copie, 'Regles.cs'), 'class A {}\n')
+      const attendre = vi.fn<(travail: TravailEnAttente) => void>()
+      const entree = {
+        conversationId: 'conv-R',
+        turnId: 'tour',
+        request: 'Corrige',
+        debut,
+        traces: [],
+        copie,
+        attendre,
+        runGit: realGit,
+        porte: porteDe(metier.depot, dossierDeDonnees)
+      }
+      const publier = etat === 'active' ? publierTourDeChat : publierLaCopieQuitteeDuFil
+      const refus = await publier(entree)
+      expect(refus?.project).toMatchObject({ status: 'skipped', reason: 'controle-indisponible' })
+      expect(attendre).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          copie: etat === 'active' ? debut.repo : copie,
+          controle: 'tests'
+        })
+      )
+      expect(await git(metier.depot, 'rev-parse', 'HEAD')).toBe(avant)
+      expect(readFileSync(join(copie, 'Regles.cs'), 'utf8')).toBe('class A {}\n')
+      const verifier = vi.fn(async (racine: string) => {
+        expect(racine).not.toBe(copie)
+        expect(racine).not.toBe(metier.depot)
+        // Les fins de ligne de la copie de vérification suivent les filtres Git du poste.
+        expect(await git(racine, 'hash-object', '--', 'Regles.cs')).toBe(
+          await git(copie, 'hash-object', '--', 'Regles.cs')
+        )
+        return controlesReussis.verifierAvantPublication()
+      })
+      const suite = await publier({
+        ...entree,
+        ...controlesReussis,
+        reprise: attendre.mock.calls[0]![0],
+        verifierAvantPublication: verifier
+      })
+      expect(suite?.project, JSON.stringify(suite?.project)).toMatchObject({
+        status: 'committed',
+        files: 1
+      })
+      expect(verifier).toHaveBeenCalledOnce()
+      expect(attendre).toHaveBeenCalledOnce()
+      expect(await git(metier.depot, 'show', 'HEAD:Regles.cs')).toBe('class A {}')
+    }
+  )
   it('rejoue conv-2020 : tour parti du dossier de l’app, fichiers écrits dans la copie du métier', async () => {
     const { appli, metier, copie, dossierDeDonnees } = await filSortiDeSaCopie()
     const teteAppliAvant = await git(appli.depot, 'rev-parse', 'HEAD')
@@ -103,6 +248,7 @@ describe('fil sorti de sa copie — le travail laissé dedans entre dans le dép
     writeFileSync(join(copie, 'Regles.cs'), 'class PropositionsDeRenvoi {}\n')
 
     const rapport = await publierLaCopieQuitteeDuFil({
+      ...controlesReussis,
       conversationId: 'conv-R',
       turnId: 'tour-R-0002',
       request: 'propose les prochaines dates réelles',
@@ -128,6 +274,7 @@ describe('fil sorti de sa copie — le travail laissé dedans entre dans le dép
     writeFileSync(join(copie, 'Regles.cs'), 'class A {}\n')
 
     const rapport = await publierLaCopieQuitteeDuFil({
+      ...controlesReussis,
       conversationId: 'conv-R',
       turnId: 'tour-R-0003',
       request: 'ajoute A',
@@ -147,6 +294,7 @@ describe('fil sorti de sa copie — le travail laissé dedans entre dans le dép
     const debut = await photographierDebutDeTour(appli.depot, realGit, DEBUT)
 
     const rapport = await publierLaCopieQuitteeDuFil({
+      ...controlesReussis,
       conversationId: 'conv-R',
       turnId: 'tour-R-0004',
       request: 'question sans écriture',
@@ -165,6 +313,7 @@ describe('fil sorti de sa copie — le travail laissé dedans entre dans le dép
     const debut = await photographierDebutDeTour(appli.depot, realGit, DEBUT)
     for (const copie of [undefined, join(dossierDeDonnees, 'absente')]) {
       const rapport = await publierLaCopieQuitteeDuFil({
+        ...controlesReussis,
         conversationId: 'conv-R',
         turnId: 'tour-R-0005',
         request: 'rien',
@@ -175,33 +324,5 @@ describe('fil sorti de sa copie — le travail laissé dedans entre dans le dép
       })
       expect(rapport).toBeUndefined()
     }
-  })
-})
-
-/*
- * CÂBLAGE : la fin de tour de l'app (`publishChatTurn`, dans `os.ts`) passe la copie notée du fil après le dossier
- * du tour, avec la même porte, et annonce son refus dans le fil comme celui du tour. Le texte est lu, pas importé :
- * `os.ts` charge Electron.
- */
-describe('câblage — la fin de tour de l’app passe la copie quittée par le fil', () => {
-  const source = readFileSync(new URL('../app/os.ts', import.meta.url), 'utf8')
-  const debut = source.indexOf('publishChatTurn(input: {')
-  const corps = source.slice(debut, source.indexOf('setFanOut(', debut))
-
-  it('appelle publierLaCopieQuitteeDuFil avec la copie notée et la porte du tour, après publierTourDeChat', () => {
-    expect(corps).toMatch(
-      /publierLaCopieQuitteeDuFil\(\{ \.\.\.tour, copie: copieDuFil\.chemin, porte \}\)/
-    )
-    expect(corps.indexOf('publierTourDeChat(')).toBeGreaterThan(0)
-    expect(corps.indexOf('publierLaCopieQuitteeDuFil(')).toBeGreaterThan(
-      corps.indexOf('publierTourDeChat(')
-    )
-  })
-
-  it('annonce dans le fil le refus de l’un comme de l’autre', () => {
-    expect(corps).toMatch(/for \(const rendu of \[report, rapportDeLaCopie\]\)/)
-    expect(corps).toContain(
-      'annonceRefusDuProjet(this.conversations, tour.conversationId, rendu.project)'
-    )
   })
 })

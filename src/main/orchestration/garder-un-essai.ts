@@ -192,6 +192,7 @@ const message = (erreur: unknown): string =>
  * Absent : la publication le pose, comme avant.
  */
 async function fusionnerEtPublier(entree: {
+  controler?: (arbre: string) => Promise<string | undefined>
   base: string
   passage: string
   fichiers: string[]
@@ -261,6 +262,8 @@ async function fusionnerEtPublier(entree: {
         raison: 'Main contient déjà ce que ce passage apporte : rien à garder.'
       })
     try {
+      const blocage = await entree.controler?.(arbreFusionne)
+      if (blocage) return rendre({ ok: false, raison: blocage })
       await git(['-c', 'commit.gpgsign=false', 'commit', '-q', '-m', entree.messageDuCommit], copie)
     } catch (erreur) {
       return rendre({ ok: false, raison: `Le commit de la porte a échoué : ${message(erreur)}` })
@@ -299,6 +302,7 @@ export function estUnPassageDePorte(runId: string): boolean {
  * `auto/<fil>-<tour>` vers le distant (rouge de chat-turn-publication.test.ts, `push origin`).
  */
 export async function garderLeTravailDuFil(entree: {
+  controler?: (arbre: string, fichiers: string[], source: string) => Promise<string | undefined>
   copie: string
   conversationId: string
   /**
@@ -348,6 +352,13 @@ export async function garderLeTravailDuFil(entree: {
     await git(['commit-tree', arbre, '-p', base, '-m', messageDuCommit], copie, { env: AUTEUR })
   ).trim()
   const issue = await fusionnerEtPublier({
+    controler: async (fusion) => {
+      const blocage = await entree.controler?.(fusion, fichiers, arbre)
+      if (blocage || !entree.controler) return blocage
+      return (await arbreDeLaCopie(copie, git)) === arbre
+        ? undefined
+        : 'La copie a changé pendant les contrôles.'
+    },
     base,
     passage,
     fichiers,

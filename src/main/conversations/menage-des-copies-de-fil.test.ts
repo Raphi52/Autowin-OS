@@ -716,10 +716,46 @@ describe('menageDesCopiesDeTaches — copies sous la racine unique, par la primi
     return { repo, dossierDeDonnees, copie, avant: await git(repo, 'rev-parse', 'HEAD') }
   }
 
+  it.each(['sans contrôle', 'interdit', 'contrôle indisponible', 'copie modifiée'])(
+    'la reprise garde le travail si %s',
+    async (cas) => {
+      const { repo, dossierDeDonnees, copie, avant } = await travailRefuseParUnFichierVise()
+      if (cas === 'copie modifiée') writeFileSync(join(copie, 'b.txt'), 'nouvelle version')
+      const annonces: string[] = []
+      let controles = 0
+      const passer = () =>
+        menageDesCopiesDeTaches({
+          dossierDeDonnees,
+          depot: repo,
+          lireFils: () => [],
+          tourEnCours: () => false,
+          decrocher: () => {},
+          annoncerLaReprise: (id) => annonces.push(id),
+          preparerReprise:
+            cas === 'sans contrôle'
+              ? undefined
+              : async () => ({
+                  refus: cas === 'interdit' ? 'interdit' : undefined,
+                  controler: async () => {
+                    controles++
+                    return 'indisponible'
+                  }
+                })
+        })
+      await passer()
+      await passer()
+      expect(controles).toBe(cas === 'contrôle indisponible' ? 1 : 0)
+      expect(await git(repo, 'rev-parse', 'HEAD')).toBe(avant)
+      expect(existsSync(join(copie, 'b.txt'))).toBe(true)
+      expect(annonces).toEqual([])
+    }
+  )
+
   it('la passe horaire fait entrer seule ce travail refusé, une fois le fichier visé commité, sans nouveau tour', async () => {
     const { repo, dossierDeDonnees, copie, avant } = await travailRefuseParUnFichierVise()
 
     const bilan = await menageDesCopiesDeTaches({
+      preparerReprise: async () => ({ controler: async () => undefined }),
       dossierDeDonnees,
       depot: repo,
       lireFils: () => [
@@ -747,6 +783,7 @@ describe('menageDesCopiesDeTaches — copies sous la racine unique, par la primi
     const annonces: string[] = []
 
     await menageDesCopiesDeTaches({
+      preparerReprise: async () => ({ controler: async () => undefined }),
       dossierDeDonnees,
       depot: repo,
       lireFils: () => [
@@ -773,6 +810,7 @@ describe('menageDesCopiesDeTaches — copies sous la racine unique, par la primi
     const annonces: string[] = []
 
     await menageDesCopiesDeTaches({
+      preparerReprise: async () => ({ controler: async () => undefined }),
       dossierDeDonnees,
       depot: repo,
       lireFils: () => [

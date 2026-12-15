@@ -1,3 +1,4 @@
+import { controlesReussis } from './controles-de-publication.test-helpers'
 import { execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -81,6 +82,7 @@ async function finDeTour(
 ): ReturnType<typeof publierTourDeChat> {
   const debut = await photographierDebutDeTour(entree.copie, realGit, 1_000_000)
   return publierTourDeChat({
+    ...controlesReussis,
     conversationId: FIL,
     turnId: tour,
     request: 'garde le panneau ouvert',

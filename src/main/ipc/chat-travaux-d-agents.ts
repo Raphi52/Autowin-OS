@@ -9,7 +9,7 @@ import {
   travauxTentesSurDisque,
   FileGitApresFil,
   classerCommitLocal,
-  publicationInterditeDans,
+  autorisationDuFil,
   planEnCoursDuFil,
   planTourneEncore,
   lireAmont,
@@ -70,6 +70,7 @@ export function demarrerLaPublicationDesTravaux(
   // son travail, son amont et ses commits publiés vivent dans le dépôt de la copie.
   const depotDeLaPasse = (fil: string): string =>
     os.conversations.get(fil)?.copieDuFil?.depot ?? dossierDuTour(fil)
+  const refusDuFil = (fil: string): string | undefined => autorisationDuFil(os, fil).refus
   suiviGitApresFil.file = new FileGitApresFil({
     publier: async (fil, passe) => {
       const repo = dossierDuTour(fil)
@@ -81,6 +82,7 @@ export function demarrerLaPublicationDesTravaux(
       return publierSansTour(
         {
           repo,
+          refusDePublication: () => passe.fils.map(refusDuFil).find(Boolean),
           runGit,
           proprietaires: (chemins) =>
             lireProprietairesDeFichiers({ workspace: repo, chemins, conversationId: fil }),
@@ -107,18 +109,13 @@ export function demarrerLaPublicationDesTravaux(
             }),
           // Les passages de porte restés sur la branche locale, jugés au niveau du distant.
           commitsLocaux: {
+            repo: depotDuFil,
             lire: () => plageDesCommitsLocaux(depotDuFil, runGit),
             classer: (commit) =>
               classerCommitLocal(commit, {
                 filDuRun: (run) => filDuRun.get(run),
-                // Un fil archivé (inactif depuis 14 jours) ou supprimé n'est plus en mémoire : plus
-                // aucune demande ne peut y interdire de publier, et le refuser figerait la branche.
-                publiable: (autre) =>
-                  !publicationInterditeDans(
-                    (os.conversations.get(autre)?.messages ?? [])
-                      .filter((message) => message.role === 'user')
-                      .map((message) => String(message.content))
-                  ),
+                // L'absence du fil ne permet pas de vérifier ses interdictions.
+                publiable: (autre) => !refusDuFil(autre),
                 planEnCours: (autre) =>
                   planEnCoursDuFil(suiviDesPlans.coordinateur?.planDuFil(autre))
               }),
@@ -191,13 +188,7 @@ export function demarrerLaPublicationDesTravaux(
         conversationId: filDuRun.get(travail.agentId)
       })),
       dejaTentes: travauxTentes.lire(),
-      publiable: (fil) =>
-        Boolean(os.conversations.get(fil)) &&
-        !publicationInterditeDans(
-          (os.conversations.get(fil)?.messages ?? [])
-            .filter((message) => message.role === 'user')
-            .map((message) => String(message.content))
-        )
+      publiable: (fil) => !refusDuFil(fil)
     })
     for (const [fil, liste] of parFil)
       suiviGitApresFil.file?.ajouterTravaux(
@@ -232,7 +223,7 @@ export function demarrerLaPublicationDesTravaux(
     )
     const fil = filDesCommitsLocaux(plage.commits, {
       filDuRun: (run) => filDuRun.get(run),
-      connu: (autre) => Boolean(os.conversations.get(autre))
+      connu: (autre) => !refusDuFil(autre)
     })
     if (!fil) return
     suiviGitApresFil.file?.ajouter(

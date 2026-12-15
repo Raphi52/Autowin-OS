@@ -8,7 +8,14 @@ import { texteReserve } from '../git/controle-de-separation'
 import { titreDeCommitAuto } from '../git/titre-de-commit'
 import { lireLangueReglee } from '../profil/langue-reglage'
 import type { Langue } from '../../shared/langue'
-import type { TypageAvantPublication } from '../verify/typage-avant-publication'
+import {
+  controlerAvantPublication,
+  empreinteDuTravail,
+  reprisesDePublication,
+  type PreuvesDePublication,
+  type TravailEnAttente
+} from '../verify/controles-de-publication'
+import { projetsTouches, type TypageAvantPublication } from '../verify/typage-avant-publication'
 import {
   autoCloseBranch,
   autoCloseRun,
@@ -26,7 +33,7 @@ import {
   type PublicationDUneCopie,
   type ResultatGarder
 } from '../orchestration/garder-un-essai'
-import { entrerLeTravailDeLaCopie } from '../copies/copie-de-tache'
+import { entrerLeTravailDeLaCopie, type ControleDeFusion } from '../copies/copie-de-tache'
 import { dossierDeCopieDeTache, racineDesCopiesDeTaches } from '../copies/chemins-de-copies'
 import { lireLaBaseDuFil } from '../git/photo-du-code'
 import { recalerLaBaseSurLaCopie, type RecalageDeLaBase } from '../git/copie-du-fil-a-jour'
@@ -75,6 +82,36 @@ const SOURCES_DU_CHAT: ReadonlySet<ConversationFileTrace['source']> = new Set([
 
 /** Au-delà, un fichier non suivi n'est pas relu pour la preuve par lignes (binaire, export…). */
 const TAILLE_MAX_PREUVE = 2 * 1024 * 1024
+
+export interface ControlesDuTour {
+  refusDePublication?: () => string | undefined
+  reprise?: TravailEnAttente
+  attendre?: (travail: TravailEnAttente) => void
+  /**
+   * Rejoue les tests des fichiers que le tour va publier, AVANT le commit, dans `racine` : une copie
+   * propre de CE QUI PART (dernier commit + ces seuls fichiers), jamais l'arbre partagé — voir
+   * `verifierCeQuiPart`. Mesuré le 2026-10-01 : `b6d2a3fc` a été poussé sans aucun test
+   * et a laissé main rouge 20 h. Sans preuve, le travail reste local.
+   */
+  verifierAvantPublication?: (
+    racine: string,
+    fichiers: readonly string[]
+  ) => Promise<VerificationAvantPublication>
+  /** Copie propre du dernier commit où les tests se rejouent (défaut : `ouvrirCopieDeBase`). */
+  ouvrirCopie?: (repo: string) => Promise<CopieDeBase>
+  /**
+   * Type ce qui PART (copie propre du dernier commit + fichiers du tour), AVANT les tests. Vécu le
+   * 2026-10-15 (`9d6bb850`) : un fichier publié sans son appelant, écarté, a cassé la
+   * compilation de main ; les tests, rejoués dans l'arbre partagé où l'appelant était encore là,
+   * étaient verts. Obligatoire pour les projets concernés (voir `typage-avant-publication.ts`).
+   */
+  typerAvantPublication?: (
+    repo: string,
+    fichiers: readonly string[],
+    ouvrirCopie?: (repo: string) => Promise<CopieDeBase>,
+    appliquer?: typeof appliquerLeTour
+  ) => Promise<TypageAvantPublication>
+}
 
 export interface ChatTurnStart {
   /** Instant de départ du tour : toute trace d'un autre fil ultérieure est du travail concurrent. */
@@ -338,20 +375,25 @@ export function titreDeLaReprise(tache: string, fichiers: readonly string[]): st
  * Même porte que celle d'un tour fait dans la copie (`passerLaPorte`) : rien sans écart depuis la base du fil, un
  * refus garde la copie et le dit. Un tour qui travaillait DANS sa copie n'est pas repassé ici.
  */
-export async function publierLaCopieQuitteeDuFil(input: {
-  conversationId: string
-  turnId: string
-  request: string
-  compteRendu?: string
-  langueDuCompteRendu?: Langue
-  debut: ChatTurnStart
-  /** La copie notée sur le fil (`copieDuFil.chemin`) ; absente = rien à faire. */
-  copie: string | undefined
-  runGit?: GitRunner
-  porte: { depot: string; publication: PublicationDUneCopie; dossierDeDonnees?: string }
-}): Promise<AutoCloseReport | undefined> {
+export async function publierLaCopieQuitteeDuFil(
+  input: ControlesDuTour & {
+    conversationId: string
+    turnId: string
+    request: string
+    compteRendu?: string
+    langueDuCompteRendu?: Langue
+    debut: ChatTurnStart
+    /** La copie notée sur le fil (`copieDuFil.chemin`) ; absente = rien à faire. */
+    copie: string | undefined
+    runGit?: GitRunner
+    porte: { depot: string; publication: PublicationDUneCopie; dossierDeDonnees?: string }
+  }
+): Promise<AutoCloseReport | undefined> {
   const { copie, debut, porte } = input
+  const refus = input.refusDePublication?.()
+  if (refus) return rapportDeRefus(input, refus)
   if (!copie || !existsSync(copie)) return undefined
+  if (input.reprise && input.reprise.copie !== copie) return undefined
   if (debut.repo) {
     const reels = await cheminsReels([copie, debut.repo])
     if (memeCheminSurDisque(reels.get(copie) ?? copie, reels.get(debut.repo) ?? debut.repo))
@@ -374,60 +416,43 @@ export async function publierLaCopieQuitteeDuFil(input: {
  * d'agent). Rend `undefined` quand le tour n'a laissé aucun fichier en attente : le dernier rapport
  * affiché reste alors celui d'avant, au lieu d'un « aucun changement » à chaque question.
  */
-export async function publierTourDeChat(input: {
-  conversationId: string
-  turnId: string
-  /** Demande de l'utilisateur : repli du message de commit quand le tour n'a pas dit ce qu'il a fait. */
-  request: string
-  /** Texte final du tour : son bloc « ✅ Fait » donne le titre du commit. */
-  compteRendu?: string
-  /**
-   * Langue de `compteRendu` ; absent = celle réglée dans Settings · Interface, qui est celle de la
-   * réponse. Une réponse en anglais n'est pas recopiée dans le titre.
-   */
-  langueDuCompteRendu?: Langue
-  debut: ChatTurnStart
-  traces: readonly ConversationFileTrace[]
-  /**
-   * Dossiers de travail des tours d'AUTRES fils encore en cours, relevés AVANT de lire `traces` :
-   * un tour fini avant ce relevé a déjà tout écrit au journal, un tour encore en cours n'y a peut-être
-   * rien écrit. Absent = aucun.
-   */
-  autresToursEnCours?: readonly string[]
-  /**
-   * Rejoue les tests des fichiers que le tour va publier, AVANT le commit, dans `racine` : une copie
-   * propre de CE QUI PART (dernier commit + ces seuls fichiers), jamais l'arbre partagé — voir
-   * `verifierCeQuiPart`. Mesuré le 2026-10-01 : `b6d2a3fc` a été poussé sans aucun test
-   * et a laissé main rouge 20 h. Absent = comportement d'avant (aucune vérification).
-   */
-  verifierAvantPublication?: (
-    racine: string,
-    fichiers: readonly string[]
-  ) => Promise<VerificationAvantPublication>
-  /** Copie propre du dernier commit où les tests se rejouent (défaut : `ouvrirCopieDeBase`). */
-  ouvrirCopie?: (repo: string) => Promise<CopieDeBase>
-  /**
-   * Type ce qui PART (copie propre du dernier commit + fichiers du tour), AVANT les tests. Vécu le
-   * 2026-10-15 (`9d6bb850`) : un fichier publié sans son appelant, écarté, a cassé la
-   * compilation de main ; les tests, rejoués dans l'arbre partagé où l'appelant était encore là,
-   * étaient verts. Absent = aucun typage (voir `typage-avant-publication.ts`).
-   */
-  typerAvantPublication?: (
-    repo: string,
-    fichiers: readonly string[]
-  ) => Promise<TypageAvantPublication>
-  runGit?: GitRunner
-  openPr?: PrOpener
-  /**
-   * LA PORTE VERS MAIN d'un fil qui travaille dans SA copie (`garderLeTravailDuFil`) : `depot` est le
-   * dépôt DU FIL (celui où sa copie a été ouverte, noté sur le fil), que `publication` fait avancer. Un tour
-   * dont le dossier est une copie détachée de ce dépôt passe par elle, et par elle seule. Absent = publication
-   * d'avant pour tous les dossiers.
-   */
-  porte?: { depot: string; publication: PublicationDUneCopie; dossierDeDonnees?: string }
-}): Promise<AutoCloseReport | undefined> {
+export async function publierTourDeChat(
+  input: ControlesDuTour & {
+    conversationId: string
+    turnId: string
+    /** Demande de l'utilisateur : repli du message de commit quand le tour n'a pas dit ce qu'il a fait. */
+    request: string
+    /** Texte final du tour : son bloc « ✅ Fait » donne le titre du commit. */
+    compteRendu?: string
+    /**
+     * Langue de `compteRendu` ; absent = celle réglée dans Settings · Interface, qui est celle de la
+     * réponse. Une réponse en anglais n'est pas recopiée dans le titre.
+     */
+    langueDuCompteRendu?: Langue
+    debut: ChatTurnStart
+    traces: readonly ConversationFileTrace[]
+    /**
+     * Dossiers de travail des tours d'AUTRES fils encore en cours, relevés AVANT de lire `traces` :
+     * un tour fini avant ce relevé a déjà tout écrit au journal, un tour encore en cours n'y a peut-être
+     * rien écrit. Absent = aucun.
+     */
+    autresToursEnCours?: readonly string[]
+    runGit?: GitRunner
+    openPr?: PrOpener
+    /**
+     * LA PORTE VERS MAIN d'un fil qui travaille dans SA copie (`garderLeTravailDuFil`) : `depot` est le
+     * dépôt DU FIL (celui où sa copie a été ouverte, noté sur le fil), que `publication` fait avancer. Un tour
+     * dont le dossier est une copie détachée de ce dépôt passe par elle, et par elle seule. Absent = publication
+     * d'avant pour tous les dossiers.
+     */
+    porte?: { depot: string; publication: PublicationDUneCopie; dossierDeDonnees?: string }
+  }
+): Promise<AutoCloseReport | undefined> {
   const { conversationId, turnId, debut } = input
+  const refus = input.refusDePublication?.()
+  if (refus) return rapportDeRefus(input, refus)
   if (!debut.repo) return undefined
+  if (input.reprise?.copie && input.reprise.copie !== debut.repo) return undefined
   const runGit = input.runGit ?? (await defaultGitRunner())
   if (input.porte) {
     // Le dépôt de la porte est celui DU FIL (sa copie notée, `porte.depot`), jamais le premier `worktree` lu dans la
@@ -678,47 +703,32 @@ export async function publierTourDeChat(input: {
   // GARDE-FOU : `autoCloseRun` sans chemins publierait TOUT l'arbre (`add -A`).
   if (publier.length === 0)
     return rapport(input, { status: 'skipped', reason: 'unattributed' }, exclus)
-  // Une erreur de typage NOUVELLE dans ce qui part ne se pousse pas : les fichiers restent en
-  // attente, nommés avec les erreurs. Un typage qui n'a pas pu se jouer laisse partir, et le DIT.
-  const typage = await input.typerAvantPublication?.(repo, publier)
-  if (typage?.statut === 'echec') {
-    const rouges = publier.map<Exclusion>((path) => ({
-      path,
-      motif: 'typage-rouge',
-      erreursDeTypage: typage.erreurs.slice(0, ERREURS_DE_TYPAGE_NOMMEES)
-    }))
-    const n = typage.erreurs.length
-    return rapport(
-      input,
-      {
-        status: 'skipped',
-        reason: 'typage-rouge',
-        detail: `${n} erreur${n > 1 ? 's' : ''} de typage nouvelle${n > 1 ? 's' : ''} dans ce qui part (${typage.commande})`
-      },
-      [...exclus, ...rouges],
-      undefined,
-      typage
-    )
+  try {
+    return await publierFichiersAttribues(input, repo, publier, exclus, runGit)
+  } catch (error) {
+    return rapport(input, {
+      status: 'failed',
+      error: error instanceof Error ? error.message : String(error)
+    })
   }
-  // Un rouge (ou un plafond de temps) ne se pousse pas : les fichiers restent en attente, nommés
-  // avec les tests en échec. Un fichier qu'aucun test ne juge part comme avant, mais le rapport le dit.
-  const verification = input.verifierAvantPublication
-    ? await verifierCeQuiPart(repo, publier, input.verifierAvantPublication, input.ouvrirCopie)
-    : undefined
-  if (verification?.statut === 'echec') {
-    const rouges = publier.map<Exclusion>((path) => ({
-      path,
-      motif: 'tests-rouges',
-      testsEnEchec: verification.testsEnEchec
-    }))
-    return rapport(
-      input,
-      { status: 'skipped', reason: 'tests-rouges', detail: verification.detail },
-      [...exclus, ...rouges],
-      verification,
-      typage
-    )
-  }
+}
+
+async function publierFichiersAttribues(
+  input: Parameters<typeof publierTourDeChat>[0],
+  repo: string,
+  publier: string[],
+  exclus: Exclusion[],
+  runGit: GitRunner
+): Promise<AutoCloseReport> {
+  const { conversationId, turnId } = input
+  const empreinte = await empreinteDuTravail(repo, publier, runGit)
+  const controle = await verifierLeTravail(input, repo, publier, empreinte, exclus)
+  if (controle.blocage) return controle.blocage
+  if (empreinte !== (await empreinteDuTravail(repo, publier, runGit)))
+    return rapportDeRefus(input, TRAVAIL_MODIFIE)
+  const retrait = input.refusDePublication?.()
+  if (retrait) return rapportDeRefus(input, retrait)
+  const { typage, verification } = controle
   const project = await autoCloseRun({
     repo,
     branch: brancheDuTour(conversationId, turnId),
@@ -748,8 +758,7 @@ export async function publierTourDeChat(input: {
  * aussi été modifiés par d'autres fils. Rejoués dans l'arbre partagé, où ces fichiers étaient encore
  * là, les tests étaient verts. Même défaut déjà vu le 2026-10-15 (`b0c4c099`).
  *
- * Une copie impossible à ouvrir ne bloque pas la publication : comme pour le typage, elle part et le
- * rapport dit `non-verifie` avec la raison. Coût mesuré le 2026-10-22 : 1,7 s pour copier ce dépôt.
+ * Sans copie propre, le travail reste local jusqu'à une nouvelle vérification.
  */
 export async function verifierCeQuiPart(
   repo: string,
@@ -764,9 +773,11 @@ export async function verifierCeQuiPart(
   let copie: CopieDeBase
   try {
     copie = await ouvrirCopie(repo)
+    reprisesDePublication.disponible(repo, 'copie')
   } catch (erreur) {
     return {
       statut: 'non-verifie',
+      copieIndisponible: true,
       raison: `copie propre du dernier commit impossible : ${message(erreur)}`
     }
   }
@@ -785,8 +796,140 @@ export async function verifierCeQuiPart(
   }
 }
 
+/** Les deux modes d'entrée de copie contrôlent le même arbre que celui destiné à la branche.
+ * La copie temporaire garde HEAD comme référence pour la comparaison des erreurs. */
+export function controleDeLaFusion(
+  input: TourAControler,
+  copie: string,
+  depot: string,
+  git: GitRunner
+): {
+  controler: ControleDeFusion
+  readonly blocage?: AutoCloseReport
+} {
+  let blocage: AutoCloseReport | undefined
+  const controler: ControleDeFusion = async (arbre, fichiers, source) => {
+    const ouvrir = async (): Promise<CopieDeBase> => {
+      const temporaire = await (input.ouvrirCopie ?? ouvrirCopieDeBase)(depot)
+      try {
+        await git(['read-tree', '-m', '-u', 'HEAD', arbre], temporaire.chemin)
+        return temporaire
+      } catch (e) {
+        await temporaire.fermer()
+        throw e
+      }
+    }
+    const controle = await verifierLeTravail(
+      input,
+      depot,
+      fichiers,
+      JSON.stringify([copie, source, arbre]),
+      [],
+      ouvrir,
+      () => undefined,
+      copie
+    )
+    blocage = controle.blocage
+    const refus = input.refusDePublication?.()
+    if (refus) blocage = rapportDeRefus(input, refus)
+    if (!blocage) return undefined
+    return blocage.project.status === 'skipped'
+      ? (blocage.project.detail ?? blocage.project.reason)
+      : 'Contrôle impossible.'
+  }
+  return {
+    controler,
+    get blocage() {
+      return blocage
+    }
+  }
+}
+
+const TRAVAIL_MODIFIE = 'Le contenu ou la base a changé depuis le contrôle.'
+
+type TourAControler = ControlesDuTour & { conversationId: string; turnId: string }
+
+async function verifierLeTravail(
+  input: TourAControler,
+  repo: string,
+  fichiers: string[],
+  empreinte: string,
+  exclus: Exclusion[] = [],
+  ouvrirCopie = input.ouvrirCopie,
+  appliquer?: typeof appliquerLeTour,
+  copie?: string
+): Promise<Partial<PreuvesDePublication> & { blocage?: AutoCloseReport }> {
+  const refus = input.refusDePublication?.()
+  if (refus) return { blocage: rapportDeRefus(input, refus) }
+  if (input.reprise && (input.reprise.repo !== repo || input.reprise.empreinte !== empreinte))
+    return { blocage: rapportDeRefus(input, TRAVAIL_MODIFIE) }
+  const preuves = await controlerAvantPublication(
+    repo,
+    fichiers,
+    async () =>
+      input.typerAvantPublication
+        ? input.typerAvantPublication(repo, fichiers, ouvrirCopie, appliquer)
+        : projetsTouches(fichiers).length
+          ? undefined
+          : { statut: 'sans-objet' },
+    async () =>
+      input.verifierAvantPublication
+        ? verifierCeQuiPart(repo, fichiers, input.verifierAvantPublication, ouvrirCopie, appliquer)
+        : undefined
+  )
+  if (!preuves.refus) return preuves
+  const { typage, verification, manque } = preuves
+  if (manque && !input.reprise) input.attendre?.({ repo, empreinte, controle: manque, copie })
+  const reason =
+    typage.statut === 'echec'
+      ? 'typage-rouge'
+      : verification?.statut === 'echec'
+        ? 'tests-rouges'
+        : 'controle-indisponible'
+  const rouges = fichiers.flatMap<Exclusion>((path) => {
+    if (typage.statut === 'echec')
+      return [
+        {
+          path,
+          motif: 'typage-rouge',
+          erreursDeTypage: typage.erreurs.slice(0, ERREURS_DE_TYPAGE_NOMMEES)
+        }
+      ]
+    if (verification?.statut === 'echec')
+      return [{ path, motif: 'tests-rouges', testsEnEchec: verification.testsEnEchec }]
+    return []
+  })
+  const detail =
+    typage.statut === 'echec'
+      ? (typage.erreurs.length === 1
+          ? '1 erreur de typage nouvelle'
+          : typage.erreurs.length + ' erreurs de typage nouvelles') +
+        ' (' +
+        typage.commande +
+        ')'
+      : verification?.statut === 'echec'
+        ? verification.detail
+        : preuves.refus
+  return {
+    blocage: rapport(
+      input,
+      { status: 'skipped', reason, detail },
+      [...exclus, ...rouges],
+      verification,
+      typage
+    )
+  }
+}
+
 function brancheDuTour(conversationId: string, turnId: string): string {
   return autoCloseBranch(`${conversationId}-${turnId.slice(0, 8)}`)
+}
+
+export function rapportDeRefus(
+  input: { conversationId: string; turnId: string },
+  detail: string
+): AutoCloseReport {
+  return rapport(input, { status: 'skipped', reason: 'publication-interdite', detail })
 }
 
 function rapport(
@@ -917,9 +1060,7 @@ function texteDuRefusDeLaPorte(refus: {
  * la copie reste, et la passe horaire du ménage le refait seule dès que ce fichier est commité (sans nouveau tour).
  */
 async function passerLaPorteParLaPrimitive(
-  input: {
-    conversationId: string
-    turnId: string
+  input: TourAControler & {
     request: string
     compteRendu?: string
     langueDuCompteRendu?: Langue
@@ -929,6 +1070,7 @@ async function passerLaPorteParLaPrimitive(
   dossierDeDonnees: string,
   runGit: GitRunner
 ): Promise<AutoCloseReport | undefined> {
+  const controle = controleDeLaFusion(input, copie, depot, runGit)
   let issue: Awaited<ReturnType<typeof entrerLeTravailDeLaCopie>>
   try {
     const base = await lireLaBaseDuFil({
@@ -964,6 +1106,7 @@ async function passerLaPorteParLaPrimitive(
     )
     const messageDuCommit = `${titre.trim()}\n\n${ligneDePorte(input.conversationId)}`
     issue = await entrerLeTravailDeLaCopie({
+      controler: controle.controler,
       dossierDeDonnees,
       depot,
       tache: input.conversationId,
@@ -977,6 +1120,7 @@ async function passerLaPorteParLaPrimitive(
       error: error instanceof Error ? error.message : String(error)
     })
   }
+  if (controle.blocage) return controle.blocage
   if (!issue.ok)
     return rapport(input, {
       status: 'skipped',
@@ -1003,9 +1147,7 @@ async function passerLaPorteParLaPrimitive(
  * l'attribution du dossier partagé mettait de côté son travail (trois motifs, même rouge).
  */
 async function passerLaPorte(
-  input: {
-    conversationId: string
-    turnId: string
+  input: TourAControler & {
     request: string
     compteRendu?: string
     langueDuCompteRendu?: Langue
@@ -1023,9 +1165,11 @@ async function passerLaPorte(
   ) {
     return passerLaPorteParLaPrimitive(input, copie, porte.depot, porte.dossierDeDonnees, runGit)
   }
+  const controle = controleDeLaFusion(input, copie, porte.depot, runGit)
   let issue: ResultatGarder
   try {
     issue = await garderLeTravailDuFil({
+      controler: controle.controler,
       copie,
       conversationId: input.conversationId,
       titre: (fichiers) =>
@@ -1046,6 +1190,7 @@ async function passerLaPorte(
       error: error instanceof Error ? error.message : String(error)
     })
   }
+  if (controle.blocage) return controle.blocage
   if (!issue.ok)
     return issue.motif === 'rien-a-garder'
       ? undefined

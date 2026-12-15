@@ -53,7 +53,7 @@ type Fermeture = {
   close: (entree: { runId: string; task: string }) => Promise<unknown>
 }
 type OsDeTest = {
-  orchestrateurPour(workflow: undefined, task: string, workspace?: string): unknown
+  orchestrateurPour(workflow: undefined, task: string, workspace?: string, fil?: string): unknown
 }
 
 describe('le dépôt d’un run : copie, décomposition et publication', () => {
@@ -93,6 +93,7 @@ describe('le dépôt d’un run : copie, décomposition et publication', () => {
       registry: {},
       roles: {},
       autoClose: true,
+      gitApresFil: true,
       closeBaselines: new Map(),
       lastAutoClose: undefined
     })
@@ -102,6 +103,20 @@ describe('le dépôt d’un run : copie, décomposition et publication', () => {
   function dernierRun(): Record<string, unknown> {
     return espions.orchestrateurs[espions.orchestrateurs.length - 1].deps
   }
+
+  it('un refus humain arrivé pendant le travail interdit la clôture automatique du run', async () => {
+    const os = osSansConstructeur()
+    const messages = [{ role: 'user', content: 'Corrige' }]
+    Object.assign(os, { conversations: { get: () => ({ messages }) } })
+    os.orchestrateurPour(undefined, '', autre, 'fil-de-test')
+    const fermeture = dernierRun().closeGreenRun as Fermeture
+    fermeture.begin('run-1')
+    expect(espions.bases).toEqual([autre])
+    messages.push({ role: 'user', content: 'Sans commit ni push' })
+    const projet = await fermeture.close({ runId: 'run-1', task: 'Publie' })
+    expect(projet).toMatchObject({ status: 'skipped', reason: 'publication-interdite' })
+    expect(espions.publications).toEqual([])
+  })
 
   it('un run lancé depuis un fil rangé sur un autre dépôt copie, décompose et publie dans CE dépôt', async () => {
     osSansConstructeur().orchestrateurPour(undefined, '', autre)

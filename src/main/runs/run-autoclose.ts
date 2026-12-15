@@ -127,6 +127,8 @@ export type AutoCloseResult =
         | 'concurrent-commits'
         /** Tour de chat : aucun de ses fichiers n'est prouvé à ce fil (voir chat-turn-publication). */
         | 'unattributed'
+        | 'publication-interdite'
+        | 'controle-indisponible'
         /** Tour de chat : les tests de ses fichiers, rejoués avant de pousser, ne sont pas verts. */
         | 'tests-rouges'
         /** Tour de chat : ce qui part ne se type pas (erreur nouvelle, voir typage-avant-publication). */
@@ -957,10 +959,10 @@ export interface AutoCloseReport {
  * Verdict des tests rejoués par le commit automatique du chat avant de pousser.
  *  - `vert`        : la portée a joué au moins un test, tous verts → on publie ;
  *  - `echec`       : rouge, ou coupé au plafond de temps → rien n'est commité ;
- *  - `non-verifie` : aucune portée dérivable (aucun test ne juge ces fichiers) → on publie comme
- *    avant, et le rapport le DIT au lieu de se taire.
+ *  - `non-verifie` bloque la publication. Seule une absence établie de tests est sans objet.
  */
 export type VerificationAvantPublication =
+  | { statut: 'sans-objet'; raison: string }
   | {
       statut: 'vert'
       commande: string
@@ -979,7 +981,7 @@ export type VerificationAvantPublication =
       rougesDAilleurs?: string[]
     }
   | { statut: 'echec'; commande: string; detail: string; testsEnEchec: string[] }
-  | { statut: 'non-verifie'; raison: string }
+  | { statut: 'non-verifie'; raison: string; copieIndisponible?: true }
 
 /**
  * Une publication Git locale deja fusionnee ne peut etre acquittee tant que sa copie distante reste

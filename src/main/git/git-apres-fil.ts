@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { formeDuChemin } from '../fichiers/meme-chemin'
+import { estUnEnvoiDuModeAuto } from '../../shared/envoi-du-mode-auto'
+import { lireSaisies } from '../store/journal-saisie'
 import { deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
 import type { StatutDuPlan } from '../../shared/plan-de-lots'
 import type { IssueDePasse } from './git-apres-fil-sans-tour'
@@ -18,8 +20,8 @@ import { destinationDuPush, titreDuBandeau } from './titre-bandeau-git'
  * surveillances « /git à la fin du tour » posées à la main qui n'ont rien
  * publié, car une surveillance tourne en lecture seule (`chat-dispatch.ts`, `readOnly: true`).
  *
- * CET INTERRUPTEUR-CI EST À PART ET ÉTEINT PAR DÉFAUT : chaque lancement est un tour de modèle, donc
- * un coût que l'accord ne couvrait pas. C'est l'utilisateur qui l'allume, jamais le code.
+ * Le bouton « Publication auto » représente les deux réglages historiques ensemble.
+ * Un état partiel apparaît éteint dans le panneau Git et ne vaut donc pas accord.
  *
  * « FINI » NE SE LIT PLUS DANS `AUTOWIN_FIN_V1` (2026-11-04). Mesuré sur 7 jours :
  * 35 `/git` tapés à la main, dont 3 seulement après un tour qui avait écrit cette ligne, et UNE
@@ -59,17 +61,17 @@ const DEJA_UNE_PUBLICATION = /^\s*\/(?:git|salvage)(?:\s|$)/iu
  * « Ne publie rien : aucun commit, aucun push » a été lu comme une demande de publication.
  */
 const PUBLICATION_INTERDITE =
-  /(?:^|[^\p{L}])(?:ne|n['’])\s*(?:\p{L}+\s+)?(?:publi|pouss|commit|push)|(?:^|[^\p{L}])(?:sans|aucune?|pas\s+de|pas\s+d['’]|interdiction\s+de)\s*(?:commit|push|publi|pouss)/iu
+  /(?:^|[^\p{L}])(?:(?:ne\s+|n['’])(?:\p{L}+\s+)?(?:ni\s+)?|(?:sans(?:\s+faire)?(?:\s+(?:de|un|une|aucune?))?|aucune?|pas\s+de|interdiction\s+de)\s+|pas\s+d['’])(?:git\s+)?(?:commit|push|publi|pouss)/iu
 
 export interface TourFini {
-  /** L'interrupteur « Publier les fils finis ». */
+  /** L'accord du panneau Git. */
   accord: boolean
   deFond: boolean
   /** Le dernier message de l'utilisateur. */
   demande: string
   /** Tous ses messages du fil : un « ne publie rien » du début vaut encore à la fin du fil. */
   demandesDuFil: readonly string[]
-  /** Plus lu (voir l'en-tête) ; encore passé par `ipc/chat.ts`. */
+  /** Conservé pour les anciens appelants, jamais source d'autorisation. */
   compteRendu?: string
   /** Rapport de l'enchaînement auto ; absent = interrupteur éteint, ou rien à publier. */
   rapport: AutoCloseReport | undefined
@@ -170,7 +172,90 @@ export function planTourneEncore(vu: FilDansUnPlan | undefined): boolean {
 
 /** Un message du fil interdit-il de publier ? Vaut pour toute la vie du fil. */
 export function publicationInterditeDans(textes: readonly string[]): boolean {
-  return textes.some((texte) => PUBLICATION_INTERDITE.test(texte))
+  // « sans `git push` » interdit l'envoi. La commande citée seule ne constitue pas une demande.
+  return textes.some((texte) =>
+    PUBLICATION_INTERDITE.test(
+      horsCitations(texte.replace(/`((?:git\s+)?(?:commit|push))`/giu, '$1'))
+    )
+  )
+}
+
+function horsCitations(texte: string): string {
+  return texte
+    .replace(/^\s*>.*$/gm, '')
+    .replace(/```[\s\S]*?```|`[^`\n]*`|«[^»]*»|“[^”]*”|"[^"\n]*"/gu, ' ')
+    .trim()
+}
+
+interface SourcePublication {
+  autoCloseEnabled(): boolean
+  gitApresFilActif(): boolean
+  contextePublication?: (fil: string) => { chef?: string; deFond?: boolean }
+  conversations: {
+    get(fil: string): { messages: readonly { role: string; content: string }[] } | undefined
+  }
+}
+
+/** Une suggestion peut avoir le rôle user. Son texte ne vaut ni décision ni levée d'un refus. */
+function demandesHumaines(os: SourcePublication, fil: string, courante?: string): string[] {
+  const conversation = os.conversations.get(fil)
+  if (!conversation) return []
+  const saisies = lireSaisies(fil, undefined, Infinity)
+  const automatiques = new Set(
+    saisies.filter((s) => s.origine === 'mode-auto').map((s) => s.texte.trim())
+  )
+  const textes = conversation.messages.filter((m) => m.role === 'user').map((m) => m.content)
+  if (courante) textes.push(courante)
+  const humaines = textes.filter((t) => !automatiques.has(t.trim()))
+  // Les orientations et les premiers messages peuvent déjà être sortis de la fenêtre du chat.
+  return [...saisies.filter((s) => !s.origine).map((s) => s.texte), ...humaines].filter(
+    (t) => !estUnEnvoiDuModeAuto(t) && /[\p{L}\p{N}]/u.test(horsCitations(t))
+  )
+}
+
+type Motif = Exclude<
+  Extract<DecisionGitApresFil, { lancer: false }>['raison'],
+  'rien-a-rattraper' | 'pas-valide'
+>
+
+function motifDeRefus(tour: Omit<TourFini, 'rapport'>): Motif | undefined {
+  if (publicationInterditeDans([tour.demande, ...tour.demandesDuFil]))
+    return 'publication-interdite'
+  if (!tour.accord) return 'accord-absent'
+  if (tour.deFond) return 'tour-de-fond'
+  if (DEJA_UNE_PUBLICATION.test(horsCitations(tour.demande))) return 'deja-une-publication'
+  return undefined
+}
+
+const explication: Record<Motif, string> = {
+  'publication-interdite': 'Publication interdite par une demande du fil.',
+  'accord-absent': 'Publication automatique désactivée ou demande humaine introuvable.',
+  'tour-de-fond': 'Un tour en arrière-plan ne publie pas.',
+  'deja-une-publication': 'La commande de publication ne déclenche pas un second envoi.'
+}
+
+/** Relire au départ, après toute attente et pour chaque origine d'une passe groupée. */
+export function autorisationDuFil(
+  os: SourcePublication,
+  fil: string,
+  options: { demande?: string; deFond?: boolean } = {}
+): { demande: string; demandesDuFil: string[]; refus?: string } {
+  const contexte = os.contextePublication?.(fil)
+  const locales = demandesHumaines(os, fil, options.demande)
+  const idChef = contexte?.chef
+  const chef = idChef && idChef !== fil ? demandesHumaines(os, idChef) : undefined
+  const demandesDuFil = [...(chef ?? []), ...locales]
+  // Le texte de mission d'un lot est rédigé par le modèle, la demande vient du chef.
+  const demande = (chef ?? locales).at(-1) ?? ''
+  const motif = motifDeRefus({
+    accord: os.autoCloseEnabled() && os.gitApresFilActif() && Boolean((chef ?? locales).length),
+    deFond: options.deFond === true || contexte?.deFond === true,
+    demande,
+    demandesDuFil
+  })
+  const commandeDuLot = chef && DEJA_UNE_PUBLICATION.test(horsCitations(locales.at(-1) ?? ''))
+  const refus = motif ?? (commandeDuLot ? 'deja-une-publication' : undefined)
+  return { demande, demandesDuFil, ...(refus ? { refus: explication[refus] } : {}) }
 }
 
 /**
@@ -263,12 +348,8 @@ export function filDesCommitsLocaux(
  * n'est donc jamais interrompu, et le plan entier part en une passe, à sa fin.
  */
 export function decisionGitApresFil(tour: TourFini): DecisionGitApresFil {
-  if (!tour.accord) return { lancer: false, raison: 'accord-absent' }
-  if (tour.deFond) return { lancer: false, raison: 'tour-de-fond' }
-  if (DEJA_UNE_PUBLICATION.test(tour.demande))
-    return { lancer: false, raison: 'deja-une-publication' }
-  if (publicationInterditeDans([tour.demande, ...tour.demandesDuFil]))
-    return { lancer: false, raison: 'publication-interdite' }
+  const raison = motifDeRefus(tour)
+  if (raison) return { lancer: false, raison }
   const fichiers = tour.rapport?.exclus?.map((exclu) => exclu.path) ?? []
   // `committed` n'a qu'une source dans un tour de chat : la porte, qui ne pousse jamais.
   const commitsLocaux = tour.rapport?.project.status === 'committed'

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { reprisesDePublication } from '../verify/controles-de-publication'
 import {
   messageDeCommit,
   publierSansTour,
@@ -109,6 +110,29 @@ describe('titreDuModele — la forme exigée par AGENTS.md, sinon rien', () => {
 })
 
 describe('publierSansTour', () => {
+  it.each(['typage', 'tests', 'retrait'])(
+    'aucun rattrapage si %s empêche de publier',
+    async (cas) => {
+      let retrait = false
+      const { d, commiter } = deps({
+        refusDePublication: () => (retrait ? 'Interdit' : undefined),
+        typer: async () =>
+          cas === 'typage'
+            ? { statut: 'non-verifie', raison: 'tsc absent' }
+            : { statut: 'sans-objet' },
+        verifier: async () => {
+          retrait = cas === 'retrait'
+          return cas === 'tests'
+            ? { statut: 'non-verifie', raison: 'copie absente' }
+            : { statut: 'vert', commande: 'vitest', testsJoues: 1 }
+        }
+      })
+      const issue = await publierSansTour(d, passe)
+      expect(issue.publie).toBe(false)
+      expect(issue.aTrier[0]).toMatch(/absent|Interdit/)
+      expect(commiter).not.toHaveBeenCalled()
+    }
+  )
   it('commite et pousse avec le titre du petit modèle, et rend les lignes git vraiment lancées', async () => {
     const { d, commiter, rediger } = deps()
     const issue = await publierSansTour(d, passe)
@@ -431,6 +455,7 @@ describe('publierSansTour — les commits restés sur la branche locale', () => 
       testsJoues: 2
     }))
     const commitsLocaux: DepsDesCommitsLocaux = {
+      repo: 'D:/depot',
       lire: async () => plage,
       classer: () => 'oui',
       typer,
@@ -497,6 +522,45 @@ describe('publierSansTour — les commits restés sur la branche locale', () => 
       `ALLOW_MAIN_PUSH=1 git push origin ${plage.tete}:refs/heads/main`
     ])
     expect(commiter).not.toHaveBeenCalled()
+  })
+
+  it.each(['typage', 'tests', 'retrait'])(
+    'aucun envoi des commits locaux si la preuve ou l’accord manque après la lecture (%s)',
+    async (cas) => {
+      let autorise = true
+      const { commitsLocaux, pousser, typer, verifier } = locaux({
+        classer: () => (autorise ? 'oui' : 'non')
+      })
+      if (cas === 'typage') typer.mockResolvedValueOnce({ statut: 'non-verifie', raison: 'absent' })
+      if (cas === 'tests')
+        verifier.mockResolvedValueOnce({ statut: 'non-verifie', raison: 'absent' })
+      if (cas === 'retrait')
+        verifier.mockImplementationOnce(async () => {
+          autorise = false
+          return { statut: 'vert', commande: 'vitest', testsJoues: 1 }
+        })
+      const issue = await publierSansTour(deps({ commitsLocaux }).d, passeDePorte)
+      expect(issue.publie).toBe(false)
+      expect(issue.aTrier.join(' ')).toMatch(cas === 'retrait' ? /ne permet plus/ : /absent/)
+      expect(pousser).not.toHaveBeenCalled()
+    }
+  )
+
+  it('les tests des commits locaux réveillent le dépôt contrôlé, jamais le dossier quitté', async () => {
+    const depot = vi.fn()
+    const copie = vi.fn()
+    const travail = { empreinte: 'fichier', controle: 'tests' as const }
+    reprisesDePublication.attendre('depot', { ...travail, repo: 'D:/depot' }, depot)
+    reprisesDePublication.attendre('copie', { ...travail, repo: 'D:/copie' }, copie)
+    try {
+      const { commitsLocaux } = locaux()
+      await publierSansTour(deps({ commitsLocaux, repo: 'D:/copie' }).d, passeDePorte)
+      expect(copie).not.toHaveBeenCalled()
+      expect(depot).toHaveBeenCalledOnce()
+    } finally {
+      reprisesDePublication.annuler('depot')
+      reprisesDePublication.annuler('copie')
+    }
   })
 
   it('un typage ou des tests rouges retiennent les commits, et le disent', async () => {

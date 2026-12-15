@@ -1,3 +1,4 @@
+import { controlesReussis } from './controles-de-publication.test-helpers'
 import { execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -105,6 +106,7 @@ async function publierPendantUnTourDans(
   const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
   writeFileSync(join(repo, 'partage.ts'), 'export const partage = 4\n')
   return publierTourDeChat({
+    ...controlesReussis,
     conversationId: 'conv-A',
     turnId: 'tour-A-0001',
     request: 'modifie partage',
@@ -116,6 +118,23 @@ async function publierPendantUnTourDans(
 }
 
 describe('publication d’un fil du dépôt pendant le tour d’un fil en copie', () => {
+  it('le refus du fil précède même la lecture Git de sa copie', async () => {
+    const runGit = vi.fn<GitRunner>()
+    const ouvrir = vi.fn()
+    const rapport = await publierTourDeChat({
+      conversationId: 'fil',
+      turnId: 'tour',
+      request: 'corrige',
+      traces: [],
+      debut: { repo: 'copie', dirty: [], startedAt: DEBUT },
+      runGit,
+      refusDePublication: () => 'Interdit par le fil',
+      porte: { depot: 'depot', publication: { ouvrir, fermer: vi.fn() } }
+    })
+    expect(rapport?.project).toMatchObject({ status: 'skipped', reason: 'publication-interdite' })
+    expect(runGit).not.toHaveBeenCalled()
+    expect(ouvrir).not.toHaveBeenCalled()
+  })
   it('ne met rien de côté « autre-fil-en-cours » quand l’autre tour tourne dans sa copie', async () => {
     const { repo, remote, copie } = await depotAvecCopie()
 

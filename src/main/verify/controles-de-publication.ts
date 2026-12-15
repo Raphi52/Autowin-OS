@@ -1,0 +1,150 @@
+import { createHash } from 'node:crypto'
+import { lstat, readFile, readlink } from 'node:fs/promises'
+import { join } from 'node:path'
+import { formeDuChemin } from '../fichiers/meme-chemin'
+import type { GitRunner, VerificationAvantPublication } from '../runs/run-autoclose'
+import { projetsTouches, type TypageAvantPublication } from './typage-avant-publication'
+
+type Indisponible = Extract<VerificationAvantPublication, { statut: 'non-verifie' }>
+type Controle = 'typage' | 'tests' | 'copie'
+export interface TravailEnAttente {
+  repo: string
+  copie?: string
+  empreinte: string
+  controle: Controle
+}
+
+/** Une réussite du même outil dans le même dépôt réveille une seule fois les travaux en attente.
+ * La suppression précède l'appel, pour qu'un contrôle de la reprise ne la réveille pas elle-même. */
+class ReprisesDePublication {
+  readonly #attente = new Map<
+    string,
+    { travail: TravailEnAttente; lancer: () => void; expiration: ReturnType<typeof setTimeout> }
+  >()
+
+  attendre(fil: string, travail: TravailEnAttente, lancer: () => void): void {
+    this.annuler(fil)
+    // L'expiration libère la demande en mémoire. Seul un événement peut la relancer.
+    const expiration = setTimeout(() => this.annuler(fil), 60 * 60_000)
+    expiration.unref?.()
+    this.#attente.set(fil, { travail, lancer, expiration })
+  }
+
+  annuler(fil: string): void {
+    clearTimeout(this.#attente.get(fil)?.expiration)
+    this.#attente.delete(fil)
+  }
+
+  disponible(repo: string, controle: Controle): void {
+    for (const [fil, { travail, lancer }] of [...this.#attente]) {
+      if (travail.controle !== controle || formeDuChemin(travail.repo) !== formeDuChemin(repo))
+        continue
+      this.annuler(fil)
+      lancer()
+    }
+  }
+}
+
+export const reprisesDePublication = new ReprisesDePublication()
+
+/** Les chemins seuls ne distinguent pas deux modifications successives du même fichier. */
+export async function empreinteDuTravail(
+  repo: string,
+  fichiers: readonly string[],
+  git: GitRunner
+): Promise<string> {
+  const hash = createHash('sha256').update((await git(['rev-parse', 'HEAD'], repo)).trim())
+  for (const fichier of [...fichiers].sort()) {
+    const chemin = join(repo, fichier)
+    hash.update(JSON.stringify(fichier))
+    const stat = await lstat(chemin).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== 'ENOENT') throw e
+      return undefined
+    })
+    if (!stat) hash.update('absent')
+    else {
+      const octets = stat.isSymbolicLink() ? await readlink(chemin) : await readFile(chemin)
+      hash.update(String(stat.mode)).update(createHash('sha256').update(octets).digest())
+    }
+  }
+  return hash.digest('hex')
+}
+
+async function mesurer<T>(
+  nom: string,
+  lancer: () => Promise<T | undefined>
+): Promise<T | Indisponible> {
+  try {
+    return (await lancer()) ?? { statut: 'non-verifie', raison: nom + ' indisponible' }
+  } catch (e) {
+    return {
+      statut: 'non-verifie',
+      raison: nom + ' impossible : ' + (e instanceof Error ? e.message : String(e))
+    }
+  }
+}
+
+export interface PreuvesDePublication {
+  typage: TypageAvantPublication
+  verification?: VerificationAvantPublication
+  manque?: Controle
+  refus?: string
+}
+
+/** La passe de rattrapage doit demander les mêmes preuves que le premier passage. */
+export async function controlerAvantPublication(
+  repo: string,
+  fichiers: readonly string[],
+  typer: () => Promise<TypageAvantPublication | undefined>,
+  verifier: () => Promise<VerificationAvantPublication | undefined>
+): Promise<PreuvesDePublication> {
+  const projets = projetsTouches(fichiers)
+  const typage = await mesurer('Typage', typer)
+  if (typage.statut === 'echec') {
+    return {
+      typage,
+      refus: 'typage rouge (' + typage.commande + ') : ' + typage.erreurs.slice(0, 3).join(' ; ')
+    }
+  }
+  if (typage.statut === 'non-verifie')
+    return {
+      typage,
+      manque: typage.copieIndisponible ? 'copie' : 'typage',
+      refus: 'Typage non vérifié : ' + typage.raison
+    }
+  if (projets.some((p) => typage.statut !== 'vert' || !typage.projets.includes(p)))
+    return { typage, manque: 'typage', refus: 'Typage incomplet pour ' + projets.join(', ') }
+  if (typage.statut === 'vert') {
+    if (typage.dejaRouges)
+      return { typage, refus: 'Le typage comporte encore des erreurs préexistantes.' }
+    reprisesDePublication.disponible(repo, 'typage')
+  }
+  const verification = await mesurer('Tests', verifier)
+  const bilan = { typage, verification }
+  if (verification.statut === 'echec')
+    return {
+      ...bilan,
+      refus:
+        'tests rouges (' +
+        verification.commande +
+        ') : ' +
+        (verification.testsEnEchec.join(', ') || verification.detail)
+    }
+  if (verification.statut === 'non-verifie')
+    return {
+      ...bilan,
+      manque: verification.copieIndisponible ? 'copie' : 'tests',
+      refus: 'Tests non vérifiés : ' + verification.raison
+    }
+  if (verification.statut === 'sans-objet' && fichiers.every((f) => /\.md$/iu.test(f))) return bilan
+  if (verification.statut !== 'vert' || !(verification.testsJoues > 0))
+    return { ...bilan, manque: 'tests', refus: 'Aucun test applicable n’a été joué.' }
+  if (
+    verification.instablesSousCharge?.length ||
+    verification.dejaRouges?.length ||
+    verification.rougesDAilleurs?.length
+  )
+    return { ...bilan, refus: 'Des tests restent en échec ou instables.' }
+  reprisesDePublication.disponible(repo, 'tests')
+  return bilan
+}

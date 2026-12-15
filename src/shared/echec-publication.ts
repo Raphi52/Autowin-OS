@@ -102,6 +102,13 @@ export function refusDePublication(resultat: unknown): RefusDePublication | unde
   }
   if (status === 'failed') return refusDUneErreur(typeof error === 'string' ? error : '')
   if (status !== 'skipped' || typeof reason !== 'string') return undefined
+  if (reason === 'publication-interdite' || reason === 'controle-indisponible') {
+    return {
+      titre: 'Envoi refusé',
+      raison: typeof detail === 'string' ? detail : 'publication sans accord ou sans preuve',
+      action: 'Le travail reste en local.'
+    }
+  }
   if (reason === 'secret-detected') {
     // Le motif seul : la valeur du secret ne sort jamais.
     const nature = typeof detail === 'string' && detail.trim() ? ` (${detail.trim()})` : ''

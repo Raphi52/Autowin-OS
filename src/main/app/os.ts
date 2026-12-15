@@ -83,16 +83,17 @@ import {
   type CloseBaseline,
   closeGreenRunOnDisk,
   projectPublicationNeedsRetry,
-  type AutoCloseReport,
-  type VerificationAvantPublication
+  type AutoCloseReport
 } from '../runs/run-autoclose'
 import {
   publierLaCopieQuitteeDuFil,
   publierTourDeChat,
+  rapportDeRefus,
+  type ControlesDuTour,
   type ChatTurnStart
 } from '../chat/chat-turn-publication'
+import { autorisationDuFil } from '../git/git-apres-fil'
 import { estUnPassageDePorte } from '../orchestration/garder-un-essai'
-import type { TypageAvantPublication } from '../verify/typage-avant-publication'
 import { sharedBrainRoot } from '../brain/brain-context'
 import { brainEstUnDepot } from '../brain/brain-paths'
 import { regimePhases } from '../orchestration/task-regime'
@@ -387,7 +388,8 @@ export class AutowinOS {
   protected orchestrateurPour(
     workflow?: WorkflowRunOverride,
     task = '',
-    workspace?: string
+    workspace?: string,
+    fil?: string
   ): Orchestrator {
     // LE DOSSIER DU RUN, et non celui du DEMARRAGE (2026-09-17).
     // `orchestratorDeps.executionWorkspace` est fige a la construction de l'OS : il ne peut pas
@@ -407,7 +409,7 @@ export class AutowinOS {
       worktrees: this.coordinateurDuDepot(workspace),
       decompose: this.decomposeurPour(depot),
       // Hors de tout dépôt, rien ne se publie : le run n'a pas de racine où publier.
-      closeGreenRun: racine ? this.fermetureDeRunPour(racine) : undefined
+      closeGreenRun: racine ? this.fermetureDeRunPour(racine, fil) : undefined
     }
     /*
      * FIXTURE D'ORCHESTRATION — on remplace le FOURNISSEUR, jamais le pipeline.
@@ -469,11 +471,14 @@ export class AutowinOS {
    * La clôture d'un run vert publie dans le dépôt où ce run a sa copie : un commit né dans la copie
    * d'un autre dépôt n'existe pas dans le dossier principal, le viser publierait au mauvais endroit.
    */
-  private fermetureDeRunPour(depot: string): NonNullable<OrchestratorDeps['closeGreenRun']> {
+  private fermetureDeRunPour(
+    depot: string,
+    fil?: string
+  ): NonNullable<OrchestratorDeps['closeGreenRun']> {
     return {
       // Photo de l'arbre au démarrage : tout ce qui était déjà modifié n'appartient pas au run.
       begin: (runId) => {
-        if (!this.autoClose) return
+        if (this.refusDePublicationDuRun(fil)) return
         this.closeBaselines.set(
           runId,
           captureCloseBaseline(depot, brainEstUnDepot() ? sharedBrainRoot() : undefined)
@@ -482,7 +487,9 @@ export class AutowinOS {
       close: async ({ runId, task, projectPublication }) => {
         const baselinePromise = this.closeBaselines.get(runId)
         this.closeBaselines.delete(runId)
-        if (!this.autoClose || !baselinePromise) return
+        const refus = this.refusDePublicationDuRun(fil)
+        if (refus) return { status: 'skipped', reason: 'publication-interdite', detail: refus }
+        if (!baselinePromise) return
         this.lastAutoClose = await closeGreenRunOnDisk({
           runId,
           direct: true,
@@ -789,7 +796,14 @@ export class AutowinOS {
           // vers le distant reste celui de la publication après le fil, jamais un effet de la porte.
           // fix-ok: cause mesurée — `endAsync({ merge: true })` sans `onPublished` appelle ce rappel
           // (`runId: porte-conv-1-x`, coordinateur et WorktreeManager réels), qui poussait main.
-          if (this.autoClose && !estUnPassageDePorte(publication.runId)) {
+          const refus = this.refusDePublicationDuRun(publication.conversationId)
+          if (refus && publication.conversationId && !estUnPassageDePorte(publication.runId))
+            annonceRefusDuProjet(this.conversations, publication.conversationId, {
+              status: 'skipped',
+              reason: 'publication-interdite',
+              detail: refus
+            })
+          if (!refus && !estUnPassageDePorte(publication.runId)) {
             const rapport = await closeGreenRunOnDisk({
               runId: publication.runId,
               direct: true,
@@ -1111,6 +1125,13 @@ export class AutowinOS {
     return this.autoClose
   }
 
+  contextePublication?: (fil: string) => { chef?: string; deFond?: boolean }
+
+  private refusDePublicationDuRun(fil?: string): string | undefined {
+    if (fil) return autorisationDuFil(this, fil).refus
+    return this.autoClose && this.gitApresFil ? undefined : 'Publication automatique désactivée.'
+  }
+
   /** Une publication de tour de chat à la fois, dans l'ordre des tours : git n'aime pas le parallèle. */
   private chatTurnPublications: Promise<unknown> = Promise.resolve()
 
@@ -1118,29 +1139,31 @@ export class AutowinOS {
    * Enchaînement auto d'un tour de chat TERMINÉ (voir `chat-turn-publication.ts`). Relit l'interrupteur
    * au moment de publier : le désactiver pendant le tour suffit à ne rien pousser.
    */
-  publishChatTurn(input: {
-    conversationId: string
-    turnId: string
-    request: string
-    /** Texte final du tour : son « ✅ Fait » titre le commit. */
-    compteRendu?: string
-    debut: ChatTurnStart
-    /** Dossiers de travail des tours d'AUTRES fils en cours, relus au moment de publier. */
-    autresToursEnCours?: () => readonly string[]
-    /** Tests des fichiers du tour, rejoués AVANT de pousser (voir `chat-turn-publication.ts`). */
-    verifierAvantPublication?: (
-      repo: string,
-      fichiers: readonly string[]
-    ) => Promise<VerificationAvantPublication>
-    /** Typage de ce qui part, joué AVANT les tests (voir `typage-avant-publication.ts`). */
-    typerAvantPublication?: (
-      repo: string,
-      fichiers: readonly string[]
-    ) => Promise<TypageAvantPublication>
-  }): Promise<AutoCloseReport | undefined> {
-    const { autresToursEnCours, ...tour } = input
+  publishChatTurn(
+    input: {
+      conversationId: string
+      turnId: string
+      request: string
+      /** Texte final du tour : son « ✅ Fait » titre le commit. */
+      compteRendu?: string
+      debut: ChatTurnStart
+      /** Dossiers de travail des tours d'AUTRES fils en cours, relus au moment de publier. */
+      autresToursEnCours?: () => readonly string[]
+    } & ControlesDuTour
+  ): Promise<AutoCloseReport | undefined> {
+    const { autresToursEnCours, ...parametres } = input
+    const refusDePublication = (): string | undefined =>
+      autorisationDuFil(this, input.conversationId, { demande: input.request }).refus ??
+      input.refusDePublication?.()
+    const tour = { ...parametres, refusDePublication }
     const next = this.chatTurnPublications.then(async () => {
-      if (!this.autoClose) return undefined
+      const refus = refusDePublication()
+      if (refus) {
+        const rapport = rapportDeRefus(tour, refus)
+        this.lastAutoClose = rapport
+        annonceRefusDuProjet(this.conversations, tour.conversationId, rapport.project)
+        return rapport
+      }
       // Relevé AVANT la lecture du journal : un tour fini entre les deux y a déjà tout écrit.
       const enCours = autresToursEnCours?.() ?? []
       const worktrees = this.worktrees
@@ -1176,10 +1199,18 @@ export class AutowinOS {
       })
       // Le travail laissé dans la copie notée d'un fil qui n'y travaillait plus à ce tour (conv-2020, 20/11/2026) :
       // sans ce passage, il ne serait jamais entré dans son dépôt (voir `publierLaCopieQuitteeDuFil`).
-      const rapportDeLaCopie =
-        porte && copieDuFil?.chemin
-          ? await publierLaCopieQuitteeDuFil({ ...tour, copie: copieDuFil.chemin, porte })
-          : undefined
+      let rapportDeLaCopie: AutoCloseReport | undefined
+      if (
+        porte &&
+        copieDuFil?.chemin &&
+        report?.project.status !== 'failed' &&
+        report?.project.status !== 'skipped'
+      ) {
+        const retrait = refusDePublication()
+        rapportDeLaCopie = retrait
+          ? rapportDeRefus(tour, retrait)
+          : await publierLaCopieQuitteeDuFil({ ...tour, copie: copieDuFil.chemin, porte })
+      }
       for (const rendu of [report, rapportDeLaCopie]) {
         if (!rendu) continue
         this.lastAutoClose = rendu
@@ -1199,7 +1230,13 @@ export class AutowinOS {
       }
       // Même signal que la fin d'une tâche d'agent : le panneau Git relit le dernier rapport.
       if (report || rapportDeLaCopie) this.worktreeActivityListener?.(this.getWorktreeActivity())
-      return report
+      // Une copie quittée peut être la seule à porter le travail, y compris un refus du lot.
+      if (
+        rapportDeLaCopie?.project.status === 'failed' ||
+        rapportDeLaCopie?.project.status === 'skipped'
+      )
+        return rapportDeLaCopie
+      return report ?? rapportDeLaCopie
     })
     this.chatTurnPublications = next.catch(() => undefined)
     return next
@@ -1737,7 +1774,12 @@ export class AutowinOS {
                   await this.poseConversationWorkflow(conversationId, task),
                   task
                 ))
-          const orchestrator = this.orchestrateurPour(workflowDuRun, task, runOptions.workspace)
+          const orchestrator = this.orchestrateurPour(
+            workflowDuRun,
+            task,
+            runOptions.workspace,
+            conversationId
+          )
           const result = await orchestrator.run(
             task,
             onStep,
@@ -1756,7 +1798,10 @@ export class AutowinOS {
             onLateCausalMutationClaims,
             {
               jugementPlan,
-              publication: runOptions.publication,
+              publication:
+                conversationId && this.refusDePublicationDuRun(conversationId)
+                  ? 'hold'
+                  : runOptions.publication,
               sourceSnapshot: runOptions.sourceSnapshot,
               resumeRunId: resumeControl?.runId
             }

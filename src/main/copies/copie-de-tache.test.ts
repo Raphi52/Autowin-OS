@@ -1080,6 +1080,29 @@ describe('ouvrir en plein tour — ce que le fil a écrit dans le dossier partag
     expect(await tete(t.depot)).toBe(teteAvant)
   })
 
+  it('une retouche du brouillon partagé pendant les contrôles reste intacte', async () => {
+    const t = await temoin()
+    const source = join(t.depot, 'a.txt')
+    writeFileSync(source, 'BROUILLON\n')
+    const { chemin: copie } = await ouvrirEnPleinTour(t, [])
+    writeFileSync(join(copie, 'a.txt'), 'FINAL\n')
+    const avant = await tete(t.depot)
+    const resultat = await entrerLeTravailDeLaCopie({
+      dossierDeDonnees: t.donnees,
+      depot: t.depot,
+      tache: TACHE,
+      sansDistant: true,
+      controler: async () => {
+        writeFileSync(source, 'AUTRE FIL\n')
+        return undefined
+      }
+    })
+    expect(resultat.ok).toBe(false)
+    expect(await tete(t.depot)).toBe(avant)
+    expect(readFileSync(source, 'utf8')).toBe('AUTRE FIL\n')
+    expect(readFileSync(join(copie, 'a.txt'), 'utf8')).toBe('FINAL\n')
+  })
+
   it('450 fichiers écrits par un script avant la copie (dossier généré) : la copie s’ouvre, les reprend, et ils entrent', async () => {
     // Au-delà de ~32 000 caractères, Windows refuse la ligne de commande (ENAMETOOLONG) : la liste des
     // brouillons ne doit jamais passer en arguments, ni dans le message de la base ni à leur remplacement.

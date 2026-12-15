@@ -507,9 +507,20 @@ async function departSansLeTravailDuTour(
 /** Le titre d'un passage : un texte fixe, ou une fonction qui le tire des fichiers entrés. */
 type MessageDePassage = string | ((fichiers: readonly string[]) => string)
 
-export function entrerLeTravailDeLaCopie(
-  entree: EntreeDeCopie & { messageDuCommit?: MessageDePassage }
-): Promise<ResultatEntree> {
+/** Le contrôle reçoit exactement la fusion calculée, avant toute écriture dans la branche. */
+export type ControleDeFusion = (
+  arbre: string,
+  fichiers: string[],
+  source: string
+) => Promise<string | undefined>
+
+type Passage = EntreeDeCopie & {
+  messageDuCommit?: MessageDePassage
+  controler?: ControleDeFusion
+  reprise?: boolean
+}
+
+export function entrerLeTravailDeLaCopie(entree: Passage): Promise<ResultatEntree> {
   return enFile(entree.dossierDeDonnees, () =>
     entrerSansFile(entree)
       .catch((erreur: unknown) => echecDeGit(erreur))
@@ -517,9 +528,7 @@ export function entrerLeTravailDeLaCopie(
   )
 }
 
-async function entrerSansFile(
-  entree: EntreeDeCopie & { messageDuCommit?: MessageDePassage }
-): Promise<ResultatEntree> {
+async function entrerSansFile(entree: Passage): Promise<ResultatEntree> {
   const copie = emplacementDeLaCopie(entree.dossierDeDonnees, entree.tache)
   if (!copie)
     return refus(
@@ -555,6 +564,17 @@ async function entrerSansFile(
     )
   }
   if (ecart.fichiers.length === 0) return { ok: true, etat: 'rien-a-entrer', base }
+  if (entree.reprise) {
+    const attendue = readFileSync(
+      ficheEntreeEnAttente(entree.dossierDeDonnees, entree.tache),
+      'utf8'
+    )
+    if (attendue !== ecart.arbreCopie)
+      return refus(
+        'ecart',
+        'La copie a changé ou son contenu initial est inconnu. Travail conservé.'
+      )
+  }
 
   // La tête est lue une seule fois : la fusion à blanc, le contrôle et l'avance portent sur la même. Si elle bouge
   // entre-temps, l'avance en fusion rapide refuse au lieu d'annuler le travail venu d'ailleurs.
@@ -627,27 +647,21 @@ async function entrerSansFile(
     await git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], entree.depot)
   )
   const salesVises = ecart.fichiers.filter((chemin) => sales.has(chemin))
-  const dejaIdentiques = salesVises.length
-    ? await fichiersDejaIdentiques(salesVises, teteDuDepot, arbreFusionne, entree.depot, git)
-    : []
-  const pasIdentiques = salesVises.filter((chemin) => !dejaIdentiques.includes(chemin))
-  // Le brouillon que le tour du fil avait laissé là avant sa copie, intact depuis, cède la place à ce qui entre.
-  const brouillons = pasIdentiques.length
-    ? await brouillonsDuTourARemplacer(
-        pasIdentiques,
-        base,
-        teteDuDepot,
-        arbreFusionne,
-        entree.depot,
-        git
-      )
-    : []
-  const bloquants = pasIdentiques.filter((chemin) => !brouillons.includes(chemin))
+  const vises = await analyserFichiersVises(
+    salesVises,
+    base,
+    teteDuDepot,
+    arbreFusionne,
+    entree.depot,
+    git
+  )
+  const { dejaIdentiques, brouillons, bloquants } = vises
   if (bloquants.length > 0)
-    return refus(
-      'modifie-non-commite',
-      `Modifié et non commité dans le dossier partagé : ${liste(bloquants)}. Rien n’y a été écrit ; la copie reste.`,
-      bloquants
+    return attendreFichiers(
+      entree,
+      ecart.arbreCopie,
+      bloquants,
+      `Modifié et non commité dans le dossier partagé : ${liste(bloquants)}. Rien n’y a été écrit ; la copie reste.`
     )
   // `status` ne montre pas les fichiers ignorés par git : ceux que la fusion écrirait sont vérifiés à part. Un chemin
   // que `status` a listé n'est pas ignoré, et il vient d'être jugé : un fichier neuf identique ou un brouillon du tour
@@ -659,10 +673,11 @@ async function entrerSansFile(
     git
   )
   if (ignores.length > 0)
-    return refus(
-      'modifie-non-commite',
-      `Ignoré par git et non suivi dans le dossier partagé : ${liste(ignores)}. La fusion l’écraserait sans prévenir : rien n’y a été écrit ; la copie reste.`,
-      ignores
+    return attendreFichiers(
+      entree,
+      ecart.arbreCopie,
+      ignores,
+      `Ignoré par git et non suivi dans le dossier partagé : ${liste(ignores)}. La fusion l’écraserait sans prévenir : rien n’y a été écrit ; la copie reste.`
     )
 
   // Le commit qui porte ce travail est posé sans crochet : le contrôle des noms d'entreprise passe avant
@@ -688,6 +703,30 @@ async function entrerSansFile(
     )
   }
   if (!separation.ok) return refus('separation', separation.raison)
+  if (entree.reprise) effacerLaFicheEntreeEnAttente(entree.dossierDeDonnees, entree.tache)
+  const blocage = await entree.controler?.(arbreFusionne, ecart.fichiers, ecart.arbreCopie)
+  if (blocage) return refus('echec', blocage)
+  if (entree.controler && (await arbreDeLaCopie(copie, git)) !== ecart.arbreCopie)
+    return refus('ecart', 'La copie a changé pendant les contrôles. Travail conservé.')
+
+  // Un test peut durer plusieurs minutes. Les brouillons que l'on va remplacer doivent toujours
+  // être ceux de ce fil, et l'index ne doit avoir reçu aucun autre changement sur ces chemins.
+  if (entree.controler && salesVises.length) {
+    const apres = await analyserFichiersVises(
+      salesVises,
+      base,
+      teteDuDepot,
+      arbreFusionne,
+      entree.depot,
+      git
+    )
+    if (
+      apres.bloquants.length ||
+      apres.brouillons.some((f) => !brouillons.includes(f)) ||
+      apres.dejaIdentiques.some((f) => !dejaIdentiques.includes(f))
+    )
+      return refus('ecart', 'Le dossier partagé a changé pendant les contrôles. Travail conservé.')
+  }
 
   // Avance rapide seulement, depuis la tête lue plus haut : git refuse si la tête a bougé, et refuse de toucher un
   // fichier modifié localement ou ignoré au moment même de l'écriture. Un `update-ref` seul laisserait l'index et
@@ -711,7 +750,8 @@ async function entrerSansFile(
       )
     ).trim()
     // Sans cet index, git refuse l'avance (« local changes would be overwritten ») alors que rien ne changerait.
-    if (dejaIdentiques.length > 0) await git(['add', '--', ...dejaIdentiques], entree.depot)
+    for (const paquet of parPaquets(dejaIdentiques))
+      await git(['add', '--', ...paquet], entree.depot, { env: { GIT_LITERAL_PATHSPECS: '1' } })
     // Le brouillon reçoit la version qui entre (fichier et index) : l'avance le trouve alors déjà à jour.
     for (const paquet of parPaquets(brouillons))
       await git(['checkout', commit, '--', ...paquet], entree.depot, {
@@ -983,41 +1023,65 @@ function fichiersNonCommites(sortie: string): Set<string> {
   return new Set(parsePorcelainPaths(sortie))
 }
 
-/**
- * Parmi les fichiers visés non commités du dossier partagé, ceux qui portent DÉJÀ, octet pour octet, ce que la fusion
- * y mettrait : leur contenu sur le disque (lu avec les filtres de git, comme `add`) est celui de l'arbre fusionné, et
- * leur index n'a rien posé d'autre (tête ou arbre fusionné). Entrer ne les réécrit pas et n'y perd rien.
- * Cause mesurée (19/11/2026) : un geste du fil fait dans le dossier partagé avant l'ouverture de sa copie,
- * refait ensuite dans la copie, était refusé à chaque tour, et la passe horaire attendait un commit que personne ne
- * ferait. Un fichier supprimé d'un côté, absent ou illisible n'est jamais tenu pour identique : il reste refusé.
- */
-async function fichiersDejaIdentiques(
-  chemins: readonly string[],
-  tete: string,
-  arbreFusionne: string,
-  depot: string,
-  git: GitRunner
-): Promise<string[]> {
-  const blob = async (args: string[]): Promise<string | undefined> => {
-    try {
-      return (await git(args, depot)).trim() || undefined
-    } catch {
-      return undefined
-    }
+/** Les noms peuvent contenir des tabulations ou des sauts de ligne. Git les termine par NUL.
+ * Un index en conflit ou un objet illisible interdit le remplacement. */
+function objetsParChemin(sortie: string): Map<string, string> {
+  const objets = new Map<string, string>()
+  for (const ligne of sortie.split('\0').filter(Boolean)) {
+    const match = /^\d+ (?:blob ([a-f0-9]+)|([a-f0-9]+) 0)\t([\s\S]+)$/u.exec(ligne)
+    if (!match) throw new Error('Objet Git illisible ou index en conflit.')
+    objets.set(match[3], match[1] ?? match[2])
   }
-  const identiques: string[] = []
-  for (const chemin of chemins) {
-    if (!existsSync(join(depot, chemin)) || estUnLien(join(depot, chemin))) continue
-    const cible = await blob(['rev-parse', '--verify', '-q', `${arbreFusionne}:${chemin}`])
-    if (!cible || (await blob(['hash-object', '--', chemin])) !== cible) continue
-    const indexe = await blob(['rev-parse', '--verify', '-q', `:${chemin}`])
-    const deLaTete = await blob(['rev-parse', '--verify', '-q', `${tete}:${chemin}`])
-    if (indexe === cible || indexe === deLaTete) identiques.push(chemin)
-  }
-  return identiques
+  return objets
 }
 
-/** Les brouillons notés dans le message de la base (`CLE_DES_BROUILLONS`) ; aucun si la base n'en porte pas. */
+interface FichiersVises {
+  dejaIdentiques: string[]
+  brouillons: string[]
+  bloquants: string[]
+}
+
+/** Les lectures par paquets évitent plusieurs processus par fichier, tout en gardant les filtres
+ * de Git. Un chemin est remplaçable seulement si son contenu ET son index sont reconnus. */
+async function analyserFichiersVises(
+  chemins: readonly string[],
+  base: string,
+  tete: string,
+  arbre: string,
+  depot: string,
+  git: GitRunner
+): Promise<FichiersVises> {
+  const resultat: FichiersVises = { dejaIdentiques: [], brouillons: [], bloquants: [] }
+  if (!chemins.length) return resultat
+  const notes = brouillonsNotes(await git(['cat-file', 'commit', base], depot))
+  for (const paquet of parPaquets(chemins)) {
+    const lire = async (...args: string[]): Promise<Map<string, string>> =>
+      objetsParChemin(
+        await git([...args, '--', ...paquet], depot, { env: { GIT_LITERAL_PATHSPECS: '1' } })
+      )
+    const cibles = await lire('ls-tree', '-z', arbre)
+    const index = await lire('ls-files', '--stage', '-z')
+    const avant = await lire('ls-tree', '-z', tete)
+    const presents = paquet.filter((f) => !estUnLien(join(depot, f)) && existsSync(join(depot, f)))
+    const blobs = presents.length
+      ? (await git(['hash-object', '--', ...presents], depot)).trim().split(/\r?\n/u)
+      : []
+    if (blobs.length !== presents.length) throw new Error('Lecture incomplète du dossier partagé.')
+    const disque = new Map(presents.map((f, i) => [f, blobs[i]]))
+    for (const f of paquet) {
+      const cible = cibles.get(f)
+      const inchange = index.get(f) === avant.get(f)
+      const contenu = disque.get(f) ?? null
+      if (!cible || estUnLien(join(depot, f))) resultat.bloquants.push(f)
+      else if (contenu === cible && (inchange || index.get(f) === cible))
+        resultat.dejaIdentiques.push(f)
+      else if (inchange && notes.get(f) === contenu) resultat.brouillons.push(f)
+      else resultat.bloquants.push(f)
+    }
+  }
+  return resultat
+}
+
 function brouillonsNotes(commitDeLaBase: string): Map<string, string | null> {
   const ligne = commitDeLaBase.split(/\r?\n/u).find((texte) => texte.startsWith(CLE_DES_BROUILLONS))
   const notes = new Map<string, string | null>()
@@ -1032,46 +1096,6 @@ function brouillonsNotes(commitDeLaBase: string): Map<string, string | null> {
     // Une note illisible ne remplace rien : le fichier reste refusé, et nommé.
   }
   return notes
-}
-
-/**
- * Parmi les fichiers visés non commités du dossier partagé, ceux qui portent ENCORE, octet pour octet, le brouillon
- * que le tour du fil y avait écrit avant l'ouverture de sa copie (noté dans le message de sa base). La copie a repris
- * ce brouillon puis l'a changé : rien n'y est perdu quand l'entrée y écrit la version qui entre. Sans ce remplacement,
- * l'entrée refusait, et personne ne commiterait jamais ce brouillon. Un fichier changé depuis par qui que ce soit, un
- * index qui a posé autre chose, ou une fusion qui le supprime : il reste refusé, et nommé.
- */
-async function brouillonsDuTourARemplacer(
-  chemins: readonly string[],
-  base: string,
-  tete: string,
-  arbreFusionne: string,
-  depot: string,
-  git: GitRunner
-): Promise<string[]> {
-  const notes = brouillonsNotes(await git(['cat-file', 'commit', base], depot))
-  if (notes.size === 0) return []
-  const blob = async (args: string[]): Promise<string | undefined> => {
-    try {
-      return (await git(args, depot)).trim() || undefined
-    } catch {
-      return undefined
-    }
-  }
-  const aRemplacer: string[] = []
-  for (const chemin of chemins) {
-    if (!notes.has(chemin)) continue
-    const note = notes.get(chemin)
-    const surLeDisque = join(depot, chemin)
-    if (estUnLien(surLeDisque)) continue
-    if (!(await blob(['rev-parse', '--verify', '-q', `${arbreFusionne}:${chemin}`]))) continue
-    if (note === null ? existsSync(surLeDisque) : !existsSync(surLeDisque)) continue
-    if (note && (await blob(['hash-object', '--', chemin])) !== note) continue
-    const indexe = await blob(['rev-parse', '--verify', '-q', `:${chemin}`])
-    const deLaTete = await blob(['rev-parse', '--verify', '-q', `${tete}:${chemin}`])
-    if (indexe === deLaTete) aRemplacer.push(chemin)
-  }
-  return aRemplacer
 }
 
 /**
@@ -1140,17 +1164,23 @@ function effacerLaFicheEntreeEnAttente(dossierDeDonnees: string, tache: string):
   if (existsSync(fiche)) unlinkSync(fiche)
 }
 
-/**
- * Pose la fiche quand l'entrée est refusée pour un fichier visé modifié, et l'efface quand elle passe. Une autre
- * refusée (conflit, contrôle des noms…) n'a pas de fiche : elle attend le prochain passage de la porte, comme avant.
- */
+/** Une reprise ne réarme jamais sa propre attente et ne peut pas adopter un travail plus récent. */
+function attendreFichiers(
+  entree: Passage,
+  arbre: string,
+  fichiers: string[],
+  raison: string
+): ResultatEntree {
+  if (!entree.reprise)
+    writeFileSync(ficheEntreeEnAttente(entree.dossierDeDonnees, entree.tache), arbre)
+  return refus('modifie-non-commite', raison, fichiers)
+}
+
 function tenirLaFicheEntreeEnAttente(
   entree: EntreeDeCopie,
   resultat: ResultatEntree
 ): ResultatEntree {
   if (resultat.ok) effacerLaFicheEntreeEnAttente(entree.dossierDeDonnees, entree.tache)
-  else if (resultat.motif === 'modifie-non-commite')
-    writeFileSync(ficheEntreeEnAttente(entree.dossierDeDonnees, entree.tache), '')
   return resultat
 }
 

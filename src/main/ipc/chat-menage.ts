@@ -6,8 +6,11 @@ import {
   menageDesCopiesDeFil,
   CALME_AVANT_MENAGE_MS
 } from '../conversations/menage-des-copies-de-fil'
-import { titreDeLaReprise } from '../chat/chat-turn-publication'
-import { depotsDesCopiesDeFil, estDepotAutowin } from '../git/git-apres-fil'
+import { controleDeLaFusion, titreDeLaReprise } from '../chat/chat-turn-publication'
+import { autorisationDuFil, depotsDesCopiesDeFil, estDepotAutowin } from '../git/git-apres-fil'
+import { defaultGitRunner } from '../runs/run-autoclose'
+import { typerCeQuiPart, typeurTsc } from '../verify/typage-avant-publication'
+import { annonceRefusDuProjet } from '../chat/annonce-commit-local'
 import { jouerPasseDeRetention } from '../store/balayage-retention'
 import { chargerShaConsignes } from '../store/registres-consignes'
 import type { ContexteIpcChat } from '../index'
@@ -144,6 +147,49 @@ export function demarrerLeMenageDuChat(
             dossierDeDonnees: ensureAutowinAppData(appDataRoot),
             depot,
             titreDuCommit: titreDeLaReprise,
+            preparerReprise: async (fil, copie) => {
+              const refusDePublication = (): string | undefined => autorisationDuFil(os, fil).refus
+              const annoncer = (detail: string): void => {
+                if (
+                  annonceRefusDuProjet(os.conversations, fil, {
+                    status: 'skipped',
+                    reason: 'controle-indisponible',
+                    detail
+                  })
+                )
+                  broadcast({ type: 'refresh', scope: 'chat', convId: fil })
+              }
+              const refus = refusDePublication()
+              if (refus) annoncer(refus)
+              const controle = controleDeLaFusion(
+                {
+                  conversationId: fil,
+                  turnId: 'reprise',
+                  refusDePublication,
+                  verifierAvantPublication: (repo, fichiers) =>
+                    ctx.bus.verifierAvantPublication(repo, fichiers),
+                  typerAvantPublication: (repo, fichiers, ouvrirCopie, appliquer) =>
+                    typerCeQuiPart({
+                      repo,
+                      fichiers,
+                      ouvrirCopie,
+                      appliquer,
+                      typer: typeurTsc(process.execPath)
+                    })
+                },
+                copie,
+                depot,
+                await defaultGitRunner()
+              )
+              return {
+                refus,
+                controler: async (...args) => {
+                  const raison = await controle.controler(...args)
+                  if (raison) annoncer(raison)
+                  return raison
+                }
+              }
+            },
             // Le fil avait dit « Autowin retentera » : il lui dit maintenant que c'est entré.
             annoncerLaReprise: (tache) => {
               os.conversations.append(tache, {

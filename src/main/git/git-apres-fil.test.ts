@@ -176,6 +176,7 @@ describe('decisionGitApresFil — quand /git part tout seul', () => {
   it.each([
     'Corrige ça. Ne publie rien.',
     'Fais-le sans commit',
+    'Sans `git commit` ni `git push`',
     'Corrige, aucun push pour l’instant',
     'corrige mais ne pousse pas',
     'tu ne commites pas',
@@ -202,6 +203,21 @@ describe('decisionGitApresFil — quand /git part tout seul', () => {
     expect(
       decisionGitApresFil(tourPublie({ demande: 'Corrige le bandeau de publication' })).lancer
     ).toBe(true)
+  })
+  it.each([
+    'Teste « sans commit ni push »',
+    'Documente `ne publie pas`',
+    '> Ne publie rien\nCorrige le bouton'
+  ])('une citation ne décide pas pour le fil : %s', (demande) => {
+    expect(decisionGitApresFil(tourPublie({ demande })).lancer).toBe(true)
+    expect(decisionGitApresFil(tourPublie({ demande, accord: false })).lancer).toBe(false)
+  })
+  it('une interdiction hors citation prime toujours', () => {
+    const demande = 'Le modèle propose « publie ». Corrige sans commit ni push.'
+    expect(decisionGitApresFil(tourPublie({ demande }))).toEqual({
+      lancer: false,
+      raison: 'publication-interdite'
+    })
   })
 })
 

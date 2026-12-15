@@ -383,6 +383,13 @@ export async function menageDesCopiesDeFil(entree: {
 }
 
 export interface EntreeDuMenageDesCopiesDeTaches {
+  preparerReprise?: (
+    fil: string,
+    copie: string
+  ) => Promise<{
+    refus?: string
+    controler: import('../copies/copie-de-tache').ControleDeFusion
+  }>
   dossierDeDonnees: string
   depot: string
   lireFils: () => readonly FilDuMenage[]
@@ -451,7 +458,17 @@ export async function menageDesCopiesDeTaches(
       !entree.lireFils().some((fil) => usageDeLaCopie(fil, chemin) && entree.tourEnCours(fil.id))
     ) {
       const titre = entree.titreDuCommit
+      const verification = await entree.preparerReprise?.(nom, chemin)
+      if (!verification || verification.refus) {
+        bilan.gardees.push({
+          chemin,
+          raison: verification?.refus ?? 'Reprise sans contrôles, travail conservé.'
+        })
+        continue
+      }
       const entre = await entrerLeTravailDeLaCopie({
+        reprise: true,
+        controler: verification.controler,
         dossierDeDonnees: entree.dossierDeDonnees,
         depot: entree.depot,
         tache: nom,

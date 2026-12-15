@@ -14,15 +14,18 @@ import { controlerRetourDuLot } from '../chat/controle-lot-direct'
 import { jugementDuTour } from '../commands/jugement-plan'
 import type { SuiviDuPlan } from '../runs/relaunch-resumable-run'
 import { typerCeQuiPart, typeurTsc } from '../verify/typage-avant-publication'
+import { reprisesDePublication, type TravailEnAttente } from '../verify/controles-de-publication'
 import {
   revenirSiSaCopieADisparu,
   dossierDuFilOuvertPar,
   refuserTourSiDossierDisparu,
   type IssueDuPassage
 } from '../conversations/bascule-dossier-conversation'
-import { photographierDebutDeTour } from '../chat/chat-turn-publication'
+import { photographierDebutDeTour, rapportDeRefus } from '../chat/chat-turn-publication'
+import { annonceRefusDuProjet } from '../chat/annonce-commit-local'
 import {
   lireAmont,
+  autorisationDuFil,
   decisionGitApresFil,
   filDeLaPasse,
   commitsPublies,
@@ -113,6 +116,11 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
     suiviDesFilsCoupes,
     boardDuPoste
   } = deps
+  const enArrierePlan = new Set<string>()
+  os.contextePublication = (fil) => ({
+    chef: suiviDesPlans.coordinateur?.planDuFil(fil)?.plan.chef,
+    deFond: enArrierePlan.has(fil)
+  })
   /*
    * LA REPONSE PART TOUT DE SUITE, LE RANGEMENT SE FAIT A COTE (2026-09-26).
    *
@@ -127,6 +135,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
     activeChatTurns.trackPreparation(args[2], async () => {
       const conversationId = args[2]
       if (typeof conversationId !== 'string' || !conversationId.trim()) return lancerTour(...args)
+      reprisesDePublication.annuler(conversationId)
       /*
        * DOSSIER RANGÉ DISPARU : LE TOUR EST REFUSÉ, il ne part jamais dans le dépôt partagé. Le fil
        * reçoit la raison (chemin perdu + geste pour en choisir un autre) AVANT toute autre étape ;
@@ -246,6 +255,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
               }
             })
           : () => undefined
+      if (args[5]?.background) enArrierePlan.add(conversationId)
       try {
         const resultat = await lancerTour(...args)
         // Carte des besoins : jamais attendu, un échec n'atteint jamais la réponse.
@@ -295,80 +305,120 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
         })
         let publicationDuTour: Promise<AutoCloseReport | undefined> = Promise.resolve(undefined)
         const lot = jugementDuTour(bus, conversationId, resultat.turnId) === 'lot'
-        if (debutPublication && resultat.ok && !resultat.cancelled) {
-          const demande = [...args[1]].reverse().find((m) => m.role === 'user')?.content ?? ''
-          const finPublication = publicationsEnVol.debut(conversationId)
-          const rapportDuTour = os.publishChatTurn({
-            conversationId,
-            turnId: resultat.turnId,
-            request: demande,
-            compteRendu: resultat.text,
-            debut: debutPublication,
-            // Un autre fil encore en cours n'a peut-être rien écrit au journal des fichiers.
-            autresToursEnCours: () =>
-              activeChatTurns
-                .inFlightConversations()
-                .filter((id) => id !== conversationId)
-                .map((id) => dossierDuTour(id)),
-            // Les tests des fichiers du tour sont rejoués AVANT de pousser : `b6d2a3fc`
-            // a été poussé sans test et a laissé main rouge 20 h (mesuré le 2026-10-01).
-            verifierAvantPublication: (repo, fichiers) =>
-              bus.verifierAvantPublication(repo, fichiers),
-            // Le TYPAGE de ce qui part, avant les tests : `9d6bb850` a publié un fichier
-            // sans son appelant, et main ne compilait plus alors que les tests de l'arbre étaient verts.
-            typerAvantPublication: (repo, fichiers) =>
-              typerCeQuiPart({ repo, fichiers, typer: typeurTsc(process.execPath) })
-          })
-          publicationDuTour = lot ? rapportDuTour : rapportDuTour.catch(() => undefined)
-          void rapportDuTour
-            // Ce que l'enchaînement n'a pas pu rendre à son fil : `/git` s'en charge, si
-            // l'utilisateur l'a accordé (voir git-apres-fil.ts).
-            .then((rapport) => {
-              const decision = decisionGitApresFil({
-                accord: os.gitApresFilActif(),
-                deFond: args[5]?.background === true,
-                demande,
-                demandesDuFil: (os.conversations.get(conversationId)?.messages ?? [])
-                  .filter((message) => message.role === 'user')
-                  .map((message) => String(message.content)),
-                compteRendu: resultat.text ?? '',
-                rapport
-              })
-              // Un lot de plan : sa passe tourne dans le CHEF, à la fin du plan.
-              if (decision.lancer)
-                suiviGitApresFil.file?.ajouter(
-                  filDeLaPasse(
-                    conversationId,
-                    suiviDesPlans.coordinateur?.planDuFil(conversationId)
-                  ),
-                  decision.fichiers,
-                  conversationId,
-                  { commitsLocaux: decision.commitsLocaux === true }
-                )
+        const demandeDuTour = [...args[1]].reverse().find((m) => m.role === 'user')?.content
+        const deFond = args[5]?.background === true
+        const autoriser = (): ReturnType<typeof autorisationDuFil> =>
+          autorisationDuFil(os, conversationId, { demande: demandeDuTour, deFond })
+        const { refus, demande } = autoriser()
+        const signaler = (motif: string): AutoCloseReport => {
+          const rapport = rapportDeRefus({ conversationId, turnId: resultat.turnId }, motif)
+          if (annonceRefusDuProjet(os.conversations, conversationId, rapport.project))
+            broadcast({ type: 'refresh', scope: 'chat', convId: conversationId })
+          return rapport
+        }
+        // Même sans photo de départ (réglage éteint), une copie laissée sur le poste doit être signalée.
+        if (
+          resultat.ok &&
+          !resultat.cancelled &&
+          refus &&
+          (debutPublication || lot || os.conversations.get(conversationId)?.copieDuFil)
+        ) {
+          publicationDuTour = Promise.resolve(signaler(refus))
+        } else if (debutPublication && resultat.ok && !resultat.cancelled) {
+          const debut = debutPublication
+          const publier = (reprise?: TravailEnAttente): Promise<AutoCloseReport | undefined> => {
+            const finPublication = publicationsEnVol.debut(conversationId)
+            const rapportDuTour = os.publishChatTurn({
+              conversationId,
+              turnId: resultat.turnId,
+              request: demande,
+              compteRendu: resultat.text,
+              debut,
+              reprise,
+              attendre: reprise
+                ? undefined
+                : (travail) => {
+                    reprisesDePublication.attendre(conversationId, travail, () => {
+                      if (activeChatTurns.isInFlight(conversationId)) return
+                      const retrait = autoriser().refus
+                      if (retrait) signaler(retrait)
+                      else void publier(travail)
+                    })
+                  },
+              // Un autre fil encore en cours n'a peut-être rien écrit au journal des fichiers.
+              autresToursEnCours: () =>
+                activeChatTurns
+                  .inFlightConversations()
+                  .filter((id) => id !== conversationId)
+                  .map((id) => dossierDuTour(id)),
+              // Les tests des fichiers du tour sont rejoués AVANT de pousser : `b6d2a3fc`
+              // a été poussé sans test et a laissé main rouge 20 h (mesuré le 2026-10-01).
+              verifierAvantPublication: (repo, fichiers) =>
+                bus.verifierAvantPublication(repo, fichiers),
+              // Le TYPAGE de ce qui part, avant les tests : `9d6bb850` a publié un fichier
+              // sans son appelant, et main ne compilait plus alors que les tests de l'arbre étaient verts.
+              typerAvantPublication: (repo, fichiers, ouvrirCopie, appliquer) =>
+                typerCeQuiPart({
+                  repo,
+                  fichiers,
+                  ouvrirCopie,
+                  appliquer,
+                  typer: typeurTsc(process.execPath)
+                })
             })
-            .catch((error) => console.warn('[enchainement chat] publication impossible :', error))
-            .finally(finPublication)
+            void rapportDuTour
+              // Ce que l'enchaînement n'a pas pu rendre à son fil : `/git` s'en charge, si
+              // l'utilisateur l'a accordé (voir git-apres-fil.ts).
+              .then((rapport) => {
+                const decision = decisionGitApresFil({
+                  accord: os.gitApresFilActif() && !autoriser().refus,
+                  deFond,
+                  demande,
+                  demandesDuFil: autoriser().demandesDuFil,
+                  rapport
+                })
+                // Un lot de plan : sa passe tourne dans le CHEF, à la fin du plan.
+                if (decision.lancer)
+                  suiviGitApresFil.file?.ajouter(
+                    filDeLaPasse(
+                      conversationId,
+                      suiviDesPlans.coordinateur?.planDuFil(conversationId)
+                    ),
+                    decision.fichiers,
+                    conversationId,
+                    { commitsLocaux: decision.commitsLocaux === true }
+                  )
+              })
+              .catch((error) => console.warn('[enchainement chat] publication impossible :', error))
+              .finally(finPublication)
+            return rapportDuTour
+          }
+          const premier = publier()
+          publicationDuTour = lot ? premier : premier.catch(() => undefined)
           // La porte a refusé le travail du fil : l'app lance elle-même le tour qui règle la cause, une
           // fois la publication close. Sans lui, l'utilisateur devait lire le refus et le demander.
-          if (!lot) void publicationDuTour.then((rapport) => {
-            const { envoyerTour } = reparationDuRefus
-            if (!envoyerTour) return
-            lancerLaReparationDuRefus(
-              {
-                envoyerTour,
-                journal: (message, detail) =>
-                  console.warn('[reparation du refus]', message, detail ?? '')
-              },
-              {
-                conversationId,
-                rapport,
-                demande,
-                deFond: args[5]?.background === true,
-                lotDePlan: suiviDesPlans.coordinateur?.planDuFil(conversationId)?.role === 'enfant',
-                filOccupe: activeChatTurns.isInFlight(conversationId)
-              }
-            )
-          })
+          if (!lot) {
+            void publicationDuTour.then((rapport) => {
+              const { envoyerTour } = reparationDuRefus
+              if (!envoyerTour) return
+              lancerLaReparationDuRefus(
+                {
+                  envoyerTour,
+                  journal: (message, detail) =>
+                    console.warn('[reparation du refus]', message, detail ?? '')
+                },
+                {
+                  conversationId,
+                  rapport,
+                  demande,
+                  deFond: args[5]?.background === true,
+                  lotDePlan:
+                    suiviDesPlans.coordinateur?.planDuFil(conversationId)?.role === 'enfant',
+                  filOccupe: activeChatTurns.isInFlight(conversationId)
+                }
+              )
+            })
+          }
         }
         // Le bloc git des commits que CE tour a publiés, par lui-même ou par l'enchaînement auto,
         // une fois l'enchaînement fini (Ces publications ne posaient aucun bloc).
@@ -401,6 +451,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
           return bus.verifierAvantPublication(depot ?? os.executionWorkspace, chemins)
         })
       } finally {
+        enArrierePlan.delete(conversationId)
         retirerCopieALaDemande()
         finirTour()
         // Un tour qui n'a pas commencé garde ses avis retenus : ils s'écrivent ici.

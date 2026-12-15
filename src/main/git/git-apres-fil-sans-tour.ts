@@ -1,3 +1,4 @@
+import { controlerAvantPublication, empreinteDuTravail } from '../verify/controles-de-publication'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -63,6 +64,8 @@ export interface PasseSansTour {
 
 /** Ce qu'il faut pour pousser les commits de la branche locale absents du distant. */
 export interface DepsDesCommitsLocaux {
+  /** Le dépôt de la branche peut différer du dossier du tour. */
+  repo: string
   /** `undefined` = rien d'avance sur le distant. */
   lire(): Promise<PlageDesCommitsLocaux | undefined>
   /** Pousser la branche emporte TOUS ses commits : chacun doit pouvoir partir (`classerCommitLocal`). */
@@ -74,6 +77,7 @@ export interface DepsDesCommitsLocaux {
 }
 
 export interface DepsSansTour {
+  refusDePublication?: () => string | undefined
   repo: string
   runGit: GitRunner
   proprietaires(chemins: string[]): Promise<ReponseProprietaire>
@@ -216,6 +220,8 @@ export async function publierSansTour(
   passe: PasseSansTour
 ): Promise<IssueDePasse> {
   const issue: IssueDePasse = { publie: false, lignesShell: [], notes: [], aTrier: [] }
+  const refus = deps.refusDePublication?.()
+  if (refus) return { ...issue, aTrier: [refus] }
   if (passe.travaux > 0) {
     issue.aTrier.push(
       `${passe.travaux} travail(s) d’agent resté(s) hors de la branche : à trier par contenu`
@@ -230,32 +236,24 @@ export async function publierSansTour(
   if (passe.fichiers.length) await publierLesFichiers(deps, passe, issue, runGitTrace)
   // Tout ou rien, ici aussi : un fichier du fil retenu retient la branche, qui en dépend peut-être.
   if (passe.commitsLocaux && deps.commitsLocaux && issue.aTrier.length === refusAvant)
-    await pousserLesCommitsLocaux(deps.commitsLocaux, issue, runGitTrace)
+    await pousserLesCommitsLocaux(deps.commitsLocaux, issue, runGitTrace, deps)
   return issue
 }
 
 /** Typage puis tests de ce qui part ; faux = un rouge est noté à trier, et rien ne part. */
 async function controler(
   issue: IssueDePasse,
+  repo: string,
+  fichiers: readonly string[],
   typer: () => Promise<TypageAvantPublication>,
   verifier: () => Promise<VerificationAvantPublication>,
   quoi?: string
 ): Promise<boolean> {
-  const sur = quoi ? `${quoi} : ` : ''
-  const typage = await typer()
-  if (typage.statut === 'echec') {
-    issue.aTrier.push(
-      `${sur}typage rouge (${typage.commande}) : ${typage.erreurs.slice(0, 3).join(' ; ')}`
-    )
+  const { refus } = await controlerAvantPublication(repo, fichiers, typer, verifier)
+  if (refus) {
+    issue.aTrier.push(quoi ? quoi + ' : ' + refus : refus)
     return false
   }
-  if (typage.statut === 'non-verifie') issue.notes.push(`${sur}typage non joué : ${typage.raison}`)
-  const tests = await verifier()
-  if (tests.statut === 'echec') {
-    issue.aTrier.push(`${sur}tests rouges (${tests.commande}) : ${tests.testsEnEchec.join(', ')}`)
-    return false
-  }
-  if (tests.statut === 'non-verifie') issue.notes.push(`${sur}tests non joués : ${tests.raison}`)
   return true
 }
 
@@ -281,7 +279,8 @@ function noterLEnvoi(resultat: AutoCloseResult, issue: IssueDePasse, geste: stri
 async function pousserLesCommitsLocaux(
   deps: DepsDesCommitsLocaux,
   issue: IssueDePasse,
-  runGitTrace: GitRunner
+  runGitTrace: GitRunner,
+  passe: DepsSansTour
 ): Promise<void> {
   let plage: PlageDesCommitsLocaux | undefined
   try {
@@ -324,12 +323,19 @@ async function pousserLesCommitsLocaux(
   if (
     !(await controler(
       issue,
+      deps.repo,
+      lue.fichiers,
       () => deps.typer(lue),
       () => deps.verifier(lue),
       quoi
     ))
   )
     return
+  const refus = passe.refusDePublication?.()
+  if (refus || lue.commits.some((c) => deps.classer(c) !== 'oui')) {
+    issue.aTrier.push(refus ?? 'Un fil ne permet plus cet envoi.')
+    return
+  }
   noterLEnvoi(await deps.pousser(lue, runGitTrace), issue, `envoi des ${quoi}`)
 }
 
@@ -357,6 +363,7 @@ async function publierLesFichiers(
   }
   const partants = sales.map((f) => f.chemin)
   if (partants.length === 0) return
+  const avant = await empreinteDuTravail(deps.repo, partants, deps.runGit)
   const auteurs = passe.fils.filter((fil) =>
     sales.some((f) => f.fils.some((proprietaire) => proprietaire.conversation === fil))
   )
@@ -364,6 +371,8 @@ async function publierLesFichiers(
   if (
     !(await controler(
       issue,
+      deps.repo,
+      partants,
       () => deps.typer(partants),
       () => deps.verifier(partants)
     ))
@@ -384,6 +393,12 @@ async function publierLesFichiers(
     issue.notes.push(`message de secours : le petit modèle n’a pas rédigé (${panne})`)
   }
 
+  const apres = await empreinteDuTravail(deps.repo, partants, deps.runGit)
+  const retrait = deps.refusDePublication?.()
+  if (retrait || avant !== apres) {
+    issue.aTrier.push(retrait ?? 'Le contenu a changé depuis les contrôles.')
+    return
+  }
   const resultat = await deps.commiter(
     messageDeCommit(titre, auteurs.length ? auteurs : [passe.fil]),
     partants,

@@ -1,3 +1,4 @@
+import { controlesReussis } from './controles-de-publication.test-helpers'
 import { execFile } from 'node:child_process'
 import {
   appendFileSync,
@@ -106,6 +107,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     writeFileSync(join(repo, 'mine.ts'), 'export const a = 1\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute la constante a',
@@ -141,6 +143,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     writeFileSync(join(repo, 'mine.ts'), 'export const a = 1\n')
 
     await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'vazy',
@@ -168,6 +171,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     writeFileSync(join(repo, 'mine.ts'), 'export const a = 1\n')
 
     await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute la constante a au module',
@@ -194,6 +198,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 1\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -238,6 +243,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     writeFileSync(join(repo, 'mine.ts'), "import { aide } from './aide'\nexport const a = aide\n")
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'utilise aide',
@@ -276,6 +282,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     )
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute aide',
@@ -335,6 +342,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     appendFileSync(join(repo, 'vue.cadrage.test.ts'), 'export const t1 = monter() === 2\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'garde le repli par conversation',
@@ -375,6 +383,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     appendFileSync(join(repo, 'vue.cadrage.test.ts'), 'export const t1 = monter() === 2\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'garde le repli par conversation',
@@ -405,6 +414,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 2\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -433,6 +443,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     )
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute c et d',
@@ -464,6 +475,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     )
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute c',
@@ -494,6 +506,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 3\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -529,6 +542,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     mkdirSync(join(repo, 'src'))
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'pourquoi ?',
@@ -563,6 +577,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 4\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -584,6 +599,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     const headAvant = (await run('git', ['rev-parse', 'HEAD'], { cwd: repo })).stdout
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'question',
@@ -611,6 +627,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     })
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'x',
@@ -633,6 +650,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     writeFileSync(join(repo, 'mine.ts'), 'export const c = 3\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'constante c',
@@ -782,8 +800,8 @@ describe('enchaînement auto du chat — vérification avant de pousser', () => 
     expect(readFileSync(join(repo, 'partage.ts'), 'utf8')).toBe('export const partage = 2\n')
   })
 
-  it('copie propre impossible : les tests ne sont pas joués, la publication part et le rapport dit pourquoi', async () => {
-    const { remote, debut, traces } = await tourQuiModifieMine()
+  it('copie propre impossible : les tests ne sont pas joués, la publication reste bloquée et le rapport dit pourquoi', async () => {
+    const { repo, remote, debut, traces } = await tourQuiModifieMine()
     const verifier = vi.fn()
 
     const report = await publierTourDeChat({
@@ -801,7 +819,7 @@ describe('enchaînement auto du chat — vérification avant de pousser', () => 
 
     expect(verifier).not.toHaveBeenCalled()
     expect(report).toMatchObject({
-      project: { status: 'pushed', files: 1 },
+      project: { status: 'skipped', reason: 'controle-indisponible' },
       verification: {
         statut: 'non-verifie',
         raison: expect.stringContaining(
@@ -809,7 +827,8 @@ describe('enchaînement auto du chat — vérification avant de pousser', () => 
         )
       }
     })
-    expect(await fichiersDuDernierCommitDistant(remote)).toEqual(['mine.ts'])
+    expect(await fichiersDuDernierCommitDistant(remote)).not.toContain('mine.ts')
+    expect(await enAttente(repo)).toContain('mine.ts')
   })
 
   // Vécu le 2026-10-15 (`9d6bb850`) : un fichier publié sans son appelant a cassé la
@@ -910,9 +929,8 @@ describe('enchaînement auto du chat — vérification avant de pousser', () => 
     expect(await fichiersDuDernierCommitDistant(remote)).toEqual(['mine.ts'])
   })
 
-  it('aucun test ciblable : publication comme avant, mais le rapport le dit au lieu de se taire', async () => {
-    const { remote, debut, traces } = await tourQuiModifieMine()
-
+  it('une raison textuelle sans preuve ne peut pas exempter du code', async () => {
+    const { repo, remote, debut, traces } = await tourQuiModifieMine()
     const report = await publierTourDeChat({
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
@@ -921,16 +939,13 @@ describe('enchaînement auto du chat — vérification avant de pousser', () => 
       runGit: realGit,
       traces,
       verifierAvantPublication: async () => ({
-        statut: 'non-verifie' as const,
+        statut: 'non-verifie',
         raison: 'aucun test ciblable pour notes.md'
       })
     })
-
-    expect(report).toMatchObject({
-      project: { status: 'pushed', files: 1 },
-      verification: { statut: 'non-verifie', raison: 'aucun test ciblable pour notes.md' }
-    })
-    expect(await fichiersDuDernierCommitDistant(remote)).toEqual(['mine.ts'])
+    expect(report?.project).toMatchObject({ status: 'skipped', reason: 'controle-indisponible' })
+    expect(await fichiersDuDernierCommitDistant(remote)).not.toContain('mine.ts')
+    expect(await enAttente(repo)).toContain('mine.ts')
   })
 
   it('n’appelle pas la vérification quand le tour n’a rien à publier', async () => {
@@ -1051,6 +1066,7 @@ describe('enchaînement auto du chat — fichier nommé par une commande shell d
     expect(nommees).toMatchObject([{ paths: [TEST], nommeParCommande: true }])
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-932',
       turnId: TOUR_932,
       request: 'refuse tout push vers GitHub qui contient entreprise/',
@@ -1114,6 +1130,7 @@ describe('enchaînement auto du chat — fichier nommé par une commande shell d
     expect(nommees).toMatchObject([{ paths: [TEST], nommeParCommande: true }])
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-933',
       turnId: TOUR_933,
       request: "ca me met un bandeau que je comprend pas avec un pbm d'encodage du texte",
@@ -1146,6 +1163,7 @@ describe('enchaînement auto du chat — fichier nommé par une commande shell d
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 5\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1174,6 +1192,7 @@ describe('enchaînement auto du chat — fichier nommé par une commande shell d
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 6\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1203,6 +1222,7 @@ describe('enchaînement auto du chat — fichier nommé par une commande shell d
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 7\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1232,6 +1252,7 @@ describe('enchaînement auto du chat — fichier nommé par une commande shell d
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 9\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1272,6 +1293,7 @@ describe('enchaînement auto du chat — fichier seulement VU changer par le tou
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 2\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'quels sont les défauts ?',
@@ -1301,6 +1323,7 @@ describe('enchaînement auto du chat — fichier seulement VU changer par le tou
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 3\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'lis le code',
@@ -1329,6 +1352,7 @@ describe('enchaînement auto du chat — fichier seulement VU changer par le tou
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 7\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1360,6 +1384,7 @@ describe('enchaînement auto du chat — fichier seulement VU changer par le tou
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 4\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1390,6 +1415,7 @@ describe('enchaînement auto du chat — fichier seulement VU changer par le tou
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 5\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1412,6 +1438,7 @@ describe('enchaînement auto du chat — fichier seulement VU changer par le tou
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 6\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1518,6 +1545,7 @@ describe('fil passé en copie — la porte vers la branche locale, jamais une br
     const espion = gitEspion()
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute la constante a',
@@ -1552,6 +1580,7 @@ describe('fil passé en copie — la porte vers la branche locale, jamais une br
     writeFileSync(join(copie, 'mine.ts'), 'export const a = 1\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0002',
       request: 'ajoute la constante a',
@@ -1585,6 +1614,7 @@ describe('fil passé en copie — la porte vers la branche locale, jamais une br
     const espion = gitEspion()
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute la constante a',
@@ -1618,6 +1648,7 @@ describe('fil passé en copie — la porte vers la branche locale, jamais une br
     writeFileSync(join(copie, 'libre.txt'), 'écrit en ligne de commande\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1655,6 +1686,7 @@ describe('fil passé en copie — la porte vers la branche locale, jamais une br
     writeFileSync(join(repo, 'mine.ts'), 'export const a = 1\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute la constante a',
@@ -1720,6 +1752,7 @@ describe('fil passé en copie de la racine unique — la porte par la primitive'
     writeFileSync(join(copie, 'mine.ts'), 'export const a = 1\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute la constante a',
@@ -1796,6 +1829,7 @@ describe('fil passé en copie de la racine unique — la porte par la primitive'
     await run('git', ['commit', '-m', 'main bouge'], { cwd: repo })
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute la constante a',
@@ -1825,6 +1859,7 @@ describe('fil passé en copie de la racine unique — la porte par la primitive'
     writeFileSync(join(repo, 'mine.ts'), 'travail non commité d’un autre fil\n')
 
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute la constante a',

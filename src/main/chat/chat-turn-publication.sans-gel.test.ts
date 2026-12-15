@@ -1,3 +1,4 @@
+import { controlesReussis } from './controles-de-publication.test-helpers'
 import { execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -81,6 +82,7 @@ describe('enchaînement auto du chat — publier sans tenir la fenêtre', () => 
 
     const depart = performance.now()
     const report = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-A',
       turnId: 'tour-A',
       request: 'ajoute la constante a',

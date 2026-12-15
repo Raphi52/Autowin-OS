@@ -112,12 +112,12 @@ describe('typer ce qui part', () => {
     ])
   })
 
-  it('une erreur DÉJÀ présente au dernier commit ne bloque pas, mais elle est comptée', async () => {
+  it('signale au contrôle de publication toute erreur déjà présente au dernier commit', async () => {
     const b = banc({ avecLeTour: { web: rouge(ROUGE) }, base: { web: rouge(ROUGE.replace('(1,1)', '(9,9)')) } })
     expect(await b.lancer(['src/renderer/src/x.tsx'])).toEqual({ statut: 'vert', projets: ['web'], dejaRouges: 1 })
   })
 
-  it('tsc coupé, planté ou introuvable : non vérifié (on ne bloque pas sur une mesure absente), copie fermée', async () => {
+  it('tsc coupé, planté ou introuvable : non vérifié, copie fermée', async () => {
     const coupe = banc({ avecLeTour: { node: { lancee: true, exitCode: null, sortie: '' } } })
     expect(await coupe.lancer(['src/main/a.ts'])).toMatchObject({ statut: 'non-verifie', raison: expect.stringContaining('plafond') })
     expect(coupe.fermer).toHaveBeenCalledTimes(1)
@@ -136,6 +136,10 @@ describe('typer ce qui part', () => {
         throw new Error('worktree add refusé')
       }
     })
-    expect(r).toEqual({ statut: 'non-verifie', raison: 'copie propre du dernier commit impossible : worktree add refusé' })
+    expect(r).toEqual({
+      statut: 'non-verifie',
+      copieIndisponible: true,
+      raison: 'copie propre du dernier commit impossible : worktree add refusé'
+    })
   })
 })

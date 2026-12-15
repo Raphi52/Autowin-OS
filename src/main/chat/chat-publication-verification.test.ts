@@ -336,13 +336,13 @@ describe('vérification avant publication — le vrai runner, dans un vrai dép�
     expect(verdict.testsEnEchec).toEqual(['lecteur.test.ts'])
   })
 
-  it('un texte qu’aucun test ne cite n’est pas vérifiable : il le dit, sans lancer la suite', async () => {
+  it('documentation seule, recherche réussie sans aucun test citant le format : sans objet', async () => {
     const repo = depot()
     writeFileSync(join(repo, 'notes.md'), `# notes${SAUT}`, 'utf8')
 
     const verdict = await bus(repo).verifierAvantPublication(repo, ['notes.md'])
 
-    expect(verdict.statut).toBe('non-verifie')
+    expect(verdict.statut).toBe('sans-objet')
   })
 })
 

@@ -1,3 +1,4 @@
+import { controlesReussis } from './controles-de-publication.test-helpers'
 import { execFile } from 'node:child_process'
 import {
   existsSync,
@@ -95,6 +96,7 @@ describe('copie d’un dépôt qui n’est pas Autowin — la porte entre le tra
     writeFileSync(join(ouverte.chemin, 'mine.cs'), 'class A {}\n')
 
     const rapport = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-R',
       turnId: 'tour-R-0001',
       request: 'ajoute la classe A',
@@ -164,6 +166,7 @@ describe('un projet lié (git worktree) — le travail de la copie entre dans sa
     writeFileSync(join(ouverte.chemin, 'mine.cs'), 'class L {}\n')
 
     const rapport = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-L',
       turnId: 'tour-L-0001',
       request: 'ajoute la classe L',
@@ -221,6 +224,7 @@ describe('un projet lié (git worktree) — le travail de la copie entre dans sa
     writeFileSync(join(ouverte.chemin, 'mine.cs'), 'class X {}\n')
 
     const rapport = await publierTourDeChat({
+      ...controlesReussis,
       conversationId: 'conv-X',
       turnId: 'tour-X-0001',
       request: 'ajoute la classe X',
