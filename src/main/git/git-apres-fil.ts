@@ -4,7 +4,8 @@ import { formeDuChemin } from '../fichiers/meme-chemin'
 import { estUnEnvoiDuModeAuto } from '../../shared/envoi-du-mode-auto'
 import { lireSaisies } from '../store/journal-saisie'
 import { deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
-import type { StatutDuPlan } from '../../shared/plan-de-lots'
+import { estUneRepriseAutomatique } from '../chat/relance-taches-de-fond'
+import { estUnMessageDuPlan, type StatutDuPlan } from '../../shared/plan-de-lots'
 import type { IssueDePasse } from './git-apres-fil-sans-tour'
 import type { AutoCloseReport, CommitLocal, GitRunner } from '../runs/run-autoclose'
 import { destinationDuPush, titreDuBandeau } from './titre-bandeau-git'
@@ -218,9 +219,17 @@ type Motif = Exclude<
   'rien-a-rattraper' | 'pas-valide'
 >
 
+/**
+ * Une reprise ou un message de plan a le rôle user, mais Autowin l'a écrit : ni accord, ni interdiction.
+ * fix-ok: cause mesurée — conv-2596 (2026-12-15) : « Ne commite pas et ne pousse pas », écrit par la
+ * réparation d'un refus, interdisait pour toujours l'envoi qu'elle devait débloquer.
+ */
+const ecritParAutowin = (texte: string): boolean =>
+  estUneRepriseAutomatique(texte) || estUnMessageDuPlan(texte)
+
 function motifDeRefus(tour: Omit<TourFini, 'rapport'>): Motif | undefined {
-  if (publicationInterditeDans([tour.demande, ...tour.demandesDuFil]))
-    return 'publication-interdite'
+  const humaines = [tour.demande, ...tour.demandesDuFil].filter((t) => !ecritParAutowin(t))
+  if (publicationInterditeDans(humaines)) return 'publication-interdite'
   if (!tour.accord) return 'accord-absent'
   if (tour.deFond) return 'tour-de-fond'
   if (DEJA_UNE_PUBLICATION.test(horsCitations(tour.demande))) return 'deja-une-publication'
@@ -248,7 +257,10 @@ export function autorisationDuFil(
   // Le texte de mission d'un lot est rédigé par le modèle, la demande vient du chef.
   const demande = (chef ?? locales).at(-1) ?? ''
   const motif = motifDeRefus({
-    accord: os.autoCloseEnabled() && os.gitApresFilActif() && Boolean((chef ?? locales).length),
+    accord:
+      os.autoCloseEnabled() &&
+      os.gitApresFilActif() &&
+      (chef ?? locales).some((texte) => !ecritParAutowin(texte)),
     deFond: options.deFond === true || contexte?.deFond === true,
     demande,
     demandesDuFil
