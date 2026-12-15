@@ -410,9 +410,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
                 {
                   conversationId,
                   rapport,
-                  // Le message du tour, pas la dernière demande humaine : c'est lui qui dit que ce tour
-                  // EST déjà une réparation, et qu'une seconde ne doit pas partir.
-                  demande: demandeDuTour ?? demande,
+                  demande,
                   deFond: args[5]?.background === true,
                   lotDePlan:
                     suiviDesPlans.coordinateur?.planDuFil(conversationId)?.role === 'enfant',
