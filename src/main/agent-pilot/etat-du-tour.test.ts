@@ -83,6 +83,7 @@ const attendu = {
   echecDeLaDerniereIteration: false,
   commandesEnEchecNonRattrape: new Set<string>(),
   actionIdParEchec: new Map<string, string>(),
+  echecsASignaler: new Map<string, string>(),
   reprisesApresEchecRestantes: 2,
   rallongesDirectiveTardiveRestantes: 3,
   signaturesDEchecVues: ['mur-connu'],

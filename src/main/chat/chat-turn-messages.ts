@@ -896,17 +896,33 @@ export function signatureDEchec(nom: string, erreur: string): string {
  * Premiere rencontre : remonter a la cause et poursuivre. Deuxieme : interdire la repetition,
  * exiger un chemin DIFFERENT, et surtout CAPITALISER via `remember` — c'est la seule moitie qui
  * survit au tour, donc la seule qui transforme une correction en apprentissage.
+ *
+ * La premiere NOMME l'action et son erreur : l'echec peut dater de trente actions. « Ta derniere action
+ * a echoue, relis l'erreur ci-dessus » laissait le modele deviner laquelle. Elle admet aussi qu'un echec
+ * n'ait plus d'objet : il se dit en une phrase, il ne se rejoue pas pour la forme.
  */
-export function consigneApresEchec(dejaRencontres: readonly string[], signature: string): string {
+export function consigneApresEchec(
+  dejaRencontres: readonly string[],
+  signature: string,
+  /** Cible (`cleDEchec`) et erreur de chaque action en échec que le modèle doit reprendre. */
+  echecs: readonly (readonly [cible: string, erreur: string])[] = []
+): string {
   const rejoue = dejaRencontres.includes(signature)
   if (!rejoue) {
+    const nommes = echecs.map(([cible, erreur]) => {
+      const [nom, objet] = cible.split('::')
+      const texte = erreur.replace(/\s+/g, ' ').trim().slice(0, 300)
+      return `\n- ${nom}${objet ? ` (${objet})` : ''}${texte ? ` : ${texte}` : ''}`
+    })
     return (
-      'SYSTÈME: ta dernière action a ÉCHOUÉ et tu t’arrêtes sur ce constat — la demande n’est ' +
-      'donc PAS satisfaite. Tu as le droit d’ÉMETTRE DES COMMANDES maintenant : relis le message ' +
-      'd’erreur exact ci-dessus, identifie la CAUSE (pas le symptôme), corrige-la, puis REPRENDS ' +
-      'la tâche là où elle s’est interrompue et va jusqu’au bout. Ne te contente pas de réessayer ' +
-      'à l’identique. Si et seulement si la reprise est hors de ta portée — droits, autorisation, ' +
-      'dépendance externe — dis lequel de ces murs te bloque, précisément.'
+      'SYSTÈME: une action de ce tour a ÉCHOUÉ et n’a pas été reprise.' +
+      (nommes.length ? `${nommes.join('')}\n` : ' ') +
+      'Tu as le droit d’ÉMETTRE DES COMMANDES maintenant : identifie la CAUSE (pas le symptôme), ' +
+      'corrige-la, puis REPRENDS la tâche là où elle s’est interrompue et va jusqu’au bout. Ne te ' +
+      'contente pas de réessayer à l’identique. Si la demande est satisfaite sans cette action ' +
+      '(besoin disparu, résultat obtenu autrement), ne la rejoue pas : nomme-la, dis pourquoi en une ' +
+      'phrase, et conclus. Si la reprise est hors de ta portée — droits, autorisation, dépendance ' +
+      'externe — dis lequel de ces murs te bloque, précisément.'
     )
   }
   return (

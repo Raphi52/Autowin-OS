@@ -67,7 +67,7 @@ afterEach(() => {
   if (racine) rmSync(racine, { recursive: true, force: true })
 })
 
-const MARQUEUR = 'ta dernière action a ÉCHOUÉ et tu t’arrêtes sur ce constat'
+const MARQUEUR = 'une action de ce tour a ÉCHOUÉ et n’a pas été reprise'
 
 describe('après un échec, l’agent CORRIGE et POURSUIT au lieu de s’arrêter', () => {
   it('un tour qui s’arrête sur son échec est relancé AVEC droit d’agir', async () => {
@@ -119,6 +119,53 @@ describe('après un échec, l’agent CORRIGE et POURSUIT au lieu de s’arrête
     await p.chat(history, () => {}, ask, 8, 'conv-A', undefined, undefined, undefined,
       undefined, undefined, undefined, undefined, undefined, undefined, undefined, SOIGNEE)
     expect(sent.some((c) => c.includes(MARQUEUR))).toBe(false)
+  })
+})
+
+/**
+ * UN ÉCHEC DÉJÀ EXPLIQUÉ NE RELANCE PAS UNE SECONDE FOIS (2026-12-15, conv-2589). Un message à un autre
+ * fil avait été refusé en début de tour, puis était devenu inutile. Jamais « rejoué avec succès », il
+ * restait armé : trois relances, trois comptes rendus identiques. La consigne disait « ta dernière
+ * action a ÉCHOUÉ » après trente actions réussies, sans nommer laquelle.
+ */
+describe('un échec ancien, que le modèle a traité ou expliqué', () => {
+  const CLOTURE =
+    '✅ Fait\n1. Travail livré.\n📍 Maintenant : vert.\n⏳ Reste à faire : la suite.\n👉 Recommandé : continuer.'
+  const jouer = async (reponses: string[]): Promise<string[]> => {
+    const { pilot: p, sent, bus } = pilot(reponses, 0)
+    bus.exec.mockImplementation((async (nom: string) =>
+      nom === 'ecrire_a_un_fil'
+        ? { ok: false, error: 'conv-2588 travaille dans un autre dossier que ton fil' }
+        : { ok: true, data: { ok: true } }) as never)
+    await p.chat(history, () => {}, ask, 8, 'conv-A', undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, SOIGNEE)
+    return sent
+  }
+  const MESSAGE = '<cmd>{"name":"ecrire_a_un_fil","args":{"destinataire":"conv-2588"}}</cmd>'
+  const ETAT = '<cmd>{"name":"get_state","args":{}}</cmd>'
+
+  it('est relancé UNE fois, avec l’action et son erreur nommées, puis le tour se clôt', async () => {
+    const sent = await jouer([
+      `Je préviens l’autre fil.${MESSAGE}`,
+      `Je continue.${ETAT}`,
+      CLOTURE,
+      `Le message à conv-2588 a échoué ; il n’est plus utile, son travail est enregistré.\n${CLOTURE}`
+    ])
+    expect(sent).toHaveLength(4)
+    expect(sent[3]).toContain('ecrire_a_un_fil')
+    expect(sent[3]).toContain('conv-2588 travaille dans un autre dossier que ton fil')
+    expect(sent[3]).not.toContain('ta dernière action')
+  })
+
+  it('échoue de NOUVEAU après la relance : la reprise repart, ce n’est plus le même constat', async () => {
+    const sent = await jouer([
+      `Je préviens l’autre fil.${MESSAGE}`,
+      CLOTURE,
+      `Je réessaie.${MESSAGE}`,
+      `Le message a encore échoué.\n${CLOTURE}`,
+      `Le message a échoué, je conclus.\n${CLOTURE}`
+    ])
+    expect(sent.at(-1)).toContain('tu as DÉJÀ rencontré exactement cette erreur')
   })
 })
 

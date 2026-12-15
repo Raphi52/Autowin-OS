@@ -15,7 +15,7 @@ import { chargerMurs } from '../runs/murs-store'
  * branche, ca ne l'est pas » : l'agent remangerait le meme mur en croyant chaque fois le decouvrir.
  */
 const ESCALADE = 'tu as DÉJÀ rencontré exactement cette erreur'
-const REPRISE = 'ta dernière action a ÉCHOUÉ et tu t’arrêtes sur ce constat'
+const REPRISE = 'une action de ce tour a ÉCHOUÉ et n’a pas été reprise'
 
 function harnais(base: string, reponses: string[], echoueToujours: boolean) {
   const sent: string[] = []

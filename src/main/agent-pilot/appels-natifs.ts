@@ -114,13 +114,16 @@ export function appelsNatifsDuTour(entree: {
     if (commandSucceeded || sansObjet) {
       etat.commandesEnEchecNonRattrape.delete(cleCible)
       etat.actionIdParEchec.delete(cleCible)
+      etat.echecsASignaler.delete(cleCible)
       return { reussie: true, rejeu: false }
     }
     etat.anyActionFailed = true
     etat.echecDeLaDerniereIteration = true
     etat.commandesEnEchecNonRattrape.add(cleCible)
     etat.actionIdParEchec.set(cleCible, actionId)
-    const signature = signatureDEchec(nom, String(r.ok ? JSON.stringify(r.data) : (r.error ?? '')))
+    const erreur = String(r.ok ? JSON.stringify(r.data) : (r.error ?? ''))
+    etat.echecsASignaler.set(cleCible, erreur)
+    const signature = signatureDEchec(nom, erreur)
     // Le test d'appartenance passe AVANT l'enregistrement, sinon le mur courant serait
     // toujours « deja vu » et la premiere rencontre declencherait l'escalade a tort.
     // AGREGE sur l'iteration : si AU MOINS UN echec de cette iteration est un rejeu connu,

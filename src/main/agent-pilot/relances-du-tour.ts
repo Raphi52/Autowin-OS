@@ -251,7 +251,7 @@ export function relanceCorrectionApresEchec(tour: ContexteDuTour): Relance | und
     !etat.relanceDeFormeUtilisee &&
     etat.reprisesApresEchecRestantes > 0 &&
     exigeCorrigerEtPoursuivre(
-      etat.echecDeLaDerniereIteration || etat.commandesEnEchecNonRattrape.size > 0,
+      etat.echecDeLaDerniereIteration || etat.echecsASignaler.size > 0,
       etat.visibleTextThisTurn
     )
   ) {
@@ -265,12 +265,15 @@ export function relanceCorrectionApresEchec(tour: ContexteDuTour): Relance | und
      * tour deja en difficulte (audit du 2026-08-21).
      */
     if (etat.dernierEchecEstUnRejeu) etat.relanceDeFormeUtilisee = true
+    const aSignaler = [...etat.echecsASignaler]
+    etat.echecsASignaler.clear()
     return {
       motif: 'correction-apres-echec',
       consignes: [
         consigneApresEchec(
           etat.dernierEchecEstUnRejeu ? [etat.derniereSignatureDEchec] : [],
-          etat.derniereSignatureDEchec
+          etat.derniereSignatureDEchec,
+          aSignaler
         )
       ]
     }

@@ -321,7 +321,7 @@ describe('chat — commandes servies aussi comme outils directs du modele', () =
      * « ta derniere action a ECHOUE » revenait quand meme. Le drapeau d'echec de l'iteration n'etait
      * remis a plat que par la boucle des `<cmd>`, jamais atteinte par un tour 100 % outils directs.
      */
-    const MARQUEUR = 'ta dernière action a ÉCHOUÉ'
+    const MARQUEUR = 'une action de ce tour a ÉCHOUÉ et n’a pas été reprise'
     let essais = 0
     const t = pilote(
       'claude',
@@ -359,7 +359,7 @@ describe('chat — commandes servies aussi comme outils directs du modele', () =
      * partait quand meme, payee pour un tour deja repare. Tout cycle rouge -> vert d'un tour la
      * declenchait.
      */
-    const MARQUEUR = 'ta dernière action a ÉCHOUÉ'
+    const MARQUEUR = 'une action de ce tour a ÉCHOUÉ et n’a pas été reprise'
     let essais = 0
     const t = pilote(
       'claude',
@@ -383,7 +383,7 @@ describe('chat — commandes servies aussi comme outils directs du modele', () =
   })
 
   it('jumeau : un echec direct NON repare dans l envoi declenche toujours la reprise', async () => {
-    const MARQUEUR = 'ta dernière action a ÉCHOUÉ'
+    const MARQUEUR = 'une action de ce tour a ÉCHOUÉ et n’a pas été reprise'
     let essais = 0
     const t = pilote(
       'claude',

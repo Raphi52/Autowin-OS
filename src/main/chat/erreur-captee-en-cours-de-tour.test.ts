@@ -86,7 +86,7 @@ function pilot(reponses: string[], echoue: (nom: string, appel: number) => boole
   return { pilot: new AgentPilot(registry as any, roles as any, bus as any), sent, bus }
 }
 
-const MARQUEUR = 'ta dernière action a ÉCHOUÉ et tu t’arrêtes sur ce constat'
+const MARQUEUR = 'une action de ce tour a ÉCHOUÉ et n’a pas été reprise'
 const history: Message[] = [{ role: 'user', content: 'corrige le fichier de config' }]
 const SOIGNEE = true
 

@@ -78,7 +78,7 @@ function pilot(issue: Record<string, unknown>, responses: string[]) {
   return { pilot: new AgentPilot(registry as any, roles as any, bus as any), sent }
 }
 
-const MARQUEUR = 'ta dernière action a ÉCHOUÉ'
+const MARQUEUR = 'une action de ce tour a ÉCHOUÉ et n’a pas été reprise'
 const history: Message[] = [{ role: 'user', content: 'regroupe les doublons' }]
 const CLOTURE =
   '✅ Fait\n1. Regroupement validé par la relecture.\n📍 Maintenant : publication en attente.\n' +
@@ -128,7 +128,7 @@ async function tourAvec(
 }
 
 describe('le tour ne relance pas une publication qui attend la base', () => {
-  it('aucune relance « ta dernière action a ÉCHOUÉ » sur une opération git en cours', async () => {
+  it('aucune relance « une action de ce tour a ÉCHOUÉ » sur une opération git en cours', async () => {
     const sent = await tourAvec(issueEnAttente('base-in-progress'))
     expect(sent.some((c) => c.includes(MARQUEUR))).toBe(false)
   })

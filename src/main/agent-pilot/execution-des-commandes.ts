@@ -386,6 +386,7 @@ export async function executerLesCommandes(
         const cleOrchestration = cleDEchec(token.name, authoritativeArgs as Record<string, unknown>)
         etat.commandesEnEchecNonRattrape.add(cleOrchestration)
         etat.actionIdParEchec.set(cleOrchestration, actionId)
+        etat.echecsASignaler.set(cleOrchestration, String(r.error ?? ''))
       }
       /*
        * UN ARRÊT AU CONTRÔLE FINAL NE REND PLUS LA MAIN : le chat lit la cause et relance.

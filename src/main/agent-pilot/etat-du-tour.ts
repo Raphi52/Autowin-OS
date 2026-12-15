@@ -222,6 +222,13 @@ export interface EtatDuTour {
    * echec a ete rattrape, au lieu de laisser deviner par voisinage.
    */
   readonly actionIdParEchec: Map<string, string>
+  /**
+   * Les échecs non repris DONT LE MODÈLE N'A PAS ENCORE ÉTÉ SAISI : cible → erreur. Vidé quand la
+   * relance part, réarmé si la même cible échoue encore. Sans lui, un échec ancien devenu sans objet
+   * relançait le tour à chaque réponse, même une fois expliqué (2026-12-15, conv-2589 : trois
+   * relances pour un message refusé dont plus personne n'avait besoin).
+   */
+  readonly echecsASignaler: Map<string, string>
   /*
    * AUTO-KAIZEN EN COURS DE TOUR. Le registre des murs deja rencontres : sans lui, corriger-et-
    * poursuivre autorise le pire des retours — rejouer la meme commande, remanger le meme mur, et
@@ -384,6 +391,7 @@ export function etatInitialDuTour(entree: {
     echecDeLaDerniereIteration: false,
     commandesEnEchecNonRattrape: new Set<string>(),
     actionIdParEchec: new Map<string, string>(),
+    echecsASignaler: new Map<string, string>(),
     reprisesApresEchecRestantes: 2,
     rallongesDirectiveTardiveRestantes: 3,
     signaturesDEchecVues: conversationId ? chargerMurs(conversationId) : [],
