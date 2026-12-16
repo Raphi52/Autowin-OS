@@ -12,6 +12,8 @@
  * testable sur les chaînes EXACTES que jettent les adaptateurs.
  */
 
+import { estRefusDeConnexion } from '../../shared/refus-de-connexion'
+
 export type ProviderFailureKind =
   /**
    * Le modèle a émis un appel d'outil ILLISIBLE, et le CLI a déjà retenté une fois (« retry also
@@ -151,6 +153,7 @@ export function classifyProviderFailure(message: string): ProviderFailureKind {
     return 'budget'
   }
   if (
+    estRefusDeConnexion(text) ||
     /non authentifi|unauthorized|401|session (oauth )?(absente|expir)|not logged in|pas connect[ée]|authentication (?:required|failed)/.test(
       text
     )
@@ -198,7 +201,8 @@ export function repairHint(provider: string, kind: ProviderFailureKind): string 
   if (kind === 'auth') {
     if (provider === 'codex')
       return 'Connecte-toi à ChatGPT : bouton « Se reconnecter » de la page Routeur, ou `codex login`.'
-    if (provider === 'claude') return 'Reconnecte le CLI : `claude auth login`.'
+    if (provider === 'claude')
+      return 'Reconnecte Claude : bouton « Se reconnecter » du fil ou de la page Routeur.'
     if (provider === 'agy')
       return 'Connecte-toi à Google : bouton « Se reconnecter » de la page Routeur, ou lance `agy` dans un terminal.'
     if (provider === 'kimi') return 'Reconnecte Kimi depuis la page Routeur.'

@@ -1,7 +1,7 @@
 import type { Conversation, Msg } from '../store/conversations'
 import { deterministicMessageId } from '../store/conversations'
 import {
-  LIBELLE_STATUT,
+  libelleDuStatut,
   type EtatDuLot,
   type LotDuPlan,
   type PlanDeLots,
@@ -235,7 +235,7 @@ function planImporte(
     ...(STATUTS_VIVANTS.has(plan.statut)
       ? { statut: 'interrompu' as const, raison: `${origine} : ${suite}` }
       : STATUTS_EN_ATTENTE.has(plan.statut)
-        ? { raison: `${origine}, où il était ${LIBELLE_STATUT[plan.statut]} : ${suite}` }
+        ? { raison: `${origine}, où il était ${libelleDuStatut(plan)} : ${suite}` }
         : {}),
     lots: plan.lots.map((l): LotDuPlan => {
       const { repriseEnFile: _file, ...reste } = l

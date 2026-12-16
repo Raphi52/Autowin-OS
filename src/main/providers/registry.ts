@@ -10,6 +10,7 @@ import {
   type StreamChunk
 } from './types'
 import { resolveProviderTimeoutMs, withIdleDeadline } from './watchdog'
+import { estRefusDeConnexion } from '../../shared/refus-de-connexion'
 import { estMurDeQuota, instantDeRetourAnnonce } from '../../shared/reprise-quota'
 import type { ExecutionSupervisor } from '../orchestration/execution-supervisor'
 import type { ModelQuotaWindow } from '../../shared/model-quotas'
@@ -136,6 +137,28 @@ function messageCompteActifVide(
     `${compte} a son quota épuisé${retour}. ` +
     `Le tour s'arrête sans changer de compte : pour continuer, ${geste}. ` +
     `Refus du fournisseur : ${refus.slice(0, 300)}`
+  )
+}
+
+/**
+ * LE COMPTE N'EST PLUS CONNECTÉ : le tour dit LEQUEL, comme pour un quota vide. Sans le nom, tous les
+ * tours d'un fil échouaient en anglais sur un compte expiré pendant qu'un autre compte répondait.
+ * Aucun mur n'est posé : une fois reconnecté, le compte repart au tour suivant.
+ */
+function messageCompteDeconnecte(
+  providerId: string,
+  nomDuCompte: string | undefined,
+  refus: string
+): string {
+  const chatgpt = providerId === 'codex'
+  const compte = nomDuCompte ? `du compte « ${nomDuCompte} »` : 'du compte en cours'
+  const etat = /expired|time limit/i.test(refus) ? 'a expiré' : 'est refusée'
+  const autre = chatgpt
+    ? 'bascule sur un autre compte ChatGPT dans Réglages'
+    : 'choisis un autre compte avec les puces au-dessus de la saisie'
+  return (
+    `La connexion ${compte} ${etat}. Le tour s'arrête sans changer de compte : ` +
+    `reconnecte-le, ou ${autre}. Refus du fournisseur : ${refus.slice(0, 300)}`
   )
 }
 
@@ -614,11 +637,20 @@ export class ProviderRegistry {
     // Le compte ne change jamais tout seul : sur un refus de quota, l'erreur nomme le compte en cours
     // (celui du fil, sinon le compte actif), sa date de retour et le geste à faire. Elle garde sa classe
     // et son coût : seul son message change. Le mur vient d'être posé par le handler ci-dessus.
-    const nommerLeCompteEpuise = (error: unknown): never => {
+    // Une connexion expirée suit la même règle.
+    const nommerLeCompteEnCause = (error: unknown): never => {
       const raison = quotaWallReason(error)
       if (raison && error instanceof Error) {
         const nomme = this.messageCompteEpuise(route.id, compteChoisi, accountAtStart, raison)
         if (nomme) error.message = nomme
+      } else if (
+        error instanceof Error &&
+        (compteChoisi || accountAtStart) &&
+        estRefusDeConnexion(error.message)
+      ) {
+        const nom =
+          compteChoisi?.nom ?? (accountAtStart ? this.nomDe(route.id, accountAtStart) : undefined)
+        error.message = messageCompteDeconnecte(route.id, nom, error.message)
       }
       throw error
     }
@@ -627,7 +659,7 @@ export class ProviderRegistry {
       COORDINATION_CEILING_MS
     )
     const coordination = withIdleDeadline(
-      trackedPump.catch(nommerLeCompteEpuise),
+      trackedPump.catch(nommerLeCompteEnCause),
       coordinationCeilingMs,
       `Sous-agent ${route.id} sans réponse depuis ${Math.round(coordinationCeilingMs / 1000)}s (watchdog coordination) — abandonné pour ne pas bloquer le run.`,
       () => {

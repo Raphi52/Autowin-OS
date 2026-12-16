@@ -1,4 +1,5 @@
 import { retirerLignePromptSuivant } from './prompt-suivant'
+import { estRefusDeConnexion } from './refus-de-connexion'
 import { estMurDeQuota } from './reprise-quota'
 import { consigneDeLaBrancheDuLot, lireBrancheDuLot } from './branche-de-lot'
 
@@ -219,6 +220,8 @@ export interface PlanDeLots {
   /** Tours ajoutés au plafond par « rallonger » (`rallongerPlan`), bornés au nombre de lots. */
   toursAccordes?: number
   statut: StatutDuPlan
+  /** Un plan `suspendu-quota` l'est par une connexion refusée, pas par la limite d'abonnement. */
+  suspension?: 'connexion'
   jugementFinal?: JugementFinal
   raison?: string
   avertissements: string[]
@@ -295,6 +298,20 @@ export const LIBELLE_STATUT: Record<StatutDuPlan, string> = {
   refuse: 'refusé',
   remplace: 'remplacé par un plan corrigé'
 }
+
+export const LIBELLE_SUSPENDU_CONNEXION = 'suspendu : connexion à rétablir'
+
+/** Le statut tel qu'il se lit : une suspension dit sa vraie cause. */
+export const libelleDuStatut = (plan: Pick<PlanDeLots, 'statut' | 'suspension'>): string =>
+  plan.statut === 'suspendu-quota' && plan.suspension === 'connexion'
+    ? LIBELLE_SUSPENDU_CONNEXION
+    : LIBELLE_STATUT[plan.statut]
+
+/** Le début du refus d'un geste sur un plan suspendu. */
+const planSuspendu = (plan: PlanDeLots): string =>
+  plan.suspension === 'connexion'
+    ? 'plan suspendu, la connexion du modèle est à rétablir'
+    : 'plan suspendu par la limite de quota'
 
 export const libelleEtat = (etat: EtatDuLot): string => LIBELLE_ETAT[etat]
 
@@ -767,7 +784,7 @@ export function ajouterLots(
   if (!AJOUT_PERMIS.has(plan.statut))
     return {
       ok: false,
-      erreur: `plan ${LIBELLE_STATUT[plan.statut]} : ajout impossible${plan.statut === 'suspendu-quota' || plan.statut === 'interrompu' || plan.statut === 'arrete' ? ' — l’utilisateur le reprend d’abord (bouton « Reprendre »)' : ''}.`
+      erreur: `plan ${libelleDuStatut(plan)} : ajout impossible${plan.statut === 'suspendu-quota' || plan.statut === 'interrompu' || plan.statut === 'arrete' ? ' — l’utilisateur le reprend d’abord (bouton « Reprendre »)' : ''}.`
     }
   let source = brut
   if (typeof source === 'string') {
@@ -1270,12 +1287,19 @@ const ligneLisible = (ligne: string): string =>
     .replace(/\s+/g, ' ')
     .trim()
 
-/** La ligne d'une erreur multiligne qui porte le mur de quota (« • claude (…) : You've hit… »). */
+/**
+ * Le COMPTE a refusé le lot avant tout travail : limite d'usage, ou connexion expirée. Les lots
+ * suivants échoueraient pareil, en quelques secondes, chacun sur un tour du plafond.
+ */
+const refusDuCompte = (texte: string | undefined): boolean =>
+  estMurDeQuota(texte) || estRefusDeConnexion(texte)
+
+/** La ligne d'une erreur multiligne qui porte ce refus (« • claude (…) : You've hit… »). */
 const ligneDuMur = (erreur: string): string | undefined =>
   erreur
     .split('\n')
     .map((l) => l.replace(/^[\s•*-]+/u, '').trim())
-    .find(estMurDeQuota)
+    .find(refusDuCompte)
 
 /** La ligne où le fil se déclare bloqué ; un marqueur seul (titre) prend la ligne qui l'explique. */
 function blocageDeclare(texte: string): string | undefined {
@@ -1357,6 +1381,8 @@ export function raisonDAttenteDePublication(
  * Sans cela, 3 lots coupés étaient notés « fait » et épuisaient un plafond de 3 tours sans une
  * ligne écrite. Le mur se lit sur ces erreurs seulement, jamais dans la réponse : un lot qui
  * travaille sur la détection du quota cite la phrase dans son résumé.
+ *
+ * Une CONNEXION EXPIRÉE suit exactement la même règle (`refusDuCompte`) : seul le geste change.
  */
 export function noterFinDeTour(
   plan: PlanDeLots,
@@ -1381,7 +1407,7 @@ export function noterFinDeTour(
     return { plan, effet: 'autre-tour', lot }
   const erreur = (issue.erreur ?? '').trim()
   const echecOrchestration = (issue.echecOrchestration ?? '').trim()
-  const mur = [erreur, echecOrchestration].find(estMurDeQuota)
+  const mur = [erreur, echecOrchestration].find(refusDuCompte)
   const visible = reponseVisible(issue.texte)
   // Un `orchestrate` en échec clôt le tour sur son seul message d'échec : rien n'a été livré.
   const orchestrationRatee = !mur && (echecOrchestration !== '' || ECHEC_DU_WORKFLOW.test(visible))
@@ -1437,12 +1463,17 @@ export function noterFinDeTour(
   // même quand le refus de lancement vient lui-même du mur.
   if (mur || issue.nonDemarre === true)
     suivant = { ...suivant, toursLances: Math.max(0, suivant.toursLances - 1) }
-  if (mur && suivant.statut === 'en-cours')
+  if (mur && suivant.statut === 'en-cours') {
+    const quota = estMurDeQuota(mur)
     suivant = {
       ...suivant,
       statut: 'suspendu-quota',
-      raison: `limite de quota atteinte pendant le lot ${lot.rang} : aucun lot ne repart seul.`
+      suspension: quota ? undefined : 'connexion',
+      raison: quota
+        ? `limite de quota atteinte pendant le lot ${lot.rang} : aucun lot ne repart seul.`
+        : `connexion du modèle refusée pendant le lot ${lot.rang} : reconnecte le compte ou choisis-en un autre, puis « Reprendre ». Aucun lot ne repart seul.`
     }
+  }
   suivant = statutApres(suivant)
   return { plan: suivant, effet: 'note', lot: suivant.lots.find((l) => l.rang === lot.rang) }
 }
@@ -1750,13 +1781,14 @@ export function reprendrePlan(
   const repris: PlanDeLots = {
     ...plan,
     statut: 'en-cours',
+    suspension: undefined,
     raison: undefined,
     lots: plan.lots.map((l): LotDuPlan => {
       if (l.etat === 'interrompu' && l.fil && filOccupe?.(l.fil))
         return { ...l, etat: 'en-cours', raison: undefined }
-      // Un lot coupé par le quota n'a pas échoué sur son contenu : il repart avec le plan.
+      // Un lot coupé par le compte n'a pas échoué sur son contenu : il repart avec le plan.
       return l.etat === 'interrompu' ||
-        (l.etat === 'echec' && !l.relanceManuelle && estMurDeQuota(l.raison))
+        (l.etat === 'echec' && !l.relanceManuelle && refusDuCompte(l.raison))
         ? { ...l, etat: 'a-faire', raison: undefined, tour: undefined }
         : l
     })
@@ -1778,8 +1810,7 @@ export function reprendreLotEnAttente(
   if (plan.statut === 'suspendu-quota')
     return {
       ok: false,
-      erreur:
-        'plan suspendu par la limite de quota : seul l’utilisateur le reprend (bouton « Reprendre » du tableau).'
+      erreur: `${planSuspendu(plan)} : seul l’utilisateur le reprend (bouton « Reprendre » du tableau).`
     }
   if (!['en-cours', 'termine', 'bloque'].includes(plan.statut))
     return { ok: false, erreur: `plan ${LIBELLE_STATUT[plan.statut]} : relance impossible.` }
@@ -1808,8 +1839,7 @@ export function relancerLot(
   if (plan.statut === 'suspendu-quota')
     return {
       ok: false,
-      erreur:
-        'plan suspendu par la limite de quota : seul l’utilisateur le reprend (bouton « Reprendre » du tableau).'
+      erreur: `${planSuspendu(plan)} : seul l’utilisateur le reprend (bouton « Reprendre » du tableau).`
     }
   if (!['en-cours', 'termine', 'bloque'].includes(plan.statut))
     return { ok: false, erreur: `plan ${LIBELLE_STATUT[plan.statut]} : relance impossible.` }
@@ -2101,8 +2131,7 @@ export function refuserLot(
   if (plan.statut === 'suspendu-quota')
     return {
       ok: false,
-      erreur:
-        'plan suspendu par la limite de quota : le lot ne pourrait pas repartir. Dis à l’utilisateur ce qui manque ; il reprendra le plan (bouton « Reprendre »).'
+      erreur: `${planSuspendu(plan)} : le lot ne pourrait pas repartir. Dis à l’utilisateur ce qui manque ; il reprendra le plan (bouton « Reprendre »).`
     }
   // Comme une relance : un plan interrompu ou arrêté ne repart que par le geste de l'utilisateur.
   if (!['en-cours', 'termine', 'bloque'].includes(plan.statut))
@@ -2514,7 +2543,7 @@ export function promptDeReveil(
   const entete = [
     `RÉVEIL DU PLAN DE LOTS « ${plan.titre} » (${plan.id}) — message de l’app, pas de l’utilisateur.`,
     ...(nouveaux.length ? [`Lots qui viennent de finir : ${nouveaux.join(' ; ')}.`] : []),
-    `Avancement : ${bilan.texte}. Statut du plan : ${LIBELLE_STATUT[plan.statut]}${plan.raison ? ` — ${plan.raison}` : ''}.`,
+    `Avancement : ${bilan.texte}. Statut du plan : ${libelleDuStatut(plan)}${plan.raison ? ` — ${plan.raison}` : ''}.`,
     ...(cout ? [texteCoutDuPlan(plan, cout)] : []),
     `But du plan : ${(reexamen && plan.contexte?.trim()) || butDuPlan(plan)}`,
     ...(ecarts.length
@@ -2566,8 +2595,8 @@ export function promptDeReveil(
     // réveil disait « relance-le » et le chef attendait la fin de la limite pour un refus certain.
     ...(plan.statut === 'suspendu-quota'
       ? [
-          '- plan suspendu par la limite de quota : seul l’utilisateur le reprend (bouton « Reprendre » du tableau) ; « relancer », « refuser » et « ajouter » sont refusés jusque-là (« valider » reste permis), et n’attends pas la fin de la limite : aucune action de ta part ne lève la suspension ;',
-          '- rends-lui le bilan tout de suite : ce qui est fait, avec quelle preuve, ce qui reste, l’heure de fin de la limite si le compte rendu la donne, et le geste « Reprendre ».'
+          `- ${planSuspendu(plan)} : seul l’utilisateur le reprend (bouton « Reprendre » du tableau) ; « relancer », « refuser » et « ajouter » sont refusés jusque-là (« valider » reste permis), et n’attends pas ${plan.suspension === 'connexion' ? 'qu’il se reconnecte' : 'la fin de la limite'} : aucune action de ta part ne lève la suspension ;`,
+          `- rends-lui le bilan tout de suite : ce qui est fait, avec quelle preuve, ce qui reste, ${plan.suspension === 'connexion' ? 'le compte à reconnecter si le compte rendu le nomme' : 'l’heure de fin de la limite si le compte rendu la donne'}, et le geste « Reprendre ».`
         ]
       : [
           '- un lot qui attend ta réponse (état « attend le chef ») reste en pause. Uniquement si la réponse permet de reprendre, réponds-lui avec ecrire_a_un_fil, nature « ordre ». Cet envoi lance un tour, ne le relance pas en plus. Si une information manque encore, signale le blocage sans réveiller le lot.',

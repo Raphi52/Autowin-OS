@@ -26,6 +26,7 @@ import {
   interrompreAuDemarrage,
   pauseAvantRedemarrage,
   RAISON_PAUSE_REDEMARRAGE,
+  libelleDuStatut,
   libelleEtat,
   lirePlanDeLots,
   lotsAPartir,
@@ -593,6 +594,62 @@ describe('noterFinDeTour — fin d’un fil enfant', () => {
     const repris = reprendrePlan(p)
     expect(repris.ok).toBe(true)
     if (repris.ok) expect(lotsAPartir(repris.plan)).toEqual([1, 2, 3])
+  })
+
+  /*
+   * CONNEXION EXPIRÉE PRISE POUR UN ÉCHEC DES LOTS : cinq lots coupés en 40 s par la même session
+   * expirée, cinq tours perdus sur le plafond, et le dernier lot privé du sien. Message recopié de
+   * turn-journals/.
+   */
+  const connexionExpiree =
+    "Claude a interrompu l'appel : Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again, or use `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN for unattended jobs"
+
+  it('connexion expirée : plan suspendu, tour rendu, plus aucun lot ne part', () => {
+    const avant = deuxEnCours()
+    const r = noterFinDeTour(avant, 'conv-110', { ok: false, erreur: connexionExpiree }, 3000)
+    expect(r.lot?.etat).toBe('echec')
+    expect(r.plan.toursLances).toBe(avant.toursLances - 1)
+    expect(lotsAPartir(r.plan)).toEqual([])
+    expect(libelleDuStatut(r.plan)).toBe('suspendu : connexion à rétablir')
+    expect(r.plan.raison).toMatch(/reconnecte/i)
+    expect(r.plan.raison).not.toMatch(/quota/)
+  })
+
+  it('connexion expirée pendant l’orchestration du lot : même suspension', () => {
+    const avant = deuxEnCours()
+    const echecOrchestration = `Fan-out build : aucun modèle n'a produit de sortie\n• claude (claude-opus-5-5) : ${connexionExpiree}`
+    const r = noterFinDeTour(avant, 'conv-110', { ok: true, echecOrchestration }, 3000)
+    expect(r.lot?.raison).toMatch(/^claude \(claude-opus-5-5\) : .*Failed to authenticate/)
+    expect(libelleDuStatut(r.plan)).toBe('suspendu : connexion à rétablir')
+    expect(r.plan.toursLances).toBe(avant.toursLances - 1)
+  })
+
+  it('connexion expirée : le réveil et les refus nomment la connexion, jamais le quota', () => {
+    const r = noterFinDeTour(deuxEnCours(), 'conv-110', { ok: false, erreur: connexionExpiree }, 1)
+    const reveil = promptDeReveil(r.plan, [1])
+    expect(reveil).toMatch(/connexion/)
+    expect(reveil).toMatch(/« Reprendre »/)
+    expect(reveil).not.toMatch(/quota|fin de la limite/)
+    const relance = relancerLot(r.plan, 1)
+    expect(relance.ok).toBe(false)
+    if (!relance.ok) expect(relance.erreur).toMatch(/connexion/)
+  })
+
+  it('cas réel : reconnecté, « Reprendre » relance les lots coupés, plafond intact', () => {
+    let p = deuxEnCours()
+    const avant = p.toursLances
+    p = noterFinDeTour(p, 'conv-110', { ok: false, erreur: connexionExpiree }, 3000).plan
+    p = noterFinDeTour(p, 'conv-120', { ok: false, erreur: connexionExpiree }, 3001).plan
+    expect(p.toursLances).toBe(avant - 2)
+    const repris = reprendrePlan(p)
+    expect(repris.ok).toBe(true)
+    if (!repris.ok) return
+    expect(repris.plan.statut).toBe('en-cours')
+    expect(lotsAPartir(repris.plan)).toEqual([1, 2])
+    // La suspension suivante dit SA cause, pas celle d'avant.
+    const relance = { ...deuxEnCours(), suspension: p.suspension }
+    const quota = noterFinDeTour(relance, 'conv-110', { ok: false, erreur: mur5h }, 4000).plan
+    expect(libelleDuStatut(quota)).toBe('suspendu : limite de quota')
   })
 
   it('une réponse qui CITE la limite sans que le tour y ait buté n’est pas un échec : le lot est rendu', () => {

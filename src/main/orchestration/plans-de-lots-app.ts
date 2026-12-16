@@ -17,6 +17,7 @@ import {
   finDeLaPause,
   interrompreAuDemarrage,
   jugementFinalAttendu,
+  libelleDuStatut,
   libelleEtat,
   lirePlanDeLots,
   lotsAPartir,
@@ -436,7 +437,7 @@ export class CoordinateurDesPlans {
         ok: true,
         plan: decision.plan,
         deja: true,
-        detail: `Ce plan est déjà déposé (${decision.plan.id}, ${LIBELLE_STATUT[decision.plan.statut]}) : rien de nouveau.`
+        detail: `Ce plan est déjà déposé (${decision.plan.id}, ${libelleDuStatut(decision.plan)}) : rien de nouveau.`
       }
     if (decision.remplace) {
       const ancien = this.#plan(decision.remplace)
@@ -636,7 +637,7 @@ export class CoordinateurDesPlans {
           : 'etat'
     const resume = (p: PlanDeLots): Record<string, unknown> => ({
       id: p.id,
-      statut: LIBELLE_STATUT[p.statut],
+      statut: libelleDuStatut(p),
       ...(p.jugementFinal ? { jugementFinal: p.jugementFinal } : {}),
       ...(p.raison ? { raison: p.raison } : {}),
       bilan: bilanDuPlan(p).texte
@@ -806,7 +807,7 @@ export class CoordinateurDesPlans {
           `${r.clos.length} lot${pluriel ? 's' : ''} passé${pluriel ? 's' : ''} « fait » (${r.clos.join(', ')}), sans tour supplémentaire. ` +
           (ecart ? `SOUS LE BUT (« ${ecart} »), compté à part. Dis-le à l’utilisateur. ` : '') +
           retrait +
-          `${apres.raison ?? LIBELLE_STATUT[apres.statut]} ${bilanDuPlan(apres).texte}`
+          `${apres.raison ?? libelleDuStatut(apres)} ${bilanDuPlan(apres).texte}`
       }
     }
     if (action === 'rallonger') {

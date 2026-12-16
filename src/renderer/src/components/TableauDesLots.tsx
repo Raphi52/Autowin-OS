@@ -63,6 +63,12 @@ const CLE_STATUT: Record<StatutDuPlan, CleChatFilsEtLots> = {
   remplace: 'lots.statut.remplace'
 }
 
+/** Une suspension dit sa vraie cause : limite de quota, ou connexion à rétablir. */
+const cleDuStatut = (plan: PlanDeLots): CleChatFilsEtLots =>
+  plan.statut === 'suspendu-quota' && plan.suspension === 'connexion'
+    ? 'lots.statut.suspendu-connexion'
+    : CLE_STATUT[plan.statut]
+
 function LotsDuPlan({
   plan,
   couts,
@@ -294,9 +300,7 @@ export function TableauDesLots({
       <header className="tdl-tete">
         <span className="tdl-kicker">{t('lots.kicker')}</span>
         <strong className="tdl-titre">{plan.titre}</strong>
-        <span className={`tdl-statut tdl-statut--${plan.statut}`}>
-          {t(CLE_STATUT[plan.statut])}
-        </span>
+        <span className={`tdl-statut tdl-statut--${plan.statut}`}>{t(cleDuStatut(plan))}</span>
         {aCoteDeLaFrise ? null : (
           <button
             type="button"

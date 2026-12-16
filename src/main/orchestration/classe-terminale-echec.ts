@@ -1,7 +1,7 @@
 import { isUpstreamOutage } from '../../shared/panne-amont'
+import { estRefusDeConnexion } from '../../shared/refus-de-connexion'
 import { estMurDeQuota } from '../../shared/reprise-quota'
 import type { RunInterruption } from '../../shared/run-execution'
-import { isExpiredAuth } from '../task-manager/watchdog-suppression'
 
 /**
  * UN ÉCHEC D'ORCHESTRATION DIT-IL QUELQUE CHOSE DU CODE — OU SEULEMENT DE L'ABONNEMENT ?
@@ -17,7 +17,7 @@ import { isExpiredAuth } from '../task-manager/watchdog-suppression'
  * - l'annulation (l'utilisateur ou l'app a coupé le run) — l'historique, inchangé ;
  * - le mur de quota d'abonnement (`estMurDeQuota`, vocabulaire partagé avec le disjoncteur) ;
  * - une panne du fournisseur (`isUpstreamOutage`, LA définition partagée de « c'est en face ») ;
- * - une session d'authentification expirée (`isExpiredAuth`, celle des chiens de garde), ou le
+ * - une session d'authentification expirée (`estRefusDeConnexion`, celle des chiens de garde), ou le
  *   refus d'Autowin quand un fournisseur n'est pas connecté (« codex non authentifié — lance … »).
  *
  * Tout le reste reste `defect` : un classement trop large ferait taire de vrais défauts. Les
@@ -57,7 +57,7 @@ export function classeTerminaleDEchec(erreur: unknown, annule: boolean): 'extern
   if (!message.trim()) return 'defect'
   if (estMurDeQuota(message)) return 'external'
   if (isUpstreamOutage(message, '')) return 'external'
-  if (isExpiredAuth(message) || FOURNISSEUR_NON_CONNECTE.test(message)) return 'external'
+  if (estRefusDeConnexion(message) || FOURNISSEUR_NON_CONNECTE.test(message)) return 'external'
   return 'defect'
 }
 

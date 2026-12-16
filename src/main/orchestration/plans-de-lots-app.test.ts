@@ -305,6 +305,25 @@ describe('CoordinateurDesPlans — 4 lots, 2 en parallèle', () => {
     expect(b.lancements.map((l) => l.fil)).toContain('conv-102')
   })
 
+  it('connexion expirée : les lots en attente ne partent pas sur le même refus, leur tour reste dû', async () => {
+    const b = await demarre()
+    const erreur =
+      "Claude a interrompu l'appel : Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again"
+    await b.coord.surFinDeTour('conv-100', { ok: false, erreur })
+    await b.coord.surFinDeTour('conv-101', { ok: false, erreur })
+    expect(b.lancements.filter((l) => l.fil.startsWith('conv-10'))).toHaveLength(2)
+    expect(b.coord.plans()[0].toursLances).toBe(0)
+    const { plan } = (await b.coord.outil('conv-1', { action: 'etat' })) as {
+      plan: { statut: string }
+    }
+    expect(plan.statut).toBe('suspendu : connexion à rétablir')
+    await expect(b.coord.outil('conv-1', { action: 'relancer', lot: 1 })).rejects.toThrow(
+      /connexion du modèle est à rétablir/
+    )
+    expect((await b.coord.reprendre('conv-1', b.planId)).ok).toBe(true)
+    expect(b.coord.plans()[0]).toMatchObject({ statut: 'en-cours', toursLances: 2 })
+  })
+
   it('un lancement refusé compte comme un lot en échec, et le suivant part', async () => {
     let n = 0
     const b = banc({

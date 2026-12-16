@@ -32,6 +32,12 @@ describe('ChatView — session expirée', () => {
       estErreurAuthExpiree("agy n'est pas connecté à ton compte Google — lance une fois agy")
     ).toBe(true)
     expect(estErreurAuthExpiree('Authentication required. Please visit URL')).toBe(true)
+    // Le message qui nomme le compte (registry.ts) cite le refus : le bouton reste le bon.
+    expect(
+      estErreurAuthExpiree(
+        'La connexion du compte « Compte par défaut » a expiré. Le tour s’arrête sans changer de compte. Refus du fournisseur : Failed to authenticate: this login reached its time limit'
+      )
+    ).toBe(true)
     expect(estErreurAuthExpiree('401 tests en 38 s')).toBe(false)
     expect(estErreurAuthExpiree('Budget durée dépassé')).toBe(false)
   })

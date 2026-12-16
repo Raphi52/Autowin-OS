@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import {
   LIBELLE_STATUT,
+  LIBELLE_SUSPENDU_CONNEXION,
   bilanDuPlan,
   creerPlan,
   libelleEtat,
@@ -155,6 +156,9 @@ describe('plan de lots et fils proposés — langue', () => {
   it('le français des états et du bilan reste MOT POUR MOT celui du moteur', () => {
     for (const statut of Object.keys(LIBELLE_STATUT) as StatutDuPlan[])
       expect(traduireChatFilsEtLots(`lots.statut.${statut}`, 'fr')).toBe(LIBELLE_STATUT[statut])
+    expect(traduireChatFilsEtLots('lots.statut.suspendu-connexion', 'fr')).toBe(
+      LIBELLE_SUSPENDU_CONNEXION
+    )
     const etats: EtatDuLot[] = [
       'a-faire',
       'en-cours',

@@ -270,6 +270,19 @@ describe('TableauDesLots', () => {
       fin()
     })
 
+    it('plan suspendu : l’en-tête dit la vraie cause, quota ou connexion', async () => {
+      for (const [suspension, texte] of [
+        [undefined, 'suspendu : limite de quota'],
+        ['connexion', 'suspendu : connexion à rétablir']
+      ] as const) {
+        const p = { ...planAvecEchec(), statut: 'suspendu-quota' as const, suspension }
+        poserApi({ 'conv-1': { plan: p, role: 'chef' } })
+        const { hote, fin } = await monter('conv-1')
+        expect(hote.querySelector('.tdl-statut')?.textContent).toBe(texte)
+        fin()
+      }
+    })
+
     it('plan suspendu, arrêté ou en attente : aucun bouton « Relancer » (« Reprendre » y suffit)', async () => {
       for (const statut of ['suspendu-quota', 'arrete', 'attente-accord'] as const) {
         poserApi({ 'conv-1': { plan: { ...planAvecEchec(), statut }, role: 'chef' } })
