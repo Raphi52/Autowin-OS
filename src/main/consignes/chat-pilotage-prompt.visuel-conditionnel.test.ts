@@ -51,6 +51,9 @@ describe('regles visuelles conditionnelles', () => {
   it('laisse les regles de FORME de reponse dans le corps inconditionnel', () => {
     const prompt = buildChatPilotagePrompt([])
     expect(prompt).toContain('EXPRESSION VISUELLE')
+    expect(prompt).toContain(
+      'Les quatre rubriques de clôture restent en Markdown, hors de ces blocs'
+    )
     expect(prompt).toContain('DIAGRAMMES')
     expect(prompt).toContain('INTERACTIF SANS JAVASCRIPT')
     for (const bloc of [

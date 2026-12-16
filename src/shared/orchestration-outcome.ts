@@ -208,7 +208,9 @@ function sansBlocDeCodePossible(source: string): boolean {
   )
 }
 
-function blocsDeCodeMarkdown(source: string): readonly BlocDeCodeMarkdown[] | null {
+export function blocsDeCodeMarkdown(
+  source: string
+): readonly Readonly<BlocDeCodeMarkdown>[] | null {
   // Avant la mémoire : un texte sans code n'y prend pas la place d'un texte qui en a.
   if (sansBlocDeCodePossible(source)) return []
   const connu = blocsDeCodeMemoire.get(source)

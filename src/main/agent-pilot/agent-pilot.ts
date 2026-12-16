@@ -62,6 +62,7 @@ import { appelDuModele } from './envoi-du-tour'
 import { executerLesCommandes } from './execution-des-commandes'
 import type { IterationDuTour } from './iteration-du-tour'
 import {
+  bilanARefaire,
   CONSIGNES_QUESTION_REFUSEE,
   consignesDifferees,
   consignesDuBudget,
@@ -541,7 +542,7 @@ ${repriseApresArret.pourLeModele}`)
     // fil. Les contrôles qui la décident : agent-pilot/relances-du-tour.ts (lot 4).
     const relancer = (iter: IterationDuTour, relance: Relance): void => {
       grantRecoveryIteration(relance.motif)
-      if (relance.remplace) iter.effacerReponseRelancee()
+      if (relance.remplace || bilanARefaire(etat)) iter.effacerReponseRelancee()
       convo.push(...relance.consignes)
     }
     // Ce que les modules de la boucle lisent du tour : agent-pilot/contexte-du-tour.ts

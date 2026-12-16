@@ -24,8 +24,23 @@ const CLOTURE = [
 ].join('\n')
 
 describe('le bloc de cloture s affiche en dernier', () => {
+  it('fait passer la dernière clôture HTML après les cartes ajoutées en deux temps', () => {
+    const page = texte(
+      ['```html-render', ...CLOTURE.split('\n').map((l) => `<b>${l}</b>`), '```'].join('\n')
+    )
+    const carte = { kind: 'artifact' }
+    const debut = texte(CLOTURE)
+    expect(clotureEnDernier([debut, carte, page, carte])).toEqual([debut, carte, carte, page])
+    expect(clotureEnDernier([page, debut, carte])).toEqual([page, carte, debut])
+  })
+
   it('deplace en fin le morceau qui porte la cloture', () => {
-    const parts = [texte('Voici le diagnostic.'), texte(CLOTURE), action('remember'), texte('Fini.')]
+    const parts = [
+      texte('Voici le diagnostic.'),
+      texte(CLOTURE),
+      action('remember'),
+      texte('Fini.')
+    ]
     const rendu = clotureEnDernier(parts)
     expect(rendu.map((part) => (part.kind === 'text' ? part.text : part.name))).toEqual([
       'Voici le diagnostic.',

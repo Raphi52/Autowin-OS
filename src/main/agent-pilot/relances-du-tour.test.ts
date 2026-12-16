@@ -8,6 +8,7 @@ import {
   consignesDuBudget,
   relanceConclusionAbsente,
   relanceQuestionSansLecture,
+  relanceRepriseRemember,
   relanceTourMuet
 } from './relances-du-tour'
 import { RELANCE_CONCLUSION_ABSENTE } from './issue-des-commandes'
@@ -172,6 +173,17 @@ describe('un contrôle ne mord qu’une fois, et ne touche à rien quand il ne m
     expect(consignesDuBudget(e, 3)[0]).toContain('SYSTÈME — BUDGET DU TOUR : appel 4 sur 6')
     expect(consignesDuBudget(e, 5)[0]).toContain('DERNIÈRE ITÉRATION DE CE TOUR (6/6)')
     expect(consignesDuBudget(e, 5)).toEqual([])
+  })
+
+  it('la reprise du dépôt ne consomme que son propre signal et conserve le refus', () => {
+    const e = etat()
+    e.refusRememberAuxiliaire = 'portée manquante'
+    e.echecsASignaler.set('remember', e.refusRememberAuxiliaire)
+    e.echecsASignaler.set('verify::a.test.ts', 'introuvable')
+    expect(relanceRepriseRemember(e, true)).toBe('correction-apres-echec')
+    expect([...e.echecsASignaler]).toEqual([['verify::a.test.ts', 'introuvable']])
+    expect(e.refusRememberAuxiliaire).toBe('portée manquante')
+    expect(consignesDifferees(e)[0].consigne).toContain('portée manquante')
   })
 
   it('consignes différées : clôture, chemins, reprise du dépôt — dans cet ordre, une fois', () => {

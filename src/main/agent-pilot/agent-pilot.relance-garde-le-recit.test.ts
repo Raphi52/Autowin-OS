@@ -53,7 +53,7 @@ const capture: ChatArtifact = {
 
 type Morceau = { delta: string } | { delta: ''; artifacts: ChatArtifact[] }
 
-function texteDuFil(events: PilotEvent[]): string {
+function messageDuFil(events: PilotEvent[]): HydratedAssistantMessage {
   let message: HydratedAssistantMessage = {
     role: 'assistant',
     content: '',
@@ -63,16 +63,10 @@ function texteDuFil(events: PilotEvent[]): string {
   } as unknown as HydratedAssistantMessage
   for (const e of events)
     message = reduceAssistantPilotEvent(message, e as unknown as AssistantPilotEvent)
-  return message.parts
-    .filter((p): p is Extract<typeof p, { kind: 'text' }> => p.kind === 'text')
-    .map((p) => p.text)
-    .join('\n')
+  return message
 }
 
-async function jouer(
-  demande: string,
-  appels: Morceau[][]
-): Promise<{ fil: string; consignes: string[] }> {
+async function jouer(demande: string, appels: Morceau[][]) {
   const consignes: string[] = []
   const send = vi.fn(
     async (
@@ -101,9 +95,20 @@ async function jouer(
     getBinding: () => ({ provider: 'claude', model: 'claude-test', reasoningEffort: 'low' })
   }
   const bus = {
-    catalog: () => [{ name: 'get_state', args: {}, description: 'etat' }],
+    catalog: () => [
+      { name: 'get_state', args: {}, description: 'etat' },
+      { name: 'restart_app', args: {}, description: 'redémarrage' },
+      { name: 'verify', args: {}, description: 'tests' },
+      { name: 'remember', args: {}, description: 'mémoire' }
+    ],
     snapshotForPrompt,
-    exec: vi.fn(async () => ({ ok: true, data: { tab: 'chat' } }))
+    exec: vi.fn(async (nom: string) => {
+      if (nom === 'verify')
+        return { ok: true, data: { ok: false, allowed: false, reason: 'la cible n’existe pas' } }
+      if (nom === 'remember')
+        return { ok: true, data: { stored: false, detail: 'portée manquante' } }
+      return { ok: true, data: { tab: 'chat' } }
+    })
   }
   const events: PilotEvent[] = []
   await new AgentPilot(registry as never, roles as never, bus as never).chat(
@@ -124,13 +129,93 @@ async function jouer(
     undefined, // tourCoupePourCeMessage
     true // exigerExperienceSoignee : la politique que la surface de chat active en vrai
   )
-  return { fil: texteDuFil(events), consignes }
+  const message = messageDuFil(events)
+  const fil = message.parts.flatMap((p) => (p.kind === 'text' ? [p.text] : [])).join('\n')
+  return { fil, consignes, message }
 }
 
 const CLOTURE =
   '\n\n✅ Fait\n1. Rendu le film.\n\n📍 Maintenant : film rendu.\n⏳ Reste à faire : aucune étape.\n👉 Recommandé : aucune suite.'
 
 describe('relance de forme sur un appel qui a travaillé — seule la conclusion est refaite', () => {
+  it('après un verify refusé, un seul bilan actif et le premier consultable (conv-2601)', async () => {
+    const { fil, message, consignes } = await jouer('vérifie la correction', [
+      [
+        {
+          delta:
+            'Je vérifie.<cmd>{"name":"verify","args":{"cible":"src/main/git/git-apres-fil.reprise.test.ts"}}</cmd>'
+        }
+      ],
+      [
+        { delta: 'Je contrôle le démarrage.' },
+        { delta: '', artifacts: [capture] },
+        { delta: CLOTURE.replace('film rendu', '333 tests') }
+      ],
+      [
+        {
+          delta:
+            'La vérification a échoué dans ce dossier. Je reprends.<cmd>{"name":"get_state","args":{}}</cmd>'
+        }
+      ],
+      [
+        {
+          delta: CLOTURE.replace(
+            'film rendu',
+            'La première vérification a échoué. 143 tests après reprise'
+          )
+        }
+      ]
+    ])
+    expect(consignes[2]).toContain('une action de ce tour a ÉCHOUÉ')
+    expect(fil).toContain('Je contrôle le démarrage.')
+    expect(fil).toContain('143 tests après reprise')
+    expect(fil.match(/✅ Fait/g)).toHaveLength(1)
+    expect(fil).not.toContain('333 tests')
+    expect(message.reponsesRemplacees?.[0].parts[0].text).toContain('333 tests')
+    expect(message.parts).toContainEqual(expect.objectContaining({ name: 'verify', ok: false }))
+  })
+
+  it('l’outil annoncé absent est utilisé à la reprise et seul son dernier bilan reste ouvert', async () => {
+    const { fil, message, consignes } = await jouer('vérifie le redémarrage', [
+      [
+        {
+          delta: CLOTURE.replace(
+            'film rendu',
+            'La connexion locale à `restart_app` est indisponible'
+          )
+        }
+      ],
+      [{ delta: '<cmd>{"name":"restart_app","args":{"consigne":"vérifier"}}</cmd>' }],
+      [{ delta: CLOTURE.replace('film rendu', 'Redémarrage programmé') }]
+    ])
+    expect(consignes[1]).toContain('tu affirmes ne pas disposer de')
+    expect(fil.match(/✅ Fait/g)).toHaveLength(1)
+    expect(fil).toContain('Redémarrage programmé')
+    expect(message.reponsesRemplacees?.[0].parts[0].text).toContain('indisponible')
+  })
+
+  it('un constat sans bilan reste visible quand le modèle reprend la tâche', async () => {
+    const { fil } = await jouer('vérifie la correction', [
+      [{ delta: 'Je vérifie.<cmd>{"name":"verify","args":{}}</cmd>' }],
+      [{ delta: 'La vérification a échoué dans ce dossier.' }],
+      [{ delta: CLOTURE.replace('film rendu', 'Le test a échoué puis réussi') }]
+    ])
+    expect(fil).toContain('La vérification a échoué dans ce dossier.')
+    expect(fil.match(/✅ Fait/g)).toHaveLength(1)
+  })
+
+  it('le bilan refait après un dépôt mémoire refusé remplace le premier', async () => {
+    const { fil, message, consignes } = await jouer('retiens le résultat', [
+      [{ delta: `${CLOTURE}<cmd>{"name":"remember","args":{"type":"lesson"}}</cmd>` }],
+      [{ delta: `Le dépôt a échoué.${CLOTURE}` }]
+    ])
+    expect(fil.match(/✅ Fait/g)).toHaveLength(1)
+    expect(fil).toContain('Le dépôt a échoué.')
+    expect(consignes).toHaveLength(2)
+    expect(consignes[1]).toContain('portée manquante')
+    expect(message.reponsesRemplacees).toHaveLength(1)
+  })
+
   it('preuve promise : le récit écrit avant la capture reste, seule la promesse part', async () => {
     const { fil, consignes } = await jouer('rends le film', [
       [{ delta: 'Je lance le rendu.<cmd>{"name":"get_state","args":{}}</cmd>' }],

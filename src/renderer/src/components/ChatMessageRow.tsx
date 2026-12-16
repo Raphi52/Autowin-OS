@@ -22,7 +22,7 @@ import { JugesPanel, JugesPanelEnDirect } from './JugesPanel'
 import { ArtifactPreview } from './ArtifactPreview'
 import { ArtifactPile } from './ArtifactPile'
 import { AssistantActivityGroup } from './ChatView.parts'
-import { clotureEnDernier } from './cloture-en-dernier'
+import { anciensBilansRemplaces, clotureEnDernier } from './cloture-en-dernier'
 import { CheckIcon, CopyIcon, EditIcon, ForkIcon, InspectIcon, RewindIcon } from './chat-view-icons'
 import type { PersistedReponseRemplacee } from '../../../shared/chat-turn'
 import { formatFileSize } from './chat-attachments'
@@ -303,9 +303,13 @@ function cleDuBloc(part: ChatRenderBlock, index: number): string {
 function splitAssistantTimeline(
   parts: ChatPart[],
   receipts: DirectiveReceipt[],
-  remplacees: readonly PersistedReponseRemplacee[] = []
+  remplacees: readonly PersistedReponseRemplacee[],
+  termine: boolean
 ): AssistantTimelineItem[] {
-  if (receipts.length === 0 && remplacees.length === 0) return [{ kind: 'parts', parts }]
+  // Une consigne arrivée pendant le tour peut légitimement avoir sa propre réponse.
+  const sansRepere = receipts.length === 0 && remplacees.length === 0
+  const anciens = termine && sansRepere ? anciensBilansRemplaces(parts) : undefined
+  if (sansRepere && !anciens?.size) return [{ kind: 'parts', parts }]
   // Un recu SANS point d accroche (la reponse n affichait encore rien) passe EN DERNIER : sinon
   // le message tape pendant un travail s affichait AU-DESSUS du bloc en cours (2026-09-01).
   const rang = function (receipt: DirectiveReceipt): number {
@@ -349,6 +353,11 @@ function splitAssistantTimeline(
   parts.forEach((part, partIndex) => {
     appendRemplacees(partIndex)
     if (part.kind === 'text') {
+      if (anciens?.has(partIndex)) {
+        flushParts()
+        timeline.push({ kind: 'remplacee', reponse: { rang: partIndex, parts: [part] } })
+        return
+      }
       let textOffset = 0
       while (ordered[receiptIndex]?.afterPartIndex === partIndex) {
         const receipt = ordered[receiptIndex]
@@ -684,7 +693,8 @@ const LigneDuFil = memo(
       // touche a rien : le texte doit apparaitre dans l'ordre ou il arrive.
       message.done ? clotureEnDernier(message.parts) : message.parts,
       directiveReceipts ?? [],
-      message.reponsesRemplacees ?? []
+      message.reponsesRemplacees ?? [],
+      message.status === 'completed'
     )
     const blocsParElement = timeline.map((element) =>
       element.kind === 'parts' ? groupAssistantActivity(element.parts) : []

@@ -6,6 +6,7 @@
 import { cheminsRelatifsCites, relanceCheminsComplets } from '../fichiers/chemins-complets'
 import {
   blocVisuelNonFerme,
+  cleDEchec,
   consigneApresEchec,
   exigeAgirPasAnnoncer,
   exigeCorrigerEtPoursuivre,
@@ -234,6 +235,13 @@ export function relanceAnnonceSansAction(tour: ContexteDuTour): Relance | undefi
     }
   }
   return undefined
+}
+
+// Toute relance automatique qui reprend le travail après un bilan rend celui-ci
+// consultable à part. Le récit sans bilan reste en place (conv-2601).
+export function bilanARefaire(etat: EtatDuTour): boolean {
+  const texte = etat.visibleTextThisTurn.trim()
+  return texte.length > 0 && !exigeUneConclusion(true, texte)
 }
 
 /*
@@ -565,6 +573,9 @@ export function relanceRepriseRemember(
     // `repriseRememberRefuseDisponible`). La consigne part au bout de l'iteration, avec les
     // RESULTATS reels — le modele lit donc le motif exact, pas un resume.
     etat.repriseRememberRefuseDisponible = false
+    // Cette relance transmet déjà le refus. Ne pas solliciter une seconde réponse
+    // pour ce même dépôt. Le refus reste dans le bilan tant qu'il n'a pas été réparé.
+    etat.echecsASignaler.delete(cleDEchec('remember'))
     etat.consigneRepriseRemember =
       'SYSTÈME: ton dépôt de mémoire a été REFUSÉ (' +
       etat.refusRememberAuxiliaire +
@@ -617,7 +628,7 @@ export function consignesDifferees(
     etat.consigneCheminsApresRemember = undefined
   }
   if (etat.consigneRepriseRemember) {
-    differees.push({ consigne: etat.consigneRepriseRemember, remplace: false })
+    differees.push({ consigne: etat.consigneRepriseRemember, remplace: bilanARefaire(etat) })
     etat.consigneRepriseRemember = undefined
   }
   return differees

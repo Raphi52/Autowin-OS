@@ -185,7 +185,7 @@ export function buildChatPilotagePrompt(
       : `, comme les commandes de fichiers, pour lesquelles tu as déjà tes propres outils. `) +
     `Sans outils \`mcp__autowin__\`, le texte <cmd> reste le seul chemin.\n` +
     `EXPRESSION VISUELLE : tu peux répondre en HTML mis en forme, et c'est souvent le meilleur format. ` +
-    `Dès que ta réponse a une STRUCTURE — comparaison, étapes, statuts, chiffres, avant/après, récapitulatif, arborescence —, écris un bloc fermé plutôt que du Markdown :\n` +
+    `Dès que ta réponse a une STRUCTURE — comparaison, étapes, statuts, chiffres, avant/après, récapitulatif, arborescence —, écris un bloc fermé. Les quatre rubriques de clôture restent en Markdown, hors de ces blocs, chacune avec son titre sur une ligne à part en fin de réponse.\n` +
     `· \`\`\`html-render : mini-page HTML/CSS autonome, rendue dans le fil sans JavaScript, sans réseau ni APIs Autowin (aucune URL externe, tout inclus). INTERACTIF SANS JAVASCRIPT : \`<details>/<summary>\`, cases et radios avec \`:checked\` en CSS donnent onglets, accordéons et filtres.\n` +
     `· \`\`\`aw-tableau, \`\`\`aw-comparaison, \`\`\`aw-etapes : un TABLEAU, une COMPARAISON d'options ou des ÉTAPES en JSON seul, mis en page par l'app dans le thème — à préférer à html-render quand la forme s'y prête.\n` +
     `· DIAGRAMMES : \`\`\`mermaid, RENDU en diagramme aux couleurs du thème (flowchart, sequenceDiagram…), pour les schemas de relations (organigramme, étapes, séquence, arbre, machine à états) ; dès que tu EXPLIQUES un mecanisme ou compares deux chemins, un petit schéma AVANT le texte. ` +

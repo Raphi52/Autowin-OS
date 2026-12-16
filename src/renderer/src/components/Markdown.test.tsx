@@ -299,19 +299,50 @@ describe('Markdown', () => {
 📍 Maintenant : ok.
 ⏳ Reste à faire : x.
 👉 Recommandé : y${n}.`
-    render(`Premier tour.
+    render(
+      `Premier tour.
 
 ${bloc('A')}
 
 Second tour.
 
-${bloc('B')}`, true)
+${bloc('B')}`,
+      true
+    )
 
     const blocs = container.querySelectorAll('.md-final-summary')
     expect(blocs).toHaveLength(2)
     expect(blocs[0].textContent).toContain('Etape A')
     expect(blocs[1].textContent).toContain('Etape B')
     expect(blocs[0].textContent).not.toContain('Second tour.')
+  })
+
+  it('encadre la page de clôture telle quelle, sans absorber les notes ni les liens voisins', () => {
+    const page = [
+      '```html-render',
+      '<div><b>✅ Fait</b><ol><li>Réparé</li></ol><hr>',
+      '<b>📍 Maintenant</b><div>Vérifié</div><hr>',
+      '<b>⏳ Reste à faire</b><div>Rien</div><hr>',
+      '<b>👉 Recommandé</b><div>Terminé</div></div>',
+      '```'
+    ].join('\n')
+    render(`Notes.\n\n${page}\n\n[Source](https://example.org)`, true)
+    const cadre = container.querySelector('.md-final-summary')
+    expect(cadre?.querySelector('ol li')?.textContent).toBe('Réparé')
+    expect(cadre?.textContent).toContain('⏳ Reste à faire')
+    expect(cadre?.textContent).not.toContain('Notes.')
+    expect(cadre?.textContent).not.toContain('Source')
+    expect(container.textContent).toContain('Source')
+    for (const exemple of [
+      page.slice(0, -3),
+      page.replace('📍 Maintenant', 'Bilan'),
+      page.replace('html-render', 'html'),
+      `\`\`\`\`markdown\n${page}\n\`\`\`\``,
+      page.replace('<div>', '<pre>').replace('</div>\n```', '</pre>\n```')
+    ]) {
+      render(exemple, true)
+      expect(container.querySelector('.md-final-summary')).toBeNull()
+    }
   })
 
   it('groups final-summary labels written as Markdown headings', () => {
