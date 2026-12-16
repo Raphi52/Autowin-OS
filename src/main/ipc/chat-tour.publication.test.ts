@@ -392,6 +392,38 @@ describe('fin de tour réelle, Git simulé', () => {
     }
   })
 
+  it('des tests rouges : le fil nomme le test et reçoit un tour de réparation, une seule fois', async () => {
+    doubles.direct.mockResolvedValue({
+      runId: 'fil',
+      branch: 'main',
+      at: '2026-12-16',
+      project: {
+        status: 'skipped',
+        reason: 'tests-rouges',
+        detail: '1 suite(s) rendue(s) rouge(s) par le tour',
+        obstacles: { testsEnEchec: ['src/facture.test.ts'] }
+      }
+    })
+    const envoyerTour = vi.fn<(fil: string, prompt: string) => Promise<undefined>>(
+      async () => undefined
+    )
+    const dit = async (options: Parameters<typeof fin>[0]): Promise<string> =>
+      (await fin(options)).append.mock.calls.map(([, message]) => message.content).join('\n')
+
+    const premier = await dit({ envoyerTour })
+    expect(premier).toContain('rouges (src/facture.test.ts)')
+    expect(premier).toContain('rien à faire de ton côté')
+    await vi.waitFor(() => expect(envoyerTour).toHaveBeenCalledOnce())
+    const reparation = envoyerTour.mock.calls[0][1]
+    expect(reparation).toContain('src/facture.test.ts')
+
+    const second = await dit({ avant: 'Corrige la facture', demande: reparation, envoyerTour })
+    expect(second).toContain('rouges (src/facture.test.ts)')
+    expect(second).not.toContain('rien à faire')
+    await new Promise((suite) => setTimeout(suite, 20))
+    expect(envoyerTour).toHaveBeenCalledOnce()
+  })
+
   it('un ordre d’agent après un « /git » publie, et sa passe de rattrapage part aussi', async () => {
     doubles.direct.mockResolvedValue({
       runId: 'fil',
