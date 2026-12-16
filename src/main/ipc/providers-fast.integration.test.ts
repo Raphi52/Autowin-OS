@@ -156,7 +156,8 @@ function brancher() {
     modelCatalog: { current: () => catalogue, refresh: vi.fn() },
     synchroniserFabric: vi.fn(),
     lireTopologie: vi.fn(),
-    compteClaudeDuReleve: vi.fn()
+    compteClaudeDuReleve: vi.fn(),
+    compteClaude: vi.fn()
   })
 }
 

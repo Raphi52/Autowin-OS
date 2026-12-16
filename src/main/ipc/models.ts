@@ -49,6 +49,8 @@ export type ModelsIpcDeps = {
    * est déjà celui que le relevé général décrit, ou qu'il a été retiré.
    */
   compteClaudeDuReleve: (id: string) => { configDir: string | undefined } | undefined
+  /** Le dossier d'un compte Claude, actif ou non ; rien quand il a été retiré. */
+  compteClaude: (id: string) => { configDir: string | undefined } | undefined
 }
 
 export function registerModelsIpc({
@@ -58,7 +60,8 @@ export function registerModelsIpc({
   lireTopologie,
   synchroniserFabric,
   isolatedTestInstance,
-  compteClaudeDuReleve
+  compteClaudeDuReleve,
+  compteClaude
 }: ModelsIpcDeps): void {
   ipcMain.handle('os:models:list', async (event, force = false) => {
     assertTrustedRendererSender(event, 'Model catalog')
@@ -76,8 +79,10 @@ export function registerModelsIpc({
   })
   // Resets offerts par Anthropic. En instance isolée de test : une fixture, et la réclamation est
   // REFUSÉE — un test ne doit jamais pouvoir consommer le reset réel de l'utilisateur.
-  ipcMain.handle('os:claude:resets', async (event) => {
+  // `compteDuFil` : le compte Claude choisi pour le fil ouvert, celui dont la pop-up montre le quota.
+  ipcMain.handle('os:claude:resets', async (event, compteDuFil?: unknown) => {
     assertTrustedRendererSender(event, 'Claude resets')
+    const idDuCompte = compteDuFil === undefined ? undefined : guardString(compteDuFil, 'compte')
     if (isolatedTestInstance) {
       return {
         status: 'available',
@@ -97,17 +102,30 @@ export function registerModelsIpc({
         ]
       }
     }
-    return readClaudeResets()
+    if (idDuCompte === undefined) return readClaudeResets()
+    const compte = compteClaude(idDuCompte)
+    if (!compte)
+      return { status: 'unavailable', eligible: false, grants: [], error: 'Compte retiré' }
+    return readClaudeResets({ compte })
   })
-  ipcMain.handle('os:claude:resets:claim', async (event, grantId: unknown) => {
-    assertTrustedRendererSender(event, 'Claude reset claim')
-    const id = guardString(grantId, 'grantId')
-    if (isolatedTestInstance) return { result: 'unavailable', reason: 'instance de test' }
-    const result = await claimClaudeReset(id)
-    // Un reset réussi remet les fenêtres à zéro : le quota mémorisé est faux dès maintenant.
-    if (result.result === 'reset') invalidateModelQuotaCache()
-    return result
-  })
+  ipcMain.handle(
+    'os:claude:resets:claim',
+    async (event, grantId: unknown, compteDuFil?: unknown) => {
+      assertTrustedRendererSender(event, 'Claude reset claim')
+      const id = guardString(grantId, 'grantId')
+      const idDuCompte = compteDuFil === undefined ? undefined : guardString(compteDuFil, 'compte')
+      if (isolatedTestInstance) return { result: 'unavailable', reason: 'instance de test' }
+      const compte = idDuCompte === undefined ? undefined : compteClaude(idDuCompte)
+      // Compte du fil retiré : on refuse. Se rabattre sur le compte actif consommerait SON reset.
+      if (idDuCompte !== undefined && !compte) {
+        return { result: 'unavailable', reason: 'compte retiré' }
+      }
+      const result = await claimClaudeReset(id, compte ? { compte } : {})
+      // Un reset réussi remet les fenêtres à zéro : le quota mémorisé est faux dès maintenant.
+      if (result.result === 'reset') invalidateModelQuotaCache()
+      return result
+    }
+  )
   ipcMain.handle('os:models:quotas', async (event, force = false, compteDuFil?: unknown) => {
     assertTrustedRendererSender(event, 'Model quotas')
     if (typeof force !== 'boolean') throw new Error('Option de rafraîchissement invalide')

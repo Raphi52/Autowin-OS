@@ -42,9 +42,14 @@ function headers(accessToken: string): Record<string, string> {
   }
 }
 
-/** Jeton du compte ACTIF (même règle que le quota : `CLAUDE_CONFIG_DIR` d'abord). */
-export async function readActiveClaudeAccessToken(home = homedir()): Promise<string> {
-  const configDir = claudeAccountEnv().CLAUDE_CONFIG_DIR
+/** Le compte visé par son dossier ; `configDir` absent = la session par défaut (`~/.claude`). */
+export interface CompteDesResets {
+  configDir: string | undefined
+}
+
+/** Jeton du compte demandé, sinon du compte ACTIF (même règle que le quota). */
+async function readClaudeAccessToken(compte?: CompteDesResets, home = homedir()): Promise<string> {
+  const configDir = compte ? compte.configDir : claudeAccountEnv().CLAUDE_CONFIG_DIR
   const path = configDir
     ? join(configDir, '.credentials.json')
     : join(home, '.claude', '.credentials.json')
@@ -100,10 +105,10 @@ export function parseClaudeResets(body: unknown): ClaudeResetsStatus {
 }
 
 export async function readClaudeResets(
-  options: { fetchFn?: Fetch; accessToken?: string } = {}
+  options: { fetchFn?: Fetch; accessToken?: string; compte?: CompteDesResets } = {}
 ): Promise<ClaudeResetsStatus> {
   try {
-    const token = options.accessToken ?? (await readActiveClaudeAccessToken())
+    const token = options.accessToken ?? (await readClaudeAccessToken(options.compte))
     const response = await (options.fetchFn ?? fetch)(
       `${API}/api/oauth/usage?cedar_ember=1&skip_spend=1`,
       { headers: headers(token), signal: AbortSignal.timeout(10_000) }
@@ -120,18 +125,23 @@ export async function readClaudeResets(
 }
 
 /**
- * CONSOMME le reset `grantId` du compte actif. Irréversible côté Anthropic : l'appelant doit avoir
+ * CONSOMME le reset `grantId` du compte demandé, sinon du compte actif. Irréversible côté Anthropic : l'appelant doit avoir
  * obtenu une confirmation explicite de l'utilisateur.
  */
 export async function claimClaudeReset(
   grantId: string,
-  options: { fetchFn?: Fetch; accessToken?: string; requestId?: string } = {}
+  options: {
+    fetchFn?: Fetch
+    accessToken?: string
+    requestId?: string
+    compte?: CompteDesResets
+  } = {}
 ): Promise<ClaudeResetClaimResult> {
   const requestId = options.requestId ?? randomUUID()
   if (!GRANT_ID.test(grantId) || !REQUEST_ID.test(requestId)) return { result: 'error' }
   const fetchFn = options.fetchFn ?? fetch
   try {
-    const token = options.accessToken ?? (await readActiveClaudeAccessToken())
+    const token = options.accessToken ?? (await readClaudeAccessToken(options.compte))
     const profile = await fetchFn(`${API}/api/oauth/profile`, {
       headers: headers(token),
       signal: AbortSignal.timeout(10_000)

@@ -190,6 +190,10 @@ export function registerModelesEtTopologieIpc(ctx: ContexteIpcChat): void {
     compteClaudeDuReleve: (id) => {
       const compte = claudeAccounts.find(id)
       return compte && id !== claudeAccounts.active().id ? { configDir: compte.dir } : undefined
+    },
+    compteClaude: (id) => {
+      const compte = claudeAccounts.find(id)
+      return compte && { configDir: compte.dir }
     }
   })
   registerFabricIpc({

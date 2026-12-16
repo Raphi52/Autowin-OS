@@ -43,11 +43,6 @@ async function monter(
   api: Record<string, unknown>,
   props: Record<string, unknown> = {}
 ): Promise<HTMLDivElement> {
-  try {
-    window.localStorage.removeItem('autowin:quota-provider')
-  } catch {
-    // stockage indisponible : sans effet sur le test
-  }
   Object.defineProperty(window, 'api', { configurable: true, value: api })
   const container = document.createElement('div')
   document.body.append(container)
@@ -100,8 +95,38 @@ describe('popup quotas : resets offerts et compte', () => {
       bouton.click()
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
-    expect(claudeResetClaim).toHaveBeenCalledWith('opus55-launch')
+    expect(claudeResetClaim).toHaveBeenCalledWith('opus55-launch', undefined)
     expect(carte?.textContent).toContain('Reset appliqué')
+  })
+
+  it('lit et consomme les resets du compte CHOISI POUR LE FIL, pas ceux du compte de l’application', async () => {
+    const claudeResets = vi.fn(async () => resets)
+    const claudeResetClaim = vi.fn(async () => ({ result: 'reset' }))
+    await monter(
+      { modelQuotas: vi.fn(async () => snapshot), claudeResets, claudeResetClaim },
+      {
+        comptes: {
+          accounts: [
+            { id: 'default', displayName: 'Compte principal' },
+            { id: 'compte-3', displayName: 'Compte pro' }
+          ],
+          selectedId: 'compte-3',
+          activeId: 'default',
+          busy: false,
+          error: null,
+          onSelect: () => {}
+        }
+      }
+    )
+    expect(claudeResets).toHaveBeenLastCalledWith('compte-3')
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await act(async () => {
+      document.body
+        .querySelector<HTMLButtonElement>('[data-testid="model-quota-reset-opus55-launch"]')
+        ?.click()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(claudeResetClaim).toHaveBeenCalledWith('opus55-launch', 'compte-3')
   })
 
   it('un reset non utilisable a son bouton désactivé', async () => {

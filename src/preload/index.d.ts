@@ -480,8 +480,8 @@ interface ChatApi {
     champion: { provider: string; model: string }
   ) => Promise<ShadowRouteResult>
   modelQuotas: (force?: boolean, compteDuFil?: string) => Promise<ModelQuotaSnapshot>
-  claudeResets: () => Promise<ClaudeResetsStatus>
-  claudeResetClaim: (grantId: string) => Promise<ClaudeResetClaimResult>
+  claudeResets: (compteDuFil?: string) => Promise<ClaudeResetsStatus>
+  claudeResetClaim: (grantId: string, compteDuFil?: string) => Promise<ClaudeResetClaimResult>
   profiles: () => Promise<AutowinProfile[]>
   saveProfile: (profile: unknown) => Promise<AutowinProfile[]>
   applyProfile: (id: string) => Promise<{ topology: AgentTopology }>

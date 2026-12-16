@@ -236,6 +236,11 @@ function EnvoisDansLeFil({
   )
 }
 
+/** Le fil que partagent son sélecteur de modèle et ma barre de quota (`useFournisseurAffiche`). */
+function filDuCollegue(compte: string, conversationId: string | null): string {
+  return `${compte}/${conversationId ?? 'nouveau'}`
+}
+
 /**
  * Écrire chez un collègue : dans son fil ouvert (`conversationId`), ou dans un fil neuf d'un des
  * `projets` (`conversationId` nul). Monté avec une clé par cible : changer de fil vide le champ.
@@ -248,6 +253,7 @@ export function EcrireChezUnCollegue({
   erreurDesEnvois,
   onEnvoye,
   comptes,
+  fournisseur,
   t
 }: {
   compte: string
@@ -258,6 +264,8 @@ export function EcrireChezUnCollegue({
   onEnvoye: (envoi: EnvoiSuivi) => void
   /** Ses comptes Claude, choisis pour SON fil dans la fenêtre de ma barre de quota. */
   comptes?: OrchestratorAccounts
+  /** Le fournisseur du modèle de son fil : ma barre de quota s'ouvre dessus, comme son sélecteur. */
+  fournisseur?: string
   t: Traduire
 }): React.JSX.Element {
   /** Le texte de la saisie, que `ChatComposer` garde ; lu au moment d'envoyer. */
@@ -344,7 +352,12 @@ export function EcrireChezUnCollegue({
               {/* La même rangée que ma saisie (`chat-view-saisie.tsx`) : ma barre de quota, dont
                   la fenêtre porte SES comptes pour son fil, puis ses outils. Joindre, le mode auto et la page React ne valent pas chez lui : ils
                   restent à leur place, éteints, et l'infobulle dit pourquoi. */}
-              <ModelQuotaIndicator comptes={comptes} lireLeCompteChoisi={false} />
+              <ModelQuotaIndicator
+                provider={fournisseur}
+                fil={filDuCollegue(compte, conversationId)}
+                comptes={comptes}
+                lireLeCompteChoisi={false}
+              />
               <button
                 type="button"
                 className="btn attachment-button"
@@ -565,6 +578,7 @@ export function FilDUnCollegue({
                       })
                     }
                     comptes={comptes}
+                    fil={filDuCollegue(cible.compte, cible.conversationId)}
                     ouverture="bas"
                     defaut={{
                       label: libelleDuModele(modeleParDefaut, catalogue.modeles),
@@ -686,6 +700,7 @@ export function FilDUnCollegue({
         erreurDesEnvois={mesEnvois.erreur}
         onEnvoye={mesEnvois.ajouter}
         comptes={comptes}
+        fournisseur={modeleAffiche?.provider}
         t={t}
       />
     </section>

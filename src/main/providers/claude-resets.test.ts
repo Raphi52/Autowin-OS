@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { claimClaudeReset, parseClaudeResets, readClaudeResets } from './claude-resets'
 
@@ -94,6 +97,35 @@ describe('resets offerts par Anthropic', () => {
       grant_id: 'opus55-launch-team-20260921',
       request_id: 'req-test'
     })
+  })
+
+  it('lit et réclame avec la session du compte demandé (celui du fil), pas du compte actif', async () => {
+    const configDir = await mkdtemp(join(tmpdir(), 'autowin-resets-'))
+    try {
+      await writeFile(
+        join(configDir, '.credentials.json'),
+        JSON.stringify({ claudeAiOauth: { accessToken: TOKEN } })
+      )
+      const fetchFn = vi.fn(async (url: string) =>
+        url.endsWith('/api/oauth/profile')
+          ? reponse(200, { organization: { uuid: 'org-test' } })
+          : url.includes('/oauth/usage')
+            ? reponse(200, BODY)
+            : reponse(200, { result: 'reset', resets_left: 0 })
+      )
+      const lus = await readClaudeResets({ fetchFn: fetchFn as never, compte: { configDir } })
+      expect(lus.grants).toHaveLength(1)
+      await claimClaudeReset('opus55-launch-team-20260921', {
+        fetchFn: fetchFn as never,
+        compte: { configDir }
+      })
+      const jetons = (fetchFn.mock.calls as unknown as Array<[string, RequestInit]>).map(
+        ([, init]) => (init.headers as Record<string, string>).authorization
+      )
+      expect(jetons).toEqual([`Bearer ${TOKEN}`, `Bearer ${TOKEN}`, `Bearer ${TOKEN}`])
+    } finally {
+      await rm(configDir, { recursive: true, force: true })
+    }
   })
 
   it('refuse de réclamer avec un identifiant mal formé, sans aucun appel réseau', async () => {

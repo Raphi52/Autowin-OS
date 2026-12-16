@@ -393,6 +393,10 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
           .catch((error: unknown) => traceSilentFailure('claude-accounts-refresh', error))
         window.dispatchEvent(new CustomEvent('autowin:quotas-stale'))
       }
+      // Compte Gemini ou ChatGPT devenu actif côté main (connexion d'un compte ajouté, par exemple) :
+      // ses pop-ups montrent déjà sa puce, la barre doit montrer SON quota.
+      if (e.scope === 'agyAccounts' || e.scope === 'codexAccounts')
+        window.dispatchEvent(new CustomEvent('autowin:quotas-stale'))
       if (refreshesActiveConversation(e, activeRef.current)) {
         const id = activeRef.current!
         // Le fil affiché est GARDÉ comme repli : la relecture qui suit peut rendre un fil vide

@@ -262,7 +262,6 @@ describe('indicateur de quotas modèles', () => {
     expect(popover?.textContent).toContain('ChatGPT')
     expect(popover?.textContent).not.toContain('GPT Terra')
     expect(popover?.textContent).not.toContain('GPT Sol')
-    window.localStorage.removeItem('autowin:quota-provider')
     expect(consoleError.mock.calls.flat().join(' ')).not.toContain(
       'Encountered two children with the same key'
     )
@@ -477,7 +476,7 @@ describe('indicateur de quotas modèles', () => {
     await act(async () => root.unmount())
   })
 
-  it('affiche Claude par défaut et bascule sur le fournisseur choisi dans la popup', async () => {
+  it('suit le fournisseur du modèle du fil, puis celui choisi dans la popup', async () => {
     const modelQuotas = vi.fn(async () => ({
       observedAt: '2026-07-29T08:00:00.000Z',
       summary: { remainingPercent: 25, status: 'warning' as const },
@@ -526,8 +525,8 @@ describe('indicateur de quotas modèles', () => {
     document.body.append(container)
     const root = createRoot(container)
 
-    // Le fournisseur du modele qui repond est `codex` : la barre doit QUAND MEME montrer Claude,
-    // valeur par defaut du choix utilisateur — c'est la demande du 2026-09-06.
+    // La barre s'ouvre sur le fournisseur du modèle du fil, comme le sélecteur de modèle (demande du
+    // 2026-12-16, qui remplace celle du 2026-09-06 : un choix à part, Claude par défaut).
     await act(async () => {
       root.render(createElement(ModelQuotaIndicator, { provider: 'codex' }))
       await Promise.resolve()
@@ -535,17 +534,16 @@ describe('indicateur de quotas modèles', () => {
     const trigger = document.body.querySelector(
       '[data-testid="model-quota-trigger"]'
     ) as HTMLButtonElement
-    expect(trigger.textContent).toContain('25')
+    expect(trigger.textContent).toContain('70')
 
     await act(async () => trigger.click())
     const chip = document.body.querySelector(
-      '[data-testid="model-quota-provider-codex"]'
+      '[data-testid="model-quota-provider-claude"]'
     ) as HTMLButtonElement
     expect(chip.getAttribute('aria-pressed')).toBe('false')
     await act(async () => chip.click())
-    expect(trigger.textContent).toContain('70')
-    expect(window.localStorage.getItem('autowin:quota-provider')).toBe('codex')
-    window.localStorage.removeItem('autowin:quota-provider')
+    expect(chip.getAttribute('aria-pressed')).toBe('true')
+    expect(trigger.textContent).toContain('25')
     await act(async () => root.unmount())
   })
   it('recharge le quota quand le compte actif change (signal autowin:quotas-stale)', async () => {
@@ -609,7 +607,6 @@ describe('indicateur de quotas — comptes de l’onglet ouvert', () => {
   })
   afterEach(() => {
     document.body.replaceChildren()
-    window.localStorage.removeItem('autowin:quota-provider')
     Reflect.deleteProperty(window, 'api')
     vi.restoreAllMocks()
   })

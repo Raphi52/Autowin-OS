@@ -705,10 +705,12 @@ const api = {
   /** `compteDuFil` : le compte Claude choisi pour le fil ouvert, dont la barre doit parler. */
   modelQuotas: (force = false, compteDuFil?: string): Promise<ModelQuotaSnapshot> =>
     ipcRenderer.invoke('os:models:quotas', force, compteDuFil),
-  claudeResets: (): Promise<ClaudeResetsStatus> => ipcRenderer.invoke('os:claude:resets'),
+  /** `compteDuFil` : même compte que `modelQuotas`. */
+  claudeResets: (compteDuFil?: string): Promise<ClaudeResetsStatus> =>
+    ipcRenderer.invoke('os:claude:resets', compteDuFil),
   /** CONSOMME le reset : appelé seulement après confirmation explicite de l'utilisateur. */
-  claudeResetClaim: (grantId: string): Promise<ClaudeResetClaimResult> =>
-    ipcRenderer.invoke('os:claude:resets:claim', grantId),
+  claudeResetClaim: (grantId: string, compteDuFil?: string): Promise<ClaudeResetClaimResult> =>
+    ipcRenderer.invoke('os:claude:resets:claim', grantId, compteDuFil),
   profiles: (): Promise<AutowinProfile[]> => ipcRenderer.invoke('os:profiles:list'),
   saveProfile: (profile: unknown): Promise<AutowinProfile[]> =>
     ipcRenderer.invoke('os:profiles:save', profile),

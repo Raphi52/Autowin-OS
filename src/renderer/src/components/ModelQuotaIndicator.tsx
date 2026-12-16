@@ -12,6 +12,7 @@ import type { ClaudeResetClaimResult, ClaudeResetsStatus } from '../../../shared
 import { quotaGradientColor } from './quota-gradient'
 import type { OrchestratorAccounts } from './OrchestratorModelSelector'
 import { ComptesGemini } from './ComptesGemini'
+import { useFournisseurAffiche } from './fournisseur-affiche'
 import { createPortal } from 'react-dom'
 import { formaterDate, formaterNombre } from '../langue'
 import {
@@ -25,23 +26,8 @@ type CleDuPanneau = Parameters<typeof traduireChatPanneaux>[0]
 
 const providerLabels = LIBELLES_FOURNISSEURS
 
-/**
- * FOURNISSEUR AFFICHE PAR LA BARRE — choisi par l'utilisateur, pas deduit du tour courant.
- *
- * Demande du 2026-09-06 : la barre suivait le fournisseur du modele en cours, donc elle changeait
- * de sujet toute seule. Le choix est desormais explicite, memorise, et vaut `claude` par defaut.
- */
-const QUOTA_PROVIDER_KEY = 'autowin:quota-provider'
+/** Le fournisseur montré tant que le modèle du fil n'est pas encore lu. */
 const DEFAULT_QUOTA_PROVIDER = 'claude'
-
-function lireFournisseurChoisi(): string {
-  try {
-    const stored = window.localStorage?.getItem(QUOTA_PROVIDER_KEY)
-    return stored && stored.length > 0 ? stored : DEFAULT_QUOTA_PROVIDER
-  } catch {
-    return DEFAULT_QUOTA_PROVIDER
-  }
-}
 
 function windowKey(window: ModelQuotaWindow): string {
   return `${window.id}\0${window.modelFamily ?? ''}`
@@ -243,11 +229,15 @@ function expiresLabel(iso: string | undefined): string {
 
 export function ModelQuotaIndicator({
   provider,
+  fil = null,
   comptes,
   comptesGemini = false,
   lireLeCompteChoisi = true
 }: {
+  /** Le fournisseur du modèle choisi pour le fil (pas celui d'un sous-agent en train de répondre). */
   provider?: string
+  /** Le fil décrit, le même que pour le sélecteur de modèle (`null` = fil neuf) : un seul onglet. */
+  fil?: string | null
   /** Choix du compte Claude (même chemin que la pop-up de modèle). Absent = bloc masqué. */
   comptes?: OrchestratorAccounts
   /** Vrai = sous l'onglet Gemini, les comptes Gemini de CE poste (absent dans le fil d'un collègue). */
@@ -259,11 +249,14 @@ export function ModelQuotaIndicator({
   lireLeCompteChoisi?: boolean
 }): React.JSX.Element {
   const { t } = useTextesChatPanneaux()
-  const [resets, setResets] = useState<ClaudeResetsStatus>()
+  /** Rangés par compte : ceux d'un compte quitté ne s'affichent jamais sous un autre. */
+  const [resetsParCompte, setResetsParCompte] = useState<
+    Record<string, ClaudeResetsStatus | undefined>
+  >({})
   const [claimBusy, setClaimBusy] = useState(false)
   const [claimMessage, setClaimMessage] = useState<string>()
   const [snapshot, setSnapshot] = useState<ModelQuotaSnapshot>()
-  const [selectedProvider, setSelectedProvider] = useState<string>(lireFournisseurChoisi)
+  const { fournisseur, ouvrir } = useFournisseurAffiche(fil, provider)
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>()
@@ -293,13 +286,6 @@ export function ModelQuotaIndicator({
     const requestSequence = ++requestSequenceRef.current
     setLoading(true)
     setError(undefined)
-    // Les resets offerts se lisent à part : un échec ici ne doit jamais masquer les quotas.
-    if (typeof window.api?.claudeResets === 'function') {
-      void window.api
-        .claudeResets()
-        .then((value) => setResets(value))
-        .catch(() => setResets(undefined))
-    }
     try {
       const value = await lireQuotas(true)
       if (requestSequence === requestSequenceRef.current) setSnapshot(value)
@@ -311,6 +297,25 @@ export function ModelQuotaIndicator({
       if (requestSequence === requestSequenceRef.current) setLoading(false)
     }
   }, [lireQuotas])
+
+  // Les resets offerts se lisent à part : un échec ici ne doit jamais masquer les quotas.
+  const lireResets = useCallback((): void => {
+    if (typeof window.api?.claudeResets !== 'function') return
+    const ranger = (lus?: ClaudeResetsStatus): void =>
+      setResetsParCompte((avant) => ({ ...avant, [compteDuFil ?? '']: lus }))
+    void window.api
+      .claudeResets(compteDuFil)
+      .then(ranger)
+      .catch(() => ranger())
+  }, [compteDuFil])
+
+  // Lus à l'ouverture, puis à chaque changement de compte tant que la pop-up reste ouverte.
+  useEffect(() => {
+    if (!open) return
+    lireResets()
+    window.addEventListener('autowin:quotas-stale', lireResets)
+    return () => window.removeEventListener('autowin:quotas-stale', lireResets)
+  }, [open, lireResets])
 
   useEffect(() => {
     let active = true
@@ -404,9 +409,7 @@ export function ModelQuotaIndicator({
     }
   }, [open])
 
-  // Le fournisseur AFFICHE est celui choisi dans la popup (`claude` par defaut), plus celui du
-  // modele qui repond : la barre ne doit pas changer de sujet a chaque tour.
-  const affiche = selectedProvider || provider || DEFAULT_QUOTA_PROVIDER
+  const affiche = fournisseur ?? DEFAULT_QUOTA_PROVIDER
   // Aucune mesure pour ce fournisseur (snapshot sans modeles, ou fournisseur non installe) : on
   // retombe sur le resume GLOBAL du snapshot plutot que d'afficher une barre grise trompeuse.
   const mesureConnue = (snapshot?.models ?? []).some((model) => model.provider === affiche)
@@ -429,7 +432,7 @@ export function ModelQuotaIndicator({
     setClaimBusy(true)
     setClaimMessage(undefined)
     try {
-      const result = await window.api.claudeResetClaim(grantId)
+      const result = await window.api.claudeResetClaim(grantId, compteDuFil)
       setClaimMessage(claimLabel(result))
       if (result.result === 'reset') window.dispatchEvent(new CustomEvent('autowin:quotas-stale'))
     } catch (failure) {
@@ -438,15 +441,9 @@ export function ModelQuotaIndicator({
       setClaimBusy(false)
     }
   }
-  const resetsVisibles = (resets?.grants ?? []).filter((grant) => grant.resetsLeft > 0)
-  const choisirFournisseur = (nom: string): void => {
-    setSelectedProvider(nom)
-    try {
-      window.localStorage?.setItem(QUOTA_PROVIDER_KEY, nom)
-    } catch {
-      // Stockage indisponible : le choix vaut pour la session, il ne doit jamais casser la barre.
-    }
-  }
+  const resetsVisibles = (resetsParCompte[compteDuFil ?? '']?.grants ?? []).filter(
+    (grant) => grant.resetsLeft > 0
+  )
   return (
     <div className="model-quota" ref={rootRef}>
       <button
@@ -549,7 +546,10 @@ export function ModelQuotaIndicator({
                 type="button"
                 aria-label={t('quota.actualiser')}
                 aria-busy={loading}
-                onClick={() => void refresh()}
+                onClick={() => {
+                  void refresh()
+                  lireResets()
+                }}
                 disabled={loading}
               >
                 {loading ? '…' : '↻'}
@@ -574,7 +574,7 @@ export function ModelQuotaIndicator({
                   data-testid={`model-quota-provider-${nom}`}
                   aria-pressed={nom === affiche}
                   title={t('quota.fournisseur.titre', { fournisseur: providerLabels[nom] ?? nom })}
-                  onClick={() => choisirFournisseur(nom)}
+                  onClick={() => ouvrir(nom)}
                 >
                   {providerLabels[nom] ?? nom}
                 </button>

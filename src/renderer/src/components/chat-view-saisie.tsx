@@ -229,6 +229,7 @@ function SaisieRendue({
             {/* La barre des quotas ouvre la popup et detache la rangee d'outils du champ. */}
             <ModelQuotaIndicator
               provider={bindingEffectif?.provider}
+              fil={activeId}
               comptes={comptes}
               comptesGemini
             />

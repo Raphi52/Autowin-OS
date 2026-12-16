@@ -7,6 +7,7 @@ import {
 } from './chat-view-model'
 import { ModelEffortMatrix, ongletDeLaMatrice, type ModelEffortRow } from './ModelEffortMatrix'
 import { ComptesGemini } from './ComptesGemini'
+import { useFournisseurAffiche } from './fournisseur-affiche'
 import { effortLabel } from './model-effort-labels'
 import { useTextesChatPanneaux } from '../textes-ecrans/chat-panneaux'
 import { shortModelLabel } from './model-display-label'
@@ -91,7 +92,8 @@ export function OrchestratorModelSelector({
   defaut,
   libelle,
   aide,
-  idBase = 'chat-orchestrator-model'
+  idBase = 'chat-orchestrator-model',
+  fil
 }: {
   busy: boolean
   catalogLoaded: boolean
@@ -126,6 +128,12 @@ export function OrchestratorModelSelector({
   libelle?: string
   aide?: string
   idBase?: string
+  /**
+   * Présent = l'onglet ouvert est celui de la barre de quota du même fil (`useFournisseurAffiche`) :
+   * changer l'un change l'autre. `null` = le fil neuf. Absent (Routage, petites tâches) = onglet
+   * propre à ce sélecteur.
+   */
+  fil?: string | null
 }): React.JSX.Element {
   const { t } = useTextesChatPanneaux()
   const statutDe = (provider: string): string | undefined =>
@@ -167,9 +175,12 @@ export function OrchestratorModelSelector({
   /*
    * L'ONGLET DE LA MATRICE EST TENU ICI : la pop-up montre sous la matrice les comptes du fournisseur
    * de l'onglet ouvert (ceux de Claude sous Claude, ceux de Gemini sous Gemini), elle doit donc le
-   * connaître. Remis à zéro à la fermeture : la pop-up se rouvre sur l'onglet du modèle en cours.
+   * connaître. Sans `fil`, remis à zéro à la fermeture : la pop-up se rouvre sur l'onglet du modèle
+   * en cours. Avec `fil`, il reste celui de la barre de quota.
    */
-  const [ongletMatrice, setOngletMatrice] = useState<string | undefined>(undefined)
+  const [ongletPropre, setOngletPropre] = useState<string | undefined>(undefined)
+  const partage = useFournisseurAffiche(fil, binding?.provider)
+  const ongletMatrice = fil === undefined ? ongletPropre : partage.fournisseur
   useEffect(() => {
     const closeOnOutsideClick = (event: MouseEvent): void => {
       const dropdown = dropdownRef.current
@@ -181,7 +192,7 @@ export function OrchestratorModelSelector({
       ) {
         dropdown.removeAttribute('open')
         setAncre(null)
-        setOngletMatrice(undefined)
+        setOngletPropre(undefined)
         setExpandedModel(null)
       }
     }
@@ -294,7 +305,7 @@ export function OrchestratorModelSelector({
       }
       dropdown.open = false
       setAncre(null)
-      setOngletMatrice(undefined)
+      setOngletPropre(undefined)
       setExpandedModel(null)
     }
     document.addEventListener('pointerdown', closeOnOutsidePointer)
@@ -321,7 +332,7 @@ export function OrchestratorModelSelector({
           if ((event.currentTarget as HTMLDetailsElement).open) mesurerAncre()
           else {
             setAncre(null)
-            setOngletMatrice(undefined)
+            setOngletPropre(undefined)
           }
         }}
       >
@@ -360,6 +371,7 @@ export function OrchestratorModelSelector({
                   onClick={() => {
                     dropdownRef.current?.removeAttribute('open')
                     setAncre(null)
+                    partage.ouvrir(undefined)
                     defaut.onChoisir()
                   }}
                 >
@@ -383,7 +395,7 @@ export function OrchestratorModelSelector({
                     : undefined
                 }
                 onglet={ongletMatrice}
-                onOnglet={setOngletMatrice}
+                onOnglet={fil === undefined ? setOngletPropre : partage.ouvrir}
                 onSelect={onSelect}
                 onClose={() => dropdownRef.current?.removeAttribute('open')}
               />
