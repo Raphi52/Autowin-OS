@@ -10,7 +10,7 @@ import { tourRefusePourAutoLancer } from './veille-candidats-message'
 import React, { Fragment, memo, Profiler, useRef, useState } from 'react'
 import { langueCourante } from '../langue'
 import { traduireChatFil, useTextesChatFil } from '../textes-ecrans/chat-fil'
-import { noterRenduMessage } from './rendu-long'
+import { noterRenduMessage, tailleDuMessage } from './rendu-long'
 import { BarriereErreur } from './BarriereErreur'
 import { promptDuClic } from './bouton-prompt-html'
 import { Markdown } from './Markdown'
@@ -426,18 +426,6 @@ function sentImageArtifact(file: AttachmentMeta, index: number): ChatArtifact | 
     url: file.thumbnail,
     source: { provider: 'utilisateur' }
   }
-}
-
-/** Le prompt utilisateur qui a DÉCLENCHÉ le tour affiché à `index` (le renvoi/reprise s'y rattache). */
-
-/** Signes du texte et des parties textuelles d'un message : un ordre de grandeur, jamais le texte. */
-function tailleDuMessage(message: Msg): number {
-  if (message.role === 'user')
-    return typeof message.content === 'string' ? message.content.length : 0
-  let n = 0
-  if (Array.isArray(message.parts))
-    for (const p of message.parts) if ('text' in p && typeof p.text === 'string') n += p.text.length
-  return n
 }
 
 /**

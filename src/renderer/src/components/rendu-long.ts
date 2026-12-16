@@ -5,6 +5,7 @@ import {
   type ListeDeGel,
   type MessageDeGel
 } from '../../../shared/gel-detector'
+import type { Msg } from './chat-view-types'
 
 /**
  * QUELLE VUE tient le fil d'affichage — ce que `renderer:longtask` ne disait pas.
@@ -130,6 +131,29 @@ export function sousBlocDominant(id: string, maintenant: number = Date.now()): s
  * fix-ok: cause mesurée 2026-10-22 — sans ce registre, le gel du fil ne nomme aucun message (réinjection : 3 tests rouges).
  */
 const rendusDeMessages: Array<Omit<MessageDeGel, 'rendus'> & { a: number }> = []
+
+/** Volume textuel fourni au rendu, en signes, sans copier ni sérialiser le message.
+ * Les blocs Raisonnement et Actions sont rendus même repliés et vivent hors de `parts`.
+ * Le statut courant reprend la dernière action du journal, on ne le compte qu'une fois.
+ */
+export function tailleDuMessage(message: Msg): number {
+  if (message.role === 'user')
+    return typeof message.content === 'string' ? message.content.length : 0
+  let taille = (message.reasoning?.length ?? 0) + (message.lookDecode?.length ?? 0)
+  if (!message.done) taille += message.apercu?.length ?? 0
+  if (message.providerStatusLog?.length) {
+    for (const ligne of message.providerStatusLog) taille += ligne.length
+  } else taille += message.providerStatus?.length ?? 0
+  if (Array.isArray(message.parts)) {
+    for (const part of message.parts) {
+      if ('text' in part && typeof part.text === 'string') taille += part.text.length
+    }
+  }
+  for (const reponse of message.reponsesRemplacees ?? []) {
+    for (const part of reponse.parts) taille += part.text.length
+  }
+  return taille
+}
 
 export function noterRenduMessage(
   rendu: Omit<MessageDeGel, 'rendus'>,
