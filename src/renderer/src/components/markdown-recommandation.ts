@@ -8,6 +8,7 @@
  */
 
 import type { AsstMsg, Msg } from './chat-view-types'
+import { demandeDuDernierTour, sansAvisDeLApp } from '../../../shared/echange-du-fil'
 import { ANCRE_DU_MODE_AUTO } from '../../../shared/envoi-du-mode-auto'
 import { normaliserPisteCible } from '../../../shared/scout-cible-lecture'
 import { lireRecommandation, texteDesParties } from '../../../shared/recommandation'
@@ -18,9 +19,9 @@ export function extractRecommendation(text: string): string | null {
   return lireRecommandation(text).recommandation
 }
 
-/** Texte brut (avec la ligne technique du prompt) du DERNIER message de l'agent. */
+/** Texte brut (avec la ligne technique du prompt) de la DERNIÈRE réponse de l'agent. */
 export function texteDernierAssistant(fil: readonly Msg[]): string | null {
-  const dernier = [...fil].reverse().find((m) => m.role === 'assistant') as AsstMsg | undefined
+  const dernier = sansAvisDeLApp(fil).findLast((m): m is AsstMsg => m.role === 'assistant')
   if (!dernier) return null
   return texteDesParties(dernier.parts ?? [])
 }
@@ -29,7 +30,7 @@ export function texteDernierAssistant(fil: readonly Msg[]): string | null {
 export function reponseCourante(
   fil: readonly Msg[]
 ): (AsstMsg & { messageId?: string }) | undefined {
-  const dernier = fil.at(-1)
+  const dernier = sansAvisDeLApp(fil).at(-1)
   if (dernier?.role !== 'assistant' || dernier.done === false || dernier.error) return undefined
   if (dernier.status && dernier.status !== 'completed') return undefined
   return dernier
@@ -52,7 +53,8 @@ export function estMessageAutomatique(message: Extract<Msg, { role: 'user' }>): 
 }
 
 /** Ne jamais déduire une autorisation du texte de l'ancre recopiée par l'agent. */
-export function demandeDirecte(fil: readonly Msg[]): string {
+export function demandeDirecte(filAvecAvis: readonly Msg[]): string {
+  const fil = sansAvisDeLApp(filAvecAvis)
   const message = fil.at(-2)
   if (message?.role !== 'user' || message.orientation || estMessageAutomatique(message)) return ''
   const demande = (message.content ?? '').trim()
@@ -84,11 +86,14 @@ export function estUneReleve(texte: string): boolean {
 export const PROMPT_NOUVELLE_CIBLE = DEBUT_RELEVE + '. Présente les choix et attends ma décision.'
 
 /** Les boutons, Tab et le moteur se fondent sur la même réponse achevée et la même demande. */
-export function lireSuitesDuFil(fil: readonly Msg[], depotPresent = true): LectureSuites {
+export function lireSuitesDuFil(filAvecAvis: readonly Msg[], depotPresent = true): LectureSuites {
+  const fil = sansAvisDeLApp(filAvecAvis)
   const reponse = reponseCourante(fil)
   return lireSuites(
     reponse ? texteDernierAssistant([reponse]) : null,
-    demandeDirecte(fil) || undefined,
+    // Le texte reçu, pas `demandeDirecte` : une suite cliquée ou envoyée par le mode auto y serait
+    // « inconnue », et une publication que personne n'a demandée reviendrait en ordre de tri.
+    demandeDuDernierTour(fil),
     depotPresent
   )
 }

@@ -26,6 +26,7 @@ import { langueCourante } from '../langue'
 import { TEXTES_EN, TEXTES_FR, traduireChatFil } from '../textes-ecrans/chat-fil'
 import type { ModelQuotaSnapshot } from '../../../shared/model-quotas'
 import { estUneRepriseApresQuota } from '../../../shared/reprise-quota'
+import { sansAvisDeLApp } from '../../../shared/echange-du-fil'
 import { ANCRE_DU_MODE_AUTO } from '../../../shared/envoi-du-mode-auto'
 import { porteLeMarqueurRetraitGc } from '../../../shared/marqueur-retrait-gc'
 import {
@@ -83,7 +84,7 @@ export {
  * sa cible et travaille dessus. Exiger de lui une ligne `CIBLE:` couperait une chaine saine.
  */
 export function dernierTourEstUnScout(fil: readonly Msg[]): boolean {
-  const dernier = [...fil].reverse().find((m) => m.role === 'assistant') as AsstMsg | undefined
+  const dernier = sansAvisDeLApp(fil).findLast((m): m is AsstMsg => m.role === 'assistant')
   const phases = (dernier?.parts ?? []).flatMap((part) =>
     part.kind === 'action' ? (part.pipeline ?? []) : []
   )
@@ -1472,7 +1473,8 @@ function decisionScout(texte: string): string | Extract<DecisionAuto, { action: 
 }
 
 /** La SEULE porte qui autorise un envoi automatique. Tout le reste de la vue s'y plie. */
-export function deciderRelanceAuto(entree: EntreeDecisionAuto): DecisionAuto {
+export function deciderRelanceAuto(recue: EntreeDecisionAuto): DecisionAuto {
+  const entree = { ...recue, fil: sansAvisDeLApp(recue.fil) }
   const decision = deciderSuiteAuto(entree)
   // Le garde-fou de la chaîne ne retient que ce qui PAIERAIT un tour : envoi immédiat ou programmé.
   if (decision.action !== 'envoyer' && decision.action !== 'programmer') return decision

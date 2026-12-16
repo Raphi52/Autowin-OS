@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AppCommandBus } from './commands'
+import { configureAutowinAppDataBase } from '../app/app-data'
 import { ConversationStore } from '../store/conversations'
 
 /**
@@ -31,6 +35,21 @@ function busAvecConversation(): AppCommandBus {
   conversations.append(c.id, { role: 'assistant', content: 'je differencie les trois etats' })
   return new AppCommandBus({ conversations } as never, () => undefined)
 }
+
+/*
+ * SON PROPRE DOSSIER DE DONNEES. Dans celui que partagent tous les tests, `activity/conv-1.jsonl`
+ * grossit a chaque passe (2,9 Mo mesures) : ce fichier le relisait page apres page, 12 s seul et
+ * plus de 20 s sous charge, donc rouge par delai sans aucun defaut.
+ */
+let racine = ''
+beforeAll(() => {
+  racine = mkdtempSync(join(tmpdir(), 'autowin-retrospective-'))
+  configureAutowinAppDataBase(racine)
+})
+afterAll(() => {
+  configureAutowinAppDataBase(undefined)
+  rmSync(racine, { recursive: true, force: true })
+})
 
 describe('retrospective : l orchestrateur peut regarder son propre travail', () => {
   it('figure dans le catalogue REELLEMENT rendu au modele', () => {

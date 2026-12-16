@@ -66,12 +66,12 @@ export const BRAIN_INJECTION_POINTS: readonly BrainInjectionPoint[] = [
     sites: [
       {
         file: 'src/main/orchestration/orchestrator-parcours-sequentiel.ts',
-        anchor: ': await (this.deps.retrieveBrain ?? retrieveBrainContext)(task, {'
+        anchor: ': await (orch.deps.retrieveBrain ?? retrieveBrainContext)(task, {'
       },
       // Brain PERSO : interrogé en même temps, une seule trace pour les deux.
       {
         file: 'src/main/orchestration/orchestrator-parcours-sequentiel.ts',
-        anchor: '? (this.deps.retrieveBrain ?? retrieveBrainContext)(task, {'
+        anchor: '? (orch.deps.retrieveBrain ?? retrieveBrainContext)(task, {'
       }
     ],
     trace: {

@@ -1,0 +1,479 @@
+/**
+ * UN TOUR DE CHAT, DE SA RÉCEPTION À L'ENVOI DE SON TRAVAIL — sur l'assemblage réel.
+ *
+ * Le vrai `AutowinOS`, le vrai pilote, les vraies commandes, la vraie copie de fil et la vraie
+ * publication travaillent sur un dépôt jetable, dont le distant est un dépôt nu du même dossier. Seul
+ * le modèle est simulé, jusqu'au geste de son contrôle d'écriture, qui demande la copie par fichier
+ * comme le fait Claude. Chaque cas se juge sur ce qui a bougé : le dossier partagé, sa branche, le
+ * distant, et ce que le fil dit à la personne.
+ */
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defautDeCloture } from '../../shared/rubriques-de-cloture'
+import { lireSuites } from '../../shared/prompt-suivant'
+import {
+  NOM_DEMANDE_DE_COPIE,
+  NOM_REPONSE_DE_COPIE,
+  type ReponseDeCopie
+} from '../../shared/copie-a-la-demande'
+import { AgentPilot } from '../agent-pilot/agent-pilot'
+import { creerSuiviDesPublications } from '../git/publications-en-vol'
+import { AppCommandBus } from '../commands/commands'
+import { armerCopieALaDemande } from '../copies/copie-a-la-demande-app'
+import { dossierDeLectureDuFil } from '../conversations/bascule-dossier-conversation'
+import { creerLeDossierDuTour } from '../ipc/chat-dossier-du-tour'
+import { creerLeTourDuChat } from '../ipc/chat-tour'
+import {
+  creerDepotJetable,
+  demonterOs,
+  monterOsReel,
+  type DepotJetable
+} from '../orchestration/e2e-chaine.harness'
+import type {
+  Message,
+  ProviderAdapter,
+  SendOptions,
+  SendResult,
+  StreamChunk
+} from '../providers/types'
+import { attendreEcrituresJournal } from '../runs/turn-journal'
+import { ConversationStore } from '../store/conversations'
+import { reprisesDePublication } from '../verify/controles-de-publication'
+import { ActiveChatTurns } from './active-chat-turns'
+import { creerAvisAvantTour } from './avis-avant-tour'
+import { createRunPilotChat } from './run-pilot-chat'
+
+vi.mock('electron', () => ({
+  app: { getPath: () => '', isPackaged: false, getVersion: () => '0.0.0', on: vi.fn() },
+  BrowserWindow: { getAllWindows: () => [] },
+  ipcMain: { handle: vi.fn(), on: vi.fn() },
+  Notification: class {},
+  shell: {}
+}))
+
+// Un dépôt, son distant, une copie et leurs commandes git par cas.
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 })
+
+const FICHIER = 'facture.txt'
+const AVANT = 'total : 10\n'
+const APRES = 'total : 12\n'
+const CLOTURE = [
+  'Le total de la facture est corrigé.',
+  '',
+  '✅ Fait',
+  '1. Total corrigé dans facture.txt.',
+  '',
+  '📍 Maintenant',
+  'Le total vaut 12.',
+  '',
+  '⏳ Reste à faire',
+  'Relire les autres factures.',
+  '',
+  '👉 Recommandé',
+  'Relis les autres factures.',
+  'AUTOWIN_PROMPT_V1: [80] Relis les autres factures.'
+].join('\n')
+
+/** Ce que fait le modèle pendant UN appel, puis ce qu'il répond. */
+interface Appel {
+  ecrit?: string
+  outils?: string[]
+  dit: string
+}
+
+class ModeleSimule implements ProviderAdapter {
+  // Claude : le seul dont l'app sert les outils directs et ouvre la copie à la première écriture.
+  readonly id = 'claude'
+  readonly supportsExecution = true
+  readonly appels: Appel[] = []
+  readonly consignes: string[] = []
+  servir?: (nom: string, args: Record<string, unknown>) => Promise<unknown>
+  constructor(private readonly racine: string) {}
+
+  async auth(): Promise<boolean> {
+    return true
+  }
+
+  async *send(
+    messages: Message[],
+    options: SendOptions = {}
+  ): AsyncGenerator<StreamChunk, SendResult, void> {
+    const rendre = (text: string): SendResult => ({ provider: this.id, text, systemInjected: true })
+    // Titre, rangement, ligne de compréhension : des appels annexes, jamais le tour.
+    if (options.model === 'petit') return rendre('')
+    this.consignes.push(messages.map((m) => m.content).join('\n'))
+    const appel = this.appels.shift()
+    if (!appel) throw new Error('appel au modèle de trop : ' + this.consignes.at(-1)?.slice(-400))
+    for (const nom of appel.outils ?? []) await this.servir?.(nom, { nom: 'look' })
+    if (!appel.ecrit) return rendre(appel.dit)
+    // Les battements d'outils du CLI : c'est par eux que le pilote sait ce que le modèle a fait.
+    yield { delta: '', status: `Read · ${FICHIER}` }
+    const dossier = await this.dossierDEcriture(options)
+    yield { delta: '', status: `Edit · ${FICHIER}` }
+    writeFileSync(join(dossier, FICHIER), appel.ecrit, 'utf8')
+    return {
+      ...rendre(appel.dit),
+      executionEvidence: [
+        {
+          type: 'file_change',
+          kind: 'mutation',
+          status: 'completed',
+          ok: true,
+          summary: `${FICHIER} modifié`
+        },
+        {
+          type: 'command_execution',
+          kind: 'verification',
+          status: 'completed',
+          ok: true,
+          summary: 'total relu',
+          command: 'npm test',
+          exitCode: 0
+        }
+      ]
+    }
+  }
+
+  /** Le geste du contrôle d'écriture du CLI : il demande la copie par fichier, puis y écrit. */
+  private async dossierDEcriture(options: SendOptions): Promise<string> {
+    const cwd = options.workspaceCwd!
+    const dossier = mkdtempSync(join(this.racine, 'controle-'))
+    const arreter = await armerCopieALaDemande({
+      dossier,
+      conversationId: options.conversationId,
+      cwd,
+      intervalleMs: 5
+    })
+    try {
+      writeFileSync(join(dossier, NOM_DEMANDE_DE_COPIE), '{}')
+      const reponse = join(dossier, NOM_REPONSE_DE_COPIE)
+      // Aucune conf posée : ce tour n'attend pas de copie, il écrit là où il est.
+      if (!existsSync(join(dossier, 'copie-a-la-demande.json'))) return cwd
+      await vi.waitFor(() => expect(existsSync(reponse)).toBe(true), { timeout: 30_000 })
+      const rendue = JSON.parse(readFileSync(reponse, 'utf8')) as ReponseDeCopie
+      if (!rendue.ok) throw new Error(rendue.raison)
+      return rendue.chemin
+    } finally {
+      arreter()
+    }
+  }
+}
+
+const ouverts: (() => Promise<void>)[] = []
+afterEach(async () => {
+  for (const fermer of ouverts.splice(0)) await fermer()
+  vi.restoreAllMocks()
+})
+
+/** L'application câblée comme au démarrage (`ipc/chat.ts`), fenêtre et modèle exceptés. */
+async function ouvrirApp(options: { copieParFil?: boolean; controle?: boolean } = {}) {
+  const jetable: DepotJetable = creerDepotJetable(FICHIER, AVANT)
+  const { depot, racine } = jetable
+  const git = (cwd: string, ...args: string[]): string =>
+    execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+  if (options.controle) {
+    // Le contrôle que ce dépôt déclare : il juge vraiment le contenu qui part.
+    writeFileSync(
+      join(depot, 'package.json'),
+      JSON.stringify({ name: 'jetable', scripts: { test: 'node controle.cjs' } })
+    )
+    writeFileSync(
+      join(depot, 'controle.cjs'),
+      `process.exit(/total : 1[02]/.test(require('fs').readFileSync('${FICHIER}', 'utf8')) ? 0 : 1)`
+    )
+    git(depot, 'add', '.')
+    git(depot, 'commit', '-m', 'contrôle')
+    git(depot, 'push', '--quiet')
+  }
+  const depart = git(depot, 'rev-parse', 'HEAD')
+
+  const modele = new ModeleSimule(racine)
+  const os = await monterOsReel(depot, modele)
+  os.setAutoClose(true)
+  os.setGitApresFil(true)
+  // Les appels annexes partent sur le modèle des sous-agents : le modèle simulé les reconnaît à ce nom.
+  os.roles.setBinding('subagent', { provider: modele.id, model: 'petit' })
+  const reglage = join(racine, 'copie-par-fil.json')
+  writeFileSync(reglage, JSON.stringify({ actif: options.copieParFil ?? true }))
+  const bus = new AppCommandBus(os, () => undefined)
+  const dossierDuTour = (id?: string): string =>
+    dossierDeLectureDuFil(
+      id ? os.conversations.get(id)?.projectPath : undefined,
+      os.executionWorkspace
+    )
+  const pilot = new AgentPilot(os.registry, os.roles, bus, undefined, undefined, dossierDuTour, {
+    demarrer: (async (lanceur: { exec: NonNullable<ModeleSimule['servir']> }) => {
+      modele.servir = lanceur.exec
+      return {
+        configMcp: () => '{}',
+        nomsExposes: () => [],
+        arreter: async () => undefined
+      }
+    }) as never
+  })
+  const activeChatTurns = new ActiveChatTurns()
+  const ajouter = vi.fn()
+  const ctx = {
+    os,
+    bus,
+    activeChatTurns,
+    appDataRoot: undefined,
+    agentModelsReady: Promise.resolve(),
+    agentModels: [],
+    broadcast: () => undefined,
+    dossierDuTour,
+    fichesDeDemande: {},
+    journalDesBesoins: { noterTour: async () => null },
+    mascotteDuBureau: { finDeTour: () => undefined },
+    publicationsEnVol: creerSuiviDesPublications()
+  }
+  const avisAvantTour = creerAvisAvantTour({ fil: os.conversations, rafraichir: () => undefined })
+  const lancerTour = createRunPilotChat({
+    os,
+    pilot,
+    bus,
+    activeChatTurns,
+    causalTrace: {
+      preparerEcriture: () => undefined,
+      nextSequence: () => 0,
+      readConversationBestEffort: () => [],
+      append: () => undefined
+    },
+    pendingDirectives: new Map(),
+    turnJournalRoot: join(racine, 'tours'),
+    isolatedTestInstance: false,
+    broadcast: () => undefined,
+    drainPendingDirectives: () => [],
+    notifyWatchdogWorkflowIncident: () => undefined,
+    watchdogEngine: () => undefined,
+    libererLesAvisDAvantTour: (id: string) => avisAvantTour.liberer(id)
+  } as never)
+  const dossierDuFil = creerLeDossierDuTour(ctx as never, {
+    avisAvantTour,
+    reglageCopieParFil: () => reglage
+  })
+  const { tourCompteDesReception } = creerLeTourDuChat(
+    ctx as never,
+    {
+      ...dossierDuFil,
+      // Un appel annexe au petit modèle, sans effet sur la fin du tour.
+      rangerSurLePremierMessage: async () => undefined,
+      lancerTour,
+      avisAvantTour,
+      notifierFinDeTour: () => undefined,
+      suiviGitApresFil: { file: { ajouter } },
+      suiviDesPlans: {},
+      reparationDuRefus: {},
+      planifierLeMenageDesCopies: () => undefined
+    } as never
+  )
+  const { id } = os.conversations.create({ title: 'Factures', provider: modele.id })
+  ouverts.push(async () => {
+    reprisesDePublication.annuler(id)
+    await attendreEcrituresJournal()
+    await demonterOs(os, jetable)
+  })
+
+  async function tour(demande: string, appels: Appel[], politique: { fond?: boolean } = {}) {
+    modele.appels.push(...appels)
+    const avant = modele.consignes.length
+    const passes = (os.conversations.get(id)?.messages ?? []).map((m) => ({
+      role: m.role,
+      content: m.content
+    }))
+    const resultat = await tourCompteDesReception(
+      politique.fond ? undefined : ({} as never),
+      [...passes, { role: 'user', content: demande }],
+      id,
+      undefined,
+      undefined,
+      politique.fond ? { background: true, readOnly: false, maxIterations: 6 } : undefined
+    )
+    await publicationFinie()
+    return { ...resultat, appels: modele.consignes.slice(avant) }
+  }
+  /** La publication suit le tour sans le retenir : elle se constate, elle ne se devine pas. */
+  async function publicationFinie(): Promise<void> {
+    await vi.waitFor(() => expect(ctx.publicationsEnVol.conversations()).toEqual([]), {
+      timeout: 60_000
+    })
+    await (os as unknown as { chatTurnPublications: Promise<unknown> }).chatTurnPublications
+    // L'annonce dans le fil suit le rapport d'une microtâche.
+    await new Promise((suite) => setTimeout(suite, 20))
+  }
+  return {
+    os,
+    bus,
+    id,
+    modele,
+    depot,
+    ajouter,
+    tour,
+    publicationFinie,
+    /** Où est arrivé le travail : dossier partagé, sa branche, le distant. */
+    etat: () => ({
+      dossier: readFileSync(join(depot, FICHIER), 'utf8') === APRES,
+      branche: git(depot, 'rev-parse', 'HEAD') !== depart,
+      distant: git(join(racine, 'origin.git'), 'rev-parse', 'main') !== depart
+    }),
+    copie: () => os.conversations.get(id)?.copieDuFil?.chemin,
+    fil: () => os.conversations.get(id)?.messages ?? [],
+    /** Ce que l'app a écrit elle-même dans le fil. */
+    avis: () =>
+      (os.conversations.get(id)?.messages ?? [])
+        .filter((m) => m.role === 'assistant' && !m.turnId)
+        .map((m) => m.content)
+        .join('\n')
+  }
+}
+
+const DEMANDE = 'Corrige la facture.'
+const corrige = (dit = CLOTURE): Appel => ({ ecrit: APRES, dit })
+
+describe('une lecture', () => {
+  it.each([false, true])(
+    'un outil direct, un seul appel au modèle, rien à publier (en arrière-plan : %s)',
+    async (fond) => {
+      const app = await ouvrirApp()
+      const dit = 'La note dit que la facture est à relire.'
+      const { ok, text, appels } = await app.tour(
+        'Que dit la note sur les factures ?',
+        [{ outils: ['skill_charger'], dit }],
+        { fond }
+      )
+      expect({ ok, text, appels: appels.length }).toEqual({ ok: true, text: dit, appels: 1 })
+      // Ni copie, ni bloc de fin réclamé, ni avis : la question et sa réponse, rien d'autre.
+      expect(app.fil().map((m) => m.role)).toEqual(['user', 'assistant'])
+      expect(app.copie()).toBeUndefined()
+      expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
+      expect(app.ajouter).not.toHaveBeenCalled()
+    }
+  )
+})
+
+describe('une modification autorisée', () => {
+  it('avec ses quatre rubriques : un seul appel, le travail de la copie entre, puis part à la passe', async () => {
+    const app = await ouvrirApp()
+    const { text, appels } = await app.tour(DEMANDE, [corrige()])
+    expect(appels).toHaveLength(1)
+    expect(defautDeCloture(text ?? '')).toBeUndefined()
+    expect(lireSuites(text).principale).toBe('Relis les autres factures.')
+    expect(app.copie()).toBeDefined()
+    expect(app.etat()).toEqual({ dossier: true, branche: true, distant: false })
+    expect(app.ajouter).toHaveBeenCalledOnce()
+  })
+
+  it('sans ses rubriques : une relance, une seule, et une seule publication', async () => {
+    const app = await ouvrirApp({ copieParFil: false })
+    const publier = vi.spyOn(app.os, 'publishChatTurn')
+    const { text, appels } = await app.tour(DEMANDE, [
+      corrige('La facture est corrigée.'),
+      { dit: CLOTURE }
+    ])
+    expect(appels).toHaveLength(2)
+    expect(appels[1]).toContain('<relance_automatique>')
+    expect(text).toBe(CLOTURE)
+    expect(publier).toHaveBeenCalledOnce()
+    // Sans copie, la publication du tour va jusqu'au distant.
+    expect(app.etat()).toEqual({ dossier: true, branche: true, distant: true })
+  })
+})
+
+describe('une interdiction de la personne tient dès le premier passage et jusqu’au bout du fil', () => {
+  const SANS_RIEN = 'Corrige la facture, sans commit ni push.'
+
+  it.each([
+    { cas: 'dans le dossier partagé', copieParFil: false, dossier: true },
+    { cas: 'depuis la copie du fil', copieParFil: true, dossier: false }
+  ])('$cas : rien n’est commité ni envoyé', async ({ copieParFil, dossier }) => {
+    const app = await ouvrirApp({ copieParFil })
+    await app.tour(SANS_RIEN, [corrige()])
+    expect(app.etat()).toEqual({ dossier, branche: false, distant: false })
+    expect(app.ajouter).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(app.avis()).toMatch(/Envoi refusé : .*interdit/), {
+      timeout: 20_000
+    })
+    // Le travail n'est pas perdu : il est là où le modèle l'a écrit.
+    expect(readFileSync(join(app.copie() ?? app.depot, FICHIER), 'utf8')).toBe(APRES)
+  })
+
+  it('« sans push » : le travail entre en local, rien ne part', async () => {
+    const app = await ouvrirApp()
+    await app.tour('Corrige la facture, sans push.', [corrige()])
+    expect(app.etat()).toEqual({ dossier: true, branche: true, distant: false })
+    expect(app.ajouter).not.toHaveBeenCalled()
+  })
+
+  it('le tour suivant, envoyé par le mode auto, ne la lève pas, même après réouverture', async () => {
+    const app = await ouvrirApp()
+    await app.tour(SANS_RIEN, [corrige()])
+    const relu = new ConversationStore()
+    relu.hydrate(JSON.parse(JSON.stringify(app.os.conversations.list())))
+    app.os.conversations.hydrate(relu.list())
+    await app.tour(
+      'Corrige aussi le titre puis publie la facture. (Mode auto — dernière demande de ' +
+        `l'utilisateur : « ${SANS_RIEN} ». Ce message n'a PAS été tapé par l'utilisateur.)`,
+      [{ ecrit: 'total : 12\ntitre : facture\n', dit: CLOTURE }]
+    )
+    expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
+    expect(app.ajouter).not.toHaveBeenCalled()
+  })
+
+  it('une tâche de fond ne publie pas : personne ne l’a demandé ici', async () => {
+    const app = await ouvrirApp()
+    const { text, appels } = await app.tour(DEMANDE, [corrige()], { fond: true })
+    // La même réponse qu'à l'écran, au même prix. Seul l'envoi attend une personne.
+    expect({ text, appels: appels.length }).toEqual({ text: CLOTURE, appels: 1 })
+    expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
+    await vi.waitFor(() => expect(app.avis()).toContain('Envoi refusé'), { timeout: 20_000 })
+  })
+})
+
+describe('sans preuve, rien ne part', () => {
+  it.each([true, false])(
+    'le contrôle du projet est rouge (copie par fil : %s)',
+    async (copieParFil) => {
+      const app = await ouvrirApp({ copieParFil, controle: true })
+      await app.tour(DEMANDE, [{ ecrit: 'total : faux\n', dit: CLOTURE }])
+      expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
+      await vi.waitFor(() => expect(app.avis()).toContain('Envoi refusé'), { timeout: 20_000 })
+      expect(app.ajouter).not.toHaveBeenCalled()
+    }
+  )
+
+  describe('le contrôle ne peut pas s’exécuter', () => {
+    const enAttente = async (demande = DEMANDE) => {
+      const app = await ouvrirApp({ controle: true })
+      const controler = app.bus.verifierAvantPublication.bind(app.bus)
+      vi.spyOn(app.bus, 'verifierAvantPublication')
+        .mockResolvedValueOnce({ statut: 'non-verifie', raison: 'npm introuvable' })
+        .mockImplementation(controler)
+      await app.tour(demande, [corrige()])
+      expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
+      expect(app.avis()).toContain('npm introuvable')
+      return {
+        ...app,
+        rendreLeControle: async () => {
+          reprisesDePublication.disponible(app.copie()!, 'tests')
+          reprisesDePublication.disponible(app.depot, 'tests')
+          await app.publicationFinie()
+        }
+      }
+    }
+
+    it('le travail attend, puis entre de lui-même une fois vérifié', async () => {
+      const app = await enAttente()
+      await app.rendreLeControle()
+      expect(app.etat()).toEqual({ dossier: true, branche: true, distant: false })
+    })
+
+    it('un refus écrit entre-temps l’emporte sur la reprise', async () => {
+      const app = await enAttente()
+      app.os.conversations.append(app.id, { role: 'user', content: 'Finalement, ne commite rien.' })
+      await app.rendreLeControle()
+      expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
+    })
+  })
+})

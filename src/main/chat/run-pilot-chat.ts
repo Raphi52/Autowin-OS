@@ -28,6 +28,7 @@ import {
   type SourceDuRun
 } from './dernier-run-entier'
 import type { AttachmentMeta, Msg } from '../store/conversations'
+import { estAvisDeLApp, sansAvisDeLApp } from '../../shared/echange-du-fil'
 import { texteDesParties } from '../../shared/recommandation'
 import { estRelanceSansObjet } from '../../shared/relance-sans-objet'
 import type { TurnJournalEvent } from '../runs/turn-journal'
@@ -265,11 +266,25 @@ function choisirModele(
   }
 }
 
+/** La réponse que « go » relance : la dernière de l'échange, pas l'avis que l'app a posé dessous. */
+function reponseARelancer(
+  fenetre: MessagesDuFil,
+  reponses: ReadonlyMap<string, Msg>
+): MessagesDuFil[number] | undefined {
+  if (!estRelanceSansObjet(fenetre.at(-1)?.content ?? '')) return undefined
+  const estAvis = (m: MessagesDuFil[number]): boolean => {
+    const stocke = m.role === 'assistant' ? reponses.get(m.content) : undefined
+    return stocke !== undefined && estAvisDeLApp(stocke)
+  }
+  const derniere = sansAvisDeLApp(fenetre.slice(0, -1), estAvis).at(-1)
+  return derniere?.role === 'assistant' && !estAvis(derniere) ? derniere : undefined
+}
+
 /** Les retours d'outils sont destinés au modèle. Ils ne peuvent pas devenir
  * la cible de « go », même s'ils contiennent une proposition bien formée. */
 function texteRelancable(message: Msg | undefined): string | undefined {
   if (!message) return undefined
-  if (message.status && message.status !== 'completed') return ''
+  if (message.error || (message.status && message.status !== 'completed')) return ''
   return message.parts?.length ? texteDesParties(message.parts) : message.content
 }
 
@@ -316,6 +331,7 @@ function preparerHistorique(
     m.role === 'assistant' ? reponses.get(m.content)?.parts : undefined
   // Le DERNIER run seulement : relire chaque run en entier ferait grossir tout le fil.
   const rangDernierRun = rangDuDernierRun(fenetre, partsDuMessage)
+  const aRelancer = reponseARelancer(fenetre, reponses)
   const safe = fenetre.map((m, rang) => {
     const reponse = m.role === 'assistant' ? reponses.get(m.content) : undefined
     const parts = reponse?.parts
@@ -339,11 +355,7 @@ function preparerHistorique(
     return {
       role: m.role,
       content: guardString(pourLeModele, 'content'),
-      ...(m.role === 'assistant' &&
-      rang === fenetre.length - 2 &&
-      estRelanceSansObjet(fenetre[rang + 1].content)
-        ? { textePourRelance: texteRelancable(reponse) }
-        : {}),
+      ...(m === aRelancer ? { textePourRelance: texteRelancable(reponse) } : {}),
       ...(m.role === 'user' && orientations.has(m.content) ? { orientation: true } : {}),
       // Tour arrete : le message suivant explique les deux lignes que le CLI insere a la reprise
       // (`reprise-apres-arret.ts`). Le renderer n'envoie pas le statut, le store l'a.
