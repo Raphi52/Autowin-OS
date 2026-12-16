@@ -940,6 +940,52 @@ describe('creerLecteurDesFilsCollegues — les fils des AUTRES postes', () => {
     expect((await etats())['conv-b5']).toBe('echec')
   })
 
+  /** Un dossier du Board où Bob a un fil de lot sans état : seule la dernière réponse du fil le dit. */
+  const dossierAvecUnLot = (reponse: string): string => {
+    const { partage, bob } = deuxPostes()
+    const reecrire = (nom: string, champs: (lu: Record<string, unknown[]>) => object): void => {
+      const fichier = join(bob, 'fils', nom)
+      const lu = JSON.parse(readFileSync(fichier, 'utf8'))
+      writeFileSync(fichier, JSON.stringify({ ...lu, ...champs(lu) }))
+    }
+    const lot = { chef: 'conv-chef', rang: 1, total: 2 }
+    reecrire('index.json', ({ fils }) => ({ fils: [{ ...(fils[0] as object), lot }] }))
+    reecrire('conv-b1.json', ({ messages }) => ({
+      messages: [{ ...(messages[0] as object), role: 'assistant', texte: reponse }]
+    }))
+    return partage
+  }
+  const REUSSI = '✅ Workflow terminé · statut succeeded'
+  const ECHOUE = 'Échec du workflow : la copie de travail a expiré'
+  /** L'état du lot de Bob, relu au même instant dans le dossier que `ou` désigne à l'appel. */
+  const etatDuLot = (ou: () => string): (() => Promise<unknown>) => {
+    const lecteur = creerLecteurDesFilsCollegues({
+      ou: () => ({ dossier: ou(), poste: 'moi' }),
+      maintenant: () => 0
+    })
+    return async () => (await lecteur.lireIndex()).collegues[0]?.fils[0]?.lot?.etat
+  }
+
+  it('le dossier du Board change pendant une lecture : chacun reçoit l’index du sien', async () => {
+    const [ancien, nouveau] = [dossierAvecUnLot(REUSSI), dossierAvecUnLot(ECHOUE)]
+    let dossier = ancien
+    const etat = etatDuLot(() => dossier)
+    const avant = etat()
+    dossier = nouveau
+    const apres = etat()
+    expect(await avant).toBe('fini')
+    expect(await apres).toBe('echec')
+    expect(await etat()).toBe('echec')
+  })
+
+  it('le même fil de lot relu dans l’ancien dossier est rouvert dans le nouveau', async () => {
+    let dossier = dossierAvecUnLot(REUSSI)
+    const etat = etatDuLot(() => dossier)
+    expect(await etat()).toBe('fini')
+    dossier = dossierAvecUnLot(ECHOUE)
+    expect(await etat()).toBe('echec')
+  })
+
   it('un dossier du Board injoignable rend l’erreur, aucun collègue', async () => {
     const lecteur = creerLecteurDesFilsCollegues({
       ou: () => ({ dossier: join(temp(), 'absent'), poste: 'moi' })

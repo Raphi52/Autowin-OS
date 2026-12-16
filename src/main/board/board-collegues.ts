@@ -12,7 +12,7 @@
  *
  * Un partage réseau peut être lent ou injoignable (hors VPN) : la relecture ne bloque jamais le
  * calcul du Board (canal à part), deux relectures sont espacées d'au moins `DELAI_ENTRE_LECTURES_MS`,
- * et un fichier inchangé (même date, même taille) n'est pas relu.
+ * et un fichier inchangé (même date, même taille) n'est pas relu (`lecture-index.ts`).
  */
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -26,6 +26,11 @@ import type {
 } from '../../shared/board-collegues'
 import { nomDuPosteLisible } from '../../shared/board-nom-du-poste'
 import { objetOuNull as objet } from '../../shared/is-record'
+import {
+  creerLectureSiChange,
+  creerRelectureEspacee,
+  type EmplacementDuBoard
+} from './lecture-index'
 
 export const FORMAT_LU = 'autowin-board/1'
 export const DELAI_ENTRE_LECTURES_MS = 15_000
@@ -190,7 +195,7 @@ export function boardDuCollegue(poste: string, contenu: string): BoardDUnCollegu
 }
 
 export interface LecteurDesCollegues {
-  /** Les Boards des autres postes ; relus au plus toutes les `delaiMs`, jamais deux à la fois. */
+  /** Les Boards des autres postes ; relus au plus toutes les `delaiMs`, un à la fois par dossier. */
   lire: () => Promise<BoardsDesCollegues>
 }
 
@@ -199,16 +204,11 @@ export function creerLecteurDesCollegues(deps: {
    * Le dossier du Board choisi sur ce poste, et le sous-dossier de CE poste, qu'on ne relit pas (ce
    * sont nos propres post-it) ; `null` = aucun dossier, donc aucun collègue.
    */
-  ou: () => { dossier: string; poste: string } | null
+  ou: () => EmplacementDuBoard | null
   maintenant?: () => number
   delaiMs?: number
 }): LecteurDesCollegues {
-  const maintenant = deps.maintenant ?? Date.now
-  const delaiMs = deps.delaiMs ?? DELAI_ENTRE_LECTURES_MS
-  /** Par fichier : sa date et sa taille au dernier passage, et ce qui en a été lu. */
-  const cache = new Map<string, { mtimeMs: number; size: number; board: BoardDUnCollegue | null }>()
-  let dernier: { dossier: string; a: number; resultat: BoardsDesCollegues } | null = null
-  let enCours: Promise<BoardsDesCollegues> | null = null
+  const lireSiChange = creerLectureSiChange<BoardDUnCollegue | null>()
 
   async function relire(dossier: string, poste: string): Promise<BoardsDesCollegues> {
     const moi = poste.toLowerCase()
@@ -237,13 +237,7 @@ export function creerLecteurDesCollegues(deps: {
           illisibles.push(`${poste} (fichier trop gros)`)
           continue
         }
-        const connu = cache.get(fichier)
-        let board: BoardDUnCollegue | null
-        if (connu && connu.mtimeMs === s.mtimeMs && connu.size === s.size) board = connu.board
-        else {
-          board = boardDuCollegue(poste, await readFile(fichier, 'utf8'))
-          cache.set(fichier, { mtimeMs: s.mtimeMs, size: s.size, board })
-        }
+        const board = await lireSiChange(fichier, s, (contenu) => boardDuCollegue(poste, contenu))
         if (board) collegues.push(board)
         else illisibles.push(`${poste} (format inconnu)`)
       } catch (e) {
@@ -258,23 +252,15 @@ export function creerLecteurDesCollegues(deps: {
     }
   }
 
+  const relectureEspacee = creerRelectureEspacee({
+    relire,
+    maintenant: deps.maintenant ?? Date.now,
+    delaiMs: deps.delaiMs ?? DELAI_ENTRE_LECTURES_MS
+  })
   return {
     lire() {
       const ici = deps.ou()
-      if (!ici) return Promise.resolve({ collegues: [] })
-      const { dossier, poste } = ici
-      if (dernier && dernier.dossier === dossier && maintenant() - dernier.a < delaiMs)
-        return Promise.resolve(dernier.resultat)
-      if (enCours) return enCours
-      enCours = relire(dossier, poste)
-        .then((resultat) => {
-          dernier = { dossier, a: maintenant(), resultat }
-          return resultat
-        })
-        .finally(() => {
-          enCours = null
-        })
-      return enCours
+      return ici ? relectureEspacee(ici) : Promise.resolve({ collegues: [] })
     }
   }
 }

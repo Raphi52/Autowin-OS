@@ -190,4 +190,38 @@ describe('creerLecteurDesCollegues — relit les AUTRES sous-dossiers du dossier
     t = 2000
     expect((await lecteur.lire()).collegues[0].postIts).toHaveLength(2)
   })
+
+  it('le dossier du Board change pendant une lecture : chacun reçoit les collègues du sien', async () => {
+    const [ancien, nouveau] = [dossierDuBoard(), dossierDuBoard()]
+    ecrireBoard(ancien, 'jdupont', [postIt('conv-1')])
+    ecrireBoard(nouveau, 'mmartin', [postIt('conv-2')])
+    let dossier = ancien
+    const lecteur = creerLecteurDesCollegues({
+      ou: () => ({ dossier, poste: 'moi' }),
+      maintenant: () => 0
+    })
+    const postes = async (lu: ReturnType<typeof lecteur.lire>): Promise<string[]> =>
+      (await lu).collegues.map((c) => c.poste)
+    const avant = lecteur.lire()
+    dossier = nouveau
+    const apres = lecteur.lire()
+    expect(await postes(apres)).toEqual(['mmartin'])
+    expect(await postes(avant)).toEqual(['jdupont'])
+    // La lecture de l'ancien dossier, finie entre-temps, ne tient pas lieu de celle du nouveau.
+    expect(await postes(lecteur.lire())).toEqual(['mmartin'])
+  })
+
+  it('le sous-dossier de ce poste change : la liste gardée pour l’autre n’est pas servie', async () => {
+    const dossier = dossierDuBoard()
+    ecrireBoard(dossier, 'ancien-nom', [postIt('conv-1')])
+    ecrireBoard(dossier, 'jdupont', [postIt('conv-2')])
+    let poste = 'ancien-nom'
+    const lecteur = creerLecteurDesCollegues({
+      ou: () => ({ dossier, poste }),
+      maintenant: () => 0
+    })
+    expect((await lecteur.lire()).collegues.map((c) => c.poste)).toEqual(['jdupont'])
+    poste = 'jdupont'
+    expect((await lecteur.lire()).collegues.map((c) => c.poste)).toEqual(['ancien-nom'])
+  })
 })

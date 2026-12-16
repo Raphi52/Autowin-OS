@@ -19,7 +19,7 @@ import {
   withCodexAccountEnv
 } from '../providers/codex-comptes'
 import type { ImportedModel } from './models'
-import { SERVICES_HTTP, serviceHttpActif } from '../providers/services-http'
+import { SERVICES_HTTP, serviceHttpActif } from '../providers/catalogue-services-http'
 import type {
   ModelQuotaAvailability,
   ModelQuotaSnapshot,

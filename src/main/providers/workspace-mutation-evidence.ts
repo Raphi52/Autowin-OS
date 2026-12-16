@@ -9,6 +9,7 @@ import {
   readGitState,
   readNoIndexGitDiff
 } from '../git/git-read-main'
+import { enParallele } from '../fichiers/parallele-borne'
 import { realCanonique, surveillerDossier } from '../fichiers/surveiller-dossier'
 import { decoderCheminGit, type GitDiffResult } from '../../shared/git-read'
 import type { ExecutionEvidence } from './types'
@@ -316,23 +317,6 @@ async function diffNonSuivi(cwd: string, chemin: string): Promise<string> {
   return diff
 }
 
-async function enParalleleBorne<T, R>(
-  elements: readonly T[],
-  limite: number,
-  tache: (element: T) => Promise<R>
-): Promise<R[]> {
-  const resultats = new Array<R>(elements.length)
-  let suivant = 0
-  const ouvrier = async (): Promise<void> => {
-    while (suivant < elements.length) {
-      const index = suivant++
-      resultats[index] = await tache(elements[index] as T)
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limite, elements.length) }, ouvrier))
-  return resultats
-}
-
 type FileDeCapture = {
   enCours: Promise<WorkspaceMutationSnapshot>
   suivante?: Promise<WorkspaceMutationSnapshot>
@@ -404,7 +388,7 @@ async function capturerMaintenant(
   // entiers). Un chemin seulement OBSERVE peut etre un dossier aux fichiers suivis : seul, son diff
   // les englobe tous — il garde donc l'ancien chemin unitaire.
   const lot = await diffsDuLot(cwd, [...new Set(cheminsDuStatut)])
-  const entries = await enParalleleBorne(paths, PARALLELE_MAX, async (path) => {
+  const entries = await enParallele(paths, PARALLELE_MAX, async (path) => {
     const diff = await diffDuChemin(cwd, path, lot)
     const generationMarker = await captureWorkspacePathGenerationMarker(cwd, path)
     const fingerprint = createHash('sha256')

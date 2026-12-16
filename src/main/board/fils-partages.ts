@@ -60,6 +60,11 @@ import {
 import { issueSelonLaReponse, lotSelonSaDemande } from '../../shared/plan-de-lots'
 import { estCheminDeDossier } from '../../shared/project-path'
 import { nomDuCollegue } from './board-collegues'
+import {
+  creerLectureSiChange,
+  creerRelectureEspacee,
+  type EmplacementDuBoard
+} from './lecture-index'
 import { estUnDossier } from '../fichiers/dossiers'
 
 /** Le titre que le plan donne au fil d'un lot (« Lot 2/6 — … »), seul fil où chercher son plan. */
@@ -613,7 +618,7 @@ export function creerPartageDesFils<R extends ResumeDUnFilAPartager>(deps: {
 // ———————————————————————————————————————————————————————————————— le lecteur des collègues
 
 export interface LecteurDesFilsCollegues {
-  /** L'index des fils de chaque autre poste ; relu au plus toutes les `delaiMs`, un à la fois. */
+  /** L'index des fils de chaque autre poste ; relu au plus toutes les `delaiMs`, un à la fois par dossier. */
   lireIndex: () => Promise<{ collegues: FilsDUnCollegue[]; erreur?: string }>
   /** Un fil entier d'un collègue, ou `null` (absent, illisible, piégé, ou ce poste lui-même). */
   lireFil: (compte: unknown, conversationId: unknown) => Promise<FilPartage | null>
@@ -621,17 +626,15 @@ export interface LecteurDesFilsCollegues {
 
 export function creerLecteurDesFilsCollegues(deps: {
   /** Le dossier du Board et le sous-dossier de CE poste, qu'on ne relit pas ; `null` = aucun. */
-  ou: () => { dossier: string; poste: string } | null
+  ou: () => EmplacementDuBoard | null
   maintenant?: () => number
   delaiMs?: number
 }): LecteurDesFilsCollegues {
   const maintenant = deps.maintenant ?? Date.now
-  const delaiMs = deps.delaiMs ?? DELAI_ENTRE_LECTURES_MS
-  /** Par fichier : sa date et sa taille au dernier passage, et ce qui en a été lu. */
-  const cache = new Map<string, { mtimeMs: number; size: number; index: IndexDesFils | null }>()
+  const lireSiChange = creerLectureSiChange<IndexDesFils | null>()
   /**
-   * Par fil de lot d'un collègue (`compte/conversationId`) : ce que son fichier a dit pour une
-   * version de sa ligne d'index (date et nombre de messages). Une ligne inchangée ne le rouvre pas.
+   * Par fichier d'un fil de lot : ce qu'il a dit pour une version de sa ligne d'index (date et nombre
+   * de messages). Une ligne inchangée ne le rouvre pas.
    */
   const lotsRelus = new Map<string, { version: string; lu: LuDansLeFilDuLot }>()
 
@@ -683,15 +686,14 @@ export function creerLecteurDesFilsCollegues(deps: {
         sortie.push(f)
         continue
       }
-      const cle = `${compte}/${f.conversationId}`
+      const fichier = join(dossier, compte, DOSSIER_DES_FILS, `${f.conversationId}.json`)
       const version = `${f.derniereActivite}|${f.nbMessages}`
-      let vu = lotsRelus.get(cle)
+      let vu = lotsRelus.get(fichier)
       if (vu?.version !== version) {
-        const fichier = join(dossier, compte, DOSSIER_DES_FILS, `${f.conversationId}.json`)
         const lu = await lireLeFilDuLot(fichier, f.conversationId, !f.lot)
         if (lu !== undefined) {
           vu = { version, lu }
-          lotsRelus.set(cle, vu)
+          lotsRelus.set(fichier, vu)
         }
       }
       const lot = f.lot ?? vu?.lu.lot
@@ -711,8 +713,6 @@ export function creerLecteurDesFilsCollegues(deps: {
     return sortie
   }
   type Resultat = { collegues: FilsDUnCollegue[]; erreur?: string }
-  let dernier: { dossier: string; a: number; resultat: Resultat } | null = null
-  let enCours: Promise<Resultat> | null = null
 
   async function relire(dossier: string, moi: string): Promise<Resultat> {
     let entrees
@@ -742,13 +742,7 @@ export function creerLecteurDesFilsCollegues(deps: {
           collegues.push({ compte, nom: compte, fils: [], erreur: 'index trop gros' })
           continue
         }
-        const vu = cache.get(fichier)
-        let index: IndexDesFils | null
-        if (vu && vu.mtimeMs === s.mtimeMs && vu.size === s.size) index = vu.index
-        else {
-          index = indexLisible(await readFile(fichier, 'utf8'))
-          cache.set(fichier, { mtimeMs: s.mtimeMs, size: s.size, index })
-        }
+        const index = await lireSiChange(fichier, s, indexLisible)
         if (!index) {
           collegues.push({ compte, nom: compte, fils: [], erreur: 'index illisible' })
           continue
@@ -779,23 +773,15 @@ export function creerLecteurDesFilsCollegues(deps: {
     return { collegues }
   }
 
+  const relectureEspacee = creerRelectureEspacee({
+    relire,
+    maintenant,
+    delaiMs: deps.delaiMs ?? DELAI_ENTRE_LECTURES_MS
+  })
   return {
     lireIndex() {
       const ici = deps.ou()
-      if (!ici) return Promise.resolve({ collegues: [] })
-      const { dossier, poste } = ici
-      if (dernier && dernier.dossier === dossier && maintenant() - dernier.a < delaiMs)
-        return Promise.resolve(dernier.resultat)
-      if (enCours) return enCours
-      enCours = relire(dossier, poste)
-        .then((resultat) => {
-          dernier = { dossier, a: maintenant(), resultat }
-          return resultat
-        })
-        .finally(() => {
-          enCours = null
-        })
-      return enCours
+      return ici ? relectureEspacee(ici) : Promise.resolve({ collegues: [] })
     },
     async lireFil(compteBrut, idBrut) {
       const ici = deps.ou()

@@ -15,6 +15,7 @@ import {
   captureWorkspaceMutationSnapshot,
   captureWorkspacePathGenerationMarker
 } from '../providers/workspace-mutation-evidence'
+import { enParallele } from './parallele-borne'
 
 /**
  * « À QUI EST CE FICHIER ? » — le réflexe 14 de la constitution (ne pas écrire sur le travail d'un
@@ -129,23 +130,6 @@ function cheminsDuStatut(sortie: string): string[] {
     }
   }
   return chemins
-}
-
-async function enParallele<T, R>(
-  elements: readonly T[],
-  limite: number,
-  tache: (element: T) => Promise<R>
-): Promise<R[]> {
-  const resultats = new Array<R>(elements.length)
-  let suivant = 0
-  const ouvrier = async (): Promise<void> => {
-    while (suivant < elements.length) {
-      const index = suivant++
-      resultats[index] = await tache(elements[index] as T)
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limite, elements.length) }, ouvrier))
-  return resultats
 }
 
 /** Heure LOCALE lisible, « le 22/10 à 14:02 » — c'est ce que l'utilisateur lit sur son horloge. */
