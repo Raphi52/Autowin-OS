@@ -1,15 +1,34 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { DemandeDeLaCarte, StatutDemande } from '../../shared/carte-des-besoins'
+import {
+  comptesVides,
+  type DemandeDeLaCarte,
+  type StatutDemande
+} from '../../shared/carte-des-besoins'
+import { creerLeTourDuChat } from '../ipc/chat-tour'
 import {
   DETAIL_MAX,
   FICHIER_DES_ECARTS,
   creerMesureDesEcarts,
   mesurerLesEcarts
 } from './ecarts-des-fiches'
-import { DOSSIER_DES_FICHES, type LigneDeFiche } from './fiches-de-demande'
+import {
+  DOSSIER_DES_FICHES,
+  INDEX_DES_FICHES,
+  creerFichesDeDemande,
+  ficheNeuve,
+  type LigneDeFiche
+} from './fiches-de-demande'
 
 const dossiers: string[] = []
 afterEach(() => {
@@ -200,6 +219,188 @@ describe('mesurerLesEcarts', () => {
 })
 
 describe('creerMesureDesEcarts', () => {
+  function avecFiches(demandes: DemandeDeLaCarte[], initiales: LigneDeFiche[]) {
+    const racine = mkdtempSync(join(tmpdir(), 'aos-rattrapage-'))
+    dossiers.push(racine)
+    const dossier = join(racine, DOSSIER_DES_FICHES)
+    const index = join(dossier, INDEX_DES_FICHES)
+    mkdirSync(dossier)
+    function ecrireFiche(l: LigneDeFiche) {
+      const chemin = join(dossier, l.fiche)
+      mkdirSync(dirname(chemin), { recursive: true })
+      const contenu = ficheNeuve({
+        ...l,
+        texte: `Besoin initial ${l.messageId}`,
+        quand: l.ts
+      })
+      writeFileSync(chemin, contenu)
+      return contenu
+    }
+    for (const l of initiales) ecrireFiche(l)
+    writeFileSync(index, initiales.map((l) => JSON.stringify(l) + '\n').join(''))
+    const fiches = creerFichesDeDemande({ racine, maintenant: () => 900 })
+    const mesure = creerMesureDesEcarts({
+      racine,
+      lireLaCarte: async () => ({
+        projets: [
+          {
+            cle: 'test',
+            libelle: 'Test',
+            nature: 'divers',
+            conversations: 1,
+            demandes,
+            comptes: comptesVides(),
+            runsBloques: [],
+            derniereActivite: 900
+          }
+        ]
+      }),
+      lireLignes: fiches.lignes,
+      resynchroniser: fiches.resynchroniser
+    })
+    return { racine, dossier, index, mesure, ecrireFiche }
+  }
+
+  // fix-ok: la mesure s'arrêtait sans écart d'état, même avec plus d'absences que de places dans le détail.
+  it('rattrape les suites prouvées au-delà du détail et les lots sans ligne, une seule fois', async () => {
+    const parent = ligne('parent', 'prouve')
+    const suites = Array.from({ length: DETAIL_MAX + 1 }, (_, i) =>
+      demande(`suite-${i}`, 'prouve', 110 + i, { besoin: { nature: 'suite' } })
+    )
+    const { racine, dossier, index, mesure } = avecFiches(
+      [
+        ...suites,
+        demande('externe', 'prouve', 105, {
+          conversationId: 'conv-3',
+          besoin: { nature: 'suite', de: 'conv-1' }
+        }),
+        demande('lot', 'refuse', 100, { conversationId: 'conv-2', texte: 'Lot complet\nDétail' }),
+        demande('parent', 'prouve'),
+        demande('trop-tot', 'prouve', 99),
+        demande('sans-date', 'prouve', null),
+        demande('question', 'prouve', 100, { besoin: { nature: 'aucun' } }),
+        demande('attendre', 'en-cours', 101)
+      ],
+      [parent]
+    )
+    const origine = join(dossier, parent.fiche)
+    const avant = readFileSync(origine, 'utf8')
+    const bilan = await mesure.mesurer()
+    expect(bilan).toMatchObject({
+      depuis: 100,
+      sansFiche: { total: 0 },
+      enAccord: suites.length + 3,
+      enCours: 1,
+      questions: 1,
+      suites: suites.length + 1,
+      fiches: 2
+    })
+    expect(JSON.parse(readFileSync(join(dossier, FICHIER_DES_ECARTS), 'utf8'))).toEqual(bilan)
+    const relues = await creerFichesDeDemande({ racine }).lignes()
+    expect(relues).toHaveLength(suites.length + 3)
+    const lot = relues.find((l) => l.messageId === 'lot')
+    expect(lot).toMatchObject({
+      role: 'besoin',
+      classement: 'deduit',
+      etat: 'refuse',
+      demandeLe: 100
+    })
+    expect(readFileSync(join(dossier, lot!.fiche), 'utf8')).toContain('Lot complet\nDétail')
+    expect(relues.filter((l) => l.role === 'suite').every((l) => l.fiche === parent.fiche)).toBe(
+      true
+    )
+    const uneFois = readFileSync(index, 'utf8')
+    expect(uneFois.trim().split('\n')).toHaveLength(relues.length)
+    await mesure.mesurer()
+    expect(readFileSync(index, 'utf8')).toBe(uneFois)
+    expect(readFileSync(origine, 'utf8')).toBe(avant)
+  })
+
+  it('retrouve la bonne fiche à la date de la suite, sans détourner les suites suivantes', async () => {
+    const ancienne = ligne('avant', 'prouve')
+    const recente = ligne('apres', 'prouve', { demandeLe: 300, fiche: 'conv-1/b/RUN.md' })
+    const { racine, mesure } = avecFiches(
+      [
+        demande('suite', 'prouve', 200, { besoin: { nature: 'suite' } }),
+        demande('avant', 'prouve'),
+        demande('apres', 'prouve', 300)
+      ],
+      [ancienne, recente]
+    )
+    await mesure.mesurer()
+    const fiches = creerFichesDeDemande({ racine })
+    expect((await fiches.lignes()).find((l) => l.messageId === 'suite')?.fiche).toBe(ancienne.fiche)
+    const suivante = await fiches.noterTour({
+      evenement: {
+        conversationId: 'conv-1',
+        messageId: 'suite2',
+        demandeur: null,
+        besoin: { nature: 'suite' }
+      },
+      conversation: {
+        id: 'conv-1',
+        title: 'Fil',
+        messages: [{ role: 'user', messageId: 'suite2', ts: 400, content: 'Encore une suite' }]
+      }
+    })
+    expect(suivante?.fiche).toBe(recente.fiche)
+  })
+
+  it('rattache une fiche écrite avant une coupure de l’index, puis sa suite, sans réécriture', async () => {
+    const { racine, dossier, index, mesure, ecrireFiche } = avecFiches(
+      [
+        demande('suite', 'prouve', 210, { besoin: { nature: 'suite' } }),
+        demande('perdue', 'prouve', 200, { besoin: { nature: 'nouveau' } })
+      ],
+      [ligne('origine', 'prouve')]
+    )
+    const perdue = ligne('perdue', 'prouve', { fiche: 'conv-1/perdue/RUN.md' })
+    const texte = ecrireFiche(perdue)
+    appendFileSync(index, '{"v":1,"messageId":"per')
+    await mesure.mesurer()
+    expect((await creerFichesDeDemande({ racine }).lignes()).slice(1)).toMatchObject([
+      { messageId: 'perdue', fiche: perdue.fiche, role: 'besoin' },
+      { messageId: 'suite', fiche: perdue.fiche, role: 'suite' }
+    ])
+    expect(readdirSync(join(dossier, 'conv-1'))).toHaveLength(2)
+    expect(readFileSync(join(dossier, perdue.fiche), 'utf8')).toBe(texte)
+  })
+
+  it('ne modifie pas une fiche existante pour une réponse reclassée comme question', async () => {
+    const parent = ligne('parent', 'prouve')
+    const { dossier, index, mesure } = avecFiches(
+      [demande('parent', 'sans-preuve', 100, { besoin: { nature: 'aucun' } })],
+      [parent]
+    )
+    const avant = readFileSync(join(dossier, parent.fiche), 'utf8')
+    const bilan = await mesure.mesurer()
+    expect(bilan.questions).toBe(1)
+    expect(readFileSync(join(dossier, parent.fiche), 'utf8')).toBe(avant)
+    expect(readFileSync(index, 'utf8').trim()).toBe(JSON.stringify(parent))
+  })
+
+  it('sans date de départ, ne remonte pas dans l’historique ; sans identifiant, garde l’écart visible', async () => {
+    const vide = avecFiches([demande('ancienne', 'prouve')], [])
+    expect((await vide.mesure.mesurer()).depuis).toBeNull()
+    expect(readFileSync(vide.index, 'utf8')).toBe('')
+    const incomplet = avecFiches([demande(undefined, 'prouve')], [ligne('m1', 'prouve')])
+    expect((await incomplet.mesure.mesurer()).sansFiche.total).toBe(1)
+  })
+
+  it('une clôture de lot sans passage par le journal déclenche la mesure', async () => {
+    const planifier = vi.fn()
+    const { observateurDesPlans } = creerLeTourDuChat(
+      { os: {} } as never,
+      {
+        suiviDesPlans: {},
+        mesureDesEcarts: { planifier },
+        boardDuPoste: { recopierLeBoard: vi.fn() }
+      } as never
+    )
+    await observateurDesPlans('conv-1', { ok: false, repris: true })
+    expect(planifier).toHaveBeenCalledOnce()
+  })
+
   function banc(lireLaCarte?: () => Promise<{ projets: never[] }>) {
     const racine = mkdtempSync(join(tmpdir(), 'aos-ecarts-'))
     dossiers.push(racine)

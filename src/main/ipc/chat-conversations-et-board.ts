@@ -296,16 +296,16 @@ export function registerConversationsEtBoardIpc(
    */
   void os.conversations.archivesChargees
     .then(async () => {
-      let rattachees = 0
       // fix-ok: la boucle tourne sur la liste prise avant la première attente : relire chaque fil
       // pendant l'attente ferait sauter une branche supprimée entre-temps.
       for (const branche of branchesARattacher(os.conversations)) {
         const source = branche.forkedFrom && os.conversations.get(branche.forkedFrom.conversationId)
-        if (source) rattachees += await rattacherLaBranche(branche, source)
+        if (source) await rattacherLaBranche(branche, source)
       }
-      if (rattachees > 0) mesureDesEcarts.planifier()
     })
     .catch((error) => console.warn('[fiches] branches non rattachées :', error))
+    // Une interruption avant l'indexation laisse aussi des demandes sans fiche hors des branches.
+    .finally(() => mesureDesEcarts.planifier())
 
   // fix-ok: cause mesurée — aucun code du dépôt ne lisait `~/.claude.json` (grep « claude.json »
   // vide dans src/ avant ce travail) : la liste des dossiers du Chat ne pouvait donc pas

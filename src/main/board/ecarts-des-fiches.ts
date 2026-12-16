@@ -25,7 +25,8 @@ import type {
 import type { NatureDuBesoin } from '../../shared/ligne-besoin'
 import {
   DOSSIER_DES_FICHES,
-  type EcartAResynchroniser,
+  debutDesFiches,
+  type ResynchroniserLesFiches,
   type LigneDeFiche
 } from './fiches-de-demande'
 import { cleDuJournal } from './journal-des-besoins'
@@ -110,18 +111,20 @@ export function mesurerLesEcarts(entree: EntreeDeLaMesure): BilanDesEcarts {
 }
 
 /** Le bilan ET la liste complète des écarts : le bilan ne garde que le détail, la suite en a besoin. */
-function comparer(entree: EntreeDeLaMesure): { bilan: BilanDesEcarts; ecarts: EcartDEtat[] } {
+function comparer(entree: EntreeDeLaMesure): {
+  bilan: BilanDesEcarts
+  ecarts: EcartDEtat[]
+  manquantes: DemandeDeLaCarte[]
+} {
   const { demandes, lignes } = entree
   const parMessage = new Map(
     lignes.map((ligne) => [cleDuJournal(ligne.conversationId, ligne.messageId), ligne])
   )
-  const depuis = lignes.length
-    ? Math.min(...lignes.map((ligne) => ligne.demandeLe ?? ligne.ts))
-    : null
+  const depuis = debutDesFiches(lignes)
 
   const retrouvees = new Set<string>()
   const ecarts: EcartDEtat[] = []
-  const sansFiche: DemandeSansFiche[] = []
+  const manquantes: DemandeDeLaCarte[] = []
   let demandesComparees = 0
   let enAccord = 0
   let enCours = 0
@@ -134,10 +137,17 @@ function comparer(entree: EntreeDeLaMesure): { bilan: BilanDesEcarts; ecarts: Ec
     const ligne = cle ? parMessage.get(cle) : undefined
     if (ligne && cle) retrouvees.add(cle)
     // Sans fiche et plus ancienne que la première : elle n'a jamais eu l'occasion d'en avoir une.
-    if (!ligne && (depuis === null || (demande.debut ?? Number.NEGATIVE_INFINITY) < depuis))
+    if (
+      !ligne &&
+      (depuis === null ||
+        demande.debut === undefined ||
+        !Number.isFinite(demande.debut) ||
+        demande.debut < depuis)
+    )
       continue
     demandesComparees += 1
     if (demande.statut === 'en-cours') enCours += 1
+    else if (demande.besoin?.nature === 'aucun') questions += 1
     else if (ligne) {
       if (ligne.etat === demande.statut) enAccord += 1
       else
@@ -152,15 +162,7 @@ function comparer(entree: EntreeDeLaMesure): { bilan: BilanDesEcarts; ecarts: Ec
           constatDuBoard: demande.constat,
           ...(demande.motifArret ? { motifArretDuBoard: demande.motifArret } : {})
         })
-    } else if (demande.besoin?.nature === 'aucun') questions += 1
-    else
-      sansFiche.push({
-        conversationId: demande.conversationId,
-        ...(demande.messageId ? { messageId: demande.messageId } : {}),
-        titre: demande.titre,
-        etatDuBoard: demande.statut,
-        nature: demande.besoin?.nature ?? 'sans-ligne'
-      })
+    } else manquantes.push(demande)
   }
 
   const bilan: BilanDesEcarts = {
@@ -172,7 +174,16 @@ function comparer(entree: EntreeDeLaMesure): { bilan: BilanDesEcarts; ecarts: Ec
     enCours,
     questions,
     ecartsDEtat: { total: ecarts.length, detail: ecarts.slice(0, DETAIL_MAX) },
-    sansFiche: { total: sansFiche.length, detail: sansFiche.slice(0, DETAIL_MAX) },
+    sansFiche: {
+      total: manquantes.length,
+      detail: manquantes.slice(0, DETAIL_MAX).map((demande) => ({
+        conversationId: demande.conversationId,
+        ...(demande.messageId ? { messageId: demande.messageId } : {}),
+        titre: demande.titre,
+        etatDuBoard: demande.statut,
+        nature: demande.besoin?.nature ?? 'sans-ligne'
+      }))
+    },
     lignesSansDemande: parMessage.size - retrouvees.size,
     fiches: new Set(lignes.map((ligne) => ligne.fiche)).size,
     suites: lignes.filter((ligne) => ligne.role === 'suite').length,
@@ -187,7 +198,7 @@ function comparer(entree: EntreeDeLaMesure): { bilan: BilanDesEcarts; ecarts: Ec
       compterParValeursDistinctes(lignes.map((l) => [l.fiche, l.conversationId]))
     )
   }
-  return { bilan, ecarts }
+  return { bilan, ecarts, manquantes }
 }
 
 /** La mesure de fin de tour : au plus une par délai, sans jamais retarder ni casser un tour. */
@@ -198,8 +209,8 @@ export function creerMesureDesEcarts(deps: {
   maintenant?: () => number
   delaiMs?: number
   attendre?: (fn: () => void, ms: number) => void
-  /** Fait suivre aux fiches l'état du Board ; sans lui, la mesure ne corrige rien. */
-  resynchroniser?: (ecarts: readonly EcartAResynchroniser[]) => Promise<number>
+  /** Sans cette fonction, la mesure reste une simple observation. */
+  resynchroniser?: ResynchroniserLesFiches
 }): { planifier: () => void; mesurer: () => Promise<BilanDesEcarts> } {
   const maintenant = deps.maintenant ?? Date.now
   const delaiMs = deps.delaiMs ?? DELAI_DE_MESURE_MS
@@ -215,12 +226,12 @@ export function creerMesureDesEcarts(deps: {
     const demandes = carte.projets.flatMap((projet) => projet.demandes)
     const premiere = comparer({ demandes, lignes, calculeA: maintenant() })
     let bilan = premiere.bilan
-    // fix-ok: cause mesurée — la mesure ne faisait que compter : une fiche écrite à la fin du tour ne
-    // suivait jamais l'état du Board, donc un écart restait éternellement (ecarts.json 08/11 : 10 écarts).
-    // Le Board fait foi : on fait suivre son état aux fiches, puis on recalcule sur des fiches justes.
-    if (deps.resynchroniser && premiere.ecarts.length > 0) {
-      const corrigees = await deps.resynchroniser(premiere.ecarts)
-      if (corrigees > 0) {
+    // fix-ok: avec 73 absences et aucun écart d'état, la mesure ne déclenchait rien.
+    // Le détail est tronqué et ne contient ni le texte entier ni le fil visé par une suite.
+    if (deps.resynchroniser && (premiere.ecarts.length || premiere.manquantes.length)) {
+      const corrigees = await deps.resynchroniser(premiere.ecarts, premiere.manquantes)
+      // Une fin de tour a pu devancer le rattrapage dans la file d'écriture.
+      if (corrigees > 0 || premiere.manquantes.length) {
         const relues = await deps.lireLignes()
         bilan = comparer({ demandes, lignes: relues, calculeA: maintenant() }).bilan
       }
