@@ -1,9 +1,23 @@
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import {
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  truncateSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatArtifact } from '../../shared/artifacts'
-import { cheminsVideoCites, cleDeVideo, videosLivreesDuTour } from './videos-livrees'
+import { MAX_ARTIFACT_PREVIEW_BYTES } from '../store/chat-artifact-store'
+import {
+  cheminsVideoCites,
+  cleDeVideo,
+  imagesLivreesDuTour,
+  videosLivreesDuTour
+} from './videos-livrees'
 
 /**
  * LA VIDÉO FABRIQUÉE PENDANT LE TOUR ARRIVE DANS LE LECTEUR SANS QU'ON LE DEMANDE (
@@ -60,6 +74,49 @@ beforeEach(() => {
   preparerOk.mockClear()
 })
 afterEach(() => rmSync(racine, { recursive: true, force: true }))
+
+describe('imagesLivreesDuTour', () => {
+  it('écarte les anciennes images, les captures de travail, les commandes et les sorties du dossier', async () => {
+    const ancienne = video('Documents/Autowin/Projet/ancienne.png', true)
+    const capture = video('projet/capture.png')
+    const voisine = video('Documents/Autowin-bis/privee.jpg')
+    const commande = video('Documents/Autowin/Projet/commande.webp')
+    const lien = join(racine, 'Documents/Autowin/lien')
+    symlinkSync(join(racine, 'Documents/Autowin-bis'), lien, 'junction')
+    const chemins = [
+      ancienne,
+      capture,
+      voisine,
+      join(lien, 'privee.jpg'),
+      'https://exemple.net/photo.png'
+    ]
+    const texte =
+      chemins.map((p) => `[Photo](${p})`).join('\n') +
+      `<cmd>${JSON.stringify({ args: { text: `[Photo](${commande.replaceAll('\\', '/')})` } })}</cmd>`
+    expect(await imagesLivreesDuTour(texte, debut)).toEqual([])
+  })
+
+  it('ne retient qu’une fois les images neuves, y compris les espaces et les chemins Windows', async () => {
+    const a = video('Documents/Autowin/Mon projet/photo de groupe.png')
+    const b = video('Documents/Autowin/Projet/portrait.JPG')
+    const texte = `[Photo](${a.replaceAll('\\', '/')}) [Original](${a}) et \`${b}\``
+    const cartes = await imagesLivreesDuTour(texte, debut)
+    expect(cartes.map((c) => c.path)).toEqual([a, b])
+    expect(cartes.every((c) => c.openInChat)).toBe(true)
+  })
+
+  it('borne la taille et le nombre des aperçus sans perdre les photos suivantes', async () => {
+    const fichiers = ['vide', 'trop-grande', 'a', 'b', 'c', 'd', 'e'].map((nom) =>
+      video(`Documents/Autowin/Projet/${nom}.png`)
+    )
+    truncateSync(fichiers[0], 0)
+    truncateSync(fichiers[1], MAX_ARTIFACT_PREVIEW_BYTES + 1)
+    const texte = fichiers.map((p) => `[Photo](${p})`).join('\n')
+    expect((await imagesLivreesDuTour(texte, debut)).map((c) => c.path)).toEqual(
+      fichiers.slice(2, 6)
+    )
+  })
+})
 
 describe('cheminsVideoCites — lire les chemins de vidéo dans une réponse', () => {
   it('trouve un chemin Windows en gras + code, un relatif, un chemin de shell /d/', () => {

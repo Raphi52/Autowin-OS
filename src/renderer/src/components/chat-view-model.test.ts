@@ -1426,6 +1426,28 @@ describe('coalesceAssistantParts', () => {
 })
 
 describe('groupAssistantActivity', () => {
+  it('à la réouverture, retire les anciennes cartes de travail et garde les livraisons', () => {
+    const carte = (name: string, originalPath: string, tool?: string) => ({
+      kind: 'artifact' as const,
+      artifact: {
+        id: originalPath + tool,
+        name,
+        kind: name.endsWith('.csv') ? ('table' as const) : ('binary' as const),
+        mimeType: 'application/octet-stream',
+        size: 15,
+        createdAt: 1,
+        source: { provider: 'codex', originalPath, tool }
+      }
+    })
+    const source = carte('test.gd', 'tests/test.gd', 'file_change')
+    const traductions = carte('ui.csv', 'D:\\projet\\traductions\\ui.csv', 'file_change')
+    const exportCsv = carte('ui.csv', 'export/ui.csv', 'file_change')
+    const explicite = carte('test.gd', 'tests/test.gd')
+    const parts = [source, traductions, exportCsv, explicite]
+    expect(groupAssistantActivity(parts)).toEqual([exportCsv, explicite])
+    expect(parts).toHaveLength(4)
+  })
+
   /**
    * Defaut vecu le 2026-08-18 : un scout de code rendait un tableau EN LECTURE SEULE. Le panneau de
    * selection (cases + « Enchainer (frame) sur la selection »), livre le 14/08, teste et branche,

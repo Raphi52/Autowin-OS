@@ -269,8 +269,10 @@ export function ArtifactPreview({
   const cardRef = useRef<HTMLElement | null>(null)
   // Les aperçus visuels mangeaient tout le fil : repliés par défaut, dépliables à la demande.
   const isCollapsible = artifact.kind === 'image' || artifact.kind === 'vector'
-  // Une image qu'on ne peut pas montrer s'ouvre sur son message d'erreur : replié, il serait caché.
-  const [isExpanded, setIsExpanded] = useState(() => isCollapsible && Boolean(previewError))
+  // La photo livrée et les erreurs doivent être visibles sans avoir à déplier la capsule.
+  const [isExpanded, setIsExpanded] = useState(
+    () => isCollapsible && Boolean(artifact.openInChat || previewError)
+  )
   const [loadState, setLoadState] = useState<{
     key: string
     artifact?: ChatArtifact

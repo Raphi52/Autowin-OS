@@ -1,5 +1,53 @@
 export type ArtifactEncoding = 'utf8' | 'base64'
 
+// Le classement sert à la création des cartes et à la relecture des anciennes conversations,
+// où les extensions inconnues à l'époque sont encore enregistrées comme « binary ».
+const CODE_EXTENSIONS = new Set([
+  'ts',
+  'tsx',
+  'js',
+  'jsx',
+  'mjs',
+  'cjs',
+  'py',
+  'cs',
+  'java',
+  'kt',
+  'rs',
+  'go',
+  'c',
+  'h',
+  'cpp',
+  'hpp',
+  'css',
+  'scss',
+  'less',
+  'sql',
+  'sh',
+  'ps1',
+  'bat',
+  'cmd',
+  'ini',
+  'env',
+  'cfg',
+  'gd',
+  'godot',
+  'tscn',
+  'tres',
+  'gdshader',
+  'gdextension'
+])
+
+export function estFichierSource(chemin: string): boolean {
+  const extension = /\.([^.\\/]+)$/u.exec(chemin)?.[1]
+  return !!extension && CODE_EXTENSIONS.has(extension.toLowerCase())
+}
+
+/** Un catalogue de langues modifié avec le code n'est pas un export de données. */
+export function estTableDeTraduction(chemin: string): boolean {
+  return /(?:^|[\\/])(?:traductions|translations|locales|i18n|l10n)[\\/].+\.[ct]sv$/iu.test(chemin)
+}
+
 export type ArtifactKind =
   | 'image'
   | 'vector'
@@ -45,6 +93,8 @@ export interface ChatArtifact {
   kind: ArtifactKind
   size: number
   createdAt: number
+  /** Aperçu ouvert dès l'arrivée dans le fil, hors des piles de captures de travail. */
+  openInChat?: boolean
   encoding?: ArtifactEncoding
   content?: string
   path?: string

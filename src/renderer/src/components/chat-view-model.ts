@@ -21,6 +21,7 @@ import {
   type TestDuTerminal
 } from '../../../shared/chat-turn'
 import { relireBlocsCodex } from '../../../shared/decodage-image-codex'
+import { estFichierSource, estTableDeTraduction } from '../../../shared/artifacts'
 import { langueCourante } from '../langue'
 import { traduireChatFil } from '../textes-ecrans/chat-fil'
 import { parseAskDecision, type AskDecision } from './ask-choices'
@@ -2107,6 +2108,13 @@ export function groupAssistantActivity(parts: ChatPart[]): ChatRenderBlock[] {
       continue
     }
     if (part.kind === 'artifact') {
+      // Relecture des cartes automatiques déjà enregistrées. Une pièce jointe explicite reste
+      // visible, même si elle porte le même nom qu'un fichier du projet.
+      const { source, name } = part.artifact
+      if (source.tool === 'file_change') {
+        const chemin = source.originalPath ?? name
+        if (estFichierSource(chemin) || estTableDeTraduction(chemin)) continue
+      }
       empilerImage(blocks, part)
       continue
     }
@@ -2137,9 +2145,9 @@ export function groupAssistantActivity(parts: ChatPart[]): ChatRenderBlock[] {
   return blocks
 }
 
-/** Les seules capsules repliables (ArtifactPreview `isCollapsible`) : ce sont elles qui s'enchaînent. */
+/** Une photo livrée doit rester visible même juste après une capture de travail. */
 function estImageEmpilable(artifact: ChatArtifactPart['artifact']): boolean {
-  return artifact.kind === 'image' || artifact.kind === 'vector'
+  return !artifact.openInChat && (artifact.kind === 'image' || artifact.kind === 'vector')
 }
 
 /**

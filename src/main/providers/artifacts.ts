@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { basename, extname, isAbsolute, relative, resolve } from 'node:path'
 import type { ArtifactKind, ChatArtifact, ProviderArtifactCandidate } from '../../shared/artifacts'
+import { estFichierSource, estTableDeTraduction } from '../../shared/artifacts'
 import type { ExecutionEvidence } from './types'
 
 const MAX_INLINE_BYTES = 20 * 1024 * 1024
@@ -78,35 +79,6 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   com: 'application/x-msdownload'
 }
 
-const CODE_EXTENSIONS = new Set([
-  'ts',
-  'tsx',
-  'js',
-  'jsx',
-  'mjs',
-  'cjs',
-  'py',
-  'cs',
-  'java',
-  'kt',
-  'rs',
-  'go',
-  'c',
-  'h',
-  'cpp',
-  'hpp',
-  'css',
-  'scss',
-  'less',
-  'sql',
-  'sh',
-  'ps1',
-  'bat',
-  'cmd',
-  'ini',
-  'env'
-])
-
 const extension = (name: string): string => extname(name).slice(1).toLowerCase()
 
 export function artifactMimeType(name: string, supplied = ''): string {
@@ -173,7 +145,7 @@ export function artifactKindFor(name: string, suppliedMimeType = ''): ArtifactKi
     ['exe', 'dll', 'msi', 'com'].includes(ext)
   )
     return 'executable'
-  if (CODE_EXTENSIONS.has(ext)) return 'code'
+  if (estFichierSource(name)) return 'code'
   if (mime.startsWith('text/')) return 'text'
   return 'binary'
 }
@@ -275,6 +247,8 @@ export function normalizeProviderArtifacts(
       kind,
       size,
       createdAt: (context.now ?? Date.now)(),
+      // Une image fournie directement par le modèle est son résultat. Les lectures restent repliées.
+      ...(kind === 'image' && content && !candidate.tool && !path ? { openInChat: true } : {}),
       ...(encoding && content !== undefined ? { encoding, content } : {}),
       ...(path ? { path } : {}),
       ...(url ? { url } : {}),
@@ -312,9 +286,9 @@ export function artifactsFromExecutionEvidence(
       // rapport, tableau) ; un fichier source, lui, se lit en diff. Constaté en usage : un `index.ts`
       // de 119 Ko déversé au milieu de la conversation parce qu'il avait été pris pour un fichier
       // neuf. Le travail sur le code reste visible dans Source control et dans les preuves d'étape.
-      if (kind === 'code') continue
+      if (kind === 'code' || (kind === 'table' && estTableDeTraduction(path))) continue
       const isNew = baseFingerprintFor(item, path) === null
-      const isOutputFormat = !['code', 'text', 'markdown', 'diff', 'structured-data'].includes(kind)
+      const isOutputFormat = !['text', 'markdown', 'diff', 'structured-data'].includes(kind)
       if (!isNew && !isOutputFormat) continue
       candidates.push({ path, tool: item.type })
     }

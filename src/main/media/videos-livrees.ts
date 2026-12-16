@@ -1,7 +1,8 @@
 import { realpath, stat } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { ChatArtifact } from '../../shared/artifacts'
-import { artifactKindFor } from '../providers/artifacts'
+import { artifactKindFor, normalizeProviderArtifacts } from '../providers/artifacts'
+import { MAX_ARTIFACT_PREVIEW_BYTES } from '../store/chat-artifact-store'
 import { preparerVideoAMontrer, type VideoAMontrer } from '../commands/show-video-command'
 
 /**
@@ -22,6 +23,9 @@ import { preparerVideoAMontrer, type VideoAMontrer } from '../commands/show-vide
 /** Au-delà, une réponse qui énumère des rendus noierait le fil sous les lecteurs. */
 export const MAX_VIDEOS_AUTO_PAR_REPONSE = 3
 
+// Quatre aperçus de 16 Mo au plus tiennent dans les 64 Mo autorisés par conversation.
+const MAX_IMAGES_AUTO_PAR_REPONSE = 4
+
 /** Tolérance d'horloge entre le début du tour et la date d'écriture du fichier. */
 const TOLERANCE_MS = 2_000
 
@@ -37,8 +41,7 @@ function dansDossier(dossier: string, chemin: string): boolean {
 }
 
 /**
- * Le profil demande de déposer le film final dans Documents/Autowin. Seule la détection
- * des vidéos neuves peut y prendre une copie pour le lecteur. Ni le modèle ni le lien ne
+ * Les images et films finaux sont déposés dans Documents/Autowin. Ni le modèle ni le lien ne
  * choisissent cette racine et une jonction ne doit pas permettre d'en sortir.
  */
 async function dossierDeLivraison(chemin: string): Promise<string | undefined> {
@@ -50,6 +53,48 @@ async function dossierDeLivraison(chemin: string): Promise<string | undefined> {
   const [base, cible] = await Promise.all([realpath(documents), realpath(chemin)])
   if (cleDeVideo(cible) !== cleDeVideo(join(base, relative(documents, chemin)))) return
   return dossier
+}
+
+/** Les photos livrées restent visibles dans le fil, les captures de travail restent repliées. */
+export async function imagesLivreesDuTour(
+  texte: string,
+  debutDuTourMs: number
+): Promise<ChatArtifact[]> {
+  const cartes: ChatArtifact[] = []
+  const vues = new Set<string>()
+  const parle = texte.replace(/<cmd>[\s\S]*?<\/cmd>/g, ' ')
+  // Conserver les espaces d'un lien Markdown ou d'un chemin entre accents graves.
+  const chemins = /\]\(([^)\r\n]+)\)|`([^`\r\n]+)`/g
+  for (const [, lien, code] of parle.matchAll(chemins)) {
+    if (cartes.length >= MAX_IMAGES_AUTO_PAR_REPONSE) break
+    const chemin = (lien ?? code).replace(/%20/gi, ' ')
+    if (!isAbsolute(chemin) || artifactKindFor(chemin) !== 'image') continue
+    const absolu = resolve(chemin)
+    const cle = cleDeVideo(absolu)
+    if (vues.has(cle)) continue
+    vues.add(cle)
+    try {
+      const dossier = await dossierDeLivraison(absolu)
+      if (!dossier) continue
+      const fichier = await stat(absolu)
+      if (
+        !fichier.isFile() ||
+        fichier.mtimeMs < debutDuTourMs - TOLERANCE_MS ||
+        !fichier.size ||
+        fichier.size > MAX_ARTIFACT_PREVIEW_BYTES
+      )
+        continue
+      const [carte] = normalizeProviderArtifacts([{ path: absolu, tool: 'Documents/Autowin' }], {
+        provider: 'autowin',
+        workspaceRoot: dossier
+      })
+      if (carte) cartes.push({ ...carte, openInChat: true })
+    } catch (erreur) {
+      if ((erreur as NodeJS.ErrnoException).code !== 'ENOENT')
+        console.warn('[images-livrees] aperçu impossible pour', absolu, erreur)
+    }
+  }
+  return cartes
 }
 
 /** Chemins de vidéo (.mp4, .webm, .mov…) cités dans le texte parlé, dans l'ordre, sans doublon. */

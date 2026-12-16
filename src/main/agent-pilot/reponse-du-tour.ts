@@ -5,7 +5,7 @@
 // (lot 4).
 import { motsUtilisateur } from '../chat/chat-turn-messages'
 import type { SendResult } from '../providers/types'
-import { cleDeVideo, videosLivreesDuTour } from '../media/videos-livrees'
+import { cleDeVideo, imagesLivreesDuTour, videosLivreesDuTour } from '../media/videos-livrees'
 import { consumeStreamedPrefix, retirerConclusionBloquantePrematuree } from './collage-des-deltas'
 import type { ContexteDuTour } from './contexte-du-tour'
 import type { IterationDuTour } from './iteration-du-tour'
@@ -71,14 +71,24 @@ export function reinjecterLesDirectivesTardives(tour: ContexteDuTour, res: SendR
   return false
 }
 
-/** Artefacts de la réponse et vidéos qu'elle nomme, chacun une seule fois dans le fil. */
+/** Artefacts de la réponse et médias livrés, chacun une seule fois dans le fil. */
 export async function publierLesArtefacts(
   tour: ContexteDuTour,
   i: number,
   res: SendResult
 ): Promise<void> {
   const { etat, emit, conversationId, workspaceDuTour } = tour
-  for (const artifact of res.artifacts ?? []) {
+  const images = await imagesLivreesDuTour(res.text ?? '', etat.debutDuTourMs)
+  const livrees = new Set(images.flatMap((image) => (image.path ? [cleDeVideo(image.path)] : [])))
+  for (const artifact of [...(res.artifacts ?? []), ...images]) {
+    // La même photo peut être remontée par l'outil qui l'a écrite et liée dans la réponse.
+    if (
+      artifact.kind === 'image' &&
+      !artifact.openInChat &&
+      artifact.path &&
+      livrees.has(cleDeVideo(artifact.path))
+    )
+      continue
     // Deja affiche en direct a sa place chronologique : ne pas le doubler en fin de tour.
     if (etat.artefactsDejaEmis.has(artifact.id)) continue
     etat.artefactsDejaEmis.add(artifact.id)

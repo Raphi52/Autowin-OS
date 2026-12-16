@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -22,6 +22,9 @@ describe('provider artifacts', () => {
     ['change.patch', 'text/x-diff', 'diff'],
     ['trace.jsonl', 'application/x-ndjson', 'structured-data'],
     ['export.csv', 'text/csv', 'table'],
+    ['jeu.gd', '', 'code'],
+    ['project.godot', '', 'code'],
+    ['export_presets.cfg', '', 'code'],
     ['flow.mmd', 'text/x-mermaid', 'diagram'],
     ['rapport.pdf', 'application/pdf', 'pdf'],
     ['note.docx', '', 'document'],
@@ -109,6 +112,40 @@ describe('provider artifacts', () => {
     )
 
     expect(artifacts.map((artifact) => artifact.name)).toEqual(['capture.png'])
+  })
+
+  it('écarte les fichiers du projet avant de borner les cartes, sans perdre les exports', () => {
+    const root = mkdtempSync(join(tmpdir(), 'autowin-evidence-projet-'))
+    scratch.push(root)
+    mkdirSync(join(root, 'traductions'))
+    const sources = [
+      ...Array.from({ length: 32 }, (_, i) => `test_${i}.gd`),
+      'project.godot',
+      'export_presets.cfg',
+      'traductions/interface.csv'
+    ]
+    const livraisons = ['export.csv', 'bilan.pdf']
+    const paths = [...sources, ...livraisons]
+    for (const path of paths) writeFileSync(join(root, path), 'test')
+    const context = { provider: 'codex', workspaceRoot: root }
+    const cartes = artifactsFromExecutionEvidence(
+      [
+        {
+          type: 'file_change',
+          kind: 'mutation',
+          status: 'completed',
+          ok: true,
+          summary: 'files',
+          paths,
+          pathBaseFingerprints: { 'test_0.gd': null, 'traductions/interface.csv': 'avant' }
+        }
+      ],
+      context
+    )
+    expect(cartes.map((carte) => carte.name)).toEqual(livraisons)
+    expect(
+      normalizeProviderArtifacts([{ path: 'traductions/interface.csv' }], context)
+    ).toMatchObject([{ kind: 'table', name: 'interface.csv' }])
   })
 
   it('un fichier de CODE, même vu comme neuf, ne devient jamais une carte dans le fil', () => {
