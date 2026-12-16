@@ -34,7 +34,14 @@ afterEach(() => {
   nettoyerRacines()
 })
 
-const stateStore = { list: () => [], get: () => undefined, dernierConnu: () => undefined, getAsync: async () => undefined, save: () => {}, remove: () => {} }
+const stateStore = {
+  list: () => [],
+  get: () => undefined,
+  dernierConnu: () => undefined,
+  getAsync: async () => undefined,
+  save: () => {},
+  remove: () => {}
+}
 
 function monter(repo: string): RunWorktreeCoordinator {
   const c = new RunWorktreeCoordinator({
@@ -72,7 +79,8 @@ describe('la liste des travaux non publiés suit les références git', () => {
       () => {
         listes(c)
         // Le premier relevé a eu lieu quand la lecture ne relance plus rien : on attend qu'il soit posé.
-        expect((c as unknown as { cacheNonPublies?: unknown }).cacheNonPublies).toBeDefined()
+        const { recensement } = c as unknown as { recensement: { cache?: unknown } }
+        expect(recensement.cache).toBeDefined()
       },
       { timeout: 15_000 }
     )

@@ -55,7 +55,11 @@ describe('refus d’intégration — un événement structuré, pas de la prose'
   it('garde les fichiers en cause : « lesquels » est la question actionnable', async () => {
     const { l, dir } = ledger()
     l.append(
-      evenementRefusIntegration({ cause: 'merge-failed', agentId: 'run-2', files: ['a.ts', 'b.ts'] })
+      evenementRefusIntegration({
+        cause: 'merge-failed',
+        agentId: 'run-2',
+        files: ['a.ts', 'b.ts']
+      })
     )
 
     expect(((await lignes(l, dir))[0].data as { files: string[] }).files).toEqual(['a.ts', 'b.ts'])
@@ -105,7 +109,12 @@ describe('refus d’intégration — un événement structuré, pas de la prose'
      */
     const { l, dir } = ledger()
     l.append(
-      evenementRefusIntegration({ cause: 'base-in-progress', agentId: 'r', files: [], tentative: 3 })
+      evenementRefusIntegration({
+        cause: 'base-in-progress',
+        agentId: 'r',
+        files: [],
+        tentative: 3
+      })
     )
 
     expect(((await lignes(l, dir))[0].data as { tentative: number }).tentative).toBe(3)
@@ -131,13 +140,17 @@ describe('le compteur de refus est branché de bout en bout', () => {
   const lire = (f: string): string => readFileSync(join(__dirname, '..', f), 'utf8')
 
   it('le coordinateur ÉMET, au point de passage unique des refus', () => {
-    const src = lire('store/run-worktree-coordinator.ts')
+    const src = lire('store/run-worktree-finalisation.ts')
     // La fenetre etait FIXE (900 premiers caracteres) : un commentaire ajoute plus haut a repousse
     // l'appel a 1034 et ce garde est passe au ROUGE alors que le cablage etait intact. On borne
     // desormais sur la vraie fin de methode — elargir la fenetre n'aurait fait que repousser la
     // prochaine fausse alerte.
-    const bloc = corpsDeBloc(src, 'private applyFinalize')
-    expect(bloc).toContain('this.onRefusIntegration?.(')
+    expect(corpsDeBloc(src, 'private applyFinalize')).toContain('this.compterLeRefus(')
+    expect(corpsDeBloc(src, 'private compterLeRefus')).toContain('this.deps.onRefusIntegration?.(')
+    // Le coordinateur assemble : sans ce maillon, le module compterait dans le vide.
+    expect(lire('store/run-worktree-coordinator.ts')).toContain(
+      'onRefusIntegration: deps.onRefusIntegration'
+    )
   })
 
   it('l’OS RELAIE vers un abonné', () => {

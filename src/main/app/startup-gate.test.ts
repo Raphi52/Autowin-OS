@@ -40,6 +40,10 @@ describe('garde de démarrage', () => {
 
 describe('le report de la réconciliation attend un ÉVÉNEMENT, jamais un délai', () => {
   const coordinateur = readFileSync(join(__dirname, '../store/run-worktree-coordinator.ts'), 'utf8')
+  const reconciliation = readFileSync(
+    join(__dirname, '../store/run-worktree-reconciliation.ts'),
+    'utf8'
+  )
   const os = readFileSync(join(__dirname, 'os.ts'), 'utf8')
   // La ZONE du process principal, pas un chemin : le fenetrage a quitte `index.ts` pour
   // `window.ts` le 2026-09-02 — un demenagement de code n'est pas une regression.
@@ -47,13 +51,15 @@ describe('le report de la réconciliation attend un ÉVÉNEMENT, jamais un déla
 
   it('le coordinateur n’expose aucun report exprimé en millisecondes', () => {
     expect(coordinateur).toContain('deferRecoveryUntil?: Promise<unknown>')
-    expect(coordinateur).not.toMatch(/deferRecoveryMs/)
+    expect(coordinateur + reconciliation).not.toMatch(/deferRecoveryMs/)
+    // Le coordinateur transmet la garde telle quelle au module qui l'attend.
+    expect(coordinateur).toContain('this.reconciliation.demarrer(deps.deferRecoveryUntil)')
   })
 
   it('un rejet de la garde ne fait pas sauter la récupération', () => {
     // Les deux branches de `then` réconcilient : une garde en échec doit dégrader vers « tout de
     // suite », jamais vers « jamais ».
-    expect(coordinateur).toMatch(
+    expect(reconciliation).toMatch(
       /\(\) => this\.reconcileExistingAsync\(\),\s*\(\) => this\.reconcileExistingAsync\(\)/
     )
   })
@@ -61,13 +67,13 @@ describe('le report de la réconciliation attend un ÉVÉNEMENT, jamais un déla
   it('la branche différée passe par la variante NON BLOQUANTE', () => {
     // MESURÉ : le balayage des copies abandonnées pesait 19,7 s des 23 s, et balayait 0 copie. Derrière
     // une interface chargée, ce travail synchrone gelait quand même tous les IPC.
-    expect(coordinateur).toContain('private async reconcileExistingAsync()')
-    expect(coordinateur).toContain('await this.manager.reconcileResiduesAsync()')
+    expect(reconciliation).toContain('private async reconcileExistingAsync()')
+    expect(reconciliation).toContain('await this.manager.reconcileResiduesAsync()')
   })
 
   it('reste SYNCHRONE quand aucune garde n’est fournie', () => {
     // C'est le contrat que lisent les tests du coordinateur : construire, puis lire l'état réconcilié.
-    expect(coordinateur).toMatch(/} else {\s*this\.reconcileExisting\(\)\s*}/)
+    expect(reconciliation).toMatch(/} else {\s*this\.reconcileExisting\(\)\s*}/)
   })
 
   it('la production branche la garde, et seule la production', () => {
