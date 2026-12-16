@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 
 /**
- * LE CHOIX AUTOMATIQUE DU WORKFLOW LIT LE MODÈLE DES PETITES TÂCHES (2026-10-11).
+ * LE CHOIX AUTOMATIQUE DU WORKFLOW LIT LE MODÈLE DES SOUS-AGENTS.
  *
- * `poseWorkflowDynamique` envoyait le modèle du chat avec un effort `low` écrit en dur. Il part
- * désormais sur le réglage « modèle des petites tâches » (écran Routeur) ; non réglé, sur l'alias
- * `haiku` du CLI en effort low (Avant : le modèle du chat en effort low).
+ * `poseWorkflowDynamique` part sur le modèle des sous-agents : celui de la conversation concernée
+ * (`conv.modeleSousAgents ?? conv.modeleChoisi`) s'il est connu et porte un modèle, sinon le rôle
+ * global `subagent`.
  */
 vi.mock('../profil/role-store', () => ({ loadRoleBindings: () => undefined, saveRoleBindings: vi.fn() }))
 vi.mock('../workflow/workflow-profiles', async (original) => ({
@@ -24,12 +24,21 @@ const { RoleModelConfig } = await import('../profil/roles')
 const TACHE =
   'Ajoute un export CSV du journal des coûts avec un test qui vérifie les colonnes produites.'
 const CHAT = { provider: 'claude', model: 'claude-opus-5-5', reasoningEffort: 'xhigh' } as const
+const SOUS_AGENT = {
+  provider: 'claude',
+  model: 'claude-sonnet-4-6',
+  reasoningEffort: 'medium'
+} as const
 
 type Envoi = { text: string; provider: string; model?: string; usage?: Record<string, number> }
 
 async function poser(
   roles: InstanceType<typeof RoleModelConfig>,
-  reponses: Envoi[]
+  reponses: Envoi[],
+  options?: {
+    conversationId?: string
+    conversations?: { get: (id: string) => Record<string, unknown> | undefined }
+  }
 ): Promise<{
   resultat: unknown
   send: ReturnType<typeof vi.fn>
@@ -41,68 +50,85 @@ async function poser(
   const fake = {
     roles,
     registry: { send },
+    conversations: options?.conversations,
     cost: { add: (l: Record<string, unknown>) => lignes.push(l) }
   }
   const resultat = await (
     AutowinOS.prototype as unknown as {
-      poseWorkflowDynamique: (task: string) => Promise<unknown>
+      poseWorkflowDynamique: (task: string, conversationId?: string) => Promise<unknown>
     }
-  ).poseWorkflowDynamique.call(fake, TACHE)
+  ).poseWorkflowDynamique.call(fake, TACHE, options?.conversationId)
   return { resultat, send, lignes }
 }
 
 async function appelDuChoix(
-  roles: InstanceType<typeof RoleModelConfig>
+  roles: InstanceType<typeof RoleModelConfig>,
+  options?: {
+    conversationId?: string
+    conversations?: { get: (id: string) => Record<string, unknown> | undefined }
+  }
 ): Promise<{ provider: string; model?: string; reasoningEffort?: string }> {
-  const { send } = await poser(roles, [{ text: '{"kind":"none"}', provider: 'claude' }])
+  const { send } = await poser(roles, [{ text: '{"kind":"none"}', provider: 'claude' }], options)
   expect(send).toHaveBeenCalledTimes(1)
-  const [provider, , options] = send.mock.calls[0] as unknown as [
+  const [provider, , opts] = send.mock.calls[0] as unknown as [
     string,
     unknown,
     { model?: string; reasoningEffort?: string }
   ]
-  return { provider, model: options.model, reasoningEffort: options.reasoningEffort }
+  return { provider, model: opts.model, reasoningEffort: opts.reasoningEffort }
 }
 
-describe('choix automatique du workflow — modèle des petites tâches', () => {
-  it('part sur le réglage posé, avec son effort', async () => {
-    const roles = new RoleModelConfig({
-      orchestrator: CHAT,
-      petitesTaches: { provider: 'claude', model: 'claude-sonnet-4-6', reasoningEffort: 'medium' }
-    })
-    await expect(appelDuChoix(roles)).resolves.toEqual({
-      provider: 'claude',
-      model: 'claude-sonnet-4-6',
-      reasoningEffort: 'medium'
-    })
+describe('choix automatique du workflow — modèle des sous-agents', () => {
+  it('part sur le modèle global subagent quand aucun fil ne porte de modèle', async () => {
+    const roles = new RoleModelConfig({ orchestrator: CHAT, subagent: SOUS_AGENT })
+    await expect(appelDuChoix(roles)).resolves.toEqual(SOUS_AGENT)
   })
 
-  // Non réglé, le défaut n'est pas le modèle du chat mais l'alias Opus du CLI, en effort bas.
-  it('non réglé : alias opus, effort low', async () => {
-    await expect(appelDuChoix(new RoleModelConfig({ orchestrator: CHAT }))).resolves.toEqual({
-      provider: 'claude',
-      model: 'opus',
+  it('préfère modeleSousAgents du fil, sinon modeleChoisi du fil', async () => {
+    const roles = new RoleModelConfig({ orchestrator: CHAT, subagent: SOUS_AGENT })
+    const conversations = {
+      get: (id: string) =>
+        id === 'conv-sous'
+          ? {
+              modeleChoisi: CHAT,
+              modeleSousAgents: { provider: 'codex', model: 'gpt-6-luna', reasoningEffort: 'low' }
+            }
+          : id === 'conv-chat'
+            ? { modeleChoisi: CHAT }
+            : undefined
+    }
+    await expect(
+      appelDuChoix(roles, { conversationId: 'conv-sous', conversations })
+    ).resolves.toEqual({
+      provider: 'codex',
+      model: 'gpt-6-luna',
       reasoningEffort: 'low'
     })
+    await expect(
+      appelDuChoix(roles, { conversationId: 'conv-chat', conversations })
+    ).resolves.toEqual(CHAT)
   })
 
   // Piste 1 du scout : « nouveau » + graphe JSON est de la GÉNÉRATION, pas un choix.
-  it('Haiku CHOISIT seulement : on ne lui demande jamais d’écrire un graphe', async () => {
-    const { send } = await poser(new RoleModelConfig({ orchestrator: CHAT }), [])
+  it('le choix ne demande jamais d’écrire un graphe', async () => {
+    const { send } = await poser(new RoleModelConfig({ orchestrator: CHAT, subagent: SOUS_AGENT }), [])
     const [, messages] = send.mock.calls[0] as unknown as [string, Array<{ content: string }>]
     expect(messages[0].content).toContain('WORKFLOW: nouveau')
     expect(messages[0].content).not.toMatch(/Format d'un graphe/)
   })
 
-  it('un graphe joint par Haiku n’est jamais exécuté : la composition repart sur le modèle du chat', async () => {
-    const grapheDeHaiku =
-      'WORKFLOW: nouveau\n{"name":"De Haiku","graph":{"entry":"b","nodes":[{"id":"b","phase":"build"}],"edges":[]}}'
+  it('un graphe joint au choix n’est jamais exécuté : la composition repart sur le modèle du chat', async () => {
+    const grapheDuChoix =
+      'WORKFLOW: nouveau\n{"name":"Du choix","graph":{"entry":"b","nodes":[{"id":"b","phase":"build"}],"edges":[]}}'
     const grapheDuChat =
       'WORKFLOW: nouveau\n{"name":"Du chat","graph":{"entry":"f","nodes":[{"id":"f","phase":"frame"},{"id":"b","phase":"build"}],"edges":[{"from":"f","to":"b","when":"always"}]}}'
-    const { resultat, send } = await poser(new RoleModelConfig({ orchestrator: CHAT }), [
-      { text: grapheDeHaiku, provider: 'claude', model: 'claude-haiku-5-5' },
-      { text: grapheDuChat, provider: 'claude', model: 'claude-opus-5-5' }
-    ])
+    const { resultat, send } = await poser(
+      new RoleModelConfig({ orchestrator: CHAT, subagent: SOUS_AGENT }),
+      [
+        { text: grapheDuChoix, provider: 'claude', model: 'claude-sonnet-4-6' },
+        { text: grapheDuChat, provider: 'claude', model: 'claude-opus-5-5' }
+      ]
+    )
     expect(send).toHaveBeenCalledTimes(2)
     const [, messagesDuChat, optionsDuChat] = send.mock.calls[1] as unknown as [
       string,

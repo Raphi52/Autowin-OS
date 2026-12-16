@@ -1203,8 +1203,8 @@ const pilot = new AgentPilot(
   (conversationId?: string) => dossierDuTour(conversationId),
   // Commandes du chat AUSSI servies comme outils directs du modèle quand il les porte (chat-mcp.ts).
   true,
-  // Deux lectures plausibles → une question avant de payer (deux-lectures.ts). Le modèle
-  // des petites tâches (réglage du Routeur) ; une panne rend une erreur, et le travail part comme avant.
+  // Deux lectures plausibles → une question avant de payer (deux-lectures.ts). Utilise le modèle
+  // des sous-agents ; une panne rend une erreur, et le travail part comme avant.
   // Sa ligne de coût porte le fil du tour et la décision du contrôle (deux-lectures-appel.ts).
   lecteurDeDeuxLectures(os)
 )
@@ -1477,9 +1477,7 @@ const modelCatalog = new ModelCatalogRefresher(
       amorcerReglageDeDepart({
         cheminTopologie: agentTopologyPath,
         models: agentModels,
-        roles: os.roles.all(),
-        petitesTachesDejaReglees: os.roles.getPetitesTaches() !== undefined,
-        poserPetitesTaches: (binding) => os.setPetitesTaches(binding)
+        roles: os.roles.all()
       })
       agentTopology = loadAgentTopology(agentTopologyPath, agentModels, signalerIncidentTopologie)
       syncRuntimeTopology(agentTopology)

@@ -107,11 +107,6 @@ export function registerProfilesIpc({
     // Rétrocompat : un profil sauvegardé avant un panel récent peut ne pas l'avoir → on migre
     // la forme avant validation (sinon assertTopology jetterait « Profil introuvable/incohérent »).
     const topology = appliquerTopologie(migrateTopologyShape(profile.topology) as AgentTopology)
-    // « Défaut » règle aussi le modèle des petites tâches, que la topologie ne porte pas.
-    if (profile.id === ID_DU_PROFIL_DEFAUT) {
-      const petites = defaut()?.petitesTaches
-      if (petites) os.setPetitesTaches(petites)
-    }
     // `roles` reste dans le schéma des anciens profils pour la lecture rétrocompatible, mais Agent
     // Studio n'édite que `topology`. Le réappliquer ici recréerait une seconde autorité invisible.
     broadcastRolesRefresh()

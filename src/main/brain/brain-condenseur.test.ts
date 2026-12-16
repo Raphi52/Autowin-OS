@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   condenserLecture,
+  condenseurDuBrain,
   decouperListeBrain,
   filtrerListeBrain,
   SEUIL_CONDENSE,
@@ -183,5 +184,48 @@ describe('brain_query passe par le filtre (conv-1571)', () => {
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+})
+
+describe('condenseurDuBrain — modèle des sous-agents', () => {
+  it('utilise modeleSousAgents ou modeleChoisi du fil si connu, sinon le rôle global subagent', async () => {
+    const send = vi.fn(async (..._args: unknown[]) => ({
+      text: '- fait',
+      provider: 'claude',
+      model: 'modele-servi'
+    }))
+    const condenseur = condenseurDuBrain({
+      registry: { send } as never,
+      roles: {
+        getBinding: () => ({ provider: 'claude', model: 'global-sub', reasoningEffort: 'medium' })
+      },
+      conversations: {
+        get: (id) =>
+          id === 'conv-1'
+            ? {
+                modeleChoisi: { provider: 'claude', model: 'opus-chat' },
+                modeleSousAgents: { provider: 'codex', model: 'gpt-sub', reasoningEffort: 'low' }
+              }
+            : id === 'conv-2'
+              ? { modeleChoisi: { provider: 'claude', model: 'opus-chat', reasoningEffort: 'high' } }
+              : undefined
+      },
+      cost: { add: vi.fn() }
+    })
+
+    await condenseur('charge 1', 'conv-1')
+    expect(send.mock.calls[0]?.[0]).toBe('codex')
+    expect(send.mock.calls[0]?.[2]).toMatchObject({ model: 'gpt-sub', reasoningEffort: 'low' })
+
+    await condenseur('charge 2', 'conv-2')
+    expect(send.mock.calls[1]?.[0]).toBe('claude')
+    expect(send.mock.calls[1]?.[2]).toMatchObject({ model: 'opus-chat', reasoningEffort: 'high' })
+
+    await condenseur('charge 3')
+    expect(send.mock.calls[2]?.[0]).toBe('claude')
+    expect(send.mock.calls[2]?.[2]).toMatchObject({
+      model: 'global-sub',
+      reasoningEffort: 'medium'
+    })
   })
 })

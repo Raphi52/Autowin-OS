@@ -9,7 +9,6 @@ import { LIBELLES_FOURNISSEURS } from './provider-labels'
 import './RouterView.css'
 import { ModuleHeader } from './ModuleHeader'
 import { OrchestratorModelSelector } from './OrchestratorModelSelector'
-import { PetitesTachesReglage } from './PetitesTachesReglage'
 import type { RuntimeModel, OrchestratorModelOption } from './chat-view-model'
 import { agentStudioProviderIds } from './provider-catalog'
 import { libraryModels } from './model-library'
@@ -488,16 +487,6 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
           onSelect={(option) => void changeDefaultModel(option)}
         />
       </section>
-
-      {/* Bloc partagé avec Agent Studio : un seul code, un seul réglage. */}
-      <PetitesTachesReglage
-        active={active}
-        models={models}
-        statuses={statuses}
-        catalogLoaded={loaded}
-        idBase="router-petites-taches-modele"
-        testId="router-petites-taches"
-      />
 
       <div className="router-providers">
         {providers.map((provider) => {

@@ -94,8 +94,6 @@ describe('tour de chat — la pensée regroupée dans le journal fichier', () =>
       const os = avecRepli({
         waitUntilReady: async () => {},
         roles: {
-          bindingDesPetitesTaches: () => ({ provider: 'claude', model: 'claude-haiku-5-5' }),
-          routageChatLectureSeuleActif: () => false,
           getBinding: () => ({ provider: 'codex', model: 'modele-test' })
         },
         conversations: store,
@@ -177,8 +175,6 @@ describe('tour de chat — la pensée regroupée dans le journal fichier', () =>
       const os = avecRepli({
         waitUntilReady: async () => {},
         roles: {
-          bindingDesPetitesTaches: () => ({ provider: 'claude', model: 'claude-haiku-5-5' }),
-          routageChatLectureSeuleActif: () => false,
           getBinding: () => ({ provider: 'codex', model: 'modele-test' })
         },
         conversations: store,
@@ -245,8 +241,6 @@ describe('tour de chat — la pensée regroupée dans le journal fichier', () =>
       const os = avecRepli({
         waitUntilReady: async () => {},
         roles: {
-          bindingDesPetitesTaches: () => ({ provider: 'claude', model: 'claude-haiku-5-5' }),
-          routageChatLectureSeuleActif: () => false,
           getBinding: () => ({ provider: 'codex', model: 'modele-test' })
         },
         conversations: store,

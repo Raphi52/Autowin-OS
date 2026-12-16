@@ -653,18 +653,18 @@ describe('publierSansTour — les commits restés sur la branche locale', () => 
   })
 })
 
-describe('redacteurDeCommit — le modèle des petites tâches d’Agent Studio', () => {
-  it('appelle le binding des petites tâches, sans outil, et note son coût', async () => {
+describe('redacteurDeCommit — le modèle des sous-agents', () => {
+  it('appelle le binding global subagent sans fil, sans outil, et note son coût', async () => {
     const send = vi.fn(async () => ({
       text: ' fix(chat): x \n',
       provider: 'claude',
-      model: 'claude-haiku',
+      model: 'claude-sonnet',
       systemInjected: true
     }))
     const add = vi.fn()
     const rediger = redacteurDeCommit({
       registry: { send } as never,
-      roles: { bindingDesPetitesTaches: () => ({ provider: 'claude', model: 'claude-haiku' }) },
+      roles: { getBinding: () => ({ provider: 'claude', model: 'claude-sonnet' }) },
       cost: { add } as never
     })
     expect(await rediger('charge', 'conv-1')).toBe('fix(chat): x')
@@ -674,10 +674,45 @@ describe('redacteurDeCommit — le modèle des petites tâches d’Agent Studio'
       Record<string, unknown>
     ]
     expect(provider).toBe('claude')
-    expect(options).toMatchObject({ model: 'claude-haiku', toolProfile: 'sans-outil' })
+    expect(options).toMatchObject({ model: 'claude-sonnet', toolProfile: 'sans-outil' })
     expect(add.mock.calls[0]![0]).toMatchObject({
       appel: 'messageDeCommit',
       conversationId: 'conv-1'
+    })
+  })
+
+  it('préfère modeleSousAgents ou modeleChoisi de la conversation quand elle est connue', async () => {
+    const send = vi.fn(async () => ({
+      text: ' feat(chat): y ',
+      provider: 'codex',
+      model: 'gpt-6-luna',
+      systemInjected: true
+    }))
+    const rediger = redacteurDeCommit({
+      registry: { send } as never,
+      roles: { getBinding: () => ({ provider: 'claude', model: 'claude-sonnet' }) },
+      conversations: {
+        get: (id) =>
+          id === 'conv-1'
+            ? {
+                modeleChoisi: { provider: 'claude', model: 'claude-opus' },
+                modeleSousAgents: { provider: 'codex', model: 'gpt-6-luna', reasoningEffort: 'low' }
+              }
+            : undefined
+      },
+      cost: { add: vi.fn() } as never
+    })
+    expect(await rediger('charge', 'conv-1')).toBe('feat(chat): y')
+    const [provider, , options] = send.mock.calls[0] as unknown as [
+      string,
+      unknown,
+      Record<string, unknown>
+    ]
+    expect(provider).toBe('codex')
+    expect(options).toMatchObject({
+      model: 'gpt-6-luna',
+      reasoningEffort: 'low',
+      toolProfile: 'sans-outil'
     })
   })
 })

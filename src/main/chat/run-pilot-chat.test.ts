@@ -164,8 +164,6 @@ function bancDuPilote() {
     os: {
       waitUntilReady: async () => {},
       roles: {
-        bindingDesPetitesTaches: () => undefined,
-        routageChatLectureSeuleActif: () => false,
         getBinding: () => ({ provider: 'codex', model: 'test' })
       },
       conversations,

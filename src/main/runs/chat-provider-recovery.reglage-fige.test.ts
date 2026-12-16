@@ -127,10 +127,19 @@ describe('câblage : la reprise et le tour passent chaque réglage à sa place',
     expect(tour).toMatch(
       /const bindingDuChat =\s*bindingOverride \?\? recovery\?\.runtimeBinding \?\? os\.roles\.getBinding\('orchestrator'\)/
     )
-    // Le tri des questions ne touche jamais un modèle figé (choisi pour le fil) ni une reprise.
-    // Les trois termes, dans cet ordre et liés par `&&` : la mise en forme les coupe sur plusieurs
-    // lignes, la comparaison ne dépend donc d'aucun retour à la ligne.
-    expect(tour).toMatch(/sansAction:\s*!bindingOverride\s*&&\s*!recovery\s*&&\s*!continuation\b/)
+    const debutChoix = tour.indexOf('function choisirModele(')
+    expect(debutChoix, 'choisirModele introuvable').toBeGreaterThanOrEqual(0)
+    const finChoix = tour.indexOf('\n}', debutChoix)
+    expect(finChoix, 'fin de choisirModele introuvable').toBeGreaterThan(debutChoix)
+    const choisirModele = tour.slice(debutChoix, finChoix + 2)
+    // Le choix du modèle garde directement `bindingDuChat`, sans déviation de routage ni
+    // réécriture lors d'une reprise.
+    expect(choisirModele).toMatch(/const ultrathinkTape =\s*!recovery\s*&&/)
+    expect(choisirModele).toMatch(
+      /return\s*\{\s*\.\.\.bindingAvecUltrathink\(\s*bindingDuChat,\s*ultrathinkTape,\s*\(\)\s*=>\s*os\.roles\.getCatalog\(\)\s*\)\s*\}/
+    )
+    expect(choisirModele).not.toContain('petitesTaches')
+    expect(choisirModele).not.toContain('bindingDuTourChat')
     const journal = tour.slice(tour.indexOf("kind: 'provider-journal'"))
     expect(journal.slice(0, 300)).toContain(
       '...(bindingOverride ? { bindingFige: bindingOverride } : {})'

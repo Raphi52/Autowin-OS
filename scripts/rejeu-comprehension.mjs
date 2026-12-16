@@ -90,7 +90,7 @@ const { charge, images } = entreeDuPetitModele(
   process.argv.includes('--sans-projet') ? undefined : projetDuDossier(fil.projectPath)
 )
 
-// Les réglages de l'app : modèle des petites tâches, compte Claude actif, Git Bash du CLI.
+// Les réglages de l'app : modèle des sous-agents, compte Claude actif, Git Bash du CLI.
 const lireJson = (nom) => {
   try {
     return JSON.parse(readFileSync(join(donnees, nom), 'utf8'))
@@ -98,14 +98,14 @@ const lireJson = (nom) => {
     return undefined
   }
 }
-const binding = lireJson('roles.json')?.petitesTaches ?? {
+const binding = lireJson('roles.json')?.subagent ?? {
   provider: 'claude',
-  model: 'haiku',
-  reasoningEffort: 'low'
+  model: 'opus',
+  reasoningEffort: 'high'
 }
 if (binding.provider !== 'claude') {
   console.error(
-    `Rejeu limité au CLI Claude ; le modèle des petites tâches est sur « ${binding.provider} ».`
+    `Rejeu limité au CLI Claude ; le modèle des sous-agents est sur « ${binding.provider} ».`
   )
   process.exit(2)
 }
@@ -120,7 +120,7 @@ process.env.CLAUDE_CODE_GIT_BASH_PATH ??= [
 const debut = Date.now()
 const lecteur = lecteurDeDeuxLectures({
   registry: new ProviderRegistry().register(new ClaudeCliAdapter()),
-  roles: { bindingDesPetitesTaches: () => binding },
+  roles: { getBinding: () => binding },
   cost: { add: () => undefined }
 })
 const reponse = await lecteur(CONSIGNE_DEUX_LECTURES, charge, { issue: () => '' }, images)

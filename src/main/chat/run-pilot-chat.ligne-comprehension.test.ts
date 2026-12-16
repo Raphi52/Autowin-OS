@@ -63,8 +63,6 @@ async function partsApres(evenements: Evenement[]): Promise<PartTexte[]> {
   const os = avecRepli({
     waitUntilReady: async () => {},
     roles: {
-      bindingDesPetitesTaches: () => ({ provider: 'claude', model: 'claude-haiku-5-5' }),
-      routageChatLectureSeuleActif: () => false,
       getBinding: () => ({ provider: 'claude', model: 'modele-test' })
     },
     conversations: store,

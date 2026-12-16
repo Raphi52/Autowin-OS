@@ -10,7 +10,12 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { RoleModelConfig, ALL_ROLES, type Role } from './roles'
+import {
+  RoleModelConfig,
+  ALL_ROLES,
+  bindingSousAgentsPourAppelCourt,
+  type Role
+} from './roles'
 import { loadRoleBindings, saveRoleBindings } from './role-store'
 import { legacyAppDataRoot } from '../app/app-data'
 import { TEST_MODEL_CATALOG } from '../modeles/models.fixture'
@@ -207,7 +212,7 @@ describe('role-store Autowin OS', () => {
   })
 
   it('saves roles.json in the autowin-os folder', () => {
-    saveRoleBindings(bindings, undefined)
+    saveRoleBindings(bindings)
 
     expect(existsSync(join(appDataRoot, 'autowin-os', 'roles.json'))).toBe(true)
     expect(existsSync(join(legacyAppDataRoot(appDataRoot), 'roles.json'))).toBe(false)
@@ -226,7 +231,7 @@ describe('role-store Autowin OS', () => {
   })
 
   it('récupère roles.json si un crash laisse seulement sa dernière version valide', () => {
-    saveRoleBindings(bindings, undefined)
+    saveRoleBindings(bindings)
     const path = join(appDataRoot, 'autowin-os', 'roles.json')
     renameSync(path, `${path}.bak`)
 
@@ -252,34 +257,37 @@ describe('role-store Autowin OS', () => {
   })
 
   it('récupère le snapshot précédent si un binding devient structurellement invalide', () => {
-    saveRoleBindings(bindings, undefined)
-    saveRoleBindings(bindings, undefined)
+    saveRoleBindings(bindings)
+    saveRoleBindings(bindings)
     const path = join(appDataRoot, 'autowin-os', 'roles.json')
     writeFileSync(path, JSON.stringify({ judge: { provider: 42 } }), 'utf8')
 
     expect(loadRoleBindings()).toEqual(bindings)
   })
 
-  it('garde le modèle des petites tâches à côté des quatre rôles, et le relit', () => {
-    const petitesTaches = {
-      provider: 'claude',
-      model: 'claude-haiku-4-5',
-      reasoningEffort: 'low' as const
-    }
-    saveRoleBindings(bindings, petitesTaches)
+  it('tolère les anciennes clés petitesTaches et chatLectureSeuleSurHaiku à la lecture et ne les réécrit pas', () => {
     const path = join(appDataRoot, 'autowin-os', 'roles.json')
+    mkdirSync(join(appDataRoot, 'autowin-os'), { recursive: true })
+    writeFileSync(
+      path,
+      JSON.stringify({
+        ...bindings,
+        petitesTaches: { provider: 'claude', model: 'claude-haiku-4-5', reasoningEffort: 'low' },
+        chatLectureSeuleSurHaiku: false
+      }),
+      'utf8'
+    )
 
-    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ ...bindings, petitesTaches })
     const relus = loadRoleBindings()
-    expect(relus).toEqual({ ...bindings, petitesTaches })
-    expect(new RoleModelConfig(relus).bindingDesPetitesTaches()).toEqual(petitesTaches)
-  })
+    expect(relus).toEqual(bindings)
+    expect(Object.keys(relus ?? {})).not.toContain('petitesTaches')
+    expect(Object.keys(relus ?? {})).not.toContain('chatLectureSeuleSurHaiku')
 
-  it('sans réglage, n’écrit aucune clé petitesTaches', () => {
-    saveRoleBindings(bindings, undefined)
-    const path = join(appDataRoot, 'autowin-os', 'roles.json')
-
-    expect(Object.keys(JSON.parse(readFileSync(path, 'utf8')))).not.toContain('petitesTaches')
+    saveRoleBindings(bindings)
+    const reecrit = JSON.parse(readFileSync(path, 'utf8'))
+    expect(reecrit).toEqual(bindings)
+    expect(Object.keys(reecrit)).not.toContain('petitesTaches')
+    expect(Object.keys(reecrit)).not.toContain('chatLectureSeuleSurHaiku')
   })
 
   // L'interrupteur du build trivial sur Haiku — absent ou `false` = coupé, `true` l'allume ;
@@ -287,9 +295,9 @@ describe('role-store Autowin OS', () => {
   it('build trivial sur Haiku : coupé par défaut, allumé seulement par `true`, et relu', () => {
     const opus = { provider: 'claude', model: 'claude-opus-5-5' }
     expect(new RoleModelConfig(bindings).modeleDuBuildTrivial(opus)).toBeUndefined()
-    saveRoleBindings(bindings, undefined, false)
+    saveRoleBindings(bindings, false)
     expect(new RoleModelConfig(loadRoleBindings()).modeleDuBuildTrivial(opus)).toBeUndefined()
-    saveRoleBindings(bindings, undefined, true)
+    saveRoleBindings(bindings, true)
     const relus = loadRoleBindings()
     expect(relus).toEqual({ ...bindings, buildTrivialSurHaiku: true })
     const config = new RoleModelConfig(relus)
@@ -304,85 +312,56 @@ describe('role-store Autowin OS', () => {
 
     expect(loadRoleBindings()).toBeUndefined()
   })
-
-  it('écarte un réglage des petites tâches mal formé', () => {
-    const path = join(appDataRoot, 'autowin-os', 'roles.json')
-    mkdirSync(join(appDataRoot, 'autowin-os'), { recursive: true })
-    writeFileSync(
-      path,
-      JSON.stringify({
-        ...bindings,
-        petitesTaches: { provider: 'claude', reasoningEffort: 'impossible' }
-      }),
-      'utf8'
-    )
-
-    expect(loadRoleBindings()).toBeUndefined()
-  })
 })
 
-describe('modèle des petites tâches', () => {
-  const chat = { provider: 'claude', model: 'claude-opus-5-5', reasoningEffort: 'xhigh' as const }
+describe('modèle des sous-agents pour les appels courts internes', () => {
+  const globalSub = {
+    provider: 'claude',
+    model: 'claude-sonnet-4-6',
+    reasoningEffort: 'medium' as const
+  }
 
-  // Les petites tâches non réglées partent sur l'alias Opus du CLI, jamais sur Haiku.
-  it('non réglé, chat sur Claude : alias opus en effort low, quel que soit le modèle du chat', () => {
-    const cfg = new RoleModelConfig({ orchestrator: chat })
-    expect(cfg.getPetitesTaches()).toBeUndefined()
-    expect(cfg.bindingDesPetitesTaches()).toEqual({
-      provider: 'claude',
-      model: 'opus',
-      reasoningEffort: 'low'
-    })
-    cfg.setBinding('orchestrator', { provider: 'claude', model: 'claude-sonnet-4-6' })
-    expect(cfg.bindingDesPetitesTaches().model).toBe('opus')
+  it('bindingDesSousAgents() renvoie le binding global subagent', () => {
+    const cfg = new RoleModelConfig({ subagent: globalSub })
+    expect(cfg.bindingDesSousAgents()).toEqual(globalSub)
   })
 
-  // Capture du 2026-10-22 : l'alias brut est retiré du catalogue dès qu'une version nommée existe
-  // (`models.ts`, dropRedundantClaudeAliases), et le Routeur affichait « haiku (indisponible) ».
-  it('non réglé, avec catalogue : le DERNIER Opus nommé du catalogue, jamais Haiku', () => {
-    const modele = (model: string) => ({
-      id: `claude/${model}`,
-      provider: 'claude',
-      model,
-      label: model,
-      reasoningEfforts: ['low' as const, 'medium' as const],
-      defaultReasoningEffort: 'medium' as const
+  it('sans fil ou sans modèle propre au fil, retombe sur le rôle global subagent', () => {
+    const cfg = new RoleModelConfig({ subagent: globalSub })
+    const conversations = { get: () => ({}) }
+    expect(bindingSousAgentsPourAppelCourt(cfg)).toEqual(globalSub)
+    expect(bindingSousAgentsPourAppelCourt(cfg, conversations, 'conv-1')).toEqual(globalSub)
+  })
+
+  it('avec un fil connu : préfère modeleSousAgents, sinon modeleChoisi', () => {
+    const cfg = new RoleModelConfig({ subagent: globalSub })
+    const conversations = {
+      get: (id: string) => {
+        if (id === 'conv-sous') {
+          return {
+            modeleChoisi: { provider: 'claude', model: 'claude-opus-5-5', reasoningEffort: 'xhigh' },
+            modeleSousAgents: { provider: 'codex', model: 'gpt-6-luna', reasoningEffort: 'low' }
+          }
+        }
+        if (id === 'conv-chat') {
+          return {
+            modeleChoisi: { provider: 'claude', model: 'claude-opus-5-5', reasoningEffort: 'high' }
+          }
+        }
+        return undefined
+      }
+    }
+    expect(bindingSousAgentsPourAppelCourt(cfg, conversations, 'conv-sous')).toEqual({
+      provider: 'codex',
+      model: 'gpt-6-luna',
+      reasoningEffort: 'low'
     })
-    const catalogue = [
-      modele('claude-opus-4-7'),
-      modele('claude-opus-5-5'),
-      modele('claude-haiku-5-5')
-    ]
-    const cfg = new RoleModelConfig({ orchestrator: chat }, catalogue)
-    expect(cfg.bindingDesPetitesTaches()).toEqual({
+    expect(bindingSousAgentsPourAppelCourt(cfg, conversations, 'conv-chat')).toEqual({
       provider: 'claude',
       model: 'claude-opus-5-5',
-      reasoningEffort: 'low'
+      reasoningEffort: 'high'
     })
-    // Catalogue sans aucun Opus : repli sur l'alias du CLI, pas sur le Haiku présent.
-    cfg.setCatalog([modele('claude-haiku-5-5')])
-    expect(cfg.bindingDesPetitesTaches().model).toBe('opus')
-  })
-
-  it('non réglé, chat sur un autre moteur : suit le modèle du chat en effort low', () => {
-    const cfg = new RoleModelConfig({ orchestrator: { provider: 'autre', model: 'm-1' } })
-    expect(cfg.bindingDesPetitesTaches()).toEqual({
-      provider: 'autre',
-      model: 'm-1',
-      reasoningEffort: 'low'
-    })
-  })
-
-  it('réglé : rendu tel quel, jamais complété par le défaut du code', () => {
-    const cfg = new RoleModelConfig({ orchestrator: chat }).setPetitesTaches({ provider: 'claude' })
-    expect(cfg.bindingDesPetitesTaches()).toEqual({ provider: 'claude' })
-  })
-
-  it('effacé : revient au défaut (alias opus), pas au dernier réglage', () => {
-    const cfg = new RoleModelConfig({ orchestrator: chat })
-      .setPetitesTaches({ provider: 'claude', model: 'claude-sonnet-4-6' })
-      .setPetitesTaches(undefined)
-    expect(cfg.bindingDesPetitesTaches().model).toBe('opus')
+    expect(bindingSousAgentsPourAppelCourt(cfg, conversations, 'conv-inconnue')).toEqual(globalSub)
   })
 })
 

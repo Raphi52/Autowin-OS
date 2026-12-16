@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import type { Message, ProviderAdapter, SendResult, StreamChunk } from '../providers/types'
 import { ProviderRegistry } from '../providers/registry'
 import { motifInactivite, terminalDuTour } from './chat-turn-arret'
-import { RoleModelConfig, bindingDuTourChat, type RoleBinding } from '../profil/roles'
+import { RoleModelConfig, type RoleBinding } from '../profil/roles'
 import { AppCommandBus } from '../commands/commands'
 import {
   CAP_ITERATIONS_TOUR,
@@ -50,7 +50,7 @@ import { ecrivainDeRaisonnement } from './raisonnement-au-fil-du-tour'
 import { nomDeSkillDemande } from '../commands/skill-charger-command'
 import type { TacheDeFondARelancer } from '../providers/types'
 import { contenusDesToursArretes } from '../app/reprise-apres-arret'
-import { contenusDesAvisDeLApp, demandeSansAction } from './deux-lectures'
+import { contenusDesAvisDeLApp } from './deux-lectures'
 import {
   bindingAvecUltrathink,
   consommerUltrathinkTape,
@@ -255,28 +255,13 @@ function choisirModele(
   os: Pick<AutowinOS, 'roles'>,
   derniereDemande: string | undefined,
   bindingOverride: RoleBinding | undefined,
-  recovery: DirectChatRecovery | undefined,
-  continuation: boolean
+  recovery: DirectChatRecovery | undefined
 ): RoleBinding {
   const bindingDuChat =
     bindingOverride ?? recovery?.runtimeBinding ?? os.roles.getBinding('orchestrator')
   const ultrathinkTape = !recovery && consommerUltrathinkTape(derniereDemande)
   return {
-    ...bindingAvecUltrathink(
-      bindingDuTourChat({
-        chat: bindingDuChat,
-        petitesTaches: os.roles.bindingDesPetitesTaches(),
-        routageActif: os.roles.routageChatLectureSeuleActif(),
-        sansAction:
-          !bindingOverride &&
-          !recovery &&
-          !continuation &&
-          !ultrathinkTape &&
-          demandeSansAction(derniereDemande)
-      }),
-      ultrathinkTape,
-      () => os.roles.getCatalog()
-    )
+    ...bindingAvecUltrathink(bindingDuChat, ultrathinkTape, () => os.roles.getCatalog())
   }
 }
 
@@ -973,8 +958,7 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
       os,
       derniereDemande,
       choixDuFil && !recovery?.runtimeBinding ? modele.modeleDuFil : bindingOverride,
-      recovery,
-      continuation
+      recovery
     )
     const finDuSuiviUltrathink = conversationId
       ? suivreLeTour(conversationId, turnRuntimeBinding, () => os.roles.getCatalog())

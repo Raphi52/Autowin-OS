@@ -27,12 +27,16 @@ const REPONSE_LONGUE = JSON.stringify({
   ]
 })
 
-function banc(envoi: () => Promise<unknown>) {
+function banc(
+  envoi: () => Promise<unknown>,
+  conversations?: { get: (id: string) => Record<string, unknown> | undefined }
+) {
   const lignes: Array<Record<string, unknown>> = []
   const send = vi.fn(envoi)
   const lecteur = lecteurDeDeuxLectures({
     registry: { send } as never,
-    roles: { bindingDesPetitesTaches: () => ({ ...BINDING }) },
+    roles: { getBinding: () => ({ ...BINDING }) },
+    conversations,
     cost: { add: (ligne) => void lignes.push(ligne as unknown as Record<string, unknown>) }
   })
   return { lecteur, lignes, send }
@@ -61,7 +65,7 @@ describe('lecteurDeDeuxLectures — la ligne de coût du contrôle', () => {
       issue: '2 lectures : question posée',
       costUsd: 0.001
     })
-    // Le modèle des petites tâches, avec sa consigne.
+    // Le modèle des sous-agents, avec sa consigne.
     const [provider, , options] = b.send.mock.calls[0] as unknown as [
       string,
       unknown,
@@ -69,6 +73,29 @@ describe('lecteurDeDeuxLectures — la ligne de coût du contrôle', () => {
     ]
     expect(provider).toBe('claude')
     expect(options).toMatchObject({ system: 'consigne', model: 'haiku', reasoningEffort: 'low' })
+  })
+
+  it('utilise le modèle sous-agents du fil quand conversationId porte un modèle', async () => {
+    const b = banc(
+      async () => ({ text: '{"lectures":[]}', provider: 'codex', model: 'gpt-6-luna' }),
+      {
+        get: (id) =>
+          id === 'conv-77'
+            ? {
+                modeleChoisi: { provider: 'claude', model: 'opus' },
+                modeleSousAgents: { provider: 'codex', model: 'gpt-6-luna', reasoningEffort: 'high' }
+              }
+            : undefined
+      }
+    )
+    await b.lecteur('consigne', 'charge', { conversationId: 'conv-77', issue: () => 'ok' })
+    const [provider, , options] = b.send.mock.calls[0] as unknown as [
+      string,
+      unknown,
+      { model: string; reasoningEffort: string }
+    ]
+    expect(provider).toBe('codex')
+    expect(options).toMatchObject({ model: 'gpt-6-luna', reasoningEffort: 'high' })
   })
 
   it('le jumeau : un tour sans fil (tâche de fond hors conversation) écrit sa ligne, sans fil', async () => {

@@ -60,8 +60,6 @@ async function reponseRemiseAuModele(donnees: unknown): Promise<string> {
     os: avecRepli({
       waitUntilReady: async () => {},
       roles: {
-        bindingDesPetitesTaches: () => ({ provider: 'claude', model: 'petit' }),
-        routageChatLectureSeuleActif: () => false,
         getBinding: () => ({ provider: 'codex', model: 'modele-test' })
       },
       conversations: store,

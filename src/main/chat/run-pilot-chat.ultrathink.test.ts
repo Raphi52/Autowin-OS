@@ -16,9 +16,8 @@ import { declarerUltrathinkTape, ultrathinkEnPleinTour } from './ultrathink-du-t
  * c'est ce réglage qui part au moteur, et celui que le fil enregistre pour le tour.
  * Entrée qui doit faire échouer ce test : un tour qui ignore le mot tapé, qui monte sur un mot que
  * personne n'a tapé (suite proposée, autre fil, tâche planifiée), qui garde la réflexion montée au
- * message suivant, qui envoie une question « ultrathink » au modèle des petites tâches, ou qui
- * ignore le mot envoyé pendant que le tour travaille, ou qui renvoie au niveau habituel un message
- * tapé que le tour n'a pas eu le temps de lire.
+ * message suivant, ou qui ignore le mot envoyé pendant que le tour travaille, ou qui renvoie au
+ * niveau habituel un message tapé que le tour n'a pas eu le temps de lire.
  */
 vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [] },
@@ -47,7 +46,6 @@ const avecRepli = <T extends object>(propres: T): T =>
 
 const FENETRE = {} as WebContents
 const CHAT: RoleBinding = { provider: 'claude', model: 'opus-test', reasoningEffort: 'medium' }
-const PETITES_TACHES: RoleBinding = { provider: 'claude', model: 'claude-haiku-5-5' }
 const CATALOGUE = [
   {
     id: 'claude/opus-test',
@@ -86,9 +84,6 @@ function banc(pendantLAppel?: (filId: string, enAttente: Map<string, string[]>) 
   const os = avecRepli({
     waitUntilReady: async () => {},
     roles: {
-      bindingDesPetitesTaches: () => PETITES_TACHES,
-      // Routage des questions ALLUMÉ : sans mot tapé, une question part sur les petites tâches.
-      routageChatLectureSeuleActif: () => true,
       getBinding: () => CHAT,
       getCatalog: () => CATALOGUE
     },
@@ -163,16 +158,16 @@ describe('ultrathink tapé dans le message qui ouvre un tour', () => {
     expect(reglagesRecus().map((reglage) => reglage.reasoningEffort)).toEqual(['xhigh', 'medium'])
   })
 
-  it('une question « ultrathink » tapée garde le modèle du chat au lieu des petites tâches', async () => {
+  it('une question « ultrathink » tapée monte la réflexion sur le modèle du chat', async () => {
     const { filId, lancer, reglagesRecus } = banc()
     await lancer(FENETRE, tape('pourquoi ce test échoue ? ultrathink'), filId)
     expect(reglagesRecus()).toEqual([{ ...CHAT, reasoningEffort: 'xhigh' }])
   })
 
-  it('jumeau : la même question non tapée part sur les petites tâches', async () => {
+  it('jumeau : la même question non tapée garde le modèle du chat (aucun routage lecture seule)', async () => {
     const { filId, lancer, reglagesRecus } = banc()
     await lancer(FENETRE, message('pourquoi ce test échoue ? ultrathink'), filId)
-    expect(reglagesRecus()).toEqual([PETITES_TACHES])
+    expect(reglagesRecus()).toEqual([CHAT])
   })
 
   it('le réglage du rôle n’est jamais modifié', async () => {

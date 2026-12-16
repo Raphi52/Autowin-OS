@@ -9,7 +9,6 @@ import { ViewTopBar } from './ViewTopBar'
 // un renommage laisse a moitie fait — et un lecteur qui cherche `RolesView` ne trouve pas le code.
 import { AgentsTopologyView } from './AgentsTopologyView'
 import { WorkflowProfilesView } from './WorkflowProfilesView'
-import { PetitesTachesReglage } from './PetitesTachesReglage'
 import './ViewPage.css'
 import './DomainShell.css'
 
@@ -97,24 +96,10 @@ export function AgentStudioView({
         {section === 'workflows' ? (
           <WorkflowProfilesView active={active} />
         ) : (
-          // Les profils en pastilles, puis une carte étoilée par rôle : orchestrateur, petites tâches
-          // et sous-agents se règlent par le même menu (AgentsTopologyView.css).
+          // Les profils en pastilles, puis une carte étoilée par rôle : orchestrateur et sous-agents
+          // se règlent par le même menu (AgentsTopologyView.css).
           <div className="studio-modeles" data-testid="studio-modeles">
-            <AgentsTopologyView
-              active={active}
-              carteVoisine={
-                // Le modèle des petites tâches, aussi ici : même bloc que Routage.
-                <PetitesTachesReglage
-                  active={active}
-                  idBase="studio-petites-taches-modele"
-                  testId="studio-petites-taches"
-                  couvertureRepliee
-                  modeleSeul
-                  surtitre={t('studio.surtitre.petites')}
-                  menuDeroulant
-                />
-              }
-            />
+            <AgentsTopologyView active={active} />
           </div>
         )}
       </div>

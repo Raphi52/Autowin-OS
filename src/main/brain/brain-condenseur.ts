@@ -3,7 +3,11 @@ import type { BrainMemoryOutcome } from '../commands/brain-graph-command'
 import type { CostSink } from '../dashboards/cost'
 import { noterAppelCourt, signalerPanneAppelCourt } from '../orchestration/petites-taches-trace'
 import type { ProviderRegistry } from '../providers/registry'
-import type { RoleModelConfig } from '../profil/roles'
+import {
+  bindingSousAgentsPourAppelCourt,
+  type ModeleDeFilMinimal,
+  type RoleModelConfig
+} from '../profil/roles'
 
 /**
  * CONDENSEUR DES NOTES DU BRAIN (2026-11-04).
@@ -11,7 +15,7 @@ import type { RoleModelConfig } from '../profil/roles'
  * POURQUOI : `brain_read` versait la note ENTIÈRE dans le contexte du modèle principal. Mesure du
  * 22 au 30/10 : 148 notes, 347 000 caractères, plus que tout le bloc des notes proches.
  * Demande de l'utilisateur : le fil ne doit recevoir qu'un MINIMUM d'information pertinente, après
- * un passage par le modèle des petites tâches (Haiku, réglage du Routeur).
+ * un passage par le modèle des sous-agents.
  *
  * Règles : une note courte passe telle quelle (le condensé coûterait plus qu'il n'économise) ;
  * `entier: true` garde la note brute (il faut la lire en entier pour la remplacer via `remember`) ;
@@ -47,7 +51,7 @@ export const CONSIGNE_CONDENSEUR = [
  * POURQUOI : la liste de 30 candidates arrivait entière au modèle principal. Mesure du 23/10 au
  * 05/11 (spool Brain) : 176 appels, médiane 5 279 caractères, 891 000 au total — le plus gros
  * poste Brain du modèle principal après les notes lues. Choisir 3 à 8 notes dans une liste sur
- * une question est un appel sans outil à réponse unique : il revient au modèle des petites tâches,
+ * une question est un appel sans outil à réponse unique : il revient au modèle des sous-agents,
  * comme le condensé des notes.
  *
  * Le petit modèle ne rend que des NUMÉROS : la liste servie est recomposée ici à partir des blocs
@@ -154,11 +158,12 @@ export async function extraireNotesProches(
 
 export function condenseurDuBrain(deps: {
   registry: Pick<ProviderRegistry, 'send'>
-  roles: Pick<RoleModelConfig, 'bindingDesPetitesTaches'>
+  roles: Pick<RoleModelConfig, 'getBinding'>
+  conversations?: { get: (id: string) => ModeleDeFilMinimal | undefined }
   cost: CostSink
 }): Condenseur {
   return async (charge, conversationId, tache) => {
-    const binding = deps.roles.bindingDesPetitesTaches()
+    const binding = bindingSousAgentsPourAppelCourt(deps.roles, deps.conversations, conversationId)
     const consigne =
       tache === 'filtre'
         ? CONSIGNE_FILTRE
@@ -229,7 +234,7 @@ export async function condenserLecture(
     return {
       ...lu,
       knowledge: texte,
-      note: `condensé par le modèle des petites tâches (${lu.knowledge.length} → ${texte.length} car.) — entier: true pour la note brute`
+      note: `condensé par le modèle des sous-agents (${lu.knowledge.length} → ${texte.length} car.) — entier: true pour la note brute`
     }
   } catch (error) {
     return {
@@ -309,7 +314,7 @@ export async function filtrerListeBrain<
       ...resultat,
       knowledge,
       note: avecNote(
-        `liste filtrée sur ta question par le modèle des petites tâches (${notes.length} → ${gardees.length} notes, ` +
+        `liste filtrée sur ta question par le modèle des sous-agents (${notes.length} → ${gardees.length} notes, ` +
           `${resultat.knowledge.length} → ${knowledge.length} car.) — entier: true pour la liste complète`
       )
     }

@@ -16,6 +16,7 @@ import {
 import { depotCiteDansLeMessage } from '../git/depot-cite-dans-le-message'
 import { rangerConversationSurLePremierMessage } from '../conversations/rangement-premier-message'
 import { signalerPanneAppelCourt, noterAppelCourt } from '../orchestration/petites-taches-trace'
+import { bindingSousAgentsPourAppelCourt } from '../profil/roles'
 import { memeCheminSurDisque } from '../fichiers/meme-chemin'
 import { estUnDepotGit } from '../git/git-apres-fil'
 import { ligneDeMiseAJour, mettreLaCopieDuFilAJour } from '../git/copie-du-fil-a-jour'
@@ -197,11 +198,11 @@ export function creerLeDossierDuTour(
       dossierActif: actif,
       // Un seul appel court, sur le PREMIER message : le nom du projet est souvent absent du
       // message, seul le SUJET le rattache. Une panne du modele rend null et le
-      // tour part comme avant. Un choix dans une liste, sans outil : le modèle des PETITES TÂCHES
-      // (`roles.ts`, Haiku par défaut). Il partait sur le modèle du chat, effort xhigh.
+      // tour part comme avant. Un choix dans une liste, sans outil : le modèle des sous-agents
+      // (celui du fil concerné ou le rôle global `subagent`).
       demanderAuModele: async (systeme, charge) => {
         await os.waitUntilReady()
-        const binding = os.roles.bindingDesPetitesTaches()
+        const binding = bindingSousAgentsPourAppelCourt(os.roles, os.conversations, conversationId)
         const reponse = await os.registry
           .send(binding.provider, [{ role: 'user', content: charge }], {
             system: systeme,

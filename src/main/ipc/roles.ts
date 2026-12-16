@@ -1,8 +1,8 @@
 /**
  * LES CANAUX DES RÔLES D'AGENTS, sortis de `src/main/index.ts`.
  *
- * Canaux : lire les rôles courants, poser le fournisseur/modèle d'un rôle depuis la vue, lire et
- * poser le modèle des petites tâches, poser le modèle propre à une conversation.
+ * Canaux : lire les rôles courants, poser le fournisseur/modèle d'un rôle depuis la vue, poser les
+ * modèles propres à une conversation (chat et sous-agents).
  *
  * Déplacement MÉCANIQUE depuis `index.ts` : corps identiques, mêmes gardes d'expéditeur, même
  * attente du catalogue de modèles avant de servir OU d'écrire. Deux règles de fond intactes :
@@ -19,11 +19,10 @@ import { assertTrustedRendererSender } from './ipc-senders'
 import { topologyWithRuntimeRole } from '../topologie/runtime-topology'
 import type { AgentTopology } from '../topologie/topology'
 import type { ImportedModel } from '../modeles/models'
-import type { PetitesTachesEtat, Role, ReasoningEffort } from '../profil/roles'
+import type { Role, ReasoningEffort } from '../profil/roles'
 import type { AutowinOS } from '../app/os'
 import type { ModeleDeConversation } from '../store/conversations'
-import { bindingDeModele, validerModeleDeConversation } from '../chat/modele-de-conversation'
-import { assertRuntimeBindingAvailable } from '../topologie/runtime-topology'
+import { validerModeleDeConversation } from '../chat/modele-de-conversation'
 
 /** Ce que les canaux des rôles prenaient dans `index.ts` — désormais passé explicitement. */
 export type RolesIpcDeps = {
@@ -76,57 +75,6 @@ export function registerRolesIpc({
       return os.roles.all()
     }
   )
-  /**
-   * LE MODÈLE DES PETITES TÂCHES (2026-10-11) — choix automatique du workflow (le tri des
-   * conversations qu'il servait aussi a été retiré le 2026-10-17). Ne passe PAS par la topologie : ce n'est pas un rôle du pipeline, sa seule source
-   * est la clé `petitesTaches` de `roles.json`. Validé contre le catalogue AVANT d'écrire, comme le
-   * modèle d'une conversation. `provider === null` efface le réglage (retour au modèle du chat).
-   */
-  const etatPetitesTaches = (): PetitesTachesEtat => ({
-    reglage: os.roles.getPetitesTaches() ?? null,
-    effectif: os.roles.bindingDesPetitesTaches(),
-    routageChat: os.roles.routageChatLectureSeuleActif()
-  })
-  ipcMain.handle('os:petitesTaches', async (event) => {
-    assertTrustedRendererSender(event, 'PetitesTaches')
-    await agentModelsReady
-    return etatPetitesTaches()
-  })
-  ipcMain.handle(
-    'os:setPetitesTaches',
-    async (event, provider: unknown, model?: unknown, reasoningEffort?: unknown) => {
-      assertTrustedRendererSender(event, 'SetPetitesTaches')
-      if (provider === null) {
-        os.setPetitesTaches(undefined)
-        broadcastRolesRefresh()
-        return etatPetitesTaches()
-      }
-      if (typeof provider !== 'string' || !provider.trim()) throw new Error('fournisseur manquant')
-      await agentModelsReady
-      const binding = bindingDeModele({
-        provider: provider.trim(),
-        ...(typeof model === 'string' && model.trim() ? { model: model.trim() } : {}),
-        ...(typeof reasoningEffort === 'string' && reasoningEffort.trim()
-          ? { reasoningEffort: reasoningEffort.trim() }
-          : {})
-      })
-      assertRuntimeBindingAvailable(binding, lireModeles())
-      os.setPetitesTaches(binding)
-      broadcastRolesRefresh()
-      return etatPetitesTaches()
-    }
-  )
-  /**
-   * L'interrupteur « les questions du chat passent par les petites tâches ». Coupé = tout le chat
-   * reste sur son modèle (réversible). N'accepte qu'un booléen : rien d'autre n'entre dans `roles.json`.
-   */
-  ipcMain.handle('os:setRoutageChatLectureSeule', async (event, actif: unknown) => {
-    assertTrustedRendererSender(event, 'SetRoutageChatLectureSeule')
-    if (typeof actif !== 'boolean') throw new Error('valeur attendue : vrai ou faux')
-    os.setRoutageChatLectureSeule(actif)
-    broadcastRolesRefresh()
-    return etatPetitesTaches()
-  })
   // Les deux choix sont indépendants. Seul null efface, sans dépendre de l'état du catalogue.
   const enregistrerChoix = async (
     champ: 'modeleChoisi' | 'modeleSousAgents',

@@ -72,34 +72,27 @@ export function decodeRoleBinding(value: unknown): RoleBinding | undefined {
   }
 }
 
-/** Clé du réglage « modèle des petites tâches », posée à côté des quatre rôles. */
-const CLE_PETITES_TACHES = 'petitesTaches'
 /** Interrupteur du build trivial sur Haiku (`roles.ts` modeleDuBuildTrivial). */
 const CLE_BUILD_TRIVIAL = 'buildTrivialSurHaiku'
 /**
- * Interrupteur du routage des questions du chat sur les petites tâches (`roles.ts` bindingDuTourChat).
- * fix-ok: cause mesurée — `decodeRoleBindings` rejette tout fichier qui porte une clé inconnue (lu :
- * ligne « cle !== CLE_BUILD_TRIVIAL »), donc la clé doit figurer dans la liste autorisée, sinon le
- * `roles.json` entier serait ignoré au chargement.
+ * Anciennes clés retirées de `roles.json` : tolérées et ignorées à la lecture d'un fichier
+ * existant pour ne pas invalider les quatre rôles, jamais réécrites.
  */
-const CLE_ROUTAGE_CHAT = 'chatLectureSeuleSurHaiku'
+const ANCIENNES_CLES_IGNOREES = new Set(['petitesTaches', 'chatLectureSeuleSurHaiku'])
 
 function decodeRoleBindings(value: unknown): RolesPersistes | undefined {
   if (!isPlainObject(value)) return undefined
   if (
     Object.keys(value).some(
       (cle) =>
-        cle !== CLE_PETITES_TACHES &&
         cle !== CLE_BUILD_TRIVIAL &&
-        cle !== CLE_ROUTAGE_CHAT &&
+        !ANCIENNES_CLES_IGNOREES.has(cle) &&
         !ALL_ROLES.includes(cle as Role)
     )
   ) {
     return undefined
   }
   if (value[CLE_BUILD_TRIVIAL] !== undefined && typeof value[CLE_BUILD_TRIVIAL] !== 'boolean')
-    return undefined
-  if (value[CLE_ROUTAGE_CHAT] !== undefined && typeof value[CLE_ROUTAGE_CHAT] !== 'boolean')
     return undefined
   const decoded: RolesPersistes = {}
   for (const role of ALL_ROLES) {
@@ -108,15 +101,8 @@ function decodeRoleBindings(value: unknown): RolesPersistes | undefined {
     if (!binding) return undefined
     decoded[role] = binding
   }
-  if (value[CLE_PETITES_TACHES] !== undefined) {
-    const petitesTaches = decodeRoleBinding(value[CLE_PETITES_TACHES])
-    if (!petitesTaches) return undefined
-    decoded.petitesTaches = petitesTaches
-  }
   if (typeof value[CLE_BUILD_TRIVIAL] === 'boolean')
     decoded.buildTrivialSurHaiku = value[CLE_BUILD_TRIVIAL]
-  if (typeof value[CLE_ROUTAGE_CHAT] === 'boolean')
-    decoded.chatLectureSeuleSurHaiku = value[CLE_ROUTAGE_CHAT]
   return Object.keys(decoded).length > 0 ? decoded : undefined
 }
 
@@ -135,20 +121,16 @@ export function loadRoleBindings(): RolesPersistes | undefined {
 }
 
 /**
- * Écrit les quatre rôles, le réglage des petites tâches ET les deux interrupteurs : `roles.json` est
- * réécrit en entier à chaque resynchronisation de la topologie, donc un appelant qui oublierait l'un
- * d'eux le ferait disparaître du disque.
+ * Écrit les quatre rôles et l'interrupteur du build trivial : `roles.json` est réécrit en entier à
+ * chaque resynchronisation de la topologie, donc un appelant qui l'oublierait le ferait disparaître
+ * du disque.
  */
 export function saveRoleBindings(
   bindings: Record<Role, RoleBinding>,
-  petitesTaches: RoleBinding | undefined,
-  buildTrivialSurHaiku?: boolean,
-  chatLectureSeuleSurHaiku?: boolean
+  buildTrivialSurHaiku?: boolean
 ): void {
   writeBindings(rolesPath(), {
     ...bindings,
-    ...(petitesTaches ? { petitesTaches } : {}),
-    ...(typeof buildTrivialSurHaiku === 'boolean' ? { buildTrivialSurHaiku } : {}),
-    ...(typeof chatLectureSeuleSurHaiku === 'boolean' ? { chatLectureSeuleSurHaiku } : {})
+    ...(typeof buildTrivialSurHaiku === 'boolean' ? { buildTrivialSurHaiku } : {})
   })
 }

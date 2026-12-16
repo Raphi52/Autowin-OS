@@ -555,8 +555,6 @@ describe('RouterView — vitesse par fournisseur, de l’écran au pont Electron
           return lire()
         case 'os:roles':
           return { orchestrator: cible }
-        case 'os:petitesTaches':
-          return { reglage: null, effectif: cible }
         case 'os:claudeAccounts:list':
           return { accounts: [] }
         case 'os:codexAccounts:list':
@@ -731,10 +729,8 @@ describe('RouterView — le modèle par défaut connaît l’état des providers
   })
 })
 
-describe('RouterView — modèle des petites tâches', () => {
-  const effectif = { provider: 'claude', model: 'haiku', reasoningEffort: 'low' }
-
-  async function monter(api: Record<string, unknown>): Promise<void> {
+describe('RouterView — retrait du bloc petites tâches', () => {
+  it('n’affiche plus de section modèle des petites tâches', async () => {
     renduSelecteur.mockClear()
     Object.defineProperty(window, 'api', {
       configurable: true,
@@ -744,8 +740,7 @@ describe('RouterView — modèle des petites tâches', () => {
         roles: async () => ({}),
         providerTest: vi.fn(),
         onAppEvent: vi.fn(() => () => undefined),
-        setRole: vi.fn(),
-        ...api
+        setRole: vi.fn()
       }
     })
     container = document.createElement('div')
@@ -753,67 +748,7 @@ describe('RouterView — modèle des petites tâches', () => {
     root = createRoot(container)
     await act(async () => root.render(createElement(RouterView, {})))
     await flush()
-  }
 
-  const selecteurDesPetitesTaches = (): Record<string, unknown> | undefined =>
-    renduSelecteur.mock.calls.findLast(([props]) => props.binding === effectif)?.[0]
-
-  it('non réglé : affiche la section, le modèle effectif et « Par défaut » (Haiku)', async () => {
-    await monter({ petitesTaches: async () => ({ reglage: null, effectif }) })
-
-    const section = container.querySelector('[data-testid="router-petites-taches"]')
-    expect(section?.querySelector('h3')?.textContent).toBe('Modèle des petites tâches')
-    const props = selecteurDesPetitesTaches()
-    expect(props?.libelle).toBe('Par défaut')
-    expect(props?.aide).toBe(
-      'S’applique au prochain choix de workflow, aux deux lectures, au rangement du premier message et à l’arbitrage d’une dérive.'
-    )
-    expect(
-      container.querySelector('[data-testid="router-petites-taches-defaut"]')?.textContent
-    ).toBe('Non réglé : Opus par défaut, en effort low.')
-    // Identifiants propres : le sélecteur du chat est sur la même page.
-    expect(props?.idBase).toBe('router-petites-taches-modele')
-    expect(container.querySelector('.router-petites-taches-reset')).toBeNull()
-  })
-
-  it('choisir un modèle l’enregistre avec son effort', async () => {
-    const setPetitesTaches = vi.fn(async () => ({
-      reglage: { provider: 'claude', model: 'claude-haiku-4-5', reasoningEffort: 'low' },
-      effectif: { provider: 'claude', model: 'claude-haiku-4-5', reasoningEffort: 'low' }
-    }))
-    await monter({ petitesTaches: async () => ({ reglage: null, effectif }), setPetitesTaches })
-
-    const onSelect = selecteurDesPetitesTaches()?.onSelect as (option: unknown) => void
-    await act(async () =>
-      onSelect({ provider: 'claude', model: 'claude-haiku-4-5', reasoningEffort: 'low' })
-    )
-    await flush()
-
-    expect(setPetitesTaches).toHaveBeenCalledWith('claude', 'claude-haiku-4-5', 'low')
-    expect(container.querySelector('.router-petites-taches-reset')).not.toBeNull()
-    expect(renduSelecteur.mock.lastCall![0].libelle).toBe('Réglé')
-  })
-
-  it('« Revenir au défaut (Opus) » efface le réglage', async () => {
-    const setPetitesTaches = vi.fn(async () => ({ reglage: null, effectif }))
-    await monter({
-      petitesTaches: async () => ({
-        reglage: { provider: 'claude', model: 'claude-haiku-4-5' },
-        effectif: { provider: 'claude', model: 'claude-haiku-4-5' }
-      }),
-      setPetitesTaches
-    })
-
-    const bouton = container.querySelector<HTMLButtonElement>('.router-petites-taches-reset')
-    expect(bouton?.textContent).toBe('Revenir au défaut (Opus)')
-    await act(async () => bouton?.click())
-    await flush()
-
-    expect(setPetitesTaches).toHaveBeenCalledWith(null)
-  })
-
-  it('preload sans ce canal (app plus ancienne) : section absente, aucun rejet', async () => {
-    await monter({})
     expect(container.querySelector('[data-testid="router-petites-taches"]')).toBeNull()
   })
 })

@@ -1027,14 +1027,13 @@ describe('l’arbitre de dérive garde la main juste apres `think`', () => {
     expect(phases.slice(0, 2)).toEqual(['think', 'build'])
   })
 
-  // Une ligne à rendre, sans outil → le modèle des PETITES TÂCHES, pas celui de la phase.
-  it('l’arbitre part sur le modèle des petites tâches, avec son effort', async () => {
+  // Une ligne à rendre, sans outil → le modèle des sous-agents du parcours, avec son effort.
+  it('l’arbitre part sur le modèle des sous-agents, avec son effort', async () => {
     const provider = new ThinkQuiDerive('continuer')
     const roles = new RoleModelConfig({
       orchestrator: { provider: provider.id, model: 'orch' },
-      subagent: { provider: provider.id, model: 'worker' },
-      judge: { provider: provider.id, model: 'judge' },
-      petitesTaches: { provider: provider.id, model: 'petit', reasoningEffort: 'low' }
+      subagent: { provider: provider.id, model: 'worker', reasoningEffort: 'low' },
+      judge: { provider: provider.id, model: 'judge' }
     })
     const orchestrator = makeGreedy(
       provider,
@@ -1051,7 +1050,7 @@ describe('l’arbitre de dérive garde la main juste apres `think`', () => {
     }) => {
       if (event.step === 'exec' && event.phase) provider.phaseCourante = event.phase
     }) as never)
-    expect(provider.optionsArbitre?.model).toBe('petit')
+    expect(provider.optionsArbitre?.model).toBe('worker')
     expect(provider.optionsArbitre?.reasoningEffort).toBe('low')
   })
 })

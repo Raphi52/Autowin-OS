@@ -168,82 +168,33 @@ const DEFAULT_BINDINGS: Record<Role, RoleBinding> = {
   scout: normalizeRoleBinding({ provider: 'claude' })
 }
 
-/**
- * LE MODÈLE DES PETITES TÂCHES (2026-10-11).
- *
- * Deux appels courts tournaient en fond, hors pipeline : le TRI des conversations (même sujet ou
- * nouveau fil ? — retiré le 2026-10-17) et le CHOIX AUTOMATIQUE du workflow, qui reste. Aucun n'avait de réglage : le tri forçait le
- * défaut du code (`claude-fable-5`, 2× le prix d'Opus — 449 appels pour 28,68 $ relevés dans
- * `activity/*.jsonl`), le choix du workflow forçait l'effort `low` sur le modèle du chat.
- *
- * Désormais l'utilisateur le règle lui-même (écran Routeur, clé `petitesTaches` de `roles.json`).
- *
- * HAIKU PAR DÉFAUT (2026-10-22). Demande de l'utilisateur : « utiliser haiku pour toutes
- * les petites opérations faciles qui n'ont qu'un résultat ». Ce sont des appels sans outil, à réponse
- * unique (un oui/non, un choix dans une liste) : la DÉCISION DU WORKFLOW (`os.ts`), les DEUX LECTURES
- * (`deux-lectures.ts`), le RANGEMENT DU PREMIER MESSAGE (`rangement-premier-message.ts`) et
- * l'ARBITRAGE D'UNE DÉRIVE (`orchestrator.ts`). Le petit modèle y CHOISIT, il ne compose jamais : un
- * workflow neuf est écrit par le modèle du chat (`workflow-dynamic.ts`). Chaque appel laisse une ligne
- * de coût et d'issue dans `cost.jsonl` (`petites-taches-trace.ts`). Non réglé,
- * le défaut suivait le chat, donc Opus. Le défaut devient le DERNIER HAIKU du catalogue découvert
- * (`claude/haiku-latest`, `model-aliases.ts`) — jamais un id figé. Sans catalogue, l'alias `haiku`
- * du CLI, résolu côté serveur (mesuré le 2026-10-22 : `claude-haiku-5-5`, 0,0006 $ l'appel contre
- * 0,003 à 0,018 $ sur Opus 5.5). Pas l'alias brut d'office : `models.ts` (dropRedundantClaudeAliases)
- * le RETIRE du catalogue dès qu'une version nommée existe, et l'écran Routeur l'affichait alors
- * « haiku (indisponible) » (capture du 2026-10-22). Il n'est posé que si le chat est sur Claude :
- * un autre moteur garde son propre modèle. Un réglage du Routeur passe toujours devant.
- *
- * OPUS PAR DÉFAUT (2026-12-08). Demande de l'utilisateur : retirer Haiku des réglages par défaut,
- * pour suivre le profil « Défaut » (Opus 5.5 en effort bas sur les petites tâches). Même mécanique :
- * le DERNIER OPUS du catalogue (`claude/opus-latest`), sinon l'alias `opus` du CLI.
- */
-export const EFFORT_PETITES_TACHES_NON_REGLE: ReasoningEffort = 'low'
-
-/** Repli sans catalogue : l'alias de famille du CLI Claude, jamais un id versionné. */
-export const MODELE_PETITES_TACHES_NON_REGLE_CLAUDE = 'opus'
-
-export function bindingDesPetitesTaches(
-  reglage: RoleBinding | undefined,
-  chat: RoleBinding,
-  catalog?: ImportedModel[]
-): RoleBinding {
-  if (reglage) return { ...reglage }
-  if (chat.provider === 'claude') {
-    return {
-      provider: 'claude',
-      model:
-        (catalog && resolveAlias('claude/opus-latest', catalog)?.model) ??
-        MODELE_PETITES_TACHES_NON_REGLE_CLAUDE,
-      reasoningEffort: EFFORT_PETITES_TACHES_NON_REGLE
-    }
-  }
-  return {
-    provider: chat.provider,
-    ...(chat.model ? { model: chat.model } : {}),
-    reasoningEffort: EFFORT_PETITES_TACHES_NON_REGLE
-  }
+export interface ModeleDeFilMinimal {
+  modeleChoisi?: { provider: string; model?: string; reasoningEffort?: string }
+  modeleSousAgents?: { provider: string; model?: string; reasoningEffort?: string }
 }
 
 /**
- * Le modèle d'un tour de chat : celui du chat, sauf une QUESTION pure (`demandeSansAction`, tri fait
- * avant le tour) que les petites tâches servent moins cher. Le routage ne joue que entre deux modèles
- * Claude : le CLI Claude sert les outils du chat, un autre moteur garde le sien. Interrupteur coupé
- * (`routageActif` faux, posé dans `roles.json` par `chatLectureSeuleSurHaiku: false`) = le modèle du chat.
- * fix-ok: cause mesurée — 374 tours en lecture seule sur 7 jours (journaux de tour et cost.jsonl, rôle
- * supervisor), 362 $ au tarif Opus 5.5 ; ils partaient tous sur Opus. Gain estimé, réécriture du
- * cache au premier appel Haiku comprise : ≈ 283 $ sur 7 jours, au tarif public (équivalent, pas une facture).
+ * Modèle des sous-agents pour un appel court interne : celui de la conversation concernée
+ * (`modeleSousAgents ?? modeleChoisi`) quand elle est connue et porte un modèle, sinon le rôle
+ * global `subagent`.
  */
-export function bindingDuTourChat(entree: {
-  chat: RoleBinding
-  petitesTaches: RoleBinding
-  routageActif: boolean
-  sansAction: boolean
-}): RoleBinding {
-  if (!entree.routageActif || !entree.sansAction) return entree.chat
-  if (entree.chat.provider !== 'claude' || entree.petitesTaches.provider !== 'claude') {
-    return entree.chat
+export function bindingSousAgentsPourAppelCourt(
+  roles: Pick<RoleModelConfig, 'getBinding'>,
+  conversations?: { get: (id: string) => ModeleDeFilMinimal | undefined },
+  conversationId?: string
+): RoleBinding {
+  const conv = conversationId ? conversations?.get(conversationId) : undefined
+  const choisi = conv?.modeleSousAgents ?? conv?.modeleChoisi
+  if (choisi?.provider) {
+    return {
+      provider: choisi.provider,
+      ...(choisi.model ? { model: choisi.model } : {}),
+      ...(choisi.reasoningEffort && isReasoningEffort(choisi.reasoningEffort)
+        ? { reasoningEffort: choisi.reasoningEffort }
+        : {})
+    }
   }
-  return { ...entree.petitesTaches }
+  return roles.getBinding('subagent')
 }
 
 /**
@@ -271,35 +222,20 @@ export function modeleDuBuildTrivial(
   return (catalog && resolveAlias('claude/haiku-latest', catalog)?.model) ?? 'haiku'
 }
 
-/** Ce que l'écran Routeur lit : le réglage posé (null = jamais posé) et le binding qui part. */
-export interface PetitesTachesEtat {
-  reglage: RoleBinding | null
-  effectif: RoleBinding
-  /** Les questions du chat passent-elles par ce modèle ? Absent = version antérieure du processus. */
-  routageChat?: boolean
-}
-
 /**
- * Contenu de `roles.json` : les quatre rôles, plus le réglage des petites tâches et l'interrupteur du
- * build trivial sur Haiku (absent ou `false` = le build trivial suit le rôle, `true` = Haiku) s'ils
- * sont posés.
+ * Contenu de `roles.json` : les quatre rôles, plus l'interrupteur du build trivial sur Haiku
+ * (absent ou `false` = le build trivial suit le rôle, `true` = Haiku) s'il est posé.
  */
 export type RolesPersistes = Partial<Record<Role, RoleBinding>> & {
-  petitesTaches?: RoleBinding
   buildTrivialSurHaiku?: boolean
-  chatLectureSeuleSurHaiku?: boolean
 }
 
 export class RoleModelConfig {
   private bindings: Record<Role, RoleBinding>
   /** Catalogue découvert (models.ts) — alimente la résolution d'alias des normalisations FUTURES. */
   private catalog?: ImportedModel[]
-  /** Réglage EXPLICITE des petites tâches ; absent = suit le modèle du chat. */
-  private petitesTaches?: RoleBinding
   /** Interrupteur du build trivial sur Haiku tel que posé ; absent = coupé. */
   private buildTrivialSurHaiku?: boolean
-  /** Routage des questions pures du chat sur les petites tâches ; absent = actif. */
-  private chatLectureSeuleSurHaiku?: boolean
 
   constructor(defaults?: RolesPersistes, catalog?: ImportedModel[]) {
     this.catalog = catalog
@@ -313,34 +249,14 @@ export class RoleModelConfig {
           this.bindings[role] = normalizeRoleBinding(override, catalog)
         }
       }
-      // Jamais normalisé : la normalisation compléterait un binding sans modèle par le défaut du
-      // code, exactement le choix caché que ce réglage remplace.
-      if (defaults.petitesTaches) this.petitesTaches = { ...defaults.petitesTaches }
       if (typeof defaults.buildTrivialSurHaiku === 'boolean')
         this.buildTrivialSurHaiku = defaults.buildTrivialSurHaiku
-      if (typeof defaults.chatLectureSeuleSurHaiku === 'boolean')
-        this.chatLectureSeuleSurHaiku = defaults.chatLectureSeuleSurHaiku
     }
   }
 
   /** L'interrupteur tel que posé dans `roles.json`, `undefined` s'il ne l'a jamais été. */
   getBuildTrivialSurHaiku(): boolean | undefined {
     return this.buildTrivialSurHaiku
-  }
-
-  /** L'interrupteur du routage des questions du chat tel que posé, `undefined` s'il ne l'a jamais été. */
-  getChatLectureSeuleSurHaiku(): boolean | undefined {
-    return this.chatLectureSeuleSurHaiku
-  }
-
-  /** Vrai sauf si l'utilisateur a posé `chatLectureSeuleSurHaiku: false` dans `roles.json`. */
-  routageChatLectureSeuleActif(): boolean {
-    return this.chatLectureSeuleSurHaiku !== false
-  }
-
-  /** Pose l'interrupteur du routage ; `os.ts` l'écrit ensuite sur disque (`saveRoleBindings`). */
-  setChatLectureSeuleSurHaiku(actif: boolean): void {
-    this.chatLectureSeuleSurHaiku = actif
   }
 
   /**
@@ -352,24 +268,9 @@ export class RoleModelConfig {
     return modeleDuBuildTrivial(binding, this.catalog)
   }
 
-  /** Le réglage tel que l'utilisateur l'a posé, ou `undefined` s'il ne l'a jamais posé. */
-  getPetitesTaches(): RoleBinding | undefined {
-    return this.petitesTaches ? { ...this.petitesTaches } : undefined
-  }
-
-  /** Pose (ou efface avec `undefined`) le réglage des petites tâches. */
-  setPetitesTaches(binding: RoleBinding | undefined): this {
-    this.petitesTaches = binding ? { ...binding } : undefined
-    return this
-  }
-
-  /** Le binding qui part VRAIMENT pour les petites tâches (workflow, deux lectures, rangement). */
-  bindingDesPetitesTaches(): RoleBinding {
-    return bindingDesPetitesTaches(
-      this.petitesTaches,
-      this.getBinding('orchestrator'),
-      this.catalog
-    )
+  /** Le binding global des sous-agents (utilisé aussi par les appels courts internes hors fil). */
+  bindingDesSousAgents(): RoleBinding {
+    return this.getBinding('subagent')
   }
 
   /**

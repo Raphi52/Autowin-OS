@@ -964,7 +964,11 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   `codex-comptes.json` et le dossier du compte nommé. Aucun jeton ne transite.
     // 331 → 332 (scripts/canaux-ipc.mjs) : os:conversations:setSubagentModel dans ipc/roles.ts
     // vérifie l'expéditeur et le catalogue avant de modifier le fil. Seul null efface le choix.
-    expect(handlers).toHaveLength(332)
+    // 2026-12-16 — 332 → 329, MESURE par `node scripts/canaux-ipc.mjs HEAD .` : aucun ajout, trois
+    //   retraits dans `ipc/roles.ts` — suppression du réglage « modèle des petites tâches » et du
+    //   routage lecture seule : `os:petitesTaches`, `os:setPetitesTaches`,
+    //   `os:setRoutageChatLectureSeule`. Aucune protection retiree, `unguarded` reste VIDE.
+    expect(handlers).toHaveLength(329)
     expect(unguarded).toEqual([])
   })
 

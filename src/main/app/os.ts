@@ -35,7 +35,13 @@ import { CodexAdapter } from '../providers/codex'
 import type { Message } from '../providers/types'
 import { CONSTITUTION } from '../consignes/constitution'
 import { planProviderLogin, spawnLoginTerminal } from '../providers/provider-login'
-import { RoleModelConfig, type Role, type RoleBinding, type ReasoningEffort } from '../profil/roles'
+import {
+  RoleModelConfig,
+  bindingSousAgentsPourAppelCourt,
+  type Role,
+  type RoleBinding,
+  type ReasoningEffort
+} from '../profil/roles'
 import {
   dynamicPrompt,
   issueDeDecision,
@@ -287,7 +293,7 @@ export function selectPhaseFanOut(fanOut: FanOutTopology, phase: NodePhase): Fan
 
 /**
  * UN appel de la décision de workflow, tracé dans `cost.jsonl`. `choisir` part sur le
- * modèle des petites tâches, `composer` sur celui du chat. Best-effort : une panne rend « aucun »,
+ * modèle des sous-agents, `composer` sur celui du chat. Best-effort : une panne rend « aucun »,
  * comme avant, mais elle est désormais NOMMÉE au lieu d'être avalée.
  *
  * `conversationId` : le fil du run. Sans lui, mesuré le 2026-11-02, les 53 lignes
@@ -570,15 +576,15 @@ export class AutowinOS {
     // Ne pas payer un appel de modèle pour apprendre qu'une demande de trois mots ne mérite rien.
     if (!meriteUneDecision(task)) return undefined
     const profiles = loadWorkflowProfiles().profiles
-    // Le modèle des petites tâches (réglage du Routeur ; Opus en effort bas par défaut) CHOISIT dans
-    // le catalogue. Il ne compose jamais : un « nouveau » repart sur le modèle du chat, seul à
-    // écrire un graphe (`workflow-dynamic.ts`, ModeDecision).
+    // Le modèle des sous-agents (celui du fil s'il est connu et porte un modèle, sinon le rôle
+    // global `subagent`) CHOISIT dans le catalogue. Il ne compose jamais : un « nouveau » repart
+    // sur le modèle du chat, seul à écrire un graphe (`workflow-dynamic.ts`, ModeDecision).
     let decision = await demanderDecisionWorkflow(
       this,
       task,
       profiles,
       'choisir',
-      this.roles.bindingDesPetitesTaches(),
+      bindingSousAgentsPourAppelCourt(this.roles, this.conversations, conversationId),
       conversationId
     )
     if (decision.kind === 'a-composer') {
@@ -1674,55 +1680,16 @@ export class AutowinOS {
   }
 
   /**
-   * Change le binding d'un rôle ET persiste sur disque.
-   * fix-ok: cause mesurée — `saveRoleBindings` réécrit `roles.json` en entier : chaque appel doit passer
-   * les deux interrupteurs, sinon celui qui manque disparaît du disque (lu : role-store.ts, en-tête de
-   * `saveRoleBindings`). Les trois appels ci-dessous passent désormais `chatLectureSeuleSurHaiku`.
+   * Change le binding d'un rôle ET persiste sur disque (`saveRoleBindings` réécrit `roles.json` en
+   * entier, donc on repasse `buildTrivialSurHaiku` pour ne pas le perdre).
    */
   setRole(role: Role, binding: RoleBinding): Record<Role, RoleBinding> {
     const proposed = new RoleModelConfig(this.roles.all(), this.roles.getCatalog())
       .setBinding(role, binding)
       .all()
-    saveRoleBindings(
-      proposed,
-      this.roles.getPetitesTaches(),
-      this.roles.getBuildTrivialSurHaiku(),
-      this.roles.getChatLectureSeuleSurHaiku()
-    )
+    saveRoleBindings(proposed, this.roles.getBuildTrivialSurHaiku())
     this.roles.setBinding(role, proposed[role])
     return this.roles.all()
-  }
-
-  /**
-   * Pose (ou efface avec `undefined`) le MODÈLE DES PETITES TÂCHES — choix automatique du workflow —
-   * et le persiste dans `roles.json` à côté des quatre rôles. Persister
-   * AVANT d'appliquer : un disque qui refuse l'écriture ne laisse pas un réglage fantôme en mémoire.
-   */
-  setPetitesTaches(binding: RoleBinding | undefined): RoleBinding | undefined {
-    saveRoleBindings(
-      this.roles.all(),
-      binding,
-      this.roles.getBuildTrivialSurHaiku(),
-      this.roles.getChatLectureSeuleSurHaiku()
-    )
-    this.roles.setPetitesTaches(binding)
-    return this.roles.getPetitesTaches()
-  }
-
-  /**
-   * Pose l'interrupteur « les questions du chat passent par les petites tâches » ET l'écrit sur disque.
-   * Même ordre que `setPetitesTaches` : écrire d'abord, poser ensuite, pour qu'un disque qui refuse
-   * n'installe pas un réglage fantôme en mémoire.
-   */
-  setRoutageChatLectureSeule(actif: boolean): boolean {
-    saveRoleBindings(
-      this.roles.all(),
-      this.roles.getPetitesTaches(),
-      this.roles.getBuildTrivialSurHaiku(),
-      actif
-    )
-    this.roles.setChatLectureSeuleSurHaiku(actif)
-    return this.roles.routageChatLectureSeuleActif()
   }
 
   /**
@@ -1735,12 +1702,7 @@ export class AutowinOS {
     const proposed = new RoleModelConfig(this.roles.all(), this.roles.getCatalog())
     for (const [role, binding] of bindings) proposed.setBinding(role, binding)
     const all = proposed.all()
-    saveRoleBindings(
-      all,
-      this.roles.getPetitesTaches(),
-      this.roles.getBuildTrivialSurHaiku(),
-      this.roles.getChatLectureSeuleSurHaiku()
-    )
+    saveRoleBindings(all, this.roles.getBuildTrivialSurHaiku())
     for (const [role] of bindings) this.roles.setBinding(role, all[role])
     return this.roles.all()
   }

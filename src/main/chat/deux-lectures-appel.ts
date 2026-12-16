@@ -4,21 +4,27 @@ import type { TraceDesLectures } from './deux-lectures'
 import { noterAppelCourt, signalerPanneAppelCourt } from '../orchestration/petites-taches-trace'
 import type { ProviderRegistry } from '../providers/registry'
 import type { Attachment } from '../providers/types'
-import type { RoleModelConfig } from '../profil/roles'
+import {
+  bindingSousAgentsPourAppelCourt,
+  type ModeleDeFilMinimal,
+  type RoleModelConfig
+} from '../profil/roles'
 
 /**
  * LE LECTEUR « DEUX LECTURES » BRANCHÉ DANS LE PILOTE, sorti de `index.ts`.
  *
- * Il part sur le modèle des petites tâches (réglage du Routeur) ; une panne est nommée puis rejetée,
- * et le pilote fait alors partir le travail comme avant. Chaque réponse écrit UNE ligne dans
- * `cost.jsonl`, désormais sous le FIL du tour et avec la décision du contrôle.
+ * Il part sur le modèle des sous-agents (celui du fil concerné ou le rôle global `subagent`) ;
+ * une panne est nommée puis rejetée, et le pilote fait alors partir le travail comme avant. Chaque
+ * réponse écrit UNE ligne dans `cost.jsonl`, désormais sous le FIL du tour et avec la décision du
+ * contrôle.
  * Mesuré le 2026-11-02 : 716 lignes `deuxLectures` sans fil, donc absentes du coût par fil, et 527
  * issues coupées avant la deuxième lecture. Sorti de `index.ts` pour être exécuté par un test : une
  * fermeture locale du processus principal n'est atteignable par aucun import.
  */
 export function lecteurDeDeuxLectures(deps: {
   registry: Pick<ProviderRegistry, 'send'>
-  roles: Pick<RoleModelConfig, 'bindingDesPetitesTaches'>
+  roles: Pick<RoleModelConfig, 'getBinding'>
+  conversations?: { get: (id: string) => ModeleDeFilMinimal | undefined }
   cost: CostSink
 }): (
   systeme: string,
@@ -27,7 +33,11 @@ export function lecteurDeDeuxLectures(deps: {
   images?: Attachment[]
 ) => Promise<string> {
   return async (systeme, charge, trace, images = []) => {
-    const binding = deps.roles.bindingDesPetitesTaches()
+    const binding = bindingSousAgentsPourAppelCourt(
+      deps.roles,
+      deps.conversations,
+      trace.conversationId
+    )
     // Les images de la demande voyagent sur le message, comme pour le modèle du chat : c'est
     // l'adaptateur du modèle qui sait les lui montrer (fichier à lire, bloc image…).
     const demande = images.length

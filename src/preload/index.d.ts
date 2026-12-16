@@ -103,7 +103,7 @@ import type { PreflightRepairOutcome } from '../main/preflight/preflight-repair'
 import type { TaskManagerSnapshot, ScheduledTask } from '../main/task-manager/types'
 import type { AutoCloseReport } from '../main/runs/run-autoclose'
 import type { FabricNodeSummary } from '../main/compute-fabric/control-plane'
-import type { PetitesTachesEtat, Role, RoleBinding } from '../main/profil/roles'
+import type { Role, RoleBinding } from '../main/profil/roles'
 import type { WorkflowProfilesFile } from '../main/workflow/workflow-profiles'
 import type { AutowinProfile } from '../main/profil/profile-store'
 import type { ShadowRouteResult } from '../main/modeles/shadow-router'
@@ -454,13 +454,6 @@ interface ChatApi {
     model?: string,
     reasoningEffort?: string
   ) => Promise<Record<Role, RoleBinding>>
-  petitesTaches: () => Promise<PetitesTachesEtat>
-  setPetitesTaches: (
-    provider: string | null,
-    model?: string,
-    reasoningEffort?: string
-  ) => Promise<PetitesTachesEtat>
-  setRoutageChatLectureSeule: (actif: boolean) => Promise<PetitesTachesEtat>
   models: (force?: boolean) => Promise<ImportedModel[]>
   fabricNodes: () => Promise<FabricNodeSummary[]>
   installIsolatedFabricFixture: () => Promise<{ summary: FabricNodeSummary; model: ImportedModel }>

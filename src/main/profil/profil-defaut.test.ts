@@ -23,7 +23,7 @@ const CATALOGUE = [
 ]
 
 describe('profil « Défaut » fourni avec l’application', () => {
-  it('pose Opus 5.5 très élevé en orchestrateur et en sous-agent, Opus 5.5 léger en petites tâches', () => {
+  it('pose Opus 5.5 très élevé en orchestrateur et en sous-agent', () => {
     const defaut = profilParDefaut(CATALOGUE, roles)
     expect(defaut?.profile.name).toBe('Défaut')
     expect(defaut?.profile.topology.orchestrator).toMatchObject({
@@ -38,11 +38,6 @@ describe('profil « Défaut » fourni avec l’application', () => {
         reasoningEffort: 'xhigh'
       }
     ])
-    expect(defaut?.petitesTaches).toEqual({
-      provider: 'claude',
-      model: 'claude-opus-5-5',
-      reasoningEffort: 'low'
-    })
     // La topologie proposée doit passer la validation qui garde l'application d'un profil.
     expect(() => assertTopology(defaut!.profile.topology, CATALOGUE)).not.toThrow()
   })
@@ -51,7 +46,6 @@ describe('profil « Défaut » fourni avec l’application', () => {
     const defaut = profilParDefaut([claude('claude-opus-5-5', ['high', 'low'])], roles)
     expect(defaut?.profile.topology.orchestrator.reasoningEffort).toBe('high')
     expect(defaut?.profile.topology.subagents[0].reasoningEffort).toBe('high')
-    expect(defaut?.petitesTaches.reasoningEffort).toBe('low')
   })
 
   it('sans Opus au catalogue, le profil n’est pas proposé (jamais de repli sur Haiku)', () => {

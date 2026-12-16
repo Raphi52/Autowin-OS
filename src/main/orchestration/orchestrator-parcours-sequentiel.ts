@@ -2083,7 +2083,7 @@ async function arbitrerDerive(
   texteDePhase: string,
   derive?: DriftTrip
 ): Promise<{ texteDePhase: string; suiteArbitree: boolean; extrait?: string }> {
-  const { orch, task, roles, registry, cost, signal, onDelta } = p
+  const { orch, task, subBinding, registry, cost, signal, onDelta } = p
   // La ligne `SUITE:` ajoutee plus bas est celle de l'ARBITRE : `recordPhase` doit la distinguer
   // de celle du modele, qu'il ignore pour `think`.
   let suiteArbitree = false
@@ -2098,9 +2098,8 @@ async function arbitrerDerive(
     // seconde evaluation, qui pourrait annoncer une taille differente de celle envoyee.
     const briefDeLArbitrage = briefArbitrage(derive, phase, task)
     try {
-      // Une ligne à rendre, sans outil : le modèle des PETITES TÂCHES (Haiku par défaut).
-      // Il partait sur le modèle de la phase, donc Opus en effort maximal.
-      const arbitreBinding = roles.bindingDesPetitesTaches()
+      // Une ligne à rendre, sans outil : le modèle des sous-agents du parcours.
+      const arbitreBinding = subBinding
       const arbitre = await orch.sendWithRoleContext(
         `arbitrage dérive ${phase}`,
         ROLE_PETITES_TACHES,
@@ -2205,7 +2204,18 @@ async function reprendreLeCadrage(p: Parcours, ecarts: readonly string[]): Promi
 }
 
 async function relireLeCadrage(p: Parcours, cadrageJoue: boolean): Promise<boolean> {
-  const { orch, task, grapheBrut, execPhases, transition, signal, roles, registry, cost, push } = p
+  const {
+    orch,
+    task,
+    grapheBrut,
+    execPhases,
+    transition,
+    signal,
+    subBinding,
+    registry,
+    cost,
+    push
+  } = p
   const cadrage = dernierCadrage(p)
   const aPasser = relectureAPasser({
     dejaFaite: false,
@@ -2219,7 +2229,7 @@ async function relireLeCadrage(p: Parcours, cadrageJoue: boolean): Promise<boole
   if (!aPasser) return false
   let issue: IssueDeRelecture
   try {
-    const relecteur = roles.bindingDesPetitesTaches()
+    const relecteur = subBinding
     const reponse = await orch.sendWithRoleContext(
       'relecture à froid du cadrage',
       ROLE_PETITES_TACHES,

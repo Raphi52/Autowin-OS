@@ -138,7 +138,7 @@ import type { PreflightRepairOutcome } from '../main/preflight/preflight-repair'
 import type { TaskManagerSnapshot, ScheduledTask } from '../main/task-manager/types'
 import type { AutoCloseReport } from '../main/runs/run-autoclose'
 import type { FabricNodeSummary } from '../main/compute-fabric/control-plane'
-import type { PetitesTachesEtat, Role, RoleBinding } from '../main/profil/roles'
+import type { Role, RoleBinding } from '../main/profil/roles'
 import type { WorkflowProfilesFile } from '../main/workflow/workflow-profiles'
 import type { AutowinProfile } from '../main/profil/profile-store'
 import type { ShadowRouteResult } from '../main/modeles/shadow-router'
@@ -667,18 +667,6 @@ const api = {
     reasoningEffort?: string
   ): Promise<Record<Role, RoleBinding>> =>
     ipcRenderer.invoke('os:setRole', role, provider, model, reasoningEffort),
-  /** Modèle des petites tâches (choix automatique du workflow) : réglage + effectif. */
-  petitesTaches: (): Promise<PetitesTachesEtat> => ipcRenderer.invoke('os:petitesTaches'),
-  /** `provider === null` efface le réglage : les petites tâches suivent alors le modèle du chat. */
-  setPetitesTaches: (
-    provider: string | null,
-    model?: string,
-    reasoningEffort?: string
-  ): Promise<PetitesTachesEtat> =>
-    ipcRenderer.invoke('os:setPetitesTaches', provider, model, reasoningEffort),
-  /** Les questions du chat passent-elles par les petites tâches ? `false` = tout le chat reste sur son modèle. */
-  setRoutageChatLectureSeule: (actif: boolean): Promise<PetitesTachesEtat> =>
-    ipcRenderer.invoke('os:setRoutageChatLectureSeule', actif),
   models: (force = false): Promise<ImportedModel[]> => ipcRenderer.invoke('os:models:list', force),
   fabricNodes: (): Promise<FabricNodeSummary[]> => ipcRenderer.invoke('os:fabric:list'),
   installIsolatedFabricFixture: (): Promise<{

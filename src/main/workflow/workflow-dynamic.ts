@@ -33,13 +33,13 @@ export type WorkflowDecision =
 /**
  * QUI FAIT QUOI DANS LA DÉCISION (2026-10-22).
  *
- * La décision part sur le modèle des PETITES TÂCHES (Haiku par défaut, `roles.ts`), réservé aux
- * appels à réponse unique. Or « WORKFLOW: nouveau » suivi d'un graphe JSON n'est pas un choix :
- * c'est de la génération, et les garde-fous de `acceptProposedGraph` bornent son COÛT, pas sa
- * pertinence. D'où deux modes :
- * - `choisir` (petit modèle) : un id, « aucun » ou « nouveau » — une ligne, rien d'autre ; un JSON
- *   joint est ignoré, jamais exécuté ;
- * - `composer` (modèle du chat) : seulement quand le petit modèle a répondu « nouveau ».
+ * La décision part sur le modèle des sous-agents (celui du fil concerné ou le rôle global
+ * `subagent`), réservé aux appels à réponse unique. Or « WORKFLOW: nouveau » suivi d'un graphe JSON
+ * n'est pas un choix : c'est de la génération, et les garde-fous de `acceptProposedGraph` bornent
+ * son COÛT, pas sa pertinence. D'où deux modes :
+ * - `choisir` (modèle des sous-agents) : un id, « aucun » ou « nouveau » — une ligne, rien d'autre ;
+ *   un JSON joint est ignoré, jamais exécuté ;
+ * - `composer` (modèle du chat) : seulement quand le choix a répondu « nouveau ».
  */
 export type ModeDecision = 'choisir' | 'composer'
 

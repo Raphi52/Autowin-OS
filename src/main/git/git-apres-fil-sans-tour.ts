@@ -6,7 +6,11 @@ import type { CostSink } from '../dashboards/cost'
 import { noterAppelCourt, signalerPanneAppelCourt } from '../orchestration/petites-taches-trace'
 import type { ProprietaireDeFichier, ReponseProprietaire } from '../fichiers/proprietaire-fichier'
 import type { ProviderRegistry } from '../providers/registry'
-import type { RoleModelConfig } from '../profil/roles'
+import {
+  bindingSousAgentsPourAppelCourt,
+  type ModeleDeFilMinimal,
+  type RoleModelConfig
+} from '../profil/roles'
 import type {
   AutoCloseResult,
   CommitLocal,
@@ -27,7 +31,7 @@ import type { TypageAvantPublication } from '../verify/typage-avant-publication'
  * Le geste est donc fait par l'app : appartenance prouvée par le journal des fichiers (la même
  * lecture que `proprietaire_fichier`), typage et tests sur une copie propre (les mêmes que
  * l'enchaînement auto), commit et push par `autoCloseRun`. Le seul jugement qui reste — le message
- * de commit — part au modèle des petites tâches, réglé dans Agent Studio (`bindingDesPetitesTaches`).
+ * de commit — part au modèle des sous-agents (celui du fil concerné ou le rôle global `subagent`).
  *
  * Ce qu'un tri par contenu seul peut trancher (fichier aussi touché par un autre fil, copie d'un
  * run, travail d'agent hors branche) ne part PAS : la passe le dit dans une note, avec un bouton
@@ -407,14 +411,15 @@ async function publierLesFichiers(
   noterLEnvoi(resultat, issue, 'commit')
 }
 
-/** Le petit modèle d'Agent Studio, branché comme le condenseur du Brain (`brain-condenseur.ts`). */
+/** Le modèle des sous-agents, branché comme le condenseur du Brain (`brain-condenseur.ts`). */
 export function redacteurDeCommit(deps: {
   registry: Pick<ProviderRegistry, 'send'>
-  roles: Pick<RoleModelConfig, 'bindingDesPetitesTaches'>
+  roles: Pick<RoleModelConfig, 'getBinding'>
+  conversations?: { get: (id: string) => ModeleDeFilMinimal | undefined }
   cost: CostSink
 }): (charge: string, conversationId?: string) => Promise<string> {
   return async (charge, conversationId) => {
-    const binding = deps.roles.bindingDesPetitesTaches()
+    const binding = bindingSousAgentsPourAppelCourt(deps.roles, deps.conversations, conversationId)
     const reponse = await deps.registry
       .send(binding.provider, [{ role: 'user', content: charge }], {
         system: CONSIGNE_MESSAGE_DE_COMMIT,
