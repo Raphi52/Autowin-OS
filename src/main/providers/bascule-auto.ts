@@ -1,0 +1,153 @@
+import type { ModelQuotaWindow } from '../../shared/model-quotas'
+import { lireModeleClaude } from './claude-advisor'
+import { modeleDeRepliApresRefus } from './provider-failure-diagnosis'
+
+export interface CompteMesure {
+  fournisseur: string
+  compte: string
+  nom?: string
+  organisation?: string
+  fenetres?: ModelQuotaWindow[]
+  mesureLe?: number
+  murJusqua?: number | 'inconnu'
+}
+
+export type Cible = Pick<CompteMesure, 'fournisseur' | 'compte' | 'nom'> & {
+  modele?: string
+  raison: string
+}
+
+export type Bascule = { de: Cible; vers: Cible; raison: string; phrase: string }
+
+interface Demande {
+  fournisseur: string
+  modele?: string
+  /** Identifiant choisi pour le fil, ou identifiant actif en l'absence de choix. */
+  compteChoisi: string
+  comptes: readonly CompteMesure[]
+  maintenant: number
+  seuil?: number
+}
+
+function bloque({ murJusqua }: CompteMesure, maintenant: number): boolean {
+  return murJusqua === 'inconnu' || (murJusqua !== undefined && murJusqua > maintenant)
+}
+
+// Deux lignes du même compte peuvent porter chacune une limite. Garder la première cible
+// admissible laisserait passer la ligne sans mesure malgré le refus porté par l'autre.
+function parCompte(mesures: readonly CompteMesure[], maintenant: number): CompteMesure[] {
+  const comptes = new Map<string, CompteMesure>()
+  for (const mesure of mesures) {
+    const cle = JSON.stringify([mesure.fournisseur, mesure.compte])
+    const compte = comptes.get(cle)
+    if (!compte) {
+      comptes.set(cle, { ...mesure })
+      continue
+    }
+    compte.nom ??= mesure.nom
+    compte.organisation ??= mesure.organisation
+    compte.fenetres = [...(compte.fenetres ?? []), ...(mesure.fenetres ?? [])]
+    if (bloque(mesure, maintenant)) compte.murJusqua = mesure.murJusqua
+  }
+  return [...comptes.values()]
+}
+
+function examiner(
+  compte: CompteMesure,
+  modele: string | undefined,
+  maintenant: number,
+  seuil: number
+): { usage?: number; refus?: string; modeleSeul?: boolean } {
+  if (bloque(compte, maintenant)) return { refus: 'quota épuisé' }
+
+  const identifiant = modele?.toLowerCase()
+  let pire: ModelQuotaWindow | undefined
+  let comptePlein = false
+  for (const f of compte.fenetres ?? []) {
+    // Une mesure locale sans plafond ne donne aucun pourcentage exploitable.
+    if (f.limitKnown === false || !Number.isFinite(f.usedPercent)) continue
+    if (f.modelFamily && !identifiant?.includes(f.modelFamily.toLowerCase())) continue
+    if (!f.modelFamily && f.usedPercent >= seuil) comptePlein = true
+    if (!pire || f.usedPercent > pire.usedPercent) pire = f
+  }
+  if (pire && pire.usedPercent >= seuil) {
+    return { refus: `${pire.usedPercent} % sur ${pire.label}`, modeleSeul: !comptePlein }
+  }
+  return { usage: pire?.usedPercent }
+}
+
+function modeleVoisin(modele: string | undefined): string | undefined {
+  const famille = lireModeleClaude(modele)?.famille
+  if (famille === 'opus') return modeleDeRepliApresRefus(modele) ?? 'sonnet'
+  // Fable 5.2 et Opus n'ont pas la même numérotation. Opus 5.5 est celui du profil par défaut.
+  if (famille === 'fable') return 'claude-opus-5-5'
+  return undefined
+}
+
+function cible(
+  { fournisseur, compte, nom }: CompteMesure,
+  modele: string | undefined,
+  raison: string
+): Cible {
+  return { fournisseur, compte, ...(nom && { nom }), ...(modele && { modele }), raison }
+}
+
+export function choisirCibles(demande: Demande): Cible[] {
+  const { fournisseur, compteChoisi, modele, maintenant, seuil = 95 } = demande
+  const comptes = parCompte(demande.comptes, maintenant)
+  const choisi: CompteMesure = comptes.find(
+    (c) => c.fournisseur === fournisseur && c.compte === compteChoisi
+  ) ?? { fournisseur, compte: compteChoisi }
+  const depart = examiner(choisi, modele, maintenant, seuil)
+  const cibles: Cible[] = []
+
+  function ajouter(service: string, modeleVise: string | undefined, raison: string): void {
+    const candidats = comptes
+      .filter((c) => c.fournisseur === service && (c !== choisi || modeleVise !== modele))
+      .map((c) => ({
+        compte: c,
+        memeOrganisation: !!choisi.organisation && choisi.organisation === c.organisation,
+        ...examiner(c, modeleVise, maintenant, seuil)
+      }))
+      .filter((c) => !c.refus)
+      .sort(
+        (a, b) =>
+          Number(b.compte === choisi) - Number(a.compte === choisi) ||
+          Number(a.usage === undefined) - Number(b.usage === undefined) ||
+          Number(b.memeOrganisation) - Number(a.memeOrganisation) ||
+          (a.usage ?? 0) - (b.usage ?? 0)
+      )
+
+    for (const { compte } of candidats) {
+      cibles.push(cible(compte, modeleVise, depart.refus ?? raison))
+    }
+  }
+
+  if (!depart.refus) cibles.push(cible(choisi, modele, 'Compte choisi'))
+  ajouter(fournisseur, modele, 'Autre compte pour le même modèle')
+  if (fournisseur !== 'claude') {
+    ajouter('claude', undefined, 'Relais sur Claude')
+  } else if (depart.modeleSeul) {
+    const voisin = modeleVoisin(modele)
+    if (voisin) ajouter('claude', voisin, 'Autre modèle Claude')
+  }
+  if (fournisseur !== 'codex' || modele) ajouter('codex', undefined, 'Relais sur ChatGPT')
+
+  // Sans relais, l'appel initial garde son refus et son éventuelle heure de reprise.
+  return cibles.length ? cibles : [cible(choisi, modele, depart.refus ?? 'Compte choisi')]
+}
+
+function nomModele(modele: string | undefined): string {
+  if (!modele) return 'le modèle par défaut'
+  const famille = lireModeleClaude(modele)?.famille
+  return famille ? famille[0].toUpperCase() + famille.slice(1) : modele
+}
+
+export function phraseDeBascule(de: Cible, vers: Cible, raison: string, nomDe?: string): string {
+  const origine = nomDe || de.nom || de.compte
+  const destination = vers.nom || vers.compte
+  if (de.fournisseur === vers.fournisseur && de.compte === vers.compte && de.modele) {
+    return `Limite du modèle ${nomModele(de.modele)} (${raison}) → suite avec ${nomModele(vers.modele)} sur « ${vers.nom || origine} »`
+  }
+  return `Compte « ${origine} » vide (${raison}) → suite sur « ${destination} »`
+}
