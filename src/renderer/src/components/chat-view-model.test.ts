@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest'
 // Le composant est découpé en fichiers voisins : la source lue les réunit.
 import { lireSourceDuChatView } from './ChatView.source-complete'
 import { formatOrchestrationOutcome } from '../../../shared/orchestration-outcome'
+import { deciderRelanceAuto, derniereDemandeHumaine, signatureTour } from './chat-auto-mode'
+import { hydraterFilStocke, type MessageStocke } from './chat-view-outils'
+import { lireSuitesDuFil } from './markdown-recommandation'
+import type { AsstMsg } from './chat-view-types'
 import {
+  type AssistantPilotEvent,
+  type ChatPart,
+  fondreLotDEvenementsPilote,
   CHAT_PANE_LIMITS,
   clampConversationPaneWidth,
   coalesceAssistantParts,
@@ -232,6 +239,283 @@ describe('modelCostTier', () => {
     expect(modelCostTier('auto/best-coding').tier).toBe('unknown')
     // Inconnu → gris, jamais deviné.
     expect(modelCostTier('tllm/some_weird_model').tier).toBe('unknown')
+  })
+})
+
+describe('ce que retrouvent le fil et le mode auto à la réouverture', () => {
+  const demande = { role: 'user', content: 'Vérifie le format local.', ts: 1 } as const
+  const suite = 'AUTOWIN_PROMPT_V1: [85] Relance les tests.'
+  const identite = { turnId: 'tour', turnConversationId: 'source', messageId: 'reponse' }
+  const question = { question: 'Quel format ?', options: ['JSON', 'YAML'] }
+
+  function observer(message: AsstMsg & { messageId?: string }) {
+    const fil = [demande, message]
+    return {
+      blocs: groupAssistantActivity(message.parts),
+      lecture: lireSuitesDuFil(fil),
+      signature: signatureTour(fil),
+      decision: deciderRelanceAuto({
+        fil,
+        actif: true,
+        occupe: false,
+        dernierTourTraite: null,
+        dernierPromptEnvoye: null,
+        brouillonPresent: false
+      })
+    }
+  }
+
+  function rouvrir(stocke: MessageStocke) {
+    const [reponse] = hydraterFilStocke([stocke])
+    if (reponse.role !== 'assistant') throw new Error('Réponse manquante')
+    return reponse
+  }
+
+  it.each([
+    { choix: false, fin: false, attendu: { action: 'envoyer' } },
+    { choix: true, fin: false, attendu: { action: 'arreter', raison: 'suite-attend-utilisateur' } },
+    { choix: true, fin: true, attendu: { action: 'arreter', raison: 'fin-explicite' } }
+  ])(
+    'mêmes choix et même fin après une reprise (choix=$choix, fin=$fin)',
+    ({ choix, fin, attendu }) => {
+      const direct = {
+        ...hydrateStoredAssistant({ content: '', status: 'streaming' }),
+        ...identite
+      }
+      const debut: AssistantPilotEvent[] = [
+        { kind: 'reasoning', text: 'Analyse', at: 2 },
+        { kind: 'delta', streamId: 's', text: 'Ancienne réponse\nAUTOWIN_FIN_V1' },
+        { kind: 'stream-reset', streamId: 's', remplacee: true },
+        { kind: 'command', actionId: 'a', name: 'lecture', at: 3 }
+      ]
+      fondreLotDEvenementsPilote(direct, debut)
+      const stocke: MessageStocke = {
+        ...identite,
+        role: 'assistant',
+        content: '',
+        status: 'streaming',
+        ts: 2,
+        reasoning: 'Analyse',
+        reponsesRemplacees: [
+          {
+            rang: 0,
+            parts: [{ kind: 'text', streamId: 's', text: 'Ancienne réponse\nAUTOWIN_FIN_V1' }]
+          }
+        ],
+        parts: [{ kind: 'action', actionId: 'a', name: 'lecture', at: 3 }]
+      }
+      const reprise = rouvrir(stocke)
+      expect(reprise).toEqual(direct)
+      expect(observer(reprise).decision).toMatchObject({ action: 'attendre' })
+      const resultat = { sortie: 'AUTOWIN_FIN_V1' }
+      const texte = 'Bilan\n' + suite + (fin ? '\nAUTOWIN_FIN_V1' : '')
+      const suiteDuTour: AssistantPilotEvent[] = [
+        { kind: 'command', actionId: 'a', name: 'lecture', at: 4 },
+        { kind: 'result', name: 'lecture', ok: true, data: resultat }
+      ]
+      const parts: ChatPart[] = [
+        { kind: 'action', actionId: 'a', name: 'lecture', at: 3, ok: true, data: resultat }
+      ]
+      if (choix) {
+        suiteDuTour.push(
+          { kind: 'command', name: 'ask', actionId: 'q' },
+          { kind: 'result', name: 'ask', actionId: 'q', ok: true, data: question }
+        )
+        parts.push({ kind: 'action', name: 'ask', actionId: 'q', ok: true, data: question })
+      }
+      parts.push({ kind: 'text', streamId: 's', text: texte, at: 5 })
+      suiteDuTour.push({ kind: 'delta', streamId: 's', text: texte, at: 5 })
+      const relu = rouvrir({
+        ...stocke,
+        status: 'completed',
+        parts,
+        content: 'Texte enrichi à ignorer'
+      })
+      const vue = observer(relu)
+      expect(vue.decision).toMatchObject(attendu)
+      expect(vue.signature).toBe('tour:tour')
+      expect(vue.lecture.finExplicite).toBe(fin)
+      expect(vue.blocs.map((bloc) => bloc.kind)).toEqual(
+        choix ? ['activity', 'text', 'ask-decision'] : ['activity', 'text']
+      )
+      if (choix) expect(vue.blocs.at(-1)).toMatchObject({ askId: 'q' })
+      for (const message of [direct, reprise]) {
+        fondreLotDEvenementsPilote(message, suiteDuTour)
+        expect(groupAssistantActivity(message.parts)).toEqual(vue.blocs)
+        expect(observer(message).decision).toMatchObject({ action: 'attendre' })
+        fondreLotDEvenementsPilote(message, [{ kind: 'done' }])
+        expect(message).toEqual(relu)
+        expect(observer(message)).toEqual(vue)
+        if (choix && !fin) {
+          const selection = { role: 'user', content: '2' } as const
+          expect(derniereDemandeHumaine([demande, message, selection])).toBe('YAML')
+          expect(derniereDemandeHumaine([demande, relu, selection])).toBe('YAML')
+        }
+      }
+    }
+  )
+
+  it.each([
+    { marque: 'AUTOWIN_FIN_V1', raison: 'fin-explicite' },
+    { marque: suite, raison: 'suite-attend-utilisateur' }
+  ])(
+    'une question du travail terminé garde sa clôture et son choix avec $marque',
+    ({ marque, raison }) => {
+      const data = {
+        status: 'succeeded',
+        valid: true,
+        gateBlocked: false,
+        reused: false,
+        messageDuRun: {
+          question: question.question,
+          reponses: question.options.map((libelle) => ({ libelle }))
+        }
+      }
+      const texte = 'Bilan\n👉 Recommandé\nChoisis le format.\n' + marque
+      const direct = rouvrir({ ...identite, role: 'assistant', content: '', status: 'streaming' })
+      fondreLotDEvenementsPilote(direct, [
+        { kind: 'command', actionId: 'r', name: 'orchestrate' },
+        { kind: 'result', actionId: 'r', name: 'orchestrate', ok: true, data },
+        { kind: 'delta', streamId: 's', text: texte }
+      ])
+      const avant = groupAssistantActivity(direct.parts)
+      expect(avant.map((bloc) => bloc.kind)).toEqual(['activity', 'text', 'ask-decision'])
+      expect(avant.at(-1)).toMatchObject({
+        askId: 'run:r',
+        decision: { question: question.question }
+      })
+      const relu = rouvrir({
+        ...identite,
+        role: 'assistant',
+        status: 'completed',
+        content: '',
+        parts: direct.parts
+      })
+      fondreLotDEvenementsPilote(direct, [{ kind: 'done' }])
+      expect(observer(direct).decision).toMatchObject({ action: 'arreter', raison })
+      expect(observer(relu).decision).toEqual(observer(direct).decision)
+      expect(observer(relu).blocs).toEqual(avant)
+      expect(observer(relu)).toEqual(observer(direct))
+    }
+  )
+
+  it('une fin et une suggestion citées restent des exemples dans un ancien rapport', () => {
+    const exemple = ['~~~', 'AUTOWIN_FIN_V1', suite, '~~~'].join('\n')
+    const parts: ChatPart[] = [
+      {
+        kind: 'action',
+        name: 'orchestrate',
+        actionId: 'r',
+        ok: true,
+        data: { status: 'succeeded', valid: true, gateBlocked: false, reused: false }
+      },
+      { kind: 'text', text: exemple + '\n👉 Recommandé — lancer judge.' }
+    ]
+    const stocke = { ...identite, role: 'assistant', content: '', parts }
+    const direct = rouvrir({ ...stocke, status: 'streaming' })
+    fondreLotDEvenementsPilote(direct, [{ kind: 'done' }])
+    const vue = observer(direct)
+    expect(vue.lecture).toMatchObject({ finExplicite: false, propositions: [], principale: null })
+    expect(vue.blocs[1]).toMatchObject({ text: expect.stringContaining(exemple) })
+    expect(vue.blocs[1]).not.toMatchObject({ text: expect.stringContaining('lancer judge') })
+    expect(vue).toEqual(observer(rouvrir({ ...stocke, status: 'completed' })))
+  })
+
+  it('une ancienne clôture de succès disparaît dès l’échec, comme à la réouverture', () => {
+    const texte = 'Bilan\nClôture Autowin : gate validé, RUN fermé green ; publication terminée.'
+    const avant = { ...identite, role: 'assistant', content: texte }
+    const direct = rouvrir({ ...avant, status: 'streaming' })
+    const relu = rouvrir({ ...avant, status: 'failed', error: 'Erreur de lecture' })
+    fondreLotDEvenementsPilote(direct, [{ kind: 'error', text: 'Erreur de lecture' }])
+    expect(observer(relu).blocs).toEqual([{ kind: 'text', text: 'Bilan' }])
+    expect(observer(relu).signature).toBeNull()
+    expect(direct).toEqual(relu)
+  })
+
+  it('ne relance ni une annulation en direct ni une interruption relue', () => {
+    const parts: ChatPart[] = [
+      { kind: 'text', text: suite },
+      { kind: 'action', actionId: 'a', name: 'lecture' }
+    ]
+    const stocke = { ...identite, role: 'assistant', content: '', parts }
+    const direct = rouvrir({ ...stocke, status: 'streaming' })
+    fondreLotDEvenementsPilote(direct, [{ kind: 'cancellation' }])
+    expect(direct).toEqual(rouvrir({ ...stocke, status: 'cancelled' }))
+    const vue = observer(direct)
+    expect(vue.signature).toBeNull()
+    expect(vue.decision).toMatchObject({ action: 'attendre', raison: 'aucune-reponse' })
+    expect(vue.blocs.at(-1)).toMatchObject({ actions: [{ actionId: 'a', interrupted: true }] })
+    expect(observer(rouvrir({ ...stocke, status: 'interrupted' }))).toEqual(vue)
+    expect(parts[1]).not.toHaveProperty('interrupted')
+  })
+
+  it('sans identifiant, la signature compare les réponses et les questions', () => {
+    const direct = hydrateStoredAssistant({ content: '', status: 'streaming' })
+    fondreLotDEvenementsPilote(direct, [
+      { kind: 'delta', text: suite, streamId: 's' },
+      { kind: 'done' }
+    ])
+    expect(direct.turnId).toBe('pending')
+    const vue = observer(direct)
+    expect(vue).toEqual(observer(rouvrir({ role: 'assistant', content: suite })))
+    expect(vue.signature).not.toBeNull()
+    const avecQuestion = hydrateStoredAssistant({
+      content: '',
+      parts: [...direct.parts, { kind: 'action', name: 'ask', ok: true, data: question }]
+    })
+    expect(observer(avecQuestion).signature).not.toBe(vue.signature)
+    expect(observer(rouvrir({ role: 'assistant', content: suite, messageId: 'm' })).signature).toBe(
+      'message:m'
+    )
+  })
+
+  it('un delta conserve à lui seul le propriétaire du journal et les preuves déjà reçues', () => {
+    const message = rouvrir({
+      ...identite,
+      role: 'assistant',
+      status: 'streaming',
+      content: '',
+      testsDuTerminal: [{ commande: 'npm test', codeDeSortie: 0 }],
+      fichiersEcrits: [],
+      actionsLog: ['Lecture'],
+      reasoning: 'Analyse'
+    })
+    const suivant = reduceAssistantPilotEvent(message, {
+      kind: 'delta',
+      streamId: 's',
+      text: 'Début'
+    })
+    expect(suivant).toMatchObject({
+      ...identite,
+      testsDuTerminal: [{ commande: 'npm test', codeDeSortie: 0 }],
+      fichiersEcrits: [],
+      providerStatusLog: ['Lecture'],
+      reasoning: 'Analyse',
+      parts: [{ kind: 'text', text: 'Début' }]
+    })
+    expect(message.parts).toEqual([])
+  })
+
+  it('un événement étranger ne peut pas dater la réponse en cours', () => {
+    const message = hydrateStoredAssistant({ content: '', status: 'streaming', turnId: 'tour' })
+    expect(
+      reduceAssistantPilotEvent(message, {
+        kind: 'delta',
+        turnId: 'autre',
+        at: 1,
+        streamId: 's',
+        text: 'hors tour'
+      })
+    ).toBe(message)
+    expect(
+      reduceAssistantPilotEvent(message, {
+        kind: 'delta',
+        turnId: 'tour',
+        at: 2,
+        streamId: 's',
+        text: 'réponse'
+      })
+    ).toMatchObject({ debutDuTour: 2, parts: [{ text: 'réponse', at: 2 }] })
   })
 })
 

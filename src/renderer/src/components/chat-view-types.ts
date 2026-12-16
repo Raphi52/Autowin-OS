@@ -1,13 +1,170 @@
-/**
- * Types PARTAGÉS de la vue Chat, extraits de `ChatView.tsx` (levier « découpe ») SANS aucun
- * changement de forme : les mêmes déclarations, à un autre endroit. `ChatView.tsx` les ré-exporte
- * pour que les importateurs existants (`RunEntry`, `CheckpointEntry`) ne bougent pas.
- */
-import type { ChatPart, HydratedAssistantMessage } from './chat-view-model'
+/** Contrats de la vue, indépendants du traitement des événements et du rendu. */
+import type {
+  ChatTurnRuntime,
+  ChatTurnStatus,
+  PersistedChatActionPart,
+  PersistedChatArtifactPart,
+  PersistedChatErrorPart,
+  PersistedChatPart,
+  PersistedChatTextPart,
+  PersistedReponseRemplacee,
+  TestDuTerminal
+} from '../../../shared/chat-turn'
 import type { TurnRuntimeIdentity } from './subagent-thread-from-trace'
 import type { ChatArtifact } from '../../../shared/artifacts'
 import type { PilotEventKind } from '../../../shared/pilot-events'
 import type { EtatDeRepriseDuFil } from '../../../shared/reprise-quota'
+
+export type ChatActionPart = PersistedChatActionPart
+export type ChatArtifactPart = PersistedChatArtifactPart
+export type ChatErrorPart = PersistedChatErrorPart
+export type ChatTextPart = PersistedChatTextPart & {
+  /** Contexte de fence calculé pour le rendu seulement — jamais persisté. */
+  markdownContinuationPrefix?: string
+  /**
+   * Bloc de la ligne « Lecture retenue » (flux `FLUX_LECTURE_RETENUE`) : rendu à part,
+   * atténué, sous une étiquette « lecture ». Calculé pour le rendu seulement — jamais persisté.
+   */
+  lectureRetenue?: true
+}
+export type ChatPart = PersistedChatPart
+
+export interface HydratedAssistantMessage {
+  role: 'assistant'
+  turnId?: string
+  /**
+   * Récapitulatif « Reprise du fil » d'un chantier rattaché au redémarrage, posé SOUS la bulle du
+   * tour encore vivant. Ce n'est pas un tour : la recherche de la bulle vivante le traverse
+   * (`indexDeLaBulleQuiPorte`).
+   */
+  repriseDuChantier?: string
+  /** Conversation qui possede le journal de ce tour (message copie par un fork). */
+  turnConversationId?: string
+  parts: ChatPart[]
+  status: ChatTurnStatus
+  done: boolean
+  error?: string
+  /**
+   * Le raisonnement montre l’activité avant le premier mot et reste séparé de la réponse.
+   */
+  reasoning?: string
+  /**
+   * Décodage d'image de la skill look — jamais mêlé à la réponse, il a
+   * son propre bloc à côté du raisonnement. Borné comme lui (`REASONING_MAX`) : seule sa fin est gardée.
+   */
+  lookDecode?: string
+  /**
+   * Texte EN DIRECT d'un fil en page React (événements `apercu`) : la page qui s'écrit, montrée
+   * avant que la réponse arrive en bloc entier. TRANSITOIRE : effacé dès que la réponse arrive
+   * (`delta`) ou que le tour finit, jamais persisté, jamais mêlé à la réponse.
+   */
+  apercu?: string | undefined
+  /**
+   * COUT DU TOUR tel que le fournisseur l'a rendu dans l'evenement `done` (`usage.costUsd`).
+   * Recopie, jamais recalcule : le seul chiffre de reference reste celui du main.
+   */
+  coutUsd?: number
+  /**
+   * Signe de vie TECHNIQUE du provider — REMPLACE le precedent, jamais accumule, jamais persiste,
+   * jamais melange au bloc « Reflexion ».
+   */
+  providerStatus?: string
+  /**
+   * HISTORIQUE des signes de vie du tour — toutes les lignes, dans l'ordre d'arrivee.
+   *
+   * `providerStatus` ne garde que la DERNIERE : c'est ce qu'il faut sur une ligne d'en-tete, mais
+   * pas quand on DEPLIE le bloc « Reflexion » (« ca doit m'ecrire toutes les lignes de reflexion
+   * pas seulement la derniere », 2026-09-01). Deplier doit montrer ce que le tour a traverse.
+   * Relu depuis le journal des actions après réouverture.
+   */
+  providerStatusLog?: string[]
+  /**
+   * Durée du raisonnement CONSERVÉE par le tour (ms), relue du disque. Le direct ne la porte pas :
+   * pendant le tour, la capsule compte elle-même ; ce chiffre sert quand ce compteur n'existe plus.
+   */
+  reasoningMs?: number
+  /**
+   * Tests joués par l'agent dans son terminal et leur code de sortie : la carte du fil
+   * les compte comme des vérifications. Relus du disque, et reçus EN DIRECT pendant le tour.
+   */
+  testsDuTerminal?: TestDuTerminal[]
+  /**
+   * Fichiers du projet écrits par le tour : vide = rien écrit, absent = inconnu. La carte du fil ne
+   * dit « rien à vérifier » que sur une liste vide.
+   */
+  fichiersEcrits?: string[]
+  /**
+   * Réponses remplacées par une relance, gardées repliées à leur place dans le fil. Hors de `parts` :
+   * elles ne comptent ni dans le contenu, ni dans l'historique renvoyé au modèle.
+   */
+  reponsesRemplacees?: PersistedReponseRemplacee[]
+  /**
+   * DEBUT DU TOUR (ms epoch) : le zero de la colonne d'heures du rail. Relu du message
+   * enregistre (`ts`, pose par le main au debut du tour) ; en direct, pris au premier evenement
+   * date. Absent : le rail n'affiche aucune heure.
+   */
+  debutDuTour?: number
+}
+
+export interface StoredAssistantMessage {
+  content: string
+  runtime?: ChatTurnRuntime
+  turnId?: string
+  turnConversationId?: string
+  parts?: ChatPart[]
+  status?: ChatTurnStatus
+  error?: string
+  /** Raisonnement conservé par le tour : c'est lui qui rend le bloc « Réflexion » relisible. */
+  reasoning?: string
+  /** Décodage d'image (skill look) conservé par le tour : c'est lui qui rend son bloc relisible. */
+  lookDecode?: string
+  /** Journal des actions conservé par le tour : c'est lui qui rend le bloc « Actions » relisible. */
+  actionsLog?: string[]
+  /** Durée du raisonnement (ms) conservée par le tour : le compteur de la capsule après rechargement. */
+  reasoningMs?: number
+  /** Tests joués au terminal, conservés par le tour : les preuves de la carte après rechargement. */
+  testsDuTerminal?: TestDuTerminal[]
+  /** Fichiers écrits par le tour, conservés avec lui : vide = rien écrit, absent = inconnu. */
+  fichiersEcrits?: string[]
+  /** Réponses remplacées par une relance, conservées par le tour : repliées dans le fil après rechargement. */
+  reponsesRemplacees?: PersistedReponseRemplacee[]
+  /** Heure de debut du tour (ms epoch), posee par le main : le zero du rail. */
+  ts?: number
+  /** Chantier dont ce message est le récapitulatif « Reprise du fil » (`Msg.repriseDuChantier`). */
+  repriseDuChantier?: string
+}
+
+export interface AssistantPilotEvent {
+  turnId?: string
+  kind: PilotEventKind
+  streamId?: string
+  /** `stream-reset` : seulement le dernier passage du flux (`rangsEffacesParLeReset`). */
+  conclusionSeule?: true
+  /** `stream-reset` d'une relance : le texte retiré se garde replié dans le fil. */
+  remplacee?: true
+  actionId?: string
+  iteration?: number
+  text?: string
+  name?: string
+  args?: unknown
+  ok?: boolean
+  data?: unknown
+  artifact?: ChatArtifact
+  usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number }
+  /** Heure de réception utilisée par le rail du tour. */
+  at?: number
+}
+
+/** Ne se compile que si `T` vaut `never` : tout genre qui n'entre pas dans `kind` y fait une erreur. */
+type AucunGenreAbsent<T extends never> = T
+// fix-ok: cause mesurée — `kind` rétréci à `Exclude<PilotEventKind, 'prompt-call'>` ne se voyait qu'en passant, par chat-view-flux-pilote.ts (l.96 et l.259) ; cette garde le signale ici, à sa définition.
+/**
+ * Garde de COMPILATION : un genre du vocabulaire partagé absent de `kind` fait échouer la
+ * compilation ici, au lieu de sortir sans bruit du réducteur.
+ */
+export type GenresAbsentsDeKind = AucunGenreAbsent<
+  Exclude<PilotEventKind, AssistantPilotEvent['kind']>
+>
 
 export type Part = ChatPart
 
@@ -77,29 +234,8 @@ export interface UserMsg {
 export type AsstMsg = HydratedAssistantMessage
 export type Msg = (UserMsg | AsstMsg) & { messageId?: string }
 
-export interface PilotEvent {
+export interface PilotEvent extends AssistantPilotEvent {
   conversationId?: string
-  turnId?: string
-  /**
-   * Même vocabulaire que le main (`src/shared/pilot-events.ts`), plus recopié ici. Cette liste avait
-   * dérivé : il lui manquait `reasoning` et `prompt-call`, que le main émet — et comme la réception
-   * fait `raw as PilotEvent`, le renderer les ignorait en silence au lieu de ne pas compiler.
-   */
-  kind: PilotEventKind
-  text?: string
-  streamId?: string
-  /** `stream-reset` : seulement le dernier passage du flux (`rangsEffacesParLeReset`). */
-  conclusionSeule?: true
-  /** `stream-reset` d'une relance : le texte retiré se garde replié dans le fil. */
-  remplacee?: true
-  actionId?: string
-  iteration?: number
-  name?: string
-  args?: unknown
-  ok?: boolean
-  data?: unknown
-  artifact?: ChatArtifact
-  usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number }
 }
 
 export type Conv = {
