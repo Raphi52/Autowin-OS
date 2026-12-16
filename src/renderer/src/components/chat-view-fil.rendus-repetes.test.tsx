@@ -27,11 +27,8 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ScopedLiveRun, OrchStep } from './chat-view-model'
-
-vi.mock('./Markdown', () => ({
-  Markdown: ({ text }: { text: string }) => createElement('span', null, text),
-  extractRecommendation: (): string | null => null
-}))
+import type { AsstMsg } from './chat-view-types'
+import * as activite from './thinking-block-corps'
 
 const compteur = {
   askReponse: 0,
@@ -66,6 +63,8 @@ vi.mock('./rendu-long', async (importOriginal) => {
 })
 
 const { chatApi, conversation, installRafShim, mountChat } = await import('./ChatView.harness')
+const { ChatMessageRow } = await import('./ChatMessageRow')
+const { messagesLesPlusLourds, oublierRendusRecents } = await import('./rendu-long')
 const { FilDesMessages } = await import('./chat-view-fil-messages')
 type ProprietesFil = Parameters<typeof FilDesMessages>[0]
 
@@ -194,6 +193,95 @@ describe('fil Chat — mémoïsation incrémentale des lignes pendant le streami
       'la question ask doit se fermer et surligner la réponse choisie'
     ).not.toBeNull()
   })
+})
+
+describe('fil Chat — gros journal pendant une réponse courte', () => {
+  beforeAll(installRafShim)
+
+  // Volumes au moment des deux gels, avant les blocs HTML de fin de tour.
+  // fix-ok: src/renderer/src/components/chat-view-fil.rendus-repetes.test.tsx — les avis multilignes
+  // créaient des lignes d'action en double et jusqu'à 88 954 signes de légende sur ces exemples.
+  it.each([
+    { signes: 1022, lignes: 135, volume: 39_370, taches: 0 },
+    { signes: 1544, lignes: 197, volume: 148_717, taches: 13 }
+  ])(
+    '$lignes avis, $volume signes : une ligne par action, sans retraiter le journal à chaque mot',
+    async ({ signes, lignes, volume, taches }) => {
+      const commande = "cat <<'FIN'\n" + 'contenu\n'.repeat(taches ? 280 : 95) + 'FIN'
+      const journal = taches
+        ? Array.from({ length: taches }, () => [
+            `Bash · ${commande}`,
+            `tache de fond en cours - ${commande}`,
+            `Bash en cours - 10 s - ${commande}`,
+            `tache de fond terminee - ${commande}`,
+            'Bash terminé - 12 s'
+          ]).flat()
+        : [`Bash · ${commande}`, ...[1, 2, 3, 4].map((s) => `Bash en cours - ${s} s - ${commande}`)]
+      // Dans le second cas une dernière commande est encore en cours (40 avis multilignes).
+      if (taches) journal.push(`Bash · ${commande}`, `tache de fond en cours - ${commande}`)
+      const lectures = (lignes - journal.length) / 2
+      let reste = volume - journal.join('').length
+      const fin = 'Read terminé - 1 s - bilan\ncomplet'
+      for (let n = lectures; n > 0; n--) {
+        const longueur = Math.floor(reste / n)
+        journal.push(`Read · ${n}`.padEnd(longueur - fin.length, 'x'), fin)
+        reste -= longueur
+      }
+      const text = '**Début** '.padEnd(signes, 'x')
+      const reasoning = ('Paragraphe avec `code`.'.padEnd(285, 'a') + '\n\n')
+        .repeat(70)
+        .slice(0, 20_000)
+      const message: AsstMsg = {
+        role: 'assistant',
+        turnId: 'tour-long',
+        status: 'streaming',
+        done: false,
+        parts: [{ kind: 'text', text }],
+        reasoning,
+        providerStatusLog: journal,
+        providerStatus: journal.at(-1)!
+      }
+      const host = document.createElement('div')
+      const root = createRoot(host)
+      const bilan = vi.spyOn(activite, 'bilanDesActions')
+      const rendre = async (m: AsstMsg): Promise<void> => {
+        await act(async () => root.render(<ChatMessageRow message={m} conversationId="A" />))
+      }
+      try {
+        oublierRendusRecents()
+        await rendre(message)
+        const mesure = messagesLesPlusLourds()[0]
+        expect(mesure?.ms).toBeLessThan(500)
+        expect.soft(mesure?.taille).toBe(signes + reasoning.length + volume)
+        expect
+          .soft(host.querySelectorAll('.thinking-frise-ligne'))
+          .toHaveLength(lectures + taches + 1)
+        const legende = host.querySelector('.thinking-block--actions .anneau-legende')
+        expect(legende?.textContent).toBe(taches ? 'Bash ×13BashRead ×65' : 'BashRead ×65')
+        expect(host.querySelector('[data-testid="action-block-body"]')?.textContent).toContain(
+          commande
+        )
+        expect(host.querySelector('.md strong')?.textContent).toBe('Début')
+        expect(bilan).toHaveBeenCalled()
+        bilan.mockClear()
+        await rendre({ ...message, parts: [{ kind: 'text', text: text + ' **Suite**' }] })
+        expect(host.querySelector('.md')?.textContent).toContain('Suite')
+        expect.soft(bilan.mock.calls.length).toBe(0)
+        await rendre({
+          ...message,
+          providerStatusLog: [...journal, 'Grep · motif'],
+          providerStatus: 'Grep · motif'
+        })
+        expect(host.querySelector('[data-testid="action-block-body"]')?.textContent).toContain(
+          'Grep · motif'
+        )
+      } finally {
+        bilan.mockRestore()
+        await act(async () => root.unmount())
+        oublierRendusRecents()
+      }
+    }
+  )
 })
 
 const ACTIVE_REF = { current: 'A' }

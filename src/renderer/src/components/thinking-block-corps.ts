@@ -75,7 +75,9 @@ export function derniereLigneDuRaisonnement(text: string): string {
  * Regle : un battement ne cree PAS de ligne, il MET A JOUR la ligne de son outil (la derniere du
  * meme nom). Si l'action n'a jamais ete annoncee, le battement devient lui-meme cette ligne.
  */
-const BATTEMENT = /^([^·]+?) en cours(?: - (.*))?$/
+// Le nom tient sur une ligne, la commande après la durée peut en occuper des dizaines.
+// Sinon chaque avis multiligne devient une nouvelle action avec la commande entière en légende.
+const BATTEMENT = /^([^·\r\n]+?) en cours(?: - (.*))?$/s
 
 /** Nom d'outil porté par une ligne d'action (`Read · cible` ou `read_file : cible` -> nom). */
 function outilDe(ligne: string): string {
@@ -88,7 +90,7 @@ function outilDe(ligne: string): string {
 }
 
 /** Ligne de FIN d'action emise au resultat de l'outil : `Bash échoué - 31 s`, `Read terminé - 1 s`. */
-const FIN = /^([^·]+?) (terminé|échoué)(?: - (.*))?$/
+const FIN = /^([^·\r\n]+?) (terminé|échoué)(?: - (.*))?$/s
 
 // Le numéro distingue les actions simultanées du même outil jusqu'à leur fin.
 // Il ne fait partie ni du nom dans la légende ni de la commande affichée.
@@ -113,7 +115,7 @@ export type EtatAction = 'ok' | 'ko' | 'encours'
  * sans nom — deux commandes lancees en parallele gardent chacune la sienne), et ses actions liees
  * sont les commandes que cette ligne Bash enchaine. Aucune ligne « tache de fond » n'est ecrite.
  */
-const TACHE = /^tache de fond (en cours|terminee|en echec|[a-z]+)(?: - (.*))?$/
+const TACHE = /^tache de fond (en cours|terminee|en echec|[a-z]+)(?: - (.*))?$/s
 
 export type ActionFrise = {
   /** Texte de la ligne — inchange par rapport au corps texte (`outil · cible — duree`). */

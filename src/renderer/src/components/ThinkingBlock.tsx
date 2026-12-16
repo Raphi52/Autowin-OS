@@ -204,7 +204,8 @@ function BlocRepliable({
  * fil, jamais un petit cadre. Le numéro est un attribut (`data-n`) : le texte du corps reste la
  * pensée seule.
  */
-function FilDePensee({ texte }: { texte: string }): React.JSX.Element {
+// Les secondes et les avis d'action changent sans que les paragraphes aient changé.
+const FilDePensee = memo(function FilDePensee({ texte }: { texte: string }): React.JSX.Element {
   const { t } = useTextesChatDecisions()
   const paragraphes = useMemo(() => paragraphesDeLaPensee(texte), [texte])
   const ref = useRef<HTMLDivElement | null>(null)
@@ -285,7 +286,7 @@ function FilDePensee({ texte }: { texte: string }): React.JSX.Element {
       </div>
     </>
   )
-}
+})
 
 /**
  * LISTE DES ÉTAPES (2026-10-17 : « un bloc avec les étapes de la task et leur
@@ -739,6 +740,43 @@ function useSecondesDesEtapes(
   return secondesDesEtapes(etapes, vue.chronos, vue.maintenant)
 }
 
+// fix-ok: src/renderer/src/components/ThinkingBlock.tsx — un mot ajouté relançait deux fois le bilan
+// de 197 avis inchangés. Isoler les actions laisse le chrono des étapes suivre leur changement d'état.
+const BlocActions = memo(function BlocActions({
+  frise,
+  statut,
+  done
+}: {
+  frise: ActionFrise[]
+  statut: string | undefined
+  done: boolean
+}): React.JSX.Element {
+  useTextesChatDecisions()
+  const secondes = secondesDesActions(frise)
+  return (
+    <BlocRepliable
+      testid="action-block"
+      classe="thinking-block--actions"
+      rond={<RondDuCompte etats={frise.map((a) => a.etat)} testid="action-block-compte" />}
+      libelle="Actions"
+      live={!done}
+      titre={bilanDesActions(frise)}
+      compteurs={
+        secondes > 0 && (
+          <span className="thinking-duree" data-testid="action-block-duree">
+            {dureeLisible(secondes)}
+          </span>
+        )
+      }
+      legende={<LegendeDesOutils outils={frise.map((a) => ({ nom: a.outil, etat: a.etat }))} />}
+      {...(!done && statut ? { entete: statutLisible(statut) } : {})}
+      corps=""
+      frise={frise}
+      dependances={[frise]}
+    />
+  )
+})
+
 export function ThinkingBlock({
   text,
   done,
@@ -773,7 +811,6 @@ export function ThinkingBlock({
   // recalculer depuis le journal à chaque battement faisait de ce bloc la première source d'allocations
   // de l'interface (2 Go en 90 s pendant un tour, dont environ 1 Go ici).
   const frise = useMemo(() => actionsDuTour(statusLog, status, done), [statusLog, status, done])
-  const actions = useMemo(() => frise.map((a) => a.texte).join('\n'), [frise])
   // Plie, le bloc doit quand meme dire OU en est la pensee : sa derniere ligne, en gris, comme le
   // bloc Actions montre l'action courante (demande de l'utilisateur, 2026-09-12). DEUX LIGNES
   // Tour fini, la seconde ligne garde la DERNIERE ligne de la pensee — sa conclusion.
@@ -787,7 +824,6 @@ export function ThinkingBlock({
     finDuRaisonnement
   )
   const penseeClose = done || finDuRaisonnement !== undefined
-  const secondesActions = secondesDesActions(frise)
   const journal = useMemo(
     () => (statusLog?.length ? statusLog : status ? [status] : []),
     [statusLog, status]
@@ -826,33 +862,7 @@ export function ThinkingBlock({
           contenu={<FilDePensee texte={pensee} />}
           dependances={[text]}
         />
-        {actions && (
-          <BlocRepliable
-            testid="action-block"
-            classe="thinking-block--actions"
-            // Le nombre d'actions est dans le rond : la pastille bleue qui le portait dans la
-            // capsule le dirait une seconde fois.
-            rond={<RondDuCompte etats={frise.map((a) => a.etat)} testid="action-block-compte" />}
-            // « Actions » se dit pareil en anglais : aucun texte à traduire.
-            libelle="Actions"
-            live={!done}
-            titre={bilanDesActions(frise)}
-            compteurs={
-              secondesActions > 0 && (
-                <span className="thinking-duree" data-testid="action-block-duree">
-                  {dureeLisible(secondesActions)}
-                </span>
-              )
-            }
-            legende={
-              <LegendeDesOutils outils={frise.map((a) => ({ nom: a.outil, etat: a.etat }))} />
-            }
-            {...(!done && statutAction ? { entete: statutLisible(statutAction) } : {})}
-            corps={actions}
-            frise={frise}
-            dependances={[actions]}
-          />
-        )}
+        {frise.length > 0 && <BlocActions frise={frise} statut={statutAction} done={done} />}
       </div>
       {etapes.length > 0 && (
         <BlocRepliable
