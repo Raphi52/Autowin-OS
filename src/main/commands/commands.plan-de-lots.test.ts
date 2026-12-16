@@ -357,7 +357,7 @@ describe('plan_de_lots — découper pour juger tôt', () => {
     expect(desc).toMatch(/decision\s*<=\s*300/)
     expect(desc).toMatch(/30\s+décisions\s+max/)
     expect(desc).toMatch(/40\s+fichiers\s+max/)
-    expect(outil?.args?.remplace ?? '').toMatch(/lot clos|évinc/i)
+    expect(outil?.args?.remplace ?? '').toMatch(/tous les lots nommés ont fini est retirée/)
     expect(desc).toMatch(/« clore »/)
     expect(outil?.argsTypes?.action).toMatchObject({ enum: expect.arrayContaining(['clore']) })
   })

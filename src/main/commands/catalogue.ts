@@ -227,7 +227,7 @@ export const CATALOG: CommandSpec[] = [
         'obligatoire pour valider ou clore — ce qui reste sous le but du plan, ou « aucun » si le résultat le tient. Le tableau distingue les lots sous le but et le juge final examine les écarts.',
       motif: `pour refuser ou bloquer un lot à recevoir (${CRITERE_MIN} à ${MOTIF_MAX} caractères). Décris le défaut et le résultat attendu. « refuser » le renvoie en correction (${RENVOIS_MAX} renvois maximum puis échec). « bloquer » enregistre l’échec sans relance.`,
       decision: `pour noter — la décision en une phrase (${DECISION_MAX} caractères max), ex. « le module s’appelle carte-du-plan.ts »`,
-      remplace: `pour noter, chef seulement, facultatif — le numéro d’une décision périmée que la nouvelle remplace (le refus d’un plan plein les numérote) ; sans lui, au-delà de ${DECISIONS_MAX} décisions, la plus ancienne d’un lot clos est évincée automatiquement (refus seulement si aucune n’est libérable)`
+      remplace: `pour noter, chef seulement, facultatif — le numéro d’une décision périmée que la nouvelle remplace (le refus d’un plan plein les numérote) ; sans lui, au-delà de ${DECISIONS_MAX} décisions, la plus ancienne dont tous les lots nommés ont fini est retirée (refus si aucune) : commence par « Lot(s) N — »`
     },
     argsTypes: {
       action: {

@@ -2171,6 +2171,43 @@ describe('noterDecision — la mémoire partagée du plan (conv-1284)', () => {
     if (!r33.ok) expect(r33.erreur).toMatch(/remplace/)
   })
 
+  /*
+   * UNE NOTE ADRESSÉE À UN LOT QUI N'EST PAS PARTI N'EST PAS PÉRIMÉE. Vécu le 2026-12-16 : trois notes de lots
+   * finis, écrites POUR les lots 12 et 14 encore à faire, ont été évincées par les notes suivantes ; ces lots
+   * ne les auraient jamais reçues. Le plan gardait pourtant « Lot 3 à corriger », lot 3 fini depuis la veille.
+   */
+  it('plan plein : part la note dont les destinataires ont fini, jamais celle d’un lot encore à faire', () => {
+    const etats = ['fait', 'fait', 'a-faire', 'a-faire'] as const
+    const base = planAccepte({ lots: [lot(1), lot(2), lot(3), lot(4)] })
+    let p: typeof base = { ...base, lots: base.lots.map((l, i) => ({ ...l, etat: etats[i] })) }
+    const notes: Array<[string, string]> = [
+      ['Lots 2 et 4 — garder la protection', 'lot 1'],
+      ['Lots 2 à 4 — garder les droits', 'lot 2'],
+      ['Tous les lots — jouer le contrôle', 'lot 1'],
+      ['Lot 2 à corriger — ligne 38', 'chef'],
+      ['Lots 1, 2 — nom retenu', 'lot 2']
+    ]
+    for (let i = notes.length; i < DECISIONS_MAX; i++) notes.push([`décision chef ${i}`, 'chef'])
+    const noter = (texte: string, le: number): string | undefined => {
+      const n = noterDecision(p, texte, 'lot 3', le)
+      if (!n.ok) return undefined
+      p = n.plan
+      return n.remplacee
+    }
+    notes.forEach(([texte, de], i) => {
+      const n = noterDecision(p, texte, de, i)
+      if (!n.ok) throw new Error(n.erreur)
+      p = n.plan
+    })
+    expect(noter('nouvelle 1', 100)).toBe('Lot 2 à corriger — ligne 38')
+    expect(noter('nouvelle 2', 101)).toBe('Lots 1, 2 — nom retenu')
+    // Toutes celles qui restent servent encore : le refus vaut mieux qu'une perte muette.
+    expect(noter('nouvelle 3', 102)).toBeUndefined()
+    expect((p.decisions ?? []).map((d) => d.texte)).toEqual(
+      expect.arrayContaining(notes.slice(0, 3).map(([texte]) => texte))
+    )
+  })
+
   it('sous le plafond : aucune éviction même si un lot est déjà clos (fait)', () => {
     let p = planAccepte({ lots: [lot(1), lot(2)] })
     p = { ...p, lots: p.lots.map((l) => (l.rang === 1 ? { ...l, etat: 'fait' as const } : l)) }
