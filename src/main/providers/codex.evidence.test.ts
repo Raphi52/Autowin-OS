@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { evidencePayloads } from '../activity/evidence-payloads'
 import { codexExecutionEvidenceKind, structuredEvidenceFields } from './codex'
 import { exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
 
@@ -25,12 +26,15 @@ describe('structuredEvidenceFields', () => {
     expect(f.exitCode).toBe(2)
   })
 
-  it('file_change → diff + path (objet stringifié, clés = chemins)', () => {
+  it('réunit les chemins de la forme objet uniquement pour afficher la trace', () => {
     const f = structuredEvidenceFields({
       type: 'file_change',
       changes: { 'src/a.ts': { added: 3 }, 'src/b.ts': { removed: 1 } }
     })
-    expect(f.path).toBe('src/a.ts, src/b.ts')
+    expect(f.paths).toEqual(['src/a.ts', 'src/b.ts'])
+    expect(f.path).toBeUndefined()
+    const { payloads } = evidencePayloads({ type: 'file_change', ...f })
+    expect(payloads[0]).toMatchObject({ kind: 'tool-call', content: 'src/a.ts, src/b.ts' })
     expect(f.diff).toContain('src/a.ts')
     expect(f.command).toBeUndefined()
   })

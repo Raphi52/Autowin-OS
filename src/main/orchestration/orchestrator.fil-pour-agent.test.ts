@@ -158,8 +158,12 @@ describe('le fil voyage aussi jusqu’à l’agent Codex', () => {
       .slice(debut, fin)
       .replace(/\/\/[^\n]*/g, '')
       .replace(/\s+/g, ' ')
-    // `\s*` : l'objet se replie sur plusieurs lignes dès qu'une source d'environnement s'ajoute.
-    expect(appel).toMatch(/env: environnementCodex\(process\.env, \{\s*\.\.\.execution\.agentEnv,/)
+    // L'environnement se calcule avant l'appel : la vérification des contrôles lit le même compte.
+    // Les deux maillons comptent, la constante sans son usage ne serait pas lancée.
+    expect(src.slice(0, debut)).toMatch(
+      /const env = environnementCodex\(process\.env, \{\s*\.\.\.execution\.agentEnv,/
+    )
+    expect(appel).toMatch(/env: \{ \.\.\.env,/)
   })
 })
 

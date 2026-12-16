@@ -49,7 +49,7 @@
  * refuser tous les outils de tous les agents.
  */
 import { spawnSync } from 'node:child_process'
-import { readFileSync, statSync } from 'node:fs'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -615,13 +615,37 @@ function ciblesDuShell(commande, cwd, resoudre, bash = false) {
   return cibles
 }
 
-/** Les chemins d'un correctif `apply_patch` de Codex (`*** Add File: …`, `*** Move to: …`). */
+/** Un déplacement touche la source ET la destination. Seule la destination reçoit les lignes ajoutées. */
+export function editionsDuCorrectif(texte) {
+  const editions = []
+  let courante
+  let miseAJour = false
+  for (const ligne of String(texte).split(/\r?\n/)) {
+    // fix-ok: Codex accepte un en-tête indenté après un ajout ou une suppression. Dans une
+    // mise à jour, l'espace initial désigne au contraire une ligne de contexte du fichier.
+    // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/apply-patch/src/streaming_parser.rs#L165-L245
+    const entete = /^\*\*\* (Add File|Update File|Delete File|Move to): ?(.+)$/.exec(
+      miseAJour ? ligne.trimEnd() : ligne.trim()
+    )
+    if (entete) {
+      miseAJour = entete[1] === 'Update File' || entete[1] === 'Move to'
+      courante = {
+        chemin: entete[2],
+        suppression: entete[1] === 'Delete File',
+        avant: '',
+        apres: ''
+      }
+      editions.push(courante)
+    } else if (courante && ligne.startsWith('+')) courante.apres += ligne.slice(1) + '\n'
+    else if (courante && ligne.startsWith('-')) courante.avant += ligne.slice(1) + '\n'
+  }
+  return editions
+}
+
 function ciblesDuCorrectif(texte, cwd, resoudre) {
   const cibles = []
-  for (const m of String(texte).matchAll(
-    /^\*\*\* (?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$/gm
-  )) {
-    const c = cheminDuMot(m[1], cwd, resoudre)
+  for (const { chemin } of editionsDuCorrectif(texte)) {
+    const c = cheminDuMot(chemin, cwd, resoudre)
     if (c) cibles.push(c)
   }
   return cibles
@@ -706,11 +730,7 @@ export function appelsVus(entree) {
     nom === 'apply_patch' ||
     (typeof commande === 'string' && /^\s*\*\*\* Begin Patch/.test(commande))
   ) {
-    return [
-      ...String(commande ?? '').matchAll(
-        /^\*\*\* (?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$/gm
-      )
-    ].map((m) => fichier(m[1]))
+    return editionsDuCorrectif(commande ?? '').map(({ chemin }) => fichier(chemin))
   }
   if (OUTILS_SHELL.has(nom)) {
     if (typeof commande !== 'string') return []
@@ -1034,20 +1054,10 @@ function ecrituresDuShell(commande, cwd, resoudre, bash = false) {
 
 /** Le texte qu'ajoute un correctif `apply_patch` (ses lignes `+`), fichier par fichier, destination d'un `Move to` comprise. */
 function ecrituresDuCorrectif(texte, cwd, resoudre) {
-  const ecritures = []
-  let courante
-  for (const ligne of String(texte).split('\n')) {
-    const entete = /^\*\*\* (Add File|Update File|Delete File|Move to):\s*(.+?)\s*$/.exec(ligne)
-    if (entete) {
-      const cible = entete[1] === 'Delete File' ? undefined : cheminDuMot(entete[2], cwd, resoudre)
-      if (entete[1] === 'Move to' && courante) courante.cible = cible
-      else {
-        courante = cible ? { cible, texte: '' } : undefined
-        if (courante) ecritures.push(courante)
-      }
-    } else if (courante && ligne.startsWith('+')) courante.texte += `${ligne.slice(1)}\n`
-  }
-  return ecritures.filter((e) => e.cible && e.texte)
+  return editionsDuCorrectif(texte)
+    .filter((e) => !e.suppression && e.apres)
+    .map((e) => ({ cible: cheminDuMot(e.chemin, cwd, resoudre), texte: e.apres }))
+    .filter((e) => e.cible)
 }
 
 /**
@@ -1442,5 +1452,6 @@ async function principal() {
   if (motif) process.stdout.write(JSON.stringify(sortieDuRefus(motif, entree !== brut)))
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+// Node suit les jonctions pour import.meta.url, mais garde le chemin de lancement dans argv.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
   await principal()

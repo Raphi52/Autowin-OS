@@ -25,6 +25,7 @@
  * <chemin absolu de garde-npm-modules.mjs>`, pour installer les contrôles sur un poste (la garde
  * d'écriture aussi, quand elle est à côté de la garde npm).
  */
+import { createHash } from 'node:crypto'
 import {
   copyFileSync,
   constants,
@@ -35,8 +36,8 @@ import {
   writeFileSync
 } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
-import { memeCheminSurDisque } from '../fichiers/meme-chemin'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { formeDuChemin, memeCheminSurDisque } from '../fichiers/meme-chemin'
 
 export const FICHIER_GARDE_NPM_GROK = 'garde-npm.json'
 export const FICHIER_GARDE_ECRITURE_GROK = 'garde-ecriture.json'
@@ -112,9 +113,9 @@ export function fichierHooksCodex(
   return join(env.CODEX_HOME?.trim() || join(maison, '.codex'), 'hooks.json')
 }
 
-function lireSiPresent(fichier: string): string | undefined {
+function lireSiPresent(fichier: string, decodeur?: TextDecoder): string | undefined {
   try {
-    return readFileSync(fichier, 'utf8')
+    return decodeur ? decodeur.decode(readFileSync(fichier)) : readFileSync(fichier, 'utf8')
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw e
@@ -294,14 +295,58 @@ interface GroupeCodex {
   [cle: string]: unknown
 }
 
+// fix-ok: la lecture utf8 remplaçait un octet invalide par « � » et validait une description que
+// Codex ne peut pas lire. Laisser aussi la marque de début de fichier au décodeur JSON, comme Codex.
+const utf8Codex = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+
 function lireHooksCodex(brut: string): { hooks?: Record<string, unknown>; [cle: string]: unknown } {
-  const racine = JSON.parse(brut.charCodeAt(0) === 0xfeff ? brut.slice(1) : brut) as unknown
+  // Codex écarte le fichier entier pour un seul champ invalide.
+  // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/config/src/hook_config.rs#L11-L18
+  // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/protocol/src/hooks.rs#L134-L159
+  // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/hooks/src/engine/discovery.rs#L391-L400
+  let champsLus = 0
+  const racine = JSON.parse(
+    brut,
+    function (this: ControleCodex, cle, valeur: unknown, contexte?: { source?: string }) {
+      if (!cle.isWellFormed() || (typeof valeur === 'string' && !valeur.isWellFormed()))
+        throw new Error('hooks.json : caractère Unicode incomplet')
+      if (valeur && typeof valeur === 'object' && !Array.isArray(valeur))
+        champsLus += Object.keys(valeur).length
+      if (cle === 'timeout' && this.type === 'command' && valeur !== null) {
+        const secondes = contexte?.source ?? ''
+        if (!/^\d{1,20}$/.test(secondes) || BigInt(secondes) > 18_446_744_073_709_551_615n)
+          throw new Error('hooks.json : timeout doit être un entier positif ou nul sur 64 bits')
+        // Garder les chiffres d'origine aussi pour JSON.stringify lors d'une mise à jour.
+        if (!Number.isSafeInteger(valeur)) {
+          if (!('rawJSON' in JSON) || typeof JSON.rawJSON !== 'function')
+            throw new Error('Impossible de conserver le délai exact sans JSON.rawJSON')
+          return JSON.rawJSON(secondes)
+        }
+      }
+      return valeur
+    }
+  ) as unknown
+  // Dans du JSON valide, chaque « : » hors chaîne annonce un champ. JSON.parse ne garde que
+  // le dernier de chaque nom dans un objet, même quand les deux noms ont des échappements différents.
+  const champsEcrits = brut.replace(/"(?:[^"\\]|\\.)*"/g, '').match(/:/g)?.length ?? 0
+  if (champsLus !== champsEcrits) throw new Error('hooks.json : champ déclaré plusieurs fois')
   if (!racine || typeof racine !== 'object' || Array.isArray(racine)) {
     throw new Error('hooks.json : la racine n’est pas un objet')
   }
-  const hooks = (racine as { hooks?: unknown }).hooks
+  const inconnu = Object.keys(racine).find((cle) => cle !== 'description' && cle !== 'hooks')
+  if (inconnu !== undefined)
+    throw new Error('hooks.json : champ racine inconnu « ' + inconnu + ' »')
+  const { description, hooks } = racine as Record<string, unknown>
+  if (description != null && typeof description !== 'string')
+    throw new Error('hooks.json : description doit être un texte ou null')
   if (hooks !== undefined && (!hooks || typeof hooks !== 'object' || Array.isArray(hooks))) {
     throw new Error('hooks.json : « hooks » n’est pas un objet')
+  }
+  for (const evenement of Object.values(hooks ?? {})) {
+    for (const groupe of groupesDe(evenement)) {
+      if (groupe?.matcher != null && typeof groupe.matcher !== 'string')
+        throw new Error('hooks.json : matcher doit être un texte ou null')
+    }
   }
   return racine as { hooks?: Record<string, unknown> }
 }
@@ -313,9 +358,17 @@ function controlesDe(groupe: GroupeCodex): ControleCodex[] {
   return Array.isArray(groupe?.hooks) ? (groupe.hooks as ControleCodex[]) : []
 }
 
+function cheminDeGarde(controle: ControleCodex): string | undefined {
+  const m = typeof controle?.command === 'string' ? /^node "([^"]+)"$/.exec(controle.command) : null
+  // Codex lance la commande depuis le dossier du fil. Résoudre ici un chemin relatif approuverait
+  // un autre script, local au projet. N'accepter que le chemin complet sans segment à interpréter.
+  if (controle?.type !== 'command' || !m || !isAbsolute(m[1])) return undefined
+  return /(?:^|[\\/])\.\.?(?:[\\/]|$)/.test(m[1]) ? undefined : m[1]
+}
+
 function estGardeNpm(controle: ControleCodex, script: string): boolean {
-  const m = typeof controle.command === 'string' ? /^node "([^"]+)"$/.exec(controle.command) : null
-  return controle.type === 'command' && m !== null && memeCheminSurDisque(m[1]!, script)
+  const chemin = cheminDeGarde(controle)
+  return chemin !== undefined && memeCheminSurDisque(chemin, script)
 }
 
 /** La garde d'écriture du même dépôt que la garde npm `scriptNpm`, et d'aucun autre. */
@@ -334,7 +387,7 @@ export function installerGardeNpmCodex(
   script: string,
   horodatage: string = new Date().toISOString().replace(/[:.]/g, '-')
 ): { issue: 'cree' | 'inchange' | 'ajoute'; sauvegarde?: string } {
-  return ajouterControleCodex(fichierHooks, OUTIL_SHELL_CODEX, script, horodatage)
+  return ajouterControlesCodex(fichierHooks, [[OUTIL_SHELL_CODEX, script]], horodatage)
 }
 
 /**
@@ -347,33 +400,162 @@ export function installerGardeEcritureCodex(
   script: string,
   horodatage: string = new Date().toISOString().replace(/[:.]/g, '-')
 ): { issue: 'cree' | 'inchange' | 'ajoute'; sauvegarde?: string } {
-  return ajouterControleCodex(fichierHooks, OUTILS_ECRITURE_CODEX, script, horodatage)
+  return ajouterControlesCodex(fichierHooks, [[OUTILS_ECRITURE_CODEX, script]], horodatage)
 }
 
-function ajouterControleCodex(
+/** Une seule écriture pour la paire, y compris au passage entre développement et version installée. */
+export function installerGardesCodex(fichier: string, npm: string, date: string): void {
+  // Les deux éditions peuvent vivre dans des dossiers indépendants. Seul le chemin fourni par
+  // l'application qui démarre fait foi. Ne jamais apprendre une origine en lisant hooks.json.
+  const origine = fichierOrigine(fichier, estInstallee(npm))
+  const precedente = lireSiPresent(origine)
+  const empreinte = empreinteGarde(npm)
+  if (precedente !== undefined && !/^[a-f0-9]{64}$/.test(precedente)) {
+    throw new Error('Origine des contrôles Codex illisible dans ' + origine)
+  }
+  ajouterControlesCodex(
+    fichier,
+    [
+      [OUTIL_SHELL_CODEX, npm],
+      [OUTILS_ECRITURE_CODEX, join(dirname(npm), SCRIPT_GARDE_ECRITURE)]
+    ],
+    date
+  )
+  if (precedente !== empreinte) ecrireEntier(origine, empreinte)
+}
+
+function groupeCodex(matcher: string, script: string): GroupeCodex {
+  return {
+    matcher,
+    // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/config.schema.json (HookHandlerConfig)
+    hooks: [
+      {
+        type: 'command',
+        command: commandeCodexGardeNpm(script),
+        timeout: DELAI_GARDE_S,
+        onFailure: 'block'
+      }
+    ]
+  }
+}
+
+function estInstallee(chemin: string): boolean {
+  return /[\\/]resources[\\/]app\.asar\.unpacked[\\/]scripts[\\/][^\\/]+$/i.test(chemin)
+}
+
+function fichierOrigine(fichier: string, installee: boolean): string {
+  return fichier + (installee ? '.autowin-installee' : '.autowin-dev')
+}
+
+function empreinteGarde(npm: string): string {
+  return createHash('sha256').update(formeDuChemin(npm)).digest('hex')
+}
+
+/** fix-ok: reconnaître les deux scripts par leur seul nom remplaçait aussi deux contrôles tiers.
+ * Sans origine enregistrée, seul le paquet du même dépôt permet de rattacher les deux chemins
+ * (scripts/refresh-desktop-shortcut.ps1). */
+function autreEditionConnue(fichier: string, npm: string, ancien: string): boolean {
+  const installee = estInstallee(npm)
+  if (installee === estInstallee(ancien)) return false
+  const origine = lireSiPresent(fichierOrigine(fichier, !installee))
+  if (origine !== undefined) return empreinteGarde(ancien) === origine
+  const dev = installee ? ancien : npm
+  const paquet = installee ? npm : ancien
+  const distribution = join(dirname(dirname(dev)), 'dist', 'win-unpacked')
+  const scripts = join(distribution, 'resources', 'app.asar.unpacked', 'scripts')
+  return memeCheminSurDisque(paquet, join(scripts, basename(dev)))
+}
+
+/** fix-ok: comparer le délai au défaut de 10 s doublait les gardes à 20 s. Le délai déjà
+ * validé suit le compte. Une paire incomplète ou personnalisée reste intacte pour la vérification. */
+function changerEdition(
+  fichier: string,
+  groupes: GroupeCodex[],
+  demandes: [string, string][]
+): GroupeCodex[] {
+  const npm = demandes[0][1]
+  const exact = (g: GroupeCodex, matcher: string, script: string): boolean => {
+    const controles = controlesDe(g)
+    const [controle] = controles
+    return (
+      g?.matcher === matcher &&
+      Object.keys(g).length === 2 &&
+      controles.length === 1 &&
+      estGardeNpm(controle, script) &&
+      Object.keys(controle).every(
+        (cle) => CHAMPS_CONNUS.has(cle) || (cle === 'onFailure' && controle.onFailure === 'block')
+      )
+    )
+  }
+  for (const groupe of groupes) {
+    const ancien = cheminDeGarde(controlesDe(groupe)[0])
+    if (
+      !ancien ||
+      basename(ancien) !== 'garde-npm-modules.mjs' ||
+      basename(dirname(ancien)) !== 'scripts' ||
+      !exact(groupe, OUTIL_SHELL_CODEX, ancien) ||
+      !autreEditionConnue(fichier, npm, ancien)
+    )
+      continue
+    const voisin = join(dirname(ancien), SCRIPT_GARDE_ECRITURE)
+    const ecriture = groupes.find((g) => exact(g, OUTILS_ECRITURE_CODEX, voisin))
+    if (!ecriture) continue
+    const avant = groupes.filter((g) => g !== groupe && g !== ecriture)
+    for (const [matcher, script] of demandes) {
+      if (avant.some((g) => exact(g, matcher, script))) continue
+      const ancienGroupe = matcher === OUTIL_SHELL_CODEX ? groupe : ecriture
+      const [controle] = controlesDe(ancienGroupe)
+      controle.command = commandeCodexGardeNpm(script)
+      controle.onFailure = 'block'
+      avant.push(ancienGroupe)
+    }
+    return avant
+  }
+  return groupes
+}
+
+function ajouterControlesCodex(
   fichierHooks: string,
-  matcher: string,
-  script: string,
+  demandes: [string, string][],
   horodatage: string
 ): { issue: 'cree' | 'inchange' | 'ajoute'; sauvegarde?: string } {
-  const brut = lireSiPresent(fichierHooks)
-  const groupe = {
-    matcher,
-    hooks: [{ type: 'command', command: commandeCodexGardeNpm(script), timeout: DELAI_GARDE_S }]
-  }
+  const brut = lireSiPresent(fichierHooks, utf8Codex)
   if (brut === undefined) {
-    ecrireEntier(fichierHooks, `${JSON.stringify({ hooks: { PreToolUse: [groupe] } }, null, 2)}\n`)
+    const PreToolUse = demandes.map(([matcher, script]) => groupeCodex(matcher, script))
+    ecrireEntier(fichierHooks, `${JSON.stringify({ hooks: { PreToolUse } }, null, 2)}\n`)
     return { issue: 'cree' }
   }
   const racine = lireHooksCodex(brut)
   const hooks = racine.hooks ?? {}
-  const avant = groupesDe(hooks.PreToolUse)
-  if (avant.some((g) => controlesDe(g).some((c) => estGardeNpm(c, script))))
-    return { issue: 'inchange' }
+  if (hooks.PreToolUse !== undefined && !Array.isArray(hooks.PreToolUse))
+    throw new Error('hooks.json : PreToolUse n’est pas une liste')
+  const groupes = groupesDe(hooks.PreToolUse)
+  const avant = demandes.length === 2 ? changerEdition(fichierHooks, groupes, demandes) : groupes
+  let modifie = avant !== groupes
+  for (const [matcher, script] of demandes) {
+    const existant = avant.find((g) => controlesDe(g).some((c) => estGardeNpm(c, script)))
+    if (!existant) {
+      avant.push(groupeCodex(matcher, script))
+      modifie = true
+      continue
+    }
+    // Seule la déclaration exacte installée par l'app peut être mise à jour. Un champ inconnu
+    // doit rester visible pour la vérification, jamais disparaître au démarrage.
+    const [controle] = controlesDe(existant)
+    if (
+      existant.matcher !== matcher ||
+      controlesDe(existant).length !== 1 ||
+      Object.keys(controle).some((c) => !CHAMPS_CONNUS.has(c))
+    )
+      continue
+    controle.onFailure = 'block'
+    modifie = true
+  }
+  if (!modifie) return { issue: 'inchange' }
   const sauvegarde = `${fichierHooks}.${horodatage}.bak`
   // COPYFILE_EXCL : une sauvegarde déjà là n'est jamais écrasée.
   copyFileSync(fichierHooks, sauvegarde, constants.COPYFILE_EXCL)
-  const nouveau = { ...racine, hooks: { ...hooks, PreToolUse: [...avant, groupe] } }
+  const nouveau = { ...racine, hooks: { ...hooks, PreToolUse: avant } }
   ecrireEntier(fichierHooks, `${JSON.stringify(nouveau, null, 2)}\n`)
   return { issue: 'ajoute', sauvegarde }
 }
@@ -429,7 +611,7 @@ function estDeConfiance(
 }
 
 export interface VerdictControlesCodex {
-  /** Vrai seulement si tout ce que Codex ferait tourner est connu de l'app, garde npm comprise. */
+  /** Vrai seulement si les contrôles sont connus et les gardes requises présentes. */
   contourner: boolean
   avertissement?: string
 }
@@ -437,8 +619,8 @@ export interface VerdictControlesCodex {
 /**
  * Codex peut-il partir avec `--dangerously-bypass-hook-trust` ? Cette option fait tourner TOUS les
  * contrôles activés sans leur relecture : on ne la passe que si chacun est une garde de l'app ou un
- * contrôle listé, à l'identique, par le poste (`controlesDeConfiance`), et que la garde npm est là.
- * Sinon Codex part sans elle, et l'avertissement le dit au fil.
+ * contrôle listé, à l'identique, par le poste (`controlesDeConfiance`). La garde npm est obligatoire.
+ * Tout lancement pouvant modifier des fichiers exige aussi la garde d'écriture.
  *
  * `cwd` : les dossiers `.codex` d'un projet, du dossier du tour jusqu'à la racine de son dépôt, sont
  * des contrôles que l'app ne relit pas. Leur seule présence suffit à refuser l'option.
@@ -447,6 +629,7 @@ export function verifierControlesCodex(entree: {
   fichierHooks: string
   script: string | undefined
   cwd?: string
+  lectureSeule?: boolean
   existe?: (chemin: string) => boolean
   /** Chemin de `FICHIER_CONTROLES_DE_CONFIANCE` sur ce poste ; absent → aucun contrôle tiers connu. */
   controlesDeConfiance?: string
@@ -454,14 +637,14 @@ export function verifierControlesCodex(entree: {
   const existe = entree.existe ?? existsSync
   const sans = (raison: string): VerdictControlesCodex => ({
     contourner: false,
-    avertissement: `Garde npm inactive pour ce tour Codex : ${raison}. Codex part sans --dangerously-bypass-hook-trust, donc sans ses contrôles personnels.`
+    avertissement: raison
   })
   if (!entree.script) return sans('scripts/garde-npm-modules.mjs introuvable à côté de l’app')
   const projet = controlesDeProjet(entree.cwd, dirname(entree.fichierHooks), existe)
   if (projet) return sans(`${projet} porte des contrôles de projet que l’app ne relit pas`)
   let racine: ReturnType<typeof lireHooksCodex>
   try {
-    const brut = lireSiPresent(entree.fichierHooks)
+    const brut = lireSiPresent(entree.fichierHooks, utf8Codex)
     if (brut === undefined) return sans(`${entree.fichierHooks} n’existe pas`)
     racine = lireHooksCodex(brut)
   } catch (e) {
@@ -474,23 +657,49 @@ export function verifierControlesCodex(entree: {
     return sans(`${entree.controlesDeConfiance} illisible (${(e as Error).message})`)
   }
   const inconnus: string[] = []
-  let garde = false
+  let gardeNpmBloquante: boolean | undefined
+  let ecritureBloquante: boolean | undefined
   for (const [evenement, valeur] of Object.entries(racine.hooks ?? {})) {
     if (!Array.isArray(valeur)) {
       inconnus.push(`${evenement} : entrée non reconnue`)
       continue
     }
     for (const groupe of groupesDe(valeur)) {
+      if (!Array.isArray(groupe?.hooks)) {
+        inconnus.push(`${evenement} : groupe sans liste de contrôles`)
+        continue
+      }
       for (const controle of controlesDe(groupe)) {
-        const champsEnPlus = Object.keys(controle ?? {}).filter((cle) => !CHAMPS_CONNUS.has(cle))
-        const npm = evenement === 'PreToolUse' && estGardeNpm(controle, entree.script)
-        // La garde d'écriture est connue elle aussi ; seule la garde npm reste exigée pour lever
-        // la relecture, comme avant qu'elle existe.
-        const ecriture = evenement === 'PreToolUse' && estGardeEcriture(controle, entree.script)
+        const npm =
+          evenement === 'PreToolUse' &&
+          groupe.matcher === OUTIL_SHELL_CODEX &&
+          estGardeNpm(controle, entree.script)
+        const ecriture =
+          evenement === 'PreToolUse' &&
+          groupe.matcher === OUTILS_ECRITURE_CODEX &&
+          estGardeEcriture(controle, entree.script)
+        const champsEnPlus = Object.keys(controle ?? {}).filter(
+          (cle) =>
+            !CHAMPS_CONNUS.has(cle) &&
+            !(cle === 'onFailure' && (npm || ecriture) && controle.onFailure === 'block')
+        )
         const connu =
+          controle &&
           champsEnPlus.length === 0 &&
           (npm || ecriture || estDeConfiance(evenement, controle, deConfiance))
-        if (connu && npm) garde = true
+        // fix-ok: la déclaration npm seule suffisait, même sans script sur disque ni blocage en cas de panne.
+        // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/config.schema.json#L2770-L2777
+        // Codex lance chaque déclaration, même deux fois dans un groupe. Une ancienne garde
+        // non bloquante compte aussi, d'où la distinction entre absente et présente sans blocage.
+        // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/hooks/src/engine/discovery.rs#L920-L945
+        if (connu && (npm || ecriture)) {
+          if ((npm ? gardeNpmBloquante : ecritureBloquante) !== undefined) {
+            const nom = npm ? 'npm' : 'd’écriture'
+            return sans(`la garde ${nom} est déclarée plusieurs fois dans ${entree.fichierHooks}`)
+          }
+          if (npm) gardeNpmBloquante = controle.onFailure === 'block'
+          else ecritureBloquante = controle.onFailure === 'block'
+        }
         if (!connu) {
           const quoi =
             typeof controle?.command === 'string'
@@ -508,7 +717,20 @@ export function verifierControlesCodex(entree: {
       `${entree.fichierHooks} contient un contrôle que l’app ne connaît pas — ${inconnus.join(' ; ')}`
     )
   }
-  if (!garde) return sans(`la garde npm manque dans ${entree.fichierHooks}`)
+  if (!gardeNpmBloquante)
+    return sans(
+      `la garde npm manque ou ne bloque pas les commandes en cas de panne (${entree.fichierHooks})`
+    )
+  if (!existe(entree.script)) return sans(`garde npm introuvable — ${entree.script}`)
+  if (!ecritureBloquante && entree.lectureSeule !== true)
+    return sans(
+      `la garde d’écriture bloquante sur Bash et apply_patch manque dans ${entree.fichierHooks}`
+    )
+  // fix-ok: même en lecture seule, Codex lance la garde déclarée sur Bash, y compris pour git status.
+  if (ecritureBloquante) {
+    const scriptEcriture = join(dirname(entree.script), SCRIPT_GARDE_ECRITURE)
+    if (!existe(scriptEcriture)) return sans(`garde d’écriture introuvable — ${scriptEcriture}`)
+  }
   return { contourner: true }
 }
 
@@ -554,8 +776,16 @@ export function controleDeCopiePret(entree: {
 }): boolean {
   const scriptNpm = entree.scriptNpm
   if (!scriptNpm) return false
-  const ecriture = join(dirname(scriptNpm), SCRIPT_GARDE_ECRITURE)
   try {
+    if (entree.provider === 'codex') {
+      return verifierControlesCodex({
+        fichierHooks: fichierHooksCodex(entree.env, entree.maison),
+        script: scriptNpm,
+        cwd: entree.cwd,
+        controlesDeConfiance: entree.controlesDeConfiance
+      }).contourner
+    }
+    const ecriture = join(dirname(scriptNpm), SCRIPT_GARDE_ECRITURE)
     if (!existsSync(ecriture)) return false
     if (entree.provider === 'grok') {
       const fichier = join(dossierHooksGrok(entree.maison), FICHIER_GARDE_ECRITURE_GROK)
@@ -571,26 +801,6 @@ export function controleDeCopiePret(entree: {
         brut !== undefined &&
         voulu !== undefined &&
         JSON.stringify(lireHooksAgy(brut)[NOM_GARDE_ECRITURE_AGY]) === JSON.stringify(voulu)
-      )
-    }
-    if (entree.provider === 'codex') {
-      const fichierHooks = fichierHooksCodex(entree.env, entree.maison)
-      const brut = lireSiPresent(fichierHooks)
-      if (brut === undefined) return false
-      const garde = groupesDe(lireHooksCodex(brut).hooks?.PreToolUse).some(
-        (g) =>
-          typeof g.matcher === 'string' &&
-          g.matcher.split('|').includes('apply_patch') &&
-          controlesDe(g).some((c) => estGardeEcriture(c, scriptNpm))
-      )
-      return (
-        garde &&
-        verifierControlesCodex({
-          fichierHooks,
-          script: scriptNpm,
-          cwd: entree.cwd,
-          controlesDeConfiance: entree.controlesDeConfiance
-        }).contourner
       )
     }
   } catch {

@@ -1,7 +1,6 @@
 import type {} from '../../preload/index.d'
 import { EventEmitter } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { pathToFileURL } from 'node:url'
@@ -22,6 +21,7 @@ import { EXCLUSIONS_COFFRE } from '../providers/cles-du-coffre'
 import { CodexAdapter } from '../providers/codex'
 import { listCodexAppServerModels } from '../providers/codex-model-source'
 import { quandDroitsFastChangent, releverDroitsFast } from '../providers/fast-mode'
+import { compteCodexDeTest } from '../providers/fixtures/compte-codex'
 import { ProviderStateStore } from '../providers/provider-state-store'
 import { ProviderRegistry } from '../providers/registry'
 import type { Message, PromptEnvelope } from '../providers/types'
@@ -185,7 +185,7 @@ beforeAll(async () => {
 afterAll(async () => dom.teardown(globalThis))
 
 beforeEach(async () => {
-  dossier = mkdtempSync(join(tmpdir(), 'autowin-fast-'))
+  dossier = compteCodexDeTest()
   configureAutowinAppDataBase(dossier)
   mkdirSync(join(dossier, '.git'))
   vi.stubEnv('CODEX_HOME', dossier)
@@ -294,7 +294,6 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   vi.clearAllMocks()
   commandes.length = traces.length = reglages.length = 0
-  rmSync(dossier, { recursive: true, force: true })
 })
 
 function envoyer(model = astra, agent = false, messages = local) {
@@ -311,6 +310,7 @@ function envoyer(model = astra, agent = false, messages = local) {
 // https://learn.chatgpt.com/docs/agent-configuration/speed
 function verifierCommande(fast: boolean, model = astra) {
   const args = commandes.at(-1)!
+  expect(args.filter((arg) => arg.startsWith('hooks.PreToolUse='))).toHaveLength(1)
   expect(args[args.indexOf('--model') + 1]).toBe(model)
   expect(args).toContain('model_reasoning_effort="high"')
   expect(args.filter((arg) => arg.includes('service_tier'))).toEqual(

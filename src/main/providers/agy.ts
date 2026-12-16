@@ -11,8 +11,8 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdtemp, open, readdir, rm, stat, writeFile } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { open, readdir, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { planProviderLogin, spawnLoginTerminal } from './provider-login'
 import { joinThinking } from './thinking'
@@ -47,16 +47,14 @@ import { ligneDErreurDAction } from '../../shared/erreur-d-action'
 import { estMurDeQuota } from '../../shared/reprise-quota'
 import { redactTrace } from '../../shared/trace-redact'
 import { gardeEveil } from '../app/garder-eveille'
-import { autowinAppDataRoot } from '../app/app-data'
+import { preparerGardesTour } from './gardes-tour'
 import { creerCoupeBoucle, erreurDeBoucle } from '../chat/coupe-boucle'
 import { addedLineFingerprints, exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
 import { artifactsFromExecutionEvidence } from './artifacts'
 import { attestIsolatedVerificationEvidence } from './causal-verification-evidence'
 import {
-  confReservationFichiers,
   materializeClaudeAttachments,
   NON_INTERACTIVE_ENV,
-  scriptDesGardesCourant,
   type MaterializedAttachments
 } from './claude'
 import { attacherEvidenceALErreur } from './evidence-portee-par-erreur'
@@ -899,30 +897,10 @@ export function optionsMcpAgy(
 async function armerGardesTourAgy(
   opts: SendOptions
 ): Promise<{ env: Record<string, string>; nettoyer: () => Promise<void> }> {
-  let dossier: string | undefined
   try {
-    dossier = await mkdtemp(join(tmpdir(), 'autowin-agy-gardes-'))
-    const script = join(dossier, 'garde-git-destructeur.mjs')
-    await writeFile(script, scriptDesGardesCourant(), 'utf8')
-    const reservation = confReservationFichiers(opts, autowinAppDataRoot())
-    if (reservation) {
-      try {
-        await writeFile(
-          join(dossier, 'reservation.json'),
-          JSON.stringify({ ...reservation, depuis: Date.now() }),
-          'utf8'
-        )
-      } catch {
-        /* sans reservation.json, le reste des gardes tourne quand même */
-      }
-    }
-    const dir = dossier
-    return {
-      env: { AUTOWIN_AGY_GARDES_SCRIPT: script },
-      nettoyer: () => rm(dir, { recursive: true, force: true }).catch(() => undefined)
-    }
+    const { script, nettoyer } = await preparerGardesTour(opts, 'agy')
+    return { env: { AUTOWIN_AGY_GARDES_SCRIPT: script }, nettoyer }
   } catch {
-    if (dossier) await rm(dossier, { recursive: true, force: true }).catch(() => undefined)
     return { env: {}, nettoyer: async () => undefined }
   }
 }

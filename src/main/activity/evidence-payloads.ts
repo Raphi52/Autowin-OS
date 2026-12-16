@@ -13,6 +13,7 @@ interface EvidenceLike {
   stdout?: string
   diff?: string
   path?: string
+  paths?: readonly string[]
   ok?: boolean
 }
 
@@ -68,7 +69,7 @@ export function evidencePayloads(item: EvidenceLike): EvidencePayloadResult {
   let tronque = false
   let integral = false
 
-  const appel = item.command ?? item.path
+  const appel = item.command ?? item.path ?? (item.type === 'file_change' && item.paths?.join(', '))
   if (appel) {
     const borne = borner(appel)
     tronque = tronque || borne.tronque

@@ -1,7 +1,12 @@
-import { copyFileSync, existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { constants, copyFileSync, existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { ClaudeAccountsStore, type AccountsStoreDeps, type ClaudeIdentity } from './claude-accounts'
-import { fichierHooksCodex } from './hooks-des-cli'
+import {
+  fichierHooksCodex,
+  installerGardesCodex,
+  installerGardeNpmCodex,
+  SCRIPT_GARDE_ECRITURE
+} from './hooks-des-cli'
 
 /**
  * Plusieurs comptes ChatGPT (Codex) avec bascule en un clic, comme les comptes Claude.
@@ -40,11 +45,18 @@ export interface CompteCodexActif {
  */
 let compteActifCodex: () => CompteCodexActif | undefined = () => undefined
 let nomDuCompteCodex: (id: string) => string | undefined = () => undefined
+let gardeDuPoste: string | undefined
+
+export function gardeNpmCodex(): string | undefined {
+  return gardeDuPoste
+}
 
 export function configureComptesCodex(branchements: {
   actif: () => CompteCodexActif | undefined
   nom: (id: string) => string | undefined
+  scriptNpm?: string
 }): void {
+  gardeDuPoste = branchements.scriptNpm
   compteActifCodex = branchements.actif
   nomDuCompteCodex = branchements.nom
 }
@@ -109,22 +121,45 @@ export function identiteCodexLue(compte: unknown): ClaudeIdentity | undefined {
 /**
  * Les contrôles personnels de Codex (garde npm, garde d'écriture, contrôle du Brain) vivent dans
  * `$CODEX_HOME/hooks.json`, installé une fois sur le poste dans le dossier par défaut. Un compte
- * ajouté a son propre dossier : sans copie, ses tours partiraient sans ces contrôles
- * (`verifierControlesCodex` les déclare alors inactifs). Le fichier ne porte que des commandes,
- * aucun secret. Rend `true` s'il a été copié.
+ * ajouté en hérite à sa création. Ensuite, seules les gardes de l'app sont mises à jour :
+ * recopier tout le fichier effacerait les contrôles propres à ce compte.
  */
 export function recopierControlesCodex(
   dossierDuCompte: string | undefined,
   source: string = fichierHooksCodex(process.env),
-  copier: (de: string, vers: string) => void = copyFileSync,
-  existe: (chemin: string) => boolean = existsSync
+  copier: (de: string, vers: string) => void = (de, vers) =>
+    copyFileSync(de, vers, constants.COPYFILE_EXCL),
+  existe: (chemin: string) => boolean = existsSync,
+  scriptNpm = gardeDuPoste
 ): boolean {
-  if (!dossierDuCompte) return false
-  const cible = join(dossierDuCompte, 'hooks.json')
-  if (cible === source || !existe(source)) return false
+  const actualiser = (fichier: string): void => {
+    if (!scriptNpm || !existe(scriptNpm)) return
+    const date = new Date().toISOString().replace(/[:.]/g, '-')
+    const ecriture = join(dirname(scriptNpm), SCRIPT_GARDE_ECRITURE)
+    if (existe(ecriture)) installerGardesCodex(fichier, scriptNpm, date + '-gardes')
+    else installerGardeNpmCodex(fichier, scriptNpm, date + '-npm')
+  }
+  let sourceValide = true
   try {
-    copier(source, cible)
-    return true
+    actualiser(source)
+  } catch (erreur) {
+    // fix-ok: une description invalide du compte par défaut interrompait aussi la mise à jour
+    // du compte actif. Seule la création d'un compte dépend des contrôles de la source.
+    sourceValide = false
+    console.error('[comptes ChatGPT] contrôles du compte par défaut non mis à jour :', erreur)
+  }
+  try {
+    if (!dossierDuCompte) return false
+    const cible = join(dossierDuCompte, 'hooks.json')
+    if (cible === source) return false
+    const nouveau = !existe(cible)
+    if (nouveau) {
+      if (!sourceValide || !existe(source)) return false
+      copier(source, cible)
+    }
+    // La copie ne transporte pas l'origine des gardes. L'établir aussi dès le premier lancement.
+    actualiser(cible)
+    return nouveau
   } catch (erreur) {
     console.error('[comptes ChatGPT] contrôles Codex non recopiés :', erreur)
     return false

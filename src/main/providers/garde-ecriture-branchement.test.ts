@@ -36,9 +36,9 @@ import {
  * parce que claude.garde-onfailure.test.ts:223 fige l'appel de la garde npm sur une ligne.
  */
 const MOD = resolve(__dirname, '..', '..', '..', 'mods', 'autowin')
-const DEPOT_SCRIPTS = 'D:\\AutoWinOS\\scripts'
-const NPM = `${DEPOT_SCRIPTS}\\garde-npm-modules.mjs`
-const ECRITURE = `${DEPOT_SCRIPTS}\\garde-ecriture-hors-copie.mjs`
+const DEPOT_SCRIPTS = resolve(__dirname, '../../../scripts')
+const NPM = join(DEPOT_SCRIPTS, 'garde-npm-modules.mjs')
+const ECRITURE = join(DEPOT_SCRIPTS, 'garde-ecriture-hors-copie.mjs')
 /** Un contrôle d'un autre outil, déjà là : l'installation doit le recopier tel quel. */
 const GROUPE_AUTRE = {
   matcher: '',
@@ -136,7 +136,7 @@ describe('Claude — la garde d’écriture dans les réglages de lancement', ()
   it('le tour Claude passe la copie de lancement aux réglages, à côté de la garde npm', () => {
     const source = readFileSync(join(__dirname, 'claude.ts'), 'utf8')
     expect(source).toMatch(
-      /avecGardeEcriture\(\s*avecAvertissementDesTests\(\s*reglagesCliAutowin\(hookGarde, await gardeNpmDuLancement\(settingsDir, modAutowin\)\),\s*hookTests\s*\),\s*await gardeEcritureDuLancement\(settingsDir, modAutowin\)\s*\)/
+      /const reglages = reglagesCliAutowin\(\s*hookGarde,\s*await gardeNpmDuLancement\(settingsDir, modAutowin\)\s*\)[\s\S]*?avecGardeEcriture\(\s*avecAvertissementDesTests\(reglages, hookTests\),\s*await gardeEcritureDuLancement\(settingsDir, modAutowin\)\s*\)/
     )
   })
 })
@@ -164,7 +164,9 @@ describe('Grok — contrôle personnel garde-ecriture.json', () => {
 describe('Codex — la garde d’écriture dans hooks.json, et reconnue par la vérification', () => {
   const gardeNpm = {
     matcher: 'Bash',
-    hooks: [{ type: 'command', command: commandeCodexGardeNpm(NPM), timeout: 10 }]
+    hooks: [
+      { type: 'command', command: commandeCodexGardeNpm(NPM), timeout: 10, onFailure: 'block' }
+    ]
   }
   const ecrire = (hooks: Record<string, unknown>): string => {
     const f = join(dossier, 'hooks.json')
@@ -185,7 +187,7 @@ describe('Codex — la garde d’écriture dans hooks.json, et reconnue par la v
       gardeNpm,
       {
         matcher: 'Bash|apply_patch',
-        hooks: [{ type: 'command', command: `node "${ECRITURE}"`, timeout: 10 }]
+        hooks: [{ type: 'command', command: `node "${ECRITURE}"`, timeout: 10, onFailure: 'block' }]
       }
     ])
     expect(installerGardeEcritureCodex(f, ECRITURE, 'second')).toEqual({ issue: 'inchange' })
@@ -197,6 +199,19 @@ describe('Codex — la garde d’écriture dans hooks.json, et reconnue par la v
     expect(verifierControlesCodex({ fichierHooks: f, script: NPM, cwd: dossier })).toEqual({
       contourner: true
     })
+  })
+
+  it('le contrôle déclaré ne suffit pas si le script d’écriture manque sur le disque', () => {
+    const f = ecrire({ PreToolUse: [gardeNpm] })
+    installerGardeEcritureCodex(f, ECRITURE, 'x')
+    const v = verifierControlesCodex({
+      fichierHooks: f,
+      script: NPM,
+      cwd: dossier,
+      existe: (chemin) => chemin !== ECRITURE && existsSync(chemin)
+    })
+    expect(v.contourner).toBe(false)
+    expect(v.avertissement).toContain(ECRITURE)
   })
 
   it('une garde d’écriture d’un autre dossier n’est pas la nôtre', () => {

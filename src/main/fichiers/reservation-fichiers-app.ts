@@ -1,11 +1,12 @@
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { autowinAppDataRoot } from '../app/app-data'
 import {
   refusCommitReserve,
   reserverOuRefuser,
+  verrouillerReservations,
   type IoCommitReserve,
   type IoReservation
 } from '../../shared/reservation-fichiers'
@@ -25,15 +26,20 @@ export function cheminRegistreReservations(racine = autowinAppDataRoot()): strin
 }
 
 const ioNode: IoReservation = {
+  actif: existsSync,
+  verrouiller: (p) => {
+    mkdirSync(dirname(p), { recursive: true })
+    return verrouillerReservations(p)
+  },
   lire: (p) => {
     try {
       return readFileSync(p, 'utf8')
-    } catch {
+    } catch (erreur) {
+      if ((erreur as NodeJS.ErrnoException).code !== 'ENOENT') throw erreur
       return undefined
     }
   },
   ecrire: (p, t) => {
-    mkdirSync(dirname(p), { recursive: true })
     // Écriture en deux temps : un hook qui lit au même instant ne voit jamais un JSON coupé. Nom
     // temporaire unique PAR APPEL : deux fils d'exécution d'un même processus partagent son pid.
     const tmp = `${p}.${process.pid}.${randomUUID()}.tmp`
