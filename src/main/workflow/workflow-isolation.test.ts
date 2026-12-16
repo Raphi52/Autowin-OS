@@ -48,9 +48,10 @@ describe('isolation du workflow entre conversations', () => {
     // `workflowSansScoutPourSelection` : fonction PURE de (workflow, tâche) qui rend une copie, sans
     // aucun état partagé (`selection-sans-scout.ts`). Le motif l'admet, LUI seul et par son nom :
     // tout autre intermédiaire — un champ, un cache, une autre fonction — refait rougir la garde.
+    // La relecture finale d'un plan de lots part SANS workflow (`undefined`) : rien à partager entre fils.
     // Rouge mesuré par heal : 1 test sur 17 499 de la suite complète.
     expect(os).toMatch(
-      /const workflowDuRun\s*=\s*runOptions\.workflowOverride\s*\?\?\s*(?:workflowSansScoutPourSelection\(\s*)?\(?await this\.poseConversationWorkflow\(/
+      /const workflowDuRun\s*=\s*(?:jugementPlan === 'final'\s*\?\s*undefined\s*:\s*\(?)?runOptions\.workflowOverride\s*\?\?\s*(?:workflowSansScoutPourSelection\(\s*)?\(?await this\.poseConversationWorkflow\(/
     )
     expect(os).toMatch(
       /import \{[^}]*\bworkflowSansScoutPourSelection\b[^}]*\} from '\.\.\/scout\/selection-sans-scout'/
@@ -65,7 +66,7 @@ describe('isolation du workflow entre conversations', () => {
      * verrouiller une signature entière, c'est faire tomber la garde à chaque paramètre ajouté,
      * jusqu'à ce que quelqu'un la desserre pour de mauvaises raisons.
      */
-    expect(os).toMatch(/const orchestrator = this\.orchestrateurPour\(workflowDuRun[,)]/)
+    expect(os).toMatch(/const orchestrator = this\.orchestrateurPour\(\s*workflowDuRun[,)]/)
     /*
      * Le CORPS entier de la fabrique, pas une signature sur une ligne ni une fenêtre de N caractères
      * (2026-09-28) : depuis cba6e809 (2026-09-17), l'ajout du paramètre `workspace` a mis la
