@@ -5,7 +5,11 @@ import { decouperHeredocs, sansHeredocsDeDonnees } from './heredocs'
 import { refusArretHote, refusBoucle } from './garde-hote-et-boucle'
 import { refusTacheWindows } from './garde-tache-windows'
 import { refusEcritureModAutowin } from './garde-mod-autowin'
-import { refusCommitReserve, reserverOuRefuser } from './reservation-fichiers'
+import {
+  refusCommitReserve,
+  reserverOuRefuser,
+  verrouillerReservations
+} from './reservation-fichiers'
 import {
   MESSAGES_PAR_LIVRAISON,
   NOM_JOURNAL_MESSAGES_FILS,
@@ -435,6 +439,7 @@ const rappelsDeLAppel = ${rappelsDeLAppel.toString()};
 const fichierRappels = ${JSON.stringify(fichierRappels ?? '')};
 const bornesRappels = ${JSON.stringify(BORNES_RAPPELS)};
 const reserverOuRefuser = ${reserverOuRefuser.toString()};
+const verrouillerReservations = ${verrouillerReservations.toString()};
 const refusCommitReserve = ${refusCommitReserve.toString()};
 const lignesDuJournal = ${lignesDuJournal.toString()};
 const livrerMessagesEnAttente = ${livrerMessagesEnAttente.toString()};
@@ -451,13 +456,21 @@ const confReservation = () => {
   } catch { return undefined; }
   return conf && typeof conf.fil === 'string' && conf.fil && typeof conf.registre === 'string' ? conf : undefined;
 };
-const ioReservation = () => {
+const ioReservation = (correctif, appel) => {
   const fs = process.getBuiltinModule('node:fs');
   const path = process.getBuiltinModule('node:path');
   const cp = process.getBuiltinModule('node:child_process');
   const git = (dossier, args) => cp.spawnSync('git', args, { cwd: dossier, encoding: 'utf8', timeout: 5000, windowsHide: true });
   return {
-    lire: (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return undefined; } },
+    correctif,
+    appel,
+    lancement: path.dirname(process.argv[1]),
+    actif: fs.existsSync,
+    verrouiller: verrouillerReservations,
+    lire: (p) => {
+      try { return fs.readFileSync(p, 'utf8'); }
+      catch (e) { if (e.code !== 'ENOENT') throw e; }
+    },
     ecrire: (p, t) => {
       const tmp = p + '.' + process.pid + '.tmp';
       fs.writeFileSync(tmp, t);
@@ -478,14 +491,12 @@ const ioReservation = () => {
     }
   };
 };
-const refusFichierReserve = (j, chemin) => {
-  if (!chemin || !OUTILS_D_EDITION.test(String(j.tool_name || ''))) return undefined;
-  try {
-    const conf = confReservation();
-    if (!conf) return undefined;
-    const path = process.getBuiltinModule('node:path');
-    return reserverOuRefuser(ioReservation(), conf, path.resolve(chemin), Date.now(), process.platform === 'win32');
-  } catch { return undefined; }
+const refusFichierReserve = (j, chemin, fichiers, etape) => {
+  if (!fichiers && (!chemin || !OUTILS_D_EDITION.test(String(j.tool_name || '')))) return undefined;
+  const conf = confReservation();
+  if (!conf) return undefined;
+  const path = process.getBuiltinModule('node:path');
+  return reserverOuRefuser(ioReservation(etape, j.tool_use_id), conf, fichiers || path.resolve(chemin), Date.now(), process.platform === 'win32');
 };
 // Le COMMIT d'un agent consulte le même registre (objection du contrôle final, conv-1083) : refus
 // d'un commit qui emporterait le travail non commité d'un autre fil.
@@ -616,18 +627,22 @@ const copieALaDemande = (j, chemin, shell) => {
     );
   } catch { return undefined; }
 };
-let d = '';
-process.stdin.on('data', (b) => (d += b));
-process.stdin.on('end', () => {
-  let cmd = '';
-  let chemin = '';
-  let j = {};
-  try {
-    j = JSON.parse(d);
-    const t = j.tool_input || {};
-    cmd = t.command || '';
-    chemin = t.file_path || t.notebook_path || '';
-  } catch {}
+// fix-ok: en lecture seule le script d'écriture peut manquer. Le refus reste disponible dans la garde commune.
+export function sortieDuRefus(motif) {
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: motif } };
+}
+// Un correctif Codex est UN appel. Juger toutes ses cibles avant de solder le moindre message.
+export function controlerAppel(j, fichiers, confirme) {
+  // Les contrôles avant écriture tournent ensemble. Seule la confirmation prouve qu'aucun n'a refusé.
+  // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/hooks/src/engine/dispatcher.rs#L159-L201
+  if (fichiers && j.hook_event_name === 'PostToolUse') {
+    const motif = refusFichierReserve(j, fichiers[0], fichiers, confirme ? 'confirmation' : 'annulation');
+    if (motif) return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: motif } };
+    return;
+  }
+  const t = j.tool_input || {};
+  const cmd = fichiers ? '' : t.command || '';
+  const chemins = fichiers || [t.file_path || t.notebook_path || ''];
   // Le corps d'un heredoc de simple texte n'est pas du shell (rejeu du 2026-10-01, heredocs.ts).
   const shell = sansHeredocsDeDonnees(cmd, decouperHeredocs);
   // Détecteur de boucle (conv-58) : historique PAR SESSION, à côté du script (dossier temporaire du
@@ -647,12 +662,20 @@ process.stdin.on('end', () => {
       fs.writeFileSync(p, JSON.stringify(h.concat([cle]).slice(-20)));
     }
   } catch {}
-  const motif = motifBoucle || refusArretHote(shell) || refusGitDestructeur(shell) || refusTacheWindows(shell) || refusEcriturePythonCrlf(cmd, decouperHeredocs) || refusReglageProd(shell) || refusReglageProd(chemin) || refusEcritureModAutowin({ outil: String(j.tool_name || ''), chemin, shell, cwd: String(j.cwd || process.cwd()), estUnRun: !!process.env.AUTOWIN_HDESK_ID }, dossierModProtege) || (refusSqlAgent(shell, []) && refusSqlAgent(shell, basesNonProdCourantes())) ||copieALaDemande(j, chemin, shell) || refusFichierReserve(j, chemin) || refusCommitDeFichierReserve(j, shell);
-  if (motif) {
-    // Refus structure documente (hooks PreToolUse) : le motif est rendu a l'agent.
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: motif } }));
-    process.exit(0);
+  const cible = chemin => fichiers ? { ...j, tool_name: 'Edit', tool_input: { file_path: chemin } } : j;
+  let motif = motifBoucle || refusArretHote(shell) || refusGitDestructeur(shell) || refusTacheWindows(shell) || refusEcriturePythonCrlf(cmd, decouperHeredocs) || refusReglageProd(shell);
+  for (const chemin of chemins) {
+    motif ||= refusReglageProd(chemin) || refusEcritureModAutowin({ outil: String(cible(chemin).tool_name || ''), chemin, shell, cwd: String(j.cwd || process.cwd()), estUnRun: !!process.env.AUTOWIN_HDESK_ID }, dossierModProtege);
+    if (motif) break;
   }
+  motif ||= refusSqlAgent(shell, []) && refusSqlAgent(shell, basesNonProdCourantes());
+  for (const chemin of chemins) {
+    motif ||= copieALaDemande(cible(chemin), chemin, shell);
+    if (motif) break;
+  }
+  if (!fichiers) motif ||= refusFichierReserve(j, chemins[0]);
+  motif ||= refusCommitDeFichierReserve(j, shell);
+  if (motif) return sortieDuRefus(motif);
   // UNE ORIENTATION DEMANDE LA COUPE (« ultrathink » tapé pendant le tour) : le niveau de réflexion du
   // CLI se fixe à son lancement, donc l'appel s'arrête ici et Autowin le relance plus haut avec
   // l'orientation, restée dans sa file. Mesuré sur le CLI 2.1.321 : l'outil en cours finit, puis
@@ -660,14 +683,24 @@ process.stdin.on('end', () => {
   // messages entre fils : ils resteraient notés remis sans avoir été lus.
   const coupe = lireOrientations();
   if (coupe && coupe.coupe) {
-    process.stdout.write(JSON.stringify({ continue: false, stopReason: 'Autowin relance cet appel avec le message de l’utilisateur, à un niveau de réflexion plus haut.' }));
-    process.exit(0);
+    return { continue: false, stopReason: 'Autowin relance cet appel avec le message de l’utilisateur, à un niveau de réflexion plus haut.' };
+  }
+  if (fichiers) {
+    const refus = refusFichierReserve(j, chemins[0], fichiers, 'verification');
+    if (refus) return sortieDuRefus(refus);
   }
   // Pas de refus : les orientations de l'utilisateur PUIS les messages en attente partent avec cet
   // appel d'outil (un refus les laisse pour le suivant), et les rappels à la suite (conv-1457).
-  const recus = [orientationsEnAttente(), messagesEnAttente(j), rappelsAuBonMoment(j, shell)].filter(Boolean).join('\\n\\n');
-  if (recus) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: recus } }));
-  process.exit(0);
-});
+  const recus = [orientationsEnAttente(), messagesEnAttente(j), ...chemins.map(chemin => rappelsAuBonMoment(cible(chemin), shell))].filter(Boolean).join('\\n\\n');
+  if (recus) return { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: recus } };
+}
+// fix-ok: node résout les liens de import.meta.url, pas ceux de argv[1]. Un dossier temporaire atteint
+// par un lien laissait passer « git reset --hard » sans un mot. Comparer les deux chemins réels.
+if (import.meta.url === process.getBuiltinModule('node:url').pathToFileURL(process.getBuiltinModule('node:fs').realpathSync(process.argv[1])).href) {
+  let entree;
+  try { entree = JSON.parse(process.getBuiltinModule('node:fs').readFileSync(0, 'utf8')); } catch { entree = {}; }
+  const sortie = controlerAppel(entree || {});
+  if (sortie) process.stdout.write(JSON.stringify(sortie));
+}
 `
 }

@@ -1327,6 +1327,15 @@ const comptesCodex = creerComptesCodex(
   join(app.getPath('userData'), 'codex-comptes')
 )
 configureComptesCodex({
+  // Une instance de test ne doit jamais inscrire sa copie temporaire sur le poste.
+  scriptNpm:
+    isolatedTestInstance || headlessTestInstance
+      ? undefined
+      : join(
+          racineDepotDeLExeDev(process.execPath) ?? racineScriptsHorsArchive(app.getAppPath()),
+          'scripts',
+          'garde-npm-modules.mjs'
+        ),
   actif: () => ({ id: comptesCodex.active().id, env: comptesCodex.env() }),
   nom: (id) => comptesCodex.compteDuFil(id)?.nom
 })

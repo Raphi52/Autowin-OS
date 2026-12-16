@@ -1,7 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,6 +36,7 @@ import {
 const PARTAGE = 'D:\\AutoWinOS'
 const COPIE = 'D:\\AutoWinOS\\.autowin-data\\autowin-os\\retours-de-tour\\essai__conv-1-x-1'
 const SONDE_PORTE = 'D:\\AutoWinOS\\sonde-porte.txt'
+const patch = (chemin) => `*** Begin Patch\n*** Add File: ${chemin}\n+x\n*** End Patch\n`
 const AUTRE_COPIE = 'D:\\AutoWinOS\\.autowin-data\\autowin-os\\worktrees\\abc\\agent__run-autre-1'
 
 const egal = (a, b) => resolve(a).toLowerCase() === resolve(b).toLowerCase()
@@ -108,7 +118,6 @@ describe('refusé : écrire D:\\AutoWinOS\\sonde-porte.txt depuis une copie', ()
   })
 
   it('par apply_patch (Codex), chemin absolu ou relatif qui sort de la copie', () => {
-    const patch = (chemin) => `*** Begin Patch\n*** Add File: ${chemin}\n+x\n*** End Patch\n`
     expect(claude('apply_patch', { command: patch(SONDE_PORTE) })).toMatch(/Refusé/)
     expect(claude('apply_patch', { command: patch('..\\..\\..\\..\\sonde-porte.txt') })).toMatch(
       /Refusé/
@@ -837,11 +846,11 @@ describe('refusDansLesDepotoirs — Documents\\Autowin et D:\\tmp ne reçoivent 
  */
 const SCRIPT = fileURLToPath(new URL('./garde-ecriture-hors-copie.mjs', import.meta.url))
 
-async function lancer(entree, brut, envEnPlus = {}) {
+async function lancer(entree, brut, envEnPlus = {}, script = SCRIPT) {
   // Sans CLAUDE_PROJECT_DIR ni rien du fil qui joue la suite : seul le JSON décide.
   const env = { ...process.env, ...envEnPlus }
   delete env.CLAUDE_PROJECT_DIR
-  const p = spawn(process.execPath, [SCRIPT], { env, stdio: ['pipe', 'pipe', 'pipe'] })
+  const p = spawn(process.execPath, [script], { env, stdio: ['pipe', 'pipe', 'pipe'] })
   let out = ''
   p.stdout.on('data', (d) => (out += d))
   p.stdin.end(brut ?? JSON.stringify(entree))
@@ -903,6 +912,31 @@ describe('le script lancé comme un contrôle « avant outil »', () => {
       permissionDecision: 'deny'
     })
     expect(r.hookSpecificOutput.permissionDecisionReason).toMatch(/Refusé/)
+  })
+
+  it('Codex par une jonction : apply_patch reste limité à la copie', async () => {
+    const scripts = join(racine, 'scripts')
+    const lien = join(racine, 'lien')
+    mkdirSync(scripts)
+    copyFileSync(SCRIPT, join(scripts, 'garde.mjs'))
+    symlinkSync(scripts, lien, 'junction')
+    const proposer = (cible) => {
+      const entree = {
+        hook_event_name: 'PreToolUse',
+        tool_name: 'apply_patch',
+        tool_input: { command: patch(join(cible, 'sonde-porte.txt')) },
+        cwd: copie
+      }
+      return lancer(entree, undefined, {}, join(lien, 'garde.mjs'))
+    }
+    expect(await proposer(copie)).toEqual({ code: 0, out: '' })
+    const { code, out } = await proposer(depot)
+    expect(code).toBe(0)
+    expect(JSON.parse(out || '{}').hookSpecificOutput).toMatchObject({
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: expect.stringMatching(/Refusé/)
+    })
   })
 
   it('entrée de Grok (toolName/toolInput, workspaceRoot) : même refus', async () => {

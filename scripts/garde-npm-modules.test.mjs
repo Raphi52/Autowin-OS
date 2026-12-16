@@ -9,6 +9,7 @@ import {
   openSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -214,12 +215,28 @@ describe.skipIf(process.platform !== 'win32')(
       rmSync(depot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
     })
 
-    const lancer = (entree) =>
-      spawnSync(process.execPath, [SCRIPT], {
+    const lancer = (entree, script = SCRIPT) =>
+      spawnSync(process.execPath, [script], {
         input: `${JSON.stringify(entree)}\n`,
         encoding: 'utf8',
         timeout: 20_000
       })
+
+    it('Codex par une jonction : npm install reste refusé quand Electron est verrouillé', () => {
+      const scripts = join(depot, 'scripts')
+      const lien = join(depot, 'lien')
+      mkdirSync(scripts)
+      copyFileSync(SCRIPT, join(scripts, 'garde.mjs'))
+      symlinkSync(scripts, lien, 'junction')
+      const script = join(lien, 'garde.mjs')
+      expect(lancer(codex(depot, 'npm test'), script)).toMatchObject({ status: 0, stdout: '' })
+      const r = lancer(codex(depot, 'npm install'), script)
+      expect(r.status).toBe(0)
+      expect(JSON.parse(r.stdout || '{}').hookSpecificOutput).toMatchObject({
+        permissionDecision: 'deny',
+        permissionDecisionReason: expect.stringMatching(/EBUSY/)
+      })
+    })
 
     for (const [nom, entree] of Object.entries(FORMATS)) {
       it(`${nom} : npm install est refusé`, () => {

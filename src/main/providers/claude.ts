@@ -45,7 +45,7 @@ import { basesNonProdDuTexte, refusReglageProd, refusSqlAgent } from '../prod/pr
 import { chargerAutoriteProd, cheminAutoriteProd } from '../store/prod-autorite-store'
 import { autowinAppDataRoot } from '../app/app-data'
 import { fusionnerServeursMcp, serveursMcpActifs, type ServeurMcpUtilisateur } from './mcp-servers'
-import { isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import { executionEvidencePath } from './execution-evidence-path'
 import { balayerTemporairesOrphelins } from './temporaires-orphelins'
 import { attacherEvidenceALErreur } from './evidence-portee-par-erreur'
@@ -1528,6 +1528,16 @@ export function avecSignalDeCause(
   return hookCause ? avecHookApresOutil(reglages, OUTILS_D_EDITION, hookCause) : reglages
 }
 
+/** Même fichier pour les échecs du terminal Codex et les éditions des deux moteurs. */
+export function etatDeCauseDuRun(
+  execution: NonNullable<SendOptions['execution']>
+): string | undefined {
+  const run = execution.agentEnv?.AUTOWIN_HDESK_ID?.trim() ?? ''
+  return /^[A-Za-z0-9_-]{1,120}$/.test(run)
+    ? join(autowinAppDataRoot(), 'cause-en-cours', `${run}.json`)
+    : undefined
+}
+
 /**
  * Le script du signal de cause pour UN lancement, dans son dossier de réglages (nettoyé avec lui).
  * Seulement pour un agent qui peut écrire : `send` reconnaît un agent de run à `execution`, et les
@@ -1549,13 +1559,8 @@ export async function signalDeCauseDuLancement(
   if (!execution || execution.sandbox === 'read-only') return undefined
   const script = join(dossierReglages, 'cause-en-cours.mjs')
   try {
-    const run = execution.agentEnv?.AUTOWIN_HDESK_ID?.trim() ?? ''
-    let etatDuRun: string | undefined
-    if (/^[A-Za-z0-9_-]{1,120}$/.test(run)) {
-      const dossier = join(autowinAppDataRoot(), 'cause-en-cours')
-      await mkdirAsync(dossier, { recursive: true })
-      etatDuRun = join(dossier, `${run}.json`)
-    }
+    const etatDuRun = etatDeCauseDuRun(execution)
+    if (etatDuRun) await mkdirAsync(dirname(etatDuRun), { recursive: true })
     await writeFileAsync(script, scriptHookCauseEnCours(execution.cwd, etatDuRun), 'utf8')
     return script
   } catch {

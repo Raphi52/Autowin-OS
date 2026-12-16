@@ -1,7 +1,15 @@
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { spawn, spawnSync } from 'node:child_process'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resoudreBash } from '../chat/relance-taches-de-fond'
@@ -363,6 +371,20 @@ describe('signal de cause — uniquement après un échec de vérification', () 
     cwd: depot,
     tool_input: { command },
     tool_response: { stdout: 'ok', stderr: '', interrupted: false }
+  })
+
+  it('le signal part aussi quand le dossier temporaire passe par un lien', () => {
+    const { depot, reglages } = banc(scriptHookCauseEnCours, { apresEchec: false })
+    const lien = join(dossierNeuf('hook-cause-lien-'), 'lien')
+    symlinkSync(reglages, lien, 'junction')
+    const lancer = (entree: Record<string, unknown>): string =>
+      spawnSync(process.execPath, [join(lien, 'cause-en-cours.mjs')], {
+        input: JSON.stringify(entree),
+        encoding: 'utf8'
+      }).stdout
+    lancer(bashEchec(depot, 'npm run lint'))
+    for (let i = 0; i < 2; i++) lancer(edition(depot))
+    expect(contexte(lancer(edition(depot)))).toContain(`3 édits de ${FICHIER}`)
   })
 
   it('4 édits sans échec préalable : aucun avertissement', () => {

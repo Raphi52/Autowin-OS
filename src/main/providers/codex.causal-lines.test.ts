@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { compteCodexDeTest } from './fixtures/compte-codex'
 
 vi.mock('../runs/survivable-spawn', () => ({
   spawnSurvivable: (input: { cwd: string }) => {
@@ -73,7 +74,12 @@ describe('Codex CLI - causalite des mutations objet', () => {
     process.env.CODEX_BIN = 'codex-test'
 
     const stream = new CodexAdapter().send([{ role: 'user', content: 'modifie le log' }], {
-      execution: { cwd: root, sandbox: 'workspace-write', causallyIsolated: true }
+      execution: {
+        cwd: root,
+        sandbox: 'workspace-write',
+        causallyIsolated: true,
+        agentEnv: { CODEX_HOME: compteCodexDeTest() }
+      }
     })
     let step = await stream.next()
     while (!step.done) step = await stream.next()
