@@ -43,7 +43,7 @@ const dossierTmp = () => {
 }
 
 /** Un bus minimal : des fils en mémoire, un tour qui dure `dureeTourMs` puis répond. */
-function fauxBus({ dureeTourMs = 50, reponse = 'OK', occupes = [] } = {}) {
+function fauxBus({ dureeTourMs = 50, reponse = 'OK', occupes = [], appAncienne = false } = {}) {
   const fils = new Map([['conv-occupe', []]])
   const actifs = new Set(occupes)
   const appels = []
@@ -76,7 +76,14 @@ function fauxBus({ dureeTourMs = 50, reponse = 'OK', occupes = [] } = {}) {
         messages.push({ role: 'assistant', text: reponse })
         actifs.delete(id)
       }, dureeTourMs)
-      return { ok: true, data: { conversationId: id, envoye: true } }
+      return {
+        ok: true,
+        data: {
+          conversationId: id,
+          envoye: true,
+          ...(args.images && !appAncienne ? { imagesJointes: 1 } : {})
+        }
+      }
     }
     return { ok: false, error: `inattendu : ${nom}` }
   }
@@ -218,6 +225,46 @@ describe('autowin-client — le message', () => {
     const message = 'Réponds « oui »\n"là" — ça va ?'
     await executer(lireArguments(['--fil', 'conv-occupe', '--message', message]), { appeler })
     expect(bus.appels.find(([nom]) => nom === 'chat_send')[1].message.endsWith(message)).toBe(true)
+  })
+})
+
+describe('autowin-client — l’image jointe', () => {
+  const image = () => {
+    const chemin = join(dossierTmp(), 'capture.png')
+    writeFileSync(chemin, 'png')
+    return chemin
+  }
+
+  it('son chemin part avec le message ; une app trop ancienne pour la joindre est signalée', async () => {
+    const chemin = image()
+    for (const appAncienne of [false, true]) {
+      const bus = fauxBus({ appAncienne })
+      const { point } = await serveur(bus)
+      const appeler = creerAppeleur(lirePointEntree(dirname(point.fichier)))
+      const dit = []
+      const options = lireArguments(['--fil', 'conv-occupe', '--message', 'x', '--image', chemin])
+      await executer(options, { appeler, journal: (t) => dit.push(t) })
+      expect(bus.appels.find(([nom]) => nom === 'chat_send')[1].images).toBe(chemin)
+      expect(dit.some((t) => t.includes('NON jointe'))).toBe(appAncienne)
+    }
+  })
+
+  it('sans image, rien de plus ne part', async () => {
+    const bus = fauxBus()
+    const { point } = await serveur(bus)
+    const appeler = creerAppeleur(lirePointEntree(dirname(point.fichier)))
+    await executer(lireArguments(['--fil', 'conv-occupe', '--message', 'x']), { appeler })
+    expect(bus.appels.find(([nom]) => nom === 'chat_send')[1]).not.toHaveProperty('images')
+  })
+
+  it('introuvable ou sans message : refusée avant de créer un fil, code 2', () => {
+    const usage = expect.objectContaining({ code: CODES.usage })
+    expect(() =>
+      lireArguments(['--nouveau', '--message', 'x', '--image', join(tmpdir(), 'absente-2626.png')])
+    ).toThrow(usage)
+    expect(() => lireArguments(['--fil', 'conv-1', '--attendre', '--image', image()])).toThrow(
+      usage
+    )
   })
 })
 

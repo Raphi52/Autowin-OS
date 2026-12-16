@@ -10,6 +10,7 @@
  *   node scripts/autowin-client.mjs --nouveau [--titre "…"] --message "…" [--attendre] [--delai 600]
  *   node scripts/autowin-client.mjs --fil conv-123 --message "…" [--attendre] [--delai 600]
  *   node scripts/autowin-client.mjs --fil conv-123 --attendre
+ *   Option : --image <fichier>    (avec --message ; png, jpg ou webp : l'image s'affiche dans le fil)
  *   Option : --donnees <dossier>  (sinon AUTOWIN_DATA_DIR, sinon <dépôt>/.autowin-data/autowin-os)
  *
  * SORTIE : la réponse de l'assistant sur stdout avec --attendre, sinon l'identifiant du fil. Le reste
@@ -85,6 +86,7 @@ export function lireArguments(argv) {
     else if (a === '--fil') o.fil = valeur().trim()
     else if (a === '--message') o.message = valeur()
     else if (a === '--titre') o.titre = valeur()
+    else if (a === '--image') o.image = resolve(valeur())
     else if (a === '--delai') o.delaiBrut = valeur()
     else if (a === '--donnees') o.donnees = valeur()
     else throw new ErreurClient(CODES.usage, `Option inconnue : ${a}`)
@@ -105,6 +107,13 @@ export function lireArguments(argv) {
     throw new ErreurClient(CODES.usage, '--nouveau demande un --message.')
   } else if (!o.attendre) {
     throw new ErreurClient(CODES.usage, 'Avec --fil, donne un --message, --attendre, ou les deux.')
+  }
+  // Vérifiée ici, avant de créer un fil : un chemin faux laisserait un fil vide derrière lui.
+  if (o.image !== undefined) {
+    if (o.message === undefined)
+      throw new ErreurClient(CODES.usage, '--image accompagne un --message : rien n’a été envoyé.')
+    if (!existsSync(o.image))
+      throw new ErreurClient(CODES.usage, `Image introuvable : ${o.image}. Rien n’a été envoyé.`)
   }
   // conv-1144 (cadrage) : un délai invalide était remplacé par 600 s ; il est refusé, rien ne part.
   if (o.delaiBrut !== undefined) {
@@ -343,8 +352,15 @@ export async function executer(options, { appeler, journal = () => {}, attente =
         `Le fil ${fil} a déjà un tour en cours : rien n'a été envoyé. Réessaie après sa fin (--fil ${fil} --attendre).`
       )
     avant = Number(lu?.messageCount) || 0
-    await appeler('chat_send', { message: options.message, conversationId: fil })
+    const envoi = await appeler('chat_send', {
+      message: options.message,
+      conversationId: fil,
+      ...(options.image ? { images: options.image } : {})
+    })
     journal(`Demande envoyée dans ${fil}.`)
+    // Une app lancée avant cette option ignore l'argument sans erreur : on le dit.
+    if (options.image && !envoi?.imagesJointes)
+      journal('Image NON jointe : cette session d’Autowin est trop ancienne, relance-la.')
   }
   if (!options.attendre) return { code: CODES.ok, sortie: fil }
   journal(`J'attends la fin du tour (délai ${options.delaiS ?? DELAI_DEFAUT_S} s)…`)

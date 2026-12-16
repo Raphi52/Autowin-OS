@@ -5,6 +5,7 @@ import { resolveAppLocation } from '../../shared/navigation'
 import { normaliserReponsesAsk, choixMultipleDemande } from '../chat/ask-options'
 import { CONTEXT_MESSAGE_LIMIT } from '../conversations/conversation-window'
 import { optionsQuiPresupposentUneSolution } from '../chat/option-lecture-ou-solution'
+import { imagesJointesParChemin } from '../chat/images-jointes-par-chemin'
 import type { Role } from '../profil/roles'
 import type { Message } from '../providers/types'
 
@@ -22,7 +23,9 @@ export async function executerInterface(
       // Pendant une confirmation de production, le modèle ne clique pas « continuer » à la place
       // de l'utilisateur : la confirmation doit venir d'un vrai clic humain.
       if ((bus.guichetProd?.enAttente().length ?? 0) > 0)
-        throw new Error('desktop_act refusé : une confirmation de production attend la réponse de l’utilisateur.')
+        throw new Error(
+          'desktop_act refusé : une confirmation de production attend la réponse de l’utilisateur.'
+        )
       return await bus.desktop.act(a.actions)
     }
     case 'navigate': {
@@ -90,6 +93,11 @@ export async function executerInterface(
         typeof a.conversationId === 'string' && a.conversationId.trim()
           ? a.conversationId.trim()
           : ''
+      const images = imagesJointesParChemin(a.images)
+      if (images.length && !cibleConversation)
+        throw new Error(
+          'chat_send : `images` demande un `conversationId` — sans fil, aucun message ne peut la porter.'
+        )
       if (cibleConversation) {
         if (!bus.lancerDansConversation)
           throw new Error(
@@ -101,12 +109,12 @@ export async function executerInterface(
         const modeleDemande = typeof a.model === 'string' ? a.model.trim() : ''
         const fournisseur =
           typeof a.provider === 'string' && a.provider.trim() ? a.provider.trim() : 'claude'
-        const lance = modeleDemande
-          ? await bus.lancerDansConversation(cibleConversation, messageEnvoye, {
-              provider: fournisseur,
-              model: modeleDemande
-            })
-          : await bus.lancerDansConversation(cibleConversation, messageEnvoye)
+        const lance = await bus.lancerDansConversation(
+          cibleConversation,
+          messageEnvoye,
+          modeleDemande ? { provider: fournisseur, model: modeleDemande } : undefined,
+          images
+        )
         if (!lance.ok)
           throw new Error(
             `chat_send : le tour n'a pas demarre dans « ${cibleConversation} » ` +
@@ -116,6 +124,7 @@ export async function executerInterface(
         return {
           conversationId: cibleConversation,
           ...(lance.turnId ? { turnId: lance.turnId } : {}),
+          ...(images.length ? { imagesJointes: images.length } : {}),
           envoye: true
         }
       }

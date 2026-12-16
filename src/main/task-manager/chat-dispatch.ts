@@ -9,6 +9,7 @@ import type {
   WatchdogOrchestrationRequest
 } from './types'
 import type { ReasoningEffort } from '../profil/roles'
+import type { Attachment } from '../providers/types'
 import {
   AGENT_STUDIO_DEFAULT_MODEL_LABEL,
   usesAgentStudioDefault
@@ -68,7 +69,9 @@ export interface ScheduledChatRuntime {
       background?: boolean
       maxBudgetUsd?: number
     },
-    onLateUsageSettlement?: TaskUsageSettlementSink
+    onLateUsageSettlement?: TaskUsageSettlementSink,
+    /** Images jointes au message du tour. */
+    images?: readonly Attachment[]
   ): Promise<{
     ok: boolean
     cancelled?: boolean

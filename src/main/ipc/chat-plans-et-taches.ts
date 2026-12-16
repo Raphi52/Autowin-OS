@@ -97,10 +97,16 @@ export function demarrerLesPlansEtLesTaches(
       ctx.mailWatchdogReplier
         ? ctx.mailWatchdogReplier(itemId, body)
         : { ok: false, erreur: 'passerelle Outlook non initialisée' },
-    runPrompt: async (conversationId, prompt, binding, policy, onLateUsageSettlement) => {
+    runPrompt: async (conversationId, prompt, binding, policy, onLateUsageSettlement, images) => {
       const result = await runPilotChat(
         undefined,
-        [{ role: 'user', content: prompt }],
+        [
+          {
+            role: 'user',
+            content: prompt,
+            ...(images?.length ? { attachments: [...images] } : {})
+          }
+        ],
         conversationId,
         binding,
         undefined,
@@ -155,7 +161,7 @@ export function demarrerLesPlansEtLesTaches(
   bus.tourDeChatActif = (conversationId) => activeChatTurns.isInFlight(conversationId)
   // Rend la main des que le tour DEMARRE dans le fil cible, pas a sa fin : sinon un agent qui ouvre
   // N fils les lance un par un (2026-10-02). Voir chat/lancer-sans-attendre.ts.
-  bus.lancerDansConversation = (conversationId, prompt, binding) =>
+  bus.lancerDansConversation = (conversationId, prompt, binding, images) =>
     lancerSansAttendre(
       async () => {
         // HORS du devis du tour appelant : sinon le tour cible hérite de ses compteurs, dont l'appel
@@ -163,7 +169,14 @@ export function demarrerLesPlansEtLesTaches(
         // chat_send a déjà répondu « envoyé » (2026-10-05). Même isolement que
         // le réveil des watchdogs plus bas.
         const resultat = await os.executionSupervisor.runOutsideCurrent(() =>
-          scheduledChatRuntime.runPrompt(conversationId, prompt, binding)
+          scheduledChatRuntime.runPrompt(
+            conversationId,
+            prompt,
+            binding,
+            undefined,
+            undefined,
+            images
+          )
         )
         return {
           ok: resultat.ok,

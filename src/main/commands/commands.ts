@@ -22,7 +22,7 @@ import type { VerificationAvantPublication } from '../runs/run-autoclose'
 import type { AutowinOS } from '../app/os'
 import type { ActiveChatTurns } from '../chat/active-chat-turns'
 import { arreterLesTravauxDuFil } from '../gardes/arret-avant-suppression'
-import type { Message } from '../providers/types'
+import type { Attachment, Message } from '../providers/types'
 import type { RoleBinding } from '../profil/roles'
 import { appendBrainTrace } from '../activity/brain-trace-spool'
 import {
@@ -380,7 +380,9 @@ export class AppCommandBus {
     conversationId: string,
     prompt: string,
     /** Modele du tour — absent : le tour suit l'orchestrateur, comme avant. */
-    binding?: { provider: string; model: string }
+    binding?: { provider: string; model: string },
+    /** Images jointes au message (`chat/images-jointes-par-chemin.ts`). */
+    images?: readonly Attachment[]
   ) => Promise<{ ok: boolean; turnId?: string; error?: string }>
 
   /** Existence REELLE d'une conversation, cablee depuis index.ts. */
