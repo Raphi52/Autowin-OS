@@ -445,7 +445,10 @@ function normalizeProfile(value: unknown): WorkflowProfile | undefined {
     ...(phases && phases.length ? { phases } : {}),
     ...(graph ? { graph } : {}),
     ...(allocation && Object.keys(allocation).length ? { allocation } : {}),
-    ...(instructions ? { instructions } : {})
+    ...(instructions ? { instructions } : {}),
+    // Seul le refus s'écrit (absent = invocable) : perdu ici, l'interrupteur « le chat peut
+    // l'invoquer » de la vue Workflows se rallumait à la relecture suivante.
+    ...(value.enabled === false ? { enabled: false } : {})
   }
 }
 

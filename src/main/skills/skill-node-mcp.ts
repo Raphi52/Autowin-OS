@@ -423,7 +423,6 @@ function compacterOutilsPublies<
     description: string
     inputSchema: ReturnType<typeof schemaEntree>
     annotations?: AnnotationsOutil
-    _meta: { 'anthropic/maxResultSizeChars': number }
   }
 >(outils: T[], plafondOctets: number): T[] {
   if (plafondOctets <= 0 || tailleJsonOutils(outils) <= plafondOctets) return outils
@@ -470,7 +469,7 @@ export function outilsPublies(
   description: string
   inputSchema: ReturnType<typeof schemaEntree>
   annotations?: AnnotationsOutil
-  _meta: { 'anthropic/maxResultSizeChars': number }
+  _meta?: { 'anthropic/maxResultSizeChars': number }
 }> {
   const publies = specsDuCatalogue(lanceur)
     .filter((s) => perimetre.outils.includes(s.name))
@@ -482,7 +481,11 @@ export function outilsPublies(
       // client à rejouer une fois un appel coupé (https://code.claude.com/docs/en/mcp, « Mark tools
       // that are safe to call twice »). Sans annotation, il garde son défaut prudent : rien à inventer.
       ...(s.annotations ? { annotations: s.annotations } : {}),
-      _meta: { 'anthropic/maxResultSizeChars': PLAFOND_RESULTAT_OUTIL_CAR }
+      // Clé que seul le CLI Claude lit. Un client au plafond serré (agy) la recevait pour rien, une
+      // fois par outil : 3 Ko pris aux descriptions.
+      ...(perimetre.plafondSchemasOctets
+        ? {}
+        : { _meta: { 'anthropic/maxResultSizeChars': PLAFOND_RESULTAT_OUTIL_CAR } })
     }))
   return perimetre.plafondSchemasOctets
     ? compacterOutilsPublies(publies, perimetre.plafondSchemasOctets)

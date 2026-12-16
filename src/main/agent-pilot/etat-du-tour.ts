@@ -6,12 +6,15 @@ import type { EtatPrompt } from '../chat/etat-diff'
 import type { ExecutionEvidence, Message } from '../providers/types'
 import { chargerMurs } from '../runs/murs-store'
 import type { TurnUsage } from './evenements'
+import type { PhaseEnAttente } from './phase-apres-grow'
 
 export interface EtatDuTour {
   timingWritten: boolean
   // Autorite du tour : une demande utilisateur ne peut ouvrir qu'un run. Une reparation ou reprise
   // appartient au controleur du run courant ; un second run exige un nouveau message utilisateur.
   orchestrationIssued: boolean
+  /** La phase nommée que ce tour doit lancer après grow ; vidée dès qu'un lancement part. */
+  phaseEnAttente: PhaseEnAttente | undefined
   /**
    * Relances encore permises après un arrêt au contrôle final (`arretAuControleRelancable`).
    * Une seule : le chat lit la cause et relance une tâche corrigée, au lieu de rendre la main sur
@@ -351,11 +354,13 @@ export function etatInitialDuTour(entree: {
   maxIter: number
   conversationId: string | undefined
   snapshot: EtatPrompt
+  phaseEnAttente?: PhaseEnAttente
 }): EtatDuTour {
   const { resumeSessionId, compteAuDepart, blocsDuTour, maxIter, conversationId, snapshot } = entree
   return {
     timingWritten: false,
     orchestrationIssued: false,
+    phaseEnAttente: entree.phaseEnAttente,
     relancesApresArretRestantes: 1,
     orchestrationOutcome: undefined,
     refusRememberAuxiliaire: undefined,

@@ -87,7 +87,7 @@ describe('début du tour : grow part avec chaque demande d’action', () => {
     expect(b.servi(0)).toContain(ENTETE_GROW_AU_DEBUT)
     expect(b.servi(0)).toContain(BLOC)
     // Le corps vient du vrai fichier du kit, pas d'une copie.
-    expect(b.servi(0)).toContain('Ce que grow peut créer')
+    expect(b.servi(0)).toContain('tout ce que grow peut créer')
   })
 
   it('symptôme nu → grow part aussi (c’est une correction à mener)', async () => {

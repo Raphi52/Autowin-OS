@@ -1,5 +1,6 @@
-// La route SANS modèle : une phase nommée (« /scout … », « /build … ») part droit à l'orchestration,
-// précédée du contrôle des deux lectures. Sortie telle quelle de AgentPilot.chat() (lot 2).
+// La route SANS modèle : une phase nommée (« /scout … », le « /build … » d'un lot de plan) part droit à
+// l'orchestration, précédée du contrôle des deux lectures. Un « /build » ou un « /frame » tapé par
+// l'utilisateur passe d'abord par grow : `phase-apres-grow.ts`.
 import {
   arretAuControleRelancable,
   CONSIGNE_RELANCE_APRES_ARRET,
@@ -14,7 +15,7 @@ import { bornerResultatDeCommande } from '../chat/resultat-de-commande-borne'
 import type { ExecutionDeCommande } from './commandes-du-tour'
 import type { PilotEventVariant } from './evenements'
 import { commandResultSucceeded, failedOrchestrationOutcome } from './issue-des-commandes'
-import type { LecturesDuTour } from './lectures-du-tour'
+import type { LectureRetenue, LecturesDuTour } from './lectures-du-tour'
 
 /**
  * Ce que la route rend quand le chat doit REPRENDRE la main au lieu de clore le tour :
@@ -62,11 +63,42 @@ export const CONSIGNE_APRES_LANCEMENT_BLOQUE =
   'exige un geste que tu ne peux pas faire toi-même (intégrer deux branches divergées, rétablir le réseau), ' +
   'dis-le en tête de ta réponse, avec la cause, avant de faire ce qui reste faisable.'
 
+/** Le lancement bloqué tel que le modèle le lit, avec l'ordre de faire la demande lui-même. */
+export function lancementBloquePourLeModele(erreur: string): string {
+  return `orchestrate → LA TÂCHE SÉPARÉE N’A PAS DÉMARRÉ :
+${bornerResultatDeCommande(
+  'orchestrate',
+  formatOrchestrationOutcomePourLeModele(false, undefined, erreur)
+)}
+
+${CONSIGNE_APRES_LANCEMENT_BLOQUE}`
+}
+
+type LecturesAvantLaPhase = Pick<
+  LecturesDuTour,
+  'deuxLecturesDuTour' | 'fermerSurLaQuestionDesLectures' | 'annoncerLaLectureRetenue'
+>
+
+/**
+ * Le contrôle des deux lectures, avant toute dépense d'une phase nommée : la question ferme le tour
+ * (`close`), une lecture dominante est annoncée puis rendue.
+ */
+export async function lecturesAvantLaPhase({
+  deuxLecturesDuTour,
+  fermerSurLaQuestionDesLectures,
+  annoncerLaLectureRetenue
+}: LecturesAvantLaPhase): Promise<'close' | LectureRetenue | undefined> {
+  const issue = await deuxLecturesDuTour('avant-d-agir')
+  if (issue?.kind === 'question') {
+    await fermerSurLaQuestionDesLectures('lectures:0', issue.lectures)
+    return 'close'
+  }
+  if (issue?.kind === 'retenue') annoncerLaLectureRetenue(issue)
+  return issue
+}
+
 export async function jouerLaRouteSansModele(
-  entree: Pick<
-    LecturesDuTour,
-    'deuxLecturesDuTour' | 'fermerSurLaQuestionDesLectures' | 'annoncerLaLectureRetenue'
-  > & {
+  entree: LecturesAvantLaPhase & {
     /** La tâche de la route (`directRoute.task`). */
     tache: string
     emit: (e: PilotEventVariant) => void
@@ -77,34 +109,14 @@ export async function jouerLaRouteSansModele(
     deposerCompteRendu: (conversationId: string, texte: string) => void
   }
 ): Promise<RepriseApresArret | undefined> {
-  const {
-    deuxLecturesDuTour,
-    fermerSurLaQuestionDesLectures,
-    annoncerLaLectureRetenue,
-    tache,
-    emit,
-    signal,
-    execCommand,
-    drainDirectives,
-    conversationId,
-    deposerCompteRendu
-  } = entree
-  let tacheDeLaRoute = tache
-  const issueDeLaRoute = await deuxLecturesDuTour('avant-d-agir')
-  if (issueDeLaRoute?.kind === 'question') {
-    await fermerSurLaQuestionDesLectures('lectures:0', issueDeLaRoute.lectures)
-    return undefined
-  }
-  if (issueDeLaRoute?.kind === 'retenue') {
-    annoncerLaLectureRetenue(issueDeLaRoute)
-    tacheDeLaRoute = tacheAvecLectureRetenue(
-      tacheDeLaRoute,
-      issueDeLaRoute.retenue,
-      issueDeLaRoute.ecartee
-    )
-  }
+  const { tache, emit, signal, execCommand, drainDirectives, conversationId, deposerCompteRendu } =
+    entree
+  const lecture = await lecturesAvantLaPhase(entree)
+  if (lecture === 'close') return undefined
   const actionId = 'route:0'
-  const args = { task: tacheDeLaRoute }
+  const args = {
+    task: lecture ? tacheAvecLectureRetenue(tache, lecture.retenue, lecture.ecartee) : tache
+  }
   emit({ kind: 'command', actionId, name: 'orchestrate', args })
   signal?.throwIfAborted()
   // Le battement du run (durée, phase, dernier geste) rejoint la carte posée juste au-dessus, comme
@@ -124,15 +136,7 @@ export async function jouerLaRouteSansModele(
   // vidange des orientations tardives : la boucle du modèle les recevra elle-même.
   const erreurAuLancement = result.ok ? undefined : String(result.error ?? '')
   if (!signal?.aborted && lancementBloque(erreurAuLancement)) {
-    return {
-      pourLeModele: `orchestrate → LA TÂCHE SÉPARÉE N’A PAS DÉMARRÉ :
-${bornerResultatDeCommande(
-  'orchestrate',
-  formatOrchestrationOutcomePourLeModele(false, undefined, erreurAuLancement)
-)}
-
-${CONSIGNE_APRES_LANCEMENT_BLOQUE}`
-    }
+    return { pourLeModele: lancementBloquePourLeModele(erreurAuLancement ?? '') }
   }
   // Le /skill vient déjà de consommer l'unique orchestration autorisée pour ce tour. Une
   // orientation arrivée pendant l'attente ne peut pas être injectée rétroactivement dans ce

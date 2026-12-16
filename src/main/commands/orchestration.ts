@@ -6,6 +6,8 @@ import { jugementDuTour } from './jugement-plan'
 import { dossierDuFilOuvertPar } from '../conversations/bascule-dossier-conversation'
 import { composerTacheDOrchestration, collecterContexteDOrchestration } from './orchestration-tache'
 import { actionFingerprint } from './rejeu'
+import { overrideParId } from '../workflow/workflow-run-override'
+import { ajoutGrowPourLeRun } from '../chat/grow-avant-travail'
 import type { RoleBinding } from '../profil/roles'
 import type { WatchdogMutationClaimsSink } from '../task-manager/types'
 import { classifyRegime, regimePhases } from '../orchestration/task-regime'
@@ -77,6 +79,12 @@ export async function executerOrchestration(
         convId,
         causalWatchPaths
       )
+      // Refusé ICI, avant toute fiche et tout appel : un workflow inconnu ne doit pas laisser un run
+      // partir sur un autre enchaînement sans le dire.
+      const workflowNomme =
+        typeof a.workflow === 'string' && a.workflow.trim()
+          ? overrideParId(a.workflow.trim())
+          : undefined
       const jugementPlan = convId === conversationId
         ? jugementDuTour(bus, convId, turnId, a.origine)
         : undefined
@@ -86,7 +94,8 @@ export async function executerOrchestration(
         jugementPlan,
         bindingOverride,
         causalWatchPaths,
-        watchdogEvidenceId
+        watchdogEvidenceId,
+        ...(workflowNomme ? { workflow: a.workflow } : {})
       })
       const existingRun = bus.activeOrchestrationByFingerprint.get(fingerprint)
       if (existingRun) {
@@ -99,9 +108,10 @@ export async function executerOrchestration(
         }
       }
       const substantial = classifyRegime(task) !== 'trivial'
-      const collectedContext = substantial
-        ? await collecterContexteDOrchestration(bus, task, conversation, convId, watchdogEvidenceId)
-        : ''
+      const collectedContext =
+        (substantial
+          ? await collecterContexteDOrchestration(bus, task, conversation, convId, watchdogEvidenceId)
+          : '') + ajoutGrowPourLeRun(convId, bus.workspaceDuTour)
       // La DoD du RUN.md est croisée avec les phases que ce run va RÉELLEMENT jouer : sans cela,
       // une demande limitée à `/frame` se voyait semer des cases « mutation / tests / commit »
       // qu'aucune phase de lecture ne peut cocher (« DoD 0/1 » sur un livrable complet).
@@ -563,7 +573,8 @@ export async function executerOrchestration(
             workspace: jugementPlan === 'final'
               ? dossierDuFilOuvertPar(conversation) ?? bus.os.executionWorkspace
               : bus.workspaceDuTour,
-            ...(jugementPlan ? { jugementPlan } : {})
+            ...(jugementPlan ? { jugementPlan } : {}),
+            ...(workflowNomme ? { workflowOverride: workflowNomme } : {})
           }
         )
         if (!r.gateBlocked) {

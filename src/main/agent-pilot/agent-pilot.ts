@@ -49,7 +49,12 @@ import { emetteurDuTour } from './emission-du-tour'
 import { lecturesDuTour, projetDuDossier } from './lectures-du-tour'
 import { messageDuTour } from './message-du-tour'
 import { piecesJointesDuFil } from './pieces-jointes-du-fil'
-import { jouerLaRouteSansModele, type RepriseApresArret } from './route-directe'
+import {
+  jouerLaRouteSansModele,
+  lecturesAvantLaPhase,
+  type RepriseApresArret
+} from './route-directe'
+import { phaseEnAttenteDeGrow, suiteDeLaPhaseEnAttente } from './phase-apres-grow'
 import { sessionDuTour } from './session-du-tour'
 import { systemeDuTour } from './systeme-du-tour'
 // État mutable du tour (lot 3).
@@ -389,7 +394,27 @@ export class AgentPilot {
     // Arrêt au contrôle final d'une phase nommée : le tour continue avec le modèle, qui lit la
     // cause et relance (`RepriseApresArret`, agent-pilot/route-directe.ts).
     let repriseApresArret: RepriseApresArret | undefined
-    if (routeSansModele) {
+    const bilanGrowPossible = catalog.some((c) => c.name === 'grow_bilan')
+    // `/build`, `/frame` : le modèle fait d'abord le balayage grow, le travail part ensuite
+    // (agent-pilot/phase-apres-grow.ts). La question des deux lectures garde sa place, avant toute dépense.
+    const phaseApresGrow = routeSansModele
+      ? phaseEnAttenteDeGrow({
+          phase: directRoute?.explicitPhase,
+          tache: directRoute?.task ?? '',
+          demande: latestUserMessage,
+          conversationId,
+          bilanPossible: bilanGrowPossible,
+          tourDeFond: sendLimits?.tourDeFond === true
+        })
+      : undefined
+    if (phaseApresGrow) {
+      const lecture = await lecturesAvantLaPhase({
+        deuxLecturesDuTour,
+        fermerSurLaQuestionDesLectures,
+        annoncerLaLectureRetenue
+      })
+      if (lecture === 'close') return
+    } else if (routeSansModele) {
       repriseApresArret = await jouerLaRouteSansModele({
         tache: directRoute?.task ?? '',
         deuxLecturesDuTour,
@@ -456,6 +481,8 @@ export class AgentPilot {
       lectureRetenue: lectureRetenueDuTour(),
       bus: this.bus,
       growDejaEnvoye: this.growDejaEnvoye,
+      bilanGrowPossible,
+      ...(phaseApresGrow ? { phaseEnAttente: phaseApresGrow.phase } : {}),
       visuelDejaEnvoye: this.visuelDejaEnvoye,
       rappelDejaEnvoye: this.rappelDejaEnvoye,
       dernierEtatPousse: this.dernierEtatPousse,
@@ -475,7 +502,12 @@ export class AgentPilot {
       blocsDuTour: ouverture.blocsDuTour,
       maxIter,
       conversationId,
-      snapshot
+      snapshot,
+      // Appel repris après une coupure, au-delà du premier : le travail est peut-être déjà parti, et le
+      // journal relu ne le dit pas. L'app ne le lance alors pas d'elle-même, le modèle garde la main.
+      ...(phaseApresGrow && !recoveredProviderCall?.iteration
+        ? { phaseEnAttente: phaseApresGrow }
+        : {})
     })
     /**
      * T1a — POINT UNIQUE de recovery du cap d'itérations. Avant, `iterationLimit += 1` était
@@ -634,43 +666,59 @@ ${repriseApresArret.pourLeModele}`)
       )
       if (fermerSiLectureSeuleEnfreinte(tour, hasCommand, spoken)) return
 
+      let aExecuter = ordered
       if (!hasCommand) {
         const blocsIllisibles = afficherLaReponseSansCommande(tour, iter, ordered, spoken)
-        // Réparations certaines sur place, puis UNE relance si quelque chose manque encore. Ordre et
-        // contrôles : agent-pilot/relances-du-tour.ts.
-        const { texte: dit, reponse } = await corrigerLaForme(tour, iter, spoken)
-        const relance = relanceDeFin(tour, { blocsIllisibles, texteProvider, reponse })
-        if (relance) {
-          relancer(iter, relance)
+        // Balayage fini, rien de lancé : la phase nommée part maintenant. Sans phase en attente, la
+        // réponse se clôt comme d'habitude.
+        const suite = suiteDeLaPhaseEnAttente(tour, i)
+        if (suite && 'relance' in suite) {
+          convo.push(`TU AS ÉMIS: ${text}`)
+          relancer(iter, suite.relance)
           continue
         }
-        // JAMAIS de bulle vide. Cause racine des « conversations qui echouent » :
-        // le tour a AGI (« [a execute exec (echec)] ») mais n'a rien DIT, la reprise de conclusion
-        // etait deja consommee, et `spoken` vide produisait une bulle VIDE — l'utilisateur renvoyait
-        // alors le meme prompt en boucle sans jamais savoir ce qui ratait.
-        emit({
-          kind: 'done',
-          // Un tour MUET apres une orchestration retombe sur son compte-rendu, jamais sur du vide :
-          // le resultat est paye, il doit s'afficher meme si le modele n'a rien redige.
-          text: dit.trim()
-            ? texteDeCloture(dit)
-            : (etat.compteRenduOrchestration ?? texteDeCloture(dit)),
-          ...(etat.orchestrationOutcome ? { outcome: etat.orchestrationOutcome } : {}),
-          usage: etat.usage
-        })
-        return
+        if (suite) {
+          // Une itération de plus : le modèle doit pouvoir conclure sur le résultat.
+          grantRecoveryIteration('phase-nommee')
+          aExecuter = [suite.lancement]
+        } else {
+          // Réparations certaines sur place, puis UNE relance si quelque chose manque encore. Ordre et
+          // contrôles : agent-pilot/relances-du-tour.ts.
+          const { texte: dit, reponse } = await corrigerLaForme(tour, iter, spoken)
+          const relance = relanceDeFin(tour, { blocsIllisibles, texteProvider, reponse })
+          if (relance) {
+            relancer(iter, relance)
+            continue
+          }
+          // JAMAIS de bulle vide. Cause racine des « conversations qui echouent » :
+          // le tour a AGI (« [a execute exec (echec)] ») mais n'a rien DIT, la reprise de conclusion
+          // etait deja consommee, et `spoken` vide produisait une bulle VIDE — l'utilisateur renvoyait
+          // alors le meme prompt en boucle sans jamais savoir ce qui ratait.
+          emit({
+            kind: 'done',
+            // Un tour MUET apres une orchestration retombe sur son compte-rendu, jamais sur du vide :
+            // le resultat est paye, il doit s'afficher meme si le modele n'a rien redige.
+            text: dit.trim()
+              ? texteDeCloture(dit)
+              : (etat.compteRenduOrchestration ?? texteDeCloture(dit)),
+            ...(etat.orchestrationOutcome ? { outcome: etat.orchestrationOutcome } : {}),
+            usage: etat.usage
+          })
+          return
+        }
       }
 
       // Exécution des `<cmd>` de la réponse : agent-pilot/execution-des-commandes.ts
       // (lot 4).
-      const results = await executerLesCommandes(tour, iter, ordered)
+      const results = await executerLesCommandes(tour, iter, aExecuter)
 
       // `remember` est une écriture auxiliaire : son résultat est déjà visible dans la carte action.
       // Quand le modèle a livré sa réponse dans le même message, repayer une génération uniquement
       // pour commenter un refus déterministe (type/locator/SHA) ne peut améliorer le travail rendu.
       // Sa relance, s'il en reste une, part après les résultats : agent-pilot/relances-du-tour.ts.
       let relanceDuRaccourci: Relance | undefined
-      if (onlyAuxiliaryRemember) {
+      // Une phase nommée attend encore son départ : le tour ne se clôt pas sur cette note.
+      if (onlyAuxiliaryRemember && !etat.phaseEnAttente) {
         const { texte: dit, reponse } = await corrigerLaForme(tour, iter, spoken)
         relanceDuRaccourci = relanceApresRemember(tour, reponse)
         if (!relanceDuRaccourci) {

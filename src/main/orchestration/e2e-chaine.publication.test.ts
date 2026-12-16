@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AgentPilot, type PilotEvent } from '../agent-pilot/agent-pilot'
+import { commandeBilanGrow } from '../__fixtures__/bilan-grow'
 import { AppCommandBus } from '../commands/commands'
 import {
   creerDepotJetable,
@@ -47,7 +48,10 @@ class ProviderQuiEcrit implements ProviderAdapter {
   ): AsyncGenerator<StreamChunk, SendResult, void> {
     const base = { provider: this.id, systemInjected: false }
     if (!options.execution)
-      return { ...base, text: `<cmd>{"name":"orchestrate","args":{"task":"${TACHE}"}}</cmd>` }
+      return {
+        ...base,
+        text: `${commandeBilanGrow()}<cmd>{"name":"orchestrate","args":{"task":"${TACHE}"}}</cmd>`
+      }
     this.copie = options.execution.cwd
     writeFileSync(join(this.copie, CIBLE), APRES, 'utf8')
     this.pendantLeTravail?.()

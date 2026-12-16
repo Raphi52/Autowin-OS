@@ -2,10 +2,11 @@
  * GROW CHARGÉE PAR LE CODE AU DÉBUT DE CHAQUE DEMANDE D'ACTION (2026-11-03).
  *
  * Demande de l'utilisateur : « quand je fais une demande, ça améliore Autowin, ses tools et ses
- * skills PENDANT que ça traite la demande ». La skill `grow` (skills/grow/SKILL.md) agit pendant le
- * traitement, mais son corps n'entrait dans un tour que si le modèle choisissait `skill_charger`, ou
- * si l'utilisateur tapait `/grow` (ou cliquait le bouton de `proposition-grow.ts`, après coup). Rien
- * ne garantissait qu'elle parte. Une phrase de plus dans la consigne du chat n'aurait été qu'un vœu :
+ * skills PENDANT que ça traite la demande », précisé le 2026-12-16 : le balayage passe AVANT le
+ * travail, et le code le garantit (`grow-avant-travail.ts`). Le corps de la skill `grow`
+ * (skills/grow/SKILL.md) n'entrait dans un tour que si le modèle choisissait `skill_charger`, ou si
+ * l'utilisateur tapait `/grow` (ou cliquait le bouton de `proposition-grow.ts`, après coup). Rien ne
+ * garantissait qu'elle parte. Une phrase de plus dans la consigne du chat n'aurait été qu'un vœu :
  * le déclencheur vit donc ici, en code, lu par `agent-pilot.ts` quand il assemble le message du tour.
  *
  * DÉCISION SUR LES MOTS DE L'UTILISATEUR : au début du tour, rien d'autre n'existe. Le classement est
@@ -26,7 +27,12 @@ import { normalizeIntent } from '../orchestration/intent-phase-routing'
  * message porte un verbe d'action. `forge` et `graft` n'y sont pas : elles créent déjà l'outil ou la
  * skill, et l'utilisateur ne veut pas les rejouer par grow.
  */
-const SKILLS_D_ACTION = new Set(['build', 'heal', 'remake', 'draft', 'clean', 'terrain'])
+const SKILLS_D_ACTION = new Set(['build', 'frame', 'heal', 'remake', 'draft', 'clean', 'terrain'])
+
+/** Cette skill fait-elle du travail par nature ? Lue aussi avant de lancer une phase nommée. */
+export function faitDuTravailParNature(skill: string | undefined): boolean {
+  return SKILLS_D_ACTION.has(skill?.trim().toLowerCase() ?? '')
+}
 
 /** Un accord nu : l'ordre d'exécuter le « 👉 Recommandé » du tour précédent (consigne du chat). */
 const RELANCE =
@@ -216,7 +222,7 @@ export function estUneDemandeDAction(demande: string | undefined, skillInvoquee?
   const brut = normalizeIntent(demande ?? '')
   if (!brut) return false
   const skill = skillInvoquee?.trim().toLowerCase()
-  if (skill && SKILLS_D_ACTION.has(skill)) return true
+  if (faitDuTravailParNature(skill)) return true
   const texte = sansSkillEnTete(brut, skill)
   if (!texte) return false
   if (RELANCE.test(texte)) return true
@@ -247,11 +253,11 @@ export function estUneQuestionSansAction(demande: string | undefined): boolean {
 /** En-tête du bloc complet : dit au modèle d'où vient la procédure et ce qu'elle ne remplace pas. */
 export const ENTETE_GROW_AU_DEBUT =
   'GROW — procédure chargée par l’app au début de cette demande d’action (ce n’est pas une demande de l’utilisateur). ' +
-  'Applique-la PENDANT le traitement, sans remplacer la demande ; rien d’ancré dans cette demande → « Grow : aucun manque observé ».'
+  'Applique-la AVANT le travail : balaye toutes les familles, rends l’outil `grow_bilan` (sans lui, la première modification est refusée), crée ce que tu retiens, puis traite la demande avec. Elle ne remplace pas la demande ; rien d’ancré dans cette demande → « Grow : aucun manque observé ».'
 
 /** Rappel d'une ligne quand la session reprise porte déjà la procédure entière. */
 export const RAPPEL_GROW_AU_DEBUT =
-  'GROW — la procédure grow (bloc « === SKILL GROW (kit) === » remis plus haut dans cette session) s’applique aussi à cette demande d’action.'
+  'GROW — la procédure grow (bloc « === SKILL GROW (kit) === » remis plus haut dans cette session) s’applique aussi à cette demande d’action : balayage et `grow_bilan` AVANT la première modification.'
 
 export interface BlocGrow {
   /** Le texte à injecter, vide si grow ne s'applique pas à ce tour. */

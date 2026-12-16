@@ -6,6 +6,12 @@ import { refusArretHote, refusBoucle } from './garde-hote-et-boucle'
 import { refusTacheWindows } from './garde-tache-windows'
 import { refusEcritureModAutowin } from './garde-mod-autowin'
 import {
+  MOTIF_BILAN_GROW,
+  NOM_DOSSIER_GROW,
+  gesteDeTravail,
+  nomDuFichierGrow
+} from './garde-grow-avant-travail'
+import {
   refusCommitReserve,
   reserverOuRefuser,
   verrouillerReservations
@@ -363,6 +369,13 @@ export const GARDES_DU_HOOK: readonly { fn: string; label: string; description: 
     description: 'Refuse un client SQL lancé par un agent, sauf vers une base déclarée non-prod.'
   },
   {
+    fn: 'refusAvantBilanGrow',
+    label: 'Grow avant le travail',
+    description:
+      "Refuse la première modification d'une demande d'action tant que l'agent n'a pas rendu son balayage grow (outil grow_bilan). Lectures et recherches restent libres.",
+    tousOutils: true
+  },
+  {
     fn: 'refusFichierReserve',
     label: 'Fichier réservé par un autre fil',
     description:
@@ -438,6 +451,8 @@ const dossierModProtege = ${JSON.stringify(dossierModProtege ?? '')};
 const rappelsDeLAppel = ${rappelsDeLAppel.toString()};
 const fichierRappels = ${JSON.stringify(fichierRappels ?? '')};
 const bornesRappels = ${JSON.stringify(BORNES_RAPPELS)};
+const gesteDeTravail = ${gesteDeTravail.toString()};
+const nomDuFichierGrow = ${nomDuFichierGrow.toString()};
 const reserverOuRefuser = ${reserverOuRefuser.toString()};
 const verrouillerReservations = ${verrouillerReservations.toString()};
 const refusCommitReserve = ${refusCommitReserve.toString()};
@@ -627,6 +642,34 @@ const copieALaDemande = (j, chemin, shell) => {
     );
   } catch { return undefined; }
 };
+// GROW D'ABORD (shared/garde-grow-avant-travail.ts) : tant que l'app attend le balayage de ce fil, son
+// agent de chat ne modifie rien. Une étape de run porte le fil dans AUTOWIN_CONVERSATION_ID et n'a pas
+// l'outil grow_bilan : jamais bloquée. Toute panne = l'appel passe.
+const refusAvantBilanGrow = (j, shell) => {
+  try {
+    const conf = confReservation();
+    if (!conf || process.env.AUTOWIN_CONVERSATION_ID === conf.fil) return undefined;
+    const fs = process.getBuiltinModule('node:fs');
+    const path = process.getBuiltinModule('node:path');
+    const cp = process.getBuiltinModule('node:child_process');
+    if (!fs.existsSync(path.join(path.dirname(conf.registre), ${JSON.stringify(NOM_DOSSIER_GROW)}, nomDuFichierGrow(conf.fil)))) return undefined;
+    const ecritDansLeCode = () => {
+      // Nom réel : git rend le chemin long, un cwd en nom court Windows (8.3) n'y serait pas retrouvé.
+      const cwd = fs.realpathSync.native(String(j.cwd || process.cwd()));
+      const git = (args) => cp.spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 5000, windowsHide: true });
+      const depot = String(git(['rev-parse', '--show-toplevel']).stdout || '').trim();
+      if (!depot) return false;
+      return cibleDEcritureDansLeDepot({ outil: String(j.tool_name || ''), chemin: '', shell, cwd }, path.resolve(depot), {
+        path,
+        windows: process.platform === 'win32',
+        estIgnore: (c) => { const r = git(['check-ignore', '-q', '--', c]); return r.status === 0 ? true : r.status === 1 ? false : undefined; },
+        decoupeHeredocs: decouperHeredocs,
+        existe: fs.existsSync
+      }) !== undefined;
+    };
+    return gesteDeTravail(String(j.tool_name || ''), j.tool_input || {}, ecritDansLeCode) ? ${JSON.stringify(MOTIF_BILAN_GROW)} : undefined;
+  } catch { return undefined; }
+};
 // fix-ok: en lecture seule le script d'écriture peut manquer. Le refus reste disponible dans la garde commune.
 export function sortieDuRefus(motif) {
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: motif } };
@@ -669,6 +712,8 @@ export function controlerAppel(j, fichiers, confirme) {
     if (motif) break;
   }
   motif ||= refusSqlAgent(shell, []) && refusSqlAgent(shell, basesNonProdCourantes());
+  // Avant la copie du fil : un geste refusé ici n'a pas à en ouvrir une.
+  motif ||= refusAvantBilanGrow(cible(chemins[0]), shell);
   for (const chemin of chemins) {
     motif ||= copieALaDemande(cible(chemin), chemin, shell);
     if (motif) break;

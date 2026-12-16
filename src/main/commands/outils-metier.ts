@@ -2,6 +2,8 @@
 // Les membres du bus lus ici sont publics et marqués @internal : ce module fait partie du bus.
 import type { AppCommandBus } from './commands'
 import { profilAjouter, profilRetirer } from '../profil/profil-utilisateur'
+import { AUCUN_AJOUT, enregistrerBilanGrow } from '../chat/grow-avant-travail'
+import { catalogueDesWorkflows, creerWorkflow } from '../workflow/workflow-creation'
 import { estCheminPerso, envDuBrainPerso, cheminSansPrefixePerso, origineBrainPerso } from '../brain/brain-perso'
 import { brainServiceToken } from '../brain/brain-retrieval'
 import { runBrainGraph, runBrainRead, tracerLectureBrain } from './brain-graph-command'
@@ -43,6 +45,26 @@ export async function executerOutilsMetier(
       return profilAjouter(a.preference)
     case 'profil_retirer':
       return profilRetirer(a.preference)
+    case 'grow_bilan': {
+      // Un balayage incomplet LÈVE : le verrou reste posé.
+      const { retenu, manques } = enregistrerBilanGrow(conversationId, a)
+      return {
+        verrou: 'levé',
+        retenu,
+        manques,
+        suite: AUCUN_AJOUT.test(retenu)
+          ? 'Traite la demande.'
+          : 'Crée d’abord ce que tu as retenu, puis traite la demande avec.'
+      }
+    }
+    case 'workflows': {
+      if (a.action === 'lister' || (!a.action && a.graphe === undefined)) {
+        return { workflows: catalogueDesWorkflows() }
+      }
+      const { id, ...cree } = creerWorkflow(a)
+      bus.broadcast({ type: 'refresh', scope: 'workflows' })
+      return { cree: id, ...cree, pourLeJouer: `orchestrate avec "workflow": "${id}"` }
+    }
     case 'brain_graph':
     case 'brain_read': {
       /*

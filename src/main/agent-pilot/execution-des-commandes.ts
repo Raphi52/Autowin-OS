@@ -30,7 +30,11 @@ import type { ContexteDuTour } from './contexte-du-tour'
 import { commandResultSucceeded, failedOrchestrationOutcome } from './issue-des-commandes'
 import type { IterationDuTour } from './iteration-du-tour'
 import type { OrderedPilotToken } from './jetons-de-commande'
+import { lancementBloque, lancementBloquePourLeModele } from './route-directe'
+import { skillInstruction } from '../skills/skill-pipeline'
 import { imageDOutilMontreeDansLeFil } from '../bureau/captures-de-bureau-cache'
+import { bilanGrowAttendu } from '../chat/grow-avant-travail'
+import { gesteDeTravail, MOTIF_BILAN_GROW } from '../../shared/garde-grow-avant-travail'
 
 export async function executerLesCommandes(
   tour: ContexteDuTour,
@@ -172,6 +176,19 @@ export async function executerLesCommandes(
     const settledAction = recoveredHere?.settledActions?.find(
       (action) => action.actionId === actionId && action.name === token.name
     )
+    // GROW D'ABORD, pour le travail lancé par une commande écrite en texte : le contrôle avant outil du
+    // CLI ne la voit pas. Rien n'est lancé, le tour continue. Une action déjà réglée avant une reprise
+    // n'est pas rejugée : elle a eu lieu.
+    if (
+      !settledAction &&
+      (token.name === 'orchestrate' || gesteDeTravail(token.name, token.args, () => false)) &&
+      bilanGrowAttendu(tour.conversationId)
+    ) {
+      emit({ kind: 'provider-status', iteration: i, text: `${token.name} : en attente de grow` })
+      results.push(`${token.name} → NON LANCÉ. ${MOTIF_BILAN_GROW}`)
+      tokenIndex += 1
+      continue
+    }
     if (
       token.name === 'orchestrate' &&
       !settledAction &&
@@ -223,7 +240,12 @@ export async function executerLesCommandes(
       tokenIndex += 1
       continue
     }
-    if (token.name === 'orchestrate') etat.orchestrationIssued = true
+    // Le départ d'une phase nommée (« /build ») après grow, par le modèle ou par l'app.
+    const phaseNommee = token.name === 'orchestrate' ? etat.phaseEnAttente?.phase : undefined
+    if (token.name === 'orchestrate') {
+      etat.orchestrationIssued = true
+      etat.phaseEnAttente = undefined
+    }
     signal?.throwIfAborted()
     const lectureRetenue = lectureRetenueDuTour()
     // `rootTask` est l'autorité du run (commands.ts) : la lecture annoncée y est jointe, sinon le
@@ -319,6 +341,17 @@ export async function executerLesCommandes(
       const outcome = r.ok
         ? (r.data as OrchestrationOutcome | undefined)
         : failedOrchestrationOutcome(r.error)
+      // Même repli que la route directe : la tâche séparée n'a pas démarré, le modèle fait la demande
+      // lui-même, avec la procédure de la skill nommée, qu'il n'avait pas reçue.
+      if (phaseNommee && !r.ok && !signal?.aborted && lancementBloque(String(r.error ?? ''))) {
+        results.push(
+          [lancementBloquePourLeModele(String(r.error)), skillInstruction(phaseNommee)]
+            .filter(Boolean)
+            .join('\n\n')
+        )
+        tokenIndex += 1
+        continue
+      }
       const deliveryClosed = r.ok && isDeliveredOrchestrationOutcome(outcome ?? {})
       /*
        * UN REFUS TRANSITOIRE NE CONSOMME PAS LE VERROU DU TOUR (2026-09-12).

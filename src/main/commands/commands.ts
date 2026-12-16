@@ -964,6 +964,8 @@ export class AppCommandBus {
       case 'brain_query':
       case 'profil_ajouter':
       case 'profil_retirer':
+      case 'grow_bilan':
+      case 'workflows':
       case 'brain_graph':
       case 'brain_read':
       case 'skill_charger':

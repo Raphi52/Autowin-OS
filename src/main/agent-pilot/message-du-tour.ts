@@ -2,6 +2,7 @@
 // non vu, rappel de conversations, messages des autres fils, blocs nommés. Sorti tel quel de
 // AgentPilot.chat() (lot 2).
 import { blocGrowDuTour } from '../chat/grow-au-debut'
+import { exigerBilanGrow, growActivee, oublierBilanGrow } from '../chat/grow-avant-travail'
 import { blocVisuelDuTour } from '../consignes/chat-pilotage-prompt'
 import {
   buildTurnMessageBlocks,
@@ -12,7 +13,6 @@ import type { AppCommandBus } from '../commands/commands'
 import { consigneDeLectureRetenue } from '../chat/deux-lectures'
 import { boucleDraftEnCours } from '../skills/draft-choix-par-boutons'
 import { noteSkillDesactivee } from '../orchestration/etapes-desactivees'
-import { nativeSkills } from '../app/native-registry'
 import type { Message } from '../providers/types'
 import { rappelSansDejaEnvoye } from '../consignes/rappel-conversations'
 import { evictedCount, rememberedFacts, sessionMemoryBlock } from '../brain/session-memory-echo'
@@ -24,6 +24,7 @@ import {
   skillNommeeSansBarre
 } from '../skills/skill-pipeline'
 import type { LectureRetenue } from './lectures-du-tour'
+import { consignePhaseEnAttente } from './phase-apres-grow'
 import { blocRelanceSansCible } from './relance-sans-cible'
 import type { EtatPousseParFil } from './persistance-entre-tours'
 import { CONSIGNE_UI_GENERATIVE } from '../consignes/consigne-ui-generative'
@@ -64,6 +65,10 @@ export function messageDuTour(entree: {
   lectureRetenue: LectureRetenue | undefined
   bus: Pick<AppCommandBus, 'rappelPourDemande' | 'messagesDesFilsPourTour' | 'pageReactDuFil'>
   growDejaEnvoye: Set<string>
+  /** L'outil `grow_bilan` est offert à ce tour : sans lui, exiger le bilan bloquerait l'agent. */
+  bilanGrowPossible?: boolean
+  /** La phase nommée qui part après le balayage : sa consigne remplace le corps de sa skill. */
+  phaseEnAttente?: string
   /** Sessions qui portent déjà les règles de travail visuel entières (absent : aucune). */
   visuelDejaEnvoye?: Set<string>
   rappelDejaEnvoye: Map<string, Set<string>>
@@ -81,6 +86,8 @@ export function messageDuTour(entree: {
     lectureRetenue,
     bus,
     growDejaEnvoye,
+    bilanGrowPossible = false,
+    phaseEnAttente,
     visuelDejaEnvoye = new Set<string>(),
     rappelDejaEnvoye,
     dernierEtatPousse,
@@ -131,10 +138,12 @@ export function messageDuTour(entree: {
    * la refusait déjà, mais l'invocation par l'utilisateur chargeait son corps sans lire
    * l'interrupteur. À la place, une note dit au modèle de ne pas la jouer et de le dire.
    */
-  const skillBody = invoked
-    ? (noteSkillDesactivee(invoked) ??
-      (skillInstruction(invoked) || (noteSkillInconnue(invoked) ?? '')))
-    : ''
+  const skillBody = phaseEnAttente
+    ? consignePhaseEnAttente(phaseEnAttente)
+    : invoked
+      ? (noteSkillDesactivee(invoked) ??
+        (skillInstruction(invoked) || (noteSkillInconnue(invoked) ?? '')))
+      : ''
   /*
    * GROW AU DEBUT DE CHAQUE DEMANDE D'ACTION : decide par le CODE sur les mots de
    * l'utilisateur, pas laisse au choix du modele (`skill_charger`). Entiere une fois par session,
@@ -147,9 +156,19 @@ export function messageDuTour(entree: {
     skillInvoquee: invoked,
     dejaDansLaSession: growDejaEnvoye.has(cleGrow),
     procedure: () => skillInstruction('grow'),
-    active: () => nativeSkills().find((s) => s.id === 'grow')?.enabled !== false
+    active: growActivee
   })
   if (grow.complet) growDejaEnvoye.add(cleGrow)
+  /*
+   * GROW AVANT LE TRAVAIL, GARANTI : la procédure remise ci-dessus n'était qu'un texte. Dès qu'elle
+   * s'applique (demande d'action, ou `/grow` tapé), le contrôle avant outil refuse la première
+   * modification tant que le bilan n'est pas rendu (`shared/garde-grow-avant-travail.ts`). Posé ou
+   * retiré à CHAQUE tour : un bilan resté dû ne bloque pas la question suivante.
+   */
+  if (conversationId && bilanGrowPossible) {
+    if (grow.texte || (invoked === 'grow' && growActivee())) exigerBilanGrow(conversationId)
+    else oublierBilanGrow(conversationId)
+  }
   /*
    * RÈGLES DE TRAVAIL VISUEL : jointes au MESSAGE, jamais au système. Le système précède tout
    * l'historique d'une session reprise : un bloc qui y apparaît ou disparaît selon les mots du

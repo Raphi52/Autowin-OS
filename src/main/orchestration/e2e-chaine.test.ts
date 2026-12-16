@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AgentPilot, type PilotEvent } from '../agent-pilot/agent-pilot'
+import { commandeBilanGrow } from '../__fixtures__/bilan-grow'
 import { AppCommandBus } from '../commands/commands'
 import { creerDepotJetable, demonterOs, monterOsReel, type DepotJetable } from './e2e-chaine.harness'
 import type {
@@ -50,7 +51,7 @@ class ProviderSimule implements ProviderAdapter {
     if (!options.execution) {
       this.toursDeChat += 1
       return this.fin(
-        '<cmd>{"name":"orchestrate","args":{"task":"remplace AVANT par APRES dans cible.txt"}}</cmd>'
+        `${commandeBilanGrow()}<cmd>{"name":"orchestrate","args":{"task":"remplace AVANT par APRES dans cible.txt"}}</cmd>`
       )
     }
     this.cwdRecus.push(options.execution.cwd)

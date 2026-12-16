@@ -5,6 +5,8 @@ import type { CommandSpec } from './commands'
 import { MODELE_PROMPT_TACHE_COURT } from '../../shared/modele-prompt-tache'
 import { PROFIL_UTILISATEUR_MAX_BYTES } from '../profil/profil-utilisateur'
 import { CHAMPS_DE_TACHE } from './catalogue-champs'
+import { LISTE_DES_FAMILLES_GROW } from '../../shared/garde-grow-avant-travail'
+import { PLAFOND_GRAPHE_INVENTE } from '../workflow/workflow-dynamic'
 
 export const CATALOGUE_APP_ET_SAVOIR: CommandSpec[] = [
   {
@@ -227,6 +229,54 @@ export const CATALOGUE_APP_ET_SAVOIR: CommandSpec[] = [
       readOnlyHint: false,
       destructiveHint: true,
       idempotentHint: true,
+      openWorldHint: false
+    }
+  },
+  // GROW AVANT LE TRAVAIL : sans ce bilan, le contrôle avant outil refuse la première modification
+  // d'une demande d'action (`shared/garde-grow-avant-travail.ts`).
+  {
+    name: 'grow_bilan',
+    description:
+      'Rendre le balayage grow AVANT toute modification : sans lui, écrire, orchestrer ou déposer un plan est refusé sur une demande d’action. Chaque famille reçoit un constat, après avoir regardé',
+    args: {
+      constats:
+        '{ "<famille>": "existe : <nom>" | "manque : <quoi>" | "rien : <pourquoi>" }. « rien » peut couvrir plusieurs familles du même groupe : "outil, skill". Familles — ' +
+        LISTE_DES_FAMILLES_GROW,
+      retenu: 'ce que tu crées MAINTENANT pour cette demande, et où, ou « aucun : <pourquoi> »'
+    },
+    argsTypes: { constats: { type: 'object' } },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
+    }
+  },
+  {
+    name: 'workflows',
+    description:
+      'Workflows d’Autowin (vue Workflows). Sans argument : les lister. Avec `nom`, `description`, `graphe` : en CRÉER un, gardé au catalogue ; à jouer aussitôt par orchestrate (`workflow` = son identifiant). Refusés : doublon, étape inconnue, terrain, pire cas de plus de ' +
+      `${PLAFOND_GRAPHE_INVENTE} étapes`,
+    args: {
+      action: 'lister|creer (défaut : selon `graphe`)',
+      nom: 'nom court',
+      description:
+        'pour QUELLES demandes il convient : lue par le choix automatique',
+      graphe:
+        '{"entry":"b","nodes":[{"id":"b","phase":"build"},{"id":"j","phase":"judge"}],"edges":[{"from":"b","to":"j","when":"always"},{"from":"j","to":"b","when":"red","maxTraversals":2}]}. `phase` : scout, frame, build, clean, judge, remake ou une skill. `when` : always, green, red. Tout retour porte `maxTraversals` (1-10). Équipe d’une étape, sur son nœud : `agents` [{"provider","model"}]',
+      consignes:
+        '{ "<phase>": "<consigne ajoutée à cette étape>" }'
+    },
+    argsTypes: {
+      action: { type: 'string', enum: ['lister', 'creer'] },
+      graphe: { type: 'object' },
+      consignes: { type: 'object' }
+    },
+    argsFacultatifs: ['action', 'nom', 'description', 'graphe', 'consignes'],
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
       openWorldHint: false
     }
   },

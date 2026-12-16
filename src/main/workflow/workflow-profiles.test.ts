@@ -266,6 +266,24 @@ describe('workflow actif — l’exécutabilité est revérifiée côté main', 
     expect(refus?.issues.length).toBeGreaterThan(0)
   })
 
+  /**
+   * L'interrupteur « le chat peut l'invoquer » de la vue était relu SANS ce champ : décoché, le
+   * workflow redevenait invocable à la relecture suivante.
+   */
+  it('un workflow désactivé le reste après écriture et relecture', () => {
+    const path = tempFile()
+    const vide: WorkflowProfilesFile = { profiles: [], activeId: null }
+    saveWorkflowProfiles(upsertWorkflowProfile(vide, { ...rapide, enabled: false }), path)
+
+    const relu = loadWorkflowProfiles(path).profiles[0]
+    expect(relu.enabled).toBe(false)
+    expect(estInvocable(relu)).toBe(false)
+    // Réactivé : le champ repart, la valeur par défaut est « invocable ».
+    const reactive = upsertWorkflowProfile(vide, { ...relu, enabled: true }).profiles[0]
+    expect(estInvocable(reactive)).toBe(true)
+    expect(reactive).toEqual(rapide)
+  })
+
   it('un workflow actif sain reste porté', () => {
     expect(activeWorkflowProfile({ profiles: [rapide], activeId: 'rapide' })?.id).toBe('rapide')
     expect(activeWorkflowRefusal({ profiles: [rapide], activeId: 'rapide' })).toBeUndefined()

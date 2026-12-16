@@ -39,6 +39,7 @@ const entree = (conversationId: string | undefined): Parameters<typeof etatIniti
 const attendu = {
   timingWritten: false,
   orchestrationIssued: false,
+  phaseEnAttente: undefined,
   // Une relance par tour après un arrêt au contrôle final.
   relancesApresArretRestantes: 1,
   orchestrationOutcome: undefined,
