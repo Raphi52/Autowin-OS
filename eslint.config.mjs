@@ -30,6 +30,8 @@ export default defineConfig(
       '**/node_modules',
       '**/dist',
       '**/out',
+      // Le cache généré par pytest peut être illisible et interrompre toute l’analyse.
+      '**/.pytest_cache/**',
       'Audit/**',
       '.autowin-data/**',
       // Brouillons de session et maquettes, hors suivi git (.gitignore:10 et :71, ajoute le
