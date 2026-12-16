@@ -287,7 +287,6 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
             if (source)
               for (const branche of branchesARattacher(os.conversations, conversationId))
                 await rattacherLaBranche(branche, source)
-            mesureDesEcarts.planifier()
             // Le panneau RUN.md du fil relit ses fiches : la nouvelle s'y montre sans rouvrir le fil.
             broadcast({ type: 'refresh', scope: 'workflows' })
           })
@@ -480,6 +479,9 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
    * Garde : `plans-de-lots.fin-de-tour.test.ts` (vrai `ActiveChatTurns`, et cette composition).
    */
   const observateurDesPlans: ObservateurFinDeTour = (conversationId, issue) => {
+    // Une reprise close sans rejouer le tour, ou un échec d'écriture, ne passe jamais
+    // par le succès de noterTour. C'est précisément là que la mesure doit rattraper la fiche.
+    mesureDesEcarts.planifier()
     suiviDesPlans.coordinateur?.surFinDeTour(conversationId, issue)
     // Ici et pas sur `os.onMurDeQuota` : ce crochet n'a qu'un écouteur, celui du réveil des runs. Un
     // tour en échec relit tout : seul un mur y trouve une heure, et rien n'est prévu sinon.

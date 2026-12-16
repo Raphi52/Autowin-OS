@@ -1,7 +1,7 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ConversationPourLaCarte, MessageStockePourLaCarte } from './carte-des-besoins'
 import {
   DOSSIER_DES_FICHES,
@@ -17,8 +17,32 @@ import {
 import type { LigneBesoin } from '../../shared/ligne-besoin'
 import { cleDuJournal } from './journal-des-besoins'
 
+// fix-ok: Windows refuse l'ouverture en écriture de la fiche occupée, pas la création d'un autre fichier.
+const verrou = vi.hoisted(() => {
+  // Le démarrage des tests charge déjà l'écriture des fichiers avec le vrai disque.
+  vi.resetModules()
+  return { chemin: '' }
+})
+vi.mock('node:fs/promises', async (importer) => {
+  const fs = await importer<typeof import('node:fs/promises')>()
+  return {
+    ...fs,
+    rename: (...args: Parameters<typeof fs.rename>) => {
+      if (args[1] === verrou.chemin && existsSync(verrou.chemin))
+        throw new Error('remplacement direct du fichier occupé')
+      return fs.rename(...args)
+    },
+    writeFile: (...args: Parameters<typeof fs.writeFile>) => {
+      if (args[0] === verrou.chemin)
+        throw Object.assign(new Error('fiche occupée'), { code: 'EBUSY', syscall: 'open' })
+      return fs.writeFile(...args)
+    }
+  }
+})
+
 const dossiers: string[] = []
 afterEach(() => {
+  verrou.chemin = ''
   for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true, force: true })
 })
 
@@ -193,6 +217,70 @@ describe('creerFichesDeDemande', () => {
     expect(texte).toContain('sans preuve — fini sans vérification')
   })
 
+  it('indexe la suite prouvée même si Windows refuse d’ouvrir le RUN.md en écriture', async () => {
+    const racine = racineTemporaire()
+    const fiches = creerFichesDeDemande({ racine })
+    const debut = [utilisateur('m1', 'Corrige le tri'), reponse('m2')]
+    const origine = await fiches.noterTour(
+      tour(fil('conv-1', debut), 'conv-1', 'm1', { nature: 'nouveau' })
+    )
+    verrou.chemin = cheminDe(racine, origine)
+    const suite = tour(
+      fil('conv-1', [
+        ...debut,
+        utilisateur('m3', 'Et les dates vides'),
+        reponse('m4', [verify(0)])
+      ]),
+      'conv-1',
+      'm3',
+      { nature: 'suite' }
+    )
+
+    await fiches.noterTour(suite)
+    await fiches.noterTour(suite)
+
+    expect(await creerFichesDeDemande({ racine }).lignes()).toMatchObject([
+      { messageId: 'm1', etat: 'sans-preuve' },
+      { messageId: 'm3', fiche: origine?.fiche, role: 'suite', etat: 'prouve' }
+    ])
+    const texte = readFileSync(verrou.chemin, 'utf8')
+    expect(texte).toContain('## Besoin\nCorrige le tri')
+    expect(texte.match(/Et les dates vides/gu)).toHaveLength(1)
+    expect(texte.startsWith('status: prouve\n')).toBe(true)
+  })
+
+  it('après une coupure entre les deux renommages, la suite conserve la fiche et son contenu', async () => {
+    const racine = racineTemporaire()
+    const debut = [utilisateur('m1', 'Corrige le tri'), reponse('m2')]
+    const origine = await creerFichesDeDemande({ racine }).noterTour(
+      tour(fil('conv-1', debut), 'conv-1', 'm1', { nature: 'nouveau' })
+    )
+    const chemin = cheminDe(racine, origine)
+    renameSync(chemin, `${chemin}.bak`)
+    const fiches = creerFichesDeDemande({ racine })
+    expect(await fiches.fichesDuFil('conv-1')).toMatchObject([{ chemin, titre: 'Corrige le tri' }])
+    const suite = fil('conv-1', [...debut, utilisateur('m3', 'Et les dates vides'), reponse('m4')])
+    const ligne = await fiches.noterTour(tour(suite, 'conv-1', 'm3', { nature: 'suite' }))
+    expect(ligne?.fiche).toBe(origine?.fiche)
+    expect(readFileSync(chemin, 'utf8')).toMatch(/Corrige le tri[\s\S]+Et les dates vides/u)
+    expect(existsSync(`${chemin}.bak`)).toBe(false)
+  })
+
+  it('deux demandes homonymes à la même milliseconde gardent chacune leur fiche', async () => {
+    const racine = racineTemporaire()
+    const fiches = creerFichesDeDemande({ racine, maintenant: () => 2000 })
+    const nouvelle = (id: string) =>
+      fiches.noterTour(
+        tour(fil('conv-1', [utilisateur(id, 'Corrige le tri'), reponse('r')]), 'conv-1', id, {
+          nature: 'nouveau'
+        })
+      )
+    const premiere = await nouvelle('m1')
+    const seconde = await nouvelle('m2')
+    expect(readFileSync(cheminDe(racine, premiere), 'utf8')).toContain('demande: m1\n')
+    expect(readFileSync(cheminDe(racine, seconde), 'utf8')).toContain('demande: m2\n')
+  })
+
   it('une fiche suit l’état que le Board montre après coup : fusion arrivée, règle changée', async () => {
     const racine = racineTemporaire()
     let maintenant = 1_000_000
@@ -260,6 +348,17 @@ describe('creerFichesDeDemande', () => {
       await fiches.noterTour(tour(conversation, 'conv-1', 'm1', { nature: 'aucun' }))
     ).toBeNull()
     expect(existsSync(join(racine, DOSSIER_DES_FICHES))).toBe(false)
+  })
+
+  it('une question lors de la reprise du même message ne réécrit pas le résultat', async () => {
+    const racine = racineTemporaire()
+    const fiches = creerFichesDeDemande({ racine })
+    const demande = utilisateur('m1', 'Vérifie le tri')
+    const debut = fil('conv-1', [demande, reponse('m2', [verify(0)])])
+    const ligne = await fiches.noterTour(tour(debut, 'conv-1', 'm1', { nature: 'nouveau' }))
+    const reprise = fil('conv-1', [demande, reponse('m2')])
+    expect(await fiches.noterTour(tour(reprise, 'conv-1', 'm1', { nature: 'aucun' }))).toBeNull()
+    expect(await fiches.lignes()).toEqual([ligne])
   })
 
   it('une demande que le Board ne montre pas n’a pas de fiche', async () => {

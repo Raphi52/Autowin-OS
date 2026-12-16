@@ -25,16 +25,22 @@
  * sans fiche (les 3 seuls « sans fiche » de `ecarts.json`, à 1427). Une ligne
  * `copie` les fait pointer sur la fiche d'origine, sans rien écrire dans son RUN.md.
  */
-import { appendFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import { constants, type Stats } from 'node:fs'
+import { appendFile, copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { LIBELLES_STATUT } from '../../renderer/src/components/carte-du-fil'
 import { MOTIFS_ARRET_DU_TOUR, type MotifArretDuTour } from '../../shared/arret-par-stop'
-import { STATUTS_DEMANDE, type StatutDemande } from '../../shared/carte-des-besoins'
+import {
+  STATUTS_DEMANDE,
+  type DemandeDeLaCarte,
+  type StatutDemande
+} from '../../shared/carte-des-besoins'
 import type { FicheDeDemande, FichesDesDemandes } from '../../shared/fiche-de-demande'
 import type { LigneBesoin } from '../../shared/ligne-besoin'
 import { demandesDuFil, type ConversationPourLaCarte } from './carte-des-besoins'
 import type { ArriveeDuTour } from './arrivee-sur-main'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { attendreFichier, deposerFichier, depotEnCours } from '../gel/ecriture-hors-fil'
 import { cleDuJournal, type EvenementDuJournal } from './journal-des-besoins'
 import { slugify } from '../runs/conv-runs'
 
@@ -78,6 +84,15 @@ export interface IndexDesFiches {
   parMessage: Map<string, LigneDeFiche>
   /** La dernière fiche que chaque fil a nourrie : c'est là que sa prochaine suite s'ajoute. */
   ficheDuFil: Map<string, string>
+  dateDuFil: Map<string, number>
+}
+
+const dateDeLaDemande = (ligne: LigneDeFiche): number => ligne.demandeLe ?? ligne.ts
+
+export function debutDesFiches(lignes: Iterable<LigneDeFiche>): number | null {
+  let debut = Infinity
+  for (const ligne of lignes) debut = Math.min(debut, dateDeLaDemande(ligne))
+  return Number.isFinite(debut) ? debut : null
 }
 
 export interface TourPourLaFiche {
@@ -99,8 +114,12 @@ function appliquer(index: IndexDesFiches, ligne: LigneDeFiche | RetraitDuFil): v
     const partie = (l: LigneDeFiche): boolean => l.conversationId === fil || effacee(l.fiche)
     for (const [cle, l] of index.parMessage) if (partie(l)) index.parMessage.delete(cle)
     index.ficheDuFil.delete(fil)
-    for (const [autre, fiche] of index.ficheDuFil)
-      if (effacee(fiche)) index.ficheDuFil.delete(autre)
+    index.dateDuFil.delete(fil)
+    for (const [autre, fiche] of index.ficheDuFil) {
+      if (!effacee(fiche)) continue
+      index.ficheDuFil.delete(autre)
+      index.dateDuFil.delete(autre)
+    }
     return
   }
   const cle = cleDuJournal(ligne.conversationId, ligne.messageId)
@@ -118,6 +137,10 @@ function appliquer(index: IndexDesFiches, ligne: LigneDeFiche | RetraitDuFil): v
     for (const autre of index.parMessage.values())
       if (autre.conversationId === fil && autre.role !== 'copie') return
   }
+  // Une demande ancienne rattrapée aujourd'hui reste ancienne, même à la relecture du journal.
+  const date = dateDeLaDemande(ligne)
+  if (date < (index.dateDuFil.get(ligne.conversationId) ?? -Infinity)) return
+  index.dateDuFil.set(ligne.conversationId, date)
   index.ficheDuFil.set(ligne.conversationId, ligne.fiche)
 }
 
@@ -135,7 +158,11 @@ function estLigne(valeur: unknown): valeur is LigneDeFiche | RetraitDuFil {
 
 /** Relit l'index ligne à ligne ; une ligne abîmée (écriture coupée) est sautée, pas fatale. */
 export function lireIndexDesFiches(texte: string): IndexDesFiches {
-  const index: IndexDesFiches = { parMessage: new Map(), ficheDuFil: new Map() }
+  const index: IndexDesFiches = {
+    parMessage: new Map(),
+    ficheDuFil: new Map(),
+    dateDuFil: new Map()
+  }
   for (const ligne of texte.split('\n')) {
     if (!ligne.trim()) continue
     try {
@@ -302,6 +329,11 @@ export interface EcartAResynchroniser {
   motifArretDuBoard?: MotifArretDuTour
 }
 
+export type ResynchroniserLesFiches = (
+  ecarts: readonly EcartAResynchroniser[],
+  manquantes?: readonly DemandeDeLaCarte[]
+) => Promise<number>
+
 export function creerFichesDeDemande(deps: {
   racine: string
   maintenant?: () => number
@@ -338,7 +370,7 @@ export function creerFichesDeDemande(deps: {
    * une ligne « Résultat » et réécrit l'en-tête. Rend le nombre de fiches corrigées ; rejouée sans
    * changement, elle n'ajoute rien.
    */
-  resynchroniser: (ecarts: readonly EcartAResynchroniser[]) => Promise<number>
+  resynchroniser: ResynchroniserLesFiches
   /** Un fil supprimé emporte ses fiches, comme ses autres fichiers. */
   retirerLeFil: (conversationId: string) => Promise<void>
 } {
@@ -346,6 +378,7 @@ export function creerFichesDeDemande(deps: {
   const cheminIndex = join(dossier, INDEX_DES_FICHES)
   const maintenant = deps.maintenant ?? Date.now
   let memoire: IndexDesFiches | null = null
+  let separateur = ''
   let file: Promise<unknown> = Promise.resolve()
 
   function enFile<T>(travail: () => Promise<T>): Promise<T> {
@@ -364,6 +397,8 @@ export function creerFichesDeDemande(deps: {
       // ferait croire que chaque suite n'a pas de fiche.
       if ((erreur as NodeJS.ErrnoException).code !== 'ENOENT') throw erreur
     }
+    // Une ligne coupée ne doit pas engloutir la première ligne du rattrapage à la relecture.
+    separateur = texte && !texte.endsWith('\n') ? '\n' : ''
     memoire = lireIndexDesFiches(texte)
     return memoire
   }
@@ -373,8 +408,27 @@ export function creerFichesDeDemande(deps: {
     ligne: LigneDeFiche | RetraitDuFil
   ): Promise<void> {
     await mkdir(dossier, { recursive: true })
-    await appendFile(cheminIndex, `${JSON.stringify(ligne)}\n`, 'utf8')
+    await appendFile(cheminIndex, `${separateur}${JSON.stringify(ligne)}\n`, 'utf8')
+    separateur = ''
     appliquer(index, ligne)
+  }
+
+  // Entre les deux renommages de l'écriture avec « ecarter », seul le .bak existe.
+  // Restaurer le chemin de l'index sans jamais remplacer une version réapparue entre-temps.
+  async function etatFiche(chemin: string): Promise<Stats | undefined> {
+    try {
+      return await stat(chemin)
+    } catch (erreur) {
+      if ((erreur as NodeJS.ErrnoException).code !== 'ENOENT') throw erreur
+    }
+    try {
+      await copyFile(`${chemin}.bak`, chemin, constants.COPYFILE_EXCL)
+    } catch (erreur) {
+      const code = (erreur as NodeJS.ErrnoException).code
+      if (code === 'ENOENT') return undefined
+      if (code !== 'EEXIST') throw erreur
+    }
+    return stat(chemin)
   }
 
   /** Ajoute à une fiche existante ; `false` = son RUN.md a disparu du disque. */
@@ -386,15 +440,138 @@ export function creerFichesDeDemande(deps: {
     motifArret?: MotifArretDuTour
   ): Promise<boolean> {
     const chemin = join(dossier, fiche)
-    let texte: string
-    try {
-      texte = await readFile(chemin, 'utf8')
-    } catch (erreur) {
-      if ((erreur as NodeJS.ErrnoException).code === 'ENOENT') return false
-      throw erreur
-    }
-    await writeFile(chemin, `${ficheMiseAJour(texte, etat, quand, motifArret)}${ajout}`, 'utf8')
+    if (!(await etatFiche(chemin))) return false
+    const texte = depotEnCours(chemin) ?? (await readFile(chemin, 'utf8'))
+    // fix-ok: ouvrir le RUN.md en écriture échouait sur un verrou Windows (EBUSY) avant même
+    // l'indexation. Remplacer directement un fichier existant a aussi pris 20 s sur ce poste.
+    deposerFichier(chemin, `${ficheMiseAJour(texte, etat, quand, motifArret)}${ajout}`, {
+      ecarter: true
+    })
+    if (!(await attendreFichier(chemin))) throw new Error(`Fiche non enregistrée : ${fiche}`)
     return true
+  }
+
+  async function creerFiche(entree: Parameters<typeof ficheNeuve>[0]): Promise<string> {
+    const nom = `${entree.conversationId}/${slugify(entree.texte)}-${entree.quand.toString(36)}`
+    const contenu = ficheNeuve(entree)
+    // Un rattrapage peut créer plusieurs fiches de même titre au même instant.
+    for (let numero = 1; ; numero++) {
+      const fiche = `${nom}${numero === 1 ? '' : `-${numero}`}/RUN.md`
+      const chemin = join(dossier, fiche)
+      await mkdir(dirname(chemin), { recursive: true })
+      try {
+        await writeFile(chemin, contenu, { encoding: 'utf8', flag: 'wx' })
+        return fiche
+      } catch (erreur) {
+        if ((erreur as NodeJS.ErrnoException).code !== 'EEXIST') throw erreur
+      }
+    }
+  }
+
+  /** Une coupure entre la création et l'indexation peut laisser une fiche sans ligne. Seul
+   * son en-tête fait foi : le texte d'une demande peut lui-même citer une autre fiche. */
+  async function fichesNonIndexees(
+    fil: string,
+    connues: Set<string>
+  ): Promise<Map<string, string>> {
+    const trouvees = new Map<string, string>()
+    const dossiers = await readdir(join(dossier, fil), { withFileTypes: true }).catch(
+      (erreur: NodeJS.ErrnoException) => {
+        if (erreur.code === 'ENOENT') return []
+        throw erreur
+      }
+    )
+    for (const entree of dossiers) {
+      if (!entree.isDirectory()) continue
+      const fiche = `${fil}/${entree.name}/RUN.md`
+      if (connues.has(fiche)) continue
+      // Inventaire en lecture seule : un autre dossier peut appartenir à une demande hors période.
+      const texte = await readFile(join(dossier, fiche), 'utf8').catch(
+        (erreur: NodeJS.ErrnoException) => {
+          if (erreur.code === 'ENOENT') return undefined
+          throw erreur
+        }
+      )
+      if (!texte) continue
+      const entete = texte.split(/\r?\n\r?\n/u, 1)[0].split(/\r?\n/u)
+      const message = entete
+        .find((ligne) => ligne.startsWith('demande: '))
+        ?.slice('demande: '.length)
+      if (message && entete.includes(`session: ${fil}`) && entete.includes('regime: leger'))
+        trouvees.set(message, fiche)
+    }
+    return trouvees
+  }
+
+  async function rattraper(
+    index: IndexDesFiches,
+    demandes: readonly DemandeDeLaCarte[]
+  ): Promise<number> {
+    if (!demandes.length) return 0
+    const depuis = debutDesFiches(index.parMessage.values())
+    if (depuis === null) return 0
+    const aRanger = demandes
+      .filter(
+        (d): d is DemandeDeLaCarte & { messageId: string; debut: number } =>
+          !!d.messageId &&
+          FIL_LISIBLE.test(d.conversationId) &&
+          d.debut !== undefined &&
+          Number.isFinite(d.debut) &&
+          d.debut >= depuis &&
+          d.statut !== 'en-cours' &&
+          d.besoin?.nature !== 'aucun'
+      )
+      .sort((a, b) => a.debut - b.debut || a.rang - b.rang)
+    // Le Board présente les demandes récentes d'abord. Rejouer le passé dans l'ordre pour
+    // qu'une suite retrouve la fiche qui était courante à sa date, y compris dans un autre fil.
+    const passe = lireIndexDesFiches('')
+    const lignes = [...index.parMessage.values()].sort(
+      (a, b) => dateDeLaDemande(a) - dateDeLaDemande(b)
+    )
+    const connues = new Set(lignes.filter((l) => l.role === 'besoin').map((l) => l.fiche))
+    const orphelines = new Map<string, Map<string, string>>()
+    let position = 0
+    let ajoutees = 0
+    for (const demande of aRanger) {
+      const { conversationId, messageId, debut, besoin } = demande
+      if (index.parMessage.has(cleDuJournal(conversationId, messageId))) continue
+      while (position < lignes.length && dateDeLaDemande(lignes[position]) <= debut)
+        appliquer(passe, lignes[position++])
+      const place = placerLaDemande(besoin ?? null, conversationId, passe)
+      const commun = {
+        v: 1 as const,
+        ts: maintenant(),
+        conversationId,
+        messageId,
+        demandeLe: debut,
+        etat: demande.statut,
+        constat: demande.constat,
+        ...(demande.motifArret ? { motifArret: demande.motifArret } : {})
+      }
+      if (!orphelines.has(conversationId))
+        orphelines.set(conversationId, await fichesNonIndexees(conversationId, connues))
+      let fiche = orphelines.get(conversationId)?.get(messageId)
+      let role: LigneDeFiche['role'] = 'besoin'
+      // Une suite peut déjà figurer dans le texte sans avoir atteint l'index. Rattacher
+      // seulement la ligne préserve le texte et l'état de la dernière suite du RUN.md.
+      if (!fiche && place.fiche && (await etatFiche(join(dossier, place.fiche)))?.isFile()) {
+        fiche = place.fiche
+        role = 'suite'
+      }
+      const classement = !fiche && place.fiche ? 'deduit' : place.classement
+      fiche ??= await creerFiche({
+        ...commun,
+        classement,
+        texte: demande.texte ?? demande.titre,
+        quand: commun.ts,
+        ...(demande.demandeur?.nom ? { demandeur: demande.demandeur.nom } : {})
+      })
+      const ligne = { ...commun, fiche, role, classement }
+      await enregistrer(index, ligne)
+      appliquer(passe, ligne)
+      ajoutees++
+    }
+    return ajoutees
   }
 
   return {
@@ -403,7 +580,7 @@ export function creerFichesDeDemande(deps: {
     // réelles : 10 écarts fiche/Board sur 10 avant correctif.
     async noterTour({ evenement, conversation }) {
       const { conversationId, messageId } = evenement
-      if (!FIL_LISIBLE.test(conversationId)) return null
+      if (!FIL_LISIBLE.test(conversationId) || evenement.besoin?.nature === 'aucun') return null
       // Hors de la file : l'état dit ce que le fil montre à la fin de CE tour.
       const demande = conversation
         ? demandesDuFil(conversation, deps.arrivee?.()).find((d) => d.messageId === messageId)
@@ -442,9 +619,6 @@ export function creerFichesDeDemande(deps: {
           return ligne
         }
 
-        // Une question n'est pas une tâche : le Board la montre, elle n'ouvre pas de fiche.
-        if (evenement.besoin?.nature === 'aucun') return null
-
         const texte = demande.texte ?? demande.titre
         const place = placerLaDemande(evenement.besoin, conversationId, index)
         if (place.fiche) {
@@ -461,27 +635,16 @@ export function creerFichesDeDemande(deps: {
           }
         }
 
-        const fiche = `${conversationId}/${slugify(texte)}-${quand.toString(36)}/RUN.md`
         // Une fiche disparue du disque : sa suite repart sur une neuve, marquée déduite.
         const classement = place.fiche ? 'deduit' : place.classement
-        const chemin = join(dossier, fiche)
-        await mkdir(dirname(chemin), { recursive: true })
-        await writeFile(
-          chemin,
-          ficheNeuve({
-            conversationId,
-            messageId,
-            ...(evenement.demandeur?.nom ? { demandeur: evenement.demandeur.nom } : {}),
-            ...(evenement.demandeur?.dossier ? { dossier: evenement.demandeur.dossier } : {}),
-            classement,
-            texte,
-            etat: demande.statut,
-            constat: demande.constat,
-            ...(demande.motifArret ? { motifArret: demande.motifArret } : {}),
-            quand
-          }),
-          'utf8'
-        )
+        const fiche = await creerFiche({
+          ...commun,
+          ...(evenement.demandeur?.nom ? { demandeur: evenement.demandeur.nom } : {}),
+          ...(evenement.demandeur?.dossier ? { dossier: evenement.demandeur.dossier } : {}),
+          classement,
+          texte,
+          quand
+        })
         const ligne: LigneDeFiche = { ...commun, fiche, role: 'besoin', classement }
         await enregistrer(index, ligne)
         return ligne
@@ -546,18 +709,10 @@ export function creerFichesDeDemande(deps: {
         for (const [fiche, lignes] of parFiche) {
           if (!lignes.some((ligne) => ligne.conversationId === conversationId)) continue
           const chemin = join(dossier, fiche)
-          let texte: string
-          let maj: number
-          try {
-            ;[texte, maj] = await Promise.all([
-              readFile(chemin, 'utf8'),
-              stat(chemin).then((s) => s.mtimeMs)
-            ])
-          } catch (erreur) {
-            // Effacée à la main : l'index la nomme encore, le panneau ne la montre plus.
-            if ((erreur as NodeJS.ErrnoException).code === 'ENOENT') continue
-            throw erreur
-          }
+          const etat = await etatFiche(chemin)
+          if (!etat) continue
+          const maj = etat.mtimeMs
+          const texte = await readFile(chemin, 'utf8')
           const resume = resumeDeLaFiche(texte)
           const derniere = lignes.reduce((a, b) => (b.ts > a.ts ? b : a))
           fiches.push({
@@ -591,11 +746,11 @@ export function creerFichesDeDemande(deps: {
         return parDemande
       })
     },
-    resynchroniser(ecarts) {
-      if (ecarts.length === 0) return Promise.resolve(0)
+    resynchroniser(ecarts, manquantes = []) {
+      if (!ecarts.length && !manquantes.length) return Promise.resolve(0)
       return enFile(async () => {
         const index = await chargerIndex()
-        let corrigees = 0
+        let corrigees = await rattraper(index, manquantes)
         for (const ecart of ecarts) {
           const ligne = index.parMessage.get(cleDuJournal(ecart.conversationId, ecart.messageId))
           if (!ligne || ligne.etat === ecart.etatDuBoard) continue
