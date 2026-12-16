@@ -72,6 +72,35 @@ describe('présence des collègues — relecture du partage', () => {
     ])
   })
 
+  /*
+   * Le dossier du Board se change dans les réglages pendant qu'une lecture tourne (partage lent) : la réponse
+   * de l'ancien dossier était rendue pour le nouveau, et les collègues d'une autre équipe apparaissaient.
+   */
+  it('change de dossier ou de poste pendant une lecture : chacun reçoit les siens', async () => {
+    ecrire('collegue.a', presence())
+    ecrire('collegue.b', presence({ nom: 'Bruno Petit' }))
+    const autre = mkdtempSync(join(tmpdir(), 'presence-autre-'))
+    try {
+      let ou = { dossier, poste: 'collegue.b' }
+      const { lire } = creerLecteurDePresence({ ou: () => ou, maintenant: () => MAINTENANT })
+      const premiere = lire()
+      ou = { dossier: autre, poste: 'collegue.b' }
+      const ailleurs = lire()
+      ou = { dossier, poste: 'collegue.a' }
+      const autrePoste = lire()
+      const noms = async (p: ReturnType<typeof lire>): Promise<string[]> =>
+        (await p).collegues.map((c) => c.prenom)
+      expect(await noms(premiere)).toEqual(['Alice'])
+      expect(await noms(ailleurs)).toEqual([])
+      expect(await noms(autrePoste)).toEqual(['Bruno'])
+      // Une fois finie, une lecture ne sert pas non plus à l'autre poste du même dossier.
+      ou = { dossier, poste: 'collegue.b' }
+      expect(await noms(lire())).toEqual(['Alice'])
+    } finally {
+      rmSync(autre, { recursive: true, force: true })
+    }
+  })
+
   it('ignore le sous-dossier du poste, quelle que soit la casse', async () => {
     ecrire('Moi.Poste', presence())
     ecrire('collegue.a', presence())

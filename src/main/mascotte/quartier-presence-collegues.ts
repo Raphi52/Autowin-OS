@@ -16,7 +16,7 @@
  * taille) n'est pas relu, et un partage injoignable rend une liste vide avec l'erreur — jamais une
  * exception.
  */
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   FICHIER_PRESENCE,
@@ -41,6 +41,11 @@ import {
   type TenueAgent
 } from '../../shared/quartier-presence'
 import { objetOuNull as objet } from '../../shared/is-record'
+import {
+  creerLectureSiChange,
+  creerRelectureEspacee,
+  type EmplacementDuBoard
+} from '../board/lecture-index'
 
 /** Au plus 100 sous-dossiers parcourus : un partage encombré ne transforme pas la relecture en scan. */
 const SOUS_DOSSIERS_MAX = 100
@@ -169,15 +174,13 @@ export interface LecteurDePresence {
 
 export function creerLecteurDePresence(deps: {
   /** Le dossier du Board et le sous-dossier de CE poste (jamais relu) ; `null` = aucun dossier. */
-  ou: () => { dossier: string; poste: string } | null
+  ou: () => EmplacementDuBoard | null
   maintenant?: () => number
   delaiMs?: number
 }): LecteurDePresence {
   const maintenant = deps.maintenant ?? Date.now
   const delaiMs = deps.delaiMs ?? PRESENCE_DELAI_RELECTURE_MS
-  const cache = new Map<string, { mtimeMs: number; size: number; lu: FichierLu }>()
-  let dernier: { dossier: string; a: number; resultat: PresencesDesCollegues } | null = null
-  let enCours: Promise<PresencesDesCollegues> | null = null
+  const lireSiChange = creerLectureSiChange<FichierLu>()
 
   async function relire(dossier: string, poste: string): Promise<PresencesDesCollegues> {
     const moi = poste.toLowerCase()
@@ -211,13 +214,7 @@ export function creerLecteurDePresence(deps: {
           ecartes.push(`${posteDuCollegue} (fichier trop gros)`)
           continue
         }
-        const connu = cache.get(fichier)
-        let lu: FichierLu
-        if (connu && connu.mtimeMs === s.mtimeMs && connu.size === s.size) lu = connu.lu
-        else {
-          lu = presenceLue(await readFile(fichier, 'utf8'))
-          cache.set(fichier, { mtimeMs: s.mtimeMs, size: s.size, lu })
-        }
+        const lu = await lireSiChange(fichier, s, presenceLue)
         if (lu.kind === 'illisible') {
           ecartes.push(`${posteDuCollegue} (${lu.motif})`)
           continue
@@ -253,9 +250,20 @@ export function creerLecteurDePresence(deps: {
     }
   }
 
+  const relireEspace = creerRelectureEspacee<PresencesDesCollegues>({
+    // Une panne est un résultat comme un autre : gardée le temps du délai, elle ne martèle pas le partage.
+    relire: (dossier, poste) =>
+      relire(dossier, poste).catch((e: unknown) => ({
+        collegues: [],
+        erreur: `Relecture impossible : ${e instanceof Error ? e.message : String(e)}`
+      })),
+    maintenant,
+    delaiMs
+  })
+
   return {
     lire() {
-      let ici: { dossier: string; poste: string } | null
+      let ici: EmplacementDuBoard | null
       try {
         ici = deps.ou()
       } catch (e) {
@@ -264,24 +272,7 @@ export function creerLecteurDePresence(deps: {
           erreur: `Réglage du Board illisible : ${e instanceof Error ? e.message : String(e)}`
         })
       }
-      if (!ici) return Promise.resolve({ collegues: [] })
-      const { dossier, poste } = ici
-      if (dernier && dernier.dossier === dossier && maintenant() - dernier.a < delaiMs)
-        return Promise.resolve(dernier.resultat)
-      if (enCours) return enCours
-      enCours = relire(dossier, poste)
-        .catch((e: unknown): PresencesDesCollegues => ({
-          collegues: [],
-          erreur: `Relecture impossible : ${e instanceof Error ? e.message : String(e)}`
-        }))
-        .then((resultat) => {
-          dernier = { dossier, a: maintenant(), resultat }
-          return resultat
-        })
-        .finally(() => {
-          enCours = null
-        })
-      return enCours
+      return ici ? relireEspace(ici) : Promise.resolve({ collegues: [] })
     }
   }
 }

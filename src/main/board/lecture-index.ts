@@ -1,8 +1,9 @@
 /**
  * LA RELECTURE DU PARTAGE DU BOARD, GARDÉE EN MÉMOIRE.
  *
- * Les post-it des collègues (`board-collegues.ts`) et leurs fils (`fils-partages.ts`) se relisent au
- * même endroit : un partage réseau, parfois lent ou injoignable. Deux économies, communes aux deux :
+ * Les post-it des collègues (`board-collegues.ts`), leurs fils (`fils-partages.ts`) et leur présence dans
+ * l'Accueil (`../mascotte/quartier-presence-collegues.ts`) se relisent au même endroit : un partage réseau,
+ * parfois lent ou injoignable. Deux économies communes :
  * un passage est partagé par ceux qui le demandent en même temps puis resservi pendant un délai, et un
  * fichier inchangé n'est pas rouvert.
  *
