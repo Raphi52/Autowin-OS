@@ -224,11 +224,6 @@ export class FinalisationDesRuns {
     if (!manager.finalizeAsync) return { resolved: false, reason: 'unsupported' }
     // La copie a été rangée au moment du conflit (`garderLeConflit`) : elle revient pour l'arbitrage.
     await this.suivi.restaurerSiDisparue(tracked)
-    // Les SHA de conflit décrivent l'état BLOQUÉ : le manifeste les refuse avec `integrating`. Ceux que la
-    // fusion utilise vivent ailleurs (`publicationAgentSha`/`publicationBaseSha`).
-    tracked.conflictBaseSha = undefined
-    tracked.conflictAgentSha = undefined
-    tracked.conflictFile = undefined
     this.suivi.persist(
       tracked,
       'green',
