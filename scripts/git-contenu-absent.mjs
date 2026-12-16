@@ -1,0 +1,113 @@
+// CE QU'UN TRAVAIL NON PUBLIÉ APPORTE VRAIMENT — pour /git (étape 2) : lignes déjà en ligne, publiées puis réécrites, ou JAMAIS publiées.
+//   node scripts/git-contenu-absent.mjs --depot <dépôt> [--base origin/main] [--detail 40] <commit|branche|copie de travail>...
+//
+// Lecture seule. Né le 2026-12-16 (conv-2596) : deux commits au même titre portaient deux écritures différentes ;
+// le message les disait identiques, seules les lignes jamais publiées montraient l'écart.
+// « JAMAIS 0 » : le contenu est en ligne ou y a été remplacé. Au-delà, rien n'est conclu : ces lignes se LISENT, car la
+// même fonction a pu être réécrite autrement. L'historique n'est lu que sur les fichiers du travail : une ligne publiée
+// dans un autre fichier puis retirée compte « jamais » — l'erreur va toujours vers une lecture de trop.
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const git = (cwd, ...args) =>
+  execFileSync('git', ['-c', 'core.quotepath=off', ...args], {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 1 << 30,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe']
+  })
+const nette = (ligne) => ligne.trim().replace(/\s+/g, ' ')
+/** Une accolade seule ou `});` se retrouve partout : elle ne prouve rien. */
+const parlante = (ligne) => ligne.length > 5 && /[\p{L}\p{N}]{3}/u.test(ligne)
+
+function lignesAjoutees(diff) {
+  const ajouts = []
+  let fichier = ''
+  for (const ligne of diff.split('\n')) {
+    if (ligne.startsWith('+++ ')) {
+      fichier = ligne.slice(4).replace(/^b\//, '').trim()
+      continue
+    }
+    const texte = ligne.startsWith('+') ? nette(ligne.slice(1)) : ''
+    if (parlante(texte)) ajouts.push({ fichier, texte })
+  }
+  return ajouts
+}
+
+/** Les lignes qu'un commit, ou une copie de travail (fichiers non suivis compris), ajoute depuis sa souche commune. */
+function apport(depot, base, porteur) {
+  const copie = existsSync(porteur) && statSync(porteur).isDirectory()
+  const cwd = copie ? porteur : depot
+  const souche = git(cwd, 'merge-base', copie ? 'HEAD' : porteur, base).trim()
+  const bornes = copie ? [souche] : [souche, porteur]
+  const ajouts = lignesAjoutees(
+    git(cwd, 'diff', '-U0', '--no-color', '--no-ext-diff', ...bornes, '--')
+  )
+  if (copie) {
+    const neufs = git(cwd, 'ls-files', '-z', '--others', '--exclude-standard')
+    for (const fichier of neufs.split('\0').filter(Boolean))
+      for (const ligne of readFileSync(join(cwd, fichier), 'utf8').split('\n'))
+        if (parlante(nette(ligne))) ajouts.push({ fichier, texte: nette(ligne) })
+  }
+  return { nom: copie ? basename(resolve(porteur)) : porteur, souche, ajouts }
+}
+
+export function comparerAuPublie({ depot, base = 'origin/main', porteurs }) {
+  const apports = porteurs.map((porteur) => apport(depot, base, porteur))
+  const enLigne = new Set(
+    git(depot, 'grep', '-h', '-I', '-e', '', base, '--').split('\n').map(nette)
+  )
+  const fichiers = [...new Set(apports.flatMap((a) => a.ajouts.map((x) => x.fichier)))]
+  const publiees = new Set()
+  for (let i = 0; i < fichiers.length; i += 100) {
+    const lot = fichiers.slice(i, i + 100)
+    const histoire = git(
+      depot,
+      ...['log', '-p', '-m', '-U0', '--no-color', '--no-ext-diff', base, '--', ...lot]
+    )
+    for (const { texte } of lignesAjoutees(histoire)) publiees.add(texte)
+  }
+  return apports.map(({ nom, souche, ajouts }) => {
+    const absentes = ajouts.filter((x) => !enLigne.has(x.texte))
+    const jamais = absentes.filter((x) => !publiees.has(x.texte))
+    return {
+      nom,
+      souche,
+      ajouts: ajouts.length,
+      enLigne: ajouts.length - absentes.length,
+      reecrites: absentes.length - jamais.length,
+      jamais
+    }
+  })
+}
+
+function afficher(resultat, detail) {
+  const { nom, souche, ajouts, enLigne, reecrites, jamais } = resultat
+  console.log(
+    `${nom} · souche ${souche.slice(0, 9)} · ${ajouts} lignes ajoutées · en ligne ${enLigne} · publiées puis réécrites ${reecrites} · JAMAIS ${jamais.length}`
+  )
+  const parFichier = new Map()
+  for (const { fichier } of jamais) parFichier.set(fichier, (parFichier.get(fichier) ?? 0) + 1)
+  for (const [fichier, n] of parFichier) console.log(`    ${n} ${fichier}`)
+  for (const { fichier, texte } of jamais.slice(0, detail))
+    console.log(`      ${basename(fichier)} > ${texte.slice(0, 190)}`)
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2)
+  const option = (nom, defaut) => {
+    const i = args.indexOf(nom)
+    return i < 0 ? defaut : args.splice(i, 2)[1]
+  }
+  const depot = option('--depot', '.')
+  const base = option('--base', 'origin/main')
+  const detail = Number(option('--detail', 0))
+  if (!args.length) {
+    console.error('Usage : --depot <dépôt> [--base origin/main] [--detail 40] <commit|copie>...')
+    process.exit(2)
+  }
+  for (const r of comparerAuPublie({ depot, base, porteurs: args })) afficher(r, detail)
+}

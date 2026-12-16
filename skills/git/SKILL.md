@@ -117,7 +117,9 @@ dépôt, demande quels outils y écrivent : leurs copies et refs privées sont u
 Pour chaque porteur, une seule question : **son contenu existe-t-il déjà ?** Jamais depuis son
 message — une remise « WIP dark mode » peut porter du travail livré il y a des semaines.
 
-1. Compare ses fichiers à l'arbre : `git show <sha>:<chemin> | diff - <chemin>`. Identiques → intégré.
+1. Compare TOUS les porteurs d'un coup (commits, branches, copies sales) :
+   `node <racine Autowin>/scripts/git-contenu-absent.mjs --depot <dépôt> --base <distant>/<branche> --detail 40 <porteur>...`
+   « JAMAIS 0 » → intégré ou dépassé. Au-delà, lis ces lignes : même titre ne veut pas dire même contenu.
 2. **Cherche la FONCTIONNALITÉ, pas le diff** : la même intention est souvent réécrite autrement.
    Grep les identifiants, les chaînes, le comportement — un diff textuel dit « manquant » à tort,
    c'est la fausse alerte la plus fréquente.

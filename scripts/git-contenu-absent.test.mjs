@@ -1,0 +1,84 @@
+/**
+ * Vécu le 2026-12-16 (conv-2596) : un commit au même titre qu'un commit publié, mais écrit autrement,
+ * passait pour un doublon. Seules ses lignes jamais publiées disaient l'écart.
+ */
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { comparerAuPublie } from './git-contenu-absent.mjs'
+import { supprimerArbre } from '../src/main/fichiers/fs-supprimer'
+
+const aNettoyer = []
+afterEach(() => {
+  while (aNettoyer.length) supprimerArbre(aNettoyer.pop())
+})
+
+function dossier(prefixe) {
+  const dir = mkdtempSync(join(tmpdir(), prefixe))
+  aNettoyer.push(dir)
+  return dir
+}
+
+function depot() {
+  const dir = dossier('contenu-absent-')
+  const git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: 'pipe' }).trim()
+  git('init', '-q', '-b', 'main')
+  git('config', 'user.email', 't@t')
+  git('config', 'user.name', 't')
+  git('config', 'commit.gpgsign', 'false')
+  git('config', 'core.autocrlf', 'false')
+  const ecrire = (f, c) => writeFileSync(join(dir, f), c)
+  const commit = (m) => {
+    git('add', '-A')
+    git('commit', '-q', '-m', m)
+  }
+  ecrire('a.ts', 'ligne de départ\n')
+  commit('base')
+  const comparer = (...porteurs) => comparerAuPublie({ depot: dir, base: 'main', porteurs })
+  return { git, ecrire, commit, comparer }
+}
+
+describe('comparerAuPublie', () => {
+  it('même titre, écriture différente : les lignes jamais publiées ressortent', () => {
+    const d = depot()
+    d.git('switch', '-q', '-c', 'essai')
+    d.ecrire('a.ts', 'ligne de départ\navocat par la liste\n')
+    d.commit('feat: avocats')
+    d.git('switch', '-q', 'main')
+    d.ecrire('a.ts', 'ligne de départ\navocat par la table\n')
+    d.commit('feat: avocats')
+    const [r] = d.comparer('essai')
+    expect(r.jamais).toEqual([{ fichier: 'a.ts', texte: 'avocat par la liste' }])
+  })
+
+  it('en ligne dans un autre fichier, ou publié puis réécrit : jamais 0', () => {
+    const d = depot()
+    d.git('switch', '-q', '-c', 'essai')
+    d.ecrire('a.ts', 'ligne de départ\n  première version\nligne gardée\n')
+    d.commit('travail')
+    d.git('switch', '-q', 'main')
+    d.ecrire('a.ts', 'ligne de départ\npremière version\n')
+    d.ecrire('b.ts', 'ligne gardée\n')
+    d.commit('repris')
+    d.ecrire('a.ts', 'ligne de départ\nseconde version\n')
+    d.commit('réécrit')
+    const [r] = d.comparer('essai')
+    expect(r).toMatchObject({ ajouts: 2, enLigne: 1, reecrites: 1, jamais: [] })
+  })
+
+  it('copie de travail : le non commité et le fichier neuf comptent', () => {
+    const d = depot()
+    const copie = join(dossier('contenu-absent-copie-'), 'copie')
+    d.git('worktree', 'add', '-q', '--detach', copie)
+    writeFileSync(join(copie, 'a.ts'), 'ligne de départ\nmodifié sans commit\n')
+    writeFileSync(join(copie, 'neuf é.ts'), 'fichier jamais suivi\n')
+    const [r] = d.comparer(copie)
+    expect(r.nom).toBe('copie')
+    expect(r.jamais).toEqual([
+      { fichier: 'a.ts', texte: 'modifié sans commit' },
+      { fichier: 'neuf é.ts', texte: 'fichier jamais suivi' }
+    ])
+  })
+})
