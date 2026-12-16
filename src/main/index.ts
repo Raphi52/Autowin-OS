@@ -28,6 +28,7 @@ import {
   recopierControlesCodex
 } from './providers/codex-comptes'
 import { creerComptesAgy } from './providers/agy-comptes'
+import { couperMiseAJourSpontaneeAgy, mettreAJourAgyCli } from './providers/agy-cli-update'
 import {
   environnementDuTerminal,
   fermerTerminauxAvantSortie,
@@ -487,6 +488,9 @@ app.setPath('userData', canonicalAppDataRoot)
 // voient pas `app.getPath('userData')`. Sans elle, la lecture d'un RUN.md ecrit sous une racine
 // portable etait refusee ("fichier hors perimetre autorise").
 process.env.AUTOWIN_APP_DATA_ROOT = canonicalAppDataRoot
+// Avant tout lancement d'agy : sa mise a jour spontanee ouvrait une fenetre de terminal sur l'ecran
+// toutes les 15 min. Autowin la fait a sa place, plus bas (`mettreAJourAgyCli`).
+couperMiseAJourSpontaneeAgy()
 // Le verrou Electron est rattaché au `userData` : deux instances de test isolées avec deux racines
 // restent indépendantes, tandis que DEUX processus sur la même racine ne peuvent jamais parcourir
 // ensemble les checkpoints de reprise. Cette exclusion vaut aussi en dev : sans elle, deux boots
@@ -1522,6 +1526,16 @@ const tenterMiseAJourCli = (): void => {
     })
 }
 tenterMiseAJourCli()
+// MISE A JOUR DU CLI GEMINI (agy), sans fenetre : sa mise a jour spontanee est coupee au demarrage
+// (`couperMiseAJourSpontaneeAgy`), il n'avance donc plus que par ici. Une nouvelle version peut
+// porter de nouveaux modeles : le catalogue se relit.
+void mettreAJourAgyCli(join(app.getPath('userData'), 'agy-cli-update.json')).then((resultat) => {
+  if (resultat.outcome === 'skipped') return
+  console.log(
+    `[cli-agy] mise a jour ${resultat.outcome}${resultat.detail ? ` — ${resultat.detail}` : ''}`
+  )
+  if (resultat.outcome === 'updated') void modelCatalog.refresh(true)
+})
 const fabricNodesReady = agentModelsReady.then(() => refreshFabricNodes())
 os.setTaskReadiness(
   Promise.all([agentModelsReady, fabricNodesReady]).then(() =>

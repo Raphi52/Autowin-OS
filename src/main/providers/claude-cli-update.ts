@@ -33,7 +33,7 @@ interface UpdateStamp {
   publiee?: string
 }
 
-function readStamp(stampPath: string): UpdateStamp | undefined {
+export function readStamp(stampPath: string): UpdateStamp | undefined {
   try {
     const parsed = JSON.parse(readFileSync(stampPath, 'utf8')) as UpdateStamp
     if (!Number.isFinite(parsed.attemptedAt)) return undefined
@@ -46,7 +46,7 @@ function readStamp(stampPath: string): UpdateStamp | undefined {
   }
 }
 
-function writeStamp(stampPath: string, attemptedAt: number, publiee?: string): void {
+export function writeStamp(stampPath: string, attemptedAt: number, publiee?: string): void {
   try {
     mkdirSync(dirname(stampPath), { recursive: true })
     writeFileSync(
