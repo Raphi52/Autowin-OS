@@ -713,6 +713,29 @@ describe('entrer — le travail de la copie entre dans la branche, sans toucher 
     expect(existsSync(copie)).toBe(true)
   })
 
+  /*
+   * Le tour de réparation ne part qu'une fois. Le conflit seul annoncé, il le réglait, puis butait sur le
+   * fichier non commité du dossier partagé, que personne ne lui avait dit : second refus, fil bloqué.
+   */
+  it('un conflit annonce aussi ce qui est non commité dans le dossier partagé', async () => {
+    const t = await temoin()
+    const copie = await ouvrir(t)
+    writeFileSync(join(copie, 'a.txt'), 'un\nCOPIE\ntrois\n')
+    writeFileSync(join(copie, 'b.txt'), 'b de la copie\n')
+    await commitDansLaBranche(t.depot, 'a.txt', 'un\nBRANCHE\ntrois\n')
+    writeFileSync(join(t.depot, 'b.txt'), 'b non commité d’un autre fil\n')
+
+    const conflit = { ok: false, motif: 'conflit', fichiers: ['a.txt'] }
+    expect(await entrer(t)).toMatchObject({ ...conflit, nonCommites: ['b.txt'] })
+    // Le même fichier peut porter les deux obstacles.
+    writeFileSync(join(t.depot, 'a.txt'), 'un\nEN COURS\ntrois\n')
+    expect(await entrer(t)).toMatchObject({ ...conflit, nonCommites: ['a.txt', 'b.txt'] })
+    // Déjà identique à la copie : ce fichier ne bloquera pas, il n'est pas annoncé.
+    writeFileSync(join(t.depot, 'a.txt'), 'un\nBRANCHE\ntrois\n')
+    writeFileSync(join(t.depot, 'b.txt'), 'b de la copie\n')
+    expect(await entrer(t)).not.toHaveProperty('nonCommites')
+  })
+
   it('un commit posé sur la branche pendant la fusion à blanc survit à l’entrée, qui refuse et garde la copie', async () => {
     const t = await temoin()
     const copie = await ouvrir(t)
@@ -1078,6 +1101,42 @@ describe('ouvrir en plein tour — ce que le fil a écrit dans le dossier partag
     expect(resultat).toMatchObject({ ok: false, motif: 'modifie-non-commite', fichiers: ['a.txt'] })
     expect(readFileSync(join(t.depot, 'a.txt'), 'utf8')).toBe('un\nQUELQU’UN D’AUTRE\ntrois\n')
     expect(await tete(t.depot)).toBe(teteAvant)
+  })
+
+  /*
+   * LES CONTRÔLES DURENT DES MINUTES, et plusieurs fils entrent dans la même branche. La fusion jugée
+   * n'est alors plus celle qui entrerait : rejugée une fois, au lieu d'un refus qu'un tour du modèle
+   * irait « réparer ».
+   */
+  it.each([
+    ['une fois', 1],
+    ['à chaque contrôle', 9]
+  ])('la branche avance %s pendant les contrôles', async (_nom, fois) => {
+    const t = await temoin()
+    const copie = await ouvrir(t)
+    writeFileSync(join(copie, 'a.txt'), 'TRAVAIL\n')
+    const juges: string[] = []
+    const resultat = await entrerLeTravailDeLaCopie({
+      dossierDeDonnees: t.donnees,
+      depot: t.depot,
+      tache: TACHE,
+      sansDistant: true,
+      controler: async (arbre) => {
+        juges.push(arbre)
+        if (juges.length <= fois)
+          await commitDansLaBranche(t.depot, `autre-${juges.length}.txt`, 'AUTRE\n')
+        return undefined
+      }
+    })
+    // Jamais plus de deux contrôles : la branche qui bouge sans arrêt rend la main.
+    expect(juges).toHaveLength(2)
+    expect(resultat.ok).toBe(fois === 1)
+    expect(readFileSync(join(copie, 'a.txt'), 'utf8')).toBe('TRAVAIL\n')
+    if (!resultat.ok) return
+    // Ce qui est entré est la seconde fusion, celle qui contient le commit de l'autre fil.
+    expect((await git(t.depot, 'rev-parse', 'HEAD^{tree}')).trim()).toBe(juges[1])
+    expect((await git(t.depot, 'show', 'HEAD:autre-1.txt')).trim()).toBe('AUTRE')
+    expect((await git(t.depot, 'show', 'HEAD:a.txt')).trim()).toBe('TRAVAIL')
   })
 
   it('une retouche du brouillon partagé pendant les contrôles reste intacte', async () => {

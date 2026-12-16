@@ -79,10 +79,11 @@ export function demarrerLaPublicationDesTravaux(
       const filDuRun = new Map(
         os.getWorktreeActivity().map((agent) => [agent.agentId, agent.conversationId])
       )
+      const refusDePublication = (): string | undefined => passe.fils.map(refusDuFil).find(Boolean)
       return publierSansTour(
         {
           repo,
-          refusDePublication: () => passe.fils.map(refusDuFil).find(Boolean),
+          refusDePublication,
           runGit,
           proprietaires: (chemins) =>
             lireProprietairesDeFichiers({ workspace: repo, chemins, conversationId: fil }),
@@ -105,7 +106,9 @@ export function demarrerLaPublicationDesTravaux(
               message,
               paths: fichiers,
               runGit: runGitTrace,
-              direct: true
+              direct: true,
+              refusDePublication,
+              retenir: (commits) => os.envoiRetenu(commits)
             }),
           // Les passages de porte restés sur la branche locale, jugés au niveau du distant.
           commitsLocaux: {
@@ -136,7 +139,12 @@ export function demarrerLaPublicationDesTravaux(
                 rienAPoser
               ),
             pousser: (plage, runGitTrace) =>
-              publierLesCommitsLocaux({ repo: depotDuFil, plage, runGit: runGitTrace })
+              publierLesCommitsLocaux({
+                repo: depotDuFil,
+                plage,
+                runGit: runGitTrace,
+                refusDePublication: () => refusDePublication() ?? os.envoiRetenu(plage.commits)
+              })
           }
         },
         {

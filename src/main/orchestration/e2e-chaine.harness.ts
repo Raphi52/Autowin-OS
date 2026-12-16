@@ -8,6 +8,7 @@ import type { AutowinOS } from '../app/os'
 import type { RunWorktreeCoordinator } from '../store/run-worktree-coordinator'
 import type { ProviderAdapter } from '../providers/types'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { attendreFichier } from '../gel/ecriture-hors-fil'
 
 /**
  * HARNAIS du e2e de chaine complete — le montage, et rien que le montage.
@@ -148,6 +149,8 @@ export async function demonterOs(
       }
     }
   }
+  // endAsync dépose encore l'état de la copie dans .runs. Ne pas lui retirer son dossier en vol.
+  await attendreFichier()
   delete process.env[AUTOWIN_WORKSPACE_ENV]
   if (appDataPrecedent === undefined) delete process.env.APPDATA
   else process.env.APPDATA = appDataPrecedent

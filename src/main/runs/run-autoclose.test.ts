@@ -100,6 +100,89 @@ async function repoWithRemote({ autowin = true }: { autowin?: boolean } = {}): P
 }
 
 describe('autoCloseRun — publication d’un run vert', () => {
+  it.each(['la lecture de la branche', 'le refus du premier envoi'])(
+    'relit l’interdiction d’un autre fil après %s',
+    async (pendant) => {
+      let interdit = false
+      let commite = false
+      const base = 'a'.repeat(40)
+      const git = vi.fn<GitRunner>(async ([geste, option]) => {
+        if (geste === 'status') return ' M texte.md\0'
+        if (geste === 'write-tree') return 'index-avant'
+        if (geste === 'commit') commite = true
+        if (geste === 'rev-list') return '1'
+        if (geste === 'remote') return 'origin'
+        if (geste === 'log' && option === '-z') return base + '\tparent\tconv-7\ttravail\0'
+        if (geste === 'rev-parse') {
+          if (option === '--abbrev-ref') {
+            interdit = pendant === 'la lecture de la branche'
+            return 'main'
+          }
+          return option === 'HEAD' && commite ? 'b'.repeat(40) : base
+        }
+        if (geste === 'push') {
+          interdit = true
+          throw new Error('envoi refusé')
+        }
+        return ''
+      })
+      const resultat = await autoCloseRun({
+        repo: 'projet',
+        branch: 'auto/cas',
+        message: 'texte',
+        runGit: git,
+        direct: true,
+        retenir: (commits) =>
+          interdit && commits.some((c) => c.porte === 'conv-7') ? 'sans push' : undefined
+      })
+      expect(git.mock.calls.filter(([args]) => args[0] === 'push')).toHaveLength(
+        pendant === 'la lecture de la branche' ? 0 : 1
+      )
+      expect(resultat).toMatchObject({
+        status: 'skipped',
+        reason: 'publication-interdite',
+        detail: expect.stringContaining('sans push')
+      })
+    }
+  )
+
+  it.each(['add', 'commit', 'remote'])(
+    'un retrait pendant git %s empêche le geste suivant et tout envoi de secours',
+    async (pendant) => {
+      let retrait: string | undefined
+      let commite = false
+      const git = vi.fn<GitRunner>(async ([geste, option]) => {
+        if (geste === pendant) retrait = 'accord retiré'
+        if (geste === 'status') return ' M texte.md\0'
+        if (geste === 'write-tree') return 'index-avant'
+        if (geste === 'commit') commite = true
+        if (geste === 'rev-parse') {
+          if (option === '--abbrev-ref') return 'main'
+          return (commite ? 'b' : 'a').repeat(40)
+        }
+        if (geste === 'rev-list') return '1'
+        if (geste === 'remote') return 'origin'
+        return ''
+      })
+      const res = await autoCloseRun({
+        repo: 'projet',
+        branch: 'auto/cas',
+        message: 'texte',
+        runGit: git,
+        direct: true,
+        refusDePublication: () => retrait
+      })
+      expect(res).toMatchObject({
+        status: 'skipped',
+        reason: 'publication-interdite',
+        detail: 'accord retiré'
+      })
+      expect(commite).toBe(pendant !== 'add')
+      if (!commite) expect(git).toHaveBeenLastCalledWith(['read-tree', 'index-avant'], 'projet')
+      expect(git.mock.calls.map(([args]) => args[0])).not.toContain('push')
+    }
+  )
+
   it('commite et publie sur la branche dédiée SANS déplacer le HEAD local', async () => {
     const { repo, remote } = await repoWithRemote()
     writeFileSync(join(repo, 'nouveau.ts'), 'export const x = 1\n')
@@ -1047,6 +1130,72 @@ describe('push direct refusé par un commit local non publié : le tour part seu
 
     expect(res.status).toBe('failed')
     expect((await realGit(['rev-parse', 'travail'], remote)).trim()).toBe(distantAvant)
+  })
+})
+
+/**
+ * UN « SANS PUSH » TIENT AUSSI QUAND UN AUTRE PUBLIE. Le travail du fil entre dans la branche locale, et
+ * le push direct d'un autre fil enverrait toute cette branche : son commit partirait sans son accord.
+ */
+describe('un commit local que son fil interdit d’envoyer ne part pas sous le travail d’un autre', () => {
+  const sansPush = (commits: readonly { porte?: string }[]): string | undefined =>
+    commits.some((commit) => commit.porte === 'conv-7') ? 'conv-7 interdit l’envoi' : undefined
+
+  async function depotAvecCommitRetenu(): Promise<{ repo: string; remote: string; avant: string }> {
+    const { repo, remote } = await repoWithRemote()
+    await realGit(['push', 'origin', 'travail'], repo)
+    writeFileSync(join(repo, 'retenu.ts'), 'export const r = 1\n')
+    await realGit(['add', 'retenu.ts'], repo)
+    await realGit(['commit', '-m', 'fix: retenu\n\nPorte: conv-7'], repo)
+    return { repo, remote, avant: (await realGit(['rev-parse', 'travail'], remote)).trim() }
+  }
+  const publier = async (
+    repo: string,
+    chemin: string,
+    retenir: typeof sansPush | undefined = sansPush
+  ): Promise<Awaited<ReturnType<typeof autoCloseRun>>> =>
+    autoCloseRun({
+      repo,
+      branch: 'auto/r-autre-fil',
+      message: 'travail d’un autre fil',
+      paths: [chemin],
+      runGit: await defaultGitRunner(),
+      direct: true,
+      retenir,
+      openPr: vi.fn(async () => 'PR')
+    })
+
+  it('le travail de l’autre fil part seul ; le commit retenu reste sur la branche locale', async () => {
+    const { repo, remote } = await depotAvecCommitRetenu()
+    writeFileSync(join(repo, 'autre.ts'), 'export const a = 1\n')
+    expect(await publier(repo, 'autre.ts')).toMatchObject({ status: 'pushed', branch: 'travail' })
+    const publies = await realGit(['ls-tree', '--name-only', 'travail'], remote)
+    expect(publies).toContain('autre.ts')
+    expect(publies).not.toContain('retenu.ts')
+    expect(await realGit(['log', '--format=%s', 'travail'], repo)).toContain('fix: retenu')
+    // Le passage suivant retient encore : le rattachement n'a pas rendu le commit publiable.
+    writeFileSync(join(repo, 'suite.ts'), 'export const s = 1\n')
+    expect(await publier(repo, 'suite.ts')).toMatchObject({ status: 'pushed' })
+    expect(await realGit(['ls-tree', '--name-only', 'travail'], remote)).not.toContain('retenu.ts')
+  })
+
+  it('un travail qui en dépend reste local, et le refus nomme la cause', async () => {
+    const { repo, remote, avant } = await depotAvecCommitRetenu()
+    writeFileSync(join(repo, 'retenu.ts'), 'export const r = 2\n')
+    expect(await publier(repo, 'retenu.ts')).toMatchObject({
+      status: 'skipped',
+      reason: 'publication-interdite',
+      detail: expect.stringContaining('conv-7 interdit l’envoi')
+    })
+    expect((await realGit(['rev-parse', 'travail'], remote)).trim()).toBe(avant)
+    expect(await realGit(['branch', '--list', 'auto/*'], remote)).toBe('')
+  })
+
+  it('sans commit retenu, le push direct emporte la branche comme avant', async () => {
+    const { repo, remote } = await depotAvecCommitRetenu()
+    writeFileSync(join(repo, 'autre.ts'), 'export const a = 1\n')
+    expect(await publier(repo, 'autre.ts', () => undefined)).toMatchObject({ status: 'pushed' })
+    expect(await realGit(['ls-tree', '--name-only', 'travail'], remote)).toContain('retenu.ts')
   })
 })
 

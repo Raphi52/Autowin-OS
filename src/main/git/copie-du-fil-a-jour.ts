@@ -1,7 +1,7 @@
 import { copyFileSync } from 'node:fs'
 import { arbreDeLaCopie, avecUneCopieDeLIndex } from '../orchestration/garder-un-essai'
 import { defaultGitRunner, type GitRunner } from '../runs/run-autoclose'
-import { avancerLaBaseDuFil, lireLaBaseDuFil } from './photo-du-code'
+import { avancerLaBaseDuFil, estUnePhoto, lireLaBaseDuFil } from './photo-du-code'
 
 /*
  * LA COPIE D'UN FIL SUIT MAIN. Une copie s'ouvre à la photo du dossier partagé, puis rien ne la
@@ -155,8 +155,14 @@ export async function recalerLaBaseSurLaCopie(entree: {
     if (!surMain || !departDeLaBase || base === surMain) return { fait: 'inchangee' }
     // Même point sur main : rien n'a bougé, SAUF si la base est une photo posée au-dessus de ce commit
     // (travail non commité des autres fils) et que l'agent y a posé sa tête, exactement. Laissée là,
-    // la base ferait publier le retrait de tout ce que la photo portait.
-    if (surMain === departDeLaBase && tete !== surMain) return { fait: 'inchangee' }
+    // la base ferait publier le retrait de tout ce que la photo portait. Une base avancée par la porte
+    // n'en est pas une : la tête est seulement restée au départ, et reculer jusqu'à elle mettrait le fil
+    // en conflit avec ce qu'il vient lui-même de faire entrer.
+    if (
+      surMain === departDeLaBase &&
+      (tete !== surMain || !estUnePhoto(await git(['log', '-1', '--format=%s', base], copie)))
+    )
+      return { fait: 'inchangee' }
     try {
       await git(['merge-base', '--is-ancestor', departDeLaBase, surMain], copie)
     } catch (erreur) {

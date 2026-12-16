@@ -83,6 +83,34 @@ describe('refusDePublication', () => {
     }
   })
 
+  it('des tests rouges : le test est nommé, et la réparation dite seulement si elle part', () => {
+    const projet = {
+      status: 'skipped',
+      reason: 'tests-rouges',
+      obstacles: { testsEnEchec: ['src/a.test.ts'] }
+    }
+    const repare = phraseDuRefus(refusDePublication(projet, { reparation: true })!)
+    expect(repare).toContain('src/a.test.ts')
+    expect(repare).toContain('rien à faire de ton côté')
+    expect(repare).not.toContain('/git')
+    const aLaMain = phraseDuRefus(refusDePublication(projet, { reparation: false })!)
+    expect(aLaMain).toContain('src/a.test.ts')
+    expect(aLaMain).toContain('/git')
+    expect(aLaMain).not.toContain('rien à faire')
+  })
+
+  it('un typage rouge : la première erreur est nommée, le nombre des autres aussi', () => {
+    const phrase = phraseDuRefus(
+      refusDePublication({
+        status: 'skipped',
+        reason: 'typage-rouge',
+        obstacles: { erreursDeTypage: ['src/a.ts: TS1: un', 'src/b.ts: TS2: deux'] }
+      })!
+    )
+    expect(phrase).toContain('src/a.ts: TS1: un')
+    expect(phrase).toContain('1 autre')
+  })
+
   it('un secret : nomme sa nature (le motif), jamais la valeur', () => {
     const refus = refusDePublication({
       status: 'skipped',
@@ -145,6 +173,42 @@ describe('porte d’un fil en copie (tour de chat)', () => {
     // Un fichier modifié à part dans le dossier partagé est aussi un refus de la porte : la raison le nomme.
     expect(refus?.raison).toContain('dossier partagé')
     expect(phraseDuRefus(refus!)).not.toContain('a.ts')
+  })
+
+  /*
+   * Mesuré le 2026-12-16 : quatre causes possibles listées entre parenthèses, aucun fichier nommé, et
+   * « Autowin lance lui-même un tour » affiché alors qu'aucun tour ne partait plus.
+   */
+  it('nomme le fichier qui bloque, et ne promet un tour que s’il part', () => {
+    const refus = {
+      status: 'skipped',
+      reason: 'porte-refusee',
+      obstacles: { nonCommites: ['src/main/git/git-apres-fil.ts'] }
+    }
+    const promis = refusDePublication(refus, { reparation: true })
+    expect(promis?.raison).toBe(
+      'src/main/git/git-apres-fil.ts est modifié mais pas commité dans le dossier partagé'
+    )
+    expect(promis?.action).toMatch(/^Autowin lance lui-même/u)
+    const dernier = refusDePublication(refus, { reparation: false })
+    expect(dernier?.raison).toBe(promis?.raison)
+    expect(dernier?.action).not.toMatch(/lance lui-même/u)
+    expect(dernier?.action).toContain('dès que ce fichier sera commité')
+  })
+
+  it('conflit et fichiers non commités : les deux se lisent, une longue liste s’arrête à trois', () => {
+    const refus = refusDePublication(
+      {
+        status: 'skipped',
+        reason: 'porte-refusee',
+        obstacles: { conflits: ['a.ts'], nonCommites: ['b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts'] }
+      },
+      { reparation: false }
+    )
+    expect(refus?.raison).toBe(
+      'main a changé les mêmes lignes que ce fil dans a.ts ; b.ts, c.ts, d.ts et 2 autres sont modifiés mais pas commités dans le dossier partagé'
+    )
+    expect(refus?.action).toContain('/git')
   })
 
   it('une porte qui attend (fichier non commité ailleurs) n’est pas un refus', () => {

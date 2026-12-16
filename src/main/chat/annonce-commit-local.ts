@@ -154,11 +154,12 @@ function dejaDitDansLeTourCourant(
 export function annonceRefusDuProjet(
   fil: FilDuRefus,
   conversationId: string,
-  projet: unknown
+  projet: unknown,
+  options: { reparation?: boolean } = {}
 ): boolean {
   // fix-ok: cause mesurée — un envoi parti avec une réserve (profil mal formé, rattachement refusé) ne
   // laissait aucune trace dans le fil : `refusDePublication` ne rend rien pour un envoi parti.
-  const refus = refusDePublication(projet)
+  const refus = refusDePublication(projet, options)
   if (refus) return annonceRefusAuFil(fil, conversationId, refus)
   const avertissement = avertissementDePublication(projet)
   return avertissement ? annonceAuFil(fil, conversationId, avertissement) : false

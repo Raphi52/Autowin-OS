@@ -15,6 +15,18 @@ export interface RefusDePublication {
   action: string
 }
 
+/** Ce qui retient un envoi, nommé : des fichiers, des tests ou des erreurs de typage. */
+export interface ObstaclesDeLEnvoi {
+  /** Main et le fil y ont changé les mêmes lignes. */
+  conflits?: readonly string[]
+  /** Modifiés par un autre travail dans le dossier partagé, sans être commités. */
+  nonCommites?: readonly string[]
+  /** `tests-rouges` : les fichiers de test en échec. */
+  testsEnEchec?: readonly string[]
+  /** `typage-rouge` : les erreurs nouvelles, `fichier: TSxxxx: message`. */
+  erreursDeTypage?: readonly string[]
+}
+
 /** Une cause reprise d'une erreur brute tient en une ligne : au-delà, le fil et le panneau débordent. */
 const LONGUEUR_MAX_CAUSE = 240
 
@@ -87,18 +99,87 @@ function refusDUneErreur(texte: string): RefusDePublication {
   }
 }
 
+const NOMS_MAX = 3
+
+function enumerer(fichiers: readonly string[]): string {
+  const reste = fichiers.length - NOMS_MAX
+  if (reste > 1) return `${fichiers.slice(0, NOMS_MAX).join(', ')} et ${reste} autres`
+  return fichiers.length > 1
+    ? `${fichiers.slice(0, -1).join(', ')} et ${fichiers[fichiers.length - 1]}`
+    : (fichiers[0] ?? '')
+}
+
+/**
+ * La porte d'une copie a refusé : les fichiers nommés, et la suite qui aura vraiment lieu. `reparation` à
+ * `false` : aucun tour ne partira seul (celui-ci était déjà la réparation), le promettre ferait attendre.
+ */
+function refusDeLaPorte(
+  obstacles: ObstaclesDeLEnvoi | undefined,
+  reparation: boolean | undefined
+): RefusDePublication {
+  const general = MOTIFS_SKIPPED['porte-refusee']
+  const conflits = obstacles?.conflits ?? []
+  const nonCommites = obstacles?.nonCommites ?? []
+  const pluriel = nonCommites.length > 1
+  const raisons = [
+    conflits.length
+      ? `main a changé les mêmes lignes que ce fil dans ${enumerer(conflits)}`
+      : undefined,
+    nonCommites.length
+      ? `${enumerer(nonCommites)} ${pluriel ? 'sont modifiés mais pas commités' : 'est modifié mais pas commité'} dans le dossier partagé`
+      : undefined
+  ].filter(Boolean)
+  const raison = raisons.join(' ; ') || general.raison
+  if (reparation !== false) return { titre: 'Envoi refusé', raison, action: general.action }
+  const action =
+    nonCommites.length && !conflits.length
+      ? `Ton travail est gardé dans la copie de ce fil. Autowin refera l'envoi seul dès que ${pluriel ? 'ces fichiers seront commités' : 'ce fichier sera commité'}.`
+      : 'Ton travail est gardé dans la copie de ce fil. Aucune autre réparation ne partira seule : relance /git.'
+  return { titre: 'Envoi refusé', raison, action }
+}
+
+/**
+ * Un contrôle rouge (tests, typage) : ce qui échoue est nommé, sinon l'utilisateur doit le chercher dans
+ * le panneau Git. La réparation n'est dite que si l'appelant sait qu'elle part.
+ */
+function refusDUnControle(
+  reason: 'tests-rouges' | 'typage-rouge',
+  obstacles: ObstaclesDeLEnvoi | undefined,
+  reparation: boolean | undefined
+): RefusDePublication {
+  const { raison, action } = MOTIFS_SKIPPED[reason]
+  const tests = obstacles?.testsEnEchec ?? []
+  const [premiere, ...autres] = obstacles?.erreursDeTypage ?? []
+  const nomme = tests.length
+    ? enumerer(tests)
+    : premiere &&
+      premiere.slice(0, LONGUEUR_MAX_CAUSE) +
+        (autres.length ? ` et ${autres.length} autre${autres.length > 1 ? 's' : ''}` : '')
+  return {
+    titre: 'Envoi refusé',
+    raison: nomme ? `${raison} (${nomme})` : raison,
+    action: reparation
+      ? 'Autowin lance lui-même un tour dans ce fil pour les corriger : rien à faire de ton côté.'
+      : action
+  }
+}
+
 /**
  * Le refus d'un compte rendu de publication, ou `undefined` si l'envoi est parti ou n'avait rien à
  * envoyer. Un « pas de distant », un « rien à publier » ou un travail seulement commité ne sont pas des
  * refus : les dire dans le fil ferait du bruit à chaque tour.
  */
-export function refusDePublication(resultat: unknown): RefusDePublication | undefined {
+export function refusDePublication(
+  resultat: unknown,
+  { reparation }: { reparation?: boolean } = {}
+): RefusDePublication | undefined {
   if (typeof resultat !== 'object' || resultat === null) return undefined
-  const { status, reason, detail, error } = resultat as {
+  const { status, reason, detail, error, obstacles } = resultat as {
     status?: unknown
     reason?: unknown
     detail?: unknown
     error?: unknown
+    obstacles?: ObstaclesDeLEnvoi
   }
   if (status === 'failed') return refusDUneErreur(typeof error === 'string' ? error : '')
   if (status !== 'skipped' || typeof reason !== 'string') return undefined
@@ -129,6 +210,9 @@ export function refusDePublication(resultat: unknown): RefusDePublication | unde
       action: 'Retire-le du travail, puis relance /git.'
     }
   }
+  if (reason === 'porte-refusee') return refusDeLaPorte(obstacles, reparation)
+  if (reason === 'tests-rouges' || reason === 'typage-rouge')
+    return refusDUnControle(reason, obstacles, reparation)
   const motif = MOTIFS_SKIPPED[reason]
   return motif ? { titre: 'Envoi refusé', ...motif } : undefined
 }

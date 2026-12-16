@@ -1,6 +1,13 @@
 import { controlesReussis } from './controles-de-publication.test-helpers'
 import { execFile } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -100,7 +107,7 @@ const porteDe = (
 })
 
 describe.each(['active', 'quittée'])('Git simulé — copie %s', (etat) => {
-  it.each(['interdit', 'copie absente', 'tests rouges', 'retrait', 'vérifié'])(
+  it.each(['interdit', 'copie absente', 'tests rouges', 'retrait', 'vérifié', 'sans push'])(
     'ne fait entrer que le contenu autorisé et contrôlé (%s)',
     async (cas) => {
       const depot = mkdtempSync(join(tmpdir(), 'copie-simulee-'))
@@ -148,7 +155,9 @@ describe.each(['active', 'quittée'])('Git simulé — copie %s', (etat) => {
         copie,
         traces: [],
         runGit: git,
-        refusDePublication: () => (interdit ? 'Sans commit ni push' : undefined),
+        refusDePublication: () =>
+          cas === 'sans push' ? 'Sans push' : interdit ? 'Sans commit ni push' : undefined,
+        ...(cas === 'sans push' ? { refusLocal: () => undefined } : {}),
         porte: { depot, publication: { ouvrir: async () => join(depot, 'publication'), fermer } },
         ouvrirCopie: async () => {
           if (cas === 'copie absente') throw new Error('copie occupée')
@@ -156,7 +165,9 @@ describe.each(['active', 'quittée'])('Git simulé — copie %s', (etat) => {
         },
         verifierAvantPublication: verifier
       })
-      const nombre = cas === 'vérifié' ? 1 : 0
+      // Entrer dans la branche locale n'envoie rien : « sans push » ne retient pas le travail.
+      const nombre = ['vérifié', 'sans push'].includes(cas) ? 1 : 0
+      expect(git.mock.calls.filter(([args]) => args.includes('push'))).toHaveLength(0)
       if (cas === 'interdit') expect(git).not.toHaveBeenCalled()
       expect(verifier).toHaveBeenCalledTimes(cas === 'interdit' || cas === 'copie absente' ? 0 : 1)
       expect(git.mock.calls.filter(([args]) => args.includes('commit'))).toHaveLength(nombre)
@@ -181,9 +192,14 @@ describe.each(['active', 'quittée'])('Git simulé — copie %s', (etat) => {
 })
 
 describe('fil sorti de sa copie — le travail laissé dedans entre dans le dépôt de la copie', () => {
-  it.each(['active', 'quittée'])(
-    'un contrôle absent retient la copie %s et sa base jusqu’au contrôle de la fusion',
-    async (etat) => {
+  it.each([
+    ['active', false],
+    ['quittée', false],
+    ['active', true],
+    ['quittée', true]
+  ])(
+    'un contrôle absent retient la copie %s jusqu’au contrôle de la fusion (un autre fil entré entre-temps : %s)',
+    async (etat, autreEntre) => {
       const { appli, metier, copie, dossierDeDonnees } = await filSortiDeSaCopie()
       const avant = await git(metier.depot, 'rev-parse', 'HEAD')
       const debut = await photographierDebutDeTour(
@@ -206,7 +222,11 @@ describe('fil sorti de sa copie — le travail laissé dedans entre dans le dép
       }
       const publier = etat === 'active' ? publierTourDeChat : publierLaCopieQuitteeDuFil
       const refus = await publier(entree)
-      expect(refus?.project).toMatchObject({ status: 'skipped', reason: 'controle-indisponible' })
+      expect(refus?.project).toMatchObject({
+        status: 'skipped',
+        reason: 'controle-indisponible',
+        detail: expect.stringMatching(/nouvel essai automatique, une fois/)
+      })
       expect(attendre).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           copie: etat === 'active' ? debut.repo : copie,
@@ -215,7 +235,14 @@ describe('fil sorti de sa copie — le travail laissé dedans entre dans le dép
       )
       expect(await git(metier.depot, 'rev-parse', 'HEAD')).toBe(avant)
       expect(readFileSync(join(copie, 'Regles.cs'), 'utf8')).toBe('class A {}\n')
+      if (autreEntre) {
+        writeFileSync(join(metier.depot, 'Autre.cs'), 'class B {}\n')
+        await git(metier.depot, 'add', 'Autre.cs')
+        await git(metier.depot, 'commit', '-q', '-m', 'un autre fil')
+      }
       const verifier = vi.fn(async (racine: string) => {
+        // La reprise juge la fusion avec la branche d'aujourd'hui, pas celle du premier refus.
+        expect(existsSync(join(racine, 'Autre.cs'))).toBe(autreEntre)
         expect(racine).not.toBe(copie)
         expect(racine).not.toBe(metier.depot)
         // Les fins de ligne de la copie de vérification suivent les filtres Git du poste.

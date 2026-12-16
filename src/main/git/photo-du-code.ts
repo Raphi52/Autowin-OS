@@ -24,6 +24,15 @@ import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { defaultGitRunner, type GitRunner } from '../runs/run-autoclose'
 
+/** Le sujet des photos. Une base de fil qui ne le porte pas, ni le suivant, est un passage de la porte. */
+const SUJET_DE_PHOTO = "Autowin — photo du code au début d'un tour"
+/** Le sujet d'une base tirée d'une photo, sans ce que le tour avait déjà écrit (`copie-de-tache.ts`). */
+export const SUJET_DE_BASE_REPRISE = 'Base de '
+
+/** Ce commit porte-t-il l'état du dossier partagé, travail non commité des autres compris ? */
+export const estUnePhoto = (sujet: string): boolean =>
+  sujet.startsWith(SUJET_DE_PHOTO) || sujet.startsWith(SUJET_DE_BASE_REPRISE)
+
 export const PREFIXE_PHOTOS = 'refs/autowin/tour/'
 
 /** Un identifiant de fil ne devient un segment de référence que s'il ne peut rien désigner d'autre. */
@@ -164,7 +173,7 @@ async function photographier(
             arbre,
             ...(parent ? ['-p', parent] : []),
             '-m',
-            `Autowin — photo du code au début d'un tour (${entree.conversationId})`
+            `${SUJET_DE_PHOTO} (${entree.conversationId})`
           ],
           repo,
           { env }

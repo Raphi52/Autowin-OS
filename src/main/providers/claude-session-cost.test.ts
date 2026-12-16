@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { attendreFichier } from '../gel/ecriture-hors-fil'
 import {
   coutDuTourDepuisCumul,
   imposerCheminMagasinCoutsDeSession,
@@ -99,10 +100,11 @@ describe('reprise d’une conversation après plus de 7 jours', () => {
     for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true })
   })
 
-  it('compte le coût du TOUR, pas le cumul de la session (125,16 $ → ~9 $)', () => {
+  it('compte le coût du TOUR, pas le cumul de la session (125,16 $ → ~9 $)', async () => {
     const dossier = mkdtempSync(join(tmpdir(), 'autowin-cout-session-'))
     dossiers.push(dossier)
-    imposerCheminMagasinCoutsDeSession(join(dossier, 'claude-session-cost.json'))
+    const chemin = join(dossier, 'claude-session-cost.json')
+    imposerCheminMagasinCoutsDeSession(chemin)
     const JOUR = 24 * 60 * 60 * 1000
     const le03 = Date.parse('2026-10-03T06:34:20Z')
     const le13 = le03 + 10 * JOUR
@@ -113,6 +115,12 @@ describe('reprise d’une conversation après plus de 7 jours', () => {
     // Le tour d'un AUTRE fil, après 7 jours, déclenche la purge.
     coutDuTourDepuisCumul('autre-session', 1, le03 + 8 * JOUR, sessionsDuChat)
 
-    expect(coutDuTourDepuisCumul(session, 125.16, le13, sessionsDuChat)).toBeCloseTo(9, 6)
+    const cout = coutDuTourDepuisCumul(session, 125.16, le13, sessionsDuChat)
+    // Une reprise après redémarrage ne dispose que du cumul effectivement écrit sur disque.
+    expect(await attendreFichier(chemin)).toBe(true)
+    expect(cout).toBeCloseTo(9, 6)
+    expect(JSON.parse(readFileSync(chemin, 'utf8'))).toMatchObject({
+      [session]: { lastTotalUsd: 125.16, updatedAt: le13 }
+    })
   })
 })

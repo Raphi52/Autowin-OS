@@ -9,7 +9,7 @@ import {
 } from '../chat/run-pilot-chat'
 import { creerAvisAvantTour } from '../chat/avis-avant-tour'
 import { modeleDuTour } from '../chat/modele-de-conversation'
-import { lancerLaReparationDuRefus } from '../chat/reparation-du-refus'
+import { decisionDeReparation, lancerLaReparationDuRefus } from '../chat/reparation-du-refus'
 import { controlerRetourDuLot } from '../chat/controle-lot-direct'
 import { jugementDuTour } from '../commands/jugement-plan'
 import type { SuiviDuPlan } from '../runs/relaunch-resumable-run'
@@ -21,8 +21,7 @@ import {
   refuserTourSiDossierDisparu,
   type IssueDuPassage
 } from '../conversations/bascule-dossier-conversation'
-import { photographierDebutDeTour, rapportDeRefus } from '../chat/chat-turn-publication'
-import { annonceRefusDuProjet } from '../chat/annonce-commit-local'
+import { photographierDebutDeTour } from '../chat/chat-turn-publication'
 import {
   lireAmont,
   autorisationDuFil,
@@ -309,39 +308,59 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
         const deFond = args[5]?.background === true
         const autoriser = (): ReturnType<typeof autorisationDuFil> =>
           autorisationDuFil(os, conversationId, { demande: demandeDuTour, deFond })
-        const { refus, demande } = autoriser()
-        const signaler = (motif: string): AutoCloseReport => {
-          const rapport = rapportDeRefus({ conversationId, turnId: resultat.turnId }, motif)
-          if (annonceRefusDuProjet(os.conversations, conversationId, rapport.project))
-            broadcast({ type: 'refresh', scope: 'chat', convId: conversationId })
+        // La porte d'une copie n'envoie rien : un « sans push » ne retient que le dossier partagé.
+        const refusDuPassage = (accord: ReturnType<typeof autoriser>): string | undefined =>
+          os.conversations.get(conversationId)?.copieDuFil ? accord.refusLocal : accord.refus
+        const accord = autoriser()
+        const refus = refusDuPassage(accord)
+        const { demande } = accord
+        const signaler = async (motif: string): Promise<AutoCloseReport | undefined> => {
+          const rapport = await os.refuserLaPublication(
+            { conversationId, turnId: resultat.turnId, repo: debutPublication?.repo },
+            motif
+          )
+          if (rapport) broadcast({ type: 'refresh', scope: 'chat', convId: conversationId })
           return rapport
         }
-        // Même sans photo de départ (réglage éteint), une copie laissée sur le poste doit être signalée.
-        if (
-          resultat.ok &&
-          !resultat.cancelled &&
-          refus &&
-          (debutPublication || lot || os.conversations.get(conversationId)?.copieDuFil)
-        ) {
-          publicationDuTour = Promise.resolve(signaler(refus))
+        // Même sans photo de départ, les traces du tour permettent de signaler le travail retenu.
+        if (resultat.ok && !resultat.cancelled && refus) {
+          publicationDuTour = signaler(refus)
         } else if (debutPublication && resultat.ok && !resultat.cancelled) {
           const debut = debutPublication
+          const tourRefuse = (
+            rapport: AutoCloseReport | undefined
+          ): Parameters<typeof decisionDeReparation>[0] => ({
+            rapport,
+            // Le texte du TOUR, pas la dernière parole humaine : une réparation ne se relance pas.
+            demande: demandeDuTour ?? '',
+            deFond,
+            lotDePlan:
+              lot || suiviDesPlans.coordinateur?.planDuFil(conversationId)?.role === 'enfant',
+            filOccupe: activeChatTurns.isInFlight(conversationId)
+          })
           const publier = (reprise?: TravailEnAttente): Promise<AutoCloseReport | undefined> => {
             const finPublication = publicationsEnVol.debut(conversationId)
             const rapportDuTour = os.publishChatTurn({
               conversationId,
               turnId: resultat.turnId,
               request: demande,
+              lancePar: demandeDuTour,
               compteRendu: resultat.text,
               debut,
+              seraRepare: (rapport) =>
+                Boolean(reparationDuRefus.envoyerTour) &&
+                decisionDeReparation(tourRefuse(rapport)).lancer,
               reprise,
               attendre: reprise
                 ? undefined
                 : (travail) => {
                     reprisesDePublication.attendre(conversationId, travail, () => {
                       if (activeChatTurns.isInFlight(conversationId)) return
-                      const retrait = autoriser().refus
-                      if (retrait) signaler(retrait)
+                      const retrait = refusDuPassage(autoriser())
+                      if (retrait)
+                        void signaler(retrait).catch((error) =>
+                          console.warn('[enchainement chat] refus non annoncé :', error)
+                        )
                       else void publier(travail)
                     })
                   },
@@ -370,11 +389,13 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
               // Ce que l'enchaînement n'a pas pu rendre à son fil : `/git` s'en charge, si
               // l'utilisateur l'a accordé (voir git-apres-fil.ts).
               .then((rapport) => {
+                const { demandesDuFil, lancePar, refus: retrait } = autoriser()
                 const decision = decisionGitApresFil({
-                  accord: os.gitApresFilActif() && !autoriser().refus,
+                  accord: os.gitApresFilActif() && !retrait,
                   deFond,
                   demande,
-                  demandesDuFil: autoriser().demandesDuFil,
+                  demandesDuFil,
+                  lancePar,
                   rapport
                 })
                 // Un lot de plan : sa passe tourne dans le CHEF, à la fin du plan.
@@ -407,15 +428,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
                   journal: (message, detail) =>
                     console.warn('[reparation du refus]', message, detail ?? '')
                 },
-                {
-                  conversationId,
-                  rapport,
-                  demande,
-                  deFond: args[5]?.background === true,
-                  lotDePlan:
-                    suiviDesPlans.coordinateur?.planDuFil(conversationId)?.role === 'enfant',
-                  filOccupe: activeChatTurns.isInFlight(conversationId)
-                }
+                { conversationId, ...tourRefuse(rapport) }
               )
             })
           }

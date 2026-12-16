@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentPilot } from './agent-pilot'
 import { configureAutowinAppDataBase } from '../app/app-data'
+import { attendreFichier } from '../gel/ecriture-hors-fil'
 import type { Message, SendOptions, SendResult } from '../providers/types'
 import { forgetChatSession } from '../runs/chat-session-store'
 import { oublierCompteRenduNonVu } from '../runs/compte-rendu-non-vu-store'
@@ -66,9 +67,11 @@ beforeEach(() => {
   racine = mkdtempSync(join(tmpdir(), 'compte-rendu-redemarrage-'))
   configureAutowinAppDataBase(racine)
 })
-afterEach(() => {
+afterEach(async () => {
   forgetChatSession(CONV)
   oublierCompteRenduNonVu(CONV)
+  // Les dépôts du tour partent en arrière-plan : le dossier se retire une fois qu’ils sont posés.
+  await attendreFichier()
   configureAutowinAppDataBase(undefined)
   if (racine) rmSync(racine, { recursive: true, force: true })
 })

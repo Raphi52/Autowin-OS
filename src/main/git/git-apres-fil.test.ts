@@ -9,7 +9,9 @@ import {
   lignesGitDuTour,
   noteATrier,
   commitsPublies,
+  autorisationDuFil,
   decisionGitApresFil,
+  publicationInterditeDans,
   estDepotAutowin,
   estUnDepotGit,
   depotsDesCopiesDeFil,
@@ -35,6 +37,33 @@ import type { AutoCloseReport, CommitLocal } from '../runs/run-autoclose'
 import { annonceCommitLocal } from '../chat/annonce-commit-local'
 import type { IssueDePasse } from './git-apres-fil-sans-tour'
 import { viderFichiersEnAttente } from '../gel/ecriture-hors-fil'
+import { composerPromptDeReparation } from '../chat/reparation-du-refus'
+import { promptDOrdre } from '../conversations/messages-entre-fils-app'
+import { creerPlan, lirePlanDeLots, promptDuLot, type PlanDeLots } from '../../shared/plan-de-lots'
+
+// Le journal des saisies du poste n'a rien à dire sur des fils inventés.
+const saisies = vi.hoisted(() => vi.fn((): { texte: string; origine?: string }[] => []))
+vi.mock('../store/journal-saisie', async (importer) => ({
+  ...(await importer<typeof import('../store/journal-saisie')>()),
+  lireSaisies: saisies
+}))
+
+/** Un plan réel d'un lot : le chef y écrit « sans push », comme dans 74 missions du registre. */
+function planDUnLot(): PlanDeLots {
+  const lu = lirePlanDeLots({
+    titre: 'Refonte du panneau',
+    contexte:
+      'Le panneau est refait en plusieurs lots qui s’emboîtent. Aucun commit manuel, aucun push par les lots.',
+    lots: [1, 2].map((rang) => ({
+      titre: `Partie ${rang}`,
+      demande: 'Refais cette partie du panneau, commit sur la branche, sans push.',
+      critere: 'Le panneau s’affiche comme la maquette, tests verts.',
+      fichiers: [`src/partie-${rang}.ts`]
+    }))
+  })
+  if (!lu.ok) throw new Error(lu.erreur)
+  return creerPlan(lu.plan, { id: 'plan-1', chef: 'chef', maintenant: 1 })
+}
 
 /** Un tour qui REMPLIT toutes les conditions : chaque test n'en casse qu'une. */
 function tourPublie(partiel: Partial<TourFini> = {}): TourFini {
@@ -183,7 +212,16 @@ describe('decisionGitApresFil — quand /git part tout seul', () => {
     'ne commit pas',
     'ne fais pas de commit',
     'Ne pas publier',
-    'pas de push ce soir'
+    'pas de push ce soir',
+    'Vérifie tout, sans rien commiter',
+    'Corrige, ni commit ni push',
+    'je ne veux pas qu’il soit push à tout le monde',
+    'ces fichiers ne doivent PAS être publiés',
+    'faut pas les push sur le repo',
+    'Interdit : modifier un fichier, commiter, pousser.',
+    'évite de pousser pour le moment',
+    'Fix it, but do not push',
+    'sort the copies without committing anything'
   ])('la demande « %s » interdit de publier : elle prime sur l’accord', (demande) => {
     expect(decisionGitApresFil(tourPublie({ demande }))).toEqual({
       lancer: false,
@@ -199,10 +237,17 @@ describe('decisionGitApresFil — quand /git part tout seul', () => {
     })
   })
 
-  it('une demande qui parle seulement de publication n’est pas une interdiction', () => {
-    expect(
-      decisionGitApresFil(tourPublie({ demande: 'Corrige le bandeau de publication' })).lancer
-    ).toBe(true)
+  it.each([
+    'Corrige le bandeau de publication',
+    // Un constat n'est pas un ordre : il bloquait le fil pour toute sa vie.
+    'Le correctif n’est commité nulle part, retrouve-le',
+    'rien n’est poussé depuis hier, regarde pourquoi',
+    'N’oublie pas de push à la fin',
+    'n’oublie pas de commiter',
+    'il faut pas oublier de pousser',
+    'tu dois pas casser le push'
+  ])('la demande « %s » parle de publication sans l’interdire', (demande) => {
+    expect(decisionGitApresFil(tourPublie({ demande })).lancer).toBe(true)
   })
   it.each([
     'Teste « sans commit ni push »',
@@ -218,6 +263,125 @@ describe('decisionGitApresFil — quand /git part tout seul', () => {
       lancer: false,
       raison: 'publication-interdite'
     })
+  })
+})
+
+/*
+ * UNE INTERDICTION NE VIENT QUE D'UNE PERSONNE. Mesuré le 2026-12-15, trois heures après la mise en
+ * service du contrôle : quatre fils refusés « par une demande du fil », et les quatre phrases étaient
+ * écrites par l'app (« Ne commite pas et ne pousse pas » du tour de réparation). Dans le registre des
+ * plans, 74 lots sur 480 portent un « sans push » ou un « aucun commit manuel » écrit par leur chef.
+ */
+describe('autorisationDuFil — qui a parlé', () => {
+  const source = (
+    fils: Record<string, string[]>,
+    contexte?: { chef?: string; deFond?: boolean }
+  ): Parameters<typeof autorisationDuFil>[0] => ({
+    autoCloseEnabled: () => true,
+    gitApresFilActif: () => true,
+    contextePublication: () => contexte ?? {},
+    conversations: {
+      get: (fil) =>
+        fils[fil] && { messages: fils[fil].map((content) => ({ role: 'user', content })) }
+    }
+  })
+  const reparation = composerPromptDeReparation('Conflit avec main : src/a.ts.')
+  const ordre = promptDOrdre({
+    id: 'msg-1',
+    de: 'conv-8',
+    texte: 'Commite tes fichiers, sans pousser.'
+  })
+  const reveil =
+    'RÉVEIL DU PLAN DE LOTS « Refonte » (plan-1) — message de l’app, pas de l’utilisateur.\nAucun push.'
+  const mission = promptDuLot(planDUnLot(), planDUnLot().lots[0]!)
+
+  it.each([
+    ['le tour de réparation', reparation],
+    ['un ordre d’un autre agent', ordre],
+    ['le réveil d’un plan', reveil]
+  ])('%s n’interdit rien au nom de l’utilisateur', (_nom, texte) => {
+    expect(publicationInterditeDans([texte])).toBe(true)
+    const vu = autorisationDuFil(source({ fil: ['Corrige la facture', texte] }), 'fil', {
+      demande: texte
+    })
+    expect(vu).toMatchObject({ demande: 'Corrige la facture' })
+    expect(vu.refus).toBeUndefined()
+  })
+
+  it('la consigne d’un redémarrage, écrite par l’agent, n’interdit rien, même des jours après', () => {
+    const consigne = 'Reprise après redémarrage. Vérifie en lecture seule, sans rien commiter.'
+    saisies.mockReturnValue([{ texte: 'Corrige' }, { texte: consigne, origine: 'redemarrage' }])
+    try {
+      const os = source({ fil: ['Corrige', consigne] })
+      expect(autorisationDuFil(os, 'fil', { demande: consigne })).toMatchObject({
+        demande: 'Corrige'
+      })
+      expect(autorisationDuFil(os, 'fil', { demande: consigne }).refus).toBeUndefined()
+      // Tapée par la personne, la même phrase interdit.
+      saisies.mockReturnValue([{ texte: consigne }])
+      expect(autorisationDuFil(source({ fil: [consigne] }), 'fil').interdit).toBe('commit')
+    } finally {
+      saisies.mockReturnValue([])
+    }
+  })
+
+  it('la mission d’un lot, rédigée par son chef, n’interdit rien ; la demande du chef décide', () => {
+    expect(publicationInterditeDans([mission])).toBe(true)
+    const contexte = { chef: 'chef' }
+    const libre = source({ chef: ['Refais le panneau'], fil: [mission] }, contexte)
+    expect(autorisationDuFil(libre, 'fil', { demande: mission }).refus).toBeUndefined()
+    const interdit = source({ chef: ['Refais, sans push'], fil: [mission] }, contexte)
+    expect(autorisationDuFil(interdit, 'fil', { demande: mission }).refus).toMatch(/interdite/i)
+  })
+
+  it('ce que la personne écrit dans le fil d’un lot compte toujours', () => {
+    const os = source(
+      { chef: ['Refais'], fil: [mission, 'finalement ne pousse pas'] },
+      { chef: 'chef' }
+    )
+    expect(autorisationDuFil(os, 'fil').refus).toMatch(/interdite/i)
+  })
+
+  it('un message de l’app après une interdiction humaine ne la lève pas', () => {
+    const os = source({ fil: ['Corrige sans commit ni push', reparation] })
+    expect(autorisationDuFil(os, 'fil', { demande: reparation }).refus).toMatch(/interdite/i)
+  })
+
+  it('un tour ordonné par un agent après un « /git » publie son propre travail', () => {
+    const os = source({ fil: ['/git', ordre] })
+    expect(autorisationDuFil(os, 'fil', { demande: ordre }).refus).toBeUndefined()
+    const commande = source({ fil: ['Corrige', '/git'] })
+    expect(autorisationDuFil(commande, 'fil', { demande: '/git' }).refus).toMatch(/second/i)
+  })
+
+  it.each([
+    ['Corrige, sans push', 'envoi'],
+    ['ne pousse rien', 'envoi'],
+    ['Corrige sans commit ni push', 'commit'],
+    ['ne pousse pas et ne commite rien', 'commit'],
+    ['Ne publie rien', 'commit'],
+    ['Corrige', undefined]
+  ])('« %s » interdit : %s', (demande, interdit) => {
+    const vu = autorisationDuFil(source({ fil: [demande] }), 'fil', { demande })
+    expect(vu.interdit).toBe(interdit)
+    expect(Boolean(vu.refus)).toBe(interdit !== undefined)
+    // L'entrée dans la branche locale n'envoie rien : seul un refus de commiter la ferme.
+    expect(Boolean(vu.refusLocal)).toBe(interdit === 'commit')
+  })
+  it('réglage éteint ou tour de fond : le passage automatique du chat reste fermé des deux côtés', () => {
+    const eteint = { ...source({ fil: ['Corrige, sans push'] }), gitApresFilActif: () => false }
+    expect(autorisationDuFil(eteint, 'fil')).toMatchObject({
+      interdit: 'envoi',
+      refusLocal: expect.stringMatching(/désactivée/)
+    })
+    const fond = autorisationDuFil(source({ fil: ['Corrige'] }), 'fil', { deFond: true })
+    expect(fond.refusLocal).toBe(fond.refus)
+  })
+
+  it('hors de son tour, un « /git » passé ne retient ni les commits ni les travaux du fil', () => {
+    expect(autorisationDuFil(source({ fil: ['Corrige', '/git'] }), 'fil').refus).toBeUndefined()
+    const interdit = source({ fil: ['Corrige sans push', '/git'] })
+    expect(autorisationDuFil(interdit, 'fil').refus).toMatch(/interdite/i)
   })
 })
 

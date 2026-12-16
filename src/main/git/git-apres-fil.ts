@@ -1,12 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { formeDuChemin } from '../fichiers/meme-chemin'
-import { estUnEnvoiDuModeAuto } from '../../shared/envoi-du-mode-auto'
-import { lireSaisies } from '../store/journal-saisie'
+import { estUnEnvoiDuModeAuto, type OrigineDeSaisie } from '../../shared/envoi-du-mode-auto'
+import { estComposeSansLUtilisateur } from './depot-cite-dans-le-message'
+import { lireSaisies, type SaisieJournalisee } from '../store/journal-saisie'
 import { anciennesReprises, type MessageDuFil } from './reprises-du-fil'
 import { deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
-import { estUneRepriseAutomatique } from '../chat/relance-taches-de-fond'
-import { estUnMessageDuPlan, type StatutDuPlan } from '../../shared/plan-de-lots'
+import type { StatutDuPlan } from '../../shared/plan-de-lots'
 import type { IssueDePasse } from './git-apres-fil-sans-tour'
 import type { AutoCloseReport, CommitLocal, GitRunner } from '../runs/run-autoclose'
 import { destinationDuPush, titreDuBandeau } from './titre-bandeau-git'
@@ -61,9 +61,36 @@ const DEJA_UNE_PUBLICATION = /^\s*\/(?:git|salvage)(?:\s|$)/iu
 /**
  * Une demande qui interdit de publier prime sur l'accord permanent. Vécu le 2026-10-01 :
  * « Ne publie rien : aucun commit, aucun push » a été lu comme une demande de publication.
+ *
+ * Une tournure par ligne. Les exclusions gardent les constats (« rien n'est poussé ») et les rappels
+ * (« n'oublie pas de push ») : lus comme des interdictions, ils fermaient le fil pour toute sa vie.
  */
-const PUBLICATION_INTERDITE =
-  /(?:^|[^\p{L}])(?:(?:ne\s+|n['’])(?:\p{L}+\s+)?(?:ni\s+)?|(?:sans(?:\s+faire)?(?:\s+(?:de|un|une|aucune?))?|aucune?|pas\s+de|interdiction\s+de)\s+|pas\s+d['’])(?:git\s+)?(?:commit|push|publi|pouss)/iu
+function interdictionDe(racines: string, noms: string): RegExp {
+  const geste = String.raw`(?:git\s+)?(?:${racines})`
+  // L'infinitif ou le nom, jamais le participe : « ni publié » constate, « ni publier » interdit.
+  const nomme = String.raw`(?:git\s+)?(?:${noms})(?!\p{L})`
+  const tournures = [
+    // « ne pousse pas », « ne surtout rien publier », « ne fais ni commit ni push »
+    String.raw`(?:ne\s+|n['’])(?!(?:est|sont|sera|seront|a|ai|as|ont|avait|avaient|était|étaient)\s)(?:(?:(?:surtout|pas|rien|jamais|plus)\s+){1,3}|\p{L}+\s+)?(?:ni\s+)?${geste}`,
+    // « je veux pas que tu push », « ne doivent pas être publiés », « faut pas les push »
+    String.raw`(?:faut|doi[ts]|doivent|devez|veux|voudrais|voulons)\s+(?:surtout\s+)?(?:pas|jamais|rien)\s+(?:(?:(?:que|tu|on|ils?|elles?|ça|ce|cela|rien|soit|soient|être|les?|la|en|y|faire|fasses?|fassent|de|du|un|une)\s+)|(?:qu|l|d)['’])*${geste}`,
+    // « sans rien commiter », « sans faire un commit », « aucun push »
+    String.raw`(?:sans(?:\s+(?:rien|faire|jamais|de|un|une|aucune?))*|aucune?)\s+${geste}`,
+    String.raw`(?<!(?:oubli|hésit|manqu)\p{L}*\s+)pas\s+(?:de\s+|d['’])${geste}`,
+    String.raw`ni\s+(?:de\s+)?${nomme}`,
+    String.raw`évite[rsz]?\s+(?:surtout\s+)?(?:de\s+|les?\s+|tout\s+)?${geste}`,
+    // « Interdit : modifier un fichier, commiter, pousser »
+    String.raw`(?:interdiction\s+de|interdit\s+(?:de\s|:))[^.\n]{0,160}?(?<!\p{L})${nomme}`,
+    String.raw`(?:do\s+not|don['’]?t|never|without|no)\s+(?:any\s+)?${geste}`
+  ]
+  return new RegExp(String.raw`(?<!\p{L})(?:${tournures.join('|')})`, 'iu')
+}
+const PUBLICATION_INTERDITE = interdictionDe(
+  'commit|push|publi|pouss',
+  'commit(?:er)?|push(?:er)?|publier|publication|pousser'
+)
+/** « sans push » laisse entrer le travail dans la branche locale, « sans commit » non. */
+const COMMIT_INTERDIT = interdictionDe('commit|publi', 'commit(?:er)?|publier|publication')
 
 export interface TourFini {
   /** L'accord du panneau Git. */
@@ -71,6 +98,8 @@ export interface TourFini {
   deFond: boolean
   /** Le dernier message de l'utilisateur. */
   demande: string
+  /** Les textes qui ont lancé ce tour, écrits ou non par lui. Absent = `demande`. */
+  lancePar?: readonly string[]
   /** Tous ses messages du fil : un « ne publie rien » du début vaut encore à la fin du fil. */
   demandesDuFil: readonly string[]
   /** Conservé pour les anciens appelants, jamais source d'autorisation. */
@@ -174,18 +203,25 @@ export function planTourneEncore(vu: FilDansUnPlan | undefined): boolean {
 
 /** Un message du fil interdit-il de publier ? Vaut pour toute la vie du fil. */
 export function publicationInterditeDans(textes: readonly string[]): boolean {
+  return interditDans(textes) !== undefined
+}
+
+/** Ce que ces messages interdisent : tout commit, ou seulement l'envoi vers le distant. */
+function interditDans(textes: readonly string[]): 'commit' | 'envoi' | undefined {
   // « sans `git push` » interdit l'envoi. La commande citée seule ne constitue pas une demande.
-  return textes.some((texte) =>
-    PUBLICATION_INTERDITE.test(
-      horsCitations(texte.replace(/`((?:git\s+)?(?:commit|push))`/giu, '$1'))
-    )
+  const lus = textes.map((texte) =>
+    horsCitations(texte.replace(/`((?:git\s+)?(?:commit|push))`/giu, '$1'))
   )
+  if (lus.some((texte) => COMMIT_INTERDIT.test(texte))) return 'commit'
+  return lus.some((texte) => PUBLICATION_INTERDITE.test(texte)) ? 'envoi' : undefined
 }
 
 function horsCitations(texte: string): string {
+  // Garder les apostrophes de « l'envoi » et « n'oublie » : elles ne délimitent pas une citation.
   return texte
     .replace(/^\s*>.*$/gm, '')
     .replace(/```[\s\S]*?```|`[^`\n]*`|«[^»]*»|“[^”]*”|"[^"\n]*"/gu, ' ')
+    .replace(/‘[^’\n]*’|(?<!\p{L})'[^'\n]*'(?!\p{L})/gu, ' ')
     .trim()
 }
 
@@ -198,37 +234,90 @@ interface SourcePublication {
   }
 }
 
-/** Un message automatique ne donne ni accord ni interdiction, même après un redémarrage. */
-function demandesHumaines(os: SourcePublication, fil: string, courante?: string): string[] {
-  const conversation = os.conversations.get(fil)
-  if (!conversation) return []
-  const reprises = anciennesReprises(fil, conversation.messages)
-  const rejouees = new Set(reprises.values())
-  const origines = new Map<string, boolean[]>()
-  const historiques: string[] = []
+interface ParolesDuFil {
+  /** Ce que l'utilisateur a écrit : seul à interdire, et à titrer le commit. */
+  humaines: string[]
+  /** Tout ce qui a lancé un tour, sauf une suggestion du mode auto. Le dernier est le tour jugé. */
+  tours: string[]
+}
+
+function texteDuTour(texte: string): boolean {
+  if (estUnEnvoiDuModeAuto(texte)) return false
+  const demande = horsCitations(texte)
+  return (
+    /[\p{L}\p{N}]/u.test(demande) && !/^(?:exemples?|ex\.?|citations?)\s*[:.]*$/iu.test(demande)
+  )
+}
+
+/** `rejouees` : les saisies d'anciennes reprises, journalisées comme des frappes avant leur marquage. */
+function originesDuJournal(
+  fil: string,
+  rejouees: ReadonlySet<SaisieJournalisee>
+): {
+  origines: Map<string, (OrigineDeSaisie | undefined)[]>
+  humaines: string[]
+} {
+  const origines = new Map<string, (OrigineDeSaisie | undefined)[]>()
+  const humaines: string[] = []
   for (const saisie of lireSaisies(fil, undefined, Infinity)) {
     if (rejouees.has(saisie)) continue
-    // Les orientations et les premiers messages peuvent être sortis de la fenêtre du chat.
-    if (!saisie.origine) historiques.push(saisie.texte)
-    if (saisie.voie === 'orientation') continue
-    const cle = saisie.texte.trim()
+    const { texte, origine, voie } = saisie
+    // Une orientation ou une frappe sortie de l'historique reste une décision de la personne.
+    if (!origine && texteDuTour(texte)) humaines.push(texte)
+    if (voie === 'orientation') continue
+    const cle = texte.trim()
     const suite = origines.get(cle) ?? []
-    suite.push(Boolean(saisie.origine))
+    suite.push(origine)
     origines.set(cle, suite)
   }
-  const messages = conversation.messages.filter((m) => m.role === 'user')
-  if (courante && courante.trim() !== messages.findLast((m) => !m.orientation)?.content.trim())
-    messages.push({ role: 'user', content: courante })
-  // La fenêtre peut être tronquée à gauche. Associer les occurrences depuis la fin.
-  const humaines: string[] = []
-  for (const message of messages.reverse()) {
-    if (reprises.has(message)) continue
-    if (message.orientation || !origines.get(message.content.trim())?.pop())
-      humaines.push(message.content)
-  }
-  return [...historiques, ...humaines.reverse()].filter(
-    (t) => !estUnEnvoiDuModeAuto(t) && /[\p{L}\p{N}]/u.test(horsCitations(t))
+  return { origines, humaines }
+}
+
+/**
+ * Le rôle `user` ne dit pas QUI a écrit. Une suggestion du mode auto ne vaut ni décision ni levée
+ * d'un refus ; un texte composé par l'app ou par un agent lance un tour, mais n'interdit rien.
+ */
+function parolesDuFil(os: SourcePublication, fil: string, courante?: string): ParolesDuFil {
+  const conversation = os.conversations.get(fil)
+  if (!conversation) return { humaines: [], tours: [] }
+  const reprises = anciennesReprises(fil, conversation.messages)
+  const { origines, humaines } = originesDuJournal(fil, new Set(reprises.values()))
+  // chat_send peut envoyer un texte libre sans en-tête. beginTurn conserve l'origine sur
+  // la réponse liée, y compris si un avis ou une orientation s'intercale ensuite.
+  const horsChat = new Set(
+    conversation.messages.flatMap((m) =>
+      m.role === 'assistant' && m.parentMessageId && m.runtime && !m.runtime.ouvertDepuisLeChat
+        ? [m.parentMessageId]
+        : []
+    )
   )
+  const messages: (MessageDuFil & { automatique?: boolean })[] = conversation.messages.filter(
+    (m) => m.role === 'user'
+  )
+  if (courante && messages.findLast((m) => !m.orientation)?.content.trim() !== courante.trim())
+    messages.push({ role: 'user', content: courante, automatique: true })
+  // L'historique peut être tronqué à gauche. Apparier depuis la fin, une occurrence à la fois.
+  const tours: string[] = []
+  const horsJournal: string[] = []
+  for (const message of messages.reverse()) {
+    const { content, automatique, messageId } = message
+    if (automatique || reprises.has(message) || (messageId && horsChat.has(messageId))) {
+      if (texteDuTour(content)) tours.push(content)
+      continue
+    }
+    // Donnée pendant un tour : elle n'en lance aucun, et ne consomme pas la saisie d'un texte identique.
+    if (message.orientation) {
+      if (texteDuTour(content) && !estComposeSansLUtilisateur(content)) horsJournal.push(content)
+      continue
+    }
+    const suite = origines.get(content.trim())
+    const connue = Boolean(suite?.length)
+    const origine = suite?.pop()
+    if (origine === 'mode-auto' || !texteDuTour(content)) continue
+    tours.push(content)
+    if (!connue && !estComposeSansLUtilisateur(content)) horsJournal.push(content)
+  }
+  return { tours: tours.reverse(), humaines: [...horsJournal.reverse(), ...humaines] }
 }
 
 type Motif = Exclude<
@@ -237,54 +326,86 @@ type Motif = Exclude<
 >
 
 /**
- * Une reprise ou un message de plan a le rôle user, mais Autowin l'a écrit : ni accord, ni interdiction.
- * fix-ok: cause mesurée — conv-2596 (2026-12-15) : « Ne commite pas et ne pousse pas », écrit par la
- * réparation d'un refus, interdisait pour toujours l'envoi qu'elle devait débloquer.
+ * Un texte composé par l'app ou par un agent est écarté ici aussi : la passe de fin de fil appelle
+ * cette décision sans passer par `parolesDuFil`, et il n'interdit rien au nom de l'utilisateur.
  */
-const ecritParAutowin = (texte: string): boolean =>
-  estUneRepriseAutomatique(texte) || estUnMessageDuPlan(texte)
-
-function motifDeRefus(tour: Omit<TourFini, 'rapport'>): Motif | undefined {
-  const humaines = [tour.demande, ...tour.demandesDuFil].filter((t) => !ecritParAutowin(t))
-  if (publicationInterditeDans(humaines)) return 'publication-interdite'
+function motifDeRefus(
+  tour: Omit<TourFini, 'rapport'>,
+  interdit = publicationInterditeDans(
+    [tour.demande, ...tour.demandesDuFil].filter((texte) => !estComposeSansLUtilisateur(texte))
+  )
+): Motif | undefined {
+  if (interdit) return 'publication-interdite'
   if (!tour.accord) return 'accord-absent'
   if (tour.deFond) return 'tour-de-fond'
-  if (DEJA_UNE_PUBLICATION.test(horsCitations(tour.demande))) return 'deja-une-publication'
+  const lancePar = tour.lancePar ?? [tour.demande]
+  if (lancePar.some((texte) => DEJA_UNE_PUBLICATION.test(horsCitations(texte))))
+    return 'deja-une-publication'
   return undefined
 }
 
+const COMMIT_REFUSE = 'commit interdit par une demande du fil'
+
+/** Sans point final : la phrase du fil (`phraseDuRefus`) le pose. */
 const explication: Record<Motif, string> = {
-  'publication-interdite': 'Publication interdite par une demande du fil.',
-  'accord-absent': 'Publication automatique désactivée ou demande humaine introuvable.',
-  'tour-de-fond': 'Un tour en arrière-plan ne publie pas.',
-  'deja-une-publication': 'La commande de publication ne déclenche pas un second envoi.'
+  'publication-interdite': 'publication interdite par une demande du fil',
+  'accord-absent': 'publication automatique désactivée ou demande humaine introuvable',
+  'tour-de-fond': 'un tour en arrière-plan ne publie pas',
+  'deja-une-publication': 'la commande de publication ne déclenche pas un second envoi'
 }
 
-/** Relire au départ, après toute attente et pour chaque origine d'une passe groupée. */
+export interface AutorisationDuFil {
+  demande: string
+  demandesDuFil: string[]
+  lancePar: string[]
+  /** Pourquoi rien ne part vers le distant. Absent = l'envoi est permis. */
+  refus?: string
+  /** Pourquoi rien n'entre non plus dans la branche locale. Un « sans push » seul ne le pose pas. */
+  refusLocal?: string
+  /** L'interdiction écrite par l'utilisateur, quel que soit l'état des réglages. */
+  interdit?: 'commit' | 'envoi'
+}
+
+/**
+ * Relire au départ, après toute attente et pour chaque origine d'une passe groupée. `demande` est le
+ * texte du tour jugé ; sans lui, c'est le travail déjà fait du fil qui est jugé (ses commits, sa copie),
+ * et un « /git » passé n'y retient rien.
+ */
 export function autorisationDuFil(
   os: SourcePublication,
   fil: string,
   options: { demande?: string; deFond?: boolean } = {}
-): { demande: string; demandesDuFil: string[]; refus?: string } {
+): AutorisationDuFil {
   const contexte = os.contextePublication?.(fil)
-  const locales = demandesHumaines(os, fil, options.demande)
+  const locales = parolesDuFil(os, fil, options.demande)
   const idChef = contexte?.chef
-  const chef = idChef && idChef !== fil ? demandesHumaines(os, idChef) : undefined
-  const demandesDuFil = [...(chef ?? []), ...locales]
   // Le texte de mission d'un lot est rédigé par le modèle, la demande vient du chef.
-  const demande = (chef ?? locales).at(-1) ?? ''
-  const motif = motifDeRefus({
-    accord:
-      os.autoCloseEnabled() &&
-      os.gitApresFilActif() &&
-      (chef ?? locales).some((texte) => !ecritParAutowin(texte)),
+  const chef = idChef && idChef !== fil ? parolesDuFil(os, idChef) : undefined
+  const { humaines } = chef ?? locales
+  const demandesDuFil = [...(chef?.humaines ?? []), ...locales.humaines]
+  const lancePar =
+    options.demande === undefined ? [] : [chef?.tours.at(-1) ?? '', locales.tours.at(-1) ?? '']
+  const demande = humaines.at(-1) ?? ''
+  const tour = {
+    accord: os.autoCloseEnabled() && os.gitApresFilActif() && humaines.length > 0,
     deFond: options.deFond === true || contexte?.deFond === true,
     demande,
-    demandesDuFil
-  })
-  const commandeDuLot = chef && DEJA_UNE_PUBLICATION.test(horsCitations(locales.at(-1) ?? ''))
-  const refus = motif ?? (commandeDuLot ? 'deja-une-publication' : undefined)
-  return { demande, demandesDuFil, ...(refus ? { refus: explication[refus] } : {}) }
+    demandesDuFil,
+    lancePar
+  }
+  const interdit = interditDans(demandesDuFil)
+  const refus = motifDeRefus(tour, interdit !== undefined)
+  const refusLocal = motifDeRefus(tour, interdit === 'commit')
+  return {
+    demande,
+    demandesDuFil,
+    lancePar,
+    ...(refus ? { refus: explication[refus] } : {}),
+    ...(refusLocal
+      ? { refusLocal: interdit === 'commit' ? COMMIT_REFUSE : explication[refusLocal] }
+      : {}),
+    ...(interdit ? { interdit } : {})
+  }
 }
 
 /**

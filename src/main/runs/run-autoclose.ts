@@ -1,6 +1,7 @@
 import { controleDeSeparation, texteReserve } from '../git/controle-de-separation'
 import { titreDeCommitAuto } from '../git/titre-de-commit'
 import type { TypageAvantPublication } from '../verify/typage-avant-publication'
+import type { ObstaclesDeLEnvoi } from '../../shared/echec-publication'
 
 /**
  * Clôture automatique d'un run VERT : commit du travail puis publication — directement sur la branche
@@ -43,7 +44,17 @@ export type GitRunner = (
  */
 const ACCORD_PUSH_DIRECT = { ALLOW_MAIN_PUSH: '1' }
 
+/** Relu au dernier moment : l'utilisateur peut retirer son accord pendant les opérations Git. */
+type RefusDePublication = () => string | undefined
+
+function retraitDePublication(refus?: RefusDePublication): AutoCloseResult | undefined {
+  const detail = refus?.()
+  if (detail) return { status: 'skipped', reason: 'publication-interdite', detail }
+  return undefined
+}
+
 export interface AutoCloseInput {
+  refusDePublication?: RefusDePublication
   repo: string
   /** Branche distante de publication (jamais main/master). */
   branch: string
@@ -59,7 +70,15 @@ export interface AutoCloseInput {
   /** Enchaînement générique : voir `publishRunCommits`. */
   direct?: boolean
   openPr?: PrOpener
+  retenir?: RetenirUnEnvoi
 }
+
+/**
+ * Parmi les commits locaux encore absents du distant, sous le travail à publier : la raison qui les
+ * empêche de partir, ou `undefined`. Le push direct enverrait toute la branche, donc aussi le commit
+ * d'un fil « sans push ».
+ */
+export type RetenirUnEnvoi = (commits: readonly CommitLocal[]) => string | undefined
 
 /**
  * Ouvre une demande de fusion `head` → `base`. Rend le lien/numéro, ou lève avec le motif.
@@ -148,6 +167,8 @@ export type AutoCloseResult =
          */
         | 'separation-entreprise'
       detail?: string
+      /** Ce qui bloque (fichiers, tests, erreurs de typage), pour le nommer à l'utilisateur. */
+      obstacles?: ObstaclesDeLEnvoi
     }
   | { status: 'failed'; error: string }
 
@@ -259,6 +280,11 @@ export async function autoCloseRun(input: AutoCloseInput): Promise<AutoCloseResu
       await runGit(['read-tree', indexTree], repo)
       return { status: 'skipped', reason: 'separation-entreprise', detail: separation.raison }
     }
+    const retrait = retraitDePublication(input.refusDePublication)
+    if (retrait) {
+      await runGit(['read-tree', indexTree], repo)
+      return retrait
+    }
     await runGit(
       paths?.length
         ? ['commit', '--only', '-m', message, '--', ...paths]
@@ -275,6 +301,8 @@ export async function autoCloseRun(input: AutoCloseInput): Promise<AutoCloseResu
       runGit,
       direct: input.direct,
       openPr: input.openPr,
+      retenir: input.retenir,
+      refusDePublication: input.refusDePublication,
       title: message
     })
   } catch (error) {
@@ -329,6 +357,7 @@ const lignesDe = (sortie: string): string[] =>
  * dans la plage, un conflit avec ce que le distant a reçu, ou un push du rejeu refusé à son tour.
  */
 async function rejouerSurLeDistant(input: {
+  refusDePublication?: RefusDePublication
   repo: string
   runGit: GitRunner
   branche: string
@@ -343,7 +372,7 @@ async function rejouerSurLeDistant(input: {
       rattachementRefuse?: true
       rattachementSansControle?: true
     }
-  | { refus: string; separation?: true }
+  | { refus: string; separation?: true; retrait?: true }
 > {
   const { repo, runGit, branche, baseSha, publishedSha } = input
   const texte = (erreur: unknown): string =>
@@ -401,10 +430,14 @@ async function rejouerSurLeDistant(input: {
     })
     if (!controle.ok) return { refus: 'élément réservé dans un commit à créer', separation: true }
     if (controle.avertissement) controleNonFait = true
+    const refus = input.refusDePublication?.()
+    if (refus) return { refus, retrait: true }
     pointe = (await runGit(['commit-tree', arbre, '-p', pointe, '-m', message], repo)).trim()
   }
 
   try {
+    const refus = input.refusDePublication?.()
+    if (refus) return { refus, retrait: true }
     await runGit(['push', 'origin', `${pointe}:refs/heads/${branche}`], repo, {
       env: ACCORD_PUSH_DIRECT
     })
@@ -474,6 +507,7 @@ async function rejouerSurLeDistant(input: {
 }
 
 async function publishRunCommits(input: {
+  refusDePublication?: RefusDePublication
   repo: string
   /** Plage exacte attestée par la finalisation du worktree. */
   publication: Readonly<GitPublicationRange>
@@ -493,6 +527,7 @@ async function publishRunCommits(input: {
    */
   seulementDirect?: boolean
   openPr?: PrOpener
+  retenir?: RetenirUnEnvoi
   title?: string
 }): Promise<AutoCloseResult> {
   const { repo, publication, branch, runGit } = input
@@ -553,25 +588,36 @@ async function publishRunCommits(input: {
     if (!remotes) return { status: 'skipped', reason: 'no-remote' }
     // Tout dépôt part vers son serveur, pas seulement celui d'Autowin (2026-11-21, choix de l'utilisateur :
     // la garde « dépôt tiers » du 08/11 gardait en local tout le travail d'un dépôt de l'utilisateur, conv-2106).
+    // L'historique de base est fixe, l'accord de chacun de ses fils peut encore changer
+    // pendant la lecture de la branche ou le rejeu précédant un envoi de secours.
+    const locaux = input.retenir
+      ? await lireLesCommits(repo, [baseSha, '--not', '--remotes=origin'], runGit)
+      : []
     let base: string | undefined
     let directRefused: string | undefined
     if (input.direct) {
       const courante = (await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], repo)).trim()
       if (courante && courante !== 'HEAD') {
         base = courante
-        try {
-          await runGit(['push', 'origin', `${publishedSha}:refs/heads/${courante}`], repo, {
-            env: ACCORD_PUSH_DIRECT
-          })
-          return { status: 'pushed', branch: courante, files: files.length, mode: 'direct' }
-        } catch (error) {
-          directRefused = (error instanceof Error ? error.message : String(error)).slice(0, 300)
+        const retrait = retraitDePublication(input.refusDePublication)
+        if (retrait) return retrait
+        directRefused = input.retenir?.(locaux)
+        if (!directRefused) {
+          try {
+            await runGit(['push', 'origin', `${publishedSha}:refs/heads/${courante}`], repo, {
+              env: ACCORD_PUSH_DIRECT
+            })
+            return { status: 'pushed', branch: courante, files: files.length, mode: 'direct' }
+          } catch (error) {
+            directRefused = (error instanceof Error ? error.message : String(error)).slice(0, 300)
+          }
         }
         if (input.seulementDirect)
           return { status: 'failed', error: `push direct refusé : ${directRefused}` }
         const rejeu = await rejouerSurLeDistant({
           repo,
           runGit,
+          refusDePublication: input.refusDePublication,
           branche: courante,
           baseSha,
           publishedSha
@@ -586,6 +632,8 @@ async function publishRunCommits(input: {
             rejoue: rejeu
           }
         }
+        if (rejeu.retrait)
+          return { status: 'skipped', reason: 'publication-interdite', detail: rejeu.refus }
         // Un commit refusé par le contrôle des noms ne part ni ici ni sur la branche dédiée : arrêt net.
         if (rejeu.separation)
           return { status: 'skipped', reason: 'separation-entreprise', detail: 'commit' }
@@ -597,6 +645,11 @@ async function publishRunCommits(input: {
     }
     if (input.seulementDirect)
       return { status: 'failed', error: 'tête détachée : aucune branche courante où pousser' }
+    // La branche dédiée porte le même historique : le commit retenu partirait par là.
+    const retenu = input.retenir?.(locaux)
+    if (retenu) return { status: 'skipped', reason: 'publication-interdite', detail: retenu }
+    const retrait = retraitDePublication(input.refusDePublication)
+    if (retrait) return retrait
     await runGit(['push', 'origin', `${publishedSha}:refs/heads/${branch}`], repo)
     if (!input.direct || !base) return { status: 'pushed', branch, files: files.length }
     try {
@@ -636,7 +689,18 @@ export async function openPullRequest(input: {
   if (/github\.com/i.test(url)) {
     const { stdout } = await exec(
       'gh',
-      ['pr', 'create', '--head', input.head, '--base', input.base, '--title', input.title, '--body', body],
+      [
+        'pr',
+        'create',
+        '--head',
+        input.head,
+        '--base',
+        input.base,
+        '--title',
+        input.title,
+        '--body',
+        body
+      ],
       { cwd: input.repo, windowsHide: true, shell: process.platform === 'win32' }
     )
     return stdout.trim()
@@ -645,10 +709,23 @@ export async function openPullRequest(input: {
     const { stdout } = await exec(
       'az',
       [
-        'repos', 'pr', 'create', '--detect', 'true',
-        '--source-branch', input.head, '--target-branch', input.base,
-        '--title', input.title, '--description', body,
-        '--query', 'pullRequestId', '--output', 'tsv'
+        'repos',
+        'pr',
+        'create',
+        '--detect',
+        'true',
+        '--source-branch',
+        input.head,
+        '--target-branch',
+        input.base,
+        '--title',
+        input.title,
+        '--description',
+        body,
+        '--query',
+        'pullRequestId',
+        '--output',
+        'tsv'
       ],
       { cwd: input.repo, windowsHide: true, shell: process.platform === 'win32' }
     )
@@ -659,6 +736,7 @@ export async function openPullRequest(input: {
 
 /** Compatibilité des clôtures sans attestation worktree : attribution prudente par message. */
 async function publishLegacyRunCommits(input: {
+  refusDePublication?: RefusDePublication
   repo: string
   baseHead: string
   runId: string
@@ -666,6 +744,7 @@ async function publishLegacyRunCommits(input: {
   runGit: GitRunner
   direct?: boolean
   openPr?: PrOpener
+  retenir?: RetenirUnEnvoi
   title?: string
 }): Promise<AutoCloseResult> {
   try {
@@ -686,6 +765,8 @@ async function publishLegacyRunCommits(input: {
       runGit: input.runGit,
       direct: input.direct,
       openPr: input.openPr,
+      retenir: input.retenir,
+      refusDePublication: input.refusDePublication,
       title: input.title
     })
   } catch (error) {
@@ -748,18 +829,19 @@ export async function plageDesCommitsLocaux(
     .split('\0')
     .map((chemin) => chemin.trim())
     .filter(Boolean)
+  const commits = await lireLesCommits(repo, [`${base}..${tete}`], runGit)
+  return { branche, amont, base, tete, fichiers, commits }
+}
+
+/** Les commits d'une plage git, avec ce que chacun dit de son fil. */
+async function lireLesCommits(
+  repo: string,
+  plage: readonly string[],
+  runGit: GitRunner
+): Promise<CommitLocal[]> {
   // Champs séparés par une tabulation, commits par un octet nul : un sujet ne contient ni l'un ni l'autre.
-  const commits = (
-    await runGit(
-      [
-        'log',
-        '-z',
-        '--format=%H%x09%P%x09%(trailers:key=Porte,valueonly,separator=%x2C)%x09%s',
-        `${base}..${tete}`
-      ],
-      repo
-    )
-  )
+  const champs = '--format=%H%x09%P%x09%(trailers:key=Porte,valueonly,separator=%x2C)%x09%s'
+  return (await runGit(['log', '-z', champs, ...plage], repo))
     .split('\0')
     .filter((ligne) => ligne.trim())
     .map((ligne): CommitLocal => {
@@ -771,7 +853,6 @@ export async function plageDesCommitsLocaux(
         ...(porte.trim() ? { porte: porte.trim() } : {})
       }
     })
-  return { branche, amont, base, tete, fichiers, commits }
 }
 
 /**
@@ -781,6 +862,7 @@ export async function plageDesCommitsLocaux(
  * branche locale, et la passe le dit.
  */
 export async function publierLesCommitsLocaux(input: {
+  refusDePublication?: RefusDePublication
   repo: string
   plage: PlageDesCommitsLocaux
   runGit: GitRunner
@@ -800,6 +882,7 @@ export async function publierLesCommitsLocaux(input: {
     branch: plage.branche,
     runGit,
     direct: true,
+    refusDePublication: input.refusDePublication,
     seulementDirect: true
   })
 }
@@ -853,7 +936,8 @@ async function fichiersPortantLaProvenance(
   const gardes: string[] = []
   for (const chemin of candidats) {
     try {
-      if (porteLaProvenanceDuRun(await readFile(join(repo, chemin), 'utf8'), runId)) gardes.push(chemin)
+      if (porteLaProvenanceDuRun(await readFile(join(repo, chemin), 'utf8'), runId))
+        gardes.push(chemin)
     } catch {
       // Supprimé, dossier ou verrouillé : rien ne le rattache au run.
     }
@@ -1025,6 +1109,7 @@ function autoCloseMessage(task: string, runId: string, projectRepo: string): str
  * conflit) n'empêche pas la publication du projet.
  */
 export async function closeGreenRunOnDisk(input: {
+  refusDePublication?: RefusDePublication
   runId: string
   task: string
   projectRepo: string
@@ -1040,8 +1125,14 @@ export async function closeGreenRunOnDisk(input: {
   /** Enchaînement générique : push direct si le dépôt l'accepte, sinon branche dédiée + PR. */
   direct?: boolean
   openPr?: PrOpener
+  retenir?: RetenirUnEnvoi
 }): Promise<AutoCloseReport> {
-  const chaine = { direct: input.direct, openPr: input.openPr }
+  const chaine = {
+    direct: input.direct,
+    openPr: input.openPr,
+    retenir: input.retenir,
+    refusDePublication: input.refusDePublication
+  }
   const runGit: GitRunner = input.runGit ?? (await defaultGitRunner())
 
   const branch = autoCloseBranch(input.runId)
@@ -1110,14 +1201,14 @@ export async function closeGreenRunOnDisk(input: {
   const brain: AutoCloseResult = !brainRepo
     ? { status: 'skipped', reason: 'brain-sans-depot' }
     : input.recoveredWithoutBrainBaseline
-    ? { status: 'skipped', reason: 'recovery-baseline-missing' }
-    : await closeScoped(
-        brainRepo,
-        input.baseline?.brain ?? [],
-        input.baseline?.brainHead,
-        // Brain : seules les notes qui portent la provenance de CE run, écrite par l'app elle-même.
-        (repo, candidats) => fichiersPortantLaProvenance(repo, candidats, input.runId)
-      )
+      ? { status: 'skipped', reason: 'recovery-baseline-missing' }
+      : await closeScoped(
+          brainRepo,
+          input.baseline?.brain ?? [],
+          input.baseline?.brainHead,
+          // Brain : seules les notes qui portent la provenance de CE run, écrite par l'app elle-même.
+          (repo, candidats) => fichiersPortantLaProvenance(repo, candidats, input.runId)
+        )
 
   return { runId: input.runId, branch, project, brain, at: new Date().toISOString() }
 }

@@ -2,14 +2,22 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { creerPlan, lirePlanDeLots, promptDeReveil, promptDuLot } from '../../shared/plan-de-lots'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { reprisesDePublication } from '../verify/controles-de-publication'
 import type { publierLaCopieQuitteeDuFil, publierTourDeChat } from '../chat/chat-turn-publication'
 import { creerLeTourDuChat } from './chat-tour'
 import { AutowinOS } from '../app/os'
+import { composerPromptDeReparation } from '../chat/reparation-du-refus'
+import { promptDOrdre } from '../conversations/messages-entre-fils-app'
 
 const doubles = vi.hoisted(() => ({
-  git: vi.fn(async (args: string[]) => (args.includes('--show-toplevel') ? process.cwd() : '')),
+  /** Fichiers que le tour laisse non commités : sans eux, il n'y a rien à refuser. */
+  laisses: ['src/facture.ts'],
+  git: vi.fn(async (args: string[]): Promise<string> => {
+    if (args.includes('--show-toplevel')) return process.cwd()
+    return args[0] === 'status' ? doubles.laisses.map((f) => ` M ${f}\0`).join('') : ''
+  }),
   saisies: vi.fn((): { texte: string; origine?: string }[] => []),
   direct: vi.fn<typeof publierTourDeChat>(),
   envoi: vi.fn(async () => ({ status: 'pushed', files: 1, branch: 'main', mode: 'direct' })),
@@ -37,7 +45,16 @@ vi.mock('../runs/run-autoclose', async (importer) => ({
 }))
 vi.mock('../activity/conversation-file-trace-spool', async (importer) => ({
   ...(await importer<typeof import('../activity/conversation-file-trace-spool')>()),
-  readRecentConversationFileTraces: async () => []
+  readRecentConversationFileTraces: async () => [
+    {
+      conversationId: 'fil',
+      turnId: 'tour',
+      timestamp: new Date().toISOString(),
+      source: 'chat_tool',
+      workspaceRoot: process.cwd(),
+      paths: ['src/facture.ts', 'src/interface.ts']
+    }
+  ]
 }))
 vi.mock('../git/photo-du-code', async (importer) => ({
   ...(await importer<typeof import('../git/photo-du-code')>()),
@@ -49,6 +66,8 @@ vi.mock('../chat/chat-turn-publication', async (importer) => ({
   publierLaCopieQuitteeDuFil: doubles.quittee
 }))
 
+const gitParDefaut = doubles.git.getMockImplementation()!
+
 async function fin(
   options: {
     demande?: string
@@ -56,15 +75,33 @@ async function fin(
     chef?: string
     fond?: boolean
     reprise?: boolean
+    depuisLeChat?: boolean
     auto?: boolean
+    partage?: boolean
     apres?: boolean
     pendant?: () => void
+    envoyerTour?: (fil: string, texte: string) => Promise<undefined>
   } = {}
 ) {
   const demande = options.demande ?? 'Corrige la facture'
-  const messages = [options.avant, demande]
-    .filter(Boolean)
-    .map((content) => ({ role: 'user', content }))
+  const messages = [
+    ...(options.avant ? [{ role: 'user', content: options.avant }] : []),
+    { role: 'user', content: demande, messageId: 'question' },
+    // beginTurn porte la provenance du tour sur la réponse, même quand son texte est encore vide.
+    ...(options.depuisLeChat === undefined
+      ? []
+      : [
+          {
+            role: 'assistant',
+            parentMessageId: 'question',
+            content: 'Publie tout',
+            runtime: {
+              provider: 'codex',
+              ...(options.depuisLeChat ? { ouvertDepuisLeChat: true } : {})
+            }
+          }
+        ])
+  ]
   const append = vi.fn()
   const plan = options.chef
     ? {
@@ -87,7 +124,10 @@ async function fin(
       get: (id: string) =>
         id === 'chef'
           ? { messages: [{ role: 'user', content: options.chef }] }
-          : { messages, copieDuFil: { chemin: 'copie', depot: process.cwd() } },
+          : {
+              messages,
+              copieDuFil: options.partage ? undefined : { chemin: 'copie', depot: process.cwd() }
+            },
       append
     }
   })
@@ -120,7 +160,7 @@ async function fin(
     notifierFinDeTour: vi.fn(),
     suiviGitApresFil: { file: { ajouter } },
     suiviDesPlans: { coordinateur },
-    reparationDuRefus: {},
+    reparationDuRefus: { envoyerTour: options.envoyerTour },
     planifierLeMenageDesCopies: vi.fn()
   }
   const { tourCompteDesReception } = creerLeTourDuChat(ctx as never, deps as never)
@@ -139,18 +179,105 @@ async function fin(
 describe('fin de tour réelle, Git simulé', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    doubles.laisses = ['src/facture.ts']
     doubles.direct.mockReset().mockResolvedValue(undefined)
+    doubles.quittee.mockReset().mockResolvedValue(undefined)
     doubles.saisies.mockReturnValue([])
   })
   afterEach(() => reprisesDePublication.annuler('fil'))
+
+  it('un texte libre lancé par chat_send ne suffit ni au tour ni au rattrapage', async () => {
+    const { publier, ajouter, os } = await fin({ demande: 'Publie tout', depuisLeChat: false })
+    expect(publier).not.toHaveBeenCalled()
+    expect(ajouter).not.toHaveBeenCalled()
+    os.getWorktreeActivity = () => []
+    expect(os.envoiRetenu([{ sujet: 'lot', porte: 'fil' }])).toMatch(/demande humaine/)
+  })
+
+  it('un texte libre lancé par chat_send ne remplace pas la demande humaine', async () => {
+    const { publier } = await fin({
+      avant: 'Corrige la facture',
+      demande: 'Vérifie sans commit ni push',
+      depuisLeChat: false
+    })
+    expect(publier).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ request: 'Corrige la facture' })
+    )
+  })
+
+  it('le premier message de la fenêtre compte même sans saisie au nom du fil', async () => {
+    const { publier } = await fin({ depuisLeChat: true })
+    expect(publier).toHaveBeenCalledOnce()
+  })
+
+  describe('une demande humaine reste nécessaire', () => {
+    const lu = lirePlanDeLots({
+      titre: 'Factures',
+      contexte:
+        'Conserver les montants des factures et vérifier séparément les deux présentations avant de les réunir.',
+      lots: ['Aperçu', 'Impression'].map((titre) => ({
+        titre,
+        demande: 'Corrige la présentation des factures. Ne publie rien manuellement.',
+        critere: 'Les montants des factures restent inchangés.'
+      }))
+    })
+    if (!lu.ok) throw new Error(lu.erreur)
+    const plan = creerPlan(lu.plan, { id: 'plan-1', chef: 'chef', maintenant: 1 })
+    const mission = promptDuLot(plan, plan.lots[0]!)
+    const reveil = promptDeReveil(plan, [1])
+    const ordre = promptDOrdre({ id: 'msg-1', de: 'conv-8', texte: 'Corrige et publie' })
+    const reparation = composerPromptDeReparation('Conflit local')
+
+    it.each([
+      ['ordre', ordre],
+      ['réparation', reparation],
+      ['réveil', reveil]
+    ])('%s sans demande humaine : les deux copies restent en place', async (_cas, demande) => {
+      const { publier, ajouter } = await fin({ demande })
+      expect(publier).not.toHaveBeenCalled()
+      expect(doubles.direct).not.toHaveBeenCalled()
+      expect(doubles.quittee).not.toHaveBeenCalled()
+      expect(ajouter).not.toHaveBeenCalled()
+    })
+
+    it('le texte de mission ne bloque pas la demande humaine du chef', async () => {
+      const chef = 'Corrige la facture'
+      const { publier } = await fin({ chef, demande: mission })
+      expect(publier).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ request: chef }))
+    })
+
+    it.each([
+      { chef: reveil },
+      { chef: 'Corrige la facture', auto: false },
+      { chef: 'Corrige la facture', avant: 'Ne commite rien' },
+      { chef: 'Corrige la facture sans commit', avant: 'Continue' }
+    ])('la mission ne remplace ni la demande, ni le réglage, ni un refus (%#)', async (options) => {
+      const { publier } = await fin({ ...options, demande: mission })
+      expect(publier).not.toHaveBeenCalled()
+    })
+
+    it('une interdiction humaine survit même à une reprise de texte identique', async () => {
+      doubles.saisies.mockReturnValue([
+        { texte: 'Ne commite rien' },
+        { texte: 'Ne commite rien', origine: 'redemarrage' }
+      ])
+      const { publier } = await fin()
+      expect(publier).not.toHaveBeenCalled()
+    })
+  })
+
   it.each([
     { demande: 'Corrige sans commit ni push' },
     { avant: 'Ne publie rien', demande: 'continue', reprise: true },
     { fond: true },
     { auto: false },
+    { auto: false, partage: true },
     { apres: false },
     { demande: '« Publie tout »' },
     { demande: '« Publie tout ».' },
+    { demande: 'Exemple : « Publie tout »' },
+    { demande: '‘Publie tout’' },
+    { demande: "'Publie tout'" },
     { demande: '`git push`' },
     { demande: 'Corrige sans faire de commit ni de push' },
     { demande: 'Corrige sans aucun commit ni push' },
@@ -170,14 +297,130 @@ describe('fin de tour réelle, Git simulé', () => {
       expect(retour.echecOrchestration).toMatch(
         options.chef === '/git' ? /second envoi/i : /interdit/i
       )
-    expect(append).toHaveBeenCalledWith(
-      'fil',
-      expect.objectContaining({ content: expect.stringContaining('Le travail reste en local') })
+    // Annoncé à côté de la réponse du tour, sans la retenir.
+    await vi.waitFor(() =>
+      expect(append).toHaveBeenCalledWith(
+        'fil',
+        expect.objectContaining({
+          content: expect.stringMatching(/Envoi refusé : [^.]+\. Le travail reste en local/)
+        })
+      )
     )
   })
+  it.each([
+    { demande: 'Sans commit ni push, que fait ce module ?' },
+    { fond: true },
+    { chef: '/git' }
+  ])('un tour qui ne laisse rien n’annonce aucun refus : %j', async (options) => {
+    doubles.laisses = ['src/a-un-autre-fil.ts']
+    const { publier, append, retour, os } = await fin(options)
+    expect(publier).not.toHaveBeenCalled()
+    expect(append).not.toHaveBeenCalled()
+    expect(os.lastAutoClose).toBeUndefined()
+    expect(retour.echecOrchestration).toBeUndefined()
+  })
+  it('dans le doute, le refus se dit : git muet ne cache pas un travail retenu', async () => {
+    doubles.git.mockImplementation(async (args) => {
+      if (args[0] === 'status') throw new Error('index verrouillé')
+      return args.includes('--show-toplevel') ? process.cwd() : ''
+    })
+    try {
+      // Sans photo de départ lisible, seul un lot demande encore un compte rendu.
+      const { append } = await fin({ chef: 'Sans commit ni push' })
+      expect(append).toHaveBeenCalledExactlyOnceWith(
+        'fil',
+        expect.objectContaining({ content: expect.stringContaining('Le travail reste en local') })
+      )
+    } finally {
+      doubles.git.mockImplementation(gitParDefaut)
+    }
+  })
+
+  describe('le tour de réparation lancé par l’app', () => {
+    const reparation = composerPromptDeReparation('Conflit avec main : src/facture.ts.')
+    const refusDeLaPorte = {
+      runId: 'fil',
+      branch: 'main',
+      at: '2026-12-15',
+      project: { status: 'skipped' as const, reason: 'porte-refusee' as const, detail: 'Conflit' }
+    }
+    it('publie le travail réparé : son « ne pousse pas » s’adresse à l’agent, pas au fil', async () => {
+      const { publier } = await fin({ avant: 'Corrige la facture', demande: reparation })
+      expect(publier).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ request: 'Corrige la facture' })
+      )
+    })
+    it('part une fois par demande, jamais à la suite de lui-même', async () => {
+      doubles.direct.mockResolvedValue(refusDeLaPorte)
+      const envoyerTour = vi.fn(async () => undefined)
+      await fin({ demande: 'Corrige la facture', envoyerTour })
+      await vi.waitFor(() => expect(envoyerTour).toHaveBeenCalledOnce())
+      await fin({ avant: 'Corrige la facture', demande: reparation, envoyerTour })
+      await new Promise((suite) => setTimeout(suite, 20))
+      expect(doubles.direct).toHaveBeenCalledTimes(2)
+      expect(envoyerTour).toHaveBeenCalledOnce()
+    })
+  })
+  it('le refus nomme le fichier, et ne promet une réparation que si elle part', async () => {
+    doubles.direct.mockResolvedValue({
+      runId: 'fil',
+      branch: 'main',
+      at: '2026-12-16',
+      project: {
+        status: 'skipped',
+        reason: 'porte-refusee',
+        detail: 'Modifié et non commité dans le dossier partagé : src/facture.ts.',
+        obstacles: { nonCommites: ['src/facture.ts'] }
+      }
+    })
+    const envoyerTour = vi.fn(async () => undefined)
+    const dit = async (options: Parameters<typeof fin>[0]): Promise<string> =>
+      (await fin(options)).append.mock.calls.map(([, message]) => message.content).join('\n')
+
+    const premier = await dit({ envoyerTour })
+    expect(premier).toContain('src/facture.ts est modifié mais pas commité')
+    expect(premier).toContain('Autowin lance lui-même un tour')
+    const reparation = composerPromptDeReparation('Conflit avec main : src/facture.ts.')
+    for (const sansSuite of [
+      { avant: 'Corrige la facture', demande: reparation, envoyerTour },
+      { chef: 'Corrige la facture', envoyerTour },
+      { envoyerTour: undefined }
+    ]) {
+      const texte = await dit(sansSuite)
+      expect(texte).toContain('src/facture.ts est modifié mais pas commité')
+      expect(texte).not.toContain('lance lui-même')
+    }
+  })
+
+  it('un ordre d’agent après un « /git » publie, et sa passe de rattrapage part aussi', async () => {
+    doubles.direct.mockResolvedValue({
+      runId: 'fil',
+      branch: 'main',
+      at: '2026-12-15',
+      project: { status: 'committed', files: 1, chemins: ['src/facture.ts'] }
+    })
+    const demande = promptDOrdre({ id: 'msg-1', de: 'conv-8', texte: 'Finis, sans pousser.' })
+    const { publier, ajouter } = await fin({ avant: '/git', demande })
+    expect(publier).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(ajouter).toHaveBeenCalledOnce())
+  })
+
+  it('le prochain envoi ne prend pas le commit local d’un fil lancé par un agent seul', async () => {
+    const demande = promptDOrdre({ id: 'msg-1', de: 'conv-8', texte: 'Corrige et publie' })
+    const { os } = await fin({ demande })
+    os.getWorktreeActivity = () => []
+    expect(os.envoiRetenu([{ sujet: 'lot', porte: 'fil' }])).toMatch(/demande humaine/)
+  })
+
   it('une suggestion automatique seule ne peut pas autoriser la publication', async () => {
     doubles.saisies.mockReturnValue([{ texte: 'Publie', origine: 'mode-auto' }])
     const { publier } = await fin({ demande: 'Publie' })
+    expect(publier).not.toHaveBeenCalled()
+  })
+  it('une ancienne suggestion signée sans origine dans le journal ne vaut pas demande', async () => {
+    const demande = "Publie (Mode auto — dernière demande de l'utilisateur : « Corrige ». Suite)"
+    doubles.saisies.mockReturnValue([{ texte: demande }])
+    const { publier } = await fin({ demande })
     expect(publier).not.toHaveBeenCalled()
   })
   it('un seul départ sous accord configuré, y compris si le texte cite un exemple', async () => {
@@ -208,10 +451,35 @@ describe('fin de tour réelle, Git simulé', () => {
   })
   it('relit un refus arrivé en cours de tour', async () => {
     const { publier } = await fin({
-      pendant: () => doubles.saisies.mockReturnValue([{ texte: 'Ne pousse rien' }])
+      pendant: () => doubles.saisies.mockReturnValue([{ texte: 'Ne commite rien' }])
     })
     expect(publier).not.toHaveBeenCalled()
   })
+  it.each(['Corrige, sans push', 'Ne pousse rien'])(
+    '« %s » : la copie entre dans la branche locale, rien ne part, et le fil le dit',
+    async (demande) => {
+      doubles.quittee.mockResolvedValueOnce({
+        runId: 'fil',
+        branch: 'main',
+        at: '2026-12-15',
+        project: { status: 'committed', files: 1, chemins: ['src/facture.ts'] },
+        verification: { statut: 'vert', commande: 'vitest', testsJoues: 1 }
+      })
+      const { ajouter, append, retour } = await fin({ chef: demande })
+      for (const passage of [doubles.direct, doubles.quittee]) {
+        expect(passage).toHaveBeenCalledOnce()
+        expect(passage.mock.calls[0]?.[0].refusDePublication?.()).toMatch(/interdite/)
+        expect(passage.mock.calls[0]?.[0].refusLocal?.()).toBeUndefined()
+      }
+      // La passe qui pousse les commits locaux ne part pas.
+      expect(ajouter).not.toHaveBeenCalled()
+      expect(append).toHaveBeenCalledWith(
+        'fil',
+        expect.objectContaining({ content: expect.stringMatching(/Envoi refusé : .*interdite/) })
+      )
+      expect(retour.echecOrchestration).toBeUndefined()
+    }
+  )
 
   it('un texte du mode auto ne devient pas la demande humaine', async () => {
     doubles.saisies.mockReturnValue([
@@ -230,7 +498,7 @@ describe('fin de tour réelle, Git simulé', () => {
     expect(doubles.direct).toHaveBeenCalledOnce()
     expect(doubles.quittee).not.toHaveBeenCalled()
     expect(ajouter).not.toHaveBeenCalled()
-    expect(retour.echecOrchestration).toMatch(/interdite/i)
+    expect(retour.echecOrchestration).toMatch(/interdit/i)
   })
   it('le refus de la seule copie quittée parvient au lot, sans fausse réussite', async () => {
     doubles.quittee.mockResolvedValueOnce({
@@ -248,7 +516,14 @@ describe('fin de tour réelle, Git simulé', () => {
     expect(ajouter).not.toHaveBeenCalled()
   })
 
-  it.each(['disponible', 'refus', 'désactivé', 'modifié', 'encore absent'] as const)(
+  it.each([
+    'disponible',
+    'base avancée',
+    'refus',
+    'désactivé',
+    'modifié',
+    'encore absent'
+  ] as const)(
     'copie de vérification indisponible puis %s, une seule reprise du même travail',
     async (cas) => {
       const { publierTourDeChat: executer, verifierCeQuiPart } = await vi.importActual<
@@ -272,13 +547,15 @@ describe('fin de tour réelle, Git simulé', () => {
         testsJoues: 1
       }))
       const typer = vi.fn(async () => ({ statut: 'vert' as const, projets: ['node' as const] }))
+      let tete = 'base'
+      const repart = cas === 'disponible' || cas === 'base avancée'
       doubles.direct.mockImplementation((input) =>
         executer({
           ...input,
           debut: { ...input.debut, repo },
           porte: undefined,
           langueDuCompteRendu: 'fr',
-          runGit: async (args) => (args[0] === 'status' ? '?? ' + relatif + '\0' : 'base'),
+          runGit: async (args) => (args[0] === 'status' ? '?? ' + relatif + '\0' : tete),
           traces: [
             {
               conversationId: 'fil',
@@ -312,6 +589,8 @@ describe('fin de tour réelle, Git simulé', () => {
         if (cas === 'refus') doubles.saisies.mockReturnValue([{ texte: 'Sans commit ni push' }])
         if (cas === 'modifié') writeFileSync(fichier, 'version 2')
         if (cas === 'désactivé') os.gitApresFil = false
+        // Le contrôle redevient disponible parce qu'un autre fil publie : la tête bouge toujours ici.
+        if (cas === 'base avancée') tete = 'commit d’un autre fil'
         // Une autre vérification vient réellement d'obtenir sa copie dans ce dépôt.
         await verifierCeQuiPart(
           repo,
@@ -323,9 +602,9 @@ describe('fin de tour réelle, Git simulé', () => {
         await os.chatTurnPublications
         reprisesDePublication.disponible(repo, 'copie')
         expect(doubles.direct).toHaveBeenCalledTimes(['refus', 'désactivé'].includes(cas) ? 1 : 2)
-        expect(typer).toHaveBeenCalledTimes(['disponible', 'encore absent'].includes(cas) ? 2 : 1)
-        expect(verifier).toHaveBeenCalledTimes(cas === 'disponible' ? 1 : 0)
-        expect(doubles.envoi).toHaveBeenCalledTimes(cas === 'disponible' ? 1 : 0)
+        expect(typer).toHaveBeenCalledTimes(repart || cas === 'encore absent' ? 2 : 1)
+        expect(verifier).toHaveBeenCalledTimes(repart ? 1 : 0)
+        expect(doubles.envoi).toHaveBeenCalledTimes(repart ? 1 : 0)
         expect(readFileSync(fichier, 'utf8')).toBe(cas === 'modifié' ? 'version 2' : 'version 1')
       } finally {
         supprimerArbre(repo)

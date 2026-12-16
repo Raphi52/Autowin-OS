@@ -44,6 +44,9 @@
  * pas un nom ou un terme réservé à l'entreprise dans un fichier suivi d'un dépôt qui porte des profils
  * d'entreprise. Le shell n'est lu que là où le texte posé est écrit dans la commande (`ecrituresDuShell`).
  *
+ * QUATRIÈME RÈGLE (`refusDansLeCodeDUnAutreDepot`) : un fil rangé dans un autre projet n'écrit pas dans le
+ * code du dossier partagé d'Autowin ; il passe par une copie qu'il commite, sinon personne ne le publie.
+ *
  * Aucune dépendance hors `node:` : Claude lance une COPIE de ce fichier, posée seule dans son dossier
  * de réglages. Une erreur interne laisse passer, comme la garde npm : une garde en panne ne doit pas
  * refuser tous les outils de tous les agents.
@@ -72,17 +75,19 @@ function sous(chemin, racine) {
 }
 
 /**
- * La copie qui contient `dossier`, et le dossier partagé qu'elle protège ; `undefined` si `dossier`
- * n'est pas dans une copie. `sonde.git(d)` : `{ dossier: true }` si `d/.git` est un dossier,
- * `{ texte }` si c'est un fichier, `undefined` s'il manque. `sonde.lire(f)` : contenu ou `undefined`.
+ * Le dossier git qui contient `dossier` (`racine`) et le dossier principal de son dépôt (`principal` : le
+ * même, sauf dans une copie liée) ; `undefined` hors de tout dépôt. `sonde.git(d)` : `{ dossier: true }` si
+ * `d/.git` est un dossier, `{ texte }` si c'est un fichier, `undefined` s'il manque. `sonde.lire(f)` :
+ * contenu ou `undefined`.
  */
-export function copieDe(dossier, sonde) {
+function depotDe(dossier, sonde) {
   if (!dossier) return undefined
   let d = sonde.resoudre(dossier, '.')
   for (let i = 0; i < 60; i++) {
     const git = sonde.git(d)
     if (git) {
-      if (git.dossier || typeof git.texte !== 'string') return undefined
+      if (git.dossier) return { racine: d, principal: d }
+      if (typeof git.texte !== 'string') return undefined
       const m = /^gitdir:\s*(.+?)\s*$/m.exec(git.texte)
       if (!m) return undefined
       const gitdir = sonde.resoudre(d, m[1])
@@ -90,15 +95,21 @@ export function copieDe(dossier, sonde) {
       const commun = sonde.lire(join(gitdir, 'commondir'))
       const dotGit = commun?.trim() ? sonde.resoudre(gitdir, commun.trim()) : undefined
       if (!dotGit || basename(dotGit).toLowerCase() !== '.git') return undefined
-      const partage = dirname(dotGit)
-      if (!sous(d, join(partage, DONNEES_APP))) return undefined
-      return { partage, copie: d }
+      return { racine: d, principal: dirname(dotGit) }
     }
     const parent = dirname(d)
     if (parent === d) return undefined
     d = parent
   }
   return undefined
+}
+
+/** La copie qui contient `dossier`, et le dossier partagé qu'elle protège ; `undefined` hors d'une copie. */
+export function copieDe(dossier, sonde) {
+  const depot = depotDe(dossier, sonde)
+  if (!depot || cle(depot.racine) === cle(depot.principal)) return undefined
+  if (!sous(depot.racine, join(depot.principal, DONNEES_APP))) return undefined
+  return { partage: depot.principal, copie: depot.racine }
 }
 
 /**
@@ -842,6 +853,41 @@ export function refusEcritureHorsCopie(entree, sonde) {
   )
 }
 
+/**
+ * UN FIL D'UN AUTRE PROJET N'ÉCRIT PAS DANS LE CODE DU DOSSIER PARTAGÉ D'AUTOWIN. La fin de son tour ne
+ * publie que SON dossier (`dansLeDepot`, src/main/chat/chat-turn-publication.ts) : ce qu'il laisse ici n'est
+ * ni commité, ni attribué, et la porte refuse ensuite chaque fil qui touche ces fichiers. Vécu le
+ * 15/12/2026 : 17 fichiers finis et testés, restés là 16 heures.
+ *
+ * Seul compte un dépôt d'où tourne un Autowin (il porte ses données). Un fil de ce dépôt ou d'une de ses
+ * copies n'est pas jugé ici : `refusEcritureHorsCopie` et la copie à la demande s'en chargent.
+ */
+export function refusDansLeCodeDUnAutreDepot(entree, sonde) {
+  const appel = appelDe(entree)
+  if (!appel || typeof sonde?.existe !== 'function') return undefined
+  const chezLui = [appel.cwd, entree?.workspaceRoot]
+    .map((dossier) => depotDe(dossier, sonde)?.principal)
+    .filter(Boolean)
+    .map(cle)
+  for (const cible of ciblesDeLAppel(appel, sonde)) {
+    const depot = depotDe(dirname(cible), sonde)
+    if (!depot || cle(depot.racine) !== cle(depot.principal)) continue
+    const partage = depot.principal
+    if (chezLui.includes(cle(partage)) || sous(cible, join(partage, DONNEES_APP))) continue
+    if (!sonde.existe(join(partage, DONNEES_APP, DOSSIER_DES_DONNEES))) continue
+    if (sonde.ignore?.(partage, cible) === true) continue
+    const copie = join(partage, '.autowin-tmp', '<id de ton fil>', 'copie')
+    return (
+      `Refusé : ton fil travaille dans ${appel.cwd}, et cette écriture viserait ${cible}, dans le dossier partagé ${partage} d'où tourne Autowin. ` +
+      "La fin de ton tour ne publie que le dossier de ton fil : ce changement resterait ici non commité, et bloquerait l'envoi de tous les autres fils qui touchent ce fichier. " +
+      `Travaille dans une copie : \`git -C "${partage}" worktree add --detach "${copie}" HEAD\`, puis écris dans "${join(copie, relative(partage, cible))}". ` +
+      `Une fois testé, commite dans cette copie et fais-le entrer : \`git -C "${partage}" merge --ff-only <commit>\` (la branche a avancé : pose d'abord ton commit sur sa tête), puis \`git -C "${partage}" worktree remove "${copie}"\`. ` +
+      "Si l'utilisateur a interdit de commiter, laisse le travail dans la copie et dis-lui où il est."
+    )
+  }
+  return undefined
+}
+
 /** Les clés où un outil d'écriture porte le texte qu'il pose : contenu entier, ou nouveau texte d'une retouche. */
 const CLES_TEXTE = [
   'content',
@@ -1428,6 +1474,7 @@ async function principal() {
   try {
     motif =
       refusEcritureHorsCopie(entree, sondeSysteme) ??
+      refusDansLeCodeDUnAutreDepot(entree, sondeSysteme) ??
       refusALaRacineDuDisque(entree, sondeSysteme) ??
       refusALaRacineDesCopies(entree, sondeSysteme) ??
       refusALaRacineDesDonnees(entree, sondeSysteme) ??

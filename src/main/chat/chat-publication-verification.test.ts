@@ -336,6 +336,17 @@ describe('vérification avant publication — le vrai runner, dans un vrai dép�
     expect(verdict.testsEnEchec).toEqual(['lecteur.test.ts'])
   })
 
+  it('un runner mort sans rapport n’est pas un test rouge : non vérifié, avec ce qu’il a écrit', async () => {
+    const repo = depot()
+    writeFileSync(join(repo, 'vitest.config.mjs'), "throw new Error('mémoire épuisée')" + SAUT)
+    const verdict = await new AppCommandBus({} as never, () => undefined).verifierAvantPublication(
+      repo,
+      ['sujet.ts']
+    )
+    expect(verdict).toMatchObject({ statut: 'non-verifie' })
+    expect(verdict).toHaveProperty('raison', expect.stringMatching(/code 1.*mémoire épuisée/s))
+  })
+
   it('documentation seule, recherche réussie sans aucun test citant le format : sans objet', async () => {
     const repo = depot()
     writeFileSync(join(repo, 'notes.md'), `# notes${SAUT}`, 'utf8')

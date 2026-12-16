@@ -7,15 +7,23 @@
  *  - le point de départ est la BASE DU FIL (refs/autowin/base-de-fil/<fil>), pas le HEAD de la copie : après une
  *    entrée, la base avance alors que le HEAD de la copie reste en arrière (constaté sur conv-2032 le 20/11/2026 :
  *    un essai fait depuis HEAD annonçait 3 conflits, la porte n'en voyait aucun) ;
+ *  - une copie posée sur main par l'agent (sa tête sur un commit de main, les fichiers de main avec elle) : la
+ *    base la suit, comme `recalerLaBaseSurLaCopie` (src/main/git/copie-du-fil-a-jour.ts) avant la porte ;
  *  - l'arbre de la copie = son index + tous ses fichiers (`add -A` sur une copie de l'index) ;
  *  - fusion à trois voies (`merge-tree --merge-base=<base>`) avec la tête du dossier partagé ;
- *  - un fichier visé modifié et non commité dans le dossier partagé bloque, sauf s'il porte déjà le résultat.
+ *  - un fichier visé modifié et non commité dans le dossier partagé bloque, sauf s'il porte déjà le résultat ;
+ *    il est nommé aussi à côté d'un conflit, qui le cacherait.
  * Les seuls objets écrits sont l'arbre et le commit de passage, hors de toute branche (ramassés par git gc).
  *
- * Usage : node scripts/entree-a-blanc.mjs <copie du fil> [--fil conv-NNNN] [--depot <dossier partagé>]
+ * Usage : node scripts/entree-a-blanc.mjs <copie du fil> [--tests] [--fil conv-NNNN] [--depot <dossier partagé>]
+ *   --tests : rejoue aussi le typage et les tests de l'app sur ce que la copie apporte (plusieurs minutes), par son
+ *             propre code : c'est elle qui choisit les tests, dont ceux qui CITENT un fichier sans l'importer. Le
+ *             2026-12-16, un « code 0 » sans eux a été suivi d'un refus pour un test qu'une sélection à la main
+ *             n'avait pas pris. Pose d'abord la copie sur main : le contrôle part de la tête de la copie.
  *   --fil   : par défaut le nom du dossier de la copie (copies-de-taches/conv-2032 → conv-2032)
  *   --depot : par défaut le dossier principal du dépôt (premier de `git worktree list`)
- * Codes : 0 = entrera (ou rien à entrer) · 1 = conflit · 2 = bloqué (base absente, fichier non commité) · 3 = usage.
+ * Codes : 0 = entrera (ou rien à entrer) · 1 = conflit · 2 = bloqué (base absente, fichier non commité) · 3 = usage
+ *         · 4 = typage ou tests rouges, ou non vérifiables (avec --tests).
  */
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
@@ -66,14 +74,47 @@ const cheminsDuStatut = (sortie) => {
 }
 
 /**
+ * Le point de départ que la porte prendra : le commit de main où repose la copie s'il est plus récent que la base
+ * et si la copie en porte vraiment les fichiers ; sinon la base. Une tête déplacée seule ne compte pas.
+ */
+function baseSuivie({ copie, base, main, arbre }) {
+  const commun = (quoi) => essai(copie, ['merge-base', quoi, main])
+  const tete = essai(copie, ['rev-parse', '--verify', '-q', 'HEAD^{commit}'])
+  const surMain = tete && commun(tete)
+  const depart = commun(base)
+  if (!surMain || !depart || base === surMain) return base
+  // Même point sur main : seule une photo du dossier partagé peut céder la place (`estUnePhoto`).
+  const photo = /^(?:Autowin — photo du code|Base de )/u.test(essai(copie, ['log', '-1', '--format=%s', base]) ?? '')
+  if (surMain === depart && (tete !== surMain || !photo)) return base
+  if (commun(surMain) !== surMain || essai(copie, ['merge-base', depart, surMain]) !== depart) return base
+  const changes = (de, vers) =>
+    git(copie, ['diff', '--name-only', '--no-renames', '-z', de, vers]).split('\0').filter(Boolean)
+  const dansLaCopie = new Set(changes(base, arbre))
+  return changes(base, surMain).every((chemin) => dansLaCopie.has(chemin)) ? surMain : base
+}
+
+/** Les fichiers visés, non commités dans le dossier partagé, qui n'y portent pas déjà la version de `arbre`. */
+function bloquantsDuPartage(depot, fichiers, arbre) {
+  const sales = cheminsDuStatut(git(depot, ['status', '--porcelain=v1', '-z', '--untracked-files=all']))
+  return fichiers.filter((chemin) => {
+    if (!sales.has(chemin)) return false
+    const cible = essai(depot, ['rev-parse', '--verify', '-q', `${arbre}:${chemin}`])
+    const surDisque = existsSync(join(depot, chemin)) ? essai(depot, ['hash-object', '--', chemin]) : null
+    return !cible || cible !== surDisque
+  })
+}
+
+/**
  * @returns {{ etat: 'entrera'|'deja-dans-la-branche'|'rien-a-entrer'|'conflit'|'bloque', fichiers: string[],
  *   enConflit?: string[], bloquants?: string[], base?: string, raison?: string }}
  */
 export function entreeABlanc({ copie, fil = basename(resolve(copie)), depot = dossierPrincipal(copie) }) {
-  const base = essai(depot, ['rev-parse', '--verify', '-q', `refs/autowin/base-de-fil/${fil}^{commit}`])
-  if (!base)
+  const posee = essai(depot, ['rev-parse', '--verify', '-q', `refs/autowin/base-de-fil/${fil}^{commit}`])
+  if (!posee)
     return { etat: 'bloque', fichiers: [], raison: `aucune base posée pour ${fil} (refs/autowin/base-de-fil/${fil})` }
   const arbre = arbreDeLaCopie(copie)
+  const tete = git(depot, ['rev-parse', 'HEAD']).trim()
+  const base = baseSuivie({ copie, base: posee, main: tete, arbre })
   const arbreBase = git(depot, ['rev-parse', `${base}^{tree}`]).trim()
   const fichiers =
     arbre === arbreBase
@@ -81,7 +122,6 @@ export function entreeABlanc({ copie, fil = basename(resolve(copie)), depot = do
       : git(depot, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', arbreBase, arbre]).split('\0').filter(Boolean)
   if (fichiers.length === 0) return { etat: 'rien-a-entrer', fichiers, base }
 
-  const tete = git(depot, ['rev-parse', 'HEAD']).trim()
   const passage = git(depot, ['-c', 'commit.gpgsign=false', 'commit-tree', arbre, '-p', base, '-m', `Entrée à blanc de ${fil}`], {
     GIT_AUTHOR_NAME: 'entree-a-blanc', GIT_AUTHOR_EMAIL: 'autowin@localhost',
     GIT_COMMITTER_NAME: 'entree-a-blanc', GIT_COMMITTER_EMAIL: 'autowin@localhost'
@@ -95,22 +135,45 @@ export function entreeABlanc({ copie, fil = basename(resolve(copie)), depot = do
     const lignes = erreur.stdout.split(/\r?\n/u)
     const fin = lignes.indexOf('', 1)
     const enConflit = [...new Set(lignes.slice(1, fin === -1 ? undefined : fin).filter(Boolean))]
-    return { etat: 'conflit', fichiers, enConflit, base }
+    const bloquants = bloquantsDuPartage(depot, fichiers, arbre)
+    return { etat: 'conflit', fichiers, enConflit, ...(bloquants.length ? { bloquants } : {}), base }
   }
   const arbreFusionne = fusion.split(/\r?\n/u)[0].trim()
   if (arbreFusionne === git(depot, ['rev-parse', `${tete}^{tree}`]).trim())
     return { etat: 'deja-dans-la-branche', fichiers, base }
 
-  const sales = cheminsDuStatut(git(depot, ['status', '--porcelain=v1', '-z', '--untracked-files=all']))
-  const bloquants = fichiers.filter((chemin) => {
-    if (!sales.has(chemin)) return false
-    const cible = essai(depot, ['rev-parse', '--verify', '-q', `${arbreFusionne}:${chemin}`])
-    const surDisque = existsSync(join(depot, chemin)) ? essai(depot, ['hash-object', '--', chemin]) : null
-    return !cible || cible !== surDisque
-  })
+  const bloquants = bloquantsDuPartage(depot, fichiers, arbreFusionne)
   if (bloquants.length > 0)
     return { etat: 'bloque', fichiers, bloquants, base, raison: 'modifié et non commité dans le dossier partagé' }
   return { etat: 'entrera', fichiers, base }
+}
+
+/**
+ * Le contrôle que l'app jouera sur `fichiers` avant l'envoi, par son propre code (`controlerAvantPublication`) :
+ * une copie propre de la tête, les fichiers posés dessus, puis le typage et les tests qui les concernent.
+ * @returns {Promise<{ refus?: string, testsJoues?: number }>}
+ */
+export async function controleAvantEnvoi(copie, fichiers) {
+  const { tsImport } = await import('tsx/esm/api')
+  const charger = (module) => tsImport(`../src/main/${module}.ts`, import.meta.url)
+  const tests = await charger('commands/verification-avant-publication')
+  const { spawnVerify } = await charger('commands/verification')
+  const { typerCeQuiPart, typeurTsc } = await charger('verify/typage-avant-publication')
+  const { controlerAvantPublication } = await charger('verify/controles-de-publication')
+  const { verifierCeQuiPart } = await charger('chat/chat-turn-publication')
+  // Les trois méthodes du bus de l'app que ce contrôle lit ; le reste du bus demande l'app ouverte.
+  const bus = {
+    mesurerParLots: (...args) => tests.mesurerParLots(bus, ...args),
+    mesurerAvecRapport: (...args) => tests.mesurerAvecRapport(bus, ...args),
+    spawnVerify: (...args) => spawnVerify(bus, ...args)
+  }
+  const { refus, verification } = await controlerAvantPublication(
+    copie,
+    fichiers,
+    () => typerCeQuiPart({ repo: copie, fichiers, typer: typeurTsc(process.execPath) }),
+    () => verifierCeQuiPart(copie, fichiers, (racine, liste) => tests.verifierAvantPublication(bus, racine, liste))
+  )
+  return { refus, testsJoues: verification?.testsJoues }
 }
 
 const CODES = { entrera: 0, 'deja-dans-la-branche': 0, 'rien-a-entrer': 0, conflit: 1, bloque: 2 }
@@ -121,22 +184,32 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const i = args.indexOf(nom)
     return i === -1 ? undefined : args.splice(i, 2)[1]
   }
+  const drapeau = args.indexOf('--tests')
+  const avecTests = drapeau !== -1
+  if (avecTests) args.splice(drapeau, 1)
   const fil = option('--fil')
   const depot = option('--depot')
   const copie = args[0]
   if (!copie || !existsSync(copie)) {
-    console.error('Usage : node scripts/entree-a-blanc.mjs <copie du fil> [--fil conv-NNNN] [--depot <dossier partagé>]')
+    console.error('Usage : node scripts/entree-a-blanc.mjs <copie du fil> [--tests] [--fil conv-NNNN] [--depot <dossier partagé>]')
     process.exit(3)
   }
   const r = entreeABlanc({ copie, ...(fil ? { fil } : {}), ...(depot ? { depot } : {}) })
   const libelle = {
-    entrera: 'ENTRERA sans conflit',
+    entrera: `ENTRERA sans conflit${avecTests ? '' : ' — tests NON joués : un test rouge refusera encore l’envoi (--tests les rejoue)'}`,
     'deja-dans-la-branche': 'déjà dans la branche : rien ne sera ajouté',
     'rien-a-entrer': 'rien à entrer',
-    conflit: `CONFLIT sur ${r.enConflit?.join(', ')}`,
+    conflit: `CONFLIT sur ${r.enConflit?.join(', ')}${
+      r.bloquants ? ` ; AUSSI modifié et non commité dans le dossier partagé : ${r.bloquants.join(', ')}` : ''
+    }`,
     bloque: `BLOQUÉ : ${r.raison}${r.bloquants ? ` (${r.bloquants.join(', ')})` : ''}`
   }[r.etat]
   console.log(`${libelle}${r.base ? ` — base du fil ${r.base.slice(0, 9)}` : ''}`)
   if (r.fichiers.length) console.log(`fichiers apportés : ${r.fichiers.join(', ')}`)
+  if (avecTests && r.etat === 'entrera') {
+    const { refus, testsJoues } = await controleAvantEnvoi(resolve(copie), r.fichiers)
+    console.log(refus ? `CONTRÔLE REFUSÉ : ${refus}` : `CONTRÔLE VERT${testsJoues ? ` : ${testsJoues} tests joués` : ''}`)
+    process.exit(refus ? 4 : 0)
+  }
   process.exit(CODES[r.etat])
 }

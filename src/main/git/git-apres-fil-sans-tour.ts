@@ -1,4 +1,4 @@
-import { controlerAvantPublication, empreinteDuTravail } from '../verify/controles-de-publication'
+import { controlerAvantPublication, etatDuTravail } from '../verify/controles-de-publication'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -363,7 +363,7 @@ async function publierLesFichiers(
   }
   const partants = sales.map((f) => f.chemin)
   if (partants.length === 0) return
-  const avant = await empreinteDuTravail(deps.repo, partants, deps.runGit)
+  const avant = await etatDuTravail(deps.repo, partants, deps.runGit)
   const auteurs = passe.fils.filter((fil) =>
     sales.some((f) => f.fils.some((proprietaire) => proprietaire.conversation === fil))
   )
@@ -393,9 +393,9 @@ async function publierLesFichiers(
     issue.notes.push(`message de secours : le petit modèle n’a pas rédigé (${panne})`)
   }
 
-  const apres = await empreinteDuTravail(deps.repo, partants, deps.runGit)
+  const apres = await etatDuTravail(deps.repo, partants, deps.runGit)
   const retrait = deps.refusDePublication?.()
-  if (retrait || avant !== apres) {
+  if (retrait || avant.contenu !== apres.contenu || avant.tete !== apres.tete) {
     issue.aTrier.push(retrait ?? 'Le contenu a changé depuis les contrôles.')
     return
   }

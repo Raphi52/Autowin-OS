@@ -148,7 +148,9 @@ export function demarrerLeMenageDuChat(
             depot,
             titreDuCommit: titreDeLaReprise,
             preparerReprise: async (fil, copie) => {
-              const refusDePublication = (): string | undefined => autorisationDuFil(os, fil).refus
+              // Cette reprise fait entrer la copie dans la branche locale, sans rien envoyer.
+              const refusDePublication = (): string | undefined =>
+                autorisationDuFil(os, fil).refusLocal
               const annoncer = (detail: string): void => {
                 if (
                   annonceRefusDuProjet(os.conversations, fil, {

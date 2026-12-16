@@ -64,6 +64,22 @@ function estDedans(enfant: string, parent: string): boolean {
 }
 
 /**
+ * Ce message arrive avec le role `user`, mais l'app ou un agent l'a compose : ordre d'un autre fil,
+ * reprise automatique, consigne de redemarrage, mission ou reveil de plan, surveillance. Ce qu'il
+ * cite ou interdit ne vient pas de l'utilisateur (dossier de travail ici, publication dans
+ * `git-apres-fil.ts`).
+ */
+export function estComposeSansLUtilisateur(message: string): boolean {
+  return (
+    estUnPromptDOrdre(message) ||
+    estUneRepriseAutomatique(message) ||
+    estUneConsigneDeRedemarrage(message) ||
+    estUnMessageDuPlan(message) ||
+    estUnReveilDeSurveillance(message)
+  )
+}
+
+/**
  * Rend la racine du depot cite dans le message quand elle DIFFERE du dossier actif, sinon `null`.
  *
  * Le premier candidat gagne : un message qui cite deux depots differents est ambigu, et prendre le
@@ -79,14 +95,7 @@ export function depotCiteDansLeMessage(
 ): string | null {
   if (!message.trim()) return null
   // Seul l'utilisateur choisit le dossier : un texte d'agent cite des chemins comme DONNEES.
-  if (
-    estUnPromptDOrdre(message) ||
-    estUneRepriseAutomatique(message) ||
-    estUneConsigneDeRedemarrage(message) ||
-    estUnMessageDuPlan(message) ||
-    estUnReveilDeSurveillance(message)
-  )
-    return null
+  if (estComposeSansLUtilisateur(message)) return null
   const depotActif = dossierActif.trim() ? racineDepot(dossierActif, existe) : undefined
   for (const brut of message.match(CHEMIN_ABSOLU) ?? []) {
     // La ponctuation de fin de phrase colle au chemin : « travaille dans D:\Foo. » -> `D:\Foo.`

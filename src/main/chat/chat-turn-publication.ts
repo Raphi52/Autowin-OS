@@ -8,9 +8,10 @@ import { texteReserve } from '../git/controle-de-separation'
 import { titreDeCommitAuto } from '../git/titre-de-commit'
 import { lireLangueReglee } from '../profil/langue-reglage'
 import type { Langue } from '../../shared/langue'
+import type { ObstaclesDeLEnvoi } from '../../shared/echec-publication'
 import {
   controlerAvantPublication,
-  empreinteDuTravail,
+  etatDuTravail,
   reprisesDePublication,
   type PreuvesDePublication,
   type TravailEnAttente
@@ -24,6 +25,7 @@ import {
   type AutoCloseReport,
   type GitRunner,
   type PrOpener,
+  type RetenirUnEnvoi,
   type VerificationAvantPublication
 } from '../runs/run-autoclose'
 import {
@@ -38,7 +40,10 @@ import { dossierDeCopieDeTache, racineDesCopiesDeTaches } from '../copies/chemin
 import { lireLaBaseDuFil } from '../git/photo-du-code'
 import { recalerLaBaseSurLaCopie, type RecalageDeLaBase } from '../git/copie-du-fil-a-jour'
 import { memeCheminSurDisque } from '../fichiers/meme-chemin'
-import { SUITE_QUAND_LA_PORTE_RETENTE_SEULE } from './reparation-du-refus'
+import {
+  NON_COMMITE_DANS_LE_PARTAGE,
+  SUITE_QUAND_LA_PORTE_RETENTE_SEULE
+} from './reparation-du-refus'
 
 /**
  * ENCHAÎNEMENT AUTO DU CHAT.
@@ -84,7 +89,13 @@ const SOURCES_DU_CHAT: ReadonlySet<ConversationFileTrace['source']> = new Set([
 const TAILLE_MAX_PREUVE = 2 * 1024 * 1024
 
 export interface ControlesDuTour {
+  /** Pourquoi rien ne part vers le distant, relu avant chaque geste. */
   refusDePublication?: () => string | undefined
+  /**
+   * Pourquoi rien n'entre dans la branche locale. La porte d'une copie n'envoie rien : seul ce refus la
+   * ferme, un « sans push » ne retient pas le travail. Absent = `refusDePublication`.
+   */
+  refusLocal?: () => string | undefined
   reprise?: TravailEnAttente
   attendre?: (travail: TravailEnAttente) => void
   /**
@@ -390,7 +401,8 @@ export async function publierLaCopieQuitteeDuFil(
   }
 ): Promise<AutoCloseReport | undefined> {
   const { copie, debut, porte } = input
-  const refus = input.refusDePublication?.()
+  const local = pourLaPorte(input)
+  const refus = local.refusDePublication?.()
   if (refus) return rapportDeRefus(input, refus)
   if (!copie || !existsSync(copie)) return undefined
   if (input.reprise && input.reprise.copie !== copie) return undefined
@@ -407,7 +419,72 @@ export async function publierLaCopieQuitteeDuFil(
     depot: porte.depot,
     runGit
   })
-  return avecLaRaisonDuRecalage(await passerLaPorte(input, copie, porte, runGit), recalage)
+  return avecLaRaisonDuRecalage(await passerLaPorte(local, copie, porte, runGit), recalage)
+}
+
+/** Les mêmes contrôles, jugés par le refus de l'entrée locale : celui de la porte, qui n'envoie rien. */
+function pourLaPorte<T extends ControlesDuTour>(input: T): T {
+  return input.refusLocal ? { ...input, refusDePublication: input.refusLocal } : input
+}
+
+/** Les fichiers que la copie d'un fil porte depuis sa base ; `undefined` si cette base est inconnue. */
+async function ecartDeLaCopieDuFil(
+  copie: string,
+  conversationId: string,
+  runGit: GitRunner
+): Promise<string[] | undefined> {
+  const base = await lireLaBaseDuFil({ dossier: copie, conversationId, runGit })
+  if (!base) return undefined
+  const arbre = await arbreDeLaCopie(copie, runGit)
+  return (await runGit(['diff', '--name-only', '--no-renames', '-z', base, arbre], copie))
+    .split('\0')
+    .filter(Boolean)
+}
+
+/**
+ * Ce tour laisse-t-il quelque chose à publier : un écart dans la copie du fil, ou un de ses fichiers non
+ * commité dans `repo` ? Lecture seule. Dans le doute (git muet, base inconnue), la réponse est oui : un
+ * refus de trop se lit, un travail retenu sans un mot se perd.
+ */
+export async function leTourLaisseDuTravail(input: {
+  conversationId: string
+  turnId: string
+  repo?: string
+  copie?: string
+  traces: readonly ConversationFileTrace[]
+  runGit?: GitRunner
+}): Promise<boolean> {
+  const { copie, repo } = input
+  try {
+    const runGit = input.runGit ?? (await defaultGitRunner())
+    if (
+      copie &&
+      existsSync(copie) &&
+      (await ecartDeLaCopieDuFil(copie, input.conversationId, runGit))?.length !== 0
+    )
+      return true
+    const duTour = input.traces.filter(
+      (trace) =>
+        trace.conversationId === input.conversationId &&
+        trace.turnId === input.turnId &&
+        SOURCES_DU_CHAT.has(trace.source) &&
+        trace.workspaceRoot?.trim()
+    )
+    if (duTour.length === 0) return false
+    const dossier = repo ?? duTour[0].workspaceRoot
+    const reels = await cheminsReels([dossier, ...duTour.map((trace) => trace.workspaceRoot)])
+    const reel = (chemin: string): string => reels.get(chemin) ?? chemin
+    const sales = new Set(
+      parsePorcelainPaths(await runGit(['status', '--porcelain=v1', '-z', '-uall'], dossier)).map(
+        (chemin) => cle(resolve(reel(dossier), chemin))
+      )
+    )
+    return duTour.some((trace) =>
+      trace.paths.some((chemin) => sales.has(cle(absoluDeTrace(reel(trace.workspaceRoot), chemin))))
+    )
+  } catch {
+    return true
+  }
 }
 
 /**
@@ -446,11 +523,14 @@ export async function publierTourDeChat(
      * d'avant pour tous les dossiers.
      */
     porte?: { depot: string; publication: PublicationDUneCopie; dossierDeDonnees?: string }
+    /** Un commit local d'un autre fil, interdit d'envoi, que ce travail emporterait en partant. */
+    retenir?: RetenirUnEnvoi
   }
 ): Promise<AutoCloseReport | undefined> {
   const { conversationId, turnId, debut } = input
-  const refus = input.refusDePublication?.()
-  if (refus) return rapportDeRefus(input, refus)
+  const local = pourLaPorte(input)
+  const ferme = local.refusDePublication?.()
+  if (ferme) return rapportDeRefus(input, ferme)
   if (!debut.repo) return undefined
   if (input.reprise?.copie && input.reprise.copie !== debut.repo) return undefined
   const runGit = input.runGit ?? (await defaultGitRunner())
@@ -467,11 +547,17 @@ export async function publierTourDeChat(
         runGit
       })
       return avecLaRaisonDuRecalage(
-        await passerLaPorte(input, debut.repo, input.porte, runGit),
+        await passerLaPorte(local, debut.repo, input.porte, runGit),
         recalage
       )
     }
   }
+  // Dans le dossier partagé, commiter et envoyer ne font qu'un : l'interdiction d'envoyer retient tout.
+  const refus = input.refusDePublication?.()
+  if (refus)
+    return (await leTourLaisseDuTravail({ ...input, repo: debut.repo, copie: undefined, runGit }))
+      ? rapportDeRefus(input, refus)
+      : undefined
   const autresToursEnCours = (input.autresToursEnCours ?? []).filter((dossier) => dossier.trim())
   const racines = await cheminsReels([
     debut.repo,
@@ -721,10 +807,19 @@ async function publierFichiersAttribues(
   runGit: GitRunner
 ): Promise<AutoCloseReport> {
   const { conversationId, turnId } = input
-  const empreinte = await empreinteDuTravail(repo, publier, runGit)
-  const controle = await verifierLeTravail(input, repo, publier, empreinte, exclus)
+  let juge = await etatDuTravail(repo, publier, runGit)
+  let controle = await verifierLeTravail(input, repo, publier, juge.contenu, exclus)
   if (controle.blocage) return controle.blocage
-  if (empreinte !== (await empreinteDuTravail(repo, publier, runGit)))
+  let actuel = await etatDuTravail(repo, publier, runGit)
+  // Les contrôles durent des minutes : un autre fil a pu commiter. Le même travail est rejugé sur la
+  // nouvelle tête, une fois.
+  if (actuel.contenu === juge.contenu && actuel.tete !== juge.tete) {
+    juge = actuel
+    controle = await verifierLeTravail(input, repo, publier, juge.contenu, exclus)
+    if (controle.blocage) return controle.blocage
+    actuel = await etatDuTravail(repo, publier, runGit)
+  }
+  if (actuel.contenu !== juge.contenu || actuel.tete !== juge.tete)
     return rapportDeRefus(input, TRAVAIL_MODIFIE)
   const retrait = input.refusDePublication?.()
   if (retrait) return rapportDeRefus(input, retrait)
@@ -743,6 +838,8 @@ async function publierFichiersAttribues(
     paths: publier,
     runGit,
     direct: true,
+    retenir: input.retenir,
+    refusDePublication: input.refusDePublication,
     ...(input.openPr ? { openPr: input.openPr } : {})
   })
   return rapport(input, project, exclus, verification, typage)
@@ -823,7 +920,8 @@ export function controleDeLaFusion(
       input,
       depot,
       fichiers,
-      JSON.stringify([copie, source, arbre]),
+      // `source` est le contenu de la copie ; `arbre`, sa fusion, change dès qu'un autre fil entre.
+      JSON.stringify([copie, source]),
       [],
       ouvrir,
       () => undefined,
@@ -845,7 +943,7 @@ export function controleDeLaFusion(
   }
 }
 
-const TRAVAIL_MODIFIE = 'Le contenu ou la base a changé depuis le contrôle.'
+const TRAVAIL_MODIFIE = 'le contenu ou la base a changé depuis le contrôle'
 
 type TourAControler = ControlesDuTour & { conversationId: string; turnId: string }
 
@@ -879,7 +977,8 @@ async function verifierLeTravail(
   )
   if (!preuves.refus) return preuves
   const { typage, verification, manque } = preuves
-  if (manque && !input.reprise) input.attendre?.({ repo, empreinte, controle: manque, copie })
+  const attendre = manque && !input.reprise ? input.attendre : undefined
+  if (manque) attendre?.({ repo, empreinte, controle: manque, copie })
   const reason =
     typage.statut === 'echec'
       ? 'typage-rouge'
@@ -909,11 +1008,20 @@ async function verifierLeTravail(
         ')'
       : verification?.statut === 'echec'
         ? verification.detail
-        : preuves.refus
+        : preuves.refus +
+          (attendre
+            ? ' ; nouvel essai automatique, une fois, si ce contrôle répond dans l’heure'
+            : '')
+  const obstacles: ObstaclesDeLEnvoi | undefined =
+    typage.statut === 'echec'
+      ? { erreursDeTypage: typage.erreurs.slice(0, ERREURS_DE_TYPAGE_NOMMEES) }
+      : verification?.statut === 'echec' && verification.testsEnEchec.length
+        ? { testsEnEchec: verification.testsEnEchec }
+        : undefined
   return {
     blocage: rapport(
       input,
-      { status: 'skipped', reason, detail },
+      { status: 'skipped', reason, detail, ...(obstacles ? { obstacles } : {}) },
       [...exclus, ...rouges],
       verification,
       typage
@@ -1006,6 +1114,13 @@ async function estLaCopieDeLaRacineUnique(
   return memeCheminSurDisque(reels.get(copie) ?? copie, reels.get(attendue) ?? attendue)
 }
 
+interface RefusDeLaPorte {
+  motif: string
+  raison: string
+  fichiers?: readonly string[]
+  nonCommites?: readonly string[]
+}
+
 // textes de conflit et de base absente : phrases que l'utilisateur lit, mot pour mot.
 /**
  * Le texte d'un refus de la passe, dit à l'utilisateur tel quel. Les autres refus gardent le texte de la
@@ -1032,14 +1147,13 @@ function avecLaRaisonDuRecalage(
   return { ...rapportDeLaPorte, project: { ...projet, detail } }
 }
 
-function texteDuRefusDeLaPorte(refus: {
-  motif: string
-  raison: string
-  fichiers?: readonly string[]
-}): string {
+function texteDuRefusDeLaPorte(refus: RefusDeLaPorte): string {
   if (refus.motif === 'conflit') {
     const liste = refus.fichiers?.length ? refus.fichiers.join(', ') : 'fichiers non nommés'
-    return `Ce fil change les mêmes lignes que main depuis son dernier passage : ${liste}. Rien n’est entré dans main ; le travail reste dans la copie du fil.`
+    const ensuite = refus.nonCommites?.length
+      ? ` Le conflit réglé, la porte refusera encore : ${NON_COMMITE_DANS_LE_PARTAGE} : ${refus.nonCommites.join(', ')}.`
+      : ''
+    return `Ce fil change les mêmes lignes que main depuis son dernier passage : ${liste}. Rien n’est entré dans main ; le travail reste dans la copie du fil.${ensuite}`
   }
   if (refus.motif === 'base-absente')
     return 'La base de ce fil n’existe plus : la porte ne peut pas dire ce que le fil a changé depuis son dernier passage. Rien n’est entré dans main, et jamais toute la copie à la place.'
@@ -1048,6 +1162,15 @@ function texteDuRefusDeLaPorte(refus: {
   if (refus.motif === 'modifie-non-commite')
     return `${refus.raison} ${SUITE_QUAND_LA_PORTE_RETENTE_SEULE}`
   return refus.raison
+}
+
+/** Les fichiers à nommer à l'utilisateur ; les autres refus gardent leur phrase générale. */
+function obstaclesDuRefus(refus: RefusDeLaPorte): { obstacles?: ObstaclesDeLEnvoi } {
+  if (refus.motif === 'conflit')
+    return { obstacles: { conflits: refus.fichiers ?? [], nonCommites: refus.nonCommites ?? [] } }
+  if (refus.motif === 'modifie-non-commite')
+    return { obstacles: { nonCommites: refus.fichiers ?? [] } }
+  return {}
 }
 
 /**
@@ -1073,29 +1196,9 @@ async function passerLaPorteParLaPrimitive(
   const controle = controleDeLaFusion(input, copie, depot, runGit)
   let issue: Awaited<ReturnType<typeof entrerLeTravailDeLaCopie>>
   try {
-    const base = await lireLaBaseDuFil({
-      dossier: copie,
-      conversationId: input.conversationId,
-      runGit
-    })
-    const fichiers = base
-      ? (
-          await runGit(
-            [
-              'diff',
-              '--name-only',
-              '--no-renames',
-              '-z',
-              base,
-              await arbreDeLaCopie(copie, runGit)
-            ],
-            copie
-          )
-        )
-          .split('\0')
-          .filter(Boolean)
-      : []
-    if (base && fichiers.length === 0) return undefined
+    const ecart = await ecartDeLaCopieDuFil(copie, input.conversationId, runGit)
+    if (ecart?.length === 0) return undefined
+    const fichiers = ecart ?? []
     const titre = messageDeCommit(
       input.conversationId,
       input.request,
@@ -1125,7 +1228,8 @@ async function passerLaPorteParLaPrimitive(
     return rapport(input, {
       status: 'skipped',
       reason: 'porte-refusee',
-      detail: texteDuRefusDeLaPorte(issue)
+      detail: texteDuRefusDeLaPorte(issue),
+      ...obstaclesDuRefus(issue)
     })
   if (issue.etat === 'rien-a-entrer') return undefined
   return rapport(input, {

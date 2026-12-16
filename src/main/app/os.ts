@@ -83,16 +83,18 @@ import {
   type CloseBaseline,
   closeGreenRunOnDisk,
   projectPublicationNeedsRetry,
-  type AutoCloseReport
+  type AutoCloseReport,
+  type CommitLocal
 } from '../runs/run-autoclose'
 import {
+  leTourLaisseDuTravail,
   publierLaCopieQuitteeDuFil,
   publierTourDeChat,
   rapportDeRefus,
   type ControlesDuTour,
   type ChatTurnStart
 } from '../chat/chat-turn-publication'
-import { autorisationDuFil } from '../git/git-apres-fil'
+import { autorisationDuFil, filsDuCommit } from '../git/git-apres-fil'
 import { estUnPassageDePorte } from '../orchestration/garder-un-essai'
 import { sharedBrainRoot } from '../brain/brain-context'
 import { brainEstUnDepot } from '../brain/brain-paths'
@@ -154,7 +156,7 @@ import {
 } from '../runs/autoclose-store'
 import { AUTOWIN_WORKSPACE_ENV, AUTOWIN_WORKSPACE_ORIGIN_ENV } from '../../shared/app-identity'
 import type { RapportRetention } from '../../shared/rapport-retention'
-import { PublicationARejouer } from '../../shared/echec-publication'
+import { PublicationARejouer, phraseDuRefus } from '../../shared/echec-publication'
 import { annonceRefusDuProjet } from '../chat/annonce-commit-local'
 import {
   ExecutionSupervisor,
@@ -497,7 +499,9 @@ export class AutowinOS {
           projectRepo: depot,
           brainRepo: brainEstUnDepot() ? sharedBrainRoot() : undefined,
           baseline: await baselinePromise,
-          projectPublication
+          projectPublication,
+          refusDePublication: () => this.refusDePublicationDuRun(fil),
+          retenir: (commits) => this.envoiRetenu(commits)
         })
         // fix-ok: une erreur de texte seul ne laisse pas l'orchestrateur lire la raison du refus ;
         // l'erreur typée porte le compte rendu.
@@ -814,7 +818,9 @@ export class AutowinOS {
                 baseSha: publication.baseSha,
                 publishedSha: publication.agentSha
               },
-              recoveredWithoutBrainBaseline: true
+              recoveredWithoutBrainBaseline: true,
+              refusDePublication: () => this.refusDePublicationDuRun(publication.conversationId),
+              retenir: (commits) => this.envoiRetenu(commits)
             })
             this.lastAutoClose = rapport
             // La réponse du run est déjà partie : le refus, s'il y en a un, va dans le fil lui-même.
@@ -1127,9 +1133,44 @@ export class AutowinOS {
 
   contextePublication?: (fil: string) => { chef?: string; deFond?: boolean }
 
+  /**
+   * Un commit entré dans la branche locale malgré un « sans push » de son fil ne part pas sous le
+   * travail d'un autre : le push direct enverrait toute la branche.
+   */
+  envoiRetenu(commits: readonly CommitLocal[]): string | undefined {
+    if (commits.length === 0) return undefined
+    const runs = new Map(this.getWorktreeActivity().map((a) => [a.agentId, a.conversationId]))
+    const fils = new Set(commits.flatMap((commit) => filsDuCommit(commit, (run) => runs.get(run))))
+    for (const fil of fils) {
+      const { refus } = autorisationDuFil(this, fil)
+      if (refus) return `commit local de ${fil} retenu : ${refus}`
+    }
+    return undefined
+  }
+
   private refusDePublicationDuRun(fil?: string): string | undefined {
     if (fil) return autorisationDuFil(this, fil).refus
-    return this.autoClose && this.gitApresFil ? undefined : 'Publication automatique désactivée.'
+    return 'aucun fil pour vérifier la demande humaine'
+  }
+
+  /**
+   * Le refus d'un tour, dit dans son fil et gardé pour le panneau Git. `undefined` si le tour n'a rien
+   * laissé : annoncé à chaque question d'un fil « sans push », un refus ferait croire à du travail retenu.
+   */
+  async refuserLaPublication(
+    tour: { conversationId: string; turnId: string; repo?: string },
+    motif: string
+  ): Promise<AutoCloseReport | undefined> {
+    const laisse = await leTourLaisseDuTravail({
+      ...tour,
+      copie: this.conversations.get(tour.conversationId)?.copieDuFil?.chemin,
+      traces: await readRecentConversationFileTraces()
+    })
+    if (!laisse) return undefined
+    const rapport = rapportDeRefus(tour, motif)
+    this.lastAutoClose = rapport
+    annonceRefusDuProjet(this.conversations, tour.conversationId, rapport.project)
+    return rapport
   }
 
   /** Une publication de tour de chat à la fois, dans l'ordre des tours : git n'aime pas le parallèle. */
@@ -1144,26 +1185,31 @@ export class AutowinOS {
       conversationId: string
       turnId: string
       request: string
+      /** Le texte qui a lancé le tour, quand ce n'est pas `request` (écrit par l'app ou un agent). */
+      lancePar?: string
       /** Texte final du tour : son « ✅ Fait » titre le commit. */
       compteRendu?: string
       debut: ChatTurnStart
       /** Dossiers de travail des tours d'AUTRES fils en cours, relus au moment de publier. */
       autresToursEnCours?: () => readonly string[]
+      /** Ce refus lancera-t-il un tour de réparation ? Le fil ne l'annonce que s'il part. */
+      seraRepare?: (rapport: AutoCloseReport) => boolean
     } & ControlesDuTour
   ): Promise<AutoCloseReport | undefined> {
-    const { autresToursEnCours, ...parametres } = input
+    const { autresToursEnCours, seraRepare, lancePar = input.request, ...parametres } = input
+    const accord = (): ReturnType<typeof autorisationDuFil> =>
+      autorisationDuFil(this, input.conversationId, { demande: lancePar })
     const refusDePublication = (): string | undefined =>
-      autorisationDuFil(this, input.conversationId, { demande: input.request }).refus ??
-      input.refusDePublication?.()
-    const tour = { ...parametres, refusDePublication }
+      accord().refus ?? input.refusDePublication?.()
+    const refusLocal = (): string | undefined => accord().refusLocal ?? input.refusLocal?.()
+    const tour = { ...parametres, refusDePublication, refusLocal }
     const next = this.chatTurnPublications.then(async () => {
-      const refus = refusDePublication()
-      if (refus) {
-        const rapport = rapportDeRefus(tour, refus)
-        this.lastAutoClose = rapport
-        annonceRefusDuProjet(this.conversations, tour.conversationId, rapport.project)
-        return rapport
-      }
+      const refus = refusLocal()
+      if (refus)
+        return this.refuserLaPublication(
+          { conversationId: tour.conversationId, turnId: tour.turnId, repo: tour.debut.repo },
+          refus
+        )
       // Relevé AVANT la lecture du journal : un tour fini entre les deux y a déjà tout écrit.
       const enCours = autresToursEnCours?.() ?? []
       const worktrees = this.worktrees
@@ -1195,6 +1241,7 @@ export class AutowinOS {
         ...tour,
         autresToursEnCours: enCours,
         traces: await readRecentConversationFileTraces(),
+        retenir: (commits) => this.envoiRetenu(commits),
         ...(porte ? { porte } : {})
       })
       // Le travail laissé dans la copie notée d'un fil qui n'y travaillait plus à ce tour (conv-2020, 20/11/2026) :
@@ -1204,9 +1251,10 @@ export class AutowinOS {
         porte &&
         copieDuFil?.chemin &&
         report?.project.status !== 'failed' &&
-        report?.project.status !== 'skipped'
+        // Un envoi interdit depuis le dossier partagé ne retient pas l'entrée locale de la copie.
+        (report?.project.status !== 'skipped' || report.project.reason === 'publication-interdite')
       ) {
-        const retrait = refusDePublication()
+        const retrait = refusLocal()
         rapportDeLaCopie = retrait
           ? rapportDeRefus(tour, retrait)
           : await publierLaCopieQuitteeDuFil({ ...tour, copie: copieDuFil.chemin, porte })
@@ -1216,7 +1264,13 @@ export class AutowinOS {
         this.lastAutoClose = rendu
         // fix-ok: seul le panneau Git recevait le refus d'un tour ; l'écriture dans le fil n'existait
         // qu'à la reprise au démarrage. Le refus d'un tour va désormais dans le fil de ce tour.
-        annonceRefusDuProjet(this.conversations, tour.conversationId, rendu.project)
+        const envoi = rendu.project.status === 'committed' ? refusDePublication() : undefined
+        annonceRefusDuProjet(
+          this.conversations,
+          tour.conversationId,
+          envoi ? rapportDeRefus(tour, envoi).project : rendu.project,
+          { reparation: seraRepare?.(rendu) }
+        )
         // Le panneau ne garde que le DERNIER rapport : le journal garde chaque issue, motif compris.
         const laisses = (rendu.exclus ?? []).map((e) => `${e.path} (${e.motif})`).join(', ')
         console.log(
@@ -1780,6 +1834,9 @@ export class AutowinOS {
             runOptions.workspace,
             conversationId
           )
+          const commitInterdit = (): boolean =>
+            conversationId !== undefined &&
+            autorisationDuFil(this, conversationId).interdit === 'commit'
           const result = await orchestrator.run(
             task,
             onStep,
@@ -1798,14 +1855,24 @@ export class AutowinOS {
             onLateCausalMutationClaims,
             {
               jugementPlan,
-              publication:
-                conversationId && this.refusDePublicationDuRun(conversationId)
-                  ? 'hold'
-                  : runOptions.publication,
+              // Refuser d'ENVOYER ne retient pas le travail : il entre dans le dossier de l'utilisateur.
+              // Seul un « sans commit » le garde dans sa copie, puisque cette entrée est un commit.
+              // Relu à la fin du run : une interdiction écrite pendant le travail compte aussi.
+              get publication() {
+                return commitInterdit() ? 'hold' : runOptions.publication
+              },
               sourceSnapshot: runOptions.sourceSnapshot,
               resumeRunId: resumeControl?.runId
             }
           )
+          if (result.retainedWorkspace && commitInterdit()) {
+            const { path, files } = result.retainedWorkspace
+            result.result = `${result.result.trimEnd()}\n\n${phraseDuRefus({
+              titre: 'Envoi refusé',
+              raison: 'commit interdit par une demande du fil',
+              action: `Rien n’est entré dans ta branche. Le travail est gardé dans ${path}${files.length ? ` (${files.slice(0, 5).join(', ')}${files.length > 5 ? '…' : ''})` : ''}.`
+            })}`
+          }
           result.quote = quote
           result.usage = this.executionSupervisor.currentSnapshot()
           if (result.usage?.knownCostUsd !== null && result.usage?.knownCostUsd !== undefined) {

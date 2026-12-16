@@ -8,7 +8,7 @@ import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { autorisationDuFil, decisionGitApresFil } from './git-apres-fil'
 
 const fil = 'conv-2596'
-const INTERDITE = 'Publication interdite par une demande du fil.'
+const INTERDITE = 'publication interdite par une demande du fil'
 const reparation = composerPromptDeReparation('Ce fil change les mêmes lignes que main.')
 const reveil =
   'RÉVEIL DU PLAN DE LOTS « RetAudWeb » (plan-47f5975b) — message de l’app, pas de l’utilisateur.\nSous le but : Pas de publication sur WEBAPP4, certificat bloquant.'
@@ -60,8 +60,11 @@ describe('les messages écrits par Autowin n’interdisent pas de publier', () =
   })
 
   it('le tour de réparation reste reconnu : une seule réparation par demande', () => {
-    const { demande } = autorisationDuFil(source('corrige le tri', reparation), fil)
-    expect(estUneReparationDuRefus(demande)).toBe(true)
+    const os = source('corrige le tri', reparation)
+    const { demande, lancePar } = autorisationDuFil(os, fil, { demande: reparation })
+    expect(estUneReparationDuRefus(lancePar.at(-1))).toBe(true)
+    // Le titre du commit, lui, reste la dernière parole de l'utilisateur.
+    expect(demande).toBe('corrige le tri')
   })
 
   it('la passe de fin de fil suit la même règle', () => {

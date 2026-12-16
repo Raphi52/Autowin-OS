@@ -21,6 +21,7 @@ import {
   refusALaRacineDesCopies,
   refusALaRacineDesDonnees,
   refusALaRacineDuDisque,
+  refusDansLeCodeDUnAutreDepot,
   refusDansLesDepotoirs,
   refusEcritureHorsCopie,
   refusNomReserve,
@@ -303,6 +304,65 @@ describe('autorisé — les jumeaux des refus', () => {
       )
     ).toBeUndefined()
     expect(claude('Write', {})).toBeUndefined()
+  })
+})
+
+/*
+ * UN FIL D'UN AUTRE PROJET N'ÉCRIT PAS DANS LE CODE DU DOSSIER PARTAGÉ. Vécu le 15/12/2026 : un fil rangé dans
+ * un autre projet a corrigé Autowin directement dans D:\AutoWinOS. Sa fin de tour ne publie que son propre
+ * dossier ; 17 fichiers finis et testés y sont restés non commités 16 heures, et chaque entrée d'un autre fil
+ * sur l'un d'eux a été refusée.
+ */
+describe('refusDansLeCodeDUnAutreDepot — le travail écrit ici doit pouvoir être publié', () => {
+  const sonde = {
+    ...sondeFictive,
+    existe: (chemin) => egal(chemin, join(PARTAGE, '.autowin-data', DOSSIER_DES_DONNEES)),
+    ignore: (_depot, chemin) => /\\(entreprise|\.autowin-tmp)\\/.test(chemin)
+  }
+  const PROJET = 'D:\\AutreProjet'
+  const CODE = 'D:\\AutoWinOS\\src\\main\\git\\git-apres-fil.ts'
+  const juger = (tool_name, tool_input, cwd = PROJET) =>
+    refusDansLeCodeDUnAutreDepot({ tool_name, tool_input, cwd }, sonde)
+
+  it.each([
+    ['Edit', { file_path: CODE }],
+    ['Write', { file_path: CODE, content: 'x' }],
+    ['Bash', { command: 'cd /d/AutoWinOS && sed -i s/a/b/ src/main/git/git-apres-fil.ts' }],
+    ['PowerShell', { command: `Set-Content -Path ${CODE} -Value x` }],
+    [
+      'apply_patch',
+      { command: `*** Begin Patch\n*** Update File: ${CODE}\n@@\n-a\n+b\n*** End Patch` }
+    ]
+  ])('refusé depuis un autre projet, par %s', (outil, entree) => {
+    const motif = juger(outil, entree)
+    expect(motif).toMatch(/^Refusé/)
+    // Le refus donne la voie qui marche : une copie, et le même fichier dedans.
+    expect(motif).toContain('worktree add --detach')
+    expect(motif).toMatch(/\.autowin-tmp\\[^"]+\\src\\main\\git\\git-apres-fil\.ts/)
+  })
+
+  it('refusé aussi depuis la copie d’un autre projet, et depuis un dossier sans dépôt', () => {
+    expect(juger('Edit', { file_path: CODE }, AUTRE_COPIE)).toMatch(/^Refusé/)
+    expect(juger('Edit', { file_path: CODE }, 'C:\\Users\\moi')).toMatch(/^Refusé/)
+  })
+
+  it('passe : un fil du dépôt, ses copies (déjà jugées ailleurs), et tout ce que git ne suit pas', () => {
+    for (const cwd of [PARTAGE, 'D:\\AutoWinOS\\src', COPIE])
+      expect(juger('Edit', { file_path: CODE }, cwd)).toBeUndefined()
+    for (const file_path of [
+      'D:\\AutoWinOS\\.autowin-data\\kaizen-treated.jsonl',
+      'D:\\AutoWinOS\\.autowin-tmp\\conv-1\\sonde.mjs',
+      'D:\\AutoWinOS\\entreprise\\x\\a.ts',
+      'D:\\AutreProjet\\src\\a.cs',
+      `${COPIE}\\src\\a.ts`
+    ])
+      expect(juger('Edit', { file_path })).toBeUndefined()
+  })
+
+  it('passe : lire le code partagé, ou écrire dans un dépôt où aucun Autowin ne tourne', () => {
+    expect(juger('Read', { file_path: CODE })).toBeUndefined()
+    expect(juger('Bash', { command: `cat ${CODE} > copie.ts` })).toBeUndefined()
+    expect(juger('Edit', { file_path: 'D:\\AutreProjet\\a.cs' }, 'C:\\Users\\moi')).toBeUndefined()
   })
 })
 
@@ -937,6 +997,14 @@ describe('le script lancé comme un contrôle « avant outil »', () => {
       permissionDecision: 'deny',
       permissionDecisionReason: expect.stringMatching(/Refusé/)
     })
+  })
+
+  it('un fil d’un autre projet : le code du dossier partagé est refusé, son dossier de travail passe', async () => {
+    const depuis = (file_path) =>
+      lancer({ tool_name: 'Write', tool_input: { file_path, content: 'x' }, cwd: racine })
+    const { out } = await depuis(join(depot, 'src', 'a.ts'))
+    expect(JSON.parse(out).hookSpecificOutput.permissionDecisionReason).toContain('worktree add')
+    expect(await depuis(join(racine, 'a.ts'))).toEqual({ code: 0, out: '' })
   })
 
   it('entrée de Grok (toolName/toolInput, workspaceRoot) : même refus', async () => {

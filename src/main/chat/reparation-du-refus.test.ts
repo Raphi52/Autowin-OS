@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { isAbsolute } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { estUneRepriseAutomatique } from './relance-taches-de-fond'
 import {
@@ -59,7 +61,7 @@ describe('réparation lancée par l’app après un refus de la porte', () => {
     }
     expect(decisionDeReparation(tour({ rapport }))).toEqual({
       lancer: false,
-      raison: 'pas-un-refus-de-la-porte'
+      raison: 'pas-un-refus-reparable'
     })
   })
 
@@ -93,6 +95,18 @@ describe('réparation lancée par l’app après un refus de la porte', () => {
     expect(decision.prompt).toMatch(/autre fil ou à l’utilisateur : n’y touche pas/u)
   })
 
+  // La réparation ne part qu'une fois : le tour doit savoir AVANT sa fin si la porte refusera encore.
+  it('le tour rejoue la porte à blanc avant de finir, par un chemin complet', () => {
+    const prompt = composerPromptDeReparation(DETAIL)
+    const script = /node "([^"]+entree-a-blanc\.mjs)"/u.exec(prompt)?.[1]
+    expect(script && isAbsolute(script) && existsSync(script)).toBe(true)
+    expect(prompt).toMatch(/Code 0/u)
+    // Après un conflit aussi : la fusion peut passer et un test rouge refuser encore.
+    expect(prompt).toMatch(/entree-a-blanc\.mjs" --tests/u)
+    // Un Autowin installé sans ses scripts ne renvoie pas vers un fichier absent.
+    expect(composerPromptDeReparation(DETAIL, null)).not.toContain('entree-a-blanc')
+  })
+
   it('un conflit ne reçoit pas le geste du dossier partagé', () => {
     const decision = decisionDeReparation(tour())
     expect(decision.lancer && decision.prompt).not.toMatch(/proprietaire_fichier/u)
@@ -100,13 +114,15 @@ describe('réparation lancée par l’app après un refus de la porte', () => {
 
   it.each([
     ['un envoi parti', { project: { status: 'committed', files: 2 } }],
-    ['un autre refus', { project: { status: 'skipped', reason: 'tests-rouges' } }],
+    ['un secret', { project: { status: 'skipped', reason: 'secret-detected' } }],
+    // Suite coupée au plafond de temps : aucun test n'est nommé, un tour du modèle n'aurait rien à corriger.
+    ['des tests rouges sans nom', { project: { status: 'skipped', reason: 'tests-rouges' } }],
     ['une attente', { project: { status: 'skipped', reason: 'porte-en-attente' } }],
     ['aucun rapport', undefined]
   ])('ne lance rien pour %s', (_nom, rapport) => {
     expect(decisionDeReparation(tour({ rapport }))).toEqual({
       lancer: false,
-      raison: 'pas-un-refus-de-la-porte'
+      raison: 'pas-un-refus-reparable'
     })
   })
 
@@ -116,6 +132,50 @@ describe('réparation lancée par l’app après un refus de la porte', () => {
     ['fil-occupe', { filOccupe: true }]
   ] as const)('ne lance rien : %s', (raison, plus) => {
     expect(decisionDeReparation(tour(plus))).toEqual({ lancer: false, raison })
+  })
+})
+
+/*
+ * LES TESTS ET LE TYPAGE SE RÉPARENT AUSSI. Vécu le 2026-12-16 : un test resté sur l'ancien texte du code a
+ * retenu 39 fichiers, et l'app a répondu « Corrige les tests en échec, puis relance /git » sans le nommer.
+ * Elle connaissait pourtant le test, et savait déjà lancer une réparation pour un conflit.
+ */
+describe('réparation d’un contrôle rouge avant l’envoi', () => {
+  const TEST_ROUGE = 'src/main/index.enchainement-chat.cablage.test.ts'
+  const controleRouge = (reason: string, obstacles: object): unknown => ({
+    project: { status: 'skipped', reason, detail: '1 suite rendue rouge par le tour', obstacles }
+  })
+
+  it('des tests rouges nommés lancent la réparation, avec leur nom', () => {
+    const rapport = controleRouge('tests-rouges', { testsEnEchec: [TEST_ROUGE] })
+    const decision = decisionDeReparation(tour({ rapport }))
+    expect(decision.lancer).toBe(true)
+    if (!decision.lancer) return
+    expect(decision.prompt).toContain(TEST_ROUGE)
+    expect(estUneReparationDuRefus(decision.prompt)).toBe(true)
+    // Le rouge se règle à sa cause, jamais en desserrant l'attente.
+    expect(decision.prompt).toMatch(/sans l’affaiblir/u)
+    // L'aperçu de la porte ne suffit pas ici : le contrôle à rejouer est celui des tests.
+    expect(decision.prompt).toMatch(/entree-a-blanc\.mjs" --tests/u)
+    // Le geste d'un conflit n'a rien à faire dans ce tour.
+    expect(decision.prompt).not.toContain('checkout --detach')
+  })
+
+  it('une erreur de typage nommée lance la réparation, avec son texte', () => {
+    const erreur = 'src/main/a.ts: TS2304: Cannot find name x'
+    const rapport = controleRouge('typage-rouge', { erreursDeTypage: [erreur] })
+    const decision = decisionDeReparation(tour({ rapport }))
+    expect(decision.lancer && decision.prompt).toContain(erreur)
+  })
+
+  it('une seule réparation, là aussi', () => {
+    const rapport = controleRouge('tests-rouges', { testsEnEchec: [TEST_ROUGE] })
+    const premiere = decisionDeReparation(tour({ rapport }))
+    const demande = premiere.lancer ? premiere.prompt : ''
+    expect(decisionDeReparation(tour({ rapport, demande }))).toEqual({
+      lancer: false,
+      raison: 'deja-tentee'
+    })
   })
 })
 

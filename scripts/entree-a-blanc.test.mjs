@@ -1,7 +1,8 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { entreeABlanc } from './entree-a-blanc.mjs'
 
@@ -89,9 +90,85 @@ describe('entrée à blanc d’une copie de fil', () => {
     expect(entreeABlanc({ copie, depot })).toMatchObject({ etat: 'entrera' })
   })
 
+  it('suit la copie posée sur main, comme la porte : l’ancienne base n’annonce plus de conflit', () => {
+    const { depot, copie } = depotAvecCopie()
+    ecrire(copie, 'a.txt', 'COPIE\ndeux\ntrois\n')
+    commiter(depot, 'a.txt', 'MAIN\ndeux\ntrois\n')
+    expect(entreeABlanc({ copie, depot })).toMatchObject({ etat: 'conflit' })
+    // La réparation : tête de la copie sur main, les deux apports réunis.
+    git(copie, 'checkout', '-q', '-f', '--detach', 'main')
+    ecrire(copie, 'a.txt', 'MAIN et COPIE\ndeux\ntrois\n')
+    expect(entreeABlanc({ copie, depot })).toMatchObject({ etat: 'entrera', fichiers: ['a.txt'] })
+  })
+
+  it('une tête déplacée seule, sans les fichiers de main, garde l’ancienne base', () => {
+    const { depot, copie } = depotAvecCopie()
+    ecrire(copie, 'a.txt', 'COPIE\ndeux\ntrois\n')
+    commiter(depot, 'b.txt', 'b de main\n')
+    git(copie, 'reset', '-q', '--soft', 'main')
+    expect(entreeABlanc({ copie, depot })).toMatchObject({ etat: 'entrera', fichiers: ['a.txt'] })
+  })
+
+  it('un conflit n’en cache pas un autre : les fichiers non commités sont nommés avec lui', () => {
+    const { depot, copie } = depotAvecCopie()
+    ecrire(copie, 'a.txt', 'COPIE\ndeux\ntrois\n')
+    ecrire(copie, 'b.txt', 'b de la copie\n')
+    commiter(depot, 'a.txt', 'MAIN\ndeux\ntrois\n')
+    ecrire(depot, 'b.txt', 'b en cours\n')
+    expect(entreeABlanc({ copie, depot })).toMatchObject({
+      etat: 'conflit',
+      enConflit: ['a.txt'],
+      bloquants: ['b.txt']
+    })
+  })
+
   it('bloque sans base posée, et ne voit rien à entrer dans une copie identique à sa base', () => {
     const { depot, copie } = depotAvecCopie()
     expect(entreeABlanc({ copie, depot })).toMatchObject({ etat: 'rien-a-entrer' })
     expect(entreeABlanc({ copie, depot, fil: 'conv-0000' })).toMatchObject({ etat: 'bloque' })
   })
+})
+
+/**
+ * « Code 0 » ne valait que pour la fusion : un travail annoncé comme prêt a été refusé juste après pour un test
+ * rouge. `--tests` rejoue le contrôle de l'app, par son propre code, sur un dépôt qui déclare sa suite.
+ */
+describe('entrée à blanc avec --tests', () => {
+  const SCRIPT = fileURLToPath(new URL('./entree-a-blanc.mjs', import.meta.url))
+  const lancer = (...args) => {
+    const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' })
+    return { code: r.status, sortie: r.stdout + r.stderr }
+  }
+  const depotAvecSuite = () => {
+    const { depot, copie } = depotAvecCopie()
+    ecrire(depot, 'package.json', JSON.stringify({ scripts: { test: 'node suite.cjs' } }))
+    ecrire(depot, 'suite.cjs', "process.exit(require('fs').readFileSync('a.txt', 'utf8').includes('ROUGE') ? 1 : 0)\n")
+    git(depot, 'add', '-A')
+    git(depot, 'commit', '-q', '-m', 'suite')
+    git(copie, 'checkout', '-q', '--detach', 'main')
+    git(depot, 'update-ref', 'refs/autowin/base-de-fil/conv-9001', 'main')
+    return { depot, copie }
+  }
+
+  it('une suite rouge refuse, là où la fusion seule disait oui', () => {
+    const { depot, copie } = depotAvecSuite()
+    ecrire(copie, 'a.txt', 'ROUGE\n')
+    const sans = lancer(copie, '--depot', depot)
+    expect(sans.code).toBe(0)
+    expect(sans.sortie).toContain('tests NON joués')
+    const avec = lancer('--tests', copie, '--depot', depot)
+    expect(avec.sortie).toContain('CONTRÔLE REFUSÉ')
+    expect(avec.code).toBe(4)
+    // La copie propre du contrôle est refermée, et celle du fil n'a pas bougé.
+    expect(git(depot, 'worktree', 'list').split('\n')).toHaveLength(2)
+    expect(readFileSync(join(copie, 'a.txt'), 'utf8')).toBe('ROUGE\n')
+  }, 120_000)
+
+  it('une suite verte laisse entrer', () => {
+    const { depot, copie } = depotAvecSuite()
+    ecrire(copie, 'a.txt', 'vert\n')
+    const avec = lancer(copie, '--tests', '--depot', depot)
+    expect(avec.sortie).toContain('CONTRÔLE VERT')
+    expect(avec.code).toBe(0)
+  }, 120_000)
 })

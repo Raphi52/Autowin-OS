@@ -7,9 +7,11 @@ import { promisify } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ouvrirLaCopieDeTache } from '../copies/copie-de-tache'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { mettreLaCopieDuFilAJour } from '../git/copie-du-fil-a-jour'
 import { lireLaBaseDuFil } from '../git/photo-du-code'
 import type { GitRunner } from '../runs/run-autoclose'
 import { photographierDebutDeTour, publierTourDeChat } from './chat-turn-publication'
+import { decisionDeReparation } from './reparation-du-refus'
 
 /*
  * LE DOUBLE REFUS. La porte refuse le travail d'un fil : il change les mêmes lignes qu'un autre fil
@@ -42,12 +44,14 @@ const ECRAN = 'ecran.tsx'
 const ecran = (imports: string): string =>
   `import { ${imports} } from './outils'\nexport function Ecran() {\n  return a\n}\n`
 
-/** Le dépôt sur main, la copie du fil ouverte dessus, puis un autre fil qui entre dans main. */
-async function depotCopieEtAutreFil(): Promise<{
+interface Lieux {
   depot: string
   copie: string
   dossierDeDonnees: string
-}> {
+}
+
+/** Le dépôt sur main, et la copie du fil ouverte dessus. */
+async function depotEtCopie(): Promise<Lieux> {
   const racine = realpathSync(mkdtempSync(join(tmpdir(), 'autowin-double-refus-')))
   dirs.push(racine)
   const depot = join(racine, 'depot')
@@ -68,11 +72,18 @@ async function depotCopieEtAutreFil(): Promise<{
     sansDistant: true
   })
   if (!ouverte.ok) throw new Error(ouverte.raison)
+  return { depot, copie: ouverte.chemin, dossierDeDonnees }
+}
+
+/** Les mêmes, puis un autre fil qui entre dans main. */
+async function depotCopieEtAutreFil(): Promise<Lieux> {
+  const lieux = await depotEtCopie()
+  const { depot } = lieux
   // L'autre fil entre dans main : la même ligne d'import, et un fichier que ce fil ne touche pas.
   writeFileSync(join(depot, ECRAN), ecran('a, poignee'))
   writeFileSync(join(depot, 'autre.txt'), 'autre, après l’autre fil\n')
   await git(depot, 'commit', '-qam', 'autre fil')
-  return { depot, copie: ouverte.chemin, dossierDeDonnees }
+  return lieux
 }
 
 /** La fin d'un tour du fil : la porte de sa copie, comme l'app la passe. */
@@ -146,6 +157,54 @@ describe('réparation d’un refus de la porte — le point de départ suit la c
     const base = await lireLaBaseDuFil({ dossier: copie, conversationId: FIL, runGit: realGit })
     expect(await git(depot, 'rev-parse', `${base}^`)).toBe(avant)
     expect(lire(join(copie, 'autre.txt'))).toBe('autre, avant\n')
+  })
+
+  /*
+   * Un fil seul dans son dépôt, deux tours sur le même fichier. Entré au premier, son travail est dans
+   * main et sa base avance ; rien ne bouge la tête de sa copie, restée au départ. Prendre ce départ pour
+   * une copie « posée sur main » ramenait la base en arrière : le fil en conflit avec lui-même.
+   */
+  it('le fil retouche ce qu’il vient de faire entrer : aucun conflit avec son propre travail', async () => {
+    const lieux = await depotEtCopie()
+    const { depot, copie } = lieux
+    writeFileSync(join(copie, ECRAN), ecran('a, visible'))
+    expect((await finDeTour(lieux, 'tour-D-0001'))?.project).toMatchObject({ status: 'committed' })
+
+    expect(
+      await mettreLaCopieDuFilAJour({ copie, conversationId: FIL, depot, runGit: realGit })
+    ).toEqual({ fait: 'deja-a-jour' })
+    writeFileSync(join(copie, ECRAN), ecran('a, visible, deux'))
+
+    expect((await finDeTour(lieux, 'tour-D-0002'))?.project).toMatchObject({ status: 'committed' })
+    expect(await git(depot, 'show', `main:${ECRAN}`)).toBe(ecran('a, visible, deux').trim())
+  })
+
+  it('conflit et fichier non commité à la fois : le premier refus nomme les deux', async () => {
+    const lieux = await depotCopieEtAutreFil()
+    const { depot, copie } = lieux
+    writeFileSync(join(copie, ECRAN), ecran('a, visible'))
+    writeFileSync(join(depot, ECRAN), ecran('a, resté non commité'))
+
+    const issue = await finDeTour(lieux, 'tour-D-0001')
+
+    expect(issue?.project).toMatchObject({
+      reason: 'porte-refusee',
+      obstacles: { conflits: [ECRAN], nonCommites: [ECRAN] }
+    })
+    const decision = decisionDeReparation({
+      rapport: issue,
+      demande: 'garde le panneau ouvert',
+      deFond: false,
+      lotDePlan: false,
+      filOccupe: false
+    })
+    expect(decision.lancer && decision.prompt).toContain(
+      `change les mêmes lignes que main depuis son dernier passage : ${ECRAN}`
+    )
+    expect(decision.lancer && decision.prompt).toContain(
+      `non commité dans le dossier partagé : ${ECRAN}`
+    )
+    expect(decision.lancer && decision.prompt).toMatch(/proprietaire_fichier/u)
   })
 
   it('le refus qui suit dit pourquoi le point de départ n’a pas suivi, avant le détail de la porte', async () => {

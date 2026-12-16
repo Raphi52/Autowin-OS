@@ -94,6 +94,10 @@ describe('le dépôt d’un run : copie, décomposition et publication', () => {
       roles: {},
       autoClose: true,
       gitApresFil: true,
+      conversations: {
+        get: (fil: string) =>
+          fil === 'fil-de-test' ? { messages: [{ role: 'user', content: 'Corrige' }] } : undefined
+      },
       closeBaselines: new Map(),
       lastAutoClose: undefined
     })
@@ -118,8 +122,24 @@ describe('le dépôt d’un run : copie, décomposition et publication', () => {
     expect(espions.publications).toEqual([])
   })
 
+  it.each([undefined, 'fil-introuvable'])(
+    'un travail sans demande humaine reste local, même avec les réglages actifs (%s)',
+    async (fil) => {
+      osSansConstructeur().orchestrateurPour(undefined, '', autre, fil)
+      const fermeture = dernierRun().closeGreenRun as Fermeture
+      fermeture.begin('run-1')
+      expect(await fermeture.close({ runId: 'run-1', task: 'reprendre' })).toMatchObject({
+        status: 'skipped',
+        reason: 'publication-interdite',
+        detail: expect.stringMatching(/demande humaine/)
+      })
+      expect(espions.bases).toEqual([])
+      expect(espions.publications).toEqual([])
+    }
+  )
+
   it('un run lancé depuis un fil rangé sur un autre dépôt copie, décompose et publie dans CE dépôt', async () => {
-    osSansConstructeur().orchestrateurPour(undefined, '', autre)
+    osSansConstructeur().orchestrateurPour(undefined, '', autre, 'fil-de-test')
     const deps = dernierRun()
 
     expect(deps.executionWorkspace).toBe(autre)
@@ -133,8 +153,8 @@ describe('le dépôt d’un run : copie, décomposition et publication', () => {
     expect(espions.publications).toEqual([autre])
   })
 
-  it('sans fil rangé, ou rangé sur le dossier principal, le run reste sur le dossier principal', async () => {
-    osSansConstructeur().orchestrateurPour(undefined, '', undefined)
+  it('un fil sans dossier attribué reste sur le dossier principal', async () => {
+    osSansConstructeur().orchestrateurPour(undefined, '', undefined, 'fil-de-test')
     const deps = dernierRun()
 
     expect(deps.executionWorkspace).toBe(principal)
@@ -164,7 +184,7 @@ describe('le dépôt d’un run : copie, décomposition et publication', () => {
     mkdirSync(copie)
     writeFileSync(join(copie, '.git'), `gitdir: ${join(principal, '.git', 'worktrees', 'fil')}\n`)
 
-    osSansConstructeur().orchestrateurPour(undefined, '', copie)
+    osSansConstructeur().orchestrateurPour(undefined, '', copie, 'fil-de-test')
     const deps = dernierRun()
 
     expect(deps.executionWorkspace).toBe(copie)

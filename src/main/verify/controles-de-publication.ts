@@ -10,6 +10,10 @@ type Controle = 'typage' | 'tests' | 'copie'
 export interface TravailEnAttente {
   repo: string
   copie?: string
+  /**
+   * Le contenu du travail, jamais sa base : le contrôle redevient disponible parce qu'un autre fil
+   * publie, donc la branche a presque toujours avancé. La reprise rejoue tout sur la nouvelle tête.
+   */
   empreinte: string
   controle: Controle
 }
@@ -47,13 +51,25 @@ class ReprisesDePublication {
 
 export const reprisesDePublication = new ReprisesDePublication()
 
-/** Les chemins seuls ne distinguent pas deux modifications successives du même fichier. */
-export async function empreinteDuTravail(
+/** Ce que des contrôles ont jugé : ce travail, posé sur cette tête de branche. */
+export interface EtatJuge {
+  /** Empreinte du seul contenu : c'est elle qu'une reprise doit retrouver, pas la tête. */
+  contenu: string
+  tete: string
+}
+
+export async function etatDuTravail(
   repo: string,
   fichiers: readonly string[],
   git: GitRunner
-): Promise<string> {
-  const hash = createHash('sha256').update((await git(['rev-parse', 'HEAD'], repo)).trim())
+): Promise<EtatJuge> {
+  const tete = (await git(['rev-parse', 'HEAD'], repo)).trim()
+  return { tete, contenu: await empreinteDuContenu(repo, fichiers) }
+}
+
+/** Les chemins seuls ne distinguent pas deux modifications successives du même fichier. */
+async function empreinteDuContenu(repo: string, fichiers: readonly string[]): Promise<string> {
+  const hash = createHash('sha256')
   for (const fichier of [...fichiers].sort()) {
     const chemin = join(repo, fichier)
     hash.update(JSON.stringify(fichier))

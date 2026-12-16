@@ -18,6 +18,7 @@ import {
   BUDGET_CHEMINS_PAR_LANCEMENT
 } from './verify-command'
 import { refusAvecIssue } from '../chat/issue-de-refus'
+import { sansSequencesAnsi } from '../../shared/ansi'
 import { readTestsCitant } from '../git/git-read-main'
 import type { VerificationAvantPublication } from '../runs/run-autoclose'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
@@ -184,6 +185,14 @@ async function verifierLaPortee(
     }
     return { statut: 'vert', commande: mesure.command, testsJoues: rapport.testsJoues }
   }
+  // Un runner mort avant d'écrire son rapport (mémoire épuisée, configuration illisible) n'a jugé aucun
+  // test : le dire « rouge » enverrait corriger un code que rien n'a testé, et sans reprise possible.
+  if (!mesure.rapport) {
+    return {
+      statut: 'non-verifie',
+      raison: `${mesure.command} : code ${mesure.exitCode}, aucun rapport de tests (${causeDeLArret(mesure.output)})`
+    }
+  }
   /*
    * ROUGE SOUS CHARGE, VERT SEUL — choix de l'utilisateur du 2026-10-01. Mesuré le même jour : dans
    * la portée de `src/main/index.ts` (1 555 tests), `moteur-perime-cablage.test.ts` échouait alors
@@ -274,6 +283,16 @@ async function verifierLaPortee(
   }
 }
 
+/** La ligne d'erreur du runner, sinon sa dernière ligne : sans elle, un arrêt ne se diagnostique pas. */
+function causeDeLArret(sortie: string): string {
+  const lignes = sansSequencesAnsi(sortie)
+    .split(/[\r\n]+/)
+    .map((ligne) => ligne.trim())
+    .filter(Boolean)
+  const erreur = lignes.find((ligne) => /error:|out of memory/i.test(ligne))
+  return (erreur ?? lignes.at(-1) ?? 'aucune sortie').slice(0, 200)
+}
+
 /**
  * La même mesure, en LOTS qui tiennent dans une ligne de `cmd.exe` (8 191 caractères), lancés l'un
  * après l'autre puis fusionnés. Mesuré le 2026-10-01 (tour 532299a4) : 194 tests
@@ -310,6 +329,8 @@ function reunirLesMesures(mesures: readonly MesureVerifiee[]): MesureVerifiee {
     }
   }
   const rapport = fusionnerRapportsVitest(mesures.map((m) => m.rapport))
+  // Un lancement mort sans rapport explique seul l'échec : la sortie des autres le noierait.
+  const muettes = mesures.filter((m) => !m.ok && !m.rapport)
   return {
     allowed: true,
     // Un lot coupé au plafond rend la mesure entière coupée : aucun artefact n'est complet.
@@ -318,7 +339,7 @@ function reunirLesMesures(mesures: readonly MesureVerifiee[]): MesureVerifiee {
       ? null
       : (mesures.find((m) => m.exitCode !== 0)?.exitCode ?? 0),
     command: `${mesures[0].command} (${mesures.length} lancements)`,
-    output: mesures.map((m) => m.output).join('\n'),
+    output: (muettes.length ? muettes : mesures).map((m) => m.output).join('\n'),
     parPortee: mesures.every((m) => m.parPortee),
     ...(rapport ? { rapport } : {})
   }

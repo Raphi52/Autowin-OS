@@ -41,8 +41,12 @@ describe('enchaînement auto du chat — câblage de fin de tour', () => {
   // le VRAI rapport de la publication, et qu'aucun tour ne parte hors de sa décision.
   it('passe le rapport de publication à la décision /git, sans lancer de tour hors d elle', () => {
     const apres = corps.slice(corps.indexOf('.publishChatTurn('))
-    expect(apres).toMatch(/\.then\(\(rapport\) => \{\s*const decision = decisionGitApresFil\(\{/)
-    expect(apres).toContain('accord: os.gitApresFilActif()')
+    // L'accord est relu APRÈS la publication (plusieurs minutes) : une interdiction de publier écrite
+    // entre-temps par l'utilisateur retient aussi la passe.
+    expect(apres).toMatch(
+      /\.then\(\(rapport\) => \{\s*const \{[^}]*\brefus: retrait \} = autoriser\(\)\s*const decision = decisionGitApresFil\(\{/
+    )
+    expect(apres).toContain('accord: os.gitApresFilActif() && !retrait')
     expect(apres).toContain('rapport\n')
     // Un lot de plan est rendu au chef (`filDeLaPasse`), le fil d'origine suit, et un passage de
     // porte resté sur main local voyage avec la passe.
@@ -67,8 +71,9 @@ describe('enchaînement auto du chat — câblage de fin de tour', () => {
     expect(bloc).toMatch(/classer: \(commit\) =>\s*classerCommitLocal\(commit, \{/)
     expect(bloc).toContain('planEnCoursDuFil(suiviDesPlans.coordinateur?.planDuFil(autre))')
     expect(bloc.match(/ouvrirCopieDesCommitsLocaux\(depot, plage\)/g)).toHaveLength(2)
-    expect(bloc).toContain(
-      'publierLesCommitsLocaux({ repo: depotDuFil, plage, runGit: runGitTrace })'
+    // Le dernier mot avant le push : une interdiction tombée pendant les contrôles retient l'envoi.
+    expect(bloc).toMatch(
+      /publierLesCommitsLocaux\(\{\s*repo: depotDuFil,\s*plage,\s*runGit: runGitTrace,\s*refusDePublication: \(\) => refusDePublication\(\) \?\? os\.envoiRetenu\(plage\.commits\)\s*\}\)/
     )
     expect(bloc).toContain('commitsLocaux: passe.commitsLocaux === true')
   })

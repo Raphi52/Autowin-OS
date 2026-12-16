@@ -727,7 +727,11 @@ describe('enchaînement auto du chat — vérification avant de pousser', () => 
     expect(existsSync(racineVerifiee)).toBe(false)
     expect(fichiersVerifies).toEqual(['mine.ts'])
     expect(report).toMatchObject({
-      project: { status: 'skipped', reason: 'tests-rouges' },
+      project: {
+        status: 'skipped',
+        reason: 'tests-rouges',
+        obstacles: { testsEnEchec: ['mine.test.ts'] }
+      },
       exclus: [{ path: 'mine.ts', motif: 'tests-rouges', testsEnEchec: ['mine.test.ts'] }],
       verification: { statut: 'echec' }
     })
@@ -800,6 +804,65 @@ describe('enchaînement auto du chat — vérification avant de pousser', () => 
     expect(readFileSync(join(repo, 'partage.ts'), 'utf8')).toBe('export const partage = 2\n')
   })
 
+  it.each([
+    ['une fois : rejugé sur la nouvelle tête, puis publié', 1, 'pushed'],
+    ['à chaque contrôle : rien ne part, deux contrôles au plus', 9, 'skipped']
+  ])('la branche avance pendant les tests, %s', async (_nom, fois, status) => {
+    const { repo, remote, debut, traces } = await tourQuiModifieMine()
+    const verifier = vi.fn(async () => {
+      const n = verifier.mock.calls.length
+      if (n <= fois) {
+        writeFileSync(join(repo, `autre-${n}.ts`), `export const autre = ${n}\n`)
+        await realGit(['add', `autre-${n}.ts`], repo)
+        await realGit(['commit', '-m', 'un autre fil', '--', `autre-${n}.ts`], repo)
+      }
+      return controlesReussis.verifierAvantPublication()
+    })
+    const report = await publierTourDeChat({
+      ...controlesReussis,
+      conversationId: 'conv-A',
+      turnId: 'tour-A-0001',
+      request: 'ajoute a',
+      debut,
+      runGit: realGit,
+      traces,
+      verifierAvantPublication: verifier
+    })
+    expect(verifier).toHaveBeenCalledTimes(2)
+    expect(report?.project.status).toBe(status)
+    if (status === 'pushed')
+      expect(await fichiersDuDernierCommitDistant(remote)).toContain('mine.ts')
+    else expect(await enAttente(repo)).toContain('mine.ts')
+  })
+
+  it('« sans push » dans le dossier partagé : rien n’est commité ni contrôlé, et un tour sans travail ne dit rien', async () => {
+    const { repo, remote, debut, traces } = await tourQuiModifieMine()
+    const verifier = vi.fn(controlesReussis.verifierAvantPublication)
+    const publier = (turnId: string): ReturnType<typeof publierTourDeChat> =>
+      publierTourDeChat({
+        ...controlesReussis,
+        conversationId: 'conv-A',
+        turnId,
+        request: 'ajoute a, sans push',
+        debut,
+        runGit: realGit,
+        traces,
+        refusDePublication: () => 'publication interdite par une demande du fil',
+        refusLocal: () => undefined,
+        verifierAvantPublication: verifier
+      })
+    const tete = await realGit(['rev-parse', 'HEAD'], repo)
+    expect((await publier(traces[0]!.turnId!))?.project).toMatchObject({
+      status: 'skipped',
+      reason: 'publication-interdite'
+    })
+    expect(await publier('tour-question')).toBeUndefined()
+    expect(verifier).not.toHaveBeenCalled()
+    expect(await realGit(['rev-parse', 'HEAD'], repo)).toBe(tete)
+    expect(await fichiersDuDernierCommitDistant(remote)).not.toContain('mine.ts')
+    expect(await enAttente(repo)).toContain('mine.ts')
+  })
+
   it('copie propre impossible : les tests ne sont pas joués, la publication reste bloquée et le rapport dit pourquoi', async () => {
     const { repo, remote, debut, traces } = await tourQuiModifieMine()
     const verifier = vi.fn()
@@ -865,7 +928,8 @@ describe('enchaînement auto du chat — vérification avant de pousser', () => 
       project: {
         status: 'skipped',
         reason: 'typage-rouge',
-        detail: expect.stringContaining('1 erreur de typage nouvelle')
+        detail: expect.stringContaining('1 erreur de typage nouvelle'),
+        obstacles: { erreursDeTypage: [erreur] }
       },
       exclus: [{ path: 'mine.ts', motif: 'typage-rouge', erreursDeTypage: [erreur] }],
       typage: { statut: 'echec' }

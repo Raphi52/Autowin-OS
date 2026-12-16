@@ -7,7 +7,10 @@ import type { Msg } from '../store/conversations'
 import { saisieDuTour, type SaisieJournalisee } from '../store/journal-saisie'
 
 export type MessageDuFil = { role: string; content: string } & Partial<
-  Pick<Msg, 'messageId' | 'parentMessageId' | 'turnId' | 'parts' | 'orientation' | 'attachments'>
+  Pick<
+    Msg,
+    'messageId' | 'parentMessageId' | 'turnId' | 'parts' | 'orientation' | 'attachments' | 'runtime'
+  >
 >
 
 // Une demande mise en file peut avoir été annulée. Seule la fermeture effective du processus

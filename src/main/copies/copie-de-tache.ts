@@ -45,6 +45,7 @@ import {
   ouvrirCopieDeLaPhoto,
   photographierLeCode,
   refDeBaseDuFil,
+  SUJET_DE_BASE_REPRISE,
   type PhotoDuCode
 } from '../git/photo-du-code'
 import { controleDeSeparation, type ResultatDeSeparation } from '../git/controle-de-separation'
@@ -177,7 +178,14 @@ export type ResultatEntree =
       avertissement?: string
     }
   | { ok: true; etat: 'rien-a-entrer'; base: string }
-  | { ok: false; motif: MotifDeRefusCopie; raison: string; fichiers?: string[] }
+  | {
+      ok: false
+      motif: MotifDeRefusCopie
+      raison: string
+      fichiers?: string[]
+      /** Avec un conflit : les fichiers visés qui bloqueront aussi, non commités dans le dossier partagé. */
+      nonCommites?: string[]
+    }
 
 export type ResultatRetrait =
   | { ok: true; etat: 'retiree' | 'deja-absente' }
@@ -469,7 +477,7 @@ async function departSansLeTravailDuTour(
     const fichierDuMessage = join(temporaire, 'message')
     writeFileSync(
       fichierDuMessage,
-      `Base de ${entree.tache} : son travail écrit dans le dossier partagé avant sa copie en est retiré, pour entrer avec elle\n\n${CLE_DES_BROUILLONS} ${JSON.stringify(brouillons)}\n`,
+      `${SUJET_DE_BASE_REPRISE}${entree.tache} : son travail écrit dans le dossier partagé avant sa copie en est retiré, pour entrer avec elle\n\n${CLE_DES_BROUILLONS} ${JSON.stringify(brouillons)}\n`,
       'utf8'
     )
     const base = (
@@ -518,6 +526,8 @@ type Passage = EntreeDeCopie & {
   messageDuCommit?: MessageDePassage
   controler?: ControleDeFusion
   reprise?: boolean
+  /** La branche a déjà avancé une fois pendant les contrôles de ce passage : pas de troisième essai. */
+  rejugee?: boolean
 }
 
 export function entrerLeTravailDeLaCopie(entree: Passage): Promise<ResultatEntree> {
@@ -564,7 +574,7 @@ async function entrerSansFile(entree: Passage): Promise<ResultatEntree> {
     )
   }
   if (ecart.fichiers.length === 0) return { ok: true, etat: 'rien-a-entrer', base }
-  if (entree.reprise) {
+  if (entree.reprise && !entree.rejugee) {
     const attendue = readFileSync(
       ficheEntreeEnAttente(entree.dossierDeDonnees, entree.tache),
       'utf8'
@@ -612,11 +622,24 @@ async function entrerSansFile(entree: Passage): Promise<ResultatEntree> {
     const { code, stdout } = erreur as { code?: unknown; stdout?: unknown }
     if (code === 1 && typeof stdout === 'string') {
       const enConflit = fichiersEnConflit(stdout)
-      return refus(
-        'conflit',
-        `Conflit avec la branche sur ${liste(enConflit)} : rien n’est entré, la copie reste.`,
-        enConflit
+      // La réparation ne part qu'une fois : l'obstacle suivant se dit avec celui-ci. L'arbre fusionné
+      // n'existe pas encore, la version de la copie en tient lieu.
+      const { bloquants } = await analyserFichiersVises(
+        await fichiersVisesNonCommites(ecart.fichiers, entree.depot, git),
+        base,
+        teteDuDepot,
+        ecart.arbreCopie,
+        entree.depot,
+        git
       )
+      return {
+        ...refus(
+          'conflit',
+          `Conflit avec la branche sur ${liste(enConflit)} : rien n’est entré, la copie reste.`,
+          enConflit
+        ),
+        ...(bloquants.length ? { nonCommites: bloquants } : {})
+      }
     }
     return refus(
       'echec',
@@ -643,10 +666,7 @@ async function entrerSansFile(entree: Passage): Promise<ResultatEntree> {
 
   // Un fichier visé modifié et non commité dans le dossier partagé : refus, et rien n'y est écrit. Sauf s'il porte
   // déjà exactement ce qui entre : il est alors indexé tel quel juste avant l'avance, que git accepte sans le réécrire.
-  const sales = fichiersNonCommites(
-    await git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], entree.depot)
-  )
-  const salesVises = ecart.fichiers.filter((chemin) => sales.has(chemin))
+  const salesVises = await fichiersVisesNonCommites(ecart.fichiers, entree.depot, git)
   const vises = await analyserFichiersVises(
     salesVises,
     base,
@@ -667,7 +687,7 @@ async function entrerSansFile(entree: Passage): Promise<ResultatEntree> {
   // que `status` a listé n'est pas ignoré, et il vient d'être jugé : un fichier neuf identique ou un brouillon du tour
   // passait sinon pour un fichier ignoré, et l'entrée le refusait.
   const ignores = await fichiersIgnoresQueLaFusionEcraserait(
-    ecart.fichiers.filter((chemin) => !sales.has(chemin)),
+    ecart.fichiers.filter((chemin) => !salesVises.includes(chemin)),
     teteDuDepot,
     entree.depot,
     git
@@ -708,6 +728,14 @@ async function entrerSansFile(entree: Passage): Promise<ResultatEntree> {
   if (blocage) return refus('echec', blocage)
   if (entree.controler && (await arbreDeLaCopie(copie, git)) !== ecart.arbreCopie)
     return refus('ecart', 'La copie a changé pendant les contrôles. Travail conservé.')
+  // Les contrôles durent des minutes : un autre fil a pu entrer. La fusion jugée n'est plus celle qui
+  // entrerait, donc elle est refaite et rejugée, une fois.
+  if (
+    entree.controler &&
+    !entree.rejugee &&
+    (await git(['rev-parse', 'HEAD'], entree.depot)).trim() !== teteDuDepot
+  )
+    return entrerSansFile({ ...entree, rejugee: true })
 
   // Un test peut durer plusieurs minutes. Les brouillons que l'on va remplacer doivent toujours
   // être ceux de ce fil, et l'index ne doit avoir reçu aucun autre changement sur ces chemins.
@@ -1016,11 +1044,20 @@ async function ecartDeLaCopie(
 }
 
 /**
- * Les chemins modifiés, ajoutés, supprimés ou non suivis du dossier partagé. La sortie doit venir de
- * `status --untracked-files=all` : sans `all`, git replie un dossier non suivi en une seule entrée.
+ * Parmi `chemins`, ceux qui sont modifiés, ajoutés, supprimés ou non suivis dans le dossier partagé.
+ * Sans `--untracked-files=all`, git replie un dossier non suivi en une seule entrée.
  */
-function fichiersNonCommites(sortie: string): Set<string> {
-  return new Set(parsePorcelainPaths(sortie))
+async function fichiersVisesNonCommites(
+  chemins: readonly string[],
+  depot: string,
+  git: GitRunner
+): Promise<string[]> {
+  const sales = new Set(
+    parsePorcelainPaths(
+      await git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], depot)
+    )
+  )
+  return chemins.filter((chemin) => sales.has(chemin))
 }
 
 /** Les noms peuvent contenir des tabulations ou des sauts de ligne. Git les termine par NUL.
