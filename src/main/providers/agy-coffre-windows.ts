@@ -2,11 +2,11 @@
  * LE COFFRE WINDOWS DES COMPTES GEMINI (agy) : le seul module qui touche au Gestionnaire
  * d'identification, et le seul qui liste les processus agy vivants.
  *
- * Mesuré sur agy 1.5.30 (`cmdkey /list`) : la session Google d'agy est UNE entrée générique du
- * coffre, cible `gemini:antigravity-unified`, persistance « ordinateur local », sans attribut ni
- * commentaire. Aucun dossier ne l'isole (contrairement à `CLAUDE_CONFIG_DIR`) : garder plusieurs
- * comptes revient à ranger chaque session dans sa propre entrée `autowin-agy:<id>` et à recopier
- * celle du compte voulu dans `gemini:antigravity-unified`.
+ * Mesuré par `cmdkey /list` : la session Google d'agy est UNE entrée générique du coffre,
+ * persistance « ordinateur local », sans attribut ni commentaire, dont le NOM change avec la version
+ * d'agy (`CIBLES_SESSION_AGY`). Aucun dossier ne l'isole (contrairement à `CLAUDE_CONFIG_DIR`) :
+ * garder plusieurs comptes revient à ranger chaque session dans sa propre entrée `autowin-agy:<id>`
+ * et à recopier celle du compte voulu dans l'entrée qu'agy lit.
  *
  * LE SECRET NE SORT JAMAIS DU COFFRE. Chaque opération est un script PowerShell qui appelle
  * CredRead/CredWrite/CredDelete (advapi32) par Add-Type : le contenu passe d'une entrée à l'autre
@@ -19,8 +19,13 @@
  */
 import { execFileHorsFil, type OptionsHorsFil } from '../gel/execution-hors-fil'
 
-/** L'entrée que lit agy à chaque lancement : la session du compte actif. */
-export const CIBLE_SESSION_AGY = 'gemini:antigravity-unified'
+/**
+ * Les entrées où agy range la session du compte actif : `gemini:antigravity` mesuré en 1.5.32,
+ * `gemini:antigravity-unified` en 1.5.30. agy se met à jour seul : n'en connaître qu'une rendait la
+ * session introuvable du jour au lendemain, et aucun compte ajouté ne revenait.
+ */
+export const CIBLES_SESSION_AGY = ['gemini:antigravity', 'gemini:antigravity-unified'] as const
+export type CibleSessionAgy = (typeof CIBLES_SESSION_AGY)[number]
 /** Préfixe des entrées où Autowin range la session de chaque compte. */
 export const PREFIXE_COMPTE_AGY = 'autowin-agy:'
 
@@ -35,10 +40,11 @@ export type IssueSuppression = 'supprimee' | 'absente'
 export interface CoffreAgy {
   /** Recopie `source` dans `cible` puis vérifie la copie ; « source-absente » si rien à copier. */
   copier(source: string, cible: string): Promise<IssueCopie>
-  existe(cible: string): Promise<boolean>
+  /** L'entrée où agy tient sa session en ce moment : la dernière écrite s'il y en a deux. */
+  trouverSession(): Promise<CibleSessionAgy | undefined>
   supprimer(cible: string): Promise<IssueSuppression>
-  /** Attend que `cible` apparaisse (fin d'un `agy login`), au plus `delaiMs`. */
-  attendre(cible: string, delaiMs: number): Promise<boolean>
+  /** Attend qu'une session d'agy apparaisse (fin d'un `agy login`), au plus `delaiMs`. */
+  attendreSession(delaiMs: number): Promise<boolean>
 }
 
 /** Un processus agy vivant : son PID et sa sous-commande (`acp`, `usage`…), rien d'autre. */
@@ -72,7 +78,8 @@ const DELAI_OPERATION_MS = 60_000
 const CODE_OK = 0
 const CODE_ABSENTE = 2
 const CODE_COPIE_DIFFERENTE = 3
-const CODE_DELAI_DEPASSE = 4
+/** Entrée trouvée : ce code plus son rang dans la liste demandée. */
+const CODE_TROUVEE = 10
 
 const CODE_CSHARP = `using System;
 using System.ComponentModel;
@@ -132,13 +139,6 @@ public static class CoffreAutowinAgy {
     } finally { CredFree(pc); }
   }
 
-  public static int Existe(string cible) {
-    IntPtr p;
-    if (!Lire(cible, out p)) return ${CODE_ABSENTE};
-    CredFree(p);
-    return ${CODE_OK};
-  }
-
   public static int Supprimer(string cible) {
     if (CredDelete(cible, GENERIQUE, 0)) return ${CODE_OK};
     int erreur = Marshal.GetLastWin32Error();
@@ -146,11 +146,25 @@ public static class CoffreAutowinAgy {
     throw new Win32Exception(erreur);
   }
 
-  public static int Attendre(string cible, int delaiMs) {
+  private static int PlusRecente(string[] cibles) {
+    int rang = -1; long derniere = -1;
+    for (int i = 0; i < cibles.Length; i++) {
+      IntPtr p;
+      if (!Lire(cibles[i], out p)) continue;
+      CREDENTIAL c = (CREDENTIAL)Marshal.PtrToStructure(p, typeof(CREDENTIAL));
+      CredFree(p);
+      long ecrite = ((long)c.LastWritten.dwHighDateTime << 32) | (uint)c.LastWritten.dwLowDateTime;
+      if (ecrite > derniere) { derniere = ecrite; rang = i; }
+    }
+    return rang;
+  }
+
+  public static int Trouver(string[] cibles, int delaiMs) {
     DateTime fin = DateTime.UtcNow.AddMilliseconds(delaiMs);
     while (true) {
-      if (Existe(cible) == ${CODE_OK}) return ${CODE_OK};
-      if (DateTime.UtcNow >= fin) return ${CODE_DELAI_DEPASSE};
+      int rang = PlusRecente(cibles);
+      if (rang >= 0) return ${CODE_TROUVEE} + rang;
+      if (DateTime.UtcNow >= fin) return ${CODE_ABSENTE};
       Thread.Sleep(1500);
     }
   }
@@ -208,11 +222,18 @@ export function coffreAgyWindows(executer: ExecuterCommande = execFileHorsFil): 
       return CODE_OK
     } catch (erreur) {
       const code = codeDeSortie(erreur)
-      if (code === CODE_ABSENTE || code === CODE_COPIE_DIFFERENTE || code === CODE_DELAI_DEPASSE) {
-        return code
-      }
+      const trouvee =
+        code !== undefined &&
+        code >= CODE_TROUVEE &&
+        code < CODE_TROUVEE + CIBLES_SESSION_AGY.length
+      if (code === CODE_ABSENTE || code === CODE_COPIE_DIFFERENTE || trouvee) return code
       throw echec(appel.slice(0, appel.indexOf('(')), erreur)
     }
+  }
+  const chercherSession = async (attenteMs: number): Promise<CibleSessionAgy | undefined> => {
+    const noms = CIBLES_SESSION_AGY.map((cible) => `'${nomVerifie(cible)}'`).join(', ')
+    const code = await lancer(`Trouver(@(${noms}), ${attenteMs})`, attenteMs + DELAI_OPERATION_MS)
+    return CIBLES_SESSION_AGY[code - CODE_TROUVEE]
   }
   return {
     async copier(source, cible) {
@@ -226,20 +247,14 @@ export function coffreAgyWindows(executer: ExecuterCommande = execFileHorsFil): 
       }
       return 'copie'
     },
-    async existe(cible) {
-      return (await lancer(`Existe('${nomVerifie(cible)}')`, DELAI_OPERATION_MS)) === CODE_OK
-    },
+    trouverSession: () => chercherSession(0),
     async supprimer(cible) {
       const code = await lancer(`Supprimer('${nomVerifie(cible)}')`, DELAI_OPERATION_MS)
       return code === CODE_ABSENTE ? 'absente' : 'supprimee'
     },
-    async attendre(cible, delaiMs) {
+    async attendreSession(delaiMs) {
       const attente = Math.max(0, Math.min(Math.floor(delaiMs), 2_000_000_000))
-      const code = await lancer(
-        `Attendre('${nomVerifie(cible)}', ${attente})`,
-        attente + DELAI_OPERATION_MS
-      )
-      return code === CODE_OK
+      return (await chercherSession(attente)) !== undefined
     }
   }
 }

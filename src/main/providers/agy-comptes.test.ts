@@ -9,9 +9,17 @@ import {
   type EtatComptesAgy,
   type IdentiteAgy
 } from './agy-comptes'
-import { CIBLE_SESSION_AGY, type CoffreAgy, type ProcessusAgy } from './agy-coffre-windows'
+import {
+  CIBLES_SESSION_AGY,
+  type CibleSessionAgy,
+  type CoffreAgy,
+  type ProcessusAgy
+} from './agy-coffre-windows'
 
 const MAINTENANT = '2026-12-13T10:00:00.000Z'
+/** L'entrée d'agy 1.5.32, et celle d'agy 1.5.30. */
+const CIBLE_SESSION_AGY = 'gemini:antigravity'
+const ANCIENNE_CIBLE = 'gemini:antigravity-unified'
 const ENTREE_DEFAUT = 'autowin-agy:default'
 const ENTREE_2 = 'autowin-agy:compte-2'
 
@@ -30,24 +38,34 @@ class FauxCoffre implements CoffreAgy {
     if (this.echecCopie) throw this.echecCopie
     const contenu = this.entrees.get(source)
     if (contenu === undefined) return 'source-absente'
-    this.entrees.set(cible, contenu)
+    this.poser(cible, contenu)
     return 'copie'
   }
-  async existe(cible: string): Promise<boolean> {
-    return this.entrees.has(cible)
+  /** Comme le vrai coffre : parmi les entrées d'agy présentes, la dernière écrite. */
+  async trouverSession(): Promise<CibleSessionAgy | undefined> {
+    return [...this.entrees.keys()]
+      .reverse()
+      .find((nom): nom is CibleSessionAgy =>
+        (CIBLES_SESSION_AGY as readonly string[]).includes(nom)
+      )
   }
   async supprimer(cible: string): Promise<'supprimee' | 'absente'> {
     this.gestes.push(`supprimer ${cible}`)
     return this.entrees.delete(cible) ? 'supprimee' : 'absente'
   }
-  attendre(): Promise<boolean> {
+  /** Une `Map` garde la place d'une clé réécrite : on la retire d'abord, pour que l'ordre soit celui des écritures. */
+  poser(cible: string, contenu: string): void {
+    this.entrees.delete(cible)
+    this.entrees.set(cible, contenu)
+  }
+  attendreSession(): Promise<boolean> {
     return new Promise((resolve) => {
       this.retour = resolve
     })
   }
   /** La fenêtre `agy login` se referme : la session `contenu` apparaît (ou pas). */
-  finirConnexion(contenu?: string): void {
-    if (contenu) this.entrees.set(CIBLE_SESSION_AGY, contenu)
+  finirConnexion(contenu?: string, cible: CibleSessionAgy = CIBLE_SESSION_AGY): void {
+    if (contenu) this.poser(cible, contenu)
     this.retour?.(contenu !== undefined)
   }
 }
@@ -83,7 +101,8 @@ function banc(
     coffre,
     processusAgy: async () => [...processus],
     sonderIdentite: async () => {
-      const session = coffre.entrees.get(CIBLE_SESSION_AGY)
+      const entree = await coffre.trouverSession()
+      const session = entree && coffre.entrees.get(entree)
       return session ? identites.get(session) : undefined
     },
     lancerConnexion,
@@ -287,7 +306,7 @@ describe('ComptesAgy.ajouter', () => {
 
     expect(b.coffre.gestes).toEqual([
       `copier ${CIBLE_SESSION_AGY} -> ${ENTREE_DEFAUT}`,
-      `supprimer ${CIBLE_SESSION_AGY}`
+      ...CIBLES_SESSION_AGY.map((cible) => `supprimer ${cible}`)
     ])
     expect(b.coffre.entrees.get(ENTREE_DEFAUT)).toBe('session-A')
     expect(b.coffre.entrees.has(CIBLE_SESSION_AGY)).toBe(false)
@@ -382,6 +401,73 @@ describe('ComptesAgy.ajouter', () => {
 
     expect(b.lancerConnexion).toHaveBeenCalledTimes(2)
     expect(b.coffre.gestes).toHaveLength(gestes)
+  })
+})
+
+describe("ComptesAgy — agy range sa session sous un nom qui change d'une version à l'autre", () => {
+  it.each(CIBLES_SESSION_AGY)(
+    "ajoute un compte quand agy écrit dans %s : l'ancien est rangé, le nouveau reçoit sa fiche",
+    async (cible) => {
+      const b = banc(undefined, { [cible]: 'session-A' })
+      b.identites.set('session-A', { email: 'gratuit@exemple.test', niveau: 'gratuit' })
+      b.identites.set('session-C', { email: 'paye@exemple.test', niveau: 'payant' })
+
+      await b.comptes.ajouter()
+      expect(b.coffre.entrees.get(ENTREE_DEFAUT)).toBe('session-A')
+      expect(b.coffre.entrees.has(cible)).toBe(false)
+
+      b.coffre.finirConnexion('session-C', cible)
+      await vi.waitFor(() => expect(b.comptes.charge().addPending).toBe(false))
+      expect(b.comptes.charge().accounts.map((compte) => compte.email)).toEqual([
+        'gratuit@exemple.test',
+        'paye@exemple.test'
+      ])
+      expect(b.coffre.entrees.get(ENTREE_2)).toBe('session-C')
+    }
+  )
+
+  it.each(CIBLES_SESSION_AGY)(
+    "rend la session dans %s, l'entrée où agy la lisait, pour une bascule comme pour un abandon",
+    async (cible) => {
+      const bascule = banc(DEUX_COMPTES, { [cible]: 'session-A', [ENTREE_2]: 'session-B' })
+      bascule.identites.set('session-A', { email: 'gratuit@exemple.test' })
+      await bascule.comptes.basculer('compte-2')
+      expect(bascule.coffre.entrees.get(cible)).toBe('session-B')
+
+      const abandon = banc(undefined, { [cible]: 'session-A' })
+      await abandon.comptes.ajouter()
+      // L'app a pu redémarrer entre-temps : l'entrée à rendre se relit dans l'état écrit.
+      const repris = banc(abandon.ecrits.at(-1), { [ENTREE_DEFAUT]: 'session-A' })
+      repris.horloge.maintenant = '2026-12-13T10:20:00.000Z'
+      await repris.comptes.lister()
+      expect(repris.coffre.entrees.get(cible)).toBe('session-A')
+      expect(repris.coffre.entrees.size).toBe(2)
+    }
+  )
+
+  it("range la session la plus récente quand les deux entrées existent, et n'en laisse aucune", async () => {
+    const b = banc(undefined, {
+      [ANCIENNE_CIBLE]: 'session-vieille',
+      [CIBLE_SESSION_AGY]: 'session-A'
+    })
+    await b.comptes.ajouter()
+    expect(b.coffre.entrees.get(ENTREE_DEFAUT)).toBe('session-A')
+    // Une entrée oubliée passerait aussitôt pour le compte ajouté.
+    expect([...b.coffre.entrees.keys()]).toEqual([ENTREE_DEFAUT])
+  })
+
+  it('refuse un ajout quand agy est connecté mais que sa session est introuvable (nom inconnu)', async () => {
+    const b = banc(
+      undefined,
+      { 'gemini:nom-d-une-version-future': 'session-A' },
+      { sonderIdentite: async () => ({ email: 'gratuit@exemple.test' }) }
+    )
+    await expect(b.comptes.ajouter()).rejects.toThrow(
+      /gratuit@exemple\.test[\s\S]*introuvable dans le coffre Windows/
+    )
+    // Ouvrir la connexion ici ferait écraser par le nouveau compte la seule session de l'ancien.
+    expect(b.lancerConnexion).not.toHaveBeenCalled()
+    expect(b.comptes.charge().addPending).toBe(false)
   })
 })
 

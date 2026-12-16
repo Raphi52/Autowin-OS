@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  CIBLE_SESSION_AGY,
+  CIBLES_SESSION_AGY,
   cibleDuCompteAgy,
   coffreAgyWindows,
   lireProcessusAgy,
@@ -8,6 +8,8 @@ import {
   scriptDuCoffre,
   type ExecuterCommande
 } from './agy-coffre-windows'
+
+const CIBLE_SESSION_AGY = CIBLES_SESSION_AGY[0]
 
 /** Le script réellement envoyé à PowerShell, décodé depuis `-EncodedCommand`. */
 function scriptEnvoye(args: readonly string[]): string {
@@ -45,7 +47,7 @@ describe('coffreAgyWindows — le secret ne sort jamais du script', () => {
     expect(appels[0].timeout).toBeGreaterThan(0)
     const script = scriptEnvoye(appels[0].args)
     expect(script).toContain(
-      "[CoffreAutowinAgy]::Copier('gemini:antigravity-unified', 'autowin-agy:default')"
+      "[CoffreAutowinAgy]::Copier('gemini:antigravity', 'autowin-agy:default')"
     )
     // Le contenu ne passe ni par la sortie ni par un argument : le script n'écrit rien.
     expect(script).not.toMatch(/Write-Output|Write-Host|Console\.Write/)
@@ -70,22 +72,33 @@ describe('coffreAgyWindows — le secret ne sort jamais du script', () => {
     )
   })
 
-  it('existe, supprimer et attendre traduisent leur code de sortie', async () => {
-    expect(await coffreAgyWindows(fauxPowerShell(0).executer).existe(CIBLE_SESSION_AGY)).toBe(true)
-    expect(await coffreAgyWindows(fauxPowerShell(2).executer).existe(CIBLE_SESSION_AGY)).toBe(false)
+  it('trouverSession rend le NOM de l’entrée désignée par le code de sortie', async () => {
+    const { executer, appels } = fauxPowerShell(10)
+    expect(await coffreAgyWindows(executer).trouverSession()).toBe('gemini:antigravity')
+    expect(await coffreAgyWindows(fauxPowerShell(11).executer).trouverSession()).toBe(
+      'gemini:antigravity-unified'
+    )
+    expect(await coffreAgyWindows(fauxPowerShell(2).executer).trouverSession()).toBeUndefined()
+    await expect(coffreAgyWindows(fauxPowerShell(12).executer).trouverSession()).rejects.toThrow(
+      /en échec/
+    )
+    expect(scriptEnvoye(appels[0].args)).toContain(
+      "[CoffreAutowinAgy]::Trouver(@('gemini:antigravity', 'gemini:antigravity-unified'), 0)"
+    )
+  })
+
+  it('supprimer et attendreSession traduisent leur code de sortie', async () => {
     expect(
       await coffreAgyWindows(fauxPowerShell(0).executer).supprimer('autowin-agy:compte-2')
     ).toBe('supprimee')
     expect(
       await coffreAgyWindows(fauxPowerShell(2).executer).supprimer('autowin-agy:compte-2')
     ).toBe('absente')
-    expect(await coffreAgyWindows(fauxPowerShell(4).executer).attendre(CIBLE_SESSION_AGY, 50)).toBe(
-      false
-    )
-    const { executer, appels } = fauxPowerShell(0)
-    expect(await coffreAgyWindows(executer).attendre(CIBLE_SESSION_AGY, 90_000)).toBe(true)
+    expect(await coffreAgyWindows(fauxPowerShell(2).executer).attendreSession(50)).toBe(false)
+    const { executer, appels } = fauxPowerShell(11)
+    expect(await coffreAgyWindows(executer).attendreSession(90_000)).toBe(true)
     expect(scriptEnvoye(appels[0].args)).toContain(
-      "[CoffreAutowinAgy]::Attendre('gemini:antigravity-unified', 90000)"
+      "[CoffreAutowinAgy]::Trouver(@('gemini:antigravity', 'gemini:antigravity-unified'), 90000)"
     )
     // Le délai du processus couvre l'attente demandée.
     expect(appels[0].timeout).toBeGreaterThan(90_000)
@@ -94,7 +107,7 @@ describe('coffreAgyWindows — le secret ne sort jamais du script', () => {
   it('refuse un nom d’entrée qui pourrait sortir de ses apostrophes, avant tout lancement', async () => {
     const { executer, appels } = fauxPowerShell(0)
     const coffre = coffreAgyWindows(executer)
-    await expect(coffre.existe("x'); Remove-Item C:\\ -Recurse; ('")).rejects.toThrow(
+    await expect(coffre.supprimer("x'); Remove-Item C:\\ -Recurse; ('")).rejects.toThrow(
       /nom d'entrée du coffre refusé/
     )
     await expect(coffre.copier(CIBLE_SESSION_AGY, 'autowin-agy:compte 2')).rejects.toThrow(/refusé/)
@@ -102,7 +115,7 @@ describe('coffreAgyWindows — le secret ne sort jamais du script', () => {
   })
 
   it('le script compile le C# puis sort avec le code de son unique appel', () => {
-    const script = scriptDuCoffre("Existe('autowin-agy:default')")
+    const script = scriptDuCoffre("Supprimer('autowin-agy:default')")
     expect(script.split('\n')[0]).toBe("$ErrorActionPreference = 'Stop'")
     expect(script).toMatch(/Add-Type -TypeDefinition @'\n[\s\S]+\n'@\n\$code = /)
     expect(script.trim().endsWith('exit $code')).toBe(true)

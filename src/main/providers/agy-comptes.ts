@@ -6,12 +6,14 @@ import { attendreFichier, deposerFichier } from '../gel/ecriture-hors-fil'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
 import { resolveAgyBin } from './agy'
 import {
-  CIBLE_SESSION_AGY,
+  CIBLES_SESSION_AGY,
   cibleDuCompteAgy,
   coffreAgyWindows,
   processusAgyVivants,
+  type CibleSessionAgy,
   type CoffreAgy,
   type ExecuterCommande,
+  type IssueCopie,
   type ProcessusAgy
 } from './agy-coffre-windows'
 import { niveauDuCompteAgy, type NiveauAgy } from './agy-modeles'
@@ -20,8 +22,8 @@ import { describeAccounts } from './claude-accounts'
 /**
  * Plusieurs comptes Gemini (agy) avec bascule en un clic, comme les comptes Claude.
  *
- * MÉCANISME, mesuré sur agy 1.5.30 : la session Google d'agy est UNE entrée du coffre Windows
- * (`gemini:antigravity-unified`), commune à tous les dossiers personnels. Il n'existe donc pas
+ * MÉCANISME, mesuré sur agy 1.5.30 et 1.5.32 : la session Google d'agy est UNE entrée du coffre
+ * Windows (`CIBLES_SESSION_AGY`), commune à tous les dossiers personnels. Il n'existe donc pas
  * d'isolement par dossier comme `CLAUDE_CONFIG_DIR` : un seul compte Gemini est actif pour toute
  * l'application, et basculer revient à ranger la session active dans `autowin-agy:<id>` puis à
  * recopier celle du compte voulu à sa place (`agy-coffre-windows.ts`). Le secret ne quitte jamais
@@ -55,6 +57,8 @@ export interface EtatComptesAgy {
   version: 1
   actifId: string
   comptes: CompteAgy[]
+  /** L'entrée du coffre où la session d'agy a été vue en dernier : c'est là qu'elle se rend. */
+  entreeSession?: CibleSessionAgy
   ajoutEnAttente?: AjoutAgyEnAttente
 }
 
@@ -137,10 +141,12 @@ export function lireEtatComptesAgy(brut: unknown, maintenant: string): EtatCompt
     depuis && !Number.isNaN(Date.parse(depuis)) && connu(precedentId)
       ? { depuis, precedentId }
       : undefined
+  const entreeSession = CIBLES_SESSION_AGY.find((cible) => cible === candidat.entreeSession)
   return {
     version: VERSION_ETAT,
     actifId,
     comptes,
+    ...(entreeSession ? { entreeSession } : {}),
     ...(ajoutEnAttente ? { ajoutEnAttente } : {})
   }
 }
@@ -417,9 +423,25 @@ export class ComptesAgy {
     )
   }
 
+  private async trouverSession(): Promise<CibleSessionAgy | undefined> {
+    const entree = await this.deps.coffre.trouverSession()
+    if (entree) this.etat = { ...this.etat, entreeSession: entree }
+    return entree
+  }
+
+  /** Copie une session rangée là où agy la lira : l'entrée où il tenait la précédente. */
+  private rendreSession(id: string): Promise<IssueCopie> {
+    return this.deps.coffre.copier(
+      cibleDuCompteAgy(id),
+      this.etat.entreeSession ?? CIBLES_SESSION_AGY[0]
+    )
+  }
+
   /**
    * Range la session active dans l'entrée de SON compte, copie vérifiée. Rend l'id du compte rangé,
-   * ou `undefined` s'il n'y a aucune session à ranger.
+   * ou `undefined` s'il n'y a aucune session à ranger. Si agy est connecté alors que le coffre ne
+   * montre aucune de ses entrées (nom changé par une version future), le geste est refusé : une
+   * connexion ouverte là écraserait la seule session du compte actif.
    *
    * La session peut ne plus être celle du compte noté actif : « Se reconnecter » lance aussi
    * `agy login`, et l'utilisateur a pu y choisir un autre compte. Quand l'email lu diffère de celui
@@ -427,8 +449,16 @@ export class ComptesAgy {
    * l'entrée du compte noté effacerait la session de celui-ci.
    */
   private async ranger(): Promise<string | undefined> {
-    if (!(await this.deps.coffre.existe(CIBLE_SESSION_AGY))) return undefined
+    const presente = await this.trouverSession()
     const identite = await this.sonder()
+    if (!presente) {
+      if (!identite?.email) return undefined
+      throw new Error(
+        `Gemini (agy) est connecté avec ${identite.email}, mais sa session est introuvable dans le ` +
+          `coffre Windows : cette version d'agy la range sous un nom qu'Autowin ne connaît pas. Rien ` +
+          `n'a été changé, pour ne pas perdre ce compte.`
+      )
+    }
     let compte = this.compteActif()
     if (identite?.email && compte.email && !memeEmail(identite.email, compte.email)) {
       compte =
@@ -437,7 +467,9 @@ export class ComptesAgy {
       this.etat = { ...this.etat, actifId: compte.id }
     }
     this.noterIdentite(compte.id, identite)
-    const issue = await this.deps.coffre.copier(CIBLE_SESSION_AGY, cibleDuCompteAgy(compte.id))
+    // Relue après la sonde : `agy models` peut lui-même changer l'entrée de nom.
+    const entree = (await this.trouverSession()) ?? presente
+    const issue = await this.deps.coffre.copier(entree, cibleDuCompteAgy(compte.id))
     if (issue !== 'copie') {
       throw new Error('la session Gemini a disparu du coffre pendant sa sauvegarde')
     }
@@ -478,14 +510,16 @@ export class ComptesAgy {
   ): Promise<'revenu' | 'abandonne' | 'en-attente'> {
     const attente = this.etat.ajoutEnAttente
     if (!attente || attente.depuis !== jeton) return 'en-attente'
-    if (await this.deps.coffre.existe(CIBLE_SESSION_AGY)) {
+    const presente = await this.trouverSession()
+    if (presente) {
       const identite = await this.sonder()
       const compte =
         (identite?.email &&
           this.etat.comptes.find((fiche) => memeEmail(fiche.email, identite.email))) ||
         this.creerCompte(identite)
       this.noterIdentite(compte.id, identite)
-      const issue = await this.deps.coffre.copier(CIBLE_SESSION_AGY, cibleDuCompteAgy(compte.id))
+      const entree = (await this.trouverSession()) ?? presente
+      const issue = await this.deps.coffre.copier(entree, cibleDuCompteAgy(compte.id))
       if (issue === 'copie') {
         this.etat = { ...this.etat, actifId: compte.id, ajoutEnAttente: undefined }
         await this.persister()
@@ -497,7 +531,7 @@ export class ComptesAgy {
     const expire =
       Date.parse(this.deps.maintenant()) - Date.parse(attente.depuis) >= this.deps.delaiConnexionMs
     if (!abandonnerSiAbsente && !expire) return 'en-attente'
-    await this.deps.coffre.copier(cibleDuCompteAgy(attente.precedentId), CIBLE_SESSION_AGY)
+    await this.rendreSession(attente.precedentId)
     this.etat = { ...this.etat, actifId: attente.precedentId, ajoutEnAttente: undefined }
     await this.persister()
     this.signaler()
@@ -507,7 +541,7 @@ export class ComptesAgy {
   /** Guette le retour de `agy login` hors de la file : l'attente dure des minutes. */
   private guetterRetour(jeton: string): void {
     void this.deps.coffre
-      .attendre(CIBLE_SESSION_AGY, this.deps.delaiConnexionMs)
+      .attendreSession(this.deps.delaiConnexionMs)
       .catch(() => false)
       .then(() => this.exclusif(() => this.conclureAjout(jeton, true)))
       .catch((erreur) => {
@@ -560,7 +594,7 @@ export class ComptesAgy {
       // Sans session rangée (ajout abandonné, session absente), même le compte déjà noté actif doit
       // être recopié : l'entrée qu'agy lit est vide.
       if (id !== this.etat.actifId || !range) {
-        const issue = await this.deps.coffre.copier(cibleDuCompteAgy(id), CIBLE_SESSION_AGY)
+        const issue = await this.rendreSession(id)
         if (issue === 'source-absente') {
           await this.persister()
           throw new Error(
@@ -611,7 +645,8 @@ export class ComptesAgy {
       }
       if (range) {
         try {
-          await this.deps.coffre.supprimer(CIBLE_SESSION_AGY)
+          // Toutes : une entrée oubliée d'une autre version passerait pour le compte ajouté.
+          for (const cible of CIBLES_SESSION_AGY) await this.deps.coffre.supprimer(cible)
         } catch (erreur) {
           this.etat = { ...this.etat, ajoutEnAttente: undefined }
           await this.persister()
