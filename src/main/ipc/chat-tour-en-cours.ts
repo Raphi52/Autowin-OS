@@ -145,10 +145,11 @@ export function registerTourEnCoursIpc(ctx: ContexteIpcChat): void {
       if (voie !== 'message' && voie !== 'orientation') {
         return { ok: false }
       }
-      // Un envoi du mode auto doit se distinguer d'un texte tapé (seule valeur admise).
-      const origine = rawOrigine === 'mode-auto' ? ('mode-auto' as const) : undefined
+      // Une origine inconnue ne doit pas devenir une frappe humaine.
+      if (rawOrigine !== undefined && rawOrigine !== 'mode-auto' && rawOrigine !== 'redemarrage')
+        return { ok: false }
       return {
-        ok: journaliserSaisie({ conversationId, texte, voie, ...(origine ? { origine } : {}) })
+        ok: journaliserSaisie({ conversationId, texte, voie, origine: rawOrigine })
       }
     }
   )

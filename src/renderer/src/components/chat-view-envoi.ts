@@ -115,7 +115,7 @@ export type ToursEtEnvoiCtx = {
     text: string,
     mode?: 'btw' | undefined,
     attachments?: import('./chat-view-types').ChatAttachment[] | undefined,
-    origine?: Pick<import('./chat-view-types').QueuedDirective, 'lot'> | undefined
+    origine?: Pick<QueuedDirective, 'lot' | 'redemarrage'>
   ) => void
   envoyerALaSuite: (id: string, textes: readonly string[]) => void
   followTailRef: React.RefObject<boolean>
@@ -128,12 +128,7 @@ export type ToursEtEnvoiCtx = {
   gesteLecteurRef: React.RefObject<boolean>
   getComposerDraft: (key: string) => import('./chat-view-types').ComposerDraft
   interruptingConversationsRef: React.RefObject<Set<string>>
-  journaliserSaisie: (
-    conversationId: string,
-    texte: string,
-    voie: 'message' | 'orientation',
-    origine?: 'mode-auto' | undefined
-  ) => void
+  journaliserSaisie: typeof import('./chat-view-recus').journaliserSaisie
   lancerCompactionAuto: (conversationId: string) => void
   liveMessagesRef: React.RefObject<Map<string, import('./chat-view-types').Msg[]>>
   liveRuns: Record<
@@ -491,7 +486,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     conversationId: string,
     texte: string,
     pieces: ChatAttachment[],
-    reprise: { tentative: number; attenteMs: number; ancre?: string }
+    reprise: { tentative: number; attenteMs: number; ancre?: string },
+    origineRejouee: SendOptions['origineRejouee']
   ): Promise<void> {
     // Le CLI a déjà retenté ~10 fois pendant 2-3 min : repartir dans la seconde retomberait sur la
     // même surcharge. L'attente croît d'une reprise à l'autre.
@@ -517,6 +513,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       keepComposerDraft: true,
       automatique: true,
       piecesJointesImposees: pieces,
+      origineRejouee,
       repriseSurcharge: reprise.tentative
     })
   }
@@ -880,6 +877,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     void send(nextMessage.text, {
       keepComposerDraft: true,
       automatique: true,
+      redemarrage: nextMessage.redemarrage,
       ...(nextMessage.attachments?.length ? { piecesJointesImposees: nextMessage.attachments } : {})
     })
   })
@@ -1217,6 +1215,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       void send(tete.text, {
         keepComposerDraft: true,
         automatique: true,
+        redemarrage: tete.redemarrage,
         targetConversationId: id
       })
     }
@@ -1347,10 +1346,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
   const repriseTenteeRef = useRef(false)
   // La reprise peut passer par la file si le tour tourne encore. Le contrôle doit donc avoir
   // lieu dans send, à la sortie de la file, une fois la réponse complète disponible.
-  const reprisesAutoRef = useRef(new Map<string, string>())
   function reprisePermise(id: string, consigne: string): boolean {
-    if (reprisesAutoRef.current.get(id) !== consigne) return true
-    reprisesAutoRef.current.delete(id)
     const decision = deciderRelanceAuto({
       actif: autoArmePourRef.current(id),
       occupe: false,
@@ -1365,11 +1361,12 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     return decision.action === 'envoyer' && decision.texte === consigne
   }
   const reprendreApresRedemarrage = useEffectEvent(() => {
+    // Une lecture à la fois. La consigne emporte son origine et le contrôle à rejouer en sortie de file.
+    let redemarrage: SendOptions['redemarrage']
     void reprendreToutesApresRedemarrage({
       lire: async () => {
         const demande = await window.api.repriseEnAttente?.()
-        if (demande && autoArmePour(demande.conversationId))
-          reprisesAutoRef.current.set(demande.conversationId, demande.consigne.trim())
+        if (demande) redemarrage = autoArmePour(demande.conversationId) ? 'auto' : 'simple'
         return demande ?? null
       },
       ouvrir: async (conversationId) => {
@@ -1398,7 +1395,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         // par le tour repris (le mode auto attend de toute facon une file vide).
         if (!busyConversationsRef.current.has(conversationId))
           setConversationBusy(conversationId, true)
-        enqueueMessage(conversationId, consigne)
+        enqueueMessage(conversationId, consigne, undefined, undefined, { redemarrage })
         // La consigne attend EN VUE ; son recu part avec elle quand la file la relache.
         setDirectiveReceipt(
           conversationId,
@@ -1412,6 +1409,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         await sendRef.current(consigne, {
           targetConversationId: conversationId,
           automatique: true,
+          redemarrage,
           keepComposerDraft: true
         })
       }
@@ -1758,7 +1756,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     )
       return
     if (
-      options?.automatique &&
+      options?.redemarrage === 'auto' &&
       sourceConversationId &&
       !reprisePermise(sourceConversationId, value)
     )
@@ -1768,13 +1766,13 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     // Même filet que l'orientation : le composer va être vidé, ce texte doit exister sur disque
     // AVANT — y compris si la création de la conversation ou l'envoi échoue juste après.
     // saisies ts 1791317725882 vs 1791317691042 : un envoi de ∞ se distingue d'un texte tapé.
+    const origine = options?.redemarrage
+      ? 'redemarrage'
+      : options?.suiteDuModeAuto
+        ? 'mode-auto'
+        : options?.origineRejouee
     if (value)
-      journaliserSaisie(
-        sourceConversationId ?? 'nouvelle-conversation',
-        value,
-        'message',
-        options?.suiteDuModeAuto === true ? 'mode-auto' : undefined
-      )
+      journaliserSaisie(sourceConversationId ?? 'nouvelle-conversation', value, 'message', origine)
 
     let convId = sourceConversationId
     let messageCommitted = false
@@ -2119,7 +2117,13 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       // APRÈS la clôture du tour, jamais avant : le rejeu se heurterait sinon à la garde « un tour
       // est déjà en cours » et serait avalé sans bruit.
       if (repriseApresSurcharge && convId)
-        void relancerApresSurcharge(convId, value, outgoingAttachments, repriseApresSurcharge)
+        void relancerApresSurcharge(
+          convId,
+          value,
+          outgoingAttachments,
+          repriseApresSurcharge,
+          origine
+        )
       // La compaction décidée au `done` de CE tour attendait son verrou : elle passe AVANT la file,
       // comme quand elle partait directement au `done` ; la file attendra la fin du résumé.
       if (convId && compactionEnAttenteRef.current.has(convId)) lancerCompactionAuto(convId)

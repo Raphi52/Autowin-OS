@@ -104,6 +104,15 @@ describe('refusDePublication', () => {
     expect(phrase).not.toContain('Command failed')
   })
 
+  it('une raison déjà ponctuée ne double pas le point de la phrase', () => {
+    const phrase = (raison: string): string =>
+      phraseDuRefus({ titre: 'Envoi refusé', raison, action: 'Le travail reste en local.' })
+    expect(phrase('Aucun test n’a été joué.')).toBe(
+      '⛔ Envoi refusé : Aucun test n’a été joué. Le travail reste en local.'
+    )
+    expect(phrase('tests absents')).toBe(phrase('tests absents.'))
+  })
+
   it('une erreur très longue est coupée : le panneau et le fil restent lisibles', () => {
     const refus = refusDePublication({ status: 'failed', error: 'x'.repeat(5000) })
     expect(refus?.raison.length).toBeLessThanOrEqual(240)

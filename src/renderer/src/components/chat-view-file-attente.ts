@@ -183,7 +183,7 @@ export function enqueueMessage(
   mode?: QueuedDirective['mode'],
   attachments?: ChatAttachment[],
   /** `lot` : un lot de sélection scout mis en file par le panneau. */
-  origine?: Pick<QueuedDirective, 'lot'>
+  origine?: Pick<QueuedDirective, 'lot' | 'redemarrage'>
 ): void {
   const { nextQueueEntryIdRef, queueRef, setConversationQueue, stoppedQueueDrainRef } = ctx
   // Un texte qui arrive en file APRES un Stop est un geste explicite de l'utilisateur : il LEVE le
@@ -198,7 +198,8 @@ export function enqueueMessage(
     text,
     mode,
     ...(attachments && attachments.length ? { attachments } : {}),
-    ...(origine?.lot ? { lot: true as const } : {})
+    ...(origine?.lot ? { lot: true as const } : {}),
+    ...(origine?.redemarrage ? { redemarrage: origine.redemarrage } : {})
   }
   if (mode === 'btw') {
     setConversationQueue(id, [...current, entry])

@@ -849,14 +849,6 @@ export function ChatView({
       setDirectiveReceipts
     }
   }
-  function journaliserSaisie(
-    conversationId: string,
-    texte: string,
-    voie: 'message' | 'orientation',
-    origine?: 'mode-auto'
-  ): void {
-    return recus.journaliserSaisie(conversationId, texte, voie, origine)
-  }
   function setDirectiveReceipt(
     conversationId: string,
     entry: QueuedDirective,
@@ -917,7 +909,7 @@ export function ChatView({
     text: string,
     mode?: QueuedDirective['mode'],
     attachments?: ChatAttachment[],
-    origine?: Pick<QueuedDirective, 'lot'>
+    origine?: Pick<QueuedDirective, 'lot' | 'redemarrage'>
   ): void {
     return fileAttente.enqueueMessage(ctxFileAttente(), id, text, mode, attachments, origine)
   }
@@ -1476,7 +1468,7 @@ export function ChatView({
     gesteLecteurRef,
     getComposerDraft,
     interruptingConversationsRef,
-    journaliserSaisie,
+    journaliserSaisie: recus.journaliserSaisie,
     lancerCompactionAuto,
     liveMessagesRef,
     liveRuns,

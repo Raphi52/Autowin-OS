@@ -31,7 +31,7 @@ export function journaliserSaisie(
   conversationId: string,
   texte: string,
   voie: 'message' | 'orientation',
-  origine?: 'mode-auto'
+  origine?: import('../../../shared/envoi-du-mode-auto').OrigineDeSaisie
 ): void {
   try {
     // L'origine n'est transmise que si elle existe : un texte tapé garde l'appel d'origine à 3 arguments.

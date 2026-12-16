@@ -1319,7 +1319,7 @@ const api = {
     conversationId: string,
     texte: string,
     voie: 'message' | 'orientation',
-    origine?: 'mode-auto'
+    origine?: import('../shared/envoi-du-mode-auto').OrigineDeSaisie
   ): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('os:saisie:journaliser', conversationId, texte, voie, origine),
   markResponseDisplayed: (

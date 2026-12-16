@@ -10,6 +10,7 @@ import {
   saisieDuTour,
   type SaisieJournalisee
 } from './journal-saisie'
+import { consommerReprise, poserReprise } from '../app/redemarrage-reprise'
 
 /**
  * Le défaut reproduit ici est celui du 2026-09-01 : un texte tapé PENDANT un tour, dont
@@ -43,6 +44,22 @@ describe('journal des saisies utilisateur', () => {
     expect(auto.origine).toBe('mode-auto')
     expect('origine' in tape).toBe(false)
     expect(lireSaisies('conv-113', racine).map((s) => s.origine)).toEqual(['mode-auto', undefined])
+  })
+
+  // L'interface envoie la consigne de `restart_app` telle quelle : sans origine, la phrase de l'agent
+  // (« sans rien commiter ») passait pour une décision de l'utilisateur, pour toute la vie du fil.
+  it('écrit l’origine « redemarrage » d’une consigne que ce processus vient de rendre', () => {
+    const consigne = 'Reprise après redémarrage, sans rien commiter.'
+    poserReprise(racine, { conversationId: 'conv-30', consigne, poseeA: 1 })
+    journaliserSaisie({ conversationId: 'conv-30', texte: consigne, voie: 'message' }, racine)
+    expect(consommerReprise(racine, 2, 3)?.consigne).toBe(consigne)
+    journaliserSaisie(
+      { conversationId: 'conv-30', texte: consigne, voie: 'message', origine: 'redemarrage' },
+      racine
+    )
+    journaliserSaisie({ conversationId: 'conv-30', texte: consigne, voie: 'message' }, racine)
+    journaliserSaisie({ conversationId: 'conv-31', texte: consigne, voie: 'message' }, racine)
+    expect(lire().map((s) => s.origine)).toEqual([undefined, 'redemarrage', undefined, undefined])
   })
 
   it('retrouve un texte injecté qui n’a jamais créé de tour', () => {

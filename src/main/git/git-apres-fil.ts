@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { formeDuChemin } from '../fichiers/meme-chemin'
 import { estUnEnvoiDuModeAuto } from '../../shared/envoi-du-mode-auto'
 import { lireSaisies } from '../store/journal-saisie'
+import { anciennesReprises, type MessageDuFil } from './reprises-du-fil'
 import { deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
 import { estUneRepriseAutomatique } from '../chat/relance-taches-de-fond'
 import { estUnMessageDuPlan, type StatutDuPlan } from '../../shared/plan-de-lots'
@@ -193,23 +194,39 @@ interface SourcePublication {
   gitApresFilActif(): boolean
   contextePublication?: (fil: string) => { chef?: string; deFond?: boolean }
   conversations: {
-    get(fil: string): { messages: readonly { role: string; content: string }[] } | undefined
+    get(fil: string): { messages: readonly MessageDuFil[] } | undefined
   }
 }
 
-/** Une suggestion peut avoir le rôle user. Son texte ne vaut ni décision ni levée d'un refus. */
+/** Un message automatique ne donne ni accord ni interdiction, même après un redémarrage. */
 function demandesHumaines(os: SourcePublication, fil: string, courante?: string): string[] {
   const conversation = os.conversations.get(fil)
   if (!conversation) return []
-  const saisies = lireSaisies(fil, undefined, Infinity)
-  const automatiques = new Set(
-    saisies.filter((s) => s.origine === 'mode-auto').map((s) => s.texte.trim())
-  )
-  const textes = conversation.messages.filter((m) => m.role === 'user').map((m) => m.content)
-  if (courante) textes.push(courante)
-  const humaines = textes.filter((t) => !automatiques.has(t.trim()))
-  // Les orientations et les premiers messages peuvent déjà être sortis de la fenêtre du chat.
-  return [...saisies.filter((s) => !s.origine).map((s) => s.texte), ...humaines].filter(
+  const reprises = anciennesReprises(fil, conversation.messages)
+  const rejouees = new Set(reprises.values())
+  const origines = new Map<string, boolean[]>()
+  const historiques: string[] = []
+  for (const saisie of lireSaisies(fil, undefined, Infinity)) {
+    if (rejouees.has(saisie)) continue
+    // Les orientations et les premiers messages peuvent être sortis de la fenêtre du chat.
+    if (!saisie.origine) historiques.push(saisie.texte)
+    if (saisie.voie === 'orientation') continue
+    const cle = saisie.texte.trim()
+    const suite = origines.get(cle) ?? []
+    suite.push(Boolean(saisie.origine))
+    origines.set(cle, suite)
+  }
+  const messages = conversation.messages.filter((m) => m.role === 'user')
+  if (courante && courante.trim() !== messages.findLast((m) => !m.orientation)?.content.trim())
+    messages.push({ role: 'user', content: courante })
+  // La fenêtre peut être tronquée à gauche. Associer les occurrences depuis la fin.
+  const humaines: string[] = []
+  for (const message of messages.reverse()) {
+    if (reprises.has(message)) continue
+    if (message.orientation || !origines.get(message.content.trim())?.pop())
+      humaines.push(message.content)
+  }
+  return [...historiques, ...humaines.reverse()].filter(
     (t) => !estUnEnvoiDuModeAuto(t) && /[\p{L}\p{N}]/u.test(horsCitations(t))
   )
 }

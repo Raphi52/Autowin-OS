@@ -963,8 +963,7 @@ interface ChatApi {
     conversationId: string,
     texte: string,
     voie: 'message' | 'orientation',
-    /** Absent = tapé par l'utilisateur ; `mode-auto` = envoyé seul par ∞. */
-    origine?: 'mode-auto'
+    origine?: import('../shared/envoi-du-mode-auto').OrigineDeSaisie
   ) => Promise<{ ok: boolean }>
 
   markResponseDisplayed: (

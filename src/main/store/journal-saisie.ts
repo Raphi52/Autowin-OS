@@ -2,6 +2,7 @@ import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readSync } 
 import { appendFile, open, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ensureAutowinAppData } from '../app/app-data'
+import type { OrigineDeSaisie } from '../../shared/envoi-du-mode-auto'
 
 /**
  * JOURNAL DES SAISIES — le filet de sécurité du texte tapé par l'utilisateur.
@@ -44,8 +45,6 @@ export type VoieDeSaisie =
  * saisie TAPÉE ts 1791317691042 étaient deux lignes `voie: "message"` identiques. L'utilisateur
  * affirmait « il était pas coché » : ce journal ne permettait pas de trancher.
  */
-export type OrigineDeSaisie = 'mode-auto'
-
 export interface SaisieUtilisateur {
   conversationId: string
   texte: string
@@ -96,7 +95,7 @@ export function journaliserSaisie(saisie: SaisieUtilisateur, racine?: string): b
     conversationId: saisie.conversationId,
     texte,
     voie: saisie.voie,
-    ...(saisie.origine === 'mode-auto' ? { origine: saisie.origine } : {})
+    ...(saisie.origine ? { origine: saisie.origine } : {})
   }
   try {
     appendFileSync(journalSaisiePath(racine), `${JSON.stringify(enregistrement)}\n`, 'utf8')
@@ -246,7 +245,8 @@ async function entreesDuJournalAsync(
     if (
       index &&
       (taille < index.octets ||
-        (await lireOctetsAsync(fichier, 0, index.entete.length)).toString('latin1') !== index.entete)
+        (await lireOctetsAsync(fichier, 0, index.entete.length)).toString('latin1') !==
+          index.entete)
     )
       index = undefined
     if (!index) {

@@ -135,7 +135,7 @@ export function refusDePublication(resultat: unknown): RefusDePublication | unde
 
 /** La phrase d'un refus, pour le fil : ce qui s'est passé, puis ce qu'il faut faire. */
 export function phraseDuRefus(refus: RefusDePublication): string {
-  return `⛔ ${refus.titre} : ${refus.raison}. ${refus.action}`
+  return `⛔ ${refus.titre} : ${refus.raison.trim().replace(/\.$/u, '')}. ${refus.action}`
 }
 
 /**

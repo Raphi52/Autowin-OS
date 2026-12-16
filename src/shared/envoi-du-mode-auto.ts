@@ -1,3 +1,6 @@
+/** Absent pour une frappe ou un clic. Le même texte peut avoir deux auteurs dans le même fil. */
+export type OrigineDeSaisie = 'mode-auto' | 'redemarrage'
+
 /**
  * LA MENTION QUI SIGNE UN ENVOI DU MODE AUTO, lue des deux côtés.
  *

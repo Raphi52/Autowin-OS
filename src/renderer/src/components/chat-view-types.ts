@@ -46,12 +46,16 @@ export type SendOptions = {
    * couvre aussi la file d'attente, ecrite par l'utilisateur.
    */
   suiteDuModeAuto?: boolean
+  /** Une consigne de reprise reste écrite par l'agent, même quand le mode auto est éteint. */
+  redemarrage?: 'auto' | 'simple'
   targetConversationId?: string
   /**
    * Reprises DÉJÀ faites après une surcharge du modèle (529) — voir shared/reprise-surcharge.ts.
    * Portée par l'option parce qu'elle doit survivre au fork : la conversation change, pas le compte.
    */
   repriseSurcharge?: number
+  /** Un rejeu après surcharge ne transforme pas une suggestion automatique en frappe. */
+  origineRejouee?: import('../../../shared/envoi-du-mode-auto').OrigineDeSaisie
   /** Pièces jointes IMPOSÉES (rejeu automatique) : le brouillon du composer n'est pas lu. */
   piecesJointesImposees?: ChatAttachment[]
 }
@@ -203,6 +207,7 @@ export type CheckpointEntry = { id: string; runId: string; createdAt: string }
 export type QueuedDirective = {
   id: number
   text: string
+  redemarrage?: SendOptions['redemarrage']
   mode?: 'btw'
   attachments?: ChatAttachment[]
   /**

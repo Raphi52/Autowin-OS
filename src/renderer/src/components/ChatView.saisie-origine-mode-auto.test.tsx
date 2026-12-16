@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createElement } from 'react'
+import { act, createElement } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./Markdown', () => ({
@@ -56,6 +56,48 @@ describe('ChatView — le journal des saisies dit quand le mode auto a envoyé s
     expect(auto?.[2]).toBe('message')
     expect(auto?.[3]).toBe('mode-auto')
   })
+
+  it.each([false, true])(
+    'une reprise et une frappe identiques ont chacune leur origine (en file %s)',
+    async (occupe) => {
+      const consigne = 'Ne commite rien'
+      const journaliserSaisie = vi.fn().mockResolvedValue({ ok: true })
+      const repriseEnAttente = vi
+        .fn()
+        .mockResolvedValue(null)
+        .mockResolvedValueOnce({ conversationId: 'A', consigne, poseeA: Date.now() })
+      let emettre!: (e: Record<string, unknown>) => void
+      h = await mountChat(
+        chatApi({
+          pilotChat: vi.fn().mockResolvedValue({ ok: true }),
+          pilotChatActive: vi.fn().mockResolvedValue({ active: occupe }),
+          journaliserSaisie,
+          repriseEnAttente,
+          conversations: vi.fn().mockResolvedValue([conversation('A', [])]),
+          conversation: vi.fn(async (id: string) => conversation(id, [])),
+          onPilotEvent: vi.fn((cb) => {
+            emettre = cb as typeof emettre
+            return vi.fn()
+          })
+        })
+      )
+      await act(async () => vi.waitFor(() => expect(repriseEnAttente).toHaveBeenCalledTimes(2)))
+      if (occupe) {
+        expect(journaliserSaisie).not.toHaveBeenCalled()
+        await act(async () => emettre({ conversationId: 'A', kind: 'done' }))
+      }
+      expect(journaliserSaisie).toHaveBeenCalledExactlyOnceWith(
+        'A',
+        consigne,
+        'message',
+        'redemarrage'
+      )
+      await act(async () => emettre({ conversationId: 'A', kind: 'done' }))
+      await h.type(consigne)
+      await h.click('.composer-send')
+      expect(journaliserSaisie).toHaveBeenNthCalledWith(2, 'A', consigne, 'message')
+    }
+  )
 
   it('un message tapé ne porte aucune origine automatique', async () => {
     const journaliserSaisie = vi.fn().mockResolvedValue({ ok: true })
