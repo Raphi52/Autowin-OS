@@ -32,6 +32,7 @@ vi.mock('../runs/survivable-spawn', () => ({
 }))
 
 import { CodexAdapter } from './codex'
+import { compteCodexDeTest } from './fixtures/compte-codex'
 
 const previousBin = process.env.CODEX_BIN
 afterEach(() => {
@@ -43,10 +44,14 @@ afterEach(() => {
 /** Draine le générateur et sépare ce qui a été relayé EN DIRECT du texte final. */
 async function drainer(): Promise<{ direct: string[]; textes: string[] }> {
   process.env.CODEX_BIN = 'codex-test'
-  const stream = new CodexAdapter().send(
-    [{ role: 'user', content: 'travaille' }],
-    { execution: { cwd: process.cwd(), sandbox: 'read-only', providerTimeoutMs: 60_000 } }
-  )
+  const stream = new CodexAdapter().send([{ role: 'user', content: 'travaille' }], {
+    execution: {
+      cwd: process.cwd(),
+      sandbox: 'read-only',
+      providerTimeoutMs: 60_000,
+      agentEnv: { CODEX_HOME: compteCodexDeTest() }
+    }
+  })
   const direct: string[] = []
   const textes: string[] = []
   let step = await stream.next()

@@ -43,6 +43,40 @@ describe('reserverOuRefuser', () => {
     expect(r.registre()['d:/autowinos/src/x.ts']).toEqual({ fil: 'conv-A', at: T0 })
   })
 
+  it('entre accord et écriture, même un fichier encore propre reste au premier fil', () => {
+    const r = io(true)
+    const avant = { ...r.acces, correctif: 'verification' as const }
+    const apres = { ...r.acces, correctif: 'confirmation' as const }
+    const y = 'D:/AutoWinOS/src/y.ts'
+    expect(reserverOuRefuser(avant, A, X, T0, true)).toBeUndefined()
+    expect(r.fichiers.has(REGISTRE)).toBe(false)
+    expect(reserverOuRefuser(avant, B, [y, X.toUpperCase()], T0, true)).toContain(A.fil)
+    expect(reserverOuRefuser(r.acces, B, X, T0, true)).toContain(A.fil)
+    expect(reserverOuRefuser(avant, A, y, T0, true)).toBeUndefined()
+    expect(reserverOuRefuser(apres, A, X, T0 + 1, true)).toBeUndefined()
+    const confirme = r.fichiers.get(REGISTRE)
+    expect(r.registre()[X.toLowerCase()]).toEqual({ fil: A.fil, at: T0 + 1 })
+    expect(reserverOuRefuser(apres, B, X, T0 + 2, true)).toBeTruthy()
+    expect(r.fichiers.get(REGISTRE)).toBe(confirme)
+    // Après confirmation seulement, un fichier commité redevient disponible.
+    expect(reserverOuRefuser(avant, B, X, T0 + 3, true)).toBeUndefined()
+    expect(reserverOuRefuser(apres, B, X, T0 + 4, true)).toBeUndefined()
+    expect(r.registre()[X.toLowerCase()].fil).toBe(B.fil)
+  })
+
+  it('une confirmation périmée ne déloge pas le fil qui a repris le fichier à la fin du bail', () => {
+    const r = io()
+    const avant = { ...r.acces, correctif: 'verification' as const }
+    const apres = { ...r.acces, correctif: 'confirmation' as const }
+    const fin = T0 + BAIL_RESERVATION_MS
+    expect(reserverOuRefuser(avant, A, X, T0, true)).toBeUndefined()
+    expect(reserverOuRefuser(avant, B, X, fin - 1, true)).toContain(A.fil)
+    expect(reserverOuRefuser(avant, B, X, fin, true)).toBeUndefined()
+    expect(reserverOuRefuser(apres, B, X, fin + 1, true)).toBeUndefined()
+    expect(reserverOuRefuser(apres, A, X, fin + 2, true)).toBeTruthy()
+    expect(r.registre()[X.toLowerCase()].fil).toBe(B.fil)
+  })
+
   it('un AUTRE fil est refusé tant que le travail de conv-A n’est pas commité, et le refus nomme conv-A', () => {
     const r = io(false)
     reserverOuRefuser(r.acces, A, X, T0, true)

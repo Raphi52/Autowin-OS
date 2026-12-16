@@ -24,16 +24,16 @@
  * signature — `BAIL_RESERVATION_MS` le redit pour les appelants, et le banc vérifie qu'ils concordent.
  *
  * OÙ LA RÈGLE S'APPLIQUE (un seul registre, `main/reservation-fichiers-app.ts`) :
- * - Edit, Write, MultiEdit, NotebookEdit des agents CLAUDE : hook lancé avant chaque appel
- *   (`garde-git-destructeur.ts`, fil posé par `claude.ts` dans `reservation.json`) ;
+ * - Edit, Write, MultiEdit, NotebookEdit de Claude et apply_patch de Codex : le contrôle lit
+ *   le fil dans `reservation.json`. Codex confirme ses chemins après une écriture réussie ;
  * - la commande `edit_file` de l'app, pour TOUT modèle IA (`commands.ts`, `runTracedEditFile`) ;
  * - le `git commit` d'un agent Claude (`refusCommitReserve`, ci-dessous, même hook) ;
  * - le `git commit` lancé par la commande `run` de l'app, pour TOUT modèle IA (`commands.ts`,
  *   `refusCommitDeFichierReserve`).
  *
  * LIMITES CONNUES : une écriture par le terminal (`sed -i`, `>`) n'est ni vue ni bloquée ; les
- * outils d'édition PROPRES aux autres modèles IA (hors `edit_file`) ne passent pas par le hook
- * Claude, donc ne réservent ni ne sont refusés ; les chemins sont comparés tels quels, sans résoudre
+ * outils d'édition sans contrôle (hors `edit_file`) ne réservent ni ne sont refusés ;
+ * les chemins sont comparés tels quels, sans résoudre
  * un nom court Windows (forme 8.3, `NOMLON~1`) : une réservation posée sous un nom court ne se recoupe pas
  * avec la racine longue que rend git ; le hook n'existe qu'à partir du prochain lancement de l'app
  * (code du processus principal).
@@ -42,6 +42,12 @@
 export const BAIL_RESERVATION_MS = 30 * 60_000
 
 export interface IoReservation {
+  /** Codex vérifie avant la modification et ne la confirme qu'après son exécution. */
+  correctif?: 'verification' | 'confirmation' | 'annulation'
+  lancement?: string
+  appel?: string
+  actif?: (lancement: string) => boolean
+  verrouiller?: (registre: string) => () => void
   /** Contenu du registre, ou `undefined` s'il n'existe pas encore. */
   lire: (chemin: string) => string | undefined
   ecrire: (chemin: string, texte: string) => void
@@ -49,57 +55,118 @@ export interface IoReservation {
   estPropre: (chemin: string) => boolean | undefined
 }
 
+// Le renommage atomique du JSON ne protège pas deux lectures suivies de deux réécritures.
+// SQLite ne stocke aucune donnée ici. Son verrou local disparaît même si le processus est tué.
+// Comme la règle, cette fonction est recopiée telle quelle dans le script des agents.
+export function verrouillerReservations(registre: string): () => void {
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+  const verrou = new DatabaseSync(registre + '.verrou')
+  try {
+    verrou.exec('PRAGMA busy_timeout = 1000; BEGIN IMMEDIATE')
+    return () => verrou.close()
+  } catch (erreur) {
+    verrou.close()
+    throw erreur
+  }
+}
+
 export function reserverOuRefuser(
   io: IoReservation,
   conf: { fil: string; registre: string },
-  chemin: string,
+  cibles: string | readonly string[],
   maintenant: number,
   windows: boolean,
   bailMs = 1_800_000
 ): string | undefined {
-  const normalise = chemin.replace(/\\/g, '/').replace(/\/+$/, '')
-  const cle = windows ? normalise.toLowerCase() : normalise
-  let registre: Record<string, { fil?: unknown; at?: unknown }> = {}
+  type Bail = { fil: string; at: number; lancement?: string; appel?: string }
+  const provisoire = conf.registre + '.en-cours'
+  function lire(chemin: string): Record<string, Bail> {
+    const baux: Record<string, Bail> = Object.create(null)
+    const brut = io.lire(chemin)
+    if (!brut) return baux
+    const lu = JSON.parse(brut)
+    if (!lu || typeof lu !== 'object' || Array.isArray(lu)) throw new Error('Registre invalide')
+    for (const [cle, v] of Object.entries(lu as Record<string, Bail>)) {
+      if (
+        !v ||
+        typeof v.fil !== 'string' ||
+        typeof v.at !== 'number' ||
+        maintenant - v.at >= bailMs
+      )
+        continue
+      // Un refus d'un autre contrôle peut ne produire aucun retour de Codex. Le dossier
+      // temporaire du lancement disparaît à sa fin, y compris après une interruption.
+      if (v.lancement && io.actif && !io.actif(v.lancement)) continue
+      baux[cle] = v
+    }
+    return baux
+  }
+  let liberer: (() => void) | undefined
   try {
-    const brut = io.lire(conf.registre)
-    const lu: unknown = brut ? JSON.parse(brut) : {}
-    if (lu && typeof lu === 'object' && !Array.isArray(lu)) registre = lu as typeof registre
-  } catch {
-    // Registre illisible (écriture coupée) : il repart vide plutôt que de bloquer toute édition.
+    liberer = io.verrouiller?.(conf.registre)
+    const attentes = lire(provisoire)
+    let suivant: Record<string, Bail>
+    try {
+      suivant = lire(conf.registre)
+    } catch {
+      // Compatibilité avec les anciens registres coupés en cours d'écriture.
+      suivant = Object.create(null)
+    }
+    for (const chemin of typeof cibles === 'string' ? [cibles] : cibles) {
+      const normalise = chemin.replace(/\\/g, '/').replace(/\/+$/, '')
+      const cle = windows ? normalise.toLowerCase() : normalise
+      const attente = attentes[cle]
+      if (io.correctif === 'confirmation' || io.correctif === 'annulation') {
+        // Git voit déjà les nouvelles lignes. Seul l'accord de CET appel fait foi ici.
+        if (
+          attente?.fil !== conf.fil ||
+          attente.lancement !== io.lancement ||
+          attente.appel !== io.appel
+        )
+          return `Aucun accord en cours pour cet appel de ${conf.fil} (${chemin}).`
+        delete attentes[cle]
+        if (io.correctif === 'confirmation') suivant[cle] = { fil: conf.fil, at: maintenant }
+        continue
+      }
+      if (attente && attente.fil !== conf.fil)
+        return `Fichier réservé par ${attente.fil} : une modification est en cours (${chemin}).`
+      const entree = suivant[cle]
+      if (!entree || entree.fil === conf.fil || io.estPropre(chemin) === true) {
+        const bail = { fil: conf.fil, at: maintenant }
+        if (io.correctif === 'verification')
+          attentes[cle] = { ...bail, lancement: io.lancement, appel: io.appel }
+        else suivant[cle] = bail
+        continue
+      }
+      const ilYA = Math.max(0, Math.round((maintenant - entree.at) / 60_000))
+      const reste = Math.max(1, Math.ceil((entree.at + bailMs - maintenant) / 60_000))
+      return (
+        `Fichier réservé par ${entree.fil} : ce fil l'a modifié il y a ${ilYA} min et son travail n'est pas encore commité (${chemin}). ` +
+        `Deux fils sur le même fichier non commité, c'est une publication bloquée pour les deux. ` +
+        `Travaille sur un autre fichier : la réservation tombe dès que ${entree.fil} commite ce fichier, ou dans ${reste} min sans nouvelle édition de sa part. ` +
+        `Si ce fichier est indispensable à ta tâche, dis-le à l'utilisateur en nommant ${entree.fil}. ` +
+        // L'utilisateur recopiait le message d'un fil à l'autre (26 refus en deux jours).
+        // « Si tu en disposes » : un agent d'étape de run n'a pas les outils de l'app.
+        `Si tu disposes de l'outil ecrire_a_un_fil, écris-lui directement avec l'outil ecrire_a_un_fil (destinataire ${entree.fil}).`
+      )
+    }
+    // Rien n'est écrit tant que toutes les cibles ne sont pas acceptées. L'accord reste
+    // opposable aux autres fils jusqu'à l'enregistrement de la modification effective.
+    if (!io.correctif || io.correctif === 'confirmation') {
+      try {
+        io.ecrire(conf.registre, JSON.stringify(suivant))
+      } catch (erreur) {
+        if (io.correctif) throw erreur
+        // Les éditions directes conservent le comportement historique de Claude.
+      }
+    }
+    if (io.correctif) io.ecrire(provisoire, JSON.stringify(attentes))
+    return undefined
+  } catch (erreur) {
+    return `Impossible de réserver les fichiers de ${conf.fil} : ${String(erreur)}`
+  } finally {
+    liberer?.()
   }
-  const entree = registre[cle]
-  if (
-    entree &&
-    typeof entree.fil === 'string' &&
-    entree.fil !== conf.fil &&
-    typeof entree.at === 'number' &&
-    maintenant - entree.at < bailMs &&
-    io.estPropre(chemin) !== true
-  ) {
-    const ilYA = Math.max(0, Math.round((maintenant - entree.at) / 60_000))
-    const reste = Math.max(1, Math.ceil((entree.at + bailMs - maintenant) / 60_000))
-    return (
-      `Fichier réservé par ${entree.fil} : ce fil l'a modifié il y a ${ilYA} min et son travail n'est pas encore commité (${chemin}). ` +
-      `Deux fils sur le même fichier non commité, c'est une publication bloquée pour les deux. ` +
-      `Travaille sur un autre fichier : la réservation tombe dès que ${entree.fil} commite ce fichier, ou dans ${reste} min sans nouvelle édition de sa part. ` +
-      `Si ce fichier est indispensable à ta tâche, dis-le à l'utilisateur en nommant ${entree.fil}. ` +
-      // L'utilisateur recopiait le message d'un fil à l'autre (26 refus en deux jours).
-      // « Si tu en disposes » : un agent d'étape de run n'a pas les outils de l'app.
-      `Si tu disposes de l'outil ecrire_a_un_fil, écris-lui directement avec l'outil ecrire_a_un_fil (destinataire ${entree.fil}).`
-    )
-  }
-  const suivant: Record<string, { fil: string; at: number }> = {}
-  for (const [k, v] of Object.entries(registre)) {
-    if (v && typeof v.fil === 'string' && typeof v.at === 'number' && maintenant - v.at < bailMs)
-      suivant[k] = { fil: v.fil, at: v.at }
-  }
-  suivant[cle] = { fil: conf.fil, at: maintenant }
-  try {
-    io.ecrire(conf.registre, JSON.stringify(suivant))
-  } catch {
-    // Registre non écrit : l'édition passe quand même, la réservation manquera une fois.
-  }
-  return undefined
 }
 
 export interface IoCommitReserve {

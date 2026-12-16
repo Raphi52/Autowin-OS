@@ -134,6 +134,30 @@ describe('refusGitDestructeur', () => {
 })
 
 describe('hook reel du CLI', () => {
+  it('refuse aussi quand le dossier temporaire passe par un lien', async () => {
+    const { spawnSync } = await import('node:child_process')
+    const { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { scriptHookGardes } = await import('./garde-git-destructeur')
+    const racine = mkdtempSync(join(tmpdir(), 'garde-lien-'))
+    try {
+      mkdirSync(join(racine, 'reel'))
+      symlinkSync(join(racine, 'reel'), join(racine, 'lien'), 'junction')
+      writeFileSync(
+        join(racine, 'reel', 'garde.mjs'),
+        scriptHookGardes(() => undefined),
+        'utf8'
+      )
+      const r = spawnSync(process.execPath, [join(racine, 'lien', 'garde.mjs')], {
+        input: JSON.stringify({ tool_input: { command: 'git reset --hard' } }),
+        encoding: 'utf8'
+      })
+      expect(r.stdout).toContain('"permissionDecision":"deny"')
+    } finally {
+      rmSync(racine, { recursive: true, force: true })
+    }
+  })
+
   it('rend un refus deny pour git reset --hard', async () => {
     const { execFileSync, spawnSync } = await import('node:child_process')
     const { writeFileSync, mkdtempSync } = await import('node:fs')

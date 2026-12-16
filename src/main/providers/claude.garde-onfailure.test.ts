@@ -220,7 +220,9 @@ describe('reglagesCliAutowin — garde Bash/Edit/Write en échec fermé', () => 
 
   it('`send` passe par gardeNpmDuLancement avec le dossier de réglages du lancement', () => {
     const source = readFileSync(join(__dirname, 'claude.ts'), 'utf8')
-    expect(source).toMatch(/reglagesCliAutowin\(hookGarde, await gardeNpmDuLancement\(settingsDir, modAutowin\)\)/)
+    expect(source).toMatch(
+      /const reglages = reglagesCliAutowin\(\s*hookGarde,\s*await gardeNpmDuLancement\(settingsDir, modAutowin\)\s*\)/
+    )
   })
 })
 

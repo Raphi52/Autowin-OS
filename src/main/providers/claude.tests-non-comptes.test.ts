@@ -212,7 +212,7 @@ describe('avecAvertissementDesTests — branchement dans les réglages du lancem
       /if \(opts\.conversationId\?\.trim\(\)\) \{\s*hookTests = join\(settingsDir, 'tests-non-comptes\.mjs'\)/
     )
     expect(source).toMatch(
-      /avecAvertissementDesTests\(\s*reglagesCliAutowin\(hookGarde, [^)]*\)\),\s*hookTests\s*\)/
+      /const reglages = reglagesCliAutowin\(\s*hookGarde,\s*await gardeNpmDuLancement\(settingsDir, modAutowin\)\s*\)[\s\S]*?avecAvertissementDesTests\(reglages, hookTests\)/
     )
   })
 })

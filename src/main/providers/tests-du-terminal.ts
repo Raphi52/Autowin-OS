@@ -724,7 +724,9 @@ process.stdin.on('end', () => {
     } else {
       const r = j.tool_response || {};
       if (r.interrupted) return;
-      const sortie = [r.stdout, r.stderr].filter((x) => typeof x === 'string' && x).join('\\n');
+      // Codex 0.177.4 livre le texte seul, même pour une commande en échec. Ici seule la
+      // possibilité de lire un code compte. Sa valeur réelle vient de command_execution.
+      const sortie = typeof r === 'string' ? r : [r.stdout, r.stderr].filter((x) => typeof x === 'string' && x).join('\\n');
       issue = { codeDeSortie: 0, sortie };
     }
     const texte = lecteur.avertissement(ligne, issue, t.run_in_background === true);

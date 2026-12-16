@@ -72,6 +72,16 @@ describe('StepThread — preuves d’exécution inline', () => {
     expect(container.querySelector('.diff-del')).not.toBeNull()
   })
 
+  it.each([
+    { paths: ['src/a, bis.ts', 'src/b.ts'], attendu: 'src/a, bis.ts, src/b.ts' },
+    { paths: 'src/a.ts', attendu: 'fichier modifié' },
+    { paths: ['src/a.ts', null], attendu: 'fichier modifié' }
+  ])('relit un correctif sans chemin unique avec paths = $paths', ({ paths, attendu }) => {
+    const preuve = { type: 'file_change', kind: 'mutation', ok: true, summary: 'x', paths }
+    render([{ step: 'exec', evidence: [preuve] }])
+    expect(container.querySelector('.evidence-item summary')?.textContent).toContain(attendu)
+  })
+
   it('un step sans evidence ne rend aucun bloc de preuve (rétrocompat)', () => {
     render([{ step: 'exec', text: 'juste du texte' }])
     expect(container.querySelector('.evidence-list')).toBeNull()

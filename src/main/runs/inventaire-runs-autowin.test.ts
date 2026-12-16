@@ -25,7 +25,7 @@ describe('vue Skills — description du front-matter (source unique)', () => {
 describe('vue Hooks — gardes réellement injectées dans les runs', () => {
   it("l'inventaire nomme EXACTEMENT les gardes appelées par le script", () => {
     const script = scriptHookGardes(() => undefined)
-    const corps = script.slice(script.indexOf("process.stdin.on('end'"))
+    const corps = script.slice(script.indexOf('export function controlerAppel('))
     const appelees = new Set([...corps.matchAll(/\b(refus\w+)\(/g)].map((m) => m[1]))
     expect(new Set(GARDES_DU_HOOK.map((g) => g.fn))).toEqual(appelees)
   })

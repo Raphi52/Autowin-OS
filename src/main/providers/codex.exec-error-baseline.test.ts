@@ -41,6 +41,7 @@ vi.mock('../runs/survivable-spawn', () => ({
 }))
 
 import { CodexAdapter } from './codex'
+import { compteCodexDeTest } from './fixtures/compte-codex'
 
 /**
  * Draine le flux jusqu'a sa fin, puis rend la promesse a assertion.
@@ -57,12 +58,18 @@ async function draine(stream: AsyncGenerator<unknown, unknown, void>): Promise<u
 }
 
 describe('CodexAdapter — baseline exit 1 avec diagnostic JSONL structuré', () => {
+  const execution = () => ({
+    cwd: process.cwd(),
+    sandbox: 'read-only' as const,
+    agentEnv: { CODEX_HOME: compteCodexDeTest() }
+  })
+
   it('remonte le diagnostic de command_execution dans l’exception finale', async () => {
     const previousCodexBin = process.env.CODEX_BIN
     process.env.CODEX_BIN = 'codex-fixture'
     try {
       const stream = new CodexAdapter().send([{ role: 'user', content: 'repro' }], {
-        execution: { cwd: process.cwd(), sandbox: 'read-only' }
+        execution: execution()
       })
 
       await expect(draine(stream)).rejects.toThrow('Tests 1 failed | 10 passed')
@@ -77,7 +84,7 @@ describe('CodexAdapter — baseline exit 1 avec diagnostic JSONL structuré', ()
     process.env.CODEX_BIN = 'codex-fixture'
     try {
       const stream = new CodexAdapter().send([{ role: 'user', content: 'stderr-brut' }], {
-        execution: { cwd: process.cwd(), sandbox: 'read-only' }
+        execution: execution()
       })
       await expect(draine(stream)).rejects.toThrow('stderr=fatal: ligne non JSON')
     } finally {
@@ -91,7 +98,7 @@ describe('CodexAdapter — baseline exit 1 avec diagnostic JSONL structuré', ()
     process.env.CODEX_BIN = 'codex-fixture'
     try {
       const stream = new CodexAdapter().send([{ role: 'user', content: 'sans-diagnostic' }], {
-        execution: { cwd: process.cwd(), sandbox: 'read-only' }
+        execution: execution()
       })
       await expect(draine(stream)).rejects.toThrow('diagnostic=diagnostic-absent')
     } finally {

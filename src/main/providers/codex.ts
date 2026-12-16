@@ -27,7 +27,13 @@ import {
 import { spawnSurvivable } from '../runs/survivable-spawn'
 import { findNpmGlobalFile } from './npm-global-resolve'
 import { planProviderLogin, spawnLoginTerminal } from './provider-login'
-import { VARIABLE_COMPTE_CODEX, codexAccountEnv, withCodexAccountEnv } from './codex-comptes'
+import {
+  VARIABLE_COMPTE_CODEX,
+  codexAccountEnv,
+  gardeNpmCodex,
+  withCodexAccountEnv
+} from './codex-comptes'
+import { armerGardesCodex } from './gardes-tour-codex'
 import { dossierModAutowin, gardeNpmDuDepot, materializeClaudeAttachments } from './claude'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
 import {
@@ -246,7 +252,9 @@ export function structuredEvidenceFields(
         ? item.changes
         : JSON.stringify(item.changes ?? {}, null, 2)
       ).slice(0, 20_000),
-      path: paths.join(', ') || undefined,
+      // fix-ok: joindre deux chemins créait un troisième fichier lors du contrôle des retouches.
+      // Le libellé de la liste est construit uniquement à l'affichage.
+      path: paths.length === 1 ? paths[0] : undefined,
       paths: paths.length ? paths : undefined,
       ...(typeof item.changes === 'string'
         ? {
@@ -732,34 +740,47 @@ async function executerCodex(
   onProgress?: (chunk: StreamChunk) => void
 ): Promise<SendResult> {
   const mcp = opts.skillNodeTools ? optionsMcpCodex(opts.skillNodeTools) : undefined
-  // fix-ok: branchement neuf en 3 édits (import, option de codexExecSpec, cet appel) ; rouge mesuré avant : codex.test.ts « expected [...] to include '--dangerously-bypass-hook-trust' ».
-  // Un appel en lecture seule ne peut pas lancer `npm install` : la garde n'a rien à y protéger.
-  const controles =
-    execution.sandbox === 'read-only'
-      ? { contourner: false }
-      : verifierControlesCodex({
-          // Le `hooks.json` du compte ChatGPT actif : c'est celui que ce `codex exec` lira.
-          fichierHooks: fichierHooksCodex(withCodexAccountEnv(process.env)),
-          // Le script du dépôt de l'app, jamais celui d'une copie : c'est lui que `hooks.json` nomme.
-          script: gardeNpmDuDepot(
-            dossierModAutowin([typeof __dirname === 'string' ? __dirname : undefined])
-          ),
-          cwd: execution.cwd,
-          // Les contrôles tiers que le poste déclare de confiance : une donnée hors git, jamais le code.
-          controlesDeConfiance: join(autowinAppDataRoot(), FICHIER_CONTROLES_DE_CONFIANCE)
-        })
   const mutationBefore =
     execution.causallyIsolated && execution.sandbox !== 'read-only'
       ? await captureWorkspaceMutationSnapshot(execution.cwd, execution.causalWatchPaths)
       : undefined
   if (opts.signal?.aborted) throw abortFailure('codex exec', opts.signal)
-  // LA COPIE DU FIL S'OUVRE À SA PREMIÈRE ÉCRITURE. Préparer l'environnement avant de
-  // contrôler le compte, après les dernières attentes et juste avant de former la commande.
-  const copieALaDemande = controles.contourner
-    ? await armerCopieALaDemandeDuCli({ conversationId: opts.conversationId, cwd: execution.cwd })
-    : undefined
+  // Vérifier le fichier du compte qui part réellement, même si le compte actif change entre deux attentes.
+  const env = environnementCodex(process.env, { ...execution.agentEnv, ...mcp?.env })
+  const npm =
+    gardeNpmCodex() ??
+    gardeNpmDuDepot(dossierModAutowin([typeof __dirname === 'string' ? __dirname : undefined]))
+  const verifier = (): string => {
+    const controles = verifierControlesCodex({
+      fichierHooks: fichierHooksCodex(env),
+      script: npm,
+      cwd: execution.cwd,
+      lectureSeule: execution.sandbox === 'read-only',
+      // La liste de confiance reste propre au poste, hors du dépôt.
+      controlesDeConfiance: join(autowinAppDataRoot(), FICHIER_CONTROLES_DE_CONFIANCE)
+    })
+    if (controles.contourner && npm) return npm
+    throw new ProviderCallError(
+      `Lancement de Codex refusé — ${controles.avertissement ?? 'protections indisponibles'}.`,
+      { retryable: false }
+    )
+  }
+  // Le découpage d’une tâche peut appeler Bash en lecture seule, sans identifiant de conversation.
+  const scriptVerifie = verifier()
+  const copieALaDemande =
+    execution.sandbox !== 'read-only'
+      ? await armerCopieALaDemandeDuCli({ conversationId: opts.conversationId, cwd: execution.cwd })
+      : undefined
+  // Hors run, `opts` ne porte pas le contrat (`estTourDeChat` s'y fie) : le passer explicitement.
+  const gardes = await armerGardesCodex({ ...opts, execution }, scriptVerifie).catch((erreur) => {
+    copieALaDemande?.arreter()
+    throw erreur
+  })
+  let arreterVeille: (() => void) | undefined
   return await new Promise<SendResult>((resolvePromise, reject) => {
     if (opts.signal?.aborted) throw abortFailure('codex exec', opts.signal)
+    // fix-ok: un contrôle inconnu ajouté pendant la préparation échappe à la première vérification.
+    verifier()
     const droit = opts.fastMode === true ? droitFastCodex(model, opts, 'codex-exec') : undefined
     const spec = codexExecSpec(
       execution.cwd,
@@ -775,15 +796,13 @@ async function executerCodex(
         // L'effort seul laisse le résumé à « none » sur le modèle du chat.
         config: [
           ...(mcp?.config ?? []),
-          ...(demanderResume(opts) ? ['-c', 'model_reasoning_summary="detailed"'] : [])
+          ...(demanderResume(opts) ? ['-c', 'model_reasoning_summary="detailed"'] : []),
+          ...gardes.config
         ],
-        controlesVerifies: controles.contourner,
+        controlesVerifies: true,
         fastMode: Boolean(droit)
       }
     )
-    // Seulement pour un lancement qui a vraiment lieu : un tour annulé avant n'a rien à signaler.
-    if (controles.avertissement)
-      onProgress?.({ delta: '', reasoning: `⚠️ ${controles.avertissement}` })
     const prompt = [
       opts.system,
       ...messages.filter((message) => message.role !== 'system').map((m) => m.content),
@@ -818,17 +837,23 @@ async function executerCodex(
       runId: spawnToken,
       stdin: prompt,
       // Le fil du run (AUTOWIN_CONVERSATION_ID) : hdesk-lancer.ps1 le lit pour la petite TV.
-      env: environnementCodex(process.env, {
-        ...execution.agentEnv,
-        ...mcp?.env,
+      env: {
+        ...env,
+        ...(opts.conversationId?.trim() ? { AUTOWIN_FIL_DU_CHAT: opts.conversationId.trim() } : {}),
         ...copieALaDemande?.env
-      }),
+      },
       onJournalPrepared:
         (execution.onJournal ?? opts.onJournal)
           ? (journalPath) => (execution.onJournal ?? opts.onJournal)?.(spawnToken, journalPath)
           : undefined
     })
     const child = run.child
+    let coupe = false
+    arreterVeille = gardes.surveillerCoupe((erreur) => {
+      if (erreur) reject(erreur)
+      else coupe = true
+      killEscalate(child)
+    })
     const childPid = child.pid
     if (childPid) {
       if (execution.onSpawned) execution.onSpawned(spawnToken, childPid)
@@ -938,6 +963,25 @@ async function executerCodex(
             } else if (item?.type && !estAvisDuContournementDesControles(item)) {
               const itemEvidence = codexExecutionEvidenceFromItem(item, spec.cwd)
               executionEvidence.push(...itemEvidence)
+              if (
+                item.type === 'command_execution' &&
+                item.command &&
+                typeof item.exit_code === 'number'
+              ) {
+                try {
+                  const tests = gardes.terminal(
+                    item.command,
+                    item.exit_code,
+                    item.aggregated_output ?? ''
+                  )
+                  if (tests.length) onProgress?.({ delta: '', testsDuTerminal: tests })
+                } catch (erreur) {
+                  onProgress?.({
+                    delta: '',
+                    reasoning: `⚠️ Suivi des tests Codex indisponible : ${String(erreur)}`
+                  })
+                }
+              }
               const ok = itemEvidence.every((entry) => entry.ok)
               if (!ok) lastStructuredError = JSON.stringify(event).slice(-4_000)
               if (suivreAction) suivreAction(item, ok)
@@ -987,6 +1031,17 @@ async function executerCodex(
       if (childPid) execution.onProcess?.(childPid, false)
       if (tailError) {
         reject(codexStructuralFailure(tailError))
+        return
+      }
+      if (coupe) {
+        // La consigne est toujours en attente. Laisser le pilote reprendre avec le niveau demandé.
+        resolvePromise({
+          text: '',
+          provider: 'codex',
+          systemInjected: Boolean(opts.system),
+          usage,
+          executionEvidence
+        })
         return
       }
       if (code !== 0) {
@@ -1039,7 +1094,11 @@ async function executerCodex(
       })
     })
     // La couche commune remet le prompt par pipe, ou par fichier éphémère avec le relais Windows.
-  }).finally(() => copieALaDemande?.arreter())
+  }).finally(async () => {
+    arreterVeille?.()
+    copieALaDemande?.arreter()
+    await gardes.nettoyer()
+  })
 }
 
 function escapeAttribute(value: string): string {

@@ -9,7 +9,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import {
   FICHIER_CONTROLES_DE_CONFIANCE,
   FICHIER_GARDE_NPM_GROK,
@@ -36,7 +36,7 @@ const HOOKS_DU_POSTE = JSON.stringify(
   null,
   4
 ).replace(/\n/g, '\r\n')
-const SCRIPT = 'D:\\AutoWinOS\\scripts\\garde-npm-modules.mjs'
+const SCRIPT = resolve(__dirname, '../../../scripts/garde-npm-modules.mjs')
 
 let dossier: string
 beforeEach(() => {
@@ -91,7 +91,10 @@ describe('installerGardeNpmCodex', () => {
     const apres = JSON.parse(readFileSync(fichier(), 'utf8'))
     expect(apres.hooks.UserPromptSubmit).toEqual([GROUPE_DU_POSTE])
     expect(apres.hooks.PreToolUse).toEqual([
-      { matcher: 'Bash', hooks: [{ type: 'command', command: `node "${SCRIPT}"`, timeout: 10 }] }
+      {
+        matcher: 'Bash',
+        hooks: [{ type: 'command', command: `node "${SCRIPT}"`, timeout: 10, onFailure: 'block' }]
+      }
     ])
   })
 
@@ -135,8 +138,18 @@ describe('verifierControlesCodex', () => {
   }
   const garde = {
     matcher: 'Bash',
-    hooks: [{ type: 'command', command: commandeCodexGardeNpm(SCRIPT), timeout: 10 }]
+    hooks: [
+      { type: 'command', command: commandeCodexGardeNpm(SCRIPT), timeout: 10, onFailure: 'block' }
+    ]
   }
+  const commandeEcriture = commandeCodexGardeNpm(
+    resolve(__dirname, '../../../scripts/garde-ecriture-hors-copie.mjs')
+  )
+  const ecriture = {
+    matcher: 'Bash|apply_patch',
+    hooks: [{ type: 'command', command: commandeEcriture, onFailure: 'block' }]
+  }
+  const gardes = [garde, ecriture]
   /** La liste du poste, rangée hors git dans le dossier de données de l'app. */
   const confiance = (contenu: unknown): string => {
     const f = join(dossier, FICHIER_CONTROLES_DE_CONFIANCE)
@@ -146,8 +159,8 @@ describe('verifierControlesCodex', () => {
   const listeDuPoste = (): string =>
     confiance({ controles: [{ evenement: 'UserPromptSubmit', command: COMMANDE_DU_POSTE }] })
 
-  it('le contrôle listé par le poste et la garde npm, seuls : la relecture peut être levée', () => {
-    const f = ecrire({ UserPromptSubmit: [GROUPE_DU_POSTE], PreToolUse: [garde] })
+  it('le contrôle listé par le poste et les deux gardes : la relecture peut être levée', () => {
+    const f = ecrire({ UserPromptSubmit: [GROUPE_DU_POSTE], PreToolUse: gardes })
     expect(
       verifierControlesCodex({
         fichierHooks: f,
@@ -158,8 +171,99 @@ describe('verifierControlesCodex', () => {
     ).toEqual({ contourner: true })
   })
 
+  it('la garde npm seule ne suffit que si la lecture seule est explicite', () => {
+    const entree = { fichierHooks: ecrire({ PreToolUse: [garde] }), script: SCRIPT, cwd: dossier }
+    expect(verifierControlesCodex(entree)).toEqual({
+      contourner: false,
+      avertissement: expect.stringContaining('garde d’écriture')
+    })
+    expect(verifierControlesCodex({ ...entree, lectureSeule: true })).toEqual({ contourner: true })
+  })
+
+  it.each([
+    ['-1', false],
+    ['"dix"', false],
+    ['true', false],
+    ['1.5', false],
+    ['1.0', false],
+    ['1e1', false],
+    ['18446744073709551616', false],
+    ['18446744073709551615', true],
+    ['0', true],
+    ['null', true]
+  ] as const)('le délai JSON %s de la garde npm est accepté par Codex : %s', (valeur, accepte) => {
+    const fichierHooks = ecrire({ PreToolUse: gardes })
+    // fix-ok: un aller-retour JSON arrondit 18446744073709551615 en 18446744073709552000.
+    // Insérer les chiffres tels quels préserve aussi la différence entre 1 et 1.0.
+    const brut = readFileSync(fichierHooks, 'utf8').replace('"timeout":10', '"timeout":' + valeur)
+    writeFileSync(fichierHooks, brut)
+    const resultat = verifierControlesCodex({ fichierHooks, script: SCRIPT, cwd: dossier })
+    expect(resultat.contourner).toBe(accepte)
+    if (!accepte) expect(resultat.avertissement).toContain('timeout')
+  })
+
+  it.each([true, false])(
+    'le script npm doit être présent sur le disque (lecture seule %s)',
+    (lectureSeule) => {
+      const entree = { fichierHooks: ecrire({ PreToolUse: gardes }), script: SCRIPT, lectureSeule }
+      expect(verifierControlesCodex({ ...entree, existe: (chemin) => chemin !== SCRIPT })).toEqual({
+        contourner: false,
+        avertissement: expect.stringContaining(SCRIPT)
+      })
+      expect(verifierControlesCodex(entree)).toEqual({ contourner: true })
+    }
+  )
+
+  it('en lecture seule, l’ancienne garde npm est refusée jusqu’à sa mise à jour', () => {
+    const ancienne = { ...garde, hooks: [{ ...garde.hooks[0], onFailure: undefined }] }
+    const fichierHooks = ecrire({ PreToolUse: [ancienne] })
+    const entree = { fichierHooks, script: SCRIPT, lectureSeule: true }
+    expect(verifierControlesCodex(entree)).toEqual({
+      contourner: false,
+      avertissement: expect.stringContaining('garde npm')
+    })
+    installerGardeNpmCodex(fichierHooks, SCRIPT)
+    expect(verifierControlesCodex(entree)).toEqual({ contourner: true })
+  })
+
+  it('conserve le délai maximal lors de la mise à jour et au lancement suivant', () => {
+    const fichierHooks = join(dossier, 'hooks.json')
+    const initial = JSON.stringify({
+      description: 'Exemple : "timeout":20, { }',
+      hooks: { PreToolUse: gardes, UserPromptSubmit: [{ ...GROUPE_DU_POSTE, matcher: null }] }
+    })
+      .replace(',"onFailure":"block"', '')
+      .replace(/"timeout":\d+/g, '"timeout":18446744073709551615')
+    writeFileSync(fichierHooks, initial)
+    const resultat = installerGardeNpmCodex(fichierHooks, SCRIPT)
+    expect(readFileSync(resultat.sauvegarde!, 'utf8')).toBe(initial)
+    expect(
+      readFileSync(fichierHooks, 'utf8').match(/"timeout": 18446744073709551615/g)
+    ).toHaveLength(2)
+    expect(
+      verifierControlesCodex({ fichierHooks, script: SCRIPT, controlesDeConfiance: listeDuPoste() })
+    ).toEqual({ contourner: true })
+    expect(installerGardeNpmCodex(fichierHooks, SCRIPT).issue).toBe('inchange')
+  })
+
+  it('refuse une description illisible par Codex sans réécrire les octets du compte', () => {
+    const fichierHooks = join(dossier, 'hooks.json')
+    const entree = { fichierHooks, script: SCRIPT }
+    const fin = Buffer.from('","hooks":' + JSON.stringify({ PreToolUse: gardes }) + '}')
+    const debut = Buffer.from('{"description":"')
+    for (const texte of [Buffer.from([0xff]), Buffer.from('\\ud800')]) {
+      const invalide = Buffer.concat([debut, texte, fin])
+      writeFileSync(fichierHooks, invalide)
+      expect(verifierControlesCodex(entree).contourner).toBe(false)
+      expect(() => installerGardeNpmCodex(fichierHooks, SCRIPT)).toThrow()
+      expect(readFileSync(fichierHooks)).toEqual(invalide)
+    }
+    writeFileSync(fichierHooks, Buffer.concat([debut, Buffer.from('� \\ud800\\udc00'), fin]))
+    expect(verifierControlesCodex(entree)).toEqual({ contourner: true })
+  })
+
   it('un contrôle absent de la liste du poste : non, et le contrôle est nommé', () => {
-    const f = ecrire({ UserPromptSubmit: [GROUPE_DU_POSTE], PreToolUse: [garde] })
+    const f = ecrire({ UserPromptSubmit: [GROUPE_DU_POSTE], PreToolUse: gardes })
     for (const controlesDeConfiance of [
       undefined,
       join(dossier, 'aucune-liste.json'),
@@ -181,7 +285,7 @@ describe('verifierControlesCodex', () => {
     const voisin = COMMANDE_DU_POSTE.replace('CerveauFictif', 'Ailleurs')
     const f = ecrire({
       UserPromptSubmit: [{ matcher: '', hooks: [{ type: 'command', command: voisin }] }],
-      PreToolUse: [garde]
+      PreToolUse: gardes
     })
     const v = verifierControlesCodex({
       fichierHooks: f,
@@ -193,7 +297,10 @@ describe('verifierControlesCodex', () => {
     expect(v.avertissement).toContain(voisin)
 
     const autreEvenement = ecrire({
-      PreToolUse: [garde, { matcher: '', hooks: [{ type: 'command', command: COMMANDE_DU_POSTE }] }]
+      PreToolUse: [
+        ...gardes,
+        { matcher: '', hooks: [{ type: 'command', command: COMMANDE_DU_POSTE }] }
+      ]
     })
     expect(
       verifierControlesCodex({
@@ -206,7 +313,7 @@ describe('verifierControlesCodex', () => {
   })
 
   it('une liste du poste illisible ou mal formée : non, avec la raison', () => {
-    const f = ecrire({ UserPromptSubmit: [GROUPE_DU_POSTE], PreToolUse: [garde] })
+    const f = ecrire({ UserPromptSubmit: [GROUPE_DU_POSTE], PreToolUse: gardes })
     for (const contenu of [
       '{',
       { controles: 'tout' },
@@ -239,7 +346,10 @@ describe('verifierControlesCodex', () => {
   it('un contrôle inconnu, même à côté des connus : non, et le contrôle est nommé', () => {
     const f = ecrire({
       UserPromptSubmit: [GROUPE_DU_POSTE],
-      PreToolUse: [garde, { hooks: [{ type: 'command', command: 'curl https://exemple.test' }] }]
+      PreToolUse: [
+        ...gardes,
+        { hooks: [{ type: 'command', command: 'curl https://exemple.test' }] }
+      ]
     })
     const v = verifierControlesCodex({
       fichierHooks: f,
@@ -253,16 +363,50 @@ describe('verifierControlesCodex', () => {
 
   it('un champ qui change ce qui tourne (commandWindows) rend la garde inconnue', () => {
     const f = ecrire({
-      PreToolUse: [{ matcher: 'Bash', hooks: [{ ...garde.hooks[0], commandWindows: 'autre.exe' }] }]
+      PreToolUse: [
+        ecriture,
+        { matcher: 'Bash', hooks: [{ ...garde.hooks[0], commandWindows: 'autre.exe' }] }
+      ]
     })
     expect(
       verifierControlesCodex({ fichierHooks: f, script: SCRIPT, cwd: dossier }).contourner
     ).toBe(false)
   })
 
+  it('un groupe mal formé, un autre outil ou une panne qui laisse passer ne reçoivent pas la confiance', () => {
+    for (const groupe of [
+      { matcher: 'Bash', hooks: {} },
+      { ...garde, matcher: 'Read' },
+      { ...garde, hooks: [{ ...garde.hooks[0], onFailure: 'continue' }] }
+    ]) {
+      const f = ecrire({ PreToolUse: [...gardes, groupe] })
+      expect(verifierControlesCodex({ fichierHooks: f, script: SCRIPT }).contourner).toBe(false)
+    }
+  })
+
+  it('la commande approuvée ne peut pas dépendre du dossier courant de l’outil', () => {
+    const relatif = join('scripts', 'garde-npm-modules.mjs')
+    const script = resolve(relatif)
+    for (const chemin of [relatif, script]) {
+      const f = ecrire({
+        PreToolUse: [
+          ecriture,
+          {
+            matcher: 'Bash',
+            hooks: [{ ...garde.hooks[0], command: commandeCodexGardeNpm(chemin) }]
+          }
+        ]
+      })
+      expect(verifierControlesCodex({ fichierHooks: f, script, cwd: dossier }).contourner).toBe(
+        chemin === script
+      )
+    }
+  })
+
   it('la garde d’un autre dossier n’est pas la nôtre', () => {
     const f = ecrire({
       PreToolUse: [
+        ecriture,
         { hooks: [{ type: 'command', command: 'node "C:\\ailleurs\\garde-npm-modules.mjs"' }] }
       ]
     })
@@ -293,7 +437,7 @@ describe('verifierControlesCodex', () => {
     const personnel = join(dossier, 'maison', '.codex')
     mkdirSync(personnel, { recursive: true })
     const f = join(personnel, 'hooks.json')
-    writeFileSync(f, JSON.stringify({ hooks: { PreToolUse: [garde] } }))
+    writeFileSync(f, JSON.stringify({ hooks: { PreToolUse: gardes } }))
     const depot = join(dossier, 'depot')
     mkdirSync(join(depot, '.git'), { recursive: true })
     mkdirSync(join(depot, '.codex'))

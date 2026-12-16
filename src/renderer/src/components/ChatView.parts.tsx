@@ -547,6 +547,14 @@ export function StepThread({ steps }: { steps: OrchStep[] }): React.JSX.Element 
   )
 }
 
+/** Les traces enregistrées peuvent fournir un seul chemin ou une liste de chemins. */
+function cheminsModifies(preuve: EvidencePart): string | undefined {
+  if (preuve.path) return preuve.path
+  if (!('paths' in preuve) || !Array.isArray(preuve.paths)) return
+  if (!preuve.paths.every((chemin) => typeof chemin === 'string')) return
+  return preuve.paths.join(', ')
+}
+
 /** Preuves d'exécution rendues LISIBLEMENT inline : diff pour un file_change, stdout+exit pour une
  *  commande. Remplace le dump JSON générique — c'est ce qui rend le travail « visible » dans le Chat. */
 function EvidenceList({ items }: { items: EvidencePart[] }): React.JSX.Element {
@@ -558,7 +566,7 @@ function EvidenceList({ items }: { items: EvidencePart[] }): React.JSX.Element {
           <summary>
             <span className={`status-dot ${e.ok ? 'st-ok' : 'st-err'}`} />
             {e.type === 'file_change' ? (
-              <span className="mono">📝 {e.path || t('preuve.fichierModifie')}</span>
+              <span className="mono">📝 {cheminsModifies(e) || t('preuve.fichierModifie')}</span>
             ) : (
               <>
                 <span className="mono">{e.command ? `$ ${e.command}` : e.type}</span>

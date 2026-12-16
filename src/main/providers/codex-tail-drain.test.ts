@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { compteCodexDeTest } from './fixtures/compte-codex'
 
 const relay = vi.hoisted(() => ({ tailDelayMs: 25 }))
 
@@ -50,7 +51,12 @@ describe('Codex CLI — barrière de drain du journal', () => {
     process.env.CODEX_BIN = 'codex-test'
     relay.tailDelayMs = 60
     const stream = new CodexAdapter().send([{ role: 'user', content: 'travaille longtemps' }], {
-      execution: { cwd: process.cwd(), sandbox: 'read-only', providerTimeoutMs: 1 }
+      execution: {
+        cwd: process.cwd(),
+        sandbox: 'read-only',
+        providerTimeoutMs: 1,
+        agentEnv: { CODEX_HOME: compteCodexDeTest() }
+      }
     })
 
     let step = await stream.next()
@@ -61,7 +67,11 @@ describe('Codex CLI — barrière de drain du journal', () => {
   it('attend la dernière ligne du tail même si close arrive avant elle', async () => {
     process.env.CODEX_BIN = 'codex-test'
     const stream = new CodexAdapter().send([{ role: 'user', content: 'travaille' }], {
-      execution: { cwd: process.cwd(), sandbox: 'workspace-write' }
+      execution: {
+        cwd: process.cwd(),
+        sandbox: 'workspace-write',
+        agentEnv: { CODEX_HOME: compteCodexDeTest() }
+      }
     })
 
     let step = await stream.next()

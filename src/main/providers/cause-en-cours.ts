@@ -31,10 +31,10 @@ const OUTILS_DE_MUTATION = 'Edit|Write|MultiEdit'
  * ces commandes arme le compteur de retouches en cours de travail.
  */
 // fix-ok: accepter les espaces d'indentation en début de commande pour qu'une vérification indentée en échec arme aussi le compteur
-const COMMANDE_VERIFICATION =
+export const COMMANDE_VERIFICATION =
   /(?:^|[\r\n;&|])\s*(?:(?:npx|npm(?:\.cmd)?|pnpm|yarn)\s+(?:(?:run(?:-script)?\s+)?(?:test|t|typecheck|lint|build|check)\b|(?:vitest|jest|tsc|eslint|pytest)\b)|(?:vitest|jest|pytest|tsc|eslint|ctest)\b|(?:cargo|go|dotnet)\s+test\b|(?:python3?|py)(?:\.exe)?\s+(?:(?:-m\s+(?:pytest|unittest)\b)|[^\r\n;&|]*test[^\r\n;&|]*\.py\b)|(?:pwsh|powershell)(?:\.exe)?\s+[^\r\n;&|]*test[^\r\n;&|]*\.ps1\b|lune(?:\.exe)?\s+run\s+[^\r\n;&|]*(?:bancs?|tests?))/i
 
-const FICHIER_D_ETAT = 'cause-en-cours.json'
+export const FICHIER_D_ETAT = 'cause-en-cours.json'
 
 /**
  * Même expression que `JETON_DE_CAUSE` (`hooks/default-gate-hooks.ts`), recopiée et non importée :
@@ -65,6 +65,17 @@ interface DisqueDuHook {
   resoudre(base: string, chemin: string): string
 }
 
+/** Seul l'échec est conservé, jamais la commande ni sa sortie. */
+export function memoriserEchecVerification(
+  disque: Pick<DisqueDuHook, 'etat' | 'existe' | 'lire' | 'ecrire'>
+): void {
+  const etat: Record<string, unknown> = disque.existe(disque.etat)
+    ? JSON.parse(disque.lire(disque.etat))
+    : {}
+  etat.__echecVerification = true
+  disque.ecrire(disque.etat, JSON.stringify(etat))
+}
+
 interface SuiviDuFichier {
   editions: number
   /** Les lignes de jeton écrites par le run, telles qu'elles doivent se retrouver dans le fichier. */
@@ -88,7 +99,8 @@ export function decisionSignalDeCause(
   brut: string,
   reglage: ReglageDuSignal,
   disque: DisqueDuHook,
-  detail: (compte: number, fichier: string) => string
+  detail: (compte: number, fichier: string) => string,
+  memoriserEchec: typeof memoriserEchecVerification = memoriserEchecVerification
 ): string | undefined {
   const entree = JSON.parse(brut)
   if (!entree) return
@@ -114,12 +126,7 @@ export function decisionSignalDeCause(
       evenement === 'PostToolUseFailure' ||
       (codeSortie !== undefined && codeSortie !== 0) ||
       resp?.is_error === true
-    if (!enEchec) return
-    const etat: Record<string, unknown> = disque.existe(disque.etat)
-      ? JSON.parse(disque.lire(disque.etat))
-      : {}
-    etat.__echecVerification = true
-    disque.ecrire(disque.etat, JSON.stringify(etat))
+    if (enEchec) memoriserEchec(disque)
     return
   }
 
@@ -155,7 +162,9 @@ export function decisionSignalDeCause(
    * lignes ajoutées (sources 1 et 3 de `jetonsDeCauseParFichier`). Une ligne reprise telle quelle
    * dans le texte remplacé n'est donc pas écrite. Une modification en échec n'écrit rien.
    */
-  const reussie = evenement === 'PostToolUse'
+  // Codex ne renvoie rien après un correctif rejeté. Compter la tentative autorisée avant
+  // l'écriture et ne créditer ses lignes qu'après confirmation, sans recompter la tentative.
+  const reussie = evenement === 'PostToolUse' && entree.etapeCodex !== 'tentative'
   const lignes = (texte: unknown): string[] =>
     typeof texte === 'string' ? texte.split(/\r?\n/) : []
   const neuves = (apres: unknown, avant: unknown): string[] => {
@@ -184,7 +193,7 @@ export function decisionSignalDeCause(
       : { editions: 0 }
   // Les retouches ne comptent qu'après un échec de vérification : une construction normale en
   // plusieurs étapes ne déclenche pas le signal. Après un échec, chaque appel compte (même raté).
-  if (echecObserve) suivi.editions += 1
+  if (echecObserve && entree.etapeCodex !== 'confirmation') suivi.editions += 1
   const jetons = new Set(Array.isArray(suivi.jetons) ? suivi.jetons : [])
   if (reussie)
     for (const ligne of ecrites) if (jeton.test(ligne) && ligne.trim()) jetons.add(ligne.trim())
@@ -217,9 +226,13 @@ export function decisionSignalDeCause(
   disque.ecrire(disque.etat, JSON.stringify(etat))
   if (!signaler) return
 
+  // fix-ok: un correctif rejeté peut ne donner aucun retour. Une cause proposée reste à confirmer.
+  const motif = detail(suivi.editions, cle)
   const texte =
-    `Refus à venir au contrôle final : ${detail(suivi.editions, cle)}. ` +
-    'Écris-le maintenant, avec la cause réellement mesurée : ce refus ferait rejouer tout le passage en fin de travail.'
+    entree.etapeCodex === 'tentative' && ecrites.some((ligne) => jeton.test(ligne))
+      ? `Si ce correctif échoue, le contrôle final refusera le fichier pour ${motif}. Vérifie que la cause est bien écrite.`
+      : `Refus à venir au contrôle final : ${motif}. ` +
+        'Écris-le maintenant, avec la cause réellement mesurée : ce refus ferait rejouer tout le passage en fin de travail.'
   return JSON.stringify({
     hookSpecificOutput: { hookEventName: evenement, additionalContext: texte }
   })
@@ -249,9 +262,10 @@ export function scriptHookCauseEnCours(
     jeton: JETON_DE_CAUSE.source,
     ...(options?.apresEchec ? { apresEchec: true } : {})
   }
-  return `import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+  return `import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 const decision = ${decisionSignalDeCause.toString()};
+const memoriserEchec = ${memoriserEchecVerification.toString()};
 const detail = ${detailRefusFixGate.toString()};
 const reglage = ${JSON.stringify(reglage)};
 const disque = {
@@ -262,14 +276,15 @@ const disque = {
   parent: dirname,
   resoudre: resolve
 };
-let d = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', (b) => (d += b));
-process.stdin.on('end', () => {
+export function signalerCause(d) {
   try {
-    const sortie = decision(d, reglage, disque, detail);
-    if (sortie) process.stdout.write(sortie);
+    return decision(d, reglage, disque, detail, memoriserEchec);
   } catch {}
-});
+}
+// fix-ok: node résout les liens de import.meta.url, pas ceux de argv[1] : même cause que garde-git-destructeur.ts.
+if (import.meta.url === process.getBuiltinModule('node:url').pathToFileURL(realpathSync(process.argv[1])).href) {
+  const sortie = signalerCause(readFileSync(0, 'utf8'));
+  if (sortie) process.stdout.write(sortie);
+}
 `
 }
