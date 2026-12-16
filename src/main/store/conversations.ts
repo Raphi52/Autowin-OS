@@ -1383,7 +1383,10 @@ export class ConversationStore {
     return this.enregistrerModele(id, 'modeleChoisi', modele)
   }
 
-  choisirModeleSousAgents(id: string, modele: ModeleDeConversation | null): Conversation | undefined {
+  choisirModeleSousAgents(
+    id: string,
+    modele: ModeleDeConversation | null
+  ): Conversation | undefined {
     return this.enregistrerModele(id, 'modeleSousAgents', modele)
   }
 
@@ -1477,6 +1480,8 @@ export class ConversationStore {
     const forked = this.create({
       title: forkTitle(source.title),
       provider: source.provider,
+      modeleChoisi: source.modeleChoisi,
+      modeleSousAgents: source.modeleSousAgents,
       projectPath:
         options.dossier ?? (copieDeLaSource ? copieDeLaSource.dossierAvant : source.projectPath)
     })

@@ -1352,6 +1352,8 @@ comptesCodex.onActiveChange(() => {
 })
 // Le cache est chargé AVANT la topologie : un bridge momentanément incomplet ne rase pas les bindings existants.
 let agentModels = loadCachedImportedModels(modelCatalogCachePath)
+// Les rôles le reçoivent aussitôt : avant la découverte en ligne, un modèle du cache est déjà valide.
+os.roles.setCatalog(agentModels)
 jalonDemarrage('catalogue de modeles relu')
 const fabricControlPlane = new FabricControlPlane({
   statePath: join(app.getPath('userData'), 'compute-fabric.json'),

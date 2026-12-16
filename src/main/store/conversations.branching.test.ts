@@ -27,6 +27,32 @@ describe('ConversationStore — fork', () => {
     expect(forked.forkedFrom).toEqual({ conversationId: id, messageId: ids[1] })
   })
 
+  it('la branche garde les modèles de sa source, sans les partager avec elle', () => {
+    const { store, id, ids } = seed()
+    const chat = { provider: 'agy', model: 'gemini', reasoningEffort: 'high' }
+    const sousAgents = { provider: 'codex', model: 'gpt' }
+    store.choisirModele(id, chat)
+    store.choisirModeleSousAgents(id, sousAgents)
+
+    const forked = store.fork(id, ids[1])
+    expect(forked).toMatchObject({
+      provider: 'agy',
+      modeleChoisi: chat,
+      modeleSousAgents: sousAgents
+    })
+
+    store.choisirModele(id, { provider: 'claude' })
+    store.choisirModeleSousAgents(id, null)
+    expect(store.get(forked.id)).toMatchObject({ modeleChoisi: chat, modeleSousAgents: sousAgents })
+  })
+
+  it('une source sans modèle propre donne une branche sans modèle propre', () => {
+    const { store, id, ids } = seed()
+    const forked = store.fork(id, ids[1])
+    expect(forked).not.toHaveProperty('modeleChoisi')
+    expect(forked).not.toHaveProperty('modeleSousAgents')
+  })
+
   it('n’altère PAS la conversation d’origine', () => {
     const { store, id, ids } = seed()
     store.fork(id, ids[1])

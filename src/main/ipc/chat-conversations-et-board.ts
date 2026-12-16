@@ -134,7 +134,9 @@ export function registerConversationsEtBoardIpc(
     dossierDesRetours: () => join(ensureAutowinAppData(appDataRoot), 'retours-de-tour'),
     couperLeRun: (id, motif) => bus.abortOrchestration(id, motif),
     retirerLesFiches: fichesDeDemande.retirerLeFil,
-    rattacherLesFiches: rattacherLaBranche
+    rattacherLesFiches: rattacherLaBranche,
+    agentModelsReady,
+    lireModeles: () => ctx.agentModels
   })
   // Les canaux des artefacts du chat vivent dans src/main/ipc/chat-artifacts.ts.
   registerChatArtifactsIpc({ os })

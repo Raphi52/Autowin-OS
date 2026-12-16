@@ -40,6 +40,7 @@ import { removeConversationArtifacts } from '../store/chat-artifact-store'
 import { oublierFaitRetenu, rememberedFacts } from '../brain/session-memory-echo'
 import { revenirAuCodeDuTour } from '../git/photo-du-code'
 import type { AutowinOS } from '../app/os'
+import type { ImportedModel } from '../modeles/models'
 import type { ActiveChatTurns } from '../chat/active-chat-turns'
 import { arreterLesTravauxDuFil } from '../gardes/arret-avant-suppression'
 import type { TraceStore } from '../activity/trace-store'
@@ -88,6 +89,10 @@ export type ConversationsIpcDeps = {
    * de leur original. Rend le nombre de demandes rattachées.
    */
   rattacherLesFiches: (branche: Conversation, source: Conversation) => Promise<number>
+  /** La découverte des modèles au démarrage : attendue avant de valider un modèle à la création. */
+  agentModelsReady?: Promise<unknown>
+  /** Le catalogue courant, LU à l'instant de l'appel (il est réassigné ailleurs). */
+  lireModeles?: () => ImportedModel[]
 }
 
 /**
@@ -123,7 +128,9 @@ export function registerConversationsIpc({
   dossierDesRetours,
   couperLeRun,
   retirerLesFiches,
-  rattacherLesFiches
+  rattacherLesFiches,
+  agentModelsReady,
+  lireModeles = () => os.roles.getCatalog() ?? []
 }: ConversationsIpcDeps): void {
   const oublierLesFiches = (id: string): void => {
     void retirerLesFiches(id).catch((erreur) => console.warn('[fiches] fil non retiré :', erreur))
@@ -176,7 +183,7 @@ export function registerConversationsIpc({
          */
         projectPath?: string
       }
-    ) => {
+    ): Conversation | Promise<Conversation> => {
       assertTrustedRendererSender(event, 'Conversation create')
       /*
        * VALIDER AVANT D'ECRIRE, comme le voisin `routeMessage` le fait deja.
@@ -212,22 +219,24 @@ export function registerConversationsIpc({
           brut.reasoningEffort === undefined
             ? undefined
             : guardString(brut.reasoningEffort, `${champ}.reasoningEffort`).trim()
-        return validerModeleDeConversation(
-          { provider, model, reasoningEffort },
-          os.roles.getCatalog() ?? []
-        )
+        return validerModeleDeConversation({ provider, model, reasoningEffort }, lireModeles())
       }
-      const modeleChoisi = validerChoix('modeleChoisi')
-      const modeleSousAgents = validerChoix('modeleSousAgents')
-      const conversation = os.conversations.create({
-        title,
-        provider,
-        ...(modeleChoisi ? { modeleChoisi } : {}),
-        ...(modeleSousAgents ? { modeleSousAgents } : {}),
-        ...(projectPath ? { projectPath } : {})
-      })
-      broadcast({ type: 'refresh', scope: 'conversations' })
-      return conversation
+      const creer = (): Conversation => {
+        const modeleChoisi = validerChoix('modeleChoisi')
+        const modeleSousAgents = validerChoix('modeleSousAgents')
+        const conversation = os.conversations.create({
+          title,
+          provider,
+          ...(modeleChoisi ? { modeleChoisi } : {}),
+          ...(modeleSousAgents ? { modeleSousAgents } : {}),
+          ...(projectPath ? { projectPath } : {})
+        })
+        broadcast({ type: 'refresh', scope: 'conversations' })
+        return conversation
+      }
+      // Sans modèle, rien à valider : la création n'attend pas la découverte des modèles.
+      if (p.modeleChoisi === undefined && p.modeleSousAgents === undefined) return creer()
+      return Promise.resolve(agentModelsReady).then(creer)
     }
   )
   ipcMain.handle('os:conversations:rename', (event, id: string, title: string) => {
