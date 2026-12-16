@@ -1,4 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import { executerConversations } from '../commands/conversations'
+import {
+  attendreEcrituresConversations,
+  conversationJournalPath,
+  persistConversations
+} from './conversations-disk'
 import { ConversationStore } from './conversations'
 import type { FinishedRunOutcome } from '../runs/run-interruption'
 import { grouperConversations } from '../../renderer/src/components/conversation-groups'
@@ -8,6 +17,99 @@ function makeClock(start = 1000): () => number {
   let t = start
   return () => t++
 }
+
+describe('recherche et reprise des conversations', () => {
+  it('rejoue le journal sur l’instantané et pagine les fils actifs et archivés dans le même ordre', async () => {
+    const dossier = mkdtempSync(join(tmpdir(), 'aos-fils-'))
+    const chemin = join(dossier, 'conversations.json')
+    const maintenant = Date.UTC(2026, 8, 10)
+    let date = maintenant - 10 * 86_400_000
+    const store = new ConversationStore(() => date)
+    const relu = new ConversationStore(() => maintenant)
+    try {
+      const sauvegarde = persistConversations(store, chemin)
+      await sauvegarde.archivesChargees
+      const ancien = store.create({ title: 'Ancien', provider: 'codex' })
+      store.append(ancien.id, { role: 'user', content: 'Saphir, saphir' })
+      date = maintenant
+      const actif = store.create({ title: 'Actif', provider: 'codex' })
+      store.append(actif.id, { role: 'user', content: 'Début du fil' })
+      expect(await sauvegarde.archiver(maintenant)).toBe(1)
+      await attendreEcrituresConversations()
+      const instantane = readFileSync(chemin, 'utf8')
+      expect(JSON.parse(instantane)).toMatchObject([{ id: actif.id, schemaVersion: 3 }])
+      const runtime = { provider: 'codex', model: 'test', ouvertDepuisLeChat: true as const }
+      store.beginTurn(actif.id, { content: 'Saphir' }, { turnId: 'repris', runtime })
+      await attendreEcrituresConversations()
+      expect(readFileSync(chemin, 'utf8')).toBe(instantane)
+      expect(readFileSync(conversationJournalPath(chemin), 'utf8')).toContain('append-messages')
+
+      const reprise = persistConversations(relu, chemin, { resumableTurnIds: new Set(['repris']) })
+      expect(await reprise.archivesChargees).toBe(1)
+      const [debut, question, reponse] = relu.messagesOf(actif.id)
+      expect(debut.content).toBe('Début du fil')
+      expect(question.content).toBe('Saphir')
+      expect(question.messageId).toBeTruthy()
+      expect(reponse).toMatchObject({
+        parentMessageId: question.messageId,
+        runtime,
+        status: 'streaming'
+      })
+
+      const ordre = relu.search('saphir')
+      expect(ordre.map((fil) => fil.id)).toEqual([ancien.id, actif.id])
+      expect(ordre).toEqual(store.search('saphir'))
+      expect(relu.listAvecMessages().map((fil) => fil.id)).toEqual([actif.id])
+      const bus = { os: { conversations: relu } } as Parameters<typeof executerConversations>[0]
+      const page = (decalage: number): Promise<unknown> =>
+        executerConversations(bus, 'conversation_search', { terme: 'saphir', limite: 1, decalage })
+      expect(await page(0)).toMatchObject({ conversations: [ordre[0]], restantes: 1 })
+      expect(await page(1)).toMatchObject({ conversations: [ordre[1]], restantes: 0 })
+      expect(await page(2)).toMatchObject({ conversations: [], restantes: 0 })
+    } finally {
+      await attendreEcrituresConversations()
+      store.texteDesArchives.fermer()
+      relu.texteDesArchives.fermer()
+      rmSync(dossier, { recursive: true, force: true })
+    }
+  })
+
+  it('repart de la nouvelle liste après une coupure et inclut les ajouts entre deux tranches', async () => {
+    const store = new ConversationStore(makeClock())
+    const creer = (mot: string): string =>
+      store.importerTranscript({
+        title: mot,
+        provider: 'codex',
+        messages: Array.from({ length: 100 }, (_, ts) => ({ role: 'user', content: mot, ts }))
+      }).id
+    const supprime = creer('améthyste')
+    const garde = creer('jaspe')
+    const recherche = store.searchAsync('améthyste')
+    expect(store.tranchesCedees).toBeGreaterThan(0)
+    store.remove(supprime)
+    const seconde = store.searchAsync('topaze')
+    store.append(garde, { role: 'user', content: 'topaze' })
+    expect(await recherche).toEqual([])
+    expect((await seconde).map((fil) => fil.id)).toEqual([garde])
+    expect(store.search('topaze', { budgetMs: 0 })).toEqual([])
+    expect(store.search('topaze')).toEqual(await seconde)
+  })
+
+  it('propage une erreur de lecture puis reconstruit les deux index sans perdre l’archive', async () => {
+    const store = new ConversationStore(makeClock())
+    const { id } = store.create({ title: 'Archive', provider: 'codex' })
+    store.append(id, { role: 'user', content: 'Un grenat' })
+    store.archiverFils([id])
+    const lecture = vi.spyOn(store.texteDesArchives, 'lire').mockImplementationOnce(() => {
+      throw new Error('lecture interrompue')
+    })
+    await expect(store.searchAsync('grenat')).rejects.toThrow('lecture interrompue')
+    expect(store.indexPret()).toBe(false)
+    lecture.mockRestore()
+    expect(store.search('grenat')).toMatchObject([{ id, extraits: [{ extrait: 'Un grenat' }] }])
+    expect(store.indexPret()).toBe(true)
+  })
+})
 
 describe('ConversationStore', () => {
   it('create crée une conversation vide avec id déterministe', () => {

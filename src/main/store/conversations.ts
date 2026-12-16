@@ -2,8 +2,6 @@ import { randomUUID } from 'node:crypto'
 import {
   createChatTurn,
   flattenChatParts,
-  rangsEffacesParLeReset,
-  reduceChatTurn,
   sansHeureInutile,
   type ChatTurnEvent,
   type ChatTurnRuntime,
@@ -12,28 +10,40 @@ import {
   type PersistedReponseRemplacee,
   type TestDuTerminal
 } from '../../shared/chat-turn'
-import {
-  finishedRunNotice,
-  hasFinishedRunNotice,
-  hasInterruptionNotice,
-  interruptionNotice,
-  type FinishedRunOutcome
-} from '../runs/run-interruption'
 import type { ChatArtifact } from '../../shared/artifacts'
 import type { AutoKaizenConversationLink } from '../../shared/auto-kaizen-link'
 import { canonicalProjectPath, estCheminDeDossier } from '../../shared/project-path'
-import { motsDe, replier } from '../../shared/mots'
 import { texteQuiNomme, titreApresMessage, type OrigineTitre } from '../../shared/titre-automatique'
 import { parseAskDecision } from '../../renderer/src/components/ask-choices'
-import { memeFamille } from './synonymes'
-import { creerVoisinage, type IndexVoisinage } from './voisinage'
-import { creerIndexInverse, type IndexInverse } from './index-inverse'
 import {
   estTourCoupeParQuota,
   tourDuFil,
   type EtatDeRepriseDuFil
 } from '../../shared/reprise-quota'
 import { texteEnMemoire, type TexteDesArchives } from './recherche-archives'
+import {
+  applyTurnEventToMessages,
+  deterministicMessageId,
+  filArchive,
+  reponseDuTour,
+  restaurerConversations,
+  type ConversationChange,
+  type FilArchive,
+  type OptionsRelecture
+} from './conversations-persistance'
+import {
+  RechercheConversations,
+  type OptionsRecherche,
+  type TrouveeParContenu
+} from './conversations-recherche'
+import type { ConversationRecherche } from './conversations-classement'
+
+export { applyTurnEventToMessages, deterministicMessageId, type ConversationChange }
+export {
+  motCorrespondant,
+  type ConversationExtrait,
+  type ConversationRecherche
+} from './conversations-classement'
 
 // Store en mémoire des conversations : un PROVIDER qui répond, un DOSSIER qui range.
 // Interface pensée pour être remplacée plus tard par un backend sqlite sans changer l'appelant.
@@ -131,28 +141,6 @@ function rangAuDessusDesConsignes(messages: readonly Msg[]): number {
 
 export function reponseAuDessusDesConsignes(messages: readonly Msg[]): Msg | undefined {
   return messages[rangAuDessusDesConsignes(messages)]
-}
-
-/**
- * UN EFFACEMENT RECALE LES COUPURES DES CONSIGNES QUI SUIVENT (2026-10-31).
- *
- * La coupure compte des parts : retirer du texte AVANT elle la décale d'autant. Sans ce recalage,
- * 30 parts retirées laissaient une coupure à 51 sur une réponse de 50 parts, et l'écran remontait
- * toute la réponse au-dessus des consignes (`couperAuxConsignes`, ChatView.tsx).
- */
-function recalerLesCoupures(
-  messages: readonly Msg[],
-  reponse: Msg,
-  effaces: readonly number[]
-): void {
-  if (effaces.length === 0) return
-  for (let rang = messages.indexOf(reponse) + 1; rang < messages.length; rang += 1) {
-    const consigne = messages[rang]
-    if (consigne.role !== 'user' || !consigne.orientation) break
-    const coupure = consigne.coupeLaReponse
-    if (typeof coupure !== 'number') continue
-    consigne.coupeLaReponse = coupure - effaces.filter((efface) => efface < coupure).length
-  }
 }
 
 /** D'où vient une conversation créée par un fork — trace d'origine, sans lien vivant. */
@@ -478,255 +466,6 @@ export function resumeDuFil(conversation: Conversation): ConversationResume {
   }
 }
 
-/** Un passage d'une conversation qui porte le terme cherche, avec de quoi le situer. */
-export interface ConversationExtrait {
-  role: string
-  ts: number
-  extrait: string
-}
-
-/** Une conversation qui porte le terme, et les passages qui le portent. */
-export interface ConversationRecherche {
-  id: string
-  title: string
-  provider: string
-  /**
-   * Dossier de travail, quand la conversation en a un.
-   *
-   * Expose parce qu'un appelant doit pouvoir refuser de franchir cette frontiere : sans lui, le
-   * rappel injecte pouvait porter un extrait du projet A dans le prompt du projet B.
-   */
-  projectPath?: string
-  updatedAt: number
-  messageCount: number
-  extraits: ConversationExtrait[]
-  /**
-   * Densité de pertinence du meilleur message de la conversation (voir `search`).
-   *
-   * EXPOSE le 2026-09-09. Il etait calcule, servait au tri, puis etait JETE au retour
-   * (`{ score: _score, ...reste }`). Un appelant ne pouvait donc pas distinguer « la meilleure
-   * correspondance du corpus » d'une correspondance FORTE : `search` rend toujours ses trois
-   * premieres, meme quand elles ne ressemblent a rien.
-   *
-   * Mesure qui l'a impose : le rappel injecte se declenchait sur 80,6 % des tours pour une
-   * precision de 13,4 %, parce qu'il filtrait sur la LONGUEUR de la demande -- un indice sans
-   * rapport avec la ressemblance. La precision etait PLATE (14 %) de 250 a 1000 caracteres, donc
-   * aucun reglage de ce seuil ne pouvait aider. Le seul discriminant disponible etait ce score,
-   * et il n'etait pas visible.
-   *
-   * Echelle : ce n'est pas une probabilite. C'est un poids de mots rares divise par la racine de
-   * la longueur du message (plafonnee a 564). Il ne se compare qu'a lui-meme, d'ou la necessite de
-   * calibrer tout plancher sur le corpus reel plutot que de choisir un chiffre rond.
-   */
-  score: number
-}
-
-/**
- * Les mots CHERCHABLES d'une demande.
- *
- * La recherche prenait la demande comme UNE chaine : « remake les pastilles de couleurs » ne
- * trouvait rien, alors que « code couleur de la pastille » disait exactement ce qu'il fallait. Une
- * demande n'est presque jamais formulee comme la reponse -- exiger la phrase entiere revenait a
- * exiger que l'utilisateur se cite lui-meme.
- *
- * Les mots de moins de trois lettres sont ecartes : « de », « la », « et » sont dans tout, donc ne
- * discriminent rien, et un mot present partout ferait remonter tout le corpus.
- */
-/** Les mots de la demande, et ceux qu'on y ajoute pour rattraper une autre formulation. */
-interface MotsDeRecherche {
-  /** Ce que l'utilisateur a REELLEMENT ecrit. */
-  demandes: string[]
-  /** Ce qu'on ajoute : familles connues et voisinage appris. Moins sur, donc moins lourd. */
-  elargis: string[]
-}
-
-/**
- * DEUX POIDS, PAS UN.
- *
- * Mesure sur le corpus reel (1190 conversations) : en melangeant les mots demandes et les mots
- * ajoutes, la requete montait a quarante termes -- et les conversations FOURRE-TOUT, dont un seul
- * message fait des milliers de caracteres, en contenaient forcement quatre ou cinq. Un scout de
- * veille sortait avant la conversation qui parlait justement de pastilles.
- *
- * Un mot AJOUTE est une hypothese ; un mot DEMANDE est une donnee. Les compter pareil laissait
- * l'hypothese decider.
- */
-function motsCherchables(terme: string, voisinage: IndexVoisinage): MotsDeRecherche {
-  // Les mots ENTIERS d'abord : le lexique des familles et l'index de voisinage sont indexes sur des
-  // mots, pas sur des racines. Raciner avant de les consulter faisait chercher « worktr » dans une
-  // table qui contient « worktree » -- l'expansion rendait alors silencieusement zero.
-  const entiers = motsDe(terme).slice(0, 12)
-  const demandes = [...new Set(entiers.map(racine))]
-  const vus = new Set(demandes)
-  const elargis: string[] = []
-  for (const mot of entiers) {
-    // Deux voisins par mot, pas trois : au-dela l'elargissement pese plus que la demande.
-    // Chaque table avec SA cle : le lexique est indexe sur des mots entiers, l'index de voisinage sur
-    // des racines (il est construit a partir des memes racines que la recherche). Les interroger avec
-    // la mauvaise cle rend zero, sans erreur -- une expansion muette qui n'elargit rien.
-    for (const proche of [...memeFamille(mot), ...voisinage.voisins(racine(mot)).slice(0, 2)]) {
-      const rac = racine(proche)
-      if (vus.has(rac)) continue
-      vus.add(rac)
-      elargis.push(rac)
-    }
-  }
-  return { demandes, elargis: elargis.slice(0, 12) }
-}
-
-/**
- * Longueur de la racine.
- *
- * SIX lettres, et il faut dire pourquoi : neuf avaient ete essayees pour separer « conversation » de
- * « conversion », et elles cassaient `couleur`/`couleurs` et `pastille`/`pastilles` -- les deux
- * exemples qui justifient l'existence de ce mecanisme. Aucun seuil ne satisfait les deux bords :
- * « conversation » et « conversion » partagent SEPT lettres, « notification » et « notifier » SIX.
- *
- * La collision subsiste donc a ce niveau, et elle est rattrapee AILLEURS : la ponderation porte sur
- * la rarete du mot RENCONTRE (voir `motCorrespondant`), et « conversations » est omnipresent dans ce
- * corpus tandis que « notifier » est rare. C'est ce qui separe les deux cas, pas le seuil.
- *
- * Ce commentaire annonçait « neuf lettres » alors que le code en appliquait six -- un audit l'a
- * releve. Un commentaire qui decrit une valeur que le code ne porte pas est pire qu'un code nu : il
- * fait renoncer le lecteur a verifier.
- */
-const SEUIL_RACINE = 6
-
-/**
- * Une conversation dont un message porte au moins cette part des mots demandes -- ET le mot porteur
- * -- est une demande DEJA POSEE : elle passe devant le re-classement par mot porteur (fin de
- * `search`).
- *
- * Mesure du 2026-09-30, `scripts/mesure-rappel-selectif.mts --verites-seules
- * --diagnostic`, corpus reel de 795 conversations, 139 messages a verite connue (89 citent une
- * conversation, 50 reposent une demande d'un autre fil) :
- *
- *   reglage              rang 1 juste   cible montree   citations 1res   reposees 1res
- *   sans la priorite         33/118         39/139            4               30
- *   100 % des mots           40/118         47/139            4               36
- *    90 %                    40/120         48/139            4               36   <- retenu
- *    80 %                    40/121         47/139            4               36
- *    70 %                    40/120         46/139            4               36
- *   80 % SANS mot porteur    39/121         44/139            3               36
- *
- * Le resultat est PLAT de 70 a 100 % : le reglage ne decide presque rien, la condition du mot
- * porteur si (sans elle, les citations perdent un rang 1). 90 % : meilleur total montre, et le moins
- * de promotions -- donc le moins de risque sur les demandes que ce banc ne couvre pas.
- *
- * LIMITE A DIRE : la verite « demande reposee » est definie par 80 % de mots communs, un critere
- * voisin de celui-ci. Le gain sur cette colonne est donc en partie construit par la definition ; la
- * colonne « citations », independante, dit seulement que rien n'a ete perdu.
- */
-const COUVERTURE_REPOSEE = 0.9
-/** En dessous, « presque tous les mots » ne veut rien dire : deux mots sur deux suffiraient. */
-const MOTS_MIN_DEMANDE_REPOSEE = 4
-
-/**
- * La RACINE d'un mot : ses premieres lettres.
- *
- * « pastilles » ne trouvait pas « pastille », ni « couleurs » « couleur » : une demande est
- * rarement au meme nombre que la reponse. Tronquer garde le discriminant tout en absorbant les
- * pluriels et les accords -- et c'est un simple `indexOf`, donc instantane sur un corpus de 28 Mo
- * parcouru a chaque tour.
- *
- * Ce n'est PAS de la recherche semantique : « badges » ne trouvera jamais « pastilles ». Pour un
- * vrai synonyme, le Brain reste l'outil.
- */
-function racine(mot: string): string {
-  return mot.length > SEUIL_RACINE ? mot.slice(0, SEUIL_RACINE) : mot
-}
-
-/**
- * Les mots qui annoncent que ce qui precede n'est PLUS vrai.
- *
- * Un extrait coupe juste avant l'un d'eux fait passer un choix abandonne pour le choix actuel. Ce
- * n'est pas une imprecision, c'est un contresens : le lecteur agit sur une consigne revoquee.
- */
-const REVIREMENTS =
-  /\b(mais|cependant|toutefois|neanmoins|finalement|en fait|plutot|abandonn\w*|remplac\w*|annul\w*|revenu|desormais|depuis)\b/i
-
-/**
- * Le mot du MESSAGE qui correspond a une racine cherchee, ou rien.
- *
- * Un `indexOf` de la racine dans le texte suffisait a savoir SI ca matche, jamais QUOI. Or c'est le
- * mot rencontre qui dit la valeur du match : « conversion » retrouve « conversations » par leurs
- * sept premieres lettres, mais « conversations » est le mot le plus frequent de ce corpus -- ce
- * match n'apprend rien. « notification » retrouve « notifier » par six lettres, et « notifier » est
- * rare : ce match, lui, vaut quelque chose.
- *
- * Ponderer la racine ne pouvait pas les distinguer : les deux partagent la MEME racine, donc la
- * meme rarete. Il faut le mot entier. C'est ce qui permet de tenir les deux bords que l'audit a
- * montres inconciliables avec un simple seuil -- separer « conversion » de « conversation » SANS
- * casser « notification » -> « notifier ».
- *
- * `motsJoints` : les mots du message dans leur ordre, joints par une espace (voir `motsMemoises`). Un mot ne
- * contient jamais d'espace (`motsDe` coupe dessus) : le premier mot qui commence par la racine est en tête de
- * la chaîne, ou juste après la première espace suivie de la racine.
- */
-export function motCorrespondant(motsJoints: string, racineCherchee: string): string | undefined {
-  let debut: number
-  if (motsJoints.startsWith(racineCherchee)) debut = 0
-  else {
-    const apresEspace = motsJoints.indexOf(` ${racineCherchee}`)
-    if (apresEspace < 0) return undefined
-    debut = apresEspace + 1
-  }
-  const fin = motsJoints.indexOf(' ', debut)
-  const mot = motsJoints.slice(debut, fin < 0 ? undefined : fin)
-  return mot === '' ? undefined : mot
-}
-
-/**
- * La FENETRE autour du terme trouve, prise sur le texte d'ORIGINE (accents et casse intacts).
- *
- * Rendre le message entier noierait le terme dans des milliers de caracteres ; n'en rendre que le
- * terme ne dirait pas dans quelle phrase il se trouve. Les bords coupes sont marques : une
- * troncature muette se lit comme un texte complet.
- *
- * ET SURTOUT : si la suite du message REVIENT sur ce qui vient d'etre dit, la fenetre s'etend pour
- * l'inclure. Sans cela « on utilisait l'ambre [...] mais on a ABANDONNE cette convention » se
- * lisait comme une affirmation encore valide -- le mode d'echec meme que ce rappel doit eviter, et
- * qu'un simple « ... » ne signalait pas (il ne distingue pas « coupe sans consequence » de « coupe
- * au point d'inverser le sens »).
- */
-function fenetre(origine: string, position: number, longueur: number): string {
-  const MARGE = 120
-  /** Jusqu'ou chercher un revirement au-dela de la marge : une phrase ou deux, pas le message. */
-  const PORTEE_REVIREMENT = 400
-  const debut = Math.max(0, position - MARGE)
-  let fin = Math.min(origine.length, position + longueur + MARGE)
-
-  // La suite immediate revient-elle sur ce qui precede ? Si oui, on l'inclut jusqu'a la fin de sa
-  // phrase -- mieux vaut un extrait plus long qu'un extrait qui dit le contraire du message.
-  const suite = origine.slice(fin, Math.min(origine.length, fin + PORTEE_REVIREMENT))
-  // Cherche sur la forme REPLIEE : la liste est en ASCII, la suite garde ses accents. « plutôt » et
-  // « néanmoins » -- les formes normales en francais -- ne matchaient pas, donc le correctif etait
-  // MUET sur les connecteurs les plus courants. Les positions se correspondent : `replier` ne change
-  // ni la longueur ni l'ordre des caracteres (NFD puis suppression des seuls diacritiques isoles).
-  const contraste = replier(suite).match(REVIREMENTS)
-  if (contraste?.index !== undefined) {
-    const finDePhrase = suite.indexOf('.', contraste.index)
-    const jusqua = finDePhrase >= 0 ? finDePhrase + 1 : suite.length
-    fin = Math.min(origine.length, fin + jusqua)
-  }
-
-  const coeur = origine.slice(debut, fin).replace(/\s+/g, ' ').trim()
-  /*
-   * QUAND L'EXTRAIT S'ARRETE AVANT LA FIN, IL LE DIT — en mots, pas par trois points.
-   *
-   * Un « ... » ne distingue pas « coupe sans consequence » de « coupe au point d'inverser le sens ».
-   * Or aucune liste de connecteurs ne captera tous les revirements : « le violet a pris sa place »
-   * n'en contient aucun. Plutot que d'empiler des motifs en esperant couvrir la langue, l'extrait
-   * AVOUE qu'il est partiel. Une incertitude declaree se verifie ; une affirmation tronquee, non.
-   */
-  const debutCoupe = debut > 0 ? '...' : ''
-  const finCoupee =
-    fin < origine.length
-      ? ` […suite du message non montree — ouvre la conversation avant de t'y fier]`
-      : ''
-  return debutCoupe + coeur + finCoupee
-}
-
 /** Date du dernier tour de l'utilisateur, ou `undefined` s'il n'a encore rien écrit. */
 export function lastUserMessageAt(messages: readonly Msg[]): number | undefined {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -736,110 +475,9 @@ export function lastUserMessageAt(messages: readonly Msg[]): number | undefined 
   return undefined
 }
 
-export interface ConversationChange {
-  id: string
-  conversation?: Conversation
-  urgency: 'immediate' | 'checkpoint'
-  journal?:
-    | {
-        op: 'append-messages'
-        messages: Msg[]
-        updatedAt: number
-        /** Titre repris du message ajouté : le rejeu du journal doit le retrouver. */
-        title?: string
-        origineTitre?: OrigineTitre
-      }
-    | { op: 'turn-event'; turnId: string; event: ChatTurnEvent; updatedAt: number }
-}
-
-/**
- * L'identifiant déterministe d'un message qui n'en porte pas sur disque.
- *
- * UNE seule définition : `hydrate` l'alloue, et `hasUniqueMessageIds` (validateur disque) doit
- * dériver exactement le même id, sinon des conversations valides sont déclarées invalides.
- * `index` est l'index 0-based dans le tableau ; l'id est 1-based. Ne change pas d'un caractère.
- */
-export function deterministicMessageId(conversationId: string, index: number): string {
-  return `message-${conversationId}-${index + 1}`
-}
-
 // Definition UNIQUE dans `shared/project-path` : le renderer en a besoin pour la meme cle.
 export { canonicalProjectPath } from '../../shared/project-path'
 
-/**
- * Applique un événement au tour `turnId` — LA définition unique du réducteur de tour.
- *
- * Appelée par `ConversationStore.applyTurnEvent` (le direct) ET par le rejeu du journal
- * (`conversations-disk`). Les deux copies avaient déjà divergé : le direct visait le DERNIER
- * message du tour, le rejeu le PREMIER, si bien qu'une conversation portant deux messages
- * assistant sous le même `turnId` ne se rechargeait pas telle qu'elle avait été vécue.
- *
- * La règle retenue est celle du DIRECT — le dernier — parce que c'est ce que l'utilisateur a vu
- * pendant la session, et que le rejeu doit reproduire la session, pas l'inverse. Hors de ce cas
- * (un seul candidat), les deux règles coïncident.
- *
- * Mute le message en place et le retourne ; `undefined` si aucun message du tour n'existe —
- * l'appelant décide quoi en faire.
- */
-/** Les parts du tour `turnId` (dernier message assistant qui le porte), sans copier la liste. */
-function partsDuTour(messages: readonly Msg[], turnId: string): PersistedChatPart[] {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const candidate = messages[index]
-    if (candidate.role === 'assistant' && candidate.turnId === turnId) return candidate.parts ?? []
-  }
-  return []
-}
-
-export function applyTurnEventToMessages(
-  messages: readonly Msg[],
-  turnId: string,
-  event: ChatTurnEvent
-): Msg | undefined {
-  const message = [...messages]
-    .reverse()
-    .find((candidate) => candidate.role === 'assistant' && candidate.turnId === turnId)
-  if (!message) return undefined
-  if (event.kind === 'stream-reset')
-    recalerLesCoupures(messages, message, rangsEffacesParLeReset(message.parts ?? [], event))
-  const next = reduceChatTurn(
-    {
-      turnId,
-      status: message.status ?? 'streaming',
-      parts: message.parts ?? [],
-      ...(message.runtime ? { runtime: message.runtime } : {}),
-      ...(message.error ? { error: message.error } : {}),
-      ...(message.reasoning ? { reasoning: message.reasoning } : {}),
-      ...(message.lookDecode ? { lookDecode: message.lookDecode } : {}),
-      ...(message.actionsLog?.length ? { actionsLog: message.actionsLog } : {}),
-      ...(message.reasoningMs !== undefined ? { reasoningMs: message.reasoningMs } : {}),
-      ...(message.testsDuTerminal?.length ? { testsDuTerminal: message.testsDuTerminal } : {}),
-      ...(message.fichiersEcrits ? { fichiersEcrits: message.fichiersEcrits } : {}),
-      ...(message.reponsesRemplacees?.length
-        ? { reponsesRemplacees: message.reponsesRemplacees }
-        : {})
-    },
-    event
-  )
-  message.status = next.status
-  message.parts = next.parts
-  message.content = flattenChatParts(next.parts)
-  message.runtime = next.runtime
-  message.error = next.error
-  message.reasoning = next.reasoning
-  message.actionsLog = next.actionsLog
-  // Recopie CONDITIONNELLE : les messages des tours sans duree ne recoivent aucune cle de plus.
-  if (next.reasoningMs !== undefined) message.reasoningMs = next.reasoningMs
-  // Recopie CONDITIONNELLE aussi : un tour sans décodage d'image ne reçoit aucune clé de plus.
-  // fix-ok: sans cette recopie, lookDecode n'est jamais écrit sur le message : la sortie du réducteur le perdrait.
-  if (next.lookDecode !== undefined) message.lookDecode = next.lookDecode
-  if (next.testsDuTerminal?.length) message.testsDuTerminal = next.testsDuTerminal
-  // Une liste VIDE se recopie : elle dit « rien écrit », ce que l'absence ne dit pas.
-  if (next.fichiersEcrits) message.fichiersEcrits = next.fichiersEcrits
-  if (next.reponsesRemplacees?.length) message.reponsesRemplacees = next.reponsesRemplacees
-  return message
-}
-
-/** Store en mémoire de conversations, avec horloge et générateur d'id injectables pour les tests. */
 /**
  * Plafond d'un lot de suppression. Valeur OPÉRABLE : la confirmation nomme le nombre, et un humain
  * relit « 200 » ; au-delà, l'intention est probablement un filtre mal posé, pas une purge voulue.
@@ -854,222 +492,6 @@ export const LOT_SUPPRESSION_MAX = 200
  */
 export const LIMITE_FILS_ARCHIVES_RELUS = 20
 
-/**
- * Options des recherches : classée (`search`), littérale et par contenu. Chaque recherche ne lit que les
- * champs qui la concernent.
- */
-interface OptionsRecherche {
-  limite?: number
-  extraitsParConversation?: number
-  /**
-   * Temps maximum accorde au parcours. Absent = pas de limite.
-   *
-   * Le cout croit avec le corpus : ~35 ms sur 1197 conversations aujourd'hui, le triple sur un
-   * corpus triple. Une garantie qui depend d'une taille de donnees est un sursis, pas une
-   * garantie. Sous budget, la recherche rend ce qu'elle a TROUVE au lieu de finir a tout prix.
-   *
-   * Compromis assume et nomme : le resultat peut etre INCOMPLET. Pour un rappel -- un confort,
-   * jamais une autorite -- un resultat partiel rendu a temps vaut mieux qu'une interface qui se
-   * figeait. C'est pourquoi ce budget est un PARAMETRE et non une valeur en dur : il serait
-   * inacceptable pour `conversation_search`, que l'agent appelle en attendant une reponse
-   * complete.
-   */
-  budgetMs?: number
-}
-
-/** Les deux index de la recherche classée, une fois construits. */
-interface IndexRecherche {
-  voisinage: IndexVoisinage
-  inverse: IndexInverse
-}
-
-/** Une conversation qui porte le terme, avec le nombre de ses occurrences (recherche par contenu). */
-interface TrouveeParContenu {
-  id: string
-  extrait: string
-  occurrences: number
-}
-
-/**
- * LA RECHERCHE SE FAIT PAR TRANCHES, JAMAIS D'UN TRAIT.
- *
- * Un travail de recherche ou de construction des index rend la main au fil principal tous les
- * `MESSAGES_PAR_TRANCHE` messages, ou plus tôt après `TRANCHE_MAX_MS` de calcul continu. Mesuré sur le corpus
- * réel (1616 fils, 15 691 messages) : d'un trait, la première recherche classée bloquait le fil principal
- * 3,5 s, et chaque recherche par frappe 300 ms.
- */
-const MESSAGES_PAR_TRANCHE = 48
-const TRANCHE_MAX_MS = 8
-
-/** Décide quand rendre la main : une tranche pleine de messages, ou quelques millisecondes de calcul. */
-class Cadence {
-  private compte = 0
-  private debut = performance.now()
-
-  /** Vrai quand il faut céder la main avant de poursuivre. */
-  arret(): boolean {
-    this.compte += 1
-    if (this.compte < MESSAGES_PAR_TRANCHE && performance.now() - this.debut < TRANCHE_MAX_MS) {
-      return false
-    }
-    this.compte = 0
-    this.debut = performance.now()
-    return true
-  }
-}
-
-/**
- * Mène un travail par tranches SANS rendre la main : pour les appelants qui ne peuvent pas attendre (le rappel
- * du tour, les tests). Même résultat que `menerParTranches` ; `surTranche` compte les pauses.
- */
-function menerAuBout<T>(travail: Generator<void, T, void>, surTranche?: () => void): T {
-  for (let etape = travail.next(); ; etape = travail.next()) {
-    if (etape.done) return etape.value
-    surTranche?.()
-  }
-}
-
-/**
- * Mène un travail par tranches en rendant la main au fil principal entre deux tranches : aucun appel ne garde
- * le fil principal plus longtemps qu'une tranche.
- */
-async function menerParTranches<T>(
-  travail: Generator<void, T, void>,
-  surTranche?: () => void
-): Promise<T> {
-  for (let etape = travail.next(); ; etape = travail.next()) {
-    if (etape.done) return etape.value
-    surTranche?.()
-    await new Promise<void>((resolve) => setImmediate(resolve))
-  }
-}
-
-/**
- * LE TERME CHERCHÉ DANS LE TEXTE BRUT, sans copie repliée.
- *
- * Chaque caractère du terme replié devient la classe des caractères BRUTS qui se replient sur lui (accents,
- * casse), suivie des marques combinantes qu'un repliage supprime. Une recherche ainsi formée trouve les mêmes
- * messages et les mêmes occurrences que chercher le terme replié dans le texte replié, sans garder une seconde
- * copie du corpus en mémoire : le cache du texte replié coûtait +90 Mo mesurés sur le corpus réel.
- *
- * Mesure sur le corpus réel (dix termes, dont accents et capitales) : mêmes messages, mêmes occurrences ;
- * 30 à 80 ms par passe, contre 270 à 340 ms pour le repliage à chaque appel.
- */
-const classesDeCaracteres = new Map<string, string>()
-
-/** Au-delà de ce point de code, aucun caractère brut ne se replie sur une lettre de base. */
-const PLAFOND_REPLIAGE = 0x1eff
-
-function motifDuTerme(terme: string): RegExp | undefined {
-  const aiguille = replier(terme).trim()
-  if (!aiguille) return undefined
-  return new RegExp([...aiguille].map(classeDuCaractere).join(''), 'gu')
-}
-
-/** La classe d'un caractère replié : ses formes brutes, puis les marques combinantes. Calculée une fois. */
-function classeDuCaractere(caractere: string): string {
-  const connue = classesDeCaracteres.get(caractere)
-  if (connue !== undefined) return connue
-  const formes = new Set<string>([caractere])
-  for (let code = 0; code <= PLAFOND_REPLIAGE; code++) {
-    if (code >= 0xd800 && code <= 0xdfff) continue
-    const brut = String.fromCharCode(code)
-    if (replier(brut) === caractere) formes.add(brut)
-  }
-  const classe = `(?:[${[...formes].map(echapperDansClasse).join('')}])[\\u0300-\\u036f]*`
-  classesDeCaracteres.set(caractere, classe)
-  return classe
-}
-
-/** Les caractères qui ont un sens dans une classe d'expression régulière : ils se précèdent d'une barre oblique. */
-const CARACTERES_A_ECHAPPER = new Set(['\\', ']', '[', '^', '-'])
-
-function echapperDansClasse(caractere: string): string {
-  return CARACTERES_A_ECHAPPER.has(caractere) ? `\\${caractere}` : caractere
-}
-
-/**
- * Un fil ARCHIVÉ tenu sans son historique complet : son résumé (`listResumes`), et ses messages réduits
- * à leur texte et à leur identité (`listAvecTexte`), qui suffisent à chercher et à lister. Le texte des
- * `parts` est déjà dans `content` (hydratation) : la structure reste à l'archive, `get` la rend.
- */
-interface FilArchive {
-  resume: ConversationResume
-  fil: Conversation
-}
-
-/** Où le `content` d'un message archivé se relit : la base du texte, le fil, le rang du message. */
-const SOURCE_DU_TEXTE = Symbol('source-du-texte')
-const RANG_DU_TEXTE = Symbol('rang-du-texte')
-
-interface SourceDuTexte {
-  texte: TexteDesArchives
-  id: string
-  /** Unique à chaque archivage : la clé du cache de mots d'un fil ré-archivé ne resert jamais. */
-  numero: number
-}
-
-let numeroDeSource = 0
-
-/**
- * Clé du cache de mots (`motsMemoises`) : le texte lui-même pour un message en mémoire ; pour un message
- * archivé, son identité. Le texte relu de la base est une chaîne NEUVE à chaque lecture : en faire la clé
- * remettrait tout le texte des archives en mémoire, dans le cache.
- */
-function cleDesMots(message: Msg, contenu: string): string {
-  const archive = message as Partial<MessageArchive>
-  const source = archive[SOURCE_DU_TEXTE]
-  return source ? `\u0000${source.numero}#${archive[RANG_DU_TEXTE]}` : contenu
-}
-
-type MessageArchive = Msg & { [SOURCE_DU_TEXTE]: SourceDuTexte; [RANG_DU_TEXTE]: number }
-
-/**
- * `content` d'un message archivé : relu dans la base à CHAQUE lecture, jamais gardé. Une propriété propre et
- * énumérable, pour qu'une copie (`{ ...message }`, `structuredClone`, JSON) emporte bien le texte.
- */
-const CONTENU_ARCHIVE: PropertyDescriptor = {
-  enumerable: true,
-  configurable: true,
-  get(this: MessageArchive): string {
-    const source = this[SOURCE_DU_TEXTE]
-    return source.texte.lire(source.id, this[RANG_DU_TEXTE]) as string
-  },
-  // Ne devrait pas servir (version texte en lecture seule) ; si un lecteur écrit, il garde sa valeur.
-  set(this: Msg, valeur: string) {
-    Object.defineProperty(this, 'content', {
-      value: valeur,
-      enumerable: true,
-      configurable: true,
-      writable: true
-    })
-  }
-}
-
-/**
- * Un message sans sa mécanique de tour : `parts` (le texte y est déjà dans `content`), le raisonnement,
- * les journaux d'actions et de tests, les réponses remplacées. Aucun lecteur de la version texte ne les
- * lit ; ils pèsent l'essentiel du disque, et `get` les rend au fil relu. Avec une `source`, le texte
- * lui-même quitte la mémoire : `content` se relit dans la base.
- */
-function messageLeger(message: Msg, source?: SourceDuTexte, rang = 0): Msg {
-  const leger: Msg = { ...message }
-  delete leger.parts
-  delete leger.reponsesRemplacees
-  delete leger.runtime
-  delete leger.reasoning
-  delete leger.lookDecode
-  delete leger.actionsLog
-  delete leger.testsDuTerminal
-  if (source) {
-    const archive = leger as MessageArchive
-    archive[SOURCE_DU_TEXTE] = source
-    archive[RANG_DU_TEXTE] = rang
-    Object.defineProperty(leger, 'content', CONTENU_ARCHIVE)
-  }
-  return leger
-}
-
 export class ConversationStore {
   private readonly conversations = new Map<string, Conversation>()
   /**
@@ -1083,19 +505,8 @@ export class ConversationStore {
    */
   texteDesArchives: TexteDesArchives = texteEnMemoire()
 
-  /** Ce qu'un fil archivé garde en mémoire, calculé pendant que son historique complet est là. */
   private filArchive(fil: Conversation): FilArchive {
-    const contenus = fil.messages.map((message) =>
-      typeof message.content === 'string' ? message.content : undefined
-    )
-    // Base indisponible : le texte reste en mémoire, la recherche ne perd rien.
-    const source = this.texteDesArchives.ranger(fil.id, contenus)
-      ? { texte: this.texteDesArchives, id: fil.id, numero: ++numeroDeSource }
-      : undefined
-    return {
-      resume: resumeDuFil(fil),
-      fil: { ...fil, messages: fil.messages.map((m, rang) => messageLeger(m, source, rang)) }
-    }
+    return filArchive(fil, resumeDuFil(fil), this.texteDesArchives)
   }
 
   /** Le fil quitte l'archive (ravivé, supprimé) : son texte quitte la base avec lui. */
@@ -1129,214 +540,15 @@ export class ConversationStore {
    * `resumableTurnIds` est le discriminant : un tour dont le checkpoint de run survit va réellement
    * reprendre au démarrage — l'annoncer interrompu serait faux. Absent = plus rien ne reprend.
    */
-  hydrate(
-    saved: Conversation[],
-    options?: {
-      resumableTurnIds?: ReadonlySet<string>
-      /**
-       * Appel de chat direct dont le CLI a survécu : posée pour les seuls tours restés `streaming`,
-       * avec la conversation qui situe leur journal. Remplace un inventaire COMPLET des journaux
-       * fait avant le chargement (8951 ms de gel, gels.jsonl 2026-09-26T09:30).
-       */
-      appelChatReprenable?: (conversationId: string, turnId: string) => boolean
-      /**
-       * Issue d'un run DÉJÀ TERMINÉ, lue dans son état persisté. Absente de `resumableTurnIds` pour
-       * la raison inverse de l'interruption : plus rien ne reprend parce que tout est fini. Sans
-       * elle, le fil annonçait « interrompu » sur un travail vert et publié, et n'en disait rien
-       * d'autre — l'utilisateur ne voyait jamais le résultat.
-       */
-      finishedRunOutcome?: (turnId: string) => FinishedRunOutcome | undefined
-    }
-  ): boolean {
-    // Le corpus entier change de forme : la pre-selection ne peut pas etre rattrapee
-    // par une mise a jour, elle est jetee.
-    this.invaliderIndex()
-    const resumable = options?.resumableTurnIds
-    // fix-ok: cause mesurée — `hydrate` vidait `conversations` sans vider `archives` : un fil archivé de
-    // l'ancien corpus restait listé (test « hydrate remplace tout le corpus », rouge avant ce correctif).
+  hydrate(saved: Conversation[], options?: OptionsRelecture): boolean {
+    // Une relecture remplace tout le corpus, y compris les archives et les index en construction.
+    this.recherche.invaliderIndex()
     this.conversations.clear()
     this.archives.clear()
     this.archivesRelues.clear()
-    let max = 0
-    let migrated = false
-    const usedMessageIds = new Set<string>()
-    for (const c of saved) {
-      // NETTOYAGE (2026-09-23) : l'import automatique des sessions claude.exe (commit 99548336,
-      // annulé par 103ef113) a créé chez CHAQUE utilisateur des fils portant `claudeExe`. On les
-      // retire à la relecture ; `migrated` force la réécriture du fichier pour que ce soit définitif.
-      if ((c as { claudeExe?: unknown }).claudeExe !== undefined) {
-        migrated = true
-        continue
-      }
-      let previousMessageId: string | undefined
-      const seenMessageIds = new Set<string>()
-      const messageIdRemap = new Map<string, string>()
-      const messages = c.messages.map((sourceMessage, index) => {
-        let message = sourceMessage
-        const persistedMessageId = message.messageId ?? deterministicMessageId(c.id, index)
-        let messageId = persistedMessageId
-        if (usedMessageIds.has(messageId)) {
-          migrated = true
-          do {
-            messageId = `message-${randomUUID()}`
-          } while (usedMessageIds.has(messageId))
-        }
-        // Les premiers forks v3 regeneraient les IDs locaux mais laissaient parfois un parent venu
-        // de la conversation source. Ce parent orphelin est une forme legacy migrable, pas une raison
-        // de rendre tout le store illisible : on retablit alors la chaine locale deterministe.
-        const mappedParentMessageId = message.parentMessageId
-          ? (messageIdRemap.get(message.parentMessageId) ?? message.parentMessageId)
-          : undefined
-        const parentMessageId =
-          mappedParentMessageId && seenMessageIds.has(mappedParentMessageId)
-            ? mappedParentMessageId
-            : previousMessageId
-        if (
-          !message.messageId ||
-          message.messageId !== messageId ||
-          message.parentMessageId !== parentMessageId
-        ) {
-          migrated = true
-          message = { ...message, messageId, parentMessageId }
-          if (!parentMessageId) delete message.parentMessageId
-        }
-        messageIdRemap.set(persistedMessageId, messageId)
-        previousMessageId = messageId
-        seenMessageIds.add(messageId)
-        usedMessageIds.add(messageId)
-        if (message.role !== 'assistant') return message
-        if (!message.parts) {
-          migrated = true
-          return {
-            ...message,
-            status: 'completed' as const,
-            parts: message.content ? [{ kind: 'text' as const, text: message.content }] : []
-          }
-        }
-        if (message.status === 'streaming') {
-          migrated = true
-          // Un checkpoint durable (orchestration OU appel provider direct) prouve qu'une reprise va
-          // réellement prendre la main. Conserver l'état streaming intact évite deux mensonges :
-          // afficher « interrompu » pendant que le CLI travaille encore, et marquer ses actions en
-          // vol comme définitivement interrompues avant que leur résultat récupéré soit réinjecté.
-          if (
-            message.turnId &&
-            (resumable?.has(message.turnId) || options?.appelChatReprenable?.(c.id, message.turnId))
-          )
-            return message
-          const interrupted: Msg = {
-            ...message,
-            status: 'interrupted' as const,
-            // Une action sans résultat n'est pas « en cours » : le tour est clos, son issue ne
-            // viendra jamais. C'est ce que lisent le fil ET le graphe d'exécution.
-            parts: (message.parts ?? []).map((part) =>
-              part.kind === 'action' && part.ok === undefined && !part.interrupted
-                ? { ...part, interrupted: true }
-                : part
-            )
-          }
-          const runId = message.turnId
-          if (!runId) return interrupted
-          // Le run est-il MORT avec l'app, ou est-il allé au bout pendant son absence ? Les deux
-          // sortent de `resumableTurnIds` ; seul l'état persisté du run les distingue.
-          const outcome = options?.finishedRunOutcome?.(runId)
-          if (outcome && hasFinishedRunNotice(interrupted.content, outcome)) return interrupted
-          if (!outcome && hasInterruptionNotice(interrupted.content, runId)) return interrupted
-          const notice = outcome ? finishedRunNotice(outcome) : interruptionNotice(runId)
-          const parts: PersistedChatPart[] = [
-            ...(interrupted.parts ?? []),
-            { kind: 'text', text: notice }
-          ]
-          return { ...interrupted, parts, content: flattenChatParts(parts) }
-        }
-        return { ...message, status: message.status ?? ('completed' as const) }
-      })
-      // Les anciens champs de branche (`rootBranchId`, `activeBranchId`, `branches`, `branchId`)
-      // sont ABANDONNÉS ici : forker crée désormais une conversation à part. On ne les recopie pas,
-      // et une conversation ancienne qui en portait affiche simplement tous ses messages à la suite.
-      const legacy = c as Conversation & Record<string, unknown>
-      const hadBranches = legacy.rootBranchId !== undefined || legacy.branches !== undefined
-      const rest: Record<string, unknown> = { ...legacy }
-      delete rest.rootBranchId
-      delete rest.activeBranchId
-      delete rest.branches
-      delete rest.authorityMode
-      // Champ synthétique jamais lu, retiré du modèle : sans ce `delete` le spread le recopierait
-      // indéfiniment depuis les vieux fichiers, et sa seule absence forcerait `migrated` à chaque
-      // démarrage — donc une réécriture intégrale du snapshot à chaque lancement.
-      const hadWorkspaceId = rest.workspaceId !== undefined
-      delete rest.workspaceId
-      // `category` n'a jamais ete qu'un DOUBLON EN ECRITURE de `provider` : le validateur disque a
-      // toujours exige `provider` (`conversations-disk.ts` — `isConversation`), donc un fichier ou
-      // `category` serait la seule source fait rejeter le store AVANT d'arriver ici. Aucun repli
-      // `provider ?? category` n'est donc atteignable ; on se contente de cesser de le recopier.
-      const legacyCategory = rest.category
-      delete rest.category
-      const provider = legacy.provider as string
-      const ancienChemin = legacy.projectPath as string | undefined
-      /*
-       * UN LIBELLÉ ÉGARÉ DANS LE DOSSIER DE TRAVAIL EST DÉPLACÉ, PAS EFFACÉ (2026-09-16).
-       *
-       * `projectPath` a longtemps servi AUSSI de catégorie : les fichiers déjà écrits portent donc
-       * des « Perso » ou « Clients/Acme » là où un chemin est attendu. Les effacer ferait perdre
-       * un rangement fait à la main ; les laisser ferait repartir le défaut à chaque lecture — ces
-       * libellés remplissaient la liste des dossiers connus et faisaient croire à un dossier de
-       * travail qui n'a jamais existé. On les déplace UNE fois, tels quels : la casse et les
-       * séparateurs d'un libellé sont ce que l'utilisateur a écrit, ils ne se canonisent pas.
-       *
-       * Une `categorie` déjà présente l'emporte : elle vient d'une écriture plus récente et
-       * délibérée, et fusionner deux libellés en un seul serait pire que d'en garder le bon.
-       */
-      const libelleEgare =
-        typeof ancienChemin === 'string' &&
-        ancienChemin.trim().length > 0 &&
-        !estCheminDeDossier(ancienChemin)
-      const categorieLue = typeof rest.categorie === 'string' ? rest.categorie.trim() : ''
-      const categorie = categorieLue || (libelleEgare ? (ancienChemin as string).trim() : '')
-      if (categorie) rest.categorie = categorie
-      else delete rest.categorie
-      // Normalisation UNIQUE des chemins déjà écrits sous une forme non canonique : sans elle,
-      // seules les écritures neuves seraient canoniques et l'ancien resterait dupliqué à vie.
-      const canonicalPath = libelleEgare ? undefined : canonicalProjectPath(ancienChemin)
-      const pathChanged = ancienChemin !== canonicalPath
-      if (canonicalPath) rest.projectPath = canonicalPath
-      else delete rest.projectPath
-      const hydrated: Conversation = {
-        ...(rest as unknown as Conversation),
-        schemaVersion: 3 as const,
-        provider,
-        messages
-      }
-      if (
-        c.schemaVersion !== 3 ||
-        hadWorkspaceId ||
-        legacyCategory !== undefined ||
-        pathChanged ||
-        // Le libellé a changé de champ (ou a seulement été détouré) : le fichier doit être réécrit,
-        // sinon la migration recommencerait à chaque démarrage sans jamais être enregistrée.
-        legacy.categorie !== (categorie || undefined) ||
-        legacy.authorityMode !== undefined ||
-        hadBranches
-      ) {
-        migrated = true
-      }
-      this.conversations.set(c.id, hydrated)
-      const n = Number(c.id.replace(/^conv-/, ''))
-      if (Number.isFinite(n) && n > max) max = n
-    }
-    /*
-     * PLANCHER MONOTONE, jamais un simple recalcul.
-     *
-     * `max + 1` sur les conversations VIVANTES fait RECULER le compteur des qu'on supprime la plus
-     * haute. Vecu le 2026-08-24 : une conversation supprimee le matin, l'identifiant redevenu libre, et
-     * la conversation creee l'apres-midi l'a recupere -- avec, dans son graphe, un run de six heures
-     * plus vieux portant un verdict ROUGE. L'utilisateur a legitimement lu « echec » sur un travail
-     * qui n'etait pas le sien et qui, lui, tournait encore.
-     *
-     * La cause n'est pas la suppression : c'est qu'un identifiant reste REFERENCE par des runs
-     * longtemps apres la mort de sa conversation. On ne le reattribue donc jamais.
-     */
-    this.nextId = Math.max(this.nextId, max + 1)
+    const { migrated, prochainId } = restaurerConversations(saved, this.conversations, options)
+    // Même supprimé, un fil peut rester référencé par un travail. Ne jamais réattribuer son id.
+    this.nextId = Math.max(this.nextId, prochainId)
     return migrated
   }
 
@@ -1443,7 +655,7 @@ export class ConversationStore {
       this.archives.set(conversation.id, this.filArchive(conversation))
       // Les index de recherche déjà construits absorbent ces messages, comme ceux d'un tour.
       for (const message of conversation.messages)
-        this.indexerMessage(conversation.id, message.content)
+        this.recherche.indexerMessage(conversation.id, message.content)
       const numero = Number(conversation.id.replace(/^conv-/, ''))
       if (Number.isSafeInteger(numero)) this.raiseIdFloor(numero + 1)
       ajoutees += 1
@@ -1587,7 +799,7 @@ export class ConversationStore {
     if (coupure !== undefined) message.coupeLaReponse = coupure
     if (rangReponseEnCours >= 0) conversation.messages.splice(rangReponseEnCours, 0, message)
     else conversation.messages.push(message)
-    this.indexerMessage(conversation.id, message.content)
+    this.recherche.indexerMessage(conversation.id, message.content)
     conversation.updatedAt = ts
     // Une INSERTION ne se diffuse pas comme un ajout : `append-messages` remettrait le message en
     // fin de fil au rejeu du journal. On republie donc la conversation entière (cas rare : une
@@ -1634,7 +846,7 @@ export class ConversationStore {
       return 'ajoute'
     }
     existant.content = composer(existant.content)
-    this.indexerMessage(conversation.id, existant.content)
+    this.recherche.indexerMessage(conversation.id, existant.content)
     conversation.updatedAt = this.now()
     // Une MODIFICATION en place ne se journalise pas comme un ajout : `append-messages` la
     // rejouerait en fin de fil. On republie la conversation entière (une fois par redémarrage).
@@ -1667,7 +879,7 @@ export class ConversationStore {
       ...(user.attachments?.length ? { attachments: user.attachments } : {})
     }
     conversation.messages.push(userMessage)
-    this.indexerMessage(conversation.id, userMessage.content)
+    this.recherche.indexerMessage(conversation.id, userMessage.content)
     const retitre = this.titreApresLeMessage(conversation, userMessage, ts)
     const turn = createChatTurn(assistant.turnId, assistant.runtime)
     const assistantMessage: Msg = {
@@ -1682,7 +894,7 @@ export class ConversationStore {
       ...(turn.runtime ? { runtime: turn.runtime } : {})
     }
     conversation.messages.push(assistantMessage)
-    this.indexerMessage(conversation.id, assistantMessage.content)
+    this.recherche.indexerMessage(conversation.id, assistantMessage.content)
     conversation.schemaVersion = 3
     conversation.updatedAt = ts
     this.changed(id, 'immediate', {
@@ -1752,7 +964,7 @@ export class ConversationStore {
       ...(turn.runtime ? { runtime: turn.runtime } : {})
     }
     conversation.messages.push(assistantMessage)
-    this.indexerMessage(conversation.id, assistantMessage.content)
+    this.recherche.indexerMessage(conversation.id, assistantMessage.content)
     conversation.schemaVersion = 3
     conversation.updatedAt = ts
     this.changed(id, 'immediate', {
@@ -1772,7 +984,8 @@ export class ConversationStore {
     if (!conversation) throw new Error(`Conversation inconnue: ${id}`)
     // L'heure (rail du tour) ne reste que sur l'evenement qui OUVRE une part : c'est cet
     // evenement-la qui part au journal, et le rejeu au demarrage redonne donc la meme heure.
-    const event = sansHeureInutile(partsDuTour(conversation.messages, turnId), eventRecu)
+    const parts = reponseDuTour(conversation.messages, turnId)?.parts ?? []
+    const event = sansHeureInutile(parts, eventRecu)
     const message = applyTurnEventToMessages(conversation.messages, turnId, event)
     /*
      * LE CONTENU MUTE ICI, il n'est pas pousse : `indexerMessage` doit donc etre appele DEPUIS ce
@@ -1816,7 +1029,7 @@ export class ConversationStore {
      * texte assistant absent des index) reste couverte par le test « indexe quand meme le contenu
      * final » de `indexation-par-token.test.ts`.
      */
-    if (terminal) this.indexerMessage(id, message.content)
+    if (terminal) this.recherche.indexerMessage(id, message.content)
     this.changed(id, terminal ? 'immediate' : 'checkpoint', {
       op: 'turn-event',
       turnId,
@@ -1826,312 +1039,35 @@ export class ConversationStore {
     return conversation
   }
 
-  /**
-   * Tokenisation MEMOISEE par message.
-   *
-   * Mesure d'un juge performance sur le corpus reel (1193 conversations, 28,8 Mo) : `search` coutait
-   * ~150 ms par appel contre 40 ms avant ce chantier, parce qu'elle re-tokenisait CHAQUE message de
-   * CHAQUE conversation a CHAQUE appel -- un `normalize('NFD')`, deux regex et un `Set` par message,
-   * jamais mis en cache. Le commentaire de l'index de voisinage laissait croire que ce cout etait
-   * couvert ; il ne l'etait pas.
-   *
-   * La clef est le contenu lui-meme, pas le `messageId` : un message edite change de contenu et
-   * obtient donc naturellement une autre entree, sans qu'aucune invalidation soit a ecrire. Le
-   * corpus est deja entierement en memoire ; ce cache ajoute les mots, pas les textes.
-   *
-   * Les mots sont gardés en UNE chaîne jointe par une espace, pas en tableau. Mesure du 13/11 sur le corpus
-   * réel (1630 fils, 14 381 messages, 2,2 millions de mots) : le tableau pesait 150 Mo, parce que chaque
-   * mot y est une sous-chaîne qui retient la copie repliée ENTIÈRE de son message, en plus du coût d'un
-   * objet par mot. Jointe, la chaîne est un seul objet neuf, sans lien vers le texte replié.
-   */
-  private readonly motsParMessage = new Map<string, string>()
-
-  /**
-   * Pre-selection des conversations candidates.
-   *
-   * Repond « ces trois-la » au lieu de faire relire les 1197. Construit une fois, puis mis a jour a
-   * l'AJOUT d'un message -- jamais jete. C'est ce qui supprime le parcours du corpus a chaque tour,
-   * au lieu de le deporter ailleurs.
-   */
-  /**
-   * Les deux index de la recherche classée, une fois construits. Absents tant qu'ils ne le sont pas : la
-   * construction se fait par tranches (`construireIndexTranches`), jamais d'un trait sur le fil principal.
-   */
-  private index?: IndexRecherche
-  /** Incrémenté à chaque remise à zéro : une construction interrompue n'écrit jamais dans un index neuf. */
-  private generationIndex = 0
-  /** La construction en cours, reprise tranche par tranche ; absente quand il n'y en a pas. */
-  private constructionIndex?: Generator<void, void, void>
-  /** Messages arrivés PENDANT la construction : rejoués à la fin, pour qu'aucun ne manque. */
-  private fileIndex?: Array<{ id: string; contenu: string }>
-  /** Le préchauffage en arrière-plan en cours : un seul à la fois. */
-  private prechauffage?: Promise<void>
-  /** Tranches rendues au fil principal par les recherches et les constructions (mesure et tests). */
+  /** Tranches rendues au fil principal pendant l'indexation et les recherches. */
   tranchesCedees = 0
-  private readonly compterTranche = (): void => {
-    this.tranchesCedees += 1
-  }
+  private readonly recherche = new RechercheConversations({
+    filsSansTri: () => this.filsSansTri(),
+    listAvecTexte: () => this.listAvecTexte(),
+    compterTranche: () => {
+      this.tranchesCedees += 1
+    }
+  })
 
-  /** Vrai quand les index de la recherche classée existent : la recherche ne construit alors plus rien. */
   indexPret(): boolean {
-    return this.index !== undefined
+    return this.recherche.indexPret()
   }
 
-  /**
-   * Construit les index en arrière-plan, par tranches : le fil principal reste libre entre deux tranches.
-   * Le premier calcul part au tour suivant : l'appel lui-même ne fait aucun travail, il rend tout de suite.
-   * Idempotent : un préchauffage déjà en cours est attendu, et un index prêt ne coûte rien.
-   */
   prechaufferIndex(): Promise<void> {
-    if (this.index) return Promise.resolve()
-    this.prechauffage ??= new Promise<void>((resolve) => setImmediate(resolve))
-      .then(() => menerParTranches(this.achevementIndex(), this.compterTranche))
-      .then(
-        () => undefined,
-        // Le rappel est un confort : un échec de la construction ne fait pas échouer le tour qui l'attend. La
-        // recherche classée restera indisponible, et l'erreur reste visible dans le journal.
-        (erreur: unknown) => {
-          console.warn('[conversations] préparation de l’index de recherche en échec', erreur)
-        }
-      )
-      .finally(() => {
-        this.prechauffage = undefined
-      })
-    return this.prechauffage
+    return this.recherche.prechaufferIndex()
   }
 
-  /**
-   * Remet les index à zéro : un changement qui n'est pas un simple ajout de message (suppression, relecture
-   * complète) les rendrait périmés. La prochaine recherche classée, ou le préchauffage, les reconstruit.
-   */
-  private invaliderIndex(): void {
-    this.index = undefined
-    this.constructionIndex = undefined
-    this.fileIndex = undefined
-    this.generationIndex += 1
-  }
-
-  /**
-   * Achève la construction des index, tranche par tranche, puis les rend. Une recherche classée passe par
-   * là : menée en asynchrone, elle cède la main pendant la construction.
-   */
-  private *achevementIndex(): Generator<void, IndexRecherche, void> {
-    for (;;) {
-      if (this.index) return this.index
-      this.constructionIndex ??= this.construireIndexTranches()
-      let etape: IteratorResult<void, void>
-      try {
-        etape = this.constructionIndex.next()
-      } catch (erreur) {
-        // Une construction qui échoue ne laisse aucun état à moitié écrit : la file et la construction repartent à zéro.
-        this.invaliderIndex()
-        throw erreur
-      }
-      if (etape.done) this.constructionIndex = undefined
-      else yield
-    }
-  }
-
-  /**
-   * Construction des deux index à partir d'une PHOTO du corpus (fils actifs et archivés légers), par tranches
-   * de messages. Les messages qui arrivent pendant la construction sont mis de côté, puis rejoués à la fin.
-   */
-  private *construireIndexTranches(): Generator<void, void, void> {
-    const generation = this.generationIndex
-    // Un message ARCHIVÉ entre dans la photo par lui-même : son texte, figé, se relit de la base au moment
-    // de l'indexer, au lieu de tout le texte des archives lu d'un coup.
-    const photo = this.filsSansTri().map((fil) => ({
-      id: fil.id,
-      contenus: fil.messages.flatMap((message): (string | Msg)[] =>
-        SOURCE_DU_TEXTE in message
-          ? [message]
-          : typeof message.content === 'string'
-            ? [message.content]
-            : []
-      )
-    }))
-    this.fileIndex = []
-    // Les mots ENTIERS au decoupage, la racine fournie a part : l'index compte alors la presence des deux, ce
-    // dont la ponderation par le mot rencontre a besoin pour discriminer.
-    // `cle` : celle du message en cours (`cleDesMots`), lue par le découpage que le voisinage rappelle.
-    let cle: string | undefined
-    const voisinage = creerVoisinage((texte) => this.motsDuMessage(texte, cle), racine)
-    const inverse = creerIndexInverse()
-    const cadence = new Cadence()
-    for (const { id, contenus } of photo) {
-      for (const element of contenus) {
-        const contenu = typeof element === 'string' ? element : element.content
-        if (typeof contenu !== 'string') continue
-        cle = typeof element === 'string' ? contenu : cleDesMots(element, contenu)
-        voisinage.ajouter(contenu)
-        inverse.ajouter(id, this.motsDuMessage(contenu, cle).map(racine))
-        cle = undefined
-        if (cadence.arret()) {
-          if (generation !== this.generationIndex) return
-          yield
-        }
-      }
-    }
-    if (generation !== this.generationIndex) return
-    for (const { id, contenu } of this.fileIndex ?? []) {
-      voisinage.ajouter(contenu)
-      inverse.ajouter(id, this.motsDuMessage(contenu).map(racine))
-    }
-    this.fileIndex = undefined
-    this.index = { voisinage, inverse }
-  }
-
-  /**
-   * Enregistre un message dans les index, sans rien reconstruire. Sans effet tant que rien n'est construit ;
-   * pendant une construction, le message attend sa fin.
-   */
-  private indexerMessage(conversationId: string, contenu: unknown): void {
-    if (typeof contenu !== 'string') return
-    if (this.fileIndex) {
-      this.fileIndex.push({ id: conversationId, contenu })
-      return
-    }
-    if (!this.index) return
-    // Le voisinage ABSORBE le message au lieu d'etre jete : c'etait le poste dominant du gel
-    // (~90 ms par tour a reconstruire tout le corpus, contre O(mots du message) ici).
-    this.index.voisinage.ajouter(contenu)
-    this.index.inverse.ajouter(conversationId, this.motsDuMessage(contenu).map(racine))
-  }
-
-  /** Les mots d'un message, joints par une espace (la forme gardée en cache, lue par `motCorrespondant`). */
-  private motsMemoises(contenu: string, cle = contenu): string {
-    const connu = this.motsParMessage.get(cle)
-    if (connu !== undefined) return connu
-    const mots = motsDe(contenu).join(' ')
-    // Borne de securite : un corpus qui grossit ne doit pas faire grossir ce cache sans fin.
-    if (this.motsParMessage.size > 40_000) this.motsParMessage.clear()
-    this.motsParMessage.set(cle, mots)
-    return mots
-  }
-
-  /** Les mots d'un message en tableau, pour les index : un tableau éphémère, rien n'en est gardé. */
-  private motsDuMessage(contenu: string, cle = contenu): string[] {
-    const joints = this.motsMemoises(contenu, cle)
-    return joints === '' ? [] : joints.split(' ')
-  }
-
-  /**
-   * Recherche LITTERALE, pour les termes que la tokenisation ecarte (moins de trois caracteres).
-   *
-   * Pas d'index, pas de voisinage, pas d'elargissement : une sous-chaine du texte, insensible aux accents
-   * et a la casse. Le cout est celui d'un parcours du corpus, mene par tranches, accepte parce que ce chemin
-   * est rare et qu'il remplace un resultat FAUX (« ca n'existe nulle part ») par un resultat vrai.
-   */
-  private *cercherLitterale(
-    terme: string,
-    options?: OptionsRecherche
-  ): Generator<void, ConversationRecherche[], void> {
-    const motif = motifDuTerme(terme)
-    if (!motif) return []
-    const limite = Math.max(1, Math.min(50, Math.floor(options?.limite ?? 10) || 10))
-    const parConversation = Math.max(
-      1,
-      Math.min(20, Math.floor(options?.extraitsParConversation ?? 3) || 3)
-    )
-    const trouvees: ConversationRecherche[] = []
-    const cadence = new Cadence()
-    for (const conversation of this.listAvecTexte()) {
-      const extraits: ConversationExtrait[] = []
-      for (const message of conversation.messages) {
-        // Une seule lecture : un message archivé relit son texte dans la base à chaque accès.
-        const contenu = message.content
-        if (typeof contenu !== 'string') continue
-        if (cadence.arret()) yield
-        motif.lastIndex = 0
-        const occurrence = motif.exec(contenu)
-        if (!occurrence) continue
-        extraits.push({
-          role: message.role,
-          ts: message.ts,
-          extrait: fenetre(contenu, occurrence.index, occurrence[0].length)
-        })
-        if (extraits.length >= parConversation) break
-      }
-      if (extraits.length === 0) continue
-      trouvees.push({
-        id: conversation.id,
-        title: conversation.title,
-        provider: conversation.provider,
-        ...(conversation.projectPath ? { projectPath: conversation.projectPath } : {}),
-        updatedAt: conversation.updatedAt,
-        messageCount: conversation.messages.length,
-        extraits,
-        /**
-         * La recherche LITTERALE ne pondere pas : le terme est present ou absent. Le score vaut donc
-         * 1, une CERTITUDE de correspondance exacte, et non un zero qui ferait passer ce chemin pour
-         * le plus mauvais resultat possible aupres d'un appelant qui filtre sur un plancher.
-         */
-        score: 1
-      })
-      if (trouvees.length >= limite) break
-    }
-    return trouvees
-  }
-
-  /**
-   * TOUTES les conversations dont le CONTENU porte le terme, pour la barre laterale.
-   *
-   * La liste laterale est une projection LEGERE (`ConversationSummary`, sans `messages`) : la
-   * recherche du renderer ne pouvait donc porter que sur le titre -- c'est-a-dire, en pratique, sur
-   * le debut du premier prompt. Une conversation qui parle du terme dix messages plus loin restait
-   * invisible. Ce chemin rend l'appartenance (`id`) et de quoi la MONTRER (`extrait`).
-   *
-   * Litterale et non ponderee, a la difference de `search` : ici on ne classe pas, on FILTRE. Un
-   * elargissement au voisinage ferait surligner des conversations qui ne contiennent pas le mot
-   * tape, ce qui est exactement ce que l'utilisateur ne veut pas.
-   */
   rechercherParContenu(terme: string, options?: OptionsRecherche): TrouveeParContenu[] {
-    return menerAuBout(this.cercherParContenu(terme, options), this.compterTranche)
+    return this.recherche.rechercherParContenu(terme, options)
   }
 
-  /** Même résultat que `rechercherParContenu`, mené par tranches : c'est la frappe de la barre laterale. */
   rechercherParContenuAsync(
     terme: string,
     options?: OptionsRecherche
   ): Promise<TrouveeParContenu[]> {
-    return menerParTranches(this.cercherParContenu(terme, options), this.compterTranche)
+    return this.recherche.rechercherParContenuAsync(terme, options)
   }
 
-  private *cercherParContenu(
-    terme: string,
-    options?: OptionsRecherche
-  ): Generator<void, TrouveeParContenu[], void> {
-    const motif = motifDuTerme(terme)
-    if (!motif) return []
-    // Plafond LARGE : ce resultat sert a surligner une liste, pas a rendre un top-N. Le borner a 50
-    // (comme `search`) ferait disparaitre des conversations qui contiennent pourtant le mot.
-    const limite = Math.max(1, Math.min(5_000, Math.floor(options?.limite ?? 2_000) || 2_000))
-    const trouvees: TrouveeParContenu[] = []
-    const cadence = new Cadence()
-    for (const conversation of this.listAvecTexte()) {
-      let extrait: string | undefined
-      let occurrences = 0
-      for (const message of conversation.messages) {
-        // Une seule lecture : un message archivé relit son texte dans la base à chaque accès.
-        const contenu = message.content
-        if (typeof contenu !== 'string') continue
-        if (cadence.arret()) yield
-        motif.lastIndex = 0
-        for (let occurrence = motif.exec(contenu); occurrence; occurrence = motif.exec(contenu)) {
-          if (extrait === undefined) {
-            extrait = fenetre(contenu, occurrence.index, occurrence[0].length)
-          }
-          occurrences += 1
-        }
-      }
-      if (extrait === undefined) continue
-      trouvees.push({ id: conversation.id, extrait, occurrences })
-      if (trouvees.length >= limite) break
-    }
-    return trouvees
-  }
-
-  /** Récupère une conversation par id, ou undefined si absente. */
   /**
    * Lecture À LA DEMANDE d'un fil archivé pas encore relu (`conversations-disk.ts`) : posée
    * pendant la courte relecture des archives qui suit le démarrage, retirée ensuite.
@@ -2240,554 +1176,12 @@ export class ConversationStore {
     return this.listAvecMessages()
   }
 
-  /**
-   * CHERCHER par CONTENU dans tout le corpus.
-   *
-   * La capacité qui manquait, et dont l'absence poussait au pire chemin. Mesuré le
-   * 2026-08-26 : l'orchestrateur, incapable de retrouver de quoi parlait « remake les pastilles de
-   * couleurs », a fouillé le CODE SOURCE — `find_in_files` était la seule recherche par contenu de
-   * son catalogue. Vingt inspections, zéro conversation lue, un run arrêté à 0,96 $.
-   *
-   * Littérale et non sémantique, délibérément : le corpus est déjà en mémoire, un parcours est
-   * instantané et se PROUVE par un test, là où un index sémantique ajoute une latence et un état à
-   * tenir à jour. Le Brain reste là pour ce que le littéral ne sait pas trouver.
-   *
-   * Insensible à la casse ET aux accents : celui qui tape « a jour » cherche « à jour ». Une
-   * recherche qui punit la frappe rapide n'est pas utilisée deux fois.
-   */
   search(terme: string, options?: OptionsRecherche): ConversationRecherche[] {
-    return menerAuBout(this.chercherClassee(terme, options), this.compterTranche)
+    return this.recherche.search(terme, options)
   }
 
-  /**
-   * Même résultat que `search`, mené par tranches : le fil principal reste libre pendant la recherche et pendant
-   * la construction des index. C'est la version des appelants qui tournent sur le fil principal (outil).
-   */
   searchAsync(terme: string, options?: OptionsRecherche): Promise<ConversationRecherche[]> {
-    return menerParTranches(this.chercherClassee(terme, options), this.compterTranche)
-  }
-
-  private *chercherClassee(
-    terme: string,
-    options?: OptionsRecherche
-  ): Generator<void, ConversationRecherche[], void> {
-    /*
-     * TERME TROP COURT POUR ETRE TOKENISE : chemin LITTERAL, jamais un silence.
-     *
-     * Defaut vecu le 2026-08-28 : « 5A » designait une variante que l'agent avait
-     * lui-meme proposee deux tours plus tot. `motsDe` ecarte les mots de moins de trois lettres --
-     * regle saine pour « de / la / et » -- donc la demande ne portait AUCUN mot cherchable et
-     * `search` rendait []. L'agent en a conclu l'ABSENCE : « 5A ne correspond a rien dans les 961
-     * conversations ». Un faux negatif deguise en fait.
-     *
-     * Un terme court ne s'INDEXE pas (il voisinerait avec tout), mais il se CHERCHE : sous-chaine
-     * litterale sur la forme repliee. Le terme VIDE rend toujours [] -- rendre tout le corpus ne
-     * serait pas une recherche, ce serait un dump.
-     *
-     * Ce chemin ne touche AUCUN index : il ne construit donc rien, même la première fois.
-     */
-    if (motsDe(terme).length === 0) return yield* this.cercherLitterale(terme, options)
-    const { voisinage: index, inverse } = yield* this.achevementIndex()
-    const { demandes, elargis } = motsCherchables(terme, index)
-    // Un mot demande vaut trois mots ajoutes : l'hypothese aide, elle ne decide pas.
-    const POIDS_DEMANDE = 3
-    const limite = Math.max(1, Math.min(50, Math.floor(options?.limite ?? 10) || 10))
-    const parConversation = Math.max(
-      1,
-      Math.min(20, Math.floor(options?.extraitsParConversation ?? 3) || 3)
-    )
-    const trouvees: Array<ConversationRecherche & { score: number }> = []
-    // Tenue A PART des resultats : c'est un critere de classement, pas une donnee a exposer.
-    const masquesReposesParId = new Map<string, number[]>()
-    // La pre-selection porte sur les mots DEMANDES et AJOUTES : une conversation absente de l'index
-    // pour tous ces mots ne peut pas correspondre, il est inutile de la relire.
-    const candidates = inverse.candidates([...demandes, ...elargis])
-    const budget = options?.budgetMs
-    // Un budget de zero ou negatif veut dire « ne cherche pas » : l'echeance est deja passee. Sans
-    // ce cas explicite, `now + 0` valait `now` et le premier controle ne declenchait pas -- un
-    // budget nul aurait cherche partout, ce qui est l'inverse de ce qu'il demande.
-    const echeance = budget === undefined ? undefined : budget <= 0 ? 0 : Date.now() + budget
-    /*
-     * Le compteur porte sur les MESSAGES parcourus, pas sur les conversations.
-     *
-     * Compter les conversations ne garantissait l'independance qu'au NOMBRE de conversations, pas a
-     * leur taille : trente-et-une conversations de plusieurs milliers de messages pouvaient etre
-     * parcourues entierement entre deux consultations de l'horloge, et faire deborder le budget d'un
-     * facteur non borne. Un audit l'a releve -- mon commentaire promettait « independant de la taille
-     * des donnees », le code ne tenait que la moitie de cette promesse.
-     *
-     * Le message est l'unite de COUT reelle : c'est lui qu'on tokenise et qu'on lit.
-     */
-    let messagesParcourus = 0
-    const cadence = new Cadence()
-    const budgetEpuise = (): boolean => {
-      // L'horloge n'est consultee qu'un message sur 256 : l'appeler a chaque message couterait plus
-      // cher que ce qu'on economise, et 256 messages se parcourent en bien moins d'une milliseconde.
-      if (echeance === undefined) return false
-      if ((messagesParcourus & 255) !== 0) return false
-      return Date.now() > echeance
-    }
-    for (const conversation of this.listAvecTexte()) {
-      if (candidates && !candidates.has(conversation.id)) continue
-      if (budgetEpuise()) break
-      const extraits: ConversationExtrait[] = []
-      /** Rangs des messages retenus : sert a chercher un revirement APRES le dernier extrait. */
-      const derniersRangs: number[] = []
-      /*
-       * Le score est le meilleur score d'UN SEUL message, pas le cumul de la conversation.
-       *
-       * Mesure sur le corpus REEL (1191 conversations) : cumule, le score favorisait les
-       * conversations les plus LONGUES -- elles finissent par contenir tous les mots, disperses sur
-       * des centaines de messages sans rapport entre eux. « badges » remontait un scout de veille
-       * avant la conversation qui expliquait justement le code couleur. Les mots comptent quand ils
-       * sont ENSEMBLE : c'est la proximite qui fait le sens, pas la presence.
-       */
-      let meilleurScore = 0
-      /** Messages qui portent presque tous les mots DEMANDES : un bit par mot demande porte. */
-      const masquesReposes: number[] = []
-      for (const [rang, message] of conversation.messages.entries()) {
-        // Une seule lecture : un message archivé relit son texte dans la base à chaque accès.
-        const contenu = message.content
-        if (typeof contenu !== 'string') continue
-        messagesParcourus += 1
-        // Coupe AUSSI a l'interieur d'une conversation tres longue : sans cela, une seule
-        // conversation de dix mille messages ignorait le budget a elle seule.
-        if (budgetEpuise()) break
-        if (cadence.arret()) yield
-        const replie = replier(contenu)
-        const motsJoints = this.motsMemoises(contenu, cleDesMots(message, contenu))
-        let premierePosition = -1
-        let motsIci = 0
-        /*
-         * La ponderation porte sur le mot RENCONTRE, pas sur la racine cherchee.
-         *
-         * L'audit a montre que deux exigences tiraient en sens inverse : separer « conversion » de
-         * « conversation » (sept lettres communes) sans casser « notification » -> « notifier »
-         * (six lettres communes). Aucun seuil de racine ne peut les satisfaire toutes deux. Mais
-         * « conversations » est omnipresent ici et « notifier » est rare : c'est la rarete du mot
-         * TROUVE qui les separe, et elle ne dependait pas du seuil.
-         */
-        const peser = (racineCherchee: string, poids: number): boolean => {
-          const trouve = motCorrespondant(motsJoints, racineCherchee)
-          if (!trouve) return false
-          const position = replie.indexOf(racineCherchee)
-          motsIci += poids * index.rarete(racine(trouve)) * index.rarete(trouve)
-          if (position >= 0 && (premierePosition < 0 || position < premierePosition)) {
-            premierePosition = position
-          }
-          return true
-        }
-        let masque = 0
-        let couverts = 0
-        for (const [i, mot] of demandes.entries()) {
-          if (!peser(mot, POIDS_DEMANDE)) continue
-          masque |= 1 << i
-          couverts += 1
-        }
-        for (const mot of elargis) peser(mot, 1)
-        if (premierePosition < 0) continue
-        if (couverts / demandes.length >= COUVERTURE_REPOSEE) masquesReposes.push(masque)
-        /*
-         * NORMALISE PAR LA LONGUEUR.
-         *
-         * Un message de 50 000 caracteres contient forcement « pastille », « badge » et « puce » --
-         * sans parler de pastilles pour autant. Une phrase de dix mots qui en contient deux, si.
-         * C'est la DENSITE qui dit la pertinence, pas le compte brut.
-         *
-         * J'avais ecrit puis ANNULE ce critere plus tot dans ce chantier, faute d'oracle : je le
-         * reglais sur un `conversations.json` en retard sur la memoire vive, qui ne contenait meme
-         * pas la cible. Il revient ici mesure sur un corpus A JOUR de 1190 conversations, ou
-         * l'absence de normalisation faisait sortir un scout de veille avant la conversation qui
-         * parlait justement de pastilles.
-         *
-         * Racine carree et non division directe : penaliser proportionnellement ecraserait tout
-         * message long, y compris celui qui repond vraiment.
-         * BORNEE EN HAUT, et c’est aussi important que la normalisation elle-meme.
-         *
-         * Mesure du 2026-08-26 sur le corpus reel : sans plafond, la penalite de longueur ANEANTIT
-         * le terme rare. Un oracle de 10 requetes, dont les cibles sont etablies par comptage de
-         * tokens et non par intuition, donnait un rappel@8 de 7/10 sur le mot seul mais 2/10 des
-         * que le mot etait pose dans une phrase -- et la phrase ramenait les MEMES quatre
-         * conversations quel que soit le terme distinctif, preuve que ce terme ne pesait rien. Les
-         * messages qui portaient le terme rare faisaient 1677 a 7886 caracteres (diviseur 41 a 89) ;
-         * les quatre gagnantes constantes avaient une mediane de 93 a 609 (diviseur 8 a 25). Un
-         * facteur onze en faveur de la brievete, quel que soit le contenu.
-         *
-         * Le plafond est le 3e QUARTILE mesure du corpus (564 caracteres ; q50=120, q90=1476,
-         * max=160291). Au-dela de ce quartile, la longueur ne dit plus rien de la pertinence : c’est
-         * la forme normale d’un message qui porte du code ou une explication. Continuer a punir
-         * revient a preferer la brievete a la precision. En dessous, le comportement est INCHANGE.
-         */
-        const PLAFOND_LONGUEUR = 564
-        const densite =
-          motsIci / Math.sqrt(Math.max(60, Math.min(contenu.length, PLAFOND_LONGUEUR)))
-        if (densite > meilleurScore) meilleurScore = densite
-        // fix-ok: la reponse annexee au rang precedent peut etre elle-meme un resultat -- ne pas la redire.
-        if (extraits.length < parConversation && !derniersRangs.includes(rang)) {
-          extraits.push({
-            role: message.role,
-            ts: message.ts,
-            extrait: fenetre(contenu, premierePosition, 0)
-          })
-          derniersRangs.push(rang)
-          // La REPONSE qui suit la question porte le sens que la question demandait. « le code
-          // couleur de la pastille » retrouve la conversation ; « ambre = en cours » est ce dont le
-          // lecteur a besoin. Rendre la question sans la reponse obligerait a un second aller-retour
-          // pour la moitie utile de l'echange.
-          const suivant = conversation.messages[rang + 1]
-          if (
-            message.role === 'user' &&
-            suivant?.role === 'assistant' &&
-            typeof suivant.content === 'string' &&
-            suivant.content.trim() &&
-            extraits.length < parConversation
-          ) {
-            extraits.push({
-              role: suivant.role,
-              ts: suivant.ts,
-              extrait: fenetre(suivant.content, 0, 0)
-            })
-            // La reponse annexee est deja citee : le revirement se cherche APRES elle, sinon il
-            // la redit mot pour mot sous « [la suite revient sur ce qui precede] ».
-            derniersRangs.push(rang + 1)
-          }
-        }
-      }
-      if (meilleurScore === 0) continue
-      /*
-       * UN REVIREMENT PEUT VIVRE DANS UN AUTRE MESSAGE.
-       *
-       * La fenetre ne regarde qu'un message ; or le message qui revient sur une decision ne reprend
-       * presque jamais les mots de la demande -- « finalement le violet a pris la place » ne contient
-       * ni « ambre » ni « pastille », donc il n'est meme pas candidat. L'audit l'a montre : le
-       * rappel citait la decision initiale seule, sans rien signaler.
-       *
-       * On regarde donc les messages qui SUIVENT le dernier extrait retenu, et on annexe le premier
-       * qui porte un connecteur de contraste. Mieux vaut un extrait de plus qu'un rappel qui affirme
-       * un choix revoque.
-       */
-      const dernierRang = derniersRangs.at(-1)
-      if (extraits.length > 0 && dernierRang !== undefined) {
-        for (const suivant of conversation.messages.slice(dernierRang + 1)) {
-          if (typeof suivant.content !== 'string') continue
-          if (cadence.arret()) yield
-          if (!REVIREMENTS.test(replier(suivant.content))) continue
-          extraits.push({
-            role: suivant.role,
-            ts: suivant.ts,
-            extrait: `[la suite revient sur ce qui precede] ${fenetre(suivant.content, 0, 0)}`
-          })
-          break
-        }
-      }
-      trouvees.push({
-        id: conversation.id,
-        title: conversation.title,
-        provider: conversation.provider,
-        ...(conversation.projectPath ? { projectPath: conversation.projectPath } : {}),
-        updatedAt: conversation.updatedAt,
-        messageCount: conversation.messages.length,
-        extraits,
-        score: meilleurScore
-      })
-      if (masquesReposes.length) masquesReposesParId.set(conversation.id, masquesReposes)
-    }
-    // Classe par NOMBRE DE MOTS retrouves avant la recence : une conversation qui porte trois mots
-    // de la demande l'eclaire mieux qu'une plus recente qui n'en porte qu'un.
-    trouvees.sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt)
-    /*
-     * RE-CLASSEMENT PAR LE MOT PORTEUR -- le tri, non le score.
-     *
-     * Defaut mesure le 2026-08-26 sur le corpus reel (1201 conversations, oracle de 40 cas dont les
-     * cibles sont etablies par comptage de tokens). Le rappel injecte a chaque tour demande TROIS
-     * conversations ; sur une demande en langage naturel, la bonne a un rang MEDIAN de 12. Il
-     * regardait donc trois places pour une reponse en douzieme, et ratait 38 fois sur 40.
-     *
-     * La cible n’est jamais EXCLUE : a profondeur 50 la phrase retrouve presque aussi bien que le
-     * mot-cle seul (33/40 contre 37/40). C’est le CLASSEMENT qui echoue, pas la recherche. Trois
-     * tentatives de mieux SCORER l’ont confirme en echouant : durcir la rarete degrade (4/10 -> 3/10),
-     * relever le plancher de longueur gagne deux cas sur quarante en touchant 63 % des messages, et
-     * filtrer les mots non porteurs avant le score ne change rien (12/40) voire degrade (7/40).
-     *
-     * Ce qui marche est ailleurs : le score est un sac de mots ou le mot porteur se NOIE parmi les
-     * mots d’adresse (« rappelle moi ce qu’on a dit a propos de X »), mais sa PRESENCE, elle, ne se
-     * noie pas. On reprend donc les candidats plausibles et on fait passer devant ceux qui portent
-     * vraiment le mot le plus rare de la demande. Mesure : 2/40 -> 25/40 sur le top-3.
-     *
-     * Le tri est STABLE, donc le score reste le second critere : ce re-classement ne remplace pas
-     * le classement, il le corrige la ou un seul mot decide du sens.
-     */
-    /*
-     * PROFONDEUR : 400, et non 50 comme a la premiere version.
-     *
-     * Anatomie mesuree des echecs, le 2026-08-26 : sur les douze cas que le re-classement ratait
-     * encore, les DOUZE avaient le bon porteur -- le choix du mot n'etait plus en cause. Sept avaient
-     * simplement leur cible HORS des cinquante candidats soumis au tri. Le re-classement ne remonte
-     * pas ce qu'on ne lui donne pas.
-     *
-     *   profondeur    mot@8   phrase top-3   duree mediane (20 mesures)
-     *          50     36/40      28/40            64 ms
-     *         400     38/40      32/40            70 ms
-     *        1200     38/40      33/40            75 ms
-     *        2000     38/40      33/40           104 ms
-     *      100000     38/40      33/40           176 ms
-     *
-     * Le gain PLAFONNE a 33/40 des qu'on depasse la taille du corpus (1201 conversations) : au-dela,
-     * on paie sans rien gagner. 400 est retenu parce que son cout est mesure STABLE (+6 ms) pour
-     * quatre cas gagnes, alors que le cas supplementaire coute entre +5 et +100 ms selon les mesures --
-     * trop incertain pour etre paye a chaque tour de chat, ou ce calcul est synchrone.
-     *
-     * La borne ne depend PAS de la taille du corpus, et c'est voulu : `trouvees` ne contient que les
-     * conversations de score non nul, donc une demande precise en produit peu et la borne ne mord
-     * jamais ; une demande vague en produit beaucoup, et c'est precisement le cas ou il faut arreter.
-     */
-    const PROFONDEUR_RECLASSEMENT = 400
-    // Le mot ENTIER, jamais sa racine :  tronque a six caracteres, donc « updatebanner »
-    // devenait « update » -- present partout, et le re-classement ne discriminait plus rien (2/40,
-    // soit aucun gain, alors que le mot entier donne 25/40). La rarete est indexee sur les deux.
-    const entiers = motsDe(terme)
-    // A rarete EGALE, le plus LONG. Ce depart n’est pas cosmetique :  n’indexe pas les
-    // messages trop longs, or c’est justement la que vivent les termes distinctifs -- ils sont donc
-    // « inconnus » de l’index, et  rend 1 pour chacun. Sans ce depart, tous les mots de la
-    // demande etaient a egalite a 1 et le porteur retenu etait le PREMIER, c’est-a-dire un mot
-    // d’adresse : mesure 1/40, soit pire que de ne rien faire.
-    // LE PLUS LONG mot de la demande. Ce critere est un fait de LANGUE, non une propriete de
-    // l’index : dans « rappelle moi ce qu’on a dit a propos de X », les mots d’adresse sont courts et
-    // grammaticaux, le terme qui porte le sujet est long. Il ne depend donc pas du corpus.
-    //
-    // La rarete a ete essayee d’abord, et MESUREE moins bonne : 21/40 contre 25/40. Elle ne separe
-    // pas -- « rappelle » vit dans 4 messages du corpus, « mutantes » et « habillage » dans 3,
-    // « updatebanner » dans 1. Un mot d’adresse y est aussi rare qu’un terme technique. Pire, la
-    // variante par rarete ne marchait que parce que les termes rares sont ABSENTS de l’index (voir
-    // LONGUEUR_UTILE dans voisinage.ts) et recevaient donc la valeur « inconnu » : une propriete
-    // accidentelle, pas un critere. Un critere explicite vaut mieux qu’un accident favorable.
-    //
-    // LIMITE ASSUMEE : une demande dont le sujet est un mot COURT (« le bug X ») n’en profite pas.
-    // La LONGUEUR d'abord, la RARETE pour departager. Les deux comptent, et dans cet ordre :
-    //   - la longueur seule echoue sur « statut zephyr », deux mots de six lettres : `reduce` garde
-    //     alors le premier, qui se trouve etre le mot omnipresent. C'est `rarete-isole.test.ts`,
-    //     ecrit le matin meme, qui l'a attrape -- avant publication ;
-    //   - la rarete seule echoue sur une phrase d'adresse : « rappelle » vit dans 4 messages du
-    //     corpus, « habillage » dans 3, « updatebanner » dans 1. Elle ne separe pas les mots
-    //     d'adresse des termes techniques (21/40 contre 25/40 pour la longueur).
-    /*
-     * QUEL MOT DE LA DEMANDE EN PORTE LE SUJET.
-     *
-     * Trois signaux, et aucun ne suffit seul -- mesure du 2026-08-26 sur un oracle de 120 cas tokenise
-     * EXACTEMENT comme la recherche (accents replies, memes separateurs), en conditions de production
-     * (budget 60 ms) :
-     *
-     *   critere                                    phrase top-3
-     *   la rarete seule                              74/120
-     *   la longueur, puis la position a egalite      91/120
-     *   rarete x longueur                            86/120
-     *   rarete x (longueur + position)              113/120   <- retenu
-     *
-     * Pourquoi chacun echoue seul : la RARETE ne separe pas (« rappelle » vit dans 4 messages du
-     * corpus, autant qu'un terme technique) ; la LONGUEUR fait perdre tout terme plus court que le mot
-     * d'adresse -- les 29 echecs de ce critere faisaient presque tous SEPT lettres, contre huit a
-     * « rappelle » ; la POSITION seule elirait « projet », qui termine la phrase.
-     *
-     * Ensemble ils se corrigent : la rarete ecarte les mots creux, la longueur et la position
-     * departagent ce qui reste. Un mot d'adresse est court, tot dans la phrase, et pas rare -- il perd
-     * sur les trois.
-     *
-     * CE QUI A REVELE CECI : mon premier oracle, de 40 cas, comptait la forme ACCENTUEE quand la
-     * recherche voit la forme repliee. Sept cas sur quarante etaient invalides, et le petit oracle
-     * assaini qui restait donnait 33/33 -- un score parfait qui cachait 76 % reels. Un oracle qu'on ne
-     * remet pas en question est un plafond qu'on se donne.
-     */
-    /*
-     * LA POSITION SATURE : au-dela de quelques mots, etre PLUS loin ne dit rien de plus.
-     *
-     * Sans plafond, le dernier mot de la demande recoit l'avantage maximal -- et dans « ... dans le
-     * projet », ce dernier mot est « projet », qui n'est pas le sujet. Mesure du 2026-08-26 : sur le
-     * cas « entoure », « projet » l'emportait de 0,1 point (9,3 contre 9,2).
-     *
-     * J'avais d'abord essaye de REDUIRE le poids de la position ; cela degrade (116 -> 114 a poids
-     * demi). Le probleme n'etait pas que la position pese trop, c'est qu'elle pese SANS FIN.
-     *
-     *   plafond    oracle strict (120)   oracle morphologique (106)
-     *     aucun         115/120                105/106
-     *         6         115/120                    -
-     *         5         116/120                106/106
-     *         3         116/120                    -
-     *
-     * Cinq : une demande place son sujet apres trois a cinq mots d'adresse ; au-dela on n'observe plus
-     * que la longueur de la formule. Meme saturation que pour le comptage des occurrences -- un signal
-     * graduel qui cesse d'informer passe un seuil.
-     */
-    const POSITION_UTILE = 5
-    /*
-     * LE SUJET PEUT OUVRIR LA PHRASE -- mais seulement s'il se distingue.
-     *
-     * Angle mort trouve le 2026-08-26 : mes 120 cas employaient TOUS la meme phrase-gabarit, ou le
-     * sujet SUIT la formule d'adresse. Sur onze formulations reelles, celles qui le THEMATISENT en
-     * tete s'effondraient -- « X avait ete evoque, je ne sais plus quand » rendait 42/120.
-     *
-     * DEUX VERSIONS DE CE CORRECTIF ONT ETE JETEES AVANT CELLE-CI :
-     *   1. bonus a TOUT mot en tete -- cassait deux invariants : il le donnait aussi a « rappelle ».
-     *   2. bonus si la tete est STRICTEMENT la plus rare -- ne se declenchait JAMAIS dans le cas vise.
-     *      Sur « zarbitro avait ete evoque je ne sais plus quand », `avait`, `ete`, `evoque`, `sais`
-     *      et `quel` sont tous inconnus de l'index, donc tous a 1 comme le sujet : aucune stricte
-     *      superiorite possible. Le gain que j'avais mesure venait d'autres cas. C'est le banc d'essai
-     *      -- construit pour cela -- qui l'a montre.
-     *
-     * La condition retenue ajoute le departage qui manquait : a EGALITE de rarete, la tete doit etre
-     * la plus LONGUE. Parmi des mots egalement inconnus, le plus long porte plus probablement le sujet
-     * (`zarbitro` contre `avait`, `ete`, `sais`). Un mot d'adresse, lui, reste battu par la rarete.
-     *
-     *   bonus de tete   moyenne sur 11 formes (corpus reel, production)
-     *               0        102,5/120
-     *               3        110,7/120   <- retenu
-     *               5        103,3/120
-     *
-     * COMPROMIS ASSUME : « X avait ete evoque » passe de 42 a 103 et « X : qu est ce qu on avait
-     * decide » de 65 a 109, tandis que trois formes deja bonnes perdent trois a six points
-     * (120 -> 115, 120 -> 117, 119 -> 113). Sauver deux formes a moitie perdues vaut mieux que
-     * perfectionner celles qui marchaient.
-     *
-     * CE QUI RESTE : « on avait parle de X, tu te souviens ? » reste a 71 -- le sujet y est au MILIEU,
-     * ni tete ni fin. Et ces onze formulations, je les ai ecrites : elles varient les structures, elles
-     * ne sont pas un echantillon d'usage reel.
-     */
-    const BONUS_TETE = 3
-    const teteEstSujet =
-      entiers.length > 1 &&
-      entiers[0].length >= 5 &&
-      entiers
-        .slice(1)
-        .every(
-          (m) =>
-            index.rarete(m) < index.rarete(entiers[0]) ||
-            (index.rarete(m) === index.rarete(entiers[0]) && m.length < entiers[0].length)
-        )
-    const porteurScore = (mot: string, position: number): number =>
-      index.rarete(mot) *
-      (mot.length +
-        (position === 0 && teteEstSujet ? BONUS_TETE : Math.min(position, POSITION_UTILE)))
-    let porteur = entiers[0] ?? demandes[0]
-    let meilleurPorteur = -1
-    for (const [position, mot] of entiers.entries()) {
-      const score = porteurScore(mot, position)
-      if (score >= meilleurPorteur) {
-        meilleurPorteur = score
-        porteur = mot
-      }
-    }
-    const candidats = trouvees.slice(0, Math.max(limite, PROFONDEUR_RECLASSEMENT))
-    // Le contenu ENTIER, pas l’extrait : un premier essai lisait les extraits, qui sont des fenetres
-    // tronquees, et le mot porteur pouvait se trouver juste apres la coupe -- 4/40 au lieu de 25/40.
-    /*
-     * COMBIEN DE FOIS, et non PLUS SEULEMENT si. Une conversation qui traite le sujet nomme le mot
-     * plusieurs fois ; celle qui l’effleure une seule.
-     *
-     * Anatomie mesuree des cinq derniers echecs : dans QUATRE, les trois premieres conversations
-     * portaient AUSSI le porteur. Le signal binaire ne discriminait donc plus rien -- ces termes sont
-     * portes par 14 a 94 conversations, tout le monde etait dans le groupe « porte », et a l’interieur
-     * c’est le score seul qui decidait. Le compte redonne du relief la ou la presence est saturee.
-     *
-     *   cap    mot@8   phrase top-3   duree mediane
-     *     -    38/40      35/40           70 ms      (presence binaire)
-     *     2    39/40      35/40           76 ms
-     *     3    39/40      36/40           89 ms      <- retenu
-     *     5    39/40      36/40          105 ms
-     *    12    39/40      36/40          118 ms
-     *
-     * Le cap est indispensable : sans lui, un message qui repete le mot cent fois coute cent fois
-     * plus cher pour une information qu’on a des la troisieme. Au-dela de 3 on ne gagne plus rien et
-     * on paie -- ce calcul est synchrone a chaque tour de chat, et 89 ms approche deja du seuil de
-     * perception.
-     */
-    const OCCURRENCES_UTILES = 3
-    // Construite une seule fois : la recompiler par message coutait plus que le test lui-meme.
-    const motEntier = new RegExp(`(^|[^a-z0-9_.:-])${porteur}([^a-z0-9_.:-]|$)`, 'u')
-    // fix-ok: cause mesurée — `porte` relisait chaque fil candidat par `this.get` : une recherche faisait
-    // des lectures disque des fils archivés (le test « sans relire le disque » comptait ces lectures avant
-    // correction). Les fils sont déjà en mémoire, ou en version texte pour les archivés.
-    const parId = new Map(this.filsSansTri().map((fil) => [fil.id, fil] as const))
-    const porte = function* (id: string): Generator<void, number, void> {
-      const conversation = parId.get(id)
-      if (!conversation) return 0
-      let n = 0
-      /** Le mot ENTIER a-t-il ete vu ? Le bonus s'ajoute UNE fois, apres le comptage. */
-      let exact = false
-      for (const message of conversation.messages) {
-        // Une seule lecture : un message archivé relit son texte dans la base à chaque accès.
-        const contenu = message.content
-        if (typeof contenu !== 'string') continue
-        if (cadence.arret()) yield
-        const texte = replier(contenu)
-        /*
-         * LA FORME EXACTE VAUT LE PLAFOND D'OCCURRENCES.
-         *
-         * La recherche procede par RADICAL, ce qui est son contrat : demander « recurrent » doit
-         * ramener les conversations qui parlent de recurrence. Mais a qualite egale, celle qui emploie
-         * le mot EXACT traite plus surement le sujet que celle qui n'en porte qu'une variante.
-         *
-         * Mesure du 2026-08-26, les quatre derniers echecs de l'oracle strict : les trois conversations
-         * ramenees ne portaient QUE des variantes (recurrence, segmentation, disabled), alors que les
-         * cibles employaient le mot exact. Le comptage par sous-chaine ne les distinguait pas.
-         *
-         *   bonus   oracle strict (120)   oracle morphologique (106)
-         *       0        116/120                106/106
-         *       1        119/120                106/106
-         *       3        120/120                106/106   <- retenu
-         *       5           -                   106/106
-         *
-         * Trois, soit `OCCURRENCES_UTILES` : une conversation qui dit le mot exactement UNE fois pese
-         * autant qu'une autre qui le mentionne en variante jusqu'au plafond. Le gain ne coute rien sur
-         * l'oracle morphologique -- les variantes legitimes ne sont pas sacrifiees, elles passent
-         * derriere l'exact quand il existe, et devant tout le reste sinon.
-         */
-        if (!exact && motEntier.test(texte)) exact = true
-        let i = texte.indexOf(porteur)
-        while (i !== -1) {
-          n += 1
-          if (n >= OCCURRENCES_UTILES)
-            return n + (exact || motEntier.test(texte) ? OCCURRENCES_UTILES : 0)
-          i = texte.indexOf(porteur, i + porteur.length)
-        }
-      }
-      return n + (exact ? OCCURRENCES_UTILES : 0)
-    }
-    const marques: Array<{ c: ConversationRecherche & { score: number }; porte: number }> = []
-    for (const c of candidats) marques.push({ c, porte: yield* porte(c.id) })
-    marques.sort((a, b) => b.porte - a.porte)
-    /*
-     * UNE DEMANDE DEJA POSEE PASSE DEVANT LE MOT PORTEUR (2026-09-30).
-     *
-     * Le re-classement par mot porteur sert la demande qui NOMME un sujet parmi des mots d'adresse
-     * (« rappelle-moi ce qu'on a dit a propos de X ») : le score, sac de mots, y noie X. Il ne sert
-     * pas la demande qu'on REPOSE : un message d'un autre fil qui porte deja presque tous ses mots
-     * EST cette demande, deja faite. Or le compte d'occurrences du porteur (plafonne a 6) favorise
-     * les longues conversations qui repetent le mot, et faisait reculer le fil de la demande
-     * d'origine.
-     *
-     * Mesure `scripts/mesure-rappel-selectif.mts --verites-seules --diagnostic`, corpus reel (795
-     * conversations), 42 demandes reposees dont le fil d'origine est atteignable : ce fil est 1er
-     * 30 fois apres re-classement, 35 fois au score seul, 36 avec cette priorite. Reglage et mesure :
-     * COUVERTURE_REPOSEE.
-     *
-     * LE MESSAGE REPRIS DOIT PORTER LE MOT PORTEUR. Sans cette condition, « rappelle-moi ce qu'on a
-     * dit a propos de Y » couvre 4 mots sur 5 de « rappelle-moi ce qu'on a dit a propos de X » sans
-     * parler de X, et repasserait devant : exactement l'echec que le re-classement corrige.
-     */
-    const rangPorteur = demandes.indexOf(racine(porteur))
-    const bitPorteur = rangPorteur >= 0 ? 1 << rangPorteur : 0
-    const reposees =
-      demandes.length >= MOTS_MIN_DEMANDE_REPOSEE && bitPorteur
-        ? marques.filter(({ c }) =>
-            (masquesReposesParId.get(c.id) ?? []).some((masque) => (masque & bitPorteur) !== 0)
-          )
-        : []
-    const ordre = reposees.length
-      ? [
-          ...[...reposees].sort((a, b) => b.c.score - a.c.score),
-          ...marques.filter((m) => !reposees.includes(m))
-        ]
-      : marques
-    return ordre.slice(0, limite).map(({ c }) => c)
+    return this.recherche.searchAsync(terme, options)
   }
 
   /**
@@ -3144,7 +1538,7 @@ export class ConversationStore {
       ts: message.ts
     }))
     for (const message of conversation.messages) {
-      this.indexerMessage(conversation.id, message.content)
+      this.recherche.indexerMessage(conversation.id, message.content)
     }
     if (p.projectPath) this.rangerDansDossier(conversation.id, p.projectPath)
     conversation.updatedAt = this.now()
@@ -3187,7 +1581,8 @@ export class ConversationStore {
         const cible = this.conversations.get(fil.id)
         if (!cible) throw new Error(`fil ${fil.id} disparu pendant l'import`)
         Object.assign(cible, fil)
-        for (const message of cible.messages) this.indexerMessage(cible.id, message.content)
+        for (const message of cible.messages)
+          this.recherche.indexerMessage(cible.id, message.content)
         // Même raison que `importerTranscript` : des Mo écrits en différé, pas sur le fil principal.
         this.changed(cible.id, 'checkpoint')
         return cible
@@ -3238,14 +1633,8 @@ export class ConversationStore {
 
   /** Supprime une conversation. Retourne true si elle existait. */
   remove(id: string): boolean {
-    // Une conversation part : le corpus change de forme, les index sont remis à zéro et se reconstruisent par
-    // tranches à la prochaine recherche classée. Désinscrire le fil de l'index inverse ne suffit pas : le
-    // voisinage garde la présence de ses mots.
-    this.invaliderIndex()
-    // Le cache de tokenisation garde une entree par CONTENU vu, et les etats intermediaires du
-    // streaming en laissent beaucoup. Il n'etait purge nulle part : une conversation qui part est
-    // le bon moment pour le remettre a plat.
-    this.motsParMessage.clear()
+    // Le voisinage conserve les mots du fil retiré. Le prochain parcours le reconstruira.
+    this.recherche.oublierFil()
     // Un fil archivé non relu n'est qu'une entrée d'archive : sa suppression le retire d'ici aussi.
     const etaitRelu = this.conversations.delete(id)
     const etaitArchive = this.oublierArchive(id)

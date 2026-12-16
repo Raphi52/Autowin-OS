@@ -1,14 +1,21 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ConversationStore } from './conversations'
 import { ajouterConversation, bancDEssai, remplissage } from './recherche.test-helpers'
+import * as voisinage from './voisinage'
 
-/**
- * L'index de voisinage, lu sur le store : le banc mesure la rareté qu'il y calcule.
- *
- * fix-ok: cause mesurée — l'accesseur privé `voisinage()` a disparu du store (l'index vit dans `this.index`) :
- * l'ancien appel rendait `TypeError: store.voisinage is not a function` (rouge prouvé, 2 échecs sur 6).
- */
-type IndexLu = { index: { voisinage: { rarete: (m: string) => number } } }
+/** Observer le vrai calcul de rareté sans dépendre de l'emplacement privé de l'index. */
+function indexDuBanc(store: ConversationStore): voisinage.IndexVoisinage {
+  const creation = vi.spyOn(voisinage, 'creerVoisinage')
+  try {
+    store.search('amorce', { limite: 1 })
+    expect(creation).toHaveBeenCalledOnce()
+    const resultat = creation.mock.results[0]
+    if (resultat.type !== 'return') throw new Error('Index non construit')
+    return resultat.value
+  } finally {
+    creation.mockRestore()
+  }
+}
 
 /**
  * LE BANC D'ESSAI TIENT-IL SA PROMESSE ?
@@ -21,9 +28,10 @@ type IndexLu = { index: { voisinage: { rarete: (m: string) => number } } }
 describe('banc d’essai de la recherche', () => {
   it('la rarete y separe les mots courants du terme rare', () => {
     const store = bancDEssai({ conversations: 250 })
-    ajouterConversation(store, 'Cible', [`${remplissage(600)}\nzarbitro et zarbitro\n${remplissage()}`])
-    store.search('amorce', { limite: 1 })
-    const index = (store as unknown as IndexLu).index.voisinage
+    ajouterConversation(store, 'Cible', [
+      `${remplissage(600)}\nzarbitro et zarbitro\n${remplissage()}`
+    ])
+    const index = indexDuBanc(store)
 
     /*
      * L'assertion porte sur le RAPPORT, pas sur un seuil absolu.
@@ -50,8 +58,7 @@ describe('banc d’essai de la recherche', () => {
       const c = mini.create({ title: `B${i}`, provider: 'claude' })
       mini.append(c.id, { role: 'user', content: 'on avait decide ensemble cette semaine' })
     }
-    mini.search('amorce', { limite: 1 })
-    const index = (mini as unknown as IndexLu).index.voisinage
+    const index = indexDuBanc(mini)
     expect(index.rarete('projet')).toBe(index.rarete('zarbitro'))
   })
 
@@ -59,7 +66,10 @@ describe('banc d’essai de la recherche', () => {
     const a = bancDEssai({ conversations: 30, seed: 7 })
     const b = bancDEssai({ conversations: 30, seed: 7 })
     const textes = (s: ConversationStore): string =>
-      s.list().map((c) => c.messages.map((m) => String(m.content)).join('|')).join('#')
+      s
+        .list()
+        .map((c) => c.messages.map((m) => String(m.content)).join('|'))
+        .join('#')
     expect(textes(a)).toBe(textes(b))
   })
 })
@@ -148,8 +158,8 @@ describe('le banc sait faire echouer une recherche', () => {
     // Le terme OUVRE une longue phrase et ses variantes peuplent le bruit. Ce cas RATAIT -- il rendait
     // « Variante 24, Variante 23, Variante 22 » -- jusqu'au bonus de tete conditionnel. Si cette
     // assertion se remet a echouer, c'est ce bonus qui a ete perdu ou neutralise.
-    expect(porteCible('zarbitro avait ete evoque je ne sais plus quand ni dans quel contexte')).toBe(
-      true
-    )
+    expect(
+      porteCible('zarbitro avait ete evoque je ne sais plus quand ni dans quel contexte')
+    ).toBe(true)
   })
 })
