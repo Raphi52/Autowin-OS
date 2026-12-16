@@ -88,6 +88,7 @@ export class TaskStore {
           }
         }
       }
+      disableExhaustedSchedule(hydrated)
       this.tasks.set(hydrated.id, hydrated)
     }
     for (const occurrence of snapshot.occurrences) {
@@ -209,11 +210,12 @@ export class TaskStore {
           ? requireUpcomingOccurrence(input.schedule, timestamp)
           : undefined
     this.reconcilePastDueBeforeUpdate(current, timestamp)
-    const nextRunAt = plannedNextRunAt === undefined ? current.nextRunAt : plannedNextRunAt
     const task: ScheduledTask = {
       ...current,
       ...input,
-      nextRunAt,
+      // Sans nouvel horaire, conserver aussi l'extinction décidée en comptant les retards.
+      enabled: plannedNextRunAt === undefined ? current.enabled : input.enabled,
+      nextRunAt: plannedNextRunAt === undefined ? current.nextRunAt : plannedNextRunAt,
       updatedAt: timestamp
     }
     this.tasks.set(id, task)
@@ -525,6 +527,7 @@ export class TaskStore {
       this.createAlertOnce(occurrence, 'missed', summary, false)
     }
     task.nextRunAt = range.next
+    disableExhaustedSchedule(task)
     task.updatedAt = cutoff
     return occurrence
   }
@@ -564,6 +567,12 @@ export class TaskStore {
 
 export function hasOwn(value: object, key: PropertyKey): boolean {
   return Object.prototype.hasOwnProperty.call(value, key)
+}
+
+function disableExhaustedSchedule(task: ScheduledTask): void {
+  if (task.schedule && !task.watchdog && task.enabled && task.nextRunAt === null) {
+    task.enabled = false
+  }
 }
 
 function requireUpcomingOccurrence(schedule: StructuredSchedule, threshold: number): number {

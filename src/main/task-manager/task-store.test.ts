@@ -37,6 +37,55 @@ function input(overrides: Partial<ScheduledTaskInput> = {}): ScheduledTaskInput 
 }
 
 describe('Task Manager — store durable', () => {
+  const horaireUnique = {
+    ...input().schedule!,
+    recurrence: { unit: 'none' as const, interval: 1 }
+  }
+
+  it.each(['démarrage', 'modification'])(
+    'éteint une tâche dont l’unique échéance est manquée (%s)',
+    (cas) => {
+      let now = Date.parse('2026-08-03T09:29:00+02:00')
+      const store = new TaskStore({ now: () => now })
+      const task = store.create(input({ schedule: horaireUnique }))
+      now = Date.parse('2026-08-03T09:31:00+02:00')
+
+      if (cas === 'démarrage') store.markMissedThrough(task.id, now, 'Autowin était arrêté.')
+      else store.update(task.id, { title: 'Rapport renommé' })
+
+      expect(store.listOccurrences(task.id)).toEqual([
+        expect.objectContaining({ status: 'missed', scheduledFor: task.nextRunAt })
+      ])
+      expect(store.getTask(task.id)).toMatchObject({ enabled: false, nextRunAt: null })
+    }
+  )
+
+  it('éteint à la lecture une ancienne tâche sans échéance et conserve la surveillance', () => {
+    const path = fixturePath()
+    const source = new TaskStore({ now: () => 1000 })
+    const unique = source.create(input({ schedule: horaireUnique }))
+    const future = source.create(input())
+    const surveillance = source.create(
+      input({
+        schedule: undefined,
+        watchdog: {
+          source: { kind: 'app-event', events: ['task-failed'] },
+          guards: { dedupWindowMs: 60_000, maxTriggersPerHour: 4, maxChainDepth: 0, maxPerRoot: 20 }
+        }
+      })
+    )
+    const ancien = source.snapshot()
+    ancien.tasks.find(({ id }) => id === unique.id)!.nextRunAt = null
+    writeFileSync(path, JSON.stringify(ancien))
+
+    const relu = new TaskStore()
+    persistTaskStore(relu, path)
+
+    expect(relu.getTask(unique.id)).toEqual({ ...unique, enabled: false, nextRunAt: null })
+    expect(relu.getTask(future.id)).toEqual(future)
+    expect(relu.getTask(surveillance.id)).toEqual(surveillance)
+  })
+
   it('charge une ancienne tâche puis retire son authorityMode devenu inactif', () => {
     const seeded = new TaskStore({ now: () => 1000, id: () => 'task-legacy' })
     seeded.create(
@@ -109,11 +158,12 @@ describe('Task Manager — store durable', () => {
     expect(task.schedule).toBeUndefined()
   })
 
-  it('persiste les tâches et les recharge après redémarrage', () => {
+  it('persiste les tâches et les recharge après redémarrage', async () => {
     const path = fixturePath()
     const first = new TaskStore({ now: () => 1000, id: () => 'task-1' })
     persistTaskStore(first, path)
     first.create(input())
+    await expect(first.attendrePersistance?.()).resolves.toBe(true)
 
     const restarted = new TaskStore({ now: () => 2000, id: () => 'task-2' })
     persistTaskStore(restarted, path)
@@ -127,7 +177,7 @@ describe('Task Manager — store durable', () => {
     ])
   })
 
-  it('revendique une occurrence exactement une fois, même après redémarrage', () => {
+  it('revendique une occurrence exactement une fois, même après redémarrage', async () => {
     const path = fixturePath()
     const first = new TaskStore({ now: () => 1000, id: () => 'task-1' })
     persistTaskStore(first, path)
@@ -142,6 +192,7 @@ describe('Task Manager — store durable', () => {
       claimed: false,
       occurrence: expect.objectContaining({ id: occurrenceId, status: 'claimed' })
     })
+    await expect(first.attendrePersistance?.()).resolves.toBe(true)
 
     const restarted = new TaskStore({ now: () => 2000 })
     persistTaskStore(restarted, path)
@@ -151,7 +202,7 @@ describe('Task Manager — store durable', () => {
     })
   })
 
-  it('crée une seule alerte durable pour une échéance manquée et permet de l’acquitter', () => {
+  it('crée une seule alerte durable pour une échéance manquée et permet de l’acquitter', async () => {
     const path = fixturePath()
     const first = new TaskStore({
       now: () => 10_000,
@@ -176,6 +227,7 @@ describe('Task Manager — store durable', () => {
       })
     ])
     expect(first.acknowledgeAlert('alert-1')).toBe(true)
+    await expect(first.attendrePersistance?.()).resolves.toBe(true)
 
     const restarted = new TaskStore({ now: () => 20_000 })
     persistTaskStore(restarted, path)
@@ -242,6 +294,7 @@ describe('Task Manager — store durable', () => {
       expect.objectContaining({ missedCount: 1_441, lastMissedFor: now })
     ])
     expect(store.listAlerts()).toHaveLength(1)
+    expect(updated.enabled).toBe(true)
     expect(updated.nextRunAt).toBe(now + 60_000)
   })
 

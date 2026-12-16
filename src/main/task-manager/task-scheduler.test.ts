@@ -168,6 +168,31 @@ describe('Task Manager — ordonnanceur durable', () => {
     expect(h.store.getTask(task.id)?.nextRunAt).toBe(Date.parse('2026-08-06T07:30:00.000Z'))
   })
 
+  it('ne compte que les minutes strictement antérieures au démarrage', async () => {
+    const debut = Date.parse('2026-08-03T09:30:00+02:00')
+    const h = harness(debut - 120_000)
+    const task = h.store.create(
+      input('active-only', {
+        schedule: {
+          ...input('active-only').schedule!,
+          time: '09:29',
+          recurrence: { unit: 'minute', interval: 1 }
+        }
+      })
+    )
+    const scheduler = new TaskScheduler(h.store, h.dispatch, h.relay, h.clock)
+
+    await h.advanceTo(debut)
+    await scheduler.start()
+    await h.advanceTo(debut)
+
+    expect(h.store.listOccurrences(task.id)).toEqual([
+      expect.objectContaining({ scheduledFor: debut, status: 'completed' }),
+      expect.objectContaining({ scheduledFor: debut - 60_000, status: 'missed', missedCount: 1 })
+    ])
+    expect(h.dispatched).toEqual([`${task.id}@${debut}`])
+  })
+
   it('agrège 24 heures de retards à la minute en une seule occurrence', async () => {
     const firstDue = Date.parse('2026-08-03T07:30:00.000Z')
     const scenario = async (
@@ -183,7 +208,8 @@ describe('Task Manager — ordonnanceur durable', () => {
         })
       )
       const scheduler = new TaskScheduler(h.store, h.dispatch, h.relay, h.clock)
-      await h.advanceTo(firstDue + heures * 60 * 60_000)
+      // La dernière minute doit déjà être passée au démarrage pour compter parmi les retards.
+      await h.advanceTo(firstDue + heures * 60 * 60_000 + 1)
       const depart = performance.now()
       await scheduler.start()
       return { h, task, ms: performance.now() - depart }
@@ -282,6 +308,38 @@ describe('Task Manager — ordonnanceur durable', () => {
     })
     expect(h.store.listAlerts()).toHaveLength(1)
     expect(h.store.getTask(task.id)?.nextRunAt).toBe(Date.parse('2026-08-04T07:30:00.000Z'))
+  })
+
+  it('exécute 09:31 pendant que la tâche Windows de 09:30 tourne jusqu’à 09:32', async () => {
+    const debut = Date.parse('2026-08-03T09:30:00+02:00')
+    const h = harness(debut - 60_000)
+    const a = h.store.create(input('windows'))
+    const b = h.store.create(
+      input('active-only', { schedule: { ...input('active-only').schedule!, time: '09:31' } })
+    )
+    const demandee = `${a.id}@${debut}`
+    const suivante = `${b.id}@${debut + 60_000}`
+    const envois = vi.spyOn(h.dispatch, 'run').mockImplementationOnce(async () => {
+      await h.advanceTo(debut + 60_000)
+      await h.advanceTo(debut + 120_000)
+      return { status: 'completed' }
+    })
+    const scheduler = new TaskScheduler(h.store, h.dispatch, h.relay, h.clock)
+
+    await h.advanceTo(debut)
+    await scheduler.start(demandee)
+
+    expect(h.store.getOccurrence(suivante)).toMatchObject({
+      status: 'completed',
+      startedAt: debut + 60_000
+    })
+    expect(h.store.getOccurrence(demandee)).toMatchObject({
+      status: 'completed',
+      startedAt: debut,
+      finishedAt: debut + 120_000
+    })
+    expect(envois.mock.calls.map(([, occurrence]) => occurrence.id)).toEqual([demandee, suivante])
+    expect(h.store.listAlerts()).toEqual([])
   })
 
   it('honore l’occurrence demandée par le relais Windows puis refuse son doublon', async () => {
