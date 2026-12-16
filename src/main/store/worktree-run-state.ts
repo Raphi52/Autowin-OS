@@ -146,6 +146,13 @@ function isOptionalText(value: unknown): boolean {
   return value === undefined || typeof value === 'string'
 }
 
+export function accepteConflit(
+  verdict: WorktreeRunVerdict,
+  publication: WorktreePublicationState
+): boolean {
+  return verdict === 'green' && publication === 'blocked'
+}
+
 function isRecord(
   value: unknown,
   cheminsAcceptes: (runId: string) => string[]
@@ -166,8 +173,7 @@ function isRecord(
       ? true
       : FULL_SHA.test(candidate.conflictBaseSha ?? '') &&
         FULL_SHA.test(candidate.conflictAgentSha ?? '') &&
-        publication === 'blocked' &&
-        verdict === 'green'
+        accepteConflit(verdict, publication)
   const requiresPublishedSha = publication === 'published' || publication === 'cleanup-pending'
   return (
     candidate.version === 1 &&

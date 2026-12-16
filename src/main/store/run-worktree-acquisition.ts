@@ -381,9 +381,6 @@ export class AcquisitionDesCopies {
     this.mettreAuTravail(tracked, cwd)
     tracked.endedAtMs = undefined
     tracked.conflictWith = undefined
-    tracked.conflictFile = undefined
-    tracked.conflictBaseSha = undefined
-    tracked.conflictAgentSha = undefined
     tracked.publishedSha = undefined
     tracked.publicationAgentSha = undefined
     tracked.publicationBaseSha = undefined

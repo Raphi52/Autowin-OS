@@ -11,11 +11,12 @@ import { raisonDeLErreur } from '../../shared/raison-de-l-erreur'
 import type { WorktreeAgentActivity, WorktreeState } from '../../shared/worktree-activity-model'
 import { delaiDeReprise, ESSAIS_MAX } from './delai-de-reprise'
 import type { WorktreeManager, WorktreeRunContext } from './worktree-manager'
-import type {
-  WorktreePublicationState,
-  WorktreeRunRecord,
-  WorktreeRunStateStore,
-  WorktreeRunVerdict
+import {
+  accepteConflit,
+  type WorktreePublicationState,
+  type WorktreeRunRecord,
+  type WorktreeRunStateStore,
+  type WorktreeRunVerdict
 } from './worktree-run-state'
 
 /** Les gestes du gestionnaire de copies dont le coordinateur a besoin ; un double de test en donne le minimum. */
@@ -337,6 +338,13 @@ export class SuiviDesRuns {
     tracked.verdict = verdict
     tracked.publication = publication
     tracked.detail = detail
+    // Une reprise peut passer directement du conflit à la préparation de la fusion.
+    // Seules les références de publication restent utiles une fois le blocage levé.
+    if (!accepteConflit(verdict, publication)) {
+      tracked.conflictFile = undefined
+      tracked.conflictBaseSha = undefined
+      tracked.conflictAgentSha = undefined
+    }
     // BATTEMENT, posé avant le retour anticipé : sinon un run sans copie n'en aurait jamais.
     tracked.derniereVieMs = this.now()
     if (!this.stateStore || !tracked.isMutation) return
