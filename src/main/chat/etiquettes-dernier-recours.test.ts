@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { zoneDuTourDeChat } from '../app/source-process-principal.test-helpers'
+import type { PilotEvent } from '../agent-pilot/agent-pilot'
+import { ParoleDuPilote } from './pilot-evenements'
 
 /**
  * LES ÉTIQUETTES D'ACTION SONT UN DERNIER RECOURS — deux garanties qui ne valent qu'ENSEMBLE.
@@ -13,39 +14,35 @@ import { zoneDuTourDeChat } from '../app/source-process-principal.test-helpers'
  *   · aucune étiquette quand une vraie réponse existe ;
  *   · jamais de bulle vide quand elle n'existe pas.
  *
- * Le test lit le SOURCE faute de pouvoir invoquer ce module (il construit toute l'application au
- * chargement). C'est un pis-aller assumé : il vérifie l'ORDRE des replis, pas leur effet. La mesure
- * sur l'app reste l'autorité.
+ * Joué sur `ParoleDuPilote`, qui compose le texte du tour : tant que ce code vivait dans un module
+ * impossible à charger, ce test ne pouvait que relire son source.
  */
-// La ZONE du tour de chat, pas un chemin : ce code a quitte `index.ts` pour
-// `chat/run-pilot-chat.ts` le 2026-09-02.
-const source = zoneDuTourDeChat()
+const GESTE: PilotEvent = { kind: 'command', name: 'verify' }
+
+function parole(...evenements: PilotEvent[]): ParoleDuPilote {
+  const recue = new ParoleDuPilote('')
+  for (const evenement of evenements) recue.recevoir(evenement)
+  return recue
+}
 
 describe('étiquettes d’action : dernier recours, jamais devant une vraie réponse', () => {
-  it('les étiquettes ne sont PAS poussées dans le tampon du texte parlé', () => {
-    // La faute d'origine : `spoken.push('[a exécuté …]')` les mêlait au texte du modèle.
-    expect(source).not.toMatch(/spoken\.push\(`\[a exécuté/)
-    expect(source).toMatch(/etiquettesAction\.push\(`\[a exécuté/)
+  it.each<[string, PilotEvent]>([
+    ['diffusée en direct', { kind: 'delta', streamId: 's', text: 'Le tri est corrigé.' }],
+    ['rendue d’un bloc', { kind: 'think', text: 'Le tri est corrigé.' }],
+    ['donnée à la clôture', { kind: 'done', text: 'Le tri est corrigé.' }]
+  ])('une réponse %s part seule, sans étiquette', (_cas, reponse) => {
+    expect(parole(GESTE, reponse).texte).toBe('Le tri est corrigé.')
   })
 
-  it('chaque repli place les étiquettes en DERNIER, après le vrai texte', () => {
-    /*
-      Les espaces sont NORMALISÉS avant de juger, et c'est une correction : la première version
-      raisonnait ligne par ligne, or prettier éclate ces replis sur plusieurs lignes. Le test tombait
-      donc sur un formatage, pas sur un défaut — un faux rouge, aussi trompeur qu'un faux vert.
-    */
-    const compact = source.replace(/\s+/g, ' ')
-    const replis = compact.split('text:').filter((bout) => bout.includes('etiquettesAction.join'))
-    expect(replis.length).toBeGreaterThanOrEqual(4)
-    for (const repli of replis) {
-      const debut = repli.slice(0, repli.indexOf('etiquettesAction.join'))
-      // Le vrai texte doit être consulté AVANT les étiquettes, dans la même expression de repli.
-      expect(debut).toContain('spoken.join')
-    }
+  it('l’extrait du registre suit la même règle', () => {
+    const reponse: PilotEvent = { kind: 'think', text: 'Le tri est corrigé.' }
+    expect(parole(GESTE, reponse).extrait).toBe('Le tri est corrigé.')
+    expect(parole(GESTE).extrait).toBe('[a exécuté verify]')
   })
 
-  it('le filet anti-bulle-vide SUBSISTE : les étiquettes restent un repli, pas une suppression', () => {
-    // Les retirer sans repli rouvrirait la bulle vide — le défaut que ce filet corrigeait.
-    expect(source).toContain('etiquettesAction.join')
+  it('le filet anti-bulle-vide SUBSISTE : un tour qui n’a fait qu’agir dit ce qu’il a fait', () => {
+    expect(parole(GESTE, { kind: 'command', name: 'navigate' }, { kind: 'done' }).texte).toBe(
+      '[a exécuté verify]\n[a exécuté navigate]'
+    )
   })
 })

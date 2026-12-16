@@ -1,0 +1,942 @@
+import {
+  type PlanDeLots,
+  type EtatDuLot,
+  type LotDuPlan,
+  type IssueDuTour,
+  type ActiviteDeRun,
+  CRITERE_MIN,
+  MOTIF_MAX,
+  RENVOIS_MAX,
+  RAISON_MAX,
+  LIBELLE_STATUT,
+  planSuspendu,
+  LIBELLE_ETAT,
+  listeDeLots,
+  pluriel,
+  nombreRenvois,
+  normaliserChemin,
+  prerequisDe,
+  paralleleRelu
+} from './plan-de-lots-contrats'
+import {
+  examinerFinDeTour,
+  refusDuCompte,
+  resultatDePublication,
+  raisonDAttenteDePublication,
+  verifierPreuveEtEcart
+} from './plan-de-lots-preuves'
+
+/**
+ * Les lots qui peuvent partir MAINTENANT, dans l'ordre du plan : places libres (parallélisme),
+ * budget de tours restant, tous les prérequis (« apres ») faits, et aucun fichier annoncé en commun
+ * avec un lot en cours. Un lot bloqué par un fichier ou un prérequis laisse passer le suivant qui
+ * est libre, sans prendre de place ni réserver ses fichiers.
+ *
+ * `filOccupe` : un lot qui repart dans SON fil (relance, reprise) attend tant qu'un tour y tourne,
+ * sans prendre de place. Sinon un agent repris après un redémarrage et un nouvel agent écriraient
+ * dans la même session (objection du juge).
+ */
+export function lotsAPartir(plan: PlanDeLots, filOccupe?: (fil: string) => boolean): number[] {
+  if (plan.statut !== 'en-cours') return []
+  const enCours = plan.lots.filter((l) => l.etat === 'en-cours')
+  let places = plan.parallele - enCours.length
+  let budget = plan.plafondTours - plan.toursLances
+  const pris = fichiersPris(enCours)
+  const etats = new Map(plan.lots.map((l) => [l.rang, l.etat]))
+  const partants: number[] = []
+  for (const lot of plan.lots) {
+    if (places <= 0 || budget <= 0) break
+    if (lot.etat !== 'a-faire') continue
+    if (prerequisRestants(lot, etats).length) continue
+    if (lot.fil && filOccupe?.(lot.fil)) continue
+    // Un lot à branche écrit dans SA copie : ses fichiers ne croisent pas ceux du dossier du chef.
+    if (!lot.branche && conflitDeFichiers(lot, pris)) continue
+    reserverFichiers(pris, lot)
+    partants.push(lot.rang)
+    places--
+    budget--
+  }
+  return partants
+}
+
+/** Chemin normalisé → le lot qui le modifie, et le chemin tel qu'il l'a annoncé (pour l'écran). */
+type FichiersPris = Map<string, { rang: number; chemin: string }>
+
+/** Seules les branches séparées peuvent écrire en même temps dans les mêmes fichiers. */
+function fichiersPris(lots: readonly LotDuPlan[]): FichiersPris {
+  const pris: FichiersPris = new Map()
+  for (const lot of lots) reserverFichiers(pris, lot)
+  return pris
+}
+
+function reserverFichiers(pris: FichiersPris, lot: LotDuPlan): void {
+  if (lot.branche) return
+  for (const chemin of lot.fichiers) pris.set(normaliserChemin(chemin), { rang: lot.rang, chemin })
+}
+
+const prerequisRestants = (lot: LotDuPlan, etats: ReadonlyMap<number, EtatDuLot>): number[] =>
+  prerequisDe(lot).filter((r) => etats.get(r) !== 'fait')
+
+/** Le premier lot qui tient un fichier de `lot`, et les chemins qu'ils annoncent tous les deux. */
+function conflitDeFichiers(
+  lot: LotDuPlan,
+  pris: FichiersPris
+): { rang: number; fichiers: string[] } | undefined {
+  let conflit: { rang: number; fichiers: string[] } | undefined
+  for (const f of lot.fichiers) {
+    const tenu = pris.get(normaliserChemin(f))
+    if (!tenu) continue
+    if (!conflit) conflit = { rang: tenu.rang, fichiers: [] }
+    if (tenu.rang === conflit.rang) conflit.fichiers.push(tenu.chemin)
+  }
+  return conflit
+}
+
+/** Pourquoi un lot « à faire » d'un plan en cours ne part pas encore. */
+export type AttenteDuLot =
+  /** Ses prérequis (« apres ») qui ne sont pas encore faits. */
+  | { genre: 'prerequis'; rangs: number[] }
+  /** Un lot en cours modifie les mêmes fichiers : ils ne tournent pas en même temps. */
+  | { genre: 'fichiers'; rang: number; fichiers: string[] }
+  /** Toutes les places (`parallele`) sont prises. */
+  | { genre: 'place' }
+  /** Le plan a lancé tous les tours de son plafond. */
+  | { genre: 'plafond' }
+
+/**
+ * La raison d'attente d'un lot, tirée des MÊMES règles que `lotsAPartir` (2026-11-21 : le lot 11
+ * affichait « après 9 » alors que le 9 était fait ; il attendait en réalité le lot 10, qui modifiait
+ * le même dossier — « si on peut pas paralléliser, faut être cohérent sur pourquoi »).
+ * Ordre : prérequis, puis fichiers, puis place, puis plafond — la raison qui durera le plus
+ * longtemps d'abord. `undefined` : rien ne le retient, il part au prochain passage du coordinateur.
+ */
+export function attenteDuLot(plan: PlanDeLots, lot: LotDuPlan): AttenteDuLot | undefined {
+  if (plan.statut !== 'en-cours' || lot.etat !== 'a-faire') return undefined
+  const etats = new Map(plan.lots.map((l) => [l.rang, l.etat]))
+  const restants = prerequisRestants(lot, etats)
+  if (restants.length) return { genre: 'prerequis', rangs: restants }
+  const enCours = plan.lots.filter((l) => l.etat === 'en-cours')
+  const conflit = conflitDeFichiers(lot, fichiersPris(enCours))
+  if (conflit) return { genre: 'fichiers', ...conflit }
+  if (enCours.length >= plan.parallele) return { genre: 'place' }
+  if (plan.toursLances >= plan.plafondTours) return { genre: 'plafond' }
+  return undefined
+}
+
+const avecLot = (plan: PlanDeLots, rang: number, modif: Partial<LotDuPlan>): PlanDeLots => ({
+  ...plan,
+  lots: plan.lots.map((l) => (l.rang === rang ? { ...l, ...modif } : l))
+})
+
+/** Le lot `rang` part dans `fil` : il compte un tour, AVANT le lancement (la place est réservée). */
+export function marquerLance(
+  plan: PlanDeLots,
+  rang: number,
+  fil: string,
+  maintenant: number
+): PlanDeLots {
+  // Une relance garde l'heure du PREMIER départ (plan-59c9ac57, lot 3 portait 12:19
+  // au lieu de 09:15). La durée compte donc l'attente entre deux passages.
+  const premierDebut = plan.lots.find((l) => l.rang === rang)?.debut
+  const p = avecLot(plan, rang, {
+    etat: 'en-cours',
+    fil,
+    tour: undefined,
+    raison: undefined,
+    debut: premierDebut ?? maintenant,
+    fin: undefined
+  })
+  return { ...p, toursLances: plan.toursLances + 1 }
+}
+
+/** Le tour du lot est connu (le lancement rend la main au DÉMARRAGE du tour). */
+export function noterTourDuLot(plan: PlanDeLots, rang: number, tour: string): PlanDeLots {
+  const lot = plan.lots.find((l) => l.rang === rang)
+  if (!lot || lot.etat !== 'en-cours' || lot.tour) return plan
+  return avecLot(plan, rang, { tour })
+}
+
+/**
+ * Les lots en échec (ou interrompus) qui retiennent des lots à faire, directement ou par une
+ * chaîne de prérequis eux-mêmes à faire — chacun avec les rangs qu'il bloque, dans l'ordre du plan.
+ */
+function blocagesParPrerequis(plan: PlanDeLots): Array<{ lot: LotDuPlan; bloques: number[] }> {
+  const parRang = new Map(plan.lots.map((l) => [l.rang, l]))
+  const bloques = new Map<number, { lot: LotDuPlan; rangs: Set<number> }>()
+  for (const lot of plan.lots) {
+    if (lot.etat !== 'a-faire') continue
+    // `vus` borne la remontée : un plan abîmé sur disque peut porter un cycle.
+    const vus = new Set<number>()
+    const remonter = (courant: LotDuPlan): void => {
+      for (const r of prerequisDe(courant)) {
+        const p = parRang.get(r)
+        if (!p || vus.has(r)) continue
+        vus.add(r)
+        if (p.etat === 'echec' || p.etat === 'interrompu') {
+          const b = bloques.get(r) ?? { lot: p, rangs: new Set<number>() }
+          b.rangs.add(lot.rang)
+          bloques.set(r, b)
+        } else if (p.etat === 'a-faire') remonter(p)
+      }
+    }
+    remonter(lot)
+  }
+  return [...bloques.values()]
+    .sort((a, b) => a.lot.rang - b.lot.rang)
+    .map((b) => ({ lot: b.lot, bloques: [...b.rangs].sort((x, y) => x - y) }))
+}
+
+const tousFaits = (plan: PlanDeLots): boolean =>
+  plan.lots.length > 0 && plan.lots.every((l) => l.etat === 'fait')
+
+export function jugementFinalAttendu(plan: PlanDeLots): boolean {
+  return plan.statut === 'en-cours' && !plan.jugementFinal && tousFaits(plan)
+}
+
+const enAttenteDuChef = (plan: PlanDeLots): number[] =>
+  plan.lots.filter((l) => l.etat === 'attend-chef').map((l) => l.rang)
+
+const attenteDuChef = (rangs: number[]): string =>
+  `${listeDeLots(rangs)} ${rangs.length > 1 ? 'attendent' : 'attend'} la réponse du chef.`
+
+function raisonDuPlafond(plan: PlanDeLots, attendent: number[]): string {
+  const restants = plan.lots.filter((l) => l.etat !== 'fait').length
+  const bilan = pluriel(restants, 'lot restant', 'lots restants')
+  return `plafond de ${plan.plafondTours} tours atteint : ${bilan}${attendent.length ? ' — ' + attenteDuChef(attendent) : '.'}`
+}
+
+/** Un arrêt de l’utilisateur et une suspension de quota priment sur la fin du dernier lot. */
+function statutApres(plan: PlanDeLots): PlanDeLots {
+  if (
+    tousFaits(plan) &&
+    ['en-cours', 'interrompu', 'plafond-atteint', 'bloque'].includes(plan.statut)
+  )
+    return statutDuJugement(plan)
+  if (
+    plan.lots.length &&
+    (plan.statut === 'en-cours' || plan.statut === 'interrompu') &&
+    plan.lots.every((l) => l.etat === 'fait' || l.etat === 'echec')
+  ) {
+    const echecs = plan.lots.filter((l) => l.etat === 'echec').map((l) => l.rang)
+    return {
+      ...plan,
+      statut: 'bloque',
+      raison: `Jugement final impossible tant que ${listeDeLots(echecs)} ${echecs.length > 1 ? 'sont' : 'est'} en échec.`
+    }
+  }
+  if (plan.statut !== 'en-cours' || plan.lots.some((l) => l.etat === 'en-cours')) return plan
+  return statutSansLotEnCours(plan)
+}
+
+function statutDuJugement(plan: PlanDeLots): PlanDeLots {
+  const avis = plan.jugementFinal
+  if (avis?.etat === 'accepte')
+    return { ...plan, statut: 'termine', raison: `Jugement final favorable — ${avis.detail}` }
+  if (avis && avis.etat !== 'en-cours') {
+    const motif = avis.etat === 'refuse' ? 'défavorable' : 'indisponible'
+    return { ...plan, statut: 'bloque', raison: `Jugement final ${motif} — ${avis.detail}` }
+  }
+  const raison = avis
+    ? 'Jugement final en cours.'
+    : 'Tous les lots sont faits. Jugement final en attente.'
+  return plan.statut === 'en-cours' && plan.raison === raison
+    ? plan
+    : { ...plan, statut: 'en-cours', raison }
+}
+
+function statutSansLotEnCours(plan: PlanDeLots): PlanDeLots {
+  // Un lot qui attend la réponse du chef n'est pas fini : le plan reste en cours tant qu'une relance
+  // est possible, et le DIT. Ni « terminé », ni « bloqué : un lot attendu a échoué ».
+  const attendent = enAttenteDuChef(plan)
+  if (attendent.length && plan.toursLances < plan.plafondTours)
+    return { ...plan, raison: attenteDuChef(attendent) }
+  if (lotsAPartir(plan).length) return plan
+  const aPublier = plan.lots.filter((l) => l.etat === 'attend-publication').map((l) => l.rang)
+  // Un lot qui attend sa publication n'a besoin d'aucun tour : le plan reste en cours, plafond
+  // épuisé ou non, et ses dépendants partiront quand son travail sera dans la base.
+  if (aPublier.length && attendent.length === 0) {
+    const qui = `${listeDeLots(aPublier)} ${aPublier.length > 1 ? 'attendent leur' : 'attend sa'}`
+    return {
+      ...plan,
+      raison: `${qui} publication : travail vérifié, gardé de côté jusqu’au commit des fichiers qui le bloquent.`
+    }
+  }
+  // Sans ce cas, un prérequis en échec faisait tomber le plan en « plafond atteint », où la
+  // relance du lot fautif est refusée (lot 2).
+  const blocages = plan.toursLances < plan.plafondTours ? blocagesParPrerequis(plan) : []
+  if (blocages.length) {
+    const qui = blocages.map(
+      (b) => `le lot ${b.lot.rang} (${LIBELLE_ETAT[b.lot.etat]}) bloque ${listeDeLots(b.bloques)}`
+    )
+    const relance = blocages.some((b) => b.lot.relanceManuelle)
+      ? 'seul le bouton « Relancer » peut reprendre les lots refusés sans relance'
+      : `relance-${blocages.length > 1 ? 'les' : 'le'} avec plan_de_lots (action « relancer »)`
+    return { ...plan, statut: 'bloque', raison: `${qui.join(' ; ')} — ${relance}.` }
+  }
+  const aRecevoir = plan.lots.filter((l) => l.etat === 'a-recevoir').map((l) => l.rang)
+  // Un lot rendu attend le geste du chef, qui ne coûte aucun tour : le plan reste en cours,
+  // plafond épuisé ou non. Sans ce cas, ses dépendants à faire faisaient tomber le plan en
+  // « plafond atteint ».
+  if (aRecevoir.length) {
+    const qui = `${listeDeLots(aRecevoir)} ${aRecevoir.length > 1 ? 'attendent' : 'attend'}`
+    return {
+      ...plan,
+      raison: `${qui} la réception du chef : la suite part à sa validation.`
+    }
+  }
+  return {
+    ...plan,
+    statut: 'plafond-atteint',
+    raison: raisonDuPlafond(plan, attendent)
+  }
+}
+
+/** Ce que le plan suspendu dit à l'utilisateur : la cause, et le geste qui la lève. */
+const suspensionPar = (
+  refus: 'quota' | 'connexion',
+  rang: number
+): Pick<PlanDeLots, 'suspension' | 'raison'> =>
+  refus === 'quota'
+    ? {
+        suspension: undefined,
+        raison: `limite de quota atteinte pendant le lot ${rang} : aucun lot ne repart seul.`
+      }
+    : {
+        suspension: 'connexion',
+        raison: `connexion du modèle refusée pendant le lot ${rang} : reconnecte le compte ou choisis-en un autre, puis « Reprendre ». Aucun lot ne repart seul.`
+      }
+
+/**
+ * Fin d'un tour dans le fil `fil`. Seule la fin du tour d'un lot EN COURS compte : une seconde
+ * annonce, un fil hors plan ou un autre tour du même fil ne changent rien (plan rendu tel quel).
+ * Exception : dans le fil d'un lot en ÉCHEC, un tour dont l'`orchestrate` est validé le rattrape.
+ * Un échec ne relance rien. Un mur de QUOTA suspend le plan entier : aucun lot ne repart seul.
+ *
+ * La preuve automatique fait partir les dépendants. Une simple réponse, même affirmative,
+ * laisse le lot « à recevoir » et ses dépendants attendent le chef.
+ *
+ * Exception : la fin du tour REPRIS d'un lot interrompu (son agent a survécu au redémarrage) est
+ * notée — sinon son résultat et son compte rendu étaient perdus (objection du juge).
+ * Le plan reste interrompu tant que des lots attendent encore. Un
+ * agent PERDU (mort avec l'app) n'apporte rien : le lot reste interrompu, « Reprendre » le relance.
+ *
+ * Un tour fini sans erreur dont la réponse se déclare bloquée (« ⛔ Bloqué », « ⚠️ Non résolu »)
+ * est un ÉCHEC, avec sa ligne de blocage pour raison : noté « fait », le chef ne le relançait pas.
+ * Seule la réponse visible compte, pas une suggestion invisible qui citerait le marqueur.
+ * Même chose pour un `orchestrate` en échec hors quota (copie de travail expirée) : le
+ * tour finit `ok` sur « Échec du workflow », et « fait » rendait le lot impossible à relancer.
+ *
+ * LIMITE D'USAGE (plan-c21413ba, 2026-10-28) : un lot coupé par le mur — erreur du tour
+ * OU de son `orchestrate` — est en ÉCHEC et REND son tour au plafond, qu'il n'a pas pu dépenser.
+ * Sans cela, 3 lots coupés étaient notés « fait » et épuisaient un plafond de 3 tours sans une
+ * ligne écrite. Le mur se lit sur ces erreurs seulement, jamais dans la réponse : un lot qui
+ * travaille sur la détection du quota cite la phrase dans son résumé.
+ *
+ * Une CONNEXION EXPIRÉE suit exactement la même règle (`refusDuCompte`) : seul le geste change.
+ */
+export function noterFinDeTour(
+  plan: PlanDeLots,
+  fil: string,
+  issue: IssueDuTour,
+  maintenant: number
+): { plan: PlanDeLots; effet: 'note' | 'deja-note' | 'hors-plan' | 'autre-tour'; lot?: LotDuPlan } {
+  const lot = plan.lots.find((l) => l.fil === fil)
+  if (!lot) return { plan, effet: 'hors-plan' }
+  const reprisApresRedemarrage =
+    lot.etat === 'interrompu' && issue.repris === true && issue.perdu !== true
+  // Lot en échec repris À LA MAIN dans son fil (hors « Relancer ») : un travail validé par le
+  // contrôle final le rattrape. Sans cela le tableau le gardait en échec et proposait de tout refaire.
+  const rattrapage =
+    lot.etat === 'echec' &&
+    issue.orchestrationReussie === true &&
+    (!issue.tour || issue.tour !== lot.tour)
+  if (lot.etat !== 'en-cours' && !reprisApresRedemarrage && !rattrapage)
+    return { plan, effet: 'deja-note', lot }
+  // Le tour du rattrapage n'est jamais celui du premier essai : ce contrôle ne vaut que pour l'essai.
+  if (!rattrapage && issue.tour && lot.tour && issue.tour !== lot.tour)
+    return { plan, effet: 'autre-tour', lot }
+  const { resultat, refusCompte } = examinerFinDeTour(plan.chef, issue)
+  // Un rattrapage sans preuve laisse l’échec d’origine intact et ne rend aucun tour.
+  if (rattrapage && resultat.etat !== 'fait') return { plan, effet: 'deja-note', lot }
+  let suivant = avecLot(plan, lot.rang, {
+    ...resultat,
+    fin: maintenant,
+    repriseEnFile: undefined,
+    runsAPublier: undefined
+  })
+  if (rattrapage && suivant.statut === 'bloque')
+    suivant = { ...suivant, statut: 'en-cours', raison: undefined }
+  // TOUR RENDU (2026-10-29, demande de l'utilisateur) : le mur de quota, et
+  // tout lancement qui n'a jamais démarré — premier départ ou relance par le chef, l'utilisateur ou
+  // un ordre. `marquerLance` compte le tour AVANT le lancement ; il n'a rien coûté. Une seule fois,
+  // même quand le refus de lancement vient lui-même du mur.
+  if (refusCompte || issue.nonDemarre === true)
+    suivant = { ...suivant, toursLances: Math.max(0, suivant.toursLances - 1) }
+  if (refusCompte && suivant.statut === 'en-cours')
+    suivant = { ...suivant, statut: 'suspendu-quota', ...suspensionPar(refusCompte, lot.rang) }
+  suivant = statutApres(suivant)
+  return { plan: suivant, effet: 'note', lot: suivant.lots.find((l) => l.rang === lot.rang) }
+}
+
+/** Un lot qui n'a pas pu partir (fil non créé) : en échec, sans compter de tour. */
+export function marquerEchec(
+  plan: PlanDeLots,
+  rang: number,
+  raison: string,
+  maintenant: number
+): PlanDeLots {
+  return statutApres(
+    avecLot(plan, rang, { etat: 'echec', raison: raison.slice(0, RAISON_MAX), fin: maintenant })
+  )
+}
+
+/** La demande de commit est partie (ou personne ne tient les fichiers) : la raison le dit. */
+export function noterDemandeDeCommit(
+  plan: PlanDeLots,
+  rang: number,
+  fichiers: readonly string[],
+  fils: readonly string[]
+): PlanDeLots {
+  const lot = plan.lots.find((l) => l.rang === rang)
+  if (!lot || lot.etat !== 'attend-publication') return plan
+  return avecLot(plan, rang, { raison: raisonDAttenteDePublication(fichiers, fils) })
+}
+
+/** Les états d'un run dont le travail est entré dans la base (`run-worktree-coordinator.ts`). */
+const RUN_PUBLIE: ReadonlySet<string> = new Set(['published', 'complete', 'cleanup-pending'])
+
+/**
+ * LE LOT SUIT SON TRAVAIL GARDÉ DE CÔTÉ. Pour chaque lot qui attend sa publication : un run de son
+ * fil vu BLOQUÉ est retenu. Seule sa publication avec contrôles réussis libère la suite.
+ * Sans résultat des contrôles, le chef garde la réception.
+ */
+export function suivreLesPublications(
+  plan: PlanDeLots,
+  activites: readonly ActiviteDeRun[],
+  maintenant: number
+): { plan: PlanDeLots; publies: number[] } {
+  let suivant = plan
+  const publies: number[] = []
+  for (const lot of plan.lots) {
+    if (lot.etat !== 'attend-publication' || !lot.fil) continue
+    const duFil = activites.filter((a) => a.conversationId === lot.fil)
+    if (!duFil.length) continue
+    const retenus = lot.runsAPublier ?? []
+    const publie = duFil.find(
+      (a) => retenus.includes(a.agentId) && RUN_PUBLIE.has(a.publication ?? '')
+    )
+    if (publie) {
+      const resultat = resultatDePublication(publie.verdict)
+      suivant = avecLot(suivant, lot.rang, {
+        ...resultat,
+        runsAPublier: undefined,
+        fin: maintenant
+      })
+      publies.push(lot.rang)
+      continue
+    }
+    const nouveaux = duFil
+      .filter((a) => a.publication === 'blocked' && a.verdict !== 'red')
+      .map((a) => a.agentId)
+      .filter((id) => !retenus.includes(id))
+    if (nouveaux.length)
+      suivant = avecLot(suivant, lot.rang, { runsAPublier: [...retenus, ...nouveaux] })
+  }
+  return { plan: publies.length ? statutApres(suivant) : suivant, publies }
+}
+
+export { statutApres as statutApresLancements }
+
+/** Un fil déjà repris par l’application au démarrage garde sa place, sans second lancement. */
+export function relireAuDemarrage(p: PlanDeLots, tourActif: (fil: string) => boolean): PlanDeLots {
+  const interrompu = interrompreAuDemarrage({
+    ...p,
+    parallele: paralleleRelu(p.parallele),
+    avertissements: p.avertissements ?? [],
+    // Une décision abîmée sur disque est sautée, pas le plan.
+    ...(p.decisions
+      ? {
+          decisions: p.decisions.filter(
+            (d) =>
+              !!d &&
+              typeof d.texte === 'string' &&
+              typeof d.de === 'string' &&
+              typeof d.le === 'number'
+          )
+        }
+      : {})
+  })
+  return interrompu.lots.reduce(
+    (plan, l) =>
+      l.fil && l.etat === 'interrompu' && tourActif(l.fil) ? adopterLotRepris(plan, l.fil) : plan,
+    interrompu
+  )
+}
+
+/**
+ * Redémarrage de l'app : un lot en cours a perdu son SUIVI, pas forcément son agent. Ce qui tournait
+ * ne repart pas seul ; un agent reconnu vivant ensuite remet son lot en cours (`adopterLotRepris`).
+ */
+export function interrompreAuDemarrage(plan: PlanDeLots): PlanDeLots {
+  const avis = plan.jugementFinal
+  // Ne jamais déduire un accord du seul état des lots ou repayer un avis devenu illisible.
+  if (avis !== undefined && tousFaits(plan)) {
+    if (
+      avis &&
+      avis.etat !== 'en-cours' &&
+      ['accepte', 'refuse', 'indisponible'].includes(avis.etat) &&
+      typeof avis.detail === 'string' &&
+      avis.detail.trim()
+    )
+      return plan
+    return statutApres({
+      ...plan,
+      statut: plan.statut === 'termine' ? 'en-cours' : plan.statut,
+      jugementFinal: {
+        etat: 'indisponible',
+        detail:
+          avis?.etat === 'en-cours'
+            ? 'Redémarrage pendant la relecture. Aucun résultat enregistré, aucun second appel automatique.'
+            : 'Décision illisible sur disque. Aucun second appel automatique.'
+      }
+    })
+  }
+  const tournait = plan.lots.some((l) => l.etat === 'en-cours')
+  // Les anciens bilans au plafond ne comptaient que les lots « à faire ».
+  if (!tournait && plan.statut === 'plafond-atteint') {
+    const raison = raisonDuPlafond(plan, enAttenteDuChef(plan))
+    return plan.raison === raison ? plan : { ...plan, raison }
+  }
+  // Aucun lot ne tournait : rien n'a été interrompu, le plan reste tel quel. Un lot qui attend le
+  // chef repart par son ordre, un lot qui attend sa publication par la base, un lot rendu par la
+  // réception du chef ; un plan mis en pause avant le redémarrage repart seul
+  // (`CoordinateurDesPlans.lancerApresDemarrage`).
+  if (!tournait) return plan
+  return {
+    ...plan,
+    statut: plan.statut === 'en-cours' ? 'interrompu' : plan.statut,
+    raison:
+      plan.statut === 'en-cours'
+        ? 'l’app a redémarré pendant le plan : reprends-le avec le bouton « Reprendre ».'
+        : plan.raison,
+    // La file des reprises meurt avec l'app : une reprise qui y attendait est à refaire.
+    lots: plan.lots.map((l) =>
+      l.etat === 'en-cours'
+        ? {
+            ...l,
+            etat: 'interrompu',
+            raison: 'l’app a redémarré pendant ce lot.',
+            repriseEnFile: undefined
+          }
+        : l
+    )
+  }
+}
+
+/** Lue par l'utilisateur dans le tableau et par le chef : un constat, pas une consigne. */
+export const RAISON_PAUSE_REDEMARRAGE =
+  'en pause : Autowin redémarre pour charger son nouveau code dès que les lots en cours ont fini ; le plan repart seul ensuite.'
+
+/**
+ * PAUSE AVANT UN REDÉMARRAGE (2026-11-14). Un redémarrage attend que plus rien ne tourne ; un plan
+ * qui relance un lot à chaque fin ne laisse jamais venir ce repos, et les correctifs du moteur ne
+ * prennent jamais effet pendant le plan (plan-d314ed3a : 5 correctifs inactifs). L'app ne lance donc
+ * plus de nouveau lot ; ce plan le DIT, seulement quand un lot allait partir — sinon rien n'est en
+ * pause, et le statut du plan se recalcule comme d'habitude.
+ */
+export function pauseAvantRedemarrage(
+  plan: PlanDeLots,
+  filOccupe?: (fil: string) => boolean
+): PlanDeLots {
+  if (!jugementFinalAttendu(plan) && lotsAPartir(plan, filOccupe).length === 0)
+    return finDeLaPause(plan)
+  return plan.raison === RAISON_PAUSE_REDEMARRAGE
+    ? plan
+    : { ...plan, raison: RAISON_PAUSE_REDEMARRAGE }
+}
+
+/** Le redémarrage est passé ou abandonné : la pause n'est plus dite. */
+export function finDeLaPause(plan: PlanDeLots): PlanDeLots {
+  return plan.raison === RAISON_PAUSE_REDEMARRAGE ? { ...plan, raison: undefined } : plan
+}
+
+const RAISON_REPRISE_EN_FILE =
+  'sa reprise attend son tour dans la file des reprises, après le redémarrage : rien ne tourne encore. « Relancer » le fait repartir tout de suite.'
+
+/**
+ * LE PLAN SUIT L'AGENT QUI A SURVÉCU (2026-10-30, demande de l'utilisateur). Vécu sur
+ * plan-b4358910 : l'app redémarre, l'agent du lot 1 continue, et le chef affiche « interrompu » à côté
+ * d'un fil qui tourne. Dès qu'un travail est reconnu dans le fil d'un lot (tour de chat repris, run
+ * rattaché ou relancé), ce lot redevient en cours, sans nouveau tour. Le plan repart avec lui SAUF
+ * s'il reste un lot interrompu : celui-là a perdu son agent, et seul « Reprendre » le relance.
+ *
+ * `tour` : le travail d'un AUTRE tour du même fil (ancien point de reprise) n'adopte pas le lot.
+ *
+ * Le premier geste d'une reprise qui attendait dans la file (`noterRepriseEnFile`) retire sa marque :
+ * un agent tourne désormais, le lot n'est plus relançable.
+ */
+export function adopterLotRepris(plan: PlanDeLots, fil: string, tour?: string): PlanDeLots {
+  const enFile = plan.lots.find((l) => l.fil === fil && l.etat === 'en-cours' && l.repriseEnFile)
+  if (enFile) {
+    const attendu = enFile.repriseEnFile?.tour
+    return tour && attendu && tour !== attendu
+      ? plan
+      : avecLot(plan, enFile.rang, { repriseEnFile: undefined, raison: undefined })
+  }
+  const lot = plan.lots.find((l) => l.fil === fil && l.etat === 'interrompu')
+  if (!lot || (tour && lot.tour && tour !== lot.tour)) return plan
+  const adopte = avecLot(plan, lot.rang, { etat: 'en-cours', raison: undefined })
+  return adopte.statut === 'interrompu' && !adopte.lots.some((l) => l.etat === 'interrompu')
+    ? { ...adopte, statut: 'en-cours', raison: undefined }
+    : adopte
+}
+
+/**
+ * LA REPRISE MISE EN FILE N'EST PAS UN AGENT AU TRAVAIL (plan-db54feb7, 12/11/2026). Au redémarrage, le
+ * travail d'un lot repart par la file des reprises, qui les fait passer une par une et chacune
+ * jusqu'à sa fin : celle du lot 1 y a attendu 5 h 14, fil muet, pendant que le tableau le disait en
+ * cours et que « relancer » répondait « rien à relancer ». Le lot est adopté comme avant — « Reprendre »
+ * n'y lance pas un second agent —, mais marqué : il se relance (`relancerLot`), et la reprise
+ * remplacée ne part plus (`repriseAbandonnee`). Un second appel pour le même lot ne change rien.
+ */
+export function noterRepriseEnFile(
+  plan: PlanDeLots,
+  fil: string,
+  tour: string | undefined,
+  maintenant: number
+): PlanDeLots {
+  if (plan.lots.some((l) => l.fil === fil && l.repriseEnFile)) return plan
+  const adopte = adopterLotRepris(plan, fil, tour)
+  if (adopte === plan) return plan
+  const lot = adopte.lots.find((l) => l.fil === fil && l.etat === 'en-cours')
+  if (!lot) return adopte
+  return avecLot(adopte, lot.rang, {
+    raison: RAISON_REPRISE_EN_FILE,
+    repriseEnFile: { depuis: maintenant, ...(tour ? { tour } : {}) }
+  })
+}
+
+/** Vrai quand la reprise de ce tour, encore en file, a été remplacée par une relance du lot. */
+export function repriseAbandonnee(plan: PlanDeLots, fil: string, tour?: string): boolean {
+  return plan.lots.some((l) => l.fil === fil && (l.reprisesAbandonnees ?? []).includes(tour ?? ''))
+}
+
+/**
+ * Les états d'où un lot se relance. `attend-publication` en est : c'est la sortie de l'utilisateur
+ * si personne ne commite les fichiers qui bloquent (le chef, lui, en est empêché par son outil,
+ * `plans-de-lots-app.ts`). Un lot en cours seulement quand sa reprise attend dans la file : rien ne tourne.
+ */
+export function lotRelancable(lot: LotDuPlan): boolean {
+  return (
+    lot.etat === 'echec' ||
+    lot.etat === 'interrompu' ||
+    lot.etat === 'attend-publication' ||
+    (lot.etat === 'en-cours' && lot.repriseEnFile !== undefined)
+  )
+}
+
+/**
+ * Reprise d'un plan suspendu (quota), interrompu (redémarrage) ou arrêté — GESTE DE L'UTILISATEUR
+ * (bouton du tableau), jamais automatique. Les lots interrompus repartent dans LEUR fil.
+ *
+ * `filOccupe` : un lot interrompu dont le fil tourne encore (agent repris après le redémarrage) est
+ * ADOPTÉ — remis en cours sans nouveau tour, sa fin le notera. Le relancer aurait mis un second
+ * agent dans la même session (objection du juge).
+ */
+export function reprendrePlan(
+  plan: PlanDeLots,
+  filOccupe?: (fil: string) => boolean
+): { ok: true; plan: PlanDeLots } | { ok: false; erreur: string } {
+  if (!['suspendu-quota', 'interrompu', 'arrete'].includes(plan.statut))
+    return { ok: false, erreur: `plan ${LIBELLE_STATUT[plan.statut]} : rien à reprendre.` }
+  const repris: PlanDeLots = {
+    ...plan,
+    statut: 'en-cours',
+    suspension: undefined,
+    raison: undefined,
+    lots: plan.lots.map((l): LotDuPlan => {
+      if (l.etat === 'interrompu' && l.fil && filOccupe?.(l.fil))
+        return { ...l, etat: 'en-cours', raison: undefined }
+      // Un lot coupé par le compte n'a pas échoué sur son contenu : il repart avec le plan.
+      return l.etat === 'interrompu' ||
+        (l.etat === 'echec' && !l.relanceManuelle && refusDuCompte(l.raison))
+        ? { ...l, etat: 'a-faire', raison: undefined, tour: undefined }
+        : l
+    })
+  }
+  return { ok: true, plan: statutApres(repris) }
+}
+
+function refusDeRelance(plan: PlanDeLots): { ok: false; erreur: string } | undefined {
+  if (plan.statut === 'suspendu-quota')
+    return {
+      ok: false,
+      erreur: `${planSuspendu(plan)} : seul l’utilisateur le reprend (bouton « Reprendre » du tableau).`
+    }
+  if (!['en-cours', 'termine', 'bloque'].includes(plan.statut))
+    return { ok: false, erreur: `plan ${LIBELLE_STATUT[plan.statut]} : relance impossible.` }
+  return undefined
+}
+
+function plafondDeRelance(plan: PlanDeLots): { ok: false; erreur: string } {
+  return {
+    ok: false,
+    erreur: `plafond de ${plan.plafondTours} tours atteint : relance impossible.`
+  }
+}
+
+/** Un ordre pour un lot rendu vaut refus. Pour un lot en attente, il porte la réponse à sa question. */
+export function repriseParOrdre(
+  plan: PlanDeLots,
+  lot: LotDuPlan,
+  prompt: string
+): ReturnType<typeof refuserLot> {
+  if (lot.etat === 'a-recevoir') return refuserLot(plan, lot.rang, prompt.slice(0, MOTIF_MAX))
+  if (lot.etat === 'a-faire' || lot.etat === 'attend-chef')
+    return reprendreLotEnAttente(plan, lot.rang)
+  return relancerLot(plan, lot.rang)
+}
+
+/**
+ * Le chef reprend par ordre un lot qui attend sa réponse ou une place. Une remise en file
+ * rejouerait la demande initiale sans la réponse. Les limites de lancement restent les mêmes.
+ */
+export function reprendreLotEnAttente(
+  plan: PlanDeLots,
+  rang: number
+): { ok: true; plan: PlanDeLots } | { ok: false; erreur: string } {
+  const lot = plan.lots.find((l) => l.rang === rang)
+  if (!lot || (lot.etat !== 'a-faire' && lot.etat !== 'attend-chef'))
+    return { ok: false, erreur: `le lot ${rang} n’attend ni place ni réponse du chef.` }
+  const refus = refusDeRelance(plan)
+  if (refus) return refus
+  if (plan.toursLances >= plan.plafondTours) return plafondDeRelance(plan)
+  return { ok: true, plan: { ...plan, statut: 'en-cours', raison: undefined } }
+}
+
+/**
+ * Relance d'un lot en échec ou interrompu, demandée par le chef. Elle consomme un tour du plafond.
+ * Refusée sur un plan suspendu par le quota : seul l'utilisateur reprend après la limite. Permise
+ * sur un plan BLOQUÉ : relancer le lot fautif est la seule sortie, ses dépendants suivront.
+ * Un lot dont la reprise attendait dans la file la voit abandonnée (`repriseAbandonnee`).
+ */
+export function relancerLot(
+  plan: PlanDeLots,
+  rang: number,
+  origine: 'chef' | 'tableau' = 'chef'
+): { ok: true; plan: PlanDeLots } | { ok: false; erreur: string } {
+  const lot = plan.lots.find((l) => l.rang === rang)
+  if (!lot)
+    return { ok: false, erreur: `lot ${rang} inconnu : le plan a ${plan.lots.length} lots.` }
+  const refus = refusDeRelance(plan)
+  if (refus) return refus
+  if (lot.etat === 'attend-chef')
+    return {
+      ok: false,
+      erreur: `le lot ${rang} attend la réponse du chef. Quand elle permet de reprendre, envoie-la avec ecrire_a_un_fil, nature « ordre ».`
+    }
+  if (!lotRelancable(lot))
+    return { ok: false, erreur: `le lot ${rang} est ${LIBELLE_ETAT[lot.etat]} : rien à relancer.` }
+  if (lot.relanceManuelle && origine !== 'tableau')
+    return {
+      ok: false,
+      erreur: `lot ${rang} refusé sans relance. Seul l’utilisateur peut choisir « Relancer » dans le tableau.`
+    }
+  if (plan.toursLances >= plan.plafondTours) return plafondDeRelance(plan)
+  const enFile = lot.repriseEnFile
+  const p = avecLot(plan, rang, {
+    etat: 'a-faire',
+    ...(origine === 'tableau' ? { renvois: 0, relanceManuelle: undefined } : {}),
+    raison: undefined,
+    tour: undefined,
+    ...(enFile
+      ? {
+          repriseEnFile: undefined,
+          reprisesAbandonnees: [...(lot.reprisesAbandonnees ?? []), enFile.tour ?? '']
+        }
+      : {})
+  })
+  return { ok: true, plan: { ...p, statut: 'en-cours', raison: undefined } }
+}
+
+/** Une réception individuelle peut débloquer le plan sans consommer un tour. */
+export function validerLot(
+  plan: PlanDeLots,
+  rang: number,
+  preuve: unknown,
+  maintenant: number,
+  ecart: unknown
+): { ok: true; plan: PlanDeLots } | { ok: false; erreur: string } {
+  const lot = plan.lots.find((l) => l.rang === rang)
+  if (!lot)
+    return { ok: false, erreur: `lot ${rang} inconnu : le plan a ${plan.lots.length} lots.` }
+  if (lot.etat !== 'echec' && lot.etat !== 'a-recevoir')
+    return {
+      ok: false,
+      erreur: `le lot ${rang} est ${LIBELLE_ETAT[lot.etat]} : seul un lot à recevoir ou en échec se valide.`
+    }
+  const controle = verifierPreuveEtEcart(
+    plan,
+    { du: `du lot ${rang}`, sujet: `le lot ${rang}`, critere: lot.critere },
+    preuve,
+    ecart
+  )
+  if (!controle.ok) return controle
+  const fait = avecLot(plan, rang, { ...controle.champs, fin: maintenant })
+  return {
+    ok: true,
+    plan: statutApres(
+      fait.statut === 'bloque' ? { ...fait, statut: 'en-cours', raison: undefined } : fait
+    )
+  }
+}
+
+/**
+ * CLÔTURE DIRECTE DU PLAN PAR LE CHEF : quand le chef a fini lui-même les lots restants (échecs et
+ * dépendants « à faire »), les valider un par un relançait aussitôt les dépendants alors que leur
+ * travail était déjà terminé, et `validerLot` refuse « à faire » pour protéger des erreurs de rang.
+ * Ici tous les lots encore ouverts passent « fait » ensemble avec les mêmes preuves et garde-fous,
+ * le plan attend le juge sans lancer de lot ni compter de tour, et les lots déjà faits restent
+ * intacts. Refusé tant qu'un lot tourne encore.
+ */
+export function clorePlan(
+  plan: PlanDeLots,
+  preuve: unknown,
+  maintenant: number,
+  ecart: unknown
+): { ok: true; plan: PlanDeLots; clos: number[] } | { ok: false; erreur: string } {
+  if (plan.statut === 'termine' || plan.statut === 'refuse' || plan.statut === 'remplace')
+    return { ok: false, erreur: `plan ${LIBELLE_STATUT[plan.statut]} : rien à clore.` }
+  const enCours = plan.lots.filter((l) => l.etat === 'en-cours').map((l) => l.rang)
+  if (enCours.length)
+    return {
+      ok: false,
+      erreur: `${listeDeLots(enCours)} ${enCours.length > 1 ? 'sont' : 'est'} encore en cours : attends leur fin ou arrête-les avant de clore le plan.`
+    }
+  const ouverts = plan.lots.filter((l) => l.etat !== 'fait').map((l) => l.rang)
+  if (!ouverts.length) return { ok: false, erreur: 'tous les lots sont déjà faits : rien à clore.' }
+  const controle = verifierPreuveEtEcart(plan, { du: 'du plan', sujet: 'le plan' }, preuve, ecart)
+  if (!controle.ok) return controle
+  const lots = plan.lots.map((l) =>
+    l.etat === 'fait'
+      ? l
+      : {
+          ...l,
+          ...controle.champs,
+          fin: maintenant,
+          runsAPublier: undefined,
+          repriseEnFile: undefined
+        }
+  )
+  return {
+    ok: true,
+    // Recevoir les lots ne donne pas au chef le droit de lever une pause de l’utilisateur.
+    plan: statutApres({
+      ...plan,
+      statut:
+        plan.statut === 'arrete' || plan.statut === 'suspendu-quota' ? plan.statut : 'en-cours',
+      lots
+    }),
+    clos: ouverts
+  }
+}
+
+/** Tours qu'une seule rallonge accorde au plus. */
+export const RALLONGE_MAX = 4
+
+/**
+ * RALLONGE DU PLAFOND (2026-12-14 : « ajoute un tour au plan et relance le lot 6 ») :
+ * seul « ajouter » montait le plafond, et seulement avec un lot neuf. Un lot arrivé au plafond en
+ * attendant le chef ne pouvait plus repartir. Le chef accorde ici des tours, à la demande de
+ * l'utilisateur, au plus autant que de lots sur toute la vie du plan. Sans lever de pause de
+ * l'utilisateur ni rouvrir un plan fini. Les lots repartent ensuite par leur voie habituelle.
+ */
+export function rallongerPlan(
+  plan: PlanDeLots,
+  tours: number
+): { ok: true; plan: PlanDeLots } | { ok: false; erreur: string } {
+  if (!Number.isInteger(tours) || tours < 1 || tours > RALLONGE_MAX)
+    return { ok: false, erreur: `« tours » : entier de 1 à ${RALLONGE_MAX} attendu.` }
+  if (!['en-cours', 'bloque', 'plafond-atteint'].includes(plan.statut))
+    return { ok: false, erreur: `plan ${LIBELLE_STATUT[plan.statut]} : aucun tour à accorder.` }
+  if (plan.lots.every((l) => l.etat === 'fait'))
+    return { ok: false, erreur: 'tous les lots sont faits : aucun tour à accorder.' }
+  const deja = plan.toursAccordes ?? 0
+  if (deja + tours > plan.lots.length)
+    return {
+      ok: false,
+      erreur: `${pluriel(deja, 'tour déjà accordé', 'tours déjà accordés')} : au plus ${plan.lots.length} sur la vie du plan, un par lot.`
+    }
+  const rouvert = plan.statut === 'plafond-atteint'
+  return {
+    ok: true,
+    plan: statutApres({
+      ...plan,
+      plafondTours: plan.plafondTours + tours,
+      toursAccordes: deja + tours,
+      statut: rouvert ? 'en-cours' : plan.statut,
+      raison: rouvert ? undefined : plan.raison
+    })
+  }
+}
+
+/** Un renvoi dépense un tour au départ. Un refus sans renvoi garde le résultat et bloque ses dépendants. */
+export function refuserLot(
+  plan: PlanDeLots,
+  rang: number,
+  motif: unknown,
+  action: 'refuser' | 'bloquer' = 'refuser'
+): { ok: true; plan: PlanDeLots; blocage?: string } | { ok: false; erreur: string } {
+  const lot = plan.lots.find((l) => l.rang === rang)
+  if (!lot)
+    return { ok: false, erreur: `lot ${rang} inconnu : le plan a ${plan.lots.length} lots.` }
+  if (lot.etat !== 'a-recevoir')
+    return {
+      ok: false,
+      erreur: `le lot ${rang} est ${LIBELLE_ETAT[lot.etat]} : seul un lot à recevoir se refuse${lot.etat === 'echec' && !lot.relanceManuelle ? ' — un lot en échec se relance (action « relancer »)' : ''}.`
+    }
+  const texte = typeof motif === 'string' ? motif.trim() : ''
+  if (texte.length < CRITERE_MIN)
+    return {
+      ok: false,
+      erreur: `« motif » attendu (${CRITERE_MIN} caractères au moins) : ce qui manque au lot, constaté, et ce qu’il doit rendre.`
+    }
+  if (texte.length > MOTIF_MAX)
+    return { ok: false, erreur: `motif de ${texte.length} caractères : ${MOTIF_MAX} au plus.` }
+  if (plan.statut === 'suspendu-quota')
+    return {
+      ok: false,
+      erreur: `${planSuspendu(plan)} : le lot ne pourrait pas repartir. Dis à l’utilisateur ce qui manque ; il reprendra le plan (bouton « Reprendre »).`
+    }
+  // Comme une relance : un plan interrompu ou arrêté ne repart que par le geste de l'utilisateur.
+  if (!['en-cours', 'termine', 'bloque'].includes(plan.statut))
+    return {
+      ok: false,
+      erreur: `plan ${LIBELLE_STATUT[plan.statut]} : le lot ne pourrait pas repartir. Dis à l’utilisateur ce qui manque au lot ${rang}.`
+    }
+  const renvois = nombreRenvois(lot)
+  if (action === 'bloquer' || renvois >= RENVOIS_MAX) {
+    const limite = renvois >= RENVOIS_MAX ? ` après ${renvois} renvois` : ''
+    const blocage = `Lot ${rang} en échec sans relance${limite}. Seul l’utilisateur peut choisir « Relancer » dans le tableau.`
+    const echec = avecLot(plan, rang, {
+      etat: 'echec',
+      refus: texte,
+      relanceManuelle: true,
+      raison: `Refus sans relance${limite}. ${texte.replace(/\s+/g, ' ')}`.slice(0, RAISON_MAX)
+    })
+    return { ok: true, plan: statutApres(echec), blocage }
+  }
+  if (plan.toursLances >= plan.plafondTours)
+    return {
+      ok: false,
+      erreur: `plafond de ${plan.plafondTours} tours atteint : le lot ne pourrait pas repartir. Dis à l’utilisateur ce qui manque au lot ${rang}.`
+    }
+  const refuse = avecLot(plan, rang, {
+    etat: 'a-faire',
+    refus: texte,
+    renvois: renvois + 1,
+    raison: `refusé par le chef : ${texte.replace(/\s+/g, ' ')}`.slice(0, RAISON_MAX),
+    tour: undefined
+  })
+  return { ok: true, plan: statutApres({ ...refuse, statut: 'en-cours', raison: undefined }) }
+}

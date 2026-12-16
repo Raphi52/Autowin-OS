@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
 import { closingTurnDelivery, closingStreamId } from './turn-closing'
 
 /**
@@ -15,16 +14,15 @@ import { closingTurnDelivery, closingStreamId } from './turn-closing'
  * ici il n'arrive pas du tout.
  */
 describe('livraison du texte de clôture', () => {
-  it('rend un événement durable ET un événement live, même flux et même texte', () => {
+  // L'enregistrement ET l'envoi au fil vivant se jouent dans `turn-terminal-state.test.ts`.
+  it('rend le texte sur le flux de clôture du tour', () => {
     const livraison = closingTurnDelivery('turn-9', '  ⛔ Workflow BLOQUÉ par le gate  ')
 
-    expect(livraison?.durable).toEqual({
+    expect(livraison).toEqual({
       kind: 'delta',
       streamId: closingStreamId('turn-9'),
       text: '⛔ Workflow BLOQUÉ par le gate'
     })
-    // Le live n'est pas une option : sans lui, le fil reste muet jusqu'à la relecture du store.
-    expect(livraison?.live).toEqual(livraison?.durable)
   })
 
   /**
@@ -36,7 +34,7 @@ describe('livraison du texte de clôture', () => {
   it('livre la clôture d’un tour qui a déjà parlé, car son texte est NEUF', () => {
     const livraison = closingTurnDelivery('turn-9', 'verdict final', 'préambule déjà diffusé')
 
-    expect(livraison?.live.text).toBe('verdict final')
+    expect(livraison?.text).toBe('verdict final')
   })
 
   it('ne livre rien quand il n’y a rien à dire, ni quand le done ne fait que répéter le streamé', () => {
@@ -44,22 +42,6 @@ describe('livraison du texte de clôture', () => {
     expect(
       closingTurnDelivery('turn-9', 'déjà dit en streaming', 'déjà dit en streaming')
     ).toBeUndefined()
-  })
-
-  /**
-   * Le câblage, pas la logique : « calculé puis jeté à la frontière » est exactement le défaut vécu,
-   * et aucun test de comportement sur cette fonction ne peut l'attraper.
-   */
-  it('le process principal livre l’événement live, il ne persiste pas seulement le durable', () => {
-    // La ZONE du process principal, pas un chemin : ce cablage a quitte `index.ts` pour
-    // `src/main/chat/` (mesure du 2026-09-02).
-    const main = sourceProcessPrincipal()
-    const usage = main.slice(main.indexOf('closingTurnDelivery('))
-    expect(usage.length).toBeGreaterThan(0)
-    const bloc = usage.slice(0, 1200)
-    expect(bloc).toContain('livraison.durable')
-    expect(bloc).toContain('livraison.live')
-    expect(bloc).toContain('emitToLiveWindows')
   })
 })
 
@@ -83,11 +65,11 @@ describe('clôture d’orchestration déjà streamée', () => {
       `${streame}\n\nFait\n1. Le resultat demande a ete produit.`,
       streame
     )
-    expect(livraison?.durable.text).toBe('Fait\n1. Le resultat demande a ete produit.')
+    expect(livraison?.text).toBe('Fait\n1. Le resultat demande a ete produit.')
   })
 
   it('publie tout quand rien n’a été streamé (tour muet après orchestration)', () => {
     const livraison = closingTurnDelivery('turn-3', 'compte-rendu', '')
-    expect(livraison?.durable.text).toBe('compte-rendu')
+    expect(livraison?.text).toBe('compte-rendu')
   })
 })

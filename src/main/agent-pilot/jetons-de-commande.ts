@@ -1,6 +1,7 @@
 // Lecture des blocs de commande et de question émis par le modèle, et réparation d’un bloc cassé
 // sans ambiguïté, sorties telles quelles de agent-pilot.ts (lot 1).
 import { lireLaBalise } from '../../shared/balise-question'
+import { finObjetJson } from '../../shared/fin-objet-json'
 import { VisibleStreamFilter } from '../../shared/stream-markup-filter'
 
 const CONTROL_RE = /<(cmd|question)>\s*([\s\S]*?)\s*<\/\1>/g
@@ -47,7 +48,7 @@ export function normaliserFermeturesCmd(raw: string): string {
     const apresOuverture = start + 5
     let j = apresOuverture
     while (j < raw.length && /\s/.test(raw[j])) j++
-    const fin = raw[j] === '{' ? finObjetJson(raw, j) : -1
+    const fin = finObjetJson(raw, j)
     if (fin < 0) {
       out += raw.slice(i, apresOuverture)
       i = apresOuverture
@@ -71,21 +72,6 @@ export function normaliserFermeturesCmd(raw: string): string {
     out += raw.slice(i, start) + '<cmd>' + json + '</cmd>'
     i = fin + (parasites ? parasites[0].length : 0)
   }
-}
-
-function finObjetJson(raw: string, debut: number): number {
-  let profondeur = 0
-  let dansChaine = false
-  for (let k = debut; k < raw.length; k++) {
-    const c = raw[k]
-    if (dansChaine) {
-      if (c === '\\') k++
-      else if (c === '"') dansChaine = false
-    } else if (c === '"') dansChaine = true
-    else if (c === '{') profondeur++
-    else if (c === '}' && --profondeur === 0) return k + 1
-  }
-  return -1
 }
 
 /** Un objet `{name, args?}` que le dispatch sait executer. */

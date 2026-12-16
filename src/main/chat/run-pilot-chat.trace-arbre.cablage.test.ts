@@ -12,9 +12,11 @@ import { sourceDuPilote } from '../agent-pilot/source-du-pilote.test-helpers'
  *  - un geste fini de l'agent à chaque ligne d'état « X terminé - N s » ;
  *  - les deux en best-effort : une écriture d'observabilité ne casse jamais un tour.
  */
-const source = readFileSync(join(__dirname, 'run-pilot-chat.ts'), 'utf8')
+const tour = readFileSync(join(__dirname, 'run-pilot-chat.ts'), 'utf8')
+const activite = readFileSync(join(__dirname, 'pilot-activite.ts'), 'utf8')
+const evenements = readFileSync(join(__dirname, 'pilot-evenements.ts'), 'utf8')
 
-function bloc(debut: string, fin: string): string {
+function bloc(debut: string, fin: string, source = activite): string {
   const i = source.indexOf(debut)
   expect(i, `repère introuvable : ${debut}`).toBeGreaterThanOrEqual(0)
   const j = source.indexOf(fin, i)
@@ -30,16 +32,20 @@ describe('run-pilot-chat écrit la demande reçue et les gestes de l’agent', (
     expect(garde).toMatch(/!recovery && !continuation && last\?\.role === 'user'/)
     expect(garde).toContain('try {')
     // Avant le premier envoi au modèle : la demande est écrite avant que le pilote ne tourne.
-    expect(source.indexOf('evenementDemandeRecue({')).toBeLessThan(
-      source.indexOf("pilotEvent.kind === 'provider-status' && pilotEvent.text")
+    expect(tour).toMatch(
+      /trace\.demande\(last, Boolean\(recovery\), continuation\)[\s\S]*?await appelerPilote\(/
+    )
+    expect(activite.indexOf('evenementDemandeRecue({')).toBeLessThan(
+      activite.indexOf("pilotEvent.kind === 'provider-status' && pilotEvent.text")
     )
   })
 
   it('écrit un geste de l’agent pour chaque ligne d’état de fin, avec un identifiant unique', () => {
     const geste = bloc(
       "if (pilotEvent.kind === 'provider-status' && pilotEvent.text) {",
-      "if (pilotEvent.kind === 'think'"
+      'private appel('
     )
+    expect(evenements).toContain('trace.geste(event)')
     expect(geste).toContain('gesteDeLaLigne(pilotEvent.text)')
     expect(geste).toContain('evenementGesteAgent({')
     expect(geste).toContain('id: `${turnId}:geste:${randomUUID()}`')
@@ -55,7 +61,7 @@ describe('run-pilot-chat écrit la demande reçue et les gestes de l’agent', (
   })
 
   it('ne pousse pas la sortie entière des outils dans le flux en direct', () => {
-    const flux = bloc('const livePilotEvent = { ...pilotEvent }', "'pilot:event'")
+    const flux = bloc('const livePilotEvent = { ...pilotEvent }', "'pilot:event'", tour)
     expect(flux).toContain('delete livePilotEvent.detail')
   })
 })

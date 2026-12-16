@@ -1,50 +1,67 @@
-import { readFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { isolerTemp, PREFIXES_APPEL, type TempIsole } from '../fichiers/temp-isole.test-helpers'
+import { ClaudeCliAdapter } from './claude'
 
-/*
- * UN APPEL QUI N'A JAMAIS DEMARRE LAISSAIT SES TEMPORAIRES DERRIERE LUI.
- *
- * Tout le nettoyage de fin d'appel vivait dans le gestionnaire `close`. Or Node n'emet PAS `close`
- * quand le processus ne peut pas etre lance du tout (binaire introuvable, droits) : `error` est
- * alors la SEULE sortie. Les dossiers du system prompt et des reglages, crees AVANT le spawn,
- * restaient donc orphelins.
- *
- * MESURE du 2026-09-04 dans le dossier temporaire de l'installation : 39 `autowin-os-system-*` et
- * 39 `autowin-os-settings-*` abandonnes, apparies UN POUR UN — la signature exacte d'un couple perdu
- * par appel avorte — le plus recent date du jour meme.
- *
- * CE QUE CETTE GARDE EST, ET CE QU'ELLE N'EST PAS : elle lit le TEXTE du gestionnaire `error`, elle
- * n'execute pas un lancement rate. Monter un vrai spawn en echec demanderait un binaire absent et
- * une horloge ; le contrat qui compte tient en une question — « ce point de sortie appelle-t-il le
- * nettoyage ? » — et c'est exactement ce qui avait ete oublie. Une garde textuelle assumee vaut
- * mieux qu'aucune garde sur une fuite mesuree.
- */
-describe('claude — un lancement rate ne laisse pas de temporaires derriere lui', () => {
-  const source = readFileSync(join(__dirname, 'claude.ts'), 'utf8')
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...fs, rm: vi.fn(fs.rm) }
+})
 
-  const handlerError = (): string => {
-    const debut = source.indexOf("child.on('error'")
-    expect(debut).toBeGreaterThan(-1)
-    const fin = source.indexOf("child.once('close'", debut)
-    expect(fin).toBeGreaterThan(debut)
-    return source.slice(debut, fin)
-  }
+// Sur Windows, le processus introuvable produit error puis close. Une garde textuelle
+// sur le seul gestionnaire error ne voit ni la double suppression ni le retour prématuré.
+describe('claude — un lancement raté ne laisse pas de temporaires derrière lui', () => {
+  const prefixes = [...PREFIXES_APPEL, 'autowin-os-mcp-', 'autowin-os-attachments-']
+  let temp: TempIsole
+  let dossiers: string[]
 
-  it('la sortie sur erreur nettoie les temporaires de l’appel', () => {
-    expect(handlerError()).toContain('nettoyerTemporairesDeLAppel')
+  beforeEach(async () => {
+    temp = isolerTemp(prefixes)
+    vi.stubEnv('AUTOWIN_DETACHED_RUNS', '0')
+    vi.mocked(rm).mockClear()
+    dossiers = []
+    // Le chemin absolu dans le dossier vide exclut toute résolution vers un CLI installé.
+    const appel = new ClaudeCliAdapter({ bin: join(temp.racine, 'absent.exe') }).send(
+      [
+        {
+          role: 'user',
+          content: 'essai local',
+          attachments: [
+            { name: 'note.txt', mimeType: 'text/plain', kind: 'text', size: 3, content: 'abc' }
+          ]
+        }
+      ],
+      {
+        system: 'S'.repeat(5_000),
+        skillNodeTools: { mcpConfig: '{}', allowedTools: [], sansServeursUtilisateur: true },
+        observePrompt: () => {
+          dossiers = temp.lister()
+        }
+      }
+    )
+    await expect(appel.next()).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
-  it('elle nettoie AUSSI la config MCP et les pieces jointes — le jeton ne survit pas a l’appel', () => {
-    const bloc = handlerError()
-    expect(bloc).toContain('mcpConfigDir?.nettoyer()')
-    expect(bloc).toContain('materialized?.cleanup()')
+  afterEach(async () => {
+    await Promise.allSettled(vi.mocked(rm).mock.results.map((r) => r.value))
+    vi.unstubAllEnvs()
+    temp.demonter()
   })
 
-  it('elle n’ATTEND pas ce nettoyage : ce point de sortie doit rendre la main tout de suite', () => {
-    const bloc = handlerError()
-    // `await` ici retarderait `wake()` — c'est le gel de 1,6 s deja mesure le 2026-08-31.
-    expect(bloc).not.toContain('await nettoyerTemporairesDeLAppel')
-    expect(bloc).toContain('.catch(() => undefined)')
+  it.each(prefixes)('retire %s avant de rendre l’erreur', (prefixe) => {
+    expect(dossiers.some((nom) => nom.startsWith(prefixe))).toBe(true)
+    expect(temp.lister().some((nom) => nom.startsWith(prefixe))).toBe(false)
+  })
+
+  it('termine exactement une suppression asynchrone par dossier', () => {
+    expect(dossiers).toHaveLength(prefixes.length)
+    const suppressions = vi.mocked(rm).mock
+    for (const nom of dossiers) {
+      const chemin = join(temp.racine, nom)
+      expect(suppressions.calls.filter(([cible]) => cible === chemin)).toHaveLength(1)
+      const index = suppressions.calls.findIndex(([cible]) => cible === chemin)
+      expect(suppressions.settledResults[index]).toMatchObject({ type: 'fulfilled' })
+    }
   })
 })

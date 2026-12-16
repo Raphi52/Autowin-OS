@@ -57,25 +57,24 @@ export function closingStreamId(turnId: string): string {
 }
 
 /**
- * DURABLE ET LIVE, DÉCIDÉS ENSEMBLE — sinon le texte est écrit sur disque sans jamais atteindre le fil.
+ * UN SEUL ÉVÈNEMENT POUR LE DISQUE ET POUR LE FIL VIVANT — sinon le texte est écrit sans jamais s'afficher.
  *
  * MESURÉ le 2026-08-17 (tour « finis ça une bonne fois pour toutes ») : tout le texte
  * du tour tenait dans UNE part de flux `<turnId>:closing`, celle que la clôture écrit dans le store.
  * L'utilisateur n'a vu que la ligne du gate ; le reste n'est apparu qu'à l'envoi du message SUIVANT,
  * qui provoque une relecture du store. Cause : le renderer ne reçoit que l'événement `done`, et son
  * réducteur le réduit à `{ kind: 'done' }` — le texte du `done` y est jeté, par construction, pour ne
- * pas dupliquer ce qui a déjà été streamé. Le chemin frère `orchestrate-turn-persistence.ts` émet, lui,
- * un vrai `delta` : c'est le patron correct.
+ * pas dupliquer ce qui a déjà été streamé.
  *
  * La décision (dupliquer ou non) vit ICI et une seule fois : le renderer ne peut pas la reproduire, il
- * ne sait pas ce que le tour a déjà streamé. On rend donc les DEUX événements ensemble, avec le même
- * flux et le même texte — impossible d'en persister un sans livrer l'autre.
+ * ne sait pas ce que le tour a déjà streamé. L'appelant (`EvenementsDuPilote`) enregistre et diffuse ce
+ * même delta.
  */
 export function closingTurnDelivery(
   turnId: string,
   closingText: string | undefined,
   texteDejaStreame?: string
-): { durable: { kind: 'delta'; streamId: string; text: string }; live: { kind: 'delta'; streamId: string; text: string } } | undefined {
+): { kind: 'delta'; streamId: string; text: string } | undefined {
   const closing = closingText?.trim()
   if (!closing) return undefined
   /*
@@ -88,6 +87,5 @@ export function closingTurnDelivery(
    */
   const reste = resteADire(closing, texteDejaStreame ?? '')
   if (!reste) return undefined
-  const delta = { kind: 'delta' as const, streamId: closingStreamId(turnId), text: reste }
-  return { durable: delta, live: { ...delta } }
+  return { kind: 'delta', streamId: closingStreamId(turnId), text: reste }
 }

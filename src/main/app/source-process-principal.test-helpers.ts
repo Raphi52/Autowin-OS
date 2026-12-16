@@ -103,7 +103,10 @@ export function creerLecteurSource(racine: string = RACINE_MAIN): LecteurSource 
 
   const zoneDuTourDeChat = (): string => {
     const extrait = join(racine, 'chat', 'run-pilot-chat.ts')
-    if (existeFige(extrait)) return lire(extrait)
+    if (existeFige(extrait))
+      return [extrait, ...fichiersDuTourDeChat().filter((f) => /[\\/]pilot-[^\\/]+\.ts$/.test(f))]
+        .map((fichier) => lire(fichier))
+        .join('\n')
     const index = lire(join(racine, 'index.ts'))
     const debut = index.indexOf('const runPilotChat')
     const fin = index.indexOf("ipcMain.handle('os:pilotChat'")
@@ -145,7 +148,7 @@ export function sourceProcessPrincipal(): string {
 /**
  * La ZONE du tour de chat, bornée.
  *
- * Le module extrait quand il existe ; sinon la tranche d'`index.ts` entre la déclaration du runner
+ * Le module extrait quand il existe, avec ceux qu'il a lui-même donnés (`chat/pilot-*.ts`) ; sinon la tranche d'`index.ts` entre la déclaration du runner
  * et le canal IPC qui l'expose — les deux bornes historiques de ce code.
  */
 export function zoneDuTourDeChat(): string {

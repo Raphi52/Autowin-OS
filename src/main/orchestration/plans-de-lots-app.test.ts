@@ -108,6 +108,70 @@ const plan4 = {
   }))
 }
 
+describe('un plan enregistré avant les critères de réception', () => {
+  it('ne consomme aucun tour sans preuve et garde le jugement unique après relecture', async () => {
+    const ancien = {
+      id: 'plan-historique',
+      chef: 'conv-1',
+      titre: 'Historique',
+      cle: 'abc',
+      creeLe: 10,
+      parallele: 2,
+      plafondTours: 2,
+      toursLances: 1,
+      statut: 'en-cours',
+      lots: [
+        { rang: 1, titre: 'A', demande: 'Lire', fichiers: [], etat: 'a-recevoir', fil: 'conv-99' },
+        { rang: 2, titre: 'B', demande: 'Écrire', fichiers: [], etat: 'a-faire', apres: [1] }
+      ]
+    }
+    let jugements = 0
+    const b = banc({
+      contenu: JSON.stringify({ version: 1, plans: [ancien] }),
+      extra: {
+        jugerPlan: async () => {
+          jugements++
+          return { ok: true, detail: 'Vérifié ensemble.' }
+        }
+      }
+    })
+    expect(JSON.parse(b.stockage.contenu)).toEqual({
+      version: 1,
+      plans: [{ ...ancien, avertissements: [] }]
+    })
+    const avant = b.stockage.contenu
+    await expect(recevoir(b, 1, 'conv-99')).rejects.toThrow(/seul le fil chef/)
+    for (const action of ['valider', 'clore']) {
+      await expect(b.coord.outil('conv-1', { action, lot: 1, ecart: 'aucun' })).rejects.toThrow(
+        /preuve/
+      )
+      await expect(b.coord.outil('conv-1', { action, lot: 1, preuve: PREUVE })).rejects.toThrow(
+        /ecart/
+      )
+    }
+    expect(b.stockage.contenu).toBe(avant)
+    expect(b.lancements).toEqual([])
+    expect(jugements).toBe(0)
+    await recevoir(b, 1)
+    expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100'])
+    const fin = { ok: true, orchestrationReussie: true }
+    await Promise.all([
+      b.coord.surFinDeTour('conv-100', fin),
+      b.coord.surFinDeTour('conv-100', fin)
+    ])
+    const relu = new CoordinateurDesPlans(b.deps)
+    await relu.lancerApresDemarrage()
+    await relu.surFinDeTour('conv-100', fin)
+    expect(jugements).toBe(1)
+    expect(relu.plans()[0]).toMatchObject({
+      statut: 'termine',
+      toursLances: 2,
+      jugementFinal: { etat: 'accepte', detail: 'Vérifié ensemble.' }
+    })
+    expect(JSON.parse(b.stockage.contenu)).toEqual({ version: 1, plans: relu.plans() })
+  })
+})
+
 describe('CoordinateurDesPlans — dépôt et accord', () => {
   it('deposer() seul enregistre sans lancer : c’est l’outil qui lance', () => {
     const b = banc()
@@ -512,6 +576,46 @@ describe('CoordinateurDesPlans — outil du chat et redémarrage', () => {
     expect(plan.statut).toBe('interrompu')
     expect(plan.lots.map((l) => l.etat)).toEqual(['interrompu', 'interrompu', 'a-faire', 'a-faire'])
     expect(relu.lancements).toEqual([])
+  })
+
+  it('à la relecture, consulte le registre des tours et adopte le seul fil encore occupé', async () => {
+    const b = banc()
+    await b.coord.outil('conv-1', { plan: plan4 })
+    const registre = {
+      ...b.deps,
+      actifs: new Set(['conv-101']),
+      tourActif(fil: string) {
+        return this.actifs.has(fil)
+      }
+    }
+    const relu = new CoordinateurDesPlans(registre)
+    await relu.lancerApresDemarrage()
+    const plan = relu.plans()[0]
+    expect(plan.lots.map((l) => l.etat)).toEqual(['interrompu', 'en-cours', 'a-faire', 'a-faire'])
+    expect(plan.toursLances).toBe(2)
+    expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100', 'conv-101'])
+  })
+
+  it('un identifiant fourni à l’outil ne donne pas les droits du bouton « Relancer »', async () => {
+    const b = banc()
+    const lots = [plan4.lots[0], { ...plan4.lots[1], apres: [1] }]
+    await b.coord.outil('conv-1', { plan: { lots } })
+    await b.coord.surFinDeTour('conv-100', { ok: true, texte: 'Les contrôles ont réussi.' })
+    await b.coord.outil('conv-1', {
+      action: 'bloquer',
+      lot: 1,
+      motif: 'La preuve attendue manque toujours.'
+    })
+    const avant = b.stockage.contenu
+    const { id } = b.coord.plans()[0]
+    await expect(
+      b.coord.outil('conv-1', { action: 'relancer', lot: 1, planId: id, origine: 'tableau' })
+    ).rejects.toThrow(/Seul l’utilisateur/)
+    expect(b.stockage.contenu).toBe(avant)
+    expect(b.coord.plans()[0].toursLances).toBe(1)
+    expect((await b.coord.relancer('conv-1', 1, id)).ok).toBe(true)
+    expect(b.coord.plans()[0].toursLances).toBe(2)
+    expect(b.coord.plans()[0].lots.map((l) => l.etat)).toEqual(['en-cours', 'a-faire'])
   })
 
   /*

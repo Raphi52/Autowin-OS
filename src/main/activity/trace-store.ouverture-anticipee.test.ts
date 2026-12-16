@@ -178,8 +178,10 @@ describe('TraceStore.preparerEcriture — ouverture du journal sans E/S bloquant
 })
 
 describe('câblage : le tour de chat prépare le journal avant son premier événement', () => {
-  it('run-pilot-chat.ts lance preparerEcriture avant nextSequence', () => {
-    const source = fs.readFileSync(join(process.cwd(), 'src/main/chat/run-pilot-chat.ts'), 'utf8')
+  it('le pilote prépare la trace avant nextSequence et la première demande', () => {
+    const tour = fs.readFileSync(join(process.cwd(), 'src/main/chat/run-pilot-chat.ts'), 'utf8')
+    expect(tour).toMatch(/trace\.commencer\(Boolean\(recovery\)\)\s+trace\.demande\(/)
+    const source = fs.readFileSync(join(process.cwd(), 'src/main/chat/pilot-activite.ts'), 'utf8')
     const preparation = source.indexOf('void causalTrace.preparerEcriture(conversationId)')
     const sequence = source.indexOf('causalTrace.nextSequence(conversationId) : 0')
     expect(preparation).toBeGreaterThan(-1)

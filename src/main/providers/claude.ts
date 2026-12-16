@@ -1,9 +1,5 @@
 // fix-ok: cause mesurée — le hook PreToolUse (matcher Bash|PowerShell seul) ne vérifiait que git destructeur ; prod-niveau/autorite/passphrase.json passaient par Bash et Edit/Write (test rouge 3/4 : « Unexpected end of JSON input », « expected [Bash, PowerShell] to include Edit »).
-import { joinThinking } from './thinking'
-import { separationEntreBlocsTexte } from '../../shared/collage-blocs-texte'
-import { ligneDErreurDAction } from '../../shared/erreur-d-action'
-import { redactTrace } from '../../shared/trace-redact'
-import { enregistrerTarifsCli } from '../activity/cli-usage-recovery'
+import { FluxClaude } from './claude-evenements'
 import { armerCopieALaDemande } from '../copies/copie-a-la-demande-app'
 import {
   assertArgvWithinLimit,
@@ -13,7 +9,7 @@ import {
 } from './watchdog'
 import { contextWindowFor } from '../../shared/context-gauge'
 import { verifyTimeoutMs } from '../commands/verify-command'
-import { execFile, spawn } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { StringDecoder } from 'node:string_decoder'
 import { closeSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -46,18 +42,10 @@ import { chargerAutoriteProd, cheminAutoriteProd } from '../store/prod-autorite-
 import { autowinAppDataRoot } from '../app/app-data'
 import { fusionnerServeursMcp, serveursMcpActifs, type ServeurMcpUtilisateur } from './mcp-servers'
 import { dirname, isAbsolute, join } from 'node:path'
-import { executionEvidencePath } from './execution-evidence-path'
 import { balayerTemporairesOrphelins } from './temporaires-orphelins'
 import { attacherEvidenceALErreur } from './evidence-portee-par-erreur'
-import { tacheRelanceeParAutowin } from './taches-de-fond-suivies'
-import { isShellMutation, isVerificationCommand } from './evidence-vocabulary'
 import { OUTILS_D_EDITION, scriptHookCauseEnCours } from './cause-en-cours'
-import {
-  codeDeSortieDuResultatClaude,
-  scriptHookTestsNonComptes,
-  testsDeLAppelShell,
-  testsDuTerminal
-} from './tests-du-terminal'
+import { scriptHookTestsNonComptes } from './tests-du-terminal'
 import {
   appendWorkspaceMutationEvidence,
   captureWorkspaceMutationSnapshot
@@ -67,56 +55,47 @@ import {
   filDeLAppel,
   ProviderCallError,
   type Attachment,
-  type ExecutionEvidence,
   type Message,
   type PromptEnvelope,
   type ProviderAdapter,
   type SendOptions,
-  type TacheDeFondARelancer,
   type SendResult,
-  type StreamChunk,
-  type Usage
+  type StreamChunk
 } from './types'
-import type { ProviderArtifactCandidate } from '../../shared/artifacts'
-import { addedLineFingerprints, exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
-import { artifactsFromExecutionEvidence, normalizeProviderArtifacts } from './artifacts'
-import { estCaptureDeBureauCache } from '../bureau/captures-de-bureau-cache'
 import { claudeActiveAccountId, claudeCompteDuFil, withClaudeAccountEnv } from './claude-accounts'
-import { droitFast, porteeRefusFast, type DroitFast } from './fast-mode'
+import { droitFast, type DroitFast } from './fast-mode'
 import { envDuCoffre, EXCLUSIONS_COFFRE } from './cles-du-coffre'
-import { coutDuTourDepuisCumul } from './claude-session-cost'
 import { sonderContexte, type IssueSonde } from './claude-sonde-contexte'
-import {
-  OUTILS_ETAPES,
-  SuiviDesEtapes,
-  dossierDesEtapes,
-  estOutilDEtapes,
-  etapesSurDisque
-} from './claude-etapes'
+import { OUTILS_ETAPES } from './claude-etapes'
 import {
   ENV_CHANTIER,
   OUTIL_WORKFLOW,
-  SuiviDesChantiers,
-  avisDeChantierCoupe,
-  avisDeChantierPrecedent,
-  avisDeFinDeChantier,
-  cumulerUsage,
   silenceMaxChantierMs,
   workflowDuTour
 } from './claude-workflow'
-import { retenirSessionAvecWorkflow, sessionAvecWorkflow } from './sessions-avec-workflow'
+import { sessionAvecWorkflow } from './sessions-avec-workflow'
 import { abortFailure } from './abort-diagnostic'
 import { advisorAccepte } from './claude-advisor'
 import { cheminRegistreReservations } from '../fichiers/reservation-fichiers-app'
 import { gardeEveil } from '../app/garder-eveille'
-import { creerCoupeBoucle, erreurDeBoucle, sortieComparable } from '../chat/coupe-boucle'
-import { avancementDepuisCommande } from './arene-avancement'
 import {
   describeExitCode,
   describeProviderExit,
   isTransportExitCode
 } from './provider-failure-diagnosis'
-import { dureeLisible } from '../../shared/duree-lisible'
+
+export {
+  argumentsLisiblesDeLOutil,
+  claudeContentArtifacts,
+  claudeEvidencePath,
+  claudeToolEvidenceKind,
+  claudeToolResultText,
+  claudeWrittenLineFingerprints,
+  normalizeClaudeUsage,
+  recupererCmdFermeeEnOutilNatif,
+  resultatDeNotification,
+  type MessageTexte
+} from './claude-evenements'
 
 /**
  * NETTOYAGE DE FIN D'APPEL — sans tenir la boucle principale.
@@ -127,8 +106,7 @@ import { dureeLisible } from '../../shared/duree-lisible'
  * `entree-sortie-bloquante`. Supprimer le dossier temporaire du system-prompt a donc fige la
  * fenetre 1,6 s a la fin de CHAQUE appel au CLI.
  *
- * Rien n'attend ce nettoyage : il ne doit pas etre synchrone. Les variantes asynchrones font le
- * meme travail et rendent la main entre chaque acces disque.
+ * La fin d'appel attend le nettoyage asynchrone sans bloquer la fenêtre pendant les accès disque.
  *
  * NON PROUVE ici : que ce seul chemin explique les gels `inconnu` de 4 s du meme journal — ceux-la
  * n'ont pas encore de nom.
@@ -191,75 +169,6 @@ export async function nettoyerTemporairesDeLAppel(cibles: {
   }
 }
 
-/**
- * Ramène l'usage Claude à l'invariant de `Usage` : `inputTokens` = input TOTAL, cache INCLUS.
- *
- * Anthropic rend `input_tokens` = tokens NON cachés seuls, et `cache_read_input_tokens` à part — deux
- * quantités DISJOINTES (mesuré le 2026-08-04 : 486 tours réels avec `cacheRead > input`, dont input=6
- * pour cache=13 486). OpenAI fait l'inverse, son `input_tokens` inclut déjà le cache. Sans
- * normalisation ici, le même champ voulait dire deux choses selon le provider, et
- * `execution-supervisor` — qui borne le cache à l'input puis totalise `input + output` — comptait ce
- * tour de 13 492 tokens comme un tour de 6.
- *
- * Normaliser à la SOURCE plutôt que chez le consommateur : l'adaptateur est le seul endroit qui
- * connaisse la convention de son propre provider.
- */
-export function normalizeClaudeUsage(
-  raw: unknown,
-  costUsd?: unknown,
-  hasReportedCost = costUsd !== undefined
-): Usage | undefined {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
-  const usage = raw as Record<string, unknown>
-  const tokenCount = (value: unknown): number | undefined =>
-    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
-  const nonCache = tokenCount(usage.input_tokens)
-  const output = tokenCount(usage.output_tokens)
-  const cache = tokenCount(usage.cache_read_input_tokens)
-  const hasCacheCreation = Object.prototype.hasOwnProperty.call(
-    usage,
-    'cache_creation_input_tokens'
-  )
-  const cacheCreation = hasCacheCreation ? tokenCount(usage.cache_creation_input_tokens) : 0
-  if (
-    nonCache === undefined ||
-    output === undefined ||
-    cache === undefined ||
-    cacheCreation === undefined
-  ) {
-    return undefined
-  }
-  const inputTokens = nonCache + cache + cacheCreation
-  if (!Number.isSafeInteger(inputTokens)) return undefined
-  // `cacheCreation` etait calcule puis PERDU dans le total : le consommateur ne pouvait donc pas le
-  // tarifer a 1,25x. On le transporte a cote, comme la lecture de cache.
-  const cacheCreationTokens = cacheCreation
-  // DUREE DE VIE du cache ecrit : 1 h se facture 2x l'entree, 5 min 1,25x. Le CLI la detaille dans
-  // `cache_creation` ; sans ce detail l'estimateur retombe sur 1,25x (plancher, cf. cost-estimate).
-  const detailEcriture = usage.cache_creation
-  const brut1h =
-    detailEcriture && typeof detailEcriture === 'object' && !Array.isArray(detailEcriture)
-      ? tokenCount((detailEcriture as Record<string, unknown>).ephemeral_1h_input_tokens)
-      : undefined
-  const cacheCreation1hTokens =
-    brut1h === undefined ? undefined : Math.min(brut1h, cacheCreationTokens)
-  const normalizedCost =
-    typeof costUsd === 'number' && Number.isFinite(costUsd) && costUsd >= 0 ? costUsd : undefined
-  if (hasReportedCost && normalizedCost === undefined) return undefined
-  return {
-    inputTokens,
-    outputTokens: output,
-    cacheReadTokens: cache,
-    cacheCreationTokens,
-    ...(cacheCreation1hTokens ? { cacheCreation1hTokens } : {}),
-    ...(normalizedCost === undefined ? {} : { costUsd: normalizedCost })
-  }
-}
-
-/**
- * Mappe un outil Claude (tool_use) vers le type de preuve d'exécution commun (mutation / vérification
- * / inspection), miroir de codex. Contrat provider-agnostique : tout exécuteur émet ce même shape.
- */
 /**
  * HISTORIQUE — le shell LECTURE SEULE d'un tour de chat (RETIRÉ le 2026-08-26).
  *
@@ -443,168 +352,6 @@ export const NON_INTERACTIVE_ENV: Record<string, string> = {
   GIT_CONFIG_VALUE_0: 'man',
   GIT_CONFIG_KEY_1: 'credential.interactive',
   GIT_CONFIG_VALUE_1: 'false'
-}
-
-export function claudeToolEvidenceKind(name: string, command: string): ExecutionEvidence['kind'] {
-  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/i.test(name)) return 'mutation'
-  if (/^Bash$/i.test(name)) {
-    // Ordre voulu : un test reste une vérification même s'il touche le disque au passage ; une
-    // commande qui change l'état du dépôt est une MUTATION (avant, elle retombait en `inspection`,
-    // et le gate devenait insatisfiable pour toute tâche mutant par commande) ; le reste est une
-    // lecture. Vocabulaire partagé avec Codex — voir evidence-vocabulary.ts.
-    if (isVerificationCommand(command)) return 'verification'
-    if (isShellMutation(command)) return 'mutation'
-    return 'inspection'
-  }
-  return 'inspection'
-}
-
-export function claudeEvidencePath(filePath: string, cwd: string): string {
-  return executionEvidencePath(filePath, cwd)
-}
-
-/**
- * Extrait le TEXTE d'un `tool_result` Claude, dont le `content` est soit une string, soit un
- * tableau de blocs `{ type: 'text', text }`. Pur → testable. Vide si rien d'exploitable.
- */
-export function claudeToolResultText(content: unknown): string {
-  if (typeof content === 'string') return content
-  if (Array.isArray(content)) {
-    return content
-      .map((block) =>
-        block && typeof block === 'object' && typeof (block as { text?: unknown }).text === 'string'
-          ? (block as { text: string }).text
-          : ''
-      )
-      .filter(Boolean)
-      .join('\n')
-  }
-  return ''
-}
-
-/**
- * Ce qu'un outil natif a REÇU, sous la forme que le détail d'un geste affiche : la commande nue
- * pour un shell (lisible telle qu'elle a été tapée), sinon tous les arguments en JSON indenté
- * (chemin, plage de lignes, motif, texte remplacé…). Pur → testable.
- */
-export function argumentsLisiblesDeLOutil(input: Record<string, unknown> | undefined): string {
-  if (!input) return ''
-  if (typeof input.command === 'string') return input.command
-  try {
-    return Object.keys(input).length > 0 ? JSON.stringify(input, null, 2) : ''
-  } catch {
-    return ''
-  }
-}
-
-/** Lignes dont l'outil d'édition revendique directement l'écriture ; jamais le stdout d'un shell. */
-export function claudeWrittenLineFingerprints(
-  input: Record<string, unknown> | undefined
-): string[] {
-  if (!input) return []
-  const fingerprints: string[] = []
-  const wholeContent = (value: unknown): void => {
-    if (typeof value !== 'string') return
-    fingerprints.push(...value.split(/\r?\n/).filter(Boolean).map(exactLineFingerprint))
-  }
-  wholeContent(input.content)
-  if (typeof input.new_string === 'string') {
-    fingerprints.push(
-      ...addedLineFingerprints(
-        typeof input.old_string === 'string' ? input.old_string : '',
-        input.new_string
-      )
-    )
-  }
-  if (typeof input.new_source === 'string') {
-    fingerprints.push(
-      ...addedLineFingerprints(
-        typeof input.old_source === 'string' ? input.old_source : '',
-        input.new_source
-      )
-    )
-  }
-  if (Array.isArray(input.edits)) {
-    for (const edit of input.edits) {
-      if (
-        edit &&
-        typeof edit === 'object' &&
-        typeof (edit as { new_string?: unknown }).new_string === 'string'
-      ) {
-        const change = edit as { old_string?: unknown; new_string: string }
-        fingerprints.push(
-          ...addedLineFingerprints(
-            typeof change.old_string === 'string' ? change.old_string : '',
-            change.new_string
-          )
-        )
-      }
-    }
-  }
-  return fingerprints
-}
-
-/**
- * Un bloc image/document sans nom n'est PAS forcément « généré » : quand il arrive
- * d'un résultat d'outil (capture d'écran, lecture de fichier, analyse), le nommer
- * « généré » est un mensonge d'affichage. On dérive donc le libellé de l'outil réel,
- * et « généré » ne reste que pour une sortie directe du modèle (aucun outil).
- */
-function untitledArtifactName(blockType?: string, tool?: string, sourcePath?: string): string {
-  // Le fichier lu (`Read`) a un nom : c'est lui qu'on montre. « image-Read » ne faisait que
-  // répéter le libellé « Image · Read » de la capsule, juste à côté.
-  const fichier = sourcePath?.split(/[\\/]/).pop()?.trim()
-  if (fichier) return fichier
-  const isImage = blockType === 'image'
-  const base = isImage ? 'image' : 'document'
-  if (!tool) return isImage ? 'image-générée' : 'document-généré'
-  if (/observe|capture|screenshot/i.test(tool)) return 'capture-écran'
-  return base + '-' + tool
-}
-
-/** Images/documents structurés éventuellement remontés par Claude ou un résultat d'outil. */
-export function claudeContentArtifacts(
-  content: unknown,
-  tool?: string,
-  /** Fichier que l'outil a lu (`file_path` de `Read`), quand il y en a un. */
-  sourcePath?: string
-): ProviderArtifactCandidate[] {
-  if (!Array.isArray(content)) return []
-  const artifacts: ProviderArtifactCandidate[] = []
-  for (const entry of content) {
-    if (!entry || typeof entry !== 'object') continue
-    const block = entry as {
-      type?: string
-      name?: string
-      filename?: string
-      source?: { type?: string; media_type?: string; data?: string }
-      file?: { name?: string; media_type?: string; data?: string }
-    }
-    if (
-      (block.type === 'image' || block.type === 'document' || block.type === 'file') &&
-      block.source?.type === 'base64' &&
-      typeof block.source.data === 'string'
-    ) {
-      artifacts.push({
-        name: block.name ?? block.filename ?? untitledArtifactName(block.type, tool, sourcePath),
-        mimeType:
-          block.source.media_type ??
-          (block.type === 'image' ? 'image/png' : 'application/octet-stream'),
-        encoding: 'base64',
-        content: block.source.data,
-        tool
-      })
-    } else if (block.file && typeof block.file.data === 'string') {
-      artifacts.push({
-        name: block.file.name ?? untitledArtifactName('file', tool, sourcePath),
-        mimeType: block.file.media_type ?? 'application/octet-stream',
-        encoding: 'base64',
-        content: block.file.data,
-        tool
-      })
-    }
-  }
-  return artifacts
 }
 
 export interface MaterializedAttachments {
@@ -1018,34 +765,6 @@ export function droitFastClaude(opts: SendOptions): DroitFast | undefined {
 
 function demandeFastClaude(opts: SendOptions): DroitFast | undefined {
   return opts.fastMode === true ? droitFastClaude(opts) : undefined
-}
-
-// https://code.claude.com/docs/en/agent-sdk/typescript#sdkresultmessage
-// Seuls les codes documentés passent aux écrans. « model_not_allowed » est propre au modèle,
-// « preference » s'applique à l'organisation. Une pause pour limite de débit ne retire rien.
-function signalerRefusClaude(
-  droit: DroitFast,
-  opts: SendOptions,
-  evenement: Record<string, unknown>
-): void {
-  const raison = evenement.fast_mode_disabled_reason
-  if (evenement.fast_mode_state === 'cooldown') return
-  if (evenement.type === 'system' && (!raison || raison === 'pending')) return
-  if (typeof raison !== 'string' || !raison) {
-    if (evenement.fast_mode_state === 'off') droit.refuser(opts, 'off')
-  } else if (['free', 'preference', 'extra_usage_disabled'].includes(raison)) {
-    droit.refuser(opts, raison, 'compte')
-  } else {
-    const codes = [
-      'network_error',
-      'not_first_party',
-      'disabled_by_env',
-      'model_not_allowed',
-      'sdk_opt_in_required',
-      'pending'
-    ]
-    droit.refuser(opts, codes.includes(raison) ? raison : 'unknown')
-  }
 }
 
 /**
@@ -1763,20 +1482,6 @@ export function ecrireConfigMcp(
  * `result` a 0 tour AVANT la demande — : tue au tour f7d4bc2d-…, panne au tour 1d809770-…
  * (voir `resultatDeNotification`).
  */
-/**
- * Ce `result` a-t-il ete produit par le CLI pour traiter une NOTIFICATION de tache de fond, et non
- * pour repondre a la demande ? Le CLI le dit lui-meme : `origin.kind` = `task-notification`
- * (absent des `result` ordinaires — mesure sur 302 journaux `run-stdout/` le 2026-10-10).
- */
-export function resultatDeNotification(o: Record<string, unknown>): boolean {
-  const origine = o['origin']
-  return (
-    typeof origine === 'object' &&
-    origine !== null &&
-    (origine as { kind?: unknown }).kind === 'task-notification'
-  )
-}
-
 export function delaiFinApresResultatMs(env: NodeJS.ProcessEnv = process.env): number {
   const brut = Number(env.AUTOWIN_CLAUDE_FIN_APRES_RESULTAT_MS)
   return Number.isFinite(brut) && brut > 0 ? brut : 30_000
@@ -1790,6 +1495,189 @@ export function delaiFinApresResultatMs(env: NodeJS.ProcessEnv = process.env): n
 export function limiteSurveillanceMs(env: NodeJS.ProcessEnv = process.env): number {
   const brut = Number(env.AUTOWIN_CLAUDE_LIMITE_SURVEILLANCE_MS)
   return Number.isFinite(brut) && brut > 0 ? brut : 11 * 60_000
+}
+
+interface ArgumentsClaude {
+  args: string[]
+  argsMcp: ReturnType<typeof argumentsMcpNoeudSkill>
+  modAutowin?: string
+  mcpConfigDir: ReturnType<typeof ecrireConfigMcp>
+}
+
+interface ReglagesClaude {
+  droit?: DroitFast
+  retourStandard?: () => Promise<void>
+  settingsDir?: string
+  erreurReglagesFast?: ProviderCallError
+  arreterCopieALaDemande: () => void
+}
+
+interface LancementClaude {
+  args: string[]
+  invocation: InvocationSurvivable
+  journal?: StdoutJournalHandle
+  spawnToken: string
+  droit?: DroitFast
+  envDuTour: NodeJS.ProcessEnv
+  readOnlyCwd?: string
+  arreterCopieALaDemande: () => void
+  retirerTemporaires: () => Promise<void>
+  systemInjected: boolean
+}
+
+function fermerDescripteur(journal: StdoutJournalHandle): void {
+  try {
+    closeSync(journal.fd)
+  } catch {
+    /* déjà fermé */
+  }
+}
+
+function lireSortieClaude(
+  child: ChildProcess,
+  journal: StdoutJournalHandle | undefined,
+  consumeText: (texte: string) => void,
+  isComplete: () => boolean
+): Promise<unknown> | undefined {
+  if (!journal) {
+    // Un caractère UTF-8 peut être coupé entre deux morceaux du tuyau.
+    const decodeur = new StringDecoder('utf8')
+    child.stdout?.on('data', (chunk: Buffer) => consumeText(decodeur.write(chunk)))
+    return undefined
+  }
+  // L'enfant garde son descripteur. Le parent relit par chemin jusqu'à la dernière ligne.
+  fermerDescripteur(journal)
+  return tailJsonLines(journal.path, (line) => consumeText(`${line}\n`), {
+    pollMs: 40,
+    isComplete
+  }).then(
+    () => undefined,
+    (error: unknown) => error
+  )
+}
+
+function remettreMessageClaude(
+  child: ChildProcess,
+  message: string,
+  echec: (erreur: Error) => void
+): void {
+  if (!child.stdin) return
+  // EPIPE peut être émis après end() si le CLI est déjà mort.
+  if (typeof child.stdin.on === 'function') child.stdin.on('error', echec)
+  try {
+    child.stdin.end(message)
+  } catch (error) {
+    echec(error instanceof Error ? error : new Error(String(error)))
+  }
+}
+
+function erreurDeSortieClaude(
+  code: number | null,
+  stderrTail: string,
+  journal: StdoutJournalHandle | undefined,
+  erreurEntree: Error | undefined,
+  usedModel: string | undefined
+): Error {
+  const abnormal = describeExitCode(code)
+  const brut = stderrTail.trim() || (journal ? stderrTailFromJournal(journal.path) : '')
+  const detail = brut
+    .trim()
+    .split(/[\r\n]+/)
+    .filter(Boolean)
+    .slice(-4)
+    .join(' | ')
+  return new Error(
+    `claude CLI exit ${code}${abnormal ? ` (${abnormal})` : ''} — ` +
+      describeProviderExit({
+        provider: 'claude',
+        ...(usedModel ? { model: usedModel } : {}),
+        code
+      }) +
+      (detail ? ` — sortie du CLI : ${detail}` : '') +
+      (erreurEntree ? ` — message non remis au CLI : ${erreurEntree.message}` : '')
+  )
+}
+
+async function contexteDuTour(
+  sondeContexte?: Promise<IssueSonde>
+): Promise<SendResult['contexte']> {
+  if (!sondeContexte) return undefined
+  // La sonde peut continuer à lire les fichiers du tour après la dernière réponse.
+  let attente: ReturnType<typeof setTimeout> | undefined
+  const issue = await Promise.race([
+    sondeContexte,
+    new Promise<IssueSonde>((r) => {
+      attente = setTimeout(() => r({ echec: 'sonde plus lente que le tour' }), 2_000)
+    })
+  ])
+  clearTimeout(attente)
+  if ('contexte' in issue) return issue.contexte
+  console.warn('[contexte] detail par categorie indisponible :', issue.echec)
+  return undefined
+}
+
+/** Un chantier peut se taire plusieurs minutes. Les battements cessent à la limite
+ * de silence, ou dès la fermeture, y compris si le journal rend encore des lignes. */
+class DelaisClaude {
+  private dernierFluxMs = Date.now()
+  private battement?: ReturnType<typeof setInterval>
+  private fin?: ReturnType<typeof setTimeout>
+  private readonly watchdog: ReturnType<typeof createStreamWatchdog>
+  private ferme = false
+
+  constructor(
+    private readonly flux: FluxClaude,
+    private readonly apresResultat: () => void,
+    auSilence: () => void
+  ) {
+    this.watchdog = createStreamWatchdog({
+      inactivityMs: SUBAGENT_INACTIVITY_MS,
+      onTrip: auSilence
+    })
+  }
+
+  activite(): void {
+    this.dernierFluxMs = Date.now()
+    this.watchdog.beat()
+  }
+
+  private arreterBattement(): void {
+    if (this.battement) clearInterval(this.battement)
+    this.battement = undefined
+  }
+
+  tenirEnVie(): void {
+    if (this.ferme) return
+    // Un chantier ouvert après un résultat annule la coupure de ce résultat.
+    if (this.fin) clearTimeout(this.fin)
+    this.fin = undefined
+    if (this.battement) return
+    this.battement = setInterval(
+      () => {
+        if (!this.flux.suiviEnCours) return this.arreterBattement()
+        const silenceMs = Date.now() - this.dernierFluxMs
+        if (this.flux.couperSurveillanceExpiree(silenceMs, limiteSurveillanceMs())) return
+        if (silenceMs > silenceMaxChantierMs()) return
+        this.watchdog.beat()
+        this.flux.battement()
+      },
+      Math.min(60_000, SUBAGENT_INACTIVITY_MS / 3)
+    )
+    this.battement.unref?.()
+  }
+
+  armerFin(): void {
+    if (this.fin || this.ferme) return
+    this.fin = setTimeout(this.apresResultat, delaiFinApresResultatMs())
+    this.fin.unref?.()
+  }
+
+  fermer(): void {
+    this.ferme = true
+    if (this.fin) clearTimeout(this.fin)
+    this.arreterBattement()
+    this.watchdog.dispose()
+  }
 }
 
 export class ClaudeCliAdapter implements ProviderAdapter {
@@ -1869,34 +1757,8 @@ export class ClaudeCliAdapter implements ProviderAdapter {
     }
   }
 
-  async *send(
-    messages: Message[],
-    opts: SendOptions = {}
-  ): AsyncGenerator<StreamChunk, SendResult, void> {
-    if (opts.signal?.aborted) throw abortFailure('claude CLI', opts.signal)
-    const lastUserMessage = [...messages].reverse().find((m) => m.role === 'user')
-    const materialized = lastUserMessage?.attachments?.length
-      ? materializeClaudeAttachments(lastUserMessage.attachments, undefined, filDeLAppel(opts))
-      : undefined
-    const lastUser = `${lastUserMessage?.content ?? ''}${materialized?.promptSuffix ?? ''}`
-    const system = opts.system
-    const systemInjected = typeof system === 'string' && system.length > 0
-
+  private argumentsDuTour(opts: SendOptions): ArgumentsClaude {
     const execution = opts.execution
-    let mutationBefore: Awaited<ReturnType<typeof captureWorkspaceMutationSnapshot>> | undefined
-    try {
-      mutationBefore =
-        execution?.causallyIsolated && execution.sandbox !== 'read-only'
-          ? await captureWorkspaceMutationSnapshot(execution.cwd, execution.causalWatchPaths)
-          : undefined
-      if (opts.signal?.aborted) throw abortFailure('claude CLI', opts.signal)
-    } catch (error) {
-      // Une annulation peut arriver pendant la capture asynchrone du workspace, avant que le
-      // process CLI (et donc son handler `close`) n'existe. Nettoyer ici les pièces jointes déjà
-      // matérialisées évite de laisser un dossier temporaire à chaque tentative interrompue.
-      await materialized?.cleanup()
-      throw error
-    }
     // Autowin = SOURCE UNIQUE : on lance le CLI « nu ». `--setting-sources ""` → aucun CLAUDE.md
     // utilisateur/projet, ni skills, ni hooks CC, ni MCP hérités → zéro doublon avec les consignes
     // qu'Autowin injecte (--system-prompt). L'enforcement vit alors dans le HookBus interne d'Autowin.
@@ -1962,7 +1824,7 @@ export class ClaudeCliAdapter implements ProviderAdapter {
     if (modAutowin) args.push('--plugin-dir', modAutowin)
     // Mod écrit par le run lui-même, relu par ses étapes suivantes (voir `argumentsModDuRun`).
     args.push(...argumentsModDuRun(execution))
-    let mcpConfigDir: { chemin: string; nettoyer: () => Promise<void> } | undefined
+    let mcpConfigDir: ReturnType<typeof ecrireConfigMcp>
     if (argsMcp.mcp.length > 0) {
       /**
        * `--mcp-config` déclare le serveur, `--allowedTools` autorise l'USAGE : les deux, sinon
@@ -1980,6 +1842,17 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       mcpConfigDir = ecrireConfigMcp(argsMcp.mcp[1]!)
       args.push('--mcp-config', mcpConfigDir?.chemin ?? argsMcp.mcp[1]!)
     }
+    return { argsMcp, args, modAutowin, mcpConfigDir }
+  }
+
+  private ajouterOutils(
+    args: string[],
+    argsMcp: ReturnType<typeof argumentsMcpNoeudSkill>,
+    opts: SendOptions,
+    materialized: MaterializedAttachments | undefined,
+    lastUser: string
+  ): string | undefined {
+    const execution = opts.execution
     /**
      * Les noms MCP sont FUSIONNES dans l'unique `--allowedTools` de la branche, jamais pousses dans
      * un SECOND drapeau : deux occurrences du meme drapeau laissent le CLI arbitrer lequel gagne, et
@@ -2213,6 +2086,16 @@ export class ClaudeCliAdapter implements ProviderAdapter {
         )
       }
     }
+    return readOnlyCwd
+  }
+
+  private async preparerReglages(
+    opts: SendOptions,
+    args: string[],
+    modAutowin: string | undefined,
+    readOnlyCwd: string | undefined
+  ): Promise<ReglagesClaude> {
+    const execution = opts.execution
     /**
      * MEMOIRE AUTO du CLI — on la ramene au PROJET COURANT.
      *
@@ -2230,8 +2113,8 @@ export class ClaudeCliAdapter implements ProviderAdapter {
      * Le fichier vit dans un dossier temporaire nettoye a la fermeture du process : on ne modifie
      * JAMAIS le settings.json de l'utilisateur, qui reste son kit.
      */
-    let droit = demandeFastClaude(opts)
-    let fastModeRequested = Boolean(droit)
+    const droit = demandeFastClaude(opts)
+    const fastModeRequested = Boolean(droit)
     let retourStandard: (() => Promise<void>) | undefined
     let settingsDir: string | undefined
     let erreurReglagesFast: ProviderCallError | undefined
@@ -2320,22 +2203,26 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       settingsDir = undefined
       await nettoyerTemporairesDeLAppel({ settingsDir: dossierPartiel })
     }
+    return { droit, retourStandard, settingsDir, erreurReglagesFast, arreterCopieALaDemande }
+  }
+
+  private async preparerLancement(
+    messages: Message[],
+    opts: SendOptions,
+    lastUser: string,
+    materialized: MaterializedAttachments | undefined
+  ): Promise<LancementClaude> {
+    const { system, execution } = opts
+    const systemInjected = typeof system === 'string' && system.length > 0
+    const { args, argsMcp, modAutowin, mcpConfigDir } = this.argumentsDuTour(opts)
+    const readOnlyCwd = this.ajouterOutils(args, argsMcp, opts, materialized, lastUser)
+    const reglages = await this.preparerReglages(opts, args, modAutowin, readOnlyCwd)
+    const { retourStandard, settingsDir, erreurReglagesFast, arreterCopieALaDemande } = reglages
+    let { droit } = reglages
     // Les orphelins laisses par une fermeture ou un plantage anterieur partent AVANT qu'on en cree
     // de nouveaux. Borne a un seul passage par demarrage, cf. `balayerOrphelinsUneFois`.
     balayerOrphelinsUneFois()
     let systemPromptDir: string | undefined
-    /** Fin de la sortie d'erreur du CLI, bornee : la cause d'un exit non nul est ecrite la. */
-    let stderrTail = ''
-    /**
-     * ÉCHEC D'ÉCRITURE DU MESSAGE SUR L'ENTRÉE DU CLI (tuyau direct).
-     *
-     * Un CLI mort avant d'avoir lu son message fait émettre `write EOF` / `EPIPE` à son entrée. Sans
-     * écoute, cette erreur sortait du processus principal, dont le gestionnaire de plantage arrête
-     * TOUTES les orchestrations (`index.ts`, `abortAllOrchestrations`) — mesuré : 20 sur 20. Elle
-     * n'est pas avalée : le CLI qui n'a pas lu son message sort en échec (`claude -p` sans entrée
-     * rend 1), et ce message d'échec la nomme. Garde : `claude.tuyau-direct.test.ts`.
-     */
-    let erreurEntree: Error | undefined
     const spawnToken = randomUUID()
     let intentPose = false
     /**
@@ -2352,28 +2239,18 @@ export class ClaudeCliAdapter implements ProviderAdapter {
     let fdJournalOuvert = false
     /** Message écrit sur le disque pour le relais : à retirer si l'appel s'arrête avant le lancement. */
     let entreePreparee: string | undefined
-    let invocation:
-      | InvocationSurvivable
-      | {
-          bin: string
-          args: string[]
-          relay: boolean
-          env: undefined
-          inputPath: undefined
-          completionPath: string
-        }
-    /**
-     * MENAGE DES SORTIES PAR EXCEPTION *AVANT* LE LANCEMENT.
-     *
-     * Le CLI n'est lance qu'a la fin de ce bloc, et tout ce qui le precede peut lever : l'ecriture
-     * du prompt systeme, la garde anti-ligne-de-commande-trop-longue, le journal survivable
-     * indisponible, l'echec de `onJournal`, le Stop. Aucune de ces sorties ne passe par `close` ni
-     * par `error` : sans ce bloc, les temporaires deja crees (reglages, prompt systeme, config MCP
-     * qui porte un jeton) restaient dans %TEMP%.
-     * Le prompt systeme s'ecrivait juste AVANT ce bloc, en synchrone : un echec a cet endroit
-     * abandonnait tout ce qui precede.
-     * Gardes : `claude.nettoyage-sur-exception-avant-spawn.test.ts`, `claude.prompt-systeme.test.ts`.
-     */
+    let invocation: InvocationSurvivable
+    // Même liste de fichiers avant le lancement et à la fermeture du processus.
+    const retirerTemporaires = async (): Promise<void> => {
+      await nettoyerTemporairesDeLAppel({
+        systemPromptDir,
+        settingsDir,
+        inputPath: entreePreparee,
+        journalPath: journal?.path
+      })
+      await mcpConfigDir?.nettoyer()
+      await materialized?.cleanup()
+    }
     try {
       if (erreurReglagesFast) throw erreurReglagesFast
       if (systemInjected && system!.length > 4_000) {
@@ -2428,38 +2305,25 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       // appel recevoir un refus. Contrôler en même temps que le choix effectif de l'environnement.
       if (retourStandard) {
         droit = demandeFastClaude(opts)
-        if (!droit) {
-          await retourStandard()
-          fastModeRequested = false
-        }
+        if (!droit) await retourStandard()
       }
       opts.observePrompt?.(
-        claudeTransportEnvelope(messages, opts, materialized, args, fastModeRequested)
+        claudeTransportEnvelope(messages, opts, materialized, args, Boolean(droit))
       )
       assertArgvWithinLimit('claude CLI', args) // anti-ENAMETOOLONG : le prompt passe par stdin
       execution?.onSpawnIntent?.(spawnToken, true)
       intentPose = true
-      /**
-       * Survie niveau 2 (opt-in `AUTOWIN_DETACHED_RUNS=1` + racine de journaux fournie) : le CLI est
-       * spawné DÉTACHÉ et sa sortie va dans un FICHIER au lieu d'un pipe → il continue de produire même
-       * si l'app se ferme, et tout est relisible au redémarrage. Sans le flag : pipe, comportement
-       * historique strictement inchangé (rétrocompat).
-       */
       const journalRoot = process.env.AUTOWIN_RUN_JOURNAL_ROOT
-      // ACTIVÉ PAR DÉFAUT dès que l'app fournit une racine de journaux (les tests, qui n'en fournissent
-      // pas, restent sur le pipe). Survie prouvée en réel : parent tué → l'enfant détaché continue
-      // d'écrire dans le journal. Porte de sortie : AUTOWIN_DETACHED_RUNS=0 → pipe historique.
+      // Un journal demandé par l'appelant doit être enregistré avant le lancement.
+      const onJournal = execution?.onJournal ?? opts.onJournal
       if (process.env.AUTOWIN_DETACHED_RUNS !== '0' && journalRoot) {
         try {
-          // Asynchrone : un `openSync` ici a figé la fenêtre 9,9 s (gels.jsonl 2026-10-11 14:15)
-          // pendant que le disque saturait. Voir `openStdoutJournalAsync`.
           journal = await openStdoutJournalAsync(journalRoot, spawnToken)
           fdJournalOuvert = true
         } catch {
-          journal = undefined // journal impossible → on retombe sur le pipe plutôt que d'échouer
+          journal = undefined // Sans suivi demandé, le tuyau direct reste utilisable.
         }
       }
-      const onJournal = execution?.onJournal ?? opts.onJournal
       if (onJournal) {
         if (!journal) {
           throw new Error(
@@ -2469,12 +2333,8 @@ export class ClaudeCliAdapter implements ProviderAdapter {
         try {
           onJournal(spawnToken, journal.path)
         } catch (error) {
-          try {
-            fdJournalOuvert = false
-            closeSync(journal.fd)
-          } catch {
-            /* déjà fermé */
-          }
+          fdJournalOuvert = false
+          fermerDescripteur(journal)
           await rmAsync(journal.path, { force: true }).catch(() => {})
           throw error
         }
@@ -2505,38 +2365,84 @@ export class ClaudeCliAdapter implements ProviderAdapter {
             completionPath: ''
           }
       entreePreparee = invocation.inputPath
-      /**
-       * STOP RELU JUSTE AVANT LE LANCEMENT (`claude.lancement.test.ts`).
-       *
-       * L'écoute du Stop n'est posée qu'après le lancement, et un signal DÉJÀ levé ne redéclenche
-       * pas `abort`. Un Stop cliqué pendant la préparation (réglages, journal, binaire, jusqu'à 180 s
-       * d'attente d'une mise à jour du CLI) était donc perdu : le CLI, outillé en écriture, faisait
-       * son tour en entier, et l'appelant l'attendait jusqu'à son plafond de silence de 45 min.
-       */
-      if (opts.signal?.aborted) throw abortFailure('claude CLI', opts.signal)
     } catch (error) {
       arreterCopieALaDemande()
-      if (journal && fdJournalOuvert) {
-        fdJournalOuvert = false
-        try {
-          closeSync(journal.fd)
-        } catch {
-          /* déjà fermé */
-        }
-      }
-      // Point de menage unique de ce chemin : idempotent, asynchrone (jamais de retour au
-      // synchrone, qui figeait la fenetre 1,6 s), tolerant a un temporaire deja parti.
-      await nettoyerTemporairesDeLAppel({
-        systemPromptDir,
-        settingsDir,
-        inputPath: entreePreparee,
-        journalPath: journal?.path
-      })
-      await mcpConfigDir?.nettoyer()
-      await materialized?.cleanup()
+      if (journal && fdJournalOuvert) fermerDescripteur(journal)
+      await retirerTemporaires()
       if (intentPose) execution?.onSpawnIntent?.(spawnToken, false)
       throw error
     }
+    return {
+      args,
+      invocation,
+      journal,
+      spawnToken,
+      droit,
+      envDuTour,
+      readOnlyCwd,
+      arreterCopieALaDemande,
+      retirerTemporaires,
+      systemInjected
+    }
+  }
+
+  async *send(
+    messages: Message[],
+    opts: SendOptions = {}
+  ): AsyncGenerator<StreamChunk, SendResult, void> {
+    if (opts.signal?.aborted) throw abortFailure('claude CLI', opts.signal)
+    const lastUserMessage = [...messages].reverse().find((m) => m.role === 'user')
+    const materialized = lastUserMessage?.attachments?.length
+      ? materializeClaudeAttachments(lastUserMessage.attachments, undefined, filDeLAppel(opts))
+      : undefined
+    const lastUser = `${lastUserMessage?.content ?? ''}${materialized?.promptSuffix ?? ''}`
+    const execution = opts.execution
+    let mutationBefore: Awaited<ReturnType<typeof captureWorkspaceMutationSnapshot>> | undefined
+    try {
+      mutationBefore =
+        execution?.causallyIsolated && execution.sandbox !== 'read-only'
+          ? await captureWorkspaceMutationSnapshot(execution.cwd, execution.causalWatchPaths)
+          : undefined
+      if (opts.signal?.aborted) throw abortFailure('claude CLI', opts.signal)
+    } catch (error) {
+      // Une annulation peut arriver pendant la capture asynchrone du workspace, avant que le
+      // process CLI (et donc son handler `close`) n'existe. Nettoyer ici les pièces jointes déjà
+      // matérialisées évite de laisser un dossier temporaire à chaque tentative interrompue.
+      await materialized?.cleanup()
+      throw error
+    }
+    const lancement = await this.preparerLancement(messages, opts, lastUser, materialized)
+    // Dernière vérification sans attente entre le signal et le lancement du processus.
+    if (opts.signal?.aborted) {
+      lancement.arreterCopieALaDemande()
+      if (lancement.journal) fermerDescripteur(lancement.journal)
+      await lancement.retirerTemporaires()
+      execution?.onSpawnIntent?.(lancement.spawnToken, false)
+      throw abortFailure('claude CLI', opts.signal)
+    }
+    const {
+      args,
+      invocation,
+      journal,
+      spawnToken,
+      droit,
+      envDuTour,
+      readOnlyCwd,
+      arreterCopieALaDemande,
+      systemInjected
+    } = lancement
+    /** Fin de la sortie d'erreur du CLI, bornee : la cause d'un exit non nul est ecrite la. */
+    let stderrTail = ''
+    /**
+     * ÉCHEC D'ÉCRITURE DU MESSAGE SUR L'ENTRÉE DU CLI (tuyau direct).
+     *
+     * Un CLI mort avant d'avoir lu son message fait émettre `write EOF` / `EPIPE` à son entrée. Sans
+     * écoute, cette erreur sortait du processus principal, dont le gestionnaire de plantage arrête
+     * TOUTES les orchestrations (`index.ts`, `abortAllOrchestrations`) — mesuré : 20 sur 20. Elle
+     * n'est pas avalée : le CLI qui n'a pas lu son message sort en échec (`claude -p` sans entrée
+     * rend 1), et ce message d'échec la nomme. Garde : `claude.tuyau-direct.test.ts`.
+     */
+    let erreurEntree: Error | undefined
     const rendreEveil = gardeEveil.prendre()
     const child = spawn(invocation.bin, invocation.args, {
       shell: false,
@@ -2590,160 +2496,10 @@ export class ClaudeCliAdapter implements ProviderAdapter {
         execution?.onSpawnIntent?.(spawnToken, false)
       }
     }
-    let buffer = ''
-    let text = ''
-    // Texte de CHAQUE message assistant reel, avec sa position dans `text` : sert a retrouver la
-    // derniere tentative quand le CLI abandonne sur un appel d'outil illisible (voir
-    // `recupererCmdFermeeEnOutilNatif`).
-    const textesMessages: MessageTexte[] = []
-    // Texte d'un message que le CLI FABRIQUE (`<synthetic>`), retenu jusqu'au `result` : quand ce
-    // `result` est en erreur, il porte le MÊME texte, qui devient l'erreur du tour. Diffusé tout de
-    // suite, il s'affichait deux fois — comme réponse puis comme erreur.
-    let texteSynthetiqueRetenu = ''
-    const diffuserTexteSynthetique = (): void => {
-      const retenu = texteSynthetiqueRetenu
-      texteSynthetiqueRetenu = ''
-      if (!retenu) return
-      const separation = separationEntreBlocsTexte(text, retenu)
-      text += separation + retenu
-      queue.push({ delta: separation + retenu })
-    }
-    // Surcharge API : derniere tentative annoncee par le CLI + presence d'un event `result`. Les deux
-    // servent a distinguer un tour REELLEMENT vide d'un tour mort sur retries epuises.
-    let lastRetry: { attempt: number; maxRetries: number; status: string } | null = null
-    let resultSeen = false
-    const reasoningFragments: string[] = []
-    // Vrai des qu'un `thinking_delta` partiel a ete recu : le bloc complet qui suit est alors un
-    // DOUBLON du flux deja affiche, et ne doit etre ni re-pousse ni re-persiste.
-    let partialThinkingSeen = false
-    // Un seul avis de coupure par tour, même si le filtre coupe plusieurs réponses.
-    let coupureParLeFiltreSignalee = false
-    let resolvedModel: string | undefined
-    let sessionId: string | undefined
-    let usage: SendResult['usage']
-    /*
-     * OCCUPATION DE LA FENETRE — l'entree du DERNIER message assistant du flux, pas le cumul.
-     *
-     * L'evenement `result` du CLI porte l'usage AGREGE de tout le tour : le prefixe y est compte
-     * autant de fois qu'il y a eu d'appels. Chaque message `assistant`, lui, porte l'usage de SON
-     * appel. On garde donc le dernier vu : c'est exactement ce que le modele avait en fenetre au
-     * moment de repondre.
-     */
-    let derniereEntree: number | undefined
-    let derniereEntreeCache: number | undefined
-    const executionEvidence: ExecutionEvidence[] = []
-    const artifactCandidates: ProviderArtifactCandidate[] = []
-    const inputImageFingerprints = new Set(
-      (lastUserMessage?.attachments ?? [])
-        .filter((attachment) => attachment.kind === 'image')
-        .map((attachment) => base64Fingerprint(attachment.content))
-    )
-    const collectArtifacts = (content: unknown, tool?: string, sourcePath?: string): void => {
-      // Capture d'un bureau caché ouverte par `Read` : le modèle la voit, l'onglet Bureaux cachés
-      // montre le bureau en direct ; le fil ne la recopie pas.
-      if (tool === 'Read' && estCaptureDeBureauCache(sourcePath)) return
-      const nouveaux = claudeContentArtifacts(content, tool, sourcePath).filter(
-        (artifact) =>
-          !artifact.mimeType?.startsWith('image/') ||
-          artifact.encoding !== 'base64' ||
-          artifact.content === undefined ||
-          !inputImageFingerprints.has(base64Fingerprint(artifact.content))
-      )
-      if (!nouveaux.length) return
-      artifactCandidates.push(...nouveaux)
-      /**
-       * UNE IMAGE SE VOIT LA OU ELLE A ETE LUE, pas apres la conclusion du tour.
-       *
-       * Mesure du 2026-09-10 : les artefacts n'etaient rendus qu'avec le `SendResult`,
-       * donc APRES tout le texte deja diffuse en direct — les captures et les fichiers lus par
-       * `Read` s'empilaient sous le bloc de cloture (« ✅ Fait »), a l'envers de l'ordre reel du
-       * raisonnement. Le canal existait deja (`StreamChunk.artifacts`) mais personne ne l'emettait.
-       * On le pousse donc DES la lecture : l'ordre du fil redevient l'ordre des faits. Les memes
-       * artefacts restent dans le resultat final (identifiant deterministe), le consommateur
-       * dedoublonne dessus.
-       */
-      const streamed = normalizeProviderArtifacts(nouveaux, {
-        provider: this.id,
-        model: resolvedModel,
-        workspaceRoot: execution?.cwd
-      })
-      if (!streamed.length) return
-      queue.push({ delta: '', artifacts: streamed })
-      wake()
-    }
-    /** Gros chantiers de cet appel (outil `Workflow` du CLI) : voir `claude-workflow.ts`. */
-    const suiviChantiers = new SuiviDesChantiers()
-    /** Taches de fond lancees et pas terminees (id -> commande lisible, vue arretee ?). Voir `task_started`. */
-    const tachesDeFond = new Map<
-      string,
-      {
-        commande: string
-        arretee: boolean
-        /** `task_type` du CLI : seul `local_bash` est une commande shell. */
-        type: string
-        /** Appel d'outil qui l'a lancee : la commande EXACTE y vit, jamais dans `description`. */
-        toolUseId: string
-        /** Lancee en ARRIERE-PLAN : son resultat n'atteint pas le modele si le tour finit avant. */
-        enFond: boolean
-        /** Jamais vue `task_started` ICI : lancee par un tour PRECEDENT, signalee a la reprise. */
-        precedente?: boolean
-      }
-    >()
-    /**
-     * Appels `Bash` du tour (id -> commande exacte, demandee en arriere-plan ?).
-     *
-     * Mesure du 2026-10-09 (`run-stdout/790829d2-….stdout.jsonl` l.2287-2307) : `task_started` porte
-     * `description` = la PHRASE du modele (« Run app settings test and workspace check in
-     * background ») et `tool_use_id`. La commande executable n'existe QUE dans `input.command` de cet
-     * appel. Relancer `description` executait `bash -c "Run app settings test…"`.
-     */
-    const appelsShell = new Map<string, { commande: string; enFond: boolean }>()
-    /** Commandes shell coupees que l'appelant relancera (voir `SendOptions.claude.relancerTachesDeFond`). */
-    const tachesDeFondARelancer: TacheDeFondARelancer[] = []
-    const coupeBoucle = creerCoupeBoucle()
-    const entreesOutils = new Map<string, unknown>()
-    /** Le message du modèle qui a demandé chaque appel : des appels parallèles comptent un essai. */
-    const messagesOutils = new Map<string, string>()
-    /**
-     * UNE SURVEILLANCE `Monitor` N'EST PAS UNE COMMANDE DE FOND (lot 5, 2026-10-31).
-     *
-     * Mesuré sur le CLI 2.1.314 : elle arrive en `task_type: local_bash`, `is_backgrounded: true`,
-     * comme un Bash de fond ; seul l'appel d'outil la distingue. Mais après son `result` le CLI reste
-     * en vie et rouvre un tour à CHAQUE ligne (une ligne 45 s plus tard a bien été lue). Elle tient
-     * donc le processus ouvert, n'est jamais relancée, et n'est jamais annoncée perdue : à sa fin,
-     * échéance comprise (`status: stopped`), le CLI prévient lui-même le modèle.
-     */
-    const appelsMonitor = new Set<string>()
-    const surveillances = new Set<string>()
-    /**
-     * ARRÊTÉE PAR LE MODÈLE = FINIE (lot 5). `TaskStop` donne une `task_notification`
-     * `stopped`, le MÊME mot que la coupure de fin de tour : seul l'appel distingue les deux, et sans
-     * lui la commande repartait au tour suivant par `tachesDeFondARelancer`. L'appel échoué (« No task
-     * found », `is_error`) n'arrête rien : la tâche reste suivie.
-     */
-    const appelsArret = new Map<string, string>()
-    const arretsDemandes = new Set<string>()
-    const pendingTools = new Map<
-      string,
-      {
-        name: string
-        command: string
-        filePath: string
-        /** Dossier et motif d'une recherche (Grep/Glob) : ce qu'elle a fouillé, pas un fichier touché. */
-        searchPath: string
-        pattern: string
-        writtenLineFingerprints: string[]
-        /** Heure de depart : la ligne de FIN d'action porte sa duree (frise C3 du bloc Actions). */
-        startedAt: number
-        /** Arguments ENTIERS de l'appel, tels que le detail du geste les montre (`statusDetail`). */
-        envoye: string
-      }
-    >()
     const queue: StreamChunk[] = []
     let done = false
     let childClosed = false
     let arreterGuetSortie: (() => void) | undefined
-    let errored: Error | null = null
     let resolveWait: (() => void) | null = null
 
     const wake = (): void => {
@@ -2759,972 +2515,79 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       wake()
     })
 
-    // Anti-blocage : le pump ne dépend plus du seul event `close` (qui peut ne JAMAIS tirer sur un
-    // zombie). Un watchdog inactivité + cap total FORCE le réglage du generator (done+errored+wake)
-    // et tue le process en escalade SIGTERM→SIGKILL. L'abort utilisateur passe par le même chemin.
-    const forceSettle = (err: Error): void => {
-      if (!errored) errored = err
+    // Une interruption doit débloquer le lecteur même si le processus ne répond plus.
+    const interrompre = (err: Error): void => {
+      killEscalate(child)
+      flux.erreur ??= err
       arreterGuetSortie?.()
-      arreterBattementDuChantier()
+      delais.fermer()
       done = true
       wake()
     }
-    /** Le tour s'arrête sans que le CLI ait pu fermer ses chantiers : la carte doit le dire. */
-    const fermerLesChantiers = (statut: 'echec' | 'arrete'): void => {
-      for (const ligne of suiviChantiers.clore(statut, Date.now()))
-        queue.push({ delta: '', status: ligne })
-    }
-    execution?.registerTermination?.((reason) => {
-      fermerLesChantiers('arrete')
-      killEscalate(child)
-      forceSettle(new Error(reason))
-    })
-    // Un seul détecteur : le SILENCE. Le cap de durée totale a été supprimé le 2026-09-20 (voir
-    // `watchdog.ts`) — il tuait des tours vivants, pas des tours figés.
-    const watchdog = createStreamWatchdog({
-      inactivityMs: SUBAGENT_INACTIVITY_MS,
-      onTrip: () => {
-        fermerLesChantiers('echec')
-        killEscalate(child)
-        forceSettle(new Error('claude CLI figé (aucune sortie) — tué par le watchdog'))
-      }
-    })
-    /*
-     * LE SILENCE D'UN CHANTIER N'EST PAS UN CLI FIGÉ.
-     *
-     * Mesuré sur le CLI 2.1.314 : pendant qu'un agent attend un outil, le flux se tait entièrement
-     * (167 s sans une ligne sur un chantier de 176 s, aucun `tool_progress` ni `task_progress`). Deux
-     * gardes le prendraient pour un tour mort : le détecteur ci-dessus à 5 min, et le veilleur du
-     * tour à 20 min (`run-pilot-chat.ts`), qui ne voit que les événements du fil.
-     *
-     * Tant qu'un chantier est ouvert, on les réarme donc nous-mêmes, et le fil reçoit l'état courant.
-     * Pas sans fin : au-delà de `silenceMaxChantierMs`, plus de battement, et le détecteur ordinaire
-     * coupe un CLI réellement figé. Le CLI surveille lui-même ses agents figés, pas lui-même.
-     */
-    let dernierFluxMs = Date.now()
-    let battementDuChantier: ReturnType<typeof setInterval> | undefined
-    function arreterBattementDuChantier(): void {
-      if (battementDuChantier) clearInterval(battementDuChantier)
-      battementDuChantier = undefined
-    }
-    const tenirLeChantierEnVie = (): void => {
-      // Un chantier qui s'ouvre après un `result` annule la coupure programmée par ce `result`.
-      if (finApresResultat) clearTimeout(finApresResultat)
-      finApresResultat = undefined
-      if (battementDuChantier) return
-      battementDuChantier = setInterval(
-        () => {
-          if (!suiviChantiers.ouvert() && surveillances.size === 0)
-            return arreterBattementDuChantier()
-          const silenceMs = Date.now() - dernierFluxMs
-          // Même silence pour une surveillance qui attend sa ligne (lot 5), bornée plus
-          // court : le CLI la clôt seul à 10 min. Au-delà, il est figé et la réponse est rendue.
-          if (surveillances.size > 0 && silenceMs > limiteSurveillanceMs()) {
-            surveillances.clear()
-            queue.push({ delta: '', status: 'surveillance sans fin - arretee par Autowin' })
-            if (resultSeen && !suiviChantiers.attendUnResultat()) armerFinApresResultat()
-            wake()
-            return
-          }
-          if (silenceMs > silenceMaxChantierMs()) return
-          watchdog.beat()
-          for (const ligne of suiviChantiers.battement(Date.now()))
-            queue.push({ delta: '', status: ligne })
+    const flux = new FluxClaude(
+      {
+        opts,
+        droit,
+        workflow: args.includes(OUTIL_WORKFLOW),
+        configDesEtapes: withClaudeAccountEnv(
+          process.env,
+          claudeCompteDuFil(filDeLAppel(opts))?.env
+        ),
+        attachments: lastUserMessage?.attachments,
+        dossierDuTour: execution?.cwd ?? readOnlyCwd
+      },
+      {
+        diffuser: (morceau) => {
+          queue.push(morceau)
           wake()
         },
-        Math.min(60_000, SUBAGENT_INACTIVITY_MS / 3)
-      )
-      battementDuChantier.unref?.()
-    }
-    const surStop = (): void => {
-      fermerLesChantiers('arrete')
-      killEscalate(child)
-      forceSettle(abortFailure('claude CLI', opts.signal))
-    }
-    /*
-     * ÉCOUTE RETIRÉE À LA FIN DU PROCESSUS : elle restait accrochée au signal pour
-     * toujours, si bien qu'un Stop levé APRÈS le tour tuait encore ce fils terminé et retenait sa
-     * fermeture en mémoire. Un Stop levé entre la vérification d'avant lancement et cette ligne
-     * (rappel `onSpawned` d'un appelant) est rattrapé tout de suite : un signal déjà levé ne
-     * redéclenche jamais `abort`.
-     */
-    opts.signal?.addEventListener('abort', surStop, { once: true })
-    const retirerEcouteStop = (): void => opts.signal?.removeEventListener('abort', surStop)
-    if (opts.signal?.aborted) surStop()
-    // Voir `delaiFinApresResultatMs` : un CLI encore en vie apres son `result` est arrete et sa
-    // reponse RENDUE (ou son erreur terminale levee), au lieu d'attendre le detecteur de silence.
-    let finApresResultat: ReturnType<typeof setTimeout> | undefined
-    const armerFinApresResultat = (): void => {
-      if (finApresResultat || childClosed) return
-      finApresResultat = setTimeout(() => {
+        tenirEnVie: () => delais.tenirEnVie(),
+        armerFin: () => delais.armerFin(),
+        interrompre
+      }
+    )
+    const delais = new DelaisClaude(
+      flux,
+      () => {
         if (childClosed || done) return
-        watchdog.dispose()
+        delais.fermer()
         killEscalate(child)
         arreterGuetSortie?.()
         done = true
         wake()
-      }, delaiFinApresResultatMs())
-      finApresResultat.unref?.()
-    }
-
-    /*
-     * Le resume d'une commande de fond. Toutes commencent par `cd "$(pwd)" && `, qui n'apprend rien
-     * et mange la place : ce prefixe-la saute. La commande, elle, est rendue ENTIERE — demande
-     * explicite de l'utilisateur du 2026-09-01 : « met pas de nb max de caracteres par ligne, jveux
-     * tout voir ». Une troncature cachait justement le verbe utile des commandes longues.
-     */
-    const resumerCommandeDeFond = (brut: string): string => {
-      const sansCd = brut.replace(/^cd\s+"?\$\(pwd\)"?\s*&&\s*/i, '').trim()
-      // Meme raison : une commande sur plusieurs lignes est rendue ENTIERE, pas reduite a sa
-      // premiere ligne. L'affichage la replie (`white-space: pre-wrap`), il ne la coupe pas.
-      return sansCd
-    }
-
-    /*
-     * ÉTAPES DU TOUR (claude-etapes.ts) : la liste vit par session dans le dossier du COMPTE du
-     * tour. La session est celle qu'annonce l'événement `init` (une branche peut en ouvrir une
-     * neuve), sinon celle qu'on reprend.
-     */
-    let sessionDesEtapes = opts.resumeSessionId
-    const configDesEtapes = withClaudeAccountEnv(
-      process.env,
-      claudeCompteDuFil(filDeLAppel(opts))?.env
+      },
+      () => {
+        flux.fermerLesChantiers('echec')
+        interrompre(new Error('claude CLI figé (aucune sortie) — tué par le watchdog'))
+      }
     )
-    const suiviEtapes = new SuiviDesEtapes(() =>
-      sessionDesEtapes ? etapesSurDisque(dossierDesEtapes(sessionDesEtapes, configDesEtapes)) : []
+    const arreter = (erreur: Error): void => {
+      flux.fermerLesChantiers('arrete')
+      interrompre(erreur)
+    }
+    execution?.registerTermination?.((reason) => arreter(new Error(reason)))
+    const surStop = (): void => arreter(abortFailure('claude CLI', opts.signal))
+    opts.signal?.addEventListener('abort', surStop, { once: true })
+    // Un arrêt pendant onSpawned précède l'installation de notre écouteur.
+    if (opts.signal?.aborted) surStop()
+
+    const tailSettled = lireSortieClaude(
+      child,
+      journal,
+      (texte) => {
+        flux.lire(texte)
+        delais.activite()
+        wake()
+      },
+      () => childClosed
     )
-
-    /** Vrai pendant le traitement du `result` qui clôt un chantier (voir plus bas). */
-    let resultatDeChantier = false
-    /** Un `result` vient de clore un tour du CLI : le texte suivant commence un autre message. */
-    let tourDuCliClos = false
-    const chantiersSignales = new Set<string>()
-    const handleEvent = (o: Record<string, unknown>): void => {
-      const t = o['type']
-      // https://code.claude.com/docs/en/agent-sdk/typescript#sdksystemmessage
-      // Le motif peut n'être émis qu'à l'initialisation. « pending » attend encore le contrôle.
-      if (droit && t === 'system' && o.subtype === 'init' && o.fast_mode_state === 'off')
-        signalerRefusClaude(droit, opts, o)
-      if (t === 'system' && o['subtype'] === 'init' && typeof o['session_id'] === 'string') {
-        sessionDesEtapes = o['session_id'] as string
-        // La session garde `Workflow` aux tours suivants (`workflowDuTour`, claude-workflow.ts).
-        if (args.includes(OUTIL_WORKFLOW)) retenirSessionAvecWorkflow(sessionDesEtapes)
-      }
-      // GROS CHANTIER : relayé au fil par les mêmes lignes de statut que les étapes du tour. Sa tâche
-      // et celles de ses agents ne passent pas par le suivi des tâches de fond plus bas, qui les
-      // annoncerait perdues à la fin du tour.
-      const chantier = suiviChantiers.recevoir(o, Date.now())
-      for (const ligne of chantier.lignes) queue.push({ delta: '', status: ligne })
-      if (suiviChantiers.ouvert()) tenirLeChantierEnVie()
-      if (chantier.absorbe) return
-      if (t === 'system' && o['subtype'] === 'api_retry') {
-        // Surcharge API (529) : le CLI retente en backoff exponentiel jusqu'a 10 fois, soit 2-3 min
-        // pendant lesquelles il n'emet RIEN d'autre. Sans ce relais, l'UI reste sur un spinner muet
-        // et l'utilisateur conclut a un agent fige (constate le 2026-08-05 dans run-stdout/).
-        const attempt = Number(o['attempt'] ?? 0)
-        const maxRetries = Number(o['max_retries'] ?? 0)
-        const delayMs = Number(o['retry_delay_ms'] ?? 0)
-        const status = o['error_status'] ? ` ${String(o['error_status'])}` : ''
-        lastRetry = { attempt, maxRetries, status: String(o['error_status'] ?? o['error'] ?? '') }
-        const note =
-          `API${status} ${String(o['error'] ?? 'indisponible')} — nouvelle tentative ` +
-          `${attempt}/${maxRetries}${delayMs ? ` dans ${(delayMs / 1000).toFixed(1)}s` : ''}`
-        // Relayee en DIRECT seulement : une surcharge API n'est pas du raisonnement, et la persister
-        // dans `thinking` faisait afficher « Raisonnement : API 529 overloaded » apres coup (mesure le
-        // 2026-08-21 : sur 155 etapes reelles, l'UNIQUE champ non vide ne contenait que ce bruit).
-        queue.push({ delta: '', status: note })
-        return
-      }
-      if (t === 'tool_progress') {
-        // Un outil long (suite de tests, build) n'emet RIEN pendant des minutes : le CLI comble ce
-        // silence par un battement toutes les 30 s. Sans ce relais, la carte du fil restait sur
-        // « 1 action en cours » et l'utilisateur concluait a un blocage (vecu le 2026-08-22 sur
-        // run-f173a3f73600-1 : `npx vitest run`, 15 min, flux VIVANT mais invisible).
-        // Relaye en DIRECT seulement, jamais persiste : un battement n'est pas du raisonnement.
-        const elapsed = Number(o['elapsed_time_seconds'])
-        if (!Number.isFinite(elapsed) || elapsed <= 0) return
-        const outil =
-          typeof o['tool_name'] === 'string' && o['tool_name'] ? o['tool_name'] : 'outil'
-        /*
-         * NOMMER CE QUI TOURNE — « Bash en cours - 9 min » ne dit RIEN de ce que la machine fait.
-         * Mesure du 2026-09-04 : 9 minutes de battements nus sur un `vitest run` de six
-         * suites, l'utilisateur ne pouvait pas savoir si c'etait une suite de tests ou une boucle
-         * folle. La commande EXISTE deja cote Autowin — elle a ete captee au `tool_use` dans
-         * `pendingTools` — elle n'etait simplement jamais relue ici.
-         */
-        const idProgress = typeof o['tool_use_id'] === 'string' ? o['tool_use_id'] : ''
-        let cibleBattement = idProgress ? (pendingTools.get(idProgress)?.command ?? '') : ''
-        if (!cibleBattement) {
-          // Le CLI n'attache pas toujours l'id : on retombe sur le DERNIER appel encore ouvert qui
-          // porte ce nom d'outil — c'est celui dont on attend le resultat.
-          for (const call of pendingTools.values()) {
-            if (call.name === outil && call.command) cibleBattement = call.command
-          }
-        }
-        const cibleLisible = resumerCommandeDeFond(cibleBattement)
-        /*
-         * UN BANC D'ARENE LANCE SES N BRAS DANS UNE SEULE COMMANDE (`lance.sh` : une sous-shell par
-         * bras, puis `wait`). Sans cette relecture, le battement repete « Bash en cours - 2 min »
-         * pendant tout le banc et l'utilisateur ne sait pas OU il en est (2026-09-08 :
-         * « ca fait 10 mins que le bloc reflexion est vide »). L'avancement existe deja sur disque.
-         */
-        const avancement = cibleBattement ? avancementDepuisCommande(cibleBattement) : null
-        const detail = [cibleLisible, avancement].filter(Boolean).join(' - ')
-        queue.push({
-          delta: '',
-          status: detail
-            ? `${outil} en cours - ${dureeLisible(elapsed)} - ${detail}`
-            : `${outil} en cours - ${dureeLisible(elapsed)}`,
-          statusTarget: cibleLisible || undefined
-        })
-        return
-      }
-      if (
-        t === 'system' &&
-        (o['subtype'] === 'task_started' || o['subtype'] === 'task_notification')
-      ) {
-        /*
-         * UNE TACHE DE FOND EST MUETTE — meme defaut que le battement d'outil juste au-dessus, un cran
-         * plus loin. Quand le sous-agent lance sa commande EN ARRIERE-PLAN, le CLI n'emet AUCUN
-         * `tool_progress` : seulement `task_started`, puis `task_notification` a la toute fin.
-         *
-         * Mesure du 2026-08-22, run signale par l'utilisateur (« ca reste bloque visuellement sur cette
-         * etape pendant tres longtemps ») : la queue du journal ne contenait que `thinking_tokens`,
-         * `task_started` et `task_notification`, zero `tool_progress`. Le flux etait VIVANT — +17 Ko en
-         * 40 s, mesure directe — et la carte figee. La commande etait `vitest run` sur toute la suite,
-         * ~9 min ce jour-la. Aucun des deux evenements n'etait lu nulle part dans le depot.
-         *
-         * Relaye en DIRECT seulement, jamais persiste : un battement n'est pas du raisonnement.
-         */
-        const demarre = o['subtype'] === 'task_started'
-        const brut = String((demarre ? o['description'] : o['summary']) ?? '').trim()
-        const commande = resumerCommandeDeFond(brut)
-        // fix-ok: un fil turnId 6dbf5a57-e142-46ca-bdf7-2ba66fc76dc9 — le CLI -p ARRETE les taches de fond a la fin du tour
-        // (`task_notification` status `stopped`, 263 ms avant `done`) ; le modele avait promis leur
-        // resultat. On garde les taches ouvertes/arretees pour le dire dans la reponse au `result`.
-        const idTache = String(o['task_id'] ?? commande ?? '')
-        /*
-         * RELANCEE PAR AUTOWIN = PAS PERDUE. fix-ok: tours dcb537d2-ed5a-4646-806d-880ef76df295
-         * → bdfe38d3-5ba5-4693-bad2-f70b39bc845e — le CLI repris signalait `bmaye5d39` « stopped »
-         * (journal 354008f8 l.1) alors qu'Autowin la faisait tourner (lot 6cb0f6b4) : l'avis disait
-         * « son résultat est perdu » et le modele a relance un doublon. C'est la copie du CLI qui
-         * s'est arretee ; celle d'Autowin rend son resultat par un tour de reprise.
-         */
-        if (!demarre && !tachesDeFond.has(idTache) && tacheRelanceeParAutowin(idTache)) {
-          queue.push({
-            delta: '',
-            status: `tache de fond d'un tour precedent - suivie par Autowin, resultat a venir dans le fil`
-          })
-          return
-        }
-        // `tool_use_id` est sur les DEUX événements (mesuré, CLI 2.1.314).
-        const surveillance = appelsMonitor.has(String(o['tool_use_id'] ?? ''))
-        if (surveillance) {
-          if (demarre) {
-            surveillances.add(idTache)
-            tenirLeChantierEnVie()
-          } else surveillances.delete(idTache)
-        } else if (demarre) {
-          const toolUseId = String(o['tool_use_id'] ?? '')
-          tachesDeFond.set(idTache, {
-            // `description` sert a l'AFFICHAGE seulement : c'est une phrase, meme pour `local_bash`.
-            commande: commande || 'commande sans description',
-            arretee: false,
-            type: String(o['task_type'] ?? ''),
-            toolUseId,
-            // Le CLI le dit (`is_backgrounded`) ; a defaut, l'appel `Bash` le demandait.
-            enFond:
-              o['is_backgrounded'] === true ||
-              (o['is_backgrounded'] === undefined && appelsShell.get(toolUseId)?.enFond === true)
-          })
-        } else {
-          const st = String(o['status'] ?? '').toLowerCase()
-          if (st === 'completed' || st === 'failed' || arretsDemandes.has(idTache))
-            tachesDeFond.delete(idTache)
-          else {
-            const connue = tachesDeFond.get(idTache)
-            tachesDeFond.set(idTache, {
-              commande: commande || connue?.commande || 'commande sans description',
-              arretee: true,
-              type: connue?.type ?? '',
-              toolUseId: connue?.toolUseId ?? '',
-              enFond: connue?.enFond ?? false,
-              // Inconnue de ce processus : le CLI repris signale une tache du tour d'AVANT
-              // (`bd74t04oh` lancee au tour f7d4bc2d-…, signalee au tour 1d809770-…).
-              ...(connue ? {} : { precedente: true })
-            })
-          }
-        }
-        if (demarre) {
-          queue.push({
-            delta: '',
-            status: commande ? `tache de fond en cours - ${commande}` : 'tache de fond en cours'
-          })
-          return
-        }
-        const statut = String(o['status'] ?? '').toLowerCase()
-        // On NOMME l'echec au lieu de rendre le meme libelle qu'une reussite : une tache de fond qui
-        // rate en silence est exactement ce que ce relais existe pour supprimer. Un arrêt VOULU
-        // (`TaskStop`, échéance d'une surveillance) n'en est pas un : `stopped` s'y lirait en rouge.
-        const arretVoulu = statut === 'stopped' && (surveillance || arretsDemandes.has(idTache))
-        const issue =
-          statut === 'completed' || arretVoulu
-            ? 'terminee'
-            : statut === 'failed'
-              ? 'en echec'
-              : statut || 'terminee'
-        queue.push({
-          delta: '',
-          status: commande ? `tache de fond ${issue} - ${commande}` : `tache de fond ${issue}`
-        })
-        return
-      }
-      if (t === 'stream_event') {
-        // Raisonnement INCREMENTAL : la seule source temps reel. `text_delta` ne nourrit jamais la
-        // reponse ici — elle reste prise sur l'evenement `assistant`, sans quoi elle serait comptee
-        // deux fois ; sur demande (`texteEnDirect`), il part seulement en apercu, plus bas.
-        const ev = o['event'] as
-          | {
-              type?: string
-              delta?: {
-                type?: string
-                thinking?: string
-                text?: string
-                stop_reason?: string
-                stop_details?: { category?: unknown; explanation?: unknown }
-              }
-            }
-          | undefined
-        const delta = ev?.delta
-        /*
-         * REPONSE COUPEE PAR LE FILTRE DE SECURITE DU FOURNISSEUR = AVIS VISIBLE.
-         * fix-ok: cause mesuree — `message_delta` porte `stop_reason: "refusal"` (aeaf1921 l.637) et le relais l'ignorait.
-         * Tours bdcc5891-038a-4f8f-95d7-e2877328d0bb et a1ddde24-e8a1-4487-9604-44daeff499cd — l'API
-         * a rendu `stop_reason: "refusal"` (categorie `cyber`, journaux run-stdout f433315a-… l.1551
-         * et aeaf1921-… l.637) ; le CLI renvoie alors au modele un message synthetique et le laisse
-         * reprendre. Autowin ne lisait pas ce signal : l'utilisateur a vu l'agent s'arreter puis
-         * refuser sans savoir pourquoi, et le modele lui a donne d'autres raisons (« je ne peux pas
-         * depuis ce PC », puis la morale) que la vraie. On ne relance rien et on ne contourne rien :
-         * on DIT ce qui s'est passe, une fois, a l'endroit de la coupure.
-         *
-         * ET ON LE GARDE EN DONNEE (2e passe). L'avis n'etait qu'un texte : le journal du
-         * tour, que lisent la retrospective et le kaizen, n'en gardait aucune trace, et le diagnostic
-         * a du fouiller `run-stdout/` pour retrouver la coupure. `coupureFiltre` porte la categorie
-         * et l'explication du fournisseur, jointe a CHAQUE coupure meme quand l'avis n'est pas repete.
-         * fix-ok: cause mesuree — le journal du tour a1ddde24 ne contient aucun evenement de coupure, seulement reasoning-step/provider-status.
-         */
-        if (ev?.type === 'message_delta' && delta?.stop_reason === 'refusal') {
-          const categorieDuFournisseur =
-            typeof delta.stop_details?.category === 'string'
-              ? delta.stop_details.category.trim()
-              : ''
-          const explicationDuFournisseur =
-            typeof delta.stop_details?.explanation === 'string'
-              ? delta.stop_details.explanation.trim().slice(0, 500)
-              : ''
-          const coupureFiltre = {
-            ...(categorieDuFournisseur ? { categorie: categorieDuFournisseur } : {}),
-            ...(explicationDuFournisseur ? { explication: explicationDuFournisseur } : {})
-          }
-          if (coupureParLeFiltreSignalee) {
-            queue.push({ delta: '', coupureFiltre })
-            return
-          }
-          coupureParLeFiltreSignalee = true
-          const categorie = categorieDuFournisseur ? ` (catégorie : ${categorieDuFournisseur})` : ''
-          const avis =
-            `⚠️ Le filtre de sécurité d'Anthropic (le fournisseur du modèle IA) a coupé une partie de cette réponse${categorie}. ` +
-            "Ce n'est ni un choix d'Autowin ni une panne : la partie coupée n'est pas affichée, et les actions qu'elle allait lancer n'ont pas été exécutées."
-          const separation = text && !/\n[ \t]*$/u.test(text) ? '\n\n' : ''
-          text += separation + avis
-          queue.push({ delta: separation + avis, coupureFiltre })
-          return
-        }
-        if (
-          ev?.type === 'content_block_delta' &&
-          delta?.type === 'thinking_delta' &&
-          delta.thinking
-        ) {
-          partialThinkingSeen = true
-          reasoningFragments.push(delta.thinking)
-          queue.push({ delta: '', reasoning: delta.thinking })
-        }
-        // Une page affichee pendant qu'elle s'ecrit (fil en page React) : chaque morceau du
-        // texte, en apercu seulement. La reponse, elle, arrive toujours par l'evenement `assistant`.
-        if (
-          opts.texteEnDirect &&
-          ev?.type === 'content_block_delta' &&
-          delta?.type === 'text_delta' &&
-          delta.text
-        ) {
-          queue.push({ delta: '', apercu: delta.text })
-        }
-        return
-      }
-      // fix-ok: tour 1d809770-55bc-42b8-896d-ffab2d2270b0 — un `result` de notification emis AVANT la demande etait pris pour sa fin
-      if (t === 'result' && !resultSeen && resultatDeNotification(o)) {
-        /*
-         * CE `result` NE REPOND PAS A LA DEMANDE. A la reprise d'une session (`--resume`) dont une
-         * commande de fond avait ete coupee, le CLI traite d'abord cette notification et emet un
-         * `result` a 0 tour (`origin.kind` = `task-notification`), PUIS seulement il joue notre
-         * demande. Journal `run-stdout/c4cf11ed-…` l.1-3, : pris pour la fin du tour, il
-         * armait la coupure de 30 s — CLI tue en plein travail, tour affiche « termine » a 0 token,
-         * et son cumul (0,3023 USD, celui du 1er tour) facture au tour. On l'ignore en entier :
-         * ni fin, ni texte, ni cout, ni avis. Les `result` de notification APRES la reponse (5 sur
-         * 302 journaux mesures le 2026-10-10) arrivent quand `resultSeen` est deja vrai : inchanges.
-         *
-         * SAUF son cumul, qui n'est pas le cout de ce tour mais son POINT DE DEPART : le CLI repart
-         * du cumul qu'il avait enregistre, parfois PLUS BAS que celui deja compte (CLI coupe avant
-         * d'avoir enregistre son dernier tour). Sans ce point de depart, le `result` du vrai tour
-         * etait compare au cumul deja compte : un fil le 17/10, 19,22 USD factures pour un tour
-         * a 0,96 (journal run-stdout/52247101-… l.3 et l.743). On le pose comme reference, sans
-         * rien facturer.
-         */
-        if (typeof o['total_cost_usd'] === 'number') {
-          coutDuTourDepuisCumul(
-            typeof o['session_id'] === 'string' ? (o['session_id'] as string) : sessionId,
-            o['total_cost_usd'] as number
-          )
-        }
-        return
-      }
-      if (t === 'result') {
-        resultSeen = true
-        tourDuCliClos = true
-        // Ce que le CLI vient de facturer, modèle par modèle : ce prix tarifera les appels coupés
-        // avant la grille recopiée à la main (`activity/cli-usage-recovery.ts`).
-        // Même sans confirmation de vitesse, ne jamais apprendre le prix d'une demande Fast.
-        // Après --resume, modelUsage seul peut mêler les vitesses de plusieurs tours.
-        const vitesse = (o.usage as { speed?: unknown } | undefined)?.speed
-        if (droit) signalerRefusClaude(droit, opts, o)
-        if (
-          !fastModeRequested &&
-          (vitesse === undefined || vitesse === 'standard') &&
-          (o.fast_mode_state === undefined || o.fast_mode_state === 'off')
-        ) {
-          enregistrerTarifsCli(opts.resumeSessionId ? { ...o, modelUsage: undefined } : o)
-        }
-        resultatDeChantier = suiviChantiers.resultatRecu(o)
-        // Le premier `result` d'un chantier ne clôt rien. Mesuré : il arrive après la fin du chantier
-        // (182,8 s sur 182,8), parfois 2,9 s avant le second, et ce qui les sépare peut durer si
-        // le modèle travaille encore. La coupure ne s'arme donc qu'au dernier. Même règle pour une
-        // surveillance ouverte : la couper à 30 s perdrait toute ligne plus tardive (lot 5).
-        if (!suiviChantiers.attendUnResultat() && surveillances.size === 0) armerFinApresResultat()
-      }
-      if (t === 'assistant') {
-        const msg = o['message'] as
-          | {
-              id?: string
-              model?: string
-              content?: Array<{
-                type: string
-                text?: string
-                thinking?: string
-                id?: string
-                name?: string
-                input?: Record<string, unknown>
-                source?: { type?: string; media_type?: string; data?: string }
-                file?: { name?: string; media_type?: string; data?: string }
-              }>
-            }
-          | undefined
-        // modèle RÉEL rapporté par Claude. `<synthetic>` est le message que le CLI FABRIQUE lui-même
-        // (texte d'erreur, 0 token) : l'adopter effaçait le vrai modèle, appel du tour
-        // 3e00e0a5-5602-46e9-adb3-0d9c7a162b21, resolvedModel « <synthetic> » pour 0,37 USD facturés.
-        if (msg?.model && msg.model !== '<synthetic>') resolvedModel = msg.model
-        const usageAppel = normalizeClaudeUsage((msg as { usage?: unknown } | undefined)?.usage)
-        if (usageAppel) {
-          // Un appel répond en plusieurs messages (un par bloc), tous avec le même usage : seul un
-          // appel NOUVEAU part à l'écran.
-          const nouvelAppel = usageAppel.inputTokens !== derniereEntree
-          derniereEntree = usageAppel.inputTokens
-          derniereEntreeCache = usageAppel.cacheReadTokens
-          if (nouvelAppel && derniereEntree > 0) {
-            queue.push({
-              delta: '',
-              occupation: {
-                derniereEntree,
-                ...(derniereEntreeCache === undefined ? {} : { derniereEntreeCache }),
-                ...(resolvedModel ? { model: resolvedModel } : {})
-              }
-            })
-          }
-        }
-        collectArtifacts(msg?.content)
-        for (const part of msg?.content ?? []) {
-          if (part.type === 'text' && part.text && msg?.model === '<synthetic>') {
-            texteSynthetiqueRetenu += (texteSynthetiqueRetenu ? '\n\n' : '') + part.text
-          } else if (part.type === 'text' && part.text) {
-            /*
-             * SÉPARATION DES BLOCS RECOLLÉS — voir `shared/collage-blocs-texte.ts` pour la mesure.
-             * Sans elle, un bloc qui finit par une phrase et un bloc suivant qui OUVRE une fence
-             * donnaient « …branchée.```html-render » : plus une ouverture de bloc pour CommonMark,
-             * donc du HTML brut dans le fil (signalé par l'utilisateur, 2026-09-03).
-             * Le MÊME séparateur part dans `text` (le brut relu en aval) et dans le delta diffusé :
-             * une divergence entre les deux rejouerait le collage sur l'un des deux chemins.
-             */
-            // Une surveillance rouvre un tour à chaque événement : la règle étroite ci-dessus les
-            // soudait (mesuré, « ATTENTERECU TARD-LIGNE », lot 5).
-            const separation =
-              tourDuCliClos && text && !text.endsWith('\n')
-                ? '\n\n'
-                : separationEntreBlocsTexte(text, part.text)
-            tourDuCliClos = false
-            const id = msg?.id ?? ''
-            const dernier = textesMessages[textesMessages.length - 1]
-            if (dernier && dernier.id === id) dernier.texte += separation + part.text
-            else textesMessages.push({ id, debut: text.length, texte: part.text })
-            text += separation + part.text
-            queue.push({ delta: separation + part.text })
-          } else if (part.type === 'thinking' && part.thinking) {
-            // Deja diffuse morceau par morceau via `stream_event` : le bloc complet est un doublon.
-            if (partialThinkingSeen) continue
-            // Raisonnement CONSERVÉ pour l'observation post-mortem ET streamé en direct : c'est la
-            // seule chose qui se passe pendant les secondes d'attente avant le premier mot.
-            reasoningFragments.push(part.thinking)
-            queue.push({ delta: '', reasoning: part.thinking })
-          } else if (part.type === 'tool_use' && part.id && part.name) {
-            // Un outil d'ÉTAPES n'est pas une action du bloc Actions : il nourrit le bloc Étapes,
-            // par ses propres lignes (claude-etapes.ts), et ne prouve rien du travail livré.
-            if (estOutilDEtapes(part.name)) {
-              for (const ligne of suiviEtapes.appel(part.id, part.name, part.input))
-                queue.push({ delta: '', status: ligne })
-              continue
-            }
-            // B — mémorise l'appel outil ; la preuve (ok/échec) arrive dans le tool_result associé.
-            entreesOutils.set(part.id, part.input)
-            if (msg?.id) messagesOutils.set(part.id, msg.id)
-            const filePath = String(part.input?.file_path ?? '')
-            const command = String(part.input?.command ?? filePath)
-            const recherche = /^(Grep|Glob)$/i.test(part.name)
-            if (part.name === 'Bash' && typeof part.input?.command === 'string')
-              appelsShell.set(part.id, {
-                commande: part.input.command,
-                enFond: part.input.run_in_background === true
-              })
-            if (part.name === 'Monitor') appelsMonitor.add(part.id)
-            if (part.name === 'TaskStop') {
-              // `shell_id` : ancien nom du champ, encore au schéma de l'outil (CLI 2.1.316).
-              const visee = String(part.input?.task_id ?? part.input?.shell_id ?? '')
-              appelsArret.set(part.id, visee)
-              arretsDemandes.add(visee)
-            }
-            pendingTools.set(part.id, {
-              name: part.name,
-              command,
-              filePath,
-              searchPath: recherche ? String(part.input?.path ?? '') : '',
-              pattern: recherche ? String(part.input?.pattern ?? '') : '',
-              writtenLineFingerprints: claudeWrittenLineFingerprints(part.input),
-              startedAt: Date.now(),
-              envoye: argumentsLisiblesDeLOutil(part.input)
-            })
-            /*
-             * SIGNE DE VIE PAR APPEL D'OUTIL — relaye en DIRECT, jamais persiste (meme regle que le
-             * battement `tool_progress` ci-dessus, qui ne couvre QUE les outils LONGS : le CLI ne
-             * l'emet qu'apres 30 s de silence, donc jamais pour une rafale de lectures rapides).
-             *
-             * Mesure du 2026-08-31, run : 52 appels d'outils TOUS reussis (26 Read, 23 Grep,
-             * 3 Glob) en 223 659 ms, et ZERO texte produit — donc 224 s d'ecran muet. L'utilisateur
-             * a stoppe a 3 min 43 et les 52 resultats ont ete jetes (run rouge, livrable vide).
-             * `causal-trace/conv-9.jsonl` porte un seul trou de 224 s sans evenement, puis les 52
-             * enregistrements d'un coup en 12 ms a la fin.
-             *
-             * L'asymetrie corrigee ici : la boucle SAVAIT que le sous-agent vivait — `consumeText`
-             * nourrit `watchdog.beat()` a chaque ligne de stdout, celles-ci comprises — et s'en
-             * servait pour le laisser tourner sans jamais le dire a l'utilisateur.
-             */
-            const cibleEntiere = filePath || command || (appelsArret.get(part.id) ?? '')
-            const cible = cibleEntiere.slice(0, 120)
-            // UNE SEULE LIGNE : ce libelle s'affiche dans l'en-tete du bloc « Reflexion » et dans son
-            // corps deplie, ou chaque signe de vie occupe UNE ligne. Des retours a la ligne dans le
-            // texte y inseraient des lignes vides et casseraient l'en-tete (constat du 2026-09-01).
-            // La coupure reste donc, mais elle ne decide plus de ce que la TRACE garde : `statusTarget`
-            // emporte la cible entiere quand le libelle l'a rognee (moignons mesures).
-            queue.push({
-              delta: '',
-              status: `${part.name}${cible ? ` · ${cible}` : ''}`,
-              ...(cible.length < cibleEntiere.length ? { statusTarget: cibleEntiere } : {})
-            })
-          }
-        }
-      } else if (t === 'user') {
-        // tool_result : apparie l'appel outil → executionEvidence (shape commun à tous les exécuteurs).
-        const msg = o['message'] as
-          | {
-              content?: Array<{
-                type: string
-                tool_use_id?: string
-                is_error?: boolean
-                content?: unknown
-              }>
-            }
-          | undefined
-        // Le résultat STRUCTURÉ (`tool_use_result`) est porté par l'événement, pas par la part : il
-        // n'est attribuable sans ambiguïté que si l'événement ne porte qu'un seul résultat.
-        const resultatsDuMessage = (msg?.content ?? []).filter((p) => p.type === 'tool_result')
-        const resultatStructure = resultatsDuMessage.length === 1 ? o['tool_use_result'] : undefined
-        for (const part of msg?.content ?? []) {
-          if (part.type !== 'tool_result' || !part.tool_use_id) continue
-          // Une commande de PREMIER plan recoit ici son vrai resultat, meme coupee (« Exit code 137 »,
-          // `bcdda33b-….stdout.jsonl` l.1753) : le modele l'a lu, rien a signaler ni a relancer.
-          for (const [id, tache] of tachesDeFond)
-            if (!tache.enFond && tache.toolUseId === part.tool_use_id) tachesDeFond.delete(id)
-          const tacheVisee = appelsArret.get(part.tool_use_id)
-          if (tacheVisee !== undefined) {
-            appelsArret.delete(part.tool_use_id)
-            if (part.is_error === true) arretsDemandes.delete(tacheVisee)
-            else tachesDeFond.delete(tacheVisee)
-          }
-          const lignesEtapes = suiviEtapes.resultat(
-            part.tool_use_id,
-            part.is_error === true,
-            resultatStructure,
-            claudeToolResultText(part.content)
-          )
-          if (lignesEtapes) {
-            for (const ligne of lignesEtapes) queue.push({ delta: '', status: ligne })
-            continue
-          }
-          const call = pendingTools.get(part.tool_use_id)
-          if (!call) continue
-          pendingTools.delete(part.tool_use_id)
-          // FIN D'ACTION (frise C3, 2026-09-24) : le bloc Actions ne recoit que du texte ; cette ligne
-          // lui dit si l'action a REUSSI ou ECHOUE, et combien de temps elle a pris. Elle ne cree pas
-          // de ligne : `thinking-block-corps.ts` la replie sur la ligne de son outil.
-          const dureeOutil = dureeLisible((Date.now() - call.startedAt) / 1000)
-          // Contenu réel du résultat d'outil (stdout / retour d'édition), pour un rendu inline lisible.
-          const outputEntier = claudeToolResultText(part.content)
-          queue.push({
-            delta: '',
-            status: `${call.name} ${part.is_error ? 'échoué' : 'terminé'} - ${dureeOutil}`,
-            // Le détail du geste voyage avec sa ligne de fin : c'est elle qui l'écrit dans la trace.
-            statusDetail: { envoye: call.envoye, retour: outputEntier }
-          })
-          // ACTION ROUGE : son message d'erreur la suit dans le journal d'actions, que le fil
-          // sauvegarde et dessine sous la ligne rouge — aucun appel au modèle. Masqué
-          // comme la trace (`redactTrace`) : une sortie en échec peut recopier un secret.
-          const ligneErreur = part.is_error
-            ? ligneDErreurDAction(call.name, String(redactTrace(outputEntier)))
-            : undefined
-          if (ligneErreur) queue.push({ delta: '', status: ligneErreur })
-          // COUPE-CIRCUIT (coupe-boucle.ts) : même appel / même résultat en série, ou échecs d'affilée.
-          const motifBoucle = coupeBoucle.observer(
-            call.name,
-            entreesOutils.get(part.tool_use_id),
-            part.is_error === true,
-            sortieComparable(part.content),
-            messagesOutils.get(part.tool_use_id)
-          )
-          entreesOutils.delete(part.tool_use_id)
-          messagesOutils.delete(part.tool_use_id)
-          if (motifBoucle) {
-            queue.push({ delta: '', status: motifBoucle })
-            killEscalate(child)
-            forceSettle(erreurDeBoucle(motifBoucle))
-          }
-          // TESTS DU TERMINAL : la commande et son issue sont tenues ICI et nulle part
-          // ailleurs — le fil n'en recevait que les deux lignes de texte ci-dessus. Une commande en
-          // FOND rend la main avant la fin : son « succès » n'est pas celui du test, on l'écarte.
-          const appelShell = appelsShell.get(part.tool_use_id)
-          const issueDuShell = {
-            codeDeSortie: codeDeSortieDuResultatClaude(part.is_error === true, outputEntier),
-            sortie: outputEntier
-          }
-          const dossierDuTour = execution?.cwd ?? readOnlyCwd
-          if (call.name === 'Bash' && appelShell && !appelShell.enFond) {
-            const tests = testsDuTerminal(appelShell.commande, issueDuShell, dossierDuTour)
-            if (tests.length > 0) queue.push({ delta: '', testsDuTerminal: tests })
-          }
-          const output = outputEntier.slice(-20_000)
-          collectArtifacts(part.content, call.name, call.filePath)
-          const isFile = Boolean(call.filePath)
-          executionEvidence.push({
-            type: call.name,
-            kind: claudeToolEvidenceKind(call.name, call.command),
-            status: part.is_error ? 'failed' : 'completed',
-            ok: part.is_error !== true,
-            summary: `${call.name} ${call.command}`.trim(),
-            // Champs STRUCTURÉS (parité avec Codex) : chemin pour une édition, commande + stdout sinon.
-            ...(isFile
-              ? {
-                  path: call.filePath,
-                  paths: [claudeEvidencePath(call.filePath, execution?.cwd ?? process.cwd())],
-                  ...(call.writtenLineFingerprints.length > 0
-                    ? { writtenLineFingerprints: call.writtenLineFingerprints }
-                    : {})
-                }
-              : call.command
-                ? { command: call.command }
-                : {}),
-            ...(output ? { stdout: output, outputChars: outputEntier.length } : {}),
-            ...(call.searchPath ? { searchPath: call.searchPath } : {}),
-            ...(call.pattern ? { pattern: call.pattern } : {}),
-            ...(call.name === 'Bash' && appelShell
-              ? testsDeLAppelShell(appelShell.commande, issueDuShell, {
-                  enFond: appelShell.enFond,
-                  at: Date.now(),
-                  ...(dossierDuTour === undefined ? {} : { dossierDuTour })
-                })
-              : {})
-          })
-        }
-      } else if (t === 'result') {
-        if (o['is_error'] === true) texteSynthetiqueRetenu = ''
-        else diffuserTexteSynthetique()
-        if (typeof o['result'] === 'string' && !text) text = o['result'] as string
-        if (resultatDeChantier) {
-          /*
-           * LE DERNIER `result` EST LA RÉPONSE DU TOUR. Le texte accumulé
-           * commence par « c'est lancé en arrière-plan », qui ne dit plus rien une fois le chantier
-           * fini. La récupération d'un `<cmd>` s'appuie sur des positions dans ce texte : elles ne
-           * valent plus. Un chantier mal fini se dit ici, quoi que le modèle ait écrit.
-           */
-          if (typeof o['result'] === 'string' && o['result'].trim()) {
-            text = o['result'] as string
-            textesMessages.length = 0
-          }
-          for (const chantierFini of suiviChantiers.instantanes()) {
-            if (chantierFini.statut === 'en-cours' || chantiersSignales.has(chantierFini.id))
-              continue
-            chantiersSignales.add(chantierFini.id)
-            const avis = avisDeFinDeChantier(chantierFini)
-            if (!avis) continue
-            text += avis
-            queue.push({ delta: avis })
-          }
-        }
-        // Un chantier coupé à un tour précédent, et pas relancé ici : ses agents finis restent
-        // repris du cache, ce n'est pas une tâche de fond perdue.
-        for (const nom of suiviChantiers.chantiersCoupes()) {
-          const avis = avisDeChantierPrecedent(nom)
-          text += avis
-          queue.push({ delta: avis })
-        }
-        if (tachesDeFond.size > 0) {
-          /*
-           * RELANCEE PAR L'APPELANT, PAS PERDUE. Quand le tour de chat sait relancer une commande
-           * shell (`relancerTachesDeFond`), elle part dans `tachesDeFondARelancer` et la reponse
-           * dit qu'elle REVIENDRA. Le reste (agent, surveillance, commande vide) garde l'avis
-           * historique : aucune phrase n'est jamais executee comme une commande.
-           *
-           * Relancable = commande SHELL, lancee en ARRIERE-PLAN, dont l'appel `Bash` est connu, dans
-           * le dossier du tour. Sans dossier connu, rien ne part dans celui de l'app (`process.cwd()`).
-           */
-          const cwdDuTour = execution?.cwd ?? readOnlyCwd
-          for (const [id, tache] of tachesDeFond) {
-            const appel = appelsShell.get(tache.toolUseId)
-            if (!opts.claude?.relancerTachesDeFond || !cwdDuTour) continue
-            if (tache.type !== 'local_bash' || !tache.enFond || !appel?.commande.trim()) continue
-            tachesDeFondARelancer.push({ id, commande: appel.commande, cwd: cwdDuTour })
-            tachesDeFond.delete(id)
-          }
-          if (tachesDeFondARelancer.length > 0) {
-            const note = `\n\n🔁 Tâche de fond reprise par Autowin hors de ce tour : ${tachesDeFondARelancer
-              .map((x) => `\`${x.commande}\``)
-              .join(', ')}. Son résultat reviendra dans ce fil, dans un tour de reprise automatique.`
-            text += note
-            queue.push({ delta: note })
-          }
-        }
-        if (tachesDeFond.size > 0) {
-          // fix-ok: le message disait « arrêtée » meme pour une tache sans notification `stopped` (objection juge, tour 6dbf5a57-e142-46ca-bdf7-2ba66fc76dc9)
-          const lister = (arretee: boolean, precedente = false): string =>
-            [...tachesDeFond.values()]
-              .filter((x) => x.arretee === arretee && Boolean(x.precedente) === precedente)
-              .map((x) => `\`${x.commande}\``)
-              .join(', ')
-          const arretees = lister(true)
-          const ouvertes = lister(false)
-          /*
-           * TACHE D'UN TOUR PRECEDENT, tour 1d809770-55bc-42b8-896d-ffab2d2270b0 : la
-           * reponse au « go » s'ouvrait sur « Tâche de fond arrêtée à la fin de ce tour », alors que
-           * ce tour n'avait rien lance en fond (la commande venait du tour f7d4bc2d-…). Et « relance
-           * la demande » ne la referait pas : ce n'est pas cette demande qui l'avait lancee.
-           */
-          // fix-ok: tour 1d809770-55bc-42b8-896d-ffab2d2270b0 — tache du tour precedent annoncee « arretee a la fin de ce tour »
-          const precedentes = lister(true, true)
-          const parties = [
-            arretees ? `Tâche de fond arrêtée à la fin de ce tour : ${arretees}.` : '',
-            ouvertes ? `Tâche de fond pas terminée à la fin de ce tour : ${ouvertes}.` : ''
-          ].filter(Boolean)
-          const avisCeTour = parties.length
-            ? `\n\n⚠️ ${parties.join('\n⚠️ ')} Son résultat ne reviendra pas tout seul — relance la demande pour la refaire.`
-            : ''
-          const avisPrecedent = precedentes
-            ? `\n\n⚠️ Une commande de fond lancée à un tour précédent a été arrêtée avant d'avoir fini (${precedentes}) : son résultat est perdu.`
-            : ''
-          const avis = `${avisPrecedent}${avisCeTour}`
-          tachesDeFond.clear()
-          text += avis
-          queue.push({ delta: avis })
-        }
-        if (typeof o['session_id'] === 'string') sessionId = o['session_id'] as string
-        // Tokens/coût RÉELS du tour (le result event du CLI les porte).
-        const hasReportedCost = Object.prototype.hasOwnProperty.call(o, 'total_cost_usd')
-        /*
-         * `total_cost_usd` est le CUMUL DE LA SESSION, pas le coût de ce tour — et toutes nos
-         * sessions sont reprises (`--resume`). Écrit tel quel, il était ADDITIONNÉ aux tours
-         * précédents par l'indicateur de coût : 9 320 $ affichés pour 4 428 $ réels sur les 661
-         * conversations du poste (mesure 2026-09-20). On retire donc ce qui a déjà été compté sur
-         * la MÊME session. Voir `claude-session-cost.ts` pour la preuve.
-         */
-        const cumulRapporte = o['total_cost_usd']
-        const coutDuTour =
-          typeof cumulRapporte === 'number'
-            ? coutDuTourDepuisCumul(
-                typeof o['session_id'] === 'string' ? (o['session_id'] as string) : sessionId,
-                cumulRapporte
-              )
-            : cumulRapporte
-        const normalizedUsage = normalizeClaudeUsage(o['usage'], coutDuTour, hasReportedCost)
-        if (normalizedUsage)
-          usage = {
-            // Deux `result` dans un appel (chantier, tâche de fond) : le coût de chacun est déjà
-            // dé-cumulé, le tour vaut leur somme. Avant, le second effaçait le premier.
-            ...cumulerUsage(usage, normalizedUsage),
-            // AUCUN REPLI SUR LE CUMUL. Le champ pretendait « dire d'ou il vient » — il ne le
-            // disait pas : une occupation reellement mesuree et un majorant recopie du cumul
-            // sortaient d'ici sous la MEME forme, donc plus rien en aval ne pouvait les separer.
-            // Consequence mesuree le 2026-09-05 sur les 244 enregistrements `chat-usage` du jour :
-            // 81 occupations distinctes du cumul (mesure sure), 156 identiques — impossible de
-            // dire lesquelles etaient un repli. Le champ etant toujours rempli, `replicumul`
-            // (`shared/occupation-fenetre.ts`) ne valait JAMAIS vrai et les garde-fous poses en
-            // aval ne pouvaient pas se declencher.
-            //
-            // Quand aucun message assistant n'a porte d'usage, on n'ecrit donc RIEN : la jauge
-            // disparait au lieu d'afficher un nombre qui n'est pas une occupation. Meme regle que
-            // `context-gauge.ts` et `chat/run-pilot-chat.ts` — « une jauge fausse est pire qu'une
-            // jauge absente, elle est crue ». Choix tranche par l'utilisateur le 2026-09-05.
-            ...(derniereEntree === undefined ? {} : { derniereEntree }),
-            ...(derniereEntreeCache === undefined ? {} : { derniereEntreeCache })
-          }
-        const resultFailed = o['is_error'] === true
-        if (resultFailed) {
-          const code = typeof o['subtype'] === 'string' ? o['subtype'] : 'provider-result-error'
-          const reported = String(o['result'] ?? '').trim()
-          const cost = normalizedUsage?.costUsd
-          const detail =
-            reported || (cost === undefined ? code : `${code} · ${cost.toFixed(4)} USD`)
-          // Un event `result` est deja la decision terminale du CLI (qui gere ses propres retries).
-          // Le rejouer au niveau AgentPilot repaie le meme prompt et contourne la borne provider.
-          //
-          // SAUF le plantage transitoire QUI N'A RIEN COUTE. Mesure, tour
-          // `fa92ae4e-2126-40bf-9a21-e7133ebdd962` : apres 4 iterations payees (≈1,06 USD, 917 k
-          // tokens), l'iteration 4 meurt en `error_during_execution` en 1,9 s pour 0 token et
-          // 0 USD. Ce n'est pas une decision du CLI sur le fond, c'est sa propre execution qui a
-          // casse — et le tour ENTIER etait jete, l'utilisateur devant retaper la demande
-          // (saisie ts 1789562253947, « /kaizen cette erreur et reprend »). Rien n'ayant ete
-          // facture, le rejouer ne « repaie » rien et ne contourne aucune borne ; AgentPilot le
-          // borne de toute facon a 2 tentatives, et reprend la session CLI en cours.
-          const recuperee =
-            normalizedUsage &&
-            (o['terminal_reason'] === 'malformed_tool_use_exhausted' ||
-              /tool call could not be parsed/i.test(reported))
-              ? recupererCmdFermeeEnOutilNatif(textesMessages)
-              : null
-          if (recuperee) {
-            // La commande etait COMPLETE : on la rend refermee, sans les tentatives jetees par le
-            // CLI ni son message d'erreur synthetique. Le chemin normal du pilote l'execute.
-            const avant = text.slice(0, recuperee.debut).trimEnd()
-            text = avant ? `${avant}\n\n${recuperee.texte}` : recuperee.texte
-            return
-          }
-          const rienConsomme =
-            !normalizedUsage ||
-            ((normalizedUsage.costUsd ?? 0) === 0 &&
-              (normalizedUsage.inputTokens ?? 0) === 0 &&
-              (normalizedUsage.outputTokens ?? 0) === 0)
-          // Un compte peut refuser Fast avant le premier jeton, sans nommer le mode dans le texte.
-          const refusFast =
-            fastModeRequested &&
-            (o.api_error_status === 401 ||
-              o.api_error_status === 403 ||
-              /fast[_ ]mode/i.test(reported) ||
-              Boolean(o.fast_mode_disabled_reason))
-          if (
-            droit &&
-            /fast[_ ]mode/i.test(reported) &&
-            !/temporar|cooldown|rate limit|try again/i.test(reported) &&
-            /disabled|not allowed|not enabled|forbidden|denied/i.test(reported)
-          )
-            droit.refuser(opts, 'fast_mode_denied', porteeRefusFast(reported))
-          errored = new ProviderCallError(`Claude a interrompu l'appel : ${detail}`, {
-            code,
-            retryable: code === 'error_during_execution' && rienConsomme && !refusFast,
-            usage: normalizedUsage,
-            resolvedModel
-          })
-        } else if (!normalizedUsage) {
-          errored = new Error('claude result usage invalide ou incomplet')
-        }
-      }
-    }
-
-    /** Consomme du texte brut du CLI : découpe en lignes complètes puis parse chaque event. */
-    const consumeText = (text: string): void => {
-      buffer += text
-      let nl: number
-      while ((nl = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, nl).trim()
-        buffer = buffer.slice(nl + 1)
-        if (!line) continue
-        try {
-          handleEvent(JSON.parse(line) as Record<string, unknown>)
-        } catch {
-          /* ligne non-JSON (bruit) — ignorée */
-        }
-      }
-      dernierFluxMs = Date.now()
-      watchdog.beat() // activité observée → réarme le timer d'inactivité
-      wake()
-    }
-
-    let tailSettled: Promise<unknown> | undefined
-    if (journal) {
-      // Mode DÉTACHÉ : la sortie est dans un FICHIER (elle survit à la mort de l'app) et on la SUIT.
-      // Le fd parent est fermé (l'enfant garde le sien) ; le tail lit par chemin.
-      try {
-        fdJournalOuvert = false
-        closeSync(journal.fd)
-      } catch {
-        /* déjà fermé */
-      }
-      tailSettled = tailJsonLines(journal.path, (line) => consumeText(`${line}\n`), {
-        // 40ms : le streaming passe par un poll de fichier (et non un pipe instantané) — granularité
-        // assez fine pour que le chat reste fluide, sans brûler du CPU.
-        pollMs: 40,
-        isComplete: () => childClosed
-      }).then(
-        () => undefined,
-        (error: unknown) => error
-      )
-    } else {
-      // Décodeur À ÉTAT : un caractère coupé entre deux morceaux du tuyau attend sa suite au lieu
-      // de devenir « �� » (`claude.tuyau-direct.test.ts`). Le mode journal a la
-      // même garantie dans `readChunkFromAsync`.
-      const decodeur = new StringDecoder('utf8')
-      child.stdout?.on('data', (chunk: Buffer) => consumeText(decodeur.write(chunk)))
-    }
     // Sortie d'ERREUR du CLI : personne ne la lisait, donc un « claude CLI exit 1 » arrivait NU a
     // l'utilisateur alors que la cause (cle invalide, /login, quota) est ecrite juste la. On garde
     // la FIN, bornee : c'est la ou est la cause, et un pave n'est pas un message d'erreur.
     child.stderr?.on('data', (chunk: Buffer) => {
       stderrTail = `${stderrTail}${chunk.toString('utf8')}`.slice(-STDERR_TAIL_MAX)
     })
-    /**
-     * POINT DE NETTOYAGE UNIQUE, idempotent et ASYNCHRONE.
-     *
-     * Il etait branche sur le seul `close`. Un appel qui sort par `error` (spawn ENOENT, binaire
-     * absent) ne nettoyait donc rien : mesure du 2026-09-04 dans %TEMP%, 39 `autowin-os-system-*`
-     * et 39 `autowin-os-settings-*` orphelins, appaires un couple par appel avorte.
-     * Un point unique plutot qu'un appel par branche : une 6e sortie ajoutee demain ne refuira pas.
-     * Garde : `claude.nettoyage-sur-echec-spawn.test.ts`.
-     */
-    let nettoyageFait = false
     const nettoyerFinDAppel = async (): Promise<void> => {
-      if (nettoyageFait) return
-      nettoyageFait = true
       arreterCopieALaDemande()
       // La copie de session que garde le CLI : il l'écrit lui-même, hors de la pompe qui masque sa
       // sortie, donc une valeur du coffre affichée par une commande y restait en clair. Attendu
@@ -3733,19 +2596,9 @@ export class ClaudeCliAdapter implements ProviderAdapter {
         configDir: envDuTour?.CLAUDE_CONFIG_DIR,
         // Sans dossier donné, le CLI tourne dans celui du processus : c'est lui qui nomme la session.
         cwd: execution?.cwd ?? readOnlyCwd ?? process.cwd(),
-        sessionId: sessionId ?? sessionDesEtapes
+        sessionId: flux.sessionAMasquer
       }).catch(() => 0)
-      const nettoyer = async (): Promise<void> => {
-        await nettoyerTemporairesDeLAppel({
-          systemPromptDir,
-          settingsDir,
-          inputPath: invocation.inputPath,
-          journalPath: journal?.path
-        })
-        // Le fichier de config MCP porte le jeton : il ne survit pas a l'appel qui l'a justifie.
-        await mcpConfigDir?.nettoyer()
-        await materialized?.cleanup()
-      }
+      const nettoyer = lancement.retirerTemporaires
       // La sonde de contexte lit encore le prompt systeme et la config MCP : on les retire APRES
       // elle, sans faire attendre la fin du tour (elle est bornee a 15 s et tuee a l'arret).
       if (sondeContexte) {
@@ -3754,124 +2607,48 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       }
       await nettoyer()
     }
-    child.on('error', async (e) => {
+    // Sous Windows, ENOENT peut être suivi de close avant la fin des suppressions.
+    // Les deux sorties doivent attendre la même promesse avant de réveiller le lecteur.
+    let nettoyage: Promise<void> | undefined
+    const attendreNettoyage = (): Promise<void> => (nettoyage ??= nettoyerFinDAppel())
+    const libererEcoutes = (): void => {
       rendreEveil()
-      if (finApresResultat) clearTimeout(finApresResultat)
-      retirerEcouteStop()
+      delais.fermer()
+      opts.signal?.removeEventListener('abort', surStop)
       arreterGuetSortie?.()
-      arreterBattementDuChantier()
-      watchdog.dispose()
+    }
+    child.on('error', async (e) => {
+      libererEcoutes()
       if (!childPid) execution?.onSpawnIntent?.(spawnToken, false)
-      /*
-       * UN APPEL QUI N'A JAMAIS DEMARRE LAISSAIT SES TEMPORAIRES DERRIERE LUI.
-       *
-       * Tout le nettoyage vivait dans `close`. Or Node n'emet PAS `close` quand le processus ne peut
-       * pas etre lance du tout (binaire introuvable, droits) : `error` est alors la seule sortie. Les
-       * dossiers du system prompt et des reglages, crees AVANT le spawn, restaient donc orphelins.
-       *
-       * MESURE du 2026-09-04 dans le dossier temporaire de l'installation : 39 `autowin-os-system-*`
-       * et 39 `autowin-os-settings-*` abandonnes, apparies UN POUR UN — la signature exacte d'un
-       * couple perdu par appel avorte — le plus recent date du jour meme.
-       *
-       * Le nettoyage part sans etre attendu, et c'est delibere : ce point de sortie doit rendre la
-       * main tout de suite (`wake()`), et la version bloquante figeait la fenetre 1,6 s. Un echec de
-       * suppression est avale comme dans `close` — perdre un dossier temporaire ne doit jamais
-       * masquer l'erreur de lancement, qui est la vraie information pour l'utilisateur.
-       */
-      void nettoyerTemporairesDeLAppel({
-        systemPromptDir,
-        settingsDir,
-        inputPath: invocation.inputPath,
-        journalPath: journal?.path
-      }).catch(() => undefined)
-      void mcpConfigDir?.nettoyer().catch(() => undefined)
-      void materialized?.cleanup().catch(() => undefined)
-      errored = e
-      await nettoyerFinDAppel()
+      flux.erreur = e
+      await attendreNettoyage()
       done = true
       wake()
     })
     child.once('close', async (code) => {
       childClosed = true
-      rendreEveil()
-      if (finApresResultat) clearTimeout(finApresResultat)
-      retirerEcouteStop()
-      arreterGuetSortie?.()
-      arreterBattementDuChantier()
+      libererEcoutes()
       const tailError = await tailSettled
-      watchdog.dispose()
       if (childPid) execution?.onProcess?.(childPid, false)
-      // Meme hygiene que le system prompt : un dossier temporaire par appel ne doit pas s'accumuler
-      // (c'est exactement la fuite disque constatee ce jour sur run-stdout/). Tout passe par le
-      // nettoyage ASYNCHRONE : la version synchrone figeait la fenetre 1,6 s a chaque appel.
-      await nettoyerFinDAppel()
-      // Flush du reliquat : un dernier event JSON sans '\n' terminal ne serait
-      // jamais parsé (result/session_id perdus silencieusement) — on le traite ici.
-      const rest = buffer.trim()
-      if (rest) {
-        try {
-          handleEvent(JSON.parse(rest) as Record<string, unknown>)
-        } catch {
-          /* reliquat non-JSON — ignoré */
-        }
-        buffer = ''
+      // Le dernier résultat, même sans saut de ligne, peut être le seul à identifier
+      // la session. Le masquage doit connaître cet identifiant avant toute reprise.
+      flux.terminerLecture()
+      await attendreNettoyage()
+      if (tailError && !flux.erreur) {
+        flux.erreur = tailError instanceof Error ? tailError : new Error(String(tailError))
       }
-      // CLI sorti sans `result` : rien d'autre ne portera ce texte, il reste le seul diagnostic.
-      diffuserTexteSynthetique()
-      if (tailError && !errored) {
-        errored = tailError instanceof Error ? tailError : new Error(String(tailError))
-      }
-      // CLI sorti sans la réponse d'un chantier (mesuré : il sort en code 0 après en avoir tué un) :
-      // sans cet avis, « c'est lancé en arrière-plan » restait la réponse du tour, comme si le
-      // travail continuait quelque part.
-      const coupes = suiviChantiers.chantiersSansReponse()
-      if (coupes.length > 0) {
-        fermerLesChantiers('echec')
-        const avis = errored ? '' : coupes.map(avisDeChantierCoupe).join('')
-        if (avis) {
-          text += avis
-          queue.push({ delta: avis })
-        }
-      }
-      if (code !== 0 && !errored) {
-        // Un NTSTATUS decimal brut (« exit 1073807364 ») ne dit rien : on nomme le statut systeme
-        // quand il est connu, pour que le diagnostic de role puisse conseiller un relancement.
-        // Incident ak-a3cb0ebf2e4bc217 : un code de TERMINAISON/DECONNEXION arrive APRES l'event
-        // `result`. La reponse est deja la ; la jeter transformait un transport coupe en echec dur.
-        // On n'absout QUE ce cas precis — reponse deja produite ET code de transport. Un crash du
-        // CLI (violation d'acces) ou un exit 1 restent des echecs, sinon on masquerait un vrai bug.
-        const transportApresReponse =
-          isTransportExitCode(code) && resultSeen && text.trim().length > 0
-        if (!transportApresReponse) {
-          const abnormal = describeExitCode(code)
-          const brut = stderrTail.trim() || (journal ? stderrTailFromJournal(journal.path) : '')
-          const detail = brut
-            .trim()
-            .split(/[\r\n]+/)
-            .filter(Boolean)
-            .slice(-4)
-            .join(' | ')
-          const usedModel = resolvedModel ?? opts.model
-          errored = new Error(
-            `claude CLI exit ${code}${abnormal ? ` (${abnormal})` : ''} — ` +
-              describeProviderExit({
-                provider: 'claude',
-                ...(usedModel ? { model: usedModel } : {}),
-                code
-              }) +
-              (detail ? ` — sortie du CLI : ${detail}` : '') +
-              (erreurEntree ? ` — message non remis au CLI : ${erreurEntree.message}` : '')
-          )
-        }
-      }
-      // Retries epuises sans reponse : le CLI sort en 0 sans event `result`, donc le tour passait
-      // pour un succes VIDE et l'UI ne quittait jamais l'etat « reflexion ». C'est un ECHEC, nomme.
-      if (!errored && !resultSeen && !text && lastRetry) {
-        errored = new Error(
-          `API Claude surchargée (${lastRetry.status || '529'}) — abandon après ` +
-            `${lastRetry.attempt}/${lastRetry.maxRetries} tentatives, aucune réponse. Réessayez.`
+      flux.signalerChantiersCoupes()
+      // Une déconnexion après la réponse ne l'invalide pas. Un crash reste une erreur.
+      if (code !== 0 && !flux.erreur && !(isTransportExitCode(code) && flux.reponseRecue)) {
+        flux.erreur = erreurDeSortieClaude(
+          code,
+          stderrTail,
+          journal,
+          erreurEntree,
+          flux.modele ?? opts.model
         )
       }
+      flux.erreur ??= flux.erreurSansReponse()
       done = true
       wake()
     })
@@ -3889,20 +2666,10 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       })
     }
 
-    // Prompt remis sur STDIN (et non en argv) → aucune limite de longueur de ligne de commande.
-    if (!journal && child.stdin) {
-      // Écoute posée AVANT l'écriture : l'erreur d'un CLI déjà mort arrive après coup, en événement
-      // (voir `erreurEntree`). `on` manque à certains doubles de test, jamais à un vrai processus.
-      if (typeof child.stdin.on === 'function') {
-        child.stdin.on('error', (error: Error) => {
-          erreurEntree ??= error
-        })
-      }
-      try {
-        child.stdin.end(lastUser)
-      } catch (error) {
-        erreurEntree ??= error instanceof Error ? error : new Error(String(error))
-      }
+    if (!journal) {
+      remettreMessageClaude(child, lastUser, (erreur) => {
+        erreurEntree ??= erreur
+      })
     }
 
     // pompe : yield les chunks au fil de l'eau
@@ -3915,11 +2682,10 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       await new Promise<void>((r) => (resolveWait = r))
     }
 
-    if (errored) {
-      // Les actions deja observees sont la SEULE trace de ce que l'agent a fait avant de casser, et
-      // c'est le moment ou on en a le plus besoin. Sans cet accrochage elles partent avec le `throw`.
-      attacherEvidenceALErreur(errored, executionEvidence)
-      throw errored
+    const { erreur, preuves: executionEvidence } = flux
+    if (erreur) {
+      attacherEvidenceALErreur(erreur, executionEvidence)
+      throw erreur
     }
     if (mutationBefore && execution) {
       await appendWorkspaceMutationEvidence(mutationBefore, execution.cwd, executionEvidence)
@@ -3929,120 +2695,6 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       execution?.causallyIsolated === true,
       execution?.learningOracles
     )
-    const inlineArtifacts = normalizeProviderArtifacts(artifactCandidates, {
-      provider: this.id,
-      model: resolvedModel,
-      workspaceRoot: execution?.cwd
-    })
-    const fileArtifacts = artifactsFromExecutionEvidence(executionEvidence, {
-      provider: this.id,
-      model: resolvedModel,
-      workspaceRoot: execution?.cwd
-    })
-    const artifacts = [...inlineArtifacts, ...fileArtifacts].filter(
-      (artifact, index, all) => all.findIndex((candidate) => candidate.id === artifact.id) === index
-    )
-    /*
-     * Le detail est presque toujours deja la (sonde ~1,1 s, tour bien plus long). Un tour plus court
-     * que la sonde l'attend au plus 2 s : au-dela, le panneau garde la mesure precedente plutot que
-     * de retarder la fin du tour.
-     */
-    let contexte: SendResult['contexte']
-    if (sondeContexte) {
-      let attente: ReturnType<typeof setTimeout> | undefined
-      const issue = await Promise.race([
-        sondeContexte,
-        new Promise<IssueSonde>((r) => {
-          attente = setTimeout(() => r({ echec: 'sonde plus lente que le tour' }), 2_000)
-        })
-      ])
-      clearTimeout(attente)
-      if ('contexte' in issue) contexte = issue.contexte
-      else console.warn('[contexte] detail par categorie indisponible :', issue.echec)
-    }
-    return {
-      text,
-      provider: this.id,
-      sessionId,
-      systemInjected,
-      usage,
-      ...(contexte ? { contexte } : {}),
-      executionEvidence: executionEvidence.length ? executionEvidence : undefined,
-      thinking: joinThinking(reasoningFragments),
-      model: resolvedModel,
-      artifacts: artifacts.length ? artifacts : undefined,
-      ...(tachesDeFondARelancer.length ? { tachesDeFondARelancer } : {})
-    }
+    return flux.bilan(systemInjected, await contexteDuTour(sondeContexte))
   }
-}
-/** Texte d'un message assistant reel et sa position de depart dans le texte cumule de l'appel. */
-export interface MessageTexte {
-  id: string
-  debut: number
-  texte: string
-}
-
-const FERMETURES_OUTIL_NATIF = /^(?:\s*<\/(?:parameter|invoke|function_calls|antml:[a-z_]+)>)+\s*$/
-
-/**
- * `<cmd>` REFERME PAR LA SYNTAXE DES OUTILS NATIFS, appel du tour
- * 3e00e0a5-5602-46e9-adb3-0d9c7a162b21 (2026-10-09), recidive flux 1848f898 le meme jour.
- *
- * fix-ok: le modele ecrit `<cmd>{json complet}` puis `</parameter></invoke>` au lieu de `</cmd>` ;
- * l'API y lit un appel d'outil natif casse, le CLI retente une fois a l'identique puis abandonne
- * (`malformed_tool_use_exhausted`) et le tour entier etait jete. `agent-pilot.normaliserFermeturesCmd`
- * repare deja cette fermeture quand elle arrive en texte ; ici elle n'y arrivait jamais.
- *
- * Recuperation STRICTE, sinon l'echec reste : la DERNIERE tentative doit etre faite de texte, d'UN
- * `<cmd>` dont l'objet JSON est equilibre, parsable et nomme, puis UNIQUEMENT de fermetures natives.
- * Les tentatives precedentes (meme signature, jetees par la retentative du CLI) sont ecartees : on
- * rend `debut` = debut de la premiere d'entre elles, pour ne jamais executer deux fois la commande.
- */
-export function recupererCmdFermeeEnOutilNatif(
-  messages: readonly MessageTexte[]
-): { debut: number; texte: string } | null {
-  const derniere = messages[messages.length - 1]
-  if (!derniere) return null
-  const ouverture = derniere.texte.indexOf('<cmd>')
-  if (ouverture < 0 || derniere.texte.indexOf('<cmd>', ouverture + 5) >= 0) return null
-  let j = ouverture + 5
-  while (j < derniere.texte.length && /\s/.test(derniere.texte[j])) j++
-  if (derniere.texte[j] !== '{') return null
-  const fin = finObjetJsonTexte(derniere.texte, j)
-  if (fin < 0) return null
-  const json = derniere.texte.slice(j, fin)
-  try {
-    const parsed = JSON.parse(json) as { name?: unknown }
-    if (typeof parsed.name !== 'string' || !parsed.name.trim()) return null
-  } catch {
-    return null
-  }
-  if (!FERMETURES_OUTIL_NATIF.test(derniere.texte.slice(fin))) return null
-  const signature = (m: MessageTexte): boolean =>
-    m.texte.includes('<cmd>') && /<\/(?:parameter|invoke)>/.test(m.texte)
-  let premiere = messages.length - 1
-  while (premiere > 0 && signature(messages[premiere - 1])) premiere--
-  return {
-    debut: messages[premiere].debut,
-    texte: `${derniere.texte.slice(0, ouverture)}<cmd>${json}</cmd>`
-  }
-}
-
-function finObjetJsonTexte(raw: string, debut: number): number {
-  let profondeur = 0
-  let dansChaine = false
-  for (let k = debut; k < raw.length; k++) {
-    const c = raw[k]
-    if (dansChaine) {
-      if (c === '\\') k++
-      else if (c === '"') dansChaine = false
-    } else if (c === '"') dansChaine = true
-    else if (c === '{') profondeur++
-    else if (c === '}' && --profondeur === 0) return k + 1
-  }
-  return -1
-}
-
-function base64Fingerprint(content: string): string {
-  return createHash('sha256').update(Buffer.from(content, 'base64')).digest('hex')
 }

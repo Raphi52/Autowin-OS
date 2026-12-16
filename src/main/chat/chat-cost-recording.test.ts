@@ -144,7 +144,10 @@ describe('cout des tours de chat — le budget voit enfin la depense du supervis
   })
 
   it('le pilote de chat CABLE bien le recorder sur os.cost', () => {
-    const source = readFileSync(join(__dirname, 'run-pilot-chat.ts'), 'utf8')
+    const tour = readFileSync(join(__dirname, 'run-pilot-chat.ts'), 'utf8')
+    expect(tour).toContain('new DepensesDuPilote({')
+    expect(tour).toContain('depenses.terminer(parole.usage)')
+    const source = readFileSync(join(__dirname, 'pilot-activite.ts'), 'utf8')
     expect(source).toMatch(/new ChatTurnCostRecorder\(os\.cost\)/)
     // Les DEUX chemins de persistance d'usage du tour doivent alimenter le collecteur.
     expect(source.match(/chatCostRecorder\.record\(/g)?.length ?? 0).toBeGreaterThanOrEqual(2)

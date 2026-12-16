@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseOrderedPilotTokens } from './agent-pilot'
+import { normaliserFermeturesCmd } from './jetons-de-commande'
 import { sourceDuPilote } from './source-du-pilote.test-helpers'
 
 /**
@@ -11,6 +12,16 @@ import { sourceDuPilote } from './source-du-pilote.test-helpers'
  * pour un agent. Il y avait DEUX trous : le JSON illisible, et le JSON valide sans `name`.
  */
 describe('parseOrderedPilotTokens — un bloc inexploitable est SIGNALÉ, jamais avalé', () => {
+  it('respecte accolades, guillemets et antislashs dans les chaînes imbriquées', () => {
+    const args = { liste: [{ texte: '}"\\{' }, '\\'] }
+    const json = JSON.stringify({ name: 'local', args })
+    const brut = 'avant <cmd>' + json + '</invoke> après'
+    expect(normaliserFermeturesCmd(brut)).toBe('avant <cmd>' + json + '</cmd> après')
+    expect(parseOrderedPilotTokens(brut)).toContainEqual({ kind: 'command', name: 'local', args })
+    const tronque = '<cmd>' + json.slice(0, -1) + '</invoke>'
+    expect(normaliserFermeturesCmd(tronque)).toBe(tronque)
+  })
+
   it('JSON illisible → token « invalid » avec sa raison et le bloc reçu', () => {
     const tokens = parseOrderedPilotTokens('avant <cmd>{ pas du json }</cmd> après')
     const invalid = tokens.filter((token) => token.kind === 'invalid')

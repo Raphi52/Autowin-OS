@@ -1,6 +1,6 @@
-// Parcours séquentiel (scout → frame → build → clean → judge) — méthodes de la classe Orchestrator déplacées telles quelles depuis
-// orchestrator.ts ; elles s'exécutent avec `this` = l'instance, via les délégués de la classe.
+// Le parcours conserve ses preuves et ses sessions par exécution, y compris pendant une réparation.
 import {
+  type EtatDeBoucleDeReparation,
   deciderDuPassage,
   ligneDeLivraisonAuFrein,
   reservesLivreesAuFrein,
@@ -26,7 +26,7 @@ import { mesureBundlePerime } from '../gates/bundle-perime'
 import { fichiersEditesParLeRun } from '../hooks/default-gate-hooks'
 import { type IndependentLearningAttestation } from '../brain/outcome-learning-proposal'
 import { agregerPhasesPourLeJuge, agregerPhasesPourLUtilisateur } from '../juge/agregat-juge'
-import { type NodePhase, isPipelinePhase } from '../skills/skill-pipeline'
+import { type NodePhase, type PipelinePhase, isPipelinePhase } from '../skills/skill-pipeline'
 import { etatDeCloture } from '../gardes/root-execution-contract'
 import { isMutationTask } from './task-mutation-classifier'
 import { routeSkillRequest } from '../skills/skill-routing'
@@ -38,7 +38,7 @@ import { ajusterNotesSurChoix, lecteurAncrageDepuisDisque, marquerDejaFait, plaf
 import { blocPistesDejaConnues, type FacteursChoix } from '../scout/scout-memoire'
 import { sortieFrameAvecCasLimites } from './frame-cas-limites'
 import { consigneDeDecisionDuCadrage, consigneDeReprise, decisionDuCadrageRepris, issueDeRelecturePourLeCout, ligneDeDecisionDuCadrage, ligneDePanneDeRelecture, ligneDeRelecture, lireRelecture, promptDeRelecture, relectureAPasser, type IssueDeRelecture } from '../juge/relecture-froide'
-import { briefArbitrage, createMidPhaseSupervision, readRouteVerdict, type RouteVerdict } from '../modeles/route-drift'
+import { briefArbitrage, createMidPhaseSupervision, readRouteVerdict, type DriftTrip, type RouteVerdict } from '../modeles/route-drift'
 import { noterAppelCourt, ROLE_PETITES_TACHES, signalerPanneAppelCourt } from './petites-taches-trace'
 import { estJugeTerminal, motifChaineApresJugeNonJouee, noeudsApresJuge, initialBudget, nextNode, readModelChoice, resolveChoice, type ModelChoice, type NodeVerdict } from '../workflow/workflow-walk'
 import { phasesApresJugeHorsGraphe } from './task-regime'
@@ -55,7 +55,7 @@ import { projectContextBlock } from '../consignes/context-files'
 import { blocProfilUtilisateur } from '../profil/profil-utilisateur'
 import { blocMemoireDeTete } from '../brain/memoire-de-tete'
 import { blocLangueDeReponse } from '../profil/langue-reglage'
-import type { ExecutionEvidence, PromptEnvelope, SendOptions, SendResult, Usage } from '../providers/types'
+import type { ExecutionEvidence, PromptEnvelope, SendOptions, SendResult, SystemBlock, Message } from '../providers/types'
 import { appendWorkspaceMutationEvidence, captureWorkspaceMutationSnapshot } from '../providers/workspace-mutation-evidence'
 import { blocDEchange, decisionEchangeSansCause, empechementDEchange, inscrireEchangeAuJournal, lignesDeCause, questionSansCause } from '../gates/echange-sans-cause'
 import { blocReponseAuJuge, examinerQuestionsDuJuge, questionsPourLeBuild, reponseInutilisable } from '../gates/echange-questions-juge'
@@ -100,7 +100,30 @@ import {
   workspaceIsolationNotice
 } from './orchestrator-contrats'
 import type { Orchestrator } from './orchestrator'
-import { citationIntrouvableSurDisque } from './orchestrator'
+import { citationIntrouvableSurDisque } from './citation-sur-disque'
+
+type Sorties = OrchestrationResult['phaseOutputs']
+type JugementPlan = OrchestrationRunOptions['jugementPlan']
+type Pousser = (s: OrchestrationStep) => void
+
+interface Demande {
+  task: string
+  workCwd: string
+  runId: string
+  runtimeSnapshot: OrchestrationRuntimeSnapshot
+  collectedContext: string
+  resumeOutputs: Sorties
+  signal?: AbortSignal
+  greedyPlan?: GreedyTaskNode[]
+  conversationId?: string
+  turnId?: string
+  bindingOverride?: RoleBinding
+  jugementPlan?: JugementPlan
+  onStep?: Pousser
+  onPhase?: (p: OrchestrationPhase) => void
+  onDelta?: (step: 'exec' | 'judge', delta: string, note?: string, reasoning?: string) => void
+  onBrainRetrieved?: (event: BrainRetrievalEvent) => void
+}
 
 export async function runInner(
   this: Orchestrator,
@@ -114,12 +137,7 @@ export async function runInner(
   collectedContext = '',
   runId = '',
   /** SURVIE NIVEAU 3 : acquis d'un run interrompu → ces phases sont REJOUÉES, pas refaites. */
-  resumeOutputs: {
-    phase: NodePhase
-    text: string
-    agentToken?: string
-    executionEvidence?: ExecutionEvidence[]
-  }[] = [],
+  resumeOutputs: Sorties = [],
   conversationId?: string,
   bindingOverride?: RoleBinding,
   onBrainRetrieved?: (event: BrainRetrievalEvent) => void,
@@ -130,13 +148,110 @@ export async function runInner(
   if (!runtimeSnapshot) {
     throw new Error("Snapshot runtime manquant dans le coeur d'orchestration")
   }
-  if (conversationId || turnId) this.costContextByRun.set(runId, { conversationId, turnId })
-  const { roles, trust } = this.deps
-  const cost = this.costFor(runId)
+  const parcours = await preparerParcours(this, {
+    task,
+    workCwd,
+    onStep,
+    onPhase,
+    onDelta,
+    signal,
+    greedyPlan,
+    collectedContext,
+    runId,
+    resumeOutputs,
+    conversationId,
+    bindingOverride,
+    onBrainRetrieved,
+    turnId,
+    runtimeSnapshot,
+    jugementPlan
+  })
+  await executerParcours(parcours)
+  const dossier = preparerValidation(parcours)
+  const issue = await validerAvecReparations(dossier, (phase) =>
+    executePipelinePhase(parcours, phase)
+  )
+  signal?.throwIfAborted()
+  return resultatDuParcours(dossier, issue)
+}
+
+interface GardeForme {
+  consigneDePhase: (phase: NodePhase, withFoundation: boolean) => PhasePromptBlock
+  verifierForme: (phase: NodePhase, texte: string) => string
+}
+
+interface Trajet {
+  transition: Transition
+  grapheBrut?: WorkflowGraph
+  graphePilote?: WorkflowGraph
+  execPhases: NodePhase[]
+  phaseNommee?: PipelinePhase
+  suitePhases: () => Generator<NodePhase>
+}
+
+interface Reprise {
+  phaseOutputs: Sorties
+  aggregatedEvidence: ExecutionEvidence[]
+  dejaPayee: (phase: NodePhase) => boolean
+  verdictReprisDuTexteFinal: () => string | undefined
+}
+
+interface Commandes {
+  lanceurQuiCompte: () => LanceurCommandeSkill | undefined
+  notesDeposees: () => number
+}
+
+interface LectureBrain {
+  brainContext: string
+  brainQuery: string
+  brainRetrievedAt: string
+  navigation?: BrainRetrievalEvent['navigation']
+  consigneBrainPour: (brainRead: boolean) => string
+}
+
+interface Contexte {
+  phaseContext: string[]
+  pousserContexte: (nom: string, texte: string) => void
+  absorberLesDirectives: () => void
+  analysisMission: (phase: NodePhase) => string
+  contextEntriesForPhase: (phase: NodePhase) => PhasePromptBlock[]
+}
+
+type EnregistrerPhase = (
+  phase: NodePhase,
+  texte: string,
+  preuves: ExecutionEvidence[],
+  suiteDeLArbitre?: boolean
+) => void
+
+interface Parcours extends Demande, GardeForme, Trajet, Reprise, Contexte {
+  orch: Orchestrator
+  roles: Orchestrator['deps']['roles']
+  trust: Orchestrator['deps']['trust']
+  cost: ReturnType<Orchestrator['costFor']>
+  registry: Orchestrator['deps']['registry']
+  projectContext: string
+  trace: OrchestrationStep[]
+  push: Pousser
+  subBinding: RoleBinding
+  subProvider: string
+  etat: EtatExecution
+  outils: Commandes
+  brain: LectureBrain
+  recordPhase: EnregistrerPhase
+}
+
+async function preparerParcours(orch: Orchestrator, demande: Demande): Promise<Parcours> {
+  const { task, conversationId, turnId, runId, onStep, bindingOverride, runtimeSnapshot, signal } =
+    demande
+  signal?.throwIfAborted()
+  if (conversationId || turnId) orch.costContextByRun.set(runId, { conversationId, turnId })
+  const { roles, trust } = orch.deps
+  const cost = orch.costFor(runId)
   // Souveraineté contexte (décision PLIER) : Autowin lit LUI-MÊME le fichier projet gagnant de la
   // chaîne de précédence et le plie dans chaque system → source unique, quel que soit le modèle.
   const projectContext =
-    projectContextBlock(this.deps.executionWorkspace) +
+    projectContextBlock(orch.deps.executionWorkspace) +
     blocProfilUtilisateur() +
     blocMemoireDeTete() +
     blocLangueDeReponse()
@@ -146,7 +261,74 @@ export async function runInner(
     onStep?.(s)
   }
   // Tous les envois de ce parcours, chemin simple et modèles en parallèle compris.
-  const registry = this.registreDuRun(runId, push)
+  const registry = orch.registreDuRun(runId, push)
+  const subBinding =
+    bindingOverride ?? runtimeSnapshot?.roles.subagent ?? roles.getBinding('subagent')
+  const subProvider = subBinding.provider
+  const scout = preparerScout(orch, demande, push)
+  const trajet = preparerTrajet(orch, task, push)
+  const reprise = preparerReprise(demande.resumeOutputs, demande.jugementPlan, trajet.transition)
+  const etat: EtatExecution = {
+    phasesJouees: 0,
+    debutPreuvesOrdonnees: reprise.aggregatedEvidence.length,
+    lastExecText: reprise.phaseOutputs.at(-1)?.text ?? '',
+    travauxNonLivres: new Set()
+  }
+  const outils = preparerCommandes(orch)
+  const brain = await consulterBrain(orch, demande)
+  const contexte = preparerContexte(
+    orch,
+    demande,
+    brain,
+    outils.lanceurQuiCompte,
+    reprise.phaseOutputs
+  )
+  const recordPhase = creerEnregistrement(
+    orch,
+    demande,
+    push,
+    reprise.phaseOutputs,
+    trajet.transition
+  )
+  return {
+    ...demande,
+    orch,
+    roles,
+    trust,
+    cost,
+    projectContext,
+    trace,
+    push,
+    registry,
+    subBinding,
+    subProvider,
+    ...scout,
+    ...trajet,
+    ...reprise,
+    ...contexte,
+    etat,
+    outils,
+    brain,
+    recordPhase
+  }
+}
+
+interface EtatExecution {
+  phasesJouees: number
+  // Seules les preuves après la dernière reprise ou exécution parallèle sont ordonnées.
+  debutPreuvesOrdonnees: number
+  lastExecText: string
+
+  prevSessionId?: string
+  prevSessionSandbox?: NonNullable<SendOptions['execution']>['sandbox']
+  sessionDuBuild?: { id: string; provider: string; options: SendOptions; model?: string }
+  failedTasks?: string[]
+  skippedTasks?: string[]
+  // L'historique des échecs demeure, mais seuls les travaux encore absents bloquent la clôture.
+  travauxNonLivres: Set<string>
+}
+
+function preparerScout(orch: Orchestrator, { task, runId }: Demande, push: Pousser): GardeForme {
   /**
    * LES PISTES DEJA PROPOSEES sur ce depot (`scout-memoire.ts`), lues UNE fois, avant tout scout du
    * run : une reparation du scout ne doit pas se voir interdire sa propre liste. Une memoire
@@ -157,12 +339,12 @@ export async function runInner(
   try {
     // D'abord les CHOIX : une demande de sélection dit quelles pistes du scout précédent ont été
     // prises et lesquelles laissées (piste 7) ; le bilan suit, dans la même consigne.
-    this.deps.memoireScout?.choisir?.(this.deps.executionWorkspace, task, runId)
+    orch.deps.memoireScout?.choisir?.(orch.deps.executionWorkspace, task, runId)
     blocPistesConnues = blocPistesDejaConnues(
-      this.deps.memoireScout?.connues(this.deps.executionWorkspace, runId, task) ?? [],
-      this.deps.memoireScout?.bilan?.(this.deps.executionWorkspace) ?? ''
+      orch.deps.memoireScout?.connues(orch.deps.executionWorkspace, runId, task) ?? [],
+      orch.deps.memoireScout?.bilan?.(orch.deps.executionWorkspace) ?? ''
     )
-    facteursChoix = this.deps.memoireScout?.facteurs?.(this.deps.executionWorkspace) ?? {}
+    facteursChoix = orch.deps.memoireScout?.facteurs?.(orch.deps.executionWorkspace) ?? {}
   } catch (erreur) {
     push({
       step: 'gate',
@@ -171,44 +353,70 @@ export async function runInner(
     })
   }
   const consigneDePhase = (phase: NodePhase, withFoundation: boolean): PhasePromptBlock => {
-    const consigne = this.phasePrompt(phase, withFoundation)
+    const consigne = orch.phasePrompt(phase, withFoundation)
     return phase === 'scout' && blocPistesConnues
       ? { ...consigne, text: `${consigne.text}\n\n${blocPistesConnues}` }
       : consigne
   }
+  const lireAncrages = lecteurAncrageDepuisDisque(orch.deps.executionWorkspace)
+  // « Déjà fait ? » (piste 4) : `git log` tourne DANS le dossier de travail, donc sa
+  // lecture rejoint celle des fichiers, que la fin du run attend (EBUSY, voir `lecturesDeFondByRun`).
+  // Pas encore revenue quand le scout finit : pas de marque, rien d'autre ne change.
+  let dejaFaits: readonly SujetDejaFait[] = []
+  const lireDejaFaits = orch.deps.memoireScout?.dejaFaits
+  const lectureDejaFaits = lireDejaFaits
+    ? Promise.resolve()
+        .then(() => lireDejaFaits(orch.deps.executionWorkspace))
+        .then(
+          (liste) => {
+            dejaFaits = liste
+          },
+          (erreur: unknown) =>
+            push({
+              step: 'gate',
+              role: 'gate',
+              detail: `sujets déjà traités illisibles (${erreur instanceof Error ? erreur.message : String(erreur)}) — pas de marque « déjà fait ? »`
+            })
+        )
+    : Promise.resolve()
+  orch.lecturesDeFondByRun.set(
+    runId,
+    Promise.all([lireAncrages.pret, lectureDejaFaits]).then(() => undefined)
+  )
+  // La note ajustee sur les choix reels passe AVANT le plafond : un aveu reste a 50.
+  // fix-ok: le facteur des choix (piste 7) n'atteignait pas la note sans ce branchement :
+  // orchestrator.scout-cible.test.ts rend 72 au lieu de 36 quand il manque.
+  const garderCibleScout = (phase: NodePhase, texte: string): string =>
+    phase === 'scout'
+      ? sortieScoutAvecCible(
+          marquerDejaFait(
+            plafonnerNotesScout(ajusterNotesSurChoix(texte, facteursChoix), lireAncrages),
+            dejaFaits
+          )
+        )
+      : texte
+  const garderCasLimitesFrame = (phase: NodePhase, texte: string): string =>
+    phase === 'frame' ? sortieFrameAvecCasLimites(texte) : texte
+  const garderFormeThink = (phase: NodePhase, texte: string): string =>
+    phase === 'think' ? sortieThinkAvecForme(texte) : texte
+  const verifierForme = (phase: NodePhase, texte: string): string =>
+    garderCasLimitesFrame(phase, garderCibleScout(phase, garderFormeThink(phase, texte)))
+  return { consigneDePhase, verifierForme }
+}
 
-  // 1. Le sous-agent EXÉCUTE la tâche via la PIPELINE de phases (1 skill du kit par phase,
-  //    provider-agnostique). Défaut ['build'] = exec simple ; prod = ['frame','build'] etc.
-  const subBinding =
-    bindingOverride ?? runtimeSnapshot?.roles.subagent ?? roles.getBinding('subagent')
-  const subProvider = subBinding.provider
+interface Transition {
+  dernierVerdict: NodeVerdict
+  souhaitModele?: ModelChoice
+}
+
+function preparerTrajet(orch: Orchestrator, task: string, push: Pousser): Trajet {
+  const transition: Transition = { dernierVerdict: 'green' }
   // Sélection ADAPTATIVE (proportionnalité) : `classifyPhases(task)` prime si fourni — une tâche
   // triviale ne joue pas les 5 phases. Fallback `execPhases` statique (rétrocompat/tests).
   // Un workflow nommé REMPLACE ce pipeline : c'est ici que l'exécution se décide (le calcul du
   // devis, plus haut, en fait sa propre lecture — les deux doivent voir la même liste).
-  const execPhases: NodePhase[] = this.effectivePhases(task)
-  /**
-   * Le verdict de la phase qui vient de finir. C'est lui qui décide quelle arête le marcheur franchit.
-   * Vert par défaut, DÉLIBÉRÉMENT : une phase qui ne déclare rien ne doit pas déclencher une réparation
-   * que personne n'a demandée. Seul un rejet explicite en tête de sortie fait basculer au rouge —
-   * même idiome qu'au juge, dont la validité se lit déjà sur les premiers mots de son verdict.
-   */
-  let dernierVerdict: NodeVerdict = 'green'
-  /**
-   * Ce que le modèle a demandé pour la suite, ou rien.
-   *
-   * Consommé à chaque pas puis remis à zéro : un souhait ne vaut que pour la transition qui suit,
-   * sinon il repiloterait tout le reste du run depuis une phase déjà passée.
-   */
-  let souhaitModele: ModelChoice
-  /**
-   * La suite des phases à jouer. Avec un graphe, on le MARCHE (retours compris, budgets consommés) ;
-   * sans graphe, on déroule la liste plate d'avant. Un générateur plutôt qu'un tableau : la suite ne
-   * peut pas être connue à l'avance, elle dépend du verdict de chaque phase au moment où elle finit.
-   */
-  // `graphePourTache` et non le workflow brut : sur une demande triviale, AUCUN graphe ne pilote —
-  // ni la marche, ni la consigne « tu peux dévier », qui parlerait d'étapes qu'on ne joue pas.
-  const grapheBrut = this.graphePourTache(task)
+  const execPhases: NodePhase[] = orch.effectivePhases(task)
+  const grapheBrut = orch.graphePourTache(task)
   /**
    * Le graphe tel que le MARCHEUR le voit — privé du seul retour `judge --red--> build`.
    *
@@ -219,31 +427,10 @@ export async function runInner(
   const graphePilote: WorkflowGraph | undefined = grapheBrut
     ? sansRetourReparationJuge(grapheBrut)
     : undefined
-  /**
-   * Plafond de BIFURCATIONS, sur les DEUX branches. Il existe pour la même raison que
-   * `maxTraversals` sur une arête de retour : sans borne, une phase qui redemande la même
-   * déviation à chaque tentative ne finit jamais, et le devis cesse d'être calculable. Trois
-   * suffit — au-delà, ce n'est plus une correction de route, c'est une girouette.
-   *
-   * IL NE BORNAIT QUE LA BRANCHE SANS GRAPHE, et c'était un trou béant. Avec un graphe — le cas
-   * courant — `nextNode()` honore le souhait du modèle même vers une phase qu'AUCUNE arête ne
-   * desservait ; il fabrique alors une arête synthétique, qui par construction n'a aucune entrée
-   * dans la Map de budget. Mesuré : 250 bifurcations auto-référentes laissent `budget.size === 0`.
-   * Seul le garde-fou générique `pas < 200` arrêtait la course, soit jusqu'à 200 phases RÉELLEMENT
-   * payées au lieu de trois — la contrainte « le pire cas du devis reste calculable » était donc
-   * violée précisément par le mécanisme censé la respecter.
-   */
   const PLAFOND_BIFURCATIONS = 3
   let bifurcations = 0
   /** La phase que la demande NOMME (`/scout`, « scout … »), ou rien. */
   const phaseNommee = routeSkillRequest(task)?.explicitPhase
-  /**
-   * Le souhait du modèle est-il une BIFURCATION à décompter, ou un simple pas dans le graphe ?
-   *
-   * Une destination déjà desservie par une arête est prévue par le graphe : son budget la borne
-   * déjà, la compter deux fois rétrécirait un workflow composé à la main. Ce qui doit être borné
-   * ici est la destination HORS graphe, celle que le marcheur atteint par une arête inventée.
-   */
   const bifurcationHorsGraphe = (
     graphe: WorkflowGraph,
     depuis: string,
@@ -257,15 +444,15 @@ export async function runInner(
   const suitePhases = function* (): Generator<NodePhase> {
     if (!graphePilote?.nodes?.length) {
       /**
-       * SANS GRAPHE, la déviation était MORTE : `souhaitModele` n'était lu que par le marcheur, et
+       * SANS GRAPHE, la déviation était MORTE : `transition.souhaitModele` n'était lu que par le marcheur, et
        * une liste plate se déroulait jusqu'au bout quoi qu'il arrive. Une dérive détectée
        * mi-parcours pouvait donc être mesurée, arbitrée, tracée — et ne rien changer à la suite du
        * run. Un mécanisme qui n'agit que dans la moitié des configurations est un décor.
        */
       for (const phase of execPhases) {
         yield phase
-        const voulu = souhaitModele
-        souhaitModele = undefined // consommé : un souhait ne vaut que pour CETTE transition
+        const voulu = transition.souhaitModele
+        transition.souhaitModele = undefined // consommé : un souhait ne vaut que pour CETTE transition
         if (!voulu) continue
         if (voulu.kind === 'stop') return
         if (voulu.kind === 'phase' && isPipelinePhase(voulu.phase)) {
@@ -317,22 +504,35 @@ export async function runInner(
         return
       }
       yield node.phase
-      let voulu = souhaitModele
-      souhaitModele = undefined // consommé : un souhait ne vaut que pour CETTE transition
+      let voulu = transition.souhaitModele
+      transition.souhaitModele = undefined // consommé : un souhait ne vaut que pour CETTE transition
       // Une bifurcation HORS graphe se décompte, et au-delà du plafond on l'IGNORE : le graphe
       // reprend la main plutôt que le run continue de payer une déviation qui se répète.
       if (bifurcationHorsGraphe(graphePilote, courant, voulu)) {
         if (bifurcations >= PLAFOND_BIFURCATIONS) voulu = undefined
         else bifurcations += 1
       }
-      const suivant = nextNode(graphePilote, courant, dernierVerdict, budget, rangs, voulu)
+      const suivant = nextNode(
+        graphePilote,
+        courant,
+        transition.dernierVerdict,
+        budget,
+        rangs,
+        voulu
+      )
       if (!suivant) return
       courant = suivant.to
     }
   }
-  let execPrompt
-  let lastExecText = ''
-  let lastUsage: Usage | undefined
+  return { transition, grapheBrut, graphePilote, execPhases, suitePhases, phaseNommee }
+}
+
+/** Une file par phase. Chaque visite consomme au plus un texte et rétablit son propre verdict. */
+export function preparerReprise(
+  resumeOutputs: Sorties,
+  jugementPlan: JugementPlan,
+  transition: Transition
+): Reprise {
   const aggregatedEvidence: ExecutionEvidence[] = []
   // SURVIE NIVEAU 3 : on repart de l'acquis persisté (phases déjà terminées avant le kill).
   // Une phase dont le livrable est VIDE n'est PAS un acquis : la sauter perdrait le travail
@@ -342,48 +542,10 @@ export async function runInner(
   const usableResume = resumeOutputs.filter(
     (output) => output.text.trim().length > 0 && (!jugementPlan || phaseDuLot(output.phase))
   )
-  const phaseOutputs: {
-    phase: NodePhase
-    text: string
-    agentToken?: string
-    executionEvidence?: ExecutionEvidence[]
-  }[] = [...usableResume]
+  const phaseOutputs = [...usableResume]
   for (const output of usableResume) {
     aggregatedEvidence.push(...(output.executionEvidence ?? []))
   }
-  /**
-   * Début des preuves dont l'ORDRE est chronologique : base du bloc « TESTS DÉJÀ JOUÉS » du juge
-   * (`tests-deja-joues.ts`, piste 4). Avance après une reprise, et après toute étape
-   * où plusieurs agents travaillent en parallèle dans la même copie : leurs preuves arrivent dans
-   * l'ordre où ils FINISSENT, pas dans celui où ils ont agi.
-   * fix-ok: piste 4 — mesuré sur le contrôle final de run-a8a70cd0ee56-1 : 247 s dont 30 s
-   * à relancer vitest et typecheck, faute de savoir si le code avait changé depuis ; sans cette
-   * borne, le test d'un agent parallèle passerait pour postérieur à l'édition d'un autre.
-   */
-  let debutPreuvesOrdonnees = aggregatedEvidence.length
-  /**
-   * Les phases déjà payées, comptées par OCCURRENCE et non par nom.
-   *
-   * Un Set de noms de phase suffisait quand le moteur déroulait une liste plate où chaque phase
-   * apparaissait une fois. Avec un graphe, un `frame` peut être rejoué LÉGITIMEMENT par une arête
-   * de retour : un Set le sauterait pour toujours, et le travail annoncé par ce retour n'aurait
-   * jamais lieu. On décompte donc : la 1re visite d'une phase reprise est sautée, les suivantes
-   * s'exécutent.
-   */
-  const resteAPasser = new Map<NodePhase, number>()
-  for (const output of usableResume) {
-    resteAPasser.set(output.phase, (resteAPasser.get(output.phase) ?? 0) + 1)
-  }
-  /**
-   * Le texte de CHAQUE visite reprise, dans l'ordre, par phase.
-   *
-   * Pré-amorcer le verdict depuis la seule DERNIÈRE phase reprise ne suffisait pas : la marche relit
-   * `dernierVerdict` à chaque pas, et une phase rejouée sort par `dejaPayee` sans passer par
-   * `recordPhase`. Un nœud intermédiaire choisissait donc son arête avec le verdict de quelqu'un
-   * d'autre. Cas mesuré : acquis `scout → judge(ROUGE) → clean`, le pré-amorçage retenait `clean`
-   * (vert), le marcheur franchissait l'arête VERTE au nœud judge et SAUTAIT la réparation que le
-   * rouge devait déclencher — en se déclarant réussi.
-   */
   const textesRepris = new Map<NodePhase, string[]>()
   for (const output of usableResume) {
     const file = textesRepris.get(output.phase) ?? []
@@ -392,14 +554,8 @@ export async function runInner(
   }
   /** Consomme et rend le texte d'une occurrence déjà payée, dans son ordre réel. */
   const takePaidPhase = (phase: NodePhase): string | undefined => {
-    const reste = resteAPasser.get(phase) ?? 0
-    if (reste <= 0) return undefined
-    resteAPasser.set(phase, reste - 1)
-    // Le verdict de CETTE visite rejouée — même décompte que `resteAPasser`, donc la Nᵉ visite de la
-    // phase consomme le Nᵉ acquis de cette phase. C'est ce qui fait suivre au rejeu le chemin
-    // RÉELLEMENT emprunté avant l'interruption, et non celui du dernier acquis.
     const texte = textesRepris.get(phase)?.shift()
-    if (texte !== undefined) dernierVerdict = verdictDePhase(phase, texte)
+    if (texte !== undefined) transition.dernierVerdict = verdictDePhase(phase, texte)
     return texte
   }
   /** `true` = occurrence déjà payée, donc aucun appel provider à rejouer. */
@@ -419,11 +575,10 @@ export async function runInner(
     }
     return jugeReprisLitLeTexteFinal ? repris.at(-1) : undefined
   }
-  /**
-   * Combien de phases ce run a RÉELLEMENT jouées (hors occurrences reprises via `dejaPayee`). La
-   * boucle de réparation le relit : un passage qui n'a rien joué n'a rien changé à juger.
-   */
-  let phasesJouees = 0
+  return { phaseOutputs, aggregatedEvidence, dejaPayee, verdictReprisDuTexteFinal }
+}
+
+function preparerCommandes(orch: Orchestrator): Commandes {
   /**
    * LES NOTES QUE LE RUN DEPOSE AU BRAIN : chaque `remember` confirme d'un noeud, par
    * outil natif comme par repli texte, passe par CE lanceur. Le compte sort du run
@@ -431,102 +586,34 @@ export async function runInner(
    */
   let notesBrainDeposees = 0
   const lanceurQuiCompte = (): LanceurCommandeSkill | undefined => {
-    const lanceur = this.deps.skillCommands?.()
+    const lanceur = orch.deps.skillCommands?.()
     return lanceur && lanceurQuiCompteLesNotes(lanceur, () => (notesBrainDeposees += 1))
   }
-  /**
-   * LA GARDE « un scout engage une cible » (`scout-cible.ts`), appliquee AU TEXTE DE PHASE.
-   *
-   * Appliquee dans `recordPhase` SEULE, elle ne servait a rien : ce qui part vers la phase
-   * suivante n'est pas `phaseOutputs` mais le texte pousse dans le contexte par l'appelant.
-   * Elle est donc appliquee sur la variable que LES DEUX chemins lisent.
-   */
-  // Le PLAFOND DE PREUVE passe au meme endroit, et pour la meme raison : les deux chemins lisent
-  // ce texte. Idempotent (une note deja a 50 ne bouge plus). Voir `scout-plafond.ts`.
-  const lireAncrages = lecteurAncrageDepuisDisque(this.deps.executionWorkspace)
-  // « Déjà fait ? » (piste 4) : `git log` tourne DANS le dossier de travail, donc sa
-  // lecture rejoint celle des fichiers, que la fin du run attend (EBUSY, voir `lecturesDeFondByRun`).
-  // Pas encore revenue quand le scout finit : pas de marque, rien d'autre ne change.
-  let dejaFaits: readonly SujetDejaFait[] = []
-  const lireDejaFaits = this.deps.memoireScout?.dejaFaits
-  const lectureDejaFaits = lireDejaFaits
-    ? Promise.resolve()
-        .then(() => lireDejaFaits(this.deps.executionWorkspace))
-        .then(
-          (liste) => {
-            dejaFaits = liste
-          },
-          (erreur: unknown) =>
-            push({
-              step: 'gate',
-              role: 'gate',
-              detail: `sujets déjà traités illisibles (${erreur instanceof Error ? erreur.message : String(erreur)}) — pas de marque « déjà fait ? »`
-            })
-        )
-    : Promise.resolve()
-  this.lecturesDeFondByRun.set(
-    runId,
-    Promise.all([lireAncrages.pret, lectureDejaFaits]).then(() => undefined)
-  )
-  // La note ajustee sur les choix reels passe AVANT le plafond : un aveu reste a 50.
-  // fix-ok: le facteur des choix (piste 7) n'atteignait pas la note sans ce branchement :
-  // orchestrator.scout-cible.test.ts rend 72 au lieu de 36 quand il manque.
-  const garderCibleScout = (phase: NodePhase, texte: string): string =>
-    phase === 'scout'
-      ? sortieScoutAvecCible(
-          marquerDejaFait(
-            plafonnerNotesScout(ajusterNotesSurChoix(texte, facteursChoix), lireAncrages),
-            dejaFaits
-          )
-        )
-      : texte
+  return { lanceurQuiCompte, notesDeposees: () => notesBrainDeposees }
+}
 
-  /**
-   * MEME ACCROCHE, autre defaut mesure : un cadrage qui decrit une ENTREE utilisateur sans
-   * enumerer ses cas limites ne part pas tel quel a `terrain`. Le refus est mis en tete et porte
-   * `SUITE: frame`, donc le cadrage repasse par `frame` au lieu d'etre transmis incomplet.
-   * Mesure (banc arena-bench-ax3, 3 repliques, une vague) : sans cas limites 0 correctif conforme
-   * sur 3, avec la liste 3 sur 3. Voir `frame-cas-limites.ts`.
-   */
-  const garderCasLimitesFrame = (phase: NodePhase, texte: string): string =>
-    phase === 'frame' ? sortieFrameAvecCasLimites(texte) : texte
-
-  /**
-   * MEME ACCROCHE pour le briefing `think` : sans les six titres de `skills/think/SKILL.md` §5, il
-   * part AVERTI en tete, sans relance (`think` ignore `SUITE:`). Voir `think-briefing.ts`.
-   */
-  // fix-ok: 5 sorties `think` sur 34 (run-state, 2026-10-01) sans les six titres, aucune garde n'existait — branchee aux memes points que les deux autres.
-  const garderFormeThink = (phase: NodePhase, texte: string): string =>
-    phase === 'think' ? sortieThinkAvecForme(texte) : texte
-
+function creerEnregistrement(
+  orch: Orchestrator,
+  demande: Demande,
+  push: Pousser,
+  phaseOutputs: Sorties,
+  transition: Transition
+): EnregistrerPhase {
+  const { task, workCwd, runId, conversationId, turnId, bindingOverride, runtimeSnapshot } = demande
   /** Enregistre une phase terminée ET notifie l'appelant pour qu'il persiste l'acquis. */
   const recordPhase = (
     phase: NodePhase,
-    text: string,
+    texte: string,
     executionEvidence: ExecutionEvidence[] = [],
     /** `true` quand la ligne `SUITE:` finale vient de l'arbitre de dérive, pas du modèle. */
     suiteDeLArbitre = false
   ): void => {
-    // Point d'accroche UNIQUE du verdict : tous les chemins de phase (séquentiel, fan-out, greedy)
-    // passent par ici. Le brancher ailleurs laisserait une branche muette, donc un retour jamais pris.
-    //
-    // RESTREINT AU JUGE : seul son brief impose le vocabulaire `DEFAUT:`/`VALIDE`. Un `scout` ou un
-    // `frame` rédige librement ; l'un d'eux ouvrant par « KO » ou « Rejeté » aurait fait basculer
-    // tout le run sur une arête rouge que personne n'a demandée. Les autres phases sont vertes —
-    // elles racontent leur travail, elles ne se prononcent pas.
-    // UN SCOUT QUI N'ENGAGE RIEN ne se poursuit pas en silence. Il rend une LISTE ; en mode auto
-    // personne ne choisit, et la phase suivante repart du tableau entier — donc de rien de precis.
-    // La garde est de FORME (une cible declaree existe, ou non), la seule verifiable quand le
-    // producteur et le juge sont le meme modele. Voir `scout-cible.ts`.
-    const texte = garderCasLimitesFrame(
-      phase,
-      garderCibleScout(phase, garderFormeThink(phase, text))
-    )
-    dernierVerdict = verdictDePhase(phase, texte)
+    transition.dernierVerdict = verdictDePhase(phase, texte)
     // Le souhait du modèle pour la suite, s'il s'est prononcé. Il PRIME sur le graphe : un workflow
     // est un outil, et l'agent qui vient de travailler sait mieux que le plan si l'étape prévue a
     // encore un sens. Silence = le graphe décide, ce qui reste le cas courant.
-    souhaitModele = readModelChoice(texte)
+    const souhaitModele = readModelChoice(texte)
+    transition.souhaitModele = souhaitModele
     // SAUF `think` : il redige un briefing, il ne choisit pas la suite. L'invitation « LE WORKFLOW
     // EST UN OUTIL » lui est donnee comme a tout noeud, et un `SUITE: fin` de sa part a coupe
     // un fil avant 2 etapes sur 3. Ignore ICI, le seul point par lequel passent tous les chemins.
@@ -544,13 +631,13 @@ export async function runInner(
         role: 'gate',
         detail: `SUITE: ${ecrit} ignorée — le briefing \`think\` ne choisit pas la suite du run.`
       })
-      souhaitModele = undefined
+      transition.souhaitModele = undefined
     }
     // Les pistes de CE scout rejoignent la memoire des suivants (`scout-memoire.ts`). Une ecriture
     // ratee ne casse pas le run, mais se dit : un scout suivant refera alors ce travail.
-    if (phase === 'scout' && this.deps.memoireScout) {
+    if (phase === 'scout' && orch.deps.memoireScout) {
       try {
-        this.deps.memoireScout.noter(this.deps.executionWorkspace, texte, runId)
+        orch.deps.memoireScout.noter(orch.deps.executionWorkspace, texte, runId)
       } catch (erreur) {
         push({
           step: 'gate',
@@ -562,13 +649,15 @@ export async function runInner(
     const alreadyAttributed = new Set(
       phaseOutputs.flatMap((output) => (output.agentToken ? [output.agentToken] : []))
     )
-    const attributableAgents = this.agentsOf(runId).filter(
-      (agent) =>
-        agent.phase === phase &&
-        agent.fanOut === false &&
-        agent.active === false &&
-        !alreadyAttributed.has(agent.token)
-    )
+    const attributableAgents = orch
+      .agentsOf(runId)
+      .filter(
+        (agent) =>
+          agent.phase === phase &&
+          agent.fanOut === false &&
+          agent.active === false &&
+          !alreadyAttributed.has(agent.token)
+      )
     const agentToken = attributableAgents.length === 1 ? attributableAgents[0].token : undefined
     // Le commit du code que `think` vient de lire : une reprise ne réutilise son briefing que si
     // les fichiers qu'il cite n'ont pas changé depuis (`think-briefing.ts`, `sansThinkPerime`).
@@ -582,7 +671,7 @@ export async function runInner(
       ...(executionEvidence.length > 0 ? { executionEvidence: [...executionEvidence] } : {})
     })
     try {
-      this.deps.onPhaseCompleted?.({
+      orch.deps.onPhaseCompleted?.({
         runId,
         task,
         conversationId,
@@ -590,34 +679,26 @@ export async function runInner(
         bindingOverride,
         runtimeSnapshot,
         phaseOutputs: [...phaseOutputs],
-        executionQuote: this.deps.currentExecutionQuote?.(),
-        usage: this.deps.currentExecutionUsage?.(),
-        agents: this.agentsOf(runId)
+        executionQuote: orch.deps.currentExecutionQuote?.(),
+        usage: orch.deps.currentExecutionUsage?.(),
+        agents: orch.agentsOf(runId)
       })
     } catch {
       /* best-effort : une panne de persistance ne casse jamais le run en cours */
     }
   }
-  let failedTasks: string[] | undefined
-  let skippedTasks: string[] | undefined
-  /*
-   * CE QUI RESTE EN ATTENTE, distinct des deux unions ci-dessus.
-   *
-   * Elles cumulent DELIBEREMENT tout ce qui a echoue dans le run (« une phase suivante reussie ne
-   * doit pas effacer les echecs deja observes »), ce qui est juste pour rendre compte mais
-   * inutilisable pour decider : gater dessus interdirait a toute reparation de rendre la main, une
-   * sous-tache reparee restant marquee en echec pour toujours.
-   *
-   * Ce registre-ci ne garde que le travail ENCORE non livre : une sous-tache rejouee avec succes en
-   * sort. C'est lui que le gate lit, et c'est ce qui permet a la boucle de reparation existante de
-   * conclure vert quand elle a effectivement repare.
-   */
-  const travauxNonLivres = new Set<string>()
+  return recordPhase
+}
+
+async function consulterBrain(
+  orch: Orchestrator,
+  { task, onBrainRetrieved }: Demande
+): Promise<LectureBrain> {
   // RAG Brain : 1×/run, on récupère du cerveau la LISTE des notes pertinentes pour la
   // tâche (titre, chemin, taille) et on l'injecte en tête de contexte. Plus d'extraits coupés à
   // 2 000 caractères (2026-09-27) : chaque sous-agent ouvre EN ENTIER les notes qu'il juge
   // nécessaires. Dégrade à '' si le serveur est absent.
-  const brainCorpus = brainCorpusForWorkspace(this.deps.executionWorkspace)
+  const brainCorpus = brainCorpusForWorkspace(orch.deps.executionWorkspace)
   /*
    * BRAIN PERSO (2026-10-28, demande utilisateur : « étends le Brain perso au contexte
    * des travaux lancés en arrière-plan »). Interrogé EN MÊME TEMPS que celui de l'équipe : le run
@@ -627,13 +708,13 @@ export async function runInner(
    */
   let envPerso: NodeJS.ProcessEnv | undefined
   try {
-    envPerso = this.deps.brainPerso?.()
+    envPerso = orch.deps.brainPerso?.()
   } catch {
     // Réglage perso illisible : le run part avec le seul Brain d'équipe.
     envPerso = undefined
   }
   const brainPersoEnCours = envPerso
-    ? (this.deps.retrieveBrain ?? retrieveBrainContext)(task, {
+    ? (orch.deps.retrieveBrain ?? retrieveBrainContext)(task, {
         env: envPerso,
         mode: 'candidates'
       }).catch(() => undefined)
@@ -641,14 +722,14 @@ export async function runInner(
   const brain =
     brainCorpus?.length === 0
       ? { context: '', status: 'empty' as const }
-      : await (this.deps.retrieveBrain ?? retrieveBrainContext)(task, {
+      : await (orch.deps.retrieveBrain ?? retrieveBrainContext)(task, {
           corpus: brainCorpus,
           mode: 'candidates'
         })
   const brainPerso = await brainPersoEnCours
   if (brainPerso?.status === 'unavailable' && brainPerso.unavailableReason === 'network') {
     try {
-      this.deps.persoInjoignable?.()
+      orch.deps.persoInjoignable?.()
     } catch {
       // Relancer le serveur perso est un confort : jamais une cause d'échec du run.
     }
@@ -685,26 +766,39 @@ export async function runInner(
   } catch {
     // L'observabilité Brain ne doit jamais faire échouer le run.
   }
-  /**
-   * PLUS D'« EMPREINTE DU DÉPÔT » (retirée le 2026-09-27, choix de l'utilisateur).
-   *
-   * Un second appel partait à chaque run avec une question FIGÉE (« empreinte du dépôt X — ce qu'il
-   * est, ce qu'il fait… »), et son résultat était injecté en tête de toutes les phases. Mesuré sur
-   * 335 runs : 12 notes distinctes seulement, et 82 % du temps la note qui décrit… cette empreinte
-   * elle-même, retenue pour le mot « empreinte » (similarité médiane 0,33). Aucune note ne décrivait
-   * réellement le dépôt : c'était ~2 000 caractères de bruit payés à chaque run. Le contexte du
-   * dépôt vient désormais de la liste de candidates de la tâche ci-dessus, et du nœud `think`, qui
-   * ouvre lui-même ce qu'il juge nécessaire.
-   */
+  const consigneBrainPour = (brainRead: boolean): string =>
+    consigneCandidatesBrain(
+      scopedBrain.navigation?.root,
+      listePerso
+        ? { racine: persoScoped?.navigation?.root ?? envPerso?.AUTOWIN_BRAIN_ROOT }
+        : undefined,
+      { brainRead }
+    )
+  return {
+    brainContext,
+    brainQuery,
+    brainRetrievedAt,
+    navigation: scopedBrain.navigation,
+    consigneBrainPour
+  }
+}
+
+function preparerContexte(
+  orch: Orchestrator,
+  { task, conversationId, collectedContext }: Demande,
+  { brainContext, consigneBrainPour }: LectureBrain,
+  lanceurQuiCompte: () => LanceurCommandeSkill | undefined,
+  usableResume: Sorties
+): Contexte {
   const memoryEcho = sessionMemoryBlock(
-    rememberedFacts(conversationId, this.deps.executionWorkspace),
+    rememberedFacts(conversationId, orch.deps.executionWorkspace),
     ECHO_MAX_BLOCK_CHARS,
-    evictedCount(conversationId, this.deps.executionWorkspace)
+    evictedCount(conversationId, orch.deps.executionWorkspace)
   )
   let causalMemory = ''
-  if (conversationId && this.deps.causalMemoryFor) {
+  if (conversationId && orch.deps.causalMemoryFor) {
     try {
-      causalMemory = this.deps.causalMemoryFor(conversationId).slice(0, 3_000)
+      causalMemory = orch.deps.causalMemoryFor(conversationId).slice(0, 3_000)
     } catch {
       // Une vue dérivée de la mémoire ne doit jamais empêcher le run courant.
     }
@@ -715,37 +809,11 @@ export async function runInner(
   // scripts/measure-orchestration-tokens.mjs pour re-mesurer une éventuelle version micro.
   const taskBody = taskForPipelineContext(task)
   const taskContext = `TÂCHE: ${taskBody}`
-  /**
-   * LE NOM DE CHAQUE INJECTION DE CONTEXTE, tenu à part du texte.
-   *
-   * `phaseContext` est un tableau de chaînes qui grossit tout au long du run (acquis d'une reprise,
-   * directives absorbées, sortie de chaque phase). Les blocs y perdaient leur identité dès la
-   * construction : l'Observatory recevait un message utilisateur composé où plus rien ne
-   * distinguait ce que l'HUMAIN avait écrit de ce qu'Autowin avait poussé. On garde donc un
-   * registre texte → nom, alimenté par `pousserContexte`, et on le lit au moment d'envoyer.
-   *
-   * Un registre PARALLÈLE plutôt qu'un tableau d'objets : `phaseContext` est lu et poussé depuis
-   * une douzaine d'endroits de ce fichier (`join`, `find`, `map`), et en changer la forme pour de
-   * l'observabilité aurait touché du code de décision. Une entrée absente du registre n'est jamais
-   * devinée — elle ressort « non nommé » et l'inventaire la compte comme non attribuée.
-   */
   const phaseContextNames = new Map<string, string>()
   const contexteNomme = (name: string, text: string): string => {
     phaseContextNames.set(text, name)
     return text
   }
-  /**
-   * La consigne Brain se compose PAR NŒUD (voir `contextEntriesForPhase`) : un nœud skill qui a
-   * `brain_read` ouvre les notes avec lui, une phase lit le fichier elle-même.
-   */
-  const consigneBrainPour = (brainRead: boolean): string =>
-    consigneCandidatesBrain(
-      scopedBrain.navigation?.root,
-      listePerso
-        ? { racine: persoScoped?.navigation?.root ?? envPerso?.AUTOWIN_BRAIN_ROOT }
-        : undefined,
-      { brainRead }
-    )
   const phaseContext: string[] = [
     ...(memoryEcho ? [contexteNomme('memoryEcho', memoryEcho)] : []),
     ...(causalMemory ? [contexteNomme('causalMemory', causalMemory)] : []),
@@ -772,11 +840,7 @@ export async function runInner(
       `Le BESOIN GLOBAL ci-dessous décrit le résultat final du workflow ; ses verbes de mutation sont réservés à BUILD. N'essaie pas d'écrire ni de préparer un patch, et ne signale pas le fait de ne rien écrire comme un blocage : tu as Edit/Write, ta phase ne s'en sert pas (conv-1582).`
     ].join(' ')
   }
-  /**
-   * Le contexte de la phase, DÉCOMPOSÉ. `userContextForPhase` en dérive la chaîne envoyée et
-   * `contextBlocksForPhase` la liste nommée remise à l'observabilité : une seule composition, donc
-   * pas de seconde vérité qui dériverait de la première à la prochaine évolution du format.
-   */
+  // La liste nommée et le message envoyé sont issus des mêmes entrées.
   const contextEntriesForPhase = (phase: NodePhase): Array<{ name: string; text: string }> => {
     const mission = analysisMission(phase)
     // Un nœud skill a `brain_read` dès qu'un lanceur lui est servi : l'outil natif et la boucle texte
@@ -791,58 +855,20 @@ export async function runInner(
     })
     return mission ? [{ name: 'missionAnalyse', text: mission }, ...entries] : entries
   }
-  const userContextForPhase = (phase: NodePhase): string =>
-    contextEntriesForPhase(phase)
-      .map((entry) => entry.text)
-      .join('\n\n')
-  const contextBlocksForPhase = (phase: NodePhase): Array<{ name: string; chars: number }> =>
-    contextEntriesForPhase(phase).map((entry) => ({
-      name: entry.name,
-      chars: entry.text.length
-    }))
+
   const pousserContexte = (name: string, text: string): void => {
     phaseContext.push(contexteNomme(name, text))
   }
-  // Session-resume chaîné (levier coût) : on RÉUTILISE la session de l'exécuteur d'une phase à la
-  // suivante quand le provider rend un sessionId. La tâche + le Brain + l'acquis des phases sont
-  // alors DÉJÀ dans l'historique de session → on n'envoie que l'instruction de la nouvelle phase
-  // (supprime la re-injection ×N). Dégrade proprement : pas de sessionId → resumeSessionId undefined
-  // → on retombe sur la re-injection complète (comportement actuel). Une phase d'analyse reste
-  // read-only meme pour une tache de mutation : on ne reprend donc jamais une session a travers
-  // le changement de sandbox qui ouvre ensuite BUILD/CLEAN en ecriture.
-  let prevSessionId: string | undefined
-  let prevSessionSandbox: NonNullable<SendOptions['execution']>['sandbox'] | undefined
-  /**
-   * La session du DERNIER build, gardée à part : en fin de run `prevSessionId` désigne le nettoyage
-   * (chaîne des sessions). Seule cible des questions d'un échange avant réparation (
-   * refus « sans cause » et questions du juge, `gates/echange-*.ts`) ; absente = pas d'échange,
-   * réparation normale.
-   */
-  let sessionDuBuild:
-    { id: string; provider: string; options: SendOptions; model?: string } | undefined
-  /** Échanges tentés dans ce run, TOUTES sources : le plafond de 2 est partagé (cadrage). */
-  let echangesDuRun = 0
-  /** Questions du juge déjà posées au build : une question répétée redevient bloquante. */
-  const questionsPoseesDuRun: string[] = []
   // Réinjecte l'acquis d'un run repris pour que la phase suivante l'ait dans son contexte.
   for (const output of usableResume) {
     pousserContexte(
       `acquisPhase:${output.phase}`,
       `[phase ${output.phase}] ${porterVersPhaseSuivante(output.text)}`
     )
-    lastExecText = output.text
   }
-  /**
-   * ORIENTATION EN COURS DE RUN, a la granularite de la PHASE.
-   *
-   * On ne touche pas au sous-agent en vol : ses droits, son bureau isole et son devis sont deja
-   * engages, et l'interrompre pour lui parler serait « interrompre », precisement ce que
-   * l'utilisateur ne demande pas. La directive entre donc dans le contexte de la phase SUIVANTE,
-   * et y reste : c'est une correction du cadre, pas une remarque jetable.
-   */
   const absorberLesDirectives = (): void => {
     if (!conversationId) return
-    const directives = this.deps.drainDirectives?.(conversationId) ?? []
+    const directives = orch.deps.drainDirectives?.(conversationId) ?? []
     for (const directive of directives) {
       pousserContexte(
         'directiveUtilisateur',
@@ -850,1359 +876,1444 @@ export async function runInner(
       )
     }
   }
+  return {
+    phaseContext,
+    pousserContexte,
+    absorberLesDirectives,
+    analysisMission,
+    contextEntriesForPhase
+  }
+}
 
-  const executePipelinePhase = async (phase: NodePhase): Promise<void> => {
-    // SURVIE NIVEAU 3 : phase déjà terminée avant l'interruption → on ne la refait pas. Compté par
-    // occurrence : une visite ULTÉRIEURE du même nœud, via une arête de retour, doit bien s'exécuter.
-    if (dejaPayee(phase)) return
-    phasesJouees += 1
-    // Un build en parallèle ne laisse aucune session à questionner : jamais celle d'un build d'avant.
-    if (phase === 'build') sessionDuBuild = undefined
-    absorberLesDirectives()
-    const evidenceStart = aggregatedEvidence.length
-    // DECOUPAGE DE TOUTE PHASE (et non du seul `build`). Mesure du 2026-07-28 : une
-    // phase d'exploration monolithique a coute 10,90 $ en 11 min, quand le meme travail decoupe en
-    // 5 sous-taches ciblees revenait a ~0,8 $ et ~1 min chacune. Rien ne justifiait de reserver ce
-    // levier au build : une phase longue est presque toujours plusieurs travaux qui s'ignorent.
-    // Le garde-fou reste le decomposeur lui-meme : sans au moins 2 sous-taches, on retombe sur le
-    // chemin sequentiel d'origine. Les droits ne changent pas (ils viennent de isMutationTask).
-    if (phase === 'build' && greedyPlan && greedyPlan.length >= 2) {
-      const greedy = await this.runGreedyBuildPhase(
-        task,
-        greedyPlan,
-        workCwd,
-        runId,
-        phaseContext.join('\n\n'),
-        true,
-        phase,
-        push,
-        onPhase,
-        onDelta,
-        signal,
-        bindingOverride,
-        runtimeSnapshot
-      )
-      aggregatedEvidence.push(...greedy.evidence)
-      debutPreuvesOrdonnees = aggregatedEvidence.length // sous-tâches parallèles : ordre inconnu
-      lastExecText = greedy.aggregate
-      const agregatGreedy = garderCasLimitesFrame(
-        phase,
-        garderCibleScout(phase, garderFormeThink(phase, greedy.aggregate))
-      )
-      recordPhase(phase, agregatGreedy, aggregatedEvidence.slice(evidenceStart))
-      pousserContexte(
-        `acquisPhase:${phase}`,
-        `[phase ${phase}] ${porterVersPhaseSuivante(agregatGreedy)}`
-      )
-      // Plusieurs phases peuvent réutiliser le même DAG. Une phase suivante réussie ne doit pas
-      // effacer les échecs/skips déjà observés (sinon un Terrain rouge disparaît après Build).
-      failedTasks = [...new Set([...(failedTasks ?? []), ...greedy.failed])]
-      skippedTasks = [...new Set([...(skippedTasks ?? []), ...greedy.skipped])]
-      // Reussi CETTE passe = present au plan, ni en echec ni saute. Une sous-tache reparee sort donc
-      // du registre, et le gate peut rendre la main.
-      const enAttenteCettePasse = new Set([...greedy.failed, ...greedy.skipped])
-      for (const noeud of greedyPlan) {
-        if (enAttenteCettePasse.has(noeud.id)) travauxNonLivres.add(noeud.id)
-        else travauxNonLivres.delete(noeud.id)
-      }
-      prevSessionId = undefined
-      return
+async function executerParcours(p: Parcours): Promise<void> {
+  const { suitePhases, jugementPlan, etat, signal } = p
+  let relectureFaite = false
+  for (const phase of suitePhases()) {
+    if (jugementPlan === 'lot' && !phaseDuLot(phase)) continue
+    const avant = etat.phasesJouees
+    await executePipelinePhase(p, phase)
+    signal?.throwIfAborted()
+    if (phase === 'frame' && !relectureFaite) {
+      relectureFaite = await relireLeCadrage(p, etat.phasesJouees > avant)
     }
-    // Panel scout/frame/terrain : ≥1 modèle déposé dans le bloc topology → la phase s'exécute sur
-    // CHAQUE membre. Avec un seul membre, sa sortie est réutilisée directement sans synthèse ;
-    // avec plusieurs, l'orchestrateur synthétise. Aucun membre → binding subagent rétrocompatible.
-    const membresDeLaPhase = bindingOverride
-      ? []
-      : this.resolvePhaseFanOut(phase, task, runtimeSnapshot)
-    /**
-     * Une brique SKILL réglée sur UN agent — le modèle choisi dans le canevas d'Agent Studio — n'est
-     * pas un panel. Le chemin panel ne sert ni les outils natifs ni la boucle d'outils d'un nœud
-     * skill : choisir un modèle sur `think` lui retirait donc brain_query et remember sans un mot.
-     * Elle joue le chemin simple, sur le binding de son agent.
+  }
+}
+
+async function executePipelinePhase(p: Parcours, phase: NodePhase): Promise<void> {
+  const {
+    orch,
+    signal,
+    etat,
+    dejaPayee,
+    absorberLesDirectives,
+    aggregatedEvidence,
+    greedyPlan,
+    bindingOverride,
+    task,
+    runtimeSnapshot
+  } = p
+  signal?.throwIfAborted()
+  // SURVIE NIVEAU 3 : phase déjà terminée avant l'interruption → on ne la refait pas. Compté par
+  // occurrence : une visite ULTÉRIEURE du même nœud, via une arête de retour, doit bien s'exécuter.
+  if (dejaPayee(phase)) return
+  etat.phasesJouees += 1
+  // Un build en parallèle ne laisse aucune session à questionner : jamais celle d'un build d'avant.
+  if (phase === 'build') etat.sessionDuBuild = undefined
+  absorberLesDirectives()
+  const evidenceStart = aggregatedEvidence.length
+  if (phase === 'build' && greedyPlan && greedyPlan.length >= 2) {
+    await executerSousTaches(p, greedyPlan, evidenceStart)
+    return
+  }
+  const membresDeLaPhase = bindingOverride
+    ? []
+    : orch.resolvePhaseFanOut(phase, task, runtimeSnapshot)
+  /**
+   * Une brique SKILL réglée sur UN agent — le modèle choisi dans le canevas d'Agent Studio — n'est
+   * pas un panel. Le chemin panel ne sert ni les outils natifs ni la boucle d'outils d'un nœud
+   * skill : choisir un modèle sur `think` lui retirait donc brain_query et remember sans un mot.
+   * Elle joue le chemin simple, sur le binding de son agent.
+   */
+  const agentPropreDuNoeudSkill =
+    !isPipelinePhase(phase) && membresDeLaPhase.length === 1 ? membresDeLaPhase[0] : undefined
+  const fanMembers = agentPropreDuNoeudSkill ? [] : membresDeLaPhase
+  if (fanMembers.length) {
+    await executerGroupe(p, phase, fanMembers, evidenceStart)
+    return
+  }
+  await executerEtapeSimple(p, phase, agentPropreDuNoeudSkill, evidenceStart)
+}
+
+// L'acquis transmis et celui qui sera rejoué doivent porter les mêmes contrôles de forme.
+function enregistrerAcquis(
+  p: Parcours,
+  phase: NodePhase,
+  evidenceStart: number,
+  texte: string,
+  arbitrage?: { suiteArbitree: boolean; extrait?: string }
+): string {
+  const { verifierForme, aggregatedEvidence, recordPhase, pousserContexte } = p
+  const sortie = verifierForme(phase, texte)
+  recordPhase(phase, sortie, aggregatedEvidence.slice(evidenceStart), arbitrage?.suiteArbitree)
+  const carried = porterVersPhaseSuivante(sortie)
+  pousserContexte(
+    arbitrage ? `deriveArbitrage:${phase}` : `acquisPhase:${phase}`,
+    `[phase ${phase}] ${carried}` +
+      (arbitrage?.extrait ? `\nExtrait fautif : ${arbitrage.extrait}` : '')
+  )
+  return sortie
+}
+
+async function executerSousTaches(
+  p: Parcours,
+  greedyPlan: GreedyTaskNode[],
+  evidenceStart: number
+): Promise<void> {
+  const {
+    orch,
+    task,
+    workCwd,
+    runId,
+    phaseContext,
+    push,
+    onPhase,
+    onDelta,
+    signal,
+    bindingOverride,
+    runtimeSnapshot,
+    aggregatedEvidence,
+    etat
+  } = p
+  const { travauxNonLivres } = etat
+  const phase = 'build'
+  const greedy = await orch.runGreedyBuildPhase(
+    task,
+    greedyPlan,
+    workCwd,
+    runId,
+    phaseContext.join('\n\n'),
+    true,
+    phase,
+    push,
+    onPhase,
+    onDelta,
+    signal,
+    bindingOverride,
+    runtimeSnapshot
+  )
+  aggregatedEvidence.push(...greedy.evidence)
+  etat.debutPreuvesOrdonnees = aggregatedEvidence.length // sous-tâches parallèles : ordre inconnu
+  etat.lastExecText = greedy.aggregate
+  enregistrerAcquis(p, phase, evidenceStart, greedy.aggregate)
+  // Plusieurs phases peuvent réutiliser le même DAG. Une phase suivante réussie ne doit pas
+  // effacer les échecs/skips déjà observés (sinon un Terrain rouge disparaît après Build).
+  etat.failedTasks = [...new Set([...(etat.failedTasks ?? []), ...greedy.failed])]
+  etat.skippedTasks = [...new Set([...(etat.skippedTasks ?? []), ...greedy.skipped])]
+  // Reussi CETTE passe = present au plan, ni en echec ni saute. Une sous-tache reparee sort donc
+  // du registre, et le gate peut rendre la main.
+  const enAttenteCettePasse = new Set([...greedy.failed, ...greedy.skipped])
+  for (const noeud of greedyPlan) {
+    if (enAttenteCettePasse.has(noeud.id)) travauxNonLivres.add(noeud.id)
+    else travauxNonLivres.delete(noeud.id)
+  }
+  etat.prevSessionId = undefined
+}
+
+interface SortieMembre {
+  member: RoleBinding
+  text: string
+  ok: boolean
+  cause?: string
+  session?: { id: string; options: SendOptions }
+}
+
+interface Groupe {
+  phase: NodePhase
+  fanMembers: RoleBinding[]
+  fanContextBlocks: SystemBlock[]
+  fanMessages: Message[]
+  fanSystemBlocks: SystemBlock[]
+  fanSystem: string
+  sandbox: ReturnType<typeof sandboxForPhase>
+}
+
+function preparerGroupe(p: Parcours, phase: NodePhase, fanMembers: RoleBinding[]): Groupe {
+  // Un groupe repart toujours du contexte complet, même après une étape en session.
+  const { phaseMessages, userBlocks } = messagesEtape(p, phase, false)
+  const { parts, systemBlocks } = consignesEtape(p, phase, false)
+  return {
+    phase,
+    fanMembers,
+    fanContextBlocks: userBlocks,
+    fanMessages: phaseMessages,
+    fanSystemBlocks: systemBlocks,
+    fanSystem: parts.map((bloc) => bloc.text).join(''),
+    sandbox: sandboxForPhase(p.task, phase)
+  }
+}
+
+interface RequeteMembre {
+  opts: SendOptions
+  startedAt: number
+  execution: NonNullable<OrchestrationStep['execution']>
+  prompt: () => PromptEnvelope
+}
+
+function preparerMembre(
+  p: Parcours,
+  groupe: Groupe,
+  member: RoleBinding,
+  rang: number
+): RequeteMembre {
+  const { orch, workCwd, runId, signal, registry, onPhase } = p
+  const { phase, fanMembers, fanContextBlocks, fanMessages, fanSystemBlocks, fanSystem, sandbox } =
+    groupe
+  // L'identité prend la persona quand il y en a une, sinon le modèle. Le rang n'est ajouté
+  // QUE s'il lève une ambiguïté réelle : trois membres sur le même modèle portaient
+  // jusqu'ici le MÊME agentId et se télescopaient dans le suivi comme dans l'UI ; deux
+  // modèles distincts, eux, n'ont jamais eu besoin d'un suffixe.
+  const signatureMembre = member.persona ?? member.model ?? member.provider
+  const homonymes = fanMembers.filter(
+    (autre) => (autre.persona ?? autre.model ?? autre.provider) === signatureMembre
+  ).length
+  const identite =
+    homonymes > 1 ? `${phase}:${signatureMembre}:${rang + 1}` : `${phase}:${signatureMembre}`
+  const execution = {
+    phase,
+    agentId: identite,
+    taskId: identite,
+    groupId: `${phase}:fanout`,
+    dependencyIds: [] as string[],
+    attemptId: randomUUID()
+  }
+  // La persona s'ajoute AU PROMPT de ce membre-là. Un prompt commun à tous rendrait le
+  // fan-out inutile : N fois le même avis, pour N fois le prix.
+  const personaBloc = personaInstruction(member.persona)
+  const membreSystemBlocks = personaBloc
+    ? [...fanSystemBlocks, { name: 'persona', chars: personaBloc.length }]
+    : fanSystemBlocks
+  // LE PROMPT DU MEMBRE (2026-10-13) : ce chemin n'annonçait AUCUNE enveloppe, ni au départ
+  // ni à la fin. Un membre en éventail (`frame:probleme`…) n'écrivait donc jamais son prompt
+  // dans la trace : sa fiche du graphe ne montrait que son retour.
+  // Même construction que les autres chemins : décrite avant l'appel, précisée par
+  // `observePrompt` quand le fournisseur la voit partir.
+  let enveloppeMembre: PromptEnvelope
+  const opts: SendOptions = {
+    system: fanSystem + personaBloc,
+    systemBlocks: membreSystemBlocks,
+    contextBlocks: fanContextBlocks,
+    model: member.model,
+    reasoningEffort: member.reasoningEffort,
+    execution: orch.executionOptions(
+      workCwd,
+      sandbox,
+      runId,
+      phase,
+      member.provider,
+      fanMembers.length > 1,
+      member.model
+    ),
+    signal,
+    observePrompt: (observed) => {
+      observed.systemBlocks = membreSystemBlocks
+      observed.contextBlocks = fanContextBlocks
+      enveloppeMembre = observed
+    }
+  }
+  enveloppeMembre = registry.describePrompt(member.provider, fanMessages, opts, member.model)
+  enveloppeMembre.systemBlocks = membreSystemBlocks
+  enveloppeMembre.contextBlocks = fanContextBlocks
+  const startedAt = performance.now()
+  onPhase?.({
+    step: 'exec',
+    provider: member.provider,
+    role: 'subagent',
+    model: member.model,
+    reasoningEffort: member.reasoningEffort,
+    phase,
+    prompt: enveloppeMembre,
+    execution
+  })
+  return { opts, startedAt, execution, prompt: () => enveloppeMembre }
+}
+
+async function executerMembre(
+  p: Parcours,
+  groupe: Groupe,
+  member: RoleBinding,
+  rang: number
+): Promise<SortieMembre> {
+  const { registry, onDelta, cost, push, aggregatedEvidence, signal } = p
+  const { phase, fanMembers, fanMessages } = groupe
+  const { opts, startedAt, execution, prompt } = preparerMembre(p, groupe, member, rang)
+  const supervision = createMidPhaseSupervision({
+    forward: (delta) => onDelta?.('exec', delta)
+  })
+  try {
+    signal?.throwIfAborted()
+    const res = await registry.send(member.provider, fanMessages, opts, (c) => {
+      supervision.onDelta(c.delta)
+      if (c.reasoning) onDelta?.('exec', '', undefined, c.reasoning)
+      // LE BATTEMENT D'OUTIL, comme sur le chemin du binding du rôle. Ce chemin
+      // le jetait : une étape à modèle attitré — build sur le poste de l'utilisateur —
+      // restait 46 à 53 min sans une ligne d'activité au fil (conv-1069/1070/1077,
+      // mesuré). Plusieurs membres battent en parallèle sur la MÊME ligne :
+      // chacun la signe de son modèle, sinon on ne sait plus qui fait quoi.
+      if (c.status) {
+        onDelta?.(
+          'exec',
+          '',
+          fanMembers.length > 1 ? `${member.model ?? member.provider} · ${c.status}` : c.status
+        )
+      }
+    })
+    const derive = supervision.trip()
+    if (derive) {
+      onDelta?.(
+        'exec',
+        `\n[dérive] membre ${member.model ?? member.provider} : ${derive.detail} — signalé, rien n'a été interrompu\n`
+      )
+    }
+    imputerCout(cost, res, 'subagent', member.provider, res.model ?? member.model)
+    push({
+      step: 'exec',
+      provider: res.provider ?? member.provider,
+      role: 'subagent',
+      model: res.model ?? member.model,
+      text: res.text,
+      thinking: res.thinking,
+      tokens: res.usage ? res.usage.inputTokens + res.usage.outputTokens : undefined,
+      costUsd: res.usage?.costUsd,
+      usage: res.usage,
+      prompt: prompt(),
+      status: 'completed',
+      durationMs: performance.now() - startedAt,
+      evidence: res.executionEvidence,
+      artifacts: res.artifacts,
+      detail: `phase ${phase} · modèle ${member.model ?? member.provider}`,
+      execution
+    })
+    aggregatedEvidence.push(...(res.executionEvidence ?? []))
+    const { observePrompt: _observeMembre, ...optionsDuMembre } = opts
+    return {
+      member,
+      text: res.text,
+      ok: true as const,
+      cause: undefined,
+      session: res.sessionId ? { id: res.sessionId, options: optionsDuMembre } : undefined
+    }
+  } catch (error) {
+    push({
+      step: 'exec',
+      provider: member.provider,
+      role: 'subagent',
+      model: member.model,
+      text: '',
+      status: 'failed',
+      evidence: evidenceDeLErreur(error),
+      error: error instanceof Error ? error.message : String(error),
+      durationMs: performance.now() - startedAt,
+      detail: `phase ${phase} · modèle ${member.model ?? member.provider}`,
+      execution
+    })
+    return {
+      member,
+      text: '',
+      ok: false as const,
+      // La cause est CONSERVEE : c'est elle qui manquait a l'utilisateur (2026-07-29).
+      cause: error instanceof Error ? error.message : String(error),
+      session: undefined
+    }
+  } finally {
+    supervision.dispose()
+  }
+}
+
+async function executerGroupe(
+  p: Parcours,
+  phase: NodePhase,
+  fanMembers: RoleBinding[],
+  evidenceStart: number
+): Promise<void> {
+  const { etat, onDelta, aggregatedEvidence, push, registry, signal } = p
+  const groupe = preparerGroupe(p, phase, fanMembers)
+  const runMember = (member: RoleBinding, rang: number): Promise<SortieMembre> =>
+    executerMembre(p, groupe, member, rang)
+  const memberOutputs = await Promise.all(fanMembers.map(runMember))
+  // Membres parallèles dans la même copie : l'ordre de leurs preuves n'est pas celui de leurs actes.
+  if (fanMembers.length > 1) etat.debutPreuvesOrdonnees = aggregatedEvidence.length
+  // SYNTHÈSE par l'orchestrateur (le rôle le + capable) : union dédupliquée, PAS de re-décision.
+  // Un modèle en échec (ok=false / texte vide) ne pollue pas la synthèse (filtré).
+  signal?.throwIfAborted()
+  let good = memberOutputs.filter((o) => o.ok && o.text.trim())
+  if (good.length === 0) {
+    // fix-ok: tour 4dfe2821 — refus « safeguards flagged » du seul membre claude-opus-5, fan-out sans repli -> tour rouge
+    // REPLI APRÈS REFUS (tour 4dfe2821-f6da-4cd9-8cb8-7afba10d3df4) : le seul membre
+    // build a été refusé par le filtre de sécurité du modèle et le tour a fini rouge sans rien
+    // tenter. Relancer le MÊME modèle échoue pareil : on rejoue UNE fois sur le modèle voisin.
+    const refuse = memberOutputs.find(
+      (o) => !o.ok && classifyProviderFailure(o.cause ?? '') === 'refused'
+    )
+    const repli = refuse ? modeleDeRepliApresRefus(refuse.member.model) : undefined
+    if (refuse && repli && !fanMembers.some((m) => m.model === repli)) {
+      onDelta?.(
+        'exec',
+        `\n[repli] ${refuse.member.model} a refusé le message — nouvel essai sur ${repli}\n`
+      )
+      const rescue = await runMember({ ...refuse.member, model: repli }, fanMembers.length)
+      memberOutputs.push(rescue)
+      good = [rescue].filter((o) => o.ok && o.text.trim())
+    }
+  }
+  if (good.length === 0) {
+    // Tous les modèles du fan-out ont échoué → échec de phase EXPLICITE (jamais une synthèse
+    // fantôme sur du vide qui se propagerait comme un résultat valide). Aligne le comportement
+    // sur le chemin mono-modèle (une exec en échec propage l'erreur).
+    // Les causes etaient DEJA connues ici et etaient jetees en remontant : « aucun modele n'a
+    // produit de sortie » ne disait pas que le role etait binde sur un provider non connecte.
+    const causes = memberOutputs
+      .filter((o) => !o.ok)
+      .map((o) => ({
+        provider: o.member.provider,
+        ...(o.member.model ? { model: o.member.model } : {}),
+        message: o.cause ?? 'échec sans message'
+      }))
+    const explained = describeFanoutFailure(phase, 'subagent', causes)
+    push({
+      step: 'exec',
+      role: 'subagent',
+      text: '',
+      status: 'failed',
+      error: explained,
+      detail: `phase ${phase} : les ${fanMembers.length} modèles du fan-out ont échoué`,
+      durationMs: 0
+    })
+    throw new Error(explained)
+  }
+  if (good.length === 1) {
+    etat.lastExecText = enregistrerAcquis(p, phase, evidenceStart, good[0].text)
+    etat.prevSessionId = undefined
+    /*
+     * fix-ok: (run-ec2036c0932d-1) — 7 refus « sans cause » sur 7 partis en
+     * réparation complète : « aucune session du build à reprendre ». Le profil « feature »
+     * pose un agent composé (`persona: minimal`) sur build : les 18 builds sont passés ici
+     * (bloc `persona` dans prompt-observability/conv-1146.jsonl), et ce chemin ne gardait pas
+     * la session. Un membre UNIQUE est le build lui-même ; plusieurs membres n'en ont aucune.
      */
-    const agentPropreDuNoeudSkill =
-      !isPipelinePhase(phase) && membresDeLaPhase.length === 1 ? membresDeLaPhase[0] : undefined
-    const fanMembers = agentPropreDuNoeudSkill ? [] : membresDeLaPhase
-    if (fanMembers.length >= 1) {
-      // Le fan-out casse la chaîne de session (N sessions //). Chaque membre part du contexte complet.
-      const fanContextBlocks = contextBlocksForPhase(phase)
-      const fanMessages = [{ role: 'user' as const, content: userContextForPhase(phase) }]
-      /**
-       * ORDRE = DU PLUS STABLE AU PLUS VOLATILE. Le cache de préfixe du provider s'arrête au
-       * PREMIER octet qui diffère : un bloc invariant placé APRÈS un bloc variable n'est jamais
-       * réutilisé, même s'il est identique d'un appel à l'autre.
-       *
-       * Avant ce réordonnancement, `phasePrompt` — qui change à chaque phase — était en position 2,
-       * donc `discipline`, `workflowTool` et `style`, trois blocs CONSTANTS, tombaient derrière lui :
-       * le préfixe cachable se réduisait au seul `CONSTITUTION`. Mesuré le 2026-08-11 sur 688 appels
-       * réels du magasin `prompt-observability` : acteur `subagent` à 55,4 % de cache seulement
-       * (243 431 485 tokens d'entrée NON cachés), acteur `judge` à 10,6 %.
-       *
-       * Le contenu remis au modèle est IDENTIQUE — seul l'ordre de concaténation change.
-       */
-      const parts = [
+    const sessionSolo = good[0].session
+    if (
+      phase === 'build' &&
+      fanMembers.length === 1 &&
+      sessionSolo &&
+      registry.honoursSessionResume(good[0].member.provider)
+    ) {
+      etat.sessionDuBuild = {
+        id: sessionSolo.id,
+        provider: good[0].member.provider,
+        options: sessionSolo.options,
+        ...(good[0].member.model ? { model: good[0].member.model } : {})
+      }
+    }
+    return
+  }
+  const synth = await synthetiserGroupe(p, phase, good)
+  etat.lastExecText = synth.text
+
+  enregistrerAcquis(p, phase, evidenceStart, synth.text)
+  etat.prevSessionId = undefined // fan-out : pas de session linéaire à chaîner
+}
+
+async function synthetiserGroupe(
+  p: Parcours,
+  phase: NodePhase,
+  good: SortieMembre[]
+): Promise<SendResult> {
+  const {
+    orch,
+    bindingOverride,
+    runtimeSnapshot,
+    roles,
+    projectContext,
+    workCwd,
+    runId,
+    signal,
+    registry,
+    onPhase,
+    onDelta,
+    cost,
+    push
+  } = p
+  const orchBinding =
+    bindingOverride ?? runtimeSnapshot?.roles.orchestrator ?? roles.getBinding('orchestrator')
+  const labelled = good
+    .map(
+      (o, i) =>
+        `### Proposition ${i + 1} (modèle ${o.member.model ?? o.member.provider})\n${o.text}`
+    )
+    .join('\n\n')
+  const synthParts = [
+    { name: 'constitution', text: CONSTITUTION },
+    { name: 'style', text: STYLE_TON },
+    { name: 'projectContext', text: projectContext }
+  ]
+  let synthEnvelopePhase: PromptEnvelope | undefined
+  const synthPhaseBlocks = synthParts
+    .filter((p) => p.text)
+    .map((p) => ({ name: p.name, chars: p.text.length }))
+  const synthOptions: SendOptions = {
+    observePrompt: (observed) => {
+      observed.systemBlocks = synthPhaseBlocks
+      synthEnvelopePhase = observed
+    },
+    system: synthParts.map((p) => p.text).join(''),
+    systemBlocks: synthPhaseBlocks,
+    model: orchBinding.model,
+    reasoningEffort: orchBinding.reasoningEffort,
+    execution: orch.executionOptions(
+      workCwd,
+      'read-only',
+      runId,
+      phase,
+      orchBinding.provider,
+      false,
+      orchBinding.model
+    ),
+    signal
+  }
+  const synthMessages = [
+    {
+      role: 'user' as const,
+      // Un panel scout se fusionne selon le contrat du scout (`consigneFusionScout`).
+      content:
+        phase === 'scout'
+          ? consigneFusionScout(good.length, labelled)
+          : `Phase « ${phase} » exécutée par ${good.length} modèle(s) indépendant(s). Fusionne leurs sorties en UNE seule : ` +
+            `UNION DÉDUPLIQUÉE — conserve tous les angles/idées/questions distincts, supprime uniquement les redites. ` +
+            `NE hiérarchise pas, NE tranche pas au-delà du regroupement (agréger ≠ re-décider).\n\n${labelled}`
+    }
+  ]
+  const synthStartedAt = performance.now()
+  const synthExecution = {
+    phase,
+    agentId: `${phase}:synthesis`,
+    taskId: `${phase}:synthesis`,
+    groupId: `${phase}:synthesis`,
+    dependencyIds: good.map(({ member }) => `${phase}:${member.model ?? member.provider}`),
+    attemptId: randomUUID()
+  }
+  synthEnvelopePhase = registry.describePrompt(
+    orchBinding.provider,
+    synthMessages,
+    synthOptions,
+    orchBinding.model
+  )
+  synthEnvelopePhase.systemBlocks = synthPhaseBlocks
+  onPhase?.({
+    step: 'exec',
+    provider: orchBinding.provider,
+    role: 'orchestrator',
+    model: orchBinding.model,
+    reasoningEffort: orchBinding.reasoningEffort,
+    phase,
+    // Fusion multi-modeles d'une phase : elle n'annoncait aucune enveloppe, le deplie
+    // « prompt envoye » restait vide (saisie ts=1789550244094).
+    prompt: synthEnvelopePhase,
+    execution: synthExecution
+  })
+  const synth = await orch.sendWithRoleContext(
+    `synthèse ${phase}`,
+    'orchestrator',
+    orchBinding.provider,
+    orchBinding.model,
+    () =>
+      registry.send(orchBinding.provider, synthMessages, synthOptions, (c) =>
+        onDelta?.('exec', c.delta)
+      ),
+    signal
+  )
+  imputerCout(cost, synth, 'orchestrator', orchBinding.provider, orchBinding.model)
+  push({
+    step: 'exec',
+    provider: synth.provider ?? orchBinding.provider,
+    role: 'orchestrator',
+    model: synth.model ?? orchBinding.model,
+    text: synth.text,
+    tokens: synth.usage ? synth.usage.inputTokens + synth.usage.outputTokens : undefined,
+    costUsd: synth.usage?.costUsd,
+    usage: synth.usage,
+    status: 'completed',
+    durationMs: performance.now() - synthStartedAt,
+    detail: `synthèse ${phase} (${good.length} modèles)`,
+    execution: synthExecution
+  })
+  return synth
+}
+
+function imputerCout(
+  cost: Parcours['cost'],
+  res: Pick<SendResult, 'usage' | 'provider'>,
+  role: 'orchestrator' | 'subagent' | 'judge',
+  provider: string,
+  model?: string
+): void {
+  if (!res.usage) return
+  cost.add({
+    provider: res.provider ?? provider,
+    role,
+    model,
+    inputTokens: res.usage.inputTokens,
+    outputTokens: res.usage.outputTokens,
+    cacheReadTokens: res.usage.cacheReadTokens,
+    cacheCreationTokens: res.usage.cacheCreationTokens,
+    costUsd: res.usage.costUsd
+  })
+}
+
+interface EtapeSimple {
+  phase: NodePhase
+  agentPropreDuNoeudSkill?: RoleBinding
+  jugeDedie: boolean
+  phaseSandbox: ReturnType<typeof sandboxForPhase>
+  etapeSkill: boolean
+  sansSessionReprise: boolean
+  userBlocks: SystemBlock[]
+  phaseMessages: Message[]
+  roleDeLaPhase: 'judge' | 'subagent'
+  providerDeLaPhase: string
+  phaseBinding: ReturnType<Orchestrator['resolveEtape']>
+  parts: PhasePromptBlock[]
+  systemBlocks: SystemBlock[]
+}
+
+function messagesEtape(
+  { phaseContext, analysisMission, contextEntriesForPhase }: Contexte,
+  phase: NodePhase,
+  resuming: boolean
+): Pick<EtapeSimple, 'phaseMessages' | 'userBlocks'> {
+  // Même en reprise, seul le dernier cadrage fait foi.
+  const framed = phaseContext.filter((entry) => entry.startsWith('[phase frame]')).at(-1) ?? ''
+  const userEntries = resuming
+    ? [
+        { name: 'missionAnalyse', text: analysisMission(phase) },
+        {
+          name: 'repriseSession',
+          text: `Phase suivante du pipeline : ${phase}. Continue À PARTIR de l'état de la session (tâche, connaissance Brain et acquis des phases précédentes déjà connus — ne les redemande pas). Applique la consigne de phase et enrichis le livrable existant.`
+        },
+        {
+          name: 'rappelCadrage',
+          text: framed ? `RAPPEL DU CADRAGE — c'est LA référence du livrable :\n${framed}` : ''
+        }
+      ].filter((entry) => entry.text)
+    : contextEntriesForPhase(phase)
+  const userContent = userEntries.map((entry) => entry.text).join('\n\n')
+  const userBlocks = userEntries.map((entry) => ({
+    name: entry.name,
+    chars: entry.text.length
+  }))
+  const phaseMessages = [{ role: 'user' as const, content: userContent }]
+  return { phaseMessages, userBlocks }
+}
+
+function consignesEtape(
+  { consigneDePhase, runId, workCwd, orch, grapheBrut, projectContext }: Parcours,
+  phase: NodePhase,
+  resuming: boolean
+): Pick<EtapeSimple, 'parts' | 'systemBlocks'> {
+  // Le préfixe stable précède la partie variable. Une session connaît déjà le projet.
+  const parts = resuming
+    ? [
+        { name: 'style', text: STYLE_TON },
+        // VARIABLE par phase.
+        consigneDePhase(phase, false),
+        // VARIABLE par sandbox.
+        // VARIABLE par run : le bureau caché réservé à CE run.
+        { name: 'bureauCache', text: consigneBureauCache(runId) },
+        {
+          name: 'workspaceIsolation',
+          text: workspaceIsolationNotice(workCwd, orch.deps.executionWorkspace)
+        }
+      ]
+    : [
         { name: 'constitution', text: CONSTITUTION },
         { name: 'discipline', text: PIPELINE_DISCIPLINE_INSTRUCTION },
         { name: 'style', text: STYLE_TON },
         // Le droit de dévier n'est dit QUE si un graphe pilote : sinon la consigne parlerait
         // d'étapes qui n'existent pas, et inviterait à sortir d'un chemin qu'on ne suit pas.
-        // Constant pour toute la durée d'un run (dépend du graphe, pas de la phase).
+        // Constant pour la durée du run.
         { name: 'workflowTool', text: grapheBrut ? WORKFLOW_IS_A_TOOL_INSTRUCTION : '' },
-        // Constant par workspace, donc encore devant la phase.
+        // Constant par workspace.
         { name: 'projectContext', text: projectContext },
-        // VARIABLE par phase — d'où sa place ici, et non en position 2.
+        // VARIABLE par phase.
         consigneDePhase(phase, true),
-        // VARIABLE par sandbox : le plus volatile, donc en dernier.
+        // VARIABLE par sandbox — le plus volatile, donc en dernier.
         // VARIABLE par run : le bureau caché réservé à CE run.
         { name: 'bureauCache', text: consigneBureauCache(runId) },
         {
           name: 'workspaceIsolation',
-          text: workspaceIsolationNotice(workCwd, this.deps.executionWorkspace)
+          text: workspaceIsolationNotice(workCwd, orch.deps.executionWorkspace)
         }
       ]
-      const fanSystemBlocks = parts
-        .filter((p) => p.text)
-        .map((p) => ({ name: p.name, chars: p.text.length }))
-      const fanSystem = parts.map((p) => p.text).join('')
-      const sandbox = sandboxForPhase(task, phase)
-      const runMember = async (
-        member: (typeof fanMembers)[number],
-        rang: number
-      ): Promise<
-        | {
-            member: (typeof fanMembers)[number]
-            text: string
-            ok: true
-            cause: undefined
-            session: { id: string; options: SendOptions } | undefined
-          }
-        | {
-            member: (typeof fanMembers)[number]
-            text: string
-            ok: false
-            cause: string
-            session: undefined
-          }
-      > => {
-          // L'identité prend la persona quand il y en a une, sinon le modèle. Le rang n'est ajouté
-          // QUE s'il lève une ambiguïté réelle : trois membres sur le même modèle portaient
-          // jusqu'ici le MÊME agentId et se télescopaient dans le suivi comme dans l'UI ; deux
-          // modèles distincts, eux, n'ont jamais eu besoin d'un suffixe.
-          const signatureMembre = member.persona ?? member.model ?? member.provider
-          const homonymes = fanMembers.filter(
-            (autre) => (autre.persona ?? autre.model ?? autre.provider) === signatureMembre
-          ).length
-          const identite =
-            homonymes > 1
-              ? `${phase}:${signatureMembre}:${rang + 1}`
-              : `${phase}:${signatureMembre}`
-          const execution = {
-            phase,
-            agentId: identite,
-            taskId: identite,
-            groupId: `${phase}:fanout`,
-            dependencyIds: [] as string[],
-            attemptId: randomUUID()
-          }
-          // La persona s'ajoute AU PROMPT de ce membre-là. Un prompt commun à tous rendrait le
-          // fan-out inutile : N fois le même avis, pour N fois le prix.
-          const personaBloc = personaInstruction(member.persona)
-          const membreSystemBlocks = personaBloc
-            ? [...fanSystemBlocks, { name: 'persona', chars: personaBloc.length }]
-            : fanSystemBlocks
-          // LE PROMPT DU MEMBRE (2026-10-13) : ce chemin n'annonçait AUCUNE enveloppe, ni au départ
-          // ni à la fin. Un membre en éventail (`frame:probleme`…) n'écrivait donc jamais son prompt
-          // dans la trace : sa fiche du graphe ne montrait que son retour.
-          // Même construction que les autres chemins : décrite avant l'appel, précisée par
-          // `observePrompt` quand le fournisseur la voit partir.
-          let enveloppeMembre: PromptEnvelope | undefined
-          const opts: SendOptions = {
-            system: fanSystem + personaBloc,
-            systemBlocks: membreSystemBlocks,
-            contextBlocks: fanContextBlocks,
-            model: member.model,
-            reasoningEffort: member.reasoningEffort,
-            execution: this.executionOptions(
-              workCwd,
-              sandbox,
-              runId,
-              phase,
-              member.provider,
-              fanMembers.length > 1,
-              member.model
-            ),
-            signal,
-            observePrompt: (observed) => {
-              observed.systemBlocks = membreSystemBlocks
-              observed.contextBlocks = fanContextBlocks
-              enveloppeMembre = observed
-            }
-          }
-          enveloppeMembre = registry.describePrompt(
-            member.provider,
-            fanMessages,
-            opts,
-            member.model
-          )
-          enveloppeMembre.systemBlocks = membreSystemBlocks
-          enveloppeMembre.contextBlocks = fanContextBlocks
-          const startedAt = performance.now()
-          onPhase?.({
-            step: 'exec',
-            provider: member.provider,
-            role: 'subagent',
-            model: member.model,
-            reasoningEffort: member.reasoningEffort,
-            phase,
-            prompt: enveloppeMembre,
-            execution
-          })
-          /**
-           * SUPERVISION D'UN MEMBRE DE FAN-OUT — elle OBSERVE, et elle ne route pas non plus.
-           *
-           * Deux raisons distinctes de ne rien faire d'autre que rapporter. La première tient à la
-           * doctrine « plus aucune coupe de run » : ce n'est pas à ce code d'arrêter un tour. La
-           * seconde est propre au fan-out : plusieurs membres dérivent indépendamment, et si chacun
-           * réclamait sa bifurcation, la destination du run dépendrait de l'ordre d'arrivée des
-           * réponses. La dérive part donc dans la SYNTHÈSE, seul endroit d'où une route se décide.
-           */
-          const supervision = createMidPhaseSupervision({
-            forward: (delta) => onDelta?.('exec', delta)
-          })
-          try {
-            const res = await registry.send(member.provider, fanMessages, opts, (c) => {
-              supervision.onDelta(c.delta)
-              if (c.reasoning) onDelta?.('exec', '', undefined, c.reasoning)
-              // LE BATTEMENT D'OUTIL, comme sur le chemin du binding du rôle. Ce chemin
-              // le jetait : une étape à modèle attitré — build sur le poste de l'utilisateur —
-              // restait 46 à 53 min sans une ligne d'activité au fil (conv-1069/1070/1077,
-              // mesuré). Plusieurs membres battent en parallèle sur la MÊME ligne :
-              // chacun la signe de son modèle, sinon on ne sait plus qui fait quoi.
-              if (c.status) {
-                onDelta?.(
-                  'exec',
-                  '',
-                  fanMembers.length > 1
-                    ? `${member.model ?? member.provider} · ${c.status}`
-                    : c.status
-                )
-              }
-            })
-            const derive = supervision.trip()
-            if (derive) {
-              onDelta?.(
-                'exec',
-                `\n[dérive] membre ${member.model ?? member.provider} : ${derive.detail} — signalé, rien n'a été interrompu\n`
-              )
-            }
-            if (res.usage) {
-              // Le modèle qui a RÉPONDU, comme la trace de cet appel plus bas : le coût dit ce qui a
-              // tourné, pas ce qui était réglé (un alias comme « opus »).
-              cost.add({
-                provider: res.provider ?? member.provider,
-                role: 'subagent',
-                model: res.model ?? member.model,
-                inputTokens: res.usage.inputTokens,
-                outputTokens: res.usage.outputTokens,
-                cacheReadTokens: res.usage.cacheReadTokens,
-                cacheCreationTokens: res.usage.cacheCreationTokens,
-                costUsd: res.usage.costUsd
-              })
-            }
-            push({
-              step: 'exec',
-              provider: res.provider ?? member.provider,
-              role: 'subagent',
-              model: res.model ?? member.model,
-              text: res.text,
-              thinking: res.thinking,
-              tokens: res.usage ? res.usage.inputTokens + res.usage.outputTokens : undefined,
-              costUsd: res.usage?.costUsd,
-              usage: res.usage,
-              prompt: enveloppeMembre,
-              status: 'completed',
-              durationMs: performance.now() - startedAt,
-              evidence: res.executionEvidence,
-              artifacts: res.artifacts,
-              detail: `phase ${phase} · modèle ${member.model ?? member.provider}`,
-              execution
-            })
-            aggregatedEvidence.push(...(res.executionEvidence ?? []))
-            supervision.dispose()
-            // Sa session, pour un build à membre UNIQUE : c'est alors la session du build.
-            const { observePrompt: _observeMembre, ...optionsDuMembre } = opts
-            return {
-              member,
-              text: res.text,
-              ok: true as const,
-              cause: undefined,
-              session: res.sessionId ? { id: res.sessionId, options: optionsDuMembre } : undefined
-            }
-          } catch (error) {
-            supervision.dispose()
-            push({
-              step: 'exec',
-              provider: member.provider,
-              role: 'subagent',
-              model: member.model,
-              text: '',
-              status: 'failed',
-              evidence: evidenceDeLErreur(error),
-              error: error instanceof Error ? error.message : String(error),
-              durationMs: performance.now() - startedAt,
-              detail: `phase ${phase} · modèle ${member.model ?? member.provider}`,
-              execution
-            })
-            return {
-              member,
-              text: '',
-              ok: false as const,
-              // La cause est CONSERVEE : c'est elle qui manquait a l'utilisateur (2026-07-29).
-              cause: error instanceof Error ? error.message : String(error),
-              session: undefined
-            }
-          }
-        }
-      const memberOutputs = await Promise.all(fanMembers.map(runMember))
-      // Membres parallèles dans la même copie : l'ordre de leurs preuves n'est pas celui de leurs actes.
-      if (fanMembers.length > 1) debutPreuvesOrdonnees = aggregatedEvidence.length
-      // SYNTHÈSE par l'orchestrateur (le rôle le + capable) : union dédupliquée, PAS de re-décision.
-      // Un modèle en échec (ok=false / texte vide) ne pollue pas la synthèse (filtré).
-      let good = memberOutputs.filter((o) => o.ok && o.text.trim())
-      if (good.length === 0) {
-        // fix-ok: tour 4dfe2821 — refus « safeguards flagged » du seul membre claude-opus-5, fan-out sans repli -> tour rouge
-        // REPLI APRÈS REFUS (tour 4dfe2821-f6da-4cd9-8cb8-7afba10d3df4) : le seul membre
-        // build a été refusé par le filtre de sécurité du modèle et le tour a fini rouge sans rien
-        // tenter. Relancer le MÊME modèle échoue pareil : on rejoue UNE fois sur le modèle voisin.
-        const refuse = memberOutputs.find(
-          (o) => !o.ok && classifyProviderFailure(o.cause ?? '') === 'refused'
-        )
-        const repli = refuse ? modeleDeRepliApresRefus(refuse.member.model) : undefined
-        if (refuse && repli && !fanMembers.some((m) => m.model === repli)) {
-          onDelta?.(
-            'exec',
-            `\n[repli] ${refuse.member.model} a refusé le message — nouvel essai sur ${repli}\n`
-          )
-          const rescue = await runMember({ ...refuse.member, model: repli }, fanMembers.length)
-          memberOutputs.push(rescue)
-          good = [rescue].filter((o) => o.ok && o.text.trim())
-        }
-      }
-      if (good.length === 0) {
-        // Tous les modèles du fan-out ont échoué → échec de phase EXPLICITE (jamais une synthèse
-        // fantôme sur du vide qui se propagerait comme un résultat valide). Aligne le comportement
-        // sur le chemin mono-modèle (une exec en échec propage l'erreur).
-        // Les causes etaient DEJA connues ici et etaient jetees en remontant : « aucun modele n'a
-        // produit de sortie » ne disait pas que le role etait binde sur un provider non connecte.
-        const causes = memberOutputs
-          .filter((o) => !o.ok)
-          .map((o) => ({
-            provider: o.member.provider,
-            ...(o.member.model ? { model: o.member.model } : {}),
-            message: o.cause ?? 'échec sans message'
-          }))
-        const explained = describeFanoutFailure(phase, 'subagent', causes)
+  const systemBlocks = parts
+    .filter((p) => p.text)
+    .map((p) => ({ name: p.name, chars: p.text.length }))
+  return { parts, systemBlocks }
+}
+
+function preparerEtapeSimple(
+  p: Parcours,
+  phase: NodePhase,
+  agentPropreDuNoeudSkill?: RoleBinding
+): EtapeSimple {
+  const {
+    orch,
+    bindingOverride,
+    task,
+    etat,
+    roles,
+    runtimeSnapshot,
+    registry,
+    subBinding,
+    onDelta
+  } = p
+  // Un nœud `judge` répond au rôle JUDGE — sinon l'exécutant s'évalue avec son propre modèle, ce
+  // qui n'est pas une vérification. `bindingOverride` reste autoritaire : un binding figé pour le
+  // run prime sur tous les rôles (même règle qu'au chemin décomposé et qu'au gate final).
+  const jugeDedie = phase === 'judge' && !bindingOverride
+  const phaseSandbox = sandboxForPhase(task, phase)
+  if (etat.prevSessionId && etat.prevSessionSandbox !== phaseSandbox) {
+    etat.prevSessionId = undefined
+    etat.prevSessionSandbox = undefined
+  }
+  // Et il ne REPREND PAS la session de l'exécution : son provider peut différer, où cette session
+  // n'existe pas. Reprendre y aurait remplacé tout le contexte par « acquis déjà connus, ne les
+  // redemande pas » — le juge aurait jugé à l'aveugle. Il reçoit donc le contexte complet.
+  // Même règle pour une brique skill sur son propre agent : son fournisseur peut
+  // différer de celui qui a ouvert la session.
+  // Et pour TOUTE étape skill (learn, git…) : elle reçoit ses outils natifs et les serveurs du
+  // poste, qu'une phase du pipeline n'a pas, et sa consigne dans le système. Liste d'outils et
+  // système diffèrent donc de la session reprise, et le modèle relisait toute la conversation au
+  // prix plein : 4 reprises sur 4 le 2026-11-08 (1,10 $), sans jamais servir la mémoire de relecture.
+  const etapeSkill = !isPipelinePhase(phase)
+  const sansSessionReprise = jugeDedie || etapeSkill || Boolean(agentPropreDuNoeudSkill)
+  const resuming = Boolean(etat.prevSessionId) && !sansSessionReprise
+
+  const roleDeLaPhase = jugeDedie ? 'judge' : 'subagent'
+  // L'instantané est VALIDÉ contre les providers réellement enregistrés : il ne doit pas survivre
+  // à la disparition de sa cible. Et sa divergence avec la configuration courante est ANNONCÉE
+  // ici, avant l'appel — jusqu'ici on ne l'apprenait qu'en lisant l'erreur, une fois la phase
+  // cassée, et il fallait fouiller cinq fichiers de configuration pour comprendre.
+  const choix = jugeDedie
+    ? bindingDePhaseValide(
+        bindingDeRepliPourPhase(phase, roles, runtimeSnapshot),
+        roles.getBinding(roleDeLaPhase),
+        registry.ids()
+      )
+    : { binding: agentPropreDuNoeudSkill ?? subBinding }
+  const bindingDeLaPhase = choix.binding
+  const providerDeLaPhase = bindingDeLaPhase.provider
+  if (choix.note) onDelta?.('exec', `[binding] Phase ${phase} — ${choix.note}\n`)
+  // L'effort suit l'effort par défaut de l'étape quand il hérite du rôle (roles.ts,
+  // effortParDefautDeLEtape) ; un binding figé pour le run ou un juge dédié part tel quel. L'agent
+  // propre d'une brique skill aussi : `resolvePhaseFanOut` lui a déjà donné son effort.
+  const phaseBinding = orch.resolveEtape(
+    bindingDeLaPhase,
+    phase,
+    task,
+    jugeDedie || Boolean(bindingOverride) || Boolean(agentPropreDuNoeudSkill)
+  )
+  // Un advisor réglé mais refusé par la table du CLI ne part pas (claude.ts) : on dit pourquoi,
+  // sinon le réglage disparaîtrait sans un mot.
+  if (phaseBinding.advisorModel && providerDeLaPhase === 'claude') {
+    const accord = advisorAccepte(phaseBinding.model, phaseBinding.advisorModel)
+    if (!accord.accepte)
+      onDelta?.('exec', `[advisor] Phase ${phase} — non transmis : ${accord.raison}\n`)
+  }
+
+  return {
+    phase,
+    agentPropreDuNoeudSkill,
+    jugeDedie,
+    phaseSandbox,
+    etapeSkill,
+    sansSessionReprise,
+    ...messagesEtape(p, phase, resuming),
+    roleDeLaPhase,
+    providerDeLaPhase,
+    phaseBinding,
+    ...consignesEtape(p, phase, resuming)
+  }
+}
+
+async function ouvrirOutils(
+  { outils, push }: Parcours,
+  { phase, providerDeLaPhase }: EtapeSimple
+): Promise<ServeurOutilsNoeudSkill | undefined> {
+  const { lanceurQuiCompte } = outils
+  const lanceurDuNoeud = isPipelinePhase(phase) ? undefined : lanceurQuiCompte()
+  if (!lanceurDuNoeud) return
+  if (!porteLesOutilsNatifs(providerDeLaPhase)) {
+    push({
+      step: 'exec',
+      role: 'subagent',
+      detail: `outils natifs indisponibles sur ${providerDeLaPhase} pour ${phase} — repli sur le protocole texte`
+    })
+    return
+  }
+  try {
+    return await demarrerServeurOutilsNoeudSkill(lanceurDuNoeud, {
+      observer: (appel) =>
         push({
           step: 'exec',
           role: 'subagent',
-          text: '',
-          status: 'failed',
-          error: explained,
-          detail: `phase ${phase} : les ${fanMembers.length} modèles du fan-out ont échoué`,
-          durationMs: 0
+          /**
+           * L'ISSUE METIER est dite, pas seulement le transport. Mesure du 2026-08-20
+           * Cette ligne affichait `remember : ok` pendant que le Brain refusait
+           * l'ecriture (`stored: false`). Un artefact de preuve qui annonce « ok » sur un
+           * no-op est pire qu'une absence de trace. Depuis le 2026-09-27, la ligne porte aussi
+           * la note ouverte et la longueur lue (`libelleAppelObserve`).
+           */
+          detail: libelleAppelObserve(appel, phase)
         })
-        throw new Error(explained)
-      }
-      if (good.length === 1) {
-        // Un seul survivant → rien à agréger : on réutilise sa sortie directement, sans appel de
-        // synthèse (inutile + risque de reformulation d'un texte unique).
-        const solo = garderCasLimitesFrame(
-          phase,
-          garderCibleScout(phase, garderFormeThink(phase, good[0].text))
-        )
-        lastExecText = solo
-        recordPhase(phase, solo, aggregatedEvidence.slice(evidenceStart))
-        pousserContexte(
-          `acquisPhase:${phase}`,
-          `[phase ${phase}] ${porterVersPhaseSuivante(solo)}`
-        )
-        prevSessionId = undefined
-        /*
-         * fix-ok: (run-ec2036c0932d-1) — 7 refus « sans cause » sur 7 partis en
-         * réparation complète : « aucune session du build à reprendre ». Le profil « feature »
-         * pose un agent composé (`persona: minimal`) sur build : les 18 builds sont passés ici
-         * (bloc `persona` dans prompt-observability/conv-1146.jsonl), et ce chemin ne gardait pas
-         * la session. Un membre UNIQUE est le build lui-même ; plusieurs membres n'en ont aucune.
-         */
-        const sessionSolo = good[0].session
-        if (
-          phase === 'build' &&
-          fanMembers.length === 1 &&
-          sessionSolo &&
-          registry.honoursSessionResume(good[0].member.provider)
-        ) {
-          sessionDuBuild = {
-            id: sessionSolo.id,
-            provider: good[0].member.provider,
-            options: sessionSolo.options,
-            ...(good[0].member.model ? { model: good[0].member.model } : {})
-          }
-        }
-        return
-      }
-      const orchBinding =
-        bindingOverride ?? runtimeSnapshot?.roles.orchestrator ?? roles.getBinding('orchestrator')
-      const labelled = good
-        .map(
-          (o, i) =>
-            `### Proposition ${i + 1} (modèle ${o.member.model ?? o.member.provider})\n${o.text}`
-        )
-        .join('\n\n')
-      const synthParts = [
-        { name: 'constitution', text: CONSTITUTION },
-        { name: 'style', text: STYLE_TON },
-        { name: 'projectContext', text: projectContext }
-      ]
-      let synthEnvelopePhase: PromptEnvelope | undefined
-      const synthPhaseBlocks = synthParts
-        .filter((p) => p.text)
-        .map((p) => ({ name: p.name, chars: p.text.length }))
-      const synthOptions: SendOptions = {
-        observePrompt: (observed) => {
-          observed.systemBlocks = synthPhaseBlocks
-          synthEnvelopePhase = observed
-        },
-        system: synthParts.map((p) => p.text).join(''),
-        systemBlocks: synthPhaseBlocks,
-        model: orchBinding.model,
-        reasoningEffort: orchBinding.reasoningEffort,
-        execution: this.executionOptions(
-          workCwd,
-          'read-only',
-          runId,
-          phase,
-          orchBinding.provider,
-          false,
-          orchBinding.model
-        ),
-        signal
-      }
-      const synthMessages = [
-        {
-          role: 'user' as const,
-          // Un panel scout se fusionne selon le contrat du scout (`consigneFusionScout`).
-          content:
-            phase === 'scout'
-              ? consigneFusionScout(good.length, labelled)
-              : `Phase « ${phase} » exécutée par ${good.length} modèle(s) indépendant(s). Fusionne leurs sorties en UNE seule : ` +
-                `UNION DÉDUPLIQUÉE — conserve tous les angles/idées/questions distincts, supprime uniquement les redites. ` +
-                `NE hiérarchise pas, NE tranche pas au-delà du regroupement (agréger ≠ re-décider).\n\n${labelled}`
-        }
-      ]
-      const synthStartedAt = performance.now()
-      const synthExecution = {
-        phase,
-        agentId: `${phase}:synthesis`,
-        taskId: `${phase}:synthesis`,
-        groupId: `${phase}:synthesis`,
-        dependencyIds: good.map(({ member }) => `${phase}:${member.model ?? member.provider}`),
-        attemptId: randomUUID()
-      }
-      synthEnvelopePhase = registry.describePrompt(
-        orchBinding.provider,
-        synthMessages,
-        synthOptions,
-        orchBinding.model
-      )
-      synthEnvelopePhase.systemBlocks = synthPhaseBlocks
-      onPhase?.({
-        step: 'exec',
-        provider: orchBinding.provider,
-        role: 'orchestrator',
-        model: orchBinding.model,
-        reasoningEffort: orchBinding.reasoningEffort,
-        phase,
-        // Fusion multi-modeles d'une phase : elle n'annoncait aucune enveloppe, le deplie
-        // « prompt envoye » restait vide (saisie ts=1789550244094).
-        prompt: synthEnvelopePhase,
-        execution: synthExecution
-      })
-      const synth = await this.sendWithRoleContext(
-        `synthèse ${phase}`,
-        'orchestrator',
-        orchBinding.provider,
-        orchBinding.model,
-        () =>
-          registry.send(orchBinding.provider, synthMessages, synthOptions, (c) =>
-            onDelta?.('exec', c.delta)
-          )
-      )
-      if (synth.usage) {
-        cost.add({
-          provider: synth.provider ?? orchBinding.provider,
-          role: 'orchestrator',
-          model: orchBinding.model,
-          inputTokens: synth.usage.inputTokens,
-          outputTokens: synth.usage.outputTokens,
-          cacheReadTokens: synth.usage.cacheReadTokens,
-          cacheCreationTokens: synth.usage.cacheCreationTokens,
-          costUsd: synth.usage.costUsd
-        })
-      }
-      push({
-        step: 'exec',
-        provider: synth.provider ?? orchBinding.provider,
-        role: 'orchestrator',
-        model: synth.model ?? orchBinding.model,
-        text: synth.text,
-        tokens: synth.usage ? synth.usage.inputTokens + synth.usage.outputTokens : undefined,
-        costUsd: synth.usage?.costUsd,
-        usage: synth.usage,
-        status: 'completed',
-        durationMs: performance.now() - synthStartedAt,
-        detail: `synthèse ${phase} (${good.length} modèles)`,
-        execution: synthExecution
-      })
-      lastExecText = synth.text
-      lastUsage = synth.usage
-      const texteSynth = garderCasLimitesFrame(
-        phase,
-        garderCibleScout(phase, garderFormeThink(phase, synth.text))
-      )
-      recordPhase(phase, texteSynth, aggregatedEvidence.slice(evidenceStart))
-      pousserContexte(
-        `acquisPhase:${phase}`,
-        `[phase ${phase}] ${porterVersPhaseSuivante(texteSynth)}`
-      )
-      prevSessionId = undefined // fan-out : pas de session linéaire à chaîner
-      return
-    }
-    // Un nœud `judge` répond au rôle JUDGE — sinon l'exécutant s'évalue avec son propre modèle, ce
-    // qui n'est pas une vérification. `bindingOverride` reste autoritaire : un binding figé pour le
-    // run prime sur tous les rôles (même règle qu'au chemin décomposé et qu'au gate final).
-    const jugeDedie = phase === 'judge' && !bindingOverride
-    const phaseSandbox = sandboxForPhase(task, phase)
-    if (prevSessionId && prevSessionSandbox !== phaseSandbox) {
-      prevSessionId = undefined
-      prevSessionSandbox = undefined
-    }
-    // Et il ne REPREND PAS la session de l'exécution : son provider peut différer, où cette session
-    // n'existe pas. Reprendre y aurait remplacé tout le contexte par « acquis déjà connus, ne les
-    // redemande pas » — le juge aurait jugé à l'aveugle. Il reçoit donc le contexte complet.
-    // Même règle pour une brique skill sur son propre agent : son fournisseur peut
-    // différer de celui qui a ouvert la session.
-    // Et pour TOUTE étape skill (learn, git…) : elle reçoit ses outils natifs et les serveurs du
-    // poste, qu'une phase du pipeline n'a pas, et sa consigne dans le système. Liste d'outils et
-    // système diffèrent donc de la session reprise, et le modèle relisait toute la conversation au
-    // prix plein : 4 reprises sur 4 le 2026-11-08 (1,10 $), sans jamais servir la mémoire de relecture.
-    const etapeSkill = !isPipelinePhase(phase)
-    const sansSessionReprise = jugeDedie || etapeSkill || Boolean(agentPropreDuNoeudSkill)
-    const resuming = Boolean(prevSessionId) && !sansSessionReprise
-    // Le CADRAGE (phase frame) est le socle du prompt remis aux sous-agents : on le ré-injecte
-    // TOUJOURS explicitement, même en resume. Se fier à l'historique de session (opaque, variable
-    // par provider, cassé par un fan-out) faisait perdre le besoin cadré exactement au moment où
-    // la phase suivante en a le plus besoin → prompt de sous-agent dégradé.
-    // Le DERNIER : un cadrage refait remplace le précédent, qui peut être celui qui a été refusé.
-    // fix-ok: le test du rappel en session rend « Cadrage incomplet » sur a41081d6 : find() rappelait la version refusée.
-    const framed = phaseContext.filter((entry) => entry.startsWith('[phase frame]')).at(-1) ?? ''
-    /**
-     * Les blocs poussés côté user sont composés EN MÊME TEMPS que le texte envoyé, y compris sur
-     * la branche `resuming` qui n'emprunte pas `userContextForPhase`. Décrire cette branche-là
-     * depuis le contexte complet aurait annoncé des injections que la reprise ne fait justement
-     * PAS — une observabilité fausse est pire qu'absente.
-     */
-    const userEntries = resuming
-      ? [
-          { name: 'missionAnalyse', text: analysisMission(phase) },
-          {
-            name: 'repriseSession',
-            text: `Phase suivante du pipeline : ${phase}. Continue À PARTIR de l'état de la session (tâche, connaissance Brain et acquis des phases précédentes déjà connus — ne les redemande pas). Applique la consigne de phase et enrichis le livrable existant.`
-          },
-          {
-            name: 'rappelCadrage',
-            text: framed ? `RAPPEL DU CADRAGE — c'est LA référence du livrable :\n${framed}` : ''
-          }
-        ].filter((entry) => entry.text)
-      : contextEntriesForPhase(phase)
-    const userContent = userEntries.map((entry) => entry.text).join('\n\n')
-    const userBlocks = userEntries.map((entry) => ({
-      name: entry.name,
-      chars: entry.text.length
-    }))
-    const phaseMessages = [{ role: 'user' as const, content: userContent }]
-    // F6 — le system est composé de blocs NOMMÉS : on garde leur décomposition (nom + taille)
-    // pour l'observabilité, en plus de la chaîne concaténée réellement envoyée.
-    // Consigne courte purpose-built (phase-briefs) : ~1-2k au lieu du SKILL.md brut. L'état
-    // (besoin + acquis des phases) vit dans le message user ci-dessous, pas dans le system.
-    // Modèle EFFECTIF de la phase : override par phase (petit modèle sur analyse, gros sur build)
-    // → défaut = modèle du binding. Générique/rétrocompat (resolvePhaseBinding).
-    const roleDeLaPhase = jugeDedie ? 'judge' : 'subagent'
-    // L'instantané est VALIDÉ contre les providers réellement enregistrés : il ne doit pas survivre
-    // à la disparition de sa cible. Et sa divergence avec la configuration courante est ANNONCÉE
-    // ici, avant l'appel — jusqu'ici on ne l'apprenait qu'en lisant l'erreur, une fois la phase
-    // cassée, et il fallait fouiller cinq fichiers de configuration pour comprendre.
-    const choix = jugeDedie
-      ? bindingDePhaseValide(
-          bindingDeRepliPourPhase(phase, roles, runtimeSnapshot),
-          roles.getBinding(roleDeLaPhase),
-          registry.ids()
-        )
-      : { binding: agentPropreDuNoeudSkill ?? subBinding }
-    const bindingDeLaPhase = choix.binding
-    const providerDeLaPhase = bindingDeLaPhase.provider
-    if (choix.note) onDelta?.('exec', `[binding] Phase ${phase} — ${choix.note}\n`)
-    // L'effort suit l'effort par défaut de l'étape quand il hérite du rôle (roles.ts,
-    // effortParDefautDeLEtape) ; un binding figé pour le run ou un juge dédié part tel quel. L'agent
-    // propre d'une brique skill aussi : `resolvePhaseFanOut` lui a déjà donné son effort.
-    const phaseBinding = this.resolveEtape(
-      bindingDeLaPhase,
-      phase,
-      task,
-      jugeDedie || Boolean(bindingOverride) || Boolean(agentPropreDuNoeudSkill)
-    )
-    // Un advisor réglé mais refusé par la table du CLI ne part pas (claude.ts) : on dit pourquoi,
-    // sinon le réglage disparaîtrait sans un mot.
-    if (phaseBinding.advisorModel && providerDeLaPhase === 'claude') {
-      const accord = advisorAccepte(phaseBinding.model, phaseBinding.advisorModel)
-      if (!accord.accepte)
-        onDelta?.('exec', `[advisor] Phase ${phase} — non transmis : ${accord.raison}\n`)
-    }
-    // Anti-perte-de-contexte / longs runs : en session-resume, la discipline (~1-2k) et le
-    // projectContext (≤32k) sont DÉJÀ connus de la session (envoyés en phase 1) → les ré-envoyer
-    // à chaque phase gonfle le contexte pour rien ("ENGINE injectée N fois", "1M3 tokens"). On ne
-    // renvoie que la consigne de phase (qui CHANGE) + le style. Fallback (pas de resume) = complet.
-    // ORDRE = DU PLUS STABLE AU PLUS VOLATILE dans les DEUX branches (cf. commentaire du site
-    // fan-out). Même en session-resume, mettre `style` — constant — devant la consigne de phase
-    // qui change permet au préfixe d'être réutilisé au lieu d'être invalidé dès le second bloc.
-    const parts = resuming
-      ? [
-          { name: 'style', text: STYLE_TON },
-          // VARIABLE par phase.
-          consigneDePhase(phase, false),
-          // VARIABLE par sandbox.
-          // VARIABLE par run : le bureau caché réservé à CE run.
-          { name: 'bureauCache', text: consigneBureauCache(runId) },
-          {
-            name: 'workspaceIsolation',
-            text: workspaceIsolationNotice(workCwd, this.deps.executionWorkspace)
-          }
-        ]
-      : [
-          { name: 'constitution', text: CONSTITUTION },
-          { name: 'discipline', text: PIPELINE_DISCIPLINE_INSTRUCTION },
-          { name: 'style', text: STYLE_TON },
-          // Le droit de dévier n'est dit QUE si un graphe pilote : sinon la consigne parlerait
-          // d'étapes qui n'existent pas, et inviterait à sortir d'un chemin qu'on ne suit pas.
-          // Constant pour la durée du run.
-          { name: 'workflowTool', text: grapheBrut ? WORKFLOW_IS_A_TOOL_INSTRUCTION : '' },
-          // Constant par workspace.
-          { name: 'projectContext', text: projectContext },
-          // VARIABLE par phase.
-          consigneDePhase(phase, true),
-          // VARIABLE par sandbox — le plus volatile, donc en dernier.
-          // VARIABLE par run : le bureau caché réservé à CE run.
-          { name: 'bureauCache', text: consigneBureauCache(runId) },
-          {
-            name: 'workspaceIsolation',
-            text: workspaceIsolationNotice(workCwd, this.deps.executionWorkspace)
-          }
-        ]
-    const systemBlocks = parts
-      .filter((p) => p.text)
-      .map((p) => ({ name: p.name, chars: p.text.length }))
-    /**
-     * LE SERVEUR D'OUTILS DU NŒUD SKILL — ouvert avec la phase, fermé avec elle.
-     *
-     * Portée volontairement courte : le port n'est joignable que pendant le nœud qui s'en sert.
-     * Un serveur à la durée du RUN resterait ouvert pendant les huit phases du pipeline, qui ne
-     * doivent précisément disposer d'aucun outil.
-     *
-     * Son échec n'est JAMAIS fatal : sans serveur, la boucle à protocole texte reste en place et
-     * la phase se déroule normalement — on trace la privation au lieu de perdre le run.
-     */
-    const lanceurDuNoeud = isPipelinePhase(phase) ? undefined : lanceurQuiCompte()
-    let serveurOutils: ServeurOutilsNoeudSkill | undefined
-    /**
-     * On n'ouvre un serveur que pour un provider qui le CONSOMME reellement.
-     *
-     * `gemini` et `kimi` spawnaient un CLI sans drapeau MCP. Ouvrir un port pour eux annoncait « outils natifs servis »
-     * sur un appel qui ne les recevrait jamais — le meme mensonge de trace que ce chantier a
-     * corrige pour `describePrompt`, reproduit pour trois providers sur quatre. On dit desormais
-     * la PRIVATION, et le repli texte reste en place.
-     */
-    if (lanceurDuNoeud && !porteLesOutilsNatifs(providerDeLaPhase)) {
+    })
+  } catch (error) {
+    push({
+      step: 'exec',
+      role: 'subagent',
+      detail: `outils natifs indisponibles pour ${phase} : ${
+        error instanceof Error ? error.message : String(error)
+      } — repli sur le protocole texte`
+    })
+    return undefined
+  }
+}
+
+async function executerEtapeSimple(
+  p: Parcours,
+  phase: NodePhase,
+  agent: RoleBinding | undefined,
+  evidenceStart: number
+): Promise<void> {
+  const { signal, push } = p
+  const etape = preparerEtapeSimple(p, phase, agent)
+  const serveurOutils = await ouvrirOutils(p, etape)
+  let motif = 'echec de la phase'
+  let texteDePhase: string
+  let derive: DriftTrip | undefined
+  try {
+    signal?.throwIfAborted()
+    if (serveurOutils) {
       push({
         step: 'exec',
         role: 'subagent',
-        detail: `outils natifs indisponibles sur ${providerDeLaPhase} pour ${phase} — repli sur le protocole texte`
+        detail: `outils natifs servis a ${phase} : ${serveurOutils.nomsExposes().join(', ')}`
+      })
+      push({
+        step: 'exec',
+        role: 'subagent',
+        detail: `heritage MCP machine ACTIF pour ${phase} : la surface d'outils de ce noeud depend de la configuration du poste, en plus des deux commandes du bus`
       })
     }
-    /**
-     * Fermer ET LE DIRE, par un seul point de passage.
-     *
-     * La fermeture existait a un seul endroit et n'etait pas tracee : un port laisse ouvert par un
-     * chemin d'exception ne se voyait donc NULLE PART, et aucun test ne pouvait l'attraper. Trois
-     * relecteurs independants ont trouve ce chemin ; la trace est ce qui rend le correctif
-     * verifiable au lieu d'etre affirme.
-     */
-    const fermerOutilsNatifs = async (motif: string): Promise<void> => {
-      if (!serveurOutils) return
-      const ouvert = serveurOutils
-      serveurOutils = undefined
-      await ouvert.arreter()
+    const requete = preparerRequete(p, etape, serveurOutils)
+    const reponse = await envoyerEtape(p, etape, requete)
+    consignerReponse(p, etape, requete, reponse)
+    signal?.throwIfAborted()
+    derive = reponse.derive
+    texteDePhase = await poursuivreAvecOutils(p, etape, requete.subOptions, reponse.phaseRes.text)
+    signal?.throwIfAborted()
+    motif = 'fin de phase'
+  } finally {
+    if (serveurOutils) {
+      await serveurOutils.arreter()
       push({
         step: 'exec',
         role: 'subagent',
         detail: `outils natifs fermes pour ${phase} (${motif})`
       })
     }
-    if (lanceurDuNoeud && porteLesOutilsNatifs(providerDeLaPhase)) {
-      try {
-        serveurOutils = await demarrerServeurOutilsNoeudSkill(lanceurDuNoeud, {
-          observer: (appel) =>
-            push({
-              step: 'exec',
-              role: 'subagent',
-              /**
-               * L'ISSUE METIER est dite, pas seulement le transport. Mesure du 2026-08-20
-               * Cette ligne affichait `remember : ok` pendant que le Brain refusait
-               * l'ecriture (`stored: false`). Un artefact de preuve qui annonce « ok » sur un
-               * no-op est pire qu'une absence de trace. Depuis le 2026-09-27, la ligne porte aussi
-               * la note ouverte et la longueur lue (`libelleAppelObserve`).
-               */
-              detail: libelleAppelObserve(appel, phase)
-            })
-        })
-        push({
-          step: 'exec',
-          role: 'subagent',
-          detail: `outils natifs servis a ${phase} : ${serveurOutils.nomsExposes().join(', ')}`
-        })
-        /**
-         * L'HERITAGE EST DIT, parce qu'il change la surface d'outils du noeud.
-         *
-         * La garde demandait de « journaliser les serveurs MCP herites ». Autowin ne PEUT PAS les
-         * nommer : c'est le CLI qui lit la configuration de la machine, et il ne rend pas cette
-         * liste. Ce qui est dans nos moyens — et qui sert le meme but, rendre le cout accepte
-         * VISIBLE — c'est de dire que l'heritage est ACTIF pour cet appel, donc que la surface
-         * d'outils depend du poste. Nommer ce qu'on ne peut pas voir aurait ete une fausse garde.
-         */
-        push({
-          step: 'exec',
-          role: 'subagent',
-          detail: `heritage MCP machine ACTIF pour ${phase} : la surface d'outils de ce noeud depend de la configuration du poste, en plus des deux commandes du bus`
-        })
-      } catch (error) {
-        push({
-          step: 'exec',
-          role: 'subagent',
-          detail: `outils natifs indisponibles pour ${phase} : ${
-            error instanceof Error ? error.message : String(error)
-          } — repli sur le protocole texte`
-        })
-      }
-    }
-    const subOptions: SendOptions = {
-      system: parts.map((p) => p.text).join(''),
-      systemBlocks,
-      contextBlocks: userBlocks,
-      model: phaseBinding.model,
-      reasoningEffort: phaseBinding.reasoningEffort,
-      ...(phaseBinding.advisorModel ? { claude: { advisorModel: phaseBinding.advisorModel } } : {}),
-      // Pas la session de l'exécution pour un juge dédié : elle n'existe pas chez son provider, et
-      // la lui passer l'enverrait reprendre un fil inconnu. `resuming` est déjà faux — cohérence.
-      resumeSessionId: sansSessionReprise ? undefined : prevSessionId,
-      execution: this.executionOptions(
-        workCwd,
-        // B3 — une tâche NON-mutation (cadrage/analyse) n'a aucune raison d'écrire : sandbox
-        // read-only → pas d'effet de bord (ex. RUN.md fantôme dans Audit/). Mutation → full access.
-        phaseSandbox,
-        runId,
-        phase,
-        providerDeLaPhase,
-        false,
-        phaseBinding.model
-      ),
-      signal,
-      /**
-       * INTENTION EXPLICITE. On ne laisse pas l'adaptateur deduire « noeud skill » depuis la
-       * presence d'un bloc `execution` : les huit phases du pipeline en portent un aussi, et elles
-       * seraient toutes outillees par accident.
-       */
-      ...(serveurOutils
-        ? {
-            skillNodeTools: {
-              mcpConfig: serveurOutils.configMcp(),
-              allowedTools: serveurOutils.nomsExposes(),
-              /**
-               * Heriter des serveurs MCP de la machine EN PLUS des notres — decision explicite de
-               * l'utilisateur (2026-08-20), le cout lui ayant ete dit : la surface d'outils d'un
-               * noeud devient machine-dependante. D'ou le refus runtime du lanceur comme barriere
-               * AUTORITAIRE sur `orchestrate`, et la journalisation des outils reellement servis.
-               */
-              inheritMachineMcp: true
-            }
-          }
-        : {}),
-      observePrompt: (observed) => {
-        observed.systemBlocks = systemBlocks
-        observed.contextBlocks = userBlocks
-        execPrompt = observed
-      }
-    }
-    execPrompt = registry.describePrompt(
+  }
+  signal?.throwIfAborted()
+  const arbitrage = await arbitrerDerive(p, phase, texteDePhase, derive)
+  enregistrerAcquis(p, phase, evidenceStart, arbitrage.texteDePhase, arbitrage)
+}
+
+function preparerRequete(
+  p: Parcours,
+  etape: EtapeSimple,
+  serveurOutils?: ServeurOutilsNoeudSkill
+): Requete {
+  const { orch, workCwd, runId, signal, registry, onPhase, etat } = p
+  const {
+    phase,
+    providerDeLaPhase,
+    phaseBinding,
+    phaseMessages,
+    roleDeLaPhase,
+    phaseSandbox,
+    parts,
+    systemBlocks,
+    userBlocks,
+    sansSessionReprise
+  } = etape
+  let execPrompt: PromptEnvelope
+  const subOptions: SendOptions = {
+    system: parts.map((p) => p.text).join(''),
+    systemBlocks,
+    contextBlocks: userBlocks,
+    model: phaseBinding.model,
+    reasoningEffort: phaseBinding.reasoningEffort,
+    ...(phaseBinding.advisorModel ? { claude: { advisorModel: phaseBinding.advisorModel } } : {}),
+    // Pas la session de l'exécution pour un juge dédié : elle n'existe pas chez son provider, et
+    // la lui passer l'enverrait reprendre un fil inconnu. `resuming` est déjà faux — cohérence.
+    resumeSessionId: sansSessionReprise ? undefined : etat.prevSessionId,
+    execution: orch.executionOptions(
+      workCwd,
+      // B3 — une tâche NON-mutation (cadrage/analyse) n'a aucune raison d'écrire : sandbox
+      // read-only → pas d'effet de bord (ex. RUN.md fantôme dans Audit/). Mutation → full access.
+      phaseSandbox,
+      runId,
+      phase,
       providerDeLaPhase,
-      phaseMessages,
-      subOptions,
+      false,
       phaseBinding.model
-    )
-    execPrompt.systemBlocks = systemBlocks
-    execPrompt.contextBlocks = userBlocks
-    const execution = {
-      phase,
-      agentId: `${phase}:subagent`,
-      taskId: `${phase}:exec`,
-      groupId: `${phase}:sequential`,
-      dependencyIds: [] as string[],
-      attemptId: randomUUID()
-    }
-    onPhase?.({
-      step: 'exec',
-      provider: providerDeLaPhase,
-      role: roleDeLaPhase,
-      model: phaseBinding.model,
-      reasoningEffort: phaseBinding.reasoningEffort,
-      phase,
-      prompt: execPrompt,
-      execution
-    })
-    const phaseStartedAt = performance.now()
+    ),
+    signal,
     /**
-     * SUPERVISION MI-PHASE — l'orchestrateur voyait déjà tout, il ne jugeait rien.
-     *
-     * Chaque chunk continue d'aller à l'interface exactement comme avant ; il passe EN PLUS au
-     * détecteur de dérive. L'agent VA AU BOUT de son tour : « plus aucune coupe de run » (doctrine
-     * utilisateur du 2026-08-19). Le trip est retenu, DIT à l'utilisateur, et c'est seulement à la
-     * fin NATURELLE de la phase qu'il peut faire changer de route — ce qui donne la correction de
-     * trajectoire demandée sans jamais jeter un tour qu'un humain n'a pas décidé de jeter.
+     * INTENTION EXPLICITE. On ne laisse pas l'adaptateur deduire « noeud skill » depuis la
+     * presence d'un bloc `execution` : les huit phases du pipeline en portent un aussi, et elles
+     * seraient toutes outillees par accident.
      */
-    const supervision = createMidPhaseSupervision({
-      forward: (delta) => onDelta?.('exec', delta)
-    })
-    let phaseRes
-    // Modèle qui a VRAIMENT répondu : celui du binding, ou son voisin après un refus du filtre.
-    let modeleDeLaPhase = phaseBinding.model
-    // Surcharge API transitoire (529/503) : on rejoue la MÊME phase au lieu de perdre le run
-    // (incident ak-9d3fa074346ba9da). Le réessai est annoncé dans le flux, jamais silencieux.
-    // La supervision mi-phase de HEAD est CONSERVÉE : elle vit dans le callback de flux, donc
-    // elle continue de recevoir les deltas de la tentative qui aboutit.
-    const envoyer = (options: SendOptions): Promise<SendResult> =>
-      this.sendSurvivingOverload(
-        () =>
-          registry.send(providerDeLaPhase, phaseMessages, options, (c) => {
-            supervision.onDelta(c.delta)
-            if (c.reasoning) onDelta?.('exec', '', undefined, c.reasoning)
-            /*
-             * LE BATTEMENT D'OUTIL EXISTAIT ET ETAIT JETE ICI.
-             *
-             * Mesure du 2026-09-07 : le journal du tour n'a rien recu entre la fin de
-             * `frame` (1788764779503) et celle de `build` (1788766075667) — 21 min 36 s de
-             * silence pendant que la phase lisait, editait et rejouait des suites. Le fournisseur
-             * battait pourtant toutes les 30 s : `claude.ts` traduit `tool_progress` en
-             * `chunk.status` (« Bash en cours - 2 min 30 s - vitest run »), et le pilote de chat
-             * lit ce champ depuis toujours (`agent-pilot.ts`, evenement `provider-status`).
-             * Ce callback de phase ne lisait que `delta` et `reasoning` : la seule source de vie
-             * d'une phase longue tombait donc dans le vide, et le tour paraissait mort.
-             *
-             * On REUTILISE le canal de note deja prevu pour exactement ce libelle (cf. le
-             * commentaire de `commands.ts` : « Une NOTE (« Bash en cours — 2 min 30 s ») voyage
-             * sur le meme evenement mais dans son propre champ ») — en ouvrir un second ferait
-             * diverger deux verites sur le meme fait.
+    ...(serveurOutils
+      ? {
+          skillNodeTools: {
+            mcpConfig: serveurOutils.configMcp(),
+            allowedTools: serveurOutils.nomsExposes(),
+            /**
+             * Heriter des serveurs MCP de la machine EN PLUS des notres — decision explicite de
+             * l'utilisateur (2026-08-20), le cout lui ayant ete dit : la surface d'outils d'un
+             * noeud devient machine-dependante. D'ou le refus runtime du lanceur comme barriere
+             * AUTORITAIRE sur `orchestrate`, et la journalisation des outils reellement servis.
              */
-            if (c.status) onDelta?.('exec', '', c.status)
-          }),
-        (note) => onDelta?.('exec', `\n${note}\n`),
-        signal
-      )
+            inheritMachineMcp: true
+          }
+        }
+      : {}),
+    observePrompt: (observed) => {
+      observed.systemBlocks = systemBlocks
+      observed.contextBlocks = userBlocks
+      execPrompt = observed
+    }
+  }
+  execPrompt = registry.describePrompt(
+    providerDeLaPhase,
+    phaseMessages,
+    subOptions,
+    phaseBinding.model
+  )
+  execPrompt.systemBlocks = systemBlocks
+  execPrompt.contextBlocks = userBlocks
+  const execution = {
+    phase,
+    agentId: `${phase}:subagent`,
+    taskId: `${phase}:exec`,
+    groupId: `${phase}:sequential`,
+    dependencyIds: [] as string[],
+    attemptId: randomUUID()
+  }
+  onPhase?.({
+    step: 'exec',
+    provider: providerDeLaPhase,
+    role: roleDeLaPhase,
+    model: phaseBinding.model,
+    reasoningEffort: phaseBinding.reasoningEffort,
+    phase,
+    prompt: execPrompt,
+    execution
+  })
+  const phaseStartedAt = performance.now()
+  // L'adaptateur peut préciser la requête réellement envoyée après la notification initiale.
+  return { subOptions, execution, phaseStartedAt, prompt: () => execPrompt }
+}
+
+interface Requete {
+  subOptions: SendOptions
+  execution: NonNullable<OrchestrationStep['execution']>
+  phaseStartedAt: number
+  prompt: () => PromptEnvelope
+}
+
+interface ReponseEtape {
+  phaseRes: SendResult
+  modeleDeLaPhase?: string
+  derive?: DriftTrip
+}
+
+async function envoyerEtape(
+  p: Parcours,
+  etape: EtapeSimple,
+  requete: Requete
+): Promise<ReponseEtape> {
+  const { orch, onDelta, registry, signal, push, roles } = p
+  const { phase, phaseBinding, phaseMessages, providerDeLaPhase, roleDeLaPhase } = etape
+  const { subOptions, execution, phaseStartedAt, prompt } = requete
+  signal?.throwIfAborted()
+  const supervision = createMidPhaseSupervision({
+    forward: (delta) => onDelta?.('exec', delta)
+  })
+  let phaseRes
+  // Modèle qui a VRAIMENT répondu : celui du binding, ou son voisin après un refus du filtre.
+  let modeleDeLaPhase = phaseBinding.model
+  // Surcharge API transitoire (529/503) : on rejoue la MÊME phase au lieu de perdre le run
+  // (incident ak-9d3fa074346ba9da). Le réessai est annoncé dans le flux, jamais silencieux.
+  const envoyer = (options: SendOptions): Promise<SendResult> =>
+    orch.sendSurvivingOverload(
+      () =>
+        registry.send(providerDeLaPhase, phaseMessages, options, (c) => {
+          supervision.onDelta(c.delta)
+          if (c.reasoning) onDelta?.('exec', '', undefined, c.reasoning)
+          if (c.status) onDelta?.('exec', '', c.status)
+        }),
+      (note) => onDelta?.('exec', `\n${note}\n`),
+      signal
+    )
+  try {
     try {
-      try {
-        phaseRes = await envoyer(subOptions)
-      } catch (error) {
-        /*
-         * REPLI APRÈS REFUS, comme le lancement en parallèle (plus haut). Mesuré
-         * 2026-09-30 13:42 : l'étape build, sur le SEUL modèle du rôle subagent
-         * (claude-opus-5-5), a été refusée par le filtre de sécurité, et le run a fini rouge sans
-         * rien tenter. Relancer le MÊME modèle échoue pareil : on rejoue UNE fois sur le voisin,
-         * avec la même session (sur une reprise, le message ne porte que « continue »).
-         */
-        const cause = error instanceof Error ? error.message : String(error)
-        const repli =
-          classifyProviderFailure(cause) === 'refused'
-            ? modeleDeRepliApresRefus(subOptions.model)
-            : undefined
-        if (!repli || repli === subOptions.model) throw error
-        push({
-          step: 'exec',
-          provider: providerDeLaPhase,
-          role: roleDeLaPhase,
-          model: subOptions.model,
-          text: '',
-          prompt: execPrompt,
-          status: 'failed',
-          evidence: evidenceDeLErreur(error),
-          error: explainRoleFailure(
-            `Phase ${phase}`,
-            roleDeLaPhase,
-            { provider: providerDeLaPhase, model: subOptions.model, message: cause },
-            roles.getBinding(roleDeLaPhase).provider
-          ),
-          durationMs: performance.now() - phaseStartedAt,
-          execution
-        })
-        onDelta?.(
-          'exec',
-          `\n[repli] ${subOptions.model} a refusé le message — nouvel essai sur ${repli}\n`
-        )
-        modeleDeLaPhase = repli
-        phaseRes = await envoyer({ ...subOptions, model: repli })
-      }
+      phaseRes = await envoyer(subOptions)
     } catch (error) {
-      supervision.dispose()
-      // L'erreur brute dit la cause mais pas QUEL role l'a subie ni son binding : on prefixe.
-      //
-      // DEUX defauts corriges ici. (1) Le role etait ecrit EN DUR a `'subagent'` alors que
-      // `roleDeLaPhase` — utilise deux lignes plus bas dans le meme `push` — vaut `'judge'` sur une
-      // phase de juge dedie : un echec de juge s'affichait donc « le role subagent ». (2) Le
-      // provider passe est celui qui a SERVI a l'appel ; sur une phase de juge il vient de
-      // `bindingDeRepliPourPhase`, qui lit un INSTANTANE de roles pris au demarrage du run. Il peut
-      // donc differer de la config courante — d'ou le binding REEL transmis en dernier argument,
-      // pour que le message dise « parti sur X, binde sur Y » au lieu d'affirmer un reglage absent.
-      const explained = explainRoleFailure(
-        `Phase ${phase}`,
-        roleDeLaPhase,
-        {
-          provider: providerDeLaPhase,
-          ...(modeleDeLaPhase ? { model: modeleDeLaPhase } : {}),
-          message: error instanceof Error ? error.message : String(error)
-        },
-        roles.getBinding(roleDeLaPhase).provider
-      )
+      signal?.throwIfAborted()
+      const cause = error instanceof Error ? error.message : String(error)
+      const repli =
+        classifyProviderFailure(cause) === 'refused'
+          ? modeleDeRepliApresRefus(subOptions.model)
+          : undefined
+      if (!repli || repli === subOptions.model) throw error
       push({
         step: 'exec',
         provider: providerDeLaPhase,
         role: roleDeLaPhase,
+        model: subOptions.model,
         text: '',
-        prompt: execPrompt,
+        prompt: prompt(),
         status: 'failed',
         evidence: evidenceDeLErreur(error),
-        error: explained,
+        error: explainRoleFailure(
+          `Phase ${phase}`,
+          roleDeLaPhase,
+          { provider: providerDeLaPhase, model: subOptions.model, message: cause },
+          roles.getBinding(roleDeLaPhase).provider
+        ),
         durationMs: performance.now() - phaseStartedAt,
         execution
       })
-      /**
-       * LE SERVEUR D'OUTILS SE FERME AUSSI QUAND LA PHASE ECHOUE.
-       *
-       * Ce `throw` est la SEULE sortie non locale entre l'ouverture du serveur et sa fermeture
-       * plus bas : un echec provider, un timeout, ou une annulation par le signal sautait donc la
-       * fermeture, et le port loopback — avec son jeton — survivait au noeud qui le justifiait,
-       * pour toute la duree de vie du process principal. Trois relecteurs independants ont
-       * converge sur ce chemin ; il est reproduit par un test qui fait echouer l'appel provider.
-       *
-       * `arreter()` est idempotent : le fermer ici ET en fin de phase ne peut pas nuire, alors
-       * qu'envelopper toute la region dans un `try/finally` deplacerait la portee des variables
-       * declarees entre les deux et changerait bien plus que ce defaut.
-       */
-      await fermerOutilsNatifs('echec de la phase')
-      throw new Error(explained)
-    }
-    // Chaîne la session pour la phase suivante (fallback : garde l'ancien id si le provider n'en
-    // rend pas de nouveau — un resume claude conserve le même id et y APPEND les tours).
-    //
-    // RESUME FANTÔME : on ne chaîne que si l'adaptateur REPREND vraiment. `codex` rend un
-    // `thread_id` sans savoir le reprendre ; le chaîner faisait basculer la phase suivante dans la
-    // branche `resuming`, qui remplace tout `phaseContext` par « acquis déjà connus — ne les
-    // redemande pas ». L'acquis des phases était donc perdu au moment précis où la phase suivante
-    // en dépend. Sans capacité prouvée : pas de session, donc ré-injection complète.
-    // Un juge dédié ne CHAÎNE pas sa session dans l'exécution : son provider peut différer, et sa
-    // session n'est pas la continuation du travail. On préserve la chaîne de l'exécution telle
-    // quelle — sinon la phase suivante reprendrait la session du juge au lieu de la sienne.
-    supervision.dispose()
-    // La brique skill sur son propre agent COUPE la chaîne, comme un panel : sa session est peut-être
-    // chez un autre fournisseur, et la phase suivante reçoit alors le contexte complet.
-    // Une étape skill sur l'agent du run laisse la chaîne de l'exécution intacte, session ET droits :
-    // sa session n'a ni les outils ni le système d'une phase du pipeline, la suivante n'y gagnerait rien.
-    const chaineIntacte = etapeSkill && !agentPropreDuNoeudSkill
-    prevSessionId =
-      jugeDedie || chaineIntacte
-        ? prevSessionId
-        : agentPropreDuNoeudSkill
-          ? undefined
-          : registry.honoursSessionResume(providerDeLaPhase)
-            ? (phaseRes.sessionId ?? prevSessionId)
-            : undefined
-    if (!chaineIntacte) prevSessionSandbox = prevSessionId ? phaseSandbox : undefined
-    if (
-      phase === 'build' &&
-      phaseRes.sessionId &&
-      registry.honoursSessionResume(providerDeLaPhase)
-    ) {
-      const { observePrompt: _observe, ...optionsDuBuild } = subOptions
-      sessionDuBuild = {
-        id: phaseRes.sessionId,
-        provider: providerDeLaPhase,
-        options: optionsDuBuild,
-        model: modeleDeLaPhase
-      }
-    }
-    if (phaseRes.usage) {
-      cost.add({
-        // Provider RÉEL ayant répondu (le registre peut rerouter une exécution vers un executor
-        // local) — pas le demandé, sinon trace/coût mentent sur qui a vraiment tourné.
-        provider: phaseRes.provider ?? subProvider,
-        role: 'subagent',
-        model: phaseRes.model ?? modeleDeLaPhase,
-        inputTokens: phaseRes.usage.inputTokens,
-        outputTokens: phaseRes.usage.outputTokens,
-        cacheReadTokens: phaseRes.usage.cacheReadTokens,
-        cacheCreationTokens: phaseRes.usage.cacheCreationTokens,
-        costUsd: phaseRes.usage.costUsd
-      })
-    }
-    push({
-      step: 'exec',
-      provider: phaseRes.provider ?? subProvider,
-      role: 'subagent',
-      model: phaseRes.model ?? modeleDeLaPhase,
-      text: phaseRes.text,
-      thinking: phaseRes.thinking,
-      tokens: phaseRes.usage
-        ? phaseRes.usage.inputTokens + phaseRes.usage.outputTokens
-        : undefined,
-      costUsd: phaseRes.usage?.costUsd,
-      usage: phaseRes.usage,
-      prompt: execPrompt,
-      status: 'completed',
-      durationMs: performance.now() - phaseStartedAt,
-      evidence: phaseRes.executionEvidence,
-      artifacts: phaseRes.artifacts,
-      detail: execPhases.length > 1 ? `phase ${phase}` : undefined,
-      execution
-    })
-    aggregatedEvidence.push(...(phaseRes.executionEvidence ?? []))
-    // Lectures DIRECTES du Brain (Read d'une note, Grep sous sa racine) : sans ces lignes, la trace
-    // ne montrait que les `brain_read` et taisait les notes lues comme fichiers (mesure 2026-09-27).
-    for (const detail of lecturesDirectesDuBrain(
-      phaseRes.executionEvidence,
-      sharedBrainRoot(),
-      phase
-    )) {
-      push({ step: 'exec', role: 'subagent', detail })
-    }
-    lastExecText = phaseRes.text
-    lastUsage = phaseRes.usage
-    /**
-     * LA DÉRIVE, DITE ET ARBITRÉE — à la fin NATURELLE de la phase, l'agent étant allé au bout.
-     *
-     * Rien n'a été interrompu : la seule chose que la dérive change est la SUITE. On le dit d'abord
-     * à l'utilisateur (c'était la demande : « il coupe pas, l'orchestrateur m'écrit que c'est
-     * arrivé »), puis UN appel de modèle tranche si la route prévue a encore un sens. Le détecteur
-     * ne choisit jamais la destination : trancher demande de comprendre l'objectif, et une
-     * heuristique déguisée en jugement est exactement ce qu'on refuse.
-     */
-    const derive = supervision.trip()
-    let texteDePhase = phaseRes.text
-    /**
-     * BOUCLE D'OUTILS d'un noeud SKILL — reservee aux noeuds skill, jamais aux huit phases.
-     *
-     * Sans elle, une skill qui prescrit « appelle brain_query » / « appelle remember » produisait
-     * un texte DECRIVANT l'action au lieu de l'accomplir, et le graphe affichait une brique qui
-     * avait l'air d'avoir travaille. Le catalogue est une liste blanche de deux commandes :
-     * `orchestrate` en est absent deliberement, sans quoi un noeud pourrait lancer un run depuis
-     * l'interieur d'un run.
-     *
-     * Rien ici ne coupe : plafond atteint, outil en echec ou commande refusee, on garde le
-     * dernier texte, on le TRACE, et la phase se termine normalement.
-     */
-    const lanceurOutils = isPipelinePhase(phase) ? undefined : lanceurQuiCompte()
-    if (lanceurOutils) {
-      for (let tour = 0; tour < TOURS_OUTILS_MAX; tour++) {
-        if (!demandeUnOutil(texteDePhase)) break
-        const appels = await executerOutilsDuNoeud(texteDePhase, lanceurOutils)
-        if (appels.length === 0) break
-        for (const appel of appels) {
-          const etat = appel.refuse ? 'refuse' : appel.ok ? 'ok' : 'echec'
-          push({
-            step: 'exec',
-            role: 'subagent',
-            detail: `outil ${appel.name} (${phase}) : ${etat}`
-          })
-        }
-        const compteRendu = compteRenduDesOutils(appels)
-        if (!compteRendu) break
-        try {
-          /**
-           * `observePrompt` est RETIRE pour ce tour : il ecrase `execPrompt`, et la trace du run
-           * aurait alors montre le prompt du tour d'outil a la place de celui de la phase. Une
-           * observabilite qui ment sur ce qui a ete envoye est pire qu'une absente.
-           */
-          const { observePrompt: _ignore, ...optionsOutil } = subOptions
-          /**
-           * UN SEUL message utilisateur, qui reporte TOUT.
-           *
-           * Le provider Claude n'envoie que le DERNIER message utilisateur
-           * (`providers/claude.ts` : `lastUser = lastUserMessage?.content`). Passer un tableau
-           * `[contexte, reponse, resultat]` en croyant a une conversation faisait donc perdre le
-           * contexte de la phase : le tour d'outil ne voyait plus que le resultat de sa propre
-           * commande.
-           *
-           * Mesure sur le run reel : le noeud `learn` a interroge le Brain, puis a
-           * conclu « mon contexte ne contient aucune sortie de phase precedente — ni diff, ni
-           * chemin de fichier ». Il disait VRAI : son premier tour avait 3661 caracteres avec
-           * `[phase think]` et `[phase build]`, son second n'avait plus que le compte rendu de
-           * l'outil. La boucle censee l'outiller le rendait aveugle.
-           */
-          const rappel = [
-            phaseMessages.map((m) => m.content).join('\n\n'),
-            `TA REPONSE PRECEDENTE :\n${texteDePhase}`,
-            compteRendu
-          ].join('\n\n')
-          const suivant = await registry.send(
-            providerDeLaPhase,
-            [{ role: 'user', content: rappel }],
-            optionsOutil
-          )
-          /**
-           * Le COUT de ce tour est compte comme celui de la phase. Sans cela, jusqu'a deux appels
-           * provider par noeud skill restaient invisibles au recap de cout : le run paraissait
-           * moins cher qu'il ne l'etait, en silence. Ce depot combat precisement les couts
-           * invisibles — en ajouter un ici serait se contredire.
-           */
-          if (suivant.usage) {
-            cost.add({
-              provider: suivant.provider ?? providerDeLaPhase,
-              role: 'subagent',
-              model: suivant.model ?? phaseBinding.model,
-              inputTokens: suivant.usage.inputTokens,
-              outputTokens: suivant.usage.outputTokens,
-              cacheReadTokens: suivant.usage.cacheReadTokens,
-              cacheCreationTokens: suivant.usage.cacheCreationTokens,
-              costUsd: suivant.usage.costUsd
-            })
-          }
-          if (!suivant.text?.trim()) break
-          texteDePhase = suivant.text
-        } catch {
-          // Le tour d'outil supplementaire est un BONUS : son echec laisse le livrable precedent
-          // intact plutot que de perdre la phase.
-          break
-        }
-      }
-    }
-    /**
-     * Fermeture du serveur d'outils : la phase est terminee, tours d'outils compris. Un port laisse
-     * ouvert survivrait au noeud qui le justifiait.
-     */
-    await fermerOutilsNatifs('fin de phase')
-    // La ligne `SUITE:` ajoutee plus bas est celle de l'ARBITRE : `recordPhase` doit la distinguer
-    // de celle du modele, qu'il ignore pour `think`.
-    let suiteArbitree = false
-    if (derive) {
-      const constat = `dérive détectée (${derive.signal}) — ${derive.detail}`
       onDelta?.(
         'exec',
-        `\n[dérive] ${constat}. La phase \`${phase}\` est allée au bout, rien n'a été interrompu — arbitrage de la suite…\n`
+        `\n[repli] ${subOptions.model} a refusé le message — nouvel essai sur ${repli}\n`
       )
-      let verdict: RouteVerdict = { kind: 'continuer' }
-      // Le brief est compose UNE fois : le declarer en le recalculant ferait de l'inventaire une
-      // seconde evaluation, qui pourrait annoncer une taille differente de celle envoyee.
-      const briefDeLArbitrage = briefArbitrage(derive, phase, task)
-      try {
-        // Une ligne à rendre, sans outil : le modèle des PETITES TÂCHES (Haiku par défaut).
-        // Il partait sur le modèle de la phase, donc Opus en effort maximal.
-        const arbitreBinding = roles.bindingDesPetitesTaches()
-        const arbitre = await this.sendWithRoleContext(
-          `arbitrage dérive ${phase}`,
-          ROLE_PETITES_TACHES,
-          arbitreBinding.provider,
-          arbitreBinding.model,
-          () =>
-            registry.send(
-              arbitreBinding.provider,
-              [{ role: 'user', content: 'Tranche maintenant.' }],
-              {
-                system: briefDeLArbitrage,
-                // Une seule injection ici, mais elle doit se NOMMER : sans bloc declare, un system
-                // non vide se lisait comme « rien d'inventorie » au lieu de « un brief d'arbitrage ».
-                systemBlocks: [{ name: 'briefArbitrage', chars: briefDeLArbitrage.length }],
-                model: arbitreBinding.model,
-                reasoningEffort: arbitreBinding.reasoningEffort,
-                // L'annulation UTILISATEUR est honorée pendant l'arbitrage aussi : sans ce signal
-                // il tournait jusqu'à son terme au moment précis où l'utilisateur veut couper.
-                ...(signal ? { signal } : {})
-              }
-            )
-        )
-        verdict = readRouteVerdict(arbitre.text)
-        noterAppelCourt(cost, {
-          appel: 'arbitrageDerive',
-          binding: arbitreBinding,
-          res: arbitre,
-          issue: verdict?.kind === 'phase' ? `phase : ${verdict.phase}` : (verdict?.kind ?? '')
-        })
-      } catch (error) {
-        // Arbitre injoignable : on ne bifurque pas sur une décision qu'on n'a pas. Le plan reprend.
-        signalerPanneAppelCourt('arbitrageDerive', error)
-        verdict = { kind: 'continuer' }
-      }
-      /**
-       * La bifurcation passe par le mécanisme de déviation qui existe DÉJÀ : `recordPhase()` lit une
-       * ligne `SUITE:` en fin de sortie (`readModelChoice`) et le marcheur l'honore, même vers une
-       * phase que le graphe n'enchaînait pas. Aucune seconde plomberie de routage à maintenir.
-       */
-      const suite =
-        verdict?.kind === 'phase'
-          ? `\nSUITE: ${verdict.phase}`
-          : verdict?.kind === 'stop'
-            ? `\nSUITE: fin`
-            : ''
-      const decision =
-        verdict?.kind === 'phase'
-          ? `route reprise en \`${verdict.phase}\``
-          : verdict?.kind === 'stop'
-            ? 'plus rien à jouer sur cette demande'
-            : 'le plan prévu reprend'
-      onDelta?.('exec', `[dérive] ${decision}\n`)
-      texteDePhase = `${phaseRes.text}\n\n[dérive] ${constat} — ${decision}.${suite}`
-      suiteArbitree = suite !== ''
+      modeleDeLaPhase = repli
+      phaseRes = await envoyer({ ...subOptions, model: repli })
     }
-    texteDePhase = garderCasLimitesFrame(
-      phase,
-      garderCibleScout(phase, garderFormeThink(phase, texteDePhase))
+    return { phaseRes, modeleDeLaPhase, derive: supervision.trip() }
+  } catch (error) {
+    const explained = explainRoleFailure(
+      `Phase ${phase}`,
+      roleDeLaPhase,
+      {
+        provider: providerDeLaPhase,
+        ...(modeleDeLaPhase ? { model: modeleDeLaPhase } : {}),
+        message: error instanceof Error ? error.message : String(error)
+      },
+      roles.getBinding(roleDeLaPhase).provider
     )
-    recordPhase(phase, texteDePhase, aggregatedEvidence.slice(evidenceStart), suiteArbitree)
-    // B4 — le contexte PORTÉ à la phase suivante est borné (la sortie complète reste dans
-    // phaseOutputs + la trace) : évite une croissance quadratique du prompt sur les chaînes longues.
-    const carried = porterVersPhaseSuivante(texteDePhase)
-    pousserContexte(
-      `deriveArbitrage:${phase}`,
-      `[phase ${phase}] ${carried}` +
-        // L'EXTRAIT part avec le constat : la phase insérée (un `scout`, typiquement) recevait le
-        // COMPTE (« la même erreur est revenue 3 fois ») sans le fragment qui l'a montré.
-        (derive?.extrait ? `\nExtrait fautif : ${derive.extrait}` : '')
-    )
+    push({
+      step: 'exec',
+      provider: providerDeLaPhase,
+      role: roleDeLaPhase,
+      text: '',
+      prompt: prompt(),
+      status: 'failed',
+      evidence: evidenceDeLErreur(error),
+      error: explained,
+      durationMs: performance.now() - phaseStartedAt,
+      execution
+    })
+    signal?.throwIfAborted()
+    throw new Error(explained, { cause: error })
+  } finally {
+    supervision.dispose()
   }
-  /**
-   * LA RELECTURE À FROID DU CADRAGE (règles et mesure dans `relecture-froide.ts`).
-   *
-   * Branchée sur la boucle des phases, et non dans `recordPhase` qui est synchrone : tous les chemins
-   * d'un cadrage (séquentiel, groupe, solo) y repassent. La reprise joue `frame` directement au lieu
-   * d'écrire `SUITE: frame` : une liste plate ignore une seconde déviation, et c'est le cadrage
-   * repris, pas le refusé, qui doit garder la main sur la suite.
-   */
-  let relectureFaite = false
-  const dernierCadrage = (): string =>
-    phaseOutputs.filter((sortie) => sortie.phase === 'frame').at(-1)?.text ?? ''
+}
+
+function consignerReponse(
+  p: Parcours,
+  etape: EtapeSimple,
+  requete: Requete,
+  reponse: ReponseEtape
+): void {
+  const { registry, cost, push, aggregatedEvidence, etat, execPhases, subProvider } = p
+  const { phase, etapeSkill, jugeDedie, agentPropreDuNoeudSkill, providerDeLaPhase, phaseSandbox } =
+    etape
+  const { subOptions, phaseStartedAt, execution, prompt } = requete
+  const { phaseRes, modeleDeLaPhase } = reponse
+  // La brique skill sur son propre agent COUPE la chaîne, comme un panel : sa session est peut-être
+  // chez un autre fournisseur, et la phase suivante reçoit alors le contexte complet.
+  // Une étape skill sur l'agent du run laisse la chaîne de l'exécution intacte, session ET droits :
+  // sa session n'a ni les outils ni le système d'une phase du pipeline, la suivante n'y gagnerait rien.
+  const chaineIntacte = etapeSkill && !agentPropreDuNoeudSkill
+  etat.prevSessionId =
+    jugeDedie || chaineIntacte
+      ? etat.prevSessionId
+      : agentPropreDuNoeudSkill
+        ? undefined
+        : registry.honoursSessionResume(providerDeLaPhase)
+          ? (phaseRes.sessionId ?? etat.prevSessionId)
+          : undefined
+  if (!chaineIntacte) etat.prevSessionSandbox = etat.prevSessionId ? phaseSandbox : undefined
+  if (phase === 'build' && phaseRes.sessionId && registry.honoursSessionResume(providerDeLaPhase)) {
+    const { observePrompt: _observe, ...optionsDuBuild } = subOptions
+    etat.sessionDuBuild = {
+      id: phaseRes.sessionId,
+      provider: providerDeLaPhase,
+      options: optionsDuBuild,
+      model: modeleDeLaPhase
+    }
+  }
+  imputerCout(cost, phaseRes, 'subagent', subProvider, phaseRes.model ?? modeleDeLaPhase)
+  push({
+    step: 'exec',
+    provider: phaseRes.provider ?? subProvider,
+    role: 'subagent',
+    model: phaseRes.model ?? modeleDeLaPhase,
+    text: phaseRes.text,
+    thinking: phaseRes.thinking,
+    tokens: phaseRes.usage ? phaseRes.usage.inputTokens + phaseRes.usage.outputTokens : undefined,
+    costUsd: phaseRes.usage?.costUsd,
+    usage: phaseRes.usage,
+    prompt: prompt(),
+    status: 'completed',
+    durationMs: performance.now() - phaseStartedAt,
+    evidence: phaseRes.executionEvidence,
+    artifacts: phaseRes.artifacts,
+    detail: execPhases.length > 1 ? `phase ${phase}` : undefined,
+    execution
+  })
+  aggregatedEvidence.push(...(phaseRes.executionEvidence ?? []))
+  // Lectures DIRECTES du Brain (Read d'une note, Grep sous sa racine) : sans ces lignes, la trace
+  // ne montrait que les `brain_read` et taisait les notes lues comme fichiers (mesure 2026-09-27).
+  for (const detail of lecturesDirectesDuBrain(
+    phaseRes.executionEvidence,
+    sharedBrainRoot(),
+    phase
+  )) {
+    push({ step: 'exec', role: 'subagent', detail })
+  }
+  etat.lastExecText = phaseRes.text
+}
+
+async function poursuivreAvecOutils(
+  p: Parcours,
+  etape: EtapeSimple,
+  subOptions: SendOptions,
+  texteDePhase: string
+): Promise<string> {
+  const {
+    registry,
+    cost,
+    push,
+    signal,
+    outils: { lanceurQuiCompte }
+  } = p
+  const { phase, providerDeLaPhase, phaseMessages, phaseBinding } = etape
+  const lanceurOutils = isPipelinePhase(phase) ? undefined : lanceurQuiCompte()
+  if (lanceurOutils) {
+    for (let tour = 0; tour < TOURS_OUTILS_MAX; tour++) {
+      signal?.throwIfAborted()
+      if (!demandeUnOutil(texteDePhase)) break
+      const appels = await executerOutilsDuNoeud(texteDePhase, lanceurOutils)
+      if (appels.length === 0) break
+      for (const appel of appels) {
+        const etat = appel.refuse ? 'refuse' : appel.ok ? 'ok' : 'echec'
+        push({
+          step: 'exec',
+          role: 'subagent',
+          detail: `outil ${appel.name} (${phase}) : ${etat}`
+        })
+      }
+      const compteRendu = compteRenduDesOutils(appels)
+      if (!compteRendu) break
+      try {
+        /**
+         * `observePrompt` est RETIRE pour ce tour : il ecrase `execPrompt`, et la trace du run
+         * aurait alors montre le prompt du tour d'outil a la place de celui de la phase. Une
+         * observabilite qui ment sur ce qui a ete envoye est pire qu'une absente.
+         */
+        const { observePrompt: _ignore, ...optionsOutil } = subOptions
+        const rappel = [
+          phaseMessages.map((m) => m.content).join('\n\n'),
+          `TA REPONSE PRECEDENTE :\n${texteDePhase}`,
+          compteRendu
+        ].join('\n\n')
+        signal?.throwIfAborted()
+        const suivant = await registry.send(
+          providerDeLaPhase,
+          [{ role: 'user', content: rappel }],
+          optionsOutil
+        )
+        imputerCout(
+          cost,
+          suivant,
+          'subagent',
+          providerDeLaPhase,
+          suivant.model ?? phaseBinding.model
+        )
+        if (!suivant.text?.trim()) break
+        texteDePhase = suivant.text
+      } catch {
+        signal?.throwIfAborted()
+        // Le tour d'outil supplementaire est un BONUS : son echec laisse le livrable precedent
+        // intact plutot que de perdre la phase.
+        break
+      }
+    }
+  }
+  return texteDePhase
+}
+
+async function arbitrerDerive(
+  p: Parcours,
+  phase: NodePhase,
+  texteDePhase: string,
+  derive?: DriftTrip
+): Promise<{ texteDePhase: string; suiteArbitree: boolean; extrait?: string }> {
+  const { orch, task, roles, registry, cost, signal, onDelta } = p
+  // La ligne `SUITE:` ajoutee plus bas est celle de l'ARBITRE : `recordPhase` doit la distinguer
+  // de celle du modele, qu'il ignore pour `think`.
+  let suiteArbitree = false
+  if (derive) {
+    const constat = `dérive détectée (${derive.signal}) — ${derive.detail}`
+    onDelta?.(
+      'exec',
+      `\n[dérive] ${constat}. La phase \`${phase}\` est allée au bout, rien n'a été interrompu — arbitrage de la suite…\n`
+    )
+    let verdict: RouteVerdict = { kind: 'continuer' }
+    // Le brief est compose UNE fois : le declarer en le recalculant ferait de l'inventaire une
+    // seconde evaluation, qui pourrait annoncer une taille differente de celle envoyee.
+    const briefDeLArbitrage = briefArbitrage(derive, phase, task)
+    try {
+      // Une ligne à rendre, sans outil : le modèle des PETITES TÂCHES (Haiku par défaut).
+      // Il partait sur le modèle de la phase, donc Opus en effort maximal.
+      const arbitreBinding = roles.bindingDesPetitesTaches()
+      const arbitre = await orch.sendWithRoleContext(
+        `arbitrage dérive ${phase}`,
+        ROLE_PETITES_TACHES,
+        arbitreBinding.provider,
+        arbitreBinding.model,
+        () =>
+          registry.send(
+            arbitreBinding.provider,
+            [{ role: 'user', content: 'Tranche maintenant.' }],
+            {
+              system: briefDeLArbitrage,
+              // Une seule injection ici, mais elle doit se NOMMER : sans bloc declare, un system
+              // non vide se lisait comme « rien d'inventorie » au lieu de « un brief d'arbitrage ».
+              systemBlocks: [{ name: 'briefArbitrage', chars: briefDeLArbitrage.length }],
+              model: arbitreBinding.model,
+              reasoningEffort: arbitreBinding.reasoningEffort,
+              // L'annulation UTILISATEUR est honorée pendant l'arbitrage aussi : sans ce signal
+              // il tournait jusqu'à son terme au moment précis où l'utilisateur veut couper.
+              ...(signal ? { signal } : {})
+            }
+          ),
+        signal
+      )
+      verdict = readRouteVerdict(arbitre.text)
+      noterAppelCourt(cost, {
+        appel: 'arbitrageDerive',
+        binding: arbitreBinding,
+        res: arbitre,
+        issue: verdict?.kind === 'phase' ? `phase : ${verdict.phase}` : (verdict?.kind ?? '')
+      })
+    } catch (error) {
+      signal?.throwIfAborted()
+      // Arbitre injoignable : on ne bifurque pas sur une décision qu'on n'a pas. Le plan reprend.
+      signalerPanneAppelCourt('arbitrageDerive', error)
+      verdict = { kind: 'continuer' }
+    }
+    /**
+     * La bifurcation passe par le mécanisme de déviation qui existe DÉJÀ : `recordPhase()` lit une
+     * ligne `SUITE:` en fin de sortie (`readModelChoice`) et le marcheur l'honore, même vers une
+     * phase que le graphe n'enchaînait pas. Aucune seconde plomberie de routage à maintenir.
+     */
+    const suite =
+      verdict?.kind === 'phase'
+        ? `\nSUITE: ${verdict.phase}`
+        : verdict?.kind === 'stop'
+          ? `\nSUITE: fin`
+          : ''
+    const decision =
+      verdict?.kind === 'phase'
+        ? `route reprise en \`${verdict.phase}\``
+        : verdict?.kind === 'stop'
+          ? 'plus rien à jouer sur cette demande'
+          : 'le plan prévu reprend'
+    onDelta?.('exec', `[dérive] ${decision}\n`)
+    texteDePhase = `${p.etat.lastExecText}\n\n[dérive] ${constat} — ${decision}.${suite}`
+    suiteArbitree = suite !== ''
+  }
+  return { texteDePhase, suiteArbitree, extrait: derive?.extrait }
+}
+
+function dernierCadrage({ phaseOutputs }: Parcours): string {
+  return phaseOutputs.filter((sortie) => sortie.phase === 'frame').at(-1)?.text ?? ''
+}
+
+async function reprendreLeCadrage(p: Parcours, ecarts: readonly string[]): Promise<void> {
+  const { phaseContext, pousserContexte, etat, onDelta, push, signal } = p
   const retirerDuContexte = (entree: string): void => {
     const rang = phaseContext.indexOf(entree)
     if (rang >= 0) phaseContext.splice(rang, 1)
   }
-  const reprendreLeCadrage = async (ecarts: readonly string[]): Promise<void> => {
-    onDelta?.(
-      'exec',
-      `\n[relecture à froid] ${ecarts.length} écart(s) avec la demande : le cadrage repart une fois.\n`
-    )
-    const consigne = consigneDeReprise(ecarts)
-    const remplaces = phaseContext.filter((entree) => entree.startsWith('[phase frame]'))
-    pousserContexte('relectureFroide', consigne)
-    // Comme une réparation : une session reprise ne recevrait ni la consigne ni le contexte complet.
-    prevSessionId = undefined
-    try {
-      await executePipelinePhase('frame')
-    } catch (error) {
-      if (signal?.aborted) throw error
-      retirerDuContexte(consigne)
-      const motif = error instanceof Error ? error.message : String(error)
-      push({
-        step: 'gate',
-        role: 'gate',
-        detail: `Le cadrage repris est en panne, le run garde le premier : ${motif.slice(0, 300)}`
-      })
-      return
-    }
-    // Le build ne lit plus ni l'ordre de refaire le cadrage, ni la version remplacée.
+  onDelta?.(
+    'exec',
+    `\n[relecture à froid] ${ecarts.length} écart(s) avec la demande : le cadrage repart une fois.\n`
+  )
+  const consigne = consigneDeReprise(ecarts)
+  const remplaces = phaseContext.filter((entree) => entree.startsWith('[phase frame]'))
+  pousserContexte('relectureFroide', consigne)
+  // Comme une réparation : une session reprise ne recevrait ni la consigne ni le contexte complet.
+  etat.prevSessionId = undefined
+  try {
+    await executePipelinePhase(p, 'frame')
+  } catch (error) {
+    if (signal?.aborted) throw error
     retirerDuContexte(consigne)
-    remplaces.forEach(retirerDuContexte)
-    // Aucune pause : une question laissée dans le bilan est tranchée par sa réponse recommandée.
-    const decision = decisionDuCadrageRepris(dernierCadrage())
-    if (!decision) return
-    pousserContexte('decisionCadrage', consigneDeDecisionDuCadrage(decision))
-    prevSessionId = undefined
-    push({ step: 'gate', role: 'gate', detail: ligneDeDecisionDuCadrage(decision) })
-  }
-  const relireLeCadrage = async (cadrageJoue: boolean): Promise<void> => {
-    const cadrage = dernierCadrage()
-    const aPasser = relectureAPasser({
-      dejaFaite: relectureFaite,
-      buildPrevu: (grapheBrut?.nodes.map((node) => node.phase) ?? execPhases).includes('build'),
-      cadrageJoue,
-      arretDemande: souhaitModele?.kind === 'stop',
-      annule: signal?.aborted === true,
-      critique: this.difficulteDuRun(task) === 'critical',
-      cadrage
+    const motif = error instanceof Error ? error.message : String(error)
+    push({
+      step: 'gate',
+      role: 'gate',
+      detail: `Le cadrage repris est en panne, le run garde le premier : ${motif.slice(0, 300)}`
     })
-    if (!aPasser) return
-    relectureFaite = true
-    let issue: IssueDeRelecture
-    try {
-      const relecteur = roles.bindingDesPetitesTaches()
-      const reponse = await this.sendWithRoleContext(
-        'relecture à froid du cadrage',
-        ROLE_PETITES_TACHES,
-        relecteur.provider,
-        relecteur.model,
-        () =>
-          registry.send(
-            relecteur.provider,
-            [{ role: 'user', content: promptDeRelecture(task, cadrage) }],
-            {
-              system: CONSIGNE_RELECTURE_FROIDE,
-              systemBlocks: [
-                { name: 'relectureFroide', chars: CONSIGNE_RELECTURE_FROIDE.length }
-              ],
-              model: relecteur.model,
-              reasoningEffort: relecteur.reasoningEffort,
-              toolProfile: 'sans-outil',
-              ...(signal ? { signal } : {})
-            }
-          )
-      )
-      issue = lireRelecture(reponse.text)
-      noterAppelCourt(cost, {
-        appel: 'relectureFroide',
-        binding: relecteur,
-        res: reponse,
-        issue: issueDeRelecturePourLeCout(issue)
-      })
-      push({
-        step: 'gate',
-        role: 'gate',
-        detail: ligneDeRelecture(issue, reponse.usage?.costUsd)
-      })
-    } catch (error) {
-      if (signal?.aborted) return
-      signalerPanneAppelCourt('relectureFroide', error)
-      push({ step: 'gate', role: 'gate', detail: ligneDePanneDeRelecture(error) })
-      return
-    }
-    if (issue.kind === 'ecarts' && !signal?.aborted) await reprendreLeCadrage(issue.ecarts)
+    return
   }
-  for (const phase of suitePhases()) {
-    // Conserver la suite du travail (notamment clean) même après un juge intermédiaire.
-    if (jugementPlan === 'lot' && !phaseDuLot(phase)) continue
-    const phasesDejaJouees = phasesJouees
-    await executePipelinePhase(phase)
-    if (phase === 'frame') await relireLeCadrage(phasesJouees > phasesDejaJouees)
+  // Le build ne lit plus ni l'ordre de refaire le cadrage, ni la version remplacée.
+  retirerDuContexte(consigne)
+  remplaces.forEach(retirerDuContexte)
+  // Aucune pause : une question laissée dans le bilan est tranchée par sa réponse recommandée.
+  const decision = decisionDuCadrageRepris(dernierCadrage(p))
+  if (!decision) return
+  pousserContexte('decisionCadrage', consigneDeDecisionDuCadrage(decision))
+  etat.prevSessionId = undefined
+  push({ step: 'gate', role: 'gate', detail: ligneDeDecisionDuCadrage(decision) })
+}
+
+async function relireLeCadrage(p: Parcours, cadrageJoue: boolean): Promise<boolean> {
+  const { orch, task, grapheBrut, execPhases, transition, signal, roles, registry, cost, push } = p
+  const cadrage = dernierCadrage(p)
+  const aPasser = relectureAPasser({
+    dejaFaite: false,
+    buildPrevu: (grapheBrut?.nodes.map((node) => node.phase) ?? execPhases).includes('build'),
+    cadrageJoue,
+    arretDemande: transition.souhaitModele?.kind === 'stop',
+    annule: signal?.aborted === true,
+    critique: orch.difficulteDuRun(task) === 'critical',
+    cadrage
+  })
+  if (!aPasser) return false
+  let issue: IssueDeRelecture
+  try {
+    const relecteur = roles.bindingDesPetitesTaches()
+    const reponse = await orch.sendWithRoleContext(
+      'relecture à froid du cadrage',
+      ROLE_PETITES_TACHES,
+      relecteur.provider,
+      relecteur.model,
+      () =>
+        registry.send(
+          relecteur.provider,
+          [{ role: 'user', content: promptDeRelecture(task, cadrage) }],
+          {
+            system: CONSIGNE_RELECTURE_FROIDE,
+            systemBlocks: [{ name: 'relectureFroide', chars: CONSIGNE_RELECTURE_FROIDE.length }],
+            model: relecteur.model,
+            reasoningEffort: relecteur.reasoningEffort,
+            toolProfile: 'sans-outil',
+            ...(signal ? { signal } : {})
+          }
+        ),
+      signal
+    )
+    issue = lireRelecture(reponse.text)
+    noterAppelCourt(cost, {
+      appel: 'relectureFroide',
+      binding: relecteur,
+      res: reponse,
+      issue: issueDeRelecturePourLeCout(issue)
+    })
+    push({
+      step: 'gate',
+      role: 'gate',
+      detail: ligneDeRelecture(issue, reponse.usage?.costUsd)
+    })
+  } catch (error) {
+    signal?.throwIfAborted()
+    signalerPanneAppelCourt('relectureFroide', error)
+    push({ step: 'gate', role: 'gate', detail: ligneDePanneDeRelecture(error) })
+    return true
   }
+  if (issue.kind === 'ecarts' && !signal?.aborted) await reprendreLeCadrage(p, issue.ecarts)
+  return true
+}
+
+interface IssueValidation {
+  valid: boolean
+  gate: ReturnType<typeof evaluateClosure>
+  learningAttestations: IndependentLearningAttestation[]
+  /** Refusé par les contrôles locaux, AVANT tout juge (échange « sans cause »). */
+  refusAvantJuge?: true
+  /** Refus du juge fait UNIQUEMENT de questions au build (échange de l'étape 2). */
+  questionsDuJuge?: string[]
+}
+
+interface Avis {
+  lastJudgeText: string
+  lastJudgeMemoire: string
+  texteDejaJuge: string
+  dernierVerdictLu?: OrchestrationResult['verdictDuJuge']
+  reservesDuJuge: string[]
+  defautsDeLaRelecture: string[]
+  livreAuFrein: boolean
+  panneDesJuges?: string
+}
+
+interface Agregat {
+  text: string
+  /** Le même agrégat sans les versions remplacées, pour l'utilisateur. */
+  rendu: string
+  executionEvidence: ExecutionEvidence[]
+}
+
+interface Dossier {
+  p: Parcours
+  avis: Avis
+  judgeBinding: RoleBinding
+  judgeProvider: string
+  blocsDEchange: string[]
+  questionsPoseesDuRun: string[]
+  echangesDuRun: number
+  buildExec: () => Agregat
+  exec: Agregat
+  cheminDuLivrableEntierDuRun: () => string | undefined
+}
+
+function preparerValidation(p: Parcours): Dossier {
+  const {
+    orch,
+    runId,
+    phaseOutputs,
+    aggregatedEvidence,
+    etat,
+    roles,
+    runtimeSnapshot,
+    bindingOverride
+  } = p
   // J1 — le juge (et le résultat) reçoivent l'AGRÉGAT de toutes les phases, jamais la seule
   // dernière : sinon un livrable produit en frame/terrain devient invisible si clean dérive.
   // Recalculable : une phase de réparation (B5) ajoute à phaseOutputs, l'agrégat suit.
@@ -2210,7 +2321,7 @@ export async function runInner(
   // refuse) retombe sur la marque d'avant plutot que de casser le jugement.
   const cheminDuLivrableEntierDuRun = (): string | undefined => {
     try {
-      return this.deps.cheminDuLivrableEntier?.(runId)
+      return orch.deps.cheminDuLivrableEntier?.(runId)
     } catch {
       return undefined
     }
@@ -2219,13 +2330,7 @@ export async function runInner(
   const blocsDEchange: string[] = []
   const avecEchanges = (texte: string): string =>
     blocsDEchange.length ? `${texte}\n\n${blocsDEchange.join('\n\n')}` : texte
-  const buildExec = (): {
-    text: string
-    /** Le même agrégat, SANS les versions remplacées : ce que lit l'utilisateur. */
-    rendu: string
-    usage: Usage | undefined
-    executionEvidence: ExecutionEvidence[]
-  } => ({
+  const buildExec = (): Agregat => ({
     // #3 — chaque bloc de phase est borné avant agrégation pour le juge (l'agrégat n'est plus la
     // concaténation des sorties COMPLÈTES). Sortie intégrale = phaseOutputs.
     text: avecEchanges(
@@ -2236,7 +2341,7 @@ export async function runInner(
             undefined,
             cheminDuLivrableEntierDuRun()
           )
-        : lastExecText
+        : etat.lastExecText
     ),
     rendu:
       phaseOutputs.length > 1
@@ -2246,325 +2351,362 @@ export async function runInner(
             undefined,
             cheminDuLivrableEntierDuRun()
           )
-        : lastExecText,
-    usage: lastUsage,
+        : etat.lastExecText,
+
     executionEvidence: aggregatedEvidence
   })
-  let exec = buildExec()
-  let lastJudgeText = ''
-  /** Verdict tel que les juges l'ont RENDU (panel : reconstruit depuis les membres) — memoire du juge. */
-  let lastJudgeMemoire = ''
-  /** Le dernier verdict LU (lecteur canonique + note), rendu avec `judgeText`. */
-  let dernierVerdictLu: { valide: boolean; note?: number } | undefined
-  const lireLeVerdict = (valide: boolean, texte: string): { valide: boolean; note?: number } => {
-    const note = noteDuJuge(texte)
-    return note === undefined ? { valide } : { valide, note }
+  const avis: Avis = {
+    lastJudgeText: '',
+    lastJudgeMemoire: '',
+    texteDejaJuge: '',
+    reservesDuJuge: [],
+    defautsDeLaRelecture: [],
+    livreAuFrein: false
   }
-  /** Le livrable agrégé tel que le juge précédent l'a reçu : base du bloc « CE QUI A CHANGÉ » (changements-juge.ts). */
-  let texteDejaJuge = ''
-  /**
-   * Les MINEUR du DERNIER verdict qui a clos un `/scout` nommé sans nouveau passage (
-   * `reservesMineuresDuScout`) : ajoutés au résultat rendu, jamais perdus. Vidé à chaque jugement.
-   */
-  let reservesDuJuge: string[] = []
-  /** Ces réserves viennent d'une livraison au frein du refus répété, pas d'un `/scout` nommé. */
-  let livreAuFrein = false
-  /**
-   * Les objections d'une RELECTURE SEULE qui a refusé en les nommant (piste 5
-   * `defautsDeLaRelectureSeule`) : la relecture est livrée, et ces défauts du travail relu sont
-   * écrits en tête du résultat. Vidé à chaque jugement.
-   */
-  let defautsDeLaRelecture: string[] = []
-  /**
-   * Le motif d'un panel de juges tombé en panne sans quorum (`quorum.ts`). Présent, le
-   * passage s'arrête : rejouer un build ne ferait pas répondre les juges. Vidé à chaque jugement.
-   */
-  let panneDesJuges: string | undefined
-  /**
-   * Le texte RENDU à l'utilisateur : l'agrégat du DERNIER jugement SANS les versions remplacées
-   * d'une étape rejouée (`exec.rendu`). Figé avec `exec` : learn, joué après, n'y entre
-   * pas. Le juge garde `exec.text`.
-   * fix-ok: tour b6150a1a — `result` reprenait `exec.text`, l'agrégat écrit pour le juge :
-   * la réponse affichée commençait par deux « [phase scout] (version remplacée…, plus bas) ».
-   */
-  const texteRendu = (): string =>
-    phaseOutputs.length > 0
-      ? exec.rendu
-      : resultatDeRelectureSeule(lastJudgeText, defautsDeLaRelecture)
-
   // 2. Un JUGE (autre rôle → potentiellement autre modèle) évalue le résultat.
-  const judgeBinding =
-    bindingOverride ?? runtimeSnapshot?.roles.judge ?? roles.getBinding('judge')
+  const judgeBinding = bindingOverride ?? runtimeSnapshot?.roles.judge ?? roles.getBinding('judge')
   const judgeProvider = judgeBinding.provider
+  const questionsPoseesDuRun: string[] = []
+  return {
+    p,
+    avis,
+    judgeBinding,
+    judgeProvider,
+    blocsDEchange,
+    questionsPoseesDuRun,
+    echangesDuRun: 0,
+    buildExec,
+    exec: buildExec(),
+    cheminDuLivrableEntierDuRun
+  }
+}
 
-  /** La trace DIT pourquoi un `/scout` nommé s'arrête malgré des MINEUR. */
-  const pousserReservesDuJuge = (): void => {
-    if (reservesDuJuge.length === 0) return
+function texteRendu({ p, exec, avis }: Dossier): string {
+  return p.phaseOutputs.length > 0
+    ? exec.rendu
+    : resultatDeRelectureSeule(avis.lastJudgeText, avis.defautsDeLaRelecture)
+}
+
+function pousserReservesDuJuge({ p: { push }, avis: { reservesDuJuge } }: Dossier): void {
+  if (reservesDuJuge.length === 0) return
+  push({
+    step: 'gate',
+    role: 'gate',
+    detail: `Réserves mineures du juge gardées dans le résultat (${reservesDuJuge.length}) : un /scout nommé ne relance pas l'analyse pour des objections MINEUR seules.`
+  })
+}
+
+async function judgeAndGate(d: Dossier): Promise<IssueValidation> {
+  const { signal, jugementPlan, push, onPhase, verdictReprisDuTexteFinal } = d.p
+  signal?.throwIfAborted()
+  d.avis.reservesDuJuge = []
+  d.avis.panneDesJuges = undefined
+  const { evidenceOk, preGate } = await controlerPreuves(d)
+  signal?.throwIfAborted()
+  if (jugementPlan === 'lot') return conclureLot(preGate, push, onPhase)
+  if (preGate.blocked) {
+    onPhase?.({ step: 'gate' })
     push({
       step: 'gate',
       role: 'gate',
-      detail: `Réserves mineures du juge gardées dans le résultat (${reservesDuJuge.length}) : un /scout nommé ne relance pas l'analyse pour des objections MINEUR seules.`
+      detail: `Arrêté au contrôle final : ${preGate.reasons.join('; ')}`
     })
+    return { valid: false, gate: preGate, learningAttestations: [], refusAvantJuge: true }
   }
 
-  // Une passe JUGE (autre rôle → décorrélation) + GATE déterministe sur l'état COURANT de `exec`.
-  // Rejouable : après une phase de réparation, l'agrégat `exec` change et on re-juge.
-  const judgeAndGate = async (): Promise<{
-    valid: boolean
-    gate: ReturnType<typeof evaluateClosure>
-    learningAttestations: IndependentLearningAttestation[]
-    /** Refusé par les contrôles locaux, AVANT tout juge (échange « sans cause »). */
-    refusAvantJuge?: true
-    /** Refus du juge fait UNIQUEMENT de questions au build (échange de l'étape 2). */
-    questionsDuJuge?: string[]
-  }> => {
-    // Les contrôles locaux falsifiables passent AVANT le juge payant. Un livrable sans preuve ou
-    // bloqué par pre-green clôture rouge, ou rejoint une reprise explicitement dessinée : le juge
-    // ne peut rien apprendre qu'un oracle local vient déjà de réfuter.
-    reservesDuJuge = []
-    panneDesJuges = undefined
-    const evidenceOk = evidenceSatisfiesTask(task, exec.executionEvidence)
-    const hookOutcome = await this.hooks.run('pre-green', {
-      task,
-      cwd: workCwd,
-      verifyCmd: this.resolveVerifyCmd(workCwd),
-      requireProof: isMutationTask(task),
-      evidenceOkCount: (exec.executionEvidence ?? []).filter((e) => e.ok).length,
-      evidence: exec.executionEvidence,
-      output: exec.text,
-      editsByFile: fichiersEditesParLeRun(exec.executionEvidence, workCwd),
-      fichiersTouchesAvantLeRun: this.fichiersSalesAuDemarrage
-    })
-    // UN SEUL endroit calcule l'etat de cloture (`root-execution-contract.ts`) : cette decision
-    // vivait ici en ligne, donc hors de portee des tests — une mutation de sa garde ne faisait
-    // rougir aucun test (mesure du 2026-08-18). Elle porte la regle du run en LECTURE SEULE : un
-    // run qui n'a joue que scout/frame/terrain n'a aucune mutation a prouver, meme si la phrase de
-    // l'utilisateur en annoncait une pour la suite.
-    const cloture = etatDeCloture(task, phaseOutputs, evidenceOk, isMutationTask(task), workCwd)
-    // Un profil limité au juge ne laisse rien à contrôler une fois la relecture reportée.
-    if (jugementPlan === 'lot' && phaseOutputs.length === 0) {
-      cloture.dod.push({ label: 'Travail du lot à contrôler', checked: false })
-    }
-    /*
-     * Le travail NON LIVRE compte a CHAQUE sortie de cloture, pas seulement a la derniere.
-     * Un juge externe a compte le 2026-08-22 : six sites `evaluateClosure` dans ce fichier, DEUX
-     * cables. Le pre-gate et le juge repris d'un CLI detache retournent tous deux en avance, donc
-     * une sous-tache en echec les traversait et le run se rendait « succeeded ». Bloquer au
-     * pre-gate est en prime moins cher : cela coupe AVANT de payer le juge.
-     */
-    const preGate = evaluateClosure({
-      // fix-ok: tour 8641812d-6401-4129-a6b0-13a64228e0bc (activity 04:27:22.132Z) — un hook
-      // bloquant forcait `red`, donc le refus s'ouvrait sur « Échec déjà déclaré » alors que le run
-      // n'avait rien declare : seul le fix-gate bloquait, et il porte deja sa raison (meme defaut
-      // que 11f829ad au gate final). Sans raison du hook, on garde `red` pour ne pas bloquer muet.
-      status:
-        (hookOutcome.blocked && hookOutcome.reasons.length === 0) ||
-        (jugementPlan === 'lot' && !evidenceOk)
-          ? 'red'
-          : cloture.status,
-      dod: cloture.dod.map((check) => ({ ...check, hasContent: true })),
-      travauxNonLivres: [...travauxNonLivres]
-    })
-    if (hookOutcome.blocked) {
-      preGate.blocked = true
-      preGate.reasons.push(...hookOutcome.reasons)
-    }
-    if (jugementPlan === 'lot') return conclureLot(preGate, push, onPhase)
-    if (preGate.blocked) {
-      onPhase?.({ step: 'gate' })
-      push({
-        step: 'gate',
-        role: 'gate',
-        detail: `Arrêté au contrôle final : ${preGate.reasons.join('; ')}`
-      })
-      return { valid: false, gate: preGate, learningAttestations: [], refusAvantJuge: true }
-    }
+  // Un juge terminal peut avoir fini dans son CLI détaché après la mort d'Electron. Le
+  // rattachement l'ajoute alors aux acquis APRÈS les éventuels juges intermédiaires du graphe.
+  // Consommer ici l'occurrence restante évite de payer/rejouer exactement le même verdict — mais
+  // seulement si elle a jugé le texte final, pas un texte dépassé.
+  const resumedJudgeText = verdictReprisDuTexteFinal()
+  if (resumedJudgeText !== undefined) return reprendreVerdict(d, evidenceOk, resumedJudgeText)
+  const requete = preparerJugement(d)
+  signal?.throwIfAborted()
+  const reponse =
+    requete.judgeMembers.length >= 2
+      ? await consulterPanel(d, requete)
+      : await consulterJuge(d, requete)
+  signal?.throwIfAborted()
+  return validerVerdict(d, evidenceOk, requete, reponse)
+}
 
-    // Un juge terminal peut avoir fini dans son CLI détaché après la mort d'Electron. Le
-    // rattachement l'ajoute alors aux acquis APRÈS les éventuels juges intermédiaires du graphe.
-    // Consommer ici l'occurrence restante évite de payer/rejouer exactement le même verdict — mais
-    // seulement si elle a jugé le texte final, pas un texte dépassé.
-    const resumedJudgeText = verdictReprisDuTexteFinal()
-    if (resumedJudgeText !== undefined) {
-      const verdictDuJuge = lireVerdictJuge(verdictAvecObjectionsPortees(resumedJudgeText))
-      // Sur un `/scout` nommé, des MINEUR seuls sont des réserves, pas un refus.
-      const reserves = evidenceOk ? reservesMineuresDuScout(phaseNommee, resumedJudgeText) : []
-      // Piste 5 : une relecture seule qui nomme ses objections est livrée.
-      const defautsRelus =
-        evidenceOk && !verdictDuJuge
-          ? defautsDeLaRelectureSeule(phaseNommee, phaseOutputs.length, resumedJudgeText)
-          : []
-      const ok = evidenceOk && (verdictDuJuge || reserves.length > 0 || defautsRelus.length > 0)
-      reservesDuJuge = verdictDuJuge ? [] : reserves
-      defautsDeLaRelecture = defautsRelus
-      lastJudgeText = resumedJudgeText.trim()
-      lastJudgeMemoire = lastJudgeText
-      dernierVerdictLu = lireLeVerdict(verdictDuJuge, lastJudgeText)
-      // Le juge repris a statué sur le texte repris, celui que porte `exec` ici.
-      texteDejaJuge = exec.text
-      // Rattachement au run et a la conversation : sans eux, aucun verdict n'est re-etiquetable
-      // apres coup par l'humain, et calibration() reste a accuracy:null (186 lignes muettes).
-      // La calibration garde le vote RÉEL du juge : des réserves gardées ne le changent pas en vert.
-      trust.record({
-        judgeModel: judgeProvider,
-        verdict: evidenceOk && verdictDuJuge ? 'green' : 'red',
-        runId,
-        conversationId: conversationId
-      })
-      push({
-        step: 'judge',
-        provider: judgeProvider,
-        role: 'judge',
-        model: judgeBinding.model,
-        text: lastJudgeText,
-        detail: ok
-          ? reservesDuJuge.length > 0
-            ? 'verdict repris · validé avec réserves mineures'
-            : defautsDeLaRelecture.length > 0
-              ? 'verdict repris · relecture livrée, défauts relevés dans le travail relu'
-              : 'verdict repris · validé'
-          : 'verdict repris · défaut',
-        status: 'completed',
-        execution: {
-          phase: 'judge',
-          agentId: 'judge:recovered',
-          taskId: 'judge:recovered',
-          groupId: 'judge:recovered',
-          dependencyIds: []
-        }
-      })
-      onPhase?.({ step: 'gate' })
-      const recoveredGate = evaluateClosure({
-        // Le refus est porte par la DoD du verdict ; `red` y ajoutait un faux « Échec déjà déclaré ».
-        status: 'green',
-        dod: dodDuVerdict(ok, resumedJudgeText),
-        // Meme raison qu'au pre-gate : un verdict REPRIS ne rend pas livre ce qui n'a pas ete livre.
-        travauxNonLivres: [...travauxNonLivres]
-      })
-      push({
-        step: 'gate',
-        role: 'gate',
-        detail: recoveredGate.blocked
-          ? `BLOQUÉ: ${recoveredGate.reasons.join('; ')}`
-          : 'clôture autorisée'
-      })
-      pousserReservesDuJuge()
-      return {
-        valid: ok,
-        gate: recoveredGate,
-        learningAttestations: attestJudgeApprovedLearning(
-          exec.text,
-          ok,
-          runId,
-          judgeProvider,
-          judgeBinding.model,
-          workCwd,
-          resumedJudgeText
-        )
-      }
-    }
+async function controlerPreuves({
+  p,
+  exec
+}: Dossier): Promise<{ evidenceOk: boolean; preGate: IssueValidation['gate'] }> {
+  const {
+    orch,
+    task,
+    workCwd,
+    phaseOutputs,
+    jugementPlan,
+    etat: { travauxNonLivres }
+  } = p
+  const evidenceOk = evidenceSatisfiesTask(task, exec.executionEvidence)
+  const hookOutcome = await orch.hooks.run('pre-green', {
+    task,
+    cwd: workCwd,
+    verifyCmd: orch.resolveVerifyCmd(workCwd),
+    requireProof: isMutationTask(task),
+    evidenceOkCount: (exec.executionEvidence ?? []).filter((e) => e.ok).length,
+    evidence: exec.executionEvidence,
+    output: exec.text,
+    editsByFile: fichiersEditesParLeRun(exec.executionEvidence, workCwd),
+    fichiersTouchesAvantLeRun: orch.fichiersSalesAuDemarrage
+  })
+  const cloture = etatDeCloture(task, phaseOutputs, evidenceOk, isMutationTask(task), workCwd)
+  // Un profil limité au juge ne laisse rien à contrôler une fois la relecture reportée.
+  if (jugementPlan === 'lot' && phaseOutputs.length === 0) {
+    cloture.dod.push({ label: 'Travail du lot à contrôler', checked: false })
+  }
+  /*
+   * Le travail NON LIVRE compte a CHAQUE sortie de cloture, pas seulement a la derniere.
+   * Un juge externe a compte le 2026-08-22 : six sites `evaluateClosure` dans ce fichier, DEUX
+   * cables. Le pre-gate et le juge repris d'un CLI detache retournent tous deux en avance, donc
+   * une sous-tache en echec les traversait et le run se rendait « succeeded ». Bloquer au
+   * pre-gate est en prime moins cher : cela coupe AVANT de payer le juge.
+   */
+  const preGate = evaluateClosure({
+    // fix-ok: tour 8641812d-6401-4129-a6b0-13a64228e0bc (activity 04:27:22.132Z) — un hook
+    // bloquant forcait `red`, donc le refus s'ouvrait sur « Échec déjà déclaré » alors que le run
+    // n'avait rien declare : seul le fix-gate bloquait, et il porte deja sa raison (meme defaut
+    // que 11f829ad au gate final). Sans raison du hook, on garde `red` pour ne pas bloquer muet.
+    status:
+      (hookOutcome.blocked && hookOutcome.reasons.length === 0) ||
+      (jugementPlan === 'lot' && !evidenceOk)
+        ? 'red'
+        : cloture.status,
+    dod: cloture.dod.map((check) => ({ ...check, hasContent: true })),
+    travauxNonLivres: [...travauxNonLivres]
+  })
+  if (hookOutcome.blocked) {
+    preGate.blocked = true
+    preGate.reasons.push(...hookOutcome.reasons)
+  }
+  return { evidenceOk, preGate }
+}
 
-    // fix-ok: cause PROUVÉE en live (verdict : « le livrable requis est un RUN.md
-    // physique ») — A2 a chargé le SKILL judge du kit qui exige un RUN.md/fingerprint absent
-    // in-app ; on neutralise ce couplage côté juge, comme J4/B2 côté exec.
-    // Une demande `judge` explicite ne joue AUCUNE phase d'exécution (`regimePhases` rend `[]`) :
-    // l'agrégat et les preuves sont alors vides PAR CONSTRUCTION. Réclamer « au moins une preuve
-    // d'outil ci-dessous » sur une liste vide condamnait ce cas au rouge quel que soit l'état réel
-    // du dépôt — mesuré sur le run (« DEFAUT: livrable agrégé vide et aucune preuve
-    // d'outil observée », trace : judge + gate, zéro exec). Ici le juge n'atteste pas le travail
-    // d'un autre : il EST l'unique agent, et sa propre inspection read-only est la preuve.
-    // CONTRAT DE TÂCHE DE LA CONVERSATION : un tour de relance (« finis », « répare ») ne nomme
-    // plus sa cible, donc le juge la perdait de vue — c'est ainsi que quatre runs ont
-    // été validés 96/100 sur un AUTRE fichier que celui demandé. Le contrat encore ouvert est
-    // déduit des `RUN.md` de la conversation (aucun nouveau stockage) et RAPPELÉ au juge. On
-    // informe, on ne bloque pas : l'autorité reste au juge, qui peut peser une relocalisation
-    // causale justifiée là où une règle déterministe produirait des faux blocages (mesuré).
-    const noteContrat = conversationId
-      ? (noteContratPourJuge(task, contratDeLaConversation(conversationId, convRunsRoot())) ?? '')
-      : ''
-    /*
-     * SUPPOSITIONS DU CADRAGE : un livrable peut etre impeccable et reposer sur une affirmation que
-     * le cadrage avait lui-meme marquee NON VERIFIEE. Sans ce rappel, le juge validait en silence —
-     * rien dans son prompt ne nommait ce sur quoi le travail repose. Meme source que le bloc montre
-     * a l'utilisateur : la section `## Confiance` du livrable de FRAME, aucune nouvelle donnee.
-     */
-    // Note : elle ne sert QUE la branche avec phases. La branche « juge seul » exige
-    // `phaseOutputs.length === 0`, donc aucun cadrage a lire et une note toujours vide — l'y
-    // injecter aurait ete une ligne qui fait semblant d'agir.
-    const noteHypotheses = noteHypothesesPourJuge(
-      hypothesesDuCadrage(dernierCadrage(), {
-        citationIntrouvable: (chemin, ligne) => citationIntrouvableSurDisque(workCwd, chemin, ligne)
-      })
+// Le résultat remis à l'utilisateur peut être une relecture avec réserves. La calibration,
+// elle, ne doit jamais confondre une telle réponse avec un vote favorable.
+function consignerVerdict(
+  { p, avis, judgeProvider }: Dossier,
+  evidenceOk: boolean,
+  verdictDuJuge: boolean,
+  texte: string,
+  memoirePanel = ''
+): boolean {
+  const { jugementPlan, phaseNommee, phaseOutputs, trust, runId, conversationId } = p
+  // Sur un `/scout` nommé, des MINEUR seuls sont des réserves ajoutées au résultat,
+  // pas un refus qui relance scout + juge. Un MAJEUR, et tout autre run, gardent le blocage.
+  const reserves = evidenceOk ? reservesMineuresDuScout(phaseNommee, texte) : []
+  // Piste 5 : une relecture seule qui nomme ses objections est LIVRÉE — son verdict
+  // est la réponse. Le vote du juge, lui, reste `red` dans la calibration ci-dessous.
+  // Pour le plan, une relecture rendue avec des défauts reste un refus de clôture.
+  const defautsRelus =
+    jugementPlan !== 'final' && evidenceOk && !verdictDuJuge
+      ? defautsDeLaRelectureSeule(phaseNommee, phaseOutputs.length, texte)
+      : []
+  const ok = evidenceOk && (verdictDuJuge || reserves.length > 0 || defautsRelus.length > 0)
+  avis.reservesDuJuge = verdictDuJuge ? [] : reserves
+  avis.defautsDeLaRelecture = defautsRelus
+  avis.lastJudgeText = texte.trim()
+  avis.lastJudgeMemoire = memoirePanel.trim() || avis.lastJudgeText
+  const note = noteDuJuge(avis.lastJudgeText)
+  avis.dernierVerdictLu =
+    note === undefined ? { valide: verdictDuJuge } : { valide: verdictDuJuge, note }
+  trust.record({
+    judgeModel: judgeProvider,
+    verdict: evidenceOk && verdictDuJuge ? 'green' : 'red',
+    runId,
+    conversationId: conversationId
+  })
+  return ok
+}
+
+function reprendreVerdict(
+  d: Dossier,
+  evidenceOk: boolean,
+  resumedJudgeText: string
+): IssueValidation {
+  const { p, avis, judgeProvider, judgeBinding, exec } = d
+  const {
+    runId,
+    workCwd,
+    onPhase,
+    push,
+    etat: { travauxNonLivres }
+  } = p
+  const verdictDuJuge = lireVerdictJuge(verdictAvecObjectionsPortees(resumedJudgeText))
+  const ok = consignerVerdict(d, evidenceOk, verdictDuJuge, resumedJudgeText)
+  avis.texteDejaJuge = exec.text
+  const { lastJudgeText, reservesDuJuge, defautsDeLaRelecture } = avis
+  push({
+    step: 'judge',
+    provider: judgeProvider,
+    role: 'judge',
+    model: judgeBinding.model,
+    text: lastJudgeText,
+    detail: ok
+      ? reservesDuJuge.length > 0
+        ? 'verdict repris · validé avec réserves mineures'
+        : defautsDeLaRelecture.length > 0
+          ? 'verdict repris · relecture livrée, défauts relevés dans le travail relu'
+          : 'verdict repris · validé'
+      : 'verdict repris · défaut',
+    status: 'completed',
+    execution: {
+      phase: 'judge',
+      agentId: 'judge:recovered',
+      taskId: 'judge:recovered',
+      groupId: 'judge:recovered',
+      dependencyIds: []
+    }
+  })
+  onPhase?.({ step: 'gate' })
+  const recoveredGate = evaluateClosure({
+    // Le refus est porte par la DoD du verdict ; `red` y ajoutait un faux « Échec déjà déclaré ».
+    status: 'green',
+    dod: dodDuVerdict(ok, resumedJudgeText),
+    // Meme raison qu'au pre-gate : un verdict REPRIS ne rend pas livre ce qui n'a pas ete livre.
+    travauxNonLivres: [...travauxNonLivres]
+  })
+  push({
+    step: 'gate',
+    role: 'gate',
+    detail: recoveredGate.blocked
+      ? `BLOQUÉ: ${recoveredGate.reasons.join('; ')}`
+      : 'clôture autorisée'
+  })
+  pousserReservesDuJuge(d)
+  return {
+    valid: ok,
+    gate: recoveredGate,
+    learningAttestations: attestJudgeApprovedLearning(
+      exec.text,
+      ok,
+      runId,
+      judgeProvider,
+      judgeBinding.model,
+      workCwd,
+      resumedJudgeText
     )
-    const jugeSeul = phaseOutputs.length === 0 && !exec.text.trim()
-    /*
-     * LE FIL DE LA CONVERSATION, POUR LE JUGE SEUL. Les phases le reçoivent (`phaseContext`,
-     * `collectedContext`) ; le juge seul, UNIQUE agent du run, ne recevait que la TÂCHE nue.
-     * fix-ok: run « judge-projet-ameliore-boucle-objectif-muwn6zvy » — « Judge le Projet »
-     * dans un fil consacré à PaperTrading2 mais rangé dans D:\Chirurgien\AssistantChirurgien : la
-     * trace du juge contient 0 mention de PaperTrading, seul le CLAUDE.md du dossier (« # Projet :
-     * assistant patients… ») nommait un projet. Il a jugé le dossier, et la chaîne a suivi.
-     */
-    const filPourJugeSeul =
-      jugeSeul && collectedContext.trim()
-        ? `${collectedContext.trim()}\n` +
-          `[FIN DU FIL — « le projet », « ça » dans la TÂCHE renvoient à CE fil. S'il désigne un autre ` +
-          `dossier que ton dossier de travail, inspecte celui qu'il désigne ou dis l'écart, au lieu de juger le mauvais.]\n`
-        : ''
-    const judgePrompt = jugeSeul
-      ? `Tu es un juge outillé en lecture seule, et tu es le SEUL agent de ce run : AUCUNE phase d’exécution ` +
-        `n’a tourné avant toi, il n’existe donc ni livrable agrégé ni preuve d’outil préalable — ce n’est pas un défaut. ` +
-        `Inspecte TOI-MÊME le workspace avec tes outils de lecture et fonde ton verdict sur ce que tu as réellement lu ; ` +
-        `n’affirme rien que ton inspection n’établit pas.\n` +
-        `IMPORTANT (in-app Autowin OS) : n'exige jamais de RUN.md physique, d'empreinte SHA-256 ni de chemin kit.\n` +
-        filPourJugeSeul +
-        noteContrat +
-        `TÂCHE: ${task}\n` +
-        `Réponds STRICTEMENT par "VALIDE" ou "DEFAUT: <raison courte>".
+  }
+}
+
+function messageDuJuge({ p, avis, exec }: Dossier): Message[] {
+  const {
+    task,
+    conversationId,
+    phaseOutputs,
+    collectedContext,
+    workCwd,
+    aggregatedEvidence,
+    etat: { debutPreuvesOrdonnees }
+  } = p
+  const { texteDejaJuge, lastJudgeMemoire } = avis
+  const noteContrat = conversationId
+    ? (noteContratPourJuge(task, contratDeLaConversation(conversationId, convRunsRoot())) ?? '')
+    : ''
+  /*
+   * SUPPOSITIONS DU CADRAGE : un livrable peut etre impeccable et reposer sur une affirmation que
+   * le cadrage avait lui-meme marquee NON VERIFIEE. Sans ce rappel, le juge validait en silence —
+   * rien dans son prompt ne nommait ce sur quoi le travail repose. Meme source que le bloc montre
+   * a l'utilisateur : la section `## Confiance` du livrable de FRAME, aucune nouvelle donnee.
+   */
+  // Note : elle ne sert QUE la branche avec phases. La branche « juge seul » exige
+  // `phaseOutputs.length === 0`, donc aucun cadrage a lire et une note toujours vide — l'y
+  // injecter aurait ete une ligne qui fait semblant d'agir.
+  const noteHypotheses = noteHypothesesPourJuge(
+    hypothesesDuCadrage(dernierCadrage(p), {
+      citationIntrouvable: (chemin, ligne) => citationIntrouvableSurDisque(workCwd, chemin, ligne)
+    })
+  )
+  const jugeSeul = phaseOutputs.length === 0 && !exec.text.trim()
+  /*
+   * LE FIL DE LA CONVERSATION, POUR LE JUGE SEUL. Les phases le reçoivent (`phaseContext`,
+   * `collectedContext`) ; le juge seul, UNIQUE agent du run, ne recevait que la TÂCHE nue.
+   * fix-ok: run « judge-projet-ameliore-boucle-objectif-muwn6zvy » — « Judge le Projet »
+   * dans un fil consacré à PaperTrading2 mais rangé dans D:\Chirurgien\AssistantChirurgien : la
+   * trace du juge contient 0 mention de PaperTrading, seul le CLAUDE.md du dossier (« # Projet :
+   * assistant patients… ») nommait un projet. Il a jugé le dossier, et la chaîne a suivi.
+   */
+  const filPourJugeSeul =
+    jugeSeul && collectedContext.trim()
+      ? `${collectedContext.trim()}\n` +
+        `[FIN DU FIL — « le projet », « ça » dans la TÂCHE renvoient à CE fil. S'il désigne un autre ` +
+        `dossier que ton dossier de travail, inspecte celui qu'il désigne ou dis l'écart, au lieu de juger le mauvais.]\n`
+      : ''
+  const judgePrompt = jugeSeul
+    ? `Tu es un juge outillé en lecture seule, et tu es le SEUL agent de ce run : AUCUNE phase d’exécution ` +
+      `n’a tourné avant toi, il n’existe donc ni livrable agrégé ni preuve d’outil préalable — ce n’est pas un défaut. ` +
+      `Inspecte TOI-MÊME le workspace avec tes outils de lecture et fonde ton verdict sur ce que tu as réellement lu ; ` +
+      `n’affirme rien que ton inspection n’établit pas.\n` +
+      `IMPORTANT (in-app Autowin OS) : n'exige jamais de RUN.md physique, d'empreinte SHA-256 ni de chemin kit.\n` +
+      filPourJugeSeul +
+      noteContrat +
+      `TÂCHE: ${task}\n` +
+      `Réponds STRICTEMENT par "VALIDE" ou "DEFAUT: <raison courte>".
 Puis, APRÈS cette première ligne (sans jamais la modifier), complète pour l'utilisateur :
 SCORE: <entier 0-100 — conformité du livrable au besoin, preuves à l'appui>
 ${CONTRAT_OBJECTIONS}`
-      : `Tu es un juge outillé en lecture seule. Inspecte réellement le workspace et confronte au moins une preuve d'outil ci-dessous. ` +
-        `Une affirmation sans preuve d'exécution observable est un défaut.\n` +
-        `IMPORTANT (in-app Autowin OS) : le livrable est le TEXTE agrégé ci-dessous, PAS un fichier ` +
-        `RUN.md sur disque (Autowin le gère). N'exige jamais de RUN.md physique, d'empreinte SHA-256 ` +
-        `ni de chemin kit ; juge la SUBSTANCE du livrable et les preuves d'outil réellement observées.\n` +
-        JUDGE_FORMAT_CONTRACT +
-        JUDGE_TOOLSET_CONTRACT +
-        noteContrat +
-        noteHypotheses +
-        // A partir du 2e passage, `lastJudgeMemoire` est encore le verdict PRECEDENT.
-        noteVerdictPrecedentPourJuge(lastJudgeMemoire) +
-        // À partir du 2e passage, le juge reçoit aussi les lignes changées depuis le texte déjà jugé.
-        noteChangementsPourJuge(texteDejaJuge, exec.text) +
-        // piste 4 : les tests joués sur le code actuel ne sont pas à relancer.
-        noteTestsDejaJouesPourJuge(aggregatedEvidence.slice(debutPreuvesOrdonnees)) +
-        `TÂCHE: ${task}\nRÉPONSE (livrable agrégé de TOUTES les phases) : ${clampAggregateForJudge(exec.text)}\n` +
-        `PREUVES OUTILS OBSERVÉES: ${serializeEvidenceForJudge(exec.executionEvidence)}\n` +
-        `Réponds STRICTEMENT par "VALIDE" ou "DEFAUT: <raison courte>".
+    : `Tu es un juge outillé en lecture seule. Inspecte réellement le workspace et confronte au moins une preuve d'outil ci-dessous. ` +
+      `Une affirmation sans preuve d'exécution observable est un défaut.\n` +
+      `IMPORTANT (in-app Autowin OS) : le livrable est le TEXTE agrégé ci-dessous, PAS un fichier ` +
+      `RUN.md sur disque (Autowin le gère). N'exige jamais de RUN.md physique, d'empreinte SHA-256 ` +
+      `ni de chemin kit ; juge la SUBSTANCE du livrable et les preuves d'outil réellement observées.\n` +
+      JUDGE_FORMAT_CONTRACT +
+      JUDGE_TOOLSET_CONTRACT +
+      noteContrat +
+      noteHypotheses +
+      // A partir du 2e passage, `lastJudgeMemoire` est encore le verdict PRECEDENT.
+      noteVerdictPrecedentPourJuge(lastJudgeMemoire) +
+      // À partir du 2e passage, le juge reçoit aussi les lignes changées depuis le texte déjà jugé.
+      noteChangementsPourJuge(texteDejaJuge, exec.text) +
+      // piste 4 : les tests joués sur le code actuel ne sont pas à relancer.
+      noteTestsDejaJouesPourJuge(aggregatedEvidence.slice(debutPreuvesOrdonnees)) +
+      `TÂCHE: ${task}\nRÉPONSE (livrable agrégé de TOUTES les phases) : ${clampAggregateForJudge(exec.text)}\n` +
+      `PREUVES OUTILS OBSERVÉES: ${serializeEvidenceForJudge(exec.executionEvidence)}\n` +
+      `Réponds STRICTEMENT par "VALIDE" ou "DEFAUT: <raison courte>".
 Puis, APRÈS cette première ligne (sans jamais la modifier), complète pour l'utilisateur :
 SCORE: <entier 0-100 — conformité du livrable au besoin, preuves à l'appui>
 ${CONTRAT_OBJECTIONS}
 ${CONTRAT_ETENDUE}
 ${CONTRAT_QUESTIONS_AU_BUILD}`
-    const judgeMessages = [{ role: 'user' as const, content: judgePrompt }]
-    texteDejaJuge = exec.text
-    let judgeEnvelope
-    // A2 — le juge charge le SKILL.md judge du kit ; F6 — blocs nommés pour l'observabilité.
-    const judgeParts = [
-      this.phasePrompt('judge', true),
-      { name: 'style', text: STYLE_TON },
-      { name: 'projectContext', text: projectContext }
-    ]
-    const judgeBlocks = judgeParts
-      .filter((p) => p.text)
-      .map((p) => ({ name: p.name, chars: p.text.length }))
-    const judgeOptions: SendOptions = {
-      system: judgeParts.map((p) => p.text).join(''),
-      systemBlocks: judgeBlocks,
-      model: judgeBinding.model,
-      reasoningEffort: judgeBinding.reasoningEffort,
-      execution: this.executionOptions(
+  avis.texteDejaJuge = exec.text
+  return [{ role: 'user' as const, content: judgePrompt }]
+}
+
+function preparerJugement(d: Dossier): RequeteJuge {
+  const { p, judgeBinding, judgeProvider } = d
+  const {
+    orch,
+    projectContext,
+    workCwd,
+    runId,
+    signal,
+    registry,
+    bindingOverride,
+    jugementPlan,
+    runtimeSnapshot,
+    onPhase
+  } = p
+  const judgeMessages = messageDuJuge(d)
+  let judgeEnvelope: PromptEnvelope
+  // A2 — le juge charge le SKILL.md judge du kit ; F6 — blocs nommés pour l'observabilité.
+  const judgeParts = [
+    orch.phasePrompt('judge', true),
+    { name: 'style', text: STYLE_TON },
+    { name: 'projectContext', text: projectContext }
+  ]
+  const judgeBlocks = judgeParts
+    .filter((p) => p.text)
+    .map((p) => ({ name: p.name, chars: p.text.length }))
+  const judgeOptions: SendOptions = {
+    system: judgeParts.map((p) => p.text).join(''),
+    systemBlocks: judgeBlocks,
+    model: judgeBinding.model,
+    reasoningEffort: judgeBinding.reasoningEffort,
+    execution: orch.executionOptions(
       workCwd,
       'read-only',
       runId,
@@ -2573,845 +2715,811 @@ ${CONTRAT_QUESTIONS_AU_BUILD}`
       false,
       judgeBinding.model
     ),
-      signal,
-      observePrompt: (observed) => {
-        observed.systemBlocks = judgeBlocks
-        judgeEnvelope = observed
-      }
-    }
-    judgeEnvelope = registry.describePrompt(
-      judgeProvider,
-      judgeMessages,
-      judgeOptions,
-      judgeBinding.model
-    )
-    judgeEnvelope.systemBlocks = judgeBlocks
-    const judgeMembers =
-      bindingOverride || jugementPlan === 'final' ? [] : this.resolveJudgeFanOut(runtimeSnapshot)
-    const singleJudgeExecution = {
-      phase: 'judge' as const,
-      agentId: 'judge:single',
-      taskId: 'judge:single',
-      groupId: 'judge:single',
-      dependencyIds: [] as string[],
-      attemptId: randomUUID()
-    }
-    if (judgeMembers.length < 2) {
-      onPhase?.({
-        step: 'judge',
-        phase: 'judge',
-        provider: judgeProvider,
-        role: 'judge',
-        model: judgeBinding.model,
-        reasoningEffort: judgeBinding.reasoningEffort,
-        execution: singleJudgeExecution
-      })
-    }
-    const judgeStartedAt = performance.now()
-    let verdict
-    let memoirePanel = ''
-    // FAN-OUT JUGE : ≥2 modèles dans le bloc topology judge → N juges en parallèle puis QUORUM
-    // de vote MÉCANIQUE (compter les VALIDE ; majorité = pass). Agréger ≠ re-décider : aucun juge
-    // supplémentaire ne tranche, on compte les voix. <2 ou absent → un seul juge (rétrocompat).
-    if (judgeMembers.length >= 2) {
-      const interrogerLesJuges = (
-        membres: RoleBinding[]
-      ): Promise<{ ok: boolean; responded: boolean; text: string }>[] =>
-        membres.map(async (member) => {
-          const execution = {
-            phase: 'judge' as const,
-            agentId: `judge:${member.model ?? member.provider}`,
-            taskId: `judge:${member.model ?? member.provider}`,
-            groupId: 'judge:fanout',
-            dependencyIds: [] as string[],
-            attemptId: randomUUID()
-          }
-          const opts: SendOptions = {
-            ...judgeOptions,
-            model: member.model,
-            reasoningEffort: member.reasoningEffort,
-            execution: this.executionOptions(
-              workCwd,
-              'read-only',
-              runId,
-              'judge',
-              member.provider,
-              true,
-              member.model
-            )
-          }
-          const startedAt = performance.now()
-          onPhase?.({
-            step: 'judge',
-            phase: 'judge',
-            provider: member.provider,
-            role: 'judge',
-            model: member.model,
-            reasoningEffort: member.reasoningEffort,
-            execution
-          })
-          try {
-            const r = await this.sendWithRoleContext(
-              'jugement (panel)',
-              'judge',
-              member.provider,
-              member.model,
-              () =>
-                registry.send(member.provider, judgeMessages, opts, (c) =>
-                  onDelta?.('judge', c.delta)
-                )
-            )
-            if (r.usage) {
-              cost.add({
-                provider: r.provider ?? member.provider,
-                role: 'judge',
-                model: member.model,
-                inputTokens: r.usage.inputTokens,
-                outputTokens: r.usage.outputTokens,
-                cacheReadTokens: r.usage.cacheReadTokens,
-                cacheCreationTokens: r.usage.cacheCreationTokens,
-                costUsd: r.usage.costUsd
-              })
-            }
-            // Une réponse vide n'est pas un refus du juge : elle suit le chemin d'une panne.
-            if (!r.text.trim()) throw new Error('le juge a rendu une réponse vide')
-            // Un membre qui valide EN LISTANT des écarts vote DEFAUT : ses objections rejoignent
-            // alors le verdict agrégé, donc le feedback de la réparation.
-            const votesValide = lireVerdictJuge(verdictAvecObjectionsPortees(r.text))
-            push({
-              step: 'judge',
-              provider: r.provider ?? member.provider,
-              role: 'judge',
-              model: r.model ?? member.model,
-              text: r.text.trim(),
-              tokens: r.usage ? r.usage.inputTokens + r.usage.outputTokens : undefined,
-              costUsd: r.usage?.costUsd,
-              usage: r.usage,
-              detail: votesValide ? 'vote: VALIDE' : 'vote: DEFAUT',
-              status: 'completed',
-              durationMs: performance.now() - startedAt,
-              execution
-            })
-            return { ok: votesValide, responded: true, text: r.text.trim() }
-          } catch (error) {
-            push({
-              step: 'judge',
-              provider: member.provider,
-              role: 'judge',
-              model: member.model,
-              text: '',
-              status: 'failed',
-              evidence: evidenceDeLErreur(error),
-              error: error instanceof Error ? error.message : String(error),
-              durationMs: performance.now() - startedAt,
-              execution
-            })
-            // Crashé : ne vote PAS. Il reste un juge prévu, donc un absent nommé.
-            return { ok: false, responded: false, text: '' }
-          }
-        })
-      const premiersVotes = await Promise.all(interrogerLesJuges(judgeMembers))
-      // UNE relance du seul membre en panne, dans ce passage : `skills/judge/SKILL.md:62`.
-      const aRappeler = signal?.aborted
-        ? []
-        : judgeMembers.filter((_, rang) => !premiersVotes[rang]?.responded)
-      const results = [...premiersVotes, ...(await Promise.all(interrogerLesJuges(aRappeler)))]
-      // Le seuil se calcule sur les juges PRÉVUS (renversement voulu, voir `quorum.ts`).
-      // fix-ok: seuil borné aux répondants : test M1 rejoué sur a41081d6, vert à 1 VALIDE sur 3 juges prévus, absents jamais nommés.
-      const responders = results.filter((r) => r.responded)
-      const valideVotes = responders.filter((r) => r.ok).length
-      const graphQuorum = this.workflowDuRun()?.graph
-        ? quorumForPhase(this.workflowDuRun()!.graph!, 'judge')
-        : undefined
-      const issuePanel = issueDuPanel({
-        prevus: judgeMembers.length,
-        valides: valideVotes,
-        refus: responders.length - valideVotes,
-        ...(graphQuorum === undefined ? {} : { quorumDuGraphe: graphQuorum })
-      })
-      const reasons = responders.filter((r) => !r.ok && r.text).map((r) => r.text)
-      panneDesJuges = motifPanneDesJuges(issuePanel)
-      const absentsNommes = noteDesAbsents(issuePanel)
-      if (absentsNommes) push({ step: 'gate', role: 'gate', detail: absentsNommes })
-      // Verdict AGRÉGÉ synthétique consommé par le gate ci-dessous. usage=undefined → le coût,
-      // déjà ajouté par juge ci-dessus, n'est pas re-compté.
-      memoirePanel = verdictPanelPourMemoire(
-        responders.map((r) => r.text),
-        ''
-      )
-      verdict = {
-        text: verdictDuPanel(issuePanel, {
-          // Quorum atteint : les objections des membres RESTENT dans le verdict (
-          // tour 6ba33167-9b16-4dbb-8a5f-fd40207ed80e) au lieu d'etre reduites au mot VALIDE.
-          verdictValide: verdictPanelValide(responders.map((r) => ({ text: r.text, ok: r.ok }))),
-          raisons: reasons
-        }),
-        provider: undefined,
-        systemInjected: true,
-        usage: undefined
-      }
-    } else {
-      try {
-        verdict = await this.sendWithRoleContext(
-          'verdict',
-          'judge',
-          judgeProvider,
-          judgeOptions.model,
-          () =>
-            registry.send(judgeProvider, judgeMessages, judgeOptions, (c) =>
-              onDelta?.('judge', c.delta)
-            )
-        )
-      } catch (error) {
-        push({
-          step: 'judge',
-          provider: judgeProvider,
-          role: 'judge',
-          model: judgeBinding.model,
-          text: '',
-          prompt: judgeEnvelope,
-          status: 'failed',
-          evidence: evidenceDeLErreur(error),
-          error: error instanceof Error ? error.message : String(error),
-          durationMs: performance.now() - judgeStartedAt,
-          execution: singleJudgeExecution
-        })
-        throw error
-      }
-      if (verdict.usage) {
-        cost.add({
-          provider: verdict.provider ?? judgeProvider,
-          role: 'judge',
-          model: verdict.model ?? judgeBinding.model,
-          inputTokens: verdict.usage.inputTokens,
-          outputTokens: verdict.usage.outputTokens,
-          cacheReadTokens: verdict.usage.cacheReadTokens,
-          cacheCreationTokens: verdict.usage.cacheCreationTokens,
-          costUsd: verdict.usage.costUsd
-        })
-      }
-    }
-    // Un reproche dont le propre `TEST:` du juge passe déjà dans la copie du run ne bloque plus.
-    const rejeuDuJuge = await rejouerTestsDuJuge(verdict.text, workCwd)
-    const noteDuRejeu = noteDuRejeuDuJuge(rejeuDuJuge.rejeux)
-    if (noteDuRejeu) push({ step: 'gate', role: 'gate', detail: noteDuRejeu })
-    if (rejeuDuJuge.texte !== verdict.text) verdict = { ...verdict, text: rejeuDuJuge.texte }
-    /*
-     * UN SEUL LECTEUR DE VERDICT — mesure du 2026-09-03.
-     *
-     * Ce site testait encore `/^\s*valide/i`, c'est-a-dire les premiers mots SEULEMENT. Un juge
-     * qui a ecrit « VALIDE » puis s'est corrige a la ligne suivante par « DEFAUT: ... / SCORE: 40 »
-     * a donc ferme le run en VERT : trace `causal-trace/conv-9.jsonl` sequence 11 (le texte du
-     * verdict porte les deux) et sequence 16 (`valid : true`, `gateBlocked : false`). L'utilisateur
-     * a lu « Le resultat demande a ete produit et valide » sur un livrable note 40/100.
-     *
-     * `lireVerdictJuge` est le lecteur durci et deja canonique (cf. son commentaire) : un
-     * `DEFAUT:` n'importe ou dans le texte prime sur toute mention d'approbation. Le chemin greedy
-     * (ligne 2522) l'utilisait deja ; les trois chemins du pipeline principal, non — le doublon
-     * annonce comme resorbe ne l'etait que sur une lignee.
-     */
-    const verdictDuJuge = lireVerdictJuge(verdictAvecObjectionsPortees(verdict.text))
-    // Sur un `/scout` nommé, des MINEUR seuls sont des réserves ajoutées au résultat,
-    // pas un refus qui relance scout + juge. Un MAJEUR, et tout autre run, gardent le blocage.
-    const reserves = evidenceOk ? reservesMineuresDuScout(phaseNommee, verdict.text) : []
-    // Piste 5 : une relecture seule qui nomme ses objections est LIVRÉE — son verdict
-    // est la réponse. Le vote du juge, lui, reste `red` dans la calibration ci-dessous.
-    // Pour le plan, une relecture rendue avec des défauts reste un refus de clôture.
-    const defautsRelus =
-      jugementPlan !== 'final' && evidenceOk && !verdictDuJuge
-        ? defautsDeLaRelectureSeule(phaseNommee, phaseOutputs.length, verdict.text)
-        : []
-    const ok = evidenceOk && (verdictDuJuge || reserves.length > 0 || defautsRelus.length > 0)
-    reservesDuJuge = verdictDuJuge ? [] : reserves
-    defautsDeLaRelecture = defautsRelus
-    lastJudgeText = verdict.text.trim()
-    lastJudgeMemoire = memoirePanel.trim() || lastJudgeText
-    dernierVerdictLu = lireLeVerdict(verdictDuJuge, lastJudgeText)
-    // Étape 2 de l'option A : les questions au build d'un refus du juge. Sans section
-    // QUESTIONS AU BUILD, l'examen rend tout vide et la clôture ci-dessous est celle d'avant.
-    const examenDesQuestions = examinerQuestionsDuJuge({
-      verdict: verdict.text,
-      refusDuJuge: evidenceOk && !ok,
-      objectionsBloquantes: objectionsDuJuge(verdict.text).length,
-      travauxNonLivres: travauxNonLivres.size,
-      panel: judgeMembers.length >= 2,
-      dejaPosees: questionsPoseesDuRun
-    })
-    // Rattachement au run et a la conversation : sans eux, aucun verdict n'est re-etiquetable
-    // apres coup par l'humain, et calibration() reste a accuracy:null (186 lignes muettes).
-    // La calibration garde le vote RÉEL du juge : des réserves gardées ne le changent pas en vert.
-    trust.record({
-      judgeModel: judgeProvider,
-      verdict: evidenceOk && verdictDuJuge ? 'green' : 'red',
-      runId,
-      conversationId: conversationId
-    })
-    push({
-      step: 'judge',
-      provider: judgeMembers.length >= 2 ? undefined : (verdict.provider ?? judgeProvider),
-      role: judgeMembers.length >= 2 ? 'orchestrator' : 'judge',
-      model: judgeMembers.length >= 2 ? undefined : (verdict.model ?? judgeBinding.model),
-      text: verdict.text.trim(),
-      tokens: verdict.usage ? verdict.usage.inputTokens + verdict.usage.outputTokens : undefined,
-      costUsd: verdict.usage?.costUsd,
-      usage: verdict.usage,
-      detail: ok
-        ? reservesDuJuge.length > 0
-          ? 'validé avec réserves mineures'
-          : defautsDeLaRelecture.length > 0
-            ? 'relecture livrée, défauts relevés dans le travail relu'
-            : 'validé'
-        : 'défaut',
-      prompt: judgeMembers.length >= 2 ? undefined : judgeEnvelope,
-      status: 'completed',
-      durationMs: performance.now() - judgeStartedAt,
-      execution:
-        judgeMembers.length >= 2
-          ? {
-              phase: 'judge',
-              agentId: 'judge:quorum',
-              taskId: 'judge:quorum',
-              groupId: 'judge:quorum',
-              dependencyIds: judgeMembers.map(
-                (member) => `judge:${member.model ?? member.provider}`
-              )
-            }
-          : singleJudgeExecution
-    })
-
-    // Gate final après verdict : le juge reste nécessaire, mais seulement sur un candidat ayant
-    // déjà franchi le pré-gate local. Le juge est read-only, le signal local n'a donc pas changé.
-    onPhase?.({ step: 'gate' })
-    const g = evaluateClosure({
-      // fix-ok: tour 82a4f5d1-d92f-4d73-9f6f-cac70db65ecb — pre-gate deja passe, donc `red` ne
-      // venait que du juge : il doublait chaque refus d'un faux « Échec déjà déclaré » (reparations 1-9).
-      // Le refus reste bloquant : dodDuVerdict(false) rend toujours au moins une case non cochee.
-      status: 'green',
-      // fix-ok: tour 24e29815 — une case DoD muette cachait les objections du juge a la reparation et figeait le refus
-      // Une question redevenue bloquante (trop longue, répétée, au-delà de 3) est NOMMÉE ici.
-      dod: [...dodDuVerdict(ok, verdict.text), ...examenDesQuestions.dod],
-      // Une sous-tache en echec ou sautee est du travail ANNONCE et non livre : elle bloque, et la
-      // boucle de reparation ci-dessous s'en saisit comme de n'importe quel refus du gate.
-      travauxNonLivres: [...travauxNonLivres]
-    })
-    push({
-      step: 'gate',
-      role: 'gate',
-      detail: g.blocked ? `BLOQUÉ: ${g.reasons.join('; ')}` : 'clôture autorisée'
-    })
-    for (const note of examenDesQuestions.notes)
-      push({ step: 'gate', role: 'gate', detail: note })
-    pousserReservesDuJuge()
-    return {
-      valid: ok,
-      gate: g,
-      ...(examenDesQuestions.aPoser.length > 0
-        ? { questionsDuJuge: examenDesQuestions.aPoser }
-        : {}),
-      learningAttestations: attestJudgeApprovedLearning(
-        exec.text,
-        ok,
-        runId,
-        judgeMembers.length >= 2 ? 'judge-panel' : judgeProvider,
-        judgeMembers.length >= 2 ? undefined : (verdict.model ?? judgeBinding.model),
-        workCwd,
-        verdict.text
-      )
+    signal,
+    observePrompt: (observed) => {
+      observed.systemBlocks = judgeBlocks
+      judgeEnvelope = observed
     }
   }
+  judgeEnvelope = registry.describePrompt(
+    judgeProvider,
+    judgeMessages,
+    judgeOptions,
+    judgeBinding.model
+  )
+  judgeEnvelope.systemBlocks = judgeBlocks
+  const judgeMembers =
+    bindingOverride || jugementPlan === 'final' ? [] : orch.resolveJudgeFanOut(runtimeSnapshot)
+  const singleJudgeExecution = {
+    phase: 'judge' as const,
+    agentId: 'judge:single',
+    taskId: 'judge:single',
+    groupId: 'judge:single',
+    dependencyIds: [] as string[],
+    attemptId: randomUUID()
+  }
+  if (judgeMembers.length < 2) {
+    onPhase?.({
+      step: 'judge',
+      phase: 'judge',
+      provider: judgeProvider,
+      role: 'judge',
+      model: judgeBinding.model,
+      reasoningEffort: judgeBinding.reasoningEffort,
+      execution: singleJudgeExecution
+    })
+  }
+  const judgeStartedAt = performance.now()
+  return {
+    judgeMessages,
+    judgeOptions,
+    judgeMembers,
+    singleJudgeExecution,
+    judgeStartedAt,
+    enveloppe: () => judgeEnvelope
+  }
+}
 
-  // B5 — pour une MUTATION bloquée, UNE réparation ciblée (feedback = raisons du gate) AVANT
-  // d'escalader à l'humain. La doctrine tranche le mode : en mesure seule (défaut, décision du
-  // 12/08 — « 1 prompt = 1 réussite »), le juge rouge déclenche la réparation automatiquement,
-  // bornée par le graphe ou le devis. En mode bloquant, aucune relance : une stratégie nouvelle
-  // doit arriver d'un nouveau tour humain avant toute nouvelle dépense.
+interface RequeteJuge {
+  judgeMessages: Message[]
+  judgeOptions: SendOptions
+  judgeMembers: RoleBinding[]
+  singleJudgeExecution: NonNullable<OrchestrationStep['execution']>
+  judgeStartedAt: number
+  enveloppe: () => PromptEnvelope
+}
+
+interface Vote {
+  ok: boolean
+  responded: boolean
+  text: string
+}
+type ReponseJuge = {
+  verdict: Pick<SendResult, 'text' | 'model' | 'usage'> & { provider?: string }
+  memoirePanel: string
+}
+
+async function voter(
+  { p }: Dossier,
+  { judgeOptions, judgeMessages }: RequeteJuge,
+  member: RoleBinding
+): Promise<Vote> {
+  const { orch, workCwd, runId, onPhase, registry, onDelta, push, cost } = p
+  const execution = {
+    phase: 'judge' as const,
+    agentId: `judge:${member.model ?? member.provider}`,
+    taskId: `judge:${member.model ?? member.provider}`,
+    groupId: 'judge:fanout',
+    dependencyIds: [] as string[],
+    attemptId: randomUUID()
+  }
+  const opts: SendOptions = {
+    ...judgeOptions,
+    model: member.model,
+    reasoningEffort: member.reasoningEffort,
+    execution: orch.executionOptions(
+      workCwd,
+      'read-only',
+      runId,
+      'judge',
+      member.provider,
+      true,
+      member.model
+    )
+  }
+  const startedAt = performance.now()
+  onPhase?.({
+    step: 'judge',
+    phase: 'judge',
+    provider: member.provider,
+    role: 'judge',
+    model: member.model,
+    reasoningEffort: member.reasoningEffort,
+    execution
+  })
+  try {
+    const r = await orch.sendWithRoleContext(
+      'jugement (panel)',
+      'judge',
+      member.provider,
+      member.model,
+      () => registry.send(member.provider, judgeMessages, opts, (c) => onDelta?.('judge', c.delta)),
+      p.signal
+    )
+    imputerCout(cost, r, 'judge', member.provider, member.model)
+    // Une réponse vide n'est pas un refus du juge : elle suit le chemin d'une panne.
+    if (!r.text.trim()) throw new Error('le juge a rendu une réponse vide')
+    // Un membre qui valide EN LISTANT des écarts vote DEFAUT : ses objections rejoignent
+    // alors le verdict agrégé, donc le feedback de la réparation.
+    const votesValide = lireVerdictJuge(verdictAvecObjectionsPortees(r.text))
+    push({
+      step: 'judge',
+      provider: r.provider ?? member.provider,
+      role: 'judge',
+      model: r.model ?? member.model,
+      text: r.text.trim(),
+      tokens: r.usage ? r.usage.inputTokens + r.usage.outputTokens : undefined,
+      costUsd: r.usage?.costUsd,
+      usage: r.usage,
+      detail: votesValide ? 'vote: VALIDE' : 'vote: DEFAUT',
+      status: 'completed',
+      durationMs: performance.now() - startedAt,
+      execution
+    })
+    return { ok: votesValide, responded: true, text: r.text.trim() }
+  } catch (error) {
+    push({
+      step: 'judge',
+      provider: member.provider,
+      role: 'judge',
+      model: member.model,
+      text: '',
+      status: 'failed',
+      evidence: evidenceDeLErreur(error),
+      error: error instanceof Error ? error.message : String(error),
+      durationMs: performance.now() - startedAt,
+      execution
+    })
+    // Crashé : ne vote PAS. Il reste un juge prévu, donc un absent nommé.
+    return { ok: false, responded: false, text: '' }
+  }
+}
+
+async function consulterPanel(d: Dossier, requete: RequeteJuge): Promise<ReponseJuge> {
+  const { orch, push, signal } = d.p
+  const { judgeMembers } = requete
+  const interrogerLesJuges = (membres: RoleBinding[]): Promise<Vote>[] =>
+    membres.map((member) => voter(d, requete, member))
+  const premiersVotes = await Promise.all(interrogerLesJuges(judgeMembers))
+  // UNE relance du seul membre en panne, dans ce passage : `skills/judge/SKILL.md:62`.
+  const aRappeler = signal?.aborted
+    ? []
+    : judgeMembers.filter((_, rang) => !premiersVotes[rang]?.responded)
+  const results = [...premiersVotes, ...(await Promise.all(interrogerLesJuges(aRappeler)))]
+  // Le seuil se calcule sur les juges PRÉVUS (renversement voulu, voir `quorum.ts`).
+  // fix-ok: seuil borné aux répondants : test M1 rejoué sur a41081d6, vert à 1 VALIDE sur 3 juges prévus, absents jamais nommés.
+  const responders = results.filter((r) => r.responded)
+  const valideVotes = responders.filter((r) => r.ok).length
+  const graphQuorum = orch.workflowDuRun()?.graph
+    ? quorumForPhase(orch.workflowDuRun()!.graph!, 'judge')
+    : undefined
+  const issuePanel = issueDuPanel({
+    prevus: judgeMembers.length,
+    valides: valideVotes,
+    refus: responders.length - valideVotes,
+    ...(graphQuorum === undefined ? {} : { quorumDuGraphe: graphQuorum })
+  })
+  const reasons = responders.filter((r) => !r.ok && r.text).map((r) => r.text)
+  d.avis.panneDesJuges = motifPanneDesJuges(issuePanel)
+  const absentsNommes = noteDesAbsents(issuePanel)
+  if (absentsNommes) push({ step: 'gate', role: 'gate', detail: absentsNommes })
+  // Verdict AGRÉGÉ synthétique consommé par le gate ci-dessous. usage=undefined → le coût,
+  // déjà ajouté par juge ci-dessus, n'est pas re-compté.
+  const memoirePanel = verdictPanelPourMemoire(
+    responders.map((r) => r.text),
+    ''
+  )
+  const verdict = {
+    text: verdictDuPanel(issuePanel, {
+      // Quorum atteint : les objections des membres RESTENT dans le verdict (
+      // tour 6ba33167-9b16-4dbb-8a5f-fd40207ed80e) au lieu d'etre reduites au mot VALIDE.
+      verdictValide: verdictPanelValide(responders.map((r) => ({ text: r.text, ok: r.ok }))),
+      raisons: reasons
+    })
+  }
+  return { verdict, memoirePanel }
+}
+
+async function consulterJuge(
+  { p, judgeProvider, judgeBinding }: Dossier,
+  requete: RequeteJuge
+): Promise<ReponseJuge> {
+  const { orch, registry, onDelta, push, cost } = p
+  const { judgeOptions, judgeMessages, judgeStartedAt, singleJudgeExecution } = requete
+  let verdict: SendResult
+  try {
+    verdict = await orch.sendWithRoleContext(
+      'verdict',
+      'judge',
+      judgeProvider,
+      judgeOptions.model,
+      () =>
+        registry.send(judgeProvider, judgeMessages, judgeOptions, (c) =>
+          onDelta?.('judge', c.delta)
+        ),
+      p.signal
+    )
+  } catch (error) {
+    push({
+      step: 'judge',
+      provider: judgeProvider,
+      role: 'judge',
+      model: judgeBinding.model,
+      text: '',
+      prompt: requete.enveloppe(),
+      status: 'failed',
+      evidence: evidenceDeLErreur(error),
+      error: error instanceof Error ? error.message : String(error),
+      durationMs: performance.now() - judgeStartedAt,
+      execution: singleJudgeExecution
+    })
+    p.signal?.throwIfAborted()
+    throw error
+  }
+  imputerCout(cost, verdict, 'judge', judgeProvider, verdict.model ?? judgeBinding.model)
+  return { verdict, memoirePanel: '' }
+}
+
+async function validerVerdict(
+  d: Dossier,
+  evidenceOk: boolean,
+  requete: RequeteJuge,
+  { verdict, memoirePanel }: ReponseJuge
+): Promise<IssueValidation> {
+  const { p, judgeProvider, judgeBinding, exec, questionsPoseesDuRun } = d
+  const {
+    workCwd,
+    runId,
+    push,
+    onPhase,
+    signal,
+    etat: { travauxNonLivres }
+  } = p
+  const { judgeMembers, singleJudgeExecution, judgeStartedAt } = requete
+  // Un reproche dont le propre `TEST:` du juge passe déjà dans la copie du run ne bloque plus.
+  const rejeuDuJuge = await rejouerTestsDuJuge(verdict.text, workCwd)
+  const noteDuRejeu = noteDuRejeuDuJuge(rejeuDuJuge.rejeux)
+  if (noteDuRejeu) push({ step: 'gate', role: 'gate', detail: noteDuRejeu })
+  if (rejeuDuJuge.texte !== verdict.text) verdict = { ...verdict, text: rejeuDuJuge.texte }
+  signal?.throwIfAborted()
+  const verdictDuJuge = lireVerdictJuge(verdictAvecObjectionsPortees(verdict.text))
+  const ok = consignerVerdict(d, evidenceOk, verdictDuJuge, verdict.text, memoirePanel)
+  const { reservesDuJuge, defautsDeLaRelecture } = d.avis
+  const examenDesQuestions = examinerQuestionsDuJuge({
+    verdict: verdict.text,
+    refusDuJuge: evidenceOk && !ok,
+    objectionsBloquantes: objectionsDuJuge(verdict.text).length,
+    travauxNonLivres: travauxNonLivres.size,
+    panel: judgeMembers.length >= 2,
+    dejaPosees: questionsPoseesDuRun
+  })
+  push({
+    step: 'judge',
+    provider: judgeMembers.length >= 2 ? undefined : (verdict.provider ?? judgeProvider),
+    role: judgeMembers.length >= 2 ? 'orchestrator' : 'judge',
+    model: judgeMembers.length >= 2 ? undefined : (verdict.model ?? judgeBinding.model),
+    text: verdict.text.trim(),
+    tokens: verdict.usage ? verdict.usage.inputTokens + verdict.usage.outputTokens : undefined,
+    costUsd: verdict.usage?.costUsd,
+    usage: verdict.usage,
+    detail: ok
+      ? reservesDuJuge.length > 0
+        ? 'validé avec réserves mineures'
+        : defautsDeLaRelecture.length > 0
+          ? 'relecture livrée, défauts relevés dans le travail relu'
+          : 'validé'
+      : 'défaut',
+    prompt: judgeMembers.length >= 2 ? undefined : requete.enveloppe(),
+    status: 'completed',
+    durationMs: performance.now() - judgeStartedAt,
+    execution:
+      judgeMembers.length >= 2
+        ? {
+            phase: 'judge',
+            agentId: 'judge:quorum',
+            taskId: 'judge:quorum',
+            groupId: 'judge:quorum',
+            dependencyIds: judgeMembers.map((member) => `judge:${member.model ?? member.provider}`)
+          }
+        : singleJudgeExecution
+  })
+
+  // Gate final après verdict : le juge reste nécessaire, mais seulement sur un candidat ayant
+  // déjà franchi le pré-gate local. Le juge est read-only, le signal local n'a donc pas changé.
+  onPhase?.({ step: 'gate' })
+  const g = evaluateClosure({
+    // fix-ok: tour 82a4f5d1-d92f-4d73-9f6f-cac70db65ecb — pre-gate deja passe, donc `red` ne
+    // venait que du juge : il doublait chaque refus d'un faux « Échec déjà déclaré » (reparations 1-9).
+    // Le refus reste bloquant : dodDuVerdict(false) rend toujours au moins une case non cochee.
+    status: 'green',
+    // fix-ok: tour 24e29815 — une case DoD muette cachait les objections du juge a la reparation et figeait le refus
+    // Une question redevenue bloquante (trop longue, répétée, au-delà de 3) est NOMMÉE ici.
+    dod: [...dodDuVerdict(ok, verdict.text), ...examenDesQuestions.dod],
+    // Une sous-tache en echec ou sautee est du travail ANNONCE et non livre : elle bloque, et la
+    // boucle de reparation ci-dessous s'en saisit comme de n'importe quel refus du gate.
+    travauxNonLivres: [...travauxNonLivres]
+  })
+  push({
+    step: 'gate',
+    role: 'gate',
+    detail: g.blocked ? `BLOQUÉ: ${g.reasons.join('; ')}` : 'clôture autorisée'
+  })
+  for (const note of examenDesQuestions.notes) push({ step: 'gate', role: 'gate', detail: note })
+  pousserReservesDuJuge(d)
+  return {
+    valid: ok,
+    gate: g,
+    ...(examenDesQuestions.aPoser.length > 0 ? { questionsDuJuge: examenDesQuestions.aPoser } : {}),
+    learningAttestations: attestJudgeApprovedLearning(
+      exec.text,
+      ok,
+      runId,
+      judgeMembers.length >= 2 ? 'judge-panel' : judgeProvider,
+      judgeMembers.length >= 2 ? undefined : (verdict.model ?? judgeBinding.model),
+      workCwd,
+      verdict.text
+    )
+  }
+}
+
+type ExecuterPhase = (phase: NodePhase) => Promise<void>
+
+interface BudgetReparation {
+  graphRecoveries?: number
+  enforceSpend: boolean
+  politique: ReturnType<typeof reparationsAutorisees>
+  PLAFOND_DUR: number
+  jusquAuVert: boolean
+}
+
+type Limites = Pick<
+  NonNullable<OrchestrationResult['quote']>['limits'],
+  'spendEnforcement' | 'maxRecoveries'
+>
+
+/** Même devis pour le droit de réparer et son plafond. Un graphe sans retour garde la priorité. */
+export function budgetReparation(
+  task: string,
+  grapheBrut: WorkflowGraph | undefined,
+  limites: Limites | undefined,
+  bornee: boolean
+): BudgetReparation {
   const graphRecoveries = grapheBrut ? recoveriesFromGraph(grapheBrut) : undefined
-  const enforceSpend =
-    (this.deps.currentExecutionQuote?.()?.limits.spendEnforcement ?? 'metering-only') ===
-    'blocking'
-  /**
-   * La politique de relance vit dans `gates/stopgate` (`reparationsAutorisees`), pas ici.
-   *
-   * Elle y corrige deux defauts mesures le 2026-08-20 : une tache NON-MUTATION n'obtenait AUCUNE
-   * reparation — alors qu'un refus « analyse absente » ou « DoD non cochee » se repare par un
-   * nouveau passage — et un budget bloquant ramenait le compte a zero EN SILENCE. Le motif est
-   * desormais rendu, et POUSSE dans la trace : un plafond qui mord doit se dire.
-   */
+  const enforceSpend = limites?.spendEnforcement === 'blocking'
   const politique = reparationsAutorisees({
     mutation: isMutationTask(task),
     budgetBloquant: enforceSpend,
     ...(grapheBrut
       ? { retoursDuGraphe: graphRecoveries ?? 0 }
-      : { retoursDuDevis: this.deps.currentExecutionQuote?.()?.limits.maxRecoveries ?? 1 })
+      : { retoursDuDevis: limites?.maxRecoveries ?? 1 })
   })
-  if (politique.motif) {
-    push({ step: 'gate', role: 'gate', detail: politique.motif })
-  }
-  /**
-   * ÉCHANGE AVANT RÉPARATION — refus « sans cause » seul (2026-10-24, étape 1 de
-   * l'option A du cadrage forum-agents-partie2-juge-build ; règles dans `gates/echange-sans-cause.ts`).
-   *
-   * Mesure du 24/10 : 18 refus du contrôle final faits du SEUL fix-gate, dont 10 suivis d'un refus
-   * du juge dès qu'il tourne — le juge, lui, n'avait jamais tourné. Au lieu de rejouer build +
-   * nettoyage à l'aveugle, on demande sa cause à la session du build. Rend `true` quand ses lignes
-   * de cause ont rejoint le texte contrôlé : le contrôle ET le juge se rejouent alors dans le même
-   * passage. Toute autre issue (session absente, plafond, panne, réponse vide, copie modifiée)
-   * rend `false`, DIT pourquoi dans la trace, et la réparation normale suit.
-   */
-  /**
-   * La mécanique COMMUNE aux deux sources d'échange (étapes 1 et 2) : la question part
-   * à la session du build, son coût est compté, l'échange est inscrit au journal commun, et
-   * « ne rien modifier » est vérifié par l'empreinte de la copie. Rend la réponse, ou le motif de
-   * l'échec à écrire dans la trace — l'appelant le dit, la réparation normale suit.
-   */
-  const interrogerLeBuild = async (
-    session: NonNullable<typeof sessionDuBuild>,
-    question: string
-  ): Promise<{ reponse: string } | { echec: string }> => {
-    // Aucun mode lecture seule n'existe (`sandboxForPhase`) : « ne rien modifier » tient par
-    // l'empreinte de la copie, prise avant et après la réponse.
-    const avant = await captureWorkspaceMutationSnapshot(workCwd)
-    let reponse: SendResult
-    try {
-      reponse = await registry.send(session.provider, [{ role: 'user', content: question }], {
-        ...session.options,
-        resumeSessionId: session.id,
-        ...(session.model ? { model: session.model } : {})
-      })
-    } catch (erreur) {
-      if (conversationId) inscrireEchangeAuJournal({ fil: conversationId, runId, question })
-      // La panne nomme le rôle et son binding, comme tout autre appel de modèle : sans ça, la trace
-      // disait « panne pendant la réponse (spawn … ENOENT) » sans dire qui avait échoué (garde
-      // `provider-failure-diagnosis.test.ts`, rouge sur main depuis l'ajout de cet échange — salvage).
-      // La cause brute reste en tête, entre parenthèses : c'est elle que la trace et ses tests lisent.
-      const message = erreur instanceof Error ? erreur.message : String(erreur)
-      const explique = explainRoleFailure(
-        'Échange avant réparation',
-        'subagent',
-        {
-          provider: session.provider,
-          ...(session.model ? { model: session.model } : {}),
-          message
-        },
-        roles.getBinding('subagent').provider
-      )
-      return {
-        echec: `refus maintenu : panne pendant la réponse (${message}) — ${explique}`
-      }
-    }
-    if (reponse.usage) {
-      cost.add({
-        provider: reponse.provider ?? session.provider,
-        role: 'subagent',
-        model: reponse.model ?? session.model,
-        inputTokens: reponse.usage.inputTokens,
-        outputTokens: reponse.usage.outputTokens,
-        cacheReadTokens: reponse.usage.cacheReadTokens,
-        cacheCreationTokens: reponse.usage.cacheCreationTokens,
-        costUsd: reponse.usage.costUsd
-      })
-    }
-    if (conversationId)
-      inscrireEchangeAuJournal({
-        fil: conversationId,
-        runId,
-        question,
-        reponse: reponse.text ?? ''
-      })
-    const delta: ExecutionEvidence[] = []
-    await appendWorkspaceMutationEvidence(avant, workCwd, delta)
-    const mutationsDeLaReponse = (reponse.executionEvidence ?? []).filter(
-      (e) => e.kind === 'mutation'
+  const PLAFOND_DUR = plafondDurReparations(politique.reparations)
+  const jusquAuVert = politique.reparations > 0 && !bornee
+  return { graphRecoveries, enforceSpend, politique, PLAFOND_DUR, jusquAuVert }
+}
+
+async function interrogerLeBuild(
+  { p }: Dossier,
+  session: NonNullable<EtatExecution['sessionDuBuild']>,
+  question: string
+): Promise<{ reponse: string } | { echec: string }> {
+  const { workCwd, registry, conversationId, runId, roles, cost, aggregatedEvidence, signal } = p
+  // Aucun mode lecture seule n'existe (`sandboxForPhase`) : « ne rien modifier » tient par
+  // l'empreinte de la copie, prise avant et après la réponse.
+  const avant = await captureWorkspaceMutationSnapshot(workCwd)
+  signal?.throwIfAborted()
+  let reponse: SendResult
+  try {
+    reponse = await registry.send(session.provider, [{ role: 'user', content: question }], {
+      ...session.options,
+      resumeSessionId: session.id,
+      ...(session.model ? { model: session.model } : {})
+    })
+  } catch (erreur) {
+    signal?.throwIfAborted()
+    if (conversationId) inscrireEchangeAuJournal({ fil: conversationId, runId, question })
+    // La panne nomme le rôle et son binding, comme tout autre appel de modèle : sans ça, la trace
+    // disait « panne pendant la réponse (spawn … ENOENT) » sans dire qui avait échoué (garde
+    // `provider-failure-diagnosis.test.ts`, rouge sur main depuis l'ajout de cet échange — salvage).
+    // La cause brute reste en tête, entre parenthèses : c'est elle que la trace et ses tests lisent.
+    const message = erreur instanceof Error ? erreur.message : String(erreur)
+    const explique = explainRoleFailure(
+      'Échange avant réparation',
+      'subagent',
+      {
+        provider: session.provider,
+        ...(session.model ? { model: session.model } : {}),
+        message
+      },
+      roles.getBinding('subagent').provider
     )
-    if (mutationsDeLaReponse.length > 0 || delta.length > 0) {
-      // La modification est réelle : elle rejoint les preuves du run, la réparation la verra.
-      aggregatedEvidence.push(
-        ...(mutationsDeLaReponse.length > 0 ? (reponse.executionEvidence ?? []) : delta)
-      )
-      return { echec: 'annulé : la réponse a modifié la copie de travail' }
+    return {
+      echec: `refus maintenu : panne pendant la réponse (${message}) — ${explique}`
     }
-    return { reponse: reponse.text ?? '' }
   }
-  const echangeMaintenu = (n: number, raison: string): false => {
-    push({ step: 'gate', role: 'gate', detail: `Échange ${n} — ${raison} — réparation normale.` })
+  imputerCout(cost, reponse, 'subagent', session.provider, reponse.model ?? session.model)
+  if (conversationId)
+    inscrireEchangeAuJournal({
+      fil: conversationId,
+      runId,
+      question,
+      reponse: reponse.text ?? ''
+    })
+  const delta: ExecutionEvidence[] = []
+  await appendWorkspaceMutationEvidence(avant, workCwd, delta)
+  const mutationsDeLaReponse = (reponse.executionEvidence ?? []).filter(
+    (e) => e.kind === 'mutation'
+  )
+  if (mutationsDeLaReponse.length > 0 || delta.length > 0) {
+    // La modification est réelle : elle rejoint les preuves du run, la réparation la verra.
+    aggregatedEvidence.push(
+      ...(mutationsDeLaReponse.length > 0 ? (reponse.executionEvidence ?? []) : delta)
+    )
+    return { echec: 'annulé : la réponse a modifié la copie de travail' }
+  }
+  return { reponse: reponse.text ?? '' }
+}
+
+function echangeMaintenu(push: Pousser, n: number, raison: string): false {
+  push({ step: 'gate', role: 'gate', detail: `Échange ${n} — ${raison} — réparation normale.` })
+  return false
+}
+
+async function echangerAvantReparation(d: Dossier, motifs: readonly string[]): Promise<boolean> {
+  const {
+    p: { push, etat },
+    blocsDEchange,
+    buildExec,
+    echangesDuRun
+  } = d
+  const session = etat.sessionDuBuild
+  const decision = decisionEchangeSansCause({
+    motifs,
+    echangesDuRun,
+    sessionDuBuild: Boolean(session)
+  })
+  if (!decision.tenter || !session) {
+    if (!decision.tenter && decision.motif)
+      push({ step: 'gate', role: 'gate', detail: decision.motif })
     return false
   }
-  const echangerAvantReparation = async (motifs: readonly string[]): Promise<boolean> => {
-    const session = sessionDuBuild
-    const decision = decisionEchangeSansCause({
-      motifs,
-      echangesDuRun,
-      sessionDuBuild: Boolean(session)
-    })
-    if (!decision.tenter || !session) {
-      if (!decision.tenter && decision.motif)
-        push({ step: 'gate', role: 'gate', detail: decision.motif })
-      return false
-    }
-    echangesDuRun += 1
-    const n = echangesDuRun
+  const n = ++d.echangesDuRun
+  push({
+    step: 'gate',
+    role: 'gate',
+    detail: `Échange ${n} — tenté : refus « sans cause » seul sur ${decision.fichiers.join(', ')} — question à la session du build, sans réparation.`
+  })
+  const issue = await interrogerLeBuild(d, session, questionSansCause(decision.fichiers))
+  if ('echec' in issue) return echangeMaintenu(push, n, issue.echec)
+  const lignes = lignesDeCause(issue.reponse)
+  if (lignes.length === 0)
+    return echangeMaintenu(push, n, 'refus maintenu : la réponse ne donne aucune ligne de cause')
+  blocsDEchange.push(blocDEchange(n, lignes))
+  d.exec = buildExec()
+  return true
+}
+
+async function echangerQuestionsDuJuge(d: Dossier, questions: readonly string[]): Promise<boolean> {
+  const {
+    p: { push, etat },
+    blocsDEchange,
+    buildExec,
+    questionsPoseesDuRun,
+    echangesDuRun
+  } = d
+  const session = etat.sessionDuBuild
+  const empechement = empechementDEchange({ echangesDuRun, sessionDuBuild: Boolean(session) })
+  if (empechement || !session) {
+    if (empechement) push({ step: 'gate', role: 'gate', detail: empechement })
+    return false
+  }
+  const n = ++d.echangesDuRun
+  questionsPoseesDuRun.push(...questions)
+  push({
+    step: 'gate',
+    role: 'gate',
+    detail: `Échange ${n} — tenté : ${questions.length} question(s) du juge — question à la session du build, sans réparation.`
+  })
+  const issue = await interrogerLeBuild(d, session, questionsPourLeBuild(questions))
+  if ('echec' in issue) return echangeMaintenu(push, n, issue.echec)
+  const inutilisable = reponseInutilisable(issue.reponse)
+  if (inutilisable) return echangeMaintenu(push, n, `refus maintenu : ${inutilisable}`)
+  blocsDEchange.push(blocReponseAuJuge(n, questions, issue.reponse))
+  d.exec = buildExec()
+  return true
+}
+
+async function validerAvecEchanges(d: Dossier): Promise<IssueValidation> {
+  const { push, signal } = d.p
+  let r = await judgeAndGate(d)
+  signal?.throwIfAborted()
+  // Refus « sans cause » seul : une question au build, puis contrôle + juge dans CE passage.
+  if (r.refusAvantJuge && (await echangerAvantReparation(d, r.gate.reasons))) {
+    r = await judgeAndGate(d)
+    signal?.throwIfAborted()
     push({
       step: 'gate',
       role: 'gate',
-      detail: `Échange ${n} — tenté : refus « sans cause » seul sur ${decision.fichiers.join(', ')} — question à la session du build, sans réparation.`
+      detail: r.refusAvantJuge
+        ? `Échange ${d.echangesDuRun} — refus maintenu : le contrôle refuse encore (${r.gate.reasons.join('; ')}) — réparation normale.`
+        : `Échange ${d.echangesDuRun} — refus levé : la réponse du build nomme la cause ; le juge a statué sans nouveau build.`
     })
-    const issue = await interrogerLeBuild(session, questionSansCause(decision.fichiers))
-    if ('echec' in issue) return echangeMaintenu(n, issue.echec)
-    const lignes = lignesDeCause(issue.reponse)
-    if (lignes.length === 0)
-      return echangeMaintenu(n, 'refus maintenu : la réponse ne donne aucune ligne de cause')
-    blocsDEchange.push(blocDEchange(n, lignes))
-    exec = buildExec()
-    return true
   }
-  /**
-   * ÉCHANGE AVANT RÉPARATION — refus du juge fait UNIQUEMENT de questions au build (
-   * 2026-10-25, étape 2 ; règles dans `gates/echange-questions-juge.ts`). Même mécanique que
-   * l'étape 1, même plafond. Rend `true` quand la réponse a rejoint le texte jugé, marquée comme
-   * donnée : le juge rejuge alors dans le même passage, sur ses propres preuves.
-   */
-  const echangerQuestionsDuJuge = async (questions: readonly string[]): Promise<boolean> => {
-    const session = sessionDuBuild
-    const empechement = empechementDEchange({ echangesDuRun, sessionDuBuild: Boolean(session) })
-    if (empechement || !session) {
-      if (empechement) push({ step: 'gate', role: 'gate', detail: empechement })
-      return false
-    }
-    echangesDuRun += 1
-    const n = echangesDuRun
-    questionsPoseesDuRun.push(...questions)
+  // Refus du juge fait UNIQUEMENT de questions (étape 2) : la réponse du build, puis le juge
+  // rejuge dans CE passage. Un seul échange par refus : un nouveau refus va en réparation.
+  if (r.questionsDuJuge && (await echangerQuestionsDuJuge(d, r.questionsDuJuge))) {
+    const n = d.echangesDuRun
+    r = await judgeAndGate(d)
+    signal?.throwIfAborted()
     push({
       step: 'gate',
       role: 'gate',
-      detail: `Échange ${n} — tenté : ${questions.length} question(s) du juge — question à la session du build, sans réparation.`
+      detail:
+        r.valid && !r.gate.blocked
+          ? `Échange ${n} — refus levé : le juge a validé après la réponse du build, sans nouveau build.`
+          : `Échange ${n} — refus maintenu : ${r.refusAvantJuge ? 'le contrôle' : 'le juge'} refuse encore après la réponse du build — réparation normale.`
     })
-    const issue = await interrogerLeBuild(session, questionsPourLeBuild(questions))
-    if ('echec' in issue) return echangeMaintenu(n, issue.echec)
-    const inutilisable = reponseInutilisable(issue.reponse)
-    if (inutilisable) return echangeMaintenu(n, `refus maintenu : ${inutilisable}`)
-    blocsDEchange.push(blocReponseAuJuge(n, questions, issue.reponse))
-    exec = buildExec()
-    return true
   }
-  /**
-   * LE PLAFOND DUR, et non plus le nombre de tentatives permises.
-   *
-   * Avant, la boucle s'arretait quand `MAX_ATTEMPTS` etait atteint — EN SILENCE. Desormais c'est le
-   * PROGRES qui decide (`arretDeLaReparation`) et ce plafond n'est qu'un garde-fou de dernier
-   * ressort : il existe parce que le budget ne bloque PAS par defaut, donc sans lui rien
-   * n'arreterait un run qui reformule indefiniment son refus. Quand il mord, il le DIT.
-   *
-   * Il est genereux par rapport aux reparations accordees (le double, au moins deux) : un run qui
-   * PROGRESSE a le droit d'aller au-dela de ce que la politique de depense provisionnait, ce qui
-   * etait precisement le reproche. Il reste fini.
-   */
-  const PLAFOND_DUR = plafondDurReparations(politique.reparations)
-  let valid = false
-  let gate!: ReturnType<typeof evaluateClosure>
-  let learningAttestations: IndependentLearningAttestation[] = []
-  /** Motifs du refus precedent : sert a reconnaitre un refus qu'un rejeu ne peut pas faire evoluer. */
-  let motifsPrecedents: string[] = []
-  /** Combien de fois DE SUITE le refus est revenu mot pour mot (tour 52fbe05f : 4). */
-  let refusIdentiquesConsecutifs = 0
-  /** Meilleure note du juge sur le run : une note qui la dépasse n'est pas un refus répété. */
-  let meilleureNote: number | undefined
-  /**
-   * Empreintes d'ORIGINE de chaque fichier TEST: designe par un juge, accumulees sur TOUT le run :
-   * jamais videes, un nouveau TEST: s'ajoute, un fichier deja releve garde sa premiere empreinte
-   * (juge independant : une passe propre ou un 2e TEST: levaient la protection).
-   */
-  const empreintesProtegees: Record<string, string | null> = {}
-  // Choix utilisateur, on repare jusqu'a ce qu'il n'y ait plus de defaut. Seul un budget
-  // BLOQUANT (reparations accordees = 0) garde l'ancienne borne ; sinon on ne sort que sur un vert
-  // ou sur un code perime (`arretDeLaReparation`).
-  // Les tests d'orchestrateur gardent l'ancien plafond (tests/reinit-couts-session.ts).
-  const jusquAuVert =
-    politique.reparations > 0 && process.env.AUTOWIN_REPARATION_BORNEE !== '1'
-  // L'objection d'étendue du DERNIER verdict du juge, et si le modèle a déjà reçu l'ordre de trancher.
-  let etenduePrecedente: string | undefined
-  let etendueTranchee = false
-  for (
-    let attempt = 0;
-    attempt <= PLAFOND_DUR || jusquAuVert;
-    attempt++
-  ) {
-    if (attempt > 0) {
-      /*
-       * UNE REPARATION REJOUE LA PHASE NOMMEE, pas `build` (un `/scout` refuse par le
-       * juge a ete « repare » par un build qui a ecrit dans un autre depot). Un `/judge` nomme n'a
-       * rien a rejouer : son verdict EST la reponse demandee.
-       */
-      if (phaseNommee === 'judge') {
-        push({
-          step: 'gate',
-          role: 'gate',
-          detail:
-            'aucune réparation : la demande nomme le juge seul, son verdict est la réponse — aucune autre phase ne se joue.'
-        })
-        break
-      }
-      const phaseDeReparation: NodePhase = phaseNommee ?? 'build'
-      // Une reprise n'est pas une primitive parallèle au graphe : elle REJOUE le vrai nœud (build,
-      // ou la phase nommée), donc son panel, sa synthèse, sa concurrence et sa télémétrie.
-      pousserContexte(
-        `reparation:${attempt}`,
-        `[RÉPARATION ${attempt}] Le gate a bloqué : ${gate.reasons.join('; ')}. Objections du juge : ${lastJudgeText || '(verdict vide)'}.${consigneTestsDuJuge(lastJudgeText)} Corrige le livrable et fournis une PREUVE d'outil (test rouge→vert / exit-code).`
-      )
-      // LE PASSAGE SE NOMME DANS LA TRACE : sans cette ligne, un run mort par epuisement ne
-      // permet pas de compter ses rejeus apres coup (objection du juge).
-      const ligneDuPassage = traceDuPassage(attempt, PLAFOND_DUR, jusquAuVert, phaseDeReparation)
-      if (ligneDuPassage) push({ step: 'gate', role: 'gate', detail: ligneDuPassage })
-      // Le nouveau passage doit recevoir le contexte complet, pas reprendre une session linéaire
-      // qui ne contient ni le verdict du juge ni, dans le cas d'un panel, les autres membres.
-      prevSessionId = undefined
-      const phasesJoueesAvantLePassage = phasesJouees
-      /**
-       * UNE REPARATION QUI NE PEUT PLUS S'EXECUTER ARRETE LA BOUCLE, ELLE N'ANNULE PAS LE TOUR.
-       *
-       * fix-ok: tour 6ba33167-9b16-4dbb-8a5f-fd40207ed80e — le build de reparation a leve
-       * « Budget d'appels provider atteint : 42 appels ». L'exception traversait toute la boucle :
-       * `orchestrate` rendait ok:false, et TOUT le travail deja juge (4 verdicts, objections
-       * comprises) disparaissait de la reponse. L'utilisateur ne voyait qu'« echec du workflow ».
-       * Desormais l'echec du passage de reparation est un MOTIF de refus nomme : le verdict et les
-       * objections du dernier juge restent dans le resultat du run.
-       */
-      // Le fichier TEST: du juge est fige pendant la reparation (piste 2 /build).
-      // fix-ok: juge independant (2 MAJEUR) : vider apres une passe propre, ou ne relever qu'a vide, laissait passer un test retouche. On accumule ; un fichier absent (null) peut etre releve plus tard.
-      for (const [cle, empreinte] of Object.entries(empreintesTestsDuJuge(lastJudgeText, workCwd))) {
-        if (empreintesProtegees[cle] == null) empreintesProtegees[cle] = empreinte
-      }
-      try {
-        await executePipelinePhase(phaseDeReparation)
-        // Le graphe reste la source de vérité après un rouge : le build de réparation est suivi de
-        // toutes les étapes dessinées avant le nouveau juge (notamment clean), pas d'un raccourci
-        // codé en dur build → judge. Une phase nommée n'a pas de graphe (`graphePourTache`) : elle
-        // est seule rejouée.
-        for (const phase of grapheBrut ? phasesApresBuildDeReparation(grapheBrut) : []) {
-          await executePipelinePhase(phase)
-        }
-      } catch (erreur) {
-        const motif = `Réparation ${attempt} interrompue (${
-          erreur instanceof Error ? erreur.message : String(erreur)
-        }) — le verdict et les objections du dernier passage restent ci-dessous.`
-        gate.reasons.push(motif)
-        push({ step: 'gate', role: 'gate', detail: motif })
-        break
-      }
-      exec = buildExec()
-      /*
-       * UNE RÉPARATION DÉJÀ PAYÉE NE REPAIE PAS SON JUGE.
-       *
-       * fix-ok: run-85d8e7f57af2-1 (redémarrage du 2026-10-01 12:54) — `phaseOutputs` est
-       * pré-rempli avec les 15 étapes reprises : le juge du premier passage voit déjà le texte
-       * final. Chaque réparation rejouée sortait ensuite par `dejaPayee` sans rien jouer, et
-       * `judgeAndGate` repayait un juge sur un texte IDENTIQUE (3 juges constatés, `phaseOutputs`
-       * resté à 15). Les verdicts intermédiaires ne sont pas des acquis : rien ne les rendait.
-       * Un passage qui n'a joué aucune phase garde donc le verdict courant, sans juge ni décompte
-       * de refus (il n'a rien tenté). Fini : chaque passage consomme au moins un acquis.
-       */
-      if (phasesJouees === phasesJoueesAvantLePassage) {
-        push({
-          step: 'gate',
-          role: 'gate',
-          detail: `Réparation ${attempt} déjà payée avant l’interruption : reprise de ses étapes, texte inchangé — aucun nouveau juge.`
-        })
-        continue
-      }
+  return r
+}
+
+async function reparer(
+  d: Dossier,
+  executePipelinePhase: ExecuterPhase,
+  budget: BudgetReparation,
+  empreintesProtegees: Record<string, string | null>,
+  attempt: number,
+  gate: IssueValidation['gate']
+): Promise<'interrompue' | 'reprise' | 'executee'> {
+  const {
+    p,
+    avis: { lastJudgeText }
+  } = d
+  const { etat, phaseNommee, push, pousserContexte, workCwd, grapheBrut, signal } = p
+  const { PLAFOND_DUR, jusquAuVert } = budget
+  if (phaseNommee === 'judge') {
+    push({
+      step: 'gate',
+      role: 'gate',
+      detail:
+        'aucune réparation : la demande nomme le juge seul, son verdict est la réponse — aucune autre phase ne se joue.'
+    })
+    return 'interrompue'
+  }
+  const phaseDeReparation: NodePhase = phaseNommee ?? 'build'
+  // Une reprise n'est pas une primitive parallèle au graphe : elle REJOUE le vrai nœud (build,
+  // ou la phase nommée), donc son panel, sa synthèse, sa concurrence et sa télémétrie.
+  pousserContexte(
+    `reparation:${attempt}`,
+    `[RÉPARATION ${attempt}] Le gate a bloqué : ${gate.reasons.join('; ')}. Objections du juge : ${lastJudgeText || '(verdict vide)'}.${consigneTestsDuJuge(lastJudgeText)} Corrige le livrable et fournis une PREUVE d'outil (test rouge→vert / exit-code).`
+  )
+  // LE PASSAGE SE NOMME DANS LA TRACE : sans cette ligne, un run mort par epuisement ne
+  // permet pas de compter ses rejeus apres coup (objection du juge).
+  const ligneDuPassage = traceDuPassage(attempt, PLAFOND_DUR, jusquAuVert, phaseDeReparation)
+  if (ligneDuPassage) push({ step: 'gate', role: 'gate', detail: ligneDuPassage })
+  // Le nouveau passage doit recevoir le contexte complet, pas reprendre une session linéaire
+  // qui ne contient ni le verdict du juge ni, dans le cas d'un panel, les autres membres.
+  etat.prevSessionId = undefined
+  const phasesJoueesAvantLePassage = etat.phasesJouees
+  // Une réparation ne peut retirer un test protégé par un passage précédent.
+  for (const [cle, empreinte] of Object.entries(empreintesTestsDuJuge(lastJudgeText, workCwd))) {
+    if (empreintesProtegees[cle] == null) empreintesProtegees[cle] = empreinte
+  }
+  try {
+    await executePipelinePhase(phaseDeReparation)
+    // Le graphe reste la source de vérité après un rouge : le build de réparation est suivi de
+    // toutes les étapes dessinées avant le nouveau juge (notamment clean), pas d'un raccourci
+    // codé en dur build → judge. Une phase nommée n'a pas de graphe (`graphePourTache`) : elle
+    // est seule rejouée.
+    for (const phase of grapheBrut ? phasesApresBuildDeReparation(grapheBrut) : []) {
+      await executePipelinePhase(phase)
     }
-    const verdictDuPassagePrecedent = attempt > 0 ? lastJudgeMemoire : ''
-    let r = await judgeAndGate()
-    // Le coordinateur reçoit le premier refus. Ni échange, ni réparation, ni capitalisation.
-    if (jugementPlan) {
-      valid = r.valid
-      gate = r.gate
-      break
-    }
-    // Refus « sans cause » seul : une question au build, puis contrôle + juge dans CE passage.
-    if (r.refusAvantJuge && (await echangerAvantReparation(r.gate.reasons))) {
-      r = await judgeAndGate()
-      push({
-        step: 'gate',
-        role: 'gate',
-        detail: r.refusAvantJuge
-          ? `Échange ${echangesDuRun} — refus maintenu : le contrôle refuse encore (${r.gate.reasons.join('; ')}) — réparation normale.`
-          : `Échange ${echangesDuRun} — refus levé : la réponse du build nomme la cause ; le juge a statué sans nouveau build.`
-      })
-    }
-    // Refus du juge fait UNIQUEMENT de questions (étape 2) : la réponse du build, puis le juge
-    // rejuge dans CE passage. Un seul échange par refus : un nouveau refus va en réparation.
-    if (r.questionsDuJuge && (await echangerQuestionsDuJuge(r.questionsDuJuge))) {
-      const n = echangesDuRun
-      r = await judgeAndGate()
-      push({
-        step: 'gate',
-        role: 'gate',
-        detail:
-          r.valid && !r.gate.blocked
-            ? `Échange ${n} — refus levé : le juge a validé après la réponse du build, sans nouveau build.`
-            : `Échange ${n} — refus maintenu : ${r.refusAvantJuge ? 'le contrôle' : 'le juge'} refuse encore après la réponse du build — réparation normale.`
-      })
-    }
-    valid = r.valid
-    gate = r.gate
-    // Une reparation qui a retouche le test designe par le juge ne clot jamais en vert.
-    // fix-ok: lastJudgeText est remplacé par le nouveau jugement, donc on garde le texte d'avant réparation ; le refus doit tomber entre gate = r.gate et if (!gate.blocked), seul point de décision du vert.
-    const motifsTest = motifsTestModifie(empreintesProtegees, empreintesDesFichiers(Object.keys(empreintesProtegees)))
-    if (motifsTest.length > 0) {
-      valid = false
-      gate = { ...gate, blocked: true, reasons: [...gate.reasons, ...motifsTest] }
-      for (const motif of motifsTest) push({ step: 'gate', role: 'gate', detail: motif })
-    }
-    learningAttestations = r.learningAttestations
-    if (!gate.blocked) {
-      /*
-       * CAPITALISATION APRES LE GATE — jamais avant, et seulement sur un verdict qui PASSE.
-       *
-       * `learn` ne peut pas etre un noeud de la marche : un juge joue par le marcheur PUIS par le
-       * gate final produit deux appels identiques, et un juge non terminal fait
-       * consommer au marcheur le budget de retour que la boucle de reparation relit ensuite
-       * (mesure du 2026-08-25 : `correctif` a 3 passages build la ou le profil en annonce 1).
-       * `estJugeTerminal` ignore donc l'arete vers `learn`, et c'est ICI qu'elle se joue.
-       *
-       * TROIS bornes, chacune fermant une facon de nuire :
-       *   - seulement si le profil le DECLARE (`noeudsApresJuge`) — opt-in, car cela
-       *     coute un appel fournisseur et `eclair` promet « aucun ceremonial » ;
-       *   - seulement sur gate NON BLOQUE — on ne tire pas de lecon d'un travail refuse ;
-       *   - une panne de capitalisation NE ROUGIT PAS le run : la lecon n'est pas le livrable, et
-       *     faire echouer un travail valide parce que le Brain a hoquete serait un faux rouge.
-       *     `valid` et `gate` ne sont plus touches apres ce point.
-       */
-      // Sans graphe (run mono-phase) : cf. `phasesApresJugeHorsGraphe` (task-regime.ts).
-      const apresGate: NodePhase[] = graphePilote
-        ? noeudsApresJuge(graphePilote)
-            .map((id) => graphePilote.nodes.find((n) => n.id === id)?.phase)
-            .filter((phase): phase is NodePhase => phase !== undefined)
-        : phasesApresJugeHorsGraphe(task)
-      // Un silence n'est pas une explication : quand la chaine ne se joue pas, la trace DIT laquelle
-      // des deux causes a mordu (verdict non vert / aucun noeud learn declare).
-      const motifSansChaine = motifChaineApresJugeNonJouee({
-        noeudsDeclares: apresGate,
-        gateBloque: false
-      })
-      if (motifSansChaine) push({ step: 'gate', role: 'gate', detail: motifSansChaine })
-      // Piste 3 : le résultat validé part AVANT learn/salvage — voir shared/resultat-valide.ts.
-      if (apresGate.length > 0) {
-        push(
-          etapeResultatValide(
-            resultatAvecReservesDuJuge(texteRendu(), reservesDuJuge)
-          )
-        )
-      }
-      for (const phaseApresGate of apresGate) {
-        try {
-          await executePipelinePhase(phaseApresGate)
-        } catch (erreur) {
-          push({
-            step: 'exec',
-            role: 'subagent',
-            detail: `${phaseApresGate} impossible (${
-              erreur instanceof Error ? erreur.message : String(erreur)
-            }) — le verdict du run n'en est pas affecte`
-          })
-        }
-      }
-      break
-    }
-    /**
-     * LE PROGRES decide, le plafond n'est qu'un garde-fou — et les DEUX se disent.
-     *
-     * Un refus qui CHANGE d'un passage a l'autre est un progres : on continue, meme au-dela des
-     * reparations provisionnees. Un refus identique et entierement hors de portee de build ne peut
-     * pas evoluer : on s'arrete (mesure : 3 passages, le meme refus mot pour mot, 2 min
-     * brulees). Et si le plafond dur mord, il le DIT — avant, cette sortie etait muette, si bien
-     * qu'un run rendait « bloque » sans qu'on sache s'il avait renonce faute de progres ou faute de
-     * tours.
-     */
-    /*
-     * OBJECTION D'ÉTENDUE RÉPÉTÉE → LE MODÈLE TRANCHE, SANS PAUSE (règles dans
-     * `gates/etendue-repetee.ts`). Quatre refus « ta demande n'est pas remplie »
-     * ont relancé quatre réparations, en mode jusqu'au vert, sans que personne ne décide.
-     * Seul un verdict RENDU par le juge dans ce passage compte : un refus du contrôle avant le juge
-     * laisse `lastJudgeText` sur le verdict précédent. Le frein du refus répété n'est PAS remis à
-     * zéro : si la même objection revient après la décision, c'est lui qui arrête la boucle.
-     */
-    if (!r.refusAvantJuge) {
-      const etendueCourante = objectionDEtendue(lastJudgeText)
-      const trancher = doitTrancherLEtendue({
-        jusquAuVert,
-        dejaTranchee: etendueTranchee,
-        courante: etendueCourante,
-        precedente: etenduePrecedente
-      })
-      etenduePrecedente = etendueCourante
-      if (trancher && etendueCourante) {
-        etendueTranchee = true
-        pousserContexte('decisionEtendue', consigneDeDecisionDEtendue(etendueCourante))
-        push({ step: 'gate', role: 'gate', detail: ligneDeDecisionDEtendue(etendueCourante) })
-      }
-    }
-    const passage = deciderDuPassage({
-      attempt,
-      reparationsAccordees: politique.reparations,
-      plafondDur: PLAFOND_DUR,
-      motifPlafond: politique.motif,
-      motifsCourants: gate.reasons,
-      etat: { motifsPrecedents, refusIdentiquesConsecutifs, meilleureNote },
-      // Seule la note rendue DANS ce passage compte : un refus avant le juge laisse
-      // `lastJudgeText` sur le verdict précédent.
-      noteDuJuge: r.refusAvantJuge ? undefined : noteDuJuge(lastJudgeText),
-      // fix-ok: tour 82a4f5d1-d92f-4d73-9f6f-cac70db65ecb — 14 reparations refusees
-      // parce que out/main/index.js (11:06) etait plus ancien que les correctifs commites
-      // (11:11-11:31) : le code qui jugeait n'etait pas celui qu'on reparait. La boucle le NOMME
-      // desormais au lieu de bruler un build et un panel de juge par passage.
-      bundlePerime: mesureBundlePerime(process.cwd()),
+  } catch (erreur) {
+    signal?.throwIfAborted()
+    const motif = `Réparation ${attempt} interrompue (${
+      erreur instanceof Error ? erreur.message : String(erreur)
+    }) — le verdict et les objections du dernier passage restent ci-dessous.`
+    gate.reasons.push(motif)
+    push({ step: 'gate', role: 'gate', detail: motif })
+    return 'interrompue'
+  }
+  d.exec = d.buildExec()
+  if (etat.phasesJouees === phasesJoueesAvantLePassage) {
+    push({
+      step: 'gate',
+      role: 'gate',
+      detail: `Réparation ${attempt} déjà payée avant l’interruption : reprise de ses étapes, texte inchangé — aucun nouveau juge.`
+    })
+    return 'reprise'
+  }
+  return 'executee'
+}
+
+interface SuiviReparation {
+  progres: EtatDeBoucleDeReparation
+  etendueTranchee: boolean
+  etenduePrecedente?: string
+}
+
+function deciderSuite(
+  { p: { pousserContexte, push }, avis }: Dossier,
+  budget: BudgetReparation,
+  suivi: SuiviReparation,
+  attempt: number,
+  r: IssueValidation,
+  verdictDuPassagePrecedent: string
+): string | undefined {
+  const { jusquAuVert, PLAFOND_DUR, politique } = budget
+  const { lastJudgeText, lastJudgeMemoire, panneDesJuges } = avis
+  const { gate } = r
+  // Un refus avant jugement ne doit pas compter une deuxième fois le verdict précédent.
+  if (!r.refusAvantJuge) {
+    const etendueCourante = objectionDEtendue(lastJudgeText)
+    const trancher = doitTrancherLEtendue({
       jusquAuVert,
-      ...(panneDesJuges ? { panneDesJuges } : {}),
-      // fix-ok: la boucle juge-réparation relançait un passage quand le juge rendait VALIDE avec les MÊMES réserves MINEUR (107 passages sur 109 après validation) ; arrêt décidé par le code, jamais par le juge
-      reservesMineuresFigees: reservesMineuresFigees(
-        attempt,
-        lastJudgeMemoire,
-        verdictDuPassagePrecedent
-      )
+      dejaTranchee: suivi.etendueTranchee,
+      courante: etendueCourante,
+      precedente: suivi.etenduePrecedente
     })
-    if (passage.arret) {
-      // Au frein du refus répété, des remarques mineures seules ne jettent pas le travail : il est
-      // livré avec ses réserves (`reservesLivreesAuFrein`). Le refus doit venir du verdict SEUL.
-      const refusDuVerdict = evaluateClosure({
-        status: 'green',
-        dod: dodDuVerdict(false, lastJudgeText),
-        travauxNonLivres: []
-      }).reasons
-      const reservesAuFrein = reservesLivreesAuFrein({
-        arret: passage.arret,
-        verdictDuPassage: r.refusAvantJuge ? undefined : lastJudgeText,
-        refusDuVerdictSeul:
-          gate.reasons.length === refusDuVerdict.length &&
-          gate.reasons.every((motif, i) => motif === refusDuVerdict[i])
-      })
-      if (reservesAuFrein.length > 0) {
-        valid = true
-        gate = { blocked: false, reasons: [] }
-        reservesDuJuge = reservesAuFrein
-        livreAuFrein = true
-        push({ step: 'gate', role: 'gate', detail: ligneDeLivraisonAuFrein(reservesAuFrein) })
+    suivi.etenduePrecedente = etendueCourante
+    if (trancher && etendueCourante) {
+      suivi.etendueTranchee = true
+      pousserContexte('decisionEtendue', consigneDeDecisionDEtendue(etendueCourante))
+      push({ step: 'gate', role: 'gate', detail: ligneDeDecisionDEtendue(etendueCourante) })
+    }
+  }
+  const passage = deciderDuPassage({
+    attempt,
+    reparationsAccordees: politique.reparations,
+    plafondDur: PLAFOND_DUR,
+    motifPlafond: politique.motif,
+    motifsCourants: gate.reasons,
+    etat: suivi.progres,
+    // Seule la note rendue DANS ce passage compte : un refus avant le juge laisse
+    // `lastJudgeText` sur le verdict précédent.
+    noteDuJuge: r.refusAvantJuge ? undefined : noteDuJuge(lastJudgeText),
+    bundlePerime: mesureBundlePerime(process.cwd()),
+    jusquAuVert,
+    ...(panneDesJuges ? { panneDesJuges } : {}),
+    // fix-ok: la boucle juge-réparation relançait un passage quand le juge rendait VALIDE avec les MÊMES réserves MINEUR (107 passages sur 109 après validation) ; arrêt décidé par le code, jamais par le juge
+    reservesMineuresFigees: reservesMineuresFigees(
+      attempt,
+      lastJudgeMemoire,
+      verdictDuPassagePrecedent
+    )
+  })
+  suivi.progres = passage.etatSuivant
+  return passage.arret
+}
+
+function conclureAuFrein(
+  { avis, p: { push } }: Dossier,
+  r: IssueValidation,
+  arret: string
+): IssueValidation {
+  const { gate } = r
+  const { lastJudgeText } = avis
+  // Au frein du refus répété, des remarques mineures seules ne jettent pas le travail : il est
+  // livré avec ses réserves (`reservesLivreesAuFrein`). Le refus doit venir du verdict SEUL.
+  const refusDuVerdict = evaluateClosure({
+    status: 'green',
+    dod: dodDuVerdict(false, lastJudgeText),
+    travauxNonLivres: []
+  }).reasons
+  const reservesAuFrein = reservesLivreesAuFrein({
+    arret,
+    verdictDuPassage: r.refusAvantJuge ? undefined : lastJudgeText,
+    refusDuVerdictSeul:
+      gate.reasons.length === refusDuVerdict.length &&
+      gate.reasons.every((motif, i) => motif === refusDuVerdict[i])
+  })
+  if (reservesAuFrein.length > 0) {
+    avis.reservesDuJuge = reservesAuFrein
+    avis.livreAuFrein = true
+    push({ step: 'gate', role: 'gate', detail: ligneDeLivraisonAuFrein(reservesAuFrein) })
+    return { ...r, valid: true, gate: { blocked: false, reasons: [] } }
+  }
+  gate.reasons.push(arret)
+  push({ step: 'gate', role: 'gate', detail: arret })
+  return r
+}
+
+async function controlerEtPoursuivre(
+  d: Dossier,
+  executePipelinePhase: ExecuterPhase,
+  r: IssueValidation,
+  empreintesProtegees: Record<string, string | null>
+): Promise<IssueValidation> {
+  const {
+    p: { signal, graphePilote, task, push },
+    avis: { reservesDuJuge }
+  } = d
+  let valid = r.valid
+  let gate = r.gate
+  const actuelles = empreintesDesFichiers(Object.keys(empreintesProtegees))
+  const motifsTest = motifsTestModifie(empreintesProtegees, actuelles)
+  if (motifsTest.length > 0) {
+    valid = false
+    gate = { ...gate, blocked: true, reasons: [...gate.reasons, ...motifsTest] }
+    for (const motif of motifsTest) push({ step: 'gate', role: 'gate', detail: motif })
+  }
+  if (!gate.blocked) {
+    const apresGate: NodePhase[] = graphePilote
+      ? noeudsApresJuge(graphePilote)
+          .map((id) => graphePilote.nodes.find((n) => n.id === id)?.phase)
+          .filter((phase): phase is NodePhase => phase !== undefined)
+      : phasesApresJugeHorsGraphe(task)
+    // Un silence n'est pas une explication : quand la chaine ne se joue pas, la trace DIT laquelle
+    // des deux causes a mordu (verdict non vert / aucun noeud learn declare).
+    const motifSansChaine = motifChaineApresJugeNonJouee({
+      noeudsDeclares: apresGate,
+      gateBloque: false
+    })
+    if (motifSansChaine) push({ step: 'gate', role: 'gate', detail: motifSansChaine })
+    // Piste 3 : le résultat validé part AVANT learn/salvage — voir shared/resultat-valide.ts.
+    if (apresGate.length > 0) {
+      push(etapeResultatValide(resultatAvecReservesDuJuge(texteRendu(d), reservesDuJuge)))
+    }
+    for (const phaseApresGate of apresGate) {
+      try {
+        await executePipelinePhase(phaseApresGate)
+      } catch (erreur) {
+        signal?.throwIfAborted()
+        push({
+          step: 'exec',
+          role: 'subagent',
+          detail: `${phaseApresGate} impossible (${
+            erreur instanceof Error ? erreur.message : String(erreur)
+          }) — le verdict du run n'en est pas affecte`
+        })
+      }
+    }
+  }
+  return { ...r, valid, gate }
+}
+
+async function validerAvecReparations(
+  d: Dossier,
+  executePipelinePhase: ExecuterPhase
+): Promise<IssueValidation> {
+  const { jugementPlan, push, graphePilote, signal } = d.p
+  const budget = budgetReparation(
+    d.p.task,
+    d.p.grapheBrut,
+    d.p.orch.deps.currentExecutionQuote?.()?.limits,
+    process.env.AUTOWIN_REPARATION_BORNEE === '1'
+  )
+  if (budget.politique.motif) push({ step: 'gate', role: 'gate', detail: budget.politique.motif })
+  const { PLAFOND_DUR, jusquAuVert, graphRecoveries, enforceSpend } = budget
+  const suivi: SuiviReparation = {
+    progres: { motifsPrecedents: [], refusIdentiquesConsecutifs: 0 },
+    etendueTranchee: false
+  }
+  const empreintesProtegees: Record<string, string | null> = {}
+  // Dans un plan, le coordinateur reçoit le premier résultat, sans échange ni capitalisation.
+  let issue: IssueValidation | undefined
+  if (jugementPlan) {
+    const { valid, gate } = await judgeAndGate(d)
+    issue = { valid, gate, learningAttestations: [] }
+  } else {
+    for (let attempt = 0; attempt <= PLAFOND_DUR || jusquAuVert; attempt++) {
+      signal?.throwIfAborted()
+      if (issue) {
+        const action = await reparer(
+          d,
+          executePipelinePhase,
+          budget,
+          empreintesProtegees,
+          attempt,
+          issue.gate
+        )
+        if (action === 'interrompue') break
+        if (action === 'reprise') continue
+      }
+      const precedent = attempt > 0 ? d.avis.lastJudgeMemoire : ''
+      const examen = await validerAvecEchanges(d)
+      signal?.throwIfAborted()
+      issue = await controlerEtPoursuivre(d, executePipelinePhase, examen, empreintesProtegees)
+      if (!issue.gate.blocked) break
+      const arret = deciderSuite(d, budget, suivi, attempt, issue, precedent)
+      if (arret) {
+        issue = conclureAuFrein(d, issue, arret)
         break
       }
-      gate.reasons.push(passage.arret)
-      /**
-       * LE MOTIF EST AUSSI POUSSE DANS LA TRACE, et pas seulement dans le resultat.
-       *
-       * Defaut trouve sur le run reel : le motif etait ajoute a `gate.reasons` APRES que
-       * la ligne « Arrete au controle final » ait deja ete poussee. Il atteignait donc le resultat
-       * du run mais JAMAIS la trace — la revendication « une borne qui mord doit se dire » n'etait
-       * tenue qu'a moitie, et c'est precisement la moitie que l'on relit apres coup.
-       */
-      push({ step: 'gate', role: 'gate', detail: passage.arret })
-      break
     }
-    refusIdentiquesConsecutifs = passage.etatSuivant.refusIdentiquesConsecutifs
-    motifsPrecedents = passage.etatSuivant.motifsPrecedents
-    meilleureNote = passage.etatSuivant.meilleureNote
   }
+  if (!issue) throw new Error('Aucun contrôle de clôture exécuté')
+  const { gate } = issue
   if (gate.blocked && !jugementPlan) {
     const motifBloque = motifChaineApresJugeNonJouee({
       noeudsDeclares: graphePilote ? noeudsApresJuge(graphePilote) : [],
@@ -3424,12 +3532,30 @@ ${CONTRAT_QUESTIONS_AU_BUILD}`
       'Reprise automatique desactivee : une strategie nouvelle doit etre fournie avant un nouvel appel.'
     )
   }
+  return issue
+}
 
+function resultatDuParcours(
+  d: Dossier,
+  { valid, gate, learningAttestations }: IssueValidation
+): OrchestrationResult {
+  const { p, avis, cheminDuLivrableEntierDuRun } = d
+  const {
+    orch,
+    task,
+    phaseOutputs,
+    trace,
+    etat: { failedTasks, skippedTasks },
+    brain: { brainQuery, brainRetrievedAt, navigation, brainContext }
+  } = p
+  const { reservesDuJuge, livreAuFrein, lastJudgeText, dernierVerdictLu, defautsDeLaRelecture } =
+    avis
+  const notesBrainDeposees = p.outils.notesDeposees()
   return {
     task,
     // Les MINEUR gardés sur un `/scout` nommé suivent le résultat rendu (vide sinon).
     result: resultatAvecReservesDuJuge(
-      texteRendu(),
+      texteRendu(d),
       valid && !gate.blocked ? reservesDuJuge : [],
       livreAuFrein
     ),
@@ -3452,10 +3578,10 @@ ${CONTRAT_QUESTIONS_AU_BUILD}`
     ...(notesBrainDeposees > 0 ? { notesBrainDeposees } : {}),
     brainQuery,
     brainRetrievedAt,
-    brainNavigation: scopedBrain.navigation,
+    brainNavigation: navigation,
     brainInjectedChars: brainContext.length,
     costUsd: costOfTrace(trace),
-    quote: this.deps.currentExecutionQuote?.(),
+    quote: orch.deps.currentExecutionQuote?.(),
     trace,
     failedTasks,
     skippedTasks

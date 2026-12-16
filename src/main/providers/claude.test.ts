@@ -1,9 +1,12 @@
 import { EventEmitter } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import * as fichiers from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PromptEnvelope } from './types'
+import type { PromptEnvelope, SendOptions, StreamChunk } from './types'
+import * as masquage from '../runs/masquage-sur-disque'
+import { evidenceDeLErreur } from './evidence-portee-par-erreur'
 import { configureClaudeActiveAccountId, configureClaudeCompteDuFil } from './claude-accounts'
 import { droitFast, releverDroitsFast } from './fast-mode'
 import { EXCLUSIONS_COFFRE } from './cles-du-coffre'
@@ -24,7 +27,10 @@ const spawnCapture = vi.hoisted(() => ({
   pendantReglages: undefined as (() => void) | undefined,
   settings: undefined as Record<string, unknown> | undefined,
   stdin: '',
-  stdoutEvents: [] as Array<Record<string, unknown>>
+  stdoutEvents: [] as Array<Record<string, unknown>>,
+  reliquat: '',
+  echecLancement: false,
+  avantFermeture: undefined as (() => void) | undefined
 }))
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()
@@ -60,8 +66,13 @@ vi.mock('node:child_process', async (importOriginal) => ({
     child.exitCode = null
     // Émet les événements demandés par le test, ou un `result` minimal par défaut.
     setTimeout(() => {
+      if (spawnCapture.echecLancement) {
+        child.emit('error', new Error('spawn ENOENT'))
+        child.emit('close', -4058)
+        return
+      }
       const events = spawnCapture.stdoutEvents.splice(0)
-      if (!events.length)
+      if (!events.length && !spawnCapture.reliquat)
         events.push({ type: 'result', result: 'ok', session_id: 's', is_error: false })
       for (const event of events) {
         const emitted =
@@ -79,6 +90,8 @@ vi.mock('node:child_process', async (importOriginal) => ({
             : event
         stdout.emit('data', Buffer.from(`${JSON.stringify(emitted)}\n`))
       }
+      if (spawnCapture.reliquat) stdout.emit('data', Buffer.from(spawnCapture.reliquat))
+      spawnCapture.avantFermeture?.()
       child.emit('close', 0)
     }, 0)
     return child
@@ -87,6 +100,190 @@ vi.mock('node:child_process', async (importOriginal) => ({
 
 beforeEach(() => {
   spawnCapture.stdoutEvents = []
+  spawnCapture.reliquat = ''
+  spawnCapture.echecLancement = false
+  spawnCapture.avantFermeture = undefined
+})
+
+describe('ClaudeCliAdapter — séquences locales sur le flux de send', () => {
+  const usage = { input_tokens: 4, output_tokens: 2, cache_read_input_tokens: 6 }
+  const assistant = (...content: unknown[]) => ({
+    type: 'assistant',
+    message: { id: 'm', model: 'modele-local', content }
+  })
+  const ecriture = assistant({
+    type: 'tool_use',
+    name: 'Edit',
+    id: 'edition',
+    input: { file_path: 'local.ts', old_string: 'avant', new_string: 'après' }
+  })
+  const retour = { type: 'tool_result', tool_use_id: 'edition', content: 'écrit' }
+  const jouer = async (evenements: Record<string, unknown>[], options: SendOptions = {}) => {
+    spawnCapture.stdoutEvents = evenements
+    const flux = new ClaudeCliAdapter({ bin: 'claude-simule' }).send(
+      [{ role: 'user', content: 'test local' }],
+      options
+    )
+    const morceaux: StreamChunk[] = []
+    let suite = await flux.next()
+    while (!suite.done) {
+      morceaux.push(suite.value)
+      suite = await flux.next()
+    }
+    return { morceaux, resultat: suite.value }
+  }
+
+  beforeEach(() => {
+    vi.stubEnv('AUTOWIN_DETACHED_RUNS', '0')
+    vi.spyOn(masquage, 'masquerSessionClaude').mockResolvedValue(0)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+  })
+
+  it('ne nettoie qu’une fois les réglages quand le processus ne démarre pas', async () => {
+    const suppressions = vi.spyOn(fichiers, 'rm')
+    spawnCapture.echecLancement = true
+    await expect(jouer([])).rejects.toThrow('spawn ENOENT')
+    const reglages = spawnCapture.args[spawnCapture.args.indexOf('--settings') + 1]
+    const appels = suppressions.mock.calls.filter(
+      ([dossier]) => join(String(dossier), 'settings.json') === reglages
+    )
+    expect(appels).toHaveLength(1)
+    expect(existsSync(reglages)).toBe(false)
+  })
+
+  it('reprend le cumul de notification sans publier son texte et compte les deux résultats', async () => {
+    const session_id = 'session-locale'
+    const fin = { type: 'result', session_id, usage }
+    const delta = (partie: object) => ({
+      type: 'stream_event',
+      event: { type: 'content_block_delta', delta: partie }
+    })
+    const { morceaux, resultat } = await jouer(
+      [
+        { type: 'system', subtype: 'init', session_id },
+        { ...fin, origin: { kind: 'task-notification' }, result: 'ancien', total_cost_usd: 10 },
+        delta({ type: 'thinking_delta', thinking: 'raison' }),
+        delta({ type: 'text_delta', text: 'aperçu' }),
+        assistant({ type: 'thinking', thinking: 'raison' }, { type: 'text', text: 'un' }),
+        { ...fin, result: 'un', total_cost_usd: 10.25 },
+        assistant({ type: 'text', text: 'deux' }),
+        { ...fin, result: 'deux', total_cost_usd: 10.75 }
+      ],
+      { resumeSessionId: session_id, texteEnDirect: true }
+    )
+    expect(morceaux).toEqual([
+      { delta: '', reasoning: 'raison' },
+      { delta: '', apercu: 'aperçu' },
+      { delta: 'un' },
+      { delta: '\n\ndeux' }
+    ])
+    expect(resultat).toMatchObject({
+      sessionId: session_id,
+      text: 'un\n\ndeux',
+      thinking: 'raison',
+      model: 'modele-local',
+      usage: { inputTokens: 20, outputTokens: 4, cacheReadTokens: 12, costUsd: 0.75 }
+    })
+    expect(resultat.usage).not.toHaveProperty('derniereEntree')
+  })
+
+  it('apparie dans l’ordre des retours, ignore un doublon et garde la preuve de l’écriture', async () => {
+    const { morceaux, resultat } = await jouer([
+      ecriture,
+      assistant({ type: 'tool_use', name: 'Read', id: 'lecture', input: { file_path: 'a.ts' } }),
+      {
+        type: 'user',
+        message: { content: [{ ...retour, tool_use_id: 'lecture', content: 'lu' }, retour, retour] }
+      },
+      assistant({ type: 'text', text: 'suite' }),
+      { type: 'result', result: 'suite' }
+    ])
+    expect(morceaux.map((x) => x.status ?? x.delta)).toEqual([
+      'Edit · local.ts',
+      'Read · a.ts',
+      expect.stringMatching(/^Read terminé/),
+      expect.stringMatching(/^Edit terminé/),
+      'suite'
+    ])
+    expect(resultat.executionEvidence).toMatchObject([
+      { type: 'Read', kind: 'inspection', stdout: 'lu', ok: true },
+      { type: 'Edit', kind: 'mutation', stdout: 'écrit', ok: true, paths: ['local.ts'] }
+    ])
+    expect(resultat.executionEvidence?.[1].writtenLineFingerprints).toHaveLength(1)
+  })
+
+  it('garde la raison de l’annulation et les écritures déjà observées', async () => {
+    const arret = new AbortController()
+    spawnCapture.avantFermeture = () => arret.abort('arrêt demandé localement')
+    const erreur = await jouer([ecriture, { type: 'user', message: { content: [retour] } }], {
+      signal: arret.signal
+    }).catch((e: unknown) => e)
+    expect(erreur).toBeInstanceOf(Error)
+    expect(String(erreur)).toContain('arrêt demandé localement')
+    expect(evidenceDeLErreur(erreur)).toMatchObject([{ kind: 'mutation', ok: true }])
+  })
+
+  it('ignore une dernière ligne tronquée et restitue le diagnostic sans inventer de coût', async () => {
+    spawnCapture.reliquat = '{"type":"result","total_cost_usd":9'
+    const { morceaux, resultat } = await jouer([
+      {
+        type: 'assistant',
+        message: { model: '<synthetic>', content: [{ type: 'text', text: 'coupure' }] }
+      }
+    ])
+    expect(morceaux).toEqual([{ delta: 'coupure' }])
+    expect(resultat.text).toBe('coupure')
+    expect(resultat.usage).toBeUndefined()
+    expect(resultat.model).toBeUndefined()
+  })
+
+  it('lit le premier événement après une marque UTF-8 et conserve la session', async () => {
+    const fin = { type: 'result', session_id: 'locale', result: 'réponse', usage }
+    spawnCapture.reliquat = '\uFEFF' + JSON.stringify(fin) + '\r\n'
+    const { resultat } = await jouer([])
+    expect(resultat).toMatchObject({ sessionId: 'locale', text: 'réponse' })
+    expect(masquage.masquerSessionClaude).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 'locale' })
+    )
+  })
+
+  it('masque aussi la session identifiée par un dernier résultat sans saut de ligne', async () => {
+    spawnCapture.reliquat = JSON.stringify({
+      type: 'result',
+      session_id: 'derniere',
+      result: 'fin',
+      usage
+    })
+    const { resultat } = await jouer([assistant({ type: 'text', text: 'fin' })])
+    expect(resultat.sessionId).toBe('derniere')
+    expect(masquage.masquerSessionClaude).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 'derniere' })
+    )
+  })
+
+  it('ne répare que la commande complète, même avec chaînes échappées et objets imbriqués', async () => {
+    const json = JSON.stringify({ name: 'local', args: { liste: [{ texte: '}"\\{' }, '\\'] } })
+    const erreur = {
+      type: 'result',
+      is_error: true,
+      subtype: 'error_during_execution',
+      terminal_reason: 'malformed_tool_use_exhausted',
+      total_cost_usd: 0.5,
+      usage
+    }
+    const tentative = (objet: string) =>
+      assistant({ type: 'text', text: '<cmd>' + objet + '</invoke>' })
+    const { resultat } = await jouer([tentative(json), erreur])
+    expect(resultat.text).toBe('<cmd>' + json + '</cmd>')
+    await expect(jouer([tentative(json.slice(0, -1)), erreur])).rejects.toMatchObject({
+      code: 'error_during_execution',
+      retryable: false,
+      usage: { costUsd: 0.5 }
+    })
+  })
 })
 
 describe('ClaudeCliAdapter — Fast en mode non interactif', () => {

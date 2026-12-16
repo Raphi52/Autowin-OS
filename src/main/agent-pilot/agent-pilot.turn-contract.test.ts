@@ -42,15 +42,12 @@ const snapshotForPrompt = async (): Promise<PromptSnapshot> => ({
   conversationsCount: 0
 })
 
-/**
- * Le corps du tour de chat a ete SORTI de `src/main/index.ts` vers `src/main/chat/run-pilot-chat.ts`
- * (deplacement mecanique, comportement inchange). Ces contrats lisent donc les DEUX fichiers : le
- * cablage reste dans `index.ts`, la logique du tour vit dans le module extrait.
- */
+/** L'identité du modèle est commune à la mesure des coûts et à l'activité. */
 const sourceDuTourDeChat = (): string =>
   [
     readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8'),
-    readFileSync(join(process.cwd(), 'src/main/chat/run-pilot-chat.ts'), 'utf8')
+    readFileSync(join(process.cwd(), 'src/main/chat/run-pilot-chat.ts'), 'utf8'),
+    readFileSync(join(process.cwd(), 'src/main/chat/pilot-activite.ts'), 'utf8')
   ].join('\n')
 
 describe('AgentPilot turn contract', () => {
@@ -395,7 +392,10 @@ describe('AgentPilot turn contract', () => {
       /appendConvActivity\(conversationId, \{[\s\S]*?kind: 'chat',[\s\S]*?\}\)/
     )?.[0]
 
-    const normalizedActivityBlock = activityBlock?.replace(/\s+/g, ' ')
+    expect(activityBlock).toContain('...this.identite')
+    const normalizedActivityBlock = source
+      .match(/get identite\(\): Identite \{[\s\S]*?\n {2}\}/)?.[0]
+      .replace(/\s+/g, ' ')
     expect(normalizedActivityBlock).toContain(
       'model: turnResolvedModel ?? turnPromptIdentity?.model ?? turnRuntimeBinding.model'
     )

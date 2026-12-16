@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { RoleBinding, ReasoningEffort } from '../profil/roles'
 import { effortParDefautDeLEtape, resolvePhaseBinding } from '../profil/roles'
@@ -29,6 +29,7 @@ import { run } from './orchestrator-run'
 import { runGreedyPipeline, greedyJudgeAndGate, runGreedyBuildPhase } from './orchestrator-parcours-glouton'
 import { runInner } from './orchestrator-parcours-sequentiel'
 export * from './orchestrator-contrats'
+export { citationIntrouvableSurDisque } from './citation-sur-disque'
 
 export class Orchestrator {
   readonly causalWatchPathsByRun = new Map<string, readonly string[]>()
@@ -642,7 +643,12 @@ export class Orchestrator {
     onRetry?: (note: string) => void,
     signal?: AbortSignal
   ): Promise<T> {
-    return retryOnTransientOverload(send, {
+    // L'arrêt peut arriver pendant le délai de surcharge, après le contrôle sur l'erreur.
+    const tentative = (): Promise<T> => {
+      signal?.throwIfAborted()
+      return send()
+    }
+    return retryOnTransientOverload(tentative, {
       ...(this.deps.sleep ? { sleep: this.deps.sleep } : {}),
       ...(signal ? { signal } : {}),
       onRetry: ({ attempt, attempts, delayMs, message, cause }) =>
@@ -660,10 +666,11 @@ export class Orchestrator {
     role: string,
     provider: string,
     model: string | undefined,
-    send: () => Promise<T>
+    send: () => Promise<T>,
+    signal?: AbortSignal
   ): Promise<T> {
     try {
-      return await this.sendSurvivingOverload(send)
+      return await this.sendSurvivingOverload(send, undefined, signal)
     } catch (error) {
       throw new Error(
         explainRoleFailure(label, role, {
@@ -689,22 +696,5 @@ export class Orchestrator {
   async runInner(...args: Parameters<typeof runInner>): ReturnType<typeof runInner> {
     await this.prechargerOraclesDuRun(args[1], args[8] ?? '')
     return runInner.apply(this, args)
-  }
-}
-
-/**
- * Une citation `chemin:ligne` d'un cadrage est-elle introuvable dans le workspace ? Lecture seule.
- * Un chemin absolu ou hors du workspace n'est pas juge (non resoluble ici) : jamais reclasse.
- */
-export function citationIntrouvableSurDisque(racine: string, chemin: string, ligne?: number): boolean {
-  if (isAbsolute(chemin)) return false
-  const absolu = resolve(racine, chemin)
-  if (relative(racine, absolu).startsWith('..')) return false
-  try {
-    if (!statSync(absolu).isFile()) return true
-    if (ligne === undefined) return false
-    return readFileSync(absolu, 'utf8').split(String.fromCharCode(10)).length < ligne
-  } catch {
-    return true
   }
 }

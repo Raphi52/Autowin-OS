@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs'
-import { sourceProcessPrincipal, zoneDuTourDeChat } from '../app/source-process-principal.test-helpers'
+import {
+  sourceProcessPrincipal,
+  zoneDuTourDeChat
+} from '../app/source-process-principal.test-helpers'
 import { describe, expect, it } from 'vitest'
 
 const LEGACY_CHAT_MARKERS = [
@@ -73,8 +76,12 @@ describe('renderer chat IPC contract', () => {
     expect(main).toMatch(/from '[./]*activity\/chat-usage-settlement'/)
     expect(pilotChat).toContain('persistChatUsageSettlement({')
     expect(pilotChat).toMatch(/os\.runChatTurn\([\s\S]*?onSupervisedUsageSettlement/)
+    // Chaque appel au modèle relit le compteur du superviseur et l'enregistre aussitôt.
     expect(pilotChat).toMatch(
-      /pilotEvent\.kind === 'prompt-call'[\s\S]{0,900}executionSupervisor\.currentSnapshot\(\)[\s\S]{0,300}persistSupervisedChatUsage/
+      /event\.kind === 'prompt-call'\) \{[^}]*\}?[^}]*depenses\.surAppel\(event\)/
+    )
+    expect(pilotChat).toMatch(
+      /surAppel\(pilotEvent: PilotEvent\): void \{[\s\S]{0,1200}executionSupervisor\.currentSnapshot\(\)[\s\S]{0,120}this\.persister\(usage\)/
     )
     expect(pilotChat).toContain('os.executionSupervisor.currentSignal()')
     expect(pilotChat).toContain(
@@ -87,7 +94,7 @@ describe('renderer chat IPC contract', () => {
   it('journalise les pieces jointes de commande sans les exposer au renderer', () => {
     const pilotChat = zoneDuTourDeChat()
 
-    expect(pilotChat).toContain('guardAttachments(pilotEvent.attachments)')
+    expect(pilotChat).toContain('guardAttachments(event.attachments)')
     expect(pilotChat.match(/delete\s+\w+\.attachments/g)).toHaveLength(2)
   })
 
@@ -215,15 +222,18 @@ describe('renderer chat IPC contract', () => {
     const pendingDirectiveWrite = handler.indexOf('pendingDirectives.set(conversationId, queued)')
     const turnCleanup = main.indexOf('activeChatTurns.delete(conversationId, controller)')
     const staleDirectiveCleanup = main.indexOf(
-      'pendingDirectives.delete(conversationId)',
+      'rendreOrientations(deps, conversationId)',
       turnCleanup
     )
+    const debutRendu = main.indexOf('function rendreOrientations')
+    const rendu = main.slice(debutRendu, main.indexOf('\n}', debutRendu))
 
     expect(drain).toMatch(/pendingDirectives\.delete\(conversationId\)[\s\S]*?return queued/)
     expect(activeTurnGuard).toBeGreaterThanOrEqual(0)
     expect(pendingDirectiveWrite).toBeGreaterThan(activeTurnGuard)
     expect(turnCleanup).toBeGreaterThanOrEqual(0)
     expect(staleDirectiveCleanup).toBeGreaterThan(turnCleanup)
+    expect(rendu).toContain('pendingDirectives.delete(conversationId)')
   })
 
   it('carries attachments of a live directive into the running turn (2026-09-23)', () => {

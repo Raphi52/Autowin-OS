@@ -22,7 +22,8 @@ describe('index.ts — la reprise des fils coupés par le quota', () => {
     // tâche, règle ou scout, redeviendrait reprenable seul, sans ses bornes.
     // Trié : le source est lu fichier par fichier, et les lanceurs vivent dans plusieurs modules de
     // src/main/ipc/ ; seul compte QUI passe une fenêtre, pas l'ordre des fichiers.
-    const appels = source.match(/runPilotChat\(\s*[^,\s]+/gu) ?? []
+    // Les APPELS : la fonction porte aussi ce nom là où elle est déclarée.
+    const appels = source.match(/(?<!function )runPilotChat\(\s*[^,\s]+/gu) ?? []
     expect(appels.map((appel) => appel.replace(/runPilotChat\(\s*/u, '')).sort()).toEqual([
       'event.sender',
       'event.sender',
@@ -66,9 +67,11 @@ describe('index.ts — la reprise des fils coupés par le quota', () => {
     // Les canaux des conversations s'enregistrent dans `registerConversationsEtBoardIpc`
     // (src/main/ipc/chat-conversations-et-board.ts), qui reçoit le suivi déjà déclaré par
     // `registerChatIpc`.
-    expect(source.indexOf('const suiviDesFilsCoupes')).toBeLessThan(
-      source.indexOf('registerConversationsEtBoardIpc(ctx, { suiviDesFilsCoupes })')
+    const branchement = source.search(
+      /registerConversationsEtBoardIpc\(ctx, \{[^}]*\bsuiviDesFilsCoupes\b/u
     )
+    expect(branchement).toBeGreaterThan(-1)
+    expect(source.indexOf('const suiviDesFilsCoupes')).toBeLessThan(branchement)
     const module = source.slice(source.indexOf('export function registerConversationsEtBoardIpc('))
     expect(module.indexOf('const { suiviDesFilsCoupes } = deps')).toBeGreaterThan(-1)
     expect(module.indexOf('const { suiviDesFilsCoupes } = deps')).toBeLessThan(

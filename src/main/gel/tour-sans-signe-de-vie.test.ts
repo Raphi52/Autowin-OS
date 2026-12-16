@@ -25,8 +25,13 @@ const source = zoneDuTourDeChat()
 describe('veilleur d’inactivité du tour de chat', () => {
   it('tout évènement du pilote compte comme un SIGNE DE VIE', () => {
     // Sans cette remise à zéro, un tour actif mais long serait coupé — on tuerait du travail réel.
-    const handler = source.slice(source.indexOf('const handlePilotEvent'))
-    expect(handler.slice(0, 200)).toContain('dernierSigneDeVie = Date.now()')
+    expect(source).toMatch(/signeDeVie\(pilotEvent\) \{\s*dernierSigneDeVie = Date\.now\(\)/u)
+    expect(source).toContain('signeDeVie: veilleur.signeDeVie')
+    // Dès la réception, avant tout tri : un évènement écarté ensuite prouve quand même que le tour vit.
+    const reception = source.slice(source.indexOf('readonly recevoir = (entree: PilotEvent)'))
+    const signe = reception.indexOf('signeDeVie(entree)')
+    expect(signe).toBeGreaterThan(-1)
+    expect(signe).toBeLessThan(reception.search(/\breturn\b/u))
   })
 
   it('coupe avec un motif NOMMÉ, jamais un arrêt muet', () => {
@@ -47,9 +52,9 @@ describe('veilleur d’inactivité du tour de chat', () => {
 
   it('ne SURVIT jamais à son tour', () => {
     // Un minuteur orphelin couperait un tour suivant — pire que le défaut d'origine.
-    const teardown = source.slice(
-      source.indexOf('} finally {', source.indexOf('const handlePilotEvent'))
-    )
-    expect(teardown.slice(0, 300)).toContain('clearInterval(veilleur)')
+    expect(source).toContain('arreter: () => clearInterval(veilleur)')
+    const tour = source.slice(source.indexOf('const veilleur = surveillerTour(controller)'))
+    // Premier geste du `finally` : aucun nettoyage qui lève ne peut laisser le minuteur derrière lui.
+    expect(tour).toMatch(/\} finally \{\s*tourClos = true\s*veilleur\.arreter\(\)/u)
   })
 })

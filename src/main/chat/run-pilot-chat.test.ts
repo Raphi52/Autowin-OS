@@ -1,8 +1,21 @@
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { PilotEvent } from '../agent-pilot/agent-pilot'
+import { ConversationStore } from '../store/conversations'
+import * as journal from '../runs/turn-journal'
+import { recoverableChatProviderCallForTurn } from '../runs/chat-provider-recovery'
+import * as appels from '../activity/prompt-observability'
+import * as brain from '../activity/brain-trace-spool'
+import type { TraceEventV1 } from '../activity/trace-event'
+import { ActiveChatTurns } from './active-chat-turns'
+import { motifInactivite } from './chat-turn-arret'
 import {
   annoncerFinDeTour,
+  createRunPilotChat,
+  type DirectChatRecovery,
+  type RunPilotChatDeps,
   issueDeCloture,
   suivreLaFinDuTour,
   verdictVeilleurInactivite,
@@ -102,6 +115,439 @@ describe('suivreLaFinDuTour — l’issue du tour remise au coordinateur des pla
     expect(await tour(undefined, [], 'conv-9')).toBe(issue)
     expect(await tour(undefined, [])).toBe(issue)
     expect(casse).toHaveBeenCalledTimes(1)
+  })
+})
+
+// Seuls le modèle et les sorties annexes sont simulés. Le fil, le journal, la
+// reprise et la diffusion passent par le même appel que dans l'application.
+const direct = vi.hoisted(() => vi.fn())
+vi.mock('electron', () => ({
+  BrowserWindow: { getAllWindows: () => [] },
+  app: { getPath: () => '', isPackaged: false, getVersion: () => '0.0.0' }
+}))
+vi.mock('../app/renderer-emit', () => ({ emitToLiveWindows: direct }))
+vi.mock('../activity/conv-activity', async (charger) => ({
+  ...(await charger<typeof import('../activity/conv-activity')>()),
+  appendConvActivity: vi.fn()
+}))
+vi.mock('../store/journal-saisie', () => ({ rattacherSaisieAuTour: vi.fn() }))
+vi.mock('../scout/scout-memoire', () => ({ noterChoixScout: vi.fn() }))
+vi.mock('../conversations/orientations-en-cours-app', () => ({
+  solderOrientationsDuFil: () => []
+}))
+
+const dossiers: string[] = []
+afterEach(async () => {
+  await journal.attendreEcrituresJournal()
+  if (vi.isMockFunction(journal.appendTurnEvent)) {
+    for (const [racine, fil, tour] of vi.mocked(journal.appendTurnEvent).mock.calls) {
+      if (dossiers.includes(racine)) journal.flushTurnJournal(racine, fil, tour)
+    }
+  }
+  vi.restoreAllMocks()
+  direct.mockClear()
+  for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true })
+})
+
+function bancDuPilote() {
+  const racine = mkdtempSync(join(tmpdir(), 'autowin-pilote-'))
+  dossiers.push(racine)
+  const conversations = new ConversationStore(() => 1234)
+  const { id } = conversations.create({ title: 'Rejeu', provider: 'codex' })
+  const actifs = new ActiveChatTurns()
+  const incident = vi.fn()
+  const chat = vi.fn()
+  const appliquer = vi.spyOn(conversations, 'applyTurnEvent')
+  const ecrire = vi.spyOn(journal, 'appendTurnEvent')
+  const traces: TraceEventV1[] = []
+  const deps = {
+    os: {
+      waitUntilReady: async () => {},
+      roles: {
+        bindingDesPetitesTaches: () => undefined,
+        routageChatLectureSeuleActif: () => false,
+        getBinding: () => ({ provider: 'codex', model: 'test' })
+      },
+      conversations,
+      executionSupervisor: { currentSignal: () => undefined, currentSnapshot: () => undefined },
+      runChatTurn: (_texte: string, _signal: AbortSignal, faire: () => unknown) => faire()
+    },
+    pilot: { chat },
+    bus: { catalog: () => [] },
+    activeChatTurns: actifs,
+    causalTrace: {
+      preparerEcriture: vi.fn(),
+      nextSequence: () => traces.length,
+      readConversationBestEffort: () => traces,
+      append: (event: TraceEventV1) => traces.push(event)
+    },
+    pendingDirectives: new Map(),
+    turnJournalRoot: racine,
+    isolatedTestInstance: false,
+    broadcast: vi.fn(),
+    drainPendingDirectives: () => [],
+    notifyWatchdogWorkflowIncident: incident,
+    watchdogEngine: () => undefined
+  } as unknown as RunPilotChatDeps
+  const lancer = createRunPilotChat(deps)
+  async function jouer(
+    sequence: PilotEvent[],
+    reprise?: DirectChatRecovery,
+    erreur?: Error,
+    motif?: string
+  ) {
+    chat.mockImplementationOnce(async (_historique, emettre) => {
+      for (const evenement of sequence) {
+        if (evenement.kind === 'cancellation' && motif) actifs.abort(id, motif)
+        emettre(evenement)
+      }
+      if (erreur) throw erreur
+    })
+    const resultat = await lancer(
+      undefined,
+      [{ role: 'user', content: 'Relis le bilan' }],
+      id,
+      undefined,
+      reprise
+    )
+    await journal.attendreEcrituresJournal()
+    journal.flushTurnJournal(racine, id, resultat.turnId)
+    const lignes = journal.readTurnJournal(racine, id, resultat.turnId)
+    return { resultat, lignes, reponse: conversations.messagesOf(id).at(-1)! }
+  }
+  return {
+    jouer,
+    appliquer,
+    ecrire,
+    incident,
+    chat,
+    actifs,
+    conversations,
+    id,
+    lancer,
+    racine,
+    traces
+  }
+}
+
+const sequence: PilotEvent[] = [
+  { kind: 'reasoning', text: 'Analyse', iteration: 0 },
+  {
+    kind: 'provider-status',
+    text: 'Lecture',
+    detail: { envoye: 'détail privé', retour: 'non diffusé' }
+  },
+  { kind: 'command', actionId: 'a', name: 'lire', args: { fichier: 'a' }, at: 41 },
+  {
+    kind: 'result',
+    actionId: 'a',
+    name: 'lire',
+    ok: true,
+    data: 'résultat',
+    attachments: [
+      { name: 'preuve.txt', kind: 'text', mimeType: 'text/plain', content: 'privé', size: 6 }
+    ]
+  },
+  { kind: 'delta', streamId: '0:0', text: 'Début.', at: 42, iteration: 0 },
+  { kind: 'fichiers-ecrits', data: ['a.ts'] },
+  { kind: 'tests-du-terminal', data: [{ commande: 'npm test', codeDeSortie: 0 }], at: 43 },
+  { kind: 'done', text: 'Début. Conclusion.' }
+]
+
+describe('séquences du pilote sur le fil et son journal', () => {
+  it.each([false, true])(
+    'une écriture par événement et une seule fin (reprise %s)',
+    async (reprendre) => {
+      const { jouer, ecrire, chat, actifs, id } = bancDuPilote()
+      let reprise: DirectChatRecovery | undefined
+      if (reprendre) {
+        const coupe = await jouer(sequence.slice(0, 5))
+        expect(coupe.reponse.status).toBe('streaming')
+        expect(journal.isTurnFinished(coupe.lignes)).toBe(false)
+        reprise = {
+          turnId: coupe.resultat.turnId,
+          call: { provider: 'codex', token: 'appel' },
+          providerCall: {
+            iteration: 0,
+            attempt: 1,
+            streamId: '0:0',
+            streamedPrefix: 'Début.',
+            result: { text: '' }
+          }
+        } as DirectChatRecovery
+      }
+      const { resultat, reponse, lignes } = await jouer(
+        reprendre ? sequence.slice(5) : sequence,
+        reprise
+      )
+      expect(resultat).toMatchObject({ ok: true, text: 'Début. Conclusion.' })
+      expect(actifs.isInFlight(id)).toBe(false)
+      expect(reponse).toMatchObject({
+        status: 'completed',
+        reasoning: 'Analyse',
+        actionsLog: ['Lecture'],
+        fichiersEcrits: ['a.ts'],
+        testsDuTerminal: [{ commande: 'npm test', codeDeSortie: 0 }]
+      })
+      expect(reponse.parts?.map((p) => (p.kind === 'text' ? p.text : p.kind))).toEqual([
+        'action',
+        'Début.',
+        'Conclusion.'
+      ])
+      const attendus = [
+        'reasoning-step',
+        'provider-status',
+        'command',
+        'result',
+        'delta',
+        ...(reprendre ? ['resumed'] : []),
+        'fichiers-ecrits',
+        'tests-du-terminal',
+        'delta',
+        'reasoning',
+        'done'
+      ]
+      expect(lignes.map((e) => e.kind)).toEqual(attendus)
+      expect(ecrire.mock.calls.map((c) => c[3].kind)).toEqual(attendus)
+      expect(lignes.find((e) => e.kind === 'reasoning')?.text).toBe('Analyse')
+      expect(lignes.find((e) => e.kind === 'result')?.attachments).toEqual(sequence[3].attachments)
+      expect(JSON.stringify(lignes)).not.toContain('détail privé')
+      expect(JSON.stringify(reponse)).not.toContain('privé')
+      const recus = direct.mock.calls.map((c) => c[2])
+      expect(recus.map((e) => e.kind)).toEqual([
+        ...sequence.slice(0, -1).map((e) => e.kind),
+        'delta',
+        'done'
+      ])
+      expect(recus.every((e) => e.turnId === resultat.turnId && !e.detail && !e.attachments)).toBe(
+        true
+      )
+      const emettre = chat.mock.calls.at(-1)![1]
+      emettre({ kind: 'action-progress', text: 'tardif' })
+      expect(direct).toHaveBeenCalledTimes(recus.length)
+    }
+  )
+
+  it.each([
+    ['user', 'cancelled'],
+    [motifInactivite(1200000), 'failed']
+  ])('une seule décision terminale pour %s', async (motif, fin) => {
+    const { jouer, appliquer, ecrire, incident } = bancDuPilote()
+    const { resultat, reponse, lignes } = await jouer(
+      [
+        { kind: 'reasoning', text: 'en cours' },
+        { kind: 'cancellation', text: 'arrêt' }
+      ],
+      undefined,
+      new Error('appel coupé'),
+      motif
+    )
+    expect(resultat.cancelled).toBe(fin === 'cancelled')
+    if (fin === 'failed') expect(resultat.error).toBe(motif)
+    expect(incident).not.toHaveBeenCalled()
+    expect(reponse.status).toBe(fin)
+    expect(appliquer.mock.calls.map((c) => c[2].kind)).toEqual(['reasoning', fin])
+    expect(ecrire.mock.calls.map((c) => c[3].kind)).toEqual(['reasoning-step', fin])
+    expect(lignes.map((e) => e.kind)).toEqual(['reasoning-step', fin])
+  })
+
+  it('un arrêt du superviseur avant une erreur ne se fait pas passer pour le bouton Stop', async () => {
+    const { jouer, ecrire } = bancDuPilote()
+    const { resultat, reponse, lignes } = await jouer(
+      [{ kind: 'cancellation', data: { reason: 'limite atteinte' } }],
+      undefined,
+      new Error('limite atteinte')
+    )
+    expect(resultat).toMatchObject({
+      ok: false,
+      cancelled: false,
+      error: expect.stringContaining('limite atteinte')
+    })
+    expect(reponse).toMatchObject({ status: 'failed', error: 'limite atteinte' })
+    expect(lignes.map((e) => e.kind)).toEqual(['failed'])
+    expect(ecrire).toHaveBeenCalledTimes(1)
+    expect(direct.mock.calls.map((c) => c[2].kind)).toEqual(['error'])
+  })
+
+  it('une panne avant la création du message garde sa cause et libère le fil', async () => {
+    const { lancer, conversations, id, actifs, chat } = bancDuPilote()
+    vi.spyOn(conversations, 'beginTurn').mockImplementationOnce(() => {
+      throw new Error('création refusée')
+    })
+    const resultat = await lancer(undefined, [{ role: 'user', content: 'Relis le bilan' }], id)
+    expect(resultat).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('création refusée')
+    })
+    expect(chat).not.toHaveBeenCalled()
+    expect(actifs.isInFlight(id)).toBe(false)
+  })
+
+  it('une répétition de la fin ne répète ni le texte ni la diffusion', async () => {
+    const { jouer, ecrire } = bancDuPilote()
+    const fin: PilotEvent = { kind: 'done', text: 'Fin unique.' }
+    const { reponse, lignes } = await jouer([fin, fin])
+    expect(reponse.content).toBe('Fin unique.')
+    expect(lignes.map((e) => e.kind)).toEqual(['delta', 'done'])
+    expect(ecrire).toHaveBeenCalledTimes(2)
+    expect(direct.mock.calls.map((c) => c[2].kind)).toEqual(['delta', 'done'])
+  })
+
+  it.each([false, true])(
+    '« go » ne reprend que le texte achevé, jamais le retour d’outil (arrêt %s)',
+    async (arret) => {
+      const { jouer, lancer, chat, conversations, id } = bancDuPilote()
+      const reponseTexte = 'Résumé du contrôle.'
+      const sortie = '👉 Recommandé Relance les outils.'
+      const { reponse } = await jouer(
+        [
+          { kind: 'command', name: 'lecture', actionId: 'lire' },
+          { kind: 'result', name: 'lecture', actionId: 'lire', ok: true, data: sortie },
+          { kind: 'delta', streamId: '0:0', text: reponseTexte },
+          arret ? { kind: 'cancellation' } : { kind: 'done', text: reponseTexte }
+        ],
+        undefined,
+        arret ? new Error('stop') : undefined,
+        arret ? 'user' : undefined
+      )
+      const source = conversations.messagesOf(id)[0]
+      expect(reponse.parentMessageId).toBe(source.messageId)
+      const historiqueDuFil = [source, reponse].map(({ role, content }) => ({ role, content }))
+      await lancer(undefined, [...historiqueDuFil, { role: 'user', content: 'go' }], id)
+      const [historique] = chat.mock.calls[1]
+      const precedent = historique.at(-2)
+      expect(precedent.content).toContain(sortie)
+      expect(precedent.textePourRelance).toBe(arret ? '' : reponseTexte)
+      expect(Boolean(precedent.arrete)).toBe(arret)
+      expect(chat.mock.calls[1][15]).toBe(true)
+    }
+  )
+
+  it('rattache le résultat à la commande interrompue sans redoubler l’appel rejoué', async () => {
+    const { chat, racine, lancer, jouer, id, traces, ecrire } = bancDuPilote()
+    vi.spyOn(brain, 'latestBrainTraceId').mockReturnValue(undefined)
+    const enregistrer = vi.spyOn(appels, 'appendPromptCall').mockImplementation((call) => ({
+      ...call,
+      id: 'appel-' + traces.length,
+      ts: new Date().toISOString()
+    }))
+    const messages = [{ role: 'user' as const, content: 'Relis le bilan' }]
+    const appel: PilotEvent = {
+      kind: 'prompt-call',
+      iteration: 0,
+      status: 'completed',
+      sessionId: 'session-test',
+      prompt: {
+        provider: 'codex',
+        transport: 'test',
+        limitation: 'simulation',
+        messages,
+        options: {},
+        system: 'Test'
+      }
+    }
+    const commande: PilotEvent = { kind: 'command', actionId: '0:0', name: 'lecture' }
+    chat.mockImplementationOnce(async (...args) => {
+      args[11]({
+        provider: 'codex',
+        token: 'appel',
+        journalPath: join(racine, 'appel.jsonl'),
+        iteration: 0,
+        attempt: 1,
+        streamId: '0:0',
+        requestId: 'requete'
+      })
+      args[1](appel)
+      args[1](commande)
+    })
+    const ouverture = await lancer(undefined, messages, id)
+    expect(ouverture).toMatchObject({ ok: true })
+    const { turnId } = ouverture
+    await journal.attendreEcrituresJournal()
+    journal.flushTurnJournal(racine, id, turnId)
+    const call = recoverableChatProviderCallForTurn(racine, id, turnId)
+    if (!call) throw new Error('appel coupé introuvable')
+    expect(call.settledActions).toBeUndefined()
+    // Le pilote réémet le compte rendu du même appel et la commande encore
+    // sans résultat. La seconde commande, de même nom, est réellement nouvelle.
+    const { lignes, reponse } = await jouer(
+      [
+        appel,
+        commande,
+        { kind: 'result', actionId: '0:0', name: 'lecture', ok: true },
+        { ...commande, actionId: '0:1' },
+        { kind: 'result', actionId: '0:1', name: 'lecture', ok: true },
+        { kind: 'done', text: 'Fini' }
+      ],
+      {
+        turnId,
+        call,
+        providerCall: {
+          iteration: 0,
+          attempt: 1,
+          streamId: '0:0',
+          streamedPrefix: '',
+          result: { text: '', provider: 'codex', systemInjected: true }
+        }
+      }
+    )
+    const genres = [
+      'provider-journal',
+      'user',
+      'prompt-system',
+      'prompt-call',
+      'command',
+      'resumed',
+      'result',
+      'command',
+      'result',
+      'delta',
+      'done'
+    ]
+    expect(lignes.map((e) => e.kind)).toEqual(genres)
+    expect(ecrire.mock.calls.map((c) => c[3].kind)).toEqual(genres)
+    expect(enregistrer).toHaveBeenCalledTimes(1)
+    expect(direct.mock.calls.map((c) => c[2].kind)).toEqual([
+      'prompt-call',
+      'command',
+      'result',
+      'command',
+      'result',
+      'delta',
+      'done'
+    ])
+    expect(new Set(traces.map((e) => e.id)).size).toBe(traces.length)
+    expect(traces.filter((e) => e.type === 'tool-call')).toHaveLength(2)
+    expect(traces.filter((e) => e.type === 'tool-result')).toHaveLength(2)
+    expect(traces.map((e) => e.sequence)).toEqual(traces.map((_, rang) => rang))
+    expect(traces.find((e) => e.type === 'tool-result')?.parentId).toBe(
+      traces.find((e) => e.type === 'tool-call')?.id
+    )
+    expect(reponse.parts?.filter((p) => p.kind === 'action').map((p) => p.ok)).toEqual([true, true])
+  })
+
+  it('conserve la cause, la pensée en attente et l’ordre en cas d’erreur', async () => {
+    const { jouer, incident } = bancDuPilote()
+    const { resultat, lignes, reponse } = await jouer(
+      [
+        { kind: 'error', text: 'incident de test' },
+        { kind: 'reasoning', text: 'avant la panne' }
+      ],
+      undefined,
+      new Error('incident de test')
+    )
+    expect(resultat).toMatchObject({
+      ok: false,
+      cancelled: false,
+      error: expect.stringContaining('incident de test')
+    })
+    expect(lignes.map((e) => e.kind)).toEqual(['error', 'reasoning-step', 'failed'])
+    expect(incident).toHaveBeenCalledTimes(1)
+    expect(reponse).toMatchObject({
+      reasoning: 'avant la panne',
+      status: 'failed',
+      error: 'incident de test'
+    })
   })
 })
 

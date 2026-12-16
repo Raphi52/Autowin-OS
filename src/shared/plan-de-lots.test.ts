@@ -19,6 +19,7 @@ import {
   bilanDuPlan,
   butDuPlan,
   compteRenduDuLot,
+  coutDuPlan,
   creerPlan,
   decisionDeDepot,
   empreintePlan,
@@ -37,6 +38,7 @@ import {
   plansPourLaListe,
   promptDeReveil,
   promptDuLot,
+  repereDUnLot,
   relancerLot,
   reprendreLotEnAttente,
   reprendrePlan,
@@ -82,6 +84,54 @@ function planAccepte(brut: unknown): PlanDeLots {
   const plan = creerPlan(lu(brut).plan, { id: 'plan-1', chef: 'conv-1', maintenant: 1000 })
   return { ...plan, statut: 'en-cours' }
 }
+
+describe('un même plan au fil des transitions', () => {
+  it('respecte à la fois les fichiers occupés, le prérequis, la reprise et le dernier tour', () => {
+    const plan = planAccepte({
+      parallele: 3,
+      plafondTours: 4,
+      lots: [lot(1, ['Src/A.ts']), lot(2, ['./src\\a.ts']), { ...lot(3), apres: [1] }]
+    })
+    expect(lotsAPartir(plan)).toEqual([1])
+    const lance = marquerLance(plan, 1, 'f1', 1)
+    const echec = noterFinDeTour(lance, 'f1', { ok: false, erreur: 'erreur' }, 2).plan
+    expect(lotsAPartir(echec)).toEqual([2])
+    const reprise = relancerLot(echec, 1)
+    if (!reprise.ok) throw new Error(reprise.erreur)
+    expect(lotsAPartir(reprise.plan)).toEqual([1])
+    const relance = marquerLance(reprise.plan, 1, 'f1', 3)
+    const preuve = { ok: true, orchestrationReussie: true }
+    const valide = noterFinDeTour(relance, 'f1', preuve, 4).plan
+    expect(lotsAPartir(valide)).toEqual([2, 3])
+    const avantDernier = marquerLance(valide, 2, 'f2', 5)
+    expect(lotsAPartir(avantDernier)).toEqual([3])
+    const dernier = marquerLance(avantDernier, 3, 'f3', 6)
+    expect(dernier.toursLances).toBe(4)
+    expect(noterFinDeTour(dernier, 'f1', preuve, 7).plan).toBe(dernier)
+    expect(plan.toursLances).toBe(0)
+  })
+
+  it('compte chaque fil une fois et garde les dépenses importées hors de la référence locale', () => {
+    const base = planAccepte({ lots: [1, 2, 3, 4, 5, 6].map((n) => lot(n)) })
+    const plan = {
+      ...base,
+      depenseAvantImport: { lotsUsd: 30, chefUsd: 8 },
+      lots: base.lots.map((l) => ({
+        ...l,
+        etat: 'fait' as const,
+        fil: String(Math.min(5, l.rang))
+      }))
+    }
+    const depense = (fil: string): number | undefined =>
+      fil === plan.chef ? undefined : Number(fil)
+    expect(coutDuPlan(plan, depense)).toEqual({ lotsUsd: 45, chefUsd: 8 })
+    expect(repereDUnLot([plan, plan], depense)).toEqual({
+      medianeUsd: 3,
+      neufSurDixSousUsd: 4,
+      mesures: 5
+    })
+  })
+})
 
 /**
  * Plafond posé APRÈS lecture : un plan déjà sur disque peut avoir moins de tours que de lots (déposé

@@ -305,7 +305,9 @@ describe('câblage — la durée est écrite ET affichée', () => {
     // mesure n'ait change (meme lecon que les 4 contrats de `src/main`).
     const tour = zoneDuTourDeChat()
     expect(tour).toContain('const turnStartedAtMs = performance.now()')
-    expect(tour).toContain('durationMs: turnDurationMs')
+    expect(tour).toMatch(
+      /const durationMs = Math\.round\(performance\.now\(\) - turnStartedAtMs\)[\s\S]{0,700}\bdurationMs,/u
+    )
   })
 
   it('l’agrégation additionne la durée des deux journaux', () => {

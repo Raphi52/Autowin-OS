@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { zoneDuTourDeChat } from '../app/source-process-principal.test-helpers'
 import { motifInactivite, terminalDuTour } from '../chat/chat-turn-arret'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resteADire } from './turn-closing'
-import { appendTurnEvent, listUnfinishedTurns } from './turn-journal'
+import { appendTurnEvent, listUnfinishedTurns, readTurnJournal } from './turn-journal'
+import { EvenementsDuPilote, JournalDuTour, ParoleDuPilote } from '../chat/pilot-evenements'
+import type { ChatTurnEvent } from '../../shared/chat-turn'
+import type { PilotEvent } from '../agent-pilot/agent-pilot'
 
 /**
  * TOUR ZOMBIE — un tour qui échoue doit se CONCLURE, jamais disparaître.
@@ -26,6 +29,40 @@ afterEach(() => {
 
 const started = (conv: string, turn: string): void => {
   appendTurnEvent(root, conv, turn, { kind: 'delta', text: 'début…', at: 1 })
+}
+
+/** Le vrai répartiteur d'évènements du tour et le vrai journal ; `recus` = le fil enregistré, `diffuses` = le fil vivant. */
+function tourObserve(racine: string): {
+  evenements: EvenementsDuPilote
+  recus: ChatTurnEvent[]
+  diffuses: PilotEvent[]
+} {
+  const recus: ChatTurnEvent[] = []
+  const diffuses: PilotEvent[] = []
+  const cible: Partial<ConstructorParameters<typeof EvenementsDuPilote>[0]> = {
+    conversationId: 'conv-1',
+    turnId: 'turn-x',
+    turnStartedAtMs: 0,
+    journal: new JournalDuTour(racine, 'conv-1', 'turn-x'),
+    parole: new ParoleDuPilote(''),
+    memoire: {
+      recevoir: (pilotEvent) => ({ pilotEvent, versLeDecodage: false }),
+      vider: () => undefined,
+      raisonnement: ''
+    },
+    trace: { traceActionIndex: 0, conclure: () => undefined, recevoir: () => undefined } as never,
+    depenses: {} as never,
+    incidents: {
+      activeChatTurns: { wasDeliberatelyStopped: () => false } as never,
+      notifyWatchdogWorkflowIncident: () => undefined
+    },
+    actif: () => true,
+    appliquer: (evenement) => void recus.push(evenement),
+    diffuser: (evenement) => void diffuses.push(evenement),
+    signeDeVie: () => 1,
+    relancer: () => undefined
+  }
+  return { evenements: new EvenementsDuPilote(cible as never), recus, diffuses }
 }
 
 describe('un tour ÉCHOUÉ n’est plus zombie', () => {
@@ -73,32 +110,35 @@ describe('câblage — le catch de pilotChat écrit l’état terminal au journa
   const main = (): string => zoneDuTourDeChat()
 
   it('écrit dans le store ET dans le journal fichier', () => {
-    const source = main()
-    const catchBlock = source.slice(source.indexOf('const terminal = terminalDuTour({'))
-    expect(catchBlock).toContain(
-      'os.conversations.applyTurnEvent(conversationId, turnId, terminal)'
-    )
-    expect(catchBlock).toContain('appendTurnEvent(turnJournalRoot, conversationId, turnId, {')
+    started('conv-1', 'turn-x')
+    const { evenements, recus } = tourObserve(root)
+    evenements.interrompre({ kind: 'failed', error: 'API Error' }, true)
+    expect(recus).toEqual([{ kind: 'failed', error: 'API Error' }])
+    expect(listUnfinishedTurns(root)).toEqual([])
   })
 
   it('l’écriture de trace ne masque JAMAIS l’erreur d’origine', () => {
-    const source = main()
-    const catchBlock = source.slice(source.indexOf('const terminal = terminalDuTour({'))
-    const journalWrite = catchBlock.slice(catchBlock.indexOf('appendTurnEvent'))
-    expect(journalWrite).toContain('catch')
-    // L'erreur d'origine doit toujours etre remontee a l'appelant. Les espaces sont NORMALISES :
-    // prettier eclate ce `return` sur plusieurs lignes, et un test qui tombe sur une mise en forme
-    // est un faux rouge, aussi trompeur qu'un faux vert.
-    expect(catchBlock.replace(/\s+/gu, ' ')).toContain('return { ok: false')
+    // Un FICHIER à la place du dossier des journaux : toute écriture y échoue.
+    const impossible = join(root, 'pas-un-dossier')
+    writeFileSync(impossible, '')
+    const { evenements, recus } = tourObserve(impossible)
+    expect(() => evenements.interrompre({ kind: 'failed', error: 'boom' }, true)).not.toThrow()
+    expect(recus).toEqual([{ kind: 'failed', error: 'boom' }])
+    // L'erreur d'origine doit toujours etre remontee a l'appelant : le `catch` rend l'issue du tour.
+    const source = main().replace(/\s+/gu, ' ')
+    expect(source).toMatch(
+      /\} catch \(e\) \{ const terminal = terminalDuTour\(\{[^}]*\}\) return interrompre\(terminal\)/u
+    )
+    expect(source).toContain(
+      'return { ok: false, cancelled: false, turnId, error: describeChatTurnFailure('
+    )
   })
 
   it('distingue une ANNULATION d’un ÉCHEC', () => {
     // La decision a quitte le `catch` pour `terminalDuTour` (module pur) le 2026-09-02. On la juge
     // donc SUR SON COMPORTEMENT, ce qui vaut mieux qu'une lecture de texte, et on verifie que le
     // catch appelle bien ce juge au lieu de refaire la distinction dans son coin.
-    const catchBlock = main().slice(
-      main().indexOf('const terminal = terminalDuTour({')
-    )
+    const catchBlock = main().slice(main().indexOf('const terminal = terminalDuTour({'))
     expect(catchBlock).toContain('terminalDuTour(')
     // Un stop VOULU par l'utilisateur reste une annulation.
     expect(terminalDuTour({ aborted: true, reason: 'user' })).toEqual({ kind: 'cancelled' })
@@ -110,9 +150,9 @@ describe('câblage — le catch de pilotChat écrit l’état terminal au journa
       error: motif
     })
     // Une erreur ordinaire (pas d'abort) est un echec qui porte son message.
-    expect(terminalDuTour({ aborted: false, reason: undefined, erreur: new Error('boum') })).toEqual(
-      { kind: 'failed', error: 'boum' }
-    )
+    expect(
+      terminalDuTour({ aborted: false, reason: undefined, erreur: new Error('boum') })
+    ).toEqual({ kind: 'failed', error: 'boum' })
   })
 })
 
@@ -125,19 +165,14 @@ describe('câblage — le catch de pilotChat écrit l’état terminal au journa
  * patron que le cout jete : l'information existe, elle n'arrive jamais a l'utilisateur.
  */
 describe('cablage — le texte du `done` atterrit dans le message', () => {
-  // La ZONE du tour de chat, pas un chemin : ce cablage a quitte `index.ts` pour
-  // `chat/run-pilot-chat.ts` le 2026-09-02, sans qu'aucune ecriture n'ait change.
-  const main = (): string => zoneDuTourDeChat()
-
   it('persiste le texte de cloture quand rien n’a ete streame', () => {
-    const source = main()
-    const branch = source.slice(source.indexOf("else if (pilotEvent.kind === 'done')"))
-    // Ancre mise a jour le 2026-08-17 : la decision et le trim vivent desormais dans
-    // `closingTurnDelivery`, qui rend le durable ET le live d'un seul tenant — le texte etait persiste
-    // sans jamais etre livre au fil vivant. L'intention du test est inchangee : la branche
-    // `done` doit poser une part de texte durable.
-    expect(branch).toContain('closingTurnDelivery(')
-    expect(branch).toContain('applyTurnEvent(conversationId, turnId, livraison.durable)')
+    const { evenements, recus, diffuses } = tourObserve(root)
+    evenements.recevoir({ kind: 'done', text: 'Carte de livraison' })
+    const carte = expect.objectContaining({ kind: 'delta', text: 'Carte de livraison' })
+    expect(recus).toContainEqual(carte)
+    // Le fil vivant ne lit pas le texte d'un `done` : sans ce delta, il reste muet jusqu'à une relecture.
+    expect(diffuses).toContainEqual(carte)
+    expect(recus.at(-1)?.kind).toBe('done')
   })
 
   /*
@@ -156,10 +191,14 @@ describe('cablage — le texte du `done` atterrit dans le message', () => {
   })
 
   it('ecrit aussi au journal du tour (une reprise doit retrouver la conclusion)', () => {
-    const source = main()
-    const branch = source.slice(source.indexOf('const livraison = closingTurnDelivery('))
-    expect(branch.slice(0, branch.indexOf("durableEvent = { kind: 'done'"))).toContain(
-      'appendTurnEvent(turnJournalRoot'
+    const { evenements } = tourObserve(root)
+    evenements.recevoir({ kind: 'done', text: 'Carte de livraison' })
+    const lignes = readTurnJournal(root, 'conv-1', 'turn-x')
+    const conclusion = lignes.findIndex(
+      (l) => l.kind === 'delta' && l.text === 'Carte de livraison'
     )
+    expect(conclusion).toBeGreaterThan(-1)
+    // La conclusion AVANT le terminal : une coupure entre les deux garde le texte.
+    expect(lignes.findIndex((l) => l.kind === 'done')).toBeGreaterThan(conclusion)
   })
 })
