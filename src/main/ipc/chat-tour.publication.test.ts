@@ -78,6 +78,8 @@ async function fin(
     depuisLeChat?: boolean
     auto?: boolean
     partage?: boolean
+    /** Copie ouverte pendant le tour sans passer par l'app : rien ne la note sur le fil. */
+    copieAPart?: string
     apres?: boolean
     pendant?: () => void
     envoyerTour?: (fil: string, texte: string) => Promise<undefined>
@@ -114,6 +116,8 @@ async function fin(
         }
       }
     : undefined
+  const enCopie = { chemin: 'copie', depot: process.cwd() }
+  let copieDuFil = options.partage || options.copieAPart ? undefined : enCopie
   const coordinateur = { planDuFil: (id: string) => (id === 'fil' ? plan : undefined) }
   const os = Object.assign(Object.create(AutowinOS.prototype), {
     autoClose: options.auto ?? true,
@@ -124,10 +128,7 @@ async function fin(
       get: (id: string) =>
         id === 'chef'
           ? { messages: [{ role: 'user', content: options.chef }] }
-          : {
-              messages,
-              copieDuFil: options.partage ? undefined : { chemin: 'copie', depot: process.cwd() }
-            },
+          : { messages, copieDuFil },
       append
     }
   })
@@ -157,6 +158,9 @@ async function fin(
     avertirDossierSansEffet: vi.fn(),
     passerLeFilDansSaCopie: async () => 'rien',
     rangerSurLePremierMessage: async () => {},
+    noterLaCopieDejaOuverte: async () => {
+      if (options.copieAPart) copieDuFil = { ...enCopie, chemin: options.copieAPart }
+    },
     notifierFinDeTour: vi.fn(),
     suiviGitApresFil: { file: { ajouter } },
     suiviDesPlans: { coordinateur },
@@ -422,6 +426,23 @@ describe('fin de tour réelle, Git simulé', () => {
     expect(second).not.toContain('rien à faire')
     await new Promise((suite) => setTimeout(suite, 20))
     expect(envoyerTour).toHaveBeenCalledOnce()
+  })
+
+  /*
+   * Vécu le 2026-12-16 : un lot de plan n'a pas trouvé « sa » copie, l'a ouverte lui-même depuis le terminal et
+   * y a tout écrit. L'app ne la connaissait pas : rien n'est entré dans main, sans un mot dans le fil.
+   */
+  it('une copie ouverte sans l’app pendant le tour est notée, et son travail entre', async () => {
+    const { publier } = await fin({ copieAPart: 'copie-a-part' })
+    expect(publier).toHaveBeenCalledOnce()
+    expect(doubles.quittee).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ conversationId: 'fil', copie: 'copie-a-part' })
+    )
+  })
+
+  it('« sans push » laisse aussi entrer cette copie en local', async () => {
+    await fin({ demande: 'Corrige la facture, sans push', copieAPart: 'copie-a-part' })
+    expect(doubles.quittee).toHaveBeenCalledOnce()
   })
 
   it('un ordre d’agent après un « /git » publie, et sa passe de rattrapage part aussi', async () => {

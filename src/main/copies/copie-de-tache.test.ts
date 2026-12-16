@@ -24,6 +24,7 @@ import {
   copieDUnAutreDepot,
   entrerLeTravailDeLaCopie,
   ouvrirLaCopieDeTache,
+  retrouverLaCopieDeTache,
   reprendreLesSuppressionsCoupees,
   retirerLaCopieDeTache
 } from './copie-de-tache'
@@ -288,6 +289,25 @@ describe('ouvrir — une copie par tâche, sous la racine unique, base posée', 
     })
     expect(seconde).toMatchObject({ ok: true, chemin: copie, deja: true })
     expect(await lireLaBaseDuFil({ dossier: copie, conversationId: TACHE })).toBe(baseAvant)
+  })
+
+  it('retrouve une copie déjà là, mais n’en crée ni n’en répare aucune', async () => {
+    const t = await temoin()
+    const chercher = (): Promise<string | null> =>
+      retrouverLaCopieDeTache({
+        dossierDeDonnees: t.donnees,
+        depot: t.depot,
+        tache: TACHE,
+        sansDistant: true
+      })
+    expect(await chercher()).toBeNull()
+    expect(existsSync(copieDe(t))).toBe(false)
+    const copie = await ouvrir(t)
+    expect(await chercher()).toBe(copie)
+    // Sans base, rien ne dit ce qui est à elle : elle n'est pas rendue, et aucune base n'est inventée.
+    await git(t.depot, 'update-ref', '-d', `refs/autowin/base-de-fil/${TACHE}`)
+    expect(await chercher()).toBeNull()
+    expect(await lireLaBaseDuFil({ dossier: copie, conversationId: TACHE })).toBeNull()
   })
 
   it('refuse un dossier qui occupe la place sans être sa copie, sans rien écrire par-dessus', async () => {

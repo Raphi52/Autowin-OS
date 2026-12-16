@@ -217,6 +217,24 @@ export function ouvrirLaCopieDeTache(
   )
 }
 
+/**
+ * LA COPIE DE CETTE TÂCHE, SI ELLE EST DÉJÀ LÀ : jamais créée ici. Les contrôles sont ceux d'une
+ * réouverture (reconnue par le dépôt, base posée) ; au moindre doute, `null`.
+ */
+export function retrouverLaCopieDeTache(entree: EntreeDeCopie): Promise<string | null> {
+  const copie = emplacementDeLaCopie(entree.dossierDeDonnees, entree.tache)
+  const enPlace = (): boolean =>
+    copie !== null &&
+    existsSync(copie) &&
+    !existsSync(ficheDeCreation(entree.dossierDeDonnees, entree.tache))
+  if (!enPlace()) return Promise.resolve(null)
+  return enFile(entree.dossierDeDonnees, async () => {
+    if (!enPlace()) return null
+    const trouvee = await ouvrirSansFile(entree)
+    return trouvee.ok ? trouvee.chemin : null
+  }).catch(() => null)
+}
+
 async function ouvrirSansFile(
   entree: EntreeDeCopie & OuvertureEnPleinTour
 ): Promise<OuvertureDeCopie> {

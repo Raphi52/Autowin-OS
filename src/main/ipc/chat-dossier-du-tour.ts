@@ -24,6 +24,7 @@ import {
   demandeSurLeDepotPartage
 } from '../copies/demande-sans-copie'
 import { copieALaDemandePossible } from '../copies/copie-a-la-demande-possible'
+import { retrouverLaCopieDeTache } from '../copies/copie-de-tache'
 import type { ReponseDeCopie } from '../../shared/copie-a-la-demande'
 import { messageLiaison } from '../store/dependances-copie-agent'
 import type { ContexteIpcChat } from '../index'
@@ -59,6 +60,7 @@ export interface DossierDuTourDuChat {
     depot: string,
     salesAuDebut?: readonly string[]
   ) => Promise<ReponseDeCopie>
+  noterLaCopieDejaOuverte: (conversationId: string) => Promise<void>
 }
 
 /** Le dossier du tour de chat : ce que `creerLeTourDuChat` lit avant de lancer le tour. */
@@ -361,11 +363,33 @@ export function creerLeDossierDuTour(
     broadcast({ type: 'refresh', scope: 'conversations' })
     return { ok: true, chemin: copie.chemin }
   }
+  /**
+   * UNE COPIE OUVERTE SANS L'APP. Un agent qui ne trouve pas sa copie peut l'ouvrir lui-même, par un script
+   * du terminal : le contrôle d'écriture ne la voit pas naître, et le fil ne la porte pas. La fin du tour ne
+   * regardait alors que le dossier partagé, et tout son travail restait dehors sans un mot (un lot de plan
+   * entier, le 2026-12-16). La place d'une copie porte le nom du fil : elle ne peut être qu'à lui.
+   */
+  const noterLaCopieDejaOuverte = async (conversationId: string): Promise<void> => {
+    const fil = os.conversations.get(conversationId)
+    if (!fil || fil.copieDuFil) return
+    const depot = dossierDeLectureDuFil(fil.projectPath, os.executionWorkspace)
+    if (!depot || !estUnDepotGit(depot)) return
+    const chemin = await retrouverLaCopieDeTache({
+      dossierDeDonnees: ensureAutowinAppData(appDataRoot),
+      depot,
+      tache: conversationId,
+      sansDistant: true
+    })
+    if (!chemin) return
+    os.conversations.passerDansLaCopie(conversationId, { chemin, depot })
+    broadcast({ type: 'refresh', scope: 'conversations' })
+  }
   return {
     alignerDossierSurLaDemande,
     avertirDossierSansEffet,
     passerLeFilDansSaCopie,
     rangerSurLePremierMessage,
-    ouvrirLaCopieEnPleinTour
+    ouvrirLaCopieEnPleinTour,
+    noterLaCopieDejaOuverte
   }
 }

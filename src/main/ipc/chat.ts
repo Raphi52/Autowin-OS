@@ -210,7 +210,8 @@ export function registerChatIpc(ctx: ContexteIpcChat): SuiviDuPlan {
     avertirDossierSansEffet,
     passerLeFilDansSaCopie,
     rangerSurLePremierMessage,
-    ouvrirLaCopieEnPleinTour
+    ouvrirLaCopieEnPleinTour,
+    noterLaCopieDejaOuverte
   } = creerLeDossierDuTour(ctx, { avisAvantTour, reglageCopieParFil })
 
   // La notification de fin de tour (bulle, carte, mascotte) : src/main/ipc/chat-fin-de-tour.ts.
@@ -226,6 +227,7 @@ export function registerChatIpc(ctx: ContexteIpcChat): SuiviDuPlan {
       passerLeFilDansSaCopie,
       rangerSurLePremierMessage,
       ouvrirLaCopieEnPleinTour,
+      noterLaCopieDejaOuverte,
       rattacherLaBranche,
       mesureDesEcarts,
       notifierFinDeTour,

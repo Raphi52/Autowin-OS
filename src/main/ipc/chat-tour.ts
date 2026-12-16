@@ -63,6 +63,7 @@ export interface DependancesTourDuChat {
   passerLeFilDansSaCopie: DossierDuTourDuChat['passerLeFilDansSaCopie']
   rangerSurLePremierMessage: DossierDuTourDuChat['rangerSurLePremierMessage']
   ouvrirLaCopieEnPleinTour: DossierDuTourDuChat['ouvrirLaCopieEnPleinTour']
+  noterLaCopieDejaOuverte: DossierDuTourDuChat['noterLaCopieDejaOuverte']
   rattacherLaBranche: ContexteIpcChat['rattacherLaBrancheAuxFiches']
   mesureDesEcarts: ReturnType<typeof creerMesureDesEcarts>
   notifierFinDeTour: ReturnType<typeof creerNotifieurDeFinDeTour>
@@ -105,6 +106,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
     passerLeFilDansSaCopie,
     rangerSurLePremierMessage,
     ouvrirLaCopieEnPleinTour,
+    noterLaCopieDejaOuverte,
     rattacherLaBranche,
     mesureDesEcarts,
     notifierFinDeTour,
@@ -258,6 +260,8 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
       if (args[5]?.background) enArrierePlan.add(conversationId)
       try {
         const resultat = await lancerTour(...args)
+        // Avant toute décision d'envoi : elle dépend de la copie que porte le fil.
+        await noterLaCopieDejaOuverte(conversationId)
         // Carte des besoins : jamais attendu, un échec n'atteint jamais la réponse.
         void journalDesBesoins
           .noterTour({
