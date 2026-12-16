@@ -2,10 +2,15 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { configureComptesCodex } from '../providers/codex-comptes'
 import {
   buildModelQuotaSnapshot,
   configureTemoinQuotaMesure,
   getModelQuotaSnapshot,
+  invalidateModelQuotaCache,
+  mesureAgyDuCompteActif,
+  mesureClaudeDuCompte,
+  mesureCodexDuCompte,
   parseLatestCodexRateLimitSample,
   aggregateClaudeLocalUsage,
   parseClaudeModelLimits,
@@ -13,7 +18,9 @@ import {
   parseClaudePlanUsageHistory,
   quotaClaudeDuCompte,
   resetClaudeSessionRenewalForTests,
-  resetQuotasParCompteForTests
+  resetQuotasParCompteForTests,
+  sessionClaudePresente,
+  sessionCodexPresente
 } from './model-quotas'
 
 const temporaryHomes: string[] = []
@@ -1213,5 +1220,198 @@ describe('quota par modèle (limits[] de /api/oauth/usage)', () => {
     expect(lectionsUsage(fetchFn)).toHaveLength(2)
     expect(tardif?.windows.map((w) => w.id)).toEqual(['five-hour'])
     expect(tardif?.error).toContain('Aucune mesure récente')
+  })
+})
+
+describe('mesure datée d’un compte, actif ou non', () => {
+  const NOW = Date.parse('2026-12-16T12:00:00Z')
+  const JETON = 'jeton-de-test-assez-long'
+
+  afterEach(() => {
+    invalidateModelQuotaCache()
+    configureComptesCodex({ actif: () => undefined, nom: () => undefined })
+  })
+
+  function dossier(): string {
+    const racine = mkdtempSync(join(tmpdir(), 'autowin-mesure-compte-'))
+    temporaryHomes.push(racine)
+    return racine
+  }
+
+  function connecterClaude(configDir: string, accessToken: string): void {
+    mkdirSync(configDir, { recursive: true })
+    writeFileSync(
+      join(configDir, '.credentials.json'),
+      JSON.stringify({ claudeAiOauth: { accessToken } })
+    )
+  }
+
+  /** Un journal de tour Codex dans le `CODEX_HOME` donné, comme le CLI l'écrit. */
+  function journalCodex(codexHome: string, usedPercent: number, ageMs: number): void {
+    const sessions = join(codexHome, 'sessions', '2026')
+    mkdirSync(sessions, { recursive: true })
+    writeFileSync(
+      join(sessions, 'rollout-test.jsonl'),
+      JSON.stringify({
+        timestamp: new Date(NOW - ageMs).toISOString(),
+        payload: {
+          type: 'token_count',
+          rate_limits: { primary: { used_percent: usedPercent, window_minutes: 300 } }
+        }
+      })
+    )
+  }
+
+  const reponseCodex = (usedPercent: number) => async () => ({
+    rateLimits: { primary: { usedPercent, windowDurationMins: 300 } }
+  })
+
+  const usageAgy = (reste: number) => async () =>
+    JSON.stringify({
+      command: {
+        data: {
+          groups: [
+            { name: 'Gemini Models', buckets: [{ window: '5h', remaining_fraction: reste }] }
+          ]
+        }
+      }
+    })
+
+  it('Claude : une mesure servie de mémoire garde l’heure de sa sonde', async () => {
+    const configDir = dossier()
+    connecterClaude(configDir, JETON)
+    const fetchFn = vi.fn(
+      async () =>
+        new Response('{}', { headers: { 'anthropic-ratelimit-unified-5h-utilization': '0.5' } })
+    )
+    const premiere = await mesureClaudeDuCompte(configDir, { fetchFn, now: NOW })
+    const appels = fetchFn.mock.calls.length
+    expect(premiere).toMatchObject({ fenetres: [{ usedPercent: 50 }], mesureLe: NOW })
+    expect(await mesureClaudeDuCompte(configDir, { fetchFn, now: NOW + 30_000 })).toEqual(premiere)
+    expect(fetchFn).toHaveBeenCalledTimes(appels)
+  })
+
+  it('Claude : une panne dit sa raison, sans recopier un fichier de session abîmé', async () => {
+    const refuse = dossier()
+    connecterClaude(refuse, JETON)
+    const fetchFn = vi.fn(async () => new Response('{}', { status: 500 }))
+    await expect(mesureClaudeDuCompte(refuse, { fetchFn, now: NOW })).rejects.toThrow(
+      'Claude /usage HTTP 500'
+    )
+    const abime = dossier()
+    writeFileSync(join(abime, '.credentials.json'), `{${JETON}`)
+    await expect(mesureClaudeDuCompte(abime, { fetchFn, now: NOW })).rejects.toThrow(
+      /^Quota Claude indisponible$/
+    )
+  })
+
+  it('ChatGPT : lit le dossier du compte demandé, jamais celui du compte actif', async () => {
+    const home = dossier()
+    const ajoute = join(home, 'comptes', 'compte-2')
+    journalCodex(join(home, '.codex'), 10, 5_000)
+    journalCodex(ajoute, 80, 3_600_000)
+    configureComptesCodex({
+      actif: () => ({ id: 'compte-2', env: { CODEX_HOME: ajoute } }),
+      nom: () => undefined
+    })
+    expect(await mesureCodexDuCompte(undefined, { home, now: NOW })).toMatchObject({
+      fenetres: [{ id: 'five-hour', usedPercent: 10 }],
+      mesureLe: NOW - 5_000
+    })
+    // Un journal ancien reste une mesure, à son âge réel.
+    expect(await mesureCodexDuCompte(ajoute, { home, now: NOW })).toMatchObject({
+      fenetres: [{ usedPercent: 80 }],
+      mesureLe: NOW - 3_600_000
+    })
+    expect(
+      await mesureCodexDuCompte(ajoute, { home, now: NOW, codexRateLimitsFn: reponseCodex(30) })
+    ).toMatchObject({ fenetres: [{ usedPercent: 30 }], mesureLe: NOW })
+    await expect(mesureCodexDuCompte(join(home, 'vide'), { home, now: NOW })).rejects.toThrow(
+      'Quota Codex indisponible'
+    )
+  })
+
+  it('Gemini : mesure le compte actif, et dit pourquoi quand agy refuse', async () => {
+    expect(await mesureAgyDuCompteActif({ now: NOW, agyUsageFn: usageAgy(0.25) })).toMatchObject({
+      fenetres: [{ id: 'five-hour', usedPercent: 75 }],
+      mesureLe: NOW
+    })
+    const refus = async (): Promise<string> => {
+      throw new Error('Error: not eligible')
+    }
+    await expect(mesureAgyDuCompteActif({ now: NOW, agyUsageFn: refus })).rejects.toThrow(
+      /Google refuse ce compte/
+    )
+    await expect(mesureAgyDuCompteActif({ now: NOW, agyUsageFn: async () => '' })).rejects.toThrow(
+      'Quota non exposé'
+    )
+  })
+
+  it('réemploie le dernier sondage de la barre, pour les comptes qu’il décrit seulement', async () => {
+    const home = dossier()
+    const agy = { ...models[2], id: 'agy/gemini', provider: 'agy', model: 'gemini' }
+    const sonderLaBarre = (pendant?: () => void): Promise<unknown> =>
+      getModelQuotaSnapshot([...models, agy], {
+        force: true,
+        home,
+        now: NOW,
+        fetchFn: vi.fn(),
+        codexRateLimitsFn: reponseCodex(40),
+        agyUsageFn: async () => {
+          pendant?.()
+          return usageAgy(0.6)()
+        }
+      })
+    const codexRateLimitsFn = vi.fn(reponseCodex(90))
+    const agyUsageFn = vi.fn(usageAgy(0.1))
+    const mesurer = async (now: number, codexHome?: string): Promise<number[]> => {
+      const mesures = [
+        await mesureCodexDuCompte(codexHome, { home, now, codexRateLimitsFn }),
+        await mesureAgyDuCompteActif({ now, agyUsageFn })
+      ]
+      return mesures.map((m) => m.fenetres[0].usedPercent)
+    }
+
+    await sonderLaBarre()
+    expect(await mesurer(NOW + 59_999)).toEqual([40, 40])
+    expect(codexRateLimitsFn).not.toHaveBeenCalled()
+    expect(agyUsageFn).not.toHaveBeenCalled()
+    // Un autre compte ChatGPT, puis un sondage trop vieux : chacun se mesure vraiment.
+    expect(await mesurer(NOW, join(home, 'compte-2'))).toEqual([90, 40])
+    expect(await mesurer(NOW + 60_000)).toEqual([90, 90])
+
+    // Compte changé pendant le sondage : ses chiffres sont ceux du compte quitté.
+    await sonderLaBarre(invalidateModelQuotaCache)
+    expect(await mesurer(NOW)).toEqual([90, 90])
+  })
+
+  it('dit si un compte est connecté : un jeton vidé par la déconnexion ne compte pas', async () => {
+    const home = dossier()
+    const compte = join(home, 'compte-2')
+    expect(await sessionClaudePresente(undefined, home)).toBe(false)
+    connecterClaude(join(home, '.claude'), JETON)
+    connecterClaude(compte, '')
+    expect(await sessionClaudePresente(undefined, home)).toBe(true)
+    expect(await sessionClaudePresente(compte, home)).toBe(false)
+
+    expect(await sessionCodexPresente(compte, home)).toBe(false)
+    writeFileSync(join(compte, 'auth.json'), '{}')
+    expect(await sessionCodexPresente(compte, home)).toBe(true)
+  })
+
+  it('le compte ChatGPT par défaut suit le CODEX_HOME du poste, sinon ~/.codex', async () => {
+    const home = dossier()
+    const dossierDuPoste = join(home, 'ailleurs')
+    mkdirSync(dossierDuPoste)
+    mkdirSync(join(home, '.codex'))
+    writeFileSync(join(home, '.codex', 'auth.json'), '{}')
+    try {
+      vi.stubEnv('CODEX_HOME', '')
+      expect(await sessionCodexPresente(undefined, home)).toBe(true)
+      vi.stubEnv('CODEX_HOME', dossierDuPoste)
+      expect(await sessionCodexPresente(undefined, home)).toBe(false)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })

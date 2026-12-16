@@ -13,7 +13,11 @@ import { join } from 'node:path'
 import { resolveAgyBin } from '../providers/agy'
 import { claudeAccountEnv } from '../providers/claude-accounts'
 import { readCodexRateLimits, type CodexRateLimitsResponse } from '../providers/codex-model-source'
-import { VARIABLE_COMPTE_CODEX, codexAccountEnv } from '../providers/codex-comptes'
+import {
+  VARIABLE_COMPTE_CODEX,
+  codexAccountEnv,
+  withCodexAccountEnv
+} from '../providers/codex-comptes'
 import type { ImportedModel } from './models'
 import { SERVICES_HTTP, serviceHttpActif } from '../providers/services-http'
 import type {
@@ -47,9 +51,13 @@ let cached:
       claude: ProviderQuota
       /** Gardé à part : le relevé Gemini (agy) reste celui du dernier sondage (60 s). */
       agy?: ProviderQuota
+      /** `revisionDesComptes` au départ du sondage : dit si ces chiffres sont ceux des comptes actifs. */
+      revision: number
     }
   | undefined
 let collectionSequence = 0
+/** Avance à chaque changement de compte actif (`invalidateModelQuotaCache`). */
+let revisionDesComptes = 0
 
 /**
  * RENOUVELER LA SESSION CLAUDE D'UN COMPTE avant de lire son quota (2026-10-21).
@@ -620,6 +628,67 @@ async function claudePlanHistoryQuota(home: string, now: number): Promise<Provid
 }
 
 /**
+ * La session du compte rangé dans `configDir` (`undefined` = `~/.claude`). Un compte déconnecté garde
+ * son fichier, avec un jeton vide : c'est le jeton qui dit s'il est connecté, pas le fichier.
+ */
+async function lireSessionClaude(
+  configDir: string | undefined,
+  home: string
+): Promise<{ accessToken: string; expiresAt?: number }> {
+  const credentialsPath = configDir
+    ? join(configDir, '.credentials.json')
+    : join(home, '.claude', '.credentials.json')
+  const credentialsInfo = await stat(credentialsPath).catch(() => undefined)
+  if (!credentialsInfo || credentialsInfo.size > MAX_CREDENTIAL_BYTES) {
+    throw new Error('Session Claude indisponible')
+  }
+  const credentials = JSON.parse(await readFile(credentialsPath, 'utf8')) as {
+    claudeAiOauth?: { accessToken?: unknown; expiresAt?: unknown }
+  }
+  const accessToken = credentials.claudeAiOauth?.accessToken
+  if (typeof accessToken !== 'string' || accessToken.length < 20) {
+    throw new Error('Session Claude indisponible')
+  }
+  const expiresAt = credentials.claudeAiOauth?.expiresAt
+  return typeof expiresAt === 'number' && Number.isFinite(expiresAt)
+    ? { accessToken, expiresAt }
+    : { accessToken }
+}
+
+/** Ce compte Claude est-il connecté ? Lu sur le disque seulement : ni réseau, ni CLI. */
+export function sessionClaudePresente(
+  configDir: string | undefined,
+  home = homedir()
+): Promise<boolean> {
+  return lireSessionClaude(configDir, home).then(
+    () => true,
+    () => false
+  )
+}
+
+/** Même question pour un compte ChatGPT : le CLI range sa session dans `auth.json` et le retire au `logout`. */
+export function sessionCodexPresente(
+  dossier: string | undefined,
+  home = homedir()
+): Promise<boolean> {
+  const racine = dossier ?? (process.env[VARIABLE_COMPTE_CODEX]?.trim() || join(home, '.codex'))
+  return stat(join(racine, 'auth.json')).then(
+    (info) => info.isFile(),
+    () => false
+  )
+}
+
+/** Vocabulaire stable : l'erreur brute d'un fichier de session illisible peut en citer un morceau. */
+function motifDeSondeClaude(error: unknown): string {
+  return error instanceof Error &&
+    /^(Session Claude indisponible|Claude \/usage HTTP \d+|Réponse Claude trop volumineuse|Claude ne publie aucune fenêtre)$/.test(
+      error.message
+    )
+    ? error.message
+    : 'Quota Claude indisponible'
+}
+
+/**
  * Les fenetres de quota d'UN compte, lues dans les en-tetes d'une sonde faite avec SA session
  * (`configDir` = son `CLAUDE_CONFIG_DIR`, `undefined` = le compte par defaut `~/.claude`). Leve une
  * erreur au vocabulaire stable quand la mesure est impossible : a l'appelant de choisir son repli.
@@ -631,26 +700,6 @@ async function sonderEnTetesClaude(
   now: number,
   renouveler: RenouvellementSessionClaude
 ): Promise<ModelQuotaWindow[]> {
-  const credentialsPath = configDir
-    ? join(configDir, '.credentials.json')
-    : join(home, '.claude', '.credentials.json')
-  const lireSession = async (): Promise<{ accessToken: string; expiresAt?: number }> => {
-    const credentialsInfo = await stat(credentialsPath).catch(() => undefined)
-    if (!credentialsInfo || credentialsInfo.size > MAX_CREDENTIAL_BYTES) {
-      throw new Error('Session Claude indisponible')
-    }
-    const credentials = JSON.parse(await readFile(credentialsPath, 'utf8')) as {
-      claudeAiOauth?: { accessToken?: unknown; expiresAt?: unknown }
-    }
-    const accessToken = credentials.claudeAiOauth?.accessToken
-    if (typeof accessToken !== 'string' || accessToken.length < 20) {
-      throw new Error('Session Claude indisponible')
-    }
-    const expiresAt = credentials.claudeAiOauth?.expiresAt
-    return typeof expiresAt === 'number' && Number.isFinite(expiresAt)
-      ? { accessToken, expiresAt }
-      : { accessToken }
-  }
   // Le 5 h et le 7 j GLOBAL vivent dans les en-têtes d'un appel d'inférence accepté : une requête
   // invalide (400) ne les porte PAS (testé), d'où la sonde minimale ci-dessous. Le 7 j PAR MODÈLE
   // vient d'un autre endpoint, lu après cette sonde (`fenetresParModele`).
@@ -670,19 +719,19 @@ async function sonderEnTetesClaude(
       }),
       signal: AbortSignal.timeout(10_000)
     })
-  let session = await lireSession()
+  let session = await lireSessionClaude(configDir, home)
   // Jeton deja expire d'apres le fichier : la sonde rendrait un 401 certain. On fait renouveler
   // la session par le CLI d'abord (voir `configureClaudeSessionRenewal`), puis on relit.
   let renouvelee = false
   if (session.expiresAt !== undefined && session.expiresAt <= now + MARGE_EXPIRATION_MS) {
     renouvelee = await renouvelerUneFois(configDir, now, renouveler)
-    if (renouvelee) session = await lireSession()
+    if (renouvelee) session = await lireSessionClaude(configDir, home)
   }
   let response = await sonder(session.accessToken)
   // 401 sans date d'expiration lisible (ou jeton revoque avant terme) : meme remede, une fois.
   if (response.status === 401 && !renouvelee) {
     if (await renouvelerUneFois(configDir, now, renouveler)) {
-      session = await lireSession()
+      session = await lireSessionClaude(configDir, home)
       response = await sonder(session.accessToken)
     }
   }
@@ -721,13 +770,7 @@ async function claudeQuota(
       ...(avertissement ? { error: avertissement } : {})
     }
   } catch (error) {
-    const message =
-      error instanceof Error &&
-      /^(Session Claude indisponible|Claude \/usage HTTP \d+|Réponse Claude trop volumineuse|Claude ne publie aucune fenêtre)$/.test(
-        error.message
-      )
-        ? error.message
-        : 'Quota Claude indisponible'
+    const message = motifDeSondeClaude(error)
     // Repli EN CASCADE, du plus fidèle au plus approximatif — jamais un « Non exposé » stérile :
     //  1. client Desktop (vrai % du plan, zéro réseau, ~5 min de fraîcheur, sans date de reset) ;
     //  2. consommation mesurée sur les transcripts (`limitKnown: false` → tokens, pas de %).
@@ -893,12 +936,18 @@ function quotaCodexConnecte(): Promise<CodexRateLimitsResponse> {
   return codexEnVol
 }
 
+/**
+ * `dossier` = le `CODEX_HOME` du compte lu, `undefined` pour le compte par défaut. Il est TOUJOURS passé
+ * par l'appelant : une valeur de repli prise sur le compte actif servirait les journaux de celui-ci
+ * quand on demande le compte par défaut.
+ */
 async function codexQuota(
   home: string,
   now: number,
-  lire: (() => Promise<CodexRateLimitsResponse>) | undefined
+  lire: (() => Promise<CodexRateLimitsResponse>) | undefined,
+  dossier: string | undefined
 ): Promise<ProviderQuota> {
-  if (!lire) return codexLocalQuota(home, now)
+  if (!lire) return codexLocalQuota(home, now, dossier)
   const source = 'Compte ChatGPT (Codex)'
   let error = 'Ce compte ne communique pas son quota Codex'
   try {
@@ -914,14 +963,18 @@ async function codexQuota(
     // Le diagnostic brut du CLI peut contenir des chemins ou des données de connexion.
     error = 'Impossible de lire le quota du compte ChatGPT auprès de Codex'
   }
-  const local = await codexLocalQuota(home, now)
+  const local = await codexLocalQuota(home, now, dossier)
   return local.windows.length ? local : { status: 'unavailable', source, windows: [], error }
 }
 
-async function codexLocalQuota(home: string, now: number): Promise<ProviderQuota> {
+async function codexLocalQuota(
+  home: string,
+  now: number,
+  dossier: string | undefined
+): Promise<ProviderQuota> {
   try {
     // Un compte ChatGPT ajouté écrit ses journaux dans son propre dossier (`codex-comptes.ts`).
-    const root = join(codexAccountEnv()[VARIABLE_COMPTE_CODEX] ?? join(home, '.codex'), 'sessions')
+    const root = join(dossier ?? join(home, '.codex'), 'sessions')
     const noms = (await readdir(root, { recursive: true })) as string[]
     const candidates = (
       await Promise.all(
@@ -1012,6 +1065,7 @@ export function dernierReleveAffiche(): ModelQuotaSnapshot | undefined {
 
 export function invalidateModelQuotaCache(): void {
   cached = undefined
+  revisionDesComptes += 1
 }
 
 /**
@@ -1022,7 +1076,7 @@ export function invalidateModelQuotaCache(): void {
  */
 const quotasParCompte = new Map<
   string,
-  { expiresAt: number; fenetres: ModelQuotaWindow[] | undefined }
+  { expiresAt: number; fenetres: ModelQuotaWindow[] | undefined; echec?: string }
 >()
 const sondesParCompteEnVol = new Map<string, Promise<ModelQuotaWindow[] | undefined>>()
 
@@ -1051,9 +1105,10 @@ export function configureTemoinQuotaMesure(temoin: TemoinQuotaMesure): void {
 function memoriserQuotaDuCompte(
   configDir: string | undefined,
   fenetres: ModelQuotaWindow[] | undefined,
-  now: number
+  now: number,
+  echec?: string
 ): void {
-  quotasParCompte.set(cleDeCompte(configDir), { expiresAt: now + CACHE_MS, fenetres })
+  quotasParCompte.set(cleDeCompte(configDir), { expiresAt: now + CACHE_MS, fenetres, echec })
   if (!fenetres) return
   // Un témoin en panne ne doit jamais casser la jauge : il est DIT dans les journaux, pas avalé.
   try {
@@ -1095,11 +1150,16 @@ export async function quotaClaudeDuCompte(
     now,
     options.renouvelerSession ?? renouvellementSession
   )
-    .catch(() => undefined)
-    .then((fenetres) => {
-      memoriserQuotaDuCompte(configDir, fenetres, now)
-      return fenetres
-    })
+    .then(
+      (fenetres) => {
+        memoriserQuotaDuCompte(configDir, fenetres, now)
+        return fenetres
+      },
+      (error) => {
+        memoriserQuotaDuCompte(configDir, undefined, now, motifDeSondeClaude(error))
+        return undefined
+      }
+    )
     .finally(() => sondesParCompteEnVol.delete(cle))
   sondesParCompteEnVol.set(cle, sonde)
   return sonde
@@ -1285,6 +1345,77 @@ async function agyQuota(
   }
 }
 
+/** La mesure d'UN compte, et l'instant qu'elle décrit : une mesure servie de mémoire garde son âge. */
+export interface MesureDeCompte {
+  fenetres: ModelQuotaWindow[]
+  mesureLe: number
+}
+
+/** La sonde de la barre, datée. Lève une erreur au vocabulaire stable quand le compte est illisible. */
+export async function mesureClaudeDuCompte(
+  configDir: string | undefined,
+  options: Parameters<typeof quotaClaudeDuCompte>[1] = {}
+): Promise<MesureDeCompte> {
+  await quotaClaudeDuCompte(configDir, options)
+  const memoire = quotasParCompte.get(cleDeCompte(configDir))
+  if (!memoire?.fenetres) throw new Error(memoire?.echec ?? 'Quota Claude indisponible')
+  return { fenetres: memoire.fenetres, mesureLe: memoire.expiresAt - CACHE_MS }
+}
+
+/**
+ * Le dernier sondage de la barre, s'il décrit encore les comptes actifs : le relire évite de relancer
+ * un CLI pour la même mesure. Un sondage parti avant un changement de compte peut se poser après lui ;
+ * la barre le garde jusqu'au suivant, mais l'attribuer au nouveau compte serait faux.
+ */
+function sondageRecentDeLaBarre(now: number): typeof cached {
+  return cached && cached.expiresAt > now && cached.revision === revisionDesComptes
+    ? cached
+    : undefined
+}
+
+function mesureOuPanne(quota: ProviderQuota | undefined, now: number): MesureDeCompte {
+  if (!quota?.windows.length) throw new Error(quota?.error ?? 'Quota non exposé')
+  return {
+    fenetres: quota.windows,
+    mesureLe: quota.observedAt ? Date.parse(quota.observedAt) : now
+  }
+}
+
+/** Le quota du compte ChatGPT rangé dans `dossier`, actif ou non, par la même lecture que la barre. */
+export async function mesureCodexDuCompte(
+  dossier: string | undefined,
+  options: {
+    home?: string
+    now?: number
+    /** Même règle que la barre : un dossier de test n'interroge jamais le vrai compte du poste. */
+    codexRateLimitsFn?: () => Promise<CodexRateLimitsResponse>
+  } = {}
+): Promise<MesureDeCompte> {
+  const now = options.now ?? Date.now()
+  const actif = codexAccountEnv()[VARIABLE_COMPTE_CODEX] === dossier
+  const recent = actif ? sondageRecentDeLaBarre(now)?.codex : undefined
+  const env = (): NodeJS.ProcessEnv =>
+    withCodexAccountEnv(process.env, dossier ? { [VARIABLE_COMPTE_CODEX]: dossier } : {})
+  const lire =
+    options.codexRateLimitsFn ??
+    (options.home === undefined ? () => readCodexRateLimits({ env: env() }) : undefined)
+  return mesureOuPanne(
+    recent ?? (await codexQuota(options.home ?? homedir(), now, lire, dossier)),
+    now
+  )
+}
+
+/**
+ * Le quota du compte Gemini ACTIF, le seul lisible : agy n'a qu'une session pour tout le poste, en
+ * lire une autre demanderait de changer de compte.
+ */
+export async function mesureAgyDuCompteActif(
+  options: { now?: number; agyUsageFn?: () => Promise<string> } = {}
+): Promise<MesureDeCompte> {
+  const now = options.now ?? Date.now()
+  return mesureOuPanne(sondageRecentDeLaBarre(now)?.agy ?? (await agyQuota(now, options)), now)
+}
+
 async function releveDuCompteChoisi(
   models: readonly ImportedModel[],
   configDir: string | undefined,
@@ -1363,13 +1494,14 @@ export async function getModelQuotaSnapshot(
     const codex =
       !options.force && cached && cached.expiresAt > now
         ? cached.codex
-        : await codexQuota(home, now, lireCodex)
+        : await codexQuota(home, now, lireCodex, codexAccountEnv()[VARIABLE_COMPTE_CODEX])
     return releveDuCompteChoisi(models, compteClaude.configDir, codex, cached?.agy, {
       ...reste,
       now
     })
   }
   const currentCollectionSequence = ++collectionSequence
+  const revision = revisionDesComptes
   const aDesModelesAgy = models.some((m) => m.provider === 'agy')
   const [claude, codex, agy] = await Promise.all([
     claudeQuota(
@@ -1378,7 +1510,7 @@ export async function getModelQuotaSnapshot(
       now,
       options.renouvelerSession ?? renouvellementSession
     ),
-    codexQuota(home, now, lireCodex),
+    codexQuota(home, now, lireCodex, codexAccountEnv()[VARIABLE_COMPTE_CODEX]),
     aDesModelesAgy ? agyQuota(now, { agyUsageFn: options.agyUsageFn }) : Promise.resolve(undefined),
     sonderQuotasServicesHttp(options.fetchFn ?? fetch, now)
   ])
@@ -1394,7 +1526,8 @@ export async function getModelQuotaSnapshot(
       value,
       codex,
       claude,
-      ...(agy ? { agy } : {})
+      ...(agy ? { agy } : {}),
+      revision
     }
   }
   return value

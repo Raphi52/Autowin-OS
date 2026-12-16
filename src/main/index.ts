@@ -138,6 +138,7 @@ import {
   configureTemoinQuotaMesure,
   invalidateModelQuotaCache
 } from './modeles/model-quotas'
+import { configureReleveDesComptes } from './modeles/quota-des-comptes'
 import { renouvelerSessionClaude } from './providers/claude-session-renewal'
 import {
   appPreflightProbes,
@@ -1494,6 +1495,11 @@ comptesAgy.onChange(() => {
   invalidateModelQuotaCache()
   broadcast({ type: 'refresh', scope: 'agyAccounts' })
 })
+// La marge de chaque compte, lue avant de choisir où part un appel. Une instance de test garde un
+// relevé vide : elle ne doit jamais interroger les vrais comptes du poste.
+if (!isolatedTestInstance && !headlessTestInstance) {
+  configureReleveDesComptes({ claude: claudeAccounts, codex: comptesCodex, agy: comptesAgy })
+}
 // MISE A JOUR DU CLI CLAUDE, en tache de fond, des qu'une version est publiee (sinon au plus une fois
 // par 12 h, quand les versions sont illisibles). C'est LUI qui porte la liste de modeles : mesure du 2026-09-09, `claude-fable-5-1` n'existait dans aucune source tant que
 // le binaire installe restait en 2.1.251. On ne bloque PAS le demarrage dessus ; quand la mise a jour
