@@ -3,6 +3,7 @@
 import type { AppCommandBus } from './commands'
 import { watchdogEvidenceIdentity } from './orchestration-entrees'
 import { jugementDuTour } from './jugement-plan'
+import { modelePourDelegation } from '../chat/modele-de-conversation'
 import { dossierDuFilOuvertPar } from '../conversations/bascule-dossier-conversation'
 import { composerTacheDOrchestration, collecterContexteDOrchestration } from './orchestration-tache'
 import { actionFingerprint } from './rejeu'
@@ -41,7 +42,7 @@ export async function executerOrchestration(
   name: string,
   a: Record<string, unknown>,
   conversationId?: string,
-  bindingOverride?: RoleBinding,
+  modeleImpose?: RoleBinding,
   turnId?: string,
   onProgress?: (text: string) => void
 ): Promise<unknown> {
@@ -88,6 +89,8 @@ export async function executerOrchestration(
       const jugementPlan = convId === conversationId
         ? jugementDuTour(bus, convId, turnId, a.origine)
         : undefined
+      // Même modèle pour le dédoublonnage, la recherche d'une reprise et le lancement réel.
+      const bindingOverride = modeleImpose ?? modelePourDelegation(bus, conversation, 'orchestrate')
       const fingerprint = actionFingerprint('orchestrate', {
         convId,
         task,

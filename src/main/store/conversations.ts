@@ -177,6 +177,16 @@ export interface ModeleDeConversation {
   reasoningEffort?: string
 }
 
+function copierModele(
+  modele: ModeleDeConversation | null | undefined
+): ModeleDeConversation | undefined {
+  const provider = modele?.provider?.trim()
+  if (!provider) return undefined
+  const model = modele?.model?.trim()
+  const reasoningEffort = modele?.reasoningEffort?.trim()
+  return { provider, ...(model ? { model } : {}), ...(reasoningEffort ? { reasoningEffort } : {}) }
+}
+
 /** La copie de travail d'un fil (voir `Conversation.copieDuFil`). */
 export interface CopieDuFil {
   chemin: string
@@ -281,6 +291,8 @@ export interface Conversation {
    * (`os:conversations:setModel`) et rejouée au départ de chaque tour (`chat/modele-de-conversation`).
    */
   modeleChoisi?: ModeleDeConversation
+  /** Absent sur les anciens fils, ou pour « Identique au chat ». */
+  modeleSousAgents?: ModeleDeConversation
   /**
    * LA COPIE DE TRAVAIL PROPRE À CE FIL (un fil d'AutoWinOS travaille dans la sienne, jamais dans le
    * dépôt d'où tourne l'app). `chemin` : la copie ; `depot` : le dépôt dont elle est la copie ;
@@ -1350,6 +1362,8 @@ export class ConversationStore {
   create(p: {
     title: string
     provider: string
+    modeleChoisi?: ModeleDeConversation
+    modeleSousAgents?: ModeleDeConversation
     autoKaizen?: AutoKaizenConversationLink
     /**
      * Dossier de travail dès la création (tâche planifiée « nouvelle conversation »). Même
@@ -1365,11 +1379,15 @@ export class ConversationStore {
     const dossier = estCheminDeDossier(p.projectPath)
       ? canonicalProjectPath(p.projectPath)
       : undefined
+    const modeleChoisi = copierModele(p.modeleChoisi)
+    const modeleSousAgents = copierModele(p.modeleSousAgents)
     const conversation: Conversation = {
       schemaVersion: 3,
       id,
       title: p.title,
-      provider: p.provider,
+      provider: modeleChoisi?.provider ?? p.provider,
+      ...(modeleChoisi ? { modeleChoisi } : {}),
+      ...(modeleSousAgents ? { modeleSousAgents } : {}),
       messages: [],
       ...(p.autoKaizen ? { autoKaizen: p.autoKaizen } : {}),
       ...(dossier ? { projectPath: dossier } : {}),
@@ -2968,18 +2986,23 @@ export class ConversationStore {
    * `os:conversations:setModel` qui refuse un modèle inconnu avant d'appeler ceci.
    */
   choisirModele(id: string, modele: ModeleDeConversation | null): Conversation | undefined {
+    return this.enregistrerModele(id, 'modeleChoisi', modele)
+  }
+
+  choisirModeleSousAgents(id: string, modele: ModeleDeConversation | null): Conversation | undefined {
+    return this.enregistrerModele(id, 'modeleSousAgents', modele)
+  }
+
+  private enregistrerModele(
+    id: string,
+    champ: 'modeleChoisi' | 'modeleSousAgents',
+    modele: ModeleDeConversation | null
+  ): Conversation | undefined {
     const conversation = this.get(id)
     if (!conversation) return undefined
-    const provider = modele?.provider?.trim()
-    if (modele && provider) {
-      conversation.modeleChoisi = {
-        provider,
-        ...(modele.model?.trim() ? { model: modele.model.trim() } : {}),
-        ...(modele.reasoningEffort?.trim()
-          ? { reasoningEffort: modele.reasoningEffort.trim() }
-          : {})
-      }
-    } else delete conversation.modeleChoisi
+    const choix = copierModele(modele)
+    if (choix) conversation[champ] = choix
+    else delete conversation[champ]
     this.changed(id)
     return conversation
   }

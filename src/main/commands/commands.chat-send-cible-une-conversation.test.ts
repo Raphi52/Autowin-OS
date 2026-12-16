@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { AppCommandBus } from './commands'
+import { ConversationStore } from '../store/conversations'
 
 /**
  * Capacite manquante mesuree le 2026-09-05 : un agent pouvait CREER une
@@ -71,6 +72,79 @@ describe('chat_send — destination conversation', () => {
       { provider: 'codex', model: 'gpt-5' },
       undefined
     ])
+  })
+
+  it('hérite du modèle effectif à la création et déduit le fournisseur de la cible à l’envoi', async () => {
+    const conversations = new ConversationStore()
+    const gemini = { provider: 'agy', model: 'gemini', reasoningEffort: 'high' }
+    const chef = conversations.create({
+      title: 'Chef',
+      provider: 'claude',
+      modeleChoisi: { provider: 'codex', model: 'gpt' },
+      modeleSousAgents: gemini
+    })
+    const bus = new AppCommandBus({ conversations } as never, () => {})
+    const enfant = await bus.exec('create_conversation', { title: 'Lot' }, chef.id)
+    expect(enfant.data).toMatchObject({ provider: 'agy', modeleChoisi: gemini })
+    const autre = { ...gemini, model: 'gemini-bis' }
+    conversations.choisirModeleSousAgents(chef.id, autre)
+    const suivant = await bus.exec('create_conversation', { title: 'Lot' }, chef.id)
+    expect(suivant.data).toMatchObject({ provider: 'agy', modeleChoisi: autre })
+    const repetition = await bus.exec('create_conversation', { title: 'Lot' }, chef.id)
+    expect(repetition.data).toMatchObject({ reprise: true, modeleChoisi: autre })
+    for (const choix of [{ category: 'grok' }, { provider: 'grok' }]) {
+      const explicite = await bus.exec('create_conversation', { title: 'Autre', ...choix }, chef.id)
+      expect(explicite.data).toMatchObject({ provider: 'grok' })
+      expect(explicite.data).not.toHaveProperty('modeleChoisi')
+    }
+    const bindings: unknown[] = []
+    bus.lancerDansConversation = async (_id, _prompt, binding) => {
+      bindings.push(binding)
+      return { ok: true }
+    }
+    const cible = conversations.create({ title: 'Cible', provider: 'agy' })
+    const envoi = { message: 'Suite', conversationId: cible.id, model: 'autre' }
+    await bus.exec('chat_send', envoi, chef.id)
+    conversations.choisirModele(cible.id, { provider: 'codex' })
+    await bus.exec('chat_send', envoi, chef.id)
+    await bus.exec('chat_send', { ...envoi, provider: 'grok' }, chef.id)
+    expect(bindings).toEqual([
+      { provider: 'agy', model: 'autre' },
+      { provider: 'codex', model: 'autre' },
+      { provider: 'grok', model: 'autre' }
+    ])
+  })
+
+  it('sans modèle explicite, chat_send suit le choix effectif de la destination, effort compris', async () => {
+    const conversations = new ConversationStore()
+    const modeleChoisi = { provider: 'agy', model: 'gemini', reasoningEffort: 'high' }
+    const modeleSousAgents = { provider: 'codex', model: 'gpt' }
+    const cible = conversations.create({ title: 'Fil', provider: 'agy', modeleChoisi })
+    const catalogue = [modeleChoisi, modeleSousAgents].map(({ provider, model }) => ({
+      id: `${provider}/${model}`,
+      provider,
+      model,
+      label: model,
+      reasoningEfforts: ['high'],
+      defaultReasoningEffort: 'high'
+    }))
+    const defaut = { provider: 'grok', model: 'global' }
+    const os = { conversations, roles: { getCatalog: () => catalogue, getBinding: () => defaut } }
+    const bus = new AppCommandBus(os as never, () => {})
+    const bindings: unknown[] = []
+    bus.lancerDansConversation = async (_id, _message, binding) => {
+      bindings.push(binding)
+      return { ok: true }
+    }
+    const envoi = { message: 'Suite', conversationId: cible.id }
+    await bus.exec('chat_send', envoi)
+    conversations.choisirModeleSousAgents(cible.id, modeleSousAgents)
+    await bus.exec('chat_send', envoi)
+    await bus.exec('chat_send', { ...envoi, model: 'autre' })
+    conversations.choisirModeleSousAgents(cible.id, { provider: 'agy', model: 'retiré' })
+    await bus.exec('chat_send', envoi)
+    expect(bindings).toEqual([modeleChoisi, modeleSousAgents, { provider: 'agy', model: 'autre' }, defaut])
+    expect(cible.messages.at(-1)?.content).toMatch(/retiré.*disponible/)
   })
 
   it('refuse explicitement une conversation inconnue', async () => {

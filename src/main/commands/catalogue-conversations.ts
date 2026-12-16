@@ -15,9 +15,10 @@ export const CATALOGUE_CONVERSATIONS: CommandSpec[] = [
       '`reprise`) au lieu d’en créer une deuxième.',
     args: {
       title: 'titre — facultatif, les mots de l’utilisateur si omis',
-      category: 'claude|codex'
+      category: 'ancien nom de provider (facultatif)',
+      provider: 'fournisseur facultatif — sans lui ni category, le nouveau fil reprend le modèle des sous-agents du fil courant'
     },
-    argsFacultatifs: ['title'],
+    argsFacultatifs: ['title', 'category', 'provider'],
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,

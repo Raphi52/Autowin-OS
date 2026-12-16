@@ -1,6 +1,7 @@
 // Groupe de commandes « fils de conversation et tri des travaux », sorti de AppCommandBus.run (lot 2).
 // Les membres du bus lus ici sont publics et marqués @internal : ce module fait partie du bus.
 import type { AppCommandBus } from './commands'
+import { modeleEffectifSousAgents } from '../chat/modele-de-conversation'
 import { entierEnvoye, listeEnvoyee, booleenEnvoye } from './arguments'
 import { TRANCHE_MESSAGE_LU } from './catalogue'
 import { titreDeConversationDemandee, conversationRecenteEquivalente } from '../conversations/conversation-demandee'
@@ -42,14 +43,13 @@ export async function executerConversations(
   const s = (k: string): string => String(a[k] ?? '')
   switch (name) {
     case 'create_conversation': {
-      // L'argument s'appelle encore `category` (contrat d'agent, cf. catalogue) ; il ALIMENTE
-      // desormais le seul champ persiste, `provider`.
-      const provider = s('category') || 'claude'
+      const source = conversationId ? bus.os.conversations.get?.(conversationId) : undefined
+      const explicite = s('provider').trim() || s('category').trim()
+      const modeleChoisi = explicite ? undefined : modeleEffectifSousAgents(source)
+      const provider = explicite || modeleChoisi?.provider || 'claude'
       // Le titre n'est plus INVENTE par le modele : a defaut d'un titre explicite, on reprend
       // les mots que l'utilisateur vient d'ecrire (defaut du 2026-09-01).
-      const dernierMessageUtilisateur = [
-        ...(bus.os.conversations.get?.(conversationId ?? '')?.messages ?? [])
-      ]
+      const dernierMessageUtilisateur = [...(source?.messages ?? [])]
         .reverse()
         .find((message) => message.role === 'user')?.content
       const title = titreDeConversationDemandee(
@@ -59,7 +59,13 @@ export async function executerConversations(
       // Un second envoi identique a quelques secondes d'intervalle est le MEME geste : il rend
       // la conversation deja creee au lieu d'en empiler une vide.
       // La comparaison ne lit que les résumés : un fil identique se reconnaît sans ses messages.
-      const existantes = bus.os.conversations.listResumes?.() ?? []
+      // Deux demandes de même titre chez le même fournisseur peuvent viser des modèles différents.
+      const existantes = (bus.os.conversations.listResumes?.() ?? []).filter(
+        (fil) =>
+          fil.modeleChoisi?.provider === modeleChoisi?.provider &&
+          fil.modeleChoisi?.model === modeleChoisi?.model &&
+          fil.modeleChoisi?.reasoningEffort === modeleChoisi?.reasoningEffort
+      )
       const dejaCreee = conversationRecenteEquivalente(existantes, {
         title,
         provider,
@@ -72,7 +78,11 @@ export async function executerConversations(
         const complet = bus.os.conversations.get?.(dejaCreee.id) ?? dejaCreee
         return { ...complet, reprise: true }
       }
-      const c = bus.os.conversations.create({ title, provider })
+      const c = bus.os.conversations.create({
+        title,
+        provider,
+        ...(modeleChoisi ? { modeleChoisi } : {})
+      })
       bus.broadcast({ type: 'refresh', scope: 'conversations' })
       return c
     }

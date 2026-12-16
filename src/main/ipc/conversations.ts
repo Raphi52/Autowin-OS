@@ -24,6 +24,7 @@ import { ipcMain } from 'electron'
 import { readSessionForImport, resolveListedSessionAsync } from '../activity/transcripts'
 import {
   LOT_SUPPRESSION_MAX,
+  type ModeleDeConversation,
   type Conversation,
   type ConversationSummary
 } from '../store/conversations'
@@ -33,6 +34,7 @@ import { removeConvActivity } from '../activity/conv-activity'
 import { deletePromptCalls } from '../activity/prompt-observability'
 import { assertTrustedRendererSender } from './ipc-senders'
 import { guardString } from './ipc-guards'
+import { validerModeleDeConversation } from '../chat/modele-de-conversation'
 import { estCheminDeDossier } from '../../shared/project-path'
 import { removeConversationArtifacts } from '../store/chat-artifact-store'
 import { oublierFaitRetenu, rememberedFacts } from '../brain/session-memory-echo'
@@ -166,6 +168,8 @@ export function registerConversationsIpc({
         /** Contrat renderer INCHANGE : encore accepte, mais plus persiste — `provider` fait foi. */
         category?: string
         provider: string
+        modeleChoisi?: ModeleDeConversation
+        modeleSousAgents?: ModeleDeConversation
         /**
          * Dossier de travail dès la création : le fil neuf de « revenir au premier tour » naît dans
          * sa copie séparée. Un rangement après coup pouvait échouer sans être lu.
@@ -194,9 +198,32 @@ export function registerConversationsIpc({
       // fix-ok: cause mesurée (rejeu du 2026-10-21) — create passait un non-chemin au store, qui l'ignore sans rien dire, et fork n'avait pas d'options. Entrées qui font rougir une version fausse (conversations.dossier-branche.test.ts) : projectPath « Factures » ou « retours/relatif » sans ce refus (2 rouges), dossier ignoré par fork (3 rouges).
       if (projectPath !== undefined && !estCheminDeDossier(projectPath))
         throw new Error(`IPC projectPath: chemin absolu attendu (${projectPath})`)
+      // Aucun fil partiel dans le journal si le deuxième choix est refusé.
+      const validerChoix = (
+        champ: 'modeleChoisi' | 'modeleSousAgents'
+      ): ModeleDeConversation | undefined => {
+        const brut = p[champ]
+        if (brut === undefined) return undefined
+        const provider = guardString(brut?.provider, `${champ}.provider`).trim()
+        if (!provider) throw new Error(`IPC ${champ} : fournisseur manquant`)
+        const model =
+          brut.model === undefined ? undefined : guardString(brut.model, `${champ}.model`).trim()
+        const reasoningEffort =
+          brut.reasoningEffort === undefined
+            ? undefined
+            : guardString(brut.reasoningEffort, `${champ}.reasoningEffort`).trim()
+        return validerModeleDeConversation(
+          { provider, model, reasoningEffort },
+          os.roles.getCatalog() ?? []
+        )
+      }
+      const modeleChoisi = validerChoix('modeleChoisi')
+      const modeleSousAgents = validerChoix('modeleSousAgents')
       const conversation = os.conversations.create({
         title,
         provider,
+        ...(modeleChoisi ? { modeleChoisi } : {}),
+        ...(modeleSousAgents ? { modeleSousAgents } : {}),
         ...(projectPath ? { projectPath } : {})
       })
       broadcast({ type: 'refresh', scope: 'conversations' })

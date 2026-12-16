@@ -183,7 +183,8 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
           os.conversations.get(conversationId)?.modeleChoisi,
           ctx.agentModels
         )
-        if (modele.kind === 'choisi') args[3] = modele.binding
+        // Ce choix règle le chat seul. Un modèle imposé de l'extérieur règle aussi les commandes.
+        if (modele.kind === 'choisi') args[3] = { modeleDuFil: modele.binding }
         else if (modele.kind === 'indisponible') {
           // Même forme que la bascule de dossier (`alignerDossierSurLaDemande`) : avis retenu
           // jusqu'au départ du tour, sous le message envoyé.

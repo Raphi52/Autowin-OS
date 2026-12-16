@@ -130,9 +130,9 @@ export const CATALOG: CommandSpec[] = [
       message: 'texte',
       conversationId:
         'conversation destinataire (optionnel) — sans elle, aucun fil ne recoit le message',
-      provider: 'claude|codex (optionnel)',
+      provider: 'fournisseur du modèle demandé (facultatif, celui du fil destinataire par défaut)',
       model:
-        'modèle du tour lancé dans la conversation (optionnel, ex. « sonnet », « opus ») — sans lui, le tour suit le modèle de l’orchestrateur',
+        'modèle facultatif du tour lancé dans la conversation. Par défaut, le choix Sous-agents du destinataire ou, à défaut, son modèle de chat.',
       role: 'rôle (optionnel)',
       images:
         'images à joindre au message (optionnel, avec conversationId) : un chemin absolu par ligne, png, jpg ou webp'

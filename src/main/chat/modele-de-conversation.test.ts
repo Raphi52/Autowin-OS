@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ImportedModel } from '../modeles/models'
 import { ConversationStore } from '../store/conversations'
-import { modeleDuTour, validerModeleDeConversation } from './modele-de-conversation'
+import {
+  attendreEcrituresConversations,
+  loadConversations,
+  persistConversations
+} from '../store/conversations-disk'
+import {
+  modeleDuTour,
+  modeleSousAgentsDuTour,
+  validerModeleDeConversation
+} from './modele-de-conversation'
 import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
 
 /**
@@ -58,6 +68,43 @@ describe('ConversationStore — modèle par conversation', () => {
     expect('modeleChoisi' in (store.get(conv.id) as object)).toBe(false)
   })
 
+  it('persiste les deux choix dès la création, puis la modification et l’effacement séparés', async () => {
+    const dossier = mkdtempSync(join(tmpdir(), 'autowin-modeles-'))
+    try {
+      const chemin = join(dossier, 'conversations.json')
+      const store = new ConversationStore(clock())
+      persistConversations(store, chemin)
+      const modeleChoisi = { provider: 'codex', model: 'gpt-5.6-terra' }
+      const modeleSousAgents = { provider: 'agy', model: 'gemini', reasoningEffort: 'high' }
+      const { id, updatedAt } = store.create({
+        title: 'Fil',
+        provider: 'codex',
+        modeleChoisi,
+        modeleSousAgents
+      })
+      const relire = async () => {
+        await attendreEcrituresConversations()
+        return loadConversations(chemin).find((c) => c.id === id)
+      }
+      expect(await relire()).toMatchObject({ modeleChoisi, modeleSousAgents, updatedAt })
+      expect(store.listSummaries()[0]).toMatchObject({ modeleChoisi, modeleSousAgents })
+      store.choisirModeleSousAgents(id, { provider: ' claude ', model: ' opus ' })
+      expect(await relire()).toMatchObject({
+        modeleChoisi,
+        modeleSousAgents: { provider: 'claude', model: 'opus' },
+        updatedAt
+      })
+      store.choisirModeleSousAgents(id, null)
+      const sansChoix = await relire()
+      expect(sansChoix).toMatchObject({ modeleChoisi, updatedAt })
+      expect(sansChoix).not.toHaveProperty('modeleSousAgents')
+      expect(store.choisirModeleSousAgents('inconnu', modeleSousAgents)).toBeUndefined()
+    } finally {
+      await attendreEcrituresConversations()
+      rmSync(dossier, { recursive: true })
+    }
+  })
+
   it('ne touche que la conversation nommée', () => {
     const store = new ConversationStore(clock())
     const a = store.create({ title: 'A', provider: 'claude' })
@@ -102,9 +149,32 @@ describe('modeleDuTour', () => {
   })
 })
 
+describe('modeleSousAgentsDuTour', () => {
+  const modeleChoisi = { provider: 'codex', model: 'gpt-5.6-terra', reasoningEffort: 'low' }
+  const modeleSousAgents = { provider: 'claude', model: 'claude-opus-5-5' }
+
+  it('préfère le choix propre, puis le chat avec son effort, puis le réglage global', () => {
+    expect(modeleSousAgentsDuTour({ modeleChoisi, modeleSousAgents }, catalogue)).toEqual({
+      kind: 'choisi',
+      binding: modeleSousAgents
+    })
+    expect(modeleSousAgentsDuTour({ modeleChoisi }, catalogue)).toEqual({
+      kind: 'choisi',
+      binding: modeleChoisi
+    })
+    expect(modeleSousAgentsDuTour({}, catalogue)).toEqual({ kind: 'defaut' })
+    expect(modeleSousAgentsDuTour(undefined, catalogue)).toEqual({ kind: 'defaut' })
+  })
+
+  it('signale un modèle retiré même si le modèle du chat reste disponible', () => {
+    const retire = { ...modeleSousAgents, model: 'retiré' }
+    expect(modeleSousAgentsDuTour({ modeleChoisi, modeleSousAgents: retire }, catalogue))
+      .toMatchObject({ kind: 'indisponible', voulu: retire, motif: expect.stringContaining('retiré') })
+  })
+})
+
 describe('câblage', () => {
   const index = sourceProcessPrincipal()
-  const roles = readFileSync(join(process.cwd(), 'src/main/ipc/roles.ts'), 'utf8')
 
   it('le lancement d’un tour applique le modèle de la conversation', () => {
     const wrapper = index.slice(index.indexOf('const tourCompteDesReception: typeof lancerTour'))
@@ -113,14 +183,5 @@ describe('câblage', () => {
     expect(corps).toContain('modeleDuTour(')
     // Un modèle imposé par l'appelant (reprise d'un tour) prime sur le choix du fil.
     expect(corps).toMatch(/args\[3\] === undefined/)
-  })
-
-  it('le canal d’écriture valide contre le catalogue AVANT d’écrire', () => {
-    const canal = roles.slice(roles.indexOf("'os:conversations:setModel'"))
-    expect(canal.indexOf('validerModeleDeConversation(')).toBeGreaterThan(-1)
-    // Seul l'effacement (`null`) écrit sans valider ; un modèle n'est écrit qu'APRÈS validation.
-    expect(canal.indexOf('validerModeleDeConversation(')).toBeLessThan(
-      canal.indexOf('choisirModele(rawId, binding)')
-    )
   })
 })

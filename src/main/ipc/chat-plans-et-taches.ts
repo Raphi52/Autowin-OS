@@ -7,7 +7,8 @@ import { creerRelanceurSurDisque, type RelanceurTachesDeFond } from '../chat/rel
 import { ensureAutowinAppData } from '../app/app-data'
 import { homedir } from 'node:os'
 import { canonicalProjectPath } from '../../shared/project-path'
-import { CoordinateurDesPlans } from '../orchestration/plans-de-lots-app'
+import { CoordinateurDesPlans, type DepsPlans } from '../orchestration/plans-de-lots-app'
+import { fournisseurDuFil, modeleEffectifSousAgents } from '../chat/modele-de-conversation'
 import { tacheDeJugementDuPlan } from '../orchestration/jugement-du-plan'
 import { jugerPlan } from '../commands/jugement-plan'
 import { dossierDuFilOuvertPar } from '../conversations/bascule-dossier-conversation'
@@ -51,6 +52,37 @@ export interface PlansEtTaches {
   relanceurTachesDeFond: RelanceurTachesDeFond
   scheduledChatRuntime: ScheduledChatRuntime
   relayScriptPath: string
+}
+
+/** Le chef transmet son modèle à la création. Une relance respecte le réglage actuel de l'enfant. */
+export function filsDuPlan(
+  os: Pick<ContexteIpcChat['os'], 'conversations'>,
+  bus: Pick<ContexteIpcChat['bus'], 'lancerDansConversation'>
+): Pick<DepsPlans, 'creerFil' | 'lancer'> {
+  return {
+    creerFil: (chef, titre) => {
+      const source = os.conversations.get(chef)
+      // Le dépôt du chef, jamais sa copie : le lot y aurait écrit par-dessus son chef.
+      const dossier = dossierDuFilOuvertPar(source)
+      const modeleChoisi = modeleEffectifSousAgents(source)
+      return os.conversations.create({
+        title: titre,
+        provider: modeleChoisi?.provider ?? source?.provider ?? 'claude',
+        modeleChoisi,
+        ...(dossier ? { projectPath: dossier } : {})
+      }).id
+    },
+    // Le modèle d'un lot passe par la même capacité que `chat_send` (« model »).
+    lancer: (fil, prompt, modele) =>
+      bus.lancerDansConversation
+        ? modele
+          ? bus.lancerDansConversation(fil, prompt, {
+              provider: fournisseurDuFil(os.conversations.get(fil)),
+              model: modele
+            })
+          : bus.lancerDansConversation(fil, prompt)
+        : Promise.resolve({ ok: false, error: 'lancement dans un fil non câblé' })
+  }
 }
 
 /** Le runtime des tâches planifiées et le coordinateur des plans de lots. */
@@ -198,16 +230,7 @@ export function demarrerLesPlansEtLesTaches(
       os.executionSupervisor.runOutsideCurrent(() =>
         jugerPlan(bus, plan.chef, tacheDeJugementDuPlan(plan))
       ),
-    creerFil: (chef, titre) => {
-      const source = os.conversations.get(chef)
-      // Le dépôt du chef, jamais sa copie : le lot y aurait écrit par-dessus son chef.
-      const dossier = dossierDuFilOuvertPar(source)
-      return os.conversations.create({
-        title: titre,
-        provider: source?.provider ?? 'claude',
-        ...(dossier ? { projectPath: dossier } : {})
-      }).id
-    },
+    ...filsDuPlan(os, bus),
     // Lot à branche : sa copie git, dans le dépôt du chef, rangée dans les données de l'app.
     dossierDeBranche: (plan, lot) =>
       join(
@@ -240,16 +263,6 @@ export function demarrerLesPlansEtLesTaches(
         ? `copie du lot ${lot.rang} retirée ; sa branche ${lot.branche} reste dans le dépôt.`
         : ''
     },
-    // Le modèle d'un lot passe par la même capacité que `chat_send` (« model »).
-    lancer: (fil, prompt, modele) =>
-      bus.lancerDansConversation
-        ? modele
-          ? bus.lancerDansConversation(fil, prompt, {
-              provider: os.conversations.get(fil)?.provider ?? 'claude',
-              model: modele
-            })
-          : bus.lancerDansConversation(fil, prompt)
-        : Promise.resolve({ ok: false, error: 'lancement dans un fil non câblé' }),
     tourActif: (fil) => activeChatTurns.isInFlight(fil),
     existe: (fil) => Boolean(os.conversations.get(fil)),
     // Le registre des coûts : coût attendu au dépôt, dépense réelle à chaque réveil du chef.

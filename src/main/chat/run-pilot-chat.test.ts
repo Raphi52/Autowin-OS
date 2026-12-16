@@ -255,6 +255,22 @@ const sequence: PilotEvent[] = [
 ]
 
 describe('séquences du pilote sur le fil et son journal', () => {
+  it('le modèle du chat ne force pas les commandes, un choix externe les force', async () => {
+    const { lancer, id, chat } = bancDuPilote()
+    const gemini = { provider: 'agy', model: 'gemini' }
+    const message = [{ role: 'user' as const, content: 'Corrige la faute' }]
+    for (const choix of [{ modeleDuFil: gemini }, gemini]) {
+      chat.mockImplementationOnce(async (_historique, emettre) => {
+        emettre({ kind: 'done', text: 'Fin' })
+      })
+      const resultat = await lancer(undefined, message, id, choix)
+      expect(resultat.ok).toBe(true)
+      const appel = chat.mock.calls.at(-1)!
+      expect(appel[9]).toMatchObject(gemini)
+      expect(appel[7]).toEqual(choix === gemini ? gemini : undefined)
+    }
+  })
+
   it.each([false, true])(
     'une écriture par événement et une seule fin (reprise %s)',
     async (reprendre) => {

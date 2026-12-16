@@ -11,9 +11,53 @@
  * reçoit le motif et l'écrit dans le fil avant de partir sur le modèle par défaut.
  */
 import type { ImportedModel } from '../modeles/models'
+import type { AppCommandBus } from '../commands/commands'
 import type { ReasoningEffort, RoleBinding } from '../profil/roles'
 import { assertRuntimeBindingAvailable } from '../topologie/runtime-topology'
-import type { ModeleDeConversation } from '../store/conversations'
+import type { Conversation, ModeleDeConversation } from '../store/conversations'
+
+type ChoixDuFil = Pick<Conversation, 'modeleChoisi' | 'modeleSousAgents'>
+
+/** Un enfant reçoit une copie du choix effectif, même si le chef change ensuite de modèle. */
+export function modeleEffectifSousAgents(conv?: ChoixDuFil): ModeleDeConversation | undefined {
+  return conv?.modeleSousAgents ?? conv?.modeleChoisi
+}
+
+export function modeleSousAgentsDuTour(
+  conv: ChoixDuFil | undefined,
+  models: ImportedModel[]
+): ModeleDuTour {
+  return modeleDuTour(modeleEffectifSousAgents(conv), models)
+}
+
+/** Un tour délégué ne doit jamais changer de modèle en silence si le catalogue a changé. */
+export function modelePourDelegation(
+  bus: Pick<AppCommandBus, 'os' | 'broadcast'>,
+  conv: Conversation | undefined,
+  commande: 'orchestrate' | 'chat_send'
+): RoleBinding | undefined {
+  if (!conv || !modeleEffectifSousAgents(conv)) return undefined
+  const choix = modeleSousAgentsDuTour(conv, bus.os.roles.getCatalog() ?? [])
+  if (choix.kind === 'choisi') return choix.binding
+  if (choix.kind === 'defaut') return undefined
+  const nom = choix.voulu.model ?? choix.voulu.provider
+  bus.os.conversations.append(conv.id, {
+    role: 'assistant',
+    content: `⚠️ Le modèle « ${nom} » des sous-agents n’est plus disponible (${choix.motif}). La tâche utilisera le modèle par défaut des sous-agents.`,
+    avantLaReponseEnCours: true,
+    auDessusDeLaReponseDuTour: true
+  })
+  bus.broadcast({ type: 'refresh', scope: 'chat', convId: conv.id })
+  // L'orchestration suit déjà le réglage global. Le chat, lui, relirait le choix du fil.
+  return commande === 'chat_send' ? bus.os.roles.getBinding('subagent') : undefined
+}
+
+/** Un nom de modèle seul s'interprète chez le fournisseur du chat destinataire. */
+export function fournisseurDuFil(
+  conv: Pick<Conversation, 'modeleChoisi' | 'provider'> | undefined
+): string {
+  return conv?.modeleChoisi?.provider ?? conv?.provider ?? 'claude'
+}
 
 export type ModeleDuTour =
   /** Aucun choix propre : le tour suit le modèle par défaut de l'application. */

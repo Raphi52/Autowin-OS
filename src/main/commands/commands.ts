@@ -379,8 +379,8 @@ export class AppCommandBus {
   lancerDansConversation?: (
     conversationId: string,
     prompt: string,
-    /** Modele du tour — absent : le tour suit l'orchestrateur, comme avant. */
-    binding?: { provider: string; model: string },
+    /** Choix imposé à ce tour, effort compris. Sinon le chat résout le modèle du fil. */
+    binding?: RoleBinding,
     /** Images jointes au message (`chat/images-jointes-par-chemin.ts`). */
     images?: readonly Attachment[]
   ) => Promise<{ ok: boolean; turnId?: string; error?: string }>

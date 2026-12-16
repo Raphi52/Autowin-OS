@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AppCommandBus } from './commands'
 import { CoordinateurDesPlans } from '../orchestration/plans-de-lots-app'
 import { tacheDeJugementDuPlan } from '../orchestration/jugement-du-plan'
@@ -84,6 +84,48 @@ function osQuiCaptureLeDossier(
     }
   } as unknown as OsDouble
 }
+
+describe('orchestrate — modèle transmis à runTask depuis un fil Gemini', () => {
+  const gemini = { provider: 'agy', model: 'gemini', reasoningEffort: 'high' } as const
+  const codex = { provider: 'codex', model: 'gpt' }
+  const impose = { provider: 'grok', model: 'imposé' }
+  const retire = { provider: 'codex', model: 'retiré' }
+
+  it.each([
+    { sousAgents: undefined, externe: undefined, attendu: gemini },
+    { sousAgents: codex, externe: undefined, attendu: codex },
+    { sousAgents: codex, externe: impose, attendu: impose },
+    { sousAgents: retire, externe: undefined, attendu: undefined }
+  ])('sous-agents $sousAgents, choix externe $externe', async ({ sousAgents, externe, attendu }) => {
+    const os = osQuiCaptureLeDossier(espace('modeles'), undefined, {})
+    const fil = os.conversations.get('conv-1')!
+    fil.modeleChoisi = gemini
+    fil.modeleSousAgents = sousAgents
+    os.roles.getCatalog = () => [gemini, codex].map(({ provider, model }) => ({
+      id: `${provider}/${model}`,
+      provider,
+      model,
+      label: model,
+      reasoningEfforts: ['high'],
+      defaultReasoningEffort: 'high'
+    }))
+    const lancer = vi.spyOn(os, 'runTask')
+    const annoncer = vi.fn()
+    os.conversations.append = annoncer
+    const bus = new AppCommandBus(os, () => {})
+    const resultat = await bus.exec('orchestrate', { task: '/build une typo' }, fil.id, externe, 'tour')
+    expect(resultat.ok, resultat.error).toBe(true)
+    expect(lancer).toHaveBeenCalledTimes(1)
+    expect(lancer.mock.calls[0][8]).toEqual(attendu)
+    if (sousAgents === retire) {
+      expect(annoncer).toHaveBeenCalledWith(fil.id, expect.objectContaining({
+        role: 'assistant',
+        content: expect.stringMatching(/retiré.*disponible.*défaut/)
+      }))
+      expect(annoncer.mock.invocationCallOrder[0]).toBeLessThan(lancer.mock.invocationCallOrder[0])
+    } else expect(annoncer).not.toHaveBeenCalled()
+  })
+})
 
 describe('orchestrate — le run part dans le dossier range sur la conversation', () => {
   it('réserve le contrôle local au tour en cours du lot, sans option accessible au modèle', async () => {

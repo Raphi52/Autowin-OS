@@ -6,6 +6,7 @@ import { normaliserReponsesAsk, choixMultipleDemande } from '../chat/ask-options
 import { CONTEXT_MESSAGE_LIMIT } from '../conversations/conversation-window'
 import { optionsQuiPresupposentUneSolution } from '../chat/option-lecture-ou-solution'
 import { imagesJointesParChemin } from '../chat/images-jointes-par-chemin'
+import { fournisseurDuFil, modelePourDelegation } from '../chat/modele-de-conversation'
 import type { Role } from '../profil/roles'
 import type { Message } from '../providers/types'
 
@@ -107,12 +108,15 @@ export async function executerInterface(
         if (bus.conversationExiste && !bus.conversationExiste(cibleConversation))
           throw new Error(`chat_send : conversation inconnue « ${cibleConversation} ».`)
         const modeleDemande = typeof a.model === 'string' ? a.model.trim() : ''
-        const fournisseur =
-          typeof a.provider === 'string' && a.provider.trim() ? a.provider.trim() : 'claude'
+        const explicite = typeof a.provider === 'string' ? a.provider.trim() : ''
+        const cible = bus.os.conversations.get(cibleConversation)
+        const choix = modeleDemande
+          ? { provider: explicite || fournisseurDuFil(cible), model: modeleDemande }
+          : modelePourDelegation(bus, cible, 'chat_send')
         const lance = await bus.lancerDansConversation(
           cibleConversation,
           messageEnvoye,
-          modeleDemande ? { provider: fournisseur, model: modeleDemande } : undefined,
+          choix,
           images
         )
         if (!lance.ok)

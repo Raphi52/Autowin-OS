@@ -66,7 +66,7 @@ import type {
   TicketPage
 } from '../shared/tickets'
 import type { TicketGetIpcRequest, TicketUpdateIpcRequest } from '../main/tickets/tickets-ipc'
-import type { Conversation, ConversationSummary } from '../main/store/conversations'
+import type { Conversation, ConversationSummary, ModeleDeConversation } from '../main/store/conversations'
 import type {
   BilanDesMentions,
   CarteDesBesoins,
@@ -729,8 +729,16 @@ const api = {
     provider: string | null,
     model?: string,
     reasoningEffort?: string
-  ): Promise<{ provider: string; model?: string; reasoningEffort?: string } | null> =>
+  ): Promise<ModeleDeConversation | null> =>
     ipcRenderer.invoke('os:conversations:setModel', id, provider, model, reasoningEffort),
+  /** null rétablit « Identique au chat » pour les sous-agents de ce fil. */
+  conversationSetSubagentModel: (
+    id: string,
+    provider: string | null,
+    model?: string,
+    reasoningEffort?: string
+  ): Promise<ModeleDeConversation | null> =>
+    ipcRenderer.invoke('os:conversations:setSubagentModel', id, provider, model, reasoningEffort),
   /** Comptes Claude multiples — un CLAUDE_CONFIG_DIR par compte, bascule sans re-login. */
   claudeAccounts: (): Promise<ClaudeAccountsPayload> =>
     ipcRenderer.invoke('os:claudeAccounts:list'),
@@ -1044,12 +1052,16 @@ const api = {
     title: string
     category: string
     provider: string
+    modeleChoisi?: ModeleDeConversation
+    modeleSousAgents?: ModeleDeConversation
     projectPath?: string
   }): Promise<{
     id: string
     title: string
     category: string
     provider: string
+    modeleChoisi?: ModeleDeConversation
+    modeleSousAgents?: ModeleDeConversation
     projectPath?: string
   }> => ipcRenderer.invoke('os:conversations:create', p),
   conversationsRename: (

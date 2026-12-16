@@ -49,7 +49,7 @@ import type {
   BrainReglageState,
   NativePreflightTrace
 } from '../shared/preload-contracts'
-import type { Conversation, ConversationSummary } from '../main/store/conversations'
+import type { Conversation, ConversationSummary, ModeleDeConversation } from '../main/store/conversations'
 import type { Affectation } from '../main/brain/brain-affectation'
 import type {
   BilanDesMentions,
@@ -498,7 +498,14 @@ interface ChatApi {
     provider: string | null,
     model?: string,
     reasoningEffort?: string
-  ) => Promise<{ provider: string; model?: string; reasoningEffort?: string } | null>
+  ) => Promise<ModeleDeConversation | null>
+  /** null rétablit « Identique au chat » pour les sous-agents de ce fil. */
+  conversationSetSubagentModel: (
+    id: string,
+    provider: string | null,
+    model?: string,
+    reasoningEffort?: string
+  ) => Promise<ModeleDeConversation | null>
   /** Comptes Claude multiples : un CLAUDE_CONFIG_DIR par compte, bascule sans re-login. */
   claudeAccounts: () => Promise<ClaudeAccountsPayload>
   claudeAccountAdd: (label?: string) => Promise<ClaudeAccountsPayload>
@@ -745,6 +752,8 @@ interface ChatApi {
     title: string
     category: string
     provider: string
+    modeleChoisi?: ModeleDeConversation
+    modeleSousAgents?: ModeleDeConversation
     /** Dossier de travail dès la création ; un non-chemin est refusé. */
     projectPath?: string
   }) => Promise<{
@@ -752,6 +761,8 @@ interface ChatApi {
     title: string
     category: string
     provider: string
+    modeleChoisi?: ModeleDeConversation
+    modeleSousAgents?: ModeleDeConversation
     projectPath?: string
   }>
   /** Renomme et rend le titre RELU (`undefined` = id inconnu, rien renomme). */

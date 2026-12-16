@@ -962,7 +962,9 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   renouveler la session) ; `:add` crée un dossier sous les données de l'app et ouvre la connexion
     //   officielle du CLI ; `:switch` et `:remove` revalident l'id (`guardString`) et ne touchent que
     //   `codex-comptes.json` et le dossier du compte nommé. Aucun jeton ne transite.
-    expect(handlers).toHaveLength(331)
+    // 331 → 332 (scripts/canaux-ipc.mjs) : os:conversations:setSubagentModel dans ipc/roles.ts
+    // vérifie l'expéditeur et le catalogue avant de modifier le fil. Seul null efface le choix.
+    expect(handlers).toHaveLength(332)
     expect(unguarded).toEqual([])
   })
 

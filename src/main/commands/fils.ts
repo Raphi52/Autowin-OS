@@ -3,6 +3,7 @@
 import type { AppCommandBus } from './commands'
 import { ecrireAUnFil, reveillerSurOrdre, lireMesMessages } from '../conversations/messages-entre-fils-app'
 import { arreterUnFil } from '../conversations/arreter-un-fil'
+import { fournisseurDuFil } from '../chat/modele-de-conversation'
 
 /** Cas de `AppCommandBus.run` : messages entre fils et plans de lots. Corps déplacé tel quel depuis commands.ts (lot 2). */
 export async function executerFils(
@@ -39,7 +40,7 @@ export async function executerFils(
                   // Le modèle du lot, par la même voie que `chat_send` (« model »).
                   modele
                     ? lancer(f, p, {
-                        provider: bus.os.conversations?.get?.(f)?.provider ?? 'claude',
+                        provider: fournisseurDuFil(bus.os.conversations?.get?.(f)),
                         model: modele
                       })
                     : lancer(f, p)

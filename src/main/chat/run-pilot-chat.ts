@@ -125,7 +125,7 @@ export type RunPilotChat = (
     attachments?: Message['attachments']
   }>,
   conversationId?: string,
-  bindingOverride?: RoleBinding,
+  modele?: RoleBinding | { modeleDuFil: RoleBinding },
   recovery?: DirectChatRecovery,
   policy?: {
     readOnly: boolean
@@ -958,18 +958,21 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
     sender,
     messages,
     conversationId,
-    bindingOverride,
+    modele,
     recovery,
     policy,
     onLateTaskUsageSettlement,
     continuation = false
   ) {
     await os.waitUntilReady()
+    // Seul le choix externe est transmis aux commandes et figé pour une reprise.
+    const choixDuFil = modele && 'modeleDuFil' in modele
+    const bindingOverride = choixDuFil ? undefined : modele
     const derniereDemande = [...messages].reverse().find((m) => m.role === 'user')?.content
     const turnRuntimeBinding = choisirModele(
       os,
       derniereDemande,
-      bindingOverride,
+      choixDuFil && !recovery?.runtimeBinding ? modele.modeleDuFil : bindingOverride,
       recovery,
       continuation
     )

@@ -21,6 +21,7 @@ import type { AgentTopology } from '../topologie/topology'
 import type { ImportedModel } from '../modeles/models'
 import type { PetitesTachesEtat, Role, ReasoningEffort } from '../profil/roles'
 import type { AutowinOS } from '../app/os'
+import type { ModeleDeConversation } from '../store/conversations'
 import { bindingDeModele, validerModeleDeConversation } from '../chat/modele-de-conversation'
 import { assertRuntimeBindingAvailable } from '../topologie/runtime-topology'
 
@@ -126,34 +127,20 @@ export function registerRolesIpc({
     broadcastRolesRefresh()
     return etatPetitesTaches()
   })
-  /**
-   * LE MODÈLE D'UNE SEULE CONVERSATION (2026-10-11).
-   *
-   * Contrairement à `os:setRole`, ne touche NI la topologie NI les autres fils : le choix est
-   * mémorisé sur la conversation et appliqué au départ de chacun de ses tours (index.ts,
-   * `modeleDuTour`). `provider === null` efface le choix : le fil revient au modèle par défaut.
-   * Validé contre le catalogue AVANT d'écrire — un modèle inconnu est refusé ici, pas au tour.
-   * Rend le choix retenu, ou null (aucun choix propre / id inconnu).
-   */
-  ipcMain.handle(
-    'os:conversations:setModel',
-    async (
-      event,
-      rawId: unknown,
-      provider: unknown,
-      model?: unknown,
-      reasoningEffort?: unknown
-    ) => {
-      assertTrustedRendererSender(event, 'SetConversationModel')
-      if (typeof rawId !== 'string' || !rawId.trim()) throw new Error('id de conversation manquant')
-      if (provider === null) {
-        const effacee = os.conversations.choisirModele(rawId, null)
-        if (effacee) broadcastConversationsRefresh()
-        return null
-      }
+  // Les deux choix sont indépendants. Seul null efface, sans dépendre de l'état du catalogue.
+  const enregistrerChoix = async (
+    champ: 'modeleChoisi' | 'modeleSousAgents',
+    id: unknown,
+    provider: unknown,
+    model?: unknown,
+    reasoningEffort?: unknown
+  ): Promise<ModeleDeConversation | null> => {
+    if (typeof id !== 'string' || !id.trim()) throw new Error('id de conversation manquant')
+    let choix: ModeleDeConversation | null = null
+    if (provider !== null) {
       if (typeof provider !== 'string' || !provider.trim()) throw new Error('fournisseur manquant')
       await agentModelsReady
-      const binding = validerModeleDeConversation(
+      choix = validerModeleDeConversation(
         {
           provider,
           ...(typeof model === 'string' && model.trim() ? { model } : {}),
@@ -163,10 +150,26 @@ export function registerRolesIpc({
         },
         lireModeles()
       )
-      const retenue = os.conversations.choisirModele(rawId, binding)
-      if (!retenue) return null
-      broadcastConversationsRefresh()
-      return retenue.modeleChoisi ?? null
+    }
+    const fil =
+      champ === 'modeleChoisi'
+        ? os.conversations.choisirModele(id, choix)
+        : os.conversations.choisirModeleSousAgents(id, choix)
+    if (fil) broadcastConversationsRefresh()
+    return fil?.[champ] ?? null
+  }
+  ipcMain.handle(
+    'os:conversations:setModel',
+    (event, id: unknown, provider: unknown, model?: unknown, reasoningEffort?: unknown) => {
+      assertTrustedRendererSender(event, 'SetConversationModel')
+      return enregistrerChoix('modeleChoisi', id, provider, model, reasoningEffort)
+    }
+  )
+  ipcMain.handle(
+    'os:conversations:setSubagentModel',
+    (event, id: unknown, provider: unknown, model?: unknown, reasoningEffort?: unknown) => {
+      assertTrustedRendererSender(event, 'SetConversationSubagentModel')
+      return enregistrerChoix('modeleSousAgents', id, provider, model, reasoningEffort)
     }
   )
 }
