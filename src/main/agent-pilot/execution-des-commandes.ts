@@ -23,9 +23,8 @@ import {
 } from '../../shared/orchestration-outcome'
 import { bornerResultatDeCommande } from '../chat/resultat-de-commande-borne'
 import { cleAppelNatif } from '../chat/chat-mcp'
-import { publierLesCartesDeCommande } from './appels-natifs'
+import { noterLAppel, publierLesBlocs, publierLesCartesDeCommande } from './appels-natifs'
 import { consigneRepondALaQuestion } from './consigne-repond-a-la-question'
-import { fluxDuBloc, texteDuBlocDansLeFil } from '../commands/montrer-bloc-command'
 import { consumeStreamedPrefix, retirerConclusionBloquantePrematuree } from './collage-des-deltas'
 import type { ContexteDuTour } from './contexte-du-tour'
 import { commandResultSucceeded, failedOrchestrationOutcome } from './issue-des-commandes'
@@ -43,6 +42,7 @@ export async function executerLesCommandes(
     emit,
     signal,
     provider,
+    catalog,
     latestUserMessage,
     draftChoixParBoutons,
     deuxLecturesDuTour,
@@ -72,17 +72,8 @@ export async function executerLesCommandes(
         continue
       }
       const consumed = consumeStreamedPrefix(texteVisible, streamedPrefixRemaining)
-      const visible = consumed.visible
       streamedPrefixRemaining = consumed.prefixRemaining
-      if (visible)
-        iter.fluxAffichesCetteIteration.add(`${i}:${iter.successfulAttempt}:ordered:${tokenIndex}`)
-      if (visible)
-        emit({
-          kind: 'delta',
-          streamId: `${i}:${iter.successfulAttempt}:ordered:${tokenIndex}`,
-          text: visible,
-          iteration: i
-        })
+      iter.afficher(`ordered:${tokenIndex}`, consumed.visible)
       tokenIndex += 1
       continue
     }
@@ -128,12 +119,7 @@ export async function executerLesCommandes(
       continue
     }
     const actionId = `${i}:${commandIndex++}`
-    etat.anyActionExecuted = true
-    if (token.name === 'desktop_act' || token.name === 'desktop_observe') etat.bureauUtilise = true
-    // Les commandes qui OBSERVENT reellement le disque. `get_state` n'en est pas : c'est
-    // l'apercu partiel dont l'agent tirait justement ses chiffres faux.
-    if (token.name === 'list_files' || token.name === 'read_file' || token.name === 'find_in_files')
-      etat.anyReadExecuted = true
+    noterLAppel(etat, token.name, token.args, catalog)
     // Consigne arrivée pendant le tour qui ne désigne aucune option : un ajustement, pas la réponse.
     // La question s'affiche quand même et le tour continue pour traiter la consigne.
     const questionMalgreConsigne =
@@ -323,14 +309,7 @@ export async function executerLesCommandes(
           'ne désigne aucune de ses options : traite-la maintenant. La question reste à l’écran et sa réponse ' +
           'arrivera comme un message : ne la repose pas.'
       )
-    // `montrer_bloc` : même pose que par le canal direct, juste après le résultat.
-    for (const [index, bloc] of (r.blocs ?? []).entries())
-      emit({
-        kind: 'delta',
-        streamId: fluxDuBloc(`${actionId}:${index}`),
-        text: texteDuBlocDansLeFil(bloc),
-        iteration: i
-      })
+    publierLesBlocs(etat, r, actionId, i, emit)
     // `orchestrate` rend déjà l'issue AUTORITATIVE du pipeline complet : build, juge, gate,
     // publication et fermeture du RUN. Redemander au modèle de l'interpréter coûtait un appel
     // supplémentaire et, pire, lui faisait parfois suivre le rapport PROVISOIRE du worker

@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { ENTETE_REPRISE_AUTOMATIQUE, estUneRepriseAutomatique } from '../chat/relance-taches-de-fond'
+import { PROMPT_NOUVELLE_CIBLE } from '../../renderer/src/components/chat-auto-mode'
+import { creerPlan, promptDeReveil } from '../../shared/plan-de-lots'
+import {
+  ENTETE_REPRISE_AUTOMATIQUE,
+  estUneRepriseAutomatique
+} from '../chat/relance-taches-de-fond'
 import type { BrainTrace } from '../activity/brain-trace-spool'
 import type {
   BrainNavigationCandidate,
@@ -344,14 +347,15 @@ describe('notes proches — bruit mesuré le 30/10', () => {
 
   it('les en-têtes copiés sont ceux de leurs producteurs réels', () => {
     expect(DEBUTS_SANS_SUJET_PROPRE[0]).toBe(ENTETE_REPRISE_AUTOMATIQUE)
-    const racine = resolve(__dirname, '../../..')
-    const plan = readFileSync(join(racine, 'src/shared/plan-de-lots.ts'), 'utf8')
-    expect(plan).toContain('`RÉVEIL DU PLAN DE LOTS « ${')
-    const autoMode = readFileSync(
-      join(racine, 'src/renderer/src/components/chat-auto-mode.ts'),
-      'utf8'
+    const plan = creerPlan(
+      { titre: 'Refonte', lots: [], parallele: 1, plafondTours: 2 },
+      { id: 'plan-1', chef: 'chef', maintenant: 0 }
     )
-    expect(autoMode).toContain(`'${DEBUTS_SANS_SUJET_PROPRE[2]} : propose-moi`)
+    const reveil = promptDeReveil(plan, [])
+    expect(reveil).toMatch(/^RÉVEIL DU PLAN DE LOTS « Refonte »/)
+    expect(reveil.startsWith(DEBUTS_SANS_SUJET_PROPRE[1])).toBe(true)
+    const debut = `${DEBUTS_SANS_SUJET_PROPRE[2]} : propose-moi`
+    expect(PROMPT_NOUVELLE_CIBLE.slice(0, debut.length)).toBe(debut)
   })
 
   it('un message composé par l’app n’interroge pas le Brain ; un lot, si', async () => {

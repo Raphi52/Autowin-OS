@@ -1,10 +1,15 @@
-import { CONSTITUTION } from './constitution'
 import { describe, expect, it } from 'vitest'
+import { lireSuites } from '../../shared/prompt-suivant'
+import { defautDeCloture, INTITULES_DE_CLOTURE } from '../../shared/rubriques-de-cloture'
+import { CONSTITUTION } from './constitution'
 import { CONCISE_STRUCTURED_RESPONSE_INSTRUCTION, STYLE_TON } from './response-style'
 
 describe('concise structured response policy', () => {
   it('requires the exact compact closing block for substantial work', () => {
     const headings = ['✅ Fait', '📍 Maintenant', '⏳ Reste à faire', '👉 Recommandé']
+    // La consigne prend ses intitulés au lecteur qui contrôle la réponse : mêmes noms, même ordre.
+    expect(INTITULES_DE_CLOTURE).toEqual(headings)
+    expect(defautDeCloture(headings.map((titre) => `${titre} : dit.`).join('\n\n'))).toBeUndefined()
     const positions = headings.map((heading) =>
       CONCISE_STRUCTURED_RESPONSE_INSTRUCTION.indexOf(heading)
     )
@@ -90,6 +95,21 @@ describe('prompt suivant prérempli dans le composer', () => {
     )
     // Le modèle doit savoir que la ligne n'est pas affichée, sinon il l'annonce ou la commente.
     expect(consigne).toMatch(/invisible|jamais affich|retir/iu)
+  })
+
+  it('décrit le cumul explicite et sépare note et autorisation', () => {
+    const consigne = CONCISE_STRUCTURED_RESPONSE_INSTRUCTION
+    expect(consigne).toContain('AUTOWIN_PROMPT_V1: [<note>] [cumulable] <le message>')
+    expect(consigne).toContain('alternatives')
+    expect(consigne).toContain('chaque tâche')
+    expect(consigne).toMatch(/aucune autorisation/iu)
+    expect(consigne).not.toContain('les envoie TOUTES')
+    // Le format enseigné est celui que le lecteur lit, et « go » prend bien la première.
+    const reponse = ['[90] Relis le rapport.', '[70] Relance les tests.']
+      .map((ligne) => `AUTOWIN_PROMPT_V1: ${ligne}`)
+      .join('\n')
+    expect(consigne).toContain('Tab et « go » prennent la première')
+    expect(lireSuites(`👉 Recommandé : relire.\n${reponse}`).principale).toBe('Relis le rapport.')
   })
 
   it('exige un prompt à la DEUXIÈME personne, pas une redite de la recommandation', () => {
@@ -276,13 +296,13 @@ describe('STYLE_CLOTURE_CHAT — critère « a agi »', () => {
   it('lie la clôture à une commande exécutée, pas à « substantielle »', () => {
     expect(CONCISE_STRUCTURED_RESPONSE_INSTRUCTION).not.toMatch(/après une tâche substantielle/iu)
     expect(CONCISE_STRUCTURED_RESPONSE_INSTRUCTION).toMatch(
-      /seulement si ce tour a AGI — un bloc <cmd>, un outil direct/u
+      /seulement si ce tour a AGI — un bloc <cmd> ou un outil direct/u
     )
     expect(CONCISE_STRUCTURED_RESPONSE_INSTRUCTION).toMatch(/sans action.*aucun bloc de clôture/iu)
   })
 
   // Trois tours de suite ont livré du code par Edit/Bash sans « ✅ Fait » : la règle ne comptait que
-  // les commandes de l'app, comme la garde `relanceConclusionAbsente` (relances-du-tour.ts).
+  // les commandes de l'app, comme la garde `relanceDeFin` (relances-du-tour.ts).
   // ENTRÉE QUI DOIT FAIRE ÉCHOUER : retirer « qui MODIFIE un fichier » de la règle.
   it('compte un fichier modifié par les outils du modèle, pas une simple lecture', () => {
     expect(CONCISE_STRUCTURED_RESPONSE_INSTRUCTION).toMatch(
@@ -290,11 +310,10 @@ describe('STYLE_CLOTURE_CHAT — critère « a agi »', () => {
     )
   })
 
-  // 2026-10-11 : 2 tours réels sur 2 ont répondu sans clôture après un `get_state`
-  // DIRECT ; la relance de conclusion a doublé l'appel au modèle et la phrase affichée.
-  it('compte un outil direct mcp__autowin__ comme une commande, dans les DEUX sens de la règle', () => {
+  // Le contrôle de fin compte le changement réel, même si plusieurs lectures l'ont précédé.
+  it('réserve la clôture aux changements, outil direct compris', () => {
     expect(CONCISE_STRUCTURED_RESPONSE_INSTRUCTION).toMatch(
-      /un bloc <cmd>, un outil direct `mcp__autowin__…` ou un de tes outils/u
+      /un bloc <cmd> ou un outil direct `mcp__autowin__…` qui change quelque chose, ou un de tes outils/u
     )
     expect(CONCISE_STRUCTURED_RESPONSE_INSTRUCTION).toMatch(
       /sans action \(lecture ou conversation\), n'ajoute aucun bloc de clôture/u

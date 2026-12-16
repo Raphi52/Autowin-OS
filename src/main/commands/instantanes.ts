@@ -176,6 +176,8 @@ export async function snapshotForPrompt(
   conversationId?: string
 ): Promise<PromptSnapshot> {
   const full = await bus.snapshot(jalon)
+  // Une seule lecture : elle relit les skills et leurs réglages sur le disque.
+  const skillsDisponibles = skillsInvocables()
   return {
     tab: full.tab,
     activeConversationId: full.activeConversationId,
@@ -192,7 +194,7 @@ export async function snapshotForPrompt(
       ? { runsNonExamines: full.runsNonExamines, runsNonExaminesLegende: LEGENDE_RUNS_NON_EXAMINES }
       : {}),
     conversationsCount: full.conversations.length,
-    ...(skillsInvocables().length > 0 ? { skillsDisponibles: skillsInvocables() } : {}),
+    ...(skillsDisponibles.length > 0 ? { skillsDisponibles } : {}),
     ...clesDuCoffrePourLePrompt(),
     ...reperesDeCoutPourLePrompt(bus, conversationId),
     ...(bus.travauxNonAnnonces(full.travauxNonPublies).length > 0

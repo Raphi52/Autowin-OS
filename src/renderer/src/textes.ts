@@ -136,7 +136,8 @@ export const TEXTES_FR = {
   'chat.suites': 'Pour continuer…',
   'chat.suites.mieuxNotee': 'Mieux notée : Tab la prend seule.',
   'chat.suites.aide':
-    'Maj+Tab prend toutes les suites ; le mode auto les envoie toutes.\nClic : coche ou décoche — les suites cochées partent ensemble.',
+    'Clic pour cocher ou décocher une tâche compatible. Maj+Tab prend le premier choix et ses tâches compatibles. Le mode auto vérifie chaque tâche séparément.',
+  'chat.suites.alternative': 'Un clic choisit cette suite et remplace la sélection précédente.',
   'chat.suites.note': 'note {score} sur 100',
   'chat.placeholder.pendantTour': 'Orienter l’agent sans l’interrompre (Entrée)',
   'chat.placeholder': 'Écrire à l’agent ou déposer des fichiers…',
@@ -264,7 +265,8 @@ export const TEXTES_EN: Record<CleDeTexte, string> = {
   'chat.suites': 'To continue…',
   'chat.suites.mieuxNotee': 'Best rated: Tab takes it alone.',
   'chat.suites.aide':
-    'Shift+Tab takes all the suggestions; auto mode sends them all.\nClick: check or uncheck — checked suggestions are sent together.',
+    'Click to toggle a compatible task. Shift+Tab selects the first choice and its compatible tasks. Auto mode checks each task separately.',
+  'chat.suites.alternative': 'Click to choose this suggestion and replace your previous selection.',
   'chat.suites.note': 'score {score} out of 100',
   'chat.placeholder.pendantTour': 'Steer the agent without interrupting it (Enter)',
   'chat.placeholder': 'Write to the agent or drop files…',

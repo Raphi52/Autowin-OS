@@ -2,7 +2,6 @@
 import {
   resolveChatRuntimeIdentity,
   deriveConversationState,
-  type ChatPart,
   type StoredAssistantMessage,
   hydrateStoredAssistant
 } from './chat-view-model'
@@ -19,7 +18,7 @@ import { type ContextGauge } from '../../../shared/context-gauge'
 import { type ContexteStatique } from '../../../shared/contexte-detaille'
 import { segmentsSurlignes } from './conversation-search'
 import { memo, type Dispatch, type SetStateAction } from 'react'
-import type { Conv, Msg, AsstMsg, UserMsg } from './chat-view-types'
+import type { Conv, Msg, UserMsg } from './chat-view-types'
 import { Spinner } from './Spinner'
 import type { PlanDansLaListe } from '../../../shared/plan-de-lots'
 import type { Langue } from '../../../shared/langue'
@@ -27,15 +26,8 @@ import { noterLigneListe } from './rendu-long'
 import { etatDuFil } from './lots-dans-la-liste'
 import { lireSigneSuperConv, type FaitsSansFilDuChef } from './signe-super-conv'
 import { JaugeSuperConv } from './SigneSuperConv'
-import {
-  type PropositionSuite,
-  extrairePropositionsSuite,
-  extrairePromptSuivant,
-  publicationJamaisDemandee,
-  estPromptDePublication,
-  PROMPT_SALVAGE
-} from '../../../shared/prompt-suivant'
-import { extractRecommendation } from './markdown-recommandation'
+import type { PropositionSuite } from '../../../shared/prompt-suivant'
+import { lireSuitesDuFil } from './markdown-recommandation'
 import { flattenChatParts } from '../../../shared/chat-turn'
 
 // Extrait de ChatView.tsx tel quel, sans changement de comportement.
@@ -815,50 +807,13 @@ export const LigneConversation = memo(function LigneConversation({
   )
 })
 
-/**
- * `depotPresent` : le dossier de travail est-il un depot git ? Sans depot, `/salvage` n'a ni
- * branche ni remise de cote a trier -- la reecriture de la suite en ordre de tri est donc
- * desactivee (trois relances utilisateur des 09 et 10/09/2026 sur un dossier sans `.git`).
- */
-/** Le texte de la dernière réponse de l'agent et la demande de CE tour, lus ensemble. */
-function dernierTourDuFil(fil: Msg[]): { text: string; demandeDuTour?: string } | null {
-  const lastAssistant = [...fil].reverse().find((m) => m.role === 'assistant') as
-    AsstMsg | undefined
-  if (!lastAssistant) return null
-  const text = lastAssistant.parts
-    .filter((p): p is Extract<ChatPart, { kind: 'text' }> => p.kind === 'text')
-    .map((p) => p.text)
-    .join('\n')
-  // La demande de CE tour compte : quand elle EST l'ordre de tri, le tri vient d'avoir lieu et
-  // rejouer `/salvage` fabrique une boucle sans fin (vécu trois tours d'affilée le 2026-09-04).
-  const demandeDuTour = [...fil]
-    .reverse()
-    .find((m): m is UserMsg & { messageId?: string } => m.role === 'user')?.content
-  return { text, demandeDuTour }
-}
-
-/**
- * Les suites notées du dernier tour, en boutons au-dessus du champ. Mêmes gardes de
- * publication que le texte grisé : la première de la liste EST ce texte grisé dès que le modèle a
- * émis ses suites. Sans ligne de suite, la liste est vide et seul le repli « Recommandé » reste.
- */
+/** Les vues en mosaïque relisent le même tour que le champ principal. */
 export function propositionsDuFil(fil: Msg[], depotPresent: boolean): PropositionSuite[] {
-  const tour = dernierTourDuFil(fil)
-  if (!tour) return []
-  return extrairePropositionsSuite(tour.text, tour.demandeDuTour, depotPresent)
+  return lireSuitesDuFil(fil, depotPresent).propositions
 }
 
 export function ghostDuFil(fil: Msg[], depotPresent: boolean): string | null {
-  const tour = dernierTourDuFil(fil)
-  if (!tour) return null
-  const { text, demandeDuTour } = tour
-  const suite =
-    extrairePromptSuivant(text, demandeDuTour, depotPresent) ?? extractRecommendation(text)
-  // Le repli sur la rubrique « Recommandé » obéit à la même règle : publier passe par /salvage —
-  // et une publication que personne n'a demandée ne propose RIEN du tout.
-  if (!suite) return suite
-  if (publicationJamaisDemandee(suite, demandeDuTour, depotPresent)) return null
-  return estPromptDePublication(suite, demandeDuTour, depotPresent) ? PROMPT_SALVAGE : suite
+  return lireSuitesDuFil(fil, depotPresent).principale
 }
 
 // Les suggestions d'accueil ne sont plus figées : elles se DÉRIVENT de l'état réel

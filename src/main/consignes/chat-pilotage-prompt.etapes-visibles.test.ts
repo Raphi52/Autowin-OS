@@ -18,9 +18,9 @@ describe('prompt du chat — étapes visibles', () => {
     expect(prompt).toMatch(/si tu disposes de TaskCreate et TaskUpdate/)
   })
 
-  it('n’alourdit pas un tour en lecture seule, qui n’agit pas', () => {
-    // Même construction que chat-pilotage-prompt.lecture-seule.test.ts : les seules commandes de lecture.
-    const lecture = CATALOG.filter((c) => c.annotations?.readOnlyHint)
-    expect(buildChatPilotagePrompt(lecture)).not.toContain('ÉTAPES VISIBLES')
+  it('réserve les étapes aux demandes d’action en plusieurs gestes', () => {
+    expect(buildChatPilotagePrompt(CATALOG)).toMatch(
+      /pour une demande d'ACTION d'au moins trois gestes distincts/
+    )
   })
 })

@@ -1,3 +1,5 @@
+import type { SendOptions } from './chat-view-types'
+import { formaterDate } from '../langue'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { CLE_MODE_AUTO_CONVS, EVT_ARMER_MODE_AUTO } from './chat-auto-convs'
 import { useTenirRefAJour } from './tenir-ref-a-jour'
@@ -15,6 +17,28 @@ import {
 } from './chat-auto-mode'
 
 export type AttenteAuto = Extract<DecisionAuto, { action: 'programmer' }>
+/** Les trois chemins (fil affiché, arrière-plan et réveil) gardent la même origine.
+ * Un envoi du moteur ne doit jamais emprunter le brouillon de la personne. */
+export function optionsDeSuiteAuto(cible?: string): SendOptions {
+  return {
+    keepComposerDraft: true,
+    automatique: true,
+    suiteDuModeAuto: true,
+    ...(cible && { targetConversationId: cible })
+  }
+}
+
+export function avisAttenteAuto(attente: AttenteAuto): string {
+  if (attente.fichier) return texteFil('auto.attendFichier', { fichier: attente.fichier })
+  if (attente.filAttendu) return texteFil('auto.attendFil', { fil: attente.filAttendu })
+  const quand = formaterDate(attente.echeance, {
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+  return texteFil('auto.attendMoment', { quand })
+}
+
 export type MinuteurAuto = { minuteur: number }
 
 type SondeAttente = {

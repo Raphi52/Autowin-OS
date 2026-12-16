@@ -14,12 +14,14 @@
 import { COMPACT_REQUEST } from '../../shared/context-gauge'
 import { BALISE_MESSAGE_UTILISATEUR } from '../../shared/balise-message-utilisateur'
 import { pagesHtmlEnTexte } from '../../shared/pages-html-pour-le-modele'
+import { defautDeCloture } from '../../shared/rubriques-de-cloture'
 import { type EtatPrompt, blocEtatSuivant } from './etat-diff'
 import { noteRepriseApresArret } from '../app/reprise-apres-arret'
 import { commandeJouee } from '../../shared/chat-turn'
 import { rougesRestants, verifyPeutLeverCeRouge } from '../../shared/preuve-du-tour'
 import type { ExecutionEvidence } from '../providers/types'
 import { libelleDuVerifySur } from '../commands/verify-command'
+import { isShellMutation, isVerificationCommand } from '../providers/evidence-vocabulary'
 
 export interface TurnMessageParts {
   /** État courant de l'app, sérialisé. */
@@ -764,42 +766,52 @@ export const RELANCE_CHIFFRE_NON_VERIFIE =
   'nombre, dis s’il diffère de celui observé.'
 
 /**
- * Le tour a AGI mais sa réponse ne CONCLUT pas — l'utilisateur ne sait ni où il en est, ni la suite.
+ * Le tour a CHANGÉ quelque chose mais sa réponse ne CONCLUT pas — l'utilisateur ne sait ni où il en
+ * est, ni la suite. Verdict de l'utilisateur sur 39 réponses sans bloc de fin : « c'est pas du tout
+ * l'expérience utilisateur que je veux offrir ».
  *
- * MESURÉ le 2026-08-15 : sur 39 conversations de sonde, **39** finissaient sans bloc de clôture.
- * Verdict de l'utilisateur : « pour moi toutes tes sondes sont des échecs, y'en a pas une qui a fini
- * avec le bloc fait / à faire — c'est pas du tout l'expérience utilisateur que je veux offrir ».
- * Les scores d'exactitude (10/10, 8/8) étaient des faux verts : ils ne jugeaient que le chiffre.
+ * La garde ne s'arme QUE si le tour a changé quelque chose : une réponse à une question n'a pas à
+ * porter de cérémonie, et l'imposer produirait le défaut inverse, du remplissage.
  *
- * La garde ne s'arme QUE si le tour a exécuté au moins une action : une réponse conversationnelle
- * courte n'a pas à porter de cérémonie, et l'imposer partout produirait le défaut inverse — du
- * remplissage sur trois mots.
+ * Une vraie clôture porte les quatre rubriques nommées, dans l'ordre, avec un contenu
+ * (`defautDeCloture`, le lecteur que l'affichage utilise aussi). Deux emojis suffisaient avant, et
+ * avant eux deux mots courants (« fait », « recommandation ») : un tour se fermait nu.
  */
-export function exigeUneConclusion(aAgi: boolean, reponse: string): boolean {
-  if (!aAgi) return false
-  const texte = (reponse ?? '').trim()
-  if (!texte) return false // le tour muet a sa propre garde, plus ancienne
-  /*
-   * UNE RUBRIQUE SE RECONNAIT A SA POSITION, PAS A SES LETTRES.
-   *
-   * Mesure (2026-09-01) : « t'as termine sans me donner le bloc de cloture ». La version
-   * precedente cherchait `\bfait\b` et `recommand` N'IMPORTE OU dans le texte. Or
-   * « fait » et « recommandation » sont deux mots courants du francais : la prose
-   * « Ma RECOMMANDation du tour precedent etait a cote. Je depose le FAIT. » armait les DEUX
-   * drapeaux, la garde rendait `false`, et un tour qui avait AGI se cloturait nu. Le faux negatif
-   * etait garanti par le vocabulaire courant, pas par le hasard.
-   *
-   * On exige donc un MARQUEUR de rubrique : l'emoji dedie, ou le libelle en TETE DE LIGNE (puces,
-   * titres et numerotation retires d'abord). Une phrase qui cite ces mots en son milieu ne clot
-   * plus rien.
-   */
-  const enTeteDeLigne = (motif: RegExp): boolean =>
-    texte.split('\n').some((ligne) => motif.test(ligne.replace(/^[\s>#*_`\-\d.)]+/, '')))
-  const annonceCeQuiEstFait = /✅/.test(texte) || enTeteDeLigne(/^fait\b/i)
-  const annonceLaSuite =
-    /⏳|👉/.test(texte) ||
-    enTeteDeLigne(/^(reste à faire|à faire|recommandé|recommandation|prochaine étape)\b/i)
-  return !(annonceCeQuiEstFait && annonceLaSuite)
+export function defautDeConclusion(aChange: boolean, reponse: string): string | undefined {
+  if (!aChange || !reponse?.trim()) return undefined // le tour muet a sa propre garde
+  return defautDeCloture(reponse)
+}
+
+export function exigeUneConclusion(aChange: boolean, reponse: string): boolean {
+  return defautDeConclusion(aChange, reponse) !== undefined
+}
+
+/**
+ * L'utilisateur a-t-il fixé le FORMAT ENTIER de la réponse (« réponds uniquement en JSON »,
+ * « réponds exactement OUI ») ? Rien ne s'y ajoute alors : ni bloc de fin, ni chemin réécrit.
+ *
+ * Il faut un verbe de réponse ET une exclusivité dans la même phrase. « Donne uniquement les faits,
+ * puis corrige » règle un contenu, pas un format : sans nom de format derrière, il ne compte pas.
+ */
+const FORMAT_NOMME = String.raw`(?:json|csv|xml|yaml|sql|html|markdown|tableau|liste|table|list|oui|non|yes|no|un (?:seul )?(?:mot|nombre|chiffre|num[ée]ro|lien|chemin)|une (?:seule )?(?:ligne|phrase|lettre|valeur)|(?:one|a single) (?:word|number|line|sentence))`
+const FORMAT_STRICT = [
+  /\b(?:format strict|strict format)\s*:/iu,
+  // « réponds exactement OK », « réponds uniquement par « fait » » : le texte voulu suit, cité ou en capitales.
+  /\b[Rr][ée]ponds?(?:[- ]moi)? (?:strictement|exactement|uniquement|seulement) (?:par |avec |: ?)?[«"“:`\p{Lu}]/u,
+  /\b(?:reply|respond|answer) (?:with )?(?:only|exactly|just)\b/iu,
+  new RegExp(
+    String.raw`\b(?:r[ée]pon(?:ds|dre|dez|se)|rends|rendez|renvoie|renvoyez|retourne|retournez|[ée]cris|donne|donnez|output|return|reply|respond)\b[^.!?\n]{0,60}\b(?:uniquement|seulement|exclusivement|strictement|exactement|only|exactly)\b[^.!?\n]{0,20}(?<![\p{L}])${FORMAT_NOMME}(?![\p{L}])`,
+    'iu'
+  ),
+  new RegExp(
+    String.raw`\b(?:r[ée]pon(?:ds|dre|dez|se)|output|return|reply|respond)\b[^.!?\n]{0,60}(?<![\p{L}])${FORMAT_NOMME}(?![\p{L}])[^.!?\n]{0,20}\b(?:uniquement|seulement|exclusivement|only|rien d[’']autre|nothing else)(?![\p{L}])`,
+    'iu'
+  )
+]
+export function formatStrictDemande(demande: string | undefined): boolean {
+  // Une consigne CITÉE (« rejoue la demande « réponds exactement OK » ») n'est pas donnée à ce tour.
+  const sansCitations = (demande ?? '').replace(/«[^«»]*»/gu, '«»').replace(/"[^"\n]*"/gu, '""')
+  return FORMAT_STRICT.some((motif) => motif.test(sansCitations))
 }
 
 /**
@@ -1178,6 +1190,9 @@ const LECTEURS_NATIFS =
 // `curl` lit une API : (2026-09-23→25), 4 relances « chiffre non verifie » a tort sur des
 // nombres lus via curl sur l'API Azure DevOps.
 const LECTEUR_BASH = /^(cat|sed|head|tail|grep|rg|ls|find|wc|nl|type|curl)$/
+/** Les mêmes gestes sous PowerShell, que Codex emploie pour toutes ses commandes. */
+const LECTEUR_POWERSHELL =
+  /^(get-content|gc|select-string|sls|get-childitem|gci|dir|get-item|test-path|get-filehash)$/i
 const SOUS_COMMANDE_GIT_LECTRICE = /^(log|show|diff|status)$/
 /** Ne lit ni n'ecrit rien : n'empeche pas une lecture d'etre « pure ». */
 const NEUTRE_BASH =
@@ -1263,6 +1278,8 @@ function segmentsBash(commande: string): SegmentBash[] {
 /** Commande reelle du segment : mots-cles de tete et affectations `N=...` retires. */
 function commandeDuSegment(segment: SegmentBash): string[] {
   const mots = [...segment.mots]
+  // `$lignes = Get-Content a.ts` : l'affectation PowerShell porte la commande derrière elle.
+  if (/^\$[\w:.]+$/u.test(mots[0] ?? '') && mots[1] === '=') mots.splice(0, 2)
   while (mots.length && (PREFIXE_BASH.test(mots[0]) || AFFECTATION_BASH.test(mots[0]))) mots.shift()
   return mots
 }
@@ -1277,7 +1294,7 @@ function segmentLit(segment: SegmentBash): boolean {
       k += args[k] === '-C' || args[k] === '-c' ? 2 : 1
     return SOUS_COMMANDE_GIT_LECTRICE.test(args[k] ?? '')
   }
-  if (!LECTEUR_BASH.test(commande)) return false
+  if (!LECTEUR_BASH.test(commande) && !LECTEUR_POWERSHELL.test(commande)) return false
   // `sed -i` REECRIT le fichier ; `find -delete` / `-exec` agit : ni l'un ni l'autre ne lit seulement.
   if (commande === 'sed' && args.some((a) => /^(-[A-Za-z]*i|--in-place)/.test(a))) return false
   if (commande === 'find' && args.some((a) => /^-(delete|exec|execdir|ok)$/.test(a))) return false
@@ -1307,12 +1324,25 @@ function commandeBash(texte: string): string | null {
   return bash ? (bash[1] ?? '') : null
 }
 
+/**
+ * Le texte de commande du départ d'un terminal PowerShell (`PowerShell · …`, `Terminal · …` ; Codex les
+ * numérote quand plusieurs tournent ensemble), ou de sa preuve relue après un redémarrage
+ * (`command_execution`, commande brute précédée du chemin de PowerShell). Sinon null.
+ */
+function commandePowerShell(texte: string): string | null {
+  return (
+    /^(?:(?:PowerShell|Terminal)(?:_\d+)?|command_execution) · (?:"?[^"]*(?:powershell|pwsh)\.exe"? (?:-NoProfile )?-(?:Command|c) ['"]?)?(.*)$/is.exec(
+      texte
+    )?.[1] ?? null
+  )
+}
+
 /** AU MOINS UN segment lit : preuve que l'agent a REGARDE, quoi que fassent les autres. */
 export function statusEstUneLecture(status: string | undefined): boolean {
   const texte = (status ?? '').trim()
   if (!texte) return false
   if (LECTEURS_NATIFS.test(texte)) return true
-  const commande = commandeBash(texte)
+  const commande = commandeBash(texte) ?? commandePowerShell(texte)
   return commande !== null && segmentsBash(commande).some(segmentLit)
 }
 
@@ -1331,7 +1361,8 @@ function lecturePure(commande: string): boolean {
  * Mesure : un tour qui avait cree un script (Write), modifie une skill
  * (Edit) et joue des tests (Bash) a recu « tu as ANNONCE ce que tu allais faire, sans rien faire ».
  * `anyActionExecuted` n'est leve que par un `<cmd>` Autowin ; les outils natifs passent par
- * `chunk.status`. Est une action : un ecrivain natif, ou un `Bash` qui n'est pas une lecture PURE.
+ * `chunk.status`. Est une action : un ecrivain natif, un `Bash` qui n'est pas une lecture PURE, ou un
+ * PowerShell qui ecrit ou teste.
  *
  * Pure, et non plus « le 1er mot lit » : depuis que `statusEstUneLecture` reconnait une
  * lecture n'importe ou dans la commande, `date; rm -rf x; cat y` CONTIENT une lecture -- mais il agit.
@@ -1345,7 +1376,11 @@ export function statusEstUneAction(status: string | undefined): boolean {
   if (!texte) return false
   if (ECRIVAINS_NATIFS.test(texte)) return true
   const commande = commandeBash(texte)
-  return commande !== null && !lecturePure(commande)
+  if (commande !== null) return !lecturePure(commande)
+  // PowerShell mêle variables et blocs : « ne fait que lire » n'y est pas démontrable. Il faut donc une
+  // écriture ou un test RECONNUS, par le classement que les preuves d'exécution suivent déjà.
+  const powershell = commandePowerShell(texte)
+  return powershell !== null && (isShellMutation(powershell) || isVerificationCommand(powershell))
 }
 
 /**
@@ -1450,50 +1485,42 @@ export const RELANCE_PREUVE_AVANT_DE_PROMETTRE =
   'Ta réponse finale REMPLACE la précédente à l’écran : écris-la en entier.'
 
 /**
- * Une fence ```` ```html-render ```` a-t-elle été ouverte sans jamais être refermée ?
+ * La même réponse, sa page ```html-render refermée si elle ne l'était pas.
  *
- * LE DÉFAUT, mesuré le 2026-08-31 sur cette conversation : le bloc visuel a été fermé par une
- * pseudo-balise `</html-render` au lieu du délimiteur ```` ``` ````. Le renderer dégrade alors
- * proprement — `Markdown.tsx:hasClosingFence` exige un vrai délimiteur de fermeture — mais la
- * conséquence est que l'utilisateur voit du HTML BRUT en bloc de code à la place de la page. Le
- * travail de mise en forme est intégralement payé et intégralement perdu.
+ * Mesuré : une page fermée par une pseudo-balise `</html-render` au lieu de ``` s'affiche en code
+ * brut (`Markdown.tsx:hasClosingFence` exige un vrai délimiteur), tout son dessin perdu. La réparation
+ * est certaine, donc faite sur place ; le modèle était rappelé pour cela.
  *
- * Le prompt le dit déjà (« un bloc fermé ```html-render […] puis ferme-le par ``` ») et ne l'a pas
- * empêché : même motif de garde-fou passif que ses sœurs, même remède mécanique.
- *
- * Ne mord QUE sur `html-render` : un bloc de code ordinaire laissé ouvert reste lisible, et
- * relancer pour lui coûterait une itération sans rien sauver.
+ * Le délimiteur prend la place de la pseudo-balise. Sans elle, il se pose avant les lignes techniques
+ * (`AUTOWIN_…`), qui ne sont lues que hors d'un bloc, sinon à la fin. Un bloc de code ordinaire laissé
+ * ouvert reste lisible : il n'est pas touché.
  */
-export function blocVisuelNonFerme(reponse: string): boolean {
-  const lignes = (reponse ?? '').split(/\r?\n/u)
-  let ouvert: { marqueur: string; longueur: number; visuel: boolean } | undefined
-  for (const ligne of lignes) {
-    const fence = /^\s{0,3}(`{3,}|~{3,})([^\r\n]*)$/u.exec(ligne)
+export function refermerLaPageHtml(reponse: string): string {
+  const lignes = reponse.split('\n')
+  let ouverte: { marque: string; rang: number; page: boolean } | undefined
+  for (const [rang, ligne] of lignes.entries()) {
+    const fence = /^\s{0,3}(`{3,}|~{3,})([^\r\n]*)\r?$/u.exec(ligne)
     if (!fence) continue
-    const marqueur = fence[1][0]
-    const longueur = fence[1].length
-    if (!ouvert) {
-      ouvert = {
-        marqueur,
-        longueur,
-        visuel: fence[2].trim().toLowerCase() === 'html-render'
-      }
-      continue
-    }
+    const [, marque, suite] = fence
+    if (!ouverte) ouverte = { marque, rang, page: suite.trim().toLowerCase() === 'html-render' }
     // Une fermeture est un délimiteur SEUL, du même type et au moins aussi long que l'ouverture.
-    if (marqueur === ouvert.marqueur && longueur >= ouvert.longueur && fence[2].trim() === '')
-      ouvert = undefined
+    else if (marque.startsWith(ouverte.marque) && suite.trim() === '') ouverte = undefined
   }
-  return Boolean(ouvert?.visuel)
+  if (!ouverte?.page) return reponse
+  const { marque, rang: debut } = ouverte
+  const apres = (motif: RegExp): number =>
+    lignes.findIndex((ligne, rang) => rang > debut && motif.test(ligne))
+  const pseudoBalise = apres(/<\/html-render\s*>?\s*$/iu)
+  if (pseudoBalise >= 0) {
+    const contenu = lignes[pseudoBalise].replace(/<\/html-render\s*>?\s*$/iu, '')
+    lignes.splice(pseudoBalise, 1, ...(contenu.trim() ? [contenu] : []), marque)
+    return lignes.join('\n')
+  }
+  const technique = apres(/^\s*AUTOWIN_[A-Z]+_V1\b/u)
+  if (technique < 0) return `${reponse.trimEnd()}\n${marque}`
+  lignes.splice(technique, 0, marque, '')
+  return lignes.join('\n')
 }
-
-/** Ce qu'on renvoie à l'agent : refermer la fence, sinon la page ne s'affiche pas. */
-export const RELANCE_BLOC_VISUEL_NON_FERME =
-  'SYSTÈME: tu as ouvert un bloc ```html-render sans jamais le REFERMER par une ligne ne ' +
-  'contenant que ```. Une pseudo-balise (`</html-render`) n’est pas un délimiteur : le fil rend ' +
-  'alors ton HTML en bloc de code BRUT, et toute ta mise en forme est perdue à l’écran. ' +
-  'Ré-émets MAINTENANT ta réponse complète, SANS aucune commande, avec la fence ouverte par ' +
-  '```html-render et fermée par ``` sur une ligne seule. Elle REMPLACE la précédente à l’écran.'
 
 /**
  * RENDRE UN GESTE FAISABLE — garde déterministe. Mesuré, tour

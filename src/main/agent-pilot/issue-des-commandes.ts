@@ -2,6 +2,7 @@
 // sortie telle quelle de agent-pilot.ts (lot 1).
 import type { CommandResult } from '../commands/commands'
 import { attendSeulementSaPublication } from '../../shared/orchestration-outcome'
+import { INTITULES_DE_CLOTURE } from '../../shared/rubriques-de-cloture'
 
 /** Réussite visible de l'action, distincte de la seule réussite du transport IPC. */
 export function commandResultSucceeded(result: CommandResult): boolean {
@@ -54,13 +55,18 @@ export function commandResultSucceeded(result: CommandResult): boolean {
  * un tour qui semblait bloque. Le fait porteur est `stored`, jamais la reussite du transport : c'est
  * la meme lecture que `skill-node-mcp` fait deja cote MCP (« RIEN ECRIT »).
  */
-/** Consigne unique de relance quand un tour qui a AGI ne conclut pas. Partagee par les DEUX
- *  chemins de cloture : la branche sans commande ET le raccourci `remember` auxiliaire. */
+/** Le bloc de fin, décrit une fois : seul, ou joint à une autre relance. */
+export const BLOC_DE_FIN_DEMANDE =
+  `« ${INTITULES_DE_CLOTURE[0]} » (liste NUMÉROTÉE 1., 2., 3. de ce que tu as réellement fait, une ` +
+  'ligne par action avec son résultat), puis l’état en trois lignes — ' +
+  INTITULES_DE_CLOTURE.slice(1).join(' / ')
+
+/** Consigne unique de relance quand un tour qui a CHANGÉ quelque chose ne conclut pas. Partagee par
+ *  les DEUX chemins de cloture : la branche sans commande ET le raccourci `remember` auxiliaire. */
 export const RELANCE_CONCLUSION_ABSENTE =
   'SYSTÈME: ta réponse ne CONCLUT pas. Reformule-la MAINTENANT, SANS aucune commande, en ' +
-  'terminant par ce bloc, court et concret : « ✅ Fait » (liste NUMÉROTÉE 1., 2., 3. de ce ' +
-  'que tu as réellement fait, une ligne par action avec son résultat), puis l’état en trois lignes — 📍 Maintenant / ⏳ Reste à faire / 👉 ' +
-  'Recommandé. N’écris aucune étiquette technique du type « [a exécuté … ] » et ' +
+  `terminant par ce bloc, court et concret : ${BLOC_DE_FIN_DEMANDE}. ` +
+  'N’écris aucune étiquette technique du type « [a exécuté … ] » et ' +
   'n’annonce pas ce que tu vas faire : le travail est déjà fait, dis ce qu’il a donné. ' +
   'Cette nouvelle réponse REMPLACE la précédente à l’écran : écris-la en entier, sans ' +
   'renvoyer à ce que tu avais écrit. ' +

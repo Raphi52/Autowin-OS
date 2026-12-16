@@ -35,9 +35,16 @@ describe('exigeUneConclusion — mots courants vs vraies rubriques', () => {
     expect(exigeUneConclusion(true, bloc)).toBe(false)
   })
 
-  it('les rubriques sans emoji, en debut de ligne, closent aussi', () => {
+  // Ces trois mots en tete de ligne passaient pour un bloc de fin : sans « Maintenant », et sous une
+  // forme que ni l'affichage, ni le mode auto, ni le champ de saisie ne savent lire.
+  it('des mots de rubrique sans leur intitule exact ne closent pas', () => {
     const bloc = 'Livré.\n\nFait : la garde mord.\nReste à faire : rien.\nRecommandé : rien.'
-    expect(exigeUneConclusion(true, bloc)).toBe(false)
+    expect(exigeUneConclusion(true, bloc)).toBe(true)
+  })
+
+  it('deux emojis ne font pas un bloc de fin', () => {
+    expect(exigeUneConclusion(true, 'C’est en place ✅\n\n👉 Regarde la page.')).toBe(true)
+    expect(exigeUneConclusion(true, '✅ Fait : posé.\n⏳ Reste à faire : rien.')).toBe(true)
   })
 
   it('un tour qui n’a rien fait n’a toujours aucune ceremonie a porter', () => {

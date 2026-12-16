@@ -45,9 +45,15 @@ import {
   deciderRelanceAuto,
   quotaHebdoClaude
 } from './chat-auto-mode'
-import { programmerAttenteAuto, type AttenteAuto, type MinuteurAuto } from './chat-view-mode-auto'
+import {
+  avisAttenteAuto,
+  optionsDeSuiteAuto,
+  programmerAttenteAuto,
+  type AttenteAuto,
+  type MinuteurAuto
+} from './chat-view-mode-auto'
 import { noterArretChaine } from './arrets-chaine-persistes'
-import { formaterDate, langueCourante } from '../langue'
+import { langueCourante } from '../langue'
 import { reprendreToutesApresRedemarrage } from './chat-reprise'
 import type { SelectionAPlanifier } from '../../../shared/plan-de-lots'
 import type { IssuePlanDeSelection } from './CandidatsPickPanel'
@@ -202,6 +208,35 @@ export type ToursEtEnvoiCtx = {
   texteDuComposer: () => string
   toursAutoRef: React.RefObject<Map<string, number>>
   vueMonteeRef: React.RefObject<boolean>
+}
+
+/** La prévisualisation et l'historique effectivement transmis doivent coder la
+ * même origine et les mêmes pièces, même si le fil a été créé entre les deux. */
+function historiquePourEnvoi(
+  precedents: readonly Msg[],
+  value: string,
+  outgoingAttachments: ChatAttachment[],
+  automatique?: boolean
+): Msg[] {
+  return [
+    ...precedents,
+    {
+      role: 'user',
+      content: value,
+      ...(automatique && { automatique: true }),
+      ts: Date.now(),
+      attachments: outgoingAttachments.map(
+        ({ name, mimeType, size, kind, content, thumbnail }) => ({
+          name,
+          mimeType,
+          size,
+          ...(kind === 'image' && { content }),
+          ...(thumbnail && { thumbnail })
+        })
+      )
+    },
+    hydrateStoredAssistant({ content: '', parts: [], status: 'streaming' })
+  ]
 }
 
 // Type de retour inféré : l'objet des valeurs que ChatView.tsx relit après l'appel.
@@ -965,18 +1000,10 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       envoyer: () => {
         etat.prompt = attente.texte
         autoSuiviesRef.current.add(id)
-        void sendAutoRef.current(attente.texte, {
-          keepComposerDraft: true,
-          automatique: true,
-          suiteDuModeAuto: true,
-          targetConversationId: id
-        })
+        void sendAutoRef.current(attente.texte, optionsDeSuiteAuto(id))
       }
     })
   }
-  const heureLisible = (t: number): string =>
-    formaterDate(t, { weekday: 'short', hour: '2-digit', minute: '2-digit' })
-
   /** L'avancement de la boucle pour CE fil — créé à la demande, jamais partagé entre fils. */
   function autoEtat(conversationId: string): { tour: string | null; prompt: string | null } {
     const connu = autoEtatsRef.current.get(conversationId)
@@ -985,6 +1012,47 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     autoEtatsRef.current.set(conversationId, neuf)
     return neuf
   }
+  /** Le dernier fragment peut arriver après la fin du tour. Seuls les fils en
+   * arrière-plan ont besoin d'un nouveau passage, la vue réagit déjà au texte. */
+  function attendreDernierFragment(id: string): void {
+    const essais = (autoEssaisRef.current.get(id) ?? 0) + 1
+    if (essais > 5) return
+    autoEssaisRef.current.set(id, essais)
+    autoSuiviesRef.current.add(id)
+    window.setTimeout(() => setAutoTic((t) => t + 1), 400)
+  }
+
+  function appliquerDecisionAuto(id: string, fil: Msg[], affiche: boolean): void {
+    const etat = autoEtat(id)
+    const decision = deciderRelanceAuto({
+      depotPresent,
+      actif: true,
+      occupe: affiche && busy,
+      fil,
+      dernierTourTraite: etat.tour,
+      dernierPromptEnvoye: etat.prompt,
+      brouillonPresent: affiche && brouillonPresent,
+      relancesDifferees: autoDiffereesRef.current.get(id) ?? 0,
+      ...gardeChaine(id)
+    })
+    if (decision.action === 'attendre') {
+      if (!affiche && (decision.raison === 'aucun-prompt' || decision.raison === 'aucune-reponse'))
+        attendreDernierFragment(id)
+      return
+    }
+    if (decision.action === 'arreter') return arreterPourCeFil(id, decision)
+    autoEssaisRef.current.delete(id)
+    if (decision.action === 'programmer') {
+      programmerRelanceAuto(id, decision)
+      if (affiche) setAppNotice({ text: avisAttenteAuto(decision) })
+      return
+    }
+    autoDiffereesRef.current.delete(id)
+    etat.tour = decision.signature
+    etat.prompt = decision.texte
+    void send(decision.texte, optionsDeSuiteAuto(affiche ? undefined : id))
+  }
+
   // Corps en `useEffectEvent` (voir le vidage de file) : un envoi automatique coûte un
   // tour payant, l'effet ne doit se relancer que sur ses déclencheurs, jamais sur un rendu de plus.
   const avancerLaBoucleDuFilAffiche = useEffectEvent(() => {
@@ -1027,42 +1095,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       if (!allumageManuel) etat.tour = signatureArrivee
       else if (etat.tour !== signatureArrivee) etat.tour = null
     }
-    const decision = deciderRelanceAuto({
-      depotPresent,
-      actif: true,
-      occupe: busy,
-      fil: messages,
-      dernierTourTraite: etat.tour,
-      dernierPromptEnvoye: etat.prompt,
-      brouillonPresent,
-      // APRES UN SCOUT : la suite ne part que si une ligne `CIBLE:` nomme UNE piste.
-      tourEstUnScout: dernierTourEstUnScout(messages),
-      relancesDifferees: autoDiffereesRef.current.get(activeId) ?? 0,
-      ...gardeChaine(activeId)
-    })
-    if (decision.action === 'attendre') {
-      return
-    }
-    if (decision.action === 'arreter') {
-      arreterPourCeFil(activeId, decision)
-      return
-    }
-    if (decision.action === 'programmer') {
-      programmerRelanceAuto(activeId, decision)
-      setAppNotice({
-        text: decision.fichier
-          ? texteFil('auto.attendFichier', { fichier: decision.fichier })
-          : decision.filAttendu
-            ? texteFil('auto.attendFil', { fil: decision.filAttendu })
-            : texteFil('auto.attendMoment', { quand: heureLisible(decision.echeance) })
-      })
-      return
-    }
-    autoDiffereesRef.current.delete(activeId)
-    etat.tour = decision.signature
-    etat.prompt = decision.texte
-    // Comme le vidage de file : ce n'est pas un geste de l'utilisateur, le composer n'est pas touché.
-    void send(decision.texte, { keepComposerDraft: true, automatique: true, suiteDuModeAuto: true })
+    appliquerDecisionAuto(activeId, messages, true)
   })
   useEffect(() => {
     avancerLaBoucleDuFilAffiche()
@@ -1125,55 +1158,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       // Sa file passe d'abord (lots suivants d'une sélection scout) : le mode auto
       // reprendra sur la fin de tour du dernier message en attente.
       if ((queueRef.current.get(id)?.length ?? 0) > 0) continue
-      const etat = autoEtat(id)
-      const decision = deciderRelanceAuto({
-        depotPresent,
-        actif: true,
-        occupe: false,
-        fil: liveMessagesRef.current.get(id) ?? [],
-        dernierTourTraite: etat.tour,
-        dernierPromptEnvoye: etat.prompt,
-        brouillonPresent: false,
-        tourEstUnScout: dernierTourEstUnScout(liveMessagesRef.current.get(id) ?? []),
-        relancesDifferees: autoDiffereesRef.current.get(id) ?? 0,
-        ...gardeChaine(id)
-      })
-      if (decision.action === 'arreter') {
-        arreterPourCeFil(id, decision)
-        continue
-      }
-      if (decision.action === 'programmer') {
-        autoEssaisRef.current.delete(id)
-        programmerRelanceAuto(id, decision)
-        continue
-      }
-      if (decision.action !== 'envoyer') {
-        /*
-         * LE TEXTE PEUT ÊTRE EN RETARD SUR LA FIN DU TOUR : les morceaux de réponse sont posés par
-         * lots (`ChatView.pilot-delta-batch.test.tsx`), donc « terminé » peut arriver avant la
-         * dernière ligne — celle qui porte justement la suite. On garde le fil en attente et on
-         * repasse un instant plus tard, au lieu de le jeter définitivement.
-         */
-        if (decision.raison === 'aucun-prompt' || decision.raison === 'aucune-reponse') {
-          const essais = (autoEssaisRef.current.get(id) ?? 0) + 1
-          if (essais <= 5) {
-            autoEssaisRef.current.set(id, essais)
-            autoSuiviesRef.current.add(id)
-            window.setTimeout(() => setAutoTic((t) => t + 1), 400)
-          }
-        }
-        continue
-      }
-      autoEssaisRef.current.delete(id)
-      autoDiffereesRef.current.delete(id)
-      etat.tour = decision.signature
-      etat.prompt = decision.texte
-      void send(decision.texte, {
-        keepComposerDraft: true,
-        automatique: true,
-        suiteDuModeAuto: true,
-        targetConversationId: id
-      })
+      appliquerDecisionAuto(id, liveMessagesRef.current.get(id) ?? [], false)
     }
   })
   useEffect(() => {
@@ -1704,41 +1689,50 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     ecrireToursAuto(window.localStorage, compteurs)
   }
 
-  /**
-   * `keepComposerDraft` — envoi qui N'EMPRUNTE RIEN au composer : ni son texte en cours de frappe, ni
-   * ses pièces jointes, et qui ne le vide pas. Indispensable pour le drain de la file d'attente : il
-   * part sur une transition (fin de tour, retour sur la conversation) et non sur un geste de l'utilisateur.
-   * Sans cette porte, le drain effaçait un brouillon jamais envoyé et accrochait ses pièces jointes en
-   * attente au message de la FILE — deux pertes silencieuses, aucune reliée à une action visible.
-   */
-  async function send(text?: string, options?: SendOptions): Promise<void> {
-    const value = (text ?? texteDuComposer()).trim()
-    /*
-     * `activeRef.current`, PAS `activeId` : la valeur du render est FIGEE dans la closure. Vecu le
-     * 2026-09-12 — le bouton « Traiter » du bandeau des travaux non publies ouvre une conversation
-     * neuve (activeRef remis a null, setActiveId(null)) puis envoie le `/salvage` a l'image
-     * suivante. Le `send` capture, lui, gardait l'ANCIEN id : le prompt partait dans la
-     * conversation ou l'on etait, et aucune conversation neuve n'apparaissait. Le ref est tenu a
-     * jour de facon synchrone partout ou l'active change, c'est donc la seule source fiable ici.
-     */
+  /** Un envoi peut suivre l'ouverture d'un autre fil avant le prochain rendu.
+   * Lire le fil courant au départ et réserver ses pièces au seul envoi qui les demande. */
+  function preparerEnvoi(options?: SendOptions): {
+    sourceConversationId: string | null
+    sendDraftKey: string
+    keepComposerDraft: boolean
+    outgoingAttachments: ChatAttachment[]
+    sendLockKey: string
+    sendSelectionGeneration: number
+  } | null {
     const sourceConversationId = options?.targetConversationId ?? activeRef.current
     const sendDraftKey = options?.targetConversationId ?? composerDraftKeyRef.current
-    const keepComposerDraft = options?.keepComposerDraft === true
-    const outgoingDraft = getComposerDraft(sendDraftKey)
-    // Un rejeu automatique (reprise après surcharge) impose SES pièces jointes — celles de la
-    // demande d'origine. Sans cela, la reprise repartirait sans l'image que l'utilisateur avait mise.
-    const outgoingAttachments =
-      options?.piecesJointesImposees ?? (keepComposerDraft ? [] : outgoingDraft.attachments)
-    const sendSelectionGeneration = composerSelectionGenerationRef.current
     const sendLockKey = sourceConversationId ?? NEW_DRAFT_KEY
+    if (sendLocksRef.current.has(sendLockKey)) return null
+    if (sourceConversationId ? busyConversationsRef.current.has(sourceConversationId) : busy)
+      return null
+    const keepComposerDraft = options?.keepComposerDraft === true
+    const outgoingAttachments =
+      options?.piecesJointesImposees ??
+      (keepComposerDraft ? [] : getComposerDraft(sendDraftKey).attachments)
+    return {
+      sourceConversationId,
+      sendDraftKey,
+      keepComposerDraft,
+      outgoingAttachments,
+      sendLockKey,
+      sendSelectionGeneration: composerSelectionGenerationRef.current
+    }
+  }
+
+  async function send(text?: string, options?: SendOptions): Promise<void> {
+    const value = (text ?? texteDuComposer()).trim()
+    const preparation = preparerEnvoi(options)
+    if (!preparation) return
+    const {
+      sourceConversationId,
+      sendDraftKey,
+      keepComposerDraft,
+      outgoingAttachments,
+      sendSelectionGeneration,
+      sendLockKey
+    } = preparation
     // Seulement ce que l'utilisateur tape (`text` absent) : ni un clic, ni un envoi automatique.
-    if (
-      text === undefined &&
-      sourceConversationId &&
-      outgoingAttachments.length === 0 &&
-      !busyConversationsRef.current.has(sourceConversationId) &&
-      !sendLocksRef.current.has(sendLockKey)
-    ) {
+    if (text === undefined && sourceConversationId && outgoingAttachments.length === 0) {
       const planTape = planDeLaSaisie(
         value,
         liveMessagesRef.current.get(sourceConversationId) ?? []
@@ -1749,12 +1743,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         return
       }
     }
-    if (
-      (!value && outgoingAttachments.length === 0) ||
-      (sourceConversationId ? busyConversationsRef.current.has(sourceConversationId) : busy) ||
-      sendLocksRef.current.has(sendLockKey)
-    )
-      return
+    if (!value && outgoingAttachments.length === 0) return
     if (
       options?.redemarrage === 'auto' &&
       sourceConversationId &&
@@ -1791,25 +1780,12 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       ? (liveMessagesRef.current.get(sourceConversationId) ?? [])
       : messages
     let previousMessagesForTarget = sourcePreviousMessages
-    const optimisticHistory: Msg[] = [
-      ...sourcePreviousMessages,
-      {
-        role: 'user',
-        content: value,
-        ...(options?.automatique && { automatique: true }),
-        ts: Date.now(),
-        attachments: outgoingAttachments.map(
-          ({ name, mimeType, size, kind, content, thumbnail }) => ({
-            name,
-            mimeType,
-            size,
-            ...(kind === 'image' && { content }),
-            ...(thumbnail && { thumbnail })
-          })
-        )
-      },
-      hydrateStoredAssistant({ content: '', parts: [], status: 'streaming' })
-    ]
+    const optimisticHistory = historiquePourEnvoi(
+      sourcePreviousMessages,
+      value,
+      outgoingAttachments,
+      options?.automatique
+    )
 
     // Commit VISUEL avant tout await : Entrée vide le composer et affiche le prompt sans exposer
     // la latence du classifieur de routage. Ce commit reste local jusqu'à pilotChat.
@@ -1939,25 +1915,12 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
        * titre comme s'il avait ete choisi.
        */
 
-      const history: Msg[] = [
-        ...previousMessagesForTarget,
-        {
-          role: 'user',
-          content: value,
-          ...(options?.automatique && { automatique: true }),
-          ts: Date.now(),
-          attachments: outgoingAttachments.map(
-            ({ name, mimeType, size, kind, content, thumbnail }) => ({
-              name,
-              mimeType,
-              size,
-              ...(kind === 'image' && { content }),
-              ...(thumbnail && { thumbnail })
-            })
-          )
-        },
-        hydrateStoredAssistant({ content: '', parts: [], status: 'streaming' })
-      ]
+      const history = historiquePourEnvoi(
+        previousMessagesForTarget,
+        value,
+        outgoingAttachments,
+        options?.automatique
+      )
       liveMessagesRef.current.set(convId, history)
       publierFil(convId, history)
       setConversationBusy(convId, true)

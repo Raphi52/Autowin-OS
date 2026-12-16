@@ -30,7 +30,10 @@ function pilot(responses: string[]) {
   }
   const roles = { getBinding: vi.fn(() => ({ provider: 'claude', model: 'opus-5' })) }
   const bus = {
-    catalog: vi.fn(() => [{ name: 'get_state', args: {}, description: 'etat' }]),
+    // Une lecture, comme au vrai catalogue : elle n'appelle aucun bloc de fin.
+    catalog: vi.fn(() => [
+      { name: 'get_state', args: {}, description: 'etat', annotations: { readOnlyHint: true } }
+    ]),
     snapshotForPrompt: vi.fn(async () => ({ tab: 'chat' })),
     exec: vi.fn(async () => ({ ok: true, data: { ok: true } }))
   }
@@ -41,11 +44,14 @@ function pilot(responses: string[]) {
 const history: Message[] = [{ role: 'user', content: 'corrige le bug puis dis-moi' }]
 
 /** `exigerExperienceSoignee` est le 16e parametre de `chat()` — la politique qui arme ces gardes. */
-async function tour(p: AgentPilot): Promise<void> {
+async function tour(p: AgentPilot): Promise<string | undefined> {
+  let fin: string | undefined
   await p
     .chat(
       history,
-      () => {},
+      (e) => {
+        if (e.kind === 'done') fin = e.text
+      },
       undefined,
       6,
       'conv-KZ',
@@ -62,6 +68,7 @@ async function tour(p: AgentPilot): Promise<void> {
       true
     )
     .catch(() => undefined)
+  return fin
 }
 
 const ACTION = '<cmd>{"name":"get_state","args":{}}</cmd>'
@@ -97,18 +104,19 @@ describe('une cloture qui PROMET un compte-rendu futur relance le tour', () => {
   })
 })
 
-describe('une fence html-render laissée ouverte relance le tour', () => {
-  it('reinjecte l’ordre de refermer la fence', async () => {
+// Avant, le modèle était rappelé pour un délimiteur manquant. La réparation est certaine : l'app la
+// fait, et le tour garde ses deux appels (la commande, puis la réponse).
+describe('une fence html-render laissée ouverte est refermée sans rappeler le modèle', () => {
+  it('la page est affichée refermée, en deux appels', async () => {
     const { pilot: p, sent } = pilot([ACTION, FENCE_OUVERTE, FENCE_FERMEE])
-    await tour(p)
-    const relance = sent.find((c) => c.includes('sans jamais le REFERMER'))
-    expect(relance).toBeDefined()
-    expect(relance).toContain('bloc de code BRUT')
+    const fin = await tour(p)
+    expect(sent).toHaveLength(2)
+    expect(fin).toBe('```html-render\n<p>x</p>\n```')
   })
 
-  it('une fence correctement refermée ne déclenche aucune relance', async () => {
+  it('une fence correctement refermée est laissée telle quelle', async () => {
     const { pilot: p, sent } = pilot([ACTION, FENCE_FERMEE])
-    await tour(p)
-    expect(sent.some((c) => c.includes('sans jamais le REFERMER'))).toBe(false)
+    expect(await tour(p)).toBe(FENCE_FERMEE)
+    expect(sent).toHaveLength(2)
   })
 })

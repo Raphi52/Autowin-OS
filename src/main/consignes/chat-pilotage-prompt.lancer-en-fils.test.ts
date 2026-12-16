@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { buildChatPilotagePrompt } from './chat-pilotage-prompt'
+import { SKILL_MISE_EN_FORME, buildChatPilotagePrompt } from './chat-pilotage-prompt'
 import { CATALOG } from '../commands/commands'
-import { FORME_FILS, lireBlocFils } from '../../shared/lancer-en-fils'
+import { chargerSkillPourLeModele } from '../commands/skill-charger-command'
+import { CONSIGNE_BLOC_FILS, FORME_FILS, lireBlocFils } from '../../shared/lancer-en-fils'
 
 /**
  * UNE CAPACITÉ QUE LE PROMPT NE NOMME PAS RESTE MORTE (même règle que la fence mermaid). La carte
@@ -10,10 +11,16 @@ import { FORME_FILS, lireBlocFils } from '../../shared/lancer-en-fils'
  */
 describe('contrat « Lancer en N fils » dans la consigne du chat', () => {
   const prompt = buildChatPilotagePrompt(CATALOG)
+  // Le FORMAT ne sert que sur demande de l'utilisateur : il se charge, la consigne garde le QUAND et
+  // la route. Même exigence qu'avant, portée par le texte que `skill_charger` rend vraiment.
+  const detail = chargerSkillPourLeModele({ nom: SKILL_MISE_EN_FORME }).procedure
 
-  it('apprend la fence, ses champs et quand l’écrire', () => {
+  it('nomme la fence, la route vers son format et quand l’écrire', () => {
     expect(prompt).toContain('```' + FORME_FILS)
-    expect(prompt).toContain('"fichiers"')
+    expect(prompt).toMatch(/bloc aw-\* \(aw-fils compris\)[^\n]*`skill_charger` \(mise-en-forme\)/u)
+    expect(detail).toContain(CONSIGNE_BLOC_FILS)
+    expect(detail).toContain('"fichiers"')
+    expect(prompt).not.toContain('"fichiers"')
     // Les cas où il ne faut PAS proposer, sinon la carte découpe des étapes liées.
     expect(prompt).toMatch(/questions seules/u)
     expect(prompt).toMatch(/dépend du résultat/u)
@@ -52,18 +59,19 @@ describe('contrat « Lancer en N fils » dans la consigne du chat', () => {
    * `cleanup`). La branche reçoit pourtant les pièces jointes du message (`pieces-jointes-durables.ts`).
    */
   it('dit que les pièces jointes suivent chaque fil : ni contenu ni chemin recopiés', () => {
-    expect(prompt).toMatch(/pièces jointes du message suivent chaque fil/u)
-    expect(prompt).toMatch(/ni leur chemin temporaire/u)
+    expect(detail).toMatch(/pièces jointes du message suivent chaque fil/u)
+    expect(detail).toMatch(/ni leur chemin temporaire/u)
   })
 
-  it('l’exemple donné dans la consigne est un bloc que la carte sait lire', () => {
-    const exemple = /```aw-fils (\{.*?\})\s*—/su.exec(prompt)?.[1]
+  it('l’exemple donné au modèle est un bloc que la carte sait lire', () => {
+    const exemple = /```aw-fils (\{.*?\})\s*—/su.exec(detail)?.[1]
     expect(exemple).toBeDefined()
     expect(lireBlocFils(exemple!)).not.toHaveProperty('erreur')
   })
 
-  it('disparaît d’un tour lecture seule, qui ne peut rien lancer', () => {
-    const lecture = buildChatPilotagePrompt(CATALOG.filter((c) => c.annotations?.readOnlyHint))
-    expect(lecture).not.toContain('```' + FORME_FILS)
+  // « Lance-les en parallèle » signifiait à la fois un plan (sans clic) et la carte (avec clic).
+  it('« en parallèle » ne désigne que le plan, jamais la carte', () => {
+    const carte = prompt.slice(prompt.indexOf('Le bloc ```' + FORME_FILS))
+    expect(carte.slice(0, carte.indexOf('\n'))).not.toMatch(/en parallèle/u)
   })
 })

@@ -22,6 +22,19 @@ export interface IterationDuTour {
    * repli `fallback:<i>`. On les note donc a l'emission, au lieu d'en deviner la liste.
    */
   fluxAffichesCetteIteration: Set<string>
+  /** Ce qui est affiche hors du flux direct, dans l'ordre (`afficher`). */
+  texteHorsDirect: string
+  /** Affiche un texte que le direct n'a pas montre, sous son propre flux. */
+  afficher: (suffixe: string, texte: string) => void
+  /** Retire le flux direct ENTIER : son texte va etre republie autrement. */
+  retirerLeDirect: () => void
+  /** La reponse affichee : le direct depuis le dernier geste de l'appel, puis le reste. */
+  reponseAffichee: () => string
+  /**
+   * Reecrit la reponse affichee sans rappeler le modele. Le recit d'avant le dernier geste ne bouge
+   * pas, et rien ne se replie dans le fil : c'est la meme reponse, reparee.
+   */
+  corrigerSurPlace: (corriger: (texte: string) => string) => void
   /**
    * Retire du fil la reponse de CETTE iteration : la reponse relancee la remplacera.
    *
@@ -40,31 +53,56 @@ export function iterationDuTour(entree: {
   emit: (e: PilotEventVariant) => void
 }): IterationDuTour {
   const { i, recoveredHere, etat, emit } = entree
+  const direct = (): string => `${i}:${iter.successfulAttempt}`
+  /** Le direct encore affiche que cette iteration a le droit de reecrire. */
+  const finDuDirect = (): string =>
+    etat.gesteDansLAppel ? etat.texteDepuisLeDernierGeste : iter.successfulStreamedPrefix
+  const retirerLaReponse = (remplacee: boolean): void => {
+    for (const streamId of iter.fluxAffichesCetteIteration) {
+      const recitAGarder = streamId === direct() && etat.gesteDansLAppel
+      if (recitAGarder && !etat.texteDepuisLeDernierGeste) continue
+      emit({
+        kind: 'stream-reset',
+        streamId,
+        iteration: i,
+        ...(recitAGarder ? { conclusionSeule: true as const } : {}),
+        ...(remplacee ? { remplacee: true as const } : {})
+      })
+    }
+    iter.fluxAffichesCetteIteration.clear()
+    iter.successfulStreamedPrefix = ''
+    iter.texteHorsDirect = ''
+    etat.texteDepuisLeDernierGeste = ''
+  }
   const iter: IterationDuTour = {
     i,
     recoveredHere,
     successfulStreamedPrefix: recoveredHere?.streamedPrefix ?? '',
     successfulAttempt: recoveredHere?.attempt ?? 0,
     fluxAffichesCetteIteration: new Set<string>(),
-    effacerReponseRelancee: (): void => {
-      const direct = `${i}:${iter.successfulAttempt}`
-      for (const streamId of iter.fluxAffichesCetteIteration) {
-        if (streamId === direct && etat.gesteDansLAppel) {
-          if (etat.texteApresLeDernierGeste)
-            emit({
-              kind: 'stream-reset',
-              streamId,
-              iteration: i,
-              conclusionSeule: true,
-              remplacee: true
-            })
-          continue
-        }
-        emit({ kind: 'stream-reset', streamId, iteration: i, remplacee: true })
-      }
-      iter.fluxAffichesCetteIteration.clear()
+    texteHorsDirect: '',
+    afficher: (suffixe, texte) => {
+      if (!texte) return
+      const streamId = `${direct()}:${suffixe}`
+      iter.fluxAffichesCetteIteration.add(streamId)
+      iter.texteHorsDirect += texte
+      emit({ kind: 'delta', streamId, text: texte, iteration: i })
+    },
+    retirerLeDirect: () => {
+      emit({ kind: 'stream-reset', streamId: direct(), iteration: i })
+      iter.fluxAffichesCetteIteration.delete(direct())
       iter.successfulStreamedPrefix = ''
-    }
+      etat.texteDepuisLeDernierGeste = ''
+    },
+    reponseAffichee: () => finDuDirect() + iter.texteHorsDirect,
+    corrigerSurPlace: (corriger) => {
+      const affichee = iter.reponseAffichee()
+      const corrigee = corriger(affichee)
+      if (corrigee === affichee) return
+      retirerLaReponse(false)
+      iter.afficher('corrigee', corrigee)
+    },
+    effacerReponseRelancee: () => retirerLaReponse(true)
   }
   return iter
 }

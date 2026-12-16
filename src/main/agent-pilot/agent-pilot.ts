@@ -61,29 +61,15 @@ import type { ContexteDuTour } from './contexte-du-tour'
 import { appelDuModele } from './envoi-du-tour'
 import { executerLesCommandes } from './execution-des-commandes'
 import type { IterationDuTour } from './iteration-du-tour'
+import { corrigerLaForme } from './correction-de-forme'
 import {
   bilanARefaire,
   CONSIGNES_QUESTION_REFUSEE,
-  consignesDifferees,
   consignesDuBudget,
-  relanceAnnonceSansAction,
-  relanceBlocVisuelNonFerme,
-  relanceCheminsApresRemember,
-  relanceCheminsIncomplets,
-  relanceChiffreNonVerifie,
-  relanceClotureApresRemember,
-  relanceCommandeIllisible,
-  relanceConclusionAbsente,
-  relanceCorrectionApresEchec,
-  relanceEchecTaise,
-  relanceGesteRendu,
-  relanceOutilPretenduAbsent,
-  relancePreuveAbsente,
-  relancePreuvePromise,
+  relanceApresRemember,
+  relanceDeFin,
   relanceQuestionRefusee,
   relanceQuestionSansLecture,
-  relanceRepriseRemember,
-  relanceTourMuet,
   type Relance
 } from './relances-du-tour'
 import {
@@ -529,6 +515,7 @@ ${repriseApresArret.pourLeModele}`)
     // agent-pilot/appels-natifs.ts (lot 3).
     const natifs = appelsNatifsDuTour({
       etat,
+      catalogue: catalog,
       conversationId,
       provider,
       signal,
@@ -645,27 +632,14 @@ ${repriseApresArret.pourLeModele}`)
         iter,
         texteProvider
       )
-      if (fermerSiLectureSeuleEnfreinte(tour, ordered, hasCommand, spoken)) return
+      if (fermerSiLectureSeuleEnfreinte(tour, hasCommand, spoken)) return
 
       if (!hasCommand) {
         const blocsIllisibles = afficherLaReponseSansCommande(tour, iter, ordered, spoken)
-        // UNE relance part : la première qui s'applique, dans cet ordre, chacune bornée par son
-        // propre crédit. Contrôles : agent-pilot/relances-du-tour.ts (lot 4).
-        const relance =
-          relanceCommandeIllisible(etat, blocsIllisibles, texteProvider) ??
-          relanceTourMuet(etat) ??
-          relanceOutilPretenduAbsent(tour) ??
-          relanceAnnonceSansAction(tour) ??
-          relanceCorrectionApresEchec(tour) ??
-          relanceEchecTaise(tour) ??
-          relanceGesteRendu(tour) ??
-          relancePreuveAbsente(tour) ??
-          relancePreuvePromise(tour) ??
-          relanceBlocVisuelNonFerme(tour) ??
-          relanceConclusionAbsente(tour) ??
-          relanceCheminsIncomplets(tour) ??
-          relanceQuestionSansLecture(etat) ??
-          relanceChiffreNonVerifie(tour)
+        // Réparations certaines sur place, puis UNE relance si quelque chose manque encore. Ordre et
+        // contrôles : agent-pilot/relances-du-tour.ts.
+        const { texte: dit, reponse } = await corrigerLaForme(tour, iter, spoken)
+        const relance = relanceDeFin(tour, { blocsIllisibles, texteProvider, reponse })
         if (relance) {
           relancer(iter, relance)
           continue
@@ -678,9 +652,9 @@ ${repriseApresArret.pourLeModele}`)
           kind: 'done',
           // Un tour MUET apres une orchestration retombe sur son compte-rendu, jamais sur du vide :
           // le resultat est paye, il doit s'afficher meme si le modele n'a rien redige.
-          text: spoken.trim()
-            ? texteDeCloture(spoken)
-            : (etat.compteRenduOrchestration ?? texteDeCloture(spoken)),
+          text: dit.trim()
+            ? texteDeCloture(dit)
+            : (etat.compteRenduOrchestration ?? texteDeCloture(dit)),
           ...(etat.orchestrationOutcome ? { outcome: etat.orchestrationOutcome } : {}),
           usage: etat.usage
         })
@@ -694,26 +668,25 @@ ${repriseApresArret.pourLeModele}`)
       // `remember` est une écriture auxiliaire : son résultat est déjà visible dans la carte action.
       // Quand le modèle a livré sa réponse dans le même message, repayer une génération uniquement
       // pour commenter un refus déterministe (type/locator/SHA) ne peut améliorer le travail rendu.
-      // Ses trois contrôles, dans cet ordre : agent-pilot/relances-du-tour.ts (lot 4).
-      const rallongeDuRaccourci =
-        relanceClotureApresRemember(tour, onlyAuxiliaryRemember, spoken) ??
-        relanceRepriseRemember(etat, onlyAuxiliaryRemember) ??
-        relanceCheminsApresRemember(tour, onlyAuxiliaryRemember, spoken)
-      if (rallongeDuRaccourci) {
-        grantRecoveryIteration(rallongeDuRaccourci)
-      } else if (onlyAuxiliaryRemember) {
-        // Le modele a livre sa reponse ET sauve une memoire. On emettait VIDE — donc on JETAIT son
-        // texte reel, laissant une bulle vide. `spoken` est garanti non vide ici.
-        emit({
-          kind: 'done',
-          text: etat.refusRememberAuxiliaire
-            ? `${spoken}
+      // Sa relance, s'il en reste une, part après les résultats : agent-pilot/relances-du-tour.ts.
+      let relanceDuRaccourci: Relance | undefined
+      if (onlyAuxiliaryRemember) {
+        const { texte: dit, reponse } = await corrigerLaForme(tour, iter, spoken)
+        relanceDuRaccourci = relanceApresRemember(tour, reponse)
+        if (!relanceDuRaccourci) {
+          // Le modele a livre sa reponse ET sauve une memoire. On emettait VIDE — donc on JETAIT son
+          // texte reel, laissant une bulle vide. `dit` est garanti non vide ici.
+          emit({
+            kind: 'done',
+            text: etat.refusRememberAuxiliaire
+              ? `${dit}
 
 ⚠️ Mémoire NON déposée — ${etat.refusRememberAuxiliaire}`
-            : spoken,
-          usage: etat.usage
-        })
-        return
+              : dit,
+            usage: etat.usage
+          })
+          return
+        }
       }
 
       /*
@@ -777,12 +750,7 @@ ${repriseApresArret.pourLeModele}`)
       etat.dernierEtatEnvoye = state
       convo.push(`TU AS ÉMIS: ${text}`)
       convo.push(`RÉSULTATS:\n${results.join('\n')}\n\n${bloc}`)
-      // Consignes laissées par le raccourci `remember` : agent-pilot/relances-du-tour.ts
-      // (lot 4).
-      for (const differee of consignesDifferees(etat)) {
-        if (differee.remplace) iter.effacerReponseRelancee()
-        convo.push(differee.consigne)
-      }
+      if (relanceDuRaccourci) relancer(iter, relanceDuRaccourci)
     }
     // Cap atteint sans réponse finale : agent-pilot/texte-de-cloture.ts (suite du plan).
     fermerAuCapDesIterations(etat, emit)

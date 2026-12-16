@@ -33,8 +33,7 @@ const describePrompt = () => ({
 })
 function texteFinal(events: PilotEvent[]): string | undefined {
   const done = [...events].reverse().find((e) => e.kind === 'done') as
-    | { kind: 'done'; text?: string }
-    | undefined
+    { kind: 'done'; text?: string } | undefined
   return done?.text
 }
 
@@ -94,7 +93,7 @@ describe('cloture — le raccourci remember n avale plus la garde', () => {
 
   it('un tour texte+remember QUI CONCLUT deja ne repaie aucune generation', async () => {
     const { texte, appels } = await jouer(
-      'Analyse livrée.\n\n✅ Fait : diagnostic posé.\n⏳ Reste à faire : rien.\n👉 Recommandé : rien.<cmd>{"name":"remember","args":{"type":"lesson"}}</cmd>'
+      'Analyse livrée.\n\n✅ Fait : diagnostic posé.\n📍 Maintenant : cause connue.\n⏳ Reste à faire : rien.\n👉 Recommandé : rien.<cmd>{"name":"remember","args":{"type":"lesson"}}</cmd>'
     )
     expect(appels).toBe(1)
     expect(texte).toContain('diagnostic posé')

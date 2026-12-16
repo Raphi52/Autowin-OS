@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AgentPilot, type PilotEvent, type RecoveredPilotProviderCall } from './agent-pilot'
 import { configureAutowinAppDataBase } from '../app/app-data'
+import { attendreFichier } from '../gel/ecriture-hors-fil'
 import type { PromptSnapshot } from '../commands/commands'
 import type { ExecutionEvidence, SendResult } from '../providers/types'
 import { AUTOWIN_WORKSPACE_ENV } from '../../shared/app-identity'
@@ -18,8 +19,10 @@ beforeEach(() => {
   configureAutowinAppDataBase(racine)
   vi.stubEnv(AUTOWIN_WORKSPACE_ENV, racine)
 })
-afterEach(() => {
+afterEach(async () => {
   vi.unstubAllEnvs()
+  // Les dépôts du tour partent en arrière-plan : le dossier se retire une fois qu’ils sont posés.
+  await attendreFichier()
   configureAutowinAppDataBase(undefined)
   if (racine) rmSync(racine, { recursive: true, force: true })
 })
@@ -42,7 +45,7 @@ const snapshotForPrompt = async (): Promise<PromptSnapshot> => ({
 })
 
 const CLOTURE =
-  '\n\n✅ Fait\n1. Écrit.\n\n📍 Maintenant : terminé.\n⏳ Reste à faire : aucune étape.'
+  '\n\n✅ Fait\n1. Écrit.\n\n📍 Maintenant : terminé.\n⏳ Reste à faire : aucune étape.\n👉 Recommandé : relire.'
 
 const trace = (partielle: Partial<ExecutionEvidence>): ExecutionEvidence => ({
   type: 'Bash',

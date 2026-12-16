@@ -33,15 +33,69 @@ const CLOTURE =
   'AUTOWIN_PROMPT_V1: [85] Relance le test de ChatComposer sur le thème clair.'
 
 describe('relance sans cible : le message du tour joint la suite désignée', () => {
-  it('« go » après une clôture : la rubrique « 👉 Recommandé » est jointe telle quelle', () => {
+  it('« go » après une clôture : la formulation explicite du bouton a priorité', () => {
     const texte = ouverture([
       { role: 'user', content: 'corrige le tri du rail' },
       { role: 'assistant', content: CLOTURE },
       { role: 'user', content: 'go' }
     ])
     expect(texte).toContain('RELANCE SANS CIBLE')
-    expect(texte).toContain('Relancer le test de ChatComposer sur le thème clair.')
+    expect(texte).toContain('Relance le test de ChatComposer sur le thème clair.')
     expect(texte).not.toContain('AUTOWIN_PROMPT_V1: [85] Relance le test de ChatComposer')
+  })
+
+  const go = (content: string) =>
+    ouverture([
+      { role: 'assistant', content },
+      { role: 'user', content: 'go' }
+    ])
+
+  it('lit la dernière rubrique complète y compris au format Markdown sur plusieurs lignes', () => {
+    const texte = go(
+      '👉 Recommandé : Relis A\r\n### **👉 Recommandé**\r\n- Relis **le rapport**\r\net vérifie les tests.\r\n👉 Recommandé\r\nAUTOWIN_BESOIN_V1: suite'
+    )
+    expect(texte).toContain('Relis le rapport et vérifie les tests.')
+    expect(texte).not.toContain('Relis A')
+  })
+
+  it.each(['[15]', '[59]', '[101]', '[abc]'])(
+    'ne ressuscite pas une note %s sous la rubrique',
+    (note) => {
+      expect(go('👉 Recommandé : Relis A\nAUTOWIN_PROMPT_V1: ' + note + ' Relis A')).toBe('')
+    }
+  )
+
+  it.each([
+    '> 👉 Recommandé : Relis A',
+    '~~~html-render\n👉 Recommandé : Relis A\n~~~',
+    '👉 Recommandé : Relis A\nAUTOWIN_FIN_V1'
+  ])('aucun ordre à partir de %s', (reponse) => {
+    expect(go(reponse)).toBe('')
+  })
+
+  it('ne transforme pas un texte partiel en consigne', () => {
+    const reponse = {
+      role: 'assistant' as const,
+      content: 'AUTOWIN_PROMPT_V1: [95] Relis A',
+      arrete: true
+    }
+    expect(ouverture([reponse, { role: 'user', content: 'go' }])).toBe('')
+  })
+
+  it.each([
+    ['«', '»'],
+    ['«\nIl dit « Bonjour ».', '»'],
+    ['<blockquote>', '</blockquote>'],
+    ['<pre><code>', '</code></pre>'],
+    ['<!--', '-->']
+  ])('go conserve la vraie suite après une proposition ou une fin citée dans %s', (debut, fin) => {
+    const citer = (texte: string) => [debut, texte, fin].join('\n')
+    const suite = '\nAUTOWIN_PROMPT_V1: [80] Relis les tests.'
+    expect(go(citer('AUTOWIN_PROMPT_V1: [95] Relis le rapport.') + suite)).toContain(
+      'Relis les tests.'
+    )
+    expect(go(citer('AUTOWIN_FIN_V1') + suite)).toContain('Relis les tests.')
+    expect(go(citer('👉 Recommandé\nRelis le rapport.'))).toBe('')
   })
 
   it('« vas-y » après un tour resté sans réponse : la demande abandonnée est jointe', () => {

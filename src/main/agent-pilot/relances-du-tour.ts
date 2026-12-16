@@ -1,13 +1,17 @@
 // Relances de fin d'itération d'un tour de chat. Chaque contrôle lit l'état du tour
 // (`etat-du-tour.ts`) et rend la relance à envoyer au modèle — consignes poussées dans le fil,
 // motif de l'itération accordée en plus du cap, réponse affichée à remplacer —, ou rien ; quand il
-// mord, il consomme lui-même son crédit. AgentPilot.chat() garde l'ORDRE des contrôles et l'envoi.
-// Sortis tels quels de la boucle de chat(), textes compris (lot 4).
-import { cheminsRelatifsCites, relanceCheminsComplets } from '../fichiers/chemins-complets'
+// mord, il consomme lui-même son crédit. `relanceDeFin` et `relanceApresRemember` en tiennent l'ORDRE :
+// le fond d'abord, la mise en forme ensuite, jointe à la même relance. AgentPilot.chat() les envoie.
 import {
-  blocVisuelNonFerme,
+  cheminsRelatifsCites,
+  nommerLesChemins,
+  relanceCheminsComplets
+} from '../fichiers/chemins-complets'
+import {
   cleDEchec,
   consigneApresEchec,
+  defautDeConclusion,
   exigeAgirPasAnnoncer,
   exigeCorrigerEtPoursuivre,
   exigeDireLEchec,
@@ -18,7 +22,6 @@ import {
   preuveManquanteDuTour,
   questionPoseeSansAvoirLu,
   relanceDePreuveManquante,
-  RELANCE_BLOC_VISUEL_NON_FERME,
   RELANCE_CHIFFRE_NON_VERIFIE,
   RELANCE_FAIRE_LE_GESTE,
   RELANCE_PREUVE_AVANT_DE_PROMETTRE,
@@ -32,8 +35,9 @@ import {
 } from '../../shared/outil-pretendu-absent'
 import type { MotifDeRallonge } from './aides-du-tour'
 import type { ContexteDuTour } from './contexte-du-tour'
+import { formeLibre } from './correction-de-forme'
 import type { EtatDuTour } from './etat-du-tour'
-import { RELANCE_CONCLUSION_ABSENTE } from './issue-des-commandes'
+import { BLOC_DE_FIN_DEMANDE, RELANCE_CONCLUSION_ABSENTE } from './issue-des-commandes'
 import { REJECTED_QUESTION_MARKER, type OrderedPilotToken } from './jetons-de-commande'
 
 /** Une relance : ce que chat() envoie au modèle avant de rejouer l'itération. */
@@ -134,9 +138,11 @@ export function relanceCommandeIllisible(
   return undefined
 }
 
-// Le tour a AGI mais n'a rien dit : on redemande la conclusion plutot que de livrer des
-// etiquettes nues. Borne a une relance pour ne jamais boucler.
-export function relanceTourMuet(etat: EtatDuTour): Relance | undefined {
+// Le tour a appelé un outil mais n'a rien dit : on redemande la conclusion plutot que de livrer des
+// etiquettes nues. Borne a une relance pour ne jamais boucler. S'il a changé quelque chose, la demande
+// porte aussi le bloc de fin : la relance pose le verrou, il ne serait plus jamais demandé.
+export function relanceTourMuet(tour: ContexteDuTour): Relance | undefined {
+  const { etat } = tour
   if (!etat.anySpokenText && etat.anyActionExecuted && etat.conclusionRecoveryAvailable) {
     etat.relanceDeFormeUtilisee = true
     etat.conclusionRecoveryAvailable = false
@@ -146,7 +152,8 @@ export function relanceTourMuet(etat: EtatDuTour): Relance | undefined {
         'SYSTÈME: tu as agi mais tu n’as rien dit — l’utilisateur ne voit que des étiquettes ' +
           'd’action, il ne peut pas savoir ce qui a été fait. Conclus MAINTENANT en clair, SANS ' +
           'aucune commande : ce que tu as fait, ce que cela a produit (résultats/exit codes ' +
-          'observés), et ce qui reste. Si une action a échoué, dis-le explicitement.'
+          'observés), et ce qui reste. Si une action a échoué, dis-le explicitement.' +
+          (formeLibre(tour) && blocDeFinAttendu(etat) ? ` Termine par ${BLOC_DE_FIN_DEMANDE}.` : '')
       ]
     }
   }
@@ -158,8 +165,8 @@ export function relanceTourMuet(etat: EtatDuTour): Relance | undefined {
  *
  * Mesure du 20/08 sur une conversation reelle : « `edit_file` n'existe pas dans le catalogue
  * reellement disponible de cette session », puis huit tours a reclamer des droits shell dont
- * il n'avait pas besoin, 13,15 $, zero ligne ecrite. `directReadOnly` vaut `false` en dur :
- * un tour pilote par l'utilisateur recoit TOUJOURS le catalogue complet.
+ * il n'avait pas besoin, 13,15 $, zero ligne ecrite. Un tour pilote par l'utilisateur recoit
+ * TOUJOURS le catalogue complet (systeme-du-tour.ts).
  *
  * C'est la plus falsifiable des trois relances de cette famille — le catalogue est connu du
  * code qui vient de l'envoyer — donc elle passe la premiere.
@@ -237,8 +244,7 @@ export function relanceAnnonceSansAction(tour: ContexteDuTour): Relance | undefi
   return undefined
 }
 
-// Toute relance automatique qui reprend le travail après un bilan rend celui-ci
-// consultable à part. Le récit sans bilan reste en place (conv-2601).
+// En cas de reprise, l'ancien bilan reste consultable à part. Le récit sans bilan reste en place.
 export function bilanARefaire(etat: EtatDuTour): boolean {
   const texte = etat.visibleTextThisTurn.trim()
   return texte.length > 0 && !exigeUneConclusion(true, texte)
@@ -294,14 +300,8 @@ export function relanceCorrectionApresEchec(tour: ContexteDuTour): Relance | und
  * `edit_file` en `ok:false`, et le texte lu se termine par « ✅ Fait ». Un bloc de cloture
  * rendu obligatoire sans exigence d'honnetete produit un faux vert qui RASSURE.
  */
-export function relanceEchecTaise(tour: ContexteDuTour): Relance | undefined {
-  const { etat, exigerExperienceSoignee } = tour
-  if (
-    exigerExperienceSoignee &&
-    !etat.relanceDeFormeUtilisee &&
-    etat.echecTuRecoveryAvailable &&
-    exigeDireLEchec(etat.anyActionFailed, etat.visibleTextThisTurn)
-  ) {
+export function relanceEchecTaise(etat: EtatDuTour, echecTu: boolean): Relance | undefined {
+  if (echecTu && !etat.relanceDeFormeUtilisee && etat.echecTuRecoveryAvailable) {
     etat.relanceDeFormeUtilisee = true
     etat.echecTuRecoveryAvailable = false
     // D2 : la reponse reformulee REMPLACE celle qui taisait l'echec (fluxAffichesCetteIteration).
@@ -400,75 +400,6 @@ export function relancePreuvePromise(tour: ContexteDuTour): Relance | undefined 
   return undefined
 }
 
-/** Un bloc visuel ouvert et jamais fermé : il est ré-émis, et remplace le bloc cassé. */
-export function relanceBlocVisuelNonFerme(tour: ContexteDuTour): Relance | undefined {
-  const { etat, exigerExperienceSoignee } = tour
-  if (
-    exigerExperienceSoignee &&
-    !etat.relanceDeFormeUtilisee &&
-    etat.blocVisuelRecoveryAvailable &&
-    blocVisuelNonFerme(etat.visibleTextThisTurn)
-  ) {
-    etat.blocVisuelRecoveryAvailable = false
-    etat.relanceDeFormeUtilisee = true
-    // D2 : le bloc re-emis REMPLACE le bloc casse, affiche en code brut jusque-la.
-    return {
-      motif: 'bloc-visuel-non-ferme',
-      consignes: [RELANCE_BLOC_VISUEL_NON_FERME],
-      remplace: true
-    }
-  }
-  return undefined
-}
-
-/**
- * PAS DE CONCLUSION — le tour a agi, mais l'utilisateur ne lit ni ce qui a ete fait, ni la
- * suite. MESURE le 2026-08-15 : 39 conversations de sonde sur 39 finissaient ainsi.
- * Verdict de l'utilisateur : « toutes tes sondes sont des echecs ». Bornee a une relance,
- * comme ses jumelles, et armee seulement si le tour a REELLEMENT agi.
- *
- * AGIR, C'EST AUSSI MODIFIER UN FICHIER. Un Edit, un Write ou un Bash qui ecrit, joues par le
- * modele lui-meme, ne passent pas par `<cmd>` : `anyActionExecuted` restait faux, et un tour qui
- * avait livre du code se terminait sans « ✅ Fait » (vecu : trois tours de suite, « ya pas eu le
- * bloc fait »). `actionNativeCeTour` les compte ; une simple lecture, elle, ne l'arme pas.
- */
-export function relanceConclusionAbsente(tour: ContexteDuTour): Relance | undefined {
-  const { etat, exigerExperienceSoignee } = tour
-  if (
-    exigerExperienceSoignee &&
-    !etat.relanceDeFormeUtilisee &&
-    etat.conclusionFormatRecoveryAvailable &&
-    exigeUneConclusion(etat.anyActionExecuted || etat.actionNativeCeTour, etat.visibleTextThisTurn)
-  ) {
-    etat.relanceDeFormeUtilisee = true
-    etat.conclusionFormatRecoveryAvailable = false
-    // D2 : la reponse reformulee REMPLACE celle-ci dans le fil (voir fluxAffichesCetteIteration).
-    return { motif: 'conclusion-absente', consignes: [RELANCE_CONCLUSION_ABSENTE], remplace: true }
-  }
-  return undefined
-}
-
-// Passe APRÈS la conclusion : c'est la réponse finale qu'on corrige, et une seule fois.
-export function relanceCheminsIncomplets(tour: ContexteDuTour): Relance | undefined {
-  const { etat, exigerExperienceSoignee } = tour
-  if (
-    exigerExperienceSoignee &&
-    !etat.relanceDeFormeUtilisee &&
-    etat.cheminsCompletsRecoveryAvailable &&
-    cheminsRelatifsCites(etat.visibleTextThisTurn).length
-  ) {
-    etat.cheminsCompletsRecoveryAvailable = false
-    etat.relanceDeFormeUtilisee = true
-    // D2 : la réponse aux chemins complets REMPLACE celle-ci dans le fil.
-    return {
-      motif: 'chemin-incomplet',
-      consignes: [relanceCheminsComplets(cheminsRelatifsCites(etat.visibleTextThisTurn))],
-      remplace: true
-    }
-  }
-  return undefined
-}
-
 /** Une question posée sans rien avoir lu : relancée une fois (deux sites dans chat()). */
 export function relanceQuestionSansLecture(etat: EtatDuTour): Relance | undefined {
   if (
@@ -521,115 +452,148 @@ export function relanceChiffreNonVerifie(tour: ContexteDuTour): Relance | undefi
   return undefined
 }
 
-/*
- * RACCOURCI `remember` — texte livré + dépôt de mémoire dans le même message. Ses trois contrôles
- * ne rejouent pas l'itération tout de suite : ils accordent la rallonge (motif rendu à chat()) et
- * laissent leur consigne dans l'état, poussée après les résultats par `consignesDifferees`.
- */
-
-/*
- * LE RACCOURCI NE DOIT PAS AVALER LA GARDE DE CLOTURE.
- *
- * Mesure (2026-09-01) : « j'ai pas eu de bloc de fin ». `exigeUneConclusion` vit dans
- * la branche SANS commande (plus haut) ; ce `return` la rendait INATTEIGNABLE des qu'un tour
- * finit par « texte + remember » — le cas le plus courant d'un tour de kaizen, qui depose
- * justement sa lecon en dernier. Le tour se cloturait sur une phrase d'intention, sans ✅ Fait
- * et sans reste a faire. On rend la parole UNE fois, pour la seule cloture ; l'economie voulue
- * (ne pas repayer une generation pour commenter un refus) reste entiere quand le texte livre
- * conclut deja.
- */
-export function relanceClotureApresRemember(
-  tour: ContexteDuTour,
-  onlyAuxiliaryRemember: boolean,
-  spoken: string
-): MotifDeRallonge | undefined {
-  const { etat, exigerExperienceSoignee } = tour
-  if (
-    onlyAuxiliaryRemember &&
-    exigerExperienceSoignee &&
-    !etat.relanceDeFormeUtilisee &&
-    etat.conclusionFormatRecoveryAvailable &&
-    exigeUneConclusion(true, spoken)
-  ) {
-    etat.relanceDeFormeUtilisee = true
-    etat.conclusionFormatRecoveryAvailable = false
-    etat.consigneClotureApresRemember = true
-    return 'conclusion-absente'
-  }
-  return undefined
-}
-
 /** Dépôt `remember` refusé : la main est rendue aux commandes, une fois, avec le motif exact. */
-export function relanceRepriseRemember(
-  etat: EtatDuTour,
-  onlyAuxiliaryRemember: boolean
-): MotifDeRallonge | undefined {
-  if (
-    onlyAuxiliaryRemember &&
-    etat.refusRememberAuxiliaire &&
-    etat.repriseRememberRefuseDisponible
-  ) {
-    // REFUS REPARABLE : on ne clot pas, on rend la main aux commandes (voir
-    // `repriseRememberRefuseDisponible`). La consigne part au bout de l'iteration, avec les
-    // RESULTATS reels — le modele lit donc le motif exact, pas un resume.
-    etat.repriseRememberRefuseDisponible = false
-    // Cette relance transmet déjà le refus. Ne pas solliciter une seconde réponse
-    // pour ce même dépôt. Le refus reste dans le bilan tant qu'il n'a pas été réparé.
-    etat.echecsASignaler.delete(cleDEchec('remember'))
-    etat.consigneRepriseRemember =
+export function relanceRepriseRemember(etat: EtatDuTour): Relance | undefined {
+  if (!etat.refusRememberAuxiliaire || !etat.repriseRememberRefuseDisponible) return undefined
+  // REFUS REPARABLE : on ne clot pas, on rend la main aux commandes (voir
+  // `repriseRememberRefuseDisponible`). La consigne part apres les RESULTATS reels — le modele lit
+  // donc le motif exact, pas un resume.
+  etat.repriseRememberRefuseDisponible = false
+  // La reprise transmet déjà ce refus. Il reste visible au bilan sans déclencher un second appel.
+  etat.echecsASignaler.delete(cleDEchec('remember'))
+  return {
+    motif: 'correction-apres-echec',
+    consignes: [
       'SYSTÈME: ton dépôt de mémoire a été REFUSÉ (' +
-      etat.refusRememberAuxiliaire +
-      ') — RIEN n’a été écrit, malgré ce que ton texte annonce. Corrige la CAUSE du refus dans ' +
-      'les arguments (portée du projet ou « global », type parmi lesson/decision/preference/' +
-      'domain, source tracée) et RÉ-ÉMETS `remember` MAINTENANT. Si le refus n’est pas ' +
-      'réparable, dis-le explicitement dans ta clôture au lieu de le taire. REPRENDS aussi ta ' +
-      'conclusion EN ENTIER dans ce nouveau message : lui seul sera affiché à l’utilisateur, le ' +
-      'texte précédent ne sera pas conservé.'
-    return 'correction-apres-echec'
+        etat.refusRememberAuxiliaire +
+        ') — RIEN n’a été écrit, malgré ce que ton texte annonce. Corrige la CAUSE du refus dans ' +
+        'les arguments (portée du projet ou « global », type parmi lesson/decision/preference/' +
+        'domain, source tracée) et RÉ-ÉMETS `remember` MAINTENANT. Si le refus n’est pas ' +
+        'réparable, dis-le explicitement dans ta clôture au lieu de le taire. REPRENDS aussi ta ' +
+        'conclusion EN ENTIER dans ce nouveau message : lui seul sera affiché à l’utilisateur, le ' +
+        'texte précédent ne sera pas conservé.'
+    ]
   }
-  return undefined
 }
 
-// Même raccourci, même risque que la clôture ci-dessus : un tour qui finit par retenir une
-// leçon échapperait sinon au contrôle des chemins.
-export function relanceCheminsApresRemember(
+const DIRE_L_ECHEC = 'dis quelle action a échoué, même réparée depuis, et ce que cela a empêché'
+
+/** Un défaut de mise en forme : sa relance s'il est seul, son rappel s'il voyage avec une autre. */
+interface DefautDeForme {
+  motif: MotifDeRallonge
+  relance: string
+  rappel: string
+}
+
+/**
+ * Le bloc de fin manque-t-il ? Il suit un CHANGEMENT — commande qui écrit, fichier modifié par les
+ * outils du modèle —, jamais une simple lecture, et une page qui le porte déjà le dispense.
+ */
+function blocDeFinAttendu(etat: EtatDuTour): boolean {
+  return (etat.changementCeTour || etat.actionNativeCeTour) && !etat.cloturePoseeDansLeFil
+}
+
+/**
+ * Ce que l'app n'a pas su corriger elle-même dans la MISE EN FORME (`correction-de-forme.ts`), demandé
+ * une seule fois par tour, tout ensemble. Avant, un bloc de fin puis un chemin coûtaient deux
+ * réponses, ou le second défaut restait.
+ */
+function defautsDeForme(tour: ContexteDuTour, reponse: string): DefautDeForme[] {
+  const { etat } = tour
+  if (!formeLibre(tour) || etat.relanceDeFormeUtilisee || etat.formeDejaDemandee) return []
+  const defauts: DefautDeForme[] = []
+  const constat = defautDeConclusion(blocDeFinAttendu(etat), etat.visibleTextThisTurn)
+  if (constat)
+    defauts.push({
+      motif: 'conclusion-absente',
+      // Le constat précis : une rubrique oubliée n'appelle pas la même réponse qu'un bloc absent.
+      relance: `${RELANCE_CONCLUSION_ABSENTE} Constat : ${constat}.`,
+      rappel: `termine par le bloc de fin : ${BLOC_DE_FIN_DEMANDE}`
+    })
+  const chemins = cheminsRelatifsCites(reponse)
+  if (chemins.length)
+    defauts.push({
+      motif: 'chemin-incomplet',
+      relance: relanceCheminsComplets(chemins),
+      rappel: `écris en entier, disque compris, chaque chemin de fichier (${nommerLesChemins(chemins)})`
+    })
+  return defauts
+}
+
+/** Joint la mise en forme à la relance de fond, ou la demande seule : jamais une passe pour chacune. */
+function avecLaForme(
+  etat: EtatDuTour,
+  fond: Relance | undefined,
+  defauts: DefautDeForme[],
+  /** Ce que la réponse à la relance de fond doit dire aussi. */
+  aDireAussi: string[] = []
+): Relance | undefined {
+  if (defauts.length) etat.formeDejaDemandee = true
+  const rappels = [
+    ...(fond ? aDireAussi : []),
+    ...(fond ? defauts : defauts.slice(1)).map(({ rappel }) => rappel)
+  ]
+  const joints = rappels.length
+    ? [`SYSTÈME: dans cette même réponse finale, ${rappels.join(' ; ')}.`]
+    : []
+  if (fond) return { ...fond, consignes: [...fond.consignes, ...joints] }
+  if (!defauts.length) return undefined
+  // D2 : la réponse refaite REMPLACE celle-ci dans le fil.
+  return {
+    motif: defauts[0].motif,
+    consignes: [defauts[0].relance, ...joints],
+    remplace: true
+  }
+}
+
+/**
+ * LA relance d'une réponse sans commande : la première de fond qui s'applique, dans cet ordre, chacune
+ * bornée par son propre crédit, et avec elle la mise en forme encore due.
+ *
+ * Une question ou un chiffre sans lecture passent AVANT l'aveu d'un échec et la mise en forme : ils
+ * envoient lire, donc refont la réponse. Placés en dernier, ils la faisaient refaire une fois de
+ * plus — 43 tours en 30 jours ont payé une réécriture de forme ou d'aveu, puis une lecture. L'échec
+ * tu voyage avec la relance qui part ; son propre contrôle reste armé si la suite le tait encore.
+ */
+export function relanceDeFin(
   tour: ContexteDuTour,
-  onlyAuxiliaryRemember: boolean,
-  spoken: string
-): MotifDeRallonge | undefined {
-  const { etat, exigerExperienceSoignee } = tour
-  if (
-    onlyAuxiliaryRemember &&
-    exigerExperienceSoignee &&
-    !etat.relanceDeFormeUtilisee &&
-    etat.cheminsCompletsRecoveryAvailable &&
-    cheminsRelatifsCites(spoken).length
-  ) {
-    etat.cheminsCompletsRecoveryAvailable = false
-    etat.relanceDeFormeUtilisee = true
-    etat.consigneCheminsApresRemember = relanceCheminsComplets(cheminsRelatifsCites(spoken))
-    return 'chemin-incomplet'
+  entree: {
+    blocsIllisibles: Array<Extract<OrderedPilotToken, { kind: 'invalid' }>>
+    texteProvider: string
+    /** La partie de la réponse qu'une réécriture remplacerait (`corrigerLaForme`). */
+    reponse: string
   }
-  return undefined
+): Relance | undefined {
+  const { etat } = tour
+  // Lus AVANT le fond : une relance de fond pose le verrou qui les ferme.
+  const defauts = defautsDeForme(tour, entree.reponse)
+  const echecTu =
+    tour.exigerExperienceSoignee && exigeDireLEchec(etat.anyActionFailed, etat.visibleTextThisTurn)
+  const fond =
+    relanceCommandeIllisible(etat, entree.blocsIllisibles, entree.texteProvider) ??
+    relanceTourMuet(tour) ??
+    relanceOutilPretenduAbsent(tour) ??
+    relanceAnnonceSansAction(tour) ??
+    relanceCorrectionApresEchec(tour) ??
+    relanceQuestionSansLecture(etat) ??
+    relanceChiffreNonVerifie(tour) ??
+    relanceEchecTaise(etat, echecTu) ??
+    relanceGesteRendu(tour) ??
+    relancePreuveAbsente(tour) ??
+    relancePreuvePromise(tour)
+  return avecLaForme(
+    etat,
+    fond,
+    defauts,
+    echecTu && fond?.motif !== 'echec-taise' ? [DIRE_L_ECHEC] : []
+  )
 }
 
-/** Consignes laissées par le raccourci `remember`, poussées APRÈS les résultats de l'itération. */
-export function consignesDifferees(
-  etat: EtatDuTour
-): Array<{ consigne: string; remplace: boolean }> {
-  const differees: Array<{ consigne: string; remplace: boolean }> = []
-  if (etat.consigneClotureApresRemember) {
-    etat.consigneClotureApresRemember = false
-    // D2 : meme relance, meme remplacement — la carte `remember` reste, seul le texte part.
-    differees.push({ consigne: RELANCE_CONCLUSION_ABSENTE, remplace: true })
-  }
-  if (etat.consigneCheminsApresRemember) {
-    differees.push({ consigne: etat.consigneCheminsApresRemember, remplace: true })
-    etat.consigneCheminsApresRemember = undefined
-  }
-  if (etat.consigneRepriseRemember) {
-    differees.push({ consigne: etat.consigneRepriseRemember, remplace: bilanARefaire(etat) })
-    etat.consigneRepriseRemember = undefined
-  }
-  return differees
+/**
+ * Le même contrôle pour une réponse livrée AVEC un dépôt de mémoire : ce raccourci clôt le tour sans
+ * passer par `relanceDeFin`. Un dépôt refusé se corrige, et la mise en forme due part avec.
+ */
+export function relanceApresRemember(tour: ContexteDuTour, reponse: string): Relance | undefined {
+  const defauts = defautsDeForme(tour, reponse)
+  return avecLaForme(tour.etat, relanceRepriseRemember(tour.etat), defauts)
 }

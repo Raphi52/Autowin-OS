@@ -152,9 +152,13 @@ function resumeDeLaPage(code: string, langue: string): string {
 
 /**
  * Remplace chaque page d'un texte par son texte visible. Rend le texte INCHANGE (meme chaine) quand
- * il ne porte aucune page.
+ * il ne porte aucune page. `rendre` choisit ce qui remplace la page : par defaut l'avis borne destine
+ * au modele ; le lecteur des rubriques de cloture demande le texte visible seul, en entier.
  */
-export function pagesHtmlEnTexte(texte: string): string {
+export function pagesHtmlEnTexte(
+  texte: string,
+  rendre: (code: string, langue: string) => string = resumeDeLaPage
+): string {
   if (!NOMME_UNE_PAGE.test(texte)) return texte
   const lignes = texte.split('\n')
   const sortie: string[] = []
@@ -167,7 +171,7 @@ export function pagesHtmlEnTexte(texte: string): string {
       const [, marqueur, langue] = ouverture
       const fin = rangDeFermeture(lignes, rang + 1, marqueur)
       if (SORTES_DE_PAGE.includes(langue.toLowerCase())) {
-        sortie.push(resumeDeLaPage(lignes.slice(rang + 1, fin).join('\n'), langue))
+        sortie.push(rendre(lignes.slice(rang + 1, fin).join('\n'), langue))
         change = true
       } else {
         // Une autre fence : son contenu est du CODE, une page citee dedans n'est pas une page.
@@ -190,7 +194,7 @@ export function pagesHtmlEnTexte(texte: string): string {
     ) {
       const fin = rangDeFermeture(lignes, rang + 1, collee[1])
       sortie.push(ligne.slice(0, collee.index))
-      sortie.push(resumeDeLaPage(lignes.slice(rang + 1, fin).join('\n'), collee[2]))
+      sortie.push(rendre(lignes.slice(rang + 1, fin).join('\n'), collee[2]))
       change = true
       rang = fin + 1
       continue

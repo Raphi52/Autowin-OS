@@ -123,8 +123,7 @@ export function lireLaReponse(
   spoken: string
   onlyAuxiliaryRemember: boolean
 } {
-  const { etat, emit } = tour
-  const { i } = iter
+  const { etat } = tour
   if (texteProvider.includes('<cmd>')) etat.cmdEmisCeTour = true
   const ordered = parseOrderedPilotTokens(texteProvider)
   const hasCommand = ordered.some((token) => token.kind === 'command')
@@ -139,10 +138,8 @@ export function lireLaReponse(
   const prefixeStreameVisible = hasCommand
     ? retirerConclusionBloquantePrematuree(iter.successfulStreamedPrefix)
     : iter.successfulStreamedPrefix
-  if (iter.successfulStreamedPrefix && prefixeStreameVisible !== iter.successfulStreamedPrefix) {
-    emit({ kind: 'stream-reset', streamId: `${i}:${iter.successfulAttempt}`, iteration: i })
-    iter.successfulStreamedPrefix = ''
-  }
+  if (iter.successfulStreamedPrefix && prefixeStreameVisible !== iter.successfulStreamedPrefix)
+    iter.retirerLeDirect()
   const onlyAuxiliaryRemember =
     hasCommand &&
     Boolean(spoken) &&
@@ -152,46 +149,24 @@ export function lireLaReponse(
   return { ordered, hasCommand, spoken, onlyAuxiliaryRemember }
 }
 
-/** Commande refusée dans un tour en lecture seule : le tour est clos (vrai), rien n'est exécuté. */
+/** Commande écrite par un tour de surveillance : le tour est clos (vrai), rien n'est exécuté. */
 export function fermerSiLectureSeuleEnfreinte(
-  tour: ContexteDuTour,
-  ordered: OrderedPilotToken[],
+  tour: Pick<ContexteDuTour, 'etat' | 'emit' | 'watchdogReadOnly'>,
   hasCommand: boolean,
   spoken: string
 ): boolean {
-  const { etat, emit, commandFreeReadOnly, watchdogReadOnly, catalogueLectureSeule } = tour
-  // Defense en profondeur : le profil provider retire deja les outils d'ecriture, mais une
-  // balise de commande peut encore apparaitre comme simple texte genere. Dans un tour declare
-  // lecture-seule, seule une commande de LECTURE (readOnlyHint du catalogue) atteint le bus :
-  // les commandes mutantes n'y arrivent JAMAIS, meme si le modele ignore son system prompt.
-  // (Avant read_file/find_in_files, TOUT etait bloque — une analyse ne pouvait alors rien lire,
-  // mesure sur 4 runs reels du scout de veille.)
-  const nomsLectureSeule = new Set(catalogueLectureSeule.map((commande) => commande.name))
-  const commandeMutante = ordered.some(
-    (token) => token.kind === 'command' && !nomsLectureSeule.has(token.name)
-  )
-  if (commandFreeReadOnly && commandeMutante) {
-    emit({
-      kind: 'done',
-      text:
-        spoken ||
-        'Reponse bloquee : le modele a tente une commande mutante pendant un tour en lecture seule.',
-      usage: etat.usage
-    })
-    return true
-  }
-  // Le triage Watchdog reste, lui, INTEGRALEMENT sans commandes : son pilote refuse tout exec.
-  if (watchdogReadOnly && hasCommand) {
-    emit({
-      kind: 'done',
-      text:
-        spoken ||
-        'Reponse bloquee : le modele a tente une commande pendant un tour en lecture seule.',
-      usage: etat.usage
-    })
-    return true
-  }
-  return false
+  const { etat, emit, watchdogReadOnly } = tour
+  // Defense en profondeur : le profil du fournisseur retire deja les outils, mais une balise de
+  // commande peut encore apparaitre comme simple texte genere. Aucune n'atteint le bus.
+  if (!watchdogReadOnly || !hasCommand) return false
+  emit({
+    kind: 'done',
+    text:
+      spoken ||
+      'Reponse bloquee : le modele a tente une commande pendant un tour en lecture seule.',
+    usage: etat.usage
+  })
+  return true
 }
 
 /**
@@ -210,6 +185,7 @@ export function afficherLaReponseSansCommande(
     // L'iteration est portee par l'evenement : le fil en fait le flux `fallback:<i>`, et
     // la relance peut l'effacer sans toucher au texte des iterations precedentes.
     iter.fluxAffichesCetteIteration.add(`fallback:${i}`)
+    iter.texteHorsDirect = spoken
     emit({ kind: 'think', text: spoken, iteration: i })
   } else if (iter.successfulStreamedPrefix) {
     const visible = ordered
@@ -218,15 +194,10 @@ export function afficherLaReponseSansCommande(
       )
       .map((token) => token.text)
       .join('')
-    const { visible: remainder } = consumeStreamedPrefix(visible, iter.successfulStreamedPrefix)
-    if (remainder) iter.fluxAffichesCetteIteration.add(`${i}:${iter.successfulAttempt}:remainder`)
-    if (remainder)
-      emit({
-        kind: 'delta',
-        streamId: `${i}:${iter.successfulAttempt}:remainder`,
-        text: remainder,
-        iteration: i
-      })
+    iter.afficher(
+      'remainder',
+      consumeStreamedPrefix(visible, iter.successfulStreamedPrefix).visible
+    )
   }
   /*
    * TOUR PARASITE : un `<cmd>` casse, zero commande valide (voir la declaration de
@@ -241,8 +212,7 @@ export function afficherLaReponseSansCommande(
     // `hasCommand` est faux et rien ne le retirait. Vecu le 2026-09-01 : du JSON
     // entier affiche en plein fil. On efface le diffuse et on republie le SEUL texte parle.
     if (iter.successfulStreamedPrefix) {
-      emit({ kind: 'stream-reset', streamId: `${i}:${iter.successfulAttempt}`, iteration: i })
-      iter.successfulStreamedPrefix = ''
+      iter.retirerLeDirect()
       const texteParle = ordered
         .filter(
           (token): token is Extract<OrderedPilotToken, { kind: 'text' }> => token.kind === 'text'
@@ -250,16 +220,7 @@ export function afficherLaReponseSansCommande(
         .map((token) => token.text)
         .join('')
         .trim()
-      if (texteParle) {
-        iter.fluxAffichesCetteIteration.add(`${i}:${iter.successfulAttempt}:sans-bloc`)
-        emit({
-          kind: 'delta',
-          streamId: `${i}:${iter.successfulAttempt}:sans-bloc`,
-          text: texteParle,
-          iteration: i
-        })
-        iter.successfulStreamedPrefix = texteParle
-      }
+      iter.afficher('sans-bloc', texteParle)
     }
     // CHAQUE bloc casse est signale, y compris le deuxieme du meme tour : le credit borne ne
     // doit brider que la RELANCE, jamais l'avertissement. Sinon le second disparait sans un mot.

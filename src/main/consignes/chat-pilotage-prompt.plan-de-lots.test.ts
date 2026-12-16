@@ -115,9 +115,7 @@ describe('règle « tâche longue → plan de lots » dans la consigne du chat',
     )
   })
 
-  it('disparaît d’un tour lecture seule, et d’un catalogue sans l’outil', () => {
-    const lecture = buildChatPilotagePrompt(CATALOG.filter((c) => c.annotations?.readOnlyHint))
-    expect(lecture).not.toMatch(/LANCE UN PLAN DE LOTS/u)
+  it('disparaît d’un catalogue sans l’outil', () => {
     const sansOutil = buildChatPilotagePrompt(CATALOG.filter((c) => c.name !== 'plan_de_lots'))
     expect(sansOutil).not.toMatch(/LANCE UN PLAN DE LOTS/u)
   })

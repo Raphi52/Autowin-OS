@@ -154,5 +154,4 @@ export type MotifDeRallonge =
   | 'preuve-promise'
   | 'geste-rendu'
   | 'preuve-absente'
-  | 'bloc-visuel-non-ferme'
   | 'chemin-incomplet'

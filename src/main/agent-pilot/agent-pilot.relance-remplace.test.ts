@@ -236,16 +236,14 @@ describe('relance de forme — la nouvelle réponse REMPLACE l’ancienne dans l
     expect(consignes.at(-1)).toContain('REMPLACE')
   })
 
-  it('bloc visuel non fermé : le bloc ré-émis remplace le bloc cassé', async () => {
-    const { fil, appels, consignes } = await jouer('fais-moi un résumé visuel', [
-      '```html-render\n<p>Résumé du jour</p>\n</html-render>',
-      '```html-render\n<p>Résumé du jour</p>\n```'
+  // Un délimiteur manquant se pose sans le modèle : il était rappelé pour cela.
+  it('bloc visuel non fermé : refermé sur place, en un seul appel', async () => {
+    const { fil, appels } = await jouer('fais-moi un résumé visuel', [
+      '```html-render\n<p>Résumé du jour</p>\n</html-render>'
     ])
-    expect(appels).toBe(2)
-    expect(consignes.at(-1)).toContain('sans jamais le REFERMER')
+    expect(appels).toBe(1)
+    expect(fil).toBe('```html-render\n<p>Résumé du jour</p>\n```')
     expect(occurrences(fil, '<p>Résumé du jour</p>')).toBe(1)
-    expect(fil).not.toContain('</html-render>')
-    expect(consignes.at(-1)).toContain('REMPLACE')
   })
 
   // 2026-10-12 : le tour réel du ping de 90 s était relancé alors que le nombre venait

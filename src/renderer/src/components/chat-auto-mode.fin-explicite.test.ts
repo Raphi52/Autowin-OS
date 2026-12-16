@@ -462,13 +462,22 @@ describe('mode auto — signal de fin explicite AUTOWIN_FIN_V1', () => {
 
   it.each([
     '`AUTOWIN_FIN_V1`',
-    '> AUTOWIN_FIN_V1',
+    // Sans ligne vide, le prompt suivant appartient encore au paragraphe cité.
+    '> AUTOWIN_FIN_V1\n',
     '    AUTOWIN_FIN_V1',
     '~~~\nAUTOWIN_FIN_V1\n~~~'
   ])('une citation ne commande rien (%s)', (exemple) => {
     expect(
       deciderRelanceAuto({ ...base, fil: [agent(exemple + '\nAUTOWIN_PROMPT_V1: Relis A')] })
     ).toMatchObject({ action: 'envoyer', texte: 'Relis A' })
+  })
+
+  it('un prompt dans la continuation Markdown du paragraphe cité reste inerte', () => {
+    const fil = [agent('> AUTOWIN_FIN_V1\nAUTOWIN_PROMPT_V1: Relis A')]
+    expect(deciderRelanceAuto({ ...base, fil })).toMatchObject({
+      action: 'attendre',
+      raison: 'aucun-prompt'
+    })
   })
 
   it('sans identifiant, distingue deux suites de même longueur et reconnaît une relecture', () => {

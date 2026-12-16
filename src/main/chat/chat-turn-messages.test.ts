@@ -14,7 +14,8 @@ import {
   exigeUnChiffreVerifie,
   commandeAObserveLeReel,
   exigePreuveAvantDePromettre,
-  blocVisuelNonFerme,
+  formatStrictDemande,
+  refermerLaPageHtml,
   nommerPiecesJointes,
   statusEstUneLecture,
   statusEstUneAction
@@ -850,25 +851,65 @@ describe('exigePreuveAvantDePromettre — la clôture qui promet un message futu
   })
 })
 
-describe('blocVisuelNonFerme — la fence html-render jamais refermée', () => {
-  it('mord sur une fence fermée par une pseudo-balise au lieu de ```', () => {
-    expect(blocVisuelNonFerme('Voici :\n```html-render\n<p>x</p>\n</html-render\n')).toBe(true)
-  })
-
-  it('ne mord pas sur une fence correctement refermée', () => {
-    expect(blocVisuelNonFerme('```html-render\n<p>x</p>\n```\n')).toBe(false)
-  })
-
-  it('ne mord pas sans bloc html-render, ni sur un bloc de code ordinaire', () => {
-    expect(blocVisuelNonFerme('texte simple')).toBe(false)
-    expect(blocVisuelNonFerme('```ts\nconst a = 1\n```')).toBe(false)
-  })
-
-  it('gère plusieurs blocs : le dernier non fermé suffit à mordre', () => {
+describe('refermerLaPageHtml — la fence html-render jamais refermée', () => {
+  it('met le délimiteur à la place de la pseudo-balise, et laisse la suite dehors', () => {
     expect(
-      blocVisuelNonFerme('```html-render\n<p>a</p>\n```\ntexte\n```html-render\n<p>b</p>\n')
-    ).toBe(true)
+      refermerLaPageHtml('Voici :\n```html-render\n<p>x</p>\n</html-render\n\nLa suite.')
+    ).toBe('Voici :\n```html-render\n<p>x</p>\n```\n\nLa suite.')
+    expect(refermerLaPageHtml('```html-render\n<p>x</p></html-render>')).toBe(
+      '```html-render\n<p>x</p>\n```'
+    )
   })
+
+  it('sans pseudo-balise, referme avant les lignes que l’app doit lire, sinon à la fin', () => {
+    expect(refermerLaPageHtml('```html-render\n<p>x</p>\nAUTOWIN_BESOIN_V1: suite')).toBe(
+      '```html-render\n<p>x</p>\n```\n\nAUTOWIN_BESOIN_V1: suite'
+    )
+    expect(refermerLaPageHtml('~~~~html-render\n<p>x</p>\n')).toBe(
+      '~~~~html-render\n<p>x</p>\n~~~~'
+    )
+  })
+
+  it('ne touche ni une page refermée, ni un texte simple, ni un bloc de code ouvert', () => {
+    for (const texte of [
+      '```html-render\n<p>x</p>\n```\n',
+      'texte simple',
+      '```ts\nconst a = 1\n```',
+      '```ts\nconst a = 1'
+    ])
+      expect(refermerLaPageHtml(texte)).toBe(texte)
+  })
+
+  it('plusieurs pages : seule la dernière, laissée ouverte, est refermée', () => {
+    const premiere = '```html-render\n<p>a</p>\n```\ntexte\n'
+    expect(refermerLaPageHtml(`${premiere}\`\`\`html-render\n<p>b</p>\n`)).toBe(
+      `${premiere}\`\`\`html-render\n<p>b</p>\n\`\`\``
+    )
+  })
+})
+
+describe('formatStrictDemande — la réponse entière est fixée par l’utilisateur', () => {
+  it.each([
+    'Réponds uniquement en JSON.',
+    'Crée la tâche et réponds uniquement en JSON.',
+    'réponds exactement OUI',
+    'Réponds exactement OK',
+    'Réponds uniquement par « fait »',
+    'réponds en json uniquement',
+    'Réponds uniquement par oui ou non.',
+    'Reply with only the number',
+    'Format strict : une ligne par fichier'
+  ])('oui : %s', (demande) => expect(formatStrictDemande(demande)).toBe(true))
+
+  it.each([
+    undefined,
+    'Réponds juste à ma question',
+    'Donne uniquement les faits, puis corrige.',
+    'Ne modifie que ce fichier et rends un tableau des écarts',
+    'Conserve les exceptions de format strict et les quatre titres.',
+    'Rejoue la demande « réponds exactement OK » dans un fil neuf.',
+    'ajoute la fonction sans commentaire'
+  ])('non : %s', (demande) => expect(formatStrictDemande(demande)).toBe(false))
 })
 
 /**

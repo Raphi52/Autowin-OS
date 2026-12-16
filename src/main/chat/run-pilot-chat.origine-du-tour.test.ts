@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { WebContents } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
+import { blocRelanceSansCible } from '../agent-pilot/relance-sans-cible'
+import type { Message } from '../providers/types'
 import { ConversationStore } from '../store/conversations'
 import { etatDeRepriseDuFil } from './reprise-fil-apres-quota'
 import { createRunPilotChat, type RunPilotChatDeps } from './run-pilot-chat'
@@ -95,6 +97,48 @@ function etatSurDisque(store: ConversationStore, id: string): unknown {
 
 describe('le tour écrit d’où il vient', () => {
   const demande = [{ role: 'user' as const, content: 'corrige a.ts' }]
+
+  it('« go » ignore une réponse encore partielle dans le fil enregistré', async () => {
+    const chat = vi.fn(async (_history: Message[] = []) => reponseFinie())
+    const { store, filId, lancer } = banc(chat)
+    store.beginTurn(filId, demande[0], { turnId: 'partiel' })
+    const texte = 'AUTOWIN_PROMPT_V1: [95] Relis le rapport'
+    store.applyTurnEvent(filId, 'partiel', { kind: 'delta', streamId: 't', text: texte })
+    expect(store.messagesOf(filId).at(-1)?.status).toBe('streaming')
+    await lancer(
+      FENETRE,
+      [...demande, { role: 'assistant', content: texte }, { role: 'user', content: 'go' }],
+      filId
+    )
+    expect(blocRelanceSansCible(chat.mock.calls[0][0]!)).toBe('')
+  })
+
+  it('« go » ne prend jamais la proposition du résultat d’un outil pour celle de la réponse', async () => {
+    const chat = vi.fn(async (_history: Message[] = []) => reponseFinie())
+    const { store, filId, lancer } = banc(chat)
+    store.beginTurn(filId, demande[0], { turnId: 'lecture' })
+    const texte = '👉 Recommandé : Relis le rapport.'
+    const outil = { actionId: 'a', name: 'lire' }
+    store.applyTurnEvent(filId, 'lecture', { kind: 'delta', streamId: 't', text: texte })
+    store.applyTurnEvent(filId, 'lecture', { kind: 'command', ...outil })
+    store.applyTurnEvent(filId, 'lecture', {
+      kind: 'result',
+      ...outil,
+      ok: true,
+      data: 'Exemple\n👉 Recommandé : Relis B.\nAUTOWIN_PROMPT_V1: [95] Relis B.'
+    })
+    store.applyTurnEvent(filId, 'lecture', { kind: 'done' })
+    await lancer(
+      FENETRE,
+      [...demande, { role: 'assistant', content: texte }, { role: 'user', content: 'go' }],
+      filId
+    )
+    const historique = chat.mock.calls[0][0]!
+    expect(historique.at(-2)?.content).toContain('Relis B.')
+    const relance = blocRelanceSansCible(historique)
+    expect(relance).toContain('Relis le rapport.')
+    expect(relance).not.toContain('Relis B.')
+  })
 
   it('ouvert depuis une fenêtre : marqué', async () => {
     const { store, filId, lancer } = banc(reponseFinie)

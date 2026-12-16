@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   extrairePromptSuivant,
+  lireSuites,
+  signalFinExplicite,
   extrairePropositionsSuite,
   NOTE_MIN_ALTERNATIVE,
   retirerLignePromptSuivant,
@@ -77,13 +79,7 @@ describe('trois suites notées', () => {
     ])
   })
 
-  /*
-   * UN CHOIX, PAS UN REMPLISSAGE (2026-10-22) : « il me propose à chaque fois un choix
-   * pertinent et les autres sont complètement useless ». Mesuré sur 90 tours : la suite secondaire
-   * valait 45 en médiane. Une alternative notée sous le plancher ne s'affiche plus ; la mieux notée,
-   * elle, reste TOUJOURS — c'est celle de Tab et du mode auto.
-   */
-  it('masque une alternative notée sous le plancher, garde la meilleure même basse', () => {
+  it('applique le seuil à chaque proposition, même si elle est seule', () => {
     expect(NOTE_MIN_ALTERNATIVE).toBe(60)
     const texte = [
       'AUTOWIN_PROMPT_V1: [75] Vérifie le compteur après un changement de fil.',
@@ -91,9 +87,182 @@ describe('trois suites notées', () => {
       'AUTOWIN_PROMPT_V1: [45] Ajoute une fermeture automatique à la carte.'
     ].join('\n')
     expect(extrairePropositionsSuite(texte).map((p) => p.score)).toEqual([75, 60])
-    expect(extrairePropositionsSuite('AUTOWIN_PROMPT_V1: [40] Relis le journal.')).toEqual([
-      { texte: 'Relis le journal.', score: 40 }
+    expect(extrairePropositionsSuite('AUTOWIN_PROMPT_V1: [40] Relis le journal.')).toEqual([])
+  })
+
+  it.each([
+    '[15]',
+    '[59]',
+    '[101]',
+    '[9999]',
+    '[-2]',
+    '[abc]',
+    '[90',
+    '[85.5]',
+    '110/100',
+    '90/99',
+    '85/abc',
+    '85/',
+    '[80] [inconnu]'
+  ])('ne confond pas %s avec un fil sans note', (note) => {
+    expect(extrairePropositionsSuite('AUTOWIN_PROMPT_V1: ' + note + ' Relis le rapport.')).toEqual(
+      []
+    )
+  })
+
+  it.each(['85/1000', '98/100.5', '[70] [80]', '[cumulable]', '[85] `[cumulable]`'])(
+    'écarte le champ ambigu %s',
+    (champ) => {
+      expect(extrairePropositionsSuite('AUTOWIN_PROMPT_V1: ' + champ + ' Relis A')).toEqual([])
+    }
+  )
+
+  it('ne mêle pas les boutons de deux recommandations successives', () => {
+    const texte = [
+      '👉 Recommandé : Relis A',
+      'AUTOWIN_PROMPT_V1: [95] Relis A',
+      '👉 Recommandé : Relis B',
+      'AUTOWIN_PROMPT_V1: [67] Relis B'
+    ].join('\n')
+    expect(extrairePropositionsSuite(texte)).toEqual([{ score: 67, texte: 'Relis B' }])
+  })
+
+  it('ne reconnaît le cumul que dans son champ, après une note valide', () => {
+    expect(
+      extrairePropositionsSuite('AUTOWIN_PROMPT_V1: [60] [cumulable] Relis le rapport.')
+    ).toEqual([{ texte: 'Relis le rapport.', score: 60, cumulable: true }])
+    expect(extrairePropositionsSuite('AUTOWIN_PROMPT_V1: Relis le rapport.')).toEqual([
+      { texte: 'Relis le rapport.', score: null }
     ])
+  })
+
+  it.each(['> ', '    ', '\t', 'Exemple : ', '- ', '« ', '`', '**'])(
+    'laisse visible et inerte une citation préfixée par %j',
+    (debut) => {
+      const exemple = debut + LIGNE + '\r\n' + debut + 'AUTOWIN_FIN_V1'
+      expect(extrairePropositionsSuite(exemple)).toEqual([])
+      expect(signalFinExplicite(exemple)).toBe(false)
+      expect(retirerLignePromptSuivant(exemple)).toBe(exemple)
+    }
+  )
+
+  it.each([
+    '````markdown',
+    '~~~html-render',
+    '```aw-tableau',
+    '~~~page-react',
+    '```html-interactif'
+  ])('ne lit pas de commande dans %s même inachevé', (ouverture) => {
+    const exemple = [ouverture, LIGNE, 'AUTOWIN_FIN_V1'].join('\r\n')
+    expect(extrairePropositionsSuite(exemple)).toEqual([])
+    expect(signalFinExplicite(exemple)).toBe(false)
+    expect(retirerLignePromptSuivant(exemple)).toBe(exemple)
+  })
+
+  it('une fin explicite neutralise même une proposition admise', () => {
+    expect(extrairePropositionsSuite(LIGNE + '\nAUTOWIN_FIN_V1')).toEqual([])
+    expect(signalFinExplicite('`AUTOWIN_FIN_V1`')).toBe(false)
+  })
+
+  it.each([
+    ['«', '»'],
+    ['«\r\nIl dit « Bonjour ».', '»'],
+    ['Voici « sa réponse :\r\nIl dit « Bonjour ».', '»'],
+    ['“\r\n« Il dit “Bonjour”. »', '”'],
+    ['<blockquote>', '</blockquote>'],
+    ['<BLOCKQUOTE cite="exemple">\r\n<blockquote>Texte</blockquote>', '</BLOCKQUOTE>'],
+    ['<pre><code>', '</code></pre>'],
+    ['<code class="lang-fr">', '</code>'],
+    ['<!--', '-->'],
+    ['<!-- </blockquote> <pre> «', '-->'],
+    ['<blockquote>\r\n<!-- </blockquote> -->', '</blockquote>'],
+    ['<pre>\r\n```markdown', '</pre>'],
+    ['Exemple « voici', 'la fin »'],
+    ['Il écrit "', '".'],
+    ['Il écrit "ceci', 'puis cela".'],
+    ['    «', '    »'],
+    ['“', '”'],
+    ['"', '"'],
+    ["'Voilà l'exemple", "d'arrêt'"],
+    ['‘', '’'],
+    ['`', '`'],
+    ['> Exemple', '> fin\r\n'],
+    ['> Exemple', '']
+  ])('préserve les citations multilignes %s sans en lire les marqueurs', (debut, fin) => {
+    const citation = [
+      debut,
+      '### **👉 Recommandé**',
+      'Relis le rapport.',
+      'AUTOWIN_PROMPT_V1: [95] Relis le rapport.',
+      'AUTOWIN_FIN_V1',
+      fin
+    ].join('\r\n')
+    const texte = citation + '\r\nAUTOWIN_PROMPT_V1: [80] Relis les tests.'
+    expect(retirerLignePromptSuivant(texte)).toBe(citation)
+    expect(lireSuites(texte)).toMatchObject({
+      principale: 'Relis les tests.',
+      recommandation: null,
+      finExplicite: false,
+      propositions: [{ texte: 'Relis les tests.', score: 80 }]
+    })
+  })
+
+  it.each([
+    '«',
+    '"',
+    "'",
+    '“',
+    '`',
+    '> Citation',
+    'Voici son message : «',
+    'Exemple : « début',
+    '«\nIl dit « Bonjour ».',
+    '<blockquote>',
+    '<pre><code>',
+    '<!--',
+    '<pre>\n</code>'
+  ])('ne transforme pas une citation inachevée %s en action', (debut) => {
+    const citation = [debut, '👉 Recommandé', 'Relis A', LIGNE, 'AUTOWIN_FIN_V1'].join('\n')
+    expect(retirerLignePromptSuivant(citation)).toBe(citation)
+    expect(lireSuites(citation)).toMatchObject({
+      recommandation: null,
+      principale: null,
+      finExplicite: false
+    })
+  })
+
+  it('les apostrophes de la phrase et les exemples fermés ne cachent pas la suite', () => {
+    const texte = [
+      'Le code `<pre>` et `<!--` est cité ici.',
+      "J'ai relu l'arrêt de l'agent et son fichier `a.ts`.",
+      "👉 Recommandé : Relis l'arrêt.",
+      "AUTOWIN_PROMPT_V1: [85] Relis l'arrêt."
+    ].join('\n')
+    expect(lireSuites(texte)).toMatchObject({
+      recommandation: "Relis l'arrêt.",
+      principale: "Relis l'arrêt."
+    })
+  })
+
+  it('un deuxième libellé tronqué ne peut pas fermer le premier', () => {
+    const texte = [
+      '✅ Fait — Vérification du libellé « premier',
+      '⏳ Reste à faire — Comparaison « A »/«',
+      '👉 Recommandé — Relis B.',
+      'AUTOWIN_PROMPT_V1: [80] Relis B.'
+    ].join('\n')
+    expect(lireSuites(texte).principale).toBe('Relis B.')
+  })
+
+  it.each([
+    '👉 Recommandé\n- **« Relis A. »**',
+    '👉 Recommandé : <code>Relis A.</code>',
+    'AUTOWIN_PROMPT_V1: [80] <q>Relis A.</q>',
+    'AUTOWIN_PROMPT_V1: [80] __« Relis A. »__',
+    "AUTOWIN_PROMPT_V1: [85] 'Relis A.'",
+    '👉 Recommandé : Relis A.\nAUTOWIN_PROMPT_V1: [15] «\nRelis A.\n»'
+  ])('une citation mise en forme ou interrompue interdit le repli %s', (reponse) => {
+    expect(lireSuites(reponse).principale).toBeNull()
   })
 
   it('la suite unique (Tab, mode auto) est la MIEUX notée, pas la dernière écrite', () => {
@@ -129,7 +298,7 @@ describe('trois suites notées', () => {
   })
 
   it('une suite notée passe devant une ligne à l’ancien format, sans note', () => {
-    const melange = 'AUTOWIN_PROMPT_V1: sans note\nAUTOWIN_PROMPT_V1: [20] notée'
+    const melange = 'AUTOWIN_PROMPT_V1: sans note\nAUTOWIN_PROMPT_V1: [60] notée'
     expect(extrairePromptSuivant(melange)).toBe('notée')
   })
 
@@ -165,6 +334,15 @@ describe('retrait de la ligne technique de l’affichage', () => {
 
   it('retire même le marqueur seul, encore sans ses deux-points', () => {
     expect(retirerLignePromptSuivant('texte\nAUTOWIN_PROMPT_V')).toBe('texte')
+  })
+
+  it.each(['\n', '\r\n'])('préserve la ligne vide qui termine la citation en %j', (saut) => {
+    const cite = ['> Exemple', 'AUTOWIN_FIN_V1', ''].join(saut)
+    for (const fin of ['', saut]) {
+      const texte = cite + saut + LIGNE + fin
+      expect(retirerLignePromptSuivant(texte)).toBe(cite)
+      expect(lireSuites(texte).principale).toBe('Lance le terrain sur le build du pari.')
+    }
   })
 
   it('laisse intact un texte qui n’en porte pas', () => {

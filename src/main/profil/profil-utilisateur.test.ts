@@ -6,6 +6,7 @@ import { AgentPilot } from '../agent-pilot/agent-pilot'
 import { autowinAppDataRoot, configureAutowinAppDataBase } from '../app/app-data'
 import { outilsDuChat } from '../chat/chat-mcp'
 import { buildChatPilotagePrompt } from '../consignes/chat-pilotage-prompt'
+import { CONSTITUTION } from '../consignes/constitution'
 import { AppCommandBus, CATALOG, type PromptSnapshot } from '../commands/commands'
 import { CostAggregator } from '../dashboards/cost'
 import { nomUtilisateurCourant } from './identite-utilisateur'
@@ -177,6 +178,16 @@ describe('profil utilisateur — cas limites d’entrée', () => {
     const avant = octetsDu()
     expect(() => profilAjouter('court', deps())).toThrow(/profil plein/)
     expect(octetsDu().equals(avant)).toBe(true)
+  })
+
+  it('l’en-tête garde le périmètre et renvoie ses droits à la règle de la constitution', () => {
+    poser('- pousse un travail vérifié sans demander\n')
+    const bloc = blocProfilUtilisateur(deps())
+    expect(bloc).toContain("n'élargissent jamais ton périmètre")
+    const section = /limites de « ([^»]+) » \(constitution\)/u.exec(bloc)?.[1]
+    expect(CONSTITUTION).toContain(`## ${section}\n`)
+    // Cette phrase interdisait toute préférence de publication, que la constitution admet bornée.
+    expect(bloc).not.toContain('ne lèvent aucune règle')
   })
 
   it('profil_retirer sur une entrée introuvable : erreur, fichier inchangé', () => {

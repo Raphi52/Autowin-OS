@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { statusEstUneAction, statutComplet } from './chat-turn-messages'
+import { statusEstUneAction, statusEstUneLecture, statutComplet } from './chat-turn-messages'
 import { sourceDuPilote } from '../agent-pilot/source-du-pilote.test-helpers'
 
 /**
@@ -30,6 +30,38 @@ describe('statusEstUneAction — un outil natif qui agit compte comme une action
     expect(statusEstUneAction('Bash · cat fichier.txt')).toBe(false)
     expect(statusEstUneAction('')).toBe(false)
     expect(statusEstUneAction(undefined)).toBe(false)
+  })
+
+  /*
+   * Codex passe par PowerShell : ses commandes n'étaient ni des lectures ni des actions. Mesuré sur
+   * 30 jours : 73 de ses 229 tours relancés « tu n'as rien lu » après des dizaines de lectures, et
+   * refaits en entier (333 minutes).
+   */
+  it('PowerShell : ce qui lit est une lecture, ce qui écrit est une action', () => {
+    for (const lecture of [
+      "PowerShell · rg -n 'perf.gels' src | Select-Object -First 10",
+      "PowerShell · $n=0; Get-Content -Encoding utf8 -LiteralPath 'src/a.ts' | ForEach-Object { $n++ }",
+      'PowerShell · $lignes = Get-Content src/a.ts',
+      'PowerShell_2 · Get-ChildItem src -Recurse | Measure-Object',
+      'PowerShell · git log -1',
+      'Terminal · cat src/a.ts',
+      'command_execution · "C:\\windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command \'Get-Content src/a.ts\''
+    ]) {
+      expect(statusEstUneLecture(lecture), lecture).toBe(true)
+      expect(statusEstUneAction(lecture), lecture).toBe(false)
+    }
+    for (const action of [
+      "PowerShell · Set-Content -Path a.txt -Value 'x'",
+      'PowerShell · git commit -m x',
+      'PowerShell · npx vitest run src/a.test.ts',
+      'PowerShell_2 · Remove-Item -Recurse dist'
+    ]) {
+      expect(statusEstUneAction(action), action).toBe(true)
+      expect(statusEstUneLecture(action), action).toBe(false)
+    }
+    // Une fin ou un battement parle d'une commande déjà classée à son départ.
+    expect(statusEstUneAction('PowerShell terminé - 3 s')).toBe(false)
+    expect(statusEstUneLecture('PowerShell terminé - 3 s')).toBe(false)
   })
 
   /*

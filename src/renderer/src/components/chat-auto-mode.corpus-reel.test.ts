@@ -69,17 +69,16 @@ describe('banc — les règles d’arrêt rejouées sur des clôtures réelles',
 
   it('garde la répartition mesurée des décisions', () => {
     const { envoi, raisons, pauses, attentes } = decisionsDuCorpus()
-    /*
-     * BORNES ETROITES, ET C'EST LE BUT. Mesure du 2026-09-22 apres correction des 5 regles trop
-     * larges : recommandation-rien 81, reste-rien 37, suite-differee 14, fait-rien 1.
-     * Verification du garde-fou lui-meme : en elargissant l'ouverture de fin a « tout ce qui commence
-     * par rien/aucun », le compte passe a 91 — avec des bornes a ±5 ce test ROUGIT, avec ±30 il ne
-     * voyait rien. Une borne large est un banc qui dort.
-     */
-    expect(raisons['recommandation-rien']).toBeGreaterThanOrEqual(76)
-    expect(raisons['recommandation-rien']).toBeLessThanOrEqual(86)
-    expect(raisons['reste-rien']).toBeGreaterThanOrEqual(32)
-    expect(raisons['reste-rien']).toBeLessThanOrEqual(42)
+    // Huit fins supplémentaires étaient dans des titres en gras. Les chiffres exacts et les
+    // indices interdisent de remplacer une ancienne fin par une autre.
+    expect(raisons['recommandation-rien']).toBe(89)
+    expect(raisons['reste-rien']).toBe(37)
+    for (const i of [403, 523, 816, 1369, 1503, 1656, 1886, 2370, 2372]) {
+      expect(deciderSur(CORPUS[i])).toMatchObject({
+        action: 'arreter',
+        raison: 'recommandation-rien'
+      })
+    }
     // Un total identique pourrait masquer une attente perdue et un réveil indu.
     expect(attentes).toEqual([
       4, 134, 135, 143, 518, 868, 1187, 1188, 1189, 1524, 2023, 2090, 2163, 2397, 2463
@@ -87,11 +86,11 @@ describe('banc — les règles d’arrêt rejouées sur des clôtures réelles',
     // La porte « Fait » est volontairement muette : ses lignes sont des constats, pas des fins.
     expect(raisons['fait-rien'] ?? 0).toBeLessThanOrEqual(5)
     // Chaque geste, son objet et les effets annoncés d'une exécution doivent être locaux.
-    // Sur les 705 suites qui passaient encore après découpage, 53 attendent maintenant
-    // (clics, exécutables, noms ou destinations non vérifiés). Deux descriptions de clic
-    // dans des tests locaux repartent : elles ne commandent pas de cliquer.
-    expect(envoi).toBe(654)
-    expect(pauses).toHaveLength(1734)
+    // Sept envois s'arrêtent désormais sur un geste réservé (titre en gras ou publication
+    // sans repli). Les autres pauses ajoutées étaient des réponses sans proposition admise.
+    expect(envoi).toBe(647)
+    expect(pauses).toHaveLength(1756)
+    expect(pauses).toEqual(expect.arrayContaining([385, 773, 880, 1052, 2255, 2465, 2574]))
     expect(pauses).toEqual(expect.arrayContaining([37, 109, 551, 851, 1068, 1703, 2509]))
     for (const indice of [545, 1866]) {
       expect(deciderSur(CORPUS[indice])).toMatchObject({ action: 'envoyer' })

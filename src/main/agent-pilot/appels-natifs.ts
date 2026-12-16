@@ -8,9 +8,12 @@ import {
   cleDEchec,
   commandeAObserveLeReel,
   issueDuVerify,
-  signatureDEchec
+  signatureDEchec,
+  statusEstUneAction
 } from '../chat/chat-turn-messages'
+import { defautDeCloture } from '../../shared/rubriques-de-cloture'
 import type { CommandResult } from '../commands/commands'
+import type { CommandSpec } from '../commands/types'
 import { fluxDuBloc, texteDuBlocDansLeFil } from '../commands/montrer-bloc-command'
 import { cleDeVideo } from '../media/videos-livrees'
 import { enregistrerMur } from '../runs/murs-store'
@@ -42,6 +45,76 @@ export function publierLesCartesDeCommande(
   }
 }
 
+/**
+ * `montrer_bloc` et `composer_reponse` : le bloc entre dans la réponse du fil, sur son propre flux,
+ * sans repasser par le modèle IA. Une seule pose pour `<cmd>` et l'appel direct. Un bloc qui porte le
+ * bloc de fin le note : le modèle n'a pas à le réécrire sous la page.
+ */
+export function publierLesBlocs(
+  etat: EtatDuTour,
+  r: CommandResult,
+  actionId: string,
+  iteration: number,
+  emit: (e: PilotEventVariant) => void
+): void {
+  for (const [index, bloc] of (r.blocs ?? []).entries()) {
+    if (!defautDeCloture(bloc)) etat.cloturePoseeDansLeFil = true
+    emit({
+      kind: 'delta',
+      streamId: fluxDuBloc(`${actionId}:${index}`),
+      text: texteDuBlocDansLeFil(bloc),
+      iteration
+    })
+  }
+}
+
+/** La commande ne fait-elle que LIRE ? Annotation `readOnlyHint` du catalogue, seule source. */
+function estUneLectureDuCatalogue(nom: string, catalogue: readonly CommandSpec[]): boolean {
+  return catalogue.find((commande) => commande.name === nom)?.annotations?.readOnlyHint === true
+}
+
+/**
+ * Lecture seule, mais qui ne CONSTATE rien sur ce qui est demandé : elle affiche, charge une
+ * procédure, ou rend un aperçu partiel (`get_state`, dont l'agent tirait ses chiffres faux). Un nombre
+ * donné après elles reste une supposition.
+ */
+const N_APPUIENT_AUCUN_CHIFFRE: ReadonlySet<string> = new Set([
+  'get_state',
+  'skill_charger',
+  'ask',
+  'navigate',
+  'show_video',
+  'montrer_bloc',
+  'composer_reponse'
+])
+
+/**
+ * UN APPEL D'OUTIL PART — ce que le tour en retient, pareil pour `<cmd>` et l'appel direct : il a
+ * appelé un outil, il a lu le disque, il a piloté l'écran, il a tenté de CHANGER quelque chose.
+ *
+ * Lecture ou changement se lit sur la commande elle-même (`readOnlyHint` du catalogue), jamais dans
+ * une liste à part. Sans fiche ni annotation, elle compte comme un changement. `run` lance un
+ * programme quelconque : sa ligne est jugée comme un Bash du modèle.
+ */
+export function noterLAppel(
+  etat: EtatDuTour,
+  nom: string,
+  args: Record<string, unknown>,
+  catalogue: readonly CommandSpec[]
+): void {
+  etat.anyActionExecuted = true
+  if (nom === 'desktop_act' || nom === 'desktop_observe') etat.bureauUtilise = true
+  // Les commandes qui OBSERVENT reellement le disque. `get_state` n'en est pas : c'est
+  // l'apercu partiel dont l'agent tirait justement ses chiffres faux.
+  if (nom === 'list_files' || nom === 'read_file' || nom === 'find_in_files')
+    etat.anyReadExecuted = true
+  const litSeulement =
+    nom === 'run'
+      ? !statusEstUneAction(`Bash · ${String(args.commande ?? '')}`)
+      : estUneLectureDuCatalogue(nom, catalogue)
+  if (!litSeulement) etat.changementCeTour = true
+}
+
 export interface AppelsNatifsDuTour {
   comptabiliserCommande: (
     nom: string,
@@ -55,13 +128,14 @@ export interface AppelsNatifsDuTour {
 
 export function appelsNatifsDuTour(entree: {
   etat: EtatDuTour
+  catalogue: readonly CommandSpec[]
   conversationId: string | undefined
   provider: string
   signal: AbortSignal | undefined
   emit: (e: PilotEventVariant) => void
   execCommandTolerante: ExecutionDeCommande
 }): AppelsNatifsDuTour {
-  const { etat, conversationId, provider, signal, emit, execCommandTolerante } = entree
+  const { etat, catalogue, conversationId, provider, signal, emit, execCommandTolerante } = entree
   /**
    * LA COMPTABILITE D'UNE COMMANDE EXECUTEE — commune au texte `<cmd>` et aux outils directs.
    *
@@ -80,7 +154,13 @@ export function appelsNatifsDuTour(entree: {
     const commandSucceeded = commandResultSucceeded(r)
     // Ici et pas dans un seul des deux chemins : `<cmd>` et outil direct passent tous deux par
     // cette comptabilite, et une commande en echec (code de sortie non nul) a pu observer.
-    if (commandeAObserveLeReel(nom, r)) etat.sortieDeCommandeObservee = true
+    if (
+      commandeAObserveLeReel(nom, r) ||
+      (commandSucceeded &&
+        estUneLectureDuCatalogue(nom, catalogue) &&
+        !N_APPUIENT_AUCUN_CHIFFRE.has(nom))
+    )
+      etat.sortieDeCommandeObservee = true
     if (nom === 'orchestrate') etat.orchestrationLanceeCeTour = true
     if (COMMANDES_DE_CAPTURE.has(nom)) etat.captureRegardeeCeTour = true
     if (nom === 'verify') {
@@ -109,7 +189,14 @@ export function appelsNatifsDuTour(entree: {
      * ÉCHOUÉ », 14 min et trois comptes rendus, 2026-12-15). La carte dit toujours le refus, et
      * `verifyRefuseCeTour` garde la demande de preuve.
      */
-    const sansObjet = (r.data as { sansObjet?: unknown } | null | undefined)?.sansObjet === true
+    const verification =
+      nom === 'verify' && r.ok
+        ? (r.data as { allowed?: unknown; sansObjet?: unknown; exitCode?: unknown } | null)
+        : null
+    const sansObjet =
+      verification?.allowed === false &&
+      verification.sansObjet === true &&
+      verification.exitCode === null
     // Rejouee avec succes sur la MEME cible : l'echec est repare, il ne pese plus sur la cloture.
     if (commandSucceeded || sansObjet) {
       etat.commandesEnEchecNonRattrape.delete(cleCible)
@@ -144,7 +231,7 @@ export function appelsNatifsDuTour(entree: {
   }
   const noterUnGeste = (): void => {
     etat.gesteDansLAppel = true
-    etat.texteApresLeDernierGeste = false
+    etat.texteDepuisLeDernierGeste = ''
   }
   /**
    * UN APPEL DIRECT S'AFFICHE ET COMPTE EXACTEMENT COMME UN `<cmd>` : carte, progression, resultat,
@@ -161,11 +248,7 @@ export function appelsNatifsDuTour(entree: {
     // Marquee AVANT l'execution : un `<cmd>` identique ne doit pas la rejouer, meme en echec.
     etat.executesParCanalNatif.add(cleAppelNatif(nom, args))
     const actionId = `natif:${etat.iterationNatif}:${etat.appelNatifIndex++}`
-    etat.anyActionExecuted = true
-    if (nom === 'desktop_act' || nom === 'desktop_observe') etat.bureauUtilise = true
-    if (nom === 'list_files' || nom === 'read_file' || nom === 'find_in_files') {
-      etat.anyReadExecuted = true
-    }
+    noterLAppel(etat, nom, args, catalogue)
     emit({ kind: 'command', actionId, name: nom, args })
     noterUnGeste()
     const r = await execCommandTolerante(nom, args, (text) =>
@@ -205,15 +288,7 @@ export function appelsNatifsDuTour(entree: {
       ...(echecRattrape ? { retryOf: echecRattrape } : {}),
       ...(r.attachments?.length ? { attachments: r.attachments } : {})
     })
-    // `montrer_bloc` : le bloc lu dans un fichier entre dans la réponse du fil, sur
-    // son propre flux, sans repasser par le modèle IA.
-    for (const [index, bloc] of (r.blocs ?? []).entries())
-      emit({
-        kind: 'delta',
-        streamId: fluxDuBloc(`${actionId}:${index}`),
-        text: texteDuBlocDansLeFil(bloc),
-        iteration: etat.iterationNatif
-      })
+    publierLesBlocs(etat, r, actionId, etat.iterationNatif, emit)
     const compte = comptabiliserCommande(nom, args, r, actionId)
     if (compte.reussie) etat.echecsNatifsNonRattrapes.delete(cleDEchec(nom, args))
     else {

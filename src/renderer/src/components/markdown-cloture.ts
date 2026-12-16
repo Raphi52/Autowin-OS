@@ -14,6 +14,7 @@ import {
 import { texteVisibleDUnePage } from '../../../shared/pages-html-pour-le-modele'
 import { MAX_INLINE_HTML_CHARS } from './chat-html-inline'
 import { tokenizeMarkdownCodeBlocks } from './markdown-blocs'
+import { rangsDeLaCloture, suiteDeLaRecommandation } from '../../../shared/rubriques-de-cloture'
 
 export type FinalSummaryParts = {
   before: string
@@ -22,41 +23,10 @@ export type FinalSummaryParts = {
   after: string
 }
 
-/**
- * LE DEPOUILLEMENT DU DECOR, avant toute reconnaissance de libelle.
- *
- * Signale par l'utilisateur : « des fois il s'affiche pas ». Deux formes reelles echappaient a la
- * detection, donc au lisere. La PUCE, d'abord : un bloc de cloture ecrit en liste n'etait pas vu.
- * Et surtout le bloc RETROGRADE par le main — sur un run non valide,
- * `demoteUnvalidatedSuccessClaims` remplace `✅ Fait` par `⚠️ Fait — AUTO-DECLARE`, et l'emoji
- * n'etait plus reconnu. Le cadre disparaissait donc exactement sur les reponses ou l'etat est le
- * plus important a lire.
- */
-function sansDecorDeLibelle(line: string): string {
-  return line
-    .trim()
-    .replace(/^(?:[-*+]|\d+[.)])\s+/u, '')
-    .replace(/^#+\s*/u, '')
-    .replace(/^(?:\*\*|__)/u, '')
-    .trim()
-}
-
-/** `✅` sur un run livre, `⚠️` quand le main a retrograde l'etiquette : le meme bloc, deux etats. */
-const MARQUE_FAIT = /^(?:✅|⚠)️?\s*(?:\*\*)?Fait(?:\*\*)?(?:\s*(?:[:：]|[—–-]).*|\s*\*\*)?$/u
-
-const MARQUE_RECOMMANDE = /^👉️?\s*(?:\*\*)?Recommandé(?:\*\*)?(?:\s*(?:[:：]|[—–-])(.*)|\s*\*\*)?$/u
-
-const FINAL_SUMMARY_LABELS = [
-  MARQUE_FAIT,
-  /^📍️?\s*(?:\*\*)?Maintenant(?:\*\*)?(?:\s*(?:[:：]|[—–-]).*|\s*\*\*)?$/u,
-  /^⏳️?\s*(?:\*\*)?Reste à faire(?:\*\*)?(?:\s*(?:[:：]|[—–-]).*|\s*\*\*)?$/u,
-  MARQUE_RECOMMANDE
-]
-
 // Un titre seul peut être séparé du conseil par des lignes vides. Seul le premier
 // paragraphe du conseil appartient au cadre, jamais le bloc distinct qui suit.
 function finDeRecommandation(lines: string[], index: number, protectedLines: Set<number>): number {
-  const enLigne = MARQUE_RECOMMANDE.exec(sansDecorDeLibelle(lines[index]))?.[1]
+  const enLigne = suiteDeLaRecommandation(lines[index])
   let fin = index + 1
   if (lines[fin]?.trim() === '' && !enLigne?.replace(/\*\*/gu, '').trim()) {
     while (fin < lines.length && lines[fin].trim() === '') fin += 1
@@ -72,48 +42,11 @@ function finDeRecommandation(lines: string[], index: number, protectedLines: Set
   return fin
 }
 
-function derniereCloture(
-  lines: string[],
-  protectedLines?: Set<number>
-): { markerIndex: number; recommendationIndex: number } {
-  let markerIndex = -1
-  let recommendationIndex = -1
-  let candidateIndex = -1
-  let nextLabelIndex = 0
-
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index]
-    if (!protectedLines?.has(index + 1)) {
-      const nu = sansDecorDeLibelle(line)
-      const labelIndex = FINAL_SUMMARY_LABELS.findIndex((pattern) => pattern.test(nu))
-      if (labelIndex === 0) {
-        candidateIndex = index
-        nextLabelIndex = 1
-      } else if (labelIndex >= 0 && candidateIndex >= 0) {
-        if (labelIndex === nextLabelIndex) {
-          nextLabelIndex += 1
-          if (nextLabelIndex === FINAL_SUMMARY_LABELS.length) {
-            markerIndex = candidateIndex
-            recommendationIndex = index
-            candidateIndex = -1
-            nextLabelIndex = 0
-          }
-        } else {
-          candidateIndex = -1
-          nextLabelIndex = 0
-        }
-      }
-    }
-  }
-
-  return { markerIndex, recommendationIndex }
-}
-
 export function splitFinalSummary(text: string): FinalSummaryParts | null {
   const lines = text.split('\n')
   const protectedLines = markdownCodeLineProtection([text])[0]
-  const classique = derniereCloture(lines, protectedLines)
-  let markerIndex = classique.markerIndex
+  const classique = rangsDeLaCloture(lines, protectedLines)
+  let markerIndex = classique?.[0] ?? -1
   let summaryEnd = -1
 
   // Le modèle peut avoir mis les quatre titres dans une page. Ne reconnaître que les pages
@@ -126,7 +59,7 @@ export function splitFinalSummary(text: string): FinalSummaryParts | null {
       const visible = texteVisibleDUnePage(
         page.content.replace(/<(pre|code)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/giu, ' ')
       )
-      if (derniereCloture(visible.split('\n')).markerIndex < 0) continue
+      if (!rangsDeLaCloture(visible.split('\n'), new Set())) continue
       markerIndex = start - 1
       summaryEnd = end
     }
@@ -138,8 +71,8 @@ export function splitFinalSummary(text: string): FinalSummaryParts | null {
   while (separatorIndex >= 0 && lines[separatorIndex].trim() === '') separatorIndex -= 1
   if (separatorIndex >= 0 && lines[separatorIndex].trim() === '---') beforeEnd = separatorIndex
 
-  if (summaryEnd < 0)
-    summaryEnd = finDeRecommandation(lines, classique.recommendationIndex, protectedLines)
+  if (summaryEnd < 0 && classique)
+    summaryEnd = finDeRecommandation(lines, classique[3], protectedLines)
 
   return {
     before: lines.slice(0, beforeEnd).join('\n').replace(/\n+$/u, ''),

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentPilot } from './agent-pilot'
 import { configureAutowinAppDataBase } from '../app/app-data'
+import { attendreFichier } from '../gel/ecriture-hors-fil'
 import { ENTETE_GROW_AU_DEBUT, RAPPEL_GROW_AU_DEBUT } from '../chat/grow-au-debut'
 import { setNativeEnablement } from '../app/native-registry'
 import type { Message, SendResult } from '../providers/types'
@@ -69,9 +70,11 @@ beforeEach(() => {
   racine = mkdtempSync(join(tmpdir(), 'grow-au-debut-'))
   configureAutowinAppDataBase(racine)
 })
-afterEach(() => {
+afterEach(async () => {
   forgetChatSession(CONV)
   oublierCompteRenduNonVu(CONV)
+  // Les dépôts du tour partent en arrière-plan : le dossier se retire une fois qu’ils sont posés.
+  await attendreFichier()
   configureAutowinAppDataBase(undefined)
   if (racine) rmSync(racine, { recursive: true, force: true })
 })

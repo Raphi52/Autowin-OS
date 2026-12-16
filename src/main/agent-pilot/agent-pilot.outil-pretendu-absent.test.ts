@@ -9,8 +9,8 @@ import { RoleModelConfig } from '../profil/roles'
  *
  * Mesure du 20/08 sur une conversation reelle : l'agent a affirme « `edit_file` n'existe pas dans
  * le catalogue reellement disponible de cette session », puis a passe huit tours a reclamer des
- * droits shell dont il n'avait pas besoin — 13,15 $, zero ligne ecrite. `directReadOnly` vaut
- * `false` en dur : un tour pilote par l'utilisateur recoit TOUJOURS le catalogue complet.
+ * droits shell dont il n'avait pas besoin — 13,15 $, zero ligne ecrite. Un tour pilote par
+ * l'utilisateur recoit TOUJOURS le catalogue complet (systeme-du-tour.test.ts).
  */
 function harnais(reponses: string[]) {
   const promptsRecus: string[] = []

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentPilot } from './agent-pilot'
 import { configureAutowinAppDataBase } from '../app/app-data'
+import { attendreFichier } from '../gel/ecriture-hors-fil'
 import type { Message, SendOptions, SendResult } from '../providers/types'
 
 /**
@@ -80,7 +81,9 @@ beforeEach(() => {
   racine = mkdtempSync(join(tmpdir(), 'trou-de-session-'))
   configureAutowinAppDataBase(racine)
 })
-afterEach(() => {
+afterEach(async () => {
+  // Les dépôts du tour partent en arrière-plan : le dossier se retire une fois qu’ils sont posés.
+  await attendreFichier()
   configureAutowinAppDataBase(undefined)
   rmSync(racine, { recursive: true, force: true })
 })

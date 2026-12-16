@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { REGLES_ECRAN_UTILISATEUR } from './chat-pilotage-prompt'
+import { REGLES_ECRAN_UTILISATEUR, SKILL_BUREAU_CACHE } from './chat-pilotage-prompt'
+import { chargerSkillPourLeModele } from '../commands/skill-charger-command'
 import { CATALOG } from '../commands/commands'
 
 /**
@@ -22,7 +23,8 @@ describe('pilotage non invasif par defaut', () => {
     expect(existsSync('scripts/hdesk-act.ps1')).toBe(true)
     // kaizen (2026-09-27) : sans touches postables (et avec des clics decales a 200 %), les
     // menus de Roblox Studio paraissaient impilotables en cache : le chat est passe sur l'ecran reel.
-    expect(prompt).toContain('-Touches')
+    // Le mode d'emploi des touches est un geste detaille : il se charge avec la fiche du bureau cache.
+    expect(chargerSkillPourLeModele({ nom: SKILL_BUREAU_CACHE }).procedure).toContain('-Touches')
     expect(existsSync('scripts/hdesk-act.echelle.test.ps1')).toBe(true)
   })
 

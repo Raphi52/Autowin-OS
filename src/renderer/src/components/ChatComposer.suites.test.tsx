@@ -21,10 +21,10 @@ beforeAll(() => {
 
 const FIN_DE_REPONSE = [
   '👉 Recommandé — corriger le libellé',
-  'AUTOWIN_PROMPT_V1: [70] Relance la suite de tests du composer.',
-  'AUTOWIN_PROMPT_V1: [90] Corrige le libellé du bouton Envoyer.',
+  'AUTOWIN_PROMPT_V1: [70] [cumulable] Relance la suite de tests du composer.',
+  'AUTOWIN_PROMPT_V1: [90] [cumulable] Corrige le libellé du bouton Envoyer.',
   'AUTOWIN_PROMPT_V1: [30] Ajoute une fermeture automatique à la carte de fin de tour.',
-  'AUTOWIN_PROMPT_V1: [65] Capture la vue chat pour vérifier.'
+  'AUTOWIN_PROMPT_V1: [65] [cumulable] Capture la vue chat pour vérifier.'
 ].join('\n')
 
 const proprietes = (over: Partial<ChatComposerProps> = {}): ChatComposerProps => ({
@@ -113,6 +113,30 @@ describe('ChatComposer — suites notées en boutons', () => {
    * propositions ». Le champ devient la liste numérotée des suites cochées, dans l'ordre affiché
    * (de la mieux notée à la moins bien notée), quel que soit l'ordre des clics.
    */
+  it('deux alternatives remplacent le choix au clic et Maj+Tab ne les réunit pas', async () => {
+    const texte =
+      'AUTOWIN_PROMPT_V1: [95] Garde les deux colonnes.\nAUTOWIN_PROMPT_V1: [67] Remplace les deux colonnes par une seule.'
+    const propositionsSuite = extrairePropositionsSuite(texte)
+    const h = await monter(
+      proprietes({ propositionsSuite, ghostRecommendation: propositionsSuite[0].texte })
+    )
+    const champ = h.querySelector('textarea')!
+    await act(async () => {
+      champ.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true })
+      )
+    })
+    expect(champ.value).toBe('Garde les deux colonnes.')
+    await act(async () => {
+      boutons(h)[1].click()
+    })
+    expect(champ.value).toBe('Remplace les deux colonnes par une seule.')
+    await act(async () => {
+      boutons(h)[0].click()
+    })
+    expect(champ.value).toBe('Garde les deux colonnes.')
+  })
+
   it('cocher deux suites met les deux dans le champ, en liste numérotée', async () => {
     const brouillons: string[] = []
     const h = await monter(proprietes({ onDraftInput: (v) => brouillons.push(v) }))

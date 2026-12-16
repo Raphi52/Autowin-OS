@@ -5,9 +5,10 @@ vi.mock('../runs/murs-store', () => ({
   enregistrerMur: vi.fn()
 }))
 
+import { CATALOG } from '../commands/catalogue'
 import type { CommandResult } from '../commands/commands'
 import { cleDeVideo } from '../media/videos-livrees'
-import { appelsNatifsDuTour } from './appels-natifs'
+import { appelsNatifsDuTour, noterLAppel } from './appels-natifs'
 import { etatInitialDuTour, type EtatDuTour } from './etat-du-tour'
 
 /**
@@ -33,6 +34,7 @@ const nouvelEtat = (): EtatDuTour =>
 const outils = (etat: EtatDuTour, resultat: CommandResult) =>
   appelsNatifsDuTour({
     etat,
+    catalogue: CATALOG,
     conversationId: undefined,
     provider: 'claude',
     signal: undefined,
@@ -76,7 +78,7 @@ describe('appels directs du modèle — drapeaux du tour (appels-natifs.ts)', ()
   })
 
   it('`verify` sans objet (projet sans tests déclarés) n’est pas un échec, mais reste un refus', () => {
-    // conv-2580 : compté comme un échec, ce refus relançait deux fois un tour déjà fini.
+    // Compté comme un échec, ce refus relançait deux fois un tour déjà fini.
     const refus = (sansObjet: boolean): CommandResult => ({
       ok: true,
       data: { allowed: false, ...(sansObjet ? { sansObjet: true } : {}), ok: false, exitCode: null }
@@ -95,12 +97,86 @@ describe('appels directs du modèle — drapeaux du tour (appels-natifs.ts)', ()
     expect(compter(refus(false))).toMatchObject({ anyActionFailed: true, verifyRefuseCeTour: true })
   })
 
+  it.each([
+    ['edit_file', { ok: true, data: { allowed: false, sansObjet: true } }],
+    ['verify', { ok: false, error: 'interrompu', data: { sansObjet: true } }],
+    ['verify', { ok: true, data: { allowed: true, exitCode: 1, sansObjet: true } }]
+  ] as const)('sansObjet ne masque pas un véritable échec de %s', (nom, resultat) => {
+    const etat = nouvelEtat()
+    const { reussie } = outils(etat, resultat).comptabiliserCommande(nom, {}, resultat, 'x')
+    expect(reussie).toBe(false)
+    expect(etat.anyActionFailed).toBe(true)
+    expect(etat.echecsASignaler.has(nom)).toBe(true)
+  })
+
   it('un appel direct en échec passe par la même comptabilité', async () => {
     const etat = nouvelEtat()
     await outils(etat, { ok: false, error: 'refusé' }).executerAppelNatif('edit_file', {
       path: 'a.ts'
     })
     expect(etat.anyActionFailed).toBe(true)
+  })
+})
+
+/**
+ * APPELER N'EST PAS CHANGER. Les deux voies marquaient tout appel comme une action : `brain_read` puis
+ * `skill_charger` suffisaient à réclamer un bloc de fin. Lecture ou changement se lit sur l'annotation
+ * `readOnlyHint` du catalogue. Entrées qui font échouer ces tests : `changementCeTour` levé sans la
+ * consulter, ou laissé faux pour une commande sans annotation.
+ */
+describe('ce que retient un appel : outil appelé, lecture, changement (noterLAppel)', () => {
+  const noter = (nom: string, args: Record<string, unknown> = {}): EtatDuTour => {
+    const etat = nouvelEtat()
+    noterLAppel(etat, nom, args, CATALOG)
+    return etat
+  }
+
+  it('chaque commande du catalogue suit son annotation, et toutes comptent comme un appel', () => {
+    for (const { name, annotations } of CATALOG) {
+      const etat = noter(name, { commande: 'npm install' })
+      expect(etat.anyActionExecuted, name).toBe(true)
+      expect(etat.changementCeTour, name).toBe(annotations?.readOnlyHint !== true)
+    }
+  })
+
+  it('brain_read et skill_charger sont des lectures ; task_create et verify ne le sont pas', () => {
+    expect(noter('brain_read').changementCeTour).toBe(false)
+    expect(noter('skill_charger').changementCeTour).toBe(false)
+    expect(noter('task_create').changementCeTour).toBe(true)
+    expect(noter('verify').changementCeTour).toBe(true)
+  })
+
+  it('une commande inconnue du catalogue compte comme un changement', () => {
+    expect(noter('commande_inconnue').changementCeTour).toBe(true)
+  })
+
+  it('run est jugé sur sa ligne, comme un Bash du modèle', () => {
+    expect(noter('run', { commande: 'git log -3' }).changementCeTour).toBe(false)
+    expect(noter('run', { commande: 'git commit -m x' }).changementCeTour).toBe(true)
+    expect(noter('run').changementCeTour).toBe(true)
+  })
+
+  // « combien de messages dans ce fil ? » répondu après `conversation_read` était relancé : « tu n'as
+  // appelé AUCUNE commande de lecture ».
+  it('une lecture RÉUSSIE de l’app appuie un chiffre ; un aperçu ou un affichage, non', () => {
+    const compter = (nom: string, resultat: CommandResult): boolean => {
+      const etat = nouvelEtat()
+      outils(etat, resultat).comptabiliserCommande(nom, {}, resultat, 'a-1')
+      return etat.sortieDeCommandeObservee
+    }
+    const lu: CommandResult = { ok: true, data: { messages: 12 } }
+    for (const nom of ['conversation_read', 'sql_query', 'brain_read', 'task_list'])
+      expect(compter(nom, lu), nom).toBe(true)
+    for (const nom of ['get_state', 'skill_charger', 'montrer_bloc', 'task_create'])
+      expect(compter(nom, lu), nom).toBe(false)
+    expect(compter('sql_query', { ok: false, error: 'base inconnue' })).toBe(false)
+  })
+
+  it('une lecture après un changement ne l’efface pas', () => {
+    const etat = nouvelEtat()
+    noterLAppel(etat, 'task_create', {}, CATALOG)
+    noterLAppel(etat, 'brain_read', {}, CATALOG)
+    expect(etat.changementCeTour).toBe(true)
   })
 })
 
@@ -128,6 +204,7 @@ describe('appels directs du modèle — cartes rendues par la commande (show_vid
     const emis: Array<{ kind: string; artifact?: { id: string }; iteration?: number }> = []
     const appels = appelsNatifsDuTour({
       etat,
+      catalogue: CATALOG,
       conversationId: undefined,
       provider: 'claude',
       signal: undefined,

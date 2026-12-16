@@ -198,7 +198,7 @@ export async function appelDuModele(
   if (iter.successfulStreamedPrefix)
     iter.fluxAffichesCetteIteration.add(`${i}:${iter.successfulAttempt}`)
   etat.gesteDansLAppel = false
-  etat.texteApresLeDernierGeste = false
+  etat.texteDepuisLeDernierGeste = ''
   // Etat des outils directs pour CETTE iteration (partage entre ses tentatives d'envoi).
   etat.executesParCanalNatif = new Set<string>()
   etat.echecNatifCetteIteration = false
@@ -272,7 +272,7 @@ export async function appelDuModele(
     let attemptStreamedPrefix = ''
     let commandBoundarySeen = false
     etat.gesteDansLAppel = false
-    etat.texteApresLeDernierGeste = false
+    etat.texteDepuisLeDernierGeste = ''
     const emitVisiblePrefix = (segments: ReturnType<VisibleStreamFilter['pushSegments']>): void => {
       for (const segment of segments) {
         if (segment.kind === 'control') {
@@ -282,7 +282,7 @@ export async function appelDuModele(
         if (commandBoundarySeen || !segment.text) continue
         attemptStreamedPrefix += segment.text
         iter.fluxAffichesCetteIteration.add(streamId)
-        etat.texteApresLeDernierGeste = true
+        etat.texteDepuisLeDernierGeste += segment.text
         emit({ kind: 'delta', streamId, text: segment.text, iteration: i })
       }
     }

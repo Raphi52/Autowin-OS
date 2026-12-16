@@ -8,7 +8,7 @@ import type { ChatAttachment, Msg, RunEntry } from './chat-view-types'
 import type { Langue } from '../../../shared/langue'
 import { useSkillsCatalog } from './useSkillsInventory'
 import { skillSlashCommands, type SlashCommand } from './chat-view-model'
-import { ghostDuFil, propositionsDuFil } from './chat-view-outils'
+import { lireSuitesDuFil } from './markdown-recommandation'
 
 // Extrait de ChatView.tsx tel quel, sans changement de comportement.
 export type SuggestionsDAccueilCtx = {
@@ -132,12 +132,8 @@ export function useSkillsEtDepot(ctx: SkillsEtDepotCtx) {
       vivant = false
     }
   }, [])
-  const ghostRecommendation = useMemo(
-    () => ghostDuFil(messages, depotPresent),
-    [messages, depotPresent]
-  )
-  const propositionsSuite = useMemo(
-    () => propositionsDuFil(messages, depotPresent),
+  const { principale: ghostRecommendation, propositions: propositionsSuite } = useMemo(
+    () => lireSuitesDuFil(messages, depotPresent),
     [messages, depotPresent]
   )
   return { skillCommands, depotPresent, dossierParDefaut, ghostRecommendation, propositionsSuite }

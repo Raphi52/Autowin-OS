@@ -9,10 +9,9 @@ import { construirePromptScoutInterne } from '../veille/scout-interne'
 /**
  * LE PROMPT NOMME LES CLASSES DE L'APP, PLUS DES COULEURS EN DUR (2026-10-22).
  *
- * Trois prompts recopiaient la meme recette (texte `#dde3ee`, or `#d4a94f`-`#e3ba55`, libelles
- * `#a9b2c4`) : le chat, le chat en lecture seule (`agent-pilot.ts`) et le scout interne. Ces teintes
- * de nuit etaient ensuite ecrasees en theme clair. Entree qui ferait echouer une mauvaise
- * correction : laisser UNE des trois copies sur l'ancienne recette.
+ * Plusieurs prompts recopiaient la meme recette (texte `#dde3ee`, or `#d4a94f`-`#e3ba55`, libelles
+ * `#a9b2c4`), dont le chat et le scout interne. Ces teintes de nuit etaient ensuite ecrasees en theme
+ * clair. Entree qui ferait echouer une mauvaise correction : laisser UNE copie sur l'ancienne recette.
  */
 const RECETTE_EN_DUR = ['#dde3ee', '#d4a94f', '#e3ba55', '#a9b2c4']
 
@@ -29,12 +28,11 @@ describe('prompts des pages html-render : des classes, pas des couleurs', () => 
     for (const couleur of RECETTE_EN_DUR) expect(prompt).not.toContain(couleur)
   })
 
-  // Le prompt du chat en LECTURE SEULE est ecrit en ligne dans `agent-pilot.ts` : seule la source
-  // le montre sans monter tout un tour.
-  it('le chat en lecture seule aussi (source d’agent-pilot.ts)', () => {
-    // agent-pilot.ts et ses modules agent-pilot/*.ts : le prompt systeme vit dans systeme-du-tour.ts.
+  // Le chat en lecture seule, jamais servi, a ete retire avec sa copie de la consigne : aucun module
+  // du pilote ne doit en reecrire une.
+  it('aucun module du pilote ne porte sa propre recette', () => {
     const source = sourceDuPilote()
-    expect(source).toContain('CONSIGNE_CLASSES_PAGES_HTML')
+    expect(source).not.toContain('CONSIGNE_CLASSES_PAGES_HTML')
     for (const couleur of RECETTE_EN_DUR) expect(source).not.toContain(couleur)
   })
 

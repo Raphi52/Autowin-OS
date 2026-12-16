@@ -44,6 +44,8 @@ import {
   type ChatTurnEvent,
   type PersistedChatPart
 } from '../../shared/chat-turn'
+import { texteDesParties } from '../../shared/recommandation'
+import { estRelanceSansObjet } from '../../shared/relance-sans-objet'
 import {
   contenuAssistantPourLeModele,
   rangDuDernierRun,
@@ -289,6 +291,14 @@ function chargeLaSkillLook(evenement: { kind: string; name?: unknown; args?: unk
  */
 function lookDejaChargeDans(journal: readonly TurnJournalEvent[]): boolean {
   return journal.some((evenement) => chargeLaSkillLook(evenement))
+}
+
+/** L'historique destiné au modèle développe les résultats d'outils. « go » ne doit
+ * y chercher ni une proposition de l'outil ni un texte encore en cours d'écriture. */
+function texteRelancable(message: Msg | undefined): string | undefined {
+  if (!message) return undefined
+  if (message.status && message.status !== 'completed') return ''
+  return message.parts?.length ? texteDesParties(message.parts) : message.content
 }
 
 export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
@@ -600,7 +610,7 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
       // On reconstruit donc le contenu des messages ASSISTANT depuis leurs `parts`, avec la version
       // destinee au modele. L'affichage n'est pas touche : `message.content` reste ce qu'il etait,
       // seule l'entree du modele change. C'est l'entonnoir unique de l'historique (4 appelants).
-      const partsParContenu = new Map<string, PersistedChatPart[]>()
+      const reponsesParContenu = new Map<string, Msg>()
       /*
        * IMAGES D'UN TOUR PASSE : le renderer n'a plus le binaire, le STORE l'a toujours.
        *
@@ -630,11 +640,10 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
           if (stocke.role === 'user' && stocke.orientation && typeof stocke.content === 'string') {
             orientations.add(stocke.content)
           }
-          const parts = (stocke as { parts?: PersistedChatPart[] }).parts
-          if (stocke.role === 'assistant' && parts?.length && typeof stocke.content === 'string') {
-            partsParContenu.set(stocke.content, parts)
+          if (stocke.role === 'assistant' && typeof stocke.content === 'string') {
+            reponsesParContenu.set(stocke.content, stocke)
             // Le journal du tour garde l'issue ENTIERE d'un run, que le fil coupe.
-            if (stocke.turnId)
+            if (stocke.parts?.length && stocke.turnId)
               tourParContenu.set(stocke.content, {
                 journalRoot: turnJournalRoot,
                 conversationId: stocke.turnConversationId ?? conversationId,
@@ -646,10 +655,8 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
             stocke.attachments?.length &&
             !metasParContenu.has(stocke.content)
           ) {
-            // Premier message gagnant sur un contenu repete : la meme convention que `partsParContenu`
-            // juste au-dessus. Deux messages au texte identique ET aux images differentes restent un cas
-            // que cet index ne separe pas — assume, et sans consequence : l'appariement final se fait
-            // sur le NOM de la piece jointe.
+            // À texte identique, la première liste gagne. L'appariement final distingue
+            // ensuite les pièces jointes par leur nom.
             metasParContenu.set(stocke.content, stocke.attachments)
           }
         }
@@ -657,7 +664,7 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
       const fenetre =
         continuationWindow?.history ?? boundedTurnHistory(depuisDerniereCompaction(rawMessages), 40)
       const partsDuMessage = (m: (typeof fenetre)[number]): PersistedChatPart[] | undefined =>
-        m.role === 'assistant' ? partsParContenu.get(m.content) : undefined
+        m.role === 'assistant' ? reponsesParContenu.get(m.content)?.parts : undefined
       // Le DERNIER run seulement : relire chaque run en entier ferait grossir tout le fil.
       const rangDernierRun = rangDuDernierRun(fenetre, partsDuMessage)
       const safe = fenetre.map((m, rang) => {
@@ -673,7 +680,7 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
             : (m.attachments ?? [])
         // Repli sur le contenu d'origine : un message sans `parts` retrouvables (fil hydrate,
         // message d'un ancien format) doit passer tel quel, jamais disparaitre.
-        const pourLeModele = parts
+        const pourLeModele = parts?.length
           ? contenuAssistantPourLeModele(
               parts,
               rang === rangDernierRun ? tourParContenu.get(m.content) : undefined
@@ -682,6 +689,11 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
         return {
           role: m.role,
           content: guardString(pourLeModele, 'content'),
+          ...(m.role === 'assistant' &&
+          rang === fenetre.length - 2 &&
+          estRelanceSansObjet(fenetre[rang + 1].content)
+            ? { textePourRelance: texteRelancable(reponsesParContenu.get(m.content)) }
+            : {}),
           // fix-ok: sans ce drapeau, `orientationsDuTourPrecedent` (7459e8cd) ne voyait jamais une
           // consigne envoyee pendant un tour : le renderer ne transmet pas le drapeau, on le relit dans le
           // store.

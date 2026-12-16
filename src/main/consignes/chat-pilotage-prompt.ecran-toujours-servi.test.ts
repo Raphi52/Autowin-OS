@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AgentPilot } from '../agent-pilot/agent-pilot'
 import { sourceDuPilote } from '../agent-pilot/source-du-pilote.test-helpers'
-import { blocVisuelDuTour, blocsSystemeEcran, tourTouchantAuVisuel } from './chat-pilotage-prompt'
+import { chargerSkillPourLeModele } from '../commands/skill-charger-command'
+import {
+  SKILL_BUREAU_CACHE,
+  blocVisuelDuTour,
+  blocsSystemeEcran,
+  tourTouchantAuVisuel
+} from './chat-pilotage-prompt'
 import type { Message, SendOptions, SendResult } from '../providers/types'
 
 /**
@@ -16,6 +22,9 @@ import type { Message, SendOptions, SendResult } from '../providers/types'
  * fix-ok: REGLES_ECRAN_UTILISATEUR n'etait servi que si tourTouchantAuVisuel(message) (chat-pilotage-prompt.ts, blocsSystemeEcran) ; defaut reinjecte le 2026-09-26 = 3 tests rouges (« expected '' to contain 'ECRAN DE L'UTILISATEUR = SON ESPACE' »), retire = 7/7 verts
  */
 const MESSAGE_DU_TOUR = 'envoi un message teams a leslie pour lui dire ou cest rangé'
+
+/** Les gestes détaillés, tels que `skill_charger` les rend au modèle. */
+const gestes = (): string => chargerSkillPourLeModele({ nom: SKILL_BUREAU_CACHE }).procedure
 
 describe("regles de l'ecran de l'utilisateur servies a chaque tour (conv-835)", () => {
   it('le message du tour ne porte aucun mot visuel : la regle ne pouvait pas dependre de lui', () => {
@@ -52,7 +61,9 @@ describe("regles de l'ecran de l'utilisateur servies a chaque tour (conv-835)", 
     const [ecran] = blocsSystemeEcran()
     expect(ecran.text).toContain('msteams:')
     expect(ecran.text).toContain('Start-Process')
-    expect(ecran.text).toContain('--user-data-dir')
+    // La voie cachee de ces applications est un geste : elle se charge, l'interdit reste servi.
+    expect(ecran.text).toContain(`\`skill_charger\` (${SKILL_BUREAU_CACHE})`)
+    expect(gestes()).toContain('--user-data-dir')
     expect(ecran.text).toContain("DEMANDE-lui avant d'ouvrir")
     // « t'en servir » : la regle couvre aussi le fait d'UTILISER une app a sa place, pas seulement l'observer.
     expect(ecran.text).toContain("t'en servir a sa place")
@@ -62,9 +73,9 @@ describe("regles de l'ecran de l'utilisateur servies a chaque tour (conv-835)", 
     // Juge de la reparation 5 : « Ce profil n'est PAS connecte a son compte » devient
     // faux des que l'utilisateur s'y connecte, et le profil edge-teams n'etait pas nomme.
     // fix-ok: REGLES_ECRAN_UTILISATEUR (chat-pilotage-prompt.ts, tour ac1d0434-51c7-4dee-adf9-a8cb0a8e41f8) figeait « n'est PAS connecte » sans nommer edge-teams ; ce test rejoue sur bc9b13d9^ le 2026-09-26 = rouge (1/8, « to contain 'autowin-hdesk\\edge-teams' »), sur bc9b13d9 = vert
-    const [ecran] = blocsSystemeEcran()
-    expect(ecran.text).toContain('autowin-hdesk\\edge-teams')
-    expect(ecran.text).not.toContain("n'est PAS connecte")
+    expect(gestes()).toContain('autowin-hdesk\\edge-teams')
+    expect(gestes()).toMatch(/connexion change : ne la\s+suppose pas, lis la capture/u)
+    expect(gestes()).not.toMatch(/n'est PAS connect/u)
   })
 
   it('garde les regles de travail visuel conditionnelles', () => {

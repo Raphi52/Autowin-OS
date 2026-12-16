@@ -188,9 +188,9 @@ export function cleDuLancement(source: string, reponse?: string): string {
 }
 
 /**
- * LA CONSIGNE DE L'AGENT DU CHAT (servie par `main/chat-pilotage-prompt.ts`, hors tour lecture
- * seule). Une capacité que la consigne ne nomme pas reste morte : sans ce paragraphe, aucun agent
- * n'écrirait de bloc ```aw-fils. L'exemple est lu par la carte dans le test du contrat
+ * LA CONSIGNE DE L'AGENT DU CHAT (servie par `main/consignes/chat-pilotage-prompt.ts`). Une capacité
+ * que la consigne ne nomme pas reste morte : sans ce paragraphe, aucun agent n'écrirait de bloc
+ * ```aw-fils. L'exemple est lu par la carte dans le test du contrat
  * (`chat-pilotage-prompt.lancer-en-fils.test.ts`), donc il ne peut pas dériver du format.
  *
  * PLUS D'ÉTAPE DE VALIDATION (2026-10-27, sur la capture de la carte « 2 tâches dans ton
@@ -206,29 +206,31 @@ export function cleDuLancement(source: string, reponse?: string): string {
  * fix-ok: saisie 1793364618896 — cause mesurée : la série restait le défaut,
  * et trois conditions cumulées, dont une durée impossible à connaître d'avance, faisaient rester ici.
  *
- * RACCOURCIE (2026-10-28) : ce bloc part à CHAQUE appel du chat, alors qu'il ne sert que
- * sur demande explicite de fils. Retirés : l'explication de la carte côté app (« L'app dessine une
- * carte… », mécanique que le modèle n'a pas à appliquer) et la seconde tâche de l'exemple. Toutes
- * les consignes de comportement restent, mot pour mot ou resserrées.
+ * LE FORMAT SE CHARGE (`CONSIGNE_BLOC_FILS`, recopiée dans skills/mise-en-forme/SKILL.md) : le bloc ne
+ * sert que sur demande explicite de fils, la consigne servie à chaque appel n'en garde que le QUAND.
+ * « Lance-les en parallèle » n'y figure plus comme signe de la carte : la même règle en fait un plan.
  */
 export const CONSIGNE_LANCER_EN_FILS =
   `PLUSIEURS TÂCHES DANS UN MESSAGE — au moment où le message de l'utilisateur demande au moins DEUX ` +
   `tâches d'ACTION, tranche AVANT de commencer la première, sur ce que dit le message. Si aucune n'a ` +
   `besoin du résultat d'une autre et qu'elles visent des sujets différents, lance-les en parallèle ` +
   `avec \`plan_de_lots\` quand cet outil existe, par défaut : il part sans carte ni clic, et leur ` +
-  `durée n'entre pas dans ce choix. Sinon, quand l'une a besoin du résultat d'une autre, ou qu'elles visent le même écran ou ` +
-  `le même sujet, ou que chacune est un geste dont tu connais déjà le fichier et la ligne, ` +
-  `fais-les TOUTES dans ce tour, l'une après l'autre, sans carte ni demande d'accord : l'utilisateur ` +
-  `a refusé cette étape de validation. Le bloc ` +
+  `durée n'entre pas dans ce choix. Sinon (l'une dépend d'une autre, ou qu'elles visent le même écran ou ` +
+  `le même sujet, ou que chacune est un geste dont tu connais déjà le fichier et la ligne), ` +
+  `fais-les TOUTES dans ce tour, l'une après l'autre, sans carte ni demande d'accord. Le bloc ` +
   '```' +
   `${FORME_FILS} ne se rend QUE si l'utilisateur demande LUI-MÊME de répartir le travail en plusieurs ` +
-  `fils (« répartis en fils », « lance-les en parallèle ») : estime d'abord, par une recherche rapide, ` +
-  `les fichiers de chaque tâche, puis rends, après une phrase, un bloc ` +
+  `fils (« répartis en fils »). Jamais de bloc de ta propre initiative : ni pour plusieurs ` +
+  `tâches, ni pour des étapes liées (quand B dépend du résultat de A), ni pour des questions seules.`
+
+/** LE FORMAT du bloc, chargé à la demande : skills/mise-en-forme/SKILL.md le recopie mot pour mot. */
+export const CONSIGNE_BLOC_FILS =
+  `Estime d'abord, par une recherche rapide, les fichiers de chaque tâche, puis rends, après une ` +
+  `phrase, un bloc ` +
   '```' +
   `${FORME_FILS} {"taches":[{"titre":"Tri par date","demande":"Ajoute un tri par date dans le rail ` +
   `de l'Observatoire","fichiers":["src/renderer/src/components/ObservatoryRail.tsx"]}]} — une entrée ` +
   `par tâche — et ton tour s'arrête là. Chaque \`demande\` est autoportée et reprend en tête la skill ` +
   `nommée (« /build … ») ; \`fichiers\` liste ceux qu'elle devrait modifier, vide si tu ne sais pas. ` +
   `Les pièces jointes du message suivent chaque fil : n'y recopie ni leur contenu ni leur chemin ` +
-  `temporaire, nomme-les par leur nom. Jamais de bloc de ta propre initiative : ni pour plusieurs ` +
-  `tâches, ni pour des étapes liées (quand B dépend du résultat de A), ni pour des questions seules.`
+  `temporaire, nomme-les par leur nom.`

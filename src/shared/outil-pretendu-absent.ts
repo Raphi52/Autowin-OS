@@ -3,8 +3,8 @@
  *
  * POURQUOI CETTE GARDE EXISTE. Mesure du 20/08, conversation reelle : un tour de chat a affirme
  * « `edit_file` n'existe pas dans le catalogue reellement disponible de cette session » et
- * « `verify` non disponible non plus ». Les deux etaient la. `directReadOnly` vaut `false` en dur
- * (agent-pilot.ts) : un tour pilote par l'utilisateur recoit TOUJOURS le catalogue complet. L'agent
+ * « `verify` non disponible non plus ». Les deux etaient la : un tour pilote par l'utilisateur
+ * recoit TOUJOURS le catalogue complet (agent-pilot/systeme-du-tour.ts). L'agent
  * n'a jamais essaye. Il a ensuite passe huit tours a reclamer des droits shell dont il n'avait pas
  * besoin, pour finir a 13,15 $ sans une seule ligne ecrite.
  *

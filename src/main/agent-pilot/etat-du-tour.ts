@@ -40,10 +40,6 @@ export interface EtatDuTour {
   refusRememberAuxiliaire: string | undefined
   /** Un `remember` accepté ou une note de mémoire écrite CE tour : une « Leçon : » est retenue. */
   depotMemoireCeTour: boolean
-  /** Le raccourci `remember` a AVALE la garde de cloture : une relance est due (voir plus bas). */
-  consigneClotureApresRemember: boolean
-  /** Texte + `remember` avec un chemin relatif : la réponse est refaite. */
-  consigneCheminsApresRemember: string | undefined
   /**
    * UN DEPOT REFUSE SE CORRIGE, il ne se CONSTATE pas. Bornee a une reprise.
    *
@@ -55,8 +51,6 @@ export interface EtatDuTour {
    * reprise echoue a son tour, la cloture dit le refus comme avant.
    */
   repriseRememberRefuseDisponible: boolean
-  /** La consigne de reprise du depot refuse, poussee au bout de l'iteration. */
-  consigneRepriseRemember: string | undefined
   /**
    * Le compte-rendu AUTORITATIF de cette orchestration, garde comme REPLI.
    *
@@ -118,10 +112,21 @@ export interface EtatDuTour {
   anyActionExecuted: boolean
   /**
    * Un outil NATIF qui agit (Write, Edit, Bash non lecteur) a tourne dans ce tour. Separe de
-   * `anyActionExecuted` a dessein : il ne sert qu'au garde « annonce sans action » (fausse alerte
-   * du 2026-09-22), sans changer les autres gardes fondes sur les `<cmd>` Autowin.
+   * `anyActionExecuted` a dessein : il sert aux gardes « annonce sans action » et « pas de bloc de
+   * fin », sans changer les autres gardes fondes sur les commandes Autowin.
    */
   actionNativeCeTour: boolean
+  /**
+   * Une commande Autowin qui ÉCRIT a été lancée (`noterLAppel`, d'après l'annotation `readOnlyHint`
+   * du catalogue), réussie ou non : un échec peut laisser un effet partiel.
+   *
+   * Distinct de `anyActionExecuted`, vrai dès qu'un outil a tourné, lecture comprise : un tour muet
+   * ou une promesse se jugent sur l'APPEL, le bloc de fin sur le CHANGEMENT. Confondus, deux
+   * lectures suffisaient à relancer le modèle pour « conclure » : 58,6 s mesurées pour rien.
+   */
+  changementCeTour: boolean
+  /** Une page posée par un outil (`composer_reponse`) porte déjà le bloc de fin de ce tour. */
+  cloturePoseeDansLeFil: boolean
   /** Le modele a emis `<cmd>` dans ce tour (lu ou non) — sert au repli de cloture. */
   cmdEmisCeTour: boolean
   /**
@@ -134,7 +139,8 @@ export interface EtatDuTour {
   /** Une LECTURE a-t-elle eu lieu ? Un chiffre sans lecture est une supposition, pas une reponse. */
   anyReadExecuted: boolean
   /**
-   * Un `run` ou un `verify` a-t-il VRAIMENT tourne (`commandeAObserveLeReel`) ? Compte comme une
+   * Un `run` ou un `verify` a-t-il VRAIMENT tourne (`commandeAObserveLeReel`), ou une commande de
+   * LECTURE du catalogue a-t-elle reussi (`conversation_read`, `sql_query`) ? Compte comme une
    * lecture pour la SEULE garde « chiffre non verifie » : la garde « question sans
    * lecture » garde son critere, qui n'etait pas en cause.
    */
@@ -180,7 +186,6 @@ export interface EtatDuTour {
   // Index de l'itération pour laquelle la consigne de clôture forcée a déjà été injectée.
   consigneClotureInjectee: number
   chiffreNonVerifieRecoveryAvailable: boolean
-  conclusionFormatRecoveryAvailable: boolean
   /**
    * UNE SEULE relance de FORME par tour, toutes gardes confondues.
    *
@@ -192,6 +197,12 @@ export interface EtatDuTour {
    * Chaque garde reste bornee a une fois par elle-meme ; ce verrou borne l'ENSEMBLE.
    */
   relanceDeFormeUtilisee: boolean
+  /**
+   * La mise en forme a été demandée une fois, seule ou jointe à une autre relance : elle ne l'est
+   * plus. Separe du verrou ci-dessus, que la reprise apres echec n'allume pas pour garder sa
+   * seconde chance.
+   */
+  formeDejaDemandee: boolean
   /** Une action de CE tour a-t-elle echoue ? Un « Fait » pose dessus serait un mensonge. */
   anyActionFailed: boolean
   /*
@@ -307,12 +318,9 @@ export interface EtatDuTour {
    * texte d'avant est le récit du travail, pas la conclusion (2026-10-31).
    */
   gesteDansLAppel: boolean
-  texteApresLeDernierGeste: boolean
+  /** Le direct affiché depuis ce dernier geste ; vide = rien écrit depuis. */
+  texteDepuisLeDernierGeste: string
   readonly replisNatifsDits: Set<string>
-  /** Une fence ```html-render laissée ouverte : relance UNE fois, jamais plus. */
-  blocVisuelRecoveryAvailable: boolean
-  /** Un chemin relatif cité à l'utilisateur : relance UNE fois, jamais plus. */
-  cheminsCompletsRecoveryAvailable: boolean
   /**
    * BLOC `<cmd>` INEXPLOITABLE ET AUCUNE COMMANDE VALIDE — le TOUR PARASITE.
    *
@@ -352,10 +360,7 @@ export function etatInitialDuTour(entree: {
     orchestrationOutcome: undefined,
     refusRememberAuxiliaire: undefined,
     depotMemoireCeTour: false,
-    consigneClotureApresRemember: false,
-    consigneCheminsApresRemember: undefined,
     repriseRememberRefuseDisponible: true,
-    consigneRepriseRemember: undefined,
     compteRenduOrchestration: undefined,
     sessionEnCours: resumeSessionId,
     compteDeSession: compteAuDepart,
@@ -369,6 +374,8 @@ export function etatInitialDuTour(entree: {
     invalidQuestionRecoveryAvailable: true,
     anyActionExecuted: false,
     actionNativeCeTour: false,
+    changementCeTour: false,
+    cloturePoseeDansLeFil: false,
     cmdEmisCeTour: false,
     anySpokenText: false,
     conclusionRecoveryAvailable: true,
@@ -385,8 +392,8 @@ export function etatInitialDuTour(entree: {
     visibleTextThisTurn: '',
     consigneClotureInjectee: -1,
     chiffreNonVerifieRecoveryAvailable: true,
-    conclusionFormatRecoveryAvailable: true,
     relanceDeFormeUtilisee: false,
+    formeDejaDemandee: false,
     anyActionFailed: false,
     echecDeLaDerniereIteration: false,
     commandesEnEchecNonRattrape: new Set<string>(),
@@ -416,10 +423,8 @@ export function etatInitialDuTour(entree: {
     iterationNatif: 0,
     appelNatifIndex: 0,
     gesteDansLAppel: false,
-    texteApresLeDernierGeste: false,
+    texteDepuisLeDernierGeste: '',
     replisNatifsDits: new Set<string>(),
-    blocVisuelRecoveryAvailable: true,
-    cheminsCompletsRecoveryAvailable: true,
     commandeIllisibleRecoveryAvailable: true,
     commandAttachments: [],
     dernierEtatEnvoye: snapshot

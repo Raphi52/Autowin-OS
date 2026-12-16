@@ -1,8 +1,6 @@
-// Consigne SYSTÈME d'un tour de chat : modes lecture seule, dossier du tour, blocs système et
-// variante sans les commandes servies en outils directs. Sortie telle quelle de AgentPilot.chat()
-// (lot 2).
+// Consigne SYSTÈME d'un tour de chat : profil de surveillance, dossier du tour, blocs système et
+// variante sans les commandes servies en outils directs. Assemblée pour AgentPilot.chat().
 import { AUTOWIN_WORKSPACE_ENV } from '../../shared/app-identity'
-import { CONSIGNE_CLASSES_PAGES_HTML } from '../../shared/classes-pages-html'
 import { blocsSystemeEcran, buildChatPilotagePrompt } from '../consignes/chat-pilotage-prompt'
 import type { CommandSpec } from '../commands/types'
 import { CONSTITUTION } from '../consignes/constitution'
@@ -19,10 +17,8 @@ export type SystemeAssemble = {
 
 export type SystemeDuTour = SystemeAssemble & {
   watchdogReadOnly: boolean
-  commandFreeReadOnly: boolean
   workspaceDuTour: string
   providerLimits: Pick<SendOptions, 'maxBudgetUsd' | 'toolProfile' | 'workspaceCwd'>
-  catalogueLectureSeule: CommandSpec[]
   systemeAvecOutilsDirects: (noms: readonly string[]) => SystemeAssemble
 }
 
@@ -37,7 +33,7 @@ export function systemeDuTour(entree: {
   const { sendLimits, conversationId, catalog, executionWorkspace, projectContext } = entree
   // MÊME config que les phases orchestrées : la CONSTITUTION (soul/réflexes) est la source
   // UNIQUE partagée ; le chat y ajoute seulement ce qui lui est propre (pilotage par commandes).
-  const watchdogReadOnly = sendLimits?.systemProfile === 'watchdog-read-only'
+  //
   // OPEN BAR (choix utilisateur explicite 2026-08-14) : un tour PILOTÉ PAR L'UTILISATEUR reçoit
   // TOUJOURS le catalogue complet — jamais un catalogue réduit derrière une classification
   // « lecture seule » du message. Cette classification (`classifyMutationConfidence`) starvait des
@@ -48,8 +44,7 @@ export function systemeDuTour(entree: {
   // La SEULE porte conservée est `watchdog-read-only` : le triage interne d'Auto-Kaizen, imposé par
   // le SYSTÈME (pas par l'utilisateur) sur un incident. L'ouvrir laisserait un run échoué déclencher
   // des écritures automatiques — hors du périmètre demandé, et son pilote refuse l'exec de toute façon.
-  const directReadOnly = false
-  const commandFreeReadOnly = watchdogReadOnly || directReadOnly
+  const watchdogReadOnly = sendLimits?.systemProfile === 'watchdog-read-only'
   // Le dossier du tour est RESOLU depuis la conversation (le dossier global fige au demarrage n'est
   // plus qu'un repli, cf. `dossierDeTravailDuTour`). Meme valeur que le cwd envoye au CLI, sinon la
   // session est reclamee depuis un autre dossier et le tour meurt a 0 message (2026-09-06).
@@ -57,27 +52,10 @@ export function systemeDuTour(entree: {
     executionWorkspace(conversationId).trim() || (process.env[AUTOWIN_WORKSPACE_ENV] ?? '')
   const providerLimits: Pick<SendOptions, 'maxBudgetUsd' | 'toolProfile' | 'workspaceCwd'> = {
     ...(sendLimits?.maxBudgetUsd ? { maxBudgetUsd: sendLimits.maxBudgetUsd } : {}),
-    ...(commandFreeReadOnly ? { toolProfile: 'watchdog-read-only' as const } : {}),
+    ...(watchdogReadOnly ? { toolProfile: 'watchdog-read-only' as const } : {}),
     ...(workspaceDuTour ? { workspaceCwd: workspaceDuTour } : {})
   }
-  /**
-   * Un tour LECTURE SEULE n'est plus SANS COMMANDES : il garde les commandes `readOnlyHint`.
-   *
-   * L'allègement d'origine (pas de catalogue sur un tour read-only) datait d'un catalogue où
-   * TOUTES les commandes mutaient quelque chose. Depuis `read_file`/`find_in_files`, c'est
-   * l'inverse : une ANALYSE est exactement le tour qui a besoin de lire. Mesuré sur 4 runs réels
-   * du scout de veille : classé read-only, il recevait zéro outil et répondait
-   * honnêtement « je n'ai pas pu exécuter les lectures obligatoires ». Le triage Watchdog, lui,
-   * reste volontairement sans commandes (son pilote refuse tout exec de toute façon).
-   */
-  const catalogueLectureSeule = catalog.filter((commande) => commande.annotations?.readOnlyHint)
-  const pilotage = watchdogReadOnly
-    ? ''
-    : directReadOnly
-      ? catalogueLectureSeule.length > 0
-        ? buildChatPilotagePrompt(catalogueLectureSeule)
-        : ''
-      : buildChatPilotagePrompt(catalog)
+  const pilotage = watchdogReadOnly ? '' : buildChatPilotagePrompt(catalog)
   /**
    * PRÉFIXE SYSTEM STABLE = condition du cache (mesure 2026-07-28 : cache_read = 0 sur 100 % des
    * appels, ~16 k de cache_write REÉCRITS à chaque tour, ~0,32 $ pour répondre une phrase).
@@ -105,60 +83,33 @@ export function systemeDuTour(entree: {
               'Respecte exactement toute derniere ligne ISSUE demandee par le message utilisateur.\n'
           }
         ]
-      : directReadOnly
-        ? [
-            {
-              name: 'direct-read-only',
-              text:
-                "Tu es le chat direct d'Autowin OS. Reponds en francais a la demande exacte de " +
-                "l'utilisateur, sans preambule inutile. Ce tour est strictement en LECTURE SEULE : " +
-                "n'emets aucune commande qui MODIFIE quoi que ce soit, ne lance aucune orchestration, " +
-                'ne modifie rien et ne cree aucun worktree. Utilise uniquement les lectures locales ' +
-                'strictement necessaires. Distingue les faits observes des deductions et respecte tout ' +
-                'format de sortie explicitement demande. Si le message dit « reponds exactement X », ' +
-                'ta sortie ENTIERE doit etre exactement X, sans note, explication ni mise en forme en plus. ' +
-                'EXPRESSION VISUELLE : hors format strict demande, des que ta reponse a une STRUCTURE ' +
-                '(comparaison, etapes, statuts, chiffres, recapitulatif), prefere un bloc ferme ' +
-                '```html-render en DIRECTION « transparence totale » (choix utilisateur) : aucun ' +
-                'panneau ni fond opaque, typographie sur le fond de l’app, mise en page COMPACTE ' +
-                '(interlignes 1.45-1.55, marges de section <=10px, aucun grand vide vertical), jamais de ' +
-                'halos ; sans JavaScript ni URL externe. ' +
-                // Les classes de l'app remplacent la recette de couleurs en dur.
-                CONSIGNE_CLASSES_PAGES_HTML +
-                ' Garde le texte simple pour une ou deux phrases.\n'
-            },
-            // Les commandes de LECTURE restent servies : une analyse est exactement le tour qui a
-            // besoin de lire (mesure : scout de veille, zero outil, zero candidat).
-            // `pilotage` est deja reduit au catalogue readOnlyHint dans ce cas ('' si vide).
-            { name: 'pilotage-lecture', text: pilotage }
-          ]
-        : [
-            { name: 'constitution', text: CONSTITUTION },
-            { name: 'pilotage', text: pilotage },
-            { name: 'style', text: CONCISE_STRUCTURED_RESPONSE_INSTRUCTION },
-            // Le profil personnel suit le contexte projet : stable entre deux ajouts.
-            // La mémoire de tête (faits clés de l'entreprise) le suit, stable elle aussi.
-            {
-              name: 'projectContext',
-              text:
-                projectContext(conversationId) +
-                blocProfilUtilisateur() +
-                blocMemoireDeTete() +
-                blocLangueDeReponse()
-            },
-            /**
-             * DERNIER bloc (`blocsSystemeEcran`, chat-pilotage-prompt.ts) : l'ecran de l'utilisateur,
-             * TOUJOURS servi et identique pour tous les fils (kaizen, tour
-             * ac1d0434-51c7-4dee-adf9-a8cb0a8e41f8 : « envoi un message teams… » n'avait aucun mot
-             * visuel, le chat n'a donc pas recu la regle et a ouvert Teams sur l'ecran reel).
-             *
-             * RIEN ICI NE DEPEND DU MESSAGE : le systeme precede tout l'historique d'une session
-             * reprise, et le moindre changement fait relire la conversation entiere hors cache. Les
-             * regles de travail visuel, conditionnelles, partent donc dans le message du tour
-             * (`blocVisuelDuTour`, message-du-tour.ts).
-             */
-            ...blocsSystemeEcran()
-          ]
+      : [
+          { name: 'constitution', text: CONSTITUTION },
+          { name: 'pilotage', text: pilotage },
+          { name: 'style', text: CONCISE_STRUCTURED_RESPONSE_INSTRUCTION },
+          // Le profil personnel suit le contexte projet : stable entre deux ajouts.
+          // La mémoire de tête (faits clés de l'entreprise) le suit, stable elle aussi.
+          {
+            name: 'projectContext',
+            text:
+              projectContext(conversationId) +
+              blocProfilUtilisateur() +
+              blocMemoireDeTete() +
+              blocLangueDeReponse()
+          },
+          /**
+           * DERNIER bloc (`blocsSystemeEcran`, chat-pilotage-prompt.ts) : l'ecran de l'utilisateur,
+           * TOUJOURS servi et identique pour tous les fils (kaizen, tour
+           * ac1d0434-51c7-4dee-adf9-a8cb0a8e41f8 : « envoi un message teams… » n'avait aucun mot
+           * visuel, le chat n'a donc pas recu la regle et a ouvert Teams sur l'ecran reel).
+           *
+           * RIEN ICI NE DEPEND DU MESSAGE : le systeme precede tout l'historique d'une session
+           * reprise, et le moindre changement fait relire la conversation entiere hors cache. Les
+           * regles de travail visuel, conditionnelles, partent donc dans le message du tour
+           * (`blocVisuelDuTour`, message-du-tour.ts).
+           */
+          ...blocsSystemeEcran()
+        ]
   const assemblerSysteme = (
     texte: string
   ): { system: string; systemBlocks: Array<{ name: string; chars: number }> } => {
@@ -185,8 +136,8 @@ export function systemeDuTour(entree: {
   const systemeAvecOutilsDirects = (
     noms: readonly string[]
   ): { system: string; systemBlocks: Array<{ name: string; chars: number }> } => {
-    // Surveillance (aucune commande) et lecture seule (catalogue réduit) gardent leur consigne.
-    if (watchdogReadOnly || directReadOnly || noms.length === 0) return { system, systemBlocks }
+    // La surveillance, sans aucune commande, garde sa consigne.
+    if (watchdogReadOnly || noms.length === 0) return { system, systemBlocks }
     const cle = noms.join(',')
     if (systemeOutilsDirects?.cle !== cle) {
       systemeOutilsDirects = {
@@ -198,10 +149,8 @@ export function systemeDuTour(entree: {
   }
   return {
     watchdogReadOnly,
-    commandFreeReadOnly,
     workspaceDuTour,
     providerLimits,
-    catalogueLectureSeule,
     system,
     systemBlocks,
     systemeAvecOutilsDirects

@@ -39,7 +39,7 @@ import {
   type EtatDictee
 } from './composer-dictee'
 import { Spinner } from './Spinner'
-import type { PropositionSuite } from '../../../shared/prompt-suivant'
+import { choixCompatibles, type PropositionSuite } from '../../../shared/prompt-suivant'
 import { saisieArriveeDUnBloc, ultrathinkResteTape } from '../../../shared/ultrathink'
 
 /** Où le volume de capture est mémorisé : un micro trop faible doit se régler UNE fois, pas à chaque dictée. */
@@ -618,9 +618,11 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
       if (inputRef.current) ajusterHauteurChamp(inputRef.current)
     }, [input, suitesVisibles.length])
 
-    function basculerSuite(texte: string): void {
-      // Ordre AFFICHÉ (mieux notée d'abord), pas ordre des clics : le champ reste prévisible.
-      const suivantes = propositions
+    function basculerSuite(suite: PropositionSuite): void {
+      // Un clic remplace le choix précédent, sauf entre tâches déclarées compatibles.
+      const { texte } = suite
+      const candidates = suite.cumulable ? propositions.filter((p) => p.cumulable) : [suite]
+      const suivantes = candidates
         .map((p) => p.texte)
         .filter((t) => (t === texte ? !cocheesEnCours.includes(t) : cocheesEnCours.includes(t)))
       setSuitesCochees(suivantes)
@@ -739,10 +741,10 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
                     data-testid="composer-suite"
                     title={`${suite.texte}\n\n${
                       i === 0 ? `${t('chat.suites.mieuxNotee')}\n` : ''
-                    }${t('chat.suites.aide')}`}
+                    }${t(suite.cumulable ? 'chat.suites.aide' : 'chat.suites.alternative')}`}
                     // Garde le focus du champ : le clic remplit, l'Entrée envoie juste après.
                     onMouseDown={(ev) => ev.preventDefault()}
-                    onClick={() => basculerSuite(suite.texte)}
+                    onClick={() => basculerSuite(suite)}
                   >
                     <span className="composer-suite-case" aria-hidden="true">
                       {cochee ? '✓' : ''}
@@ -859,8 +861,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
                 }
                 // Ghost-text (CLI-like) : Tab accepte la recommandation quand le champ est vide
                 // et qu'aucun menu slash n'est actif. Remplit l'input avec l'étape recommandée.
-                // MAJ+TAB = TOUTES les suites affichées, cochées (« shift + tab pour
-                // les 2 et tab le premier ») ; Tab seul garde la mieux notée.
+                // Maj+Tab ajoute au premier choix ses seules tâches compatibles.
                 if (
                   e.key === 'Tab' &&
                   e.shiftKey &&
@@ -868,12 +869,17 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
                   suitesVisibles.length > 1
                 ) {
                   e.preventDefault()
-                  const toutes = suitesVisibles.map((p) => p.texte)
+                  const toutes = choixCompatibles(suitesVisibles).map((p) => p.texte)
                   setSuitesCochees(toutes)
                   pousserTexte(composerSuites(toutes))
                   return
                 }
-                if (e.key === 'Tab' && props.ghostRecommendation && input.trim() === '') {
+                if (
+                  e.key === 'Tab' &&
+                  !props.placeholderPendantTour &&
+                  props.ghostRecommendation &&
+                  input.trim() === ''
+                ) {
                   e.preventDefault()
                   // Tab coche la mieux notée quand elle est un bouton : on peut en ajouter d'autres.
                   const ghost = props.ghostRecommendation

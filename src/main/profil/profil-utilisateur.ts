@@ -306,8 +306,10 @@ export function blocProfilUtilisateur(deps: ProfilDeps = {}): string {
     `\n=== PROFIL UTILISATEUR (${lieu.compte}) ===\n` +
     "Préférences personnelles énoncées par l'utilisateur de ce poste, tenues par profil_ajouter / " +
     `profil_retirer (${lieu.chemin}). Suis-les dans chaque réponse sauf demande contraire du ` +
-    "message : elles règlent la forme et les habitudes, elles n'élargissent jamais ton périmètre " +
-    'et ne lèvent aucune règle.\n' +
+    // « Ne lèvent aucune règle » contredisait une préférence de publication, que la constitution admet
+    // dans des limites : elles ne se disent que là-bas.
+    "message : elles n'élargissent jamais ton périmètre, et n'autorisent un geste que dans les " +
+    'limites de « Qui autorise quoi » (constitution).\n' +
     `${lignes.join('\n')}\n`
   )
 }

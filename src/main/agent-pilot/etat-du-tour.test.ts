@@ -44,10 +44,7 @@ const attendu = {
   orchestrationOutcome: undefined,
   refusRememberAuxiliaire: undefined,
   depotMemoireCeTour: false,
-  consigneClotureApresRemember: false,
-  consigneCheminsApresRemember: undefined,
   repriseRememberRefuseDisponible: true,
-  consigneRepriseRemember: undefined,
   compteRenduOrchestration: undefined,
   sessionEnCours: 'session-1',
   compteDeSession: 'compte-a',
@@ -61,6 +58,8 @@ const attendu = {
   invalidQuestionRecoveryAvailable: true,
   anyActionExecuted: false,
   actionNativeCeTour: false,
+  changementCeTour: false,
+  cloturePoseeDansLeFil: false,
   cmdEmisCeTour: false,
   anySpokenText: false,
   conclusionRecoveryAvailable: true,
@@ -77,8 +76,8 @@ const attendu = {
   visibleTextThisTurn: '',
   consigneClotureInjectee: -1,
   chiffreNonVerifieRecoveryAvailable: true,
-  conclusionFormatRecoveryAvailable: true,
   relanceDeFormeUtilisee: false,
+  formeDejaDemandee: false,
   anyActionFailed: false,
   echecDeLaDerniereIteration: false,
   commandesEnEchecNonRattrape: new Set<string>(),
@@ -108,10 +107,8 @@ const attendu = {
   iterationNatif: 0,
   appelNatifIndex: 0,
   gesteDansLAppel: false,
-  texteApresLeDernierGeste: false,
+  texteDepuisLeDernierGeste: '',
   replisNatifsDits: new Set<string>(),
-  blocVisuelRecoveryAvailable: true,
-  cheminsCompletsRecoveryAvailable: true,
   commandeIllisibleRecoveryAvailable: true,
   commandAttachments: [],
   dernierEtatEnvoye: snapshot
@@ -177,7 +174,7 @@ describe('outils directs et texte de clôture sortis de chat() (conv-1580, lot 3
   it.each(DEPLACES)(
     '%s porte %s, et chat() n’en garde aucune copie',
     async (fichier, nom, repere) => {
-      const module = (await import(`./${fichier.replace(/\.ts$/, '')}`)) as Record<string, unknown>
+      const module = await vi.importActual<Record<string, unknown>>(`./${fichier}`)
       expect(typeof module[nom], `${nom} absent de ${fichier}`).toBe('function')
       expect(lire(join(__dirname, fichier)), `repère absent de ${fichier}`).toContain(repere)
       expect(pilote(), `copie laissée dans agent-pilot.ts : ${repere}`).not.toContain(repere)

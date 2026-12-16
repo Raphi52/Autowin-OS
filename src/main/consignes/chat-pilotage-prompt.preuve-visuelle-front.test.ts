@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { REGLES_ECRAN_UTILISATEUR, REGLES_VISUELLES } from './chat-pilotage-prompt'
+import { chargerSkillPourLeModele } from '../commands/skill-charger-command'
+import { COMMANDES_DE_CAPTURE } from '../chat/chat-turn-messages'
+import { REGLES_VISUELLES, SKILL_BUREAU_CACHE } from './chat-pilotage-prompt'
 
 /**
  * DEFAUT VECU : l'utilisateur a demande de VOIR la capture qui sert a valider une modif
@@ -13,7 +15,14 @@ describe('preuve visuelle des modifications front', () => {
   it('impose une capture LUE et MONTREE avant tout verdict sur une modification visible', () => {
     const prompt = REGLES_VISUELLES
     expect(prompt).toContain('PREUVE VISUELLE FRONT')
-    expect(prompt).toContain('desktop_observe')
+    // La règle ordonnait `desktop_observe`, que le code refuse par défaut (`refusEcranReel`) : elle
+    // nomme désormais les captures hors écran, que le contrôle de preuve compte (COMMANDES_DE_CAPTURE).
+    for (const capture of ['navigateur_capture', 'bureau_cache_observer']) {
+      expect(prompt).toContain(capture)
+      expect(COMMANDES_DE_CAPTURE.has(capture)).toBe(true)
+    }
+    expect(prompt).toContain('ui-capture.mjs --code-dev')
+    expect(prompt).not.toContain('desktop_observe')
     expect(prompt).toContain('avant de dire « fait »')
     expect(prompt).toContain('nomme dans ta clôture ce que la capture MONTRE')
   })
@@ -47,11 +56,10 @@ describe('preuve visuelle des modifications front', () => {
    */
   it('exige la liste ou le menu OUVERT, et n enseigne plus clic + flèches d un seul geste', () => {
     expect(REGLES_VISUELLES).toContain('se capture OUVERT (clic seul, puis capture)')
-    const modeleDeClic = REGLES_ECRAN_UTILISATEUR.match(
-      /hdesk-act\.ps1 -InstanceId <id> -X <x> -Y <y>[^`]*`/
-    )
+    const gestes = chargerSkillPourLeModele({ nom: SKILL_BUREAU_CACHE }).procedure
+    const modeleDeClic = gestes.match(/hdesk-act\.ps1 -InstanceId <id> -X <x> -Y <y>[^`]*`/)
     expect(modeleDeClic?.[0]).toBeDefined()
     expect(modeleDeClic?.[0]).not.toContain('-Touches')
-    expect(REGLES_ECRAN_UTILISATEUR).toContain('`-SansClic -Touches "28x15,0D"`')
+    expect(gestes).toContain('`-SansClic -Touches "28x15,0D"`')
   })
 })

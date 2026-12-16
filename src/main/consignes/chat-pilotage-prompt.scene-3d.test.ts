@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { chargerSkillPourLeModele } from '../commands/skill-charger-command'
 import {
   REGLES_VISUELLES,
+  SKILL_MISE_EN_FORME,
   buildChatPilotagePrompt,
   tourTouchantAuVisuel
 } from './chat-pilotage-prompt'
@@ -11,20 +13,28 @@ import {
  * /draft de planetes retomberait sur des dessins CSS — exactement ce que l'utilisateur refusait.
  *
  * Depuis le 2026-10-28, le paragraphe ne part qu'aux tours VISUELS (bloc conditionnel
- * REGLES_VISUELLES) : 1 000 caracteres de moins sur tout autre tour. Ce fichier tient les deux bouts :
- * la regle est entiere dans le bloc, et une demande de scene 3D ouvre bien ce bloc.
+ * REGLES_VISUELLES) : 1 000 caracteres de moins sur tout autre tour. Le mode d'emploi de la scene
+ * (objets charges, isolement, apercu) se charge avec la fiche mise-en-forme : un tour visuel sans 3D ne
+ * le paie plus. Ce fichier tient les trois bouts : la fence et sa route dans le bloc, le mode d'emploi
+ * dans la fiche, et une demande de scene 3D qui ouvre bien ce bloc.
  */
 describe('contrat des scenes 3D dans le chat', () => {
+  const detail = chargerSkillPourLeModele({ nom: SKILL_MISE_EN_FORME }).procedure
+
   it('apprend la fence threejs, ses outils deja charges et son isolement', () => {
     expect(REGLES_VISUELLES).toContain('```threejs')
-    expect(REGLES_VISUELLES).toMatch(/AUCUN `import`/u)
-    expect(REGLES_VISUELLES).toContain('`OrbitControls`')
-    expect(REGLES_VISUELLES).toMatch(/SANS reseau/u)
+    expect(REGLES_VISUELLES).toContain(`\`skill_charger\` (${SKILL_MISE_EN_FORME})`)
+    expect(detail).toContain('```threejs')
+    expect(detail).toMatch(/AUCUN `import`/u)
+    expect(detail).toContain('`OrbitControls`')
+    expect(detail).toMatch(/SANS reseau/u)
   })
 
   it('demande de reprendre le vrai code d un rendu existant et de controler avant de montrer', () => {
     expect(REGLES_VISUELLES).toMatch(/REPRENDS son vrai code/u)
-    expect(REGLES_VISUELLES).toContain('scripts/scene-3d-apercu.mjs')
+    expect(REGLES_VISUELLES).toMatch(/apercu obligatoire/u)
+    expect(detail).toContain('node scripts/scene-3d-apercu.mjs <fichier>')
+    expect(detail).toMatch(/code 0 exige/u)
   })
 
   it('ne part plus dans le corps servi a chaque tour', () => {
