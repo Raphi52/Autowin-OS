@@ -102,11 +102,15 @@ export class TaskScheduler {
 
   async start(requestedOccurrenceId?: string): Promise<void> {
     if (this.running) return
+    const startedAt = this.clock.now()
     this.running = true
     this.store.recoverInterrupted('Autowin a été interrompu avant la fin du prompt planifié.')
-    if (requestedOccurrenceId) await this.runOccurrence(requestedOccurrenceId)
-    await this.markStartupMisses()
-    await this.plan()
+    // Le relais peut arriver quelques secondes après son échéance. La réserver avant de
+    // compter les retards permet de programmer la suite sans attendre la fin du prompt.
+    const requested = requestedOccurrenceId
+      ? this.claimWindowsOccurrence(requestedOccurrenceId, startedAt)
+      : undefined
+    this.markStartupMisses(startedAt)
     /*
      * REPLANIFIER A CHAQUE CHANGEMENT DU STORE — constat du 2026-09-29 : le minuteur n'etait arme
      * que par start() et par les appels explicites a refresh() de l'IPC. Les semis du demarrage
@@ -121,6 +125,10 @@ export class TaskScheduler {
         console.error('[task-manager] replanification apres changement de tache impossible', error)
       })
     })
+    await Promise.all([
+      this.plan(),
+      requested && this.execute(requested.task, requested.occurrence)
+    ])
   }
 
   async stop(): Promise<void> {
@@ -156,18 +164,28 @@ export class TaskScheduler {
   }
 
   async runOccurrence(occurrenceId: string): Promise<boolean> {
+    const claimed = this.claimWindowsOccurrence(occurrenceId, this.clock.now())
+    if (claimed) await this.execute(claimed.task, claimed.occurrence)
+    if (this.running) await this.plan()
+    return Boolean(claimed)
+  }
+
+  private claimWindowsOccurrence(
+    occurrenceId: string,
+    now: number
+  ): { task: ScheduledTask; occurrence: TaskOccurrence } | undefined {
     const parsed = parseOccurrenceId(occurrenceId)
-    if (!parsed) return false
+    if (!parsed) return undefined
     const task = this.store.getTask(parsed.taskId)
     if (
       !task?.enabled ||
       task.mode !== 'windows' ||
       task.nextRunAt !== parsed.scheduledFor ||
-      parsed.scheduledFor > this.clock.now()
+      parsed.scheduledFor > now
     ) {
-      return false
+      return undefined
     }
-    if (this.clock.now() - parsed.scheduledFor > WINDOWS_RELAY_GRACE_MS) {
+    if (now - parsed.scheduledFor > WINDOWS_RELAY_GRACE_MS) {
       this.store.markMissed(
         task.id,
         occurrenceId,
@@ -175,15 +193,12 @@ export class TaskScheduler {
         'Le relais Windows a démarré trop tard ; le prompt n’a pas été rattrapé.'
       )
       this.advanceTask(task, parsed.scheduledFor)
-      if (this.running) await this.plan()
-      return false
+      return undefined
     }
     const claim = this.store.claim(task.id, occurrenceId, parsed.scheduledFor)
-    if (!claim.claimed) return false
+    if (!claim.claimed) return undefined
     this.advanceTask(task, parsed.scheduledFor)
-    await this.execute(task, claim.occurrence)
-    if (this.running) await this.plan()
-    return true
+    return { task, occurrence: claim.occurrence }
   }
 
   async runNow(taskId: string): Promise<boolean> {
@@ -330,14 +345,15 @@ export class TaskScheduler {
     if (next === null && task.enabled) this.store.setEnabled(task.id, false)
   }
 
-  private async markStartupMisses(): Promise<void> {
-    const now = this.clock.now()
+  private markStartupMisses(startedAt: number): void {
+    // markMissedThrough inclut sa borne. À l'instant du démarrage, Autowin est déjà actif.
+    const cutoff = startedAt - 1
     for (const listedTask of this.store.listTasks()) {
-      if (!listedTask.enabled || listedTask.nextRunAt === null || listedTask.nextRunAt > now)
+      if (!listedTask.enabled || listedTask.nextRunAt === null || listedTask.nextRunAt > cutoff)
         continue
       this.store.markMissedThrough(
         listedTask.id,
-        now,
+        cutoff,
         listedTask.mode === 'active-only'
           ? 'Autowin n’était pas actif à l’échéance.'
           : 'Le relais Windows n’a pas exécuté cette échéance.'
