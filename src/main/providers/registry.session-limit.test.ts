@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { compte, monterBanc, parcours } from './fixtures/banc-de-relais'
 import { ProviderRegistry } from './registry'
 import type { Message, ProviderAdapter, SendOptions, SendResult, StreamChunk } from './types'
 
@@ -42,15 +43,14 @@ const MUR_SESSION = new Error("You've hit your session limit · resets 7:10pm")
 const UN_TOUR = [{ role: 'user' as const, content: 'travaille' }]
 
 describe('mur de quota — vocabulaire « session limit »', () => {
-  it('« session limit » ARRÊTE le tour sur le compte en cours : aucun autre compte n’est essayé', async () => {
-    const claude = new FauxProvider('claude')
-    const actif = 'compte-A'
-    const registry = new ProviderRegistry(undefined, undefined, () => actif).register(claude)
-
-    claude.erreur = MUR_SESSION
-    await expect(registry.send('claude', UN_TOUR)).rejects.toThrow(/quota/i)
-    expect(claude.appels).toBe(1)
-    expect(actif).toBe('compte-A')
+  it('« session limit » fait partir l’appel sur l’autre compte, sans changer le compte actif', async () => {
+    const banc = monterBanc({
+      comptes: [compte('claude', 'A', 10), compte('claude', 'B', 10)],
+      repondre: ({ compte: id }) => (id === 'A' ? { erreur: MUR_SESSION } : undefined)
+    })
+    await expect(banc.envoyer()).resolves.toMatchObject({ text: 'ok' })
+    expect(parcours(banc)).toEqual(['claude/A', 'claude/B'])
+    expect(banc.etat.actifs.claude).toBe('A')
   })
 
   it('« session limit » POSE le mur : l’appel suivant ne repart pas vers le provider', async () => {

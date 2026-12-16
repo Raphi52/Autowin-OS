@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { compte, monterBanc, parcours } from './fixtures/banc-de-relais'
 import { ProviderRegistry } from './registry'
 import type { Message, ProviderAdapter, SendOptions, SendResult, StreamChunk } from './types'
 
@@ -92,5 +93,18 @@ describe('mur de quota — levée automatique à l’heure annoncée', () => {
     vi.setSystemTime(new Date('2026-09-20T10:00:00Z'))
     await expect(registry.send('claude', UN_TOUR)).rejects.toThrow(/Relancer l'app/)
     expect(claude.appels).toBe(1)
+  })
+
+  it('un relais ne dure que jusqu’à cette heure : le compte choisi resert ensuite, sans geste', async () => {
+    const banc = monterBanc({
+      comptes: [compte('claude', 'A'), compte('claude', 'B')],
+      repondre: (_appel, rang) => (rang === 0 ? { erreur: REFUS_REEL } : undefined)
+    })
+    await banc.envoyer()
+    vi.setSystemTime(new Date('2026-09-15T13:19:00Z'))
+    await banc.envoyer()
+    vi.setSystemTime(new Date('2026-09-15T13:31:00Z'))
+    await banc.envoyer()
+    expect(parcours(banc)).toEqual(['claude/A', 'claude/B', 'claude/B', 'claude/A'])
   })
 })

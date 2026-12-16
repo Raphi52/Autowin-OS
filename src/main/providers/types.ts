@@ -1,5 +1,6 @@
 import type { ContexteStatique } from '../../shared/contexte-detaille'
 import type { ChatArtifact } from '../../shared/artifacts'
+import type { Bascule, Cible } from './bascule-auto'
 
 /**
  * Contrat d'adaptateur provider — l'interface interne STABLE d'Autowin OS.
@@ -54,6 +55,19 @@ export interface SendOptions {
    * `shared/reservation-fichiers.ts`). Un run le porte déjà dans `execution.agentEnv`.
    */
   conversationId?: string
+  /**
+   * LE COMPTE DE CET APPEL SEUL (son identifiant dans le magasin du fournisseur). Il passe devant le
+   * compte du fil et le compte actif, sans modifier ni l'un ni l'autre : l'appel suivant repart sur le
+   * compte choisi dès qu'il a de nouveau du quota. Posé par le registre quand un compte est vide, et par
+   * l'appelant qui rejoue un relais (`ProviderCallError.basculeVers`).
+   */
+  compteImpose?: string
+  /**
+   * Chaque changement de compte ou de modèle décidé pour cet appel, relais confié à l'appelant compris
+   * (`ProviderCallError.basculeVers`). Le poser engage à rejouer ce relais : un appelant qui ne le pose
+   * pas garde son compte presque vide jusqu'au vrai refus, au lieu d'échouer avant.
+   */
+  onBascule?: (bascule: Bascule) => void
   /** Plafond dur transmis au provider quand son transport sait l'appliquer avant la depense. */
   maxBudgetUsd?: number
   /**
@@ -409,8 +423,16 @@ export interface Usage {
 export class ProviderCallError extends Error {
   readonly code?: string
   readonly retryable: boolean
-  readonly usage?: Usage
+  /** Le registre y ajoute ce qu'ont coûté les comptes déjà essayés pour le même appel. */
+  usage?: Usage
   readonly resolvedModel?: string
+  /**
+   * LE RELAIS QUE L'APPELANT DOIT REJOUER : ce compte est vide, cette cible ne l'est pas. Le registre ne
+   * peut pas le jouer lui-même quand du texte est déjà affiché (il serait doublé), quand le fournisseur
+   * change, ou quand la session ne suit pas : seul l'appelant sait renvoyer le fil entier. À rejouer avec
+   * `compteImpose: basculeVers.compte` et `model: basculeVers.modele`.
+   */
+  basculeVers?: Cible
 
   constructor(
     message: string,

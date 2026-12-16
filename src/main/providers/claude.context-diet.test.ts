@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import ts from 'typescript'
-import { argumentsModsAutowin } from './claude'
+import { argumentsModsAutowin, dossierDuTourDeChat } from './claude'
 
 /**
  * REGIME DE CONTEXTE du spawn CLI — ce qu'on refuse de payer a chaque appel.
@@ -60,7 +60,10 @@ describe('spawn CLI — regime de contexte', () => {
     // Mesuré sur le CLI 2.1.314 le 2026-10-31 : +3 211 jetons par appel (13 827 → 17 038). Sur 35
     // journaux de run en 3 jours : aucun `sleep` refusé, aucune tâche de fond restée ouverte. Le jour
     // où un run en aura besoin, ce test rouge rappellera ce coût : on ne le charge pas par symétrie.
-    const outilsDuRun = execBlock.slice(execBlock.indexOf('const tools ='), execBlock.indexOf('args.push'))
+    const outilsDuRun = execBlock.slice(
+      execBlock.indexOf('const tools ='),
+      execBlock.indexOf('args.push')
+    )
     expect(outilsDuRun).toContain("'Read,Grep,Glob,Bash'")
     for (const absent of ['Monitor', 'TaskStop', 'OUTILS_ARRIERE_PLAN'])
       expect(outilsDuRun).not.toContain(absent)
@@ -68,7 +71,9 @@ describe('spawn CLI — regime de contexte', () => {
     expect(chatBranch).toMatch(/'--tools',\s*OUTILS_TOUR_DE_CHAT,/)
     expect(chatBranch).toMatch(/\.\.\.autorises\(OUTILS_ARRIERE_PLAN\)/)
     // Sans dossier de travail, le tour n'a pas de shell : ni l'un ni l'autre n'y a sa place.
-    expect(source).toMatch(/const outilsSansWorkspace = materialized \? 'Read,' \+ OUTILS_WEB : OUTILS_WEB/)
+    expect(source).toMatch(
+      /const outilsSansWorkspace = materialized \? 'Read,' \+ OUTILS_WEB : OUTILS_WEB/
+    )
   })
 
   it('desactive les slash-commands et skills du CLI (jamais utilisees ici)', () => {
@@ -77,7 +82,9 @@ describe('spawn CLI — regime de contexte', () => {
 
   it('charge les mods d’Autowin, et eux seuls, à chaque appel (conv-58)', () => {
     // Dans la liste d'arguments de TOUS les appels, pas dans une branche.
-    expect(source).toMatch(/'--disable-slash-commands',\s*\n(\s*\/\/[^\n]*\n)*\s*\.\.\.argumentsModsAutowin\(\)\s*\n\s*\]/)
+    expect(source).toMatch(
+      /'--disable-slash-commands',\s*\n(\s*\/\/[^\n]*\n)*\s*\.\.\.argumentsModsAutowin\(\)\s*\n\s*\]/
+    )
     // Le vrai dossier du dépôt est un mod complet.
     const dossier = join(__dirname, '..', '..', '..', 'mods', 'autowin')
     // fix-ok: 3 edits — mesure : retirer --plugin-dir de claude.ts rend ce test rouge
@@ -198,7 +205,10 @@ describe('spawn CLI — regime de contexte', () => {
     )
     expect(chatBranch).toMatch(/'--tools',\s*outilsSansWorkspace/)
     expect(chatBranch).toMatch(/'--allowedTools',\s*\.\.\.autorises\(outilsSansWorkspace\)/)
-    expect(chatBranch).toContain('existsSync(')
+    // Le dossier se lit à un seul endroit, pour le tour et pour la session qu'il reprend : il y est vérifié.
+    expect(chatBranch).toContain('dossierDuTourDeChat(opts)')
+    expect(dossierDuTourDeChat({ workspaceCwd: 'Z:/dossier/absent' })).toBeUndefined()
+    expect(dossierDuTourDeChat({ workspaceCwd: __dirname })).toBe(__dirname)
   })
 
   it('n’utilise PAS --bare : il couperait l’auto-memory mais aussi l’auth par abonnement', () => {
@@ -215,7 +225,10 @@ describe('mod propre au run (conv-419)', () => {
     const { join } = await import('node:path')
     const oui = () => true
     const dossier = join('D:/copie', '.autowin', 'mod-run')
-    expect(argumentsModDuRun({ cwd: 'D:/copie', causallyIsolated: true }, oui)).toEqual(['--plugin-dir', dossier])
+    expect(argumentsModDuRun({ cwd: 'D:/copie', causallyIsolated: true }, oui)).toEqual([
+      '--plugin-dir',
+      dossier
+    ])
     expect(argumentsModDuRun({ cwd: 'D:/copie', causallyIsolated: false }, oui)).toEqual([])
     expect(argumentsModDuRun({ cwd: 'D:/copie', causallyIsolated: true }, () => false)).toEqual([])
     expect(argumentsModDuRun(undefined, oui)).toEqual([])

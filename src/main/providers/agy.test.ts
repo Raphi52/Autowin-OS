@@ -9,6 +9,7 @@ import {
   AGY_VERIFICATION_REQUISE,
   AgyAdapter,
   agyConnecte,
+  configureCompteAgyActif,
   enregistrerTransportsAgy,
   lireLigneAgy,
   modelesAgy,
@@ -1120,5 +1121,23 @@ describe('agy', () => {
         }
       })()
     ).rejects.toThrow(/boucle détectée/)
+  })
+
+  it('compte imposé : le compte actif passe, un autre est refusé sans rien lancer', async () => {
+    const lances: string[][] = []
+    const ok = '{"event":"result","result":{"status":"SUCCESS","response":"OK"}}\n'
+    const a = new AgyAdapter({ bin: () => 'agy.exe', spawnFn: fauxSpawn(ok, lances) })
+    const envoyer = async (compteImpose: string): Promise<void> => {
+      const g = a.send([{ role: 'user', content: 'salut' }], { compteImpose })
+      while (!(await g.next()).done);
+    }
+    configureCompteAgyActif(() => ({ id: 'default', nom: 'perso' }))
+    try {
+      await envoyer('default')
+      await expect(envoyer('compte-2')).rejects.toThrow(/« compte-2 » n'est pas le compte actif/)
+    } finally {
+      configureCompteAgyActif(() => undefined)
+    }
+    expect(lances).toHaveLength(1)
   })
 })

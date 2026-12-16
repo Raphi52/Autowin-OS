@@ -1,19 +1,26 @@
 import {
   filDeLAppel,
   ProviderCallError,
+  type ExecutionEvidence,
   type FastModeDenied,
   type Message,
   type PromptEnvelope,
   type ProviderAdapter,
   type SendOptions,
   type SendResult,
-  type StreamChunk
+  type StreamChunk,
+  type Usage
 } from './types'
 import { resolveProviderTimeoutMs, withIdleDeadline } from './watchdog'
 import { estRefusDeConnexion } from '../../shared/refus-de-connexion'
-import { estMurDeQuota, instantDeRetourAnnonce } from '../../shared/reprise-quota'
+import { estMurDeQuota, instantDeRetourAnnonce, modeleDeLaLimite } from '../../shared/reprise-quota'
 import type { ExecutionSupervisor } from '../orchestration/execution-supervisor'
 import type { ModelQuotaWindow } from '../../shared/model-quotas'
+import type { SuiviDeSession } from '../store/historique-cli-copie'
+import { choisirCibles, phraseDeBascule, type Cible, type CompteMesure } from './bascule-auto'
+import { lireModeleClaude } from './claude-advisor'
+import { cumulerUsage } from './claude-workflow'
+import { attacherEvidenceALErreur, evidenceDeLErreur } from './evidence-portee-par-erreur'
 import { masquerErreur, masquerSortie } from './sortie-masquee'
 
 type ResoudreCibleFast = (
@@ -74,6 +81,9 @@ function quotaWallReason(error: unknown): string | undefined {
  * rien, on relit simplement ce que le refus avait déjà écrit.
  */
 interface MurDeQuota {
+  readonly fournisseur: string
+  /** Le compte refusé ; le nom du fournisseur quand il n'en a qu'un. */
+  readonly compte: string
   /** Le refus LITTÉRAL du provider, tel qu'il sera cité à l'utilisateur. */
   readonly raison: string
   /** Instant de retour annoncé par ce refus, ou rien quand il n'en annonce aucun. */
@@ -82,18 +92,74 @@ interface MurDeQuota {
   readonly poseA: number
 }
 
-function murDepuisRefus(raison: string, maintenant: Date = new Date()): MurDeQuota {
-  const poseA = maintenant.getTime()
-  const retourA = instantDeRetourAnnonce(raison, maintenant)
-  return retourA === undefined ? { raison, poseA } : { raison, retourA, poseA }
+/** Le refus d'un compte entier, ou d'un seul modèle (`limite` : son nom, tel que le refus l'écrit). */
+interface Refus {
+  readonly raison: string
+  readonly limite?: string
+}
+
+/** Le dernier compte essayé pour un appel, et ce qu'il a répondu. */
+interface EssaiRefuse {
+  readonly cible: Cible
+  readonly error: unknown
+  readonly refus: Refus
+}
+
+/** « Opus 5 » et « Opus » nomment la même limite : celle qui ferme la famille entière. */
+function familleDe(limite: string): string {
+  return limite.split(' ')[0].toLowerCase()
 }
 
 /**
- * LE MESSAGE D'UN TOUR ARRÊTÉ PARCE QUE LE COMPTE CHOISI EST VIDE (2026-11-01).
- *
- * Il cite le refus d'origine en entier : c'est lui que relisent la reprise automatique
- * (`instantDeRetourAnnonce`) et le tri des fils coupés par le quota (`estMurDeQuota`).
+ * Lit le refus d'un compte ou d'un modèle. La limite d'un modèle n'est retenue que si elle vise celui de
+ * l'appel : « hit your context limit » a la même forme, et changer de compte n'y ferait rien.
  */
+function lireRefus(error: unknown, modele: string | undefined): Refus | undefined {
+  const raison = quotaWallReason(error)
+  if (raison) return { raison }
+  const texte = error instanceof Error ? error.message : String(error ?? '')
+  const limite = modeleDeLaLimite(texte)
+  if (!limite) return undefined
+  const vise = modele
+    ? modele.toLowerCase().includes(familleDe(limite))
+    : lireModeleClaude(familleDe(limite)) !== undefined
+  return vise ? { raison: texte, limite } : undefined
+}
+
+/**
+ * La limite d'un modèle n'annonce pas d'heure de retour. Réessayer toutes les heures ramène l'appel au
+ * modèle choisi sans attendre un redémarrage, et un nouveau refus ne coûte qu'un relais.
+ */
+const OUBLI_LIMITE_DE_MODELE_MS = 60 * 60_000
+
+/** Ce que le registre demande à l'app pour relayer un appel. Absent : il ne connaît qu'un compte. */
+export interface RelaisDeComptes {
+  /** Tous les comptes branchés et leur marge (`quota-des-comptes.ts`). Ne jette jamais. */
+  relever: () => Promise<CompteMesure[]>
+  /** Pose chez ce compte Claude la version la plus récente de la session que l'appel reprend. */
+  amenerLaSession: (compte: string, opts: SendOptions) => Promise<SuiviDeSession>
+}
+
+/** Ce que les comptes déjà essayés pour un appel ont coûté et produit : le suivant ne l'efface pas. */
+interface Acquis {
+  usage?: Usage
+  readonly preuves: ExecutionEvidence[]
+}
+
+function cumulDeLUsage(avant: Usage | undefined, suivant: Usage | undefined): Usage | undefined {
+  return suivant ? cumulerUsage(avant, suivant) : avant
+}
+
+/** Rend l'erreur d'un appel avec ce que TOUS ses essais ont coûté et produit, pas seulement le dernier. */
+function avecLAcquis<E>(error: E, { usage, preuves }: Acquis): E {
+  if (usage && error instanceof ProviderCallError) error.usage = usage
+  attacherEvidenceALErreur(error, preuves)
+  return error
+}
+
+const cleDeCible = ({ fournisseur, compte, modele }: Cible): string =>
+  JSON.stringify([fournisseur, compte, modele])
+
 function jusquAuRetour(retourA: number | undefined): string {
   return retourA === undefined
     ? ''
@@ -106,38 +172,14 @@ function jusquAuRetour(retourA: number | undefined): string {
       })}`
 }
 
-function messageCompteChoisiVide(nomDuCompte: string, refus: string): string {
-  const retour = jusquAuRetour(instantDeRetourAnnonce(refus))
-  return (
-    `Le compte « ${nomDuCompte} » choisi pour ce fil a son quota épuisé${retour}. ` +
-    `Le tour s'arrête sans changer de compte : pour continuer, choisis un autre compte dans ce fil. ` +
-    `Refus du fournisseur : ${refus.slice(0, 300)}`
-  )
-}
+/** Où se choisit un autre compte : dans Réglages, sauf ceux de Claude, aux puces de la saisie. */
+const CARTE_DES_REGLAGES: Record<string, string> = { codex: 'ChatGPT', agy: 'Gemini' }
 
-/**
- * Le compte ACTIF est épuisé : le tour s'arrête, il ne change jamais de compte tout seul. Le nom dit
- * QUEL compte est vide ; le refus d'origine reste cité en entier, car la reprise y relit l'heure.
- */
-function messageCompteActifVide(
-  providerId: string,
-  nomDuCompte: string | undefined,
-  refus: string
-): string {
-  const retour = jusquAuRetour(instantDeRetourAnnonce(refus))
-  // Les comptes ChatGPT se choisissent dans Réglages, pas par les puces de la saisie (celles de Claude).
-  const chatgpt = providerId === 'codex'
-  const compte = nomDuCompte
-    ? `Le compte « ${nomDuCompte} »`
-    : `Le compte ${chatgpt ? 'ChatGPT' : 'Claude'} en cours`
-  const geste = chatgpt
-    ? 'bascule sur un autre compte ChatGPT dans Réglages, carte ChatGPT'
+function gestePourUnAutreCompte(fournisseur: string): string {
+  const carte = CARTE_DES_REGLAGES[fournisseur]
+  return carte
+    ? `bascule sur un autre compte ${carte} dans Réglages, carte ${carte}`
     : 'choisis un autre compte avec les puces au-dessus de la saisie'
-  return (
-    `${compte} a son quota épuisé${retour}. ` +
-    `Le tour s'arrête sans changer de compte : pour continuer, ${geste}. ` +
-    `Refus du fournisseur : ${refus.slice(0, 300)}`
-  )
 }
 
 /**
@@ -182,6 +224,9 @@ export class ProviderRegistry {
    */
   private readonly quotaWalls = new Map<string, MurDeQuota>()
 
+  /** Les modèles à leur limite, par compte : le compte, lui, reste ouvert aux autres modèles. */
+  private readonly limitesDeModele = new Map<string, CompteMesure & { oublieeA: number }>()
+
   /**
    * LE MUR TOMBE TOUT SEUL À L'HEURE QU'IL A LUI-MÊME ANNONCÉE.
    *
@@ -223,7 +268,8 @@ export class ProviderRegistry {
     const cle = this.quotaWallKey(providerId, compte)
     const mur = this.quotaWalls.get(cle)
     if (!mur || mesureLe < mur.poseA) return false
-    const duCompte = fenetres.filter((f) => f.modelFamily === undefined)
+    // Une consommation locale sans plafond connu annonce 0 % : ce n'est pas une mesure du quota.
+    const duCompte = fenetres.filter((f) => f.modelFamily === undefined && f.limitKnown !== false)
     if (duCompte.length === 0 || duCompte.some((f) => f.usedPercent >= 100)) return false
     this.quotaWalls.delete(cle)
     return true
@@ -274,9 +320,7 @@ export class ProviderRegistry {
     private readonly activeAccountOf?: (providerId: string) => string | undefined,
     /**
      * LE COMPTE DU FIL DE L'APPEL. Présent, il prime sur le compte actif : l'utilisateur l'a nommé pour
-     * ce fil, et s'il est vide le tour s'arrête et le dit (`messageCompteChoisiVide`). Le registre ne
-     * change JAMAIS de compte tout seul : un fil sans compte choisi reste sur le compte actif, et s'il
-     * est vide le tour s'arrête aussi (`messageCompteActifVide`).
+     * ce fil. S'il est vide, l'appel part sur un autre compte sans que ce choix change.
      */
     private readonly compteChoisiDuFil?: (
       providerId: string,
@@ -288,7 +332,9 @@ export class ProviderRegistry {
      * le tour repartait sur le compte pro, vide lui aussi, et seul le dernier refus s'affichait, lu
      * comme une erreur de compte. Absent : messages d'avant.
      */
-    private readonly nomDuCompte?: (providerId: string, compte: string) => string | undefined
+    private readonly nomDuCompte?: (providerId: string, compte: string) => string | undefined,
+    /** LES AUTRES COMPTES où relayer un appel. Absent : un compte vide arrête le tour. */
+    private readonly relais?: RelaisDeComptes
   ) {}
 
   private nomDe(providerId: string, compte: string): string | undefined {
@@ -300,29 +346,235 @@ export class ProviderRegistry {
   }
 
   /**
-   * Le message d'un tour dont le compte est épuisé : celui choisi pour le fil, sinon le compte actif.
-   * `undefined` pour un provider sans compte : le message d'avant reste alors.
+   * Clé du mur de quota. Le quota est une propriété de l'ABONNEMENT, pas du binaire : murer
+   * « claude » entier quand un seul de deux comptes est épuisé annulerait la raison d'avoir payé le
+   * second. On sépare donc par compte. Un fournisseur sans compte est son propre compte.
    */
-  private messageCompteEpuise(
-    providerId: string,
-    compteChoisi: { id: string; nom: string } | undefined,
-    compteActif: string | undefined,
-    refus: string
-  ): string | undefined {
-    if (compteChoisi) return messageCompteChoisiVide(compteChoisi.nom, refus)
-    if (compteActif) {
-      return messageCompteActifVide(providerId, this.nomDe(providerId, compteActif), refus)
+  private quotaWallKey(providerId: string, account = this.activeAccountOf?.(providerId)): string {
+    return account && account !== providerId ? `${providerId}\u0000${account}` : providerId
+  }
+
+  private murDe({
+    fournisseur,
+    compte
+  }: Pick<Cible, 'fournisseur' | 'compte'>): MurDeQuota | undefined {
+    const cle = this.quotaWallKey(fournisseur, compte)
+    return this.murEncoreDebout(cle) === undefined ? undefined : this.quotaWalls.get(cle)
+  }
+
+  private retenirLeRefus(fournisseur: string, compte: string, { raison, limite }: Refus): void {
+    const poseA = Date.now()
+    const retourA = instantDeRetourAnnonce(raison, new Date(poseA))
+    if (!limite) {
+      const mur = { fournisseur, compte, raison, poseA }
+      this.quotaWalls.set(
+        this.quotaWallKey(fournisseur, compte),
+        retourA === undefined ? mur : { ...mur, retourA }
+      )
+      return
     }
-    return undefined
+    const modelFamily = familleDe(limite)
+    const id = JSON.stringify([fournisseur, compte, modelFamily])
+    this.limitesDeModele.set(id, {
+      fournisseur,
+      compte,
+      fenetres: [{ id, label: limite, usedPercent: 100, remainingPercent: 0, modelFamily }],
+      oublieeA: retourA ?? poseA + OUBLI_LIMITE_DE_MODELE_MS
+    })
+  }
+
+  /** Les refus déjà reçus, dans la forme des mesures : `choisirCibles` les écarte comme un compte plein. */
+  private refusConnus(): CompteMesure[] {
+    for (const [id, { oublieeA }] of this.limitesDeModele) {
+      if (Date.now() >= oublieeA) this.limitesDeModele.delete(id)
+    }
+    const murs = [...this.quotaWalls.values()]
+      .filter((mur) => this.murDe(mur))
+      .map(({ fournisseur, compte, retourA }) => ({
+        fournisseur,
+        compte,
+        murJusqua: retourA ?? ('inconnu' as const)
+      }))
+    return [...murs, ...this.limitesDeModele.values()]
+  }
+
+  /** Les comptes où cet appel pourrait partir, et leur marge. Une mesure plus récente qu'un mur le lève. */
+  private async comptesPossibles(
+    relais: RelaisDeComptes,
+    depart: Cible
+  ): Promise<readonly CompteMesure[]> {
+    const comptes = (await relais.relever()).filter(
+      // agy n'a qu'une session pour tout le poste : seul son compte actif peut servir, et à lui seul.
+      ({ fournisseur, compte }) =>
+        fournisseur !== 'agy' || (depart.fournisseur === 'agy' && compte === depart.compte)
+    )
+    for (const { fournisseur, compte, fenetres, mesureLe } of comptes) {
+      if (fenetres) this.leverMurSiQuotaMesure(fournisseur, compte, fenetres, mesureLe)
+    }
+    return comptes
   }
 
   /**
-   * Clé du mur de quota. Le quota est une propriété de l'ABONNEMENT, pas du binaire : murer
-   * « claude » entier quand un seul de deux comptes est épuisé annulerait la raison d'avoir payé le
-   * second. On sépare donc par compte actif.
+   * Où part l'appel : la première cible ni vide ni déjà essayée. Le seuil préventif évite une coupure en
+   * plein tour ; quand plus rien n'est dessous, les derniers pour cent d'un compte valent mieux qu'un arrêt.
    */
-  private quotaWallKey(providerId: string, account = this.activeAccountOf?.(providerId)): string {
-    return account ? `${providerId}\u0000${account}` : providerId
+  private prochaineCible(
+    depart: Cible,
+    comptes: readonly CompteMesure[],
+    essayees: ReadonlySet<string>
+  ): Cible | undefined {
+    const demande = {
+      fournisseur: depart.fournisseur,
+      modele: depart.modele,
+      compteChoisi: depart.compte,
+      comptes: [...comptes, ...this.refusConnus()],
+      maintenant: Date.now()
+    }
+    const libre = (cible: Cible): boolean => !essayees.has(cleDeCible(cible)) && !this.murDe(cible)
+    return (
+      choisirCibles(demande).find(libre) ?? choisirCibles({ ...demande, seuil: 100 }).find(libre)
+    )
+  }
+
+  /** Une bascule se DIT toujours, au journal et à l'appelant. Un témoin en panne ne casse pas le tour. */
+  private annoncer(
+    de: Cible,
+    vers: Cible,
+    raison: string,
+    onBascule: SendOptions['onBascule']
+  ): void {
+    const phrase = phraseDeBascule(de, vers, raison)
+    console.info('[bascule]', phrase)
+    try {
+      onBascule?.({ de, vers, raison, phrase })
+    } catch (error) {
+      console.warn('[bascule] non transmise —', error instanceof Error ? error.message : error)
+    }
+  }
+
+  /** « Le compte « X » », tel que l'utilisateur le reconnaît. */
+  private sujet({ fournisseur, compte, nom }: Cible, choisiPourLeFil = false): string {
+    if (compte === fournisseur) return `Le fournisseur ${fournisseur}`
+    if (!nom) return `Le compte ${CARTE_DES_REGLAGES[fournisseur] ?? 'Claude'} en cours`
+    return `Le compte « ${nom} »${choisiPourLeFil ? ' choisi pour ce fil' : ''}`
+  }
+
+  /**
+   * L'erreur qui confie le relais à l'appelant. Une `ProviderCallError` reçue reste le même objet : sa
+   * classe et son coût ne changent pas. Le refus y reste cité, pour un appelant qui ne rejouerait pas.
+   */
+  private erreurDeRelais(
+    depart: Cible,
+    vers: Cible,
+    dernier: EssaiRefuse | undefined
+  ): ProviderCallError {
+    const vide = dernier?.cible ?? depart
+    const refus = dernier?.refus.raison ?? this.murDe(depart)?.raison
+    const etat = dernier?.refus.limite
+      ? `est à la limite du modèle ${dernier.refus.limite}`
+      : refus
+        ? `a son quota épuisé${jusquAuRetour(instantDeRetourAnnonce(refus))}`
+        : `est presque vide (${vers.raison})`
+    const message =
+      `${this.sujet(vide)} ${etat}. La suite peut partir sur « ${vers.nom ?? vers.compte} ».` +
+      (refus ? ` Refus du fournisseur : ${refus.slice(0, 300)}` : '')
+    if (dernier?.error instanceof ProviderCallError) {
+      dernier.error.message = message
+      dernier.error.basculeVers = vers
+      return dernier.error
+    }
+    const erreur = new ProviderCallError(message, { retryable: false })
+    erreur.cause = dernier?.error
+    erreur.basculeVers = vers
+    return erreur
+  }
+
+  /**
+   * PLUS AUCUN COMPTE POSSIBLE : le tour s'arrête et dit jusqu'à quand chacun est vide, celui de l'appel
+   * d'abord. Le refus cité est celui du compte qui revient le PREMIER : la reprise automatique y relit
+   * l'heure (`instantDeRetourAnnonce`), et le tri des fils coupés y reconnaît le quota (`estMurDeQuota`).
+   */
+  private messageToutEstVide(
+    depart: Cible,
+    choisiPourLeFil: boolean,
+    comptes: readonly CompteMesure[],
+    refusDuDepart: string | undefined,
+    dernierRefus: string
+  ): string {
+    let premier = this.murDe(depart)
+    const retourDuDepart = premier ? premier.retourA : instantDeRetourAnnonce(refusDuDepart)
+    const vides = [
+      this.sujet(depart, choisiPourLeFil) +
+        (refusDuDepart
+          ? ` a son quota épuisé${jusquAuRetour(retourDuDepart)}`
+          : ' est à la limite du modèle demandé')
+    ]
+    for (const compte of comptes) {
+      if (compte.fournisseur === depart.fournisseur && compte.compte === depart.compte) continue
+      const mur = this.murDe(compte)
+      const pleine = compte.fenetres?.find((f) => !f.modelFamily && f.usedPercent >= 100)
+      if (!mur && !pleine) continue
+      const retourA = mur ? mur.retourA : pleine?.resetsAt && Date.parse(pleine.resetsAt)
+      vides.push(
+        `« ${compte.nom ?? compte.compte} » est vide${jusquAuRetour(retourA || undefined)}`
+      )
+      if (mur && (!premier || (mur.retourA ?? Infinity) < (premier.retourA ?? Infinity))) {
+        premier = mur
+      }
+    }
+    return (
+      `Tous les comptes possibles sont vides. ${vides.join(' ; ')}. ` +
+      `Le tour s'arrête : pour continuer avant, branche un compte de plus ou ` +
+      `${gestePourUnAutreCompte(depart.fournisseur)}. ` +
+      `Refus du fournisseur : ${(premier?.raison ?? refusDuDepart ?? dernierRefus).slice(0, 300)}`
+    )
+  }
+
+  /** L'erreur d'un tour sans aucun compte possible : celle du dernier refus, au message près. */
+  private arretFauteDeCompte(
+    depart: Cible,
+    choisiPourLeFil: boolean,
+    comptes: readonly CompteMesure[],
+    refuses: readonly EssaiRefuse[]
+  ): unknown {
+    const mur = this.murDe(depart)
+    const sansCompte = depart.compte === depart.fournisseur
+    const dernier = refuses.at(-1)
+    // Une jauge lue juste après le refus peut déjà avoir levé le mur : le refus de CET appel fait foi.
+    const refusDuDepart =
+      mur?.raison ??
+      refuses.find(({ cible, refus }) => cible.compte === depart.compte && !refus.limite)?.refus
+        .raison
+    if (dernier) {
+      // Seul un modèle est à sa limite : l'interface lit dans le refus lequel changer.
+      const modeleSeul = dernier.refus.limite !== undefined && !refusDuDepart
+      if (dernier.error instanceof Error && !modeleSeul && !sansCompte) {
+        dernier.error.message = this.messageToutEstVide(
+          depart,
+          choisiPourLeFil,
+          comptes,
+          refusDuDepart,
+          dernier.refus.raison
+        )
+      }
+      return dernier.error
+    }
+    const refus = refusDuDepart ?? ''
+    if (!sansCompte) {
+      return new Error(
+        this.messageToutEstVide(depart, choisiPourLeFil, comptes, refusDuDepart, refus)
+      )
+    }
+    return new Error(
+      `Provider ${depart.fournisseur} écarté : quota épuisé, et tous les comptes possibles sont vides. ` +
+        (mur?.retourA === undefined
+          ? `Relancer l'app remet le compteur à zéro. `
+          : `La porte se rouvre d'elle-même à ${new Date(mur.retourA).toLocaleTimeString('fr-FR', {
+              hour: '2-digit',
+              minute: '2-digit'
+            })}. `) +
+        `Refus du provider : ${refus.slice(0, 300)}`
+    )
   }
 
   register(adapter: ProviderAdapter): this {
@@ -364,7 +616,12 @@ export class ProviderRegistry {
       if (localExecutor) {
         return {
           id: localExecutor.id,
-          opts: { ...standard, model: undefined, reasoningEffort: undefined }
+          opts: {
+            ...standard,
+            model: undefined,
+            reasoningEffort: undefined,
+            compteImpose: undefined
+          }
         }
       }
       return { id, opts: standard }
@@ -432,8 +689,13 @@ export class ProviderRegistry {
   }
 
   /**
-   * Le compte de l'appel ne change jamais tout seul : celui choisi pour le fil, sinon le compte actif.
-   * Sur quota épuisé, le tour s'arrête et nomme ce compte (`messageCompteEpuise`).
+   * UN COMPTE VIDE NE COUPE PLUS L'APPEL. Il part sur le compte choisi (celui du fil, sinon l'actif) ; si
+   * ce compte est vide, ou presque, il part sur le suivant (`bascule-auto.ts` en donne l'ordre). Le
+   * relais ne vaut que pour CET appel : ni le compte du fil ni le compte actif ne bougent, donc l'appel
+   * suivant revient au compte choisi dès qu'il a du quota.
+   *
+   * Le registre joue lui-même tout relais invisible : même fournisseur, aucun texte affiché, session
+   * suivie. Les autres partent chez l'appelant (`ProviderCallError.basculeVers`).
    */
   private async sendSurLeCompteDuTour(
     id: string,
@@ -442,47 +704,156 @@ export class ProviderRegistry {
     onChunk?: (c: StreamChunk) => void
   ): Promise<SendResult> {
     const route = this.resolve(id, opts)
-    const adapter = this.get(route.id)
     // L'appelant a construit ses callbacks avant que le registre ne choisisse un fallback local.
     // Publier la route AVANT tout spawn garantit que pid/journal portent l'exécuteur causal réel.
     route.opts.execution?.onExecutorResolved?.(route.id)
-    const compteChoisi = this.compteChoisiDuFil?.(route.id, filDeLAppel(route.opts))
-    // Figer le compte au départ : une bascule faite à la main pendant l'attente ne doit pas déplacer
-    // le mur vers un autre compte que celui qui a été réellement appelé.
-    const accountAtStart = compteChoisi?.id ?? this.activeAccountOf?.(route.id)
-    const wallKeyAtStart = this.quotaWallKey(route.id, accountAtStart)
-    if (route.opts.execution && adapter.supportsExecution !== true) {
+    if (route.opts.execution && this.get(route.id).supportsExecution !== true) {
       throw new Error(`Provider ${route.id} sans exécuteur local outillé`)
     }
+    const { compteImpose } = route.opts
+    const choisi = compteImpose
+      ? undefined
+      : this.compteChoisiDuFil?.(route.id, filDeLAppel(route.opts))
+    // Figer le compte au départ : une bascule faite à la main pendant l'attente ne doit pas déplacer
+    // le mur vers un autre compte que celui qui a été réellement appelé.
+    const compte = compteImpose ?? choisi?.id ?? this.activeAccountOf?.(route.id)
+    const depart: Cible = {
+      fournisseur: route.id,
+      compte: compte ?? route.id,
+      nom: choisi?.nom ?? (compte ? this.nomDe(route.id, compte) : undefined),
+      modele: route.opts.model,
+      raison: 'Compte choisi'
+    }
+    const suivreLaSession =
+      route.opts.resumeSessionId && route.id === 'claude' ? this.relais : undefined
+
+    const essayees = new Set<string>()
+    const acquis: Acquis = { preuves: [] }
+    let quittee = depart
+    const refuses: EssaiRefuse[] = []
+    let motif: string | undefined
+    let texteTransmis = false
+    const transmettre =
+      onChunk &&
+      ((morceau: StreamChunk): void => {
+        if (morceau.delta || morceau.apercu) texteTransmis = true
+        onChunk(morceau)
+      })
+
+    for (;;) {
+      // DISJONCTEUR DE QUOTA, avant même la réservation : un compte connu vide n'est jamais appelé. Son
+      // quota revient des JOURS plus tard, jamais par une relance (852 runs rouges le 2026-08-06, 70 %
+      // des échecs réels, dont 285 après le correctif qui nommait la cause sans fermer la porte).
+      // Sans compte, la marge du fournisseur n'est pas mesurée : on ne relève qu'une fois refusé.
+      const aRelever = compte !== undefined || refuses.length > 0 || this.murDe(depart)
+      const comptes =
+        this.relais && aRelever ? await this.comptesPossibles(this.relais, depart) : []
+      let cible = this.prochaineCible(depart, comptes, essayees)
+      if (!cible) {
+        throw avecLAcquis(
+          this.arretFauteDeCompte(depart, choisi !== undefined, comptes, refuses),
+          acquis
+        )
+      }
+      // Seul l'appelant sait effacer un texte affiché, ou renvoyer le fil entier à un autre fournisseur.
+      let confie = texteTransmis || cible.fournisseur !== depart.fournisseur
+      if (!confie && suivreLaSession) {
+        confie = !(await this.sessionPrete(suivreLaSession, depart, cible, route.opts))
+      }
+      // Le compte choisi répond encore et cet appelant ne sait pas rejouer : il le garde jusqu'au refus.
+      if (confie && !opts.onBascule && !refuses.length && !this.murDe(depart)) {
+        cible = depart
+        confie = false
+        if (suivreLaSession) await this.sessionPrete(suivreLaSession, depart, cible, route.opts)
+      }
+      if (cleDeCible(cible) !== cleDeCible(quittee)) {
+        this.annoncer(quittee, cible, motif ?? cible.raison, opts.onBascule)
+      }
+      if (confie) throw avecLAcquis(this.erreurDeRelais(depart, cible, refuses.at(-1)), acquis)
+
+      quittee = cible
+      essayees.add(cleDeCible(cible))
+      try {
+        const resultat = await this.envoyer(
+          cleDeCible(cible) === cleDeCible(depart)
+            ? route
+            : // Un relais refait sa route : le droit Fast dépend du compte et du modèle.
+              this.resolve(route.id, {
+                ...opts,
+                model: cible.modele,
+                // Un effort choisi pour un modèle précis ne vaut rien sur le modèle par défaut.
+                reasoningEffort: cible.modele ? route.opts.reasoningEffort : undefined,
+                compteImpose: cible.compte === depart.compte ? compteImpose : cible.compte
+              }),
+          messages,
+          cible.compte,
+          transmettre
+        )
+        if (!acquis.usage && !acquis.preuves.length) return resultat
+        const preuves = [...acquis.preuves, ...(resultat.executionEvidence ?? [])]
+        return {
+          ...resultat,
+          usage: cumulDeLUsage(acquis.usage, resultat.usage),
+          ...(preuves.length ? { executionEvidence: preuves } : {})
+        }
+      } catch (error) {
+        acquis.preuves.push(...(evidenceDeLErreur(error) ?? []))
+        if (error instanceof ProviderCallError) {
+          acquis.usage = cumulDeLUsage(acquis.usage, error.usage)
+        }
+        if (opts.signal?.aborted) throw avecLAcquis(error, acquis)
+        const refus = lireRefus(error, cible.modele)
+        const deconnecte = error instanceof Error && estRefusDeConnexion(error.message)
+        if (refus) {
+          refuses.push({ cible, error, refus })
+          motif = refus.limite ? `limite ${refus.limite}` : 'quota épuisé'
+          if (refus.limite && !depart.modele) {
+            // Un appel sans modèle demandé vient d'en nommer un : c'est lui dont on cherche le voisin.
+            depart.modele =
+              (error instanceof ProviderCallError && error.resolvedModel) || familleDe(refus.limite)
+            essayees.add(cleDeCible(depart))
+          }
+        } else if (deconnecte && cible.compte !== depart.compte) {
+          // Un compte de relais déconnecté n'est pas celui de l'appel : on passe au suivant.
+          motif = 'connexion refusée'
+        } else {
+          if (deconnecte && compte) {
+            error.message = messageCompteDeconnecte(route.id, depart.nom, error.message)
+          }
+          throw avecLAcquis(error, acquis)
+        }
+      }
+    }
+  }
+
+  /** La session reprise est-elle chez cette cible ? Non : seul l'appelant peut renvoyer le fil entier. */
+  private async sessionPrete(
+    relais: RelaisDeComptes,
+    depart: Cible,
+    cible: Cible,
+    opts: SendOptions
+  ): Promise<boolean> {
+    const suivi = await relais.amenerLaSession(cible.compte, opts)
+    if (cible.compte !== depart.compte) return suivi === 'suivie'
+    // Chez le compte choisi, le CLI tranche comme avant : une session absente donne son propre refus.
+    if (suivi === 'echec') console.warn('[bascule] session non ramenée chez le compte choisi')
+    return true
+  }
+
+  /** UN essai, sur un compte déjà choisi : réservation, lancement, flux, et mur posé sur refus. */
+  private async envoyer(
+    route: { id: string; opts: SendOptions },
+    messages: Message[],
+    compte: string,
+    onChunk?: (c: StreamChunk) => void
+  ): Promise<SendResult> {
+    const adapter = this.get(route.id)
     // `systemBlock` = la CONSTITUTION (source unique du soul, cf. constitution.ts). Elle sert ici de
     // FALLBACK uniquement quand aucun `opts.system` explicite n'est fourni (os.chat/chat_send).
     // Depuis l'unification chat↔orchestrateur, le chat cockpit ET les phases orchestrées injectent
     // la MÊME CONSTITUTION explicitement via leurs propres `parts` (agent-pilot.ts / orchestrator.ts) :
     // ce fallback ne les concerne donc pas — ce n'est plus une exclusion voulue du soul.
     const system = route.opts.system ?? this.systemBlock
-    // DISJONCTEUR DE QUOTA, avant même la réservation : un appel refusé ne doit consommer aucun budget.
-    // Même intention que l'admission ci-dessous — ne rien lancer qui soit condamné d'avance — mais pour
-    // une cause EXTERNE : un quota d'abonnement épuisé se rétablit des JOURS plus tard, jamais par une
-    // relance. Dépouillement du 2026-08-06 : 852 runs rouges (70 % des échecs réels) n'avaient que cette
-    // cause, dont 285 APRÈS le correctif qui se contentait de la NOMMER sans fermer la porte.
-    const mur = this.murEncoreDebout(wallKeyAtStart)
-    if (mur) {
-      const nomme = this.messageCompteEpuise(route.id, compteChoisi, accountAtStart, mur)
-      if (nomme) throw new Error(nomme)
-      // Le message ne promet plus le redémarrage comme SEULE levée : depuis le 2026-09-16, un refus
-      // qui annonce son heure de retour rouvre la porte tout seul à cette heure-là.
-      const retour = this.quotaWalls.get(wallKeyAtStart)?.retourA
-      throw new Error(
-        `Provider ${route.id} écarté : quota épuisé, plus aucun appel ne lui est envoyé. ` +
-          (retour === undefined
-            ? `Relancer l'app remet le compteur à zéro. `
-            : `La porte se rouvre d'elle-même à ${new Date(retour).toLocaleTimeString('fr-FR', {
-                hour: '2-digit',
-                minute: '2-digit'
-              })}. `) +
-          `Refus du provider : ${mur.slice(0, 300)}`
-      )
-    }
     // Admission AVANT l'adaptateur : un budget epuise ne doit jamais faire apparaitre une fenetre,
     // ouvrir un stream ou lancer un CLI qui sera seulement tue apres sa reponse.
     // Toute execution outillee est un agent du devis. L'admission appels + agents est atomique et
@@ -626,40 +997,20 @@ export class ProviderRegistry {
           // Toute défaillance passe ici : c'est le point unique où armer le disjoncteur. On l'arme sur
           // la PREUVE (le refus du provider), pas sur une supposition — `quotaWallReason` écarte
           // explicitement le rate-limit passager.
-          const raison = quotaWallReason(error)
-          if (raison) this.quotaWalls.set(wallKeyAtStart, murDepuisRefus(raison))
+          const refus = lireRefus(error, route.opts.model)
+          if (refus) this.retenirLeRefus(route.id, compte, refus)
           throw error
         }
       )
       .finally(() => {
         if (drainGraceTimer) clearTimeout(drainGraceTimer)
       })
-    // Le compte ne change jamais tout seul : sur un refus de quota, l'erreur nomme le compte en cours
-    // (celui du fil, sinon le compte actif), sa date de retour et le geste à faire. Elle garde sa classe
-    // et son coût : seul son message change. Le mur vient d'être posé par le handler ci-dessus.
-    // Une connexion expirée suit la même règle.
-    const nommerLeCompteEnCause = (error: unknown): never => {
-      const raison = quotaWallReason(error)
-      if (raison && error instanceof Error) {
-        const nomme = this.messageCompteEpuise(route.id, compteChoisi, accountAtStart, raison)
-        if (nomme) error.message = nomme
-      } else if (
-        error instanceof Error &&
-        (compteChoisi || accountAtStart) &&
-        estRefusDeConnexion(error.message)
-      ) {
-        const nom =
-          compteChoisi?.nom ?? (accountAtStart ? this.nomDe(route.id, accountAtStart) : undefined)
-        error.message = messageCompteDeconnecte(route.id, nom, error.message)
-      }
-      throw error
-    }
     const coordinationCeilingMs = resolveProviderTimeoutMs(
       route.opts.execution?.providerTimeoutMs,
       COORDINATION_CEILING_MS
     )
     const coordination = withIdleDeadline(
-      trackedPump.catch(nommerLeCompteEnCause),
+      trackedPump,
       coordinationCeilingMs,
       `Sous-agent ${route.id} sans réponse depuis ${Math.round(coordinationCeilingMs / 1000)}s (watchdog coordination) — abandonné pour ne pas bloquer le run.`,
       () => {

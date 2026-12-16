@@ -905,6 +905,26 @@ async function armerGardesTourAgy(
   }
 }
 
+/**
+ * Le compte Gemini actif, injecté par `index.ts` (ce module ne peut pas lire `agy-comptes.ts`, qui
+ * l'importe). Non configuré, il ne rend rien : agy garde le comportement d'un compte unique.
+ */
+let compteActif: () => { id: string; nom: string } | undefined = () => undefined
+
+export function configureCompteAgyActif(
+  provider: () => { id: string; nom: string } | undefined
+): void {
+  compteActif = provider
+}
+
+export function compteAgyActif(): { id: string; nom: string } | undefined {
+  try {
+    return compteActif()
+  } catch {
+    return undefined // jamais casser un appel Gemini à cause du magasin de comptes
+  }
+}
+
 export class AgyAdapter implements ProviderAdapter {
   readonly id = AGY_PROVIDER_ID
   readonly supportsExecution = true
@@ -979,6 +999,14 @@ export class AgyAdapter implements ProviderAdapter {
     const bin = this.bin()
     if (!bin) throw new Error('agy introuvable — installe Antigravity CLI (agy.exe absent)')
     if (opts.signal?.aborted) throw new Error('agy : tour interrompu')
+    // agy n'a qu'une session pour tout le poste : partir sur un autre compte changerait le compte actif
+    // de l'utilisateur. On refuse, au lieu de vider en silence un compte qui n'est pas celui demandé.
+    if (opts.compteImpose && opts.compteImpose !== compteAgyActif()?.id) {
+      throw new ProviderCallError(
+        `agy : le compte Gemini « ${opts.compteImpose} » n'est pas le compte actif, et agy ne sait pas en changer pour un seul appel.`,
+        { retryable: false }
+      )
+    }
     const selection = resoudreSelectionAgy(opts.model, opts.reasoningEffort)
     const model = selection.model
     const fil = filDeLAppel(opts)

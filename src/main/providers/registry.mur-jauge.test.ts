@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { compte, monterBanc, parcours } from './fixtures/banc-de-relais'
 import { ProviderRegistry } from './registry'
 import type { Message, ProviderAdapter, SendOptions, SendResult, StreamChunk } from './types'
 import type { ModelQuotaWindow } from '../../shared/model-quotas'
@@ -106,5 +107,25 @@ describe('mur de quota — levé par la jauge du compte', () => {
     ).toBe(false)
     await expect(registry.send('claude', UN_TOUR)).rejects.toThrow(/quota épuisé/)
     expect(claude.appels).toBe(1)
+  })
+
+  it('une consommation locale sans plafond connu ne lève rien : son 0 % n’est pas une mesure', async () => {
+    const { registry } = await registreMure()
+    const locale = [{ ...fenetre('local', 0), limitKnown: false }]
+    expect(registry.leverMurSiQuotaMesure('claude', 'pro', locale)).toBe(false)
+  })
+
+  it('le relevé fait avant chaque appel lève le mur : l’appel quitte le relais et revient', async () => {
+    const banc = monterBanc({
+      comptes: [compte('claude', 'A', 10), compte('claude', 'B', 10)],
+      repondre: (_appel, rang) => (rang === 0 ? { erreur: REFUS_HEBDO() } : undefined)
+    })
+    await banc.envoyer()
+    await banc.envoyer()
+    expect(parcours(banc)).toEqual(['claude/A', 'claude/B', 'claude/B'])
+
+    banc.comptes[0] = compte('claude', 'A', 2, { mesureLe: Date.now() + 1 })
+    await banc.envoyer()
+    expect(parcours(banc).at(-1)).toBe('claude/A')
   })
 })

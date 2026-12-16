@@ -54,6 +54,7 @@ import {
   contratHorsRun,
   optionsMcpCodex
 } from './codex'
+import { configureComptesCodex } from './codex-comptes'
 import { compteCodexDeTest } from './fixtures/compte-codex'
 import type { Message, SendOptions, SendResult } from './types'
 
@@ -323,6 +324,39 @@ describe('un tour de chat sans jeton Autowin', () => {
     expect(args.at(-1)).toBe('-')
     expect(stdin).toContain('notes.txt')
     expect(stdin).not.toContain('Utilise Read')
+  })
+})
+
+describe('compte ChatGPT imposé à l’appel', () => {
+  afterEach(() => configureComptesCodex({ actif: () => undefined, nom: () => undefined }))
+
+  it('part dans le dossier de CE compte, par le CLI même quand Autowin a son propre jeton', async () => {
+    const impose = compteCodexDeTest()
+    configureComptesCodex({
+      actif: () => ({ id: 'default', env: {} }),
+      nom: () => undefined,
+      env: (id) => (id === 'compte-2' ? { CODEX_HOME: impose } : undefined)
+    })
+    process.env.CODEX_BIN = 'codex-test'
+    flux.lignes = finDeTour
+    const fetchFn = vi.fn()
+    const adapter = new CodexAdapter({
+      fetchFn: fetchFn as unknown as typeof fetch,
+      loadTokensFn: () => ({ accessToken: 'jeton', refreshToken: 'r', obtainedAt: Date.now() })
+    })
+    const envoyer = async (compteImpose: string): Promise<void> => {
+      const stream = adapter.send([{ role: 'user', content: 'ping' }], {
+        conversationId: 'conv-9',
+        compteImpose
+      })
+      while (!(await stream.next()).done);
+    }
+    await envoyer('compte-2')
+    expect(flux.lancements.map(({ env }) => env.CODEX_HOME)).toEqual([impose])
+    expect(fetchFn).not.toHaveBeenCalled()
+
+    await expect(envoyer('retiré')).rejects.toThrow('Compte ChatGPT imposé introuvable : retiré')
+    expect(flux.lancements).toHaveLength(1)
   })
 })
 

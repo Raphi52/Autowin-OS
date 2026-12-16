@@ -1,5 +1,5 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
-import { access, mkdir, readdir, rename, stat } from 'node:fs/promises'
+import { access, copyFile, cp, mkdir, readdir, rename, rm, stat, utimes } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
@@ -181,6 +181,67 @@ export function suivreSessionEntreDossiers(entree: {
     copyFileSync(join(source, fichier), join(cible, fichier))
     return 'suivie'
   } catch {
+    return 'echec'
+  }
+}
+
+/**
+ * LA SESSION SUIT L'APPEL D'UN COMPTE À L'AUTRE. Le CLI range ses sessions dans le dossier de
+ * configuration du compte : reprise telle quelle sur un autre compte, elle est introuvable et le tour
+ * meurt. On pose donc chez `vers` la version la plus récente, dans LES DEUX SENS : un fil relayé sur un
+ * second compte y continue sa session, et son retour au compte choisi doit retrouver ces échanges-là.
+ *
+ * LA PLUS RÉCENTE FAIT FOI, pas celle du compte choisi : une session ne fait que s'allonger, et le
+ * dernier compte à l'avoir écrite est celui qui a fait le dernier appel. La date est recopiée avec le
+ * fichier, sinon une simple copie passerait pour un tour plus récent que sa source.
+ *
+ * Rend `suivie` (la plus récente est chez `vers`), `absente` (aucun compte ne l'a) ou `echec` (elle
+ * existe ailleurs mais n'a pas pu être posée ; ce que `vers` avait n'a pas bougé).
+ */
+export async function suivreSessionEntreComptes(entree: {
+  /** Dossier de configuration de chaque compte ; `undefined` est celui par défaut, `~/.claude`. */
+  comptes: readonly (string | undefined)[]
+  vers: string | undefined
+  cwd: string
+  sessionId: string
+}): Promise<SuiviDeSession> {
+  // Un identifiant de session est un UUID : rien d'autre ne doit composer un chemin.
+  if (!/^[A-Za-z0-9-]+$/.test(entree.sessionId)) return 'absente'
+  const fichier = `${entree.sessionId}${SUFFIXE_SESSION}`
+  const dossierChez = (configDir: string | undefined): string =>
+    join(configDir || join(homedir(), '.claude'), 'projects', encoderCheminCli(entree.cwd))
+  const ecriteLe = (dossier: string): Promise<number | undefined> =>
+    stat(join(dossier, fichier)).then(
+      (info) => info.mtimeMs,
+      () => undefined
+    )
+  const cible = dossierChez(entree.vers)
+  let source = cible
+  let derniere = await ecriteLe(cible)
+  for (const dossier of new Set(entree.comptes.map(dossierChez))) {
+    const date = await ecriteLe(dossier)
+    // Une milliseconde de marge : une date recopiée perd ses décimales, et la copie semblerait ancienne.
+    if (date !== undefined && (derniere === undefined || date > derniere + 1)) {
+      source = dossier
+      derniere = date
+    }
+  }
+  if (derniere === undefined) return 'absente'
+  if (source === cible) return 'suivie'
+  // À côté puis renommée : une copie interrompue laisserait au compte une session tronquée.
+  const enCours = join(cible, `${fichier}.copie`)
+  try {
+    await mkdir(cible, { recursive: true })
+    const sorties = join(source, entree.sessionId)
+    if (await existe(sorties)) {
+      await cp(sorties, join(cible, entree.sessionId), { recursive: true, force: true })
+    }
+    await copyFile(join(source, fichier), enCours)
+    await utimes(enCours, derniere / 1000, derniere / 1000)
+    await rename(enCours, join(cible, fichier))
+    return 'suivie'
+  } catch {
+    await rm(enCours, { force: true }).catch(() => undefined)
     return 'echec'
   }
 }

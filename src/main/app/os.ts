@@ -4,7 +4,7 @@
  * Principe : rien d'exposé ici n'est mort — chaque méthode a un appelant réel
  * (chat, orchestration, dashboards, graphe 3D).
  */
-import { AgyAdapter } from '../providers/agy'
+import { AgyAdapter, compteAgyActif } from '../providers/agy'
 import { GrokAdapter } from '../providers/grok'
 import { adaptateursServicesHttp } from '../providers/services-http'
 import { Notification, app } from 'electron'
@@ -29,7 +29,8 @@ import {
   claudeAccountEnv
 } from '../providers/claude-accounts'
 import { codexActiveAccountId, codexNomDuCompte } from '../providers/codex-comptes'
-import { ClaudeCliAdapter, dossierModAutowin } from '../providers/claude'
+import { amenerSessionClaude, ClaudeCliAdapter, dossierModAutowin } from '../providers/claude'
+import { releverLesComptes } from '../modeles/quota-des-comptes'
 import { CodexAdapter } from '../providers/codex'
 import type { Message } from '../providers/types'
 import { CONSTITUTION } from '../consignes/constitution'
@@ -685,9 +686,11 @@ export class AutowinOS {
           ? claudeActiveAccountId()
           : providerId === 'codex'
             ? codexActiveAccountId()
-            : undefined,
-      // 4e argument : le compte CHOISI pour le fil de l'appel. Un refus de quota ne change jamais de
-      // compte : le tour s'arrête et nomme celui qui est vide. Les autres providers rendent `undefined`.
+            : providerId === 'agy'
+              ? compteAgyActif()?.id
+              : undefined,
+      // 4e argument : le compte CHOISI pour le fil de l'appel. S'il est vide, l'appel part ailleurs mais
+      // ce choix reste. Les autres providers rendent `undefined`.
       (providerId, fil) => (providerId === 'claude' ? claudeCompteDuFil(fil) : undefined),
       // 5e argument : le nom d'un compte, pour qu'un refus de quota dise QUEL compte est vide.
       (providerId, compte) =>
@@ -695,7 +698,11 @@ export class AutowinOS {
           ? claudeNomDuCompte(compte)
           : providerId === 'codex'
             ? codexNomDuCompte(compte)
-            : undefined
+            : providerId === 'agy' && compteAgyActif()?.id === compte
+              ? compteAgyActif()?.nom
+              : undefined,
+      // 6e argument : les autres comptes où relayer un appel dont le compte est vide.
+      { relever: () => releverLesComptes(), amenerLaSession: amenerSessionClaude }
     )
       // Claude d'abord : il reste l'exécuteur par défaut (`executors[0]` du registre). ChatGPT se
       // choisit, il n'est jamais élu seul. Kimi et Gemini sont retirés : leurs adaptateurs n'existent

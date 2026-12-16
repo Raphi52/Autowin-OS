@@ -30,7 +30,9 @@ import { planProviderLogin, spawnLoginTerminal } from './provider-login'
 import {
   VARIABLE_COMPTE_CODEX,
   codexAccountEnv,
+  codexEnvDeLAppel,
   gardeNpmCodex,
+  recopierControlesCodex,
   withCodexAccountEnv
 } from './codex-comptes'
 import { armerGardesCodex } from './gardes-tour-codex'
@@ -378,10 +380,12 @@ export function codexNativeBinaryFromEntrypoint(
  */
 export function environnementCodex(
   base: NodeJS.ProcessEnv,
-  agentEnv?: Record<string, string>
+  agentEnv?: Record<string, string>,
+  envDuCompte?: Record<string, string>
 ): NodeJS.ProcessEnv {
-  // Le compte ChatGPT actif d'abord (son `CODEX_HOME`) : une clé du coffre ou l'env d'agent passe devant.
-  return { ...withCodexAccountEnv(base), ...envDuCoffre('codex'), ...(agentEnv ?? {}) }
+  // Le compte ChatGPT de l'appel d'abord (son `CODEX_HOME`, l'actif par défaut) : une clé du coffre ou
+  // l'env d'agent passe devant.
+  return { ...withCodexAccountEnv(base, envDuCompte), ...envDuCoffre('codex'), ...(agentEnv ?? {}) }
 }
 
 export function codexExecSpec(
@@ -746,7 +750,11 @@ async function executerCodex(
       : undefined
   if (opts.signal?.aborted) throw abortFailure('codex exec', opts.signal)
   // Vérifier le fichier du compte qui part réellement, même si le compte actif change entre deux attentes.
-  const env = environnementCodex(process.env, { ...execution.agentEnv, ...mcp?.env })
+  const envDuCompte = codexEnvDeLAppel(opts.compteImpose)
+  const env = environnementCodex(process.env, { ...execution.agentEnv, ...mcp?.env }, envDuCompte)
+  // Seul le compte actif voit ses contrôles remis à jour (démarrage, bascule). Un compte imposé qui n'a
+  // jamais été actif depuis leur dernier changement serait refusé par `verifierControlesCodex`.
+  if (envDuCompte) recopierControlesCodex(envDuCompte[VARIABLE_COMPTE_CODEX])
   const npm =
     gardeNpmCodex() ??
     gardeNpmDuDepot(dossierModAutowin([typeof __dirname === 'string' ? __dirname : undefined]))
@@ -1236,10 +1244,15 @@ function voieChatCodex(): 'codex-exec' | 'codex-responses' {
 export function droitFastCodex(
   model: string | undefined,
   opts: SendOptions,
-  voie: 'codex-exec' | 'codex-responses' = opts.execution ? 'codex-exec' : voieChatCodex()
+  voie: 'codex-exec' | 'codex-responses' = opts.execution || opts.compteImpose
+    ? 'codex-exec'
+    : voieChatCodex()
 ): ReturnType<typeof droitFast> {
-  // Le droit Fast se relève par session : celle du compte ChatGPT actif.
-  const env = { ...withCodexAccountEnv(process.env), ...opts.execution?.agentEnv }
+  // Le droit Fast se relève par session : celle du compte ChatGPT de cet appel.
+  const env = {
+    ...withCodexAccountEnv(process.env, codexEnvDeLAppel(opts.compteImpose)),
+    ...opts.execution?.agentEnv
+  }
   return droitFast(voie, compteFastCodex(voie, env), model)
 }
 
@@ -1303,7 +1316,7 @@ export class CodexAdapter implements ProviderAdapter {
   }
 
   describePrompt(messages: Message[], opts: SendOptions, model?: string): PromptEnvelope {
-    const responses = !opts.execution && this.loadTokensFn() !== null
+    const responses = !opts.execution && !this.parLeCli(opts)
     const voie = responses ? 'codex-responses' : 'codex-exec'
     const cible = model ?? opts.model ?? this.model
     return {
@@ -1325,6 +1338,14 @@ export class CodexAdapter implements ProviderAdapter {
       limitation:
         'Corps applicatif capturé avant sérialisation. Les instructions internes du service Codex ne sont pas exposées.'
     }
+  }
+
+  /**
+   * Un tour de chat passe-t-il par le CLI ? Le jeton propre à Autowin n'est rattaché à aucun compte du
+   * magasin : seul le CLI sait partir sur un compte imposé.
+   */
+  private parLeCli(opts: SendOptions): boolean {
+    return !opts.execution && (Boolean(opts.compteImpose) || this.loadTokensFn() === null)
   }
 
   private async accessToken(): Promise<string> {
@@ -1351,7 +1372,7 @@ export class CodexAdapter implements ProviderAdapter {
      * ni écriture, ni commande. `codex exec` les a tous, et gère sa session lui-même.
      * Un jeton déjà présent garde son chemin d'origine.
      */
-    const parLeCli = !opts.execution && this.loadTokensFn() === null
+    const parLeCli = this.parLeCli(opts)
     if (parLeCli || opts.execution) {
       // Pompe : le grain fin du CLI sort AU FIL DE L'EAU, le texte final ferme le flux. Même forme
       // que l'adaptateur Claude ; avant, un unique `yield` après l'attente rendait le sous-agent

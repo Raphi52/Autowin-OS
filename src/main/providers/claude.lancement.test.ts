@@ -9,10 +9,19 @@
  *    `withClaudeAccountEnv` : un `CLAUDE_CONFIG_DIR` hérité du processus écrasait le compte actif.
  */
 import { EventEmitter } from 'node:events'
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { encoderCheminCli } from '../store/historique-cli-copie'
 
 const cap = vi.hoisted(() => ({
   appels: [] as Array<{ bin: string; args: string[]; env: Record<string, string | undefined> }>,
@@ -205,5 +214,72 @@ describe('environnement du relais Windows', () => {
     }
     expect(cap.appels).toHaveLength(1)
     expect(cap.appels[0]!.env.CLAUDE_CONFIG_DIR).toBeUndefined()
+  })
+
+  describe('compte imposé à l’appel', () => {
+    const DEUX = { id: 'compte-2', nom: 'Deux', env: { CLAUDE_CONFIG_DIR: 'C:/compte-2' } }
+    const imposer = async (compteImpose: string): Promise<unknown> => {
+      process.env.AUTOWIN_RUN_JOURNAL_ROOT = racineJournal
+      cap.compteActif = 'C:/compte-actif'
+      const comptes = await import('./claude-accounts')
+      comptes.configureClaudeComptes(() => [{ id: 'default', nom: 'Défaut', env: {} }, DEUX])
+      comptes.configureClaudeCompteDuFil(() => ({
+        id: 'compte-3',
+        nom: 'Trois',
+        env: { CLAUDE_CONFIG_DIR: 'C:/compte-du-fil' }
+      }))
+      try {
+        return await drainer(
+          (await adaptateur()).send([{ role: 'user', content: 'x' }], {
+            conversationId: 'conv-A',
+            compteImpose
+          })
+        ).catch((erreur: Error) => erreur)
+      } finally {
+        comptes.configureClaudeCompteDuFil(() => undefined)
+        comptes.configureClaudeComptes(() => [])
+      }
+    }
+
+    it('il passe devant le compte du fil et le compte actif', async () => {
+      await imposer('compte-2')
+      expect(cap.appels.map(({ env }) => env.CLAUDE_CONFIG_DIR)).toEqual(['C:/compte-2'])
+    })
+
+    it('imposer le compte par défaut retire le dossier des autres', async () => {
+      await imposer('default')
+      expect(cap.appels.map(({ env }) => env.CLAUDE_CONFIG_DIR)).toEqual([undefined])
+    })
+
+    it('introuvable : l’appel s’arrête au lieu de vider un autre compte', async () => {
+      expect(String(await imposer('retiré'))).toMatch(/Compte Claude imposé introuvable : retiré/)
+      expect(cap.appels).toHaveLength(0)
+    })
+  })
+})
+
+describe('session amenée chez le compte d’un appel', () => {
+  it('cherche chez tous les comptes, sous le dossier où le CLI tourne', async () => {
+    const { amenerSessionClaude } = await import('./claude')
+    const { configureClaudeComptes } = await import('./claude-accounts')
+    const projets = (id: string): string =>
+      join(racineJournal, id, 'projects', encoderCheminCli(racineJournal))
+    mkdirSync(projets('un'), { recursive: true })
+    writeFileSync(join(projets('un'), 's-1.jsonl'), 'tour 1')
+    configureClaudeComptes(() =>
+      ['un', 'deux'].map((id) => ({
+        id,
+        nom: id,
+        env: { CLAUDE_CONFIG_DIR: join(racineJournal, id) }
+      }))
+    )
+    try {
+      const opts = { workspaceCwd: racineJournal, resumeSessionId: 's-1' }
+      await expect(amenerSessionClaude('deux', opts)).resolves.toBe('suivie')
+      expect(readFileSync(join(projets('deux'), 's-1.jsonl'), 'utf8')).toBe('tour 1')
+      await expect(amenerSessionClaude('inconnu', opts)).resolves.toBe('absente')
+    } finally {
+      configureClaudeComptes(() => [])
+    }
   })
 })

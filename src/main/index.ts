@@ -27,6 +27,7 @@ import {
   creerComptesCodex,
   recopierControlesCodex
 } from './providers/codex-comptes'
+import { configureCompteAgyActif } from './providers/agy'
 import { creerComptesAgy } from './providers/agy-comptes'
 import { couperMiseAJourSpontaneeAgy, mettreAJourAgyCli } from './providers/agy-cli-update'
 import {
@@ -73,6 +74,7 @@ import {
   ClaudeAccountsStore,
   configureClaudeAccountEnv,
   configureClaudeCompteDuFil,
+  configureClaudeComptes,
   configureClaudeNomDuCompte,
   configureClaudeActiveAccountId,
   compteRetenuDuFil,
@@ -1292,6 +1294,10 @@ configureClaudeCompteDuFil((conversationId) => {
 })
 // Le nom de la puce d'un compte : un refus de quota le cite au lieu de « compte-3 » ou « default ».
 configureClaudeNomDuCompte((accountId) => claudeAccounts.compteDuFil(accountId)?.nom)
+// Un appel relayé part sur un autre compte que celui du fil : son dossier se lit ici, compte actif intact.
+configureClaudeComptes(() =>
+  claudeAccounts.current().accounts.flatMap(({ id }) => claudeAccounts.compteDuFil(id) ?? [])
+)
 // La copie du fil voyage avec le tour : quand le fil vient de passer dans sa copie, sa session est
 // recopiée sous elle (sans ce cablage, le passage ne se reconnaît jamais et la session est oubliée).
 // fix-ok: cause mesurée — le défaut `() => null` de session-du-tour.ts ne reconnaît aucun passage ;
@@ -1342,7 +1348,8 @@ configureComptesCodex({
           'garde-npm-modules.mjs'
         ),
   actif: () => ({ id: comptesCodex.active().id, env: comptesCodex.env() }),
-  nom: (id) => comptesCodex.compteDuFil(id)?.nom
+  nom: (id) => comptesCodex.compteDuFil(id)?.nom,
+  env: (id) => comptesCodex.compteDuFil(id)?.env
 })
 // Les contrôles personnels de Codex ont pu être réinstallés depuis la dernière bascule.
 recopierControlesCodex(comptesCodex.active().dir)
@@ -1491,6 +1498,11 @@ const agentModelsReady = modelCatalog.refresh(true)
 const comptesAgy = creerComptesAgy(join(app.getPath('userData'), 'agy-comptes.json'), {
   lancerConnexion: () => os.startProviderLogin('agy'),
   rechargerCatalogue: () => modelCatalog.refresh(true)
+})
+// Le mur de quota de Gemini appartient au compte actif, le seul qu'agy sache utiliser.
+configureCompteAgyActif(() => {
+  const compte = comptesAgy.charge().accounts.find(({ active }) => active)
+  return compte && { id: compte.id, nom: compte.displayName }
 })
 // Le quota affiché appartient au compte : celui d'avant la bascule devient faux.
 comptesAgy.onChange(() => {

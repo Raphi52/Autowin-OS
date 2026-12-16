@@ -3,7 +3,9 @@ import {
   mkdirSync,
   mkdtempSync,
   existsSync,
+  readdirSync,
   readFileSync,
+  statSync,
   utimesSync,
   writeFileSync
 } from 'node:fs'
@@ -67,6 +69,7 @@ import {
   rangerHistoriqueCliDUneCopie,
   rangerHistoriquesCliOrphelins,
   ramenerLesSessionsDUneCopie,
+  suivreSessionEntreComptes,
   suivreSessionEntreDossiers,
   supprimerHistoriqueCli
 } from './historique-cli-copie'
@@ -527,6 +530,88 @@ describe('suivreSessionEntreDossiers', () => {
       suivreSessionEntreDossiers({ configDir: config, depuis: SOURCE, vers: VERS, sessionId: SID })
     ).toBe('suivie')
     expect(readFileSync(join(projets(config, VERS), `${SID}.jsonl`), 'utf8')).toBe('tour 1 et 2')
+  })
+})
+
+describe('suivreSessionEntreComptes', () => {
+  const CWD = join('D:', 'projet')
+  const SID = '3cd742bb-8548-4ae9-8b2f-7038dd27af57'
+  const chez = (config: string): string => join(config, 'projects', encoderCheminCli(CWD))
+  const fichier = (config: string): string => join(chez(config), `${SID}.jsonl`)
+  const lire = (config: string): string => readFileSync(fichier(config), 'utf8')
+  const nouveauCompte = (): string => mkdtempSync(join(tmpdir(), 'cfg-compte-'))
+  /** Pose la session chez un compte, écrite `minute` minutes après une heure fixe. */
+  const poser = (config: string, contenu: string, minute: number): void => {
+    mkdirSync(chez(config), { recursive: true })
+    writeFileSync(fichier(config), contenu, 'utf8')
+    utimesSync(fichier(config), 1_790_000_000 + minute * 60, 1_790_000_000 + minute * 60)
+  }
+  const suivre = (
+    comptes: (string | undefined)[],
+    vers: string | undefined,
+    sessionId = SID
+  ): ReturnType<typeof suivreSessionEntreComptes> =>
+    suivreSessionEntreComptes({ comptes, vers, cwd: CWD, sessionId })
+
+  it('pose la session et ses sorties d’outils chez l’autre compte, l’original reste intact', async () => {
+    const [a, b] = [nouveauCompte(), nouveauCompte()]
+    poser(a, 'tour 1', 0)
+    mkdirSync(join(chez(a), SID, 'tool-results'), { recursive: true })
+    writeFileSync(join(chez(a), SID, 'tool-results', 'r.txt'), 'sortie', 'utf8')
+
+    await expect(suivre([a, b], b)).resolves.toBe('suivie')
+    expect(lire(b)).toBe('tour 1')
+    expect(lire(a)).toBe('tour 1')
+    expect(readFileSync(join(chez(b), SID, 'tool-results', 'r.txt'), 'utf8')).toBe('sortie')
+    expect(readdirSync(chez(b)).filter((nom) => nom.endsWith('.copie'))).toEqual([])
+  })
+
+  it('aller puis retour : le tour fait chez le relais revient chez le compte choisi', async () => {
+    const [a, b] = [nouveauCompte(), nouveauCompte()]
+    poser(a, 'tour 1', 0)
+    await suivre([a, b], b)
+    poser(b, 'tour 1 et 2', 5)
+    await expect(suivre([a, b], a)).resolves.toBe('suivie')
+    expect(lire(a)).toBe('tour 1 et 2')
+  })
+
+  it('une version plus ancienne du compte choisi n’écrase pas celle du relais', async () => {
+    const [a, b] = [nouveauCompte(), nouveauCompte()]
+    poser(a, 'tour 1', 0)
+    poser(b, 'tour 1 et 2', 5)
+    await expect(suivre([a, b], b)).resolves.toBe('suivie')
+    expect(lire(b)).toBe('tour 1 et 2')
+  })
+
+  it('une copie garde la date de son original : recopiée ensuite, elle ne passe pas pour un tour', async () => {
+    const [a, b, c] = [nouveauCompte(), nouveauCompte(), nouveauCompte()]
+    poser(a, 'tour 1', 0)
+    await suivre([a, b, c], b)
+    expect(Math.abs(statSync(fichier(b)).mtimeMs - statSync(fichier(a)).mtimeMs)).toBeLessThan(1)
+    poser(c, 'tour 1 et 2', 1)
+    await suivre([a, b, c], a)
+    expect(lire(a)).toBe('tour 1 et 2')
+  })
+
+  it('aucun compte ne l’a → absente, et rien n’est créé', async () => {
+    const [a, b] = [nouveauCompte(), nouveauCompte()]
+    await expect(suivre([a, b], b)).resolves.toBe('absente')
+    expect(existsSync(chez(b))).toBe(false)
+  })
+
+  it('identifiant qui n’est pas un UUID → absente, aucun chemin composé avec lui', async () => {
+    const [a, b] = [nouveauCompte(), nouveauCompte()]
+    poser(a, 'tour 1', 0)
+    await expect(suivre([a, b], b, `../${SID}`)).resolves.toBe('absente')
+  })
+
+  it('arrivée impossible à écrire → echec, sans reste derrière', async () => {
+    const [a, b] = [nouveauCompte(), nouveauCompte()]
+    poser(a, 'tour 1', 0)
+    // Un fichier à la place du dossier `projects` : rien ne peut y être créé.
+    writeFileSync(join(b, 'projects'), 'occupé', 'utf8')
+    await expect(suivre([a, b], b)).resolves.toBe('echec')
+    expect(lire(a)).toBe('tour 1')
   })
 })
 

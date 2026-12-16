@@ -242,7 +242,8 @@ export function claudeActiveAccountId(): string | undefined {
  * Ce choix voyage avec l'appel au lieu de passer par le compte ACTIF, global a l'application. Avant,
  * il etait rendu actif au depart du tour : n'importe quel fil pouvait le defaire aussitot, et le
  * premier compte vide le remplacait sans un mot (Puce sur le compte pro, tour sur gmail).
- * Un fil au compte choisi ne change donc JAMAIS de compte tout seul : voir `ProviderRegistry`.
+ * Ce choix ne change JAMAIS tout seul. Vide, un relais peut servir a sa place pour UN appel
+ * (`SendOptions.compteImpose`), et l'appel suivant revient au compte choisi : voir `ProviderRegistry`.
  * Par defaut il ne rend RIEN : un module non configure garde le comportement d'avant.
  */
 export interface CompteDuFil {
@@ -288,6 +289,39 @@ export function claudeCompteDuFil(conversationId: string | undefined): CompteDuF
   } catch {
     return undefined // jamais casser un appel Claude a cause du store de comptes
   }
+}
+
+/**
+ * TOUS LES COMPTES, avec leur dossier : un appel peut partir sur un autre compte que celui du fil
+ * (`SendOptions.compteImpose`), et sa session se cherche chez chacun. Même injection : non configuré, rien.
+ */
+let comptesProvider: () => CompteDuFil[] = () => []
+
+export function configureClaudeComptes(provider: () => CompteDuFil[]): void {
+  comptesProvider = provider
+}
+
+export function claudeComptes(): CompteDuFil[] {
+  try {
+    return comptesProvider()
+  } catch {
+    return [] // jamais casser un appel Claude a cause du store de comptes
+  }
+}
+
+/**
+ * Ce qu'il faut poser pour CET appel : le compte imposé, sinon celui du fil, sinon rien (le compte
+ * actif). Un compte imposé introuvable arrête l'appel : le laisser partir ailleurs viderait un compte que
+ * personne n'a choisi.
+ */
+export function claudeEnvDeLAppel(
+  compteImpose: string | undefined,
+  fil: string | undefined
+): Record<string, string> | undefined {
+  if (!compteImpose) return claudeCompteDuFil(fil)?.env
+  const compte = claudeComptes().find(({ id }) => id === compteImpose)
+  if (!compte) throw new Error(`Compte Claude imposé introuvable : ${compteImpose}`)
+  return compte.env
 }
 
 /**

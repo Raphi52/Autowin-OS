@@ -62,7 +62,14 @@ import {
   type SendResult,
   type StreamChunk
 } from './types'
-import { claudeActiveAccountId, claudeCompteDuFil, withClaudeAccountEnv } from './claude-accounts'
+import {
+  claudeActiveAccountId,
+  claudeCompteDuFil,
+  claudeComptes,
+  claudeEnvDeLAppel,
+  withClaudeAccountEnv
+} from './claude-accounts'
+import { suivreSessionEntreComptes, type SuiviDeSession } from '../store/historique-cli-copie'
 import { droitFast, type DroitFast } from './fast-mode'
 import { envDuCoffre, EXCLUSIONS_COFFRE } from './cles-du-coffre'
 import { sonderContexte, type IssueSonde } from './claude-sonde-contexte'
@@ -737,7 +744,7 @@ export function versionMinimaleFastClaude(
 
 export function compteFastClaude(opts?: SendOptions): string | undefined {
   const fil = opts && claudeCompteDuFil(filDeLAppel(opts))
-  const id = fil?.id ?? claudeActiveAccountId()
+  const id = opts?.compteImpose ?? fil?.id ?? claudeActiveAccountId()
   // Une connexion imposée par l'environnement peut masquer celle du profil sélectionné.
   if (!id || EXCLUSIONS_COFFRE.claude.some((nom) => nom in process.env)) return
   const env = opts?.execution?.agentEnv
@@ -837,6 +844,30 @@ export function sonderFastClaude(model: string): Promise<boolean> {
 }
 
 /** Ajoute au spawn les choix Agents réellement supportés par le CLI installé. */
+/** Le dossier d'un tour de chat : celui du contrôleur, sinon celui de l'app ; rien s'il n'existe pas. */
+export function dossierDuTourDeChat(opts: SendOptions): string | undefined {
+  const dossier = opts.workspaceCwd ?? process.env[AUTOWIN_WORKSPACE_ENV]
+  return dossier && existsSync(dossier) ? dossier : undefined
+}
+
+/**
+ * Pose chez `compte` la session que cet appel reprend, dans sa version la plus récente. Le CLI la range
+ * sous le dossier où il tourne : c'est donc le cwd de CE tour qui la désigne, comme au lancement.
+ */
+export async function amenerSessionClaude(
+  compte: string,
+  opts: SendOptions
+): Promise<SuiviDeSession> {
+  const dossiers = new Map(claudeComptes().map(({ id, env }) => [id, env.CLAUDE_CONFIG_DIR]))
+  if (!opts.resumeSessionId || !dossiers.has(compte)) return 'absente'
+  return suivreSessionEntreComptes({
+    comptes: [...dossiers.values()],
+    vers: dossiers.get(compte),
+    cwd: opts.execution?.cwd ?? dossierDuTourDeChat(opts) ?? process.cwd(),
+    sessionId: opts.resumeSessionId
+  })
+}
+
 export function appendClaudeSelectionArgs(args: string[], opts: SendOptions): void {
   if (opts.model) args.push('--model', opts.model)
   // ADVISOR : seulement sur un accord de la table de la doc. Hors table, le CLI tourne
@@ -2002,8 +2033,8 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       // DOSSIER DU TOUR : la valeur PASSEE par le controleur prime sur la variable de process.
       // Celle-ci est globale et figee au demarrage ; deux tours paralleles ranges dans deux projets
       // differents doivent travailler chacun dans le sien.
-      const readOnlyWorkspace = opts.workspaceCwd ?? process.env[AUTOWIN_WORKSPACE_ENV]
-      if (readOnlyWorkspace && existsSync(readOnlyWorkspace)) {
+      const readOnlyWorkspace = dossierDuTourDeChat(opts)
+      if (readOnlyWorkspace) {
         readOnlyCwd = readOnlyWorkspace
         if (opts.toolProfile === 'watchdog-read-only') {
           // Frontiere de securite du fond autonome : le contexte de l'evenement est non fiable.
@@ -2282,8 +2313,11 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       await attendreMiseAJourClaudeCli()
       envDuTour = environnementAgent(
         {
-          // Le compte choisi pour le fil prime sur le compte actif de l'application.
-          ...withClaudeAccountEnv(process.env, claudeCompteDuFil(filDeLAppel(opts))?.env),
+          // Le compte imposé à cet appel, sinon celui du fil, sinon le compte actif de l'application.
+          ...withClaudeAccountEnv(
+            process.env,
+            claudeEnvDeLAppel(opts.compteImpose, filDeLAppel(opts))
+          ),
           // Nœud skill outillé : un `brain_read` rend la note ENTIÈRE (voir envSortieMcpNoeudSkill).
           ...envSortieMcpNoeudSkill(argsMcp.mcp.length > 0, process.env),
           // Outil direct (chat ou nœud skill) : pas de coupure à 60 s (voir envDelaiOutilsMcp).
@@ -2529,10 +2563,8 @@ export class ClaudeCliAdapter implements ProviderAdapter {
         opts,
         droit,
         workflow: args.includes(OUTIL_WORKFLOW),
-        configDesEtapes: withClaudeAccountEnv(
-          process.env,
-          claudeCompteDuFil(filDeLAppel(opts))?.env
-        ),
+        // L'env du processus déjà lancé : relire le compte ici pourrait en rendre un autre.
+        configDesEtapes: envDuTour,
         attachments: lastUserMessage?.attachments,
         dossierDuTour: execution?.cwd ?? readOnlyCwd
       },

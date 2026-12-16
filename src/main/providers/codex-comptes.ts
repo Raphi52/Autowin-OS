@@ -45,6 +45,7 @@ export interface CompteCodexActif {
  */
 let compteActifCodex: () => CompteCodexActif | undefined = () => undefined
 let nomDuCompteCodex: (id: string) => string | undefined = () => undefined
+let envDuCompteCodex: (id: string) => Record<string, string> | undefined = () => undefined
 let gardeDuPoste: string | undefined
 
 export function gardeNpmCodex(): string | undefined {
@@ -54,11 +55,14 @@ export function gardeNpmCodex(): string | undefined {
 export function configureComptesCodex(branchements: {
   actif: () => CompteCodexActif | undefined
   nom: (id: string) => string | undefined
+  /** L'env d'un compte qui n'est pas forcément l'actif ; `{}` pour le compte par défaut. */
+  env?: (id: string) => Record<string, string> | undefined
   scriptNpm?: string
 }): void {
   gardeDuPoste = branchements.scriptNpm
   compteActifCodex = branchements.actif
   nomDuCompteCodex = branchements.nom
+  envDuCompteCodex = branchements.env ?? (() => undefined)
 }
 
 function lireCompteActif(): CompteCodexActif | undefined {
@@ -71,6 +75,19 @@ function lireCompteActif(): CompteCodexActif | undefined {
 
 export function codexAccountEnv(): Record<string, string> {
   return lireCompteActif()?.env ?? {}
+}
+
+/**
+ * Ce qu'il faut poser pour CET appel : le compte imposé (`SendOptions.compteImpose`), sinon rien (le
+ * compte actif). Un compte imposé introuvable arrête l'appel : le laisser partir viderait un autre compte.
+ */
+export function codexEnvDeLAppel(
+  compteImpose: string | undefined
+): Record<string, string> | undefined {
+  if (!compteImpose) return undefined
+  const env = envDuCompteCodex(compteImpose)
+  if (!env) throw new Error(`Compte ChatGPT imposé introuvable : ${compteImpose}`)
+  return env
 }
 
 /** Pour le mur de quota du registre : le quota appartient à l'abonnement, pas au CLI. */
