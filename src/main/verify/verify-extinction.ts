@@ -23,9 +23,10 @@ const DELAI_TASKKILL_MS = 30_000
 
 /**
  * Tue un arbre de process, de maniere SYNCHRONE — un `spawn` asynchrone meurt avec le parent.
- * Reserve aux gardes de sortie : ailleurs, il fige la fenetre (voir `tuerArbreSansAttendre`).
+ * NON EXPORTE expres : reserve aux gardes de sortie. Ailleurs il fige la fenetre, et le code actif
+ * n'a que `tuerArbreSansAttendre` a importer.
  */
-export function tuerArbre(pid: number, executer: typeof spawnSync = spawnSync): void {
+function tuerArbre(pid: number, executer: typeof spawnSync = spawnSync): void {
   try {
     if (process.platform === 'win32') {
       executer('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true })
