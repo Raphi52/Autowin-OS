@@ -236,6 +236,7 @@ import { defaultBehaviourWorkspace } from './behaviour/behaviour-files'
 import { ApprovedBehaviourWorkspaces, isTrustedRendererUrl } from './behaviour/behaviour-access'
 import { assertTrustedRendererSender, behaviourRendererOptions } from './ipc/ipc-senders'
 import { createWindowing } from './app/window'
+import { sortieConfirmee } from './app/quitter-pendant-integration'
 import {
   claudeExeEnCours,
   maybeUpdateClaudeCli,
@@ -1240,7 +1241,23 @@ const fenetres = createWindowing({
   T0_DEMARRAGE,
   jalonDemarrage,
   automationInstanceMode,
-  isolatedTestInstance
+  isolatedTestInstance,
+  sortieConfirmee: () =>
+    sortieConfirmee({
+      integrations: publicationsEnVol.integrations(),
+      titreDuFil: (id) => os.conversations.get(id)?.title,
+      demander: async (question) =>
+        (
+          await dialog.showMessageBox({
+            type: 'question',
+            title: 'Autowin OS',
+            ...question,
+            defaultId: 0,
+            cancelId: 0,
+            noLink: true
+          })
+        ).response
+    })
 })
 const { createWindow, setupTray, showMainWindow, rendererLocation, refleterRunsVivants } = fenetres
 /** Raccourci clavier global : posé au démarrage, libéré à la fermeture (sinon il reste capté). */
@@ -1787,7 +1804,9 @@ bus.redemarrerApp = (): void => restartApplication(app)
 // dans la relance au repos au lieu de les couper. Pas de file (version installée) -> `false`.
 // Un redémarrage attend aussi la publication d'un tour fini : elle part après la fin du tour, et il
 // la coupait une minute plus tard, laissant ses fichiers non commités (2026-11-01).
-const publicationsEnVol = creerSuiviDesPublications()
+const publicationsEnVol = creerSuiviDesPublications(undefined, undefined, () =>
+  broadcast({ type: 'refresh', scope: 'integrations' })
+)
 const conversationsOccupees = (): string[] => [
   ...new Set([...activeChatTurns.inFlightConversations(), ...publicationsEnVol.conversations()])
 ]

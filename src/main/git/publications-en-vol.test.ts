@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { creerSuiviDesPublications, PLAFOND_PUBLICATION_MS } from './publications-en-vol'
 import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
 
@@ -41,6 +41,33 @@ describe('publications en vol', () => {
     // Elle n'a pourtant pas rendu son issue : la reprise au ménage la doublerait.
     expect(suivi.enCours('conv-1')).toBe(true)
   })
+
+  it('seule une publication qui porte un travail est annoncée, avec son rang', async () => {
+    const prevenir = vi.fn()
+    const suivi = creerSuiviDesPublications(() => 7, undefined, prevenir)
+    suivi.debut('une-question', Promise.resolve(false))
+    const finPremiere = suivi.debut('conv-1', Promise.resolve(true))
+    suivi.debut('conv-2', Promise.resolve(true))
+    expect(suivi.integrations()).toEqual([])
+    await Promise.resolve()
+    expect(suivi.integrations()).toEqual([
+      { conversationId: 'conv-1', depuis: 7, avant: 0 },
+      { conversationId: 'conv-2', depuis: 7, avant: 1 }
+    ])
+    expect(prevenir).toHaveBeenCalledTimes(2)
+    finPremiere()
+    expect(suivi.integrations()).toEqual([{ conversationId: 'conv-2', depuis: 7, avant: 0 }])
+    expect(prevenir).toHaveBeenCalledTimes(3)
+  })
+
+  it('une publication close avant que son travail soit connu ne s’annonce pas après coup', async () => {
+    const prevenir = vi.fn()
+    const suivi = creerSuiviDesPublications(undefined, undefined, prevenir)
+    suivi.debut('conv-1', Promise.resolve(true))()
+    await Promise.resolve()
+    expect(suivi.integrations()).toEqual([])
+    expect(prevenir).not.toHaveBeenCalled()
+  })
 })
 
 describe('câblage dans le processus principal', () => {
@@ -73,7 +100,9 @@ describe('câblage dans le processus principal', () => {
   })
 
   it('la publication du tour est comptée, et sa fin l’est quoi qu’il arrive', () => {
-    const debut = source.indexOf('const finPublication = publicationsEnVol.debut(conversationId)')
+    const debut = source.indexOf('const finPublication = publicationsEnVol.debut(')
+    // Sans ce constat, l'écran et « Quitter » ne sauraient pas qu'un travail entre dans son projet.
+    expect(source.slice(debut, debut + 160)).toContain('os.tourLaisseDuTravail(')
     const lancement = source.indexOf('.publishChatTurn({')
     const fin = source.indexOf('.finally(finPublication)')
     expect(debut).toBeGreaterThan(-1)

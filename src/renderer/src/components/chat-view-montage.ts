@@ -17,6 +17,7 @@ import {
   type ScopedLiveRun
 } from './chat-view-model'
 import { refreshesActiveConversation } from './chat-event-routing'
+import { INTEGRATIONS_A_RELIRE } from './integrations-a-relire'
 import { optionsDeSortieDeFile } from './chat-view-sortie-de-file'
 import type {
   Conv,
@@ -382,6 +383,7 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
     // ses pop-ups montrent déjà sa puce, la barre doit montrer SON quota.
     if (e.scope === 'agyAccounts' || e.scope === 'codexAccounts')
       window.dispatchEvent(new CustomEvent('autowin:quotas-stale'))
+    if (e.scope === 'integrations') window.dispatchEvent(new CustomEvent(INTEGRATIONS_A_RELIRE))
     if (refreshesActiveConversation(e, activeRef.current)) {
       const id = activeRef.current!
       // Le fil affiché est GARDÉ comme repli : la relecture qui suit peut rendre un fil vide

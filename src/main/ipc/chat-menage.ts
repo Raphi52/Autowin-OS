@@ -36,6 +36,9 @@ export interface MenageDuChat {
   planifierLeMenageDesCopies: () => void
 }
 
+/** Le lancement d'abord, puis les envois coupés : assez tôt pour que le fil le dise dès qu'on le relit. */
+const REPRISE_DES_ENVOIS_COUPES_MS = 60_000
+
 /** Les balayages périodiques du chat. */
 export function demarrerLeMenageDuChat(
   ctx: ContexteIpcChat,
@@ -114,8 +117,11 @@ export function demarrerLeMenageDuChat(
    * dépôt git où un fil a sa copie : une copie ne se range que par le dépôt qui l'a ouverte. Première
    * passe 5 min après le démarrage et non au démarrage : les tours repris s'enregistrent d'abord, et un
    * tour en cours ne perd jamais sa copie. Puis toutes les heures, comme les ménages voisins.
+   * Les envois coupés par la fermeture n'attendent pas cette passe : ils repartent une minute après
+   * l'ouverture. Vécu le 17/12/2026 : rouvert pour voir arriver son travail, l'utilisateur a réécrit au bout
+   * de deux minutes, et la reprise prévue à cinq n'avait rien fait ni rien dit.
    */
-  const passeDuMenageDesCopies = (): void => {
+  const passeDuMenageDesCopies = (reprisesSeules = false): void => {
     const depotDeLApp = os.executionWorkspace
     const depots = depotsDesCopiesDeFil(os.conversations.listResumes(), depotDeLApp)
     if (!depots.length) return
@@ -131,14 +137,15 @@ export function demarrerLeMenageDuChat(
         }
       }
       // Les copies d'avant, encore là, gardent leur passe : ce sont celles d'Autowin, sur son dépôt seul.
-      const copiesAvant = estDepotAutowin(depotDeLApp)
-        ? await menageDesCopiesDeFil({
-            dossierDesRetours: dossierDesRetours(),
-            dossierDesCopiesDeFil: dossierDesCopiesDeFil(),
-            depot: depotDeLApp,
-            ...menage
-          })
-        : { supprimees: [], gardees: [], echecs: [] }
+      const copiesAvant =
+        estDepotAutowin(depotDeLApp) && !reprisesSeules
+          ? await menageDesCopiesDeFil({
+              dossierDesRetours: dossierDesRetours(),
+              dossierDesCopiesDeFil: dossierDesCopiesDeFil(),
+              depot: depotDeLApp,
+              ...menage
+            })
+          : { supprimees: [], gardees: [], echecs: [] }
       // Les copies de la racine unique passent par la primitive, une passe par dépôt.
       const bilansRacine: Array<Awaited<ReturnType<typeof menageDesCopiesDeTaches>>> = []
       for (const depot of depots)
@@ -146,6 +153,8 @@ export function demarrerLeMenageDuChat(
           await menageDesCopiesDeTaches({
             dossierDeDonnees: ensureAutowinAppData(appDataRoot),
             depot,
+            reprisesSeules,
+            suivreLaReprise: (fil) => publicationsEnVol.debut(fil, Promise.resolve(true)),
             titreDuCommit: titreDeLaReprise,
             preparerReprise: async (fil, copie) => {
               // Cette reprise fait entrer la copie dans la branche locale, sans rien envoyer.
@@ -231,8 +240,9 @@ export function demarrerLeMenageDuChat(
         console.warn('[copies de fil] copie non retirée', echec.chemin, echec.raison)
     })
   }
-  setTimeout(passeDuMenageDesCopies, 5 * 60_000).unref()
-  setInterval(passeDuMenageDesCopies, 60 * 60 * 1_000).unref()
+  setTimeout(() => passeDuMenageDesCopies(true), REPRISE_DES_ENVOIS_COUPES_MS).unref()
+  setTimeout(() => passeDuMenageDesCopies(), 5 * 60_000).unref()
+  setInterval(() => passeDuMenageDesCopies(), 60 * 60 * 1_000).unref()
   /*
    * LE MÉNAGE APRÈS LA FIN D'UN TOUR : le balayage horaire, décalé du délai de calme
    * (`CALME_AVANT_MENAGE_MS`, 1 h), garderait une copie propre jusqu'à près de 2 h. Chaque fin de tour

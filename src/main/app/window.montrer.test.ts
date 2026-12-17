@@ -17,7 +17,10 @@ type Options = { title?: string }
 const etat = vi.hoisted(() => ({
   fenetres: [] as Array<Record<string, unknown>>,
   construites: [] as Array<{ title?: string }>,
-  dossier: ''
+  dossier: '',
+  menu: [] as Array<{ label?: string; click?: () => void }>,
+  quitter: vi.fn(),
+  sortieConfirmee: vi.fn(async () => true)
 }))
 etat.dossier = mkdtempSync(join(tmpdir(), 'autowin-window-montrer-'))
 afterAll(() => rmSync(etat.dossier, { recursive: true, force: true }))
@@ -64,14 +67,24 @@ vi.mock('electron', () => {
   const ecran = { workArea: { x: 0, y: 0, width: 1920, height: 1040 }, id: 1, scaleFactor: 1 }
   // `createWindow` écrit l'écran d'attente dans `app.getPath('temp')` : un dossier à part, effacé.
   const app = new Proxy(
-    { getPath: (): string => etat.dossier },
+    { getPath: (): string => etat.dossier, quit: etat.quitter },
     { get: (cible, cle) => (cle in cible ? cible[cle as 'getPath'] : accepteTout()) }
   )
   return {
     app,
     shell: accepteTout(),
-    Menu: accepteTout(),
-    Tray: accepteTout(),
+    Menu: {
+      setApplicationMenu: () => undefined,
+      buildFromTemplate: (modele: typeof etat.menu) => {
+        etat.menu = modele
+        return {}
+      }
+    },
+    Tray: class {
+      setToolTip = vi.fn()
+      setContextMenu = vi.fn()
+      on = vi.fn()
+    },
     desktopCapturer: accepteTout(),
     session: accepteTout(),
     ipcMain: accepteTout(),
@@ -98,7 +111,8 @@ function fenetrage(): ReturnType<typeof createWindowing> {
     T0_DEMARRAGE: 0,
     jalonDemarrage: () => undefined,
     automationInstanceMode: { isolated: true, headless: false },
-    isolatedTestInstance: true
+    isolatedTestInstance: true,
+    sortieConfirmee: etat.sortieConfirmee
   })
 }
 
@@ -139,5 +153,38 @@ describe('showMainWindow — ouvrir Autowin depuis la bille', () => {
     expect(principale.montree).toBe(avant + 1)
     expect(mascotte.montree).toBe(0)
     expect(mascotte.focus).not.toHaveBeenCalled()
+  })
+})
+
+describe('« Quitter Autowin » dans la barre d’état', () => {
+  const cliquerQuitter = (): void =>
+    etat.menu.find((entree) => entree.label === 'Quitter Autowin')?.click?.()
+
+  beforeEach(() => {
+    etat.quitter.mockClear()
+    etat.sortieConfirmee.mockReset()
+  })
+
+  it('« Laisser finir » garde l’app ouverte, et un second clic n’ouvre pas une autre question', async () => {
+    let repondre: (reponse: boolean) => void = () => undefined
+    etat.sortieConfirmee.mockReturnValue(new Promise((suite) => (repondre = suite)))
+    const fenetres = fenetrage()
+    fenetres.setupTray()
+    cliquerQuitter()
+    cliquerQuitter()
+    expect(etat.sortieConfirmee).toHaveBeenCalledTimes(1)
+    repondre(false)
+    await new Promise((suite) => setTimeout(suite))
+    expect(etat.quitter).not.toHaveBeenCalled()
+    expect(fenetres.estEnFermeture()).toBe(false)
+  })
+
+  it('rien à attendre : l’app se ferme', async () => {
+    etat.sortieConfirmee.mockResolvedValue(true)
+    const fenetres = fenetrage()
+    fenetres.setupTray()
+    cliquerQuitter()
+    await vi.waitFor(() => expect(etat.quitter).toHaveBeenCalledTimes(1))
+    expect(fenetres.estEnFermeture()).toBe(true)
   })
 })

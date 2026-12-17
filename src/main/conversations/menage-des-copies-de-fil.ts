@@ -415,6 +415,13 @@ export interface EntreeDuMenageDesCopiesDeTaches {
     /** Un tour plus récent a pu écrire à moitié dans la copie : rien n'entre, le fil le dit. */
     retenir: (fil: string, tour: string) => Promise<void>
   }
+  /** Note une reprise qui commence ; rend la fonction qui note sa fin. Deux passes ne la font pas ensemble. */
+  suivreLaReprise?: (fil: string) => () => void
+  /**
+   * La passe d'ouverture : elle reprend les envois coupés et ne range rien. Un envoi suivi d'un autre tour
+   * attend la passe entière, quand les tours repris au démarrage se sont tous annoncés.
+   */
+  reprisesSeules?: boolean
 }
 
 /** Un envoi engagé que plus rien ne porte en mémoire : l'app s'est fermée avant son issue. */
@@ -434,6 +441,7 @@ async function reprendreLEnvoiCoupe(
       sansDistant: true,
       runGit
     })
+  if (entree.reprisesSeules) return
   await envois.retenir(fil, tour)
   oublierLEnvoiEngage(dossierDeDonnees, fil)
 }
@@ -455,13 +463,15 @@ export async function menageDesCopiesDeTaches(
   const calmeMs = entree.calmeMs ?? CALME_AVANT_MENAGE_MS
   const racine = racineDesCopiesDeTaches(entree.dossierDeDonnees)
   // Les suppressions coupées d'un passage précédent se finissent d'abord, sans nouvelle lecture.
-  const reprises = await reprendreLesSuppressionsCoupees({
-    dossierDeDonnees: entree.dossierDeDonnees,
-    depot: entree.depot,
-    sansDistant: true,
-    runGit: entree.runGit
-  })
-  bilan.echecs.push(...reprises.echecs)
+  if (!entree.reprisesSeules) {
+    const reprises = await reprendreLesSuppressionsCoupees({
+      dossierDeDonnees: entree.dossierDeDonnees,
+      depot: entree.depot,
+      sansDistant: true,
+      runGit: entree.runGit
+    })
+    bilan.echecs.push(...reprises.echecs)
+  }
   if (!existsSync(racine)) return bilan
   let noms: string[]
   try {
@@ -477,6 +487,8 @@ export async function menageDesCopiesDeTaches(
       nom.startsWith(PREFIXE_ENTREE_EN_ATTENTE)
     )
       continue
+    if (entree.reprisesSeules && tourDeLEnvoiEngage(entree.dossierDeDonnees, nom) === undefined)
+      continue
     const chemin = join(racine, nom)
     if (!identiteDeLaCopie(chemin)) continue
     // Une copie d'un autre dépôt se range par la passe de SON dépôt : celle-ci ne la lit pas et ne la retire pas.
@@ -486,6 +498,7 @@ export async function menageDesCopiesDeTaches(
     // touché, et une entrée refusée n'est refaite que si aucun tour de ce fil ne tourne.
     const auRepos =
       !entree.tourEnCours(nom) &&
+      !entree.envoisCoupes?.enCours(nom) &&
       !entree.lireFils().some((fil) => usageDeLaCopie(fil, chemin) && entree.tourEnCours(fil.id))
     if (auRepos && entree.envoisCoupes) {
       try {
@@ -497,32 +510,40 @@ export async function menageDesCopiesDeTaches(
     }
     if (auRepos && uneEntreeEstEnAttente(entree.dossierDeDonnees, nom)) {
       const titre = entree.titreDuCommit
-      const verification = await entree.preparerReprise?.(nom, chemin)
-      if (!verification || verification.refus) {
-        bilan.gardees.push({
-          chemin,
-          raison: verification?.refus ?? 'Reprise sans contrôles, travail conservé.'
+      const finir = entree.suivreLaReprise?.(nom)
+      try {
+        const verification = await entree.preparerReprise?.(nom, chemin)
+        if (!verification || verification.refus) {
+          bilan.gardees.push({
+            chemin,
+            raison: verification?.refus ?? 'Reprise sans contrôles, travail conservé.'
+          })
+          continue
+        }
+        const entre = await entrerLeTravailDeLaCopie({
+          reprise: true,
+          controler: verification.controler,
+          dossierDeDonnees: entree.dossierDeDonnees,
+          depot: entree.depot,
+          tache: nom,
+          sansDistant: true,
+          runGit: entree.runGit,
+          ...(titre
+            ? { messageDuCommit: (fichiers: readonly string[]) => titre(nom, fichiers) }
+            : {})
         })
-        continue
+        if (!entre.ok) {
+          const refus = { chemin, raison: entre.raison }
+          if (entre.motif === 'echec') bilan.echecs.push(refus)
+          else bilan.gardees.push(refus)
+          continue
+        }
+        if (entre.etat === 'entree') entree.annoncerLaReprise?.(nom)
+      } finally {
+        finir?.()
       }
-      const entre = await entrerLeTravailDeLaCopie({
-        reprise: true,
-        controler: verification.controler,
-        dossierDeDonnees: entree.dossierDeDonnees,
-        depot: entree.depot,
-        tache: nom,
-        sansDistant: true,
-        runGit: entree.runGit,
-        ...(titre ? { messageDuCommit: (fichiers: readonly string[]) => titre(nom, fichiers) } : {})
-      })
-      if (!entre.ok) {
-        const refus = { chemin, raison: entre.raison }
-        if (entre.motif === 'echec') bilan.echecs.push(refus)
-        else bilan.gardees.push(refus)
-        continue
-      }
-      if (entre.etat === 'entree') entree.annoncerLaReprise?.(nom)
     }
+    if (entree.reprisesSeules) continue
     const decision = decisionPourLaCopie({
       copie: chemin,
       fils: entree.lireFils(),

@@ -105,8 +105,8 @@ describe('le ménage des copies de fil', () => {
   })
 
   it('passe toutes les heures, une fois par dépôt où un fil a sa copie, sans toucher un fil en cours', () => {
-    const passe = source.slice(source.indexOf('const passeDuMenageDesCopies = (): void => {'))
-    const bloc = passe.slice(0, passe.indexOf('setInterval(passeDuMenageDesCopies'))
+    const passe = source.slice(source.indexOf('const passeDuMenageDesCopies = ('))
+    const bloc = passe.slice(0, passe.indexOf('setInterval(() => passeDuMenageDesCopies'))
     expect(bloc).toContain(
       'const depots = depotsDesCopiesDeFil(os.conversations.listResumes(), depotDeLApp)'
     )
@@ -118,7 +118,7 @@ describe('le ménage des copies de fil', () => {
     // Les copies d'aujourd'hui ET celles d'avant (`retours-de-tour/essai__…`).
     expect(bloc).toContain('dossierDesCopiesDeFil: dossierDesCopiesDeFil()')
     expect(bloc).toContain('dossierDesRetours: dossierDesRetours()')
-    expect(source).toContain('setInterval(passeDuMenageDesCopies, 60 * 60 * 1_000).unref()')
+    expect(source).toContain('setInterval(() => passeDuMenageDesCopies(), 60 * 60 * 1_000).unref()')
   })
 })
 

@@ -345,7 +345,10 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
             filOccupe: activeChatTurns.isInFlight(conversationId)
           })
           const publier = (reprise?: TravailEnAttente): Promise<AutoCloseReport | undefined> => {
-            const finPublication = publicationsEnVol.debut(conversationId)
+            const finPublication = publicationsEnVol.debut(
+              conversationId,
+              os.tourLaisseDuTravail({ conversationId, turnId: resultat.turnId, repo: debut.repo })
+            )
             // Le redémarrage attend cet envoi, « Quitter » non : la fiche le fait reprendre à la réouverture.
             const finDeLEnvoi = engagerLEnvoi(
               ensureAutowinAppData(),

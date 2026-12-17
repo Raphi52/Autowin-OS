@@ -63,6 +63,8 @@ export type WindowingDeps = {
   jalonDemarrage: (etape: string) => void
   automationInstanceMode: { isolated: boolean; headless: boolean }
   isolatedTestInstance: boolean
+  /** « Quitter » demandé : faux = l'utilisateur laisse finir ce qui tourne (`quitter-pendant-integration.ts`). */
+  sortieConfirmee: () => Promise<boolean>
 }
 
 /** Ce que `index.ts` câble ensuite sur son démarrage et ses canaux IPC. */
@@ -89,6 +91,20 @@ export type Fenetres = {
 
 export function createWindowing(deps: WindowingDeps): Fenetres {
   const { T0_DEMARRAGE, jalonDemarrage, automationInstanceMode, isolatedTestInstance } = deps
+  /** La question de sortie est déjà à l'écran : un second clic n'en ouvre pas une autre. */
+  let sortieDemandee = false
+  async function quitterParLeMenu(): Promise<void> {
+    if (sortieDemandee) return
+    sortieDemandee = true
+    try {
+      if (!(await deps.sortieConfirmee())) return
+    } finally {
+      sortieDemandee = false
+    }
+    isQuitting = true
+    annoncerFermeture('menu du tray — « Quitter Autowin »')
+    app.quit()
+  }
 
   /**
    * LA fenêtre principale vivante, ou null. Tenue ICI et pas déduite de
@@ -135,11 +151,7 @@ export function createWindowing(deps: WindowingDeps): Fenetres {
         { type: 'separator' },
         {
           label: 'Quitter Autowin',
-          click: () => {
-            isQuitting = true
-            annoncerFermeture('menu du tray — « Quitter Autowin »')
-            app.quit()
-          }
+          click: () => void quitterParLeMenu()
         }
       ])
       tray.setContextMenu(menu)

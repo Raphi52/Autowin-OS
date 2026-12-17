@@ -593,6 +593,10 @@ const api = {
       verdict?: 'a-reprendre' | 'trie' | 'sans-valeur' | 'inconnu'
     }>
   > => ipcRenderer.invoke('worktree:travaux-non-publies'),
+  /** Les travaux finis qui entrent dans leur projet (contrôles en cours ou en file). */
+  getIntegrationsEnCours: (): Promise<
+    import('../shared/integration-en-cours').IntegrationEnCours[]
+  > => ipcRenderer.invoke('chat:integrations'),
   /** Dernier rapport du balayage de retention — lecture seule, ne declenche aucune passe. */
   getRapportRetention: (): Promise<RapportRetention | undefined> =>
     ipcRenderer.invoke('worktree:rapport-retention'),

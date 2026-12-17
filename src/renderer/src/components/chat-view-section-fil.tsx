@@ -3,6 +3,7 @@ import { texteFil, type ModeleDuFil } from './chat-view-outils'
 import { ChatFindBar } from './ChatFindBar'
 import { EnTeteDuFil } from './chat-view-entete'
 import { TravauxNonPublies } from './TravauxNonPublies'
+import { IntegrationDuFil } from './IntegrationEnCours'
 import {
   arretReglableDansBehaviour,
   lireSeuilsChaine,
@@ -456,6 +457,7 @@ export function SectionDuFil({
         showRuns={showRuns}
       />
 
+      {activeId && <IntegrationDuFil fil={activeId} />}
       {travailNonPublie && travailNonPublie !== messageNonPublieMasque && (
         <div
           className="chat-workflow-notice chat-travail-non-publie fade-in"

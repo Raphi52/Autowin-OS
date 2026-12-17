@@ -1,3 +1,5 @@
+import type { IntegrationEnCours } from '../../shared/integration-en-cours'
+
 /**
  * LES PUBLICATIONS QUI SUIVENT UN TOUR, comptées pour que le redémarrage les attende.
  *
@@ -13,25 +15,40 @@
 export const PLAFOND_PUBLICATION_MS = 30 * 60_000
 
 export interface SuiviDesPublications {
-  /** Note le début d'une publication ; rend la fonction qui note sa fin. */
-  debut(conversationId: string): () => void
+  /**
+   * Note le début d'une publication ; rend la fonction qui note sa fin. Elle part à chaque fin de tour, même après
+   * une simple question : seule celle dont `laisseDuTravail` rend vrai est annoncée par `integrations`.
+   */
+  debut(conversationId: string, laisseDuTravail?: Promise<boolean>): () => void
   /** Les conversations dont une publication tourne encore, sans doublon. */
   conversations(): string[]
   /** Cette conversation a-t-elle une publication sans issue ? Sans plafond : une longue attente reste une attente. */
   enCours(conversationId: string): boolean
+  /** Celles qui portent un travail, dans leur ordre de passage : ce que l'écran et « Quitter » annoncent. */
+  integrations(): IntegrationEnCours[]
 }
 
 export function creerSuiviDesPublications(
   maintenant: () => number = Date.now,
-  plafondMs: number = PLAFOND_PUBLICATION_MS
+  plafondMs: number = PLAFOND_PUBLICATION_MS,
+  /** Une intégration annoncée commence ou finit. */
+  auChangement: () => void = () => undefined
 ): SuiviDesPublications {
-  const enCours = new Set<{ conversationId: string; depuis: number }>()
+  const enCours = new Set<{ conversationId: string; depuis: number; annoncee: boolean }>()
   return {
-    debut(conversationId) {
-      const publication = { conversationId, depuis: maintenant() }
+    debut(conversationId, laisseDuTravail) {
+      const publication = { conversationId, depuis: maintenant(), annoncee: false }
       enCours.add(publication)
+      void laisseDuTravail?.then(
+        (oui) => {
+          if (!oui || !enCours.has(publication)) return
+          publication.annoncee = true
+          auChangement()
+        },
+        () => undefined
+      )
       return () => {
-        enCours.delete(publication)
+        if (enCours.delete(publication) && publication.annoncee) auChangement()
       }
     },
     conversations() {
@@ -40,6 +57,10 @@ export function creerSuiviDesPublications(
         ...new Set([...enCours].filter((p) => p.depuis > limite).map((p) => p.conversationId))
       ]
     },
-    enCours: (conversationId) => [...enCours].some((p) => p.conversationId === conversationId)
+    enCours: (conversationId) => [...enCours].some((p) => p.conversationId === conversationId),
+    integrations: () =>
+      [...enCours]
+        .filter((p) => p.annoncee)
+        .map(({ conversationId, depuis }, avant) => ({ conversationId, depuis, avant }))
   }
 }

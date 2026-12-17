@@ -65,7 +65,7 @@ export interface ReglagesDuChat {
 
 /** IPC : réglages du poste. */
 export function registerReglagesIpc(ctx: ContexteIpcChat): ReglagesDuChat {
-  const { appDataRoot, behaviourAccess, os, pickDirectory } = ctx
+  const { appDataRoot, behaviourAccess, os, pickDirectory, publicationsEnVol } = ctx
   // Le DOSSIER DE TRAVAIL : le depot sur lequel les runs s'executent. Distinct du selecteur de
   // BehaviourView juste en dessous, qui ne sert qu'a INSPECTER les fichiers d'instructions d'un
   // dossier sans rien changer a l'execution.
@@ -134,6 +134,11 @@ export function registerReglagesIpc(ctx: ContexteIpcChat): ReglagesDuChat {
     assertTrustedRendererSender(event, 'Consignes du tour')
     if (typeof conversationId !== 'string' || !conversationId.trim()) return []
     return lireOrientationsRattachees(conversationId)
+  })
+
+  ipcMain.handle('chat:integrations', (event) => {
+    assertTrustedRendererSender(event, 'Intégrations en cours')
+    return publicationsEnVol.integrations()
   })
 
   ipcMain.handle('os:execution-workspace', (event) => {

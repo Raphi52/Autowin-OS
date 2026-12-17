@@ -318,21 +318,20 @@ async function ouvrirApp(options: { copieParFil?: boolean; controle?: boolean } 
   function fermerAvantLEnvoi(): void {
     vi.spyOn(os, 'publishChatTurn').mockReturnValueOnce(new Promise(() => undefined))
   }
-  /** La première passe du ménage, cinq minutes après un démarrage. Rouverte, l'app n'a plus aucun envoi en mémoire. */
-  function passerLeMenage({ rouverte }: { rouverte: boolean }): void {
+  /** Le ménage, `minutes` après un démarrage. Rouverte, l'app n'a plus aucun envoi en mémoire. */
+  function passerLeMenage({ rouverte, minutes = 5 }: { rouverte: boolean; minutes?: number }) {
+    const publicationsEnVol = rouverte ? creerSuiviDesPublications() : ctx.publicationsEnVol
     vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] })
     try {
-      demarrerLeMenageDuChat(
-        (rouverte ? { ...ctx, publicationsEnVol: creerSuiviDesPublications() } : ctx) as never,
-        {
-          dossierDesRetours: () => join(racine, 'retours-de-tour'),
-          dossierDesCopiesDeFil: () => join(racine, 'copies-de-fil')
-        }
-      )
-      vi.advanceTimersByTime(5 * 60_000)
+      demarrerLeMenageDuChat({ ...ctx, publicationsEnVol } as never, {
+        dossierDesRetours: () => join(racine, 'retours-de-tour'),
+        dossierDesCopiesDeFil: () => join(racine, 'copies-de-fil')
+      })
+      vi.advanceTimersByTime(minutes * 60_000)
     } finally {
       vi.useRealTimers()
     }
+    return publicationsEnVol
   }
   return {
     fermerAvantLEnvoi,
@@ -526,6 +525,30 @@ describe('l’app se ferme avant que le travail du tour parte', () => {
     // Une entrée complète, contrôles compris : le même délai que `publicationFinie`.
     await vi.waitFor(() => expect(app.avis()).toContain('est entré dans main'), { timeout: 60_000 })
     expect(app.etat()).toEqual({ dossier: true, branche: true, distant: false })
+  })
+
+  it('la reprise part dès la première minute, et l’écran sait qu’elle tourne', async () => {
+    const app = await coupe()
+    const enVol = app.passerLeMenage({ rouverte: true, minutes: 1 })
+    await vi.waitFor(
+      () => expect(enVol.integrations().map((i) => i.conversationId)).toEqual([app.id]),
+      { timeout: 20_000, interval: 5 }
+    )
+    await vi.waitFor(() => expect(app.avis()).toContain('est entré dans main'), { timeout: 60_000 })
+    expect(app.etat()).toEqual({ dossier: true, branche: true, distant: false })
+    await vi.waitFor(() => expect(enVol.integrations()).toEqual([]))
+  })
+
+  it('la première minute ne tranche pas le sort d’un envoi suivi d’un autre tour', async () => {
+    const app = await coupe()
+    app.os.conversations.beginTurn(
+      app.id,
+      { content: 'Ajoute le titre.' },
+      { turnId: 'tour-suivant' }
+    )
+    app.passerLeMenage({ rouverte: true, minutes: 1 })
+    await new Promise((suite) => setTimeout(suite, 2_000))
+    expect(app.avis()).not.toMatch(/est entré dans main|Envoi refusé/)
   })
 
   it('un tour plus récent, coupé lui aussi, a pu écrire à moitié : rien n’entre, et le fil le dit', async () => {

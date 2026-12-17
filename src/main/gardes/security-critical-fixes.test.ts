@@ -972,7 +972,10 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   `os:models:marges` (`ipc/models.ts`), gardé « Marge des comptes » dès sa PREMIÈRE ligne.
     //   Lecture seule : nom et quota restant des comptes de ce poste, aucun jeton ; l'identifiant du
     //   fil est revalidé (`guardString`) et ne sert qu'à retrouver son dernier relais.
-    expect(handlers).toHaveLength(330)
+    // 2026-12-17 — 330 → 331 : un ajout, `chat:integrations` (`ipc/chat-reglages.ts`), gardé
+    //   « Intégrations en cours » dès sa PREMIÈRE ligne. Lecture seule : identifiant de fil, heure et
+    //   rang des travaux qui entrent dans leur projet ; aucun argument lu.
+    expect(handlers).toHaveLength(331)
     expect(unguarded).toEqual([])
   })
 

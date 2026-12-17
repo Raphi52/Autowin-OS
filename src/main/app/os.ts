@@ -1166,6 +1166,19 @@ export class AutowinOS {
     return 'aucun fil pour vérifier la demande humaine'
   }
 
+  /** Ce tour laisse-t-il un travail à faire entrer dans son projet, ou n'a-t-il fait que répondre ? */
+  async tourLaisseDuTravail(tour: {
+    conversationId: string
+    turnId: string
+    repo?: string
+  }): Promise<boolean> {
+    return leTourLaisseDuTravail({
+      ...tour,
+      copie: this.conversations.get(tour.conversationId)?.copieDuFil?.chemin,
+      traces: await readRecentConversationFileTraces()
+    })
+  }
+
   /**
    * Le refus d'un tour, dit dans son fil et gardé pour le panneau Git. `undefined` si le tour n'a rien
    * laissé : annoncé à chaque question d'un fil « sans push », un refus ferait croire à du travail retenu.
@@ -1174,12 +1187,7 @@ export class AutowinOS {
     tour: { conversationId: string; turnId: string; repo?: string },
     motif: string
   ): Promise<AutoCloseReport | undefined> {
-    const laisse = await leTourLaisseDuTravail({
-      ...tour,
-      copie: this.conversations.get(tour.conversationId)?.copieDuFil?.chemin,
-      traces: await readRecentConversationFileTraces()
-    })
-    if (!laisse) return undefined
+    if (!(await this.tourLaisseDuTravail(tour))) return undefined
     const rapport = rapportDeRefus(tour, motif)
     this.lastAutoClose = rapport
     annonceRefusDuProjet(this.conversations, tour.conversationId, rapport.project)

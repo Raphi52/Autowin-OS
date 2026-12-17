@@ -591,6 +591,13 @@ export const TEXTES_FR = {
   'entete.details': 'Détails',
   'contexte.jauge':
     'Contexte : {utilises} tokens sur {limite} ({pourcent} %), dont {cache} relus du cache.',
+  'integration.controles':
+    'Ton travail entre dans son projet : contrôles en cours{depuis}, souvent un quart d’heure. Inutile de redémarrer.',
+  'integration.depuis': ' depuis {minutes} min',
+  'integration.file.un':
+    'Ton travail attend pour entrer dans son projet : 1 autre passe avant. Inutile de redémarrer.',
+  'integration.file.plusieurs':
+    'Ton travail attend pour entrer dans son projet : {n} autres passent avant. Inutile de redémarrer.',
   'nonPublie.traiter.titre': 'Ouvrir une conversation neuve avec un prompt pret a envoyer',
   'nonPublie.traiter': 'Traiter',
   'nonPublie.liste.titre': 'Lister ces travaux et lire leur diff',
@@ -1232,6 +1239,13 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'entete.details': 'Details',
   'contexte.jauge':
     'Context: {utilises} tokens out of {limite} ({pourcent}%), of which {cache} read from the cache.',
+  'integration.controles':
+    'Your work is entering its project: checks running{depuis}, often fifteen minutes. No need to restart.',
+  'integration.depuis': ' for {minutes} min',
+  'integration.file.un':
+    'Your work is waiting to enter its project: 1 other goes first. No need to restart.',
+  'integration.file.plusieurs':
+    'Your work is waiting to enter its project: {n} others go first. No need to restart.',
   'nonPublie.traiter.titre': 'Open a new conversation with a prompt ready to send',
   'nonPublie.traiter': 'Handle',
   'nonPublie.liste.titre': 'List this work and read its diff',

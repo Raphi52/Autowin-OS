@@ -401,6 +401,10 @@ interface ChatApi {
   getWorktreeActivity: (conversationId?: string) => Promise<WorktreeAgentActivity[]>
   /** Travaux terminés mais jamais publiés — lecture seule, sur geste explicite. */
   getTravauxNonPublies?: () => Promise<Array<{ agentId: string; date: string; fichiers: string[] }>>
+  /** Les travaux finis qui entrent dans leur projet. Absent : préchargement plus ancien que l'interface. */
+  getIntegrationsEnCours?: () => Promise<
+    import('../shared/integration-en-cours').IntegrationEnCours[]
+  >
   /** Dernier rapport du balayage de retention. `undefined` = aucune passe encore faite. */
   getRapportRetention?: () => Promise<RapportRetention | undefined>
   getPatchTravailNonPublie?: (agentId: string) => Promise<{ patch: string; tronque: boolean }>
