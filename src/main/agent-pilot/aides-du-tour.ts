@@ -156,4 +156,5 @@ export type MotifDeRallonge =
   | 'preuve-absente'
   | 'chemin-incomplet'
   | 'bilan-grow'
+  | 'ligne-besoin'
   | 'phase-nommee'

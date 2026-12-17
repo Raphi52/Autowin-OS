@@ -10,6 +10,7 @@ import {
   noteATrier,
   commitsPublies,
   autorisationDuFil,
+  tourDeLaPersonne,
   decisionGitApresFil,
   publicationInterditeDans,
   estDepotAutowin,
@@ -530,26 +531,42 @@ describe('autorisationDuFil — le refus que l’agent a compris', () => {
     ]
   ])('ne compte pas après %s', (_cas, messages) => {
     expect(interdit([...echange('Corrige', 'Fait.'), ...messages])).toBeUndefined()
+    expect(tourDeLaPersonne(source({ fil: messages }), 'fil', messages[1].turnId!)).toBe(false)
   })
 
   it('ne compte pas après un envoi du mode auto que seul le journal des saisies désigne', () => {
     const messages = [...echange('Corrige', 'Fait.'), ...echange('Continue', DECLARE)]
+    const demanderLaLigne = () =>
+      tourDeLaPersonne(source({ fil: messages }), 'fil', messages.at(-1)!.turnId!)
     saisies.mockReturnValue([{ texte: 'Corrige' }, { texte: 'Continue', origine: 'mode-auto' }])
+    expect(demanderLaLigne()).toBe(false)
     expect(interdit(messages)).toBeUndefined()
     saisies.mockReturnValue([{ texte: 'Corrige' }, { texte: 'Continue', origine: 'redemarrage' }])
+    expect(demanderLaLigne()).toBe(false)
     expect(interdit(messages)).toBeUndefined()
     saisies.mockReturnValue([{ texte: 'Corrige' }, { texte: 'Continue' }])
+    expect(demanderLaLigne()).toBe(true)
     expect(interdit(messages)).toBe('envoi')
   })
 
+  // fix-ok: pour ces quatre états, autorisationDuFil rendait une interdiction absente malgré
+  // la même ligne complète que dans une réponse terminée.
   it.each([
     ['coupée', { status: 'interrupted' }],
     ['arrêtée', { status: 'cancelled' }],
     ['en échec', { status: 'failed' }],
-    ['encore en cours', { status: 'streaming' }],
-    ['écrite par l’app, sans tour', { turnId: undefined }]
-  ] satisfies [string, Partial<Message>][])('une réponse %s ne compte pas', (_cas, reponse) => {
-    expect(interdit(echange(REFUS, DECLARE, reponse))).toBeUndefined()
+    ['encore en cours', { status: 'streaming' }]
+  ] satisfies [string, Partial<Message>][])(
+    'une réponse %s retient déjà le travail',
+    (_cas, reponse) => {
+      expect(interdit(echange(REFUS, DECLARE, reponse))).toBe('envoi')
+      expect(interdit(echange(REFUS, DECLARE.replace('envoi', 'commit'), reponse))).toBe('commit')
+      expect(interdit(echange(signee, DECLARE, reponse))).toBeUndefined()
+    }
+  )
+
+  it('un avis écrit par l’app, sans tour, ne compte pas', () => {
+    expect(interdit(echange(REFUS, DECLARE, { turnId: undefined }))).toBeUndefined()
   })
 
   it('un bloc de code ou un résultat d’outil qui cite la ligne ne compte pas', () => {
@@ -589,11 +606,16 @@ describe('autorisationDuFil — le refus que l’agent a compris', () => {
   it('pour un lot, celle du fil chef vaut aussi ; celle du lot après sa mission, non', () => {
     const plan = planDUnLot()
     const mission = promptDuLot(plan, plan.lots[0]!)
+    const lotEnCours = echange(mission, '', { status: 'streaming' })
+    expect(tourDeLaPersonne(source({ fil: lotEnCours }), 'fil', lotEnCours[1].turnId!)).toBe(false)
     const libre = echange('Refais le panneau', 'Plan déposé.\nAUTOWIN_BESOIN_V1: nouveau')
     const lot = (chef: Message[], fil: Message[]): string | undefined =>
       autorisationDuFil(source({ chef, fil }, 'chef'), 'fil', { demande: mission }).refus
     expect(lot(libre, echange(mission, 'Fait.'))).toBeUndefined()
     expect(lot(echange(REFUS, DECLARE), echange(mission, 'Fait.'))).toMatch(/interdite/)
+    expect(
+      lot(echange(REFUS, DECLARE, { status: 'streaming' }), echange(mission, 'Fait.'))
+    ).toMatch(/interdite/)
     expect(lot(libre, echange(mission, DECLARE))).toBeUndefined()
   })
 })

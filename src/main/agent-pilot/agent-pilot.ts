@@ -64,7 +64,7 @@ import { texteDeClotureDuTour, fermerAuCapDesIterations } from './texte-de-clotu
 // Boucle d'itérations sortie de chat() (lot 4).
 import type { ContexteDuTour } from './contexte-du-tour'
 import { appelDuModele } from './envoi-du-tour'
-import { executerLesCommandes } from './execution-des-commandes'
+import { executerLesCommandes, rappelDuBesoin } from './execution-des-commandes'
 import type { IterationDuTour } from './iteration-du-tour'
 import { corrigerLaForme } from './correction-de-forme'
 import {
@@ -600,6 +600,7 @@ ${repriseApresArret.pourLeModele}`)
       sendLimits,
       exigerExperienceSoignee
     }
+    const reclamerLeBesoin = rappelDuBesoin(tour, this.bus.os)
     for (let i = recoveredProviderCall?.iteration ?? 0; i < etat.iterationLimit; i++) {
       // Pilotage continu : les directives envoyées PENDANT le tour entrent au prochain
       // point d'itération (priorité immédiate, sans attendre la fin du tour).
@@ -710,7 +711,7 @@ ${repriseApresArret.pourLeModele}`)
 
       // Exécution des `<cmd>` de la réponse : agent-pilot/execution-des-commandes.ts
       // (lot 4).
-      const results = await executerLesCommandes(tour, iter, aExecuter)
+      const results = await executerLesCommandes(tour, iter, aExecuter, reclamerLeBesoin)
 
       // `remember` est une écriture auxiliaire : son résultat est déjà visible dans la carte action.
       // Quand le modèle a livré sa réponse dans le même message, repayer une génération uniquement

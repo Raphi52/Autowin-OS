@@ -3,7 +3,7 @@
 // par les deux lectures et par le verrou du tour, résultats comptés et bornés. Sortie telle quelle
 // de la boucle de AgentPilot.chat() (lot 4) : rend les résultats à réinjecter au modèle.
 import { refusDeRepriseEstTransitoire, classifierRefusDeReprise } from '../runs/resume-refusal'
-import type { CommandResult } from '../commands/commands'
+import type { AppCommandBus, CommandResult } from '../commands/commands'
 import {
   askFaitChoisirUneProposition,
   REFUS_ASK_DRAFT,
@@ -35,11 +35,58 @@ import { skillInstruction } from '../skills/skill-pipeline'
 import { imageDOutilMontreeDansLeFil } from '../bureau/captures-de-bureau-cache'
 import { bilanGrowAttendu } from '../chat/grow-avant-travail'
 import { gesteDeTravail, MOTIF_BILAN_GROW } from '../../shared/garde-grow-avant-travail'
+import { lireLigneBesoin } from '../../shared/ligne-besoin'
+import { tourDeLaPersonne } from '../git/git-apres-fil'
+import { CONSIGNE_AVANT_ORCHESTRATE } from '../consignes/chat-pilotage-prompt'
+
+type RappelDuBesoin = (iteration: number, resultats: string[]) => boolean
+
+/** Un seul rappel par tour, y compris si le modèle écrit deux commandes dans la même réponse. */
+export function rappelDuBesoin(
+  tour: ContexteDuTour,
+  os: AppCommandBus['os'] | undefined
+): RappelDuBesoin {
+  let reclameA: number | undefined
+  return (iteration, resultats) => {
+    // fix-ok: deux commandes sans ligne produisaient deux rappels. Toutes attendent dans cette
+    // réponse, seule la première réclame la ligne et obtient un appel supplémentaire.
+    if (reclameA !== undefined) return reclameA === iteration
+    const { conversationId, turnId, sendLimits } = tour
+    if (!os || !conversationId || !turnId || sendLimits?.tourDeFond) return false
+    if (!tourDeLaPersonne(os, conversationId, turnId)) return false
+    reclameA = iteration
+    tour.grantRecoveryIteration('ligne-besoin')
+    resultats.push(
+      `orchestrate → NON LANCÉ. ${CONSIGNE_AVANT_ORCHESTRATE} ` +
+        (tour.etat.phaseEnAttente ? 'La phase reste en attente.' : 'Réémets ensuite la commande.')
+    )
+    return true
+  }
+}
+
+/** Avancer jusqu'à la déclaration sans répéter le texte déjà diffusé, même en reprise. */
+function affichageDeLaReponse(iter: IterationDuTour, ordered: OrderedPilotToken[]) {
+  let prochain = 0
+  let prefixe = iter.successfulStreamedPrefix
+  return (jusqua: number): void => {
+    while (prochain <= jusqua) {
+      const rang = prochain++
+      const token = ordered[rang]
+      if (token.kind !== 'text') continue
+      const texte = retirerConclusionBloquantePrematuree(token.text)
+      if (!texte) continue
+      const consumed = consumeStreamedPrefix(texte, prefixe)
+      prefixe = consumed.prefixRemaining
+      iter.afficher(`ordered:${rang}`, consumed.visible)
+    }
+  }
+}
 
 export async function executerLesCommandes(
   tour: ContexteDuTour,
   iter: IterationDuTour,
-  ordered: OrderedPilotToken[]
+  ordered: OrderedPilotToken[],
+  reclamerLeBesoin: RappelDuBesoin
 ): Promise<string[]> {
   const {
     etat,
@@ -66,18 +113,11 @@ export async function executerLesCommandes(
   etat.dernierEchecEstUnRejeu = etat.rejeuNatifCetteIteration
   let commandIndex = 0
   let tokenIndex = 0
-  let streamedPrefixRemaining = iter.successfulStreamedPrefix
+  const afficherJusqua = affichageDeLaReponse(iter, ordered)
   for (const token of ordered) {
     signal?.throwIfAborted()
     if (token.kind === 'text') {
-      const texteVisible = retirerConclusionBloquantePrematuree(token.text)
-      if (!texteVisible) {
-        tokenIndex += 1
-        continue
-      }
-      const consumed = consumeStreamedPrefix(texteVisible, streamedPrefixRemaining)
-      streamedPrefixRemaining = consumed.prefixRemaining
-      iter.afficher(`ordered:${tokenIndex}`, consumed.visible)
+      afficherJusqua(tokenIndex)
       tokenIndex += 1
       continue
     }
@@ -123,7 +163,7 @@ export async function executerLesCommandes(
       continue
     }
     const actionId = `${i}:${commandIndex++}`
-    noterLAppel(etat, token.name, token.args, catalog)
+    if (token.name !== 'orchestrate') noterLAppel(etat, token.name, token.args, catalog)
     // Consigne arrivée pendant le tour qui ne désigne aucune option : un ajustement, pas la réponse.
     // La question s'affiche quand même et le tour continue pour traiter la consigne.
     const questionMalgreConsigne =
@@ -212,6 +252,17 @@ export async function executerLesCommandes(
         continue
       }
     }
+    if (token.name === 'orchestrate' && !settledAction && !etat.orchestrationIssued) {
+      // Le travail peut publier avant le retour de la commande. Le fil doit déjà porter le refus,
+      // même si le modèle l'a placé après. Pour une phase lancée par l'app, le texte est déjà affiché.
+      const rang = ordered.findLastIndex((t) => t.kind === 'text' && lireLigneBesoin(t.text))
+      if (rang > tokenIndex) afficherJusqua(rang)
+      if (rang < 0 && !lireLigneBesoin(iter.reponseAffichee()) && reclamerLeBesoin(i, results)) {
+        tokenIndex += 1
+        continue
+      }
+    }
+    if (token.name === 'orchestrate') noterLAppel(etat, token.name, token.args, catalog)
     if (!settledAction)
       emit({
         kind: 'command',

@@ -10,6 +10,7 @@ import { estUneRepriseAutomatique } from '../chat/relance-taches-de-fond'
 import { estUnPromptDOrdre } from '../../shared/message-ecrit-par-l-app'
 import { MOTIF_BILAN_GROW } from '../../shared/garde-grow-avant-travail'
 import { estUnMessageDuPlan } from '../../shared/plan-de-lots-messages'
+import { CONSIGNE_AVANT_ORCHESTRATE } from '../consignes/chat-pilotage-prompt'
 import type { ContexteDuTour } from './contexte-du-tour'
 import type { OrderedPilotToken } from './jetons-de-commande'
 import type { Relance } from './relances-du-tour'
@@ -58,7 +59,9 @@ export function consignePhaseEnAttente(phase: string): string {
     '`grow_bilan`, puis la création de ce que tu as retenu. Ne commence pas le travail demandé et ne ' +
     'pose pas de question. Tu as créé un workflow pour lui ? Lance toi-même `orchestrate` avec ' +
     "`workflow`. Sinon termine par une phrase, sans bloc de clôture : ce que grow a ajouté, ou qu'il ne " +
-    'manquait rien. Le résultat du travail te sera rendu ensuite, et tu concluras à ce moment-là.'
+    'manquait rien. ' +
+    CONSIGNE_AVANT_ORCHESTRATE +
+    ' Le résultat du travail te sera rendu ensuite, et tu concluras à ce moment-là.'
   )
 }
 

@@ -19,6 +19,7 @@ import {
   type ReponseDeCopie
 } from '../../shared/copie-a-la-demande'
 import { AgentPilot } from '../agent-pilot/agent-pilot'
+import { commandeBilanGrow } from '../__fixtures__/bilan-grow'
 import { exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
 import { autorisationDuFil } from '../git/git-apres-fil'
 import { creerSuiviDesPublications } from '../git/publications-en-vol'
@@ -101,6 +102,8 @@ interface Appel {
   ecrit?: string
   outils?: string[]
   dit: string
+  /** Le modèle diffuse le texte avant de rendre la réponse complète. */
+  diffuse?: boolean
   /** Le flux se rompt une fois le texte reçu. */
   rompu?: boolean
 }
@@ -111,6 +114,7 @@ class ModeleSimule implements ProviderAdapter {
   readonly supportsExecution = true
   readonly appels: Appel[] = []
   readonly consignes: string[] = []
+  readonly copiesModifiees = new Map<string, string>()
   servir?: (nom: string, args: Record<string, unknown>) => Promise<unknown>
   constructor(private readonly racine: string) {}
 
@@ -124,9 +128,9 @@ class ModeleSimule implements ProviderAdapter {
   ): AsyncGenerator<StreamChunk, SendResult, void> {
     const rendre = (text: string): SendResult => ({ provider: this.id, text, systemInjected: true })
     // Titre, rangement, ligne de compréhension : des appels annexes, jamais le tour.
-    if (options.model === 'petit') return rendre('')
-    this.consignes.push(messages.map((m) => m.content).join('\n'))
-    const appel = this.appels.shift()
+    if (!options.execution && options.model === 'petit') return rendre('')
+    if (!options.execution) this.consignes.push(messages.map((m) => m.content).join('\n'))
+    const appel = options.execution ? corrige('VALIDE') : this.appels.shift()
     if (!appel) throw new Error('appel au modèle de trop : ' + this.consignes.at(-1)?.slice(-400))
     for (const nom of appel.outils ?? []) await this.servir?.(nom, { nom: 'look' })
     if (appel.rompu) {
@@ -134,12 +138,15 @@ class ModeleSimule implements ProviderAdapter {
       // Non rejouable : rejouée, la réponse serait effacée puis réécrite, et rien ne resterait coupé.
       throw new ProviderCallError('connexion perdue', { retryable: false })
     }
+    if (appel.diffuse) yield { delta: appel.dit }
     if (!appel.ecrit) return rendre(appel.dit)
     // Les battements d'outils du CLI : c'est par eux que le pilote sait ce que le modèle a fait.
     yield { delta: '', status: `Read · ${FICHIER}` }
-    const dossier = await this.dossierDEcriture(options)
+    const dossier = options.execution?.cwd ?? (await this.dossierDEcriture(options))
     yield { delta: '', status: `Edit · ${FICHIER}` }
     writeFileSync(join(dossier, FICHIER), appel.ecrit, 'utf8')
+    if (options.execution)
+      this.copiesModifiees.set(dossier, readFileSync(join(dossier, FICHIER), 'utf8'))
     return {
       ...rendre(appel.dit),
       executionEvidence: [
@@ -273,6 +280,7 @@ async function ouvrirApp(options: { copieParFil?: boolean; controle?: boolean } 
     causalTrace: {
       preparerEcriture: () => undefined,
       nextSequence: () => 0,
+      readConversation: () => [],
       readConversationBestEffort: () => [],
       append: () => undefined
     },
@@ -556,7 +564,9 @@ describe('un refus que les règles de mots ne voient pas, déclaré par l’agen
     expect(app.distant()).not.toBe(avant)
   })
 
-  it('dans une réponse coupée, elle ne compte pas', async () => {
+  // fix-ok: en exigeant une réponse terminée, la reprise poussait réellement la facture malgré
+  // la déclaration conservée dans le fil. Une coupure ne peut pas lever ce refus.
+  it('une coupure ne vaut pas autorisation de publier à la reprise', async () => {
     const app = await ouvrirApp({ copieParFil: false })
     const { ok } = await app.tour(REFUS, [{ dit: declaree, rompu: true }])
     expect(ok).toBe(false)
@@ -567,7 +577,99 @@ describe('un refus que les règles de mots ne voient pas, déclaré par l’agen
         .join('\n')
     ).toContain(DECLARATION)
     await app.tour('Reprends la correction de la facture.', [corrige(ligne())])
-    expect(app.etat()).toEqual(PARTI)
+    expect(app.etat()).toEqual(RETENU)
+  })
+
+  describe('travail séparé pendant le tour', () => {
+    const lancer =
+      '<cmd>{"name":"orchestrate","args":{"task":"Corrige le total de facture.txt à 12."}}</cmd>'
+    const bilan = commandeBilanGrow()
+    const sansRefus = 'AUTOWIN_BESOIN_V1: nouveau'
+    const local = { dossier: true, branche: true, distant: false }
+    const copie = { dossier: false, branche: false, distant: false }
+    const commit = DECLARATION.replace('envoi', 'commit')
+    const citation = `\`\`\`\n${DECLARATION}\n\`\`\`\n${sansRefus}`
+
+    it.each([
+      ['sans déclaration', REFUS, [`${sansRefus}\n${lancer}`], PARTI],
+      ['avant la commande', REFUS, [`${DECLARATION}\n${lancer}`], local],
+      ['après la commande', REFUS, [`${lancer}\n${DECLARATION}`], local],
+      ['ligne déjà diffusée', REFUS, [`${lancer}\n${DECLARATION}`], local],
+      ['commit interdit', REFUS, [`${lancer}\n${commit}`], copie],
+      ['citation', REFUS, [`${citation}\n${lancer}`], PARTI],
+      ['mode auto', AUTO, [`${DECLARATION}\n${lancer}`], PARTI],
+      ['mode auto sans ligne', AUTO, [lancer], PARTI],
+      ['ligne oubliée deux fois', REFUS, [lancer, lancer], PARTI],
+      ['deux commandes sans ligne', REFUS, [lancer + lancer, lancer], PARTI],
+      ['ligne réclamée', REFUS, [lancer, `${DECLARATION}\n${lancer}`], local],
+      ['après grow', '/build ' + REFUS, ['', DECLARATION], local],
+      ['après grow sans ligne', '/build ' + REFUS, ['', 'Rien à ajouter.', DECLARATION], local],
+      ['deux oublis après grow', '/build ' + REFUS, ['', 'Rien.', 'Toujours rien.'], PARTI]
+    ] as const)('%s', async (cas, demande, reponses, attendu) => {
+      const app = await ouvrirApp({ copieParFil: false })
+      if (demande === AUTO) await app.tour(DEMANDE, [{ dit: ligne() }])
+      const depart: { appel: number; interdit?: string }[] = []
+      const executer = app.bus.exec.bind(app.bus)
+      const avant = app.modele.consignes.length
+      vi.spyOn(app.bus, 'exec').mockImplementation((...args) => {
+        if (args[0] === 'orchestrate')
+          depart.push({
+            appel: app.modele.consignes.length - avant,
+            interdit: autorisationDuFil(app.os, app.id).interdit
+          })
+        return executer(...args)
+      })
+      const { appels } = await app.tour(demande, [
+        ...reponses.map((dit, i) => ({
+          dit: (i === 0 ? bilan : '') + dit,
+          diffuse: cas === 'ligne déjà diffusée'
+        })),
+        { dit: CLOTURE }
+      ])
+      const interdit = attendu === copie ? 'commit' : attendu === local ? 'envoi' : undefined
+      expect(depart).toEqual([{ appel: reponses.length, interdit }])
+      expect(appels).toHaveLength(reponses.length + 1)
+      if (reponses.length > (demande.startsWith('/build') ? 2 : 1))
+        expect(appels.at(-2)?.match(/NON LANCÉ.*AUTOWIN_BESOIN_V1/gu)).toHaveLength(1)
+      expect([...app.modele.copiesModifiees.values()]).toContain(APRES)
+      expect(app.modele.copiesModifiees.has(app.depot)).toBe(false)
+      expect(app.etat()).toEqual(attendu)
+      const texte = app
+        .fil()
+        .filter((m) => m.turnId && m.role === 'assistant')
+        .at(-1)?.content
+      if (reponses.some((r) => r.includes(DECLARATION)))
+        expect(texte?.split(DECLARATION)).toHaveLength(2)
+    })
+
+    it.each([
+      ['reprise sans refus', sansRefus, true],
+      ['reprise après coupure', DECLARATION, false],
+      ['lot dont le chef répond encore', DECLARATION, false]
+    ] as const)('%s', async (cas, dit, distant) => {
+      const app = await ouvrirApp({ copieParFil: false })
+      const { os, id } = app
+      if (cas === 'lot dont le chef répond encore') {
+        const chef = os.conversations.create({ title: 'Plan', provider: app.modele.id }).id
+        os.contextePublication = (fil) => (fil === id ? { chef } : {})
+        os.conversations.beginTurn(chef, { content: REFUS }, { turnId: 'chef' })
+        os.conversations.applyTurnEvent(chef, 'chef', { kind: 'delta', streamId: '1', text: dit })
+        expect(os.conversations.get(chef)?.messages.at(-1)?.status).toBe('streaming')
+      } else {
+        const { ok } = await app.tour(REFUS, [{ dit, rompu: true }])
+        expect(ok).toBe(false)
+        os.conversations.hydrate(JSON.parse(JSON.stringify(os.conversations.list())))
+        expect(app.fil().find((m) => m.turnId)?.status).toBe('failed')
+      }
+      // Sans le rappel du travail d'origine, la fin de la copie passe par onRecoveredPublication.
+      const run = 'run-reprise-facture'
+      const chemin = await os.worktrees!.beginAsync(run, 'facture', true, { conversationId: id })
+      expect(chemin).toBeDefined()
+      writeFileSync(join(chemin!, FICHIER), APRES, 'utf8')
+      await os.worktrees!.endAsync(run, { merge: true })
+      expect(app.etat()).toEqual({ dossier: true, branche: true, distant })
+      if (!distant) expect(app.avis()).toMatch(/Envoi refusé : .*interdite/)
+    })
   })
 })
 

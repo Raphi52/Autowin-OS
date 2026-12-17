@@ -27,10 +27,11 @@ export function refusDeclare(
 /**
  * Seulement les textes du modèle : un résultat d'outil ou un avis de l'app peut citer la ligne. Une réponse
  * que l'app a fait refaire compte encore, car la seconde ne répète pas toujours la déclaration.
+ * Le travail peut partir pendant la réponse ou reprendre après une coupure. Ni l'un ni l'autre
+ * n'autorise à ignorer un refus déjà écrit.
  */
 function declareParLaReponse(message: MessageDuFil): InterdictionDeclaree | undefined {
-  if (message.role !== 'assistant' || !message.turnId || message.status !== 'completed')
-    return undefined
+  if (message.role !== 'assistant' || !message.turnId) return undefined
   const parts = [
     ...(message.parts ?? []),
     ...(message.reponsesRemplacees ?? []).flatMap((remplacee) => remplacee.parts)
@@ -41,7 +42,7 @@ function declareParLaReponse(message: MessageDuFil): InterdictionDeclaree | unde
 }
 
 /** La demande du tour, ou une consigne tapée pendant qu'il tournait, vient-elle de la personne ? */
-function repondALaPersonne(
+export function repondALaPersonne(
   messages: readonly MessageDuFil[],
   rang: number,
   humains: ReadonlySet<MessageDuFil>

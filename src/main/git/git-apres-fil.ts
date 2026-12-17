@@ -9,7 +9,7 @@ import {
 import { estComposeSansLUtilisateur } from './depot-cite-dans-le-message'
 import { commitInterditDans, envoiInterditDans } from './interdiction-d-envoi'
 import { lireSaisies, type SaisieJournalisee } from '../store/journal-saisie'
-import { refusDeclare } from './refus-declare'
+import { refusDeclare, repondALaPersonne } from './refus-declare'
 import { anciennesReprises, type MessageDuFil } from './reprises-du-fil'
 import { deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
 import { laPlusLarge, type InterdictionDeclaree } from '../../shared/ligne-besoin'
@@ -315,10 +315,12 @@ function originesDuJournal(
  * Le rôle `user` ne dit pas QUI a écrit. Une suggestion du mode auto ne vaut ni décision ni levée
  * d'un refus ; un texte composé par l'app ou par un agent lance un tour, mais n'interdit rien.
  */
-function parolesDuFil(os: SourcePublication, fil: string, courante?: string): ParolesDuFil {
-  const conversation = os.conversations.get(fil)
-  if (!conversation) return { humaines: [], tours: [] }
-  const reprises = anciennesReprises(fil, conversation.messages)
+function auteursDuFil(
+  fil: string,
+  historique: readonly MessageDuFil[],
+  courante?: string
+): Pick<ParolesDuFil, 'tours' | 'humaines'> & { humains: Set<MessageDuFil> } {
+  const reprises = anciennesReprises(fil, historique)
   const { origines, humaines, consignesAutomatiques } = originesDuJournal(
     fil,
     new Set(reprises.values())
@@ -326,13 +328,13 @@ function parolesDuFil(os: SourcePublication, fil: string, courante?: string): Pa
   // chat_send peut envoyer un texte libre sans en-tête. beginTurn conserve l'origine sur
   // la réponse liée, y compris si un avis ou une orientation s'intercale ensuite.
   const horsChat = new Set(
-    conversation.messages.flatMap((m) =>
+    historique.flatMap((m) =>
       m.role === 'assistant' && m.parentMessageId && m.runtime && !m.runtime.ouvertDepuisLeChat
         ? [m.parentMessageId]
         : []
     )
   )
-  const messages: (MessageDuFil & { automatique?: boolean })[] = conversation.messages.filter(
+  const messages: (MessageDuFil & { automatique?: boolean })[] = historique.filter(
     (m) => m.role === 'user'
   )
   if (courante && messages.findLast((m) => !m.orientation)?.content.trim() !== courante.trim())
@@ -364,11 +366,22 @@ function parolesDuFil(os: SourcePublication, fil: string, courante?: string): Pa
     tours.push(content)
     if (!connue && !estComposeSansLUtilisateur(content)) horsJournal.push(content)
   }
-  return {
-    tours: tours.reverse(),
-    humaines: [...horsJournal.reverse(), ...humaines],
-    declare: refusDeclare(conversation.messages, humains)
-  }
+  return { tours: tours.reverse(), humaines: [...horsJournal.reverse(), ...humaines], humains }
+}
+
+/** La relance avant le départ et le refus à la publication doivent reconnaître le même auteur. */
+export function tourDeLaPersonne(os: SourcePublication, fil: string, tour: string): boolean {
+  const historique = os.conversations.get(fil)?.messages
+  if (!historique) return false
+  const rang = historique.findIndex((m) => m.role === 'assistant' && m.turnId === tour)
+  return rang >= 0 && repondALaPersonne(historique, rang, auteursDuFil(fil, historique).humains)
+}
+
+function parolesDuFil(os: SourcePublication, fil: string, courante?: string): ParolesDuFil {
+  const historique = os.conversations.get(fil)?.messages
+  if (!historique) return { humaines: [], tours: [] }
+  const { tours, humaines, humains } = auteursDuFil(fil, historique, courante)
+  return { tours, humaines, declare: refusDeclare(historique, humains) }
 }
 
 type Motif = Exclude<

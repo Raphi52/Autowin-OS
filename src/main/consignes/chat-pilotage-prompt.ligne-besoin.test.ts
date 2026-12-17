@@ -5,6 +5,7 @@ import {
   CONSIGNE_LIGNE_BESOIN
 } from './chat-pilotage-prompt'
 import { interdictionDeclaree, lireLigneBesoin } from '../../shared/ligne-besoin'
+import { consignePhaseEnAttente } from '../agent-pilot/phase-apres-grow'
 
 describe('consigne de la ligne de besoin (carte des besoins, lot 2)', () => {
   const lecture = [
@@ -30,6 +31,15 @@ describe('consigne de la ligne de besoin (carte des besoins, lot 2)', () => {
     expect(CONSIGNE_LIGNE_BESOIN).toMatch(
       /AVANT les lignes `AUTOWIN_PROMPT_V1` ou `AUTOWIN_FIN_V1`/u
     )
+  })
+
+  it('demande la ligne avant le départ du travail, y compris pour /build après grow', () => {
+    const phrase = CONSIGNE_LIGNE_BESOIN.split(/(?<=\.)\s+/u).find((texte) =>
+      /AUTOWIN_BESOIN_V1.*avant.*orchestrate/iu.test(texte)
+    )
+    expect(phrase).toBeDefined()
+    expect(phrase!.length).toBeLessThanOrEqual(200)
+    expect(consignePhaseEnAttente('build')).toContain(phrase)
   })
 
   it('enseigne en une phrase courte les deux suffixes que le code sait lire', () => {
