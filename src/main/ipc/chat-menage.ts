@@ -41,7 +41,7 @@ export function demarrerLeMenageDuChat(
   ctx: ContexteIpcChat,
   deps: DependancesMenageDuChat
 ): MenageDuChat {
-  const { activeChatTurns, appDataRoot, broadcast, os } = ctx
+  const { activeChatTurns, appDataRoot, broadcast, os, publicationsEnVol } = ctx
   const { dossierDesRetours, dossierDesCopiesDeFil } = deps
   /**
    * Le balayage des copies d'agent abandonnées, RÉPÉTÉ pendant la session et non plus au seul démarrage.
@@ -192,11 +192,25 @@ export function demarrerLeMenageDuChat(
                 }
               }
             },
-            // Le fil avait dit « Autowin retentera » : il lui dit maintenant que c'est entré.
+            envoisCoupes: {
+              enCours: (fil) => publicationsEnVol.enCours(fil),
+              dernierTour: (fil) =>
+                os.conversations
+                  .get(fil)
+                  ?.messages.findLast((m) => m.role === 'assistant' && m.turnId)?.turnId,
+              retenir: async (fil, tour) => {
+                const rapport = await os.refuserLaPublication(
+                  { conversationId: fil, turnId: tour },
+                  'Autowin s’est fermé avant cet envoi, puis un autre tour a commencé sans finir'
+                )
+                if (rapport) broadcast({ type: 'refresh', scope: 'chat', convId: fil })
+              }
+            },
+            // Refusé ou coupé, le fil l'attendait : il apprend que c'est entré.
             annoncerLaReprise: (tache) => {
               os.conversations.append(tache, {
                 role: 'assistant',
-                content: 'Le travail refusé à la fin du tour est entré dans main.'
+                content: 'Le travail resté en attente à la fin du tour est entré dans main.'
               })
               broadcast({ type: 'refresh', scope: 'chat', convId: tache })
             },

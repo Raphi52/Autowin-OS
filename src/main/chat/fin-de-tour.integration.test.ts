@@ -24,6 +24,7 @@ import { AppCommandBus } from '../commands/commands'
 import { armerCopieALaDemande } from '../copies/copie-a-la-demande-app'
 import { dossierDeLectureDuFil } from '../conversations/bascule-dossier-conversation'
 import { creerLeDossierDuTour } from '../ipc/chat-dossier-du-tour'
+import { demarrerLeMenageDuChat } from '../ipc/chat-menage'
 import { creerLeTourDuChat } from '../ipc/chat-tour'
 import {
   creerDepotJetable,
@@ -46,7 +47,13 @@ import { creerAvisAvantTour } from './avis-avant-tour'
 import { createRunPilotChat } from './run-pilot-chat'
 
 vi.mock('electron', () => ({
-  app: { getPath: () => '', isPackaged: false, getVersion: () => '0.0.0', on: vi.fn() },
+  app: {
+    getPath: () => '',
+    getAppPath: () => '',
+    isPackaged: false,
+    getVersion: () => '0.0.0',
+    on: vi.fn()
+  },
   BrowserWindow: { getAllWindows: () => [] },
   ipcMain: { handle: vi.fn(), on: vi.fn() },
   Notification: class {},
@@ -276,7 +283,11 @@ async function ouvrirApp(options: { copieParFil?: boolean; controle?: boolean } 
     await demonterOs(os, jetable)
   })
 
-  async function tour(demande: string, appels: Appel[], politique: { fond?: boolean } = {}) {
+  async function tour(
+    demande: string,
+    appels: Appel[],
+    politique: { fond?: boolean; coupee?: boolean } = {}
+  ) {
     modele.appels.push(...appels)
     const avant = modele.consignes.length
     const passes = (os.conversations.get(id)?.messages ?? []).map((m) => ({
@@ -291,7 +302,7 @@ async function ouvrirApp(options: { copieParFil?: boolean; controle?: boolean } 
       undefined,
       politique.fond ? { background: true, readOnly: false, maxIterations: 6 } : undefined
     )
-    await publicationFinie()
+    if (!politique.coupee) await publicationFinie()
     return { ...resultat, appels: modele.consignes.slice(avant) }
   }
   /** La publication suit le tour sans le retenir : elle se constate, elle ne se devine pas. */
@@ -303,7 +314,29 @@ async function ouvrirApp(options: { copieParFil?: boolean; controle?: boolean } 
     // L'annonce dans le fil suit le rapport d'une microtâche.
     await new Promise((suite) => setTimeout(suite, 20))
   }
+  /** L'app se ferme : les envois qui attendaient leur tour en mémoire ne rendent jamais d'issue. */
+  function fermerAvantLEnvoi(): void {
+    vi.spyOn(os, 'publishChatTurn').mockReturnValueOnce(new Promise(() => undefined))
+  }
+  /** La première passe du ménage, cinq minutes après un démarrage. Rouverte, l'app n'a plus aucun envoi en mémoire. */
+  function passerLeMenage({ rouverte }: { rouverte: boolean }): void {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] })
+    try {
+      demarrerLeMenageDuChat(
+        (rouverte ? { ...ctx, publicationsEnVol: creerSuiviDesPublications() } : ctx) as never,
+        {
+          dossierDesRetours: () => join(racine, 'retours-de-tour'),
+          dossierDesCopiesDeFil: () => join(racine, 'copies-de-fil')
+        }
+      )
+      vi.advanceTimersByTime(5 * 60_000)
+    } finally {
+      vi.useRealTimers()
+    }
+  }
   return {
+    fermerAvantLEnvoi,
+    passerLeMenage,
     os,
     bus,
     id,
@@ -475,5 +508,46 @@ describe('sans preuve, rien ne part', () => {
       await app.rendreLeControle()
       expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
     })
+  })
+})
+
+describe('l’app se ferme avant que le travail du tour parte', () => {
+  const coupe = async () => {
+    const app = await ouvrirApp()
+    app.fermerAvantLEnvoi()
+    await app.tour(DEMANDE, [corrige()], { coupee: true })
+    expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
+    return app
+  }
+
+  it('rouverte, elle le fait entrer et le dit dans le fil', async () => {
+    const app = await coupe()
+    app.passerLeMenage({ rouverte: true })
+    // Une entrée complète, contrôles compris : le même délai que `publicationFinie`.
+    await vi.waitFor(() => expect(app.avis()).toContain('est entré dans main'), { timeout: 60_000 })
+    expect(app.etat()).toEqual({ dossier: true, branche: true, distant: false })
+  })
+
+  it('un tour plus récent, coupé lui aussi, a pu écrire à moitié : rien n’entre, et le fil le dit', async () => {
+    const app = await coupe()
+    app.os.conversations.beginTurn(
+      app.id,
+      { content: 'Ajoute le titre.' },
+      { turnId: 'tour-suivant' }
+    )
+    app.passerLeMenage({ rouverte: true })
+    await vi.waitFor(() => expect(app.avis()).toContain('Envoi refusé'), { timeout: 20_000 })
+    expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
+    expect(readFileSync(join(app.copie()!, FICHIER), 'utf8')).toBe(APRES)
+  })
+
+  it('un envoi qui attend encore son tour dans l’app ouverte n’est pas doublé', async () => {
+    const app = await coupe()
+    const entrer = vi.spyOn(app.bus, 'verifierAvantPublication')
+    app.passerLeMenage({ rouverte: false })
+    await new Promise((suite) => setTimeout(suite, 3_000))
+    expect(entrer).not.toHaveBeenCalled()
+    expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
+    expect(app.avis()).not.toMatch(/est entré dans main|Envoi refusé/)
   })
 })

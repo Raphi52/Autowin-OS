@@ -17,6 +17,8 @@ export interface SuiviDesPublications {
   debut(conversationId: string): () => void
   /** Les conversations dont une publication tourne encore, sans doublon. */
   conversations(): string[]
+  /** Cette conversation a-t-elle une publication sans issue ? Sans plafond : une longue attente reste une attente. */
+  enCours(conversationId: string): boolean
 }
 
 export function creerSuiviDesPublications(
@@ -37,6 +39,7 @@ export function creerSuiviDesPublications(
       return [
         ...new Set([...enCours].filter((p) => p.depuis > limite).map((p) => p.conversationId))
       ]
-    }
+    },
+    enCours: (conversationId) => [...enCours].some((p) => p.conversationId === conversationId)
   }
 }

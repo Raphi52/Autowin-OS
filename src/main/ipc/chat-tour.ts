@@ -34,6 +34,8 @@ import { defaultGitRunner, type AutoCloseReport } from '../runs/run-autoclose'
 import { creerNotifieurDeFinDeTour } from '../app/notification-fin-de-tour'
 import { photographierLeCode } from '../git/photo-du-code'
 import { inscrireCopieALaDemande } from '../copies/copie-a-la-demande-app'
+import { engagerLEnvoi } from '../copies/copie-de-tache'
+import { ensureAutowinAppData } from '../app/app-data'
 import { branchesARattacher } from '../store/conversations'
 import type { DossierDuTourDuChat } from './chat-dossier-du-tour'
 import type {
@@ -344,6 +346,12 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
           })
           const publier = (reprise?: TravailEnAttente): Promise<AutoCloseReport | undefined> => {
             const finPublication = publicationsEnVol.debut(conversationId)
+            // Le redémarrage attend cet envoi, « Quitter » non : la fiche le fait reprendre à la réouverture.
+            const finDeLEnvoi = engagerLEnvoi(
+              ensureAutowinAppData(),
+              conversationId,
+              resultat.turnId
+            )
             const rapportDuTour = os.publishChatTurn({
               conversationId,
               turnId: resultat.turnId,
@@ -416,6 +424,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
               })
               .catch((error) => console.warn('[enchainement chat] publication impossible :', error))
               .finally(finPublication)
+              .finally(finDeLEnvoi)
             return rapportDuTour
           }
           const premier = publier()

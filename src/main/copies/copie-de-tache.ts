@@ -77,6 +77,14 @@ export const PREFIXE_EN_CREATION = 'en-creation__'
 export const PREFIXE_ENTREE_EN_ATTENTE = 'entree-en-attente__'
 
 /**
+ * La fiche d'un envoi de fin de tour engagé : posée avant qu'il attende son rang, retirée quand il a rendu son issue.
+ * La file des envois vit en mémoire et peut durer plus d'une demi-heure ; quitter l'app la vide. Sans fiche, le
+ * travail restait dans sa copie sans un mot, puisque la passe horaire ne refait que les entrées refusées.
+ * Elle porte le tour dont elle envoie le travail.
+ */
+export const PREFIXE_ENVOI_ENGAGE = 'envoi-engage__'
+
+/**
  * La photo d'une ouverture attend son résultat : rien ne part sans la copie. Un budget de tour (5 s)
  * la ferait échouer sur une machine chargée, avec un message qui accuserait le dépôt.
  */
@@ -353,8 +361,9 @@ async function ouvrirSansFile(
   try {
     mkdirSync(racineDesCopiesDeTaches(entree.dossierDeDonnees), { recursive: true })
     writeFileSync(fiche, '')
-    // Une copie neuve ne doit pas hériter d'une entrée refusée d'une copie disparue.
+    // Une copie neuve ne doit pas hériter d'une entrée refusée ou coupée d'une copie disparue.
     effacerLaFicheEntreeEnAttente(entree.dossierDeDonnees, entree.tache)
+    oublierLEnvoiEngage(entree.dossierDeDonnees, entree.tache)
     await ouvrirCopieDeLaPhoto({
       dossier: entree.depot,
       sha: photo.sha,
@@ -1217,6 +1226,57 @@ export function uneEntreeEstEnAttente(dossierDeDonnees: string, tache: string): 
 function effacerLaFicheEntreeEnAttente(dossierDeDonnees: string, tache: string): void {
   const fiche = ficheEntreeEnAttente(dossierDeDonnees, tache)
   if (existsSync(fiche)) unlinkSync(fiche)
+}
+
+function ficheEnvoiEngage(dossierDeDonnees: string, tache: string): string {
+  return join(racineDesCopiesDeTaches(dossierDeDonnees), `${PREFIXE_ENVOI_ENGAGE}${tache}`)
+}
+
+/**
+ * Note sur le disque que l'envoi du travail de ce tour commence ; rend le geste qui note sa fin. Une tâche sans copie
+ * n'a rien à reprendre ici. Une fiche qui ne s'écrit pas ne retient jamais l'envoi lui-même.
+ */
+export function engagerLEnvoi(dossierDeDonnees: string, tache: string, tour: string): () => void {
+  const copie = emplacementDeLaCopie(dossierDeDonnees, tache)
+  if (!copie || !existsSync(copie)) return () => undefined
+  try {
+    writeFileSync(ficheEnvoiEngage(dossierDeDonnees, tache), tour)
+  } catch (erreur) {
+    console.warn('[copies] envoi engagé non noté :', tache, message(erreur))
+  }
+  return () => {
+    // Le tour suivant a pu engager le sien entre-temps : sa fiche reste.
+    if (tourDeLEnvoiEngage(dossierDeDonnees, tache) === tour)
+      oublierLEnvoiEngage(dossierDeDonnees, tache)
+  }
+}
+
+/** Le tour dont l'envoi est engagé ; `undefined` si aucun ne l'est. */
+export function tourDeLEnvoiEngage(dossierDeDonnees: string, tache: string): string | undefined {
+  const fiche = ficheEnvoiEngage(dossierDeDonnees, tache)
+  return existsSync(fiche) ? readFileSync(fiche, 'utf8') : undefined
+}
+
+export function oublierLEnvoiEngage(dossierDeDonnees: string, tache: string): void {
+  const fiche = ficheEnvoiEngage(dossierDeDonnees, tache)
+  if (existsSync(fiche)) unlinkSync(fiche)
+}
+
+/**
+ * Un envoi coupé devient une entrée en attente, sur ce que la copie porte maintenant : la passe horaire la refait
+ * avec les mêmes contrôles qu'une entrée refusée. L'appelant a établi qu'aucun tour n'a écrit depuis.
+ */
+export function mettreLEnvoiCoupeEnAttente(entree: EntreeDeCopie): Promise<void> {
+  return enFile(entree.dossierDeDonnees, async () => {
+    const { dossierDeDonnees, tache } = entree
+    const copie = emplacementDeLaCopie(dossierDeDonnees, tache)
+    if (copie && existsSync(copie))
+      writeFileSync(
+        ficheEntreeEnAttente(dossierDeDonnees, tache),
+        await arbreDeLaCopie(copie, await gitDeLaPrimitive(entree))
+      )
+    oublierLEnvoiEngage(dossierDeDonnees, tache)
+  })
 }
 
 /** Une reprise ne réarme jamais sa propre attente et ne peut pas adopter un travail plus récent. */

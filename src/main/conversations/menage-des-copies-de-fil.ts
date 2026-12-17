@@ -15,10 +15,13 @@ import { raisonDeLErreur as message } from '../../shared/raison-de-l-erreur'
 import {
   copieDUnAutreDepot,
   entrerLeTravailDeLaCopie,
+  mettreLEnvoiCoupeEnAttente,
+  oublierLEnvoiEngage,
   PREFIXE_EN_CREATION,
   PREFIXE_ENTREE_EN_ATTENTE,
   reprendreLesSuppressionsCoupees,
   retirerLaCopieDeTache,
+  tourDeLEnvoiEngage,
   uneEntreeEstEnAttente
 } from '../copies/copie-de-tache'
 import {
@@ -402,8 +405,37 @@ export interface EntreeDuMenageDesCopiesDeTaches {
   racinesHistoriqueCli?: (copie: string) => readonly string[]
   /** Le titre d'une entrée refaite par la passe, tiré des fichiers entrés. Absent : le titre par défaut de la primitive. */
   titreDuCommit?: (tache: string, fichiers: readonly string[]) => string
-  /** Appelé quand la passe fait entrer un travail que la porte avait refusé : le fil le dit à l'utilisateur. */
+  /** Appelé quand la passe fait entrer un travail que la porte avait refusé ou que la fermeture avait coupé. */
   annoncerLaReprise?: (tache: string) => void
+  /** Les envois coupés par une fermeture de l'app. Absent : leurs fiches restent, sans être lues. */
+  envoisCoupes?: {
+    /** L'envoi de ce fil attend-il encore dans l'app ouverte ? Alors il n'est pas coupé. */
+    enCours: (fil: string) => boolean
+    dernierTour: (fil: string) => string | undefined
+    /** Un tour plus récent a pu écrire à moitié dans la copie : rien n'entre, le fil le dit. */
+    retenir: (fil: string, tour: string) => Promise<void>
+  }
+}
+
+/** Un envoi engagé que plus rien ne porte en mémoire : l'app s'est fermée avant son issue. */
+async function reprendreLEnvoiCoupe(
+  entree: EntreeDuMenageDesCopiesDeTaches,
+  fil: string,
+  envois: NonNullable<EntreeDuMenageDesCopiesDeTaches['envoisCoupes']>
+): Promise<void> {
+  const { dossierDeDonnees, depot, runGit } = entree
+  const tour = tourDeLEnvoiEngage(dossierDeDonnees, fil)
+  if (tour === undefined || envois.enCours(fil)) return
+  if (envois.dernierTour(fil) === tour)
+    return mettreLEnvoiCoupeEnAttente({
+      dossierDeDonnees,
+      depot,
+      tache: fil,
+      sansDistant: true,
+      runGit
+    })
+  await envois.retenir(fil, tour)
+  oublierLEnvoiEngage(dossierDeDonnees, fil)
 }
 
 /**
@@ -452,11 +484,18 @@ export async function menageDesCopiesDeTaches(
     // la passe horaire refait l'entrée que la porte a refusée (fichier visé modifié), sans nouveau tour : sans
     // cette reprise, le travail restait dans la copie jusqu'au prochain tour du fil. Un travail jamais refusé n'est pas
     // touché, et une entrée refusée n'est refaite que si aucun tour de ce fil ne tourne.
-    if (
-      uneEntreeEstEnAttente(entree.dossierDeDonnees, nom) &&
+    const auRepos =
       !entree.tourEnCours(nom) &&
       !entree.lireFils().some((fil) => usageDeLaCopie(fil, chemin) && entree.tourEnCours(fil.id))
-    ) {
+    if (auRepos && entree.envoisCoupes) {
+      try {
+        await reprendreLEnvoiCoupe(entree, nom, entree.envoisCoupes)
+      } catch (erreur) {
+        bilan.echecs.push({ chemin, raison: `envoi coupé non repris : ${message(erreur)}` })
+        continue
+      }
+    }
+    if (auRepos && uneEntreeEstEnAttente(entree.dossierDeDonnees, nom)) {
       const titre = entree.titreDuCommit
       const verification = await entree.preparerReprise?.(nom, chemin)
       if (!verification || verification.refus) {

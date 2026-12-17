@@ -38,6 +38,8 @@ describe('publications en vol', () => {
     expect(suivi.conversations()).toEqual(['conv-1'])
     horloge += 1
     expect(suivi.conversations()).toEqual([])
+    // Elle n'a pourtant pas rendu son issue : la reprise au ménage la doublerait.
+    expect(suivi.enCours('conv-1')).toBe(true)
   })
 })
 

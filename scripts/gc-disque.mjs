@@ -436,7 +436,8 @@ export function ignoresParGit(depot) {
  * Noms que l'app pose elle-même dans la racine des copies (`src/main/copies/copie-de-tache.ts`,
  * `src/main/store/worktree-manager-copies.ts`) : ses propres passes les finissent.
  */
-const NOMS_POSES_PAR_L_APP = /^(?:a-supprimer__|en-creation__|entree-en-attente__|\.)/u
+const NOMS_POSES_PAR_L_APP =
+  /^(?:a-supprimer__|en-creation__|entree-en-attente__|envoi-engage__|\.)/u
 
 const estUnDossier = (chemin) => {
   try {
