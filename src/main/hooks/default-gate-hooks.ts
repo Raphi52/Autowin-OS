@@ -96,7 +96,8 @@ async function syncGateHooksHandler(ctx: HookContext): Promise<HookResult> {
       (await jetonsDeCauseParFichier(
         ctx.output,
         ctx.evidence,
-        Object.keys(editsPourFixGate ?? {})
+        Object.keys(editsPourFixGate ?? {}),
+        ctx.cwd
       ))
   })
   return violations.length
@@ -248,7 +249,9 @@ const JETON_DE_CAUSE = /\b(?:CausalHypothesis|fix-ok|check)\s*:/
 export async function jetonsDeCauseParFichier(
   texteDuRun: string | undefined,
   evidence: readonly ExecutionEvidence[] | undefined,
-  fichiersEdites: readonly string[]
+  fichiersEdites: readonly string[],
+  /** Le dossier du run : un chemin relatif s'y lit, jamais dans le dossier où tourne l'app. */
+  dossierDuRun: string = process.cwd()
 ): Promise<Record<string, boolean>> {
   const jetons: Record<string, boolean> = {}
   const norm = (f: string): string => f.replace(/\\/g, '/').trim()
@@ -318,8 +321,8 @@ export async function jetonsDeCauseParFichier(
     // un chemin absolu Windows (D:/AutoWinOS/src/main/x.ts), forme sous laquelle editsByFile
     // remonte souvent, ne pouvait JAMAIS etre credite : meme refus fix-gate rejoue 3 fois.
     if (jetons[f] || !/^(?:[A-Za-z]:)?[\w./-]+$/.test(f)) continue
-    if ((await lignesAjouteesAuDernierChangement(f)).some((l) => JETON_DE_CAUSE.test(l)))
-      jetons[f] = true
+    const ajoutees = await lignesAjouteesAuDernierChangement(f, dossierDuRun)
+    if (ajoutees.some((l) => JETON_DE_CAUSE.test(l))) jetons[f] = true
   }
   return jetons
 }
@@ -328,7 +331,10 @@ export async function jetonsDeCauseParFichier(
  * Les lignes AJOUTEES par le dernier changement d'un fichier : d'abord ce qui n'est pas encore
  * commite, sinon le dernier commit qui le touche. Sert a dater un jeton de cause.
  */
-async function lignesAjouteesAuDernierChangement(fichier: string): Promise<string[]> {
+async function lignesAjouteesAuDernierChangement(
+  fichier: string,
+  dossierDuRun: string
+): Promise<string[]> {
   // fix-ok: gels.jsonl — 17 gels du process principal venaient de ce `execFileSync('git')` (jusqu a
   // 4 appels git par fichier edite, sur le fil principal) : git passe desormais par `execFile`.
   // fix-ok: tour 4e502786-4887-4101-85b3-ea2dee304091 — un run s'execute dans un worktree
@@ -337,12 +343,15 @@ async function lignesAjouteesAuDernierChangement(fichier: string): Promise<strin
   // donc le depot QUI CONTIENT le fichier (-C), et toutes les refs (--all), pas le seul HEAD local.
   const surDisque = (() => {
     try {
-      return existsSync(fichier) ? resolve(fichier) : ''
+      // fix-ok: un chemin relatif se lisait dans le dossier de l'app, pas dans la copie du run : un
+      // jeton bien déposé restait invisible, et celui de la version publiée couvrait la copie.
+      const chemin = resolve(dossierDuRun, fichier)
+      return existsSync(chemin) ? chemin : ''
     } catch {
       return ''
     }
   })()
-  const dossier = surDisque ? dirname(surDisque) : process.cwd()
+  const dossier = surDisque ? dirname(surDisque) : dossierDuRun
   const cible = surDisque || fichier
   const git = (args: string[]): Promise<string> =>
     new Promise((ok) => {

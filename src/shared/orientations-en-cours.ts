@@ -157,6 +157,21 @@ export function deposerOrientation(
   io.ajouter(journal, JSON.stringify({ type: 'orientation', ...orientation }))
 }
 
+// La file du pilote ne transporte que du texte. Deux entrées identiques peuvent avoir des
+// auteurs différents. Leur provenance suit donc les positions et disparaît avec la file.
+const rangsAuto = new WeakMap<readonly string[], Set<number>>()
+
+export function marquerDerniereOrientationAuto(file: string[]): void {
+  const rangs = rangsAuto.get(file) ?? new Set<number>()
+  rangs.add(file.length - 1)
+  rangsAuto.set(file, rangs)
+}
+
+export function originesDesOrientations(file: readonly string[]): { rangsModeAuto?: number[] } {
+  const rangs = rangsAuto.get(file)
+  return rangs ? { rangsModeAuto: [...rangs] } : {}
+}
+
 /**
  * L'app sort `textes` de sa file (relus par la boucle pilote, ou rendus à l'écran en fin de tour) :
  * rend ceux que le contrôle n'a PAS déjà remis au modèle, et solde les autres dépôts encore en
@@ -198,16 +213,17 @@ export function solderOrientations(
   )
   const utilisees = new Set<string>()
   const rendus: string[] = []
-  for (const texte of textes) {
+  const automatiques = rangsAuto.get(textes)
+  for (const [rang, texte] of textes.entries()) {
     const ligne = deposees.find((l) => l.texte === texte && !utilisees.has(String(l.id)))
-    if (!ligne) {
-      rendus.push(texte)
-      continue
+    if (ligne) {
+      const id = String(ligne.id)
+      utilisees.add(id)
+      // Déjà remise au modèle par le contrôle : la rendre la ferait partir deux fois.
+      if (remisesParLeControle.has(id)) continue
     }
-    const id = String(ligne.id)
-    utilisees.add(id)
-    // Déjà remise au modèle par le contrôle : la relire ou la rendre la ferait partir deux fois.
-    if (!remisesParLeControle.has(id)) rendus.push(texte)
+    rendus.push(texte)
+    if (automatiques?.has(rang)) marquerDerniereOrientationAuto(rendus)
   }
   if (utilisees.size)
     io.ajouter(

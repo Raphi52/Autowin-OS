@@ -287,7 +287,7 @@ export type AppEvent =
    * jamais vu — « quand j'oriente ca oublie parfois » (2026-09-11). Le tour les renvoie desormais a
    * l'ecran, qui les remet en file : elles repartent comme un tour normal, et le fil le dit.
    */
-  | { type: 'directives-orphelines'; convId: string; textes: string[] }
+  | { type: 'directives-orphelines'; convId: string; textes: string[]; rangsModeAuto?: number[] }
   /**
    * Le CADRAGE remonte les affirmations sur lesquelles il repose SANS les avoir verifiees, au moment
    * ou la phase se termine — pas a la fin du run. Le run ne s'arrete pas : ce qui change, c'est que

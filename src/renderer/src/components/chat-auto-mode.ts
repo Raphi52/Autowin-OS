@@ -95,16 +95,22 @@ export function dernierTourEstUnScout(fil: readonly Msg[]): boolean {
 
 /** La DERNIERE demande de l'utilisateur — ce a quoi le tour courant repond. */
 export function texteDerniereDemande(fil: readonly Msg[]): string | null {
-  const dernier = [...fil].reverse().find((m) => m.role === 'user') as
-    Extract<Msg, { role: 'user' }> | undefined
-  return dernier?.content ?? null
+  // fix-ok: le rôle user seul prenait le texte libre de chat_send pour une demande humaine.
+  const dernier = fil.findLast(
+    (m) =>
+      m.role === 'user' &&
+      !m.orientation &&
+      !estMessageAutomatique(m) &&
+      !estEcritParLApp(m.content)
+  )
+  return dernier?.role === 'user' ? dernier.content : null
 }
 
 /** L'identité persistée survit au rechargement et à la pagination. Pour les anciens fils, on
  * compare les contenus qui portent la décision, sans état transitoire de rendu ni hash tronqué. */
 export function signatureTour(fil: readonly Msg[]): string | null {
   const reponse = reponseCourante(fil)
-  if (!reponse) return null
+  if (!reponse || reponse.origineEnAttente) return null
   // Réduction des événements sans identifiant (chat-view-model) : « pending » est
   // commun à TOUS ces tours, y compris au moment où leur réponse est terminée.
   if (reponse.turnId && reponse.turnId !== 'pending') return 'tour:' + reponse.turnId
@@ -330,7 +336,8 @@ export function derniereDemandeHumaine(fil: readonly Msg[]): string | null {
     const m = fil[rang]
     if (m.role !== 'user') continue
     const user = m as Extract<Msg, { role: 'user' }>
-    if (user.orientation) continue
+    // Une ancre recopiée dans un texte libre d'agent ne témoigne d'aucune demande humaine.
+    if (user.orientation || user.origine === 'agent') continue
     const nu = (user.content ?? '').trim()
     if (!nu) continue
     const relue = ANCRE_DEJA_ECRITE.exec(nu)?.[1]?.trim()
@@ -349,7 +356,9 @@ export function derniereDemandeHumaine(fil: readonly Msg[]): string | null {
 
 /** Le travail confié à ce fil par l'app ou par un agent : jamais une parole de la personne. */
 export function derniereMissionConfiee(fil: readonly Msg[]): string | null {
-  const mission = fil.findLast((m) => m.role === 'user' && estEcritParLApp(m.content))
+  const mission = fil.findLast(
+    (m) => m.role === 'user' && (m.origine === 'agent' || estEcritParLApp(m.content))
+  )
   return mission ? borner((mission as Extract<Msg, { role: 'user' }>).content.trim()) : null
 }
 
@@ -380,7 +389,7 @@ export function lectureDeLaDemande(
       genre: 'auto',
       texte: borner(nu.slice(0, nu.search(/\(Mode auto — /u)).trim(), max)
     }
-  if (estUneReleve(nu)) return { genre: 'auto', texte: borner(nu, max) }
+  if (m.origine === 'agent' || estUneReleve(nu)) return { genre: 'auto', texte: borner(nu, max) }
   // Écrite par Autowin, pas par l'utilisateur : une suite du travail coupé, jamais une demande.
   if (estUneRepriseApresQuota(nu)) return { genre: 'accord' }
   if (ACCORD_NU.test(replierAccord(nu))) return { genre: 'accord' }

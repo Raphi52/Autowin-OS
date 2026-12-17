@@ -17,7 +17,7 @@ import {
   useLotsDesFilsNonAffiches
 } from './chat-view-sortie-de-file'
 import * as tours from './chat-view-tours-vivants'
-import type { DirectiveReceipt, QueuedDirective, SendOptions } from './chat-view-types'
+import type { DirectiveReceipt, OrigineEnFile, SendOptions } from './chat-view-types'
 import { useDernierRendu, useRappelStable } from './dernier-rendu'
 import { titreDepuisPremierMessage } from './titre-conversation'
 
@@ -69,7 +69,7 @@ export type ToursEtEnvoiCtx = {
     text: string,
     mode?: 'btw' | undefined,
     attachments?: import('./chat-view-types').ChatAttachment[] | undefined,
-    origine?: Pick<QueuedDirective, 'lot' | 'redemarrage'>
+    origine?: OrigineEnFile
   ) => void
   envoyerALaSuite: (id: string, textes: readonly string[]) => void
   followTailRef: React.RefObject<boolean>
@@ -231,7 +231,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
   const { pickSuggestion, planSelection, doitAutoLancerCandidats } = useChoixDesCandidats({
     ...rendu,
     filsAvecLotsRef,
-    orienter: (prompt) => void submitBtw(prompt, 'normal')
+    orienter: (prompt, options) => void submitBtw(prompt, 'normal', false, undefined, options)
   })
   /**
    * REPONDRE A UNE QUESTION `ask` — parite claude.exe : c'est un MESSAGE, jamais une orientation.

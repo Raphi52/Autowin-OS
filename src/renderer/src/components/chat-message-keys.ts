@@ -109,7 +109,7 @@ export function askReponseDuFil(messages: Msg[], index: number): string | undefi
   if (!decisions.length && !boutons.length) return undefined
   for (let i = index + 1; i < messages.length; i += 1) {
     const message = messages[i]
-    if (message.role !== 'user') continue
+    if (message.role !== 'user' || message.origine === 'agent') continue
     const texte = message.content ?? ''
     if (decisions.some((decision) => estUneReponseAuBloc(texte, decision))) return texte.trim()
     if (boutons.includes(normaliserPrompt(texte))) return texte.trim()
@@ -123,7 +123,7 @@ export function askReponseDuFil(messages: Msg[], index: number): string | undefi
  * et les compter comme des réponses fermait les questions encore ouvertes.
  */
 function estUneReponse(message: Msg): boolean {
-  return message.role === 'user' && (message as { orientation?: boolean }).orientation !== true
+  return message.role === 'user' && !message.orientation && message.origine !== 'agent'
 }
 
 /**

@@ -1,5 +1,6 @@
 import { commandeNonInjectable } from '../skills/skill-routing'
 import { MOTIF_STOP_DU_CHAT } from '../../shared/arret-par-stop'
+import { marquerDerniereOrientationAuto } from '../../shared/orientations-en-cours'
 import { ipcMain } from 'electron'
 import { enregistrerDirectiveDansLeFil } from '../chat/directive-dans-le-fil'
 import { responseDisplayedTrace } from '../activity/response-displayed-trace'
@@ -66,8 +67,15 @@ export function registerTourEnCoursIpc(ctx: ContexteIpcChat): void {
   // au prochain point d'itération (pilotage continu, sans attendre la fin du tour).
   ipcMain.handle(
     'os:pilotChat:inject',
-    async (event, rawConversationId: string, rawDirective: string, rawAttachments?: unknown) => {
+    async (
+      event,
+      rawConversationId: string,
+      rawDirective: string,
+      rawAttachments?: unknown,
+      origine?: unknown
+    ) => {
       assertTrustedRendererSender(event, 'Pilot chat directive')
+      if (origine !== undefined && origine !== 'mode-auto') return { ok: false }
       const conversationId = guardString(rawConversationId, 'conversationId')
       const directive = guardString(rawDirective, 'directive').trim()
       const jointes = guardAttachments(rawAttachments)
@@ -92,6 +100,7 @@ export function registerTourEnCoursIpc(ctx: ContexteIpcChat): void {
       const suffixe = jointes.length > 0 ? materializeClaudeAttachments(jointes).promptSuffix : ''
       const queued = pendingDirectives.get(conversationId) ?? []
       queued.push((directive || '(image envoyée sans texte)') + suffixe)
+      if (origine === 'mode-auto') marquerDerniereOrientationAuto(queued)
       pendingDirectives.set(conversationId, queued)
       // REMISE EN PLEIN APPEL : la boucle pilote ne relit la file qu'ENTRE deux appels ;
       // un appel du CLI Claude peut durer 16 minutes (tour 2e218711 : saisie ts

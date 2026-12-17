@@ -1299,7 +1299,8 @@ const api = {
   injectDirective: (
     conversationId: string,
     directive: string,
-    attachments?: ChatAttachment[]
+    attachments?: ChatAttachment[],
+    origine?: 'mode-auto'
   ): Promise<{
     ok: boolean
     messageId?: string
@@ -1307,7 +1308,7 @@ const api = {
     motif?: 'vide' | 'commande' | 'hors-tour'
     /** Commande de skill reconnue (`scout`, `judge`…) quand `motif` vaut `commande`. */
     commande?: string
-  }> => ipcRenderer.invoke('os:pilotChat:inject', conversationId, directive, attachments),
+  }> => ipcRenderer.invoke('os:pilotChat:inject', conversationId, directive, attachments, origine),
   /**
    * Le champ de saisie déclare, juste avant l'envoi, qu'une personne a TAPÉ « ultrathink » dans ce
    * texte. Sans cette déclaration, le mot ne monte la réflexion d'aucun tour.
@@ -1372,6 +1373,7 @@ const api = {
       hypotheses?: { affirmation: string; source: 'confiance' | 'besoin' }[]
       /** Orientations non lues a la fin d'un tour, renvoyees a l'ecran pour repartir en file (evenement `directives-orphelines`). */
       textes?: string[]
+      rangsModeAuto?: number[]
       /** Suite a envoyer dans ce fil, pressee sur la notification de fin de tour (evenement `suite-depuis-notification`). */
       texte?: string
     }) => void

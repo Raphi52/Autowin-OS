@@ -1,5 +1,9 @@
 // @vitest-environment happy-dom
-import { act } from 'react'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { CandidatsPickPanel } from './CandidatsPickPanel'
+import { enqueueMessage } from './chat-view-file-attente'
+import { brancherLeChatAuMontage } from './chat-view-montage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { agent, humain, monterLeBanc, piece, type BancDeLEnvoi } from './chat-view-envoi.harness'
 
@@ -1514,6 +1518,211 @@ describe('reprise d’une attente déjà en mémoire', () => {
 })
 
 describe('choix dans le fil', () => {
+  // Le panneau reçoit ici le résultat du contrôle de mandat. ChatView teste ce contrôle séparément.
+  async function panneau(autoLancer: boolean, plusieurs = false): Promise<void> {
+    const conteneur = document.createElement('div')
+    const racine = createRoot(conteneur)
+    const candidats = (plusieurs ? ['Un', 'Deux', 'Trois', 'Quatre'] : ['Un']).map((titre) => ({
+      titre
+    }))
+    await act(async () =>
+      racine.render(
+        createElement(CandidatsPickPanel, {
+          candidats,
+          autoLancer,
+          texteScout: plusieurs ? 'CIBLES: 1, 2, 3, 4' : 'CIBLE: 1',
+          onPick: banc.hook.pickSuggestion,
+          onPlan: banc.hook.planSelection
+        })
+      )
+    )
+    if (!autoLancer)
+      await act(async () =>
+        conteneur.querySelector<HTMLButtonElement>('[data-testid="cpick-lancer"]')!.click()
+      )
+    await laisserFinir()
+    await act(async () => racine.unmount())
+  }
+
+  async function preparerPanneau(
+    occupe: boolean,
+    refus = false
+  ): Promise<ReturnType<typeof vi.fn>> {
+    const journal = vi.fn()
+    banc = monterLeBanc({
+      occupes: occupe ? ['c1'] : [],
+      api: refus
+        ? {
+            injectDirective: async () => ({ ok: false, motif: 'hors-tour' }),
+            plansDeLots: async () => ({ ok: false, erreur: 'fil de lot', repli: true })
+          }
+        : {},
+      ctx: {
+        journaliserSaisie: journal,
+        enqueueMessage: (...args) => enqueueMessage(banc.ctx, ...args)
+      }
+    })
+    banc.ctx.toursAutoRef.current.set('c1', 3)
+    await banc.monter()
+    return journal
+  }
+
+  it.each([true, false])('même piste en envoi direct, clic automatique %s', async (auto) => {
+    const journal = await preparerPanneau(false)
+    await panneau(auto)
+    expect(journal).toHaveBeenCalledExactlyOnceWith(
+      'c1',
+      expect.stringContaining('Un'),
+      'message',
+      auto ? 'mode-auto' : undefined
+    )
+    expect(banc.ctx.toursAutoRef.current.get('c1')).toBe(auto ? 4 : undefined)
+  })
+
+  it.each([true, false])('orientation acceptée, clic automatique %s', async (auto) => {
+    const journal = await preparerPanneau(true)
+    const injection = vi.spyOn(window.api, 'injectDirective')
+    await panneau(auto)
+    expect(journal.mock.calls).toHaveLength(1)
+    expect(journal.mock.calls[0].slice(0, 3)).toEqual([
+      'c1',
+      expect.stringContaining('Un'),
+      'orientation'
+    ])
+    expect(journal.mock.calls[0][3]).toBe(auto ? 'mode-auto' : undefined)
+    expect(injection.mock.calls[0][3]).toBe(auto ? 'mode-auto' : undefined)
+    expect(banc.ctx.queueRef.current.has('c1')).toBe(false)
+  })
+
+  it.each([true, false])('orientation refusée puis file, clic automatique %s', async (auto) => {
+    const journal = await preparerPanneau(true, true)
+    await panneau(auto)
+    expect(banc.ctx.queueRef.current.get('c1')).toHaveLength(1)
+    banc.ctx.busyConversationsRef.current.delete('c1')
+    await banc.redessiner()
+    const texte = journal.mock.calls[0][1]
+    const origine = auto ? 'mode-auto' : undefined
+    expect(journal.mock.calls).toEqual([
+      ['c1', texte, 'orientation', origine],
+      ['c1', texte, 'message', origine]
+    ])
+    expect(banc.ctx.toursAutoRef.current.get('c1')).toBe(auto ? 4 : 3)
+  })
+
+  it('sélection automatique acceptée en plan : une seule trace, aucun message de repli', async () => {
+    const journal = await preparerPanneau(false)
+    await panneau(true, true)
+    expect(banc.releve().filter((l) => l.startsWith('api.plansDeLots('))).toHaveLength(1)
+    expect(journal).toHaveBeenCalledExactlyOnceWith(
+      'c1',
+      expect.stringContaining('4 pistes'),
+      'message',
+      'mode-auto'
+    )
+    expect(banc.ctx.queueRef.current.has('c1')).toBe(false)
+  })
+
+  it('plan lancé à la main : aucun envoi automatique', async () => {
+    const journal = await preparerPanneau(false)
+    await panneau(false, true)
+    expect(banc.releve().filter((l) => l.startsWith('api.plansDeLots('))).toHaveLength(1)
+    expect(journal).not.toHaveBeenCalled()
+    expect(banc.ctx.queueRef.current.has('c1')).toBe(false)
+  })
+
+  it.each([true, false])('repli du plan puis sortie de file, clic automatique %s', async (auto) => {
+    const journal = await preparerPanneau(false, true)
+    await panneau(auto, true)
+    expect(banc.ctx.queueRef.current.get('c1')).toHaveLength(1)
+    await banc.redessiner({ busy: true })
+    await banc.redessiner({ busy: false })
+    const origine = auto ? 'mode-auto' : undefined
+    expect(journal.mock.calls.map((appel) => appel.slice(2))).toEqual([
+      ['message', origine],
+      ['message', origine]
+    ])
+    expect(banc.ctx.toursAutoRef.current.get('c1')).toBe(auto ? 5 : undefined)
+  })
+
+  type Ecoute = Parameters<typeof window.api.onAppEvent>[0]
+  function ecouterLeRetour(): { recevoir: Ecoute; retirer: () => void } {
+    let recevoir!: Ecoute
+    Object.assign(window.api, {
+      appState: async () => ({}),
+      onAppEvent: (ecoute: typeof recevoir) => {
+        recevoir = ecoute
+        return vi.fn()
+      }
+    })
+    // fix-ok: la sortie immédiate sur directives-orphelines perdait le mode auto du lot en tête.
+    const retirer = brancherLeChatAuMontage({
+      ...banc.ctx,
+      recevoirElementCibleRef: { current: null },
+      refreshConvs: async () => {},
+      refreshFiches: async () => {},
+      refreshRuns: async () => {},
+      relirePlansRef: { current: vi.fn() },
+      rendreLaFileAuComposer: vi.fn(),
+      repriseDemarrageRef: { current: null },
+      runDuCadrageRef: { current: {} },
+      setCadrageReplie: vi.fn(),
+      setComptesClaude: vi.fn(),
+      setDefaultWorkspace: vi.fn(),
+      setFilDuMontagePose: vi.fn(),
+      setHypothesesCadrage: vi.fn(),
+      setLiveRuns: vi.fn(),
+      send: banc.hook.sendRef.current
+    })
+    return { recevoir, retirer }
+  }
+
+  // fix-ok: deux orientations identiques rendues sans leur rang donnaient deux frappes au journal.
+  it('même texte rendu deux fois, seule la première orientation vient du clic automatique', async () => {
+    const journal = await preparerPanneau(true)
+    await panneau(true)
+    const texte = journal.mock.calls[0][1]
+    banc.ctx.busyConversationsRef.current.delete('c1')
+    await banc.redessiner()
+    const { recevoir, retirer } = ecouterLeRetour()
+    try {
+      await act(async () =>
+        recevoir({
+          type: 'directives-orphelines',
+          convId: 'c1',
+          textes: [texte, texte],
+          rangsModeAuto: [0]
+        })
+      )
+      await banc.redessiner({ busy: true })
+      await banc.redessiner({ busy: false })
+      expect(journal.mock.calls).toEqual([
+        ['c1', texte, 'orientation', 'mode-auto'],
+        ['c1', texte, 'message', 'mode-auto'],
+        ['c1', texte, 'message', undefined]
+      ])
+    } finally {
+      retirer()
+    }
+  })
+
+  it('une orientation rendue par le pilote libère aussi la tête automatique avec son origine', async () => {
+    const journal = await preparerPanneau(false, true)
+    await panneau(true, true)
+    const { recevoir, retirer } = ecouterLeRetour()
+    try {
+      await act(async () =>
+        recevoir({ type: 'directives-orphelines', convId: 'c1', textes: ['Autre demande'] })
+      )
+      expect(journal.mock.calls.map((appel) => appel.slice(2))).toEqual([
+        ['message', 'mode-auto'],
+        ['message', 'mode-auto']
+      ])
+      expect(banc.ctx.queueRef.current.get('c1')?.map((e) => e.text)).toEqual(['Autre demande'])
+    } finally {
+      retirer()
+    }
+  })
+
   it('sélection en lots : le premier part, les suivants attendent en vue', async () => {
     banc = monterLeBanc()
     await banc.monter()

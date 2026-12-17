@@ -61,6 +61,7 @@ import {
 } from './ultrathink-du-tour'
 import type { IssueDuTour } from '../../shared/plan-de-lots'
 import { solderOrientationsDuFil } from '../conversations/orientations-en-cours-app'
+import { originesDesOrientations } from '../../shared/orientations-en-cours'
 import { DepensesDuPilote, TraceDuPilote } from './pilot-activite'
 import {
   EvenementsDuPilote,
@@ -851,7 +852,12 @@ function rendreOrientations(deps: RunPilotChatDeps, conversationId: string): voi
   // Un « ultrathink » tapé que ce tour n'a pas lu repart avec son message : le tour neuf monte.
   rendreUltrathinkTape(conversationId, orphelines)
   if (orphelines.length) {
-    broadcast({ type: 'directives-orphelines', convId: conversationId, textes: orphelines })
+    broadcast({
+      type: 'directives-orphelines',
+      convId: conversationId,
+      textes: orphelines,
+      ...originesDesOrientations(orphelines)
+    })
   }
 }
 

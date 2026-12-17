@@ -16,7 +16,11 @@ import { promptDuClic } from './bouton-prompt-html'
 import { Markdown } from './Markdown'
 import { MessageDuFil, identiteDeLaReponse } from './message-du-fil'
 import { SuggestionGrid } from './SuggestionGrid'
-import { CandidatsPickPanel, type IssuePlanDeSelection } from './CandidatsPickPanel'
+import {
+  CandidatsPickPanel,
+  type ChoisirPistes,
+  type IssuePlanDeSelection
+} from './CandidatsPickPanel'
 import { AskDecisionBlock } from './AskDecision'
 import { JugesPanel, JugesPanelEnDirect } from './JugesPanel'
 import { ArtifactPreview } from './ArtifactPreview'
@@ -518,7 +522,7 @@ const LigneDuFil = memo(
     onRevenir?: (messageId: string) => void
     onOpenImage?: (image: { src: string; name: string }) => void
     /** `suite` : les lots suivants d'une sélection de candidats scout, envoyés un par tour. */
-    onPickSuggestion?: (prompt: string, suite?: readonly string[]) => void
+    onPickSuggestion?: ChoisirPistes
     /** Une sélection de candidats en plusieurs lots part en super conversation. */
     onPlanSelection?: (selection: SelectionAPlanifier) => Promise<IssuePlanDeSelection>
     /** Mode auto : le panneau de candidats appuie lui-meme sur son bouton avec le choix du scout. */
@@ -816,7 +820,7 @@ const LigneDuFil = memo(
               message.parts.flatMap((p) => (p.kind === 'text' ? [p.text] : []))
             )
           }
-          onPick={(prompt, suite) => onPickSuggestion?.(prompt, suite)}
+          onPick={onPickSuggestion}
           {...(onPlanSelection ? { onPlan: onPlanSelection } : {})}
         />
       ) : part.kind === 'error' ? (

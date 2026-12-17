@@ -10,7 +10,8 @@ import {
   hydraterFilStocke,
   type MessageStocke,
   memoriserContextes,
-  memoriserJauges
+  memoriserJauges,
+  traceSilentFailure
 } from './chat-view-outils'
 import { adopterLeTourPersiste, completerAvecHistorique } from './fil-affichable'
 import { lireOccupationEnCours, type ContexteStatique } from '../../../shared/contexte-detaille'
@@ -49,6 +50,71 @@ export type FluxDuPiloteCtx = {
     React.SetStateAction<Record<string, import('../../../shared/context-gauge').ContextGauge>>
   >
   setConversationBusy: (id: string, value: boolean) => void
+}
+
+/** Dans un fil déjà affiché, seule la demande du tour reçu peut manquer. Une relecture
+ * tardive ne doit ni écraser les deltas ni attribuer cette demande à un autre tour. */
+function avecDemandeDuTour(fil: Msg[], messages: MessageStocke[], tour: string): Msg[] {
+  const rang = fil.findIndex((m) => m.role === 'assistant' && m.turnId === tour)
+  const bulle = fil[rang]
+  if (bulle?.role !== 'assistant') return fil
+  const reponse = messages.find((m) => m.role === 'assistant' && m.turnId === tour)
+  if (!reponse) return fil
+  // Le dernier fragment peut précéder la lecture du parent. Rendre les deux ensemble
+  // empêche un mandat encore sans auteur de déclencher le panneau pendant cet intervalle.
+  const lu = bulle.origineEnAttente ? fil.with(rang, { ...bulle, origineEnAttente: false }) : fil
+  if (!reponse.parentMessageId) return lu
+  const parent = messages.find((m) => m.role === 'user' && m.messageId === reponse.parentMessageId)
+  if (!parent) return fil
+  const [demande] = hydraterFilStocke([parent, reponse])
+  const present = fil.findIndex((m) => m.messageId === parent.messageId)
+  if (present < 0) return lu.toSpliced(rang, 0, demande)
+  const avant = fil[present]
+  if (avant.role !== 'user' || demande.role !== 'user' || !demande.origine || avant.origine)
+    return lu
+  return lu.with(present, { ...avant, origine: demande.origine })
+}
+
+function avecHistoriqueDuTour(fil: Msg[], messages: MessageStocke[]): Msg[] {
+  const duStore = hydraterFilStocke(messages)
+  // La réponse en vol remplace l'amorce du même tour (actions déjà écrites, battements
+  // à venir). Seuls les tours clos et les demandes précèdent ensuite cette amorce.
+  const historique = duStore.filter((m) => m.role !== 'assistant' || m.done)
+  return completerAvecHistorique(historique, adopterLeTourPersiste(duStore, fil))
+}
+
+async function amorcerTourRecu(
+  { liveMessagesRef, publierFil }: Pick<FluxDuPiloteCtx, 'liveMessagesRef' | 'publierFil'>,
+  id: string,
+  tour?: string
+): Promise<void> {
+  const cache = liveMessagesRef.current.get(id)
+  const fil = cache ?? []
+  if (!fil.some((m) => m.role === 'assistant' && !m.done)) {
+    const amorce: Msg[] = [
+      ...fil,
+      {
+        role: 'assistant',
+        parts: [],
+        status: 'streaming',
+        done: false,
+        ...(tour && { turnId: tour }),
+        ...(cache && tour && { origineEnAttente: true })
+      }
+    ]
+    liveMessagesRef.current.set(id, amorce)
+    publierFil(id, amorce)
+  }
+  if (cache && !tour) return
+  const detail = (await window.api.conversation(id)) as { messages?: MessageStocke[] } | null
+  const messages = detail?.messages ?? []
+  const avant = liveMessagesRef.current.get(id)
+  if (!avant) return
+  const complet =
+    cache && tour ? avecDemandeDuTour(avant, messages, tour) : avecHistoriqueDuTour(avant, messages)
+  if (complet === avant) return
+  liveMessagesRef.current.set(id, complet)
+  publierFil(id, complet)
 }
 
 export function useFluxDuPilote(ctx: FluxDuPiloteCtx): void {
@@ -130,49 +196,9 @@ export function useFluxDuPilote(ctx: FluxDuPiloteCtx): void {
       if (!busyConversationsRef.current.has(conversationId)) {
         if (e.kind === 'done' || e.kind === 'error') return
         setConversationBusy(conversationId, true)
-        // Le cache live fait AUTORITÉ à la réouverture (`loadConv` le préfère au store). S'il est
-        // ABSENT ici, l'amorce ci-dessous en ferait un fil réduit au seul tour en cours : la
-        // conversation rouvrait TRONQUÉE de tout son historique. D'où l'amorce du cache
-        // depuis le store, faite AVANT d'y écrire l'amorce du tour.
-        const cacheAbsent = !liveMessagesRef.current.has(conversationId)
-        const fil = liveMessagesRef.current.get(conversationId) ?? []
-        if (!fil.some((message) => message.role === 'assistant' && !message.done)) {
-          const amorce = [
-            ...fil,
-            { role: 'assistant', content: '', parts: [], status: 'streaming' } as unknown as Msg
-          ]
-          liveMessagesRef.current.set(conversationId, amorce)
-          publierFil(conversationId, amorce)
-        }
-        // L'HISTORIQUE — dont le MESSAGE ENVOYÉ du tour — vit dans le store, pas dans les événements :
-        // sans ce rattrapage, le fil montrait la réponse sans la demande (« j'ai pas vu le message
-        // envoyé », 14/08), et le cache tronquait la conversation à la réouverture.
-        // On met le fil persisté en tête du fil adopté, sans écraser les patchs déjà arrivés.
-        if (cacheAbsent) {
-          void window.api
-            .conversation(conversationId)
-            .then((conversation) => {
-              const duStore = hydraterFilStocke(
-                (conversation as { messages?: MessageStocke[] })?.messages ?? []
-              )
-              const historique = duStore.filter(
-                // Un tour en vol peut être persisté NON CLOS : il ferait doublon avec l'amorce.
-                (message) => message.role !== 'assistant' || (message as AsstMsg).done === true
-              )
-              const avant = liveMessagesRef.current.get(conversationId) ?? []
-              // ... mais ce tour persisté porte ce que l'amorce n'a pas (réponse écrite, action
-              // `orchestrate` que visent les battements) : il DEVIENT l'amorce.
-              const courant = adopterLeTourPersiste(duStore, avant)
-              // Decide sur l'IDENTITE, pas sur « il y a un message utilisateur » : cette heuristique
-              // abandonnait l'historique des qu'un message etait tape pendant la lecture du store, et
-              // le fil restait tronque a son dernier tour (saisie ts=1788413114634).
-              const complet = completerAvecHistorique(historique, courant)
-              if (complet === avant) return
-              liveMessagesRef.current.set(conversationId, complet)
-              publierFil(conversationId, complet)
-            })
-            .catch(() => {})
-        }
+        void amorcerTourRecu({ liveMessagesRef, publierFil }, conversationId, e.turnId).catch(
+          (erreur: unknown) => traceSilentFailure('amorce-tour', erreur)
+        )
       }
       if (e.kind === 'done' || e.kind === 'error') setConversationBusy(conversationId, false)
       /*

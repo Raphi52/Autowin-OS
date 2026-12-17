@@ -2,6 +2,9 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { ipcMain } from 'electron'
+import { registerTourEnCoursIpc } from '../ipc/chat-tour-en-cours'
+import { solderOrientations } from '../../shared/orientations-en-cours'
 import { ConversationStore } from '../store/conversations'
 import { createRunPilotChat, type RunPilotChatDeps } from './run-pilot-chat'
 
@@ -18,16 +21,30 @@ const solde = vi.hoisted(() => ({
   appels: [] as Array<{ fil: string; textes: string[]; par: string }>
 }))
 vi.mock('../conversations/orientations-en-cours-app', () => ({
+  deposerOrientationDuFil: vi.fn(),
   solderOrientationsDuFil: (fil: string, textes: string[], par: string) => {
     solde.appels.push({ fil, textes: [...textes], par })
-    return textes.filter((t) => t !== 'déjà remise par le contrôle')
+    return solderOrientations(
+      { lire: () => '', ajouter: vi.fn() },
+      'journal',
+      fil,
+      textes,
+      2000,
+      'rendue',
+      () => [
+        { type: 'orientation', fil, id: 'a', texte: 'déjà remise par le contrôle' },
+        { type: 'solde', fil, ids: ['a'], par: 'controle' }
+      ]
+    )
   }
 }))
 vi.mock('electron', () => ({
+  ipcMain: { handle: vi.fn() },
   BrowserWindow: { getAllWindows: () => [] },
   app: { getPath: () => '', isPackaged: false, getVersion: () => '0.0.0' }
 }))
 vi.mock('../app/renderer-emit', () => ({ emitToLiveWindows: () => {} }))
+vi.mock('../ipc/ipc-senders', () => ({ assertTrustedRendererSender: vi.fn() }))
 
 function souple(): never {
   const fn = (): unknown => souple()
@@ -48,15 +65,31 @@ const avecRepli = <T extends object>(propres: T): T =>
   })
 
 describe('fin de tour — orientations déjà remises par le contrôle', () => {
-  it('ne rend à l’écran que celles que le modèle n’a jamais lues', async () => {
+  it.each([false, true])('ne rend que les orientations non lues, clic auto %s', async (auto) => {
+    solde.appels.length = 0
+    vi.mocked(ipcMain.handle).mockClear()
     let t = 1000
     const store = new ConversationStore(() => t++)
     const fil = store.create({ title: 'B', provider: 'codex' })
     const pendingDirectives = new Map<string, string[]>()
+    registerTourEnCoursIpc({
+      pendingDirectives,
+      os: { conversations: store },
+      broadcast: vi.fn(),
+      activeChatTurns: { waitForActive: async () => true }
+    } as unknown as Parameters<typeof registerTourEnCoursIpc>[0])
+    const injecter = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([nom]) => nom === 'os:pilotChat:inject')![1]
+    await expect(
+      injecter({} as never, fil.id, 'jamais lue', undefined, 'inconnue')
+    ).resolves.toEqual({ ok: false })
+    expect(pendingDirectives.has(fil.id)).toBe(false)
     const pilot = {
       chat: vi.fn(async (_messages: unknown, surEvenement: (e: unknown) => void) => {
-        // Deux orientations arrivent pendant l'appel ; le contrôle a remis la première.
-        pendingDirectives.set(fil.id, ['déjà remise par le contrôle', 'jamais lue'])
+        // fix-ok: la première orientation déjà lue décale le rang du clic auto rendu à l'écran.
+        pendingDirectives.set(fil.id, ['déjà remise par le contrôle'])
+        await injecter({} as never, fil.id, 'jamais lue', undefined, auto ? 'mode-auto' : undefined)
         surEvenement({ kind: 'done', text: 'fini' })
         return { text: 'fini' }
       })
@@ -90,7 +123,12 @@ describe('fin de tour — orientations déjà remises par le contrôle', () => {
       .map(([e]) => e as { type: string; textes?: string[] })
       .filter((e) => e.type === 'directives-orphelines')
     expect(orphelines).toEqual([
-      { type: 'directives-orphelines', convId: fil.id, textes: ['jamais lue'] }
+      {
+        type: 'directives-orphelines',
+        convId: fil.id,
+        textes: ['jamais lue'],
+        ...(auto && { rangsModeAuto: [0] })
+      }
     ])
     expect(pendingDirectives.has(fil.id)).toBe(false)
   })

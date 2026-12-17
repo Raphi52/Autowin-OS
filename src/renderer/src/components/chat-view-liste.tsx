@@ -107,7 +107,7 @@ export type ListeDesConversationsCtx = {
   /** Retire du compteur rouge, dans tous les fils, ce qui n'existe plus (voir `panneau-outil.ts`). */
   oublierNouveaute: (outil: OutilDuPanneau, cle: string) => void
   ouvrirLogin: () => void
-  pickSuggestion: (prompt: string, suite?: readonly string[] | undefined) => void
+  pickSuggestion: import('./CandidatsPickPanel').ChoisirPistes
   planSelection: (
     selection: import('../../../shared/plan-de-lots').SelectionAPlanifier
   ) => Promise<import('./CandidatsPickPanel').IssuePlanDeSelection>

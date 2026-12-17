@@ -22,6 +22,11 @@ import { type SelectionAPlanifier } from '../../../shared/plan-de-lots'
 
 /** L'issue du dépôt du plan. `repli` : ce fil ne mène pas de plan, les lots s'enchaînent ici. */
 export type IssuePlanDeSelection = { ok: true } | { ok: false; erreur: string; repli?: boolean }
+export type ChoisirPistes = (
+  prompt: string,
+  suite?: readonly string[],
+  origine?: SelectionAPlanifier['origine']
+) => void
 
 /**
  * Une pastille muette ne dit rien : chaque couleur porte son libelle en infobulle et en aria.
@@ -64,7 +69,7 @@ export function CandidatsPickPanel({
    * Le lancement dans le fil : le message du PREMIER lot, et ceux des lots suivants quand aucun plan
    * ne peut les porter. Une sélection d'un seul lot n'a pas de `suite`.
    */
-  onPick?: (prompt: string, suite?: readonly string[]) => void
+  onPick?: ChoisirPistes
   /**
    * Le lancement en super conversation : dès deux lots, la sélection devient un plan,
    * chaque lot dans son fil. Absent : les lots s'enchaînent dans le fil.
@@ -115,10 +120,11 @@ export function CandidatsPickPanel({
    */
   const voies = candidats.map(voieDeLaPiste)
   const plan = planDeLancement(selection)
-  const lancer = (prompts: readonly string[]): void => {
+  const lancer = (prompts: readonly string[], origine?: SelectionAPlanifier['origine']): void => {
     const [premier, ...suite] = prompts
     if (premier === undefined) return
-    if (suite.length > 0) onPick?.(premier, suite)
+    if (origine) onPick?.(premier, suite.length ? suite : undefined, origine)
+    else if (suite.length > 0) onPick?.(premier, suite)
     else onPick?.(premier)
   }
   /*
@@ -129,18 +135,21 @@ export function CandidatsPickPanel({
   const [lancement, setLancement] = useState<
     'envoi' | { lots: number } | { erreur: string } | null
   >(null)
-  const demarrer = (lots: readonly LotDeLancement[]): void => {
+  const demarrer = (
+    lots: readonly LotDeLancement[],
+    origine?: SelectionAPlanifier['origine']
+  ): void => {
     const prompts = redigerPromptsDuPlan(lots)
     if (lots.length < 2 || !onPlan) {
-      lancer(prompts)
+      lancer(prompts, origine)
       return
     }
     setLancement('envoi')
-    void onPlan(selectionAPlanifier(lots)).then((issue) => {
+    void onPlan(selectionAPlanifier(lots, origine)).then((issue) => {
       if (issue.ok) setLancement({ lots: lots.length })
       else if (issue.repli) {
         setLancement(null)
-        lancer(prompts)
+        lancer(prompts, origine)
       } else setLancement({ erreur: issue.erreur })
     })
   }
@@ -159,8 +168,8 @@ export function CandidatsPickPanel({
     if (choixAuto.length === 0) return
     lanceRef.current = true
     // Le plan pose son état « envoi » : hors de l'effet, un rendu en cascade ne sert à rien.
-    if (planAuto.length > 1 && onPlan) queueMicrotask(() => demarrer(planAuto))
-    else lancer(redigerPromptsDuPlan(planAuto))
+    if (planAuto.length > 1 && onPlan) queueMicrotask(() => demarrer(planAuto, 'mode-auto'))
+    else demarrer(planAuto, 'mode-auto')
   }
   // fix-ok: exhaustive-deps mesuré — l'effet ne doit se jouer qu'au passage de `autoLancer`, mais lire
   // le choix et les rappels DU RENDU en cours : ils passent par une ref « dernière valeur » posée

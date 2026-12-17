@@ -32,6 +32,8 @@ export type ChatPart = PersistedChatPart
 export interface HydratedAssistantMessage {
   role: 'assistant'
   turnId?: string
+  /** La réponse est déjà visible, mais son auteur initial reste à vérifier avant toute suite. */
+  origineEnAttente?: boolean
   /**
    * Récapitulatif « Reprise du fil » d'un chantier rattaché au redémarrage, posé SOUS la bulle du
    * tour encore vivant. Ce n'est pas un tour : la recherche de la bulle vivante le traverse
@@ -219,6 +221,7 @@ export type SendOptions = {
 export interface UserMsg {
   role: 'user'
   content: string
+  origine?: 'agent' | 'utilisateur' | import('../../../shared/envoi-du-mode-auto').OrigineDeSaisie
   attachments?: AttachmentMeta[]
   /**
    * Ce message a été ÉCRIT PENDANT un tour (orientation injectée), il ne REPOND à rien.
@@ -349,6 +352,7 @@ export type QueuedDirective = {
   id: number
   text: string
   redemarrage?: SendOptions['redemarrage']
+  suiteDuModeAuto?: SendOptions['suiteDuModeAuto']
   mode?: 'btw'
   attachments?: ChatAttachment[]
   /**
@@ -357,6 +361,7 @@ export type QueuedDirective = {
    */
   lot?: true
 }
+export type OrigineEnFile = Pick<QueuedDirective, 'lot' | 'redemarrage' | 'suiteDuModeAuto'>
 export type DirectiveReceipt = {
   id: number
   text: string

@@ -17,6 +17,7 @@ import {
   type ScopedLiveRun
 } from './chat-view-model'
 import { refreshesActiveConversation } from './chat-event-routing'
+import { optionsDeSortieDeFile } from './chat-view-sortie-de-file'
 import type {
   Conv,
   AsstMsg,
@@ -39,7 +40,7 @@ export type MontageCtx = {
     text: string,
     mode?: 'btw' | undefined,
     attachments?: ChatAttachment[] | undefined,
-    origine?: Pick<QueuedDirective, 'lot'> | undefined
+    origine?: import('./chat-view-types').OrigineEnFile
   ) => void
   liveMessagesRef: React.RefObject<Map<string, Msg[]>>
   loadConv: (c: Conv, filDeRepli?: readonly Msg[] | undefined) => Promise<void>
@@ -248,29 +249,8 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
     (flush) => window.setTimeout(flush, 200),
     (handle) => window.clearTimeout(handle)
   )
-  const offApp = window.api.onAppEvent((e) => {
-    if (e.type !== 'orchestrate-delta') {
-      deltaBatcher.flush()
-      // Avant toute fin d'etape : le direct doit etre range AVANT que l'etape ne complete sa ligne.
-      raisonnementBatcher.flush()
-    }
-    /*
-     * LA LISTE DES RUNS SE RAFRAICHIT SEULE (demande du 2026-09-26 : « tout doit se rafraichir
-     * tout seul »). Le bouton « Rafraichir » du panneau Détails a disparu ; il couvrait un trou :
-     * le main n'emet `refresh/workflows` qu'en FIN de tour ou d'orchestration, alors que le RUN.md
-     * naît au démarrage (`orchestrate-start`) et avance à chaque phase. On relit donc la liste à
-     * ces battements, pour la seule conversation affichée. `refreshRuns` ignore d'elle-même une
-     * réponse périmée : deux relectures rapprochées ne se marchent pas dessus.
-     */
-    if (
-      (e.type === 'orchestrate-start' ||
-        e.type === 'orchestrate-phase' ||
-        e.type === 'orchestrate-step') &&
-      e.convId &&
-      e.convId === activeRef.current
-    ) {
-      void refreshRuns()
-    }
+  type EvenementApp = Parameters<Parameters<typeof window.api.onAppEvent>[0]>[0]
+  const traiterActionDuFil = (e: EvenementApp): void => {
     if (e.type === 'toast') {
       if (e.text) {
         const text = e.text
@@ -302,10 +282,17 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
        * promesse du bouton — Stop ne doit pas se faire relancer par une phrase deja a l'ecran.
        */
       const convId = e.convId
-      const textes = (e.textes ?? []).filter((t) => typeof t === 'string' && t.trim())
+      const textes = (e.textes ?? []).flatMap((texte, rang) =>
+        typeof texte === 'string' && texte.trim()
+          ? [{ texte, auto: e.rangsModeAuto?.includes(rang) }]
+          : []
+      )
       if (convId && textes.length) {
         const gele = stoppedQueueDrainRef.current.has(convId) || stopDemandeRef.current.has(convId)
-        for (const texte of textes) enqueueMessage(convId, texte)
+        for (const { texte, auto } of textes) {
+          if (auto) enqueueMessage(convId, texte, undefined, undefined, { suiteDuModeAuto: true })
+          else enqueueMessage(convId, texte)
+        }
         if (gele) stoppedQueueDrainRef.current.add(convId)
         /*
          * APRES UN STOP, RENDUES AU COMPOSER — jamais gardees dans une file invisible.
@@ -340,11 +327,7 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
             setConversationQueue(convId, suite)
             // `targetConversationId` EXPLICITE : ce handler est monte une fois et capture un
             // `activeId` qui peut valoir null, alors que le fil vise bien cette conversation.
-            void send(tete.text, {
-              keepComposerDraft: true,
-              automatique: true,
-              targetConversationId: convId
-            })
+            void send(tete.text, optionsDeSortieDeFile(tete, convId))
           }
         }
         // LE BANDEAU NOMME SON FIL : il est commun à la vue et survit au changement de
@@ -366,56 +349,83 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
         })
         setAppNotice((current) => newestNotice(current, { text }))
       }
-    } else if (e.type === 'refresh') {
-      if (e.scope === 'conversations') refreshConvs()
-      // Un plan a changé (lot ouvert, fini, relancé) : la liste relit tous les plans en UN appel
-      // Sans re-rendre la vue tant qu'aucun lien chef → lot ne change.
-      if (e.scope === 'plans-de-lots') relirePlansRef.current()
-      if (e.scope === 'workflows') {
-        refreshRuns()
-        // Écrite en fin de tour, une fiche neuve se montre sans rouvrir le fil.
-        void refreshFiches()
-      }
-      if (e.scope === 'roles' || e.scope === 'claudeAccounts') relireIdentite()
-      // Le compte Claude actif a change COTE MAIN (depart d'un tour, rotation sur quota epuise) :
-      // la puce « compte actif » et la barre de quota parlaient encore de l'ancien.
-      if (e.scope === 'claudeAccounts') {
-        const generation = ++generationComptes
-        // Ne pas rattacher les nouveaux droits au compte précédent si le catalogue revient avant.
-        setComptesClaude(null)
-        void window.api
-          .claudeAccounts?.()
-          .then((payload) => {
-            if (!disposed && generation === generationComptes && payload?.accounts.length) {
-              setComptesClaude(payload)
-            }
-          })
-          .catch((error: unknown) => traceSilentFailure('claude-accounts-refresh', error))
-        window.dispatchEvent(new CustomEvent('autowin:quotas-stale'))
-      }
-      // Compte Gemini ou ChatGPT devenu actif côté main (connexion d'un compte ajouté, par exemple) :
-      // ses pop-ups montrent déjà sa puce, la barre doit montrer SON quota.
-      if (e.scope === 'agyAccounts' || e.scope === 'codexAccounts')
-        window.dispatchEvent(new CustomEvent('autowin:quotas-stale'))
-      if (refreshesActiveConversation(e, activeRef.current)) {
-        const id = activeRef.current!
-        // Le fil affiché est GARDÉ comme repli : la relecture qui suit peut rendre un fil vide
-        // (tour en vol non persisté) et effacerait sinon la conversation à l'écran.
-        const filAffiche = liveMessagesRef.current.get(id)
-        liveMessagesRef.current.delete(id)
-        // `.catch` obligatoire : ce handler tourne à CHAQUE event `refresh` ; si la conversation a
-        // été supprimée entre l'émission et l'appel (course normale), le rejet produisait un
-        // unhandledRejection en usage courant. L'échec est ATTENDU ici (la conv n'existe plus) →
-        // on l'absorbe sans message : rien à recharger, l'UI se met à jour par le refresh de liste.
-        void window.api
-          .conversation(id)
-          .then((conversation) => {
-            if (conversation && activeRef.current === id)
-              void loadConv(conversation as Conv, filAffiche)
-          })
-          .catch(() => {})
-      }
-    } else if (e.type === 'orchestrate-start') {
+    }
+  }
+  const rafraichir = (e: EvenementApp): void => {
+    if (e.scope === 'conversations') refreshConvs()
+    // Un plan a changé (lot ouvert, fini, relancé) : la liste relit tous les plans en UN appel
+    // Sans re-rendre la vue tant qu'aucun lien chef → lot ne change.
+    if (e.scope === 'plans-de-lots') relirePlansRef.current()
+    if (e.scope === 'workflows') {
+      refreshRuns()
+      // Écrite en fin de tour, une fiche neuve se montre sans rouvrir le fil.
+      void refreshFiches()
+    }
+    if (e.scope === 'roles' || e.scope === 'claudeAccounts') relireIdentite()
+    // Le compte Claude actif a change COTE MAIN (depart d'un tour, rotation sur quota epuise) :
+    // la puce « compte actif » et la barre de quota parlaient encore de l'ancien.
+    if (e.scope === 'claudeAccounts') {
+      const generation = ++generationComptes
+      // Ne pas rattacher les nouveaux droits au compte précédent si le catalogue revient avant.
+      setComptesClaude(null)
+      void window.api
+        .claudeAccounts?.()
+        .then((payload) => {
+          if (!disposed && generation === generationComptes && payload?.accounts.length) {
+            setComptesClaude(payload)
+          }
+        })
+        .catch((error: unknown) => traceSilentFailure('claude-accounts-refresh', error))
+      window.dispatchEvent(new CustomEvent('autowin:quotas-stale'))
+    }
+    // Compte Gemini ou ChatGPT devenu actif côté main (connexion d'un compte ajouté, par exemple) :
+    // ses pop-ups montrent déjà sa puce, la barre doit montrer SON quota.
+    if (e.scope === 'agyAccounts' || e.scope === 'codexAccounts')
+      window.dispatchEvent(new CustomEvent('autowin:quotas-stale'))
+    if (refreshesActiveConversation(e, activeRef.current)) {
+      const id = activeRef.current!
+      // Le fil affiché est GARDÉ comme repli : la relecture qui suit peut rendre un fil vide
+      // (tour en vol non persisté) et effacerait sinon la conversation à l'écran.
+      const filAffiche = liveMessagesRef.current.get(id)
+      liveMessagesRef.current.delete(id)
+      // `.catch` obligatoire : ce handler tourne à CHAQUE event `refresh` ; si la conversation a
+      // été supprimée entre l'émission et l'appel (course normale), le rejet produisait un
+      // unhandledRejection en usage courant. L'échec est ATTENDU ici (la conv n'existe plus) →
+      // on l'absorbe sans message : rien à recharger, l'UI se met à jour par le refresh de liste.
+      void window.api
+        .conversation(id)
+        .then((conversation) => {
+          if (conversation && activeRef.current === id)
+            void loadConv(conversation as Conv, filAffiche)
+        })
+        .catch(() => {})
+    }
+  }
+  const offApp = window.api.onAppEvent((e) => {
+    if (e.type !== 'orchestrate-delta') {
+      deltaBatcher.flush()
+      // Avant toute fin d'etape : le direct doit etre range AVANT que l'etape ne complete sa ligne.
+      raisonnementBatcher.flush()
+    }
+    /*
+     * LA LISTE DES RUNS SE RAFRAICHIT SEULE (demande du 2026-09-26 : « tout doit se rafraichir
+     * tout seul »). Le bouton « Rafraichir » du panneau Détails a disparu ; il couvrait un trou :
+     * le main n'emet `refresh/workflows` qu'en FIN de tour ou d'orchestration, alors que le RUN.md
+     * naît au démarrage (`orchestrate-start`) et avance à chaque phase. On relit donc la liste à
+     * ces battements, pour la seule conversation affichée. `refreshRuns` ignore d'elle-même une
+     * réponse périmée : deux relectures rapprochées ne se marchent pas dessus.
+     */
+    if (
+      (e.type === 'orchestrate-start' ||
+        e.type === 'orchestrate-phase' ||
+        e.type === 'orchestrate-step') &&
+      e.convId &&
+      e.convId === activeRef.current
+    ) {
+      void refreshRuns()
+    }
+    if (e.type === 'refresh') rafraichir(e)
+    else if (e.type === 'orchestrate-start') {
       if (!e.convId) return
       setLiveRuns((current) =>
         reduceScopedLiveRuns(current, {
@@ -622,7 +632,7 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
       // la liste » : c'était faux pour le FIL, car `RunSummary` ne porte aucun step. Le fil était donc
       // détruit et rien ne le reprenait — alors qu'il est précisément la preuve de ce qui a été fait.
       // L'entrée est remplacée au prochain `start` de la même conversation : rien ne s'accumule.
-    }
+    } else traiterActionDuFil(e)
   })
   return () => {
     disposed = true

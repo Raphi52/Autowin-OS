@@ -18,6 +18,7 @@ export function optionsDeSortieDeFile(entree: QueuedDirective, cible?: string): 
     keepComposerDraft: true,
     automatique: true,
     redemarrage: entree.redemarrage,
+    ...(entree.suiteDuModeAuto && { suiteDuModeAuto: true }),
     ...(cible && { targetConversationId: cible }),
     ...(entree.attachments?.length ? { piecesJointesImposees: entree.attachments } : {})
   }

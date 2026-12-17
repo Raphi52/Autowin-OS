@@ -173,13 +173,16 @@ export function drainerApresVerrou(ctx: FileAttenteCtx, id: string): void {
  * Un nouvel envoi BTW, lui, se range derriere les BTW deja presents (ordre d'arrivee conserve).
  */
 export function enqueueMessage(
-  ctx: FileAttenteCtx,
+  ctx: Pick<
+    FileAttenteCtx,
+    'nextQueueEntryIdRef' | 'queueRef' | 'setConversationQueue' | 'stoppedQueueDrainRef'
+  >,
   id: string,
   text: string,
   mode?: QueuedDirective['mode'],
   attachments?: ChatAttachment[],
   /** `lot` : un lot de sélection scout mis en file par le panneau. */
-  origine?: Pick<QueuedDirective, 'lot' | 'redemarrage'>
+  origine?: import('./chat-view-types').OrigineEnFile
 ): void {
   const { nextQueueEntryIdRef, queueRef, setConversationQueue, stoppedQueueDrainRef } = ctx
   // Un texte qui arrive en file APRES un Stop est un geste explicite de l'utilisateur : il LEVE le
@@ -187,7 +190,7 @@ export function enqueueMessage(
   // message — le tour n'etait pas encore retombe, l'injection echouait, la file recevait le texte
   // et la transition busy→false l'avalait au titre du gel (constate le 03/09). Le gel ne doit
   // arreter QUE la relance automatique de ce qui restait en file, jamais une nouvelle demande.
-  stoppedQueueDrainRef.current.delete(id)
+  if (!origine?.suiteDuModeAuto) stoppedQueueDrainRef.current.delete(id)
   const current = queueRef.current.get(id) ?? []
   const entry: QueuedDirective = {
     id: nextQueueEntryIdRef.current++,
@@ -195,6 +198,7 @@ export function enqueueMessage(
     mode,
     ...(attachments && attachments.length ? { attachments } : {}),
     ...(origine?.lot ? { lot: true as const } : {}),
+    ...(origine?.suiteDuModeAuto && { suiteDuModeAuto: true }),
     ...(origine?.redemarrage ? { redemarrage: origine.redemarrage } : {})
   }
   if (mode === 'btw') {

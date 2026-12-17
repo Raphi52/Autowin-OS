@@ -22,6 +22,7 @@ import type { Conv, ModeleDuFil, Msg, UserMsg } from './chat-view-types'
 import { shortModelLabel } from './model-display-label'
 import { effortLabel } from './model-effort-labels'
 import { Spinner } from './Spinner'
+import { demandesHorsChat } from '../../../shared/origine-du-message'
 import type { PlanDansLaListe } from '../../../shared/plan-de-lots'
 import type { Langue } from '../../../shared/langue'
 import { noterLigneListe } from './rendu-long'
@@ -947,6 +948,7 @@ export type MessageStocke = Partial<StoredAssistantMessage> & {
   role: string
   content: string
   messageId?: string
+  parentMessageId?: string
   attachments?: UserMsg['attachments']
   done?: boolean
   orientation?: boolean
@@ -1031,6 +1033,7 @@ function couperAuxConsignes(messages: readonly MessageStocke[]): MessageStocke[]
 }
 
 export function hydraterFilStocke(messages: readonly MessageStocke[]): Msg[] {
+  const horsChat = demandesHorsChat(messages)
   return couperAuxConsignes(messages).map((m) =>
     m.role === 'user'
       ? {
@@ -1039,6 +1042,7 @@ export function hydraterFilStocke(messages: readonly MessageStocke[]): Msg[] {
           attachments: m.attachments,
           messageId: m.messageId,
           ts: m.ts,
+          ...(m.messageId && horsChat.has(m.messageId) && { origine: 'agent' as const }),
           // Le drapeau QUE LE MAIN ECRIT (directive-dans-le-fil.ts) : sans lui, une orientation
           // relue passait pour une demande ordinaire — etiquette absente, question `ask` crue
           // repondue, mode auto qui la comptait (saisies ts 1792054396405, 1792054407546).

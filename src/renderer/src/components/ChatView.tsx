@@ -929,7 +929,7 @@ export function ChatView({
     text: string,
     mode?: QueuedDirective['mode'],
     attachments?: ChatAttachment[],
-    origine?: Pick<QueuedDirective, 'lot' | 'redemarrage'>
+    origine?: import('./chat-view-types').OrigineEnFile
   ): void {
     return fileAttente.enqueueMessage(ctxFileAttente(), id, text, mode, attachments, origine)
   }

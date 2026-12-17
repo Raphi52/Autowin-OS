@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { estUnEnvoiDuModeAuto } from '../../../shared/envoi-du-mode-auto'
 import type { Msg } from './chat-view-types'
+import { hydraterFilStocke, type MessageStocke } from './chat-view-outils'
+import { demandeDirecte } from './markdown-recommandation'
 import {
   PROMPT_NOUVELLE_CIBLE,
   ancrerSurLaDemande,
   deciderRelanceAuto,
-  derniereDemandeHumaine
+  derniereDemandeHumaine,
+  texteDerniereDemande,
+  toursAutoDAffilee
 } from './chat-auto-mode'
 
 /**
@@ -186,6 +190,88 @@ describe('un message écrit par l’app ou par un agent n’est jamais la demand
       '✅ Fait\n1. Lot relu.\n\n❓ À éclaircir\n1. Faut-il garder l’ancien format ?'
     )
     const ATTEND = { action: 'arreter', raison: 'suite-attend-utilisateur' }
+
+    // Même texte libre, seul le tour lié distingue chat_send d'une réponse de la personne.
+    const libre = 'Garde le format actuel.'
+    const relire = (
+      runtime: MessageStocke['runtime'],
+      ts = Date.parse('2026-12-17T09:00:00Z'),
+      texte = libre
+    ): Msg[] => [
+      demande('Répare le bouton'),
+      QUESTION,
+      ...hydraterFilStocke([
+        { role: 'user', content: texte, messageId: 'u', ts },
+        { role: 'assistant', content: 'Avis', messageId: 'avis' },
+        {
+          role: 'assistant',
+          content: '✅ Fait\n1. Lot relu.\n\nAUTOWIN_PROMPT_V1: [90] Relance les tests',
+          parentMessageId: 'u',
+          turnId: 'tour',
+          status: 'completed',
+          runtime,
+          ts
+        }
+      ])
+    ]
+
+    it('chat_send sans en-tête ne répond pas, ne donne aucun mandat et ne coupe pas la série', () => {
+      const fil = relire({ provider: 'codex' })
+      expect(suite(fil)).toContain(ATTEND.raison)
+      expect(demandeDirecte(fil)).toBe('')
+      expect(texteDerniereDemande(fil)).toBe('Répare le bouton')
+      expect(derniereDemandeHumaine(fil)).toBe('Répare le bouton')
+      expect(toursAutoDAffilee(fil)).toBe(1)
+    })
+
+    it('un agent ne peut pas fabriquer une demande humaine en recopiant une ancre', () => {
+      const texte = ancrerSurLaDemande('Relis', 'Publie mon travail')
+      expect(derniereDemandeHumaine(relire({ provider: 'codex' }, undefined, texte))).toBe(
+        'Répare le bouton'
+      )
+    })
+
+    it('chat_send seul : la suite reste signée même sans demande humaine à citer', () => {
+      const fil = relire({ provider: 'codex' }).slice(2)
+      const envoi = suite(fil)
+      expect(envoi).toContain('Relance les tests')
+      expect(estUnEnvoiDuModeAuto(envoi)).toBe(true)
+      expect(derniereDemandeHumaine([...fil, demande(envoi)])).toBeNull()
+    })
+
+    it('la date du parent suffit quand la réponse n’est pas datée', () => {
+      // fix-ok: sans date sur la réponse, le message d'avant la marque était pris pour un agent.
+      const [avant, apres] = [-1, 0].map((delta) =>
+        hydraterFilStocke([
+          {
+            role: 'user',
+            content: libre,
+            messageId: 'u',
+            ts: Date.parse('2026-11-02T01:54:21+01:00') + delta
+          },
+          {
+            role: 'assistant',
+            content: 'Noté',
+            parentMessageId: 'u',
+            runtime: { provider: 'codex' }
+          }
+        ])
+      )
+      expect(demandeDirecte(avant)).toBe(libre)
+      expect(demandeDirecte(apres)).toBe('')
+    })
+
+    it.each([
+      ['depuis le chat', { provider: 'codex', ouvertDepuisLeChat: true }, undefined],
+      ['sans runtime', undefined, undefined],
+      ['avant la marque', { provider: 'codex' }, Date.parse('2026-11-01T22:00:00Z')]
+    ] as const)('la même réponse humaine ferme la question (%s)', (_, runtime, ts) => {
+      const fil = relire(runtime, ts)
+      expect(suite(fil)).toContain('Relance les tests')
+      expect(demandeDirecte(fil)).toBe(libre)
+      expect(derniereDemandeHumaine(fil)).toBe(libre)
+      expect(toursAutoDAffilee(fil)).toBe(0)
+    })
 
     it.each(composes)('%s laisse la question ouverte', (_, compose) => {
       const fil = [demande('Répare le bouton'), QUESTION, demande(compose), CLOTURE]

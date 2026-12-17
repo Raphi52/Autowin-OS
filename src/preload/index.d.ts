@@ -952,7 +952,8 @@ interface ChatApi {
   injectDirective: (
     conversationId: string,
     directive: string,
-    attachments?: ChatAttachment[]
+    attachments?: ChatAttachment[],
+    origine?: 'mode-auto'
   ) => Promise<{
     ok: boolean
     messageId?: string
@@ -1023,6 +1024,7 @@ interface ChatApi {
       hypotheses?: { affirmation: string; source: 'confiance' | 'besoin' }[]
       /** Orientations non lues a la fin d'un tour, renvoyees a l'ecran pour repartir en file (evenement `directives-orphelines`). */
       textes?: string[]
+      rangsModeAuto?: number[]
       /** Suite a envoyer dans ce fil, pressee sur la notification de fin de tour (evenement `suite-depuis-notification`). */
       texte?: string
     }) => void

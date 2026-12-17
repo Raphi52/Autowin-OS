@@ -370,6 +370,8 @@ export type GestePlanDeLots =
  * « lancer-selection »). Lue aussi strictement qu'un plan d'agent (`lirePlanDeLots`).
  */
 export interface SelectionAPlanifier {
+  /** Seul le clic du panneau déclenché par le mode auto porte cette origine. */
+  origine?: 'mode-auto'
   titre: string
   contexte: string
   lots: Array<{ titre: string; demande: string; fichiers: string[]; critere: string }>

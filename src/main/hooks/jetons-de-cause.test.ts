@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -307,6 +307,66 @@ describe('jetonsDeCauseParFichier — source 3 depuis un worktree en HEAD detach
     git('worktree', 'add', '--detach', wt, avant)
     const cible = resolve(wt, 'cible.ts').split(sep).join('/')
     expect(await jetonsDeCauseParFichier('', [], [cible])).toEqual({ [cible]: true })
+  })
+})
+
+/**
+ * LE CHEMIN RELATIF EST RELATIF À LA COPIE DU RUN, pas au dossier où tourne l'app. Lu dans ce dernier,
+ * un `fix-ok:` déposé dans la copie restait invisible et le refus revenait sans issue ; à l'inverse, une
+ * ligne de la version publiée pouvait couvrir des retouches de la copie qui n'en portent aucune.
+ */
+describe('fix-gate — le jeton se lit dans la copie du run', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  async function refusDansUneCopie(versions: { app: string; copie: string }): Promise<string> {
+    const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'aw-jeton-copie-')))
+    const [app, copie] = ['app', 'copie'].map((nom) => join(base, nom))
+    const git = (cwd: string, ...args: string[]): void => {
+      execFileSync('git', ['-c', 'user.email=a@b.c', '-c', 'user.name=test', ...args], {
+        cwd,
+        stdio: 'ignore',
+        windowsHide: true
+      })
+    }
+    git(base, 'init', '-q', '-b', 'main', app)
+    writeFileSync(join(app, 'cible.ts'), 'export const x = 1\n')
+    git(app, 'add', '-A')
+    git(app, 'commit', '-q', '-m', 'depart')
+    git(app, 'worktree', 'add', '-q', '--detach', copie)
+    writeFileSync(join(app, 'cible.ts'), versions.app)
+    writeFileSync(join(copie, 'cible.ts'), versions.copie)
+    vi.spyOn(process, 'cwd').mockReturnValue(app)
+    const echec = {
+      type: 'command_execution',
+      kind: 'verification',
+      status: 'failed',
+      ok: false,
+      command: 'npx vitest run',
+      exitCode: 1,
+      summary: 'test exit=1'
+    } as ExecutionEvidence
+    const bus = createDefaultHookBus(async () => ({ ok: true, exitCode: 0 }))
+    const verdict = await bus.run('pre-green', {
+      task: 'corrige le bug',
+      cwd: copie,
+      requireProof: true,
+      evidenceOkCount: 1,
+      evidence: [echec, ...Array.from({ length: 4 }, () => mutation(['cible.ts']))],
+      fichiersTouchesAvantLeRun: []
+    })
+    return verdict.reasons.join(' ')
+  }
+  const NUE = 'export const x = 2\n'
+  const EXPLIQUEE = `// fix-ok: cause mesuree\n${NUE}`
+
+  it('lit le jeton de la copie, absent du dossier de l app', async () => {
+    expect(await refusDansUneCopie({ app: NUE, copie: EXPLIQUEE })).not.toContain('fix-gate')
+  })
+
+  it('refuse toujours des retouches sans jeton, même si le dossier de l app en porte un', async () => {
+    expect(await refusDansUneCopie({ app: EXPLIQUEE, copie: NUE })).toContain(
+      '4 édits de cible.ts sans cause'
+    )
   })
 })
 

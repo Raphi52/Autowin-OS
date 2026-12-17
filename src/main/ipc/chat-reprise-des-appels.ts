@@ -21,6 +21,7 @@ import {
 } from '../runs/chat-provider-recovery'
 import { relayerAppelChatRepris } from '../runs/relais-appel-repris'
 import { rendreUltrathinkTape } from '../chat/ultrathink-du-tour'
+import { originesDesOrientations } from '../../shared/orientations-en-cours'
 import type { SuiviDesPlans } from './chat-boites'
 import type { ContexteIpcChat } from '../index'
 
@@ -232,7 +233,8 @@ export function reprendreLesAppelsDuChat(
             broadcast({
               type: 'directives-orphelines',
               convId: call.conversationId,
-              textes: orphelines
+              textes: orphelines,
+              ...originesDesOrientations(orphelines)
             })
           }
           resolveRecovery()

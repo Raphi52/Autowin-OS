@@ -1,9 +1,14 @@
 import { askEnAttente } from './chat-message-keys'
 import type { ToursEtEnvoiCtx } from './chat-view-envoi'
-import type { Envoyer } from './chat-view-envoi-etapes'
+import { origineDeLEnvoi, type Envoyer } from './chat-view-envoi-etapes'
 import { parseBtw } from './chat-view-model'
 import { traceSilentFailure } from './chat-view-outils'
-import type { ChatAttachment, DirectiveReceipt, QueuedDirective } from './chat-view-types'
+import type {
+  ChatAttachment,
+  DirectiveReceipt,
+  QueuedDirective,
+  SendOptions
+} from './chat-view-types'
 
 /** ÉCRIRE PENDANT UN TOUR : le message oriente le tour en cours, ou attend sa fin sans se perdre. */
 
@@ -33,9 +38,16 @@ type Attente = Pick<DirectiveReceipt, 'attenteMotif' | 'commande'>
 type IssueDeLaDirective =
   { genre: 'ecrite' | 'acceptee' | 'panne' } | { genre: 'refus'; attente: Attente }
 
-async function injecter(id: string, text: string): Promise<IssueDeLaDirective> {
+// fix-ok: la consigne rendue en fin de tour perdait l’origine dès l’appel à injectDirective.
+async function injecter(
+  id: string,
+  text: string,
+  options?: SendOptions
+): Promise<IssueDeLaDirective> {
   try {
-    const issue = await window.api.injectDirective(id, text)
+    const issue = options?.suiteDuModeAuto
+      ? await window.api.injectDirective(id, text, undefined, 'mode-auto')
+      : await window.api.injectDirective(id, text)
     // Le main ECRIT desormais un vrai message pour la directive acceptee et rend son identifiant.
     // C'est ce qui manquait : le recu ne vivait qu'en memoire de l'ecran, un rechargement l'effacait
     // et le texte disparaissait (2026-09-01).
@@ -105,20 +117,28 @@ async function orienterLeTexte(
   id: string,
   text: string,
   mode: QueuedDirective['mode'],
-  reponse: boolean
+  reponse: boolean,
+  options?: SendOptions
 ): Promise<void> {
   // Même compteur que la file : un reçu et une entrée de file ne doivent jamais partager un id,
   // sinon le repli en file (ci-dessous) écraserait le reçu qu'on vient de poser.
   const entry: QueuedDirective = { id: ctx.nextQueueEntryIdRef.current++, text, mode }
   ctx.setDirectiveReceipt(id, entry, 'sending', reponse)
-  const issue = await injecter(id, text)
+  const issue = await injecter(id, text, options)
   if (issue.genre === 'ecrite') {
     // Le fil porte le texte pour de bon : le recu provisoire ferait doublon.
     ctx.retirerDirectiveReceipt(id, entry.id)
     return
   }
   // Repli explicite : l'injection a échoué → file d'attente (drainée en fin de tour), rien n'est perdu.
-  if (issue.genre !== 'acceptee') ctx.enqueueMessage(id, text, mode)
+  if (issue.genre !== 'acceptee')
+    ctx.enqueueMessage(
+      id,
+      text,
+      mode,
+      undefined,
+      options?.suiteDuModeAuto ? { suiteDuModeAuto: true } : undefined
+    )
   const attente = issue.genre === 'refus' ? issue.attente : {}
   ctx.setDirectiveReceipt(id, entry, statutDuRecu(ctx, id, issue.genre), reponse, attente)
 }
@@ -143,7 +163,8 @@ export async function submitBtw(
    * CIBLE explicite : en mosaique, la fenetre qui oriente n'est pas forcement la conversation
    * ACTIVE. Sans elle, « Orienter » d'une case n'injectait nulle part (onQueue etait un no-op).
    */
-  cible?: string
+  cible?: string,
+  options?: SendOptions
 ): Promise<void> {
   const mode: QueuedDirective['mode'] = repli === 'btw' ? 'btw' : undefined
   const text = body.trim()
@@ -151,20 +172,20 @@ export async function submitBtw(
   const id = cible ?? ctx.activeRef.current
   if (!id) return
   const occupe = cible ? ctx.busyConversationsRef.current.has(cible) : ctx.busy
-  const jointes = ctx.getComposerDraft(cleDraft).attachments
+  const jointes = options?.keepComposerDraft ? [] : ctx.getComposerDraft(cleDraft).attachments
   if (!text && jointes.length === 0) {
     ctx.setDraftInput(cleDraft, '') // "/btw" seul → rien à injecter, on nettoie
     return
   }
   if (!occupe) {
     // aucun tour en cours → le texte part comme message normal
-    void ctx.send(text, cible ? { targetConversationId: cible } : undefined)
+    void ctx.send(text, cible ? { ...options, targetConversationId: cible } : options)
     return
   }
   // AVANT le vidage du composer : passé cette ligne, ce texte n'existe plus nulle part ailleurs.
-  ctx.journaliserSaisie(id, text, 'orientation')
-  ctx.setDraftInput(cleDraft, '')
-  if (jointes.length === 0) return orienterLeTexte(ctx, id, text, mode, reponse)
+  ctx.journaliserSaisie(id, text, 'orientation', origineDeLEnvoi(options))
+  if (!options?.keepComposerDraft) ctx.setDraftInput(cleDraft, '')
+  if (jointes.length === 0) return orienterLeTexte(ctx, id, text, mode, reponse, options)
   ctx.setDraftAttachments(cleDraft, () => [])
   return orienterAvecPieces(ctx, id, text, jointes, mode)
 }

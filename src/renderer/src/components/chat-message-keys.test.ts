@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { askEnAttente } from './chat-message-keys'
+import { askEnAttente, askReponseDuFil } from './chat-message-keys'
+import { hydraterFilStocke } from './chat-view-outils'
 import type { Msg } from './chat-view-types'
 
 /**
@@ -26,6 +27,24 @@ const texte = (): Msg =>
   ({ role: 'assistant', parts: [{ kind: 'text', text: 'bla' }] }) as unknown as Msg
 
 describe('askEnAttente', () => {
+  it.each([true, false])('même libellé qu’une option, réponse depuis le chat %s', (humain) => {
+    const fil = [
+      ask(),
+      ...hydraterFilStocke([
+        { role: 'user', messageId: 'u', content: 'o1' },
+        {
+          role: 'assistant',
+          content: 'Noté',
+          parentMessageId: 'u',
+          ts: Date.parse('2026-12-17T09:00:00Z'),
+          runtime: { provider: 'codex', ...(humain && { ouvertDepuisLeChat: true }) }
+        }
+      ])
+    ]
+    expect(askReponseDuFil(fil, 0)).toBe(humain ? 'o1' : undefined)
+    expect(askEnAttente(fil)).toBe(!humain)
+  })
+
   it('vrai quand une question ask termine le fil', () => {
     expect(askEnAttente([user(), ask()])).toBe(true)
   })

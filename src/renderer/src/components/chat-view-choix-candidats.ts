@@ -2,11 +2,13 @@ import { useCallback, useRef } from 'react'
 import type { SelectionAPlanifier } from '../../../shared/plan-de-lots'
 import { langueCourante } from '../langue'
 import { traduireChatDecisions } from '../textes-ecrans/chat-decisions'
-import type { IssuePlanDeSelection } from './CandidatsPickPanel'
+import type { ChoisirPistes, IssuePlanDeSelection } from './CandidatsPickPanel'
 import { candidatDemande, signatureTour } from './chat-auto-mode'
 import { avancementDuFil, type DernierRenduDuChat } from './chat-view-boucle-auto'
 import type { ToursEtEnvoiCtx } from './chat-view-envoi'
 import { texteDErreur, type EnvoiPrepare, type Envoyer } from './chat-view-envoi-etapes'
+import { optionsDeSuiteAuto } from './chat-view-mode-auto'
+import type { SendOptions } from './chat-view-types'
 import { useRappelStable } from './dernier-rendu'
 import {
   panneauDuDernierTour,
@@ -29,6 +31,7 @@ type ChoixCtx = Pick<
   | 'depotPresent'
   | 'enqueueMessage'
   | 'gardeChaine'
+  | 'journaliserSaisie'
   | 'liveMessagesRef'
   | 'nextQueueEntryIdRef'
   | 'setAppNotice'
@@ -38,22 +41,25 @@ type ChoixCtx = Pick<
   dernierRendu: React.RefObject<DernierRenduDuChat>
   filsAvecLotsRef: React.RefObject<Set<string>>
   /** Le choix cliqué pendant un tour l'oriente, comme un message tapé. */
-  orienter: (prompt: string) => void
+  orienter: (prompt: string, options?: SendOptions) => void
   send: Envoyer
 }
 
 type ChoixDuFil = {
-  pickSuggestion: (prompt: string, suite?: readonly string[]) => void
+  pickSuggestion: ChoisirPistes
   planSelection: (selection: SelectionAPlanifier) => Promise<IssuePlanDeSelection>
   doitAutoLancerCandidats: (cle: string, dernier: boolean, fini: boolean) => boolean
 }
 
 /** Un lot en file se VOIT : son reçu « Lot suivant » part avec lui quand la file le relâche
  * (`retirerRecusEnAttente`). Ids distincts du reçu et de l'entrée de file, comme `submitBtw`. */
-function mettreUnLotEnFile(ctx: ChoixCtx, id: string, text: string): void {
+function mettreUnLotEnFile(ctx: ChoixCtx, id: string, text: string, options?: SendOptions): void {
   const recu = { id: ctx.nextQueueEntryIdRef.current++, text }
   ctx.setDirectiveReceipt(id, recu, 'attente', undefined, { attenteMotif: 'lot' })
-  ctx.enqueueMessage(id, text, undefined, undefined, { lot: true })
+  ctx.enqueueMessage(id, text, undefined, undefined, {
+    lot: true,
+    ...(options?.suiteDuModeAuto && { suiteDuModeAuto: true })
+  })
   ctx.filsAvecLotsRef.current.add(id)
 }
 
@@ -73,13 +79,15 @@ function mettreUnLotEnFile(ctx: ChoixCtx, id: string, text: string): void {
  * en cours deviendrait une consigne de ce run, pas son propre travail. Stop rend la file au
  * composer, comme pour tout message en attente.
  */
-function choisir(ctx: ChoixCtx, prompt: string, suite?: readonly string[]): void {
+function choisir(ctx: ChoixCtx, ...[prompt, suite, origine]: Parameters<ChoisirPistes>): void {
   const id = ctx.activeRef.current
   const lots = id && suite ? suite : []
-  if (ctx.busy && lots.length === 0) return ctx.orienter(prompt)
-  if (!ctx.busy) void ctx.send(prompt)
+  const options = origine ? optionsDeSuiteAuto() : undefined
+  if (ctx.busy && lots.length === 0) return ctx.orienter(prompt, options)
+  if (!ctx.busy) void ctx.send(prompt, options)
   if (!id) return
-  for (const texte of ctx.busy ? [prompt, ...lots] : lots) mettreUnLotEnFile(ctx, id, texte)
+  for (const texte of ctx.busy ? [prompt, ...lots] : lots)
+    mettreUnLotEnFile(ctx, id, texte, options)
 }
 
 /**
@@ -107,6 +115,9 @@ async function lancerLePlan(
       undefined,
       selection
     )
+    // En cas de repli, chaque envoi journalise déjà son lot avec la même origine.
+    if (reponse.ok && selection.origine)
+      ctx.journaliserSaisie(id, selection.titre, 'message', selection.origine)
     return reponse.ok ? { ok: true } : reponse
   } catch (erreur) {
     return { ok: false, erreur: texteDErreur(erreur) }
@@ -219,9 +230,7 @@ function useClicAutoDesCandidats(ctx: ChoixCtx): ChoixDuFil['doitAutoLancerCandi
 
 export function useChoixDesCandidats(ctx: ChoixCtx): ChoixDuFil {
   return {
-    pickSuggestion: useRappelStable((prompt: string, suite?: readonly string[]) =>
-      choisir(ctx, prompt, suite)
-    ),
+    pickSuggestion: useRappelStable((...args: Parameters<ChoisirPistes>) => choisir(ctx, ...args)),
     planSelection: useRappelStable((selection: SelectionAPlanifier) =>
       lancerLePlan(ctx, selection)
     ),

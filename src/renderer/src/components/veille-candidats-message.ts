@@ -485,12 +485,17 @@ function demandeBornee(lot: LotDeLancement, rang: RangDuLot): string {
  * qu'elle compte au moins deux lots. Chaque lot garde le message exact d'un envoi dans le fil : l'en-tête
  * et le `/build` restent lus par la mémoire du scout et par le choix des étapes du run.
  */
-export function selectionAPlanifier(plan: readonly LotDeLancement[]): SelectionAPlanifier {
+export function selectionAPlanifier(
+  plan: readonly LotDeLancement[],
+  origine?: SelectionAPlanifier['origine']
+): SelectionAPlanifier {
   const pistes = plan.reduce((total, lot) => total + lot.candidats.length, 0)
+  const auteur = origine ? 'le mode auto' : "l'utilisateur"
   return {
+    ...(origine && { origine }),
     titre: `Sélection du scout : ${pistes} pistes`,
     contexte:
-      "Ces pistes viennent du panneau des candidats d'un scout : l'utilisateur les a retenues, et le " +
+      `Ces pistes viennent du panneau des candidats d'un scout : ${auteur} les a retenues, et le ` +
       'workflow intelligent a choisi la voie de chacune. Chaque lot ne traite que ses pistes, ' +
       "jusqu'au commit publié et vérifié. Le tableau complet du scout, preuves comprises, est dans le " +
       'fil chef : lis-le avec conversation_read si une piste manque de détail.',
