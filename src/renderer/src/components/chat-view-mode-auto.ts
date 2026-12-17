@@ -247,7 +247,8 @@ export function useModeAutoDuChat(ctx: ModeAutoDuChatCtx) {
   useTenirRefAJour(modeleNouveauFilRef, modeleNouveauFil)
   /**
    * LE COMPTE ARMÉ POUR LE FIL QUI VA NAÎTRE, même chemin que le modèle ci-dessus : un clic
-   * sur une puce avant le premier message vaut pour ce fil, qui ne changera pas de compte tout seul.
+   * sur une puce avant le premier message vaut pour ce fil. Un relais de quota sert un appel sans
+   * toucher à ce choix : le fil revient à ce compte dès qu'il a de la marge.
    */
   const [compteNouveauFil, setCompteNouveauFil] = useState<string | null>(null)
   const compteNouveauFilRef = useRef<string | null>(null)

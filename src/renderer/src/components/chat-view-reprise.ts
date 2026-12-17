@@ -130,8 +130,8 @@ export function useRepriseDesTours(ctx: RepriseDesToursCtx) {
     )
   }
   /**
-   * Reprend les fils bloqués par la limite d'un modèle SUR LE MODÈLE CHOISI. Seul ce clic change de
-   * modèle (règle de l'utilisateur : jamais de bascule automatique). Le choix est posé sur chaque
+   * Reprend les fils bloqués par la limite d'un modèle SUR LE MODÈLE CHOISI. Seul ce clic change le
+   * modèle DU FIL : la bascule automatique, elle, ne vaut que pour un appel. Le choix est posé sur chaque
    * fil AVANT sa reprise, que le processus principal relit au départ du tour (`modeleDuTour`) : un
    * fil dont le choix n'est pas retenu ne repart pas, il retomberait sur le même refus.
    */

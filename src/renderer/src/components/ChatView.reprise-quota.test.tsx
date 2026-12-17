@@ -396,8 +396,8 @@ describe('bouton « Reprendre les conversations coupées par le quota »', () =>
  * LA LIMITE D'UN SEUL MODÈLE (« You've reached your Fable limit. Switch to another model to
  * continue. », relevé le 2026-11-12). Le compte répond encore sur un autre modèle : le fil ne repart
  * pas seul, et le reprendre sur le même modèle retomberait sur le même refus. Ignorée, la coupure
- * n'était ni listée ni reprise : deux fils ont été relancés à la main. Règle de l'utilisateur :
- * jamais de bascule de modèle automatique, le changement reste son clic.
+ * n'était ni listée ni reprise : deux fils ont été relancés à la main. La bascule automatique a lieu
+ * pendant le tour ; un fil listé ici n'a trouvé aucun relais, et le choix du modèle revient au clic.
  */
 describe('fils coupés par la limite d’un seul modèle', () => {
   const FABLE =
@@ -448,6 +448,26 @@ describe('fils coupés par la limite d’un seul modèle', () => {
     const valeurs = [...choix(vue.container).options].map((option) => option.value)
     expect(valeurs).toContain('claude:claude-opus-5')
     expect(valeurs).not.toContain('claude:claude-fable-5')
+    await vue.unmount()
+  })
+
+  /**
+   * La bascule automatique passe aussi sur un autre modèle : dire ici que rien ne change de modèle
+   * sans un clic ferait croire à l'utilisateur que sa tâche s'arrête à chaque limite.
+   */
+  it('dit qu’aucun relais n’a pris la suite, et dans quel ordre la bascule automatique cherche', async () => {
+    const vue = await mountChat(
+      chatApi({
+        conversations: vi.fn().mockResolvedValue([coupee('F', FABLE)]),
+        models: vi.fn().mockResolvedValue(catalogue)
+      })
+    )
+    await vi.waitFor(() =>
+      expect(ligne(vue.container)?.textContent).toContain('aucun relais n’a pris la suite')
+    )
+    const aide = reprendre(vue.container).title
+    expect(aide).toContain('autre compte du même modèle, puis Claude, puis ChatGPT')
+    expect(aide).not.toContain('sans ce clic')
     await vue.unmount()
   })
 
