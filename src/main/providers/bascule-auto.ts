@@ -74,7 +74,9 @@ function examiner(
     if (!pire || f.usedPercent > pire.usedPercent) pire = f
   }
   if (pire && pire.usedPercent >= seuil) {
-    return { refus: `${pire.usedPercent} % sur ${pire.label}`, modeleSeul: !comptePlein }
+    // Arrondi vers le bas : 99,9 % affiché 100 dirait plein un compte qui répond encore.
+    const pourcent = Math.floor(pire.usedPercent)
+    return { refus: `${pourcent} % sur ${pire.label}`, modeleSeul: !comptePlein }
   }
   return { usage: pire?.usedPercent }
 }
@@ -152,6 +154,12 @@ function nomModele(modele: string | undefined): string {
   return famille ? famille[0].toUpperCase() + famille.slice(1) : modele
 }
 
+/** « vide », ou « presque vide » pour un compte quitté sur sa jauge avant d'être plein. */
+export function etatDuCompteQuitte(raison: string): string {
+  const pourcent = /^(\d+) % sur /.exec(raison)?.[1]
+  return pourcent !== undefined && Number(pourcent) < 100 ? 'presque vide' : 'vide'
+}
+
 export function phraseDeBascule(de: Cible, vers: Cible, raison: string, nomDe?: string): string {
   const origine = nomDe || de.nom || de.compte
   const destination = vers.nom || vers.compte
@@ -161,5 +169,5 @@ export function phraseDeBascule(de: Cible, vers: Cible, raison: string, nomDe?: 
   // Ne dire que le compte cacherait que la réponse change aussi de modèle.
   const avec =
     de.modele && vers.modele && de.modele !== vers.modele ? `avec ${nomModele(vers.modele)} ` : ''
-  return `Compte « ${origine} » vide (${raison}) → suite ${avec}sur « ${destination} »`
+  return `Compte « ${origine} » ${etatDuCompteQuitte(raison)} (${raison}) → suite ${avec}sur « ${destination} »`
 }

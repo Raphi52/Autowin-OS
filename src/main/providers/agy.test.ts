@@ -16,6 +16,8 @@ import {
   optionsMcpAgy,
   resolveAgyBin
 } from './agy'
+import { evidenceDeLErreur } from './evidence-portee-par-erreur'
+import { fauxSpawn, SORTIE_QUOTA_EPUISE } from './fixtures/faux-agy'
 import { planProviderLogin } from './provider-login'
 import { recoverDetachedProviderResult } from '../runs/run-reattach'
 import { survivableExitCode } from '../runs/stdout-journal'
@@ -24,25 +26,6 @@ import type { SurvivableRun, SurvivableSpawnInput } from '../runs/survivable-spa
 // Sortie RÉELLE d'agy 1.5.0 sans connexion (mesurée le 2026-11-04).
 const ERREUR_CONNEXION =
   '{"event":"result","result":{"conversation_id":"","status":"ERROR","response":"","error":"authentication failed or timed out","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},"finished_reason":"error"}}'
-
-function fauxSpawn(sortie: string, args: string[][] = []) {
-  return ((_bin: string, a: string[]) => {
-    args.push(a)
-    const enfant = new EventEmitter() as EventEmitter & {
-      stdout: PassThrough
-      stderr: PassThrough
-      kill: () => void
-    }
-    enfant.stdout = new PassThrough()
-    enfant.stderr = new PassThrough()
-    enfant.kill = () => undefined
-    setImmediate(() => {
-      enfant.stdout.end(sortie)
-      setImmediate(() => enfant.emit('close', 0))
-    })
-    return enfant
-  }) as never
-}
 
 async function jouer(sortie: string) {
   const a = new AgyAdapter({ bin: () => 'agy.exe', spawnFn: fauxSpawn(sortie) })
@@ -114,6 +97,94 @@ describe('agy', () => {
         '{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"La Verification Required est faite."}}'
       )
     ).toMatchObject({ kind: 'texte' })
+  })
+
+  /** Joue une sortie jusqu'au bout : ce qui a été diffusé, puis la réponse ou l'erreur. */
+  async function finir(sortie: string) {
+    const g = new AgyAdapter({
+      bin: () => 'agy.exe',
+      spawnFn: fauxSpawn(sortie),
+      appDataDirs: () => []
+    }).send([{ role: 'user', content: 'salut' }])
+    let diffuse = ''
+    try {
+      for (;;) {
+        const r = await g.next()
+        if (r.done) return { diffuse, reponse: r.value.text }
+        diffuse += r.value.delta
+      }
+    } catch (erreur) {
+      return { diffuse, erreur }
+    }
+  }
+  const etape = (step_update: Record<string, unknown>): string =>
+    JSON.stringify({ event: 'step_update', step_update })
+  const texteDit = (text_delta: string): string =>
+    etape({ step_type: 'agent_response', state: 'ACTIVE', text_delta })
+  /** Ce que le CLI écrit après chaque réponse du modèle, et jamais après son propre refus. */
+  const REPONSE_FACTUREE = etape({
+    step_type: 'agent_response',
+    state: 'DONE',
+    usage: { input_tokens: 9 }
+  })
+  const resultat = (response: string): string =>
+    JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response } })
+  const REFUS =
+    'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 28m49s.'
+  const AVIS = `\n⚠ ${REFUS}\n`
+
+  it('quota épuisé (sortie réelle, déclarée SUCCESS) : un refus, avec son coût et les gestes faits', async () => {
+    const { diffuse, erreur } = await finir(SORTIE_QUOTA_EPUISE)
+    expect(erreur).toMatchObject({
+      name: 'ProviderCallError',
+      message: `agy : ⚠ ${REFUS}`,
+      retryable: false,
+      usage: { inputTokens: 3_423_525, outputTokens: 25_090, cacheReadTokens: 3_213_136 }
+    })
+    expect(evidenceDeLErreur(erreur)).toMatchObject([
+      { type: 'edit_file', kind: 'mutation', ok: true },
+      { type: 'run_command', kind: 'verification', exitCode: 0 }
+    ])
+    expect(diffuse).toBe('')
+  })
+
+  it('quota épuisé après du texte normal : le refus est vu, et seul le vrai texte est diffusé', async () => {
+    const { diffuse, erreur } = await finir(
+      [
+        texteDit('Je commence.'),
+        REPONSE_FACTUREE,
+        texteDit(AVIS),
+        resultat(`Je commence.${AVIS}`)
+      ].join('\n')
+    )
+    expect(erreur).toMatchObject({ retryable: false, message: `agy : ⚠ ${REFUS}` })
+    expect(diffuse).toBe('Je commence.')
+  })
+
+  it.each([
+    ['la phrase est citée dans une explication', [`Gemini écrit « ⚠ ${REFUS} » : attends 28 min.`]],
+    ['la citation finit la réponse, sur sa propre ligne', ['Le CLI affiche :\n', `⚠ ${REFUS}`]],
+    [
+      'le dernier morceau du modèle est l’avis mot pour mot',
+      ['Le CLI affiche :', AVIS, REPONSE_FACTUREE]
+    ],
+    ['le modèle continue après l’avis', ['Exemple :', AVIS, 'Voilà ce que tu verras.']],
+    [
+      'un avertissement qui n’annonce aucun quota atteint',
+      ['Fini.', '\n⚠ Your quota is running low.\n']
+    ],
+    ['une attente de quelques secondes', ['Fini.', '\n⚠ Quota exceeded, try again in 20s.\n']]
+  ])('%s : une réponse, jamais un refus', async (_cas, morceaux) => {
+    const dits = morceaux.filter((m) => m !== REPONSE_FACTUREE)
+    const { diffuse, erreur, reponse } = await finir(
+      [
+        ...morceaux.map((m) => (m === REPONSE_FACTUREE ? m : texteDit(m))),
+        resultat(dits.join(''))
+      ].join('\n')
+    )
+    expect(erreur).toBeUndefined()
+    expect(reponse).toBe(dits.join(''))
+    expect(diffuse).toBe(dits.join(''))
   })
 
   it('autre erreur : son détail remonte', async () => {

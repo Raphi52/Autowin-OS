@@ -366,6 +366,9 @@ describe('quota épuisé — relais vers un autre compte', () => {
     expect(erreur.basculeVers).toMatchObject({ fournisseur: 'codex' })
     expect(erreur.message).toContain('presque vide (97 % sur Session)')
     expect(estMurDeQuota(erreur.message)).toBe(false)
+    // Jumeau : une jauge pleine ne laisse rien, « presque » serait faux.
+    const plein = monter({}, { comptes: [compte('claude', 'A', 100), CHATGPT] })
+    expect((await plein.echec()).message).toContain('est vide (100 % sur Session)')
   })
 
   it('un témoin de bascule en panne ne casse pas l’appel', async () => {

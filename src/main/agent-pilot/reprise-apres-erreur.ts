@@ -38,6 +38,8 @@ export interface RelaisDeLEnvoi {
   premierEssai: number
   /** Les gestes des tentatives coupées : ils ont eu lieu, le tour doit les compter. */
   readonly preuves: ExecutionEvidence[]
+  /** Le texte des tentatives coupées, retiré du fil : la suivante le réécrit. */
+  readonly textes: string[]
 }
 
 interface EnvoiEnErreur {
@@ -61,29 +63,87 @@ interface EnvoiEnErreur {
 }
 
 const GESTES_CITES = 40
-const TEXTE_COUPE_CITE = 4_000
+const GESTE_CITE = 300
+const TEXTE_CITE = 4_000
+
+/** Ce que le geste a visé, et son issue. L'issue ne se coupe jamais : c'est elle que la clôture cite. */
+function ligneDuGeste(preuve: ExecutionEvidence): string {
+  const { type, command, path, paths, summary, exitCode, ok } = preuve
+  const cible = command ?? path ?? (paths?.join(', ') || summary)
+  // Le résumé d'un outil sans cible porte souvent déjà son nom.
+  const geste = (cible.startsWith(type) ? cible : `${type} : ${cible}`).replace(/\s+/g, ' ')
+  const issue = exitCode === undefined ? (ok ? '' : ' → échec') : ` → code ${exitCode}`
+  return `- ${geste.length > GESTE_CITE ? `${geste.slice(0, GESTE_CITE)}…` : geste}${issue}`
+}
+
+/** Les derniers gestes du tour, un par ligne, les répétitions comptées. Les lectures n'ont rien changé. */
+function listeDesGestes(preuves: readonly ExecutionEvidence[]): string[] {
+  const fois = new Map<string, number>()
+  for (const preuve of preuves) {
+    if (preuve.kind === 'inspection') continue
+    const ligne = ligneDuGeste(preuve)
+    const deja = fois.get(ligne) ?? 0
+    // Remis en fin de liste : c'est la dernière fois qui dit où en est le travail.
+    fois.delete(ligne)
+    fois.set(ligne, deja + 1)
+  }
+  const gestes = [...fois]
+  const omis = gestes.slice(0, -GESTES_CITES).reduce((total, [, n]) => total + n, 0)
+  return [
+    ...(omis ? [`- … gestes plus anciens omis : ${omis}`] : []),
+    ...gestes.slice(-GESTES_CITES).map(([ligne, n]) => (n > 1 ? `${ligne} (×${n})` : ligne))
+  ]
+}
+
+function finDuTexte(textes: readonly string[]): string {
+  const texte = textes.join('\n\n')
+  return texte.length > TEXTE_CITE ? `[début omis] …${texte.slice(-TEXTE_CITE)}` : texte
+}
+
+// fix-ok: reprise-apres-erreur.ts ne transmettait que les gestes de l'appel coupé ; une bascule entre deux
+// appels n'en portait aucun, et le relais d'un tour de sept minutes a répondu qu'il n'avait rien vu.
+const TITRE_DU_RELEVE = 'SYSTÈME: RELEVÉ DU TOUR'
 
 /**
- * Le relais repart du fil entier, mais la tentative coupée a pu travailler longtemps : sans cette note, il
- * refait ses gestes (un commit, un envoi) sans savoir qu'ils ont déjà eu lieu.
+ * CE QUE LE TOUR A DÉJÀ FAIT, pour un appel qui n'a pas la session des précédents.
+ *
+ * Le fil du tour porte les demandes et les résultats des commandes de l'app, pas les gestes du modèle ni le
+ * texte d'une réponse qu'une relance a fait refaire : ceux-là ne vivent que dans la session du compte quitté.
+ * Sans ce relevé, le relais refait un commit déjà fait, ou répond à « redonne ta clôture » qu'il n'a aucun
+ * compte rendu sous les yeux, et la tâche est perdue.
+ *
+ * UN SEUL relevé par fil, refait en entier : chaque relais de plus répéterait sinon tous les gestes.
  */
-function noteDeLaTentativeCoupee(
-  texte: string,
-  preuves: readonly ExecutionEvidence[]
-): string | undefined {
-  const gestes = preuves
-    .filter(({ kind }) => kind !== 'inspection')
-    .map(({ type, command, path, paths, summary }) =>
-      `- ${type} : ${command ?? path ?? (paths?.join(', ') || summary)}`.slice(0, 300)
-    )
-  if (!texte && !gestes.length) return undefined
-  return [
-    'SYSTÈME: ta réponse à ce message avait commencé, puis le quota du compte s’est épuisé. Tu la reprends ' +
-      'sur un autre compte. Son texte a été retiré du fil, mais ses gestes ont eu lieu : relis l’état réel ' +
-      'avant d’en refaire un, reprends où elle s’est arrêtée, et écris la réponse entière.',
-    ...(gestes.length ? ['Gestes déjà faits :', ...gestes.slice(-GESTES_CITES)] : []),
-    ...(texte ? ['Texte retiré :', texte.slice(-TEXTE_COUPE_CITE)] : [])
-  ].join('\n')
+export function poserLeReleveDuTour(
+  { etat, convo }: Pick<ContexteDuTour, 'etat' | 'convo'>,
+  { preuves, textes }: Pick<RelaisDeLEnvoi, 'preuves' | 'textes'> = { preuves: [], textes: [] }
+): void {
+  const ancien = convo.findIndex((segment) => segment.startsWith(TITRE_DU_RELEVE))
+  if (ancien >= 0) convo.splice(ancien, 1)
+  const gestes = listeDesGestes([...etat.tracesDuTour, ...preuves])
+  const coupe = finDuTexte(textes)
+  const ecrit = finDuTexte(
+    etat.textesDuTour.filter((texte) => texte && !convo.some((segment) => segment.includes(texte)))
+  )
+  if (!gestes.length && !coupe && !ecrit) return
+  // Relue après un redémarrage, une réponse n'a pas été masquée à l'entrée, et elle repart chez un modèle.
+  const releve = masquerSortie(
+    [
+      `${TITRE_DU_RELEVE} — ce tour a changé de compte, faute de quota, et tu n’as pas la session de ce ` +
+        'qui précède. Les gestes ci-dessous ont eu lieu : relis l’état réel avant d’en refaire un. Réponds ' +
+        'à ce qui précède ce relevé. Si la dernière consigne interdit les commandes, il est ta seule source : ' +
+        'cite ses commandes et leurs codes, et dis « non vérifié » de ce qu’il ne montre pas.',
+      ...(gestes.length ? ['Gestes déjà faits (lectures non listées) :', ...gestes] : []),
+      ...(ecrit ? ['Texte déjà écrit plus tôt dans ce tour :', ecrit] : []),
+      ...(coupe
+        ? [
+            'Texte de la réponse coupée, retiré du fil : reprends où il s’arrête, et écris la réponse entière.',
+            coupe
+          ]
+        : [])
+    ].join('\n')
+  )
+  convo.push(releve)
 }
 
 /**
@@ -92,12 +152,13 @@ function noteDeLaTentativeCoupee(
  * le fil ENTIER, sans session : celle du compte vide s'arrête au milieu de la réponse.
  */
 function rejouerSurLeRelais(
-  { etat, emit, provider, convo }: ContexteDuTour,
+  tour: ContexteDuTour,
   envoi: EnvoiEnErreur,
   error: ProviderCallError,
   cible: Cible,
   appelParti: boolean
 ): number {
+  const { etat, emit, provider } = tour
   const { relais, attemptStreamedPrefix, streamId, i } = envoi
   // Le registre ne repropose pas un compte qui a refusé. La même cible deux fois sans un refus de plus,
   // c'est donc un appel qui ne part jamais : des marges qui bougent se renverraient la réponse sans fin.
@@ -112,11 +173,10 @@ function rejouerSurLeRelais(
   relais.confiees.add(cle)
   // Le registre masque ce qu'un moteur rend, pas les gestes portés par son erreur ; ceux-ci partent ici
   // chez un autre fournisseur.
-  const preuves = masquerSortie(evidenceDeLErreur(error) ?? [])
-  relais.preuves.push(...preuves)
+  relais.preuves.push(...masquerSortie(evidenceDeLErreur(error) ?? []))
+  if (attemptStreamedPrefix) relais.textes.push(attemptStreamedPrefix)
   if (error.usage) ajouterLaDepense(etat.usage, error.usage)
-  const note = noteDeLaTentativeCoupee(attemptStreamedPrefix, preuves)
-  if (note) convo.push(note)
+  poserLeReleveDuTour(tour, relais)
   envoi.partirSurLeRelais(cible)
   if (attemptStreamedPrefix) emit({ kind: 'stream-reset', streamId, iteration: i })
   const attempt = envoi.attempt + 1

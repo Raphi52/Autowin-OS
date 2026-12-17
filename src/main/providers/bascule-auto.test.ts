@@ -194,10 +194,32 @@ describe('phraseDeBascule', () => {
     const comptes = [claude('a', fenetre(95)), { ...claude('b'), nom: 'Y' }]
     const [vers] = choisirCibles({ ...demande, comptes })
     expect(phraseDeBascule(de, vers, vers.raison, 'X')).toBe(
-      'Compte « X » vide (95 % sur 5 h) → suite sur « Y »'
+      'Compte « X » presque vide (95 % sur 5 h) → suite sur « Y »'
     )
     expect(phraseDeBascule(de, { ...vers, nom: undefined }, 'quota atteint')).toBe(
       'Compte « a » vide (quota atteint) → suite sur « b »'
+    )
+  })
+
+  // 99,54… est la jauge réelle de la première bascule, affichée telle quelle dans le fil.
+  it.each([
+    [99.54099333845079, 'presque vide (99 % sur 5 h)'],
+    [99.9999, 'presque vide (99 % sur 5 h)'],
+    [95.6, 'presque vide (95 % sur 5 h)'],
+    [100, 'vide (100 % sur 5 h)']
+  ])('jauge à %d : « %s »', (pourcent, dit) => {
+    const de = { fournisseur: 'claude', compte: 'a', modele: opus, raison: 'Compte choisi' }
+    const comptes = [claude('a', fenetre(pourcent)), claude('b')]
+    const [vers] = choisirCibles({ ...demande, comptes })
+    expect(phraseDeBascule(de, vers, vers.raison)).toBe(`Compte « a » ${dit} → suite sur « b »`)
+  })
+
+  it('un refus reçu : « vide », sans pourcentage', () => {
+    const de = { fournisseur: 'claude', compte: 'a', modele: opus, raison: 'Compte choisi' }
+    const comptes = [{ ...claude('a', fenetre(12)), murJusqua: 2000 }, claude('b')]
+    const [vers] = choisirCibles({ ...demande, comptes })
+    expect(phraseDeBascule(de, vers, vers.raison)).toBe(
+      'Compte « a » vide (quota épuisé) → suite sur « b »'
     )
   })
 
@@ -205,7 +227,7 @@ describe('phraseDeBascule', () => {
     const de = { fournisseur: 'claude', compte: 'a', modele: opus, raison: 'Compte choisi' }
     const vers = { fournisseur: 'claude', compte: 'b', modele: sonnet, raison: 'Autre modèle' }
     expect(phraseDeBascule(de, vers, '95 % sur 5 h')).toBe(
-      'Compte « a » vide (95 % sur 5 h) → suite avec Sonnet sur « b »'
+      'Compte « a » presque vide (95 % sur 5 h) → suite avec Sonnet sur « b »'
     )
   })
 

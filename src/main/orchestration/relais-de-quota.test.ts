@@ -62,7 +62,7 @@ describe('registreAvecRelais — l’envoi d’un run ne s’arrête pas au prem
     await registre.send('claude', UN_TOUR)
     expect(parcours(banc)).toEqual(['codex/X'])
     expect(phrases).toEqual([
-      'Compte « A@exemple.fr » vide (96 % sur Session) → suite sur « X@exemple.fr »'
+      'Compte « A@exemple.fr » presque vide (96 % sur Session) → suite sur « X@exemple.fr »'
     ])
   })
 

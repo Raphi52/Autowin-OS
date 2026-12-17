@@ -7,6 +7,7 @@ import {
   settleCompletedDetachedPhase,
   preparePersistedRunForRelaunch,
   recoverDetachedProviderResult,
+  recoverDetachedQuotaRefusal,
   resumeActionFor,
   runJournalProgressMark,
   runLiveness,
@@ -28,6 +29,8 @@ import {
   refusClaude,
   type Banc
 } from '../providers/fixtures/banc-de-relais'
+import { evidenceDeLErreur } from '../providers/evidence-portee-par-erreur'
+import { SORTIE_QUOTA_EPUISE } from '../providers/fixtures/faux-agy'
 import { TrustLedger } from '../trust/ledger'
 import { writeSurvivableExit } from './stdout-journal'
 import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
@@ -3272,6 +3275,53 @@ describe('recoverDetachedProviderResult pour agy (Gemini)', () => {
       { event: 'result', result: { status: 'SUCCESS', response: '' } }
     ])
     expect(recoverDetachedProviderResult('agy', j2)?.text).toBe('Résumé finish.')
+  })
+
+  it('un appel fini sur le quota de Gemini pendant l’absence de l’app est un refus, jamais une réponse', () => {
+    const journal = ecrireJournal([SORTIE_QUOTA_EPUISE.trim()])
+    expect(recoverDetachedProviderResult('agy', journal)).toBeUndefined()
+    const refus = recoverDetachedQuotaRefusal('agy', journal)
+    expect(refus).toMatchObject({
+      erreur: { retryable: false, usage: { inputTokens: 3_423_525, outputTokens: 25_090 } },
+      texte: ''
+    })
+    expect(refus!.erreur.message).toContain('quota reached')
+    expect(evidenceDeLErreur(refus!.erreur)).toMatchObject([
+      { type: 'edit_file' },
+      { type: 'run_command', exitCode: 0 }
+    ])
+  })
+
+  it('le quota que Gemini rend en erreur est relu de même, avec le texte déjà écrit', () => {
+    const journal = ecrireJournal(
+      [
+        {
+          event: 'step_update',
+          step_update: { step_type: 'agent_response', state: 'ACTIVE', text_delta: 'Je commence.' }
+        },
+        { event: 'result', result: { status: 'ERROR', error: 'Individual quota reached.' } }
+      ],
+      1
+    )
+    expect(recoverDetachedQuotaRefusal('agy', journal)).toMatchObject({
+      erreur: { message: 'agy : Individual quota reached.' },
+      texte: 'Je commence.'
+    })
+  })
+
+  it('jumeaux : une réponse qui cite ce refus, et une panne sans rapport, ne sont pas des refus', () => {
+    const cite = 'Gemini écrit « ⚠ Individual quota reached. Resets in 28m49s. ».'
+    const reponse = ecrireJournal([
+      { event: 'result', result: { status: 'SUCCESS', response: cite } }
+    ])
+    expect(recoverDetachedQuotaRefusal('agy', reponse)).toBeUndefined()
+    expect(recoverDetachedProviderResult('agy', reponse)?.text).toBe(cite)
+    rmSync(dossier, { recursive: true, force: true })
+    const panne = ecrireJournal(
+      [{ event: 'result', result: { status: 'ERROR', error: 'socket hang up' } }],
+      1
+    )
+    expect(recoverDetachedQuotaRefusal('agy', panne)).toBeUndefined()
   })
 
   it('refuse un journal agy sans result réussi ou en erreur', () => {

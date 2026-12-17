@@ -96,6 +96,7 @@ const attendu = {
   gesteRenduRecoveryAvailable: true,
   bureauUtilise: false,
   tracesDuTour: [],
+  textesDuTour: [],
   verificationsDuTour: [],
   orchestrationLanceeCeTour: false,
   verifyRefuseCeTour: false,
