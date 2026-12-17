@@ -83,9 +83,26 @@ async function fin(
     apres?: boolean
     pendant?: () => void
     envoyerTour?: (fil: string, texte: string) => Promise<undefined>
+    /** La réponse du tour et celle du chef, finies et rangées comme `beginTurn` le fait. */
+    dit?: string
+    chefDit?: string
   } = {}
 ) {
   const demande = options.demande ?? 'Corrige la facture'
+  const reponse = (question: string, texte?: string): object[] =>
+    texte === undefined
+      ? []
+      : [
+          {
+            role: 'assistant',
+            parentMessageId: question,
+            turnId: `tour-${question}`,
+            status: 'completed',
+            content: texte,
+            parts: [{ kind: 'text', text: texte }],
+            runtime: { provider: 'claude', ouvertDepuisLeChat: true }
+          }
+        ]
   const messages = [
     ...(options.avant ? [{ role: 'user', content: options.avant }] : []),
     { role: 'user', content: demande, messageId: 'question' },
@@ -102,7 +119,8 @@ async function fin(
               ...(options.depuisLeChat ? { ouvertDepuisLeChat: true } : {})
             }
           }
-        ])
+        ]),
+    ...reponse('question', options.dit)
   ]
   const append = vi.fn()
   const plan = options.chef
@@ -127,7 +145,12 @@ async function fin(
     conversations: {
       get: (id: string) =>
         id === 'chef'
-          ? { messages: [{ role: 'user', content: options.chef }] }
+          ? {
+              messages: [
+                { role: 'user', content: options.chef, messageId: 'mission' },
+                ...reponse('mission', options.chefDit)
+              ]
+            }
           : { messages, copieDuFil },
       append
     }
@@ -258,6 +281,37 @@ describe('fin de tour réelle, Git simulé', () => {
     ])('la mission ne remplace ni la demande, ni le réglage, ni un refus (%#)', async (options) => {
       const { publier } = await fin({ ...options, demande: mission })
       expect(publier).not.toHaveBeenCalled()
+    })
+
+    describe('le refus que l’agent a compris et déclaré', () => {
+      const REFUS = 'Corrige la facture. La mise en ligne, c’est mon boulot, pas le tien.'
+      const rien = 'Fait.\nAUTOWIN_BESOIN_V1: suite'
+      const declare = `${rien} · commit interdit`
+
+      it('celui du chef retient le lot, et lui seul', async () => {
+        const chef = REFUS
+        expect((await fin({ chef, demande: mission })).publier).toHaveBeenCalledOnce()
+        const sans = await fin({ chef, chefDit: rien, demande: mission })
+        expect(sans.publier).toHaveBeenCalledOnce()
+        const { publier, ajouter } = await fin({ chef, chefDit: declare, demande: mission })
+        expect(publier).not.toHaveBeenCalled()
+        expect(ajouter).not.toHaveBeenCalled()
+      })
+
+      it.each([
+        ['un ordre d’agent', ordre],
+        ['un réveil de l’app', reveil],
+        ['une réparation lancée par l’app', reparation],
+        [
+          'le mode auto',
+          "Relis. (Mode auto — dernière demande de l'utilisateur : « Corrige ». Suite)"
+        ]
+      ])('après %s, il ne retient rien ; après la personne, si', async (_cas, demande) => {
+        const avant = 'Corrige la facture'
+        expect((await fin({ avant, demande, dit: declare })).publier).toHaveBeenCalledOnce()
+        const humain = await fin({ avant, demande: REFUS, dit: declare })
+        expect(humain.publier).not.toHaveBeenCalled()
+      })
     })
 
     it('une interdiction humaine survit même à une reprise de texte identique', async () => {

@@ -130,12 +130,15 @@ export function tourTouchantAuVisuel(texte: string, imageJointe = false): boolea
 const MOTS_DU_VISUEL =
   /interface|ihm|\bui\b|ecran|écran|screen|capture|screenshot|desktop|bureau cach|fenetre|fenêtre|window|affich|visuel|visible|maquette|design|mise en page|layout|\bcss\b|couleur|color|theme|thème|police|typograph|icone|icône|icon|logo|bouton|button|menu|onglet|pixel|px\b|render|svg|animation|padding|dessine|hdesk|desktop_observe|draft|\bimages?\b|photo|\.?(?:png|jpe?g|webp|gif)\b|\b3d\b|\bthree|scène|\bscenes?\b|planète|planete/i
 
+/** Lue par `interdictionDeclaree` (src/shared/ligne-besoin.ts) : elle retient l'envoi, elle n'accorde rien. */
+export const CONSIGNE_ENVOI_INTERDIT = `Si l'utilisateur refuse, réserve ou reporte l'envoi de son travail (push, GitHub, publication, mise en ligne), même à demi-mot, termine cette ligne par \` · envoi interdit\`, ou \` · commit interdit\` s'il refuse aussi le commit ; jamais pour un bug, une question ou une règle à coder.`
+
 /** LIGNE DE BESOIN, lue par src/shared/ligne-besoin.ts ; elle précède les lignes de suite et de fin. */
 export const CONSIGNE_LIGNE_BESOIN =
   `LIGNE DE BESOIN — chaque réponse à un message de l'utilisateur porte UNE ligne exactement \`AUTOWIN_BESOIN_V1: <nature>\`, posée juste après ton texte (après le bloc de clôture s'il y en a un, AVANT les lignes \`AUTOWIN_PROMPT_V1\` ou \`AUTOWIN_FIN_V1\`). ` +
   `Elle range sa demande : \`nouveau\` — un changement ou un livrable pas encore demandé · \`suite\` — il poursuit, corrige, précise ou relance la demande précédente de CE fil · ` +
   `\`suite conv-NNN\` — il reprend la demande d'un AUTRE fil, dont tu connais l'identifiant · \`aucun\` — une question, un avis, une explication. ` +
-  `Elle ne dit jamais si le besoin est fini : l'état vient des preuves. Ligne INVISIBLE : ne l'annonce pas, ne la commente pas.\n`
+  `Elle ne dit jamais si le besoin est fini : l'état vient des preuves. ${CONSIGNE_ENVOI_INTERDIT} Ligne INVISIBLE : ne l'annonce pas, ne la commente pas.\n`
 
 export function buildChatPilotagePrompt(
   catalog: ReadonlyArray<{

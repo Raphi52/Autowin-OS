@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { buildChatPilotagePrompt, CONSIGNE_LIGNE_BESOIN } from './chat-pilotage-prompt'
-import { lireLigneBesoin } from '../../shared/ligne-besoin'
+import {
+  buildChatPilotagePrompt,
+  CONSIGNE_ENVOI_INTERDIT,
+  CONSIGNE_LIGNE_BESOIN
+} from './chat-pilotage-prompt'
+import { interdictionDeclaree, lireLigneBesoin } from '../../shared/ligne-besoin'
 
 describe('consigne de la ligne de besoin (carte des besoins, lot 2)', () => {
   const lecture = [
@@ -26,5 +30,14 @@ describe('consigne de la ligne de besoin (carte des besoins, lot 2)', () => {
     expect(CONSIGNE_LIGNE_BESOIN).toMatch(
       /AVANT les lignes `AUTOWIN_PROMPT_V1` ou `AUTOWIN_FIN_V1`/u
     )
+  })
+
+  it('enseigne en une phrase courte les deux suffixes que le code sait lire', () => {
+    expect(CONSIGNE_LIGNE_BESOIN).toContain(CONSIGNE_ENVOI_INTERDIT)
+    expect(CONSIGNE_ENVOI_INTERDIT.length).toBeLessThanOrEqual(350)
+    const suffixes = [...CONSIGNE_ENVOI_INTERDIT.matchAll(/` (· [^`]+)`/gu)].map((m) => m[1])
+    expect(
+      suffixes.map((suffixe) => interdictionDeclaree(`AUTOWIN_BESOIN_V1: suite ${suffixe}`))
+    ).toEqual(['envoi', 'commit'])
   })
 })
