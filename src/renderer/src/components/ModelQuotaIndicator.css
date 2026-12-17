@@ -468,12 +468,17 @@
   border-bottom: 1px solid var(--line);
   color: var(--text);
   font-size: 11px;
+  /* Les paliers de quota-gradient.ts, dans les teintes d'état du thème. */
+  --quota-rouge: var(--err);
+  --quota-orange: color-mix(in srgb, var(--err) 50%, var(--warn));
+  --quota-jaune: var(--warn);
+  --quota-vert: var(--ok);
 }
 
 .marges-des-comptes ul {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 7px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -481,17 +486,45 @@
 
 .marges-des-comptes li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 62px 62px;
-  gap: 1px 8px;
+  grid-template-columns: minmax(0, 1fr) 70px 70px;
+  gap: 2px 12px;
   font-variant-numeric: tabular-nums;
 }
 
-.marges-des-comptes li > span:not(.marges-des-comptes-nom, .marges-des-comptes-etat) {
-  text-align: right;
-  white-space: nowrap;
+/* Un filet entre les comptes de deux modèles. */
+.marges-des-comptes li.debut-de-modele {
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+}
+
+/* Le nom de la fenêtre à gauche, son restant à droite, la jauge sur toute la largeur dessous. */
+.marges-des-comptes-fenetre {
+  /* Sur deux rangées : l'état du compte se glisse sous son nom, à côté des jauges. */
+  grid-row: 1 / span 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3px 4px;
+}
+
+.marges-des-comptes-jauge {
+  flex: 0 0 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+.marges-des-comptes-jauge > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
 }
 
 .marges-des-comptes-nom {
+  grid-area: 1 / 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -506,12 +539,13 @@
 
 .marges-des-comptes-non-mesure {
   grid-column: 2 / -1;
+  text-align: right;
 }
 
 .marges-des-comptes-etat {
   display: flex;
   flex-wrap: wrap;
-  grid-column: 1 / -1;
+  grid-area: 2 / 1;
   gap: 0 8px;
 }
 

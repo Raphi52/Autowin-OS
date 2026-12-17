@@ -3,6 +3,7 @@ import type { MargeDuCompte, ModelQuotaSnapshot } from '../../../shared/model-qu
 import { formaterDate } from '../langue'
 import { useTextesChatPanneaux, texteChatPanneaux as tx } from '../textes-ecrans/chat-panneaux'
 import { LIBELLES_FOURNISSEURS } from './provider-labels'
+import { quotaGradientColor } from './quota-gradient'
 
 /** « 14:30 » aujourd'hui, « 19/12 14:30 » un autre jour : une heure seule ferait croire à ce soir. */
 function heureDeRetour(iso: string): string {
@@ -24,6 +25,20 @@ function etatVide({ presque, jusqua }: NonNullable<MargeDuCompte['vide']>): stri
 
 const pourcent = (restant: number | undefined): string =>
   restant === undefined ? '—' : `${Math.round(restant)} %`
+
+/** « 5 h 73 % » sur sa jauge. Restant inconnu : pas de jauge, une piste nue se lirait « vide ». */
+function Fenetre({ nom, restant }: { nom: string; restant?: number }): React.JSX.Element {
+  return (
+    <span className="marges-des-comptes-fenetre">
+      <small>{nom}</small> {pourcent(restant)}
+      {restant !== undefined && (
+        <span className="marges-des-comptes-jauge" aria-hidden="true">
+          <i style={{ width: `${restant}%`, background: quotaGradientColor(restant) }} />
+        </span>
+      )}
+    </span>
+  )
+}
 
 /**
  * LA MARGE DE CHAQUE COMPTE, tous fournisseurs confondus : c'est là que part la suite quand le compte
@@ -69,13 +84,14 @@ export function MargesDesComptes({
       {courant && !courant.marges && <small role="alert">{t('quota.marges.illisibles')}</small>}
       {courant?.marges && (
         <ul>
-          {courant.marges.map((marge) => {
+          {courant.marges.map((marge, i, marges) => {
             const { fournisseur, compte, nom = compte, cinqHeures, septJours, vide, relais } = marge
             const mesure = cinqHeures !== undefined || septJours !== undefined
+            const autreModele = i > 0 && marges[i - 1].fournisseur !== fournisseur
             return (
               <li
                 key={`${fournisseur}/${compte}`}
-                className={vide ? 'est-vide' : undefined}
+                className={autreModele ? 'debut-de-modele' : undefined}
                 data-testid={`model-quota-marge-${fournisseur}-${compte}`}
               >
                 <span className="marges-des-comptes-nom" title={nom}>
@@ -83,10 +99,8 @@ export function MargesDesComptes({
                 </span>
                 {mesure ? (
                   <>
-                    <span>5 h {pourcent(cinqHeures)}</span>
-                    <span>
-                      {t('quota.fenetre.7j')} {pourcent(septJours)}
-                    </span>
+                    <Fenetre nom="5 h" restant={cinqHeures} />
+                    <Fenetre nom={t('quota.fenetre.7j')} restant={septJours} />
                   </>
                 ) : (
                   <span className="marges-des-comptes-non-mesure">

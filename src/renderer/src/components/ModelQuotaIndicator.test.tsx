@@ -865,6 +865,40 @@ describe('indicateur de quotas — marge de chaque compte', () => {
     expect(ligne('agy-G')).toMatch(/g@exemple\.frnon mesuré$/)
   })
 
+  it('une jauge par fenêtre mesurée, longue de ce qui reste ; aucune sur une valeur inconnue', async () => {
+    await monter(async () => [
+      libre,
+      { fournisseur: 'codex', compte: 'X', nom: 'x@exemple.fr', septJours: 3 },
+      { fournisseur: 'agy', compte: 'G', nom: 'g@exemple.fr' }
+    ])
+    const jauges = (id: string): string[] =>
+      Array.from(
+        document.body.querySelectorAll<HTMLElement>(
+          `[data-testid="model-quota-marge-${id}"] .marges-des-comptes-jauge > i`
+        ),
+        (jauge) => jauge.style.width
+      )
+    expect(jauges('claude-B')).toEqual(['37%', '82.4%'])
+    expect(jauges('codex-X')).toEqual(['3%'])
+    expect(jauges('agy-G')).toEqual([])
+  })
+
+  it('un filet sépare les comptes de deux modèles, jamais deux comptes du même', async () => {
+    await monter(async () => [
+      libre,
+      { ...libre, compte: 'C' },
+      { fournisseur: 'codex', compte: 'X' },
+      { fournisseur: 'agy', compte: 'G' },
+      { fournisseur: 'agy', compte: 'H' }
+    ])
+    expect(
+      Array.from(
+        document.body.querySelectorAll<HTMLElement>('.marges-des-comptes li.debut-de-modele'),
+        (compte) => compte.dataset.testid
+      )
+    ).toEqual(['model-quota-marge-codex-X', 'model-quota-marge-agy-G'])
+  })
+
   it('compte vide sans heure connue : « vide », sans date inventée', async () => {
     await monter(async () => [
       { ...libre, vide: { presque: false } },

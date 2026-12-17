@@ -2,10 +2,10 @@
 /**
  * UNE RÉPONSE, UNE SEULE LECTURE — de la saisie au tour suivant, sur l'assemblage réel.
  *
- * Écran, envoi, pilote, fil enregistré et relecture sont ceux de l'application. Seuls Electron et le
- * modèle sont simulés. Chaque cas joue la même réponse par toutes les voies (bouton, Tab, « go »,
- * mode auto à l'écran et en arrière-plan), dans le fil vivant puis après une réouverture : un lecteur
- * qui diverge fait échouer la ligne qui porte son nom.
+ * Écran, envoi, pilote, fil enregistré et relecture sont ceux de l'application. Seuls Electron, le
+ * modèle et l'état git du dépôt sont simulés. Chaque cas joue la même réponse par toutes les voies
+ * (bouton, Tab, « go », mode auto à l'écran et en arrière-plan), dans le fil vivant puis après une
+ * réouverture : un lecteur qui diverge fait échouer la ligne qui porte son nom.
  */
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -36,6 +36,19 @@ vi.mock('../../../main/activity/conv-activity', async (charger) => ({
 }))
 vi.mock('../../../main/store/journal-saisie', () => ({ rattacherSaisieAuTour: vi.fn() }))
 vi.mock('../../../main/scout/scout-memoire', () => ({ noterChoixScout: vi.fn() }))
+/*
+ * Chaque tour photographie le dépôt avant et après le modèle. Sur le vrai dépôt, c'étaient six
+ * processus git par tour, d'autant plus lents qu'il porte du travail non commité : sur un poste
+ * chargé, les cas dépassaient leur délai à cause de fichiers sans rapport. Ici, un dépôt propre.
+ */
+vi.mock('../../../main/git/git-read-main', async (charger) => ({
+  ...(await charger<typeof import('../../../main/git/git-read-main')>()),
+  readGitState: async () => ({
+    available: true,
+    state: { branch: 'main', ahead: 0, behind: 0, changes: [] },
+    history: []
+  })
+}))
 
 const { chatApi, installRafShim, mountChat } = await import('./ChatView.harness')
 
@@ -72,6 +85,7 @@ async function ouvrirApp(sauvegarde?: ReturnType<ConversationStore['list']>) {
   /** Posée, le modèle « réfléchit » : le tour ne finit qu'une fois la porte rouverte. */
   let retenue: Promise<void> | undefined
   let finir = (): void => undefined
+  let signalerReception = (): void => undefined
   const registry = {
     describePrompt: (_fournisseur: string, messages: Message[]) => ({
       provider: 'codex',
@@ -81,6 +95,7 @@ async function ouvrirApp(sauvegarde?: ReturnType<ConversationStore['list']>) {
     }),
     send: async (_fournisseur: string, messages: Message[]) => {
       recus.push(messages.map((m) => m.content).join('\n'))
+      signalerReception()
       await retenue
       return { provider: 'codex', text: reponses.shift() ?? 'Bien reçu.' }
     }
@@ -187,10 +202,12 @@ async function ouvrirApp(sauvegarde?: ReturnType<ConversationStore['list']>) {
     /** Pose la demande dans A puis passe à B : le tour de A finit hors de l'écran. */
     demanderPuisQuitter: async (texte: string) => {
       retenue = new Promise((resolve) => (finir = resolve))
+      const reception = new Promise<void>((resolve) => (signalerReception = resolve))
       await vue.type(texte)
       await vue.click('.composer-send')
       await vue.click(choisir(idB))
-      await act(async () => vi.waitFor(() => expect(recus).toHaveLength(1)))
+      await act(() => reception)
+      expect(recus).toHaveLength(1)
       retenue = undefined
       return finir
     },
@@ -393,20 +410,27 @@ describe.each(CAS)('$cas', ({ texte, demande, cible, auto = cible ?? null }) => 
 })
 
 describe('une réponse se lit pareil par toutes les voies', () => {
-  it('la rubrique d’un ancien fil, sur deux lignes et répétée : la dernière, entière', async () => {
-    const texte = reponse(
-      '👉 Recommandé',
-      B,
-      '',
-      '👉 Recommandé',
-      'Relis le premier panneau',
-      'et ses titres.'
-    )
-    const attendu = 'Relis le premier panneau et ses titres.'
-    for (const voie of ['tab', 'go', 'auto', 'arriere-plan'] as const)
-      expect((await jouer(voie, texte, { avis: true })).transmis, voie).toBe(attendu)
-    expect((await jouer('tab', texte, { rouvrir: true })).transmis).toBe(attendu)
-  })
+  it.each<[Voie, Options]>([
+    ['tab', { avis: true }],
+    ['go', { avis: true }],
+    ['auto', { avis: true }],
+    ['arriere-plan', { avis: true }],
+    ['tab', { rouvrir: true }]
+  ])(
+    'la rubrique d’un ancien fil, sur deux lignes et répétée : la dernière, entière (%s, %j)',
+    async (voie, options) => {
+      const texte = reponse(
+        '👉 Recommandé',
+        B,
+        '',
+        '👉 Recommandé',
+        'Relis le premier panneau',
+        'et ses titres.'
+      )
+      const { transmis } = await jouer(voie, texte, options)
+      expect(transmis).toBe('Relis le premier panneau et ses titres.')
+    }
+  )
 
   it('« go » ne vaut pas un accord : la limite part avec la suite', async () => {
     const { recu, suivants } = await jouer(
