@@ -3,7 +3,7 @@
 // initiales et commentaires — (lot 3) : chat() les lit et les écrit sous `etat.<nom>`,
 // et les modules voisins prennent cet objet en paramètre au lieu de capturer une soixantaine de `let`.
 import type { EtatPrompt } from '../chat/etat-diff'
-import type { ExecutionEvidence, Message } from '../providers/types'
+import type { ExecutionEvidence, Message, Usage } from '../providers/types'
 import { chargerMurs } from '../runs/murs-store'
 import type { TurnUsage } from './evenements'
 import type { PhaseEnAttente } from './phase-apres-grow'
@@ -324,6 +324,8 @@ export interface EtatDuTour {
   /** Le direct affiché depuis ce dernier geste ; vide = rien écrit depuis. */
   texteDepuisLeDernierGeste: string
   readonly replisNatifsDits: Set<string>
+  /** Les passages d'un compte à l'autre déjà dits dans ce tour : chacun ne s'annonce qu'une fois. */
+  readonly basculesDites: Set<string>
   /**
    * BLOC `<cmd>` INEXPLOITABLE ET AUCUNE COMMANDE VALIDE — le TOUR PARASITE.
    *
@@ -340,6 +342,13 @@ export interface EtatDuTour {
   // L'etat ENTIER part deja dans le premier message du tour : les iterations suivantes n'en
   // repoussent que le DELTA (voir `etat-diff.ts`).
   dernierEtatEnvoye: EtatPrompt
+}
+
+/** Ajoute au cumul du tour ce qu'un appel a coûté, qu'il ait abouti ou qu'il ait été coupé puis relayé. */
+export function ajouterLaDepense(cumul: EtatDuTour['usage'], appel: Usage): void {
+  cumul.inputTokens += appel.inputTokens
+  cumul.outputTokens += appel.outputTokens
+  cumul.costUsd += appel.costUsd ?? 0
 }
 
 /**
@@ -430,6 +439,7 @@ export function etatInitialDuTour(entree: {
     gesteDansLAppel: false,
     texteDepuisLeDernierGeste: '',
     replisNatifsDits: new Set<string>(),
+    basculesDites: new Set<string>(),
     commandeIllisibleRecoveryAvailable: true,
     commandAttachments: [],
     dernierEtatEnvoye: snapshot

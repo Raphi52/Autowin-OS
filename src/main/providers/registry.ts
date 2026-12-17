@@ -132,6 +132,9 @@ function lireRefus(error: unknown, modele: string | undefined): Refus | undefine
  */
 const OUBLI_LIMITE_DE_MODELE_MS = 60 * 60_000
 
+/** Pourquoi un compte de relais est quitté sans être vide. */
+const CONNEXION_REFUSEE = 'connexion refusée'
+
 /** Ce que le registre demande à l'app pour relayer un appel. Absent : il ne connaît qu'un compte. */
 export interface RelaisDeComptes {
   /** Tous les comptes branchés et leur marge (`quota-des-comptes.ts`). Ne jette jamais. */
@@ -469,13 +472,13 @@ export class ProviderRegistry {
   }
 
   /**
-   * Où part l'appel : la première cible ni vide ni déjà essayée. Le seuil préventif évite une coupure en
+   * Où part l'appel : la première cible ni vide ni déjà refusée. Le seuil préventif évite une coupure en
    * plein tour ; quand plus rien n'est dessous, les derniers pour cent d'un compte valent mieux qu'un arrêt.
    */
   private prochaineCible(
     depart: Cible,
     comptes: readonly CompteMesure[],
-    essayees: ReadonlySet<string>
+    refusees: ReadonlySet<string>
   ): Cible | undefined {
     const demande = {
       fournisseur: depart.fournisseur,
@@ -484,7 +487,10 @@ export class ProviderRegistry {
       comptes: [...comptes, ...this.refusConnus()],
       maintenant: Date.now()
     }
-    const libre = (cible: Cible): boolean => !essayees.has(cleDeCible(cible)) && !this.murDe(cible)
+    const libre = (cible: Cible): boolean =>
+      !refusees.has(cleDeCible(cible)) &&
+      !refusees.has(this.quotaWallKey(cible.fournisseur, cible.compte)) &&
+      !this.murDe(cible)
     return (
       choisirCibles(demande).find(libre) ?? choisirCibles({ ...demande, seuil: 100 }).find(libre)
     )
@@ -561,10 +567,26 @@ export class ProviderRegistry {
     return erreur
   }
 
+  /** Ce compte est-il vide, et jusqu'à quand : son refus, sinon sa seule jauge. */
+  private videJusqua(
+    compte: CompteMesure
+  ): { mur?: MurDeQuota; jauge?: string; retourA?: number } | undefined {
+    const mur = this.murDe(compte)
+    if (mur) return { mur, retourA: mur.retourA }
+    const pleine = compte.fenetres?.find((f) => !f.modelFamily && f.usedPercent >= 100)
+    if (!pleine) return undefined
+    return {
+      jauge: pleine.label,
+      retourA: (pleine.resetsAt && Date.parse(pleine.resetsAt)) || undefined
+    }
+  }
+
   /**
    * PLUS AUCUN COMPTE POSSIBLE : le tour s'arrête et dit jusqu'à quand chacun est vide, celui de l'appel
    * d'abord. Le refus cité est celui du compte qui revient le PREMIER : la reprise automatique y relit
    * l'heure (`instantDeRetourAnnonce`), et le tri des fils coupés y reconnaît le quota (`estMurDeQuota`).
+   * Un compte plein selon sa seule jauge n'a rien refusé : son heure se cite dans la même forme, sinon la
+   * reprise attendrait un compte qui revient des jours après lui.
    */
   private messageToutEstVide(
     depart: Cible,
@@ -573,32 +595,43 @@ export class ProviderRegistry {
     refusDuDepart: string | undefined,
     dernierRefus: string
   ): string {
-    let premier = this.murDe(depart)
-    const retourDuDepart = premier ? premier.retourA : instantDeRetourAnnonce(refusDuDepart)
+    const murDuDepart = this.murDe(depart)
+    const retourDuDepart = murDuDepart ? murDuDepart.retourA : instantDeRetourAnnonce(refusDuDepart)
+    const refus = (raison: string): string => `Refus du fournisseur : ${raison.slice(0, 300)}`
+    let premier = refusDuDepart
+      ? { cite: refus(refusDuDepart), retourA: retourDuDepart }
+      : undefined
     const vides = [
       this.sujet(depart, choisiPourLeFil) +
         (refusDuDepart
           ? ` a son quota épuisé${jusquAuRetour(retourDuDepart)}`
-          : ' est à la limite du modèle demandé')
+          : depart.raison === CONNEXION_REFUSEE
+            ? ' n’est plus connecté'
+            : ' est à la limite du modèle demandé')
     ]
     for (const compte of comptes) {
       if (compte.fournisseur === depart.fournisseur && compte.compte === depart.compte) continue
-      const mur = this.murDe(compte)
-      const pleine = compte.fenetres?.find((f) => !f.modelFamily && f.usedPercent >= 100)
-      if (!mur && !pleine) continue
-      const retourA = mur ? mur.retourA : pleine?.resetsAt && Date.parse(pleine.resetsAt)
-      vides.push(
-        `« ${compte.nom ?? compte.compte} » est vide${jusquAuRetour(retourA || undefined)}`
-      )
-      if (mur && (!premier || (mur.retourA ?? Infinity) < (premier.retourA ?? Infinity))) {
-        premier = mur
+      const vide = this.videJusqua(compte)
+      if (!vide) continue
+      const { mur, jauge, retourA } = vide
+      const nom = compte.nom ?? compte.compte
+      vides.push(`« ${nom} » est vide${jusquAuRetour(retourA)}`)
+      const plusTot = retourA !== undefined && retourA < (premier?.retourA ?? Infinity)
+      if (mur && (!premier || plusTot)) {
+        premier = { cite: refus(mur.raison), retourA }
+      } else if (jauge && plusTot) {
+        const minutes = Math.max(1, Math.ceil((retourA - Date.now()) / 60_000))
+        premier = {
+          cite: `Jauge de « ${nom} » : usage limit (${jauge}) · resets in ${minutes}m`,
+          retourA
+        }
       }
     }
     return (
       `Tous les comptes possibles sont vides. ${vides.join(' ; ')}. ` +
       `Le tour s'arrête : pour continuer avant, branche un compte de plus ou ` +
       `${gestePourUnAutreCompte(depart.fournisseur)}. ` +
-      `Refus du fournisseur : ${(premier?.raison ?? refusDuDepart ?? dernierRefus).slice(0, 300)}`
+      (premier?.cite ?? refus(dernierRefus))
     )
   }
 
@@ -618,8 +651,12 @@ export class ProviderRegistry {
       refuses.find(({ cible, refus }) => cible.compte === depart.compte && !refus.limite)?.refus
         .raison
     if (dernier) {
-      // Seul un modèle est à sa limite : l'interface lit dans le refus lequel changer.
-      const modeleSeul = dernier.refus.limite !== undefined && !refusDuDepart
+      // Seul un modèle est à sa limite : l'interface lit dans le refus lequel changer. Dès qu'un autre
+      // compte annonce son retour, c'est cette heure qui compte : le fil y repart seul.
+      const modeleSeul =
+        dernier.refus.limite !== undefined &&
+        !refusDuDepart &&
+        !comptes.some((compte) => this.videJusqua(compte)?.retourA)
       if (dernier.error instanceof Error && !modeleSeul && !sansCompte) {
         dernier.error.message = this.messageToutEstVide(
           depart,
@@ -799,11 +836,12 @@ export class ProviderRegistry {
     const suivreLaSession =
       route.opts.resumeSessionId && route.id === 'claude' ? this.relais : undefined
 
-    const essayees = new Set<string>()
+    const refusees = opts.ciblesRefusees ?? new Set<string>()
     const acquis: Acquis = { preuves: [] }
     let quittee = depart
     const refuses: EssaiRefuse[] = []
     let motif: string | undefined
+    let deconnecteAuDepart: Error | undefined
     let texteTransmis = false
     const transmettre =
       onChunk &&
@@ -819,8 +857,9 @@ export class ProviderRegistry {
       // Sans compte, la marge du fournisseur n'est pas mesurée : on ne relève qu'une fois refusé.
       const aRelever = compte !== undefined || refuses.length > 0 || this.murDe(depart)
       const comptes = this.relais && aRelever ? await this.comptesPossibles(depart) : []
-      let cible = this.prochaineCible(depart, comptes, essayees)
+      let cible = this.prochaineCible(depart, comptes, refusees)
       if (!cible) {
+        if (deconnecteAuDepart && !refuses.length) throw avecLAcquis(deconnecteAuDepart, acquis)
         throw avecLAcquis(
           this.arretFauteDeCompte(depart, choisi !== undefined, comptes, refuses),
           acquis
@@ -845,10 +884,10 @@ export class ProviderRegistry {
       if (confie) throw avecLAcquis(this.erreurDeRelais(depart, cible, refuses.at(-1)), acquis)
 
       quittee = cible
-      essayees.add(cleDeCible(cible))
+      const cle = cleDeCible(cible)
       try {
         const resultat = await this.envoyer(
-          cleDeCible(cible) === cleDeCible(depart)
+          cle === cleDeCible(depart)
             ? route
             : // Un relais refait sa route : le droit Fast dépend du compte et du modèle.
               this.resolve(route.id, {
@@ -875,17 +914,24 @@ export class ProviderRegistry {
             // Un appel sans modèle demandé vient d'en nommer un : c'est lui dont on cherche le voisin.
             depart.modele =
               (error instanceof ProviderCallError && error.resolvedModel) || familleDe(refus.limite)
-            essayees.add(cleDeCible(depart))
+            refusees.add(cleDeCible(depart))
           }
         } else if (deconnecte && cible.compte !== depart.compte) {
           // Un compte de relais déconnecté n'est pas celui de l'appel : on passe au suivant.
-          motif = 'connexion refusée'
+          motif = CONNEXION_REFUSEE
         } else {
           if (deconnecte && compte) {
             error.message = messageCompteDeconnecte(route.id, depart.nom, error.message)
           }
-          throw avecLAcquis(error, acquis)
+          // Un compte IMPOSÉ est déjà un relais, que personne n'a choisi : le suivant prend la main.
+          if (!deconnecte || !compteImpose) throw avecLAcquis(error, acquis)
+          motif = CONNEXION_REFUSEE
+          depart.raison = CONNEXION_REFUSEE
+          deconnecteAuDepart = error
         }
+        // Une panne n'arrive pas ici : le même compte doit pouvoir être rappelé. La limite d'un modèle
+        // laisse au compte ses autres modèles ; les autres refus le ferment en entier.
+        refusees.add(refus?.limite ? cle : this.quotaWallKey(cible.fournisseur, cible.compte))
       }
     }
   }

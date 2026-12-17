@@ -20,13 +20,16 @@ import {
   statutComplet
 } from '../chat/chat-turn-messages'
 import { ecritUnFichierDeMemoire } from '../brain/lecon-non-retenue'
-import type { Message, SendOptions, SendResult } from '../providers/types'
+import { basculeNouvelle } from '../orchestration/relais-de-quota'
+import type { Cible } from '../providers/bascule-auto'
+import type { Message, PromptEnvelope, SendOptions, SendResult } from '../providers/types'
 import { captureSaufAnnulation, fichiersEcritsDuProjet } from './aides-du-tour'
 import type { ContexteDuTour } from './contexte-du-tour'
+import { ajouterLaDepense } from './etat-du-tour'
 import { iterationDuTour, type IterationDuTour } from './iteration-du-tour'
 import { REJECTED_QUESTION_MARKER } from './jetons-de-commande'
 import { masquerLesQuestionsPosees } from '../../shared/balise-question'
-import { reprendreApresErreur } from './reprise-apres-erreur'
+import { reprendreApresErreur, type RelaisDeLEnvoi } from './reprise-apres-erreur'
 
 /**
  * Joue l'appel de l'itération `i` jusqu'à une réponse (reprises comprises) et le consigne. Rend la
@@ -101,21 +104,30 @@ export async function appelDuModele(
     }
   ]
   let contextBlocks = contextBlocksDuTour()
-  let prompt = registry.describePrompt(
-    provider,
-    messages,
-    {
-      system,
-      systemBlocks,
-      contextBlocks,
-      model: binding.model,
-      reasoningEffort: binding.reasoningEffort,
-      ...providerLimits
-    },
-    binding.model
-  )
-  prompt.systemBlocks = systemBlocks
-  prompt.contextBlocks = contextBlocks
+  const relais: RelaisDeLEnvoi = {
+    refusees: new Set(),
+    confiees: new Set(),
+    premierEssai: 0,
+    preuves: []
+  }
+  /** Le fournisseur qui joue CET appel : celui du fil, ou celui du relais. */
+  const fournisseurDeLEnvoi = (): string => relais.cible?.fournisseur ?? provider
+  const decrirePrompt = ({
+    model,
+    reasoningEffort
+  }: Pick<SendOptions, 'model' | 'reasoningEffort'>): PromptEnvelope => {
+    const decrit = registry.describePrompt(
+      fournisseurDeLEnvoi(),
+      messages,
+      { system, systemBlocks, contextBlocks, model, reasoningEffort, ...providerLimits },
+      model
+    )
+    decrit.systemBlocks = systemBlocks
+    decrit.contextBlocks = contextBlocks
+    return decrit
+  }
+  let prompt = decrirePrompt(binding)
+  let promptObserve = false
   // Les blocs RÉELLEMENT envoyés : complets, ou sans les commandes servies en outils directs.
   let blocsSystemeDeCetEnvoi = systemBlocks
   let attempt =
@@ -161,7 +173,14 @@ export async function appelDuModele(
     ...(conversationId ? { conversationId } : {}),
     // Fil en page React : sa page s'affiche pendant qu'elle s'écrit (`apercu`).
     ...(tour.pageEnDirect ? { texteEnDirect: true } : {}),
+    // Le registre redit chaque relais à chaque appel : le fil ne l'annonce qu'une fois par tour.
+    onBascule: (bascule) => {
+      if (!basculeNouvelle(etat.basculesDites, bascule)) return
+      emit({ kind: 'provider-status', iteration: i, text: bascule.phrase })
+    },
+    ciblesRefusees: relais.refusees,
     observePrompt: (observed) => {
+      promptObserve = true
       observed.systemBlocks = blocsSystemeDeCetEnvoi
       observed.contextBlocks = contextBlocks
       prompt = observed
@@ -173,7 +192,7 @@ export async function appelDuModele(
           onJournal: (token: string, journalPath: string) => {
             const streamId = `${i}:${attempt}`
             onProviderJournal({
-              provider,
+              provider: fournisseurDeLEnvoi(),
               token,
               journalPath,
               iteration: i,
@@ -224,12 +243,12 @@ export async function appelDuModele(
   /**
    * SESSION ABANDONNÉE = FIL ENTIER RENVOYÉ, ET SESSION OUBLIÉE PARTOUT.
    *
-   * Point unique des trois sorties qui lâchent la session du fournisseur en cours de tour
-   * (« Prompt is too long », plantage du CLI à 0 jeton, refus du filtre de sécurité). Seule la
-   * branche « refus » reconstruisait le message : les deux autres repartaient dans une session
-   * NEUVE avec le message d'une reprise — sans historique, et affirmant « ta session en porte
-   * l'historique » (`agent-pilot.reprise-abandonnee.test.ts`). Et « Prompt is too
-   * long » n'oubliait la session qu'en mémoire : elle revenait du disque après un redémarrage.
+   * Point unique des sorties qui lâchent la session du fournisseur en cours de tour (« Prompt is too
+   * long », plantage du CLI à 0 jeton, refus du filtre de sécurité, relais sur un autre compte). Seule
+   * la branche « refus » reconstruisait le message : les autres repartaient dans une session NEUVE avec
+   * le message d'une reprise — sans historique, et affirmant « ta session en porte l'historique »
+   * (`agent-pilot.reprise-abandonnee.test.ts`). Et « Prompt is too long » n'oubliait la session qu'en
+   * mémoire : elle revenait du disque après un redémarrage.
    *
    * Le message renvoyé est `convo` ENTIER : blocs d'ouverture refaits sans reprise (historique
    * complet, état entier au lieu d'un diff) + tous les échanges déjà faits dans ce tour, qu'une
@@ -260,6 +279,16 @@ export async function appelDuModele(
     contextBlocks = contextBlocksDuTour()
     options.contextBlocks = contextBlocks
   }
+  /** La suite de CET envoi part sur le relais ; l'itération suivante redemande le compte choisi. */
+  const partirSurLeRelais = (cible: Cible): void => {
+    relais.cible = cible
+    options.compteImpose = cible.compte
+    options.model = cible.modele
+    // Un effort choisi pour un modèle précis ne vaut rien sur le modèle par défaut du relais.
+    options.reasoningEffort = cible.modele ? binding.reasoningEffort : undefined
+    repartirSansSession()
+    prompt = decrirePrompt(options)
+  }
   /** Compte actif au départ de l'envoi : c'est lui qui ouvre la session qu'il rendra. */
   let compteDeCetEnvoi = compteDuTour()
   while (!res) {
@@ -288,10 +317,13 @@ export async function appelDuModele(
     }
     // AVANT/APRES du tour (2026-09-23) : un fichier modifie par une commande shell (python,
     // sed…) n'apparait dans aucune preuve Edit/Write, et l'onglet Fichiers restait a 0.
-    etatAvantEnvoi =
-      conversationId && workspaceDuTour
-        ? await captureSaufAnnulation(workspaceDuTour, signal)
-        : undefined
+    // Un relais garde la photo d'avant la tentative coupée : les fichiers qu'elle a écrits restent à ce tour.
+    if (!relais.cible) {
+      etatAvantEnvoi =
+        conversationId && workspaceDuTour
+          ? await captureSaufAnnulation(workspaceDuTour, signal)
+          : undefined
+    }
     /*
      * OUTILS DIRECTS (`chat-mcp.ts`) : ouverts pour CET envoi, fermes avec lui (`finally` plus
      * bas, y compris sur erreur et sur arret). Meme catalogue que le texte du tour ; jamais pour
@@ -302,7 +334,7 @@ export async function appelDuModele(
       ? watchdogReadOnly
         ? undefined
         : await ouvrirOutilsNatifsDuChat({
-            provider,
+            provider: fournisseurDeLEnvoi(),
             catalogue: catalog,
             exec: (nom, args) => executerAppelNatif(nom, args),
             ...(typeof outilsNatifs === 'object' && outilsNatifs.demarrer
@@ -337,7 +369,8 @@ export async function appelDuModele(
       const optionsDeCetEnvoi: SendOptions = outilsDeCetEnvoi
         ? { ...options, ...systemeDeCetEnvoi, skillNodeTools: outilsDeCetEnvoi.options }
         : options
-      res = await registry.send(provider, messages, optionsDeCetEnvoi, (chunk) => {
+      promptObserve = false
+      res = await registry.send(fournisseurDeLEnvoi(), messages, optionsDeCetEnvoi, (chunk) => {
         /**
          * ARTEFACTS EN DIRECT — a leur place dans le fil.
          *
@@ -370,7 +403,11 @@ export async function appelDuModele(
           emit({
             kind: 'occupation',
             iteration: i,
-            data: { ...chunk.occupation, provider, ...(model ? { model } : {}) }
+            data: {
+              ...chunk.occupation,
+              provider: fournisseurDeLEnvoi(),
+              ...(model ? { model } : {})
+            }
           })
           if (!chunk.delta) return
         }
@@ -453,8 +490,8 @@ export async function appelDuModele(
              * prompt ou un fournisseur lent. On persiste donc la taille reellement envoyee.
              */
             timer.end({
-              provider,
-              model: binding.model,
+              provider: fournisseurDeLEnvoi(),
+              model: options.model,
               promptChars: messages.reduce((n, m) => n + (m.content?.length ?? 0), 0),
               promptMessages: messages.length
             }) // persiste les jalons du 1er token
@@ -467,7 +504,7 @@ export async function appelDuModele(
       iter.successfulStreamedPrefix = attemptStreamedPrefix
       iter.successfulAttempt = attempt
     } catch (error) {
-      // Annulation, session abandonnée, bascule de compte, repli après refus, rejeu :
+      // Annulation, session abandonnée, relais sur un autre compte, repli après refus, rejeu :
       // agent-pilot/reprise-apres-erreur.ts (lot 4). Rend la tentative suivante, ou jette.
       attempt = await reprendreApresErreur(tour, {
         error,
@@ -477,8 +514,11 @@ export async function appelDuModele(
         attemptStreamedPrefix,
         options,
         prompt,
+        promptObserve,
         callStartedAt,
-        repartirSansSession
+        relais,
+        repartirSansSession,
+        partirSurLeRelais
       })
     } finally {
       // Le port ne survit jamais a son envoi : reussite, erreur, rejeu ou arret.
@@ -508,15 +548,21 @@ export async function appelDuModele(
   // relance. Le cache mémoire reste la source rapide ; le disque est le filet.
   // La session avance AUSSI au sein du tour, même sans `conversationId` : l'itération suivante
   // doit reprendre celle-ci et non repartir à blanc.
-  if (res.sessionId && providerResumes) {
-    etat.sessionEnCours = res.sessionId
+  // Un relais chez un AUTRE fournisseur ouvre un fil que celui de la conversation ne sait pas reprendre.
+  // Après un redémarrage, c'est la réponse récupérée qui dit qui l'a jouée.
+  const fournisseurServi = recoveredHere?.result.provider ?? fournisseurDeLEnvoi()
+  const sessionId = providerResumes && fournisseurServi === provider ? res.sessionId : undefined
+  if (sessionId) {
+    etat.sessionEnCours = sessionId
     etat.compteDeSession = compteDeCetEnvoi
   }
   if (conversationId) {
-    if (res.sessionId && providerResumes) {
+    if (sessionId) {
+      // La clé reste celle du compte CHOISI, même servi par un relais du même fournisseur : le tour suivant
+      // repart de lui, et le registre lui ramène la session écrite ailleurs avant de la reprendre.
       const cle = cleDeSession(etat.compteDeSession)
-      chatSessions.set(conversationId, { key: cle, sessionId: res.sessionId })
-      persisterSession(conversationId, cle, res.sessionId)
+      chatSessions.set(conversationId, { key: cle, sessionId })
+      persisterSession(conversationId, cle, sessionId)
     } else {
       // Un provider qui ne rend pas de nouvelle session ne garantit pas que ce tour appartient
       // à la précédente. La conserver ferait élider un historique qu'il n'a peut-être jamais reçu.
@@ -524,7 +570,8 @@ export async function appelDuModele(
       oublierSession(conversationId)
     }
   }
-  etat.tracesDuTour.push(...(res.executionEvidence ?? []))
+  const preuves = [...relais.preuves, ...(res.executionEvidence ?? [])]
+  etat.tracesDuTour.push(...preuves)
   /*
    * JOURNAL DES FICHIERS : ce que l'appel a écrit, outils d'édition et commandes shell. Le commit
    * automatique du chat en dépend (voir chat-turn-publication.ts) ; l'écriture du journal ne fait
@@ -536,7 +583,7 @@ export async function appelDuModele(
       conversationId,
       ...(turnId ? { turnId } : {}),
       workspaceRoot: workspaceDuTour,
-      evidence: res.executionEvidence ?? []
+      evidence: preuves
     })
     const etatApres = etatAvantEnvoi
       ? await captureSaufAnnulation(workspaceDuTour, signal)
@@ -568,9 +615,7 @@ export async function appelDuModele(
     }
   }
   if (res.usage) {
-    etat.usage.inputTokens += res.usage.inputTokens
-    etat.usage.outputTokens += res.usage.outputTokens
-    etat.usage.costUsd += res.usage.costUsd ?? 0
+    ajouterLaDepense(etat.usage, res.usage)
     // ECRASE, ne cumule pas : la jauge de contexte veut la DERNIERE entree, pas leur somme.
     // `res.usage.inputTokens` est le CUMUL du tour cote provider : l'ecraser ici ne le
     // desagregeait pas, la jauge restait donc collee a 100 % (2026-09-04). Le
@@ -579,7 +624,7 @@ export async function appelDuModele(
     etat.usage.derniereEntreeCache = res.usage.derniereEntreeCache ?? res.usage.cacheReadTokens
     // Le modele SERVI, sinon aucune fenetre de contexte n'est trouvable en aval.
     if (res.model) etat.usage.model = res.model
-    etat.usage.provider = provider
+    etat.usage.provider = fournisseurServi
   }
   // Ecrase, comme `derniereEntree` : le detail decrit le DERNIER appel. Un appel sans mesure
   // garde celle du precedent du meme tour, dont la partie fixe est la meme.

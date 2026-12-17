@@ -397,10 +397,10 @@ describe('AgentPilot turn contract', () => {
       .match(/get identite\(\): Identite \{[\s\S]*?\n {2}\}/)?.[0]
       .replace(/\s+/g, ' ')
     expect(normalizedActivityBlock).toContain(
-      'model: turnResolvedModel ?? turnPromptIdentity?.model ?? turnRuntimeBinding.model'
+      'model: turnResolvedModel ?? turnPromptIdentity?.model ?? duFil?.model'
     )
     expect(normalizedActivityBlock).toContain(
-      'reasoningEffort: turnPromptIdentity?.reasoningEffort ?? turnRuntimeBinding.reasoningEffort'
+      'reasoningEffort: turnPromptIdentity?.reasoningEffort ?? duFil?.reasoningEffort'
     )
   })
 

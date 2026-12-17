@@ -253,7 +253,8 @@ describe('bouton « Reprendre les conversations coupées par le quota »', () =>
       ['plan-de-lots', 'plan de lots, jamais relancé seul'],
       ['inactive', 'conversation marquée inactive'],
       ['hors-du-chat', 'tour lancé hors du chat, ou d’origine inconnue'],
-      ['branche', 'branche d’une conversation coupée']
+      ['branche', 'branche d’une conversation coupée'],
+      ['relais-possible', 'un autre compte peut prendre la suite']
     ])('à la main, avec sa raison : %s', async (raison, texte) => {
       const vue = await mountChat(
         chatApi({

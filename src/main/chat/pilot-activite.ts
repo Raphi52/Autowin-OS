@@ -73,10 +73,13 @@ export class DepensesDuPilote {
   get identite(): Identite {
     const { turnPromptIdentity, turnResolvedModel } = this
     const { turnRuntimeBinding } = this.contexte
+    const provider = turnPromptIdentity?.provider ?? turnRuntimeBinding.provider
+    // Le modèle du fil ne dit rien d'un relais joué chez un autre fournisseur.
+    const duFil = provider === turnRuntimeBinding.provider ? turnRuntimeBinding : undefined
     return {
-      provider: turnPromptIdentity?.provider ?? turnRuntimeBinding.provider,
-      model: turnResolvedModel ?? turnPromptIdentity?.model ?? turnRuntimeBinding.model,
-      reasoningEffort: turnPromptIdentity?.reasoningEffort ?? turnRuntimeBinding.reasoningEffort
+      provider,
+      model: turnResolvedModel ?? turnPromptIdentity?.model ?? duFil?.model,
+      reasoningEffort: turnPromptIdentity?.reasoningEffort ?? duFil?.reasoningEffort
     }
   }
 
@@ -159,6 +162,12 @@ export class DepensesDuPilote {
         this.derniereEntree = occupation.entree
         this.derniereEntreeCache = occupation.cache
       }
+    }
+    const { prompt, status } = pilotEvent
+    // Un compte vide passe la main à un autre fournisseur en plein tour : compte celui qui a répondu.
+    if (status === 'completed' && prompt && prompt.provider !== this.identite.provider) {
+      this.turnPromptIdentity = undefined
+      this.turnResolvedModel = undefined
     }
     if (pilotEvent.resolvedModel) this.turnResolvedModel = pilotEvent.resolvedModel
     if (pilotEvent.prompt) {

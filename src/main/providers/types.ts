@@ -68,6 +68,12 @@ export interface SendOptions {
    * pas garde son compte presque vide jusqu'au vrai refus, au lieu d'échouer avant.
    */
   onBascule?: (bascule: Bascule) => void
+  /**
+   * Les comptes et modèles qui ont déjà refusé CETTE réponse. Le registre les y note et ne les rappelle
+   * plus ; l'appelant qui rejoue un relais redonne le même ensemble. Sans lui, un compte dont la jauge se
+   * dit encore libre serait reproposé à chaque relais, à la place d'un compte jamais appelé.
+   */
+  ciblesRefusees?: Set<string>
   /** Plafond dur transmis au provider quand son transport sait l'appliquer avant la depense. */
   maxBudgetUsd?: number
   /**

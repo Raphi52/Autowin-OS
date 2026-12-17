@@ -80,10 +80,12 @@ export function registreAvecRelais(
   const envoyer: EnvoyerEnRelayant = async (id, messages, opts = {}, onChunk, sansSession) => {
     // Poser `onBascule` engage à rejouer : sans le contexte entier, le compte choisi répond jusqu'au refus.
     if (opts.resumeSessionId && !sansSession) return registre.send(id, messages, opts, onChunk)
-    // Une cible déjà essayée arrête la boucle : un appel ne coûte jamais plus d'essais que de cibles.
-    const essayees = new Set<string>()
+    // Le registre y note ce qui a refusé et ne le rappelle plus : un appel ne coûte jamais plus d'essais
+    // que de cibles. La même cible confiée deux fois sans un refus de plus est un appel qui ne part jamais.
+    const ciblesRefusees = new Set<string>()
+    const confiees = new Set<string>()
     const acquis: Acquis = { preuves: [] }
-    let envoi = { id, messages, opts: { ...opts, onBascule } }
+    let envoi = { id, messages, opts: { ...opts, onBascule, ciblesRefusees } }
     for (;;) {
       try {
         const resultat = resultatAvecLAcquis(
@@ -100,10 +102,10 @@ export function registreAvecRelais(
       } catch (error) {
         noterLEchec(acquis, error)
         const vers = error instanceof ProviderCallError ? error.basculeVers : undefined
-        if (!vers || opts.signal?.aborted || essayees.has(cleDeCible(vers))) {
-          throw avecLAcquis(error, acquis)
-        }
-        essayees.add(cleDeCible(vers))
+        if (!vers || opts.signal?.aborted) throw avecLAcquis(error, acquis)
+        const cle = `${ciblesRefusees.size} ${cleDeCible(vers)}`
+        if (confiees.has(cle)) throw avecLAcquis(error, acquis)
+        confiees.add(cle)
         const entier = (opts.resumeSessionId && sansSession?.()) || { messages, opts }
         envoi = {
           id: vers.fournisseur,
@@ -111,6 +113,7 @@ export function registreAvecRelais(
           opts: {
             ...entier.opts,
             onBascule,
+            ciblesRefusees,
             resumeSessionId: undefined,
             model: vers.modele,
             // Un effort choisi pour un modèle précis ne vaut rien sur le modèle par défaut.
