@@ -74,7 +74,8 @@ function propositionsAdmissibles(
   return [...uniques.values()]
 }
 
-/** Un seul choix par défaut. Le groupe de la première ne s'étend jamais aux alternatives. */
+/** Ce que l'ENVOI AUTOMATIQUE peut réunir : un seul choix par défaut, et le groupe de la première ne
+ * s'étend jamais aux alternatives. Les cases cochées à la main n'y passent pas. */
 export function choixCompatibles(propositions: readonly PropositionSuite[]): PropositionSuite[] {
   return propositions[0]?.cumulable
     ? propositions.filter((p) => p.cumulable)

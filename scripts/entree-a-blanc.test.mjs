@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import { entrerLeTravailDeLaCopie, ouvrirLaCopieDeTache } from '../src/main/copies/copie-de-tache.ts'
 import { entreeABlanc } from './entree-a-blanc.mjs'
 
 /**
@@ -88,6 +89,24 @@ describe('entrée à blanc d’une copie de fil', () => {
     expect(entreeABlanc({ copie, depot })).toMatchObject({ etat: 'bloque', bloquants: ['a.txt'] })
     ecrire(depot, 'a.txt', 'UN\ndeux\ntrois\n')
     expect(entreeABlanc({ copie, depot })).toMatchObject({ etat: 'entrera' })
+  })
+
+  it('un brouillon laissé par le tour avant sa copie ne bloque que s’il a bougé, sur le disque ou dans l’index', () => {
+    const { depot, copie } = depotAvecCopie()
+    ecrire(depot, 'a.txt', 'brouillon\n')
+    const note = JSON.stringify({ 'a.txt': git(depot, 'hash-object', 'a.txt') })
+    const message = `Base de conv-9001\n\nBrouillons-du-dossier-partage: ${note}`
+    const base = git(depot, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', message)
+    git(depot, 'update-ref', 'refs/autowin/base-de-fil/conv-9001', base)
+    // La copie s'ouvre sur la photo du dossier partagé, brouillon compris, puis le tour le termine.
+    commiter(copie, 'a.txt', 'brouillon\n')
+    ecrire(copie, 'a.txt', 'brouillon terminé\n')
+    expect(entreeABlanc({ copie, depot })).toMatchObject({ etat: 'entrera', fichiers: ['a.txt'] })
+    git(depot, 'add', 'a.txt')
+    expect(entreeABlanc({ copie, depot })).toMatchObject({ etat: 'bloque', bloquants: ['a.txt'] })
+    git(depot, 'reset', '-q')
+    ecrire(depot, 'a.txt', 'brouillon repris par un autre fil\n')
+    expect(entreeABlanc({ copie, depot })).toMatchObject({ etat: 'bloque', bloquants: ['a.txt'] })
   })
 
   it('suit la copie posée sur main, comme la porte : l’ancienne base n’annonce plus de conflit', () => {
@@ -183,4 +202,26 @@ describe('entrée à blanc avec --tests', () => {
     expect(git(depot, 'worktree', 'list').split('\n')).toHaveLength(2)
     expect(git(depot, 'status', '--porcelain')).toBe('')
   }, 120_000)
+})
+
+/**
+ * La règle de la porte est recopiée dans le script : elle a changé seule une fois, et l'essai a annoncé des blocages
+ * que l'app n'opposait pas. Ici la vraie porte ouvre la copie, l'essai se prononce, puis la porte tranche.
+ */
+describe('même verdict que la porte, sur un brouillon laissé avant l’ouverture de la copie', () => {
+  it.each([
+    ['intact', undefined, 'entrera'],
+    ['repris par un autre fil', 'un\nAUTRE FIL\ntrois\n', 'bloque']
+  ])('brouillon %s', async (_nom, retouche, attendu) => {
+    const { depot } = depotAvecCopie()
+    const fil = { dossierDeDonnees: join(depot, '..', 'donnees'), depot, tache: 'conv-9002', sansDistant: true }
+    ecrire(depot, 'a.txt', 'un\nBROUILLON\ntrois\n')
+    const ouverture = await ouvrirLaCopieDeTache({ ...fil, salesAuDebut: [] })
+    expect(ouverture).toMatchObject({ ok: true, repris: ['a.txt'] })
+    ecrire(ouverture.chemin, 'a.txt', 'un\nFINAL\ntrois\n')
+    if (retouche) ecrire(depot, 'a.txt', retouche)
+
+    expect(entreeABlanc({ copie: ouverture.chemin, fil: fil.tache, depot }).etat).toBe(attendu)
+    expect((await entrerLeTravailDeLaCopie(fil)).ok).toBe(attendu === 'entrera')
+  }, 60_000)
 })

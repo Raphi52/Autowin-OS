@@ -11,7 +11,8 @@
  *    base la suit, comme `recalerLaBaseSurLaCopie` (src/main/git/copie-du-fil-a-jour.ts) avant la porte ;
  *  - l'arbre de la copie = son index + tous ses fichiers (`add -A` sur une copie de l'index) ;
  *  - fusion à trois voies (`merge-tree --merge-base=<base>`) avec la tête du dossier partagé ;
- *  - un fichier visé modifié et non commité dans le dossier partagé bloque, sauf s'il porte déjà le résultat ;
+ *  - un fichier visé modifié et non commité dans le dossier partagé bloque, sauf s'il porte déjà le résultat, ou le
+ *    brouillon intact que le tour y avait laissé avant sa copie (la porte le remplace) ;
  *    il est nommé aussi à côté d'un conflit, qui le cacherait.
  * Les seuls objets écrits sont l'arbre et le commit de passage, hors de toute branche (ramassés par git gc).
  *
@@ -94,14 +95,29 @@ function baseSuivie({ copie, base, main, arbre }) {
   return changes(base, surMain).every((chemin) => dansLaCopie.has(chemin)) ? surMain : base
 }
 
-/** Les fichiers visés, non commités dans le dossier partagé, qui n'y portent pas déjà la version de `arbre`. */
-function bloquantsDuPartage(depot, fichiers, arbre) {
+/** Les brouillons notés par la base (chemin → blob), comme `brouillonsNotes` de la porte. Note illisible : aucun. */
+function brouillonsNotes(depot, base) {
+  const cle = 'Brouillons-du-dossier-partage:'
+  const ligne = git(depot, ['log', '-1', '--format=%B', base]).split(/\r?\n/u).find((l) => l.startsWith(cle))
+  try {
+    return new Map(Object.entries(JSON.parse(ligne?.slice(cle.length) ?? '{}') ?? {}))
+  } catch {
+    return new Map()
+  }
+}
+
+/** Les fichiers visés, non commités dans le dossier partagé, que la porte ne saurait ni garder ni remplacer. */
+function bloquantsDuPartage(depot, fichiers, arbre, base) {
+  const brouillons = brouillonsNotes(depot, base)
   const sales = cheminsDuStatut(git(depot, ['status', '--porcelain=v1', '-z', '--untracked-files=all']))
   return fichiers.filter((chemin) => {
     if (!sales.has(chemin)) return false
-    const cible = essai(depot, ['rev-parse', '--verify', '-q', `${arbre}:${chemin}`])
+    const blob = (revision) => essai(depot, ['rev-parse', '--verify', '-q', `${revision}:${chemin}`])
+    const cible = blob(arbre)
     const surDisque = existsSync(join(depot, chemin)) ? essai(depot, ['hash-object', '--', chemin]) : null
-    return !cible || cible !== surDisque
+    if (!cible) return true
+    const brouillonIntact = brouillons.get(chemin) === surDisque && blob('') === blob('HEAD')
+    return cible !== surDisque && !brouillonIntact
   })
 }
 
@@ -137,14 +153,14 @@ export function entreeABlanc({ copie, fil = basename(resolve(copie)), depot = do
     const lignes = erreur.stdout.split(/\r?\n/u)
     const fin = lignes.indexOf('', 1)
     const enConflit = [...new Set(lignes.slice(1, fin === -1 ? undefined : fin).filter(Boolean))]
-    const bloquants = bloquantsDuPartage(depot, fichiers, arbre)
+    const bloquants = bloquantsDuPartage(depot, fichiers, arbre, base)
     return { etat: 'conflit', fichiers, enConflit, ...(bloquants.length ? { bloquants } : {}), base }
   }
   const arbreFusionne = fusion.split(/\r?\n/u)[0].trim()
   if (arbreFusionne === git(depot, ['rev-parse', `${tete}^{tree}`]).trim())
     return { etat: 'deja-dans-la-branche', fichiers, base }
 
-  const bloquants = bloquantsDuPartage(depot, fichiers, arbreFusionne)
+  const bloquants = bloquantsDuPartage(depot, fichiers, arbreFusionne, base)
   if (bloquants.length > 0)
     return { etat: 'bloque', fichiers, bloquants, base, raison: 'modifié et non commité dans le dossier partagé' }
   return { etat: 'entrera', fichiers, base, arbre, arbreFusionne }

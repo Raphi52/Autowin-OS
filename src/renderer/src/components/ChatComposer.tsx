@@ -13,14 +13,7 @@
  * Ce qui n'appartient pas au composer (pièces jointes, cadrage, friction, méta) est reçu en
  * `ReactNode` : le parent les rend, elles ne se recalculent donc pas à chaque caractère.
  */
-import {
-  forwardRef,
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-  type ReactNode
-} from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
 import { matchSlashCommands, parseBtw, type SlashCommand } from './chat-view-model'
 import { useTextes } from '../textes'
 import { useTextesChatFil } from '../textes-ecrans/chat-fil'
@@ -39,7 +32,7 @@ import {
   type EtatDictee
 } from './composer-dictee'
 import { Spinner } from './Spinner'
-import { choixCompatibles, type PropositionSuite } from '../../../shared/prompt-suivant'
+import type { PropositionSuite } from '../../../shared/prompt-suivant'
 import { saisieArriveeDUnBloc, ultrathinkResteTape } from '../../../shared/ultrathink'
 
 /** Où le volume de capture est mémorisé : un micro trop faible doit se régler UNE fois, pas à chaque dictée. */
@@ -142,11 +135,7 @@ function IconeEnvoyer(): React.JSX.Element {
       {/* Avion en PLEIN avec son pli visible : le dart precedent se lisait comme une simple
           fleche a 16px (retour utilisateur, 2026-09-04). Le pli separe l aile du corps
           et rend l objet identifiable a cette taille. */}
-      <path
-        d="M2.2 21 22.4 12 2.2 3l0 7.1 13.3 1.9-13.3 1.9z"
-        fill="currentColor"
-        stroke="none"
-      />
+      <path d="M2.2 21 22.4 12 2.2 3l0 7.1 13.3 1.9-13.3 1.9z" fill="currentColor" stroke="none" />
     </svg>
   )
 }
@@ -530,7 +519,10 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
           transcrire,
           (texte) => {
             // Micro encore ouvert : le texte apparaît dans la barre de prompt pendant qu'on parle.
-            if (dicteeRef.current === dictee) {ecrireDictee(texte); setDicteeApercu('');}
+            if (dicteeRef.current === dictee) {
+              ecrireDictee(texte)
+              setDicteeApercu('')
+            }
           },
           (apercu) => {
             if (dicteeRef.current === dictee) setDicteeApercu(apercu)
@@ -618,11 +610,11 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
       if (inputRef.current) ajusterHauteurChamp(inputRef.current)
     }, [input, suitesVisibles.length])
 
-    function basculerSuite(suite: PropositionSuite): void {
-      // Un clic remplace le choix précédent, sauf entre tâches déclarées compatibles.
-      const { texte } = suite
-      const candidates = suite.cumulable ? propositions.filter((p) => p.cumulable) : [suite]
-      const suivantes = candidates
+    function basculerSuite(texte: string): void {
+      // Ordre AFFICHÉ (mieux notée d'abord), pas ordre des clics : le champ reste prévisible.
+      // Toutes se cochent : `cumulable` borne l'envoi automatique, pas une personne qui choisit
+      // et relit le champ avant d'envoyer.
+      const suivantes = propositions
         .map((p) => p.texte)
         .filter((t) => (t === texte ? !cocheesEnCours.includes(t) : cocheesEnCours.includes(t)))
       setSuitesCochees(suivantes)
@@ -741,10 +733,10 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
                     data-testid="composer-suite"
                     title={`${suite.texte}\n\n${
                       i === 0 ? `${t('chat.suites.mieuxNotee')}\n` : ''
-                    }${t(suite.cumulable ? 'chat.suites.aide' : 'chat.suites.alternative')}`}
+                    }${t('chat.suites.aide')}`}
                     // Garde le focus du champ : le clic remplit, l'Entrée envoie juste après.
                     onMouseDown={(ev) => ev.preventDefault()}
-                    onClick={() => basculerSuite(suite)}
+                    onClick={() => basculerSuite(suite.texte)}
                   >
                     <span className="composer-suite-case" aria-hidden="true">
                       {cochee ? '✓' : ''}
@@ -861,7 +853,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
                 }
                 // Ghost-text (CLI-like) : Tab accepte la recommandation quand le champ est vide
                 // et qu'aucun menu slash n'est actif. Remplit l'input avec l'étape recommandée.
-                // Maj+Tab ajoute au premier choix ses seules tâches compatibles.
+                // Maj+Tab coche TOUTES les suites affichées ; Tab seul prend la mieux notée.
                 if (
                   e.key === 'Tab' &&
                   e.shiftKey &&
@@ -869,7 +861,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
                   suitesVisibles.length > 1
                 ) {
                   e.preventDefault()
-                  const toutes = choixCompatibles(suitesVisibles).map((p) => p.texte)
+                  const toutes = suitesVisibles.map((p) => p.texte)
                   setSuitesCochees(toutes)
                   pousserTexte(composerSuites(toutes))
                   return

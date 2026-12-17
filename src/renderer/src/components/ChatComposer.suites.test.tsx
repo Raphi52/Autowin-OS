@@ -113,28 +113,50 @@ describe('ChatComposer — suites notées en boutons', () => {
    * propositions ». Le champ devient la liste numérotée des suites cochées, dans l'ordre affiché
    * (de la mieux notée à la moins bien notée), quel que soit l'ordre des clics.
    */
-  it('deux alternatives remplacent le choix au clic et Maj+Tab ne les réunit pas', async () => {
-    const texte =
-      'AUTOWIN_PROMPT_V1: [95] Garde les deux colonnes.\nAUTOWIN_PROMPT_V1: [67] Remplace les deux colonnes par une seule.'
-    const propositionsSuite = extrairePropositionsSuite(texte)
+  it('deux suites sans marque de compatibilité se cochent ensemble, au clic comme par Maj+Tab', async () => {
+    const propositionsSuite = extrairePropositionsSuite(
+      'AUTOWIN_PROMPT_V1: [95] Relis le rapport A.\nAUTOWIN_PROMPT_V1: [67] Relis le rapport B.'
+    )
     const h = await monter(
       proprietes({ propositionsSuite, ghostRecommendation: propositionsSuite[0].texte })
     )
     const champ = h.querySelector('textarea')!
+    const lesDeux = '1. Relis le rapport A.\n2. Relis le rapport B.'
+    await act(async () => {
+      boutons(h)[0].click()
+    })
+    await act(async () => {
+      boutons(h)[1].click()
+    })
+    expect(champ.value).toBe(lesDeux)
+    expect(boutons(h).map((b) => b.getAttribute('aria-checked'))).toEqual(['true', 'true'])
+    for (const i of [0, 1]) {
+      await act(async () => {
+        boutons(h)[i].click()
+      })
+    }
+    expect(champ.value).toBe('')
     await act(async () => {
       champ.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true })
       )
     })
-    expect(champ.value).toBe('Garde les deux colonnes.')
-    await act(async () => {
-      boutons(h)[1].click()
-    })
-    expect(champ.value).toBe('Remplace les deux colonnes par une seule.')
-    await act(async () => {
-      boutons(h)[0].click()
-    })
-    expect(champ.value).toBe('Garde les deux colonnes.')
+    expect(champ.value).toBe(lesDeux)
+  })
+
+  it('une suite marquée compatible et une autre qui ne l’est pas se cochent ensemble', async () => {
+    const propositionsSuite = extrairePropositionsSuite(
+      'AUTOWIN_PROMPT_V1: [95] [cumulable] Relis le rapport A.\nAUTOWIN_PROMPT_V1: [67] Relis le rapport B.'
+    )
+    const h = await monter(proprietes({ propositionsSuite }))
+    for (const i of [1, 0]) {
+      await act(async () => {
+        boutons(h)[i].click()
+      })
+    }
+    expect(h.querySelector('textarea')!.value).toBe(
+      '1. Relis le rapport A.\n2. Relis le rapport B.'
+    )
   })
 
   it('cocher deux suites met les deux dans le champ, en liste numérotée', async () => {
