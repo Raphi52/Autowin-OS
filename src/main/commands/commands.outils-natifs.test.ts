@@ -656,7 +656,7 @@ describe('(f) conversation_read remonte le fil et lit un message en entier', () 
     const coupe = data.messages[1]
     expect(coupe.tronque).toBe(true)
     expect(coupe.suite).toContain('message: 1')
-    expect(coupe.suite).toContain('depuis: 4000')
+    expect(coupe.suite).toContain('depuis: 1200')
 
     let recompose = ''
     let depuis: number | undefined = 0

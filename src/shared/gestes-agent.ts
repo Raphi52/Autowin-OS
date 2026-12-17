@@ -11,8 +11,13 @@
  * Partagé par l'app (qui résume tous les journaux d'une conversation en un appel) et par l'écran.
  */
 
-/** « Read terminé - 3 s », « Bash échoué - 12,5 s ». Les commandes d'Autowin (`mcp__…` / `mcp_…`) sont exclues. */
-const LIGNE_DE_GESTE = /^([A-Za-z][\w-]*) (terminé|échoué) - (\d+(?:[.,]\d+)?) s$/
+/**
+ * « Read terminé - 3 s », « Bash échoué - 12,5 s », « Bash terminé - 2 min 5 s ». Les commandes
+ * d'Autowin (`mcp__…` / `mcp_…`) sont exclues. La durée est écrite par `dureeLisible` : ne lire que
+ * les secondes faisait disparaître des comptes tout geste d'une minute ou plus (tests, typage).
+ */
+const LIGNE_DE_GESTE =
+  /^([A-Za-z][\w-]*) (terminé|échoué) - (?=\d)(?:(\d+) min)? ?(?:(\d+(?:[.,]\d+)?) s)?$/
 
 export interface GesteAgent {
   nom: string
@@ -41,7 +46,9 @@ export function gesteDeLaLigne(texte: unknown): GesteAgent | undefined {
   return {
     nom: ligne[1],
     ok: ligne[2] === 'terminé',
-    dureeMs: Math.round(Number(ligne[3].replace(',', '.')) * 1000)
+    dureeMs: Math.round(
+      Number(ligne[3] ?? 0) * 60_000 + Number((ligne[4] ?? '0').replace(',', '.')) * 1000
+    )
   }
 }
 

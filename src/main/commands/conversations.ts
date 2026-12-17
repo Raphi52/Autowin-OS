@@ -4,12 +4,45 @@ import type { AppCommandBus } from './commands'
 import { modeleEffectifSousAgents } from '../chat/modele-de-conversation'
 import { entierEnvoye, listeEnvoyee, booleenEnvoye } from './arguments'
 import { TRANCHE_MESSAGE_LU } from './catalogue'
+import { ceQuiAEteFait, type CeQuiAEteFait } from './ce-qui-a-ete-fait'
 import { titreDeConversationDemandee, conversationRecenteEquivalente } from '../conversations/conversation-demandee'
 import { collectAutowinKaizenEvidence, PLAFONDS_AMPLES } from '../kaizen/autowin-kaizen-context'
 import { paginerDossier, dedupliquerDossier, resumerAppelsOutils } from '../kaizen/retrospective-compacte'
-import { porteDesPiecesJointes, referencesDesPiecesJointes } from '../store/pieces-jointes-orchestration'
-import { questionPoseeDuMessage } from '../chat/question-posee'
+import { porteDesPiecesJointes, referencesDesPiecesJointes, type ReferenceDePieceJointe } from '../store/pieces-jointes-orchestration'
+import { questionPoseeDuMessage, type QuestionPosee } from '../chat/question-posee'
+import { CARACTERES_MAX_RESULTAT_COMMANDE } from '../chat/resultat-de-commande-borne'
+import { clampMiddle } from '../verify/evidence-digest'
 import { LOT_SUPPRESSION_MAX } from '../store/conversations'
+
+/**
+ * `conversation_read` : ce qu'on garde d'un message trop long, son DÉBUT et sa FIN. Le bilan d'une
+ * réponse est à la fin : la coupe qui ne gardait que les 4 000 premiers caractères le perdait dans
+ * la moitié des cas. 2 800 le gardent entier 148 fois sur 167 (mesuré le 2026-12-17).
+ */
+const DEBUT_GARDE = 1_200
+const FIN_GARDEE = 2_800
+/**
+ * `conversation_read` : place laissée aux messages sous le plafond de l'app. Ce plafond coupe la FIN
+ * du résultat, donc les messages les plus récents et la note qui dit comment lire la suite ; la
+ * réserve couvre cette note et l'en-tête du fil.
+ */
+const PLACE_DES_MESSAGES = CARACTERES_MAX_RESULTAT_COMMANDE - 4_000
+
+/** Un message tel que `conversation_read` le rend dans sa liste. */
+interface MessageLu {
+  position: number
+  role: 'user' | 'assistant'
+  ts: number
+  statut?: string
+  erreur?: string
+  questionPosee?: QuestionPosee
+  text: string
+  tronque?: true
+  longueurReelle?: number
+  suite?: string
+  fait?: CeQuiAEteFait
+  piecesJointes?: ReferenceDePieceJointe[]
+}
 
 type GestionnaireDeTravaux = NonNullable<AppCommandBus['os']['worktrees']>
 
@@ -190,7 +223,6 @@ export async function executerConversations(
       // conclure qu'elle est vide alors qu'il s'est trompe d'identifiant.
       if (!conversation) throw new Error(`Conversation introuvable: ${id}`)
       const tous = conversation.messages ?? []
-      const CAP_PAR_MESSAGE = 4000
       const demandes = entierEnvoye(a.derniers, 'derniers', 1)
       const avant = entierEnvoye(a.avant, 'avant', 0)
       const positionLue = entierEnvoye(a.message, 'message', 0)
@@ -218,6 +250,8 @@ export async function executerConversations(
           )
         const finLue = debutLu + TRANCHE_MESSAGE_LU
         const resteCaracteres = Math.max(0, texte.length - finLue)
+        // Une seule fois, sur la première tranche : le résumé ENTIER, sans les plafonds de la liste.
+        const fait = debutLu === 0 ? ceQuiAEteFait(message, positionLue, true) : undefined
         return {
           id: conversation.id,
           position: positionLue,
@@ -226,6 +260,7 @@ export async function executerConversations(
           depuis: debutLu,
           longueurReelle: texte.length,
           text: texte.slice(debutLu, finLue),
+          ...(fait ? { fait } : {}),
           resteCaracteres,
           ...(resteCaracteres > 0 ? { suite: finLue } : {}),
           note:
@@ -238,11 +273,11 @@ export async function executerConversations(
         throw new Error('`depuis` ne va qu’avec `message`, la position du message a lire.')
       const combien = Math.min(200, demandes ?? 20)
       const fin = Math.min(tous.length, avant ?? tous.length)
-      const debut = Math.max(0, fin - combien)
-      const messages = tous.slice(debut, fin).map((message, rang) => {
-        const position = debut + rang
+      const lireMessage = (position: number): MessageLu => {
+        const message = tous[position]
         const texte = typeof message.content === 'string' ? message.content : ''
-        const coupe = texte.length > CAP_PAR_MESSAGE
+        const coupe = texte.length > DEBUT_GARDE + FIN_GARDEE
+        const fait = ceQuiAEteFait(message, position)
         /*
          * LES PIECES JOINTES TRAVERSENT LA LECTURE — elles ne la traversaient pas.
          *
@@ -274,23 +309,40 @@ export async function executerConversations(
           ...(statut && statut !== 'done' ? { statut } : {}),
           ...(erreur ? { erreur } : {}),
           ...(questionPosee ? { questionPosee } : {}),
-          text: coupe ? texte.slice(0, CAP_PAR_MESSAGE) : texte,
+          text: clampMiddle(texte, DEBUT_GARDE, FIN_GARDEE),
           ...(coupe
             ? {
                 tronque: true,
                 longueurReelle: texte.length,
-                suite: `relance avec message: ${position}, depuis: ${CAP_PAR_MESSAGE}`
+                suite: `le milieu manque : relance avec message: ${position}, depuis: ${DEBUT_GARDE}`
               }
             : {}),
+          ...(fait ? { fait } : {}),
           ...(jointes.length ? { piecesJointes: jointes } : {})
         }
-      })
+      }
+      // On remplit depuis le message le plus RÉCENT, jusqu'à la place disponible : ce qui n'entre pas
+      // est plus ancien, et `restentAvant` le rend par `avant`. Au moins un message, même énorme.
+      const messages: MessageLu[] = []
+      let debut = fin
+      let place = PLACE_DES_MESSAGES
+      while (debut > 0 && messages.length < combien) {
+        const lu = lireMessage(debut - 1)
+        place -= JSON.stringify(lu).length + 1
+        if (messages.length > 0 && place < 0) break
+        messages.unshift(lu)
+        debut -= 1
+      }
+      const attendus = Math.min(combien, fin)
       // Ce qui est coupe est DIT : une troncature muette ferait analyser un extrait comme s'il
       // etait le tout — la conclusion fausse qu'une retrospective doit precisement eviter.
       const coupes = messages.filter((message) => message.tronque).length
       const toutesJointes = messages.flatMap((message) => message.piecesJointes ?? [])
       const lisibles = toutesJointes.filter((jointe) => jointe.chemin).length
       const perdues = toutesJointes.length - lisibles
+      const produits = messages
+        .flatMap((message) => message.fait?.artefacts ?? [])
+        .filter((artefact) => artefact.chemin).length
       return {
         id: conversation.id,
         title: conversation.title,
@@ -310,11 +362,17 @@ export async function executerConversations(
         note:
           `${tous.length} message(s) au total, ${messages.length} rendu(s)` +
           (messages.length > 0 ? ` (positions ${debut} a ${fin - 1})` : '') +
+          (messages.length < attendus
+            ? ` sur ${attendus} demande(s) : la reponse est pleine, les plus recents sont gardes`
+            : '') +
           (coupes > 0
-            ? `, ${coupes} tronque(s) a ${CAP_PAR_MESSAGE} caracteres (leur champ \`suite\` dit comment lire le reste)`
+            ? `, ${coupes} coupe(s) au milieu, debut et fin gardes (leur champ \`suite\` dit comment lire le reste)`
             : '') +
           (debut > 0 ? `. ${debut} plus ancien(s) restent : relance avec avant: ${debut}` : '') +
           (fin < tous.length ? `. ${tous.length - fin} plus recent(s) non rendu(s)` : '') +
+          (produits > 0
+            ? `. ${produits} image(s) ou fichier(s) produit(s) par l'agent : ouvre le 'chemin' de \`fait.artefacts\` avec Read`
+            : '') +
           (lisibles > 0
             ? `. ${lisibles} piece(s) jointe(s) LISIBLE(S) : ouvre le champ 'chemin' avec Read avant de repondre a leur sujet — ne devine jamais leur contenu.`
             : '') +

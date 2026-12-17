@@ -137,11 +137,12 @@ export const CATALOGUE_CONVERSATIONS: CommandSpec[] = [
       "derniere conversation », « conv-1291 », « compare avec ce qu'on a dit hier », une " +
       "retrospective ou une analyse comparative. L'etat general n'expose que des titres tronques. " +
       "Un fil recent N'EST PAS dans `conversations.json` : chaque changement part d'abord dans " +
-      "`conversations.json.journal.jsonl`, et le gros fichier n'est reecrit qu'au demarrage ou " +
-      'au-dela de 16 Mo de journal. Ne lis donc JAMAIS un fil par `node -e` (ni grep) sur ' +
+      '`conversations.json.journal.jsonl`. Ne lis donc JAMAIS un fil par `node -e` (ni grep) sur ' +
       '`conversations.json` : passe par cet outil. Ne reponds JAMAIS « je ne peux pas citer ' +
       'cette conversation » sans avoir appele cet outil. Chaque message porte sa `position` : ' +
-      '`avant` remonte plus haut que les derniers messages, `message` lit un message coupe en entier.',
+      '`avant` remonte plus haut, `message` lit un message coupe en entier. `fait` resume ce que la ' +
+      'reponse a FAIT : commandes, fichiers ecrits, tests et leurs codes, chemins des images. Un long ' +
+      'message garde son debut et sa fin ; une lecture trop grosse, les messages les plus recents.',
     args: {
       id: 'identifiant de la conversation (ex. « conv-1291 ») — `get_state` les liste',
       derniers: 'nombre de derniers messages a rendre (defaut 20, borne 200)',
