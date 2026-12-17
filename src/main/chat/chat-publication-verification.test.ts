@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -238,45 +246,69 @@ describe('vérification avant publication — le vrai runner, dans un vrai dép�
    * commande faisait 9 121 caractères ; par `cmd.exe /c` (limite 8 191) : « La ligne de commande est
    * trop longue », exit 1, aucun rapport, publication bloquée en « tests-rouges ». Ici, 60 tests à
    * chemin long citent `sujet.ts` : environ 9 000 caractères de chemins.
+   *
+   * Coupée en plusieurs lancements, la liste jouait deux fois un test lié à deux d'entre eux : 283
+   * suites sur 1 120 le 2026-12-17. `commun.test.ts` dépend du premier et du dernier fichier de la
+   * liste, et compte ses passages.
    */
-  it.runIf(process.platform === 'win32')(
-    'tient sous la limite de cmd.exe quand la portée est longue : la vérification aboutit',
-    async () => {
-      const repo = depot()
-      const dossier = 'un-dossier-de-tests-aux-noms-volontairement-tres-longs-pour-la-limite-cmd'
-      mkdirSync(join(repo, dossier))
-      const nombre = 60
-      for (let i = 0; i < nombre; i++) {
-        writeFileSync(
-          join(
-            repo,
-            dossier,
-            `cite-sujet-numero-${String(i).padStart(3, '0')}-avec-un-nom-encore-allonge-pour-le-banc.test.ts`
-          ),
-          [
-            "import { expect, it } from 'vitest'",
-            "it('cite sujet.ts sans l’importer', () => expect(1).toBe(1))",
-            ''
-          ].join(SAUT),
-          'utf8'
-        )
-      }
-      execFileSync('git', ['add', '-A'], { cwd: repo })
-      execFileSync('git', ['commit', '-q', '-m', 'tests citants'], { cwd: repo })
+  it('une portée longue aboutit en un seul lancement, chaque suite jouée une seule fois', async () => {
+    const repo = depot()
+    const passages = join(repo, 'passages.txt')
+    writeFileSync(join(repo, 'autre.ts'), `export const autre = (): number => 2${SAUT}`, 'utf8')
+    writeFileSync(
+      join(repo, 'commun.test.ts'),
+      [
+        "import { appendFileSync } from 'node:fs'",
+        "import { expect, it } from 'vitest'",
+        "import { valeur } from './sujet'",
+        "import { autre } from './autre'",
+        "it('additionne', () => {",
+        `  appendFileSync(${JSON.stringify(passages)}, 'x')`,
+        '  expect(valeur() + autre()).toBe(3)',
+        '})',
+        ''
+      ].join(SAUT),
+      'utf8'
+    )
+    const dossier = 'un-dossier-de-tests-aux-noms-volontairement-tres-longs-pour-la-limite-cmd'
+    mkdirSync(join(repo, dossier))
+    const nombre = 60
+    for (let i = 0; i < nombre; i++) {
       writeFileSync(
-        join(repo, 'sujet.ts'),
-        `// commentaire${SAUT}export const valeur = (): number => 1${SAUT}`,
+        join(
+          repo,
+          dossier,
+          `cite-sujet-numero-${String(i).padStart(3, '0')}-avec-un-nom-encore-allonge-pour-le-banc.test.ts`
+        ),
+        [
+          "import { expect, it } from 'vitest'",
+          "it('cite sujet.ts sans l’importer', () => expect(1).toBe(1))",
+          ''
+        ].join(SAUT),
         'utf8'
       )
-
-      const verdict = await bus(repo).verifierAvantPublication(repo, ['sujet.ts'])
-
-      expect(verdict).toMatchObject({ statut: 'vert' })
-      if (verdict.statut !== 'vert') return
-      // `sujet.test.ts`, `lecteur.test.ts` et les 60 tests citants : tous joués, aucun perdu.
-      expect(verdict.testsJoues).toBe(nombre + 2)
     }
-  )
+    execFileSync('git', ['add', '-A'], { cwd: repo })
+    execFileSync('git', ['commit', '-q', '-m', 'tests citants'], { cwd: repo })
+    writeFileSync(
+      join(repo, 'sujet.ts'),
+      `// commentaire${SAUT}export const valeur = (): number => 1${SAUT}`,
+      'utf8'
+    )
+
+    writeFileSync(join(repo, 'autre.ts'), `export const autre = () => 2${SAUT}`, 'utf8')
+    const lanceur = bus(repo)
+    const lancer = vi.spyOn(lanceur, 'spawnVerify')
+
+    const verdict = await lanceur.verifierAvantPublication(repo, ['sujet.ts', 'autre.ts'])
+
+    // `sujet.test.ts`, `lecteur.test.ts`, `commun.test.ts` et les 60 tests citants : aucun perdu.
+    expect(verdict).toMatchObject({ statut: 'vert', testsJoues: nombre + 3 })
+    expect(readFileSync(passages, 'utf8')).toBe('x')
+    expect(lancer).toHaveBeenCalledTimes(1)
+    // Le nom affiché dans un refus ne recopie pas la liste.
+    expect(verdict).toMatchObject({ commande: 'vitest related (63 chemins) --run' })
+  })
 
   /*
    * UN ROUGE DÉJÀ PRÉSENT NE BLOQUE PLUS (2026-10-11). Mesuré ce jour-là : plus aucun tour

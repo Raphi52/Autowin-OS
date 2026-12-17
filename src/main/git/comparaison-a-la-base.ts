@@ -45,7 +45,7 @@ export interface MesureDeBase {
   raison?: string
 }
 
-/** Rejoue `suites` (chemins relatifs) dans `racine` ; voir `AppCommandBus.mesurerParLots`. */
+/** Rejoue `suites` (chemins relatifs) dans `racine` ; voir `AppCommandBus.mesurerAvecRapport`. */
 export type Mesureur = (racine: string, suites: readonly string[]) => Promise<MesureDeBase>
 
 export interface CopieDeBase {

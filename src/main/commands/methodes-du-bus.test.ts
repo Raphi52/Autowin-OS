@@ -55,7 +55,7 @@ const FAMILLES: Array<[string, Record<string, unknown>, string[]]> = [
   [
     'verification-avant-publication',
     verificationAvantPublication,
-    ['verifierAvantPublication', 'mesurerParLots', 'mesurerAvecRapport', 'baselineAvantEdition']
+    ['verifierAvantPublication', 'mesurerAvecRapport', 'baselineAvantEdition']
   ]
 ]
 

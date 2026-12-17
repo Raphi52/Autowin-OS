@@ -13,10 +13,10 @@ import {
   scriptVitestUnique,
   echecsDuRapport,
   lectureBruteDuRapport,
-  decouperEnLots,
   fusionnerRapportsVitest,
-  BUDGET_CHEMINS_PAR_LANCEMENT
+  verifyTimeoutMs
 } from './verify-command'
+import { LIGNE_DE_COMMANDE_MAX, sourceDuLanceurVitest } from './lanceur-vitest'
 import { refusAvecIssue } from '../chat/issue-de-refus'
 import { sansSequencesAnsi } from '../../shared/ansi'
 import { readTestsCitant } from '../git/git-read-main'
@@ -132,7 +132,7 @@ async function suiteDuProjet(
   }
 }
 
-/** `mesurerParLots`, projet de tests par projet de tests (`web/`, racine…), puis réuni. */
+/** `mesurerAvecRapport`, projet de tests par projet de tests (`web/`, racine…), puis réuni. */
 async function mesurerParProjet(
   bus: AppCommandBus,
   racine: string,
@@ -142,7 +142,7 @@ async function mesurerParProjet(
 ): Promise<MesureVerifiee> {
   const mesures: MesureVerifiee[] = []
   for (const [dossier, chemins] of parDossierDeTests(racine, cible)) {
-    const mesure = await bus.mesurerParLots(
+    const mesure = await bus.mesurerAvecRapport(
       join(racine, dossier),
       chemins,
       join(depotDesPaquets, dossier, 'node_modules', '.bin')
@@ -293,25 +293,6 @@ function causeDeLArret(sortie: string): string {
   return (erreur ?? lignes.at(-1) ?? 'aucune sortie').slice(0, 200)
 }
 
-/**
- * La même mesure, en LOTS qui tiennent dans une ligne de `cmd.exe` (8 191 caractères), lancés l'un
- * après l'autre puis fusionnés. Mesuré le 2026-10-01 (tour 532299a4) : 194 tests
- * citaient les fichiers du tour, la commande unique faisait 9 121 caractères, `cmd.exe` la
- * refusait, aucun rapport n'était produit et la publication restait bloquée.
- */
-export async function mesurerParLots(
-  bus: AppCommandBus,
-  workspaceRoot: string,
-  cible: readonly string[],
-  binDir?: string
-): Promise<MesureVerifiee> {
-  const lots = decouperEnLots(cible, BUDGET_CHEMINS_PAR_LANCEMENT)
-  if (lots.length <= 1) return await bus.mesurerAvecRapport(workspaceRoot, cible, binDir)
-  const mesures: MesureVerifiee[] = []
-  for (const lot of lots) mesures.push(await bus.mesurerAvecRapport(workspaceRoot, lot, binDir))
-  return reunirLesMesures(mesures)
-}
-
 /** Plusieurs lancements en une seule mesure : un refus, un rouge ou une coupure les vaut tous. */
 function reunirLesMesures(mesures: readonly MesureVerifiee[]): MesureVerifiee {
   if (mesures.length === 1) return mesures[0]
@@ -389,6 +370,7 @@ export async function mesurerAvecRapport(
   let argv: string[]
   let etiquette: string
   let parPortee = false
+  let plafondMs = verifyTimeoutMs()
   const parPorteeDecision = cible.length
     ? decideRelatedVerify(workspaceRoot, cible)
     : { allowed: false as const, reason: 'aucune portée dérivable' }
@@ -396,6 +378,15 @@ export async function mesurerAvecRapport(
     argv = [...parPorteeDecision.argv, ...drapeauxDeRapport]
     etiquette = parPorteeDecision.command
     parPortee = true
+    const longueur = argv.join(' ').length
+    if (longueur > LIGNE_DE_COMMANDE_MAX) {
+      const lanceur = join(dossierDeRapport, 'lanceur.mjs')
+      writeFileSync(lanceur, sourceDuLanceurVitest(argv.slice(1)), 'utf8')
+      argv = ['node', lanceur]
+      etiquette = `vitest related (${cible.length} chemins) --run`
+      // Le plafond vise une suite qui ne finit jamais, pas une longue liste : il grandit avec elle.
+      plafondMs *= Math.ceil(longueur / LIGNE_DE_COMMANDE_MAX)
+    }
   } else {
     const globale = decideVerifyCommand(workspaceRoot)
     if (!globale.allowed) {
@@ -422,7 +413,8 @@ export async function mesurerAvecRapport(
       etiquette,
       undefined,
       signal,
-      binDir
+      binDir,
+      plafondMs
     )
     /*
      * PAS DE FICHIER = PAS DE DIFFERENTIEL. C'est exactement le cas du plafond de temps : le

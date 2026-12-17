@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { decouperEnLots, echecsDuRapport, fusionnerRapportsVitest } from './verify-command'
+import { echecsDuRapport, fusionnerRapportsVitest } from './verify-command'
 
-/**
- * Mesuré le 2026-10-01 (tour 532299a4) : la vérification avant publication d'un tour qui
- * touchait `src/main/index.ts` et `src/main/commands/commands.ts` a lancé `vitest related` sur 194 tests qui
- * les citent. Commande : 9 121 caractères. Par `cmd.exe /c`, la limite est 8 191 : « La ligne de
- * commande est trop longue », exit 1, aucun rapport, publication bloquée en « tests-rouges ».
- */
+/** Un travail qui touche deux projets de tests (racine et `web/`) donne deux rapports, jugés ensemble. */
 const suite = (
   name: string,
   statuts: Array<'passed' | 'failed'>,
@@ -34,29 +29,6 @@ const rapport = (suites: Record<string, unknown>[]): string => {
     testResults: suites
   })
 }
-
-describe('decouperEnLots', () => {
-  it('tient chaque lot sous le budget, sans perdre ni réordonner un chemin', () => {
-    const chemins = Array.from(
-      { length: 194 },
-      (_, i) => `src/main/un-test-assez-long-${i}.test.ts`
-    )
-    const lots = decouperEnLots(chemins, 1000)
-    expect(lots.length).toBeGreaterThan(1)
-    expect(lots.flat()).toEqual(chemins)
-    for (const lot of lots)
-      expect(lot.reduce((n, c) => n + c.length + 3, 0)).toBeLessThanOrEqual(1000)
-  })
-
-  it('une liste qui tient part en UN seul lot, inchangée', () => {
-    expect(decouperEnLots(['a.ts', 'b.test.ts'], 1000)).toEqual([['a.ts', 'b.test.ts']])
-  })
-
-  it('un chemin plus long que le budget part seul, jamais perdu ni coupé', () => {
-    const long = 'x'.repeat(50)
-    expect(decouperEnLots(['a.ts', long, 'b.ts'], 20)).toEqual([['a.ts'], [long], ['b.ts']])
-  })
-})
 
 describe('fusionnerRapportsVitest', () => {
   it('additionne les comptes ANNONCÉS et garde toutes les suites : la lecture croisée reste concluante', () => {

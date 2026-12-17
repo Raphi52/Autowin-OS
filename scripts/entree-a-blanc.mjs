@@ -3,7 +3,7 @@
  * ENTRÉE À BLANC d'une copie de fil dans main : dit AVANT la fin du tour si la porte refusera l'envoi
  * (« ⛔ Envoi refusé »), sans rien écrire dans le dossier partagé ni dans la copie.
  *
- * Rejoue le calcul de la porte (src/main/copies/copie-de-tache.ts, entrerSansFile) :
+ * Rejoue le calcul de la porte (src/main/copies/copie-de-tache.ts, preparerLaFusion) :
  *  - le point de départ est la BASE DU FIL (refs/autowin/base-de-fil/<fil>), pas le HEAD de la copie : après une
  *    entrée, la base avance alors que le HEAD de la copie reste en arrière (constaté sur conv-2032 le 20/11/2026 :
  *    un essai fait depuis HEAD annonçait 3 conflits, la porte n'en voyait aucun) ;
@@ -162,9 +162,8 @@ export async function controleAvantEnvoi({ copie, depot, fichiers, arbre, arbreF
   const { spawnVerify } = await charger('commands/verification')
   const { typerCeQuiPart, typeurTsc } = await charger('verify/typage-avant-publication')
   const { controleDeLaFusion } = await charger('chat/chat-turn-publication')
-  // Les trois méthodes du bus de l'app que ce contrôle lit ; le reste du bus demande l'app ouverte.
+  // Les deux méthodes du bus de l'app que ce contrôle lit ; le reste du bus demande l'app ouverte.
   const bus = {
-    mesurerParLots: (...args) => tests.mesurerParLots(bus, ...args),
     mesurerAvecRapport: (...args) => tests.mesurerAvecRapport(bus, ...args),
     spawnVerify: (...args) => spawnVerify(bus, ...args)
   }

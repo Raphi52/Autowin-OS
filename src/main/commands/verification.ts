@@ -401,7 +401,8 @@ export async function spawnVerify(
   onProgress?: (text: string) => void,
   signal?: AbortSignal,
   /** Dossier des binaires à mettre en tête du PATH ; défaut : celui de `cwd`, sinon du dossier du tour. */
-  binDir?: string
+  binDir?: string,
+  plafond: number = verifyTimeoutMs()
 ): Promise<VerifyOutcome & { allowed: boolean; reason?: string }> {
   const [file, ...rest] = argv
   const duProjet = join(cwd, 'node_modules', '.bin')
@@ -484,7 +485,6 @@ export async function spawnVerify(
       : undefined
     // Ne PAS retenir la boucle d'evenements en vie pour un simple signe de vie.
     battement?.unref?.()
-    const plafond = verifyTimeoutMs()
     let expire = false
     const horloge = setTimeout(() => {
       expire = true

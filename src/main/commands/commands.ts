@@ -1036,15 +1036,6 @@ export class AppCommandBus {
   }
 
   /** Corps : `commands/verification-avant-publication.ts` (lot 6). */
-  /** @internal */ mesurerParLots(
-    workspaceRoot: string,
-    cible: readonly string[],
-    binDir?: string
-  ): Promise<MesureVerifiee> {
-    return verificationAvantPublication.mesurerParLots(this, workspaceRoot, cible, binDir)
-  }
-
-  /** Corps : `commands/verification-avant-publication.ts` (lot 6). */
   /** @internal */ mesurerAvecRapport(
     workspaceRoot: string,
     cible: readonly string[],
@@ -1272,8 +1263,18 @@ export class AppCommandBus {
     onProgress?: (text: string) => void,
     signal?: AbortSignal,
     /** Dossier des binaires à mettre en tête du PATH ; défaut : celui du dossier du tour. */
-    binDir?: string
+    binDir?: string,
+    plafondMs?: number
   ): Promise<VerifyOutcome & { allowed: boolean; reason?: string }> {
-    return verificationDuBus.spawnVerify(this, argv, cwd, label, onProgress, signal, binDir)
+    return verificationDuBus.spawnVerify(
+      this,
+      argv,
+      cwd,
+      label,
+      onProgress,
+      signal,
+      binDir,
+      plafondMs
+    )
   }
 }

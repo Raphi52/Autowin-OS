@@ -883,48 +883,14 @@ export function lectureBruteDuRapport(
 }
 
 /**
- * LA PORTÉE EN LOTS QUI TIENNENT DANS UNE LIGNE DE COMMANDE.
- *
- * Mesuré le 2026-10-01 (tour 532299a4) : 194 tests citaient les fichiers du tour, la
- * commande `vitest related …` faisait 9 121 caractères. Sous Windows elle passe par `cmd.exe /c`,
- * dont la limite est 8 191 : « La ligne de commande est trop longue », exit 1, aucun rapport, et la
- * publication était bloquée comme si les tests étaient rouges. Chaque chemin compte sa longueur plus
- * 3 (séparateur et guillemets éventuels) ; l'ordre est gardé ; un chemin plus long que le budget part
- * seul plutôt que d'être perdu.
- */
-export function decouperEnLots(chemins: readonly string[], budget: number): string[][] {
-  const lots: string[][] = []
-  let courant: string[] = []
-  let taille = 0
-  for (const chemin of chemins) {
-    const cout = chemin.length + 3
-    if (courant.length && taille + cout > budget) {
-      lots.push(courant)
-      courant = []
-      taille = 0
-    }
-    courant.push(chemin)
-    taille += cout
-  }
-  if (courant.length) lots.push(courant)
-  return lots
-}
-
-/**
- * Budget des CHEMINS d'un lancement : 8 191 (limite de `cmd.exe`) moins une marge pour
- * `cmd.exe /c vitest related`, `--run`, les reporters et le chemin du rapport JSON.
- */
-export const BUDGET_CHEMINS_PAR_LANCEMENT = 7_000
-
-/**
  * FUSIONNE LES RAPPORTS JSON DE PLUSIEURS LANCEMENTS de vitest en un seul, lisible par
  * `echecsDuRapport` et `lectureBruteDuRapport`.
  *
  * Les comptes ANNONCÉS par vitest sont ADDITIONNÉS, jamais recalculés depuis les suites : la lecture
  * croisée d'`echecsDuRapport` (échecs annoncés contre échecs relus) garde ainsi tout son pouvoir.
- * Une suite jouée par deux lots (liée à des fichiers de deux lots) n'est gardée qu'UNE fois, dans sa
- * version la PIRE, et ses comptes sont retirés des totaux. Un lot sans rapport lisible rend la fusion
- * SANS rapport : « on ne sait pas » refuse, jamais un vert par défaut.
+ * Une suite jouée par deux lancements n'est gardée qu'UNE fois, dans sa version la PIRE, et ses comptes
+ * sont retirés des totaux. Un lancement sans rapport lisible rend la fusion SANS rapport : « on ne sait
+ * pas » refuse, jamais un vert par défaut.
  */
 export function fusionnerRapportsVitest(
   bruts: ReadonlyArray<string | undefined>
