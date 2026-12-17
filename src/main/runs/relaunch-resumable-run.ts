@@ -116,6 +116,7 @@ export type DependancesDeRelance = {
   loadConvRunTrace: typeof import('./conv-runs').loadConvRunTrace
   populateConvRunSections: typeof import('./conv-runs').populateConvRunSections
   closeConvRun: typeof import('./conv-runs').closeConvRun
+  noterAuJournal: typeof import('./conv-runs').noterAuJournal
   phasesAvecJuge: typeof import('../orchestration/orchestration-memoire').phasesAvecJuge
   persistOrchestrationStep: typeof import('../activity/orchestration-observability').persistOrchestrationStep
   persistOrchestrationPhaseStart: typeof import('../activity/orchestration-observability').persistOrchestrationPhaseStart
@@ -187,6 +188,7 @@ export function creerRelanceDeRunReprenable(
     loadConvRunTrace,
     populateConvRunSections,
     closeConvRun,
+    noterAuJournal,
     phasesAvecJuge,
     persistOrchestrationStep,
     persistOrchestrationPhaseStart,
@@ -401,6 +403,9 @@ export function creerRelanceDeRunReprenable(
             // Même règle que le run direct (`commands.ts`) : écrite AVANT la diffusion, pour que
             // l'interface qui relit le fichier en recevant l'étape la trouve déjà.
             if (resumedRunFile) saveConvRunTrace(resumedRunFile.path, resumedSteps)
+            if (resumedRunFile && step.bascule && step.detail) {
+              noterAuJournal(resumedRunFile.path, step.detail)
+            }
             broadcast({ type: 'orchestrate-step', convId: conversationId, step })
             persistOrchestrationStep(
               step,

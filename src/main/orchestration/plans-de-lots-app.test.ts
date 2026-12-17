@@ -232,8 +232,8 @@ describe('CoordinateurDesPlans — dépôt et accord', () => {
 })
 
 describe('CoordinateurDesPlans — 4 lots, 2 en parallèle', () => {
-  async function demarre(): Promise<Banc & { planId: string }> {
-    const b = banc()
+  async function demarre(extra?: Partial<DepsPlans>): Promise<Banc & { planId: string }> {
+    const b = banc({ extra })
     const a = b.coord.deposer('conv-1', plan4)
     if (!a.ok) throw new Error(a.erreur)
     await b.coord.accepter('conv-1', a.plan.id)
@@ -350,7 +350,7 @@ describe('CoordinateurDesPlans — 4 lots, 2 en parallèle', () => {
     expect(b.lancements.filter((l) => l.fil === 'conv-1')).toHaveLength(2)
   })
 
-  it('limite de quota : plus aucun lot ne part, le chef est prévenu, rien ne reprend seul', async () => {
+  it('limite de quota et plus aucun compte : aucun lot ne part, le chef est prévenu, rien ne reprend seul', async () => {
     const b = await demarre()
     await b.coord.surFinDeTour('conv-100', {
       ok: false,
@@ -367,6 +367,67 @@ describe('CoordinateurDesPlans — 4 lots, 2 en parallèle', () => {
     const repris = await b.coord.reprendre('conv-1', b.planId)
     expect(repris.ok).toBe(true)
     expect(b.lancements.map((l) => l.fil)).toContain('conv-102')
+  })
+
+  describe('un lot coupé par le quota, quand un autre compte répond', () => {
+    const coupe = {
+      ok: false,
+      erreur: "Claude a interrompu l'appel : You've hit your session limit · resets 2am"
+    }
+    const duLot = (b: Banc, fil: string): number => b.lancements.filter((l) => l.fil === fil).length
+
+    it('repart dans son fil sans suspendre le plan ni réveiller le chef, et garde ses tours', async () => {
+      const b = await demarre({ comptesLibres: async () => 1 })
+      await b.coord.surFinDeTour('conv-100', coupe)
+
+      expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100', 'conv-101', 'conv-100'])
+      expect(b.lancements[2].prompt.startsWith('/build traduis le groupe 1')).toBe(true)
+      expect(b.coord.plans()[0]).toMatchObject({ statut: 'en-cours', toursLances: 2 })
+      expect(b.coord.plans()[0].lots[0].etat).toBe('en-cours')
+      expect(b.journal()).toEqual([])
+    })
+
+    it('ne repart pas plus de fois qu’il n’y avait de comptes libres, puis suspend le plan', async () => {
+      const b = await demarre({ comptesLibres: async () => 2 })
+      for (let i = 0; i < 4; i++) await b.coord.surFinDeTour('conv-100', coupe)
+      expect(duLot(b, 'conv-100')).toBe(3)
+      expect(b.coord.plans()[0].statut).toBe('suspendu-quota')
+      // « Reprendre » est un geste de l'utilisateur : il rend au lot toutes ses relances.
+      await b.coord.reprendre('conv-1', b.planId)
+      await b.coord.surFinDeTour('conv-100', coupe)
+      expect(duLot(b, 'conv-100')).toBe(5)
+    })
+
+    it('JUMEAU : plus aucun compte, ou comptes illisibles, le plan se suspend et le chef est prévenu', async () => {
+      const illisible = (): Promise<number> => Promise.reject(new Error('magasin illisible'))
+      for (const comptesLibres of [async () => 0, illisible]) {
+        const b = await demarre({ comptesLibres })
+        await b.coord.surFinDeTour('conv-100', coupe)
+        expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100', 'conv-101', 'conv-1'])
+        expect(b.coord.plans()[0].statut).toBe('suspendu-quota')
+      }
+    })
+
+    it('deux lots coupés au même moment repartent chacun une fois', async () => {
+      const b = await demarre({ comptesLibres: async () => 1 })
+      await Promise.all([
+        b.coord.surFinDeTour('conv-100', coupe),
+        b.coord.surFinDeTour('conv-101', coupe)
+      ])
+      expect([duLot(b, 'conv-100'), duLot(b, 'conv-101'), duLot(b, 'conv-1')]).toEqual([2, 2, 0])
+      expect(b.coord.plans()[0].statut).toBe('en-cours')
+    })
+
+    it('un arrêt demandé pendant la recherche d’un compte l’emporte', async () => {
+      let repondre!: (libres: number) => void
+      const b = await demarre({ comptesLibres: () => new Promise((r) => (repondre = r)) })
+      const fin = b.coord.surFinDeTour('conv-100', coupe)
+      b.coord.arreter('conv-1', b.planId)
+      repondre(1)
+      await fin
+      expect(duLot(b, 'conv-100')).toBe(1)
+      expect(b.coord.plans()[0].statut).toBe('arrete')
+    })
   })
 
   it('connexion expirée : les lots en attente ne partent pas sur le même refus, leur tour reste dû', async () => {

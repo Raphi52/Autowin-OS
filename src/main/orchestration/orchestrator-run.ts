@@ -633,6 +633,7 @@ export async function run(
     this.causalWatchPathsByRun.delete(runId)
     this.costContextByRun.delete(runId)
     this.learningOraclesByRun.delete(runId)
+    this.basculesDitesByRun.delete(runId)
     // Le bureau caché du run se ferme à la fin, quelle que soit l'issue (lot 1). Sans
     // conversation, hdesk-lancer refuse de lancer : rien à fermer. Non attendu, jamais levé.
     if (conversationId && this.deps.fermerBureauCache) {

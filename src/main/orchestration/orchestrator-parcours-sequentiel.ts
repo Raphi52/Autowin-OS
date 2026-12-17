@@ -20,6 +20,7 @@ import { etapeResultatValide } from '../../shared/resultat-valide'
 import { CONTRAT_OBJECTIONS, CONTRAT_QUESTIONS_AU_BUILD, dodDuVerdict, verdictAvecObjectionsPortees, verdictPanelValide, consigneTestsDuJuge, empreintesTestsDuJuge, empreintesDesFichiers, motifsTestModifie, reservesMineuresDuScout, resultatAvecReservesDuJuge, defautsDeLaRelectureSeule, objectionsDuJuge, resultatDeRelectureSeule, rejouerTestsDuJuge, noteDuRejeuDuJuge } from '../juge/objections-juge'
 import type { RoleBinding } from '../profil/roles'
 import { advisorAccepte } from '../providers/claude-advisor'
+import type { EnvoiEntier } from './relais-de-quota'
 import { issueDuPanel, motifPanneDesJuges, noteDesAbsents, verdictDuPanel } from './quorum'
 import { evaluateClosure, plafondDurReparations, reparationsAutorisees } from '../gates/stopgate'
 import { mesureBundlePerime } from '../gates/bundle-perime'
@@ -229,7 +230,7 @@ interface Parcours extends Demande, GardeForme, Trajet, Reprise, Contexte {
   roles: Orchestrator['deps']['roles']
   trust: Orchestrator['deps']['trust']
   cost: ReturnType<Orchestrator['costFor']>
-  registry: Orchestrator['deps']['registry']
+  registry: ReturnType<Orchestrator['registreDuRun']>
   projectContext: string
   trace: OrchestrationStep[]
   push: Pousser
@@ -1200,7 +1201,10 @@ async function executerMembre(
       text: res.text,
       ok: true as const,
       cause: undefined,
-      session: res.sessionId ? { id: res.sessionId, options: optionsDuMembre } : undefined
+      session:
+        res.sessionId && !aChangeDeFournisseur(registry, member.provider, res)
+          ? { id: res.sessionId, options: optionsDuMembre }
+          : undefined
     }
   } catch (error) {
     push({
@@ -1431,7 +1435,7 @@ async function synthetiserGroupe(
       ),
     signal
   )
-  imputerCout(cost, synth, 'orchestrator', orchBinding.provider, orchBinding.model)
+  imputerCout(cost, synth, 'orchestrator', orchBinding.provider, synth.model ?? orchBinding.model)
   push({
     step: 'exec',
     provider: synth.provider ?? orchBinding.provider,
@@ -1862,16 +1866,42 @@ async function envoyerEtape(
   let phaseRes
   // Modèle qui a VRAIMENT répondu : celui du binding, ou son voisin après un refus du filtre.
   let modeleDeLaPhase = phaseBinding.model
+  // La session reprise n'existe que chez le compte qui l'a ouverte : relayée ailleurs, l'étape raconte
+  // tout le contexte au lieu de supposer l'acquis connu.
+  const sansSession = (options: SendOptions): EnvoiEntier => {
+    const { phaseMessages: messages, userBlocks } = messagesEtape(p, phase, false)
+    const { parts, systemBlocks } = consignesEtape(p, phase, false)
+    return {
+      messages,
+      opts: {
+        ...options,
+        system: parts.map(({ text }) => text).join(''),
+        systemBlocks,
+        contextBlocks: userBlocks,
+        observePrompt: (observed) => {
+          options.observePrompt?.(observed)
+          observed.systemBlocks = systemBlocks
+          observed.contextBlocks = userBlocks
+        }
+      }
+    }
+  }
   // Surcharge API transitoire (529/503) : on rejoue la MÊME phase au lieu de perdre le run
   // (incident ak-9d3fa074346ba9da). Le réessai est annoncé dans le flux, jamais silencieux.
   const envoyer = (options: SendOptions): Promise<SendResult> =>
     orch.sendSurvivingOverload(
       () =>
-        registry.send(providerDeLaPhase, phaseMessages, options, (c) => {
-          supervision.onDelta(c.delta)
-          if (c.reasoning) onDelta?.('exec', '', undefined, c.reasoning)
-          if (c.status) onDelta?.('exec', '', c.status)
-        }),
+        registry.send(
+          providerDeLaPhase,
+          phaseMessages,
+          options,
+          (c) => {
+            supervision.onDelta(c.delta)
+            if (c.reasoning) onDelta?.('exec', '', undefined, c.reasoning)
+            if (c.status) onDelta?.('exec', '', c.status)
+          },
+          () => sansSession(options)
+        ),
       (note) => onDelta?.('exec', `\n${note}\n`),
       signal
     )
@@ -1942,6 +1972,15 @@ async function envoyerEtape(
   }
 }
 
+/** Relayée vers un autre fournisseur, l'étape y a ouvert une session que le sien ne saurait pas reprendre. */
+function aChangeDeFournisseur(
+  registry: Parcours['registry'],
+  demande: string,
+  { provider }: Pick<SendResult, 'provider'>
+): boolean {
+  return provider !== demande && registry.ids().includes(provider)
+}
+
 function consignerReponse(
   p: Parcours,
   etape: EtapeSimple,
@@ -1953,6 +1992,9 @@ function consignerReponse(
     etape
   const { subOptions, phaseStartedAt, execution, prompt } = requete
   const { phaseRes, modeleDeLaPhase } = reponse
+  const sessionReprenable =
+    registry.honoursSessionResume(providerDeLaPhase) &&
+    !aChangeDeFournisseur(registry, providerDeLaPhase, phaseRes)
   // La brique skill sur son propre agent COUPE la chaîne, comme un panel : sa session est peut-être
   // chez un autre fournisseur, et la phase suivante reçoit alors le contexte complet.
   // Une étape skill sur l'agent du run laisse la chaîne de l'exécution intacte, session ET droits :
@@ -1963,11 +2005,11 @@ function consignerReponse(
       ? etat.prevSessionId
       : agentPropreDuNoeudSkill
         ? undefined
-        : registry.honoursSessionResume(providerDeLaPhase)
+        : sessionReprenable
           ? (phaseRes.sessionId ?? etat.prevSessionId)
           : undefined
   if (!chaineIntacte) etat.prevSessionSandbox = etat.prevSessionId ? phaseSandbox : undefined
-  if (phase === 'build' && phaseRes.sessionId && registry.honoursSessionResume(providerDeLaPhase)) {
+  if (phase === 'build' && phaseRes.sessionId && sessionReprenable) {
     const { observePrompt: _observe, ...optionsDuBuild } = subOptions
     etat.sessionDuBuild = {
       id: phaseRes.sessionId,
@@ -2836,7 +2878,7 @@ async function voter(
       () => registry.send(member.provider, judgeMessages, opts, (c) => onDelta?.('judge', c.delta)),
       p.signal
     )
-    imputerCout(cost, r, 'judge', member.provider, member.model)
+    imputerCout(cost, r, 'judge', member.provider, r.model ?? member.model)
     // Une réponse vide n'est pas un refus du juge : elle suit le chemin d'une panne.
     if (!r.text.trim()) throw new Error('le juge a rendu une réponse vide')
     // Un membre qui valide EN LISTANT des écarts vote DEFAUT : ses objections rejoignent
@@ -2983,7 +3025,15 @@ async function validerVerdict(
   if (rejeuDuJuge.texte !== verdict.text) verdict = { ...verdict, text: rejeuDuJuge.texte }
   signal?.throwIfAborted()
   const verdictDuJuge = lireVerdictJuge(verdictAvecObjectionsPortees(verdict.text))
-  const ok = consignerVerdict(d, evidenceOk, verdictDuJuge, verdict.text, memoirePanel)
+  // Relayé, le juge n'est pas celui du réglage : sa calibration et ses leçons portent le vrai nom.
+  const auteur = verdict.provider ?? judgeProvider
+  const ok = consignerVerdict(
+    { ...d, judgeProvider: auteur },
+    evidenceOk,
+    verdictDuJuge,
+    verdict.text,
+    memoirePanel
+  )
   const { reservesDuJuge, defautsDeLaRelecture } = d.avis
   const examenDesQuestions = examinerQuestionsDuJuge({
     verdict: verdict.text,
@@ -2995,7 +3045,7 @@ async function validerVerdict(
   })
   push({
     step: 'judge',
-    provider: judgeMembers.length >= 2 ? undefined : (verdict.provider ?? judgeProvider),
+    provider: judgeMembers.length >= 2 ? undefined : auteur,
     role: judgeMembers.length >= 2 ? 'orchestrator' : 'judge',
     model: judgeMembers.length >= 2 ? undefined : (verdict.model ?? judgeBinding.model),
     text: verdict.text.trim(),
@@ -3054,7 +3104,7 @@ async function validerVerdict(
       exec.text,
       ok,
       runId,
-      judgeMembers.length >= 2 ? 'judge-panel' : judgeProvider,
+      judgeMembers.length >= 2 ? 'judge-panel' : auteur,
       judgeMembers.length >= 2 ? undefined : (verdict.model ?? judgeBinding.model),
       workCwd,
       verdict.text

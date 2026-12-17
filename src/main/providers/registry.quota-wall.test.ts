@@ -539,6 +539,30 @@ describe('quota épuisé — relais vers un autre compte', () => {
     })
   })
 
+  describe('comptes libres : ce qui est suspendu doit-il encore attendre ?', () => {
+    it('compte les Claude et ChatGPT qui répondraient, sans lancer aucun appel', async () => {
+      const banc = monter({}, { comptes: [compte('agy', 'G1', 10), ...CLAUDES, CHATGPT] })
+      expect(await banc.registry.comptesLibres()).toBe(CLAUDES.length + 1)
+      expect(banc.appels).toEqual([])
+    })
+
+    it('un compte refusé, ou plein selon sa mesure, ne compte plus', async () => {
+      const banc = monter(
+        { A: HEBDO },
+        { comptes: [compte('claude', 'A', 10), compte('claude', 'B', 100), CHATGPT] }
+      )
+      await banc.echec()
+      expect(await banc.registry.comptesLibres()).toBe(1)
+
+      banc.comptes = [compte('claude', 'A', 10), compte('claude', 'B', 100)]
+      expect(await banc.registry.comptesLibres()).toBe(0)
+    })
+
+    it('sans relais branché, aucun', async () => {
+      expect(await new ProviderRegistry().comptesLibres()).toBe(0)
+    })
+  })
+
   describe('session reprise', () => {
     it('le compte de relais reprend la session, une fois posée chez lui', async () => {
       const amenees: string[] = []

@@ -24,6 +24,7 @@ import { retryOnTransientOverload } from '../providers/transient-overload'
 import { promptOutilsNoeudSkill } from '../skills/skill-node-tools'
 import { OrchestrationRuntimeSnapshot, OrchestrationStep, OrchestratorDeps, PhasePromptBlock, RunAgentRef, WorkflowRunOverride, bindingDeRepliPourPhase, jetonDeReservation } from './orchestrator-contrats'
 import { registreAvecOutilsDuLot } from './outils-du-lot'
+import { basculeNouvelle, registreAvecRelais, type RegistreDuRun } from './relais-de-quota'
 // Partie hors classe déplacée dans orchestrator-contrats.ts, ré-exportée à l'identique.
 import { run } from './orchestrator-run'
 import { runGreedyPipeline, greedyJudgeAndGate, runGreedyBuildPhase } from './orchestrator-parcours-glouton'
@@ -51,6 +52,8 @@ export class Orchestrator {
     { conversationId?: string; turnId?: string }
   >()
   readonly learningOraclesByRun = new Map<string, readonly TrustedLearningOracle[]>()
+  /** Bascules déjà dites, par `runId` (`basculeNouvelle`). */
+  readonly basculesDitesByRun = new Map<string, Set<string>>()
 
   constructor(readonly deps: OrchestratorDeps) {}
 
@@ -517,7 +520,8 @@ export class Orchestrator {
     let executorProvider = provider
     const assignment = (): Pick<RunAgentRef, 'provider' | 'model' | 'phase' | 'fanOut'> => ({
       provider: executorProvider,
-      ...(model ? { model } : {}),
+      // Relayé vers un autre fournisseur, l'appel part sur le modèle par défaut de celui-ci.
+      ...(model && executorProvider === provider ? { model } : {}),
       phase,
       fanOut
     })
@@ -569,15 +573,27 @@ export class Orchestrator {
     return context ? withCostContext(this.deps.cost, context) : this.deps.cost
   }
 
-  /** Le registre des envois du run : ceux d'une étape de lot portent les outils du lot. */
-  registreDuRun(
-    runId: string,
-    push?: (s: OrchestrationStep) => void
-  ): OrchestratorDeps['registry'] {
+  /**
+   * Le registre des envois du run : un compte vide y est relayé, et ceux d'une étape de lot portent les
+   * outils du lot. Le relais est posé PAR-DESSUS les outils : leur canal dépend du fournisseur appelé.
+   */
+  registreDuRun(runId: string, push: (s: OrchestrationStep) => void): RegistreDuRun {
     const fil = this.costContextByRun.get(runId)?.conversationId
     const outilsDuLot = this.deps.outilsDuLot
-    if (!fil || !outilsDuLot) return this.deps.registry
-    return registreAvecOutilsDuLot(this.deps.registry, (dossier) => outilsDuLot(fil, dossier), push)
+    const registre =
+      fil && outilsDuLot
+        ? registreAvecOutilsDuLot(
+            this.deps.registry,
+            (dossier) => outilsDuLot(fil, dossier),
+            push
+          )
+        : this.deps.registry
+    const dites = this.basculesDitesByRun.get(runId) ?? new Set<string>()
+    this.basculesDitesByRun.set(runId, dites)
+    return registreAvecRelais(registre, (bascule) => {
+      if (!basculeNouvelle(dites, bascule)) return
+      push({ step: 'gate', role: 'gate', detail: bascule.phrase, bascule: true })
+    })
   }
 
   causalWatchPathsFor(cwd: string, runId: string): string[] {

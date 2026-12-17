@@ -514,6 +514,11 @@ export interface OrchestrationStep {
    * montre le plan avant le build (`runs/plan-en-vagues.ts`).
    */
   plan?: SousTachePlan[]
+  /**
+   * Un compte était vide, la suite est partie sur un autre (`relais-de-quota.ts`) : `detail` porte la
+   * phrase, que le Journal du RUN.md recopie.
+   */
+  bascule?: true
   /** Provenance causale stable utilisée par le graphe demande → phases → agents. */
   execution?: {
     phase?: NodePhase
@@ -1031,6 +1036,9 @@ export interface GreedyTaskNode {
 
 /**
  * Le refus de quota qui a arrêté un run, ou rien.
+ *
+ * Il n'arrive ici qu'une fois toutes les cibles vides : tant qu'un compte répond, l'étape y est rejouée
+ * (`relais-de-quota.ts`) et le run continue.
  *
  * Seule l'EXCEPTION compte : c'est par elle que le mur arrive (« Phase clean — … : You've hit your
  * session limit · resets 1pm »). Un verdict rouge rendu normalement reste un

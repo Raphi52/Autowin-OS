@@ -150,7 +150,8 @@ export async function greedyJudgeAndGate(
   gate: ReturnType<typeof evaluateClosure>
   learningAttestations: IndependentLearningAttestation[]
 }> {
-  const { registry, roles, trust } = this.deps
+  const { roles, trust } = this.deps
+  const registry = this.registreDuRun(runId, push)
   const cost = this.costFor(runId)
   // Le chemin greedy doit respecter le même ordre économique que le séquentiel : les oracles
   // locaux falsifiables passent AVANT le juge payant. S'ils réfutent le livrable, aucun appel
@@ -294,7 +295,7 @@ ${CONTRAT_OBJECTIONS}`
     cost.add({
       provider: res.provider ?? judgeProvider,
       role: 'judge',
-      model: judgeBinding.model,
+      model: res.model ?? judgeBinding.model,
       inputTokens: res.usage.inputTokens,
       outputTokens: res.usage.outputTokens,
       cacheReadTokens: res.usage.cacheReadTokens,
@@ -311,7 +312,7 @@ ${CONTRAT_OBJECTIONS}`
   // Rattachement au run et a la conversation : sans eux, aucun verdict n'est re-etiquetable
   // apres coup par l'humain, et calibration() reste a accuracy:null (186 lignes muettes).
   trust.record({
-    judgeModel: judgeProvider,
+    judgeModel: res.provider ?? judgeProvider,
     verdict: ok ? 'green' : 'red',
     runId,
     conversationId: this.costContextByRun.get(runId)?.conversationId
@@ -644,7 +645,7 @@ export async function runGreedyBuildPhase(
                 cost.add({
                   provider: result.provider ?? subProvider,
                   role: 'subagent',
-                  model: phaseBinding.model,
+                  model: result.model ?? phaseBinding.model,
                   inputTokens: result.usage.inputTokens,
                   outputTokens: result.usage.outputTokens,
                   cacheReadTokens: result.usage.cacheReadTokens,
@@ -846,7 +847,7 @@ export async function runGreedyBuildPhase(
             cost.add({
               provider: synth.provider ?? orchBinding.provider,
               role: 'orchestrator',
-              model: orchBinding.model,
+              model: synth.model ?? orchBinding.model,
               inputTokens: synth.usage.inputTokens,
               outputTokens: synth.usage.outputTokens,
               cacheReadTokens: synth.usage.cacheReadTokens,

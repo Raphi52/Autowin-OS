@@ -23,7 +23,8 @@ type Etat = RunSuspenduParQuota & { publie?: boolean; action?: 'relancer' | 'rat
 
 function monter(
   etats: Etat[],
-  surveillerEncore?: () => boolean
+  surveillerEncore?: () => boolean,
+  cibleLibre?: () => Promise<boolean>
 ): {
   relances: string[]
   etats: Etat[]
@@ -39,7 +40,8 @@ function monter(
     relancer: async (etat) => {
       relances.push(etat.runId)
     },
-    ...(surveillerEncore ? { surveillerEncore } : {})
+    ...(surveillerEncore ? { surveillerEncore } : {}),
+    ...(cibleLibre ? { cibleLibre } : {})
   })
   return { relances, etats, reveil }
 }
@@ -224,6 +226,134 @@ describe('réveil après le mur de quota', () => {
       encore = false
       await vi.advanceTimersByTimeAsync(PLAFOND_ATTENTE_MS)
       expect(vi.getTimerCount()).toBe(0)
+    })
+  })
+
+  /*
+   * Un run n'est suspendu que parce que TOUS les comptes étaient vides. L'heure annoncée n'est donc
+   * attendue que tant qu'aucun ne répond : compte ajouté, ou revenu plus tôt que prévu.
+   */
+  describe('cibleLibre — l’heure n’est attendue que si tous les comptes sont vides', () => {
+    it('le run repart dès qu’un compte répond, avant l’heure et une seule fois', async () => {
+      let libre = false
+      const { relances, reveil } = monter(
+        [suspendu('run-a', HEURE_DE_RETOUR)],
+        undefined,
+        async () => libre
+      )
+      reveil.replanifier()
+      await vi.advanceTimersByTimeAsync(PLAFOND_ATTENTE_MS)
+      expect(relances).toEqual([])
+
+      libre = true
+      await vi.advanceTimersByTimeAsync(PLAFOND_ATTENTE_MS)
+      expect(Date.now()).toBeLessThan(HEURE_DE_RETOUR)
+      expect(relances).toEqual(['run-a'])
+
+      await vi.advanceTimersByTimeAsync(HEURE_DE_RETOUR - Date.now() + 2 * PLAFOND_ATTENTE_MS)
+      expect(relances).toEqual(['run-a'])
+      reveil.arreter()
+    })
+
+    it('un run sans heure annoncée repart aussi', async () => {
+      const { relances, reveil } = monter(
+        [suspendu('run-a', undefined)],
+        undefined,
+        async () => true
+      )
+      reveil.replanifier()
+      await vi.advanceTimersByTimeAsync(PLAFOND_ATTENTE_MS)
+      expect(relances).toEqual(['run-a'])
+      reveil.arreter()
+    })
+
+    it('recoupé aussitôt, il attend son heure : jamais deux départs en avance', async () => {
+      const { relances, etats, reveil } = monter(
+        [suspendu('run-a', HEURE_DE_RETOUR)],
+        undefined,
+        async () => true
+      )
+      reveil.replanifier()
+      await vi.advanceTimersByTimeAsync(PLAFOND_ATTENTE_MS)
+      expect(relances).toEqual(['run-a'])
+
+      etats[0] = suspendu('run-a', HEURE_DE_RETOUR, Date.now())
+      reveil.replanifier()
+      await vi.advanceTimersByTimeAsync(2 * PLAFOND_ATTENTE_MS)
+      expect(relances).toEqual(['run-a'])
+      await vi.advanceTimersByTimeAsync(HEURE_DE_RETOUR + MARGE_APRES_RETOUR_MS - Date.now())
+      expect(relances).toEqual(['run-a', 'run-a'])
+      reveil.arreter()
+    })
+
+    it('tout juste coupé, il laisse son plan de lots le relancer d’abord', async () => {
+      const cibleLibre = vi.fn(async () => true)
+      const { relances, reveil } = monter(
+        [suspendu('run-a', HEURE_DE_RETOUR, Date.now())],
+        undefined,
+        cibleLibre
+      )
+      reveil.replanifier()
+      await vi.advanceTimersByTimeAsync(MARGE_APRES_RETOUR_MS)
+      expect(cibleLibre).not.toHaveBeenCalled()
+      expect(relances).toEqual([])
+      reveil.arreter()
+    })
+
+    it('écarté en avance, il garde son départ à l’heure', async () => {
+      const etat: Etat = { ...suspendu('run-a', HEURE_DE_RETOUR), action: 'rattacher' }
+      const { relances, reveil } = monter([etat], undefined, async () => true)
+      reveil.replanifier()
+      await vi.advanceTimersByTimeAsync(PLAFOND_ATTENTE_MS)
+      expect(relances).toEqual([])
+      delete etat.action
+      await vi.advanceTimersByTimeAsync(HEURE_DE_RETOUR + MARGE_APRES_RETOUR_MS - Date.now())
+      expect(relances).toEqual(['run-a'])
+      reveil.arreter()
+    })
+
+    it('JUMEAU : tous vides, ou comptes illisibles, seule l’heure réveille', async () => {
+      const illisible = (): Promise<boolean> => Promise.reject(new Error('magasin illisible'))
+      for (const cibleLibre of [async () => false, illisible]) {
+        vi.setSystemTime(DEMARRAGE + 60_000)
+        const { relances, reveil } = monter(
+          [suspendu('run-a', HEURE_DE_RETOUR)],
+          undefined,
+          cibleLibre
+        )
+        reveil.replanifier()
+        await vi.advanceTimersByTimeAsync(HEURE_DE_RETOUR + MARGE_APRES_RETOUR_MS - Date.now() - 1)
+        expect(relances).toEqual([])
+        await vi.advanceTimersByTimeAsync(1)
+        expect(relances).toEqual(['run-a'])
+        reveil.arreter()
+      }
+    })
+
+    it('JUMEAU : un mur échu avant le démarrage reste à la reprise de démarrage', async () => {
+      const { relances, reveil } = monter(
+        [suspendu('run-a', DEMARRAGE - 60_000, DEMARRAGE - 3_600_000)],
+        undefined,
+        async () => true
+      )
+      reveil.replanifier()
+      await vi.advanceTimersByTimeAsync(PLAFOND_ATTENTE_MS * 2)
+      expect(relances).toEqual([])
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('un arrêt demandé pendant la lecture des comptes ne relance rien', async () => {
+      let repondre!: (libre: boolean) => void
+      const { relances, reveil } = monter(
+        [suspendu('run-a', HEURE_DE_RETOUR, DEMARRAGE - 3_600_000)],
+        undefined,
+        () => new Promise((r) => (repondre = r))
+      )
+      reveil.replanifier()
+      reveil.arreter()
+      repondre(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(relances).toEqual([])
     })
   })
 

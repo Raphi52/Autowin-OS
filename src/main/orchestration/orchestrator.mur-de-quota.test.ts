@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { AppCommandBus } from '../commands/commands'
 import { CostAggregator } from '../dashboards/cost'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { Orchestrator, murDeQuotaDuRun, type RunWorktrees } from './orchestrator'
 import { ProviderRegistry } from '../providers/registry'
 import type {
@@ -9,9 +13,22 @@ import type {
   SendResult,
   StreamChunk
 } from '../providers/types'
-import { RoleModelConfig } from '../profil/roles'
+import {
+  compte,
+  monterBanc,
+  parcours,
+  refusClaude,
+  type AppelRecu,
+  type Banc,
+  type Reponse
+} from '../providers/fixtures/banc-de-relais'
+import { attacherEvidenceALErreur } from '../providers/evidence-portee-par-erreur'
+import type { CompteMesure } from '../providers/bascule-auto'
+import { RoleModelConfig, type RoleBinding } from '../profil/roles'
 import { TrustLedger } from '../trust/ledger'
 import type { RunClosureObservation, RunLifecycleEvent } from '../../shared/run-execution'
+import type { OrchestrationResult, OrchestrationStep } from './orchestrator'
+import { makeTestWorktrees } from './orchestrator.test-helpers'
 
 /**
  * UN RUN ARRÊTÉ PAR LE MUR DE QUOTA EST SUSPENDU, PAS CLOS.
@@ -187,4 +204,339 @@ describe('cause d’interruption portée par la clôture', () => {
     expect(fin.status).toBe('red')
     expect(fin).not.toHaveProperty('interruption')
   })
+})
+
+/**
+ * UN COMPTE VIDE NE SUSPEND PLUS LE RUN TANT QU'UN AUTRE RÉPOND.
+ *
+ * Le vrai registre, devant de faux moteurs : le compte « A » (Claude) refuse, et seul un compte
+ * ChatGPT (« X ») ou Claude (« B ») peut prendre la suite. Le registre ne sait pas changer de
+ * fournisseur lui-même, il le confie à l'étape (`ProviderCallError.basculeVers`).
+ */
+describe('un compte vide en plein run', () => {
+  const HEBDO = "You've hit your weekly limit · resets 6pm (Europe/Paris)"
+  const SESSION = "You've hit your session limit · resets 1pm (Europe/Paris)"
+  const BASCULE = 'Compte « A@exemple.fr » vide (quota épuisé) → suite sur « X@exemple.fr »'
+
+  interface Essai {
+    banc: Banc
+    etapes: OrchestrationStep[]
+    suspendus: ReturnType<typeof vi.fn>
+    cout: CostAggregator
+    orch: Orchestrator
+    lancer: (tache?: string) => Promise<OrchestrationResult>
+    /** Les appels d'une étape, dans l'ordre. */
+    de: (phase: string) => AppelRecu[]
+  }
+
+  function essai(entree: {
+    comptes: CompteMesure[]
+    repondre: (appel: AppelRecu) => Reponse | undefined
+    phases?: string[]
+    panel?: RoleBinding[]
+    /** Sous-tâches du build : le run passe alors par le parcours découpé. */
+    sousTaches?: string[]
+  }): Essai {
+    const juge = (appel: AppelRecu): boolean =>
+      appel.options.execution?.phaseAppelante === 'judge' && appel.session === undefined
+    const banc = monterBanc({
+      comptes: entree.comptes,
+      repondre: (appel) =>
+        entree.repondre(appel) ?? {
+          resultat: {
+            text: juge(appel) ? 'VALIDE' : `livrable de ${appel.compte}`,
+            provider: appel.fournisseur,
+            sessionId: `session-${appel.fournisseur}-${appel.compte}`
+          }
+        }
+    })
+    Object.assign(banc.registry.get('claude'), { honoursSessionResume: true })
+    const etapes: OrchestrationStep[] = []
+    const suspendus = vi.fn()
+    const cout = new CostAggregator()
+    const orch = new Orchestrator({
+      registry: banc.registry,
+      roles: new RoleModelConfig({
+        subagent: { provider: 'claude', model: 'claude-opus-5-5' },
+        judge: { provider: 'claude', model: 'claude-opus-5-5' }
+      }),
+      cost: cout,
+      trust: new TrustLedger(),
+      executionWorkspace: 'C:\\workspace',
+      worktrees: makeTestWorktrees('C:\\workspace'),
+      execPhases: (entree.phases ?? ['build']) as never,
+      ...(entree.panel ? { judgeFanOut: () => entree.panel! } : {}),
+      ...(entree.sousTaches
+        ? {
+            decompose: async () =>
+              entree.sousTaches!.map((id) => ({ id, prompt: `fais ${id}`, deps: [] }))
+          }
+        : {}),
+      onRunQuotaWalled: suspendus
+    })
+    return {
+      banc,
+      etapes,
+      suspendus,
+      cout,
+      orch,
+      lancer: (tache = 'explique le calcul de src/x.ts') =>
+        orch.run(tache, (etape) => etapes.push(etape)),
+      de: (phase) =>
+        banc.appels.filter(({ options }) => options.execution?.phaseAppelante === phase)
+    }
+  }
+
+  /** Le texte de chaque envoi, dans l'ordre : les faux moteurs ne le gardent pas. */
+  function ecouterLesMessages({ banc: { registry } }: Essai): string[] {
+    const textes: string[] = []
+    const envoyer = registry.send.bind(registry)
+    registry.send = (id, messages, ...reste) => {
+      textes.push(messages.map(({ content }) => content).join('\n'))
+      return envoyer(id, messages, ...reste)
+    }
+    return textes
+  }
+
+  const bascules = ({ etapes }: Essai): (string | undefined)[] =>
+    etapes.filter((etape) => etape.bascule).map(({ detail }) => detail)
+  const refuse =
+    (...comptes: string[]) =>
+    ({ compte: id }: AppelRecu) =>
+      comptes.includes(id) ? { erreur: refusClaude(HEBDO) } : undefined
+
+  beforeEach(() => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('rejoue l’étape sur la cible suivante, et le run finit vert sans être suspendu', async () => {
+    const e = essai({
+      comptes: [compte('claude', 'A', 20), compte('codex', 'X', 10)],
+      repondre: refuse('A')
+    })
+
+    await expect(e.lancer()).resolves.toMatchObject({ valid: true, gateBlocked: false })
+
+    expect(parcours(e.banc)).toEqual(['claude/A/claude-opus-5-5', 'codex/X', 'codex/X'])
+    const [, relais] = e.de('build')
+    expect(relais.options).toMatchObject({ compteImpose: 'X', model: undefined })
+    expect(e.suspendus).not.toHaveBeenCalled()
+  })
+
+  it('dit la bascule une seule fois, même quand chaque étape suivante la refait', async () => {
+    const e = essai({
+      comptes: [compte('claude', 'A', 20), compte('codex', 'X', 10)],
+      repondre: refuse('A'),
+      phases: ['frame', 'build']
+    })
+
+    await e.lancer()
+
+    expect(e.banc.appels.filter(({ fournisseur }) => fournisseur === 'codex')).toHaveLength(3)
+    expect(bascules(e)).toEqual([BASCULE])
+    // Ni le compte actif de l'app ni le choix du fil ne bougent : le relais ne vaut que pour l'appel.
+    expect(e.banc.etat).toEqual({ actifs: { claude: 'A', codex: 'X' }, choisis: {} })
+  })
+
+  it('dit aussi la bascule que le registre joue seul, entre deux comptes du même fournisseur', async () => {
+    const e = essai({
+      comptes: [compte('claude', 'A', 20), compte('claude', 'B', 10)],
+      repondre: refuse('A')
+    })
+
+    await expect(e.lancer()).resolves.toMatchObject({ valid: true })
+
+    expect(parcours(e.banc)[1]).toBe('claude/B/claude-opus-5-5')
+    expect(bascules(e)).toEqual([
+      'Compte « A@exemple.fr » vide (quota épuisé) → suite sur « B@exemple.fr »'
+    ])
+  })
+
+  it('rejoue sans session, avec le contexte entier, quand l’étape reprenait celle d’avant', async () => {
+    const e = essai({
+      comptes: [compte('claude', 'A', 20), compte('codex', 'X', 10)],
+      phases: ['frame', 'build', 'clean'],
+      repondre: ({ compte: id, options }) => {
+        if (options.execution?.phaseAppelante !== 'build') return undefined
+        if (id === 'A') return { erreur: refusClaude(HEBDO) }
+        // Le quota de A revient pendant l'étape relayée : la suivante repart chez lui.
+        e.banc.comptes[0] = compte('claude', 'A', 2, { mesureLe: Date.now() + 1000 })
+        return undefined
+      }
+    })
+    const messages = ecouterLesMessages(e)
+
+    await expect(e.lancer()).resolves.toMatchObject({ valid: true })
+
+    const [coupe, relais] = e.de('build')
+    expect(coupe.session).toBe('session-claude-A')
+    expect(messages[1]).toContain('ne les redemande pas')
+    expect(relais).toMatchObject({ fournisseur: 'codex', session: undefined })
+    expect(messages[2]).toContain('[phase frame]')
+    expect(messages[2]).toContain('explique le calcul de src/x.ts')
+    expect(messages[2]).not.toContain('ne les redemande pas')
+    // Claude ne connaît pas la session ouverte chez ChatGPT : il reçoit lui aussi le contexte entier.
+    expect(e.de('clean')).toMatchObject([{ compte: 'A', session: undefined }])
+    expect(messages[3]).toContain('livrable de X')
+  })
+
+  it('garde les preuves et le coût de l’essai coupé, et prévient la suite du travail déjà fait', async () => {
+    const e = essai({
+      comptes: [compte('claude', 'A', 20), compte('codex', 'X', 10)],
+      repondre: ({ compte: id }) => {
+        if (id !== 'A') return { resultat: { text: 'VALIDE', usage: usage(0.25) } }
+        const erreur = refusClaude(HEBDO, usage(1.5))
+        attacherEvidenceALErreur(erreur, [
+          {
+            type: 'file_change',
+            kind: 'mutation',
+            status: 'completed',
+            ok: true,
+            summary: 'src/x.ts'
+          }
+        ])
+        return { erreur }
+      }
+    })
+    const messages = ecouterLesMessages(e)
+
+    const resultat = await e.lancer()
+
+    const build = e.etapes.find(({ step, status }) => step === 'exec' && status === 'completed')
+    expect(build).toMatchObject({ provider: 'codex', costUsd: 1.75 })
+    expect(build?.evidence?.map(({ summary }) => summary)).toContain('src/x.ts')
+    expect(resultat.costUsd).toBeCloseTo(2)
+    expect(messages[0]).not.toContain('coupé par le quota')
+    expect(messages[1]).toContain('coupé par le quota')
+  })
+
+  it('relaie chaque sous-tâche d’un build découpé, et le juge qui les réunit', async () => {
+    const e = essai({
+      comptes: [compte('claude', 'A', 20), compte('codex', 'X', 10)],
+      repondre: refuse('A'),
+      sousTaches: ['un', 'deux']
+    })
+
+    await expect(e.lancer()).resolves.toMatchObject({ valid: true })
+
+    const relais = e.banc.appels.filter(({ fournisseur }) => fournisseur === 'codex')
+    expect(relais.map(({ options }) => options.execution?.phaseAppelante)).toEqual([
+      'build',
+      'build',
+      'judge'
+    ])
+    expect(bascules(e)).toEqual([BASCULE])
+  })
+
+  it('écrit la bascule dans le RUN.md et dans l’activité du run, joué par la vraie commande', async () => {
+    const e = essai({
+      comptes: [compte('claude', 'A', 20), compte('codex', 'X', 10)],
+      repondre: refuse('A')
+    })
+    const fil = { id: 'conv-1', title: 'Fil', messages: [], runPaths: [] as string[] }
+    const os = {
+      executionWorkspace: 'C:\\workspace',
+      conversations: {
+        get: () => fil,
+        attachRun: () => fil,
+        listAvecTexte: () => [],
+        listResumes: () => []
+      },
+      runsWithGate: () => [],
+      registry: e.banc.registry,
+      roles: e.orch.deps.roles,
+      // Au-delà du 12e, `runTask` et `run` n'ont plus les mêmes paramètres.
+      runTask: (...args: unknown[]) =>
+        e.orch.run(...(args.slice(0, 12) as Parameters<Orchestrator['run']>))
+    }
+    const activite: string[] = []
+    let runPath: string | undefined
+    const bus = new AppCommandBus(os as never, (event) => {
+      const {
+        type,
+        runPath: chemin,
+        step
+      } = event as {
+        type: string
+        runPath?: string
+        step?: OrchestrationStep
+      }
+      if (type === 'orchestrate-start') runPath = chemin
+      if (type === 'orchestrate-step' && step?.bascule) activite.push(step.detail ?? '')
+    })
+    try {
+      const rendu = await bus.exec(
+        'orchestrate',
+        { task: `/frame le calcul de src/x.ts ${Date.now()}` },
+        'conv-1'
+      )
+      expect(rendu.error).toBeUndefined()
+      const md = readFileSync(runPath!, 'utf8')
+      expect(md).toMatch(/^status: green/m)
+      expect(md.split(/^## Journal$/m)[1].split(BASCULE)).toHaveLength(2)
+      expect(activite).toEqual([BASCULE])
+    } finally {
+      if (runPath) supprimerArbre(dirname(runPath))
+    }
+  })
+
+  it('relaie aussi le juge, seul ou en panel', async () => {
+    const comptes = [compte('claude', 'A', 20), compte('codex', 'X', 10)]
+    const repondre = ({ compte: id, options }: AppelRecu): Reponse | undefined =>
+      id === 'A' && options.execution?.phaseAppelante === 'judge'
+        ? { erreur: refusClaude(HEBDO) }
+        : undefined
+    const juge = { provider: 'claude', model: 'claude-opus-5-5' }
+    for (const panel of [undefined, [juge, { ...juge, model: 'claude-sonnet-5' }]]) {
+      const e = essai({ comptes, repondre, panel })
+      await expect(e.lancer()).resolves.toMatchObject({ valid: true })
+      expect(e.de('judge').at(-1)?.compte).toBe('X')
+      expect(e.suspendus).not.toHaveBeenCalled()
+    }
+  })
+
+  it('ne suspend qu’une fois TOUTES les cibles vides, chacune essayée une fois, à la première heure de retour', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-17T08:00:00Z'), toFake: ['Date'] })
+    try {
+      const e = essai({
+        comptes: [compte('claude', 'A', 20), compte('claude', 'B', 30), compte('codex', 'X', 10)],
+        repondre: ({ compte: id }) => ({ erreur: refusClaude(id === 'X' ? SESSION : HEBDO) })
+      })
+
+      await expect(e.lancer()).rejects.toThrow(/Tous les comptes possibles sont vides/)
+
+      expect(e.banc.appels.map(({ compte: id }) => id)).toEqual(['A', 'B', 'X'])
+      expect(e.suspendus).toHaveBeenCalledTimes(1)
+      const [, mur] = e.suspendus.mock.calls[0]
+      expect(new Date(mur.resumeAfter).toISOString()).toBe('2026-12-17T12:00:00.000Z')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('un relais qui revient sur une cible déjà essayée s’arrête au lieu de tourner', async () => {
+    const e = essai({
+      comptes: [compte('claude', 'A', 20), compte('codex', 'X', 10)],
+      repondre: () => undefined
+    })
+    const vers = { fournisseur: 'codex', compte: 'X', raison: 'quota épuisé' }
+    const envois = vi.fn(async () => {
+      throw Object.assign(refusClaude(HEBDO), { basculeVers: vers })
+    })
+    e.banc.registry.send = envois
+
+    await expect(e.lancer()).rejects.toThrow(/weekly limit/)
+
+    expect(envois).toHaveBeenCalledTimes(2)
+    expect(e.suspendus).toHaveBeenCalledTimes(1)
+  })
+})
+
+const usage = (costUsd: number): NonNullable<SendResult['usage']> => ({
+  inputTokens: 10,
+  outputTokens: 5,
+  costUsd
 })

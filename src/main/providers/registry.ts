@@ -140,8 +140,11 @@ export interface RelaisDeComptes {
   amenerLaSession: (compte: string, opts: SendOptions) => Promise<SuiviDeSession>
 }
 
+/** Le compte qui a servi à la place de celui du fil. */
+type CompteDeRelais = Pick<Cible, 'fournisseur' | 'compte'>
+
 /** Ce que les comptes déjà essayés pour un appel ont coûté et produit : le suivant ne l'efface pas. */
-interface Acquis {
+export interface Acquis {
   usage?: Usage
   readonly preuves: ExecutionEvidence[]
 }
@@ -150,14 +153,31 @@ function cumulDeLUsage(avant: Usage | undefined, suivant: Usage | undefined): Us
   return suivant ? cumulerUsage(avant, suivant) : avant
 }
 
+/** Retient ce qu'un essai refusé a coûté et produit, avant de passer au suivant. */
+export function noterLEchec(acquis: Acquis, error: unknown): void {
+  acquis.preuves.push(...(evidenceDeLErreur(error) ?? []))
+  if (error instanceof ProviderCallError) acquis.usage = cumulDeLUsage(acquis.usage, error.usage)
+}
+
+/** Rend le résultat d'un appel avec ce que ses essais refusés ont coûté et produit. */
+export function resultatAvecLAcquis(resultat: SendResult, acquis: Acquis): SendResult {
+  if (!acquis.usage && !acquis.preuves.length) return resultat
+  const preuves = [...acquis.preuves, ...(resultat.executionEvidence ?? [])]
+  return {
+    ...resultat,
+    usage: cumulDeLUsage(acquis.usage, resultat.usage),
+    ...(preuves.length ? { executionEvidence: preuves } : {})
+  }
+}
+
 /** Rend l'erreur d'un appel avec ce que TOUS ses essais ont coûté et produit, pas seulement le dernier. */
-function avecLAcquis<E>(error: E, { usage, preuves }: Acquis): E {
+export function avecLAcquis<E>(error: E, { usage, preuves }: Acquis): E {
   if (usage && error instanceof ProviderCallError) error.usage = usage
   attacherEvidenceALErreur(error, preuves)
   return error
 }
 
-const cleDeCible = ({ fournisseur, compte, modele }: Cible): string =>
+export const cleDeCible = ({ fournisseur, compte, modele }: Cible): string =>
   JSON.stringify([fournisseur, compte, modele])
 
 function jusquAuRetour(retourA: number | undefined): string {
@@ -226,6 +246,9 @@ export class ProviderRegistry {
 
   /** Les modèles à leur limite, par compte : le compte, lui, reste ouvert aux autres modèles. */
   private readonly limitesDeModele = new Map<string, CompteMesure & { oublieeA: number }>()
+
+  /** Les fils dont le dernier appel est parti sur un autre compte que le leur, et ce compte. */
+  private readonly relaisDesFils = new Map<string, CompteDeRelais>()
 
   /**
    * LE MUR TOMBE TOUT SEUL À L'HEURE QU'IL A LUI-MÊME ANNONCÉE.
@@ -398,20 +421,51 @@ export class ProviderRegistry {
     return [...murs, ...this.limitesDeModele.values()]
   }
 
-  /** Les comptes où cet appel pourrait partir, et leur marge. Une mesure plus récente qu'un mur le lève. */
-  private async comptesPossibles(
-    relais: RelaisDeComptes,
-    depart: Cible
-  ): Promise<readonly CompteMesure[]> {
-    const comptes = (await relais.relever()).filter(
-      // agy n'a qu'une session pour tout le poste : seul son compte actif peut servir, et à lui seul.
-      ({ fournisseur, compte }) =>
-        fournisseur !== 'agy' || (depart.fournisseur === 'agy' && compte === depart.compte)
-    )
+  /** Tous les comptes branchés et leur marge. Une mesure plus récente qu'un mur le lève. */
+  private async comptesReleves(): Promise<readonly CompteMesure[]> {
+    const comptes = (await this.relais?.relever()) ?? []
     for (const { fournisseur, compte, fenetres, mesureLe } of comptes) {
       if (fenetres) this.leverMurSiQuotaMesure(fournisseur, compte, fenetres, mesureLe)
     }
     return comptes
+  }
+
+  /** Les comptes où cet appel pourrait partir. */
+  private async comptesPossibles(depart: Cible): Promise<readonly CompteMesure[]> {
+    return (await this.comptesReleves()).filter(
+      // agy n'a qu'une session pour tout le poste : seul son compte actif peut servir, et à lui seul.
+      ({ fournisseur, compte }) =>
+        fournisseur !== 'agy' || (depart.fournisseur === 'agy' && compte === depart.compte)
+    )
+  }
+
+  /**
+   * Ce que la fenêtre de quota montre : les mêmes comptes et les mêmes refus que ceux qui décident d'un
+   * relais. Une autre lecture pourrait dire « libre » d'un compte que le prochain appel écartera.
+   */
+  async etatDesComptes(fil?: string): Promise<{
+    comptes: readonly CompteMesure[]
+    refus: readonly CompteMesure[]
+    relais?: CompteDeRelais
+  }> {
+    const comptes = await this.comptesReleves()
+    return {
+      comptes,
+      refus: this.refusConnus(),
+      relais: fil ? this.relaisDesFils.get(fil) : undefined
+    }
+  }
+
+  /**
+   * Un appel au compte imposé rejoue un relais déjà noté ici : il ne l'efface pas. Sans cela, la suite
+   * partie sur ChatGPT passerait pour un appel ordinaire, son compte imposé étant son propre départ.
+   */
+  private noterLeRelais(opts: SendOptions, depart: Cible, { fournisseur, compte }: Cible): void {
+    const fil = filDeLAppel(opts)
+    if (!fil) return
+    if (fournisseur !== depart.fournisseur || compte !== depart.compte) {
+      this.relaisDesFils.set(fil, { fournisseur, compte })
+    } else if (!opts.compteImpose) this.relaisDesFils.delete(fil)
   }
 
   /**
@@ -434,6 +488,24 @@ export class ProviderRegistry {
     return (
       choisirCibles(demande).find(libre) ?? choisirCibles({ ...demande, seuil: 100 }).find(libre)
     )
+  }
+
+  /**
+   * COMBIEN DE COMPTES RÉPONDRAIENT MAINTENANT, sans rien lancer : ce qui a été suspendu faute de compte
+   * n'a plus à l'être dès qu'un seul l'est. Claude et ChatGPT seulement, les autres ne relaient jamais.
+   */
+  async comptesLibres(): Promise<number> {
+    const comptes = await this.comptesReleves()
+    return choisirCibles({
+      fournisseur: 'claude',
+      // Aucun compte de départ : `choisirCibles` garde toujours le sien, même vide.
+      compteChoisi: '',
+      comptes: [...comptes, ...this.refusConnus()],
+      maintenant: Date.now(),
+      seuil: 100
+    }).filter(({ fournisseur, compte }) =>
+      comptes.some((c) => c.fournisseur === fournisseur && c.compte === compte)
+    ).length
   }
 
   /** Une bascule se DIT toujours, au journal et à l'appelant. Un témoin en panne ne casse pas le tour. */
@@ -746,8 +818,7 @@ export class ProviderRegistry {
       // des échecs réels, dont 285 après le correctif qui nommait la cause sans fermer la porte).
       // Sans compte, la marge du fournisseur n'est pas mesurée : on ne relève qu'une fois refusé.
       const aRelever = compte !== undefined || refuses.length > 0 || this.murDe(depart)
-      const comptes =
-        this.relais && aRelever ? await this.comptesPossibles(this.relais, depart) : []
+      const comptes = this.relais && aRelever ? await this.comptesPossibles(depart) : []
       let cible = this.prochaineCible(depart, comptes, essayees)
       if (!cible) {
         throw avecLAcquis(
@@ -769,6 +840,8 @@ export class ProviderRegistry {
       if (cleDeCible(cible) !== cleDeCible(quittee)) {
         this.annoncer(quittee, cible, motif ?? cible.raison, opts.onBascule)
       }
+      // Confié à un appelant qui ne rejoue pas, le relais n'aura pas lieu : rien à noter.
+      if (!confie || opts.onBascule) this.noterLeRelais(route.opts, depart, cible)
       if (confie) throw avecLAcquis(this.erreurDeRelais(depart, cible, refuses.at(-1)), acquis)
 
       quittee = cible
@@ -789,18 +862,9 @@ export class ProviderRegistry {
           cible.compte,
           transmettre
         )
-        if (!acquis.usage && !acquis.preuves.length) return resultat
-        const preuves = [...acquis.preuves, ...(resultat.executionEvidence ?? [])]
-        return {
-          ...resultat,
-          usage: cumulDeLUsage(acquis.usage, resultat.usage),
-          ...(preuves.length ? { executionEvidence: preuves } : {})
-        }
+        return resultatAvecLAcquis(resultat, acquis)
       } catch (error) {
-        acquis.preuves.push(...(evidenceDeLErreur(error) ?? []))
-        if (error instanceof ProviderCallError) {
-          acquis.usage = cumulDeLUsage(acquis.usage, error.usage)
-        }
+        noterLEchec(acquis, error)
         if (opts.signal?.aborted) throw avecLAcquis(error, acquis)
         const refus = lireRefus(error, cible.modele)
         const deconnecte = error instanceof Error && estRefusDeConnexion(error.message)

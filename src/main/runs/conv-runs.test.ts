@@ -6,6 +6,7 @@ import {
   createConvRun,
   reuseOrCreateConvRun,
   closeConvRun,
+  noterAuJournal,
   statutDuRunMd,
   ligneJournalDErreur,
   deleteConvRun,
@@ -40,6 +41,23 @@ describe('conv-runs — RUN.md par conversation (format autowin)', () => {
     // Une demande de lecture seule, elle, garde une DoD vide.
     const lecture = createConvRun('conv-9-ro', 'Explique les écarts de facturation', root, () => 1100)
     expect(readFileSync(lecture, 'utf8')).not.toContain('- [ ]')
+  })
+
+  it('noterAuJournal écrit dans le Journal du run, même si la demande cite un titre « Journal »', () => {
+    const p = createConvRun('conv-9', 'Explique\n## Journal\nde bord', root, () => 1200)
+    noterAuJournal(p, 'Compte « A » vide\n(quota épuisé) → suite sur « B »')
+    closeConvRun(p, 'green', 'Juge: validé.')
+    const journal = readFileSync(p, 'utf8')
+      .split(/^## Journal$/m)
+      .at(-1)!
+    const lignes = journal.split(/\n## /)[0].trim().split('\n')
+    expect(lignes.map((l) => l.replace(/^\[[^\]]+\] /, ''))).toEqual([
+      'Juge: validé.',
+      'Compte « A » vide (quota épuisé) → suite sur « B »',
+      'Orchestration lancée depuis la conversation conv-9.'
+    ])
+    // Au mieux : un RUN.md disparu ne casse pas le run.
+    expect(() => noterAuJournal(join(root, 'absent', 'RUN.md'), 'x')).not.toThrow()
   })
 
   it('closeConvRun preserve les quatre statuts, sans plus cocher de pseudo-DoD', async () => {
