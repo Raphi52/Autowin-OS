@@ -3,7 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CandidatVeille } from '../../../main/veille/candidats'
 import type { StockVeille } from '../../../main/veille/candidats-store'
 import { VeilleCandidatsSection } from './VeilleCandidatsSection'
@@ -328,5 +328,49 @@ describe('« En générer plus » — le scout interne depuis la vue', () => {
       ;(trouver('veille-generer') as HTMLButtonElement).click()
     })
     expect(texte()).toContain('non câblée')
+  })
+})
+
+describe('le dernier modèle choisi pour les sous-agents', () => {
+  const FABLE = { provider: 'claude', model: 'fable', reasoningEffort: 'low' }
+  const conversationsCreate = vi.fn(async () => ({ id: 'conv-veille' }))
+
+  beforeEach(() => {
+    conversationsCreate.mockClear()
+    localStorage.setItem('autowin.chat.modeleSousAgentsNouveauFil', JSON.stringify(FABLE))
+    vi.stubGlobal('api', {
+      models: async () => [{ id: 'claude/fable', ...FABLE, reasoningEfforts: ['low'] }],
+      roles: async () => ({ orchestrator: { provider: 'claude' } }),
+      conversationsCreate
+    })
+  })
+  afterEach(() => {
+    localStorage.clear()
+    vi.unstubAllGlobals()
+  })
+
+  const cliquer = async (bouton: Element | null | undefined): Promise<void> => {
+    expect(bouton).toBeTruthy()
+    await act(async () => {
+      ;(bouton as HTMLButtonElement).click()
+      for (let i = 0; i < 20; i++) await Promise.resolve()
+    })
+  }
+
+  it('vaut pour le fil ouvert par « Prompter »', async () => {
+    await rendre({ charger: async () => stock(), marquer: async () => stock() })
+    await cliquer(trouver('veille-deplier'))
+    await cliquer(conteneur?.querySelector('button.veille-prompter'))
+    expect(conversationsCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ modeleSousAgents: FABLE })
+    )
+  })
+
+  it('vaut pour le fil ouvert par « En générer plus »', async () => {
+    await rendre({ charger: async () => stock(), generer: async () => undefined })
+    await cliquer(trouver('veille-generer'))
+    expect(conversationsCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ modeleSousAgents: FABLE })
+    )
   })
 })

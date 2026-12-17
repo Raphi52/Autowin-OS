@@ -776,6 +776,31 @@ describe('UNE demande dictée = UNE conversation, et UN seul message', () => {
    * conversation dans un `ref` : la 2ᵉ demande, cette fois routée sur « contexte courant »,
    * atterrissait dans la MÊME conversation — « la 2ᵉ n'a pas créé de conversation ».
    */
+  it('ouvre la conversation avec le dernier modèle choisi pour les sous-agents', async () => {
+    const FABLE = { provider: 'claude', model: 'fable', reasoningEffort: 'low' }
+    const cle = 'autowin.chat.modeleSousAgentsNouveauFil'
+    window.localStorage.setItem(cle, JSON.stringify(FABLE))
+    const creer = vi.fn(async () => ({ id: 'c-jarvis' }))
+    ;(window as never as Record<string, unknown>).api = {
+      models: async () => [{ id: 'claude/fable', ...FABLE, reasoningEfforts: ['low'] }],
+      conversations,
+      conversationsCreate: creer,
+      routeConversationMessage,
+      pilotChat
+    }
+    try {
+      const c = rendre()
+      clic(c, 'jarvis-bascule')
+      await act(async () =>
+        FakeRecognition.instances.at(-1)!.dire('Jarvis, ouvre le task manager', true)
+      )
+      expect(creer).toHaveBeenCalledWith(expect.objectContaining({ modeleSousAgents: FABLE }))
+      expect(pilotChat).toHaveBeenCalledTimes(1)
+    } finally {
+      window.localStorage.removeItem(cle)
+    }
+  })
+
   it('ouvre une conversation NEUVE à chaque ordre, sans passer par le routeur', async () => {
     const creees: string[] = []
     const creer = vi.fn(async (_p: { title: string }) => {

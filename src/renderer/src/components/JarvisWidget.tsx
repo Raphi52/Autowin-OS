@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { JarvisAnneau } from './JarvisAnneau'
+import type { ModeleDuFil } from './chat-view-types'
+import { sousAgentsDuFilNeuf } from './modele-sous-agents-memorise'
 import { jouerBipEveil } from './jarvis-bip'
 import { fabriqueMoteur } from './jarvis-moteur'
 import {
@@ -85,6 +87,7 @@ interface ApiJarvis {
     title: string
     category: string
     provider: string
+    modeleSousAgents?: ModeleDuFil
   }) => Promise<{ id: string }>
   whisperEtat?: () => Promise<EtatWhisper>
   whisperInstaller?: () => Promise<EtatWhisper>
@@ -376,7 +379,8 @@ export function JarvisWidget(): React.JSX.Element {
         const creee = await api.conversationsCreate({
           title: titreJarvis(texte, nomRef.current),
           category: 'chat',
-          provider: 'claude'
+          provider: 'claude',
+          ...(await sousAgentsDuFilNeuf())
         })
         const cible = creee?.id
         if (!cible) {

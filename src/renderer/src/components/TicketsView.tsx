@@ -35,6 +35,7 @@ import {
   type AutoModeSettings
 } from './ticket-auto-mode'
 import { armerModeAutoConversation } from './chat-auto-convs'
+import { sousAgentsDuFilNeuf } from './modele-sous-agents-memorise'
 import { deposerOuvertureConversation } from './pending-conversation-open'
 import './TicketsView.css'
 import { Spinner } from './Spinner'
@@ -750,7 +751,8 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
           const conv = await window.api.conversationsCreate({
             title: ticketConversationTitle(item),
             category: provider as string,
-            provider: provider as string
+            provider: provider as string,
+            ...(await sousAgentsDuFilNeuf())
           })
           // Les fils ouverts par le mode auto Tickets enchainent eux aussi en mode auto.
           armerModeAutoConversation(conv.id, localStorage)
@@ -888,7 +890,8 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
       const conv = await window.api.conversationsCreate({
         title: ticketSelectionTitle(selection),
         category: provider,
-        provider
+        provider,
+        ...(await sousAgentsDuFilNeuf())
       })
       for (const item of selection) {
         recordTreatment(item, {

@@ -18,6 +18,7 @@ import {
 } from '../activity/orchestration-observability'
 import { assertTrustedRendererSender } from './ipc-senders'
 import { guardString } from './ipc-guards'
+import { modelePourDelegation } from '../chat/modele-de-conversation'
 import { refuserTourSiDossierDisparu } from '../conversations/bascule-dossier-conversation'
 import { materializeChatArtifact } from '../store/chat-artifact-store'
 import { appendNativeTrace } from '../activity/native-trace-spool'
@@ -44,7 +45,6 @@ export function registerOrchestrateIpc(ctx: ContexteIpcChat): void {
     assertTrustedRendererSender(event, 'Orchestrate')
     await os.waitUntilReady()
     const runtimeSnapshot = os.captureOrchestrationRuntime()
-    const orchestratorBinding = runtimeSnapshot.roles.orchestrator
     // #6 — un conversationId explicite (ex. traitement ticket) lance la VRAIE pipeline scout→frame→
     // build→judge SUR cette conversation ; sinon on retombe sur la conversation active (comportement historique).
     const conversationId = targetConversationId ?? bus.activeConversationId ?? '__autonomous__'
@@ -52,6 +52,14 @@ export function registerOrchestrateIpc(ctx: ContexteIpcChat): void {
     refuserTourSiDossierDisparu(os.conversations.get(conversationId)?.projectPath, (raison) =>
       console.warn('[orchestrate] lancement refusé :', raison)
     )
+    // Le modèle de sous-agents DU FIL, comme la commande `orchestrate` du chat. Sans lui, ce chemin
+    // lançait avec le réglage global, et ne retrouvait pas l'acquis d'un run parti avec le modèle du fil.
+    const bindingOverride = modelePourDelegation(
+      bus,
+      os.conversations.get(conversationId),
+      'orchestrate'
+    )
+    const modeleDuRun = bindingOverride ?? runtimeSnapshot.roles.orchestrator
     // #2 — run STOPPABLE : on enregistre un AbortController dans le registre du bus pour que
     // `os:orchestrate:cancel` → `abortOrchestration(conversationId, motif)` le coupe réellement
     // (sinon no-op), et le MOTIF traverse jusqu'au message que l'utilisateur lit.
@@ -65,9 +73,9 @@ export function registerOrchestrateIpc(ctx: ContexteIpcChat): void {
       conversationId,
       turnId,
       runtime: {
-        provider: orchestratorBinding.provider,
-        model: orchestratorBinding.model,
-        reasoningEffort: orchestratorBinding.reasoningEffort
+        provider: modeleDuRun.provider,
+        model: modeleDuRun.model,
+        reasoningEffort: modeleDuRun.reasoningEffort
       },
       onClosed: () => broadcast({ type: 'refresh', scope: 'conversations' }),
       journal: (durableEvent) =>
@@ -91,7 +99,7 @@ export function registerOrchestrateIpc(ctx: ContexteIpcChat): void {
           guardString(task, 'task'),
           conversationId,
           Date.now(),
-          undefined,
+          bindingOverride,
           runtimeSnapshot
         ) ?? null
       const result = await os.runTask(
@@ -194,7 +202,7 @@ export function registerOrchestrateIpc(ctx: ContexteIpcChat): void {
         // pas recommencer.
         resumedAcquis?.phaseOutputs ?? [],
         conversationId,
-        undefined,
+        bindingOverride,
         (brain) =>
           appendBrainTrace({
             ...brain,
@@ -259,7 +267,7 @@ export function registerOrchestrateIpc(ctx: ContexteIpcChat): void {
         gateReasons: result.gateReasons,
         reused: Boolean(resumedAcquis),
         evidence: result.phaseOutputs.flatMap((output) => output.executionEvidence ?? []),
-        model: learningAuthor.model ?? orchestratorBinding.model,
+        model: learningAuthor.model ?? modeleDuRun.model,
         role: learningAuthor.role ?? 'orchestrator',
         proposalAttestations: result.learningAttestations
       })
@@ -270,10 +278,7 @@ export function registerOrchestrateIpc(ctx: ContexteIpcChat): void {
         ...result,
         // Le JUGE joue compte parmi les phases, comme sur la lignee `commands.ts`.
         phaseOutputs: phasesAvecJuge(result.phaseOutputs, result.judgeText),
-        ...executionCostCoverageFields(
-          result.usage,
-          learningAuthor.model ?? orchestratorBinding.model
-        ),
+        ...executionCostCoverageFields(result.usage, learningAuthor.model ?? modeleDuRun.model),
         ...(learning ? { learning } : {})
       }
       durableTurn.succeed(delivered)
@@ -293,7 +298,7 @@ export function registerOrchestrateIpc(ctx: ContexteIpcChat): void {
         gateReasons: [error],
         reused: false,
         evidence: pendingExecutionEvidence,
-        model: orchestratorBinding.model,
+        model: modeleDuRun.model,
         // Même classement que le chemin du chat (`commands.ts`) : `classe-terminale-echec.ts`.
         terminalClass: classeTerminaleDEchec(e, aborted)
       })

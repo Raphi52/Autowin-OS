@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { CandidatVeille, StatutMarquable } from '../../../main/veille/candidats'
 import type { StockVeille } from '../../../main/veille/candidats-store'
 import { trierParPertinence, type TriVeille } from './veille-tri'
+import { sousAgentsDuFilNeuf } from './modele-sous-agents-memorise'
 import './VeilleCandidatsSection.css'
 import { Spinner } from './Spinner'
 import { formaterDate } from '../langue'
@@ -63,7 +64,8 @@ async function ouvrirConversationScoutParDefaut(): Promise<string | undefined> {
     // le main (`veille/scout-visible.ts`) ; seule la date suit la langue.
     title: `[veille] scout interne ${formaterDate(new Date())}`.slice(0, 80),
     category: provider,
-    provider
+    provider,
+    ...(await sousAgentsDuFilNeuf())
   })
   try {
     await window.api.appCommand?.('navigate', { tab: 'chat' })
@@ -95,7 +97,8 @@ async function prompterParDefaut(candidat: CandidatVeille): Promise<void> {
   const conversation = await window.api.conversationsCreate({
     title: `[veille] ${candidat.titre}`.slice(0, 80),
     category: provider,
-    provider
+    provider,
+    ...(await sousAgentsDuFilNeuf())
   })
   try {
     await window.api.appCommand?.('navigate', { tab: 'chat' })

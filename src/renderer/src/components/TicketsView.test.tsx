@@ -1476,3 +1476,66 @@ describe('vue Tickets — enrichissement mémoïsé et borné (P3)', () => {
     await act(async () => root.unmount())
   })
 })
+
+describe('vue Tickets — dernier modèle choisi pour les sous-agents', () => {
+  const FABLE = { provider: 'claude', model: 'fable', reasoningEffort: 'low' }
+  const catalogue = [{ id: 'claude/fable', ...FABLE, reasoningEfforts: ['low'] }]
+  const retenir = (): void =>
+    localStorage.setItem('autowin.chat.modeleSousAgentsNouveauFil', JSON.stringify(FABLE))
+  afterEach(() => {
+    document.body.replaceChildren()
+    localStorage.clear()
+    vi.restoreAllMocks()
+  })
+
+  it('« Traiter la sélection » ouvre le fil avec ce modèle', async () => {
+    retenir()
+    const conversationsCreate = vi.fn(async () => ({ id: 'conv-1' }))
+    api({
+      models: vi.fn(async () => catalogue),
+      roles: vi.fn(async () => ({ orchestrator: { provider: 'claude' } })),
+      conversationsCreate,
+      appCommand: vi.fn(async () => ({ ok: true }))
+    })
+    const { root, container } = await render()
+    await act(async () => {
+      ;(
+        container.querySelector('[data-testid="ticket-process-checkbox"]') as HTMLInputElement
+      ).click()
+    })
+    await act(async () => {
+      ;(
+        container.querySelector('[data-testid="tickets-treat-selection"]') as HTMLButtonElement
+      ).click()
+      for (let i = 0; i < 20; i++) await Promise.resolve()
+    })
+    expect(conversationsCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ modeleSousAgents: FABLE })
+    )
+    await act(async () => root.unmount())
+  })
+
+  it('le mode auto ouvre ses fils avec ce modèle', async () => {
+    retenir()
+    localStorage.setItem('autowin:tickets-auto-mode', '1')
+    const conversationsCreate = vi.fn(async () => ({ id: 'conv-auto' }))
+    let page = [item('0')]
+    api({
+      models: vi.fn(async () => catalogue),
+      listTickets: vi.fn(async () => ({ items: [...page], hasMore: false })),
+      roles: vi.fn(async () => ({ orchestrator: { provider: 'claude' } })),
+      conversationsCreate,
+      orchestrate: vi.fn(async () => ({ ok: true }))
+    })
+    const { root, container } = await render()
+    await act(async () => {
+      for (let index = 0; index < 20; index += 1) await Promise.resolve()
+    })
+    page = [item('0'), item('1')]
+    await refreshList(container)
+    expect(conversationsCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ modeleSousAgents: FABLE })
+    )
+    await act(async () => root.unmount())
+  })
+})
