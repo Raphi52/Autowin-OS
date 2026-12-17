@@ -450,6 +450,13 @@ const explicitUserDataDir = explicitUserDataPath !== undefined
 // (0 % de processeur), pour 43 → 156 Mo de mémoire propre, soit ~19 Mo par page. Les pages loin de
 // l'écran sont libérées (BlocHtmlInteractif.tsx). Doit être posé avant app ready.
 app.commandLine.appendSwitch('enable-features', 'IsolateSandboxedIframes:grouping/per-document')
+// L'INTERFACE CACHÉE GARDE SA PRIORITÉ. Fenêtre réduite ou cachée, Chromium passe le processus
+// d'affichage en priorité « inactive » : Windows ne lui donne alors que le temps dont personne ne veut,
+// et les tests des agents prennent les 16 cœurs. Mesuré, processeur à 98 % : un même calcul, 0,4 s
+// fenêtre visible, 32,7 s réduite, 0,5 s réduite avec cette option. D'où des rendus de 10 à 155 s
+// dans `gels.jsonl` pour des messages qui se redessinent en quelques millisecondes. La page se sait
+// toujours cachée et ses minuteurs restent ralentis : seule la priorité change.
+app.commandLine.appendSwitch('disable-renderer-backgrounding')
 // Ouvre le port CDP pour piloter/inspecter le renderer réel. En DEV, systématiquement. En PACKAGÉ,
 // uniquement pour une INSTANCE ISOLÉE DE TEST qui l'a demandé : ailleurs ce serait une surface de
 // debug ouverte chez l'utilisateur. Doit être posé avant app ready — d'où la sonde SYNCHRONE du port.
