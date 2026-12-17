@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { envoiInterditDans } from './interdiction-d-envoi'
+import { commitInterditDans, envoiInterditDans } from './interdiction-d-envoi'
 
 /** Chaque refus a son voisin permis : lu de travers, un constat fermerait le fil pour toute sa vie. */
 describe('envoiInterditDans — un refus dit par sa destination', () => {
@@ -117,5 +117,63 @@ describe('envoiInterditDans — un refus dit par sa destination', () => {
     const depart = performance.now()
     expect(envoiInterditDans(motif.repeat(1000) + 'fin')).toBe(false)
     expect(performance.now() - depart).toBeLessThan(2000)
+  })
+
+  it.each([
+    'pousse pas',
+    'pousse rien',
+    'corrige mais pousse pas',
+    'Corrige. Push pas stp',
+    'push rien',
+    'pousse pas encore',
+    'pousse pas tout de suite, je relis',
+    'tu pousses pas sur main',
+    'ok mais pousse pas avant mon accord',
+    'git push pas',
+    'envoie rien sur github',
+    'corrige mais envoie pas sur github',
+    'envoi rien sur github',
+    'n envoie rien sur github',
+    'mets rien en ligne'
+  ])('refuse l’envoi dit sans « ne » : « %s »', (texte) => {
+    expect(envoiInterditDans(texte)).toBe(true)
+    expect(commitInterditDans(texte)).toBe(false)
+  })
+
+  it.each([
+    'commit pas',
+    'commit rien',
+    'corrige et commit pas',
+    'commite pas encore',
+    'publie pas',
+    'publie rien pour l’instant'
+  ])('refuse aussi le commit dit sans « ne » : « %s »', (texte) => {
+    expect(commitInterditDans(texte)).toBe(true)
+  })
+
+  it.each([
+    'ça pousse pas',
+    'pourquoi ça pousse pas ?',
+    'le push pousse rien',
+    'il pousse rien sur github',
+    'git push pousse rien',
+    'le bouton envoie rien sur github',
+    'ca envoie pas sur github',
+    'push pas ?',
+    'tu pousses pas ?',
+    'commit pas poussé, pourquoi ?',
+    'push pas passé',
+    'commit pas encore fait',
+    'un commit plus récent',
+    'pousse pas trop loin l’idée',
+    'pousse pas le bouchon',
+    'publie pas mal de versions',
+    'fais un commit, pas un push',
+    'le bouton auto push jamais rien sans clic',
+    'encore ce bloc, j’ai demandé que ça publie pas',
+    'à la fin de la vidéo met pas et ensuite met une liste'
+  ])('un constat sans « ne » ne refuse rien : « %s »', (texte) => {
+    expect(envoiInterditDans(texte)).toBe(false)
+    expect(commitInterditDans(texte)).toBe(false)
   })
 })

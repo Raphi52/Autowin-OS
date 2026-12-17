@@ -7,7 +7,7 @@ import {
   type OrigineDeSaisie
 } from '../../shared/envoi-du-mode-auto'
 import { estComposeSansLUtilisateur } from './depot-cite-dans-le-message'
-import { envoiInterditDans } from './interdiction-d-envoi'
+import { commitInterditDans, envoiInterditDans } from './interdiction-d-envoi'
 import { lireSaisies, type SaisieJournalisee } from '../store/journal-saisie'
 import { anciennesReprises, type MessageDuFil } from './reprises-du-fil'
 import { deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
@@ -217,7 +217,7 @@ function interditDans(textes: readonly string[]): 'commit' | 'envoi' | undefined
   const lus = textes.map((texte) =>
     horsCitations(texte.replace(/`((?:git\s+)?(?:commit|push))`/giu, '$1'))
   )
-  if (lus.some((texte) => COMMIT_INTERDIT.test(texte))) return 'commit'
+  if (lus.some((texte) => COMMIT_INTERDIT.test(texte) || commitInterditDans(texte))) return 'commit'
   return lus.some((texte) => PUBLICATION_INTERDITE.test(texte) || envoiInterditDans(texte))
     ? 'envoi'
     : undefined

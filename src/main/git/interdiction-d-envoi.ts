@@ -62,9 +62,9 @@ const tournure = (motif: string, avant: Avant, horsQuestion?: true): Tournure =>
 const REFUS_CLOS = String.raw`(?=\s*(?:$|[,;:.!()]|(?:stp|svp|s'il|merci|surtout|avant|tant|pour\s+(?:l'instant|l'heure|le\s+moment|cette|ce)|aujourd'hui|et|mais)${FIN}))`
 
 const TOURNURES: readonly Tournure[] = [
-  // « n'envoie rien sur GitHub », « ne le mets pas en ligne », « ne touche ni main ni GitHub »
+  // « n'envoie rien sur GitHub », « ne le mets pas en ligne », et sans « ne » : « envoie rien sur GitHub »
   tournure(
-    String.raw`(?:ne\s+|n')${CLITIQUES}${ENVOYER}\s+(?:surtout\s+)?${NEGATION}${VERS_LE_LIEU}`,
+    String.raw`(?:ne?\s+|n')?${CLITIQUES}(?:${ENVOYER}|envois?)\s+(?:surtout\s+)?${NEGATION}${VERS_LE_LIEU}`,
     'ordre'
   ),
   tournure(
@@ -114,6 +114,20 @@ const TOURNURES: readonly Tournure[] = [
     true
   )
 ]
+
+/**
+ * « POUSSE PAS », « COMMIT RIEN » — le refus parlé, sans « ne ». `git-apres-fil.ts` exige ce « ne » : sans lui,
+ * l'ordre le plus court qui soit laissait tout partir. La suite est une liste fermée, car « commit pas
+ * poussé » et « pousse pas trop loin » ne refusent rien.
+ */
+const SUITE_D_UN_REFUS = String.raw`(?=\s*(?:$|[,;:.!()\n]|(?:le|la|les|l'|ce|cet|cette|ces|ça|ca|cela|tout|tes|ton|ta|mes|mon|ma|sur|vers|dans|au|avant|tant|sans|pour|stp|svp|s'il|merci|et|mais|main|master|maintenant|aujourd'hui|surtout)${FIN}))(?!\s+le\s+bouchon)`
+const refusParle = (verbes: string, noms: string): Tournure =>
+  tournure(
+    String.raw`(?:git\s+)?(?:(?:${verbes})\s+(?:surtout\s+)?(?:pas|rien|jamais)(?:\s+(?:encore|tout\s+de\s+suite|du\s+tout))?|(?:${noms})\s+(?:surtout\s+)?(?:pas|rien|jamais))${SUITE_D_UN_REFUS}`,
+    'ordre'
+  )
+const COMMIT_PARLE = refusParle('publie[sz]?|committ?e[sz]?', 'commit')
+const ENVOI_PARLE = refusParle('pousse[sz]?|pushe[sz]?', 'push')
 
 const LIEU_ICI = new RegExp(LIEU, 'iuy')
 const CLOS_ICI = new RegExp(REFUS_CLOS, 'iuy')
@@ -199,8 +213,15 @@ function refuse({ motif, avant, horsQuestion }: Tournure, texte: string): boolea
   return false
 }
 
+const lisible = (texte: string): string => texte.replace(/[’`]/gu, "'").replace(/[*_]{1,3}/gu, '')
+
 /** Ce texte, débarrassé de ses citations, refuse-t-il que le travail parte vers le distant ? */
 export function envoiInterditDans(texte: string): boolean {
-  const lu = texte.replace(/[’`]/gu, "'").replace(/[*_]{1,3}/gu, '')
-  return TOURNURES.some((une) => refuse(une, lu))
+  const lu = lisible(texte)
+  return [...TOURNURES, ENVOI_PARLE].some((une) => refuse(une, lu))
+}
+
+/** « commit pas », « publie rien » : refuse-t-il aussi l'entrée dans la branche locale ? */
+export function commitInterditDans(texte: string): boolean {
+  return refuse(COMMIT_PARLE, lisible(texte))
 }
