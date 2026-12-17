@@ -110,6 +110,7 @@ const attendu = {
   gesteDansLAppel: false,
   texteDepuisLeDernierGeste: '',
   replisNatifsDits: new Set<string>(),
+  basculesDites: new Set<string>(),
   commandeIllisibleRecoveryAvailable: true,
   commandAttachments: [],
   dernierEtatEnvoye: snapshot

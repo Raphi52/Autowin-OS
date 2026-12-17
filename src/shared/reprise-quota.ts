@@ -46,6 +46,12 @@ export function estMurDeQuota(texte: string | undefined | null): boolean {
   )
 }
 
+/**
+ * LE REFUS DIT QU'UN AUTRE COMPTE POUVAIT PRENDRE LA SUITE (`erreurDeRelais`, registre des fournisseurs).
+ * Un tour mort sur ce texte n'avait pas tout essayé : attendre l'heure du compte vide n'y a pas de sens.
+ */
+export const RELAIS_PROPOSE = /La suite peut partir sur « [^»]* »\./
+
 /** Les noms que porte une limite du COMPTE : ceux-là ferment tous les modèles, pas un seul. */
 const LIMITE_DU_COMPTE = /^(?:usage|session|weekly|daily|monthly|plan|rate|\d+-hour)$/i
 
@@ -151,6 +157,7 @@ export type RaisonDeRepriseManuelle =
   | 'inactive'
   | 'hors-du-chat'
   | 'branche'
+  | 'relais-possible'
 
 /**
  * Où en est un fil coupé par le quota. `reprendA` : l'instant du départ, marge comprise. Décidé côté

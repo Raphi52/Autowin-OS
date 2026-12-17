@@ -9,30 +9,33 @@ import {
   configureClaudeActiveAccountId,
   configureClaudeCompteDuFil
 } from '../providers/claude-accounts'
+import type { CompteMesure } from '../providers/bascule-auto'
+import { compte, refusClaude } from '../providers/fixtures/banc-de-relais'
 import { ProviderRegistry } from '../providers/registry'
-import {
-  ProviderCallError,
-  type Message,
-  type ProviderAdapter,
-  type SendOptions,
-  type SendResult,
-  type StreamChunk
+import type {
+  Message,
+  ProviderAdapter,
+  SendOptions,
+  SendResult,
+  StreamChunk
 } from '../providers/types'
 
 /**
- * UN FIL AU COMPTE CHOISI GARDE CE COMPTE D'UN BOUT À L'AUTRE DU TOUR (2026-11-01).
+ * LE CHOIX DE COMPTE D'UN FIL NE BOUGE JAMAIS TOUT SEUL.
  *
  * Câblé sur le VRAI `ProviderRegistry` : c'est la jonction registre → tour qui compte. Le compte
- * actif de l'application bouge sous le fil (un autre fil tourne, ou un compte tombe) : le fil choisi
- * ne doit ni perdre sa session, ni changer de compte, ni repartir tout seul.
+ * actif de l'application bouge sous le fil (un autre fil tourne) : le fil ne perd ni sa session ni son
+ * compte. Son compte se vide : un autre sert CET appel, et le suivant redemande le compte choisi.
  */
 type Appel = { options: SendOptions; contenu: string }
 
 const COMPTES = { 'conv-Q': { id: 'pro', nom: 'Compte pro', env: {} } }
+const HEBDO = "You've hit your weekly limit · resets Dec 28, 1am (Europe/Paris)"
 
 function monter(
   reponse: (rang: number) => SendResult | Error,
-  etat: { actif: string }
+  etat: { actif: string },
+  comptes: () => CompteMesure[] = () => []
 ): { pilote: AgentPilot; appels: Appel[] } {
   const appels: Appel[] = []
   const claude: ProviderAdapter = {
@@ -55,7 +58,9 @@ function monter(
     undefined,
     undefined,
     () => etat.actif,
-    (_provider, fil) => claudeCompteDuFil(fil)
+    (_provider, fil) => claudeCompteDuFil(fil),
+    undefined,
+    { relever: async () => comptes(), amenerLaSession: async () => 'suivie' }
   ).register(claude)
   const roles = { getBinding: vi.fn(() => ({ provider: 'claude', model: 'opus-5' })) }
   const bus = {
@@ -124,14 +129,48 @@ describe('chat() — fil au compte choisi', () => {
     expect(appels[1]!.options.resumeSessionId).toBe('sess-pro')
   })
 
-  it('quota épuisé en plein tour : aucun rejeu, et le fil dit pourquoi il s’arrête', async () => {
+  it('compte choisi vide en plein tour : un autre finit la réponse, et le choix du fil reste', async () => {
+    const pro = (pourcent: number, mesureLe = 0): CompteMesure =>
+      compte('claude', 'pro', pourcent, { nom: 'Compte pro', mesureLe })
+    let comptes = [pro(10), compte('claude', 'gmail', 10)]
     const { pilote, appels } = monter(
-      () =>
-        new ProviderCallError(
-          "Claude a interrompu l'appel : You've hit your weekly limit · resets Nov 3, 1am (Europe/Paris)",
-          { code: 'success', retryable: false }
-        ),
-      etat
+      (rang) => (rang === 0 ? refusClaude(HEBDO) : OK('sess-gmail')),
+      etat,
+      () => comptes
+    )
+    const evenements: PilotEvent[] = []
+    const avis = (): string[] =>
+      evenements.flatMap((e) => (e.kind === 'provider-status' && e.text ? [e.text] : []))
+    const jouer = (...tours: string[]): Promise<void> =>
+      pilote.chat(fil(...tours), (e) => evenements.push(e), undefined, 1, 'conv-Q')
+
+    await jouer('bonjour')
+    // Le compte du fil est toujours vide : le tour suivant le redemande, et le relais reprend la main.
+    await jouer('bonjour', 'r', 'suite')
+    // Il a de nouveau du quota : le fil y revient de lui-même, avec la session du relais.
+    comptes = [pro(2, Date.now() + 1), comptes[1]]
+    await jouer('bonjour', 'r', 'suite', 'r', 'fin')
+
+    expect(appels.map(({ options }) => options.compteImpose)).toEqual([
+      undefined,
+      'gmail',
+      'gmail',
+      undefined
+    ])
+    expect(appels[3].options.resumeSessionId).toBe('sess-gmail')
+    // Une ligne par tour relayé, aucune pour le tour revenu au compte choisi.
+    expect(avis()).toEqual(
+      Array(2).fill('Compte « Compte pro » vide (quota épuisé) → suite sur « gmail@exemple.fr »')
+    )
+    expect(claudeCompteDuFil('conv-Q')?.id).toBe('pro')
+    expect(etat.actif).toBe('gmail')
+  })
+
+  it('aucun autre compte : aucun rejeu, et le fil dit pourquoi il s’arrête', async () => {
+    const { pilote, appels } = monter(
+      () => refusClaude(HEBDO),
+      etat,
+      () => [compte('claude', 'pro', 10)]
     )
     const evenements: PilotEvent[] = []
 
@@ -141,8 +180,6 @@ describe('chat() — fil au compte choisi', () => {
 
     expect(appels).toHaveLength(1)
     expect(evenements.some((e) => e.kind === 'retry')).toBe(false)
-    expect(JSON.stringify([issue instanceof Error ? issue.message : issue, evenements])).toContain(
-      '« Compte pro »'
-    )
+    expect((issue as Error).message).toContain('« Compte pro » choisi pour ce fil')
   })
 })

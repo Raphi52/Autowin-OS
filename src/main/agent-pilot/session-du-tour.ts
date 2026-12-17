@@ -1,7 +1,9 @@
 // Reprise de session CLI d'un tour de chat : clé de session (modèle, compte, dossier, compactions,
 // poids du fil), session connue, session périmée oubliée. Sortie telle quelle de AgentPilot.chat()
 // (lot 2).
-import { resolve } from 'node:path'
+import { statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { loadConvActivity } from '../activity/conv-activity'
 import { coupesParPoids } from '../chat/chat-session-poids'
 import { compactionsAbouties } from '../chat/chat-turn-messages'
@@ -9,12 +11,13 @@ import { memeCheminSurDisque } from '../fichiers/meme-chemin'
 import {
   claudeAccountEnv,
   claudeActiveAccountId,
-  claudeCompteDuFil
+  claudeCompteDuFil,
+  claudeComptes
 } from '../providers/claude-accounts'
 import type { ProviderRegistry } from '../providers/registry'
 import type { Message } from '../providers/types'
 import type { RoleBinding } from '../profil/roles'
-import { suivreSessionEntreDossiers } from '../store/historique-cli-copie'
+import { encoderCheminCli, suivreSessionEntreDossiers } from '../store/historique-cli-copie'
 
 export type SessionDuTour = {
   /** Clé de session pour un compte donné. */
@@ -53,6 +56,16 @@ function copieDuFil(conversationId: string | undefined): CopieDuFilDuChat | null
     return copieDuFilDuChat(conversationId)
   } catch {
     return null
+  }
+}
+
+/** Quand ce compte a écrit cette session sous ce dossier ; 0 s'il ne l'a pas. */
+function ecriteLe(configDir: string | undefined, dossier: string, sessionId: string): number {
+  const projets = join(configDir || join(homedir(), '.claude'), 'projects')
+  try {
+    return statSync(join(projets, encoderCheminCli(dossier), `${sessionId}.jsonl`)).mtimeMs
+  } catch {
+    return 0
   }
 }
 
@@ -134,8 +147,9 @@ export function sessionDuTour(entree: {
   // La clé d'un dossier donné : le passage dans la copie la calcule pour le dossier d'AVANT.
   const cleAvecDossier = (dossier: string, compte: string | undefined): string =>
     `${provider}:${binding.model ?? ''}:${compte ?? ''}:${dossier}:c${compactions}:w${coupesPoids}`
-  // Une FONCTION du compte : un tour qui bascule de compte en cours de route range sa
-  // nouvelle session sous le compte qui l'a RÉELLEMENT ouverte, pas sous celui du départ.
+  // Une FONCTION du compte : si l'utilisateur change de compte pendant le tour, la nouvelle session se
+  // range sous le compte qu'il vient de choisir, pas sous celui du départ. Un RELAIS, lui, ne change pas
+  // la clé : le tour suivant repart du compte choisi, et le registre lui ramène la session écrite ailleurs.
   const cleDeSession = (compte: string | undefined): string =>
     cleAvecDossier(workspaceDeSession, compte)
   // Le compte Claude n'appartient qu'aux sessions Claude : changer de compte Claude ne doit pas
@@ -159,12 +173,23 @@ export function sessionDuTour(entree: {
    */
   const providerResumes = registry.honoursSessionResume?.(provider) ?? false
   /**
-   * Le dossier de config du compte qui a ouvert la session, comme le registre le lance : le compte
-   * du fil s'il en a un (même si son dossier est celui par défaut), sinon le compte actif.
+   * Le dossier de config du compte qui a la version la plus récente de la session : après un relais, le
+   * dernier tour est écrit chez le compte qui a servi, et partir du compte choisi l'oublierait. À égalité,
+   * le compte choisi, comme le registre le lance : celui du fil (même si son dossier est celui par
+   * défaut), sinon le compte actif. Une milliseconde de marge : une date recopiée perd ses décimales.
    */
-  const configDuCompte = (): string | undefined => {
+  const configDeLaSession = (dossier: string, sessionId: string): string | undefined => {
     const compteDuFil = claudeCompteDuFil(conversationId)
-    return (compteDuFil ? compteDuFil.env : claudeAccountEnv()).CLAUDE_CONFIG_DIR || undefined
+    let config = (compteDuFil ? compteDuFil.env : claudeAccountEnv()).CLAUDE_CONFIG_DIR || undefined
+    let derniere = ecriteLe(config, dossier, sessionId)
+    for (const { env } of claudeComptes()) {
+      const date = ecriteLe(env.CLAUDE_CONFIG_DIR, dossier, sessionId)
+      if (date > derniere + 1) {
+        config = env.CLAUDE_CONFIG_DIR
+        derniere = date
+      }
+    }
+    return config
   }
   /**
    * LA SESSION SUIT LE FIL ENTRE SON DOSSIER D'AVANT ET SA COPIE, DANS LES DEUX SENS.
@@ -201,7 +226,7 @@ export function sessionDuTour(entree: {
     if (provider === 'agy') return true
     return (
       suivreSessionEntreDossiers({
-        configDir: configDuCompte(),
+        configDir: configDeLaSession(depuis, known.sessionId),
         depuis,
         vers: workspaceDeSession,
         sessionId: known.sessionId

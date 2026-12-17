@@ -3,7 +3,18 @@ import { CONTINUATION_INSTRUCTION } from './chat-continuation'
 import { MARGE_APRES_RETOUR_MS, PLAFOND_ATTENTE_MS } from '../runs/reveil-apres-quota'
 import { StartupResumeQueue } from '../runs/startup-resume-queue'
 import { ENTETE_REPRISE_AUTOMATIQUE, estUneRepriseAutomatique } from './relance-taches-de-fond'
-import { MARQUE_REPRISE_APRES_QUOTA, estUneRepriseApresQuota } from '../../shared/reprise-quota'
+import {
+  MARQUE_REPRISE_APRES_QUOTA,
+  estMurDeQuota,
+  estUneRepriseApresQuota
+} from '../../shared/reprise-quota'
+import {
+  compte,
+  fenetre,
+  monterBanc,
+  refusClaude,
+  type Banc
+} from '../providers/fixtures/banc-de-relais'
 import {
   VALIDITE_DE_LA_REPRISE_MS,
   composerMessageDeReprise,
@@ -119,6 +130,81 @@ describe('etatDeRepriseDuFil — ce que l’écran annonce et ce qui part', () =
   ])('à la main, faute d’heure : %s', (_cas, error) => {
     const fil = filCoupe('a', { messages: [demande('x'), coupure({ error })] })
     expect(etat(fil)).toEqual({ etat: 'manuelle', raison: 'aucune-heure' })
+  })
+
+  /*
+   * Les textes viennent du VRAI registre : la règle se lit dans l'erreur gardée par le tour, et une
+   * phrase reformulée d'un seul côté la rendrait muette.
+   */
+  describe('un autre compte pouvait prendre la suite', () => {
+    const banc = (comptes: string[]): Banc =>
+      monterBanc({
+        comptes: comptes.map((id) => compte('claude', id, 10)),
+        repondre: ({ compte: id }) => ({
+          avant: { delta: 'Je commence…' },
+          erreur: refusClaude(id === 'A' ? "You've hit your weekly limit · resets Nov 4, 2am" : MUR)
+        })
+      })
+    const filArrete = (error: string): FilLu =>
+      filCoupe('a', { messages: [demande('x'), coupure({ error })] })
+
+    beforeEach(() => {
+      vi.useFakeTimers({ now: COUPE_A })
+      vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    })
+
+    it('le tour n’avait pas tout essayé : il n’attend pas l’heure du compte vide', async () => {
+      const { message } = await banc(['A', 'B']).echec()
+      expect(estMurDeQuota(message)).toBe(true)
+      expect(etat(filArrete(message))).toEqual({ etat: 'manuelle', raison: 'relais-possible' })
+    })
+
+    it('jumeau : toutes les cibles vides → il repart seul, à l’heure du premier qui revient', async () => {
+      const essais = banc(['A', 'B'])
+      await essais.echec()
+      const { message } = await essais.echec({ compteImpose: 'B' })
+      expect(message).toContain('Tous les comptes possibles sont vides')
+      // B revient ce soir, A dans trois jours.
+      expect(etat(filArrete(message))).toEqual({ etat: 'attente', reprendA: DEPART })
+    })
+
+    it.each([
+      ['à une heure connue : il repart seul', MUR, { etat: 'attente', reprendA: DEPART }],
+      // Sans heure, changer de modèle est le seul geste utile : le refus du modèle garde son texte.
+      ['sans heure connue : le refus dit quel modèle changer', 'Usage limit reached', undefined]
+    ])(
+      'le relais bute sur la limite d’un modèle, l’autre compte revient %s',
+      async (_, refus, attendu) => {
+        const essais = monterBanc({
+          comptes: ['A', 'B'].map((id) => compte('claude', id, 10)),
+          repondre: ({ compte: id }) => ({
+            avant: { delta: 'Je commence…' },
+            erreur: refusClaude(id === 'A' ? refus : "You've reached your Sonnet limit.")
+          })
+        })
+        await essais.echec({ model: 'claude-sonnet-5-5' })
+        const { message } = await essais.echec({ model: 'claude-sonnet-5-5', compteImpose: 'B' })
+        expect(essais.appels.map(({ compte: id }) => id)).toEqual(['A', 'B'])
+        expect(etat(filArrete(message))).toEqual(attendu)
+      }
+    )
+
+    it('un compte plein selon sa seule jauge compte aussi : le fil repart quand LUI revient', async () => {
+      const essais = banc(['A', 'B'])
+      const resetsAt = new Date(COUPE_A + 90 * 60_000).toISOString()
+      // B n'a refusé aucun appel (l'app vient de redémarrer) : seule sa jauge le dit plein.
+      essais.comptes[1].fenetres = [{ ...fenetre(100), resetsAt }]
+      const { message } = await essais.echec()
+      expect(essais.appels).toHaveLength(1)
+      expect(etat(filArrete(message))).toEqual({
+        etat: 'attente',
+        reprendA: Date.parse(resetsAt) + MARGE_APRES_RETOUR_MS
+      })
+    })
   })
 
   it('date du message invalide : aucune heure, jamais une date inventée', () => {

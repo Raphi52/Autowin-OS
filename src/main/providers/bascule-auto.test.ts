@@ -117,6 +117,14 @@ describe('choisirCibles pour un seul appel', () => {
     ])
   })
 
+  it('compte choisi vide : Sonnet sur un compte limité au seul Opus passe avant ChatGPT', () => {
+    const comptes = [claude('a', fenetre(95)), claude('b', fenetre(3), fenetre(100, 'opus')), codex]
+    expect(ordre(choisirCibles({ ...demande, comptes }))).toEqual([`claude/b/${sonnet}`, 'codex/a'])
+    // Jumeau : b vide en entier, aucun autre modèle n'y répondrait.
+    comptes[1] = claude('b', fenetre(95), fenetre(100, 'opus'))
+    expect(ordre(choisirCibles({ ...demande, comptes }))).toEqual(['codex/a'])
+  })
+
   it('passe de Fable à Opus seulement si le compte et Opus restent disponibles', () => {
     const comptes = [
       claude('a', fenetre(95, 'fable')),
@@ -190,6 +198,14 @@ describe('phraseDeBascule', () => {
     )
     expect(phraseDeBascule(de, { ...vers, nom: undefined }, 'quota atteint')).toBe(
       'Compte « a » vide (quota atteint) → suite sur « b »'
+    )
+  })
+
+  it('autre compte et autre modèle : la phrase dit les deux', () => {
+    const de = { fournisseur: 'claude', compte: 'a', modele: opus, raison: 'Compte choisi' }
+    const vers = { fournisseur: 'claude', compte: 'b', modele: sonnet, raison: 'Autre modèle' }
+    expect(phraseDeBascule(de, vers, '95 % sur 5 h')).toBe(
+      'Compte « a » vide (95 % sur 5 h) → suite avec Sonnet sur « b »'
     )
   })
 

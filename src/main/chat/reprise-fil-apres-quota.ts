@@ -14,6 +14,10 @@
  * - jamais par-dessus quelqu'un : tout est relu au moment de partir, dans la file ;
  * - une coupure, un départ : une branche posée sur le tour coupé ne repart pas à côté de son fil.
  *
+ * Elle n'est que le DERNIER recours : tant qu'un autre compte a du quota, c'est le tour lui-même qui y
+ * finit (`agent-pilot/reprise-apres-erreur.ts`). On n'attend une heure que si tous étaient vides, et c'est
+ * celle du premier qui revient : le registre ne cite que celle-là.
+ *
  * Et une borne tient les droits : seul un tour ouvert depuis le chat repart. La reprise n'a ni la
  * lecture seule, ni le budget, ni le plafond d'itérations d'un tour de règle, et l'historique d'une
  * règle contient un mail, texte non fiable qui n'a jamais dû ouvrir un tour sans bornes
@@ -53,6 +57,7 @@ import {
 } from '../runs/reveil-apres-quota'
 import {
   MARQUE_REPRISE_APRES_QUOTA,
+  RELAIS_PROPOSE,
   estTourCoupeParQuota,
   estUneRepriseApresQuota,
   instantDeRetourAnnonce,
@@ -148,6 +153,8 @@ export function etatDeRepriseDuFil(entree: {
   // refuser les règles une à une, couvre aussi les anciens tours et tout futur lanceur de fond.
   // Après le plan et le run : leurs tours viennent aussi du fond, et leur raison est plus précise.
   if (coupe.runtime?.ouvertDepuisLeChat !== true) return aLaMain('hors-du-chat')
+  // Un autre compte pouvait finir ce tour : attendre l'heure de celui qui est vide le retiendrait pour rien.
+  if (RELAIS_PROPOSE.test(coupe.error ?? '')) return aLaMain('relais-possible')
   // Depuis la COUPURE, pas depuis maintenant : lu le lendemain, « resets 11pm » viserait un autre soir.
   const retour =
     typeof coupe.ts === 'number'

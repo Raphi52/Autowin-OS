@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentPilot, type PilotEvent } from './agent-pilot'
 import { configureAutowinAppDataBase } from '../app/app-data'
-import type { SendResult } from '../providers/types'
+import { ProviderCallError, type SendOptions, type SendResult } from '../providers/types'
 
 /**
  * LA LISTE DES FICHIERS ÉCRITS SORT DE L'APPEL.
@@ -62,11 +62,21 @@ function projet(nom: string, nature: 'git' | 'git-sans-commit' | 'nu'): string {
 }
 
 /** Un tour dont le modèle écrit `fichier` pendant son unique appel (rien si `undefined`). */
-async function unTour(dossier: string, fichier: string | undefined): Promise<PilotEvent[]> {
+async function unTour(
+  dossier: string,
+  fichier: string | undefined,
+  relaye = false
+): Promise<PilotEvent[]> {
   const events: PilotEvent[] = []
   const registry = {
-    send: vi.fn(async (): Promise<SendResult> => {
-      if (fichier) writeFileSync(join(dossier, fichier), 'écrit pendant l’appel\n')
+    send: vi.fn(async (_p: string, _m: unknown, options: SendOptions): Promise<SendResult> => {
+      const surLeRelais = options.compteImpose !== undefined
+      if (fichier && !surLeRelais) writeFileSync(join(dossier, fichier), 'écrit pendant l’appel\n')
+      if (relaye && !surLeRelais) {
+        const vide = new ProviderCallError('quota épuisé', { code: 'success', retryable: false })
+        vide.basculeVers = { fournisseur: 'claude', compte: 'B', raison: 'quota épuisé' }
+        throw vide
+      }
       return { text: 'Fait.', provider: 'claude' } as SendResult
     }),
     describePrompt: () => ({
@@ -113,6 +123,11 @@ const fichiersEcrits = (events: PilotEvent[]): PilotEvent[] =>
 describe('pilote — la liste des fichiers écrits sort de chaque appel', () => {
   it('un fichier écrit dans un dépôt git sort dans la liste', async () => {
     const events = await unTour(projet('git-ecrit', 'git'), 'a.ts')
+    expect(fichiersEcrits(events).map((event) => event.data)).toEqual([['a.ts']])
+  })
+
+  it('écrit avant une coupure de quota, le fichier reste à la réponse finie sur un autre compte', async () => {
+    const events = await unTour(projet('git-relais', 'git'), 'a.ts', true)
     expect(fichiersEcrits(events).map((event) => event.data)).toEqual([['a.ts']])
   })
 

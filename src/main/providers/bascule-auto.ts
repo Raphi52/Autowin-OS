@@ -126,11 +126,17 @@ export function choisirCibles(demande: Demande): Cible[] {
     }
   }
 
+  // Le compte choisi peut être vide en entier pendant qu'un autre n'a perdu que ce modèle : regarder le seul
+  // compte choisi ferait passer ChatGPT devant lui, ou arrêterait le tour faute de ChatGPT.
+  const claudeLimiteAuModele = comptes.some(
+    (c) => c.fournisseur === 'claude' && examiner(c, modele, maintenant, seuil).modeleSeul
+  )
+
   if (!depart.refus) cibles.push(cible(choisi, modele, 'Compte choisi'))
   ajouter(fournisseur, modele, 'Autre compte pour le même modèle')
   if (fournisseur !== 'claude') {
     ajouter('claude', undefined, 'Relais sur Claude')
-  } else if (depart.modeleSeul) {
+  } else if (claudeLimiteAuModele) {
     const voisin = modeleVoisin(modele)
     if (voisin) ajouter('claude', voisin, 'Autre modèle Claude')
   }
@@ -152,5 +158,8 @@ export function phraseDeBascule(de: Cible, vers: Cible, raison: string, nomDe?: 
   if (de.fournisseur === vers.fournisseur && de.compte === vers.compte && de.modele) {
     return `Limite du modèle ${nomModele(de.modele)} (${raison}) → suite avec ${nomModele(vers.modele)} sur « ${vers.nom || origine} »`
   }
-  return `Compte « ${origine} » vide (${raison}) → suite sur « ${destination} »`
+  // Ne dire que le compte cacherait que la réponse change aussi de modèle.
+  const avec =
+    de.modele && vers.modele && de.modele !== vers.modele ? `avec ${nomModele(vers.modele)} ` : ''
+  return `Compte « ${origine} » vide (${raison}) → suite ${avec}sur « ${destination} »`
 }

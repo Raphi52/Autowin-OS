@@ -415,6 +415,7 @@ export const TEXTES_FR = {
   // fix-ok: une exclusion sans texte laisse le fil rouge sans dire pourquoi il attend (un fil
   // « Assistant mails », puis une coupure recopiée par `fork`) : chaque raison a sa ligne, en français comme en anglais.
   'quota.raison.branche': 'branche d’une conversation coupée',
+  'quota.raison.relaisPossible': 'un autre compte peut prendre la suite',
   'pj.agrandirNom': 'Agrandir {nom}',
   'pj.agrandir': 'Agrandir',
   'pj.retirerNom': 'Retirer {nom}',
@@ -1035,6 +1036,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'quota.raison.inactive': 'conversation marked inactive',
   'quota.raison.horsDuChat': 'turn started outside the chat, or of unknown origin',
   'quota.raison.branche': 'branch of a cut-off conversation',
+  'quota.raison.relaisPossible': 'another account can take over',
   'pj.agrandirNom': 'Enlarge {nom}',
   'pj.agrandir': 'Enlarge',
   'pj.retirerNom': 'Remove {nom}',

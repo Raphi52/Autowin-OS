@@ -95,6 +95,14 @@ describe('registreAvecRelais — l’envoi d’un run ne s’arrête pas au prem
     expect(parcours(banc)).toEqual(['claude/A', 'codex/X'])
   })
 
+  it('une jauge trop optimiste ne cache pas un compte presque vide : il finit l’étape', async () => {
+    const { banc, registre } = monter(['X'], 97)
+    // X refuse, mais son relevé le dit encore libre.
+    banc.comptes[1].mesureLe = Date.now() + 60_000
+    await expect(registre.send('claude', UN_TOUR)).resolves.toMatchObject({ provider: 'claude' })
+    expect(parcours(banc)).toEqual(['codex/X', 'claude/A'])
+  })
+
   it('un arrêt demandé, ou une panne sans rapport, ne relaie rien', async () => {
     const arret = new AbortController()
     const { banc, registre } = monter(['A'])
