@@ -10,9 +10,9 @@ import { texteFil } from './chat-view-outils'
 /**
  * UNE LIGNE DU BANDEAU DE REPRISE : les fils bloqués par la limite d'UN modèle.
  *
- * Le refus dit lui-même sa réponse (« Switch to another model to continue ») : la ligne propose les
- * modèles du catalogue, sauf celui qui a refusé, et ne reprend qu'au clic. Choisir dans la liste ne
- * fait encore rien : jamais de bascule de modèle sans le geste de l'utilisateur.
+ * Ces fils-là n'ont trouvé aucun relais pendant leur tour (la bascule automatique a déjà eu lieu ou
+ * n'avait plus de cible) : la ligne propose les modèles du catalogue, sauf celui qui a refusé. Choisir
+ * dans la liste ne fait encore rien, la reprise part au clic : le modèle du fil change pour de bon.
  */
 export function LigneLimiteDeModele({
   coupure,

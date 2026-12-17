@@ -141,3 +141,28 @@ describe('tables de textes des écrans', () => {
     ])
   })
 })
+
+/**
+ * Un compte ou un modèle à sa limite est relayé seul : autre compte du même modèle, puis Claude, puis
+ * ChatGPT. Un écran qui annonce encore l'arrêt fait relancer à la main une tâche qui continue.
+ */
+describe('la bascule automatique dans les textes', () => {
+  const ANCIENNE_REGLE =
+    /sans changer de (?:compte|modèle)|ne change (?:jamais |pas )?(?:tout seul )?de (?:compte|modèle) sans|choisis un autre compte|ne repart(?:ent)? pas seule|not resume on (?:its|their) own|without (?:switching|changing) (?:accounts?|models?)|changes (?:account|model) without|(?:pick|choose) another account/i
+
+  it('aucune table n’annonce encore l’arrêt sans bascule, en français comme en anglais', () => {
+    const restes = Object.entries(TABLES).flatMap(([nom, { TEXTES_FR, TEXTES_EN }]) =>
+      [...Object.entries(TEXTES_FR), ...Object.entries(TEXTES_EN)]
+        .filter(([, texte]) => ANCIENNE_REGLE.test(texte))
+        .map(([cle, texte]) => `${nom} › ${cle} : ${texte}`)
+    )
+    expect(restes).toEqual([])
+  })
+
+  it('jumeau : choisir soi-même un compte ou un modèle reste un texte permis', () => {
+    expect('Choisis un modèle et son niveau d’effort.').not.toMatch(ANCIENNE_REGLE)
+    expect('Compte de cette conversation').not.toMatch(ANCIENNE_REGLE)
+    expect('{n} conversation repart seule à {heure}.').not.toMatch(ANCIENNE_REGLE)
+    expect('{n} conversation resumes on its own at {heure}.').not.toMatch(ANCIENNE_REGLE)
+  })
+})
