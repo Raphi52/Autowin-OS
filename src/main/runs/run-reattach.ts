@@ -3,9 +3,9 @@ import {
   saveOrchestrationState,
   type OrchestrationRunState
 } from './orchestration-state'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { stat as statAsync } from 'node:fs/promises'
-import { survivableExitCode, survivableExitCodeAsync } from './stdout-journal'
+import { survivableExitCode, survivableExitCodeAsync, survivableExitPath } from './stdout-journal'
 import {
   claudeToolEvidenceKind,
   claudeToolResultText,
@@ -14,8 +14,15 @@ import {
 import { codeDeSortieDuResultatClaude, testsDeLAppelShell } from '../providers/tests-du-terminal'
 import type { ExecutionEvidence } from '../providers/types'
 import { normalizeClaudeUsage } from '../providers/claude'
+import { erreurDuResultat } from '../providers/claude-evenements'
 import { coutDuTourDepuisCumul } from '../providers/claude-session-cost'
-import { codexExecutionEvidenceFromItem, type CodexExecItem } from '../providers/codex'
+import {
+  codexExecutionEvidenceFromItem,
+  codexStructuralFailure,
+  type CodexExecItem
+} from '../providers/codex'
+import { attacherEvidenceALErreur } from '../providers/evidence-portee-par-erreur'
+import { lireRefus } from '../providers/registry'
 import {
   extrairePreuveOutilAgy,
   lireConversationIdAgy,
@@ -125,10 +132,14 @@ function hasCertifiedRelayExit(
   return Boolean(agent?.journalPath && exitCodeOf(agent.journalPath) !== undefined)
 }
 
-function hasCertifiedFailedRelayExit(agent: { journalPath?: string } | undefined): boolean {
+function hasCertifiedFailedRelayExit(
+  agent: { journalPath?: string; provider?: string } | undefined
+): boolean {
   if (!agent?.journalPath) return false
   const exitCode = survivableExitCode(agent.journalPath)
-  return exitCode !== undefined && exitCode !== 0
+  if (exitCode !== 0) return exitCode !== undefined
+  // Un compte vide peut finir avec le code 0 : ce refus est écrit, l'appel n'a rien livré à protéger.
+  return relireLeRefus(agent.provider, agent.journalPath) !== undefined
 }
 
 function hasCertifiedSuccessfulRelayExit(agent: { journalPath?: string } | undefined): boolean {
@@ -447,8 +458,8 @@ export function preparePersistedRunForRelaunch(
     return terminalizeInterruptedPersistedRun(root, runId, identityOf, nowMs)
   }
 
-  // Seule une sortie NON-ZERO certifiee autorise un retry : exit=0 signifie que le provider a pu
-  // reussir et facturer, meme si son resultat est devenu illisible. Les checkpoints courants lient
+  // Seule une sortie NON-ZERO certifiee, ou un refus de quota ecrit, autorise un retry : exit=0 signifie
+  // que le provider a pu reussir et facturer, meme si son resultat est devenu illisible. Les checkpoints courants lient
   // chaque compteur actif a l'occurrence agent par reservationId : l'ordre du tableau, le fan-out
   // et un ancien echec ne peuvent donc jamais liberer le mauvais appel.
   const activeReservationIds = state.usage.activeReservationIds
@@ -726,42 +737,59 @@ function jsonRecord(line: string): Record<string, unknown> | undefined {
   }
 }
 
+const MODELE_DU_CLI = '<synthetic>'
+
+function champObjet(
+  source: Record<string, unknown> | undefined,
+  nom: string
+): Record<string, unknown> | undefined {
+  const valeur = source?.[nom]
+  return valeur && typeof valeur === 'object' && !Array.isArray(valeur)
+    ? (valeur as Record<string, unknown>)
+    : undefined
+}
+
+// Parité stricte avec le parser live de ClaudeProvider : le CLI peut émettre plusieurs blocs
+// assistant avant son event `result`. C'est notamment là que vivent les commandes Autowin
+// `<cmd>…</cmd>`. Ne relire que `result` les supprimait après un redémarrage, puis le tour était
+// clôturé comme une simple réponse sans jamais exécuter l'action demandée.
+function detachedClaudeText(lines: string[], sansTexteDuCli = false): string {
+  return (
+    lines
+      .map(jsonRecord)
+      .filter((event): event is Record<string, unknown> => event?.type === 'assistant')
+      .flatMap((event) => {
+        const message = champObjet(event, 'message')
+        // Le CLI signe ainsi son propre texte d'erreur : le refus n'est pas une phrase de la réponse.
+        if (sansTexteDuCli && message?.model === MODELE_DU_CLI) return []
+        return Array.isArray(message?.content) ? message.content : []
+      })
+      .flatMap((rawPart) => {
+        if (!rawPart || typeof rawPart !== 'object' || Array.isArray(rawPart)) return []
+        const part = rawPart as Record<string, unknown>
+        return part.type === 'text' && typeof part.text === 'string' ? [part.text] : []
+      })
+      /*
+       * MÊME SÉPARATEUR QUE LE DIRECT (`providers/claude.ts`, `separationEntreBlocsTexte`). Un simple
+       * `join('')` recollait « …le pilotage.Contrôle à 0. » là où le direct avait affiché
+       * « …le pilotage.\n\nContrôle à 0. » : le préfixe déjà diffusé ne préfixait plus le texte
+       * récupéré, et `consumeStreamedPrefix` jetait TOUT le bloc. Mesuré le 2026-10-16 (
+       * tour 9296f09c-6986-41f9-8b6d-f4c2b2a9c2bc) : la galerie html-render du tour 3, payée, n'a
+       * jamais atteint le fil après le redémarrage.
+       */
+      .reduce(
+        (accumule, morceau) => accumule + separationEntreBlocsTexte(accumule, morceau) + morceau,
+        ''
+      )
+  )
+}
+
 function detachedClaudeSuccess(
   lines: string[],
   includeAssistantText = false
 ): DetachedProviderSuccess | undefined {
   const executionEvidence = detachedClaudeEvidence(lines)
-  // Parité stricte avec le parser live de ClaudeProvider : le CLI peut émettre plusieurs blocs
-  // assistant avant son event `result`. C'est notamment là que vivent les commandes Autowin
-  // `<cmd>…</cmd>`. Ne relire que `result` les supprimait après un redémarrage, puis le tour était
-  // clôturé comme une simple réponse sans jamais exécuter l'action demandée.
-  const assistantText = lines
-    .map(jsonRecord)
-    .filter((event): event is Record<string, unknown> => event?.type === 'assistant')
-    .flatMap((event) => {
-      const message =
-        event.message && typeof event.message === 'object' && !Array.isArray(event.message)
-          ? (event.message as Record<string, unknown>)
-          : undefined
-      return Array.isArray(message?.content) ? message.content : []
-    })
-    .flatMap((rawPart) => {
-      if (!rawPart || typeof rawPart !== 'object' || Array.isArray(rawPart)) return []
-      const part = rawPart as Record<string, unknown>
-      return part.type === 'text' && typeof part.text === 'string' ? [part.text] : []
-    })
-    /*
-     * MÊME SÉPARATEUR QUE LE DIRECT (`providers/claude.ts`, `separationEntreBlocsTexte`). Un simple
-     * `join('')` recollait « …le pilotage.Contrôle à 0. » là où le direct avait affiché
-     * « …le pilotage.\n\nContrôle à 0. » : le préfixe déjà diffusé ne préfixait plus le texte
-     * récupéré, et `consumeStreamedPrefix` jetait TOUT le bloc. Mesuré le 2026-10-16 (
-     * tour 9296f09c-6986-41f9-8b6d-f4c2b2a9c2bc) : la galerie html-render du tour 3, payée, n'a
-     * jamais atteint le fil après le redémarrage.
-     */
-    .reduce(
-      (accumule, morceau) => accumule + separationEntreBlocsTexte(accumule, morceau) + morceau,
-      ''
-    )
+  const assistantText = detachedClaudeText(lines)
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const event = jsonRecord(lines[index])
     if (!event) continue
@@ -909,24 +937,33 @@ function successfulRelayExit(journalPath: string): boolean {
   return survivableExitCode(journalPath) === 0
 }
 
-function detachedCodexSuccess(lines: string[]): DetachedProviderSuccess | undefined {
-  let text = ''
-  let usage: DetachedProviderSuccess['usage']
+/** Ce que Codex a dit et fait, dans l'ordre de sa sortie. */
+function detachedCodexItems(lines: string[]): {
+  messages: string[]
+  executionEvidence: ExecutionEvidence[]
+} {
+  const messages: string[] = []
   const executionEvidence: ExecutionEvidence[] = []
   for (const line of lines) {
     const event = jsonRecord(line)
-    if (!event) continue
-    if (event.type === 'item.completed') {
-      const item =
-        event.item && typeof event.item === 'object' && !Array.isArray(event.item)
-          ? (event.item as Record<string, unknown>)
-          : undefined
-      if (item?.type === 'agent_message' && typeof item.text === 'string' && item.text.trim()) {
-        text = item.text.trim()
-      } else if (item?.type && item.type !== 'reasoning') {
-        executionEvidence.push(...codexExecutionEvidenceFromItem(item as CodexExecItem))
-      }
+    if (event?.type !== 'item.completed') continue
+    const item = champObjet(event, 'item')
+    if (item?.type === 'agent_message' && typeof item.text === 'string' && item.text.trim()) {
+      messages.push(item.text.trim())
+    } else if (item?.type && item.type !== 'reasoning') {
+      executionEvidence.push(...codexExecutionEvidenceFromItem(item as CodexExecItem))
     }
+  }
+  return { messages, executionEvidence }
+}
+
+function detachedCodexSuccess(lines: string[]): DetachedProviderSuccess | undefined {
+  const { messages, executionEvidence } = detachedCodexItems(lines)
+  const text = messages.at(-1)
+  let usage: DetachedProviderSuccess['usage']
+  for (const line of lines) {
+    const event = jsonRecord(line)
+    if (!event) continue
     if (event.type === 'turn.completed') {
       const hasUsage = Object.prototype.hasOwnProperty.call(event, 'usage')
       const raw =
@@ -1075,6 +1112,121 @@ export function recoverDetachedProviderResult(
   if (provider === 'gemini') return detachedGeminiSuccess(lines)
   if (provider === 'kimi') return detachedKimiSuccess(lines)
   return undefined
+}
+
+/** Un appel fini sur un quota épuisé : l'erreur qu'il aurait levée en direct, et le texte déjà écrit. */
+export interface DetachedQuotaRefusal {
+  erreur: Error
+  texte: string
+  finiA: number
+}
+
+interface RefusRelu {
+  lines: string[]
+  /** L'événement `result` de Claude, ou le message d'erreur de Codex. */
+  claude?: Record<string, unknown>
+  codex?: string
+  modele?: string
+}
+
+/** Le dernier événement d'un de ces types. Lu depuis la fin : la sortie d'un long appel pèse des Mo. */
+function dernierEvenement(
+  lines: string[],
+  ...types: string[]
+): Record<string, unknown> | undefined {
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const event = jsonRecord(lines[index])
+    if (event && types.includes(String(event.type))) return event
+  }
+  return undefined
+}
+
+/** Le modèle qui a servi l'appel, sinon celui que le CLI annonce en s'ouvrant. */
+function modeleServiParClaude(lines: string[]): string | undefined {
+  let modele: string | undefined
+  for (const line of lines) {
+    const event = jsonRecord(line)
+    const lu =
+      event?.type === 'assistant'
+        ? champObjet(event, 'message')?.model
+        : event?.type === 'system' && event.subtype === 'init'
+          ? event.model
+          : undefined
+    if (typeof lu === 'string' && lu !== MODELE_DU_CLI) modele = lu
+  }
+  return modele
+}
+
+/** Le dernier `result` de Claude, s'il est en erreur sur un quota. */
+function refusDeClaude(lines: string[]): Omit<RefusRelu, 'lines'> | undefined {
+  const claude = dernierEvenement(lines, 'result')
+  if (claude?.is_error !== true) return undefined
+  const modele = modeleServiParClaude(lines)
+  return lireRefus(claude.result, modele) ? { claude, modele } : undefined
+}
+
+/** L'erreur qui ferme le tour de Codex ; une erreur passagère suivie d'un tour fini n'en est pas une. */
+function refusDeCodex(lines: string[]): Omit<RefusRelu, 'lines'> | undefined {
+  const fin = dernierEvenement(lines, 'turn.completed', 'turn.failed', 'error')
+  const codex = fin?.type === 'turn.failed' ? champObjet(fin, 'error')?.message : fin?.message
+  return typeof codex === 'string' && lireRefus(codex, undefined) ? { codex } : undefined
+}
+
+/**
+ * LE REFUS D'UN COMPTE VIDE dans la sortie d'un CLI qui a fini sans l'app.
+ *
+ * Seul le message terminal EN ERREUR compte : une réponse réussie qui cite « You've hit your limit » n'a
+ * rien refusé. Codes 0 et 1 seulement, ceux d'un CLI qui a fini de lui-même ; tout autre code est un arrêt
+ * ou une panne, même si un refus traîne dans la sortie.
+ */
+function relireLeRefus(provider: string | undefined, journalPath: string): RefusRelu | undefined {
+  const exitCode = survivableExitCode(journalPath)
+  if (exitCode !== 0 && exitCode !== 1) return undefined
+  const lines = journalLines(journalPath)
+  if (!lines) return undefined
+  const refus =
+    provider === 'claude'
+      ? refusDeClaude(lines)
+      : provider === 'codex'
+        ? refusDeCodex(lines)
+        : undefined
+  return refus && { lines, ...refus }
+}
+
+/** Quand le CLI a fini : la date de son reçu, que rien ne réécrit ensuite. */
+function finDuCli(journalPath: string): number {
+  try {
+    return statSync(survivableExitPath(journalPath)).mtimeMs
+  } catch {
+    return Date.now()
+  }
+}
+
+/** Rend ce refus avec le coût et les gestes de l'appel, ou rien si l'appel n'a pas fini sur un quota. */
+export function recoverDetachedQuotaRefusal(
+  provider: string,
+  journalPath: string
+): DetachedQuotaRefusal | undefined {
+  const refus = relireLeRefus(provider, journalPath)
+  if (!refus) return undefined
+  const { lines, claude, codex, modele } = refus
+  const finiA = finDuCli(journalPath)
+  if (claude) {
+    const { session_id: session, total_cost_usd: cumul } = claude
+    // Même retrait du cumul de session qu'en direct, sinon ce tour paierait aussi les précédents.
+    const cout =
+      typeof cumul === 'number'
+        ? coutDuTourDepuisCumul(typeof session === 'string' ? session : undefined, cumul)
+        : cumul
+    const usage = normalizeClaudeUsage(claude.usage, cout, cumul !== undefined)
+    const erreur = erreurDuResultat(claude, usage, modele, undefined, {})
+    attacherEvidenceALErreur(erreur, detachedClaudeEvidence(lines))
+    return { erreur, texte: detachedClaudeText(lines, true), finiA }
+  }
+  const { messages, executionEvidence } = detachedCodexItems(lines)
+  const erreur = codexStructuralFailure(new Error(`codex exec échec\n${codex}`))
+  attacherEvidenceALErreur(erreur, executionEvidence)
+  return { erreur, texte: messages.join('\n\n'), finiA }
 }
 
 function detachedSingleAgent(state: OrchestrationRunState): {

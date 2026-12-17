@@ -16,6 +16,7 @@ import {
   recoverCompletedChatProviderCall,
   reglagesDeReprise,
   streamedPrefixForProviderCall,
+  tourCoupeParLeQuota,
   listRecoverableChatProviderCallsAsync
 } from '../runs/chat-provider-recovery'
 import { relayerAppelChatRepris } from '../runs/relais-appel-repris'
@@ -124,7 +125,28 @@ export function reprendreLesAppelsDuChat(
             return
           }
           const { exitCode } = terminal
-          if (exitCode !== 0) {
+          const events = readTurnJournal(turnJournalRoot, call.conversationId, call.turnId)
+          const conversation = os.conversations.get(call.conversationId)
+          const assistantIndex = conversation?.messages.findIndex(
+            (message) => message.role === 'assistant' && message.turnId === call.turnId
+          )
+          const tourDejaClos = isTurnFinished(events)
+          const result =
+            exitCode === 0 && !tourDejaClos
+              ? recoverCompletedChatProviderCall(call.provider, call.journalPath)
+              : undefined
+          // UN COMPTE VIDE N'EST PAS UNE PANNE : le tour repart sur la cible suivante, comme en direct.
+          const coupe =
+            result || tourDejaClos
+              ? undefined
+              : tourCoupeParLeQuota(
+                  call,
+                  events,
+                  conversation?.messages
+                    .slice((assistantIndex ?? 0) + 1)
+                    .flatMap(({ orientation, content }) => (orientation ? [content] : []))
+                )
+          if (exitCode !== 0 && !coupe) {
             closeWithoutRecovery({
               kind: 'failed',
               error: `Appel provider détaché terminé avec le code ${exitCode ?? 'inconnu'}`
@@ -132,14 +154,13 @@ export function reprendreLesAppelsDuChat(
             return
           }
 
-          const events = readTurnJournal(turnJournalRoot, call.conversationId, call.turnId)
-          if (isTurnFinished(events)) {
+          if (tourDejaClos) {
             const clos = [...events].reverse().find((e) => isTurnFinished([e]))
             issueDeReprise = issueDeCloture(clos ?? { kind: 'done' })
             return
           }
-          const result = recoverCompletedChatProviderCall(call.provider, call.journalPath)
-          if (!result) {
+          const fin = result ? { result } : coupe && { coupe }
+          if (!fin) {
             closeWithoutRecovery({
               kind: 'failed',
               error: 'Sortie provider certifiée mais résultat terminal illisible ou incomplet'
@@ -147,10 +168,6 @@ export function reprendreLesAppelsDuChat(
             return
           }
 
-          const conversation = os.conversations.get(call.conversationId)
-          const assistantIndex = conversation?.messages.findIndex(
-            (message) => message.role === 'assistant' && message.turnId === call.turnId
-          )
           if (!conversation || assistantIndex === undefined || assistantIndex < 1) {
             issueDeReprise = { ok: false, erreur: 'conversation ou tour d’origine introuvable' }
             appendTurnEvent(turnJournalRoot, call.conversationId, call.turnId, {
@@ -188,7 +205,7 @@ export function reprendreLesAppelsDuChat(
                 streamId: call.streamId,
                 streamedPrefix: streamedPrefixForProviderCall(events, call.streamId),
                 ...(call.settledActions?.length ? { settledActions: call.settledActions } : {}),
-                result
+                ...fin
               }
             },
             call.policy

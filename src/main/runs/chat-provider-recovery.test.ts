@@ -1,14 +1,18 @@
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendTurnEvent, readTurnJournal } from './turn-journal'
+import { evidenceDeLErreur } from '../providers/evidence-portee-par-erreur'
+import { estMurDeQuota } from '../../shared/reprise-quota'
+import { appendTurnEvent, readTurnJournal, type TurnJournalEvent } from './turn-journal'
 import { writeSurvivableExit } from './stdout-journal'
 import {
   listRecoverableChatProviderCallsAsync,
   recoverCompletedChatProviderCall,
   streamedPrefixForProviderCall,
-  waitForRecoverableChatProviderExit
+  tourCoupeParLeQuota,
+  waitForRecoverableChatProviderExit,
+  type RecoverableChatProviderCall
 } from './chat-provider-recovery'
 
 let root = ''
@@ -317,5 +321,137 @@ describe('reprise des appels provider du chat direct', () => {
     expect(recoverCompletedChatProviderCall('claude', journalPath)?.text).toBe(
       `${command}Conclusion apres commande.`
     )
+  })
+})
+
+describe('le compte appelé dans le lien durable', () => {
+  const lien = (plus: Record<string, unknown>): TurnJournalEvent => ({
+    kind: 'provider-journal',
+    provider: 'claude',
+    token: 'provider-1',
+    journalPath: join(root, 'provider.stdout.jsonl'),
+    iteration: 0,
+    attempt: 0,
+    streamId: '0:0',
+    requestId: 'request-1',
+    ...plus
+  })
+
+  it.each([
+    ['compte et modèle enregistrés', { compte: 'pro', modele: 'claude-opus-5-5' }, 'pro'],
+    ['ancien enregistrement', {}, undefined],
+    ['champ illisible : la reprise reste possible', { compte: 42 }, undefined]
+  ])('%s', async (_cas, plus, attendu) => {
+    root = mkdtempSync(join(tmpdir(), 'autowin-chat-provider-compte-'))
+    appendTurnEvent(root, 'conv-1', 'turn-1', lien(plus))
+    const [appel] = await listRecoverableChatProviderCallsAsync(root)
+    expect(appel?.token).toBe('provider-1')
+    expect(appel?.compte).toBe(attendu)
+  })
+})
+
+describe('tourCoupeParLeQuota — le refus relu dans la sortie du CLI', () => {
+  const REFUS_CLAUDE = readFileSync(
+    join(__dirname, '../providers/fixtures/claude-refus-quota.jsonl'),
+    'utf8'
+  )
+  const LIMITE_CODEX = "You've hit your usage limit. Try again at Dec 28th, 2026 7:20 AM."
+  const codex = (...lignes: object[]): string => lignes.map((l) => JSON.stringify(l)).join('\n')
+
+  function appel(sortie: string, code: number, plus: object = {}): RecoverableChatProviderCall {
+    root = mkdtempSync(join(tmpdir(), 'autowin-refus-relu-'))
+    const journalPath = join(root, 'provider.stdout.jsonl')
+    writeFileSync(journalPath, sortie, 'utf8')
+    writeSurvivableExit(journalPath, code)
+    return {
+      conversationId: 'conv-1',
+      turnId: 'turn-1',
+      provider: 'claude',
+      token: 'provider-1',
+      journalPath,
+      iteration: 1,
+      attempt: 0,
+      streamId: '1:0',
+      requestId: 'request-1',
+      updatedAt: 0,
+      ...plus
+    }
+  }
+
+  it.each([0, 1])(
+    'Claude, code %i : refus, coût, gestes et texte sans la phrase du refus',
+    (code) => {
+      const coupe = tourCoupeParLeQuota(appel(REFUS_CLAUDE, code, { compte: 'pro' }), [])
+      expect(coupe).toMatchObject({ fournisseur: 'claude', compte: 'pro' })
+      expect(coupe!.erreur).toMatchObject({
+        message:
+          "Claude a interrompu l'appel : You've hit your 5-hour limit · resets 2:50pm (Europe/Paris)",
+        retryable: false,
+        resolvedModel: 'claude-opus-5-5',
+        usage: { inputTokens: 15_358, outputTokens: 513, costUsd: 0.42 }
+      })
+      expect(evidenceDeLErreur(coupe!.erreur)).toMatchObject([{ type: 'Edit', kind: 'mutation' }])
+      expect(coupe!.texte).toBe('Je commence le travail, je lis les fichiers…')
+    }
+  )
+
+  it.each([
+    ['turn.failed', { type: 'turn.failed', error: { message: LIMITE_CODEX } }],
+    ['error', { type: 'error', message: LIMITE_CODEX }]
+  ])('Codex, événement `%s` : même erreur qu’en direct', (_cas, fin) => {
+    const coupe = tourCoupeParLeQuota(appel(codex(fin), 1, { provider: 'codex' }), [])
+    expect(coupe!.erreur).toMatchObject({ signature: 'usage-limit-reached' })
+    expect(estMurDeQuota(coupe!.erreur.message)).toBe(true)
+  })
+
+  it.each([
+    [
+      'Codex : une erreur suivie d’un tour fini',
+      codex(
+        { type: 'error', message: LIMITE_CODEX },
+        { type: 'item.completed', item: { type: 'agent_message', text: 'Fini.' } },
+        { type: 'turn.completed' }
+      ),
+      0,
+      'codex'
+    ],
+    [
+      'Codex : une réponse qui cite le refus',
+      codex(
+        { type: 'item.completed', item: { type: 'agent_message', text: LIMITE_CODEX } },
+        { type: 'turn.completed' }
+      ),
+      0,
+      'codex'
+    ],
+    ['Claude : un arrêt du processus', REFUS_CLAUDE, 143, 'claude'],
+    ['un fournisseur dont la fin n’est pas lue', REFUS_CLAUDE, 1, 'kimi']
+  ])('%s n’est pas un refus', (_cas, sortie, code, provider) => {
+    expect(tourCoupeParLeQuota(appel(sortie, code, { provider }), [])).toBeUndefined()
+  })
+
+  it('rassemble ce que le tour avait dit et fait, toutes réponses confondues', () => {
+    const coupe = tourCoupeParLeQuota(
+      appel(REFUS_CLAUDE, 1),
+      [
+        { kind: 'delta', streamId: '0:0', text: 'Effacé.' },
+        { kind: 'stream-reset', streamId: '0:0' },
+        { kind: 'delta', streamId: '0:1', text: 'Premier constat.' },
+        { kind: 'command', actionId: '0:0', name: 'remember', args: { texte: 'a' } },
+        { kind: 'result', actionId: '0:0', name: 'remember', ok: true, data: 'rangé' },
+        { kind: 'delta', streamId: '1:0', text: 'Réponse coupée.' },
+        { kind: 'command', actionId: 'natif:1:0', name: 'remember', args: { texte: 'b' } }
+      ],
+      ['Plus court.']
+    )
+    expect(coupe).toMatchObject({
+      dejaDit: 'Premier constat.',
+      commandes: [
+        { name: 'remember', args: { texte: 'a' }, issue: { ok: true, data: 'rangé' } },
+        { actionId: 'natif:1:0', args: { texte: 'b' } }
+      ],
+      consignes: ['Plus court.']
+    })
+    expect(coupe!.commandes[1]).not.toHaveProperty('issue')
   })
 })

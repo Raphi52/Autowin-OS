@@ -1,10 +1,12 @@
 import { statSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
+import type { CommandeDuTour, TourCoupe } from '../agent-pilot/appel-coupe'
+import { masquerSortie } from '../providers/sortie-masquee'
 import type { Attachment, SendResult } from '../providers/types'
 import { guardAttachments } from '../ipc/ipc-guards'
 import { decodeRoleBinding, nonEmptyString } from '../profil/role-store'
 import { isReasoningEffort, type RoleBinding } from '../profil/roles'
-import { recoverDetachedProviderResult } from './run-reattach'
+import { recoverDetachedProviderResult, recoverDetachedQuotaRefusal } from './run-reattach'
 import { survivableExitCode, survivableExitCodeAsync } from './stdout-journal'
 import {
   isTurnFinished,
@@ -99,6 +101,9 @@ export interface RecoverableChatProviderCall {
   attempt: number
   streamId: string
   requestId: string
+  /** Le compte et le modèle réellement appelés, relais compris. Absents d'un ancien enregistrement. */
+  compte?: string
+  modele?: string
   /** Actions de CE résultat provider déjà acquittées avant un redémarrage ultérieur. */
   settledActions?: RecoveredChatActionResult[]
   /** Bornes du tour d'origine, a rejouer a l'identique apres un crash. */
@@ -178,6 +183,8 @@ function providerLink(
     attempt: event.attempt,
     streamId: event.streamId,
     requestId: event.requestId,
+    ...(nonEmptyString(event.compte) ? { compte: event.compte } : {}),
+    ...(nonEmptyString(event.modele) ? { modele: event.modele } : {}),
     ...(policy ? { policy } : {}),
     ...(bindingFige ? { bindingFige } : {})
   }
@@ -399,5 +406,68 @@ export function recoverCompletedChatProviderCall(
     ...(recovered.executionEvidence?.length
       ? { executionEvidence: recovered.executionEvidence }
       : {})
+  }
+}
+
+/** Les commandes que le tour avait lancées, toutes réponses confondues, avec leur résultat s'il est arrivé. */
+function commandesDuTour(events: readonly TurnJournalEvent[]): CommandeDuTour[] {
+  const commandes: CommandeDuTour[] = []
+  for (const { kind, actionId, name, args, ok, data } of events) {
+    if (!nonEmptyString(actionId) || !nonEmptyString(name)) continue
+    if (kind === 'command') {
+      commandes.push({
+        actionId,
+        name,
+        args: args && typeof args === 'object' ? (args as Record<string, unknown>) : {}
+      })
+    } else if (kind === 'result') {
+      const lancee = commandes.findLast((c) => c.actionId === actionId && c.name === name)
+      if (lancee) lancee.issue = { ok: ok === true, data }
+    }
+  }
+  return commandes
+}
+
+/** Le texte que les réponses précédentes du tour ont laissé au fil. */
+function texteDesReponsesPrecedentes(
+  events: readonly TurnJournalEvent[],
+  iterationCoupee: number
+): string {
+  const flux = new Set(
+    events.flatMap(({ kind, streamId }) =>
+      kind === 'delta' &&
+      nonEmptyString(streamId) &&
+      Number.parseInt(streamId, 10) < iterationCoupee
+        ? [streamId]
+        : []
+    )
+  )
+  return [...flux]
+    .map((streamId) => streamedPrefixForProviderCall(events, streamId).trim())
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+/**
+ * Cet appel a-t-il fini sur un compte vide ? Rend alors le refus, imputé au compte réellement appelé, et tout
+ * ce dont la suite du tour a besoin pour repartir ailleurs. `undefined` : il a fini autrement.
+ */
+export function tourCoupeParLeQuota(
+  call: RecoverableChatProviderCall,
+  events: readonly TurnJournalEvent[],
+  consignes: readonly string[] = []
+): TourCoupe | undefined {
+  const refus = recoverDetachedQuotaRefusal(call.provider, call.journalPath)
+  if (!refus) return undefined
+  return {
+    ...refus,
+    // Écrite pendant l'absence de l'app, cette sortie n'a pas été masquée, et elle repart chez un modèle.
+    texte: masquerSortie(refus.texte),
+    fournisseur: call.provider,
+    compte: call.compte,
+    modele: call.modele,
+    dejaDit: texteDesReponsesPrecedentes(events, call.iteration),
+    commandes: commandesDuTour(events),
+    consignes
   }
 }

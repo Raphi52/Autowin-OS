@@ -1,4 +1,5 @@
 import type { PilotEvent } from '../agent-pilot/agent-pilot'
+import { mesuresDeLAppelRepris } from '../agent-pilot/evenements'
 import type { DirectChatRecovery, RunPilotChatDeps } from './run-pilot-chat'
 import type { RoleBinding } from '../profil/roles'
 import type { TraceStore } from '../activity/trace-store'
@@ -130,7 +131,7 @@ export class DepensesDuPilote {
       usage,
       previous: persistedSupervisedUsage,
       ...this.identite,
-      model: this.turnResolvedModel ?? recovery?.providerCall.result.model ?? this.identite.model,
+      model: this.turnResolvedModel ?? recovery?.providerCall.result?.model ?? this.identite.model,
       label: this.activityLabel,
       ...(derniereEntree !== undefined ? { derniereEntree } : {}),
       ...(derniereEntreeCache !== undefined ? { derniereEntreeCache } : {}),
@@ -194,12 +195,14 @@ export class DepensesDuPilote {
    * distingue l'appel interrompu des nouveaux appels du même tour. */
   private compterReprise(durationMs?: number): void {
     const { conversationId, turnId, recovery, broadcast } = this.contexte
-    const usage = recovery?.providerCall.result.usage
+    const { usage, model: modeleServi } = recovery
+      ? mesuresDeLAppelRepris(recovery.providerCall)
+      : {}
     if (!recovery || !usage) return
     const { chatCostRecorder } = this
     const provider = recovery.call.provider
-    const model =
-      this.turnResolvedModel ?? recovery.providerCall.result.model ?? this.identite.model
+    // L'appel repris garde SON modèle : après un relais, celui du tour est celui d'un autre compte.
+    const model = modeleServi ?? this.turnResolvedModel ?? this.identite.model
     if (durationMs === undefined)
       chatCostRecorder.record(usage, {
         provider,
@@ -225,7 +228,7 @@ export class DepensesDuPilote {
       knownCostUsd: usage.costUsd,
       totalTokens: usage.inputTokens + usage.outputTokens,
       unpricedCalls: usage.costUsd === undefined ? 1 : 0,
-      resolvedModel: recovery.providerCall.result.model
+      resolvedModel: modeleServi
     })
     broadcast({ type: 'refresh', scope: 'workflows' })
   }
