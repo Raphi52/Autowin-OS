@@ -177,6 +177,34 @@ describe('un message écrit par l’app ou par un agent n’est jamais la demand
     expect(derniereDemandeHumaine([demande(compose), demande(envoye)])).toBeNull()
   })
 
+  /*
+   * Une question posée à la personne attend SA réponse. Un réveil de plan arrivé entre-temps la faisait
+   * passer pour répondue, et la suite partait seule : 12 envois sur 10 054 tours réels rejoués.
+   */
+  describe('il ne répond pas non plus à sa place', () => {
+    const QUESTION = reponse(
+      '✅ Fait\n1. Lot relu.\n\n❓ À éclaircir\n1. Faut-il garder l’ancien format ?'
+    )
+    const ATTEND = { action: 'arreter', raison: 'suite-attend-utilisateur' }
+
+    it.each(composes)('%s laisse la question ouverte', (_, compose) => {
+      const fil = [demande('Répare le bouton'), QUESTION, demande(compose), CLOTURE]
+      expect(JSON.parse(suite(fil))).toMatchObject(ATTEND)
+    })
+
+    it('la réponse de la personne la ferme, même suivie d’un réveil', () => {
+      const fil = [
+        demande('Répare le bouton'),
+        QUESTION,
+        demande('Non, le nouveau seulement.'),
+        reponse('Noté.'),
+        demande(REVEIL),
+        CLOTURE
+      ]
+      expect(suite(fil)).toContain('Relance les tests')
+    })
+  })
+
   it('une phrase de la personne qui PARLE d’un plan reste sa demande', () => {
     const texte = 'Pourquoi le réveil du plan de lots n’est pas parti ?'
     expect(derniereDemandeHumaine([demande(REVEIL), demande(texte)])).toBe(texte)

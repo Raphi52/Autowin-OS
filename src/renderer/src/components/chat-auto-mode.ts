@@ -1169,14 +1169,19 @@ export function echeanceSuiteDifferee(
   const texte = `${suite}\n${recommandation ?? ''}`
   const borne = (t: number): number =>
     Math.min(maintenant + ECHEANCE_MAX, Math.max(maintenant + MINUTE, t))
-  const heure = /(?:^|[\s(])(?:apr[eè]s|vers|dès|à|a)\s+(\d{1,2})\s*(?:h|:)\s*(\d{2})(?!\d)/iu.exec(texte)
+  const heure = /(?:^|[\s(])(?:apr[eè]s|vers|dès|à|a)\s+(\d{1,2})\s*(?:h|:)\s*(\d{2})(?!\d)/iu.exec(
+    texte
+  )
   if (heure) {
     const d = new Date(maintenant)
     d.setHours(Number(heure[1]), Number(heure[2]), 0, 0)
     if (d.getTime() <= maintenant) d.setDate(d.getDate() + 1)
     return borne(d.getTime())
   }
-  const duree = /(?:^|[\s(])(?:dans|apr[eè]s)\s+(\d+|quelques)\s*(min(?:utes?)?|h|heures?)(?![\p{L}\d:])/iu.exec(texte)
+  const duree =
+    /(?:^|[\s(])(?:dans|apr[eè]s)\s+(\d+|quelques)\s*(min(?:utes?)?|h|heures?)(?![\p{L}\d:])/iu.exec(
+      texte
+    )
   if (duree) {
     const enMinutes = /^min/i.test(duree[2])
     const n = duree[1].toLowerCase() === 'quelques' ? (enMinutes ? 10 : 2) : Number(duree[1])
@@ -1311,9 +1316,14 @@ export function attenteFichierAReprendre(
 ): Extract<DecisionAuto, { action: 'programmer' }> | null {
   // Un message de l'utilisateur APRÈS la suite l'a annulée (même règle que le minuteur) : rien à reprendre.
   if (entree.fil[entree.fil.length - 1]?.role !== 'assistant') return null
-  const decision = deciderRelanceAuto({ ...entree, dernierTourTraite: null, dernierPromptEnvoye: null })
+  const decision = deciderRelanceAuto({
+    ...entree,
+    dernierTourTraite: null,
+    dernierPromptEnvoye: null
+  })
   if (decision.action !== 'programmer' || !decision.fichier) return null
-  const saisie = [...entree.fil].reverse().find((m) => m.role === 'user') as { ts?: number } | undefined
+  const saisie = [...entree.fil].reverse().find((m) => m.role === 'user') as
+    { ts?: number } | undefined
   if (typeof saisie?.ts !== 'number') return null
   if ((entree.maintenant ?? Date.now()) - saisie.ts > DUREE_MAX_SONDAGE_FICHIER) return null
   return decision
@@ -1410,13 +1420,14 @@ function lireQuestion(fil: readonly Msg[], texte: string): string | null | undef
   return choixDelegue(demandeDirecte(fil), questions[0])
 }
 
-/** Un message automatique intercalé ne solde pas une question adressée à la personne. */
+/** Un message automatique, ou écrit par l'app ou un agent, ne solde pas une question adressée à la personne. */
 function questionHumaineEnAttente(fil: readonly Msg[]): boolean {
   for (let i = fil.length - 2; i >= 0; i--) {
     const m = fil[i]
     if (m.role === 'user') {
-      if (!m.orientation && !estMessageAutomatique(m) && !ACCORD_NU.test(replierAccord(m.content)))
-        return false
+      const deLaPersonne =
+        !m.orientation && !estMessageAutomatique(m) && !estEcritParLApp(m.content)
+      if (deLaPersonne && !ACCORD_NU.test(replierAccord(m.content))) return false
       continue
     }
     const tour = fil.slice(Math.max(0, i - 1), i + 1)
