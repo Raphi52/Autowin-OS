@@ -242,7 +242,7 @@ function profilFictif(racine: string, contenu = PROFIL_FICTIF): void {
   writeFileSync(join(racine, 'entreprise', 'acme', 'identite.json'), contenu)
 }
 
-/** Le même environnement, sans `node` dans le PATH : git et sh restent joignables, node non. */
+/** Le même environnement, sans les répertoires qui fournissent `node` dans le PATH. */
 function envSansNode(): NodeJS.ProcessEnv {
   const env = envPropre()
   const cles = Object.keys(env).filter((cle) => cle.toUpperCase() === 'PATH')
@@ -359,15 +359,17 @@ describe('.githooks/pre-commit : nom ou terme d entreprise, cas limites', () => 
     profilFictif(racine)
     ecrire('src/main/autre.ts', PROPRE)
     git('add', 'src/main/autre.ts')
-    const env = envSansNode()
-    const sonde = spawnSync('sh', ['-c', 'command -v node'], { env, encoding: 'utf8' })
+    const options = { cwd: racine, env: envSansNode(), encoding: 'utf8' } as const
+    // Sous Windows, Git sait lancer le shell de ses crochets même si sh n'est pas dans le PATH.
+    const sonde = spawnSync(
+      'git',
+      ['-c', 'alias.sonde-node=!command -v node || echo absent', 'sonde-node'],
+      options
+    )
     expect(sonde.error).toBeUndefined()
-    expect(sonde.status, 'node doit être introuvable avec ce PATH').not.toBe(0)
-    const r = spawnSync('git', ['commit', '-q', '-m', 'propre'], {
-      cwd: racine,
-      encoding: 'utf8',
-      env
-    })
+    expect(sonde.status, sonde.stderr).toBe(0)
+    expect(sonde.stdout.trim(), 'node doit être introuvable avec ce PATH').toBe('absent')
+    const r = spawnSync('git', ['commit', '-q', '-m', 'propre'], options)
     expect(r.status, String(r.stderr)).toBe(0)
     expect(String(r.stderr)).toMatch(/pré-envoi/)
   })
