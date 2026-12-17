@@ -10,6 +10,10 @@
  * persiste le message utilisateur et demande à l'écran de relire la conversation active.
  */
 
+import { randomUUID } from 'node:crypto'
+import type { AttachmentMeta } from '../store/conversations'
+import { metasDurablesDesPieces } from './pieces-jointes-durables'
+
 export interface FilPourDirective {
   append(
     id: string,
@@ -18,7 +22,7 @@ export interface FilPourDirective {
       content: string
       orientation?: boolean
       avantLaReponseEnCours?: boolean
-      attachments?: Array<{ name: string; mimeType: string; size: number; thumbnail?: string }>
+      attachments?: AttachmentMeta[]
     }
   ): {
     messages: ReadonlyArray<{ messageId?: string; role: 'user' | 'assistant'; content: string }>
@@ -29,18 +33,20 @@ export function enregistrerDirectiveDansLeFil(params: {
   conversations: FilPourDirective
   conversationId: string
   texte: string
-  /** Pieces jointes envoyees avec la consigne : stockees en METADONNEES (vignette), comme un message normal. */
-  attachments?: ReadonlyArray<{ name: string; mimeType: string; size: number; thumbnail?: string }>
+  /** Pieces jointes envoyees avec la consigne : stockees en METADONNEES, comme un message normal. */
+  attachments?: Parameters<typeof metasDurablesDesPieces>[0]
   broadcast: (event: { type: 'refresh'; scope: 'chat'; convId: string }) => void
   onError?: (error: unknown) => void
 }): string | undefined {
   const texte = params.texte.trim()
-  const attachments = (params.attachments ?? []).map((piece) => ({
-    name: piece.name,
-    mimeType: piece.mimeType,
-    size: piece.size,
-    ...(piece.thumbnail ? { thumbnail: piece.thumbnail } : {})
-  }))
+  // L'original sur le disque, comme pour un message normal : le tour en cours lit un chemin temporaire, mais
+  // le tour suivant et une reprise après redémarrage ne relisent que le fil. Rangé à part du tour : une
+  // consigne n'en ouvre pas.
+  const attachments = metasDurablesDesPieces(
+    params.attachments ?? [],
+    params.conversationId,
+    `consigne-${randomUUID()}`
+  )
   if (!texte && attachments.length === 0) return undefined
   try {
     const conversation = params.conversations.append(params.conversationId, {

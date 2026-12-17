@@ -428,6 +428,21 @@ function commandesDuTour(events: readonly TurnJournalEvent[]): CommandeDuTour[] 
   return commandes
 }
 
+/**
+ * Les captures que ces commandes avaient rendues : le journal du tour les garde en entier. Une ligne
+ * illisible s'écarte sans bruit : il manque alors une capture, pas tout le tour.
+ */
+function capturesDesCommandes(events: readonly TurnJournalEvent[]): Attachment[] {
+  return events.flatMap(({ kind, attachments }) => {
+    if (kind !== 'result' || !attachments) return []
+    try {
+      return guardAttachments(attachments)
+    } catch {
+      return []
+    }
+  })
+}
+
 /** Le texte que les réponses précédentes du tour ont laissé au fil. */
 function texteDesReponsesPrecedentes(
   events: readonly TurnJournalEvent[],
@@ -468,6 +483,7 @@ export function tourCoupeParLeQuota(
     modele: call.modele,
     dejaDit: texteDesReponsesPrecedentes(events, call.iteration),
     commandes: commandesDuTour(events),
-    consignes
+    consignes,
+    pieces: capturesDesCommandes(events)
   }
 }

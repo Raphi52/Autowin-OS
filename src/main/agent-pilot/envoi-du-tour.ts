@@ -30,6 +30,7 @@ import type { ContexteDuTour } from './contexte-du-tour'
 import { ajouterLaDepense } from './etat-du-tour'
 import { iterationDuTour, type IterationDuTour } from './iteration-du-tour'
 import { REJECTED_QUESTION_MARKER } from './jetons-de-commande'
+import { ajouterLesCaptures, piecesDuFilEntier } from './pieces-jointes-du-fil'
 import { masquerLesQuestionsPosees } from '../../shared/balise-question'
 import {
   poserLeReleveDuTour,
@@ -80,11 +81,9 @@ export async function appelDuModele(
     noterUnGeste,
     timer
   } = tour
-  const iterationAttachments = [
-    ...(i === 0 ? (currentAttachments ?? []) : []),
-    ...etat.commandAttachments
-  ]
+  const nouvellesCaptures = etat.commandAttachments
   etat.commandAttachments = []
+  etat.capturesDuTour = ajouterLesCaptures(etat.capturesDuTour, nouvellesCaptures)
   /**
    * LE FIL N'EST PAS REPAYÉ À CHAQUE ITÉRATION.
    *
@@ -103,14 +102,27 @@ export async function appelDuModele(
   // Le compte choisi peut revenir au milieu du tour : lui non plus n'a pas vu ce que le relais a fait.
   if (!reprisePorteLeFil && etat.basculesDites.size) poserLeReleveDuTour(tour)
   const segmentsAEnvoyer = reprisePorteLeFil ? convo.slice(etat.segmentsDejaEnvoyes) : convo
-  etat.segmentsDejaEnvoyes = convo.length
+  /*
+   * LES PIÈCES SUIVENT LE TEXTE. Le fil entier part avec toutes les siennes, captures du tour comprises ;
+   * une session qui le porte ne reçoit que les captures neuves. L'ouverture du tour compte comme un fil
+   * entier même sous une session héritée : le CLI efface les fichiers remis à la fin de chaque appel, et la
+   * session d'un message passé n'en garde que le chemin.
+   */
+  const ouvertureDejaEnvoyee = etat.segmentsDejaEnvoyes > 0
+  const messageAEnvoyer = (segments: string[], pieces: Message['attachments'] = []): Message => ({
+    role: 'user',
+    content: `${segments.map(baliserRelanceAutomatique).join('\n\n')}\n\n(Réponds à l'utilisateur / agis.)`,
+    ...(pieces.length ? { attachments: pieces } : {})
+  })
   const messages: Message[] = [
-    {
-      role: 'user',
-      content: `${segmentsAEnvoyer.map(baliserRelanceAutomatique).join('\n\n')}\n\n(Réponds à l'utilisateur / agis.)`,
-      ...(iterationAttachments.length ? { attachments: iterationAttachments } : {})
-    }
+    messageAEnvoyer(
+      segmentsAEnvoyer,
+      reprisePorteLeFil && ouvertureDejaEnvoyee
+        ? nouvellesCaptures
+        : piecesDuFilEntier(currentAttachments, etat.capturesDuTour)
+    )
   ]
+  etat.segmentsDejaEnvoyes = convo.length
   let contextBlocks = contextBlocksDuTour()
   const relais: RelaisDeLEnvoi = {
     refusees: new Set(),
@@ -256,7 +268,10 @@ export async function appelDuModele(
     if (bilan.action) etat.actionNativeCeTour = true
   }
   // Une consigne tapée pendant l'attente est déjà dans le fil du tour : la boucle vient de l'y mettre.
-  if (coupe) convo.push(...rappelDuTourCoupe(coupe).filter((ligne) => !convo.includes(ligne)))
+  if (coupe) {
+    convo.push(...rappelDuTourCoupe(coupe).filter((ligne) => !convo.includes(ligne)))
+    etat.capturesDuTour = ajouterLesCaptures(etat.capturesDuTour, coupe.pieces)
+  }
   const commandeDejaFaite =
     coupe && reprendreLesCommandes(coupe, { etat, catalogue: catalog, iteration: i, emit })
   /**
@@ -271,7 +286,7 @@ export async function appelDuModele(
    *
    * Le message renvoyé est `convo` ENTIER : blocs d'ouverture refaits sans reprise (historique
    * complet, état entier au lieu d'un diff) + tous les échanges déjà faits dans ce tour, qu'une
-   * itération reprise n'envoyait plus puisque la session les portait.
+   * itération reprise n'envoyait plus puisque la session les portait — et, avec eux, leurs pièces jointes.
    */
   const repartirSansSession = (): void => {
     etat.sessionEnCours = undefined
@@ -291,10 +306,7 @@ export async function appelDuModele(
       etat.blocsInitiauxAmputes = false
     }
     etat.segmentsDejaEnvoyes = convo.length
-    messages[0] = {
-      ...messages[0],
-      content: `${convo.map(baliserRelanceAutomatique).join('\n\n')}\n\n(Réponds à l'utilisateur / agis.)`
-    }
+    messages[0] = messageAEnvoyer(convo, piecesDuFilEntier(currentAttachments, etat.capturesDuTour))
     contextBlocks = contextBlocksDuTour()
     options.contextBlocks = contextBlocks
   }

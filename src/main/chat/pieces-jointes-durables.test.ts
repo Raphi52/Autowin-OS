@@ -116,6 +116,28 @@ describe('pièces jointes durables — du message d’origine au tour d’une br
     expect(pieces.map((piece) => piece.name)).toEqual(['autre.png'])
   })
 
+  it('deux captures collées sous le même nom retrouvent chacune leur original', () => {
+    const racine = base()
+    const contenus = ['premiere', 'seconde'].map((t) => Buffer.from(t).toString('base64'))
+    const collee = (content: string): (typeof envoyees)[number] => ({
+      ...envoyees[0]!,
+      name: 'image.png',
+      content
+    })
+    const metas = metasDurablesDesPieces(contenus.map(collee), 'conv-src', 'tour-1', racine)
+    const transmises = contenus.map(() => ({
+      ...collee(MINIATURE),
+      name: 'image.png (miniature)'
+    }))
+    const pieces = piecesJointesPourLeModele(transmises, metas, {
+      messageCourant: false,
+      base: racine
+    })
+    expect(pieces.map(({ name, content }) => [name, content])).toEqual(
+      contenus.map((content) => ['image.png', content])
+    )
+  })
+
   it('un original effacé retombe sur ce qui a été transmis, sans faire échouer le tour', () => {
     const racine = base()
     const { metas } = brancheDuMessage(racine)
