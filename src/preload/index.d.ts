@@ -346,10 +346,10 @@ interface ChatApi {
   mascotteAffichee: () => Promise<boolean>
   afficherMascotte: (affichee: boolean) => Promise<boolean>
   /** Le style de la mascotte du bureau : le magicien ou la bille basique. */
-  styleMascotte: () => Promise<'magicien' | 'basique' | 'machine' | 'panda'>
+  styleMascotte: () => Promise<'magicien' | 'basique' | 'machine' | 'panda' | 'claude'>
   choisirStyleMascotte: (
-    style: 'magicien' | 'basique' | 'machine' | 'panda'
-  ) => Promise<'magicien' | 'basique' | 'machine' | 'panda'>
+    style: 'magicien' | 'basique' | 'machine' | 'panda' | 'claude'
+  ) => Promise<'magicien' | 'basique' | 'machine' | 'panda' | 'claude'>
   themeMascotte: (theme: string) => Promise<boolean>
   /** La vraie page de la mascotte, pour l'accueil d'un fil vide. */
   mascottePage: () => Promise<{ html: string; largeur: number; hauteur: number }>

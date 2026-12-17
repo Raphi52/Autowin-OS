@@ -181,6 +181,7 @@ describe('preparerLeDossierDuTour — une copie par fil d’AutoWinOS', () => {
       ouvrir?: () => Promise<Ouverture>
       rienAEcrire?: boolean
       aLaDemande?: boolean
+      publicationAuto?: boolean
     } = {}
   ): {
     issue: ReturnType<typeof preparerLeDossierDuTour>
@@ -195,6 +196,7 @@ describe('preparerLeDossierDuTour — une copie par fil d’AutoWinOS', () => {
       actif: options.actif ?? true,
       rienAEcrire: options.rienAEcrire ?? false,
       aLaDemande: options.aLaDemande ?? false,
+      publicationAuto: options.publicationAuto ?? true,
       ouvrirCopie: async () => {
         ouvertures += 1
         return options.ouvrir ? options.ouvrir() : OUVERTE
@@ -225,6 +227,37 @@ describe('preparerLeDossierDuTour — une copie par fil d’AutoWinOS', () => {
     expect(essai.annonces).toHaveLength(1)
     expect(essai.annonces[0]).toContain(COPIE)
     expect(essai.annonces[0]).not.toContain('\n')
+  })
+
+  it('Publication auto éteinte : l’annonce ne promet pas l’entrée dans le dépôt en fin de tour', async () => {
+    const store = new ConversationStore(() => 1000)
+    const id = store.create({ title: 'T', provider: 'claude', projectPath: DEPOT }).id
+
+    const allumee = preparer(store, id)
+    expect(await allumee.issue).toBe('ouverte')
+    expect(allumee.annonces[0]).toContain('entrent dans AutoWinOS à la fin de chaque tour')
+
+    const autre = store.create({ title: 'T', provider: 'claude', projectPath: DEPOT }).id
+    const eteinte = preparer(store, autre, { publicationAuto: false })
+    expect(await eteinte.issue).toBe('ouverte')
+    expect(eteinte.annonces[0]).not.toContain('à la fin de chaque tour')
+    expect(eteinte.annonces[0]).toContain(
+      'ses changements restent dans cette copie : ils n’entrent dans AutoWinOS qu’avec la Publication auto allumée (panneau Git).'
+    )
+  })
+
+  it('Publication auto éteinte : la copie reprise ne promet pas non plus l’entrée en fin de tour', async () => {
+    const store = new ConversationStore(() => 1000)
+    const id = store.create({ title: 'T', provider: 'claude', projectPath: DEPOT }).id
+    store.passerDansLaCopie(id, { chemin: COPIE, depot: DEPOT })
+    store.revenirDeLaCopie(id)
+
+    const essai = preparer(store, id, { publicationAuto: false })
+
+    expect(await essai.issue).toBe('reprise')
+    expect(essai.annonces[0]).toContain('reprend sa propre copie')
+    expect(essai.annonces[0]).not.toContain('à la fin de chaque tour')
+    expect(essai.annonces[0]).toContain('qu’avec la Publication auto allumée')
   })
 
   it('un nouveau fil sans dossier naît dans sa copie', async () => {
@@ -722,18 +755,31 @@ describe('annonce de la copie ouverte en plein tour — le travail déjà écrit
   const chemin = resolve('/donnees/copies-de-taches/conv-1')
 
   it('sans fichier repris, l’annonce reste celle d’avant', () => {
-    expect(annonceDeCopieOuverteALaPremiereEcriture(depot, chemin)).toBe(
+    expect(annonceDeCopieOuverteALaPremiereEcriture(depot, chemin, true)).toBe(
       `📂 Ce fil vient d'ouvrir sa propre copie de Projet (${chemin}), juste avant sa première modification du code : ses changements entrent dans Projet à la fin de chaque tour.`
     )
-    expect(annonceDeCopieOuverteALaPremiereEcriture(depot, chemin, [])).not.toContain('reprend')
+    expect(annonceDeCopieOuverteALaPremiereEcriture(depot, chemin, true, [])).not.toContain(
+      'reprend'
+    )
+  })
+
+  it('Publication auto éteinte : l’annonce dit que le travail reste dans la copie', () => {
+    expect(annonceDeCopieOuverteALaPremiereEcriture(depot, chemin, false)).toBe(
+      `📂 Ce fil vient d'ouvrir sa propre copie de Projet (${chemin}), juste avant sa première modification du code : ses changements restent dans cette copie : ils n’entrent dans Projet qu’avec la Publication auto allumée (panneau Git).`
+    )
+    const reprise = annonceDeCopieOuverteALaPremiereEcriture(depot, chemin, false, ['a.cs'])
+    expect(reprise).toContain(
+      'Ce tour avait déjà modifié le fichier a.cs directement dans Projet : la copie le reprend avec le reste de son travail.'
+    )
+    expect(reprise).not.toContain('entrera')
   })
 
   it('nomme le fichier repris, ou les premiers puis le total', () => {
-    expect(annonceDeCopieOuverteALaPremiereEcriture(depot, chemin, ['a.cs'])).toContain(
+    expect(annonceDeCopieOuverteALaPremiereEcriture(depot, chemin, true, ['a.cs'])).toContain(
       'Ce tour avait déjà modifié le fichier a.cs directement dans Projet : la copie le reprend, et il entrera avec le reste de son travail.'
     )
     const sept = ['1.cs', '2.cs', '3.cs', '4.cs', '5.cs', '6.cs', '7.cs']
-    expect(annonceDeCopieOuverteALaPremiereEcriture(depot, chemin, sept)).toContain(
+    expect(annonceDeCopieOuverteALaPremiereEcriture(depot, chemin, true, sept)).toContain(
       'les 7 fichiers 1.cs, 2.cs, 3.cs, 4.cs, 5.cs et 2 autre(s) directement dans Projet : la copie les reprend, et ils entreront'
     )
   })

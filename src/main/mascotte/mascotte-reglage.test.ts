@@ -103,3 +103,13 @@ describe('la machine suit le thème NieR (conv-346)', () => {
     expect(styleAffiche('magicien', null)).toBe('magicien')
   })
 })
+
+describe('le crabe de Claude suit les thèmes Claude', () => {
+  it('Ninja Claude et Vanilla Claude montrent le crabe, sans toucher au style gardé', async () => {
+    const { styleAffiche, estUnStyleMascotte } = await import('./mascotte-reglage')
+    expect(styleAffiche('magicien', 'ninja-claude')).toBe('claude')
+    expect(styleAffiche('panda', 'vanilla-claude')).toBe('claude')
+    expect(styleAffiche('panda', 'nebuleuse-verre')).toBe('panda')
+    expect(estUnStyleMascotte('claude')).toBe(true)
+  })
+})

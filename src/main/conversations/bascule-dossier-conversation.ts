@@ -312,31 +312,46 @@ function annonceDuRefusDOuverture(
 
 export type IssueDuPassage = 'rien' | 'ouverte' | 'reprise' | 'revenu' | 'refusee' | 'a-la-demande'
 
+/**
+ * CE QUE DEVIENNENT LES CHANGEMENTS D'UNE COPIE. Ils n'entrent dans le dépôt en fin de tour que si la
+ * Publication auto est allumée (`publishChatTurn`, src/main/app/os.ts) : éteinte, la porte du fil ne
+ * passe pas et le travail reste dans la copie. Promettre l'entrée sans elle faisait croire à l'utilisateur
+ * que l'app relancée porterait déjà le travail du fil.
+ */
+function devenirDesChangements(projet: string, publicationAuto: boolean): string {
+  return publicationAuto
+    ? `ses changements entrent dans ${projet} à la fin de chaque tour.`
+    : `ses changements restent dans cette copie : ils n’entrent dans ${projet} qu’avec la Publication auto allumée (panneau Git).`
+}
+
 /** Au-delà, l'annonce donne le total : la liste entière noierait la ligne. */
 const FICHIERS_REPRIS_NOMMES = 5
 
 /**
  * L'annonce d'une copie ouverte en plein tour, juste avant la première écriture dans le code. `repris` : les fichiers
  * que le tour avait déjà écrits dans le dossier partagé, que la copie a repris ; ils sont nommés, pour que leur
- * entrée dans la branche ne soit jamais une surprise.
+ * entrée dans la branche ne soit jamais une surprise. `publicationAuto` : l'état de la Publication auto au moment
+ * de l'annonce, qui décide si ce travail entre dans le dépôt en fin de tour.
  */
 export function annonceDeCopieOuverteALaPremiereEcriture(
   depot: string,
   chemin: string,
+  publicationAuto: boolean,
   repris: readonly string[] = []
 ): string {
   const projet = basename(depot)
-  const ouverture = `📂 Ce fil vient d'ouvrir sa propre copie de ${projet} (${chemin}), juste avant sa première modification du code : ses changements entrent dans ${projet} à la fin de chaque tour.`
+  const ouverture = `📂 Ce fil vient d'ouvrir sa propre copie de ${projet} (${chemin}), juste avant sa première modification du code : ${devenirDesChangements(projet, publicationAuto)}`
   if (repris.length === 0) return ouverture
   const nommes = repris.slice(0, FICHIERS_REPRIS_NOMMES).join(', ')
   const reste =
     repris.length > FICHIERS_REPRIS_NOMMES
       ? ` et ${repris.length - FICHIERS_REPRIS_NOMMES} autre(s)`
       : ''
-  const suite =
-    repris.length > 1
-      ? `les ${repris.length} fichiers ${nommes}${reste} directement dans ${projet} : la copie les reprend, et ils entreront`
-      : `le fichier ${nommes} directement dans ${projet} : la copie le reprend, et il entrera`
+  const plusieurs = repris.length > 1
+  const entree = publicationAuto ? (plusieurs ? ', et ils entreront' : ', et il entrera') : ''
+  const suite = plusieurs
+    ? `les ${repris.length} fichiers ${nommes}${reste} directement dans ${projet} : la copie les reprend${entree}`
+    : `le fichier ${nommes} directement dans ${projet} : la copie le reprend${entree}`
   return `${ouverture} Ce tour avait déjà modifié ${suite} avec le reste de son travail.`
 }
 
@@ -365,6 +380,8 @@ export async function preparerLeDossierDuTour(entree: {
   rienAEcrire?: boolean
   /** La copie neuve attend la première écriture du tour au lieu de s'ouvrir maintenant. */
   aLaDemande?: boolean
+  /** La Publication auto est allumée : elle seule fait entrer le travail de la copie dans le dépôt en fin de tour. */
+  publicationAuto: boolean
   /** L'ouverture de la primitive (`ouvrirLaCopieDeTache`), câblée par `chat.ts` : son résultat exact, motif compris. */
   ouvrirCopie: () => Promise<OuvertureDeCopie>
   passer: (copie: { chemin: string; depot: string }) => void
@@ -394,7 +411,7 @@ export async function preparerLeDossierDuTour(entree: {
   if (notee && memeCheminSurDisque(notee.depot, depotPartage) && existe(notee.chemin)) {
     entree.passer({ chemin: notee.chemin, depot: depotPartage })
     entree.annoncer(
-      `📂 Ce fil reprend sa propre copie de ${basename(depotPartage)} (${notee.chemin}) : ses changements entrent dans ${basename(depotPartage)} à la fin de chaque tour.`
+      `📂 Ce fil reprend sa propre copie de ${basename(depotPartage)} (${notee.chemin}) : ${devenirDesChangements(basename(depotPartage), entree.publicationAuto)}`
     )
     return 'reprise'
   }
@@ -413,7 +430,7 @@ export async function preparerLeDossierDuTour(entree: {
   // la session. Mesuré sur le CLI Claude 2.1.319 : une session se reprend par son identifiant depuis un
   // autre dossier (réponse ANANAS-7, exit 0). La session suit donc le fil dans sa copie, au tour.
   entree.annoncer(
-    `📂 Ce fil travaille maintenant dans sa propre copie de ${basename(depotPartage)} (${ouverte.chemin}) : ses changements entrent dans ${basename(depotPartage)} à la fin de chaque tour.`
+    `📂 Ce fil travaille maintenant dans sa propre copie de ${basename(depotPartage)} (${ouverte.chemin}) : ${devenirDesChangements(basename(depotPartage), entree.publicationAuto)}`
   )
   return 'ouverte'
 }

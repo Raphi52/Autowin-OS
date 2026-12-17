@@ -278,6 +278,7 @@ describe('un fil rangé dans un dépôt tiers — ouverture de sa copie au débu
       depotPartage: estUnDepotGit(autreDepot.depot) ? autreDepot.depot : null,
       actif: true,
       rienAEcrire: false,
+      publicationAuto: true,
       ouvrirCopie: () =>
         ouvrirLaCopieDuFilPourLeTour({
           dossierDeDonnees,
@@ -305,6 +306,7 @@ describe('un fil rangé dans un dépôt tiers — ouverture de sa copie au débu
       depotPartage: autreDepot.depot,
       actif: true,
       rienAEcrire: true,
+      publicationAuto: true,
       ouvrirCopie: async () => {
         throw new Error('une question seule ne doit ouvrir aucune copie')
       },
