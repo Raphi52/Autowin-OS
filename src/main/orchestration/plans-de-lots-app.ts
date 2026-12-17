@@ -30,6 +30,7 @@ import {
   texteCoutAttendu
 } from '../../shared/plan-de-lots-couts'
 import { fichiersBloquesParLaBase } from '../../shared/plan-de-lots-preuves'
+import { estMurDeQuota } from '../../shared/reprise-quota'
 import {
   adopterLotRepris,
   clorePlan,
@@ -153,6 +154,11 @@ export interface DepsPlans {
    * prévient personne, le plan revérifie lui-même. Défaut : `setTimeout` qui ne retient pas l'app.
    */
   planifier?: (rappel: () => void, delaiMs: number) => void
+  /**
+   * Combien de comptes répondraient maintenant (`ProviderRegistry.comptesLibres`). Absent : un lot coupé
+   * par le quota suspend le plan.
+   */
+  comptesLibres?: () => Promise<number>
   /** Prévient l'écran (tableau d'avancement). */
   signaler?: () => void
   stockage?: {
@@ -261,6 +267,11 @@ export class CoordinateurDesPlans {
   readonly #rangsDuReveil = new Map<string, { planId: string; rangs: number[] }>()
   /** Réceptions déjà rappelées une fois : « plan:rang:fin ». */
   readonly #rappels = new Set<string>()
+  /**
+   * « plan:rang » → relances encore permises à ce lot après un compte vide : le nombre de comptes libres
+   * à sa première coupure. Un compte qui se dit libre et refuse quand même ne fait pas tourner le lot.
+   */
+  readonly #relancesSurUnCompte = new Map<string, number>()
   /** Un rappel de pause est déjà prévu (`#revoirLaPause`) : un seul à la fois. */
   #pauseRevue = false
 
@@ -552,6 +563,7 @@ export class CoordinateurDesPlans {
     if ('erreur' in plan) return { ok: false, erreur: plan.erreur }
     const r = reprendrePlan(plan, this.#tourActif)
     if (!r.ok) return { ok: false, erreur: r.erreur }
+    for (const { rang } of plan.lots) this.#relancesSurUnCompte.delete(`${plan.id}:${rang}`)
     const { apres } = await this.#appliquer(r.plan)
     return { ok: true, plan: apres, detail: bilanDuPlan(apres).texte }
   }
@@ -759,6 +771,7 @@ export class CoordinateurDesPlans {
       }
       // Consigner AVANT l’ordre. Une publication ou la fin d’un autre lot peut arriver pendant l’envoi.
       this.#poser(note.plan)
+      if (await this.#relancerSurUnAutreCompte(note.plan, note.lot)) return
       if (note.lot.etat === 'attend-publication') {
         await this.#demanderLeCommit(
           note.plan,
@@ -773,6 +786,42 @@ export class CoordinateurDesPlans {
     } catch (e) {
       this.#journal(`fin de tour de ${fil} non traitée`, e)
     }
+  }
+
+  /**
+   * UN LOT COUPÉ PAR LE QUOTA REPART TANT QU'UN COMPTE RÉPOND. Le plan s'arrêtait au premier compte vide
+   * et attendait « Reprendre », alors qu'un relancement part seul sur la cible suivante (`registry.ts`).
+   * Rend vrai quand la coupure est réglée : il n'y a alors rien à rendre au chef. Plus aucun compte, ou
+   * relances épuisées : le plan reste suspendu, comme avant.
+   */
+  async #relancerSurUnAutreCompte(plan: PlanDeLots, lot: LotDuPlan): Promise<boolean> {
+    const cle = `${plan.id}:${lot.rang}`
+    if (lot.etat !== 'echec' || !estMurDeQuota(lot.raison)) {
+      this.#relancesSurUnCompte.delete(cle)
+      return false
+    }
+    if (plan.statut !== 'suspendu-quota' || plan.suspension || !this.#deps.comptesLibres)
+      return false
+    let libres = 0
+    try {
+      libres = await this.#deps.comptesLibres()
+    } catch (e) {
+      this.#journal(`comptes illisibles : le plan ${plan.id} reste suspendu`, e)
+    }
+    // Deux lots coupés au même moment : la reprise demandée pour l'un a pu relancer l'autre.
+    const actuel = this.#plan(plan.id)
+    const encore = actuel?.lots.find((l) => l.rang === lot.rang)
+    if (!actuel || encore?.etat !== lot.etat || encore.fin !== lot.fin) return true
+    const permises = this.#relancesSurUnCompte.get(cle) ?? libres
+    if (actuel.statut !== 'suspendu-quota' || !libres || !permises) return false
+    const r = reprendrePlan(actuel, this.#tourActif)
+    if (!r.ok) return false
+    this.#relancesSurUnCompte.set(cle, permises - 1)
+    this.#journal(
+      `lot ${lot.rang} du plan ${plan.id} relancé : son compte est vide, un autre répond`
+    )
+    await this.#appliquer(r.plan)
+    return true
   }
 
   /**

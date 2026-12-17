@@ -77,6 +77,7 @@ type Banc = {
   traces: { chemin: string; steps: unknown[] }[]
   sections: { chemin: string; phases: unknown; options: unknown }[]
   clotures: { chemin: string; statut: string; note: string }[]
+  journal: { chemin: string; ligne: string }[]
   oublis: string[]
   diffusions: Record<string, unknown>[]
   evenementsJournal: { turnId: string; event: unknown }[]
@@ -85,6 +86,8 @@ type Banc = {
 type Reglages = {
   /** Ce que rend `runTask` ; par defaut un succes vert. */
   resultat?: () => Promise<typeof RESULTAT_VERT>
+  /** Etapes emises par `runTask` apres celle de base. */
+  etapes?: unknown[]
   /** Cycles de vie emis pendant `runTask`. */
   cyclesDeVie?: unknown[]
   /** Reglement tardif emis apres la fin de `runTask`. */
@@ -111,6 +114,7 @@ function banc(reglages: Reglages = {}): {
     traces: [],
     sections: [],
     clotures: [],
+    journal: [],
     oublis: [],
     diffusions: [],
     evenementsJournal: []
@@ -142,6 +146,7 @@ function banc(reglages: Reglages = {}): {
       const onLifecycle = args[11] as (e: unknown) => void
       const onLate = args[13] as (u: unknown) => void
       onStep({ step: 'exec', text: 'un pas', evidence: [], artifacts: [] })
+      for (const etape of reglages.etapes ?? []) onStep(etape)
       const cycles = reglages.cyclesDeVie ?? [
         { stage: 'closure', runId: etatRepris.runId, closure: { status: 'green' } }
       ]
@@ -196,6 +201,7 @@ function banc(reglages: Reglages = {}): {
       observe.ordre.push('closeConvRun')
       observe.clotures.push({ chemin, statut, note })
     },
+    noterAuJournal: (chemin: string, ligne: string) => observe.journal.push({ chemin, ligne }),
     phasesAvecJuge: (phases: unknown, juge: unknown) => ({ phases, juge }),
     persistOrchestrationStep: () => {},
     persistOrchestrationPhaseStart: () => {},
@@ -470,6 +476,19 @@ describe('relance d un run reprenable — les effets, pas le texte', () => {
     expect(b.observe.ordre.lastIndexOf('saveConvRunTrace')).toBeLessThan(
       b.observe.ordre.indexOf('closeConvRun')
     )
+  })
+
+  it('note au Journal du RUN.md une bascule de compte, et elle seule', async () => {
+    const b = banc({
+      etapes: [
+        { step: 'gate', role: 'gate', detail: 'clôture autorisée' },
+        { step: 'gate', role: 'gate', detail: 'Compte « A » vide → suite sur « B »', bascule: true }
+      ]
+    })
+    await b.relance()
+    expect(b.observe.journal).toEqual([
+      { chemin: 'C:/runs/RUN.md', ligne: 'Compte « A » vide → suite sur « B »' }
+    ])
   })
 
   /** L autre moitie du `toHaveLength(3)` : la trace est sauvee sur l ECHEC aussi. */

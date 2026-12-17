@@ -552,16 +552,33 @@ function rapportClos(md: string, status: RunFileStatus, journalLine: string): st
   return md
 }
 
+/** Pose une ligne datée en tête du Journal ; un RUN.md sans Journal reste tel quel. */
+function avecLigneAuJournal(md: string, ligne: string): string {
+  const journal = bornesDeSection(md, 'Journal')
+  if (!journal) return md
+  return `${md.slice(0, journal.corps)}\n[${jourLocal(new Date())}] ${ligne}${md.slice(journal.corps)}`
+}
+
+/**
+ * UNE LIGNE AU JOURNAL D'UN RUN EN COURS, la plus récente en tête comme à la clôture. Le Journal ne
+ * recevait que l'ouverture et la clôture : un changement de compte fait au milieu n'y laissait rien.
+ */
+export function noterAuJournal(path: string, ligne: string): void {
+  try {
+    const uneLigne = ligne.replace(/\s+/g, ' ').trim()
+    writeFileSync(path, avecLigneAuJournal(readFileSync(path, 'utf8'), uneLigne), 'utf8')
+  } catch {
+    /* au mieux, comme le reste du RUN.md : la ligne manque, le run continue */
+  }
+}
+
 /** Texte d'un RUN.md une fois clos : partagé par la clôture synchrone et la réconciliation. */
 function texteClos(md: string, status: RunFileStatus, journalLine: string): string {
   // Le cochage auto de « le juge valide … » est retiré avec la case elle-même : il cochait un
   // pseudo-critère au moment où le statut le disait déjà. Une DoD RÉELLE, elle, n'est jamais cochée
   // par la clôture — c'est à celui qui produit la preuve de la cocher, sinon la case ne prouve rien.
   return rapportClos(
-    md
-      .replace(/^status: open/m, `status: ${status}`)
-      .replace(/^## Journal$/m, `## Journal`)
-      .replace(/(## Journal\n)/, `$1[${jourLocal(new Date())}] ${journalLine}\n`),
+    avecLigneAuJournal(md.replace(/^status: open/m, `status: ${status}`), journalLine),
     status,
     journalLine
   )

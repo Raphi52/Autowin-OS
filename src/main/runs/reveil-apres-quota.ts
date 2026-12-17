@@ -10,6 +10,9 @@
  * (`resumeAfter <= demarrageMs`) a été relancé par lui ; tout mur échu APRÈS est à ce module. Le même
  * instant `demarrageMs` sert aux deux, sinon un run tomberait entre eux ou partirait deux fois.
  *
+ * L'heure n'est plus attendue quand un compte s'est libéré avant (`cibleLibre`) : un run n'est suspendu
+ * que parce que TOUS les comptes étaient vides, et l'arrivée d'un seul suffit à le reprendre.
+ *
  * La relance passe par le MÊME chemin que « Reprendre tout » (preuve de publication, action de
  * reprise, file séquentielle partagée). Elle revérifie l'état AU MOMENT de partir, dans la file : un
  * run déjà relancé à la main, allé au bout ou recoupé par un NOUVEAU mur n'est pas relancé une
@@ -40,6 +43,11 @@ export interface DependancesDuReveil<Etat extends RunSuspenduParQuota> {
   /** File séquentielle partagée avec le démarrage et « Reprendre tout ». */
   mettreEnFile: (tache: () => Promise<void>) => Promise<void>
   relancer: (etat: Etat) => Promise<void>
+  /**
+   * Un compte répondrait-il maintenant, sans rien dépenser ? Absent : seule l'heure annoncée réveille.
+   * Relu à chaque passage, donc au moins tous les quarts d'heure.
+   */
+  cibleLibre?: () => Promise<boolean>
   maintenant?: () => number
   journal?: (message: string) => void
   /**
@@ -62,6 +70,13 @@ export function creerReveilApresQuota<Etat extends RunSuspenduParQuota>(
   const maintenant = deps.maintenant ?? Date.now
   /** Murs déjà réveillés : une replanification ne relance jamais deux fois le même. */
   const reveilles = new Set<string>()
+  /**
+   * Runs déjà repartis avant leur heure. Une seule fois chacun : un compte sans mesure passe pour libre
+   * jusqu'à son refus, et le run, recoupé, repartirait en boucle.
+   */
+  const enAvance = new Set<string>()
+  let sondeEnCours = false
+  let arrete = false
   let minuterie: ReturnType<typeof setTimeout> | undefined
 
   const echeance = (etat: Etat): number | undefined => {
@@ -71,7 +86,41 @@ export function creerReveilApresQuota<Etat extends RunSuspenduParQuota>(
     return resumeAfter + MARGE_APRES_RETOUR_MS
   }
 
-  const reveiller = (etat: Etat): void => {
+  const enAttenteDUnCompte = (etats: readonly Etat[]): Etat[] => {
+    if (!deps.cibleLibre) return []
+    return etats.filter((etat) => {
+      const mur = etat.quotaWall
+      if (!mur || enAvance.has(etat.runId) || reveilles.has(cle(etat))) return false
+      // Déjà échu, ou sans heure, au démarrage : c'est lui qui l'a relancé.
+      return mur.decidedAt > deps.demarrageMs || (mur.resumeAfter ?? 0) > deps.demarrageMs
+    })
+  }
+
+  /**
+   * Le tour qui a lancé ce run finit juste après sa coupure, et son plan de lots peut alors le relancer.
+   * Repartir dans la même seconde mettrait deux agents sur le même travail : d'où la marge.
+   */
+  const assezAncien = (etat: Etat): boolean =>
+    maintenant() >= (etat.quotaWall?.decidedAt ?? 0) + MARGE_APRES_RETOUR_MS
+
+  const chercherUnCompte = async (candidats: readonly Etat[]): Promise<void> => {
+    if (sondeEnCours || !candidats.some(assezAncien)) return
+    sondeEnCours = true
+    try {
+      if (!(await deps.cibleLibre?.()) || arrete) return
+      // Relus après l'attente : l'un d'eux a pu repartir entre-temps.
+      for (const etat of enAttenteDUnCompte(deps.listerRunsReprenables()).filter(assezAncien)) {
+        enAvance.add(etat.runId)
+        reveiller(etat, true)
+      }
+    } catch (erreur) {
+      deps.journal?.(`comptes illisibles, l'heure annoncée fait foi : ${String(erreur)}`)
+    } finally {
+      sondeEnCours = false
+    }
+  }
+
+  const reveiller = (etat: Etat, avantLHeure = false): void => {
     reveilles.add(cle(etat))
     let tente = false
     deps
@@ -82,30 +131,36 @@ export function creerReveilApresQuota<Etat extends RunSuspenduParQuota>(
         if (deps.publicationDejaProuvee(actuel)) return
         if (deps.actionDeReprise(actuel) !== 'relancer') return
         tente = true
-        deps.journal?.(`${actuel.runId} -> reprise automatique : l'heure du quota est passée`)
+        const raison = avantLHeure ? 'un compte répond de nouveau' : "l'heure du quota est passée"
+        deps.journal?.(`${actuel.runId} -> reprise automatique : ${raison}`)
         await deps.relancer(actuel)
       })
       .catch((erreur: unknown) =>
         deps.journal?.(`${etat.runId} -> reprise après quota en échec : ${String(erreur)}`)
       )
       // Un départ tenté garde sa clé même en échec : il a pu coûter. Écarté, il n'a rien coûté.
+      // Écarté AVANT l'heure, il garde son départ à l'heure.
       .finally(() => {
-        if (!tente && deps.surveillerEncore) reveilles.delete(cle(etat))
+        if (!tente && (avantLHeure || deps.surveillerEncore)) reveilles.delete(cle(etat))
       })
   }
 
   const replanifier = (): void => {
     if (minuterie !== undefined) clearTimeout(minuterie)
     minuterie = undefined
+    arrete = false
     const instant = maintenant()
     let prochaine: number | undefined
-    for (const etat of deps.listerRunsReprenables()) {
+    const etats = deps.listerRunsReprenables()
+    for (const etat of etats) {
       const quand = echeance(etat)
       if (quand === undefined) continue
       if (quand <= instant) reveiller(etat)
       else prochaine = prochaine === undefined ? quand : Math.min(prochaine, quand)
     }
-    if (prochaine === undefined && deps.surveillerEncore?.() !== true) return
+    const candidats = enAttenteDUnCompte(etats)
+    void chercherUnCompte(candidats)
+    if (prochaine === undefined && !candidats.length && deps.surveillerEncore?.() !== true) return
     minuterie = setTimeout(
       replanifier,
       Math.min((prochaine ?? Infinity) - instant, PLAFOND_ATTENTE_MS)
@@ -115,6 +170,7 @@ export function creerReveilApresQuota<Etat extends RunSuspenduParQuota>(
   return {
     replanifier,
     arreter: () => {
+      arrete = true
       if (minuterie !== undefined) clearTimeout(minuterie)
       minuterie = undefined
     }

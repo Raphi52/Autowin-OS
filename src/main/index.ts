@@ -174,6 +174,7 @@ import { balayerCopiesDeBaseOrphelines } from './git/comparaison-a-la-base'
 import { interfaceVisible } from './app/startup-gate'
 import {
   closeConvRun,
+  noterAuJournal,
   statutDuRunMd,
   convRunsRoot,
   loadConvRunTrace,
@@ -2581,6 +2582,7 @@ app.whenReady().then(async () => {
     loadConvRunTrace,
     populateConvRunSections,
     closeConvRun,
+    noterAuJournal,
     phasesAvecJuge,
     persistOrchestrationStep,
     persistOrchestrationPhaseStart,
@@ -2633,7 +2635,8 @@ app.whenReady().then(async () => {
   /*
    * RÉVEIL APRÈS LE QUOTA. Un run suspendu par le quota ne repartait qu'au démarrage
    * suivant ou par « Reprendre tout » : app ouverte, il attendait indéfiniment. Même triage et même
-   * file que « Reprendre tout » ; replanifié à chaque nouveau mur noté sur un checkpoint.
+   * file que « Reprendre tout » ; replanifié à chaque nouveau mur noté sur un checkpoint. Il repart
+   * aussi avant l'heure, dès qu'un compte se libère.
    */
   const reveilApresQuota = creerReveilApresQuota<OrchestrationRunState>({
     demarrageMs: instantDuDemarrage,
@@ -2644,6 +2647,7 @@ app.whenReady().then(async () => {
       resumeActionFor(state, defaultProcessIdentity, Date.now(), persistedJournalLastWriteMs),
     mettreEnFile: (tache) => startupResumeQueue.enqueue(tache),
     relancer: (state) => relaunchResumableRun(state),
+    cibleLibre: async () => (await os.registry.comptesLibres()) > 0,
     journal: (message) => console.warn('[resume-orchestration]', message)
   })
   os.onMurDeQuota(() => reveilApresQuota.replanifier())

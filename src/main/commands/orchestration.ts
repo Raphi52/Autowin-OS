@@ -13,7 +13,7 @@ import type { RoleBinding } from '../profil/roles'
 import type { WatchdogMutationClaimsSink } from '../task-manager/types'
 import { classifyRegime, regimePhases } from '../orchestration/task-regime'
 import { phasesAvecJuge } from '../orchestration/orchestration-memoire'
-import { reuseOrCreateConvRun, populateConvRunSections, saveConvRunTrace, closeConvRun, statutDuRunMd, ligneDeClotureDuMoteur, ligneJournalDErreur } from '../runs/conv-runs'
+import { reuseOrCreateConvRun, noterAuJournal, populateConvRunSections, saveConvRunTrace, closeConvRun, statutDuRunMd, ligneDeClotureDuMoteur, ligneJournalDErreur } from '../runs/conv-runs'
 import { randomUUID } from 'node:crypto'
 import type { OrchestrationStep } from '../orchestration/orchestrator'
 import { battementDOrchestration, VERIFY_BATTEMENT_MS, bornerLigneDeVie, EN_REFLEXION } from '../verify/verify-battement'
@@ -327,6 +327,7 @@ export async function executerOrchestration(
             // Le plan du build découpé, relisible AVANT le code et suivi sous-tâche par sous-tâche.
             // Sans découpage, aucune lecture du RUN.md.
             if (runPath) mettreAJourPlanDuRun(runPath, steps)
+            if (runPath && step.bascule && step.detail) noterAuJournal(runPath, step.detail)
             /*
              * LA TRACE SUR DISQUE SUIT LE RUN ÉTAPE PAR ÉTAPE (2026-10-19).
              *

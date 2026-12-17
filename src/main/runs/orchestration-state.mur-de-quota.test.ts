@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -11,10 +11,14 @@ import {
   saveOrchestrationState,
   type OrchestrationRunState
 } from './orchestration-state'
+import { murDeQuotaDuRun } from '../orchestration/orchestrator'
+import { compte, monterBanc, refusClaude } from '../providers/fixtures/banc-de-relais'
+import { instantDeRetourAnnonce } from '../../shared/reprise-quota'
 
 /**
  * RUN SUSPENDU PAR LE MUR DE QUOTA (2026-10-13) : l'acquis payé reste
  * reprenable, l'heure de retour annoncée est notée, et seule la reprise AUTOMATIQUE l'attend.
+ * Depuis que les étapes sont relayées d'un compte à l'autre, un run n'arrive ici que TOUS comptes vides.
  */
 let root: string
 /** Instantané de consommation complet, tel que le superviseur le rend. */
@@ -87,6 +91,44 @@ describe('checkpoint suspendu par le mur de quota', () => {
     // Persisté réellement, pas seulement en mémoire.
     const disque = JSON.parse(readFileSync(join(root, 'run-219bfae8dec4-1.json'), 'utf8'))
     expect(disque.quotaWall.resumeAfter).toBe(RETOUR)
+  })
+
+  it('tous les comptes vides : le refus noté est entier, et l’heure est celle du premier qui revient', async () => {
+    // Le texte réel du registre, replié dans celui de l'étape (`explainRoleFailure`).
+    const banc = monterBanc({
+      comptes: [compte('claude', 'A', 20), compte('codex', 'X', 10)],
+      repondre: ({ compte: id }) => ({
+        erreur: refusClaude(
+          id === 'A'
+            ? "You've hit your weekly limit · resets Oct 16, 4am (Europe/Paris)"
+            : "You've hit your session limit · resets 1pm (Europe/Paris)"
+        )
+      })
+    })
+    vi.useFakeTimers({ now: HEURE_DU_MUR, toFake: ['Date'] })
+    vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    try {
+      const { basculeVers } = await banc.echec()
+      const { message } = await banc.echec({ compteImpose: basculeVers!.compte }, 'codex')
+      const mur = murDeQuotaDuRun(new Error(`Phase build — le rôle subagent : ${message}`))
+      saveOrchestrationState(root, runPaye())
+      await marquerCheckpointCoupeParQuota(
+        root,
+        'run-219bfae8dec4-1',
+        { reason: mur!, resumeAfter: instantDeRetourAnnonce(mur) },
+        {},
+        HEURE_DU_MUR
+      )
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
+    const [relu] = loadOrchestrationStates(root)
+    expect(relu.quotaWall?.reason).toContain('Tous les comptes possibles sont vides')
+    expect(relu.quotaWall?.reason).toContain('A@exemple.fr')
+    expect(relu.quotaWall?.resumeAfter).toBe(RETOUR)
+    expect(repriseAutoRetenueParQuota(relu, RETOUR - 1)).toBe(true)
+    expect(repriseAutoRetenueParQuota(relu, RETOUR)).toBe(false)
   })
 
   it('la reprise automatique attend l’heure annoncée ; sans heure, le redémarrage suffit', () => {

@@ -108,6 +108,20 @@ export function etapeQuiRecoitLesOutilsDuLot(fournisseur: string, opts: SendOpti
   )
 }
 
+/** Le même registre, dont seul l'envoi change : le reste lui est délégué tel quel. */
+export function registreQuiEnvoieAvec<R extends object, E>(
+  registre: R,
+  envoyer: E
+): R & { send: E } {
+  return new Proxy(registre, {
+    get(cible, cle) {
+      if (cle === 'send') return envoyer
+      const valeur = Reflect.get(cible, cle, cible)
+      return typeof valeur === 'function' ? valeur.bind(cible) : valeur
+    }
+  }) as R & { send: E }
+}
+
 interface RegistreQuiEnvoie {
   send(
     id: string,
@@ -167,11 +181,5 @@ export function registreAvecOutilsDuLot<R extends RegistreQuiEnvoie>(
       await serveur.arreter()
     }
   }
-  return new Proxy(registre, {
-    get(cible, cle) {
-      if (cle === 'send') return envoyer
-      const valeur = Reflect.get(cible, cle, cible)
-      return typeof valeur === 'function' ? valeur.bind(cible) : valeur
-    }
-  })
+  return registreQuiEnvoieAvec(registre, envoyer)
 }
