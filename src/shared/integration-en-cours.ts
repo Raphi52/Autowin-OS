@@ -3,6 +3,6 @@ export interface IntegrationEnCours {
   conversationId: string
   /** Quand l'app s'en est chargée (ms). */
   depuis: number
-  /** Les intégrations parties avant elle : elles passent une à la fois. */
+  /** Les intégrations du même projet parties avant elle : elles passent une à la fois. */
   avant: number
 }

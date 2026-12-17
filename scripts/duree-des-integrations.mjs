@@ -8,9 +8,10 @@
  *  - fin du tour : l'événement `done` de `turn-journals/<fil>/<tour>.jsonl` ;
  *  - issue : le commit que l'app pose (auteur « Autowin », `src/main/copies/copie-de-tache.ts`) dans le dépôt du fil,
  *    ou son refus écrit dans le fil (« ⛔ Envoi refusé ») ;
- *  - rang : l'app intègre UN travail à la fois, tous dépôts confondus, dans l'ordre des fins de tour
- *    (`chatTurnPublications`, `src/main/app/os.ts`). Un travail commence donc à sa fin de tour, ou à l'issue du
- *    précédent si elle est plus tardive.
+ *  - rang : l'app intègre UN travail à la fois par projet, dans l'ordre des fins de tour (`chatTurnPublications`,
+ *    `src/main/app/os.ts`). Un travail commence donc à sa fin de tour, ou à l'issue du précédent du même projet si
+ *    elle est plus tardive. Jusqu'à la première ouverture de l'app qui suit l'arrivée de `file-par-projet.ts` dans
+ *    main, la file était unique pour tous les projets : les relevés plus anciens sont lus avec cette règle-là.
  * Les commits posés par un agent pendant son tour ne sont pas des intégrations : les compter avec elles a donné un
  * premier chiffre faux. Deux familles sont comptées à part : un travail dont l'app a redémarré entre la fin du tour
  * et l'issue, et une issue rendue en moins d'une minute, qui n'a joué aucun contrôle (envoi interdit, conflit, ou
@@ -33,12 +34,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { texteDuMessage } from './conversations-sur-disque.mjs'
 
 const REFUS = /^⛔ Envoi refusé/u
+const racine = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 /**
  * Attente et contrôles de chaque issue. `fins` : fins de tour par fil (ms, triées) ; `issues` : `{ fil, a, sorte }` ;
- * `demarrages` : ouvertures de l'app (ms). Une issue sans fin de tour avant elle est ignorée.
+ * `demarrages` : ouvertures de l'app (ms) ; `parProjetDepuis` : quand la file est devenue une par projet (ms).
+ * Une issue sans fin de tour avant elle est ignorée.
  */
-export function reconstituer({ fins, issues, demarrages }) {
+export function reconstituer({ fins, issues, demarrages, parProjetDepuis = Infinity }) {
   const triees = [...issues].sort((x, y) => x.a - y.a)
   const dejaLiees = new Set()
   const liees = []
@@ -51,10 +54,11 @@ export function reconstituer({ fins, issues, demarrages }) {
     dejaLiees.add(cle)
     liees.push({ ...issue, fin, reprise })
   }
-  let libre = 0
+  const libres = new Map()
   return liees.map((issue) => {
-    const debut = Math.max(issue.fin, libre)
-    libre = issue.a
+    const file = issue.fin >= parProjetDepuis ? `projet:${issue.depot}` : 'unique'
+    const debut = Math.max(issue.fin, libres.get(file) ?? 0)
+    libres.set(file, issue.a)
     return { ...issue, attente: debut - issue.fin, controles: issue.a - debut }
   })
 }
@@ -134,6 +138,23 @@ function commitsDeLApp(depot, depuis) {
   }
 }
 
+/** La première ouverture de l'app après l'arrivée de la file par projet dans main ; jamais = Infinity. */
+function debutDesFilesParProjet(depotDeLApp, demarrages) {
+  let arrivee = NaN
+  try {
+    arrivee = Date.parse(
+      execFileSync(
+        'git',
+        ['log', '--diff-filter=A', '--format=%cI', 'main', '--', 'src/main/git/file-par-projet.ts'],
+        { cwd: depotDeLApp, encoding: 'utf8', windowsHide: true }
+      )
+    )
+  } catch {
+    // Pas de dépôt lisible : la file est lue comme unique.
+  }
+  return Math.min(Infinity, ...demarrages.filter((d) => d > arrivee))
+}
+
 function relever(donnees, depuis) {
   const fils = JSON.parse(readFileSync(join(donnees, 'conversations.json'), 'utf8'))
   const depotDuFil = new Map(fils.map((fil) => [fil.id, fil.copieDuFil?.depot ?? fil.projectPath]))
@@ -157,7 +178,8 @@ function relever(donnees, depuis) {
       ...issue,
       depot: basename(depotDuFil.get(issue.fil) ?? '') || 'inconnu'
     })),
-    demarrages
+    demarrages,
+    parProjetDepuis: debutDesFilesParProjet(racine, demarrages)
   }
 }
 
@@ -195,7 +217,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     return rang > 0 ? process.argv[rang + 1] : defaut
   }
   const jours = Number(option('jours', '7'))
-  const racine = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const donnees = option('donnees', join(racine, '.autowin-data', 'autowin-os'))
   if (!(jours > 0) || !existsSync(join(donnees, 'conversations.json'))) {
     console.error(

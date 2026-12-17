@@ -18,8 +18,9 @@ export interface SuiviDesPublications {
   /**
    * Note le début d'une publication ; rend la fonction qui note sa fin. Elle part à chaque fin de tour, même après
    * une simple question : seule celle dont `laisseDuTravail` rend vrai est annoncée par `integrations`.
+   * `projet` est la clé de sa file (`cleDuProjet`) : elle n'attend que celles du même projet.
    */
-  debut(conversationId: string, laisseDuTravail?: Promise<boolean>): () => void
+  debut(conversationId: string, laisseDuTravail?: Promise<boolean>, projet?: string): () => void
   /** Les conversations dont une publication tourne encore, sans doublon. */
   conversations(): string[]
   /** Cette conversation a-t-elle une publication sans issue ? Sans plafond : une longue attente reste une attente. */
@@ -34,10 +35,15 @@ export function creerSuiviDesPublications(
   /** Une intégration annoncée commence ou finit. */
   auChangement: () => void = () => undefined
 ): SuiviDesPublications {
-  const enCours = new Set<{ conversationId: string; depuis: number; annoncee: boolean }>()
+  const enCours = new Set<{
+    conversationId: string
+    depuis: number
+    projet?: string
+    annoncee: boolean
+  }>()
   return {
-    debut(conversationId, laisseDuTravail) {
-      const publication = { conversationId, depuis: maintenant(), annoncee: false }
+    debut(conversationId, laisseDuTravail, projet) {
+      const publication = { conversationId, depuis: maintenant(), projet, annoncee: false }
       enCours.add(publication)
       void laisseDuTravail?.then(
         (oui) => {
@@ -58,9 +64,13 @@ export function creerSuiviDesPublications(
       ]
     },
     enCours: (conversationId) => [...enCours].some((p) => p.conversationId === conversationId),
-    integrations: () =>
-      [...enCours]
-        .filter((p) => p.annoncee)
-        .map(({ conversationId, depuis }, avant) => ({ conversationId, depuis, avant }))
+    integrations: () => {
+      const annoncees = [...enCours].filter((p) => p.annoncee)
+      return annoncees.map(({ conversationId, depuis, projet }, rang) => ({
+        conversationId,
+        depuis,
+        avant: annoncees.slice(0, rang).filter((autre) => autre.projet === projet).length
+      }))
+    }
   }
 }

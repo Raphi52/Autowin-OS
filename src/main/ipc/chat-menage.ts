@@ -8,6 +8,7 @@ import {
 } from '../conversations/menage-des-copies-de-fil'
 import { controleDeLaFusion, titreDeLaReprise } from '../chat/chat-turn-publication'
 import { autorisationDuFil, depotsDesCopiesDeFil, estDepotAutowin } from '../git/git-apres-fil'
+import { cleDuProjet } from '../git/file-par-projet'
 import { defaultGitRunner } from '../runs/run-autoclose'
 import { typerCeQuiPart, typeurTsc } from '../verify/typage-avant-publication'
 import { annonceRefusDuProjet } from '../chat/annonce-commit-local'
@@ -154,7 +155,8 @@ export function demarrerLeMenageDuChat(
             dossierDeDonnees: ensureAutowinAppData(appDataRoot),
             depot,
             reprisesSeules,
-            suivreLaReprise: (fil) => publicationsEnVol.debut(fil, Promise.resolve(true)),
+            suivreLaReprise: (fil) =>
+              publicationsEnVol.debut(fil, Promise.resolve(true), cleDuProjet(depot)),
             titreDuCommit: titreDeLaReprise,
             preparerReprise: async (fil, copie) => {
               // Cette reprise fait entrer la copie dans la branche locale, sans rien envoyer.

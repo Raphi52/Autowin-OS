@@ -102,6 +102,7 @@ import {
   type ChatTurnStart
 } from '../chat/chat-turn-publication'
 import { autorisationDuFil, filsDuCommit } from '../git/git-apres-fil'
+import { cleDuProjet, FileParCle } from '../git/file-par-projet'
 import { estUnPassageDePorte } from '../orchestration/garder-un-essai'
 import { sharedBrainRoot } from '../brain/brain-context'
 import { brainEstUnDepot } from '../brain/brain-paths'
@@ -1194,8 +1195,11 @@ export class AutowinOS {
     return rapport
   }
 
-  /** Une publication de tour de chat à la fois, dans l'ordre des tours : git n'aime pas le parallèle. */
-  private chatTurnPublications: Promise<unknown> = Promise.resolve()
+  /**
+   * Une publication de tour de chat à la fois PAR PROJET, dans l'ordre des tours : git n'aime pas le
+   * parallèle dans un même dépôt. Deux projets ne s'attendent pas : leurs contrôles durent des minutes.
+   */
+  private chatTurnPublications = new FileParCle()
 
   /**
    * Enchaînement auto d'un tour de chat TERMINÉ (voir `chat-turn-publication.ts`). Relit l'interrupteur
@@ -1224,7 +1228,13 @@ export class AutowinOS {
       accord().refus ?? input.refusDePublication?.()
     const refusLocal = (): string | undefined => accord().refusLocal ?? input.refusLocal?.()
     const tour = { ...parametres, refusDePublication, refusLocal }
-    const next = this.chatTurnPublications.then(async () => {
+    // Un tour peut publier dans deux dépôts : le sien, et celui de la copie que son fil a quittée.
+    const depots = [
+      tour.debut.repo,
+      this.conversations.get(tour.conversationId)?.copieDuFil?.depot
+    ].flatMap((depot) => (depot ? [cleDuProjet(depot)] : []))
+    const cles = [...new Set([`fil:${tour.conversationId}`, ...depots])]
+    return this.chatTurnPublications.passer(cles, async () => {
       const refus = refusLocal()
       if (refus)
         return this.refuserLaPublication(
@@ -1313,8 +1323,6 @@ export class AutowinOS {
         return rapportDeLaCopie
       return report ?? rapportDeLaCopie
     })
-    this.chatTurnPublications = next.catch(() => undefined)
-    return next
   }
 
   /** Met à jour la source live du fan-out (appelé par la topology au boot et à chaque changement). */

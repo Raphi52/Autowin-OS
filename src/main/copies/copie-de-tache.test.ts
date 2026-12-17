@@ -756,12 +756,12 @@ describe('entrer — le travail de la copie entre dans la branche, sans toucher 
     expect(await entrer(t)).not.toHaveProperty('nonCommites')
   })
 
-  it('un commit posé sur la branche pendant la fusion à blanc survit à l’entrée, qui refuse et garde la copie', async () => {
+  it('un commit posé sur la branche pendant chaque fusion à blanc survit à l’entrée, qui refuse et garde la copie', async () => {
     const t = await temoin()
     const copie = await ouvrir(t)
     writeFileSync(join(copie, 'a.txt'), 'un\nDEUX\ntrois\n')
     const gitReel = await defaultGitRunner()
-    let autreFilPasse = false
+    let passages = 0
     const resultat = await entrerLeTravailDeLaCopie({
       dossierDeDonnees: t.donnees,
       depot: t.depot,
@@ -769,22 +769,22 @@ describe('entrer — le travail de la copie entre dans la branche, sans toucher 
       sansDistant: true,
       runGit: async (args, cwd, options) => {
         const sortie = await gitReel(args, cwd, options)
-        // Un autre fil publie sur la branche juste après le calcul à blanc, avant l'avance.
-        if (!autreFilPasse && args[0] === 'merge-tree') {
-          autreFilPasse = true
-          await commitDansLaBranche(t.depot, 'autre.txt', 'venu d’un autre fil\n')
-        }
+        // Un autre fil publie sur la branche juste après le calcul à blanc, avant l'avance : au premier
+        // passage l'entrée est refaite sur la nouvelle branche, au second elle refuse.
+        if (args[0] === 'merge-tree')
+          await commitDansLaBranche(t.depot, `autre-${++passages}.txt`, 'venu d’un autre fil\n')
         return sortie
       }
     })
-    expect(autreFilPasse).toBe(true)
+    expect(passages).toBe(2)
     expect(resultat).toMatchObject({ ok: false, motif: 'echec' })
-    expect(await git(t.depot, 'show', 'HEAD:autre.txt')).toBe('venu d’un autre fil\n')
+    expect(await git(t.depot, 'show', 'HEAD:autre-1.txt')).toBe('venu d’un autre fil\n')
+    expect(await git(t.depot, 'show', 'HEAD:autre-2.txt')).toBe('venu d’un autre fil\n')
     expect(existsSync(copie)).toBe(true)
 
-    // Une entrée suivante fait entrer le travail de la copie, sans effacer l'autre commit.
+    // Une entrée suivante fait entrer le travail de la copie, sans effacer les autres commits.
     expect(await entrer(t)).toMatchObject({ ok: true, etat: 'entree' })
-    expect(await git(t.depot, 'show', 'HEAD:autre.txt')).toBe('venu d’un autre fil\n')
+    expect(await git(t.depot, 'show', 'HEAD:autre-2.txt')).toBe('venu d’un autre fil\n')
     expect(await git(t.depot, 'show', 'HEAD:a.txt')).toBe('un\nDEUX\ntrois\n')
   })
 
@@ -1157,6 +1157,143 @@ describe('ouvrir en plein tour — ce que le fil a écrit dans le dossier partag
     expect((await git(t.depot, 'rev-parse', 'HEAD^{tree}')).trim()).toBe(juges[1])
     expect((await git(t.depot, 'show', 'HEAD:autre-1.txt')).trim()).toBe('AUTRE')
     expect((await git(t.depot, 'show', 'HEAD:a.txt')).trim()).toBe('TRAVAIL')
+  })
+
+  /*
+   * LE VERROU DES COPIES N'EST PAS TENU PENDANT LES CONTRÔLES. Mesuré du 14 au 17/12/2026 : quinze fils
+   * n'ont pu ouvrir leur copie, donc écrire, qu'à la fin des contrôles d'un autre (six minutes en médiane).
+   */
+  it('pendant les contrôles d’une copie, un autre fil ouvre la sienne sans attendre', async () => {
+    const t = await temoin()
+    const copie = await ouvrir(t)
+    writeFileSync(join(copie, 'a.txt'), 'TRAVAIL\n')
+    let autre: string | undefined
+    const resultat = await entrerLeTravailDeLaCopie({
+      dossierDeDonnees: t.donnees,
+      depot: t.depot,
+      tache: TACHE,
+      sansDistant: true,
+      controler: async () => {
+        autre = await Promise.race([
+          ouvrir(t, 'conv-autre'),
+          new Promise<string>((suite) => setTimeout(() => suite('bloquée'), 20_000))
+        ])
+        return undefined
+      }
+    })
+    expect(autre).toBe(copieDe(t, 'conv-autre'))
+    expect(resultat).toMatchObject({ ok: true, etat: 'entree', fichiers: ['a.txt'] })
+    expect((await git(t.depot, 'show', 'HEAD:a.txt')).trim()).toBe('TRAVAIL')
+  })
+
+  it('deux entrées dans le même dépôt : la seconde n’est contrôlée qu’après la première, et une seule fois', async () => {
+    const t = await temoin()
+    const gestes: string[] = []
+    const entrerSous = async (tache: string, fichier: string): Promise<unknown> => {
+      writeFileSync(join(await ouvrir(t, tache), fichier), `${tache}\n`)
+      return entrerLeTravailDeLaCopie({
+        dossierDeDonnees: t.donnees,
+        depot: t.depot,
+        tache,
+        sansDistant: true,
+        controler: async () => {
+          gestes.push(`début ${tache}`)
+          await new Promise((suite) => setTimeout(suite, 300))
+          gestes.push(`fin ${tache}`)
+          return undefined
+        }
+      })
+    }
+    const issues = await Promise.all([
+      entrerSous('conv-un', 'un.txt'),
+      entrerSous('conv-deux', 'deux.txt')
+    ])
+    expect(issues).toEqual([
+      expect.objectContaining({ etat: 'entree' }),
+      expect.objectContaining({ etat: 'entree' })
+    ])
+    expect(gestes).toHaveLength(4)
+    for (const debut of [0, 2])
+      expect(gestes[debut + 1]).toBe(gestes[debut].replace('début', 'fin'))
+    expect((await git(t.depot, 'ls-tree', '--name-only', 'HEAD')).split('\n')).toEqual(
+      expect.arrayContaining(['un.txt', 'deux.txt'])
+    )
+  })
+
+  it('deux dépôts : leurs contrôles se font en même temps', async () => {
+    const [premier, second] = [await temoin(), await temoin()]
+    const donnees = premier.donnees
+    let croises = 0
+    const enControle = new Set<string>()
+    const entrerDans = async (depot: string, tache: string): Promise<unknown> => {
+      const t = { ...premier, depot }
+      writeFileSync(join(await ouvrir(t, tache), 'a.txt'), `${tache}\n`)
+      return entrerLeTravailDeLaCopie({
+        dossierDeDonnees: donnees,
+        depot,
+        tache,
+        sansDistant: true,
+        controler: async () => {
+          enControle.add(tache)
+          await vi
+            .waitFor(() => expect(enControle.size).toBe(2), { timeout: 15_000 })
+            .catch(() => undefined)
+          if (enControle.size === 2) croises++
+          return undefined
+        }
+      })
+    }
+    const issues = await Promise.all([
+      entrerDans(premier.depot, 'conv-un'),
+      entrerDans(second.depot, 'conv-deux')
+    ])
+    expect(issues).toEqual([
+      expect.objectContaining({ etat: 'entree' }),
+      expect.objectContaining({ etat: 'entree' })
+    ])
+    expect(croises).toBe(2)
+  })
+
+  it('une copie changée pendant les contrôles : rien n’entre, le travail reste', async () => {
+    const t = await temoin()
+    const copie = await ouvrir(t)
+    writeFileSync(join(copie, 'a.txt'), 'JUGÉ\n')
+    const avant = await tete(t.depot)
+    const resultat = await entrerLeTravailDeLaCopie({
+      dossierDeDonnees: t.donnees,
+      depot: t.depot,
+      tache: TACHE,
+      sansDistant: true,
+      controler: async () => {
+        writeFileSync(join(copie, 'a.txt'), 'PLUS RÉCENT\n')
+        return undefined
+      }
+    })
+    expect(resultat).toMatchObject({ ok: false, motif: 'ecart' })
+    expect(await tete(t.depot)).toBe(avant)
+    expect(readFileSync(join(copie, 'a.txt'), 'utf8')).toBe('PLUS RÉCENT\n')
+  })
+
+  it('une copie en plein contrôle n’est pas retirée par le ménage', async () => {
+    const t = await temoin()
+    const copie = await ouvrir(t)
+    writeFileSync(join(copie, 'a.txt'), 'TRAVAIL\n')
+    let retrait: unknown
+    const resultat = await entrerLeTravailDeLaCopie({
+      dossierDeDonnees: t.donnees,
+      depot: t.depot,
+      tache: TACHE,
+      sansDistant: true,
+      controler: async () => {
+        retrait = await Promise.race([
+          retirer(t),
+          new Promise((suite) => setTimeout(() => suite('bloqué'), 20_000))
+        ])
+        return undefined
+      }
+    })
+    expect(retrait).toMatchObject({ ok: false, motif: 'ecart' })
+    expect(resultat).toMatchObject({ ok: true, etat: 'entree' })
   })
 
   it('une retouche du brouillon partagé pendant les contrôles reste intacte', async () => {

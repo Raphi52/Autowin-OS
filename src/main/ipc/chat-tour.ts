@@ -33,6 +33,7 @@ import {
 import { defaultGitRunner, type AutoCloseReport } from '../runs/run-autoclose'
 import { creerNotifieurDeFinDeTour } from '../app/notification-fin-de-tour'
 import { photographierLeCode } from '../git/photo-du-code'
+import { cleDuProjet } from '../git/file-par-projet'
 import { inscrireCopieALaDemande } from '../copies/copie-a-la-demande-app'
 import { engagerLEnvoi } from '../copies/copie-de-tache'
 import { ensureAutowinAppData } from '../app/app-data'
@@ -347,7 +348,12 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
           const publier = (reprise?: TravailEnAttente): Promise<AutoCloseReport | undefined> => {
             const finPublication = publicationsEnVol.debut(
               conversationId,
-              os.tourLaisseDuTravail({ conversationId, turnId: resultat.turnId, repo: debut.repo })
+              os.tourLaisseDuTravail({ conversationId, turnId: resultat.turnId, repo: debut.repo }),
+              cleDuProjet(
+                os.conversations.get(conversationId)?.copieDuFil?.depot ??
+                  debut.repo ??
+                  dossierDuTour(conversationId)
+              )
             )
             // Le redémarrage attend cet envoi, « Quitter » non : la fiche le fait reprendre à la réouverture.
             const finDeLEnvoi = engagerLEnvoi(

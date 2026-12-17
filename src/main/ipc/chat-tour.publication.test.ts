@@ -2,6 +2,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { FileParCle } from '../git/file-par-projet'
 import { creerPlan, lirePlanDeLots, promptDeReveil, promptDuLot } from '../../shared/plan-de-lots'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { reprisesDePublication } from '../verify/controles-de-publication'
@@ -123,7 +124,7 @@ async function fin(
     autoClose: options.auto ?? true,
     gitApresFil: options.apres ?? true,
     worktrees: {},
-    chatTurnPublications: Promise.resolve(),
+    chatTurnPublications: new FileParCle(),
     conversations: {
       get: (id: string) =>
         id === 'chef'
@@ -176,8 +177,10 @@ async function fin(
     options.reprise ? ({} as never) : undefined,
     { background: options.fond, readOnly: false, maxIterations: 1 }
   )
-  await os.chatTurnPublications
-  return { publier, ajouter, retour, append, os }
+  const finies = (): Promise<unknown> =>
+    Promise.allSettled(publier.mock.results.map((appel) => appel.value))
+  await finies()
+  return { publier, ajouter, retour, append, os, finies }
 }
 
 describe('fin de tour réelle, Git simulé', () => {
@@ -647,7 +650,7 @@ describe('fin de tour réelle, Git simulé', () => {
         })
       )
       try {
-        const { os, ajouter, append } = await fin()
+        const { os, ajouter, append, finies } = await fin()
         expect(os.lastAutoClose?.project).toMatchObject({
           status: 'skipped',
           reason: 'controle-indisponible'
@@ -674,7 +677,7 @@ describe('fin de tour réelle, Git simulé', () => {
           async () => ({ chemin, fermer: async () => {} })
         )
         reprisesDePublication.disponible(repo, 'copie')
-        await os.chatTurnPublications
+        await finies()
         reprisesDePublication.disponible(repo, 'copie')
         expect(doubles.direct).toHaveBeenCalledTimes(['refus', 'désactivé'].includes(cas) ? 1 : 2)
         expect(typer).toHaveBeenCalledTimes(repart || cas === 'encore absent' ? 2 : 1)

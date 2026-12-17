@@ -49,6 +49,7 @@ import {
   type PhotoDuCode
 } from '../git/photo-du-code'
 import { controleDeSeparation, type ResultatDeSeparation } from '../git/controle-de-separation'
+import { cleDuProjet, FileParCle } from '../git/file-par-projet'
 import { arbreDeLaCopie } from '../orchestration/garder-un-essai'
 import { defaultGitRunner, type GitRunner, parsePorcelainPaths } from '../runs/run-autoclose'
 import {
@@ -106,24 +107,20 @@ const AUTEUR = {
 
 /**
  * Les gestes d'une même racine passent un à un : deux appels sur une même tâche ne se marchent pas dessus. Sinon
- * la seconde trouverait la base ou la copie de la première à moitié posées.
+ * la seconde trouverait la base ou la copie de la première à moitié posées. Un geste y dure quelques secondes :
+ * tant qu'il tient la file, aucun fil ne peut ouvrir sa copie, donc rien écrire.
  */
-const filesParRacine = new Map<string, Promise<void>>()
+const gestesParRacine = new FileParCle()
 
 function enFile<T>(dossierDeDonnees: string, geste: () => Promise<T>): Promise<T> {
-  const cle = racineDesCopiesDeTaches(dossierDeDonnees)
-  const precedent = filesParRacine.get(cle) ?? Promise.resolve()
-  const resultat = precedent.then(geste)
-  const fin = resultat.then(
-    () => undefined,
-    () => undefined
-  )
-  filesParRacine.set(cle, fin)
-  void fin.then(() => {
-    if (filesParRacine.get(cle) === fin) filesParRacine.delete(cle)
-  })
-  return resultat
+  return gestesParRacine.passer([racineDesCopiesDeTaches(dossierDeDonnees)], geste)
 }
+
+/**
+ * Les entrées d'un même dépôt passent une à une, contrôles compris : deux entrées contrôlées ensemble se
+ * feraient rejuger l'une l'autre. Cette file-là dure des minutes, et ne retient que les entrées.
+ */
+const entreesParDepot = new FileParCle()
 
 /** Ce que chaque geste reçoit : le dépôt partagé, la tâche, et la déclaration qu'il ne pousse rien. */
 export interface EntreeDeCopie {
@@ -553,19 +550,55 @@ type Passage = EntreeDeCopie & {
   messageDuCommit?: MessageDePassage
   controler?: ControleDeFusion
   reprise?: boolean
-  /** La branche a déjà avancé une fois pendant les contrôles de ce passage : pas de troisième essai. */
-  rejugee?: boolean
 }
 
+/** La fusion calculée sur la tête `teteDuDepot`, et ce que son entrée devra encore trouver tel quel. */
+interface FusionPrete {
+  git: GitRunner
+  copie: string
+  base: string
+  ecart: EcartDeLaCopie
+  teteDuDepot: string
+  passage: string
+  arbreFusionne: string
+  messageDuCommit: string
+  salesVises: string[]
+  dejaIdentiques: string[]
+  brouillons: string[]
+  avertissement?: string
+}
+
+/**
+ * Les contrôles durent des minutes : ils se font HORS de la file des copies, entre un calcul et une entrée qui
+ * la tiennent quelques secondes chacun. Tout ce qui a pu bouger entre les deux est relu avant d'écrire.
+ */
 export function entrerLeTravailDeLaCopie(entree: Passage): Promise<ResultatEntree> {
-  return enFile(entree.dossierDeDonnees, () =>
-    entrerSansFile(entree)
+  return entreesParDepot.passer([cleDuProjet(entree.depot)], () =>
+    entrerAvecSesControles(entree)
       .catch((erreur: unknown) => echecDeGit(erreur))
       .then((resultat) => tenirLaFicheEntreeEnAttente(entree, resultat))
   )
 }
 
-async function entrerSansFile(entree: Passage): Promise<ResultatEntree> {
+/** `rejugee` : la branche a déjà avancé une fois pendant les contrôles de ce passage, pas de troisième essai. */
+async function entrerAvecSesControles(entree: Passage, rejugee = false): Promise<ResultatEntree> {
+  const prete = await enFile(entree.dossierDeDonnees, () => preparerLaFusion(entree, rejugee))
+  if ('ok' in prete) return prete
+  const { arbreFusionne, ecart } = prete
+  const blocage = await entree.controler?.(arbreFusionne, ecart.fichiers, ecart.arbreCopie)
+  if (blocage) return refus('echec', blocage)
+  const issue = await enFile(entree.dossierDeDonnees, () =>
+    faireEntrerLaFusion(entree, prete, rejugee)
+  )
+  // Un autre fil est entré pendant les contrôles : la fusion jugée n'est plus celle qui entrerait, donc
+  // elle est refaite et rejugée, une fois.
+  return issue === 'branche-avancee' ? entrerAvecSesControles(entree, true) : issue
+}
+
+async function preparerLaFusion(
+  entree: Passage,
+  rejugee: boolean
+): Promise<ResultatEntree | FusionPrete> {
   const copie = emplacementDeLaCopie(entree.dossierDeDonnees, entree.tache)
   if (!copie)
     return refus(
@@ -601,7 +634,7 @@ async function entrerSansFile(entree: Passage): Promise<ResultatEntree> {
     )
   }
   if (ecart.fichiers.length === 0) return { ok: true, etat: 'rien-a-entrer', base }
-  if (entree.reprise && !entree.rejugee) {
+  if (entree.reprise && !rejugee) {
     const attendue = readFileSync(
       ficheEntreeEnAttente(entree.dossierDeDonnees, entree.tache),
       'utf8'
@@ -751,22 +784,37 @@ async function entrerSansFile(entree: Passage): Promise<ResultatEntree> {
   }
   if (!separation.ok) return refus('separation', separation.raison)
   if (entree.reprise) effacerLaFicheEntreeEnAttente(entree.dossierDeDonnees, entree.tache)
-  const blocage = await entree.controler?.(arbreFusionne, ecart.fichiers, ecart.arbreCopie)
-  if (blocage) return refus('echec', blocage)
-  if (entree.controler && (await arbreDeLaCopie(copie, git)) !== ecart.arbreCopie)
+  return {
+    git,
+    copie,
+    base,
+    ecart,
+    teteDuDepot,
+    passage,
+    arbreFusionne,
+    messageDuCommit,
+    salesVises,
+    dejaIdentiques,
+    brouillons,
+    ...(separation.avertissement ? { avertissement: separation.avertissement } : {})
+  }
+}
+
+async function faireEntrerLaFusion(
+  entree: Passage,
+  prete: FusionPrete,
+  rejugee: boolean
+): Promise<ResultatEntree | 'branche-avancee'> {
+  const { git, copie, base, ecart, teteDuDepot, passage, arbreFusionne, messageDuCommit } = prete
+  const { salesVises, dejaIdentiques, brouillons, avertissement } = prete
+  if ((await arbreDeLaCopie(copie, git)) !== ecart.arbreCopie)
     return refus('ecart', 'La copie a changé pendant les contrôles. Travail conservé.')
-  // Les contrôles durent des minutes : un autre fil a pu entrer. La fusion jugée n'est plus celle qui
-  // entrerait, donc elle est refaite et rejugée, une fois.
-  if (
-    entree.controler &&
-    !entree.rejugee &&
-    (await git(['rev-parse', 'HEAD'], entree.depot)).trim() !== teteDuDepot
-  )
-    return entrerSansFile({ ...entree, rejugee: true })
+  if (!rejugee && (await git(['rev-parse', 'HEAD'], entree.depot)).trim() !== teteDuDepot)
+    return 'branche-avancee'
 
   // Un test peut durer plusieurs minutes. Les brouillons que l'on va remplacer doivent toujours
   // être ceux de ce fil, et l'index ne doit avoir reçu aucun autre changement sur ces chemins.
-  if (entree.controler && salesVises.length) {
+  if (salesVises.length) {
     const apres = await analyserFichiersVises(
       salesVises,
       base,
@@ -846,7 +894,7 @@ async function entrerSansFile(entree: Passage): Promise<ResultatEntree> {
     commit,
     base: avance.sha,
     fichiers: ecart.fichiers,
-    ...(separation.avertissement ? { avertissement: separation.avertissement } : {})
+    ...(avertissement ? { avertissement } : {})
   }
 }
 

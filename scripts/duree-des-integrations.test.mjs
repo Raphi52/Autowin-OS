@@ -26,6 +26,20 @@ describe('durée des intégrations', () => {
     ])
   })
 
+  it('une file par projet depuis sa bascule ; avant, une seule pour tous', () => {
+    const deux = (depart) => ({
+      fins: fins({ a: [depart], b: [depart + 2] }),
+      issues: [
+        { ...issue('a', depart + 10), depot: 'autowin' },
+        { ...issue('b', depart + 13), depot: 'jeu' }
+      ],
+      demarrages: [],
+      parProjetDepuis: 100 * MIN
+    })
+    expect(enMinutes(reconstituer(deux(0)))[1]).toEqual(['b', 8, 3, false])
+    expect(enMinutes(reconstituer(deux(100)))[1]).toEqual(['b', 0, 11, false])
+  })
+
   it('un redémarrage entre la fin du tour et l’issue, ou un second résultat : une reprise', () => {
     const coupee = reconstituer({
       fins: fins({ a: [0] }),

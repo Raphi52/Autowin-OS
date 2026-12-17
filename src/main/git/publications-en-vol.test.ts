@@ -60,6 +60,19 @@ describe('publications en vol', () => {
     expect(prevenir).toHaveBeenCalledTimes(3)
   })
 
+  it('le rang ne compte que le même projet : deux projets ne s’attendent pas', async () => {
+    const suivi = creerSuiviDesPublications(() => 7)
+    suivi.debut('conv-1', Promise.resolve(true), 'autowin')
+    suivi.debut('conv-2', Promise.resolve(true), 'jeu')
+    suivi.debut('conv-3', Promise.resolve(true), 'autowin')
+    await Promise.resolve()
+    expect(suivi.integrations().map((i) => [i.conversationId, i.avant])).toEqual([
+      ['conv-1', 0],
+      ['conv-2', 0],
+      ['conv-3', 1]
+    ])
+  })
+
   it('une publication close avant que son travail soit connu ne s’annonce pas après coup', async () => {
     const prevenir = vi.fn()
     const suivi = creerSuiviDesPublications(undefined, undefined, prevenir)

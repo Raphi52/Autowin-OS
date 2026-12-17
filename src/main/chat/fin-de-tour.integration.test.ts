@@ -310,7 +310,6 @@ async function ouvrirApp(options: { copieParFil?: boolean; controle?: boolean } 
     await vi.waitFor(() => expect(ctx.publicationsEnVol.conversations()).toEqual([]), {
       timeout: 60_000
     })
-    await (os as unknown as { chatTurnPublications: Promise<unknown> }).chatTurnPublications
     // L'annonce dans le fil suit le rapport d'une microtâche.
     await new Promise((suite) => setTimeout(suite, 20))
   }
