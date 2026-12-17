@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import {
-  arbresSuivis,
-  eteindreTout,
-  suivreArbre,
-  tuerArbre,
-  tuerArbreSansAttendre
-} from './verify-extinction'
+import * as extinction from './verify-extinction'
+import { arbresSuivis, eteindreTout, suivreArbre, tuerArbreSansAttendre } from './verify-extinction'
 
 /**
  * DEFAUT MESURE le 2026-08-26 : une verification dont le process parent s'arrete avant le plafond
@@ -60,12 +55,29 @@ describe('extinction des arbres de vérification', () => {
     expect(arbresSuivis()).toEqual([])
   })
 
-  it('la mort d’un process déjà mort n’est pas une erreur', () => {
-    expect(() =>
-      tuerArbre(999_999, (() => {
-        throw new Error('process introuvable')
-      }) as never)
-    ).not.toThrow()
+  it('un process déjà mort n’interrompt pas l’extinction des suivants', () => {
+    eteindreTout(tueur().executer)
+    suivreArbre(999_999)
+    suivreArbre(4242)
+    const executer = vi.fn(() => {
+      throw new Error('process introuvable')
+    })
+    expect(() => eteindreTout(executer as never)).not.toThrow()
+    if (process.platform === 'win32') expect(executer).toHaveBeenCalledTimes(2)
+    expect(arbresSuivis()).toEqual([])
+  })
+
+  /**
+   * Importer la coupe synchrone depuis du code actif a figé la fenêtre 14,75 s d'un bloc. Ce test
+   * échoue dès qu'un `tuerArbre` redevient importable hors des gardes de sortie.
+   */
+  it('la coupe synchrone n’est pas importable hors des gardes de sortie', () => {
+    expect(Object.keys(extinction).sort()).toEqual([
+      'arbresSuivis',
+      'eteindreTout',
+      'suivreArbre',
+      'tuerArbreSansAttendre'
+    ])
   })
 
   it.runIf(process.platform === 'win32')(
