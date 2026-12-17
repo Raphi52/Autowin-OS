@@ -470,11 +470,33 @@ describe('fin de tour réelle, Git simulé', () => {
     const { publier } = await fin({ demande: 'Publie' })
     expect(publier).not.toHaveBeenCalled()
   })
-  it('une ancienne suggestion signée sans origine dans le journal ne vaut pas demande', async () => {
+  it('une ancienne suggestion signée absente du journal ne vaut pas demande', async () => {
     const demande = "Publie (Mode auto — dernière demande de l'utilisateur : « Corrige ». Suite)"
-    doubles.saisies.mockReturnValue([{ texte: demande }])
     const { publier } = await fin({ demande })
     expect(publier).not.toHaveBeenCalled()
+  })
+  const copie = "Relis (Mode auto — dernière demande de l'utilisateur : « ne pousse pas ». Suite)"
+  it.each([
+    [copie + '\nNe pousse pas', undefined, true],
+    [copie + '\nNe pousse pas', 'mode-auto', false],
+    [copie, undefined, false]
+  ] as const)(
+    'frappe ou suggestion signée « %s » (%s), envoi interdit %s',
+    async (texte, origine, interdit) => {
+      doubles.saisies.mockReturnValue([{ texte: 'Corrige' }, { texte, origine }])
+      await fin({ avant: 'Corrige', demande: texte })
+      expect(doubles.direct).toHaveBeenCalledOnce()
+      const passage = doubles.direct.mock.calls[0][0]
+      expect(passage.refusLocal?.()).toBeUndefined()
+      expect(Boolean(passage.refusDePublication?.())).toBe(interdit)
+    }
+  )
+  it('la frappe garde son refus quand le mode auto a envoyé le même texte', async () => {
+    const texte = copie + '\nNe pousse pas'
+    doubles.saisies.mockReturnValue([{ texte, origine: 'mode-auto' }, { texte }])
+    await fin({ avant: texte, demande: texte })
+    expect(doubles.direct).toHaveBeenCalledOnce()
+    expect(doubles.direct.mock.calls[0][0].refusDePublication?.()).toMatch(/interdite/)
   })
   it('un seul départ sous accord configuré, y compris si le texte cite un exemple', async () => {
     const { publier, ajouter } = await fin({ demande: 'Teste le cas « sans commit ni push »' })

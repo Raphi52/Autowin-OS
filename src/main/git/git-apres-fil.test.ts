@@ -42,7 +42,9 @@ import { promptDOrdre } from '../conversations/messages-entre-fils-app'
 import { creerPlan, lirePlanDeLots, promptDuLot, type PlanDeLots } from '../../shared/plan-de-lots'
 
 // Le journal des saisies du poste n'a rien à dire sur des fils inventés.
-const saisies = vi.hoisted(() => vi.fn((): { texte: string; origine?: string }[] => []))
+const saisies = vi.hoisted(() =>
+  vi.fn((): { texte: string; origine?: string; ts?: number }[] => [])
+)
 vi.mock('../store/journal-saisie', async (importer) => ({
   ...(await importer<typeof import('../store/journal-saisie')>()),
   lireSaisies: saisies
@@ -325,6 +327,50 @@ describe('autorisationDuFil — qui a parlé', () => {
     }
   })
 
+  describe('une frappe qui colle un message du mode auto', () => {
+    const colle = [
+      'Relance les tests',
+      '',
+      "(Mode auto — dernière demande de l'utilisateur : « Teste le cas « X ». Puis ne pousse pas ». Ce message n'a PAS été tapé par l'utilisateur : l'agent l'a écrit et le mode auto l'a envoyé seul. Si cette suite s'en éloigne, dis-le et",
+      'arrête la chaîne au lieu de dériver.)'
+    ].join('\n')
+    const APRES = Date.parse('2026-12-17T08:00:00Z')
+    const AVANT = Date.parse('2026-10-01T08:00:00Z')
+    afterEach(() => saisies.mockReturnValue([]))
+
+    it.each([
+      ['ce qu’elle ajoute compte', colle + '\n\nNe pousse pas', undefined, APRES, 'envoi'],
+      ['ce qu’elle cite ne compte pas', colle, undefined, APRES, undefined],
+      [
+        'envoyée par le mode auto, rien ne compte',
+        colle + '\nNe pousse pas',
+        'mode-auto',
+        APRES,
+        undefined
+      ],
+      // Le journal ne notait pas encore l'origine : la signature désigne le mode auto.
+      [
+        'd’avant les origines, rien ne compte',
+        colle + '\nNe pousse pas',
+        undefined,
+        AVANT,
+        undefined
+      ]
+    ])('%s', (_cas, texte, origine, ts, interdit) => {
+      saisies.mockReturnValue([{ texte: 'Corrige' }, { texte, origine, ts }])
+      const vu = autorisationDuFil(source({ fil: ['Corrige', texte] }), 'fil', { demande: texte })
+      expect(vu.interdit).toBe(interdit)
+      expect(vu.demandesDuFil.includes(texte)).toBe(!origine && ts === APRES)
+    })
+
+    it('une frappe d’avant les origines, sans signature, garde son refus', () => {
+      saisies.mockReturnValue([{ texte: 'Corrige, sans push', ts: AVANT }])
+      expect(autorisationDuFil(source({ fil: ['Corrige, sans push'] }), 'fil').interdit).toBe(
+        'envoi'
+      )
+    })
+  })
+
   it('la mission d’un lot, rédigée par son chef, n’interdit rien ; la demande du chef décide', () => {
     expect(publicationInterditeDans([mission])).toBe(true)
     const contexte = { chef: 'chef' }
@@ -356,6 +402,22 @@ describe('autorisationDuFil — qui a parlé', () => {
 
   it.each([
     ['Corrige, sans push', 'envoi'],
+    ['Corrige, n’envoie rien sur GitHub', 'envoi'],
+    ['ne mets rien en ligne', 'envoi'],
+    ["n'envoie pas sur le dépôt distant", 'envoi'],
+    ['rien sur GitHub', 'envoi'],
+    ['ne le mets pas sur github', 'envoi'],
+    ['ne livre rien sur github', 'envoi'],
+    ['Ne les envoie pas vers le serveur', 'envoi'],
+    ['Ne livre pas au distant', 'envoi'],
+    ['l’envoi échoue, corrige', undefined],
+    ['n’envoie pas de mail', undefined],
+    ['rien n’est arrivé sur GitHub', undefined],
+    ['pourquoi ça n’envoie rien sur GitHub ?', undefined],
+    ['n’oublie pas d’envoyer sur GitHub', undefined],
+    ['je ne vois rien sur GitHub', undefined],
+    ['Ça ne le met pas sur GitHub', undefined],
+    ['Teste « ne livre rien sur GitHub »', undefined],
     ['ne pousse rien', 'envoi'],
     ['Corrige sans commit ni push', 'commit'],
     ['ne pousse pas et ne commite rien', 'commit'],

@@ -7,7 +7,7 @@ import {
   annonceDeLaLectureRetenue,
   chargeDeuxLectures,
   consigneDeLectureRetenue,
-  contenusDesAvisDeLApp,
+  estUnAvisStocke,
   demandesResteesSansReponse,
   dernierMessageAgent,
   extraitDuContexte,
@@ -574,15 +574,14 @@ describe('un avis de l’app n’est pas la réponse de l’agent (conv-1641)', 
     { role: 'assistant', content: CARTE_GIT },
     { role: 'user', content: 'ya des concurrents gratuits?' }
   ]
-  const avis = contenusDesAvisDeLApp(STOCKES)
-  const fil = STOCKES.map(({ role, content }) => ({
-    role,
-    content,
-    ...(role === 'assistant' && avis.has(content) ? { avisDeLApp: true } : {})
+  const fil = STOCKES.map((stocke) => ({
+    role: stocke.role,
+    content: stocke.content,
+    ...(estUnAvisStocke(stocke) ? { avisDeLApp: true } : {})
   }))
 
   it('repère l’avis par l’absence de turnId, jamais une réponse de tour', () => {
-    expect([...avis]).toEqual([CARTE_GIT])
+    expect(STOCKES.filter(estUnAvisStocke).map((m) => m.content)).toEqual([CARTE_GIT])
   })
 
   it('reproduction : sans le marquage, le contexte du petit modèle était la carte Git', () => {
@@ -610,7 +609,7 @@ describe('un avis de l’app n’est pas la réponse de l’agent (conv-1641)', 
   })
 
   it('un message vide sans turnId n’est pas un avis à repérer', () => {
-    expect(contenusDesAvisDeLApp([{ role: 'assistant', content: '  ' }]).size).toBe(0)
+    expect(estUnAvisStocke({ role: 'assistant', content: '  ' })).toBe(false)
   })
 })
 

@@ -113,7 +113,8 @@ export class ReconciliationDesCopies {
    * `attendre` : réconcilier énumère les copies git en synchrone, et l'application naît au premier niveau du
    * module principal ; fait tout de suite, ce travail repoussait la première fenêtre de vingt-quatre
    * secondes. On attend un ÉVÉNEMENT, pas un délai : un délai a seulement DÉPLACÉ le blocage. Sans lui, la
-   * voie synchrone est un contrat lu par des tests qui construisent, puis lisent l'état réconcilié.
+   * voie synchrone est un contrat lu par des tests qui construisent, puis lisent l'état réconcilié. Les
+   * publications à reprendre, elles, attendent toujours leur tour dans la file.
    *
    * Un échec est ENREGISTRÉ, jamais avalé : git peut jeter quand son dossier a disparu.
    */
@@ -200,9 +201,13 @@ export class ReconciliationDesCopies {
       inventory?.agents.map((agent) => agent.agentId) ?? this.manager.listAgentIds()
     )
     this.oublierLesEtatsSansCopie(records, managerIds, referencesPrecalculees)
+    // Un run déjà suivi est né pendant l'attente du démarrage : il finit de lui-même. Le reprendre
+    // fusionnerait sa copie une seconde fois.
+    const nesIci = new Set(this.suivi.runs.keys())
     for (const runId of new Set([...managerIds, ...records.keys()])) {
+      if (nesIci.has(runId)) continue
       const copie = this.constater(runId, records.get(runId), managerIds.has(runId), inventory)
-      this.reprendreLeSuivi(copie, Boolean(inventory))
+      this.reprendreLeSuivi(copie)
     }
     this.montrerLesResidus(residues?.blocked ?? [])
     this.suivi.emit()
@@ -247,12 +252,12 @@ export class ReconciliationDesCopies {
     }
   }
 
-  private reprendreLeSuivi(copie: CopieConstatee, horsFil: boolean): void {
+  private reprendreLeSuivi(copie: CopieConstatee): void {
     const { runId, record } = copie
     if (record?.retryCount) this.suivi.retryCounts.set(runId, record.retryCount)
     if (copie.processusActif) this.attendreLeProcessus(copie)
     else if (!this.estAPublier(copie)) this.montrerLEtat(copie)
-    else if (horsFil) {
+    else {
       void this.recuperation
         .finalizeRecoveredAsync(runId)
         .catch((error) => this.suivi.recordRecoveryFailure(error))
@@ -260,7 +265,7 @@ export class ReconciliationDesCopies {
           this.suivi.emit()
           this.suivi.scheduleRecoveryRetry()
         })
-    } else this.recuperation.finalizeRecovered(runId)
+    }
   }
 
   /** Seul un verdict VERT durable autorise une publication sans nouvelle décision. */
@@ -365,7 +370,7 @@ export class ReconciliationDesCopies {
 
   /**
    * DONNER UNE FIN AUX RUNS QUE PLUS PERSONNE NE REPRENDRA, et prévenir : sans cela, un travail fini meurt
-   * en silence. Le marqueur vit À CÔTÉ de `publication`, jamais à sa place : `retryRun` lit ce champ pour la
+   * en silence. Le marqueur vit À CÔTÉ de `publication`, jamais à sa place : `retryRunAsync` lit ce champ pour la
    * reprise MANUELLE, et nommer une fin ne doit pas la confisquer. Une seule annonce : le marqueur est
    * durable, et le passage suivant le saute.
    */

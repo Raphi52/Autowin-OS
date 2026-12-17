@@ -69,23 +69,23 @@ describe('trois conversations sur la même chose', () => {
     expect(bureaux).toEqual(['/wt/conv-1', '/wt/conv-2', '/wt/conv-3'])
   })
 
-  it('ne laissent AUCUN workspace derrière elles quand elles se marchent dessus', () => {
+  it('ne laissent AUCUN workspace derrière elles quand elles se marchent dessus', async () => {
     // Le cas mesuré : la première publie, les deux autres partent en conflit. Leurs copies doivent
     // être RANGÉES — travail préservé sur une branche de secours, disque libéré.
     const { co, appels } = coordinateur({ 'conv-2': CONFLIT, 'conv-3': CONFLIT } as never)
     for (const id of ['conv-1', 'conv-2', 'conv-3']) co.begin(id, 'Builder', true)
 
-    for (const id of ['conv-1', 'conv-2', 'conv-3']) co.end(id)
+    for (const id of ['conv-1', 'conv-2', 'conv-3']) await co.endAsync(id)
 
     expect(appels.preserves).toEqual(['conv-2', 'conv-3'])
   })
 
-  it('ne range JAMAIS la copie d’un travail qui a publié — il n’y a rien à sauver', () => {
+  it('ne range JAMAIS la copie d’un travail qui a publié — il n’y a rien à sauver', async () => {
     // L'entrée qui doit faire échouer un rangement trop zélé : tout s'est bien passé.
     const { co, appels } = coordinateur({})
     co.begin('conv-1', 'Builder', true)
 
-    co.end('conv-1')
+    await co.endAsync('conv-1')
 
     expect(appels.preserves).toEqual([])
   })
@@ -95,7 +95,7 @@ describe('trois conversations sur la même chose', () => {
     // traîne contre un conflit impossible à trancher : un pire défaut que celui qu'on corrige.
     const { co, appels } = coordinateur({ 'conv-2': CONFLIT } as never)
     co.begin('conv-2', 'Builder', true)
-    co.end('conv-2')
+    await co.endAsync('conv-2')
     const manager = (co as unknown as { manager: Record<string, unknown> }).manager
     manager.finalizeAsync = vi.fn(async () => ({ outcome: 'merged', publishedSha: 'p' }))
 
@@ -104,26 +104,26 @@ describe('trois conversations sur la même chose', () => {
     expect(appels.restaures).toEqual(['conv-2'])
   })
 
-  it('un run qui n’a RIEN écrit ne laisse pas de bureau derrière lui', () => {
+  it('un run qui n’a RIEN écrit ne laisse pas de bureau derrière lui', async () => {
     // MESURÉ dans l'app réelle : trois conversations finissent `ready` / `not-requested` avec
     // `files: 0`, et leurs trois copies restaient sur le disque. Il n'y a aucune décision humaine
     // à prendre au sujet de rien.
     const { co, appels } = coordinateur({})
     co.begin('vide', 'Builder', true)
 
-    co.end('vide', { merge: false } as never)
+    await co.endAsync('vide', { merge: false } as never)
 
     expect(appels.preserves).toEqual(['vide'])
   })
 
-  it('un run qui a écrit QUELQUE CHOSE garde son bureau — c’est là qu’une décision existe', () => {
+  it('un run qui a écrit QUELQUE CHOSE garde son bureau — c’est là qu’une décision existe', async () => {
     // L'entrée qui doit faire échouer un rangement trop large.
     const { co, appels } = coordinateur({})
     const manager = (co as unknown as { manager: Record<string, unknown> }).manager
     manager.changedFiles = () => ['a.txt']
     co.begin('avec-travail', 'Builder', true)
 
-    co.end('avec-travail', { merge: false } as never)
+    await co.endAsync('avec-travail', { merge: false } as never)
 
     expect(appels.preserves).toEqual([])
   })

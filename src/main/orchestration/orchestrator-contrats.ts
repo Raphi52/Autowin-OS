@@ -1125,8 +1125,9 @@ export interface RunWorktrees {
   /**
    * Clôt le run ; appelé en fin de run, y compris sur erreur. `merge: false` (run non vert) ⇒ le
    * travail N'EST PAS fusionné dans la base et la copie isolée est conservée pour décision humaine.
+   * Le coordinateur réel n'a que `endAsync` : toute fusion y attend son tour (`fusionner`).
    */
-  end(
+  end?(
     runId: string,
     options?: {
       merge?: boolean

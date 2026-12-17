@@ -28,16 +28,14 @@ describe('la tâche du run décrit le changement dans l’historique', () => {
     committed: true
   })
 
-  it.each(['end', 'endAsync'] as const)('%s la transmet à la fusion', async (fin) => {
-    const finalize = vi.fn((runId: string, _options: object) => merged(runId))
-    const finalizeAsync = vi.fn(async (runId: string, _options: object) => merged(runId))
-    const co = coordinateur({ finalize, finalizeAsync })
+  it.each(['finalize', 'finalizeAsync'] as const)('%s la reçoit', async (geste) => {
+    const fusion = vi.fn((runId: string, _options: object) => merged(runId))
+    const co = coordinateur({ [geste]: fusion })
     co.begin('run-decrit', 'Builder', true, { task: 'Corriger le glossaire' })
 
-    await co[fin]('run-decrit')
+    await co.endAsync('run-decrit')
 
-    const appel = fin === 'end' ? finalize : finalizeAsync
-    expect(appel.mock.calls[0][1]).toMatchObject({
+    expect(fusion.mock.calls[0][1]).toMatchObject({
       baseBranch: 'main',
       task: 'Corriger le glossaire'
     })
@@ -62,25 +60,25 @@ describe('retenir un travail sans jamais le perdre', () => {
     expect(preserverEtLiberer).not.toHaveBeenCalled()
   })
 
-  it.each(['end', 'endAsync'] as const)(
-    '%s : copie vide rangée, copie pleine triée, solution retenue et run suspendu intacts',
-    async (fin) => {
+  it.each([true, false])(
+    'copie vide rangée, pleine triée, solution retenue et run suspendu intacts (Worker git : %s)',
+    async (worker) => {
       let fichiers: string[] = []
       const preserverEtLiberer = vi.fn((_runId: string) => ({ outcome: 'libere' }))
       const marquerTravailTrie = vi.fn((_runId: string) => true)
       const finalize = vi.fn()
       const co = coordinateur({
         finalize,
-        finalizeAsync: finalize,
+        finalizeAsync: worker ? finalize : undefined,
         changedFiles: () => fichiers,
-        changedFilesAsync: async () => fichiers,
+        changedFilesAsync: worker ? async () => fichiers : undefined,
         preserverEtLiberer,
         marquerTravailTrie
       })
       const finir = async (runId: string, ecrits: string[], options: object): Promise<void> => {
         fichiers = ecrits
         co.begin(runId, 'Builder', true)
-        await co[fin](runId, { merge: false, ...options })
+        await co.endAsync(runId, { merge: false, ...options })
       }
 
       await finir('vide', [], {})

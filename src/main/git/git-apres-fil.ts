@@ -1,8 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { formeDuChemin } from '../fichiers/meme-chemin'
-import { estUnEnvoiDuModeAuto, type OrigineDeSaisie } from '../../shared/envoi-du-mode-auto'
+import {
+  ANCRE_DU_MODE_AUTO,
+  estUnEnvoiDuModeAuto,
+  type OrigineDeSaisie
+} from '../../shared/envoi-du-mode-auto'
 import { estComposeSansLUtilisateur } from './depot-cite-dans-le-message'
+import { envoiInterditDans } from './interdiction-d-envoi'
 import { lireSaisies, type SaisieJournalisee } from '../store/journal-saisie'
 import { anciennesReprises, type MessageDuFil } from './reprises-du-fil'
 import { deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
@@ -213,12 +218,21 @@ function interditDans(textes: readonly string[]): 'commit' | 'envoi' | undefined
     horsCitations(texte.replace(/`((?:git\s+)?(?:commit|push))`/giu, '$1'))
   )
   if (lus.some((texte) => COMMIT_INTERDIT.test(texte))) return 'commit'
-  return lus.some((texte) => PUBLICATION_INTERDITE.test(texte)) ? 'envoi' : undefined
+  return lus.some((texte) => PUBLICATION_INTERDITE.test(texte) || envoiInterditDans(texte))
+    ? 'envoi'
+    : undefined
 }
+
+/** La signature entière d'un envoi du mode auto (`signerLEnvoi`, chat-auto-mode.ts). La demande qu'elle
+ * cite peut contenir des guillemets : sa dernière phrase la ferme mieux que le premier « » ». */
+const SIGNATURE_COLLEE = /\(Mode auto — [\s\S]*?arrête la chaîne au lieu de dériver\.\)/gu
+const CITATION_DE_SIGNATURE = new RegExp(ANCRE_DU_MODE_AUTO.source, 'gu')
 
 function horsCitations(texte: string): string {
   // Garder les apostrophes de « l'envoi » et « n'oublie » : elles ne délimitent pas une citation.
   return texte
+    .replace(SIGNATURE_COLLEE, ' ')
+    .replace(CITATION_DE_SIGNATURE, ' ')
     .replace(/^\s*>.*$/gm, '')
     .replace(/```[\s\S]*?```|`[^`\n]*`|«[^»]*»|“[^”]*”|"[^"\n]*"/gu, ' ')
     .replace(/‘[^’\n]*’|(?<!\p{L})'[^'\n]*'(?!\p{L})/gu, ' ')
@@ -241,8 +255,21 @@ interface ParolesDuFil {
   tours: string[]
 }
 
+/** Le journal note l'origine d'un envoi depuis cette mise à jour, le 12/10/2026. */
+const ORIGINES_JOURNALISEES_DEPUIS = Date.parse('2026-10-12T07:00:00Z')
+
+/**
+ * Une saisie journalisée sans origine est de la personne, même si elle colle un message du mode auto.
+ * Avant `ORIGINES_JOURNALISEES_DEPUIS`, ce silence ne disait rien : la signature y reste la seule preuve
+ * (1 407 envois du mode auto sans origine mesurés sur un poste, tous antérieurs).
+ */
+function origineDe({ texte, origine, ts }: SaisieJournalisee): OrigineDeSaisie | undefined {
+  if (origine || !(ts < ORIGINES_JOURNALISEES_DEPUIS)) return origine
+  return estUnEnvoiDuModeAuto(texte) ? 'mode-auto' : undefined
+}
+
+/** Ce texte dit-il quelque chose, une fois ses citations ôtées ? */
 function texteDuTour(texte: string): boolean {
-  if (estUnEnvoiDuModeAuto(texte)) return false
   const demande = horsCitations(texte)
   return (
     /[\p{L}\p{N}]/u.test(demande) && !/^(?:exemples?|ex\.?|citations?)\s*[:.]*$/iu.test(demande)
@@ -261,7 +288,8 @@ function originesDuJournal(
   const humaines: string[] = []
   for (const saisie of lireSaisies(fil, undefined, Infinity)) {
     if (rejouees.has(saisie)) continue
-    const { texte, origine, voie } = saisie
+    const { texte, voie } = saisie
+    const origine = origineDe(saisie)
     // Une orientation ou une frappe sortie de l'historique reste une décision de la personne.
     if (!origine && texteDuTour(texte)) humaines.push(texte)
     if (voie === 'orientation') continue
@@ -301,19 +329,22 @@ function parolesDuFil(os: SourcePublication, fil: string, courante?: string): Pa
   const horsJournal: string[] = []
   for (const message of messages.reverse()) {
     const { content, automatique, messageId } = message
+    // Sans saisie pour dire qui a écrit, la signature du mode auto est la seule preuve d'auteur.
+    const signe = estUnEnvoiDuModeAuto(content)
     if (automatique || reprises.has(message) || (messageId && horsChat.has(messageId))) {
-      if (texteDuTour(content)) tours.push(content)
+      if (!signe && texteDuTour(content)) tours.push(content)
       continue
     }
     // Donnée pendant un tour : elle n'en lance aucun, et ne consomme pas la saisie d'un texte identique.
     if (message.orientation) {
-      if (texteDuTour(content) && !estComposeSansLUtilisateur(content)) horsJournal.push(content)
+      if (!signe && texteDuTour(content) && !estComposeSansLUtilisateur(content))
+        horsJournal.push(content)
       continue
     }
     const suite = origines.get(content.trim())
     const connue = Boolean(suite?.length)
     const origine = suite?.pop()
-    if (origine === 'mode-auto' || !texteDuTour(content)) continue
+    if (origine === 'mode-auto' || (signe && !connue) || !texteDuTour(content)) continue
     tours.push(content)
     if (!connue && !estComposeSansLUtilisateur(content)) horsJournal.push(content)
   }

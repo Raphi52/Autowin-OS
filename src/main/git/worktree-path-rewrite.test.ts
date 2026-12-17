@@ -130,18 +130,18 @@ describe('câblage — l’alignement a lieu APRÈS le verdict de fusion', () =>
     expect(source).toContain('alignReportWithDisk(')
   })
 
-  it('il l’appelle APRÈS end() — sinon le verdict de fusion est encore inconnu', () => {
-    const endIndex = source.indexOf('worktrees?.end(runId')
+  it('il l’appelle APRÈS endAsync() — sinon le verdict de fusion est encore inconnu', () => {
+    const endIndex = source.indexOf('await this.deps.worktrees.endAsync(runId, finalizeOptions)')
     const alignIndex = source.indexOf('alignReportWithDisk(')
     expect(endIndex).toBeGreaterThan(0)
     expect(alignIndex).toBeGreaterThan(endIndex)
   })
 
-  it('le verdict vient du RETOUR de end(), pas d’une supposition sur `green`', () => {
+  it('le verdict vient du RETOUR de endAsync(), pas d’une supposition sur `green`', () => {
     // Un run vert dont la fusion CONFLICTE ne doit pas voir ses chemins reecrits vers la base.
     expect(source).toContain("=== 'merged'")
     expect(source).toMatch(
-      /const finalized = this\.deps\.worktrees\?\.endAsync[\s\S]{0,240}: this\.deps\.worktrees\?\.end\(runId, finalizeOptions\)/
+      /const finalized = this\.deps\.worktrees\?\.endAsync\s*\? await this\.deps\.worktrees\.endAsync\(runId, finalizeOptions\)\s*: this\.deps\.worktrees\?\.end\?\.\(runId, finalizeOptions\)/
     )
   })
 

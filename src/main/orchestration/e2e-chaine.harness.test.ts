@@ -107,7 +107,7 @@ describe('TERRAIN — le harnais atteint le vrai code', () => {
     const copie = os.worktrees?.begin('terrain-seam', 'agent-terrain', true)
     expect(copie).toBeDefined()
     expect(copie).not.toBe(jetable.depot)
-    os.worktrees?.end?.('terrain-seam')
+    await os.worktrees?.endAsync?.('terrain-seam')
 
     // 4. le provider simule est REELLEMENT joignable par le registre du vrai os
     const flux = os.registry.send(adaptateur.id, [{ role: 'user', content: 'ping' }], {}, () => {})

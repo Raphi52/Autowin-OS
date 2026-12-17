@@ -762,7 +762,7 @@ export async function run(
       hasVerifiedExternalGitMutation(executionEvidence, this.deps.executionWorkspace)
     const finalized = this.deps.worktrees?.endAsync
       ? await this.deps.worktrees.endAsync(runId, finalizeOptions)
-      : this.deps.worktrees?.end(runId, finalizeOptions)
+      : this.deps.worktrees?.end?.(runId, finalizeOptions)
     endReturned = true
     const finalizeOutcome =
       typeof finalized === 'object' && finalized !== null

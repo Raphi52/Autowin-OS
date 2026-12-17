@@ -124,7 +124,8 @@ describe('archiverCartes — garder les cartes de chaque construction', () => {
 
   it('reprend le verrou ORPHELIN d’une construction tuée, puis le rend', () => {
     const { out, archive } = dossiers()
-    const main = construire(out, { source: 'v1', a: new Date('2026-10-21T07:00:00Z') })
+    // Horloge réelle ici (verrou compris) : une date en dur sort de la garde de 30 jours et vide l'archive.
+    const main = construire(out, { source: 'v1', a: new Date() })
     mkdirSync(archive, { recursive: true })
     writeFileSync(join(archive, 'index.lock'), '')
     const ilYaDeuxMinutes = new Date(Date.now() - 120_000)
@@ -185,10 +186,8 @@ describe('pluginArchiveCartesGels — seul le bundle que l’app charge est arch
 
   it('archive la sortie out/main de la racine', () => {
     const racine = mkdtempSync(join(tmpdir(), 'gels-plugin-'))
-    const main = construire(join(racine, 'out'), {
-      source: 'v1',
-      a: new Date('2026-10-21T07:00:00Z')
-    })
+    // Le plugin archive à l'heure réelle : la construction date donc de maintenant.
+    const main = construire(join(racine, 'out'), { source: 'v1', a: new Date() })
     const archive = join(racine, 'archive')
     pluginArchiveCartesGels({ racine, dossierArchive: archive }).writeBundle.call(contexte, {
       dir: main

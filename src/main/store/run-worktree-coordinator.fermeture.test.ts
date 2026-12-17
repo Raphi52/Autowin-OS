@@ -61,7 +61,7 @@ describe('A — un run qui REUSSIT ne laisse plus son etat derriere lui', () => 
       expect(store.get('run-ok')).toBeTruthy() // l'etat existe pendant le run
       // Le callback causal DOIT etre acquitte : sans lui le manifeste reste, et c'est voulu — il
       // est le seul moyen de rejouer la publication si l'app meurt entre le merge et l'acquittement.
-      coordinator.end('run-ok', { merge: true, onPublished: () => {} })
+      await coordinator.endAsync('run-ok', { merge: true, onPublished: () => {} })
       // L'acquittement part en tache de fond (`void finishPublicationCallbacks`) : on attend la
       // CONDITION, borne, plutot qu'une duree devinee.
       for (let i = 0; i < 100 && store.get('run-ok'); i++) {
@@ -94,7 +94,7 @@ describe('A — un run qui REUSSIT ne laisse plus son etat derriere lui', () => 
         nowFn: () => 10
       })
       coordinator.begin('run-ko', 'Builder', true, { task: 'edit', role: 'build' })
-      coordinator.end("run-ko", { merge: true })
+      await coordinator.endAsync("run-ko", { merge: true })
       expect(store.get('run-ko')).toBeTruthy()
     } finally {
       rmSync(root, { recursive: true, force: true })

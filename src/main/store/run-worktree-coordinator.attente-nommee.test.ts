@@ -46,7 +46,7 @@ function manager(over: Record<string, unknown> = {}) {
 }
 
 describe('le coordinateur NOMME l’attente au lieu de se taire', () => {
-  it('CLI encore vivant → issue « deferred » portant sa cause, pas undefined', () => {
+  it('CLI encore vivant → issue « deferred » portant sa cause, pas undefined', async () => {
     const finalize = vi.fn()
     const co = new RunWorktreeCoordinator({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -55,7 +55,7 @@ describe('le coordinateur NOMME l’attente au lieu de se taire', () => {
     })
     co.begin('run-1', 'Builder', true)
 
-    const issue = co.end('run-1')
+    const issue = await co.endAsync('run-1')
 
     expect(issue).toMatchObject({
       outcome: 'deferred',
@@ -67,7 +67,7 @@ describe('le coordinateur NOMME l’attente au lieu de se taire', () => {
     expect(co.activity()[0]).toMatchObject({ state: 'working', endedAtMs: undefined })
   })
 
-  it('la reprise publie ensuite normalement — l’attente n’était pas un échec', () => {
+  it('la reprise publie ensuite normalement — l’attente n’était pas un échec', async () => {
     let actif = true
     const finalize = vi.fn(
       (id: string) => ({ outcome: 'merged', agentId: id, committed: true }) as FinalizeResult
@@ -78,22 +78,22 @@ describe('le coordinateur NOMME l’attente au lieu de se taire', () => {
       nowFn: () => 5
     })
     co.begin('run-2', 'Builder', true)
-    expect(co.end('run-2')).toMatchObject({ outcome: 'deferred' })
+    expect(await co.endAsync('run-2')).toMatchObject({ outcome: 'deferred' })
 
     actif = false
-    co.retryRecovery()
+    await co.retryRecoveryAsync()
 
     expect(finalize).toHaveBeenCalledTimes(1)
     expect(co.activity()[0]).toMatchObject({ state: 'merged', endedAtMs: 5 })
   })
 
-  it('un run NON-mutation ne fabrique aucune attente : il n’y a rien à publier', () => {
+  it('un run NON-mutation ne fabrique aucune attente : il n’y a rien à publier', async () => {
     const co = new RunWorktreeCoordinator({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       manager: manager() as any,
       nowFn: () => 5
     })
     co.begin('run-3', 'Analyste', false)
-    expect(co.end('run-3')).toBeUndefined()
+    expect(await co.endAsync('run-3')).toBeUndefined()
   })
 })

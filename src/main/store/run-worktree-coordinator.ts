@@ -38,7 +38,7 @@ export { DETAIL_RUN_SUSPENDU } from './run-worktree-finalisation'
  * Coordinateur worktree AU NIVEAU RUN (le "flip live" du volet B).
  *
  * L'orchestrateur appelle `begin(runId, agentName, isMutation)` avant d'exécuter un run et
- * `end(runId)` après. Le coordinateur :
+ * `endAsync(runId)` après. Le coordinateur :
  *  - donne à un run de MUTATION une copie isolée (worktree) → cwd renvoyé par begin ;
  *  - à la fin, fusionne AUTOMATIQUEMENT (full-auto) ou, en cas de conflit, ne fusionne pas et
  *    conserve la copie (garde-fou) ;
@@ -213,10 +213,6 @@ export class RunWorktreeCoordinator {
   }
 
   /** Termine un run : publie, ou retient son travail (`merge: false`). Sans effet si le run est inconnu. */
-  end(runId: string, options: OptionsDeFin = {}): FinalizeResult | undefined {
-    return this.finalisation.end(runId, options)
-  }
-
   async endAsync(runId: string, options: OptionsDeFin = {}): Promise<FinalizeResult | undefined> {
     return this.finalisation.endAsync(runId, options)
   }
@@ -235,19 +231,11 @@ export class RunWorktreeCoordinator {
   }
 
   /** Rejouable par la minuterie et les tests : reprend uniquement les copies dont le CLI est terminé. */
-  retryRecovery(): void {
-    this.recuperation.retryRecovery()
-  }
-
   async retryRecoveryAsync(): Promise<void> {
     await this.recuperation.retryRecoveryAsync()
   }
 
   /** Le bouton « Reprendre » : remet un seul travail refusé en route. `undefined` = rien à reprendre. */
-  retryRun(runId: string): WorktreeAgentActivity | undefined {
-    return this.recuperation.retryRun(runId) ? this.activiteDe(runId) : undefined
-  }
-
   async retryRunAsync(runId: string): Promise<WorktreeAgentActivity | undefined> {
     return (await this.recuperation.retryRunAsync(runId)) ? this.activiteDe(runId) : undefined
   }

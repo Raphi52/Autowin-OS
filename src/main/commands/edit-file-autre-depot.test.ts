@@ -23,7 +23,7 @@ function osMinimal(executionWorkspace: string): any {
     executionWorkspace,
     worktrees: {
       begin: vi.fn(() => undefined),
-      end: vi.fn(() => ({ outcome: 'merged', agentId: 'command', committed: true }))
+      endAsync: vi.fn(() => ({ outcome: 'merged', agentId: 'command', committed: true }))
     },
     conversations: { get: () => undefined, list: () => [] },
     registry: { ids: () => ['claude'] },

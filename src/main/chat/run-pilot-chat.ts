@@ -27,7 +27,7 @@ import {
   rangDuDernierRun,
   type SourceDuRun
 } from './dernier-run-entier'
-import type { AttachmentMeta, Msg } from '../store/conversations'
+import type { Msg } from '../store/conversations'
 import { estAvisDeLApp, sansAvisDeLApp } from '../../shared/echange-du-fil'
 import { texteDesParties } from '../../shared/recommandation'
 import { estRelanceSansObjet } from '../../shared/relance-sans-objet'
@@ -50,8 +50,9 @@ import type { AppEvent } from '../commands/commands'
 import { ecrivainDeRaisonnement } from './raisonnement-au-fil-du-tour'
 import { nomDeSkillDemande } from '../commands/skill-charger-command'
 import type { TacheDeFondARelancer } from '../providers/types'
-import { contenusDesToursArretes } from '../app/reprise-apres-arret'
-import { contenusDesAvisDeLApp } from './deux-lectures'
+import { estUnTourArrete } from '../app/reprise-apres-arret'
+import { apparierAuStore } from './apparier-au-store'
+import { estUnAvisStocke } from './deux-lectures'
 import {
   bindingAvecUltrathink,
   consommerUltrathinkTape,
@@ -269,11 +270,11 @@ function choisirModele(
 /** La réponse que « go » relance : la dernière de l'échange, pas l'avis que l'app a posé dessous. */
 function reponseARelancer(
   fenetre: MessagesDuFil,
-  reponses: ReadonlyMap<string, Msg>
+  duStore: ReadonlyMap<MessagesDuFil[number], Msg>
 ): MessagesDuFil[number] | undefined {
   if (!estRelanceSansObjet(fenetre.at(-1)?.content ?? '')) return undefined
   const estAvis = (m: MessagesDuFil[number]): boolean => {
-    const stocke = m.role === 'assistant' ? reponses.get(m.content) : undefined
+    const stocke = duStore.get(m)
     return stocke !== undefined && estAvisDeLApp(stocke)
   }
   const derniere = sansAvisDeLApp(fenetre.slice(0, -1), estAvis).at(-1)
@@ -288,26 +289,6 @@ function texteRelancable(message: Msg | undefined): string | undefined {
   return message.parts?.length ? texteDesParties(message.parts) : message.content
 }
 
-function indexerHistorique(messages: Msg[]): {
-  reponses: Map<string, Msg>
-  pieces: Map<string, AttachmentMeta[]>
-  orientations: Set<string>
-} {
-  const reponses = new Map<string, Msg>()
-  const pieces = new Map<string, AttachmentMeta[]>()
-  const orientations = new Set<string>()
-  for (const stocke of messages) {
-    if (typeof stocke.content !== 'string') continue
-    if (stocke.role === 'assistant') reponses.set(stocke.content, stocke)
-    else if (stocke.role === 'user') {
-      if (stocke.orientation) orientations.add(stocke.content)
-      if (stocke.attachments?.length && !pieces.has(stocke.content))
-        pieces.set(stocke.content, stocke.attachments)
-    }
-  }
-  return { reponses, pieces, orientations }
-}
-
 interface Historique {
   safe: MessagesDuFil
   routingUserMessageOverride?: string
@@ -318,22 +299,22 @@ function preparerHistorique(
   stockes: Msg[],
   continuation: boolean,
   conversationId: string | undefined,
-  turnJournalRoot: string
+  turnJournalRoot: string,
+  tourRepris: string | undefined
 ): Historique {
   const rawMessages = Array.isArray(messages) ? messages : []
   const continuationWindow = continuation ? boundedContinuationHistory(rawMessages, 40) : undefined
-  const { reponses, pieces: metasParContenu, orientations } = indexerHistorique(stockes)
-  const toursArretes = contenusDesToursArretes(stockes)
-  const avisDeLApp = contenusDesAvisDeLApp(stockes)
+  const duStore = apparierAuStore(rawMessages, stockes, tourRepris)
   const fenetre =
     continuationWindow?.history ?? boundedTurnHistory(depuisDerniereCompaction(rawMessages), 40)
   const partsDuMessage = (m: (typeof fenetre)[number]): PersistedChatPart[] | undefined =>
-    m.role === 'assistant' ? reponses.get(m.content)?.parts : undefined
+    m.role === 'assistant' ? duStore.get(m)?.parts : undefined
   // Le DERNIER run seulement : relire chaque run en entier ferait grossir tout le fil.
   const rangDernierRun = rangDuDernierRun(fenetre, partsDuMessage)
-  const aRelancer = reponseARelancer(fenetre, reponses)
+  const aRelancer = reponseARelancer(fenetre, duStore)
   const safe = fenetre.map((m, rang) => {
-    const reponse = m.role === 'assistant' ? reponses.get(m.content) : undefined
+    const stocke = duStore.get(m)
+    const reponse = m.role === 'assistant' ? stocke : undefined
     const parts = reponse?.parts
     const source: SourceDuRun | undefined =
       rang === rangDernierRun && reponse?.turnId && conversationId
@@ -345,7 +326,7 @@ function preparerHistorique(
         : undefined
     const pieces =
       m.role === 'user'
-        ? piecesJointesPourLeModele(m.attachments, metasParContenu.get(m.content), {
+        ? piecesJointesPourLeModele(m.attachments, stocke?.attachments, {
             messageCourant: rang === fenetre.length - 1
           })
         : (m.attachments ?? [])
@@ -356,11 +337,11 @@ function preparerHistorique(
       role: m.role,
       content: guardString(pourLeModele, 'content'),
       ...(m === aRelancer ? { textePourRelance: texteRelancable(reponse) } : {}),
-      ...(m.role === 'user' && orientations.has(m.content) ? { orientation: true } : {}),
+      ...(m.role === 'user' && stocke?.orientation ? { orientation: true } : {}),
       // Tour arrete : le message suivant explique les deux lignes que le CLI insere a la reprise
       // (`reprise-apres-arret.ts`). Le renderer n'envoie pas le statut, le store l'a.
-      ...(m.role === 'assistant' && toursArretes.has(m.content) ? { arrete: true } : {}),
-      ...(m.role === 'assistant' && avisDeLApp.has(m.content) ? { avisDeLApp: true } : {}),
+      ...(estUnTourArrete(reponse) ? { arrete: true } : {}),
+      ...(estUnAvisStocke(reponse) ? { avisDeLApp: true } : {}),
       ...(pieces.length ? { attachments: guardAttachments(pieces) } : {})
     }
   })
@@ -1070,7 +1051,8 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
         conversationId ? (os.conversations.get(conversationId)?.messages ?? []) : [],
         continuation,
         conversationId,
-        turnJournalRoot
+        turnJournalRoot,
+        recovery?.turnId
       )
       const last = historique.safe.at(-1)
       trace.commencer(Boolean(recovery))

@@ -524,14 +524,11 @@ type MessageDuFil = { role: string; content?: unknown; arrete?: boolean; avisDeL
  * 10 bascules de dossier, 8 « Reprise du fil »). Le renderer ne transmet pas `turnId` : le marquage
  * se fait là où l'historique rejoint le store (`run-pilot-chat.ts`), comme `arrete`.
  */
-export function contenusDesAvisDeLApp(
-  stockes: ReadonlyArray<{ role: string; content?: unknown; turnId?: string }>
-): Set<string> {
-  const contenus = new Set<string>()
-  for (const m of stockes)
-    if (m.role === 'assistant' && !m.turnId && typeof m.content === 'string' && m.content.trim())
-      contenus.add(m.content)
-  return contenus
+export function estUnAvisStocke(
+  stocke: { role: string; content?: unknown; turnId?: string } | undefined
+): boolean {
+  if (stocke?.role !== 'assistant' || stocke.turnId) return false
+  return typeof stocke.content === 'string' && stocke.content.trim() !== ''
 }
 
 function neRepondARien(message: MessageDuFil): boolean {

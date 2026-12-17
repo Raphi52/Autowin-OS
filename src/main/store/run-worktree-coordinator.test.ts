@@ -747,10 +747,10 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     expect(acquire).not.toHaveBeenCalled()
   })
 
-  it('end fusionne en full-auto et marque merged', () => {
+  it('end fusionne en full-auto et marque merged', async () => {
     const co = new RunWorktreeCoordinator({ manager: fakeManager(), nowFn: () => 5 })
     co.begin('run-1', 'Builder', true)
-    const res = co.end('run-1')
+    const res = await co.endAsync('run-1')
     expect(res?.outcome).toBe('merged')
     expect(co.activity()[0]).toMatchObject({ state: 'merged', endedAtMs: 5 })
   })
@@ -776,7 +776,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         nowFn: () => 5
       })
       co.begin('run-held', 'Tournoi', true)
-      co.end('run-held', { merge: false, retainGreen: true })
+      await co.endAsync('run-held', { merge: false, retainGreen: true })
 
       expect(finalize).not.toHaveBeenCalled()
       expect(co.activity()[0]).toMatchObject({
@@ -797,7 +797,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       manager: { ...fakeManager(), discardAsync }
     })
     coordinator.begin('held-run', 'Tournoi', true)
-    coordinator.end('held-run', { merge: false, retainGreen: true })
+    await coordinator.endAsync('held-run', { merge: false, retainGreen: true })
 
     await expect(coordinator.discardHeldAsync('held-run')).resolves.toBe(true)
     expect(discardAsync).toHaveBeenCalledWith('held-run')
@@ -822,7 +822,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         nowFn: () => 3_000
       })
       coordinator.begin('held-run', 'Tournoi', true)
-      coordinator.end('held-run', { merge: false, retainGreen: true })
+      await coordinator.endAsync('held-run', { merge: false, retainGreen: true })
       expect(pointsDeRepriseVivantsSur(racine, 3_000).has('held-run')).toBe(true)
 
       await expect(coordinator.discardHeldAsync('held-run')).resolves.toBe(true)
@@ -834,7 +834,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     }
   })
 
-  it('end attend le CLI encore vivant avant de fusionner et supprimer sa copie', () => {
+  it('end attend le CLI encore vivant avant de fusionner et supprimer sa copie', async () => {
     let active = true
     const finalize = vi.fn((id: string): FinalizeResult => ({
       outcome: 'merged',
@@ -847,12 +847,12 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     })
     co.begin('run-1', 'Builder', true)
 
-    expect(co.end('run-1')).toMatchObject({ outcome: 'deferred' })
+    expect(await co.endAsync('run-1')).toMatchObject({ outcome: 'deferred' })
     expect(finalize).not.toHaveBeenCalled()
     expect(co.activity()[0]).toMatchObject({ state: 'working', endedAtMs: undefined })
 
     active = false
-    co.retryRecovery()
+    await co.retryRecoveryAsync()
     expect(finalize).toHaveBeenCalledWith(
       'run-1',
       expect.objectContaining({ baseBranch: 'main', onPrepared: expect.any(Function) })
@@ -860,7 +860,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     expect(co.activity()[0]).toMatchObject({ state: 'merged', endedAtMs: 5 })
   })
 
-  it('conserve le callback causal jusqu a une publication differee', () => {
+  it('conserve le callback causal jusqu a une publication differee', async () => {
     let active = true
     const finalize = vi.fn(
       (
@@ -878,9 +878,11 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     })
     co.begin('run-deferred', 'Builder', true)
 
-    expect(co.end('run-deferred', { onPublished })).toMatchObject({ outcome: 'deferred' })
+    expect(await co.endAsync('run-deferred', { onPublished })).toMatchObject({
+      outcome: 'deferred'
+    })
     active = false
-    co.retryRecovery()
+    await co.retryRecoveryAsync()
 
     expect(onPublished).toHaveBeenCalledTimes(1)
     expect(onPublished).toHaveBeenCalledWith({ baseSha: TEST_SHA, agentSha: PUBLISHED_SHA })
@@ -911,7 +913,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         turnId: 'turn-1',
         causalWatchPaths: ['C:/repo/app.log']
       })
-      expect(first.end('run-restart', { onPublished: vi.fn() })).toMatchObject({
+      expect(await first.endAsync('run-restart', { onPublished: vi.fn() })).toMatchObject({
         outcome: 'deferred'
       })
 
@@ -932,6 +934,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         onRecoveredPublication
       })
 
+      await vi.waitFor(() => expect(onRecoveredPublication).toHaveBeenCalled())
       expect(onRecoveredPublication).toHaveBeenCalledWith({
         runId: 'run-restart',
         conversationId: 'conv-1',
@@ -987,6 +990,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         onRecoveredPublication
       })
 
+      await vi.waitFor(() => expect(onRecoveredPublication).toHaveBeenCalled())
       expect(cleanupPublished).toHaveBeenCalledWith(runId, PUBLISHED_SHA, 'main')
       expect(onRecoveredPublication).toHaveBeenCalledWith({
         runId,
@@ -1198,6 +1202,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         onRecoveredPublication
       })
 
+      await vi.waitFor(() => expect(stateStore.get(runId)?.publication).toBe('complete'))
       expect(onRecoveredPublication).not.toHaveBeenCalled()
       expect(stateStore.get(runId)).toMatchObject({ publication: 'complete' })
     } finally {
@@ -1205,7 +1210,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     }
   })
 
-  it('end en CONFLIT → state conflict + fichier remonté (pas d’écrasement)', () => {
+  it('end en CONFLIT → state conflict + fichier remonté (pas d’écrasement)', async () => {
     const finalize = (id: string): FinalizeResult => ({
       outcome: 'conflict',
       agentId: id,
@@ -1224,7 +1229,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       nowFn: () => 9
     })
     co.begin('run-1', 'Judge', true)
-    const res = co.end('run-1')
+    const res = await co.endAsync('run-1')
     expect(res?.outcome).toBe('conflict')
     const a = co.activity()[0]
     expect(a.state).toBe('conflict')
@@ -1237,7 +1242,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     })
   })
 
-  it('end BLOQUÉ par la base sale → état d’attention distinct, jamais merged', () => {
+  it('end BLOQUÉ par la base sale → état d’attention distinct, jamais merged', async () => {
     const finalize = (id: string): FinalizeResult => ({
       outcome: 'blocked',
       agentId: id,
@@ -1247,7 +1252,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     const co = new RunWorktreeCoordinator({ manager: fakeManager({ finalize }), nowFn: () => 9 })
     co.begin('run-1', 'Builder', true)
 
-    expect(co.end('run-1')?.outcome).toBe('blocked')
+    expect((await co.endAsync('run-1'))?.outcome).toBe('blocked')
     expect(co.activity()[0]).toMatchObject({
       state: 'blocked',
       files: [{ path: 'os.ts', kind: 'mod' }],
@@ -1255,7 +1260,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     })
   })
 
-  it('préserve le motif d’une opération déjà en cours jusqu’à l’activité renderer', () => {
+  it('préserve le motif d’une opération déjà en cours jusqu’à l’activité renderer', async () => {
     const finalize = (id: string): FinalizeResult => ({
       outcome: 'blocked',
       agentId: id,
@@ -1265,7 +1270,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     const co = new RunWorktreeCoordinator({ manager: fakeManager({ finalize }), nowFn: () => 9 })
     co.begin('run-1', 'Builder', true)
 
-    expect(co.end('run-1')?.outcome).toBe('blocked')
+    expect((await co.endAsync('run-1'))?.outcome).toBe('blocked')
     expect(co.activity()[0]).toMatchObject({
       state: 'blocked',
       files: [{ path: 'os.ts', kind: 'mod' }],
@@ -1273,7 +1278,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     })
   })
 
-  it('échec de compensation durable → conserve la provenance des fichiers agent', () => {
+  it('échec de compensation durable → conserve la provenance des fichiers agent', async () => {
     const finalize = (id: string): FinalizeResult => ({
       outcome: 'blocked',
       agentId: id,
@@ -1287,14 +1292,14 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     })
     co.begin('run-compensation', 'Builder', true)
 
-    expect(co.end('run-compensation')).toMatchObject({ outcome: 'blocked' })
+    expect(await co.endAsync('run-compensation')).toMatchObject({ outcome: 'blocked' })
     expect(co.activity()[0]).toMatchObject({
       files: [{ path: 'b.txt', kind: 'mod' }],
       attentionReason: 'merge-failed'
     })
   })
 
-  it('réessaie automatiquement un blocage transitoire puis converge vers merged', () => {
+  it('réessaie automatiquement un blocage transitoire puis converge vers merged', async () => {
     const finalize = vi
       .fn<(id: string) => FinalizeResult>()
       .mockReturnValueOnce({
@@ -1311,14 +1316,14 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     const co = new RunWorktreeCoordinator({ manager: fakeManager({ finalize }), nowFn: () => 9 })
     co.begin('run-1', 'Builder', true)
 
-    expect(co.end('run-1')?.outcome).toBe('blocked')
-    co.retryRecovery()
+    expect((await co.endAsync('run-1'))?.outcome).toBe('blocked')
+    await co.retryRecoveryAsync()
 
     expect(finalize).toHaveBeenCalledTimes(2)
     expect(co.activity()[0]).toMatchObject({ state: 'merged' })
   })
 
-  it('réarme manuellement une publication épuisée après libération de la base', () => {
+  it('réarme manuellement une publication épuisée après libération de la base', async () => {
     const blocked = {
       outcome: 'blocked' as const,
       agentId: 'run-busy',
@@ -1338,9 +1343,9 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     })
     const co = new RunWorktreeCoordinator({ manager: fakeManager({ finalize }), nowFn: () => 9 })
     co.begin('run-busy', 'Builder', true)
-    co.end('run-busy')
+    await co.endAsync('run-busy')
     // Une itération de plus que le plafond : on veut prouver que ça S'ARRÊTE, pas que ça compte.
-    for (let index = 0; index < ESSAIS_MAX + 1; index += 1) co.retryRecovery()
+    for (let index = 0; index < ESSAIS_MAX + 1; index += 1) await co.retryRecoveryAsync()
 
     expect(finalize).toHaveBeenCalledTimes(ESSAIS_MAX)
     expect(co.activity()[0]).toMatchObject({
@@ -1350,7 +1355,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       retryCount: ESSAIS_MAX
     })
 
-    expect(co.retryRun('run-busy')).toMatchObject({
+    expect(await co.retryRunAsync('run-busy')).toMatchObject({
       state: 'merged',
       publication: 'complete'
     })
@@ -1358,7 +1363,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     expect(finalize).toHaveBeenCalledTimes(ESSAIS_MAX + 1)
   })
 
-  it("réessaie manuellement une publication verte bloquée après correction de l'environnement", () => {
+  it("réessaie manuellement une publication verte bloquée après correction de l'environnement", async () => {
     const finalize = vi
       .fn<(id: string) => FinalizeResult>()
       .mockReturnValueOnce({
@@ -1376,7 +1381,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     const co = new RunWorktreeCoordinator({ manager: fakeManager({ finalize }), nowFn: () => 9 })
     co.begin('run-environment-fixed', 'Builder', true)
 
-    expect(co.end('run-environment-fixed')).toMatchObject({ outcome: 'blocked' })
+    expect(await co.endAsync('run-environment-fixed')).toMatchObject({ outcome: 'blocked' })
     expect(co.activity()[0]).toMatchObject({
       state: 'blocked',
       publication: 'blocked',
@@ -1384,14 +1389,14 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       attentionReason: 'ignored-deliverables'
     })
 
-    expect(co.retryRun('run-environment-fixed')).toMatchObject({
+    expect(await co.retryRunAsync('run-environment-fixed')).toMatchObject({
       state: 'merged',
       publication: 'complete'
     })
     expect(finalize).toHaveBeenCalledTimes(2)
   })
 
-  it('reprend seulement le rangement après une publication déjà réussie', () => {
+  it('reprend seulement le rangement après une publication déjà réussie', async () => {
     const finalize = vi.fn<(id: string) => FinalizeResult>().mockReturnValue({
       outcome: 'cleanup-pending',
       agentId: 'run-1',
@@ -1411,12 +1416,12 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     })
     co.begin('run-1', 'Builder', true)
 
-    expect(co.end('run-1')?.outcome).toBe('cleanup-pending')
+    expect((await co.endAsync('run-1'))?.outcome).toBe('cleanup-pending')
     expect(co.activity()[0]).toMatchObject({
       state: 'ready',
       publication: 'cleanup-pending'
     })
-    co.retryRecovery()
+    await co.retryRecoveryAsync()
 
     expect(finalize).toHaveBeenCalledTimes(1)
     expect(cleanupPublished).toHaveBeenCalledWith('run-1', 'abc123', 'main')
@@ -1430,7 +1435,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
    * chaque repêchage, trois repêchages par démarrage, et chaque essai réécrivait la fiche du run sur
    * le disque : l'une de ces écritures a gelé l'app 12,7 s.
    */
-  it('ne réessaie pas le rangement d’une copie qui n’est plus une copie git', () => {
+  it('ne réessaie pas le rangement d’une copie qui n’est plus une copie git', async () => {
     const refus: FinalizeResult = {
       outcome: 'cleanup-pending',
       agentId: 'run-1',
@@ -1449,8 +1454,8 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     })
     co.begin('run-1', 'Builder', true)
 
-    expect(co.end('run-1')?.outcome).toBe('cleanup-pending')
-    co.retryRecovery()
+    expect((await co.endAsync('run-1'))?.outcome).toBe('cleanup-pending')
+    await co.retryRecoveryAsync()
 
     expect(cleanupPublished).not.toHaveBeenCalled()
     expect(co.activity()[0]).toMatchObject({
@@ -1461,7 +1466,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     expect(co.activity()[0]?.retryCount).toBe(ESSAIS_MAX)
   })
 
-  it('expose séparément une publication réussie avec du travail tardif conservé', () => {
+  it('expose séparément une publication réussie avec du travail tardif conservé', async () => {
     const finalize = vi.fn<(id: string) => FinalizeResult>().mockReturnValue({
       outcome: 'published-residue',
       agentId: 'run-1',
@@ -1475,7 +1480,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     })
     co.begin('run-1', 'Builder', true)
 
-    expect(co.end('run-1')?.outcome).toBe('published-residue')
+    expect((await co.endAsync('run-1'))?.outcome).toBe('published-residue')
     expect(co.activity()[0]).toMatchObject({
       state: 'ready',
       publication: 'published',
@@ -1509,7 +1514,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         nowFn: () => 10
       })
       first.begin('run-cleanup', 'Builder', true)
-      first.end('run-cleanup')
+      await first.endAsync('run-cleanup')
 
       const finalize = vi.fn<(id: string) => FinalizeResult>()
       const cleanupPublished = vi.fn<
@@ -1535,6 +1540,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         nowFn: () => 20
       })
 
+      await vi.waitFor(() => expect(restarted.activity()[0]?.state).toBe('merged'))
       expect(finalize).not.toHaveBeenCalled()
       expect(cleanupPublished).toHaveBeenCalledWith('run-cleanup', PUBLISHED_SHA, 'main')
       expect(restarted.activity()[0]).toMatchObject({
@@ -1584,6 +1590,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         nowFn: () => 3
       })
 
+      await vi.waitFor(() => expect(restarted.activity()[0]?.publication).toBe('published'))
       expect(cleanupPublished).toHaveBeenCalledWith('run-complete', PUBLISHED_SHA, 'main')
       expect(restarted.activity()[0]).toMatchObject({
         state: 'ready',
@@ -1632,8 +1639,8 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       })
       const first = new RunWorktreeCoordinator({ manager, stateStore, nowFn: () => 10 })
       first.begin('run-budget', 'Builder', true)
-      first.end('run-budget')
-      for (let index = 0; index < 10; index += 1) first.retryRecovery()
+      await first.endAsync('run-budget')
+      for (let index = 0; index < 10; index += 1) await first.retryRecoveryAsync()
 
       expect(finalize).toHaveBeenCalledTimes(1)
       expect(cleanupPublished).toHaveBeenCalledTimes(ESSAIS_MAX - 1)
@@ -1670,7 +1677,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         worktreeAvailable: false
       })
 
-      expect(restarted.retryRun('run-budget')).toMatchObject({
+      expect(await restarted.retryRunAsync('run-budget')).toMatchObject({
         state: 'ready',
         publication: 'published',
         attentionReason: 'post-publish-change',
@@ -1690,20 +1697,20 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     }
   })
 
-  it('notifie onActivity à chaque changement (pour l’IPC → renderer)', () => {
+  it('notifie onActivity à chaque changement (pour l’IPC → renderer)', async () => {
     const onActivity = vi.fn()
     const co = new RunWorktreeCoordinator({ manager: fakeManager(), nowFn: () => 1, onActivity })
     co.begin('run-1', 'Builder', true)
-    co.end('run-1')
+    await co.endAsync('run-1')
     expect(onActivity).toHaveBeenCalled()
     // dernier appel = état final merged
     const last = onActivity.mock.calls.at(-1)![0]
     expect(last[0].state).toBe('merged')
   })
 
-  it('end sur run inconnu → undefined, ne jette pas', () => {
+  it('end sur run inconnu → undefined, ne jette pas', async () => {
     const co = new RunWorktreeCoordinator({ manager: fakeManager() })
-    expect(co.end('nope')).toBeUndefined()
+    expect(await co.endAsync('nope')).toBeUndefined()
   })
 
   it('conserve au démarrage les copies orphelines sans verdict durable et ne les fusionne jamais', () => {
@@ -1800,7 +1807,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
 
       expect(recovered.activity()[0]).toMatchObject({ state: 'working', worktreePath })
       active = false
-      recovered.retryRecovery()
+      await recovered.retryRecoveryAsync()
 
       expect(finalize).not.toHaveBeenCalled()
       expect(recovered.activity()[0]).toMatchObject({
@@ -1842,7 +1849,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       })
       const first = new RunWorktreeCoordinator({ manager, stateStore, nowFn: () => 10 })
       first.begin('run-red', 'Builder', true, { task: 'corrige', role: 'build' })
-      first.end('run-red', { merge: false })
+      await first.endAsync('run-red', { merge: false })
 
       const second = new RunWorktreeCoordinator({ manager, stateStore, nowFn: () => 20 })
       const third = new RunWorktreeCoordinator({ manager, stateStore, nowFn: () => 30 })
@@ -1901,7 +1908,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
 
         expect(recovered.activity()[0]).toMatchObject({ state: 'working', recovered: true })
         active = false
-        recovered.retryRecovery()
+        await recovered.retryRecoveryAsync()
 
         expect(finalize).not.toHaveBeenCalled()
         expect(recovered.activity()[0]).toMatchObject({
@@ -2004,6 +2011,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         nowFn: () => 30
       })
 
+      await vi.waitFor(() => expect(restarted.activity()[0]?.state).toBe('blocked'))
       expect(validateRecoveryContext).toHaveBeenCalledOnce()
       expect(finalize).not.toHaveBeenCalled()
       expect(restarted.activity()[0]).toMatchObject({
@@ -2080,44 +2088,42 @@ describe('RunWorktreeCoordinator (flip live)', () => {
 
   /** P0-4 : la résolution humaine d'un conflit repasse par la transaction protégée. */
   describe('resolveConflictAsync (décision humaine sur un conflit)', () => {
-    function conflictedCoordinator(
-      finalizeAsync: (id: string, options?: unknown) => Promise<FinalizeResult>
-    ) {
+    async function conflictedCoordinator(
+      arbitrage: (id: string, options?: unknown) => Promise<FinalizeResult>
+    ): Promise<{ co: RunWorktreeCoordinator; arbitrer: ReturnType<typeof vi.fn> }> {
+      const enConflit = async (id: string): Promise<FinalizeResult> => ({
+        outcome: 'conflict',
+        agentId: id,
+        files: ['os.ts'],
+        baseSha: 'base111',
+        agentSha: 'agent222'
+      })
+      const arbitrer = vi.fn(arbitrage).mockImplementationOnce(enConflit)
       const manager = {
-        ...fakeManager({
-          finalize: (id: string): FinalizeResult => ({
-            outcome: 'conflict',
-            agentId: id,
-            files: ['os.ts'],
-            baseSha: 'base111',
-            agentSha: 'agent222'
-          })
-        }),
-        finalizeAsync,
+        ...fakeManager(),
+        finalizeAsync: arbitrer,
         changedFilesAsync: async () => ['os.ts']
       }
       const co = new RunWorktreeCoordinator({ manager, nowFn: () => 9 })
       co.begin('run-1', 'Judge', true)
-      co.end('run-1')
-      return co
+      await co.endAsync('run-1')
+      return { co, arbitrer }
     }
 
     it('« garder la version de l’agent » rejoue l’intégration avec la stratégie theirs', async () => {
-      const finalizeAsync = vi.fn(
-        async (id: string) =>
-          ({
-            outcome: 'merged',
-            agentId: id,
-            committed: true,
-            publishedSha: PUBLISHED_SHA
-          }) as FinalizeResult
-      )
-      const co = conflictedCoordinator(finalizeAsync)
+      const finalizeAsync = async (id: string): Promise<FinalizeResult> =>
+        ({
+          outcome: 'merged',
+          agentId: id,
+          committed: true,
+          publishedSha: PUBLISHED_SHA
+        }) as FinalizeResult
+      const { co, arbitrer } = await conflictedCoordinator(finalizeAsync)
 
       const result = await co.resolveConflictAsync('run-1', 'agent')
 
       expect(result).toEqual({ resolved: true, agentId: 'run-1', outcome: 'merged' })
-      expect(finalizeAsync).toHaveBeenCalledWith(
+      expect(arbitrer).toHaveBeenLastCalledWith(
         'run-1',
         expect.objectContaining({ conflictStrategy: 'theirs' })
       )
@@ -2125,31 +2131,27 @@ describe('RunWorktreeCoordinator (flip live)', () => {
     })
 
     it('« garder ma version » utilise la stratégie ours sans toucher au workspace autrement', async () => {
-      const finalizeAsync = vi.fn(
-        async (id: string) =>
-          ({ outcome: 'merged', agentId: id, committed: true }) as FinalizeResult
-      )
-      const co = conflictedCoordinator(finalizeAsync)
+      const finalizeAsync = async (id: string): Promise<FinalizeResult> =>
+        ({ outcome: 'merged', agentId: id, committed: true }) as FinalizeResult
+      const { co, arbitrer } = await conflictedCoordinator(finalizeAsync)
 
       await co.resolveConflictAsync('run-1', 'mine')
 
-      expect(finalizeAsync).toHaveBeenCalledWith(
+      expect(arbitrer).toHaveBeenLastCalledWith(
         'run-1',
         expect.objectContaining({ conflictStrategy: 'ours' })
       )
     })
 
     it('un refus de la base ne prétend jamais avoir résolu', async () => {
-      const finalizeAsync = vi.fn(
-        async (id: string) =>
-          ({
-            outcome: 'blocked',
-            agentId: id,
-            files: ['os.ts'],
-            reason: 'base-dirty'
-          }) as FinalizeResult
-      )
-      const co = conflictedCoordinator(finalizeAsync)
+      const finalizeAsync = async (id: string): Promise<FinalizeResult> =>
+        ({
+          outcome: 'blocked',
+          agentId: id,
+          files: ['os.ts'],
+          reason: 'base-dirty'
+        }) as FinalizeResult
+      const { co } = await conflictedCoordinator(finalizeAsync)
 
       const result = await co.resolveConflictAsync('run-1', 'agent')
 
@@ -2201,16 +2203,14 @@ describe('RunWorktreeCoordinator — cause conservee quand la reprise de publica
     return stateStore
   }
 
-  /**
-   * ORACLE COMMUN aux variantes synchrone et asynchrone : deux tests qui divergeraient laisseraient
-   * la production asynchrone muette sans que le signal rougisse.
-   */
+  /** ORACLE COMMUN aux deux gestionnaires : celui dont git tourne dans un Worker, et celui qui n'en a pas. */
   async function laCauseEstConservee(
     coordinator: RunWorktreeCoordinator,
     stateStore: WorktreeRunStateStore,
     runId: string,
     cause: string
   ): Promise<void> {
+    await vi.waitFor(() => expect(coordinator.activity()[0]?.attentionReason).toBe('merge-failed'))
     // 1. L'activite (ce que lit l'IPC -> renderer, et l'orchestrateur via `finalActivity`).
     expect(coordinator.activity()[0]).toMatchObject({
       agentId: runId,
@@ -2230,7 +2230,7 @@ describe('RunWorktreeCoordinator — cause conservee quand la reprise de publica
     })
   }
 
-  it('chemin SYNCHRONE — conserve `merge-failed` ET le message de l’exception', async () => {
+  it('sans Worker git — conserve `merge-failed` ET le message de l’exception', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-cause-sync-'))
     try {
       const runId = 'run-cause-sync'
@@ -2252,7 +2252,7 @@ describe('RunWorktreeCoordinator — cause conservee quand la reprise de publica
     }
   })
 
-  it('chemin ASYNCHRONE — meme invariant, sans quoi la production reste muette', async () => {
+  it('avec Worker git — meme invariant, sans quoi la production reste muette', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-cause-async-'))
     try {
       const runId = 'run-cause-async'
@@ -2273,9 +2273,6 @@ describe('RunWorktreeCoordinator — cause conservee quand la reprise de publica
         nowFn: () => 30
       })
 
-      await vi.waitFor(() =>
-        expect(coordinator.activity()[0]?.attentionReason).toBe('merge-failed')
-      )
       await laCauseEstConservee(coordinator, stateStore, runId, SENTINELLE)
     } finally {
       await retirerDossierDeTest(root)
@@ -2304,7 +2301,7 @@ describe('RunWorktreeCoordinator — cause conservee quand la reprise de publica
     }
   })
 
-  it('chemin ASYNCHRONE - conserve aussi une valeur jetee non-Error via String', async () => {
+  it('avec Worker git — conserve aussi une valeur jetee non-Error via String', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-cause-async-non-error-'))
     try {
       const runId = 'run-cause-async-non-error'
@@ -2325,9 +2322,6 @@ describe('RunWorktreeCoordinator — cause conservee quand la reprise de publica
         nowFn: () => 30
       })
 
-      await vi.waitFor(() =>
-        expect(coordinator.activity()[0]?.attentionReason).toBe('merge-failed')
-      )
       await laCauseEstConservee(coordinator, stateStore, runId, SENTINELLE)
     } finally {
       await retirerDossierDeTest(root)

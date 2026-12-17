@@ -61,11 +61,11 @@ function gestionnaireSimule(over: Record<string, any> = {}): any {
  * réintroduit, ces tests passent au rouge au lieu de laisser la fin de run écrire chez l'utilisateur.
  */
 describe('la fin de run ne demande plus d’écriture dans l’arbre partagé', () => {
-  it('fin de run synchrone : `finalize` ne reçoit aucun drapeau d’écriture', () => {
+  it('fin de run synchrone : `finalize` ne reçoit aucun drapeau d’écriture', async () => {
     const gestionnaire = gestionnaireSimule()
     const co = new RunWorktreeCoordinator({ manager: gestionnaire, nowFn: () => 1 })
     co.begin('run-sync', 'Builder', true)
-    co.end('run-sync')
+    await co.endAsync('run-sync')
     expect(gestionnaire.finalize).toHaveBeenCalledWith('run-sync', expect.anything())
     expect(gestionnaire.finalize.mock.calls.at(-1)?.[1]).not.toHaveProperty(
       'preserverEditionLocale'
@@ -87,14 +87,14 @@ describe('la fin de run ne demande plus d’écriture dans l’arbre partagé', 
     expect(options).not.toHaveProperty('preserverEditionLocale')
   })
 
-  it('publication reprise après la fin des processus : la reprise non plus', () => {
+  it('publication reprise après la fin des processus : la reprise non plus', async () => {
     let actif = true
     const gestionnaire = gestionnaireSimule({ hasActiveProcesses: vi.fn(() => actif) })
     const co = new RunWorktreeCoordinator({ manager: gestionnaire, nowFn: () => 1 })
     co.begin('run-differe', 'Builder', true)
-    expect(co.end('run-differe')).toMatchObject({ outcome: 'deferred' })
+    expect(await co.endAsync('run-differe')).toMatchObject({ outcome: 'deferred' })
     actif = false
-    co.retryRecovery()
+    await co.retryRecoveryAsync()
     expect(gestionnaire.finalize).toHaveBeenCalledWith('run-differe', expect.anything())
     expect(gestionnaire.finalize.mock.calls.at(-1)?.[1]).not.toHaveProperty(
       'preserverEditionLocale'
@@ -168,7 +168,7 @@ function scenarioDiverge(): {
 }
 
 describe('e2e isolé — le cas de run-edcf9630aaf1-1 : copie partie de GitHub, main divergé', () => {
-  it('éditions non commitées sur les fichiers de l’avance GitHub : refusé, rien n’est écrit chez lui', () => {
+  it('éditions non commitées sur les fichiers de l’avance GitHub : refusé, rien n’est écrit chez lui', async () => {
     const { repo, co, copie, avanceGithub, longLocal, amont } = scenarioDiverge()
     // La copie est bien partie de l'avance de GitHub, sans le commit local (`describeForLaunch`).
     expect(git(copie, 'rev-parse', 'HEAD~1')).toBe(avanceGithub)
@@ -181,7 +181,7 @@ describe('e2e isolé — le cas de run-edcf9630aaf1-1 : copie partie de GitHub, 
     const octetsLong = readFileSync(join(repo, 'long.txt'))
     const headAvant = git(repo, 'rev-parse', 'HEAD')
 
-    const res = co.end('run-diverge')
+    const res = await co.endAsync('run-diverge')
 
     expect(res).toMatchObject({ outcome: 'blocked', reason: 'base-dirty' })
     expect((res as { files: string[] }).files).toEqual(
@@ -196,14 +196,14 @@ describe('e2e isolé — le cas de run-edcf9630aaf1-1 : copie partie de GitHub, 
     expect((res as { stagedRef?: string }).stagedRef).toBe('refs/autowin/integration/run-diverge')
   })
 
-  it('un VRAI conflit (meme ligne que le run) reste refuse, et son fichier ne bouge pas d un octet', () => {
+  it('un VRAI conflit (meme ligne que le run) reste refuse, et son fichier ne bouge pas d un octet', async () => {
     const { repo, co, longLocal } = scenarioDiverge()
     const headAvant = git(repo, 'rev-parse', 'HEAD')
     const sienne = avec(longLocal, 17, 'EDITION NON COMMITEE SUR LA LIGNE DU RUN')
     ecrire(join(repo, 'long.txt'), sienne)
     const octetsAvant = readFileSync(join(repo, 'long.txt'))
 
-    const res = co.end('run-diverge')
+    const res = await co.endAsync('run-diverge')
 
     // Refus, avec l'adresse d'attente : rien n'est perdu, rien n'est écrit chez lui.
     expect(res).toMatchObject({ outcome: 'blocked', reason: 'base-dirty', files: ['long.txt'] })

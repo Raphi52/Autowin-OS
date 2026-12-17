@@ -1139,7 +1139,7 @@ describe('AppCommandBus command execution policy', () => {
       os.executionWorkspace = workspace
       os.worktrees = {
         begin: vi.fn(() => workspace),
-        end: vi.fn(() => ({ outcome: 'nothing', agentId: 'command' }))
+        endAsync: vi.fn(() => ({ outcome: 'nothing', agentId: 'command' }))
       }
       const bus = new AppCommandBus(os, () => {})
 
@@ -1208,7 +1208,7 @@ describe('AppCommandBus command execution policy', () => {
       os.executionWorkspace = workspace
       os.worktrees = {
         begin: vi.fn(() => workspace),
-        end: vi.fn(() => ({ outcome: 'nothing', agentId: 'command' }))
+        endAsync: vi.fn(() => ({ outcome: 'nothing', agentId: 'command' }))
       }
       const bus = new AppCommandBus(os, () => {})
 
@@ -1346,7 +1346,7 @@ describe('AppCommandBus command execution policy', () => {
       os.executionWorkspace = workspace
       os.worktrees = {
         begin: vi.fn(() => workspace),
-        end: vi.fn(() => ({ outcome: 'nothing', agentId: 'command' }))
+        endAsync: vi.fn(() => ({ outcome: 'nothing', agentId: 'command' }))
       }
       const bus = new AppCommandBus(os, () => {})
 
@@ -1609,7 +1609,7 @@ describe('AppCommandBus command execution policy', () => {
       os.executionWorkspace = base
       os.worktrees = {
         begin: vi.fn(() => copy),
-        end: vi.fn(() => ({ outcome: 'merged', agentId: 'command', committed: true }))
+        endAsync: vi.fn(() => ({ outcome: 'merged', agentId: 'command', committed: true }))
       }
       const bus = new AppCommandBus(os, () => {})
 
@@ -1628,7 +1628,7 @@ describe('AppCommandBus command execution policy', () => {
         true,
         expect.objectContaining({ conversationId: 'conv-1' })
       )
-      expect(os.worktrees.end).toHaveBeenCalledWith(expect.any(String), { merge: true })
+      expect(os.worktrees.endAsync).toHaveBeenCalledWith(expect.any(String), { merge: true })
     } finally {
       supprimerArbre(base)
       supprimerArbre(copy)
@@ -1655,7 +1655,7 @@ describe('AppCommandBus command execution policy', () => {
       os.executionWorkspace = base
       os.worktrees = {
         begin: vi.fn(() => copy),
-        end: vi.fn((_id: string, options: { merge: boolean }) =>
+        endAsync: vi.fn((_id: string, options: { merge: boolean }) =>
           options.merge
             ? { outcome: 'merged', agentId: 'command', committed: true }
             : { outcome: 'nothing', agentId: 'command' }
@@ -1672,8 +1672,8 @@ describe('AppCommandBus command execution policy', () => {
       expect(result).toMatchObject({ ok: false })
       expect(readFileSync(join(base, 'code.ts'), 'utf8')).toBe('export const ok = 1\n')
       expect(readFileSync(join(copy, 'code.ts'), 'utf8')).toBe('export const =\n')
-      expect(os.worktrees.end).toHaveBeenCalledWith(expect.any(String), { merge: false })
-      expect(os.worktrees.end).not.toHaveBeenCalledWith(expect.any(String), { merge: true })
+      expect(os.worktrees.endAsync).toHaveBeenCalledWith(expect.any(String), { merge: false })
+      expect(os.worktrees.endAsync).not.toHaveBeenCalledWith(expect.any(String), { merge: true })
     } finally {
       supprimerArbre(base)
       supprimerArbre(copy)

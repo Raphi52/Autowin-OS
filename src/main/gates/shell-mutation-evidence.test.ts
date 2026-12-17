@@ -300,6 +300,33 @@ describe('le shell du chat — connaissance conservée après l’ouverture du 2
     expect(NON_INTERACTIVE_ENV.GIT_CONFIG_VALUE_0).toBe('man')
   })
 
+  // Le premier étalement du bloc, commentaires sautés. Un retour à la ligne n'est pas une propriété.
+  const partDeLEnvHerite = (bloc: string): boolean =>
+    /envDuTour = environnementAgent\(\s*\{\s*(?:\/\/[^\n]*\s*)*\.\.\.\s*(?:process\.env|withClaudeAccountEnv\(\s*process\.env\s*(?=[,)]))(?![\w$.[])/.test(
+      bloc
+    )
+
+  it.each([
+    ['nu', '...process.env,'],
+    ['normalisé par le compte', '...withClaudeAccountEnv(process.env),'],
+    ['normalisé, appel coupé', '...withClaudeAccountEnv(\n  process.env,\n  compte()\n),'],
+    ['après un commentaire', '// le compte\n...withClaudeAccountEnv(\n  process.env\n),']
+  ])('accepte l’environnement hérité comme départ : %s', (_cas, depart) => {
+    expect(partDeLEnvHerite(`envDuTour = environnementAgent(\n{\n${depart}\n}`)).toBe(true)
+  })
+
+  it.each([
+    ['vide', '...{},'],
+    ['un autre objet', '...autreEnv,'],
+    ['une seule variable de l’environnement', '...process.env.CLAUDE,'],
+    ['le compte sur un autre objet', '...withClaudeAccountEnv(\n  autreEnv,\n  process.env\n),'],
+    ['le compte sur une seule variable', '...withClaudeAccountEnv(\n  process.env.CLAUDE\n),'],
+    ['une autre fonction', '...sansChemin(\n  process.env\n),'],
+    ['l’hérité après autre chose', '...autreEnv,\n...process.env,']
+  ])('refuse tout autre départ : %s', (_cas, depart) => {
+    expect(partDeLEnvHerite(`envDuTour = environnementAgent(\n{\n${depart}\n}`)).toBe(false)
+  })
+
   it('applique réellement cet environnement au spawn (pas une constante morte)', () => {
     const source = readFileSync(join(__dirname, '..', 'providers', 'claude.ts'), 'utf8')
     // On assère la LIGNE de code, pas une mention : un commentaire citant la constante ferait
@@ -344,10 +371,7 @@ describe('le shell du chat — connaissance conservée après l’ouverture du 2
     // La base reste `process.env` — eventuellement NORMALISEE par `withClaudeAccountEnv`, qui
     // pose ou RETIRE le seul CLAUDE_CONFIG_DIR (multi-comptes) et ne touche a rien d'autre.
     // Ce n'est pas un desserrage : tout autre point de depart que l'env herite reste refuse.
-    const base = /envDuTour = environnementAgent\(\s*\{\s*(?:\/\/[^\n]*\s*)*\.\.\.\s*(process\.env|withClaudeAccountEnv\(process\.env[,)])/.exec(
-      envBlock
-    )
-    expect(base?.[1]).toBeDefined()
+    expect(partDeLEnvHerite(envBlock)).toBe(true)
     // Le spawn reçoit `envDuTour`, ou l'env du relais qui en DÉRIVE (étendu de son seul drapeau de
     // lancement, que le relais retire avant de lancer le CLI).
     expect(source).toContain('env: invocation.env ?? envDuTour,')

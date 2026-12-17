@@ -150,15 +150,25 @@ afterEach(async () => {
   for (const root of roots.splice(0)) supprimerArbre(root)
 })
 
+/** La reprise attend son tour dans la file des fusions : on constate sa fin, on ne la suppose pas. */
+const repriseFinie = (coordinateur: RunWorktreeCoordinator, runId: string): Promise<void> =>
+  vi.waitFor(
+    () =>
+      expect(coordinateur.activity().find((activite) => activite.agentId === runId)?.state).toMatch(
+        /^(?:merged|ready|blocked)$/
+      ),
+    { timeout: 120_000 }
+  )
+
 describe('récupération des worktrees après redémarrage', () => {
-  it('conserve un run rouge après deux redémarrages sans modifier la base', () => {
+  it('conserve un run rouge après deux redémarrages sans modifier la base', async () => {
     const repo = tempRepo()
     const previous = manager(repo)
     const store = stateStore(previous.worktreeRoot)
     const first = new RunWorktreeCoordinator({ manager: previous.manager, stateStore: store })
     const orphanPath = first.begin('run-crashed', 'Builder', true)!
     writeFileSync(join(orphanPath, 'recovered.txt'), 'rouge\n')
-    first.end('run-crashed', { merge: false })
+    await first.endAsync('run-crashed', { merge: false })
     const baseSha = git(repo, 'rev-parse', 'HEAD')
 
     const restartedManager = new WorktreeManager({
@@ -190,7 +200,7 @@ describe('récupération des worktrees après redémarrage', () => {
     ])
   })
 
-  it('reprend uniquement une copie autorisée par un verdict vert durable', () => {
+  it('reprend uniquement une copie autorisée par un verdict vert durable', async () => {
     const repo = tempRepo()
     const previous = manager(repo)
     const orphanPath = previous.manager.acquire('run-green')
@@ -207,6 +217,7 @@ describe('récupération des worktrees après redémarrage', () => {
       stateStore: stateStore(previous.worktreeRoot)
     })
 
+    await repriseFinie(coordinator, 'run-green')
     expect(readFileSync(join(repo, 'recovered.txt'), 'utf8')).toContain('récupéré')
     expect(restartedManager.listAgentIds()).toEqual([])
     expect(coordinator.activity()).toEqual([
@@ -216,7 +227,7 @@ describe('récupération des worktrees après redémarrage', () => {
 
   it.each([true, false])(
     'reconnaît une publication réussie après crash quand la référence de récupération est présente=%s',
-    (keepRecoveryRef) => {
+    async (keepRecoveryRef) => {
       const repo = tempRepo()
       const previous = manager(repo)
       const runId = keepRecoveryRef ? 'crash-with-ref' : 'crash-without-ref'
@@ -260,6 +271,7 @@ describe('récupération des worktrees après redémarrage', () => {
         stateStore: stateStore(previous.worktreeRoot)
       })
 
+      await repriseFinie(coordinator, runId)
       expect(git(repo, 'rev-parse', 'HEAD')).toBe(publishedHead)
       expect(readFileSync(join(repo, 'published.txt'), 'utf8')).toContain('déjà publié')
       expect(coordinator.activity()[0]).toMatchObject({
@@ -486,7 +498,7 @@ describe('récupération des worktrees après redémarrage', () => {
     expect(refus!.message).toContain('La copie préparée a changé avant la reprise.')
   })
 
-  it('reprend la publication après un crash juste après la préparation du commit agent', () => {
+  it('reprend la publication après un crash juste après la préparation du commit agent', async () => {
     const repo = tempRepo()
     const previous = manager(repo)
     const runId = 'crash-before-publish'
@@ -525,6 +537,7 @@ describe('récupération des worktrees après redémarrage', () => {
       stateStore: stateStore(previous.worktreeRoot)
     })
 
+    await repriseFinie(coordinator, runId)
     expect(git(repo, 'rev-parse', 'HEAD')).not.toBe(baseHead)
     expect(readFileSync(join(repo, 'prepared.txt'), 'utf8')).toContain('pas encore publié')
     expect(coordinator.activity()[0]).toMatchObject({
@@ -569,7 +582,7 @@ describe('récupération des worktrees après redémarrage', () => {
     ])
   })
 
-  it('conserve un fichier arrivé pendant la publication juste avant le nettoyage', () => {
+  it('conserve un fichier arrivé pendant la publication juste avant le nettoyage', async () => {
     const repo = tempRepo()
     writeFileSync(join(repo, '.gitignore'), '*.tmp\n')
     git(repo, 'add', '.gitignore')
@@ -609,6 +622,7 @@ describe('récupération des worktrees après redémarrage', () => {
       stateStore: stateStore(previous.worktreeRoot)
     })
 
+    await repriseFinie(coordinator, 'run-late-write')
     expect(readFileSync(join(repo, 'tracked.txt'), 'utf8')).toContain('travail suivi')
     expect(existsSync(join(orphanPath, 'late.tmp'))).toBe(true)
     expect(restartedManager.listAgentIds()).toEqual(['run-late-write'])
@@ -632,6 +646,7 @@ describe('récupération des worktrees après redémarrage', () => {
       }),
       stateStore: stateStore(previous.worktreeRoot)
     })
+    await repriseFinie(secondRestart, 'run-late-write')
     expect(git(repo, 'rev-parse', 'HEAD')).toBe(publishedHead)
     expect(secondRestart.activity()).toEqual([
       expect.objectContaining({
@@ -643,7 +658,7 @@ describe('récupération des worktrees après redémarrage', () => {
     ])
   })
 
-  it('attend la fin du CLI vivant avant de reprendre sa copie', () => {
+  it('attend la fin du CLI vivant avant de reprendre sa copie', async () => {
     const repo = tempRepo()
     const previous = manager(repo)
     const orphanPath = previous.manager.acquire('run-active')
@@ -668,13 +683,13 @@ describe('récupération des worktrees après redémarrage', () => {
     ])
 
     restartedManager.markProcess('run-active', process.pid, false)
-    coordinator.retryRecovery()
+    await coordinator.retryRecoveryAsync()
 
     expect(readFileSync(join(repo, 'active.txt'), 'utf8')).toContain('encore en cours')
     expect(restartedManager.listAgentIds()).toEqual([])
   })
 
-  it('conserve un commit arrivé pendant la publication au lieu de supprimer sa copie', () => {
+  it('conserve un commit arrivé pendant la publication au lieu de supprimer sa copie', async () => {
     const repo = tempRepo()
     const previous = manager(repo)
     const orphanPath = previous.manager.acquire('run-late-commit')
@@ -714,6 +729,7 @@ describe('récupération des worktrees après redémarrage', () => {
       stateStore: stateStore(previous.worktreeRoot)
     })
 
+    await repriseFinie(coordinator, 'run-late-commit')
     expect(readFileSync(join(repo, 'tracked.txt'), 'utf8')).toContain('travail publié')
     expect(existsSync(join(repo, 'late-commit.txt'))).toBe(false)
     expect(existsSync(join(orphanPath, 'late-commit.txt'))).toBe(true)
@@ -801,7 +817,7 @@ describe('récupération des worktrees après redémarrage', () => {
     })
   })
 
-  it("conserve les fichiers agent dans le manifeste après un blocage transitoire de l'index", () => {
+  it("conserve les fichiers agent dans le manifeste après un blocage transitoire de l'index", async () => {
     const repo = tempRepo()
     const worktreeRoot = mkdtempSync(join(tmpdir(), 'autowin-recovery-root-'))
     roots.push(worktreeRoot)
@@ -833,7 +849,7 @@ describe('récupération des worktrees après redémarrage', () => {
     const worktreePath = coordinator.begin(runId, 'Builder', true)!
     writeFileSync(join(worktreePath, 'b.txt'), 'travail agent\n')
 
-    expect(coordinator.end(runId)).toMatchObject({
+    expect(await coordinator.endAsync(runId)).toMatchObject({
       outcome: 'blocked',
       reason: 'base-in-progress'
     })
@@ -842,7 +858,7 @@ describe('récupération des worktrees après redémarrage', () => {
       files: [{ path: 'b.txt', kind: 'mod' }]
     })
 
-    coordinator.retryRecovery()
+    await coordinator.retryRecoveryAsync()
 
     expect(readFileSync(join(repo, 'b.txt'), 'utf8')).toContain('travail agent')
     expect(git(repo, 'status', '--porcelain')).toBe('M  a.txt')
@@ -852,7 +868,7 @@ describe('récupération des worktrees après redémarrage', () => {
     })
   })
 
-  it('publie une seule fois apres un retry manuel epuise avant publication', () => {
+  it('publie une seule fois apres un retry manuel epuise avant publication', async () => {
     const repo = tempRepo()
     const current = manager(repo)
     const store = stateStore(current.worktreeRoot)
@@ -868,13 +884,14 @@ describe('récupération des worktrees après redémarrage', () => {
     const operationMarker = isAbsolute(marker) ? marker : resolve(repo, marker)
     writeFileSync(operationMarker, 'blocked for test\n', 'utf8')
 
-    expect(coordinator.end(runId)).toMatchObject({
+    expect(await coordinator.endAsync(runId)).toMatchObject({
       outcome: 'blocked',
       reason: 'base-in-progress'
     })
     // Épuiser le barème, quel que soit son plafond : `end()` compte pour le premier essai, d'où
     // le « -1 ». Écrit en dur (5), ce compte a rougi le jour où le barème est passé à sept.
-    for (let attempt = 0; attempt < ESSAIS_MAX - 1; attempt += 1) coordinator.retryRecovery()
+    for (let attempt = 0; attempt < ESSAIS_MAX - 1; attempt += 1)
+      await coordinator.retryRecoveryAsync()
 
     expect(store.get(runId)).toMatchObject({
       verdict: 'green',
@@ -884,7 +901,7 @@ describe('récupération des worktrees après redémarrage', () => {
     })
 
     rmSync(operationMarker, { force: true })
-    expect(coordinator.retryRun(runId)).toMatchObject({
+    expect(await coordinator.retryRunAsync(runId)).toMatchObject({
       state: 'merged',
       publication: 'complete'
     })
@@ -917,7 +934,7 @@ describe('commit de transport : message descriptif et annonce (conv-710)', () =>
     expect(annonce).toContain(git(repo, 'rev-parse', 'HEAD').slice(0, 8))
   })
 
-  it('le coordinateur transmet la tâche du run jusqu au message du commit', () => {
+  it('le coordinateur transmet la tâche du run jusqu au message du commit', async () => {
     const repo = tempRepo()
     const current = manager(repo)
     const coordinator = new RunWorktreeCoordinator({
@@ -927,7 +944,7 @@ describe('commit de transport : message descriptif et annonce (conv-710)', () =>
     const path = coordinator.begin('run-coord', 'Builder', true, { task: 'Corriger le glossaire' })!
     writeFileSync(join(path, 'a.txt'), 'glossaire\n')
 
-    coordinator.end('run-coord', { merge: true })
+    await coordinator.endAsync('run-coord', { merge: true })
 
     expect(git(repo, 'log', '-1', '--format=%s', 'HEAD')).toBe(
       'agent run-coord: Corriger le glossaire'

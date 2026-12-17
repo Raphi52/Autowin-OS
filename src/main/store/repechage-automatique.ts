@@ -118,9 +118,8 @@ export const ESSAIS_AUTOMATIQUES_MAX = 3
 /**
  * Ce travail peut-il être republié sans rien décider à la place de l'utilisateur ?
  *
- * Le prédicat REPRODUIT celui de `retryRun` / `retryRunAsync` — il était déjà écrit deux fois là-bas,
- * et l'automatisation en aurait fait une troisième copie. Toute divergence entre le bouton et le
- * balayage serait un piège : l'un repêcherait ce que l'autre refuse.
+ * Le prédicat REPRODUIT celui de `retryRunAsync`, le bouton « Reprendre ». Toute divergence entre le
+ * bouton et le balayage serait un piège : l'un repêcherait ce que l'autre refuse.
  *
  * `unknown` veut dire « JAMAIS JUGÉ », pas « jugé mauvais ». Onze des quatorze travaux bloqués sont
  * des `command-edit`, des éditions demandées dans le chat qui ne passent jamais devant un juge :

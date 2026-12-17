@@ -134,8 +134,7 @@ function busSur(repo: string, issue: unknown): AppCommandBus {
     ...coordinator,
     beginAsync: coordinator.beginAsync?.bind(coordinator),
     begin: coordinator.begin.bind(coordinator),
-    endAsync: async (): Promise<unknown> => issue,
-    end: (): unknown => issue
+    endAsync: async (): Promise<unknown> => issue
   }
   return new AppCommandBus(
     { executionWorkspace: repo, worktrees: differe } as never,

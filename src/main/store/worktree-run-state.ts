@@ -66,7 +66,7 @@ export interface WorktreeRunRecord {
    *
    * Marqueur DEDIE, et surtout PAS une valeur de `publication` — une premiere version l'y avait
    * mise, et a casse la reprise MANUELLE : `publication` n'est pas une etiquette, c'est le champ de
-   * ROUTAGE que `retryRun` lit pour savoir dans quel etat relancer. Le detourner pour nommer une fin
+   * ROUTAGE que `retryRunAsync` lit pour savoir dans quel etat relancer. Le detourner pour nommer une fin
    * confisquait a l'humain le bouton « reessayer » — un correctif qui retire une capacite.
    *
    * Ici la fin est nommee A COTE du routage : le run est declare abandonne par la reprise

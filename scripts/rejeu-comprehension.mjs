@@ -22,10 +22,10 @@ import {
   portableAppDataBase
 } from '../src/main/app/app-data.ts'
 import { loadConversations } from '../src/main/store/conversations-disk.ts'
-import { contenusDesToursArretes } from '../src/main/app/reprise-apres-arret.ts'
+import { estUnTourArrete } from '../src/main/app/reprise-apres-arret.ts'
 import {
   CONSIGNE_DEUX_LECTURES,
-  contenusDesAvisDeLApp,
+  estUnAvisStocke,
   lireLesLectures,
   lectureAAnnoncer,
   annonceDeLaLectureRetenue
@@ -73,14 +73,12 @@ function pieceJointe(meta) {
 
 // L'historique tel que le pilote le reçoit : textes, captures, tours coupés et avis de l'app marqués.
 const avecTexte = stockes.map((m) => ({ ...m, content: texteDuMessage(m) }))
-const arretes = contenusDesToursArretes(avecTexte)
-const avis = contenusDesAvisDeLApp(avecTexte)
 const historique = avecTexte.map((m) => ({
   role: m.role,
   content: m.content,
   ...(!sansImages && m.attachments?.length ? { attachments: m.attachments.map(pieceJointe) } : {}),
-  ...(m.role === 'assistant' && arretes.has(m.content) ? { arrete: true } : {}),
-  ...(m.role === 'assistant' && avis.has(m.content) ? { avisDeLApp: true } : {})
+  ...(estUnTourArrete(m) ? { arrete: true } : {}),
+  ...(estUnAvisStocke(m) ? { avisDeLApp: true } : {})
 }))
 const demande = historique.at(-1).content
 // Le projet du fil, comme dans l’app (`projetDuDossier`) : `--sans-projet` rejoue la composition d’avant le 02/12/2026.

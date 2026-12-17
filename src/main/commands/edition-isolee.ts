@@ -303,12 +303,7 @@ export async function withIsolatedMutation<T>(
       if (verification.allowed && verification.ok && verification.parPortee) {
         const compte = echecsDuRapport(verification.rapport)
         if (compte.concluant && compte.testsJoues === 0) {
-          const globale = await bus.mesurerAvecRapport(
-            workspaceRoot,
-            [],
-            undefined,
-            signalDuTour
-          )
+          const globale = await bus.mesurerAvecRapport(workspaceRoot, [], undefined, signalDuTour)
           refuserSiArrete()
           if (globale.allowed) {
             verification = globale
@@ -505,9 +500,7 @@ export async function withIsolatedMutation<T>(
         } as Awaited<T>
       }
     }
-    const finalized = bus.os.worktrees.endAsync
-      ? await bus.os.worktrees.endAsync(runId, { merge: true })
-      : bus.os.worktrees.end(runId, { merge: true })
+    const finalized = await bus.os.worktrees.endAsync(runId, { merge: true })
     completed = true
     /*
      * UN REPORT N'EST PAS UN ECHEC.
@@ -516,8 +509,8 @@ export async function withIsolatedMutation<T>(
      * automatique incomplete » alors que les trois manifestes portaient `verdict: green,
      * publication: complete` et que les trois commits etaient dans `HEAD`. Le coordinateur rend
      * `undefined` quand la copie a encore des processus actifs — typiquement les workers `vitest`
-     * que la verification vient elle-meme de lancer : elle passe en attente et `retryRecovery` la
-     * publie ensuite. Cette absence d'issue tombait dans le `throw`.
+     * que la verification vient elle-meme de lancer : elle passe en attente et
+     * `retryRecoveryAsync` la publie ensuite. Cette absence d'issue tombait dans le `throw`.
      *
      * Le cout n'etait pas cosmetique : face a un faux echec l'agent RECOMMENCE — quatre appels
      * pour deux changements utiles, quatre bureaux sur le disque, trois branches de recuperation.
@@ -556,10 +549,7 @@ export async function withIsolatedMutation<T>(
     }
     return result
   } catch (error) {
-    if (!completed) {
-      if (bus.os.worktrees.endAsync) await bus.os.worktrees.endAsync(runId, { merge: false })
-      else bus.os.worktrees.end(runId, { merge: false })
-    }
+    if (!completed) await bus.os.worktrees.endAsync(runId, { merge: false })
     throw error
   }
 }
@@ -722,10 +712,7 @@ export async function runTracedEditFile(
       const baseGenerationMarker = [...before.generationMarkers].find(
         ([candidate]) => workspaceTracePathKey(candidate) === key
       )?.[1]
-      const generationMarker = await captureWorkspacePathGenerationMarker(
-        bus.workspaceDuTour,
-        path
-      )
+      const generationMarker = await captureWorkspacePathGenerationMarker(bus.workspaceDuTour, path)
       const baseContentAfter = existsSync(resolve(bus.workspaceDuTour, path))
         ? readFileSync(resolve(bus.workspaceDuTour, path), 'utf8')
         : ''

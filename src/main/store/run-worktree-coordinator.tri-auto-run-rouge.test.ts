@@ -32,7 +32,7 @@ const managerDouble = (marquerTravailTrie: (id: string) => boolean, fichiers: st
   }) as unknown as ConstructorParameters<typeof RunWorktreeCoordinator>[0]['manager']
 
 describe('un run qui finit ROUGE se trie lui-meme, a chaud', () => {
-  it('marque le travail refuse — sans rien supprimer', () => {
+  it('marque le travail refuse — sans rien supprimer', async () => {
     const marquer = vi.fn().mockReturnValue(true)
     const co = new RunWorktreeCoordinator({
       manager: managerDouble(marquer, ['src/main/app/os.ts']),
@@ -40,14 +40,14 @@ describe('un run qui finit ROUGE se trie lui-meme, a chaud', () => {
     })
 
     co.begin('run-rouge-1', 'Une mutation refusee', true)
-    co.end('run-rouge-1', { merge: false })
+    await co.endAsync('run-rouge-1', { merge: false })
 
     expect(marquer).toHaveBeenCalledWith('run-rouge-1')
     // Le tri est une ANNOTATION : l'activite garde le travail, il reste ouvrable nommement.
     expect(co.activity()[0]).toMatchObject({ state: 'ready', verdict: 'red' })
   })
 
-  it('un travail RETENU par un tournoi continue d’attendre une vraie decision', () => {
+  it('un travail RETENU par un tournoi continue d’attendre une vraie decision', async () => {
     const marquer = vi.fn().mockReturnValue(true)
     const co = new RunWorktreeCoordinator({
       manager: managerDouble(marquer, ['src/main/app/os.ts']),
@@ -55,7 +55,7 @@ describe('un run qui finit ROUGE se trie lui-meme, a chaud', () => {
     })
 
     co.begin('run-vert-tournoi', 'Solution conservee', true)
-    co.end('run-vert-tournoi', { merge: false, retainGreen: true })
+    await co.endAsync('run-vert-tournoi', { merge: false, retainGreen: true })
 
     expect(marquer).not.toHaveBeenCalled()
   })

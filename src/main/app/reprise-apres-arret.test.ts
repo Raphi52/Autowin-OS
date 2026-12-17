@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { buildTurnMessageBlocks, buildTurnMessages } from '../chat/chat-turn-messages'
 import {
   NOTE_REPRISE_APRES_ARRET,
-  contenusDesToursArretes,
+  estUnTourArrete,
   noteRepriseApresArret
 } from './reprise-apres-arret'
 
@@ -14,18 +14,17 @@ import {
  * requested. » (83 cas relevés dans les sessions du poste). L'explication vivait dans la
  * constitution, relue à chaque tour ; elle part désormais avec le seul message qui suit un tour arrêté.
  */
-describe('contenusDesToursArretes — lu dans le statut du store', () => {
-  it('retient Stop, fermeture et erreur, jamais un tour terminé ni un message utilisateur', () => {
-    const contenus = contenusDesToursArretes([
-      { role: 'assistant', content: 'stoppé', status: 'cancelled' },
-      { role: 'assistant', content: 'fermé', status: 'interrupted' },
-      { role: 'assistant', content: 'erreur', status: 'failed' },
-      { role: 'assistant', content: 'fini', status: 'completed' },
-      { role: 'assistant', content: 'en cours', status: 'streaming' },
-      { role: 'assistant', content: 'ancien format' },
-      { role: 'user', content: 'demande', status: 'cancelled' }
-    ])
-    expect([...contenus].sort()).toEqual(['erreur', 'fermé', 'stoppé'])
+describe('estUnTourArrete — lu dans le statut du store', () => {
+  it.each(['cancelled', 'interrupted', 'failed'] as const)('retient un tour %s', (status) => {
+    expect(estUnTourArrete({ role: 'assistant', status })).toBe(true)
+  })
+
+  it('jamais un tour terminé, en cours ou sans statut, ni un message utilisateur', () => {
+    expect(estUnTourArrete({ role: 'assistant', status: 'completed' })).toBe(false)
+    expect(estUnTourArrete({ role: 'assistant', status: 'streaming' })).toBe(false)
+    expect(estUnTourArrete({ role: 'assistant' })).toBe(false)
+    expect(estUnTourArrete({ role: 'user', status: 'cancelled' })).toBe(false)
+    expect(estUnTourArrete(undefined)).toBe(false)
   })
 })
 
@@ -111,7 +110,7 @@ describe('le message envoyé au modèle porte la note, juste avant la demande', 
 describe('le drapeau arrete atteint le pilote', () => {
   const source = readFileSync(join(__dirname, '../chat/run-pilot-chat.ts'), 'utf8')
   it('relit le statut dans le store et pose le drapeau sur le message de l agent', () => {
-    expect(source).toMatch(/contenusDesToursArretes\(/u)
-    expect(source).toMatch(/toursArretes\.has\(m\.content\) \? \{ arrete: true \}/u)
+    expect(source).toMatch(/apparierAuStore\(/u)
+    expect(source).toMatch(/estUnTourArrete\(reponse\) \? \{ arrete: true \}/u)
   })
 })

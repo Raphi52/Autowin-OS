@@ -11,9 +11,9 @@ import { describe, expect, it } from 'vitest'
 describe('le drapeau orientation atteint le pilote (conv-844)', () => {
   const source = readFileSync(join(__dirname, 'run-pilot-chat.ts'), 'utf8')
   it('les consignes sont relues dans le store', () => {
-    expect(source).toMatch(/stocke\.orientation/)
+    expect(source).toMatch(/const stocke = duStore\.get\(m\)/)
   })
   it("l'historique remis au pilote porte le drapeau", () => {
-    expect(source).toMatch(/orientations\.has\(m\.content\) \? \{ orientation: true \}/)
+    expect(source).toMatch(/stocke\?\.orientation \? \{ orientation: true \}/)
   })
 })

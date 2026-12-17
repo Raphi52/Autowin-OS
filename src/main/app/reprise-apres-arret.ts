@@ -27,21 +27,13 @@ const STATUTS_ARRETES: ReadonlySet<ChatTurnStatus> = new Set<ChatTurnStatus>([
   'failed'
 ])
 
-/** Contenus des messages de l'agent dont le tour s'est arrêté avant sa fin, lus dans le store. */
-export function contenusDesToursArretes(
-  stockes: ReadonlyArray<{ role: string; content?: unknown; status?: ChatTurnStatus }>
-): Set<string> {
-  const contenus = new Set<string>()
-  for (const m of stockes) {
-    if (
-      m.role === 'assistant' &&
-      typeof m.content === 'string' &&
-      m.status &&
-      STATUTS_ARRETES.has(m.status)
-    )
-      contenus.add(m.content)
-  }
-  return contenus
+/** Ce message du store est-il une réponse de l'agent dont le tour s'est arrêté avant sa fin ? */
+export function estUnTourArrete(
+  stocke: { role: string; status?: ChatTurnStatus } | undefined
+): boolean {
+  return Boolean(
+    stocke?.role === 'assistant' && stocke.status && STATUTS_ARRETES.has(stocke.status)
+  )
 }
 
 export const NOTE_REPRISE_APRES_ARRET =

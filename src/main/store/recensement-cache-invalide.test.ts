@@ -69,7 +69,7 @@ const monter = (
 }
 
 describe('le recensement ne sert pas une réponse périmée après la fin d’un run', () => {
-  it('recalcule après un end() RÉEL, sans attendre les 60 s', () => {
+  it('recalcule après un end() RÉEL, sans attendre les 60 s', async () => {
     const racine = mkdtempSync(join(tmpdir(), 'recensement-'))
     try {
       const { coord, recense } = monter(racine)
@@ -79,7 +79,7 @@ describe('le recensement ne sert pas une réponse périmée après la fin d’un
 
       // La FIN DU RUN est l'événement qui rend le cache faux. Horloge INCHANGÉE — c'est le point :
       // sans invalidation évènementielle, l'agent lit l'instantané d'avant le commit de l'agent.
-      coord.end('run-1', { merge: false })
+      await coord.endAsync('run-1', { merge: false })
       coord.travauxNonPubliesBornes()
 
       expect(recense).toHaveBeenCalledTimes(2)

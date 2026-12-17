@@ -20,7 +20,7 @@ export type FinalizeResult =
    * 2026-08-31 (run « reprend-pardon-mthg437j », 2,13 $) : la copie avait encore des
    * processus vivants — typiquement les workers `vitest` que la verification vient elle-meme de
    * lancer (deja documente) —, la finalisation a ete DIFFEREE puis publiee par
-   * `retryRecovery`, mais l'orchestrateur avait deja rendu un rouge « integration locale non
+   * `retryRecoveryAsync`, mais l'orchestrateur avait deja rendu un rouge « integration locale non
    * terminee » SANS cause. Face a un faux echec, l'agent RECOMMENCE.
    *
    * Ce n'est ni un echec ni une publication : c'est une attente, et elle porte sa cause.

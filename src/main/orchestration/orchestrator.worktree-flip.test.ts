@@ -548,7 +548,7 @@ describe('Orchestrator — flip live worktree', () => {
         executionWorkspace: base,
         worktrees: {
           begin: () => worktree,
-          end: (_runId, options?: Parameters<RunWorktrees['end']>[1]) => {
+          end: (_runId, options?: Parameters<NonNullable<RunWorktrees['end']>>[1]) => {
             writeFileSync(join(worktree, 'future.log'), 'ERROR late-after-snapshot\n', 'utf8')
             execFileSync('git', ['add', '-A'], { cwd: worktree })
             execFileSync(
@@ -1680,7 +1680,7 @@ describe('Orchestrator — une copie qui porte du travail ne passe pas pour une 
 
   function orchestrateur(
     fichiersChangesDeLaCopie: RunWorktrees['fichiersChangesDeLaCopie'],
-    fin: ReturnType<RunWorktrees['end']>
+    fin: ReturnType<NonNullable<RunWorktrees['end']>>
   ) {
     const provider = new GitExterneProvider()
     const close = vi.fn().mockResolvedValue(undefined)

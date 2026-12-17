@@ -131,27 +131,12 @@ export class RecuperationDesRuns {
     }
   ) {}
 
-  /** Joué par la minuterie : la voie qui ne fige pas la fenêtre dès que git a son propre Worker. */
+  /** Joué par la minuterie. */
   reprendreLesAttentes(): void {
-    if (this.suivi.manager.operationsAreIsolated?.()) {
-      void this.retryRecoveryAsync().catch((error) => this.suivi.recordRecoveryFailure(error))
-    } else this.retryRecovery()
+    void this.retryRecoveryAsync().catch((error) => this.suivi.recordRecoveryFailure(error))
   }
 
   /** Reprend uniquement les copies dont le CLI est terminé. */
-  retryRecovery(): void {
-    for (const attente of [this.suivi.waitingForProcess, this.suivi.waitingForRetry]) {
-      for (const runId of [...attente]) {
-        if (this.suivi.manager.hasActiveProcesses(runId)) continue
-        attente.delete(runId)
-        this.finalizeRecovered(runId)
-      }
-    }
-    this.suivi.emit()
-    this.suivi.scheduleRecoveryRetry()
-  }
-
-  /** Variante production : chaque sonde et chaque finalisation git passe par le Worker dédié. */
   async retryRecoveryAsync(): Promise<void> {
     for (const attente of [this.suivi.waitingForProcess, this.suivi.waitingForRetry]) {
       for (const runId of [...attente]) {
@@ -165,16 +150,6 @@ export class RecuperationDesRuns {
   }
 
   /** Rend `false` quand ce run n'a rien à reprendre. */
-  retryRun(runId: string): boolean {
-    const tracked = this.rearmer(runId)
-    if (!tracked) return false
-    if (this.suivi.manager.hasActiveProcesses(runId)) this.suivi.waitingForProcess.add(runId)
-    else this.finalizeRecovered(runId)
-    this.suivi.emit()
-    this.suivi.scheduleRecoveryRetry()
-    return true
-  }
-
   async retryRunAsync(runId: string): Promise<boolean> {
     const tracked = this.rearmer(runId)
     if (!tracked) return false
@@ -185,37 +160,6 @@ export class RecuperationDesRuns {
     this.suivi.emit()
     this.suivi.scheduleRecoveryRetry()
     return true
-  }
-
-  finalizeRecovered(runId: string): void {
-    const { manager } = this.suivi
-    const record = this.suivi.stateStore?.get(runId)
-    if (this.arreterSansPublier(runId, record)) return
-    const timestamp = this.suivi.now()
-    const tracked =
-      this.suivi.runs.get(runId) ??
-      suiviRecupere(runId, record, {
-        maintenant: timestamp,
-        files: this.suivi.changedFiles(runId)
-      })
-    this.inscrire(tracked, timestamp)
-    const accord = this.passerLaGarde(
-      tracked,
-      record && manager.validateRecoveryContext(runId, contexteDeValidationRecuperee(record))
-    )
-    if (!accord) return
-    try {
-      const plan = planDeReprise(record, tracked, accord.decision)
-      const { rangement, baseBranch } = plan
-      const publication = this.finalisation.suivreLaPublication(tracked, plan.preparee)
-      const result =
-        rangement && manager.cleanupPublished
-          ? manager.cleanupPublished(runId, rangement.publishedSha, baseBranch, ...rangement.agent)
-          : manager.finalize(runId, { ...optionsDeReprise(tracked, plan), ...publication.rappels })
-      this.finalisation.conclure(tracked, result, publication.preparee())
-    } catch (error) {
-      this.bloquerLaReprise(tracked, error)
-    }
   }
 
   async finalizeRecoveredAsync(runId: string): Promise<void> {
@@ -235,13 +179,8 @@ export class RecuperationDesRuns {
       const plan = planDeReprise(record, tracked, accord.decision)
       const publication = this.finalisation.suivreLaPublication(tracked, plan.preparee)
       const options = { ...optionsDeReprise(tracked, plan), ...publication.rappels }
-      // fix-ok: cause mesurée — chaque opération git a son propre Worker, et les reprises ne passaient pas par
-      // la file : deux runs verts repris au démarrage et une fin de run publiaient à trois dans la base
-      // (`run-worktree-recuperation.test.ts`, « expected 3 to be 1 » sans cette ligne).
-      const result = await this.finalisation.enFilePublication(() =>
-        this.rejouerAsync(runId, plan, options)
-      )
-      await this.finalisation.conclureAsync(tracked, result, publication.preparee())
+      const result = await this.rejouer(runId, plan, options)
+      await this.finalisation.conclure(tracked, result, publication.preparee())
     } catch (error) {
       this.bloquerLaReprise(tracked, error)
     }
@@ -358,19 +297,25 @@ export class RecuperationDesRuns {
     }
   }
 
-  private async rejouerAsync(
+  /**
+   * Ranger une copie publiée touche aussi la base : les deux gestes attendent leur tour.
+   * fix-ok: cause mesurée — chaque opération git a son propre Worker : deux runs verts repris au démarrage et
+   * une fin de run publiaient à trois dans la base (`run-worktree-recuperation.test.ts`, « expected 3 to be 1 »).
+   */
+  private rejouer(
     runId: string,
     { rangement, baseBranch }: PlanDeReprise,
     options: Parameters<CopiesDesRuns['finalize']>[1]
   ): Promise<FinalizeResult> {
     const { manager } = this.suivi
-    if (rangement && manager.cleanupPublishedAsync) {
-      const { publishedSha, agent } = rangement
-      return manager.cleanupPublishedAsync(runId, publishedSha, baseBranch, ...agent)
-    }
-    return manager.finalizeAsync
-      ? manager.finalizeAsync(runId, options)
-      : manager.finalize(runId, options)
+    if (!rangement || !(manager.cleanupPublishedAsync ?? manager.cleanupPublished))
+      return this.finalisation.fusionner(runId, options)
+    const { publishedSha, agent } = rangement
+    return this.finalisation.enFilePublication(async () =>
+      manager.cleanupPublishedAsync
+        ? manager.cleanupPublishedAsync(runId, publishedSha, baseBranch, ...agent)
+        : manager.cleanupPublished!(runId, publishedSha, baseBranch, ...agent)
+    )
   }
 
   private inscrire(tracked: RunSuivi, timestamp: number): void {

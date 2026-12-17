@@ -34,37 +34,33 @@ const managerDouble = (fichiers: string[]) => {
 }
 
 describe('run suspendu par le mur de quota', () => {
-  it('copie VIDE : gardée pour la reprise (sync et async)', async () => {
-    for (const asynchrone of [false, true]) {
-      const { manager, preserverEtLiberer, marquerTravailTrie } = managerDouble([])
-      const co = new RunWorktreeCoordinator({ manager, nowFn: () => 1 })
-      co.begin('run-mur', 'Run coupé en phase frame', true)
-      if (asynchrone) await co.endAsync('run-mur', { merge: false, suspendu: true })
-      else co.end('run-mur', { merge: false, suspendu: true })
-      expect(preserverEtLiberer).not.toHaveBeenCalled()
-      expect(marquerTravailTrie).not.toHaveBeenCalled()
-      expect(co.activity()[0]).toMatchObject({ state: 'ready', verdict: 'red' })
-    }
+  it('copie VIDE : gardée pour la reprise', async () => {
+    const { manager, preserverEtLiberer, marquerTravailTrie } = managerDouble([])
+    const co = new RunWorktreeCoordinator({ manager, nowFn: () => 1 })
+    co.begin('run-mur', 'Run coupé en phase frame', true)
+    await co.endAsync('run-mur', { merge: false, suspendu: true })
+    expect(preserverEtLiberer).not.toHaveBeenCalled()
+    expect(marquerTravailTrie).not.toHaveBeenCalled()
+    expect(co.activity()[0]).toMatchObject({ state: 'ready', verdict: 'red' })
   })
 
-  it('copie PLEINE : ni libérée ni classée triée, et le motif est dit (sync et async)', async () => {
-    for (const asynchrone of [false, true]) {
-      const { manager, preserverEtLiberer, marquerTravailTrie } = managerDouble(['src/main/app/os.ts'])
-      const co = new RunWorktreeCoordinator({ manager, nowFn: () => 1 })
-      co.begin('run-mur', 'Run coupé en phase clean', true)
-      if (asynchrone) await co.endAsync('run-mur', { merge: false, suspendu: true })
-      else co.end('run-mur', { merge: false, suspendu: true })
-      expect(preserverEtLiberer).not.toHaveBeenCalled()
-      expect(marquerTravailTrie).not.toHaveBeenCalled()
-      expect(co.activity()[0]).toMatchObject({ state: 'ready', verdict: 'red' })
-    }
+  it('copie PLEINE : ni libérée ni classée triée, et le motif est dit', async () => {
+    const { manager, preserverEtLiberer, marquerTravailTrie } = managerDouble([
+      'src/main/app/os.ts'
+    ])
+    const co = new RunWorktreeCoordinator({ manager, nowFn: () => 1 })
+    co.begin('run-mur', 'Run coupé en phase clean', true)
+    await co.endAsync('run-mur', { merge: false, suspendu: true })
+    expect(preserverEtLiberer).not.toHaveBeenCalled()
+    expect(marquerTravailTrie).not.toHaveBeenCalled()
+    expect(co.activity()[0]).toMatchObject({ state: 'ready', verdict: 'red' })
   })
 
-  it('témoin : un run rouge ordinaire vide est toujours libéré', () => {
+  it('témoin : un run rouge ordinaire vide est toujours libéré', async () => {
     const { manager, preserverEtLiberer } = managerDouble([])
     const co = new RunWorktreeCoordinator({ manager, nowFn: () => 1 })
     co.begin('run-rouge', 'Run refusé', true)
-    co.end('run-rouge', { merge: false })
+    await co.endAsync('run-rouge', { merge: false })
     expect(preserverEtLiberer).toHaveBeenCalledWith('run-rouge')
   })
 

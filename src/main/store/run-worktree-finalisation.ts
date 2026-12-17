@@ -1,9 +1,9 @@
 /**
  * LA FIN D'UN RUN — publier son travail dans la base, ou le retenir sans le perdre.
  *
- * Deux voies, un seul jeu de règles : la voie synchrone (`end`) et celle de production (`endAsync`), dont
- * les commandes git tournent hors du fil principal. Elles ne diffèrent que par l'attente ; chaque décision
- * vit dans une méthode commune, pour qu'un correctif ne puisse plus n'en toucher qu'une.
+ * UNE SEULE PORTE VERS LA BASE : `fusionner`, qui fait attendre son tour à chaque fusion. Fin de run,
+ * reprise après incident et arbitrage d'un conflit y passent tous ; il n'existe aucune voie synchrone, qui
+ * entrerait dans la base pendant qu'une autre fusion y écrit.
  *
  * Invariant : aucun chemin de refus n'efface du travail. Un travail refusé garde sa copie, ou une adresse
  * git durable quand la copie est rangée.
@@ -20,6 +20,7 @@ import { refusDefinitif } from './repechage-automatique'
 import type { RecensementDesTravaux } from './run-worktree-recensement'
 import {
   fichiersModifies,
+  type CopiesDesRuns,
   type PublicationExacte,
   type RunSuivi,
   type SuiviDesRuns
@@ -153,52 +154,29 @@ export class FinalisationDesRuns {
     }
   ) {}
 
-  end(runId: string, options: OptionsDeFin = {}): FinalizeResult | undefined {
-    const { manager } = this.suivi
-    const tracked = this.commencerLaFin(runId, options)
-    if (!tracked) return undefined
-    if (!tracked.isMutation) return this.clorSansCopie(tracked)
-    if (options.merge === false) {
-      tracked.endedAtMs = this.suivi.now()
-      tracked.files = this.suivi.changedFiles(runId)
-      return this.retenir(tracked, options)
-    }
-    this.suivi.persist(tracked, 'green', 'pending')
-    if (manager.hasActiveProcesses(runId)) return this.differer(tracked)
-    tracked.endedAtMs = this.suivi.now()
-    tracked.files = this.suivi.changedFiles(runId)
-    this.suivi.persist(tracked, 'green', 'integrating')
-    const publication = this.suivreLaPublication(tracked)
-    const res = manager.finalize(runId, { ...optionsDeFusion(tracked), ...publication.rappels })
-    this.conclure(tracked, res, publication.preparee())
-    this.suivi.emit()
-    return res
-  }
-
-  /** Variante production : les commandes git lourdes vivent dans un Worker et ne figent pas la fenêtre. */
+  /** Les commandes git lourdes vivent dans un Worker : la fin d'un run ne fige pas la fenêtre. */
   async endAsync(runId: string, options: OptionsDeFin = {}): Promise<FinalizeResult | undefined> {
-    const { manager } = this.suivi
-    if (!manager.finalizeAsync || !manager.changedFilesAsync) return this.end(runId, options)
     const tracked = this.commencerLaFin(runId, options)
     if (!tracked) return undefined
     if (!tracked.isMutation) return this.clorSansCopie(tracked)
     if (options.merge === false) {
       tracked.endedAtMs = this.suivi.now()
       // Une mesure impossible REMONTE : lue « aucun fichier », elle ferait ranger une copie pleine.
-      tracked.files = fichiersModifies(await manager.changedFilesAsync(runId))
+      tracked.files = await this.mesurer(runId)
       return this.retenir(tracked, options)
     }
     this.suivi.persist(tracked, 'green', 'pending')
     if (await this.suivi.processusActifs(runId)) return this.differer(tracked)
     tracked.endedAtMs = this.suivi.now()
     try {
-      tracked.files = fichiersModifies(await manager.changedFilesAsync(runId))
+      tracked.files = await this.mesurer(runId)
       this.suivi.persist(tracked, 'green', 'integrating')
       const publication = this.suivreLaPublication(tracked)
-      const res = await this.enFilePublication(() =>
-        manager.finalizeAsync!(runId, { ...optionsDeFusion(tracked), ...publication.rappels })
-      )
-      await this.conclureAsync(tracked, res, publication.preparee())
+      const res = await this.fusionner(runId, {
+        ...optionsDeFusion(tracked),
+        ...publication.rappels
+      })
+      await this.conclure(tracked, res, publication.preparee())
       this.suivi.emit()
       return res
     } catch (error) {
@@ -231,17 +209,14 @@ export class FinalisationDesRuns {
       'Résolution de conflit demandée depuis le Hub.'
     )
     try {
-      // Même file que la publication normale : une résolution publie aussi dans la base.
-      const res = await this.enFilePublication(() =>
-        manager.finalizeAsync!(runId, {
-          ...optionsDeFusion(tracked),
-          conflictStrategy: choice === 'agent' ? 'theirs' : 'ours',
-          onIntegrated: (...shas) => this.noterLaFusion(tracked, ...shas)
-        })
-      )
+      const res = await this.fusionner(runId, {
+        ...optionsDeFusion(tracked),
+        conflictStrategy: choice === 'agent' ? 'theirs' : 'ours',
+        onIntegrated: (...shas) => this.noterLaFusion(tracked, ...shas)
+      })
       this.applyFinalize(tracked, res)
       this.persistFinalize(tracked, res)
-      await this.acknowledgePublicationAsync(tracked, res)
+      await this.acknowledgePublication(tracked, res)
       this.suivi.emit()
       return this.issueDeLArbitrage(runId, res)
     } catch (error) {
@@ -330,22 +305,28 @@ export class FinalisationDesRuns {
     return tour
   }
 
-  /** Applique, enregistre, acquitte et livre une issue de fusion. */
-  conclure(tracked: RunSuivi, res: FinalizeResult, preparee: PublicationExacte | undefined): void {
-    this.applyFinalize(tracked, res)
-    this.persistFinalize(tracked, res)
-    this.acknowledgePublication(tracked, res)
-    void this.finishPublicationCallbacks(tracked, res, preparee)
+  /** Fusionne la copie d'un run dans la base, à son tour. Aucun autre appel à `finalize` n'est permis. */
+  fusionner(
+    runId: string,
+    options: Parameters<CopiesDesRuns['finalize']>[1]
+  ): Promise<FinalizeResult> {
+    const { manager } = this.suivi
+    return this.enFilePublication(async () =>
+      manager.finalizeAsync
+        ? manager.finalizeAsync(runId, options)
+        : manager.finalize(runId, options)
+    )
   }
 
-  async conclureAsync(
+  /** Applique, enregistre, acquitte et livre une issue de fusion. */
+  async conclure(
     tracked: RunSuivi,
     res: FinalizeResult,
     preparee: PublicationExacte | undefined
   ): Promise<void> {
     this.applyFinalize(tracked, res)
     this.persistFinalize(tracked, res)
-    await this.acknowledgePublicationAsync(tracked, res)
+    await this.acknowledgePublication(tracked, res)
     await this.finishPublicationCallbacks(tracked, res, preparee)
   }
 
@@ -381,6 +362,16 @@ export class FinalisationDesRuns {
     } catch {
       // L'absence d'acquittement garde la publication rejouable au prochain démarrage.
     }
+  }
+
+  /** Les fichiers de la copie, mesurés maintenant ; une erreur remonte. */
+  private async mesurer(runId: string): Promise<RunSuivi['files']> {
+    const { manager } = this.suivi
+    return fichiersModifies(
+      manager.changedFilesAsync
+        ? await manager.changedFilesAsync(runId)
+        : manager.changedFiles(runId)
+    )
   }
 
   private commencerLaFin(runId: string, options: OptionsDeFin): RunSuivi | undefined {
@@ -656,26 +647,14 @@ export class FinalisationDesRuns {
     return publie ? (result.publishedSha ?? tracked.publishedSha) : undefined
   }
 
-  private acknowledgePublication(tracked: RunSuivi, result: FinalizeResult): void {
-    const publishedSha = this.publicationShaToAcknowledge(tracked, result)
-    if (!publishedSha) return
-    try {
-      this.suivi.manager.acknowledgePublication?.(tracked.runId, publishedSha)
-    } catch {
-      // L'ancre restante est sûre et sera acquittée lors d'une reprise ultérieure.
-    }
-  }
-
-  private async acknowledgePublicationAsync(
-    tracked: RunSuivi,
-    result: FinalizeResult
-  ): Promise<void> {
+  private async acknowledgePublication(tracked: RunSuivi, result: FinalizeResult): Promise<void> {
     const { manager } = this.suivi
-    if (!manager.acknowledgePublicationAsync) return this.acknowledgePublication(tracked, result)
     const publishedSha = this.publicationShaToAcknowledge(tracked, result)
     if (!publishedSha) return
     try {
-      await manager.acknowledgePublicationAsync(tracked.runId, publishedSha)
+      if (manager.acknowledgePublicationAsync)
+        await manager.acknowledgePublicationAsync(tracked.runId, publishedSha)
+      else manager.acknowledgePublication?.(tracked.runId, publishedSha)
     } catch {
       // L'ancre restante est sûre et sera acquittée lors d'une reprise ultérieure.
     }

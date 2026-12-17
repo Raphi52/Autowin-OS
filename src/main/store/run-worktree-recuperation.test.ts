@@ -32,7 +32,8 @@ const ouverts: RunWorktreeCoordinator[] = []
 /** Un coordinateur sur des manifestes en mémoire, dont git « tourne dans un Worker ». */
 function demarrer(
   manifestes: WorktreeRunRecord[],
-  gestes: Record<string, unknown>
+  gestes: Record<string, unknown>,
+  deferRecoveryUntil?: Promise<unknown>
 ): RunWorktreeCoordinator {
   const etat = new Map(manifestes.map((record) => [record.runId, record]))
   const coordinateur = new RunWorktreeCoordinator({
@@ -57,7 +58,8 @@ function demarrer(
       save: (record: WorktreeRunRecord) => etat.set(record.runId, record),
       remove: (id: string) => etat.delete(id)
     } as never,
-    pointsDeRepriseVivants: () => new Set<string>()
+    pointsDeRepriseVivants: () => new Set<string>(),
+    deferRecoveryUntil
   })
   ouverts.push(coordinateur)
   return coordinateur
@@ -93,6 +95,111 @@ describe('publications reprises après un incident', () => {
     expect(await fin).toMatchObject({ outcome: 'merged' })
     expect([...ordre].sort()).toEqual(['neuf', 'repris-1', 'repris-2'])
     expect(maximum).toBe(1)
+  })
+
+  /**
+   * Sans Worker git, la reprise prenait une voie synchrone qui entrait dans la base sans attendre son
+   * tour : au démarrage, par la minuterie et par le bouton « Reprendre ».
+   */
+  describe('sans Worker git, les reprises attendent aussi leur tour', () => {
+    function banc(manifestes: WorktreeRunRecord[], demarrage?: Promise<unknown>) {
+      let enCours = 0
+      const vu = { maximum: 0, ordre: [] as string[], occupe: false }
+      const entrer = (runId: string): FinalizeResult => {
+        vu.maximum = Math.max(vu.maximum, ++enCours)
+        vu.ordre.push(runId)
+        return { outcome: 'merged', agentId: runId, committed: true, publishedSha: PUBLIE }
+      }
+      let liberer!: () => void
+      const porte = new Promise<void>((resoudre) => (liberer = resoudre))
+      const co = demarrer(
+        manifestes,
+        {
+          operationsAreIsolated: () => false,
+          hasActiveProcesses: (runId: string) => vu.occupe && runId === 'repris',
+          acquire: (runId: string) => `/wt/${runId}`,
+          describe: () => ({ workspacePath: '/repo', baseBranch: 'main', baseSha: BASE }),
+          finalize: (runId: string) => {
+            const issue = entrer(runId)
+            enCours--
+            return issue
+          },
+          finalizeAsync: async (runId: string) => {
+            const issue = entrer(runId)
+            if (runId === 'longue') await porte
+            enCours--
+            return issue
+          }
+        },
+        demarrage
+      )
+      return { co, vu, liberer }
+    }
+    /** Laisse passer tout ce qui n'attend pas la porte. */
+    const souffler = (): Promise<void> => new Promise((resoudre) => setTimeout(resoudre, 20))
+
+    it('au démarrage, pendant une fin de run', async () => {
+      let ouvrir!: () => void
+      const demarrage = new Promise<void>((resoudre) => (ouvrir = resoudre))
+      const { co, vu, liberer } = banc([manifeste('repris')], demarrage)
+      co.begin('longue', 'Builder', true)
+      const fin = co.endAsync('longue')
+      await vi.waitFor(() => expect(vu.ordre).toEqual(['longue']))
+      ouvrir()
+      await souffler()
+      expect(vu.ordre).toEqual(['longue'])
+      liberer()
+      await fin
+      await vi.waitFor(() => expect(vu.ordre).toEqual(['longue', 'repris']))
+      expect(vu.maximum).toBe(1)
+    })
+
+    it('par la minuterie, quand le CLI d’une copie vient de finir', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        const { co, vu, liberer } = banc([])
+        vu.occupe = true
+        co.begin('repris', 'Builder', true)
+        expect(await co.endAsync('repris')).toMatchObject({ outcome: 'deferred' })
+        co.begin('longue', 'Builder', true)
+        const fin = co.endAsync('longue')
+        await vi.waitFor(() => expect(vu.ordre).toEqual(['longue']))
+        vu.occupe = false
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(vu.ordre).toEqual(['longue'])
+        liberer()
+        await fin
+        await vi.waitFor(() => expect(vu.ordre).toEqual(['longue', 'repris']))
+        expect(vu.maximum).toBe(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
+  it('ranger une copie déjà publiée attend aussi la fin d’une fusion', async () => {
+    const ordre: string[] = []
+    const co = demarrer(
+      [
+        manifeste('publie', { publication: 'cleanup-pending', publishedSha: PUBLIE }),
+        manifeste('neuf')
+      ],
+      {
+        cleanupPublished: (agentId: string): FinalizeResult => {
+          ordre.push(agentId)
+          return { outcome: 'merged', agentId, committed: false }
+        },
+        finalizeAsync: async (agentId: string): Promise<FinalizeResult> => {
+          ordre.push(`${agentId} entre`)
+          await new Promise((resoudre) => setTimeout(resoudre, 10))
+          ordre.push(`${agentId} sort`)
+          return { outcome: 'merged', agentId, committed: true, publishedSha: PUBLIE }
+        }
+      }
+    )
+    await vi.waitFor(() => expect(ordre).toHaveLength(3))
+    expect(ordre.indexOf('neuf sort') - ordre.indexOf('neuf entre')).toBe(1)
+    expect(co.activity().map((run) => run.state)).not.toContain('blocked')
   })
 
   it('un échec dans la file ne retient pas la reprise suivante', async () => {
