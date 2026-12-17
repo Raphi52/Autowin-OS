@@ -1,3 +1,4 @@
+import { noteDuJuge } from './note-du-juge'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
@@ -973,18 +974,27 @@ function etiqueterSelonLeVote(puce: string, ok: boolean): string {
   return ok ? `OK: ${puce}` : `MAJEUR: ${puce}`
 }
 
+/**
+ * La note suit la regle de `noteDuJuge` : la plus basse des membres. Sans elle, deux juges donnant 91
+ * et 84 rendaient ensemble un verdict sans note. Elle precede les objections, car une ligne `SCORE:`
+ * ferme leur liste ; aucun membre ne note → aucune ligne inventee.
+ */
 export function verdictPanelValide(membresDuPanel: MembreDuPanel[]): string {
   const puces: string[] = []
+  const notes: number[] = []
   for (const membre of membresDuPanel ?? []) {
     const texte = typeof membre === 'string' ? membre : membre.text
+    const note = noteDuJuge(texte)
+    if (note !== undefined) notes.push(note)
     const ok = typeof membre === 'string' ? true : membre.ok
     for (const brute of objectionsBrutesDuJuge(texte)) {
       const puce = etiqueterSelonLeVote(brute, ok)
       if (!puces.includes(puce)) puces.push(puce)
     }
   }
-  if (puces.length === 0) return 'VALIDE'
-  return `VALIDE\n\nOBJECTIONS:\n${puces.map((p) => `- ${p}`).join('\n')}`
+  const entete = notes.length > 0 ? `VALIDE\n\nSCORE: ${Math.min(...notes)}` : 'VALIDE'
+  if (puces.length === 0) return entete
+  return `${entete}\n\nOBJECTIONS:\n${puces.map((p) => `- ${p}`).join('\n')}`
 }
 
 /**

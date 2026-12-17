@@ -27,7 +27,7 @@ import type {
 import { RoleModelConfig } from '../profil/roles'
 import { TrustLedger } from '../trust/ledger'
 import { makeTestWorktrees } from './orchestrator.test-helpers'
-import { noteDuJuge } from '../juge/memoire-juge'
+import { noteDuJuge } from '../juge/note-du-juge'
 import type { WorkflowGraph } from '../workflow/workflow-graph'
 
 /**
@@ -158,10 +158,11 @@ describe('le verdict lu accompagne le texte du juge', () => {
     const resultat = await harnais()()
     const texte = resultat.judgeText ?? ''
     // Le texte agrégé ouvre sur « VALIDE », mais la puce MAJEUR du dissident garde le refus (test
-    // précédent) : le verdict lu est celui du run, pas le premier mot. Sans ligne SCORE, pas de note.
+    // précédent) : le verdict lu est celui du run, pas le premier mot. La note est la plus basse
+    // du panel (72, 72 et 66), comme pour un juge seul.
     expect(texte.startsWith('VALIDE')).toBe(true)
-    expect(noteDuJuge(texte)).toBeUndefined()
+    expect(noteDuJuge(texte)).toBe(66)
     expect(resultat.valid).toBe(false)
-    expect(resultat.verdictDuJuge).toEqual({ valide: false })
+    expect(resultat.verdictDuJuge).toEqual({ valide: false, note: 66 })
   })
 })

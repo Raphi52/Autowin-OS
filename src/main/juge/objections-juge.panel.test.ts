@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { verdictPanelValide } from './objections-juge'
 import { verdictAvecObjectionsPortees } from './objections-juge'
+import { noteDuJuge } from './note-du-juge'
 
 describe('panel qui atteint le quorum', () => {
   const avecObjections = (n: string, etiquette = '') =>
@@ -55,5 +56,24 @@ describe('panel qui atteint le quorum', () => {
     expect(texte).toContain('la demande n’est pas satisfaite')
     expect(texte).toMatch(/MAJEUR\s*:\s*la demande n’est pas satisfaite/)
     expect(verdictAvecObjectionsPortees(texte)).toMatch(/^DEFAUT:/)
+  })
+
+  /** Deux juges notant 91 et 84 rendaient ensemble un « VALIDE » sans aucune note. */
+  it('garde la note la plus basse de ses membres', () => {
+    const texte = verdictPanelValide(['VALIDE\nSCORE: 91', 'VALIDE\nSCORE: 84'])
+    expect(texte).toBe('VALIDE\n\nSCORE: 84')
+    expect(noteDuJuge(texte)).toBe(84)
+  })
+
+  it('porte la note avant les objections, sans en perdre', () => {
+    const texte = verdictPanelValide([
+      avecObjections('constat : 284 tests verts', 'OK: '),
+      'VALIDE\n\nSCORE: 88'
+    ])
+    expect(texte).toBe('VALIDE\n\nSCORE: 72\n\nOBJECTIONS:\n- OK: constat : 284 tests verts')
+  })
+
+  it('n’invente aucune note quand aucun membre n’en donne', () => {
+    expect(verdictPanelValide(['VALIDE', 'VALIDE\nSCORE: 150'])).toBe('VALIDE')
   })
 })

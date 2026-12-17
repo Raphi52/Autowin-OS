@@ -5,7 +5,7 @@ import type { AppCommandBus } from './commands'
 import { existsSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { spawn } from 'node:child_process'
-import { suivreArbre, tuerArbre } from '../verify/verify-extinction'
+import { suivreArbre, tuerArbreSansAttendre } from '../verify/verify-extinction'
 import { decoderSortieConsole, pageDeCodeConsole } from '../app/console-encoding'
 import {
   capVerifyOutput,
@@ -390,7 +390,7 @@ export async function runRelatedVerifyAt(
  * `abortOrchestration` ou `activeChatTurns` -- n'avait AUCUNE prise sur l'enfant lance par `run`.
  * L'utilisateur voyait un bouton sans effet, et le message qu'il envoyait ensuite n'etait pas lu.
  *
- * La mecanique de mise a mort existait deja (`tuerArbre`, utilisee par l'horloge plus bas) : il
+ * La mecanique de mise a mort existait deja (`tuerArbreSansAttendre`, utilisee par l'horloge plus bas) : il
  * manquait un declencheur autre que l'expiration du delai.
  */
 export async function spawnVerify(
@@ -445,6 +445,12 @@ export async function spawnVerify(
      * `npm -> cmd -> node` survivantes depuis la veille, ~267 Mo, Autowin meme pas lance).
      */
     const oublierLArbre = suivreArbre(child.pid)
+    // L'arbre reste suivi jusqu'a la fin du `taskkill` : si l'app sort entre-temps, la garde de
+    // sortie l'eteint a sa place.
+    const couperLArbre = (): void => {
+      if (child.pid) void tuerArbreSansAttendre(child.pid).finally(oublierLArbre)
+      else child.kill('SIGKILL')
+    }
     /*
      * OCTETS BRUTS, decodes une seule fois (voir `console-encoding.ts`). Decoder chaque morceau en
      * UTF-8 rendait « ex�cutable » et « re�us » : `cmd.exe` ecrit en
@@ -483,9 +489,7 @@ export async function spawnVerify(
     const horloge = setTimeout(() => {
       expire = true
       clearInterval(battement)
-      oublierLArbre()
-      if (child.pid) tuerArbre(child.pid)
-      else child.kill('SIGKILL')
+      couperLArbre()
       // La sortie deja collectee part AVEC le verdict : le plafond borne l'attente, il n'efface
       // pas ce que la suite avait prouve avant d'etre coupee (2026-08-25).
       resolve({ allowed: true, ...verifyTimeoutOutcome(label, plafond, sortie()) })
@@ -503,9 +507,7 @@ export async function spawnVerify(
       expire = true
       clearTimeout(horloge)
       clearInterval(battement)
-      oublierLArbre()
-      if (child.pid) tuerArbre(child.pid)
-      else child.kill('SIGKILL')
+      couperLArbre()
       // La sortie deja collectee part AVEC le verdict : l'arret borne l'attente, il n'efface pas
       // ce que la commande avait produit avant d'etre coupee.
       resolve({

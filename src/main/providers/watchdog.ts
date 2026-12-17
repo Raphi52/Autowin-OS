@@ -11,7 +11,7 @@
  * Les timers sont `unref()` : ils ne retiennent jamais l'event loop (pas de fuite au quit).
  */
 
-import { tuerArbre } from '../verify/verify-extinction'
+import { tuerArbreSansAttendre } from '../verify/verify-extinction'
 
 const envMs = (name: string, fallback: number): number => {
   const raw = Number(process.env[name])
@@ -56,7 +56,7 @@ export function killEscalate(
     exitCode?: number | null
     pid?: number
   },
-  tuerArbreDuProcess: (pid: number) => void = tuerArbre
+  tuerArbreDuProcess: (pid: number) => void = tuerArbreSansAttendre
 ): void {
   try {
     child.kill('SIGTERM')
@@ -71,8 +71,8 @@ export function killEscalate(
        * WINDOWS : `child.kill()` ne tue QUE le process direct — Node appelle `TerminateProcess` sur
        * lui seul. Un CLI de provider est un ARBRE (shim npm → node → outils shell, serveurs MCP) :
        * le fils meurt, ses enfants continuent d'écrire, et le Stop de l'utilisateur ne stoppe donc
-       * rien du travail réel. `tuerArbre` (taskkill /T /F) est le seul geste qui coupe l'arbre — il
-       * est déjà utilisé pour les arbres de vérification, il manquait ici.
+       * rien du travail réel. Seul `taskkill /T /F` vise l'arbre. Il part hors du fil principal : en
+       * synchrone, il figeait la fenêtre à chaque arrêt.
        */
       if (child.pid) tuerArbreDuProcess(child.pid)
     } catch {

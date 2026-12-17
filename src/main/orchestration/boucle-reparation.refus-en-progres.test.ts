@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { deciderDuPassage, type EtatDeBoucleDeReparation } from './boucle-reparation'
 import { refusEnProgres } from '../gates/stopgate'
-import { noteDuJuge } from '../juge/memoire-juge'
+import { noteDuJuge } from '../juge/note-du-juge'
 import { PREFIXE_TEST_MODIFIE } from '../juge/objections-juge'
 
 /**

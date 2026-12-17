@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest'
-import { arbresSuivis, eteindreTout, suivreArbre, tuerArbre } from './verify-extinction'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  arbresSuivis,
+  eteindreTout,
+  suivreArbre,
+  tuerArbre,
+  tuerArbreSansAttendre
+} from './verify-extinction'
 
 /**
  * DEFAUT MESURE le 2026-08-26 : une verification dont le process parent s'arrete avant le plafond
@@ -60,5 +66,25 @@ describe('extinction des arbres de vérification', () => {
         throw new Error('process introuvable')
       }) as never)
     ).not.toThrow()
+  })
+
+  it.runIf(process.platform === 'win32')(
+    "pendant la vie de l'app, l'arbre est tué par un taskkill asynchrone et borné",
+    async () => {
+      const executer = vi.fn(async () => ({ stdout: '', stderr: '' }))
+      await tuerArbreSansAttendre(4242, executer)
+      expect(executer).toHaveBeenCalledWith(
+        'taskkill',
+        ['/PID', '4242', '/T', '/F'],
+        expect.objectContaining({ windowsHide: true, timeout: expect.any(Number) })
+      )
+    }
+  )
+
+  it('un process déjà mort ne fait pas rejeter l’arrêt asynchrone', async () => {
+    const introuvable = async (): Promise<never> => {
+      throw Object.assign(new Error('process introuvable'), { code: 128 })
+    }
+    await expect(tuerArbreSansAttendre(999_999, introuvable)).resolves.toBeUndefined()
   })
 })

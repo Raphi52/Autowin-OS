@@ -9,11 +9,11 @@ import {
 import { randomUUID } from 'node:crypto'
 import { clampAggregateForJudge, serializeEvidenceForJudge } from '../verify/evidence-digest'
 import {
-  noteDuJuge,
   noteVerdictPrecedentPourJuge,
   reservesMineuresFigees,
   verdictPanelPourMemoire
 } from '../juge/memoire-juge'
+import { noteDuJuge } from '../juge/note-du-juge'
 import { noteChangementsPourJuge } from '../juge/changements-juge'
 import { noteTestsDejaJouesPourJuge } from '../verify/tests-deja-joues'
 import { etapeResultatValide } from '../../shared/resultat-valide'

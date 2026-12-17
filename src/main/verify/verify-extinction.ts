@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { execFileHorsFil } from '../gel/execution-hors-fil'
 
 /**
  * EXTINCTION DES ARBRES DE VERIFICATION.
@@ -17,7 +18,13 @@ import { spawnSync } from 'node:child_process'
  * jamais une garantie d'absence d'orphelin.
  */
 
-/** Tue un arbre de process, de maniere SYNCHRONE — un `spawn` asynchrone meurt avec le parent. */
+/** Au-dela, `taskkill` est lui-meme bloque : l'attendre plus longtemps n'arretera rien. */
+const DELAI_TASKKILL_MS = 30_000
+
+/**
+ * Tue un arbre de process, de maniere SYNCHRONE — un `spawn` asynchrone meurt avec le parent.
+ * Reserve aux gardes de sortie : ailleurs, il fige la fenetre (voir `tuerArbreSansAttendre`).
+ */
 export function tuerArbre(pid: number, executer: typeof spawnSync = spawnSync): void {
   try {
     if (process.platform === 'win32') {
@@ -27,6 +34,29 @@ export function tuerArbre(pid: number, executer: typeof spawnSync = spawnSync): 
     }
   } catch {
     // Un process deja mort n'est pas une erreur : c'est le resultat recherche.
+  }
+}
+
+/**
+ * Tue un arbre pendant la vie de l'app, hors du fil principal. Le `taskkill` synchrone y a fige la
+ * fenetre 14,75 s d'un bloc sur un poste charge. Ne rejette jamais : un process deja mort est le
+ * resultat recherche.
+ */
+export async function tuerArbreSansAttendre(
+  pid: number,
+  executer: typeof execFileHorsFil = execFileHorsFil
+): Promise<void> {
+  try {
+    if (process.platform === 'win32') {
+      await executer('taskkill', ['/PID', String(pid), '/T', '/F'], {
+        windowsHide: true,
+        timeout: DELAI_TASKKILL_MS
+      })
+    } else {
+      process.kill(pid, 'SIGKILL')
+    }
+  } catch {
+    // Meme regle que `tuerArbre` : deja mort, donc rien a signaler.
   }
 }
 
