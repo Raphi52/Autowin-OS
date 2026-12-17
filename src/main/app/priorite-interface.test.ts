@@ -1,30 +1,20 @@
-import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import {
+  jouerSonde,
+  optionsDeLApp,
+  optionsSansPriorite,
+  rangerLesSondes
+} from './sonde-electron.test-helpers'
 
 /**
  * L'INTERFACE CACHÉE GARDE SA PRIORITÉ — joué sur un vrai Electron, avec les options d'`index.ts`.
  *
  * Seul le processus réel dit la priorité que Chromium lui donne : une doublure ne prouverait rien.
- * On lit la PRIORITÉ et non une durée, qui dépendrait de la charge du poste pendant la suite. La
- * fenêtre n'est jamais montrée : rien n'apparaît à l'écran.
+ * On lit ici la PRIORITÉ, qui ne dépend pas de la charge du poste ; l'attente qu'elle coûte au chat
+ * se mesure dans `affichage-fenetre-cachee.reel.test.ts`. La fenêtre n'est jamais montrée : rien
+ * n'apparaît à l'écran.
  */
-const OPTION = 'disable-renderer-backgrounding'
-const source = readFileSync(new URL('../index.ts', import.meta.url), 'utf8')
-/** Les options posées sans condition par `index.ts`, telles qu'elles partent à Chromium. */
-const optionsDeLApp = [
-  ...source.matchAll(/^app\.commandLine\.appendSwitch\('([^']+)'(?:,\s*'([^']+)')?\)/gmu)
-].map((m) => [m[1], m[2] ?? ''])
-
-const SONDE = `const { app, BrowserWindow } = require('electron')
-const { getPriority, setPriority } = require('node:os')
-const { writeFileSync } = require('node:fs')
-const { join } = require('node:path')
-app.setPath('userData', join(__dirname, 'donnees'))
-for (const [nom, valeur] of require('./options.json')) app.commandLine.appendSwitch(nom, valeur)
+const SONDE = `const { getPriority, setPriority } = require('node:os')
 app.whenReady().then(async () => {
   let releve
   try {
@@ -45,8 +35,7 @@ app.whenReady().then(async () => {
   } catch (erreur) {
     releve = { erreur: String(erreur) }
   }
-  writeFileSync(join(__dirname, 'releve.json'), JSON.stringify(releve))
-  app.exit(0)
+  rendreReleve(releve)
 })`
 
 interface Releve {
@@ -55,44 +44,17 @@ interface Releve {
   erreur?: string
 }
 
-const dossiers: string[] = []
-const enfants: ChildProcess[] = []
-
-async function releverFenetreCachee(options: string[][]): Promise<Releve> {
-  const dossier = mkdtempSync(join(tmpdir(), 'autowin-priorite-'))
-  dossiers.push(dossier)
-  writeFileSync(join(dossier, 'package.json'), '{"name":"sonde-priorite","main":"main.js"}')
-  writeFileSync(join(dossier, 'main.js'), SONDE)
-  writeFileSync(join(dossier, 'options.json'), JSON.stringify(options))
-  const electron = createRequire(import.meta.url)('electron') as string
-  const env = { ...process.env }
-  // Hérité d'un Electron lancé comme node : la sonde n'aurait alors ni fenêtre ni `app`.
-  delete env.ELECTRON_RUN_AS_NODE
-  await new Promise<void>((resolve, reject) => {
-    const enfant = spawn(electron, [dossier], { env, stdio: 'ignore', windowsHide: true })
-    enfants.push(enfant)
-    enfant.once('error', reject)
-    enfant.once('exit', () => resolve())
-  })
-  return JSON.parse(readFileSync(join(dossier, 'releve.json'), 'utf8')) as Releve
-}
-
 // La classe de priorité abaissée est un comportement de Chromium sous Windows, la cible de l'app.
 describe.runIf(process.platform === 'win32')('priorité de l’interface cachée', () => {
   let app: Releve
   let sansOption: Releve
   beforeAll(async () => {
     ;[app, sansOption] = await Promise.all([
-      releverFenetreCachee(optionsDeLApp),
-      releverFenetreCachee(optionsDeLApp.filter(([nom]) => nom !== OPTION))
+      jouerSonde<Releve>(SONDE, optionsDeLApp),
+      jouerSonde<Releve>(SONDE, optionsSansPriorite)
     ])
   }, 240_000)
-  afterAll(() => {
-    // Délai dépassé : aucun Electron de sonde ne reste derrière la suite.
-    for (const enfant of enfants) if (enfant.exitCode === null) enfant.kill()
-    for (const dossier of dossiers)
-      rmSync(dossier, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
-  })
+  afterAll(rangerLesSondes)
 
   it('avec les options de l’app, elle reste en priorité normale', () => {
     expect(app).toEqual({ priorite: 0, visibilite: 'hidden' })
