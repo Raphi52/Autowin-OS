@@ -9,7 +9,9 @@
  * (une règle CSS plus spécifique effaçait son fond) — défaut invisible dans le carrousel du tour 1.
  *
  * Usage : node scripts/draft-planche.mjs <propositions.json> [--etats repos,clair,violet] [--instants 900,2100] [--une-page]
- *           [--largeur 760] [--out <planche.html>] [--sans-apercu]
+ *           [--largeur 760] [--theme <id>] [--clair] [--out <planche.html>] [--sans-apercu]
+ *   - `--theme <id>` et `--clair` : transmis tels quels à html-interactif-apercu.mjs pour relire les
+ *     six maquettes en grand dans les thèmes sombre et clair réels de l'application ;
  *   - `--instants` : liste de millisecondes (ex. `900,2100`) pour figer les animations CSS à ces instants précis
  *     (`document.getAnimations()`), une page par (état, instant) — pour relire impact et état final d'un /draft animé ;
  *   - UNE PAGE PAR ÉTAT dès qu'il y en a plusieurs (`<planche>-<état>.html`, une capture chacune, listées
@@ -60,8 +62,8 @@ export function planche(spec, etats, instantMs) {
     .filter((r) => r.variable && (r.couleur !== undefined || r.valeur !== undefined))
     .map((r) => `${r.variable}:${r.couleur ? r.couleur : r.valeur + (r.unite ?? '')}`)
     .join(';')
-  let html = `<style>body{margin:0;padding:10px;box-sizing:border-box;color:#aaa;font:12px system-ui,sans-serif}
-.dkp-l{margin:14px 0 4px}.dkp-l b{color:#eee}.dkp{${vars}}${spec.css ?? ''}</style>`
+  let html = `<style>body{margin:0;padding:10px;box-sizing:border-box;color:var(--text-dim);font:12px system-ui,sans-serif}
+.dkp-l{margin:14px 0 4px}.dkp-l b{color:var(--text)}.dkp{${vars}}${spec.css ?? ''}</style>`
   const declare = (p, etat) => Array.isArray(p.etats) && p.etats.includes(etat)
   const marqueInstant = instantMs === undefined ? '' : ` · ${instantMs} ms`
   for (const etat of etats)
@@ -110,14 +112,43 @@ export function etatsParDefaut(spec) {
   return etats
 }
 
+/** Construit les arguments transmis à html-interactif-apercu.mjs, thème et mode clair compris. */
+export function argsApercu(apercu, fichierPlanche, dossier, { largeur = '760', theme, clair = false } = {}) {
+  return [
+    apercu,
+    fichierPlanche,
+    '--largeurs',
+    String(largeur),
+    '--attente',
+    '500',
+    '--out',
+    dossier,
+    ...(clair ? ['--clair'] : []),
+    ...(theme ? ['--theme', theme] : [])
+  ]
+}
+
 function principal(args) {
-  const fichier = args.find((a) => !a.startsWith('--'))
+  const optionsAvecValeur = new Set(['--etats', '--instants', '--largeur', '--out', '--theme'])
+  let fichier
+  for (let i = 0; i < args.length; i++) {
+    if (optionsAvecValeur.has(args[i])) {
+      i++
+      continue
+    }
+    if (!args[i].startsWith('--')) {
+      fichier = args[i]
+      break
+    }
+  }
   const option = (nom) => {
     const i = args.indexOf(nom)
     return i >= 0 ? args[i + 1] : undefined
   }
   if (!fichier) {
-    console.log('usage : node scripts/draft-planche.mjs <propositions.json> [--etats a,b] [--instants 900,2100] [--une-page] [--largeur 760] [--out x.html] [--sans-apercu]')
+    console.log(
+      'usage : node scripts/draft-planche.mjs <propositions.json> [--etats a,b] [--instants 900,2100] [--une-page] [--largeur 760] [--theme <id>] [--clair] [--out x.html] [--sans-apercu]'
+    )
     return 2
   }
   let spec
@@ -144,10 +175,14 @@ function principal(args) {
       ? { etats: page.etats, planche: page.fichier }
       : { etats: page.etats, instant: page.instant, planche: page.fichier }
   })
+  const theme = option('--theme')
+  const clair = args.includes('--clair')
   const rendu = {
     ok: true,
     etats,
     ...(instantsLu.instants.length ? { instants: instantsLu.instants } : {}),
+    ...(theme ? { theme } : {}),
+    ...(clair ? { clair: true } : {}),
     propositions: spec.propositions.length,
     pages
   }
@@ -162,7 +197,11 @@ function principal(args) {
       let sortieApercu = ''
       let code = 0
       try {
-        sortieApercu = execFileSync(process.execPath, [apercu, page.planche, '--largeurs', largeur, '--attente', '500', '--out', dossier], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+        sortieApercu = execFileSync(
+          process.execPath,
+          argsApercu(apercu, page.planche, dossier, { largeur, theme, clair }),
+          { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+        )
       } catch (e) {
         code = e.status ?? 1
         sortieApercu = String(e.stdout ?? '')
