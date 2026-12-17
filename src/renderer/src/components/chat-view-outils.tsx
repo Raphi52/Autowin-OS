@@ -8,6 +8,7 @@ import {
 import { traduireChatFil, useTextesChatFil } from '../textes-ecrans/chat-fil'
 import type { ValeursDeTexte } from '../textes'
 import { langueCourante, formaterDate } from '../langue'
+import { depuis } from './depuis'
 import {
   type RaisonDeRepriseManuelle,
   type SituationDeReprise
@@ -634,6 +635,8 @@ export function TeteDeGroupe({
  */
 export type ActionsLigneConversation = {
   loadConv: (c: Conv) => Promise<void>
+  marquerConversationVue?: (id: string, updatedAt: number) => void
+  resumePilotTurn?: (id: string) => Promise<void>
   basculerDansMosaique: (id: string) => Promise<void>
   toggleConvSelection: (id: string) => void
   /** « N ? » d'un fil chef : ouvre ce lot. Absent : l'événement qui ouvre un de MES fils. */
@@ -641,6 +644,7 @@ export type ActionsLigneConversation = {
 }
 export const LigneConversation = memo(function LigneConversation({
   c,
+  projet,
   snippet,
   depth,
   lot,
@@ -659,6 +663,8 @@ export const LigneConversation = memo(function LigneConversation({
   collegue
 }: {
   c: Conv
+  /** Dans le volet par état, une chaîne vide omet le nom déjà donné par le titre du projet. */
+  projet?: string
   snippet?: string
   depth: number
   /** « lot N/M » quand le fil est un lot d'un plan : une chaîne, pour garder `memo`. */
@@ -696,6 +702,20 @@ export const LigneConversation = memo(function LigneConversation({
   const stateDescription = `${conversationState.label} — ${conversationState.detail}`
   const signe = superConv === undefined ? null : lireSigneSuperConv(superConv)
   const lecture = collegue !== undefined
+  const ouvrirLot = (fil: string): void => {
+    if (actionsRef.current.ouvrirLot) actionsRef.current.ouvrirLot(fil)
+    else window.dispatchEvent(new CustomEvent('autowin:open-conversation', { detail: fil }))
+  }
+  const action =
+    projet === undefined || lecture || convSelectionMode || convViewMode === 'mosaic'
+      ? null
+      : conversationState.key === 'unread'
+        ? 'vu'
+        : conversationState.key === 'asking'
+          ? 'repondre'
+          : ['failed', 'interrupted'].includes(conversationState.key)
+            ? 'relancer'
+            : null
   return (
     <div
       className={`conv-item${actif ? ' active' : ''}${c.surlignee ? ' surlignee' : ''}${signe ? ' conv-item--super' : ''}`}
@@ -782,12 +802,7 @@ export const LigneConversation = memo(function LigneConversation({
                       event.stopPropagation()
                       const fil = signe.question?.fil
                       if (!fil) return
-                      const ouvrirLot = actionsRef.current.ouvrirLot
-                      if (ouvrirLot) ouvrirLot(fil)
-                      else
-                        window.dispatchEvent(
-                          new CustomEvent('autowin:open-conversation', { detail: fil })
-                        )
+                      ouvrirLot(fil)
                     }}
                   >
                     {signe.question.rang} ?
@@ -805,6 +820,12 @@ export const LigneConversation = memo(function LigneConversation({
           ) : (
             <span className="conv-label">
               {convQuery ? <TexteSurligne texte={c.title} terme={convQuery} /> : c.title}
+            </span>
+          )}
+          {projet !== undefined && (
+            <span className="volet-detail">
+              {projet && <span>{projet}</span>}
+              <time>{depuis(new Date(c.updatedAt).toISOString())}</time>
             </span>
           )}
           {convQuery && snippet && (
@@ -869,6 +890,22 @@ export const LigneConversation = memo(function LigneConversation({
           </span>
         )}
       </button>
+      {action && (
+        <button
+          type="button"
+          className="volet-action"
+          data-action={action}
+          aria-label={`${t(`volet.${action}`)} · ${c.title}`}
+          onClick={() => {
+            if (action === 'vu') actionsRef.current.marquerConversationVue?.(c.id, c.updatedAt)
+            else if (action === 'relancer') void actionsRef.current.resumePilotTurn?.(c.id)
+            else if (signe?.question?.fil) ouvrirLot(signe.question.fil)
+            else void actionsRef.current.loadConv(c)
+          }}
+        >
+          {t(`volet.${action}`)}
+        </button>
+      )}
       <button
         className="conv-menu-trigger"
         // « Actions » s'écrit pareil en anglais.

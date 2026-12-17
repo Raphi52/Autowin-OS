@@ -6,7 +6,7 @@ import { motsUtilisateur } from '../chat/chat-turn-messages'
 import type { CommandResult } from '../commands/commands'
 import type { CommandSpec } from '../commands/types'
 import { masquerSortie } from '../providers/sortie-masquee'
-import type { AppelCoupe } from '../providers/types'
+import type { AppelCoupe, Attachment } from '../providers/types'
 import { resultatEnTexte } from '../skills/skill-node-mcp'
 import { estUneLectureDuCatalogue, noterLAppel } from './appels-natifs'
 import type { EtatDuTour } from './etat-du-tour'
@@ -30,6 +30,8 @@ export interface TourCoupe extends AppelCoupe {
   commandes: readonly CommandeDuTour[]
   /** Ce que l'utilisateur a ajouté pendant le tour. */
   consignes: readonly string[]
+  /** Les captures des commandes, puis les pièces des consignes : la plus récente en dernier. */
+  pieces?: Attachment[]
 }
 
 const COMMANDES_CITEES = 40

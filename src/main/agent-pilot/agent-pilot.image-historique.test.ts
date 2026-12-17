@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AgentPilot } from './agent-pilot'
+import { configureAutowinAppDataBase } from '../app/app-data'
 import type { Message, SendOptions, SendResult } from '../providers/types'
 
 /**
@@ -150,5 +154,56 @@ describe('AgentPilot — pieces jointes de l historique', () => {
     expect(miniature?.content).toBe('bWluaQ==')
     // Jamais presentee comme l original.
     expect(miniature?.name).toContain('miniature')
+  })
+
+  describe('session reprise', () => {
+    afterEach(() => configureAutowinAppDataBase(undefined))
+
+    /**
+     * La session ne porte que le CHEMIN de l'image : le CLI efface le fichier à la fin de chaque appel. Au
+     * message suivant, « reprends la palette de l'image » resterait sans image si le rappel ne partait pas.
+     * Dans le même tour, en revanche, rien ne se repaie d'un appel à l'autre.
+     */
+    it('l image d un message passe est rappelee une fois par message, jamais a chaque appel', async () => {
+      configureAutowinAppDataBase(mkdtempSync(join(tmpdir(), 'aos-image-session-')))
+      const { sent, registry, roles, bus } = harness()
+      const commande = '<cmd>{"name":"get_state","args":{}}</cmd>'
+      registry.send.mockImplementation(async (_provider, messages) => {
+        sent.push(messages)
+        const text = sent.length % 2 ? commande : 'Vu.'
+        return { text, provider: 'claude', sessionId: 's1' } as SendResult
+      })
+      roles.getBinding.mockReturnValue({ provider: 'claude', model: 'opus-5' })
+      const pilote = new AgentPilot(
+        { ...registry, honoursSessionResume: () => true } as never,
+        roles as never,
+        {
+          ...bus,
+          catalog: () => [{ name: 'get_state', description: 'etat', args: {} }],
+          exec: async () => ({ ok: true })
+        } as never
+      )
+      const premier = {
+        role: 'user',
+        content: 'Voici la maquette',
+        attachments: [image('maquette.png', 'YWJj')]
+      }
+      const suite = [
+        { role: 'assistant', content: 'Bien recu.' },
+        { role: 'user', content: 'reprends la palette de l image' }
+      ]
+      const jouer = (fil: unknown[]): Promise<unknown> =>
+        pilote.chat(fil as never, () => {}, undefined, 2, 'conv-image-session')
+      await jouer([premier])
+      await jouer([premier, ...suite])
+
+      expect(registry.send.mock.calls[2]?.[2].resumeSessionId).toBe('s1')
+      expect(sent.map(([m]) => (m?.attachments ?? []).map((a) => a.name))).toEqual([
+        ['maquette.png'],
+        [],
+        ['maquette.png (jointe a un message precedent)'],
+        []
+      ])
+    })
   })
 })

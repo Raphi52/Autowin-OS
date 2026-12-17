@@ -134,6 +134,8 @@ const GIT_LOURDS = [
   'src/main/commands/edit-file-portee.test.ts',
   'src/main/runs/run-autoclose.test.ts',
   'src/main/git/githooks-pre-push.test.ts',
+  // 45 vrais dépôts et leurs commits à travers les crochets : des cas dépassaient 20 s parmi les tests unitaires.
+  'src/main/git/githooks-pre-commit.test.ts',
   'src/main/orchestration/e2e-chaine*.test.ts',
   // Vrai dépôt, vraie copie propre (`git worktree add`), vrai `tsc` (conv-954).
   'src/main/verify/typage-avant-publication-reel.test.ts',

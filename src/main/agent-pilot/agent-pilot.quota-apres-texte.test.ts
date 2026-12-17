@@ -11,6 +11,8 @@ import { attacherEvidenceALErreur } from '../providers/evidence-portee-par-erreu
 import { compte, refusClaude } from '../providers/fixtures/banc-de-relais'
 import { fauxSpawn, SORTIE_QUOTA_EPUISE } from '../providers/fixtures/faux-agy'
 import { ProviderRegistry } from '../providers/registry'
+import type { demarrerServeurOutilsNoeudSkill } from '../skills/skill-node-mcp'
+import type { LanceurCommandeSkill } from '../skills/skill-node-tools'
 import { estMurDeQuota } from '../../shared/reprise-quota'
 import type {
   ExecutionEvidence,
@@ -32,11 +34,13 @@ import type {
  *
  * Câblé sur le VRAI `ProviderRegistry` : c'est la jonction registre → tour qui est en cause.
  */
+type Piece = NonNullable<Message['attachments']>[number]
 type Appel = {
   fournisseur: string
   compte: string
   options: SendOptions
   contenu: string
+  pieces: Piece[]
 }
 type Issue = SendResult | Error
 type Banc = {
@@ -57,11 +61,23 @@ const VIDE = /^Compte « .+ » (?:presque )?vide \(.+\) → suite sur « .+ »$/
  */
 function monter(
   comptes: CompteMesure[],
-  reponse: (appel: Appel, rang: number) => Issue,
+  reponse: (appel: Appel, rang: number, outils?: LanceurCommandeSkill) => Issue | Promise<Issue>,
   relever?: () => CompteMesure[],
   ecritAvantLErreur: (appel: Appel) => boolean = () => true,
   /** Le fournisseur choisi pour le fil, et le vrai moteur qui remplace le faux de même nom. */
-  { choisi = 'claude', moteur }: { choisi?: keyof Banc['actifs']; moteur?: ProviderAdapter } = {}
+  {
+    choisi = 'claude',
+    moteur,
+    captures,
+    outilsDirects
+  }: {
+    choisi?: keyof Banc['actifs']
+    moteur?: ProviderAdapter
+    /** Ce que la n-ième commande du tour rend comme captures. */
+    captures?: (rang: number) => Piece[]
+    /** Ouvre aussi les outils directs : le modèle appelle alors ses commandes pendant sa réponse. */
+    outilsDirects?: boolean
+  } = {}
 ): Banc {
   const appels: Appel[] = []
   const actifs = { claude: 'A', codex: 'X', agy: 'G' }
@@ -88,10 +104,11 @@ function monter(
           fournisseur: id,
           compte: options.compteImpose ?? actifs[id],
           options: { ...options },
-          contenu: messages[0]?.content ?? ''
+          contenu: messages[0]?.content ?? '',
+          pieces: [...(messages[0]?.attachments ?? [])]
         }
         appels.push(appel)
-        const issue = reponse(appel, appels.length - 1)
+        const issue = await reponse(appel, appels.length - 1, outils)
         if (issue instanceof Error) {
           if (ecritAvantLErreur(appel))
             yield { delta: 'Je commence le travail, je lis les fichiers…' } as StreamChunk
@@ -105,6 +122,12 @@ function monter(
     })
   }
   if (moteur) registry.register(moteur)
+  let outils: LanceurCommandeSkill | undefined
+  const demarrer = (async (lanceur: LanceurCommandeSkill) => {
+    outils = lanceur
+    return { configMcp: () => '{}', nomsExposes: () => [], arreter: async () => undefined }
+  }) as unknown as typeof demarrerServeurOutilsNoeudSkill
+  let commandes = 0
   configureClaudeActiveAccountId(() => actifs.claude)
   const roles = {
     getBinding: vi.fn(() => ({ provider: choisi, model: 'opus-5', reasoningEffort: 'high' }))
@@ -112,11 +135,21 @@ function monter(
   const bus = {
     catalog: vi.fn(() => [{ name: 'get_state', description: 'etat', args: {} }]),
     snapshotForPrompt: vi.fn(async () => ({ tab: 'chat' })),
-    exec: vi.fn(async () => ({ ok: true }))
+    exec: vi.fn(async () => {
+      const attachments = captures?.(commandes++)
+      return { ok: true, ...(attachments?.length ? { attachments } : {}) }
+    })
   }
   return Object.assign(banc, {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    pilote: new AgentPilot(registry, roles as any, bus as any),
+    pilote: new AgentPilot(
+      registry,
+      roles as never,
+      bus as never,
+      undefined,
+      undefined,
+      undefined,
+      outilsDirects ? { demarrer } : undefined
+    ),
     registry,
     appels,
     actifs
@@ -607,6 +640,219 @@ describe('chat() — le relais reçoit ce que le tour a déjà fait', () => {
     expect(avec.appels[1].options.resumeSessionId).toBe('sess-A')
     expect(avec.appels[1].contenu).toBe(sans.appels[1].contenu)
     expect(avec.appels[1].contenu).not.toContain('git tag v1.2')
+  })
+})
+
+/**
+ * LES PIÈCES SUIVENT LE TEXTE. Le fil entier repartait sans session, mais pas l'image qu'il cite : elle
+ * n'était jointe qu'au premier appel du tour. Le compte qui prenait la suite, ou l'appel d'après, lisait
+ * « reprends la maquette » sans maquette.
+ */
+describe('chat() — les pièces jointes suivent le fil chez le compte qui prend la suite', () => {
+  const piece = (name: string, content: string, kind: Piece['kind'] = 'image'): Piece => ({
+    name,
+    mimeType: kind === 'image' ? 'image/png' : 'text/plain',
+    kind,
+    size: content.length,
+    content
+  })
+  const MAQUETTE = piece('maquette.png', 'bWFxdWV0dGU=')
+  const JOURNAL = piece('journal.log', 'ERREUR 42 — le tri plante', 'text')
+  const demande = (...pieces: Piece[]): Message[] => [
+    { role: 'user', content: 'reprends la maquette', attachments: pieces }
+  ]
+  const claudeEtChatGpt = (): CompteMesure[] => [
+    compte('claude', 'A', 10),
+    compte('codex', 'X', 10)
+  ]
+  const recues = ({ appels }: Banc): string[][] =>
+    appels.map(({ pieces }) => pieces.map(({ name }) => name))
+
+  it('compte vide au 2e appel du tour : ChatGPT reçoit l’image et le fichier, avec leur contenu', async () => {
+    const banc = monter(claudeEtChatGpt(), ({ fournisseur }, rang) => {
+      if (fournisseur === 'codex') return OK()
+      return rang === 0 ? OK('sess-A', LIRE_L_ETAT) : refusClaude(SESSION)
+    })
+    const { erreur } = await jouer(banc, demande(MAQUETTE, JOURNAL), { iterations: 3 })
+
+    expect(erreur).toBeUndefined()
+    expect(parcours(banc)).toEqual(['claude/A', 'claude/A', 'codex/X'])
+    expect(banc.appels[2].pieces).toEqual([MAQUETTE, JOURNAL])
+    // La session de Claude les portait déjà : elles n'y sont pas repayées.
+    expect(banc.appels[1].options.resumeSessionId).toBe('sess-A')
+    expect(banc.appels[1].pieces).toEqual([])
+  })
+
+  it('compte vide au 1er appel : l’appel suivant de ChatGPT a encore l’image', async () => {
+    const banc = monter(claudeEtChatGpt(), ({ fournisseur }, rang) => {
+      if (fournisseur === 'claude') return refusClaude(SESSION)
+      return OK(undefined, rang === 1 ? LIRE_L_ETAT : 'voila la reponse')
+    })
+    await jouer(banc, demande(MAQUETTE), { iterations: 3 })
+
+    expect(parcours(banc)).toEqual(['claude/A', 'codex/X', 'codex/X'])
+    for (const { pieces } of banc.appels) expect(pieces).toEqual([MAQUETTE])
+  })
+
+  it('une image d’un message précédent suit aussi, nommée comme telle', async () => {
+    const banc = monter(claudeEtChatGpt(), ({ fournisseur }, rang) => {
+      if (fournisseur === 'codex') return OK()
+      return rang === 0 ? OK('sess-A', LIRE_L_ETAT) : refusClaude(SESSION)
+    })
+    const historique = [...demande(MAQUETTE), ...fil('', 'bien recu').slice(1), ...fil('la suite')]
+    await jouer(banc, historique, { iterations: 3 })
+
+    expect(banc.appels[2].pieces).toEqual([
+      {
+        ...MAQUETTE,
+        name: 'maquette.png (jointe a un message precedent)',
+        provenance: 'message-precedent'
+      }
+    ])
+  })
+
+  it('les captures rendues par les commandes du tour suivent le relais, les plus récentes d’abord', async () => {
+    const banc = monter(
+      claudeEtChatGpt(),
+      ({ fournisseur }, rang) => {
+        if (fournisseur === 'codex') return OK()
+        return rang < 2 ? OK('sess-A', LIRE_L_ETAT) : refusClaude(SESSION)
+      },
+      undefined,
+      undefined,
+      { captures: (rang) => [piece(`capture-${rang}.png`, `Y2Fw${rang}`)] }
+    )
+    const historique: Message[] = [
+      { role: 'user', content: 'le croquis', attachments: [piece('croquis.png', 'Y3JvcXVpcw==')] },
+      { role: 'assistant', content: 'bien recu' },
+      ...demande(MAQUETTE)
+    ]
+    await jouer(banc, historique, { iterations: 4 })
+
+    const CROQUIS = 'croquis.png (jointe a un message precedent)'
+    expect(recues(banc)).toEqual([
+      ['maquette.png', CROQUIS],
+      // La session porte les précédentes : seule la neuve part.
+      ['capture-0.png'],
+      ['capture-1.png'],
+      ['maquette.png', 'capture-1.png', 'capture-0.png', CROQUIS]
+    ])
+  })
+
+  it('la capture d’un outil direct, reçue dans la session du compte vide, suit le relais', async () => {
+    const banc = monter(
+      claudeEtChatGpt(),
+      async ({ fournisseur }, _rang, outils) => {
+        if (fournisseur === 'codex') return OK()
+        await outils!.exec('get_state', {})
+        return refusClaude(SESSION)
+      },
+      undefined,
+      undefined,
+      { outilsDirects: true, captures: () => [piece('ecran.png', 'ZWNyYW4=')] }
+    )
+    await jouer(banc, demande(MAQUETTE), { iterations: 2 })
+
+    expect(recues(banc)).toEqual([['maquette.png'], ['maquette.png', 'ecran.png']])
+  })
+
+  it('jumeau : la capture d’un outil direct n’est pas rejointe tant que la session la porte', async () => {
+    const banc = monter(
+      [compte('claude', 'A', 10)],
+      async (_appel, rang, outils) => {
+        if (rang > 0) return OK('sess-A')
+        await outils!.exec('get_state', {})
+        return OK('sess-A', '<cmd>{"name":"get_state","args":{"page":2}}</cmd>')
+      },
+      undefined,
+      undefined,
+      {
+        outilsDirects: true,
+        captures: (rang) => [piece(`ecran-${rang}.png`, `ZWNy${rang}`)]
+      }
+    )
+    await jouer(banc, demande(MAQUETTE), { iterations: 2 })
+
+    expect(recues(banc)).toEqual([['maquette.png'], ['ecran-1.png']])
+  })
+
+  it('au plus 8 pièces, sans doublon : celles du message d’abord, puis les dernières captures', async () => {
+    const banc = monter(
+      claudeEtChatGpt(),
+      ({ fournisseur }, rang) => {
+        if (fournisseur === 'codex') return OK()
+        return rang === 0 ? OK('sess-A', LIRE_L_ETAT) : refusClaude(SESSION)
+      },
+      undefined,
+      undefined,
+      {
+        captures: () => [
+          // L'agent a recapturé la même image que l'utilisateur, puis dix autres, la dernière deux fois.
+          MAQUETTE,
+          ...[...Array(10).keys(), 9].map((n) => piece(`capture-${n}.png`, `Y2Fw${n}`))
+        ]
+      }
+    )
+    await jouer(banc, demande(MAQUETTE, JOURNAL), { iterations: 3 })
+
+    expect(recues(banc)[2]).toEqual([
+      'maquette.png',
+      'journal.log',
+      ...[9, 8, 7, 6, 5, 4].map((n) => `capture-${n}.png`)
+    ])
+  })
+
+  it('un fournisseur sans reprise reçoit ses pièces à chaque appel, sans aucun relais', async () => {
+    const banc = monter(
+      [compte('codex', 'X', 10)],
+      (_appel, rang) => OK(undefined, rang === 0 ? LIRE_L_ETAT : 'voila la reponse'),
+      undefined,
+      undefined,
+      { choisi: 'codex' }
+    )
+    await jouer(banc, demande(MAQUETTE), { iterations: 2 })
+    expect(recues(banc)).toEqual([['maquette.png'], ['maquette.png']])
+  })
+
+  it('d’un compte Claude à l’autre, session copiée : aucune pièce renvoyée', async () => {
+    const banc = monter([compte('claude', 'A', 10), compte('claude', 'B', 10)], (_appel, rang) => {
+      if (rang > 0) return OK('sess-A')
+      banc.comptes = [compte('claude', 'A', 97), compte('claude', 'B', 10)]
+      return OK('sess-A', LIRE_L_ETAT)
+    })
+    await jouer(banc, demande(MAQUETTE), { iterations: 2 })
+
+    expect(parcours(banc)).toEqual(['claude/A', 'claude/B'])
+    expect(banc.appels[1].options.resumeSessionId).toBe('sess-A')
+    expect(recues(banc)).toEqual([['maquette.png'], []])
+  })
+
+  it('retour au compte choisi en plein tour : il reçoit l’image que le relais avait', async () => {
+    const banc = monter(
+      [compte('claude', 'A', 97), compte('codex', 'X', 10)],
+      ({ fournisseur }) => {
+        if (fournisseur === 'claude') return OK('sess-A')
+        banc.comptes = [compte('claude', 'A', 2, { mesureLe: Date.now() + 1 })]
+        return OK(undefined, LIRE_L_ETAT)
+      }
+    )
+    await jouer(banc, demande(MAQUETTE), { iterations: 2 })
+
+    expect(parcours(banc)).toEqual(['codex/X', 'claude/A'])
+    expect(banc.appels[1].pieces).toEqual([MAQUETTE])
+  })
+
+  it('session lâchée en plein tour, compte changé à la main : l’image repart avec le fil', async () => {
+    const banc = monter([], (_appel, rang) => {
+      if (rang > 0) return OK('sess-B')
+      banc.actifs.claude = 'B'
+      return OK('sess-A', LIRE_L_ETAT)
+    })
+    await jouer(banc, demande(MAQUETTE), { iterations: 2 })
+
+    expect(banc.appels[1].compte).toBe('B')
+    expect(banc.appels[1].options.resumeSessionId).toBeUndefined()
+    expect(banc.appels[1].pieces).toEqual([MAQUETTE])
   })
 })
 

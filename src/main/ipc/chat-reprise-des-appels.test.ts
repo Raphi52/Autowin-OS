@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentPilot } from '../agent-pilot/agent-pilot'
 import { configureAutowinAppDataBase } from '../app/app-data'
 import { ActiveChatTurns } from '../chat/active-chat-turns'
-import { etatDeRepriseDuFil } from '../chat/reprise-fil-apres-quota'
+import { buildContinuationProviderHistory } from '../chat/chat-continuation'
+import { composerMessageDeReprise, etatDeRepriseDuFil } from '../chat/reprise-fil-apres-quota'
+import { enregistrerDirectiveDansLeFil } from '../chat/directive-dans-le-fil'
 import { createRunPilotChat, type RunPilotChatDeps } from '../chat/run-pilot-chat'
 import type { ContexteIpcChat } from '../index'
 import type { CompteMesure } from '../providers/bascule-auto'
@@ -18,6 +20,7 @@ import { writeSurvivableExit } from '../runs/stdout-journal'
 import * as journal from '../runs/turn-journal'
 import type { demarrerServeurOutilsNoeudSkill } from '../skills/skill-node-mcp'
 import type { LanceurCommandeSkill } from '../skills/skill-node-tools'
+import { chatArtifactRoot } from '../store/chat-artifact-store'
 import { ConversationStore, type Msg } from '../store/conversations'
 import { estMurDeQuota, estTourCoupeParQuota } from '../../shared/reprise-quota'
 import type { IssueDuTour } from '../../shared/plan-de-lots'
@@ -81,10 +84,12 @@ const reponseClaude = (texte: string): string =>
     usage: { input_tokens: 1, output_tokens: 2, cache_read_input_tokens: 3 }
   })
 
+type Piece = NonNullable<Message['attachments']>[number] & { thumbnail?: string }
 interface Appel {
   fournisseur: string
   compte: string
   contenu: string
+  pieces: Piece[]
   options: SendOptions
 }
 type Moteur = (
@@ -136,6 +141,8 @@ function monterLApp(
     /** Le compte choisi pour le fil ; absent : l'actif, « A ». */
     choisi?: string
     fournisseur?: 'claude' | 'codex'
+    /** Ce que chaque commande de l'app rend comme captures. */
+    captures?: Piece[]
   } = {}
 ) {
   const racine = mkdtempSync(join(tmpdir(), 'aos-reprise-tours-'))
@@ -146,7 +153,11 @@ function monterLApp(
   const etat = {
     comptes: entree.comptes ?? [compte('claude', 'A', 10), compte('claude', 'B', 20)]
   }
-  const exec = vi.fn(async (nom: string) => ({ ok: true as const, data: `${nom} : fait` }))
+  const exec = vi.fn(async (nom: string) => ({
+    ok: true as const,
+    data: `${nom} : fait`,
+    ...(entree.captures ? { attachments: entree.captures } : {})
+  }))
   const cout = vi.fn()
 
   /** Une vie de l'app : ses tours, son registre et son pilote naissent et meurent avec elle. */
@@ -180,6 +191,7 @@ function monterLApp(
               (service === fournisseur ? entree.choisi : undefined) ??
               actifs[service],
             contenu: messages[0]?.content ?? '',
+            pieces: [...(messages[0]?.attachments ?? [])],
             options
           }
           appels.push(appel)
@@ -277,6 +289,7 @@ function monterLApp(
       avant?: Moteur
       politique?: Politique
       demande?: string
+      pieces?: Piece[]
     } = {}
   ) {
     const vie = demarrer(
@@ -286,7 +299,13 @@ function monterLApp(
     )
     void vie.lancer(
       undefined,
-      [{ role: 'user', content: entreeDuTour.demande ?? 'Range le module' }],
+      [
+        {
+          role: 'user',
+          content: entreeDuTour.demande ?? 'Range le module',
+          ...(entreeDuTour.pieces ? { attachments: entreeDuTour.pieces } : {})
+        }
+      ],
       id,
       undefined,
       undefined,
@@ -347,6 +366,7 @@ function monterLApp(
     reponse,
     lignes,
     dernierAppel,
+    demarrer,
     mourirPendantLAppel,
     finirSansLApp,
     redemarrer
@@ -702,5 +722,190 @@ describe('reprise d’un tour de chat dont le compte s’est vidé pendant le re
     expect(message).toMatchObject({ status: 'failed', error: attendu })
     expect(issue).toEqual({ ok: false, erreur: attendu, repris: true })
     expect((await registry.etatDesComptes()).refus).toEqual([])
+  })
+})
+
+/**
+ * LES PIÈCES JOINTES SURVIVENT AU REDÉMARRAGE. La reprise relit le fil, qui n'en garde que le nom et la
+ * vignette : la suite recevait « range le module d'après la maquette » sans maquette. L'original, écrit à
+ * l'envoi, se relit sur le disque.
+ */
+describe('reprise d’un tour de chat : ses pièces jointes arrivent à la suite', () => {
+  const MINIATURE = 'bWluaWF0dXJl'
+  const image = (name: string, texte: string, avecMiniature = true): Piece => ({
+    name,
+    mimeType: 'image/png',
+    kind: 'image',
+    size: texte.length,
+    content: Buffer.from(texte).toString('base64'),
+    ...(avecMiniature ? { thumbnail: `data:image/png;base64,${MINIATURE}` } : {})
+  })
+  const MAQUETTE = image('maquette.png', 'image-originale')
+  const JOURNAL: Piece = {
+    name: 'journal.log',
+    mimeType: 'text/plain',
+    kind: 'text',
+    size: 24,
+    content: 'ERREUR 42 — le tri plante'
+  }
+  const PDF: Piece = {
+    name: 'spec.pdf',
+    mimeType: 'application/pdf',
+    kind: 'file',
+    size: 16,
+    content: Buffer.from('%PDF-1.7 contenu').toString('base64')
+  }
+  const recues = ({ pieces }: Appel): string[][] =>
+    pieces.map(({ name, kind, content }) => [name, kind, content])
+  const remises = (...pieces: Piece[]): string[][] =>
+    pieces.map(({ name, kind, content }) => [name, kind, content])
+  const perdreLesOriginaux = (): void =>
+    rmSync(chatArtifactRoot(), { recursive: true, force: true })
+
+  it.each([
+    ['le 2e compte Claude', [compte('claude', 'A', 10), compte('claude', 'B', 20)], 'claude/B'],
+    ['ChatGPT', [compte('claude', 'A', 10), compte('codex', 'X', 10)], 'codex/X']
+  ])('%s reçoit l’image, le fichier texte et le PDF, en entier', async (_cas, comptes, relais) => {
+    const app = monterLApp({ comptes })
+    await app.mourirPendantLAppel({ pieces: [MAQUETTE, JOURNAL, PDF] })
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const { appels, message } = await app.redemarrer(() => finir('Voilà la réponse.'))
+
+    expect(parcours(appels)).toEqual([relais])
+    expect(recues(appels[0])).toEqual(remises(MAQUETTE, JOURNAL, PDF))
+    expect(message.status).toBe('completed')
+  })
+
+  it('deux captures collées sous le même nom arrivent toutes les deux', async () => {
+    const colles = [image('image.png', 'premiere'), image('image.png', 'seconde')]
+    const app = monterLApp()
+    await app.mourirPendantLAppel({ pieces: colles })
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const { appels } = await app.redemarrer(() => finir('Voilà la réponse.'))
+    expect(recues(appels[0])).toEqual(remises(...colles))
+  })
+
+  it('originaux illisibles : la miniature se dit miniature, le reste est omis, le tour finit', async () => {
+    const app = monterLApp()
+    await app.mourirPendantLAppel({
+      pieces: [MAQUETTE, image('sans-miniature.png', 'autre', false), JOURNAL, PDF]
+    })
+    perdreLesOriginaux()
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const { appels, issue, message } = await app.redemarrer(() => finir('Voilà la réponse.'))
+
+    expect(recues(appels[0])).toEqual([
+      ['maquette.png (miniature — original non conserve)', 'image', MINIATURE]
+    ])
+    expect(message.status).toBe('completed')
+    expect(issue).toMatchObject({ ok: true })
+  })
+
+  it('un nom de fichier très long ne fait pas échouer le tour quand il reçoit la mention', async () => {
+    const app = monterLApp()
+    await app.mourirPendantLAppel({ pieces: [image(`${'x'.repeat(250)}.png`, 'autre')] })
+    perdreLesOriginaux()
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const { appels, message } = await app.redemarrer(() => finir('Voilà la réponse.'))
+
+    expect(appels[0].pieces[0].name).toContain('miniature')
+    expect(message.status).toBe('completed')
+  })
+
+  it('une capture rendue avant la coupure, gardée par le journal du tour, suit aussi', async () => {
+    const ecran = image('ecran.png', 'capture', false)
+    const app = monterLApp({ captures: [ecran] })
+    await app.mourirPendantLAppel({
+      pieces: [MAQUETTE],
+      avant: ({ contenu }) =>
+        contenu.includes('get_state →')
+          ? ''
+          : `Je regarde. <cmd>${JSON.stringify({ name: 'get_state', args: {} })}</cmd>`
+    })
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const { appels } = await app.redemarrer(() => finir('Voilà la réponse.'))
+    expect(recues(appels[0])).toEqual(remises(MAQUETTE, ecran))
+  })
+
+  it('un fichier ajouté pendant le tour coupé arrive en entier, après la pièce du message', async () => {
+    const app = monterLApp()
+    await app.mourirPendantLAppel({ pieces: [MAQUETTE] })
+    enregistrerDirectiveDansLeFil({
+      conversations: app.conversations,
+      conversationId: app.id,
+      texte: 'Voici le journal.',
+      attachments: [JOURNAL],
+      broadcast: vi.fn()
+    })
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const { appels } = await app.redemarrer(() => finir('Voilà la réponse.'))
+
+    expect(appels[0].contenu).toContain('Voici le journal.')
+    expect(appels[0].contenu).toContain('journal.log')
+    expect(recues(appels[0])).toEqual(remises(MAQUETTE, JOURNAL))
+  })
+
+  it.each([
+    ['le bouton « Reprendre »', true],
+    ['le réveil du fil à l’heure du quota', false]
+  ])('%s refait le fil en texte seul : ses pièces le rejoignent', async (_cas, continuation) => {
+    const app = monterLApp({ comptes: [compte('codex', 'X', 10)], fournisseur: 'codex' })
+    await app
+      .demarrer(() => finir('Compris.'))
+      .lancer(
+        undefined,
+        [{ role: 'user', content: 'Range le module', attachments: [MAQUETTE, JOURNAL] }],
+        app.id
+      )
+    const enTexteSeul = app.conversations
+      .messagesOf(app.id)
+      .map(({ role, content }) => ({ role, content }))
+    const suite = app.demarrer(() => finir('Voilà la suite.'))
+    await suite.lancer(
+      undefined,
+      continuation
+        ? buildContinuationProviderHistory(enTexteSeul)
+        : [...enTexteSeul, { role: 'user', content: composerMessageDeReprise() }],
+      app.id,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      continuation
+    )
+
+    expect(recues(suite.appels[0])).toEqual(
+      remises(MAQUETTE, JOURNAL).map(([nom, ...reste]) => [
+        `${nom} (jointe a un message precedent)`,
+        ...reste
+      ])
+    )
+  })
+
+  it.each([
+    ['ChatGPT, sans session, les reçoit avec le fil', 'codex' as const, [MAQUETTE, JOURNAL]],
+    ['Claude, dont la session les porte, ne les repaie pas', 'claude' as const, []]
+  ])('réponse récupérée entière, tour à poursuivre : %s', async (_cas, fournisseur, attendues) => {
+    const app = monterLApp({
+      fournisseur,
+      comptes: [compte(fournisseur, fournisseur === 'codex' ? 'X' : 'A', 10)]
+    })
+    await app.mourirPendantLAppel({ pieces: [MAQUETTE, JOURNAL] })
+    const suite = `Je regarde. <cmd>${JSON.stringify({ name: 'get_state', args: {} })}</cmd>`
+    const sortieCodex = [
+      { type: 'thread.started', thread_id: 'fil-codex' },
+      { type: 'item.completed', item: { id: 'i1', type: 'agent_message', text: suite } },
+      { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 2 } }
+    ]
+      .map((ligne) => JSON.stringify(ligne))
+      .join('\n')
+    app.finirSansLApp(fournisseur === 'codex' ? sortieCodex : reponseClaude(suite), 0)
+    const { appels, message } = await app.redemarrer(() => finir('Voilà la réponse.'))
+
+    expect(message.status).toBe('completed')
+    expect(appels[0].options.resumeSessionId).toBe(
+      fournisseur === 'codex' ? undefined : 'sess-finie'
+    )
+    expect(recues(appels[0])).toEqual(remises(...attendues))
   })
 })

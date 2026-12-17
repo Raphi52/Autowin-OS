@@ -14,6 +14,7 @@ import {
   type LigneDeFiche,
   type TourPourLaFiche
 } from './fiches-de-demande'
+import type { DemandeDeLaCarte } from '../../shared/carte-des-besoins'
 import type { LigneBesoin } from '../../shared/ligne-besoin'
 import { cleDuJournal } from './journal-des-besoins'
 
@@ -309,6 +310,46 @@ describe('creerFichesDeDemande', () => {
     // Rejouée sans rien de nouveau : rien n'est ajouté.
     expect(await fiches.resynchroniser(ecart)).toBe(0)
   })
+
+  // L'écriture revérifie elle-même ces bornes : l'index a pu changer depuis la mesure.
+  it.each([
+    ['à la date de la première fiche', { debut: 1_000 }, 1],
+    ['juste avant la première fiche', { debut: 999 }, 0],
+    ['sans date', { debut: undefined }, 0],
+    ['classée « suite »', { besoin: { nature: 'suite' } }, 1],
+    ['classée « aucun », une question', { besoin: { nature: 'aucun' } }, 0],
+    ['terminée en échec', { statut: 'refuse' }, 1],
+    ['encore en cours', { statut: 'en-cours' }, 0]
+  ] satisfies [string, Partial<DemandeDeLaCarte>, number][])(
+    'le rattrapage d’une demande %s',
+    async (_cas, extra, ajoutees) => {
+      const racine = racineTemporaire()
+      const fiches = creerFichesDeDemande({ racine })
+      const conversation = fil('conv-1', [utilisateur('m1', 'Corrige le tri'), reponse('m2')])
+      const premiere = await fiches.noterTour(
+        tour(conversation, 'conv-1', 'm1', { nature: 'nouveau' })
+      )
+      const texte = readFileSync(cheminDe(racine, premiere), 'utf8')
+      const manquante: DemandeDeLaCarte = {
+        conversationId: 'conv-1',
+        conversationTitre: 'fil',
+        rang: 1,
+        titre: 'Demande oubliée',
+        messageId: 'oubliee',
+        statut: 'prouve',
+        constat: 'npm test → exit 0',
+        debut: 1_000,
+        ...extra
+      }
+
+      expect(await fiches.resynchroniser([], [manquante])).toBe(ajoutees)
+      expect(await fiches.resynchroniser([], [manquante])).toBe(0)
+
+      const lignes = await fiches.lignes()
+      expect(lignes.filter((l) => l.messageId === 'oubliee')).toHaveLength(ajoutees)
+      expect(readFileSync(cheminDe(racine, premiere), 'utf8')).toBe(texte)
+    }
+  )
 
   it('mettre à jour une fiche ancienne ne détourne pas la suite du fil vers elle', async () => {
     const racine = racineTemporaire()

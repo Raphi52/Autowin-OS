@@ -55,6 +55,7 @@ function api(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     conversations: vi.fn().mockResolvedValue([]),
     conversationRuns: vi.fn().mockResolvedValue([]),
+    fichesDuFil: vi.fn().mockResolvedValue([]),
     deleteConversationRun: vi.fn().mockResolvedValue({ ok: true, kind: 'deleted' }),
     deleteRun: vi.fn().mockResolvedValue({ ok: true }),
     runTrace: vi.fn().mockResolvedValue(null),
@@ -160,7 +161,13 @@ describe('ChatView behavior under concurrent UI actions', () => {
   }
 
   async function flushAnimationFrames(): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, 25))
+    // L’envoi laisse passer deux images avant de libérer le fil puis deux avant de
+    // reprendre la file. Sous charge, 25 ms pouvaient expirer avant la deuxième image.
+    for (let paire = 0; paire < 2; paire++) {
+      await new Promise<void>((fin) =>
+        window.requestAnimationFrame(() => window.requestAnimationFrame(() => fin()))
+      )
+    }
   }
 
   /**

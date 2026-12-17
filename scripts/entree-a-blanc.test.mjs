@@ -171,4 +171,16 @@ describe('entrée à blanc avec --tests', () => {
     expect(avec.sortie).toContain('CONTRÔLE VERT')
     expect(avec.code).toBe(0)
   }, 120_000)
+
+  // Une feuille générée refaite dans la copie est périmée dès que main change ses sources : verte seule, rouge réunie.
+  it('juge la réunion avec main, pas la copie en retard : verte seule, rouge une fois réunie', () => {
+    const { depot, copie } = depotAvecSuite()
+    ecrire(copie, 'a.txt', 'vert\n')
+    commiter(depot, 'suite.cjs', "process.exit(require('fs').readFileSync('a.txt', 'utf8').includes('vert') ? 1 : 0)\n")
+    const avec = lancer(copie, '--tests', '--depot', depot)
+    expect(avec.sortie).toContain('CONTRÔLE REFUSÉ')
+    expect(avec.code).toBe(4)
+    expect(git(depot, 'worktree', 'list').split('\n')).toHaveLength(2)
+    expect(git(depot, 'status', '--porcelain')).toBe('')
+  }, 120_000)
 })

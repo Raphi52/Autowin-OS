@@ -20,6 +20,8 @@ import {
   listRecoverableChatProviderCallsAsync
 } from '../runs/chat-provider-recovery'
 import { relayerAppelChatRepris } from '../runs/relais-appel-repris'
+import { nommerPiecesJointes } from '../chat/chat-turn-messages'
+import { piecesJointesPourLeModele } from '../chat/pieces-jointes-durables'
 import { rendreUltrathinkTape } from '../chat/ultrathink-du-tour'
 import { originesDesOrientations } from '../../shared/orientations-en-cours'
 import type { SuiviDesPlans } from './chat-boites'
@@ -137,16 +139,25 @@ export function reprendreLesAppelsDuChat(
               ? recoverCompletedChatProviderCall(call.provider, call.journalPath)
               : undefined
           // UN COMPTE VIDE N'EST PAS UNE PANNE : le tour repart sur la cible suivante, comme en direct.
+          const consignes = (conversation?.messages ?? [])
+            .slice((assistantIndex ?? 0) + 1)
+            .filter(({ orientation }) => orientation)
           const coupe =
             result || tourDejaClos
               ? undefined
               : tourCoupeParLeQuota(
                   call,
                   events,
-                  conversation?.messages
-                    .slice((assistantIndex ?? 0) + 1)
-                    .flatMap(({ orientation, content }) => (orientation ? [content] : []))
+                  consignes.map(
+                    ({ content, attachments }) => content + nommerPiecesJointes(attachments)
+                  )
                 )
+          // Pendant le tour, elles étaient citées par un chemin temporaire, que le fil n'a pas gardé.
+          coupe?.pieces?.push(
+            ...consignes.flatMap(({ attachments }) =>
+              piecesJointesPourLeModele<never>(undefined, attachments, { messageCourant: false })
+            )
+          )
           if (exitCode !== 0 && !coupe) {
             closeWithoutRecovery({
               kind: 'failed',

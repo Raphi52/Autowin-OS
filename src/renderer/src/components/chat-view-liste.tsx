@@ -29,6 +29,7 @@ import { choisirCollegue } from './chat-collegue-choisi'
 import { ongletDuFil } from './frise-des-lots'
 import { cleDuLancement, filsDuPanneau, useGuetBureauxDuFil } from './guet-bureaux-du-fil'
 import { lotsSousOnglets, activiteDesLots } from './lots-dans-la-liste'
+import { indexDuVolet } from './volet-conversations'
 import { signesDesSuperConvs, type FaitsSansFilDuChef } from './signe-super-conv'
 import {
   groupeRecent,
@@ -77,6 +78,8 @@ export type ListeDesConversationsCtx = {
     import('./chat-view-types').Conv
   >[]
   conversationsVues: import('./conversation-seen').ConversationsVues
+  marquerConversationVue: (id: string, updatedAt?: number) => void
+  resumePilotTurn: (id: string) => Promise<void>
   convQuery: string
   convs: import('./chat-view-types').Conv[]
   convSelectionMode: boolean
@@ -385,6 +388,8 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     conversationDateOrder,
     conversationHits,
     conversationsVues,
+    marquerConversationVue,
+    resumePilotTurn,
     convQuery,
     convs,
     convSelectionMode,
@@ -875,13 +880,45 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
   )
   // Une recherche montre tout, lots compris : chercher, c'est vouloir voir.
   const rechercheEnCours = convQuery.trim() !== ''
+  const lotsAvecOnglet = useMemo(
+    () => lotsSousOnglets(liensDeLots, titresDesFils),
+    [liensDeLots, titresDesFils]
+  )
   const lotsMasques = useMemo<ReadonlySet<string>>(
-    () => (rechercheEnCours ? new Set() : lotsSousOnglets(liensDeLots, titresDesFils)),
-    [rechercheEnCours, liensDeLots, titresDesFils]
+    () => (rechercheEnCours ? new Set() : lotsAvecOnglet),
+    [rechercheEnCours, lotsAvecOnglet]
   )
   const { chefsActifs, chefsEnQuestion, lotsEnQuestion } = useMemo(
     () => activiteDesLots(convs, liensDeLots, busyConversations),
     [convs, liensDeLots, busyConversations]
+  )
+  const indexVolet = useMemo(
+    () =>
+      indexDuVolet(convs, {
+        activeId,
+        conversationsVues,
+        busyConversations,
+        chefsActifs,
+        chefsEnQuestion,
+        lotsSousOnglets: lotsAvecOnglet,
+        dossierParDefaut,
+        langue,
+        convStatusFilter,
+        conversationDateOrder
+      }),
+    [
+      convs,
+      activeId,
+      conversationsVues,
+      busyConversations,
+      chefsActifs,
+      chefsEnQuestion,
+      lotsAvecOnglet,
+      dossierParDefaut,
+      langue,
+      convStatusFilter,
+      conversationDateOrder
+    ]
   )
   // Le signe de chaque fil chef dans la liste : des chaînes, pour que la ligne mémorisée
   // ne se redessine que si SON signe change.
@@ -912,6 +949,7 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
       .map((hit) => ({
         id: hit.conversation.id,
         projectPath: hit.conversation.projectPath,
+        copieDuFil: hit.conversation.copieDuFil,
         categorie: hit.conversation.categorie,
         autoKaizen: hit.conversation.autoKaizen,
         hit
@@ -1133,11 +1171,59 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
   })
   const actionsListeRef = useRef({
     loadConv,
+    marquerConversationVue,
+    resumePilotTurn,
     basculerDansMosaique,
     toggleConvSelection,
     rangerDans
   })
-  actionsListeRef.current = { loadConv, basculerDansMosaique, toggleConvSelection, rangerDans }
+  actionsListeRef.current = {
+    loadConv,
+    marquerConversationVue,
+    resumePilotTurn,
+    basculerDansMosaique,
+    toggleConvSelection,
+    rangerDans
+  }
+  const rendreLigne = useCallback(
+    (c: Conv, snippet: string | undefined, depth: number, lot?: string, projet?: string) => (
+      <LigneConversation
+        key={c.id}
+        c={c}
+        snippet={snippet}
+        depth={depth}
+        lot={lot}
+        projet={projet}
+        actif={c.id === filSurligne}
+        occupe={busyConversations.has(c.id) || chefsActifs.has(c.id)}
+        nonVue={c.id !== activeId && estNonVue(c, conversationsVues)}
+        questionDUnLot={chefsEnQuestion.has(c.id)}
+        superConv={signesSuperConv.get(c.id)}
+        selectionnee={selectedConvIds.has(c.id)}
+        mosaiqueOuverte={mosaicIds.includes(c.id)}
+        convQuery={convQuery}
+        convSelectionMode={convSelectionMode}
+        convViewMode={convViewMode}
+        actionsRef={actionsListeRef}
+        setConvMenu={setConvMenu}
+      />
+    ),
+    [
+      filSurligne,
+      busyConversations,
+      chefsActifs,
+      activeId,
+      conversationsVues,
+      chefsEnQuestion,
+      signesSuperConv,
+      selectedConvIds,
+      mosaicIds,
+      convQuery,
+      convSelectionMode,
+      convViewMode,
+      setConvMenu
+    ]
+  )
   const lignesAffichables = useMemo(
     () =>
       groupes.reduce(
@@ -1185,51 +1271,13 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
                 .slice(0, quota)
                 .map(({ entree, niveau, lot }) => {
                   const { conversation: c, snippet } = entree.hit
-                  return (
-                    <LigneConversation
-                      key={c.id}
-                      c={c}
-                      snippet={snippet}
-                      depth={groupe.depth + niveau}
-                      lot={lot}
-                      actif={c.id === filSurligne}
-                      occupe={busyConversations.has(c.id) || chefsActifs.has(c.id)}
-                      nonVue={c.id !== activeId && estNonVue(c, conversationsVues)}
-                      questionDUnLot={chefsEnQuestion.has(c.id)}
-                      superConv={signesSuperConv.get(c.id)}
-                      selectionnee={selectedConvIds.has(c.id)}
-                      mosaiqueOuverte={mosaicIds.includes(c.id)}
-                      convQuery={convQuery}
-                      convSelectionMode={convSelectionMode}
-                      convViewMode={convViewMode}
-                      actionsRef={actionsListeRef}
-                      setConvMenu={setConvMenu}
-                    />
-                  )
+                  return rendreLigne(c, snippet, groupe.depth + niveau, lot)
                 })}
           </Fragment>
         )
       })
     },
-    [
-      groupes,
-      rangeesParGroupe,
-      convQuery,
-      groupesReplies,
-      surviole,
-      busyConversations,
-      chefsActifs,
-      chefsEnQuestion,
-      signesSuperConv,
-      activeId,
-      filSurligne,
-      conversationsVues,
-      convSelectionMode,
-      convViewMode,
-      selectedConvIds,
-      mosaicIds,
-      basculerGroupe
-    ]
+    [groupes, rangeesParGroupe, convQuery, groupesReplies, surviole, rendreLigne, basculerGroupe]
   )
 
   /*
@@ -1267,6 +1315,8 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     visibleLiveRuns,
     messagesUtilisateurAvantDebut,
     filRendu,
+    indexVolet,
+    rendreLigne,
     rendreLignesListe,
     lignesAffichables,
     avisApp,

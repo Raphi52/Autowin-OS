@@ -19,7 +19,8 @@
  *   --tests : rejoue aussi le typage et les tests de l'app sur ce que la copie apporte (plusieurs minutes), par son
  *             propre code : c'est elle qui choisit les tests, dont ceux qui CITENT un fichier sans l'importer. Le
  *             2026-12-16, un « code 0 » sans eux a été suivi d'un refus pour un test qu'une sélection à la main
- *             n'avait pas pris. Pose d'abord la copie sur main : le contrôle part de la tête de la copie.
+ *             n'avait pas pris. Ce qui est jugé est l'arbre RÉUNI avec main, comme à la porte : une feuille générée
+ *             refaite dans une copie en retard y est périmée, alors que la copie seule est verte.
  *   --fil   : par défaut le nom du dossier de la copie (copies-de-taches/conv-2032 → conv-2032)
  *   --depot : par défaut le dossier principal du dépôt (premier de `git worktree list`)
  * Codes : 0 = entrera (ou rien à entrer) · 1 = conflit · 2 = bloqué (base absente, fichier non commité) · 3 = usage
@@ -106,7 +107,8 @@ function bloquantsDuPartage(depot, fichiers, arbre) {
 
 /**
  * @returns {{ etat: 'entrera'|'deja-dans-la-branche'|'rien-a-entrer'|'conflit'|'bloque', fichiers: string[],
- *   enConflit?: string[], bloquants?: string[], base?: string, raison?: string }}
+ *   enConflit?: string[], bloquants?: string[], base?: string, raison?: string, arbre?: string,
+ *   arbreFusionne?: string }}
  */
 export function entreeABlanc({ copie, fil = basename(resolve(copie)), depot = dossierPrincipal(copie) }) {
   const posee = essai(depot, ['rev-parse', '--verify', '-q', `refs/autowin/base-de-fil/${fil}^{commit}`])
@@ -145,35 +147,46 @@ export function entreeABlanc({ copie, fil = basename(resolve(copie)), depot = do
   const bloquants = bloquantsDuPartage(depot, fichiers, arbreFusionne)
   if (bloquants.length > 0)
     return { etat: 'bloque', fichiers, bloquants, base, raison: 'modifié et non commité dans le dossier partagé' }
-  return { etat: 'entrera', fichiers, base }
+  return { etat: 'entrera', fichiers, base, arbre, arbreFusionne }
 }
 
 /**
- * Le contrôle que l'app jouera sur `fichiers` avant l'envoi, par son propre code (`controlerAvantPublication`) :
- * une copie propre de la tête, les fichiers posés dessus, puis le typage et les tests qui les concernent.
+ * Le contrôle que l'app jouera sur `fichiers` avant l'envoi, par son propre code (`controleDeLaFusion`) : une copie
+ * propre de la tête de main, l'arbre fusionné posé dessus, puis le typage et les tests qui les concernent.
  * @returns {Promise<{ refus?: string, testsJoues?: number }>}
  */
-export async function controleAvantEnvoi(copie, fichiers) {
+export async function controleAvantEnvoi({ copie, depot, fichiers, arbre, arbreFusionne }) {
   const { tsImport } = await import('tsx/esm/api')
   const charger = (module) => tsImport(`../src/main/${module}.ts`, import.meta.url)
   const tests = await charger('commands/verification-avant-publication')
   const { spawnVerify } = await charger('commands/verification')
   const { typerCeQuiPart, typeurTsc } = await charger('verify/typage-avant-publication')
-  const { controlerAvantPublication } = await charger('verify/controles-de-publication')
-  const { verifierCeQuiPart } = await charger('chat/chat-turn-publication')
+  const { controleDeLaFusion } = await charger('chat/chat-turn-publication')
   // Les trois méthodes du bus de l'app que ce contrôle lit ; le reste du bus demande l'app ouverte.
   const bus = {
     mesurerParLots: (...args) => tests.mesurerParLots(bus, ...args),
     mesurerAvecRapport: (...args) => tests.mesurerAvecRapport(bus, ...args),
     spawnVerify: (...args) => spawnVerify(bus, ...args)
   }
-  const { refus, verification } = await controlerAvantPublication(
+  let testsJoues
+  const { controler } = controleDeLaFusion(
+    {
+      conversationId: basename(copie),
+      turnId: 'entree-a-blanc',
+      typerAvantPublication: (repo, liste, ouvrirCopie, appliquer) =>
+        typerCeQuiPart({ repo, fichiers: liste, ouvrirCopie, appliquer, typer: typeurTsc(process.execPath) }),
+      verifierAvantPublication: async (racine, liste) => {
+        const verification = await tests.verifierAvantPublication(bus, racine, liste)
+        testsJoues = verification.testsJoues
+        return verification
+      }
+    },
     copie,
-    fichiers,
-    () => typerCeQuiPart({ repo: copie, fichiers, typer: typeurTsc(process.execPath) }),
-    () => verifierCeQuiPart(copie, fichiers, (racine, liste) => tests.verifierAvantPublication(bus, racine, liste))
+    depot,
+    async (args, cwd, options) => git(cwd, args, options?.env)
   )
-  return { refus, testsJoues: verification?.testsJoues }
+  const refus = await controler(arbreFusionne, fichiers, arbre)
+  return { refus, testsJoues }
 }
 
 const CODES = { entrera: 0, 'deja-dans-la-branche': 0, 'rien-a-entrer': 0, conflit: 1, bloque: 2 }
@@ -194,7 +207,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     console.error('Usage : node scripts/entree-a-blanc.mjs <copie du fil> [--tests] [--fil conv-NNNN] [--depot <dossier partagé>]')
     process.exit(3)
   }
-  const r = entreeABlanc({ copie, ...(fil ? { fil } : {}), ...(depot ? { depot } : {}) })
+  const partage = depot ?? dossierPrincipal(copie)
+  const r = entreeABlanc({ copie, depot: partage, ...(fil ? { fil } : {}) })
   const libelle = {
     entrera: `ENTRERA sans conflit${avecTests ? '' : ' — tests NON joués : un test rouge refusera encore l’envoi (--tests les rejoue)'}`,
     'deja-dans-la-branche': 'déjà dans la branche : rien ne sera ajouté',
@@ -207,7 +221,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   console.log(`${libelle}${r.base ? ` — base du fil ${r.base.slice(0, 9)}` : ''}`)
   if (r.fichiers.length) console.log(`fichiers apportés : ${r.fichiers.join(', ')}`)
   if (avecTests && r.etat === 'entrera') {
-    const { refus, testsJoues } = await controleAvantEnvoi(resolve(copie), r.fichiers)
+    const { refus, testsJoues } = await controleAvantEnvoi({ ...r, copie: resolve(copie), depot: resolve(partage) })
     console.log(refus ? `CONTRÔLE REFUSÉ : ${refus}` : `CONTRÔLE VERT${testsJoues ? ` : ${testsJoues} tests joués` : ''}`)
     process.exit(refus ? 4 : 0)
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { etatsParDefaut, lireInstants, pagesParEtat, planche } from './draft-planche.mjs'
+import { argsApercu, etatsParDefaut, lireInstants, pagesParEtat, planche } from './draft-planche.mjs'
 
 // conv-2323 : 6 logos × 5 thèmes sur UNE page dépassaient les 4 000 px du cadre (HAUTEUR_MAX_PAGE,
 // page-interactive.ts) ; la capture s'arrêtait au thème clair, violet et argile n'étaient jamais relus.
@@ -109,5 +109,41 @@ describe('planche — instants figés pour les animations (--instants)', () => {
     expect(html).toContain('orange · 1150 ms · <b>1 Cire</b>')
     expect(html).toContain('document.getAnimations()')
     expect(html).toContain('t=1150')
+  })
+})
+
+describe('planche — relecture en sombre et en clair (--theme, --clair)', () => {
+  it('transmet --theme et --clair à html-interactif-apercu', () => {
+    expect(
+      argsApercu('a.mjs', 'p.html', 'out', { largeur: '860', theme: 'holographique-clair', clair: true })
+    ).toEqual([
+      'a.mjs',
+      'p.html',
+      '--largeurs',
+      '860',
+      '--attente',
+      '500',
+      '--out',
+      'out',
+      '--clair',
+      '--theme',
+      'holographique-clair'
+    ])
+    expect(argsApercu('a.mjs', 'p.html', 'out', { largeur: '760' })).toEqual([
+      'a.mjs',
+      'p.html',
+      '--largeurs',
+      '760',
+      '--attente',
+      '500',
+      '--out',
+      'out'
+    ])
+  })
+
+  it('utilise les jetons de thème pour les titres de rangée afin qu ils restent lisibles en clair', () => {
+    const html = planche({ propositions: [{ nom: 'Une', html: '<p>a</p>' }] }, ['repos'])
+    expect(html).toContain('color:var(--text-dim)')
+    expect(html).toContain('.dkp-l b{color:var(--text)}')
   })
 })

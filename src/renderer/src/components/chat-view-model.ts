@@ -60,7 +60,7 @@ export interface ConversationState {
   glyph: string
 }
 
-export function deriveConversationState(input: {
+type SignauxDuFil = {
   busy: boolean
   messageCount: number
   lastMessageRole?: 'user' | 'assistant'
@@ -78,93 +78,41 @@ export function deriveConversationState(input: {
    * (2026-10-13). L'écran n'a alors aucun tour ouvert, donc `busy` est faux.
    */
   streamingTurn?: boolean
-}): ConversationState {
-  // Libellés dans la langue de l'interface ; `key` reste la valeur que le code compare.
+}
+
+/** Les compteurs de tous les projets ont besoin de la clé seule, sans produire les libellés de chaque ligne. */
+export function cleEtatConversation(input: SignauxDuFil): ConversationStateKey {
+  if (input.busy || input.lastAssistantStatus === 'streaming' || input.streamingTurn) return 'running'
+  if (input.lastMessageRole === 'user') return 'waiting'
+  const statut = input.lastAssistantStatus
+  if (statut === 'failed' || statut === 'interrupted' || statut === 'cancelled') return statut
+  // Une question reste ouverte après la fin du tour, sauf si celui-ci a échoué ou a été coupé.
+  if (input.asksUser) return 'asking'
+  if (statut === 'completed') return input.unseen ? 'unread' : 'completed'
+  return input.messageCount === 0 ? 'empty' : 'waiting'
+}
+
+const libellesEtat = {
+  running: ['etat.enCours', ''],
+  waiting: ['etat.sansReponse', '·'],
+  failed: ['etat.erreur', '!'],
+  interrupted: ['etat.interrompue', 'Ⅱ'],
+  cancelled: ['etat.arretee', '×'],
+  asking: ['etat.question', '?'],
+  unread: ['etat.nonLu', '✓'],
+  completed: ['etat.aJour', '✓'],
+  empty: ['etat.vide', '○']
+} as const
+
+export function deriveConversationState(input: SignauxDuFil): ConversationState {
   const langue = langueCourante()
-  const texte = (cle: Parameters<typeof traduireChatFil>[0]): string => traduireChatFil(cle, langue)
-  if (input.busy || input.lastAssistantStatus === 'streaming' || input.streamingTurn) {
-    return {
-      key: 'running',
-      label: texte('etat.enCours'),
-      detail: texte('etat.enCours.detail'),
-      glyph: ''
-    }
-  }
-  if (input.lastMessageRole === 'user') {
-    return {
-      key: 'waiting',
-      label: texte('etat.sansReponse'),
-      detail: texte('etat.sansReponse.detail'),
-      glyph: '·'
-    }
-  }
-  if (input.lastAssistantStatus === 'failed') {
-    return {
-      key: 'failed',
-      label: texte('etat.erreur'),
-      detail: texte('etat.erreur.detail'),
-      glyph: '!'
-    }
-  }
-  if (input.lastAssistantStatus === 'interrupted') {
-    return {
-      key: 'interrupted',
-      label: texte('etat.interrompue'),
-      detail: texte('etat.interrompue.detail'),
-      glyph: 'Ⅱ'
-    }
-  }
-  if (input.lastAssistantStatus === 'cancelled') {
-    return {
-      key: 'cancelled',
-      label: texte('etat.arretee'),
-      detail: texte('etat.arretee.detail'),
-      glyph: '×'
-    }
-  }
-  // Place APRES echec/interruption/arret : ces trois-la sont plus informatifs qu'une question
-  // restee ouverte, et un tour qui a echoue n'attend plus rien de l'utilisateur. Place AVANT
-  // `completed` : un tour termine qui POSE une question n'est pas « a jour », il rend la main.
-  if (input.asksUser) {
-    return {
-      key: 'asking',
-      label: texte('etat.question'),
-      detail: texte('etat.question.detail'),
-      glyph: '?'
-    }
-  }
-  if (input.lastAssistantStatus === 'completed') {
-    // Place APRES echec/interruption/arret/question : ceux-la disent CE QUI s'est passe, le non-lu
-    // ne dit que « tu n'as pas encore regarde ». Un tour termine non visite reste jaune jusqu'a
-    // l'ouverture de la conversation, ou il verdit.
-    if (input.unseen) {
-      return {
-        key: 'unread',
-        label: texte('etat.nonLu'),
-        detail: texte('etat.nonLu.detail'),
-        glyph: '✓'
-      }
-    }
-    return {
-      key: 'completed',
-      label: texte('etat.aJour'),
-      detail: texte('etat.aJour.detail'),
-      glyph: '✓'
-    }
-  }
-  if (input.messageCount === 0) {
-    return {
-      key: 'empty',
-      label: texte('etat.vide'),
-      detail: texte('etat.vide.detail'),
-      glyph: '○'
-    }
-  }
+  const key = cleEtatConversation(input)
+  const [libelle, glyph] = libellesEtat[key]
   return {
-    key: 'waiting',
-    label: texte('etat.sansReponse'),
-    detail: texte('etat.sansReponse.detail'),
-    glyph: '·'
+    key,
+    label: traduireChatFil(libelle, langue),
+    detail: traduireChatFil(`${libelle}.detail`, langue),
+    glyph
   }
 }
 

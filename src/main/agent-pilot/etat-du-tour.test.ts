@@ -114,6 +114,7 @@ const attendu = {
   basculesDites: new Set<string>(),
   commandeIllisibleRecoveryAvailable: true,
   commandAttachments: [],
+  capturesDuTour: [],
   dernierEtatEnvoye: snapshot
 }
 
