@@ -3,13 +3,15 @@
 import type { ContexteStatique } from '../../shared/contexte-detaille'
 import type { PilotEventKind } from '../../shared/pilot-events'
 import type { ChatArtifact } from '../../shared/artifacts'
-import type {
-  Message,
-  PromptEnvelope,
-  SendResult,
-  TacheDeFondARelancer,
-  Usage
+import {
+  ProviderCallError,
+  type Message,
+  type PromptEnvelope,
+  type SendResult,
+  type TacheDeFondARelancer,
+  type Usage
 } from '../providers/types'
+import type { TourCoupe } from './appel-coupe'
 
 export type TurnUsage = {
   inputTokens: number
@@ -244,10 +246,11 @@ export interface PilotEvent {
 }
 
 /**
- * Résultat terminal d'un appel provider qui a fini pendant l'absence du main Electron. Le pilote
- * repart à l'itération enregistrée : il consomme ce résultat une fois, sans respawn équivalent.
+ * Fin d'un appel provider survenue pendant l'absence du main Electron. Le pilote repart à l'itération
+ * enregistrée : il consomme un résultat une fois, sans respawn équivalent ; un appel coupé par un compte
+ * vide, il le fait suivre sur un autre.
  */
-export interface RecoveredPilotProviderCall {
+export type RecoveredPilotProviderCall = {
   iteration: number
   attempt: number
   streamId: string
@@ -255,7 +258,17 @@ export interface RecoveredPilotProviderCall {
   streamedPrefix: string
   /** Résultats déjà persistés pour cette réponse provider : ne jamais rejouer leurs commandes. */
   settledActions?: RecoveredPilotActionResult[]
-  result: SendResult
+} & ({ result: SendResult; coupe?: undefined } | { result?: undefined; coupe: TourCoupe })
+
+/** Ce que cet appel a coûté, et le modèle qui l'a joué, qu'il ait répondu ou non. */
+export function mesuresDeLAppelRepris({ result, coupe }: RecoveredPilotProviderCall): {
+  usage?: Usage
+  model?: string
+} {
+  if (result) return { usage: result.usage, model: result.model }
+  return coupe.erreur instanceof ProviderCallError
+    ? { usage: coupe.erreur.usage, model: coupe.erreur.resolvedModel }
+    : {}
 }
 
 export interface RecoveredPilotActionResult {
@@ -275,4 +288,7 @@ export interface PilotProviderJournalLink {
   attempt: number
   streamId: string
   requestId: string
+  /** Le compte et le modèle réellement appelés : un refus lu après un redémarrage s'impute à eux. */
+  compte?: string
+  modele?: string
 }

@@ -69,7 +69,7 @@ export function publierLesBlocs(
 }
 
 /** La commande ne fait-elle que LIRE ? Annotation `readOnlyHint` du catalogue, seule source. */
-function estUneLectureDuCatalogue(nom: string, catalogue: readonly CommandSpec[]): boolean {
+export function estUneLectureDuCatalogue(nom: string, catalogue: readonly CommandSpec[]): boolean {
   return catalogue.find((commande) => commande.name === nom)?.annotations?.readOnlyHint === true
 }
 

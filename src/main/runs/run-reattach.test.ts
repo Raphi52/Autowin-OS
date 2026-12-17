@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -14,8 +14,21 @@ import {
   waitUntilRunCanResume
 } from './run-reattach'
 import { loadOrchestrationStates, saveOrchestrationState } from './orchestration-state'
+import { CostAggregator } from '../dashboards/cost'
 import { compileExecutionQuote } from '../orchestration/execution-quote'
 import { ExecutionSupervisor } from '../orchestration/execution-supervisor'
+import { Orchestrator } from '../orchestration/orchestrator'
+import { makeTestWorktrees } from '../orchestration/orchestrator.test-helpers'
+import { RoleModelConfig } from '../profil/roles'
+import type { CompteMesure } from '../providers/bascule-auto'
+import {
+  compte,
+  monterBanc,
+  parcours,
+  refusClaude,
+  type Banc
+} from '../providers/fixtures/banc-de-relais'
+import { TrustLedger } from '../trust/ledger'
 import { writeSurvivableExit } from './stdout-journal'
 import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
 
@@ -2521,6 +2534,166 @@ describe('réconciliation persistée avant relance', () => {
       )
     ).resolves.toBe('repris')
     expect(executeCalled).toBe(true)
+  })
+})
+
+/**
+ * UNE ÉTAPE DE RUN COUPÉE PAR LE QUOTA PENDANT UN REDÉMARRAGE repart sur la cible suivante, comme un tour de
+ * chat. Le vrai chemin : décision du démarrage, réconciliation du checkpoint, admission du superviseur, puis
+ * orchestrateur sur le vrai registre. Seuls les moteurs sont faux.
+ */
+describe('étape de run dont le compte s’est vidé pendant le redémarrage', () => {
+  const roots: string[] = []
+  const REFUS = readFileSync(
+    join(__dirname, '../providers/fixtures/claude-refus-quota.jsonl'),
+    'utf8'
+  )
+  const HEBDO = "You've hit your weekly limit · resets Dec 28, 4am (Europe/Paris)"
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    for (const dossier of roots.splice(0)) rmSync(dossier, { recursive: true, force: true })
+  })
+
+  /** Le checkpoint laissé par la première vie de l'app : un build en vol, dont le CLI a fini seul. */
+  function coupee(sortie: string, code: number): { root: string; runId: string } {
+    const root = mkdtempSync(join(tmpdir(), 'autowin-run-quota-'))
+    roots.push(root)
+    const journalPath = join(root, 'build.stdout.jsonl')
+    writeFileSync(journalPath, sortie)
+    writeSurvivableExit(journalPath, code)
+    const quote = compileExecutionQuote('explique le calcul de src/x.ts')
+    const runId = 'run-quota-redemarrage'
+    saveOrchestrationState(root, {
+      runId,
+      task: 'explique le calcul de src/x.ts',
+      phaseOutputs: [{ phase: 'frame', text: 'cadrage acquis' }],
+      executionQuote: quote,
+      usage: {
+        quoteId: quote.id,
+        startedAgents: 2,
+        startedCalls: 2,
+        completedCalls: 1,
+        failedCalls: 0,
+        activeCalls: 1,
+        activeReservationIds: ['reservation-build'],
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        totalTokens: 0,
+        freshTokens: 0,
+        knownCostUsd: null,
+        unpricedCalls: 0,
+        unmeteredCalls: 0,
+        tokenCoverage: 'complete'
+      },
+      agents: [
+        {
+          token: 'agent-build',
+          reservationId: 'reservation-build',
+          provider: 'claude',
+          phase: 'build',
+          fanOut: false,
+          active: true,
+          pid: 42,
+          identity: 'ancienne-identité',
+          journalPath
+        }
+      ],
+      startedAt: 1,
+      updatedAt: 2
+    })
+    return { root, runId }
+  }
+
+  /** Ce que fait le démarrage de l'app d'un run dont plus personne ne s'occupe. */
+  async function redemarrer(
+    { root, runId }: { root: string; runId: string },
+    comptes: CompteMesure[]
+  ): Promise<{ banc: Banc; valide?: boolean; suspendu: boolean }> {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const banc = monterBanc({
+      comptes,
+      repondre: ({ compte: id, options }) =>
+        id === 'A'
+          ? { erreur: refusClaude(HEBDO) }
+          : {
+              resultat: {
+                text: options.execution?.phaseAppelante === 'judge' ? 'VALIDE' : 'livrable'
+              }
+            }
+    })
+    const suspendre = vi.fn()
+    const orch = new Orchestrator({
+      registry: banc.registry,
+      roles: new RoleModelConfig({
+        subagent: { provider: 'claude', model: 'claude-opus-5-5' },
+        judge: { provider: 'claude', model: 'claude-opus-5-5' }
+      }),
+      cost: new CostAggregator(),
+      trust: new TrustLedger(),
+      executionWorkspace: 'C:\\workspace',
+      worktrees: makeTestWorktrees('C:\\workspace'),
+      execPhases: ['frame', 'build'] as never,
+      onRunQuotaWalled: suspendre
+    })
+    const etat = loadOrchestrationStates(root).find((run) => run.runId === runId)
+    expect(resumeActionFor(etat, () => undefined)).toBe('relancer')
+    const repris = preparePersistedRunForRelaunch(root, runId, () => undefined)
+    expect(repris?.terminal).toBeUndefined()
+    const issue = await new ExecutionSupervisor().run(
+      repris!.executionQuote!,
+      undefined,
+      () =>
+        orch.run(
+          repris!.task,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          '',
+          repris!.phaseOutputs as never
+        ),
+      repris!.usage
+    )
+    return { banc, valide: issue.valid, suspendu: suspendre.mock.calls.length > 0 }
+  }
+
+  it.each([1, 0])('refus avec le code %i : l’étape finit sur le 2e compte', async (code) => {
+    const { banc, valide, suspendu } = await redemarrer(coupee(REFUS, code), [
+      compte('claude', 'A', 10),
+      compte('claude', 'B', 20)
+    ])
+    expect(parcours(banc)).toEqual([
+      'claude/A/claude-opus-5-5',
+      'claude/B/claude-opus-5-5',
+      'claude/B/claude-opus-5-5'
+    ])
+    expect(valide).toBe(true)
+    expect(suspendu).toBe(false)
+  })
+
+  it('tout Claude vide : l’étape finit sur ChatGPT', async () => {
+    const { banc, valide } = await redemarrer(coupee(REFUS, 0), [
+      compte('claude', 'A', 10),
+      compte('codex', 'X', 10)
+    ])
+    expect(parcours(banc)).toEqual(['claude/A/claude-opus-5-5', 'codex/X', 'codex/X'])
+    expect(valide).toBe(true)
+  })
+
+  it('une réponse réussie mais illisible qui cite un quota reste bloquée, jamais relancée', () => {
+    const { root, runId } = coupee(
+      `${JSON.stringify({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: "Le refus dit « You've hit your 5-hour limit »."
+      })}\n`,
+      0
+    )
+    const etat = preparePersistedRunForRelaunch(root, runId, () => undefined)
+    expect(etat?.usage).toMatchObject({ activeCalls: 1, failedCalls: 0 })
   })
 })
 

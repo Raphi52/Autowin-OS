@@ -201,7 +201,8 @@ function refusDeVitesse(
   )
 }
 
-function erreurDuResultat(
+/** Relu aussi après un redémarrage (`runs/run-reattach.ts`) : le même refus doit donner la même erreur. */
+export function erreurDuResultat(
   o: Evenement,
   usage: Usage | undefined,
   resolvedModel: string | undefined,

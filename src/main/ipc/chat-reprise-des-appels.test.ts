@@ -1,0 +1,706 @@
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AgentPilot } from '../agent-pilot/agent-pilot'
+import { configureAutowinAppDataBase } from '../app/app-data'
+import { ActiveChatTurns } from '../chat/active-chat-turns'
+import { etatDeRepriseDuFil } from '../chat/reprise-fil-apres-quota'
+import { createRunPilotChat, type RunPilotChatDeps } from '../chat/run-pilot-chat'
+import type { ContexteIpcChat } from '../index'
+import type { CompteMesure } from '../providers/bascule-auto'
+import { configureClaudeActiveAccountId } from '../providers/claude-accounts'
+import { compte, refusClaude } from '../providers/fixtures/banc-de-relais'
+import { ProviderRegistry } from '../providers/registry'
+import type { Message, SendOptions, StreamChunk } from '../providers/types'
+import { recoverableChatProviderCallForTurn } from '../runs/chat-provider-recovery'
+import { writeSurvivableExit } from '../runs/stdout-journal'
+import * as journal from '../runs/turn-journal'
+import type { demarrerServeurOutilsNoeudSkill } from '../skills/skill-node-mcp'
+import type { LanceurCommandeSkill } from '../skills/skill-node-tools'
+import { ConversationStore, type Msg } from '../store/conversations'
+import { estMurDeQuota, estTourCoupeParQuota } from '../../shared/reprise-quota'
+import type { IssueDuTour } from '../../shared/plan-de-lots'
+import { reprendreLesAppelsDuChat } from './chat-reprise-des-appels'
+
+/**
+ * UN REDÉMARRAGE NE FAIT PLUS PERDRE LE RELAIS D'UN COMPTE VIDE.
+ *
+ * Le CLI d'un tour de chat survit au redémarrage de l'app et finit sans elle. Quand il finissait sur un
+ * quota épuisé, la reprise ne lisait que son code de sortie : le tour s'arrêtait, un autre compte libre.
+ *
+ * Deux vies de l'app sont jouées ici. La première lance un vrai tour et meurt pendant l'appel ; le CLI
+ * écrit sa fin sur le disque ; la seconde appelle la vraie reprise du démarrage. Seuls les moteurs et
+ * les écrans sont faux : registre, pilote, journal du tour et fil sont ceux de l'application.
+ */
+vi.mock('electron', () => ({
+  BrowserWindow: { getAllWindows: () => [] },
+  app: { getPath: () => '', isPackaged: false, getVersion: () => '0.0.0' }
+}))
+vi.mock('../app/renderer-emit', () => ({ emitToLiveWindows: vi.fn() }))
+vi.mock('../activity/conv-activity', async (charger) => ({
+  ...(await charger<typeof import('../activity/conv-activity')>()),
+  appendConvActivity: vi.fn()
+}))
+vi.mock('../store/journal-saisie', () => ({ rattacherSaisieAuTour: vi.fn() }))
+vi.mock('../scout/scout-memoire', () => ({ noterChoixScout: vi.fn() }))
+
+/**
+ * La sortie d'un appel coupé après une phrase et une édition. La sortie brute des coupures relevées a été
+ * purgée ; restent leur code (1) et la session du CLI, d'où viennent la phrase et le statut du refus.
+ */
+const REFUS_CLAUDE = readFileSync(
+  join(__dirname, '../providers/fixtures/claude-refus-quota.jsonl'),
+  'utf8'
+)
+const REFUS_CODEX = [
+  { type: 'thread.started', thread_id: 'fil-codex' },
+  {
+    type: 'item.completed',
+    item: { id: 'i1', type: 'agent_message', text: 'Je commence par lire.' }
+  },
+  {
+    type: 'turn.failed',
+    error: {
+      message:
+        "You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at Dec 28th, 2026 7:20 AM."
+    }
+  }
+]
+  .map((ligne) => JSON.stringify(ligne))
+  .join('\n')
+
+const reponseClaude = (texte: string): string =>
+  JSON.stringify({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: texte,
+    session_id: 'sess-finie',
+    total_cost_usd: 0.1,
+    usage: { input_tokens: 1, output_tokens: 2, cache_read_input_tokens: 3 }
+  })
+
+interface Appel {
+  fournisseur: string
+  compte: string
+  contenu: string
+  options: SendOptions
+}
+type Moteur = (
+  appel: Appel,
+  outils: LanceurCommandeSkill | undefined
+) => Promise<string | Error> | string | Error
+type Politique = { readOnly: boolean; maxIterations: number }
+
+/** L'appel coupé a écrit un fichier : sans son bloc de fin, la réponse serait redemandée une fois. */
+const CLOTURE = [
+  '✅ Fait',
+  '1. Module rangé, fichier a.ts modifié.',
+  '',
+  '📍 Maintenant',
+  'Le module est rangé.',
+  '',
+  '⏳ Reste à faire',
+  'aucune limite connue',
+  '',
+  '👉 Recommandé',
+  'relire le module.'
+].join('\n')
+const finir = (texte: string): string => `${texte}\n\n${CLOTURE}`
+
+const RETENIR = { texte: 'la règle à garder' }
+const dossiers: string[] = []
+const vies: ActiveChatTurns[] = []
+
+beforeEach(() => {
+  const donnees = mkdtempSync(join(tmpdir(), 'aos-reprise-'))
+  dossiers.push(donnees)
+  configureAutowinAppDataBase(donnees)
+  configureClaudeActiveAccountId(() => 'A')
+  vi.spyOn(console, 'info').mockImplementation(() => undefined)
+})
+afterEach(async () => {
+  await journal.attendreEcrituresJournal()
+  journal.flushAllTurnJournals()
+  vi.restoreAllMocks()
+  configureClaudeActiveAccountId(() => undefined)
+  configureAutowinAppDataBase(undefined)
+  for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true, force: true })
+  vies.splice(0)
+})
+
+function monterLApp(
+  entree: {
+    comptes?: CompteMesure[]
+    /** Le compte choisi pour le fil ; absent : l'actif, « A ». */
+    choisi?: string
+    fournisseur?: 'claude' | 'codex'
+  } = {}
+) {
+  const racine = mkdtempSync(join(tmpdir(), 'aos-reprise-tours-'))
+  dossiers.push(racine)
+  const conversations = new ConversationStore()
+  const fournisseur = entree.fournisseur ?? 'claude'
+  const { id } = conversations.create({ title: 'Redémarrage', provider: fournisseur })
+  const etat = {
+    comptes: entree.comptes ?? [compte('claude', 'A', 10), compte('claude', 'B', 20)]
+  }
+  const exec = vi.fn(async (nom: string) => ({ ok: true as const, data: `${nom} : fait` }))
+  const cout = vi.fn()
+
+  /** Une vie de l'app : ses tours, son registre et son pilote naissent et meurent avec elle. */
+  function demarrer(moteur: Moteur) {
+    const appels: Appel[] = []
+    const activeChatTurns = new ActiveChatTurns()
+    vies.push(activeChatTurns)
+    const actifs: Record<string, string> = { claude: 'A', codex: 'X' }
+    const registry = new ProviderRegistry(
+      undefined,
+      undefined,
+      (service) => actifs[service],
+      (service) =>
+        entree.choisi && service === fournisseur
+          ? { id: entree.choisi, nom: `${entree.choisi}@exemple.fr` }
+          : undefined,
+      (_service, nom) => `${nom}@exemple.fr`,
+      { relever: async () => etat.comptes, amenerLaSession: async () => 'suivie' }
+    )
+    let outils: LanceurCommandeSkill | undefined
+    for (const service of ['claude', 'codex']) {
+      registry.register({
+        id: service,
+        honoursSessionResume: service === 'claude',
+        auth: async () => true,
+        async *send(messages: Message[], options: SendOptions = {}) {
+          const appel: Appel = {
+            fournisseur: service,
+            compte:
+              options.compteImpose ??
+              (service === fournisseur ? entree.choisi : undefined) ??
+              actifs[service],
+            contenu: messages[0]?.content ?? '',
+            options
+          }
+          appels.push(appel)
+          const jeton = `jeton-${vies.length}-${appels.length}`
+          options.onJournal?.(jeton, join(racine, `${jeton}.stdout.jsonl`))
+          const issue = await moteur(appel, outils)
+          if (issue instanceof Error) throw issue
+          if (issue) yield { delta: issue } as StreamChunk
+          if (issue.startsWith('Je commence')) await new Promise<never>(() => undefined)
+          return { text: issue, provider: service, systemInjected: true, sessionId: `s-${service}` }
+        }
+      })
+    }
+    const roles = {
+      getBinding: () => ({
+        provider: fournisseur,
+        model: fournisseur === 'claude' ? 'claude-opus-5-5' : undefined,
+        reasoningEffort: 'high'
+      }),
+      getCatalog: () => []
+    }
+    const bus = {
+      catalog: () => [
+        { name: 'remember', description: 'retenir', args: {} },
+        {
+          name: 'get_state',
+          description: 'état',
+          args: {},
+          annotations: { readOnlyHint: true }
+        }
+      ],
+      snapshot: () => ({}),
+      snapshotForPrompt: async () => ({ tab: 'chat' }),
+      exec
+    }
+    const ouvrirLesOutils = (async (lanceur: LanceurCommandeSkill) => {
+      outils = lanceur
+      return {
+        configMcp: () => '{}',
+        nomsExposes: () => [],
+        arreter: async () => undefined
+      }
+    }) as unknown as typeof demarrerServeurOutilsNoeudSkill
+    const os = {
+      waitUntilReady: async () => undefined,
+      roles,
+      registry,
+      conversations,
+      cost: { add: cout },
+      executionWorkspace: '',
+      executionSupervisor: { currentSignal: () => undefined, currentSnapshot: () => undefined },
+      runChatTurn: (_texte: string, _signal: AbortSignal, faire: () => unknown) => faire()
+    }
+    const lancer = createRunPilotChat({
+      os,
+      pilot: new AgentPilot(
+        registry,
+        roles as never,
+        bus as never,
+        undefined,
+        undefined,
+        undefined,
+        { demarrer: ouvrirLesOutils }
+      ),
+      bus,
+      activeChatTurns,
+      scheduledTasks: { reconcileUsageForTurn: () => undefined },
+      causalTrace: {
+        preparerEcriture: vi.fn(),
+        nextSequence: () => 0,
+        readConversationBestEffort: () => [],
+        append: vi.fn()
+      },
+      pendingDirectives: new Map(),
+      turnJournalRoot: racine,
+      isolatedTestInstance: false,
+      broadcast: vi.fn(),
+      drainPendingDirectives: () => [],
+      notifyWatchdogWorkflowIncident: vi.fn(),
+      watchdogEngine: () => undefined
+    } as unknown as RunPilotChatDeps)
+    return { appels, activeChatTurns, registry, os, lancer }
+  }
+
+  const reponse = (): Msg =>
+    conversations.messagesOf(id).filter((message) => message.role === 'assistant')[0]
+  const lignes = (): journal.TurnJournalEvent[] =>
+    journal.readTurnJournal(racine, id, reponse().turnId!)
+  const dernierAppel = (): string =>
+    String(lignes().findLast((ligne) => ligne.kind === 'provider-journal')!.journalPath)
+
+  /** Première vie : le tour part, son CLI répond encore quand l'app meurt. */
+  async function mourirPendantLAppel(
+    entreeDuTour: {
+      avant?: Moteur
+      politique?: Politique
+      demande?: string
+    } = {}
+  ) {
+    const vie = demarrer(
+      async (appel, outils) =>
+        (await entreeDuTour.avant?.(appel, outils)) ||
+        'Je commence le travail, je lis les fichiers…'
+    )
+    void vie.lancer(
+      undefined,
+      [{ role: 'user', content: entreeDuTour.demande ?? 'Range le module' }],
+      id,
+      undefined,
+      undefined,
+      entreeDuTour.politique
+    )
+    // Une seconde, le délai par défaut, ne suffit pas quand toute la suite tourne à côté.
+    await vi.waitFor(
+      async () => {
+        await journal.attendreEcrituresJournal()
+        journal.flushAllTurnJournals()
+        expect(lignes().at(-1)).toMatchObject({ kind: 'delta', text: /^Je commence/ })
+      },
+      { timeout: 15_000 }
+    )
+    return vie
+  }
+
+  /** Le CLI finit seul, sous le relais qui certifie son code. */
+  function finirSansLApp(sortie: string, code: number): void {
+    writeFileSync(dernierAppel(), `${sortie}\n`, 'utf8')
+    writeSurvivableExit(dernierAppel(), code)
+  }
+
+  /** Seconde vie : la reprise du démarrage, jusqu'à l'annonce de fin qu'écoutent les plans de lots. */
+  async function redemarrer(moteur: Moteur) {
+    const vie = demarrer(moteur)
+    const appel = recoverableChatProviderCallForTurn(racine, id, reponse().turnId!)
+    if (!appel) throw new Error('appel survivant introuvable')
+    const issue = await new Promise<IssueDuTour>((annoncer) => {
+      reprendreLesAppelsDuChat(
+        {
+          activeChatTurns: vie.activeChatTurns,
+          appelsChatReconnusAuChargement: new Map([[appel.turnId, appel]]),
+          broadcast: vi.fn(),
+          debutInventaireAppelsChat: 0,
+          drainPendingDirectives: () => [],
+          os: vie.os,
+          turnJournalRoot: racine
+        } as unknown as ContexteIpcChat,
+        {
+          suiviDesPlans: {},
+          tourCompteDesReception: vie.lancer,
+          observateurDesPlans: (_fil, fin) => annoncer(fin)
+        }
+      )
+    })
+    await journal.attendreEcrituresJournal()
+    journal.flushAllTurnJournals()
+    return { ...vie, issue, message: reponse(), appel }
+  }
+
+  return {
+    id,
+    etat,
+    exec,
+    cout,
+    conversations,
+    reponse,
+    lignes,
+    dernierAppel,
+    mourirPendantLAppel,
+    finirSansLApp,
+    redemarrer
+  }
+}
+
+const parcours = (appels: Appel[]): string[] =>
+  appels.map(({ fournisseur, compte: id }) => `${fournisseur}/${id}`)
+const bascules = (message: Msg): string[] =>
+  (message.actionsLog ?? []).filter((ligne) => ligne.includes('→ suite'))
+
+describe('reprise d’un tour de chat dont le compte s’est vidé pendant le redémarrage', () => {
+  it.each([1, 0])('refus avec le code %i : le même tour finit sur le 2e compte', async (code) => {
+    const app = monterLApp()
+    await app.mourirPendantLAppel()
+    const { turnId } = app.reponse()
+    app.finirSansLApp(REFUS_CLAUDE, code)
+
+    const { appels, issue, message } = await app.redemarrer(() => finir('Voilà la réponse.'))
+
+    expect(parcours(appels)).toEqual(['claude/B'])
+    expect(appels[0].options.model).toBe('claude-opus-5-5')
+    expect(appels[0].options.reasoningEffort).toBe('high')
+    expect(appels[0].contenu).toContain('Range le module')
+    expect(app.conversations.messagesOf(app.id)).toHaveLength(2)
+    expect(message).toMatchObject({ turnId, status: 'completed' })
+    expect(message.content).toContain('Voilà la réponse.')
+    expect(JSON.stringify(message.parts)).not.toContain('Je commence')
+    expect(bascules(message)).toEqual([
+      'Compte « A@exemple.fr » vide (quota épuisé) → suite sur « B@exemple.fr »'
+    ])
+    expect(issue).toMatchObject({ ok: true, repris: true, tour: turnId })
+    // Même tour, même itération : seul l'essai avance.
+    expect(
+      app
+        .lignes()
+        .flatMap((ligne) =>
+          ligne.kind === 'provider-journal' ? [[ligne.iteration, ligne.attempt, ligne.compte]] : []
+        )
+    ).toEqual([
+      [0, 0, 'A'],
+      [0, 1, 'B']
+    ])
+  })
+
+  it('le coût et les gestes de l’appel coupé restent au tour, et la suite les connaît', async () => {
+    const app = monterLApp()
+    await app.mourirPendantLAppel()
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const { appels } = await app.redemarrer(() => finir('Voilà la réponse.'))
+
+    const echec = app.lignes().find((l) => l.kind === 'prompt-call' && l.status === 'failed')
+    expect(JSON.stringify(echec)).toContain('"costUsd":0.42')
+    expect(app.cout.mock.calls.map(([ligne]) => ligne.costUsd)).toContain(0.42)
+    expect(appels[0].contenu).toContain('Gestes déjà faits')
+    expect(appels[0].contenu).toContain('a.ts')
+    expect(appels[0].contenu).toContain('Je commence le travail')
+  })
+
+  it('tous les comptes Claude vides : le tour finit sur ChatGPT, à son modèle par défaut', async () => {
+    const app = monterLApp({
+      comptes: [compte('claude', 'A', 10), compte('claude', 'B', 100), compte('codex', 'X', 10)]
+    })
+    await app.mourirPendantLAppel()
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const { appels, message } = await app.redemarrer(() => finir('Fini par ChatGPT.'))
+
+    expect(parcours(appels)).toEqual(['codex/X'])
+    expect(appels[0].options.model).toBeUndefined()
+    expect(appels[0].options.reasoningEffort).toBeUndefined()
+    expect(message.status).toBe('completed')
+    expect(bascules(message)).toEqual([
+      'Compte « A@exemple.fr » vide (quota épuisé) → suite sur « X@exemple.fr »'
+    ])
+  })
+
+  it('un appel Codex coupé, refus lu dans `turn.failed`, finit sur Claude', async () => {
+    const app = monterLApp({
+      fournisseur: 'codex',
+      comptes: [compte('codex', 'X', 10), compte('claude', 'A', 10)]
+    })
+    await app.mourirPendantLAppel()
+    app.finirSansLApp(REFUS_CODEX, 1)
+    const { appels, message } = await app.redemarrer(() => finir('Fini par Claude.'))
+
+    expect(parcours(appels)).toEqual(['claude/A'])
+    expect(message.status).toBe('completed')
+    expect(message.content).toContain('Fini par Claude.')
+  })
+
+  it('le mur tombe sur le compte réellement appelé, pas sur celui du fil', async () => {
+    const app = monterLApp({
+      comptes: [compte('claude', 'A', 97), compte('claude', 'B', 20)],
+      choisi: 'A'
+    })
+    const premiere = await app.mourirPendantLAppel()
+    expect(parcours(premiere.appels)).toEqual(['claude/B'])
+    // « A » a récupéré entre-temps : il peut reprendre la main, sauf si on lui impute le refus de « B ».
+    app.etat.comptes = [compte('claude', 'A', 10), compte('claude', 'B', 20)]
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const { appels, registry, message } = await app.redemarrer(() => finir('Fini sur A.'))
+
+    expect(parcours(appels)).toEqual(['claude/A'])
+    const { refus } = await registry.etatDesComptes(app.id)
+    expect(refus.map((mur) => mur.compte)).toEqual(['B'])
+    expect(bascules(message).at(-1)).toBe(
+      'Compte « B@exemple.fr » vide (quota épuisé) → suite sur « A@exemple.fr »'
+    )
+  })
+
+  it.each([
+    ['le compte choisi du fil', 'C', 'C'],
+    ['le compte actif', undefined, 'A']
+  ])('un ancien enregistrement sans compte : le mur va sur %s', async (_cas, choisi, attendu) => {
+    const app = monterLApp({
+      comptes: ['A', 'B', 'C'].map((id) => compte('claude', id, id === 'B' ? 5 : 20)),
+      choisi
+    })
+    await app.mourirPendantLAppel()
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const lire = journal.readTurnJournal
+    vi.spyOn(journal, 'readTurnJournal').mockImplementation((...args) =>
+      lire(...args).map(({ compte: _compte, modele: _modele, ...ligne }) => ligne as never)
+    )
+    const { appels, registry, appel } = await app.redemarrer(() => finir('Fini.'))
+
+    expect(appel).not.toHaveProperty('compte')
+    expect(parcours(appels)).toEqual(['claude/B'])
+    expect((await registry.etatDesComptes()).refus.map((mur) => mur.compte)).toEqual([attendu])
+  })
+
+  it('une commande déjà acquittée n’est pas rejouée, en outil direct comme en texte', async () => {
+    const app = monterLApp()
+    await app.mourirPendantLAppel({
+      avant: async (_appel, outils) => {
+        await outils!.exec('remember', RETENIR)
+        return ''
+      }
+    })
+    expect(app.exec).toHaveBeenCalledTimes(1)
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+
+    const retours: unknown[] = []
+    const { appels, message } = await app.redemarrer(async (_appel, outils) => {
+      if (retours.length) return finir('Tout est fait.')
+      retours.push(await outils!.exec('remember', RETENIR))
+      return `<cmd>${JSON.stringify({ name: 'remember', args: RETENIR })}</cmd>`
+    })
+
+    expect(app.exec).toHaveBeenCalledTimes(1)
+    expect(retours[0]).toMatchObject({ ok: true })
+    expect(JSON.stringify(retours[0])).toContain('remember : fait')
+    expect(appels[0].contenu).toContain('la règle à garder')
+    expect(message.status).toBe('completed')
+    // La carte de la commande faite avant la coupure reste seule dans le fil.
+    expect(message.parts?.filter((part) => part.kind === 'action')).toHaveLength(1)
+  })
+
+  it('une commande neuve, ou redemandée après avis, part bien, sous son propre numéro', async () => {
+    const app = monterLApp()
+    await app.mourirPendantLAppel({
+      avant: async (_appel, outils) => {
+        await outils!.exec('remember', RETENIR)
+        return ''
+      }
+    })
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const { message } = await app.redemarrer(async (_appel, outils) => {
+      await outils!.exec('remember', { texte: 'autre chose' })
+      await outils!.exec('remember', RETENIR)
+      await outils!.exec('remember', RETENIR)
+      return finir('Tout est fait.')
+    })
+
+    expect(app.exec.mock.calls.map((appel) => (appel as unknown[])[1])).toEqual([
+      RETENIR,
+      { texte: 'autre chose' },
+      RETENIR
+    ])
+    const actions = message.parts?.filter((part) => part.kind === 'action') ?? []
+    expect(new Set(actions.map((part) => part.actionId)).size).toBe(3)
+  })
+
+  it('coupé à sa 2e réponse : la suite connaît les commandes faites avant elle', async () => {
+    const app = monterLApp()
+    await app.mourirPendantLAppel({
+      avant: ({ contenu }) =>
+        contenu.includes('remember →')
+          ? ''
+          : `Je note. <cmd>${JSON.stringify({ name: 'remember', args: RETENIR })}</cmd>`
+    })
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const { appels, message } = await app.redemarrer(() => finir('Voilà la réponse.'))
+
+    expect(parcours(appels)).toEqual(['claude/B'])
+    expect(appels[0].contenu).toContain('la règle à garder')
+    expect(appels[0].contenu).toContain('remember : fait')
+    expect(app.exec).toHaveBeenCalledTimes(1)
+    const textes = message.parts?.flatMap((part) => (part.kind === 'text' ? [part.text] : []))
+    expect(textes).toEqual([finir('Voilà la réponse.')])
+  })
+
+  it('une consigne ajoutée pendant le tour coupé suit sur le relais', async () => {
+    const app = monterLApp()
+    await app.mourirPendantLAppel()
+    app.conversations.append(app.id, {
+      role: 'user',
+      content: 'Ne touche pas aux tests.',
+      orientation: true
+    })
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const { appels, message } = await app.redemarrer(() => finir('Voilà la réponse.'))
+
+    expect(appels[0].contenu).toContain(
+      'PRIORITAIRE): <message_utilisateur>Ne touche pas aux tests.'
+    )
+    expect(message.status).toBe('completed')
+  })
+
+  it('un second compte vide pendant la reprise passe la main au troisième', async () => {
+    const app = monterLApp({
+      comptes: [compte('claude', 'A', 10), compte('claude', 'B', 20), compte('codex', 'X', 10)]
+    })
+    await app.mourirPendantLAppel()
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const { appels, message } = await app.redemarrer(({ compte: id }) =>
+      id === 'B'
+        ? refusClaude("You've hit your weekly limit · resets Dec 28, 4am (Europe/Paris)")
+        : finir('Fini au troisième.')
+    )
+
+    expect(parcours(appels)).toEqual(['claude/B', 'codex/X'])
+    expect(message.status).toBe('completed')
+    expect(bascules(message)).toHaveLength(2)
+  })
+
+  it('la lecture seule et le plafond du tour d’origine tiennent sur le relais', async () => {
+    const app = monterLApp()
+    await app.mourirPendantLAppel({ politique: { readOnly: true, maxIterations: 1 } })
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const { appels } = await app.redemarrer(
+      () => `<cmd>${JSON.stringify({ name: 'remember', args: RETENIR })}</cmd>`
+    )
+
+    // Un seul appel : sans le plafond d'origine, la commande refusée en ouvrirait un second.
+    expect(parcours(appels)).toEqual(['claude/B'])
+    expect(app.exec).not.toHaveBeenCalled()
+  })
+
+  it('plus aucun compte : le tour nomme le vide et son heure, et le fil repartira seul', async () => {
+    const app = monterLApp({
+      comptes: [compte('claude', 'A', 10), compte('claude', 'B', 100), compte('codex', 'X', 100)]
+    })
+    await app.mourirPendantLAppel()
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const { appels, issue, message } = await app.redemarrer(() => 'ne doit pas partir')
+
+    expect(appels).toEqual([])
+    expect(message.error).toContain('« A@exemple.fr » a son quota épuisé jusqu')
+    expect(message.error).toContain('resets 2:50pm')
+    expect(estTourCoupeParQuota(message)).toBe(true)
+    expect(
+      etatDeRepriseDuFil({
+        fil: {
+          id: app.id,
+          messages: app.conversations.messagesOf(app.id).map((m) => ({
+            ...m,
+            ...(m.role === 'assistant'
+              ? { runtime: { ...m.runtime, ouvertDepuisLeChat: true } as never }
+              : {})
+          }))
+        },
+        maintenant: Date.now(),
+        planDeLots: () => false,
+        runAReprendre: () => false
+      })
+    ).toMatchObject({ etat: 'attente', reprendA: expect.any(Number) })
+    // Le plan de lots se suspend sur un quota ; un échec ordinaire relancerait le lot.
+    expect(issue).toMatchObject({ ok: false, repris: true })
+    expect(issue.perdu).toBeUndefined()
+    expect(estMurDeQuota(issue.erreur)).toBe(true)
+  })
+
+  it('refus de la veille, heure de retour passée : le compte choisi reprend lui-même', async () => {
+    const app = monterLApp()
+    await app.mourirPendantLAppel()
+    app.finirSansLApp(REFUS_CLAUDE, 1)
+    const hier = new Date(Date.now() - 24 * 3_600_000)
+    utimesSync(`${app.dernierAppel()}.exit.json`, hier, hier)
+    const { appels, registry, message } = await app.redemarrer(() => finir('Repris sur A.'))
+
+    expect(parcours(appels)).toEqual(['claude/A'])
+    expect(message.status).toBe('completed')
+    expect(bascules(message)).toEqual([])
+    expect((await registry.etatDesComptes()).refus).toEqual([])
+  })
+
+  it('une réponse normale qui cite un refus de quota ne change pas de compte', async () => {
+    const app = monterLApp()
+    await app.mourirPendantLAppel()
+    app.finirSansLApp(reponseClaude("Le message exact est « You've hit your 5-hour limit »."), 0)
+    const { appels, registry, message } = await app.redemarrer(() => 'ne doit pas partir')
+
+    expect(appels).toEqual([])
+    expect(message.status).toBe('completed')
+    expect((await registry.etatDesComptes()).refus).toEqual([])
+  })
+
+  it.each([
+    [
+      'panne du CLI, code 1',
+      REFUS_CLAUDE.replaceAll(/You've hit your[^"]*/g, 'API Error: 500 Internal server error'),
+      1,
+      'Appel provider détaché terminé avec le code 1'
+    ],
+    [
+      'limite passagère, code 1',
+      REFUS_CLAUDE.replaceAll(/You've hit your[^"]*/g, 'Rate limit exceeded, retry after 20 s'),
+      1,
+      'Appel provider détaché terminé avec le code 1'
+    ],
+    [
+      'limite de contexte, code 1',
+      REFUS_CLAUDE.replaceAll(/You've hit your[^"]*/g, "You've hit your context limit"),
+      1,
+      'Appel provider détaché terminé avec le code 1'
+    ],
+    [
+      'réponse normale qui cite un quota, puis arrêt avec le code 1',
+      reponseClaude("You've hit your 5-hour limit : c'est le texte du refus."),
+      1,
+      'Appel provider détaché terminé avec le code 1'
+    ],
+    [
+      'arrêt du processus, code 143',
+      REFUS_CLAUDE,
+      143,
+      'Appel provider détaché terminé avec le code 143'
+    ],
+    [
+      'sortie illisible, code 0',
+      '{"type":"assistant"}',
+      0,
+      'Sortie provider certifiée mais résultat terminal illisible ou incomplet'
+    ]
+  ])('%s : message inchangé, aucun relais', async (_cas, sortie, code, attendu) => {
+    const app = monterLApp()
+    await app.mourirPendantLAppel()
+    app.finirSansLApp(sortie, code)
+    const { appels, registry, message, issue } = await app.redemarrer(() => 'ne doit pas partir')
+
+    expect(appels).toEqual([])
+    expect(message).toMatchObject({ status: 'failed', error: attendu })
+    expect(issue).toEqual({ ok: false, erreur: attendu, repris: true })
+    expect((await registry.etatDesComptes()).refus).toEqual([])
+  })
+})

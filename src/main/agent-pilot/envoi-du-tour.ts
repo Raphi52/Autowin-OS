@@ -22,8 +22,10 @@ import {
 import { ecritUnFichierDeMemoire } from '../brain/lecon-non-retenue'
 import { basculeNouvelle } from '../orchestration/relais-de-quota'
 import type { Cible } from '../providers/bascule-auto'
+import { evidenceDeLErreur } from '../providers/evidence-portee-par-erreur'
 import type { Message, PromptEnvelope, SendOptions, SendResult } from '../providers/types'
 import { captureSaufAnnulation, fichiersEcritsDuProjet } from './aides-du-tour'
+import { rappelDuTourCoupe, reprendreLesCommandes } from './appel-coupe'
 import type { ContexteDuTour } from './contexte-du-tour'
 import { ajouterLaDepense } from './etat-du-tour'
 import { iterationDuTour, type IterationDuTour } from './iteration-du-tour'
@@ -189,7 +191,7 @@ export async function appelDuModele(
     requestId,
     ...(onProviderJournal
       ? {
-          onJournal: (token: string, journalPath: string) => {
+          onJournal: (token, journalPath, appele) => {
             const streamId = `${i}:${attempt}`
             onProviderJournal({
               provider: fournisseurDeLEnvoi(),
@@ -198,7 +200,8 @@ export async function appelDuModele(
               iteration: i,
               attempt,
               streamId,
-              requestId
+              requestId,
+              ...appele
             })
           }
         }
@@ -208,6 +211,9 @@ export async function appelDuModele(
     recoveredProviderCall && i === recoveredProviderCall.iteration
       ? recoveredProviderCall
       : undefined
+  const coupe = recoveredHere?.coupe
+  // Le premier envoi d'un appel coupé n'appelle personne : le registre y relit le refus et rend le relais.
+  if (coupe) options.appelCoupe = coupe
   let res: SendResult | undefined = recoveredHere?.result
   let etatAvantEnvoi: Awaited<ReturnType<typeof captureMutationTraceBase>>
   let callStartedAt = performance.now()
@@ -236,10 +242,16 @@ export async function appelDuModele(
   // Sans ce bilan, « question sans lecture » relançait un tour qui avait lu (tour
   // 9296f09c-6986-41f9-8b6d-f4c2b2a9c2bc, 1,70 $) — voir `bilanDesOutilsNatifsRecuperes`.
   if (recoveredHere) {
-    const bilan = bilanDesOutilsNatifsRecuperes(recoveredHere.result.executionEvidence)
+    const bilan = bilanDesOutilsNatifsRecuperes(
+      coupe ? evidenceDeLErreur(coupe.erreur) : recoveredHere.result?.executionEvidence
+    )
     if (bilan.lecture) etat.anyReadExecuted = true
     if (bilan.action) etat.actionNativeCeTour = true
   }
+  // Une consigne tapée pendant l'attente est déjà dans le fil du tour : la boucle vient de l'y mettre.
+  if (coupe) convo.push(...rappelDuTourCoupe(coupe).filter((ligne) => !convo.includes(ligne)))
+  const commandeDejaFaite =
+    coupe && reprendreLesCommandes(coupe, { etat, catalogue: catalog, iteration: i, emit })
   /**
    * SESSION ABANDONNÉE = FIL ENTIER RENVOYÉ, ET SESSION OUBLIÉE PARTOUT.
    *
@@ -282,6 +294,7 @@ export async function appelDuModele(
   /** La suite de CET envoi part sur le relais ; l'itération suivante redemande le compte choisi. */
   const partirSurLeRelais = (cible: Cible): void => {
     relais.cible = cible
+    delete options.appelCoupe
     options.compteImpose = cible.compte
     options.model = cible.modele
     // Un effort choisi pour un modèle précis ne vaut rien sur le modèle par défaut du relais.
@@ -298,7 +311,7 @@ export async function appelDuModele(
     // depuis le nouveau dossier, on la lâche et le fil ENTIER part sur le compte actif.
     if (etat.sessionEnCours && compteDeCetEnvoi !== etat.compteDeSession) repartirSansSession()
     const visibleFilter = new VisibleStreamFilter()
-    let attemptStreamedPrefix = ''
+    let attemptStreamedPrefix = options.appelCoupe ? (coupe?.texte ?? '') : ''
     let commandBoundarySeen = false
     etat.gesteDansLAppel = false
     etat.texteDepuisLeDernierGeste = ''
@@ -336,7 +349,8 @@ export async function appelDuModele(
         : await ouvrirOutilsNatifsDuChat({
             provider: fournisseurDeLEnvoi(),
             catalogue: catalog,
-            exec: (nom, args) => executerAppelNatif(nom, args),
+            exec: async (nom, args) =>
+              commandeDejaFaite?.(nom, args) ?? executerAppelNatif(nom, args),
             ...(typeof outilsNatifs === 'object' && outilsNatifs.demarrer
               ? { demarrer: outilsNatifs.demarrer }
               : {})
@@ -550,7 +564,7 @@ export async function appelDuModele(
   // doit reprendre celle-ci et non repartir à blanc.
   // Un relais chez un AUTRE fournisseur ouvre un fil que celui de la conversation ne sait pas reprendre.
   // Après un redémarrage, c'est la réponse récupérée qui dit qui l'a jouée.
-  const fournisseurServi = recoveredHere?.result.provider ?? fournisseurDeLEnvoi()
+  const fournisseurServi = recoveredHere?.result?.provider ?? fournisseurDeLEnvoi()
   const sessionId = providerResumes && fournisseurServi === provider ? res.sessionId : undefined
   if (sessionId) {
     etat.sessionEnCours = sessionId

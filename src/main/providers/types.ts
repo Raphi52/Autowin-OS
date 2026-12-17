@@ -74,6 +74,12 @@ export interface SendOptions {
    * dit encore libre serait reproposé à chaque relais, à la place d'un compte jamais appelé.
    */
   ciblesRefusees?: Set<string>
+  /**
+   * Cet appel a déjà eu lieu, et fini sur un compte vide pendant que l'app était fermée. Le registre traite
+   * ce refus comme s'il venait de le recevoir, sans rappeler personne : mur, cible suivante, puis relais
+   * confié à l'appelant (`ProviderCallError.basculeVers`).
+   */
+  appelCoupe?: AppelCoupe
   /** Plafond dur transmis au provider quand son transport sait l'appliquer avant la depense. */
   maxBudgetUsd?: number
   /**
@@ -166,8 +172,14 @@ export interface SendOptions {
    * `execution` au chat ferait basculer le registre vers un exécuteur outillé et changerait le
    * provider demandé. Le contrôleur de conversation persiste ce lien AVANT le spawn pour pouvoir
    * réinjecter, après redémarrage, le résultat déjà payé au lieu de relancer le même appel.
+   * `appele` : le compte et le modèle réellement appelés, relais compris. Le registre l'ajoute, lui seul
+   * le sait.
    */
-  onJournal?: (token: string, journalPath: string) => void
+  onJournal?: (
+    token: string,
+    journalPath: string,
+    appele?: Pick<Cible, 'compte' | 'modele'>
+  ) => void
   /**
    * Options que seul le CLI Claude comprend, lues par le seul `providers/claude.ts` (
    * plan « Autowin héberge n'importe quel modèle ») : un autre moteur n'a pas à les connaître.
@@ -426,6 +438,16 @@ export interface Usage {
  * affichait une reservation theorique de 500 000 tokens. Ce contrat transporte la consommation
  * reelle jusqu'au superviseur et dit explicitement si repayer une tentative est autorise.
  */
+/** Un appel fini sur un quota épuisé sans que l'app l'entende, relu dans sa sortie. */
+export interface AppelCoupe extends Pick<Cible, 'fournisseur' | 'modele'> {
+  /** Absent d'un ancien enregistrement : le compte choisi du fil, sinon l'actif. */
+  compte?: string
+  /** L'erreur que l'appel aurait levée en direct, avec son coût et ses gestes. */
+  erreur: Error
+  /** Quand il a fini : l'heure de retour citée par le refus se compte de là, pas du redémarrage. */
+  finiA: number
+}
+
 export class ProviderCallError extends Error {
   readonly code?: string
   readonly retryable: boolean

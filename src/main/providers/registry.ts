@@ -1,6 +1,7 @@
 import {
   filDeLAppel,
   ProviderCallError,
+  type AppelCoupe,
   type ExecutionEvidence,
   type FastModeDenied,
   type Message,
@@ -103,6 +104,8 @@ interface EssaiRefuse {
   readonly cible: Cible
   readonly error: unknown
   readonly refus: Refus
+  /** Refus lu après coup, dont l'heure de retour est déjà passée : le compte peut resservir. */
+  readonly revenu?: boolean
 }
 
 /** « Opus 5 » et « Opus » nomment la même limite : celle qui ferme la famille entière. */
@@ -114,7 +117,7 @@ function familleDe(limite: string): string {
  * Lit le refus d'un compte ou d'un modèle. La limite d'un modèle n'est retenue que si elle vise celui de
  * l'appel : « hit your context limit » a la même forme, et changer de compte n'y ferait rien.
  */
-function lireRefus(error: unknown, modele: string | undefined): Refus | undefined {
+export function lireRefus(error: unknown, modele: string | undefined): Refus | undefined {
   const raison = quotaWallReason(error)
   if (raison) return { raison }
   const texte = error instanceof Error ? error.message : String(error ?? '')
@@ -388,8 +391,12 @@ export class ProviderRegistry {
     return this.murEncoreDebout(cle) === undefined ? undefined : this.quotaWalls.get(cle)
   }
 
-  private retenirLeRefus(fournisseur: string, compte: string, { raison, limite }: Refus): void {
-    const poseA = Date.now()
+  private retenirLeRefus(
+    fournisseur: string,
+    compte: string,
+    { raison, limite }: Refus,
+    poseA = Date.now()
+  ): void {
     const retourA = instantDeRetourAnnonce(raison, new Date(poseA))
     if (!limite) {
       const mur = { fournisseur, compte, raison, poseA }
@@ -407,6 +414,39 @@ export class ProviderRegistry {
       fenetres: [{ id, label: limite, usedPercent: 100, remainingPercent: 0, modelFamily }],
       oublieeA: retourA ?? poseA + OUBLI_LIMITE_DE_MODELE_MS
     })
+  }
+
+  /** Le refus d'un appel fini sans l'app, imputé au compte qui l'a reçu et non à celui du fil. */
+  private relireLAppelCoupe(
+    { fournisseur, compte, modele, erreur, finiA }: AppelCoupe,
+    depart: Cible,
+    fil: string | undefined
+  ): EssaiRefuse {
+    masquerErreur(erreur)
+    const duDepart = fournisseur === depart.fournisseur
+    const appele =
+      compte ??
+      (duDepart ? depart.compte : undefined) ??
+      this.compteChoisiDuFil?.(fournisseur, fil)?.id ??
+      this.activeAccountOf?.(fournisseur) ??
+      fournisseur
+    const cible: Cible = {
+      fournisseur,
+      compte: appele,
+      nom: duDepart && appele === depart.compte ? depart.nom : this.nomDe(fournisseur, appele),
+      modele: compte === undefined && duDepart ? depart.modele : modele,
+      raison: 'Appel fini sans l’app'
+    }
+    const refus = lireRefus(erreur, cible.modele)
+    // Seul un refus déjà reconnu arrive ici ; toute autre fin garde son propre chemin.
+    if (!refus) throw erreur
+    // L'app a pu rester fermée des heures : « resets 2:50pm » lu le lendemain condamnerait un compte revenu.
+    const retourA =
+      instantDeRetourAnnonce(refus.raison, new Date(finiA)) ??
+      (refus.limite ? finiA + OUBLI_LIMITE_DE_MODELE_MS : undefined)
+    const revenu = retourA !== undefined && Date.now() >= retourA
+    if (!revenu) this.retenirLeRefus(fournisseur, appele, refus, finiA)
+    return { cible, error: erreur, refus, revenu }
   }
 
   /** Les refus déjà reçus, dans la forme des mesures : `choisirCibles` les écarte comme un compte plein. */
@@ -548,11 +588,13 @@ export class ProviderRegistry {
   ): ProviderCallError {
     const vide = dernier?.cible ?? depart
     const refus = dernier?.refus.raison ?? this.murDe(depart)?.raison
-    const etat = dernier?.refus.limite
-      ? `est à la limite du modèle ${dernier.refus.limite}`
-      : refus
-        ? `a son quota épuisé${jusquAuRetour(instantDeRetourAnnonce(refus))}`
-        : `est presque vide (${vers.raison})`
+    const etat = dernier?.revenu
+      ? 'avait son quota épuisé'
+      : dernier?.refus.limite
+        ? `est à la limite du modèle ${dernier.refus.limite}`
+        : refus
+          ? `a son quota épuisé${jusquAuRetour(instantDeRetourAnnonce(refus))}`
+          : `est presque vide (${vers.raison})`
     const message =
       `${this.sujet(vide)} ${etat}. La suite peut partir sur « ${vers.nom ?? vers.compte} ».` +
       (refus ? ` Refus du fournisseur : ${refus.slice(0, 300)}` : '')
@@ -843,6 +885,29 @@ export class ProviderRegistry {
     let motif: string | undefined
     let deconnecteAuDepart: Error | undefined
     let texteTransmis = false
+    const noterLeRefus = (essai: EssaiRefuse): void => {
+      const { cible, error, refus } = essai
+      const cle = cleDeCible(cible)
+      refuses.push(essai)
+      if (essai.revenu) return
+      motif = refus.limite ? `limite ${refus.limite}` : 'quota épuisé'
+      if (refus.limite && !depart.modele && cible.fournisseur === depart.fournisseur) {
+        // Un appel sans modèle demandé vient d'en nommer un : c'est lui dont on cherche le voisin.
+        depart.modele =
+          (error instanceof ProviderCallError && error.resolvedModel) || familleDe(refus.limite)
+        refusees.add(cleDeCible(depart))
+      }
+      // La limite d'un modèle laisse au compte ses autres modèles ; les autres refus le ferment en entier.
+      refusees.add(refus.limite ? cle : this.quotaWallKey(cible.fournisseur, cible.compte))
+    }
+    if (opts.appelCoupe) {
+      noterLEchec(acquis, opts.appelCoupe.erreur)
+      const essai = this.relireLAppelCoupe(opts.appelCoupe, depart, filDeLAppel(route.opts))
+      noterLeRefus(essai)
+      quittee = essai.cible
+      // Son texte est au fil et sa session chez le compte vide : seul l'appelant peut reprendre la suite.
+      texteTransmis = true
+    }
     const transmettre =
       onChunk &&
       ((morceau: StreamChunk): void => {
@@ -884,10 +949,9 @@ export class ProviderRegistry {
       if (confie) throw avecLAcquis(this.erreurDeRelais(depart, cible, refuses.at(-1)), acquis)
 
       quittee = cible
-      const cle = cleDeCible(cible)
       try {
         const resultat = await this.envoyer(
-          cle === cleDeCible(depart)
+          cleDeCible(cible) === cleDeCible(depart)
             ? route
             : // Un relais refait sa route : le droit Fast dépend du compte et du modèle.
               this.resolve(route.id, {
@@ -908,15 +972,10 @@ export class ProviderRegistry {
         const refus = lireRefus(error, cible.modele)
         const deconnecte = error instanceof Error && estRefusDeConnexion(error.message)
         if (refus) {
-          refuses.push({ cible, error, refus })
-          motif = refus.limite ? `limite ${refus.limite}` : 'quota épuisé'
-          if (refus.limite && !depart.modele) {
-            // Un appel sans modèle demandé vient d'en nommer un : c'est lui dont on cherche le voisin.
-            depart.modele =
-              (error instanceof ProviderCallError && error.resolvedModel) || familleDe(refus.limite)
-            refusees.add(cleDeCible(depart))
-          }
-        } else if (deconnecte && cible.compte !== depart.compte) {
+          noterLeRefus({ cible, error, refus })
+          continue
+        }
+        if (deconnecte && cible.compte !== depart.compte) {
           // Un compte de relais déconnecté n'est pas celui de l'appel : on passe au suivant.
           motif = CONNEXION_REFUSEE
         } else {
@@ -929,9 +988,8 @@ export class ProviderRegistry {
           depart.raison = CONNEXION_REFUSEE
           deconnecteAuDepart = error
         }
-        // Une panne n'arrive pas ici : le même compte doit pouvoir être rappelé. La limite d'un modèle
-        // laisse au compte ses autres modèles ; les autres refus le ferment en entier.
-        refusees.add(refus?.limite ? cle : this.quotaWallKey(cible.fournisseur, cible.compte))
+        // Une panne n'arrive pas ici : le même compte doit pouvoir être rappelé.
+        refusees.add(this.quotaWallKey(cible.fournisseur, cible.compte))
       }
     }
   }
@@ -1033,9 +1091,16 @@ export class ProviderRegistry {
           }
         }
       : undefined
-    const effectiveOptions = {
+    const { onJournal, model: modele } = route.opts
+    const effectiveOptions: SendOptions & { signal: AbortSignal } = {
       ...route.opts,
       system,
+      ...(onJournal
+        ? {
+            onJournal: (jeton: string, chemin: string) =>
+              onJournal(jeton, chemin, { compte, ...(modele ? { modele } : {}) })
+          }
+        : {}),
       ...(execution ? { execution } : {}),
       signal: providerSignal
         ? AbortSignal.any([providerSignal, coordinationController.signal])
