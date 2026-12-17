@@ -81,11 +81,11 @@ function interdictionDe(racines: string, noms: string): RegExp {
     String.raw`(?:faut|doi[ts]|doivent|devez|veux|voudrais|voulons)\s+(?:surtout\s+)?(?:pas|jamais|rien)\s+(?:(?:(?:que|tu|on|ils?|elles?|ça|ce|cela|rien|soit|soient|être|les?|la|en|y|faire|fasses?|fassent|de|du|un|une)\s+)|(?:qu|l|d)['’])*${geste}`,
     // « sans rien commiter », « sans faire un commit », « aucun push »
     String.raw`(?:sans(?:\s+(?:rien|faire|jamais|de|un|une|aucune?))*|aucune?)\s+${geste}`,
-    String.raw`(?<!(?:oubli|hésit|manqu)\p{L}*\s+)pas\s+(?:encore\s+)?(?:de\s+|d['’])${geste}`,
+    String.raw`(?<!(?:oubli|hésit|manqu|interdi|empêch|refus)\p{L}*\s+)pas\s+(?:encore\s+)?(?:de\s+|d['’])${geste}`,
     String.raw`ni\s+(?:de\s+)?${nomme}`,
     String.raw`évite[rsz]?\s+(?:surtout\s+)?(?:de\s+|les?\s+|tout\s+)?${geste}`,
-    // « Interdit : modifier un fichier, commiter, pousser »
-    String.raw`(?:interdiction\s+de|interdit\s+(?:de\s|:))[^.\n]{0,160}?(?<!\p{L})${nomme}`,
+    // « Interdit : modifier un fichier, commiter, pousser » ; « interdit de » se lit dans `refus-par-defaut.ts`
+    String.raw`(?<!l['’])(?:interdiction|interdits?)\s*:[^.\n]{0,160}?(?<!\p{L})${nomme}`,
     String.raw`(?:do\s+not|don['’]?t|never|without|no)\s+(?:any\s+)?${geste}`
   ]
   return new RegExp(String.raw`(?<!\p{L})(?:${tournures.join('|')})`, 'iu')

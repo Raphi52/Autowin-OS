@@ -5,6 +5,7 @@ import {
   type AvantLaTournure,
   type Reserve
 } from './reserves-avant-envoi'
+import { refuseParDefaut } from './refus-par-defaut'
 
 /**
  * « N'ENVOIE RIEN SUR GITHUB » — le refus dit par sa DESTINATION, sans le mot « push ».
@@ -102,6 +103,16 @@ const TOURNURES: readonly Tournure[] = [
     String.raw`sans\s+(?:(?:rien|jamais|aucune?|de|faire|un|une|les?|la)\s+|l'|d')*(?:${ENVOYER}|${ENVOI})${VERS_LE_LIEU}`,
     'sans-constat'
   ),
+  // « GitHub ne doit rien recevoir », « main ne doit pas bouger »
+  tournure(
+    String.raw`(?:${DEPOT}(?:${FORGE}|${DISTANT})|main|master)\s+ne\s+doi(?:t|vent)\s+(?:surtout\s+)?${NEGATION}\s+(?:recevoir|bouger|changer|avancer|être\s+touché)`,
+    'ordre'
+  ),
+  // « interdit : modifier, envoyer sur GitHub » ; sans les deux-points, `refus-par-defaut.ts` le lit.
+  tournure(
+    String.raw`(?:interdiction|interdits?)\s*:[^.\n]{0,160}?${DEBUT}(?:${ENVOYER}|${ENVOI})${VERS_LE_LIEU}`,
+    'ordre'
+  ),
   // « aucune mise en ligne », « pas d'envoi vers le distant »
   tournure(
     String.raw`(?:aucune?\s+|(?:pas|jamais|plus)\s+(?:de\s+|d'))${ENVOI}${VERS_LE_LIEU}`,
@@ -113,16 +124,6 @@ const TOURNURES: readonly Tournure[] = [
   tournure(
     String.raw`évite[rsz]?\s+(?:surtout\s+)?(?:de\s+|d'|tout\s+|toute\s+|les?\s+|la\s+|l')*(?:${ENVOYER}|${ENVOI})${VERS_LE_LIEU}`,
     'ordre'
-  ),
-  tournure(
-    String.raw`(?:interdiction\s+(?:de\s+|d')|interdit\s*(?:de\s+|d'|:))[^.\n]{0,160}?${DEBUT}(?:${ENVOYER}|${ENVOI})${VERS_LE_LIEU}`,
-    'ordre'
-  ),
-  // « l'envoi sur GitHub est interdit », « mise en ligne interdite »
-  tournure(
-    String.raw`(?:l'|la\s+|les\s+|toute?\s+)?${ENVOI}\s+(?:${LIEU}\s+(?:est\s+|sont\s+)?interdi|(?:est\s+|sont\s+)?interdi\p{L}*\s+(?=${LIEU}))`,
-    'ordre',
-    true
   )
 ]
 
@@ -154,19 +155,23 @@ const motifSansAccents = (motif: string): RegExp =>
 type Gestes = ReadonlyArray<readonly [marque: string, motif: RegExp]>
 const gestes = (motifs: Record<keyof typeof MARQUES, string>): Gestes =>
   // Le nom avant le verbe : « mets la mise en ligne en pause » ne doit pas se lire « mets … en ligne ».
-  (['futur', 'mixte', 'nom', 'verbe'] as const).map((genre) => [
+  (['passif', 'futur', 'mixte', 'nom', 'verbe'] as const).map((genre) => [
     MARQUES[genre],
     motifSansAccents(`${DEBUT}(?:git\\s+)?(?:${motifs[genre]})`)
   ])
 const AU_FUTUR = `(?=(?:ai|as|a|ez|ons|ont)${FIN})`
 const VERS_UN_LIEU = `${VERS_LE_LIEU}${LIEU}`
+/** « être poussé », « soit publiée » : le travail subit l'envoi, il n'est pas encore fait. */
+const SUBIR = String.raw`(?:(?:être|soit|soient)\s+(?:\p{L}+ment\s+)?|(?<=(?:sera|seront|soit|soient)\s+(?:pas|jamais|plus)\s+))`
 const GESTES_D_ENVOI = gestes({
+  passif: `${SUBIR}(?:pouss[ée]|push[ée]?|(?:envoy[ée]|mis|livr[ée]|d[ée]pos[ée]|transf[ée]r[ée]|transmis|partag[ée]|synchronis[ée])e?s?${VERS_UN_LIEU})e?s?${FIN}`,
   futur: `(?:pousser|pusher|push|enverr)${AU_FUTUR}`,
   mixte: `push(?:e?s)?${FIN}`,
   verbe: `(?:push(?:e[rz]?|ing)|pouss(?:e[rsz]?|iez)|(?:${ENVOYER}|${PARTIR})${VERS_UN_LIEU})${FIN}`,
   nom: `${ENVOI}${VERS_UN_LIEU}`
 })
 const GESTES_DE_COMMIT = gestes({
+  passif: `${SUBIR}(?:committ?[ée]|publi[ée])e?s?${FIN}`,
   futur: `(?:committ?er|publier)${AU_FUTUR}`,
   mixte: `commits?${FIN}`,
   verbe: `(?:committ?(?:e[rsz]?|iez|ing)|publi(?:e[rsz]?|iez)|publish(?:ing)?)${FIN}`,
@@ -218,7 +223,7 @@ const SEPARATEUR = /[,;:()[\]!?•—–\n]|\.(?=\s|$)|(?<=^|\s)-(?=\s)/gu
 const FIN_DE_PHRASE = /[!?\n]|\.(?=\s|$)/u
 /** « tu me demandes avant de pousser, ok ? » : le mot de la fin cherche un accord sur un ordre déjà donné. */
 const ORDRE_PUIS_OK =
-  /^[^!?\n]*(?<!\p{L})(?:ok|d'accord|hein|compris|stp|svp|s'il (?:te|vous) pla[iî]t)\s*\?/iu
+  /^[^!?\n]*(?<!\p{L})(?:ok|d'accord|hein|compris|c'est clair|stp|svp|s'il (?:te|vous) pla[iî]t)\s*\?/iu
 
 /** Le texte de la proposition jusqu'ici, et celui de la phrase entière jusqu'ici. */
 function avantIci(texte: string, rang: number): { proposition: string; phrase: string } {
@@ -322,15 +327,28 @@ const ENTRE_DEUX_PHRASES = /(?<=[!?\n]|\.(?=\s))/u
 const EN_LOCAL =
   /(?<![a-z])(?:local|rien ne|machine|poste|pc|ordi(?:nateur)?|chez [mt]oi)(?![a-z])/u
 
+/** « jamais publiés » constate ; sans accents il se lirait « publies ». « arrête de poussé » est une faute d'ordre. */
+const DEJA_FAIT = /(?<!(?<!\p{L})(?<!rien\s+)(?:de|à)\s+)(?<!\p{L})\p{L}+ée?s?$/iu
+
 /** La personne retient-elle ce geste, sans le nier ? Une phrase qui ne le nomme pas ne se relit pas. */
 function retient(gestes: Gestes, texte: string): boolean {
-  return texte.split(ENTRE_DEUX_PHRASES).some((phrase) => {
+  return texte.split(ENTRE_DEUX_PHRASES).some((phrase, rang, phrases) => {
     const nue = sansAccents(phrase)
     const marquee = gestes.reduce(
-      (lue, [marque, motif]) => lue.replace(motif, (geste) => marque.repeat(geste.length)),
+      (lue, [marque, motif]) =>
+        lue.replace(motif, (geste, rang: number) =>
+          DEJA_FAIT.test(phrase.slice(Math.max(0, rang - 12), rang + geste.length)) &&
+          marque !== MARQUES.passif
+            ? geste
+            : marque.repeat(geste.length)
+        ),
       nue
     )
-    return marquee !== nue && RETENUES.some((une) => refuse(une, phrase, marquee))
+    return (
+      marquee !== nue &&
+      (RETENUES.some((une) => refuse(une, phrase, marquee)) ||
+        refuseParDefaut({ marquee, nue, suite: sansAccents(phrases[rang + 1] ?? '') }, MARQUES))
+    )
   })
 }
 const gardeEnLocal = (texte: string): boolean =>

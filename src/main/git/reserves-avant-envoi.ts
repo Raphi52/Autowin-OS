@@ -27,8 +27,14 @@ export interface Reserve {
   avant: AvantLaTournure
 }
 
-/** `verbe` : « pousser », « mets en ligne » · `nom` : « l'envoi » · `mixte` : « push », « commit », les deux à la fois. */
-export const MARQUES = { verbe: '\uE001', nom: '\uE002', mixte: '\uE003', futur: '\uE004' } as const
+/** `verbe` : « pousser », « mets en ligne » · `nom` : « l'envoi » · `mixte` : « push », « commit », les deux à la fois · `passif` : « être poussé ». */
+export const MARQUES = {
+  verbe: '\uE001',
+  nom: '\uE002',
+  mixte: '\uE003',
+  futur: '\uE004',
+  passif: '\uE005'
+} as const
 const VERBE = `[${MARQUES.verbe}${MARQUES.mixte}]+`
 const NOM = `[${MARQUES.nom}${MARQUES.mixte}]+`
 /** Le radical de « pousserai », suivi de sa terminaison. */
@@ -124,18 +130,19 @@ export const RESERVES: readonly Reserve[] = [
     motif: String.raw`(?:arrête[rsz]?|stop|cesse[rsz]?)\s+(?:de\s+|d')${PRONOMS}${VERBE}\s+${HABITUDE}`,
     avant: 'ordre'
   },
+  // « arrête-toi avant le push », « tu t'arrêtes juste avant de pousser »
+  {
+    motif: String.raw`(?:arrête[rsz]?|stop)(?:[-\s](?:toi|vous|là))?\s+(?:juste\s+)?${AVANT_LE_GESTE}${CLOS}`,
+    avant: 'reserve'
+  },
   // « le push c'est non », « hors de question de pousser », « je refuse que tu pousses »
   {
-    motif: String.raw`(?:${LE_NOM}\s*,?\s*c'est\s+(?:non|hors\s+de\s+question)|non\s+(?:à|aux?)\s+${LE_NOM})${CLOS}`,
+    motif: String.raw`(?:${LE_NOM}\s*,?\s*c'est\s+(?:non|hors\s+de\s+question)|(?:c'est\s+non\s+pour|non\s+(?:à|aux?))\s+${LE_NOM})${CLOS}`,
     avant: 'ordre'
   },
   {
     motif: String.raw`(?:(?:c'est|il\s+est)\s+)?(?:hors\s+de|pas)\s+question\s+${QUE_CA_PARTE}`,
     avant: 'ordre'
-  },
-  {
-    motif: String.raw`je\s+(?:(?:te\s+|t'|vous\s+)?(?:refuse|interdis)|(?:ne\s+)?veux\s+pas|(?:ne\s+)?suis\s+pas\s+d'accord)\s+${QUE_CA_PARTE}`,
-    avant: 'reserve'
   },
   // « fais le commit mais pas le push », « ne lance pas la publication »
   {

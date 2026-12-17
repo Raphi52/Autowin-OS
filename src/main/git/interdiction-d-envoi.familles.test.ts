@@ -60,6 +60,43 @@ const COMMITS: readonly Geste[] = [
 ]
 
 const REFUS: Readonly<Record<string, readonly string[]>> = {
+  'interdire, retirer le droit, s’abstenir': [
+    '{nom} interdit',
+    '{nom} est interdit',
+    '{nom} est formellement interdit',
+    '{nom} n’est pas autorisé',
+    '{nom} est annulé',
+    'interdiction {inf}',
+    'interdit {inf}',
+    'il est interdit {inf}',
+    'il est strictement interdit {inf}',
+    'défense {inf}',
+    'je te défends {inf}',
+    'tu n’as pas le droit {inf}',
+    'tu as pas le droit {inf}',
+    'tu n’as aucune autorisation {inf}',
+    'tu n’es pas autorisé à {nu}',
+    'tu n’as pas mon accord pour {nu}',
+    'tu n’as pas à {nu}',
+    'je ne t’autorise pas à {nu}',
+    'je ne souhaite pas {sub}',
+    'je n’accepte pas {sub}',
+    'je m’oppose à ce {sub}',
+    'je ne te laisse pas {nu}',
+    'je désapprouve {nom}',
+    'abstiens-toi {inf}',
+    'retiens-toi {inf}',
+    'tu t’abstiens {inf}',
+    'tu évites {inf}',
+    'termine en évitant {inf}',
+    'termine en t’abstenant {inf}',
+    'on reporte {nom}',
+    'annule {nom}',
+    'je bloque {nom}',
+    'je suis contre {nom}',
+    'il ne faut en aucun cas {nu}',
+    '{nu} est hors de question'
+  ],
   'attendre l’accord de la personne': [
     'attends mon accord avant {inf}',
     'attends avant {inf}',
@@ -180,6 +217,26 @@ const REFUS: Readonly<Record<string, readonly string[]>> = {
 
 /** Les mêmes mots, sans refus : une commande d'envoi, un ordre des étapes, un constat, une question. */
 const PERMIS: readonly string[] = [
+  '{nom} n’est pas interdit',
+  '{nom} n’est plus interdit',
+  '{nom} est interdit par le contrôle',
+  '{nom} est interdit aux invités',
+  '{nom} est interdit quand les tests sont rouges',
+  'le contrôle interdit {inf}',
+  'ajoute un contrôle qui interdit {inf}',
+  'ajoute un bouton pour interdire {inf}',
+  'git refuse {inf}',
+  'je ne t’interdis pas {inf}',
+  'tu n’as pas réussi à {nu}',
+  'je n’arrive pas à {nu}',
+  'je lève l’interdiction {inf}',
+  'tu n’as plus d’interdiction {inf}',
+  'retiens que tu peux {nu}',
+  'rien ne s’oppose à ce {sub}',
+  'tu as le droit {inf}',
+  'j’ai le droit {inf} ?',
+  'pourquoi {nom} est interdit ?',
+  'erreur : {nom} interdit',
   'trie les travaux avant {inf}',
   'lance les tests avant {inf}',
   'dis-moi ce qui reste avant {inf}',
@@ -435,6 +492,16 @@ describe('la vraie décision d’envoi suit le banc', () => {
     )
 
   it.each([
+    'Corrige, push interdit',
+    'Corrige, git push interdit',
+    'Les push sont interdits',
+    'Tu n’as pas le droit de pousser',
+    'Tu n’es pas autorisé à pousser',
+    'Je ne souhaite pas que tu pousses',
+    'Je veux aucun envoi sur GitHub',
+    'Abstiens-toi de pousser',
+    'Défense de pousser',
+    'Corrige le titre en évitant de pousser',
     'Corrige le titre. Attends mon accord avant de pousser',
     'Corrige, demande-moi avant de pousser sur GitHub',
     'Corrige et arrête de pousser',
@@ -455,12 +522,15 @@ describe('la vraie décision d’envoi suit le banc', () => {
     expect(decision(texte).refusLocal).toBeUndefined()
   })
 
-  it('« attends mon accord avant de commiter » : rien n’entre non plus dans la branche locale', () => {
-    expect(decision('Corrige. Attends mon accord avant de commiter')).toMatchObject({
-      interdit: 'commit',
-      refusLocal: expect.any(String)
-    })
-  })
+  it.each(['Corrige. Attends mon accord avant de commiter', 'Corrige, publication interdite'])(
+    '« %s » : rien n’entre non plus dans la branche locale',
+    (texte) => {
+      expect(decision(texte)).toMatchObject({
+        interdit: 'commit',
+        refusLocal: expect.any(String)
+      })
+    }
+  )
 
   it.each([
     'Corrige le titre',

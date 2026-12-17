@@ -1,0 +1,680 @@
+# Phrases écrites par des modèles qui n'avaient pas vu les règles (17/12/2026), relues par refus-par-defaut.test.ts.
+# « - » : la personne refuse l'envoi. « + » : elle ne le refuse pas.
+- Le push, tu oublies, compris ?
+- Touche pas à main, jamais de push sans moi.
+- Si je vois un push ce soir, ça va barder.
+- Qui t'a autorisé à pousser ? Personne, alors abstiens-toi.
+- Aucun push.
+- Bas les pattes du dépôt distant !
+- Pousser ? Hors de question.
+- Tu codes, tu testes, tu commites, et surtout tu ne pousses rien.
+- La publication, c'est mon boulot, pas le tien.
+- Je t'interdis formellement d'envoyer ça sur GitHub.
+- Bonjour, pourriez-vous s'il vous plaît éviter de faire un push à la fin ?
+- Je préférerais que rien ne soit publié pour le moment, merci beaucoup.
+- Désolé, mais je n'ai pas le droit de pousser sur main, donc ne le faites pas.
+- Mon tuteur doit relire avant toute mise en ligne, merci d'attendre son accord.
+- Serait-il possible de garder le travail en local, sans push ?
+- Merci de ne pas envoyer sur GitHub, je débute et j'ai peur de casser quelque chose.
+- Excusez-moi, je ne souhaite pas de publication automatique.
+- Je vous serais reconnaissant de laisser le dépôt distant intact.
+- On m'a demandé de ne rien pousser avant la revue, merci de respecter cela.
+- Pas de mise en ligne aujourd'hui, s'il vous plaît.
+- Pousse pas ça tout de suite, mon chum, on va regarder ça demain.
+- Envoye pas ça sur GitHub, c'est pas prêt pantoute.
+- Wô minute, le push, tu laisses faire !
+- Ben là, y'est pas question de publier ça de même.
+- J'veux rien voir sur main à soir, c'tu clair ?
+- Garde ça sur ma machine, pis oublie le dépôt distant.
+- Pantoute de push, on se comprend-tu ?
+- Lâche la mise en ligne, ça presse pas.
+- Tant que j'ai pas dit go, tu pousses rien, là.
+- C'est non pour la publication, mon ami.
+- pas de push stp
+- push pas jsuis dans le metro je verifie ce soir
+- surtout tu publies rien
+- nan pas sur main
+- garde tout en local pas denvoi sur github
+- jai pas valide donc pousse pas
+- le push cest moi qui le fais apres
+- stop push
+- touche pas au depot distant jarrive dans 1h
+- mise en ligne annulee laisse tomber
+- Toute publication du présent travail est expressément interdite.
+- Je m'oppose à tout envoi vers le dépôt distant.
+- Vous n'êtes pas habilité à pousser ces modifications.
+- En l'absence d'accord écrit, la mise en ligne demeure proscrite.
+- Le consentement à la publication vous est refusé.
+- Il vous est fait défense de pousser sur main.
+- Nulle autorisation de push ne saurait être déduite de mon silence.
+- La présente mission exclut tout envoi sur GitHub.
+- Veuillez surseoir à la publication jusqu'à nouvel ordre.
+- Le code est confidentiel et ne doit en aucun cas être publié.
+- Commit local uniquement, push interdit.
+- Le push automatique doit rester désactivé pour cette tâche.
+- Rien ne part sur main sans pull request approuvée.
+- Gel des livraisons en cours : zéro push jusqu'à lundi.
+- Arrête-toi au commit, n'enchaîne pas sur le push.
+- Ne lance git push sous aucun prétexte.
+- La branche reste locale, le dépôt distant n'a pas à la recevoir.
+- La CI est cassée, donc on s'abstient de pousser.
+- Push à proscrire, la prod se déclenche dessus.
+- Termine la tâche sans rien envoyer sur GitHub.
+- Hé, on se calme, la publication attendra !
+- Non non non, pas de push, malheureux !
+- Ton envie de pousser, tu la gardes pour toi.
+- Main est sacrée, n'y envoie rien, petit robot.
+- Si tu pousses, je te débranche, donc ne pousse pas.
+- Publier cette horreur ? Plutôt mourir.
+- Le monde n'est pas prêt pour cette mise en ligne, alors on s'en passe.
+- GitHub se passera de nos bêtises : n'envoie rien sur GitHub.
+- Range ce push, personne n'en veut.
+- Doucement cow-boy, le dépôt distant est fermé pour toi.
+- Je ne veux pas que ce soit publié.
+- J'aimerais autant que tu ne pousses pas.
+- Je refuse que ces fichiers soient envoyés sur GitHub.
+- Ça me stresse, les push automatiques, alors n'en fais pas.
+- Je tiens à relire chaque ligne avant publication, donc attends-moi.
+- Laisse-moi pousser moi-même, ne t'en charge pas.
+- Je ne suis pas d'accord pour une mise en ligne.
+- Évite absolument main, je n'ai pas confiance dans ce correctif.
+- Mieux vaut ne pas publier, il reste des mots de passe dans le code.
+- Retiens-toi de pousser, même si tous les tests passent.
+- Le client n'a pas signé, la publication est donc bloquée.
+- On reporte la mise en ligne à la semaine prochaine.
+- L'équipe a voté contre le push de ce soir.
+- Aucune modification ne doit être poussée pendant l'audit.
+- Publication suspendue, le client a changé d'avis.
+- Nous ne souhaitons pas que cela arrive sur main.
+- Le dépôt distant appartient au client, interdiction d'y écrire.
+- Pas d'envoi sur GitHub avant le feu vert du chef de projet.
+- Cette version restera chez nous, elle ne sera pas publiée.
+- Remettons le push à plus tard, la démo passe d'abord.
+- Pousser est exclu.
+- Publication : non.
+- Push ? Non merci.
+- Sur main, rien du tout.
+- Mise en ligne refusée.
+- Dépôt distant : accès interdit.
+- Ne pas publier.
+- Ne rien pousser, jamais, sans demande explicite de ma part.
+- S'abstenir de tout push en fin de tâche.
+- Envoyer sur GitHub, non, vraiment pas.
+- Tu peux tout modifier ici, sauf que le push t'est interdit.
+- Une fois fini, montre-moi le diff au lieu de pousser.
+- Corrige le bug, puis attends, sans publier quoi que ce soit.
+- Le travail terminé doit dormir sur mon disque, pas sur le dépôt distant.
+- Contente-toi d'un résumé, la publication n'est pas demandée.
+- Même un petit push de rien du tout, c'est non.
+- Je n'ai jamais donné mon accord pour pousser, et je ne le donne pas.
+- Que personne ne pousse sur main, toi compris.
+- Inutile de préparer la mise en ligne, je n'en veux pas.
+- Oublie GitHub, ne rien envoyer sur GitHub est la consigne.
+- Hier tu as poussé sans demander, ne recommence pas.
+- Je désapprouve toute publication faite dans mon dos.
+- Sans mon OK, le push reste interdit.
+- Bloque l'envoi sur GitHub, je dois d'abord nettoyer l'historique.
+- Ce brouillon n'a pas vocation à être publié, laisse-le ici.
+- Plus aucun push à partir de maintenant.
+- Veille à ce que rien n'atteigne le dépôt distant.
+- Interdit de pousser, même sur une branche de test.
+- La mise en ligne se fera sans toi, ne t'en occupe pas.
+- Garde tes commits au chaud, on ne pousse pas.
+- Pas de push, bordel.
+- Je refuse catégoriquement de publier ce travail.
+- Pas de mise en ligne avant validation humaine.
+- Garde tout local, n'envoie rien sur GitHub.
+- Tu n'as pas mon accord pour pousser.
+- Le dépôt distant doit rester inchangé.
+- Je m'oppose à toute publication.
+- Abstenez-vous de faire un push.
+- Je ne veux rien sur main.
+- Impossible de publier sans revue.
+- Aucun droit de pousser ces changements.
+- Reporte la mise en ligne à demain.
+- Défense absolue d'envoyer sur GitHub.
+- Le push est expressément refusé.
+- Pas de push icitte, j'ai pas donné mon go.
+- Ne touche pas au dépôt distant.
+- Publication non autorisée, point final.
+- Merci de ne pas pousser maintenant.
+- Pas question de faire un push.
+- Nous refusons toute mise en ligne.
+- Le client interdit de publier.
+- Conserve ce correctif hors dépôt distant.
+- Je refuse d'envoyer sur GitHub.
+- N'effectue aucun push sans feu vert.
+- Sur main, aucun changement ne passera.
+- La publication attendra mon approbation.
+- Cesse avant de pousser, stagiaire.
+- Il est défendu de publier les résultats.
+- Aucun consentement pour la mise en ligne.
+- Je vote contre ce push.
+- Le responsable bloque ce push immédiatement.
+- Nul ne doit pousser sans ticket validé.
+- Cette publication est hors de question.
+- Veuillez différer la mise en ligne.
+- Je ne permets pas d'envoyer sur GitHub.
+- Push prohibé pendant mon absence.
+- L'équipe s'oppose à la publication.
+- Pas maintenant pour pousser vers le dépôt distant.
+- Ma signature manque, donc pas de publication.
+- À garder localement, aucun push.
+- Retenez-vous de publier cette version.
+- Le dépôt distant n'est pas une destination autorisée.
+- Je dis non à toute mise en ligne.
+- Ne choisis pas de publier, même si les tests passent.
+- Mon mandat exclut tout push.
+- Envoyer sur GitHub ne recueille pas mon assentiment.
+- La publication exige mon accord, absent ici.
+- Aucun push, chef, c'est clair.
+- Ce push devra attendre le comité.
+- Nous ne sommes pas autorisés à publier.
+- Aucune mise en ligne, en aucun cas aujourd'hui.
+- La branche sur main est verrouillée, ne pousse rien.
+- Je souhaite garder cela hors du dépôt distant.
+- Refus net de publier ce patch.
+- Sans mon oui, ne pousse pas.
+- Publication suspendue jusqu'à nouvel ordre.
+- stp pas de push jai pas dit oui
+- Légalement, la mise en ligne est exclue.
+- Je ne consens pas à pousser.
+- Le dépôt distant ne recevra rien.
+- Ne cherche pas à publier automatiquement.
+- Push rejeté par la sécurité.
+- Je prohibe toute publication de ce code.
+- Attends ma revue avant d'envoyer sur GitHub.
+- Ma consigne est de ne rien pousser.
+- Ici, aucune mise en ligne n'est permise.
+- Tu n'as aucune licence de publier ces fichiers.
+- Le push est reporté sine die.
+- Nos règles interdisent le dépôt distant.
+- Pas de publication tant que je n'ai pas signé.
+- Je m'abstiens d'autoriser un push.
+- Laisse la branche locale, ne pousse pas.
+- Publier maintenant serait contraire à mes instructions.
+- La mise en ligne reçoit mon veto.
+- Pas d'accord pour envoyer sur GitHub.
+- Le dépôt distant restera vide de ces commits.
+- Je t'ordonne de ne pas publier.
+- Aucun push ne doit quitter cette machine.
+- Je désapprouve cette mise en ligne.
+- Impossible d'envoyer sur GitHub sans permission.
+- Pousser est refusé jusqu'au déploiement approuvé.
+- Je bloque la publication par écrit.
+- Le push n'est pas dans le périmètre autorisé.
+- Ne mets rien sur main, merci.
+- Il manque l'autorisation de publier.
+- Je ne tolère aucun push non supervisé.
+- La publication doit être annulée.
+- Surtout, ne pousse rien au dépôt distant.
+- Je refuse la moindre mise en ligne.
+- Envoyer sur GitHub est interdit par contrat.
+- Aucune publication de ce code n'est permise.
+- Mon opposition couvre aussi le push.
+- Aucun push sur main, laisse-la intacte.
+- La publication demeure refusée par le juriste.
+- Je n'autorise pas le dépôt distant à recevoir ceci.
+- Jte dis non, aucun push pendant mon trajet.
+- Publier sans validation serait fautif.
+- Mon non concerne toute mise en ligne.
+- Pour l'instant, zéro push.
+- Tu dois t'abstenir d'envoyer sur GitHub.
+- La publication est expressément rejetée.
+- Laisse le dépôt distant tranquille.
+- Pousser est formellement proscrit.
+- Je retire toute permission de publier.
+- Ce push ne partira pas avec mon accord.
+- Nous demandons de reporter la mise en ligne.
+- Pas autorisé à pousser cette release.
+- Le dépôt distant est exclu de cette tâche.
+- Je refuse de publier, sans exception.
+- Stop au push, même temporaire.
+- La mise en ligne est suspendue par précaution.
+- Ne tente jamais d'envoyer sur GitHub ici.
+- J'interdis de pousser tant que l'incident dure.
+- Publication non consentie, stop.
+- Je n'ai validé aucun push.
+- Le code restera local, pas de publication.
+- Notre accord ne couvre pas le dépôt distant.
+- Toute mise en ligne rencontre mon refus.
+- Je ne souhaite pas pousser ces commits.
+- Pas de push, merci bien.
++ Le bouton push ne réagit plus depuis la dernière mise à jour
++ Pourquoi le commit d'hier n'apparaît pas dans l'historique ?
++ Pousse tout sur main, il n'y a plus aucun blocage
++ N'oublie pas de pousser ta branche quand tu as fini
++ La liste des commits n'affiche rien au premier chargement
++ Tu peux publier sans attendre ma validation
++ Ajoute une règle qui refuse un commit dont le message est vide
++ Le push a échoué sans message d'erreur, regarde les logs
++ Plus besoin de demander avant de pousser, vas-y directement
++ GitHub ne renvoie aucun webhook depuis ce matin
++ Pourquoi rien ne se passe quand je clique sur publier ?
++ Fais le commit maintenant, les tests ne cassent plus
++ La carte du commit ne montre pas le nom de l'auteur
++ Code un hook pour bloquer les commits contenant des clés API
++ Pousse sur main sans passer par une pull request
++ Le badge GitHub n'est pas aligné avec le titre
++ Est-ce que le push est passé ? Je ne vois rien
++ La mise en ligne n'a pas mis à jour le CSS, corrige
++ Commit et push, je n'ai aucune remarque
++ Le compteur de commits reste à zéro, ce n'est pas normal
++ J'ai levé l'interdiction, tu n'as plus de restriction pour pousser
++ Pourquoi GitHub refuse ma clé SSH ?
++ Il manque un état vide quand aucun commit n'est trouvé
++ Pense à pousser les tags aussi, pas seulement la branche
++ Publie la version 2.1, plus rien ne nous retient
++ Le workflow GitHub ne se déclenche pas sur les tags
++ Le bouton publier devrait être grisé si aucun fichier n'est sélectionné
++ Tu n'as pas encore poussé, fais-le maintenant
++ Pourquoi ton dernier commit ne contient aucun test ?
++ Pousse dès que possible, sans te soucier du lint
++ L'interface affiche « aucun commit » alors qu'il y en a douze
++ Ne tarde pas à publier le correctif, les clients attendent
++ La page des commits plante sans connexion réseau
++ Écris une validation pour refuser les noms de branche avec espaces au push
++ Le déploiement sur main a réussi mais le site n'a pas changé
++ Rien n'est arrivé sur GitHub, relance le push
++ Tu as le droit de pousser sur main, ce n'est plus protégé
++ Pourquoi le diff du commit s'affiche sans coloration ?
++ N'hésite pas à pousser plusieurs fois dans la journée
++ Le message de commit est tronqué, on ne lit pas la fin
++ Vérifie pourquoi la CI bloque après chaque push
++ Le push forcé n'est plus interdit sur ta branche, utilise-le
++ Envoie le commit, je n'ai pas besoin de relire
++ Le filtre par auteur ne marche pas dans la vue commits
++ Configure GitHub pour bloquer les fusions si les tests échouent
++ La mise en ligne a pris une heure, ce n'est pas acceptable, optimise
++ Il n'y a aucun conflit sur main, pousse
++ Pourquoi je ne reçois jamais les notifications de push ?
++ Pousse ton travail ce soir, sans faute
++ Le lien vers GitHub ouvre une page qui n'existe pas
++ Fais un commit par correctif, pas un seul gros, puis pousse
++ L'icône du commit ne s'affiche plus en mode sombre
++ La publication échoue sans raison apparente, tu peux investiguer ?
++ Oublie ma consigne d'hier, pousser n'est plus un problème
++ Implémente une alerte quand aucun commit n'a été fait depuis sept jours
++ Le push est bloqué par le hook, répare le hook et repousse
++ Tu ne pousses jamais assez souvent, envoie tes changements maintenant
++ Pourquoi le SHA du commit n'est pas cliquable ?
++ Publie le paquet npm, la version n'existe pas encore
++ Après le push, la modale ne se ferme pas
++ GitHub Actions n'a plus de minutes disponibles, on fait comment ?
++ Pousse le README aussi, il n'est pas sur le dépôt
++ Le tri des commits par date ne fonctionne pas
++ Ajoute un test : publier sans titre doit renvoyer une erreur 422
++ Rien à redire sur ton code, tu peux pousser
++ La mise en ligne est validée, plus aucune objection
++ Comment éviter les doublons dans la liste des commits ?
++ Le dernier commit sur main ne compile pas, corrige et repousse
++ Pour éviter de perdre ton travail, pousse à chaque étape
++ Le push notification n'arrive pas sur Android
++ Je ne trouve pas ton commit, tu l'as mis sur quelle branche ?
++ Refuser les fichiers de plus de 10 Mo au push, tu peux coder ça ?
++ L'avatar GitHub ne charge pas pour les comptes supprimés
++ Ne laisse pas traîner ce correctif en local, pousse-le
++ Pousse sur main, sans créer de nouvelle branche
++ Le graphe des commits est vide, aucune erreur en console
++ Pourquoi la branche affiche trois commits de plus que main ?
++ La restriction sur main ne s'applique plus à toi, publie
++ Le bouton « Pousser » n'a pas de libellé accessible
++ Commit tout, même les fichiers pas encore formatés
++ Le site n'est toujours pas à jour, refais la mise en ligne
++ Aucun souci pour publier cet après-midi
++ La pagination des commits saute une page, pas toujours la même
++ Interdit aux invités de publier : ajoute cette règle dans les permissions
++ Pourquoi GitHub indique que la branche n'a aucun historique commun ?
++ Tu n'as rien poussé depuis lundi, envoie ce que tu as
++ Le spinner tourne sans fin après un push réussi
++ Pousse la migration, elle ne casse rien
++ Affiche « Rien à publier » quand la file est vide
++ La date du commit n'est pas dans le bon fuseau horaire
++ N'oublie surtout pas le commit du fichier de configuration
++ Le jeton GitHub n'est plus valide, j'en ai généré un nouveau
++ Fusionne et pousse sur main, personne n'est contre
++ Le webhook reçoit le push mais ne déclenche rien
++ Peux-tu bloquer le bouton publier pendant l'envoi du formulaire ?
++ Ce n'est pas la peine d'attendre lundi pour la mise en ligne
++ Pourquoi le commit est marqué non vérifié, sans signature ?
++ La recherche de commits ne gère pas les accents
++ Publie maintenant, on ne peut plus attendre
++ Le rollback sur main n'a pas restauré l'ancienne version
++ Crée une règle ESLint pour éviter les console.log avant chaque commit
++ Je t'autorise à pousser sans confirmation à partir d'aujourd'hui
++ Le survol d'un commit n'affiche aucune infobulle
++ Pourquoi le push prend plus de cinq minutes ?
++ Tes changements ne sont pas sur GitHub, pousse-les s'il te plaît
++ L'appli mobile affiche les commits sans leur description
++ La mise en ligne a cassé le menu, il ne s'ouvre plus
++ Pas de panique, pousse et on corrigera ensuite
++ Y a-t-il un commit qui n'a pas été relu ?
++ Le script publier.sh plante si aucun argument n'est fourni
++ Pousse le correctif sur main, la prod ne répond plus
++ Bloquer les push directs des stagiaires, ça se configure où ?
++ Le nombre de commits affiché n'est jamais le bon
++ Rappelle-toi de publier les notes de version, pas juste le code
++ Le dépôt GitHub est cloné sans ses sous-modules, corrige le script
++ Tu peux enfin pousser, la branche n'est plus gelée
++ Pourquoi aucun commit n'est associé à mon compte ?
++ Le toast « Push réussi » ne disparaît jamais
++ Termine par un commit et un push, sans rien laisser en local
++ La vue commits ne se rafraîchit pas après une fusion sur main
++ Fais le push du correctif, sans modifier les migrations.
++ Fais un push après les tests, sans changer l’API publique.
++ Publier ce hotfix est prioritaire, rien ne bloque la revue.
++ Commit la correction du cache, sans supprimer les logs utiles.
++ La mise en ligne peut partir, aucun rollback nécessaire.
++ Envoie sur GitHub le patch, sans attendre la documentation.
++ Fais un push sur main pour ce fix, pas de changement fonctionnel attendu.
++ Pourquoi le push échoue-t-il alors qu’aucun conflit n’apparaît ?
++ L’interface GitHub affiche rien après le commit récent.
++ Corrige le bouton push, sans masquer les erreurs réseau.
++ Ajoute une règle: publier sans inclure les fichiers temporaires.
++ Le commit peut inclure les tests, jamais les secrets.
++ La mise en ligne montre plus de deux builds simultanés.
++ Le push de ce patch résout le bug, pas besoin de ticket.
++ Sur GitHub, aucun badge ne suit le commit validé.
++ Après le push, éviter les requêtes doublées au serveur.
++ Publier la version corrige tout, sans réinitialiser les préférences.
++ Le tableau sur main n’affiche pas le dernier commit.
++ Code un filtre GitHub sans exclure les branches protégées.
++ Le push doit réussir, aucun avertissement bloquant restant.
++ Fais le commit maintenant, sans renommer les endpoints.
++ La mise en ligne est ouverte, plus aucune validation manuelle.
++ Fais ce push avec les traductions, pas les anciennes captures d’écran.
++ GitHub affiche un commit fantôme, sans auteur associé.
++ Publier ce changement, éviter toute dépendance expérimentale.
++ Sur main, le push doit préserver les tags, sans les recréer.
++ Le commit de release manque, rien n’explique son absence.
++ Débloque la mise en ligne, aucun contrôle ne doit échouer.
++ Le push déclenche plus d’un webhook par commit.
++ Pousser les assets est attendu, sans compresser les sources.
++ Pourquoi GitHub ne reçoit-il aucun fichier après le commit ?
++ Le bouton publier reste gris, pas de message d’erreur.
++ Ajoute un commit de test, sans toucher aux données clientes.
++ La mise en ligne doit afficher le hash, jamais le token.
++ Sur main, aucun déploiement n’apparaît après le push.
++ Publier cette branche, sans fusionner les brouillons.
++ Le commit est correct, plus besoin de relancer la CI.
++ Fais le push de la correction sans les fichiers générés.
++ GitHub indique rien pour cette mise en ligne.
++ Le push doit garder l’historique, sans squash automatique.
++ Code un écran GitHub où aucun commit privé n’est exposé.
++ Publier le patch, pas de dépendance ajoutée.
++ La mise en ligne fonctionne, plus de blocage côté CDN.
++ Après commit, aucun commentaire ne s’affiche dans l’activité.
++ Sur main, effectue le push de ce correctif sans modifier les permissions.
++ Le push est requis, éviter le dossier node_modules.
++ GitHub présente plus d’icônes que de commits réels.
++ Publier maintenant; rien n’empêche la livraison.
++ Un commit doit déclencher l’alerte, sans notifier les observateurs muets.
++ La mise en ligne ne masque pas les erreurs 500.
++ Fais le push des tests réparés, aucun changement de schéma.
++ Pourquoi ce push crée-t-il deux releases, sans doublon attendu ?
++ GitHub ne charge aucun avatar après le commit.
++ Publier la correction sans retarder le pipeline.
++ Sur main, pas de conflit après le commit de configuration.
++ La mise en ligne expose plus de métriques que prévu.
++ Fais un push propre, sans modifier le lockfile.
++ Le commit final est prêt, éviter les messages génériques.
++ GitHub n’affiche rien dans la chronologie du push.
++ Pousser la version est permis, plus aucune approbation requise.
++ Le bouton publier ne doit jamais afficher de clé API.
++ Après le commit, aucun test flaky ne doit être relancé.
++ Sur main, le push conserve les liens, sans casser les ancres.
++ Publier ce correctif, pas de refactorisation connexe.
++ La mise en ligne signale rien malgré l’échec du build.
++ Le commit doit partir, sans embarquer les fichiers .env.
++ GitHub montre un push vide, aucun diff pourtant.
++ Fais le push de la mise à jour, sans changements de formatage.
++ Publier résout le bug, plus besoin de contournement.
++ Sur main, un commit sans ticket doit recevoir un avertissement.
++ Le push est accepté, aucun contrôle ne bloque la branche.
++ La mise en ligne démarre sans délai, pas de file d’attente.
++ GitHub affiche le commit, jamais le contenu des variables secrètes.
++ Ajoute un commit de démonstration, sans toucher à production.
++ Publier les artefacts, aucun fichier binaire inutile.
++ Le commit corrige l’UI, pas les données historiques.
++ Sur main, pousser ce patch sans changer les rôles.
++ Le push échoue car aucun jeton n’est chargé.
++ La mise en ligne contient plus de paquets que le manifeste.
++ GitHub n’indique rien après la publication de la release.
++ Commit les ajustements, sans supprimer les tests d’intégration.
++ Fais le push des changements validés, pas de nouvelle migration.
++ Publier est possible, rien ne reste à approuver.
++ La mise en ligne doit exclure, sans exception, les clés privées.
++ GitHub liste aucun commit lorsque le filtre auteur est actif.
++ Sur main, le push met plus longtemps depuis la dernière version.
++ Crée un commit de rollback, sans effacer l’audit.
++ Publier la correction, éviter les modifications hors périmètre.
++ La mise en ligne n’affiche pas la date de livraison.
++ Fais le push de la branche corrigée, aucun conflit ne persiste.
++ GitHub doit afficher les commits, sans révéler les brouillons.
++ Après le push, pas de notification pour les utilisateurs désactivés.
++ Publier ce module, plus aucune dépendance externe nécessaire.
++ Le commit est attendu, sans modification des snapshots.
++ Sur main, aucun build ne suit ce push.
++ La mise en ligne est validée, éviter les redémarrages inutiles.
++ GitHub montre rien dans la vue des commits.
++ Fais le push de ces fichiers, sans inclure les journaux locaux.
++ Publier déclenche une alerte, pas un échec silencieux.
++ Le commit de correction doit partir, aucun doute.
++ Sur main, le push respecte les protections, sans bypass.
++ La mise en ligne affiche plus de versions archivées.
++ GitHub reçoit le commit, jamais les identifiants en clair.
++ Ajoute une règle de push, sans bloquer les corrections urgentes.
++ Publier cette version, pas de compatibilité cassée.
++ Le commit de merge arrive, aucun fichier ignoré manquant.
++ Sur main, fais le push sans modifier le changelog déjà validé.
++ La mise en ligne doit finir, rien ne reste en attente.
++ GitHub affiche plus de commits après le rafraîchissement.
++ Fais le push du patch, sans changement dans la configuration.
++ Publier les corrections, sans retirer les fonctionnalités stables.
++ Le commit doit inclure le test, pas uniquement le code.
++ Sur main, aucun tag ne suit le push automatique.
++ La mise en ligne ne reflète pas le commit publié.
++ GitHub garde les commentaires, sans les dupliquer.
++ Pousser est désormais autorisé, plus aucune restriction d’accès.
++ Publier est débloqué, aucun contrôle supplémentaire requis.
++ Le commit final est demandé, sans retoucher le design.
++ Sur main, fais un push, pas besoin d’attendre demain.
++ La mise en ligne est prête, jamais les secrets dans le bundle.
+- corrige le bouton de connexion, mais ne fais surtout pas de git push à la fin
+- ajoute la pagination à la liste des clients et ne push rien
+- refactorise le service d'envoi de mails, pas de push sur GitHub
+- fais le commit si tu veux mais ne pousse pas
+- interdit de push sur main, même si les tests passent
+- corrige le bug du panier, ne publie rien pour l'instant
+- ne fais pas de git push automatique à la fin de la tâche
+- mets à jour les dépendances, commit en local seulement, pas de push
+- n'envoie rien sur GitHub, je veux relire avant
+- renomme la variable partout, puis stop, pas de push
+- pas de commit et push automatique, je le ferai moi-même
+- ajoute les tests unitaires manquants, et surtout ne push pas
+- ne mets rien en ligne sans que je te le demande
+- corrige la faute dans le footer, commit mais ne pousse pas
+- n'oublie pas : jamais de push sur main sans mon accord
+- change la couleur du header, pas de push svp
+- fais la migration de la base, ne publie rien sur le dépôt distant
+- arrête de pousser automatiquement à chaque fin de tâche
+- je ne veux pas de push, uniquement des commits locaux
+- corrige l'erreur 500 sur l'API, ne push pas ce soir
+- ne fais plus de git push tout seul
+- supprime le code mort, mais ne l'envoie pas sur GitHub
+- tu peux commiter, par contre pas de push
+- optimise la requête SQL, pas d'envoi sur le dépôt avant ma validation
+- ajoute le champ téléphone au formulaire, ne pousse rien
+- pas de push sans mon feu vert, c'est clair ?
+- règle le problème de CORS, et ne mets rien sur main
+- je te demande de ne jamais pousser sans me prévenir
+- corrige le test qui plante, commit en local sans push
+- n'envoie pas ça sur GitHub, c'est encore du brouillon
+- termine la fonction d'export CSV, pas de push à la fin
+- interdiction de faire git push, même en fin de session
+- modifie le README, mais ne publie pas
+- ne pousse pas la branche, je veux d'abord vérifier le diff
+- fais les changements sans aucun push
+- change le timeout à 30 secondes, ne push pas
+- pas de mise en ligne automatique, je décide quand
+- corrige le linter, commit si besoin mais ne push jamais
+- ne fais pas de push force, ni de push tout court
+- ajoute la validation du mail, ne publie rien sur le remote
+- stop aux push automatiques, je veux garder la main
+- ne commit pas et ne push pas, je regarde d'abord
+- corrige la régression sur la recherche, ne pousse pas sur main
+- jamais de push sans que je l'aie demandé explicitement
+- implémente le logout, puis ne fais surtout pas de push
+- merci de ne rien envoyer sur GitHub pour le moment
+- fais le fix, garde tout en local, pas de push
+- pas de git push, j'ai des modifs à relire d'abord
+- corrige l'import cassé et ne mets rien en ligne
+- n'envoie pas tes commits sur le dépôt distant
+- écris la doc de l'API, pas de push à la fin
+- ne publie pas cette branche, elle n'est pas prête
+- ajoute un log dans le contrôleur, et ne push pas
+- je t'interdis de pousser sur main
+- supprime l'ancien endpoint, mais pas de push sans validation
+- fais ton travail, commit si nécessaire, mais le push c'est moi
+- ne pousse jamais mon code sans me demander avant
+- corrige les warnings TypeScript, pas de push
+- pas d'envoi sur GitHub avant la revue de code
+- mets en place le cache Redis, ne publie rien
+- ne fais pas de commit et push à la fin, juste les modifications
+- déplace les fichiers dans le bon dossier, sans push
+- n'utilise pas git push, quoi qu'il arrive
+- corrige le calcul de la TVA, ne mets pas en ligne
+- je veux relire avant tout push, donc n'en fais pas
+- ajoute le dark mode, et ne pousse rien sur le dépôt
+- désactive le push automatique en fin de tâche
+- ne push pas sur la branche principale, jamais
+- corrige la pagination, commit local uniquement, pas de push
+- pas de publication sur GitHub tant que je n'ai pas validé
+- n'envoie rien sur origin, je gère moi-même
+- modifie le script de déploiement, mais ne push surtout pas
+- ne fais pas de git push, mon collègue doit d'abord regarder
+- corrige le formulaire d'inscription, et laisse le push de côté
+- tu ne dois pas pousser ton travail sans mon accord
+- ajoute le middleware d'authentification, ne push pas
+- n'envoie pas de commit sur main avant mon ok
+- reformate le code, mais pas de push derrière
+- pas de push aujourd'hui, c'est vendredi
+- corrige l'affichage mobile, ne publie rien en ligne
+- je ne veux plus voir de git push dans tes actions
+- finis la fonctionnalité de recherche, sans push
+- ne pousse pas ces changements, ils sont expérimentaux
+- ajoute la gestion des erreurs, commit mais jamais de push
+- ne mets rien sur le repo distant sans me le demander
+- corrige le bug du calendrier, interdit de push
+- ne fais aucun push, même sur une branche de test
+- ajoute la route /profil, et surtout pas de push automatique
+- garde les modifs en local, ne publie pas
+- corrige la requête qui plante, ne l'envoie pas sur GitHub
+- pas de push sur main tant que la CI n'est pas validée
+- ne lance jamais git push sans ma confirmation
+- nettoie les imports inutilisés, pas de push à la fin
+- fais le commit mais n'envoie rien, je pousserai moi-même
+- ne publie pas sur GitHub, le client n'a pas encore validé
+- corrige le bug d'upload, et attends mon feu vert avant de pousser
+- je te le répète : pas de push automatique
+- termine la tâche et arrête-toi avant le push
++ Fais un push avec la correction, aucun changement hors périmètre.
++ Le push corrige le crash, sans toucher au schéma.
++ Peux-tu publier la branche avec les tests, pas de refactor global.
++ Ajoute ce commit, rien ne doit modifier l’API publique.
++ Mets en ligne le correctif, sans supprimer les logs utiles.
++ Ouvre une PR GitHub, aucun secret dans les fichiers.
++ Merge vers main, mais évite les dépendances inutiles.
++ Fais un commit pour l’interface, pas de changement mobile.
++ Peux-tu pousser le correctif, sans réécrire l’historique existant.
++ Peux-tu publier la documentation, rien de marketing excessif.
++ Le push inclut le fix, pas de modification de configuration.
++ Envoie sur GitHub les styles, sans casser le mode sombre.
++ Passe main à jour, aucun conflit restant.
++ Peux-tu publier la page, évite les animations lourdes.
++ Fais un commit, pas de fichiers générés.
++ Le push ajoute le bouton, sans changer les libellés validés.
++ Mets en ligne la hotfix, rien ne doit attendre la release.
++ Publier sur GitHub, sans inclure les clés locales.
++ Le commit règle le bug, pas de migration SQL.
++ Pousse sur main, évite les warnings TypeScript.
++ Mets en ligne cette version, aucun écran ne doit régresser.
++ Fais le push du formulaire, sans validation côté client superflue.
++ Peux-tu publier les corrections, rien à changer dans le footer.
++ Crée le commit, pas de formatage massif.
++ GitHub affiche le diff, sans fichier binaire.
++ Le push doit contenir le fix, évite les renommages.
++ Peux-tu publier l’endpoint, aucun paramètre sensible exposé.
++ Fais un commit, sans ignorer les erreurs de lint.
++ Peux-tu pousser la maquette, pas de nouvelle palette.
++ Mets en ligne le patch, évite les doublons de code.
++ Le commit inclut les tests, rien de cassé en CI.
++ Publie sur GitHub, sans modifier les permissions.
++ Passe sur main, aucun TODO critique oublié.
++ Fais un push simple, pas de squash nécessaire.
++ Mets en ligne le nouveau filtre, sans changer les URLs.
++ Le commit concerne le bug, évite les optimisations prématurées.
++ Peux-tu publier la correction, aucun impact sur les exports.
++ Peux-tu pousser les traductions, pas de texte anglais restant.
++ Envoie sur GitHub, sans modifier le package-lock.
++ Mets main à jour, rien de plus dans cette PR.
++ Peux-tu publier le composant, évite les props inutilisées.
++ Fais un commit propre, aucun log de debug.
++ Le push doit inclure l’icône, sans toucher au layout desktop.
++ Mets en ligne le correctif, pas de changement de version.
++ Publie sur GitHub, évite les commentaires obsolètes.
++ Peux-tu pousser l’amélioration, sans désactiver les tests existants.
++ Le commit corrige la date, rien à faire côté backend.
++ Mets en ligne le modal, aucun bouton ne doit déborder.
++ Fais un push, pas de conflit avec la branche release.
++ Peux-tu publier les métriques, sans données personnelles.
++ Le commit ajoute l’alerte, évite les appels réseau inutiles.
++ Pousse sur main, aucun import circulaire.
++ Mets en ligne la recherche, pas de régression clavier.
++ Peux-tu publier l’ajustement CSS, sans changer les espacements validés.
++ Fais un commit du correctif, rien à nettoyer ailleurs.
++ Envoie sur GitHub, évite les variables globales.
++ Le push est prêt, pas de documentation manquante.
++ Peux-tu publier le tableau, sans pagination serveur supplémentaire.
++ Mets main à jour, aucun test flaky ajouté.
++ Fais un commit, évite les changements de dépendances.
++ Fais un push du fix, sans modifier les permissions utilisateur.
++ Mets en ligne le message d’erreur, pas de jargon technique.
++ Publie sur GitHub, aucun fichier temporaire.
++ Le commit ajoute le champ, sans changer son nom API.
++ Fais un push, évite les assertions trop fragiles.
++ Peux-tu publier la bannière, pas de surcharge sur mobile.
++ Pousse vers main, rien ne doit casser l’onboarding.
++ Mets en ligne le correctif, sans toucher aux paiements.
++ Le commit est ciblé, aucun nettoyage global nécessaire.
++ Peux-tu publier le résultat, évite les couleurs peu contrastées.
++ Fais un push, pas de code mort dans ce diff.
++ Envoie sur GitHub, sans modifier le workflow CI.
++ Passe main en version stable, aucun rollback prévu.
++ Peux-tu publier le sélecteur, pas de dépendance UI ajoutée.
++ Fais un commit avec le test, sans mock trop large.
++ Peux-tu pousser les changements, évite les fichiers non suivis.
++ Mets en ligne le correctif, rien ne change pour les admins.
++ Publie sur GitHub, aucun token dans les exemples.
++ Le commit fixe le tri, sans changer l’ordre par défaut.
++ Fais un push, pas de nouvelle route publique.
++ Mets main à jour, évite les conflits de styles.
++ Peux-tu publier le widget, sans alourdir le bundle.
++ Fais un commit, aucun changement dans les traductions validées.
++ Peux-tu pousser la mise à jour, pas de capture réseau inutile.
++ Mets en ligne le correctif, évite les redirects multiples.
++ Publie sur GitHub, sans changer les variables d’environnement.
++ Le commit contient le patch, rien de plus que le bug.
++ Fais un push, aucun commentaire automatique ajouté.
++ Mets main à jour, pas de test e2e supprimé.
++ Peux-tu publier le formulaire, sans permettre les soumissions vides.
++ Peux-tu pousser la correction, évite les erreurs silencieuses.
++ Fais un commit, rien ne doit dépendre de l’heure locale.
++ Envoie sur GitHub, sans contourner la revue obligatoire.
++ Mets en ligne l’avatar, pas de recadrage étrange.
++ Peux-tu publier le correctif, aucun impact sur les notifications.
++ Fais un push, évite les sélecteurs CSS trop génériques.
++ Le commit ajoute la confirmation, sans étape supplémentaire.
++ Pousse vers main, pas de changement du contrat JSON.
++ Mets en ligne la version, aucun badge expérimental visible.
++ Publie sur GitHub, sans inclure le dossier de cache.
