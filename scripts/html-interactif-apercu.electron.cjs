@@ -419,6 +419,25 @@ async function jouerScenario({ etapes, outils, contenu, cadre, largeur, ajuster,
     }
   }
 
+  /**
+   * Bouton enfonce de bout en bout, en une douzaine de pas : une page qui suit le pointeur (poignee,
+   * carte a deplacer, curseur dessine) ne voit rien d'un saut direct. L'arrivee est lue AVANT de
+   * saisir : la page bouge pendant le geste, la destination demandee est celle que l'on voyait.
+   */
+  const glisser = async (depart, arrivee) => {
+    const PAS = 12
+    const a = { button: 'left', modifiers: ['leftButtonDown'] }
+    souris(depart.x, depart.y, false)
+    contenu.sendInputEvent({ type: 'mouseDown', ...depart, button: 'left', clickCount: 1 })
+    for (let i = 1; i <= PAS; i++) {
+      const x = Math.round(depart.x + ((arrivee.x - depart.x) * i) / PAS)
+      const y = Math.round(depart.y + ((arrivee.y - depart.y) * i) / PAS)
+      contenu.sendInputEvent({ type: 'mouseMove', x, y, ...a })
+      await pause(25)
+    }
+    contenu.sendInputEvent({ type: 'mouseUp', ...arrivee, button: 'left', clickCount: 1 })
+  }
+
   const executer = async (etape) => {
     const verbe = outils.verbeDe(etape)
     const valeur = etape[verbe]
@@ -456,6 +475,13 @@ async function jouerScenario({ etapes, outils, contenu, cadre, largeur, ajuster,
         return `aucune demande « ${valeur} » acceptee${
           etape.contient ? ` contenant « ${etape.contient} »` : ''
         }`
+    } else if (verbe === 'glisser') {
+      const arrivee = await pointer({ x: etape.versX, y: etape.versY }, etape.vers)
+      if (arrivee.raison) return `arrivee : ${arrivee.raison}`
+      const depart = await pointer(etape, valeur)
+      if (depart.raison) return depart.raison
+      await glisser({ x: depart.x, y: depart.y }, { x: arrivee.x, y: arrivee.y })
+      await pause(120)
     } else {
       const point = await pointer(etape, valeur)
       if (point.raison) return point.raison

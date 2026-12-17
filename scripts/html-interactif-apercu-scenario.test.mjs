@@ -149,6 +149,7 @@ describe('lireScenario : ce qui part vers Electron', () => {
       { cliquer: 'texte=Calculer' },
       { cliquer: 'canvas', x: 0.25, y: 1 },
       { survoler: 'canvas', x: 0, y: 0.5 },
+      { glisser: '#poignee', vers: '#voisin', versX: 1, versY: 0.5 },
       { touche: 'Enter' },
       { attendre: 500 },
       { voir: '1 109,20', dans: '#mensualite' },
@@ -176,6 +177,9 @@ describe('lireScenario : ce qui part vers Electron', () => {
     ['cible vide', [{ cliquer: ' ' }], /selecteur CSS/u],
     ['fraction hors bornes', [{ cliquer: '#a', x: 50 }], /fraction/u],
     ['touche inconnue', [{ touche: 'Entree' }], /touche inconnue/u],
+    ['glisser sans arrivée', [{ glisser: '#a' }], /exige le champ « vers »/u],
+    ['arrivée vide', [{ glisser: '#a', vers: ' ' }], /« vers » vise un selecteur/u],
+    ['arrivée hors bornes', [{ glisser: '#a', vers: '#b', versX: 3 }], /fraction/u],
     ['attente trop longue', [{ attendre: ATTENTE_MAX_MS + 1 }], /millisecondes/u],
     ['texte vide', [{ voir: '' }], /texte cherche/u],
     ['demande inconnue', [{ demande: 'envoyer' }], /copier, lien, prompt/u],
@@ -242,5 +246,6 @@ describe('décrire et borner', () => {
     expect(verbeDe(etape)).toBe('voir')
     expect(decrireEtape(etape)).toBe('voir "x" dans #total')
     expect(decrireEtape({ remplir: '#a', valeur: 3 })).toBe('remplir "#a" = 3')
+    expect(decrireEtape({ glisser: '#a', vers: '#b' })).toBe('glisser "#a" vers #b')
   })
 })

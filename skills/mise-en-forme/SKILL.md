@@ -62,6 +62,7 @@ propre banc d'essai. C'est un tableau d'etapes jouees a la vraie souris et au vr
 valeurs attendues calculees a part : `{"remplir":"#montant","valeur":"200000"}`,
 `{"choisir":"#type","valeur":"RTT"}`, `{"cliquer":"#calculer"}` ou `"texte=Calculer"`,
 `{"survoler":"canvas","x":0.5,"y":0.5}`, `{"touche":"Enter"}`, `{"attendre":500}`,
+`{"glisser":"#poignee","vers":"#voisin","versX":1}` (deplacer, agrandir, tirer),
 `{"voir":"1 109,20","dans":"#mensualite"}`, `{"pasVoir":"NaN"}`,
 `{"demande":"prompt","contient":"Conges"}`.
 

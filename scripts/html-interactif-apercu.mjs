@@ -39,6 +39,8 @@
  *     {"cliquer":"#calculer"}                   vraie souris ; "texte=Calculer" vise un libelle ;
  *                                               "x" et "y" (0 a 1) visent un point de la cible
  *     {"survoler":"canvas","x":0.5,"y":0.5}     idem sans clic
+ *     {"glisser":"#poignee","vers":"#voisin","versX":1,"versY":0.5}  bouton enfonce du depart a
+ *                                               l'arrivee : deplacer, agrandir, tirer un curseur
  *     {"touche":"Enter"}  {"attendre":500}
  *     {"voir":"1 234 €"}  {"pasVoir":"Erreur"}  texte de la page, espaces et casse ignores ;
  *                                               "dans" limite a un selecteur (ordre d'un tri)

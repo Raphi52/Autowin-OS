@@ -19,6 +19,7 @@ import { basename, join, resolve } from 'node:path'
 const VERBES = {
   cliquer: { cible: true, options: ['x', 'y'] },
   survoler: { cible: true, options: ['x', 'y'] },
+  glisser: { cible: true, requis: ['vers'], options: ['x', 'y', 'versX', 'versY'] },
   remplir: { cible: true, requis: ['valeur'] },
   choisir: { cible: true, requis: ['valeur'] },
   touche: { options: [] },
@@ -139,7 +140,9 @@ function defautEtape(etape) {
   const valeur = etape[verbe]
   if (regle.cible && (typeof valeur !== 'string' || !valeur.trim()))
     return `« ${verbe} » vise un selecteur CSS ou texte=<libelle visible>`
-  for (const axe of ['x', 'y']) {
+  if (verbe === 'glisser' && (typeof etape.vers !== 'string' || !etape.vers.trim()))
+    return '« vers » vise un selecteur CSS ou texte=<libelle visible> : ou lacher la souris'
+  for (const axe of ['x', 'y', 'versX', 'versY']) {
     if (etape[axe] !== undefined && !estFraction(etape[axe]))
       return `« ${axe} » est une fraction de la cible, de 0 a 1 (0.5 = le milieu)`
   }
@@ -259,5 +262,6 @@ export function decrireEtape(etape) {
   const verbe = verbeDe(etape)
   const valeur = etape.valeur === undefined ? '' : ` = ${JSON.stringify(etape.valeur)}`
   const zone = etape.dans === undefined ? '' : ` dans ${etape.dans}`
-  return `${verbe} ${JSON.stringify(etape[verbe])}${valeur}${zone}`
+  const arrivee = etape.vers === undefined ? '' : ` vers ${etape.vers}`
+  return `${verbe} ${JSON.stringify(etape[verbe])}${valeur}${arrivee}${zone}`
 }
