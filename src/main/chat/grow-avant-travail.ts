@@ -16,15 +16,21 @@ import { isRecord } from '../../shared/is-record'
 /** « rien », « ok » : une case cochée sans regarder. Un constat et son motif dépassent toujours. */
 const CONSTAT_MIN = 12
 
-/** Ce que grow a retenu pour la demande en cours de chaque fil : un run lancé ensuite le reçoit. */
-const retenuParFil = new Map<string, string>()
+/** Ce que le balayage laisse au travail : l'ajout (ou pourquoi aucun), et ce qui est déjà là. */
+interface BilanPourLeRun {
+  retenu: string
+  existants: string[]
+}
+
+/** Le bilan de la demande en cours de chaque fil : un run lancé ensuite le reçoit. */
+const bilanParFil = new Map<string, BilanPourLeRun>()
 
 const fichierDuFil = (fil: string): string =>
   join(dirname(cheminRegistreReservations()), NOM_DOSSIER_GROW, nomDuFichierGrow(fil))
 
 /** Pose le verrou : les modifications de ce fil attendent le bilan. */
 export function exigerBilanGrow(fil: string): void {
-  retenuParFil.delete(fil)
+  bilanParFil.delete(fil)
   const fichier = fichierDuFil(fil)
   mkdirSync(dirname(fichier), { recursive: true })
   writeFileSync(fichier, JSON.stringify({ depuis: Date.now() }), 'utf8')
@@ -32,7 +38,7 @@ export function exigerBilanGrow(fil: string): void {
 
 /** Retire le verrou d'un tour auquel grow ne s'applique pas, avec ce qu'un tour d'avant avait retenu. */
 export function oublierBilanGrow(fil: string): void {
-  retenuParFil.delete(fil)
+  bilanParFil.delete(fil)
   leverLeVerrou(fil)
 }
 
@@ -116,7 +122,12 @@ export function enregistrerBilanGrow(
   }
   if (fil) {
     leverLeVerrou(fil)
-    if (!AUCUN_AJOUT.test(retenu)) retenuParFil.set(fil, retenu)
+    bilanParFil.set(fil, {
+      retenu,
+      existants: FAMILLES_GROW.filter((f) => /^existe\b/i.test(constats.get(f.id) ?? '')).map(
+        (f) => `- ${f.id} — ${constats.get(f.id)}`
+      )
+    })
   }
   return {
     retenu,
@@ -126,20 +137,31 @@ export function enregistrerBilanGrow(
   }
 }
 
-/** « aucun : … » : le balayage n'a rien retenu. */
-export const AUCUN_AJOUT = /^aucune?\b/i
+/**
+ * Le balayage n'a rien créé : « aucun : … », et les tournures que les modèles écrivent vraiment
+ * (« rien : … », « Grow : aucun manque observé »). Manquées, elles passaient pour un ajout à créer.
+ */
+export const AUCUN_AJOUT = /^(?:grow\s*:\s*)?(?:aucune?|rien)\b/i
 
 /**
- * Ce qu'un run doit savoir de l'ajout de grow. Il part d'une copie tirée d'un commit : un script ou une
- * skill que grow vient d'écrire dans le dossier du fil n'y est PAS. Sans cette ligne, l'ajout créé pour
- * la demande ne servirait pas à la demande.
+ * Ce qu'un run doit savoir du balayage. L'AJOUT : le run part d'une copie tirée d'un commit, un script ou
+ * une skill que grow vient d'écrire dans le dossier du fil n'y est PAS. Ce qui EXISTE déjà : c'est le
+ * résultat le plus fréquent, et le run le chercherait une seconde fois. Un « manque » non créé reste au
+ * bilan : transmis, il passerait pour du travail demandé.
  */
 export function ajoutGrowPourLeRun(fil: string, dossierDuFil: string): string {
-  const retenu = retenuParFil.get(fil)
-  if (!retenu) return ''
-  return (
-    `\n[AJOUT DE GROW, créé juste avant ce travail pour le servir]\n${retenu}\n` +
-    `S'il s'agit d'un fichier, il est dans ${dossierDuFil}, pas dans ta copie : lis-le ou lance-le ` +
-    'par son chemin complet, sans le recopier ni le recréer.'
-  )
+  const bilan = bilanParFil.get(fil)
+  if (!bilan) return ''
+  const { retenu, existants } = bilan
+  const rienDeCree = AUCUN_AJOUT.test(retenu)
+  if (rienDeCree && !existants.length) return ''
+  const ajout = rienDeCree
+    ? `\n[BALAYAGE DE GROW, fait juste avant ce travail : rien n'a été créé]\n${retenu}`
+    : `\n[AJOUT DE GROW, créé juste avant ce travail pour le servir]\n${retenu}\n` +
+      `S'il s'agit d'un fichier, il est dans ${dossierDuFil}, pas dans ta copie : lis-le ou lance-le ` +
+      'par son chemin complet, sans le recopier ni le recréer.'
+  const repere = existants.length
+    ? `\n[REPÉRÉ PAR GROW, déjà là : sers-t'en au lieu de le chercher ou de le recréer]\n${existants.join('\n')}`
+    : ''
+  return ajout + repere
 }

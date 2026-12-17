@@ -120,4 +120,23 @@ describe('orchestrate — ajout de grow', () => {
     // Transmis en contexte : la tâche reste celle de l'utilisateur, sans obligation ajoutée.
     expect(runTask.mock.calls[0]?.[0]).not.toContain('tri-rapide')
   })
+
+  it('rien de créé : le travail reçoit quand même ce que grow a repéré', async () => {
+    const { bus, runTask } = banc()
+    const { constats } = bilanSansManque()
+    const bilan = {
+      constats: { ...constats, controle: 'existe : ChatView.conv-id.test.tsx teste déjà la copie' },
+      retenu: 'Grow : aucun manque observé'
+    }
+    // Rien n'est à créer : l'agent ne doit pas être envoyé créer « aucun manque observé ».
+    expect(await bus.exec('grow_bilan', bilan, CONV.id)).toMatchObject({
+      ok: true,
+      data: { suite: 'Traite la demande.' }
+    })
+    await bus.exec('orchestrate', { task: 'corrige la typo' }, CONV.id)
+
+    const recu = runTask.mock.calls[0]?.filter((a) => typeof a === 'string').join('\n')
+    expect(recu).toContain('ChatView.conv-id.test.tsx')
+    expect(runTask.mock.calls[0]?.[0]).not.toContain('ChatView.conv-id.test.tsx')
+  })
 })

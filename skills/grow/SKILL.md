@@ -72,8 +72,8 @@ connu se balaye sans recherche, et les familles d'un même groupe écartées pou
 fois (`"modele, media": "rien : aucun fichier à rendre"`).
 
 `/build` et `/frame` tapés en tête passent aussi par là : tu fais le balayage et l'ajout, puis l'app lance le
-travail dans sa tâche séparée. Elle lui transmet ce que tu as écrit dans `retenu` : nommes-y le fichier créé, par
-son chemin, sinon le travail ne saura pas qu'il existe.
+travail dans sa tâche séparée. Elle lui transmet `retenu` et tes constats « existe : … » : nommes-y chaque fichier
+par son chemin, créé ou déjà là, sinon le travail le cherchera ou le refera.
 
 1. **Balaye large**, avant tout geste. Pour chaque famille : est-ce que ça existe, est-ce que ça manque, est-ce que
    ça rendrait CETTE demande mieux traitée ou mieux rendue ? Chaque manque s'ancre sur un fait de la demande :

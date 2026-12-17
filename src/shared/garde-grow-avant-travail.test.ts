@@ -170,4 +170,42 @@ describe('ce que grow a créé sert au travail lancé ensuite', () => {
     enregistrerBilanGrow(FIL, BILAN)
     expect(ajoutGrowPourLeRun(FIL, 'D:/copie')).toBe('')
   })
+
+  /** Ce que grow a trouvé sur place : il l'écrit dans ses constats, famille par famille. */
+  const REPERE = {
+    outil: 'existe : scripts/ui-capture.mjs capture un fil réel',
+    controle: 'existe : ChatView.conv-id.test.tsx teste déjà la copie',
+    mesure: 'manque : un relevé du temps de copie'
+  }
+  const avecRepere = (retenu: string): Record<string, unknown> => ({
+    constats: { ...BILAN.constats, ...REPERE },
+    retenu
+  })
+
+  it.each([
+    'aucun : tout existe déjà',
+    'aucun — les outils requis existent déjà',
+    'rien : aucun manque observé',
+    'rien — Grow : aucun manque observé',
+    'Grow : aucun manque observé'
+  ])('rien de créé (« %s ») : le run reçoit ce que grow a repéré', (retenu) => {
+    enregistrerBilanGrow(FIL, avecRepere(retenu))
+    const recu = ajoutGrowPourLeRun(FIL, 'D:/copie')
+    expect(recu).toContain(`outil — ${REPERE.outil}`)
+    expect(recu).toContain(`controle — ${REPERE.controle}`)
+    expect(recu).toContain(retenu)
+    // Ni un ajout annoncé à tort, ni un manque que le run prendrait pour du travail à faire.
+    expect(recu).not.toMatch(/AJOUT DE GROW|D:\/copie/)
+    expect(recu).not.toMatch(/relevé du temps|ne le réclame pas/)
+
+    exigerBilanGrow(FIL)
+    expect(ajoutGrowPourLeRun(FIL, 'D:/copie')).toBe('')
+  })
+
+  it('un ajout créé ne cache pas ce que grow a repéré à côté', () => {
+    enregistrerBilanGrow(FIL, avecRepere('un script : scripts/tri.mjs'))
+    const recu = ajoutGrowPourLeRun(FIL, 'D:/copie')
+    expect(recu).toMatch(/AJOUT DE GROW[\s\S]*scripts\/tri\.mjs[\s\S]*D:\/copie/)
+    expect(recu).toContain(REPERE.outil)
+  })
 })
