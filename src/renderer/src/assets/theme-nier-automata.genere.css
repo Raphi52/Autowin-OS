@@ -1,20 +1,6 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs nier-automata -- ne pas modifier a la main.
    Theme « NieR:Automata » : les regles de la base claire qui ecrivent une couleur en dur, transposees
-   vers le papier beige et l'encre brune du jeu. 55 regles, 116 declarations. */
-
-/* ---- src/renderer/src/components/AgentsTopologyView.css ---- */
-:root[data-theme='nier-automata'][data-base='clair'] .topology-runtime-limit {
-    border-color: rgb(80, 76, 66);
-    background: rgba(22, 21, 18, 0.82);
-    color: rgb(185, 182, 172)
-}
-:root[data-theme='nier-automata'][data-base='clair'] .topology-runtime-limit b {
-    color: rgb(185, 181, 171)
-}
-:root[data-theme='nier-automata'][data-base='clair'] .theme-serious .topology-assign-button:hover:not(:disabled) {
-    border-color: rgba(93, 89, 77, 0.6);
-    color: rgb(75, 72, 63)
-}
+   vers le papier beige et l'encre brune du jeu. 52 regles, 110 declarations. */
 
 /* ---- src/renderer/src/components/AscenseurDuFil.css ---- */
 :root[data-theme='nier-automata'][data-base='clair'] .adf {

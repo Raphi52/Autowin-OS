@@ -6,7 +6,7 @@ describe('registre canonique des destinations Autowin', () => {
     expect(APP_DESTINATIONS.map(({ id }) => id)).toEqual([
       'accueil',
       'chat',
-      'agent-studio',
+      'workflows',
       'knowledge',
       'observatory',
       'task-manager',
@@ -52,9 +52,15 @@ describe('registre canonique des destinations Autowin', () => {
     ['memory', 'knowledge'],
     ['graph', 'knowledge'],
     ['brain', 'knowledge'],
-    ['agents', 'agent-studio'],
-    ['roles', 'agent-studio'],
-    ['models', 'agent-studio'],
+    ['agent-studio', 'workflows'],
+    ['agent studio', 'workflows'],
+    ['agents', 'workflows'],
+    ['workflow', 'workflows'],
+    ['workflows', 'workflows'],
+    ['run', 'workflows'],
+    ['runs', 'workflows'],
+    ['roles', 'settings'],
+    ['models', 'settings'],
     ['router', 'settings'],
     ['routage', 'settings'],
     ['capabilities', 'settings'],
@@ -85,11 +91,12 @@ describe('registre canonique des destinations Autowin', () => {
   })
 
   it.each([
-    // Routage vit dans Settings : l'ancien nom y aboutit, plus dans Agent Studio.
+    // Routage vit dans Settings : rôles et modèles y aboutissent aussi.
     ['router', { destination: 'settings', section: 'routing' }],
     ['routeur', { destination: 'settings', section: 'routing' }],
     ['routage', { destination: 'settings', section: 'routing' }],
-    ['models', { destination: 'agent-studio', section: 'topology' }],
+    ['roles', { destination: 'settings', section: 'routing' }],
+    ['models', { destination: 'settings', section: 'routing' }],
     ['capabilities', { destination: 'settings', section: 'capabilities' }],
     // Une section par registre : chaque nom ouvre SON registre.
     ['skills', { destination: 'settings', section: 'capabilities' }],
@@ -99,9 +106,13 @@ describe('registre canonique des destinations Autowin', () => {
     ['plugins', { destination: 'settings', section: 'mods' }],
     ['tools', { destination: 'settings', section: 'tools' }],
     ['behaviour', { destination: 'settings', section: 'behaviour' }],
-    ['workflows', { destination: 'agent-studio', section: 'workflows' }],
-    ['workflow', { destination: 'agent-studio', section: 'workflows' }],
-    ['runs', { destination: 'agent-studio', section: 'workflows' }]
+    ['agent-studio', { destination: 'workflows' }],
+    ['agent studio', { destination: 'workflows' }],
+    ['agents', { destination: 'workflows' }],
+    ['workflows', { destination: 'workflows' }],
+    ['workflow', { destination: 'workflows' }],
+    ['run', { destination: 'workflows' }],
+    ['runs', { destination: 'workflows' }]
   ] as const)('préserve la sous-section visée par l’alias %s', (input, expected) => {
     expect(resolveAppLocation(input)).toEqual(expected)
   })

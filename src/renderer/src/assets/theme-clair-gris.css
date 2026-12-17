@@ -1,14 +1,6 @@
 /* GENERE par scripts/gen-malvoyant-planchers.mjs — ne pas editer a la main.
    Themes clairs : tout gris ecrit en dur sous 4.5:1 sur blanc retombe sur --text-dim. */
 
-/* components/AgentsTopologyView.css */
-:root[data-base='clair'] .agents-topology-loading,
-:root[data-base='clair'] .theme-serious .topology-profiles,
-:root[data-base='clair'] .theme-serious .topology-assign-button,
-:root[data-base='clair'] .theme-serious .topology-toolbar p {
-  color: var(--text-dim);
-}
-
 /* components/ArtifactPreview.css */
 :root[data-base='clair'] .artifact-preview__header,
 :root[data-base='clair'] .artifact-preview__footer,

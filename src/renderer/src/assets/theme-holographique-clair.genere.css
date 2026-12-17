@@ -1,42 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs holographique-clair -- ne pas modifier a la main.
    Theme « Holographique blanc » : couleurs ecrites en dur dans les composants, passees au clair
    (fonds d'encre -> nacre et leur texte -> encre, verts/or/cyan/rose -> teintes du theme).
-   528 regles, 795 declarations. Voir genererCoucheClaire. */
-
-/* ---- src/renderer/src/components/AgentsTopologyView.css ---- */
-:root[data-theme='holographique-clair'] .topology-state {
-    border: 1px solid #09712c;
-    background: #fdfdff;
-    color: #09712c
-}
-:root[data-theme='holographique-clair'] .topology-state.is-saving {
-    background: #fdfdff;
-    color: #aa0e5f
-}
-:root[data-theme='holographique-clair'] .topology-state.is-error {
-    background: #fdfdff;
-    color: #970c24
-}
-:root[data-theme='holographique-clair'] .topology-assign-button:hover:not(:disabled) {
-    border-color: #0e31aa;
-    color: #0e31aa
-}
-:root[data-theme='holographique-clair'] .topology-runtime-limit {
-    border: 1px solid rgba(20, 15, 40, 0.2);
-    background: rgba(253, 253, 255, 0.78)
-}
-:root[data-theme='holographique-clair'] .topology-runtime-limit b {
-    color: #aa0e5f
-}
-:root[data-theme='holographique-clair'] .agents-topology-loading {
-    border: 1px solid rgba(20, 15, 40, 0.2);
-    background: #fdfdff;
-    color: #1c172b
-}
-:root[data-theme='holographique-clair'] .theme-serious .topology-assign-button:hover:not(:disabled) {
-    border-color: rgba(170, 14, 95, 0.7);
-    color: #aa0e5f
-}
+   520 regles, 778 declarations. Voir genererCoucheClaire. */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='holographique-clair'] .artifact-preview {

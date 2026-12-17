@@ -39,13 +39,15 @@ import { CarteDesBesoinsView } from './components/CarteDesBesoinsView'
 import { PastilleDemandesEquipe } from './components/EquipeDemandes'
 import { TestsView } from './components/TestsView'
 import { TaskManagerView } from './components/TaskManagerView'
-import { AgentStudioView } from './components/AgentStudioView'
+import { WorkflowProfilesView } from './components/WorkflowProfilesView'
+import { ViewTopBar } from './components/ViewTopBar'
+import './components/ViewPage.css'
+import './components/DomainShell.css'
 import { KnowledgeView } from './components/KnowledgeView'
 import { SettingsView } from './components/SettingsView'
 import {
   APP_DESTINATIONS,
   resolveAppLocation,
-  type AgentStudioSection,
   type BoardSection,
   type SettingsSection,
   type Tab,
@@ -83,6 +85,7 @@ import './assets/theme-nier-automata.css'
 import './assets/theme-enseignes.css'
 import { importMigratedStorage, migrateAutowinStorage } from './storage-keys'
 import { nomDeDestination, useTextes } from './textes'
+import { useTextesAgentStudio } from './textes-ecrans/agent-studio'
 import type { InspectTurnTarget, ObservatoryFocus } from './observatory-focus'
 import { deposerOuvertureConversation } from './components/pending-conversation-open'
 import { installerRelaisPrefill } from './components/relais-prefill'
@@ -173,6 +176,7 @@ export function MainApp(): React.JSX.Element {
   const [tab, setTab] = useState<Tab>('accueil')
   // La barre de navigation suit la langue de Settings · Interface, sans redémarrage.
   const { langue, t } = useTextes()
+  const { t: tWorkflows } = useTextesAgentStudio()
   // Le fond 3D reste en veille (caché, sans dessiner) quelques minutes hors de l'Accueil : un retour
   // ne le reconstruit plus (decor-veille.ts).
   const decorMonte = useDecorEnVeille(tab === 'accueil')
@@ -219,7 +223,6 @@ export function MainApp(): React.JSX.Element {
       .catch(() => setMoteurPerime(null))
   }, [])
   const [observatoryFocus, setObservatoryFocus] = useState<ObservatoryFocus | null>(null)
-  const [agentStudioSection, setAgentStudioSection] = useState<AgentStudioSection>('topology')
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('capabilities')
   // L'alerte preflight vit dans la NAV principale : un prérequis KO ne doit pas rester caché
   // derrière deux clics dans l'onglet Diagnostic.
@@ -365,9 +368,6 @@ export function MainApp(): React.JSX.Element {
   const applyLocation = useCallback(
     (requestedTab: string): void => {
       const location = resolveAppLocation(requestedTab)
-      if (location.destination === 'agent-studio' && location.section) {
-        setAgentStudioSection(location.section as AgentStudioSection)
-      }
       if (location.destination === 'settings' && location.section) {
         settingsSectionPinned.current = true
         setSettingsSection(location.section as SettingsSection)
@@ -745,14 +745,19 @@ export function MainApp(): React.JSX.Element {
             </VueMesuree>
           </div>
         )}
-        {visitedTabs.has('agent-studio') && (
-          <div className={`view-slot${tab === 'agent-studio' ? ' is-active' : ''}`}>
-            <VueMesuree id="agent-studio">
-              <AgentStudioView
-                active={tab === 'agent-studio'}
-                section={agentStudioSection}
-                onSectionChange={setAgentStudioSection}
-              />
+        {visitedTabs.has('workflows') && (
+          <div className={`view-slot${tab === 'workflows' ? ' is-active' : ''}`}>
+            <VueMesuree id="workflows">
+              <section className="view-page domain-shell" data-testid="workflows-view">
+                <ViewTopBar
+                  eyebrow="ORCHESTRATION"
+                  title="Workflows"
+                  description={tWorkflows('studio.description')}
+                />
+                <div className="domain-content">
+                  <WorkflowProfilesView active={tab === 'workflows'} />
+                </div>
+              </section>
             </VueMesuree>
           </div>
         )}

@@ -165,7 +165,7 @@ export const VUES_CONNUES = [
   'accueil',
   'chat',
   'tests',
-  'agent-studio',
+  'workflows',
   'knowledge',
   'observatory',
   'task-manager',
@@ -175,8 +175,14 @@ export const VUES_CONNUES = [
   'settings'
 ]
 
-/** Alias tolérés : le pluriel traîne dans les scripts et la documentation. */
-const ALIAS = { worktrees: 'worktree', 'agent studio': 'agent-studio', home: 'accueil' }
+/** Alias tolérés : le pluriel et l'ancien nom traînent dans les scripts et la documentation. */
+const ALIAS = {
+  worktrees: 'worktree',
+  'agent-studio': 'workflows',
+  'agent studio': 'workflows',
+  workflow: 'workflows',
+  home: 'accueil'
+}
 
 export const resoudreVue = (valeur) => {
   const brut = String(valeur ?? '')

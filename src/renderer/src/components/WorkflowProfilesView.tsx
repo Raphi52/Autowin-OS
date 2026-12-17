@@ -438,8 +438,8 @@ export function WorkflowProfilesView({ active }: { active: boolean }): React.JSX
   /**
    * Renommage : l'input était piloté par `profile.name` et écrivait en IPC à CHAQUE frappe — une
    * écriture par caractère, donc autant de courses d'écriture, et un nom vide silencieusement
-   * perdu. Même contrat que `persist()` dans `AgentsTopologyView` : état local, debounce, file
-   * sérialisée, et rollback VISIBLE (le champ revient au nom persisté) quand l'IPC rejette.
+   * perdu. État local, debounce, file sérialisée, et rollback VISIBLE (le champ revient au nom
+   * persisté) quand l'IPC rejette.
    */
   const rename = (profile: WorkflowProfile, name: string): void => {
     setNames((current) => ({ ...current, [profile.id]: name }))

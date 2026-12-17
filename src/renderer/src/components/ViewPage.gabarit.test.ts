@@ -29,7 +29,6 @@ const RENDERER = join(ICI, '..')
 /** La racine du contenu de chaque sous-vue posee dans le cadre d'une vue a onglets. */
 const RACINES_DE_CONTENU: Record<string, string> = {
   GraphView: 'graph-observatory',
-  AgentsTopologyView: 'agents-topology',
   RouterView: 'router-view',
   WorkflowProfilesView: 'workflow-profiles',
   CapabilitiesView: 'capability-cockpit',
@@ -39,10 +38,10 @@ const RACINES_DE_CONTENU: Record<string, string> = {
   RulesView: 'settings-rules'
 }
 /** Les en-tetes poses A MEME le cadre (comme `ViewTopBar`) : une bande peinte y refait un cadre. */
-const ENTETES_SUR_LE_CADRE = ['graph-toolbar', 'topology-toolbar']
+const ENTETES_SUR_LE_CADRE = ['graph-toolbar']
 
 /** Vues dont le contenu est une sous-vue rendue dans `.domain-content`. */
-const VUES_A_SOUS_VUES = ['AgentStudioView.tsx', 'SettingsView.tsx', 'KnowledgeView.tsx']
+const VUES_A_SOUS_VUES = ['SettingsView.tsx', 'KnowledgeView.tsx']
 
 function feuilles(dossier: string): string[] {
   const out: string[] = []
@@ -320,7 +319,6 @@ const ENTETES_DE_TEXTE = [
   '\\.tickets-head',
   '\\.observatory-head',
   '\\.cockpit-header',
-  '\\.topology-toolbar',
   '\\.behaviour-view\\s*>\\s*header',
   '\\.router-view\\s*>\\s*\\.module-header'
 ]

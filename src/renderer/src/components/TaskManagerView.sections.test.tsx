@@ -10,8 +10,8 @@ import { resolveAppLocation } from '../../../shared/navigation'
  *
  * Ils cohabitaient dans une seule vue : la surveillance des agents (alertes, occurrences ratées) et
  * l'édition des tâches planifiées s'empilaient sur le même écran, alors qu'on n'y vient pas pour la
- * même raison. Le découpage suit le motif DÉJÀ présent dans le dépôt (`AgentStudioView` avec
- * `topology | routing | workflows`) plutôt que d'en inventer un autre : même `nav.domain-tabs`, même
+ * même raison. Le découpage suit le motif DÉJÀ présent dans le dépôt (`SettingsView` /
+ * `KnowledgeView`) plutôt que d'en inventer un autre : même `nav.domain-tabs`, même
  * contrat `section` + `onSectionChange`.
  *
  * Le point délicat que ce découpage devait préserver : cliquer une alerte du watchdog ouvrait le

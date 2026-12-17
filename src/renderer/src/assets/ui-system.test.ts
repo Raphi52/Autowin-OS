@@ -44,7 +44,6 @@ describe('Autowin UI contract', () => {
   })
 
   const VUES = [
-    ['AgentStudioView.tsx', 'domain-shell'],
     ['KnowledgeView.tsx', 'domain-shell'],
     ['SettingsView.tsx', 'domain-shell'],
     ['ObservatoryView.tsx', 'observatory-view'],
@@ -256,9 +255,6 @@ describe('Autowin UI contract', () => {
     // ligne pour rien). Garder ModuleHeader la-bas exigerait un titre cache juste pour ce test ; le
     // contrat devient : aucun titre fait main dans ChatView — s'il revient, il passe par ModuleHeader.
     expect(lireSourceDuChatView()).not.toMatch(/<h1[\s>]/)
-    // AgentsTopologyView n'a plus de titre non plus : l'en-tête d'Agent Studio (ViewTopBar) le porte,
-    // et sa première rangée est celle des profils.
-    expect(component('AgentsTopologyView.tsx')).not.toMatch(/<h[12][\s>]/)
     for (const file of [
       'GraphView.tsx',
       'ObservatoryView.tsx',
@@ -302,8 +298,7 @@ describe('Autowin UI contract', () => {
     const forbiddenOverrides: Array<[string, RegExp]> = [
       ['ObservatoryView.css', /\.observatory-head > div:first-child > span|\.observatory-head h1/],
       ['CapabilitiesView.css', /\.cockpit-header > div:first-child > span|\.cockpit-header h1/],
-      ['BehaviourView.css', /\.behaviour-view > header span|\.behaviour-view h1/],
-      ['AgentsTopologyView.css', /\.topology-toolbar span/]
+      ['BehaviourView.css', /\.behaviour-view > header span|\.behaviour-view h1/]
     ]
 
     for (const [file, selector] of forbiddenOverrides) {

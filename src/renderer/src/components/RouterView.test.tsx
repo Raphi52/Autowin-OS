@@ -164,7 +164,7 @@ describe('RouterView — erreurs provider locales', () => {
     expect(container.querySelector('[data-provider="claude"]')?.textContent).toContain('Tester')
   })
 
-  it('recharge le catalogue quand Agent Studio redevient actif', async () => {
+  it('recharge le catalogue quand Settings > Routage redevient actif', async () => {
     let models = [
       {
         id: 'claude:sonnet',

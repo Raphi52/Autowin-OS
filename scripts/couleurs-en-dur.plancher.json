@@ -3,7 +3,6 @@
   "src/renderer/src/assets/app-shell.css": 18,
   "src/renderer/src/assets/cosmic-outline.css": 130,
   "src/renderer/src/assets/ui-system.css": 12,
-  "src/renderer/src/components/AgentsTopologyView.css": 110,
   "src/renderer/src/components/anneau-activite.css": 2,
   "src/renderer/src/components/ArtifactModel3dPreview.tsx": 3,
   "src/renderer/src/components/ArtifactPreview.css": 56,

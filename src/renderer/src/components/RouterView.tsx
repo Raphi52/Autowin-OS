@@ -336,7 +336,7 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
 
   const byProvider = useMemo(() => {
     const map = new Map<string, RuntimeModel[]>()
-    // `libraryModels` et pas `models` : c'est LA liste partagée avec « Modèles & topologie ».
+    // `libraryModels` et pas `models` : dédoublonne le catalogue par modèle concret.
     // Sans elle, les alias du CLI Claude s'affichaient à côté du modèle concret dont ils portent
     // le label, donc en doublon apparent.
     for (const m of libraryModels(models)) {

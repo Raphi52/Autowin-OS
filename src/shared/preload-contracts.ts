@@ -19,11 +19,9 @@ export interface ChatAttachment {
 }
 
 /**
- * `SlotBinding`/`AgentTopology` DÉLIBÉRÉMENT LÂCHES (reasoningEffort: string, pas la union littérale
- * `ReasoningEffort` de `main/topology.ts`). `AgentsTopologyView.tsx` (renderer, hors périmètre des
- * sessions qui maintiennent ce contrat) manipule ce state comme un `string` avant de le renvoyer à
- * `setTopology` — resserrer vers le type main cassait sa compilation. Contrat preload volontairement
- * distinct du type main, pas un oubli : ne PAS remplacer par un import de `main/topology`.
+ * `SlotBinding`/`AgentTopology` DÉLIBÉRÉMENT LÂCHES (`reasoningEffort: string`, pas l'union
+ * littérale `ReasoningEffort` de `main/topologie/topology.ts`). Contrat preload conservé distinct
+ * du type main pour ne pas casser les appelants qui sérialisent l'effort en chaîne.
  */
 export interface SlotBinding {
   slotId: string

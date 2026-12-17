@@ -23,9 +23,9 @@ vi.mock('./components/ObservatoryView', () => ({
     createElement('output', null, focus ? `${focus.conversationId}:${focus.turnId}` : 'sans cible')
 }))
 vi.mock('./components/GraphView', () => ({ GraphView: () => null }))
-vi.mock('./components/AgentStudioView', () => ({
-  AgentStudioView: ({ section }: { section: string }) =>
-    createElement('output', null, `Agent Studio ${section}`)
+vi.mock('./components/WorkflowProfilesView', () => ({
+  WorkflowProfilesView: ({ active }: { active: boolean }) =>
+    createElement('output', { 'data-testid': 'workflow-profiles-stub' }, `Workflows ${active}`)
 }))
 vi.mock('./components/CapabilitiesView', () => ({ CapabilitiesView: () => null }))
 vi.mock('./components/BehaviourView', () => ({ BehaviourView: () => null }))
@@ -97,7 +97,7 @@ describe('App inspect-turn navigation', () => {
       // L'Accueil ouvre la liste : c'est la vue d'ouverture de l'application, pas un ecran accessoire.
       'Accueil',
       'Chat',
-      'Agent Studio',
+      'Workflows',
       'Knowledge',
       'Observatory',
       'Task Manager',
@@ -115,7 +115,7 @@ describe('App inspect-turn navigation', () => {
     for (const id of [
       'accueil',
       'chat',
-      'agent-studio',
+      'workflows',
       'knowledge',
       'observatory',
       'task-manager',
@@ -126,8 +126,9 @@ describe('App inspect-turn navigation', () => {
     ]) {
       expect(container.querySelector(`[data-testid="nav-${id}"]`)).not.toBeNull()
     }
-    // L'écran Équipe est supprimé : ses fils et ses demandes vivent dans le chat.
+    // Les écrans Équipe et Agent Studio sont supprimés.
     expect(container.querySelector('[data-testid="nav-equipe"]')).toBeNull()
+    expect(container.querySelector('[data-testid="nav-agent-studio"]')).toBeNull()
     await act(async () => root.unmount())
   })
 

@@ -1,10 +1,9 @@
 import { tableDeTextes } from '../textes'
 
 /**
- * TEXTES — ÉCRAN AGENT STUDIO (traduction anglaise, 2026-10-27).
+ * TEXTES — ÉCRAN WORKFLOWS ET BARRE DU HAUT (traduction anglaise).
  *
- * Écrans couverts : AgentStudioView, la topologie des agents, les profils de workflow, le canevas et l’éditeur de
- * graphe, ViewTopBar.
+ * Écrans couverts : les profils de workflow, le canevas et l’éditeur de graphe, ViewTopBar.
  *
  * Une table par groupe d'écrans pour que les lots de traduction, menés en même temps, n'écrivent
  * jamais dans le même fichier. Règles communes, vérifiées par `tables.test.ts` : le FRANÇAIS fait
@@ -13,11 +12,10 @@ import { tableDeTextes } from '../textes'
  * volontairement identique au français (nom propre, nom de produit) se déclare dans
  * `IDENTIQUES_AU_FRANCAIS`, avec sa raison.
  *
- * RESTENT EN DUR, hors de cette table (lot « Agent Studio ») :
+ * RESTENT EN DUR, hors de cette table :
  *  - les mots déjà identiques dans les deux langues, écrits une fois dans le composant :
- *    « ORCHESTRATION », « Agent Studio », « Workflows », « Models », les noms de panneaux
- *    « Scouts », « Frame », « Judges » (noms des phases du moteur), « Phases »,
- *    « Agents », « Agent N », « Angle », « Effort », « Quorum » ;
+ *    « ORCHESTRATION », « Workflows », « Phases », « Agents », « Agent N », « Angle », « Effort »,
+ *    « Quorum » ;
  *  - `'annulé'` (WorkflowProfilesView) : la raison qu'envoie le processus principal quand
  *    l'utilisateur ferme la boîte d'export ou d'import — le code la COMPARE, elle ne s'affiche pas ;
  *  - `Workflow N`, le nom donné à un workflow créé : une donnée enregistrée dans le profil ;
@@ -25,93 +23,10 @@ import { tableDeTextes } from '../textes'
  *    raisons d'échec renvoyées par le processus principal, défauts de `checkWorkflowGraph`.
  */
 export const TEXTES_FR = {
-  // — Agent Studio : en-tête et onglets (AgentStudioView), barre du haut (ViewTopBar) —
-  'studio.description': 'Quels modèles jouent quels rôles, et quels workflows les enchaînent.',
-  'studio.aria': 'Sections Agent Studio',
-  'studio.onglet.topologie': 'Modèles & topologie',
-  'studio.anomalie.workflows': 'Workflow(s) non exécutable(s) : {liste}',
-  // Le petit surtitre au-dessus du nom de chaque rôle : ce que le rôle fait, en quelques mots.
-  'studio.surtitre.petites': 'Choix courts, sans outil',
-  'studio.surtitre.orchestrateur': 'Te répond dans le chat',
-  'studio.surtitre.sousAgents': 'Font le travail lancé',
+  // — En-tête de l'écran Workflows et barre du haut (ViewTopBar) —
+  'studio.description':
+    'Les workflows qui enchaînent les étapes, leurs modèles et leurs consignes.',
   'barre.sections': 'Sections {titre}',
-
-  // — Modèles & topologie (AgentsTopologyView) —
-  'topo.erreur.rafraichissement': 'Rafraîchissement de la topologie impossible : {raison}',
-  'topo.slot.introuvableTitre':
-    'Aucun modèle « {modele} » au catalogue : choisissez-en un autre dans le menu',
-  'topo.slot.introuvable': 'modèle introuvable',
-  'topo.slot.retirer': 'Retirer ce modèle',
-  'topo.chargement': 'Chargement de la topologie…',
-  'topo.reessayer': 'Réessayer',
-  'topo.etat.enregistrement': 'Enregistrement…',
-  'topo.etat.erreur': 'Erreur · {erreur}',
-  'topo.etat.enregistre': 'Enregistré dans le profil Autowin',
-  'topo.profil.nom': 'Nom du profil',
-  'topo.profil.enregistrer': 'Enregistrer',
-  'topo.profil.annuler': 'Annuler',
-  'topo.profil.gelTitre':
-    'Un slot pointe un modèle introuvable : résolvez-le avant de figer un profil',
-  'topo.profil.nouveau': '＋ Profil',
-  'topo.profil.appliquerAria': 'Appliquer un profil',
-  'topo.profil.modifie': ' · modifié',
-  'topo.confirmer.aria': 'Confirmer l’application du profil',
-  'topo.confirmer.question': 'Écraser la topologie courante ?',
-  'topo.confirmer.questionModifiee':
-    'Écraser la topologie courante (modifications non enregistrées dans un profil) ?',
-  'topo.confirmer.appliquer': 'Appliquer',
-  'topo.profil.supprimer': 'Supprimer le profil {nom}',
-  'topo.supprimer.aria': 'Confirmer la suppression du profil',
-  'topo.supprimer.question': 'Supprimer le profil « {nom} » ? La topologie en place ne change pas.',
-  'topo.supprimer.confirmer': 'Supprimer',
-  'topo.profils.illisible': 'Liste des profils illisible : {erreur}',
-  'topo.slotsIntrouvables':
-    '{n} slot(s) pointent un modèle introuvable au catalogue ({slots}) : profils et application gelés tant qu’ils ne sont pas résolus.',
-  'topo.orchestrateur.titre': 'Orchestrateur',
-  'topo.orchestrateur.description': 'Un seul modèle pilote et consolide.',
-  'topo.orchestrateur.aide':
-    'Modèle des fils qui n’ont pas choisi le leur, dès leur prochain message.',
-  'topo.sousAgents.titre': 'Sous-agents',
-  'topo.sousAgents.description': 'Un ou plusieurs modèles qui font le travail.',
-  'topo.sousAgents.libelle': 'Sous-agent {n}',
-  'topo.sousAgents.aide': 'S’applique aux travaux lancés ensuite.',
-  'topo.sousAgents.ajouter': '+ Ajouter un modèle',
-  'topo.sousAgents.vide': 'Aucun sous-agent : l’orchestrateur fait le travail lui-même.',
-  'topo.sousAgents.doublon':
-    'Ce modèle est déjà dans les sous-agents avec cet effort : choisissez un autre modèle ou un autre effort.',
-  'topo.sousAgents.premier': 'écrit le code',
-  'topo.sousAgents.premierTitre':
-    'Le premier sous-agent écrit le code (build, clean). Tous explorent, cadrent et votent au contrôle final.',
-  'topo.runtime.titre': 'Runtime actuel',
-  'topo.runtime.detail':
-    '**Orchestrateur** : un seul modèle. **Sous-agents** : avec plusieurs modèles, le premier écrit le code (build, clean) ; **tous** explorent (scout) et cadrent (frame) en parallèle, puis l’orchestrateur fusionne leurs propositions ; au contrôle final (judge), **chacun vote** et la majorité tranche.',
-  'topo.runtime.workflow':
-    '**Workflows** : un workflow (onglet Workflows) qui place ses propres agents sur une étape passe avant ces blocs, pour cette étape seulement.',
-
-  // — Ce que couvre chaque rôle : un bloc par panneau (AgentsTopologyView) —
-  'topo.couvre.titre': 'Ce que ça couvre',
-  'topo.couvre.couvre': 'Couvre',
-  'topo.couvre.pendant': 'Pendant un travail',
-  'topo.couvre.horsChamp': 'Ne couvre pas',
-  'topo.couvre.plusieurs': 'Plusieurs modèles',
-  'topo.couvre.vide': 'Bloc vide',
-  'topo.couvre.skills': 'Skills qui lancent des sous-agents',
-  'topo.couvre.modeleSkills': 'Modèle de ces sous-agents',
-  'topo.couvre.orchestrateur.couvre':
-    'Le modèle qui **te répond dans le Chat**, dans chaque fil qui n’a pas choisi le sien. Changer de modèle dans l’en-tête d’un chat change aussi ce bloc.',
-  'topo.couvre.orchestrateur.pendant':
-    'Il **découpe** un gros chantier en morceaux menés en parallèle, et il **fusionne** les propositions quand plusieurs modèles travaillent sur une même étape (plusieurs sous-agents, ou un workflow).',
-  'topo.couvre.orchestrateur.horsChamp':
-    'Les **petites tâches** (carte voisine) et l’exécution des étapes (**Sous-agents**).',
-  'topo.couvre.sousAgents.couvre':
-    'Le modèle qui **fait le travail** lancé depuis le chat, **à toutes les étapes** : scout, frame, build, clean et le contrôle final (judge). Seul, il **juge son propre travail**, sauf si un **workflow** place un autre modèle sur l’étape judge.',
-  'topo.couvre.sousAgents.plusieurs':
-    '**Oui** : le premier écrit le code (build, clean) ; **tous** explorent et cadrent en parallèle, puis l’orchestrateur fusionne ; au contrôle final, **chacun vote** et la majorité tranche.',
-  'topo.couvre.sousAgents.vide': 'L’**orchestrateur** fait le travail lui-même.',
-  'topo.couvre.sousAgents.skills':
-    '**/arena** (un par bras du banc) · **/scout** (un par angle) · **/steal** (un par couche de recherche) · **/frame** et **/draft** (pistes et variantes générées en parallèle) · **/remake** (angles en parallèle, puis travaux enfants) · **/kaizen** (6 à 9 angles, dans un run seulement) · **/judge** (juges en parallèle hors de l’app ; dans l’app, l’un après l’autre).',
-  'topo.couvre.sousAgents.modeleSkills':
-    'Le modèle **qui joue la skill** (celui du chat ou de l’étape en cours) : Autowin ne leur transmet **pas** le modèle de ce bloc.',
 
   // — Workflows : liste des profils (WorkflowProfilesView) —
   'wf.cout': '{montant} $',
@@ -227,87 +142,8 @@ export const TEXTES_FR = {
 } as const
 
 export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
-  'studio.description': 'Which models play which roles, and which workflows chain them.',
-  'studio.aria': 'Agent Studio sections',
-  'studio.onglet.topologie': 'Models & topology',
-  'studio.anomalie.workflows': 'Non-runnable workflow(s): {liste}',
-  'studio.surtitre.petites': 'Short choices, no tools',
-  'studio.surtitre.orchestrateur': 'Answers you in the chat',
-  'studio.surtitre.sousAgents': 'Do the work you launch',
+  'studio.description': 'The workflows that chain steps, their models and their instructions.',
   'barre.sections': '{titre} sections',
-
-  'topo.erreur.rafraichissement': 'Could not refresh the topology: {raison}',
-  'topo.slot.introuvableTitre': 'No model “{modele}” in the catalog: pick another one in the menu',
-  'topo.slot.introuvable': 'model not found',
-  'topo.slot.retirer': 'Remove this model',
-  'topo.chargement': 'Loading the topology…',
-  'topo.reessayer': 'Retry',
-  'topo.etat.enregistrement': 'Saving…',
-  'topo.etat.erreur': 'Error · {erreur}',
-  'topo.etat.enregistre': 'Saved in the Autowin profile',
-  'topo.profil.nom': 'Profile name',
-  'topo.profil.enregistrer': 'Save',
-  'topo.profil.annuler': 'Cancel',
-  'topo.profil.gelTitre': 'A slot points to a missing model: resolve it before freezing a profile',
-  'topo.profil.nouveau': '＋ Profile',
-  'topo.profil.appliquerAria': 'Apply a profile',
-  'topo.profil.modifie': ' · modified',
-  'topo.confirmer.aria': 'Confirm applying the profile',
-  'topo.confirmer.question': 'Overwrite the current topology?',
-  'topo.confirmer.questionModifiee':
-    'Overwrite the current topology (changes not saved in a profile)?',
-  'topo.confirmer.appliquer': 'Apply',
-  'topo.profil.supprimer': 'Delete the profile {nom}',
-  'topo.supprimer.aria': 'Confirm deleting the profile',
-  'topo.supprimer.question': 'Delete the profile “{nom}”? The current topology does not change.',
-  'topo.supprimer.confirmer': 'Delete',
-  'topo.profils.illisible': 'Profile list unreadable: {erreur}',
-  'topo.slotsIntrouvables':
-    '{n} slot(s) point to a model missing from the catalog ({slots}): profiles and applying are frozen until they are resolved.',
-  'topo.orchestrateur.titre': 'Orchestrator',
-  'topo.orchestrateur.description': 'A single model drives and consolidates.',
-  'topo.orchestrateur.aide':
-    'Model of the threads that have not picked their own, from their next message.',
-  'topo.sousAgents.titre': 'Sub-agents',
-  'topo.sousAgents.description': 'One or more models that do the work.',
-  'topo.sousAgents.libelle': 'Sub-agent {n}',
-  'topo.sousAgents.aide': 'Applies to the jobs started next.',
-  'topo.sousAgents.ajouter': '+ Add a model',
-  'topo.sousAgents.vide': 'No sub-agent: the orchestrator does the work itself.',
-  'topo.sousAgents.doublon':
-    'This model is already a sub-agent with this effort: pick another model or another effort.',
-  'topo.sousAgents.premier': 'writes the code',
-  'topo.sousAgents.premierTitre':
-    'The first sub-agent writes the code (build, clean). All of them explore, frame and vote at the final check.',
-  'topo.runtime.titre': 'Current runtime',
-  'topo.runtime.detail':
-    '**Orchestrator**: a single model. **Sub-agents**: with several models, the first one writes the code (build, clean); **all of them** explore (scout) and frame in parallel, then the orchestrator merges their proposals; at the final check (judge), **each one votes** and the majority decides.',
-  'topo.runtime.workflow':
-    '**Workflows**: a workflow (Workflows tab) that places its own agents on a step takes precedence over these blocks, for that step only.',
-
-  'topo.couvre.titre': 'What it covers',
-  'topo.couvre.couvre': 'Covers',
-  'topo.couvre.pendant': 'During a job',
-  'topo.couvre.horsChamp': 'Does not cover',
-  'topo.couvre.plusieurs': 'Several models',
-  'topo.couvre.vide': 'Empty block',
-  'topo.couvre.skills': 'Skills that launch sub-agents',
-  'topo.couvre.modeleSkills': 'Model of those sub-agents',
-  'topo.couvre.orchestrateur.couvre':
-    'The model that **answers you in the Chat**, in every thread that has not picked its own. Changing the model in a chat header changes this block too.',
-  'topo.couvre.orchestrateur.pendant':
-    'It **splits** a large job into pieces run in parallel, and it **merges** the proposals when several models work on the same step (several sub-agents, or a workflow).',
-  'topo.couvre.orchestrateur.horsChamp':
-    'The **small tasks** (the card next to it) and running the steps (**Sub-agents**).',
-  'topo.couvre.sousAgents.couvre':
-    'The model that **does the work** started from the chat, **at every step**: scout, frame, build, clean and the final check (judge). On its own, it **judges its own work**, unless a **workflow** puts another model on the judge step.',
-  'topo.couvre.sousAgents.plusieurs':
-    '**Yes**: the first one writes the code (build, clean); **all of them** explore and frame in parallel, then the orchestrator merges; at the final check, **each one votes** and the majority decides.',
-  'topo.couvre.sousAgents.vide': 'The **orchestrator** does the work itself.',
-  'topo.couvre.sousAgents.skills':
-    '**/arena** (one per bench arm) · **/scout** (one per angle) · **/steal** (one per research layer) · **/frame** and **/draft** (leads and variants generated in parallel) · **/remake** (angles in parallel, then child jobs) · **/kaizen** (6 to 9 angles, in a run only) · **/judge** (judges in parallel outside the app; inside the app, one after the other).',
-  'topo.couvre.sousAgents.modeleSkills':
-    'The model **that runs the skill** (the chat’s or the current step’s): Autowin does **not** pass them this block’s model.',
 
   'wf.cout': '${montant}',
   'wf.arene.aucune': 'Arena: no measurement recorded',

@@ -1,7 +1,6 @@
 import {
   APP_DESTINATIONS,
   resolveAppLocation,
-  type AgentStudioSection,
   type AppDestination,
   type BoardSection,
   type SettingsSection,
@@ -10,4 +9,4 @@ import {
 
 export { APP_DESTINATIONS, resolveAppLocation }
 export type Tab = AppDestination
-export type { AgentStudioSection, BoardSection, SettingsSection, TaskManagerSection }
+export type { BoardSection, SettingsSection, TaskManagerSection }

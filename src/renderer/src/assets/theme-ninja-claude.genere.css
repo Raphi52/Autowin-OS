@@ -1,54 +1,10 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs ninja-claude -- ne pas modifier a la main.
    Theme « Ninja Claude » : couleurs ecrites en dur, transposees vers la palette de Claude
    (or et rose -> terracotta, cyan, violets et gris bleutes -> gris chauds, noirs de fond -> #1f1e1d / #262624).
-   947 regles, 1325 declarations. Voir genererNinjaClaude.
+   935 regles, 1307 declarations. Voir genererNinjaClaude.
    fix-ok: jamais edite a la main -- chaque reecriture vient d'une regeneration apres un changement mesure
    de genererNinjaClaude (AskDecision.css sorti de l'exclusion pour passer en terracotta ; palette recalee
    sur les captures --code-dev). Regeneration repetee = sortie identique (cmp = 0). */
-
-/* ---- src/renderer/src/components/AgentsTopologyView.css ---- */
-:root[data-theme='ninja-claude'] .topology-state {
-    background: rgb(38, 38, 36)
-}
-:root[data-theme='ninja-claude'] .topology-state.is-saving {
-    background: rgb(38, 38, 36);
-    color: rgb(225, 148, 123)
-}
-:root[data-theme='ninja-claude'] .topology-state.is-error {
-    background: rgb(38, 38, 36)
-}
-:root[data-theme='ninja-claude'] .topology-assign-button {
-    border: 1px dashed rgb(86, 84, 77);
-    color: rgb(150, 147, 136)
-}
-:root[data-theme='ninja-claude'] .topology-assign-button:hover:not(:disabled) {
-    border-color: rgb(175, 173, 165);
-    color: rgb(215, 214, 209)
-}
-:root[data-theme='ninja-claude'] .topology-runtime-limit {
-    background: rgba(38, 38, 36, 0.78)
-}
-:root[data-theme='ninja-claude'] .topology-runtime-limit b {
-    color: rgb(224, 143, 117)
-}
-:root[data-theme='ninja-claude'] .agents-topology-loading {
-    border: 1px solid rgb(46, 45, 40);
-    background: rgb(31, 30, 29);
-    color: rgb(157, 155, 145)
-}
-:root[data-theme='ninja-claude'] .theme-serious .topology-profiles {
-    color: rgb(234, 234, 232)
-}
-:root[data-theme='ninja-claude'] .theme-serious .topology-assign-button {
-    color: rgb(159, 157, 149)
-}
-:root[data-theme='ninja-claude'] .theme-serious .topology-assign-button:hover:not(:disabled) {
-    border-color: rgba(221, 135, 107, 0.7);
-    color: rgb(230, 165, 143)
-}
-:root[data-theme='ninja-claude'] .theme-serious .topology-toolbar p {
-    color: rgb(150, 148, 139)
-}
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='ninja-claude'] .artifact-preview {

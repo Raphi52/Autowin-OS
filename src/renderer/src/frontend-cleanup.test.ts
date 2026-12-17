@@ -77,12 +77,11 @@ describe('frontend cleanup guard', () => {
     expect(graph).toContain('resumeAnimation')
   })
 
-  it('suspends Agent Studio event listeners while its tab is hidden', () => {
-    // Le nom a change (`RolesView` etait un alias d'une ligne, supprime) ; l'INVARIANT verifie est
-    // inchange : `active` doit etre propage pour que l'onglet cache suspende ses ecouteurs.
-    // On vise l'attribut, pas la mise en forme : la balise passe sur plusieurs lignes depuis qu'elle a d'autres props.
-    expect(source('components/AgentStudioView.tsx')).toMatch(/<AgentsTopologyView\s+active=\{active\}/)
-    expect(source('components/AgentsTopologyView.tsx')).toContain('if (!active) return')
+  it('suspends Workflows event listeners while its tab is hidden', () => {
+    expect(source('App.tsx')).toContain("<WorkflowProfilesView active={tab === 'workflows'} />")
+    expect(source('components/WorkflowProfilesView.tsx')).toContain('if (!active) return')
+    expect(existsSync(join(rendererRoot, 'components', 'AgentStudioView.tsx'))).toBe(false)
+    expect(existsSync(join(rendererRoot, 'components', 'AgentsTopologyView.tsx'))).toBe(false)
   })
 
   /*

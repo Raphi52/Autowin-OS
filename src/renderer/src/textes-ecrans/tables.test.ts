@@ -112,14 +112,14 @@ describe('tables de textes des écrans', () => {
     const fautive: TableDEcran = {
       TEXTES_FR: {
         vide: 'Bonjour',
-        recopie: 'Agent Studio',
+        recopie: 'Workflows',
         valeur: '{n} fils',
         identiqueFaux: 'Titre',
         identiqueVoulu: 'Observatory'
       },
       TEXTES_EN: {
         vide: ' ',
-        recopie: 'Agent Studio',
+        recopie: 'Workflows',
         valeur: '{count} threads',
         identiqueFaux: 'Title',
         identiqueVoulu: 'Observatory',

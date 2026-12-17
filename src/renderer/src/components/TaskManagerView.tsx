@@ -457,10 +457,10 @@ export function TaskManagerView({
   /** Remonte la preuve à l'application : elle seule sait naviguer vers le Chat. */
   onOpenConversation?: (target: { conversationId: string; turnId?: string }) => void
   /**
-   * Section affichée. OPTIONNELLE, contrairement à `AgentStudioView` qui l'exige : la vue garde un
-   * état interne quand personne ne la pilote, ce qui laisse un simple `<TaskManagerView active />`
-   * fonctionner (plusieurs appelants et tests le montent ainsi). Fournie, elle prend la main — c'est
-   * ce qui permet le deep-link « va sur le watchdog » depuis un agent.
+   * Section affichée. OPTIONNELLE : la vue garde un état interne quand personne ne la pilote, ce
+   * qui laisse un simple `<TaskManagerView active />` fonctionner (plusieurs appelants et tests le
+   * montent ainsi). Fournie, elle prend la main — c'est ce qui permet le deep-link « va sur le
+   * watchdog » depuis un agent.
    */
   section?: TaskManagerSection
   onSectionChange?: (section: TaskManagerSection) => void

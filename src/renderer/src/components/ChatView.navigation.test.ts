@@ -4,7 +4,6 @@ import { lireSourceDuChatView } from './ChatView.source-complete'
 import { describe, expect, it } from 'vitest'
 
 const source = lireSourceDuChatView()
-const modelsSource = readFileSync(new URL('./AgentsTopologyView.tsx', import.meta.url), 'utf8')
 // Le composer est un composant a part : l invariant de Stop se lit sur les deux.
 const composerSource = readFileSync(new URL('./ChatComposer.tsx', import.meta.url), 'utf8')
 
@@ -49,12 +48,6 @@ describe('navigation pendant une reponse', () => {
     // (2026-11-04), il pose AUSSI l'orchestrateur d'Agents Studio, en un seul endroit.
     expect(source.match(/window\.api\.setRole\(\s*'orchestrator'/g)).toHaveLength(1)
     expect(source).toContain('window.api.conversationSetModel(')
-    expect(modelsSource).not.toContain('window.api.roles()')
-    expect(modelsSource).not.toContain('window.api.setRole(')
-    expect(modelsSource).toContain('window.api.setTopology(')
-    expect(modelsSource).toContain("event.scope === 'roles'")
-    expect(modelsSource).not.toMatch(/function withOrchestratorRole\(/)
-    expect(modelsSource).toContain('replaceTopology(applied.topology)')
   })
 
   it('synchronise le routage live avant de publier une nouvelle selection', () => {

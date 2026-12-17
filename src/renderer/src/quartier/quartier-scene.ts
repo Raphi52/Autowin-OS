@@ -80,7 +80,7 @@ const PIXELS_MAX = 3_200_000
 const ZOOM_MS = 640
 const DESTINATIONS: Readonly<Record<string, string>> = {
   chat: 'chat',
-  agent: 'agent-studio',
+  agent: 'workflows',
   knowledge: 'knowledge',
   observatory: 'observatory',
   task: 'task-manager',

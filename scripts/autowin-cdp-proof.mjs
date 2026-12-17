@@ -38,10 +38,10 @@ const canonicalDestinations = [
     expectedText: 'Conversations'
   },
   {
-    id: 'agent-studio',
-    navSelector: '[data-testid="nav-agent-studio"]',
-    viewSelector: '[data-testid="agent-studio-view"]',
-    expectedText: 'Modèles & topologie'
+    id: 'workflows',
+    navSelector: '[data-testid="nav-workflows"]',
+    viewSelector: '[data-testid="workflows-view"]',
+    expectedText: 'Workflows'
   },
   {
     id: 'knowledge',

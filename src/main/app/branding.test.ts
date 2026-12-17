@@ -171,7 +171,7 @@ describe('identite Autowin OS', () => {
     expect(proof).toContain('ecrireSousDepot(jsonOutput')
     expect(chat).toContain('data-testid="chat-view"')
     expect(observatory).toContain('data-testid="observatory-view"')
-    for (const id of ['chat', 'agent-studio', 'knowledge', 'observatory', 'settings']) {
+    for (const id of ['chat', 'workflows', 'knowledge', 'observatory', 'settings']) {
       expect(proof).toContain(`[data-testid="nav-${id}"]`)
       expect(proof).toContain(`[data-testid="${id}-view"]`)
     }

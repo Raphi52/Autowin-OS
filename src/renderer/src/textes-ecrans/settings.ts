@@ -194,37 +194,12 @@ export const TEXTES_FR = {
   'routeur.reauth.gemini':
     'Gemini passe par Antigravity CLI (agy) — « Se reconnecter » l’installe s’il manque, puis ouvre la connexion Google dans ton navigateur ; une fois connecté, clique « Tester ».',
 
-  // — RouterView : en-tête, modèle du chat et des petites tâches
+  // — RouterView : en-tête et modèle du chat
   'routeur.eyebrow': 'Providers et modèles connectés',
   'routeur.titre': 'Routeur',
   'routeur.description': 'Choisis les providers et modèles utilisés par chaque rôle.',
   'routeur.defaut.titre': 'Modèle par défaut du chat',
   'routeur.defaut.aide': 'le provider/modèle qui répond quand tu écris dans le Chat',
-  'routeur.petites.titre': 'Modèle des petites tâches',
-  'routeur.petites.aide':
-    'choix du workflow · deux lectures · rangement du premier message · arbitrage d’une dérive',
-  'routeur.petites.regle': 'Réglé',
-  'routeur.petites.parDefaut': 'Par défaut',
-  'routeur.petites.application':
-    'S’applique au prochain choix de workflow, aux deux lectures, au rangement du premier message et à l’arbitrage d’une dérive.',
-  'routeur.petites.nonRegle': 'Non réglé : Opus par défaut, en effort low.',
-  'routeur.petites.revenir': 'Revenir au défaut (Opus)',
-  'routeur.petites.routage.libelle': 'Les questions du chat passent par ce modèle',
-  'routeur.petites.routage.aide':
-    'Une question sans action (« que vaut… », « où est… ») part sur ce modèle, moins cher. Toute demande d’action reste sur le modèle du chat. Décochée, tout le chat reste sur son modèle. Le modèle léger garde tous les outils du chat.',
-  'routeur.petites.couvre.titre': 'Ce que ça couvre',
-  'routeur.petites.couvre.couvre': 'Couvre',
-  'routeur.petites.couvre.pendant': 'Pendant un travail',
-  'routeur.petites.couvre.horsChamp': 'Ne couvre pas',
-  'routeur.petites.couvre.nonRegle': 'Non réglé',
-  'routeur.petites.couvre.texteCouvre':
-    'Les **choix courts** à une seule réponse, sans outil : **choisir le workflow** d’une demande dans ta liste, les **deux lectures** de chaque message (la lecture retenue, et une question seulement si deux lectures sont à égalité), le **rangement du premier message** d’un fil dans son projet.',
-  'routeur.petites.couvre.textePendant':
-    'Il **arbitre une dérive** (continuer ou s’arrêter), **relit à froid le cadrage** avant le build, **écrit le message de commit** quand l’app publie seule un fil fini, et **condense une note du Brain** avant de la donner au fil.',
-  'routeur.petites.couvre.texteHorsChamp':
-    'Les **réponses du chat** et l’écriture d’un **nouveau workflow** (Orchestrateur), le travail lui-même (**Sous-agents**).',
-  'routeur.petites.couvre.texteNonRegle':
-    '**Opus** en effort low quand le chat est sur Claude ; sinon le **modèle du chat**, en effort low.',
 
   // — RouterView : carte d'un provider et comptes Claude
   'routeur.dernierTest': 'Dernier test : {statut}',
@@ -523,31 +498,6 @@ export const TEXTES_EN: Record<CleSettings, string> = {
   'routeur.description': 'Choose the providers and models each role uses.',
   'routeur.defaut.titre': 'Chat default model',
   'routeur.defaut.aide': 'the provider/model that answers when you write in the Chat',
-  'routeur.petites.titre': 'Small-tasks model',
-  'routeur.petites.aide':
-    'workflow choice · two readings · filing of the first message · drift arbitration',
-  'routeur.petites.regle': 'Set',
-  'routeur.petites.parDefaut': 'Default',
-  'routeur.petites.application':
-    'Applies to the next workflow choice, to the two readings, to the filing of the first message and to drift arbitration.',
-  'routeur.petites.nonRegle': 'Not set: Opus by default, at low effort.',
-  'routeur.petites.revenir': 'Back to the default (Opus)',
-  'routeur.petites.routage.libelle': 'Chat questions go to this model',
-  'routeur.petites.routage.aide':
-    'A question with no action (“what is…”, “where is…”) goes to this model, which costs less. Any action request stays on the chat model. Unticked, the whole chat stays on its model. The light model keeps all the chat’s tools.',
-  'routeur.petites.couvre.titre': 'What it covers',
-  'routeur.petites.couvre.couvre': 'Covers',
-  'routeur.petites.couvre.pendant': 'During a job',
-  'routeur.petites.couvre.horsChamp': 'Does not cover',
-  'routeur.petites.couvre.nonRegle': 'Not set',
-  'routeur.petites.couvre.texteCouvre':
-    'The **short choices** with a single answer and no tool: **picking the workflow** of a request from your list, the **two readings** of each message (the reading kept, and a question only when two readings are tied), **filing the first message** of a thread under its project.',
-  'routeur.petites.couvre.textePendant':
-    'It **arbitrates a drift** (carry on or stop), **re-reads the framing cold** before the build, **writes the commit message** when the app publishes a finished thread on its own, and **condenses a Brain note** before handing it to the thread.',
-  'routeur.petites.couvre.texteHorsChamp':
-    'The **chat answers** and writing a **new workflow** (Orchestrator), the work itself (**Sub-agents**).',
-  'routeur.petites.couvre.texteNonRegle':
-    '**Opus** at low effort when the chat runs on Claude; otherwise the **chat model**, at low effort.',
 
   'routeur.dernierTest': 'Last test: {statut}',
   'routeur.test': 'Testing…',

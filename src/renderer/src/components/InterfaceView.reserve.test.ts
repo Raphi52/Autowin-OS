@@ -30,8 +30,7 @@ const ECRANS = [
     nom: 'Observatory',
     nomEn: 'Observatory',
     classe: 'observatory-view'
-  },
-  { css: 'AgentsTopologyView.css', nom: 'topologie', nomEn: 'topology', classe: 'agents-topology' }
+  }
 ] as const
 
 const COULEUR_EN_DUR = /#[0-9a-fA-F]{3,8}\b|rgba?\(/g

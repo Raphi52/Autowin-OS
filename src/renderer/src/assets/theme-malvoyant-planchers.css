@@ -1,30 +1,6 @@
 /* GENERE par scripts/gen-malvoyant-planchers.mjs — ne pas editer a la main.
    Plancher de 13px pour tout texte ecrit sous 12px, et texte plein pour tout gris ecrit en dur, themes malvoyants seulement. */
 
-/* components/AgentsTopologyView.css — tailles */
-:root[data-theme^='malvoyant-'] .topology-toolbar p,
-:root[data-theme^='malvoyant-'] .topology-state,
-:root[data-theme^='malvoyant-'] .topology-ligne-role,
-:root[data-theme^='malvoyant-'] .slot-unresolved,
-:root[data-theme^='malvoyant-'] .topology-profile-badge,
-:root[data-theme^='malvoyant-'] .topology-assign-button,
-:root[data-theme^='malvoyant-'] .topology-runtime-limit,
-:root[data-theme^='malvoyant-'] .studio-modeles .agents-topology .topology-toolbar .topology-state,
-:root[data-theme^='malvoyant-'] .studio-modeles .topology-workspace .slot-unresolved,
-:root[data-theme^='malvoyant-'] .studio-modeles .topology-workspace .topology-ligne-role,
-:root[data-theme^='malvoyant-'] .studio-modeles .topology-workspace .router-default > .ce-que-ca-couvre dt,
-:root[data-theme^='malvoyant-'] .studio-modeles.studio-modeles .agents-topology .topology-workspace .topology-runtime-limit {
-  font-size: 13px;
-}
-
-/* components/AgentsTopologyView.css — gris en dur */
-:root[data-theme^='malvoyant-'] .agents-topology-loading,
-:root[data-theme^='malvoyant-'] .theme-serious .topology-profiles,
-:root[data-theme^='malvoyant-'] .theme-serious .topology-assign-button,
-:root[data-theme^='malvoyant-'] .theme-serious .topology-toolbar p {
-  color: var(--text);
-}
-
 /* components/ArtifactPreview.css — tailles */
 :root[data-theme^='malvoyant-'] .artifact-preview__header,
 :root[data-theme^='malvoyant-'] .artifact-preview__footer,
@@ -197,13 +173,6 @@
 
 /* components/CarteDesBesoinsView.css — tailles */
 :root[data-theme^='malvoyant-'] .besoins-section {
-  font-size: 13px;
-}
-
-/* components/CeQueCaCouvre.css — tailles */
-:root[data-theme^='malvoyant-'] .ce-que-ca-couvre > .ce-que-ca-couvre-titre,
-:root[data-theme^='malvoyant-'] .ce-que-ca-couvre dt,
-:root[data-theme^='malvoyant-'] .ce-que-ca-couvre dd {
   font-size: 13px;
 }
 
@@ -785,12 +754,6 @@
 :root[data-theme^='malvoyant-'] .model-quota-reset button,
 :root[data-theme^='malvoyant-'] .model-quota-reset-message {
   color: var(--text);
-}
-
-/* components/ModeleDeroulant.css — tailles */
-:root[data-theme^='malvoyant-'] .modele-deroulant .modele-deroulant-barre > em,
-:root[data-theme^='malvoyant-'] .modele-deroulant .modele-deroulant-etat {
-  font-size: 13px;
 }
 
 /* components/NavigateurIntegre.css — tailles */

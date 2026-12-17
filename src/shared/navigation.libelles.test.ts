@@ -31,9 +31,15 @@ describe('resolveAppLocation — le nom AFFICHÉ est une adresse valide', () => 
   it('garde l’identifiant canonique et les alias existants intacts', () => {
     expect(resolveAppLocation('worktree').destination).toBe('worktree')
     expect(resolveAppLocation('chat').destination).toBe('chat')
-    expect(resolveAppLocation('agents')).toMatchObject({
-      destination: 'agent-studio',
-      section: 'topology'
+    expect(resolveAppLocation('agents')).toEqual({
+      destination: 'workflows'
+    })
+    expect(resolveAppLocation('agent-studio')).toEqual({
+      destination: 'workflows'
+    })
+    expect(resolveAppLocation('models')).toEqual({
+      destination: 'settings',
+      section: 'routing'
     })
   })
 

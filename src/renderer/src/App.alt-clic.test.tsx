@@ -19,7 +19,7 @@ vi.mock('./components/ChatView', () => ({
 }))
 vi.mock('./components/ObservatoryView', () => ({ ObservatoryView: () => null }))
 vi.mock('./components/TicketsView', () => ({ TicketsView: () => null }))
-vi.mock('./components/AgentStudioView', () => ({ AgentStudioView: () => null }))
+vi.mock('./components/WorkflowProfilesView', () => ({ WorkflowProfilesView: () => null }))
 vi.mock('./components/KnowledgeView', () => ({ KnowledgeView: () => null }))
 vi.mock('./components/SettingsView', () => ({
   SettingsView: () =>

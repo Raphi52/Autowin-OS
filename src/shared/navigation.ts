@@ -1,7 +1,7 @@
 export const APP_DESTINATIONS = [
   { id: 'accueil', label: 'Accueil', icon: '🏠' },
   { id: 'chat', label: 'Chat', icon: '💬' },
-  { id: 'agent-studio', label: 'Agent Studio', icon: '🤖' },
+  { id: 'workflows', label: 'Workflows', icon: '⚡' },
   { id: 'knowledge', label: 'Knowledge', icon: '🧠' },
   { id: 'observatory', label: 'Observatory', icon: '🔭' },
   { id: 'task-manager', label: 'Task Manager', icon: '◷' },
@@ -29,12 +29,6 @@ export const APP_DESTINATIONS = [
 ] as const
 
 export type AppDestination = (typeof APP_DESTINATIONS)[number]['id']
-/**
- * Routage n'est plus une section d'Agent Studio : il vit dans Settings depuis la demande
- * (2026-10-15, « la view Routage il faut la mettre dans Settings »). Connexion des providers, compte
- * actif, modèle par défaut : ce sont des REGLAGES de l'application, pas l'atelier des rôles.
- */
-export type AgentStudioSection = 'topology' | 'workflows'
 export type SettingsSection =
   // Les capacités, UNE section par registre (2026-10-23 : « sépare la partie avec 4 mots
   // en 4 views ») : elles formaient un seul écran « Skills · Hooks · Gates · Mods · Tools » à onglets
@@ -88,8 +82,7 @@ export type BoardSection = 'demandes' | 'tickets' | 'recherche'
 
 export interface AppLocation {
   destination: AppDestination
-  section?:
-    AgentStudioSection | SettingsSection | TaskManagerSection | WorktreeSection | BoardSection
+  section?: SettingsSection | TaskManagerSection | WorktreeSection | BoardSection
   /** Panneau à ouvrir en arrivant : les Bureaux cachés vivent dans le chat. */
   panneau?: 'bureaux-caches'
   /**
@@ -115,9 +108,15 @@ const LEGACY_DESTINATIONS: Readonly<Record<string, AppDestination>> = {
   memory: 'knowledge',
   graph: 'knowledge',
   brain: 'knowledge',
-  agents: 'agent-studio',
-  roles: 'agent-studio',
-  models: 'agent-studio',
+  'agent-studio': 'workflows',
+  'agent studio': 'workflows',
+  agents: 'workflows',
+  workflow: 'workflows',
+  workflows: 'workflows',
+  run: 'workflows',
+  runs: 'workflows',
+  roles: 'settings',
+  models: 'settings',
   router: 'settings',
   routeur: 'settings',
   routage: 'settings',
@@ -195,22 +194,23 @@ const LEGACY_LOCATIONS: Readonly<Record<string, AppLocation>> = {
   'recherche du board': { destination: 'besoins', section: 'recherche' },
   'recherche board': { destination: 'besoins', section: 'recherche' },
   'board search': { destination: 'besoins', section: 'recherche' },
-  agents: { destination: 'agent-studio', section: 'topology' },
-  roles: { destination: 'agent-studio', section: 'topology' },
-  models: { destination: 'agent-studio', section: 'topology' },
-  // Routage vit dans Settings : les anciens noms y aboutissent, sans quoi « va sur le
-  // routeur » ouvrirait Agent Studio sur une section qui n'existe plus.
+  // L'ancien écran Agent Studio est remplacé par « Workflows » dans le menu de gauche ; les
+  // réglages modèles/rôles sont redirigés vers Settings > Routage.
+  'agent-studio': { destination: 'workflows' },
+  'agent studio': { destination: 'workflows' },
+  agents: { destination: 'workflows' },
+  roles: { destination: 'settings', section: 'routing' },
+  models: { destination: 'settings', section: 'routing' },
+  // Routage vit dans Settings : les anciens noms y aboutissent directement.
   router: { destination: 'settings', section: 'routing' },
   routeur: { destination: 'settings', section: 'routing' },
   routage: { destination: 'settings', section: 'routing' },
   routing: { destination: 'settings', section: 'routing' },
-  // La vue Workflows est une SECTION d'Agent Studio, pas une destination : sans ces entrées,
-  // « va sur Workflows » retombait en silence sur le chat (constaté le 2026-09-17, un agent a cru
-  // avoir navigué). Les RUN.md s'y lisent, un agent les adresse aussi par « runs ».
-  workflows: { destination: 'agent-studio', section: 'workflows' },
-  workflow: { destination: 'agent-studio', section: 'workflows' },
-  runs: { destination: 'agent-studio', section: 'workflows' },
-  run: { destination: 'agent-studio', section: 'workflows' },
+  // Workflows est désormais une destination directe ; « workflow », « run » et « runs » y mènent aussi.
+  workflows: { destination: 'workflows' },
+  workflow: { destination: 'workflows' },
+  runs: { destination: 'workflows' },
+  run: { destination: 'workflows' },
   capabilities: { destination: 'settings', section: 'capabilities' },
   skills: { destination: 'settings', section: 'capabilities' },
   // Chaque registre a sa section : « va sur les hooks » ouvre les hooks, plus l'écran
@@ -257,8 +257,8 @@ function isAppDestination(value: string): value is AppDestination {
 /**
  * Le nom AFFICHE est une adresse valide.
  *
- * Un agent qui pilote l'app lit la barre laterale : il connait « Worktrees » et « Agent Studio », pas
- * `worktree` ni `agent-studio`. Ces libelles retombaient sur `chat`, donc la navigation echouait en
+ * Un agent qui pilote l'app lit la barre laterale : il connait « Worktrees » et « Task Manager », pas
+ * `worktree` ni `task-manager`. Ces libelles retombaient sur `chat`, donc la navigation echouait en
  * silence (mesure du 2026-08-26, deux libelles sur neuf inatteignables). L'index est DERIVE de
  * `APP_DESTINATIONS` : ajouter une destination l'y inscrit sans liste a maintenir en double.
  *

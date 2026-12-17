@@ -87,7 +87,7 @@ describe('theme Nebuleuse de verre', () => {
     expect(vertsHorsTheme).toEqual([])
     // Preuve que les verts des composants SONT transposes — une couche sans aucune sortie verte
     // passerait le controle ci-dessus : un vert franc (#34d399), un turquoise (#4fc8b8) et un vert
-    // de texte (#6be0aa, badge « Enregistré » d'Agent Studio) ressortent tous au vert du theme.
+    // de texte (#6ad39b, badge « Authentifié » du routeur) ressortent tous au vert du theme.
     const valeurs = new Map<string, string>()
     postcss.parse(genere).walkDecls((decl) => {
       for (const selecteur of (decl.parent as postcss.Rule).selectors ?? []) {
@@ -98,7 +98,7 @@ describe('theme Nebuleuse de verre', () => {
     expect(valeurs.get(`${PREFIXE} .observatory-event.is-tool-call > i | color`)).toBe(
       'rgb(0, 255, 85)'
     )
-    expect(valeurs.get(`${PREFIXE} .topology-state | color`)).toBe('rgb(0, 255, 85)')
+    expect(valeurs.get(`${PREFIXE} .router-badge.is-authenticated | color`)).toBe('rgb(0, 255, 85)')
     // Les jetons d'etat ecrits a la main suivent le meme vert.
     const main = lire('./theme-nebuleuse-verre.css')
     expect(main).toContain('--ok: #00ff55;')
