@@ -11,6 +11,7 @@ import {
 import type { ClaudeResetClaimResult, ClaudeResetsStatus } from '../../../shared/claude-resets'
 import { quotaGradientColor } from './quota-gradient'
 import type { OrchestratorAccounts } from './OrchestratorModelSelector'
+import { ComptesChatgpt } from './ComptesChatgpt'
 import { ComptesGemini } from './ComptesGemini'
 import { MargesDesComptes } from './MargesDesComptes'
 import { useFournisseurAffiche } from './fournisseur-affiche'
@@ -233,6 +234,7 @@ export function ModelQuotaIndicator({
   fil = null,
   comptes,
   comptesGemini = false,
+  comptesChatgpt = comptesGemini,
   lireLeCompteChoisi = true
 }: {
   /** Le fournisseur du modèle choisi pour le fil (pas celui d'un sous-agent en train de répondre). */
@@ -243,6 +245,11 @@ export function ModelQuotaIndicator({
   comptes?: OrchestratorAccounts
   /** Vrai = sous l'onglet Gemini, les comptes Gemini de CE poste (absent dans le fil d'un collègue). */
   comptesGemini?: boolean
+  /**
+   * Vrai = sous l'onglet ChatGPT, les comptes ChatGPT de CE poste (absent dans le fil d'un collègue).
+   * Par défaut identique à `comptesGemini`, qui dit déjà que ce sont les comptes de ce poste.
+   */
+  comptesChatgpt?: boolean
   /**
    * Faux : les puces sont les comptes d'un AUTRE poste (le fil d'un collègue). La barre lit alors
    * mes quotas, jamais ceux d'un compte de ce poste qui porterait le même identifiant.
@@ -615,6 +622,9 @@ export function ModelQuotaIndicator({
                   </p>
                 )}
               </div>
+            )}
+            {affiche === 'codex' && comptesChatgpt && (
+              <ComptesChatgpt idTest="model-quota-chatgpt" />
             )}
             {affiche === 'agy' && comptesGemini && <ComptesGemini idTest="model-quota-gemini" />}
             {error && <p className="model-quota-error">{error}</p>}

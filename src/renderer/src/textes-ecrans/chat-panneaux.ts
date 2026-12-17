@@ -5,7 +5,7 @@ import { langueCourante } from '../langue'
  * TEXTES — CHAT — CONTRÔLE DE SOURCE, MODÈLES, QUOTAS ET COÛT (traduction anglaise, 2026-10-27).
  *
  * Écrans couverts : SourceControlPane, TravauxNonPublies, ProjectPane, ModelQuotaIndicator, ModelActivityLogPane,
- * OrchestratorModelSelector, ModelEffortMatrix, ComptesGemini, ContextGaugeIndicator, ConversationCostIndicator.
+ * OrchestratorModelSelector, ModelEffortMatrix, ComptesChatgpt, ComptesGemini, ContextGaugeIndicator, ConversationCostIndicator.
  *
  * Une table par groupe d'écrans pour que les lots de traduction, menés en même temps, n'écrivent
  * jamais dans le même fichier. Règles communes, vérifiées par `tables.test.ts` : le FRANÇAIS fait
@@ -286,6 +286,13 @@ export const TEXTES_FR = {
   'quota.marges.relais': 'a pris le relais au dernier appel',
   'quota.marges.aide':
     'Compte vide ou presque : la suite part seule sur un autre compte du même modèle, puis sur Claude, puis sur ChatGPT.',
+
+  // ComptesChatgpt.tsx — un seul compte ChatGPT actif pour toute l'application
+  'comptesChatgpt.titre': 'Compte ChatGPT de toute l’application',
+  'comptesChatgpt.aide':
+    'Un seul compte ChatGPT sert toute l’application : en changer ici le change pour toutes les conversations, dès leur prochain tour ChatGPT.',
+  'comptesChatgpt.lecture': 'Lecture des comptes ChatGPT…',
+  'comptesChatgpt.ajouter': '+ Ajouter un compte',
 
   // ComptesGemini.tsx — un seul compte Gemini actif pour toute l'application
   'comptesGemini.titre': 'Compte Gemini de toute l’application',
@@ -767,6 +774,13 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'quota.marges.relais': 'took over on the last call',
   'quota.marges.aide':
     'Account empty or almost: the work carries on by itself on another account with the same model, then on Claude, then on ChatGPT.',
+
+  // ComptesChatgpt.tsx — a single active ChatGPT account for the whole app
+  'comptesChatgpt.titre': 'ChatGPT account for the whole app',
+  'comptesChatgpt.aide':
+    'A single ChatGPT account serves the whole app: switching it here switches it for every conversation, from its next ChatGPT turn.',
+  'comptesChatgpt.lecture': 'Reading ChatGPT accounts…',
+  'comptesChatgpt.ajouter': '+ Add an account',
 
   // ComptesGemini.tsx — a single active Gemini account for the whole app
   'comptesGemini.titre': 'Gemini account for the whole app',

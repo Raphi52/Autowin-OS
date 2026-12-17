@@ -188,6 +188,14 @@ describe('OrchestratorModelSelector — comptes de l’onglet ouvert', () => {
       reasoningEfforts: ['medium', 'high'],
       defaultReasoningEffort: 'medium'
     },
+    {
+      id: 'codex:terra',
+      provider: 'codex',
+      model: 'terra',
+      label: 'GPT Terra',
+      reasoningEfforts: ['medium', 'high'],
+      defaultReasoningEffort: 'medium'
+    },
     { id: 'agy:hydrogen', provider: 'agy', model: 'hydrogen', label: 'Gemini Hydrogen' }
   ]
   const comptesClaude = {
@@ -201,6 +209,25 @@ describe('OrchestratorModelSelector — comptes de l’onglet ouvert', () => {
     error: null,
     onSelect: () => {}
   }
+  const chargeChatgpt = (actif: string) => ({
+    activeId: actif,
+    accounts: [
+      {
+        id: 'default',
+        displayName: 'perso@exemple.fr',
+        tier: 'plus',
+        email: 'perso@exemple.fr',
+        active: actif === 'default'
+      },
+      {
+        id: 'compte-2',
+        displayName: 'pro@exemple.fr',
+        tier: 'pro',
+        email: 'pro@exemple.fr',
+        active: actif === 'compte-2'
+      }
+    ]
+  })
   const chargeGemini = (actif: string, addPending = false) => ({
     activeId: actif,
     addPending,
@@ -225,6 +252,9 @@ describe('OrchestratorModelSelector — comptes de l’onglet ouvert', () => {
   const poserApi = (surcharges: Record<string, unknown> = {}) => {
     const ecouteurs: Array<(e: { type: string; scope?: string }) => void> = []
     const api = {
+      codexAccounts: vi.fn(async () => chargeChatgpt('default')),
+      codexAccountSwitch: vi.fn(async (id: string) => chargeChatgpt(id)),
+      codexAccountAdd: vi.fn(async () => chargeChatgpt('compte-2')),
       agyAccounts: vi.fn(async () => chargeGemini('default')),
       agyAccountSwitch: vi.fn(async (id: string) => chargeGemini(id)),
       agyAccountAdd: vi.fn(async () => chargeGemini('default', true)),
@@ -262,6 +292,11 @@ describe('OrchestratorModelSelector — comptes de l’onglet ouvert', () => {
     return ouvrirMenu(host)
   }
 
+  const ouvrirOngletChatgpt = async (page: HTMLElement): Promise<void> => {
+    await act(async () => {
+      page.querySelector<HTMLButtonElement>('[data-testid="effort-matrix-onglet-codex"]')?.click()
+    })
+  }
   const ouvrirOngletGemini = async (page: HTMLElement): Promise<void> => {
     await act(async () => {
       page.querySelector<HTMLButtonElement>('[data-testid="effort-matrix-onglet-agy"]')?.click()
@@ -461,5 +496,50 @@ describe('OrchestratorModelSelector — comptes de l’onglet ouvert', () => {
     expect(page.querySelector('[data-testid="conv-claude-accounts"]')).toBeNull()
     expect(page.querySelector('[data-testid="conv-gemini-accounts"]')).toBeNull()
     expect(api.agyAccounts).not.toHaveBeenCalled()
+  })
+
+  it('onglet ChatGPT : les comptes ChatGPT, bascule active et relecture des quotas', async () => {
+    const { api } = poserApi()
+    const quotas = vi.fn()
+    window.addEventListener('autowin:quotas-stale', quotas)
+    const page = await monter()
+    await ouvrirOngletChatgpt(page)
+
+    expect(page.querySelector('[data-testid="conv-claude-accounts"]')).toBeNull()
+    expect(page.querySelector('[data-testid="conv-gemini-accounts"]')).toBeNull()
+    expect(page.querySelector('[data-testid="conv-chatgpt-accounts"]')).not.toBeNull()
+    expect(
+      page
+        .querySelector('[data-testid="conv-chatgpt-account-default"]')
+        ?.getAttribute('aria-pressed')
+    ).toBe('true')
+    expect(
+      page.querySelector('[data-testid="conv-chatgpt-account-compte-2"] em.router-account-tier')
+        ?.textContent
+    ).toBe('pro')
+
+    await act(async () => {
+      page
+        .querySelector<HTMLButtonElement>('[data-testid="conv-chatgpt-account-compte-2"]')
+        ?.click()
+    })
+    window.removeEventListener('autowin:quotas-stale', quotas)
+
+    expect(api.codexAccountSwitch).toHaveBeenCalledWith('compte-2')
+    expect(
+      page
+        .querySelector('[data-testid="conv-chatgpt-account-compte-2"]')
+        ?.getAttribute('aria-pressed')
+    ).toBe('true')
+    expect(quotas).toHaveBeenCalled()
+  })
+
+  it('sans comptesGemini (fil d’un collègue, Routage) : onglet ChatGPT sans aucun compte', async () => {
+    const { api } = poserApi()
+    const page = await monter({ comptesGemini: false })
+    await ouvrirOngletChatgpt(page)
+
+    expect(page.querySelector('[data-testid="conv-chatgpt-accounts"]')).toBeNull()
+    expect(api.codexAccounts).not.toHaveBeenCalled()
   })
 })

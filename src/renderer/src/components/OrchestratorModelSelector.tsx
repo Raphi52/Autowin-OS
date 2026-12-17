@@ -6,6 +6,7 @@ import {
   type RuntimeModel
 } from './chat-view-model'
 import { ModelEffortMatrix, ongletDeLaMatrice, type ModelEffortRow } from './ModelEffortMatrix'
+import { ComptesChatgpt } from './ComptesChatgpt'
 import { ComptesGemini } from './ComptesGemini'
 import { useFournisseurAffiche } from './fournisseur-affiche'
 import { effortLabel } from './model-effort-labels'
@@ -109,6 +110,7 @@ export function OrchestratorModelSelector({
   onSelect,
   comptes,
   comptesGemini = false,
+  comptesChatgpt = comptesGemini,
   ouverture = 'haut',
   defaut,
   sousAgents,
@@ -134,6 +136,11 @@ export function OrchestratorModelSelector({
    * le fil d'un collègue tourne sur son poste, et Routage a ses propres cartes.
    */
   comptesGemini?: boolean
+  /**
+   * Vrai = sous l'onglet ChatGPT, les comptes ChatGPT de CE poste (`ComptesChatgpt`). Par défaut
+   * identique à `comptesGemini`, qui dit déjà que ce sont les comptes de ce poste.
+   */
+  comptesChatgpt?: boolean
   /**
    * Sens d'ouverture du menu flottant. `haut` (défaut) : posé AU-DESSUS du bouton, comme dans la
    * barre de saisie d'avant. `bas` : sous le bouton — obligatoire en tête de conversation, où un
@@ -685,6 +692,9 @@ export function OrchestratorModelSelector({
                 )}
                 <p className="router-hint">{t('selecteur.compte.aide')}</p>
               </div>
+            )}
+            {!enSousAgents && comptesChatgpt && fournisseurDesComptes === 'codex' && (
+              <ComptesChatgpt idTest="conv-chatgpt" />
             )}
             {!enSousAgents && comptesGemini && fournisseurDesComptes === 'agy' && (
               <ComptesGemini idTest="conv-gemini" />

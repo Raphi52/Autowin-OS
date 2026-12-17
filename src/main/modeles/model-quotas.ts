@@ -927,13 +927,24 @@ async function claudeLocalQuota(home: string, now: number): Promise<ProviderQuot
 }
 
 // Les tours --ephemeral ne laissent pas de journal et les anciens peuvent être compressés.
-// Les demandes simultanées (ouverture de la fenêtre, retour au premier plan) partagent la lecture.
-let codexEnVol: Promise<CodexRateLimitsResponse> | undefined
-function quotaCodexConnecte(): Promise<CodexRateLimitsResponse> {
-  codexEnVol ??= readCodexRateLimits().finally(() => {
-    codexEnVol = undefined
+// Les demandes simultanées sur UN MÊME compte partagent la lecture ; changer de compte lance sa
+// propre sonde au lieu de réutiliser celle du compte quitté encore en vol.
+const codexEnVol = new Map<string, Promise<CodexRateLimitsResponse>>()
+export function quotaCodexConnecte(
+  dossier: string | undefined,
+  lire: (options: {
+    env: NodeJS.ProcessEnv
+  }) => Promise<CodexRateLimitsResponse> = readCodexRateLimits
+): Promise<CodexRateLimitsResponse> {
+  const cle = cleDeCompte(dossier)
+  const existante = codexEnVol.get(cle)
+  if (existante) return existante
+  const env = withCodexAccountEnv(process.env, dossier ? { [VARIABLE_COMPTE_CODEX]: dossier } : {})
+  const requete = lire({ env }).finally(() => {
+    if (codexEnVol.get(cle) === requete) codexEnVol.delete(cle)
   })
-  return codexEnVol
+  codexEnVol.set(cle, requete)
+  return requete
 }
 
 /**
@@ -1470,7 +1481,13 @@ export async function getModelQuotaSnapshot(
   } = {}
 ): Promise<ModelQuotaSnapshot> {
   const now = options.now ?? Date.now()
-  if (!options.force && cached && cached.expiresAt > now && !options.compteClaude) {
+  if (
+    !options.force &&
+    cached &&
+    cached.expiresAt > now &&
+    cached.revision === revisionDesComptes &&
+    !options.compteClaude
+  ) {
     if (quotasServicesHttp.size === 0) return cached.value
     return buildModelQuotaSnapshot(
       models,
@@ -1484,17 +1501,18 @@ export async function getModelQuotaSnapshot(
     )
   }
   const home = options.home ?? homedir()
+  const dossierCodex = codexAccountEnv()[VARIABLE_COMPTE_CODEX]
   const lireCodex =
     options.codexRateLimitsFn ??
     (options.home === undefined && models.some((m) => m.provider === 'codex')
-      ? quotaCodexConnecte
+      ? () => quotaCodexConnecte(dossierCodex)
       : undefined)
   if (options.compteClaude) {
     const { compteClaude, ...reste } = options
     const codex =
-      !options.force && cached && cached.expiresAt > now
+      !options.force && cached && cached.expiresAt > now && cached.revision === revisionDesComptes
         ? cached.codex
-        : await codexQuota(home, now, lireCodex, codexAccountEnv()[VARIABLE_COMPTE_CODEX])
+        : await codexQuota(home, now, lireCodex, dossierCodex)
     return releveDuCompteChoisi(models, compteClaude.configDir, codex, cached?.agy, {
       ...reste,
       now
@@ -1510,7 +1528,7 @@ export async function getModelQuotaSnapshot(
       now,
       options.renouvelerSession ?? renouvellementSession
     ),
-    codexQuota(home, now, lireCodex, codexAccountEnv()[VARIABLE_COMPTE_CODEX]),
+    codexQuota(home, now, lireCodex, dossierCodex),
     aDesModelesAgy ? agyQuota(now, { agyUsageFn: options.agyUsageFn }) : Promise.resolve(undefined),
     sonderQuotasServicesHttp(options.fetchFn ?? fetch, now)
   ])

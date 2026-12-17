@@ -625,6 +625,18 @@ describe('indicateur de quotas — comptes de l’onglet ouvert', () => {
     observedAt: '2026-12-13T08:00:00.000Z',
     windows: [{ id: 'five-hour', label: '5 h', usedPercent: 40, remainingPercent: 60 }]
   })
+  const chargeChatgpt = (actif: string) => ({
+    activeId: actif,
+    accounts: [
+      {
+        id: 'default',
+        displayName: 'perso@exemple.fr',
+        tier: 'plus',
+        active: actif === 'default'
+      },
+      { id: 'compte-2', displayName: 'pro@exemple.fr', tier: 'pro', active: actif === 'compte-2' }
+    ]
+  })
   const chargeGemini = (actif: string) => ({
     activeId: actif,
     addPending: false,
@@ -652,8 +664,11 @@ describe('indicateur de quotas — comptes de l’onglet ouvert', () => {
       modelQuotas: vi.fn(async () => ({
         observedAt: '2026-12-13T08:00:00.000Z',
         summary: { remainingPercent: 60, status: 'healthy' },
-        models: [quota('claude', 'Claude Opus'), quota('agy', 'Gemini')]
+        models: [quota('claude', 'Claude Opus'), quota('codex', 'ChatGPT'), quota('agy', 'Gemini')]
       })),
+      codexAccounts: vi.fn(async () => chargeChatgpt('default')),
+      codexAccountSwitch: vi.fn(async (id: string) => chargeChatgpt(id)),
+      codexAccountAdd: vi.fn(async () => chargeChatgpt('default')),
       agyAccounts: vi.fn(async () => chargeGemini('default')),
       agyAccountSwitch: vi.fn(async (id: string) => chargeGemini(id)),
       agyAccountAdd: vi.fn(async () => chargeGemini('default')),
@@ -678,6 +693,13 @@ describe('indicateur de quotas — comptes de l’onglet ouvert', () => {
       ;(document.body.querySelector('[data-testid="model-quota-trigger"]') as HTMLElement).click()
     })
     return { api, root }
+  }
+  const ongletChatgpt = async (): Promise<void> => {
+    await act(async () => {
+      ;(
+        document.body.querySelector('[data-testid="model-quota-provider-codex"]') as HTMLElement
+      ).click()
+    })
   }
   const ongletGemini = async (): Promise<void> => {
     await act(async () => {
@@ -768,6 +790,82 @@ describe('indicateur de quotas — comptes de l’onglet ouvert', () => {
     await ongletGemini()
     expect(document.body.querySelector('[data-testid="model-quota-gemini-accounts"]')).toBeNull()
     expect(api.agyAccounts).not.toHaveBeenCalled()
+    await act(async () => root.unmount())
+  })
+
+  it('onglet ChatGPT : les comptes ChatGPT avec leur forfait, plus aucun compte Claude ni Gemini', async () => {
+    const { root } = await monter()
+    await ongletChatgpt()
+    expect(document.body.querySelector('[data-testid="model-quota-accounts"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="model-quota-gemini-accounts"]')).toBeNull()
+    const bloc = document.body.querySelector('[data-testid="model-quota-chatgpt-accounts"]')
+    expect(bloc).not.toBeNull()
+    const actif = document.body.querySelector('[data-testid="model-quota-chatgpt-account-default"]')
+    expect(actif?.classList.contains('router-account-chip')).toBe(true)
+    expect(actif?.getAttribute('aria-pressed')).toBe('true')
+    expect(
+      document.body.querySelector(
+        '[data-testid="model-quota-chatgpt-account-compte-2"] em.router-account-tier'
+      )?.textContent
+    ).toBe('pro')
+    expect(bloc?.textContent).toContain('+ Ajouter un compte')
+    expect(bloc?.textContent).not.toContain('cette conversation')
+    await act(async () => root.unmount())
+  })
+
+  it('bascule ChatGPT : le compte choisi devient actif et la barre relit ses quotas', async () => {
+    const { api, root } = await monter()
+    await ongletChatgpt()
+    const lecturesAvant = api.modelQuotas.mock.calls.length
+    await act(async () => {
+      ;(
+        document.body.querySelector(
+          '[data-testid="model-quota-chatgpt-account-compte-2"]'
+        ) as HTMLElement
+      ).click()
+      await Promise.resolve()
+    })
+    expect(api.codexAccountSwitch).toHaveBeenCalledWith('compte-2')
+    expect(
+      document.body
+        .querySelector('[data-testid="model-quota-chatgpt-account-compte-2"]')
+        ?.getAttribute('aria-pressed')
+    ).toBe('true')
+    expect(api.modelQuotas.mock.calls.length).toBeGreaterThan(lecturesAvant)
+    await act(async () => root.unmount())
+  })
+
+  it('erreur ChatGPT : le refus du processus principal s’affiche tel quel, le compte actif reste', async () => {
+    const refus = 'Compte introuvable : compte-2'
+    const { root } = await monter({
+      codexAccountSwitch: vi.fn(async () => {
+        throw new Error(`Error invoking remote method 'os:codexAccounts:switch': Error: ${refus}`)
+      })
+    })
+    await ongletChatgpt()
+    await act(async () => {
+      ;(
+        document.body.querySelector(
+          '[data-testid="model-quota-chatgpt-account-compte-2"]'
+        ) as HTMLElement
+      ).click()
+    })
+    const erreur = document.body.querySelector('[data-testid="model-quota-chatgpt-account-error"]')
+    expect(erreur?.getAttribute('role')).toBe('alert')
+    expect(erreur?.textContent).toBe(refus)
+    expect(
+      document.body
+        .querySelector('[data-testid="model-quota-chatgpt-account-default"]')
+        ?.getAttribute('aria-pressed')
+    ).toBe('true')
+    await act(async () => root.unmount())
+  })
+
+  it('sans comptesChatgpt (fil d’un collègue) : onglet ChatGPT sans compte', async () => {
+    const { api, root } = await monter({}, false)
+    await ongletChatgpt()
+    expect(document.body.querySelector('[data-testid="model-quota-chatgpt-accounts"]')).toBeNull()
+    expect(api.codexAccounts).not.toHaveBeenCalled()
     await act(async () => root.unmount())
   })
 })

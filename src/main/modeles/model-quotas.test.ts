@@ -17,6 +17,7 @@ import {
   parseClaudeRateLimitHeaders,
   parseClaudePlanUsageHistory,
   quotaClaudeDuCompte,
+  quotaCodexConnecte,
   resetClaudeSessionRenewalForTests,
   resetQuotasParCompteForTests,
   sessionClaudePresente,
@@ -1413,5 +1414,29 @@ describe('mesure datée d’un compte, actif ou non', () => {
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+
+  it('sonde Codex en vol par compte : basculer pendant un relevé lance la sonde du nouveau compte', async () => {
+    let rendrePremier!: (
+      valeur: ReturnType<typeof reponseCodex> extends () => infer R ? Awaited<R> : never
+    ) => void
+    const premier = new Promise<Awaited<ReturnType<ReturnType<typeof reponseCodex>>>>((resolve) => {
+      rendrePremier = resolve
+    })
+    const lire = vi.fn(({ env }: { env: NodeJS.ProcessEnv }) =>
+      env.CODEX_HOME === '/comptes/compte-2' ? reponseCodex(14)() : premier
+    )
+
+    const a1 = quotaCodexConnecte(undefined, lire)
+    const a2 = quotaCodexConnecte(undefined, lire)
+    const b = quotaCodexConnecte('/comptes/compte-2', lire)
+
+    // Même compte : une seule sonde ; autre compte : sa propre sonde, sans attendre le premier.
+    expect(a1).toBe(a2)
+    expect(lire).toHaveBeenCalledTimes(2)
+    expect((await b).rateLimits?.primary).toMatchObject({ usedPercent: 14 })
+
+    rendrePremier(await reponseCodex(98)())
+    expect((await a1).rateLimits?.primary).toMatchObject({ usedPercent: 98 })
   })
 })

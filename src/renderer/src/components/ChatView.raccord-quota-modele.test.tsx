@@ -218,4 +218,47 @@ describe('ChatView — pop-up de quota et pop-up du modèle raccord', () => {
     await popupModele(true)
     expect(parTestId('conv-claude-account-compte-2')?.getAttribute('aria-pressed')).toBe('true')
   })
+
+  it('un compte ChatGPT choisi dans la pop-up de quota : quotas relus et même puce dans celle du modèle', async () => {
+    let actif = 'default'
+    const chargeChatgpt = () => ({
+      activeId: actif,
+      accounts: [
+        {
+          id: 'default',
+          displayName: 'Compte par défaut',
+          tier: 'plus',
+          active: actif === 'default'
+        },
+        { id: 'compte-2', displayName: 'Compte pro', tier: 'pro', active: actif === 'compte-2' }
+      ]
+    })
+    const codexAccountSwitch = vi.fn(async (id: string) => {
+      actif = id
+      return chargeChatgpt()
+    })
+    Object.assign(window.api, {
+      codexAccounts: vi.fn(async () => chargeChatgpt()),
+      codexAccountSwitch,
+      codexAccountAdd: vi.fn(async () => chargeChatgpt())
+    })
+
+    await cliquer(parTestId('model-quota-trigger'))
+    await cliquer(parTestId('model-quota-provider-codex'))
+    expect(parTestId('model-quota-chatgpt-account-default')?.getAttribute('aria-pressed')).toBe(
+      'true'
+    )
+    const lecturesAvant = modelQuotas.mock.calls.length
+    await cliquer(parTestId('model-quota-chatgpt-account-compte-2'))
+
+    expect(codexAccountSwitch).toHaveBeenCalledWith('compte-2')
+    expect(parTestId('model-quota-chatgpt-account-compte-2')?.getAttribute('aria-pressed')).toBe(
+      'true'
+    )
+    expect(modelQuotas.mock.calls.length).toBeGreaterThan(lecturesAvant)
+
+    await popupModele(true)
+    expect(ongletOuvertDuModele()).toBe('codex')
+    expect(parTestId('conv-chatgpt-account-compte-2')?.getAttribute('aria-pressed')).toBe('true')
+  })
 })
