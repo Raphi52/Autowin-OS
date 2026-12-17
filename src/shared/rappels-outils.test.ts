@@ -50,9 +50,14 @@ describe('fichier de règles du dépôt', () => {
 
   // « formatage-de-tout-le-depot » est devenu un REFUS (refusGitDestructeur,
   // garde-git-destructeur.ts), qui passe avant tout rappel : la règle ne pouvait plus se déclencher.
-  it('porte les deux règles d’AGENTS.md qu’aucun garde ne refuse, chacune avec sa source', () => {
-    expect(regles.map((r) => r.id)).toEqual(['conversations-json-direct', 'tsc-p-a-la-main'])
-    for (const r of regles) expect(r.source).toMatch(/AGENTS\.md/)
+  it('porte les deux règles d’AGENTS.md qu’aucun garde ne refuse et celle née d’un fil, chacune avec sa source', () => {
+    expect(regles.map((r) => r.id)).toEqual([
+      'conversations-json-direct',
+      'tsc-p-a-la-main',
+      'push-sans-dossier-principal'
+    ])
+    for (const r of regles.slice(0, 2)) expect(r.source).toMatch(/AGENTS\.md/)
+    expect(regles[2].source).toMatch(/^conv-\d+ /)
   })
 
   it.each(JSON.parse(readFileSync(FICHIER_DU_DEPOT, 'utf8')) as Regle[])(

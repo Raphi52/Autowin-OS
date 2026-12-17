@@ -37,5 +37,23 @@
         { "outil": "Read", "texte": "D:/AutoWinOS/node_modules/typescript/bin/tsc -p" }
       ]
     }
+  },
+  {
+    "id": "push-sans-dossier-principal",
+    "source": "conv-2680 (2026-12-17) : dock publié depuis une copie, dossier principal resté deux versions en arrière, dev.ps1 relancé trois fois pour rien",
+    "outils": "Bash|PowerShell|Monitor",
+    "motif": "\\bgit\\b[^|;&\\n]*\\spush\\b[^|;&\\n]*\\sHEAD:(refs/heads/)?(main|master)\\b",
+    "texte": "Ce push met la version en ligne, il ne fait PAS avancer le dossier principal du dépôt : ce que l'utilisateur y lance (script de dev, serveur, application) reste sur l'ancienne version. Fais-le avancer toi-même tout de suite : `git -C <dossier principal> -c merge.autoStash=false merge --ff-only origin/<branche>` (git refuse seul si un fichier modifié serait touché), puis vérifie que le dossier porte le changement avant d'écrire « publié ».",
+    "exemples": {
+      "oui": [
+        { "outil": "Bash", "texte": "git push origin HEAD:main 2>&1 | tail -2" },
+        { "outil": "PowerShell", "texte": "git -C $copie push origin HEAD:refs/heads/main" }
+      ],
+      "non": [
+        { "outil": "Bash", "texte": "git push origin HEAD:lot/dock" },
+        { "outil": "Bash", "texte": "git push origin main" },
+        { "outil": "Bash", "texte": "git log origin/main..HEAD" }
+      ]
+    }
   }
 ]
