@@ -71,7 +71,12 @@ describe('cibleDEcritureDansLeDepot — le terminal', () => {
     ['npm run typecheck'],
     ['git stash list'],
     ['echo fini > /dev/null'],
-    ['mkdir -p /tmp/sortie && cp src/a.ts /tmp/sortie/']
+    ['mkdir -p /tmp/sortie && cp src/a.ts /tmp/sortie/'],
+    // conv-2680 (2026-12-17) : le dossier partagé en retard sur ce que le fil venait de publier ne
+    // pouvait pas avancer ; l'utilisateur a relancé son app trois fois sans voir son dock.
+    ['git merge --ff-only origin/main 2>&1 | tail -2; git status -sb | head -6'],
+    ['git -c merge.autoStash=false -C . merge --ff-only origin/main'],
+    ['git merge --ff-only @{u}']
   ])('commande qui n’écrit pas dans le code : %s', (shell) => {
     expect(cible(appel('Bash', { shell }))).toBeUndefined()
   })
@@ -85,6 +90,10 @@ describe('cibleDEcritureDansLeDepot — le terminal', () => {
     ['cp /tmp/a.ts src/a.ts', 'src/a.ts'],
     ['git commit -m "fix" -- src/a.ts', '.'],
     ['git -C . add -A', '.'],
+    ['git merge origin/main', '.'],
+    ['git merge --ff-only ma-branche', '.'],
+    ['git merge --ff-only --autostash origin/main', '.'],
+    ['git pull --ff-only', '.'],
     ['npm install left-pad', 'package.json'],
     ['npx prettier --write src/a.ts', 'src/a.ts'],
     ['grep x src | tee rapport.txt', 'rapport.txt'],

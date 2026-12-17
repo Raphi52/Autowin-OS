@@ -524,9 +524,19 @@ export function cibleDEcritureDansLeDepot(
         }
         const sous = args[i]
         const suite = args.slice(i + 1).filter((a) => !a.startsWith('-'))
+        // Rattraper ce qui est déjà publié n'est pas le travail du fil : il n'y a rien à isoler, et git
+        // refuse seul si la branche a divergé ou si un fichier modifié serait touché. Une branche locale
+        // reste vue (elle contournerait la porte), `--autostash` aussi (il déplace le travail des autres).
+        const rattrape =
+          sous === 'merge' &&
+          args.includes('--ff-only') &&
+          !args.includes('--autostash') &&
+          suite.length === 1 &&
+          /^(origin\/|@\{u(pstream)?\}$)/.test(suite[0])
         if (
           sous &&
           GIT_ECRIT.has(sous) &&
+          !rattrape &&
           !(sous === 'stash' && /^(list|show)$/.test(suite[0] ?? ''))
         )
           absolus.push(ici)
