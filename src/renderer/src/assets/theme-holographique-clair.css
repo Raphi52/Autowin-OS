@@ -3924,7 +3924,6 @@
 :root[data-theme='holographique-clair']
   .shell.theme-serious
   :is(
-    .topology-model,
     .task-manager-row,
     .tests-project > button:first-child,
     .observatory-view .observatory-conversations > button,
@@ -3951,7 +3950,6 @@
 :root[data-theme='holographique-clair']
   .shell.theme-serious
   :is(
-    .topology-model,
     .task-manager-row,
     .tests-project > button:first-child,
     .observatory-view .observatory-conversations > button,
@@ -3994,7 +3992,6 @@
 :root[data-theme='holographique-clair']
   .shell.theme-serious
   :is(
-    .topology-model.is-selected,
     .cockpit-sources > button.is-active,
     .control-row.is-selected,
     .settings-view .control-row.is-selected,
@@ -4028,7 +4025,6 @@
 :root[data-theme='holographique-clair']
   .shell.theme-serious
   :is(
-    .topology-model.is-selected,
     .cockpit-sources > button.is-active,
     .control-row.is-selected,
     .settings-view .control-row.is-selected,
@@ -4088,12 +4084,10 @@
    dernier bouton principal bordeaux (« + Nouvelle tache ») la ou le chat a « Nouveau fil » en
    degrade plein. Regle du theme suivie : le relief des panneaux vient du FOND, jamais des aretes.
    --------------------------------------------------------------------------- */
-/* -- Plaques : les cases a arete deviennent du verre, coins du chat. Un emplacement d'Agent Studio
-      dont le modele est introuvable (`.is-unresolved`) garde son bord d'alerte. */
+/* -- Plaques : les cases a arete deviennent du verre, coins du chat. */
 :root[data-theme='holographique-clair']
   .shell.theme-serious
   :is(
-    .topology-slot:not(.is-unresolved),
     .observatory-view .observatory-metrics > strong,
     .observatory-view .observatory-transcripts button,
     .observatory-view .observatory-diagnostics button,
@@ -4266,7 +4260,6 @@
 :root[data-theme='holographique-clair']
   .shell.theme-serious
   :is(
-    .topology-model.is-selected,
     .cockpit-sources > button.is-active,
     .control-row.is-selected,
     .settings-view .control-row.is-selected,
@@ -4559,7 +4552,6 @@
 :root[data-theme='holographique-clair']
   .shell.theme-serious
   :is(
-    .topology-model.is-selected,
     .cockpit-sources > button.is-active,
     .control-row.is-selected,
     .settings-view .control-row.is-selected,

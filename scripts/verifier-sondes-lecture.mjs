@@ -5,19 +5,19 @@ import { racineDepot } from './racine-depot.mjs'
 import { reserverInstance } from './avec-instance-headless.mjs'
 
 /*
- * SIX PREUVES DE LECTURE, UNE SEULE INSTANCE — et branchees automatiquement.
+ * PREUVES DE LECTURE ET FIXTURES CDP, UNE SEULE INSTANCE — et branchees automatiquement.
  *
- * Ces six sondes n'ecrivent rien : elles ouvrent une vue et verifient ce qui s'affiche (catalogue
- * de modeles, hooks, coquille, bloc Frame d'Agent Studio, rail au-dessus du decor, registre des
- * skills). Chacune coute quelques secondes et n'appelle JAMAIS le modele : leur place est sur le
- * paquet qui vient d'etre construit, pas dans la boucle d'edition.
+ * Les quatre premieres sondes n'ecrivent rien : elles ouvrent une vue et verifient ce qui
+ * s'affiche (hooks, coquille, rail au-dessus du decor, registre des skills). Chacune coute
+ * quelques secondes et n'appelle JAMAIS le modele : leur place est sur le paquet qui vient
+ * d'etre construit, pas dans la boucle d'edition.
  *
  * POURQUOI UN LANCEUR COMMUN : prises une par une, elles demandent chacune une application ouverte
  * et un port. Ce prix — demarrer, deviner le port, arreter — est la raison pour laquelle elles ne
  * tournaient JAMAIS. Mesure du 2026-09-06 : jouees pour la premiere fois depuis des semaines, deux
  * d'entre elles etaient rouges, et pour des defauts du HARNAIS, pas du produit.
  *
- * Une instance, six sondes, un arret garanti. Le premier rouge arrete tout : la sonde suivante
+ * Une instance, toutes les sondes, un arret garanti. Le premier rouge arrete tout : la sonde suivante
  * travaillerait sur une application dont on ne sait plus dans quel etat la precedente l'a laissee.
  */
 const racine = racineDepot()
@@ -26,10 +26,8 @@ const instance = process.env.AUTOWIN_LECTURE_INSTANCE || 'sondes-lecture'
 const portDemande = Number(process.env.AUTOWIN_LECTURE_PORT || 9300)
 
 const SONDES = [
-  'cdp-model-catalog.mjs',
   'cdp-hooks.mjs',
   'cdp-shell-proof.mjs',
-  'cdp-frame-block-proof.mjs',
   'cdp-rail-visible-proof.mjs',
   'cdp-skills-registry.mjs',
   /*
@@ -159,11 +157,11 @@ console.log(`[sondes-lecture] instance « ${instance} » prete sur le port ${por
  *
  * Le lanceur rend `ready` des que le port de pilotage repond — c'est-a-dire des que la fenetre
  * existe, AVANT que React ait monte le rail de navigation. Mesure du 2026-09-06 : la premiere
- * sonde de la file tombait alors sur « Navigation Agent Studio introuvable » et accusait le
- * produit, tandis que la meme sonde passait dix secondes plus tard. Les suivantes, elles, ne
- * voyaient jamais le defaut : la sonde d'avant avait servi d'attente.
+ * sonde de la file tombait alors sur une navigation introuvable et accusait le produit, tandis que
+ * la meme sonde passait dix secondes plus tard. Les suivantes, elles, ne voyaient jamais le defaut :
+ * la sonde d'avant avait servi d'attente.
  *
- * On attend donc ICI, une fois pour les six, que le rail existe reellement.
+ * On attend donc ICI, une fois pour toutes les sondes, que le rail existe reellement.
  */
 await attendreInterfaceMontee()
 

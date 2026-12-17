@@ -586,8 +586,8 @@
   box-shadow: none;
   color: #4e4b42;
 }
-/* Etats (Task Manager, Agent Studio) : pastilles carrees, vert et rouge eteints. */
-:root[data-theme='nier-automata'][data-base='clair'] :is(.task-manager-health, .topology-state) {
+/* Etats (Task Manager) : pastilles carrees, vert et rouge eteints. */
+:root[data-theme='nier-automata'][data-base='clair'] .task-manager-health {
   border: 1px solid rgba(78, 75, 66, 0.4);
   border-radius: 0;
   background: #cdc8b0;
@@ -598,14 +598,8 @@
   border-color: #8a3a2e;
   color: #8a3a2e;
 }
-:root[data-theme='nier-automata'][data-base='clair'] .topology-profiles {
-  border: 1px solid rgba(78, 75, 66, 0.25);
-  border-radius: 0;
-  background: #cdc8b0;
-  box-shadow: none;
-}
 
-/* ---- 11. DERNIERE PASSE : Knowledge, Agent Studio, Task Manager, Tests, menu ------------------- */
+/* ---- 11. DERNIERE PASSE : Knowledge, Task Manager, Tests, menu --------------------------------- */
 /* Knowledge : boutons noirs de l'atelier, pastille orange du compteur. */
 :root[data-theme='nier-automata'][data-base='clair'] :is(.graph-plus__bouton) {
   border: 1px solid rgba(78, 75, 66, 0.4);
@@ -619,14 +613,6 @@
   color: #dad4bb;
 }
 :root[data-theme='nier-automata'][data-base='clair'] .graph-plus__badge {
-  border-radius: 0;
-  background: #4e4b42;
-  box-shadow: none;
-  color: #dad4bb;
-}
-/* Agent Studio : la lettre du fournisseur, violette, devient un carre encre. */
-:root[data-theme='nier-automata'][data-base='clair'] .topology-model-mark {
-  border: 0;
   border-radius: 0;
   background: #4e4b42;
   box-shadow: none;

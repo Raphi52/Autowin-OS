@@ -23,7 +23,7 @@ const dossier = join(racine, 'scripts')
 const VUES = [
   'Accueil',
   'Chat',
-  'Agent Studio',
+  'Workflows',
   'Knowledge',
   'Memory',
   'Observatory',

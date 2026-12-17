@@ -1,36 +1,6 @@
 /**
- * RÈGLES DE VALIDITÉ des preuves CDP (catalogue de modèles, bloc Frame, panneaux, hooks) : une preuve vide échoue au lieu de passer.
+ * RÈGLES DE VALIDITÉ des preuves CDP (hooks, graphe de workflow) : une preuve vide échoue au lieu de passer.
  */
-export function assertModelCatalogProof({ labels }) {
-  if (!Array.isArray(labels) || labels.length === 0) {
-    throw new Error('Preuve CDP invalide : catalogue de modèles vide')
-  }
-}
-
-export function assertFrameBlockProof({ frame }) {
-  if (!frame) throw new Error('Preuve CDP invalide : bloc Frame absent')
-  if (!Number.isInteger(frame.slots) || frame.slots <= 0) {
-    throw new Error('Preuve CDP invalide : bloc Frame sans slot')
-  }
-}
-
-export function assertTerrainPanelProof({ panels }) {
-  const expectedOrder = ['scout', 'frame', 'terrain', 'judge']
-  const composed = Array.isArray(panels)
-    ? panels.filter((panel) => expectedOrder.includes(panel.target))
-    : []
-  const actualOrder = composed.map((panel) => panel.target)
-  if (actualOrder.join(',') !== expectedOrder.join(',')) {
-    throw new Error(
-      `Preuve CDP invalide : ordre des panels ${actualOrder.join(' → ') || 'absent'} au lieu de ${expectedOrder.join(' → ')}`
-    )
-  }
-  const terrain = composed.find((panel) => panel.target === 'terrain')
-  if (!terrain || !Number.isInteger(terrain.slots) || terrain.slots <= 0) {
-    throw new Error('Preuve CDP invalide : bloc Terrain sans slot')
-  }
-}
-
 export function assertHooksProof({ selectedTab, selectedSource, hookCount }) {
   if (!selectedTab?.startsWith('Hooks') || selectedSource !== 'Codex') {
     throw new Error(
