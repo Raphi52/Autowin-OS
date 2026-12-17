@@ -242,7 +242,7 @@ export async function brancheDansLaCopie(
 
 /**
  * DES MESSAGES À LA SUITE DANS UN FIL : le premier part, les autres attendent dans la
- * file du fil, un par tour. C'est le même geste que les lots du scout (`pickRef`), mais
+ * file du fil, un par tour. C'est le même geste que les lots du scout (`pickSuggestion`), mais
  * pour N'IMPORTE QUEL fil, affiché ou non. `filsAvecLotsRef` relâche la file d'un fil quitté, et
  * la marque `lot` la retient après une coupure par la limite d'abonnement (`lots-retenus-quota.ts`).
  */

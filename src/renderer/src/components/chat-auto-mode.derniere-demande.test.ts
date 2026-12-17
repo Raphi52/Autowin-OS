@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { estUnEnvoiDuModeAuto } from '../../../shared/envoi-du-mode-auto'
 import type { Msg } from './chat-view-types'
 import {
   PROMPT_NOUVELLE_CIBLE,
@@ -112,6 +113,73 @@ describe('l’envoi automatique dit qu’il n’a PAS été tapé par l’utilis
     expect(derniereDemandeHumaine([demande(saisie1791317725882)])).toBe(
       "ou t'as mis le projet paper trading ?"
     )
+  })
+})
+
+/**
+ * SEULE UNE PAROLE DE LA PERSONNE PEUT ÊTRE « la dernière demande de l'utilisateur ». Sur 1 049 envois
+ * automatiques réels, 9 citaient un réveil de plan et 3 le réveil d'une surveillance : l'app les
+ * écrit dans le fil au rôle utilisateur, et l'agent les lisait alors comme un choix de la personne.
+ */
+describe('un message écrit par l’app ou par un agent n’est jamais la demande de l’utilisateur', () => {
+  const REVEIL =
+    'RÉVEIL DU PLAN DE LOTS « Outil de suivi » (plan-1a2b3c4d) — 2 faits sur 3.\nLot fini : 2.'
+  const MISSION =
+    'Découpe le lecteur.\n\n---\nLot 2 sur 3 du plan « Outil de suivi », confié par le fil chef conv-12 (plan-1a2b3c4d).\nFichiers prévus pour ce lot : src/a.ts.'
+  const composes: [string, string][] = [
+    ['le réveil d’un plan', REVEIL],
+    ['la mission d’un lot', MISSION],
+    [
+      'l’ordre d’un autre fil',
+      "Ordre de conv-12 (message msg-1a2b3c4d, écrit par l'agent de ce fil avec ecrire_a_un_fil — pas l'utilisateur) :\n\nRelance les tests."
+    ],
+    [
+      'le réveil d’une surveillance',
+      'Un mail vient d’arriver.\n\n--- ÉVÉNEMENT QUI T’A RÉVEILLÉ ---\nObjet : facture\n--- fin de l’événement ---\n\nÉtablis les faits.'
+    ]
+  ]
+  const suite = (fil: Msg[]): string => {
+    const d = deciderRelanceAuto({
+      actif: true,
+      occupe: false,
+      fil,
+      dernierTourTraite: null,
+      dernierPromptEnvoye: null,
+      brouillonPresent: false
+    })
+    return d.action === 'envoyer' ? d.texte : JSON.stringify(d)
+  }
+  const CLOTURE = reponse('✅ Fait\n1. Lot relu.\n\nAUTOWIN_PROMPT_V1: [90] Relance les tests')
+
+  it.each(composes)('%s laisse la place à la vraie demande', (_, compose) => {
+    const fil = [demande('Répare le bouton'), reponse('Plan déposé.'), demande(compose), CLOTURE]
+    expect(derniereDemandeHumaine(fil)).toBe('Répare le bouton')
+    expect(suite(fil)).toContain("dernière demande de l'utilisateur : « Répare le bouton »")
+  })
+
+  it('une ancre déjà écrite qui cite un réveil ne se propage pas', () => {
+    const fil = [
+      demande('Répare le bouton'),
+      reponse('Plan déposé.'),
+      demande(ancrerSurLaDemande('Relis le lot 2', REVEIL)),
+      CLOTURE
+    ]
+    expect(derniereDemandeHumaine(fil)).toBe('Répare le bouton')
+  })
+
+  it.each(composes)('%s seul : l’envoi reste signé, sans prêter de demande', (_, compose) => {
+    const envoye = suite([demande(compose), CLOTURE])
+    expect(envoye).toContain('Relance les tests')
+    expect(envoye).not.toContain("dernière demande de l'utilisateur")
+    expect(envoye).toContain("Ce message n'a PAS été tapé par l'utilisateur")
+    // La signature se relit des deux côtés : compte des tours automatiques, publication, deux lectures.
+    expect(estUnEnvoiDuModeAuto(envoye)).toBe(true)
+    expect(derniereDemandeHumaine([demande(compose), demande(envoye)])).toBeNull()
+  })
+
+  it('une phrase de la personne qui PARLE d’un plan reste sa demande', () => {
+    const texte = 'Pourquoi le réveil du plan de lots n’est pas parti ?'
+    expect(derniereDemandeHumaine([demande(REVEIL), demande(texte)])).toBe(texte)
   })
 })
 

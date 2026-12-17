@@ -7,7 +7,7 @@
 import { growActivee, oublierBilanGrow, bilanGrowAttendu } from '../chat/grow-avant-travail'
 import { faitDuTravailParNature } from '../chat/grow-au-debut'
 import { estUneRepriseAutomatique } from '../chat/relance-taches-de-fond'
-import { estUnPromptDOrdre } from '../conversations/messages-entre-fils-app'
+import { estUnPromptDOrdre } from '../../shared/message-ecrit-par-l-app'
 import { MOTIF_BILAN_GROW } from '../../shared/garde-grow-avant-travail'
 import { estUnMessageDuPlan } from '../../shared/plan-de-lots-messages'
 import type { ContexteDuTour } from './contexte-du-tour'

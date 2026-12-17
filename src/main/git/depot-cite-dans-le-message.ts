@@ -1,12 +1,10 @@
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { estUneRepriseAutomatique } from '../chat/relance-taches-de-fond'
-import { estUnPromptDOrdre } from '../conversations/messages-entre-fils-app'
 import { estUneConsigneDeRedemarrage } from '../app/redemarrage-reprise'
 import { formeDuChemin, memeCheminSurDisque } from '../fichiers/meme-chemin'
-import { estUnMessageDuPlan } from '../../shared/plan-de-lots'
+import { estEcritParLApp } from '../../shared/message-ecrit-par-l-app'
 import { estDansLesDonneesDeLApp } from '../../shared/copie-du-fil'
-import { estUnReveilDeSurveillance } from '../task-manager/watchdog-prompt'
 
 /**
  * LE DEPOT CITE PAR LA DEMANDE — pour aligner le dossier de travail sur ce dont l'utilisateur PARLE.
@@ -71,11 +69,9 @@ function estDedans(enfant: string, parent: string): boolean {
  */
 export function estComposeSansLUtilisateur(message: string): boolean {
   return (
-    estUnPromptDOrdre(message) ||
+    estEcritParLApp(message) ||
     estUneRepriseAutomatique(message) ||
-    estUneConsigneDeRedemarrage(message) ||
-    estUnMessageDuPlan(message) ||
-    estUnReveilDeSurveillance(message)
+    estUneConsigneDeRedemarrage(message)
   )
 }
 

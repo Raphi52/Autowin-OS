@@ -27,7 +27,7 @@ import {
   type TraceDesLectures
 } from '../chat/deux-lectures'
 import { depotPrincipalSurDisque } from '../git/depot-git'
-import { estUnPromptDOrdre } from '../conversations/messages-entre-fils-app'
+import { estUnPromptDOrdre } from '../../shared/message-ecrit-par-l-app'
 import type { Attachment, Message } from '../providers/types'
 import { descriptionsDesCommandes } from './aides-du-tour'
 import type { ExecutionDeCommande } from './commandes-du-tour'

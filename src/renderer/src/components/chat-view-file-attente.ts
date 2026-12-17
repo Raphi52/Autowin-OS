@@ -1,5 +1,6 @@
 import { lotsRetenusParLeQuota } from './lots-retenus-quota'
 import { COMPACT_REQUEST } from '../../../shared/context-gauge'
+import { optionsDeSortieDeFile } from './chat-view-sortie-de-file'
 import type {
   QueuedDirective,
   ChatAttachment,
@@ -161,12 +162,7 @@ export function drainerApresVerrou(ctx: FileAttenteCtx, id: string): void {
   const [tete, ...reste] = queueRef.current.get(id) ?? []
   if (!tete) return
   setConversationQueue(id, reste)
-  void send(tete.text, {
-    keepComposerDraft: true,
-    automatique: true,
-    targetConversationId: id,
-    ...(tete.attachments?.length ? { piecesJointesImposees: tete.attachments } : {})
-  })
+  void send(tete.text, optionsDeSortieDeFile(tete, id))
 }
 
 /**

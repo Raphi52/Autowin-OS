@@ -28,6 +28,7 @@ import type { ModelQuotaSnapshot } from '../../../shared/model-quotas'
 import { estUneRepriseApresQuota } from '../../../shared/reprise-quota'
 import { sansAvisDeLApp } from '../../../shared/echange-du-fil'
 import { ANCRE_DU_MODE_AUTO } from '../../../shared/envoi-du-mode-auto'
+import { estEcritParLApp } from '../../../shared/message-ecrit-par-l-app'
 import { porteLeMarqueurRetraitGc } from '../../../shared/marqueur-retrait-gc'
 import {
   choixCompatibles,
@@ -314,7 +315,8 @@ function optionsChoisies(fil: readonly Msg[], rang: number, choix: string): stri
  * On remonte le fil depuis la fin, et on saute ce qui n'est pas une demande :
  *  - une ORIENTATION tapee pendant un tour : elle precise la demande en cours, elle n'en fonde pas ;
  *  - le tour de releve `PROMPT_NOUVELLE_CIBLE`, envoye sans ancre ;
- *  - un accord nu (« go », « ok », « continue ») : il accepte une suite, il ne la nomme pas.
+ *  - un accord nu (« go », « ok », « continue ») : il accepte une suite, il ne la nomme pas ;
+ *  - un message écrit par l'app ou par un agent (mission, réveil, ordre), même déjà cité par une ancre.
  * Un choix par NUMEROS (« 2 3 4 ») est resolu en texte des options de la question qui le precede.
  *
  * UN ENVOI DU MODE AUTO porte l'ancre (voir `ancrerSurLaDemande`) : l'ancre qu'il porte EST la
@@ -332,8 +334,8 @@ export function derniereDemandeHumaine(fil: readonly Msg[]): string | null {
     const nu = (user.content ?? '').trim()
     if (!nu) continue
     const relue = ANCRE_DEJA_ECRITE.exec(nu)?.[1]?.trim()
-    if (relue) return relue
-    if (estMessageAutomatique(user)) continue
+    if (relue && !estEcritParLApp(relue)) return relue
+    if (estMessageAutomatique(user) || estEcritParLApp(nu)) continue
     if (ACCORD_NU.test(replierAccord(nu))) continue
     if (CHOIX_PAR_NUMEROS.test(nu)) {
       const resolu = optionsChoisies(fil, rang, nu)
@@ -343,6 +345,12 @@ export function derniereDemandeHumaine(fil: readonly Msg[]): string | null {
     return borner(nu)
   }
   return null
+}
+
+/** Le travail confié à ce fil par l'app ou par un agent : jamais une parole de la personne. */
+export function derniereMissionConfiee(fil: readonly Msg[]): string | null {
+  const mission = fil.findLast((m) => m.role === 'user' && estEcritParLApp(m.content))
+  return mission ? borner((mission as Extract<Msg, { role: 'user' }>).content.trim()) : null
 }
 
 /**
@@ -414,12 +422,32 @@ export function ancrerSurLaDemande(texte: string, demande: string | null): strin
    * comme un choix de l'utilisateur tant que rien ne dit le contraire. La phrase vient APRÈS « ». » :
    * `ANCRE_DEJA_ECRITE` et `toursAutoDAffilee` relisent ainsi anciens et nouveaux fils à l'identique.
    */
+  return signerLEnvoi(
+    texte,
+    `dernière demande de l'utilisateur : « ${demande} »`,
+    "Si cette suite s'en éloigne"
+  )
+}
+
+function signerLEnvoi(texte: string, origine: string, derive: string): string {
   return [
     texte,
     '',
-    `(Mode auto — dernière demande de l'utilisateur : « ${demande} ». Ce message n'a PAS été tapé par l'utilisateur : l'agent l'a écrit et le mode auto l'a envoyé seul. Si cette suite s'en éloigne, dis-le et`,
+    `(Mode auto — ${origine}. Ce message n'a PAS été tapé par l'utilisateur : l'agent l'a écrit et le mode auto l'a envoyé seul. ${derive}, dis-le et`,
     'arrête la chaîne au lieu de dériver.)'
   ].join(SAUT_ANCRAGE)
+}
+
+/** Un fil confié par l'app ou par un agent n'a parfois aucune demande à citer : l'envoi le dit, et
+ * garde sa signature. Sans elle, il se relirait comme une frappe de la personne. */
+function ancrerLaSuite(texte: string, fil: readonly Msg[]): string {
+  const demande = derniereDemandeHumaine(fil)
+  if (demande || !derniereMissionConfiee(fil)) return ancrerSurLaDemande(texte, demande)
+  return signerLEnvoi(
+    texte,
+    "aucune demande de l'utilisateur à citer",
+    "Si cette suite s'éloigne de la mission de ce fil"
+  )
 }
 
 export type RaisonArret =
@@ -1663,7 +1691,7 @@ function deciderProposition(
     return arreter('suite-attend-utilisateur')
   const differee = suiteEstDifferee(principale, recommandation)
   const suites = differee ? principale : preparerSuites(lecture, principale)
-  const texte = ancrerSurLaDemande(cible + suites, derniereDemandeHumaine(entree.fil))
+  const texte = ancrerLaSuite(cible + suites, entree.fil)
   return differee
     ? decisionAttente(entree, signature, texte, principale, recommandation)
     : envoiSansRepetition(entree, signature, texte, texteDeDecision)

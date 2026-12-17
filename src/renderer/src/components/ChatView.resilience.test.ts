@@ -30,8 +30,13 @@ describe('ChatView composer resilience', () => {
     )?.[0]
     expect(send).toBeDefined()
     expect(send).toContain('let messageCommitted = false')
-    expect(send).toContain('if (!messageCommitted)')
-    expect(send).toMatch(/setDraftError\(\s*sendDraftKey,/)
+    // La remise en état est une étape nommée : `send` l'appelle dans la seule branche où rien n'est
+    // parti, et elle rend le texte, les pièces ET la cause (joué dans chat-view-envoi.ordre.test.ts).
+    expect(send).toMatch(/if \(!messageCommitted\)\s*etapes\.rendreLaDemande\(/)
+    const remise = source.match(/export function rendreLaDemande\([\s\S]*?\n\}/)?.[0]
+    expect(remise).toMatch(/setDraftInput\(\s*sendDraftKey,/)
+    expect(remise).toMatch(/setDraftAttachments\(\s*sendDraftKey,/)
+    expect(remise).toMatch(/setDraftError\(\s*sendDraftKey,/)
   })
 
   it('stores composers per conversation and binds async attachments to their origin', () => {

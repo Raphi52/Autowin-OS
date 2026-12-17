@@ -341,7 +341,7 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
    *
    * `ChatMosaic` memoise chaque fenetre : le memo ne mord QUE si les rappels gardent la meme
    * reference d'un rendu a l'autre. Ces trois-la sont redefinis a chaque rendu de ChatView — d'ou
-   * le passage par une ref « derniere version », le meme motif que `forkRef`/`pickRef`.
+   * le passage par une ref « derniere version », le meme motif que `useRappelStable`.
    */
   const rappelsMosaiqueRef = useRef({
     fermer: fermerFenetreMosaique,

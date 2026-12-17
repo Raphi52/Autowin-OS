@@ -11,6 +11,14 @@ export const MORCEAUX_DU_CHAT_VIEW = [
   './chat-view-flux-pilote.ts',
   './chat-view-defilement.ts',
   './chat-view-envoi.ts',
+  './chat-view-envoi-etapes.ts',
+  './chat-view-boucle-auto.ts',
+  './chat-view-redemarrage.ts',
+  './chat-view-sortie-de-file.ts',
+  './chat-view-tours-vivants.ts',
+  './chat-view-orientation.ts',
+  './chat-view-choix-candidats.ts',
+  './chat-view-lancer-en-fils.ts',
   './chat-view-reprise.ts',
   './chat-view-mosaique.tsx',
   './chat-view-liste.tsx',
@@ -38,7 +46,8 @@ export const MORCEAUX_DU_CHAT_VIEW = [
   './chat-view-gestes-fil.ts',
   './chat-view-gestes-liste.ts',
   './chat-view-gestes-mosaique.ts',
-  './tenir-ref-a-jour.ts'
+  './tenir-ref-a-jour.ts',
+  './dernier-rendu.ts'
 ]
 
 export function lireSourceDuChatView(): string {

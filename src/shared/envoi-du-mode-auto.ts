@@ -10,10 +10,11 @@ export type OrigineDeSaisie = 'mode-auto' | 'redemarrage'
  * expression, pour que les deux côtés ne divergent pas.
  *
  * L'ancienne formule (« tâche initiale de ce fil », avant le 2026-09-30) reste lue : elle vit dans
- * les fils déjà écrits. Le groupe 1 rend la demande citée.
+ * les fils déjà écrits. Le groupe 1 rend la demande citée ; il est absent quand le fil ne porte
+ * aucune parole de la personne (fil d'un lot, fil ouvert par un agent).
  */
 export const ANCRE_DU_MODE_AUTO =
-  /\(Mode auto — (?:tâche initiale de ce fil|dernière demande de l'utilisateur) : « ([\s\S]*?) »\./
+  /\(Mode auto — (?:(?:tâche initiale de ce fil|dernière demande de l'utilisateur) : « ([\s\S]*?) »|aucune demande de l'utilisateur à citer)\./
 
 /** Ce message a-t-il été écrit par l'agent et envoyé seul par le mode auto ? */
 export function estUnEnvoiDuModeAuto(texte: string | undefined): boolean {
