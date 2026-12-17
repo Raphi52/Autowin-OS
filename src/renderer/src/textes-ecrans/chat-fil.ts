@@ -326,6 +326,8 @@ export const TEXTES_FR = {
   // Fil privé du village commun (D6).
   'liste.prive': 'privé',
   'liste.prive.titre': 'Fil privé : les collègues voient son tanuki, pas son titre',
+  'liste.modele.titre': 'Modèle : {modele}',
+  'liste.modele.titreAvecSousAgents': 'Modèle : {modele} · Sous-agents : {sousAgents}',
   // Signe d'une super conv dans la liste.
   'liste.superConv.compte': '{finis} lots finis sur {total}',
   'liste.superConv.question': 'Le lot {rang} attend ta réponse — l’ouvrir',
@@ -335,10 +337,13 @@ export const TEXTES_FR = {
   'liste.fermee': 'Fermée',
   'liste.actions': 'Actions de la conversation',
   'modele.nonEnregistreNouveauFil': 'Modèle non enregistré sur le nouveau fil : {raison}',
+  'modele.sousAgentsNonEnregistreNouveauFil':
+    'Modèle sous-agents non enregistré sur le nouveau fil : {raison}',
+  'modele.creationRefusee': 'Création de la conversation refusée : {raison}',
   'modele.redemarrer': 'redémarre Autowin pour activer le modèle par conversation',
   'modele.changementNonEnregistre': 'Changement non enregistré : {raison}',
   'modele.studioNonMisAJour':
-    'Modèle retenu pour ce fil, mais l’orchestrateur d’Agents Studio n’a pas changé : {raison}',
+    'Modèle retenu pour ce fil, mais le modèle par défaut des nouvelles conversations n’a pas changé : {raison}',
   'pj.maximum': 'Maximum {max} fichiers par message.',
   'pj.tropGros': '{nom} dépasse la limite de 10 Mo.',
   'pj.imageVide':
@@ -550,6 +555,8 @@ export const TEXTES_FR = {
   'entete.nouvelle': 'Nouvelle conversation',
   'entete.connexion': 'connexion…',
   'entete.modeleApplication': 'modèle de l’application',
+  'entete.sousAgents.rappel': 'sous-agents : {modele}',
+  'entete.sousAgents.titre': 'Sous-agents de cette conversation : {modele}. Cliquer pour modifier.',
   'entete.vitesseIndisponible':
     'Standard · Fast indisponible ou non vérifié pour ce compte et ce modèle',
   'entete.identifiant':
@@ -951,6 +958,8 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'liste.lot.titre': 'Batch of a plan, filed under its lead thread',
   'liste.prive': 'private',
   'liste.prive.titre': 'Private thread: teammates see its tanuki, not its title',
+  'liste.modele.titre': 'Model: {modele}',
+  'liste.modele.titreAvecSousAgents': 'Model: {modele} · Subagents: {sousAgents}',
   'liste.superConv.compte': '{finis} of {total} batches done',
   'liste.superConv.question': 'Batch {rang} is waiting for your answer — open it',
   'liste.mosaiqueOuverte': '“{titre}” open in the mosaic — click to close',
@@ -959,10 +968,12 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'liste.fermee': 'Closed',
   'liste.actions': 'Conversation actions',
   'modele.nonEnregistreNouveauFil': 'Model not saved on the new thread: {raison}',
+  'modele.sousAgentsNonEnregistreNouveauFil': 'Subagent model not saved on the new thread: {raison}',
+  'modele.creationRefusee': 'Conversation creation refused: {raison}',
   'modele.redemarrer': 'restart Autowin to enable the per-conversation model',
   'modele.changementNonEnregistre': 'Change not saved: {raison}',
   'modele.studioNonMisAJour':
-    'Model kept for this thread, but the Agents Studio orchestrator did not change: {raison}',
+    'Model kept for this thread, but the default model for new conversations did not change: {raison}',
   'pj.maximum': 'Maximum {max} files per message.',
   'pj.tropGros': '{nom} exceeds the 10 MB limit.',
   'pj.imageVide':
@@ -1171,6 +1182,8 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'entete.nouvelle': 'New conversation',
   'entete.connexion': 'connecting…',
   'entete.modeleApplication': 'app model',
+  'entete.sousAgents.rappel': 'subagents: {modele}',
+  'entete.sousAgents.titre': 'Subagents for this conversation: {modele}. Click to change.',
   'entete.vitesseIndisponible':
     'Standard · Fast unavailable or unverified for this account and model',
   'entete.identifiant':

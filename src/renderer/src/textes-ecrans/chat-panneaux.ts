@@ -313,6 +313,16 @@ export const TEXTES_FR = {
   'selecteur.libelle.conversation': 'Modèle de cette conversation',
   'selecteur.libelle.orchestrateur': 'Orchestrateur',
   'selecteur.menu.orchestrateur': 'Modèle orchestrateur',
+  'selecteur.cibles.aria': 'Cible du modèle',
+  'selecteur.cible.chat': 'Chat',
+  'selecteur.cible.sousAgents': 'Sous-agents',
+  'selecteur.sousAgents.identique': 'Identique au chat',
+  'selecteur.sousAgents.aideIdentique':
+    'Les sous-agents suivent le modèle du chat ({modele}). Choisis un modèle ci-dessous pour les épingler.',
+  'selecteur.sousAgents.aideEpingle':
+    'Sous-agents épinglés pour cette conversation. Clique « Identique au chat » pour revenir à {modele}.',
+  'selecteur.sousAgents.aideDefaut':
+    'Les sous-agents suivent le modèle du chat. Choisis un modèle ci-dessous pour les épingler sur cette conversation.',
   'selecteur.defaut.suit': 'Suit le modèle par défaut · {modele}',
   'selecteur.defaut.revenir': 'Revenir au modèle par défaut · {modele}',
   'selecteur.defaut.aide':
@@ -324,7 +334,7 @@ export const TEXTES_FR = {
   'selecteur.aide.verrouille':
     'Sélecteur verrouillé pendant le tour en cours de cette conversation.',
   'selecteur.aide.conversation':
-    'Le changement s’appliquera au prochain tour de cette conversation et à l’orchestrateur d’Agents Studio. Son historique est conservé.',
+    'Le changement s’appliquera au prochain tour de cette conversation et préremplira les nouvelles conversations. Son historique est conservé.',
   'selecteur.aide.application':
     'Le changement s’appliquera au prochain tour. La conversation Autowin et son historique sont conservés.',
   'selecteur.catalogueVide': 'Catalogue de modèles vide.',
@@ -784,6 +794,16 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'selecteur.libelle.conversation': 'Model for this conversation',
   'selecteur.libelle.orchestrateur': 'Orchestrator',
   'selecteur.menu.orchestrateur': 'Orchestrator model',
+  'selecteur.cibles.aria': 'Model target',
+  'selecteur.cible.chat': 'Chat',
+  'selecteur.cible.sousAgents': 'Subagents',
+  'selecteur.sousAgents.identique': 'Same as chat',
+  'selecteur.sousAgents.aideIdentique':
+    'Subagents follow the chat model ({modele}). Pick a model below to pin them.',
+  'selecteur.sousAgents.aideEpingle':
+    'Subagents pinned for this conversation. Click “Same as chat” to go back to {modele}.',
+  'selecteur.sousAgents.aideDefaut':
+    'Subagents follow the chat model. Pick a model below to pin them on this conversation.',
   'selecteur.defaut.suit': 'Follows the default model · {modele}',
   'selecteur.defaut.revenir': 'Back to the default model · {modele}',
   'selecteur.defaut.aide':
@@ -794,7 +814,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
     'Model locked during the running turn; the account can still be changed.',
   'selecteur.aide.verrouille': 'Selector locked during this conversation’s running turn.',
   'selecteur.aide.conversation':
-    'The change will apply from the next turn of this conversation and to the Agents Studio orchestrator. Its history is kept.',
+    'The change will apply from the next turn of this conversation and prefill new conversations. Its history is kept.',
   'selecteur.aide.application':
     'The change will apply from the next turn. The Autowin conversation and its history are kept.',
   'selecteur.catalogueVide': 'Model catalog is empty.',
@@ -964,6 +984,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
 
 /** Clé → raison pour laquelle son anglais reste identique au français. */
 export const IDENTIQUES_AU_FRANCAIS: Readonly<Partial<Record<keyof typeof TEXTES_FR, string>>> = {
+  'selecteur.cible.chat': 'mot identique en anglais',
   'journal.nature.action': 'mot identique en anglais',
   'journal.nature.injection': 'mot identique en anglais',
   'journal.nature.brain': 'nom propre (le Brain d’Autowin)',

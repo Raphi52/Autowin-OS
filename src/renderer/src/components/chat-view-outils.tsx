@@ -17,8 +17,10 @@ import { type ConversationGroupKind } from './conversation-groups'
 import { type ContextGauge } from '../../../shared/context-gauge'
 import { type ContexteStatique } from '../../../shared/contexte-detaille'
 import { segmentsSurlignes } from './conversation-search'
-import { memo, type Dispatch, type SetStateAction } from 'react'
-import type { Conv, Msg, UserMsg } from './chat-view-types'
+import { createContext, memo, useContext, type Dispatch, type SetStateAction } from 'react'
+import type { Conv, ModeleDuFil, Msg, UserMsg } from './chat-view-types'
+import { shortModelLabel } from './model-display-label'
+import { effortLabel } from './model-effort-labels'
 import { Spinner } from './Spinner'
 import type { PlanDansLaListe } from '../../../shared/plan-de-lots'
 import type { Langue } from '../../../shared/langue'
@@ -32,8 +34,75 @@ import { flattenChatParts } from '../../../shared/chat-turn'
 
 // Extrait de ChatView.tsx tel quel, sans changement de comportement.
 export type RuntimeModel = Parameters<typeof resolveChatRuntimeIdentity>[1][number]
-/** Le modèle retenu pour un fil (voir `Conversation.modeleChoisi` côté main). */
-export type ModeleDuFil = { provider: string; model?: string; reasoningEffort?: string }
+export type { ModeleDuFil }
+
+/** Catalogue des modèles partagé pour afficher des libellés courts humains dans la liste des fils. */
+export const CatalogueModelesContext = createContext<readonly RuntimeModel[]>([])
+
+export function libelleCourtDuModele(
+  modele: ModeleDuFil,
+  catalog?: readonly RuntimeModel[]
+): string {
+  const entree = modele.model
+    ? catalog?.find(
+        (item) =>
+          item.provider === modele.provider &&
+          (item.model === modele.model || item.id === modele.model)
+      )
+    : undefined
+  return shortModelLabel(entree?.label?.trim() || modele.model || modele.provider, modele.provider)
+}
+
+/**
+ * Vrai quand deux choix de modèle (ex. chat et sous-agents) désignent une cible différente.
+ * Comparé sur le fournisseur, le modèle canonique (résolu dans le catalogue si fourni) et l'effort.
+ */
+export function modelesDuFilDifferents(
+  a: ModeleDuFil | null | undefined,
+  b: ModeleDuFil | null | undefined,
+  catalog?: readonly RuntimeModel[]
+): boolean {
+  if (!a || !b) return Boolean(a) !== Boolean(b)
+  if (a.provider !== b.provider) return true
+  const resoudre = (m: ModeleDuFil): string => {
+    if (!m.model) return ''
+    const entree = catalog?.find(
+      (item) => item.provider === m.provider && (item.model === m.model || item.id === m.model)
+    )
+    return entree?.model ?? m.model
+  }
+  if (resoudre(a) !== resoudre(b)) return true
+  const effort = (e?: string): string => (!e || e === 'none' || e === 'auto' ? '' : e)
+  return effort(a.reasoningEffort) !== effort(b.reasoningEffort)
+}
+
+function libelleInfobulleModele(
+  modele: ModeleDuFil,
+  catalog?: readonly RuntimeModel[]
+): string {
+  const nom = libelleCourtDuModele(modele, catalog)
+  const effort =
+    modele.reasoningEffort && modele.reasoningEffort !== 'none'
+      ? ` (${effortLabel(modele.reasoningEffort)})`
+      : ''
+  return `${nom}${effort}`
+}
+
+function titreModeleDeLigne(
+  c: Pick<Conv, 'modeleChoisi' | 'modeleSousAgents'>,
+  t: ReturnType<typeof useTextesChatFil>['t'],
+  catalog?: readonly RuntimeModel[]
+): string | undefined {
+  if (!c.modeleChoisi) return undefined
+  const chat = libelleInfobulleModele(c.modeleChoisi, catalog)
+  if (c.modeleSousAgents && modelesDuFilDifferents(c.modeleSousAgents, c.modeleChoisi, catalog)) {
+    return t('liste.modele.titreAvecSousAgents', {
+      modele: chat,
+      sousAgents: libelleInfobulleModele(c.modeleSousAgents, catalog)
+    })
+  }
+  return t('liste.modele.titre', { modele: chat })
+}
 
 /* ---------- Constantes ---------- */
 
@@ -621,6 +690,7 @@ export const LigneConversation = memo(function LigneConversation({
   // Le gel de la liste compte ses lignes redessinées (`rendu-long.ts`).
   noterLigneListe(c.id)
   const { t } = useTextesChatFil()
+  const catalogModeles = useContext(CatalogueModelesContext)
   const conversationState = etatDuFil(c, occupe, nonVue, questionDUnLot)
   const stateDescription = `${conversationState.label} — ${conversationState.detail}`
   const signe = superConv === undefined ? null : lireSigneSuperConv(superConv)
@@ -764,6 +834,16 @@ export const LigneConversation = memo(function LigneConversation({
               </span>
             )}
             {!convQuery && <span>{c.messageCount ?? c.messages?.length ?? 0} messages</span>}
+            {/* Modèle gravé de cette conversation (Option C) : discret ; rien d'inventé si absent. */}
+            {c.modeleChoisi && (
+              <span
+                className="conv-modele"
+                data-testid={`conv-modele-${c.id}`}
+                title={titreModeleDeLigne(c, t, catalogModeles)}
+              >
+                {libelleCourtDuModele(c.modeleChoisi, catalogModeles)}
+              </span>
+            )}
           </span>
         </span>
         {convQuery && (

@@ -241,6 +241,7 @@
 :root[data-theme^='malvoyant-'] .prompt-envelope-system h3,
 :root[data-theme^='malvoyant-'] .prompt-envelope-system h4,
 :root[data-theme^='malvoyant-'] .cosmic-outline .conv-meta,
+:root[data-theme^='malvoyant-'] .conv-meta .conv-modele,
 :root[data-theme^='malvoyant-'] .cosmic-outline .conv-snippet,
 :root[data-theme^='malvoyant-'] .model-select-status:not(:empty),
 :root[data-theme^='malvoyant-'] .cosmic-outline .msg-meta,

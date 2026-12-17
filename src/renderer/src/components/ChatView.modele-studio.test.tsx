@@ -24,6 +24,14 @@ const OPUS = {
   reasoningEfforts: ['low', 'high']
 }
 
+const GPT = {
+  id: 'gpt',
+  provider: 'codex',
+  model: 'gpt-5.4',
+  label: 'GPT-5.4',
+  reasoningEfforts: ['medium', 'high']
+}
+
 const regler = async (): Promise<void> => {
   await act(async () => {
     await new Promise((fin) => setTimeout(fin, 0))
@@ -94,25 +102,33 @@ describe('ChatView — le modèle du fil pilote l’orchestrateur d’Agents Stu
     expect(mock.setRole).toHaveBeenCalledWith('orchestrator', 'claude', 'claude-opus-5-5', 'high')
   })
 
-  it('revenir au modèle par défaut ne touche pas Agents Studio', async () => {
+  it('ne propose plus « suivre le défaut de l’app » et ne déplace pas les fils déjà créés', async () => {
     const mock = api({
+      models: vi.fn().mockResolvedValue([OPUS, GPT]),
       conversations: vi.fn().mockResolvedValue([
         {
           ...conversation('A'),
-          modeleChoisi: { provider: 'claude', model: 'claude-opus-5-5', reasoningEffort: 'high' }
+          modeleChoisi: { provider: 'claude', model: 'claude-opus-5-5', reasoningEffort: 'low' }
+        },
+        {
+          ...conversation('B'),
+          modeleChoisi: { provider: 'codex', model: 'gpt-5.4', reasoningEffort: 'medium' }
         }
       ])
     })
     h = await mountChat(mock)
-    await h.click('.conv-pick')
+    await h.click('.conv-item[data-conversation-id="A"] .conv-pick')
     await ouvrirLeSelecteur(h)
-    await cliquer(document.body.querySelector('[data-testid="conv-model-defaut"] button'))
 
-    expect(mock.conversationSetModel).toHaveBeenCalledWith('A', null, undefined, undefined)
-    expect(mock.setRole).not.toHaveBeenCalled()
+    expect(document.body.querySelector('[data-testid="conv-model-defaut"]')).toBeNull()
+    await cliquer(cranDEffort('high'))
+
+    expect(mock.conversationSetModel).toHaveBeenCalledWith('A', 'claude', 'claude-opus-5-5', 'high')
+    expect(mock.setRole).toHaveBeenCalledWith('orchestrator', 'claude', 'claude-opus-5-5', 'high')
+    expect(h.container.querySelector('[data-testid="conv-modele-B"]')?.textContent).toBe('GPT-5.4')
   })
 
-  it('un refus d’Agents Studio se dit, et le choix du fil reste retenu', async () => {
+  it('un refus de mise à jour du défaut des nouveaux fils se dit, et le choix du fil reste retenu', async () => {
     const mock = api({ setRole: vi.fn().mockRejectedValue(new Error('modèle inconnu')) })
     h = await mountChat(mock)
     await h.click('.conv-pick')
@@ -120,6 +136,6 @@ describe('ChatView — le modèle du fil pilote l’orchestrateur d’Agents Stu
     await cliquer(cranDEffort('low'))
 
     expect(mock.conversationSetModel).toHaveBeenCalledWith('A', 'claude', 'claude-opus-5-5', 'low')
-    expect(document.body.textContent).toMatch(/Agents Studio.*modèle inconnu/)
+    expect(document.body.textContent).toMatch(/nouvelles conversations.*modèle inconnu/)
   })
 })

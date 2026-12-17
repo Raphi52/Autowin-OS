@@ -1,14 +1,16 @@
-import { hydraterFilStocke, NEW_DRAFT_KEY } from './chat-view-outils'
+import { hydraterFilStocke, NEW_DRAFT_KEY, texteFil, type AppNotice } from './chat-view-outils'
 import { demandeDeSignalement } from './signaler-fils'
 import type { Conv, Msg } from './chat-view-types'
 import type { ChatComposerHandle } from './ChatComposer'
 import type { ChatRuntimeIdentity } from './chat-view-model'
+import type { ChoixDeCreation } from './chat-view-modele'
 
 // Fonctions extraites de ChatView.tsx telles quelles : chacune reçoit en premier argument les valeurs
 // du rendu qui l'appelle, que lui passe son relais (même nom) dans ChatView.
 /** Ce que les gestes des fenêtres de la mosaïque et du nouveau fil lisent de ChatView. */
 export type GestesMosaiqueCtx = {
   activeRef: React.RefObject<string | null>
+  choixDeCreationDuFil: () => ChoixDeCreation
   composerRef: React.RefObject<ChatComposerHandle | null>
   composersMosaiqueRef: React.RefObject<Map<string, ChatComposerHandle>>
   convsRef: React.RefObject<Conv[]>
@@ -25,10 +27,14 @@ export type GestesMosaiqueCtx = {
   ouvrirDansMosaique: (id: string) => Promise<void>
   poserCompteArme: (conversationId: string) => Promise<void>
   poserDansFenetreMosaique: (id: string, texte: string) => void
-  poserModeleArme: (conversationId: string) => Promise<void>
+  poserModeleArme: (
+    conversation: Pick<Conv, 'id' | 'modeleChoisi' | 'modeleSousAgents'>,
+    choix: ChoixDeCreation
+  ) => Promise<ChoixDeCreation>
   refreshRuntimeIdentity: (forceModels?: boolean) => Promise<ChatRuntimeIdentity>
   resetConvLoad: () => void
   setActiveId: React.Dispatch<React.SetStateAction<string | null>>
+  setAppNotice: React.Dispatch<React.SetStateAction<AppNotice | null>>
   setAtterrissageDemande: React.Dispatch<React.SetStateAction<number>>
   setConvs: React.Dispatch<React.SetStateAction<Conv[]>>
   setConvViewMode: React.Dispatch<React.SetStateAction<'list' | 'mosaic'>>
@@ -36,6 +42,7 @@ export type GestesMosaiqueCtx = {
   setHasNewActivity: React.Dispatch<React.SetStateAction<boolean>>
   setListeTelOuverte: React.Dispatch<React.SetStateAction<boolean>>
   setMessages: React.Dispatch<React.SetStateAction<Msg[]>>
+  setModelChangeError: React.Dispatch<React.SetStateAction<string | null>>
   setMosaicFils: React.Dispatch<React.SetStateAction<Record<string, Msg[]>>>
   setMosaicIds: React.Dispatch<React.SetStateAction<string[]>>
   switchComposerDraft: (key: string) => void
@@ -80,6 +87,7 @@ export async function nouvelleFenetreMosaique(
   brouillon?: string
 ): Promise<void> {
   const {
+    choixDeCreationDuFil,
     dossierNouveauFilRef,
     liveMessagesRef,
     ouvrirDansMosaique,
@@ -87,28 +95,52 @@ export async function nouvelleFenetreMosaique(
     poserDansFenetreMosaique,
     poserModeleArme,
     refreshRuntimeIdentity,
-    setConvs
+    setAppNotice,
+    setConvs,
+    setModelChangeError
   } = ctx
   const identity = await refreshRuntimeIdentity()
-  const creee = await window.api.conversationsCreate({
-    // Reste en français : titre PROVISOIRE que le stockage reconnaît pour le remplacer par le
-    // premier message (voir plus bas, « provisoire « Nouvelle conversation » »).
-    title: 'Nouvelle conversation',
-    category: identity.provider,
-    provider: identity.provider
-  })
+  const choixCreation = choixDeCreationDuFil()
+  let creee: Awaited<ReturnType<typeof window.api.conversationsCreate>>
+  try {
+    creee = await window.api.conversationsCreate({
+      // Reste en français : titre PROVISOIRE que le stockage reconnaît pour le remplacer par le
+      // premier message (voir plus bas, « provisoire « Nouvelle conversation » »).
+      title: 'Nouvelle conversation',
+      category: identity.provider,
+      provider: identity.provider,
+      ...choixCreation
+    })
+  } catch (error) {
+    // Un modèle hors catalogue est refusé par le main sans créer de fil : l'écran le dit.
+    const raison = error instanceof Error ? error.message : String(error)
+    const message = texteFil('modele.creationRefusee', { raison })
+    setModelChangeError(message)
+    setAppNotice({ text: message })
+    return
+  }
   // Le dossier de travail choisi pour un fil neuf se pose AVANT le premier tour.
   const dossierArme = dossierNouveauFilRef.current
   if (dossierArme) await window.api.conversationsSetProject?.(creee.id, dossierArme)
-  // Le modèle et le compte armés, eux aussi, se posent AVANT le premier tour (le main les lit alors).
-  await poserModeleArme(creee.id)
+  // Les modèles et le compte armés se gravent AVANT le premier tour (le main les lit alors).
+  const graves = await poserModeleArme(creee, choixCreation)
   await poserCompteArme(creee.id)
   setConvs((courant) =>
     courant.some((c) => c.id === creee.id)
-      ? courant
+      ? courant.map((c) =>
+          c.id === creee.id
+            ? {
+                ...c,
+                ...(graves.modeleChoisi ? { modeleChoisi: graves.modeleChoisi } : {}),
+                ...(graves.modeleSousAgents ? { modeleSousAgents: graves.modeleSousAgents } : {})
+              }
+            : c
+        )
       : [
           {
             ...creee,
+            ...(graves.modeleChoisi ? { modeleChoisi: graves.modeleChoisi } : {}),
+            ...(graves.modeleSousAgents ? { modeleSousAgents: graves.modeleSousAgents } : {}),
             ...(dossierArme ? { projectPath: dossierArme } : {}),
             updatedAt: Date.now(),
             messages: []

@@ -417,28 +417,39 @@ describe('selecteur orchestrateur Chat', () => {
     expect(anthropic?.options[0].label).toBe('Opus 4.8')
   })
 
-  it('change le modèle de LA conversation et l’orchestrateur d’Agents Studio', () => {
-    // 2026-10-11 : « rends le modèle propre à chaque conversation » — le fil garde son
-    // choix, que le main relit au départ de chacun de ses tours. (2026-11-04) : ce choix
-    // pose AUSSI l'orchestrateur d'Agents Studio, jamais sur « revenir au défaut » (comportement
-    // prouvé par ChatView.modele-studio.test.tsx).
+  it('grave le modèle de LA conversation, gère les sous-agents et préremplit les nouvelles convs', () => {
+    // Option C : chaque conversation grave son modèle Chat dès sa création (plus de retour au
+    // défaut global). Changer de modèle Chat met à jour `setRole('orchestrator', ...)` pour les
+    // nouvelles conversations sans déplacer les fils existants. Les sous-agents se règlent par fil
+    // via `conversationSetSubagentModel` (`null` = identique au chat).
     // Le corps vit dans chat-view-modele.ts (fonction de module : il finit à la colonne 0).
     const choix = source.slice(source.indexOf('async function changerModeleDuFil('))
     const corps = choix.slice(0, choix.indexOf('\n}\n'))
-    expect(corps.match(/if \(option\) await poserOrchestrateurDuStudio\(option\)/g)).toHaveLength(2)
+    expect(corps.match(/await poserOrchestrateurDuStudio\(option\)/g)).toHaveLength(2)
     expect(corps).toContain('window.api.conversationSetModel(')
-    expect(corps).toContain('option ? option.provider : null')
-    expect(corps).toContain('option?.model')
-    expect(corps).toContain('option?.reasoningEffort')
+    expect(corps).toContain('option.provider')
+    expect(corps).toContain('option.model')
+    expect(corps).toContain('option.reasoningEffort')
     // Sans conversation ouverte, le choix est ARMÉ pour le fil qui va naître…
     expect(corps).toContain('setModeleNouveauFil(')
     // … et posé sur lui AVANT son premier tour, sur les deux chemins de création.
     expect(source.match(/await poserModeleArme\(/g)).toHaveLength(2)
-    // Le sélecteur vit en TÊTE de conversation, ouvert vers le bas, et plus dans la barre de saisie.
-    const tete = source.slice(source.indexOf('data-testid="chat-runtime-identity"'))
-    expect(tete.slice(0, tete.indexOf('data-testid="chat-runtime-conv"'))).toMatch(
-      /<OrchestratorModelSelector[\s\S]*?ouverture="bas"/
+    const choixSousAgents = source.slice(
+      source.indexOf('async function changerModeleSousAgentsDuFil(')
     )
+    const corpsSousAgents = choixSousAgents.slice(0, choixSousAgents.indexOf('\n}\n'))
+    expect(corpsSousAgents).toContain('window.api.conversationSetSubagentModel(')
+    expect(corpsSousAgents).toContain('option ? option.provider : null')
+    expect(corpsSousAgents).toContain('option?.model')
+    expect(corpsSousAgents).toContain('option?.reasoningEffort')
+    expect(corpsSousAgents).toContain('setModeleSousAgentsNouveauFil(')
+    // Le sélecteur vit en TÊTE de conversation, ouvert vers le bas, avec onglet Sous-agents
+    // et sans option « suivre le défaut de l'app » (`defaut`).
+    const tete = source.slice(source.indexOf('data-testid="chat-runtime-identity"'))
+    const blocSelecteur = tete.slice(0, tete.indexOf('data-testid="chat-runtime-conv"'))
+    expect(blocSelecteur).toMatch(/<OrchestratorModelSelector[\s\S]*?ouverture="bas"/)
+    expect(blocSelecteur).toContain('sousAgents={{')
+    expect(blocSelecteur).not.toContain('defaut={')
     const saisie = source.slice(source.indexOf('metaNode={'))
     expect(saisie.slice(0, 600)).not.toContain('<OrchestratorModelSelector')
     expect(source.match(/<OrchestratorModelSelector\b/g)).toHaveLength(1)

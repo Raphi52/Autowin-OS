@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   buildOrchestratorModelGroups,
@@ -68,6 +68,27 @@ export interface OrchestratorModelDefaut {
   aide?: string
 }
 
+/** Cible active dans le menu du sélecteur de conversation (Option C). */
+export type CibleModele = 'chat' | 'sous-agents'
+
+/** Pilote impératif minimal pour ouvrir directement le menu sur une cible (ex. rappel en-tête). */
+export interface OrchestratorModelSelectorHandle {
+  ouvrir: (cible?: CibleModele) => void
+}
+
+/**
+ * MODÈLE DES SOUS-AGENTS, propre à une conversation (Option C).
+ * Absent = sélecteur sans onglet Sous-agents (Routage, fil d'un collègue) : rétrocompatible.
+ */
+export interface OrchestratorSubagentModel {
+  /** Modèle propre aux sous-agents de cette conversation, ou null = « Identique au chat ». */
+  binding: { provider: string; model?: string; reasoningEffort?: string } | null
+  /** Libellé court du modèle Chat courant (affiché dans l'aide « Identique au chat »). */
+  chatLabel?: string
+  /** `null` = revenir à l'héritage (« Identique au chat »). */
+  onSelect: (option: OrchestratorModelOption | null) => void
+}
+
 /**
  * Services directs (`api-xai`, `api-mistral`…) : sans niveau de réflexion, ils prennent un onglet de la
  * matrice avec un cran unique « Standard », au lieu d'une liste sous elle (onglet Grok).
@@ -90,6 +111,8 @@ export function OrchestratorModelSelector({
   comptesGemini = false,
   ouverture = 'haut',
   defaut,
+  sousAgents,
+  controlRef,
   libelle,
   aide,
   idBase = 'chat-orchestrator-model',
@@ -119,6 +142,10 @@ export function OrchestratorModelSelector({
   ouverture?: 'haut' | 'bas'
   /** Présent = le sélecteur pilote UNE conversation, qui peut revenir au défaut de l'app. */
   defaut?: OrchestratorModelDefaut
+  /** Présent (chat) = onglets « Chat » / « Sous-agents » en tête du menu déroulant. */
+  sousAgents?: OrchestratorSubagentModel
+  /** Permet à l'en-tête d'ouvrir directement le menu sur « Sous-agents » depuis le rappel. */
+  controlRef?: React.RefObject<OrchestratorModelSelectorHandle | null>
   /**
    * Réglage autre que le modèle du chat (« modèle des petites tâches »). Sans ces trois
    * champs, le sélecteur disait « Orchestrateur » et « La conversation Autowin et son historique
@@ -172,6 +199,8 @@ export function OrchestratorModelSelector({
     return () => window.removeEventListener('resize', mesurerAncre)
   }, [ancre, mesurerAncre])
   const [expandedModel, setExpandedModel] = useState<string | null>(null)
+  const [cible, setCible] = useState<CibleModele>('chat')
+  const [ongletSousAgents, setOngletSousAgents] = useState<string | undefined>(undefined)
   /*
    * L'ONGLET DE LA MATRICE EST TENU ICI : la pop-up montre sous la matrice les comptes du fournisseur
    * de l'onglet ouvert (ceux de Claude sous Claude, ceux de Gemini sous Gemini), elle doit donc le
@@ -181,6 +210,14 @@ export function OrchestratorModelSelector({
   const [ongletPropre, setOngletPropre] = useState<string | undefined>(undefined)
   const partage = useFournisseurAffiche(fil, binding?.provider)
   const ongletMatrice = fil === undefined ? ongletPropre : partage.fournisseur
+  const fermerMenu = useCallback((): void => {
+    dropdownRef.current?.removeAttribute('open')
+    setAncre(null)
+    setOngletPropre(undefined)
+    setOngletSousAgents(undefined)
+    setCible('chat')
+    setExpandedModel(null)
+  }, [])
   useEffect(() => {
     const closeOnOutsideClick = (event: MouseEvent): void => {
       const dropdown = dropdownRef.current
@@ -190,17 +227,16 @@ export function OrchestratorModelSelector({
         !dropdown.contains(event.target) &&
         !menuRef.current?.contains(event.target)
       ) {
-        dropdown.removeAttribute('open')
-        setAncre(null)
-        setOngletPropre(undefined)
-        setExpandedModel(null)
+        fermerMenu()
       }
     }
     document.addEventListener('click', closeOnOutsideClick)
     return () => document.removeEventListener('click', closeOnOutsideClick)
-  }, [])
+  }, [fermerMenu])
   // Après les hooks du menu : plus haut, le compilateur React ne garde plus la mémoïsation de
   // `mesurerAncre` (react-hooks/preserve-manual-memoization, mesuré le 2026-10-27).
+  const estConversation = Boolean(defaut || sousAgents)
+  const enSousAgents = Boolean(sousAgents) && cible === 'sous-agents'
   const MODELE_VERROUILLE = t('selecteur.verrouille')
   const libelleStatut = (statut: string): string => {
     const cle = CLE_DU_STATUT[statut]
@@ -209,6 +245,10 @@ export function OrchestratorModelSelector({
   const grouped = useMemo(
     () => buildOrchestratorModelGroups(models, binding ?? undefined),
     [models, binding]
+  )
+  const groupedSousAgents = useMemo(
+    () => buildOrchestratorModelGroups(models, sousAgents?.binding ?? undefined),
+    [models, sousAgents?.binding]
   )
   const currentCatalogModel = binding?.model
     ? models.find(
@@ -224,11 +264,20 @@ export function OrchestratorModelSelector({
         option.provider === binding?.provider &&
         option.model === (currentCatalogModel ?? binding?.model)
     )
+  const bindingMenu = enSousAgents ? (sousAgents?.binding ?? null) : binding
+  const groupedMenu = enSousAgents ? groupedSousAgents : grouped
+  const currentCatalogModelMenu = bindingMenu?.model
+    ? models.find(
+        (item) =>
+          item.provider === bindingMenu.provider &&
+          (item.model === bindingMenu.model || item.id === bindingMenu.model)
+      )?.model
+    : undefined
   /**
    * Lignes de la matrice MODEL × EFFORT : mêmes options que le menu, mêmes efforts issus du
    * catalogue, même refus des providers injoignables. Aucune liste d'efforts en dur.
    */
-  const matrixRows: ModelEffortRow[] = grouped.groups.flatMap((group) =>
+  const matrixRows: ModelEffortRow[] = groupedMenu.groups.flatMap((group) =>
     group.options
       .map((option) => {
         const statut = statutDe(option.provider)
@@ -259,15 +308,28 @@ export function OrchestratorModelSelector({
       .filter((row) => row.efforts.length > 0)
   )
   const activeMatrixKey =
-    binding?.provider && (currentCatalogModel ?? binding?.model)
-      ? `${binding.provider}:${currentCatalogModel ?? binding.model}`
+    bindingMenu?.provider && (currentCatalogModelMenu ?? bindingMenu?.model)
+      ? `${bindingMenu.provider}:${currentCatalogModelMenu ?? bindingMenu.model}`
       : null
+  const ongletMatriceMenu = enSousAgents
+    ? (ongletSousAgents ?? (sousAgents?.binding ? undefined : binding?.provider))
+    : ongletMatrice
+  const onOngletMenu = enSousAgents
+    ? setOngletSousAgents
+    : fil === undefined
+      ? setOngletPropre
+      : partage.ouvrir
+  const onSelectMenu = (option: OrchestratorModelOption): void => {
+    if (enSousAgents && sousAgents) sousAgents.onSelect(option)
+    else onSelect(option)
+  }
   // Sans matrice, aucun onglet : le bloc des comptes Claude reste montré, comme avant.
   const fournisseurDesComptes =
     matrixRows.length > 0
-      ? ongletDeLaMatrice(matrixRows, activeMatrixKey, ongletMatrice)
+      ? ongletDeLaMatrice(matrixRows, activeMatrixKey, ongletMatriceMenu)
       : undefined
   const comptesClaudeVisibles =
+    !enSousAgents &&
     comptes !== undefined &&
     comptes.accounts.length > 0 &&
     (fournisseurDesComptes === undefined || fournisseurDesComptes === 'claude')
@@ -303,20 +365,37 @@ export function OrchestratorModelSelector({
       ) {
         return
       }
-      dropdown.open = false
-      setAncre(null)
-      setOngletPropre(undefined)
-      setExpandedModel(null)
+      fermerMenu()
     }
     document.addEventListener('pointerdown', closeOnOutsidePointer)
     return () => document.removeEventListener('pointerdown', closeOnOutsidePointer)
-  }, [])
+  }, [fermerMenu])
+
+  const hasSousAgents = Boolean(sousAgents)
+  useImperativeHandle(
+    controlRef,
+    () => ({
+      ouvrir: (cibleInitiale: CibleModele = 'chat') => {
+        if (disabled) return
+        const dropdown = dropdownRef.current
+        if (!dropdown) return
+        setCible(hasSousAgents ? cibleInitiale : 'chat')
+        setOngletSousAgents(undefined)
+        setExpandedModel(null)
+        dropdown.open = true
+        mesurerAncre()
+      }
+    }),
+    [disabled, hasSousAgents, mesurerAncre]
+  )
 
   return (
     <div className={`model-select-shell${ouverture === 'bas' ? ' is-ouverture-bas' : ''}`}>
       <span className="model-select-label">
         {libelle ??
-          (defaut ? t('selecteur.libelle.conversation') : t('selecteur.libelle.orchestrateur'))}
+          (estConversation
+            ? t('selecteur.libelle.conversation')
+            : t('selecteur.libelle.orchestrateur'))}
       </span>
       <details
         ref={dropdownRef}
@@ -333,6 +412,9 @@ export function OrchestratorModelSelector({
           else {
             setAncre(null)
             setOngletPropre(undefined)
+            setOngletSousAgents(undefined)
+            setCible('chat')
+            setExpandedModel(null)
           }
         }}
       >
@@ -350,7 +432,9 @@ export function OrchestratorModelSelector({
               className={`model-select-menu is-flottant${ouverture === 'bas' ? ' is-ouverture-bas' : ''}`}
               role="listbox"
               aria-label={
-                defaut ? t('selecteur.libelle.conversation') : t('selecteur.menu.orchestrateur')
+                estConversation
+                  ? t('selecteur.libelle.conversation')
+                  : t('selecteur.menu.orchestrateur')
               }
               style={
                 ancre.top !== undefined
@@ -360,7 +444,45 @@ export function OrchestratorModelSelector({
                   : { left: ancre.left, bottom: ancre.bottom }
               }
             >
-            {defaut && (
+            {sousAgents && (
+              <div
+                className="model-select-cibles"
+                role="tablist"
+                aria-label={t('selecteur.cibles.aria')}
+                data-testid="model-select-cibles"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  className={`model-select-cible${!enSousAgents ? ' is-active' : ''}`}
+                  aria-selected={!enSousAgents}
+                  data-testid="model-select-cible-chat"
+                  onClick={() => {
+                    setCible('chat')
+                    setExpandedModel(null)
+                  }}
+                >
+                  {t('selecteur.cible.chat')}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  className={`model-select-cible${enSousAgents ? ' is-active' : ''}`}
+                  aria-selected={enSousAgents}
+                  data-testid="model-select-cible-sous-agents"
+                  onClick={() => {
+                    setCible('sous-agents')
+                    setExpandedModel(null)
+                  }}
+                >
+                  {t('selecteur.cible.sousAgents')}
+                  {sousAgents.binding !== null && (
+                    <i className="model-select-cible-point" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            )}
+            {!enSousAgents && defaut && (
               <div className="model-select-defaut" data-testid="conv-model-defaut">
                 <button
                   type="button"
@@ -369,8 +491,7 @@ export function OrchestratorModelSelector({
                   disabled={defaut.actif || busy}
                   title={busy && !defaut.actif ? MODELE_VERROUILLE : undefined}
                   onClick={() => {
-                    dropdownRef.current?.removeAttribute('open')
-                    setAncre(null)
+                    fermerMenu()
                     partage.ouvrir(undefined)
                     defaut.onChoisir()
                   }}
@@ -382,6 +503,34 @@ export function OrchestratorModelSelector({
                 <p className="router-hint">{defaut.aide ?? t('selecteur.defaut.aide')}</p>
               </div>
             )}
+            {enSousAgents && sousAgents && (
+              <div className="model-select-defaut" data-testid="conv-subagent-model-identique">
+                <button
+                  type="button"
+                  className={`router-account-chip${sousAgents.binding === null ? ' is-active' : ''}`}
+                  data-testid="conv-subagent-identique-btn"
+                  aria-pressed={sousAgents.binding === null}
+                  disabled={sousAgents.binding === null || busy}
+                  title={busy && sousAgents.binding !== null ? MODELE_VERROUILLE : undefined}
+                  onClick={() => {
+                    fermerMenu()
+                    sousAgents.onSelect(null)
+                  }}
+                >
+                  {t('selecteur.sousAgents.identique')}
+                </button>
+                <p className="router-hint">
+                  {sousAgents.chatLabel
+                    ? t(
+                        sousAgents.binding === null
+                          ? 'selecteur.sousAgents.aideIdentique'
+                          : 'selecteur.sousAgents.aideEpingle',
+                        { modele: sousAgents.chatLabel }
+                      )
+                    : t('selecteur.sousAgents.aideDefaut')}
+                </p>
+              </div>
+            )}
             {matrixRows.length > 0 && (
               <ModelEffortMatrix
                 variant="inline"
@@ -390,17 +539,17 @@ export function OrchestratorModelSelector({
                 rows={matrixRows}
                 activeKey={activeMatrixKey}
                 activeEffort={
-                  binding?.reasoningEffort && binding.reasoningEffort !== 'none'
-                    ? binding.reasoningEffort
+                  bindingMenu?.reasoningEffort && bindingMenu.reasoningEffort !== 'none'
+                    ? bindingMenu.reasoningEffort
                     : undefined
                 }
-                onglet={ongletMatrice}
-                onOnglet={fil === undefined ? setOngletPropre : partage.ouvrir}
-                onSelect={onSelect}
-                onClose={() => dropdownRef.current?.removeAttribute('open')}
+                onglet={ongletMatriceMenu}
+                onOnglet={onOngletMenu}
+                onSelect={onSelectMenu}
+                onClose={fermerMenu}
               />
             )}
-            {grouped.groups.map((group) => {
+            {groupedMenu.groups.map((group) => {
               // Les modèles À EFFORTS vivent dans la matrice ci-dessus : ne rester ici que ceux
               // qui n'exposent aucun cran (sinon le même choix existerait deux fois).
               const sansEffort = group.options.filter(
@@ -421,8 +570,8 @@ export function OrchestratorModelSelector({
                       (effort) => effort !== 'none'
                     )
                     const active =
-                      option.provider === binding?.provider &&
-                      option.model === (currentCatalogModel ?? binding?.model)
+                      option.provider === bindingMenu?.provider &&
+                      option.model === (currentCatalogModelMenu ?? bindingMenu?.model)
                     const statut = statutDe(option.provider)
                     const injoignable = statut !== undefined && STATUTS_BLOQUANTS.has(statut)
                     return (
@@ -451,9 +600,8 @@ export function OrchestratorModelSelector({
                             // le choix est REFUSÉ au moment où il se fait, pas découvert à l'envoi.
                             if (injoignable || busy) return
                             if (selectableEfforts.length === 0) {
-                              dropdownRef.current?.removeAttribute('open')
-                              setExpandedModel(null)
-                              onSelect({ ...option, reasoningEffort: 'none' })
+                              fermerMenu()
+                              onSelectMenu({ ...option, reasoningEffort: 'none' })
                               return
                             }
                             setExpandedModel((current) => (current === optionKey ? null : optionKey))
@@ -476,16 +624,15 @@ export function OrchestratorModelSelector({
                             aria-label={t('matrice.effortPour', { modele: option.label })}
                           >
                             {selectableEfforts.map((effort) => {
-                              const effortActive = active && effort === binding?.reasoningEffort
+                              const effortActive = active && effort === bindingMenu?.reasoningEffort
                               return (
                                 <button
                                   key={effort}
                                   type="button"
                                   className={effortActive ? 'is-active' : ''}
                                   onClick={() => {
-                                    dropdownRef.current?.removeAttribute('open')
-                                    setExpandedModel(null)
-                                    onSelect({ ...option, reasoningEffort: effort })
+                                    fermerMenu()
+                                    onSelectMenu({ ...option, reasoningEffort: effort })
                                   }}
                                 >
                                   <span>{effort}</span>
@@ -539,7 +686,7 @@ export function OrchestratorModelSelector({
                 <p className="router-hint">{t('selecteur.compte.aide')}</p>
               </div>
             )}
-            {comptesGemini && fournisseurDesComptes === 'agy' && (
+            {!enSousAgents && comptesGemini && fournisseurDesComptes === 'agy' && (
               <ComptesGemini idTest="conv-gemini" />
             )}
             </div>,
@@ -551,7 +698,8 @@ export function OrchestratorModelSelector({
           ? porteDesComptes
             ? t('selecteur.aide.verrouilleCompte')
             : t('selecteur.aide.verrouille')
-          : (aide ?? (defaut ? t('selecteur.aide.conversation') : t('selecteur.aide.application')))}
+          : (aide ??
+            (estConversation ? t('selecteur.aide.conversation') : t('selecteur.aide.application')))}
       </span>
       <span
         id={`${idBase}-status`}

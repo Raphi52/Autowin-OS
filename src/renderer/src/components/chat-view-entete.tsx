@@ -1,9 +1,20 @@
-import { texteFil, PastilleEnTete, type ModeleDuFil } from './chat-view-outils'
-import { OrchestratorModelSelector, type OrchestratorAccounts } from './OrchestratorModelSelector'
+import { useRef } from 'react'
+import {
+  texteFil,
+  PastilleEnTete,
+  modelesDuFilDifferents,
+  type ModeleDuFil
+} from './chat-view-outils'
+import {
+  OrchestratorModelSelector,
+  type OrchestratorAccounts,
+  type OrchestratorModelSelectorHandle
+} from './OrchestratorModelSelector'
 import type { ProviderStatus } from './vitesse-fournisseur'
 import { libelleFournisseur } from './provider-labels'
 import { ModeFastDuFil } from './ModeFastFournisseur'
 import { shortModelLabel } from './model-display-label'
+import { effortLabel } from './model-effort-labels'
 import { nomDeDossier } from './conversation-groups'
 import { ForkIcon } from './chat-view-icons'
 import { ConversationCostIndicator } from './ConversationCostIndicator'
@@ -15,8 +26,24 @@ import { ContextGaugeDetail } from './ContextGaugeIndicator'
 import { composerContexte, type ContexteStatique } from '../../../shared/contexte-detaille'
 import { COMPACT_REQUEST, type ContextGauge } from '../../../shared/context-gauge'
 import type { Conv, SendOptions } from './chat-view-types'
-import type { OrchestratorModelOption, RuntimeModel, ChatRuntimeIdentity } from './chat-view-model'
+import type { OrchestratorModelOption, RuntimeModel } from './chat-view-model'
 import type { CopieAffichee } from './copie-du-fil-entete'
+
+function libelleModeleDuFil(
+  modele: ModeleDuFil | null | undefined,
+  catalog: readonly RuntimeModel[]
+): string | undefined {
+  if (!modele) return undefined
+  const entree = modele.model
+    ? catalog.find(
+        (item) =>
+          item.provider === modele.provider &&
+          (item.model === modele.model || item.id === modele.model)
+      )
+    : undefined
+  const brut = entree?.label?.trim() || modele.model || libelleFournisseur(modele.provider)
+  return shortModelLabel(brut, modele.provider)
+}
 
 // Extrait de ChatView.tsx tel quel, sans changement de comportement.
 /** L’en-tête du fil unique : titre, identité du modèle, dossier, branche, coût, jauge de contexte et boutons des panneaux. */
@@ -30,6 +57,7 @@ export function EnTeteDuFil({
   bureauxOuverts,
   busy,
   changerModeleDuFil,
+  changerModeleSousAgentsDuFil,
   comptesDeConversation,
   contextesStatiques,
   copieAffichee,
@@ -45,13 +73,12 @@ export function EnTeteDuFil({
   modelCatalogLoaded,
   modelChangeError,
   modelChangePending,
-  modeleDuFil,
+  modeleSousAgentsDuFil,
   navigateurOuvert,
   openRunsCount,
   pagesNonVues,
   placePanneau,
   providerStatuses,
-  runtimeIdentity,
   send,
   setBrancheMenu,
   setConvFolderMenu,
@@ -69,7 +96,8 @@ export function EnTeteDuFil({
   bureauxNonVus: number
   bureauxOuverts: boolean
   busy: boolean
-  changerModeleDuFil: (option: OrchestratorModelOption | null) => Promise<void>
+  changerModeleDuFil: (option: OrchestratorModelOption) => Promise<void>
+  changerModeleSousAgentsDuFil: (option: OrchestratorModelOption | null) => Promise<void>
   comptesDeConversation: OrchestratorAccounts | undefined
   contextesStatiques: Record<string, ContexteStatique>
   copieAffichee: CopieAffichee | null
@@ -85,13 +113,12 @@ export function EnTeteDuFil({
   modelCatalogLoaded: boolean
   modelChangeError: string | null
   modelChangePending: boolean
-  modeleDuFil: ModeleDuFil | null
+  modeleSousAgentsDuFil: ModeleDuFil | null
   navigateurOuvert: boolean
   openRunsCount: number
   pagesNonVues: number
   placePanneau: string
   providerStatuses?: ProviderStatus[]
-  runtimeIdentity: ChatRuntimeIdentity | null
   send: (text?: string | undefined, options?: SendOptions | undefined) => Promise<void>
   setBrancheMenu: React.Dispatch<
     React.SetStateAction<{
@@ -120,6 +147,34 @@ export function EnTeteDuFil({
   setShowRuns: React.Dispatch<React.SetStateAction<boolean>>
   showRuns: boolean
 }): React.JSX.Element {
+  const selecteurModeleRef = useRef<OrchestratorModelSelectorHandle | null>(null)
+  const libelleChat = libelleModeleDuFil(bindingEffectif, modelCatalog)
+  const sousAgentsDifferents =
+    modeleSousAgentsDuFil !== null &&
+    modelesDuFilDifferents(modeleSousAgentsDuFil, bindingEffectif, modelCatalog)
+  const rappelSousAgents = sousAgentsDifferents
+    ? (() => {
+        const nom = libelleModeleDuFil(modeleSousAgentsDuFil, modelCatalog) ?? ''
+        const memeModele =
+          bindingEffectif !== null &&
+          modeleSousAgentsDuFil.provider === bindingEffectif.provider &&
+          !modelesDuFilDifferents(
+            { provider: modeleSousAgentsDuFil.provider, model: modeleSousAgentsDuFil.model },
+            { provider: bindingEffectif.provider, model: bindingEffectif.model },
+            modelCatalog
+          )
+        const effort =
+          modeleSousAgentsDuFil.reasoningEffort && modeleSousAgentsDuFil.reasoningEffort !== 'none'
+            ? effortLabel(modeleSousAgentsDuFil.reasoningEffort)
+            : undefined
+        const court = memeModele && effort ? `${nom} · ${effort}` : nom
+        const complet = effort ? `${nom} (${effort})` : nom
+        return {
+          texte: texteFil('entete.sousAgents.rappel', { modele: court }),
+          titre: texteFil('entete.sousAgents.titre', { modele: complet })
+        }
+      })()
+    : null
   return (
     <header className="chat-head row">
       <div className="row gap2 chat-head-titre" style={{ alignItems: 'center', minWidth: 0 }}>
@@ -166,6 +221,7 @@ export function EnTeteDuFil({
                     il sortirait de la fenêtre.
                   */}
             <OrchestratorModelSelector
+              controlRef={selecteurModeleRef}
               busy={busy}
               catalogLoaded={modelCatalogLoaded}
               models={modelCatalog}
@@ -174,17 +230,15 @@ export function EnTeteDuFil({
               pending={modelChangePending}
               error={modelChangeError}
               onSelect={(option) => void changerModeleDuFil(option)}
+              sousAgents={{
+                binding: modeleSousAgentsDuFil,
+                chatLabel: libelleChat,
+                onSelect: (option) => void changerModeleSousAgentsDuFil(option)
+              }}
               comptes={comptesDeConversation}
               comptesGemini
               fil={activeId}
               ouverture="bas"
-              defaut={{
-                label: runtimeIdentity?.modelLabel
-                  ? shortModelLabel(runtimeIdentity.modelLabel, runtimeIdentity.provider)
-                  : texteFil('entete.modeleApplication'),
-                actif: modeleDuFil === null,
-                onChoisir: () => void changerModeleDuFil(null)
-              }}
             />
             {isActive && bindingEffectif && (
               <ModeFastDuFil
@@ -202,6 +256,21 @@ export function EnTeteDuFil({
                 compteEpingle={active?.claudeAccountId}
                 changement={!modelCatalogLoaded || modelChangePending}
               />
+            )}
+            {rappelSousAgents && (
+              <button
+                type="button"
+                className="chat-runtime-sous-agents"
+                data-testid="chat-runtime-sous-agents"
+                title={rappelSousAgents.titre}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  selecteurModeleRef.current?.ouvrir('sous-agents')
+                }}
+              >
+                {rappelSousAgents.texte}
+              </button>
             )}
             {/*
                   L'IDENTIFIANT de la conversation, a la place de « interface prete ».

@@ -238,6 +238,9 @@ export interface PilotEvent extends AssistantPilotEvent {
   conversationId?: string
 }
 
+/** Le modèle retenu pour un fil (voir `Conversation.modeleChoisi` / `modeleSousAgents` côté main). */
+export type ModeleDuFil = { provider: string; model?: string; reasoningEffort?: string }
+
 export type Conv = {
   id: string
   title: string
@@ -293,8 +296,10 @@ export type Conv = {
   prive?: boolean
   /** Compte Claude retenu pour CETTE conversation (voir `Conversation.claudeAccountId`). */
   claudeAccountId?: string
-  /** Modele retenu pour CETTE conversation (voir `Conversation.modeleChoisi`). Absent = defaut. */
-  modeleChoisi?: { provider: string; model?: string; reasoningEffort?: string }
+  /** Modèle retenu pour CETTE conversation (voir `Conversation.modeleChoisi`). */
+  modeleChoisi?: ModeleDuFil
+  /** Modèle retenu pour les sous-agents de CETTE conversation (voir `Conversation.modeleSousAgents`). Absent = identique au chat. */
+  modeleSousAgents?: ModeleDuFil
   /**
    * Motif de l'echec du DERNIER tour, servi par la projection IPC. Il distingue, parmi toutes les
    * pastilles ROUGES, celles coupees par le mur de QUOTA — les seules qui se relancent telles

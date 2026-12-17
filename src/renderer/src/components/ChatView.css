@@ -2486,6 +2486,7 @@ ol.md-list li {
 
 .cosmic-outline .conv-meta {
   display: flex;
+  align-items: center;
   gap: 7px;
   margin-top: 6px;
   color: var(--chat-conv-meta);
@@ -2499,6 +2500,44 @@ ol.md-list li {
   margin-right: 7px;
   color: var(--chat-conv-separateur);
   content: '·';
+}
+
+/* Permet à la puce modèle de passer proprement à la ligne quand la colonne est étroite,
+   sans jamais écraser la puce ni rogner le compteur de messages (et sans toucher `display`). */
+:root .cosmic-outline .conv-list .conv-item .conv-meta,
+.conv-meta {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+
+/* Puce courte du modèle gravé dans la liste à gauche (Option C) : jetons de thème seuls. */
+.conv-meta .conv-modele {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  max-width: 100%;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-2) 65%, transparent);
+  color: var(--text-dim);
+  font-size: 9.5px;
+  line-height: 1.45;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root .cosmic-outline .conv-list .conv-item .conv-meta .conv-modele::before,
+.conv-meta .conv-modele::before {
+  content: none;
+  margin: 0;
+}
+.conv-item.active .conv-meta .conv-modele {
+  border-color: color-mix(in srgb, var(--gold) 45%, transparent);
+  background: color-mix(in srgb, var(--gold) 12%, transparent);
+  color: var(--text);
 }
 
 .cosmic-outline .conv-snippet {
@@ -5870,11 +5909,39 @@ button.chat-project-dot:disabled {
   overflow: visible;
 }
 .chat-runtime > span + .model-select-shell::before,
+.chat-runtime > .model-select-shell + .chat-runtime-sous-agents::before,
+.chat-runtime > .chat-vitesse + .chat-runtime-sous-agents::before,
+.chat-runtime > .chat-runtime-sous-agents + span::before,
 .chat-runtime > .chat-vitesse + span::before,
 .chat-runtime > .model-select-shell + span::before {
   margin-right: 6px;
   color: inherit;
   content: '·';
+}
+/* Rappel cliquable du modèle sous-agents quand il diffère du modèle Chat de cette conversation. */
+:root .cosmic-outline .chat-runtime > button.chat-runtime-sous-agents,
+.chat-runtime > .chat-runtime-sous-agents {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding: 1px 4px 1px 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: none;
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+.chat-runtime > .chat-runtime-sous-agents:hover,
+.chat-runtime > .chat-runtime-sous-agents:focus-visible {
+  color: var(--text);
+}
+.chat-runtime > .chat-runtime-sous-agents:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
 }
 .chat-runtime .model-select {
   color: inherit;
@@ -5985,6 +6052,61 @@ button.chat-project-dot:disabled {
 .chat-vitesse-menu .router-speed-choice > strong {
   flex-basis: 100%;
 }
+/* Cibles Chat / Sous-agents en tête du menu déroulant du fil (Option C). */
+.model-select-menu.is-flottant:has(.model-select-cibles) {
+  max-height: min(520px, calc(100vh - 72px));
+}
+.model-select-cibles {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding: 3px;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bg-2) 55%, transparent);
+}
+.model-select-cible {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    color 120ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+.model-select-cible:hover {
+  color: var(--text);
+}
+.model-select-cible.is-active {
+  border-color: color-mix(in srgb, var(--gold) 50%, transparent);
+  background: color-mix(in srgb, var(--gold) 15%, transparent);
+  color: var(--text);
+  font-weight: 600;
+}
+.model-select-cible:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+.model-select-cible-point {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+
 /* Retour au modèle par défaut de l'application, en tête du menu d'un fil. */
 .model-select-defaut {
   display: flex;

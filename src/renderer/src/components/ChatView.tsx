@@ -64,6 +64,7 @@ import { FilDUnCollegueDansLeChat } from './FilDUnCollegue'
 import { NavigateurIntegre } from './NavigateurIntegre'
 import type { ElementChoisiNavigateur } from '../../../shared/navigateur'
 import {
+  CatalogueModelesContext,
   type RuntimeModel,
   type ModeleDuFil,
   texteFil,
@@ -272,7 +273,6 @@ export function ChatView({
       return suivantes
     })
   }, [])
-  const [runtimeIdentity, setRuntimeIdentity] = useState<ChatRuntimeIdentity | null>(null)
   /*
     LA BRANCHE GIT COURANTE, en tete de conversation, a la place du niveau d’effort.
 
@@ -352,20 +352,27 @@ export function ChatView({
   )
   const [modelCatalog, setModelCatalog] = useState<RuntimeModel[]>([])
   const [providerStatuses, setProviderStatuses] = useStatutsFournisseurs()
-  const [orchestratorBinding, setOrchestratorBinding] = useState<{
-    provider: string
-    model?: string
-    reasoningEffort?: string
-  } | null>(null)
+  const [orchestratorBinding, setOrchestratorBinding] = useState<ModeleDuFil | null>(null)
+  const orchestratorBindingRef = useRef<ModeleDuFil | null>(null)
+  useTenirRefAJour(orchestratorBindingRef, orchestratorBinding)
+  /** Modèle sous-agents armé sur un fil pas encore créé (absent = « Identique au chat »). */
+  const [modeleSousAgentsNouveauFil, setModeleSousAgentsNouveauFil] =
+    useState<ModeleDuFil | null>(null)
+  const modeleSousAgentsNouveauFilRef = useRef<ModeleDuFil | null>(null)
+  useTenirRefAJour(modeleSousAgentsNouveauFilRef, modeleSousAgentsNouveauFil)
   /**
    * LE MODÈLE DU FIL AFFICHÉ : son choix propre, sinon le modèle armé pour un fil neuf,
-   * sinon le défaut de l'application (rôle orchestrateur). C'est CE binding que l'en-tête, la
+   * sinon le dernier modèle Chat choisi (rôle orchestrateur). C'est CE binding que l'en-tête, la
    * jauge et les quotas décrivent : c'est celui que le prochain tour utilisera.
    */
   const modeleDuFil: ModeleDuFil | null = activeId
     ? (convs.find((conv) => conv.id === activeId)?.modeleChoisi ?? null)
     : modeleNouveauFil
   const bindingEffectif = modeleDuFil ?? orchestratorBinding
+  /** Modèle sous-agents propre au fil affiché (ou armé pour un fil neuf) ; absent = identique au chat. */
+  const modeleSousAgentsDuFil: ModeleDuFil | null = activeId
+    ? (convs.find((conv) => conv.id === activeId)?.modeleSousAgents ?? null)
+    : modeleSousAgentsNouveauFil
   /**
    * LA JAUGE DU FIL COURANT — mesuree si un tour l a etablie, sinon le repli a 0 %.
    *
@@ -667,10 +674,10 @@ export function ChatView({
         binding
       )
       if (generation !== runtimeRefreshGenerationRef.current) return resolved
+      orchestratorBindingRef.current = binding
       setModelCatalog(catalog)
       setOrchestratorBinding(binding)
       setModelCatalogLoaded(true)
-      setRuntimeIdentity(resolved)
       // Le modèle et l'effort restent utilisables. Seule la vitesse attend le statut du même
       // chargement ou une confirmation plus récente, reçue de Routage entre-temps.
       setProviderStatuses((actuels) => actuels.map((s) => ({ ...s, vitesseEnAttente: true })))
@@ -694,8 +701,14 @@ export function ChatView({
   function poserCompteArme(conversationId: string): Promise<void> {
     return modeleFil.poserCompteArme(ctxModele(), conversationId)
   }
-  function poserModeleArme(conversationId: string): Promise<void> {
-    return modeleFil.poserModeleArme(ctxModele(), conversationId)
+  function choixDeCreationDuFil(): modeleFil.ChoixDeCreation {
+    return modeleFil.choixDeCreationDuFil(ctxModele())
+  }
+  function poserModeleArme(
+    conversation: Pick<Conv, 'id' | 'modeleChoisi' | 'modeleSousAgents'>,
+    choix: modeleFil.ChoixDeCreation
+  ): Promise<modeleFil.ChoixDeCreation> {
+    return modeleFil.poserModeleArme(ctxModele(), conversation, choix)
   }
   function repeindreLesFenetresVides(ids: string[], fils: Record<string, Msg[]>): void {
     return gestesMosaique.repeindreLesFenetresVides(ctxGestesMosaique(), ids, fils)
@@ -793,20 +806,27 @@ export function ChatView({
       compteNouveauFilRef,
       modelChangePending,
       modeleNouveauFilRef,
+      modeleSousAgentsNouveauFilRef,
+      orchestratorBindingRef,
       poserOrchestrateurDuStudio,
       setCompteError,
       setCompteNouveauFil,
       setConvs,
       setModelChangeError,
       setModelChangePending,
-      setModeleNouveauFil
+      setModeleNouveauFil,
+      setModeleSousAgentsNouveauFil,
+      setOrchestratorBinding
     }
   }
   function poserOrchestrateurDuStudio(option: OrchestratorModelOption): Promise<void> {
     return modeleFil.poserOrchestrateurDuStudio(ctxModele(), option)
   }
-  function changerModeleDuFil(option: OrchestratorModelOption | null): Promise<void> {
+  function changerModeleDuFil(option: OrchestratorModelOption): Promise<void> {
     return modeleFil.changerModeleDuFil(ctxModele(), option)
+  }
+  function changerModeleSousAgentsDuFil(option: OrchestratorModelOption | null): Promise<void> {
+    return modeleFil.changerModeleSousAgentsDuFil(ctxModele(), option)
   }
   function ctxFileAttente(): fileAttente.FileAttenteCtx {
     return {
@@ -1032,6 +1052,7 @@ export function ChatView({
   function ctxGestesMosaique(): gestesMosaique.GestesMosaiqueCtx {
     return {
       activeRef,
+      choixDeCreationDuFil,
       composerRef,
       composersMosaiqueRef,
       convsRef,
@@ -1052,6 +1073,7 @@ export function ChatView({
       refreshRuntimeIdentity,
       resetConvLoad,
       setActiveId,
+      setAppNotice,
       setAtterrissageDemande,
       setConvs,
       setConvViewMode,
@@ -1059,6 +1081,7 @@ export function ChatView({
       setHasNewActivity,
       setListeTelOuverte,
       setMessages,
+      setModelChangeError,
       setMosaicFils,
       setMosaicIds,
       switchComposerDraft
@@ -1451,6 +1474,7 @@ export function ChatView({
     composerDraftsRef,
     composerRef,
     composerSelectionGenerationRef,
+    choixDeCreationDuFil,
     convs,
     convsRef,
     depotPresent,
@@ -1598,13 +1622,14 @@ export function ChatView({
   useTenirRefAJour(ecouterOuvertureDeConversationRef, ecouterOuvertureDeConversation)
 
   return (
-    <div
-      className={`chat-layout${showRuns ? '' : ' is-runs-collapsed'}${
-        convViewMode === 'mosaic' ? ' is-mosaic' : ''
-      }${listeTelOuverte ? ' is-liste-tel' : ''}`}
-      data-testid="chat-view"
-      data-active-conversation-id={activeId ?? ''}
-    >
+    <CatalogueModelesContext.Provider value={modelCatalog}>
+      <div
+        className={`chat-layout${showRuns ? '' : ' is-runs-collapsed'}${
+          convViewMode === 'mosaic' ? ' is-mosaic' : ''
+        }${listeTelOuverte ? ' is-liste-tel' : ''}`}
+        data-testid="chat-view"
+        data-active-conversation-id={activeId ?? ''}
+      >
       {/* HARNAIS DE PROFILAGE (heal gels vue chat, 2026-09-18) : `vue-chat` seul ne disait pas QUELLE
           zone tenait le fil d'affichage (1,3 a 2,8 s). Chaque zone signale son propre
           rendu long sous `vue-chat-<zone>`, par le canal existant de `gels.jsonl`. */}
@@ -1763,6 +1788,7 @@ export function ChatView({
           busyConversations={busyConversations}
           cadrageReplie={cadrageReplie}
           changerModeleDuFil={changerModeleDuFil}
+          changerModeleSousAgentsDuFil={changerModeleSousAgentsDuFil}
           composerDraftKeyRef={composerDraftKeyRef}
           composerRef={composerRef}
           comptesDeConversation={comptesDeConversation}
@@ -1810,7 +1836,7 @@ export function ChatView({
           modelCatalogLoaded={modelCatalogLoaded}
           modelChangeError={modelChangeError}
           modelChangePending={modelChangePending}
-          modeleDuFil={modeleDuFil}
+          modeleSousAgentsDuFil={modeleSousAgentsDuFil}
           navigateurOuvert={navigateurOuvert}
           ongletDuFilOuvert={ongletDuFilOuvert}
           openRunsCount={openRunsCount}
@@ -1841,7 +1867,6 @@ export function ChatView({
           runDeleteError={runDeleteError}
           runDeletePending={runDeletePending}
           runDuCadrageRef={runDuCadrageRef}
-          runtimeIdentity={runtimeIdentity}
           scrolledAwayFromTail={scrolledAwayFromTail}
           scrollRef={scrollRef}
           selectedConvIds={selectedConvIds}
@@ -1961,6 +1986,7 @@ export function ChatView({
           />,
           document.body
         )}
-    </div>
+      </div>
+    </CatalogueModelesContext.Provider>
   )
 }

@@ -21,7 +21,6 @@ import {
   type ScopedLiveRun,
   type OrchStep,
   type RuntimeModel,
-  type ChatRuntimeIdentity,
   type SlashCommand
 } from './chat-view-model'
 import { ProdAutorisationHote } from './ProdAutorisationHote'
@@ -84,6 +83,7 @@ export function SectionDuFil({
   busyConversations,
   cadrageReplie,
   changerModeleDuFil,
+  changerModeleSousAgentsDuFil,
   composerDraftKeyRef,
   composerRef,
   comptesDeConversation,
@@ -131,7 +131,7 @@ export function SectionDuFil({
   modelCatalogLoaded,
   modelChangeError,
   modelChangePending,
-  modeleDuFil,
+  modeleSousAgentsDuFil,
   navigateurOuvert,
   ongletDuFilOuvert,
   openRunsCount,
@@ -162,7 +162,6 @@ export function SectionDuFil({
   runDeleteError,
   runDeletePending,
   runDuCadrageRef,
-  runtimeIdentity,
   scrolledAwayFromTail,
   scrollRef,
   selectedConvIds,
@@ -226,7 +225,8 @@ export function SectionDuFil({
   busy: boolean
   busyConversations: Set<string>
   cadrageReplie: Record<string, string>
-  changerModeleDuFil: (option: OrchestratorModelOption | null) => Promise<void>
+  changerModeleDuFil: (option: OrchestratorModelOption) => Promise<void>
+  changerModeleSousAgentsDuFil: (option: OrchestratorModelOption | null) => Promise<void>
   composerDraftKeyRef: React.RefObject<string>
   composerRef: React.RefObject<ChatComposerHandle | null>
   comptesDeConversation: OrchestratorAccounts | undefined
@@ -282,7 +282,7 @@ export function SectionDuFil({
   modelCatalogLoaded: boolean
   modelChangeError: string | null
   modelChangePending: boolean
-  modeleDuFil: ModeleDuFil | null
+  modeleSousAgentsDuFil: ModeleDuFil | null
   navigateurOuvert: boolean
   ongletDuFilOuvert: number | 'chef' | null
   openRunsCount: number
@@ -318,7 +318,6 @@ export function SectionDuFil({
   runDeleteError: string | null
   runDeletePending: boolean
   runDuCadrageRef: React.RefObject<Record<string, string>>
-  runtimeIdentity: ChatRuntimeIdentity | null
   scrolledAwayFromTail: boolean
   scrollRef: React.RefObject<HTMLDivElement | null>
   selectedConvIds: ReadonlySet<string>
@@ -425,6 +424,7 @@ export function SectionDuFil({
         bureauxOuverts={bureauxOuverts}
         busy={busy}
         changerModeleDuFil={changerModeleDuFil}
+        changerModeleSousAgentsDuFil={changerModeleSousAgentsDuFil}
         comptesDeConversation={comptesDeConversation}
         contextesStatiques={contextesStatiques}
         copieAffichee={copieAffichee}
@@ -440,13 +440,12 @@ export function SectionDuFil({
         modelCatalogLoaded={modelCatalogLoaded}
         modelChangeError={modelChangeError}
         modelChangePending={modelChangePending}
-        modeleDuFil={modeleDuFil}
+        modeleSousAgentsDuFil={modeleSousAgentsDuFil}
         navigateurOuvert={navigateurOuvert}
         openRunsCount={openRunsCount}
         pagesNonVues={pagesNonVues}
         placePanneau={placePanneau}
         providerStatuses={providerStatuses}
-        runtimeIdentity={runtimeIdentity}
         send={send}
         setBrancheMenu={setBrancheMenu}
         setConvFolderMenu={setConvFolderMenu}

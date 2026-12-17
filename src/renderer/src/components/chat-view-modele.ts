@@ -12,6 +12,8 @@ export type ModeleCtx = {
   compteNouveauFilRef: React.RefObject<string | null>
   modelChangePending: boolean
   modeleNouveauFilRef: React.RefObject<ModeleDuFil | null>
+  modeleSousAgentsNouveauFilRef: React.RefObject<ModeleDuFil | null>
+  orchestratorBindingRef: React.RefObject<ModeleDuFil | null>
   poserOrchestrateurDuStudio: (option: OrchestratorModelOption) => Promise<void>
   setCompteError: React.Dispatch<React.SetStateAction<string | null>>
   setCompteNouveauFil: React.Dispatch<React.SetStateAction<string | null>>
@@ -19,32 +21,66 @@ export type ModeleCtx = {
   setModelChangeError: React.Dispatch<React.SetStateAction<string | null>>
   setModelChangePending: React.Dispatch<React.SetStateAction<boolean>>
   setModeleNouveauFil: React.Dispatch<React.SetStateAction<ModeleDuFil | null>>
+  setModeleSousAgentsNouveauFil: React.Dispatch<React.SetStateAction<ModeleDuFil | null>>
+  setOrchestratorBinding: React.Dispatch<React.SetStateAction<ModeleDuFil | null>>
+}
+
+export type ChoixDeCreation = {
+  modeleChoisi?: ModeleDuFil
+  modeleSousAgents?: ModeleDuFil
+}
+
+/** Nettoie un modèle avant persistance : jamais de champs vides. */
+export function normaliserModele(modele: ModeleDuFil | null | undefined): ModeleDuFil | undefined {
+  const provider = modele?.provider?.trim()
+  if (!provider) return undefined
+  const model = modele?.model?.trim()
+  const reasoningEffort = modele?.reasoningEffort?.trim()
+  return {
+    provider,
+    ...(model ? { model } : {}),
+    ...(reasoningEffort ? { reasoningEffort } : {})
+  }
 }
 
 /**
- * LE MODÈLE, À L'ÉCHELLE DE LA CONVERSATION (2026-10-11).
- *
- * Avant, ce choix réécrivait le rôle orchestrateur GLOBAL (`setRole`) : changer de modèle dans
- * un fil le changeait dans tous. Il est désormais mémorisé sur la conversation ouverte, que le
- * main relit au départ de chacun de ses tours. Sans conversation ouverte, il est ARMÉ pour le
- * fil qui va naître. Le défaut de l'application se règle toujours dans Routage.
- * `option === null` : revenir au modèle par défaut.
- *
- * ET L'ORCHESTRATEUR D'AGENTS STUDIO SUIT (2026-11-04 : « quand je change de model et
- * d'effort depuis un chat ca doit changer l'orchestrator de agents studio »). Le fil garde son
- * choix propre : un fil qui a choisi son modèle ne bouge pas quand un autre change ;
- * seuls les fils sans choix propre suivent le nouveau défaut. Revenir au défaut ne touche pas
- * Agents Studio.
+ * Modèles à graver dès la création d'un nouveau fil : le modèle Chat courant
+ * (armé sur le fil neuf, sinon dernier modèle choisi de l'application) et l'éventuel
+ * modèle sous-agents armé pour ce fil neuf.
+ */
+export function choixDeCreationDuFil(ctx: ModeleCtx): ChoixDeCreation {
+  const modeleChoisi = normaliserModele(
+    ctx.modeleNouveauFilRef.current ?? ctx.orchestratorBindingRef.current
+  )
+  const modeleSousAgents = normaliserModele(ctx.modeleSousAgentsNouveauFilRef.current)
+  return {
+    ...(modeleChoisi ? { modeleChoisi } : {}),
+    ...(modeleSousAgents ? { modeleSousAgents } : {})
+  }
+}
+
+/**
+ * MODÈLE PAR CONVERSATION (Option C) : chaque conversation grave son propre modèle Chat dès sa
+ * création et ne bascule jamais quand on change de modèle ailleurs. Changer le modèle Chat d'une
+ * conversation (ou d'un fil neuf) met aussi à jour le dernier modèle choisi (`setRole('orchestrator', ...)`)
+ * pour préremplir les *nouvelles* conversations.
  */
 export async function poserOrchestrateurDuStudio(
   ctx: ModeleCtx,
   option: OrchestratorModelOption
 ): Promise<void> {
-  const { setModelChangeError } = ctx
+  const { orchestratorBindingRef, setModelChangeError, setOrchestratorBinding } = ctx
   try {
-    // `setRole` réécrit la topologie puis prévient les écrans (`scope: 'roles'`) : Agents Studio
-    // et l'en-tête de ce fil se relisent seuls.
+    // `setRole` met à jour le modèle orchestrateur par défaut pour les nouvelles conversations
+    // et prévient les écrans (`scope: 'roles'`). Les fils déjà créés gardent leur `modeleChoisi`.
     await window.api.setRole('orchestrator', option.provider, option.model, option.reasoningEffort)
+    const suivant: ModeleDuFil = {
+      provider: option.provider,
+      ...(option.model ? { model: option.model } : {}),
+      ...(option.reasoningEffort ? { reasoningEffort: option.reasoningEffort } : {})
+    }
+    orchestratorBindingRef.current = suivant
+    setOrchestratorBinding(suivant)
   } catch (error) {
     setModelChangeError(
       texteFil('modele.studioNonMisAJour', {
@@ -56,12 +92,13 @@ export async function poserOrchestrateurDuStudio(
 
 export async function changerModeleDuFil(
   ctx: ModeleCtx,
-  option: OrchestratorModelOption | null
+  option: OrchestratorModelOption
 ): Promise<void> {
   const {
     activeId,
     busy,
     modelChangePending,
+    modeleNouveauFilRef,
     poserOrchestrateurDuStudio,
     setConvs,
     setModelChangeError,
@@ -70,17 +107,15 @@ export async function changerModeleDuFil(
   } = ctx
   if (busy || modelChangePending) return
   setModelChangeError(null)
+  const choisi: ModeleDuFil = {
+    provider: option.provider,
+    model: option.model,
+    ...(option.reasoningEffort ? { reasoningEffort: option.reasoningEffort } : {})
+  }
   if (!activeId) {
-    setModeleNouveauFil(
-      option
-        ? {
-            provider: option.provider,
-            model: option.model,
-            ...(option.reasoningEffort ? { reasoningEffort: option.reasoningEffort } : {})
-          }
-        : null
-    )
-    if (option) await poserOrchestrateurDuStudio(option)
+    modeleNouveauFilRef.current = choisi
+    setModeleNouveauFil(choisi)
+    await poserOrchestrateurDuStudio(option)
     return
   }
   const cible = activeId
@@ -92,6 +127,66 @@ export async function changerModeleDuFil(
       throw new Error(texteFil('modele.redemarrer'))
     const retenu = await window.api.conversationSetModel(
       cible,
+      option.provider,
+      option.model,
+      option.reasoningEffort
+    )
+    setConvs((courant) =>
+      courant.map((conv) => (conv.id === cible && retenu ? { ...conv, modeleChoisi: retenu } : conv))
+    )
+    // Efface un éventuel ancien choix armé pour « Nouveau fil » : le dernier choix prime désormais.
+    modeleNouveauFilRef.current = null
+    setModeleNouveauFil(null)
+    await poserOrchestrateurDuStudio(option)
+  } catch (error) {
+    setModelChangeError(
+      texteFil('modele.changementNonEnregistre', {
+        raison: error instanceof Error ? error.message : String(error)
+      })
+    )
+  } finally {
+    setModelChangePending(false)
+  }
+}
+
+/**
+ * Modèle des sous-agents propre à cette conversation (`option === null` = « Identique au chat »).
+ * Ne déplace jamais les autres conversations ni le modèle Chat par défaut des nouveaux fils.
+ */
+export async function changerModeleSousAgentsDuFil(
+  ctx: ModeleCtx,
+  option: OrchestratorModelOption | null
+): Promise<void> {
+  const {
+    activeId,
+    busy,
+    modelChangePending,
+    modeleSousAgentsNouveauFilRef,
+    setConvs,
+    setModelChangeError,
+    setModelChangePending,
+    setModeleSousAgentsNouveauFil
+  } = ctx
+  if (busy || modelChangePending) return
+  setModelChangeError(null)
+  if (!activeId) {
+    const choisi: ModeleDuFil | null = option
+      ? {
+          provider: option.provider,
+          model: option.model,
+          ...(option.reasoningEffort ? { reasoningEffort: option.reasoningEffort } : {})
+        }
+      : null
+    modeleSousAgentsNouveauFilRef.current = choisi
+    setModeleSousAgentsNouveauFil(choisi)
+    return
+  }
+  const cible = activeId
+  setModelChangePending(true)
+  try {
+    if (!window.api.conversationSetSubagentModel) throw new Error(texteFil('modele.redemarrer'))
+    const retenu = await window.api.conversationSetSubagentModel(
+      cible,
       option ? option.provider : null,
       option?.model,
       option?.reasoningEffort
@@ -99,12 +194,11 @@ export async function changerModeleDuFil(
     setConvs((courant) =>
       courant.map((conv) => {
         if (conv.id !== cible) return conv
-        if (retenu) return { ...conv, modeleChoisi: retenu }
-        const { modeleChoisi: _retire, ...reste } = conv
+        if (retenu) return { ...conv, modeleSousAgents: retenu }
+        const { modeleSousAgents: _retire, ...reste } = conv
         return reste
       })
     )
-    if (option) await poserOrchestrateurDuStudio(option)
   } catch (error) {
     setModelChangeError(
       texteFil('modele.changementNonEnregistre', {
@@ -130,33 +224,83 @@ export async function poserCompteArme(ctx: ModeleCtx, conversationId: string): P
   }
 }
 
-/** Pose le modèle armé sur le fil qui vient de naître, puis le vide. Best-effort : jamais bloquant. */
-export async function poserModeleArme(ctx: ModeleCtx, conversationId: string): Promise<void> {
-  const { modeleNouveauFilRef, setConvs, setModelChangeError, setModeleNouveauFil } = ctx
-  const arme = modeleNouveauFilRef.current
-  if (!arme) return
+/**
+ * Finalise le figeage des modèles sur le fil qui vient de naître et vide les choix armés.
+ * Si `conversationsCreate` a déjà gravé `modeleChoisi`/`modeleSousAgents`, ne refait pas d'IPC ;
+ * sinon (preload antérieur au redémarrage), complète par `conversationSetModel` / `conversationSetSubagentModel`.
+ */
+export async function poserModeleArme(
+  ctx: ModeleCtx,
+  creee: Pick<Conv, 'id' | 'modeleChoisi' | 'modeleSousAgents'>,
+  choix: ChoixDeCreation
+): Promise<ChoixDeCreation> {
+  const {
+    modeleNouveauFilRef,
+    modeleSousAgentsNouveauFilRef,
+    setConvs,
+    setModelChangeError,
+    setModeleNouveauFil,
+    setModeleSousAgentsNouveauFil
+  } = ctx
   modeleNouveauFilRef.current = null
   setModeleNouveauFil(null)
-  try {
-    const retenu = await window.api.conversationSetModel?.(
-      conversationId,
-      arme.provider,
-      arme.model,
-      arme.reasoningEffort
-    )
-    if (retenu)
-      setConvs((courant) =>
-        courant.map((conv) =>
-          conv.id === conversationId ? { ...conv, modeleChoisi: retenu } : conv
-        )
+  modeleSousAgentsNouveauFilRef.current = null
+  setModeleSousAgentsNouveauFil(null)
+
+  let modeleChoisi = creee.modeleChoisi
+  if (!modeleChoisi && choix.modeleChoisi && window.api.conversationSetModel) {
+    try {
+      const retenu = await window.api.conversationSetModel(
+        creee.id,
+        choix.modeleChoisi.provider,
+        choix.modeleChoisi.model,
+        choix.modeleChoisi.reasoningEffort
       )
-  } catch (error) {
-    // Le fil part alors sur le modèle par défaut — et l'en-tête le MONTRE ; on dit pourquoi.
-    setModelChangeError(
-      texteFil('modele.nonEnregistreNouveauFil', {
-        raison: error instanceof Error ? error.message : String(error)
-      })
+      if (retenu) modeleChoisi = retenu
+    } catch (error) {
+      setModelChangeError(
+        texteFil('modele.nonEnregistreNouveauFil', {
+          raison: error instanceof Error ? error.message : String(error)
+        })
+      )
+    }
+  }
+
+  let modeleSousAgents = creee.modeleSousAgents
+  if (!modeleSousAgents && choix.modeleSousAgents && window.api.conversationSetSubagentModel) {
+    try {
+      const retenu = await window.api.conversationSetSubagentModel(
+        creee.id,
+        choix.modeleSousAgents.provider,
+        choix.modeleSousAgents.model,
+        choix.modeleSousAgents.reasoningEffort
+      )
+      if (retenu) modeleSousAgents = retenu
+    } catch (error) {
+      setModelChangeError(
+        texteFil('modele.sousAgentsNonEnregistreNouveauFil', {
+          raison: error instanceof Error ? error.message : String(error)
+        })
+      )
+    }
+  }
+
+  if (modeleChoisi || modeleSousAgents) {
+    setConvs((courant) =>
+      courant.map((conv) =>
+        conv.id === creee.id
+          ? {
+              ...conv,
+              ...(modeleChoisi ? { modeleChoisi } : {}),
+              ...(modeleSousAgents ? { modeleSousAgents } : {})
+            }
+          : conv
+      )
     )
+  }
+  return {
+    ...(modeleChoisi ? { modeleChoisi } : {}),
+    ...(modeleSousAgents ? { modeleSousAgents } : {})
   }
 }
 

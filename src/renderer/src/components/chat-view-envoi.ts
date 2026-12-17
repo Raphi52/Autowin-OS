@@ -107,6 +107,7 @@ export type ToursEtEnvoiCtx = {
   composerDraftsRef: React.RefObject<Map<string, import('./chat-view-types').ComposerDraft>>
   composerRef: React.RefObject<import('./ChatComposer').ChatComposerHandle | null>
   composerSelectionGenerationRef: React.RefObject<number>
+  choixDeCreationDuFil: () => import('./chat-view-modele').ChoixDeCreation
   convs: import('./chat-view-types').Conv[]
   convsRef: React.RefObject<import('./chat-view-types').Conv[]>
   depotPresent: boolean
@@ -157,7 +158,10 @@ export type ToursEtEnvoiCtx = {
     porte?: ((m: import('./chat-view-model').HydratedAssistantMessage) => boolean) | undefined
   ) => void
   poserCompteArme: (conversationId: string) => Promise<void>
-  poserModeleArme: (conversationId: string) => Promise<void>
+  poserModeleArme: (
+    conversation: Pick<import('./chat-view-types').Conv, 'id' | 'modeleChoisi' | 'modeleSousAgents'>,
+    choix: import('./chat-view-modele').ChoixDeCreation
+  ) => Promise<import('./chat-view-modele').ChoixDeCreation>
   /** L'interrupteur « page React » armé sur le fil neuf (`chat-view-page-react.ts`). */
   poserPageArmee: (conversationId: string) => Promise<void>
   positionARestaurerRef: React.RefObject<import('./position-lecture').PositionLecture | null>
@@ -270,6 +274,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     composerDraftsRef,
     composerRef,
     composerSelectionGenerationRef,
+    choixDeCreationDuFil,
     convs,
     convsRef,
     depotPresent,
@@ -1867,10 +1872,12 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         const identity = await refreshRuntimeIdentity()
         const titleSource = value || outgoingAttachments[0].name
         const title = titreDepuisPremierMessage(titleSource)
+        const choixCreation = choixDeCreationDuFil()
         const c = await window.api.conversationsCreate({
           title,
           category: identity.provider,
-          provider: identity.provider
+          provider: identity.provider,
+          ...choixCreation
         })
         convId = c.id
         // Le dossier arme dans « Nouveau fil » devient le dossier de travail DES le premier tour :
@@ -1879,11 +1886,38 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         if (dossierNouveauFilRef.current) {
           await window.api.conversationsSetProject?.(c.id, dossierNouveauFilRef.current)
         }
-        // Le modèle et le compte armés dans « Nouveau fil » se posent de même AVANT le premier tour.
-        await poserModeleArme(c.id)
+        // Les modèles Chat et sous-agents du fil neuf sont gravés dès sa création, puis le compte armé.
+        const graves = await poserModeleArme(c, choixCreation)
         await poserCompteArme(c.id)
         // L'interrupteur « page React » aussi : le premier tour doit déjà répondre en page.
         await poserPageArmee(c.id)
+        const dossierArme = dossierNouveauFilRef.current
+        setConvs((courant) =>
+          courant.some((conv) => conv.id === c.id)
+            ? courant.map((conv) =>
+                conv.id === c.id
+                  ? {
+                      ...conv,
+                      ...(graves.modeleChoisi ? { modeleChoisi: graves.modeleChoisi } : {}),
+                      ...(graves.modeleSousAgents
+                        ? { modeleSousAgents: graves.modeleSousAgents }
+                        : {})
+                    }
+                  : conv
+              )
+            : [
+                {
+                  ...c,
+                  ...(graves.modeleChoisi ? { modeleChoisi: graves.modeleChoisi } : {}),
+                  ...(graves.modeleSousAgents
+                    ? { modeleSousAgents: graves.modeleSousAgents }
+                    : {}),
+                  ...(dossierArme ? { projectPath: dossierArme } : {}),
+                  updatedAt: Date.now()
+                } as unknown as Conv,
+                ...courant
+              ]
+        )
         const shouldAdoptCreatedConversation =
           activeRef.current === null &&
           composerDraftKeyRef.current === sendDraftKey &&
