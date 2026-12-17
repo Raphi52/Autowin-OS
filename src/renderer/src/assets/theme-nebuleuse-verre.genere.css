@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs -- ne pas modifier a la main.
    Theme « Nebuleuse de verre » : couleurs ecrites en dur, transposees (or -> rose,
    cyan -> violet, rose -> rose du theme, noirs de fond -> encre violette, verts -> #00ff55).
-   534 regles, 736 declarations. Regenerer : node scripts/theme-nebuleuse-verre.mjs */
+   531 regles, 733 declarations. Regenerer : node scripts/theme-nebuleuse-verre.mjs */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='nebuleuse-verre'] .artifact-preview {
@@ -340,12 +340,6 @@
 :root[data-theme='nebuleuse-verre'] .cosmic-outline .runs-pane {
     border-left: 1px solid rgba(205, 198, 241, 0.18);
     background: rgba(10, 10, 10, 0.97)
-}
-:root[data-theme='nebuleuse-verre'] .conv-new-row:focus-visible {
-    outline: 2px solid rgba(251, 91, 171, 0.78)
-}
-:root[data-theme='nebuleuse-verre'] .conv-new-row.active {
-    background: rgba(251, 91, 171, 0.12)
 }
 :root[data-theme='nebuleuse-verre'] .effort-matrix-overlay {
     background: rgba(10, 10, 10, 0.72)
@@ -1794,10 +1788,10 @@
 :root[data-theme='nebuleuse-verre'] .node-search-result:hover {
     background: rgba(255, 107, 181, 0.07)
 }
-:root[data-theme='nebuleuse-verre'] .conv-item, :root[data-theme='nebuleuse-verre'] .run-row, :root[data-theme='nebuleuse-verre'] .control-row {
+:root[data-theme='nebuleuse-verre'] .run-row, :root[data-theme='nebuleuse-verre'] .control-row {
     background: rgb(10, 10, 10)
 }
-:root[data-theme='nebuleuse-verre'] .conv-item.active, :root[data-theme='nebuleuse-verre'] .run-row.active {
+:root[data-theme='nebuleuse-verre'] .run-row.active {
     background: rgba(255, 47, 151, 0.09)
 }
 :root[data-theme='nebuleuse-verre'] .cosmic-outline .chat > .composer {
@@ -1805,9 +1799,6 @@
 }
 :root[data-theme='nebuleuse-verre'] .cosmic-outline .conv-search:focus-within, :root[data-theme='nebuleuse-verre'] .cosmic-outline .composer-field:focus-within {
     border-color: rgba(255, 141, 198, 0.72)
-}
-:root[data-theme='nebuleuse-verre'] .cosmic-outline .conv-item, :root[data-theme='nebuleuse-verre'] .cosmic-outline .conv-item:hover {
-    background: rgba(10, 10, 10, 0.24)
 }
 :root[data-theme='nebuleuse-verre'] .cosmic-outline .conv-item.active {
     border-color: rgba(255, 141, 198, 0.76);

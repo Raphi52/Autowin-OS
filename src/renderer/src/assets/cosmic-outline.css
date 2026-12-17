@@ -73,14 +73,12 @@
   border-color: var(--line-strong);
 }
 
-.conv-item,
 .run-row,
 .control-row {
   background: #020203;
   border-color: var(--line);
 }
 
-.conv-item.active,
 .run-row.active {
   background: rgba(239, 63, 145, 0.09);
   border-color: var(--rose-bright);
@@ -98,7 +96,6 @@
 
 .cosmic-outline
   :where(
-    .conv-item,
     .run-row,
     .node-search-result,
     .settings-section,
@@ -279,16 +276,6 @@
   box-shadow: none;
 }
 
-.cosmic-outline .conv-item,
-.cosmic-outline .conv-item:hover {
-  background: rgba(0, 0, 0, 0.24);
-  box-shadow: none;
-}
-
-.cosmic-outline .conv-item:hover {
-  border-color: rgba(255, 255, 255, 0.22);
-}
-
 .cosmic-outline .conv-item.active {
   border-color: rgba(255, 212, 90, 0.76);
   background: rgba(255, 60, 172, 0.12);
@@ -363,8 +350,8 @@
 }
 
 .cosmic-outline .conv-pane {
-  gap: 16px;
-  padding: 22px 17px 18px;
+  gap: 10px;
+  padding: 20px 11px 18px;
 }
 
 .cosmic-outline .conv-pane-resizer,
@@ -399,9 +386,13 @@
   padding: 9px 8px 9px 11px;
 }
 
+/* Une ligne au repos n'a pas de fond : seules celle qu'on survole et celle qu'on lit en ont un. */
 .cosmic-outline .conv-item:not(.active) {
   border-color: transparent;
   background: transparent;
+}
+.cosmic-outline .conv-item:not(.active):hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 .cosmic-outline .chat-head {

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DemandeRecue } from '../../../main/board/demandes-entre-postes'
 import type { FilsDesCollegues } from '../../../shared/fils-partages'
 import { PanneauDesConversations } from './chat-view-panneau-liste'
+import type { VueDesFils } from './vue-des-fils'
 import {
   choisirCollegue,
   RELECTURE_DES_COLLEGUES_MS,
@@ -18,7 +19,7 @@ import type { Conv } from './chat-view-types'
 /**
  * Le menu des collègues au-dessus de la recherche de la liste des fils. Entrées qui doivent faire
  * échouer ce fichier :
- *  - un menu ailleurs que JUSTE au-dessus de `.conv-search`, ou présent sans `filsDesCollegues` ;
+ *  - un menu ailleurs que juste au-dessus du classement (`.conv-vues`), ou présent sans `filsDesCollegues` ;
  *  - un autre choix que « Moi » au départ, un collègue sans fil partagé dans le menu ;
  *  - une jauge de quota absente pour un quota encore vrai, ou montrée pour un quota périmé ;
  *  - un menu qui ne s'ouvre pas à la flèche bas, ne se parcourt pas aux flèches ou ne se referme
@@ -164,6 +165,7 @@ const importerChezMoi = vi.fn(async (_compte: string, _id: string, _nom: string)
 /** Le panneau tel que ChatView le monte, avec SA recherche (un état) et mes fils en lignes simples. */
 function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
   const [convQuery, setConvQuery] = useState('')
+  const [vueDesFils, setVueDesFils] = useState<VueDesFils>('etat')
   const rien = (): void => undefined
   const panneau = createElement(PanneauDesConversations, {
     activeId: 'conv-1',
@@ -209,8 +211,10 @@ function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
     setListeTelOuverte: rien,
     setRepriseQuotaMasqueePour: rien,
     setSaisieCategorie: rien,
+    setVueDesFils,
     signalerFils: rien,
-    situationsDeLaReprise: []
+    situationsDeLaReprise: [],
+    vueDesFils
   })
   return createElement('div', null, panneau, createElement(Lecteur))
 }
@@ -262,16 +266,13 @@ async function touche(cle: string): Promise<void> {
   await attendre()
 }
 
-/** Les lignes de SA liste, une fois chacune (« Récent » en répète), dans l'ordre d'affichage. */
-const filsDuCollegue = (vue: HTMLElement): string[] => [
-  ...new Set(
-    [...vue.querySelectorAll('[data-testid="chat-fils-collegue"] .conv-item')].map(
-      (l) => `chat-fil-collegue-${l.getAttribute('data-conversation-id') ?? ''}`
-    )
+/** Les lignes de SA liste, dans l'ordre d'affichage. */
+const filsDuCollegue = (vue: HTMLElement): string[] =>
+  [...vue.querySelectorAll('[data-testid="chat-fils-collegue"] .conv-item')].map(
+    (l) => `chat-fil-collegue-${l.getAttribute('data-conversation-id') ?? ''}`
   )
-]
 
-/** La première ligne de SA liste pour ce fil (celle de « Récent »). */
+/** La ligne de SA liste pour ce fil. */
 const ligne = (vue: HTMLElement, id: string): HTMLElement | null =>
   vue.querySelector(`[data-testid="chat-fils-collegue"] [data-conversation-id="${id}"]`)
 
@@ -320,14 +321,16 @@ describe('liste des fils du chat : le menu des collègues', () => {
     expect(parId(vue, 'chat-collegues')).toBeNull()
   })
 
-  it('JUSTE au-dessus de la recherche : un champ fermé sur « Moi », qui liste l’équipe', async () => {
+  it('au-dessus du classement et de la recherche : un champ fermé sur « Moi », qui liste l’équipe', async () => {
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
     const vue = await monter()
     const barre = parId(vue, 'chat-collegues')
     expect(barre?.getAttribute('aria-haspopup')).toBe('listbox')
     expect(barre?.getAttribute('aria-expanded')).toBe('false')
-    const recherche = vue.querySelector('.conv-search')
-    expect(barre?.closest('.chat-collegues')?.nextElementSibling).toBe(recherche)
+    // Qui, puis comment c'est classé, puis la recherche.
+    const vues = vue.querySelector('.conv-vues')
+    expect(barre?.closest('.chat-collegues')?.nextElementSibling).toBe(vues)
+    expect(vues?.nextElementSibling?.contains(vue.querySelector('.conv-search'))).toBe(true)
     expect(barre?.querySelector('.choix-collegue-nom')?.textContent).toBe('Moi')
     // Fermé : aucune ligne de l'équipe à l'écran.
     expect(parId(vue, 'chat-collegue-alice')).toBeNull()
@@ -398,7 +401,7 @@ describe('liste des fils du chat : le menu des collègues', () => {
     expect(barre.getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('un collègue choisi : SES fils, du plus récent au plus ancien', async () => {
+  it('un collègue choisi : SES fils par projet, du plus récent au plus ancien', async () => {
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
     const vue = await monter()
     await choisir(vue, 'alice')
@@ -409,8 +412,8 @@ describe('liste des fils du chat : le menu des collègues', () => {
     expect(parId(vue, 'mon-fil-conv-1')).toBeNull()
     expect(filsDuCollegue(vue)).toEqual([
       'chat-fil-collegue-conv-10',
-      'chat-fil-collegue-conv-11',
-      'chat-fil-collegue-conv-12'
+      'chat-fil-collegue-conv-12',
+      'chat-fil-collegue-conv-11'
     ])
     expect(ligne(vue, 'conv-11')?.textContent).toContain('Export comptable')
     expect(vue.querySelector('.conv-new-title')?.textContent).toBe('Nouveau fil chez Alice Martin')
@@ -421,15 +424,14 @@ describe('liste des fils du chat : le menu des collègues', () => {
    * 2026-12-11 : « tout le reste que t'as oublié en oubliant de regarder l'existant ». Sa liste
    * avait ses propres lignes : ni perle d'état, ni groupes, projet et date à la place de la ligne
    * de détail. ENTRÉE QUI DOIT FAIRE ÉCHOUER CE TEST : une ligne qui n'est pas celle de mes fils,
-   * des fils à plat sans « Récent » ni groupe par projet, ou un geste de MES fils (glisser, ⋮)
+   * des fils à plat sans groupe par projet, ou un geste de MES fils (glisser, ⋮)
    * offert sur les siens.
    */
-  it('SA liste a mes groupes et mes lignes : « Récent », un groupe par projet, la perle et le détail', async () => {
+  it('SA liste a mes groupes et mes lignes : un groupe par projet, la perle et le détail', async () => {
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
     const vue = await monter()
     await choisir(vue, 'alice')
     expect(groupesAffiches(vue)).toEqual([
-      { nom: 'Récent', compte: '3', fils: ['conv-10', 'conv-11', 'conv-12'] },
       { nom: 'Factures', compte: '2', fils: ['conv-10', 'conv-12'] },
       { nom: 'Compta', compte: '1', fils: ['conv-11'] }
     ])
@@ -442,7 +444,33 @@ describe('liste des fils du chat : le menu des collègues', () => {
     expect(export_?.getAttribute('draggable')).toBe('false')
     // Un groupe se replie comme les miens.
     await cliquer(vue.querySelector('[data-testid="conv-group-Factures"] .conv-group-head'))
-    expect(groupesAffiches(vue)[1]).toEqual({ nom: 'Factures', compte: '2', fils: [] })
+    expect(groupesAffiches(vue)[0]).toEqual({ nom: 'Factures', compte: '2', fils: [] })
+  })
+
+  /*
+   * « Ma vue » chez un collègue. ENTRÉE QUI DOIT FAIRE ÉCHOUER CE TEST : la vue « État » offerte sur
+   * ses fils, alors que son index ne dit pas leur état (tous tomberaient dans « À reprendre »), ou
+   * la liste restée par projet après un clic sur « Jour ».
+   */
+  it('SA liste se classe par projet ou par jour, jamais par état ; la mienne garde mon choix', async () => {
+    poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
+    const vue = await monter()
+    const choix = (nom: string): HTMLButtonElement | null =>
+      vue.querySelector(`[data-testid="conv-vues"] [data-vue="${nom}"]`)
+    expect(choix('etat')?.getAttribute('aria-checked')).toBe('true')
+
+    await choisir(vue, 'alice')
+    expect(choix('etat')?.disabled).toBe(true)
+    expect(choix('etat')?.title).toContain('Alice Martin')
+    expect(choix('projet')?.getAttribute('aria-checked')).toBe('true')
+    await choisir(vue, 'moi')
+    expect(choix('etat')?.getAttribute('aria-checked')).toBe('true')
+
+    await choisir(vue, 'alice')
+    await cliquer(choix('jour'))
+    expect(choix('jour')?.getAttribute('aria-checked')).toBe('true')
+    expect(groupesAffiches(vue).map((g) => g.nom)).not.toContain('Factures')
+    expect(groupesAffiches(vue).flatMap((g) => g.fils)).toEqual(['conv-10', 'conv-11', 'conv-12'])
   })
 
   /*
@@ -522,8 +550,8 @@ describe('liste des fils du chat : le menu des collègues', () => {
     await choisir(vue, 'alice')
     expect(filsDuCollegue(vue)).toEqual([
       'chat-fil-collegue-conv-10',
-      'chat-fil-collegue-conv-11',
-      'chat-fil-collegue-conv-12'
+      'chat-fil-collegue-conv-12',
+      'chat-fil-collegue-conv-11'
     ])
     // Mêmes pièces que la ligne de mes fils chefs (ChatView.signe-super-conv.test.tsx).
     const chef = ligne(vue, 'conv-10')

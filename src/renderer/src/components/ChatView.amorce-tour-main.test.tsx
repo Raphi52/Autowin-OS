@@ -38,6 +38,10 @@ const detail = (id: string): Record<string, unknown> =>
       }
     : { ...stubs[0], messages: [] }
 
+/** La ligne de B, par son identité : un fil qui tourne change de rang dans la vue « État ». */
+const ligneDeB = (h: ChatHarness): HTMLElement =>
+  h.container.querySelector('[data-conversation-id="B"] .conv-pick') as HTMLElement
+
 describe('ChatView — tour initié côté main sur une conversation fermée', () => {
   beforeAll(installRafShim)
   let h: ChatHarness | null = null
@@ -71,8 +75,7 @@ describe('ChatView — tour initié côté main sur une conversation fermée', (
     })
 
     // L'utilisateur revient dans B.
-    const picks = h.container.querySelectorAll('.conv-pick')
-    await act(async () => (picks[1] as HTMLElement).click())
+    await act(async () => ligneDeB(h!).click())
     await act(async () => {
       await new Promise((r) => setTimeout(r, 10))
     })
@@ -137,8 +140,7 @@ describe('ChatView — tour initié côté main sur une conversation fermée', (
       await new Promise((r) => setTimeout(r, 10))
     })
 
-    const picks = h.container.querySelectorAll('.conv-pick')
-    await act(async () => (picks[1] as HTMLElement).click())
+    await act(async () => ligneDeB(h!).click())
     await act(async () => {
       await new Promise((r) => setTimeout(r, 10))
     })
@@ -210,8 +212,7 @@ describe('ChatView — tour initié côté main sur une conversation fermée', (
     await act(async () => {
       await new Promise((r) => setTimeout(r, 10))
     })
-    const picks = h.container.querySelectorAll('.conv-pick')
-    await act(async () => (picks[1] as HTMLElement).click())
+    await act(async () => ligneDeB(h!).click())
     await act(async () => {
       await new Promise((r) => setTimeout(r, 10))
     })

@@ -1,6 +1,10 @@
 import { langueCourante } from '../langue'
 import { traduireChatFilsEtLots } from '../textes-ecrans/chat-fils-et-lots'
-import { deriveConversationState, type ConversationState } from './chat-view-model'
+import {
+  deriveConversationState,
+  type ConversationState,
+  type ConversationStateKey
+} from './chat-view-model'
 import type { Conv } from './chat-view-types'
 
 /**
@@ -41,15 +45,7 @@ export function etatDuFil(
       ...deriveConversationState({ busy: false, messageCount: 1, asksUser: true }),
       detail: traduireChatFilsEtLots('superConv.question.detail', langueCourante())
     }
-  return deriveConversationState(signauxDuFil(c, occupe, nonVue))
-}
-
-export function signauxDuFil(
-  c: Conv,
-  occupe: boolean,
-  nonVue: boolean
-): Parameters<typeof deriveConversationState>[0] {
-  return {
+  return deriveConversationState({
     busy: occupe,
     messageCount: c.messageCount ?? c.messages?.length ?? 0,
     lastMessageRole:
@@ -63,7 +59,28 @@ export function signauxDuFil(
     // La conversation OUVERTE est lue par definition : elle ne doit jamais
     // s'afficher « non lue » sous les yeux de celui qui la regarde.
     unseen: nonVue
-  }
+  })
+}
+
+/**
+ * L'état de chaque fil, gardé tant que rien de ce qui le fait ne change : la vue « État » le relit
+ * pour TOUTE la liste à chaque clic et à chaque rafraîchissement. Un fil inchangé garde son objet
+ * (`ChatView.liste-stable-au-rafraichissement.test.tsx`), donc sa place ici.
+ */
+const etatsGardes = new WeakMap<Conv, { signe: string; cle: ConversationStateKey }>()
+
+export function cleDeLEtat(
+  c: Conv,
+  occupe: boolean,
+  nonVue: boolean,
+  questionDUnLot: boolean
+): ConversationStateKey {
+  const signe = `${occupe} ${nonVue} ${questionDUnLot}`
+  const garde = etatsGardes.get(c)
+  if (garde?.signe === signe) return garde.cle
+  const cle = etatDuFil(c, occupe, nonVue, questionDUnLot).key
+  etatsGardes.set(c, { signe, cle })
+  return cle
 }
 
 export interface ActiviteDesLots {

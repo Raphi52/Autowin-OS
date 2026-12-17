@@ -28,11 +28,17 @@ import {
 import { choisirCollegue } from './chat-collegue-choisi'
 import { ongletDuFil } from './frise-des-lots'
 import { cleDuLancement, filsDuPanneau, useGuetBureauxDuFil } from './guet-bureaux-du-fil'
-import { lotsSousOnglets, activiteDesLots } from './lots-dans-la-liste'
-import { indexDuVolet } from './volet-conversations'
+import { lotsSousOnglets, activiteDesLots, cleDeLEtat } from './lots-dans-la-liste'
 import { signesDesSuperConvs, type FaitsSansFilDuChef } from './signe-super-conv'
 import {
-  groupeRecent,
+  groupeDeLEtat,
+  grouperParEtat,
+  grouperParJour,
+  type GroupeDEtat,
+  type VueDesFils
+} from './vue-des-fils'
+import { useJourCourant } from './heure-de-la-liste'
+import {
   ordonnerGroupes,
   groupesVisibles,
   grouperConversations,
@@ -78,8 +84,6 @@ export type ListeDesConversationsCtx = {
     import('./chat-view-types').Conv
   >[]
   conversationsVues: import('./conversation-seen').ConversationsVues
-  marquerConversationVue: (id: string, updatedAt?: number) => void
-  resumePilotTurn: (id: string) => Promise<void>
   convQuery: string
   convs: import('./chat-view-types').Conv[]
   convSelectionMode: boolean
@@ -143,6 +147,7 @@ export type ListeDesConversationsCtx = {
   showRuns: boolean
   surviole: string | null
   toggleConvSelection: (id: string) => void
+  vueDesFils: VueDesFils
 }
 
 /**
@@ -388,8 +393,6 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     conversationDateOrder,
     conversationHits,
     conversationsVues,
-    marquerConversationVue,
-    resumePilotTurn,
     convQuery,
     convs,
     convSelectionMode,
@@ -432,7 +435,8 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     showRuns,
     signalerNouveaute,
     surviole,
-    toggleConvSelection
+    toggleConvSelection,
+    vueDesFils
   } = ctx
   /**
    * Pose ou retire le repère visuel d'une conversation, puis relit la liste : c'est cette relecture
@@ -880,45 +884,13 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
   )
   // Une recherche montre tout, lots compris : chercher, c'est vouloir voir.
   const rechercheEnCours = convQuery.trim() !== ''
-  const lotsAvecOnglet = useMemo(
-    () => lotsSousOnglets(liensDeLots, titresDesFils),
-    [liensDeLots, titresDesFils]
-  )
   const lotsMasques = useMemo<ReadonlySet<string>>(
-    () => (rechercheEnCours ? new Set() : lotsAvecOnglet),
-    [rechercheEnCours, lotsAvecOnglet]
+    () => (rechercheEnCours ? new Set() : lotsSousOnglets(liensDeLots, titresDesFils)),
+    [rechercheEnCours, liensDeLots, titresDesFils]
   )
   const { chefsActifs, chefsEnQuestion, lotsEnQuestion } = useMemo(
     () => activiteDesLots(convs, liensDeLots, busyConversations),
     [convs, liensDeLots, busyConversations]
-  )
-  const indexVolet = useMemo(
-    () =>
-      indexDuVolet(convs, {
-        activeId,
-        conversationsVues,
-        busyConversations,
-        chefsActifs,
-        chefsEnQuestion,
-        lotsSousOnglets: lotsAvecOnglet,
-        dossierParDefaut,
-        langue,
-        convStatusFilter,
-        conversationDateOrder
-      }),
-    [
-      convs,
-      activeId,
-      conversationsVues,
-      busyConversations,
-      chefsActifs,
-      chefsEnQuestion,
-      lotsAvecOnglet,
-      dossierParDefaut,
-      langue,
-      convStatusFilter,
-      conversationDateOrder
-    ]
   )
   // Le signe de chaque fil chef dans la liste : des chaînes, pour que la ligne mémorisée
   // ne se redessine que si SON signe change.
@@ -937,55 +909,81 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
   const filSurligne =
     activeId && lotsMasques.has(activeId) ? (liensDeLots.get(activeId)?.chef ?? activeId) : activeId
 
+  /** Ce que la ligne d'un fil affiche de son état : lu par la ligne ET par la vue « État ». */
+  const etatDansLaListe = useCallback(
+    (c: Conv) => ({
+      occupe: busyConversations.has(c.id) || chefsActifs.has(c.id),
+      // La conversation ouverte est lue par définition.
+      nonVue: c.id !== activeId && estNonVue(c, conversationsVues),
+      questionDUnLot: chefsEnQuestion.has(c.id)
+    }),
+    [busyConversations, chefsActifs, chefsEnQuestion, activeId, conversationsVues]
+  )
+  /*
+   * L'état de chaque fil, pour la vue « État » seulement. En chaîne : les groupes ne se refont que si
+   * un fil change de groupe, pas à chaque rafraîchissement de la liste.
+   */
+  const signatureDesEtats = useMemo(() => {
+    if (vueDesFils !== 'etat') return ''
+    return JSON.stringify(
+      conversationHits.map(({ conversation: c }) => {
+        const { occupe, nonVue, questionDUnLot } = etatDansLaListe(c)
+        return [c.id, groupeDeLEtat(cleDeLEtat(c, occupe, nonVue, questionDUnLot))]
+      })
+    )
+  }, [vueDesFils, conversationHits, etatDansLaListe])
+  const jourCourant = useJourCourant()
+
   /**
    * Les résultats de recherche, groupés. On transporte le HIT entier (`snippet` compris) plutôt que
    * d'aplatir la conversation dedans : l'aplatissement faisait collisionner des champs homonymes et
    * rendait impossible de savoir, à la lecture, d'où venait chaque valeur.
    */
   const groupes = useMemo(() => {
-    // Retirés ICI, avant tout regroupement : « Récent » et les compteurs ne les voient pas non plus.
+    // Retirés ICI, avant tout regroupement : les compteurs ne les voient pas non plus.
     const entrees = conversationHits
       .filter((hit) => !lotsMasques.has(hit.conversation.id))
       .map((hit) => ({
         id: hit.conversation.id,
         projectPath: hit.conversation.projectPath,
-        copieDuFil: hit.conversation.copieDuFil,
         categorie: hit.conversation.categorie,
         autoKaizen: hit.conversation.autoKaizen,
+        // Sans elle, un fil passé dans sa copie de travail formait un « projet » à son seul nom.
+        copieDuFil: hit.conversation.copieDuFil,
         hit
       }))
-    /**
-     * « Récent » est un RACCOURCI, pas une catégorie : il duplique les fils déjà rangés ailleurs et
-     * reste TOUJOURS en tête, hors du tri par date entre groupes (le trier n'aurait aucun sens : il
-     * contient par construction la conversation la plus récente).
-     */
-    // `langue` : « Récent » et « Divers » suivent la langue de l'interface.
-    const recent = groupeRecent(
-      entrees,
-      (entree) => recenceUtilisateur(entree.hit.conversation),
-      undefined,
-      langue
-    )
-    return [
-      ...(recent ? [recent] : []),
-      ...ordonnerGroupes(
-        groupesVisibles(
-          grouperConversations(entrees, dossierParDefaut, langue),
-          // Pendant une recherche, aucun repli ne masque un resultat : chercher, c'est vouloir voir.
-          convQuery.trim() ? {} : groupesReplies
-        ),
-        // La date n'arbitre qu'entre FRERES : un `.sort()` a plat ecrasait le rang par nature
-        // (« Auto-kaizen » remontait en tete) et l'ordre parent-avant-enfant (un sous-dossier
-        // s'affichait au-dessus de son parent, indente comme s'il y etait niche).
-        //
-        // MEME CLE que le tri a plat (`recenceUtilisateur`) : ce second tri portait encore sur
-        // `updatedAt` et ECRASAIT donc le premier — mesure le 2026-08-18, la liste affichee ne
-        // suivait pas l'ordre calcule juste au-dessus. Deux tris, une seule verite.
-        (groupe) => recenceUtilisateur(groupe.items[0].hit.conversation),
-        conversationDateOrder
+    // `langue` : les noms des groupes suivent la langue de l'interface.
+    if (vueDesFils === 'etat') {
+      const etats = new Map(JSON.parse(signatureDesEtats) as [string, GroupeDEtat][])
+      return grouperParEtat(entrees, (entree) => etats.get(entree.id) ?? 'a-jour', langue)
+    }
+    if (vueDesFils === 'jour')
+      return grouperParJour(
+        entrees,
+        (entree) => recenceUtilisateur(entree.hit.conversation),
+        jourCourant,
+        langue
       )
-    ]
+    return ordonnerGroupes(
+      groupesVisibles(
+        grouperConversations(entrees, dossierParDefaut, langue),
+        // Pendant une recherche, aucun repli ne masque un resultat : chercher, c'est vouloir voir.
+        convQuery.trim() ? {} : groupesReplies
+      ),
+      // La date n'arbitre qu'entre FRERES : un `.sort()` a plat ecrasait le rang par nature
+      // (« Auto-kaizen » remontait en tete) et l'ordre parent-avant-enfant (un sous-dossier
+      // s'affichait au-dessus de son parent, indente comme s'il y etait niche).
+      //
+      // MEME CLE que le tri a plat (`recenceUtilisateur`) : ce second tri portait encore sur
+      // `updatedAt` et ECRASAIT donc le premier — mesure le 2026-08-18, la liste affichee ne
+      // suivait pas l'ordre calcule juste au-dessus. Deux tris, une seule verite.
+      (groupe) => recenceUtilisateur(groupe.items[0].hit.conversation),
+      conversationDateOrder
+    )
   }, [
+    vueDesFils,
+    signatureDesEtats,
+    jourCourant,
     conversationHits,
     lotsMasques,
     groupesReplies,
@@ -1153,6 +1151,7 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     recherche: convQuery,
     'recherche-contenu': correspondancesContenu,
     'filtre-statut': convStatusFilter,
+    classement: vueDesFils,
     replis: groupesReplies,
     'dossier-par-defaut': dossierParDefaut,
     'survol-depot': surviole,
@@ -1171,59 +1170,11 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
   })
   const actionsListeRef = useRef({
     loadConv,
-    marquerConversationVue,
-    resumePilotTurn,
     basculerDansMosaique,
     toggleConvSelection,
     rangerDans
   })
-  actionsListeRef.current = {
-    loadConv,
-    marquerConversationVue,
-    resumePilotTurn,
-    basculerDansMosaique,
-    toggleConvSelection,
-    rangerDans
-  }
-  const rendreLigne = useCallback(
-    (c: Conv, snippet: string | undefined, depth: number, lot?: string, projet?: string) => (
-      <LigneConversation
-        key={c.id}
-        c={c}
-        snippet={snippet}
-        depth={depth}
-        lot={lot}
-        projet={projet}
-        actif={c.id === filSurligne}
-        occupe={busyConversations.has(c.id) || chefsActifs.has(c.id)}
-        nonVue={c.id !== activeId && estNonVue(c, conversationsVues)}
-        questionDUnLot={chefsEnQuestion.has(c.id)}
-        superConv={signesSuperConv.get(c.id)}
-        selectionnee={selectedConvIds.has(c.id)}
-        mosaiqueOuverte={mosaicIds.includes(c.id)}
-        convQuery={convQuery}
-        convSelectionMode={convSelectionMode}
-        convViewMode={convViewMode}
-        actionsRef={actionsListeRef}
-        setConvMenu={setConvMenu}
-      />
-    ),
-    [
-      filSurligne,
-      busyConversations,
-      chefsActifs,
-      activeId,
-      conversationsVues,
-      chefsEnQuestion,
-      signesSuperConv,
-      selectedConvIds,
-      mosaicIds,
-      convQuery,
-      convSelectionMode,
-      convViewMode,
-      setConvMenu
-    ]
-  )
+  actionsListeRef.current = { loadConv, basculerDansMosaique, toggleConvSelection, rangerDans }
   const lignesAffichables = useMemo(
     () =>
       groupes.reduce(
@@ -1238,7 +1189,7 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     () => groupes.map((groupe) => rangerSousLeurChef(groupe.items, liensDeLots, langue)),
     [groupes, liensDeLots, langue]
   )
-  // Les premiers fils de la liste, dans l'ordre d'affichage (« Récent » d'abord), pour un nombre de
+  // Les premiers fils de la liste, dans l'ordre d'affichage, pour un nombre de
   // lignes donné : le reste attend la tranche suivante. L'en-tête de chaque groupe reste affiché.
   // Le nombre vit dans ConvListeProgressive : une tranche ne relance que cette zone, pas ChatView.
   const rendreLignesListe = useCallback(
@@ -1271,13 +1222,48 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
                 .slice(0, quota)
                 .map(({ entree, niveau, lot }) => {
                   const { conversation: c, snippet } = entree.hit
-                  return rendreLigne(c, snippet, groupe.depth + niveau, lot)
+                  return (
+                    <LigneConversation
+                      key={c.id}
+                      c={c}
+                      snippet={snippet}
+                      date={recenceUtilisateur(c)}
+                      vue={vueDesFils}
+                      depth={groupe.depth + niveau}
+                      lot={lot}
+                      actif={c.id === filSurligne}
+                      {...etatDansLaListe(c)}
+                      superConv={signesSuperConv.get(c.id)}
+                      selectionnee={selectedConvIds.has(c.id)}
+                      mosaiqueOuverte={mosaicIds.includes(c.id)}
+                      convQuery={convQuery}
+                      convSelectionMode={convSelectionMode}
+                      convViewMode={convViewMode}
+                      actionsRef={actionsListeRef}
+                      setConvMenu={setConvMenu}
+                    />
+                  )
                 })}
           </Fragment>
         )
       })
     },
-    [groupes, rangeesParGroupe, convQuery, groupesReplies, surviole, rendreLigne, basculerGroupe]
+    [
+      groupes,
+      rangeesParGroupe,
+      convQuery,
+      groupesReplies,
+      surviole,
+      vueDesFils,
+      etatDansLaListe,
+      signesSuperConv,
+      filSurligne,
+      convSelectionMode,
+      convViewMode,
+      selectedConvIds,
+      mosaicIds,
+      basculerGroupe
+    ]
   )
 
   /*
@@ -1315,8 +1301,6 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     visibleLiveRuns,
     messagesUtilisateurAvantDebut,
     filRendu,
-    indexVolet,
-    rendreLigne,
     rendreLignesListe,
     lignesAffichables,
     avisApp,

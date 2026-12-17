@@ -12,9 +12,8 @@ type Harness = Awaited<ReturnType<typeof mountChat>>
 
 /**
  * Demande du 2026-10-15 : « Nouveau fil » doit etre HORS de la liste qui defile, au-dessus d'elle,
- * et le titre « Conversations » disparait (il prenait une ligne pour ne rien dire). Le meme jour,
- * « inverse la position de recherche et nouveau fil » : la RECHERCHE passe en tete, « Nouveau fil »
- * juste en dessous d'elle, puis la liste.
+ * et le titre « Conversations » disparait (il prenait une ligne pour ne rien dire). Depuis « Ma vue »
+ * (2026-12-17), le classement passe en tete, puis la recherche et « + » sur une meme ligne.
  */
 describe('ChatView — tete du panneau des conversations', () => {
   beforeAll(installRafShim)
@@ -26,24 +25,30 @@ describe('ChatView — tete du panneau des conversations', () => {
     vi.restoreAllMocks()
   })
 
-  it('pose la recherche, puis « Nouveau fil » hors de la liste, sans titre', async () => {
+  it('pose le classement, puis la recherche et « + » sur une ligne, hors de la liste, sans titre', async () => {
     h = await mountChat(chatApi())
     const panneau = h.container.querySelector('.conv-pane')
     const nouveau = panneau?.querySelector('.conv-new-row')
     const recherche = panneau?.querySelector('.conv-search')
     const liste = panneau?.querySelector('.conv-list')
+    const vues = panneau?.querySelector('.conv-vues')
     expect(nouveau).toBeTruthy()
     expect(recherche).toBeTruthy()
     expect(liste).toBeTruthy()
 
     // Hors du conteneur qui defile : sinon le bouton part avec le defilement.
     expect(liste!.contains(nouveau!)).toBe(false)
-    // Ordre visuel : la recherche, puis « Nouveau fil », puis la liste.
+    // Ordre visuel : le classement, la ligne « recherche, + », puis la liste.
+    const ligne = recherche!.parentElement!
+    expect(nouveau!.parentElement).toBe(ligne)
+    expect(Array.from(ligne.children)).toEqual([recherche, nouveau])
     const enfants = Array.from(panneau!.children)
     const rang = (el: Element): number => enfants.indexOf(el)
-    expect(rang(recherche!)).toBeGreaterThanOrEqual(0)
-    expect(rang(recherche!)).toBeLessThan(rang(nouveau!))
-    expect(rang(nouveau!)).toBeLessThan(rang(liste!))
+    expect(rang(vues!)).toBeGreaterThanOrEqual(0)
+    expect(rang(vues!)).toBeLessThan(rang(ligne))
+    expect(rang(ligne)).toBeLessThan(rang(liste!))
+    // « + » seul à l'écran, mais nommé pour un lecteur d'écran.
+    expect(nouveau!.textContent).toBe('Nouveau fil')
 
     // Plus de titre « Conversations » ni de ligne d'en-tete hors mosaique.
     expect(panneau!.querySelector('h1')).toBeNull()

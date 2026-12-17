@@ -1,0 +1,45 @@
+/* Le sélecteur État / Projet / Jour, en tête de la liste des fils. */
+.conv-vues {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  flex: none;
+  padding: 3px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.conv-vues button {
+  min-width: 0;
+  padding: 5px 0;
+  border: 0;
+  border-radius: 99px;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.conv-vues button:hover:not(:disabled) {
+  color: var(--text);
+}
+.conv-vues button[aria-checked='true'],
+.conv-vues button[aria-checked='true']:hover {
+  background: linear-gradient(125deg, var(--violet), var(--rose));
+  color: var(--conv-sur-vif);
+}
+.conv-vues button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+.conv-vues button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+/* Colonne tirée au minimum (téléphone, panneau serré) : les trois mots gardent leur place. */
+@container convpane (max-width: 170px) {
+  .conv-vues button {
+    padding: 4px 0;
+    font-size: 11px;
+  }
+}

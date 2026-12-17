@@ -37,27 +37,30 @@ describe('ChatView — densite de la liste des conversations', () => {
   const panneau = (): HTMLElement => h!.container.querySelector('.conv-pane') as HTMLElement
   const cran = (): string | null => panneau().getAttribute('data-density')
 
-  it('demarre sur le cran detaille — l’affichage d’avant le reglage', async () => {
+  // « Ma vue » : des lignes serrees d'office. L'ancien reglage s'ecrivait a chaque lancement, choix
+  // ou pas : le reprendre laisserait tout le monde sur l'ancien affichage detaille.
+  it('demarre sur le cran serre, meme si l’ancien reglage etait ecrit', async () => {
+    window.localStorage.setItem('autowin.chat.conversationsDensity', 'detail')
     h = await mountChat(api())
-    expect(cran()).toBe('detail')
+    expect(cran()).toBe('compact')
   })
 
   it('tourne compact → normal → detaille a chaque clic, et memorise le cran', async () => {
     h = await mountChat(api())
     await h.click('[data-testid="conv-density-toggle"]')
-    expect(cran()).toBe('compact')
-    expect(window.localStorage.getItem('autowin.chat.conversationsDensity')).toBe('compact')
-
-    await h.click('[data-testid="conv-density-toggle"]')
     expect(cran()).toBe('normal')
 
     await h.click('[data-testid="conv-density-toggle"]')
     expect(cran()).toBe('detail')
-    expect(window.localStorage.getItem('autowin.chat.conversationsDensity')).toBe('detail')
+    expect(window.localStorage.getItem('autowin.chat.densiteDesFils')).toBe('detail')
+
+    await h.click('[data-testid="conv-density-toggle"]')
+    expect(cran()).toBe('compact')
+    expect(window.localStorage.getItem('autowin.chat.densiteDesFils')).toBe('compact')
   })
 
   it('reprend le cran memorise au montage suivant', async () => {
-    window.localStorage.setItem('autowin.chat.conversationsDensity', 'compact')
+    window.localStorage.setItem('autowin.chat.densiteDesFils', 'compact')
     h = await mountChat(api())
     expect(cran()).toBe('compact')
     expect(
@@ -66,13 +69,13 @@ describe('ChatView — densite de la liste des conversations', () => {
   })
 
   it('ignore une valeur memorisee inconnue au lieu de casser l’affichage', async () => {
-    window.localStorage.setItem('autowin.chat.conversationsDensity', 'enorme')
+    window.localStorage.setItem('autowin.chat.densiteDesFils', 'enorme')
     h = await mountChat(api())
-    expect(cran()).toBe('detail')
+    expect(cran()).toBe('compact')
   })
 
   it('signale une recherche en cours, pour que le numero reste lisible en cran serre', async () => {
-    window.localStorage.setItem('autowin.chat.conversationsDensity', 'compact')
+    window.localStorage.setItem('autowin.chat.densiteDesFils', 'compact')
     h = await mountChat(api())
     expect(panneau().getAttribute('data-recherche')).toBeNull()
 

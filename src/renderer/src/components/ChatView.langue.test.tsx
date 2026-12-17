@@ -41,6 +41,7 @@ describe('ChatView — langue de la liste des fils et de l’en-tête', () => {
       recherche: c.querySelector('.conv-search input')?.getAttribute('placeholder'),
       rechercheAria: c.querySelector('.conv-search input')?.getAttribute('aria-label'),
       nouveau: c.querySelector('.conv-new-title')?.textContent,
+      vues: c.querySelector('[data-testid="conv-vues"]')?.textContent,
       filtre: c.querySelector('[data-testid="conv-status-filter"]')?.textContent,
       densite: c.querySelector('[data-testid="conv-density-toggle"]')?.getAttribute('aria-label'),
       mosaique: c.querySelector('[data-testid="conv-view-toggle"]')?.getAttribute('aria-label'),
@@ -53,8 +54,9 @@ describe('ChatView — langue de la liste des fils et de l’en-tête', () => {
       recherche: 'Rechercher partout…',
       rechercheAria: 'Rechercher dans les conversations',
       nouveau: 'Nouveau fil',
+      vues: 'ÉtatProjetJour',
       filtre: 'Toutes',
-      densite: 'Densité de la liste : détaillée',
+      densite: 'Densité de la liste : compacte',
       mosaique: 'Vue mosaïque',
       actions: 'Actions de la conversation'
     })
@@ -65,8 +67,9 @@ describe('ChatView — langue de la liste des fils et de l’en-tête', () => {
       recherche: 'Search everywhere…',
       rechercheAria: 'Search the conversations',
       nouveau: 'New thread',
+      vues: 'StatusProjectDay',
       filtre: 'All',
-      densite: 'List density: detailed',
+      densite: 'List density: compact',
       mosaique: 'Mosaic view',
       actions: 'Conversation actions'
     })

@@ -21,20 +21,6 @@ import { traduireChatFil } from '../textes-ecrans/chat-fil'
 export const GROUPE_KAIZEN = 'auto-kaizen'
 /** Le groupe de ce qui n'a pas de dossier. Jamais deviné : l'absence est une réponse. */
 export const GROUPE_DIVERS = 'divers'
-/**
- * Le raccourci « Récent » : les dernières conversations touchées, en HAUT, quel que soit leur
- * dossier. Il DUPLIQUE volontairement — chaque conversation reste aussi dans sa catégorie. Une
- * première version avait été retirée au profit d'un tri par date entre groupes ; le tri ne remplace
- * pas le raccourci, car retrouver le fil d'hier obligeait encore à savoir dans QUEL dossier il est
- * (demande utilisateur du 2026-09-09 : « une catégorie récent avec 10 éléments qui duplique »).
- */
-export const GROUPE_RECENT = 'recent'
-/**
- * Combien de conversations le raccourci « Récent » montre. Au-delà, ce n'est plus un raccourci.
- * Passé de 10 à 20 à la demande de l'utilisateur (2026-09-26 : « mets 20 conv dans récent »).
- */
-export const TAILLE_RECENT = 20
-
 /** Le strict nécessaire au groupement — pas le type complet, pour que ce module reste testable seul. */
 export interface ConversationLike {
   id: string
@@ -62,10 +48,10 @@ function dossierQuiGroupe(conversation: ConversationLike): string | undefined {
 /**
  * La NATURE d'un groupe. Deux d'entre eux sont un rangement voulu par l'utilisateur (`dossier`,
  * `categorie`), les autres sont dérivés : `kaizen` vient d'un champ, `divers` est l'absence de
- * rangement, `recent` est un raccourci qui duplique. Exporté parce que la vue en dépend pour
- * décider ce qui accepte un dépôt.
+ * rangement, `etat` et `jour` sont les groupes des deux autres vues (`vue-des-fils.ts`). Exporté
+ * parce que la vue en dépend pour décider ce qui accepte un dépôt.
  */
-export type ConversationGroupKind = 'kaizen' | 'dossier' | 'categorie' | 'divers' | 'recent'
+export type ConversationGroupKind = 'kaizen' | 'dossier' | 'categorie' | 'divers' | 'etat' | 'jour'
 
 export interface ConversationGroup<T extends ConversationLike> {
   /** Clé stable : sert d'identité au repli persisté. Un libellé changerait avec l'affichage. */
@@ -271,36 +257,17 @@ export function ordonnerGroupes<T extends ConversationLike>(
 }
 
 /**
- * Le groupe « Récent » : les `limite` conversations les plus récemment touchées, toutes catégories
- * confondues.
- *
- * Séparé de `grouperConversations` à dessein : ce module ne sait pas ce qui DATE une conversation
- * (`dateDe` appartient à l'appelant), et surtout un groupe qui duplique n'a pas sa place dans une
- * fonction dont l'invariant est qu'une conversation appartient à UN groupe.
- *
- * Les analyses automatiques (Auto-kaizen) en sont exclues : c'est du bruit, il descend, il ne
- * remonte pas dans un raccourci. Rend `null` quand il n'y a rien à montrer, pour qu'un en-tête vide
- * ne s'affiche jamais.
+ * Les analyses automatiques, à part dans les trois vues : c'est du bruit, il descend, il ne
+ * s'intercale pas entre les fils de l'utilisateur. Vide quand il n'y en a pas.
  */
-export function groupeRecent<T extends ConversationLike>(
-  conversations: readonly T[],
-  dateDe: (conversation: T) => number,
-  limite: number = TAILLE_RECENT,
-  langue: Langue = langueCourante()
-): ConversationGroup<T> | null {
-  const items = conversations
-    .filter((conversation) => !conversation.autoKaizen)
-    .map((conversation) => ({ conversation, date: dateDe(conversation) }))
-    .sort((a, b) => b.date - a.date || a.conversation.id.localeCompare(b.conversation.id, 'fr'))
-    .slice(0, Math.max(0, limite))
-    .map((entree) => entree.conversation)
-  if (items.length === 0) return null
+export function groupeKaizen<T extends ConversationLike>(fils: readonly T[]): ConversationGroup<T> {
   return {
-    key: GROUPE_RECENT,
-    label: traduireChatFil('groupe.recent', langue),
-    kind: 'recent',
+    key: GROUPE_KAIZEN,
+    // « Auto-kaizen » reste tel quel dans les deux langues : c'est le nom de la skill kaizen.
+    label: 'Auto-kaizen',
+    kind: 'kaizen',
     depth: 0,
-    items
+    items: fils.filter((fil) => fil.autoKaizen)
   }
 }
 

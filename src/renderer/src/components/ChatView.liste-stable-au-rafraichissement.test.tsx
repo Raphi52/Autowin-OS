@@ -94,7 +94,7 @@ describe('ChatView — un rafraîchissement de la liste ne redessine que les fil
     // Le changement est bien AFFICHÉ : stabiliser ne doit pas figer un fil qui a bougé.
     expect(harness!.container.textContent).toContain('Titre changé')
     expect(harness!.container.querySelectorAll('.conv-item')).toHaveLength(lignes)
-    // Au plus deux rendus : le groupe « Récent » peut montrer la même ligne une seconde fois.
+    // Au plus deux calculs : sa ligne, et le groupe où la range la vue « État ».
     expect(appels.n).toBeGreaterThan(0)
     expect(appels.n).toBeLessThanOrEqual(2)
   })
@@ -120,7 +120,7 @@ describe('ChatView — un rafraîchissement de la liste ne redessine que les fil
     await rafraichir()
 
     expect(harness!.container.textContent).toContain('Autre titre')
-    // Deux fils modifiés : au plus deux rendus chacun (groupe « Récent »).
+    // Deux fils modifiés : au plus deux calculs chacun, sa ligne et son groupe.
     expect(appels.n).toBeGreaterThanOrEqual(2)
     expect(appels.n).toBeLessThanOrEqual(4)
   })

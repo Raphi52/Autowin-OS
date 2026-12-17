@@ -72,8 +72,8 @@ describe('ChatView — la liste des conversations ne se recree pas a chaque morc
   /**
    * Meme defaut, a la BASCULE : changer de conversation recreait les ~600 lignes (~430 ms par
    * bascule, mesure dans l'app en serveur de dev) pour ne changer que deux classes « active ».
-   * Seules l'ancienne et la nouvelle ligne active doivent se recalculer — au plus deux fois chacune,
-   * car le groupe « Récent » duplique une ligne deja rangee ailleurs.
+   * Seules l'ancienne et la nouvelle ligne active doivent se recalculer — au plus deux fois chacune :
+   * pour la ligne, et pour le groupe ou la range la vue « Etat ».
    */
   it('changer de conversation ⇒ seules les lignes concernées se recalculent', async () => {
     const convs = Array.from({ length: 50 }, (_, i) =>

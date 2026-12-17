@@ -28,8 +28,6 @@ export const MORCEAUX_DU_CHAT_VIEW = [
   './chat-view-saisie.tsx',
   './chat-view-cartes.tsx',
   './chat-view-panneau-liste.tsx',
-  './VoletConversations.tsx',
-  './volet-conversations.ts',
   './chat-view-menus.tsx',
   './chat-view-mode-auto.ts',
   './chat-view-suggestions.ts',

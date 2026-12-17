@@ -264,6 +264,10 @@
   background: #262624;
   box-shadow: none;
 }
+/* Le classement choisi et « + » : le violet du theme est un gris clair, le blanc s'y perdait. */
+:root[data-theme='ninja-claude'] .conv-pane {
+  --conv-sur-vif: var(--bg-0);
+}
 :root[data-theme='ninja-claude'] .cosmic-outline .conv-pane {
   border-color: rgba(222, 220, 209, 0.1);
   background: #1f1e1d;

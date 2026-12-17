@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs holographique-clair -- ne pas modifier a la main.
    Theme « Holographique blanc » : couleurs ecrites en dur dans les composants, passees au clair
    (fonds d'encre -> nacre et leur texte -> encre, verts/or/cyan/rose -> teintes du theme).
-   520 regles, 778 declarations. Voir genererCoucheClaire. */
+   517 regles, 775 declarations. Voir genererCoucheClaire. */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='holographique-clair'] .artifact-preview {
@@ -348,12 +348,6 @@
 :root[data-theme='holographique-clair'] .cosmic-outline .runs-pane {
     border-left: 1px solid rgba(14, 49, 170, 0.18);
     background: rgba(253, 253, 255, 0.97)
-}
-:root[data-theme='holographique-clair'] .conv-new-row:focus-visible {
-    outline: 2px solid rgba(170, 14, 95, 0.78)
-}
-:root[data-theme='holographique-clair'] .conv-new-row.active {
-    background: rgba(208, 43, 140, 0.12)
 }
 :root[data-theme='holographique-clair'] .effort-matrix-overlay {
     background: rgba(253, 253, 255, 0.72)
@@ -1809,10 +1803,10 @@
 :root[data-theme='holographique-clair'] .node-search-result:hover {
     background: rgba(208, 43, 140, 0.07)
 }
-:root[data-theme='holographique-clair'] .conv-item, :root[data-theme='holographique-clair'] .run-row, :root[data-theme='holographique-clair'] .control-row {
+:root[data-theme='holographique-clair'] .run-row, :root[data-theme='holographique-clair'] .control-row {
     background: #fdfdff
 }
-:root[data-theme='holographique-clair'] .conv-item.active, :root[data-theme='holographique-clair'] .run-row.active {
+:root[data-theme='holographique-clair'] .run-row.active {
     background: rgba(208, 43, 140, 0.09)
 }
 :root[data-theme='holographique-clair'] .cosmic-outline .chat > .composer {
@@ -1820,9 +1814,6 @@
 }
 :root[data-theme='holographique-clair'] .cosmic-outline .conv-search:focus-within, :root[data-theme='holographique-clair'] .cosmic-outline .composer-field:focus-within {
     border-color: rgba(170, 14, 95, 0.72)
-}
-:root[data-theme='holographique-clair'] .cosmic-outline .conv-item, :root[data-theme='holographique-clair'] .cosmic-outline .conv-item:hover {
-    background: rgba(20, 15, 40, 0.036)
 }
 :root[data-theme='holographique-clair'] .cosmic-outline .conv-item.active {
     border-color: rgba(170, 14, 95, 0.76);

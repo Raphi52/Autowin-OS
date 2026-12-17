@@ -22,19 +22,7 @@ describe('navigation pendant une reponse', () => {
 
     expect(newConversation).toBeDefined()
     expect(newConversation).not.toContain('disabled={busy}')
-    expect(newConversation).toContain('nouveau(true)')
-    // Le rail porte le même geste, toujours à l'écran : les deux boutons passent par `nouveau`.
-    const boutonDuRail = source.match(/<button\s+className="volet-nouveau"[\s\S]*?<\/button>/)?.[0]
-    expect(boutonDuRail).toBeDefined()
-    expect(boutonDuRail).not.toContain('disabled')
-    expect(boutonDuRail).toContain('onClick={nouveau}')
-    expect(source).toContain('nouveau={() => nouveau(false)}')
-    const geste = source.match(
-      /function nouveau\(dansProjet: boolean\): void \{[\s\S]*?\n\s{2}\}/
-    )?.[0]
-    expect(geste).toBeDefined()
-    expect(geste).toContain('newConv()')
-    expect(geste).not.toContain('busy')
+    expect(newConversation).toContain('newConv()')
     expect(source.match(/function newConv\(\): void \{[\s\S]*?\n\s{2}\}/)?.[0]).not.toContain(
       'if (busy) return'
     )

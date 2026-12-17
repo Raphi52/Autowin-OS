@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs ninja-claude -- ne pas modifier a la main.
    Theme « Ninja Claude » : couleurs ecrites en dur, transposees vers la palette de Claude
    (or et rose -> terracotta, cyan, violets et gris bleutes -> gris chauds, noirs de fond -> #1f1e1d / #262624).
-   936 regles, 1308 declarations. Voir genererNinjaClaude.
+   931 regles, 1302 declarations. Voir genererNinjaClaude.
    fix-ok: jamais edite a la main -- chaque reecriture vient d'une regeneration apres un changement mesure
    de genererNinjaClaude (AskDecision.css sorti de l'exclusion pour passer en terracotta ; palette recalee
    sur les captures --code-dev). Regeneration repetee = sortie identique (cmp = 0). */
@@ -514,9 +514,6 @@
 }
 
 /* ---- src/renderer/src/components/ChatView.css ---- */
-:root[data-theme='ninja-claude'] .conv-item:hover {
-    background: var(--bg-2)
-}
 :root[data-theme='ninja-claude'] .conv-highlight {
     background: rgba(215, 110, 76, 0.28)
 }
@@ -645,12 +642,6 @@
 :root[data-theme='ninja-claude'] .cosmic-outline .runs-pane {
     border-left: 1px solid rgba(227, 227, 224, 0.18);
     background: rgba(31, 30, 29, 0.97)
-}
-:root[data-theme='ninja-claude'] .conv-new-row:focus-visible {
-    outline: 2px solid rgba(215, 110, 76, 0.78)
-}
-:root[data-theme='ninja-claude'] .conv-new-row.active {
-    background: rgba(215, 110, 76, 0.12)
 }
 :root[data-theme='ninja-claude'] .model-select-matrix-open {
     border: 1px solid rgba(170, 168, 160, 0.4);
@@ -2904,11 +2895,6 @@
     color: rgb(36, 35, 32)
 }
 
-/* ---- src/renderer/src/components/VoletConversations.css ---- */
-:root[data-theme='ninja-claude'] .volet-section .conv-item:not(.active, :hover) {
-    background: color-mix(in srgb, var(--text) 6%, transparent)
-}
-
 /* ---- src/renderer/src/components/WorkflowCanvas.css ---- */
 :root[data-theme='ninja-claude'] .wf-ph-remake {
     --wf-hue: var(--gold-bright, rgb(229, 163, 141))
@@ -3101,10 +3087,10 @@
 :root[data-theme='ninja-claude'] .node-search-result:hover {
     background: rgba(218, 124, 93, 0.07)
 }
-:root[data-theme='ninja-claude'] .conv-item, :root[data-theme='ninja-claude'] .run-row, :root[data-theme='ninja-claude'] .control-row {
+:root[data-theme='ninja-claude'] .run-row, :root[data-theme='ninja-claude'] .control-row {
     background: rgb(31, 30, 29)
 }
-:root[data-theme='ninja-claude'] .conv-item.active, :root[data-theme='ninja-claude'] .run-row.active {
+:root[data-theme='ninja-claude'] .run-row.active {
     background: rgba(217, 118, 85, 0.09)
 }
 :root[data-theme='ninja-claude'] .cosmic-outline .graph-observatory--galaxy .graph-stage {
@@ -3140,9 +3126,6 @@
 }
 :root[data-theme='ninja-claude'] .cosmic-outline .conv-search:focus-within, :root[data-theme='ninja-claude'] .cosmic-outline .composer-field:focus-within {
     border-color: rgba(225, 146, 120, 0.72)
-}
-:root[data-theme='ninja-claude'] .cosmic-outline .conv-item, :root[data-theme='ninja-claude'] .cosmic-outline .conv-item:hover {
-    background: rgba(31, 30, 29, 0.24)
 }
 :root[data-theme='ninja-claude'] .cosmic-outline .conv-item.active {
     border-color: rgba(225, 146, 120, 0.76);
@@ -3311,7 +3294,6 @@
     --chat-conv-meta: rgb(127, 124, 112);
     --chat-conv-separateur: rgb(201, 84, 45);
     --chat-liste-bouton: rgb(223, 139, 112);
-    --chat-neuf-titre: rgb(231, 230, 228);
     --chat-bulle-texte: rgb(231, 230, 228);
     --chat-fond-page: rgb(31, 30, 29);
     --chat-tete-titre: rgb(246, 246, 245);

@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
-import { FilsDuVolet, RailDesConversations, type Volet } from './VoletConversations'
-import type { CibleVolet } from './volet-conversations'
+import { useRef } from 'react'
 import { VueMesuree } from './VueMesuree'
 import { texteFil, texteDeLaSituation, LIBELLE_FILTRE_STATUT } from './chat-view-outils'
 import { LigneLimiteDeModele } from './LigneLimiteDeModele'
 import { traduireChatFilsEtLots } from '../textes-ecrans/chat-fils-et-lots'
 import { langueCourante } from '../langue'
 import { ConvListeProgressive } from './ConvListeProgressive'
+import { ChoixDeLaVue } from './ChoixDeLaVue'
+import type { VueDesFils } from './vue-des-fils'
+import { vueChezLeCollegue } from './lots-chez-le-collegue'
 import {
   libelleDensite,
   densiteSuivante,
@@ -107,9 +108,9 @@ function DemandesRecuesEnTete(): React.JSX.Element {
   )
 }
 
+// Extrait de ChatView.tsx tel quel, sans changement de comportement.
 /** Le panneau gauche : recherche, nouveau fil, liste des conversations (ou sélection groupée) et pied de liste. */
 export function PanneauDesConversations({
-  volet,
   activeId,
   cleRepriseQuota,
   convDensity,
@@ -150,10 +151,11 @@ export function PanneauDesConversations({
   setListeTelOuverte,
   setRepriseQuotaMasqueePour,
   setSaisieCategorie,
+  setVueDesFils,
   signalerFils,
-  situationsDeLaReprise
+  situationsDeLaReprise,
+  vueDesFils
 }: {
-  volet?: Volet
   activeId: string | null
   cleRepriseQuota: string
   convDensity: 'compact' | 'normal' | 'detail'
@@ -208,8 +210,10 @@ export function PanneauDesConversations({
   setListeTelOuverte: React.Dispatch<React.SetStateAction<boolean>>
   setRepriseQuotaMasqueePour: React.Dispatch<React.SetStateAction<string | null>>
   setSaisieCategorie: React.Dispatch<React.SetStateAction<string | null>>
+  setVueDesFils: React.Dispatch<React.SetStateAction<VueDesFils>>
   signalerFils: (ids: readonly string[]) => void
   situationsDeLaReprise: SituationDeReprise[]
+  vueDesFils: VueDesFils
 }): React.JSX.Element {
   // Le partage se relit tant que la liste est à l'écran : la vue du chat cachée la sort de l'écran.
   const refPanneau = useRef<HTMLElement>(null)
@@ -221,105 +225,13 @@ export function PanneauDesConversations({
   const nouveauChezLui = Boolean(
     collegue && selection?.nouveau && selection.compte === collegue.compte
   )
-  const [cible, setCible] = useState<CibleVolet>('classement')
-  const declencheur = useRef<HTMLButtonElement | null>(null)
-  const champ = useRef<HTMLInputElement>(null)
-  const ouvert = volet?.ouvert ?? false
-  const projet = typeof cible === 'object' && !collegue ? cible : null
-  const parEtat = volet && !collegue && cible !== 'classement'
-  const titre =
-    collegue?.nom ??
-    projet?.label ??
-    texteFil(
-      cible === 'classement'
-        ? 'volet.classement'
-        : cible === 'en-cours'
-          ? 'etat.enCours'
-          : 'volet.tous'
-    )
-  const nombre =
-    collegue?.fils.length ??
-    (projet
-      ? (volet?.index.projets.find((p) => p.key === projet.key)?.total ?? 0)
-      : cible === 'en-cours'
-        ? volet?.index.enCours
-        : volet?.index.visibles.length)
-
-  function fermer(): void {
-    setListeTelOuverte(false)
-    declencheur.current?.focus()
-  }
-  function choisir(vue: CibleVolet, bouton: HTMLButtonElement): void {
-    if (ouvert && bouton === declencheur.current) {
-      fermer()
-      return
-    }
-    if (vue !== 'classement' && compte) choisirCollegue(null)
-    declencheur.current = bouton
-    setCible(vue)
-    setConvQuery('')
-    setListeTelOuverte(true)
-  }
-  function nouveau(dansProjet: boolean): void {
-    setListeTelOuverte(false)
-    if (dansProjet && collegue) {
-      ouvrirChezLeCollegue({ compte: collegue.compte, conversationId: null, nouveau: true })
-      return
-    }
-    if (compte) choisirCollegue(null)
-    // Une catégorie est un libellé de classement, jamais un chemin de travail.
-    if (dansProjet && projet?.kind === 'dossier') volet?.choisirDossier(projet.key)
-    if (convViewMode === 'mosaic') void nouvelleFenetreMosaique()
-    else newConv()
-  }
-  useEffect(() => {
-    if (!ouvert || !declencheur.current) return
-    champ.current?.focus()
-  }, [ouvert, cible])
-  useEffect(() => {
-    if (!ouvert) return
-    const echap = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
-      if (event.target instanceof Element && event.target.closest('[role="dialog"], [role="menu"]'))
-        return
-      if (document.querySelector('.conv-menu-pop')) return
-      setListeTelOuverte(false)
-      declencheur.current?.focus()
-    }
-    window.addEventListener('keydown', echap)
-    return () => window.removeEventListener('keydown', echap)
-  }, [ouvert, setListeTelOuverte])
   return (
     <VueMesuree id="chat-liste">
-      {volet && (
-        <RailDesConversations
-          index={volet.index}
-          cible={ouvert ? cible : null}
-          choisir={choisir}
-          nouveau={() => nouveau(false)}
-        />
-      )}
-      {ouvert && (
-        <button
-          type="button"
-          className="volet-voile"
-          tabIndex={-1}
-          aria-label={texteFil('volet.fermer')}
-          onClick={fermer}
-        />
-      )}
       <aside
         ref={refPanneau}
-        id="volet-conversations"
-        data-ouvert={ouvert}
-        onClick={(event) => {
-          if (
-            (collegue || convViewMode === 'mosaic') &&
-            (event.target as Element).closest('.conv-pick')
-          )
-            setListeTelOuverte(false)
-        }}
         className="lisere-dessus conv-pane"
+        // Le titre visible est parti (2026-10-15) : le panneau garde son NOM pour les lecteurs d'ecran.
+        // « Conversations » s'écrit pareil en anglais.
         aria-label="Conversations"
         data-view-mode={convViewMode}
         data-density={convDensity}
@@ -328,36 +240,18 @@ export function PanneauDesConversations({
         data-recherche={convQuery.trim() ? 'oui' : undefined}
         style={{ width: `${conversationsPaneWidth}px` }}
       >
-        <div className="volet-entete">
-          <strong title={titre}>{titre}</strong>
-          {nombre !== undefined && (
-            <span>{texteFil(nombre === 1 ? 'volet.fil' : 'volet.fils', { n: nombre })}</span>
-          )}
-          {projet?.kind === 'dossier' && (
-            <button
-              type="button"
-              className="volet-creer"
-              onClick={() => nouveau(true)}
-              title={texteFil('liste.nouveau.titre')}
-              aria-label={texteFil('liste.nouveau')}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-              {texteFil('volet.creer')}
-            </button>
-          )}
-          <button
-            type="button"
-            className="conv-pane-fermer-tel"
-            aria-label={texteFil('volet.fermer')}
-            onClick={fermer}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m6 6 12 12M6 18 18 6" />
-            </svg>
-          </button>
-        </div>
+        {/* Le tiroir téléphone porte SON bouton de fermeture : posé sous l'en-tête à une
+              hauteur devinée, il recouvrait le ☰ de l'en-tête sur le vrai écran de l'utilisateur. */}
+        <button
+          type="button"
+          className="chat-liste-tel-btn conv-pane-fermer-tel"
+          aria-label="Fermer la liste des conversations"
+          onClick={() => setListeTelOuverte(false)}
+        >
+          ✕
+        </button>
+        {/* SANS TITRE (demande du 2026-10-15) : « Conversations » prenait une ligne pour ne rien
+            dire. La ligne d'en-tete n'existe plus que pour « Tout fermer », en mosaique. */}
         {convViewMode === 'mosaic' && mosaicIds.length > 0 && (
           <div className="conv-head">
             <button
@@ -393,34 +287,47 @@ export function PanneauDesConversations({
             />
           </div>
         )}
-        <div className="conv-search">
-          <span aria-hidden="true">⌕</span>
-          <input
-            ref={champ}
-            value={convQuery}
-            onChange={(event) => setConvQuery(event.target.value)}
-            placeholder={
-              projet
-                ? texteFil('volet.filtrer', { projet: projet.label })
-                : texteFil('liste.recherche')
-            }
-            aria-label={texteFil('liste.recherche.aria')}
-          />
-          {convQuery && (
-            <button onClick={() => setConvQuery('')} title={texteFil('liste.recherche.effacer')}>
-              ×
-            </button>
-          )}
-        </div>
-        {/* En classement et chez un collègue, la création reste hors de la liste qui défile. */}
-        {!parEtat && (
+        {/* « MA VUE » : le classement, puis la recherche et « + » sur une ligne. Tout reste HORS de
+            la liste qui défile, qui l'emporterait sinon avec elle. */}
+        <ChoixDeLaVue
+          vue={collegue ? vueChezLeCollegue(vueDesFils) : vueDesFils}
+          choisir={setVueDesFils}
+          {...(collegue ? { sansEtat: texteFil('vue.sansEtat', { nom: collegue.nom }) } : {})}
+        />
+        <div className="conv-tete">
+          <div className="conv-search">
+            <span aria-hidden="true">⌕</span>
+            <input
+              value={convQuery}
+              onChange={(event) => setConvQuery(event.target.value)}
+              placeholder={texteFil('liste.recherche')}
+              aria-label={texteFil('liste.recherche.aria')}
+            />
+            {convQuery && (
+              <button onClick={() => setConvQuery('')} title={texteFil('liste.recherche.effacer')}>
+                ×
+              </button>
+            )}
+          </div>
           <button
             className={`conv-new-row${collegue ? ' chez-collegue' : ''}${
               (collegue ? nouveauChezLui : convViewMode !== 'mosaic' && activeId === null)
                 ? ' active'
                 : ''
             }`}
-            onClick={() => nouveau(true)}
+            onClick={() => {
+              // Chez un collègue, le fil neuf s'écrit chez lui : la colonne principale ouvre le champ.
+              if (collegue)
+                ouvrirChezLeCollegue({
+                  compte: collegue.compte,
+                  conversationId: null,
+                  nouveau: true
+                })
+              // En mosaique, « Nouveau » doit OUVRIR UNE FENETRE de plus : vider le fil unique,
+              // masque derriere la grille, ne produisait aucun effet visible.
+              else if (convViewMode === 'mosaic') void nouvelleFenetreMosaique()
+              else newConv()
+            }}
             title={
               collegue
                 ? texteFil('collegues.nouveau.titre', { nom: collegue.nom })
@@ -439,7 +346,7 @@ export function PanneauDesConversations({
                 : texteFil('liste.nouveau')}
             </span>
           </button>
-        )}
+        </div>
         {/*
           La barre n'existe QUE pendant une sélection en cours : hors de ce moment elle n'offrait
           qu'un bouton « Sélectionner » vu toute la journée pour un geste rare. L'entrée est
@@ -581,18 +488,9 @@ export function PanneauDesConversations({
           <ListeDUnCollegue
             collegue={collegue}
             convQuery={convQuery}
+            vue={vueDesFils}
             selection={selection}
             {...(importerChezMoi ? { importerChezMoi } : {})}
-          />
-        ) : parEtat ? (
-          <FilsDuVolet
-            key={JSON.stringify([
-              typeof cible === 'object' ? cible.key : cible,
-              !!convQuery.trim()
-            ])}
-            cible={cible}
-            volet={volet}
-            recherche={convQuery.trim() ? conversationHits : null}
           />
         ) : (
           <ConvListeProgressive total={lignesAffichables} rendre={rendreLignesListe}>

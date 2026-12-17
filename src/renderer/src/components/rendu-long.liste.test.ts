@@ -48,7 +48,7 @@ describe('gel de la liste — détail joint', () => {
 
     noterDeclencheursListe(['conversations'])
     noterLigneListe('c7')
-    noterLigneListe('c7') // la même ligne dans « Récent »
+    noterLigneListe('c7') // la même ligne, redessinée dans le même passage
     noterLigneListe('c8')
     noterRendu('chat-liste', 1_500, 2_000)
     const vus: Appel[] = []

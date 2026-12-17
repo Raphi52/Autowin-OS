@@ -12,12 +12,16 @@ import {
 } from './chat-view-outils'
 import { ouvrirChezLeCollegue, type SelectionCollegue } from './chat-collegue-choisi'
 import { replierPourRecherche } from './conversation-search'
+import { useJourCourant } from './heure-de-la-liste'
+import type { VueDesFils } from './vue-des-fils'
 import {
+  dateDuFil,
   groupesDuCollegue,
   liensDuCollegue,
   lignesDuCollegue,
   lotsDesChefs,
-  signeDuChef
+  signeDuChef,
+  vueChezLeCollegue
 } from './lots-chez-le-collegue'
 import { codeDuSigne } from './signe-super-conv'
 
@@ -111,24 +115,27 @@ function MenuDUnFilDeCollegue({
 /**
  * LA LISTE DES FILS D'UN COLLÈGUE, CELLE DE MES FILS (2026-12-11 : « tout le reste que t'as oublié
  * en oubliant de regarder l'existant »). Elle avait ses propres lignes, sans perle d'état, et ses
- * fils à plat. Elle prend maintenant mes pièces : les groupes de ma liste (« Récent », puis un par
- * projet, repliables, avec leur compte), l'en-tête de groupe (`TeteDeGroupe`) et la ligne de mes fils
+ * fils à plat. Elle prend maintenant mes pièces : les groupes de ma liste (par projet ou par
+ * jour, repliables, avec leur compte), l'en-tête de groupe (`TeteDeGroupe`) et la ligne de mes fils
  * (`LigneConversation`), en lecture : ses identifiants désignent aussi MES fils, ni glisser ni menu ⋮
  * ne s'y offrent. Un clic ouvre son fil dans la colonne principale (`FilDUnCollegue.tsx`).
  */
 export function ListeDUnCollegue({
   collegue,
   convQuery,
+  vue,
   selection,
   importerChezMoi
 }: {
   collegue: Collegue
   convQuery: string
+  vue: VueDesFils
   selection: SelectionCollegue | null
   /** « Importer chez moi » (menu ⋮) : son fil copié dans MA liste, puis ouvert. */
   importerChezMoi?: (compte: string, conversationId: string, nom: string) => Promise<void>
 }): React.JSX.Element {
   const langue = useLangue()
+  const jourCourant = useJourCourant()
   const [replis, setReplis] = useState<Readonly<Record<string, boolean>>>({})
   const [menu, setMenu] = useState<MenuOuvert>(null)
   const terme = replierPourRecherche(convQuery.trim())
@@ -142,8 +149,8 @@ export function ListeDUnCollegue({
         replierPourRecherche(f.titre).includes(terme) ||
         replierPourRecherche(f.projet.libelle).includes(terme)
     )
-    return groupesDuCollegue(lignes, replis, recherche, langue)
-  }, [collegue, terme, recherche, replis, langue])
+    return groupesDuCollegue(lignes, replis, recherche, langue, vue, jourCourant)
+  }, [collegue, terme, recherche, replis, langue, vue, jourCourant])
   const liens = useMemo(() => liensDuCollegue(collegue.fils), [collegue])
   // Le signe de chacun de ses fils chefs, encodé comme ceux de ma liste.
   const chefs = useMemo(() => {
@@ -214,6 +221,8 @@ export function ListeDUnCollegue({
                   <LigneConversation
                     key={c.id}
                     c={c}
+                    date={dateDuFil(entree.fil)}
+                    vue={vueChezLeCollegue(vue)}
                     depth={groupe.depth + niveau}
                     lot={lot}
                     actif={c.id === surligne}

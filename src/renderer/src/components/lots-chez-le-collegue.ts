@@ -3,8 +3,8 @@ import type { Langue } from '../../../shared/langue'
 import type { EtatDuLot, LotDuPlan, PlanDeLots } from '../../../shared/plan-de-lots'
 import type { LienDeLot } from './chat-view-outils'
 import type { Conv } from './chat-view-types'
+import { grouperParJour, type VueDesFils } from './vue-des-fils'
 import {
-  groupeRecent,
   groupesVisibles,
   grouperConversations,
   ordonnerGroupes,
@@ -66,18 +66,29 @@ export interface EntreeDuCollegue {
   fil: FilDeLIndex
 }
 
-const dateDuFil = (f: FilDeLIndex): number => Date.parse(f.derniereActivite) || 0
+/** Quand son fil a bougé pour la dernière fois ; 0 si son index ne le dit pas. */
+export const dateDuFil = (f: FilDeLIndex): number => Date.parse(f.derniereActivite) || 0
 
 /**
- * Les groupes de sa liste, ceux de la mienne : « Récent » en tête (ses 20 derniers fils), puis un
- * groupe par projet, le plus récent d'abord. `fils` : ceux qui ont une ligne (`lignesDuCollegue`).
- * Une recherche déplie tout, comme dans ma liste.
+ * La vue de sa liste. Son index ne dit l'état que de ses lots (`convDuFilDuCollegue`) : classer ses
+ * fils par état les rangerait tous au même endroit, à tort. La vue « État » lui laisse donc « Projet ».
+ */
+export function vueChezLeCollegue(vue: VueDesFils): Exclude<VueDesFils, 'etat'> {
+  return vue === 'etat' ? 'projet' : vue
+}
+
+/**
+ * Les groupes de sa liste, ceux de la mienne : par jour, ou un groupe par projet, le plus récent
+ * d'abord. `fils` : ceux qui ont une ligne (`lignesDuCollegue`). Une recherche déplie tout, comme
+ * dans ma liste.
  */
 export function groupesDuCollegue(
   fils: readonly FilDeLIndex[],
   replis: Readonly<Record<string, boolean>>,
   recherche: boolean,
-  langue: Langue
+  langue: Langue,
+  vue: VueDesFils,
+  jourCourant: number
 ): ConversationGroup<EntreeDuCollegue>[] {
   const entrees = [...fils]
     .sort((a, b) => dateDuFil(b) - dateDuFil(a))
@@ -90,15 +101,13 @@ export function groupesDuCollegue(
         fil
       }
     })
-  const recent = groupeRecent(entrees, (e) => dateDuFil(e.fil), undefined, langue)
-  return [
-    ...(recent ? [recent] : []),
-    ...ordonnerGroupes(
-      groupesVisibles(grouperConversations(entrees, undefined, langue), recherche ? {} : replis),
-      (groupe) => dateDuFil(groupe.items[0].fil),
-      'desc'
-    )
-  ]
+  if (vueChezLeCollegue(vue) === 'jour')
+    return grouperParJour(entrees, (e) => dateDuFil(e.fil), jourCourant, langue)
+  return ordonnerGroupes(
+    groupesVisibles(grouperConversations(entrees, undefined, langue), recherche ? {} : replis),
+    (groupe) => dateDuFil(groupe.items[0].fil),
+    'desc'
+  )
 }
 
 /** Ses lots vers leur chef présent, au format de mes liens (`liensDesPlans`) : la recherche les range sous lui. */

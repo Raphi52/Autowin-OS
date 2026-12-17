@@ -1,4 +1,6 @@
 /* eslint-disable react-refresh/only-export-components -- aides déplacées telles quelles depuis ChatView.tsx, où elles côtoyaient déjà le composant. */
+import { AgeDuFil } from './AgeDuFil'
+import type { VueDesFils } from './vue-des-fils'
 import {
   resolveChatRuntimeIdentity,
   deriveConversationState,
@@ -8,7 +10,6 @@ import {
 import { traduireChatFil, useTextesChatFil } from '../textes-ecrans/chat-fil'
 import type { ValeursDeTexte } from '../textes'
 import { langueCourante, formaterDate } from '../langue'
-import { depuis } from './depuis'
 import {
   type RaisonDeRepriseManuelle,
   type SituationDeReprise
@@ -78,10 +79,7 @@ export function modelesDuFilDifferents(
   return effort(a.reasoningEffort) !== effort(b.reasoningEffort)
 }
 
-function libelleInfobulleModele(
-  modele: ModeleDuFil,
-  catalog?: readonly RuntimeModel[]
-): string {
+function libelleInfobulleModele(modele: ModeleDuFil, catalog?: readonly RuntimeModel[]): string {
   const nom = libelleCourtDuModele(modele, catalog)
   const effort =
     modele.reasoningEffort && modele.reasoningEffort !== 'none'
@@ -206,9 +204,9 @@ export const CLE_DOSSIER_NOUVEAU_FIL = 'autowin.chat.dossierNouveauFil'
  *
  * Oui pour un rangement voulu par l'utilisateur — un dossier de travail, ou une categorie. Non pour
  * un groupe DERIVE : « Auto-kaizen » vient du champ `autoKaizen`, « Divers » est l'absence de
- * rangement, « Recent » est un raccourci qui duplique. Y trainer une conversation ne voudrait rien
- * dire, et la cle du groupe n'est alors pas un rangement transmissible a `rangerDansDossier`.
- * fix-ok: cause mesurée dans la vue : la clé du groupe servait de cible de dépôt, or un groupe dérivé (Divers, Récent, Auto-kaizen) n'a pas de rangement transmissible ; on ne laisse déposer que sur un dossier ou une catégorie.
+ * rangement, un etat ou un jour se constate. Y trainer une conversation ne voudrait rien dire, et la
+ * cle du groupe n'est alors pas un rangement transmissible a `rangerDansDossier`.
+ * fix-ok: cause mesurée dans la vue : la clé du groupe servait de cible de dépôt, or un groupe dérivé (Divers, Auto-kaizen, un état, un jour) n'a pas de rangement transmissible ; on ne laisse déposer que sur un dossier ou une catégorie.
  */
 export function deposable(kind: ConversationGroupKind): boolean {
   return kind === 'dossier' || kind === 'categorie'
@@ -556,7 +554,7 @@ export function rangerSousLeurChef<T extends { hit: { conversation: { id: string
 }
 
 /**
- * L'EN-TÊTE D'UN GROUPE DE LA LISTE (« Récent », un dossier, une catégorie) : son nom, son compte, et
+ * L'EN-TÊTE D'UN GROUPE DE LA LISTE (un état, un dossier, une catégorie, un jour) : son nom, son compte, et
  * le clic qui le replie. Partagé par ma liste et par celle d'un collègue, pour qu'il n'en existe
  * qu'un. L'en-tête est AUSSI la zone de dépôt : viser un titre est plus facile que viser un
  * interstice, et ça évite d'inventer une cible invisible. On ne dépose pas sur un groupe dérivé
@@ -616,10 +614,10 @@ export function TeteDeGroupe({
         title={accepte ? cle : libelle}
         style={{ paddingLeft: 8 + depth * 14 }}
       >
+        <span className="conv-group-label">{libelle}</span>
         <span className="conv-group-chevron" aria-hidden="true">
           {replie ? '▸' : '▾'}
         </span>
-        <span className="conv-group-label">{libelle}</span>
         <span className="conv-group-count tnum">{nombre}</span>
       </button>
     </div>
@@ -635,8 +633,6 @@ export function TeteDeGroupe({
  */
 export type ActionsLigneConversation = {
   loadConv: (c: Conv) => Promise<void>
-  marquerConversationVue?: (id: string, updatedAt: number) => void
-  resumePilotTurn?: (id: string) => Promise<void>
   basculerDansMosaique: (id: string) => Promise<void>
   toggleConvSelection: (id: string) => void
   /** « N ? » d'un fil chef : ouvre ce lot. Absent : l'événement qui ouvre un de MES fils. */
@@ -644,8 +640,9 @@ export type ActionsLigneConversation = {
 }
 export const LigneConversation = memo(function LigneConversation({
   c,
-  projet,
   snippet,
+  date,
+  vue,
   depth,
   lot,
   actif,
@@ -663,9 +660,10 @@ export const LigneConversation = memo(function LigneConversation({
   collegue
 }: {
   c: Conv
-  /** Dans le volet par état, une chaîne vide omet le nom déjà donné par le titre du projet. */
-  projet?: string
   snippet?: string
+  /** L'instant qui classe le fil, écrit au bout de la ligne sous la forme que veut la vue. */
+  date: number
+  vue: VueDesFils
   depth: number
   /** « lot N/M » quand le fil est un lot d'un plan : une chaîne, pour garder `memo`. */
   lot?: string
@@ -702,20 +700,6 @@ export const LigneConversation = memo(function LigneConversation({
   const stateDescription = `${conversationState.label} — ${conversationState.detail}`
   const signe = superConv === undefined ? null : lireSigneSuperConv(superConv)
   const lecture = collegue !== undefined
-  const ouvrirLot = (fil: string): void => {
-    if (actionsRef.current.ouvrirLot) actionsRef.current.ouvrirLot(fil)
-    else window.dispatchEvent(new CustomEvent('autowin:open-conversation', { detail: fil }))
-  }
-  const action =
-    projet === undefined || lecture || convSelectionMode || convViewMode === 'mosaic'
-      ? null
-      : conversationState.key === 'unread'
-        ? 'vu'
-        : conversationState.key === 'asking'
-          ? 'repondre'
-          : ['failed', 'interrupted'].includes(conversationState.key)
-            ? 'relancer'
-            : null
   return (
     <div
       className={`conv-item${actif ? ' active' : ''}${c.surlignee ? ' surlignee' : ''}${signe ? ' conv-item--super' : ''}`}
@@ -802,7 +786,12 @@ export const LigneConversation = memo(function LigneConversation({
                       event.stopPropagation()
                       const fil = signe.question?.fil
                       if (!fil) return
-                      ouvrirLot(fil)
+                      const ouvrirLot = actionsRef.current.ouvrirLot
+                      if (ouvrirLot) ouvrirLot(fil)
+                      else
+                        window.dispatchEvent(
+                          new CustomEvent('autowin:open-conversation', { detail: fil })
+                        )
                     }}
                   >
                     {signe.question.rang} ?
@@ -820,12 +809,6 @@ export const LigneConversation = memo(function LigneConversation({
           ) : (
             <span className="conv-label">
               {convQuery ? <TexteSurligne texte={c.title} terme={convQuery} /> : c.title}
-            </span>
-          )}
-          {projet !== undefined && (
-            <span className="volet-detail">
-              {projet && <span>{projet}</span>}
-              <time>{depuis(new Date(c.updatedAt).toISOString())}</time>
             </span>
           )}
           {convQuery && snippet && (
@@ -855,7 +838,7 @@ export const LigneConversation = memo(function LigneConversation({
                 {t('liste.prive')}
               </span>
             )}
-            {!convQuery && <span>{c.messageCount ?? c.messages?.length ?? 0} messages</span>}
+            <span>{c.messageCount ?? c.messages?.length ?? 0} messages</span>
             {/* Modèle gravé de cette conversation (Option C) : discret ; rien d'inventé si absent. */}
             {c.modeleChoisi && (
               <span
@@ -868,9 +851,7 @@ export const LigneConversation = memo(function LigneConversation({
             )}
           </span>
         </span>
-        {convQuery && (
-          <span className="conv-count tnum">{c.messageCount ?? c.messages?.length ?? 0}</span>
-        )}
+        <AgeDuFil date={date} vue={vue} />
         {/* En mosaique, la liste n'est plus une SELECTION mais un jeu
             d'interrupteurs : l'etat ouvert/ferme se lit a droite du titre. */}
         {convViewMode === 'mosaic' && (
@@ -890,22 +871,6 @@ export const LigneConversation = memo(function LigneConversation({
           </span>
         )}
       </button>
-      {action && (
-        <button
-          type="button"
-          className="volet-action"
-          data-action={action}
-          aria-label={`${t(`volet.${action}`)} · ${c.title}`}
-          onClick={() => {
-            if (action === 'vu') actionsRef.current.marquerConversationVue?.(c.id, c.updatedAt)
-            else if (action === 'relancer') void actionsRef.current.resumePilotTurn?.(c.id)
-            else if (signe?.question?.fil) ouvrirLot(signe.question.fil)
-            else void actionsRef.current.loadConv(c)
-          }}
-        >
-          {t(`volet.${action}`)}
-        </button>
-      )}
       <button
         className="conv-menu-trigger"
         // « Actions » s'écrit pareil en anglais.

@@ -726,7 +726,8 @@ describe('Boutons a chanfrein Platine', () => {
   const ARRONDIS: Record<string, string> = {
     envoyer: '8px',
     stop: '8px',
-    'nouveau fil': '999px'
+    // « + » de « Ma vue » (2026-12-17) : un carre arrondi a cote de la recherche, plus une pilule.
+    'nouveau fil': '10px'
   }
 
   it('ne coupe plus aucun bouton : Details a quitte le chanfrein (conv-1317)', () => {

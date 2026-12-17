@@ -5,6 +5,7 @@ import {
   type DensiteConversation
 } from './chat-view-model'
 import type { Msg, Conv } from './chat-view-types'
+import { CLE_VUE_DES_FILS, lireVueDesFils, type VueDesFils } from './vue-des-fils'
 import { useClampDansFenetre } from './useClampDansFenetre'
 
 // Extrait de ChatView.tsx tel quel, sans changement de comportement.
@@ -67,18 +68,28 @@ export function useAffichageDeLaListe(ctx: AffichageDeLaListeCtx) {
    * DENSITE de la liste — cran CHOISI, independant de la largeur de la colonne, et memorise comme
    * elle. Avant ce reglage, le rendu serre n'etait atteignable qu'en tirant la colonne sous 170 px :
    * on ne pouvait pas avoir a la fois des titres larges et des lignes serrees (demande du
-   * 2026-09-17). Le cran par defaut est celui d'AVANT, pour que personne ne voie sa liste changer
-   * sans l'avoir demande.
+   * 2026-09-17).
+   *
+   * CLE A PART de l'ancienne (`autowin.chat.conversationsDensity`) : celle-ci s'ecrivait a chaque
+   * lancement, choix ou pas. Son « detail » ne prouvait donc aucun choix, et il aurait prive tout le
+   * monde des lignes serrees de « Ma vue ».
    */
   const [convDensity, setConvDensity] = useState<DensiteConversation>(() =>
-    lireDensiteConversations(window.localStorage.getItem('autowin.chat.conversationsDensity'))
+    lireDensiteConversations(window.localStorage.getItem('autowin.chat.densiteDesFils'))
   )
   useEffect(() => {
-    window.localStorage.setItem('autowin.chat.conversationsDensity', convDensity)
+    window.localStorage.setItem('autowin.chat.densiteDesFils', convDensity)
   }, [convDensity])
+  /** « Ma vue » : le classement choisi pour la liste, gardé d'un lancement à l'autre. */
+  const [vueDesFils, setVueDesFils] = useState<VueDesFils>(() =>
+    lireVueDesFils(window.localStorage.getItem(CLE_VUE_DES_FILS))
+  )
+  useEffect(() => {
+    window.localStorage.setItem(CLE_VUE_DES_FILS, vueDesFils)
+  }, [vueDesFils])
   const [conversationsPaneWidth, setConversationsPaneWidth] = useState(() => {
     const saved = Number(window.localStorage.getItem('autowin.chat.conversationsPaneWidth'))
-    return clampConversationPaneWidth(Number.isFinite(saved) && saved > 0 ? saved : 352)
+    return clampConversationPaneWidth(Number.isFinite(saved) && saved > 0 ? saved : 280)
   })
   return {
     mosaicIds,
@@ -92,6 +103,8 @@ export function useAffichageDeLaListe(ctx: AffichageDeLaListeCtx) {
     convViewModeRef,
     convDensity,
     setConvDensity,
+    vueDesFils,
+    setVueDesFils,
     conversationsPaneWidth,
     setConversationsPaneWidth
   }

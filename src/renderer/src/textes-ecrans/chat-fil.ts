@@ -75,7 +75,20 @@ export const TEXTES_FR = {
 
   // conversation-groups.ts
   'groupe.divers': 'Divers',
-  'groupe.recent': 'Récent',
+
+  // vue-des-fils.ts, ChoixDeLaVue.tsx
+  'vue.aria': 'Classer les fils',
+  'vue.etat': 'État',
+  'vue.projet': 'Projet',
+  'vue.jour': 'Jour',
+  'vue.sansEtat': 'Le partage de {nom} ne dit pas l’état de ses fils',
+  'vue.aReprendre': 'À reprendre',
+  'vue.aujourdhui': 'Aujourd’hui',
+  'vue.hier': 'Hier',
+  'vue.age.minutes': '{n} min',
+  'vue.age.heures': '{n} h',
+  'vue.age.jours': '{n} j',
+  'vue.age.mois': '{n} mois',
 
   // chat-parts-helpers.ts
   'lien.deuxiemeTentative': '2ᵉ TENTATIVE',
@@ -456,21 +469,6 @@ export const TEXTES_FR = {
   'mosaique.fermerTout.titre': 'Fermer toutes les fenêtres ouvertes',
   'mosaique.fermerTout': 'Tout fermer',
   'liste.recherche': 'Rechercher partout…',
-  'volet.tous': 'Tous les projets',
-  'volet.creer': 'Fil',
-  'volet.projets': 'Projets et conversations',
-  'volet.classement': 'Classement',
-  'volet.traiter': 'À traiter',
-  'volet.termine': 'Terminés',
-  'volet.anciens': 'Plus anciens',
-  'volet.fermer': 'Fermer la liste des conversations',
-  'volet.filtrer': 'Filtrer {projet}…',
-  'volet.repondre': 'Répondre',
-  'volet.relancer': 'Relancer',
-  'volet.vu': 'Vu',
-  'volet.aucun': 'Aucun fil en cours.',
-  'volet.fil': '{n} fil',
-  'volet.fils': '{n} fils',
   'liste.recherche.aria': 'Rechercher dans les conversations',
   'liste.recherche.effacer': 'Effacer la recherche',
   'liste.nouveau.titre': 'Démarrer une nouvelle conversation',
@@ -725,7 +723,20 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
 
   // conversation-groups.ts
   'groupe.divers': 'Other',
-  'groupe.recent': 'Recent',
+
+  // vue-des-fils.ts, ChoixDeLaVue.tsx
+  'vue.aria': 'Sort the threads',
+  'vue.etat': 'Status',
+  'vue.projet': 'Project',
+  'vue.jour': 'Day',
+  'vue.sansEtat': 'What {nom} shares does not say the status of their threads',
+  'vue.aReprendre': 'To resume',
+  'vue.aujourdhui': 'Today',
+  'vue.hier': 'Yesterday',
+  'vue.age.minutes': '{n} min',
+  'vue.age.heures': '{n} h',
+  'vue.age.jours': '{n} d',
+  'vue.age.mois': '{n} mo',
 
   // chat-parts-helpers.ts
   'lien.deuxiemeTentative': '2ND ATTEMPT',
@@ -1100,21 +1111,6 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'mosaique.fermerTout.titre': 'Close all open windows',
   'mosaique.fermerTout': 'Close all',
   'liste.recherche': 'Search everywhere…',
-  'volet.tous': 'All projects',
-  'volet.creer': 'Thread',
-  'volet.projets': 'Projects and conversations',
-  'volet.classement': 'Folders',
-  'volet.traiter': 'Needs attention',
-  'volet.termine': 'Finished',
-  'volet.anciens': 'Older threads',
-  'volet.fermer': 'Close conversation list',
-  'volet.filtrer': 'Filter {projet}…',
-  'volet.repondre': 'Reply',
-  'volet.relancer': 'Retry',
-  'volet.vu': 'Mark read',
-  'volet.aucun': 'No threads running.',
-  'volet.fil': '{n} thread',
-  'volet.fils': '{n} threads',
   'liste.recherche.aria': 'Search the conversations',
   'liste.recherche.effacer': 'Clear the search',
   'liste.nouveau.titre': 'Start a new conversation',
@@ -1307,7 +1303,9 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
 
 /** Clé → raison pour laquelle son anglais reste identique au français. */
 export const IDENTIQUES_AU_FRANCAIS: Readonly<Partial<Record<keyof typeof TEXTES_FR, string>>> = {
-  'pageReact.position': '« Page » : le même mot en anglais'
+  'pageReact.position': '« Page » : le même mot en anglais',
+  'vue.age.minutes': '« min » : la même abréviation en anglais',
+  'vue.age.heures': '« h » : la même abréviation en anglais'
 }
 
 export const { useTextes: useTextesChatFil, traduire: traduireChatFil } = tableDeTextes(

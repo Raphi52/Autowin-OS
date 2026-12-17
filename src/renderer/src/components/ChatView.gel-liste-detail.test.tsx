@@ -210,8 +210,8 @@ describe('ChatView — le gel de la liste nomme les lignes redessinées et leur 
    * rendu. ENTRÉE QUI DOIT FAIRE ÉCHOUER CE TEST SI LA CORRECTION SAUTE : cette même liste chargée
    * d'un bloc. Sans mise en page mesurable (banc de test), le premier passage pose le plancher de 40
    * lignes, en tête : le fil le plus récent (`c1348`) y est, le plus ancien (`c0`) pas encore.
-   * Compté dans le DOM, pas avec le compteur du gel (`lignes`) : il compte des fils distincts, et
-   * « Récent » en reprend certains, si bien qu'une ligne à l'écran n'est pas un fil.
+   * Compté dans le DOM, pas avec le compteur du gel (`lignes`) : il compte les fils redessinés, pas
+   * les lignes posées à l'écran.
    */
   it('au démarrage, 1 349 fils ⇒ le premier passage pose 40 lignes à l’écran, en tête', async () => {
     geler()

@@ -9,8 +9,12 @@
   background: var(--surface-page);
   box-shadow: var(--container-shadow);
 }
+/* `--conv-sur-vif` : le texte posé sur le dégradé violet → rose (le classement choisi, « + »). Un thème
+   dont le violet est clair le met au noir de son fond. */
 .conv-pane {
-  width: 232px;
+  --conv-sur-vif: var(--on-accent);
+
+  width: 280px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -28,10 +32,10 @@
 }
 /* Colonne etroite (telephone / panneau tire au minimum) : le contenu se DENSIFIE au lieu de se
    chevaucher — extrait de message, compteurs et eyebrow du titre disparaissent, les paddings
-   tombent, et le menu ⋮ passe en surimpression au lieu de voler de la largeur au titre. */
+   tombent. */
 @container convpane (max-width: 170px) {
   .conv-snippet,
-  .conv-count,
+  .conv-age,
   .conv-group-count {
     display: none;
   }
@@ -47,12 +51,7 @@
   .conv-search {
     padding: 4px 6px;
   }
-  .conv-item {
-    position: relative;
-  }
   .conv-menu-trigger {
-    position: absolute;
-    right: 0;
     width: 18px;
     height: 18px;
     margin: 0;
@@ -141,10 +140,20 @@
   }
 }
 
+/* La recherche et « + » sur une ligne, sous le classement. Chez un collègue, « Nouveau fil chez
+   <nom> » s'écrit en toutes lettres : il passe sur sa propre ligne. */
+.conv-tete {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
 .conv-search {
   display: flex;
+  flex: 1 1 0;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   padding: 6px 8px;
   border: 1px solid var(--line);
   border-radius: var(--r1);
@@ -211,34 +220,36 @@
  * Repris de claude.exe : un groupe par dossier de travail. L'en-tête est aussi la zone de dépôt —
  * viser un titre est plus facile que viser un interstice, et ça évite une cible invisible.
  */
+/* Un filet sépare les groupes ; il prend la couleur du dépôt quand on y glisse un fil. */
 .conv-group {
-  margin-top: var(--s2);
-  border-radius: var(--r1);
+  flex: none;
+  margin-top: 4px;
   border: 1px solid transparent;
+  border-top-color: var(--line);
   transition:
     border-color var(--dur) var(--ease),
     background var(--dur) var(--ease);
 }
 .conv-group:first-child {
   margin-top: 0;
+  border-top-color: transparent;
 }
 /* Le dépôt doit se VOIR avant le relâchement : sinon on lâche à l'aveugle. */
 .conv-group.is-drop {
   border-color: var(--accent);
+  border-radius: var(--r1);
   background: var(--surface-selected);
 }
 .conv-group-head {
   display: flex;
   align-items: center;
-  gap: var(--s2);
+  gap: 6px;
   width: 100%;
-  padding: 5px var(--s2);
+  padding: 7px 6px 3px;
   font: inherit;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--text-faint);
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--text-dim);
   background: none;
   border: 0;
   border-radius: var(--r1);
@@ -246,19 +257,27 @@
   text-align: left;
 }
 .conv-group-head:hover {
-  color: var(--text-dim);
   background: var(--surface-hover);
 }
 .conv-group-head:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+/* Le chevron ne se montre que s'il apprend quelque chose : sous la souris, au clavier, ou replié. */
 .conv-group-chevron {
   font-size: 9px;
   line-height: 1;
   flex: none;
+  opacity: 0;
+}
+.conv-group-head:hover .conv-group-chevron,
+.conv-group-head:focus-visible .conv-group-chevron,
+.conv-group.is-collapsed .conv-group-chevron {
+  opacity: 1;
 }
 .conv-group-label {
+  color: var(--text);
+  font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -266,9 +285,6 @@
 /* Le compte reste lisible même replié : c'est ce qui dit qu'on cache quelque chose. */
 .conv-group-count {
   margin-left: auto;
-  font-weight: 600;
-  letter-spacing: 0;
-  color: var(--text-faint);
 }
 
 /* `flex: none` OBLIGATOIRE : `.conv-list` est une colonne flex, donc sans lui les cartes se font
@@ -572,9 +588,11 @@
   color: var(--text);
 }
 
-.conv-count {
-  font-size: 10px;
-  color: var(--text-faint);
+/* L'ancienneté du fil, ou son heure quand la liste est classée par jour. */
+.conv-age {
+  flex: none;
+  color: var(--text-dim);
+  font-size: 10.75px;
 }
 /* Interrupteur ouvert/fermé de la mosaïque, à droite du titre : il REMPLACE la case à cocher
    du mode sélection, qui n'a plus cours en mosaïque. */
@@ -630,8 +648,24 @@
   opacity: 0;
   transition: opacity 120ms ease;
 }
-.conv-item:hover .conv-menu-trigger {
+.conv-item:hover .conv-menu-trigger,
+.conv-menu-trigger:focus-visible {
   opacity: 1;
+}
+/* Le menu prend la place de la date sous la souris : posé à côté, il volait sa largeur à tous les
+   titres. En mosaïque, l'interrupteur occupe déjà ce bout de ligne : le menu garde sa case. */
+.conv-pane:not([data-view-mode='mosaic']) .conv-menu-trigger {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  margin: 0;
+  transform: translateY(-50%);
+}
+.conv-pane:not([data-view-mode='mosaic']) .conv-item:hover .conv-age,
+.conv-pane:not([data-view-mode='mosaic'])
+  .conv-item:has(.conv-menu-trigger:focus-visible)
+  .conv-age {
+  visibility: hidden;
 }
 .conv-menu-trigger:hover {
   background: var(--bg-2);
@@ -3331,39 +3365,35 @@ button.chat-project-dot:disabled {
   padding-right: var(--s3) !important;
 }
 
-/* Action principale de la bibliothèque : distincte des conversations existantes. Elle vit HORS de
-   la liste qui defile (2026-10-15) : `flex: none` l'empeche d'etre ecrasee dans la colonne. */
+/* « + » : un carré plein à droite de la recherche, à sa hauteur. Son nom reste écrit dans le bouton,
+   pour les lecteurs d'écran. */
 .conv-new-row {
   flex: none;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 9px;
-  width: 100%;
+  width: 34px;
   min-height: 34px;
-  padding: 6px 9px;
+  padding: 0;
   border: 0;
-  border-left: 2px solid var(--gold-doux);
-  border-radius: 0 6px 6px 0;
-  background: rgba(var(--voile-rgb), 0.045);
-  color: var(--text);
+  border-radius: 9px;
+  background: linear-gradient(125deg, var(--violet), var(--rose));
+  color: var(--conv-sur-vif);
   font: inherit;
   cursor: pointer;
   text-align: left;
-  transition:
-    background 140ms ease,
-    border-left-color 140ms ease;
+  transition: filter 140ms ease;
 }
 .conv-new-row:hover {
-  border-left-color: var(--gold-clair);
-  background: rgba(var(--voile-rgb), 0.08);
+  filter: brightness(1.12);
 }
 .conv-new-row:focus-visible {
-  outline: 2px solid rgba(212, 169, 79, 0.78);
+  outline: 2px solid var(--text);
   outline-offset: 2px;
 }
 .conv-new-row.active {
-  border-left-color: var(--gold-clair);
-  background: rgba(212, 169, 79, 0.12);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--conv-sur-vif) 55%, transparent);
 }
 .conv-new-icon {
   display: inline-grid;
@@ -3371,29 +3401,34 @@ button.chat-project-dot:disabled {
   flex: none;
   width: 16px;
   height: 16px;
-  color: var(--gold-doux);
 }
 .conv-new-icon svg {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: 1.8;
+  stroke-width: 2;
 }
-.conv-new-title {
+.conv-new-row:not(.chez-collegue) .conv-new-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   overflow: hidden;
-  color: var(--chat-neuf-titre);
-  font-size: 13px;
-  font-weight: 550;
-  letter-spacing: 0.01em;
-  text-overflow: ellipsis;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
-/* « Nouveau fil chez <nom> » ne tient pas sur une ligne à la largeur par défaut : le nom coupé ne
-   se lirait plus que dans l'infobulle. Les thèmes ne fixent qu'une hauteur minimale. */
+/* Chez un collègue, le fil s'écrit dans SA liste : un « + » seul ne le dirait pas. « Nouveau fil chez
+   <nom> » ne tient pas toujours sur une ligne, et un nom coupé ne se lirait plus que dans l'infobulle. */
+.conv-new-row.chez-collegue {
+  justify-content: flex-start;
+  width: 100%;
+  padding: 6px 12px;
+}
 .conv-new-row.chez-collegue .conv-new-title {
+  font-size: 13px;
+  font-weight: 550;
   overflow-wrap: anywhere;
   line-height: 1.3;
   text-wrap: balance;
@@ -6328,22 +6363,18 @@ button.chat-project-dot:disabled {
 }
 
 .conv-pane[data-density='compact'] .conv-pick {
-  gap: 8px;
-  padding: 3px 8px 3px 10px;
+  gap: 6px;
+  padding: 2px 6px 2px 4px;
 }
-.conv-pane[data-density='compact'] .conv-label {
-  font-size: 11.5px;
-  line-height: 1.45;
+/* Une ligne par fil : le gras reste aux noms des groupes, sinon rien ne ressort. Les thèmes posent
+   leur propre graisse avec quatre sélecteurs. */
+.chat-layout .conv-pane[data-density='compact'] .conv-item .conv-label {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
 }
 .conv-pane[data-density='compact'] .conv-list {
-  gap: 1px;
-}
-.conv-pane[data-density='compact'] .conv-group-head {
-  padding: 3px 6px;
-}
-.conv-pane[data-density='compact'] .conv-new-row {
-  padding-top: 4px;
-  padding-bottom: 4px;
+  gap: 0;
 }
 
 /* Pied de la liste des conversations : filtre de statut, densite, mosaique (2026-09-23). */

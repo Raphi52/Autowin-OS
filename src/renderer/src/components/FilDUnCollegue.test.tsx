@@ -172,7 +172,7 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
     // Le choix d'un collègue passe par le menu au-dessus de la recherche : ouvert d'abord.
     await cliquer(parId(harnais.container, 'chat-collegues'))
     await cliquer(parId(harnais.container, 'chat-collegue-alice'))
-    // Sa ligne est celle de mes fils (`LigneConversation`) : la première, dans « Récent ».
+    // Sa ligne est celle de mes fils (`LigneConversation`).
     await cliquer(
       harnais.container.querySelector(
         '[data-testid="chat-fils-collegue"] [data-conversation-id="conv-10"] .conv-pick'

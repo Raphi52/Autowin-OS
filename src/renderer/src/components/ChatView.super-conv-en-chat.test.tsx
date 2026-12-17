@@ -176,12 +176,11 @@ describe('ChatView — une conv chef en vue chat s’affiche comme dans la mosa�
     expect(filOuvert()).toBe('L2')
     expect(trouver('[data-testid="scm-retour"]')).not.toBeNull()
     expect(trouver('[data-testid="scm-piste-reduite"]')?.textContent).toContain('Bouton Relancer')
-    // Le lot n'a pas de ligne : c'est son chef qui dit où l'on est. Dédoublonné : un
-    // fil récent a aussi sa ligne dans « Récent ».
+    // Le lot n'a pas de ligne : c'est son chef qui dit où l'on est.
     const surlignes = [...h!.container.querySelectorAll('.conv-list .conv-item.active')].map((l) =>
       l.getAttribute('data-conversation-id')
     )
-    expect([...new Set(surlignes)]).toEqual(['C'])
+    expect(surlignes).toEqual(['C'])
   })
 
   it('un lot qui pose une question le montre sur sa ligne (conv-1381)', async () => {

@@ -89,7 +89,7 @@ describe('ChatView — fils d’un plan de lots rangés sous leur fil chef', () 
     vi.restoreAllMocks()
   })
 
-  /** Les lignes du groupe du dossier (le dernier groupe : « Récent » le précède). */
+  /** Les lignes du groupe du dossier, le dernier de la vue « Projet ». */
   const lignesDuDossier = (): HTMLElement[] => {
     const groupes = [...h!.container.querySelectorAll<HTMLElement>('.conv-list .conv-group')]
     const lignes: HTMLElement[] = []
@@ -124,6 +124,8 @@ describe('ChatView — fils d’un plan de lots rangés sous leur fil chef', () 
     convs: Array<Record<string, unknown>>,
     plans: Plan[]
   ): Promise<ReturnType<typeof vi.fn>> {
+    // Classée par projet : l'ordre des fils d'un dossier est ce que ces tests regardent.
+    window.localStorage.setItem('autowin.chat.vueDesFils', 'projet')
     const plansDeLots = apiDesPlans(plans)
     h = await mountChat(
       chatApi({
@@ -164,7 +166,7 @@ describe('ChatView — fils d’un plan de lots rangés sous leur fil chef', () 
     expect(ids(lignes)).toEqual(['X1', 'X2', 'C1', 'X3'])
     for (const ligne of lignes) expect(ligne.style.marginLeft).toBe('0px')
     expect(h!.container.querySelector('.conv-lot')).toBeNull()
-    // Ni dans « Récent », ni dans le compteur du dossier : 4 lignes, 4 annoncées.
+    // Ni dans la liste, ni dans le compteur du dossier : 4 lignes, 4 annoncées.
     expect(h!.container.querySelector('.conv-list [data-conversation-id="L1"]')).toBeNull()
     expect(h!.container.querySelector('.conv-list [data-conversation-id="L2"]')).toBeNull()
     const compteurs = [...h!.container.querySelectorAll('.conv-list .conv-group-count')]

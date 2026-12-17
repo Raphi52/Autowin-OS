@@ -105,7 +105,6 @@
   --chat-conv-meta:                 var(--text-faint);   /* date et compteurs sous un titre de conversation */
   --chat-conv-separateur:           var(--gold);   /* point de separation entre deux metadonnees */
   --chat-liste-bouton:              var(--gold);   /* boutons de l entete de la liste */
-  --chat-neuf-titre:                var(--text);   /* intitule du bouton nouvelle conversation */
   --chat-bulle-texte:               var(--text);   /* texte de la bulle d aide du champ de saisie */
   --chat-fond-page:                 var(--bg-0);   /* fond de la page du chat sous le decor */
   --chat-tete-kicker:               var(--text);   /* surtitre de l entete du fil */
@@ -761,6 +760,10 @@
 :root[data-theme='machine-a-ecrire'] .scm-bandeau {
   --scm-sur-jauge: var(--bg-0);
 }
+/* Le classement choisi et « + » de la liste des fils : le violet du thème est un vert clair. */
+:root[data-theme='machine-a-ecrire'] .conv-pane {
+  --conv-sur-vif: var(--bg-0);
+}
 :root[data-theme='machine-a-ecrire'] body {
   background: #000000;
 }
@@ -976,6 +979,10 @@
 /* Même accent, même raison : le lot qui tourne et « Relancer » de la frise. */
 :root[data-theme='malvoyant-sombre'] .scm-bandeau {
   --scm-sur-jauge: var(--bg-0);
+}
+/* Le classement choisi et « + » de la liste des fils : violet et rose y sont pastel. */
+:root[data-theme='malvoyant-sombre'] .conv-pane {
+  --conv-sur-vif: var(--bg-0);
 }
 :root[data-theme='malvoyant-sombre'] .shell,
 :root[data-theme='malvoyant-sombre'] .shell.theme-serious {

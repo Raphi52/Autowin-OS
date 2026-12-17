@@ -149,6 +149,7 @@ export const DECLENCHEURS_DE_LISTE = [
   'recherche',
   'recherche-contenu',
   'filtre-statut',
+  'classement',
   'replis',
   'dossier-par-defaut',
   'survol-depot',

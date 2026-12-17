@@ -13,11 +13,11 @@ import {
  * la relecture du choix memorise sont des fonctions PURES : elles se prouvent sans monter la vue.
  */
 describe('densite de la liste des conversations', () => {
-  it('retombe sur le cran detaille — celui d’avant le reglage — pour toute valeur inconnue', () => {
-    expect(DENSITE_CONVERSATION_DEFAUT).toBe('detail')
-    expect(lireDensiteConversations(null)).toBe('detail')
-    expect(lireDensiteConversations('')).toBe('detail')
-    expect(lireDensiteConversations('enorme')).toBe('detail')
+  it('retombe sur le cran serre de « Ma vue » pour toute valeur inconnue', () => {
+    expect(DENSITE_CONVERSATION_DEFAUT).toBe('compact')
+    expect(lireDensiteConversations(null)).toBe('compact')
+    expect(lireDensiteConversations('')).toBe('compact')
+    expect(lireDensiteConversations('enorme')).toBe('compact')
   })
 
   it('relit un cran memorise', () => {

@@ -203,7 +203,7 @@
 :root[data-theme^='malvoyant-'] .conv-group-head,
 :root[data-theme^='malvoyant-'] .conv-group-chevron,
 :root[data-theme^='malvoyant-'] .conv-snippet,
-:root[data-theme^='malvoyant-'] .conv-count,
+:root[data-theme^='malvoyant-'] .conv-age,
 :root[data-theme^='malvoyant-'] .conv-menu-pop .conv-menu-oubli,
 :root[data-theme^='malvoyant-'] .conv-menu-titre,
 :root[data-theme^='malvoyant-'] .workflow-section-tab,
@@ -270,7 +270,6 @@
 :root[data-theme^='malvoyant-'] .conv-reprise-modele-choix,
 :root[data-theme^='malvoyant-'] .msg-orientation-tag,
 :root[data-theme^='malvoyant-'] .conv-auto-notice,
-:root[data-theme^='malvoyant-'] .conv-pane[data-density='compact'] .conv-label,
 :root[data-theme^='malvoyant-'] .conv-status-filter,
 :root[data-theme^='malvoyant-'] .conv-bulk-bar .conv-date-sort,
 :root[data-theme^='malvoyant-'] .thinking-frise-erreur,
@@ -291,6 +290,11 @@
 :root[data-theme^='malvoyant-'] .composer-input-row > .composer-stop:disabled,
 :root[data-theme^='malvoyant-'] .composer-dictee-apercu-texte {
   color: var(--text);
+}
+
+/* components/ChoixDeLaVue.css — tailles */
+:root[data-theme^='malvoyant-'] .conv-vues button {
+  font-size: 13px;
 }
 
 /* components/ChoixDuCollegue.css — tailles */
@@ -1179,17 +1183,6 @@
 
 /* components/VisionneuseDiagramme.css — tailles */
 :root[data-theme^='malvoyant-'] .artifact-diagram__agrandir {
-  font-size: 13px;
-}
-
-/* components/VoletConversations.css — tailles */
-:root[data-theme^='malvoyant-'] .volet-nom,
-:root[data-theme^='malvoyant-'] .volet-pastille,
-:root[data-theme^='malvoyant-'] .volet-rubrique b,
-:root[data-theme^='malvoyant-'] .volet-entete span,
-:root[data-theme^='malvoyant-'] .volet-detail,
-:root[data-theme^='malvoyant-'] .volet-action,
-:root[data-theme^='malvoyant-'] .volet-rubrique {
   font-size: 13px;
 }
 
