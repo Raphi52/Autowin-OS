@@ -1,7 +1,8 @@
-import { type OrchestratorModelOption } from './chat-view-model'
+import { type OrchestratorModelOption, type RuntimeModel } from './chat-view-model'
 import { texteFil, type ModeleDuFil } from './chat-view-outils'
 import type { Conv } from './chat-view-types'
-import { useEffect } from 'react'
+import { useTenirRefAJour } from './tenir-ref-a-jour'
+import { useEffect, useRef, useState } from 'react'
 
 // Fonctions extraites de ChatView.tsx telles quelles : chacune reçoit en premier argument les valeurs
 // du rendu qui l'appelle, que lui passe son relais (même nom) dans ChatView.
@@ -15,13 +16,13 @@ export type ModeleCtx = {
   modeleSousAgentsNouveauFilRef: React.RefObject<ModeleDuFil | null>
   orchestratorBindingRef: React.RefObject<ModeleDuFil | null>
   poserOrchestrateurDuStudio: (option: OrchestratorModelOption) => Promise<void>
+  retenirModeleSousAgents: (modele: ModeleDuFil | null) => void
   setCompteError: React.Dispatch<React.SetStateAction<string | null>>
   setCompteNouveauFil: React.Dispatch<React.SetStateAction<string | null>>
   setConvs: React.Dispatch<React.SetStateAction<Conv[]>>
   setModelChangeError: React.Dispatch<React.SetStateAction<string | null>>
   setModelChangePending: React.Dispatch<React.SetStateAction<boolean>>
   setModeleNouveauFil: React.Dispatch<React.SetStateAction<ModeleDuFil | null>>
-  setModeleSousAgentsNouveauFil: React.Dispatch<React.SetStateAction<ModeleDuFil | null>>
   setOrchestratorBinding: React.Dispatch<React.SetStateAction<ModeleDuFil | null>>
 }
 
@@ -43,10 +44,62 @@ export function normaliserModele(modele: ModeleDuFil | null | undefined): Modele
   }
 }
 
+const CLE_SOUS_AGENTS_NOUVEAU_FIL = 'autowin.chat.modeleSousAgentsNouveauFil'
+
+function lireModeleSousAgentsMemorise(): ModeleDuFil | null {
+  try {
+    const lu = window.localStorage.getItem(CLE_SOUS_AGENTS_NOUVEAU_FIL)
+    return (lu && normaliserModele(JSON.parse(lu) as ModeleDuFil | null)) || null
+  } catch {
+    return null
+  }
+}
+
+/** Même contrôle que la création côté main, qui refuse le fil entier sur un modèle qu'elle ne sert plus. */
+function modeleServi(modele: ModeleDuFil, catalogue: readonly RuntimeModel[]): boolean {
+  return catalogue.some(
+    (item) =>
+      item.provider === modele.provider &&
+      (!modele.model || item.model === modele.model || item.id === modele.model) &&
+      (!modele.reasoningEffort || item.reasoningEfforts?.includes(modele.reasoningEffort))
+  )
+}
+
+/**
+ * LE DERNIER MODÈLE DE SOUS-AGENTS CHOISI VAUT POUR LES FILS SUIVANTS, comme celui du chat et le
+ * dossier de travail : choisi dans un fil ou avant sa création, il reste jusqu'au choix suivant, d'une
+ * session à l'autre. `null` = « Identique au chat ». L'en-tête du fil neuf l'annonce avant le premier
+ * message. Les fils déjà créés gardent le leur.
+ *
+ * Un modèle que le catalogue ne sert plus est ignoré sans être oublié : un fournisseur déconnecté un
+ * moment ne bloque pas les fils neufs, et le choix revient avec lui.
+ */
+export function useModeleSousAgentsNouveauFil(
+  catalogue: readonly RuntimeModel[],
+  catalogueCharge: boolean
+): {
+  modeleSousAgentsNouveauFil: ModeleDuFil | null
+  modeleSousAgentsNouveauFilRef: React.RefObject<ModeleDuFil | null>
+  retenirModeleSousAgents: (modele: ModeleDuFil | null) => void
+} {
+  const [dernierChoix, setDernierChoix] = useState(lireModeleSousAgentsMemorise)
+  const modeleSousAgentsNouveauFil =
+    dernierChoix && catalogueCharge && !modeleServi(dernierChoix, catalogue) ? null : dernierChoix
+  const modeleSousAgentsNouveauFilRef = useRef<ModeleDuFil | null>(null)
+  useTenirRefAJour(modeleSousAgentsNouveauFilRef, modeleSousAgentsNouveauFil)
+  const retenirModeleSousAgents = (modele: ModeleDuFil | null): void => {
+    modeleSousAgentsNouveauFilRef.current = modele
+    setDernierChoix(modele)
+    if (modele) window.localStorage.setItem(CLE_SOUS_AGENTS_NOUVEAU_FIL, JSON.stringify(modele))
+    else window.localStorage.removeItem(CLE_SOUS_AGENTS_NOUVEAU_FIL)
+  }
+  return { modeleSousAgentsNouveauFil, modeleSousAgentsNouveauFilRef, retenirModeleSousAgents }
+}
+
 /**
  * Modèles à graver dès la création d'un nouveau fil : le modèle Chat courant
- * (armé sur le fil neuf, sinon dernier modèle choisi de l'application) et l'éventuel
- * modèle sous-agents armé pour ce fil neuf.
+ * (armé sur le fil neuf, sinon dernier modèle choisi de l'application) et le dernier
+ * modèle choisi pour les sous-agents.
  */
 export function choixDeCreationDuFil(ctx: ModeleCtx): ChoixDeCreation {
   const modeleChoisi = normaliserModele(
@@ -151,7 +204,8 @@ export async function changerModeleDuFil(
 
 /**
  * Modèle des sous-agents propre à cette conversation (`option === null` = « Identique au chat »).
- * Ne déplace jamais les autres conversations ni le modèle Chat par défaut des nouveaux fils.
+ * Préremplit aussi les *nouvelles* conversations ; ne déplace jamais celles déjà créées, ni le modèle
+ * Chat par défaut des nouveaux fils.
  */
 export async function changerModeleSousAgentsDuFil(
   ctx: ModeleCtx,
@@ -161,24 +215,16 @@ export async function changerModeleSousAgentsDuFil(
     activeId,
     busy,
     modelChangePending,
-    modeleSousAgentsNouveauFilRef,
+    retenirModeleSousAgents,
     setConvs,
     setModelChangeError,
-    setModelChangePending,
-    setModeleSousAgentsNouveauFil
+    setModelChangePending
   } = ctx
   if (busy || modelChangePending) return
   setModelChangeError(null)
+  const choisi = normaliserModele(option) ?? null
   if (!activeId) {
-    const choisi: ModeleDuFil | null = option
-      ? {
-          provider: option.provider,
-          model: option.model,
-          ...(option.reasoningEffort ? { reasoningEffort: option.reasoningEffort } : {})
-        }
-      : null
-    modeleSousAgentsNouveauFilRef.current = choisi
-    setModeleSousAgentsNouveauFil(choisi)
+    retenirModeleSousAgents(choisi)
     return
   }
   const cible = activeId
@@ -199,6 +245,7 @@ export async function changerModeleSousAgentsDuFil(
         return reste
       })
     )
+    retenirModeleSousAgents(choisi)
   } catch (error) {
     setModelChangeError(
       texteFil('modele.changementNonEnregistre', {
@@ -225,7 +272,8 @@ export async function poserCompteArme(ctx: ModeleCtx, conversationId: string): P
 }
 
 /**
- * Finalise le figeage des modèles sur le fil qui vient de naître et vide les choix armés.
+ * Finalise le figeage des modèles sur le fil qui vient de naître et vide le modèle Chat armé ; celui
+ * des sous-agents reste, pour le fil neuf suivant.
  * Si `conversationsCreate` a déjà gravé `modeleChoisi`/`modeleSousAgents`, ne refait pas d'IPC ;
  * sinon (preload antérieur au redémarrage), complète par `conversationSetModel` / `conversationSetSubagentModel`.
  */
@@ -234,18 +282,9 @@ export async function poserModeleArme(
   creee: Pick<Conv, 'id' | 'modeleChoisi' | 'modeleSousAgents'>,
   choix: ChoixDeCreation
 ): Promise<ChoixDeCreation> {
-  const {
-    modeleNouveauFilRef,
-    modeleSousAgentsNouveauFilRef,
-    setConvs,
-    setModelChangeError,
-    setModeleNouveauFil,
-    setModeleSousAgentsNouveauFil
-  } = ctx
+  const { modeleNouveauFilRef, setConvs, setModelChangeError, setModeleNouveauFil } = ctx
   modeleNouveauFilRef.current = null
   setModeleNouveauFil(null)
-  modeleSousAgentsNouveauFilRef.current = null
-  setModeleSousAgentsNouveauFil(null)
 
   let modeleChoisi = creee.modeleChoisi
   if (!modeleChoisi && choix.modeleChoisi && window.api.conversationSetModel) {

@@ -314,6 +314,161 @@ describe('ChatView — Option C : modèle gravé par conv, sous-agents, rappel e
     expect(h.container.querySelector('[data-testid="chat-runtime-sous-agents"]')).toBeNull()
   })
 
+  describe('le dernier modèle de sous-agents choisi vaut pour les fils suivants', () => {
+    const SONNET_LOW = { provider: 'claude', model: 'claude-sonnet-4-6', reasoningEffort: 'low' }
+    const CLE = 'autowin.chat.modeleSousAgentsNouveauFil'
+    const rappel = (): string | null | undefined =>
+      h?.container.querySelector('[data-testid="chat-runtime-sous-agents"]')?.textContent
+
+    /** Crée les fils comme le main : il grave les modèles reçus et les rend. */
+    const creer = (): ReturnType<typeof vi.fn> => {
+      let n = 0
+      return vi.fn(async (input: Record<string, unknown>) => ({
+        ...input,
+        id: `neuf-${++n}`,
+        messages: [],
+        updatedAt: Date.now()
+      }))
+    }
+
+    async function choisirPourLesSousAgents(effort: string): Promise<void> {
+      await ouvrirLeSelecteur(h!)
+      await cliquer(document.body.querySelector('[data-testid="model-select-cible-sous-agents"]'))
+      const onglet = document.body.querySelector('[data-testid="effort-matrix-onglet-claude"]')
+      if (onglet) await cliquer(onglet)
+      await cliquer(
+        document.body.querySelector(
+          `[data-testid="effort-matrix"] [role="radio"][data-effort="${effort}"]`
+        )
+      )
+    }
+
+    async function envoyerDansUnFilNeuf(texte: string): Promise<void> {
+      await h!.click('.conv-new-row')
+      await regler()
+      await h!.type(texte)
+      await h!.click('[data-testid="composer-send"]')
+      await regler()
+    }
+
+    it('reprend dans un fil neuf le modèle choisi dans un autre fil, puis dans le suivant', async () => {
+      const create = creer()
+      h = await mountChat(
+        api({
+          conversations: vi.fn().mockResolvedValue([conversation('A')]),
+          conversationsCreate: create
+        })
+      )
+      await h.click('.conv-pick')
+      await regler()
+      await choisirPourLesSousAgents('high')
+
+      await h.click('.conv-new-row')
+      await regler()
+      // Annoncé avant le premier message, puis gravé à la création.
+      expect(rappel()).toContain('Opus 5.5')
+
+      const attendu = { provider: 'claude', model: 'claude-opus-5-5', reasoningEffort: 'high' }
+      await envoyerDansUnFilNeuf('Premier fil')
+      await envoyerDansUnFilNeuf('Deuxième fil')
+      expect(create.mock.calls.map(([input]) => input.modeleSousAgents)).toEqual([attendu, attendu])
+    })
+
+    it('le garde après un redémarrage de l’application', async () => {
+      window.localStorage.setItem(CLE, JSON.stringify(SONNET_LOW))
+      const create = creer()
+      h = await mountChat(
+        api({ conversations: vi.fn().mockResolvedValue([]), conversationsCreate: create })
+      )
+      await regler()
+      expect(rappel()).toContain('Sonnet 4.6')
+      await envoyerDansUnFilNeuf('Après redémarrage')
+      expect(create.mock.calls[0][0].modeleSousAgents).toEqual(SONNET_LOW)
+    })
+
+    it('le reprend aussi dans une fenêtre neuve de la mosaïque', async () => {
+      window.localStorage.setItem(CLE, JSON.stringify(SONNET_LOW))
+      window.localStorage.setItem('autowin.chat.conversationsViewMode', 'mosaic')
+      window.localStorage.setItem('autowin.chat.mosaicOpenIds', '[]')
+      const create = creer()
+      h = await mountChat(
+        api({ conversations: vi.fn().mockResolvedValue([]), conversationsCreate: create })
+      )
+      await regler()
+      await h.click('.conv-new-row')
+      await regler()
+      expect(create.mock.calls[0][0].modeleSousAgents).toEqual(SONNET_LOW)
+    })
+
+    it('« Identique au chat » choisi dans un fil vaut aussi pour les fils suivants', async () => {
+      window.localStorage.setItem(CLE, JSON.stringify(SONNET_LOW))
+      const create = creer()
+      h = await mountChat(
+        api({
+          conversations: vi
+            .fn()
+            .mockResolvedValue([{ ...conversation('A'), modeleSousAgents: SONNET_LOW }]),
+          conversationsCreate: create
+        })
+      )
+      await h.click('.conv-pick')
+      await regler()
+      await ouvrirLeSelecteur(h)
+      await cliquer(document.body.querySelector('[data-testid="model-select-cible-sous-agents"]'))
+      await cliquer(document.body.querySelector('[data-testid="conv-subagent-identique-btn"]'))
+
+      await envoyerDansUnFilNeuf('Comme le chat')
+      expect(create.mock.calls[0][0]).not.toHaveProperty('modeleSousAgents')
+      expect(window.localStorage.getItem(CLE)).toBeNull()
+    })
+
+    it('un changement refusé n’est pas retenu pour les fils suivants', async () => {
+      const create = creer()
+      h = await mountChat(
+        api({
+          conversations: vi.fn().mockResolvedValue([conversation('A')]),
+          conversationsCreate: create,
+          conversationSetSubagentModel: vi.fn().mockRejectedValue(new Error('refusé'))
+        })
+      )
+      await h.click('.conv-pick')
+      await regler()
+      await choisirPourLesSousAgents('high')
+      await envoyerDansUnFilNeuf('Après le refus')
+      expect(create.mock.calls[0][0]).not.toHaveProperty('modeleSousAgents')
+    })
+
+    it.each([
+      ['un modèle retiré du catalogue', JSON.stringify({ provider: 'claude', model: 'retiré' })],
+      ['un effort que le modèle n’a plus', JSON.stringify({ ...SONNET_LOW, reasoningEffort: 'x' })]
+    ])('%s ne bloque pas la création, et reste mémorisé', async (_cas, memorise) => {
+      window.localStorage.setItem(CLE, memorise)
+      const create = creer()
+      h = await mountChat(
+        api({ conversations: vi.fn().mockResolvedValue([]), conversationsCreate: create })
+      )
+      await regler()
+      expect(rappel()).toBeUndefined()
+      await envoyerDansUnFilNeuf('Sans ce modèle')
+      expect(create.mock.calls[0][0]).not.toHaveProperty('modeleSousAgents')
+      expect(window.localStorage.getItem(CLE)).toBe(memorise)
+    })
+
+    it.each(['{cassé', '"texte"', 'null', '{"provider":3}'])(
+      'une mémoire illisible (%s) vaut « Identique au chat »',
+      async (memorise) => {
+        window.localStorage.setItem(CLE, memorise)
+        const create = creer()
+        h = await mountChat(
+          api({ conversations: vi.fn().mockResolvedValue([]), conversationsCreate: create })
+        )
+        await regler()
+        await envoyerDansUnFilNeuf('Mémoire abîmée')
+        expect(create.mock.calls[0][0]).not.toHaveProperty('modeleSousAgents')
+      }
+    )
+  })
+
   it('n’affiche pas de rappel en-tête si modeleSousAgents est identique au modèle Chat, et rend la puce liste + infobulle', async () => {
     const mock = api({
       conversations: vi.fn().mockResolvedValue([

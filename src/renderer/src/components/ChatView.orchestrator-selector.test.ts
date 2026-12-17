@@ -442,7 +442,8 @@ describe('selecteur orchestrateur Chat', () => {
     expect(corpsSousAgents).toContain('option ? option.provider : null')
     expect(corpsSousAgents).toContain('option?.model')
     expect(corpsSousAgents).toContain('option?.reasoningEffort')
-    expect(corpsSousAgents).toContain('setModeleSousAgentsNouveauFil(')
+    // Fil ouvert ou fil neuf : dans les deux cas, le choix est retenu pour les fils suivants.
+    expect(corpsSousAgents.match(/retenirModeleSousAgents\(choisi\)/g)).toHaveLength(2)
     // Le sélecteur vit en TÊTE de conversation, ouvert vers le bas, avec onglet Sous-agents
     // et sans option « suivre le défaut de l'app » (`defaut`).
     const tete = source.slice(source.indexOf('data-testid="chat-runtime-identity"'))

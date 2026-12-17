@@ -351,15 +351,13 @@ export function ChatView({
     () => new Set()
   )
   const [modelCatalog, setModelCatalog] = useState<RuntimeModel[]>([])
+  const [modelCatalogLoaded, setModelCatalogLoaded] = useState(false)
   const [providerStatuses, setProviderStatuses] = useStatutsFournisseurs()
   const [orchestratorBinding, setOrchestratorBinding] = useState<ModeleDuFil | null>(null)
   const orchestratorBindingRef = useRef<ModeleDuFil | null>(null)
   useTenirRefAJour(orchestratorBindingRef, orchestratorBinding)
-  /** Modèle sous-agents armé sur un fil pas encore créé (absent = « Identique au chat »). */
-  const [modeleSousAgentsNouveauFil, setModeleSousAgentsNouveauFil] =
-    useState<ModeleDuFil | null>(null)
-  const modeleSousAgentsNouveauFilRef = useRef<ModeleDuFil | null>(null)
-  useTenirRefAJour(modeleSousAgentsNouveauFilRef, modeleSousAgentsNouveauFil)
+  const { modeleSousAgentsNouveauFil, modeleSousAgentsNouveauFilRef, retenirModeleSousAgents } =
+    modeleFil.useModeleSousAgentsNouveauFil(modelCatalog, modelCatalogLoaded)
   /**
    * LE MODÈLE DU FIL AFFICHÉ : son choix propre, sinon le modèle armé pour un fil neuf,
    * sinon le dernier modèle Chat choisi (rôle orchestrateur). C'est CE binding que l'en-tête, la
@@ -369,7 +367,7 @@ export function ChatView({
     ? (convs.find((conv) => conv.id === activeId)?.modeleChoisi ?? null)
     : modeleNouveauFil
   const bindingEffectif = modeleDuFil ?? orchestratorBinding
-  /** Modèle sous-agents propre au fil affiché (ou armé pour un fil neuf) ; absent = identique au chat. */
+  /** Modèle sous-agents propre au fil affiché (fil neuf : le dernier choisi) ; absent = identique au chat. */
   const modeleSousAgentsDuFil: ModeleDuFil | null = activeId
     ? (convs.find((conv) => conv.id === activeId)?.modeleSousAgents ?? null)
     : modeleSousAgentsNouveauFil
@@ -384,7 +382,6 @@ export function ChatView({
   const jaugeCourante =
     (activeId != null ? contextGauges[activeId] : undefined) ??
     jaugeVide(bindingEffectif?.model, bindingEffectif?.provider)
-  const [modelCatalogLoaded, setModelCatalogLoaded] = useState(false)
   const [modelChangePending, setModelChangePending] = useState(false)
   const [modelChangeError, setModelChangeError] = useState<string | null>(null)
   const {
@@ -811,13 +808,13 @@ export function ChatView({
       modeleSousAgentsNouveauFilRef,
       orchestratorBindingRef,
       poserOrchestrateurDuStudio,
+      retenirModeleSousAgents,
       setCompteError,
       setCompteNouveauFil,
       setConvs,
       setModelChangeError,
       setModelChangePending,
       setModeleNouveauFil,
-      setModeleSousAgentsNouveauFil,
       setOrchestratorBinding
     }
   }
