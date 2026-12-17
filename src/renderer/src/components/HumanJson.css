@@ -23,10 +23,7 @@
   border-radius: 7px;
   background: rgba(5, 10, 16, 0.62);
   color: #dce8f4;
-  font:
-    10px/1.45 Inter,
-    system-ui,
-    sans-serif;
+  font: 10px/1.45 var(--font);
 }
 .human-json__group {
   margin: 0;

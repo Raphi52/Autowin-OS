@@ -6,6 +6,7 @@
 }
 .conv-cost-btn {
   padding: 2px 8px;
+  font-family: var(--chiffres);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: #97a3b1;
@@ -94,6 +95,7 @@
   border-radius: 2px;
 }
 .conv-cost-amount {
+  font-family: var(--chiffres);
   color: var(--text-muted, #8fa9bf);
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -106,6 +108,7 @@
 
 /* Temps d'un poste, a cote de son cout : le plus LENT n'est pas forcement le plus cher. */
 .conv-cost-time {
+  font-family: var(--chiffres);
   color: var(--text-faint, #6d879c);
   font-variant-numeric: tabular-nums;
   text-align: right;

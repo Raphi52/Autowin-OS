@@ -261,6 +261,7 @@
   padding: 34px 42px;
   background: #f5f2ea;
   color: #1c1e22;
+  /* police-fixe: l’aperçu d’un document Word garde l’empattement d’une page imprimée. */
   font:
     14px/1.6 Georgia,
     serif;

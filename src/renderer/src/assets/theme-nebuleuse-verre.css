@@ -74,9 +74,9 @@
   --ombre-rgb: 6, 4, 20;
 
   /* Titres en sans-serif : la maquette n'a aucun empattement. */
-  --font: 'Segoe UI Variable Text', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
-  --display: 'Segoe UI Variable Display', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
-  --mono: 'Cascadia Mono', 'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  --font: 'Geist Variable', 'Segoe UI Variable Text', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+  --display: 'Geist Variable', 'Segoe UI Variable Display', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+  --mono: 'Geist Mono Variable', 'Cascadia Mono', 'Cascadia Code', ui-monospace, Consolas, monospace;
 
   /* Plus rond partout : 10 / 14 / 18. */
   --r1: 10px;

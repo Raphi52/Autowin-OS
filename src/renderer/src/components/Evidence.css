@@ -75,6 +75,7 @@
   background: rgba(255, 255, 255, 0.05);
 }
 .run-cost-chip b {
+  font-family: var(--chiffres);
   font-variant-numeric: tabular-nums;
 }
 

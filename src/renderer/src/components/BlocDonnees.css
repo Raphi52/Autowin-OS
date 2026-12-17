@@ -34,7 +34,8 @@
 }
 .md-donnees__ton--chiffre {
   color: var(--gold-clair);
-  font-weight: 700;
+  font-family: var(--chiffres);
+  font-weight: var(--chiffres-petit);
   font-variant-numeric: tabular-nums;
 }
 .md-donnees__ton--discret {

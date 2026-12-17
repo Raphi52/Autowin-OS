@@ -3,6 +3,8 @@ import type { ContextGauge } from '../../../shared/context-gauge'
 import { tokensCourts, type ContexteDetaille } from '../../../shared/contexte-detaille'
 import { formaterDate, formaterNombre, langueCourante } from '../langue'
 import { traduireChatPanneaux, useTextesChatPanneaux } from '../textes-ecrans/chat-panneaux'
+import { PourcentPese } from './ChiffrePese'
+import { pese } from './chiffre-pese'
 import './ModelQuotaIndicator.css'
 import './ContexteDetaille.css'
 
@@ -207,12 +209,18 @@ export function ContextGaugeDetail({
               </small>
             </span>
           </div>
-          <div className="model-quota-window">
+          <div className="model-quota-window" style={pese(pourcent)}>
             <div className="quota-context-gauge-track" aria-hidden="true">
               <i className="quota-context-gauge-fill" style={{ width: `${pourcent}%` }} />
             </div>
             <strong className="model-quota-values">
-              <span>{t('contexte.occupe', { n: pourcent })}</span>
+              <span>
+                <PourcentPese
+                  texte={t('contexte.occupe', { n: pourcent })}
+                  valeur={pourcent}
+                  grand
+                />
+              </span>
               <small>{t('contexte.frais', { n: formaterNombre(gauge.fresh) })}</small>
             </strong>
             {onCompact && (
@@ -338,7 +346,10 @@ function ContexteParCategorie({
       </header>
       <div className="ctx-resume" data-testid="ctx-resume">
         <span>
-          <b>{t('contexte.pourcent', { n: pourcent })}</b> {t('contexte.utilise')}
+          <b>
+            <PourcentPese texte={t('contexte.pourcent', { n: pourcent })} valeur={pourcent} grand />
+          </b>{' '}
+          {t('contexte.utilise')}
         </span>
         <span className="ctx-total">
           {tokensCourts(utilise)} / {tokensCourts(limite)}

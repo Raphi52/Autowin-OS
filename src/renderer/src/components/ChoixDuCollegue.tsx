@@ -12,6 +12,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { quotaEncoreValable, type QuotaDuPoste } from '../../../shared/fils-partages'
 import { quotaGradientColor } from './quota-gradient'
+import { PourcentPese } from './ChiffrePese'
 import './ChoixDuCollegue.css'
 
 export interface PersonneAChoisir {
@@ -56,10 +57,9 @@ function Personne({
       {quota && (
         <>
           <Jauge quota={quota} classe={jauge} />
-          <span
-            className="choix-collegue-pc"
-            style={{ color: quotaGradientColor(quota.restant) }}
-          >{`${quota.restant} %`}</span>
+          <span className="choix-collegue-pc" style={{ color: quotaGradientColor(quota.restant) }}>
+            <PourcentPese texte={`${quota.restant} %`} valeur={quota.restant} />
+          </span>
         </>
       )}
     </>

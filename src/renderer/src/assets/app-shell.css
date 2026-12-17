@@ -87,7 +87,7 @@
   min-width: 0;
   white-space: nowrap;
   color: #fff;
-  font-family: 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+  font-family: var(--display);
   font-weight: 720;
   letter-spacing: 0.015em;
   text-shadow:

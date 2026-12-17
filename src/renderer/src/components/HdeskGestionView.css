@@ -17,7 +17,7 @@
     --nv-choisi-cadre,
     linear-gradient(var(--container-border-strong), var(--container-border-strong))
   );
-  --hdesk-mono: ui-monospace, Consolas, monospace;
+  --hdesk-mono: var(--mono);
   width: 520px;
   max-width: calc(100% - 280px);
   flex: none;

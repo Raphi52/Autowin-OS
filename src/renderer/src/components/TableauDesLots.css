@@ -33,9 +33,7 @@
 }
 
 .tdl-kicker {
-  font:
-    600 11px/1.4 ui-monospace,
-    monospace;
+  font: 600 11px/1.4 var(--mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   opacity: 0.75;
@@ -214,6 +212,7 @@
 
 /* Durée et coût d'un lot : chiffres alignés, discrets ; « — » encore plus atténué. */
 .tdl-mesure {
+  font-family: var(--chiffres);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -226,9 +225,7 @@
 }
 
 .tdl-fil {
-  font:
-    12px/1.4 ui-monospace,
-    monospace;
+  font: 12px/1.4 var(--mono);
   background: none;
   border: none;
   padding: 0;

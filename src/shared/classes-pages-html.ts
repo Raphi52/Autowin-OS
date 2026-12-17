@@ -27,7 +27,7 @@ export const CLASSES_PAGES_HTML: readonly ClassePageHtml[] = [
     usage: 'surtitre de section, petites capitales monospace, or',
     couleur: true
   },
-  { classe: 'aw-chiffre', usage: 'chiffre clé, or et gras', couleur: true },
+  { classe: 'aw-chiffre', usage: 'chiffre clé, or, dans la police des chiffres', couleur: true },
   { classe: 'aw-discret', usage: 'libellé secondaire, texte atténué', couleur: true },
   {
     classe: 'aw-chip',

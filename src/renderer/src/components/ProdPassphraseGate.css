@@ -15,7 +15,7 @@
 }
 
 .ppg-kicker {
-  font: 600 11px/1.4 ui-monospace, monospace;
+  font: 600 11px/1.4 var(--mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: #d4a94f;
@@ -26,7 +26,7 @@
 }
 
 .ppg-chip {
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 13px;
   background: rgba(255, 255, 255, 0.045);
   border: 1px solid rgba(255, 255, 255, 0.13);
@@ -51,7 +51,7 @@
   border: 1px solid rgba(255, 255, 255, 0.13);
   border-radius: 4px;
   color: #dde3ee;
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 14px;
   padding: 7px 9px;
 }

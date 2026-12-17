@@ -96,9 +96,15 @@
   --r2: 12px;
   --r3: 16px;
 
-  --font: 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
-  --display: Georgia, 'Times New Roman', serif;
-  --mono: 'Cascadia Code', 'JetBrains Mono', ui-monospace, 'Consolas', monospace;
+  /* Polices embarquées : assets/polices/polices.css. */
+  --font: 'Geist Variable', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+  --display: 'Geist Variable', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+  --mono: 'Geist Mono Variable', 'Cascadia Code', ui-monospace, 'Consolas', monospace;
+  /* LES CHIFFRES ONT LEUR POLICE. Épaisseur : très fine en grand, normale sous 18 px, où un trait de
+     200 ne se lit plus. Un thème qui a sa propre police remet --chiffres sur elle. */
+  --chiffres: 'Sora Variable', 'Geist Variable', 'Segoe UI', system-ui, sans-serif;
+  --chiffres-fin: 200;
+  --chiffres-petit: 400;
 
   --dur: 120ms;
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
@@ -396,6 +402,16 @@ body::after {
   z-index: 1;
 }
 
+/* Le navigateur donne SA police (Arial) aux boutons et aux champs, et Consolas au code : sans ces
+   règles, les onglets du Board et les boutons de Maintenance restaient en Arial. `:where` ne pèse
+   rien, une règle écrite pour un composant l'emporte toujours. */
+:where(button, input, select, textarea) {
+  font-family: inherit;
+}
+:where(code, kbd, pre, samp) {
+  font-family: var(--mono);
+}
+
 /* Chiffres tabulaires partout où l'alignement compte */
 .tnum,
 .mono {
@@ -403,6 +419,21 @@ body::after {
 }
 .mono {
   font-family: var(--mono);
+}
+
+/* UN POURCENTAGE PÈSE SA VALEUR : plus il est haut, plus le trait est épais, de --pese-mini à 0 % au
+   trait le plus plein de Sora (800) à 100 %. `--valeur` (0 à 100) est posée par ChiffrePese.tsx. */
+.chiffre-pese {
+  --pese-mini: var(--chiffres-petit);
+  font-family: var(--chiffres);
+  font-variant-numeric: tabular-nums;
+  font-weight: calc(var(--pese-mini) + var(--valeur, 0) * (800 - var(--pese-mini)) / 100);
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.chiffre-pese--grand {
+  --pese-mini: var(--chiffres-fin);
+  letter-spacing: -0.035em;
 }
 
 /* Scrollbars discrètes */

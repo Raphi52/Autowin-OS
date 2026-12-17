@@ -10,6 +10,8 @@ import {
 } from '../../../shared/model-quotas'
 import type { ClaudeResetClaimResult, ClaudeResetsStatus } from '../../../shared/claude-resets'
 import { quotaGradientColor } from './quota-gradient'
+import { PourcentPese } from './ChiffrePese'
+import { pese } from './chiffre-pese'
 import type { OrchestratorAccounts } from './OrchestratorModelSelector'
 import { ComptesChatgpt } from './ComptesChatgpt'
 import { ComptesGemini } from './ComptesGemini'
@@ -487,11 +489,14 @@ export function ModelQuotaIndicator({
           <i className="model-quota-bar-fill" />
         </span>
         <span
-          className="model-quota-bar-value"
+          className="model-quota-bar-value chiffre-pese"
           style={
             remaining === undefined
               ? undefined
-              : ({ '--quota-teinte': quotaGradientColor(remaining) } as CSSProperties)
+              : ({
+                  ...pese(remaining),
+                  '--quota-teinte': quotaGradientColor(remaining)
+                } as CSSProperties)
           }
         >
           {remaining === undefined ? '···' : Math.round(remaining)}
@@ -654,7 +659,11 @@ export function ModelQuotaIndicator({
                       </div>
                     ) : (
                       model.windows.map((window) => (
-                        <div className="model-quota-window" key={windowKey(window)}>
+                        <div
+                          className="model-quota-window"
+                          key={windowKey(window)}
+                          style={pese(window.remainingPercent)}
+                        >
                           <span>
                             <b>
                               {window.label}
@@ -684,7 +693,13 @@ export function ModelQuotaIndicator({
                               </div>
                               <strong className="model-quota-values">
                                 <span>
-                                  {t('quota.restant', { n: Math.round(window.remainingPercent) })}
+                                  <PourcentPese
+                                    texte={t('quota.restant', {
+                                      n: Math.round(window.remainingPercent)
+                                    })}
+                                    valeur={window.remainingPercent}
+                                    grand
+                                  />
                                 </span>
                                 <small>
                                   {t('quota.utilise', { n: Math.round(window.usedPercent) })}

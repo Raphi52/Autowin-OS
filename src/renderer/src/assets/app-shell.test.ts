@@ -35,11 +35,9 @@ describe('collapsed navigation rail', () => {
     expect(markerZ).toBeGreaterThan(imageZ)
   })
 
-  it('uses the selected Segoe UI Variable face for the Autowin OS brand title', () => {
+  it('le nom Autowin OS suit la police des titres du thème', () => {
     const css = readFileSync(new URL('./app-shell.css', import.meta.url), 'utf8')
-    expect(css).toMatch(
-      /\.brand-name\s*{[^}]*font-family:\s*'Segoe UI Variable Display',\s*'Segoe UI',\s*sans-serif/s
-    )
+    expect(css).toMatch(/\.brand-name\s*{[^}]*font-family:\s*var\(--display\);/s)
     expect(css).toMatch(/\.brand-name\s*{[^}]*color:\s*#fff/s)
     expect(css).toMatch(
       /\.brand-name\s*{[^}]*text-shadow:\s*0 0 5px rgba\(255, 255, 255, 0\.78\),\s*0 0 10px rgba\(54, 230, 255, 0\.34\)/s

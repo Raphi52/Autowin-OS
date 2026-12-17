@@ -723,6 +723,12 @@
    phosphore : fond NOIR, texte VERT, filets vert sombre, police a chasse fixe. Base SOMBRE. */
 :root[data-theme='machine-a-ecrire'] {
   color-scheme: dark;
+  /* La machine à écrire garde ses polices d'origine : Courier, et ses titres à empattement. */
+  --font: 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+  --display: Georgia, 'Times New Roman', serif;
+  --mono: 'Cascadia Code', 'JetBrains Mono', ui-monospace, 'Consolas', monospace;
+  --chiffres: 'Courier Prime', 'Courier New', Courier, 'Nimbus Mono PS', monospace;
+  --chiffres-fin: 400;
   --bg-0: #000000;
   --bg-1: rgba(0, 0, 0, 0.94);
   --bg-2: rgba(4, 12, 4, 0.9);
@@ -783,7 +789,7 @@
 :root[data-theme='machine-a-ecrire'] textarea,
 :root[data-theme='machine-a-ecrire'] input,
 :root[data-theme='machine-a-ecrire'] button {
-  font-family: 'Courier Prime', 'Courier New', Courier, 'Nimbus Mono PS', monospace;
+  font-family: var(--chiffres);
   letter-spacing: 0.01em;
 }
 :root[data-theme='machine-a-ecrire'] textarea {
@@ -1171,6 +1177,9 @@
    --font en Segoe UI coupait la fin de 8 etiquettes sur 25 (2026-10-30). */
 :root[data-theme^='malvoyant-'] {
   --font: 'Atkinson Hyperlegible', system-ui, sans-serif;
+  /* Un trait fin est illisible ici : les chiffres gardent la police et l'épaisseur du texte. */
+  --chiffres: var(--font);
+  --chiffres-fin: 400;
 }
 :root[data-theme^='malvoyant-'] body,
 :root[data-theme^='malvoyant-'] .shell,

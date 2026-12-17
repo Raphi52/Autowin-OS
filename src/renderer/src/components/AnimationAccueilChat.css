@@ -316,9 +316,7 @@
   background: none;
   box-shadow: none;
   color: var(--chat-accueil-titre);
-  font:
-    700 1em/1.24 Georgia,
-    serif;
+  font: 700 1em/1.24 var(--display);
   text-align: center;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

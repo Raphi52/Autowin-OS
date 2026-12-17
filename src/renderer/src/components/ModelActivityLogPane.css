@@ -54,11 +54,7 @@
 }
 
 .model-log-count {
-  font:
-    10px/1 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  font: 10px/1 var(--mono);
   letter-spacing: 0.06em;
   color: #d4a94f;
   white-space: nowrap;
@@ -87,11 +83,7 @@
 
 .model-log-time {
   padding-top: 4px;
-  font:
-    10px/1.5 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  font: 10px/1.5 var(--mono);
   font-variant-numeric: tabular-nums;
   text-align: right;
   color: rgba(169, 178, 196, 0.75);
@@ -220,11 +212,7 @@
    [data-log-kind] plus bas — une seule regle de forme, une teinte par nature). */
 .model-log-kind {
   flex: none;
-  font:
-    700 9px/1.6 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  font: 700 9px/1.6 var(--mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--log-tone, #a9b2c4);
@@ -264,11 +252,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font:
-    10.5px/1.5 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  font: 10.5px/1.5 var(--mono);
   color: rgba(169, 178, 196, 0.8);
 }
 
@@ -276,11 +260,7 @@
 .model-log-chevron {
   flex: none;
   margin-left: auto;
-  font:
-    700 12px/1 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  font: 700 12px/1 var(--mono);
   color: rgba(169, 178, 196, 0.55);
   transition: transform 120ms ease;
 }
@@ -313,11 +293,7 @@
   padding: 0 4px;
   border: 1px solid color-mix(in srgb, var(--log-tone, #a9b2c4) 45%, transparent);
   border-radius: 3px;
-  font:
-    700 9px/1.5 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  font: 700 9px/1.5 var(--mono);
   font-variant-numeric: tabular-nums;
   color: var(--log-tone, #a9b2c4);
 }
@@ -334,11 +310,7 @@
 
 .model-log-texte {
   margin-bottom: 4px;
-  font:
-    11px/1.45 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  font: 11px/1.45 var(--mono);
   color: #c3cbda;
   white-space: pre-wrap;
   word-break: break-word;
@@ -405,11 +377,7 @@
    mention, pas un second chip qui concurrencerait la nature du geste. */
 .model-log-source {
   flex: none;
-  font:
-    9px/1.6 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  font: 9px/1.6 var(--mono);
   letter-spacing: 0.05em;
   color: rgba(169, 178, 196, 0.6);
   white-space: nowrap;
@@ -448,11 +416,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  font:
-    9px/1.6 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  font: 9px/1.6 var(--mono);
   letter-spacing: 0.04em;
   color: rgba(169, 178, 196, 0.7);
 }

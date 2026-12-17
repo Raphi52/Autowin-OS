@@ -11,17 +11,13 @@
   align-items: baseline;
 }
 .run-bilan__kicker {
-  font:
-    10px/1.4 ui-monospace,
-    monospace;
+  font: 10px/1.4 var(--mono);
   letter-spacing: 0.18em;
   text-transform: uppercase;
   color: #d4a94f;
 }
 .run-bilan__verdict {
-  font:
-    12px/1.4 ui-monospace,
-    monospace;
+  font: 12px/1.4 var(--mono);
   color: var(--fg-faint, #a9b2c4);
 }
 .run-bilan[data-verdict='vert'] .run-bilan__verdict {
@@ -56,9 +52,7 @@
 }
 .run-bilan__copier {
   margin-top: 8px;
-  font:
-    11px/1.4 ui-monospace,
-    monospace;
+  font: 11px/1.4 var(--mono);
   letter-spacing: 0.08em;
   background: rgba(255, 255, 255, 0.045);
   border: 1px solid rgba(255, 255, 255, 0.13);

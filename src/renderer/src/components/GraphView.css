@@ -399,9 +399,7 @@
   display: block;
   padding: 7px 8px 4px;
   color: var(--gold-bright, #e6cf9d);
-  font:
-    700 9px/1 Georgia,
-    serif;
+  font: 700 9px/1 var(--display);
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
@@ -671,10 +669,7 @@
     0 4px 14px rgba(0, 0, 0, 0.42),
     0 0 10px color-mix(in srgb, var(--theme-color) 24%, transparent);
   color: var(--theme-color);
-  font:
-    700 9px/1.15 Inter,
-    system-ui,
-    sans-serif;
+  font: 700 9px/1.15 var(--font);
   letter-spacing: 0.015em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1053,7 +1048,7 @@
 
 .node-panel__path {
   color: #657588;
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 9px;
   overflow-wrap: anywhere;
 }
@@ -1914,7 +1909,7 @@
    Aucune de ces informations n'atteignait l'écran alors qu'elles étaient déjà chargées. */
 .node-links__degre {
   margin-left: auto;
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 11px;
   color: #a9b2c4;
 }
@@ -1992,7 +1987,7 @@
   border: 1px solid var(--gold, #c9a75d);
   border-radius: 3px;
   color: var(--gold, #c9a75d);
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 9px;
   font-style: normal;
   letter-spacing: 0.06em;

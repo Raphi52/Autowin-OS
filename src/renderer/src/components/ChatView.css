@@ -457,7 +457,7 @@
   left: 0;
   display: flex;
   align-items: center;
-  font: 700 12px/1 system-ui, sans-serif;
+  font: 700 12px/1 var(--font);
   color: currentColor;
   transform-origin: 50% 75%;
   animation: conv-asking-wiggle 1.8s steps(1) infinite;
@@ -1055,11 +1055,7 @@
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--text-faint);
-  font:
-    10px/1.4 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  font: 10px/1.4 var(--mono);
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -2270,8 +2266,11 @@ ol.md-list li {
   text-transform: uppercase;
   color: var(--gold-doux);
 }
+/* La taille est choisie par le modèle dans son bloc, souvent petite : l'épaisseur reste normale. */
 .md-html .aw-chiffre {
-  font-weight: 700;
+  font-family: var(--chiffres);
+  font-weight: var(--chiffres-petit);
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--gold-clair);
 }
@@ -2367,10 +2366,7 @@ ol.md-list li {
   color: var(--chat-consigne-bloc-texte);
   white-space: pre-wrap;
   word-break: break-word;
-  font:
-    9px/1.45 ui-monospace,
-    Consolas,
-    monospace;
+  font: 9px/1.45 var(--mono);
 }
 /* Bloc système rendu en Markdown : mêmes bornes (largeur, scroll, cadre) que l'ancien <pre>. */
 .prompt-envelope-system {
@@ -2413,10 +2409,7 @@ ol.md-list li {
   overflow: auto;
 }
 .prompt-envelope-system code {
-  font:
-    9px/1.45 ui-monospace,
-    Consolas,
-    monospace;
+  font: 9px/1.45 var(--mono);
 }
 .prompt-envelope section {
   margin-top: 7px;
@@ -2634,9 +2627,7 @@ ol.md-list li {
 .cosmic-outline .chat-conv-title {
   margin-top: 2px;
   color: var(--chat-tete-titre);
-  font:
-    700 16px/1.15 Georgia,
-    serif;
+  font: 700 16px/1.15 var(--display);
 }
 
 .cosmic-outline .chat-head .btn {
@@ -2663,6 +2654,23 @@ ol.md-list li {
 }
 .chat-head-titre {
   flex: 1 1 200px;
+}
+/* Le pourcentage de contexte est au bout de la ligne du TITRE : à côté des boutons, il prenait 70 px à
+   la ligne du dessous, et le coût passait sur une troisième rangée. Sa ligne de 20 px laisse au titre
+   sa hauteur ; le chiffre, plus grand, déborde dans le blanc autour. */
+.chat-head-ligne-titre {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.chat-context-pourcent {
+  flex: none;
+  color: var(--rose);
+  font-size: 26px;
+  line-height: 20px;
+  cursor: default;
 }
 .chat-head-kicker {
   display: -webkit-box;
@@ -4123,7 +4131,7 @@ button.chat-project-dot:disabled {
   opacity: 0.78;
   color: inherit;
   text-align: left;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 10.5px;
 }
 .activity-step-target.is-clickable {
@@ -5485,7 +5493,7 @@ button.chat-project-dot:disabled {
 .msg-orientation-tag {
   margin-left: 8px;
   color: var(--gold-doux);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -6490,7 +6498,7 @@ button.chat-project-dot:disabled {
 .thinking-frise-erreur {
   display: block;
   margin: 1px 0 3px 18px;
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: var(--mono);
   font-size: 11.5px;
   line-height: 1.45;
   color: var(--chat-frise-ko);
@@ -6519,7 +6527,7 @@ button.chat-project-dot:disabled {
   /* Invite de terminal, pas '▶' : un triangle se lit comme une fleche depliable alors que la
      ligne ne s'ouvre pas (retour utilisateur du 2026-09-24). */
   content: '>_';
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: var(--mono);
   font-size: 11px;
   opacity: 0.8;
 }

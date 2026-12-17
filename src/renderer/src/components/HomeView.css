@@ -1127,7 +1127,7 @@
 .jarvis__bascule {
   border-radius: 999px;
   padding: 5px 14px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 10.5px;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -1237,7 +1237,7 @@
 .jarvis__whisper-bouton {
   border-radius: 999px;
   padding: 5px 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 10.5px;
   letter-spacing: 0.06em;
   white-space: nowrap;
@@ -1264,7 +1264,7 @@
   padding-left: 9px;
   border-left: 1px solid rgba(212, 169, 79, 0.35);
   color: #e4e8f0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
 }
 
 .jarvis__envoi {
@@ -1325,7 +1325,7 @@
 
 .jarvis__flux li {
   color: var(--text-dim);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 10px;
 }
 
@@ -1380,7 +1380,7 @@
 .jarvis__audio > summary {
   cursor: pointer;
   color: #d4a94f;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 9.5px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -1468,7 +1468,7 @@
 
 .jarvis__flux li {
   color: var(--text-dim);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 10px;
 }
 
@@ -1523,7 +1523,7 @@
 .jarvis__audio > summary {
   cursor: pointer;
   color: #d4a94f;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 9.5px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -1650,7 +1650,7 @@
   position: relative;
   border-radius: 999px;
   padding: 5px 15px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 10.5px;
   letter-spacing: 0.11em;
   text-transform: uppercase;
@@ -1710,7 +1710,7 @@
 
 /* Le compteur du HUD : chiffres monospace, jamais de police proportionnelle qui saute. */
 .enregistrements__etat {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 10px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1718,7 +1718,7 @@
 }
 
 .enregistrements__cible {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 10px;
   color: rgba(var(--or), 0.85);
   overflow: hidden;
@@ -1774,7 +1774,7 @@
 .enregistrements__audio > summary {
   cursor: pointer;
   color: #d4a94f;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 9.5px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -1791,7 +1791,7 @@
 .enregistrements__titre {
   margin: 2px 0 0;
   padding-bottom: 3px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 10px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -1856,7 +1856,7 @@
 
 .enregistrements__fichier-meta {
   color: var(--text-dim);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 9.5px;
   letter-spacing: 0.04em;
   white-space: nowrap;
@@ -2304,7 +2304,7 @@
   justify-content: center;
   gap: 2px;
   pointer-events: none;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   text-align: center;
 }
 

@@ -29,6 +29,11 @@
   font-weight: 600;
 }
 
+.ctx-resume .chiffre-pese {
+  font-size: 20px;
+  line-height: 1.1;
+}
+
 .ctx-total {
   color: #9aa7b1;
   font-variant-numeric: tabular-nums;

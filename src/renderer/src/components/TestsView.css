@@ -170,6 +170,7 @@
   initial-value: 0;
 }
 .tests-nombre {
+  font-family: var(--chiffres);
   font-variant-numeric: tabular-nums;
 }
 .tests-barre {
@@ -257,6 +258,7 @@
   overflow-wrap: anywhere;
 }
 .tests-case-duration {
+  font-family: var(--chiffres);
   opacity: 0.5;
   font-variant-numeric: tabular-nums;
 }

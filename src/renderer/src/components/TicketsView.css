@@ -420,7 +420,7 @@
 
 .tickets-id {
   color: var(--gold);
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
 }
 .tickets-badge {
   padding: 2px 7px;
@@ -504,7 +504,7 @@
 }
 .tickets-detail-id {
   color: var(--gold);
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 11px;
 }
 
@@ -527,9 +527,7 @@
 }
 .tickets-detail-title > span {
   color: var(--gold);
-  font:
-    11px ui-monospace,
-    monospace;
+  font: 11px var(--mono);
 }
 .tickets-detail-title h2 {
   margin: 6px 0 16px;

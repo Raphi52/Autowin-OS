@@ -84,7 +84,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
 }
 .project-pane .pp-enregistrer {
   font: inherit;
@@ -108,7 +108,7 @@
   resize: none;
   width: 100%;
   box-sizing: border-box;
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 12px;
   line-height: 1.45;
   tab-size: 2;

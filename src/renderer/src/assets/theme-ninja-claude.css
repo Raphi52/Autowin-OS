@@ -63,6 +63,9 @@
   --font: 'Anthropic Sans', 'Styrene B', ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
   --display: 'Anthropic Serif', 'Copernicus', 'Tiempos Headline', Georgia, 'Times New Roman', serif;
   --mono: 'Anthropic Mono', 'Cascadia Mono', 'Cascadia Code', ui-monospace, Consolas, monospace;
+  /* Ce thème a sa police : les chiffres la suivent, sans le trait très fin de Sora. */
+  --chiffres: var(--font);
+  --chiffres-fin: 400;
 
   --r1: 8px;
   --r2: 12px;

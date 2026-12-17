@@ -412,7 +412,10 @@ circle.wt-topologie-noeud {
   background: var(--surface-inset, rgba(255, 255, 255, 0.02));
 }
 .wt-cdp-nombre b {
-  font-size: 20px;
+  font-family: var(--chiffres);
+  font-size: 22px;
+  font-weight: var(--chiffres-fin);
+  letter-spacing: -0.035em;
   line-height: 1.1;
 }
 .wt-cdp-nombre span {
@@ -544,7 +547,7 @@ circle.wt-topologie-noeud {
 }
 
 .wt-conflit-quoi strong {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 12px;
   font-weight: 600;
   overflow: hidden;

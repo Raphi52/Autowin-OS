@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import type { MargeDuCompte, ModelQuotaSnapshot } from '../../../shared/model-quotas'
 import { formaterDate } from '../langue'
 import { useTextesChatPanneaux, texteChatPanneaux as tx } from '../textes-ecrans/chat-panneaux'
+import { PourcentPese } from './ChiffrePese'
+import { pese } from './chiffre-pese'
 import { LIBELLES_FOURNISSEURS } from './provider-labels'
 import { quotaGradientColor } from './quota-gradient'
 
@@ -29,8 +31,8 @@ const pourcent = (restant: number | undefined): string =>
 /** « 5 h 73 % » sur sa jauge. Restant inconnu : pas de jauge, une piste nue se lirait « vide ». */
 function Fenetre({ nom, restant }: { nom: string; restant?: number }): React.JSX.Element {
   return (
-    <span className="marges-des-comptes-fenetre">
-      <small>{nom}</small> {pourcent(restant)}
+    <span className="marges-des-comptes-fenetre" style={pese(restant ?? 0)}>
+      <small>{nom}</small> <PourcentPese texte={pourcent(restant)} valeur={restant ?? 0} />
       {restant !== undefined && (
         <span className="marges-des-comptes-jauge" aria-hidden="true">
           <i style={{ width: `${restant}%`, background: quotaGradientColor(restant) }} />

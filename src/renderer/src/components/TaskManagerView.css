@@ -735,6 +735,7 @@
   font-size: 11px;
 }
 .watchdog-stats strong {
+  font-family: var(--chiffres);
   color: #e6e9ef;
   font-variant-numeric: tabular-nums;
 }

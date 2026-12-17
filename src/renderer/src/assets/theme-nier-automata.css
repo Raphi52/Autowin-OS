@@ -361,6 +361,9 @@
 :root[data-theme='nier-automata'][data-base='clair'] {
   --font: 'Rodin', 'FOT-Rodin Pro', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
   --display: 'Rodin', 'FOT-Rodin Pro', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  /* Ce thème a sa police : les chiffres la suivent, sans le trait très fin de Sora. */
+  --chiffres: var(--font);
+  --chiffres-fin: 400;
   --on-accent: #dad4bb;
 }
 :root[data-theme='nier-automata'][data-base='clair'] .shell,

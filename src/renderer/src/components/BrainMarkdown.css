@@ -55,7 +55,7 @@
 .brain-markdown h4 {
   scroll-margin-top: 18px;
   color: #f2f6fa;
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: var(--display);
   line-height: 1.25;
 }
 
@@ -140,10 +140,7 @@
   border-radius: 4px;
   background: #0a131d;
   color: #9ce1ff;
-  font:
-    0.9em/1.4 'Cascadia Code',
-    Consolas,
-    monospace;
+  font: 0.9em/1.4 var(--mono);
 }
 
 .brain-markdown pre {
