@@ -18,7 +18,13 @@ import { estMurDeQuota, instantDeRetourAnnonce, modeleDeLaLimite } from '../../s
 import type { ExecutionSupervisor } from '../orchestration/execution-supervisor'
 import type { ModelQuotaWindow } from '../../shared/model-quotas'
 import type { SuiviDeSession } from '../store/historique-cli-copie'
-import { choisirCibles, phraseDeBascule, type Cible, type CompteMesure } from './bascule-auto'
+import {
+  choisirCibles,
+  etatDuCompteQuitte,
+  phraseDeBascule,
+  type Cible,
+  type CompteMesure
+} from './bascule-auto'
 import { lireModeleClaude } from './claude-advisor'
 import { cumulerUsage } from './claude-workflow'
 import { attacherEvidenceALErreur, evidenceDeLErreur } from './evidence-portee-par-erreur'
@@ -594,7 +600,7 @@ export class ProviderRegistry {
         ? `est à la limite du modèle ${dernier.refus.limite}`
         : refus
           ? `a son quota épuisé${jusquAuRetour(instantDeRetourAnnonce(refus))}`
-          : `est presque vide (${vers.raison})`
+          : `est ${etatDuCompteQuitte(vers.raison)} (${vers.raison})`
     const message =
       `${this.sujet(vide)} ${etat}. La suite peut partir sur « ${vers.nom ?? vers.compte} ».` +
       (refus ? ` Refus du fournisseur : ${refus.slice(0, 300)}` : '')

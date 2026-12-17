@@ -91,6 +91,55 @@ function estBanniereVerification(texte: string): boolean {
   return /^\s*⚠?\s*Verification Required\s*$/.test(texte)
 }
 
+/** Cet écrit est-il l'avis « quota atteint » du CLI, d'un seul tenant sur sa propre ligne ? */
+function estAvisDeQuota(bloc: string): boolean {
+  const ligne = bloc.trim()
+  return /^⚠.*\bquota (?:reached|exceeded)\b.*$/i.test(ligne) && estMurDeQuota(ligne)
+}
+
+/**
+ * LE REFUS DE QUOTA QUE LE CLI ÉCRIT COMME UNE RÉPONSE. Quota vidé en plein tour, agy ne rend pas une
+ * erreur : il ajoute « ⚠ Individual quota reached. … Resets in 28m49s. » au texte et déclare SUCCESS. Pris
+ * pour une réponse, ce tour passait pour fini et sa tâche était perdue.
+ *
+ * Le vocabulaire ne suffit pas, une réponse peut citer cette phrase. Ce qui la trahit est sa place : le
+ * dernier bloc du CLI, seul sur sa ligne, et RIEN du modèle après. Une réponse du modèle est toujours
+ * suivie de son étape facturée (19 sorties réelles sur 19) ; l'avis, qui n'a appelé personne, ne l'est pas.
+ * L'avis est donc retenu hors du fil jusqu'à savoir ce qui le suit.
+ *
+ * fix-ok: agy.ts ne cherchait le quota que dans `result.error`, vide quand le CLI déclare SUCCESS.
+ */
+export class GuetDeQuotaAgy {
+  private texteVu = false
+  private avis = ''
+
+  /** L'avis retenu, à rendre au fil : cette ligne prouve que le modèle parlait encore. */
+  rendre(ligne: LigneAgy): string {
+    if (!/^(?:texte|raisonnement|etape_usage|finish_texte)$/.test(ligne.kind)) return ''
+    const rendu = this.avis
+    this.avis = ''
+    return rendu
+  }
+
+  /** Vrai si cette ligne est l'avis : elle attend la suite au lieu d'aller au fil. */
+  retenir(ligne: LigneAgy): boolean {
+    if (ligne.kind !== 'texte') return false
+    const premier = !this.texteVu
+    this.texteVu = true
+    const { texte } = ligne
+    const seulSurSaLigne = premier || (texte.startsWith('\n') && texte.endsWith('\n'))
+    if (ligne.usage || !seulSurSaLigne || !estAvisDeQuota(texte)) return false
+    this.avis = texte
+    return true
+  }
+
+  /** Le refus sur lequel l'appel s'est arrêté, tel que le CLI l'a écrit. */
+  refus({ response }: AgyResultat): string | undefined {
+    const fin = this.texteVu ? this.avis : (response ?? '')
+    return estAvisDeQuota(fin) ? fin.trim() : undefined
+  }
+}
+
 /** Emplacement de l'installeur officiel ; le PATH n'est hérité qu'après redémarrage de l'app. */
 export function resolveAgyBin(
   env: NodeJS.ProcessEnv = process.env,
@@ -1299,6 +1348,7 @@ export class AgyAdapter implements ProviderAdapter {
     const executionEvidence: ExecutionEvidence[] = []
     const suiviEtapes = new SuiviEtapesAgy()
     const coupeBoucle = creerCoupeBoucle()
+    const guetDeQuota = new GuetDeQuotaAgy()
 
     const drainerTranscript = async (finDuTour = false): Promise<StreamChunk[]> => {
       if (raisonnementDirectVu || !conversationIdAgy) return []
@@ -1345,6 +1395,12 @@ export class AgyAdapter implements ProviderAdapter {
           for (const chunk of await drainerTranscript(false)) yield chunk
           continue
         }
+        const avisRendu = guetDeQuota.rendre(l)
+        if (avisRendu) {
+          texte += avisRendu
+          yield { delta: avisRendu, ...(opts.texteEnDirect ? { apercu: avisRendu } : {}) }
+        }
+        if (guetDeQuota.retenir(l)) continue
         if (l.kind === 'raisonnement') {
           raisonnementDirectVu = true
           aEmisDuRaisonnement = true
@@ -1414,6 +1470,14 @@ export class AgyAdapter implements ProviderAdapter {
         }
         if (l.kind === 'resultat') {
           const r = l.resultat
+          const refusDeQuota = guetDeQuota.refus(r)
+          if (refusDeQuota) {
+            throw new ProviderCallError(`agy : ${refusDeQuota}`, {
+              retryable: false,
+              usage: normaliserUsageAgy(r.usage, derniereEtapeUsage),
+              resolvedModel: model ?? 'default'
+            })
+          }
           if (r.status && r.status !== 'SUCCESS') {
             const usageErreur = normaliserUsageAgy(r.usage, derniereEtapeUsage)
             const msgErreur = estErreurConnexion(r)

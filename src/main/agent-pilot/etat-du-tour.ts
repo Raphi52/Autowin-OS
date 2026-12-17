@@ -289,6 +289,8 @@ export interface EtatDuTour {
    * l'identique. Un tour repris à une itération > 0 a perdu les précédentes (`tourEntierVu`).
    */
   readonly tracesDuTour: ExecutionEvidence[]
+  /** Chaque réponse de ce tour, refaite ou non : un relais sans session n'a que ce texte pour la relire. */
+  readonly textesDuTour: string[]
   readonly verificationsDuTour: { commande: string; ok: boolean; at: number }[]
   orchestrationLanceeCeTour: boolean
   verifyRefuseCeTour: boolean
@@ -425,6 +427,7 @@ export function etatInitialDuTour(entree: {
     gesteRenduRecoveryAvailable: true,
     bureauUtilise: false,
     tracesDuTour: [],
+    textesDuTour: [],
     verificationsDuTour: [],
     orchestrationLanceeCeTour: false,
     verifyRefuseCeTour: false,

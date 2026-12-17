@@ -31,7 +31,11 @@ import { ajouterLaDepense } from './etat-du-tour'
 import { iterationDuTour, type IterationDuTour } from './iteration-du-tour'
 import { REJECTED_QUESTION_MARKER } from './jetons-de-commande'
 import { masquerLesQuestionsPosees } from '../../shared/balise-question'
-import { reprendreApresErreur, type RelaisDeLEnvoi } from './reprise-apres-erreur'
+import {
+  poserLeReleveDuTour,
+  reprendreApresErreur,
+  type RelaisDeLEnvoi
+} from './reprise-apres-erreur'
 
 /**
  * Joue l'appel de l'itération `i` jusqu'à une réponse (reprises comprises) et le consigne. Rend la
@@ -96,6 +100,8 @@ export async function appelDuModele(
    * Il reste fermé.
    */
   const reprisePorteLeFil = providerResumes && Boolean(etat.sessionEnCours)
+  // Le compte choisi peut revenir au milieu du tour : lui non plus n'a pas vu ce que le relais a fait.
+  if (!reprisePorteLeFil && etat.basculesDites.size) poserLeReleveDuTour(tour)
   const segmentsAEnvoyer = reprisePorteLeFil ? convo.slice(etat.segmentsDejaEnvoyes) : convo
   etat.segmentsDejaEnvoyes = convo.length
   const messages: Message[] = [
@@ -110,7 +116,8 @@ export async function appelDuModele(
     refusees: new Set(),
     confiees: new Set(),
     premierEssai: 0,
-    preuves: []
+    preuves: [],
+    textes: []
   }
   /** Le fournisseur qui joue CET appel : celui du fil, ou celui du relais. */
   const fournisseurDeLEnvoi = (): string => relais.cible?.fournisseur ?? provider
@@ -541,15 +548,17 @@ export async function appelDuModele(
   }
   // L'envoi est accepté : le modèle a reçu l'état de ce tour, qui devient la base du diff suivant.
   etatRecuParLeModele()
+  // `?? ''` : un provider qui ne rend AUCUN texte ne doit pas faire planter le tour. Constate
+  // le 2026-08-15 — une relance de forme supplementaire suffisait a epuiser la reponse et le
+  // pilote tombait sur « Cannot read properties of undefined ». Un tour sans texte est un cas
+  // METIER (le tour muet a sa garde) ; ce n'en est pas un pour l'interpreteur.
+  const reponse = masquerLesQuestionsPosees(res.text ?? '', REJECTED_QUESTION_MARKER)
+  etat.textesDuTour.push(reponse.trim())
   emit({
     kind: 'prompt-call',
     iteration: i,
     prompt,
-    // `?? ''` : un provider qui ne rend AUCUN texte ne doit pas faire planter le tour. Constate
-    // le 2026-08-15 — une relance de forme supplementaire suffisait a epuiser la reponse et le
-    // pilote tombait sur « Cannot read properties of undefined ». Un tour sans texte est un cas
-    // METIER (le tour muet a sa garde) ; ce n'en est pas un pour l'interpreteur.
-    response: masquerLesQuestionsPosees(res.text ?? '', REJECTED_QUESTION_MARKER),
+    response: reponse,
     status: 'completed',
     callUsage: res.usage,
     callDurationMs: performance.now() - callStartedAt,

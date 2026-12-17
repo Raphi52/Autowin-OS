@@ -4,15 +4,18 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentPilot, type PilotEvent, type PilotProviderJournalLink } from './agent-pilot'
 import { configureAutowinAppDataBase } from '../app/app-data'
+import { AgyAdapter } from '../providers/agy'
 import type { CompteMesure } from '../providers/bascule-auto'
 import { configureClaudeActiveAccountId } from '../providers/claude-accounts'
 import { attacherEvidenceALErreur } from '../providers/evidence-portee-par-erreur'
 import { compte, refusClaude } from '../providers/fixtures/banc-de-relais'
+import { fauxSpawn, SORTIE_QUOTA_EPUISE } from '../providers/fixtures/faux-agy'
 import { ProviderRegistry } from '../providers/registry'
 import { estMurDeQuota } from '../../shared/reprise-quota'
 import type {
   ExecutionEvidence,
   Message,
+  ProviderAdapter,
   ProviderCallError,
   SendOptions,
   SendResult,
@@ -38,14 +41,15 @@ type Appel = {
 type Issue = SendResult | Error
 type Banc = {
   pilote: AgentPilot
+  registry: ProviderRegistry
   appels: Appel[]
-  actifs: { claude: string; codex: string }
+  actifs: { claude: string; codex: string; agy: string }
   comptes: CompteMesure[]
 }
 
 const SESSION = "You've hit your session limit · resets 11:30am (Europe/Paris)"
 const HEBDO = "You've hit your weekly limit · resets Dec 28, 4am (Europe/Paris)"
-const VIDE = /^Compte « .+ » vide \(.+\) → suite sur « .+ »$/
+const VIDE = /^Compte « .+ » (?:presque )?vide \(.+\) → suite sur « .+ »$/
 
 /**
  * Faux moteurs multi-comptes. `reponse` décide de chaque appel : une `Error` est levée APRÈS un premier
@@ -55,15 +59,17 @@ function monter(
   comptes: CompteMesure[],
   reponse: (appel: Appel, rang: number) => Issue,
   relever?: () => CompteMesure[],
-  ecritAvantLErreur: (appel: Appel) => boolean = () => true
+  ecritAvantLErreur: (appel: Appel) => boolean = () => true,
+  /** Le fournisseur choisi pour le fil, et le vrai moteur qui remplace le faux de même nom. */
+  { choisi = 'claude', moteur }: { choisi?: keyof Banc['actifs']; moteur?: ProviderAdapter } = {}
 ): Banc {
   const appels: Appel[] = []
-  const actifs = { claude: 'A', codex: 'X' }
+  const actifs = { claude: 'A', codex: 'X', agy: 'G' }
   const banc = { comptes }
   const registry = new ProviderRegistry(
     undefined,
     undefined,
-    (fournisseur) => actifs[fournisseur as 'claude' | 'codex'],
+    (fournisseur) => actifs[fournisseur as keyof Banc['actifs']],
     undefined,
     (_fournisseur, id) => `${id}@exemple.fr`,
     {
@@ -71,7 +77,7 @@ function monter(
       amenerLaSession: async () => 'suivie'
     }
   )
-  for (const id of ['claude', 'codex'] as const) {
+  for (const id of ['claude', 'codex', 'agy'] as const) {
     registry.register({
       id,
       honoursSessionResume: id === 'claude',
@@ -91,13 +97,17 @@ function monter(
             yield { delta: 'Je commence le travail, je lis les fichiers…' } as StreamChunk
           throw issue
         }
+        // Comme un vrai moteur : chaque outil s'annonce pendant l'appel, sa preuve vient avec la réponse.
+        for (const { type, path, command } of issue.executionEvidence ?? [])
+          yield { delta: '', status: `${type} : ${path ?? command}` }
         return { ...issue, provider: id }
       }
     })
   }
+  if (moteur) registry.register(moteur)
   configureClaudeActiveAccountId(() => actifs.claude)
   const roles = {
-    getBinding: vi.fn(() => ({ provider: 'claude', model: 'opus-5', reasoningEffort: 'high' }))
+    getBinding: vi.fn(() => ({ provider: choisi, model: 'opus-5', reasoningEffort: 'high' }))
   }
   const bus = {
     catalog: vi.fn(() => [{ name: 'get_state', description: 'etat', args: {} }]),
@@ -107,6 +117,7 @@ function monter(
   return Object.assign(banc, {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     pilote: new AgentPilot(registry, roles as any, bus as any),
+    registry,
     appels,
     actifs
   })
@@ -120,13 +131,27 @@ const fil = (...tours: string[]): Message[] =>
 const OK = (sessionId?: string, text = 'voila la reponse'): SendResult =>
   ({ text, systemInjected: false, ...(sessionId ? { sessionId } : {}) }) as SendResult
 
+const geste = (partiel: Partial<ExecutionEvidence>): ExecutionEvidence => ({
+  type: 'Bash',
+  kind: 'mutation',
+  status: 'completed',
+  ok: true,
+  summary: '',
+  ...partiel
+})
+
 const LIRE_L_ETAT = '<cmd>{"name":"get_state","args":{}}</cmd>'
 
 /** Joue un tour ; rend ses événements, et son erreur s'il échoue. */
 async function jouer(
   { pilote }: Banc,
   historique: Message[],
-  plus: { iterations?: number; surJournal?: (lien: PilotProviderJournalLink) => void } = {}
+  plus: {
+    iterations?: number
+    surJournal?: (lien: PilotProviderJournalLink) => void
+    /** Comme la fenêtre de chat : une clôture absente est redemandée, sans aucune commande. */
+    exigerLaCloture?: boolean
+  } = {}
 ): Promise<{ evenements: PilotEvent[]; erreur?: Error }> {
   const evenements: PilotEvent[] = []
   const erreur = await pilote
@@ -142,7 +167,11 @@ async function jouer(
       'tour-Q',
       undefined,
       undefined,
-      plus.surJournal
+      plus.surJournal,
+      undefined,
+      undefined,
+      undefined,
+      plus.exigerLaCloture
     )
     .then(
       () => undefined,
@@ -287,14 +316,6 @@ describe('chat() — quota épuisé APRÈS du texte affiché : le tour finit sur
   })
 
   it('le travail de la tentative coupée n’est ni refait ni oublié', async () => {
-    const geste = (partiel: Partial<ExecutionEvidence>): ExecutionEvidence => ({
-      type: 'Bash',
-      kind: 'mutation',
-      status: 'completed',
-      ok: true,
-      summary: '',
-      ...partiel
-    })
     const refus = refusClaude(SESSION, { inputTokens: 100, outputTokens: 10, costUsd: 0.2 })
     attacherEvidenceALErreur(refus, [
       geste({ command: 'git tag v1.2' }),
@@ -413,6 +434,179 @@ describe('chat() — quota épuisé APRÈS du texte affiché : le tour finit sur
     const { erreur } = await jouer(banc, fil('travaille'))
     expect(erreur).toBeUndefined()
     expect(parcours(banc)).toEqual(['claude/A', 'codex/X', 'codex/X'])
+  })
+})
+
+/**
+ * LE RELAIS REPREND LE TOUR, PAS SEULEMENT L'APPEL. La première vraie bascule a eu lieu entre deux appels :
+ * Gemini avait travaillé sept minutes, l'app redemandait une clôture, et le relais a répondu « le compte
+ * rendu de mon passage précédent ne figure pas dans ce que j'ai sous les yeux ». La tâche était perdue.
+ */
+describe('chat() — le relais reçoit ce que le tour a déjà fait', () => {
+  const nombreDe = (texte: string, cherche: string): number => texte.split(cherche).length - 1
+
+  it('sortie réelle de Gemini au quota vidé : refus, mur jusqu’à son heure, tour fini sur Claude', async () => {
+    const lances: string[][] = []
+    const gemini = new AgyAdapter({
+      bin: () => 'agy.exe',
+      spawnFn: fauxSpawn(SORTIE_QUOTA_EPUISE, lances),
+      appDataDirs: () => []
+    })
+    const depart = Date.now()
+    const banc = monter(
+      [compte('agy', 'G', 60), compte('claude', 'A', 10)],
+      () => OK('sess-A'),
+      undefined,
+      undefined,
+      { choisi: 'agy', moteur: gemini }
+    )
+    const { evenements, erreur } = await jouer(banc, fil('finis le lot 5'))
+
+    expect(erreur).toBeUndefined()
+    expect(parcours(banc)).toEqual(['claude/A'])
+    expect(texteFinal(evenements)).toBe('voila la reponse')
+    expect(avis(evenements)).toContain(
+      'Compte « G@exemple.fr » vide (quota épuisé) → suite sur « A@exemple.fr »'
+    )
+    const affiche = evenements.filter((e) => e.kind === 'delta' || e.kind === 'think')
+    expect(affiche.map((e) => e.text).join('')).not.toContain('quota reached')
+    // Le coût de l'appel coupé reste compté, et ses gestes arrivent au relais avec leur code de sortie.
+    expect(evenements.find((e) => e.kind === 'done')!.usage?.inputTokens).toBe(3_423_525)
+    const { contenu } = banc.appels[0]
+    expect(contenu).toContain('deux-lectures.ts')
+    expect(contenu).toMatch(/npm run typecheck;.+→ code 0/)
+    expect(contenu).toContain('finis le lot 5')
+
+    const { refus } = await banc.registry.etatDesComptes()
+    const retour = Number(refus.find((r) => r.fournisseur === 'agy')?.murJusqua)
+    expect((retour - depart) / 60_000).toBeGreaterThan(28.5)
+    expect((retour - depart) / 60_000).toBeLessThan(29.5)
+    // Le mur tient : le tour suivant part droit sur Claude.
+    await jouer(banc, fil('finis le lot 5', 'voila la reponse', 'et apres ?'))
+    expect(lances).toHaveLength(1)
+    expect(parcours(banc)).toEqual(['claude/A', 'claude/A'])
+  })
+
+  it('quota presque vide entre deux appels : la clôture redemandée part avec les gestes et le texte', async () => {
+    const recit = 'J’ai corrigé le guide et contrôlé ses liens.'
+    const banc = monter(
+      [compte('agy', 'G', 60), compte('claude', 'A', 10)],
+      ({ fournisseur }) => {
+        if (fournisseur !== 'agy') return OK(undefined, '✅ Fait\n1. Guide corrigé.')
+        banc.comptes = [compte('agy', 'G', 99.54099333845079), compte('claude', 'A', 10)]
+        return {
+          ...OK('sess-G', recit),
+          executionEvidence: [
+            geste({ type: 'edit_file', path: 'docs/guide.md' }),
+            geste({ type: 'edit_file', path: 'docs/guide.md' }),
+            geste({
+              type: 'run_command',
+              kind: 'verification',
+              command: 'node scripts/liens.mjs docs/guide.md',
+              exitCode: 1,
+              ok: false
+            }),
+            geste({ type: 'read_file', kind: 'inspection', path: 'src/lu.ts' })
+          ]
+        }
+      },
+      undefined,
+      undefined,
+      { choisi: 'agy' }
+    )
+    const { evenements } = await jouer(banc, fil('corrige le guide'), {
+      iterations: 3,
+      exigerLaCloture: true
+    })
+
+    expect(parcours(banc).slice(0, 2)).toEqual(['agy/G', 'claude/A'])
+    expect(avis(evenements)).toContain(
+      'Compte « G@exemple.fr » presque vide (99 % sur Session) → suite sur « A@exemple.fr »'
+    )
+    const { contenu } = banc.appels[1]
+    // La relance interne interdit les commandes : le relevé est tout ce que le relais peut citer.
+    expect(contenu).toContain('SANS aucune commande')
+    expect(contenu).toContain('edit_file : docs/guide.md (×2)')
+    expect(contenu).toContain('run_command : node scripts/liens.mjs docs/guide.md → code 1')
+    expect(contenu).not.toContain('src/lu.ts')
+    expect(nombreDe(contenu, recit)).toBe(1)
+  })
+
+  it('bascule à la 2e itération : les gestes de la 1re, une seule fois, même après un second relais', async () => {
+    const banc = monter(
+      [compte('agy', 'G', 10), compte('claude', 'A', 10)],
+      ({ fournisseur }, rang) => {
+        if (fournisseur === 'agy') {
+          banc.comptes = [compte('agy', 'G', 97), compte('claude', 'A', 10)]
+          return {
+            ...OK('sess-G', `Je pose le tag.${LIRE_L_ETAT}`),
+            executionEvidence: [geste({ command: 'git tag v1.2', exitCode: 0 })]
+          }
+        }
+        return rang === 1
+          ? {
+              ...OK(undefined, LIRE_L_ETAT),
+              executionEvidence: [geste({ command: 'git tag v1.3' })]
+            }
+          : OK()
+      },
+      undefined,
+      undefined,
+      { choisi: 'agy' }
+    )
+    await jouer(banc, fil('pose les tags'), { iterations: 4 })
+
+    expect(parcours(banc)).toEqual(['agy/G', 'claude/A', 'claude/A'])
+    const [, premier, second] = banc.appels.map(({ contenu }) => contenu)
+    expect(premier).toContain('Bash : git tag v1.2 → code 0')
+    for (const cite of ['git tag v1.2', 'git tag v1.3', 'Je pose le tag.'])
+      expect(nombreDe(second, cite)).toBe(1)
+  })
+
+  it('le compte choisi revenu en plein tour reçoit aussi ce que le relais a fait', async () => {
+    const banc = monter(
+      [compte('agy', 'G', 97), compte('claude', 'A', 10)],
+      ({ fournisseur }) => {
+        if (fournisseur === 'agy') return OK()
+        banc.comptes = [compte('agy', 'G', 2), compte('claude', 'A', 10)]
+        return {
+          ...OK(undefined, LIRE_L_ETAT),
+          executionEvidence: [geste({ command: 'git tag v1.2', exitCode: 0 })]
+        }
+      },
+      undefined,
+      undefined,
+      { choisi: 'agy' }
+    )
+    await jouer(banc, fil('pose le tag'), { iterations: 3 })
+    expect(parcours(banc)).toEqual(['claude/A', 'agy/G'])
+    expect(banc.appels[0].contenu).not.toContain('Gestes déjà faits')
+    expect(banc.appels[1].contenu).toContain('Bash : git tag v1.2 → code 0')
+  })
+
+  it('d’un compte Claude à l’autre, session copiée : le même message que sans relais', async () => {
+    const tourDe = async (pourcent: number): Promise<Banc> => {
+      const banc = monter(
+        [compte('claude', 'A', 10), compte('claude', 'B', 10)],
+        (_appel, rang) => {
+          if (rang > 0) return OK('sess-A')
+          banc.comptes = [compte('claude', 'A', pourcent), compte('claude', 'B', 10)]
+          return {
+            ...OK('sess-A', LIRE_L_ETAT),
+            executionEvidence: [geste({ command: 'git tag v1.2', exitCode: 0 })]
+          }
+        }
+      )
+      await jouer(banc, fil('pose le tag'), { iterations: 3 })
+      return banc
+    }
+    const sans = await tourDe(10)
+    const avec = await tourDe(97)
+    expect(parcours(sans)).toEqual(['claude/A', 'claude/A'])
+    expect(parcours(avec)).toEqual(['claude/A', 'claude/B'])
+    expect(avec.appels[1].options.resumeSessionId).toBe('sess-A')
+    expect(avec.appels[1].contenu).toBe(sans.appels[1].contenu)
+    expect(avec.appels[1].contenu).not.toContain('git tag v1.2')
   })
 })
 

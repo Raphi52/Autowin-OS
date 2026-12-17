@@ -12,7 +12,7 @@ import {
   claudeWrittenLineFingerprints
 } from '../providers/claude'
 import { codeDeSortieDuResultatClaude, testsDeLAppelShell } from '../providers/tests-du-terminal'
-import type { ExecutionEvidence } from '../providers/types'
+import { ProviderCallError, type ExecutionEvidence, type Usage } from '../providers/types'
 import { normalizeClaudeUsage } from '../providers/claude'
 import { erreurDuResultat } from '../providers/claude-evenements'
 import { coutDuTourDepuisCumul } from '../providers/claude-session-cost'
@@ -25,6 +25,7 @@ import { attacherEvidenceALErreur } from '../providers/evidence-portee-par-erreu
 import { lireRefus } from '../providers/registry'
 import {
   extrairePreuveOutilAgy,
+  GuetDeQuotaAgy,
   lireConversationIdAgy,
   lireLigneAgy,
   normaliserUsageAgy,
@@ -33,6 +34,7 @@ import {
 } from '../providers/agy'
 import { isSameProcessIdentity } from '../app/process-identity'
 import { separationEntreBlocsTexte } from '../../shared/collage-blocs-texte'
+import { estMurDeQuota } from '../../shared/reprise-quota'
 
 /**
  * Un run est-il encore EN TRAIN de travailler ailleurs ?
@@ -1047,19 +1049,32 @@ function detachedGeminiSuccess(lines: string[]): DetachedProviderSuccess | undef
   return text ? { text } : undefined
 }
 
-/** Relit la sortie `stream-json` d'un CLI `agy` détaché : exige un `result` réussi, comme en direct. */
-function detachedAgySuccess(lines: string[]): DetachedProviderSuccess | undefined {
+interface SortieAgy {
+  texte: string
+  resultat?: AgyResultat
+  /** Le quota épuisé sur lequel l'appel s'est arrêté, rendu en erreur ou écrit comme une réponse. */
+  refus?: string
+  usage?: Usage
+  sessionId?: string
+  executionEvidence: ExecutionEvidence[]
+}
+
+/** Relit la sortie `stream-json` d'un CLI `agy` détaché, avec les mêmes lectures qu'en direct. */
+function relireAgy(lines: string[]): SortieAgy {
   let texte = ''
   let texteFinish = ''
   let conversationId: string | undefined
   let derniereEtapeUsage: AgyUsageBrut | undefined
   let resultat: AgyResultat | undefined
   const executionEvidence: ExecutionEvidence[] = []
+  const guetDeQuota = new GuetDeQuotaAgy()
   for (const line of lines) {
     if (!conversationId) conversationId = lireConversationIdAgy(line)
     const extrait = extrairePreuveOutilAgy(line)
     if (extrait) executionEvidence.push(extrait.preuve)
     const parsed = lireLigneAgy(line)
+    texte += guetDeQuota.rendre(parsed)
+    if (guetDeQuota.retenir(parsed)) continue
     if (parsed.kind === 'texte') {
       texte += parsed.texte
       if (parsed.usage) derniereEtapeUsage = parsed.usage
@@ -1073,22 +1088,32 @@ function detachedAgySuccess(lines: string[]): DetachedProviderSuccess | undefine
       resultat = parsed.resultat
     }
   }
-  if (!resultat) return undefined
-  if (resultat.status && resultat.status !== 'SUCCESS') return undefined
-  const reponseFinale =
-    typeof resultat.response === 'string' && resultat.response.length > 0 ? resultat.response : ''
-  const final = reponseFinale || texte || texteFinish
-  if (!final.trim()) return undefined
-  const sessionId = resultat.conversation_id || conversationId || undefined
-  const usageBrut = normaliserUsageAgy(resultat.usage, derniereEtapeUsage)
+  const enErreur = resultat?.status && resultat.status !== 'SUCCESS' ? resultat.error : undefined
+  const refus =
+    resultat && (guetDeQuota.refus(resultat) ?? (estMurDeQuota(enErreur) ? enErreur : undefined))
   return {
-    text: final,
-    ...(usageBrut
+    texte: refus ? texte : resultat?.response || texte || texteFinish,
+    resultat,
+    refus,
+    usage: normaliserUsageAgy(resultat?.usage, derniereEtapeUsage),
+    sessionId: resultat?.conversation_id || conversationId || undefined,
+    executionEvidence
+  }
+}
+
+/** Exige un `result` réussi, comme en direct. */
+function detachedAgySuccess(lines: string[]): DetachedProviderSuccess | undefined {
+  const { texte, resultat, refus, usage, sessionId, executionEvidence } = relireAgy(lines)
+  if (!resultat || refus || !texte.trim()) return undefined
+  if (resultat.status && resultat.status !== 'SUCCESS') return undefined
+  return {
+    text: texte,
+    ...(usage
       ? {
           usage: {
-            inputTokens: usageBrut.inputTokens,
-            outputTokens: usageBrut.outputTokens,
-            cacheReadTokens: usageBrut.cacheReadTokens ?? 0
+            inputTokens: usage.inputTokens,
+            outputTokens: usage.outputTokens,
+            cacheReadTokens: usage.cacheReadTokens ?? 0
           }
         }
       : {}),
@@ -1123,9 +1148,10 @@ export interface DetachedQuotaRefusal {
 
 interface RefusRelu {
   lines: string[]
-  /** L'événement `result` de Claude, ou le message d'erreur de Codex. */
+  /** L'événement `result` de Claude, le message d'erreur de Codex, ou la sortie d'agy. */
   claude?: Record<string, unknown>
   codex?: string
+  agy?: SortieAgy
   modele?: string
 }
 
@@ -1172,11 +1198,16 @@ function refusDeCodex(lines: string[]): Omit<RefusRelu, 'lines'> | undefined {
   return typeof codex === 'string' && lireRefus(codex, undefined) ? { codex } : undefined
 }
 
+function refusDAgy(lines: string[]): Omit<RefusRelu, 'lines'> | undefined {
+  const agy = relireAgy(lines)
+  return agy.refus ? { agy } : undefined
+}
+
 /**
  * LE REFUS D'UN COMPTE VIDE dans la sortie d'un CLI qui a fini sans l'app.
  *
  * Seul le message terminal EN ERREUR compte : une réponse réussie qui cite « You've hit your limit » n'a
- * rien refusé. Codes 0 et 1 seulement, ceux d'un CLI qui a fini de lui-même ; tout autre code est un arrêt
+ * rien refusé. agy fait exception, il écrit son refus comme une réponse (`GuetDeQuotaAgy`). Codes 0 et 1 seulement, ceux d'un CLI qui a fini de lui-même ; tout autre code est un arrêt
  * ou une panne, même si un refus traîne dans la sortie.
  */
 function relireLeRefus(provider: string | undefined, journalPath: string): RefusRelu | undefined {
@@ -1189,7 +1220,9 @@ function relireLeRefus(provider: string | undefined, journalPath: string): Refus
       ? refusDeClaude(lines)
       : provider === 'codex'
         ? refusDeCodex(lines)
-        : undefined
+        : provider === 'agy'
+          ? refusDAgy(lines)
+          : undefined
   return refus && { lines, ...refus }
 }
 
@@ -1209,7 +1242,7 @@ export function recoverDetachedQuotaRefusal(
 ): DetachedQuotaRefusal | undefined {
   const refus = relireLeRefus(provider, journalPath)
   if (!refus) return undefined
-  const { lines, claude, codex, modele } = refus
+  const { lines, claude, codex, agy, modele } = refus
   const finiA = finDuCli(journalPath)
   if (claude) {
     const { session_id: session, total_cost_usd: cumul } = claude
@@ -1222,6 +1255,14 @@ export function recoverDetachedQuotaRefusal(
     const erreur = erreurDuResultat(claude, usage, modele, undefined, {})
     attacherEvidenceALErreur(erreur, detachedClaudeEvidence(lines))
     return { erreur, texte: detachedClaudeText(lines, true), finiA }
+  }
+  if (agy) {
+    const erreur = new ProviderCallError(`agy : ${agy.refus}`, {
+      retryable: false,
+      usage: agy.usage
+    })
+    attacherEvidenceALErreur(erreur, agy.executionEvidence)
+    return { erreur, texte: agy.texte, finiA }
   }
   const { messages, executionEvidence } = detachedCodexItems(lines)
   const erreur = codexStructuralFailure(new Error(`codex exec échec\n${codex}`))
