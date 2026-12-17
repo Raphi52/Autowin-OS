@@ -1349,6 +1349,10 @@ configureTemoinQuotaAgyMesure((fenetres, mesureLe) => {
     console.info("[quotas] quota Gemini (agy) revenu d'après sa jauge : mur levé")
   }
 })
+// L'en-tête d'un fil écrit le compte dont ses tokens partent : il le relit à chaque appel.
+os.registry.surCompteEnService((fil) =>
+  broadcast({ type: 'refresh', scope: 'compteEnService', convId: fil })
+)
 // Tout changement du compte actif (interface, depart d'un tour) rend le quota memorise
 // faux et la liste des comptes de l'interface perimee : on jette l'un et on previent l'autre.
 claudeAccounts.onActiveChange(() => {

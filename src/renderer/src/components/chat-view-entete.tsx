@@ -12,6 +12,7 @@ import {
 } from './OrchestratorModelSelector'
 import type { ProviderStatus } from './vitesse-fournisseur'
 import { libelleFournisseur } from './provider-labels'
+import { CompteDuFil } from './CompteDuFil'
 import { ModeFastDuFil } from './ModeFastFournisseur'
 import { shortModelLabel } from './model-display-label'
 import { effortLabel } from './model-effort-labels'
@@ -213,6 +214,14 @@ export function EnTeteDuFil({
                 ? libelleFournisseur(bindingEffectif.provider)
                 : texteFil('entete.connexion')}
             </span>
+            {bindingEffectif && (
+              <CompteDuFil
+                fil={activeId}
+                fournisseur={bindingEffectif.provider}
+                choisi={comptesDeConversation?.selectedId}
+                comptes={comptesDeConversation?.accounts}
+              />
+            )}
             {/*
                     LE MODÈLE DU FIL, EN LISTE DÉROULANTE (2026-10-11). Il était affiché
                     ici en simple texte ET choisi dans la barre de saisie : deux fois la même

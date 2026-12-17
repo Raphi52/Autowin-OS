@@ -25,6 +25,7 @@ import {
 import { margesDesComptes } from '../modeles/marge-des-comptes'
 import { claimClaudeReset, readClaudeResets } from '../providers/claude-resets'
 import { guardString } from './ipc-guards'
+import type { CompteEnService } from '../../shared/compte-en-service'
 import type { MargeDuCompte } from '../../shared/model-quotas'
 import type { AgentTopology } from '../topologie/topology'
 import type { ImportedModel } from '../modeles/models'
@@ -85,6 +86,18 @@ function margesDeTest(): MargeDuCompte[] {
     },
     { fournisseur: 'agy', compte: 'fixture-non-mesure', nom: 'non-mesure@exemple.fr' }
   ]
+}
+
+/** Le même relais que `margesDeTest`, pour les fils Claude : l'en-tête et la fenêtre se répondent. */
+function compteDeTest(fournisseur: string): CompteEnService {
+  return fournisseur === 'claude'
+    ? {
+        fournisseur,
+        compte: 'fixture-relais',
+        nom: 'relais@exemple.fr',
+        remplace: 'vide@exemple.fr'
+      }
+    : { fournisseur, compte: 'fixture', nom: 'compte@exemple.fr' }
 }
 
 export function registerModelsIpc({
@@ -167,6 +180,17 @@ export function registerModelsIpc({
     if (isolatedTestInstance) return margesDeTest()
     return margesDesComptes(await os.registry.etatDesComptes(idDuFil), Date.now())
   })
+  // Le compte dont partent les tokens du fil : lu dans la mémoire du registre, aucun quota mesuré.
+  ipcMain.handle(
+    'os:models:compteEnService',
+    async (event, fournisseur: unknown, fil?: unknown): Promise<CompteEnService | undefined> => {
+      assertTrustedRendererSender(event, 'Compte en service')
+      const provider = guardString(fournisseur, 'fournisseur')
+      const idDuFil = fil === undefined ? undefined : guardString(fil, 'fil')
+      if (isolatedTestInstance) return compteDeTest(provider)
+      return os.registry.compteEnService(provider, idDuFil)
+    }
+  )
   ipcMain.handle('os:models:quotas', async (event, force = false, compteDuFil?: unknown) => {
     assertTrustedRendererSender(event, 'Model quotas')
     if (typeof force !== 'boolean') throw new Error('Option de rafraîchissement invalide')

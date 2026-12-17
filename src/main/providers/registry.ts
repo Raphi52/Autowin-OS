@@ -16,6 +16,7 @@ import { resolveProviderTimeoutMs, withIdleDeadline } from './watchdog'
 import { estRefusDeConnexion } from '../../shared/refus-de-connexion'
 import { estMurDeQuota, instantDeRetourAnnonce, modeleDeLaLimite } from '../../shared/reprise-quota'
 import type { ExecutionSupervisor } from '../orchestration/execution-supervisor'
+import type { CompteEnService } from '../../shared/compte-en-service'
 import type { ModelQuotaWindow } from '../../shared/model-quotas'
 import type { SuiviDeSession } from '../store/historique-cli-copie'
 import {
@@ -155,6 +156,15 @@ export interface RelaisDeComptes {
 /** Le compte qui a servi à la place de celui du fil. */
 type CompteDeRelais = Pick<Cible, 'fournisseur' | 'compte'>
 
+/** Un appel parti pour un fil : le compte qu'il voulait, et celui qui répond vraiment. */
+interface AppelDuFil {
+  readonly voulu: CompteDeRelais
+  readonly servi: CompteDeRelais
+}
+
+const memeCompte = (a: CompteDeRelais, b: CompteDeRelais): boolean =>
+  a.fournisseur === b.fournisseur && a.compte === b.compte
+
 /** Ce que les comptes déjà essayés pour un appel ont coûté et produit : le suivant ne l'efface pas. */
 export interface Acquis {
   usage?: Usage
@@ -260,7 +270,12 @@ export class ProviderRegistry {
   private readonly limitesDeModele = new Map<string, CompteMesure & { oublieeA: number }>()
 
   /** Les fils dont le dernier appel est parti sur un autre compte que le leur, et ce compte. */
-  private readonly relaisDesFils = new Map<string, CompteDeRelais>()
+  private readonly relaisDesFils = new Map<string, AppelDuFil>()
+
+  /** Les appels de chaque fil que leur compte sert en ce moment, du plus ancien au plus récent. */
+  private readonly appelsEnCours = new Map<string, AppelDuFil[]>()
+
+  private prevenirDuCompte: (fil: string) => void = () => undefined
 
   /**
    * LE MUR TOMBE TOUT SEUL À L'HEURE QU'IL A LUI-MÊME ANNONCÉE.
@@ -501,7 +516,7 @@ export class ProviderRegistry {
     return {
       comptes,
       refus: this.refusConnus(),
-      relais: fil ? this.relaisDesFils.get(fil) : undefined
+      relais: fil ? this.relaisDesFils.get(fil)?.servi : undefined
     }
   }
 
@@ -509,12 +524,79 @@ export class ProviderRegistry {
    * Un appel au compte imposé rejoue un relais déjà noté ici : il ne l'efface pas. Sans cela, la suite
    * partie sur ChatGPT passerait pour un appel ordinaire, son compte imposé étant son propre départ.
    */
-  private noterLeRelais(opts: SendOptions, depart: Cible, { fournisseur, compte }: Cible): void {
+  private noterLeRelais(opts: SendOptions, depart: Cible, cible: Cible): void {
     const fil = filDeLAppel(opts)
     if (!fil) return
-    if (fournisseur !== depart.fournisseur || compte !== depart.compte) {
-      this.relaisDesFils.set(fil, { fournisseur, compte })
+    if (!memeCompte(cible, depart)) {
+      this.relaisDesFils.set(fil, this.appelDuFil(opts, depart, cible))
     } else if (!opts.compteImpose) this.relaisDesFils.delete(fil)
+  }
+
+  /** Le compte imposé d'un relais rejoué est son propre départ : le compte voulu est celui d'avant. */
+  private appelDuFil(opts: SendOptions, depart: Cible, servi: Cible): AppelDuFil {
+    const fil = opts.compteImpose ? filDeLAppel(opts) : undefined
+    const rejoue = fil ? this.relaisDesFils.get(fil) : undefined
+    const { fournisseur, compte } = rejoue?.voulu ?? depart
+    return {
+      voulu: { fournisseur, compte },
+      servi: { fournisseur: servi.fournisseur, compte: servi.compte }
+    }
+  }
+
+  /** Inscrit l'appel qui part, et rend ce qui le retire. */
+  private suivreLAppel(opts: SendOptions, depart: Cible, cible: Cible): () => void {
+    const fil = filDeLAppel(opts)
+    if (!fil) return () => undefined
+    const appel = this.appelDuFil(opts, depart, cible)
+    this.appelsEnCours.set(fil, [...(this.appelsEnCours.get(fil) ?? []), appel])
+    this.prevenirDuCompte(fil)
+    return () => {
+      const restants = (this.appelsEnCours.get(fil) ?? []).filter((autre) => autre !== appel)
+      if (restants.length) this.appelsEnCours.set(fil, restants)
+      else this.appelsEnCours.delete(fil)
+      this.prevenirDuCompte(fil)
+    }
+  }
+
+  /** Qui prévenir quand un appel d'un fil part ou finit. Un témoin en panne ne casse pas le tour. */
+  surCompteEnService(prevenir: (fil: string) => void): void {
+    this.prevenirDuCompte = (fil) => {
+      try {
+        prevenir(fil)
+      } catch (error) {
+        console.warn('[compte] non transmis —', error instanceof Error ? error.message : error)
+      }
+    }
+  }
+
+  /**
+   * LE COMPTE DONT LES TOKENS DU FIL PARTENT, sans rien mesurer ni appeler.
+   *
+   * Pendant un appel, c'est celui qui répond : il garde la main même si le choix change entre-temps. Au
+   * repos, c'est celui du prochain appel, ou le relais du dernier tant que le choix n'a pas bougé. Les
+   * appels du même fil chez un autre fournisseur (sous-agents, juge) ne disent rien du sien.
+   */
+  compteEnService(fournisseur: string, fil?: string): CompteEnService | undefined {
+    const voulu = {
+      fournisseur,
+      compte:
+        this.compteChoisiDuFil?.(fournisseur, fil)?.id ??
+        this.activeAccountOf?.(fournisseur) ??
+        fournisseur
+    }
+    const enCours = fil ? this.appelsEnCours.get(fil) : undefined
+    const relais = fil ? this.relaisDesFils.get(fil) : undefined
+    const appel =
+      enCours?.filter((autre) => autre.voulu.fournisseur === fournisseur).at(-1) ??
+      (relais && memeCompte(relais.voulu, voulu) ? relais : { voulu, servi: voulu })
+    // Un fournisseur sans compte est son propre compte : son nom est déjà celui du fournisseur.
+    const { fournisseur: servant, compte } = appel.servi
+    const nom = compte === servant ? undefined : this.nomDe(servant, compte)
+    if (!nom) return undefined
+    const remplace = memeCompte(appel.voulu, appel.servi)
+      ? undefined
+      : this.nomDe(appel.voulu.fournisseur, appel.voulu.compte)
+    return { ...appel.servi, nom, ...(remplace ? { remplace } : {}) }
   }
 
   /**
@@ -955,6 +1037,7 @@ export class ProviderRegistry {
       if (confie) throw avecLAcquis(this.erreurDeRelais(depart, cible, refuses.at(-1)), acquis)
 
       quittee = cible
+      const finDeLAppel = this.suivreLAppel(route.opts, depart, cible)
       try {
         const resultat = await this.envoyer(
           cleDeCible(cible) === cleDeCible(depart)
@@ -996,6 +1079,8 @@ export class ProviderRegistry {
         }
         // Une panne n'arrive pas ici : le même compte doit pouvoir être rappelé.
         refusees.add(this.quotaWallKey(cible.fournisseur, cible.compte))
+      } finally {
+        finDeLAppel()
       }
     }
   }

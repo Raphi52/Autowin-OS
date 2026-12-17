@@ -567,6 +567,9 @@ export const TEXTES_FR = {
   'depot.detail': 'Ils seront joints au prochain message',
   'entete.nouvelle': 'Nouvelle conversation',
   'entete.connexion': 'connexion…',
+  'entete.compte.titre': 'Les tokens de cette conversation partent du compte {compte}.',
+  'entete.compte.remplace':
+    'Les tokens de cette conversation partent du compte {compte}, à la place de {remplace}.',
   'entete.modeleApplication': 'modèle de l’application',
   'entete.sousAgents.rappel': 'sous-agents : {modele}',
   'entete.sousAgents.titre': 'Sous-agents de cette conversation : {modele}. Cliquer pour modifier.',
@@ -1215,6 +1218,9 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'depot.detail': 'They will be attached to the next message',
   'entete.nouvelle': 'New conversation',
   'entete.connexion': 'connecting…',
+  'entete.compte.titre': 'This conversation is using tokens from the {compte} account.',
+  'entete.compte.remplace':
+    'This conversation is using tokens from the {compte} account, in place of {remplace}.',
   'entete.modeleApplication': 'app model',
   'entete.sousAgents.rappel': 'subagents: {modele}',
   'entete.sousAgents.titre': 'Subagents for this conversation: {modele}. Click to change.',

@@ -975,7 +975,10 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     // 2026-12-17 — 330 → 331 : un ajout, `chat:integrations` (`ipc/chat-reglages.ts`), gardé
     //   « Intégrations en cours » dès sa PREMIÈRE ligne. Lecture seule : identifiant de fil, heure et
     //   rang des travaux qui entrent dans leur projet ; aucun argument lu.
-    expect(handlers).toHaveLength(331)
+    // 2026-12-17 — 331 → 332, MESURÉ par ce test : un ajout, `os:models:compteEnService`
+    //   (`ipc/models.ts`), gardé « Compte en service » dès sa PREMIÈRE ligne. Lecture seule : nom du
+    //   compte dont partent les tokens d'un fil, aucun jeton ; fournisseur et fil revalidés (`guardString`).
+    expect(handlers).toHaveLength(332)
     expect(unguarded).toEqual([])
   })
 

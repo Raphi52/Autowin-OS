@@ -5953,6 +5953,15 @@ button.chat-project-dot:disabled {
   color: inherit;
   content: '·';
 }
+/* Le compte dont partent les tokens du fil : une adresse se lit en minuscules, et c'est elle qui cède
+   la place en fenêtre étroite. Un relais se voit sans survol : ce n'est pas le compte choisi. */
+.cosmic-outline .chat-runtime > .chat-runtime-compte {
+  min-width: 0;
+  text-transform: none;
+}
+.cosmic-outline .chat-runtime > .chat-runtime-compte.est-un-relais {
+  color: var(--warn);
+}
 /* Rappel cliquable du modèle sous-agents quand il diffère du modèle Chat de cette conversation. */
 :root .cosmic-outline .chat-runtime > button.chat-runtime-sous-agents,
 .chat-runtime > .chat-runtime-sous-agents {

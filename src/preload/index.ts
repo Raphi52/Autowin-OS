@@ -37,6 +37,7 @@ import type {
   WorktreeConflictResolutionResult,
   WorktreeRuntimeStatus
 } from '../shared/worktree-activity-model'
+import type { CompteEnService } from '../shared/compte-en-service'
 import type { MargeDuCompte, ModelQuotaSnapshot } from '../shared/model-quotas'
 import type { ClaudeResetClaimResult, ClaudeResetsStatus } from '../shared/claude-resets'
 import type { RapportRetention } from '../shared/rapport-retention'
@@ -700,6 +701,9 @@ const api = {
   /** La marge de chaque compte ; `fil` : le fil ouvert, pour marquer le compte qui a pris le relais. */
   margesDesComptes: (fil?: string): Promise<MargeDuCompte[]> =>
     ipcRenderer.invoke('os:models:marges', fil),
+  /** Le compte dont partent les tokens du fil ; rien quand ce fournisseur n'en nomme aucun. */
+  compteEnService: (fournisseur: string, fil?: string): Promise<CompteEnService | undefined> =>
+    ipcRenderer.invoke('os:models:compteEnService', fournisseur, fil),
   /** `compteDuFil` : même compte que `modelQuotas`. */
   claudeResets: (compteDuFil?: string): Promise<ClaudeResetsStatus> =>
     ipcRenderer.invoke('os:claude:resets', compteDuFil),
