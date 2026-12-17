@@ -326,7 +326,7 @@ export const TEXTES_FR = {
   'selecteur.defaut.suit': 'Suit le modèle par défaut · {modele}',
   'selecteur.defaut.revenir': 'Revenir au modèle par défaut · {modele}',
   'selecteur.defaut.aide':
-    'Ce choix vaut pour cette conversation et devient l’orchestrateur d’Agents Studio, suivi par les fils sans modèle propre.',
+    'Ce choix vaut pour cette conversation et préremplira les nouvelles conversations.',
   'selecteur.compte.aide':
     'Ce compte est retenu pour cette conversation : chacun de ses tours part dessus. S’il est vide, la suite part seule sur un autre compte du même modèle, puis sur Claude, puis sur ChatGPT ; le fil revient à ce compte dès qu’il a du quota.',
   'selecteur.aide.verrouilleCompte':
@@ -807,7 +807,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'selecteur.defaut.suit': 'Follows the default model · {modele}',
   'selecteur.defaut.revenir': 'Back to the default model · {modele}',
   'selecteur.defaut.aide':
-    'This choice applies to this conversation and becomes the Agents Studio orchestrator, followed by threads without their own model.',
+    'This choice applies to this conversation and will prefill new conversations.',
   'selecteur.compte.aide':
     'This account is kept for this conversation: each of its turns runs on it. If it is empty, the work carries on by itself on another account with the same model, then on Claude, then on ChatGPT; the thread returns to this account as soon as it has quota.',
   'selecteur.aide.verrouilleCompte':

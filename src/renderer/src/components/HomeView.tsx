@@ -132,7 +132,7 @@ const OUTLOOK_ECART_MIN_MS = 15_000
 /** Le nom de la vue qu'ouvre chaque objet du décor : ce sont les noms du menu de gauche. */
 const VUE_DE_L_OBJET: Readonly<Record<string, string>> = {
   chat: 'Chat',
-  agent: 'Agent Studio',
+  agent: 'Workflows',
   knowledge: 'Knowledge',
   observatory: 'Observatory',
   task: 'Task Manager',

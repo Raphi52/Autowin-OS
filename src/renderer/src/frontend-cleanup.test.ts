@@ -84,6 +84,25 @@ describe('frontend cleanup guard', () => {
     expect(existsSync(join(rendererRoot, 'components', 'AgentsTopologyView.tsx'))).toBe(false)
   })
 
+  // L'écran « Agent Studio » n'existe plus : un texte qui y renvoie envoie l'utilisateur nulle part.
+  // Les commentaires et les clés techniques (`agent-studio-default`) ne sont pas affichés.
+  it('aucun texte affiché ne renvoie à l écran Agent Studio supprimé', () => {
+    const racine = process.cwd()
+    const fautifs: string[] = []
+    for (const base of ['src/renderer/src', 'src/main', 'src/shared']) {
+      for (const chemin of readdirSync(join(racine, base), { recursive: true, encoding: 'utf8' })) {
+        if (!/\.tsx?$/.test(chemin) || /\.(test|fixture)\.tsx?$/.test(chemin)) continue
+        const texte = readFileSync(join(racine, base, chemin), 'utf8')
+        if (!/Agents? Studio/.test(texte)) continue
+        const sansCommentaires = texte
+          .replace(/\/\*[\s\S]*?\*\//g, '')
+          .replace(/(^|\s)\/\/.*$/gm, '')
+        if (/Agents? Studio/.test(sansCommentaires)) fautifs.push(`${base}/${chemin}`)
+      }
+    }
+    expect(fautifs).toEqual([])
+  })
+
   /*
    * AUCUNE TRACE DE MISE AU POINT DANS L'INTERFACE LIVREE.
    *

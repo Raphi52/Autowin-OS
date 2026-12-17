@@ -146,7 +146,9 @@ describe('l interface du dépôt', () => {
     // Sans ce cas, un parcours de dossiers cassé rendrait les deux suivants verts à vide.
     const css = fichiersSurveilles().filter((f) => f.endsWith('.css'))
     expect(css.length).toBeGreaterThanOrEqual(70)
-    expect(Object.keys(lirePlancher()).length).toBeGreaterThanOrEqual(70)
+    // Seuil bas exprès : il détecte un plancher lu à vide, alors que le plancher est fait pour perdre
+    // des entrées (une feuille à 0 couleur en sort).
+    expect(Object.keys(lirePlancher()).length).toBeGreaterThanOrEqual(40)
   })
 
   it('n ajoute aucune couleur en dur au-delà du plancher', () => {

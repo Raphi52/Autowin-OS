@@ -353,7 +353,7 @@ describe('Task Manager — dispatch par le vrai Chat', () => {
     }
   })
 
-  it('resout Agents Studio model (default) au moment du run et cree la conversation avec ce provider', async () => {
+  it('resout le modele par defaut de l’app au moment du run et cree la conversation avec ce provider', async () => {
     const target = runtime()
     const agentStudioBinding = vi
       .fn()
@@ -429,7 +429,7 @@ describe('Task Manager — dispatch par le vrai Chat', () => {
     )
 
     expect(result).toMatchObject({ status: 'failed' })
-    expect(result.error).toContain('Agents Studio model (default)')
+    expect(result.error).toContain("Modèle par défaut de l'app")
     expect(target.createConversation).not.toHaveBeenCalled()
     expect(target.runPrompt).not.toHaveBeenCalled()
   })

@@ -196,6 +196,10 @@ export function classifyProviderFailure(message: string): ProviderFailureKind {
   return 'other'
 }
 
+/** Où changer le modèle d'un appel : le fil porte les deux cibles, une étape de workflow peut avoir le sien. */
+const OU_REGLER_LE_MODELE =
+  'menu du modèle en tête du fil, cible « Chat » ou « Sous-agents », ou l’étape dans Workflows'
+
 /** Geste concret associé à une cause, par provider. `undefined` = on ne conseille rien. */
 export function repairHint(provider: string, kind: ProviderFailureKind): string | undefined {
   if (kind === 'auth') {
@@ -224,7 +228,7 @@ export function repairHint(provider: string, kind: ProviderFailureKind): string 
   if (kind === 'refused') {
     return (
       `Le filtre de sécurité de ${provider} a refusé ce message : le relancer à l'identique échouera pareil. ` +
-      'Change le modèle de ce rôle (Agent Studio) ou allège le prompt (dossier brut collé en entier).'
+      `Change de modèle (${OU_REGLER_LE_MODELE}) ou allège le prompt (dossier brut collé en entier).`
     )
   }
   if (kind === 'malformed-tool-call') {
@@ -233,7 +237,7 @@ export function repairHint(provider: string, kind: ProviderFailureKind): string 
     // (syntaxe des outils natifs) — un défaut de format, pas de profondeur de raisonnement.
     return (
       `Le modèle de ${provider} a produit deux fois un appel d'outil illisible (le CLI a déjà retenté). ` +
-      'Relance la demande ; si ça se répète, change de modèle pour ce rôle (Agent Studio).'
+      `Relance la demande ; si ça se répète, change de modèle (${OU_REGLER_LE_MODELE}).`
     )
   }
   if (kind === 'budget') {
@@ -343,7 +347,7 @@ export function explainRoleFailure(
         : divergent
           ? `${label} — appel du rôle ${role} parti sur ${target} : ${failure.message}. ` +
             `Ce rôle est bindé sur ${boundTo} dans la configuration courante — ` +
-            `l'appel a donc suivi un repli, ne cherchez pas ${failure.provider} dans Agent Studio.`
+            `l'appel a donc suivi un repli, ne cherchez pas ${failure.provider} dans le menu du modèle du fil.`
           : `${label} — le rôle ${role} est bindé sur ${target} : ${failure.message}`
   return diagnosed.hint
     ? `${head}

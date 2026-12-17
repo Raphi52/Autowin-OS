@@ -129,7 +129,7 @@ export const TEXTES_FR = {
   'interface.zoom':
     '**Pour agrandir tout l’écran** (utile avec les thèmes Spécial malvoyant) : Ctrl + molette, ou Ctrl + « + » / Ctrl + « - ». Ctrl + 0 revient à la taille normale.',
   'interface.reserve':
-    '**Ce qui ne suit pas encore.** Le thème choisi s’applique à presque tout l’écran : le menu, les panneaux, les textes, les champs, et les pages **Chat**, **Accueil**, **Observatory** et **Agent Studio**. Quatre endroits gardent leurs couleurs sombres quel que soit le thème, parce qu’ils les peignent en dur : la **toile du graphe Memory** (ses étiquettes et son bandeau d’avertissement), la vue **topologie** des agents, le bandeau **Runtime actuel** au bas de l’Agent Studio, et le **décor animé du fond**. Constaté à l’écran le 7 septembre 2026 sous un thème clair.',
+    '**Ce qui ne suit pas encore.** Le thème choisi s’applique à presque tout l’écran : le menu, les panneaux, les textes, les champs, et les pages **Chat**, **Accueil**, **Observatory** et **Workflows**. Deux endroits gardent leurs couleurs sombres quel que soit le thème, parce qu’ils les peignent en dur : la **toile du graphe Memory** (ses étiquettes et son bandeau d’avertissement) et le **décor animé du fond**. Constaté à l’écran le 7 septembre 2026 sous un thème clair.',
 
   'chat.cibles': 'Cibles',
   'chat.commandes': 'Commandes',
@@ -258,7 +258,7 @@ export const TEXTES_EN: Record<CleDeTexte, string> = {
   'interface.zoom':
     '**To enlarge the whole screen** (useful with the Low vision themes): Ctrl + mouse wheel, or Ctrl + “+” / Ctrl + “-”. Ctrl + 0 returns to the normal size.',
   'interface.reserve':
-    '**What does not follow yet.** The chosen theme applies to almost the whole screen: the menu, the panels, the texts, the fields, and the **Chat**, **Home**, **Observatory** and **Agent Studio** pages. Four places keep their dark colours whatever the theme, because they paint them in hard-coded values: the **Memory graph canvas** (its labels and its warning banner), the agents’ **topology** view, the **Current runtime** banner at the bottom of the Agent Studio, and the **animated background**. Observed on screen on 7 September 2026 under a light theme.',
+    '**What does not follow yet.** The chosen theme applies to almost the whole screen: the menu, the panels, the texts, the fields, and the **Chat**, **Home**, **Observatory** and **Workflows** pages. Two places keep their dark colours whatever the theme, because they paint them in hard-coded values: the **Memory graph canvas** (its labels and its warning banner) and the **animated background**. Observed on screen on 7 September 2026 under a light theme.',
 
   'chat.cibles': 'Targets',
   'chat.commandes': 'Commands',

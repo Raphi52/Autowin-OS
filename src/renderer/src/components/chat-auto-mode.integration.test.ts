@@ -86,8 +86,6 @@ async function ouvrirApp(sauvegarde?: ReturnType<ConversationStore['list']>) {
     }
   }
   const roles = {
-    bindingDesPetitesTaches: () => undefined,
-    routageChatLectureSeuleActif: () => false,
     getBinding: () => ({ provider: 'codex', model: 'essai' })
   }
   const bus = {

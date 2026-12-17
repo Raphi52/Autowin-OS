@@ -61,8 +61,8 @@ pas cadrée. Pour un simple défaut, préférer
 **Retour** — un `judge` **rouge** renvoie au `build`, **2 reprises au maximum** ; la reprise repasse
 ensuite par `clean` avant d'être rejugée. Aucun autre retour arrière n'existe dans ce profil.
 
-**Agents** — aucun agent ni persona imposé : chaque phase reprend le fournisseur, le modèle et le
-fan-out réglés dans Agent Studio au moment du run. Le profil est dupliquable, modifiable et
+**Agents** — aucun agent ni persona imposé : chaque phase reprend le modèle des sous-agents choisi
+dans le menu du modèle, en tête du fil (cible « Sous-agents »), au moment du run. Le profil est dupliquable, modifiable et
 supprimable ; il n'est posé qu'une fois, à la création du fichier de profils.
 
 ## Aperçu

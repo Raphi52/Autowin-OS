@@ -115,7 +115,7 @@ describe('selecteur orchestrateur Chat', () => {
     const bloc = document.body.querySelector('[data-testid="conv-model-defaut"]')
     expect(bloc?.textContent).toContain('Revenir au modèle par défaut')
     expect(bloc?.textContent).toContain('Opus 5.5')
-    expect(bloc?.textContent).toContain('devient l’orchestrateur d’Agents Studio')
+    expect(bloc?.textContent).toContain('préremplira les nouvelles conversations')
     await act(async () => {
       bloc?.querySelector('button')?.click()
     })

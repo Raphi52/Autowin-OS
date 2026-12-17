@@ -62,8 +62,8 @@ export interface OrchestratorModelDefaut {
   actif: boolean
   onChoisir: () => void
   /**
-   * L'aide sous ce choix. Absente = celle de mon fil, où le choix devient aussi l'orchestrateur
-   * d'Agents Studio ; le fil d'un collègue dit que seul SON fil change.
+   * L'aide sous ce choix. Absente = celle de mon fil, où le choix préremplit aussi
+   * les nouvelles conversations ; le fil d'un collègue dit que seul SON fil change.
    */
   aide?: string
 }

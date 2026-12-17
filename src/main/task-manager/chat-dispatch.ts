@@ -10,10 +10,7 @@ import type {
 } from './types'
 import type { ReasoningEffort } from '../profil/roles'
 import type { Attachment } from '../providers/types'
-import {
-  AGENT_STUDIO_DEFAULT_MODEL_LABEL,
-  usesAgentStudioDefault
-} from '../../shared/task-provider'
+import { usesAgentStudioDefault } from '../../shared/task-provider'
 import { canonicalProjectPath, estCheminDeDossier } from '../../shared/project-path'
 
 type ScheduledTaskRoleBinding = {
@@ -187,7 +184,8 @@ export class ScheduledChatDispatcher implements TaskDispatcher {
       if (followsAgentStudio && !binding) {
         return {
           status: 'failed',
-          error: `${AGENT_STUDIO_DEFAULT_MODEL_LABEL} : aucun modèle Agent Studio n'est configuré.`
+          error:
+            "Modèle par défaut de l'app : aucun n'est réglé. Choisis un modèle dans le menu en tête d'une conversation, ou dans la tâche."
         }
       }
       const executionTask =

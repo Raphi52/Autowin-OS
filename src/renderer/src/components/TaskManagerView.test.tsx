@@ -514,14 +514,14 @@ describe('TaskManagerView', () => {
       ?.querySelector('select')
 
     expect([...model!.options].map((option) => option.textContent)).toEqual([
-      'Agents Studio model (default)',
+      'Modèle par défaut de l’app (dernier choisi dans le chat)',
       'alpha 2 · zeta',
       'Éclair 3 · middle',
       'Zulu 10 · alpha'
     ])
   })
 
-  it('enregistre Agents Studio model (default) comme binding dynamique sans modele fige', async () => {
+  it('enregistre le modele par defaut comme binding dynamique sans modele fige', async () => {
     const { container, mockApi } = await mount()
     const newButton = [...container.querySelectorAll('button')].find((button) =>
       button.textContent?.includes('Nouvelle tâche')
@@ -778,7 +778,7 @@ describe('TaskManagerView', () => {
       .find((label) => label.textContent?.includes('Modèle'))
       ?.querySelector('select')
     expect(provider?.disabled).toBe(true)
-    expect(provider?.textContent).toContain('Aucun modèle chargé dans Agent Studio')
+    expect(provider?.textContent).toContain('Aucun modèle chargé · connecte un fournisseur dans Settings › Providers')
 
     const title = container.querySelector<HTMLInputElement>('input[name="title"]')!
     const prompt = container.querySelector<HTMLTextAreaElement>('textarea[name="prompt"]')!

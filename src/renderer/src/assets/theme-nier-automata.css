@@ -726,7 +726,7 @@
 
 /* Observatory : « trop de couleur ». Le jeu est monochrome : toute la vue passe en encre sur papier
    (les couleurs restent distinguables en valeur, pas en teinte). */
-:root[data-theme='nier-automata'][data-base='clair'] :is(.knowledge-inbox, .task-manager-view, [data-testid='agent-studio-view'], .worktree-tab) {
+:root[data-theme='nier-automata'][data-base='clair'] :is(.knowledge-inbox, .task-manager-view, [data-testid='workflows-view'], .worktree-tab) {
   filter: grayscale(1) sepia(0.32) contrast(1.35) brightness(0.88);
 }
 

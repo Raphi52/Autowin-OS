@@ -26,7 +26,6 @@ import { dossiersProposesPourLaTache } from './task-dossiers-proposes'
 import type { RuntimeModel } from './chat-view-model'
 import { compareModelsByName, displayedModelName } from './model-name-order'
 import {
-  AGENT_STUDIO_DEFAULT_MODEL_LABEL,
   AGENT_STUDIO_DEFAULT_PROVIDER,
   usesAgentStudioDefault
 } from '../../../shared/task-provider'
@@ -1140,7 +1139,7 @@ export function TaskManagerView({
                 }}
               >
                 <option value={AGENT_STUDIO_DEFAULT_PROVIDER}>
-                  {AGENT_STUDIO_DEFAULT_MODEL_LABEL}
+                  {t('vue.editeur.modeleParDefaut')}
                 </option>
                 {!draftModelId && draft.destination.model && (
                   <option value="" disabled>

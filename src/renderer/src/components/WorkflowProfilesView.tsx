@@ -563,11 +563,8 @@ export function WorkflowProfilesView({ active }: { active: boolean }): React.JSX
   return (
     <section className="workflow-profiles" data-testid="workflow-profiles-view">
       <header className="workflow-profiles-head">
-        <div>
-          {/* « Workflows » : le même mot en anglais. */}
-          <h2>Workflows</h2>
-          <p className="workflow-profiles-sub">{t('wf.sousTitre')}</p>
-        </div>
+        {/* Pas de titre ici : la barre du haut de la vue porte déjà « Workflows ». */}
+        <p className="workflow-profiles-sub">{t('wf.sousTitre')}</p>
         <div className="workflow-profiles-actions">
           <button type="button" onClick={() => void importer()} data-testid="workflow-import">
             <Icone nom="import" />
