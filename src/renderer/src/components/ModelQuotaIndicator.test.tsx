@@ -2,6 +2,9 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import type { MargeDuCompte } from '../../../shared/model-quotas'
+import { traduireChatPanneaux } from '../textes-ecrans/chat-panneaux'
+import { traduireSettings } from '../textes-ecrans/settings'
 import { ModelQuotaIndicator } from './ModelQuotaIndicator'
 
 describe('indicateur de quotas modèles', () => {
@@ -766,5 +769,183 @@ describe('indicateur de quotas — comptes de l’onglet ouvert', () => {
     expect(document.body.querySelector('[data-testid="model-quota-gemini-accounts"]')).toBeNull()
     expect(api.agyAccounts).not.toHaveBeenCalled()
     await act(async () => root.unmount())
+  })
+})
+
+/**
+ * LA MARGE DE CHAQUE COMPTE. Un compte vide ne coupe plus un tour : la suite part ailleurs, et c'est ici
+ * que l'utilisateur voit où elle peut aller et où elle est allée.
+ */
+describe('indicateur de quotas — marge de chaque compte', () => {
+  beforeAll(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  })
+  afterEach(() => {
+    document.body.replaceChildren()
+    Reflect.deleteProperty(window, 'api')
+    vi.restoreAllMocks()
+  })
+
+  const ce = (decalageMs: number): string => new Date(Date.now() + decalageMs).toISOString()
+  const heure = (iso: string): string =>
+    new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+  // À midi pile, une heure plus tard reste le même jour : le test ne dépend pas de l'heure du poste.
+  const midi = (): void => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 17, 12, 0) })
+  }
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const libre: MargeDuCompte = {
+    fournisseur: 'claude',
+    compte: 'B',
+    nom: 'b@exemple.fr',
+    cinqHeures: 37,
+    septJours: 82.4
+  }
+  const monter = async (
+    margesDesComptes: ((fil?: string) => Promise<MargeDuCompte[]>) | undefined,
+    props: Parameters<typeof ModelQuotaIndicator>[0] = { fil: 'conv-1' }
+  ): Promise<(props: Parameters<typeof ModelQuotaIndicator>[0]) => Promise<void>> => {
+    const releve = { observedAt: '2026-12-17T08:00:00.000Z', summary: {}, models: [] }
+    Object.defineProperty(window, 'api', {
+      configurable: true,
+      value: { modelQuotas: async () => ({ ...releve }), margesDesComptes }
+    })
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    const rendre = (suivant: typeof props): Promise<void> =>
+      act(async () => root.render(createElement(ModelQuotaIndicator, suivant)))
+    await rendre(props)
+    await act(async () => {
+      ;(document.body.querySelector('[data-testid="model-quota-trigger"]') as HTMLElement).click()
+    })
+    return rendre
+  }
+  const liste = (): string | null | undefined =>
+    document.body.querySelector('[data-testid="model-quota-marges"]')?.textContent
+  const ligne = (id: string): string | null | undefined =>
+    document.body.querySelector(`[data-testid="model-quota-marge-${id}"]`)?.textContent
+
+  it('chaque compte de chaque fournisseur : nom, restant, état, et le compte du relais', async () => {
+    midi()
+    const bientot = ce(60 * 60_000)
+    const apresDemain = ce(48 * 60 * 60_000)
+    const lire = vi.fn(async () => [
+      {
+        fournisseur: 'claude',
+        compte: 'A',
+        nom: 'a@exemple.fr',
+        cinqHeures: 0,
+        septJours: 46,
+        vide: { presque: false, jusqua: bientot }
+      },
+      { ...libre, relais: true as const },
+      {
+        fournisseur: 'codex',
+        compte: 'X',
+        nom: 'x@exemple.fr',
+        septJours: 3,
+        vide: { presque: true, jusqua: apresDemain }
+      },
+      { fournisseur: 'agy', compte: 'G', nom: 'g@exemple.fr' }
+    ])
+    await monter(lire)
+
+    expect(lire).toHaveBeenLastCalledWith('conv-1')
+    expect(ligne('claude-A')).toBe(
+      `Claude a@exemple.fr5 h 0 %7 j 46 %vide jusqu’à ${heure(bientot)}`
+    )
+    expect(ligne('claude-B')).toBe(
+      'Claude b@exemple.fr5 h 37 %7 j 82 %a pris le relais au dernier appel'
+    )
+    expect(ligne('codex-X')).toContain('5 h —7 j 3 %presque vide jusqu’à 19/12')
+    expect(ligne('agy-G')).toMatch(/g@exemple\.frnon mesuré$/)
+  })
+
+  it('compte vide sans heure connue : « vide », sans date inventée', async () => {
+    await monter(async () => [
+      { ...libre, vide: { presque: false } },
+      { ...libre, compte: 'C' }
+    ])
+    expect(ligne('claude-B')).toMatch(/vide$/)
+  })
+
+  it('un fil neuf est lu sans fil ; un autre fil ne garde jamais le relais du précédent', async () => {
+    let repondre: (marges: MargeDuCompte[]) => void = () => {}
+    const lire = vi.fn((fil?: string) =>
+      fil === 'conv-2'
+        ? new Promise<MargeDuCompte[]>((resoudre) => (repondre = resoudre))
+        : Promise.resolve([
+            { ...libre, relais: true as const },
+            { ...libre, compte: 'C' }
+          ])
+    )
+    const rendre = await monter(lire, { fil: null })
+    expect(lire).toHaveBeenLastCalledWith(undefined)
+    expect(liste()).toContain('a pris le relais')
+
+    await rendre({ fil: 'conv-2' })
+    expect(liste()).not.toContain('a pris le relais')
+    expect(liste()).toContain('Lecture des comptes')
+    await act(async () => repondre([libre, { ...libre, compte: 'C' }]))
+    expect(ligne('claude-B')).toContain('37 %')
+    expect(liste()).not.toContain('a pris le relais')
+  })
+
+  it('relue avec les quotas : « Actualiser » remet la liste à jour', async () => {
+    const lire = vi.fn(async () => [libre, { ...libre, compte: 'C' }])
+    await monter(lire)
+    const avant = lire.mock.calls.length
+    await act(async () => {
+      ;(
+        document.body.querySelector('button[aria-label="Actualiser les quotas"]') as HTMLElement
+      ).click()
+    })
+    expect(lire.mock.calls.length).toBeGreaterThan(avant)
+  })
+
+  it('lecture refusée : elle se dit, et les quotas restent affichés', async () => {
+    await monter(async () => Promise.reject(new Error('canal coupé')))
+    expect(liste()).toContain('Comptes illisibles')
+    expect(document.body.querySelector('.model-quota-list')).not.toBeNull()
+  })
+
+  it.each([
+    ['un seul compte', async () => [libre], { fil: 'conv-1' }],
+    [
+      'le fil d’un collègue',
+      async () => [libre, { ...libre, compte: 'C' }],
+      { fil: 'conv-1', lireLeCompteChoisi: false }
+    ],
+    ['un Autowin plus ancien', undefined, { fil: 'conv-1' }]
+  ])('rien à montrer : %s', async (_cas, lire, props) => {
+    await monter(lire, props)
+    expect(document.body.querySelector('[data-testid="model-quota-popover"]')).not.toBeNull()
+    expect(liste()).toBeUndefined()
+  })
+})
+
+describe('textes des comptes — la règle de bascule', () => {
+  const chat = (cle: Parameters<typeof traduireChatPanneaux>[0]) => (langue: 'fr' | 'en') =>
+    traduireChatPanneaux(cle, langue)
+  const reglages = (cle: Parameters<typeof traduireSettings>[0]) => (langue: 'fr' | 'en') =>
+    traduireSettings(cle, langue)
+
+  it.each([
+    ['fenêtre de quota', chat('quota.marges.aide'), /Claude.*ChatGPT/],
+    ['choix du compte d’un fil', chat('selecteur.compte.aide'), /Claude.*ChatGPT/],
+    ['réglages Claude', reglages('routeur.comptes.aide'), /Claude.*ChatGPT/],
+    ['réglages ChatGPT', reglages('routeur.comptesChatgpt.aide'), /ChatGPT.*Claude/],
+    ['réglages Gemini', reglages('routeur.comptesGemini.aide'), /Claude.*ChatGPT/]
+  ])('%s : la suite part seule, dans l’ordre des relais', (_ecran, texte, ordre) => {
+    expect(texte('fr')).toMatch(/la suite part seule/)
+    expect(texte('en')).toMatch(/the work carries on by itself/)
+    for (const langue of ['fr', 'en'] as const) {
+      expect(texte(langue)).toMatch(ordre)
+      expect(texte(langue)).not.toMatch(/s’arrête|the turn stops/)
+    }
   })
 })

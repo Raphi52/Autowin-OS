@@ -36,7 +36,7 @@ import type {
   WorktreeConflictResolutionResult,
   WorktreeRuntimeStatus
 } from '../shared/worktree-activity-model'
-import type { ModelQuotaSnapshot } from '../shared/model-quotas'
+import type { MargeDuCompte, ModelQuotaSnapshot } from '../shared/model-quotas'
 import type { ClaudeResetClaimResult, ClaudeResetsStatus } from '../shared/claude-resets'
 import type { UpdateStrategy } from '../shared/update-contract'
 import type { ChatArtifact, ArtifactEncoding } from '../shared/artifacts'
@@ -473,6 +473,7 @@ interface ChatApi {
     champion: { provider: string; model: string }
   ) => Promise<ShadowRouteResult>
   modelQuotas: (force?: boolean, compteDuFil?: string) => Promise<ModelQuotaSnapshot>
+  margesDesComptes: (fil?: string) => Promise<MargeDuCompte[]>
   claudeResets: (compteDuFil?: string) => Promise<ClaudeResetsStatus>
   claudeResetClaim: (grantId: string, compteDuFil?: string) => Promise<ClaudeResetClaimResult>
   profiles: () => Promise<AutowinProfile[]>

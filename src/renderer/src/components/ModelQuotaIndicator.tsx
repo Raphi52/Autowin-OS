@@ -12,6 +12,7 @@ import type { ClaudeResetClaimResult, ClaudeResetsStatus } from '../../../shared
 import { quotaGradientColor } from './quota-gradient'
 import type { OrchestratorAccounts } from './OrchestratorModelSelector'
 import { ComptesGemini } from './ComptesGemini'
+import { MargesDesComptes } from './MargesDesComptes'
 import { useFournisseurAffiche } from './fournisseur-affiche'
 import { createPortal } from 'react-dom'
 import { formaterDate, formaterNombre } from '../langue'
@@ -687,6 +688,9 @@ export function ModelQuotaIndicator({
                   </article>
                 ))}
             </div>
+            {/* Sous le fil d'un collègue, ce sont les comptes de SON poste qui se relaient : les miens
+                y tromperaient. */}
+            {lireLeCompteChoisi && <MargesDesComptes fil={fil} releve={snapshot} />}
             {affiche === 'claude' && resetsVisibles.length > 0 && (
               <div className="model-quota-resets" data-testid="model-quota-resets">
                 <strong>{t('quota.resetsOfferts')}</strong>

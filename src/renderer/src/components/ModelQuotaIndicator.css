@@ -458,3 +458,70 @@
   padding: 11px 14px;
   border-bottom: 1px solid rgba(224, 238, 244, 0.08);
 }
+
+/* La marge de chaque compte : une ligne par compte, son état dessous quand il y en a un. */
+.marges-des-comptes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  font-size: 11px;
+}
+
+.marges-des-comptes ul {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.marges-des-comptes li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 62px 62px;
+  gap: 1px 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.marges-des-comptes li > span:not(.marges-des-comptes-nom, .marges-des-comptes-etat) {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.marges-des-comptes-nom {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Le gris en dur de la popup (`.model-quota-popover small`) est illisible sur fond clair. */
+.model-quota-popover .marges-des-comptes small,
+.marges-des-comptes .marges-des-comptes-non-mesure {
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+.marges-des-comptes-non-mesure {
+  grid-column: 2 / -1;
+}
+
+.marges-des-comptes-etat {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 0 8px;
+}
+
+.marges-des-comptes-etat b {
+  color: var(--err);
+  font-weight: 600;
+}
+
+.marges-des-comptes-etat em {
+  color: var(--gold);
+  font-style: normal;
+  font-weight: 600;
+}

@@ -968,7 +968,11 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   retraits dans `ipc/roles.ts` — suppression du réglage « modèle des petites tâches » et du
     //   routage lecture seule : `os:petitesTaches`, `os:setPetitesTaches`,
     //   `os:setRoutageChatLectureSeule`. Aucune protection retiree, `unguarded` reste VIDE.
-    expect(handlers).toHaveLength(329)
+    // 2026-12-17 — 329 → 330, MESURÉ par `node scripts/canaux-ipc.mjs HEAD .` : un ajout,
+    //   `os:models:marges` (`ipc/models.ts`), gardé « Marge des comptes » dès sa PREMIÈRE ligne.
+    //   Lecture seule : nom et quota restant des comptes de ce poste, aucun jeton ; l'identifiant du
+    //   fil est revalidé (`guardString`) et ne sert qu'à retrouver son dernier relais.
+    expect(handlers).toHaveLength(330)
     expect(unguarded).toEqual([])
   })
 

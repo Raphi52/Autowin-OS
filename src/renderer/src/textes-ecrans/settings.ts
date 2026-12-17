@@ -252,14 +252,14 @@ export const TEXTES_FR = {
   'routeur.retirer': 'Retirer {nom}',
   'routeur.ajouterCompte': '+ Ajouter un compte',
   'routeur.comptes.aide':
-    'Chaque compte garde sa propre session : basculer ne redemande pas de connexion. Ajouter un compte ouvre un terminal de login dédié.',
+    'Chaque compte garde sa propre session : en changer ne redemande pas de connexion. Si un compte est vide, la suite part seule sur un autre compte Claude avec le même modèle, sinon sur ChatGPT. Ajouter un compte ouvre un terminal de login dédié.',
   'routeur.comptesChatgpt': 'Comptes ChatGPT',
   'routeur.comptesChatgpt.aide':
-    'Un seul compte ChatGPT actif pour toute l’app, chacun avec sa propre session : basculer ne redemande pas de connexion. Ajouter un compte ouvre un terminal de connexion ChatGPT ; son adresse s’affiche à la prochaine ouverture de cette page.',
+    'Un seul compte ChatGPT actif pour toute l’app, chacun avec sa propre session : en changer ne redemande pas de connexion. S’il est vide, la suite part seule sur un autre compte ChatGPT avec le même modèle, sinon sur Claude. Ajouter un compte ouvre un terminal de connexion ChatGPT ; son adresse s’affiche à la prochaine ouverture de cette page.',
   'routeur.comptesChatgpt.lecture': 'Lecture des comptes ChatGPT…',
   'routeur.comptesGemini': 'Comptes Gemini',
   'routeur.comptesGemini.aide':
-    'Un seul compte Gemini actif pour toute l’app : basculer ne redemande pas de connexion. La bascule attend la fin du tour Gemini en cours. Ajouter un compte ouvre un terminal de connexion Google.',
+    'Un seul compte Gemini actif pour toute l’app : en changer ne redemande pas de connexion, mais attend la fin du tour Gemini en cours. S’il est vide, la suite part seule sur Claude, puis sur ChatGPT. Ajouter un compte ouvre un terminal de connexion Google.',
   'routeur.comptesGemini.connexionEnCours':
     'Connexion en cours dans un terminal : la carte du nouveau compte apparaîtra ici. Cliquer une carte abandonne cet ajout et reprend ce compte.',
   'routeur.comptesGemini.lecture': 'Lecture des comptes Gemini…',
@@ -571,14 +571,14 @@ export const TEXTES_EN: Record<CleSettings, string> = {
   'routeur.retirer': 'Remove {nom}',
   'routeur.ajouterCompte': '+ Add an account',
   'routeur.comptes.aide':
-    'Each account keeps its own session: switching does not ask you to sign in again. Adding an account opens a dedicated login terminal.',
+    'Each account keeps its own session: switching does not ask you to sign in again. If an account is empty, the work carries on by itself on another Claude account with the same model, otherwise on ChatGPT. Adding an account opens a dedicated login terminal.',
   'routeur.comptesChatgpt': 'ChatGPT accounts',
   'routeur.comptesChatgpt.aide':
-    'Only one ChatGPT account is active for the whole app, each with its own session: switching does not ask you to sign in again. Adding an account opens a ChatGPT sign-in terminal; its address shows up the next time you open this page.',
+    'Only one ChatGPT account is active for the whole app, each with its own session: switching does not ask you to sign in again. If it is empty, the work carries on by itself on another ChatGPT account with the same model, otherwise on Claude. Adding an account opens a ChatGPT sign-in terminal; its address shows up the next time you open this page.',
   'routeur.comptesChatgpt.lecture': 'Reading ChatGPT accounts…',
   'routeur.comptesGemini': 'Gemini accounts',
   'routeur.comptesGemini.aide':
-    'Only one Gemini account is active for the whole app: switching does not ask you to sign in again. Switching waits until the current Gemini turn is over. Adding an account opens a Google sign-in terminal.',
+    'Only one Gemini account is active for the whole app: switching does not ask you to sign in again. Switching waits until the current Gemini turn is over. If it is empty, the work carries on by itself on Claude, then on ChatGPT. Adding an account opens a Google sign-in terminal.',
   'routeur.comptesGemini.connexionEnCours':
     'Sign-in in progress in a terminal: the new account’s card will appear here. Clicking a card cancels this addition and goes back to that account.',
   'routeur.comptesGemini.lecture': 'Reading Gemini accounts…',

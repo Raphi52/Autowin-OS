@@ -2,6 +2,9 @@ import type { ModelQuotaWindow } from '../../shared/model-quotas'
 import { lireModeleClaude } from './claude-advisor'
 import { modeleDeRepliApresRefus } from './provider-failure-diagnosis'
 
+/** Au-delà de cette part utilisée, un compte n'est plus choisi : il se viderait au milieu du travail. */
+export const SEUIL_DE_BASCULE = 95
+
 export interface CompteMesure {
   fournisseur: string
   compte: string
@@ -93,7 +96,7 @@ function cible(
 }
 
 export function choisirCibles(demande: Demande): Cible[] {
-  const { fournisseur, compteChoisi, modele, maintenant, seuil = 95 } = demande
+  const { fournisseur, compteChoisi, modele, maintenant, seuil = SEUIL_DE_BASCULE } = demande
   const comptes = parCompte(demande.comptes, maintenant)
   const choisi: CompteMesure = comptes.find(
     (c) => c.fournisseur === fournisseur && c.compte === compteChoisi

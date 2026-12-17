@@ -43,6 +43,20 @@ export interface ModelQuotaSnapshot {
   models: ModelQuota[]
 }
 
+/** La marge d'UN compte branché, telle que la fenêtre de quota la montre. */
+export interface MargeDuCompte {
+  fournisseur: string
+  compte: string
+  nom?: string
+  /** % restant sur la fenêtre de 5 h, puis de 7 j. Absent : non mesuré, jamais un zéro. */
+  cinqHeures?: number
+  septJours?: number
+  /** Présent : les appels partent ailleurs. `presque` : il reste moins que la marge de sécurité. */
+  vide?: { presque: boolean; jusqua?: string }
+  /** Le dernier appel du fil est parti sur ce compte à la place de celui du fil. */
+  relais?: true
+}
+
 /**
  * L'HEURE À LAQUELLE ÇA REDEVIENT POSSIBLE — la seule utile pour PLANIFIER quelque chose.
  *

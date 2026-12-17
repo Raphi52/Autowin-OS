@@ -37,7 +37,7 @@ import type {
   WorktreeConflictResolutionResult,
   WorktreeRuntimeStatus
 } from '../shared/worktree-activity-model'
-import type { ModelQuotaSnapshot } from '../shared/model-quotas'
+import type { MargeDuCompte, ModelQuotaSnapshot } from '../shared/model-quotas'
 import type { ClaudeResetClaimResult, ClaudeResetsStatus } from '../shared/claude-resets'
 import type { RapportRetention } from '../shared/rapport-retention'
 import type {
@@ -693,6 +693,9 @@ const api = {
   /** `compteDuFil` : le compte Claude choisi pour le fil ouvert, dont la barre doit parler. */
   modelQuotas: (force = false, compteDuFil?: string): Promise<ModelQuotaSnapshot> =>
     ipcRenderer.invoke('os:models:quotas', force, compteDuFil),
+  /** La marge de chaque compte ; `fil` : le fil ouvert, pour marquer le compte qui a pris le relais. */
+  margesDesComptes: (fil?: string): Promise<MargeDuCompte[]> =>
+    ipcRenderer.invoke('os:models:marges', fil),
   /** `compteDuFil` : même compte que `modelQuotas`. */
   claudeResets: (compteDuFil?: string): Promise<ClaudeResetsStatus> =>
     ipcRenderer.invoke('os:claude:resets', compteDuFil),

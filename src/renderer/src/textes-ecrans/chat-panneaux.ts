@@ -274,6 +274,18 @@ export const TEXTES_FR = {
   'quota.compte': 'Compte de cette conversation',
   'quota.actionImpossible': 'Action impossible : {erreur}',
   'quota.pied': 'Capacité restante · la barre suit le fournisseur sélectionné ci-dessus',
+  // MargesDesComptes.tsx — la marge de chaque compte, dans la même popup
+  'quota.marges.titre': 'Ce qui reste sur chaque compte',
+  'quota.marges.lecture': 'Lecture des comptes…',
+  'quota.marges.illisibles': 'Comptes illisibles pour l’instant.',
+  'quota.marges.nonMesure': 'non mesuré',
+  'quota.marges.vide': 'vide',
+  'quota.marges.videJusqua': 'vide jusqu’à {heure}',
+  'quota.marges.presqueVide': 'presque vide',
+  'quota.marges.presqueVideJusqua': 'presque vide jusqu’à {heure}',
+  'quota.marges.relais': 'a pris le relais au dernier appel',
+  'quota.marges.aide':
+    'Compte vide ou presque : la suite part seule sur un autre compte du même modèle, puis sur Claude, puis sur ChatGPT.',
 
   // ComptesGemini.tsx — un seul compte Gemini actif pour toute l'application
   'comptesGemini.titre': 'Compte Gemini de toute l’application',
@@ -306,7 +318,7 @@ export const TEXTES_FR = {
   'selecteur.defaut.aide':
     'Ce choix vaut pour cette conversation et devient l’orchestrateur d’Agents Studio, suivi par les fils sans modèle propre.',
   'selecteur.compte.aide':
-    'Ce compte est retenu pour cette conversation : chacun de ses tours part dessus. S’il est vide, le tour s’arrête au lieu de changer de compte.',
+    'Ce compte est retenu pour cette conversation : chacun de ses tours part dessus. S’il est vide, la suite part seule sur un autre compte du même modèle, puis sur Claude, puis sur ChatGPT ; le fil revient à ce compte dès qu’il a du quota.',
   'selecteur.aide.verrouilleCompte':
     'Modèle verrouillé pendant le tour en cours ; le compte reste modifiable.',
   'selecteur.aide.verrouille':
@@ -734,6 +746,17 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'quota.compte': 'Account for this conversation',
   'quota.actionImpossible': 'Action not possible: {erreur}',
   'quota.pied': 'Remaining capacity · the bar follows the provider selected above',
+  'quota.marges.titre': 'What is left on each account',
+  'quota.marges.lecture': 'Reading the accounts…',
+  'quota.marges.illisibles': 'Accounts cannot be read for now.',
+  'quota.marges.nonMesure': 'not measured',
+  'quota.marges.vide': 'empty',
+  'quota.marges.videJusqua': 'empty until {heure}',
+  'quota.marges.presqueVide': 'almost empty',
+  'quota.marges.presqueVideJusqua': 'almost empty until {heure}',
+  'quota.marges.relais': 'took over on the last call',
+  'quota.marges.aide':
+    'Account empty or almost: the work carries on by itself on another account with the same model, then on Claude, then on ChatGPT.',
 
   // ComptesGemini.tsx — a single active Gemini account for the whole app
   'comptesGemini.titre': 'Gemini account for the whole app',
@@ -766,7 +789,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'selecteur.defaut.aide':
     'This choice applies to this conversation and becomes the Agents Studio orchestrator, followed by threads without their own model.',
   'selecteur.compte.aide':
-    'This account is kept for this conversation: each of its turns runs on it. If it is empty, the turn stops instead of changing account.',
+    'This account is kept for this conversation: each of its turns runs on it. If it is empty, the work carries on by itself on another account with the same model, then on Claude, then on ChatGPT; the thread returns to this account as soon as it has quota.',
   'selecteur.aide.verrouilleCompte':
     'Model locked during the running turn; the account can still be changed.',
   'selecteur.aide.verrouille': 'Selector locked during this conversation’s running turn.',

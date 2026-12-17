@@ -1,7 +1,7 @@
 /**
  * LES CANAUX DU CATALOGUE DE MODÈLES, sortis de `src/main/index.ts`.
  *
- * Deux canaux : servir le catalogue (avec rafraîchissement forcé optionnel) et lire les quotas.
+ * Servir le catalogue (avec rafraîchissement forcé optionnel), lire les quotas et la marge de chaque compte.
  *
  * Déplacement MÉCANIQUE depuis `index.ts` : corps identiques, mêmes gardes d'expéditeur, même
  * refus d'une option de rafraîchissement qui n'est pas un booléen. Deux règles de fond intactes :
@@ -22,8 +22,10 @@ import {
   invalidateModelQuotaCache,
   noterReleveAffiche
 } from '../modeles/model-quotas'
+import { margesDesComptes } from '../modeles/marge-des-comptes'
 import { claimClaudeReset, readClaudeResets } from '../providers/claude-resets'
 import { guardString } from './ipc-guards'
+import type { MargeDuCompte } from '../../shared/model-quotas'
 import type { AgentTopology } from '../topologie/topology'
 import type { ImportedModel } from '../modeles/models'
 import type { AutowinOS } from '../app/os'
@@ -51,6 +53,38 @@ export type ModelsIpcDeps = {
   compteClaudeDuReleve: (id: string) => { configDir: string | undefined } | undefined
   /** Le dossier d'un compte Claude, actif ou non ; rien quand il a été retiré. */
   compteClaude: (id: string) => { configDir: string | undefined } | undefined
+}
+
+/** Instance isolée : aucun compte réel n'est lu. Un exemple de chaque état que la fenêtre sait montrer. */
+function margesDeTest(): MargeDuCompte[] {
+  const dans = (heures: number): string => new Date(Date.now() + heures * 60 * 60_000).toISOString()
+  return [
+    {
+      fournisseur: 'claude',
+      compte: 'fixture-vide',
+      nom: 'vide@exemple.fr',
+      cinqHeures: 0,
+      septJours: 46,
+      vide: { presque: false, jusqua: dans(1) }
+    },
+    {
+      fournisseur: 'claude',
+      compte: 'fixture-relais',
+      nom: 'relais@exemple.fr',
+      cinqHeures: 37,
+      septJours: 82,
+      relais: true
+    },
+    {
+      fournisseur: 'codex',
+      compte: 'fixture-presque-vide',
+      nom: 'presque-vide@exemple.fr',
+      cinqHeures: 58,
+      septJours: 3,
+      vide: { presque: true, jusqua: dans(50) }
+    },
+    { fournisseur: 'agy', compte: 'fixture-non-mesure', nom: 'non-mesure@exemple.fr' }
+  ]
 }
 
 export function registerModelsIpc({
@@ -126,6 +160,13 @@ export function registerModelsIpc({
       return result
     }
   )
+  // La marge de CHAQUE compte, et celui qui a servi au dernier appel du fil quand ce n'est pas le sien.
+  ipcMain.handle('os:models:marges', async (event, fil?: unknown): Promise<MargeDuCompte[]> => {
+    assertTrustedRendererSender(event, 'Marge des comptes')
+    const idDuFil = fil === undefined ? undefined : guardString(fil, 'fil')
+    if (isolatedTestInstance) return margesDeTest()
+    return margesDesComptes(await os.registry.etatDesComptes(idDuFil), Date.now())
+  })
   ipcMain.handle('os:models:quotas', async (event, force = false, compteDuFil?: unknown) => {
     assertTrustedRendererSender(event, 'Model quotas')
     if (typeof force !== 'boolean') throw new Error('Option de rafraîchissement invalide')

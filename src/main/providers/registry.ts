@@ -140,6 +140,9 @@ export interface RelaisDeComptes {
   amenerLaSession: (compte: string, opts: SendOptions) => Promise<SuiviDeSession>
 }
 
+/** Le compte qui a servi à la place de celui du fil. */
+type CompteDeRelais = Pick<Cible, 'fournisseur' | 'compte'>
+
 /** Ce que les comptes déjà essayés pour un appel ont coûté et produit : le suivant ne l'efface pas. */
 interface Acquis {
   usage?: Usage
@@ -226,6 +229,9 @@ export class ProviderRegistry {
 
   /** Les modèles à leur limite, par compte : le compte, lui, reste ouvert aux autres modèles. */
   private readonly limitesDeModele = new Map<string, CompteMesure & { oublieeA: number }>()
+
+  /** Les fils dont le dernier appel est parti sur un autre compte que le leur, et ce compte. */
+  private readonly relaisDesFils = new Map<string, CompteDeRelais>()
 
   /**
    * LE MUR TOMBE TOUT SEUL À L'HEURE QU'IL A LUI-MÊME ANNONCÉE.
@@ -398,20 +404,51 @@ export class ProviderRegistry {
     return [...murs, ...this.limitesDeModele.values()]
   }
 
-  /** Les comptes où cet appel pourrait partir, et leur marge. Une mesure plus récente qu'un mur le lève. */
-  private async comptesPossibles(
-    relais: RelaisDeComptes,
-    depart: Cible
-  ): Promise<readonly CompteMesure[]> {
-    const comptes = (await relais.relever()).filter(
-      // agy n'a qu'une session pour tout le poste : seul son compte actif peut servir, et à lui seul.
-      ({ fournisseur, compte }) =>
-        fournisseur !== 'agy' || (depart.fournisseur === 'agy' && compte === depart.compte)
-    )
+  /** Tous les comptes branchés et leur marge. Une mesure plus récente qu'un mur le lève. */
+  private async comptesReleves(): Promise<readonly CompteMesure[]> {
+    const comptes = (await this.relais?.relever()) ?? []
     for (const { fournisseur, compte, fenetres, mesureLe } of comptes) {
       if (fenetres) this.leverMurSiQuotaMesure(fournisseur, compte, fenetres, mesureLe)
     }
     return comptes
+  }
+
+  /** Les comptes où cet appel pourrait partir. */
+  private async comptesPossibles(depart: Cible): Promise<readonly CompteMesure[]> {
+    return (await this.comptesReleves()).filter(
+      // agy n'a qu'une session pour tout le poste : seul son compte actif peut servir, et à lui seul.
+      ({ fournisseur, compte }) =>
+        fournisseur !== 'agy' || (depart.fournisseur === 'agy' && compte === depart.compte)
+    )
+  }
+
+  /**
+   * Ce que la fenêtre de quota montre : les mêmes comptes et les mêmes refus que ceux qui décident d'un
+   * relais. Une autre lecture pourrait dire « libre » d'un compte que le prochain appel écartera.
+   */
+  async etatDesComptes(fil?: string): Promise<{
+    comptes: readonly CompteMesure[]
+    refus: readonly CompteMesure[]
+    relais?: CompteDeRelais
+  }> {
+    const comptes = await this.comptesReleves()
+    return {
+      comptes,
+      refus: this.refusConnus(),
+      relais: fil ? this.relaisDesFils.get(fil) : undefined
+    }
+  }
+
+  /**
+   * Un appel au compte imposé rejoue un relais déjà noté ici : il ne l'efface pas. Sans cela, la suite
+   * partie sur ChatGPT passerait pour un appel ordinaire, son compte imposé étant son propre départ.
+   */
+  private noterLeRelais(opts: SendOptions, depart: Cible, { fournisseur, compte }: Cible): void {
+    const fil = filDeLAppel(opts)
+    if (!fil) return
+    if (fournisseur !== depart.fournisseur || compte !== depart.compte) {
+      this.relaisDesFils.set(fil, { fournisseur, compte })
+    } else if (!opts.compteImpose) this.relaisDesFils.delete(fil)
   }
 
   /**
@@ -746,8 +783,7 @@ export class ProviderRegistry {
       // des échecs réels, dont 285 après le correctif qui nommait la cause sans fermer la porte).
       // Sans compte, la marge du fournisseur n'est pas mesurée : on ne relève qu'une fois refusé.
       const aRelever = compte !== undefined || refuses.length > 0 || this.murDe(depart)
-      const comptes =
-        this.relais && aRelever ? await this.comptesPossibles(this.relais, depart) : []
+      const comptes = this.relais && aRelever ? await this.comptesPossibles(depart) : []
       let cible = this.prochaineCible(depart, comptes, essayees)
       if (!cible) {
         throw avecLAcquis(
@@ -769,6 +805,8 @@ export class ProviderRegistry {
       if (cleDeCible(cible) !== cleDeCible(quittee)) {
         this.annoncer(quittee, cible, motif ?? cible.raison, opts.onBascule)
       }
+      // Confié à un appelant qui ne rejoue pas, le relais n'aura pas lieu : rien à noter.
+      if (!confie || opts.onBascule) this.noterLeRelais(route.opts, depart, cible)
       if (confie) throw avecLAcquis(this.erreurDeRelais(depart, cible, refuses.at(-1)), acquis)
 
       quittee = cible

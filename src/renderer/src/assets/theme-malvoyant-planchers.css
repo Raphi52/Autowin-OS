@@ -764,7 +764,10 @@
 :root[data-theme^='malvoyant-'] .model-quota-tip,
 :root[data-theme^='malvoyant-'] .model-quota-tip-hint,
 :root[data-theme^='malvoyant-'] .model-quota-resets,
-:root[data-theme^='malvoyant-'] .model-quota-reset button {
+:root[data-theme^='malvoyant-'] .model-quota-reset button,
+:root[data-theme^='malvoyant-'] .marges-des-comptes,
+:root[data-theme^='malvoyant-'] .model-quota-popover .marges-des-comptes small,
+:root[data-theme^='malvoyant-'] .marges-des-comptes .marges-des-comptes-non-mesure {
   font-size: 13px;
 }
 
