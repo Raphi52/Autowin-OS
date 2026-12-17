@@ -145,8 +145,7 @@ export function ChatView({
     const minuteur = window.setTimeout(() => setIdentifiantCopie(null), 1500)
     return () => window.clearTimeout(minuteur)
   }, [identifiantCopie])
-  // VERSION TÉLÉPHONE : la liste des conversations devient un tiroir par-dessus le fil,
-  // ouvert par le bouton ☰ de l'en-tête (affichage-session.css) ; choisir un fil le referme.
+  // Le rail et le ☰ du téléphone partagent la fermeture à l'ouverture d'un fil.
   const [listeTelOuverte, setListeTelOuverte] = useState(false)
   const [messages, setMessages] = useState<Msg[]>([])
   /** Le fil courant pour la carte du fil, dont le clic peut attendre quelques images. */
@@ -1591,11 +1590,13 @@ export function ChatView({
     setSaisieCategorie, liensDeLots, relirePlansRef, planDuFilOuvert, ongletDuFilOuvert,
     filsDesBureaux, questionsDesLots, openRunsCount, visibleLiveRuns,
     messagesUtilisateurAvantDebut, filRendu, rendreLignesListe, lignesAffichables, avisApp,
+    indexVolet, rendreLigne,
     exporterFil, importerFil, envoyerFilAUnCollegue, importerChezMoi
   } = useListeDesConversations({
     active, activeDirectiveReceiptsByMessage, activeId, annulerEnvoi, answerAsk, appNotice,
     basculerDansMosaique, basculerGroupe, busy, busyConversations, conversationDateOrder,
     conversationHits, conversationsVues, convQuery, convs, convSelectionMode, convStatusFilter,
+    marquerConversationVue, resumePilotTurn,
     convViewMode, correspondancesContenu, doitAutoLancerCandidats, dossierParDefaut,
     dossiersMemorises, groupesReplies, handleFork, handleModifier, handleRevenir, isActive, langue,
     liveRuns, loadConv, memoriserDossier, messages, mosaicIds, onInspectTurn, oublierNouveaute,
@@ -1635,6 +1636,12 @@ export function ChatView({
           rendu long sous `vue-chat-<zone>`, par le canal existant de `gels.jsonl`. */}
       {/* ---- Panneau gauche : conversations ---- */}
       <PanneauDesConversations
+        volet={{
+          index: indexVolet,
+          ouvert: listeTelOuverte,
+          rendreLigne,
+          choisirDossier: (chemin) => appliquerRangement({ conv: null }, chemin)
+        }}
         activeId={activeId}
         cleRepriseQuota={cleRepriseQuota}
         convDensity={convDensity}
@@ -1731,6 +1738,7 @@ export function ChatView({
         )}
       <div
         className="conv-pane-resizer"
+        style={{ '--largeur-liste': `${conversationsPaneWidth}px` } as React.CSSProperties}
         role="separator"
         aria-label={texteFil('liste.redimensionner')}
         aria-orientation="vertical"

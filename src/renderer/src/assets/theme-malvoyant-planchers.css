@@ -1182,6 +1182,17 @@
   font-size: 13px;
 }
 
+/* components/VoletConversations.css — tailles */
+:root[data-theme^='malvoyant-'] .volet-nom,
+:root[data-theme^='malvoyant-'] .volet-pastille,
+:root[data-theme^='malvoyant-'] .volet-rubrique b,
+:root[data-theme^='malvoyant-'] .volet-entete span,
+:root[data-theme^='malvoyant-'] .volet-detail,
+:root[data-theme^='malvoyant-'] .volet-action,
+:root[data-theme^='malvoyant-'] .volet-rubrique {
+  font-size: 13px;
+}
+
 /* components/WorkflowCanvas.css — tailles */
 :root[data-theme^='malvoyant-'] .wf-kicker,
 :root[data-theme^='malvoyant-'] .wf-hint,

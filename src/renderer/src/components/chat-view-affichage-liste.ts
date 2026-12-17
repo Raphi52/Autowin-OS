@@ -78,7 +78,7 @@ export function useAffichageDeLaListe(ctx: AffichageDeLaListeCtx) {
   }, [convDensity])
   const [conversationsPaneWidth, setConversationsPaneWidth] = useState(() => {
     const saved = Number(window.localStorage.getItem('autowin.chat.conversationsPaneWidth'))
-    return clampConversationPaneWidth(Number.isFinite(saved) && saved > 0 ? saved : 232)
+    return clampConversationPaneWidth(Number.isFinite(saved) && saved > 0 ? saved : 352)
   })
   return {
     mosaicIds,

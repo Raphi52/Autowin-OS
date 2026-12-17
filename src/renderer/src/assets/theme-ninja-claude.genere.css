@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs ninja-claude -- ne pas modifier a la main.
    Theme « Ninja Claude » : couleurs ecrites en dur, transposees vers la palette de Claude
    (or et rose -> terracotta, cyan, violets et gris bleutes -> gris chauds, noirs de fond -> #1f1e1d / #262624).
-   935 regles, 1307 declarations. Voir genererNinjaClaude.
+   936 regles, 1308 declarations. Voir genererNinjaClaude.
    fix-ok: jamais edite a la main -- chaque reecriture vient d'une regeneration apres un changement mesure
    de genererNinjaClaude (AskDecision.css sorti de l'exclusion pour passer en terracotta ; palette recalee
    sur les captures --code-dev). Regeneration repetee = sortie identique (cmp = 0). */
@@ -2902,6 +2902,11 @@
 :root[data-theme='ninja-claude'] .riviere-verif-bouton {
     border: 1px solid rgba(52, 51, 47, 0.45);
     color: rgb(36, 35, 32)
+}
+
+/* ---- src/renderer/src/components/VoletConversations.css ---- */
+:root[data-theme='ninja-claude'] .volet-section .conv-item:not(.active, :hover) {
+    background: color-mix(in srgb, var(--text) 6%, transparent)
 }
 
 /* ---- src/renderer/src/components/WorkflowCanvas.css ---- */

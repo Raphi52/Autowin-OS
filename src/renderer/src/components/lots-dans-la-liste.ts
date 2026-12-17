@@ -41,7 +41,15 @@ export function etatDuFil(
       ...deriveConversationState({ busy: false, messageCount: 1, asksUser: true }),
       detail: traduireChatFilsEtLots('superConv.question.detail', langueCourante())
     }
-  return deriveConversationState({
+  return deriveConversationState(signauxDuFil(c, occupe, nonVue))
+}
+
+export function signauxDuFil(
+  c: Conv,
+  occupe: boolean,
+  nonVue: boolean
+): Parameters<typeof deriveConversationState>[0] {
+  return {
     busy: occupe,
     messageCount: c.messageCount ?? c.messages?.length ?? 0,
     lastMessageRole:
@@ -55,7 +63,7 @@ export function etatDuFil(
     // La conversation OUVERTE est lue par definition : elle ne doit jamais
     // s'afficher « non lue » sous les yeux de celui qui la regarde.
     unseen: nonVue
-  })
+  }
 }
 
 export interface ActiviteDesLots {
