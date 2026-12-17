@@ -1271,7 +1271,7 @@ export class AgyAdapter implements ProviderAdapter {
       if (arretDemande) return
       arretDemande = true
       try {
-        if (runSurvivable) killEscalate(enfant)
+        if (runSurvivable) killEscalate(enfant, { relais: runSurvivable.relais })
         else enfant.kill()
       } catch {
         /* déjà mort */

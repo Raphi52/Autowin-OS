@@ -23,7 +23,7 @@ function fakeAppServer(
     stdout,
     stderr,
     stdin,
-    pid: 42,
+    // Sans numéro : l'arrêt vise ce double, jamais un processus du poste.
     kill: vi.fn(() => true)
   })
   const requests: Array<Record<string, unknown>> = []

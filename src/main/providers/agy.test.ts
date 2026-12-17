@@ -929,7 +929,7 @@ describe('agy', () => {
       const child = new EventEmitter() as unknown as import('node:child_process').ChildProcess
       return {
         child,
-        pid: 9876,
+        pid: 9877, // non multiple de 4 : jamais un vrai processus Windows
         spawnToken: entree.runId ?? 'tok-mcp',
         journalPath: 'C:\\tmp\\agy-mcp.stdout.jsonl',
         survivable: true,

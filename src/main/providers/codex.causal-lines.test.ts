@@ -11,7 +11,7 @@ import { compteCodexDeTest } from './fixtures/compte-codex'
 vi.mock('../runs/survivable-spawn', () => ({
   spawnSurvivable: (input: { cwd: string }) => {
     const child = new EventEmitter() as EventEmitter & Record<string, unknown>
-    child.pid = 5152
+    child.pid = 5153 // non multiple de 4 : jamais un vrai processus Windows
     child.exitCode = null
     child.kill = () => true
     return {

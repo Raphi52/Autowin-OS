@@ -2551,7 +2551,7 @@ export class ClaudeCliAdapter implements ProviderAdapter {
 
     // Une interruption doit débloquer le lecteur même si le processus ne répond plus.
     const interrompre = (err: Error): void => {
-      killEscalate(child)
+      killEscalate(child, { relais: invocation.relay })
       flux.erreur ??= err
       arreterGuetSortie?.()
       delais.fermer()
@@ -2583,7 +2583,7 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       () => {
         if (childClosed || done) return
         delais.fermer()
-        killEscalate(child)
+        killEscalate(child, { relais: invocation.relay })
         arreterGuetSortie?.()
         done = true
         wake()

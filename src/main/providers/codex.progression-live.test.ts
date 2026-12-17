@@ -7,7 +7,7 @@ const flux = vi.hoisted(() => ({ lignes: [] as Array<Record<string, unknown>> })
 vi.mock('../runs/survivable-spawn', () => ({
   spawnSurvivable: () => {
     const child = new EventEmitter() as EventEmitter & Record<string, unknown>
-    child.pid = 5252
+    child.pid = 5253 // non multiple de 4 : jamais un vrai processus Windows
     child.exitCode = null
     child.kill = () => true
     return {

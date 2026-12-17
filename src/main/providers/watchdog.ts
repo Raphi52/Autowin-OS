@@ -44,42 +44,58 @@ export function resolveProviderTimeoutMs(explicit: number | undefined, fallback:
     : fallback
 }
 
+interface ProcessusATuer {
+  kill: (signal?: NodeJS.Signals) => boolean
+  exitCode?: number | null
+  signalCode?: NodeJS.Signals | null
+  pid?: number
+}
+
+const estSorti = (child: ProcessusATuer): boolean =>
+  (child.exitCode !== null && child.exitCode !== undefined) || Boolean(child.signalCode)
+
+function tuerDeForce(child: ProcessusATuer): void {
+  try {
+    if (!estSorti(child)) child.kill('SIGKILL')
+  } catch {
+    /* déjà mort / non killable */
+  }
+}
+
 /**
- * Tue un process en ESCALADE : SIGTERM d'abord (arrêt propre), puis SIGKILL après un délai de grâce
- * s'il n'a pas rendu la main (zombie / SIGTERM ignoré). Best-effort, ne throw jamais. Le timer de
- * grâce est unref → ne retient pas l'event loop.
+ * Tue un CLI de provider et tout ce qu'il a lancé. Best-effort, ne throw jamais.
+ *
+ * Un CLI est un ARBRE (shim npm → node → outils shell, serveurs MCP). Sous Windows `SIGTERM` n'est pas
+ * « doux » : il termine la racine sur-le-champ, et `taskkill` ne retrouve plus l'arbre d'une racine
+ * morte. Qui coupe cet arbre dépend donc du lancement :
+ *
+ *  - PAR LE RELAIS (`relais`) : la racine d'abord. Le relais mort, son Job Object emporte tout l'arbre
+ *    en une quinzaine de millisecondes. Passer par `taskkill` laisserait l'agent agir ~0,4 s de plus, et
+ *    bien davantage sur un poste saturé.
+ *  - EN DIRECT sous Windows : `taskkill /T` d'abord, tant que la racine vit. Elle n'est visée seule
+ *    qu'ensuite, s'il a échoué. Sans cela ses enfants travaillaient encore après le Stop.
+ *
+ * AILLEURS : SIGTERM (arrêt propre), puis SIGKILL après un délai de grâce. Le timer de grâce est
+ * unref → ne retient pas l'event loop.
  */
 export function killEscalate(
-  child: {
-    kill: (signal?: NodeJS.Signals) => boolean
-    killed?: boolean
-    exitCode?: number | null
-    pid?: number
-  },
-  tuerArbreDuProcess: (pid: number) => void = tuerArbreSansAttendre
+  child: ProcessusATuer,
+  {
+    relais = false,
+    tuerArbre = tuerArbreSansAttendre
+  }: { relais?: boolean; tuerArbre?: (pid: number) => Promise<void> } = {}
 ): void {
+  if (estSorti(child)) return
+  if (process.platform === 'win32' && child.pid && !relais) {
+    void tuerArbre(child.pid).finally(() => tuerDeForce(child))
+    return
+  }
   try {
     child.kill('SIGTERM')
   } catch {
     /* déjà mort / non killable */
   }
-  const grace = setTimeout(() => {
-    try {
-      if (child.exitCode !== null && child.exitCode !== undefined) return
-      child.kill('SIGKILL')
-      /*
-       * WINDOWS : `child.kill()` ne tue QUE le process direct — Node appelle `TerminateProcess` sur
-       * lui seul. Un CLI de provider est un ARBRE (shim npm → node → outils shell, serveurs MCP) :
-       * le fils meurt, ses enfants continuent d'écrire, et le Stop de l'utilisateur ne stoppe donc
-       * rien du travail réel. Seul `taskkill /T /F` vise l'arbre. Il part hors du fil principal : en
-       * synchrone, il figeait la fenêtre à chaque arrêt.
-       */
-      if (child.pid) tuerArbreDuProcess(child.pid)
-    } catch {
-      /* best-effort */
-    }
-  }, KILL_GRACE_MS)
-  unref(grace)
+  unref(setTimeout(() => tuerDeForce(child), KILL_GRACE_MS))
 }
 
 /**

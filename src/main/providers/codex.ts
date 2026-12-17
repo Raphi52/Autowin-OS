@@ -856,11 +856,12 @@ async function executerCodex(
           : undefined
     })
     const child = run.child
+    const arreterCli = (): void => killEscalate(child, { relais: run.relais })
     let coupe = false
     arreterVeille = gardes.surveillerCoupe((erreur) => {
       if (erreur) reject(erreur)
       else coupe = true
-      killEscalate(child)
+      arreterCli()
     })
     const childPid = child.pid
     if (childPid) {
@@ -898,7 +899,7 @@ async function executerCodex(
     const watchdog = createStreamWatchdog({
       inactivityMs: SUBAGENT_INACTIVITY_MS,
       onTrip: (reason) => {
-        killEscalate(child)
+        arreterCli()
         // Ne pas jeter ce qui a déjà été produit : mesuré le 2026-08-12, un appel de
         // 21 minutes a été tué après 5 min de silence, emportant texte, preuves et usage déjà
         // accumulés. Le watchdog reste souverain sur la MORT du process, pas sur la destruction
@@ -919,11 +920,11 @@ async function executerCodex(
       }
     })
     execution.registerTermination?.((reason) => {
-      killEscalate(child)
+      arreterCli()
       reject(new Error(reason))
     })
     opts.signal?.addEventListener('abort', () => {
-      killEscalate(child)
+      arreterCli()
       // La RAISON de l'abort vient du superviseur (« budget duree depasse », « Budget USD
       // depasse », …) et le tampon porte le dernier evenement d'erreur du provider. Les jeter
       // laissait l'utilisateur — et l'agent — devant « annulé » sans cause (mesure du 2026-08-18).

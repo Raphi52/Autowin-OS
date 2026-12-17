@@ -64,6 +64,8 @@ export interface SurvivableRun {
   completionPath?: string
   /** Vrai si ce run continue de produire même l'app fermée. */
   survivable: boolean
+  /** Vrai quand `child` est le relais Windows : sa mort coupe aussitôt tout l'arbre du CLI. */
+  relais?: boolean
   /** Suit la sortie ligne par ligne. En mode dégradé, lit le pipe stdout. */
   tail(onLine: (line: string) => void, options?: TailOptions): Promise<TailResult>
   /** Referme le fd du journal côté parent (le processus garde le sien). */
@@ -652,6 +654,7 @@ export function spawnSurvivable(input: SurvivableSpawnInput): SurvivableRun {
     diagnosticPath: journal?.diagnosticPath,
     completionPath: journal?.completionPath,
     survivable: journal !== undefined,
+    relais: invocation.relay,
     release,
     tail: async (onLine, options = {}) => {
       if (journal) return tailJsonLines(journal.path, onLine, options)

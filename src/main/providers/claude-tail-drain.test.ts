@@ -14,7 +14,7 @@ vi.mock('node:child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:child_process')>()),
   spawn: () => {
     const child = new EventEmitter() as EventEmitter & Record<string, unknown>
-    child.pid = 5252
+    child.pid = 5253 // non multiple de 4 : jamais un vrai processus Windows
     child.exitCode = null
     child.stdout = new EventEmitter()
     child.stderr = new EventEmitter()
