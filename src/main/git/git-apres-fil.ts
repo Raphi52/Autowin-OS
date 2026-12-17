@@ -9,8 +9,10 @@ import {
 import { estComposeSansLUtilisateur } from './depot-cite-dans-le-message'
 import { commitInterditDans, envoiInterditDans } from './interdiction-d-envoi'
 import { lireSaisies, type SaisieJournalisee } from '../store/journal-saisie'
+import { refusDeclare } from './refus-declare'
 import { anciennesReprises, type MessageDuFil } from './reprises-du-fil'
 import { deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
+import { laPlusLarge, type InterdictionDeclaree } from '../../shared/ligne-besoin'
 import type { StatutDuPlan } from '../../shared/plan-de-lots'
 import type { IssueDePasse } from './git-apres-fil-sans-tour'
 import type { AutoCloseReport, CommitLocal, GitRunner } from '../runs/run-autoclose'
@@ -212,7 +214,7 @@ export function publicationInterditeDans(textes: readonly string[]): boolean {
 }
 
 /** Ce que ces messages interdisent : tout commit, ou seulement l'envoi vers le distant. */
-function interditDans(textes: readonly string[]): 'commit' | 'envoi' | undefined {
+function interditDans(textes: readonly string[]): InterdictionDeclaree | undefined {
   // « sans `git push` » interdit l'envoi. La commande citée seule ne constitue pas une demande.
   const lus = textes.map((texte) =>
     horsCitations(texte.replace(/`((?:git\s+)?(?:commit|push))`/giu, '$1'))
@@ -253,6 +255,8 @@ interface ParolesDuFil {
   humaines: string[]
   /** Tout ce qui a lancé un tour, sauf une suggestion du mode auto. Le dernier est le tour jugé. */
   tours: string[]
+  /** Le refus que l'agent a compris dans un message de la personne et déclaré (`refus-declare.ts`). */
+  declare?: InterdictionDeclaree
 }
 
 /** Le journal note l'origine d'un envoi depuis cette mise à jour, le 12/10/2026. */
@@ -283,22 +287,28 @@ function originesDuJournal(
 ): {
   origines: Map<string, (OrigineDeSaisie | undefined)[]>
   humaines: string[]
+  /** Les consignes envoyées pendant un tour par le mode auto : un clic automatique n'est pas la personne. */
+  consignesAutomatiques: Set<string>
 } {
   const origines = new Map<string, (OrigineDeSaisie | undefined)[]>()
   const humaines: string[] = []
+  const consignesAutomatiques = new Set<string>()
   for (const saisie of lireSaisies(fil, undefined, Infinity)) {
     if (rejouees.has(saisie)) continue
     const { texte, voie } = saisie
     const origine = origineDe(saisie)
     // Une orientation ou une frappe sortie de l'historique reste une décision de la personne.
     if (!origine && texteDuTour(texte)) humaines.push(texte)
-    if (voie === 'orientation') continue
     const cle = texte.trim()
+    if (voie === 'orientation') {
+      if (origine) consignesAutomatiques.add(cle)
+      continue
+    }
     const suite = origines.get(cle) ?? []
     suite.push(origine)
     origines.set(cle, suite)
   }
-  return { origines, humaines }
+  return { origines, humaines, consignesAutomatiques }
 }
 
 /**
@@ -309,7 +319,10 @@ function parolesDuFil(os: SourcePublication, fil: string, courante?: string): Pa
   const conversation = os.conversations.get(fil)
   if (!conversation) return { humaines: [], tours: [] }
   const reprises = anciennesReprises(fil, conversation.messages)
-  const { origines, humaines } = originesDuJournal(fil, new Set(reprises.values()))
+  const { origines, humaines, consignesAutomatiques } = originesDuJournal(
+    fil,
+    new Set(reprises.values())
+  )
   // chat_send peut envoyer un texte libre sans en-tête. beginTurn conserve l'origine sur
   // la réponse liée, y compris si un avis ou une orientation s'intercale ensuite.
   const horsChat = new Set(
@@ -327,6 +340,7 @@ function parolesDuFil(os: SourcePublication, fil: string, courante?: string): Pa
   // L'historique peut être tronqué à gauche. Apparier depuis la fin, une occurrence à la fois.
   const tours: string[] = []
   const horsJournal: string[] = []
+  const humains = new Set<MessageDuFil>()
   for (const message of messages.reverse()) {
     const { content, automatique, messageId } = message
     // Sans saisie pour dire qui a écrit, la signature du mode auto est la seule preuve d'auteur.
@@ -337,18 +351,24 @@ function parolesDuFil(os: SourcePublication, fil: string, courante?: string): Pa
     }
     // Donnée pendant un tour : elle n'en lance aucun, et ne consomme pas la saisie d'un texte identique.
     if (message.orientation) {
-      if (!signe && texteDuTour(content) && !estComposeSansLUtilisateur(content))
-        horsJournal.push(content)
+      if (signe || estComposeSansLUtilisateur(content)) continue
+      if (!consignesAutomatiques.has(content.trim())) humains.add(message)
+      if (texteDuTour(content)) horsJournal.push(content)
       continue
     }
     const suite = origines.get(content.trim())
     const connue = Boolean(suite?.length)
     const origine = suite?.pop()
+    if (connue ? !origine : !signe && !estComposeSansLUtilisateur(content)) humains.add(message)
     if (origine === 'mode-auto' || (signe && !connue) || !texteDuTour(content)) continue
     tours.push(content)
     if (!connue && !estComposeSansLUtilisateur(content)) horsJournal.push(content)
   }
-  return { tours: tours.reverse(), humaines: [...horsJournal.reverse(), ...humaines] }
+  return {
+    tours: tours.reverse(),
+    humaines: [...horsJournal.reverse(), ...humaines],
+    declare: refusDeclare(conversation.messages, humains)
+  }
 }
 
 type Motif = Exclude<
@@ -393,8 +413,8 @@ export interface AutorisationDuFil {
   refus?: string
   /** Pourquoi rien n'entre non plus dans la branche locale. Un « sans push » seul ne le pose pas. */
   refusLocal?: string
-  /** L'interdiction écrite par l'utilisateur, quel que soit l'état des réglages. */
-  interdit?: 'commit' | 'envoi'
+  /** L'interdiction de l'utilisateur, lue dans ses mots ou déclarée par l'agent, réglages mis à part. */
+  interdit?: InterdictionDeclaree
 }
 
 /**
@@ -424,7 +444,7 @@ export function autorisationDuFil(
     demandesDuFil,
     lancePar
   }
-  const interdit = interditDans(demandesDuFil)
+  const interdit = laPlusLarge(interditDans(demandesDuFil), locales.declare, chef?.declare)
   const refus = motifDeRefus(tour, interdit !== undefined)
   const refusLocal = motifDeRefus(tour, interdit === 'commit')
   return {

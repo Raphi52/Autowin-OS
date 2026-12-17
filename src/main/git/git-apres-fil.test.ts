@@ -43,7 +43,7 @@ import { creerPlan, lirePlanDeLots, promptDuLot, type PlanDeLots } from '../../s
 
 // Le journal des saisies du poste n'a rien à dire sur des fils inventés.
 const saisies = vi.hoisted(() =>
-  vi.fn((): { texte: string; origine?: string; ts?: number }[] => [])
+  vi.fn((): { texte: string; origine?: string; ts?: number; voie?: string }[] => [])
 )
 vi.mock('../store/journal-saisie', async (importer) => ({
   ...(await importer<typeof import('../store/journal-saisie')>()),
@@ -444,6 +444,157 @@ describe('autorisationDuFil — qui a parlé', () => {
     expect(autorisationDuFil(source({ fil: ['Corrige', '/git'] }), 'fil').refus).toBeUndefined()
     const interdit = source({ fil: ['Corrige sans push', '/git'] })
     expect(autorisationDuFil(interdit, 'fil').refus).toMatch(/interdite/i)
+  })
+})
+
+describe('autorisationDuFil — le refus que l’agent a compris', () => {
+  type Source = Parameters<typeof autorisationDuFil>[0]
+  type Message = NonNullable<ReturnType<Source['conversations']['get']>>['messages'][number]
+  const DECLARE = 'C’est noté.\nAUTOWIN_BESOIN_V1: suite · envoi interdit'
+  const REFUS = 'La mise en ligne, c’est mon boulot.'
+  let rang = 0
+  /** Un échange tel que `beginTurn` le range : la réponse est liée à la demande. */
+  const echange = (demande: string, texte: string, reponse: Partial<Message> = {}): Message[] => {
+    const n = ++rang
+    return [
+      { role: 'user', content: demande, messageId: `q${n}` },
+      {
+        role: 'assistant',
+        content: texte,
+        messageId: `r${n}`,
+        parentMessageId: `q${n}`,
+        turnId: `t${n}`,
+        status: 'completed',
+        runtime: { provider: 'claude', ouvertDepuisLeChat: true },
+        parts: [{ kind: 'text', text: texte }],
+        ...reponse
+      }
+    ]
+  }
+  const source = (fils: Record<string, Message[]>, chef?: string): Source => ({
+    autoCloseEnabled: () => true,
+    gitApresFilActif: () => true,
+    contextePublication: () => ({ chef }),
+    conversations: { get: (fil) => fils[fil] && { messages: fils[fil] } }
+  })
+  const interdit = (messages: Message[]): string | undefined =>
+    autorisationDuFil(source({ fil: messages }), 'fil').interdit
+  afterEach(() => saisies.mockReturnValue([]))
+
+  it('les règles de mots ratent bien cette phrase, sinon ce bloc ne prouve rien', () => {
+    expect(publicationInterditeDans([REFUS])).toBe(false)
+    expect(interdit(echange(REFUS, 'C’est noté.\nAUTOWIN_BESOIN_V1: suite'))).toBeUndefined()
+  })
+
+  it('« envoi interdit » laisse entrer en local, « commit interdit » garde aussi la copie', () => {
+    const envoi = autorisationDuFil(source({ fil: echange(REFUS, DECLARE) }), 'fil')
+    expect(envoi).toMatchObject({ interdit: 'envoi', refus: expect.stringMatching(/interdite/) })
+    expect(envoi.refusLocal).toBeUndefined()
+    const commit = autorisationDuFil(
+      source({ fil: echange(REFUS, DECLARE.replace('envoi', 'commit')) }),
+      'fil'
+    )
+    expect(commit).toMatchObject({
+      interdit: 'commit',
+      refus: expect.stringMatching(/interdite/),
+      refusLocal: expect.stringMatching(/commit interdit/)
+    })
+  })
+
+  it('ne peut que retenir : ni une ligne sans suffixe ni une déclaration plus faible ne lèvent rien', () => {
+    const suite = echange('Corrige aussi le titre', 'Fait.\nAUTOWIN_BESOIN_V1: suite')
+    expect(interdit([...echange(REFUS, DECLARE), ...suite])).toBe('envoi')
+    expect(interdit(echange('Corrige sans commit ni push', DECLARE))).toBe('commit')
+    expect(
+      interdit([
+        ...echange(REFUS, DECLARE.replace('envoi', 'commit')),
+        ...echange('Le push attendra', DECLARE)
+      ])
+    ).toBe('commit')
+    // Écrit par l'utilisateur, le refus tient même si l'agent n'a rien déclaré.
+    expect(interdit(echange('Corrige, sans push', 'Fait.\nAUTOWIN_BESOIN_V1: suite'))).toBe('envoi')
+  })
+
+  const signee = "Continue (Mode auto — dernière demande de l'utilisateur : « Corrige ». Suite)"
+  const ordre = promptDOrdre({ id: 'msg-1', de: 'conv-8', texte: 'Finis.' })
+  const reveil =
+    'RÉVEIL DU PLAN DE LOTS « Refonte » (plan-1) — message de l’app, pas de l’utilisateur.'
+  it.each([
+    ['une suggestion signée du mode auto', echange(signee, DECLARE)],
+    ['un ordre d’un autre agent', echange(ordre, DECLARE)],
+    ['un réveil écrit par l’app', echange(reveil, DECLARE)],
+    ['un tour de réparation', echange(composerPromptDeReparation('Conflit'), DECLARE)],
+    [
+      'un texte libre envoyé par chat_send',
+      echange('Continue', DECLARE, { runtime: { provider: 'claude' } })
+    ]
+  ])('ne compte pas après %s', (_cas, messages) => {
+    expect(interdit([...echange('Corrige', 'Fait.'), ...messages])).toBeUndefined()
+  })
+
+  it('ne compte pas après un envoi du mode auto que seul le journal des saisies désigne', () => {
+    const messages = [...echange('Corrige', 'Fait.'), ...echange('Continue', DECLARE)]
+    saisies.mockReturnValue([{ texte: 'Corrige' }, { texte: 'Continue', origine: 'mode-auto' }])
+    expect(interdit(messages)).toBeUndefined()
+    saisies.mockReturnValue([{ texte: 'Corrige' }, { texte: 'Continue', origine: 'redemarrage' }])
+    expect(interdit(messages)).toBeUndefined()
+    saisies.mockReturnValue([{ texte: 'Corrige' }, { texte: 'Continue' }])
+    expect(interdit(messages)).toBe('envoi')
+  })
+
+  it.each([
+    ['coupée', { status: 'interrupted' }],
+    ['arrêtée', { status: 'cancelled' }],
+    ['en échec', { status: 'failed' }],
+    ['encore en cours', { status: 'streaming' }],
+    ['écrite par l’app, sans tour', { turnId: undefined }]
+  ] satisfies [string, Partial<Message>][])('une réponse %s ne compte pas', (_cas, reponse) => {
+    expect(interdit(echange(REFUS, DECLARE, reponse))).toBeUndefined()
+  })
+
+  it('un bloc de code ou un résultat d’outil qui cite la ligne ne compte pas', () => {
+    expect(interdit(echange(REFUS, '```\n' + DECLARE + '\n```'))).toBeUndefined()
+    const outil = echange(REFUS, 'Lu.', {
+      content: DECLARE,
+      parts: [
+        { kind: 'action', name: 'Read', ok: true, data: DECLARE },
+        { kind: 'text', text: 'Lu.' }
+      ]
+    })
+    expect(interdit(outil)).toBeUndefined()
+  })
+
+  it('une consigne tapée pendant un tour du mode auto est un message humain, pas un clic automatique', () => {
+    const [auto, reponse] = echange(signee, DECLARE)
+    const consigne = { role: 'user', content: REFUS, orientation: true as const, messageId: 'o' }
+    expect(interdit([auto, consigne, reponse])).toBe('envoi')
+    expect(interdit([auto, reponse, consigne])).toBe('envoi')
+    saisies.mockReturnValue([{ texte: REFUS, origine: 'mode-auto', voie: 'orientation' }])
+    expect(interdit([auto, consigne, reponse])).toBeUndefined()
+  })
+
+  it('la suite d’un tour coupé répond toujours à la personne', () => {
+    const [demande, coupee] = echange(REFUS, 'Je regarde', { status: 'interrupted' })
+    const [, reprise] = echange('', DECLARE, { parentMessageId: coupee.messageId })
+    expect(interdit([demande, coupee, reprise])).toBe('envoi')
+  })
+
+  it('une réponse refaite par l’app garde ce que la première avait déclaré', () => {
+    const refaite = echange(REFUS, 'Fait.', {
+      reponsesRemplacees: [{ rang: 0, parts: [{ kind: 'text', text: DECLARE }] }]
+    })
+    expect(interdit(refaite)).toBe('envoi')
+  })
+
+  it('pour un lot, celle du fil chef vaut aussi ; celle du lot après sa mission, non', () => {
+    const plan = planDUnLot()
+    const mission = promptDuLot(plan, plan.lots[0]!)
+    const libre = echange('Refais le panneau', 'Plan déposé.\nAUTOWIN_BESOIN_V1: nouveau')
+    const lot = (chef: Message[], fil: Message[]): string | undefined =>
+      autorisationDuFil(source({ chef, fil }, 'chef'), 'fil', { demande: mission }).refus
+    expect(lot(libre, echange(mission, 'Fait.'))).toBeUndefined()
+    expect(lot(echange(REFUS, DECLARE), echange(mission, 'Fait.'))).toMatch(/interdite/)
+    expect(lot(libre, echange(mission, DECLARE))).toBeUndefined()
   })
 })
 

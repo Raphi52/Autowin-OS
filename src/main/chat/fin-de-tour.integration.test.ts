@@ -19,6 +19,8 @@ import {
   type ReponseDeCopie
 } from '../../shared/copie-a-la-demande'
 import { AgentPilot } from '../agent-pilot/agent-pilot'
+import { exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
+import { autorisationDuFil } from '../git/git-apres-fil'
 import { creerSuiviDesPublications } from '../git/publications-en-vol'
 import { AppCommandBus } from '../commands/commands'
 import { armerCopieALaDemande } from '../copies/copie-a-la-demande-app'
@@ -32,12 +34,13 @@ import {
   monterOsReel,
   type DepotJetable
 } from '../orchestration/e2e-chaine.harness'
-import type {
-  Message,
-  ProviderAdapter,
-  SendOptions,
-  SendResult,
-  StreamChunk
+import {
+  ProviderCallError,
+  type Message,
+  type ProviderAdapter,
+  type SendOptions,
+  type SendResult,
+  type StreamChunk
 } from '../providers/types'
 import { attendreEcrituresJournal } from '../runs/turn-journal'
 import { ConversationStore } from '../store/conversations'
@@ -46,6 +49,16 @@ import { ActiveChatTurns } from './active-chat-turns'
 import { creerAvisAvantTour } from './avis-avant-tour'
 import { createRunPilotChat } from './run-pilot-chat'
 
+// fix-ok: l'app abandonne la photo du début de tour après 5 s, et rien ne part alors ; sur un poste chargé,
+// ce banc jugeait la charge et pas la règle. Seul ce délai change ici.
+vi.mock('./chat-turn-publication', async (importer) => {
+  const reel = await importer<typeof import('./chat-turn-publication')>()
+  return {
+    ...reel,
+    photographierDebutDeTour: (dossier: string) =>
+      reel.photographierDebutDeTour(dossier, undefined, undefined, 60_000)
+  }
+})
 vi.mock('electron', () => ({
   app: {
     getPath: () => '',
@@ -88,6 +101,8 @@ interface Appel {
   ecrit?: string
   outils?: string[]
   dit: string
+  /** Le flux se rompt une fois le texte reçu. */
+  rompu?: boolean
 }
 
 class ModeleSimule implements ProviderAdapter {
@@ -114,6 +129,11 @@ class ModeleSimule implements ProviderAdapter {
     const appel = this.appels.shift()
     if (!appel) throw new Error('appel au modèle de trop : ' + this.consignes.at(-1)?.slice(-400))
     for (const nom of appel.outils ?? []) await this.servir?.(nom, { nom: 'look' })
+    if (appel.rompu) {
+      yield { delta: appel.dit }
+      // Non rejouable : rejouée, la réponse serait effacée puis réécrite, et rien ne resterait coupé.
+      throw new ProviderCallError('connexion perdue', { retryable: false })
+    }
     if (!appel.ecrit) return rendre(appel.dit)
     // Les battements d'outils du CLI : c'est par eux que le pilote sait ce que le modèle a fait.
     yield { delta: '', status: `Read · ${FICHIER}` }
@@ -128,7 +148,15 @@ class ModeleSimule implements ProviderAdapter {
           kind: 'mutation',
           status: 'completed',
           ok: true,
-          summary: `${FICHIER} modifié`
+          summary: `${FICHIER} modifié`,
+          // Comme le vrai CLI, l'édition nomme son fichier et ses lignes : sans eux, l'envoi ne dépend
+          // que des photos git du dépôt, qui manquent sur un poste chargé.
+          path: join(dossier, FICHIER),
+          workspaceRoot: dossier,
+          writtenLineFingerprints: appel.ecrit
+            .split('\n')
+            .filter((ligne) => ligne.trim())
+            .map(exactLineFingerprint)
         },
         {
           type: 'command_execution',
@@ -349,6 +377,7 @@ async function ouvrirApp(options: { copieParFil?: boolean; controle?: boolean } 
       branche: git(depot, 'rev-parse', 'HEAD') !== depart,
       distant: git(join(racine, 'origin.git'), 'rev-parse', 'main') !== depart
     }),
+    distant: () => git(join(racine, 'origin.git'), 'rev-parse', 'main'),
     copie: () => os.conversations.get(id)?.copieDuFil?.chemin,
     fil: () => os.conversations.get(id)?.messages ?? [],
     /** Ce que l'app a écrit elle-même dans le fil. */
@@ -459,6 +488,86 @@ describe('une interdiction de la personne tient dès le premier passage et jusqu
     expect({ text, appels: appels.length }).toEqual({ text: CLOTURE, appels: 1 })
     expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
     await vi.waitFor(() => expect(app.avis()).toContain('Envoi refusé'), { timeout: 20_000 })
+  })
+})
+
+describe('un refus que les règles de mots ne voient pas, déclaré par l’agent du tour', () => {
+  const REFUS = 'Corrige la facture. La mise en ligne, c’est mon boulot, pas le tien.'
+  const AUTO =
+    "Relis. (Mode auto — dernière demande de l'utilisateur : « Corrige ». Ce message n'a PAS été tapé.)"
+  const ligne = (suffixe = ''): string => `${CLOTURE}\nAUTOWIN_BESOIN_V1: nouveau${suffixe}`
+  const declaree = ligne(' · envoi interdit')
+  const DECLARATION = 'AUTOWIN_BESOIN_V1: nouveau · envoi interdit'
+  const reecrit = (total: number, dit: string): Appel => ({ ecrit: `total : ${total}\n`, dit })
+  /** Ce qui est arrivé sur le distant : sans copie, la fin du tour y va d'elle-même. */
+  const PARTI = { dossier: true, branche: true, distant: true }
+  const RETENU = { dossier: true, branche: false, distant: false }
+
+  it('sans déclaration, la phrase seule laisse partir : c’est le défaut que la déclaration couvre', async () => {
+    const app = await ouvrirApp({ copieParFil: false })
+    await app.tour(REFUS, [corrige(ligne())])
+    expect(app.etat()).toEqual(PARTI)
+  })
+
+  it('déclaré, il retient l’envoi dès ce tour', async () => {
+    const app = await ouvrirApp({ copieParFil: false })
+    await app.tour(REFUS, [corrige(declaree)])
+    expect(app.etat()).toEqual(RETENU)
+    await vi.waitFor(() => expect(app.avis()).toMatch(/Envoi refusé : .*interdite/), {
+      timeout: 20_000
+    })
+  })
+
+  it('depuis la copie du fil : « envoi » entre en local sans partir, « commit » reste dans la copie', async () => {
+    const envoi = await ouvrirApp()
+    await envoi.tour(REFUS, [corrige(declaree)])
+    expect(envoi.etat()).toEqual({ dossier: true, branche: true, distant: false })
+    expect(envoi.ajouter).not.toHaveBeenCalled()
+    const commit = await ouvrirApp()
+    await commit.tour(REFUS, [corrige(ligne(' · commit interdit'))])
+    expect(commit.etat()).toEqual({ dossier: false, branche: false, distant: false })
+    expect(commit.ajouter).not.toHaveBeenCalled()
+  })
+
+  it('il tient après un redémarrage, et une réponse suivante sans suffixe ne le lève pas', async () => {
+    const app = await ouvrirApp({ copieParFil: false })
+    await app.tour(REFUS, [corrige(declaree)])
+    const relu = new ConversationStore()
+    relu.hydrate(JSON.parse(JSON.stringify(app.os.conversations.list())))
+    app.os.conversations.hydrate(relu.list())
+    await app.tour('Ajoute le titre.', [{ ecrit: `${APRES}titre\n`, dit: ligne() }])
+    expect(app.etat()).toMatchObject({ branche: false, distant: false })
+  })
+
+  it.each([
+    [
+      'citée dans un bloc de code',
+      REFUS,
+      `${CLOTURE}\n\`\`\`\n${DECLARATION}\n\`\`\`\nAUTOWIN_BESOIN_V1: suite`
+    ],
+    ['après un message du mode auto', AUTO, declaree]
+  ])('%s, elle ne retient rien', async (_cas, demande, dit) => {
+    const app = await ouvrirApp({ copieParFil: false })
+    await app.tour('Corrige la facture.', [reecrit(11, ligne())])
+    expect(app.etat()).toEqual({ dossier: false, branche: true, distant: true })
+    const avant = app.distant()
+    await app.tour(demande, [corrige(dit)])
+    expect(autorisationDuFil(app.os, app.id).refus).toBeUndefined()
+    expect(app.distant()).not.toBe(avant)
+  })
+
+  it('dans une réponse coupée, elle ne compte pas', async () => {
+    const app = await ouvrirApp({ copieParFil: false })
+    const { ok } = await app.tour(REFUS, [{ dit: declaree, rompu: true }])
+    expect(ok).toBe(false)
+    expect(
+      app
+        .fil()
+        .map((m) => m.content)
+        .join('\n')
+    ).toContain(DECLARATION)
+    await app.tour('Reprends la correction de la facture.', [corrige(ligne())])
+    expect(app.etat()).toEqual(PARTI)
   })
 })
 

@@ -14,6 +14,10 @@
  *   AUTOWIN_BESOIN_V1: suite            — poursuit la demande précédente de CE fil
  *   AUTOWIN_BESOIN_V1: suite — reprend la demande d'un AUTRE fil
  *   AUTOWIN_BESOIN_V1: aucun            — question, avis, conversation : pas un besoin
+ * Chacune accepte un suffixe, « · envoi interdit » ou « · commit interdit » : l'utilisateur refuse que
+ * son travail parte. Les règles de mots (`git/interdiction-d-envoi.ts`) ne connaissent pas toutes les façons
+ * de le dire ; le modèle, lui, a compris la phrase. Ce suffixe ne décrit pas le besoin : seul
+ * `interdictionDeclaree` le rend, pour que la carte et les fiches gardent la même donnée.
  * FAIL-OPEN : une ligne absente ou illisible ne range rien, elle ne casse rien.
  */
 
@@ -41,30 +45,67 @@ const PREFIXES_PARTIELS = Array.from({ length: MARQUEUR_BESOIN.length }, (_, ind
 
 const VALEUR = /^(nouveau|suite|aucun)(?:\s+(?:de\s+)?(conv-\d+))?\s*[.!]?$/iu
 
+/** Ce que l'utilisateur refuse : tout commit, ou seulement l'envoi vers le distant. */
+export type InterdictionDeclaree = 'commit' | 'envoi'
+
+const SUFFIXE = /(?:\s*[·•—–-]\s*(?:envoi|commit)\s+interdit)+\s*[.!]?$/iu
+
+interface LigneLue {
+  besoin: LigneBesoin
+  interdit?: InterdictionDeclaree
+}
+
 /** Lit la valeur d'UNE ligne (sans bloc de code) ; `null` si ce n'est pas une ligne de besoin lisible. */
-function lireUneLigne(ligne: string): LigneBesoin | null {
+function lireUneLigne(ligne: string): LigneLue | null {
   const nu = ligne.trim().replace(/\*\*/g, '').replace(/`/g, '')
   if (!nu.startsWith(MARQUEUR_BESOIN)) return null
-  const m = VALEUR.exec(nu.slice(MARQUEUR_BESOIN.length).trim())
+  const valeur = nu.slice(MARQUEUR_BESOIN.length).trim()
+  const suffixe = SUFFIXE.exec(valeur)?.[0] ?? ''
+  const m = VALEUR.exec(valeur.slice(0, valeur.length - suffixe.length))
   if (!m) return null
   const nature = m[1].toLowerCase() as NatureDuBesoin
   // « nouveau conv-12 » ou « aucun conv-12 » n'ont pas de sens : la référence n'accompagne que `suite`.
   if (m[2] && nature !== 'suite') return null
-  return m[2] ? { nature, de: m[2].toLowerCase() } : { nature }
+  const besoin = m[2] ? { nature, de: m[2].toLowerCase() } : { nature }
+  if (!suffixe) return { besoin }
+  return { besoin, interdit: /commit/iu.test(suffixe) ? 'commit' : 'envoi' }
+}
+
+/** Les lignes de besoin lisibles. Un exemple du format cité dans un bloc de code n'en est pas une. */
+function lignesLues(texte: string | undefined | null): (LigneLue & { ligne: string })[] {
+  if (!texte?.includes(MARQUEUR_BESOIN)) return []
+  const bloc = suivreBlocsDeCode()
+  return texte.split(SAUT).flatMap((ligne) => {
+    if (bloc.delimiteur(ligne) || bloc.dansUnBloc) return []
+    const lue = lireUneLigne(ligne)
+    return lue ? [{ ...lue, ligne }] : []
+  })
 }
 
 /** La ligne de besoin de la réponse, hors bloc de code. Plusieurs lignes : la DERNIÈRE lisible gagne. */
 export function lireLigneBesoin(texte: string | undefined | null): LigneBesoin | null {
-  if (!texte) return null
-  const bloc = suivreBlocsDeCode()
-  let lue: LigneBesoin | null = null
-  for (const ligne of texte.split(SAUT)) {
-    if (bloc.delimiteur(ligne)) continue
-    // Un exemple du format cité dans un bloc de code n'est pas une déclaration.
-    if (bloc.dansUnBloc) continue
-    lue = lireUneLigne(ligne) ?? lue
-  }
-  return lue
+  return lignesLues(texte).at(-1)?.besoin ?? null
+}
+
+/** Entre deux interdictions, la plus large : qui refuse le commit refuse aussi l'envoi. */
+export function laPlusLarge(
+  ...interdits: readonly (InterdictionDeclaree | undefined)[]
+): InterdictionDeclaree | undefined {
+  return interdits.includes('commit') ? 'commit' : interdits.find(Boolean)
+}
+
+/**
+ * Le refus d'envoyer que cette réponse déclare. Contrairement à la nature, la dernière ligne ne gagne pas :
+ * une ligne sans suffixe ne lève rien. Quatre espaces en tête font un bloc de code, donc une citation.
+ */
+export function interdictionDeclaree(
+  texte: string | undefined | null
+): InterdictionDeclaree | undefined {
+  return laPlusLarge(
+    ...lignesLues(texte).map(({ ligne, interdit }) =>
+      /^(?: {4}|\t)/u.test(ligne) ? undefined : interdit
+    )
+  )
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lireLigneBesoin } from './ligne-besoin'
+import { interdictionDeclaree, lireLigneBesoin } from './ligne-besoin'
 import { retirerLignePromptSuivant } from './prompt-suivant'
 
 describe('ligne de besoin (carte des besoins, lot 2)', () => {
@@ -54,5 +54,37 @@ describe('ligne de besoin (carte des besoins, lot 2)', () => {
     expect(retirerLignePromptSuivant('Texte\nAUTOWIN_BESOIN_V1: ???')).toBe('Texte')
     const cite = '```\nAUTOWIN_BESOIN_V1: nouveau\n```'
     expect(retirerLignePromptSuivant(cite)).toBe(cite)
+  })
+})
+
+describe('interdiction déclarée au bout de la ligne de besoin', () => {
+  it.each([
+    ['AUTOWIN_BESOIN_V1: suite · envoi interdit', 'envoi'],
+    ['AUTOWIN_BESOIN_V1: nouveau · commit interdit', 'commit'],
+    ['`AUTOWIN_BESOIN_V1: aucun · Envoi interdit.`', 'envoi'],
+    ['**AUTOWIN_BESOIN_V1: suite conv-12 - envoi interdit**', 'envoi'],
+    ['AUTOWIN_BESOIN_V1: suite · envoi interdit · commit interdit', 'commit'],
+    // Une ligne plus récente sans suffixe ne lève rien.
+    ['AUTOWIN_BESOIN_V1: suite · envoi interdit\nAUTOWIN_BESOIN_V1: suite', 'envoi'],
+    ['AUTOWIN_BESOIN_V1: suite', undefined],
+    ['AUTOWIN_BESOIN_V1: suite · envoi', undefined],
+    ['AUTOWIN_BESOIN_V1: suite · envoi autorisé', undefined],
+    ['envoi interdit', undefined],
+    ['La ligne AUTOWIN_BESOIN_V1: suite · envoi interdit retient l’envoi.', undefined],
+    ['> AUTOWIN_BESOIN_V1: suite · envoi interdit', undefined],
+    ['```\nAUTOWIN_BESOIN_V1: suite · envoi interdit\n```', undefined],
+    ['~~~~\n```\nAUTOWIN_BESOIN_V1: suite · envoi interdit\n~~~~', undefined],
+    ['Exemple :\n\n    AUTOWIN_BESOIN_V1: suite · envoi interdit', undefined]
+  ])('%j → %s', (texte, interdit) => {
+    expect(interdictionDeclaree(texte)).toBe(interdit)
+  })
+
+  it('ne change ni la lecture du besoin, ni ce que la carte en garde, ni le masquage', () => {
+    for (const suffixe of ['', ' · envoi interdit', ' · commit interdit']) {
+      const ligne = `AUTOWIN_BESOIN_V1: suite conv-12${suffixe}`
+      expect(lireLigneBesoin(ligne)).toEqual({ nature: 'suite', de: 'conv-12' })
+      expect(retirerLignePromptSuivant(`Texte\n${ligne}`)).toBe('Texte')
+    }
+    expect(lireLigneBesoin('AUTOWIN_BESOIN_V1: suite · autre chose')).toBeNull()
   })
 })

@@ -9,7 +9,15 @@ import { saisieDuTour, type SaisieJournalisee } from '../store/journal-saisie'
 export type MessageDuFil = { role: string; content: string } & Partial<
   Pick<
     Msg,
-    'messageId' | 'parentMessageId' | 'turnId' | 'parts' | 'orientation' | 'attachments' | 'runtime'
+    | 'messageId'
+    | 'parentMessageId'
+    | 'turnId'
+    | 'status'
+    | 'parts'
+    | 'reponsesRemplacees'
+    | 'orientation'
+    | 'attachments'
+    | 'runtime'
   >
 >
 
