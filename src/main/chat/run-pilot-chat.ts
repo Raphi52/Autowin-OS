@@ -328,7 +328,8 @@ function preparerHistorique(
     const pieces =
       m.role === 'user'
         ? piecesJointesPourLeModele(m.attachments, stocke?.attachments, {
-            messageCourant: rang === fenetre.length - 1
+            // Seul l'écran joint les pièces de la demande en cours ; une reprise les relit sur le disque.
+            messageCourant: rang === fenetre.length - 1 && tourRepris === undefined
           })
         : (m.attachments ?? [])
     const pourLeModele = parts?.length

@@ -21,6 +21,7 @@ import type { ExecutionDeCommande } from './commandes-du-tour'
 import type { EtatDuTour } from './etat-du-tour'
 import type { PilotEventVariant } from './evenements'
 import { commandResultSucceeded, motifDepotMemoireNonAbouti } from './issue-des-commandes'
+import { ajouterLesCaptures } from './pieces-jointes-du-fil'
 import { imageDOutilMontreeDansLeFil } from '../bureau/captures-de-bureau-cache'
 
 /**
@@ -254,6 +255,8 @@ export function appelsNatifsDuTour(entree: {
     const r = await execCommandTolerante(nom, args, (text) =>
       emit({ kind: 'action-progress', actionId, text })
     )
+    // La session en cours l'a reçue ; un compte qui prendrait la suite, non.
+    etat.capturesDuTour = ajouterLesCaptures(etat.capturesDuTour, r.attachments)
     let indexCapture = 0
     for (const piece of r.attachments ?? []) {
       if (piece.kind !== 'image' || !piece.content) continue

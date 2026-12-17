@@ -1,8 +1,9 @@
-// Pièces jointes reprises du fil : binaire lisible, ou repli sur la miniature. Sorties telles
-// quelles de agent-pilot.ts (lot 1).
+// Pièces jointes reprises du fil : binaire lisible, ou repli sur la miniature, et celles qui partent
+// avec le fil entier. Les premières sont sorties telles quelles de agent-pilot.ts (lot 1).
 import type { Message } from '../providers/types'
 
-type PieceJointeDuFil = NonNullable<Message['attachments']>[number] & { thumbnail?: string }
+type Pieces = NonNullable<Message['attachments']>
+type PieceJointeDuFil = Pieces[number] & { thumbnail?: string }
 
 /** Le binaire est-il REELLEMENT la ? Un `content` vide produirait un fichier vide chez le provider. */
 export function aPieceJointeLisible(piece: PieceJointeDuFil | undefined): boolean {
@@ -28,7 +29,9 @@ export function replierSurLaMiniature(
   if (!content) return undefined
   return {
     ...piece,
-    name: `${piece.name} (miniature — original non conserve)`,
+    // Coupé d'abord : avec la mention, un nom très long passerait la limite des pièces jointes et ferait
+    // échouer tout le tour.
+    name: `${piece.name.slice(0, 200)} (miniature — original non conserve)`,
     mimeType,
     kind: 'image',
     size: content.length,
@@ -37,6 +40,9 @@ export function replierSurLaMiniature(
 }
 
 const MAX_PIECES_JOINTES_DU_FIL = 8
+
+/** Dit au modèle qu'une pièce ne vient pas du message courant. */
+const JOINTE_AVANT = ' (jointe a un message precedent)'
 
 /** Au plus tant d'images remises au petit modèle de la compréhension : chacune se paie en lecture. */
 const MAX_IMAGES_DE_LA_DEMANDE = 4
@@ -119,7 +125,7 @@ export function piecesJointesDuFil(history: Message[]): NonNullable<Message['att
           ? lisible
           : {
               ...lisible,
-              name: `${lisible.name} (jointe a un message precedent)`,
+              name: `${lisible.name}${JOINTE_AVANT}`,
               // Le provider range les pieces par CE champ, pas par le nom (tour 1bf1ae63).
               provenance: 'message-precedent' as const
             }
@@ -133,4 +139,44 @@ export function piecesJointesDuFil(history: Message[]): NonNullable<Message['att
     }
   }
   return retenues
+}
+
+/** Garde la première de chaque pièce : même nom et même contenu, quelle que soit sa provenance. */
+function sansDoublon(pieces: Pieces): Pieces {
+  const nom = ({ name }: Pieces[number]): string =>
+    name.endsWith(JOINTE_AVANT) ? name.slice(0, -JOINTE_AVANT.length) : name
+  return pieces.filter(
+    (piece, rang) =>
+      pieces.findIndex((autre) => autre.content === piece.content && nom(autre) === nom(piece)) ===
+      rang
+  )
+}
+
+/**
+ * Les captures du tour, la plus récente d'abord, augmentées de celles qu'une commande vient de rendre.
+ * Bornées au plafond d'un envoi : au-delà, aucune ne repartirait, et un long tour en garderait des
+ * centaines en mémoire.
+ */
+export function ajouterLesCaptures(dejaRendues: Pieces, nouvelles: Pieces | undefined): Pieces {
+  if (!nouvelles?.length) return dejaRendues
+  return sansDoublon([...[...nouvelles].reverse(), ...dejaRendues]).slice(
+    0,
+    MAX_PIECES_JOINTES_DU_FIL
+  )
+}
+
+/**
+ * LES PIÈCES QUI PARTENT AVEC LE FIL ENTIER : le seul endroit qui les compose.
+ *
+ * Un fil renvoyé sans session part chez un modèle qui n'a rien vu du tour : sans elles, il lit « reprends la
+ * maquette » et « RÉSULTATS : capture prise », et ne reçoit ni maquette ni capture. Les pièces du message
+ * courant passent d'abord, puis les dernières captures, puis celles des messages passés : au-delà du
+ * plafond, c'est la plus éloignée de la demande qu'on laisse.
+ */
+export function piecesDuFilEntier(duFil: Pieces, captures: Pieces): Pieces {
+  return sansDoublon([
+    ...duFil.filter(({ provenance }) => !provenance),
+    ...captures,
+    ...duFil.filter(({ provenance }) => provenance)
+  ]).slice(0, MAX_PIECES_JOINTES_DU_FIL)
 }

@@ -340,7 +340,13 @@ export interface EtatDuTour {
    * devait retaper « go ». Une relance MECANIQUE, bornee a une fois, rend la main aux commandes.
    */
   commandeIllisibleRecoveryAvailable: boolean
+  /** Les captures que les commandes viennent de rendre : elles partent avec l'appel suivant. */
   commandAttachments: NonNullable<Message['attachments']>
+  /**
+   * Les captures du tour, la plus récente d'abord, outils directs compris. Elles ne vivent que dans la
+   * session qui les a reçues : le fil entier renvoyé sans elle les rejoint (`piecesDuFilEntier`).
+   */
+  capturesDuTour: NonNullable<Message['attachments']>
   // L'etat ENTIER part deja dans le premier message du tour : les iterations suivantes n'en
   // repoussent que le DELTA (voir `etat-diff.ts`).
   dernierEtatEnvoye: EtatPrompt
@@ -445,6 +451,7 @@ export function etatInitialDuTour(entree: {
     basculesDites: new Set<string>(),
     commandeIllisibleRecoveryAvailable: true,
     commandAttachments: [],
+    capturesDuTour: [],
     dernierEtatEnvoye: snapshot
   }
 }

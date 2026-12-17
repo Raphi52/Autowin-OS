@@ -454,4 +454,21 @@ describe('tourCoupeParLeQuota — le refus relu dans la sortie du CLI', () => {
     })
     expect(coupe!.commandes[1]).not.toHaveProperty('issue')
   })
+
+  it('rend les captures du tour, une ligne illisible écartée sans perdre les autres', () => {
+    const capture = (name: string): object => ({
+      name,
+      mimeType: 'image/png',
+      kind: 'image',
+      size: 3,
+      content: 'YWJj'
+    })
+    const rendue = { kind: 'result', name: 'desktop_observe', ok: true }
+    const coupe = tourCoupeParLeQuota(appel(REFUS_CLAUDE, 1), [
+      { ...rendue, actionId: '0:0', attachments: [capture('avant.png')] },
+      { ...rendue, actionId: '0:1', attachments: [{ name: 'sans-nature.png' }] },
+      { ...rendue, actionId: '0:2', attachments: [capture('apres.png')] }
+    ])
+    expect(coupe!.pieces).toEqual([capture('avant.png'), capture('apres.png')])
+  })
 })
