@@ -29,7 +29,9 @@ const SERVEUR = String.raw`serveur(?:\s+git)?(?!\p{L}|\s+(?:de\s+)?(?:dev|test|r
 const VERS = String.raw`(?:sur|vers|à|a|au|dans|chez)\s+(?:(?:le|la|mon|ma|notre|ton|son|un)\s+|l')?`
 const DEPOT = String.raw`(?:(?:d[ée]p[ôo]t|repo|compte)\s+(?:git\s+)?)?`
 const LIEU_DU_CODE = `${DEBUT}${VERS}${DEPOT}(?:https?://)?(?:${FORGE}|${DISTANT})${FIN}`
-const LIEU = `(?:${LIEU_DU_CODE}|${DEBUT}${VERS}${SERVEUR}|${DEBUT}en\\s+ligne${FIN})`
+/** « rien sur main », « envoie sur le dépôt » ; `main.ts` est un fichier. */
+const SUR_LA_BRANCHE = String.raw`(?:sur|vers)\s+(?:(?:la\s+branche\s+)?(?:main|master)|(?:le|ton|mon|notre)\s+(?:d[ée]p[ôo]t|repo))(?![./-]?\p{L})`
+const LIEU = `(?:${LIEU_DU_CODE}|${DEBUT}${SUR_LA_BRANCHE}|${DEBUT}${VERS}${SERVEUR}|${DEBUT}en\\s+ligne${FIN})`
 
 const CLITIQUES = String.raw`(?:(?:me|m'|nous|le|la|les|l'|lui|leur|y|en)\s*){0,2}`
 /** Le geste d'envoyer, à toute forme : impératif, infinitif, présent. Jamais le participe, qui constate. */
@@ -68,7 +70,7 @@ const tournure = (motif: string, avant: AvantLaTournure, horsQuestion?: true): T
 })
 
 /** La phrase s'arrête là, ou borne le refus dans le temps ; « depuis hier » et « ne montre » constatent. */
-const REFUS_CLOS = String.raw`(?=\s*(?:$|[,;:.!()]|(?:stp|svp|s'il|merci|surtout|avant|tant|pour\s+(?:l'instant|l'heure|le\s+moment|cette|ce)|aujourd'hui|et|mais)${FIN}))`
+const REFUS_CLOS = String.raw`(?=\s*(?:$|[,;:.!()]|(?:stp|svp|s'il|merci|surtout|avant|tant|pour\s+(?:l'instant|l'heure|le\s+moment|cette|ce)|aujourd'hui|et|mais|ok|hein)${FIN}))`
 
 const TOURNURES: readonly Tournure[] = [
   // « n'envoie rien sur GitHub », « ne le mets pas en ligne », et sans « ne » : « envoie rien sur GitHub »
@@ -129,7 +131,7 @@ const TOURNURES: readonly Tournure[] = [
  * l'ordre le plus court qui soit laissait tout partir. La suite est une liste fermée, car « commit pas
  * poussé » et « pousse pas trop loin » ne refusent rien.
  */
-const SUITE_D_UN_REFUS = String.raw`(?=\s*(?:$|[,;:.!()\n]|(?:le|la|les|l'|ce|cet|cette|ces|ça|ca|cela|tout|tes|ton|ta|mes|mon|ma|sur|vers|dans|au|avant|tant|sans|pour|stp|svp|s'il|merci|et|mais|main|master|maintenant|aujourd'hui|surtout)${FIN}))(?!\s+le\s+bouchon)`
+const SUITE_D_UN_REFUS = String.raw`(?=\s*(?:$|[,;:.!()\n]|(?:le|la|les|l'|ce|cet|cette|ces|ça|ca|cela|tout|tes|ton|ta|mes|mon|ma|sur|vers|dans|au|avant|tant|sans|pour|stp|svp|s'il|merci|et|mais|main|master|maintenant|aujourd'hui|surtout|ok|hein)${FIN}))(?!\s+le\s+bouchon)`
 const refusParle = (verbes: string, noms: string): Tournure =>
   tournure(
     String.raw`(?:git\s+)?(?:(?:${verbes})\s+(?:surtout\s+)?(?:pas|(?:plus\s+)?rien|jamais)(?:\s+(?:encore|tout\s+de\s+suite|du\s+tout))?|(?:${noms})\s+(?:surtout\s+)?(?:pas|(?:plus\s+)?rien|jamais))${SUITE_D_UN_REFUS}`,
@@ -187,7 +189,7 @@ const SANS_VERBE = /^(?:rien|pas|jamais|aucune?|plus)(?!\p{L})/iu
 
 /** Ce qui se dit devant un ordre sans en devenir le sujet. */
 const DEVANT_UN_ORDRE = new RegExp(
-  String.raw`^(?:(?:et|mais|puis|donc|alors|surtout|ensuite|enfin|par\s+contre|attention|stp|svp|ok|oui|non|bon|merci|ici|sinon|aussi|maintenant|finalement|aujourd'hui|en\s+attendant|pour\s+(?:l'instant|l'heure|le\s+moment)|(?:ne\s+)?(?:fais|faites|mets?))\s+)*(?<sujet>(?:tu|vous|on|nous)\s+)?$`,
+  String.raw`^(?:(?:nan|euh|bref|bon|là|la(?=\s+(?:tu|vous|on)\s)|et|mais|puis|donc|alors|surtout|ensuite|enfin|par\s+contre|attention|stp|svp|ok|oui|non|merci|ici|sinon|aussi|maintenant|finalement|aujourd'hui|en\s+attendant|pour\s+(?:l'instant|l'heure|le\s+moment)|(?:ne\s+)?(?:fais|faites|mets?))\s+)*(?<sujet>(?:tu|vous|on|nous)\s+)?$`,
   'iu'
 )
 const DEMANDE_DE_NE_PAS = new RegExp(
@@ -214,6 +216,9 @@ const ETIQUETTE_DE_CONSTAT =
 
 const SEPARATEUR = /[,;:()[\]!?•—–\n]|\.(?=\s|$)|(?<=^|\s)-(?=\s)/gu
 const FIN_DE_PHRASE = /[!?\n]|\.(?=\s|$)/u
+/** « tu me demandes avant de pousser, ok ? » : le mot de la fin cherche un accord sur un ordre déjà donné. */
+const ORDRE_PUIS_OK =
+  /^[^!?\n]*(?<!\p{L})(?:ok|d'accord|hein|compris|stp|svp|s'il (?:te|vous) pla[iî]t)\s*\?/iu
 
 /** Le texte de la proposition jusqu'ici, et celui de la phrase entière jusqu'ici. */
 function avantIci(texte: string, rang: number): { proposition: string; phrase: string } {
@@ -299,7 +304,7 @@ function refuse(
   for (const trouve of lu.matchAll(motif)) {
     const fin = trouve.index + trouve[0].length
     const suite = texte.slice(fin)
-    const question = FIN_DE_PHRASE.exec(suite)?.[0] === '?'
+    const question = FIN_DE_PHRASE.exec(suite)?.[0] === '?' && !ORDRE_PUIS_OK.test(suite)
     if (question && horsQuestion) continue
     const { proposition, phrase } = avantIci(texte, trouve.index)
     if (!CONTEXTES[avant](proposition, phrase, question, trouve[0])) continue
@@ -314,7 +319,8 @@ function refuse(
 
 /** Chaque phrase garde sa ponctuation finale : c'est elle qui dit la question. */
 const ENTRE_DEUX_PHRASES = /(?<=[!?\n]|\.(?=\s))/u
-const EN_LOCAL = /(?<![a-z])(?:local|rien ne)(?![a-z])/u
+const EN_LOCAL =
+  /(?<![a-z])(?:local|rien ne|machine|poste|pc|ordi(?:nateur)?|chez [mt]oi)(?![a-z])/u
 
 /** La personne retient-elle ce geste, sans le nier ? Une phrase qui ne le nomme pas ne se relit pas. */
 function retient(gestes: Gestes, texte: string): boolean {
@@ -338,6 +344,7 @@ const lisible = (texte: string): string =>
     .normalize('NFC')
     .replace(/[’`]/gu, "'")
     .replace(/[*_]{1,3}/gu, '')
+    .replace(/(?<!\p{L})j'?(?=(?:veux|voudrais|vais|préfère|prefere)(?!\p{L}))/giu, 'je ')
 
 /** Ce texte, débarrassé de ses citations, refuse-t-il que le travail parte vers le distant ? */
 export function envoiInterditDans(texte: string): boolean {

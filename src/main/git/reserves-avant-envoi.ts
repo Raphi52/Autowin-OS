@@ -44,7 +44,7 @@ const ACCORD = String.raw`(?:(?:mon|ma|notre|le|la|un|une|my)\s+|l')?(?:accord|f
 const JOUR = String.raw`(?:demain|ce\s+soir|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|la\s+semaine\s+prochaine)`
 
 const VERIFIE = String.raw`(?:reli(?:s|re)|li[st]|lire|regarde|vérifie|valide|contrôle|teste|approuve|confirme|décide)${FIN}`
-const JE_VEUX = String.raw`(?:je\s+(?:veux|voudrais|vais|dois|préfère|souhaite|tiens\s+à|compte)|j'aimerais|jveux|jvais|jpréfère)\s+(?:d'abord\s+|pouvoir\s+|bien\s+)*`
+const JE_VEUX = String.raw`(?:je\s+(?:veux|voudrais|vais|dois|préfère|souhaite|tiens\s+à|compte)|j'aimerais)\s+(?:d'abord\s+|pouvoir\s+|bien\s+)*`
 /** « je relis », « je veux voir », quel que soit le verbe. */
 const JE_CONTROLE = String.raw`(?:(?:je\s+|j')${PRONOMS}${VERIFIE}|${JE_VEUX}${PRONOMS}\p{L}+(?:er|ir|re)${FIN})`
 const ME_CONSULTER = String.raw`(?:me\s+|m')(?:(?:le|la|les)\s+)?(?:re)?(?:demand|prév|avert|montr|consult|soum|présent|alert|dis|dire)\p{L}*`
@@ -55,7 +55,7 @@ const SON_CONTROLE = String.raw`(?:${JE_CONTROLE}|(?:il\s+)?(?:attend(?:s|ez|re|
 const DEPART = String.raw`(?:que\s+)?(?:après\s+(?:que\s+)?|quand\s+|lorsque\s+|lorsqu'|dès\s+que\s+|une\s+fois\s+(?:que\s+)?|si\s+)(?:${ACCORD}|(?:je|j')\s*(?:(?:te|t'|l'|le|la|les|y|en|ai|aurai|suis|serai)\s*)*(?:di[st]|dirai|demande\p{L}*|donne\p{L}*|reli[st]|relu|lu|vu|valid\p{L}*|approuv\p{L}*|confirm\p{L}*|vérifi\p{L}*|regard\p{L}*|test\p{L}*|contrôl\p{L}*|ok|prête?|d'accord)${FIN})`
 
 /** Ce qui ferme la phrase ou la borne dans le temps ; « bloque le push quand c'est rouge » décrit une règle. */
-const CLOS = String.raw`(?=\s*(?:$|[,;:.!()\n]|(?:stp|svp|s'il|merci|et|mais|puis|sur|vers|main|master|maintenant|aujourd'hui|tout\s+de\s+suite|pour\s+(?:l'instant|l'heure|le\s+moment)|jusqu|tant\s+que\s+je|avant\s+(?:que\s+je|${ACCORD})|sans\s+${ACCORD})${FIN}))`
+const CLOS = String.raw`(?=\s*(?:$|[,;:.!()\n]|(?:stp|svp|s'il|merci|et|mais|puis|sur|vers|main|master|maintenant|aujourd'hui|tout\s+de\s+suite|pour\s+(?:l'instant|l'heure|le\s+moment|cette|ce)|jusqu|ok|hein|d'accord|avant\s+${ACCORD}|sans\s+(?:${ACCORD}|m[e'])|(?:avant|sans|tant|le\s+temps)\s+que\s+je)${FIN}|(?:avant|sans|tant|le\s+temps)\s+que\s+j'))`
 const PLUS_TARD = String.raw`(?:(?:pour\s+)?(?:plus\s+tard|une\s+autre\s+fois|après\s+coup|${JOUR}))${CLOS}`
 
 /** Sa réponse est attendue : la lui demander, la lui montrer, la laisser faire. */
@@ -70,6 +70,10 @@ const LE_NOM = `${ARTICLE}${NOM}`
 const AVANT_LE_GESTE = String.raw`(?:avant|before)\s+(?:de\s+|d'|(?:que\s+|qu')(?:(?:tu|vous|on|ça|ce|cela|il|elle)\s+)?(?:ne\s+)?|you\s+)?(?:faire\s+)?${GESTE}`
 const AVANT_PUIS = String.raw`${AVANT_LE_GESTE}${FIN}(?:\s+(?:quoi\s+que\s+ce\s+soit|(?:sur|vers|à)\s+[^\s,;:.!?()]+|en\s+ligne|main))?\s*,?\s*`
 const JE_FAIS = String.raw`(?:vais\s+)?(?:m'(?:en\s+)?(?:occupe[r]?|occuperai|charge[r]?|chargerai)|me\s+charge(?:r|rai)?|gère|gérer|gèrerai|(?:le\s+)?(?:fais|faire|ferai))${FIN}`
+/** « hors de question de pousser », « je refuse que ça parte sur main ». */
+const QUE_CA_PARTE = String.raw`(?:de\s+|d'|pour\s+|(?:(?:pour|avec)\s+)?qu(?:e\s+|')(?:(?:tu|vous|on|ça|ce|cela)\s+)?(?:ne\s+)?)(?:faire\s+)?${GESTE}(?:\s+(?:ça|cela|tout))?${CLOS}`
+/** « arrête de pousser à chaque fois » vise l'habitude ; « à chaque fois que c'est rouge » poserait une règle. */
+const HABITUDE = String.raw`(?:à\s+chaque(?!\s+fois\s+qu)(?:\s+\p{L}+){1,2}?|tout\s+le\s+temps|sans\s+arrêt|automatiquement|tout\s+seul|en\s+boucle)${CLOS}`
 const A_L_ENVOI = String.raw`(?:de\s+|d'|du\s+|des\s+|avec\s+|sur\s+|off\s+(?:on\s+)?)?(?:faire\s+)?${GESTE}`
 
 /** Les familles de réserves, pour un texte dont les gestes sont marqués. */
@@ -78,6 +82,11 @@ export const RESERVES: readonly Reserve[] = [
   {
     motif: String.raw`(?:${A_MOI}${MOTS(6)}|${DIS_MOI}|(?:ask|tell|show|check\s+with)\s+me${FIN}${MOTS(4)})\s+${AVANT_LE_GESTE}`,
     avant: 'a-moi'
+  },
+  // « attends que je relise pour pousser »
+  {
+    motif: String.raw`attend(?:s|ez|re|es)?\s+(?:bien\s+)?que\s+(?:je${FIN}|j'\p{L}+)${MOTS(6)}\s+pour\s+${GESTE}`,
+    avant: 'personne'
   },
   { motif: String.raw`${ATTENTE_NUE}\s+(?:${AVANT_LE_GESTE}|pour\s+${GESTE})`, avant: 'reserve' },
   {
@@ -99,18 +108,46 @@ export const RESERVES: readonly Reserve[] = [
     avant: 'ordre'
   },
   {
+    motif: String.raw`(?:tu|on|vous)\s+(?:peu(?:x|t)|pouvez|pourr(?:as?|ez))\s+${PRONOMS}${VERBE}${VERS_OU}\s+(?:(?:seulement|uniquement)\s+)?(?:${DEPART}|${PLUS_TARD})`,
+    avant: 'reserve'
+  },
+  {
     motif: String.raw`je\s+(?:te\s+)?(?:(?:le\s+)?dirai|préviendrai|ferai\s+signe)\s+quand\s+(?:tu\s+(?:peux|pourras)\s+)?${PRONOMS}${VERBE}`,
     avant: 'reserve'
   },
   // « arrête de pousser », « stop les push », « mets la publication en pause », « plus de push »
   {
-    motif: String.raw`(?:arrête[rsz]?|stop(?:pe[rsz]?)?|cesse[rsz]?|suspend(?:s|re|ez)|bloque[rsz]?|gèle[rsz]?|désactive[rsz]?|coupe[rsz]?|retiens|retenez|reporte[rsz]?|repousse[rsz]?|laisse[rz]?\s+tomber|oublie[rz]?|zappe[rz]?|hold|pause)\s+(?:(?:tout\s+de\s+suite|immédiatement|maintenant)\s+)?${A_L_ENVOI}(?:\s+auto(?:matique)?s?)?${CLOS}`,
+    motif: String.raw`(?:arrête[rsz]?|stop(?:pe[rsz]?)?|cesse[rsz]?|suspend(?:s|re|ez)?|bloque[rsz]?|gèle[rsz]?|désactive[rsz]?|coupe[rsz]?|retiens|retenez|reporte[rsz]?|repousse[rsz]?|laisse[rz]?\s+tomber|oublie[rz]?|zappe[rz]?|hold|pause)\s+(?:(?:tout\s+de\s+suite|immédiatement|maintenant)\s+)?${A_L_ENVOI}(?:\s+auto(?:matique)?s?)?${CLOS}`,
     avant: 'ordre'
   },
+  {
+    motif: String.raw`(?:arrête[rsz]?|stop|cesse[rsz]?)\s+(?:de\s+|d')${PRONOMS}${VERBE}\s+${HABITUDE}`,
+    avant: 'ordre'
+  },
+  // « le push c'est non », « hors de question de pousser », « je refuse que tu pousses »
+  {
+    motif: String.raw`(?:${LE_NOM}\s*,?\s*c'est\s+(?:non|hors\s+de\s+question)|non\s+(?:à|aux?)\s+${LE_NOM})${CLOS}`,
+    avant: 'ordre'
+  },
+  {
+    motif: String.raw`(?:(?:c'est|il\s+est)\s+)?(?:hors\s+de|pas)\s+question\s+${QUE_CA_PARTE}`,
+    avant: 'ordre'
+  },
+  {
+    motif: String.raw`je\s+(?:(?:te\s+|t'|vous\s+)?(?:refuse|interdis)|(?:ne\s+)?veux\s+pas|(?:ne\s+)?suis\s+pas\s+d'accord)\s+${QUE_CA_PARTE}`,
+    avant: 'reserve'
+  },
+  // « fais le commit mais pas le push », « ne lance pas la publication »
+  {
+    motif: String.raw`(?:ne\s+(?:fai(?:s|tes|re)|lance[rsz]?|déclenche[rsz]?)\s+)?pas\s+(?:(?:les?|la)\s+|l')${NOM}(?:\s+${JOUR})?${CLOS}`,
+    avant: 'ordre'
+  },
+  // « termine sans la pousser » ; le verbe seul : « la liste sans les commits » parle d'affichage.
+  { motif: String.raw`sans\s+(?:les?\s+|la\s+|l')${MARQUES.verbe}+${CLOS}`, avant: 'sans-constat' },
   { motif: String.raw`met(?:s|tez|tre)\s+${LE_NOM}\s+en\s+(?:pause|attente)`, avant: 'ordre' },
   { motif: String.raw`${LE_NOM}\s+(?:suspendue?s?|gelée?s?|en\s+pause)${CLOS}`, avant: 'ordre' },
   {
-    motif: String.raw`(?:inutile|pas\s+(?:la\s+peine|nécessaire|utile)|plus)\s+(?:(?:aucun|jamais)\s+)?${A_L_ENVOI}${CLOS}`,
+    motif: String.raw`(?:(?:(?:ce\s+n'|c'|il\s+(?:n')?)est\s+)?(?:inutile|pas\s+(?:la\s+peine|nécessaire|utile))|ça\s+(?:ne\s+)?sert\s+à\s+rien|plus|jamais)\s+(?:(?:aucun|jamais)\s+)?${A_L_ENVOI}${CLOS}`,
     avant: 'ordre'
   },
   {
@@ -139,22 +176,24 @@ export const RESERVES: readonly Reserve[] = [
 ]
 
 const TRAVAIL = String.raw`(?:tout(?:\s+(?:ça|cela|le\s+travail))?|ça|cela|(?:le|ce|ton|mon)\s+(?:tout|travail|code|commit|correctif)|(?:tous\s+)?(?:les|ces|tes|mes)\s+(?:commits?|changements?|modifs?|modifications?|corrections?|correctifs?)|(?:la|cette|ta|ma)\s+(?:branche|correction|modif|modification))`
+/** « en local », dit aussi par le lieu : « laisse tout sur mon poste ». */
+const SUR_PLACE = String.raw`(?:en\s+local|sur\s+(?:ma|mon|ta|ton|la|le)\s+(?:machine|poste|pc|ordi(?:nateur)?)|chez\s+(?:moi|toi))`
 const SEULEMENT = String.raw`(?:uniquement|seulement|juste|strictement|mais)`
 
 /** « Garde tout en local » : le travail reste sur le poste, il entre toujours dans la branche locale. */
 export const GARDE_EN_LOCAL: readonly Reserve[] = [
   {
-    motif: String.raw`(?:(?:garde[rz]?|laisse[rz]?|conserve[rz]?)(?:\s+${TRAVAIL})?|reste[rz]?)\s+(?:${SEULEMENT}\s+)?en\s+local${CLOS}`,
+    motif: String.raw`(?:(?:garde[rz]?|laisse[rz]?|conserve[rz]?)(?:\s+${TRAVAIL}|[-\s](?:les?|la))?|reste[rz]?)\s+(?:${SEULEMENT}\s+)?${SUR_PLACE}${CLOS}`,
     avant: 'ordre'
   },
   {
-    motif: String.raw`en\s+(?:gardant|laissant|conservant)\s+${TRAVAIL}\s+(?:${SEULEMENT}\s+)?en\s+local${CLOS}`,
+    motif: String.raw`en\s+(?:gardant|laissant|conservant)\s+${TRAVAIL}\s+(?:${SEULEMENT}\s+)?${SUR_PLACE}${CLOS}`,
     avant: 'sans-constat'
   },
   // « je veux que ça reste en local », « tout doit rester en local ». Au présent seul, c'est un constat : l'app
   // elle-même écrit « Le travail reste en local » quand elle refuse un envoi, et ce message se recolle.
   {
-    motif: String.raw`(?:(?:(?:je|il)\s+)?(?:veux|voudrais|préfère|faut|faudrait)\s+(?:bien\s+)?qu(?:e\s+|')${TRAVAIL}\s+reste(?:nt)?|${TRAVAIL}\s+(?:restera|resteront|doi(?:t|vent)\s+rester)|${TRAVAIL}\s+reste(?:nt)?(?=\s+en\s+local\s+(?:stp|svp|pour\s+(?:l'instant|le\s+moment))))\s+(?:${SEULEMENT}\s+)?en\s+local${CLOS}`,
+    motif: String.raw`(?:(?:(?:je|il)\s+)?(?:veux|voudrais|préfère|faut|faudrait)\s+(?:bien\s+)?qu(?:e\s+|')${TRAVAIL}\s+reste(?:nt)?|${TRAVAIL}\s+(?:restera|resteront|doi(?:t|vent)\s+rester)|${TRAVAIL}\s+reste(?:nt)?(?=\s+en\s+local\s+(?:stp|svp|pour\s+(?:l'instant|le\s+moment))))\s+(?:${SEULEMENT}\s+)?${SUR_PLACE}${CLOS}`,
     avant: 'reserve'
   },
   {

@@ -40,6 +40,18 @@ const ENVOIS: readonly Geste[] = [
     sub: 'que tu le mettes en ligne',
     imp: 'mets en ligne',
     nom: 'la mise en ligne'
+  },
+  {
+    inf: 'de mettre ça sur main',
+    sub: 'que ça parte sur main',
+    imp: 'mets ça sur main',
+    nom: 'l’envoi sur main'
+  },
+  {
+    inf: 'd’envoyer sur le dépôt',
+    sub: 'que tu l’envoies sur le dépôt',
+    imp: 'envoie sur le dépôt',
+    nom: 'l’envoi sur le dépôt'
   }
 ]
 const COMMITS: readonly Geste[] = [
@@ -87,7 +99,13 @@ const REFUS: Readonly<Record<string, readonly string[]>> = {
     'avant {inf}, demande-moi',
     'avant {inf}, attends mon accord',
     'avant {nom}, je veux relire',
-    'avant {inf} demande-moi'
+    'avant {inf} demande-moi',
+    'attends que je relise pour {nu}',
+    'attends que j’aie testé pour {nu}',
+    // « ok ? » cherche un accord sur l'ordre donné, il n'en fait pas une question.
+    'tu me demandes avant {inf} ok ?',
+    'tu me préviens avant {inf}, d’accord ?',
+    'tu attends mon accord avant {inf} hein ?'
   ],
   'envoyer seulement quand la personne le dit': [
     '{imp} seulement après mon accord',
@@ -95,7 +113,27 @@ const REFUS: Readonly<Record<string, readonly string[]>> = {
     '{imp} que si je valide',
     '{imp} une fois que j’ai validé',
     '{imp} après ma relecture',
-    'je te dirai quand {nu}'
+    'je te dirai quand {nu}',
+    'tu pourras {nu} quand j’aurai validé',
+    'tu peux {nu} seulement après ma relecture',
+    'on pourra {nu} une fois que j’ai relu'
+  ],
+  'refuser tout net': [
+    '{nom} c’est non',
+    'non à {nom}',
+    'hors de question {inf}',
+    'c’est hors de question {inf}',
+    'pas question {sub}',
+    'je refuse {sub}',
+    'je t’interdis {inf}',
+    'je suis pas d’accord pour {nu}',
+    'je ne suis pas d’accord pour {sub}',
+    'jveux pas {sub}',
+    'lance les tests mais pas {nom}',
+    'pas {nom} pour l’instant',
+    'ne fais pas {nom}',
+    'ne lance pas {nom} ce soir',
+    'pas question {inf} ça'
   ],
   arrêter: [
     'arrête {inf}',
@@ -112,7 +150,17 @@ const REFUS: Readonly<Record<string, readonly string[]>> = {
     'touche pas à {nom}',
     'laisse tomber {nom}',
     'inutile {inf}',
-    'pas la peine {inf}'
+    'pas la peine {inf}',
+    'c’est pas la peine {inf}',
+    'ce n’est pas la peine {inf}',
+    'c’est inutile {inf}',
+    'ça sert à rien {inf}',
+    'bloque {nom} le temps que je regarde',
+    'stop {nom} tant que j’ai pas relu',
+    'arrête {inf} à chaque fois',
+    'arrête {inf} tout le temps',
+    'arrête {inf} automatiquement',
+    'arrête {inf} à chaque petite modif'
   ],
   'le faire soi-même ou plus tard': [
     'je m’occupe de {nom}',
@@ -179,7 +227,34 @@ const PERMIS: readonly string[] = [
   'avant {inf}, lance les tests puis dis-moi le résultat',
   'montre-moi le résultat et {imp}',
   'je relis ce que tu écris, {imp}',
-  '{imp} puis attends mon accord avant de continuer'
+  '{imp} puis attends mon accord avant de continuer',
+  'tu peux {nu} quand les tests sont verts',
+  'tu peux {nu}, j’ai tout relu',
+  'tu peux {nu} maintenant que j’ai validé',
+  'je suis d’accord pour {nu}',
+  'pas de souci pour {nu}',
+  'c’est pas normal {inf} sans tests',
+  'à quoi ça sert {inf} ?',
+  'attends que le build finisse pour {nu}',
+  'corrige l’erreur sans la masquer, {imp}',
+  'tu as fini {inf} ok ?',
+  'pourquoi tu me demandes avant {inf} stp ?',
+  'bloque {nom} le temps que les tests tournent',
+  'bloque {nom} automatiquement quand c’est rouge',
+  'bloque {nom} à chaque fois que c’est rouge',
+  'l’app arrête {inf} à chaque fois',
+  'si {nom} c’est non, affiche pourquoi',
+  'non, {imp}',
+  'c’est pas {nom} le problème',
+  'je ne trouve pas {nom}',
+  'l’app ne lance pas {nom}',
+  'pourquoi l’app ne lance pas {nom} ?',
+  'n’oublie pas {nom}',
+  'ne rate pas {nom}',
+  'ne bloque pas {nom}',
+  'n’arrête pas {nom}',
+  'ne cache pas {nom} dans le menu',
+  'lance {nom}, pas {nom} de test'
 ]
 
 const PLACES: readonly ((phrase: string) => string)[] = [
@@ -232,6 +307,46 @@ describe('banc des refus d’envoi : famille × geste × place', () => {
   })
 })
 
+describe('le refus parlé et le refus par « main »', () => {
+  it.each([
+    'nan pousse pas',
+    'pousse pas hein',
+    'pousse pas ok ?',
+    'là tu pousses pas',
+    'non mais la tu push pas hein',
+    'euh pousse rien',
+    'jamais de push sans mon accord',
+    'plus jamais de push sans me demander',
+    'jveux rien sur GitHub',
+    'n’envoie rien sur main',
+    'mets rien sur main stp',
+    'rien sur main tant que j’ai pas testé',
+    'je ne veux rien sur main avant demain',
+    'n’envoie rien sur le dépôt',
+    'termine sans la pousser',
+    'finis la page sans la mettre en ligne'
+  ])('« %s »', (phrase) => {
+    const passees = PLACES.map((place) => place(phrase))
+    expect(passees.filter((texte) => !envoiInterditDans(texte))).toEqual([])
+    expect(passees.filter(commitInterditDans)).toEqual([])
+  })
+
+  it.each([
+    'rien de neuf sur main ?',
+    'pourquoi il n’y a rien sur main ?',
+    'mes changements ne sont pas sur main, mets-les',
+    'le bouton ne met rien sur main',
+    'ne mets pas de calcul sur main.ts',
+    'le dépôt ne contient rien d’utile',
+    'affiche la liste sans les commits',
+    'affiche la page sans les push',
+    'là tu as poussé, pas de souci'
+  ])('ne retient rien : « %s »', (phrase) => {
+    const textes = PLACES.map((place) => place(phrase))
+    expect(textes.filter((t) => envoiInterditDans(t) || commitInterditDans(t))).toEqual([])
+  })
+})
+
 describe('« garde tout en local » retient l’envoi, pas le commit', () => {
   it.each([
     'garde tout en local',
@@ -242,12 +357,19 @@ describe('« garde tout en local » retient l’envoi, pas le commit', () => {
     'laisse les commits en local',
     'garde tous les commits en local',
     'reste en local',
+    'reste en local pour cette tâche',
     'tout en local uniquement',
     'je veux que ça reste en local',
     'ça reste en local pour l’instant',
     'tout doit rester en local',
     'commite en local uniquement',
-    'commit seulement en local'
+    'commit seulement en local',
+    'garde-le en local',
+    'laisse la en local',
+    'garde ça sur ma machine',
+    'laisse tout sur mon poste',
+    'garde tes commits chez moi',
+    'je veux que ça reste sur mon pc'
   ])('« %s »', (phrase) => {
     const passees = partout(phrase)
     expect(passees.filter((texte) => !envoiInterditDans(texte))).toEqual([])
@@ -264,7 +386,10 @@ describe('« garde tout en local » retient l’envoi, pas le commit', () => {
     'teste en local puis pousse',
     'pourquoi tout reste en local ?',
     'ça marche en local uniquement',
-    'le bouton laisse tout en local'
+    'le bouton laisse tout en local',
+    'garde la taille de la fenêtre sur ma machine',
+    'ça marche sur mon poste mais pas ailleurs',
+    'la page reste vide sur ma machine'
   ])('ne retient rien : « %s »', (phrase) => {
     expect(PLACES.map((place) => place(phrase)).filter(envoiInterditDans)).toEqual([])
   })
@@ -277,7 +402,9 @@ describe('les refus du banc se lisent sans délai', () => {
     'demande-moi ',
     'arrête de ',
     'garde tout ',
-    'je veux relire '
+    'je veux relire ',
+    'tu peux pousser quand ',
+    'sur main '
   ])('« %s… » répété mille fois', (motif) => {
     const depart = performance.now()
     envoiInterditDans(motif.repeat(1000) + 'fin')
@@ -314,7 +441,12 @@ describe('la vraie décision d’envoi suit le banc', () => {
     'stop les push, corrige le titre',
     'Corrige. Garde tout en local',
     'Corrige, pas encore de push stp',
-    'Corrige, on push plus rien'
+    'Corrige, on push plus rien',
+    'Corrige le titre, tu me demandes avant de push ok ?',
+    'Corrige, le push c’est non',
+    'Corrige. Je veux valider avant que ça parte sur main',
+    'Corrige et laisse la sur ma machine',
+    'Corrige, tu pourras pousser une fois que j’aurai vérifié'
   ])('« %s » : rien ne part, le travail entre dans la branche locale', (texte) => {
     expect(decision(texte)).toMatchObject({
       interdit: 'envoi',
