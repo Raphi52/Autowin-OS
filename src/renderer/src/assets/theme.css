@@ -249,7 +249,6 @@
   --chat-cran-texte:                #55585d;   /* intitule d un cran de la matrice d effort */
   --chat-cran-rempli:               #ff7ac7;   /* cran rempli de la ligne active */
   --chat-cran-vif:                  #ff9ad6;   /* cran survole ou selectionne */
-  --chat-cran-reco:                 #35d07f;   /* cran recommande */
   --chat-cran-focus:                #ffb8e0;   /* cran au clavier */
   --chat-saisie-fond:               #030609;   /* bas du degrade de la zone de saisie */
   --chat-saisie-invite:             #536577;   /* texte d invite du champ de saisie */

@@ -1492,10 +1492,6 @@ describe('Popups du modele et du contexte en holo (conv-250)', () => {
     expect(derniere(choisi).background).toBe('var(--nv-pop-cadre)')
     // Meme specificite (7 classes) : c est l ORDRE qui tranche, le choisi vient apres.
     expect(rang(choisi)).toBeGreaterThan(rang(rempli))
-    // Le cran conseille garde le vert du theme, apres les remplis (ChatView.css, meme ordre).
-    const conseille = `${PREFIXE} .model-select-menu .effort-matrix-row.is-active .effort-cran.is-recommended i`
-    expect(derniere(conseille).background).toBe('#00ff55')
-    expect(rang(conseille)).toBeGreaterThan(rang(rempli))
   })
 
   it('passe les points argent et blanc par des jetons que le blanc assombrit', () => {

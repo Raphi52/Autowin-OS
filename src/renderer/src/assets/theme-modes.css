@@ -182,7 +182,6 @@
   --chat-cran-texte:                var(--text-faint);   /* intitule d un cran de la matrice d effort */
   --chat-cran-rempli:               var(--rose);   /* cran rempli de la ligne active */
   --chat-cran-vif:                  var(--rose-bright);   /* cran survole ou selectionne */
-  --chat-cran-reco:                 var(--ok);   /* cran recommande */
   --chat-cran-focus:                var(--rose);   /* cran au clavier */
   --chat-saisie-fond:               var(--bg-inset);   /* bas du degrade de la zone de saisie */
   --chat-saisie-invite:             var(--text-faint);   /* texte d invite du champ de saisie */

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTextesChatPanneaux } from '../textes-ecrans/chat-panneaux'
 import type { OrchestratorModelOption } from './chat-view-model'
 import { effortLabel, sortEfforts } from './model-effort-labels'
-import { recommendedEffort } from './model-effort-recommendations'
 import { shortModelLabel } from './model-display-label'
 import { LIBELLES_FOURNISSEURS } from './provider-labels'
 
@@ -192,9 +191,6 @@ export function ModelEffortMatrix({
                 ? preview.effort
                 : held
             const filledUntil = shown ? efforts.indexOf(shown) : -1
-            // Pastille verte : cran conseillé pour CE modèle, s'il existe vraiment dans son catalogue.
-            const conseille = recommendedEffort(row.option.provider, row.model)
-            const cranConseille = conseille && efforts.includes(conseille) ? conseille : undefined
             return (
               <div
                 key={row.key}
@@ -218,9 +214,6 @@ export function ModelEffortMatrix({
                     }
                     const selected = shown === effort
                     const filled = filledUntil >= 0 && index <= filledUntil
-                    // Le point SÉLECTIONNÉ (gros et brillant) est prioritaire : la pastille verte de
-                    // recommandation s'efface sous lui plutôt que de coexister avec deux signaux.
-                    const recommande = cranConseille === effort && !selected
                     return (
                       <button
                         key={effort}
@@ -229,17 +222,8 @@ export function ModelEffortMatrix({
                         data-effort={effort}
                         aria-checked={isActiveRow && held === effort}
                         aria-disabled={row.blocked || undefined}
-                        title={
-                          row.blocked
-                            ? row.blockedReason
-                            : recommande
-                              ? t('matrice.recommande', {
-                                  effort: effortLabel(effort),
-                                  modele: row.label
-                                })
-                              : effortLabel(effort)
-                        }
-                        className={`effort-cran${selected ? ' is-selected' : ''}${filled ? ' is-filled' : ''}${isActiveRow ? ' is-live' : ' is-memorized'}${recommande ? ' is-recommended' : ''}`}
+                        title={row.blocked ? row.blockedReason : effortLabel(effort)}
+                        className={`effort-cran${selected ? ' is-selected' : ''}${filled ? ' is-filled' : ''}${isActiveRow ? ' is-live' : ' is-memorized'}`}
                         onMouseEnter={() => setPreview({ key: row.key, effort })}
                         onFocus={() => setPreview({ key: row.key, effort })}
                         onMouseLeave={() => setPreview(null)}

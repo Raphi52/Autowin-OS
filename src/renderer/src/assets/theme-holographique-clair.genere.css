@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs holographique-clair -- ne pas modifier a la main.
    Theme « Holographique blanc » : couleurs ecrites en dur dans les composants, passees au clair
    (fonds d'encre -> nacre et leur texte -> encre, verts/or/cyan/rose -> teintes du theme).
-   517 regles, 775 declarations. Voir genererCoucheClaire. */
+   517 regles, 774 declarations. Voir genererCoucheClaire. */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='holographique-clair'] .artifact-preview {
@@ -1944,7 +1944,6 @@
     --chat-effort-fond: #fdfdff;
     --chat-matrice-fond: #fdfdff;
     --chat-cran-vif: #aa0e5f;
-    --chat-cran-reco: #09712c;
     --chat-cran-focus: #aa0e5f;
     --chat-saisie-fond: #fdfdff;
     --chat-rail-fond: #fdfdff;

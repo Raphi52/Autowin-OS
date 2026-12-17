@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ModelEffortMatrix, type ModelEffortRow } from './ModelEffortMatrix'
 import { OrchestratorModelSelector } from './OrchestratorModelSelector'
@@ -235,7 +233,7 @@ describe('ModelEffortMatrix', () => {
   })
 })
 
-describe('ModelEffortMatrix — pastille verte « recommandé »', () => {
+describe('ModelEffortMatrix — onglets, et aucun modèle mis en avant', () => {
   beforeAll(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
   })
@@ -296,64 +294,35 @@ describe('ModelEffortMatrix — pastille verte « recommandé »', () => {
     expect(view.querySelector('[data-row="claude:claude-opus-5"]')).toBeNull()
   })
 
-  it('marque le cran recommandé, et LUI SEUL', async () => {
-    // Entrée qui ferait échouer ce test si la reco débordait :
-    // `claude-opus-4-5` (voisin de famille) ne doit porter AUCUNE pastille.
+  it('ne met aucun modèle en avant : mêmes crans, mêmes libellés pour tous', async () => {
+    // Opus 5.5 et Sol portaient une pastille verte « effort recommandé » (retirée à la demande
+    // de l'utilisateur) : à efforts égaux, leurs crans doivent être ceux de leurs voisins.
+    const efforts = ['low', 'medium', 'high', 'xhigh']
     const view = await render(
       createElement(ModelEffortMatrix, {
         rows: [
-          ligne('claude', 'claude-opus-5', ['low', 'medium', 'high']),
-          ligne('claude', 'claude-opus-4-5', ['low', 'medium', 'high']),
-          ligne('codex', 'gpt-5.6-sol', ['low', 'medium', 'high', 'xhigh']),
-          ligne('codex', 'gpt-5.6-terra', ['low', 'medium', 'high', 'xhigh'])
+          ligne('claude', 'claude-opus-5-5', efforts),
+          ligne('claude', 'claude-sonnet-5-5', efforts),
+          ligne('codex', 'gpt-5.6-sol', efforts),
+          ligne('codex', 'gpt-5.6-terra', efforts)
         ],
         activeKey: null,
         onSelect: vi.fn(),
         onClose: vi.fn()
       })
     )
-    const lire = (): { row?: string; effort?: string }[] =>
-      [...view.querySelectorAll('.effort-cran.is-recommended')].map((n) => ({
-        row: (n.closest('.effort-matrix-row') as HTMLElement).dataset.row,
-        effort: (n as HTMLElement).dataset.effort
-      }))
-    const marques = lire()
+    const crans = (cle: string): string[] =>
+      [...view.querySelectorAll(`[data-row="${cle}"] .effort-cran`)].map(
+        (n) => `${n.className} | ${n.getAttribute('title')}`
+      )
+    const opus = crans('claude:claude-opus-5-5')
+    expect(opus).toHaveLength(4)
+    expect(opus).toEqual(crans('claude:claude-sonnet-5-5'))
     await act(async () =>
       (view.querySelector('[data-testid="effort-matrix-onglet-codex"]') as HTMLElement).click()
     )
-    marques.push(...lire())
-    expect(marques).toEqual([
-      { row: 'claude:claude-opus-5', effort: 'low' },
-      { row: 'codex:gpt-5.6-sol', effort: 'xhigh' }
-    ])
-  })
-
-  it('REMPLACE le point du cran par la pastille verte, au lieu de la poser a cote', async () => {
-    const view = await render(
-      createElement(ModelEffortMatrix, {
-        rows: [ligne('claude', 'claude-opus-5', ['low', 'medium', 'high'])],
-        activeKey: null,
-        onSelect: vi.fn(),
-        onClose: vi.fn()
-      })
-    )
-    const recommande = view.querySelector('.effort-cran.is-recommended') as HTMLElement
-    expect(recommande).toBeTruthy()
-    // Entree qui ferait echouer ce test si la correction etait fausse : un second marqueur
-    // `.effort-cran-reco` rendu EN PLUS du point `i` (l'etat d'avant) -> 2 pastilles cote a cote.
-    expect(recommande.querySelectorAll('.effort-cran-reco')).toHaveLength(0)
-    expect(recommande.querySelectorAll('i')).toHaveLength(1)
-    // Le cran NON recommande garde son point normal : la correction ne supprime pas les points.
-    const normal = view.querySelector('.effort-cran:not(.is-recommended):not(.is-absent)')!
-    expect(normal.querySelectorAll('i')).toHaveLength(1)
-  })
-
-  it('colore le point du cran recommande via la feuille de style (pas un second element)', () => {
-    const css = readFileSync(
-      resolve(process.cwd(), 'src/renderer/src/components/ChatView.css'),
-      'utf8'
-    )
-    expect(css).toContain('.effort-cran.is-recommended i')
-    expect(css).not.toContain('.effort-cran-reco')
+    const sol = crans('codex:gpt-5.6-sol')
+    expect(sol).toHaveLength(4)
+    expect(sol).toEqual(crans('codex:gpt-5.6-terra'))
   })
 })

@@ -351,7 +351,6 @@ export const TEXTES_FR = {
   'matrice.fermer': 'Fermer la matrice',
   'matrice.echelle': 'Échelle d’effort {fournisseur}',
   'matrice.effortPour': 'Effort pour {modele}',
-  'matrice.recommande': '{effort} — effort recommandé pour {modele}',
   'matrice.actif': 'Actif : {modele} · {effort}',
   'matrice.choisir': 'Choisis un modèle et son cran d’effort.',
 
@@ -838,7 +837,6 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'matrice.fermer': 'Close the matrix',
   'matrice.echelle': 'Effort scale {fournisseur}',
   'matrice.effortPour': 'Effort for {modele}',
-  'matrice.recommande': '{effort} — recommended effort for {modele}',
   'matrice.actif': 'Active: {modele} · {effort}',
   'matrice.choisir': 'Pick a model and its effort level.',
 

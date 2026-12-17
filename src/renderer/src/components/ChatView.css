@@ -3736,7 +3736,6 @@ button.chat-project-dot:disabled {
     box-shadow 0.12s ease;
 }
 
-/* Pastille verte « effort recommande » : elle REMPLACE le point du cran, jamais a cote. */
 .effort-cran em {
   position: absolute;
   bottom: -9px;
@@ -3768,26 +3767,6 @@ button.chat-project-dot:disabled {
   box-shadow:
     0 0 0 4px rgba(255, 122, 199, 0.18),
     0 0 16px rgba(255, 122, 199, 0.7);
-}
-
-/**
- * Pastille verte « effort recommandé ». Déclarée APRÈS les règles roses (is-filled / is-active /
- * is-selected) et avec la même spécificité (3 classes + élément) : sans cela, un cran recommandé
- * qui est aussi REMPLI — le cas de `low` chez Claude, toujours le 1er cran — repassait en rose,
- * et la pastille n'était visible que côté ChatGPT (reco `xhigh`, dernier cran, jamais rempli).
- */
-.effort-matrix-row .effort-cran.is-recommended i {
-  width: 9px;
-  height: 9px;
-  background: var(--chat-cran-reco);
-  box-shadow: 0 0 7px rgba(53, 208, 127, 0.8);
-}
-
-.effort-matrix-row.is-active .effort-cran.is-recommended i {
-  width: 9px;
-  height: 9px;
-  background: var(--chat-cran-reco);
-  box-shadow: 0 0 7px rgba(53, 208, 127, 0.8);
 }
 
 .effort-cran:hover em,

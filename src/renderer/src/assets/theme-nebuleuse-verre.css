@@ -242,7 +242,6 @@
   --chat-cran-texte: #8f89ad;
   --chat-cran-rempli: #e63ca0;
   --chat-cran-vif: #ff7cbf;
-  --chat-cran-reco: #00ff55;
   --chat-cran-focus: #ffd2ea;
   --chat-saisie-fond: transparent;
   --chat-saisie-invite: #8f89ad;
@@ -3307,7 +3306,7 @@
      defaut suivi, ligne du modele actif) = le CADRE bleu -> rose d'1 px sur un gris fonce ;
    - points d'effort : gris au repos, ARGENT pour la memoire d'un autre modele, rose clair pour le
      modele actif, et le point choisi prend le degrade de la bulle -- seule lueur, parce qu'il dit
-     l'etat actif (« lueur = information ») ; le vert du theme reste le cran conseille ;
+     l'etat actif (« lueur = information ») ;
    - jauge de contexte au degrade de la jauge du fil (`.chat-context-gauge-fill`), ambre puis
      rouge clair aux paliers tendu et critique.
    La fenetre des QUOTAS partage la classe de celle du contexte (`.model-quota-popover`) : elle
@@ -3557,8 +3556,7 @@
   font: 500 11px/1.4 var(--font);
   text-transform: none;
 }
-/* Les points. Memes selecteurs que ChatView.css, dans le MEME ordre (le cran conseille vient
-   apres les remplis, sinon un cran conseille ET rempli repassait dans la couleur du remplissage). */
+/* Les points. Memes selecteurs que ChatView.css, dans le MEME ordre. */
 :root[data-theme='nebuleuse-verre'] .model-select-menu .effort-cran i {
   background: rgba(var(--voile-rgb), 0.2);
   box-shadow: none;
@@ -3586,11 +3584,6 @@
   box-shadow:
     0 0 0 1.5px #ffffff,
     0 0 12px rgba(230, 60, 160, 0.55);
-}
-:root[data-theme='nebuleuse-verre'] .model-select-menu .effort-matrix-row .effort-cran.is-recommended i,
-:root[data-theme='nebuleuse-verre'] .model-select-menu .effort-matrix-row.is-active .effort-cran.is-recommended i {
-  background: #00ff55;
-  box-shadow: 0 0 6px rgba(0, 255, 85, 0.55);
 }
 :root[data-theme='nebuleuse-verre'] .model-select-menu .effort-cran:hover i {
   background: var(--nv-pop-cran-vif);
