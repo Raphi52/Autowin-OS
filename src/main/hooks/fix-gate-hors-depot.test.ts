@@ -51,6 +51,15 @@ describe('fix-gate — seuls les fichiers d un dépôt comptent', () => {
     expect(await refus({ [avant(join(brouillon, 'codemod2.cjs'))]: 4 })).not.toContain('fix-gate')
   })
 
+  it('ne refuse PAS les retouches d un script jetable de `.autowin-tmp`, ignoré par git', async () => {
+    const sonde = '.autowin-tmp/fil/rejouer.mjs'
+    expect(await refus({ [sonde]: 4 })).not.toContain('fix-gate')
+    expect(await refus({ [avant(join(depot, sonde))]: 4 })).not.toContain('fix-gate')
+    const motif = await refus({ [sonde]: 4, 'src/a.ts': 3 })
+    expect(motif).toContain('src/a.ts')
+    expect(motif).not.toContain('rejouer.mjs')
+  })
+
   it('refuse toujours 3 éditions d un fichier du dépôt du run, en relatif comme en absolu', async () => {
     expect(await refus({ 'src/a.ts': 3 })).toContain('fix-gate')
     expect(await refus({ [avant(join(depot, 'src', 'a.ts'))]: 3 })).toContain('fix-gate')

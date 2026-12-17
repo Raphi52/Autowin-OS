@@ -140,8 +140,10 @@ export function decisionSignalDeCause(
   /*
    * MÊME EXCLUSION QUE LE CONTRÔLE FINAL (`estDansUnDepotGit`) : un `.git`, dossier ou
    * fichier d'une copie de travail, au-dessus du fichier. Un chemin relatif est relatif au dépôt du
-   * run, il compte. Un autre dépôt que celui du run compte aussi.
+   * run, il compte. Un autre dépôt que celui du run compte aussi. `.autowin-tmp/`, le dossier des scripts
+   * jetables ignoré par git, ne compte jamais.
    */
+  if (/(?:^|\/)\.autowin-tmp\//i.test(plat)) return
   const absolu = /^[a-z]:\//i.test(plat) || plat.startsWith('/')
   if (absolu || plat.startsWith('../')) {
     let dossier = disque.parent(disque.resoudre(reglage.racine, plat))

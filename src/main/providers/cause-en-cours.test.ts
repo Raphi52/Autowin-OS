@@ -210,6 +210,20 @@ describe('signal de cause — le VRAI script du hook, lancé par node', () => {
     for (let i = 0; i < 4; i++) expect(hook(entree).sortie).toBe('')
   })
 
+  it('un script jetable de `.autowin-tmp` ne compte pas, comme au contrôle final', () => {
+    const { depot, hook } = banc()
+    const sonde = join(depot, '.autowin-tmp', 'fil', 'rejouer.mjs')
+    for (const chemin of [sonde, '.autowin-tmp/fil/rejouer.mjs', '.autowin-tmp\\fil\\rejouer.mjs'])
+      expect(estDansUnDepotGit(depot)(chemin)).toBe(false)
+    expect(estDansUnDepotGit(depot)('src/autowin-tmp/x.ts')).toBe(true)
+    const entree = {
+      hook_event_name: 'PostToolUse',
+      tool_name: 'Edit',
+      tool_input: { file_path: sonde, old_string: 'a', new_string: 'b' }
+    }
+    for (let i = 0; i < 4; i++) expect(hook(entree).sortie).toBe('')
+  })
+
   it('un AUTRE dépôt compte, y compris une copie de travail (`.git` est un fichier)', () => {
     const { depot, hook } = banc()
     const autre = dossierNeuf('hook-cause-worktree-')
@@ -689,15 +703,12 @@ describe.skipIf(!CLI)('vrai CLI — l’agent est prévenu à côté du résulta
   it('après un échec de vérification, 3 modifications sans jeton : le message arrive après la 3e, pas avant', async () => {
     const depot = dossierNeuf('hook-cause-cli-')
     mkdirSync(join(depot, '.git'))
-    const apres = await requetesApresChaqueGeste(
-      depot,
-      (f) => [
-        { outil: 'Bash', entree: { command: 'npm test' } },
-        { outil: 'Write', entree: { file_path: f, content: 'const a = 1\nconst b = 1\n' } },
-        { outil: 'Edit', entree: { file_path: f, old_string: 'a = 1', new_string: 'a = 2' } },
-        { outil: 'Edit', entree: { file_path: f, old_string: 'b = 1', new_string: 'b = 2' } }
-      ]
-    )
+    const apres = await requetesApresChaqueGeste(depot, (f) => [
+      { outil: 'Bash', entree: { command: 'npm test' } },
+      { outil: 'Write', entree: { file_path: f, content: 'const a = 1\nconst b = 1\n' } },
+      { outil: 'Edit', entree: { file_path: f, old_string: 'a = 1', new_string: 'a = 2' } },
+      { outil: 'Edit', entree: { file_path: f, old_string: 'b = 1', new_string: 'b = 2' } }
+    ])
     expect(apres[1]).not.toContain(SIGNAL)
     expect(apres[2]).not.toContain(SIGNAL)
     expect(apres[3]).toContain(SIGNAL)

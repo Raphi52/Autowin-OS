@@ -114,11 +114,16 @@ async function syncGateHooksHandler(ctx: HookContext): Promise<HookResult> {
  * `jetons-de-cause.test.ts`), dont les fichiers doivent rester comptés. D'où le critère : un `.git`
  * (dossier, ou fichier d'une copie de travail) au-dessus du fichier. Un chemin relatif est relatif au
  * dépôt du run : il compte. Le résultat est mémorisé par dossier le temps d'un contrôle.
+ *
+ * `.autowin-tmp/` est DANS le dépôt sans en faire partie : c'est le dossier des scripts jetables, ignoré par
+ * git. Compté, il refusait un travail bon pour les retouches de sa propre sonde, et le refus était sans
+ * issue : il demande un `fix-ok:` dans le fichier, alors que les jetons se lisent dans git.
  */
 export function estDansUnDepotGit(cwd?: string): (chemin: string) => boolean {
   const memo = new Map<string, boolean>()
   return (chemin) => {
     const plat = chemin.trim().replace(/\\/g, '/')
+    if (/(?:^|\/)\.autowin-tmp\//i.test(plat)) return false
     const absolu = /^[a-z]:\//i.test(plat) || plat.startsWith('/')
     if (!absolu && !plat.startsWith('../')) return true
     let dossier = dirname(resolve(cwd ?? process.cwd(), plat))
