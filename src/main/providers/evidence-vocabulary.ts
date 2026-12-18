@@ -20,8 +20,13 @@
  */
 export type ShellCommandKind = 'mutation' | 'verification' | 'inspection'
 
-/** Lanceurs qui PRÉFIXENT une vraie commande : on les retire pour atteindre le verbe réel. */
-const LAUNCHER = /^(?:sudo|command|time|nice)\s+|^(?:env|set)\s+[\w.]+=\S*\s+/i
+/**
+ * Lanceurs qui PRÉFIXENT une vraie commande : on les retire pour atteindre le verbe réel.
+ * `timeout <durée>` (GNU) en est un : `timeout 1500 <banc>` lance le banc. Le `timeout /t 5` de
+ * Windows, une simple attente, n'a pas de durée en tête et reste un verbe.
+ */
+const LAUNCHER =
+  /^(?:sudo|command|time|nice)\s+|^(?:env|set)\s+[\w.]+=\S*\s+|^timeout\s+(?:(?:-[ks]|--kill-after|--signal)\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*\d+(?:\.\d+)?[smhd]?\s+/i
 /** Lanceurs qui portent la commande dans un ARGUMENT : `pwsh -c "…"`, `bash -c '…'`, `cmd /c …`. */
 const LAUNCHER_WITH_INLINE =
   /^(?:pwsh|powershell|pwsh\.exe|powershell\.exe|bash|sh|zsh|cmd|cmd\.exe)\s+(?:-c|-Command|\/c|\/C)\s+(.+)$/i
@@ -224,6 +229,23 @@ function isLuneTest(args: string[]): boolean {
   return /(?:^|[._-])(?:bancs?|tests?)$/.test(nom)
 }
 
+/**
+ * Un banc COMPILÉ (programme console .NET qui rend 0 s'il est vert) n'a pas de verbe commun : c'est
+ * son NOM qui dit qu'il vérifie — `FacturesCheck.exe`, `MonApp.Tests.exe`, `Mon_Banc.exe`. Le mot
+ * doit commencer un segment (séparateur ou majuscule d'un nom en casse chameau) : `latest.exe` ou
+ * `contest.exe` ne sont pas des tests. Sans cette règle, un lot .NET prouvé par ses bancs (code 0)
+ * n'avait aucune preuve de vérification : contrôle final rouge (« Échec déjà déclaré »).
+ */
+function estBancExecutable(tokens: string[]): boolean {
+  const verbe = tokens[0] ?? ''
+  if (!/\.exe$/i.test(verbe)) return false
+  const nom = verbe.replace(/^.*[\\/]/, '').replace(/\.exe$/i, '')
+  return (
+    /(?:^|[._-])(?:checks?|tests?|bancs?)$/i.test(nom) ||
+    /[a-z0-9](?:Checks?|Tests?|Bancs?)$/.test(nom)
+  )
+}
+
 /** Verbes qui CHANGENT un état. `true` = toujours ; sinon un prédicat sur les arguments. */
 const MUTATING: Record<string, Rule> = {
   git: isMutatingGit,
@@ -387,7 +409,8 @@ function segmentsOf(command: string): string[] {
 
 /** Retire les lanceurs, puis rend `[verbe, ...arguments]` du segment. */
 function tokensOf(segment: string): string[] {
-  let current = segment.trim()
+  // Un sous-shell `( … )` ouvre son premier segment par `(` : le verbe réel est derrière.
+  let current = segment.trim().replace(/^\(\s*/, '')
   for (let i = 0; i < 3; i += 1) {
     const inline = current.match(LAUNCHER_WITH_INLINE)
     if (inline) {
@@ -451,7 +474,13 @@ function classifyShellCommand(command: string | undefined): ShellCommandKind {
   // demeure une écriture.
   const verbeReel = (tokens: string[]): string[] =>
     tokens[0] === '__redirection__' ? tokens.slice(1) : tokens
-  if (segments.some((tokens) => matches(VERIFYING, verbeReel(tokens)))) return 'verification'
+  if (
+    segments.some(
+      (tokens) => matches(VERIFYING, verbeReel(tokens)) || estBancExecutable(verbeReel(tokens))
+    )
+  ) {
+    return 'verification'
+  }
   if (segments.some((tokens) => tokens[0] === '__redirection__')) return 'mutation'
   if (segments.some((tokens) => matches(MUTATING, tokens))) return 'mutation'
   return 'inspection'

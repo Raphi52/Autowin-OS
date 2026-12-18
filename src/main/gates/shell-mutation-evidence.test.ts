@@ -546,3 +546,55 @@ describe('un banc lancé par Lune est une VÉRIFICATION', () => {
     expect(evidenceSatisfiesTask(tache, [edition, preuve])).toBe(true)
   })
 })
+
+/**
+ * RUN ROUGE MESURÉ le 2026-12-18 (conv-2751) — même pathologie, cinquième lanceur. Un lot d'un
+ * dépôt .NET de l'utilisateur prouvait son correctif par ses bancs, programmes console lancés
+ * directement (`tests/FacturesCheck/bin/Debug/net10.0-windows/FacturesCheck.exe volume`, code 0),
+ * précédés de `timeout 1500`. Le contrôle final a pourtant refusé « Échec déjà déclaré ; Promis
+ * mais pas fait : "Tests demandes executes avec un code de sortie 0" » : sur 123 preuves, AUCUNE
+ * n'était une `verification`.
+ *
+ * CAUSE : `VERIFYING` n'indexe que des verbes connus ; un banc compilé n'a pas de verbe commun, son
+ * NOM le dit (`…Check.exe`, `….Tests.exe`). Et `timeout <durée>` n'était pas retiré comme lanceur.
+ */
+describe('un banc .NET lancé en exe est une VÉRIFICATION', () => {
+  it.each([
+    // Forme exacte des commandes du run, noms remplacés.
+    'cd "D:/Sources/copies/run-1" && timeout 1500 tests/FacturesCheck/bin/Debug/net10.0-windows/FacturesCheck.exe comparer > "$TEMP/lot10-avant.txt" 2>&1; echo "comparer exit=$?"',
+    'cd "D:/Sources/copies/run-1" && timeout 5400 tests/FacturesCheck/bin/Debug/net10.0-windows/FacturesCheck.exe volume > "$TEMP/lot10-complet.txt" 2>&1; echo "exit=$?" >> "$TEMP/lot10-complet.txt"',
+    // Le même banc dans un sous-shell.
+    'cd "D:/x" && (timeout 1500 tests/FacturesCheck/bin/Debug/net10.0-windows/FacturesCheck.exe comparer > "$TEMP/k.txt" 2>&1; echo "exit=$?" >> "$TEMP/k.txt")',
+    'tests/DossierCheck/bin/Debug/net10.0-windows/DossierCheck.exe',
+    '.\\tests\\DossierCheck\\bin\\Debug\\net10.0-windows\\DossierCheck.exe',
+    'timeout -k 10 600 ./bin/MonApp.Tests.exe --filtre Factures',
+    '"C:/Sources/Projet/tests/Mon_Banc/bin/Mon_Banc.exe"'
+  ])('reconnaît le banc : %s', (commande) => {
+    expect(claudeToolEvidenceKind('Bash', commande)).toBe('verification')
+  })
+
+  /** LA FRONTIÈRE : un exécutable quelconque peut écrire sans rien prouver. */
+  it.each([
+    'bin/Debug/net10.0-windows/MonApp.exe',
+    'timeout 300 "$TEMP/lot10-outil/bin/Debug/net10.0/Chrono.exe" 42 A001',
+    'tools/latest.exe --version',
+    'contest.exe',
+    'timeout /t 5',
+    'cat tests/FacturesCheck/Program.cs'
+  ])('ne prend pas pour un banc : %s', (commande) => {
+    expect(claudeToolEvidenceKind('Bash', commande)).not.toBe('verification')
+  })
+
+  it('un lot qui édite du C# et passe son banc exe satisfait le contrôle final', () => {
+    const tache = 'rends rapide Serveur/Lectures/LectureFactures.cs et rejoue le banc volume'
+    const edition = ev('mutation', '', {
+      type: 'Edit',
+      path: 'Serveur/Lectures/LectureFactures.cs',
+      command: undefined
+    })
+    const banc =
+      'timeout 5400 tests/FacturesCheck/bin/Debug/net10.0-windows/FacturesCheck.exe volume > "$TEMP/v.txt" 2>&1; echo "exit=$?"'
+    const preuve = ev(claudeToolEvidenceKind('Bash', banc), banc)
+    expect(evidenceSatisfiesTask(tache, [edition, preuve])).toBe(true)
+  })
+})
