@@ -541,11 +541,24 @@ export function diffGit(cwd: string): Promise<string> {
   return gitHorsFil(cwd, ['diff', 'HEAD'], 32 * 1024 * 1024)
 }
 
+/**
+ * L'instrument de la preuve de mouvement est-il dans ce depot ? `ui-capture --motion` ne filme que
+ * les vues d'Autowin : dans un autre depot, la preuve est impossible a produire, et l'exiger fait
+ * de ce controle un mur. Un dossier qu'on ne voit pas (inexistant, illisible) reste tenu : on ne
+ * relache rien sur ce qu'on n'a pas lu.
+ */
+export function instrumentDeMouvementPresent(cwd: string): boolean {
+  return !existsSync(cwd) || existsSync(resolve(cwd, 'scripts', 'ui-capture.mjs'))
+}
+
 export function creerPreuveMouvementHandler(
   lireDiff: (cwd: string) => string | Promise<string> = diffGit
 ): HookHandler {
   return async (ctx: HookContext): Promise<HookResult> => {
     if (!ctx.requireProof || !ctx.cwd) return { block: false }
+    // fix-ok: run build-porte-vue-enveloppes-web-src-mxs75em4 (18/12/2026) — refuse dans un depot
+    // sans scripts/ui-capture.mjs, ou aucune mesure --motion ne pouvait etre prise
+    if (!instrumentDeMouvementPresent(ctx.cwd)) return { block: false }
     // Un diff d animation ne se lit que dans le TEXTE du diff : on garde la lecture git, mais
     // bornee au perimetre du run quand il est connu.
     const mutes = Object.keys(ctx.editsByFile ?? fichiersEditesParLeRun(ctx.evidence))
