@@ -1821,11 +1821,10 @@ bus.conversationsEnVol = conversationsOccupees
 bus.toursDeChat = activeChatTurns
 bus.redemarrerAuRepos = (demande) => relanceMoteurHandle?.mettreEnFile(demande) ?? false
 // `relanceEnAttente` et non la seule demande : un moteur qui ne compile plus annule l'attente, et
-// un plan en pause pour un redémarrage qui ne viendra pas resterait figé. Une fermeture engagée
-// compte aussi : `before-quit` coupe la relance, et un lot lancé là aurait son fil créé sans que le
-// plan qui le nomme soit posé avant la sortie — au démarrage, le lot repartait dans un second fil.
-bus.redemarrageEnAttente = () =>
-  fermetureEngagee || (relanceMoteurHandle?.etat().relanceEnAttente ?? false)
+// un plan en pause pour un redémarrage qui ne viendra pas resterait figé.
+bus.redemarrageEnAttente = () => relanceMoteurHandle?.etat().relanceEnAttente ?? false
+// `before-quit` coupe la relance. La fermeture reste engagée, même pour un plan qui débute.
+bus.fermetureEngagee = () => fermetureEngagee
 // Outil `bureau_cache_fermer` (lot 1) : meme racine de scripts que la TV et les gestes,
 // `app.asar.unpacked` une fois installee.
 bus.fermerBureauCache = (demande) =>

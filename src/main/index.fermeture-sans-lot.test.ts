@@ -11,9 +11,10 @@ import { describe, expect, it } from 'vitest'
 const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8')
 
 describe('fermeture de l’app et plans de lots', () => {
-  it('« redémarrage attendu » reste vrai dès que la fermeture est engagée', () => {
-    const branchement = source.match(/^bus\.redemarrageEnAttente = \(\) =>[^\n]*(\n {2,}[^\n]*)*/mu)
-    expect(branchement?.[0]).toMatch(/\bfermetureEngagee\s*\|\|/u)
+  it('le coordinateur lit la fermeture même après la coupure de la relance', () => {
+    const liaison = readFileSync(new URL('./ipc/chat-plans-et-taches.ts', import.meta.url), 'utf8')
+    expect(source).toContain('bus.fermetureEngagee = () => fermetureEngagee')
+    expect(liaison).toContain('fermetureEngagee: () => bus.fermetureEngagee?.() ?? false')
   })
 
   it('before-quit engage la fermeture avant de couper la relance du moteur', () => {

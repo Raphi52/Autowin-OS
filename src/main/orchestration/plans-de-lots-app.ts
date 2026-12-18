@@ -145,10 +145,12 @@ export interface DepsPlans {
   ordonner?: (de: string, a: string, texte: string) => Promise<unknown>
   /**
    * Vrai quand un redémarrage d'Autowin attend que plus rien ne tourne (`relance-auto-moteur.ts`) :
-   * aucun nouveau lot ne part, pour que ce repos vienne. Absent : jamais de pause. L'ordre du chef
+   * les plans qui ont livré depuis le démarrage font une pause. L'ordre du chef
    * à un lot (`lancerParOrdre`) part quand même : c'est son geste explicite.
    */
   redemarrageEnAttente?: () => boolean
+  /** Une sortie déjà engagée interdit tout nouveau lancement automatique. */
+  fermetureEngagee?: () => boolean
   /**
    * Rappel différé pendant une pause : un redémarrage abandonné (moteur qui ne compile plus) ne
    * prévient personne, le plan revérifie lui-même. Défaut : `setTimeout` qui ne retient pas l'app.
@@ -1173,7 +1175,8 @@ export class CoordinateurDesPlans {
         this.#poser(this.#arretChefSupprime(plan))
         break
       }
-      // Un redémarrage attend que plus rien ne tourne : aucun nouveau lot, pour que ce repos vienne.
+      // À la fermeture, un fil pourrait être créé sans que le plan ait le temps de le mémoriser.
+      if (this.#deps.fermetureEngagee?.()) break
       const pause = this.#deps.redemarrageEnAttente?.()
         ? pauseAvantRedemarrage(plan, this.#moteurChargeLe, this.#tourActif)
         : finDeLaPause(plan)

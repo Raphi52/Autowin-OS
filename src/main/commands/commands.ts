@@ -326,11 +326,10 @@ export class AppCommandBus {
    */
   redemarrerAuRepos?: (demande: { cause: string; avantRelance?: () => void }) => boolean
 
-  /**
-   * Vrai quand un redémarrage (demandé ou moteur modifié) attend le repos : les plans de lots ne
-   * lancent plus de nouveau lot (`plans-de-lots-app.ts`). Absent -> jamais de pause.
-   */
+  /** Un plan qui a déjà livré du code attend que le moteur redémarre. */
   redemarrageEnAttente?: () => boolean
+  /** La fermeture interdit aussi le premier lancement d'un plan. */
+  fermetureEngagee?: () => boolean
 
   /**
    * Fermeture d'un bureau caché (`bureau_cache_fermer`), câblée tardivement depuis index.ts sur

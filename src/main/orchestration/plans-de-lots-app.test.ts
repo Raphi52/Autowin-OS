@@ -846,6 +846,15 @@ describe('CoordinateurDesPlans — un redémarrage attend le repos', () => {
     expect(repris.raison).toBeUndefined()
   })
 
+  it('pendant la fermeture, même un plan sans lot terminé ne démarre plus', async () => {
+    const b = banc({
+      extra: { fermetureEngagee: () => true, redemarrageEnAttente: () => true }
+    })
+    await b.coord.outil('conv-1', { plan: plan4 })
+    expect(b.lancements).toHaveLength(0)
+    expect(b.coord.plans()[0].lots.every((lot) => lot.etat === 'a-faire')).toBe(true)
+  })
+
   it('au départ du plan, un redémarrage en attente ne retient aucun lot : son code vient d’ailleurs', async () => {
     const b = bancEnPause()
     b.attend.oui = true
