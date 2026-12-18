@@ -667,7 +667,10 @@ export function reduceChatTurn(state: ChatTurnState, event: ChatTurnEvent): Chat
         text: event.text,
         ...(event.at === undefined ? {} : { at: event.at })
       })
-    return { ...state, status: 'streaming', parts }
+    // Un texte TARDIF ne rouvre pas un tour clos : seul `resumed` le rouvre. Sinon une ligne émise
+    // en parallèle du modèle (« Compréhension », lectures-du-tour.ts) après un échec rapide laissait
+    // le tour `streaming` pour toujours, et le fil gardait un spinner fantôme (conv-2808).
+    return { ...state, parts }
   }
 
   if (event.kind === 'stream-reset') {
