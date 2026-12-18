@@ -320,6 +320,20 @@ const MENTION_DE_REFERENCE = new RegExp(
 )
 
 /**
+ * « voir chemin:ligne » renvoie à une LECTURE : la source d'un fait, pas le fichier à modifier.
+ *
+ * Défaut vécu (2026-12-18, conv-2749, lot 6 du plan-d1e0a60a) : « Décision = état de la demande +
+ * motif (…, voir Serveur/Socle/EcransGeneres/ReclamationRefusV2.cs:125-182 ; vérifie cette
+ * hypothèse) ». Le contrôle final a exigé la modification de ce fichier et arrêté un banc fait et
+ * prouvé (9,07 $). Deux mots au plus entre « voir » et le chemin (« voir aussi », « see the file ») :
+ * « Fais voir le panneau replié dans X:40 » garde sa cible, et « voir et corrige X:12 » aussi.
+ */
+const RENVOI_DE_LECTURE = new RegExp(
+  String.raw`\b(?:voir|see)(?:\s+(?!(?:et|puis|ou|and|then|or)\b)[\w'’.\x60-]+){0,2}[\s(\x60"'«]*$`,
+  'i'
+)
+
+/**
  * « comme <Nom> (chemin:ligne) » : le chemin entre parenthèses situe le MODÈLE nommé juste avant.
  *
  * Défaut vécu (2026-12-10, conv-2440) : un fil chef refuse un lot en demandant « Mode et Message
@@ -456,6 +470,7 @@ export function ciblesNommees(
     if (HORS_PERIMETRE.test(large)) continue
     if (NEGATED_MENTION_PREFIX.test(clauseBefore(texte, index))) continue
     if (MENTION_DE_REFERENCE.test(clauseAvantChemin(texte, index))) continue
+    if (RENVOI_DE_LECTURE.test(clauseAvantChemin(texte, index))) continue
     if (MODELE_NOMME_EN_PARENTHESE.test(clauseAvantChemin(texte, index))) continue
     const avantParenthese = avantParentheseOuverte(texte, index)
     if (avantParenthese !== undefined && QUESTION_DE_LECTURE.test(avantParenthese)) continue

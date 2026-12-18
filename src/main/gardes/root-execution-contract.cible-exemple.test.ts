@@ -127,4 +127,29 @@ describe('ciblesNommees : un fichier cité en exemple n’est pas un fichier à 
       'src/main/x.ts'
     ])
   })
+
+  // 2026-12-18 : demande d'un lot de plan, recopiée mot pour mot (plan-d1e0a60a, lot 6, conv-2749).
+  // Le fichier était cité comme SOURCE à lire (« voir … ») ; le contrôle a exigé sa modification et
+  // arrêté un banc fait et prouvé (9,07 $).
+  it('demande verbatim conv-2749 : « voir X:125-182 » renvoie à une lecture, pas à une cible', () => {
+    expect(
+      ciblesNommees(
+        "Décision = état de la demande + motif de l'événement attendu (v2.EVENEMENT_ATTENDU, v2.MOTIF_EVENEMENT, voir Serveur/Socle/EcransGeneres/ReclamationRefusV2.cs:125-182 ; vérifie cette hypothèse du cadrage sur la base)."
+      )
+    ).toEqual([])
+  })
+
+  it('« see the file X:12 » est aussi un renvoi de lecture', () => {
+    expect(ciblesNommees('Keep the same order, see the file src/order.ts:12.')).toEqual([])
+  })
+
+  it('jumeau : « voir et corrige X:12 » garde la cible', () => {
+    expect(ciblesNommees('Va voir et corrige src/main/x.ts:12')).toEqual(['src/main/x.ts'])
+  })
+
+  it('jumeau : « voir » à plus de deux mots du chemin garde la cible', () => {
+    expect(ciblesNommees('Fais voir le panneau replié dans src/vue.tsx:40')).toEqual([
+      'src/vue.tsx'
+    ])
+  })
 })
