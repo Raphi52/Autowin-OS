@@ -124,7 +124,9 @@ export function preserverEtLiberer(this: WorktreeManager, agentId: string): Issu
   if (garde) return garde
   const ownership = this.ownershipIssue(path)
   if (ownership) return { outcome: 'refuse', detail: ownership }
-  return preserverPuisLiberer.call(this, agentId, path)
+  const preparation = preparerLiberation.call(this, agentId, path)
+  if ('outcome' in preparation) return preparation
+  return conclureLiberation(preparation.branche, this.balayerLeChemin(path))
 }
 
 /**
@@ -137,6 +139,15 @@ export async function preserverEtLibererAsync(
   this: WorktreeManager,
   agentId: string
 ): Promise<IssueDePreservation> {
+  // Après un conflit ou un refus, même une copie propre peut immobiliser la fenêtre
+  // plusieurs minutes (Git puis repli disque). Isoler aussi la sauvegarde et ses contrôles.
+  if (this.operationClient) {
+    return this.operationClient.run({
+      operation: 'preserverEtLiberer',
+      agentId,
+      copiesProtegees: [...this.copiesProtegees]
+    })
+  }
   assertSafeId(agentId, 'agentId')
   const path = this.pathFor(agentId)
   const garde = gardesDePreservation.call(this, agentId, path)
@@ -148,7 +159,9 @@ export async function preserverEtLibererAsync(
   // L'attente laisse la boucle libre : la copie a pu disparaitre ou etre reprise par un run.
   const gardeApresAttente = gardesDePreservation.call(this, agentId, path)
   if (gardeApresAttente) return gardeApresAttente
-  return preserverPuisLiberer.call(this, agentId, path)
+  const preparation = preparerLiberation.call(this, agentId, path)
+  if ('outcome' in preparation) return preparation
+  return conclureLiberation(preparation.branche, await this.balayerLeCheminAsync(path))
 }
 
 type IssueDePreservation = {
@@ -172,11 +185,11 @@ function gardesDePreservation(
 }
 
 /** Les ecritures de la preservation, une fois l'appartenance prouvee — partagees sync/async. */
-function preserverPuisLiberer(
+function preparerLiberation(
   this: WorktreeManager,
   agentId: string,
   path: string
-): IssueDePreservation {
+): { branche?: string } | { outcome: 'refuse'; detail: string } {
   const branche = `autowin/recovery/${agentId}`
   const aDuTravail = this.unpublishedFiles(path).length > 0
   if (aDuTravail) {
@@ -214,10 +227,14 @@ function preserverPuisLiberer(
    * le dossier. C'est la signature exacte des trois bureaux perdus le 2026-08-26.
    */
   if (!aDuTravail) this.ancrerAvantSuppression(agentId, path)
-  if (!this.balayerLeChemin(path)) {
+  return aDuTravail ? { branche } : {}
+}
+
+function conclureLiberation(branche: string | undefined, retiree: boolean): IssueDePreservation {
+  if (!retiree) {
     return { outcome: 'refuse', detail: 'la copie n’a pas pu être supprimée' }
   }
-  return aDuTravail ? { outcome: 'preserve-et-libere', branche } : { outcome: 'libere' }
+  return branche ? { outcome: 'preserve-et-libere', branche } : { outcome: 'libere' }
 }
 
 export function reconcileResidues(

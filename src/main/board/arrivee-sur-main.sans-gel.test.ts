@@ -1,11 +1,44 @@
 import { ChildProcess, execFileSync } from 'node:child_process'
-import { mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { arreterFilDExecution, type OptionsHorsFil } from '../gel/execution-hors-fil'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { creerLectureDesArrivees, lireLogDeMain } from './arrivee-sur-main'
+import * as fs from 'node:fs'
+
+vi.mock('node:fs', async (origine) => {
+  const reel = await origine<typeof import('node:fs')>()
+  return {
+    ...reel,
+    default: reel,
+    readFileSync: vi.fn(reel.readFileSync),
+    readdirSync: vi.fn(reel.readdirSync),
+    existsSync: vi.fn(reel.existsSync)
+  }
+})
+
+it('la carte charge les publications sans bloquer la fenêtre sur les dossiers ou fichiers', async () => {
+  const racine = join(depot, 'copies')
+  const runs = join(racine, 'projet', '.runs')
+  mkdirSync(runs, { recursive: true })
+  writeFileSync(
+    join(runs, 'tour.json'),
+    JSON.stringify({
+      conversationId: 'fil',
+      turnId: 'tour',
+      publication: 'complete',
+      publicationAgentSha: 'abc'
+    })
+  )
+  const espions = [fs.readFileSync, fs.readdirSync, fs.existsSync]
+  for (const espion of espions) vi.mocked(espion).mockClear()
+  const lire = creerLectureDesArrivees(racine)
+  const carte = lire()
+  for (const espion of espions) expect(espion).not.toHaveBeenCalled()
+  await vi.waitFor(() => expect(carte('fil', 'tour')).toBe(true))
+})
 
 /**
  * LE JOURNAL DE MAIN DU BOARD NE TIENT PLUS LE FIL PRINCIPAL.
@@ -98,9 +131,8 @@ describe('creerLectureDesArrivees — la carte n’attend jamais git', () => {
     })
     expect(lire().filApres?.('conv-4242', DEPUIS_TOUJOURS)).toBeUndefined()
     rendre?.('2026-11-13T10:00:00+01:00\tfeat(board): x (conv-4242)')
-    await Promise.resolve()
-    // Le journal arrivé sert tout de suite, sans attendre l'échéance du cache.
-    expect(lire().filApres?.('conv-4242', DEPUIS_TOUJOURS)).toBe(true)
+    // Le journal sert dès que le premier inventaire a pu exclure un refus explicite.
+    await vi.waitFor(() => expect(lire().filApres?.('conv-4242', DEPUIS_TOUJOURS)).toBe(true))
 
     maintenant = 30_000
     const pendantLaRelecture = lire()

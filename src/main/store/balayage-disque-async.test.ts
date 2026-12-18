@@ -340,6 +340,8 @@ describe('balayage asynchrone : le contrôle d’appartenance ne fige pas la bou
     expect(silenceMs).toBeLessThan(SILENCE_TOLERE_MS)
     expect(sondesSynchrones).toEqual([])
     // La préservation a VRAIMENT eu lieu, et l'appartenance a été reprouvée juste avant d'écrire.
+    expect(journal.some((ligne) => ligne.startsWith('sync base worktree remove'))).toBe(false)
+    expect(journal.some((ligne) => ligne.startsWith('async base worktree remove'))).toBe(true)
     const bascule = journal.indexOf('sync copie switch -C autowin/recovery/run-d')
     expect(bascule).toBeGreaterThan(-1)
     expect(journal.slice(0, bascule).filter((l) => l.endsWith(SONDE_DE_LA_COPIE))).toEqual([

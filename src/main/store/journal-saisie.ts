@@ -1,7 +1,8 @@
-import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs'
-import { appendFile, open, type FileHandle } from 'node:fs/promises'
+import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs'
+import { appendFile, mkdir, open, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ensureAutowinAppData } from '../app/app-data'
+import { autowinAppDataRoot } from '../app/app-data'
+import { FileParCle } from '../git/file-par-projet'
 import type { OrigineDeSaisie } from '../../shared/envoi-du-mode-auto'
 
 /**
@@ -75,8 +76,12 @@ export interface RattachementDeSaisie {
   saisieTs: number
 }
 
+// L'envoi n'attend pas l'accusé du journal. Le lien du tour doit pourtant passer après
+// la saisie, et deux ajouts au même fichier ne doivent pas entremêler leurs octets.
+const operations = new FileParCle()
+
 export function journalSaisiePath(racine?: string): string {
-  return join(racine ?? ensureAutowinAppData(), 'saisies-utilisateur.jsonl')
+  return join(racine ?? autowinAppDataRoot(), 'saisies-utilisateur.jsonl')
 }
 
 /**
@@ -85,7 +90,10 @@ export function journalSaisiePath(racine?: string): string {
  * Rend `false` au lieu de lever : l'appelant est sur le chemin d'envoi d'un message, et aucune
  * défaillance d'écriture ne doit y remonter comme une erreur d'envoi (voir l'invariant ci-dessus).
  */
-export function journaliserSaisie(saisie: SaisieUtilisateur, racine?: string): boolean {
+export async function journaliserSaisie(
+  saisie: SaisieUtilisateur,
+  racine?: string
+): Promise<boolean> {
   const texte = saisie.texte
   // Un texte vide n'a jamais été perdu : ne pas polluer le journal avec des lignes sans contenu.
   if (!texte.trim()) return false
@@ -98,7 +106,12 @@ export function journaliserSaisie(saisie: SaisieUtilisateur, racine?: string): b
     ...(saisie.origine ? { origine: saisie.origine } : {})
   }
   try {
-    appendFileSync(journalSaisiePath(racine), `${JSON.stringify(enregistrement)}\n`, 'utf8')
+    const dossier = racine ?? autowinAppDataRoot()
+    const chemin = journalSaisiePath(dossier)
+    await operations.passer([chemin], async () => {
+      if (racine === undefined) await mkdir(dossier, { recursive: true })
+      await appendFile(chemin, JSON.stringify(enregistrement) + '\n', 'utf8')
+    })
     return true
   } catch {
     return false
@@ -302,26 +315,29 @@ export async function rattacherSaisieAuTour(
   try {
     const attendu = texte.trim()
     if (!attendu) return false
-    const candidates = (await entreesDuJournalAsync(conversationId, racine))
-      .filter(estSaisie)
-      .slice(-200)
-    let cible: SaisieJournalisee | undefined
-    for (let i = candidates.length - 1; i >= 0; i--) {
-      if (candidates[i]?.texte.trim() === attendu) {
-        cible = candidates[i]
-        break
+    const chemin = journalSaisiePath(racine)
+    return await operations.passer([chemin], async () => {
+      const candidates = (await entreesDuJournalAsync(conversationId, racine))
+        .filter(estSaisie)
+        .slice(-200)
+      let cible: SaisieJournalisee | undefined
+      for (let i = candidates.length - 1; i >= 0; i--) {
+        if (candidates[i]?.texte.trim() === attendu) {
+          cible = candidates[i]
+          break
+        }
       }
-    }
-    if (!cible) return false
-    const lien: RattachementDeSaisie = {
-      schema: 'autowin.saisie-tour/v1',
-      ts: Date.now(),
-      conversationId,
-      turnId,
-      saisieTs: cible.ts
-    }
-    await appendFile(journalSaisiePath(racine), `${JSON.stringify(lien)}\n`, 'utf8')
-    return true
+      if (!cible) return false
+      const lien: RattachementDeSaisie = {
+        schema: 'autowin.saisie-tour/v1',
+        ts: Date.now(),
+        conversationId,
+        turnId,
+        saisieTs: cible.ts
+      }
+      await appendFile(chemin, `${JSON.stringify(lien)}\n`, 'utf8')
+      return true
+    })
   } catch {
     return false
   }
@@ -378,7 +394,10 @@ export async function lireOrientationsRattachees(
     // Le rattachement est ecrit APRES la saisie, dans une ligne SUPPLEMENTAIRE : on collecte donc
     // les deux formes en un seul passage, puis on joint par `saisieTs`.
     const tourParSaisie = new Map<number, string>()
-    for (const entree of await entreesDuJournalAsync(conversationId, racine)) {
+    const entrees = await operations.passer([journalSaisiePath(racine)], () =>
+      entreesDuJournalAsync(conversationId, racine)
+    )
+    for (const entree of entrees) {
       if (entree.schema === 'autowin.saisie-tour/v1')
         tourParSaisie.set(entree.saisieTs, entree.turnId)
       else if (entree.schema === 'autowin.saisie/v1' && entree.voie === 'orientation')

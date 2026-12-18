@@ -87,6 +87,29 @@ afterEach(() => {
 })
 
 describe('worker d’opérations : l’inventaire de démarrage respecte le point de reprise', () => {
+  it('préserve une copie protégée lors du rangement et retire uniquement la copie libérable', async () => {
+    const repo = depotVide()
+    const racine = mkdtempSync(join(tmpdir(), 'autowin-worker-rangement-'))
+    roots.push(racine)
+    const wm = new WorktreeManager({
+      baseRepo: repo,
+      worktreeRoot: racine,
+      racineCopiesDeTaches: racineDe(racine)
+    })
+    const protegee = wm.acquire('run-protege')
+    const libre = wm.acquire('run-libre')
+    const demande = await workerDeDemarrage(repo, racine)
+    const ranger = (agentId: string): void =>
+      demande({ operation: 'preserverEtLiberer', agentId, copiesProtegees: ['run-protege'] })
+    ranger('run-protege')
+    expect(portail.reponses.at(-1)).toMatchObject({ type: 'result', value: { outcome: 'refuse' } })
+    expect(existsSync(protegee)).toBe(true)
+    ranger('run-libre')
+    expect(portail.reponses.at(-1)).toMatchObject({ type: 'result', value: { outcome: 'libere' } })
+    expect(existsSync(libre)).toBe(false)
+    expect(existsSync(protegee)).toBe(true)
+  })
+
   it('CONSERVE la copie propre d’un run reprenable quand la requête d’inventaire la protège', async () => {
     const repo = depotVide()
     const racine = mkdtempSync(join(tmpdir(), 'autowin-worker-racine-'))

@@ -7,7 +7,7 @@
  * (le même que celui du message de réponse). Un run « complete » dont le SHA de l'agent est la base
  * n'a rien apporté : il ne prouve rien.
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ConversationPourLaCarte, MessageStockePourLaCarte } from './carte-des-besoins'
 import { dossierDeLectureDuFil } from '../conversations/bascule-dossier-conversation'
@@ -121,26 +121,35 @@ export async function lireLogDeMain(
   return stdout
 }
 
-/** Les runs de tous les dépôts du dossier `worktrees` (un sous-dossier `.runs` par dépôt). */
-export function lireLesRunsPublies(racineWorktrees: string): RunPourArrivee[] {
-  if (!existsSync(racineWorktrees)) return []
+async function contenuSiPresent(dossier: string): Promise<string[]> {
+  try {
+    return await readdir(dossier)
+  } catch (erreur) {
+    // Une entrée de la racine peut être un fichier, ou un dépôt sans dossier .runs.
+    const code = (erreur as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return []
+    throw erreur
+  }
+}
+
+/** Une seule lecture à la fois pour ne pas saturer le disque quand le Board s'ouvre. */
+export async function lireLesRunsPublies(racineWorktrees: string): Promise<RunPourArrivee[]> {
   const runs: RunPourArrivee[] = []
-  for (const depot of readdirSync(racineWorktrees)) {
+  for (const depot of await contenuSiPresent(racineWorktrees)) {
     const dossier = join(racineWorktrees, depot, '.runs')
-    if (!existsSync(dossier)) continue
-    for (const fichier of readdirSync(dossier)) {
+    for (const fichier of await contenuSiPresent(dossier)) {
       if (!fichier.endsWith('.json')) continue
-      const run = lireUnRun(join(dossier, fichier))
+      const run = await lireUnRun(join(dossier, fichier))
       if (run) runs.push(run)
     }
   }
   return runs
 }
 
-function lireUnRun(chemin: string): RunPourArrivee | undefined {
+async function lireUnRun(chemin: string): Promise<RunPourArrivee | undefined> {
   let brut: unknown
   try {
-    brut = JSON.parse(readFileSync(chemin, 'utf8'))
+    brut = JSON.parse(await readFile(chemin, 'utf8'))
   } catch {
     // Fichier en cours d'écriture ou illisible : il ne prouve rien pour l'instant, il n'est pas compté.
     return undefined
@@ -173,7 +182,9 @@ export function creerLectureDesArrivees(
 ): () => ArriveeDuTour {
   const maintenant = options.maintenant ?? Date.now
   const ttlMs = options.ttlMs ?? 30_000
-  let cache: { quand: number; arrivee: ArriveeDuTour } | undefined
+  let tours: ArriveeDuTour | undefined
+  let derniereLecture: number | undefined
+  let lectureEnCours = false
   let filApres = filApresDesCommits(undefined)
   let journalEnVol = false
   const relireLeJournal = (): void => {
@@ -203,32 +214,39 @@ export function creerLectureDesArrivees(
       }
     )
   }
-  return () => {
-    const quand = maintenant()
-    if (cache && quand - cache.quand < ttlMs) return cache.arrivee
-    let runs: RunPourArrivee[] = []
+  // Sans inventaire, un commit du même fil ne doit pas valider un tour dont le run
+  // dit le contraire. Pendant un renouvellement, le dernier inventaire complet reste lisible.
+  const arrivee: ArriveeDuTour = Object.assign(
+    (conversationId: string, turnId: string) => tours?.(conversationId, turnId),
+    {
+      filApres: (conversationId: string, depuis: number) =>
+        tours && filApres(conversationId, depuis)
+    }
+  )
+  const relireLesRuns = async (): Promise<void> => {
+    lectureEnCours = true
     try {
-      runs = lireLesRunsPublies(racineWorktrees)
+      tours = arriveesDepuisLesRuns(await lireLesRunsPublies(racineWorktrees))
     } catch (erreur) {
-      // Dossier verrouillé ou illisible : aucune arrivée n'est prouvée pour ce calcul, et ce n'est pas
-      // une raison de casser la carte (même traitement que l'index des fiches).
+      tours = undefined
       console.warn(
         '[board] runs illisibles pour les arrivées :',
         erreur instanceof Error ? erreur.message : erreur
       )
+    } finally {
+      derniereLecture = maintenant()
+      lectureEnCours = false
     }
-    relireLeJournal()
-    const tours = arriveesDepuisLesRuns(runs)
-    cache = {
-      quand,
-      arrivee: Object.assign(
-        (conversationId: string, turnId: string) => tours(conversationId, turnId),
-        {
-          filApres: (conversationId: string, depuis: number) => filApres(conversationId, depuis)
-        }
-      )
+  }
+  return () => {
+    if (
+      !lectureEnCours &&
+      (derniereLecture === undefined || maintenant() - derniereLecture >= ttlMs)
+    ) {
+      relireLeJournal()
+      void relireLesRuns()
     }
-    return cache.arrivee
+    return arrivee
   }
 }
 

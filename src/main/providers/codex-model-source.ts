@@ -1,4 +1,5 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import { lancerSondeCodex } from './codex-sonde-hors-fil'
 import { createInterface } from 'node:readline'
 import { codexLauncher } from './codex'
 import { withCodexAccountEnv } from './codex-comptes'
@@ -82,13 +83,14 @@ async function queryCodexAppServer<T>(
   read: (result: unknown) => { value: T; verifierCompte?: boolean } | { next: CodexRequest }
 ): Promise<T> {
   const spec = commandSpec(options)
-  const spawnFn: SpawnCodex =
-    options.spawnFn ?? ((command, args, spawnOptions) => spawn(command, args, spawnOptions))
-  const child = spawnFn(spec.command, spec.args, {
-    stdio: ['pipe', 'pipe', 'pipe'],
-    windowsHide: true,
-    env: options.env ?? withCodexAccountEnv(process.env)
-  })
+  const env = options.env ?? withCodexAccountEnv(process.env)
+  const child = options.spawnFn
+    ? options.spawnFn(spec.command, spec.args, {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+        env
+      })
+    : lancerSondeCodex(spec.command, spec.args, env)
   const timeoutMs = options.timeoutMs ?? 10_000
 
   return new Promise<T>((resolve, reject) => {

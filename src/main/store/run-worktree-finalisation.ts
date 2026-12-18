@@ -214,14 +214,14 @@ export class FinalisationDesRuns {
         conflictStrategy: choice === 'agent' ? 'theirs' : 'ours',
         onIntegrated: (...shas) => this.noterLaFusion(tracked, ...shas)
       })
-      this.applyFinalize(tracked, res)
+      await this.applyFinalize(tracked, res)
       this.persistFinalize(tracked, res)
       await this.acknowledgePublication(tracked, res)
       this.suivi.emit()
       return this.issueDeLArbitrage(runId, res)
     } catch (error) {
       const detail = raisonDeLErreur(error)
-      this.enregistrer(tracked, this.refusDeFusion(tracked, detail))
+      await this.enregistrer(tracked, this.refusDeFusion(tracked, detail))
       return { resolved: false, reason: 'blocked', detail }
     }
   }
@@ -324,7 +324,7 @@ export class FinalisationDesRuns {
     res: FinalizeResult,
     preparee: PublicationExacte | undefined
   ): Promise<void> {
-    this.applyFinalize(tracked, res)
+    await this.applyFinalize(tracked, res)
     this.persistFinalize(tracked, res)
     await this.acknowledgePublication(tracked, res)
     await this.finishPublicationCallbacks(tracked, res, preparee)
@@ -397,7 +397,7 @@ export class FinalisationDesRuns {
   }
 
   /** Termine un run SANS publier. `tracked.files` porte déjà la mesure de sa copie. */
-  private retenir(tracked: RunSuivi, options: OptionsDeFin): undefined {
+  private async retenir(tracked: RunSuivi, options: OptionsDeFin): Promise<undefined> {
     // 'ready' = terminé, isolé, en attente d'une décision humaine : ni fusionné, ni perdu.
     tracked.state = 'ready'
     if (options.retainGreen) {
@@ -411,7 +411,7 @@ export class FinalisationDesRuns {
       this.suivi.persist(tracked, 'red', 'not-requested', DETAIL_RUN_SUSPENDU)
     } else {
       this.suivi.persist(tracked, 'red', 'not-requested')
-      this.trierLeTravailRefuse(tracked)
+      await this.trierLeTravailRefuse(tracked)
     }
     // ON RÉINVALIDE À LA SORTIE : `get_state` lit le recensement à chaque tour d'agent, et une lecture
     // tombée pendant la mesure de la copie l'aurait regelé sur l'état d'AVANT la fin du run.
@@ -431,8 +431,8 @@ export class FinalisationDesRuns {
    * à côté de l'empreinte jugée ; copie et branche de secours restent intactes, et un travail qui REPREND
    * ressort de lui-même.
    */
-  private trierLeTravailRefuse(tracked: RunSuivi): void {
-    if (tracked.files.length === 0) this.suivi.libererLaCopie(tracked.runId)
+  private async trierLeTravailRefuse(tracked: RunSuivi): Promise<void> {
+    if (tracked.files.length === 0) await this.suivi.libererLaCopieAsync(tracked.runId)
     else this.suivi.manager.marquerTravailTrie?.(tracked.runId)
   }
 
@@ -457,8 +457,8 @@ export class FinalisationDesRuns {
   }
 
   /** Applique et enregistre une issue qui n'a rien à livrer, puis la rend. */
-  private enregistrer(tracked: RunSuivi, issue: FinalizeResult): FinalizeResult {
-    this.applyFinalize(tracked, issue)
+  private async enregistrer(tracked: RunSuivi, issue: FinalizeResult): Promise<FinalizeResult> {
+    await this.applyFinalize(tracked, issue)
     this.persistFinalize(tracked, issue)
     this.suivi.emit()
     return issue
@@ -537,7 +537,7 @@ export class FinalisationDesRuns {
   }
 
   /** Le point de passage que TOUS les chemins de fin traversent : recensement, comptage des refus, état. */
-  private applyFinalize(tracked: RunSuivi, res: FinalizeResult): void {
+  private async applyFinalize(tracked: RunSuivi, res: FinalizeResult): Promise<void> {
     this.requalifierVerrouTenu(res)
     this.recensement.invalider()
     this.compterLeRefus(tracked, res)
@@ -547,7 +547,7 @@ export class FinalisationDesRuns {
       this.suivi.waitingForRetry.delete(tracked.runId)
       this.suivi.retryCounts.delete(tracked.runId)
     }
-    if (res.outcome === 'conflict') this.garderLeConflit(tracked, res)
+    if (res.outcome === 'conflict') await this.garderLeConflit(tracked, res)
     if (res.outcome === 'merged' && res.publishedSha) tracked.publishedSha = res.publishedSha
     if (res.outcome === 'cleanup-pending') {
       this.noterLaCopieRestante(tracked, res, res.worktreeAvailable ?? true)
@@ -583,12 +583,12 @@ export class FinalisationDesRuns {
    * conflit, et leurs copies restaient sur le disque. Le travail part d'abord sur `autowin/recovery/<id>`,
    * et l'arbitrage restaure la copie au moment où il en a besoin (`resolveConflictAsync`).
    */
-  private garderLeConflit(tracked: RunSuivi, res: Issue<'conflict'>): void {
+  private async garderLeConflit(tracked: RunSuivi, res: Issue<'conflict'>): Promise<void> {
     tracked.conflictFile = res.files[0]
     tracked.conflictBaseSha = res.baseSha
     tracked.conflictAgentSha = res.agentSha
     tracked.files = fichiersModifies(res.files)
-    this.suivi.libererLaCopie(tracked.runId)
+    await this.suivi.libererLaCopieAsync(tracked.runId)
   }
 
   /** Le travail est publié ; sa copie, elle, est encore là. */

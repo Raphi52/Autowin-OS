@@ -36,13 +36,9 @@ vi.mock('node:fs', async (importOriginal) => {
 })
 
 const espions = (): Array<ReturnType<typeof vi.fn>> =>
-  [
-    fs.openSync,
-    fs.readSync,
-    fs.fstatSync,
-    fs.existsSync,
-    fs.appendFileSync
-  ] as unknown as Array<ReturnType<typeof vi.fn>>
+  [fs.openSync, fs.readSync, fs.fstatSync, fs.existsSync, fs.appendFileSync] as unknown as Array<
+    ReturnType<typeof vi.fn>
+  >
 
 let dir = ''
 beforeEach(() => {
@@ -52,9 +48,29 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-describe('journal des saisies — lecture hors du fil principal', () => {
+describe('journal des saisies — lecture et écriture hors du fil principal', () => {
+  it('sauve la saisie sans écriture bloquante et la rattache même si le tour part aussitôt', async () => {
+    for (const espion of espions()) espion.mockClear()
+    const saisie = journaliserSaisie(
+      { conversationId: 'c', texte: 'bonjour', voie: 'message' },
+      dir
+    )
+    const lien = rattacherSaisieAuTour('c', 'tour', 'bonjour', dir)
+    expect(await Promise.all([saisie, lien])).toEqual([true, true])
+    for (const espion of espions()) expect(espion).not.toHaveBeenCalled()
+    const lignes = readFileSync(journalSaisiePath(dir), 'utf8').trim().split('\n')
+    expect(lignes).toHaveLength(2)
+    expect(JSON.parse(lignes[1])).toMatchObject({
+      turnId: 'tour',
+      saisieTs: JSON.parse(lignes[0]).ts
+    })
+  })
+
   it('relit les consignes d’un fil sans un seul appel bloquant', async () => {
-    journaliserSaisie({ conversationId: 'conv-1', texte: 'corrige ça', voie: 'orientation' }, dir)
+    await journaliserSaisie(
+      { conversationId: 'conv-1', texte: 'corrige ça', voie: 'orientation' },
+      dir
+    )
     for (const espion of espions()) espion.mockClear()
 
     const orientations = await lireOrientationsRattachees('conv-1', dir)
@@ -64,7 +80,7 @@ describe('journal des saisies — lecture hors du fil principal', () => {
   })
 
   it('rattache une saisie à son tour sans un seul appel bloquant', async () => {
-    journaliserSaisie({ conversationId: 'conv-1', texte: 'bonjour', voie: 'message' }, dir)
+    await journaliserSaisie({ conversationId: 'conv-1', texte: 'bonjour', voie: 'message' }, dir)
     for (const espion of espions()) espion.mockClear()
 
     expect(await rattacherSaisieAuTour('conv-1', 't-1', 'bonjour', dir)).toBe(true)
@@ -79,8 +95,8 @@ describe('journal des saisies — lecture hors du fil principal', () => {
   })
 
   it('ne double aucune ligne quand des lectures se croisent', async () => {
-    journaliserSaisie({ conversationId: 'conv-1', texte: 'une', voie: 'orientation' }, dir)
-    journaliserSaisie({ conversationId: 'conv-1', texte: 'deux', voie: 'orientation' }, dir)
+    await journaliserSaisie({ conversationId: 'conv-1', texte: 'une', voie: 'orientation' }, dir)
+    await journaliserSaisie({ conversationId: 'conv-1', texte: 'deux', voie: 'orientation' }, dir)
 
     const lectures = await Promise.all([
       lireOrientationsRattachees('conv-1', dir),
@@ -94,16 +110,16 @@ describe('journal des saisies — lecture hors du fil principal', () => {
   })
 
   it('suit un journal qui grandit, puis un journal réécrit plus court', async () => {
-    journaliserSaisie({ conversationId: 'conv-1', texte: 'avant', voie: 'orientation' }, dir)
+    await journaliserSaisie({ conversationId: 'conv-1', texte: 'avant', voie: 'orientation' }, dir)
     await lireOrientationsRattachees('conv-1', dir)
-    journaliserSaisie({ conversationId: 'conv-1', texte: 'après', voie: 'orientation' }, dir)
+    await journaliserSaisie({ conversationId: 'conv-1', texte: 'après', voie: 'orientation' }, dir)
     expect((await lireOrientationsRattachees('conv-1', dir)).map((o) => o.texte)).toEqual([
       'avant',
       'après'
     ])
 
     writeFileSync(journalSaisiePath(dir), '', 'utf8')
-    journaliserSaisie({ conversationId: 'conv-1', texte: 'neuf', voie: 'orientation' }, dir)
+    await journaliserSaisie({ conversationId: 'conv-1', texte: 'neuf', voie: 'orientation' }, dir)
     expect((await lireOrientationsRattachees('conv-1', dir)).map((o) => o.texte)).toEqual(['neuf'])
   })
 })

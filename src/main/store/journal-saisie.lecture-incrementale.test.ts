@@ -72,13 +72,13 @@ describe('journal des saisies — lecture incrémentale (conv-1077)', () => {
   })
   afterEach(() => rmSync(racine, { recursive: true, force: true }))
 
-  it('un second appel ne relit que les octets ajoutés depuis le premier', () => {
+  it('un second appel ne relit que les octets ajoutés depuis le premier', async () => {
     // ENTRÉE QUI DOIT FAIRE ÉCHOUER CE TEST si le journal est encore relu en entier : 2 000 lignes
     // (~200 Ko) déjà lues, puis UNE ligne ajoutée — le second appel doit lire ~cette ligne, pas 200 Ko.
     expect(lireSaisies('conv-cible', racine)).toEqual([])
     const avant = statSync(chemin).size
     expect(
-      journaliserSaisie({ conversationId: 'conv-cible', texte: 'nouveau', voie: 'message' }, racine)
+      await journaliserSaisie({ conversationId: 'conv-cible', texte: 'nouveau', voie: 'message' }, racine)
     ).toBe(true)
     const ajout = statSync(chemin).size - avant
     compteur.octets = 0

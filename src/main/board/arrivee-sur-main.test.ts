@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   demandesDuFil,
   type ConversationPourLaCarte,
@@ -184,7 +184,7 @@ describe('lireLesRunsPublies et sa lecture mise en cache', () => {
     )
   }
 
-  it('lit les runs de chaque dépôt, ignore le fichier corrompu et le dépôt sans .runs', () => {
+  it('lit les runs de chaque dépôt, ignore le fichier corrompu et le dépôt sans .runs', async () => {
     racine = mkdtempSync(join(tmpdir(), 'arrivee-'))
     ecrireRun('depot-a', 'run-1.json', {
       conversationId: 'conv-1659',
@@ -197,7 +197,7 @@ describe('lireLesRunsPublies et sa lecture mise en cache', () => {
     ecrireRun('depot-a', 'note.txt', 'ignoré')
     mkdirSync(join(racine, 'worktrees', 'depot-b'), { recursive: true })
 
-    const runs = lireLesRunsPublies(join(racine, 'worktrees'))
+    const runs = await lireLesRunsPublies(join(racine, 'worktrees'))
     expect(runs).toHaveLength(1)
     expect(arriveesDepuisLesRuns(runs)('conv-1659', TOUR_ARRIVE)).toBe(true)
   })
@@ -210,14 +210,17 @@ describe('lireLesRunsPublies et sa lecture mise en cache', () => {
     expect(lire()('conv-1659', TOUR_ARRIVE)).toBeUndefined()
   })
 
-  it('une lecture sert son délai : un run publié après ne se voit qu’à l’échéance', () => {
+  it('une lecture sert son délai : un run publié après ne se voit qu’à l’échéance', async () => {
     racine = mkdtempSync(join(tmpdir(), 'arrivee-'))
     let maintenant = 0
     const lire = creerLectureDesArrivees(join(racine, 'worktrees'), {
       maintenant: () => maintenant,
       ttlMs: 30_000
     })
-    expect(lire()('conv-1659', TOUR_ARRIVE)).toBeUndefined()
+    ecrireRun('depot-a', 'run-1.json', { conversationId: 'conv-1659', turnId: TOUR_ARRIVE })
+    const carte = lire()
+    expect(carte('conv-1659', TOUR_ARRIVE)).toBeUndefined()
+    await vi.waitFor(() => expect(carte('conv-1659', TOUR_ARRIVE)).toBe(false))
 
     ecrireRun('depot-a', 'run-1.json', {
       conversationId: 'conv-1659',
@@ -227,9 +230,10 @@ describe('lireLesRunsPublies et sa lecture mise en cache', () => {
       baseSha: 'acda0f9b9'
     })
     maintenant = 29_999
-    expect(lire()('conv-1659', TOUR_ARRIVE)).toBeUndefined()
+    expect(lire()('conv-1659', TOUR_ARRIVE)).toBe(false)
     maintenant = 30_000
-    expect(lire()('conv-1659', TOUR_ARRIVE)).toBe(true)
+    expect(lire()('conv-1659', TOUR_ARRIVE)).toBe(false)
+    await vi.waitFor(() => expect(carte('conv-1659', TOUR_ARRIVE)).toBe(true))
   })
 })
 
@@ -268,8 +272,8 @@ describe('creerLectureDesArrivees — le journal de main rejoint les runs', () =
     const bon = creerLectureDesArrivees(join(racine, 'worktrees'), {
       lireLog: async () => JOURNAL_DE_MAIN
     })()
-    await Promise.resolve()
-    expect(bon.filApres?.('conv-1672', DEMANDE_1672)).toBe(true)
+    expect(bon.filApres?.('conv-1672', DEMANDE_1672)).toBeUndefined()
+    await vi.waitFor(() => expect(bon.filApres?.('conv-1672', DEMANDE_1672)).toBe(true))
 
     const rejete = creerLectureDesArrivees(join(racine, 'worktrees'), {
       lireLog: async () => {
@@ -301,8 +305,7 @@ describe('creerLectureDesArrivees — le journal de main rejoint les runs', () =
       }
     })
     lire()
-    await Promise.resolve()
-    expect(lire().filApres?.('conv-1507', DEMANDE_1672)).toBe(false)
+    await vi.waitFor(() => expect(lire().filApres?.('conv-1507', DEMANDE_1672)).toBe(false))
 
     echouer = true
     maintenant = 30_000

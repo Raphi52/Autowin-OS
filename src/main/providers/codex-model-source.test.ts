@@ -1,4 +1,6 @@
-import { EventEmitter } from 'node:events'
+import { ChildProcess } from 'node:child_process'
+import { EventEmitter, once } from 'node:events'
+import { lancerSondeCodex } from './codex-sonde-hors-fil'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -61,6 +63,58 @@ function fakeAppServer(
 }
 
 describe('Codex app-server model source', () => {
+  it('transporte plusieurs échanges, le diagnostic et la fin du processus dans l’ordre', async () => {
+    const sonde = lancerSondeCodex(
+      process.execPath,
+      ['-e', "process.stderr.write('prêt'); process.stdin.pipe(process.stdout)"],
+      { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+    )
+    const fin = once(sonde, 'close')
+    let reponse = ''
+    let diagnostic = ''
+    sonde.stdout.setEncoding('utf8').on('data', (texte) => {
+      reponse += texte
+    })
+    sonde.stderr.setEncoding('utf8').on('data', (texte) => {
+      diagnostic += texte
+    })
+    sonde.stdin.write('été\n')
+    sonde.stdin.end('suite\n')
+    expect(await fin).toEqual([0])
+    expect(reponse).toBe('été\nsuite\n')
+    expect(diagnostic).toContain('prêt')
+    expect(sonde.exitCode).toBe(0)
+  })
+
+  it('ferme aussi la sonde qui reçoit son arrêt avant la fin du lancement', async () => {
+    const sonde = lancerSondeCodex(process.execPath, ['-e', 'process.stdin.resume()'], {
+      ...process.env,
+      ELECTRON_RUN_AS_NODE: '1'
+    })
+    const fin = once(sonde, 'close')
+    expect(sonde.kill()).toBe(true)
+    await fin
+    expect(sonde.kill()).toBe(false)
+  })
+
+  it('ne lance pas la sonde de quota sur le fil de la fenêtre et remonte une erreur de lancement', async () => {
+    const creations = vi.spyOn(
+      ChildProcess.prototype as unknown as { spawn: () => unknown },
+      'spawn'
+    )
+    try {
+      await expect(
+        readCodexRateLimits({
+          codexBin: join(tmpdir(), 'autowin-absent', 'codex-introuvable'),
+          env: {}
+        })
+      ).rejects.toThrow(/ENOENT/)
+      expect(creations).not.toHaveBeenCalled()
+    } finally {
+      creations.mockRestore()
+    }
+  })
+
   it('lit le compte connecté (email, forfait) dans le dossier du compte visé', async () => {
     const compte = { type: 'chatgpt', email: 'perso@example.com', planType: 'plus' }
     const fixture = fakeAppServer({}, { 'account/read': { account: compte } })

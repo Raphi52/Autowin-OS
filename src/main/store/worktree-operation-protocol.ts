@@ -44,6 +44,7 @@ export type WorktreeOperationRequest =
    * qui ne voit pas la garde du fil principal : sans ce champ, son balayage retire une copie reprenable.
    */
   | { operation: 'recoveryInventory'; copiesProtegees?: string[] }
+  | { operation: 'preserverEtLiberer'; agentId: string; copiesProtegees: string[] }
   /**
    * Le recensement des travaux non publies, ENTIEREMENT dans le worker.
    *

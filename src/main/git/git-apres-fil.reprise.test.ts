@@ -37,8 +37,8 @@ describe('publication après une reprise de l’application', () => {
     supprimerArbre(base)
   })
 
-  it('une reprise ne donne pas un accord et ne retire pas celui du panneau', () => {
-    journaliserSaisie({
+  it('une reprise ne donne pas un accord et ne retire pas celui du panneau', async () => {
+    await journaliserSaisie({
       conversationId: fil,
       voie: 'message',
       texte: consigne,
@@ -55,9 +55,9 @@ describe('publication après une reprise de l’application', () => {
 
   it.each(['message', 'orientation'] as const)(
     'le même texte humain reste prioritaire (%s)',
-    (voie) => {
-      journaliserSaisie({ conversationId: fil, voie, texte: consigne })
-      journaliserSaisie({
+    async (voie) => {
+      await journaliserSaisie({ conversationId: fil, voie, texte: consigne })
+      await journaliserSaisie({
         conversationId: fil,
         voie: 'message',
         texte: consigne,
@@ -98,7 +98,7 @@ describe('publication après une reprise de l’application', () => {
     const avant = { role: 'assistant', content: '', messageId: 'avant', parts: [action] }
     const entree = { ...user(consigne), messageId: 'suite', parentMessageId: 'avant' }
     const suite = { role: 'assistant', content: '', parentMessageId: 'suite', turnId: 'tour' }
-    journaliserSaisie({ conversationId: fil, voie: 'message', texte: consigne })
+    await journaliserSaisie({ conversationId: fil, voie: 'message', texte: consigne })
     if (options.lie !== false) expect(await rattacherSaisieAuTour(fil, 'tour', consigne)).toBe(true)
     return [user(demande), avant, entree, suite]
   }

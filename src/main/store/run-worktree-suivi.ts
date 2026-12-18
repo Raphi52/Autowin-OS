@@ -51,6 +51,7 @@ export type CopiesDesRuns = Pick<
       | 'restaurerCopieDepuisSecoursAsync'
       // Ranger une copie en PRÉSERVANT son travail.
       | 'preserverEtLiberer'
+      | 'preserverEtLibererAsync'
       | 'balayerLesCoquilles'
       | 'reconcileResidues'
       | 'reconcileResiduesAsync'
@@ -392,6 +393,15 @@ export class SuiviDesRuns {
    * Muet en cas d'échec À DESSEIN : ranger le disque ne doit jamais faire échouer la publication ou la
    * reprise qu'on est en train de conclure. Une copie non libérée reste visible dans le Hub.
    */
+  async libererLaCopieAsync(runId: string): Promise<void> {
+    if (!this.manager.preserverEtLibererAsync) return this.libererLaCopie(runId)
+    try {
+      await this.manager.preserverEtLibererAsync(runId)
+    } catch (error) {
+      this.recordRecoveryFailure(error)
+    }
+  }
+
   libererLaCopie(runId: string): void {
     try {
       this.manager.preserverEtLiberer?.(runId)

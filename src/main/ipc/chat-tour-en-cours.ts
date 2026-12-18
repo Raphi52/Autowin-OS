@@ -146,7 +146,7 @@ export function registerTourEnCoursIpc(ctx: ContexteIpcChat): void {
    */
   ipcMain.handle(
     'os:saisie:journaliser',
-    (event, rawConversationId: string, rawTexte: string, rawVoie: string, rawOrigine?: unknown) => {
+    async (event, rawConversationId: string, rawTexte: string, rawVoie: string, rawOrigine?: unknown) => {
       assertTrustedRendererSender(event, 'User input journal')
       const conversationId = guardString(rawConversationId, 'conversationId')
       const texte = guardString(rawTexte, 'texte')
@@ -158,7 +158,7 @@ export function registerTourEnCoursIpc(ctx: ContexteIpcChat): void {
       if (rawOrigine !== undefined && rawOrigine !== 'mode-auto' && rawOrigine !== 'redemarrage')
         return { ok: false }
       return {
-        ok: journaliserSaisie({ conversationId, texte, voie, origine: rawOrigine })
+        ok: await journaliserSaisie({ conversationId, texte, voie, origine: rawOrigine })
       }
     }
   )

@@ -64,6 +64,39 @@ describe('run suspendu par le mur de quota', () => {
     expect(preserverEtLiberer).toHaveBeenCalledWith('run-rouge')
   })
 
+  it.each(['refus', 'conflit'])(
+    'attend le rangement sans bloquer la fenêtre après %s',
+    async (cas) => {
+      const { manager, preserverEtLiberer } = managerDouble([])
+      let range = false
+      const ranger = vi.fn(async () => {
+        await new Promise<void>((fin) => setImmediate(fin))
+        range = true
+        return { outcome: 'libere' as const }
+      })
+      const co = new RunWorktreeCoordinator({
+        manager: {
+          ...manager,
+          hasActiveProcesses: () => false,
+          preserverEtLibererAsync: ranger,
+          finalizeAsync: async () => ({
+            outcome: 'conflict' as const,
+            agentId: 'run-test',
+            files: ['fichier.ts'],
+            baseSha: '2'.repeat(40),
+            agentSha: '3'.repeat(40)
+          })
+        },
+        nowFn: () => 1
+      })
+      co.begin('run-test', 'Rangement', true)
+      await co.endAsync('run-test', { merge: cas === 'conflit' })
+      expect(preserverEtLiberer).not.toHaveBeenCalled()
+      expect(ranger).toHaveBeenCalledWith('run-test')
+      expect(range).toBe(true)
+    }
+  )
+
   it('le libellé dit pourquoi la copie attend', () => {
     expect(DETAIL_RUN_SUSPENDU).toMatch(/mur de quota/)
   })

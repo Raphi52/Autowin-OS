@@ -17,15 +17,15 @@ import {
 describe('relecture des consignes données pendant un tour', () => {
   it('rend les orientations avec le tour qu’elles ont infléchi, et rien d’autre', async () => {
     const racine = mkdtempSync(join(tmpdir(), 'journal-orientations-'))
-    journaliserSaisie(
+    await journaliserSaisie(
       { conversationId: 'conv-1', texte: 'demande initiale', voie: 'message' },
       racine
     )
-    journaliserSaisie(
+    await journaliserSaisie(
       { conversationId: 'conv-1', texte: 'non, garde le bouton', voie: 'orientation' },
       racine
     )
-    journaliserSaisie({ conversationId: 'conv-2', texte: 'autre fil', voie: 'orientation' }, racine)
+    await journaliserSaisie({ conversationId: 'conv-2', texte: 'autre fil', voie: 'orientation' }, racine)
 
     const orientation = lireSaisies('conv-1', racine).find(
       (saisie) => saisie.voie === 'orientation'
@@ -45,7 +45,7 @@ describe('relecture des consignes données pendant un tour', () => {
 
   it('rend une orientation sans tour quand aucun lien n’a été posé', async () => {
     const racine = mkdtempSync(join(tmpdir(), 'journal-orientations-orphelines-'))
-    journaliserSaisie({ conversationId: 'conv-9', texte: 'attends', voie: 'orientation' }, racine)
+    await journaliserSaisie({ conversationId: 'conv-9', texte: 'attends', voie: 'orientation' }, racine)
     const relues = await lireOrientationsRattachees('conv-9', racine)
     expect(relues).toHaveLength(1)
     expect(relues[0]?.turnId).toBeUndefined()

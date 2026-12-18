@@ -145,7 +145,7 @@ describe('le compteur de refus est branché de bout en bout', () => {
     // l'appel a 1034 et ce garde est passe au ROUGE alors que le cablage etait intact. On borne
     // desormais sur la vraie fin de methode — elargir la fenetre n'aurait fait que repousser la
     // prochaine fausse alerte.
-    expect(corpsDeBloc(src, 'private applyFinalize')).toContain('this.compterLeRefus(')
+    expect(corpsDeBloc(src, 'private async applyFinalize')).toContain('this.compterLeRefus(')
     expect(corpsDeBloc(src, 'private compterLeRefus')).toContain('this.deps.onRefusIntegration?.(')
     // Le coordinateur assemble : sans ce maillon, le module compterait dans le vide.
     expect(lire('store/run-worktree-coordinator.ts')).toContain(

@@ -24,6 +24,7 @@ const LIBELLES_OPERATION: Record<WorktreeOperationRequest['operation'], string> 
   cleanupPublished: 'nettoyage après publication',
   acknowledgePublication: 'accusé de publication',
   recoveryInventory: 'inventaire des copies à récupérer',
+  preserverEtLiberer: 'sauvegarde et rangement de la copie',
   recensementNonPublies: 'recensement des travaux non publiés',
   verdictsRetention: 'conservation des verdicts',
   commitsDejaReferences: 'vérification des commits déjà référencés',
