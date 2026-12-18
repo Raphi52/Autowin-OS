@@ -13,8 +13,6 @@ import { quotaGradientColor } from './quota-gradient'
 import { PourcentPese } from './ChiffrePese'
 import { pese } from './chiffre-pese'
 import type { OrchestratorAccounts } from './OrchestratorModelSelector'
-import { ComptesChatgpt } from './ComptesChatgpt'
-import { ComptesGemini } from './ComptesGemini'
 import { MargesDesComptes } from './MargesDesComptes'
 import { useFournisseurAffiche } from './fournisseur-affiche'
 import { createPortal } from 'react-dom'
@@ -245,10 +243,10 @@ export function ModelQuotaIndicator({
   fil?: string | null
   /** Choix du compte Claude (même chemin que la pop-up de modèle). Absent = bloc masqué. */
   comptes?: OrchestratorAccounts
-  /** Vrai = sous l'onglet Gemini, les comptes Gemini de CE poste (absent dans le fil d'un collègue). */
+  /** Comptes Gemini de ce poste, absents dans le fil d'un collègue. */
   comptesGemini?: boolean
   /**
-   * Vrai = sous l'onglet ChatGPT, les comptes ChatGPT de CE poste (absent dans le fil d'un collègue).
+   * Comptes ChatGPT de ce poste, absents dans le fil d'un collègue.
    * Par défaut identique à `comptesGemini`, qui dit déjà que ce sont les comptes de ce poste.
    */
   comptesChatgpt?: boolean
@@ -420,6 +418,8 @@ export function ModelQuotaIndicator({
   }, [open])
 
   const affiche = fournisseur ?? DEFAULT_QUOTA_PROVIDER
+  // Sans relevé par compte (ancienne version ou fil distant), seul le choix de l'onglet a un sens.
+  const avecMarges = lireLeCompteChoisi && typeof window.api?.margesDesComptes === 'function'
   // Aucune mesure pour ce fournisseur (snapshot sans modeles, ou fournisseur non installe) : on
   // retombe sur le resume GLOBAL du snapshot plutot que d'afficher une barre grise trompeuse.
   const mesureConnue = (snapshot?.models ?? []).some((model) => model.provider === affiche)
@@ -593,45 +593,6 @@ export function ModelQuotaIndicator({
                 </button>
               ))}
             </div>
-            {/* Juste sous les onglets : placée après les resets offerts, cette section était rognée par la
-                hauteur maximale de la popup. Les comptes se choisissent avant de lire les quotas qui en dépendent. */}
-            {affiche === 'claude' && comptes && comptes.accounts.length > 0 && (
-              <div className="router-accounts" data-testid="model-quota-accounts">
-                <span className="router-accounts-title">{t('quota.compte')}</span>
-                <div className="router-accounts-list">
-                  {comptes.accounts.map((account) => {
-                    const choisi =
-                      comptes.selectedId === undefined
-                        ? account.id === comptes.activeId
-                        : comptes.selectedId === account.id
-                    return (
-                      <button
-                        key={account.id}
-                        type="button"
-                        className={`router-account-chip${choisi ? ' is-active' : ''}`}
-                        data-testid={`model-quota-account-${account.id}`}
-                        aria-pressed={choisi}
-                        disabled={comptes.busy}
-                        title={account.email ?? account.displayName}
-                        onClick={() => comptes.onSelect(account.id)}
-                      >
-                        {account.displayName}
-                        {account.tier && <em className="router-account-tier">{account.tier}</em>}
-                      </button>
-                    )
-                  })}
-                </div>
-                {comptes.error && (
-                  <p className="router-account-error" role="alert">
-                    {t('quota.actionImpossible', { erreur: comptes.error })}
-                  </p>
-                )}
-              </div>
-            )}
-            {affiche === 'codex' && comptesChatgpt && (
-              <ComptesChatgpt idTest="model-quota-chatgpt" />
-            )}
-            {affiche === 'agy' && comptesGemini && <ComptesGemini idTest="model-quota-gemini" />}
             {error && <p className="model-quota-error">{error}</p>}
             <div className="model-quota-list">
               {/* Seules les barres de l'onglet ouvert (2026-11-04) : la liste montrait les
@@ -713,9 +674,14 @@ export function ModelQuotaIndicator({
                   </article>
                 ))}
             </div>
-            {/* Sous le fil d'un collègue, ce sont les comptes de SON poste qui se relaient : les miens
-                y tromperaient. */}
-            {lireLeCompteChoisi && <MargesDesComptes fil={fil} releve={snapshot} />}
+            <MargesDesComptes
+              fil={fil}
+              releve={snapshot}
+              avecMarges={avecMarges}
+              claude={avecMarges || affiche === 'claude' ? comptes : undefined}
+              chatgpt={lireLeCompteChoisi && comptesChatgpt && (avecMarges || affiche === 'codex')}
+              gemini={lireLeCompteChoisi && comptesGemini && (avecMarges || affiche === 'agy')}
+            />
             {affiche === 'claude' && resetsVisibles.length > 0 && (
               <div className="model-quota-resets" data-testid="model-quota-resets">
                 <strong>{t('quota.resetsOfferts')}</strong>

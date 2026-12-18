@@ -465,11 +465,6 @@
   color: #cceee7;
 }
 
-.model-quota-popover .router-accounts {
-  padding: 11px 14px;
-  border-bottom: 1px solid rgba(224, 238, 244, 0.08);
-}
-
 /* La marge de chaque compte : une ligne par compte, son état dessous quand il y en a un. */
 .marges-des-comptes {
   display: flex;
@@ -486,10 +481,26 @@
   --quota-vert: var(--ok);
 }
 
+.marges-des-comptes-titre {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 5px;
+  color: var(--text-dim);
+}
+
+.marges-des-comptes-titre .router-account-add {
+  padding: 3px 6px;
+  color: var(--text);
+  font-size: 10px;
+}
+
 .marges-des-comptes ul {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -497,13 +508,13 @@
 
 .marges-des-comptes li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 70px 70px;
-  gap: 2px 12px;
+  grid-template-columns: minmax(0, 1fr) repeat(2, min(70px, 20%));
+  gap: 2px 10px;
   font-variant-numeric: tabular-nums;
 }
 
 /* Un filet entre les comptes de deux modèles. */
-.marges-des-comptes li.debut-de-modele {
+.marges-des-comptes .debut-de-modele {
   padding-top: 7px;
   border-top: 1px solid var(--line);
 }
@@ -540,8 +551,25 @@
   border-radius: inherit;
 }
 
-.marges-des-comptes-nom {
+.marges-des-comptes li > .marges-des-comptes-nom,
+.marges-des-comptes .router-account-chip {
   grid-area: 1 / 1;
+}
+
+.marges-des-comptes .router-account-chip {
+  min-width: 0;
+  justify-content: space-between;
+  padding: 4px 8px;
+  font-size: 11px;
+  text-align: left;
+}
+
+.marges-des-comptes .router-account-chip:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+
+.marges-des-comptes-nom {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -556,6 +584,7 @@
 
 .marges-des-comptes-non-mesure {
   grid-column: 2 / -1;
+  align-self: center;
   text-align: right;
 }
 

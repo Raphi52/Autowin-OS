@@ -6,6 +6,11 @@ import { PourcentPese } from './ChiffrePese'
 import { pese } from './chiffre-pese'
 import { LIBELLES_FOURNISSEURS } from './provider-labels'
 import { quotaGradientColor } from './quota-gradient'
+import type { OrchestratorAccounts } from './OrchestratorModelSelector'
+import { useComptesChatgpt, type ComptesChatgptPilotes } from './comptes-chatgpt'
+import { useComptesGemini, type ComptesGeminiPilotes } from './comptes-gemini'
+import { Spinner } from './Spinner'
+import './RouterView.css'
 
 /** « 14:30 » aujourd'hui, « 19/12 14:30 » un autre jour : une heure seule ferait croire à ce soir. */
 function heureDeRetour(iso: string): string {
@@ -42,6 +47,109 @@ function Fenetre({ nom, restant }: { nom: string; restant?: number }): React.JSX
   )
 }
 
+interface Choix extends OrchestratorAccounts {
+  idTest: string
+  titre: string
+  lecture?: string
+  ajout?: { ouvrir: () => void; libelle: string; enCours: boolean }
+}
+
+function choixApplication(
+  service: 'chatgpt' | 'gemini',
+  pilote: ComptesChatgptPilotes | ComptesGeminiPilotes
+): Choix {
+  const { charge, lecture, occupe, erreur, basculer, ajouter } = pilote
+  const enCours = charge != null && 'addPending' in charge && charge.addPending === true
+  const gemini = service === 'gemini'
+  return {
+    idTest: `model-quota-${service}`,
+    titre: tx(gemini ? 'comptesGemini.titre' : 'comptesChatgpt.titre'),
+    lecture: lecture ? tx(gemini ? 'comptesGemini.lecture' : 'comptesChatgpt.lecture') : undefined,
+    accounts: charge?.accounts ?? [],
+    activeId: charge?.activeId,
+    busy: occupe,
+    error: erreur,
+    onSelect: basculer,
+    ajout: {
+      ouvrir: ajouter,
+      libelle: enCours
+        ? tx('comptesGemini.connexionEnCours')
+        : tx(gemini ? 'comptesGemini.ajouter' : 'comptesChatgpt.ajouter'),
+      enCours
+    }
+  }
+}
+
+/** L'identifiant seul n'est pas unique : chaque service peut avoir un compte « default ». */
+function lignesDuGroupe(
+  fournisseur: string,
+  marges: MargeDuCompte[],
+  choix?: Choix
+): MargeDuCompte[] {
+  const lignes = new Map<string, MargeDuCompte>()
+  // Le choix doit rester possible même si la lecture des quotas tarde ou exclut un compte sans session.
+  for (const { id, displayName } of choix?.accounts ?? []) {
+    lignes.set(id, { fournisseur, compte: id, nom: displayName })
+  }
+  for (const marge of marges) {
+    if (marge.fournisseur === fournisseur) lignes.set(marge.compte, marge)
+  }
+  return [...lignes.values()]
+}
+
+function LigneCompte({
+  marge,
+  choix,
+  avecMarges
+}: {
+  marge: MargeDuCompte
+  choix?: Choix
+  avecMarges: boolean
+}): React.JSX.Element {
+  const { t } = useTextesChatPanneaux()
+  const { fournisseur, compte, nom = compte, cinqHeures, septJours, vide, relais } = marge
+  const identite = choix?.accounts.find(({ id }) => id === compte)
+  const actif = compte === (choix?.selectedId ?? choix?.activeId)
+  return (
+    <li data-testid={`model-quota-marge-${fournisseur}-${compte}`}>
+      {choix && identite ? (
+        <button
+          type="button"
+          className={`router-account-chip${actif ? ' is-active' : ''}`}
+          data-testid={`${choix.idTest}-account-${compte}`}
+          title={identite.email ?? identite.displayName}
+          aria-pressed={actif}
+          disabled={choix.busy || (actif && !!choix.ajout && !choix.ajout.enCours)}
+          onClick={() => choix.onSelect(compte)}
+        >
+          <span className="marges-des-comptes-nom">{identite.displayName}</span>
+          {identite.tier && <em className="router-account-tier">{identite.tier}</em>}
+        </button>
+      ) : (
+        <span className="marges-des-comptes-nom" title={nom}>
+          {!choix && <small>{LIBELLES_FOURNISSEURS[fournisseur] ?? fournisseur} </small>}
+          {nom}
+        </span>
+      )}
+      {avecMarges &&
+        (cinqHeures !== undefined || septJours !== undefined ? (
+          <>
+            <Fenetre nom="5 h" restant={cinqHeures} />
+            <Fenetre nom={t('quota.fenetre.7j')} restant={septJours} />
+          </>
+        ) : (
+          <span className="marges-des-comptes-non-mesure">{t('quota.marges.nonMesure')}</span>
+        ))}
+      {(vide || relais) && (
+        <span className="marges-des-comptes-etat">
+          {vide && <b>{etatVide(vide)}</b>}
+          {relais && <em>{t('quota.marges.relais')}</em>}
+        </span>
+      )}
+    </li>
+  )
+}
+
 /**
  * LA MARGE DE CHAQUE COMPTE, tous fournisseurs confondus : c'est là que part la suite quand le compte
  * du fil est vide. Le compte marqué est celui qui a réellement servi au dernier appel du fil, quand ce
@@ -52,16 +160,26 @@ function Fenetre({ nom, restant }: { nom: string; restant?: number }): React.JSX
  */
 export function MargesDesComptes({
   fil,
-  releve
+  releve,
+  avecMarges,
+  claude,
+  chatgpt,
+  gemini
 }: {
   fil: string | null
   releve: ModelQuotaSnapshot | undefined
+  avecMarges: boolean
+  claude?: OrchestratorAccounts
+  chatgpt: boolean
+  gemini: boolean
 }): React.JSX.Element | null {
   const { t } = useTextesChatPanneaux()
+  const codex = useComptesChatgpt({ actif: chatgpt })
+  const agy = useComptesGemini({ actif: gemini })
   const [lu, setLu] = useState<{ fil: string | null; marges?: MargeDuCompte[] }>()
 
   useEffect(() => {
-    if (typeof window.api?.margesDesComptes !== 'function') return
+    if (!avecMarges) return
     let actif = true
     void window.api.margesDesComptes(fil ?? undefined).then(
       (marges) => actif && setLu({ fil, marges }),
@@ -70,57 +188,86 @@ export function MargesDesComptes({
     return () => {
       actif = false
     }
-  }, [fil, releve])
+  }, [fil, releve, avecMarges])
 
-  // Un Autowin plus ancien n'expose pas ce canal : rien à montrer, rien de cassé.
-  if (typeof window.api?.margesDesComptes !== 'function') return null
-  // Le relais marqué est celui d'UN fil : la liste d'un autre fil ne s'affiche jamais sous celui-ci.
-  const courant = lu?.fil === fil ? lu : undefined
-  // Un compte seul n'a pas de relais : ses quotas sont déjà au-dessus.
-  if (courant?.marges && courant.marges.length < 2) return null
-
+  // Le relais marqué est celui d'un fil : ne jamais montrer celui du fil précédent.
+  const courant = avecMarges && lu?.fil === fil ? lu : undefined
+  const marges = courant?.marges ?? []
+  const choix = new Map<string, Choix>()
+  if (claude?.accounts.length) {
+    choix.set('claude', {
+      ...claude,
+      idTest: 'model-quota',
+      titre: `Claude · ${t('quota.compte')}`,
+      error: claude.error ? t('quota.actionImpossible', { erreur: claude.error }) : null
+    })
+  }
+  if (chatgpt && codex.disponible) choix.set('codex', choixApplication('chatgpt', codex))
+  if (gemini && agy.disponible) choix.set('agy', choixApplication('gemini', agy))
+  // Sans choix ni relais, le résumé au-dessus suffit.
+  if (!choix.size && (!avecMarges || (courant?.marges && marges.length < 2))) return null
+  const services = new Set([...choix.keys(), ...marges.map((m) => m.fournisseur)])
   return (
-    <div className="marges-des-comptes" data-testid="model-quota-marges">
-      <strong>{t('quota.marges.titre')}</strong>
-      {!courant && <small role="status">{t('quota.marges.lecture')}</small>}
+    <div className="marges-des-comptes" data-testid={avecMarges ? 'model-quota-marges' : undefined}>
+      {avecMarges && <strong>{t('quota.marges.titre')}</strong>}
+      {avecMarges && !courant && <small role="status">{t('quota.marges.lecture')}</small>}
       {courant && !courant.marges && <small role="alert">{t('quota.marges.illisibles')}</small>}
-      {courant?.marges && (
-        <ul>
-          {courant.marges.map((marge, i, marges) => {
-            const { fournisseur, compte, nom = compte, cinqHeures, septJours, vide, relais } = marge
-            const mesure = cinqHeures !== undefined || septJours !== undefined
-            const autreModele = i > 0 && marges[i - 1].fournisseur !== fournisseur
-            return (
-              <li
-                key={`${fournisseur}/${compte}`}
-                className={autreModele ? 'debut-de-modele' : undefined}
-                data-testid={`model-quota-marge-${fournisseur}-${compte}`}
+      {[...services].map((service, i) => {
+        const groupe = choix.get(service)
+        const lignes = lignesDuGroupe(service, marges, groupe)
+        return (
+          <div
+            key={service}
+            className={i > 0 ? 'debut-de-modele' : undefined}
+            data-testid={groupe && `${groupe.idTest}-accounts`}
+            role="group"
+            aria-label={groupe?.titre ?? LIBELLES_FOURNISSEURS[service] ?? service}
+          >
+            {groupe && (
+              <div className="marges-des-comptes-titre">
+                <strong>{groupe.titre}</strong>
+                {groupe.ajout && (
+                  <button
+                    type="button"
+                    className="router-account-add"
+                    data-testid={`${groupe.idTest}-account-add`}
+                    disabled={groupe.busy}
+                    title={groupe.ajout.enCours ? t('comptesGemini.rouvrir') : undefined}
+                    onClick={groupe.ajout.ouvrir}
+                  >
+                    {groupe.ajout.libelle}
+                  </button>
+                )}
+              </div>
+            )}
+            {groupe?.lecture && (
+              <small role="status">
+                <Spinner /> {groupe.lecture}
+              </small>
+            )}
+            <ul>
+              {lignes.map((marge) => (
+                <LigneCompte
+                  key={marge.compte}
+                  marge={marge}
+                  choix={groupe}
+                  avecMarges={!!courant?.marges}
+                />
+              ))}
+            </ul>
+            {groupe?.error && (
+              <p
+                className="router-account-error"
+                role="alert"
+                data-testid={`${groupe.idTest}-account-error`}
               >
-                <span className="marges-des-comptes-nom" title={nom}>
-                  <small>{LIBELLES_FOURNISSEURS[fournisseur] ?? fournisseur}</small> {nom}
-                </span>
-                {mesure ? (
-                  <>
-                    <Fenetre nom="5 h" restant={cinqHeures} />
-                    <Fenetre nom={t('quota.fenetre.7j')} restant={septJours} />
-                  </>
-                ) : (
-                  <span className="marges-des-comptes-non-mesure">
-                    {t('quota.marges.nonMesure')}
-                  </span>
-                )}
-                {(vide || relais) && (
-                  <span className="marges-des-comptes-etat">
-                    {vide && <b>{etatVide(vide)}</b>}
-                    {relais && <em>{t('quota.marges.relais')}</em>}
-                  </span>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      )}
-      <small>{t('quota.marges.aide')}</small>
+                {groupe.error}
+              </p>
+            )}
+          </div>
+        )
+      })}
+      {avecMarges && <small>{t('quota.marges.aide')}</small>}
     </div>
   )
 }

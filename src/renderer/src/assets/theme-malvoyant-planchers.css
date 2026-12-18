@@ -1,6 +1,11 @@
 /* GENERE par scripts/gen-malvoyant-planchers.mjs — ne pas editer a la main.
    Plancher de 13px pour tout texte ecrit sous 12px, et texte plein pour tout gris ecrit en dur, themes malvoyants seulement. */
 
+/* components/AgentsDistantsView.css — tailles */
+:root[data-theme^='malvoyant-'] .ad-liste h2 {
+  font-size: 13px;
+}
+
 /* components/ArtifactPreview.css — tailles */
 :root[data-theme^='malvoyant-'] .artifact-preview__header,
 :root[data-theme^='malvoyant-'] .artifact-preview__footer,
@@ -740,6 +745,8 @@
 :root[data-theme^='malvoyant-'] .model-quota-resets,
 :root[data-theme^='malvoyant-'] .model-quota-reset button,
 :root[data-theme^='malvoyant-'] .marges-des-comptes,
+:root[data-theme^='malvoyant-'] .marges-des-comptes-titre .router-account-add,
+:root[data-theme^='malvoyant-'] .marges-des-comptes .router-account-chip,
 :root[data-theme^='malvoyant-'] .model-quota-popover .marges-des-comptes small,
 :root[data-theme^='malvoyant-'] .marges-des-comptes .marges-des-comptes-non-mesure {
   font-size: 13px;

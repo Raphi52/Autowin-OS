@@ -3463,7 +3463,6 @@
 
 /* Les filets internes (en-tete, lignes, separations de la matrice) tombent au gris du theme. */
 :root[data-theme='nebuleuse-verre'] .model-quota-popover :is(header, footer, .model-quota-row),
-:root[data-theme='nebuleuse-verre'] .model-quota-popover .router-accounts,
 :root[data-theme='nebuleuse-verre'] .model-select-menu .model-select-defaut,
 :root[data-theme='nebuleuse-verre'] .model-select-menu .effort-matrix-group + .effort-matrix-group,
 :root[data-theme='nebuleuse-verre'] .model-select-menu .effort-matrix footer {

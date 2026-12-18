@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs -- ne pas modifier a la main.
    Theme « Nebuleuse de verre » : couleurs ecrites en dur, transposees (or -> rose,
    cyan -> violet, rose -> rose du theme, noirs de fond -> encre violette, verts -> #00ff55).
-   529 regles, 730 declarations. Regenerer : node scripts/theme-nebuleuse-verre.mjs */
+   528 regles, 729 declarations. Regenerer : node scripts/theme-nebuleuse-verre.mjs */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='nebuleuse-verre'] .artifact-preview {
@@ -1073,9 +1073,6 @@
 }
 :root[data-theme='nebuleuse-verre'] .model-quota-reset-message {
     color: rgb(0, 255, 85)
-}
-:root[data-theme='nebuleuse-verre'] .model-quota-popover .router-accounts {
-    border-bottom: 1px solid rgba(205, 198, 241, 0.08)
 }
 
 /* ---- src/renderer/src/components/ObservatoryView.css ---- */

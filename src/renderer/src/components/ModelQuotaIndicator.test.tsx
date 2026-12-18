@@ -659,7 +659,11 @@ describe('indicateur de quotas — comptes de l’onglet ouvert', () => {
     onSelect: () => {}
   }
 
-  const monter = async (surcharges: Record<string, unknown> = {}, comptesGemini = true) => {
+  const monter = async (
+    surcharges: Record<string, unknown> = {},
+    comptesGemini = true,
+    comptes: Parameters<typeof ModelQuotaIndicator>[0]['comptes'] = comptesClaude
+  ) => {
     const api = {
       modelQuotas: vi.fn(async () => ({
         observedAt: '2026-12-13T08:00:00.000Z',
@@ -683,7 +687,7 @@ describe('indicateur de quotas — comptes de l’onglet ouvert', () => {
       root.render(
         createElement(ModelQuotaIndicator, {
           provider: 'claude',
-          comptes: comptesClaude,
+          comptes,
           comptesGemini
         })
       )
@@ -708,6 +712,83 @@ describe('indicateur de quotas — comptes de l’onglet ouvert', () => {
       ).click()
     })
   }
+
+  it('réunit le choix et la mesure sur une seule ligne par compte, même hors de l’onglet ouvert', async () => {
+    const onSelect = vi.fn()
+    const { api, root } = await monter(
+      {
+        margesDesComptes: async () => [
+          { fournisseur: 'claude', compte: 'default', cinqHeures: 42, relais: true },
+          { fournisseur: 'codex', compte: 'compte-2', septJours: 60 },
+          { fournisseur: 'agy', compte: 'agy-2' }
+        ]
+      },
+      true,
+      {
+        ...comptesClaude,
+        accounts: [...comptesClaude.accounts, { id: 'compte-2', displayName: 'Second' }],
+        selectedId: 'compte-2',
+        onSelect
+      }
+    )
+    const ligne = (id: string): HTMLElement => {
+      const lignes = document.querySelectorAll<HTMLElement>(
+        `[data-testid="model-quota-marge-${id}"]`
+      )
+      expect(lignes).toHaveLength(1)
+      return lignes[0]
+    }
+    const choix = (id: string): HTMLButtonElement => {
+      const bouton = ligne(id).querySelector('button')!
+      expect(bouton).not.toBeNull()
+      return bouton
+    }
+    expect(document.querySelectorAll('.model-quota-popover .router-account-chip')).toHaveLength(6)
+    expect(document.querySelectorAll('.model-quota-popover .router-accounts')).toHaveLength(0)
+    expect(ligne('claude-default').textContent).toContain('42 %')
+    expect(ligne('claude-default').textContent).toContain('a pris le relais')
+    expect(choix('claude-default').getAttribute('aria-pressed')).toBe('false')
+    expect(choix('claude-compte-2').getAttribute('aria-pressed')).toBe('true')
+    expect(ligne('codex-default').textContent).toContain('non mesuré')
+    expect(choix('codex-default').disabled).toBe(true)
+    expect(ligne('codex-compte-2').textContent).toContain('60 %')
+    const avant = api.modelQuotas.mock.calls.length
+    await act(async () => choix('codex-compte-2').click())
+    expect(api.codexAccountSwitch).toHaveBeenCalledWith('compte-2')
+    expect(choix('codex-compte-2').getAttribute('aria-pressed')).toBe('true')
+    expect(api.modelQuotas.mock.calls.length).toBeGreaterThan(avant)
+    expect(onSelect).not.toHaveBeenCalled()
+    await act(async () => choix('agy-agy-2').click())
+    expect(api.agyAccountSwitch).toHaveBeenCalledWith('agy-2')
+    await act(async () => choix('claude-default').click())
+    expect(onSelect).toHaveBeenCalledWith('default')
+    await ongletChatgpt()
+    expect(
+      document.querySelectorAll('[data-testid="model-quota-chatgpt-account-compte-2"]')
+    ).toHaveLength(1)
+    expect(choix('codex-compte-2').getAttribute('aria-pressed')).toBe('true')
+    await act(async () => root.unmount())
+  })
+
+  it('garde les choix et les ajouts si les mesures échouent, y compris le retour pendant un ajout Gemini', async () => {
+    const { api, root } = await monter({
+      margesDesComptes: async () => Promise.reject(new Error('indisponible')),
+      agyAccounts: async () => ({ ...chargeGemini('default'), addPending: true })
+    })
+    const panneau = document.querySelector('[data-testid="model-quota-marges"]')!
+    expect(panneau.textContent).toContain('Comptes illisibles')
+    const cliquer = (id: string): Promise<void> =>
+      act(async () =>
+        panneau.querySelector<HTMLButtonElement>(`[data-testid="model-quota-${id}"]`)!.click()
+      )
+    await cliquer('chatgpt-account-add')
+    expect(api.codexAccountAdd).toHaveBeenCalledOnce()
+    await cliquer('gemini-account-default')
+    expect(api.agyAccountSwitch).toHaveBeenCalledWith('default')
+    await cliquer('gemini-account-add')
+    expect(api.agyAccountAdd).toHaveBeenCalledOnce()
+    await act(async () => root.unmount())
+  })
 
   it('onglet Claude : les comptes Claude, aucun compte Gemini', async () => {
     const { api, root } = await monter()
@@ -991,7 +1072,9 @@ describe('indicateur de quotas — marge de chaque compte', () => {
     ])
     expect(
       Array.from(
-        document.body.querySelectorAll<HTMLElement>('.marges-des-comptes li.debut-de-modele'),
+        document.body.querySelectorAll<HTMLElement>(
+          '.marges-des-comptes .debut-de-modele li:first-child'
+        ),
         (compte) => compte.dataset.testid
       )
     ).toEqual(['model-quota-marge-codex-X', 'model-quota-marge-agy-G'])

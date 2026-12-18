@@ -3462,7 +3462,6 @@
 
 /* Les filets internes (en-tete, lignes, separations de la matrice) tombent au gris du theme. */
 :root[data-theme='holographique-clair'] .model-quota-popover :is(header, footer, .model-quota-row),
-:root[data-theme='holographique-clair'] .model-quota-popover .router-accounts,
 :root[data-theme='holographique-clair'] .model-select-menu .model-select-defaut,
 :root[data-theme='holographique-clair'] .model-select-menu .effort-matrix-group + .effort-matrix-group,
 :root[data-theme='holographique-clair'] .model-select-menu .effort-matrix footer {

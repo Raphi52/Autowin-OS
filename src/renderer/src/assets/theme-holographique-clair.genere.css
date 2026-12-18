@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs holographique-clair -- ne pas modifier a la main.
    Theme « Holographique blanc » : couleurs ecrites en dur dans les composants, passees au clair
    (fonds d'encre -> nacre et leur texte -> encre, verts/or/cyan/rose -> teintes du theme).
-   517 regles, 774 declarations. Voir genererCoucheClaire. */
+   516 regles, 773 declarations. Voir genererCoucheClaire. */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='holographique-clair'] .artifact-preview {
@@ -1050,9 +1050,6 @@
 }
 :root[data-theme='holographique-clair'] .model-quota-reset-message {
     color: #09712c
-}
-:root[data-theme='holographique-clair'] .model-quota-popover .router-accounts {
-    border-bottom: 1px solid rgba(14, 49, 170, 0.08)
 }
 
 /* ---- src/renderer/src/components/ObservatoryView.css ---- */
