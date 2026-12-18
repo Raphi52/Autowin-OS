@@ -391,6 +391,49 @@ const HORS_PERIMETRE =
   /\b(?:perimetre\s+out|out\s+of\s+scope|hors\s+perimetre|reste\s+intacts?|touche\w*\s+pas|sans\s+toucher|pas\s+toucher|ne\s+pas\s+modifier|exclu\w*)\b/i
 
 /**
+ * Un fichier que la demande INTERDIT de modifier, n'importe où dans son texte, n'est pas une cible.
+ *
+ * Défaut vécu (2026-12-18, conv-2759, lot 7 du plan-5f5dda2c) : la demande situait le défaut par
+ * « Methode (Pont/Fichier.cs:56) », puis trois phrases plus loin « ne modifie pas Pont/Fichier.cs,
+ * qui est en cours dans un autre fil ». Le contrôle final a exigé la modification de ce fichier et
+ * arrêté un travail fait et prouvé (11,42 $) : `HORS_PERIMETRE` ne lit que les 120 caractères AVANT
+ * le chemin ancré. Le chemin interdit peut être cité sans ligne ; l'interdiction le précède
+ * (« ne modifie pas X », « ne touche pas à X », « sans toucher X ») ou le suit dans sa phrase avec
+ * un pronom (« X est figé : n'y touche pas »). Seuls les verbes de modification comptent :
+ * « ne lance pas X » garde sa cible.
+ */
+const VERBE_MODIFIER = String.raw`(?:modifi|touch|chang|edit|retouch)\w*`
+const INTERDIT_AVANT_CHEMIN = new RegExp(
+  String.raw`\b(?:ne\s+(?:(?:le|la|les|y)\s+|l['’]\s*)?${VERBE_MODIFIER}\s+(?:pas|jamais)|ne\s+(?:pas|jamais)\s+${VERBE_MODIFIER}|sans\s+${VERBE_MODIFIER}|interdi\w*\s+de\s+${VERBE_MODIFIER}|(?:do\s+not|don['’]t|never)\s+(?:modify|touch|edit|change))` +
+    String.raw`(?:\s+(?:a|au|aux|le|la|les|l['’]|du|de|des|ce|cet|fichier|the|file))*[\s(\x60"'«]*$`,
+  'i'
+)
+const INTERDIT_APRES_CHEMIN = new RegExp(
+  String.raw`^[^.;!?\n]{0,80}?\b(?:n['’]y\s+touch\w*\s+(?:pas|jamais)|ne\s+(?:(?:le|la|les)\s+|l['’]\s*)${VERBE_MODIFIER}\s+(?:pas|jamais))\b`,
+  'i'
+)
+
+/** Les chemins que la demande interdit de modifier (`INTERDIT_AVANT_CHEMIN`, `INTERDIT_APRES_CHEMIN`), normalisés. */
+function cheminsInterdits(texte: string): string[] {
+  const cite = new RegExp(
+    `((?:[\\w.@~-]+[/\\\\])+[\\w.@-]+\\.(?:${EXTENSIONS_CIBLE}))(?!\\w)`,
+    'gu'
+  )
+  const interdits: string[] = []
+  for (const match of texte.matchAll(cite)) {
+    const index = match.index ?? 0
+    const apres = texte.slice(index + match[0].length, index + match[0].length + 120)
+    if (
+      INTERDIT_AVANT_CHEMIN.test(clauseAvantChemin(texte, index)) ||
+      INTERDIT_APRES_CHEMIN.test(apres)
+    ) {
+      interdits.push(normalized(match[1]))
+    }
+  }
+  return interdits
+}
+
+/**
  * Le dossier de preuve joint est une DONNEE rapportee, jamais une demande.
  *
  * Defaut vecu (tour 52fbe05f-0086-4806-8f07-c8762e8caa35) : la demande `/kaizen j'ai
@@ -461,6 +504,7 @@ export function ciblesNommees(
   racine?: string
 ): string[] {
   const texte = demandePropre(task).normalize('NFD').replace(/\p{Diacritic}/gu, '')
+  const interdits = cheminsInterdits(texte)
   const cibles: string[] = []
   for (const match of texte.matchAll(CIBLE_ANCREE)) {
     const index = match.index ?? 0
@@ -481,6 +525,7 @@ export function ciblesNommees(
       ? relatifAuDepot(lecteur[1], normalized(match[1]), existe)
       : normalized(match[1])
     if (racine && !citeeDansLaCopie(racine, chemin, existe)) continue
+    if (interdits.some((interdit) => memeChemin(interdit, chemin))) continue
     if (!cibles.includes(chemin)) cibles.push(chemin)
   }
   return cibles
