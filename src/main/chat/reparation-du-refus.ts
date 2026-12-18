@@ -14,8 +14,18 @@ import { ENTETE_REPRISE_AUTOMATIQUE } from './relance-taches-de-fond'
  * de l'utilisateur, et les contrôles comme l'interface le reconnaissent à cet en-tête.
  */
 
-/** Suit l'en-tête : distingue cette reprise des autres, pour ne la lancer qu'une fois par demande. */
+/** Suit l'en-tête : distingue cette reprise des autres et porte son rang, `(essai k/N)`. */
 const MARQUE = 'Envoi refusé, réparation lancée par Autowin'
+
+/**
+ * Réparations enchaînées pour une même demande. Une seule ne suffisait pas : le 2026-12-18 (conv-2771), la
+ * réparation a réglé trois tests rouges (contrôle à blanc code 0), puis la porte a refusé pour un conflit,
+ * puis pour un autre test : la demande s'est terminée sur deux refus renvoyés à l'utilisateur. La borne
+ * reste, pour qu'un refus que le modèle ne sait pas régler ne coûte pas un tour sans fin.
+ */
+export const REPARATIONS_MAX = 3
+
+const RE_ESSAI = /^\(essai (\d+)\/\d+\)/u
 
 /**
  * La fin du texte d'un refus pour un fichier visé modifié et non commité dans le dossier partagé : la passe
@@ -40,6 +50,17 @@ export function estUneReparationDuRefus(message: string | undefined): boolean {
   return (message ?? '').trimStart().startsWith(`${ENTETE_REPRISE_AUTOMATIQUE} ${MARQUE}`)
 }
 
+/** Le rang de ce tour de réparation (1 pour le premier, ou un message sans rang) ; 0 hors réparation. */
+export function rangDeLaReparation(message: string | undefined): number {
+  if (!estUneReparationDuRefus(message)) return 0
+  const suite = (message ?? '').trimStart().slice(`${ENTETE_REPRISE_AUTOMATIQUE} ${MARQUE}`.length)
+  return Number(RE_ESSAI.exec(suite.trimStart())?.[1] ?? 1)
+}
+
+function entete(rang: number): string {
+  return `${ENTETE_REPRISE_AUTOMATIQUE} ${MARQUE} (essai ${rang}/${REPARATIONS_MAX}) : le travail de ton tour précédent n’est pas entré dans main.`
+}
+
 /** Le script qui rejoue la porte sans rien écrire ; absent d'un Autowin installé sans ses scripts. */
 function scriptDEntreeABlanc(): string | null {
   const racine = racineDeLApplication()
@@ -48,28 +69,33 @@ function scriptDEntreeABlanc(): string | null {
 }
 
 /**
- * Le dernier geste du tour : rejouer ce que l'app jouera. Avec les tests, même après un conflit : ce tour ne se
- * relance pas, et un travail dont seule la fusion passait a été refusé juste après pour un test rouge.
+ * Le dernier geste du tour : rejouer ce que l'app jouera. Avec les tests, même après un conflit : chaque refus
+ * coûte un tour de plus, et un travail dont seule la fusion passait a été refusé juste après pour un test rouge.
  */
-function consigneDeRejeu(entreeABlanc: string | null): string[] {
+function consigneDeRejeu(entreeABlanc: string | null, rang: number): string[] {
   if (!entreeABlanc) return []
+  const suite =
+    rang >= REPARATIONS_MAX
+      ? 'C’est la dernière réparation qui partira seule : n’annonce jamais « plus de blocage » sans ce code 0.'
+      : 'N’annonce jamais « plus de blocage » sans ce code 0 : chaque refus suivant coûte un tour de plus.'
   return [
-    `Juste avant de finir, rejoue le contrôle de l’app sans rien écrire : \`node "${entreeABlanc}" --tests "<ta copie>"\` (plusieurs minutes). Il choisit les mêmes tests qu’elle, dont ceux qui citent un fichier sans l’importer : une sélection faite à la main les manque. Code 0 : le travail entrera. Tout autre code nomme ce qui bloque encore : règle-le, ou nomme-le dans ton compte rendu. Aucune autre réparation ne partira seule, n’annonce donc jamais « plus de blocage » sans ce code 0.`
+    `Juste avant de finir, rejoue le contrôle de l’app sans rien écrire : \`node "${entreeABlanc}" --tests "<ta copie>"\` (plusieurs minutes). Il choisit les mêmes tests qu’elle, dont ceux qui citent un fichier sans l’importer : une sélection faite à la main les manque. Code 0 : le travail entrera. Tout autre code nomme ce qui bloque encore : règle-le, ou nomme-le dans ton compte rendu. ${suite}`
   ]
 }
 
 /**
- * Le message du tour de réparation : ce que la porte a refusé, et ce qui est attendu du tour. Ce tour ne
- * se relance pas : il doit savoir AVANT sa fin si la porte refusera encore. Le 2026-12-16, un conflit réglé
+ * Le message du tour de réparation : ce que la porte a refusé, et ce qui est attendu du tour. Ce tour doit
+ * savoir AVANT sa fin si la porte refusera encore. Le 2026-12-16, un conflit réglé
  * et annoncé « aucun blocage connu » a été refusé aussitôt pour un autre fichier, sans suite.
  */
 export function composerPromptDeReparation(
   detail: string | undefined,
-  entreeABlanc: string | null = scriptDEntreeABlanc()
+  entreeABlanc: string | null = scriptDEntreeABlanc(),
+  rang = 1
 ): string {
   const raison = detail?.trim()
   return [
-    `${ENTETE_REPRISE_AUTOMATIQUE} ${MARQUE} : le travail de ton tour précédent n’est pas entré dans main.`,
+    entete(rang),
     raison
       ? `Raison donnée par l’app : ${raison}`
       : 'Raison non précisée par l’app : retrouve-la (fusion à blanc avec main, contrôle des noms réservés, base du fil).',
@@ -81,7 +107,7 @@ export function composerPromptDeReparation(
     // La porte publie depuis le point de départ du fil, qui ne suit que la TÊTE de la copie
     // (`recalerLaBaseSurLaCopie`) : des fichiers fusionnés à la main sur l'ancienne tête rejouent le conflit.
     'Un conflit avec main se règle en posant la copie sur main : sa tête sur le dernier commit de main (`git checkout --detach <commit>`), ton travail reposé dessus. Le fil repart alors de ce commit ; fusionner les fichiers sans déplacer la tête ferait refuser l’envoi une seconde fois.',
-    ...consigneDeRejeu(entreeABlanc),
+    ...consigneDeRejeu(entreeABlanc, rang),
     'Ne commite pas et ne pousse pas : l’app refait l’entrée dans main à la fin de ce tour.',
     'Termine par un compte rendu pour l’utilisateur : la cause, ce que tu as corrigé, et ce qui bloque encore s’il reste un blocage.'
   ].join('\n')
@@ -101,14 +127,15 @@ function rougesNommes(reason: unknown, obstacles: ObstaclesDeLEnvoi | undefined)
 export function composerPromptDeControle(
   reason: 'tests-rouges' | 'typage-rouge',
   rouges: readonly string[],
-  entreeABlanc: string | null = scriptDEntreeABlanc()
+  entreeABlanc: string | null = scriptDEntreeABlanc(),
+  rang = 1
 ): string {
   const quoi = reason === 'tests-rouges' ? 'Tests en échec' : 'Erreurs de typage'
   return [
-    `${ENTETE_REPRISE_AUTOMATIQUE} ${MARQUE} : le travail de ton tour précédent n’est pas entré dans main.`,
+    entete(rang),
     `${quoi}, absents de main sans ton travail :\n${rouges.map((rouge) => `- ${rouge}`).join('\n')}`,
     'Rejoue-les d’abord tels quels et lis l’échec. Si ton code est fautif, corrige le code. Si l’attente décrit un comportement que l’utilisateur a fait changer, mets-la à jour sans l’affaiblir : elle doit toujours refuser le défaut qu’elle protégeait. Ne demande rien à l’utilisateur.',
-    ...consigneDeRejeu(entreeABlanc),
+    ...consigneDeRejeu(entreeABlanc, rang),
     'Ne commite pas et ne pousse pas : l’app refait l’entrée dans main à la fin de ce tour.',
     'Termine par un compte rendu pour l’utilisateur : la cause, ce que tu as corrigé, et ce qui bloque encore s’il reste un blocage.'
   ].join('\n')
@@ -138,9 +165,9 @@ export interface TourRefuse {
 /**
  * La condition de lancement, entière, sans effet de bord.
  *
- * UNE SEULE RÉPARATION PAR DEMANDE : si le tour refusé est déjà un tour de réparation, rien n'est
- * relancé. Le refus reste dit dans le fil, et c'est à l'utilisateur de trancher : une boucle de
- * réparations refusées coûterait un tour du modèle à chaque passage.
+ * AU PLUS `REPARATIONS_MAX` RÉPARATIONS PAR DEMANDE : un refus du tour de réparation en relance une
+ * autre, de rang suivant ; au-delà, le refus reste dit dans le fil et l'utilisateur tranche, car une
+ * boucle sans borne coûterait un tour du modèle à chaque passage.
  */
 export function decisionDeReparation(tour: TourRefuse): DecisionDeReparation {
   const projet =
@@ -162,15 +189,21 @@ export function decisionDeReparation(tour: TourRefuse): DecisionDeReparation {
   const rouges = status === 'skipped' ? rougesNommes(reason, obstacles) : []
   if (!nomReserveDuTour && !rouges.length && (status !== 'skipped' || reason !== 'porte-refusee'))
     return { lancer: false, raison: 'pas-un-refus-reparable' }
-  if (estUneReparationDuRefus(tour.demande)) return { lancer: false, raison: 'deja-tentee' }
+  const rang = rangDeLaReparation(tour.demande) + 1
+  if (rang > REPARATIONS_MAX) return { lancer: false, raison: 'deja-tentee' }
   if (tour.deFond) return { lancer: false, raison: 'tour-de-fond' }
   if (tour.lotDePlan) return { lancer: false, raison: 'lot-de-plan' }
   if (tour.filOccupe) return { lancer: false, raison: 'fil-occupe' }
   return {
     lancer: true,
     prompt: rouges.length
-      ? composerPromptDeControle(reason as 'tests-rouges' | 'typage-rouge', rouges)
-      : composerPromptDeReparation(texte)
+      ? composerPromptDeControle(
+          reason as 'tests-rouges' | 'typage-rouge',
+          rouges,
+          scriptDEntreeABlanc(),
+          rang
+        )
+      : composerPromptDeReparation(texte, scriptDEntreeABlanc(), rang)
   }
 }
 

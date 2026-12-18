@@ -3,6 +3,7 @@ import { isAbsolute } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { estUneRepriseAutomatique } from './relance-taches-de-fond'
 import {
+  REPARATIONS_MAX,
   SUITE_QUAND_LA_PORTE_RETENTE_SEULE,
   composerPromptDeReparation,
   decisionDeReparation,
@@ -71,12 +72,43 @@ describe('réparation lancée par l’app après un refus de la porte', () => {
     if (decision.lancer) expect(decision.prompt).toMatch(/non précisée/u)
   })
 
-  it('une seule réparation par demande : un refus du tour de réparation revient à l’utilisateur', () => {
-    const reparation = composerPromptDeReparation(DETAIL)
-    expect(decisionDeReparation(tour({ demande: reparation }))).toEqual({
+  // Vécu le 2026-12-18 (conv-2771) : la réparation a réglé ses tests, puis la porte a refusé pour un conflit,
+  // et la demande s'est terminée sur ce refus. Un refus du tour de réparation en relance un autre.
+  it('un refus du tour de réparation relance une réparation de rang suivant', () => {
+    let demande = 'corrige le lanceur'
+    for (let rang = 1; rang <= REPARATIONS_MAX; rang++) {
+      const decision = decisionDeReparation(tour({ demande }))
+      expect(decision.lancer).toBe(true)
+      if (!decision.lancer) return
+      expect(decision.prompt).toContain(`(essai ${rang}/${REPARATIONS_MAX})`)
+      expect(estUneReparationDuRefus(decision.prompt)).toBe(true)
+      demande = decision.prompt
+    }
+    expect(decisionDeReparation(tour({ demande }))).toEqual({
       lancer: false,
       raison: 'deja-tentee'
     })
+  })
+
+  it('au-delà de la borne, le refus revient à l’utilisateur ; un ancien message sans rang compte pour 1', () => {
+    const derniere = composerPromptDeReparation(DETAIL, null, REPARATIONS_MAX)
+    expect(decisionDeReparation(tour({ demande: derniere }))).toEqual({
+      lancer: false,
+      raison: 'deja-tentee'
+    })
+    const ancien = composerPromptDeReparation(DETAIL, null, 1).replace(
+      ` (essai 1/${REPARATIONS_MAX})`,
+      ''
+    )
+    const suite = decisionDeReparation(tour({ demande: ancien }))
+    expect(suite.lancer && suite.prompt).toContain(`(essai 2/${REPARATIONS_MAX})`)
+  })
+
+  it('la dernière réparation se sait dernière', () => {
+    expect(composerPromptDeReparation(DETAIL, 'x.mjs', REPARATIONS_MAX)).toMatch(
+      /dernière réparation/u
+    )
+    expect(composerPromptDeReparation(DETAIL, 'x.mjs', 1)).not.toMatch(/dernière réparation/u)
   })
 
   // Cas réel du 2026-11-19 (conv-2032) : app.css écrit dans le dossier partagé avant l'ouverture de la
@@ -168,10 +200,14 @@ describe('réparation d’un contrôle rouge avant l’envoi', () => {
     expect(decision.lancer && decision.prompt).toContain(erreur)
   })
 
-  it('une seule réparation, là aussi', () => {
+  it('la même borne, là aussi', () => {
     const rapport = controleRouge('tests-rouges', { testsEnEchec: [TEST_ROUGE] })
-    const premiere = decisionDeReparation(tour({ rapport }))
-    const demande = premiere.lancer ? premiere.prompt : ''
+    let demande = 'corrige le lanceur'
+    for (let rang = 1; rang <= REPARATIONS_MAX; rang++) {
+      const decision = decisionDeReparation(tour({ rapport, demande }))
+      expect(decision.lancer && decision.prompt).toContain(`(essai ${rang}/${REPARATIONS_MAX})`)
+      demande = decision.lancer ? decision.prompt : ''
+    }
     expect(decisionDeReparation(tour({ rapport, demande }))).toEqual({
       lancer: false,
       raison: 'deja-tentee'

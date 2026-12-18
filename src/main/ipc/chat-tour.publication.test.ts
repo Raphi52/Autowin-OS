@@ -9,7 +9,7 @@ import { reprisesDePublication } from '../verify/controles-de-publication'
 import type { publierLaCopieQuitteeDuFil, publierTourDeChat } from '../chat/chat-turn-publication'
 import { creerLeTourDuChat } from './chat-tour'
 import { AutowinOS } from '../app/os'
-import { composerPromptDeReparation } from '../chat/reparation-du-refus'
+import { REPARATIONS_MAX, composerPromptDeReparation } from '../chat/reparation-du-refus'
 import { promptDOrdre } from '../conversations/messages-entre-fils-app'
 
 const doubles = vi.hoisted(() => ({
@@ -398,7 +398,12 @@ describe('fin de tour réelle, Git simulé', () => {
   })
 
   describe('le tour de réparation lancé par l’app', () => {
-    const reparation = composerPromptDeReparation('Conflit avec main : src/facture.ts.')
+    const premiere = composerPromptDeReparation('Conflit avec main : src/facture.ts.', null, 1)
+    const derniere = composerPromptDeReparation(
+      'Conflit avec main : src/facture.ts.',
+      null,
+      REPARATIONS_MAX
+    )
     const refusDeLaPorte = {
       runId: 'fil',
       branch: 'main',
@@ -406,20 +411,28 @@ describe('fin de tour réelle, Git simulé', () => {
       project: { status: 'skipped' as const, reason: 'porte-refusee' as const, detail: 'Conflit' }
     }
     it('publie le travail réparé : son « ne pousse pas » s’adresse à l’agent, pas au fil', async () => {
-      const { publier } = await fin({ avant: 'Corrige la facture', demande: reparation })
+      const { publier } = await fin({ avant: 'Corrige la facture', demande: premiere })
       expect(publier).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ request: 'Corrige la facture' })
       )
     })
-    it('part une fois par demande, jamais à la suite de lui-même', async () => {
+    // Vécu le 2026-12-18 (conv-2771) : la réparation réglée, la porte a refusé pour une autre cause, et la
+    // demande s'est terminée sur ce refus. Une réparation refusée en relance une autre, jusqu'à la borne.
+    it('se relance après un refus de la réparation, puis s’arrête à la dernière', async () => {
       doubles.direct.mockResolvedValue(refusDeLaPorte)
-      const envoyerTour = vi.fn(async () => undefined)
+      const envoyerTour = vi.fn<(fil: string, prompt: string) => Promise<undefined>>(
+        async () => undefined
+      )
       await fin({ demande: 'Corrige la facture', envoyerTour })
       await vi.waitFor(() => expect(envoyerTour).toHaveBeenCalledOnce())
-      await fin({ avant: 'Corrige la facture', demande: reparation, envoyerTour })
+      expect(envoyerTour.mock.calls[0][1]).toContain(`(essai 1/${REPARATIONS_MAX})`)
+      await fin({ avant: 'Corrige la facture', demande: envoyerTour.mock.calls[0][1], envoyerTour })
+      await vi.waitFor(() => expect(envoyerTour).toHaveBeenCalledTimes(2))
+      expect(envoyerTour.mock.calls[1][1]).toContain(`(essai 2/${REPARATIONS_MAX})`)
+      await fin({ avant: 'Corrige la facture', demande: derniere, envoyerTour })
       await new Promise((suite) => setTimeout(suite, 20))
-      expect(doubles.direct).toHaveBeenCalledTimes(2)
-      expect(envoyerTour).toHaveBeenCalledOnce()
+      expect(doubles.direct).toHaveBeenCalledTimes(3)
+      expect(envoyerTour).toHaveBeenCalledTimes(2)
     })
   })
   it('le refus nomme le fichier, et ne promet une réparation que si elle part', async () => {
@@ -441,7 +454,11 @@ describe('fin de tour réelle, Git simulé', () => {
     const premier = await dit({ envoyerTour })
     expect(premier).toContain('src/facture.ts est modifié mais pas commité')
     expect(premier).toContain('Autowin lance lui-même un tour')
-    const reparation = composerPromptDeReparation('Conflit avec main : src/facture.ts.')
+    const reparation = composerPromptDeReparation(
+      'Conflit avec main : src/facture.ts.',
+      null,
+      REPARATIONS_MAX
+    )
     for (const sansSuite of [
       { avant: 'Corrige la facture', demande: reparation, envoyerTour },
       { chef: 'Corrige la facture', envoyerTour },
@@ -453,7 +470,7 @@ describe('fin de tour réelle, Git simulé', () => {
     }
   })
 
-  it('des tests rouges : le fil nomme le test et reçoit un tour de réparation, une seule fois', async () => {
+  it('des tests rouges : le fil nomme le test et reçoit des tours de réparation, jusqu’à la borne', async () => {
     doubles.direct.mockResolvedValue({
       runId: 'fil',
       branch: 'main',
@@ -478,7 +495,9 @@ describe('fin de tour réelle, Git simulé', () => {
     const reparation = envoyerTour.mock.calls[0][1]
     expect(reparation).toContain('src/facture.test.ts')
 
-    const second = await dit({ avant: 'Corrige la facture', demande: reparation, envoyerTour })
+    const derniere = reparation.replace('(essai 1/', `(essai ${REPARATIONS_MAX}/`)
+    expect(derniere).not.toBe(reparation)
+    const second = await dit({ avant: 'Corrige la facture', demande: derniere, envoyerTour })
     expect(second).toContain('rouges (src/facture.test.ts)')
     expect(second).not.toContain('rien à faire')
     await new Promise((suite) => setTimeout(suite, 20))

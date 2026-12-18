@@ -59,7 +59,7 @@ const MOTIFS_SKIPPED: Record<string, Omit<RefusDePublication, 'titre'>> = {
     raison:
       "la copie de ce fil n'a pas pu entrer dans main (conflit avec la base, fichier modifié à part dans le dossier partagé, base absente ou erreur git)",
     action:
-      'Autowin lance lui-même un tour dans ce fil pour régler la cause, une fois par demande : rien à faire de ton côté. Si ce refus suit déjà ce tour de réparation, relance /git.'
+      'Autowin lance lui-même un tour dans ce fil pour régler la cause, jusqu’à 3 fois par demande : rien à faire de ton côté. Après 3 réparations refusées, relance /git.'
   }
 }
 
@@ -134,7 +134,7 @@ function refusDeLaPorte(
   const action =
     nonCommites.length && !conflits.length
       ? `Ton travail est gardé dans la copie de ce fil. Autowin refera l'envoi seul dès que ${pluriel ? 'ces fichiers seront commités' : 'ce fichier sera commité'}.`
-      : 'Ton travail est gardé dans la copie de ce fil. Aucune autre réparation ne partira seule : relance /git.'
+      : 'Ton travail est gardé dans la copie de ce fil. 3 réparations automatiques ont été refusées : relance /git.'
   return { titre: 'Envoi refusé', raison, action }
 }
 
