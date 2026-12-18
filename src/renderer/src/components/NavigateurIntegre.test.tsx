@@ -402,6 +402,32 @@ describe('NavigateurIntegre — le panneau', () => {
     expect(nav.api.basculerMode).toHaveBeenLastCalledWith(null)
   })
 
+  it('le chat masqué laisse la page à Dot et retrouve son cadre au retour', async () => {
+    await monter()
+    const afficher = async (agent: boolean): Promise<void> => {
+      await act(async () => {
+        racine?.render(
+          <>
+            <NavigateurIntegre {...props} visible={!agent} />
+            {agent && (
+              <NavigateurIntegre conversationId="agent-distant-dot" visible onFermer={vi.fn()} />
+            )}
+          </>
+        )
+        await vider()
+      })
+    }
+    await afficher(true)
+    expect(nav.api.afficherFil).toHaveBeenLastCalledWith('agent-distant-dot')
+    expect(nav.api.poserCadre).toHaveBeenLastCalledWith(RECT_ZONE, 1.25)
+    expect(conteneur!.querySelectorAll('.navigateur-menu-zone')).toHaveLength(1)
+    await touche('S', { shiftKey: true })
+    expect(nav.api.basculerMode).not.toHaveBeenCalled()
+    await afficher(false)
+    expect(nav.api.afficherFil).toHaveBeenLastCalledWith('A')
+    expect(nav.api.poserCadre).toHaveBeenLastCalledWith(RECT_ZONE, 1.25)
+  })
+
   it('jumeau : panneau caché, les raccourcis ne font rien', async () => {
     await monter({ visible: false })
     await touche('t')

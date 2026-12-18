@@ -108,6 +108,7 @@ describe('App inspect-turn navigation', () => {
       'Board',
       // L'ancienne vue Tests, renommée Maintenance : même identifiant `tests`.
       'Maintenance',
+      'Agents distants',
       'Settings'
     ]
     expect(navItems).toHaveLength(expectedLabels.length)
@@ -122,6 +123,7 @@ describe('App inspect-turn navigation', () => {
       'worktree',
       'besoins',
       'tests',
+      'agents-distants',
       'settings'
     ]) {
       expect(container.querySelector(`[data-testid="nav-${id}"]`)).not.toBeNull()

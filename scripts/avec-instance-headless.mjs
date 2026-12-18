@@ -301,6 +301,8 @@ function construireCopie(racine) {
  * retours à un tour, `dossierDesRetours` de `src/main/ipc/chat.ts`). Pure.
  */
 export function estCopieDeTravail(racine) {
+  // Un fil ouvert sur un autre projet peut préparer sa copie du kit dans son dossier temporaire.
+  if (/[\\/]\.autowin-tmp[\\/]conv-\d+[\\/]copie[\\/]?$/i.test(String(racine))) return true
   return /[\\/]\.autowin-data[\\/](.*[\\/])?(worktrees|retours-de-tour|copies-de-fil|copies-de-taches)[\\/]/i.test(
     String(racine)
   )

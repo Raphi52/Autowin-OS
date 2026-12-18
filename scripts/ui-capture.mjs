@@ -168,6 +168,7 @@ export const VUES_CONNUES = [
   'workflows',
   'knowledge',
   'observatory',
+  'agents-distants',
   'task-manager',
   'worktree',
   // Carte des besoins (conv-1089) — `ui-capture.vues.test.mjs` garde cette liste égale au catalogue.

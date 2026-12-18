@@ -25,6 +25,7 @@ export const APP_DESTINATIONS = [
   // et mets des boutons pour faire toutes nos skills de maintenance »). L'identifiant reste `tests` :
   // les suites y vivent toujours, et un agent qui dit « tests » doit continuer d'y aboutir.
   { id: 'tests', label: 'Maintenance', icon: '🛠️' },
+  { id: 'agents-distants', label: 'Agents distants', icon: '📡' },
   { id: 'settings', label: 'Settings', icon: '⚙️' }
 ] as const
 
@@ -131,6 +132,8 @@ const LEGACY_DESTINATIONS: Readonly<Record<string, AppDestination>> = {
   behaviour: 'settings',
   behavior: 'settings',
   observatoire: 'observatory',
+  'remote-agents': 'agents-distants',
+  'agents distants': 'agents-distants',
   harness: 'observatory',
   harnais: 'observatory',
   prompt: 'observatory',

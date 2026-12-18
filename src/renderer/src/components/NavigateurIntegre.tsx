@@ -95,6 +95,10 @@ function Icone({ nom }: { nom: keyof typeof TRACES }): React.JSX.Element {
 const CLE_LARGEUR = 'autowin.chat.navigateurLargeur'
 const LARGEUR = { min: 320, defaut: 520, max: 1600 } as const
 
+// Une seule page native par fenêtre. Un panneau monté en arrière-plan ne doit
+// pas masquer celle d'un autre écran, même quand le chat change de fil.
+let filVisible: string | null = null
+
 function largeurMemorisee(): number {
   const lue = Number(window.localStorage.getItem(CLE_LARGEUR))
   const valeur = Number.isFinite(lue) && lue > 0 ? lue : LARGEUR.defaut
@@ -110,7 +114,7 @@ export interface PropsNavigateurIntegre {
   visible: boolean
   onFermer: () => void
   /** « Choisir un élément » : l'élément cliqué, à insérer tout de suite. */
-  onElementChoisi: (element: ElementChoisiNavigateur) => void
+  onElementChoisi?: (element: ElementChoisiNavigateur) => void
   /** Les réglages lus ou changés ici (la vue chat en a besoin pour ses liens). */
   onReglages?: (reglages: ReglagesNavigateur) => void
 }
@@ -169,7 +173,7 @@ export function NavigateurIntegre({
   const livrerElementsChoisis = useCallback(async (): Promise<void> => {
     const elements = (await apiNavigateur()?.prendreElementsChoisis(conversationId)) ?? []
     if (elements.length === 0) return
-    for (const element of elements) rappelsRef.current.onElementChoisi(element)
+    for (const element of elements) rappelsRef.current.onElementChoisi?.(element)
     // Le composer est caché en plein cadre : on revient côte à côte pour montrer l'insertion.
     setPleinCadre(false)
   }, [conversationId])
@@ -195,15 +199,24 @@ export function NavigateurIntegre({
     }
   }, [conversationId, livrerElementsChoisis])
 
-  // Le fil à l'écran côté principal : seul l'onglet actif de CE fil peut être visible.
+  // Le chat reste monté en arrière-plan. Seul le panneau visible possède la page native.
   useEffect(() => {
     const api = apiNavigateur()
     if (!api) return
+    if (!visible) {
+      if (filVisible === null) void api.poserCadre(null, zoomDeLaFenetre())
+      return
+    }
+    filVisible = conversationId
     void api.afficherFil(conversationId)
     return () => {
+      dernierCadreRef.current = null
+      if (filVisible !== conversationId) return
+      filVisible = null
+      void api.poserCadre(null, zoomDeLaFenetre())
       void api.afficherFil(null)
     }
-  }, [conversationId])
+  }, [conversationId, visible])
 
   // Réglages (cookies, liens du chat), lus une fois.
   useEffect(() => {
@@ -252,7 +265,7 @@ export function NavigateurIntegre({
    */
   useEffect(() => {
     const api = apiNavigateur()
-    if (!api) return
+    if (!api || !visible) return
     const poser = (rect: RectNavigateur | null): void => {
       const zoom = zoomDeLaFenetre()
       const cle = JSON.stringify([rect, zoom])
@@ -287,15 +300,7 @@ export function NavigateurIntegre({
       observateur?.disconnect()
       window.removeEventListener('resize', mesurer)
     }
-  }, [cadreVisible, pleinCadre, largeur, disposition])
-
-  // Panneau démonté (fermé, mosaïque) : la page native ne doit pas rester à flotter sur le chat.
-  useEffect(() => {
-    return () => {
-      dernierCadreRef.current = null
-      void apiNavigateur()?.poserCadre(null, zoomDeLaFenetre())
-    }
-  }, [])
+  }, [visible, cadreVisible, pleinCadre, largeur, disposition])
 
   // Raccourcis du panneau, seulement quand il est à l'écran.
   const raccourcisRef = useRef({ nouvelOnglet: () => {}, basculerChoisir: () => {} })
@@ -313,7 +318,7 @@ export function NavigateurIntegre({
       if (!event.shiftKey && touche === 't') {
         event.preventDefault()
         raccourcisRef.current.nouvelOnglet()
-      } else if (event.shiftKey && touche === 's') {
+      } else if (event.shiftKey && touche === 's' && rappelsRef.current.onElementChoisi) {
         event.preventDefault()
         raccourcisRef.current.basculerChoisir()
       }
@@ -428,7 +433,7 @@ export function NavigateurIntegre({
 
   return (
     <>
-      {!pleinCadre && (
+      {onElementChoisi && !pleinCadre && (
         <div
           className="navigateur-redimensionneur"
           role="separator"
@@ -443,7 +448,7 @@ export function NavigateurIntegre({
       <aside
         ref={racineRef}
         className={`lisere-dessus navigateur-panneau${pleinCadre ? ' is-plein-cadre' : ''}`}
-        style={pleinCadre ? undefined : { width: `${largeur}px` }}
+        style={pleinCadre || !onElementChoisi ? undefined : { width: `${largeur}px` }}
         aria-label={t('titre')}
         data-testid="navigateur-panneau"
       >
@@ -511,97 +516,101 @@ export function NavigateurIntegre({
               </form>
             </div>
           </div>
-          <div className="navigateur-bascule">
-            <button
-              type="button"
-              className={`navigateur-mode${mode === 'choisir' ? ' is-actif' : ''}`}
-              aria-label={t('choisir')}
-              aria-pressed={mode === 'choisir'}
-              title={t('choisirTitre')}
-              disabled={!ongletActif}
-              onClick={() => basculerMode('choisir')}
-            >
-              <Icone nom="choisir" />
-              <span className="navigateur-mode-libelle">{t('choisir')}</span>
-            </button>
-          </div>
-          <div className="navigateur-menu-zone">
-            <button
-              type="button"
-              className="navigateur-bouton"
-              aria-label={t('menu')}
-              title={t('menu')}
-              aria-haspopup="menu"
-              aria-expanded={menuOuvert}
-              onClick={() => setMenuOuvert((v) => !v)}
-            >
-              <Icone nom="menu" />
-            </button>
-            {menuOuvert && (
-              <div className="navigateur-menu" role="menu">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOuvert(false)
-                    setPleinCadre((v) => !v)
-                  }}
-                >
-                  <span className="navigateur-coche" aria-hidden="true" />
-                  {pleinCadre ? t('coteACote') : t('pleinCadre')}
-                </button>
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={reglages?.garderCookies ?? false}
-                  onClick={() => changerReglages({ garderCookies: !reglages?.garderCookies })}
-                >
-                  <span className="navigateur-coche" aria-hidden="true">
-                    {reglages?.garderCookies ? '✓' : ''}
-                  </span>
-                  {t('garderCookies')}
-                </button>
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={reglages?.ouvrirLiensDuChatIci ?? false}
-                  onClick={() =>
-                    changerReglages({ ouvrirLiensDuChatIci: !reglages?.ouvrirLiensDuChatIci })
-                  }
-                >
-                  <span className="navigateur-coche" aria-hidden="true">
-                    {reglages?.ouvrirLiensDuChatIci ? '✓' : ''}
-                  </span>
-                  {t('liensIci')}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={!ongletActif || ongletActif.url === 'about:blank'}
-                  onClick={() => {
-                    setMenuOuvert(false)
-                    if (ongletActif)
-                      agir(apiNavigateur()?.ouvrirDansNavigateurParDefaut(ongletActif.url))
-                  }}
-                >
-                  <span className="navigateur-coche" aria-hidden="true" />
-                  {t('ouvrirDefaut')}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="navigateur-menu-danger"
-                  onClick={() => {
-                    setMenuOuvert(false)
-                    agir(apiNavigateur()?.effacerDonnees())
-                  }}
-                >
-                  <span className="navigateur-coche" aria-hidden="true" />
-                  {t('effacerDonnees')}
-                </button>
-              </div>
-            )}
-          </div>
+          {onElementChoisi && (
+            <div className="navigateur-bascule">
+              <button
+                type="button"
+                className={`navigateur-mode${mode === 'choisir' ? ' is-actif' : ''}`}
+                aria-label={t('choisir')}
+                aria-pressed={mode === 'choisir'}
+                title={t('choisirTitre')}
+                disabled={!ongletActif}
+                onClick={() => basculerMode('choisir')}
+              >
+                <Icone nom="choisir" />
+                <span className="navigateur-mode-libelle">{t('choisir')}</span>
+              </button>
+            </div>
+          )}
+          {onElementChoisi && (
+            <div className="navigateur-menu-zone">
+              <button
+                type="button"
+                className="navigateur-bouton"
+                aria-label={t('menu')}
+                title={t('menu')}
+                aria-haspopup="menu"
+                aria-expanded={menuOuvert}
+                onClick={() => setMenuOuvert((v) => !v)}
+              >
+                <Icone nom="menu" />
+              </button>
+              {menuOuvert && (
+                <div className="navigateur-menu" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOuvert(false)
+                      setPleinCadre((v) => !v)
+                    }}
+                  >
+                    <span className="navigateur-coche" aria-hidden="true" />
+                    {pleinCadre ? t('coteACote') : t('pleinCadre')}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={reglages?.garderCookies ?? false}
+                    onClick={() => changerReglages({ garderCookies: !reglages?.garderCookies })}
+                  >
+                    <span className="navigateur-coche" aria-hidden="true">
+                      {reglages?.garderCookies ? '✓' : ''}
+                    </span>
+                    {t('garderCookies')}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={reglages?.ouvrirLiensDuChatIci ?? false}
+                    onClick={() =>
+                      changerReglages({ ouvrirLiensDuChatIci: !reglages?.ouvrirLiensDuChatIci })
+                    }
+                  >
+                    <span className="navigateur-coche" aria-hidden="true">
+                      {reglages?.ouvrirLiensDuChatIci ? '✓' : ''}
+                    </span>
+                    {t('liensIci')}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={!ongletActif || ongletActif.url === 'about:blank'}
+                    onClick={() => {
+                      setMenuOuvert(false)
+                      if (ongletActif)
+                        agir(apiNavigateur()?.ouvrirDansNavigateurParDefaut(ongletActif.url))
+                    }}
+                  >
+                    <span className="navigateur-coche" aria-hidden="true" />
+                    {t('ouvrirDefaut')}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="navigateur-menu-danger"
+                    onClick={() => {
+                      setMenuOuvert(false)
+                      agir(apiNavigateur()?.effacerDonnees())
+                    }}
+                  >
+                    <span className="navigateur-coche" aria-hidden="true" />
+                    {t('effacerDonnees')}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           {/* LA CROIX QUITTE LA BARRE D'ADRESSE (2026-10-30 : « pas dans la barre d'url la
               crois dans la barre d'url enleve la ») : dans la capsule, elle semblait effacer
               l'adresse. Au bout de la rangée, elle ferme le panneau, sans doute possible. */}

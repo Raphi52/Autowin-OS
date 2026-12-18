@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { APP_DESTINATIONS, normalizeDestination, resolveAppLocation } from './navigation'
 
 describe('registre canonique des destinations Autowin', () => {
-  it('expose les dix domaines produit, Accueil en tete', () => {
+  it('expose les domaines produit, Accueil en tete', () => {
     expect(APP_DESTINATIONS.map(({ id }) => id)).toEqual([
       'accueil',
       'chat',
@@ -13,6 +13,7 @@ describe('registre canonique des destinations Autowin', () => {
       'worktree',
       'besoins',
       'tests',
+      'agents-distants',
       'settings'
     ])
   })
@@ -70,6 +71,8 @@ describe('registre canonique des destinations Autowin', () => {
     ['behaviour', 'settings'],
     ['behavior', 'settings'],
     ['observatoire', 'observatory'],
+    ['remote-agents', 'agents-distants'],
+    ['agents distants', 'agents-distants'],
     ['prompt-load', 'observatory'],
     ['tasks', 'task-manager'],
     ['scheduler', 'task-manager'],

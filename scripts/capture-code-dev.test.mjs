@@ -203,6 +203,12 @@ describe('preparerCodeDev : une copie de travail d agent est reconstruite, puis 
     expect(r).not.toHaveProperty('executable')
   })
 
+  it('reconstruit une copie Git temporaire du fil sans confondre son dossier de preuves', () => {
+    expect(estCopieDeTravail('D:/projet/.autowin-tmp/conv-1/copie')).toBe(true)
+    expect(estCopieDeTravail('D:/projet/.autowin-tmp/conv-1')).toBe(false)
+    expect(estCopieDeTravail('D:/projets/conv-1/copie')).toBe(false)
+  })
+
   it('reconnait une copie de travail, pas le depot principal', () => {
     expect(
       estCopieDeTravail(String.raw`D:\AutoWinOS\.autowin-data\autowin-os\worktrees\x\agent__run-1`)

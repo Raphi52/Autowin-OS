@@ -1,0 +1,181 @@
+.ad-vue {
+  display: grid;
+  grid-template-columns: clamp(212px, 23%, 308px) minmax(0, 1fr);
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+  container-type: inline-size;
+}
+.ad-liste,
+.ad-espace {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 18px;
+}
+.ad-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-right: 1px solid var(--line);
+}
+.ad-liste h1,
+.ad-contenu h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+.ad-liste h2 {
+  margin: 12px 0 0;
+  color: var(--text-dim);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.ad-liste ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ad-liste li,
+.ad-lien,
+.ad-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.ad-liste li {
+  border-radius: 9px;
+  margin-bottom: 4px;
+}
+.ad-liste button,
+.ad-actions button {
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  border: 0;
+  border-radius: 8px;
+  padding: 9px;
+}
+.ad-liste li:hover,
+.ad-liste li.ad-selection,
+.ad-actions button:hover,
+.ad-liste button:hover {
+  background: color-mix(in srgb, var(--gold) 10%, transparent);
+}
+.ad-lien {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.ad-lien > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.ad-lien b,
+.ad-lien small {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.ad-lien small,
+.ad-contenu p,
+.ad-liste .ad-aide {
+  color: var(--text-dim);
+}
+.ad-initiale {
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--gold);
+  border: 1px solid var(--line);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+.ad-liste .ad-ajout,
+.ad-actions button {
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.ad-liste .ad-ajout,
+.ad-actions .ad-principal {
+  color: var(--gold);
+}
+.ad-liste .ad-aide {
+  margin-top: auto;
+}
+.ad-liste [role='alert'] {
+  color: var(--err);
+}
+.ad-espace {
+  display: flex;
+  padding: 8px;
+}
+.ad-espace .navigateur-panneau {
+  width: 100%;
+  max-width: 100%;
+  background: transparent;
+}
+.ad-contenu {
+  width: min(100%, 620px);
+  padding: clamp(14px, 4cqw, 42px);
+  margin: auto;
+}
+.ad-contenu p {
+  margin: 8px 0 14px;
+}
+.ad-contenu h3 {
+  font-size: 15px;
+  margin: 20px 0 0;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.ad-actions {
+  flex-wrap: wrap;
+}
+.ad-actions button {
+  padding: 8px 14px;
+}
+.ad-actions .ad-principal {
+  border-color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 9%, transparent);
+}
+.ad-contenu label {
+  display: block;
+  margin-top: 14px;
+}
+.ad-contenu input {
+  display: block;
+  width: 100%;
+  font: inherit;
+  padding: 8px;
+  margin-top: 4px;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-1);
+}
+@media (max-width: 900px) {
+  .ad-vue {
+    grid-template-columns: 180px minmax(0, 1fr);
+  }
+  .ad-liste,
+  .ad-espace {
+    padding: 6px;
+  }
+  .ad-liste h1 {
+    font-size: 17px;
+  }
+  .ad-initiale {
+    display: none;
+  }
+}

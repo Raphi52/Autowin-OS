@@ -14,6 +14,7 @@ const buildSha = typeof __BUILD_SHA__ === 'string' ? __BUILD_SHA__ : 'local'
 // image animee generee par `scripts/logo_anneau_relief.py`, couleurs de `scripts/logo_anneau.py`.
 import logoAnneau from './assets/autowin-logo-anneau-relief.webp'
 import { ChatView } from './components/ChatView'
+import { AgentsDistantsView } from './components/AgentsDistantsView'
 import { VueMesuree } from './components/VueMesuree'
 import { HomeView } from './components/HomeView'
 import { BarriereErreur } from './components/BarriereErreur'
@@ -790,6 +791,13 @@ export function MainApp(): React.JSX.Element {
           <div className={`view-slot${tab === 'worktree' ? ' is-active' : ''}`}>
             <VueMesuree id="worktree">
               <WorktreeView active={tab === 'worktree'} />
+            </VueMesuree>
+          </div>
+        )}
+        {visitedTabs.has('agents-distants') && (
+          <div className={`view-slot${tab === 'agents-distants' ? ' is-active' : ''}`}>
+            <VueMesuree id="agents-distants">
+              <AgentsDistantsView active={tab === 'agents-distants'} />
             </VueMesuree>
           </div>
         )}
