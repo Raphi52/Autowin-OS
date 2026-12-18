@@ -2,6 +2,7 @@ import { resolve } from 'path'
 import { execSync } from 'node:child_process'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
+import type { Plugin } from 'vite'
 import { pluginScene3d } from './src/renderer/scene-3d/page-scene-3d.mjs'
 import { pluginArchiveCartesGels } from './scripts/gels-cartes-archive.mjs'
 
@@ -31,6 +32,44 @@ function identiteBuild(): { nombre: string; sha: string } {
 }
 
 const build = identiteBuild()
+
+/**
+ * Un hook peut en appeler un autre sans que son module exporte de composant. Dans ce cas
+ * @vitejs/plugin-react laisse les appels $RefreshSig$ des .tsx reliés à la fonction vide du
+ * préambule et n'en produit aucun en .ts. React réutiliserait alors l'ancien état du chat
+ * même après l'ajout d'un hook dans le fil. Laisser Vite remonter jusqu'au composant parent.
+ */
+const signaturesDesHooks: Plugin = {
+  name: 'autowin:signatures-hooks',
+  apply: 'serve',
+  async transform(code, id, options) {
+    const config = this.environment.config
+    if (config.isProduction || config.server.hmr === false) return
+    if (options?.ssr || !/\/src\/renderer\/src\/.*\.tsx?$/.test(id)) return
+    if (code.includes('function $RefreshSig$(')) return
+    let map: import('@babel/core').BabelFileResult['map']
+    if (id.endsWith('.ts') && /\b(?:function|const)\s+use[A-Z]/.test(code)) {
+      const { transformAsync } = await import('@babel/core')
+      const resultat = await transformAsync(code, {
+        filename: id,
+        babelrc: false,
+        configFile: false,
+        sourceMaps: true,
+        plugins: [['react-refresh/babel', { skipEnvCheck: true }]]
+      })
+      if (!resultat?.code) return
+      code = resultat.code
+      map = resultat.map
+    }
+    if (!code.includes('$RefreshSig$(')) return
+    return {
+      code:
+        code +
+        '\nimport { createSignatureFunctionForTransform as $RefreshSig$ } from "/@react-refresh"\n',
+      map: map ?? null
+    }
+  }
+}
 
 export default defineConfig({
   main: {
@@ -76,6 +115,10 @@ export default defineConfig({
     },
     // `scene-3d.html` et `page-interactive.html` : les pages isolees ou tournent les blocs ```threejs
     // (Bloc3D.tsx) et ```html-interactif (BlocHtmlInteractif.tsx) du fil — la seconde sans moteur 3D.
-    plugins: [react(), pluginScene3d({ dossier: resolve('src/renderer/scene-3d') })]
+    plugins: [
+      react(),
+      signaturesDesHooks,
+      pluginScene3d({ dossier: resolve('src/renderer/scene-3d') })
+    ]
   }
 })
