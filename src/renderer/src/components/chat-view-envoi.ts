@@ -288,7 +288,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     const { sourceConversationId, sendDraftKey, outgoingAttachments } = envoi
     const { sendSelectionGeneration, sendLockKey } = envoi
     // Seulement ce que l'utilisateur tape (`text` absent) : ni un clic, ni un envoi automatique.
-    const planTape = text === undefined ? planTapeSousLePanneau(ctx, envoi, value) : null
+    const planTape =
+      text === undefined && !options?.council ? planTapeSousLePanneau(ctx, envoi, value) : null
     if (planTape) {
       ctx.journaliserSaisie(planTape.conversationId, value, 'message')
       const choix = { ...ctx, send, pickSuggestion, planSelection }
@@ -389,7 +390,12 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       messageCommitted = true
       ancre = etapes.ancreDeCopie(previousMessagesForTarget)
       const res = await window.api.pilotChat(
-        etapes.chargeDuTour(history, outgoingAttachments, ctx.mentionSourcesRef.current),
+        etapes.chargeDuTour(
+          history,
+          outgoingAttachments,
+          ctx.mentionSourcesRef.current,
+          options?.council
+        ),
         convId
       )
       if (!res.ok || res.cancelled)
@@ -413,7 +419,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
             value,
             outgoingAttachments,
             reprise,
-            origine
+            origine,
+            options?.council
           )
         relacherApresLeVerrou(ctx, convId)
       }

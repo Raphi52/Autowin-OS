@@ -289,6 +289,7 @@ type MessageEnvoye = {
   role: 'user' | 'assistant'
   content: string
   attachments?: ChatAttachment[]
+  council?: SendOptions['council']
 }
 
 /**
@@ -329,11 +330,13 @@ function messageTransmis(m: Msg): MessageEnvoye {
 export function chargeDuTour(
   history: readonly Msg[],
   outgoingAttachments: ChatAttachment[],
-  mentions: MentionSources
+  mentions: MentionSources,
+  council?: SendOptions['council']
 ): MessageEnvoye[] {
   const payload = history.slice(0, -1).map(messageTransmis)
   const demande = payload[payload.length - 1]
   demande.attachments = outgoingAttachments
+  if (council) demande.council = council
   // Mentions `@run:` / `@fichier:` : le fil garde le texte TAPÉ (lisible), le prompt ENVOYÉ porte
   // en plus le bloc de cibles résolues — désigner au lieu de décrire, sans polluer l'affichage.
   demande.content = resolveMentionsForSend(demande.content, mentions)
@@ -557,7 +560,8 @@ export async function relancerApresSurcharge(
   texte: string,
   pieces: ChatAttachment[],
   reprise: RepriseAFaire,
-  origineRejouee: SendOptions['origineRejouee']
+  origineRejouee: SendOptions['origineRejouee'],
+  council?: SendOptions['council']
 ): Promise<void> {
   // Le CLI a déjà retenté ~10 fois pendant 2-3 min : repartir dans la seconde retomberait sur la
   // même surcharge. L'attente croît d'une reprise à l'autre.
@@ -570,6 +574,7 @@ export async function relancerApresSurcharge(
     keepComposerDraft: true,
     automatique: true,
     piecesJointesImposees: pieces,
+    ...(council && { council }),
     origineRejouee,
     repriseSurcharge: reprise.tentative
   })

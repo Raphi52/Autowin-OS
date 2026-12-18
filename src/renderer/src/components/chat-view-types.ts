@@ -194,6 +194,7 @@ export interface ComposerDraft {
   error: string | null
 }
 export type SendOptions = {
+  council?: import('../../../shared/council').MembreCouncil[]
   keepComposerDraft?: boolean
   /** Envoi que l'utilisateur n'a PAS fait (mode auto, file, reprise) : garde sa position de lecture. */
   automatique?: boolean

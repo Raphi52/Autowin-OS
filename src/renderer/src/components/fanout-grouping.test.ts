@@ -4,19 +4,25 @@ import {
   costByModel,
   parseBtw,
   matchSlashCommands,
-  type OrchStep, skillSlashCommands} from './chat-view-model'
+  type OrchStep,
+  skillSlashCommands
+} from './chat-view-model'
 
 describe('matchSlashCommands (palette /)', () => {
-  it("« / » seul : commandes intégrées PUIS skills de l’inventaire", () => {
+  it('« / » seul : commandes intégrées PUIS skills de l’inventaire', () => {
     // La liste n'est plus figée dans le renderer : `/` rend ce que le composer lui passe. Une skill
     // ajoutée sur le disque apparaît donc seule, sans qu'on touche à ce fichier — c'était le défaut.
     const skills = skillSlashCommands([
       { id: 'scout', description: 'Chercher.', enabled: true },
       { id: 'think', description: 'Charger le contexte.', enabled: true }
     ])
-    expect(matchSlashCommands('/', skills).map((c) => c.name)).toEqual(['scout', 'think'])
+    expect(matchSlashCommands('/', skills).map((c) => c.name)).toEqual([
+      'council',
+      'scout',
+      'think'
+    ])
     // Sans inventaire, seules les commandes câblées dans l'interface subsistent.
-    expect(matchSlashCommands('/').map((c) => c.name)).toEqual([])
+    expect(matchSlashCommands('/').map((c) => c.name)).toEqual(['council'])
   })
   it('filtre par préfixe (casse-insensible)', () => {
     const skills = skillSlashCommands([{ id: 'build', description: 'Implémenter.', enabled: true }])

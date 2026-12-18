@@ -677,8 +677,16 @@ export interface SlashCommand {
  * désormais de l'inventaire réel (`skillSlashCommands`), pour qu'une skill future apparaisse seule.
  */
 // `/btw` reste FONCTIONNELLE (parseBtw/submitBtw : on peut la taper) mais n'est plus PROPOSÉE dans
-// la palette — retrait demandé par l'utilisateur le 2026-08-27. Aucune commande intégrée listée.
-export const SLASH_COMMANDS: SlashCommand[] = []
+// la palette — retrait demandé par l'utilisateur le 2026-08-27.
+export const SLASH_COMMANDS: SlashCommand[] = [
+  {
+    name: 'council',
+    insert: '/council ',
+    get hint() {
+      return traduireChatFil('council.palette', langueCourante())
+    }
+  }
+]
 
 /**
  * Palette « / » : renvoie les commandes à proposer pour l'input courant. Ouverte UNIQUEMENT quand
@@ -695,9 +703,10 @@ export function matchSlashCommands(
   const prefix = m[1].toLowerCase()
   const vues = new Set<string>()
   return [...SLASH_COMMANDS, ...skills].filter((c) => {
-    if (!c.name.startsWith(prefix)) return false
-    if (vues.has(c.name)) return false // une skill ne double jamais une commande intégrée
-    vues.add(c.name)
+    const nom = c.name.toLowerCase()
+    if (!nom.startsWith(prefix)) return false
+    if (vues.has(nom)) return false // une skill ne double jamais une commande intégrée
+    vues.add(nom)
     return true
   })
 }

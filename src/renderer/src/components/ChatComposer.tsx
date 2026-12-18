@@ -15,6 +15,8 @@
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
 import { matchSlashCommands, parseBtw, type SlashCommand } from './chat-view-model'
+import { Council } from './Council'
+import { questionCouncil, type MembreCouncil } from '../../../shared/council'
 import { useTextes } from '../textes'
 import { useTextesChatFil } from '../textes-ecrans/chat-fil'
 import {
@@ -197,7 +199,9 @@ export interface ChatComposerProps {
   onDraftPresence: (present: boolean) => void
   /** True si le texte est un `/btw` déjà traité — le composer n'envoie alors pas. */
   onBtw: () => boolean
-  onSend: () => void
+  /** Seuls les champs qui envoient à pilotChat peuvent joindre les trois choix. */
+  brouillonCouncil?: string | null
+  onSend: (council?: MembreCouncil[]) => void
   onQueue: () => void
   onResume: () => void
   onPaste: (files: FileList) => void
@@ -274,6 +278,8 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
     /** Suites COCHÉES : ne valent que tant que le champ est exactement leur composition. */
     const [suitesCochees, setSuitesCochees] = useState<readonly string[]>([])
     const inputRef = useRef<HTMLTextAreaElement>(null)
+    const boutonCouncil = useRef<HTMLButtonElement>(null)
+    const question = props.brouillonCouncil === undefined ? undefined : questionCouncil(input)
 
     // Auto-hauteur à la frappe : voir `ajusterHauteurChamp`. Les suggestions qui apparaissent ou
     // disparaissent changent aussi la place restante : effet déclaré plus bas, après leur calcul.
@@ -320,6 +326,11 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
 
     /** Envoi ou mise en file du brouillon : l'app apprend d'abord si son « ultrathink » est tapé. */
     function envoyer(): void {
+      if (question !== undefined) {
+        // Entrée utilise le même bouton et ses mêmes refus, y compris pendant un tour.
+        boutonCouncil.current?.click()
+        return
+      }
       // `/btw` est retiré avant l'envoi : l'app doit reconnaître le texte qui part, pas le brouillon.
       const btw = parseBtw(input)
       if (ultrathinkTape) declarerUltrathinkTape(btw.isBtw ? btw.body : input)
@@ -576,7 +587,12 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
           (dicteeEtat === 'ecoute' ? t('chat.dictee.arreter') : t('chat.dictee.dicterWhisper')))
     const mentions = matchMentions(input, props.mentionSources)
     const mentionsVisibles = mentionDismissed ? [] : mentions
-    const slashItems = matchSlashCommands(input, props.skillCommands)
+    const slashItems =
+      question === undefined
+        ? matchSlashCommands(input, props.skillCommands).filter(
+            (cmd) => cmd.name !== 'council' || props.brouillonCouncil !== undefined
+          )
+        : []
     const slashVisibles = slashDismissed ? [] : slashItems
     const mentionSel = Math.min(mentionIndex, mentionsVisibles.length - 1)
     const slashSel = Math.min(slashIndex, slashVisibles.length - 1)
@@ -767,6 +783,18 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
               {tFil('saisie.ultrathink')}
             </span>
           ) : null}
+          {question !== undefined && (
+            <Council
+              key={props.brouillonCouncil}
+              question={question}
+              occupe={props.busy}
+              bouton={boutonCouncil}
+              envoyer={(choix) => {
+                if (ultrathinkTape) declarerUltrathinkTape(input)
+                props.onSend(choix)
+              }}
+            />
+          )}
           <div className="composer-input-row">
             {/*
               APERCU DE DICTEE, EN GRIS, DANS LE CHAMP LUI-MEME.
@@ -881,7 +909,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
                 }
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault()
-                  if (props.onBtw()) return
+                  if (question === undefined && props.onBtw()) return
                   envoyer()
                 }
               }}
@@ -940,74 +968,76 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
             {props.stopNode}
             {/* `is-stop` en écoute : chaque thème peint déjà ce bouton en rouge d'arrêt sous cette
                 classe et l'exclut de son habillage « prêt à envoyer » (ChatView.css, thèmes). */}
-            <button
-              className={`btn-accent btn composer-send${reprise ? ' is-resume' : ''}${
-                boutonDictee ? ' is-dictee' : ''
-              }${dicteeEtat === 'ecoute' ? ' is-stop is-recording' : ''}`}
-              data-testid="composer-send"
-              data-mode={reprise ? 'reprise' : boutonDictee ? 'dictee' : 'envoi'}
-              onClick={() => {
-                if (boutonDictee) {
-                  void basculerDictee()
-                  return
+            {(question === undefined || boutonDictee) && (
+              <button
+                className={`btn-accent btn composer-send${reprise ? ' is-resume' : ''}${
+                  boutonDictee ? ' is-dictee' : ''
+                }${dicteeEtat === 'ecoute' ? ' is-stop is-recording' : ''}`}
+                data-testid="composer-send"
+                data-mode={reprise ? 'reprise' : boutonDictee ? 'dictee' : 'envoi'}
+                onClick={() => {
+                  if (boutonDictee) {
+                    void basculerDictee()
+                    return
+                  }
+                  if (props.onBtw()) return
+                  // Plus de branche « composer vide → arrêter » : Stop a son propre bouton, ce bouton
+                  // ne fait plus qu'une chose à la fois — dicter, reprendre, mettre en file, ou envoyer.
+                  if (reprise) {
+                    props.onResume()
+                    return
+                  }
+                  envoyer()
+                }}
+                disabled={
+                  boutonDictee
+                    ? dicteeEtat === 'transcription' || dicteeInstallation
+                    : props.busy
+                      ? !props.hasActiveConversation || !input.trim()
+                      : reprise
+                        ? false
+                        : champVide
                 }
-                if (props.onBtw()) return
-                // Plus de branche « composer vide → arrêter » : Stop a son propre bouton, ce bouton
-                // ne fait plus qu'une chose à la fois — dicter, reprendre, mettre en file, ou envoyer.
-                if (reprise) {
-                  props.onResume()
-                  return
-                }
-                envoyer()
-              }}
-              disabled={
-                boutonDictee
-                  ? dicteeEtat === 'transcription' || dicteeInstallation
-                  : props.busy
-                    ? !props.hasActiveConversation || !input.trim()
+                aria-pressed={boutonDictee ? dicteeEtat === 'ecoute' : undefined}
+                aria-label={
+                  boutonDictee
+                    ? libelleDictee
                     : reprise
-                      ? false
-                      : champVide
-              }
-              aria-pressed={boutonDictee ? dicteeEtat === 'ecoute' : undefined}
-              aria-label={
-                boutonDictee
-                  ? libelleDictee
-                  : reprise
-                    ? t('chat.envoi.reprendreAria')
-                    : props.busy
-                      ? t('chat.envoi.orienterAria')
-                      : t('chat.envoi.envoyerAria')
-              }
-              title={boutonDictee ? titreDictee : undefined}
-            >
-              {boutonDictee ? (
-                dicteeInstallation ? (
-                  // L'installation dure : l'atome animé dit « ça bosse », comme partout ailleurs.
-                  <Spinner size={15} />
-                ) : dicteeEtat === 'transcription' ? (
-                  <IconeTranscription />
-                ) : dicteeEtat === 'ecoute' ? (
-                  <IconeArret />
+                      ? t('chat.envoi.reprendreAria')
+                      : props.busy
+                        ? t('chat.envoi.orienterAria')
+                        : t('chat.envoi.envoyerAria')
+                }
+                title={boutonDictee ? titreDictee : undefined}
+              >
+                {boutonDictee ? (
+                  dicteeInstallation ? (
+                    // L'installation dure : l'atome animé dit « ça bosse », comme partout ailleurs.
+                    <Spinner size={15} />
+                  ) : dicteeEtat === 'transcription' ? (
+                    <IconeTranscription />
+                  ) : dicteeEtat === 'ecoute' ? (
+                    <IconeArret />
+                  ) : (
+                    // Enfant DIRECT du bouton : son masque remplit le rond (voir IconeMicroTrait).
+                    <IconeMicroTrait />
+                  )
                 ) : (
-                  // Enfant DIRECT du bouton : son masque remplit le rond (voir IconeMicroTrait).
-                  <IconeMicroTrait />
-                )
-              ) : (
-                <span className="composer-btn-glyph" aria-hidden="true">
-                  {reprise ? '↻' : <IconeEnvoyer />}
+                  <span className="composer-btn-glyph" aria-hidden="true">
+                    {reprise ? '↻' : <IconeEnvoyer />}
+                  </span>
+                )}
+                <span className="composer-btn-label">
+                  {boutonDictee
+                    ? libelleDictee
+                    : reprise
+                      ? t('chat.envoi.reprendre')
+                      : props.busy
+                        ? t('chat.envoi.orienter')
+                        : t('chat.envoi.envoyer')}
                 </span>
-              )}
-              <span className="composer-btn-label">
-                {boutonDictee
-                  ? libelleDictee
-                  : reprise
-                    ? t('chat.envoi.reprendre')
-                    : props.busy
-                      ? t('chat.envoi.orienter')
-                      : t('chat.envoi.envoyer')}
-              </span>
-            </button>
+              </button>
+            )}
           </div>
           {dicteeErreur ? (
             <div

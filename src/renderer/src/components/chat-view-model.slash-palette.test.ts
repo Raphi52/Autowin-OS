@@ -21,8 +21,14 @@ describe('palette slash générique', () => {
     expect(SLASH_COMMANDS.map((c) => c.name)).not.toContain('think')
   })
 
-  it("n'invente rien quand l'inventaire est vide : la palette est alors vide", () => {
-    expect(matchSlashCommands('/')).toEqual([])
+  it('propose uniquement /council sans skill et garde la commande intégrée en cas d’homonyme', () => {
+    const integrees = matchSlashCommands('/')
+    expect(integrees).toEqual([
+      { name: 'council', insert: '/council ', hint: expect.stringMatching(/trois/i) }
+    ])
+    const skills = skillSlashCommands([{ id: 'council', description: 'Une autre entrée.' }])
+    expect(matchSlashCommands('/COU', skills)).toEqual(integrees)
+    expect(matchSlashCommands('/council ')).toEqual([])
   })
 
   it('ne propose plus /btw — retiré de la palette le 2026-08-27 (la commande reste tap-able)', () => {

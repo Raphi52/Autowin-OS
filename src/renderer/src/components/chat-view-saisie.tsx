@@ -184,7 +184,8 @@ function SaisieRendue({
         }
         onDraftPresence={(present) => dernieres.current.setBrouillonPresent(present)}
         onBtw={() => dernieres.current.handleBtw()}
-        onSend={() => void dernieres.current.send()}
+        brouillonCouncil={activeId}
+        onSend={(council) => void dernieres.current.send(undefined, council && { council })}
         onQueue={() => dernieres.current.queueCurrentMessage()}
         onResume={() => void dernieres.current.resumePilotTurn()}
         onPaste={(files) => void dernieres.current.addFiles(files)}

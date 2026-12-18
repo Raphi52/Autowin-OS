@@ -267,10 +267,11 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
           void submitBtw(parsed.body, 'btw', false, id)
           return true
         }}
-        onSend={() => {
+        brouillonCouncil={id}
+        onSend={(council) => {
           const texte = getComposerDraft(id).input
           viderComposerMosaique(id)
-          void send(texte, { targetConversationId: id })
+          void send(texte, { targetConversationId: id, ...(council && { council }) })
         }}
         onQueue={() => {
           const texte = getComposerDraft(id).input
