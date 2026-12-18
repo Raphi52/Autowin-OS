@@ -543,12 +543,20 @@ export const RAISON_PAUSE_REDEMARRAGE =
  * prennent jamais effet pendant le plan (plan-d314ed3a : 5 correctifs inactifs). L'app ne lance donc
  * plus de nouveau lot ; ce plan le DIT, seulement quand un lot allait partir — sinon rien n'est en
  * pause, et le statut du plan se recalcule comme d'habitude.
+ *
+ * SEULEMENT LE PLAN QUI A LIVRÉ (2026-12-18) : le code en attente ne peut venir de ce plan que si
+ * l'un de ses lots a fini depuis le chargement du moteur en service (`moteurChargeLe`). Sinon il
+ * vient d'un autre fil, et la pause bloquait le DÉPART des plans pour rien : 23 plans sur 50
+ * partaient ainsi, à l'arrêt jusqu'au redémarrage suivant (31 min en médiane, 11 h au pire). Le
+ * prix : le redémarrage attend au plus le premier lot de ce plan, qui se met en pause à sa fin.
  */
 export function pauseAvantRedemarrage(
   plan: PlanDeLots,
+  moteurChargeLe: number,
   filOccupe?: (fil: string) => boolean
 ): PlanDeLots {
-  if (!jugementFinalAttendu(plan) && lotsAPartir(plan, filOccupe).length === 0)
+  const aLivreDepuis = plan.lots.some((l) => l.fin !== undefined && l.fin >= moteurChargeLe)
+  if (!aLivreDepuis || (!jugementFinalAttendu(plan) && lotsAPartir(plan, filOccupe).length === 0))
     return finDeLaPause(plan)
   return plan.raison === RAISON_PAUSE_REDEMARRAGE
     ? plan

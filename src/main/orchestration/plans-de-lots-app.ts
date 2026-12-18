@@ -274,9 +274,15 @@ export class CoordinateurDesPlans {
   readonly #relancesSurUnCompte = new Map<string, number>()
   /** Un rappel de pause est déjà prévu (`#revoirLaPause`) : un seul à la fois. */
   #pauseRevue = false
+  /**
+   * Le moteur en service date de ce démarrage : seul un lot fini après lui a pu apporter le code
+   * qu'un redémarrage attend (`pauseAvantRedemarrage`).
+   */
+  readonly #moteurChargeLe: number
 
   constructor(deps: DepsPlans) {
     this.#deps = deps
+    this.#moteurChargeLe = this.#maintenant()
     this.#stockage = deps.stockage ?? stockageFichier()
     this.#charger()
     // Un plan relu en pause n'attend pas `lancerApresDemarrage` : au démarrage, celui-ci passe dans
@@ -1169,7 +1175,7 @@ export class CoordinateurDesPlans {
       }
       // Un redémarrage attend que plus rien ne tourne : aucun nouveau lot, pour que ce repos vienne.
       const pause = this.#deps.redemarrageEnAttente?.()
-        ? pauseAvantRedemarrage(plan, this.#tourActif)
+        ? pauseAvantRedemarrage(plan, this.#moteurChargeLe, this.#tourActif)
         : finDeLaPause(plan)
       if (pause !== plan) {
         this.#poser(pause)

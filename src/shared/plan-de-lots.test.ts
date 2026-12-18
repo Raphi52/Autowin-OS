@@ -1416,15 +1416,30 @@ describe('apres — dépendances explicites entre lots', () => {
    */
   it('pause avant redémarrage : dite seulement si un lot allait partir, et rien n’est interrompu', () => {
     let p = lancerCeQuiPart(planAccepte({ parallele: 1, lots: [lot(1), lot(2)] }))
-    expect(pauseAvantRedemarrage(p)).toBe(p)
+    expect(pauseAvantRedemarrage(p, 0)).toBe(p)
     p = recevoir(noterFinDeTour(p, 'conv-110', { ok: true }, 3000).plan, 1)
-    const enPause = pauseAvantRedemarrage(p)
+    const enPause = pauseAvantRedemarrage(p, 4000)
     expect(enPause.raison).toBe(RAISON_PAUSE_REDEMARRAGE)
     expect(enPause.statut).toBe('en-cours')
-    expect(pauseAvantRedemarrage(enPause)).toBe(enPause)
+    expect(pauseAvantRedemarrage(enPause, 4000)).toBe(enPause)
     expect(interrompreAuDemarrage(enPause)).toBe(enPause)
     expect(finDeLaPause(enPause).raison).toBeUndefined()
     expect(finDeLaPause(p)).toBe(p)
+  })
+
+  /*
+   * La pause se disait au DÉPART de presque chaque plan : un autre fil avait modifié le moteur, et le
+   * plan, qui n'avait encore rien livré, attendait le redémarrage sans rien y gagner.
+   */
+  it('pause avant redémarrage : jamais pour un plan dont aucun lot n’a fini depuis le chargement du moteur', () => {
+    const neuf = planAccepte({ parallele: 1, lots: [lot(1), lot(2)] })
+    expect(pauseAvantRedemarrage(neuf, 0)).toBe(neuf)
+    let p = lancerCeQuiPart(neuf)
+    p = recevoir(noterFinDeTour(p, 'conv-110', { ok: true }, 3000).plan, 1)
+    // Lot 1 fini à 4000, moteur chargé après : son code tourne déjà, le lot 2 part.
+    expect(pauseAvantRedemarrage(p, 4001)).toBe(p)
+    const enPause = pauseAvantRedemarrage(p, 4000)
+    expect(pauseAvantRedemarrage(enPause, 4001).raison).toBeUndefined()
   })
 
   it('un lot qui attend ne réserve pas ses fichiers', () => {

@@ -846,6 +846,21 @@ describe('CoordinateurDesPlans — un redémarrage attend le repos', () => {
     expect(repris.raison).toBeUndefined()
   })
 
+  it('au départ du plan, un redémarrage en attente ne retient aucun lot : son code vient d’ailleurs', async () => {
+    const b = bancEnPause()
+    b.attend.oui = true
+    await b.coord.outil('conv-1', { plan: plan4 })
+    expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100', 'conv-101'])
+    expect(b.coord.plans()[0].raison).toBeUndefined()
+    // Jumeau : un lot fini depuis le démarrage a pu livrer ce code, plus rien ne part.
+    await b.coord.surFinDeTour('conv-100', { ok: true })
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    await recevoir(b, 1)
+    const plan = b.coord.plans()[0]
+    expect(plan.lots.map((l) => l.etat)).toEqual(['fait', 'en-cours', 'a-faire', 'a-faire'])
+    expect(plan.raison).toMatch(/redémarre/)
+  })
+
   it('jumeau : sans redémarrage en attente, le lot suivant part sans pause', async () => {
     const b = bancEnPause()
     await b.coord.outil('conv-1', { plan: plan4 })
