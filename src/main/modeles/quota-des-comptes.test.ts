@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelQuotaWindow } from '../../shared/model-quotas'
-import type { ClaudeAccount } from '../providers/claude-accounts'
+import { describeAccounts, type ClaudeAccount } from '../providers/claude-accounts'
 import type { MesureDeCompte } from './model-quotas'
 import {
   configureReleveDesComptes,
@@ -32,7 +32,7 @@ function compte(id: string, email: string, orgName?: string): ClaudeAccount {
 }
 
 function magasin(...accounts: ClaudeAccount[]): MagasinsDeComptes['claude'] {
-  return { current: () => ({ version: 1, activeId: accounts[0]?.id ?? 'default', accounts }) }
+  return { decrire: () => describeAccounts(accounts, accounts[0]?.id ?? 'default') }
 }
 
 function gemini(...emails: string[]): MagasinsDeComptes['agy'] {

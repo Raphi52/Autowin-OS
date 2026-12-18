@@ -304,7 +304,12 @@ export function readCodexAccount(options: CodexModelSourceOptions = {}): Promise
   return queryCodexAppServer(
     options,
     { method: 'account/read', params: { refreshToken: false } },
-    (result) => ({ value: (result as { account?: unknown } | null)?.account ?? null })
+    (result) => {
+      if (!result || typeof result !== 'object' || !('account' in result)) {
+        throw new Error('Réponse de compte Codex invalide')
+      }
+      return { value: result.account }
+    }
   )
 }
 

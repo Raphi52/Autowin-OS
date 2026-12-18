@@ -11,9 +11,8 @@
  * muette laisse la carte telle quelle.
  */
 import { ipcMain } from 'electron'
-import { describeAccounts, type ClaudeAccountsStore } from '../providers/claude-accounts'
 import {
-  identiteCodexLue,
+  type ComptesCodex,
   recopierControlesCodex,
   withCodexAccountEnv
 } from '../providers/codex-comptes'
@@ -25,7 +24,7 @@ import type { AutowinOS } from '../app/os'
 
 export type CodexComptesIpcDeps = {
   os: AutowinOS
-  comptesCodex: ClaudeAccountsStore
+  comptesCodex: ComptesCodex
   /** Le catalogue des modèles dépend du forfait : il se relit après une bascule. */
   rechargerCatalogue: () => Promise<unknown>
 }
@@ -48,10 +47,9 @@ export function registerCodexComptesIpc({
       active: boolean
     }>
   } => {
-    const etat = comptesCodex.current()
     return {
-      activeId: etat.activeId,
-      accounts: describeAccounts(etat.accounts, etat.activeId).map((compte) => ({
+      activeId: comptesCodex.active().id,
+      accounts: comptesCodex.decrire().map((compte) => ({
         id: compte.id,
         displayName: compte.displayName,
         tier: compte.tier,
@@ -64,16 +62,16 @@ export function registerCodexComptesIpc({
   const sonderIdentite = async (id: string): Promise<void> => {
     const compte = comptesCodex.find(id)
     if (!compte) return
+    let lu: unknown
     try {
-      const lu = await readCodexAccount({
+      lu = await readCodexAccount({
         env: withCodexAccountEnv(process.env, comptesCodex.envDe(compte)),
         timeoutMs: DELAI_SONDE_MS
       })
-      comptesCodex.setIdentity(id, identiteCodexLue(lu))
     } catch (erreur) {
-      // CLI absent ou muet : la carte garde ce qu'elle disait, la cause part au journal.
       console.warn(`[comptes ChatGPT] identité de ${id} non lue :`, erreur)
     }
+    comptesCodex.actualiserIdentite(id, lu)
   }
 
   ipcMain.handle('os:codexAccounts:list', async (event) => {

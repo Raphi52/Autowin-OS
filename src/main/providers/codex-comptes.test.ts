@@ -40,6 +40,37 @@ afterEach(() => {
 })
 
 describe('magasin des comptes ChatGPT', () => {
+  it('ne présente pas une adresse inconnue comme une déconnexion', () => {
+    expect(magasin().compteDuFil('default')?.nom).toBe('Adresse indisponible')
+  })
+
+  it('affiche la session observée dans la liste et dans le fil, même si un autre compte est actif', async () => {
+    const comptes = magasin()
+    const autre = await comptes.add()
+    comptes.setIdentity(autre.id, { email: 'autre@example.com', subscriptionType: 'prolite' })
+    comptes.switchTo(autre.id)
+    const verifier = (nom: string) => {
+      expect(comptes.decrire()).toMatchObject([
+        { displayName: nom, active: false },
+        { displayName: 'autre@example.com', tier: 'prolite', active: true }
+      ])
+      expect(comptes.compteDuFil('default')?.nom).toBe(nom)
+    }
+
+    comptes.actualiserIdentite('default', null)
+    verifier('Déconnecté')
+    comptes.actualiserIdentite('default', undefined)
+    verifier('Adresse indisponible')
+    comptes.actualiserIdentite('default', { type: 'chatgpt', email: 'moi@example.com' })
+    verifier('moi@example.com')
+    comptes.actualiserIdentite('default', undefined)
+    verifier('moi@example.com')
+    comptes.actualiserIdentite('default', { type: 'apiKey' })
+    verifier('Clé API')
+    comptes.actualiserIdentite('default', { type: 'chatgpt', email: ' ' })
+    verifier('Adresse indisponible')
+  })
+
   it('le compte par défaut ne pose rien : Codex garde ~/.codex, comme avant', () => {
     expect(magasin().env()).toEqual({})
   })

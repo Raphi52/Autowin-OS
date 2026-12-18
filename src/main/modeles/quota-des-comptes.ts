@@ -9,7 +9,7 @@
 import { resolveAgyBin } from '../providers/agy'
 import type { ComptesAgy } from '../providers/agy-comptes'
 import type { CompteMesure } from '../providers/bascule-auto'
-import { describeAccounts, type ClaudeAccountsStore } from '../providers/claude-accounts'
+import type { ClaudeAccountsStore } from '../providers/claude-accounts'
 import {
   mesureAgyDuCompteActif,
   mesureClaudeDuCompte,
@@ -24,8 +24,8 @@ const PLAFOND_MS = 4_000
 
 /** Les magasins de comptes de l'app, dont ce relevé ne lit que la liste. */
 export interface MagasinsDeComptes {
-  claude: Pick<ClaudeAccountsStore, 'current'>
-  codex: Pick<ClaudeAccountsStore, 'current'>
+  claude: Pick<ClaudeAccountsStore, 'decrire'>
+  codex: Pick<ClaudeAccountsStore, 'decrire'>
   agy: Pick<ComptesAgy, 'charge'>
 }
 
@@ -85,13 +85,13 @@ function motif(erreur: unknown): string {
 /** Un compte sans session n'est pas une cible : y envoyer un tour finirait sur une demande de connexion. */
 async function comptesADossier(
   fournisseur: string,
-  magasin: Pick<ClaudeAccountsStore, 'current'>,
+  magasin: Pick<ClaudeAccountsStore, 'decrire'>,
   connecte: SondesDeCompte['claudeConnecte'],
   mesurer: SondesDeCompte['claude']
 ): Promise<CompteBranche[]> {
-  const { accounts, activeId } = magasin.current()
+  const accounts = magasin.decrire()
   const connectes = await Promise.all(accounts.map((compte) => connecte(compte.dir)))
-  return describeAccounts(accounts, activeId)
+  return accounts
     .filter((_, rang) => connectes[rang])
     .map(({ id, dir, displayName, orgName }) => ({
       fournisseur,

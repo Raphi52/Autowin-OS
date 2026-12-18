@@ -91,10 +91,13 @@ export function parseState(raw: unknown, now: string): ClaudeAccountsState {
 }
 
 /** Nom affiché : l'étiquette libre, sinon l'email, sinon l'id. Jamais vide. */
-export function accountDisplayName(account: ClaudeAccount): string {
+export function accountDisplayName(
+  account: ClaudeAccount,
+  nomParDefaut = 'Compte par défaut'
+): string {
   if (account.label?.trim()) return account.label.trim()
   if (account.email?.trim()) return account.email.trim()
-  return account.id === DEFAULT_ACCOUNT_ID ? 'Compte par défaut' : account.id
+  return account.id === DEFAULT_ACCOUNT_ID ? nomParDefaut : account.id
 }
 
 export interface DescribedAccount extends ClaudeAccount {
@@ -115,11 +118,12 @@ export interface DescribedAccount extends ClaudeAccount {
  */
 export function describeAccounts(
   accounts: readonly ClaudeAccount[],
-  activeId: string
+  activeId: string,
+  nomParDefaut?: string
 ): DescribedAccount[] {
   const named = accounts.map((account) => ({
     account,
-    name: accountDisplayName(account),
+    name: accountDisplayName(account, nomParDefaut),
     tier: account.subscriptionType?.trim() ?? ''
   }))
   const countBy = (key: (entry: (typeof named)[number]) => string): Map<string, number> => {
@@ -406,6 +410,7 @@ export interface AccountsStoreDeps {
 /** Store persistant. Les dépendances sont injectables pour que les tests ne touchent aucun disque. */
 export class ClaudeAccountsStore {
   private state: ClaudeAccountsState
+  protected nomParDefaut?: string
   private readonly deps: Required<Omit<AccountsStoreDeps, 'famille'>>
   private readonly famille: { nom: string; variableEnv: string }
 
@@ -605,13 +610,15 @@ export class ClaudeAccountsStore {
     return this.state.accounts.find((account) => account.id === id)
   }
 
+  /** La liste, les fils et les quotas doivent désigner chaque compte par le même nom. */
+  decrire(): DescribedAccount[] {
+    return describeAccounts(this.state.accounts, this.state.activeId, this.nomParDefaut)
+  }
+
   /** Le compte choisi pour un fil, ou `undefined` s'il a été retiré entre-temps. */
   compteDuFil(id: string): CompteDuFil | undefined {
-    const compte = this.find(id)
+    const compte = this.decrire().find((account) => account.id === id)
     if (!compte) return undefined
-    const decrit = describeAccounts(this.state.accounts, this.state.activeId).find(
-      (account) => account.id === id
-    )
-    return { id, nom: decrit?.displayName ?? accountDisplayName(compte), env: this.envDe(compte) }
+    return { id, nom: compte.displayName, env: this.envDe(compte) }
   }
 }

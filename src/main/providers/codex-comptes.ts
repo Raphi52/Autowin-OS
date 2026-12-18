@@ -1,6 +1,11 @@
 import { constants, copyFileSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { ClaudeAccountsStore, type AccountsStoreDeps, type ClaudeIdentity } from './claude-accounts'
+import {
+  ClaudeAccountsStore,
+  DEFAULT_ACCOUNT_ID,
+  type AccountsStoreDeps,
+  type ClaudeIdentity
+} from './claude-accounts'
 import {
   fichierHooksCodex,
   installerGardesCodex,
@@ -22,12 +27,30 @@ import {
  */
 export const VARIABLE_COMPTE_CODEX = 'CODEX_HOME'
 
+const ADRESSE_INDISPONIBLE = 'Adresse indisponible'
+
+export class ComptesCodex extends ClaudeAccountsStore {
+  protected override nomParDefaut = ADRESSE_INDISPONIBLE
+
+  /** Seul un retour explicite de Codex confirme la déconnexion. Cet état reste en mémoire. */
+  actualiserIdentite(id: string, lu: unknown): void {
+    if (id === DEFAULT_ACCOUNT_ID) {
+      if (lu === null) this.nomParDefaut = 'Déconnecté'
+      else if (typeof lu === 'object' && 'type' in lu && lu.type === 'apiKey') {
+        this.nomParDefaut = 'Clé API'
+      } else this.nomParDefaut = ADRESSE_INDISPONIBLE
+    }
+    // Une lecture en échec ne doit pas effacer l'adresse déjà vérifiée.
+    if (lu !== undefined) this.setIdentity(id, identiteCodexLue(lu))
+  }
+}
+
 export function creerComptesCodex(
   cheminEtat: string,
   racine: string,
   deps: Omit<AccountsStoreDeps, 'famille'> = {}
-): ClaudeAccountsStore {
-  return new ClaudeAccountsStore(cheminEtat, racine, {
+): ComptesCodex {
+  return new ComptesCodex(cheminEtat, racine, {
     ...deps,
     famille: { nom: 'ChatGPT', variableEnv: VARIABLE_COMPTE_CODEX }
   })

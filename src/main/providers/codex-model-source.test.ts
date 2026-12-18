@@ -84,6 +84,13 @@ describe('Codex app-server model source', () => {
     await expect(readCodexAccount(fixture.options)).resolves.toBeNull()
   })
 
+  it('une réponse sans champ account ne confirme pas une déconnexion', async () => {
+    const fixture = fakeAppServer({}, { 'account/read': {} })
+    await expect(readCodexAccount(fixture.options)).rejects.toThrow(
+      'Réponse de compte Codex invalide'
+    )
+  })
+
   it('lit le quota du compte sans lancer de tour ni interroger le catalogue', async () => {
     const limits = { rateLimits: { primary: { usedPercent: 0, windowDurationMins: 10080 } } }
     const fixture = fakeAppServer({}, { 'account/rateLimits/read': limits })
