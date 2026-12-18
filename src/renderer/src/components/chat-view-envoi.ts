@@ -1,4 +1,5 @@
 import { useCallback } from 'react'
+import { questionCouncil } from '../../../shared/council'
 import { buildRefineDraft, type TerminalStatus } from './chat-resume-refine'
 import { basculerModeAutoPour, useBoucleAuto } from './chat-view-boucle-auto'
 import {
@@ -311,7 +312,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     /** Décidée à l'échec du tour, exécutée APRÈS sa clôture (voir le `finally`). */
     let reprise: etapes.RepriseAFaire | null = null
     let ancre: string | undefined
-    const tentatives = options?.repriseSurcharge ?? 0
+    const conseil = options?.council !== undefined || questionCouncil(value) !== undefined
+    const tentatives = conseil ? null : (options?.repriseSurcharge ?? 0)
     const precedents = sourceConversationId
       ? (liveMessagesRef.current.get(sourceConversationId) ?? [])
       : messages
@@ -394,7 +396,9 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
           history,
           outgoingAttachments,
           ctx.mentionSourcesRef.current,
-          options?.council
+          options?.council,
+          conseil &&
+            (options?.automatique || options?.redemarrage === 'auto' || !!options?.suiteDuModeAuto)
         ),
         convId
       )
@@ -419,8 +423,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
             value,
             outgoingAttachments,
             reprise,
-            origine,
-            options?.council
+            origine
           )
         relacherApresLeVerrou(ctx, convId)
       }

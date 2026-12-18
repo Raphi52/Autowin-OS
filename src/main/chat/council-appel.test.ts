@@ -37,6 +37,25 @@ function banc() {
 }
 
 describe('isolation des appels du conseil', () => {
+  it('reconnaît la version datée de Haiku 4.5 puis exige la même date', async () => {
+    const b = banc()
+    b.demande.model = b.membre.model = 'claude-haiku-4-5'
+    const version = 'claude-haiku-4-5-20251001'
+    b.reponse.model = version
+    expect(await b.appeler()).toMatchObject({ ok: true, modele: version })
+    for (const autre of [
+      'claude-haiku-4-6-20251001',
+      'claude-sonnet-4-5-20250929',
+      version + '-test'
+    ]) {
+      b.reponse.model = autre
+      expect(await b.appeler()).toMatchObject({ ok: false })
+    }
+    b.demande.model = b.membre.model = version
+    b.reponse.model = 'claude-haiku-4-5-20251002'
+    expect(await b.appeler()).toMatchObject({ ok: false })
+  })
+
   it('contrôle le lancement Claude avec le registre et les enveloppes réels, sans lancer de programme', async () => {
     const b = banc()
     const cli = new ClaudeCliAdapter({ bin: 'claude-test' })

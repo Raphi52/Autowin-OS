@@ -786,6 +786,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
           {question !== undefined && (
             <Council
               key={props.brouillonCouncil}
+              conversationId={props.brouillonCouncil ?? undefined}
               question={question}
               occupe={props.busy}
               bouton={boutonCouncil}

@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import { parseClaudeAuthStatus, probeClaudeSession } from './claude-session'
+import { configureClaudeCompteDuFil } from './claude-accounts'
 
 /**
  * Constaté le 2026-07-30 sur ce poste : le préflight affichait « ✓ CLI claude » alors que `claude`
@@ -106,6 +107,35 @@ function fakeChild(): EventEmitter & { stdout: EventEmitter; kill: () => void } 
  *    cette menace et son en-tête énonce que « `shell: true` est EXCLU ».
  */
 describe('probeClaudeSession — sonde le binaire DU RUN, sans shell', () => {
+  it('sonde le compte du fil quand il est différent du compte actif', async () => {
+    const child = fakeChild()
+    const spawnFn = vi.fn(() => child)
+    configureClaudeCompteDuFil((fil) =>
+      fil === 'fil'
+        ? { id: 'autre', nom: 'Essai', env: { CLAUDE_CONFIG_DIR: 'dossier-du-fil' } }
+        : undefined
+    )
+    try {
+      const p = probeClaudeSession({
+        conversationId: 'fil',
+        spawnFn: spawnFn as never,
+        resolveBin: () => 'claude'
+      })
+      child.stdout.emit('data', '{"loggedIn":true}')
+      child.emit('close', 0)
+      expect(await p).toBe('authenticated')
+      expect(spawnFn).toHaveBeenCalledWith(
+        'claude',
+        ['auth', 'status'],
+        expect.objectContaining({
+          env: expect.objectContaining({ CLAUDE_CONFIG_DIR: 'dossier-du-fil' })
+        })
+      )
+    } finally {
+      configureClaudeCompteDuFil(() => undefined)
+    }
+  })
+
   it('exécute le binaire résolu, avec `auth status` et JAMAIS de shell', async () => {
     const child = fakeChild()
     const spawnFn = vi.fn(() => child)

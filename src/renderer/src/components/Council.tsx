@@ -18,10 +18,15 @@ type Verification = {
   compatibles?: Set<string>
 }
 
-async function verifier(catalogue: readonly RuntimeModel[]): Promise<Verification> {
+async function verifier(
+  catalogue: readonly RuntimeModel[],
+  conversationId?: string
+): Promise<Verification> {
   // Un ancien préchargement sait afficher le catalogue, mais ne peut pas garantir un avis sans outils.
-  const api: typeof window.api & { modelesCouncil?: () => Promise<MembreCouncil[]> } = window.api
-  const [statuts, membres] = await Promise.all([api.providerStatus(), api.modelesCouncil?.()])
+  const [statuts, membres] = await Promise.all([
+    window.api.providerStatus(),
+    window.api.modelesCouncil?.(conversationId)
+  ])
   return {
     catalogue,
     connexions: new Set(
@@ -49,13 +54,20 @@ function groupesDisponibles(verification: Verification | undefined): Orchestrato
 }
 
 type Props = {
+  conversationId?: string
   question: string
   occupe: boolean
   bouton: RefObject<HTMLButtonElement | null>
   envoyer: (membres: MembreCouncil[]) => void
 }
 
-export function Council({ question, occupe, bouton, envoyer }: Props): React.JSX.Element {
+export function Council({
+  conversationId,
+  question,
+  occupe,
+  bouton,
+  envoyer
+}: Props): React.JSX.Element {
   const { t } = useTextesChatFil()
   const explication = useId()
   const catalogue = useContext(CatalogueModelesContext)
@@ -65,7 +77,7 @@ export function Council({ question, occupe, bouton, envoyer }: Props): React.JSX
   // réautoriser les modèles du compte précédent, même si les noms se ressemblent.
   useEffect(() => {
     let actuel = true
-    void verifier(catalogue).then(
+    void verifier(catalogue, conversationId).then(
       (etat) => {
         if (actuel) setControle(etat)
       },
@@ -76,7 +88,7 @@ export function Council({ question, occupe, bouton, envoyer }: Props): React.JSX
     return () => {
       actuel = false
     }
-  }, [catalogue])
+  }, [catalogue, conversationId])
 
   const verification = controle?.catalogue === catalogue ? controle : undefined
   const groupes = useMemo(() => groupesDisponibles(verification), [verification])

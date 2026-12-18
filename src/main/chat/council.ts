@@ -118,11 +118,17 @@ function lireReaction(v: unknown, auteur: number): Reaction | undefined {
 const commande = /<\s*\/?\s*(?:cmd|question|invoke)\b|AUTOWIN_|\x60{3}|~{3}/i
 function decoder(texte: string): { valeur: unknown } | { erreur: string } {
   if (!texte || texte.length > MAX_REPONSE) return { erreur: 'réponse vide ou trop longue' }
-  if (commande.test(texte)) return { erreur: 'commande ou bloc actif refusé' }
+  // Haiku peut entourer l'objet seul d'une clôture json. Son contenu reste soumis
+  // aux deux contrôles de commandes et au même schéma que le JSON nu.
+  const contenu = /^\x60{3}json\r?\n(\{[\s\S]*\})\r?\n\x60{3}$/.exec(texte.trim())?.[1] ?? texte
+  if (commande.test(contenu)) return { erreur: 'commande ou bloc actif refusé' }
   try {
-    const valeur: unknown = JSON.parse(texte)
+    const valeur: unknown = JSON.parse(contenu)
     if (commande.test(JSON.stringify(valeur))) return { erreur: 'commande ou bloc actif refusé' }
-    return { valeur }
+    // Certains modèles ajoutent des métadonnées vides à la racine. Un champ
+    // exigé devenu absent échoue toujours au contrôle du schéma, comme tout ajout non vide.
+    if (!objet(valeur)) return { erreur: 'objet JSON attendu' }
+    return { valeur: Object.fromEntries(Object.entries(valeur).filter(([, v]) => v !== '')) }
   } catch {
     return { erreur: 'réponse illisible ou tronquée' }
   }

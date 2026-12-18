@@ -14,11 +14,13 @@ import type { SendOptions } from '../providers/types'
 import { ROUTED_PROVIDERS, type RoutedProvider } from '../providers/routed-providers'
 import {
   buildProviderStatuses,
+  type ProviderStatus,
   probePresenceUnlessStandby,
   probeResultStatus,
   statutsServicesHttp
 } from '../providers/provider-status'
 import { SERVICES_HTTP } from '../providers/services-http'
+import { probeClaudeSession } from '../providers/claude-session'
 import { compileExecutionQuote } from '../orchestration/execution-quote'
 import type { AutowinOS } from '../app/os'
 import type { ProviderState, ProviderStateStore } from '../providers/provider-state-store'
@@ -125,7 +127,7 @@ export function registerProvidersIpc({
   os,
   providerStateStore,
   broadcast
-}: ProvidersIpcDeps): void {
+}: ProvidersIpcDeps): (conseil?: { conversationId?: string }) => Promise<ProviderStatus[]> {
   const actualiser = (): void => broadcast({ type: 'refresh', scope: 'roles' })
   quandDroitsFastChangent(actualiser)
   os.registry.configurerFast(
@@ -171,8 +173,7 @@ export function registerProvidersIpc({
     return { ok: true }
   })
   // La présence d'un CLI ne suffit pas à déclarer le compte connecté.
-  ipcMain.handle('os:providerStatus', async (event) => {
-    assertTrustedRendererSender(event, 'Provider status')
+  const lireStatuts = async (conseil?: { conversationId?: string }): Promise<ProviderStatus[]> => {
     const bounded = (p: Promise<boolean>): Promise<boolean> =>
       Promise.race([
         p.catch(() => false),
@@ -182,6 +183,10 @@ export function registerProvidersIpc({
       const state = providerStateStore.get(id)
       return probePresenceUnlessStandby(state, async () => {
         try {
+          // Chez Claude, auth() vérifie seulement --version. Un conseil doit vérifier la
+          // session du compte qui répondra, sans déclencher le test payant du routeur.
+          if (conseil && id === 'claude')
+            return (await probeClaudeSession(conseil)) === 'authenticated'
           const adapter = os.registry.get(id) as { auth?: () => Promise<boolean> }
           return adapter.auth ? await bounded(adapter.auth()) : false
         } catch {
@@ -196,20 +201,31 @@ export function registerProvidersIpc({
       responds('agy'),
       responds('grok')
     ])
+    const statuts = buildProviderStatuses({
+      claudeResponds,
+      codexResponds,
+      agyResponds,
+      grokResponds,
+      now: Date.now(),
+      states: {
+        claude: providerStateStore.get('claude'),
+        codex: providerStateStore.get('codex'),
+        agy: providerStateStore.get('agy'),
+        grok: providerStateStore.get('grok')
+      }
+    })
+    if (conseil) {
+      // Un test réussi hier ne rend pas disponible une connexion perdue depuis.
+      const presents: Record<string, boolean> = {
+        claude: claudeResponds,
+        codex: codexResponds,
+        agy: agyResponds,
+        grok: grokResponds
+      }
+      return statuts.filter((s) => presents[s.provider])
+    }
     return [
-      ...buildProviderStatuses({
-        claudeResponds,
-        codexResponds,
-        agyResponds,
-        grokResponds,
-        now: Date.now(),
-        states: {
-          claude: providerStateStore.get('claude'),
-          codex: providerStateStore.get('codex'),
-          agy: providerStateStore.get('agy'),
-          grok: providerStateStore.get('grok')
-        }
-      }),
+      ...statuts,
       // Moteur direct : présence de la clé dans l'environnement, aucun appel réseau.
       ...statutsServicesHttp(
         SERVICES_HTTP,
@@ -217,6 +233,10 @@ export function registerProvidersIpc({
         Object.fromEntries(SERVICES_HTTP.map((s) => [s.id, providerStateStore.get(s.id)]))
       )
     ]
+  }
+  ipcMain.handle('os:providerStatus', (event) => {
+    assertTrustedRendererSender(event, 'Provider status')
+    return lireStatuts()
   })
   ipcMain.handle('os:providerMode:set', (event, provider: unknown, mode: unknown) => {
     assertTrustedRendererSender(event, 'Provider mode')
@@ -244,4 +264,5 @@ export function registerProvidersIpc({
     assertTrustedRendererSender(event, 'Provider test')
     return probeProviderConnection(fournisseurRoute(provider), { os, providerStateStore })
   })
+  return lireStatuts
 }

@@ -79,6 +79,7 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     // critiques
     'os:orchestrate',
     'os:pilotChat',
+    'os:modelesCouncil',
     'os:providerLogin',
     // hautes/moyennes (audit #3) : config + lectures fichier + brain
     'os:setRole',
@@ -978,7 +979,10 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     // 2026-12-17 — 331 → 332, MESURÉ par ce test : un ajout, `os:models:compteEnService`
     //   (`ipc/models.ts`), gardé « Compte en service » dès sa PREMIÈRE ligne. Lecture seule : nom du
     //   compte dont partent les tokens d'un fil, aucun jeton ; fournisseur et fil revalidés (`guardString`).
-    expect(handlers).toHaveLength(332)
+    // 2026-12-18 — 332 → 333, mesuré par `node scripts/canaux-ipc.mjs HEAD .`. Seul ajout,
+    //   `os:modelesCouncil` (`ipc/chat.ts`), gardé dès la première ligne par assertTrustedRendererSender.
+    //   Le fil facultatif est validé par guardString avant de lister les modèles utilisables sans outils.
+    expect(handlers).toHaveLength(333)
     expect(unguarded).toEqual([])
   })
 

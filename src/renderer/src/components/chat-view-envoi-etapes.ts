@@ -290,6 +290,7 @@ type MessageEnvoye = {
   content: string
   attachments?: ChatAttachment[]
   council?: SendOptions['council']
+  automatique?: boolean
 }
 
 /**
@@ -331,12 +332,14 @@ export function chargeDuTour(
   history: readonly Msg[],
   outgoingAttachments: ChatAttachment[],
   mentions: MentionSources,
-  council?: SendOptions['council']
+  council?: SendOptions['council'],
+  automatique?: boolean
 ): MessageEnvoye[] {
   const payload = history.slice(0, -1).map(messageTransmis)
   const demande = payload[payload.length - 1]
   demande.attachments = outgoingAttachments
   if (council) demande.council = council
+  if (automatique) demande.automatique = true
   // Mentions `@run:` / `@fichier:` : le fil garde le texte TAPÉ (lisible), le prompt ENVOYÉ porte
   // en plus le bloc de cibles résolues — désigner au lieu de décrire, sans polluer l'affichage.
   demande.content = resolveMentionsForSend(demande.content, mentions)
@@ -372,17 +375,20 @@ export function recevoirLeRefus(
   { patchLast }: Pick<ToursEtEnvoiCtx, 'patchLast'>,
   convId: string,
   res: { ok: boolean; cancelled?: boolean; error?: string },
-  tentativesDejaFaites: number,
+  tentativesDejaFaites: number | null,
   ancre: string | undefined
 ): RepriseAFaire | null {
-  const decision = deciderRepriseSurcharge({
-    ok: res.ok,
-    cancelled: res.cancelled === true,
-    erreur: res.error,
-    tentativesDejaFaites
-  })
-  const reprise = repriseAFaire(decision, ancre)
-  const plafondAtteint = decision.action === 'renoncer' && decision.raison === 'plafond-atteint'
+  const decision =
+    tentativesDejaFaites === null
+      ? null
+      : deciderRepriseSurcharge({
+          ok: res.ok,
+          cancelled: res.cancelled === true,
+          erreur: res.error,
+          tentativesDejaFaites
+        })
+  const reprise = decision && repriseAFaire(decision, ancre)
+  const plafondAtteint = decision?.action === 'renoncer' && decision.raison === 'plafond-atteint'
   const cause = res.error ?? 'erreur'
   const suite = reprise
     ? ` — ${libelleReprise(reprise.tentative)}`
@@ -501,7 +507,7 @@ export async function cloreLeTour(
   >,
   convId: string,
   dejaDecidee: RepriseAFaire | null,
-  tentativesDejaFaites: number,
+  tentativesDejaFaites: number | null,
   ancre: string | undefined
 ): Promise<RepriseAFaire | null> {
   // Les derniers événements pilote peuvent encore être EN VOL (IPC) quand la promesse
@@ -522,6 +528,7 @@ export async function cloreLeTour(
   await deuxImages()
   const affiche = texteAffiche(ctx, convId)
   if (affiche.trim()) await window.api.markResponseDisplayed(convId, affiche)
+  if (tentativesDejaFaites === null) return null
   return dejaDecidee ?? surchargeRendueEnTexte(ctx, convId, affiche, tentativesDejaFaites, ancre)
 }
 
@@ -560,8 +567,7 @@ export async function relancerApresSurcharge(
   texte: string,
   pieces: ChatAttachment[],
   reprise: RepriseAFaire,
-  origineRejouee: SendOptions['origineRejouee'],
-  council?: SendOptions['council']
+  origineRejouee: SendOptions['origineRejouee']
 ): Promise<void> {
   // Le CLI a déjà retenté ~10 fois pendant 2-3 min : repartir dans la seconde retomberait sur la
   // même surcharge. L'attente croît d'une reprise à l'autre.
@@ -574,7 +580,6 @@ export async function relancerApresSurcharge(
     keepComposerDraft: true,
     automatique: true,
     piecesJointesImposees: pieces,
-    ...(council && { council }),
     origineRejouee,
     repriseSurcharge: reprise.tentative
   })

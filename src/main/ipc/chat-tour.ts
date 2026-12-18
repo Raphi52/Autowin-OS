@@ -8,6 +8,7 @@ import {
   type RunPilotChat
 } from '../chat/run-pilot-chat'
 import { creerAvisAvantTour } from '../chat/avis-avant-tour'
+import { viseCouncil } from '../chat/council-tour'
 import { modeleDuTour } from '../chat/modele-de-conversation'
 import { decisionDeReparation, lancerLaReparationDuRefus } from '../chat/reparation-du-refus'
 import { controlerRetourDuLot } from '../chat/controle-lot-direct'
@@ -138,6 +139,9 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
   const tourCompteDesReception: typeof lancerTour = (...args) =>
     activeChatTurns.trackPreparation(args[2], async () => {
       const conversationId = args[2]
+      // Même réservation et même arrêt. Le classement du fil appellerait un quatrième
+      // modèle et la publication interpréterait le compte rendu comme un travail à envoyer.
+      if (viseCouncil(args[1], args[7])) return lancerTour(...args)
       if (typeof conversationId !== 'string' || !conversationId.trim()) return lancerTour(...args)
       reprisesDePublication.annuler(conversationId)
       /*

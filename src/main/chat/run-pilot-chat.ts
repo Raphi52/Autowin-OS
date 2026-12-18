@@ -1,6 +1,8 @@
 /** Le cycle de vie du tour garde la réservation, la préparation, le choix du
  * pilote et la libération. Chaque invocation possède son journal et ses compteurs. */
 import { estCompteRenduLook } from '../../shared/decodage-image-codex'
+import type { MembreCouncil } from '../../shared/council'
+import { consulterCouncil, extraitCouncil, lireDemandeCouncil, viseCouncil } from './council-tour'
 import { emitToLiveWindows } from '../app/renderer-emit'
 import { BrowserWindow, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
@@ -74,6 +76,7 @@ import {
 /** Ce que le tour de chat capturait dans `index.ts` — désormais passé explicitement. */
 export type RunPilotChatDeps = {
   os: AutowinOS
+  modelesCouncil?: (conversationId?: string) => Promise<MembreCouncil[]>
   pilot: AgentPilot
   bus: AppCommandBus
   activeChatTurns: ActiveChatTurns
@@ -126,6 +129,8 @@ export type RunPilotChat = (
     role: 'user' | 'assistant'
     content: string
     attachments?: Message['attachments']
+    council?: MembreCouncil[]
+    automatique?: boolean
   }>,
   conversationId?: string,
   modele?: RoleBinding | { modeleDuFil: RoleBinding },
@@ -950,19 +955,40 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
     continuation = false
   ) {
     await os.waitUntilReady()
+    const turnId = recovery?.turnId ?? randomUUID()
+    const refuser = (error: string): Awaited<ReturnType<RunPilotChat>> => ({
+      ok: false,
+      cancelled: false,
+      turnId,
+      error
+    })
+    const conseil = viseCouncil(messages, continuation)
+      ? lireDemandeCouncil(
+          messages.at(-1),
+          Boolean(sender && !recovery && !continuation && !policy && !modele)
+        )
+      : undefined
+    if (conseil && 'erreur' in conseil) return refuser(conseil.erreur)
+    if (conseil && (!conversationId || !os.conversations.get(conversationId)))
+      return refuser('Ouvre une conversation pour réunir le conseil.')
+    if (conseil && conversationId && activeChatTurns.get(conversationId))
+      return refuser('Un tour est déjà en cours dans ce fil. Attends sa fin avant /council.')
     // Seul le choix externe est transmis aux commandes et figé pour une reprise.
     const choixDuFil = modele && 'modeleDuFil' in modele
     const bindingOverride = choixDuFil ? undefined : modele
     const derniereDemande = [...messages].reverse().find((m) => m.role === 'user')?.content
-    const turnRuntimeBinding = choisirModele(
-      os,
-      derniereDemande,
-      choixDuFil && !recovery?.runtimeBinding ? modele.modeleDuFil : bindingOverride,
-      recovery
-    )
-    const finDuSuiviUltrathink = conversationId
-      ? suivreLeTour(conversationId, turnRuntimeBinding, () => os.roles.getCatalog())
-      : undefined
+    const turnRuntimeBinding =
+      conseil?.membres[0] ??
+      choisirModele(
+        os,
+        derniereDemande,
+        choixDuFil && !recovery?.runtimeBinding ? modele.modeleDuFil : bindingOverride,
+        recovery
+      )
+    const finDuSuiviUltrathink =
+      conversationId && !conseil
+        ? suivreLeTour(conversationId, turnRuntimeBinding, () => os.roles.getCatalog())
+        : undefined
     // Duree du tour : MESUREE de bout en bout, pour repondre a « qu'est-ce qui est lent ? » et pas
     // seulement a « qu'est-ce qui coute ? » (les deux ne coincident pas forcement).
     const turnStartedAtMs = performance.now()
@@ -971,7 +997,6 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
     const completion = new Promise<void>((resolve) => {
       resolveCompletion = resolve
     })
-    const turnId = recovery?.turnId ?? randomUUID()
     const contexte = {
       turnId,
       conversationId,
@@ -1053,18 +1078,36 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
       return resultatInterrompu(contexte, terminal, depenses, parole)
     }
     try {
-      const historique = preparerHistorique(
-        messages,
-        conversationId ? (os.conversations.get(conversationId)?.messages ?? []) : [],
-        continuation,
-        conversationId,
-        turnJournalRoot,
-        recovery?.turnId
-      )
+      const stockes = conversationId ? (os.conversations.get(conversationId)?.messages ?? []) : []
+      if (conseil) {
+        const catalogue = await deps.modelesCouncil?.(conversationId).catch(() => undefined)
+        if (controller.signal.aborted) return { ok: true, cancelled: true, turnId }
+        if (!catalogue)
+          return refuser('Impossible de vérifier les modèles disponibles pour le conseil.')
+        if (
+          !conseil.membres.every((m) =>
+            catalogue.some((c) => c.provider === m.provider && c.model === m.model)
+          )
+        )
+          return refuser(
+            'Conseil refusé. Choisis trois modèles du catalogue connectés et utilisables sans outil.'
+          )
+      }
+      const extrait = conseil ? extraitCouncil(stockes) : ''
+      const historique = conseil
+        ? { safe: messages.slice(-1) }
+        : preparerHistorique(
+            messages,
+            stockes,
+            continuation,
+            conversationId,
+            turnJournalRoot,
+            recovery?.turnId
+          )
       const last = historique.safe.at(-1)
       trace.commencer(Boolean(recovery))
       trace.demande(last, Boolean(recovery), continuation)
-      if (conversationId && !recovery && !continuation && last?.role === 'user')
+      if (!conseil && conversationId && !recovery && !continuation && last?.role === 'user')
         noterSelection(os, conversationId, last)
       depenses.commencer(
         continuation
@@ -1075,7 +1118,23 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
       )
       ouvrirMessage(deps, contexte, last, journal, continuation, sender)
       messageOuvert = true
-      if (!(await simulerSiIsole(deps, contexte, historique.safe, evenements.recevoir)))
+      if (conseil && conversationId) {
+        const resultat = await consulterCouncil(
+          os,
+          conseil,
+          extrait,
+          conversationId,
+          turnId,
+          controller.signal,
+          (text) => evenements.recevoir({ kind: 'provider-status', text })
+        )
+        if (controller.signal.aborted || resultat.etat === 'arrete') {
+          evenements.recevoir({ kind: 'delta', streamId: turnId, text: resultat.texte })
+          evenements.recevoir({ kind: 'cancellation' })
+        } else {
+          evenements.recevoir({ kind: 'done', text: resultat.texte })
+        }
+      } else if (!(await simulerSiIsole(deps, contexte, historique.safe, evenements.recevoir)))
         await appelerPilote(
           deps,
           contexte,
@@ -1122,7 +1181,7 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
             broadcast({ type: 'refresh', scope: 'conversations' })
             // APRÈS la sortie des tours actifs : l'agent réveillé lit alors `pilotChatActive` à faux.
             // fix-ok: aucun événement « fin de tour » n'était émis : une règle task_create ne pouvait pas attendre un autre fil (rouge : run-pilot-chat.test.ts).
-            annoncerFinDeTour(deps.watchdogEngine(), conversationId, turnId)
+            if (!conseil) annoncerFinDeTour(deps.watchdogEngine(), conversationId, turnId)
             rendreOrientations(deps, conversationId)
           }
         } finally {
@@ -1151,6 +1210,8 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
 export function suivreLaFinDuTour(tour: RunPilotChat, surFin?: ObservateurFinDeTour): RunPilotChat {
   if (!surFin) return tour
   return async (...args) => {
+    // Un avis ne valide pas un lot et ne réveille pas un autre agent.
+    if (viseCouncil(args[1], args[7])) return tour(...args)
     const conversationId = args[2]
     let resultat: Awaited<ReturnType<RunPilotChat>>
     try {

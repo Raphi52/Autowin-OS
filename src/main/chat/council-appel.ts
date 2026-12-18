@@ -35,6 +35,17 @@ const delai: Echec = { ok: false, etat: 'delai', motif: 'délai dépassé' }
 const substitution = erreur('changement de modèle ou de fournisseur refusé')
 const outils = erreur('appel sans outil ni reprise de session non garanti')
 
+/** Les alias 4.5 désignent la version datée de leur famille et de leur mineure.
+ * https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions
+ * https://platform.claude.com/docs/en/models/haiku-4-5/overview */
+export function versionDuConseil(membre: MembreCouncil): string {
+  if (membre.provider !== 'claude') return membre.model
+  const v = parseClaudeVersion(membre.model)
+  return v?.major === 4 && v.minor === 5 && v.date
+    ? membre.model.slice(0, -v.date.length - 1)
+    : membre.model
+}
+
 function modeleConforme(membre: MembreCouncil, modele?: string): boolean {
   if (!modele) return false
   if (modele === membre.model) return true
@@ -43,7 +54,13 @@ function modeleConforme(membre: MembreCouncil, modele?: string): boolean {
   if (membre.provider === 'agy') {
     return resoudreSelectionAgy(membre.model, undefined).model === modele
   }
-  return membre.provider === 'claude' && parseClaudeVersion(modele)?.family === membre.model
+  // Sens unique : après le premier avis, le moteur fige la date effectivement
+  // servie. Revenir à l'alias ou changer de date reste interdit.
+  return (
+    membre.provider === 'claude' &&
+    (parseClaudeVersion(modele)?.family === membre.model ||
+      versionDuConseil({ provider: membre.provider, model: modele }) === membre.model)
+  )
 }
 
 /**

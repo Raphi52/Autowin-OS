@@ -16,6 +16,7 @@ import { app, shell, ipcMain } from 'electron'
 import { join } from 'path'
 import { execFileSync } from 'node:child_process'
 import { createRunPilotChat } from '../chat/run-pilot-chat'
+import { catalogueCouncil } from '../chat/council-tour'
 import { creerAvisAvantTour } from '../chat/avis-avant-tour'
 import { buildContinuationProviderHistory } from '../chat/chat-continuation'
 import { type SuiviDuPlan } from '../runs/relaunch-resumable-run'
@@ -121,7 +122,17 @@ export function registerChatIpc(ctx: ContexteIpcChat): SuiviDuPlan {
   registerFixturesDeTestIpc(ctx)
   // Le canal de l'inventaire des skills vit dans src/main/ipc/skills.ts.
   registerSkillsIpc({ skillSourcesPath: join(app.getPath('userData'), 'skill-sources.json') })
-  registerProvidersIpc({ os, providerStateStore, broadcast })
+  const lireStatuts = registerProvidersIpc({ os, providerStateStore, broadcast })
+  const modelesCouncil = async (
+    conversationId?: string
+  ): Promise<ReturnType<typeof catalogueCouncil>> => {
+    const [statuts] = await Promise.all([lireStatuts({ conversationId }), ctx.agentModelsReady])
+    return catalogueCouncil(ctx.agentModels, statuts, os.registry)
+  }
+  ipcMain.handle('os:modelesCouncil', (event, fil?: unknown) => {
+    assertTrustedRendererSender(event, 'Modèles du conseil')
+    return modelesCouncil(fil === undefined ? undefined : guardString(fil, 'conversationId'))
+  })
   // Les canaux des comptes Claude multiples vivent dans src/main/ipc/claude-accounts.ts.
   registerClaudeAccountsIpc({ os, claudeAccounts })
   // L’orchestration disciplinée (`os:orchestrate`) : src/main/ipc/chat-orchestrate.ts.
@@ -178,6 +189,7 @@ export function registerChatIpc(ctx: ContexteIpcChat): SuiviDuPlan {
   })
   const lancerTour = createRunPilotChat({
     os,
+    modelesCouncil,
     pilot,
     bus,
     activeChatTurns,

@@ -936,11 +936,14 @@ interface ChatApi {
       selection: SelectionAPlanifier
     ): Promise<ReponsePlansDeLots>
   }
+  modelesCouncil: (conversationId?: string) => Promise<import('../shared/council').MembreCouncil[]>
   pilotChat: (
     messages: Array<{
       role: 'user' | 'assistant'
       content: string
       attachments?: ChatAttachment[]
+      council?: import('../shared/council').MembreCouncil[]
+      automatique?: boolean
     }>,
     conversationId?: string
   ) => Promise<{

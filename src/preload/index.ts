@@ -1260,11 +1260,15 @@ const api = {
     selection?: SelectionAPlanifier
   ): Promise<ReponsePlansDeLots> =>
     ipcRenderer.invoke('os:plansDeLots', geste, conversationId, planId, lot, selection),
+  modelesCouncil: (conversationId?: string): Promise<import('../shared/council').MembreCouncil[]> =>
+    ipcRenderer.invoke('os:modelesCouncil', conversationId),
   pilotChat: (
     messages: Array<{
       role: 'user' | 'assistant'
       content: string
       attachments?: ChatAttachment[]
+      council?: import('../shared/council').MembreCouncil[]
+      automatique?: boolean
     }>,
     conversationId?: string
   ): Promise<{

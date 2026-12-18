@@ -33,7 +33,7 @@
  */
 import { spawn } from 'node:child_process'
 import { resolveClaudeBin } from './claude'
-import { withClaudeAccountEnv } from './claude-accounts'
+import { claudeEnvDeLAppel, withClaudeAccountEnv } from './claude-accounts'
 
 export type ClaudeSessionState = 'authenticated' | 'absent' | 'unknown'
 
@@ -113,6 +113,8 @@ export function parseClaudeAuthStatus(stdout: string, exitCode: number | null): 
 }
 
 export interface ClaudeSessionProbeDeps {
+  /** Un fil peut être rattaché à un autre compte que le compte actif. */
+  conversationId?: string
   spawnFn?: typeof spawn
   timeoutMs?: number
   /** Injectable en test. Défaut : la MÊME résolution que l'adaptateur claude qui exécutera le run. */
@@ -155,7 +157,7 @@ export async function probeClaudeSession(
         // Sonder SANS l'env du compte actif interrogerait une AUTRE identite que celle que
         // le run utilisera : le badge d'auth mentirait des qu'un second compte existe.
         // EXPLICITE : un CLAUDE_CONFIG_DIR herite ferait sonder un AUTRE compte que l’actif.
-        env: withClaudeAccountEnv(process.env)
+        env: withClaudeAccountEnv(process.env, claudeEnvDeLAppel(undefined, deps.conversationId))
       })
     } catch {
       finish('unknown')

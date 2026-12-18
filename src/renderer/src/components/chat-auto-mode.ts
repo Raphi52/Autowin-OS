@@ -28,6 +28,7 @@ import type { ModelQuotaSnapshot } from '../../../shared/model-quotas'
 import { estUneRepriseApresQuota } from '../../../shared/reprise-quota'
 import { sansAvisDeLApp } from '../../../shared/echange-du-fil'
 import { ANCRE_DU_MODE_AUTO } from '../../../shared/envoi-du-mode-auto'
+import { questionCouncil } from '../../../shared/council'
 import { estEcritParLApp } from '../../../shared/message-ecrit-par-l-app'
 import { porteLeMarqueurRetraitGc } from '../../../shared/marqueur-retrait-gc'
 import {
@@ -1523,6 +1524,10 @@ function decisionScout(texte: string): string | Extract<DecisionAuto, { action: 
 /** La SEULE porte qui autorise un envoi automatique. Tout le reste de la vue s'y plie. */
 export function deciderRelanceAuto(recue: EntreeDecisionAuto): DecisionAuto {
   const entree = { ...recue, fil: sansAvisDeLApp(recue.fil) }
+  // Le conseil n'émet aucune suite, même après réouverture ou reprise du mode auto.
+  const demande = entree.fil.findLast((m) => m.role === 'user' && !m.orientation)
+  if (demande?.role === 'user' && questionCouncil(demande.content) !== undefined)
+    return { action: 'attendre', raison: 'aucun-prompt' }
   const decision = deciderSuiteAuto(entree)
   // Le garde-fou de la chaîne ne retient que ce qui PAIERAIT un tour : envoi immédiat ou programmé.
   if (decision.action !== 'envoyer' && decision.action !== 'programmer') return decision
