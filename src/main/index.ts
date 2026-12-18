@@ -1270,6 +1270,8 @@ let preflightWatchHandle: { stop: () => void } | null = null
 let brainSupervisionHandle: { stop: () => void } | null = null
 /** Relance automatique du moteur en développement (`relance-auto-moteur.ts`), coupée à la fermeture. */
 let relanceMoteurHandle: Pick<RelanceMoteurArmee, 'arreter' | 'mettreEnFile' | 'etat'> | null = null
+/** Posé au premier `before-quit` : la fermeture ne s'annule plus, elle attend seulement terminaux et traces. */
+let fermetureEngagee = false
 
 const providerStateStore = new ProviderStateStore(
   join(app.getPath('userData'), 'provider-state.json')
@@ -1819,8 +1821,11 @@ bus.conversationsEnVol = conversationsOccupees
 bus.toursDeChat = activeChatTurns
 bus.redemarrerAuRepos = (demande) => relanceMoteurHandle?.mettreEnFile(demande) ?? false
 // `relanceEnAttente` et non la seule demande : un moteur qui ne compile plus annule l'attente, et
-// un plan en pause pour un redémarrage qui ne viendra pas resterait figé.
-bus.redemarrageEnAttente = () => relanceMoteurHandle?.etat().relanceEnAttente ?? false
+// un plan en pause pour un redémarrage qui ne viendra pas resterait figé. Une fermeture engagée
+// compte aussi : `before-quit` coupe la relance, et un lot lancé là aurait son fil créé sans que le
+// plan qui le nomme soit posé avant la sortie — au démarrage, le lot repartait dans un second fil.
+bus.redemarrageEnAttente = () =>
+  fermetureEngagee || (relanceMoteurHandle?.etat().relanceEnAttente ?? false)
 // Outil `bureau_cache_fermer` (lot 1) : meme racine de scripts que la TV et les gestes,
 // `app.asar.unpacked` une fois installee.
 bus.fermerBureauCache = (demande) =>
@@ -3118,6 +3123,8 @@ app.whenReady().then(async () => {
 // resté dans la fenêtre de debounce de 120 ms de la persistance.
 let otelQuitDrainStarted = false
 app.on('before-quit', (event) => {
+  // Dès le premier passage, même reporté par les terminaux : aucun lot de plan ne part plus.
+  fermetureEngagee = true
   // Nos terminaux, un par un, par leur processus (lot 3/3). S'il y en avait, on ressort
   // au tour suivant : quitter dans le même tour fige Electron (voir `fermerTerminauxAvantSortie`).
   if (fermerTerminauxAvantSortie(() => app.quit())) {

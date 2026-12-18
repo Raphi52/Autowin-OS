@@ -1,0 +1,27 @@
+/**
+ * Une fermeture engagée garde les plans de lots en pause. `before-quit` coupe la relance du moteur
+ * (`relanceMoteurHandle = null`) : si « redémarrage attendu » ne lisait que cette relance, il
+ * repasserait à faux pendant la fermeture, et le rappel de pause d'un plan lancerait un lot dans
+ * une app qui s'en va. Son fil serait créé, mais le plan qui le nomme ne serait pas posé sur disque
+ * avant la sortie : au démarrage suivant, le lot repart dans un second fil et le premier reste vide.
+ */
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+
+const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8')
+
+describe('fermeture de l’app et plans de lots', () => {
+  it('« redémarrage attendu » reste vrai dès que la fermeture est engagée', () => {
+    const branchement = source.match(/^bus\.redemarrageEnAttente = \(\) =>[^\n]*(\n {2,}[^\n]*)*/mu)
+    expect(branchement?.[0]).toMatch(/\bfermetureEngagee\s*\|\|/u)
+  })
+
+  it('before-quit engage la fermeture avant de couper la relance du moteur', () => {
+    const avantQuitter = source.slice(source.indexOf("app.on('before-quit'"))
+    const engagement = avantQuitter.indexOf('fermetureEngagee = true')
+    expect(engagement).toBeGreaterThan(-1)
+    expect(engagement).toBeLessThan(avantQuitter.indexOf('relanceMoteurHandle = null'))
+    // Avant la sortie anticipée des terminaux : leur fermeture laisse passer des tours de boucle.
+    expect(engagement).toBeLessThan(avantQuitter.indexOf('fermerTerminauxAvantSortie('))
+  })
+})
