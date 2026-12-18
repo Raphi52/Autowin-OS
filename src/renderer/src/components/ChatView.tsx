@@ -1599,7 +1599,8 @@ export function ChatView({
     dossiersMemorises, groupesReplies, handleFork, handleModifier, handleRevenir, isActive, langue,
     liveRuns, loadConv, memoriserDossier, messages, mosaicIds, onInspectTurn, oublierNouveaute,
     ouvrirLogin,
-    pickSuggestion, planSelection, rangerDans, refineResumeDraft, refreshConvs, revealLiveAction,
+    pickSuggestion, planSelection, rangerDans, rechercheFilOuverte, refineResumeDraft,
+    refreshConvs, revealLiveAction,
     runs, selectedConvIds, setAppNotice, setConvMenu, setConvSelectionMode, setDossierNouveauFil,
     setDossiersMemorises, setOpenImage, setSelectedConvIds, setSurvole, showRuns, signalerNouveaute,
     surviole, toggleConvSelection, vueDesFils

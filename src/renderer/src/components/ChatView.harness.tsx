@@ -4,6 +4,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { vi } from 'vitest'
 import { ChatView } from './ChatView'
+import { installerLecteurDuFil } from './lecteur-du-fil.harness'
 
 export const conversation = (id: string, messages: unknown[] = []): Record<string, unknown> => ({
   id,
@@ -88,6 +89,8 @@ export async function mountChat(
   props: Record<string, unknown> = {}
 ): Promise<ChatHarness> {
   Object.defineProperty(window, 'api', { configurable: true, value: mockApi })
+  // Sans mise en page, le fil entier « tient à l'écran » : ses tranches anciennes se rendent.
+  installerLecteurDuFil()
   const container = document.createElement('div')
   document.body.append(container)
   let root: Root | null = createRoot(container)

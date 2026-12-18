@@ -104,11 +104,9 @@ describe('ChatView — coût d’une frappe dans la recherche du fil', () => {
     })
     const pick = container.querySelector('.conv-pick') as HTMLElement
     await act(async () => pick.click())
-    // Le fil s'ouvre par sa fin puis se complète par tranches (fil-progressif.ts).
-    for (let i = 0; i < 100 && container.querySelectorAll('.msg').length < FIL.length; i += 1) {
-      await act(async () => new Promise((fin) => setTimeout(fin, 5)))
-    }
-    expect(container.querySelectorAll('.msg').length).toBeGreaterThan(50)
+    // Le fil s'ouvre par sa fin et attend le lecteur (fil-progressif.ts) : personne ne remonte ici.
+    for (let i = 0; i < 20; i += 1) await act(async () => new Promise((fin) => setTimeout(fin, 5)))
+    expect(container.querySelectorAll('.msg').length).toBeLessThan(FIL.length)
 
     await act(async () => {
       document.dispatchEvent(
@@ -117,6 +115,11 @@ describe('ChatView — coût d’une frappe dans la recherche du fil', () => {
     })
     const champ = container.querySelector('[data-testid="chat-find-input"]') as HTMLInputElement
     expect(champ).not.toBeNull()
+    // La recherche lit le DOM rendu : ouverte, elle fait rendre le fil ENTIER, seul.
+    for (let i = 0; i < 100 && container.querySelectorAll('.msg').length < FIL.length; i += 1) {
+      await act(async () => new Promise((fin) => setTimeout(fin, 5)))
+    }
+    expect(container.querySelectorAll('.msg').length).toBe(FIL.length)
 
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
     compteur.scans = 0

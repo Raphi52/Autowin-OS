@@ -31,8 +31,12 @@ vi.mock('./chat-message-keys', async (importOriginal) => {
 })
 
 const { ChatView } = await import('./ChatView')
+const { installerLecteurDuFil } = await import('./lecteur-du-fil.harness')
 
-/** Le fil se complète par tranches : on laisse passer les tâches jusqu'à ce qu'il soit entier. */
+/**
+ * Le lecteur remonte (`installerLecteurDuFil`) : le fil se complète par tranches ; on laisse passer
+ * les tâches jusqu'à ce qu'il soit entier.
+ */
 async function attendreFilComplet(conteneur: HTMLElement, attendu: number): Promise<void> {
   for (let i = 0; i < 100 && conteneur.querySelectorAll('.msg').length < attendu; i += 1) {
     await act(async () => new Promise((fin) => setTimeout(fin, 5)))
@@ -83,6 +87,7 @@ function api(): Record<string, unknown> {
 describe('ChatView — coût d’une frappe dans le composer', () => {
   beforeAll(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    installerLecteurDuFil()
     Object.defineProperty(window, 'requestAnimationFrame', {
       configurable: true,
       value: (callback: FrameRequestCallback) => window.setTimeout(() => callback(0), 0)
@@ -131,10 +136,12 @@ describe('ChatView — coût d’une frappe dans le composer', () => {
   /**
    * GEL À L'OUVERTURE D'UN LONG FIL — cause des gels `vue-chat` (p95 ≈ 10 s, 859 gels, un fil en
    * tête avec 87). Mesuré le 2026-09-18 : rendre les 164 messages d'UN SEUL COUP coûte
-   * 3,3 s de rendu React. Le premier rendu ne doit porter que la FIN du fil ; le reste arrive par
-   * tranches, dans des tâches séparées qui rendent la main à l'affichage entre deux.
+   * 3,3 s de rendu React. Le premier rendu ne doit porter que la FIN du fil ; le reste attend que le
+   * lecteur remonte vers lui (une tranche par approche : `fil-progressif.test.tsx`).
    */
-  it("n'affiche pas tout un long fil en un seul rendu, puis le complète", async () => {
+  it("n'affiche que la fin d'un long fil ; le reste attend le lecteur", async () => {
+    // Aucun lecteur ici : l'amorce du haut du fil n'arrive jamais à portée.
+    vi.unstubAllGlobals()
     Object.defineProperty(window, 'api', { configurable: true, value: api() })
     container = document.createElement('div')
     document.body.append(container)
@@ -150,18 +157,22 @@ describe('ChatView — coût d’une frappe dans le composer', () => {
     const pick = container.querySelector('.conv-pick') as HTMLElement
     pick.click()
     let premierAffichage = container.querySelectorAll('.msg').length
-    for (let i = 0; i < 400 && container.querySelectorAll('.msg').length < FIL.length; i += 1) {
+    let plusGrand = premierAffichage
+    for (let i = 0; i < 100; i += 1) {
       await new Promise((fin) => setTimeout(fin, 0))
       premierAffichage ||= container.querySelectorAll('.msg').length
+      plusGrand = Math.max(plusGrand, container.querySelectorAll('.msg').length)
     }
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     // La fin du fil est là tout de suite : c'est ce que l'utilisateur regarde.
     expect(container.textContent).toContain('question 78')
-    await attendreFilComplet(container, FIL.length)
-    expect(container.textContent).toContain('question 0')
-    // Le premier affichage ne porte PAS le fil entier (avant : les 80 d'un coup).
+    // Le premier affichage ne porte PAS le fil entier (avant : les 80 d'un coup)…
     expect(premierAffichage).toBeGreaterThan(0)
     expect(premierAffichage).toBeLessThan(FIL.length)
+    // … et le début du fil ne se rend pas seul : 100 tâches plus tard, il attend toujours.
+    expect(plusGrand).toBeLessThan(FIL.length)
+    expect(container.textContent).not.toContain('question 0')
+    installerLecteurDuFil()
   })
 
   /**

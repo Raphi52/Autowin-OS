@@ -55,6 +55,7 @@ import {
 import { presenceDepuisRunsVivants } from './run-presence'
 import { visibleScopedRuns } from './workflows-panel-sections'
 import { useDebutProgressif } from './fil-progressif'
+import { AmorceDuFil } from './AmorceDuFil'
 import {
   messageKey,
   askReponseDuFil,
@@ -119,6 +120,8 @@ export type ListeDesConversationsCtx = {
     selection: import('../../../shared/plan-de-lots').SelectionAPlanifier
   ) => Promise<import('./CandidatsPickPanel').IssuePlanDeSelection>
   rangerDans: (conversationId: string, chemin?: string | null | undefined) => Promise<void>
+  /** Ctrl+F lit le DOM rendu : tant qu'elle est ouverte, le fil se rend en entier. */
+  rechercheFilOuverte: boolean
   refineResumeDraft: (
     prompt: string,
     status: import('./chat-resume-refine').TerminalStatus,
@@ -222,6 +225,8 @@ function construireFilRendu(params: {
   activeId: string | null
   messages: Msg[]
   debutFil: number
+  /** Rend la tranche précédente : appelé par l'amorce quand le lecteur remonte vers elle. */
+  remonterFil: () => void
   busy: boolean
   doitAutoLancerCandidats: ListeDesConversationsCtx['doitAutoLancerCandidats']
   activeDirectiveReceiptsByMessage: ListeDesConversationsCtx['activeDirectiveReceiptsByMessage']
@@ -231,6 +236,7 @@ function construireFilRendu(params: {
     activeId,
     messages,
     debutFil,
+    remonterFil,
     busy,
     doitAutoLancerCandidats,
     activeDirectiveReceiptsByMessage,
@@ -246,6 +252,15 @@ function construireFilRendu(params: {
     }
   }
   const elements: React.JSX.Element[] = []
+  // Clé sur le début : chaque tranche pose une amorce neuve, qui relit sa distance au lecteur.
+  if (debutFil > 0 && debutFil <= messages.length)
+    elements.push(
+      <AmorceDuFil
+        key={`amorce-${activeId ?? ''}-${debutFil}`}
+        nonRendus={debutFil}
+        onApproche={remonterFil}
+      />
+    )
   for (let index = debutFil; index < messages.length; index += 1) {
     const message = messages[index]
     const estUtilisateur = message.role === 'user'
@@ -419,6 +434,7 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     pickSuggestion,
     planSelection,
     rangerDans,
+    rechercheFilOuverte,
     refineResumeDraft,
     refreshConvs,
     revealLiveAction,
@@ -1072,9 +1088,14 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
    * message réutilise en O(1) chaque ligne inchangée. `input` n'est VOLONTAIREMENT pas une
    * dépendance : le composer ne touche pas au fil.
    */
-  // Un long fil s'ouvre par sa fin puis se complète par tranches (fil-progressif.ts, cause des
-  // gels `vue-chat`) ; les index restent ceux du fil ENTIER, clés et balayages compris.
-  const debutFil = useDebutProgressif(activeId, messages.length)
+  // Un long fil s'ouvre par sa fin ; ses tranches plus anciennes se rendent quand le lecteur
+  // remonte (fil-progressif.ts, cause des gels `vue-chat`) ; les index restent ceux du fil ENTIER,
+  // clés et balayages compris.
+  const { debut: debutFil, remonter: remonterFil } = useDebutProgressif(
+    activeId,
+    messages.length,
+    rechercheFilOuverte
+  )
   // Tes messages pas encore rendus en haut du fil : l'ascenseur à crans les compte pour garder la
   // numérotation du fil ENTIER pendant le rendu par tranches.
   const messagesUtilisateurAvantDebut = useMemo(
@@ -1117,6 +1138,7 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
         activeId,
         messages,
         debutFil,
+        remonterFil,
         busy,
         doitAutoLancerCandidats,
         activeDirectiveReceiptsByMessage,
@@ -1126,6 +1148,7 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
       activeId,
       messages,
       debutFil,
+      remonterFil,
       busy,
       doitAutoLancerCandidats,
       activeDirectiveReceiptsByMessage,
