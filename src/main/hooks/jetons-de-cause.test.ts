@@ -405,4 +405,28 @@ describe('jetonsDeCauseParFichier — source 3 sur un fichier non suivi par git'
     const cible = resolve(repo, 'Projet.csproj').split(sep).join('/')
     expect(await jetonsDeCauseParFichier('', [], [cible])).toEqual({})
   })
+
+  /**
+   * DOSSIER NON SUIVI — run « build-version-legere-0-defaut-laisse-mxtddvvu » (conv-2814) : `git
+   * status` rend un dossier neuf sous la forme `tests/AnalyseDcaSignatureCheck/`, et la source 3
+   * le lisait comme un fichier : « hook 'pre-green' a échoué: EISDIR », un travail vérifié refusé.
+   */
+  const depotAvecDossierNeuf = async (contenu: string): Promise<string> => {
+    const { mkdirSync } = await import('node:fs')
+    const repo = mkdtempSync(resolve(realpathSync.native(tmpdir()), 'jeton-dossier-'))
+    execFileSync('git', ['init', '-b', 'main'], { cwd: repo, stdio: 'ignore' })
+    mkdirSync(resolve(repo, 'tests', 'Banc'), { recursive: true })
+    writeFileSync(resolve(repo, 'tests', 'Banc', 'Program.cs'), contenu)
+    return repo
+  }
+  it('lit un DOSSIER non suivi fichier par fichier et credite son jeton', async () => {
+    const repo = await depotAvecDossierNeuf('// fix-ok: cause mesuree\nclass P {}\n')
+    expect(await jetonsDeCauseParFichier('', [], ['tests/Banc/'], repo)).toEqual({
+      'tests/Banc/': true
+    })
+  })
+  it('ne credite pas un dossier non suivi SANS jeton, sans planter', async () => {
+    const repo = await depotAvecDossierNeuf('class P {}\n')
+    expect(await jetonsDeCauseParFichier('', [], ['tests/Banc/'], repo)).toEqual({})
+  })
 })

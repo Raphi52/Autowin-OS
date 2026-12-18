@@ -373,8 +373,16 @@ async function lignesAjouteesAuDernierChangement(
   // fix-ok: run-36461be778d0-1 reparations 1-3 — un fichier NON SUIVI (deplace, `??`) n'apparait
   // ni dans `git diff HEAD` ni dans `git log` : son `fix-ok:` restait invisible. Toutes ses lignes
   // sont nouvelles, donc toutes comptent comme ajoutees.
-  if (surDisque && (await git(['ls-files', '--others', '--exclude-standard', '--', cible])).trim())
-    return readFileSync(surDisque, 'utf8').split(/\r?\n/)
+  // fix-ok: conv-2814 — un DOSSIER neuf arrive de `git status` comme `tests/Banc/` : le lire comme
+  // un fichier levait EISDIR et faisait echouer tout le pre-green. On lit donc les fichiers que
+  // git liste comme non suivis (le fichier lui-meme, ou chacun de ceux du dossier).
+  const nonSuivis = surDisque
+    ? (await git(['ls-files', '--others', '--exclude-standard', '--', cible]))
+        .split(/\r?\n/)
+        .filter(Boolean)
+    : []
+  if (nonSuivis.length)
+    return nonSuivis.flatMap((f) => readFileSync(resolve(dossier, f), 'utf8').split(/\r?\n/))
   const shas = new Set(
     await Promise.all([
       git(['log', '-1', '--format=%H', '--', cible]).then((o) => o.trim()),
