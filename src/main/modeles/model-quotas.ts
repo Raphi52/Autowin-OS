@@ -6,7 +6,7 @@
  * balayage coutait 5046 entrees de `readdirSync` recursif, 3741 `statSync`, puis jusqu'a 800
  * lectures de queue — 56 Mo lus SANS rendre la main. Un `*Sync` reintroduit ici regele l'UI.
  */
-import { execFile } from 'node:child_process'
+import { execFileHorsFil, type ErreurHorsFil } from '../gel/execution-hors-fil'
 import { open, readFile, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -1215,6 +1215,7 @@ export function parseAgyUsageJson(raw: string): ModelQuotaWindow[] {
           buckets?: Array<{
             id?: unknown
             window?: unknown
+            disabled?: unknown
             remaining_fraction?: unknown
             reset_time?: unknown
           }>
@@ -1235,6 +1236,9 @@ export function parseAgyUsageJson(raw: string): ModelQuotaWindow[] {
 
   const fenetres: ModelQuotaWindow[] = []
   for (const bucket of buckets) {
+    // agy coupe la limite 5 h quand la semaine est épuisée (« does not currently apply ») mais
+    // garde son reste : l'afficher masquerait la semaine à 0 % derrière un faux vert.
+    if (bucket?.disabled === true) continue
     if (
       typeof bucket?.remaining_fraction !== 'number' ||
       !Number.isFinite(bucket.remaining_fraction)
@@ -1271,20 +1275,19 @@ export function parseAgyUsageJson(raw: string): ModelQuotaWindow[] {
   })
 }
 
-function runAgyUsage(bin: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      bin,
-      ['usage', '--json'],
-      { timeout: 10_000, windowsHide: true },
-      (erreur, stdout, stderr) =>
-        // agy écrit sa raison (compte refusé, réseau…) sur stderr et sort en 1 : c'est elle que
-        // l'onglet Gemini doit montrer, pas le « Command failed » générique de Node.
-        erreur
-          ? reject(new Error(String(stderr).trim() || erreur.message))
-          : resolve(String(stdout))
-    )
-  })
+async function runAgyUsage(bin: string): Promise<string> {
+  try {
+    const { stdout } = await execFileHorsFil(bin, ['usage', '--json'], {
+      timeout: 10_000,
+      windowsHide: true
+    })
+    return stdout
+  } catch (erreur) {
+    // agy donne la raison du refus sur stderr, plus précise que le message générique de Node.
+    const raison = (erreur as ErreurHorsFil).stderr?.trim()
+    if (raison) throw new Error(raison, { cause: erreur })
+    throw erreur
+  }
 }
 
 /**

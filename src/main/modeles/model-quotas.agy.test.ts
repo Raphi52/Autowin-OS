@@ -73,6 +73,41 @@ describe('quotas Google (agy usage --json)', () => {
     ])
   })
 
+  it('ignore la fenêtre 5 h désactivée par agy quand la semaine est épuisée', () => {
+    // Sortie réelle d'agy : semaine épuisée, la limite 5 h « ne s'applique pas » et reste à 47 %.
+    const sortie = JSON.stringify({
+      status: 'SUCCESS',
+      command: {
+        name: 'usage',
+        data: {
+          groups: [
+            {
+              name: 'Gemini Models',
+              buckets: [
+                {
+                  id: 'gemini-weekly',
+                  window: 'weekly',
+                  remaining_fraction: 0,
+                  reset_time: '2026-12-23T16:45:55Z'
+                },
+                { id: 'gemini-5h', window: '5h', disabled: true, remaining_fraction: 0.471 }
+              ]
+            }
+          ]
+        }
+      }
+    })
+    expect(parseAgyUsageJson(sortie)).toEqual([
+      {
+        id: 'seven-day',
+        label: '7 j',
+        usedPercent: 100,
+        remainingPercent: 0,
+        resetsAt: '2026-12-23T16:45:55.000Z'
+      }
+    ])
+  })
+
   it('alimente le snapshot de quotas pour les modèles agy', async () => {
     const snap = await getModelQuotaSnapshot(
       [
