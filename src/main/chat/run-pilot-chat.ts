@@ -162,6 +162,13 @@ export type RunPilotChat = (
   unpricedCalls?: number
 }>
 
+export function refusCouncilNonEnregistre(
+  error: string,
+  turnId: string = randomUUID()
+): Awaited<ReturnType<RunPilotChat>> {
+  return { ok: false, cancelled: false, councilNonEnregistre: true, turnId, error }
+}
+
 export type DirectChatRecovery = {
   turnId: string
   call: RecoverableChatProviderCall
@@ -958,13 +965,8 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
   ) {
     await os.waitUntilReady()
     const turnId = recovery?.turnId ?? randomUUID()
-    const refuser = (error: string): Awaited<ReturnType<RunPilotChat>> => ({
-      ok: false,
-      cancelled: false,
-      councilNonEnregistre: true,
-      turnId,
-      error
-    })
+    const refuser = (error: string): Awaited<ReturnType<RunPilotChat>> =>
+      refusCouncilNonEnregistre(error, turnId)
     const conseil = viseCouncil(messages, continuation)
       ? lireDemandeCouncil(
           messages.at(-1),

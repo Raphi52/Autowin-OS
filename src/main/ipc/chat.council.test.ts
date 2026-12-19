@@ -1,13 +1,51 @@
 import { expect, it, vi } from 'vitest'
-import type { WebContents } from 'electron'
+import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { pathToFileURL } from 'node:url'
+import { behaviourRendererOptions } from './ipc-senders'
 import { ActiveChatTurns } from '../chat/active-chat-turns'
 import { creerLeTourDuChat } from './chat-tour'
+import { enregistrerEnvoiChat } from './chat'
 
+vi.mock('@electron-toolkit/utils', () => ({ is: { dev: false } }))
 vi.mock('electron', () => ({
   app: { getPath: () => '', isPackaged: false, getVersion: () => '0.0.0', on: vi.fn() },
   BrowserWindow: class {},
   ipcMain: { handle: vi.fn(), on: vi.fn() }
 }))
+
+it('os:pilotChat refuse le conseil avant inscription et protège le tour en récupération', async () => {
+  const activeChatTurns = new ActiveChatTurns()
+  const controller = new AbortController()
+  activeChatTurns.setRecovered('fil', controller, Promise.withResolvers<void>().promise)
+  const runPilotChat = vi.fn()
+  enregistrerEnvoiChat(activeChatTurns, runPilotChat)
+  const canal = vi.mocked(ipcMain.handle).mock.calls.find(([nom]) => nom === 'os:pilotChat')![1]
+  const event = {
+    sender: {},
+    senderFrame: { url: pathToFileURL(behaviourRendererOptions().rendererHtmlPath).href }
+  } as IpcMainInvokeEvent
+  const council = ['a', 'b', 'c'].map((model) => ({ model, provider: 'claude' }))
+  const demande = [{ role: 'user', content: '/council Avis ?', council }]
+  expect(() => canal({} as IpcMainInvokeEvent, demande, 'fil')).toThrow()
+  expect(() =>
+    canal(event, [...demande, { role: 'user', content: 'Message suivant' }], 'fil')
+  ).toThrow()
+  const refus = await canal(event, demande, 'fil')
+  expect(refus).toMatchObject({
+    ok: false,
+    cancelled: false,
+    councilNonEnregistre: true,
+    error: expect.any(String),
+    turnId: expect.any(String)
+  })
+  expect(refus.error.length).toBeGreaterThan(0)
+  expect(runPilotChat).not.toHaveBeenCalled()
+  expect(activeChatTurns.isRecovering('fil')).toBe(true)
+  expect(activeChatTurns.get('fil')?.controller).toBe(controller)
+  expect(controller.signal.aborted).toBe(false)
+  await canal(event, demande, 'autre')
+  expect(runPilotChat).toHaveBeenCalledExactlyOnceWith(event.sender, demande, 'autre')
+})
 
 it('réserve le fil du conseil sans classer, publier, réparer ou appeler le modèle du fil', async () => {
   const activeChatTurns = new ActiveChatTurns()

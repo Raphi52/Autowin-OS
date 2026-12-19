@@ -777,6 +777,7 @@ export function ChatView({
   function setDraftInput(key: string, value: string, refus?: ComposerDraft['refusCouncil']): void {
     return brouillons.setDraftInput(ctxBrouillons(), key, value, refus)
   }
+  const conseilsEnAttente = brouillons.useConseilsEnAttente(getComposerDraft, setDraftInput)
   function setDraftAttachments(
     key: string,
     update: (current: ChatAttachment[]) => ChatAttachment[]
@@ -1471,6 +1472,7 @@ export function ChatView({
     compactionEnAttenteRef,
     composerDraftKeyRef,
     composerDraftsRef,
+    conserverConseil: conseilsEnAttente.conserver,
     composerRef,
     composerSelectionGenerationRef,
     choixDeCreationDuFil,
@@ -1568,6 +1570,7 @@ export function ChatView({
     groupesReplies, basculerGroupe, surviole, setSurvole, dossiersMemorises, setDossiersMemorises,
     estRetire, memoriserDossier, oublierDossier, rangerDans
   } = useRenduMosaique({
+    conseilsEnAttente: conseilsEnAttente.refus,
     activeId, addFiles, autoConvs, basculerModeAutoPour, busy, busyConversations,
     busyConversationsRef, composerDraftKeyRef, composerRef, conversationDateOrder, convQuery,
     convs, depotPresent, draftsVersion, fermerFenetreMosaique, getComposerDraft,
@@ -1621,7 +1624,7 @@ export function ChatView({
   useTenirRefAJour(ecouterPrefillEtBrainwashRef, ecouterPrefillEtBrainwash)
   useTenirRefAJour(ecouterOuvertureDeConversationRef, ecouterOuvertureDeConversation)
 
-  return (
+  const vue = (
     <CatalogueModelesContext.Provider value={modelCatalog}>
       <div
         className={`chat-layout${showRuns ? '' : ' is-runs-collapsed'}${
@@ -1990,5 +1993,10 @@ export function ChatView({
         )}
       </div>
     </CatalogueModelesContext.Provider>
+  )
+  return (
+    <brouillons.ConseilsEnAttenteContext.Provider value={conseilsEnAttente}>
+      {vue}
+    </brouillons.ConseilsEnAttenteContext.Provider>
   )
 }

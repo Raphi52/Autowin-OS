@@ -1,4 +1,4 @@
-import type { AsstMsg, ChatAttachment } from './chat-view-types'
+import type { ChatAttachment } from './chat-view-types'
 import { useRef, useMemo, useCallback, useState, useEffect, useLayoutEffect } from 'react'
 import { type ChatComposerHandle, ChatComposer } from './ChatComposer'
 import {
@@ -11,7 +11,7 @@ import {
 } from './chat-view-outils'
 import { formatFileSize } from './chat-attachments'
 import { parseBtw } from './chat-view-model'
-import { askEnAttente } from './chat-message-keys'
+import { askEnAttente, demandeDeLaReponse } from './chat-message-keys'
 import { type ChatMosaicWindow } from './ChatMosaic'
 import { trierParRecenceUtilisateur, searchConversations } from './conversation-search'
 import { canoniserReplis } from './conversation-groups'
@@ -60,6 +60,7 @@ export type RenduMosaiqueCtx = {
   busyConversationsRef: React.RefObject<Set<string>>
   composerDraftKeyRef: React.RefObject<string>
   composerRef: React.RefObject<import('./ChatComposer').ChatComposerHandle | null>
+  conseilsEnAttente?: import('./chat-view-types').ConseilEnAttente[]
   conversationDateOrder: 'desc' | 'asc'
   convQuery: string
   convs: import('./chat-view-types').Conv[]
@@ -148,9 +149,8 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
 
   const active = convs.find((c) => c.id === activeId)
 
-  const latestAssistant = [...messages]
-    .reverse()
-    .find((message): message is AsstMsg => message.role === 'assistant')
+  const indexReponse = messages.findLastIndex((message) => message.role === 'assistant')
+  const latestAssistant = messages[indexReponse]
   // Le composer y ajoute « et rien n'est tapé, aucune pièce jointe » : ces deux-là sont chez lui.
   /**
    * `failed` EST un cas de reprise — mesure du 2026-09-13 : 205 tours en echec contre 119 annules,
@@ -161,9 +161,11 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
   const resumeAvailable =
     !busy &&
     Boolean(activeId) &&
-    (latestAssistant?.status === 'cancelled' ||
-      latestAssistant?.status === 'interrupted' ||
-      latestAssistant?.status === 'failed')
+    latestAssistant?.role === 'assistant' &&
+    (latestAssistant.status === 'cancelled' ||
+      latestAssistant.status === 'interrupted' ||
+      latestAssistant.status === 'failed') &&
+    !demandeDeLaReponse(messages, indexReponse)?.conseil
   // « Plus récentes » = là où L'UTILISATEUR a parlé en dernier, pas la dernière touche : ranger une
   // conversation dans un dossier bougeait `updatedAt` et la propulsait en tête (2026-08-18).
   /** Handles des composers de la mosaique — un par fenetre, pour vider le champ apres envoi. */
@@ -243,6 +245,7 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
     // ChatView, donc la mémoïser exactement revenait à la recalculer à chaque rendu. La fenêtre ne
     // redessine sa saisie que quand `signatureComposerMosaique` (qui porte `draftsVersion`) change.
     const brouillon = getComposerDraft(id)
+    const avecConseil = brouillon.refusCouncil || ctx.conseilsEnAttente?.some((c) => c.fil === id)
     const fichiers = brouillon.attachments
     return (
       <ChatComposer
@@ -269,7 +272,7 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
           return true
         }}
         brouillonCouncil={id}
-        brouillonInitial={brouillon.refusCouncil ? brouillon : undefined}
+        brouillonInitial={avecConseil ? brouillon : undefined}
         onSend={(council) => {
           const texte = getComposerDraft(id).input
           if (!council) viderComposerMosaique(id)

@@ -12,7 +12,7 @@ import { resolveMentionsForSend, type MentionSources } from './chat-mentions'
 import { avancementDuFil } from './chat-view-boucle-auto'
 import type { ToursEtEnvoiCtx } from './chat-view-envoi'
 import { hydrateStoredAssistant, suiviDuBasApresEnvoi } from './chat-view-model'
-import { NEW_DRAFT_KEY, texteFil } from './chat-view-outils'
+import { NEW_DRAFT_KEY, texteFil, traceSilentFailure } from './chat-view-outils'
 import { tourEncoreVivant } from './chat-view-tours-vivants'
 import type { ChoixDeCreation } from './chat-view-modele'
 import type {
@@ -415,6 +415,18 @@ export function recevoirLeRefus(
   return reprise
 }
 
+/** Le tour repris peut avoir un récapitulatif déjà clos après sa réponse en cours.
+ * La dernière bulle n'est donc pas une preuve d'inactivité. */
+export async function tourActifApresRefus(id: string): Promise<boolean> {
+  try {
+    return (await window.api.pilotChatActive?.(id))?.active === true
+  } catch (erreur) {
+    traceSilentFailure('conseil-tour-actif', erreur)
+    // La veille des tours libérera le fil dès que le processus principal confirmera sa fin.
+    return true
+  }
+}
+
 /** Le contrôle a refusé le conseil avant son inscription. La dernière réponse appartient
  * donc toujours à la demande précédente, même si le fil a été relu pendant le contrôle. */
 export function rendreCouncil(
@@ -425,11 +437,14 @@ export function rendreCouncil(
     | 'setConversationBusy'
     | 'setConversationInterrupting'
     | 'composerDraftsRef'
+    | 'conserverConseil'
     | 'setDraftInput'
   >,
   id: string,
   precedents: Msg[],
   tentative: {
+    apercu: Msg[]
+    tourActif: boolean
     saisie: string
     brouillon?: ComposerDraft
     membres?: SendOptions['council']
@@ -437,13 +452,27 @@ export function rendreCouncil(
     motif?: string
   }
 ): void {
+  const { apercu, tourActif, saisie, brouillon, membres, turnId, motif } = tentative
+  const actuel = ctx.liveMessagesRef.current.get(id)
+  // Un tour repris peut avoir enrichi ou remplacé le fil entre l'affichage local et le refus.
+  // Seules les deux bulles provisoires de cette tentative doivent disparaître.
+  if (actuel && actuel !== apercu)
+    precedents = actuel.filter((m) => m !== apercu.at(-2) && m !== apercu.at(-1))
   ctx.liveMessagesRef.current.set(id, precedents)
   ctx.publierFil(id, precedents)
-  ctx.setConversationBusy(id, false)
-  ctx.setConversationInterrupting(id, false)
-  const { saisie, brouillon, membres, turnId, motif } = tentative
-  if (!membres || brouillon?.input || brouillon?.attachments.length) return
-  if (ctx.composerDraftsRef.current.get(id) !== brouillon) return
+  if (!tourActif) {
+    ctx.setConversationBusy(id, false)
+    ctx.setConversationInterrupting(id, false)
+  }
+  if (!membres) return
+  if (
+    brouillon?.input ||
+    brouillon?.attachments.length ||
+    ctx.composerDraftsRef.current.get(id) !== brouillon
+  ) {
+    ctx.conserverConseil({ fil: id, saisie, turnId, membres, motif })
+    return
+  }
   ctx.setDraftInput(id, saisie, { turnId, membres, motif })
 }
 

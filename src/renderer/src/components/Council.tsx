@@ -7,11 +7,59 @@ import {
   type RuntimeModel
 } from './chat-view-model'
 import { CatalogueModelesContext } from './chat-view-outils'
+import { ConseilsEnAttenteContext } from './chat-view-brouillons'
 import type { ComposerDraft } from './chat-view-types'
 import './Council.css'
 
 const PREFERENCES = ['claude', 'agy', 'codex']
 const cle = ({ provider, model }: MembreCouncil): string => `${provider}/${model}`
+
+export function ConseilsEnAttente({
+  fil,
+  champOccupe
+}: {
+  fil: string
+  champOccupe: boolean
+}): React.JSX.Element | null {
+  const attente = useContext(ConseilsEnAttenteContext)
+  const catalogue = useContext(CatalogueModelesContext)
+  const { t } = useTextesChatFil()
+  const aide = useId()
+  const refus = attente?.refus.filter((c) => c.fil === fil)
+  if (!attente || !refus?.length) return null
+  return (
+    <div className="council-attente">
+      {refus.map((conseil) => (
+        <div className="council-action" key={conseil.turnId}>
+          <div role="status">
+            <strong>{conseil.motif || t('council.nonEnregistre')}</strong>
+            <details>
+              <summary>{t('council.consulter')}</summary>
+              <div>{conseil.saisie}</div>
+              <ol>
+                {conseil.membres.map((m) => (
+                  <li key={cle(m)} title={cle(m)}>
+                    {catalogue.find((option) => cle(option) === cle(m))?.label ?? cle(m)}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          </div>
+          <button
+            type="button"
+            className="btn council-recuperer"
+            disabled={champOccupe}
+            aria-describedby={champOccupe ? aide : undefined}
+            onClick={() => attente.recuperer(conseil)}
+          >
+            {t('council.recuperer')}
+          </button>
+        </div>
+      ))}
+      {champOccupe && <span id={aide}>{t('council.champOccupe')}</span>}
+    </div>
+  )
+}
 
 type Verification = {
   source: readonly RuntimeModel[]

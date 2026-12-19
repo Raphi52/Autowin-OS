@@ -45,6 +45,49 @@ it('retire uniquement la tentative refusée même si le fil a été relu avant l
   }
 })
 
+it('garde le tour repris et ses messages arrivés pendant le refus, sans le clore ni vider la file', async () => {
+  const enCours = [
+    humain('Travail en cours'),
+    agent('Suite reçue', {
+      status: 'streaming',
+      done: false,
+      turnId: 'repris'
+    }),
+    agent('Récapitulatif de reprise')
+  ]
+  const markResponseDisplayed = vi.fn()
+  const drainerApresVerrou = vi.fn()
+  const pilotChat = vi.fn(async () => {
+    b.ctx.liveMessagesRef.current.set('c1', enCours)
+    b.ctx.drainApresVerrouRef.current.add('c1')
+    return {
+      ok: false,
+      cancelled: false,
+      councilNonEnregistre: true,
+      error: 'Indisponible',
+      turnId: 'refus'
+    }
+  })
+  const b = monterLeBanc({
+    saisie: question,
+    ctx: { drainerApresVerrou },
+    api: { pilotChat, markResponseDisplayed, pilotChatActive: async () => ({ active: true }) }
+  })
+  try {
+    await b.monter()
+    await b.hook.send(undefined, { council })
+    expect.soft(b.ctx.liveMessagesRef.current.get('c1')).toEqual(enCours)
+    expect.soft(b.ctx.busyConversationsRef.current.has('c1')).toBe(true)
+    expect.soft(drainerApresVerrou).not.toHaveBeenCalled()
+    expect(b.brouillon('c1').input).toBe(question)
+    expect(pilotChat).toHaveBeenCalledTimes(1)
+    expect(markResponseDisplayed).not.toHaveBeenCalled()
+    expect(b.ctx.sendLocksRef.current.size).toBe(0)
+  } finally {
+    await b.demonter()
+  }
+})
+
 it('refuse avant création du fil et effacement si une indication du run fait dépasser la limite', async () => {
   const saisie = '/council ' + 'x'.repeat(7965) + ' @run:a'
   const pilotChat = vi.fn().mockResolvedValue({ ok: true })

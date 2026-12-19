@@ -27,7 +27,15 @@ const compatibles = catalogue.map(({ provider, model }) => ({ provider, model })
 
 let chat: ChatHarness
 beforeAll(installRafShim)
+// La clôture attend deux images avant de libérer le champ puis deux avant de signaler
+// la réponse lue. Elle doit finir sur son propre window.api, avant le montage suivant.
+async function attendreCloture(): Promise<void> {
+  for (let image = 0; image < 4; image++) {
+    await new Promise<void>((fin) => requestAnimationFrame(() => fin()))
+  }
+}
 afterEach(async () => {
+  await act(attendreCloture)
   await chat?.unmount()
   window.localStorage.clear()
   vi.restoreAllMocks()
@@ -138,86 +146,130 @@ async function conseilEnAttente(mosaique: boolean, neuf = false) {
     compatibles[5],
     compatibles[3]
   ])
-  const refuser = async (): Promise<void> => {
-    modelesCouncil.mockResolvedValue(compatibles.filter((m) => m !== compatibles[1]))
+  const terminer = async (reponse: unknown): Promise<void> => {
     await act(async () => {
-      attente.resolve({
-        ok: false,
-        cancelled: false,
-        turnId: 'refus',
-        error: motif,
-        councilNonEnregistre: true
-      })
-      // La clôture ordinaire attend deux images avant de rendre la main au bouton de reprise.
-      await new Promise<void>((fin) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => fin())))
-      )
+      attente.resolve(reponse)
+      await attendreCloture()
     })
   }
-  return { api, pilotChat, resumePilotChat, modelesCouncil, refuser }
+  const refuser = async (): Promise<void> => {
+    modelesCouncil.mockResolvedValue(compatibles.filter((m) => m !== compatibles[1]))
+    await terminer({
+      ok: false,
+      cancelled: false,
+      turnId: 'refus',
+      error: motif,
+      councilNonEnregistre: true
+    })
+  }
+  return { api, pilotChat, resumePilotChat, modelesCouncil, refuser, terminer }
 }
+
+const relances = '.msg-error-action, .msg-terminal-action, [data-mode="reprise"]'
+const recuperer = '.council-recuperer'
 
 describe('Conseil dans le véritable champ du chat', () => {
   describe.each([
     { vue: 'fil', mosaique: false },
     { vue: 'mosaïque', mosaique: true }
   ])('$vue', ({ mosaique }) => {
-    it('retire le conseil refusé, revalide chaque rang et attend une correction manuelle', async () => {
-      const { api, pilotChat, modelesCouncil, refuser } = await conseilEnAttente(mosaique)
-      await refuser()
-      expect.soft(chat.container.querySelectorAll('.msg.user')).toHaveLength(1)
-      expect.soft(chat.container.querySelectorAll('.msg.assistant')).toHaveLength(1)
-      expect
-        .soft(chat.container.querySelector('.msg.assistant')?.textContent)
-        .toContain('Réponse terminée')
-      expect
-        .soft(
-          chat.container.querySelectorAll(
-            '.msg-error-action, .msg-terminal-action, [data-mode="reprise"]'
+    it.each([false, true])(
+      'rend le conseil sur refus, puis attend une correction manuelle (champ occupé : %s)',
+      async (occupe) => {
+        const { api, pilotChat, modelesCouncil, refuser } = await conseilEnAttente(mosaique)
+        if (occupe) await chat.type('Brouillon plus récent')
+        await refuser()
+        if (occupe) {
+          expect(chat.textarea().value).toBe('Brouillon plus récent')
+          expect(chat.container.querySelector('.composer')?.textContent).toContain(motif)
+          await chat.click('.council-attente summary')
+          expect(chat.container.querySelector('.council-attente details div')?.textContent).toBe(
+            saisie
           )
+          expect(
+            Array.from(
+              chat.container.querySelectorAll('.council-attente li'),
+              (li) => li.textContent
+            )
+          ).toEqual(['Claude Sonnet 4.5', 'Grok 4.7', 'GPT 6 Luna'])
+          await chat.click(recuperer)
+          expect(chat.textarea().value).toBe('Brouillon plus récent')
+          await chat.type('')
+          expect(chat.textarea().value).toBe('')
+          expect(menus()).toHaveLength(0)
+          expect(modelesCouncil).toHaveBeenCalledTimes(1)
+          await chat.click(recuperer)
+          expect(chat.container.querySelector(recuperer)).toBeNull()
+        }
+        expect.soft(chat.container.querySelectorAll('.msg.user')).toHaveLength(1)
+        expect.soft(chat.container.querySelectorAll('.msg.assistant')).toHaveLength(1)
+        expect
+          .soft(chat.container.querySelector('.msg.assistant')?.textContent)
+          .toContain('Réponse terminée')
+        expect.soft(chat.container.querySelectorAll(relances)).toHaveLength(0)
+        expect.soft(api.markResponseDisplayed).not.toHaveBeenCalled()
+        expect.soft(chat.textarea().value).toBe(saisie)
+        expect.soft(chat.container.querySelector('.composer')?.textContent).toContain(motif)
+        expect.soft(modelesCouncil).toHaveBeenLastCalledWith('A')
+        expect.soft(modelesCouncil).toHaveBeenCalledTimes(2)
+        expect(menus().map((m) => m.value)).toEqual(['', catalogue[5].id, catalogue[3].id])
+        expect(menus()[0].textContent).not.toContain('Claude Sonnet 4.5')
+        expect(explication()).toMatch(/choisis|remplace/i)
+        expect(bouton().disabled).toBe(true)
+        await entree()
+        await chat.click('.council-envoi')
+        await choisir(0, 'Claude Opus 4.8')
+        expect(pilotChat).toHaveBeenCalledTimes(1)
+        expect(bouton().disabled).toBe(false)
+        await chat.click('.council-envoi')
+        expect(pilotChat).toHaveBeenCalledTimes(2)
+        expect(pilotChat).toHaveBeenLastCalledWith(
+          [
+            ...historique,
+            {
+              role: 'user',
+              content: saisie.trim() + '\n\n[contexte désigné]\n- run a',
+              attachments: [],
+              council: [compatibles[0], compatibles[5], compatibles[3]]
+            }
+          ],
+          'A'
         )
-        .toHaveLength(0)
-      expect.soft(api.markResponseDisplayed).not.toHaveBeenCalled()
-      expect.soft(chat.textarea().value).toBe(saisie)
-      expect.soft(chat.container.querySelector('.composer')?.textContent).toContain(motif)
-      expect.soft(modelesCouncil).toHaveBeenLastCalledWith('A')
-      expect.soft(modelesCouncil).toHaveBeenCalledTimes(2)
-      expect(menus().map((m) => m.value)).toEqual(['', catalogue[5].id, catalogue[3].id])
-      expect(menus()[0].textContent).not.toContain('Claude Sonnet 4.5')
-      expect(explication()).toMatch(/choisis|remplace/i)
-      expect(bouton().disabled).toBe(true)
-      await entree()
-      await chat.click('.council-envoi')
-      await choisir(0, 'Claude Opus 4.8')
-      expect(pilotChat).toHaveBeenCalledTimes(1)
-      expect(bouton().disabled).toBe(false)
-      await chat.click('.council-envoi')
-      expect(pilotChat).toHaveBeenCalledTimes(2)
-      expect(pilotChat).toHaveBeenLastCalledWith(
-        [
-          ...historique,
-          {
-            role: 'user',
-            content: saisie.trim() + '\n\n[contexte désigné]\n- run a',
-            attachments: [],
-            council: [compatibles[0], compatibles[5], compatibles[3]]
-          }
-        ],
-        'A'
+        expect(chat.textarea().value).toBe('')
+        expect(chat.container.textContent).not.toContain(motif)
+        expect(api.conversationSetModel).not.toHaveBeenCalled()
+      }
+    )
+
+    it('préserve aussi la pièce jointe récente et revérifie le catalogue au clic', async () => {
+      const { refuser, pilotChat, modelesCouncil } = await conseilEnAttente(mosaique)
+      await chat.type('Pièce à relire')
+      await joindreTexte()
+      if (mosaique) await chat.click('.chat-mosaic-window-close')
+      else await chat.click('[data-conversation-id="B"] .conv-pick')
+      await refuser()
+      expect(chat.container.textContent).not.toContain(motif)
+      if (!mosaique) await chat.type('Texte de B')
+      await chat.click('[data-conversation-id="A"] .conv-pick')
+      expect(chat.textarea().value).toBe('Pièce à relire')
+      expect(chat.container.querySelector('.composer')?.textContent).toContain(motif)
+      await chat.type('')
+      await chat.click(recuperer)
+      expect(chat.container.querySelector('.pending .attachment-name')?.textContent).toBe(
+        'avis.txt'
       )
       expect(chat.textarea().value).toBe('')
-      expect(chat.container.textContent).not.toContain(motif)
-      expect(api.conversationSetModel).not.toHaveBeenCalled()
-    })
-
-    it('ne remplace pas le texte saisi pendant la vérification', async () => {
-      const { refuser, pilotChat } = await conseilEnAttente(mosaique)
-      await chat.type('Brouillon plus récent')
-      await refuser()
-      expect(chat.textarea().value).toBe('Brouillon plus récent')
-      expect(chat.container.textContent).not.toContain(motif)
-      expect(chat.container.querySelectorAll('.msg.user')).toHaveLength(1)
+      await chat.click('.pending .attachment-chip button')
+      modelesCouncil.mockResolvedValue(compatibles.filter((m) => m !== compatibles[5]))
+      await chat.click(recuperer)
+      expect(chat.textarea().value).toBe(saisie)
+      expect(menus().map((m) => m.value)).toEqual([catalogue[1].id, '', catalogue[3].id])
       expect(pilotChat).toHaveBeenCalledTimes(1)
+      if (!mosaique) {
+        await chat.click('[data-conversation-id="B"] .conv-pick')
+        expect(chat.textarea().value).toBe('Texte de B')
+        expect(chat.container.textContent).not.toContain(motif)
+      }
     })
 
     it('compte le contexte de @run:a au clic et à Entrée, sans modifier la saisie ni les choix', async () => {
@@ -306,6 +358,84 @@ describe('Conseil dans le véritable champ du chat', () => {
         )
       }
     )
+  })
+
+  it('un conseil non enregistré laisse le tour récupéré actif et rend les trois choix', async () => {
+    const { terminer, api, resumePilotChat, pilotChat } = await conseilEnAttente(false)
+    api.pilotChatActive = vi.fn().mockResolvedValue({ active: true })
+    await terminer({
+      ok: false,
+      cancelled: false,
+      turnId: 'refus',
+      error: motif,
+      councilNonEnregistre: true
+    })
+    expect(chat.textarea().value).toBe(saisie)
+    expect(menus().map((m) => m.value)).toEqual([catalogue[1].id, catalogue[5].id, catalogue[3].id])
+    expect(explication()).toContain(motif)
+    expect(chat.container.querySelectorAll('.msg.user')).toHaveLength(1)
+    expect(chat.container.querySelectorAll('.msg.assistant')).toHaveLength(1)
+    expect(chat.container.querySelectorAll(relances)).toHaveLength(0)
+    expect(chat.container.querySelector('[data-testid="composer-stop"]')).not.toBeNull()
+    expect(bouton().disabled).toBe(true)
+    await entree()
+    expect(api.markResponseDisplayed).not.toHaveBeenCalled()
+    expect(api.injectDirective).not.toHaveBeenCalled()
+    expect(resumePilotChat).not.toHaveBeenCalled()
+    expect(pilotChat).toHaveBeenCalledTimes(1)
+  })
+
+  it('ne reprend pas un conseil accepté puis arrêté', async () => {
+    const { terminer, resumePilotChat, pilotChat } = await conseilEnAttente(false)
+    await terminer({ ok: true, cancelled: true, turnId: 'arrete' })
+    expect(chat.container.querySelectorAll('.msg.user')).toHaveLength(2)
+    expect(chat.textarea().value).toBe('')
+    const reprise = '[data-mode="reprise"]'
+    if (chat.container.querySelector(reprise)) await chat.click(reprise)
+    expect.soft(resumePilotChat).not.toHaveBeenCalled()
+    expect(pilotChat).toHaveBeenCalledTimes(1)
+    expect(chat.container.querySelectorAll(relances)).toHaveLength(0)
+  })
+
+  it.each(['cancelled', 'failed', 'interrupted'])(
+    'réouverture (%s) : seule la demande ordinaire suivante peut être reprise',
+    async (status) => {
+      const reponse = {
+        role: 'assistant',
+        status,
+        content: 'Réponse partielle',
+        parts: [{ kind: 'text', text: 'Réponse partielle' }]
+      }
+      const messages = [{ role: 'user', content: saisie }, reponse]
+      const resumePilotChat = vi.fn().mockResolvedValue({ ok: true })
+      const { pilotChat } = await ouvrir({
+        conversation: vi.fn(async (id: string) => conversation(id, id === 'A' ? messages : [])),
+        conversations: vi.fn().mockResolvedValue([conversation('A', messages), conversation('B')]),
+        resumePilotChat
+      })
+      expect(chat.container.querySelector('.msg.assistant')?.textContent).toContain(
+        'Réponse partielle'
+      )
+      expect(chat.container.querySelectorAll(relances)).toHaveLength(0)
+      await chat.click('[data-conversation-id="B"] .conv-pick')
+      messages.push(historique[0], { ...reponse })
+      await chat.click('[data-conversation-id="A"] .conv-pick')
+      expect(chat.container.querySelectorAll('.msg.assistant')).toHaveLength(2)
+      expect(chat.container.querySelector('.msg.assistant')?.querySelector(relances)).toBeNull()
+      await chat.click('[data-mode="reprise"]')
+      expect(resumePilotChat).toHaveBeenCalledExactlyOnceWith('A')
+      expect(pilotChat).not.toHaveBeenCalled()
+    }
+  )
+
+  it('une panne après transmission reste inscrite, sans action de relance ordinaire', async () => {
+    const { terminer, pilotChat } = await conseilEnAttente(false)
+    await terminer(Promise.reject(new Error('Panne de transmission')))
+    expect(chat.textarea().value).toBe('')
+    expect(menus()).toHaveLength(0)
+    expect(chat.container.querySelectorAll('.msg.user')).toHaveLength(2)
+    expect(chat.container.querySelectorAll(relances)).toHaveLength(0)
+    expect(pilotChat).toHaveBeenCalledTimes(1)
   })
 
   it.each(['[data-mode="reprise"]', '.msg-error-action'])(

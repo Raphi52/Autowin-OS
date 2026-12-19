@@ -3,6 +3,7 @@
  * ne doit exporter que des composants (règle react-refresh). Déplacement à l'identique.
  */
 import type { Msg } from './chat-view-types'
+import { questionCouncil } from '../../../shared/council'
 import { groupAssistantActivity, type ChatPart } from './chat-view-model'
 import { optionsRepondues, parseAskDecision, type AskDecision } from './ask-choices'
 import { normaliserPrompt, promptsDesBoutons } from './bouton-prompt-html'
@@ -50,12 +51,23 @@ export function finDuRaisonnementRelaye(messages: Msg[], index: number): number 
   return undefined
 }
 
-export function lastUserPromptBefore(messages: Msg[], index: number): string | undefined {
+/** Une réponse reste liée à sa demande même si le fil a reçu d'autres messages depuis. */
+export function demandeDeLaReponse(
+  messages: Msg[],
+  index: number
+): { texte: string; conseil: boolean } | undefined {
   for (let i = index - 1; i >= 0; i -= 1) {
     const candidate = messages[i]
-    if (candidate.role === 'user') return candidate.content || undefined
+    if (candidate.role === 'user')
+      return { texte: candidate.content, conseil: questionCouncil(candidate.content) !== undefined }
   }
   return undefined
+}
+
+export function lastUserPromptBefore(messages: Msg[], index: number): string | undefined {
+  const demande = demandeDeLaReponse(messages, index)
+  // Les actions « Renvoyer » et « Reprendre en précisant » ne portent pas les trois choix.
+  return demande?.conseil ? undefined : demande?.texte || undefined
 }
 
 /**

@@ -199,6 +199,10 @@ export interface ComposerDraft {
     motif?: string
   }
 }
+export type ConseilEnAttente = NonNullable<ComposerDraft['refusCouncil']> & {
+  fil: string
+  saisie: string
+}
 export type SendOptions = {
   council?: import('../../../shared/council').MembreCouncil[]
   keepComposerDraft?: boolean

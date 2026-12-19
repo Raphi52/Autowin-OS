@@ -15,7 +15,7 @@
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
 import { matchSlashCommands, parseBtw, type SlashCommand } from './chat-view-model'
-import { Council } from './Council'
+import { Council, ConseilsEnAttente } from './Council'
 import type { ComposerDraft } from './chat-view-types'
 import { questionCouncil, type MembreCouncil } from '../../../shared/council'
 import { useTextes } from '../textes'
@@ -789,6 +789,12 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
               {tFil('saisie.ultrathink')}
             </span>
           ) : null}
+          {props.brouillonCouncil && (
+            <ConseilsEnAttente
+              fil={props.brouillonCouncil}
+              champOccupe={input.length > 0 || props.attachmentCount > 0}
+            />
+          )}
           {question !== undefined && (
             <Council
               key={refusCouncil?.turnId ?? props.brouillonCouncil}

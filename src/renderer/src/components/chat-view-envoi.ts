@@ -56,6 +56,7 @@ export type ToursEtEnvoiCtx = {
   compactionEnAttenteRef: React.RefObject<Set<string>>
   composerDraftKeyRef: React.RefObject<string>
   composerDraftsRef: React.RefObject<Map<string, import('./chat-view-types').ComposerDraft>>
+  conserverConseil: (conseil: import('./chat-view-types').ConseilEnAttente) => void
   composerRef: React.RefObject<import('./ChatComposer').ChatComposerHandle | null>
   composerSelectionGenerationRef: React.RefObject<number>
   choixDeCreationDuFil: () => import('./chat-view-modele').ChoixDeCreation
@@ -436,6 +437,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       if (conseil && res.councilNonEnregistre) {
         etat = 'non-enregistre'
         etapes.rendreCouncil(ctx, convId, previousMessagesForTarget, {
+          apercu: history,
+          tourActif: await etapes.tourActifApresRefus(convId),
           saisie,
           brouillon,
           membres: envoi.keepComposerDraft ? undefined : options?.council,
@@ -468,7 +471,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
             reprise,
             origine
           )
-        relacherApresLeVerrou(ctx, convId)
+        if (etat !== 'non-enregistre' || !ctx.busyConversationsRef.current.has(convId))
+          relacherApresLeVerrou(ctx, convId)
       }
     }
   }

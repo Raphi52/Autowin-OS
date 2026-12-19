@@ -1,3 +1,4 @@
+import { createContext, useMemo, useState } from 'react'
 import { questionCouncil } from '../../../shared/council'
 import { memoriserBrouillon } from './brouillons-persistes'
 import {
@@ -8,7 +9,8 @@ import {
   MAX_ATTACHMENTS_BYTES
 } from './chat-view-outils'
 import { encodeAttachment } from './chat-attachments'
-import type { ComposerDraft, ChatAttachment } from './chat-view-types'
+import type { ComposerDraft, ChatAttachment, ConseilEnAttente } from './chat-view-types'
+import { useRappelStable } from './dernier-rendu'
 import type { ChatComposerHandle } from './ChatComposer'
 
 // Fonctions extraites de ChatView.tsx telles quelles : chacune reçoit en premier argument les valeurs
@@ -31,6 +33,38 @@ export type BrouillonsCtx = {
   ) => void
   setDraftError: (key: string, error: string | null) => void
   setDraftsVersion: React.Dispatch<React.SetStateAction<number>>
+}
+
+type ConseilsEnAttente = {
+  refus: ConseilEnAttente[]
+  conserver: (conseil: ConseilEnAttente) => void
+  recuperer: (conseil: ConseilEnAttente) => void
+}
+
+export const ConseilsEnAttenteContext = createContext<ConseilsEnAttente | null>(null)
+
+/** Une frappe, un envoi ou un changement de fil peut remplacer le brouillon. Les questions
+ * refusées restent à part tant qu'on ne les a pas récupérées dans leur propre champ. */
+export function useConseilsEnAttente(
+  lire: BrouillonsCtx['getComposerDraft'],
+  ecrire: (id: string, texte: string, refus: ComposerDraft['refusCouncil']) => void
+): ConseilsEnAttente {
+  const [refus, modifier] = useState<ConseilEnAttente[]>([])
+  const recuperer = useRappelStable((conseil: ConseilEnAttente) => {
+    const { fil, saisie, turnId, membres, motif } = conseil
+    const actuel = lire(fil)
+    if (actuel.input || actuel.attachments.length || !refus.includes(conseil)) return
+    ecrire(fil, saisie, { turnId, membres, motif })
+    modifier((liste) => liste.filter((c) => c !== conseil))
+  })
+  return useMemo(
+    () => ({
+      refus,
+      recuperer,
+      conserver: (conseil: ConseilEnAttente) => modifier((liste) => [...liste, conseil])
+    }),
+    [refus, recuperer]
+  )
 }
 
 export function setDraftInput(

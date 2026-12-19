@@ -15,8 +15,12 @@ import { registerDiarisationIpc } from './diarisation'
 import { app, shell, ipcMain } from 'electron'
 import { join } from 'path'
 import { execFileSync } from 'node:child_process'
-import { createRunPilotChat } from '../chat/run-pilot-chat'
-import { catalogueCouncil } from '../chat/council-tour'
+import {
+  createRunPilotChat,
+  refusCouncilNonEnregistre,
+  type RunPilotChat
+} from '../chat/run-pilot-chat'
+import { catalogueCouncil, viseCouncil } from '../chat/council-tour'
 import { creerAvisAvantTour } from '../chat/avis-avant-tour'
 import { buildContinuationProviderHistory } from '../chat/chat-continuation'
 import { type SuiviDuPlan } from '../runs/relaunch-resumable-run'
@@ -68,6 +72,23 @@ import type {
   SuiviDesPlans,
   SuiviGitApresFil
 } from './chat-boites'
+
+export function enregistrerEnvoiChat(
+  activeChatTurns: ContexteIpcChat['activeChatTurns'],
+  runPilotChat: RunPilotChat
+): void {
+  ipcMain.handle('os:pilotChat', (event, messages, conversationId) => {
+    assertTrustedRendererSender(event, 'PilotChat')
+    // L'écran peut encore ignorer le tour repris. Aucun deuxième appel sur sa session.
+    if (typeof conversationId === 'string' && activeChatTurns.isRecovering(conversationId)) {
+      const motif =
+        'Un tour repris après le redémarrage tourne encore dans cette conversation : attends sa fin ou arrête-le avant d’envoyer un nouveau message.'
+      if (Array.isArray(messages) && viseCouncil(messages)) return refusCouncilNonEnregistre(motif)
+      throw new Error(motif)
+    }
+    return runPilotChat(event.sender, messages, conversationId)
+  })
+}
 
 // Extrait tel quel d’index.ts (lot 5) : l’enregistrement des IPC du chat pesait ~3 500 lignes
 // du démarrage. Le corps est INCHANGÉ ; l’état du module principal arrive par `ctx`. Les `let` du
@@ -259,21 +280,7 @@ export function registerChatIpc(ctx: ContexteIpcChat): SuiviDuPlan {
     dossierDesCopiesDeFil
   })
 
-  ipcMain.handle('os:pilotChat', (event, messages, conversationId) => {
-    assertTrustedRendererSender(event, 'PilotChat')
-    /*
-     * UN SEUL AGENT PAR FIL, même après un redémarrage (2026-10-11) : un tour repris
-     * attend encore son CLI survivant. En lancer un second ouvrirait un deuxième `claude --resume`
-     * sur la même session. L'écran route déjà la saisie en orientation pendant ce temps ; ce refus
-     * est le filet si un envoi passe quand même (écran pas encore réconcilié).
-     */
-    if (typeof conversationId === 'string' && activeChatTurns.isRecovering(conversationId)) {
-      throw new Error(
-        'Un tour repris après le redémarrage tourne encore dans cette conversation : attends sa fin ou arrête-le avant d’envoyer un nouveau message.'
-      )
-    }
-    return runPilotChat(event.sender, messages, conversationId)
-  })
+  enregistrerEnvoiChat(activeChatTurns, runPilotChat)
   ipcMain.handle('os:pilotChat:resume', (event, rawConversationId: unknown) => {
     assertTrustedRendererSender(event, 'ResumePilotChat')
     const conversationId = guardString(rawConversationId, 'conversationId')
