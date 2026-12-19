@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from 'vitest'
 import { chargeDuTour, recevoirLeRefus } from './chat-view-envoi-etapes'
+import { patchLast } from './chat-view-fil'
 import { deciderRelanceAuto } from './chat-auto-mode'
 import { agent, humain, monterLeBanc, piece } from './chat-view-envoi.harness'
 
@@ -13,6 +14,100 @@ const council = [
 ]
 const question = '/council Que retenir de ce document ?'
 const pieces = [piece('projet.txt')]
+
+it('rattache une seule fois la suite reçue par patchLast au calcul repris pendant le refus', async () => {
+  const reprise = { status: 'streaming', done: false, turnId: 'repris' }
+  const file = [{ id: 1, text: 'Ensuite' }]
+  const drainerApresVerrou = vi.fn()
+  const b = monterLeBanc({
+    saisie: question,
+    fils: { c1: [humain('Calcul'), agent('En cours', reprise)] },
+    ctx: { drainerApresVerrou },
+    api: {
+      pilotChatActive: async () => ({ active: true }),
+      pilotChat: async () => {
+        patchLast(b.ctx, 'c1', (m) => {
+          m.parts.push({ kind: 'text', text: 'Suite du calcul' })
+        })
+        b.ctx.queueRef.current.set('c1', file)
+        b.ctx.drainApresVerrouRef.current.add('c1')
+        return { ok: false, councilNonEnregistre: true, turnId: 'refus', error: 'Indisponible' }
+      }
+    }
+  })
+  try {
+    await b.monter()
+    await b.hook.send(undefined, { council })
+    const fil = b.ctx.liveMessagesRef.current.get('c1')
+    expect(fil).toHaveLength(2)
+    expect(fil).toEqual([
+      humain('Calcul'),
+      agent('En cours', {
+        ...reprise,
+        parts: [
+          { kind: 'text', text: 'En cours' },
+          { kind: 'text', text: 'Suite du calcul' }
+        ]
+      })
+    ])
+    expect(b.ctx.busyConversationsRef.current.has('c1')).toBe(true)
+    expect(b.ctx.queueRef.current.get('c1')).toEqual(file)
+    expect(drainerApresVerrou).not.toHaveBeenCalled()
+    expect(b.ctx.sendLocksRef.current.size).toBe(0)
+  } finally {
+    await b.demonter()
+  }
+})
+
+it('garde une vraie demande identique et sa réponse si le fil a été remplacé', async () => {
+  const vraiFil = [humain(question), agent('Réponse enregistrée', { turnId: 'existant' })]
+  const b = monterLeBanc({
+    saisie: question,
+    api: {
+      pilotChat: async () => {
+        b.ctx.liveMessagesRef.current.set('c1', structuredClone(vraiFil))
+        return { ok: false, councilNonEnregistre: true, turnId: 'refus' }
+      }
+    }
+  })
+  try {
+    await b.monter()
+    await b.hook.send(undefined, { council })
+    expect(b.ctx.liveMessagesRef.current.get('c1')).toEqual(vraiFil)
+  } finally {
+    await b.demonter()
+  }
+})
+
+it('rend le conseil si la préparation échoue après création et avant ouverture du fil', async () => {
+  const pilotChat = vi.fn()
+  const setDraftInput = vi.fn()
+  const poserCompteArme = vi.fn().mockRejectedValue(new Error('Compte indisponible'))
+  const b = monterLeBanc({
+    actif: null,
+    saisie: question + '  ',
+    ctx: { poserCompteArme, setDraftInput },
+    api: { pilotChat }
+  })
+  try {
+    await b.monter()
+    const origine = b.ctx.composerDraftKeyRef.current
+    await b.hook.send(undefined, { council })
+    expect(poserCompteArme).toHaveBeenCalledWith('neuf')
+    expect(setDraftInput).toHaveBeenLastCalledWith(origine, question + '  ', {
+      refus: {
+        membres: council,
+        turnId: expect.any(String),
+        motif: expect.stringContaining('Compte indisponible')
+      }
+    })
+    expect(b.ctx.liveMessagesRef.current.has('neuf')).toBe(false)
+    expect(b.ctx.sendLocksRef.current.size).toBe(0)
+    expect(pilotChat).not.toHaveBeenCalled()
+  } finally {
+    await b.demonter()
+  }
+})
 
 it('retire uniquement la tentative refusée même si le fil a été relu avant la réponse', async () => {
   const precedents = [

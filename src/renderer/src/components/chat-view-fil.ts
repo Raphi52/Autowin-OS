@@ -434,8 +434,12 @@ export function publierFil(ctx: FilCtx, conversationId: string | null, fil: Msg[
   }
 }
 
+/** Identité locale des aperçus /council. Une réponse relue du disque, même
+ * identique, n'est jamais un aperçu. Rien à transmettre ou à persister. */
+export const apercusCouncil = new WeakMap<Msg, symbol>()
+
 export function patchLast(
-  ctx: FilCtx,
+  ctx: Pick<FilCtx, 'liveMessagesRef' | 'publierFil'>,
   conversationId: string,
   fn: (m: AsstMsg) => void,
   /**
@@ -475,7 +479,9 @@ export function patchLast(
   // un tour (annule / echoue / termine) : un quatrieme site futur l'oublierait. Un tour `done` ne
   // laisse aucune action « en cours » — sinon l'indicateur tourne indefiniment et le bouton
   // « Reprendre » n'apparait qu'apres un redemarrage de l'app.
+  const tentative = apercusCouncil.get(next[cible])
   next[cible] = settleIfDone(copy) as AsstMsg
+  if (tentative) apercusCouncil.set(next[cible], tentative)
   liveMessagesRef.current.set(conversationId, next)
   publierFil(conversationId, next)
 }

@@ -24,8 +24,14 @@ describe('ChatView composer resilience', () => {
     expect(send).toMatch(
       /let etat[^=]*= 'preparation'[\s\S]*?try \{[\s\S]*?await refreshRuntimeIdentity\(\)/
     )
-    expect(send).toMatch(
-      /catch \(error\) \{\s*if \(etat === 'preparation'\)\s*etapes\.rendreLaDemande\(/
+    const preparation = send.match(
+      /catch \(error\) \{\s*if \(etat === 'preparation'\) \{([\s\S]*?)\} else if \(etat === 'transmis'/
+    )?.[1]
+    expect(preparation).toMatch(
+      /if \(tentative\) \{\s*etapes\.rendreCouncil\([\s\S]*?saisie,\s*brouillon,\s*membres,[\s\S]*?motif: texteFil\('envoi.impossible'/
+    )
+    expect(preparation).toContain(
+      'else etapes.rendreLaDemande(ctx, envoi, { value, precedents, convId }, error)'
     )
     const remise = source.match(/export function rendreLaDemande\([\s\S]*?\n\}/)?.[0]
     expect(remise).toMatch(/setDraftInput\(\s*sendDraftKey,/)
@@ -35,19 +41,20 @@ describe('ChatView composer resilience', () => {
 
   it('rend un conseil non enregistré avant tout traitement des échecs de tour', () => {
     expect(send).toMatch(
-      /if \(conseil && res\.councilNonEnregistre\) \{\s*etat = 'non-enregistre'\s*etapes\.rendreCouncil\(ctx, convId, previousMessagesForTarget, [\s\S]*?\)\s*return\s*\}/
+      /if \(tentative && res\.councilNonEnregistre\) \{\s*etat = 'non-enregistre'\s*etapes\.rendreCouncil\(ctx, convId, previousMessagesForTarget, [\s\S]*?\)\s*return\s*\}/
     )
     expect(send.indexOf('etapes.rendreCouncil(')).toBeLessThan(
       send.indexOf('etapes.recevoirLeRefus(')
     )
     const remise = source.match(/export function rendreCouncil\([\s\S]*?\n\}/)?.[0]
-    expect(remise).toContain('ctx.publierFil(id, precedents)')
-    expect(remise).toContain('ctx.setDraftInput(id, saisie, { turnId, membres, motif })')
+    expect(remise).toContain('ctx.publierFil(id, fil)')
+    expect(remise).toContain('ctx.conserverConseil({ fil: id, saisie, turnId, membres, motif })')
+    expect(remise).toContain('ctx.setDraftInput(id, saisie, { refus: { turnId, membres, motif } })')
   })
 
   it('ne traite la panne et ne clôt le tour que si la demande reste transmise', () => {
     expect(send).toMatch(
-      /await window\.api\.conversationsCreate\([\s\S]*?etat = 'transmis'[\s\S]*?await window\.api\.pilotChat\(/
+      /await window\.api\.conversationsCreate\([\s\S]*?if \(!conseil\) etat = 'transmis'[\s\S]*?etapes\.chargeDuTour\([\s\S]*?if \(conseil\) etat = 'transmis'\s*const res = await window\.api\.pilotChat\(charge, convId\)/
     )
     expect(send).toMatch(/if \(etat === 'transmis' && convId\) etapes\.noterLaPanne\(/)
     expect(send).toMatch(

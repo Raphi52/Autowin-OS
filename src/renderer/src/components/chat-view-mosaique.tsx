@@ -1,4 +1,5 @@
-import type { ChatAttachment } from './chat-view-types'
+import type { ChatAttachment, ComposerDraft } from './chat-view-types'
+import { questionCouncil } from '../../../shared/council'
 import { useRef, useMemo, useCallback, useState, useEffect, useLayoutEffect } from 'react'
 import { type ChatComposerHandle, ChatComposer } from './ChatComposer'
 import {
@@ -67,7 +68,7 @@ export type RenduMosaiqueCtx = {
   depotPresent: boolean
   draftsVersion: number
   fermerFenetreMosaique: (id: string) => void
-  getComposerDraft: (key: string) => import('./chat-view-types').ComposerDraft
+  getComposerDraft: (key: string) => ComposerDraft
   interruptingConversations: Set<string>
   mentionSources: import('./chat-mentions').MentionSources
   messages: import('./chat-view-types').Msg[]
@@ -93,7 +94,7 @@ export type RenduMosaiqueCtx = {
       current: import('./chat-view-types').ChatAttachment[]
     ) => import('./chat-view-types').ChatAttachment[]
   ) => void
-  setDraftInput: (key: string, value: string) => void
+  setDraftInput: (key: string, value: string, conseil?: ComposerDraft['conseil']) => void
   setOpenImage: React.Dispatch<React.SetStateAction<{ src: string; name: string } | null>>
   skillCommands: import('./chat-view-model').SlashCommand[]
   stopPilotTurn: (cible?: string | undefined) => void
@@ -245,7 +246,9 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
     // ChatView, donc la mémoïser exactement revenait à la recalculer à chaque rendu. La fenêtre ne
     // redessine sa saisie que quand `signatureComposerMosaique` (qui porte `draftsVersion`) change.
     const brouillon = getComposerDraft(id)
-    const avecConseil = brouillon.refusCouncil || ctx.conseilsEnAttente?.some((c) => c.fil === id)
+    const avecConseil =
+      questionCouncil(brouillon.input) !== undefined ||
+      ctx.conseilsEnAttente?.some((c) => c.fil === id)
     const fichiers = brouillon.attachments
     return (
       <ChatComposer
@@ -262,7 +265,7 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
         ghostRecommendation={ghostDuFil(mosaicFils[id] ?? [], depotPresent)}
         propositionsSuite={propositionsDuFil(mosaicFils[id] ?? [], depotPresent)}
         placeholderPendantTour={occupe}
-        onDraftInput={(value) => setDraftInput(id, value)}
+        onDraftInput={(value, conseil) => setDraftInput(id, value, conseil)}
         onDraftPresence={() => {}}
         onBtw={() => {
           const parsed = parseBtw(getComposerDraft(id).input)

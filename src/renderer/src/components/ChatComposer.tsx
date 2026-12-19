@@ -16,6 +16,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
 import { matchSlashCommands, parseBtw, type SlashCommand } from './chat-view-model'
 import { Council, ConseilsEnAttente } from './Council'
+import { NEW_DRAFT_KEY } from './chat-view-outils'
 import type { ComposerDraft } from './chat-view-types'
 import { questionCouncil, type MembreCouncil } from '../../../shared/council'
 import { useTextes } from '../textes'
@@ -168,7 +169,7 @@ function IconeTranscription(): React.JSX.Element {
 
 export interface ChatComposerHandle {
   /** Impose une valeur (brouillon rechargé, préremplissage) sans passer par un rendu du parent. */
-  setInput: (value: string, refus?: ComposerDraft['refusCouncil']) => void
+  setInput: (value: string, conseil?: ComposerDraft['conseil']) => void
   focus: () => void
   /** Focus + caret placé (`-1` = fin du texte). */
   focusAt: (caret: number) => void
@@ -196,7 +197,7 @@ export interface ChatComposerProps {
   propositionsSuite?: readonly PropositionSuite[]
   placeholderPendantTour: boolean
   /** Chaque frappe : le parent écrit son brouillon. Ne doit PAS re-rendre le parent. */
-  onDraftInput: (value: string) => void
+  onDraftInput: (value: string, conseil?: ComposerDraft['conseil']) => void
   /** Bascule vide ↔ non-vide seulement : la home en dépend, pas chaque caractère. */
   onDraftPresence: (present: boolean) => void
   /** True si le texte est un `/btw` déjà traité — le composer n'envoie alors pas. */
@@ -267,7 +268,7 @@ function ajusterHauteurChamp(champ: HTMLTextAreaElement): void {
 export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
   function ChatComposer(props, ref): React.JSX.Element {
     const [input, setInput] = useState(props.brouillonInitial?.input ?? '')
-    const [refusCouncil, setRefusCouncil] = useState(props.brouillonInitial?.refusCouncil)
+    const [conseil, setConseil] = useState(props.brouillonInitial?.conseil)
     // Les textes de la zone de saisie suivent la langue de Settings · Interface.
     const { t } = useTextes()
     const { t: tFil } = useTextesChatFil()
@@ -324,7 +325,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
     /** `tape` : vrai seulement pour la frappe au clavier dans le champ. */
     function pousserTexte(value: string, tape = false): void {
       suivreUltrathink(value, tape)
-      if (refusCouncil && questionCouncil(value) === undefined) setRefusCouncil(undefined)
+      if (conseil && questionCouncil(value) === undefined) setConseil(undefined)
       setInput(value)
       props.onDraftInput(value)
     }
@@ -459,9 +460,9 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
     // fix-ok: ChatComposer.tsx — insererAuCurseur lisait insererSansEffacer avant sa déclaration (eslint 244:44)
     useImperativeHandle(ref, () => ({
       // Texte posé par l'écran (brouillon rendu, suite proposée) : jamais de la frappe.
-      setInput: (value, refus) => {
+      setInput: (value, conseil) => {
         suivreUltrathink(value, false)
-        setRefusCouncil(refus)
+        setConseil(conseil)
         setInput(value)
       },
       focus: () => inputRef.current?.focus(),
@@ -789,16 +790,21 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
               {tFil('saisie.ultrathink')}
             </span>
           ) : null}
-          {props.brouillonCouncil && (
+          {props.brouillonCouncil !== undefined && (
             <ConseilsEnAttente
-              fil={props.brouillonCouncil}
+              fil={props.brouillonCouncil ?? NEW_DRAFT_KEY}
               champOccupe={input.length > 0 || props.attachmentCount > 0}
             />
           )}
           {question !== undefined && (
             <Council
-              key={refusCouncil?.turnId ?? props.brouillonCouncil}
-              refusPrecedent={refusCouncil}
+              key={conseil?.refus?.turnId ?? props.brouillonCouncil}
+              conseil={conseil}
+              choisir={(choix) => {
+                const suivant = { ...conseil, choix }
+                setConseil(suivant)
+                props.onDraftInput(input, suivant)
+              }}
               conversationId={props.brouillonCouncil ?? undefined}
               longueurQuestion={
                 question.length + contexteDesMentions(question, props.mentionSources).length

@@ -157,7 +157,7 @@ export type ToursEtEnvoiCtx = {
     ) => import('./chat-view-types').ChatAttachment[]
   ) => void
   setDraftError: (key: string, error: string | null) => void
-  setDraftInput: (key: string, value: string, refus?: ComposerDraft['refusCouncil']) => void
+  setDraftInput: (key: string, value: string, conseil?: ComposerDraft['conseil']) => void
   setHasNewActivity: React.Dispatch<React.SetStateAction<boolean>>
   setQuotaHebdoConnu: React.Dispatch<React.SetStateAction<boolean>>
   setScrolledAwayFromTail: React.Dispatch<React.SetStateAction<boolean>>
@@ -344,9 +344,12 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       ? (liveMessagesRef.current.get(sourceConversationId) ?? [])
       : messages
     let previousMessagesForTarget = precedents
-    etapes.afficherLaDemande(ctx, envoi, value, precedents, options?.automatique)
+    const tentative = conseil ? Symbol('conseil en attente') : undefined
+    etapes.afficherLaDemande(ctx, envoi, value, precedents, options?.automatique, tentative)
     // Chaque frappe remplace l'objet, même si on efface ensuite le nouveau texte.
-    const apresEnvoi = composerDraftsRef.current.get(sendDraftKey)
+    const membres = envoi.keepComposerDraft ? undefined : options?.council
+    let cleConseil = sendDraftKey
+    let brouillon = composerDraftsRef.current.get(sendDraftKey)
 
     try {
       // Le message part dans le fil OU IL A ETE ECRIT : plus aucun tri ne le deplace vers un fil
@@ -380,16 +383,19 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         const shouldAdoptCreatedConversation =
           activeRef.current === null &&
           composerDraftKeyRef.current === sendDraftKey &&
-          (!conseil || composerDraftsRef.current.get(sendDraftKey) === apresEnvoi) &&
+          (!conseil || composerDraftsRef.current.get(sendDraftKey) === brouillon) &&
           composerSelectionGenerationRef.current === sendSelectionGeneration
         sendLocksRef.current.add(convId)
         sendLocksRef.current.delete(sendLockKey)
         previousMessagesForTarget = liveMessagesRef.current.get(convId) ?? []
+        cleConseil = convId
+        brouillon = composerDraftsRef.current.get(convId)
         if (shouldAdoptCreatedConversation) {
           activeRef.current = c.id
           setActiveId(c.id)
           composerDraftKeyRef.current = c.id
-          composerDraftsRef.current.set(c.id, { input: '', attachments: [], error: null })
+          brouillon = { input: '', attachments: [], error: null }
+          composerDraftsRef.current.set(c.id, brouillon)
           adopterPanneauDuFilNeuf(c.id)
         } else if (conseil && activeRef.current === null) {
           publierFil(null, precedents)
@@ -415,33 +421,34 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         previousMessagesForTarget,
         value,
         outgoingAttachments,
-        options?.automatique
+        options?.automatique,
+        tentative
       )
       liveMessagesRef.current.set(convId, history)
       publierFil(convId, history)
       setConversationBusy(convId, true)
-      const brouillon = composerDraftsRef.current.get(convId)
-      etat = 'transmis'
+      // L'envoi ordinaire garde son traitement des pannes dès l'affichage dans le fil.
+      // Le conseil est encore récupérable tant que sa préparation peut échouer.
+      if (!conseil) etat = 'transmis'
       ancre = etapes.ancreDeCopie(previousMessagesForTarget)
-      const res = await window.api.pilotChat(
-        etapes.chargeDuTour(
-          history,
-          outgoingAttachments,
-          contenuCouncil ?? ctx.mentionSourcesRef.current,
-          options?.council,
-          conseil &&
-            (options?.automatique || options?.redemarrage === 'auto' || !!options?.suiteDuModeAuto)
-        ),
-        convId
+      const charge = etapes.chargeDuTour(
+        history,
+        outgoingAttachments,
+        contenuCouncil ?? ctx.mentionSourcesRef.current,
+        options?.council,
+        conseil &&
+          (options?.automatique || options?.redemarrage === 'auto' || !!options?.suiteDuModeAuto)
       )
-      if (conseil && res.councilNonEnregistre) {
+      if (conseil) etat = 'transmis'
+      const res = await window.api.pilotChat(charge, convId)
+      if (tentative && res.councilNonEnregistre) {
         etat = 'non-enregistre'
         etapes.rendreCouncil(ctx, convId, previousMessagesForTarget, {
-          apercu: history,
+          tentative,
           tourActif: await etapes.tourActifApresRefus(convId),
           saisie,
           brouillon,
-          membres: envoi.keepComposerDraft ? undefined : options?.council,
+          membres,
           turnId: res.turnId,
           motif: res.error
         })
@@ -450,9 +457,20 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       if (!res.ok || res.cancelled)
         reprise = etapes.recevoirLeRefus(ctx, convId, res, tentatives, ancre)
     } catch (error) {
-      if (etat === 'preparation')
-        etapes.rendreLaDemande(ctx, envoi, { value, precedents, convId }, error)
-      else if (etat === 'transmis' && convId) etapes.noterLaPanne(ctx, convId, error)
+      if (etat === 'preparation') {
+        if (tentative) {
+          etapes.rendreCouncil(ctx, cleConseil, previousMessagesForTarget, {
+            tentative,
+            tourActif: false,
+            saisie,
+            brouillon,
+            membres,
+            turnId: crypto.randomUUID(),
+            motif: texteFil('envoi.impossible', { raison: etapes.texteDErreur(error) })
+          })
+          if (!sourceConversationId) publierFil(null, precedents)
+        } else etapes.rendreLaDemande(ctx, envoi, { value, precedents, convId }, error)
+      } else if (etat === 'transmis' && convId) etapes.noterLaPanne(ctx, convId, error)
       else throw error
     } finally {
       sendLocksRef.current.delete(sendLockKey)

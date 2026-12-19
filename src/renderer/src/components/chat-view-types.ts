@@ -192,14 +192,18 @@ export interface ComposerDraft {
   input: string
   attachments: ChatAttachment[]
   error: string | null
-  /** Rattaché à ce brouillon seulement, jamais aux réglages du fil. */
-  refusCouncil?: {
-    turnId: string
-    membres: import('../../../shared/council').MembreCouncil[]
-    motif?: string
+  /** Les trois sièges suivent le texte, y compris quand une fenêtre de mosaïque est fermée. */
+  conseil?: {
+    refus?: RefusCouncil
+    choix?: string[]
   }
 }
-export type ConseilEnAttente = NonNullable<ComposerDraft['refusCouncil']> & {
+type RefusCouncil = {
+  turnId: string
+  membres: import('../../../shared/council').MembreCouncil[]
+  motif?: string
+}
+export type ConseilEnAttente = RefusCouncil & {
   fil: string
   saisie: string
 }

@@ -774,8 +774,8 @@ export function ChatView({
       setDraftsVersion
     }
   }
-  function setDraftInput(key: string, value: string, refus?: ComposerDraft['refusCouncil']): void {
-    return brouillons.setDraftInput(ctxBrouillons(), key, value, refus)
+  function setDraftInput(key: string, value: string, conseil?: ComposerDraft['conseil']): void {
+    return brouillons.setDraftInput(ctxBrouillons(), key, value, conseil)
   }
   const conseilsEnAttente = brouillons.useConseilsEnAttente(getComposerDraft, setDraftInput)
   function setDraftAttachments(
@@ -1314,7 +1314,7 @@ export function ChatView({
    */
   useEffect(() => {
     const restaure = getComposerDraft(composerDraftKeyRef.current)
-    if (restaure.input) composerRef.current?.setInput(restaure.input, restaure.refusCouncil)
+    if (restaure.input) composerRef.current?.setInput(restaure.input, restaure.conseil)
   }, [convViewMode])
   const brancherLeChatAuMontageRef = useRef(brancherLeChatAuMontage)
   useEffect(() => brancherLeChatAuMontageRef.current(), [])

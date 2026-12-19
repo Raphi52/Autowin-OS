@@ -13,7 +13,7 @@ import {
   type ModeleDuFil
 } from './chat-view-outils'
 import { BoutonQuestionACote } from './QuestionACote'
-import type { ChatAttachment, SendOptions } from './chat-view-types'
+import type { ChatAttachment, ComposerDraft, SendOptions } from './chat-view-types'
 import type { OrchestratorAccounts } from './OrchestratorModelSelector'
 import type { FrictionEchecsRepetes } from '../../../shared/friction-echecs-repetes'
 import type { HypotheseDeCadrage } from '../../../shared/cadrage-confiance'
@@ -64,7 +64,7 @@ export type ProprietesSaisie = {
   send: (text?: string | undefined, options?: SendOptions | undefined) => Promise<void>
   setBrouillonPresent: React.Dispatch<React.SetStateAction<boolean>>
   setCadrageReplie: React.Dispatch<React.SetStateAction<Record<string, string>>>
-  setDraftInput: (key: string, value: string) => void
+  setDraftInput: (key: string, value: string, conseil?: ComposerDraft['conseil']) => void
   setQuestionACoteOuverte: React.Dispatch<React.SetStateAction<boolean>>
   skillCommands: SlashCommand[]
   stopPilotTurn: (cible?: string | undefined) => void
@@ -179,8 +179,8 @@ function SaisieRendue({
         ghostRecommendation={ghostRecommendation}
         propositionsSuite={propositionsSuite}
         placeholderPendantTour={busy && activeId !== null}
-        onDraftInput={(value) =>
-          dernieres.current.setDraftInput(composerDraftKeyRef.current, value)
+        onDraftInput={(value, conseil) =>
+          dernieres.current.setDraftInput(composerDraftKeyRef.current, value, conseil)
         }
         onDraftPresence={(present) => dernieres.current.setBrouillonPresent(present)}
         onBtw={() => dernieres.current.handleBtw()}

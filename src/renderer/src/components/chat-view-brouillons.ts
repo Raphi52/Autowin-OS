@@ -47,14 +47,14 @@ export const ConseilsEnAttenteContext = createContext<ConseilsEnAttente | null>(
  * refusées restent à part tant qu'on ne les a pas récupérées dans leur propre champ. */
 export function useConseilsEnAttente(
   lire: BrouillonsCtx['getComposerDraft'],
-  ecrire: (id: string, texte: string, refus: ComposerDraft['refusCouncil']) => void
+  ecrire: (id: string, texte: string, conseil: ComposerDraft['conseil']) => void
 ): ConseilsEnAttente {
   const [refus, modifier] = useState<ConseilEnAttente[]>([])
   const recuperer = useRappelStable((conseil: ConseilEnAttente) => {
     const { fil, saisie, turnId, membres, motif } = conseil
     const actuel = lire(fil)
     if (actuel.input || actuel.attachments.length || !refus.includes(conseil)) return
-    ecrire(fil, saisie, { turnId, membres, motif })
+    ecrire(fil, saisie, { refus: { turnId, membres, motif } })
     modifier((liste) => liste.filter((c) => c !== conseil))
   })
   return useMemo(
@@ -71,18 +71,18 @@ export function setDraftInput(
   ctx: BrouillonsCtx,
   key: string,
   value: string,
-  refus?: ComposerDraft['refusCouncil']
+  conseil?: ComposerDraft['conseil']
 ): void {
   const { composerDraftKeyRef, composerDraftsRef, composerRef, getComposerDraft } = ctx
   const draft = { ...getComposerDraft(key), input: value }
-  if (refus) draft.refusCouncil = refus
-  else if (draft.refusCouncil && questionCouncil(value) === undefined) delete draft.refusCouncil
+  if (conseil) draft.conseil = conseil
+  else if (draft.conseil && questionCouncil(value) === undefined) delete draft.conseil
   composerDraftsRef.current.set(key, draft)
   // Le texte part AUSSI sur le stockage local, a chaque frappe : c'est le seul endroit ou il
   // survit a un rechargement de la fenetre. Un vide efface l'entree (envoi, nettoyage).
   memoriserBrouillon(key, value)
-  if (composerDraftKeyRef.current === key) composerRef.current?.setInput(value, draft.refusCouncil)
-  if (refus) ctx.composersMosaiqueRef.current.get(key)?.setInput(value, refus)
+  if (composerDraftKeyRef.current === key) composerRef.current?.setInput(value, draft.conseil)
+  if (conseil) ctx.composersMosaiqueRef.current.get(key)?.setInput(value, conseil)
 }
 
 export function setDraftAttachments(
@@ -145,7 +145,7 @@ export function switchComposerDraft(ctx: BrouillonsCtx, key: string): void {
   composerDraftKeyRef.current = key
   const draft = getComposerDraft(key)
   composerDraftsRef.current.set(key, draft)
-  composerRef.current?.setInput(draft.input, draft.refusCouncil)
+  composerRef.current?.setInput(draft.input, draft.conseil)
   setAttachments(draft.attachments)
   setAttachmentError(draft.error)
   // La saisie prend le clavier à l'ouverture, sauf si l'utilisateur l'a déjà donné à un autre

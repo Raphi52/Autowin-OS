@@ -169,10 +169,139 @@ const relances = '.msg-error-action, .msg-terminal-action, [data-mode="reprise"]
 const recuperer = '.council-recuperer'
 
 describe('Conseil dans le véritable champ du chat', () => {
+  it.each([true, false])(
+    'création refusée dans Nouveau fil, saisie plus récente : %s',
+    async (occupe) => {
+      const creation = Promise.withResolvers<ReturnType<typeof conversation>>()
+      const { api, pilotChat } = await ouvrir({
+        conversationsCreate: vi.fn(() => creation.promise)
+      })
+      await chat.click('.conv-new-row')
+      await chat.type(saisie)
+      await choisir(0, 'Claude Sonnet 4.5')
+      await choisir(1, 'Grok 4.7')
+      await choisir(2, 'GPT 5.6 Luna')
+      await chat.click('.council-envoi')
+      expect(api.conversationsCreate).toHaveBeenCalledTimes(1)
+      if (occupe) {
+        await chat.type('Brouillon suivant')
+        await joindreTexte()
+      }
+      await act(async () => creation.reject(new Error('Création impossible')))
+      expect(pilotChat).not.toHaveBeenCalled()
+      expect(chat.container.querySelectorAll('.msg')).toHaveLength(0)
+      if (occupe) {
+        expect.soft(chat.textarea().value).toBe('Brouillon suivant')
+        expect
+          .soft(chat.container.querySelector('.pending .attachment-name')?.textContent)
+          .toBe('avis.txt')
+        expect(chat.container.querySelector<HTMLButtonElement>(recuperer)?.disabled).toBe(true)
+        await chat.click('.council-attente summary')
+        expect(chat.container.querySelector('.council-attente details div')?.textContent).toBe(
+          saisie
+        )
+        await chat.type('')
+        await chat.click(recuperer)
+        expect(chat.textarea().value).toBe('')
+        await chat.click('.pending .attachment-chip button')
+        await chat.click(recuperer)
+        expect(chat.container.querySelector(recuperer)).toBeNull()
+      }
+      expect.soft(chat.textarea().value).toBe(saisie)
+      expect.soft(noms()).toEqual(['Claude Sonnet 4.5', 'Grok 4.7', 'GPT 5.6 Luna'])
+      expect(explication()).toContain('Création impossible')
+      expect(pilotChat).not.toHaveBeenCalled()
+    }
+  )
+
+  it('rend le conseil au nouveau fil quitté pendant sa création et laisse B intact', async () => {
+    const creation = Promise.withResolvers<ReturnType<typeof conversation>>()
+    const { pilotChat } = await ouvrir({ conversationsCreate: vi.fn(() => creation.promise) })
+    await chat.click('.conv-new-row')
+    await chat.type(saisie)
+    await choisir(1, 'Grok 4.7')
+    await chat.click('.council-envoi')
+    await chat.click('[data-conversation-id="B"] .conv-pick')
+    await chat.type('Brouillon de B')
+    await act(async () => creation.reject(new Error('Création refusée')))
+    expect(chat.textarea().value).toBe('Brouillon de B')
+    expect(chat.container.textContent).not.toContain('Création refusée')
+    await chat.click('.conv-new-row')
+    expect(chat.textarea().value).toBe(saisie)
+    expect(noms()).toEqual(['Claude Opus 4.8', 'Grok 4.7', 'GPT 6 Luna'])
+    expect(explication()).toContain('Création refusée')
+    expect(chat.container.querySelectorAll('.msg')).toHaveLength(0)
+    expect(pilotChat).not.toHaveBeenCalled()
+  })
+
   describe.each([
     { vue: 'fil', mosaique: false },
     { vue: 'mosaïque', mosaique: true }
   ])('$vue', ({ mosaique }) => {
+    async function basculer(de: string, vers: string): Promise<void> {
+      if (mosaique) await chat.click(`[data-conversation-id="${de}"] .conv-pick`)
+      await chat.click(`[data-conversation-id="${vers}"] .conv-pick`)
+    }
+
+    it('retrouve le trio corrigé après un aller-retour de A à B et le transmet', async () => {
+      const { refuser, pilotChat } = await conseilEnAttente(mosaique)
+      await refuser()
+      await choisir(0, 'Claude Opus 4.8')
+      await basculer('A', 'B')
+      await chat.type('/council Avis B ?')
+      expect(noms()).toEqual(['Claude Opus 4.8', 'Gemini 4 Hydrogen', 'GPT 6 Luna'])
+      await basculer('B', 'A')
+      expect(chat.textarea().value).toBe(saisie)
+      expect(noms()).toEqual(['Claude Opus 4.8', 'Grok 4.7', 'GPT 6 Luna'])
+      await chat.click('.council-envoi')
+      expect(pilotChat).toHaveBeenCalledTimes(2)
+      expect(pilotChat.mock.calls[1][1]).toBe('A')
+      expect(pilotChat.mock.calls[1][0].at(-1).council).toEqual([
+        compatibles[0],
+        compatibles[5],
+        compatibles[3]
+      ])
+      await chat.type('/council Autre question')
+      expect(noms()).toEqual(['Claude Opus 4.8', 'Gemini 4 Hydrogen', 'GPT 6 Luna'])
+      expect(explication()).not.toContain(motif)
+    })
+
+    it('garde les choix manuels avant envoi et laisse le siège disparu vacant jusqu’à correction', async () => {
+      const modelesCouncil = vi.fn().mockResolvedValue(compatibles)
+      const { pilotChat } = await ouvrir({ modelesCouncil }, mosaique)
+      await chat.type(saisie)
+      await choisir(0, 'Claude Sonnet 4.5')
+      await choisir(2, 'GPT 5.6 Luna')
+      await basculer('A', 'B')
+      await chat.type('/council Avis B ?')
+      expect(noms()).toEqual(['Claude Opus 4.8', 'Gemini 4 Hydrogen', 'GPT 6 Luna'])
+      await choisir(1, 'Grok 4.7')
+      modelesCouncil.mockResolvedValue(compatibles.filter((m) => m !== compatibles[1]))
+      await basculer('B', 'A')
+      expect(chat.textarea().value).toBe(saisie)
+      expect(menus().map((menu) => menu.value)).toEqual(['', catalogue[2].id, catalogue[4].id])
+      expect(bouton().disabled).toBe(true)
+      await entree()
+      expect(pilotChat).not.toHaveBeenCalled()
+      await chat.type('Sortie de la commande')
+      await chat.type('/council Nouvelle demande')
+      expect(noms()).toEqual(['Claude Opus 4.8', 'Gemini 4 Hydrogen', 'GPT 6 Luna'])
+      await basculer('A', 'B')
+      expect(noms()).toEqual(['Claude Opus 4.8', 'Grok 4.7', 'GPT 6 Luna'])
+      await chat.click('.council-envoi')
+      expect(pilotChat).toHaveBeenCalledExactlyOnceWith(
+        [
+          {
+            role: 'user',
+            content: '/council Avis B ?',
+            attachments: [],
+            council: [compatibles[0], compatibles[5], compatibles[3]]
+          }
+        ],
+        'B'
+      )
+    })
+
     it.each([false, true])(
       'rend le conseil sur refus, puis attend une correction manuelle (champ occupé : %s)',
       async (occupe) => {

@@ -108,7 +108,8 @@ function groupesDisponibles(verification: Verification | undefined): Orchestrato
 
 type Props = {
   conversationId?: string
-  refusPrecedent?: ComposerDraft['refusCouncil']
+  conseil?: ComposerDraft['conseil']
+  choisir: (choix: string[]) => void
   longueurQuestion: number
   avecPieceJointe: boolean
   occupe: boolean
@@ -118,7 +119,8 @@ type Props = {
 
 export function Council({
   conversationId,
-  refusPrecedent,
+  conseil,
+  choisir,
   longueurQuestion,
   avecPieceJointe,
   occupe,
@@ -129,7 +131,7 @@ export function Council({
   const explication = useId()
   const catalogue = useContext(CatalogueModelesContext)
   const [controle, setControle] = useState<Verification>()
-  const [choix, setChoix] = useState<Record<number, string>>({})
+  const { choix, refus: refusPrecedent } = conseil ?? {}
   // Un changement de compte remplace le catalogue. Une vérification tardive ne doit pas
   // réautoriser les modèles du compte précédent, même si les noms se ressemblent.
   useEffect(() => {
@@ -150,11 +152,11 @@ export function Council({
   const verification = controle?.source === catalogue ? controle : undefined
   const groupes = useMemo(() => groupesDisponibles(verification), [verification])
   const options = groupes.flatMap((groupe) => groupe.options)
-  // Après un refus, même les choix proposés par défaut sont des choix précis. Un modèle
+  // Après un choix ou un refus, même les valeurs proposées par défaut sont précises. Un modèle
   // absent laisse son rang vide, y compris si un autre du même fournisseur est disponible.
+  const demandes = choix ?? refusPrecedent?.membres.map(cle)
   const selection = PREFERENCES.map((pref, index) => {
-    const precedent = refusPrecedent?.membres[index]
-    const demande = choix[index] ?? (precedent && cle(precedent))
+    const demande = demandes?.[index]
     return options.find((m) => (demande === undefined ? m.provider === pref : cle(m) === demande))
   })
   const membres = selection.flatMap((option) =>
@@ -168,7 +170,7 @@ export function Council({
     if (occupe) return t('council.attente')
     if (!verification) return t('council.chargement')
     if (!verification.compatibles) return t('council.erreur')
-    if (refusPrecedent && membres.length < 3) {
+    if (demandes && membres.length < 3) {
       const rang = selection.findIndex((m) => !m)
       const remplacement = t('council.remplacer', { numero: rang + 1 })
       return options.length < 3 ? remplacement + ' ' + t('council.insuffisant') : remplacement
@@ -192,8 +194,9 @@ export function Council({
               value={membre ? cle(membre) : ''}
               title={membre?.label}
               onChange={(event) => {
-                const valeur = event.currentTarget.value
-                setChoix((avant) => ({ ...avant, [i]: valeur }))
+                const suivants = selection.map((m, rang) => demandes?.[rang] ?? (m ? cle(m) : ''))
+                suivants[i] = event.currentTarget.value
+                choisir(suivants)
               }}
             >
               <option value="" disabled>
@@ -214,9 +217,7 @@ export function Council({
       </div>
       <div className="council-action">
         <span id={explication} role="status">
-          {refusPrecedent?.motif && Object.keys(choix).length === 0 && (
-            <strong>{refusPrecedent.motif} </strong>
-          )}
+          {refusPrecedent?.motif && !choix && <strong>{refusPrecedent.motif} </strong>}
           {refus}
         </span>
         <button

@@ -11,6 +11,7 @@ import { pieceJointePasseePourLeFil } from './chat-attachments'
 import { resolveMentionsForSend, type MentionSources } from './chat-mentions'
 import { avancementDuFil } from './chat-view-boucle-auto'
 import type { ToursEtEnvoiCtx } from './chat-view-envoi'
+import { apercusCouncil } from './chat-view-fil'
 import { hydrateStoredAssistant, suiviDuBasApresEnvoi } from './chat-view-model'
 import { NEW_DRAFT_KEY, texteFil, traceSilentFailure } from './chat-view-outils'
 import { tourEncoreVivant } from './chat-view-tours-vivants'
@@ -137,27 +138,28 @@ export function historiquePourEnvoi(
   precedents: readonly Msg[],
   value: string,
   outgoingAttachments: ChatAttachment[],
-  automatique?: boolean
+  automatique?: boolean,
+  tentative?: symbol
 ): Msg[] {
-  return [
-    ...precedents,
-    {
-      role: 'user',
-      content: value,
-      ...(automatique && { automatique: true }),
-      ts: Date.now(),
-      attachments: outgoingAttachments.map(
-        ({ name, mimeType, size, kind, content, thumbnail }) => ({
-          name,
-          mimeType,
-          size,
-          ...(kind === 'image' && { content }),
-          ...(thumbnail && { thumbnail })
-        })
-      )
-    },
-    hydrateStoredAssistant({ content: '', parts: [], status: 'streaming' })
-  ]
+  const demande: Msg = {
+    role: 'user',
+    content: value,
+    ...(automatique && { automatique: true }),
+    ts: Date.now(),
+    attachments: outgoingAttachments.map(({ name, mimeType, size, kind, content, thumbnail }) => ({
+      name,
+      mimeType,
+      size,
+      ...(kind === 'image' && { content }),
+      ...(thumbnail && { thumbnail })
+    }))
+  }
+  const reponse = hydrateStoredAssistant({ content: '', parts: [], status: 'streaming' })
+  if (tentative) {
+    apercusCouncil.set(demande, tentative)
+    apercusCouncil.set(reponse, tentative)
+  }
+  return [...precedents, demande, reponse]
 }
 
 /** La liste des fils avec celui qui vient de naître : ses modèles gravés, son dossier, en tête. */
@@ -276,10 +278,17 @@ export function afficherLaDemande(
   envoi: EnvoiPrepare,
   value: string,
   precedents: readonly Msg[],
-  automatique = false
+  automatique = false,
+  tentative?: symbol
 ): void {
   const { sourceConversationId: id, sendDraftKey } = envoi
-  const apercu = historiquePourEnvoi(precedents, value, envoi.outgoingAttachments, automatique)
+  const apercu = historiquePourEnvoi(
+    precedents,
+    value,
+    envoi.outgoingAttachments,
+    automatique,
+    tentative
+  )
   if (id) ctx.liveMessagesRef.current.set(id, apercu)
   ctx.publierFil(id, apercu)
   if (id) remonterDansLaListe(ctx, id)
@@ -427,8 +436,27 @@ export async function tourActifApresRefus(id: string): Promise<boolean> {
   }
 }
 
-/** Le contrôle a refusé le conseil avant son inscription. La dernière réponse appartient
- * donc toujours à la demande précédente, même si le fil a été relu pendant le contrôle. */
+/** Un conseil qui n'est pas parti a pu tout de même afficher un aperçu. Une copie
+ * par patchLast peut contenir des événements du tour repris pendant le contrôle. */
+function sansApercuCouncil(actuel: Msg[], precedents: Msg[], tentative: symbol): Msg[] {
+  const provisoire = (m: Msg): boolean => apercusCouncil.get(m) === tentative
+  const suite = actuel.find((m) => m.role === 'assistant' && provisoire(m))
+  const fil = actuel.filter((m) => !provisoire(m))
+  if (suite?.role !== 'assistant') return fil
+  if (!suite.parts.length && !suite.turnId && !suite.reasoning && !suite.done) return fil
+
+  // Ne rattacher qu'à un tour identifié. Si la réponse a été remplacée, conserver
+  // les événements sans les attribuer à une autre demande.
+  const repris = precedents.findLast((m) => m.role === 'assistant' && !m.done)
+  const cible = suite.turnId ?? (repris?.role === 'assistant' ? repris.turnId : undefined)
+  const index = fil.findLastIndex((m) => m.role === 'assistant' && !!cible && m.turnId === cible)
+  const avant = fil[index]
+  if (avant?.role !== 'assistant') return actuel.filter((m) => !provisoire(m) || m === suite)
+  fil[index] = { ...avant, ...suite, parts: [...avant.parts, ...suite.parts] }
+  return fil
+}
+
+/** Une création impossible et un refus avant inscription rendent le même brouillon. */
 export function rendreCouncil(
   ctx: Pick<
     ToursEtEnvoiCtx,
@@ -442,8 +470,8 @@ export function rendreCouncil(
   >,
   id: string,
   precedents: Msg[],
-  tentative: {
-    apercu: Msg[]
+  retour: {
+    tentative: symbol
     tourActif: boolean
     saisie: string
     brouillon?: ComposerDraft
@@ -452,17 +480,16 @@ export function rendreCouncil(
     motif?: string
   }
 ): void {
-  const { apercu, tourActif, saisie, brouillon, membres, turnId, motif } = tentative
-  const actuel = ctx.liveMessagesRef.current.get(id)
-  // Un tour repris peut avoir enrichi ou remplacé le fil entre l'affichage local et le refus.
-  // Seules les deux bulles provisoires de cette tentative doivent disparaître.
-  if (actuel && actuel !== apercu)
-    precedents = actuel.filter((m) => m !== apercu.at(-2) && m !== apercu.at(-1))
-  ctx.liveMessagesRef.current.set(id, precedents)
-  ctx.publierFil(id, precedents)
-  if (!tourActif) {
-    ctx.setConversationBusy(id, false)
-    ctx.setConversationInterrupting(id, false)
+  const { tentative, tourActif, saisie, brouillon, membres, turnId, motif } = retour
+  if (id !== NEW_DRAFT_KEY) {
+    const actuel = ctx.liveMessagesRef.current.get(id)
+    const fil = actuel ? sansApercuCouncil(actuel, precedents, tentative) : precedents
+    ctx.liveMessagesRef.current.set(id, fil)
+    ctx.publierFil(id, fil)
+    if (!tourActif) {
+      ctx.setConversationBusy(id, false)
+      ctx.setConversationInterrupting(id, false)
+    }
   }
   if (!membres) return
   if (
@@ -473,7 +500,7 @@ export function rendreCouncil(
     ctx.conserverConseil({ fil: id, saisie, turnId, membres, motif })
     return
   }
-  ctx.setDraftInput(id, saisie, { turnId, membres, motif })
+  ctx.setDraftInput(id, saisie, { refus: { turnId, membres, motif } })
 }
 
 /** L'envoi a échoué AVANT de partir : le fil et la saisie redeviennent ce qu'ils étaient. */
