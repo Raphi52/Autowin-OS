@@ -1731,8 +1731,9 @@ export function ChatView({
     setDraftError,
     setDraftInput: (fil, texte, conseil) => {
       setDraftInput(fil, texte, conseil)
-      if (queueRef.current.get(fil)?.some((entree) => entree.apresConseil))
-        composersMosaiqueRef.current.get(fil)?.setInput(texte, conseil)
+      // Un conseil explicite a déjà mis à jour la mosaïque. Stop rend seulement le texte.
+      if (!conseil && queueRef.current.get(fil)?.some((entree) => entree.apresConseil))
+        composersMosaiqueRef.current.get(fil)?.setInput(texte, getComposerDraft(fil).conseil)
     },
     setHasNewActivity,
     setQuotaHebdoConnu,

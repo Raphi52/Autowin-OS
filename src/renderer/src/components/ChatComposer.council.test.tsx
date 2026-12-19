@@ -348,6 +348,7 @@ describe('Conseil dans le véritable champ du chat', () => {
           expect(pilotChat).not.toHaveBeenCalled()
           expect(chat.container.querySelector('.council-attente')).toBeNull()
           expect(chat.textarea().value).toBe('Plus récent\n\n' + texte)
+          expect(lireBrouillonsComplets().get('A')?.conseil).toBeUndefined()
           expect(
             Array.from(
               chat.container.querySelectorAll('.pending .attachment-name'),
@@ -447,18 +448,57 @@ describe('Conseil dans le véritable champ du chat', () => {
         expect(lireBrouillonsComplets().has('A')).toBe(false)
       })
 
+      const question = '/council Autre question'
+      const trio = ['Claude Opus 4.8', 'Grok 4.7', 'GPT 5.6 Luna']
+
+      async function saisirSecondConseil(): Promise<void> {
+        await chat.type(question)
+        for (const [index, nom] of trio.entries()) await choisir(index, nom)
+        expect(noms()).toEqual(trio)
+      }
+
+      it.each([false, true])(
+        'Stop rend la suite ordinaire sans remplacer le trio du second conseil, mosaïque %s',
+        async (mosaique) => {
+          const { api, pilotChat, terminer } = await rechargerEtConfirmer(mosaique)
+          await chat.type(texte)
+          await entree()
+          expect(chat.container.querySelector('.council-attente')?.textContent).toContain(texte)
+          await saisirSecondConseil()
+          const contenu = question + '\n\n' + texte
+          const verifierBrouillon = () => {
+            expect.soft(noms()).toEqual(trio)
+            expect(chat.textarea().value).toBe(contenu)
+            expect(pilotChat).not.toHaveBeenCalled()
+            expect(api.injectDirective).not.toHaveBeenCalled()
+          }
+          await chat.click(arret)
+          verifierBrouillon()
+          await terminer()
+          verifierBrouillon()
+          expect(api.cancelPilotChat).toHaveBeenCalledExactlyOnceWith('A')
+          expect(chat.container.querySelector('.council-attente')).toBeNull()
+          await entree()
+          await act(attendreCloture)
+          expect(api.injectDirective).not.toHaveBeenCalled()
+          expect(pilotChat).toHaveBeenCalledTimes(1)
+          expect(pilotChat.mock.calls[0][1]).toBe('A')
+          expect(pilotChat.mock.calls[0][0].at(-1)).toMatchObject({
+            role: 'user',
+            content: contenu,
+            council: [compatibles[0], compatibles[5], compatibles[4]]
+          })
+        }
+      )
+
       it('le trio de la question suivante reste distinct du conseil accepté', async () => {
         const { api, pilotChat, terminer } = await rechargerEtConfirmer()
-        const question = '/council Autre question'
-        await chat.type(question)
-        await choisir(0, 'Claude Opus 4.8')
-        await choisir(1, 'Grok 4.7')
-        await choisir(2, 'GPT 5.6 Luna')
+        await saisirSecondConseil()
         await fermer()
         await rouvrir()
         await terminer()
         expect(chat.textarea().value).toBe(question)
-        expect(noms()).toEqual(['Claude Opus 4.8', 'Grok 4.7', 'GPT 5.6 Luna'])
+        expect(noms()).toEqual(trio)
         expect(chat.container.querySelector(recuperer)).toBeNull()
         await entree()
         await act(attendreCloture)
