@@ -1,5 +1,8 @@
 import { useCallback } from 'react'
-import { questionCouncil } from '../../../shared/council'
+import { MAX_QUESTION_COUNCIL, questionCouncil } from '../../../shared/council'
+import { langueCourante } from '../langue'
+import { resolveMentionsForSend } from './chat-mentions'
+import { texteFil } from './chat-view-outils'
 import { buildRefineDraft, type TerminalStatus } from './chat-resume-refine'
 import { basculerModeAutoPour, useBoucleAuto } from './chat-view-boucle-auto'
 import {
@@ -288,6 +291,28 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     if (!envoi) return
     const { sourceConversationId, sendDraftKey, outgoingAttachments } = envoi
     const { sendSelectionGeneration, sendLockKey } = envoi
+    const conseil = options?.council !== undefined || questionCouncil(value) !== undefined
+    // Les sources peuvent changer pendant la création du fil. Figer le texte réellement
+    // transmis avant de toucher au brouillon, en gardant la saisie brute pour l'affichage.
+    const contenuCouncil = conseil
+      ? resolveMentionsForSend(value, ctx.mentionSourcesRef.current)
+      : undefined
+    if (contenuCouncil !== undefined) {
+      const question = questionCouncil(contenuCouncil)
+      const refus = outgoingAttachments.length
+        ? texteFil('council.piecesJointes')
+        : !question
+          ? texteFil('council.question')
+          : question.length > MAX_QUESTION_COUNCIL
+            ? texteFil('council.tropLongue', {
+                limite: MAX_QUESTION_COUNCIL.toLocaleString(langueCourante())
+              })
+            : undefined
+      if (refus) {
+        ctx.setDraftError(sendDraftKey, refus)
+        return
+      }
+    }
     // Seulement ce que l'utilisateur tape (`text` absent) : ni un clic, ni un envoi automatique.
     const planTape =
       text === undefined && !options?.council ? planTapeSousLePanneau(ctx, envoi, value) : null
@@ -312,7 +337,6 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     /** Décidée à l'échec du tour, exécutée APRÈS sa clôture (voir le `finally`). */
     let reprise: etapes.RepriseAFaire | null = null
     let ancre: string | undefined
-    const conseil = options?.council !== undefined || questionCouncil(value) !== undefined
     const tentatives = conseil ? null : (options?.repriseSurcharge ?? 0)
     const precedents = sourceConversationId
       ? (liveMessagesRef.current.get(sourceConversationId) ?? [])
@@ -395,7 +419,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         etapes.chargeDuTour(
           history,
           outgoingAttachments,
-          ctx.mentionSourcesRef.current,
+          contenuCouncil ?? ctx.mentionSourcesRef.current,
           options?.council,
           conseil &&
             (options?.automatique || options?.redemarrage === 'auto' || !!options?.suiteDuModeAuto)

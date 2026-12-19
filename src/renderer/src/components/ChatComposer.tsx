@@ -21,6 +21,7 @@ import { useTextes } from '../textes'
 import { useTextesChatFil } from '../textes-ecrans/chat-fil'
 import {
   applyMention,
+  contexteDesMentions,
   matchMentions,
   type MentionCandidate,
   type MentionSources
@@ -787,7 +788,9 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
             <Council
               key={props.brouillonCouncil}
               conversationId={props.brouillonCouncil ?? undefined}
-              question={question}
+              longueurQuestion={
+                question.length + contexteDesMentions(question, props.mentionSources).length
+              }
               avecPieceJointe={props.attachmentCount > 0}
               occupe={props.busy}
               bouton={boutonCouncil}

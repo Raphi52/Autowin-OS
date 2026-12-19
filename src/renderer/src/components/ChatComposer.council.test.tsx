@@ -95,6 +95,49 @@ describe('Conseil dans le véritable champ du chat', () => {
     { vue: 'fil', mosaique: false },
     { vue: 'mosaïque', mosaique: true }
   ])('$vue', ({ mosaique }) => {
+    it('compte le contexte de @run:a au clic et à Entrée, sans modifier la saisie ni les choix', async () => {
+      const { api, pilotChat } = await ouvrir({}, mosaique)
+      const mention = ' @run:a'
+      const commande = (longueur: number) =>
+        '/council ' + 'x'.repeat(longueur - mention.length) + mention
+      const contexte = '\n\n[contexte désigné]\n- run a'
+      expect((commande(8000) + contexte).slice('/council '.length)).toHaveLength(8028)
+      await chat.type(commande(8000))
+      await choisir(1, 'Grok 4.7')
+      const trio = noms()
+      expect.soft(bouton().disabled).toBe(true)
+      expect.soft(explication()).toMatch(/8\s?000 caractères/)
+      await chat.click('.council-envoi')
+      await entree()
+      expect(pilotChat.mock.calls).toHaveLength(0)
+      expect(api.conversationsCreate).not.toHaveBeenCalled()
+      expect(chat.textarea().value).toBe(commande(8000))
+      expect(noms()).toEqual(trio)
+
+      await chat.type(commande(7973))
+      expect(bouton().disabled).toBe(true)
+      await chat.type(commande(7972))
+      expect(explication()).toBe('')
+      expect(bouton().disabled).toBe(false)
+      expect(noms()).toEqual(trio)
+      if (mosaique) await entree()
+      else await chat.click('.council-envoi')
+      const content = commande(7972) + contexte
+      expect(content.slice('/council '.length)).toHaveLength(8_000)
+      expect(pilotChat).toHaveBeenCalledExactlyOnceWith(
+        [
+          {
+            role: 'user',
+            content,
+            attachments: [],
+            council: [compatibles[0], compatibles[5], compatibles[3]]
+          }
+        ],
+        'A'
+      )
+      expect(chat.textarea().value).toBe('')
+    })
+
     it.each(['pièce jointe', 'question trop longue'])(
       'bloque clic et Entrée sans perdre le brouillon ni le trio puis autorise la correction (%s)',
       async (cas) => {

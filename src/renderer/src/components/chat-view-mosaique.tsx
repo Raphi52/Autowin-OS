@@ -270,8 +270,12 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
         brouillonCouncil={id}
         onSend={(council) => {
           const texte = getComposerDraft(id).input
-          viderComposerMosaique(id)
+          if (!council) viderComposerMosaique(id)
           void send(texte, { targetConversationId: id, ...(council && { council }) })
+          // Le conseil peut encore être refusé. Ne vider la fenêtre que si l'envoi
+          // a déjà validé la question et vidé le brouillon partagé avant son premier await.
+          if (council && !getComposerDraft(id).input)
+            composersMosaiqueRef.current.get(id)?.setInput('')
         }}
         onQueue={() => {
           const texte = getComposerDraft(id).input

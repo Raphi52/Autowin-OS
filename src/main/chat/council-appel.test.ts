@@ -1,9 +1,13 @@
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
-import { enregistrerTransportsAgy } from '../providers/agy'
+import { AgyAdapter, enregistrerTransportsAgy } from '../providers/agy'
+import type { AgyAcpEntree } from '../providers/agy-acp'
 import { ClaudeCliAdapter, claudeTransportEnvelope } from '../providers/claude'
 import { ProviderRegistry } from '../providers/registry'
 import { ProviderCallError, type PromptEnvelope, type SendResult } from '../providers/types'
 import { appelerCouncil, modeleCouncilSansOutil, versionDuConseil } from './council-appel'
+import { membresCouncilDistincts } from './council'
 
 function banc() {
   const membre = { provider: 'claude', model: 'claude-opus-5' }
@@ -118,6 +122,74 @@ describe('isolation des appels du conseil', () => {
     expect(lancer).toHaveBeenCalledTimes(1)
   })
 
+  it.each([true, false])(
+    'exige la variante exacte du conseil jusqu’au relais Gemini, refus = %s',
+    async (refus) => {
+      const model = 'gemini-test-choix'
+      const variante = model + '-high'
+      enregistrerTransportsAgy([
+        { model, transportByEffort: { high: variante, low: model + '-low' } }
+      ])
+      const entrees: AgyAcpEntree[] = []
+      const spawnFn = vi.fn(() => {
+        const stdin = new PassThrough()
+        const stdout = new PassThrough()
+        const enfant = Object.assign(new EventEmitter(), {
+          stdin,
+          stdout,
+          stderr: new PassThrough(),
+          kill: vi.fn()
+        })
+        stdin.on('finish', () =>
+          setImmediate(() => {
+            entrees.push(JSON.parse(stdin.read().toString()))
+            const result = refus
+              ? { status: 'ERROR', error: 'Sélection du modèle refusée', code: 'modele-refuse' }
+              : { status: 'SUCCESS', modeleConfirme: variante, response: 'Avis' }
+            stdout.end(JSON.stringify({ event: 'result', result }) + '\n')
+            setImmediate(() => enfant.emit('close', refus ? 1 : 0))
+          })
+        )
+        return enfant
+      }) as unknown as typeof import('node:child_process').spawn
+      const registry = new ProviderRegistry().register(
+        new AgyAdapter({
+          bin: () => 'agy.exe',
+          acpRelais: () => 'relais.js',
+          spawnFn
+        })
+      )
+      const membre = { provider: 'agy', model }
+      const cost = { add: vi.fn() }
+      expect(modeleCouncilSansOutil(registry, membre)).toBe(true)
+      const appel = await appelerCouncil({
+        membre,
+        registry,
+        cost,
+        signal: new AbortController().signal,
+        etape: 'avis',
+        systeme: 'Consigne',
+        donnees: 'Question'
+      })
+      expect(entrees).toEqual([
+        expect.objectContaining({
+          model: variante,
+          exigerModele: true,
+          refuserTousOutils: true,
+          outille: false
+        })
+      ])
+      if (refus) {
+        expect(appel).toMatchObject({ ok: false, motif: expect.stringMatching(/modèle.*refus/i) })
+        expect(cost.add).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ model: undefined })
+        )
+      } else {
+        expect(appel).toEqual({ ok: true, texte: 'Avis', modele: variante })
+      }
+    }
+  )
+
   it('reconnaît la seule variante Gemini retenue au catalogue, sans accepter un autre effort', async () => {
     const b = banc()
     const model = 'gemini-council-test'
@@ -132,9 +204,19 @@ describe('isolation des appels du conseil', () => {
       options: { toolProfile: 'sans-outil' }
     })
     Object.assign(b.reponse, { provider: 'agy', model: variante })
+    expect(versionDuConseil(b.membre)).toBe(variante)
+    expect(
+      membresCouncilDistincts([
+        b.membre,
+        { provider: 'agy', model: variante },
+        { provider: 'claude', model: 'claude-opus-5' }
+      ])
+    ).toBe(false)
     expect(await b.appeler()).toMatchObject({ ok: true, modele: variante })
-    b.reponse.model = model + '-low'
-    expect(await b.appeler()).toMatchObject({ ok: false })
+    for (const nom of [model + '-low', model, undefined]) {
+      b.reponse.model = nom
+      expect(await b.appeler()).toMatchObject({ ok: false })
+    }
   })
 
   it('écarte un changement dans le flux même si le résultat final ne nomme aucun modèle', async () => {

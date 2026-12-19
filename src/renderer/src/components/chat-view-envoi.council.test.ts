@@ -2,7 +2,9 @@
 import { expect, it, vi } from 'vitest'
 import { chargeDuTour, recevoirLeRefus } from './chat-view-envoi-etapes'
 import { deciderRelanceAuto } from './chat-auto-mode'
-import { agent, humain, piece } from './chat-view-envoi.harness'
+import { agent, humain, monterLeBanc, piece } from './chat-view-envoi.harness'
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const council = [
   { provider: 'claude', model: 'claude-opus-4-8' },
@@ -11,6 +13,57 @@ const council = [
 ]
 const question = '/council Que retenir de ce document ?'
 const pieces = [piece('projet.txt')]
+
+it('refuse avant création du fil et effacement si une indication du run fait dépasser la limite', async () => {
+  const saisie = '/council ' + 'x'.repeat(7965) + ' @run:a'
+  const pilotChat = vi.fn().mockResolvedValue({ ok: true })
+  const conversationsCreate = vi.fn().mockResolvedValue({ id: 'neuf' })
+  const b = monterLeBanc({ actif: null, saisie, api: { pilotChat, conversationsCreate } })
+  try {
+    await b.monter()
+    b.ctx.mentionSourcesRef.current.runs.push({ kind: 'run', id: 'a', label: 'A', hint: 'vert' })
+    await b.hook.send(undefined, { council })
+    expect(conversationsCreate).not.toHaveBeenCalled()
+    expect(pilotChat).not.toHaveBeenCalled()
+    expect(b.brouillon('__nouveau__').input).toBe(saisie)
+    expect(b.ctx.sendLocksRef.current.size).toBe(0)
+    expect(b.releve().join('\n')).toMatch(/setDraftError.*8\s?000/)
+  } finally {
+    await b.demonter()
+  }
+})
+
+it('envoie une seule fois les indications validées même si les sources changent à la création du fil', async () => {
+  const saisie = '/council Décider @run:a @fichier:note.txt'
+  const run = { kind: 'run' as const, id: 'a', label: 'A', hint: 'vert' }
+  const pilotChat = vi.fn().mockResolvedValue({ ok: true })
+  const b = monterLeBanc({
+    actif: null,
+    saisie,
+    api: {
+      pilotChat,
+      conversationsCreate: async () => {
+        run.hint = 'nouveau'.repeat(1200)
+        return { id: 'neuf' }
+      }
+    }
+  })
+  try {
+    await b.monter()
+    b.ctx.mentionSourcesRef.current.runs.push(run)
+    await b.hook.send(undefined, { council })
+    expect(pilotChat.mock.calls).toHaveLength(1)
+    const [messages, id] = pilotChat.mock.calls[0]
+    expect(id).toBe('neuf')
+    expect(messages[0].content).toBe(
+      saisie + '\n\n[contexte désigné]\n- run a (vert)\n- fichier note.txt'
+    )
+    expect(messages[0].council).toEqual(council)
+    expect(b.ctx.liveMessagesRef.current.get('neuf')?.[0]).toMatchObject({ content: saisie })
+  } finally {
+    await b.demonter()
+  }
+})
 
 it('joint le conseil au dernier message uniquement, sans le recopier dans le fil', () => {
   const fil = [humain('Premier avis'), agent('Voici.'), humain(question), agent('')]

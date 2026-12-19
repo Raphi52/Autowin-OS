@@ -331,7 +331,7 @@ function messageTransmis(m: Msg): MessageEnvoye {
 export function chargeDuTour(
   history: readonly Msg[],
   outgoingAttachments: ChatAttachment[],
-  mentions: MentionSources,
+  contenuOuSources: string | MentionSources,
   council?: SendOptions['council'],
   automatique?: boolean
 ): MessageEnvoye[] {
@@ -342,7 +342,10 @@ export function chargeDuTour(
   if (automatique) demande.automatique = true
   // Mentions `@run:` / `@fichier:` : le fil garde le texte TAPÉ (lisible), le prompt ENVOYÉ porte
   // en plus le bloc de cibles résolues — désigner au lieu de décrire, sans polluer l'affichage.
-  demande.content = resolveMentionsForSend(demande.content, mentions)
+  demande.content =
+    typeof contenuOuSources === 'string'
+      ? contenuOuSources
+      : resolveMentionsForSend(demande.content, contenuOuSources)
   return payload
 }
 

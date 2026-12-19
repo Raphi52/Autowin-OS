@@ -178,6 +178,8 @@ export interface AgyUsageBrut {
 
 export interface AgyResultat {
   status?: string
+  modeleConfirme?: string
+  code?: string
   response?: string
   error?: string
   conversation_id?: string
@@ -676,9 +678,7 @@ export function agyToolEvidenceKind(nom: string, command?: string): ExecutionEvi
 }
 
 /** Empreintes exactes des lignes écrites par un outil d'édition natif d'agy. */
-export function agyWrittenLineFingerprints(
-  params: Record<string, unknown> | undefined
-): string[] {
+export function agyWrittenLineFingerprints(params: Record<string, unknown> | undefined): string[] {
   if (!params) return []
   const fingerprints: string[] = []
   const wholeContent = (value: unknown): void => {
@@ -1058,6 +1058,15 @@ export class AgyAdapter implements ProviderAdapter {
     }
     const selection = resoudreSelectionAgy(opts.model, opts.reasoningEffort)
     const model = selection.model
+    const modeleExige = opts.modeleAgyExige
+    const modeleRefuse = (usage?: Usage): ProviderCallError =>
+      new ProviderCallError('agy : sélection du modèle refusée ou non confirmée', {
+        code: 'modele-refuse',
+        retryable: false,
+        usage
+      })
+    // Avant confirmation, une panne n'est pas imputable au modèle demandé.
+    const modeleSurErreur = modeleExige ? undefined : (model ?? 'default')
     const fil = filDeLAppel(opts)
     const cwd =
       opts.execution?.cwd ??
@@ -1077,13 +1086,16 @@ export class AgyAdapter implements ProviderAdapter {
     const outille = !sansOutil && !lectureSeule && (Boolean(opts.execution?.cwd) || Boolean(fil))
     const resumeSessionId = opts.resumeSessionId?.trim() || undefined
     const relaisAcp = (this.deps.acpRelais ?? (() => resoudreRelaisAgyAcp(__dirname)))()
+    if (modeleExige && (!relaisAcp || model !== modeleExige)) throw modeleRefuse()
 
     // Pièces jointes non-texte du dernier message : images natives en ACP (`{ type: 'image' }`) +
     // fichiers binaires (ou repli non-ACP) matérialisés dans un dossier passé par `--add-dir`.
     const lastUserMessage = [...messages].reverse().find((m) => m.role === 'user')
     const piecesNonTexte = (lastUserMessage?.attachments ?? []).filter((a) => a.kind !== 'text')
     const imagesJointes = relaisAcp
-      ? piecesNonTexte.filter((a) => a.kind === 'image' && Boolean(a.content) && Boolean(a.mimeType))
+      ? piecesNonTexte.filter(
+          (a) => a.kind === 'image' && Boolean(a.content) && Boolean(a.mimeType)
+        )
       : []
     const imagesAcp: AgyAcpImage[] = imagesJointes.map((a) => ({
       data: a.content,
@@ -1156,6 +1168,7 @@ export class AgyAdapter implements ProviderAdapter {
           ...(resumeSessionId ? { resumeSessionId } : {}),
           ...(lectureSeule ? { outilsLectureSeule: true } : {}),
           ...(sansOutil ? { refuserTousOutils: true } : {}),
+          ...(modeleExige ? { exigerModele: true } : {}),
           ...(addDirs.length > 0 ? { addDirs } : {}),
           ...(imagesAcp.length > 0 ? { images: imagesAcp } : {}),
           ...(mcp ? { mcpServers: mcp.mcpServers, outilsMcpAutorises: mcp.outilsMcpAutorises } : {})
@@ -1387,7 +1400,7 @@ export class AgyAdapter implements ProviderAdapter {
             {
               code: 'auth',
               retryable: false,
-              resolvedModel: model ?? 'default'
+              resolvedModel: modeleSurErreur
             }
           )
         }
@@ -1470,12 +1483,19 @@ export class AgyAdapter implements ProviderAdapter {
         }
         if (l.kind === 'resultat') {
           const r = l.resultat
+          if (
+            modeleExige &&
+            (r.code === 'modele-refuse' ||
+              ((!r.status || r.status === 'SUCCESS') && r.modeleConfirme !== modeleExige))
+          ) {
+            throw modeleRefuse(normaliserUsageAgy(r.usage, derniereEtapeUsage))
+          }
           const refusDeQuota = guetDeQuota.refus(r)
           if (refusDeQuota) {
             throw new ProviderCallError(`agy : ${refusDeQuota}`, {
               retryable: false,
               usage: normaliserUsageAgy(r.usage, derniereEtapeUsage),
-              resolvedModel: model ?? 'default'
+              resolvedModel: modeleSurErreur
             })
           }
           if (r.status && r.status !== 'SUCCESS') {
@@ -1501,7 +1521,7 @@ export class AgyAdapter implements ProviderAdapter {
                   : undefined,
               retryable,
               usage: usageErreur,
-              resolvedModel: model ?? 'default'
+              resolvedModel: modeleSurErreur
             })
           }
           if (
@@ -1562,7 +1582,7 @@ export class AgyAdapter implements ProviderAdapter {
             ...(executionEvidence.length > 0 ? { executionEvidence } : {}),
             ...(artifacts.length > 0 ? { artifacts } : {}),
             ...(thinking ? { thinking } : {}),
-            model: model ?? 'default'
+            model: modeleExige ? r.modeleConfirme : (model ?? 'default')
           }
         }
       }

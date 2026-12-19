@@ -155,15 +155,16 @@ export function collectMentionRefs(text: string, sources: MentionSources): Menti
   return out
 }
 
-/**
- * Prompt effectivement ENVOYÉ : le texte tapé, suivi d'un bloc de contexte explicite listant les
- * cibles désignées. Sans mention, le texte est rendu inchangé (aucun bruit ajouté).
- */
-export function resolveMentionsForSend(text: string, sources: MentionSources): string {
+/** Même bloc pour le décompte à la frappe et pour l'envoi, indications des sources comprises. */
+export function contexteDesMentions(text: string, sources: MentionSources): string {
   const refs = collectMentionRefs(text, sources)
-  if (refs.length === 0) return text
+  if (refs.length === 0) return ''
   const lines = refs.map((r) =>
     r.kind === 'run' ? `- run ${r.id}${r.hint ? ` (${r.hint})` : ''}` : `- fichier ${r.id}`
   )
-  return `${text}\n\n[contexte désigné]\n${lines.join('\n')}`
+  return `\n\n[contexte désigné]\n${lines.join('\n')}`
+}
+
+export function resolveMentionsForSend(text: string, sources: MentionSources): string {
+  return text + contexteDesMentions(text, sources)
 }

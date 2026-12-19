@@ -40,6 +40,8 @@ export interface AgyAcpEntree {
   bin: string
   cwd?: string
   model?: string
+  /** Le conseil ne peut pas attribuer un avis au modèle par défaut de la session. */
+  exigerModele?: boolean
   effort?: string
   outille: boolean
   prompt: string
@@ -225,8 +227,8 @@ export function construireReponsePermissionAcp(
     (outilMcpAutoriseAcp(nomOutil, outilsMcpAutorises) ||
       Boolean(
         optionsPermission?.outilsLectureSeule &&
-          nomOutil &&
-          OUTILS_NATIFS_LECTURE_SEULE_AGY.has(nomOutil)
+        nomOutil &&
+        OUTILS_NATIFS_LECTURE_SEULE_AGY.has(nomOutil)
       ))
   if (autorise) {
     const accord = options.find(
@@ -315,9 +317,10 @@ export interface TraducteurAcp {
   ): Record<string, unknown>[]
   construireResultatSucces(
     result: Record<string, unknown> | undefined,
-    permissionDenials?: number
+    permissionDenials?: number,
+    modeleConfirme?: string
   ): Record<string, unknown>
-  construireResultatErreur(message: string): Record<string, unknown>
+  construireResultatErreur(message: string, code?: string): Record<string, unknown>
 }
 
 /**
@@ -490,7 +493,8 @@ export function creerTraducteurAcp(): TraducteurAcp {
 
     construireResultatSucces(
       result: Record<string, unknown> | undefined,
-      permissionDenials = 0
+      permissionDenials = 0,
+      modeleConfirme?: string
     ): Record<string, unknown> {
       const usageBrut =
         result?.usage && typeof result.usage === 'object'
@@ -520,6 +524,7 @@ export function creerTraducteurAcp(): TraducteurAcp {
         result: {
           ...(sessionId ? { conversation_id: sessionId } : {}),
           status: 'SUCCESS',
+          ...(modeleConfirme ? { modeleConfirme } : {}),
           response: reponseAccumulee,
           ...(usage && Object.keys(usage).length > 0 ? { usage } : {}),
           ...(permissionDenials > 0 ? { permission_denials: permissionDenials } : {})
@@ -527,12 +532,13 @@ export function creerTraducteurAcp(): TraducteurAcp {
       }
     },
 
-    construireResultatErreur(message: string): Record<string, unknown> {
+    construireResultatErreur(message: string, code?: string): Record<string, unknown> {
       return {
         event: 'result',
         result: {
           ...(sessionId ? { conversation_id: sessionId } : {}),
           status: 'ERROR',
+          ...(code ? { code } : {}),
           error: message
         }
       }
@@ -667,7 +673,7 @@ export async function executerRelaisAcp(
   }
 
   return await new Promise<number>((resoudre) => {
-    const clore = (code: number, erreurSiAbsent?: string): void => {
+    const clore = (code: number, erreurSiAbsent?: string, codeErreur?: string): void => {
       if (termine) return
       termine = true
       deps.signal?.removeEventListener('abort', surAbort)
@@ -675,12 +681,22 @@ export async function executerRelaisAcp(
         resultatEmis = true
         emettre(
           traducteur.construireResultatErreur(
-            erreurSiAbsent || derniereErreurStderr || 'agy acp s’est arrêté avant la fin du tour'
+            erreurSiAbsent || derniereErreurStderr || 'agy acp s’est arrêté avant la fin du tour',
+            codeErreur
           )
         )
       }
       terminerEnfant()
       resoudre(code)
+    }
+
+    const refuserModele = (): void =>
+      clore(1, 'Sélection du modèle Gemini refusée ou non confirmée', 'modele-refuse')
+
+    let modeleConfirme: string | undefined
+    const annoncerSession = (modele?: string): void => {
+      if (entree.exigerModele) modeleConfirme = modele
+      emettre(traducteur.definirSession(sessionId, modele, entree.cwd || process.cwd()))
     }
 
     const surAbort = (): void => {
@@ -698,6 +714,7 @@ export async function executerRelaisAcp(
       clore(1, 'tour interrompu')
       return
     }
+    if (entree.exigerModele && !entree.model?.trim()) return refuserModele()
     deps.signal?.addEventListener('abort', surAbort, { once: true })
 
     enfant.stdin?.on('error', () => {
@@ -822,7 +839,8 @@ export async function executerRelaisAcp(
         return
       }
 
-      if (msg.id === idNew) {
+      if (idNew && msg.id === idNew) {
+        idNew = 0
         if (msg.error || !msg.result || typeof msg.result !== 'object') {
           clore(1, msg.error ? messageErreurRpc(msg.error) : 'session ACP introuvable')
           return
@@ -842,13 +860,9 @@ export async function executerRelaisAcp(
             : undefined
         const modeleActuel =
           typeof modelsObj?.currentModelId === 'string' ? modelsObj.currentModelId : undefined
-        emettre(
-          traducteur.definirSession(
-            sessionId,
-            entree.model || modeleActuel,
-            entree.cwd || process.cwd()
-          )
-        )
+        // Hors conseil, le chat tolère un alias inconnu. Pour le conseil, l'annonce
+        // attend la confirmation du changement ou l'identité exacte déjà active.
+        if (!entree.exigerModele) annoncerSession(entree.model || modeleActuel)
         if (entree.model && entree.model !== modeleActuel) {
           idSetModel = prochainId++
           envoyerRpc({
@@ -859,14 +873,24 @@ export async function executerRelaisAcp(
           })
           return
         }
+        if (entree.exigerModele) annoncerSession(modeleActuel)
         envoyerEffortOuPrompt()
         return
       }
 
       if (idSetModel && msg.id === idSetModel) {
-        // Si le modèle demandé n'est pas reconnu, on laisse la session continuer plutôt que de
-        // couper sur un écart d'alias — sauf si l'erreur vient de l'authentification.
-        if (msg.error && /authenticat|log ?in|sign ?in/i.test(messageErreurRpc(msg.error))) {
+        idSetModel = 0
+        if (entree.exigerModele) {
+          if (
+            msg.error ||
+            !msg.result ||
+            typeof msg.result !== 'object' ||
+            Array.isArray(msg.result)
+          ) {
+            return refuserModele()
+          }
+          annoncerSession(entree.model)
+        } else if (msg.error && /authenticat|log ?in|sign ?in/i.test(messageErreurRpc(msg.error))) {
           clore(1, messageErreurRpc(msg.error))
           return
         }
@@ -890,7 +914,7 @@ export async function executerRelaisAcp(
           msg.result && typeof msg.result === 'object'
             ? (msg.result as Record<string, unknown>)
             : undefined
-        emettre(traducteur.construireResultatSucces(res, permissionDenials))
+        emettre(traducteur.construireResultatSucces(res, permissionDenials, modeleConfirme))
         clore(0)
       }
     }

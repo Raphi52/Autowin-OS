@@ -773,6 +773,32 @@ describe('agy', () => {
     }
   }, 15_000)
 
+  it.each([undefined, 'gemini-test-low'])(
+    'refuse un succès sans confirmation exacte du relais (%s)',
+    async (modeleConfirme) => {
+      const model = 'gemini-test-high'
+      const sortie = JSON.stringify({
+        event: 'result',
+        result: { status: 'SUCCESS', response: 'Avis', modeleConfirme }
+      })
+      const a = new AgyAdapter({
+        bin: () => 'agy.exe',
+        acpRelais: () => 'relais.js',
+        spawnFn: fauxSpawn(sortie)
+      })
+      const g = a.send([{ role: 'user', content: 'Question' }], {
+        model,
+        toolProfile: 'sans-outil',
+        modeleAgyExige: model
+      })
+      await expect(g.next()).rejects.toMatchObject({
+        retryable: false,
+        code: 'modele-refuse',
+        resolvedModel: undefined
+      })
+    }
+  )
+
   it('passe par le relais ACP quand agy-acp-relais.js est présent et diffuse les pensées en direct', async () => {
     const recu: Array<{ bin: string; args: string[]; stdin?: string; env?: NodeJS.ProcessEnv }> = []
     const fauxSurvivable: typeof import('../runs/survivable-spawn').spawnSurvivable = (entree) => {
@@ -833,6 +859,7 @@ describe('agy', () => {
       model: 'gemini-4-neon-high',
       outille: true
     })
+    expect(JSON.parse(recu[0].stdin!)).not.toHaveProperty('exigerModele')
     expect(ordre).toEqual(['reasoning:Je réfléchis en direct.\n\n', 'delta:Réponse.'])
     expect(final.thinking).toBe('Je réfléchis en direct.')
     expect(final.sessionId).toBe('acp-1')

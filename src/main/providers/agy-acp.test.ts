@@ -448,7 +448,7 @@ describe('agy-acp', () => {
     })
   })
 
-  it('gère systemPrompt.append, session/resume, session/fork, --add-dir, images natives et profils lecture/sans-outil', async () => {
+  it('applique les permissions des profils lecture et sans outil', () => {
     const options = [
       { optionId: 'allow', kind: 'allow_once' },
       { optionId: 'deny', kind: 'reject_once' }
@@ -493,7 +493,9 @@ describe('agy-acp', () => {
     })
     expect(
       tr.construireResultatSucces(
-        { usage: { inputTokens: 100, outputTokens: 10, cachedReadTokens: 50, cachedWriteTokens: 25 } },
+        {
+          usage: { inputTokens: 100, outputTokens: 10, cachedReadTokens: 50, cachedWriteTokens: 25 }
+        },
         2
       )
     ).toMatchObject({
@@ -502,15 +504,15 @@ describe('agy-acp', () => {
         usage: { cache_creation_tokens: 25, cache_read_tokens: 50 }
       }
     })
+  })
 
+  describe('sélection et ouverture de session', () => {
     const jouerAcp = async (
-      entree: Parameters<typeof executerRelaisAcp>[0]
-    ): Promise<{
-      rpcRecus: Array<Record<string, unknown>>
-      argsSpawn: string[]
-      sorties: string[]
-    }> => {
+      entree: Parameters<typeof executerRelaisAcp>[0],
+      selection?: { actuel: string; refus?: boolean }
+    ) => {
       const rpcRecus: Array<Record<string, unknown>> = []
+      const ordre: string[] = []
       let argsSpawn: string[] = []
       const enfant = new EventEmitter() as EventEmitter & {
         stdout: PassThrough
@@ -534,6 +536,7 @@ describe('agy-acp', () => {
           if (!l.trim()) continue
           const msg = JSON.parse(l) as Record<string, unknown>
           rpcRecus.push(msg)
+          ordre.push(String(msg.method))
           if (msg.method === 'initialize') {
             enfant.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }) + '\n')
           } else if (
@@ -544,8 +547,17 @@ describe('agy-acp', () => {
             const result =
               msg.method === 'session/resume'
                 ? { models: { currentModelId: 'gemini-4-carbon-low' } }
-                : { sessionId: msg.method === 'session/fork' ? 'fork-1' : 'new-1' }
+                : {
+                    sessionId: msg.method === 'session/fork' ? 'fork-1' : 'new-1',
+                    models: { currentModelId: selection?.actuel }
+                  }
             enfant.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }) + '\n')
+          } else if (msg.method === 'session/set_model') {
+            const retour = selection?.refus
+              ? { error: { code: -32602, message: 'Model not found' } }
+              : { result: {} }
+            ordre.push('réponse au changement')
+            enfant.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, ...retour }) + '\n')
           } else if (msg.method === 'session/prompt') {
             enfant.stdout.write(
               JSON.stringify({
@@ -562,53 +574,120 @@ describe('agy-acp', () => {
         argsSpawn = a
         return enfant
       }) as unknown as typeof import('node:child_process').spawn
-      await executerRelaisAcp(entree, { spawnFn, ecrireLigne: (l) => sorties.push(l) })
-      return { rpcRecus, argsSpawn, sorties }
+      const code = await executerRelaisAcp(entree, {
+        spawnFn,
+        ecrireLigne: (l) => {
+          ordre.push(JSON.parse(l).event)
+          sorties.push(l)
+        }
+      })
+      return { rpcRecus, argsSpawn, sorties, code, ordre }
     }
 
-    const rNew = await jouerAcp({
+    const demande = {
       bin: 'agy.exe',
       outille: false,
-      prompt: 'regarde',
-      system: 'Règle système',
-      addDirs: ['C:\\tmp\\pj'],
-      images: [{ data: 'AAAA', mimeType: 'image/png' }]
-    })
-    expect(rNew.argsSpawn).toEqual(['acp', '--stdio', '--add-dir', 'C:\\tmp\\pj'])
-    expect(rNew.rpcRecus.find((m) => m.method === 'session/new')?.params).toMatchObject({
-      _meta: { antigravity: { systemPrompt: { append: 'Règle système' } } }
-    })
-    expect(rNew.rpcRecus.find((m) => m.method === 'session/prompt')?.params).toMatchObject({
-      prompt: [
-        { type: 'text', text: 'regarde' },
-        { type: 'image', data: 'AAAA', mimeType: 'image/png' }
-      ]
-    })
-
-    const rResume = await jouerAcp({
-      bin: 'agy.exe',
-      outille: true,
-      prompt: 'suite',
-      resumeSessionId: 'sess-prev'
-    })
-    expect(rResume.rpcRecus.find((m) => m.method === 'session/resume')?.params).toMatchObject({
-      sessionId: 'sess-prev'
-    })
-    expect(rResume.sorties.map((s) => JSON.parse(s))[0]).toMatchObject({
-      event: 'init',
-      conversation_id: 'sess-prev'
-    })
-
-    const rFork = await jouerAcp({
-      bin: 'agy.exe',
-      outille: false,
+      prompt: 'Question du conseil',
+      model: 'gemini-test-high',
       refuserTousOutils: true,
-      prompt: 'question',
-      forkSessionId: 'sess-orig'
+      exigerModele: true
+    }
+
+    it('refuse la variante indisponible avant tout prompt et sans la déclarer active', async () => {
+      const r = await jouerAcp(demande, { actuel: 'gemini-test-low', refus: true })
+      expect(r.ordre).not.toContain('session/prompt')
+      expect(r.code).toBe(1)
+      expect(r.ordre).not.toContain('init')
+      expect(r.sorties.map((l) => JSON.parse(l))).toEqual([
+        expect.objectContaining({
+          result: expect.objectContaining({
+            status: 'ERROR',
+            code: 'modele-refuse',
+            error: expect.stringMatching(/modèle.*refus/i)
+          })
+        })
+      ])
     })
-    expect(rFork.rpcRecus.find((m) => m.method === 'session/fork')?.params).toMatchObject({
-      sessionId: 'sess-orig'
+
+    it.each([true, false])(
+      'confirme avant le seul prompt, modèle déjà actif = %s',
+      async (actif) => {
+        const r = await jouerAcp(demande, { actuel: actif ? demande.model : 'gemini-test-low' })
+        expect(r.code).toBe(0)
+        expect(r.ordre).toEqual([
+          'initialize',
+          'session/new',
+          ...(actif ? [] : ['session/set_model', 'réponse au changement']),
+          'init',
+          'session/prompt',
+          'result'
+        ])
+        if (!actif)
+          expect(r.rpcRecus[2].params).toEqual({ sessionId: 'new-1', modelId: demande.model })
+        expect(JSON.parse(r.sorties[0])).toMatchObject({ init: { model: demande.model } })
+        expect(JSON.parse(r.sorties[1])).toMatchObject({
+          result: { status: 'SUCCESS', modeleConfirme: demande.model }
+        })
+      }
+    )
+
+    it.each([true, false])(
+      'hors conseil, tolère toujours un alias refusé, sans outil = %s',
+      async (refuserTousOutils) => {
+        const r = await jouerAcp(
+          { ...demande, exigerModele: false, refuserTousOutils },
+          { actuel: 'autre', refus: true }
+        )
+        expect(r.code).toBe(0)
+        expect(r.ordre.filter((m) => m === 'session/prompt')).toHaveLength(1)
+      }
+    )
+
+    it('transmet la consigne, les images et les identifiants de reprise et de copie', async () => {
+      const rNew = await jouerAcp({
+        bin: 'agy.exe',
+        outille: false,
+        prompt: 'regarde',
+        system: 'Règle système',
+        addDirs: ['C:\\tmp\\pj'],
+        images: [{ data: 'AAAA', mimeType: 'image/png' }]
+      })
+      expect(rNew.argsSpawn).toEqual(['acp', '--stdio', '--add-dir', 'C:\\tmp\\pj'])
+      expect(rNew.rpcRecus.find((m) => m.method === 'session/new')?.params).toMatchObject({
+        _meta: { antigravity: { systemPrompt: { append: 'Règle système' } } }
+      })
+      expect(rNew.rpcRecus.find((m) => m.method === 'session/prompt')?.params).toMatchObject({
+        prompt: [
+          { type: 'text', text: 'regarde' },
+          { type: 'image', data: 'AAAA', mimeType: 'image/png' }
+        ]
+      })
+
+      const rResume = await jouerAcp({
+        bin: 'agy.exe',
+        outille: true,
+        prompt: 'suite',
+        resumeSessionId: 'sess-prev'
+      })
+      expect(rResume.rpcRecus.find((m) => m.method === 'session/resume')?.params).toMatchObject({
+        sessionId: 'sess-prev'
+      })
+      expect(rResume.sorties.map((s) => JSON.parse(s))[0]).toMatchObject({
+        event: 'init',
+        conversation_id: 'sess-prev'
+      })
+
+      const rFork = await jouerAcp({
+        bin: 'agy.exe',
+        outille: false,
+        refuserTousOutils: true,
+        prompt: 'question',
+        forkSessionId: 'sess-orig'
+      })
+      expect(rFork.rpcRecus.find((m) => m.method === 'session/fork')?.params).toMatchObject({
+        sessionId: 'sess-orig'
+      })
+      expect(rFork.argsSpawn).not.toContain('--dangerously-skip-permissions')
     })
-    expect(rFork.argsSpawn).not.toContain('--dangerously-skip-permissions')
   })
 })

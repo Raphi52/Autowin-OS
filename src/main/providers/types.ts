@@ -49,6 +49,8 @@ export interface FastModeDenied {
 export interface SendOptions {
   /** Modèle exact choisi dans Agents. */
   model?: string
+  /** Variante Gemini résolue pour un siège du conseil. Indépendante du profil d’outils. */
+  modeleAgyExige?: string
   /**
    * Le fil (conversation) au nom duquel cet appel ÉDITE des fichiers. Le hook des agents s'en sert
    * pour réserver les fichiers édités et refuser ceux qu'un autre fil tient (

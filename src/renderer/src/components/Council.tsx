@@ -55,7 +55,7 @@ function groupesDisponibles(verification: Verification | undefined): Orchestrato
 
 type Props = {
   conversationId?: string
-  question: string
+  longueurQuestion: number
   avecPieceJointe: boolean
   occupe: boolean
   bouton: RefObject<HTMLButtonElement | null>
@@ -64,7 +64,7 @@ type Props = {
 
 export function Council({
   conversationId,
-  question,
+  longueurQuestion,
   avecPieceJointe,
   occupe,
   bouton,
@@ -106,7 +106,7 @@ export function Council({
 
   function motif(): string {
     if (avecPieceJointe) return t('council.piecesJointes')
-    if (question.length > MAX_QUESTION_COUNCIL)
+    if (longueurQuestion > MAX_QUESTION_COUNCIL)
       return t('council.tropLongue', { limite: MAX_QUESTION_COUNCIL.toLocaleString(langue) })
     if (occupe) return t('council.attente')
     if (!verification) return t('council.chargement')
@@ -114,7 +114,7 @@ export function Council({
     if (options.length < 3) return t('council.insuffisant')
     if (membres.length < 3) return t('council.manquant')
     if (new Set(membres.map(cle)).size !== 3) return t('council.doublon')
-    return question ? '' : t('council.question')
+    return longueurQuestion ? '' : t('council.question')
   }
   const refus = motif()
 

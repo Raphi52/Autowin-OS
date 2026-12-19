@@ -47,6 +47,9 @@ const aliasParVersion = new Map([
 ])
 
 export function versionDuConseil(membre: MembreCouncil): string {
+  if (membre.provider === 'agy') {
+    return resoudreSelectionAgy(membre.model, undefined).model ?? membre.model
+  }
   if (membre.provider !== 'claude') return membre.model
   return aliasParVersion.get(membre.model) ?? membre.model
 }
@@ -57,7 +60,7 @@ function modeleConforme(membre: MembreCouncil, modele?: string): boolean {
   // Le catalogue groupe les variantes d’effort de Gemini. Seul l’identifiant
   // résolu par l’adaptateur pour ce choix est recevable, jamais un préfixe.
   if (membre.provider === 'agy') {
-    return resoudreSelectionAgy(membre.model, undefined).model === modele
+    return versionDuConseil(membre) === modele
   }
   // Sens unique : après le premier avis, le moteur fige la date effectivement
   // servie. Revenir à l'alias ou changer de date reste interdit.
@@ -164,6 +167,7 @@ export async function appelerCouncil(p: AppelCouncil): Promise<Retour> {
   const opts: SendOptions = {
     requestId: randomUUID(),
     model: membre.model,
+    ...(membre.provider === 'agy' ? { modeleAgyExige: versionDuConseil(membre) } : {}),
     signal: controle.signal,
     toolProfile: 'sans-outil',
     system: p.systeme,
@@ -202,13 +206,18 @@ export async function appelerCouncil(p: AppelCouncil): Promise<Retour> {
           modeleFlux = annonce
         }
       })
-      bilan = verifierReponse(cible, reponse, modeleFlux)
+      bilan =
+        opts.modeleAgyExige && reponse.model !== opts.modeleAgyExige
+          ? substitution
+          : verifierReponse(cible, reponse, modeleFlux)
     } catch (e) {
       if (e instanceof ProviderCallError) panne = e
       bilan =
-        e instanceof Error && (e.name === 'TimeoutError' || panne?.code === 'ETIMEDOUT')
-          ? delai
-          : erreur('échec de l’appel au modèle')
+        panne?.code === 'modele-refuse'
+          ? erreur('sélection du modèle Gemini refusée ou non confirmée')
+          : e instanceof Error && (e.name === 'TimeoutError' || panne?.code === 'ETIMEDOUT')
+            ? delai
+            : erreur('échec de l’appel au modèle')
     }
     if (controle.signal.aborted) bilan = controle.signal.reason
     const usage = reponse?.usage ?? panne?.usage
