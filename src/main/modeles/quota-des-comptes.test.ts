@@ -316,6 +316,20 @@ describe('releverLesComptes', () => {
     expect(await relever([passee])).not.toHaveProperty('fenetres')
   })
 
+  it('transmet au tri le compte d’une autre personne, et lui seul', async () => {
+    const magasins = {
+      ...SEPT_COMPTES,
+      claude: magasin(
+        compte('default', 'a@exemple.fr', 'Atelier'),
+        { ...compte('compte-2', 'b@exemple.fr', 'Atelier'), autrePersonne: true },
+        compte('compte-3', 'c@exemple.fr')
+      )
+    }
+    const comptes = await releverLesComptes({ magasins, sondes: sondes() })
+    expect(comptes.filter((c) => c.autrePersonne).map((c) => c.compte)).toEqual(['compte-2'])
+    expect(comptes.find((c) => c.compte === 'compte-3')).not.toHaveProperty('autrePersonne')
+  })
+
   it('lit les magasins branchés au démarrage ; sans eux, le relevé est vide', async () => {
     const espions = sondes()
     expect(await releverLesComptes({ sondes: espions })).toEqual([])

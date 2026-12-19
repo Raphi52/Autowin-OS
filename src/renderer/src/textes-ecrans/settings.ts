@@ -226,8 +226,12 @@ export const TEXTES_FR = {
   'routeur.comptes': 'Comptes Claude',
   'routeur.retirer': 'Retirer {nom}',
   'routeur.ajouterCompte': '+ Ajouter un compte',
+  'routeur.autrePersonne': 'autre personne',
+  'routeur.autrePersonne.libelle': '{nom} appartient à une autre personne',
+  'routeur.autrePersonne.aide':
+    'Compte d’une autre personne : la suite automatique ne s’en sert qu’une fois tous tes comptes Claude pleins, juste avant ChatGPT.',
   'routeur.comptes.aide':
-    'Chaque compte garde sa propre session : en changer ne redemande pas de connexion. Si un compte est vide, la suite part seule sur un autre compte Claude avec le même modèle, sinon sur ChatGPT. Ajouter un compte ouvre un terminal de login dédié.',
+    'Chaque compte garde sa propre session : en changer ne redemande pas de connexion. Si un compte est vide, la suite part seule sur un autre compte Claude avec le même modèle, sinon sur ChatGPT. Un compte coché « autre personne » ne sert qu’après tous les tiens. Ajouter un compte ouvre un terminal de login dédié.',
   'routeur.comptesChatgpt': 'Comptes ChatGPT',
   'routeur.comptesChatgpt.aide':
     'Un seul compte ChatGPT actif pour toute l’app, chacun avec sa propre session : en changer ne redemande pas de connexion. S’il est vide, la suite part seule sur un autre compte ChatGPT avec le même modèle, sinon sur Claude. Ajouter un compte ouvre un terminal de connexion ChatGPT ; son adresse s’affiche à la prochaine ouverture de cette page.',
@@ -520,8 +524,12 @@ export const TEXTES_EN: Record<CleSettings, string> = {
   'routeur.comptes': 'Claude accounts',
   'routeur.retirer': 'Remove {nom}',
   'routeur.ajouterCompte': '+ Add an account',
+  'routeur.autrePersonne': 'someone else',
+  'routeur.autrePersonne.libelle': '{nom} belongs to someone else',
+  'routeur.autrePersonne.aide':
+    'Someone else’s account: the automatic switch only uses it once all your Claude accounts are full, just before ChatGPT.',
   'routeur.comptes.aide':
-    'Each account keeps its own session: switching does not ask you to sign in again. If an account is empty, the work carries on by itself on another Claude account with the same model, otherwise on ChatGPT. Adding an account opens a dedicated login terminal.',
+    'Each account keeps its own session: switching does not ask you to sign in again. If an account is empty, the work carries on by itself on another Claude account with the same model, otherwise on ChatGPT. An account ticked “someone else” is only used after all of yours. Adding an account opens a dedicated login terminal.',
   'routeur.comptesChatgpt': 'ChatGPT accounts',
   'routeur.comptesChatgpt.aide':
     'Only one ChatGPT account is active for the whole app, each with its own session: switching does not ask you to sign in again. If it is empty, the work carries on by itself on another ChatGPT account with the same model, otherwise on Claude. Adding an account opens a ChatGPT sign-in terminal; its address shows up the next time you open this page.',

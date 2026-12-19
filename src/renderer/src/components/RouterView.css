@@ -298,6 +298,26 @@
 .router-account-chip.is-active .router-account-tier {
   color: var(--accent);
 }
+.router-account-autrui {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  font-size: 0.75em;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.router-account-autrui input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.router-account-autrui:has(input:checked) {
+  color: var(--text);
+}
+.router-account-autrui:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
 .router-account-remove {
   margin-left: 2px;
   padding: 0 5px;

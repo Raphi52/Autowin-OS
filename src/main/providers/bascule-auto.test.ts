@@ -59,6 +59,59 @@ describe('choisirCibles pour un seul appel', () => {
     expect(choisirCibles({ ...demande, comptes }).map((c) => c.compte)).toEqual(['d', 'c', 'b'])
   })
 
+  it("garde le compte d'une autre personne après tous ceux de l'utilisateur, juste avant ChatGPT", () => {
+    const comptes = [
+      { ...claude('a', fenetre(95)), organisation: 'équipe' },
+      { ...claude('collegue', fenetre(1)), organisation: 'équipe', autrePersonne: true },
+      claude('perso'),
+      claude('defaut', fenetre(60)),
+      codex
+    ]
+    expect(ordre(choisirCibles({ ...demande, comptes }))).toEqual([
+      `claude/defaut/${opus}`,
+      `claude/perso/${opus}`,
+      `claude/collegue/${opus}`,
+      'codex/a'
+    ])
+  })
+
+  it("passe par l'autre modèle Claude sur les comptes de l'utilisateur avant le compte d'une autre personne", () => {
+    const comptes = [
+      claude('a', fenetre(10), fenetre(95, 'opus')),
+      { ...claude('collegue', fenetre(1)), autrePersonne: true },
+      claude('perso', fenetre(20), fenetre(96, 'opus')),
+      codex
+    ]
+    expect(ordre(choisirCibles({ ...demande, comptes }))).toEqual([
+      `claude/a/${sonnet}`,
+      `claude/perso/${sonnet}`,
+      `claude/collegue/${opus}`,
+      `claude/collegue/${sonnet}`,
+      'codex/a'
+    ])
+  })
+
+  it("choisi pour le fil, le compte d'une autre personne reste le compte choisi", () => {
+    const comptes = [
+      { ...claude('a', fenetre(50)), autrePersonne: true },
+      claude('perso', fenetre(10)),
+      codex
+    ]
+    expect(ordre(choisirCibles({ ...demande, comptes }))).toEqual([
+      `claude/a/${opus}`,
+      `claude/perso/${opus}`,
+      'codex/a'
+    ])
+    // Plein sur Opus seul : son Sonnet passe avant celui des autres comptes, comme tout compte choisi.
+    comptes[0] = { ...claude('a', fenetre(50), fenetre(95, 'opus')), autrePersonne: true }
+    expect(ordre(choisirCibles({ ...demande, comptes }))).toEqual([
+      `claude/perso/${opus}`,
+      `claude/a/${sonnet}`,
+      `claude/perso/${sonnet}`,
+      'codex/a'
+    ])
+  })
+
   it('place les comptes sans mesure applicable après tous les comptes mesurés', () => {
     const comptes = [
       { ...claude('a', fenetre(96)), organisation: 'équipe' },

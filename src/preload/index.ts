@@ -747,6 +747,8 @@ const api = {
     ipcRenderer.invoke('os:claudeAccounts:switch', id),
   claudeAccountRemove: (id: string): Promise<ClaudeAccountsPayload> =>
     ipcRenderer.invoke('os:claudeAccounts:remove', id),
+  claudeAccountAutrePersonne: (id: string, oui: boolean): Promise<ClaudeAccountsPayload> =>
+    ipcRenderer.invoke('os:claudeAccounts:autrePersonne', id, oui),
   /** Comptes Gemini (agy) — une session active, les autres rangées dans le coffre Windows. */
   agyAccounts: (): Promise<AgyAccountsPayload> => ipcRenderer.invoke('os:agyAccounts:list'),
   agyAccountAdd: (): Promise<AgyAccountsPayload> => ipcRenderer.invoke('os:agyAccounts:add'),

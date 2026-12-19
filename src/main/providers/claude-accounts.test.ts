@@ -111,6 +111,20 @@ describe('ClaudeAccountsStore', () => {
     expect(account.email).toBeUndefined()
     expect(account.subscriptionType).toBeUndefined()
   })
+
+  it('garde la marque « autre personne » à la relecture et à la sonde d’identité, et la retire sans trace', async () => {
+    const { store, written } = makeStore()
+    const added = await store.add()
+    store.marquerAutrePersonne(added.id, true)
+    store.setIdentity(added.id, { email: 'collegue@example.com', orgName: 'Équipe' })
+    const relu = () =>
+      parseState(JSON.parse(written()!), 'now').accounts.find((a) => a.id === added.id)!
+    expect(relu().autrePersonne).toBe(true)
+    expect(relu().email).toBe('collegue@example.com')
+    store.marquerAutrePersonne(added.id, false)
+    expect(relu()).not.toHaveProperty('autrePersonne')
+    expect(() => store.marquerAutrePersonne('fantome', true)).toThrow(/inconnu/)
+  })
 })
 
 describe('parseState — un état abîmé ne doit jamais casser un appel Claude', () => {

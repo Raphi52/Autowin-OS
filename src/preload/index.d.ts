@@ -131,6 +131,8 @@ export interface ClaudeAccountEntry {
   tier: string
   email?: string
   active: boolean
+  /** Compte d'une autre personne, servi en dernier par la bascule automatique (comptes Claude seuls). */
+  autrePersonne?: boolean
 }
 export interface ClaudeAccountsPayload {
   activeId: string
@@ -511,6 +513,8 @@ interface ChatApi {
   claudeAccountAdd: (label?: string) => Promise<ClaudeAccountsPayload>
   claudeAccountSwitch: (id: string) => Promise<ClaudeAccountsPayload>
   claudeAccountRemove: (id: string) => Promise<ClaudeAccountsPayload>
+  /** Marque le compte d'une autre personne : la bascule automatique ne s'en sert qu'après tous les autres. */
+  claudeAccountAutrePersonne: (id: string, oui: boolean) => Promise<ClaudeAccountsPayload>
   /**
    * Comptes Gemini (agy) : une seule session active, les autres rangées dans le coffre Windows.
    * Un refus (agy encore en cours, compte actif à retirer) rejette avec un message déjà rédigé.
