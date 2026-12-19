@@ -2655,23 +2655,6 @@ ol.md-list li {
 .chat-head-titre {
   flex: 1 1 200px;
 }
-/* Le pourcentage de contexte est au bout de la ligne du TITRE : à côté des boutons, il prenait 70 px à
-   la ligne du dessous, et le coût passait sur une troisième rangée. Sa ligne de 20 px laisse au titre
-   sa hauteur ; le chiffre, plus grand, déborde dans le blanc autour. */
-.chat-head-ligne-titre {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-}
-.chat-context-pourcent {
-  flex: none;
-  color: var(--rose);
-  font-size: 26px;
-  line-height: 20px;
-  cursor: default;
-}
 .chat-head-kicker {
   display: -webkit-box;
   overflow: hidden;

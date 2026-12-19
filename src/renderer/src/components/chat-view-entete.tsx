@@ -22,8 +22,6 @@ import { ConversationCostIndicator } from './ConversationCostIndicator'
 import { BoutonNavigateur, BoutonBureauxCaches, BoutonDetails } from './BoutonNavigateur'
 import { basculerBureauxDans, type OutilDuPanneau } from './panneau-outil'
 import { ChatContextRule } from './ChatContextRule'
-import { PourcentPese } from './ChiffrePese'
-import { texteChatPanneaux } from '../textes-ecrans/chat-panneaux'
 import { formaterNombre } from '../langue'
 import { ContextGaugeDetail } from './ContextGaugeIndicator'
 import { composerContexte, type ContexteStatique } from '../../../shared/contexte-detaille'
@@ -199,28 +197,9 @@ export function EnTeteDuFil({
           ☰
         </button>
         <div className="col" style={{ gap: 1, minWidth: 0, flex: 1 }}>
-          <div className="chat-head-ligne-titre">
-            <span className="chat-head-kicker">
-              {active ? active.title : texteFil('entete.nouvelle')}
-            </span>
-            {/* L'OCCUPATION DU CONTEXTE EN CLAIR : la jauge sous l'en-tête n'en montre que la longueur.
-                      Occupation inconnue : rien, « 0 % » dirait à tort que le fil est vide. */}
-            {jaugeCourante && (
-              <span
-                className="chat-context-pourcent"
-                data-testid="chat-context-pourcent"
-                title={titreDeLaJauge}
-              >
-                <PourcentPese
-                  texte={texteChatPanneaux('contexte.pourcent', {
-                    n: Math.round(jaugeCourante.ratio * 100)
-                  })}
-                  valeur={jaugeCourante.ratio * 100}
-                  grand
-                />
-              </span>
-            )}
-          </div>
+          <span className="chat-head-kicker">
+            {active ? active.title : texteFil('entete.nouvelle')}
+          </span>
           <div className="chat-runtime" data-testid="chat-runtime-identity">
             {/* La perle d'etat remplace l'ancienne boule de 26 px : meme case,
                       meme perle, meme spinner que la liste des fils. */}
