@@ -58,7 +58,7 @@ export function configureReleveDesComptes(magasins: MagasinsDeComptes): void {
 
 interface CompteBranche extends Pick<
   CompteMesure,
-  'fournisseur' | 'compte' | 'nom' | 'organisation'
+  'fournisseur' | 'compte' | 'nom' | 'organisation' | 'autrePersonne'
 > {
   /** Absent : ce compte ne se mesure pas sans en changer. */
   mesurer?: () => Promise<MesureDeCompte>
@@ -93,11 +93,12 @@ async function comptesADossier(
   const connectes = await Promise.all(accounts.map((compte) => connecte(compte.dir)))
   return accounts
     .filter((_, rang) => connectes[rang])
-    .map(({ id, dir, displayName, orgName }) => ({
+    .map(({ id, dir, displayName, orgName, autrePersonne }) => ({
       fournisseur,
       compte: id,
       nom: displayName,
       organisation: orgName?.trim(),
+      autrePersonne: autrePersonne === true,
       mesurer: () => mesurer(dir)
     }))
 }
@@ -207,7 +208,7 @@ export async function releverLesComptes(
     }
     const fin = maintenant()
     return comptes.map((compte) => {
-      const { fournisseur, nom, organisation } = compte
+      const { fournisseur, nom, organisation, autrePersonne } = compte
       const mesure = gardee(compte)?.mesure
       // Une fenêtre repartie à zéro depuis sa mesure ne dit plus rien : la garder condamnerait le compte.
       const fenetres = mesure?.fenetres.filter(
@@ -218,6 +219,7 @@ export async function releverLesComptes(
         compte: compte.compte,
         ...(nom ? { nom } : {}),
         ...(organisation ? { organisation } : {}),
+        ...(autrePersonne ? { autrePersonne } : {}),
         ...(mesure && fenetres?.length ? { fenetres, mesureLe: mesure.mesureLe } : {})
       }
     })

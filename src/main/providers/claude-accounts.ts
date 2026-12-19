@@ -34,6 +34,11 @@ export interface ClaudeAccount {
   orgName?: string
   /** Étiquette libre, quand l'utilisateur veut autre chose que l'identité lue. */
   label?: string
+  /**
+   * Compte d'une autre personne : la bascule automatique ne s'en sert qu'après tous les autres
+   * (`bascule-auto.ts`). Posé par l'utilisateur, jamais par la sonde d'identité, qui ne l'écrase pas.
+   */
+  autrePersonne?: boolean
   addedAt: string
 }
 
@@ -600,6 +605,21 @@ export class ClaudeAccountsStore {
               subscriptionType: identity?.subscriptionType
             }
           : account
+      )
+    }
+    void this.persist()
+  }
+
+  /** Marque, ou démarque, le compte d'une autre personne. Un id inconnu est refusé, comme pour la bascule. */
+  marquerAutrePersonne(id: string, oui: boolean): void {
+    if (!this.state.accounts.some((account) => account.id === id)) {
+      throw new Error(`compte ${this.famille.nom} inconnu : ${id}`)
+    }
+    this.state = {
+      ...this.state,
+      // `undefined` plutôt que `false` : l'écriture du fichier omet le champ, l'état d'avant revient tel quel.
+      accounts: this.state.accounts.map((account) =>
+        account.id === id ? { ...account, autrePersonne: oui || undefined } : account
       )
     }
     void this.persist()

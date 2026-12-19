@@ -57,7 +57,11 @@ interface Binding {
 function useGesteDeComptes(reloadCatalog: () => Promise<void>): {
   occupe: boolean
   erreur: string | null
-  lancer: <C>(action: () => Promise<C>, appliquer: (charge: C) => void) => Promise<void>
+  lancer: <C>(
+    action: () => Promise<C>,
+    appliquer: (charge: C) => void,
+    changeIdentite?: boolean
+  ) => Promise<void>
 } {
   const [occupe, setOccupe] = useState(false)
   /** Dernier échec d'une action de compte (ajout/bascule/retrait) — affiché, jamais avalé. */
@@ -67,13 +71,16 @@ function useGesteDeComptes(reloadCatalog: () => Promise<void>): {
   // recalculer l'etat cote renderer, pour qu'il n'existe qu'UNE verite (celle du store principal).
   const lancer = async <C,>(
     action: () => Promise<C>,
-    appliquer: (charge: C) => void
+    appliquer: (charge: C) => void,
+    // Faux pour un réglage qui ne change ni le compte actif ni sa session : rien à re-tester.
+    changeIdentite = true
   ): Promise<void> => {
     if (occupe) return
     setOccupe(true)
     setErreur(null)
     try {
       appliquer(await action())
+      if (!changeIdentite) return
       // Le compte actif change AUSSI les quotas mesures : la barre de quota de la zone de saisie
       // vit dans un autre composant. Le signal part AVANT `reloadCatalog()`, qui re-teste l'auth en
       // lancant les CLI (plusieurs secondes) : place APRES, la barre restait sur le quota de
@@ -112,7 +119,8 @@ function RangeeDeComptes({
   lecture,
   onBasculer,
   onRetirer,
-  onAjouter
+  onAjouter,
+  onAutrePersonne
 }: {
   /** Préfixe des `data-testid` : `claude`, `codex` ou `agy`. */
   famille: string
@@ -131,6 +139,8 @@ function RangeeDeComptes({
   onBasculer: (id: string) => void
   onRetirer: (id: string) => void
   onAjouter: () => void
+  /** Absent : la famille n'a pas ce réglage, aucune case n'est montrée. */
+  onAutrePersonne?: (id: string, oui: boolean) => void
 }): React.JSX.Element {
   const { t } = useTextesSettings()
   return (
@@ -155,6 +165,22 @@ function RangeeDeComptes({
               {account.displayName}
               {account.tier && <em className="router-account-tier">{niveau(account.tier)}</em>}
             </button>
+            {onAutrePersonne && (
+              <label
+                className="router-account-autrui"
+                title={t('routeur.autrePersonne.aide')}
+                data-testid={`${famille}-account-autrui-${account.id}`}
+              >
+                <input
+                  type="checkbox"
+                  checked={account.autrePersonne === true}
+                  disabled={geste.occupe}
+                  aria-label={t('routeur.autrePersonne.libelle', { nom: account.displayName })}
+                  onChange={(event) => onAutrePersonne(account.id, event.currentTarget.checked)}
+                />
+                {t('routeur.autrePersonne')}
+              </label>
+            )}
             {retirable(account) && (
               <button
                 type="button"
@@ -583,6 +609,13 @@ export function RouterView({ active = true }: { active?: boolean }): React.JSX.E
                     void gesteClaude.lancer(
                       () => window.api.claudeAccountAdd(),
                       (charge) => setAccounts(charge.accounts)
+                    )
+                  }
+                  onAutrePersonne={(id, oui) =>
+                    void gesteClaude.lancer(
+                      () => window.api.claudeAccountAutrePersonne(id, oui),
+                      (charge) => setAccounts(charge.accounts),
+                      false
                     )
                   }
                 />

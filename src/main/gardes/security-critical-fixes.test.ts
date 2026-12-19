@@ -982,7 +982,11 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     // 2026-12-18 — 332 → 333, mesuré par `node scripts/canaux-ipc.mjs HEAD .`. Seul ajout,
     //   `os:modelesCouncil` (`ipc/chat.ts`), gardé dès la première ligne par assertTrustedRendererSender.
     //   Le fil facultatif est validé par guardString avant de lister les modèles utilisables sans outils.
-    expect(handlers).toHaveLength(333)
+    // 2026-12-19 — 333 → 334, mesuré par `node scripts/canaux-ipc.mjs HEAD .` : un ajout,
+    //   `os:claudeAccounts:autrePersonne` (`ipc/claude-accounts.ts`), gardé « Claude accounts other
+    //   person » dès sa première ligne. Id revalidé (`guardString`), marque revalidée (`guardBoolean`) ;
+    //   n'écrit que cette marque dans `claude-accounts.json`, ni session ni jeton.
+    expect(handlers).toHaveLength(334)
     expect(unguarded).toEqual([])
   })
 

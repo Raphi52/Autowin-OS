@@ -10,6 +10,11 @@ export interface CompteMesure {
   compte: string
   nom?: string
   organisation?: string
+  /**
+   * Compte d'une autre personne, branché ici avec son accord : le vider la prive de son travail.
+   * Réglé par l'utilisateur, l'app ne le déduit pas : son organisation est souvent la même que la sienne.
+   */
+  autrePersonne?: boolean
   fenetres?: ModelQuotaWindow[]
   mesureLe?: number
   murJusqua?: number | 'inconnu'
@@ -49,6 +54,7 @@ function parCompte(mesures: readonly CompteMesure[], maintenant: number): Compte
     }
     compte.nom ??= mesure.nom
     compte.organisation ??= mesure.organisation
+    compte.autrePersonne ||= mesure.autrePersonne
     compte.fenetres = [...(compte.fenetres ?? []), ...(mesure.fenetres ?? [])]
     if (bloque(mesure, maintenant)) compte.murJusqua = mesure.murJusqua
   }
@@ -106,9 +112,22 @@ export function choisirCibles(demande: Demande): Cible[] {
   const depart = examiner(choisi, modele, maintenant, seuil)
   const cibles: Cible[] = []
 
-  function ajouter(service: string, modeleVise: string | undefined, raison: string): void {
+  // Le compte choisi pour le fil reste le choix de l'utilisateur, même s'il appartient à une autre personne.
+  const dAutrui = (c: CompteMesure): boolean => c !== choisi && !!c.autrePersonne
+
+  function ajouter(
+    service: string,
+    modeleVise: string | undefined,
+    raison: string,
+    autrui: boolean
+  ): void {
     const candidats = comptes
-      .filter((c) => c.fournisseur === service && (c !== choisi || modeleVise !== modele))
+      .filter(
+        (c) =>
+          c.fournisseur === service &&
+          dAutrui(c) === autrui &&
+          (c !== choisi || modeleVise !== modele)
+      )
       .map((c) => ({
         compte: c,
         memeOrganisation: !!choisi.organisation && choisi.organisation === c.organisation,
@@ -134,15 +153,25 @@ export function choisirCibles(demande: Demande): Cible[] {
     (c) => c.fournisseur === 'claude' && examiner(c, modele, maintenant, seuil).modeleSeul
   )
 
-  if (!depart.refus) cibles.push(cible(choisi, modele, 'Compte choisi'))
-  ajouter(fournisseur, modele, 'Autre compte pour le même modèle')
-  if (fournisseur !== 'claude') {
-    ajouter('claude', undefined, 'Relais sur Claude')
-  } else if (claudeLimiteAuModele) {
-    const voisin = modeleVoisin(modele)
-    if (voisin) ajouter('claude', voisin, 'Autre modèle Claude')
+  function avantChatgpt(autrui: boolean): void {
+    ajouter(fournisseur, modele, 'Autre compte pour le même modèle', autrui)
+    if (fournisseur !== 'claude') {
+      ajouter('claude', undefined, 'Relais sur Claude', autrui)
+    } else if (claudeLimiteAuModele) {
+      const voisin = modeleVoisin(modele)
+      if (voisin) ajouter('claude', voisin, 'Autre modèle Claude', autrui)
+    }
   }
-  if (fournisseur !== 'codex' || modele) ajouter('codex', undefined, 'Relais sur ChatGPT')
+
+  if (!depart.refus) cibles.push(cible(choisi, modele, 'Compte choisi'))
+  // Les comptes de l'utilisateur d'abord, tous modèles Claude compris : celui d'une autre personne ne
+  // sert qu'une fois ceux-là pleins, et passe encore avant le relais sur ChatGPT.
+  avantChatgpt(false)
+  avantChatgpt(true)
+  if (fournisseur !== 'codex' || modele) {
+    ajouter('codex', undefined, 'Relais sur ChatGPT', false)
+    ajouter('codex', undefined, 'Relais sur ChatGPT', true)
+  }
 
   // Sans relais, l'appel initial garde son refus et son éventuelle heure de reprise.
   return cibles.length ? cibles : [cible(choisi, modele, depart.refus ?? 'Compte choisi')]

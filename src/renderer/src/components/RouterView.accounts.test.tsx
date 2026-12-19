@@ -282,6 +282,53 @@ describe('RouterView — comptes Claude', () => {
     // Le nom seul ne suffit plus a les separer : c'est bien la pastille qui porte la distinction.
     expect(chips()[0].textContent).not.toBe(chips()[1].textContent)
   })
+
+  it('coche « autre personne » sur une carte, sans re-tester les connexions', async () => {
+    const comptes = (marque: boolean) => ({
+      activeId: 'default',
+      accounts: [
+        { id: 'default', displayName: 'pro@example.com', tier: 'team', active: true },
+        {
+          id: 'compte-2',
+          displayName: 'collegue@example.com',
+          tier: 'team',
+          active: false,
+          autrePersonne: marque
+        }
+      ]
+    })
+    const claudeAccountAutrePersonne = vi.fn(async () => comptes(true))
+    const providerStatus = vi.fn(async () => [
+      { provider: 'claude', status: 'authenticated', testable: true }
+    ])
+    mountWith({
+      providerStatus,
+      claudeAccounts: async () => comptes(false),
+      claudeAccountAutrePersonne
+    })
+    await act(async () => root.render(createElement(RouterView, {})))
+    await flush()
+
+    const caseDe = (id: string): HTMLInputElement =>
+      container.querySelector<HTMLInputElement>(
+        `[data-testid="claude-account-autrui-${id}"] input`
+      )!
+    expect(caseDe('compte-2').checked).toBe(false)
+    expect(caseDe('compte-2').getAttribute('aria-label')).toBe(
+      'collegue@example.com appartient à une autre personne'
+    )
+    const callsBefore = providerStatus.mock.calls.length
+    await act(async () => {
+      caseDe('compte-2').click()
+    })
+    await flush()
+
+    expect(claudeAccountAutrePersonne).toHaveBeenCalledWith('compte-2', true)
+    expect(caseDe('compte-2').checked).toBe(true)
+    expect(caseDe('default').checked).toBe(false)
+    // Ni le compte actif ni sa session ne changent : les statuts ne sont pas re-sollicités.
+    expect(providerStatus.mock.calls.length).toBe(callsBefore)
+  })
 })
 
 /**

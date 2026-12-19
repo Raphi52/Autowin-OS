@@ -1,9 +1,9 @@
 /**
  * LES CANAUX DES COMPTES CLAUDE MULTIPLES, sortis de `src/main/index.ts`.
  *
- * Quatre canaux : lister, ajouter, basculer, retirer. Un compte = un dossier de configuration
- * (`CLAUDE_CONFIG_DIR`), mecanisme verifie sur le CLI reel — basculer ne relance aucun login, les
- * sessions restent stockees cote a cote comme dans claude.exe.
+ * Cinq canaux : lister, ajouter, basculer, retirer, marquer le compte d'une autre personne. Un
+ * compte = un dossier de configuration (`CLAUDE_CONFIG_DIR`), mecanisme verifie sur le CLI reel —
+ * basculer ne relance aucun login, les sessions restent stockees cote a cote comme dans claude.exe.
  *
  * Deplacement MECANIQUE depuis `index.ts` : corps identiques, memes gardes d'expediteur. Les deux
  * fonctions d'aide (la mise en forme de la liste et la sonde d'identite) suivent leurs canaux — ils
@@ -30,7 +30,7 @@ import {
 import { resolveClaudeBin } from '../providers/claude'
 import { invalidateModelQuotaCache } from '../modeles/model-quotas'
 import { assertTrustedRendererSender } from './ipc-senders'
-import { guardString } from './ipc-guards'
+import { guardBoolean, guardString } from './ipc-guards'
 import type { AutowinOS } from '../app/os'
 
 /** Ce que les canaux des comptes Claude prenaient dans `index.ts` — desormais passe explicitement. */
@@ -51,6 +51,7 @@ export function registerClaudeAccountsIpc({ os, claudeAccounts }: ClaudeAccounts
       tier: string
       email?: string
       active: boolean
+      autrePersonne: boolean
     }>
   } => {
     const state = claudeAccounts.current()
@@ -61,7 +62,8 @@ export function registerClaudeAccountsIpc({ os, claudeAccounts }: ClaudeAccounts
         displayName: account.displayName,
         tier: account.tier,
         email: account.email,
-        active: account.active
+        active: account.active,
+        autrePersonne: account.autrePersonne === true
       }))
     }
   }
@@ -138,6 +140,12 @@ export function registerClaudeAccountsIpc({ os, claudeAccounts }: ClaudeAccounts
   ipcMain.handle('os:claudeAccounts:remove', (event, id: unknown) => {
     assertTrustedRendererSender(event, 'Claude accounts remove')
     claudeAccounts.remove(guardString(id, 'id'))
+    return claudeAccountsPayload()
+  })
+  // Ne touche ni la session ni le compte actif : seulement l'ordre de la bascule automatique.
+  ipcMain.handle('os:claudeAccounts:autrePersonne', (event, id: unknown, oui: unknown) => {
+    assertTrustedRendererSender(event, 'Claude accounts other person')
+    claudeAccounts.marquerAutrePersonne(guardString(id, 'id'), guardBoolean(oui, 'autrePersonne'))
     return claudeAccountsPayload()
   })
 }
