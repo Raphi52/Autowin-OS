@@ -61,6 +61,39 @@ describe('ChatView — erreur d’envoi structurée', () => {
     expect(alerte!.querySelector('.msg-error-cause')?.textContent).toContain('Envoi impossible')
   })
 
+  it('après un conseil en échec, seule l’alerte du tour ordinaire permet de renvoyer sa précision', async () => {
+    const echec = {
+      role: 'assistant',
+      status: 'failed',
+      content: 'quota dépassé',
+      parts: [{ kind: 'error', cause: 'turn', message: 'quota dépassé' }]
+    }
+    const fil = conversation('A', [
+      { role: 'user', content: '/council Avis ?' },
+      { role: 'user', content: 'Pour le conseil', orientation: true },
+      echec,
+      { role: 'user', content: 'Demande témoin' },
+      { role: 'user', content: 'Précision', orientation: true },
+      { ...echec }
+    ])
+    const pilotChat = vi.fn().mockResolvedValue({ ok: true })
+    h = await mountChat(chatApi({ conversations: vi.fn().mockResolvedValue([fil]), pilotChat }))
+    await h.click('.conv-pick')
+    const alertes = h.container.querySelectorAll('.msg-error')
+    expect(alertes).toHaveLength(2)
+    expect(alertes[0].querySelector('.msg-error-action')).toBeNull()
+    expect(alertes[1].querySelectorAll('.msg-error-action')).toHaveLength(2)
+    await h.click('[data-testid="error-refine"]')
+    expect(h.textarea().value).toContain(
+      'Précision\n\n[reprise] le tour précédent a échoué : quota dépassé'
+    )
+    expect(pilotChat).not.toHaveBeenCalled()
+    await h.type('')
+    await h.click('.msg-error-action')
+    expect(pilotChat).toHaveBeenCalledTimes(1)
+    expect(pilotChat.mock.calls[0][0].at(-1).content).toBe('Précision')
+  })
+
   it('n’altère pas les anciens messages persistés en part texte « ⚠️ … »', async () => {
     h = await mountChat(
       chatApi({

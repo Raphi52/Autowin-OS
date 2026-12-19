@@ -46,6 +46,35 @@ it('rattache chaque réponse à la demande avant les interventions, même après
   expect(lastUserPromptBefore(messages, 6)).toBe('Ensuite')
 })
 
+it('garde la demande du tour ordinaire mais renvoie sa dernière précision humaine', () => {
+  const messages = hydraterFilStocke([
+    { role: 'user', content: 'Demande témoin' },
+    { role: 'user', content: 'Précision', orientation: true },
+    { role: 'assistant', content: 'En cours' },
+    { role: 'user', content: 'Dernière précision', orientation: true },
+    { role: 'user', content: ' /COUNCIL Faux départ', orientation: true },
+    { role: 'assistant', content: 'Échec', status: 'failed' },
+    { role: 'user', content: 'Autre demande' },
+    { role: 'assistant', content: 'Autre échec', status: 'failed' }
+  ])
+  expect(demandeDeLaReponse(messages, 5)).toEqual({ texte: 'Demande témoin', conseil: false })
+  expect(lastUserPromptBefore(messages, 2)).toBe('Précision')
+  expect(lastUserPromptBefore(messages, 5)).toBe('Dernière précision')
+  expect(lastUserPromptBefore(messages, 7)).toBe('Autre demande')
+})
+
+it('ignore les interventions automatiques et ne renvoie rien sans demande identifiable', () => {
+  const messages: Msg[] = [
+    { role: 'user', content: 'Demande témoin' },
+    { role: 'user', content: 'Précision', orientation: true, origine: 'utilisateur' },
+    { role: 'user', content: 'Note interne', orientation: true, origine: 'agent' },
+    { role: 'user', content: '   ', orientation: true },
+    texte()
+  ]
+  expect(lastUserPromptBefore(messages, 4)).toBe('Précision')
+  expect(lastUserPromptBefore(messages.slice(1), 3)).toBeUndefined()
+})
+
 describe('askEnAttente', () => {
   it.each([true, false])('même libellé qu’une option, réponse depuis le chat %s', (humain) => {
     const fil = [

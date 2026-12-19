@@ -26,15 +26,18 @@ vi.mock('./Markdown', async (importOriginal) => ({
   extractRecommendation: (): string | null => null
 }))
 
-const failedThread = [
-  { role: 'user', content: 'ma tâche qui échoue' },
-  {
-    role: 'assistant',
-    content: '⚠️ quota dépassé',
-    parts: [{ kind: 'text', text: '⚠️ quota dépassé' }],
-    status: 'failed'
-  }
-]
+function filEnEchec(precisions: string[] = []) {
+  return [
+    { role: 'user', content: 'Demande témoin' },
+    ...precisions.map((content) => ({ role: 'user', content, orientation: true })),
+    {
+      role: 'assistant',
+      content: '⚠️ quota dépassé',
+      parts: [{ kind: 'text', text: '⚠️ quota dépassé' }],
+      status: 'failed'
+    }
+  ]
+}
 
 describe('ChatView — tour en échec (persisté en texte)', () => {
   beforeAll(installRafShim)
@@ -42,29 +45,37 @@ describe('ChatView — tour en échec (persisté en texte)', () => {
   afterEach(async () => {
     await h?.unmount()
     h = null
+    window.localStorage.clear()
+    window.sessionStorage.clear()
     vi.restoreAllMocks()
   })
 
-  async function openFailed(
-    overrides: Record<string, unknown> = {}
-  ): Promise<ReturnType<typeof vi.fn>> {
+  async function ouvrirFil(messages: unknown[] = filEnEchec()) {
     const pilotChat = vi.fn().mockResolvedValue({ ok: true })
+    const resumePilotChat = vi.fn().mockResolvedValue({ ok: true, cancelled: false })
     h = await mountChat(
       chatApi({
-        conversations: vi.fn().mockResolvedValue([conversation('A', failedThread)]),
+        conversations: vi.fn().mockResolvedValue([conversation('A', messages)]),
         pilotChat,
-        ...overrides
+        resumePilotChat
       })
     )
     await h.click('.conv-pick')
+    return { pilotChat, resumePilotChat }
+  }
+
+  async function cliquerEtAttendreFin(selecteur: string): Promise<void> {
+    await h!.click(selecteur)
+    // La clôture attend deux images avant de libérer la saisie et deux avant de signaler la lecture.
     await act(async () => {
-      await new Promise((r) => setTimeout(r, 10))
+      for (let image = 0; image < 4; image++) {
+        await new Promise<void>((fin) => requestAnimationFrame(() => fin()))
+      }
     })
-    return pilotChat
   }
 
   it('affiche un libellé terminal et les deux actions de reprise', async () => {
-    await openFailed()
+    await ouvrirFil()
     const terminal = h!.container.querySelector('.msg-terminal')
     expect(terminal).not.toBeNull()
     expect(terminal!.getAttribute('data-status')).toBe('failed')
@@ -75,24 +86,59 @@ describe('ChatView — tour en échec (persisté en texte)', () => {
     expect(labels).toEqual(['↻ Renvoyer', '✎ Reprendre en précisant…'])
   })
 
-  it('« ↻ Renvoyer » renvoie le prompt d’origine', async () => {
-    const pilotChat = await openFailed()
-    expect(pilotChat).not.toHaveBeenCalled()
-    await h!.click('.msg-terminal-action')
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 25))
+  describe.each([
+    { precisions: [], attendu: 'Demande témoin' },
+    { precisions: ['Précision'], attendu: 'Précision' },
+    { precisions: ['Précision', 'Dernière précision'], attendu: 'Dernière précision' },
+    { precisions: ['/council Faux départ'], attendu: 'Demande témoin' },
+    { precisions: ['Précision', '/council'], attendu: 'Précision' }
+  ])('interventions $precisions', ({ precisions, attendu }) => {
+    it('« ↻ Renvoyer » envoie une seule fois le dernier texte ordinaire', async () => {
+      const { pilotChat, resumePilotChat } = await ouvrirFil(filEnEchec(precisions))
+      expect(pilotChat).not.toHaveBeenCalled()
+      expect(h!.container.querySelector('.msg-terminal-action')?.textContent).toBe('↻ Renvoyer')
+      await cliquerEtAttendreFin('.msg-terminal-action')
+      expect(resumePilotChat).not.toHaveBeenCalled()
+      expect(pilotChat).toHaveBeenCalledTimes(1)
+      const dernier = pilotChat.mock.calls[0][0].at(-1)
+      expect(dernier).toMatchObject({ role: 'user', content: attendu })
+      expect(dernier.council).toBeUndefined()
     })
-    expect(pilotChat).toHaveBeenCalledTimes(1)
-    const payload = pilotChat.mock.calls[0][0] as Array<{ role: string; content: string }>
-    expect(payload.at(-1)?.content).toBe('ma tâche qui échoue')
+
+    it('« ✎ Reprendre en précisant… » prépare ce même texte et le motif sans envoi', async () => {
+      const { pilotChat, resumePilotChat } = await ouvrirFil(filEnEchec(precisions))
+      expect(h!.textarea().value).toBe('')
+      await h!.click('[data-testid="resume-refine"]')
+      const value = h!.textarea().value
+      expect(value.split('\n\n[reprise] ')[0]).toBe(attendu)
+      expect(value).toContain('le tour précédent a échoué : quota dépassé')
+      expect(pilotChat).not.toHaveBeenCalled()
+      expect(resumePilotChat).not.toHaveBeenCalled()
+    })
   })
 
-  it('« ✎ Reprendre en précisant… » injecte le MOTIF réel lu dans le ⚠️ persisté', async () => {
-    await openFailed()
-    await h!.click('[data-testid="resume-refine"]')
-    const value = h!.textarea().value
-    expect(value).toContain('ma tâche qui échoue')
-    expect(value).toContain('le tour précédent a échoué : quota dépassé')
+  it('à la réouverture d’un conseil arrêté, seule la nouvelle saisie ordinaire part', async () => {
+    const { pilotChat, resumePilotChat } = await ouvrirFil([
+      { role: 'user', content: '/council Avis ?' },
+      { role: 'user', content: 'Précision', orientation: true },
+      { role: 'user', content: 'Encore une', orientation: true },
+      { role: 'assistant', content: 'Avis interrompus', status: 'cancelled' }
+    ])
+    expect(h!.textarea().value).toBe('')
+    expect(h!.container.querySelector('.msg-terminal')?.getAttribute('data-status')).toBe(
+      'cancelled'
+    )
+    expect(h!.container.querySelector('.msg-terminal-action, [data-mode="reprise"]')).toBeNull()
+    expect(h!.container.querySelector('[data-testid="composer-send"]')?.textContent).not.toContain(
+      'Reprendre'
+    )
+    await h!.type('Question suivante')
+    await cliquerEtAttendreFin('[data-testid="composer-send"]')
+    expect(resumePilotChat).not.toHaveBeenCalled()
+    expect(pilotChat).toHaveBeenCalledTimes(1)
+    const dernier = pilotChat.mock.calls[0][0].at(-1)
+    expect(dernier).toMatchObject({ role: 'user', content: 'Question suivante' })
+    expect(dernier.council).toBeUndefined()
   })
   /**
    * REPRENDRE APRES UN ECHEC — mesure du 2026-09-13 : 205 tours 'failed' contre 119 'cancelled',
@@ -101,24 +147,16 @@ describe('ChatView — tour en échec (persisté en texte)', () => {
    * un echec REJOUAIT le prompt depuis zero et jetait le travail partiel.
    */
   it('le bouton principal propose « Reprendre » apres un tour en echec', async () => {
-    await openFailed()
-    // Le brouillon SURVIT au remontage (cache par conversation) : le test precedent laisse le champ
-    // rempli, et un champ non vide desarme la reprise a bon droit. On repart d'un champ vide.
-    await h!.type('')
-    expect(
-      h!.container.querySelector('[data-testid="composer-send"]')?.textContent
-    ).toContain('Reprendre')
+    await ouvrirFil()
+    expect(h!.container.querySelector('[data-testid="composer-send"]')?.textContent).toContain(
+      'Reprendre'
+    )
   })
 
   it('« Reprendre » POURSUIT la session, il ne renvoie pas le prompt d’origine', async () => {
-    const resumePilotChat = vi.fn().mockResolvedValue({ ok: true, cancelled: false })
-    const pilotChat = await openFailed({ resumePilotChat })
-    await h!.type('')
-    await h!.click('[data-testid="composer-send"]')
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 25))
-    })
-    expect(resumePilotChat).toHaveBeenCalledWith('A')
+    const { pilotChat, resumePilotChat } = await ouvrirFil()
+    await cliquerEtAttendreFin('[data-testid="composer-send"]')
+    expect(resumePilotChat).toHaveBeenCalledExactlyOnceWith('A')
     expect(pilotChat).not.toHaveBeenCalled()
   })
 })

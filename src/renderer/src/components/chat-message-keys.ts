@@ -68,7 +68,19 @@ export function demandeDeLaReponse(
 export function lastUserPromptBefore(messages: Msg[], index: number): string | undefined {
   const demande = demandeDeLaReponse(messages, index)
   // Les actions « Renvoyer » et « Reprendre en précisant » ne portent pas les trois choix.
-  return demande?.conseil ? undefined : demande?.texte || undefined
+  if (!demande || demande.conseil) return undefined
+
+  // Une précision humaine peut remplacer le texte à renvoyer dans ce seul tour.
+  // Une commande écrite en cours de route ne doit jamais devenir un nouvel appel au conseil.
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const message = messages[i]
+    if (message.role !== 'user') continue
+    if (!message.orientation) break
+    if (message.origine && message.origine !== 'utilisateur') continue
+    if (message.content.trim() && questionCouncil(message.content) === undefined)
+      return message.content
+  }
+  return demande.texte || undefined
 }
 
 /**
