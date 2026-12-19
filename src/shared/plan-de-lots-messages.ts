@@ -61,7 +61,7 @@ export function bilanDuPlan(plan: PlanDeLots): BilanDuPlan {
     (b.attendPublication
       ? `, ${b.attendPublication} ${b.attendPublication > 1 ? 'attendent leur' : 'attend sa'} publication`
       : '') +
-    ` sur ${b.total} — ${pluriel(plan.toursLances, 'tour')} sur ${plan.plafondTours}`
+    ` sur ${b.total} — ${pluriel(plan.toursLances, 'tour')}`
   return { ...b, texte }
 }
 
@@ -327,11 +327,6 @@ export function promptDeReveil(
 ): string {
   const bilan = bilanDuPlan(plan)
   const entete = enteteDuReveil(plan, rangs, bilan, cout)
-  if (plan.statut === 'plafond-atteint')
-    return [
-      ...entete,
-      'Le plan a épuisé ses tours. Aucun ordre ne peut relancer un lot. Rends le bilan avec les preuves et les blocages. Si tu as toi-même terminé et vérifié tout le travail restant, plan_de_lots « clore » le soumet au jugement final sans lancer de tour de lot.'
-    ].join('\n')
   if (plan.jugementFinal?.etat === 'refuse' || plan.jugementFinal?.etat === 'indisponible')
     return [
       ...entete,
@@ -465,7 +460,7 @@ export function detailDesAjouts(
   const ajoutes = apres.lots.length - avant
   const s = ajoutes > 1 ? 's' : ''
   return (
-    `${ajoutes} lot${s} ajouté${s} (rang${s} ${avant + 1}${ajoutes > 1 ? ` à ${apres.lots.length}` : ''}), plafond porté à ${apres.plafondTours} tours.` +
+    `${ajoutes} lot${s} ajouté${s} (rang${s} ${avant + 1}${ajoutes > 1 ? ` à ${apres.lots.length}` : ''}).` +
     (avertissements.length ? ` Avertissements : ${avertissements.join(' ')}` : '')
   )
 }
@@ -503,16 +498,5 @@ export function detailDeCloture(
     (ecart ? `SOUS LE BUT (« ${ecart} »), compté à part. Dis-le à l’utilisateur. ` : '') +
     retrait +
     `${apres.raison ?? libelleDuStatut(apres)} ${bilanDuPlan(apres).texte}`
-  )
-}
-
-export function detailDeRallonge(apres: PlanDeLots, ancienPlafond: number): string {
-  const attendent = apres.lots.filter((l) => l.etat === 'attend-chef').map((l) => l.rang)
-  return (
-    `plafond porté de ${ancienPlafond} à ${apres.plafondTours} tours. ` +
-    (attendent.length
-      ? `Lot ${attendent.join(', ')} en attente : ta réponse par ecrire_a_un_fil, nature « ordre », le relance. `
-      : '') +
-    bilanDuPlan(apres).texte
   )
 }

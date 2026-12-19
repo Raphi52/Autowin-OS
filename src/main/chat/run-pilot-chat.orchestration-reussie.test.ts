@@ -89,7 +89,6 @@ async function tourQuiFinitSur(outcome: Record<string, unknown> | undefined) {
 /** Un plan dont le lot 1, parti dans `fil`, a été refusé par le contrôle final. */
 function planAvecLeLotEnEchecDans(fil: string): PlanDeLots {
   const lu = lirePlanDeLots({
-    plafondTours: 3,
     lots: [
       { demande: '/build lot 1', critere: 'le résultat se constate et ses tests passent' },
       { demande: '/build lot 2', critere: 'le résultat se constate et ses tests passent' }

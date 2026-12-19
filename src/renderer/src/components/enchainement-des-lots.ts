@@ -20,8 +20,6 @@ export type Enchainement =
   | { genre: 'apres'; rangs: number[] }
   /** Prérequis faits, mais un lot en cours modifie les mêmes fichiers (« attend le 10 »). */
   | { genre: 'fichiers'; rang: number; fichiers: string[] }
-  /** Le plan a lancé tous ses tours : il ne lance plus de lot. */
-  | { genre: 'plafond' }
   /** Sans dépendance, parti dès qu'un autre lot a fini. */
   | { genre: 'relais'; rang: number }
   /** Sans dépendance, parti sans attendre la fin d'un autre lot. */
@@ -37,7 +35,6 @@ export type Enchainement =
 export function enchainementDuLot(plan: PlanDeLots, lot: LotDuPlan): Enchainement {
   const attente = attenteDuLot(plan, lot)
   if (attente?.genre === 'fichiers') return attente
-  if (attente?.genre === 'plafond') return attente
   if (attente?.genre === 'place') return { genre: 'file' }
   if (attente?.genre === 'prerequis') return { genre: 'apres', rangs: attente.rangs }
   if (lot.apres?.length) return { genre: 'apres', rangs: [...lot.apres].sort((a, b) => a - b) }

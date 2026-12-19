@@ -16,7 +16,6 @@ const ANCIEN = {
   cle: 'ancien',
   titre: 'Ancien chantier',
   parallele: 20,
-  plafondTours: 10,
   toursLances: 5,
   statut: 'termine',
   avertissements: [],

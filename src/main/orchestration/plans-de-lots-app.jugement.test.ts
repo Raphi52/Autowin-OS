@@ -150,17 +150,18 @@ describe('reprise et refus du jugement', () => {
 })
 
 describe('protections pendant le jugement', () => {
-  it('un lot rattrapé au dernier tour signale le plafond qui empêche son dépendant de partir', async () => {
+  it('un lot relancé au-delà de l’ancien plafond libère son dépendant, sans réveil de plus', async () => {
     const b = banc()
-    await b.lancer({ ...lies, plafondTours: 2 })
+    await b.lancer(lies)
     await b.fin(1, { ok: false, erreur: 'erreur locale' })
     await b.coord.outil('chef', { action: 'relancer', lot: 1 })
     await b.coord.surFinDeTour('chef', { ok: true })
+    // 2 tours pour 2 lots : un plafond donné à 2 arrêtait ici le plan, dépendant à faire.
+    expect(b.plan().toursLances).toBe(2)
     await b.fin(1)
-    expect(b.plan().statut).toBe('plafond-atteint')
-    expect(b.plan().lots.map((l) => l.etat)).toEqual(['fait', 'a-faire'])
-    expect(b.reveils).toHaveLength(2)
-    expect(b.reveils[1]).toMatch(/plafond/)
+    expect(b.plan().statut).toBe('en-cours')
+    expect(b.plan().lots.map((l) => l.etat)).toEqual(['fait', 'en-cours'])
+    expect(b.reveils).toHaveLength(1)
     expect(b.juger).not.toHaveBeenCalled()
   })
 

@@ -15,7 +15,6 @@ import { CoordinateurDesPlans, type DepsPlans } from './plans-de-lots-app'
 const plan2Lots = {
   titre: 'RAM',
   parallele: 1,
-  plafondTours: 6,
   lots: [
     {
       titre: 'Lecteurs',

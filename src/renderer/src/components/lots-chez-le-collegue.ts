@@ -203,10 +203,9 @@ export function planDuCollegue(
       titre: chef.titre,
       parallele: 1,
       // Ses tours ne sont pas partagés : le bandeau les écrit « — » (`chezUnCollegue`).
-      plafondTours: 0,
       toursLances: 0,
-      // Le statut ne règle ici que l'attente d'un lot « à faire » : jamais « en cours », sinon un
-      // plafond de 0 tour ferait dire « plafond atteint » à tous ses lots en attente.
+      // Le statut ne règle ici que l'attente d'un lot « à faire » : jamais « en cours », sinon
+      // cette attente se tirerait du parallélisme de 1 posé ici, qui n'est pas celui de son plan.
       statut: lots.every((l) => l.etat === 'fait') ? 'termine' : 'interrompu',
       avertissements: [],
       creeLe: 0,

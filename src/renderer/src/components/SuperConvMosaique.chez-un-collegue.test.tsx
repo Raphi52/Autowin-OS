@@ -21,7 +21,6 @@ const PLAN: PlanDeLots = {
   cle: '',
   titre: 'Refonte',
   parallele: 1,
-  plafondTours: 0,
   toursLances: 0,
   statut: 'interrompu',
   avertissements: [],

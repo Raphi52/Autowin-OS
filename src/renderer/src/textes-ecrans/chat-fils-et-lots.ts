@@ -35,7 +35,6 @@ export const TEXTES_FR = {
   'lots.statut.termine': 'terminé',
   'lots.statut.suspendu-quota': 'suspendu : limite de quota',
   'lots.statut.suspendu-connexion': 'suspendu : connexion à rétablir',
-  'lots.statut.plafond-atteint': 'arrêté : plafond de tours atteint',
   'lots.statut.bloque': 'bloqué',
   'lots.statut.interrompu': 'interrompu par un redémarrage',
   'lots.statut.arrete': 'arrêté',
@@ -54,7 +53,7 @@ export const TEXTES_FR = {
   'lots.bilan.tours.un': '{n} tour',
   'lots.bilan.tours.plusieurs': '{n} tours',
   'lots.bilan.texte':
-    '{faits}{sousLeBut}, {echecs} en échec, {enCours} en cours, {aFaire} à faire{aRecevoir}{interrompus}{attendChef}{attendPublication} sur {total} — {tours} sur {plafond}',
+    '{faits}{sousLeBut}, {echecs} en échec, {enCours} en cours, {aFaire} à faire{aRecevoir}{interrompus}{attendChef}{attendPublication} sur {total} — {tours}',
   'lots.parallele.un': '{n} fil en parallèle',
   'lots.parallele.plusieurs': '{n} fils en parallèle',
   'lots.cout.titre':
@@ -67,10 +66,8 @@ export const TEXTES_FR = {
   'lots.duree.depuis': 'depuis {heure}',
   'lots.duree.lancePasFini': 'lancé, pas fini',
   'lots.duree.finNonNotee': 'lancé à {heure}, fin non notée',
-  'lots.relance.plafond': 'plafond de {plafond} tours atteint : relance impossible.',
   'lots.relance.attenteChef': 'La réponse du chef relancera ce lot.',
-  'lots.relance.titre':
-    'Relancer le lot {rang} dans {fil} — compte un tour ({lances} sur {plafond})',
+  'lots.relance.titre': 'Relancer le lot {rang} dans {fil} — compte un tour de plus',
   'lots.relance.nouveauFil': 'un nouveau fil',
   'lots.relance.bouton': 'Relancer',
   'lots.ouvrirFil': 'Ouvrir {fil}',
@@ -86,7 +83,7 @@ export const TEXTES_FR = {
   'lots.decisions.un': '{n} décision prise en route',
   'lots.decisions.plusieurs': '{n} décisions prises en route',
   'lots.modele.titre': 'Modèle de ce lot',
-  'lots.lancer': 'Lancer le plan — {lots} lots, {parallele} en parallèle, plafond {plafond} tours',
+  'lots.lancer': 'Lancer le plan — {lots} lots, {parallele} en parallèle',
   'lots.refuser': 'Refuser',
   'lots.note':
     'Chaque lot ouvre un fil et coûte au moins un tour de modèle IA. Rien ne part sans ce clic.',
@@ -119,8 +116,6 @@ export const TEXTES_FR = {
   'superConv.attendFichiers': 'attend le {rang}',
   'superConv.attendFichiers.titre':
     'Attend la fin du lot {rang} : ils modifient tous les deux {fichiers}, donc ils ne tournent pas en même temps',
-  'superConv.plafond': 'plafond atteint',
-  'superConv.plafond.titre': 'Le plan a lancé ses {n} tours : il ne lance plus de lot',
   'superConv.enFile': 'en file',
   'superConv.enFile.titre': 'Part dès qu’une place se libère ({n} lots à la fois)',
   'superConv.piste.titre': 'Ouvrir le lot {rang}',
@@ -342,7 +337,6 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'lots.statut.termine': 'finished',
   'lots.statut.suspendu-quota': 'paused: quota limit',
   'lots.statut.suspendu-connexion': 'paused: sign-in needed',
-  'lots.statut.plafond-atteint': 'stopped: turn cap reached',
   'lots.statut.bloque': 'blocked',
   'lots.statut.interrompu': 'interrupted by a restart',
   'lots.statut.arrete': 'stopped',
@@ -361,7 +355,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'lots.bilan.tours.un': '{n} turn',
   'lots.bilan.tours.plusieurs': '{n} turns',
   'lots.bilan.texte':
-    '{faits}{sousLeBut}, {echecs} failed, {enCours} running, {aFaire} to do{aRecevoir}{interrompus}{attendChef}{attendPublication} out of {total} — {tours} of {plafond}',
+    '{faits}{sousLeBut}, {echecs} failed, {enCours} running, {aFaire} to do{aRecevoir}{interrompus}{attendChef}{attendPublication} out of {total} — {tours}',
   'lots.parallele.un': '{n} thread in parallel',
   'lots.parallele.plusieurs': '{n} threads in parallel',
   'lots.cout.titre':
@@ -374,10 +368,8 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'lots.duree.depuis': 'since {heure}',
   'lots.duree.lancePasFini': 'started, not finished',
   'lots.duree.finNonNotee': 'started at {heure}, end not recorded',
-  'lots.relance.plafond': 'cap of {plafond} turns reached: cannot relaunch.',
   'lots.relance.attenteChef': "The lead's answer will restart this batch.",
-  'lots.relance.titre':
-    'Relaunch batch {rang} in {fil} — counts as one turn ({lances} of {plafond})',
+  'lots.relance.titre': 'Relaunch batch {rang} in {fil} — counts one more turn',
   'lots.relance.nouveauFil': 'a new thread',
   'lots.relance.bouton': 'Relaunch',
   'lots.ouvrirFil': 'Open {fil}',
@@ -392,8 +384,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'lots.decisions.un': '{n} decision made along the way',
   'lots.decisions.plusieurs': '{n} decisions made along the way',
   'lots.modele.titre': 'Model for this batch',
-  'lots.lancer':
-    'Launch the plan — {lots} batches, {parallele} in parallel, cap of {plafond} turns',
+  'lots.lancer': 'Launch the plan — {lots} batches, {parallele} in parallel',
   'lots.refuser': 'Decline',
   'lots.note':
     'Each batch opens a thread and costs at least one AI model turn. Nothing starts without this click.',
@@ -424,8 +415,6 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'superConv.attendFichiers': 'waits for {rang}',
   'superConv.attendFichiers.titre':
     'Waits for batch {rang} to finish: both change {fichiers}, so they do not run at the same time',
-  'superConv.plafond': 'limit reached',
-  'superConv.plafond.titre': 'The plan has launched its {n} rounds: it starts no more batches',
   'superConv.enFile': 'queued',
   'superConv.enFile.titre': 'Starts as soon as a slot frees up ({n} batches at a time)',
   'superConv.piste.titre': 'Open batch {rang}',
@@ -668,7 +657,6 @@ export function texteDuBilan(plan: PlanDeLots, langue: Langue): string {
       ? pluriel(b.attendChef, 'lots.bilan.attendChef.un', 'lots.bilan.attendChef.plusieurs')
       : '',
     total: b.total,
-    tours: pluriel(plan.toursLances, 'lots.bilan.tours.un', 'lots.bilan.tours.plusieurs'),
-    plafond: plan.plafondTours
+    tours: pluriel(plan.toursLances, 'lots.bilan.tours.un', 'lots.bilan.tours.plusieurs')
   })
 }

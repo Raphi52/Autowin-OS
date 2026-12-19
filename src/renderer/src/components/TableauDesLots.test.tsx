@@ -102,12 +102,12 @@ afterEach(() => {
 })
 
 describe('TableauDesLots', () => {
-  it('plan en attente : les lots, et UN bouton qui annonce lots, parallélisme et plafond', async () => {
+  it('plan en attente : les lots, et UN bouton qui annonce lots et parallélisme', async () => {
     poserApi({ 'conv-1': { plan: plan(), role: 'chef' } })
     const { hote, fin } = await monter('conv-1')
     expect(hote.querySelectorAll('.tdl-lot')).toHaveLength(3)
     const bouton = hote.querySelector('.tdl-bouton--principal') as HTMLButtonElement
-    expect(bouton.textContent).toBe('Lancer le plan — 3 lots, 2 en parallèle, plafond 6 tours')
+    expect(bouton.textContent).toBe('Lancer le plan — 3 lots, 2 en parallèle')
     await act(async () => bouton.click())
     expect(appels.at(-1)).toEqual(['accepter', 'conv-1', 'plan-a'])
     fin()
@@ -253,20 +253,17 @@ describe('TableauDesLots', () => {
       fin()
     })
 
-    it('plafond de tours atteint : bouton grisé, la raison est écrite, le clic n’envoie rien', async () => {
-      const p = planAvecEchec({ ...plan(), plafondTours: 2 })
-      expect(p.toursLances).toBe(2)
+    it('au-delà de l’ancien plafond de tours : le bouton reste actif, le clic relance', async () => {
+      // Un plafond de 2 tours grisait ce bouton ; 99 tours lancés n'arrêtent plus rien.
+      const p = { ...planAvecEchec(), toursLances: 99 }
       poserApi({ 'conv-1': { plan: p, role: 'chef' } })
       const { hote, fin } = await monter('conv-1')
       const b1 = bouton(hote, 1)
-      expect(b1?.disabled).toBe(true)
-      expect(b1?.title).toBe('plafond de 2 tours atteint : relance impossible.')
-      expect(hote.querySelector('.tdl-relance-raison')?.textContent).toBe(
-        'plafond de 2 tours atteint : relance impossible.'
-      )
-      const avant = appels.length
+      expect(b1?.disabled).toBe(false)
+      expect(b1?.title).toMatch(/^Relancer le lot 1 dans conv-\d+ — compte un tour de plus$/)
+      expect(hote.querySelector('.tdl-relance-raison')).toBeNull()
       await act(async () => b1?.click())
-      expect(appels).toHaveLength(avant)
+      expect(appels.at(-1)).toEqual(['relancer', 'conv-1', 'plan-a', 1])
       fin()
     })
 

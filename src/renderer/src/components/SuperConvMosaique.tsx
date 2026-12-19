@@ -143,11 +143,6 @@ function texteDEnchainement(
         fichiers: e.fichiers.map(cheminCourt).join(', ')
       })
     }
-  if (e.genre === 'plafond')
-    return {
-      texte: t('superConv.plafond'),
-      titre: t('superConv.plafond.titre', { n: plan.plafondTours })
-    }
   if (e.genre === 'libre') return { texte: t('superConv.libre'), titre: t('superConv.libre.titre') }
   return { texte: t('superConv.enFile'), titre: t('superConv.enFile.titre', { n: plan.parallele }) }
 }
@@ -305,9 +300,7 @@ function BoutonRelance({
         relance.possible
           ? t('lots.relance.titre', {
               rang: lot.rang,
-              fil: lot.fil ?? t('lots.relance.nouveauFil'),
-              lances: plan.toursLances,
-              plafond: plan.plafondTours
+              fil: lot.fil ?? t('lots.relance.nouveauFil')
             })
           : relance.raison
       }
@@ -502,8 +495,7 @@ export function BandeauSuperConv({
           {t('superConv.chiffre.faits')}
         </span>
         <span className="scm-chiffre">
-          <b>{chezUnCollegue ? INCONNU : `${plan.toursLances}/${plan.plafondTours}`}</b>{' '}
-          {t('superConv.chiffre.tours')}
+          <b>{chezUnCollegue ? INCONNU : plan.toursLances}</b> {t('superConv.chiffre.tours')}
         </span>
         <span className="scm-chiffre" title={t('lots.cout.titre')}>
           <b>{coutTotalDesLots(plan, couts, langue)}</b> {t('superConv.chiffre.cout')}

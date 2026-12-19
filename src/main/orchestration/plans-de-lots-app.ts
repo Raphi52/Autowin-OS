@@ -15,6 +15,7 @@ import {
   LIBELLE_STATUT,
   libelleDuStatut,
   paralleleRelu,
+  planSansPlafond,
   type ActiviteDeRun,
   type IssueDuTour,
   type JugementFinal,
@@ -42,7 +43,6 @@ import {
   noterFinDeTour,
   noterRepriseEnFile,
   noterTourDuLot,
-  rallongerPlan,
   refuserLot,
   relancerLot,
   relireAuDemarrage,
@@ -58,7 +58,6 @@ import {
   compteRenduDuLot,
   detailDeCloture,
   detailDeDecision,
-  detailDeRallonge,
   detailDeValidation,
   detailDesAjouts,
   detailDuLancement,
@@ -292,7 +291,10 @@ export class CoordinateurDesPlans {
     }
     const plans = (lu as { plans?: unknown })?.plans
     if (!Array.isArray(plans)) return
-    this.#plans = plans.filter(estPlanLisible).map((p) => relireAuDemarrage(p, this.#tourActif))
+    this.#plans = plans
+      .map(planSansPlafond)
+      .filter(estPlanLisible)
+      .map((p) => relireAuDemarrage(p, this.#tourActif))
     // Un lot rendu avant le redémarrage attend toujours le chef : le prochain tour fini du chef le
     // réveille pour lui (la file des réveils, elle, est morte avec l'app).
     for (const p of this.#plans) {
@@ -348,7 +350,9 @@ export class CoordinateurDesPlans {
    * Ses lots rendus attendent le chef, comme au démarrage (`#charger`) : son prochain tour fini le
    * réveille pour eux. Lève si le plan est illisible, son chef inconnu ou son id déjà pris.
    */
-  importer(plan: PlanDeLots): PlanDeLots {
+  importer(recu: PlanDeLots): PlanDeLots {
+    // Un paquet venu d'un poste pas encore à jour porte encore l'ancien plafond de tours.
+    const plan = planSansPlafond(recu)
     if (!estPlanLisible(plan)) throw new Error('plan du paquet illisible : import refusé.')
     if (!this.#deps.existe(plan.chef))
       throw new Error(`fil chef ${plan.chef} absent : plan non importé.`)
@@ -377,7 +381,7 @@ export class CoordinateurDesPlans {
       return { ok: false, erreur: `fil chef « ${chef} » inconnu.` }
     // PAS DE PLAN DANS UN LOT — claude.exe refuse qu'une session lancée par une autre
     // en démarre une à son tour : sans borne, un lot qui juge sa part « longue » ouvrait ses
-    // propres fils, hors du tableau et du plafond du chef.
+    // propres fils, hors du tableau du chef.
     const vu = this.planDuFil(chef)
     if (vu?.role === 'enfant' && PLAN_VIVANT.has(vu.plan.statut))
       return {
@@ -411,7 +415,7 @@ export class CoordinateurDesPlans {
       ok: true,
       plan,
       detail:
-        `Plan ${plan.id} déposé : ${plan.lots.length} lots, ${plan.parallele} fils en parallèle, plafond ${plan.plafondTours} tours.` +
+        `Plan ${plan.id} déposé : ${plan.lots.length} lots, ${plan.parallele} fils en parallèle.` +
         (lecture.avertissements.length
           ? ` Avertissements : ${lecture.avertissements.join(' ')}`
           : '')
@@ -600,11 +604,9 @@ export class CoordinateurDesPlans {
         return this.#refuserLot(this.#exigerChef(chef, 'refuse un lot de son plan'), args, action)
       case 'clore':
         return this.#clore(this.#exigerChef(chef, 'clôt son plan'), args)
-      case 'rallonger':
-        return this.#rallonger(this.#exigerChef(chef, 'accorde des tours à son plan'), args.tours)
       default:
         throw new Error(
-          `plan_de_lots : action « ${action} » inconnue. Actions : deposer, etat, relancer, valider, clore, refuser, bloquer, noter, ajouter, rallonger.`
+          `plan_de_lots : action « ${action} » inconnue. Actions : deposer, etat, relancer, valider, clore, refuser, bloquer, noter, ajouter.`
         )
     }
   }
@@ -693,13 +695,6 @@ export class CoordinateurDesPlans {
     const { apres, retrait } = await this.#appliquer(r.plan, r.clos)
     const ecart = r.plan.lots.find((l) => r.clos.includes(l.rang))?.sousLeBut
     return reponseOutil(apres, detailDeCloture(apres, r.clos, ecart, retrait), r.clos)
-  }
-
-  async #rallonger(plan: PlanDeLots, tours: unknown): Promise<ReponseOutil> {
-    const r = rallongerPlan(plan, Number(tours))
-    exigerSucces(r)
-    const { apres } = await this.#appliquer(r.plan)
-    return reponseOutil(apres, detailDeRallonge(apres, plan.plafondTours))
   }
 
   /** La réservation est synchrone. Les lancements et le jugement peuvent encore modifier le plan. */
@@ -836,11 +831,11 @@ export class CoordinateurDesPlans {
    * `ecrire_a_un_fil` (commands.ts) fait passer par ici le lancement du tour d'un ordre : si
    * l'expéditeur est le CHEF d'un plan et le destinataire le fil d'un de ses lots qui ATTEND sa
    * réponse (« attend le chef »), en ÉCHEC ou À RECEVOIR (l'ordre vaut alors refus, `refuserLot`),
-   * ce tour vaut relance — mêmes règles que `relancerLot` (plafond, quota), un tour compté, le lot marqué en
-   * cours AVANT le lancement (aucun second agent par `#lancerLesSuivants`), et sa fin notée comme
-   * celle d'un lot. Tout autre ordre part tel quel. Un refus (plafond) ne lance rien : l'ordre reste
-   * en attente et la raison remonte au chef par le détail de son envoi. Le tour part avec le MODÈLE
-   * du lot : sans lui, le lot 1 du test réel (en sonnet) avait repris en opus.
+   * ce tour vaut relance — mêmes règles que `relancerLot` (quota, plan à l’arrêt), un tour compté,
+   * le lot marqué en cours AVANT le lancement (aucun second agent par `#lancerLesSuivants`), et sa
+   * fin notée comme celle d'un lot. Tout autre ordre part tel quel. Un refus ne lance rien :
+   * l'ordre reste en attente et la raison remonte au chef par le détail de son envoi. Le tour part
+   * avec le MODÈLE du lot : sans lui, le lot 1 du test réel (en sonnet) avait repris en opus.
    */
   async lancerParOrdre(
     de: string,
@@ -919,9 +914,7 @@ export class CoordinateurDesPlans {
 
   /** Le compte rendu reste consultable, même quand les contrôles dispensent le chef d’intervenir. */
   async #rendreLots(plan: PlanDeLots, rangs: number[], texte?: string): Promise<void> {
-    // Un dernier tour réussi peut néanmoins laisser ses dépendants sans tour disponible.
-    let anomalie = plan.statut === 'plafond-atteint'
-    if (anomalie) this.#noterAttente(plan.chef, plan.id)
+    let anomalie = false
     for (const lot of plan.lots) {
       if (!rangs.includes(lot.rang) || !lot.fil) continue
       if (lot.etat !== 'fait') {
@@ -1033,9 +1026,8 @@ export class CoordinateurDesPlans {
       (rang) => !dejaRecuParLeChef(plan.lots.find((l) => l.rang === rang))
     )
     const annoncerJugement = jugementAAnnoncer(plan)
-    const annoncerPlafond = plan.statut === 'plafond-atteint'
     this.#enAttente.delete(chef)
-    if (!rangs.length && !annoncerJugement && !annoncerPlafond) return
+    if (!rangs.length && !annoncerJugement) return
     this.#reveilEnCours.add(chef)
     this.#rangsDuReveil.set(chef, { planId: plan.id, rangs })
     const r = await tenterLancement(() => {
@@ -1048,7 +1040,7 @@ export class CoordinateurDesPlans {
       // pour le prochain tour du chef, quel qu'il soit.
       this.#reveilEnCours.delete(chef)
       this.#rangsDuReveil.delete(chef)
-      if (annoncerJugement || annoncerPlafond) this.#noterAttente(chef, plan.id)
+      if (annoncerJugement) this.#noterAttente(chef, plan.id)
       for (const rang of rangs) this.#noterAttente(chef, plan.id, rang)
       this.#journal(`réveil du chef ${chef} non lancé`, r.error)
     } else if (annoncerJugement) this.#confirmerAnnonce(plan)

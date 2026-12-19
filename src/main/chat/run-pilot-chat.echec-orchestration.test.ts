@@ -86,7 +86,6 @@ async function tourQuiFinitSur(outcome: Record<string, unknown> | undefined, tex
 
 function planAvecLeLotDans(fil: string) {
   const lu = lirePlanDeLots({
-    plafondTours: 3,
     lots: [
       { demande: '/build lot 1', critere: 'le résultat se constate et ses tests passent' },
       { demande: '/build lot 2', critere: 'le résultat se constate et ses tests passent' }

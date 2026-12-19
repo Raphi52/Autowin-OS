@@ -129,7 +129,7 @@ describe('plan_de_lots par le bus', () => {
       'But : livrer la version locale. ' +
       'Résultats intermédiaires. '.repeat(24) +
       'Fin de nuit visée 07:00 Paris.'
-    await bus.exec('plan_de_lots', { plan: { ...plan, contexte, plafondTours: 8 } }, 'conv-A')
+    await bus.exec('plan_de_lots', { plan: { ...plan, contexte } }, 'conv-A')
     await coord.surFinDeTour('conv-L1', { ok: true, orchestrationReussie: true })
     for (const pic of [301, 282, 283]) {
       await coord.surFinDeTour('conv-L2', { ok: true, texte: 'Contrôle du seuil, code 2.' })
@@ -158,7 +158,7 @@ describe('plan_de_lots par le bus', () => {
       'conv-A'
     )
     expect(ajout.ok).toBe(false)
-    expect(coord.plans()[0].plafondTours).toBe(8)
+    expect(coord.plans()[0]).toEqual(p)
     expect((await bus.exec('plan_de_lots', { action: 'relancer', lot: 2 }, 'conv-A')).ok).toBe(
       false
     )
@@ -299,17 +299,20 @@ describe('plan_de_lots par le bus', () => {
     expect(coord.plans()[0].lots[0].etat).toBe('echec')
   })
 
-  // 2026-12-14 (conv-2487, plan-9691af36) : au plafond, le lot qui attendait le chef ne pouvait
-  // plus repartir, même à la demande de l'utilisateur. « rallonger » accorde le tour manquant.
-  it('« rallonger » au plafond : l’ordre du chef relance ensuite le lot en attente', async () => {
+  // plan-9691af36 (2026-12-14) : arrivé au plafond, le lot qui attendait le chef ne pouvait plus
+  // repartir ; « rallonger » accordait le tour manquant. Sans plafond (2026-12-19), l'ordre suffit.
+  it('au-delà de l’ancien plafond, l’ordre du chef relance le lot en attente ; « rallonger » n’existe plus', async () => {
     const { bus, coord } = banc()
-    await bus.exec('plan_de_lots', { plan: { ...plan, plafondTours: 2 } }, 'conv-A')
+    // Un chef qui a appris l'ancien champ l'envoie encore : le plan part, l'avertissement le dit.
+    const depot = await bus.exec('plan_de_lots', { plan: { ...plan, plafondTours: 2 } }, 'conv-A')
+    expect(depot.ok).toBe(true)
+    expect(JSON.stringify(depot.data)).toContain('« plafondTours » ignoré')
     await coord.surFinDeTour('conv-L1', {
       ok: true,
       texte: '⛔ Bloqué : j’attends la réponse du chef'
     })
     await coord.surFinDeTour('conv-L2', { ok: true, orchestrationReussie: true })
-    expect(coord.plans()[0].statut).toBe('plafond-atteint')
+    expect(coord.plans()[0]).toMatchObject({ statut: 'en-cours', toursLances: 2 })
     const reveils: string[] = []
     bus.tourDeChatActif = () => false
     bus.lancerDansConversation = async (fil) => {
@@ -318,17 +321,10 @@ describe('plan_de_lots par le bus', () => {
     }
     const ordre = { destinataire: 'conv-L1', texte: 'Quota libre, reprends.', nature: 'ordre' }
     await bus.exec('ecrire_a_un_fil', ordre, 'conv-A')
-    expect(reveils).toEqual([])
-    const r = await bus.exec('plan_de_lots', { action: 'rallonger', tours: 1 }, 'conv-A')
-    expect(r.ok).toBe(true)
-    expect(String((r.data as { detail?: string }).detail)).toContain('plafond porté de 2 à 3 tours')
-    expect(coord.plans()[0]).toMatchObject({ statut: 'en-cours', plafondTours: 3 })
-    const refus = await bus.exec('plan_de_lots', { action: 'rallonger', tours: 1 }, 'conv-L2')
-    expect(refus.ok).toBe(false)
-    // Un texte neuf : le même dans les 10 minutes serait refusé comme doublon.
-    await bus.exec('ecrire_a_un_fil', { ...ordre, texte: 'Tour accordé, reprends.' }, 'conv-A')
     expect(reveils).toEqual(['conv-L1'])
     expect(coord.plans()[0]).toMatchObject({ toursLances: 3, lots: [{ etat: 'en-cours' }, {}] })
+    const rallonge = await bus.exec('plan_de_lots', { action: 'rallonger', tours: 1 }, 'conv-A')
+    expect(rallonge.ok).toBe(false)
   })
 })
 

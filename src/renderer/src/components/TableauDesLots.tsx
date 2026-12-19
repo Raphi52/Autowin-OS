@@ -55,7 +55,6 @@ const CLE_STATUT: Record<StatutDuPlan, CleChatFilsEtLots> = {
   'en-cours': 'lots.statut.en-cours',
   termine: 'lots.statut.termine',
   'suspendu-quota': 'lots.statut.suspendu-quota',
-  'plafond-atteint': 'lots.statut.plafond-atteint',
   bloque: 'lots.statut.bloque',
   interrompu: 'lots.statut.interrompu',
   arrete: 'lots.statut.arrete',
@@ -114,9 +113,7 @@ function LotsDuPlan({
                       relance.possible
                         ? t('lots.relance.titre', {
                             rang: lot.rang,
-                            fil: lot.fil ?? t('lots.relance.nouveauFil'),
-                            lances: plan.toursLances,
-                            plafond: plan.plafondTours
+                            fil: lot.fil ?? t('lots.relance.nouveauFil')
                           })
                         : relance.raison
                     }
@@ -428,8 +425,7 @@ function TableauDeplie({
           >
             {t('lots.lancer', {
               lots: plan.lots.length,
-              parallele: plan.parallele,
-              plafond: plan.plafondTours
+              parallele: plan.parallele
             })}
           </button>
           <button

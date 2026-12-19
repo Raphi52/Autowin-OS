@@ -59,7 +59,6 @@
 }
 
 .tdl-statut--suspendu-quota,
-.tdl-statut--plafond-atteint,
 .tdl-statut--interrompu,
 .tdl-statut--attente-accord {
   color: var(--warn);

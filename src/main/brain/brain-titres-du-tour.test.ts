@@ -348,7 +348,7 @@ describe('notes proches — bruit mesuré le 30/10', () => {
   it('les en-têtes copiés sont ceux de leurs producteurs réels', () => {
     expect(DEBUTS_SANS_SUJET_PROPRE[0]).toBe(ENTETE_REPRISE_AUTOMATIQUE)
     const plan = creerPlan(
-      { titre: 'Refonte', lots: [], parallele: 1, plafondTours: 2 },
+      { titre: 'Refonte', lots: [], parallele: 1 },
       { id: 'plan-1', chef: 'chef', maintenant: 0 }
     )
     const reveil = promptDeReveil(plan, [])

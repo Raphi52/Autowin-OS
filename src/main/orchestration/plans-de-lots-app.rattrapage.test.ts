@@ -14,10 +14,9 @@ import { CoordinateurDesPlans, type DepsPlans } from './plans-de-lots-app'
 const REFUS =
   'refusé par le contrôle final : Échec déjà déclaré ; Promis mais pas fait : « Cible nommee dans la demande reellement modifiee : src/main/crash-handlers.ts ».'
 
-const planDeDeux = (plafondTours: number) => ({
+const planDeDeux = {
   titre: 'Coffre',
   parallele: 1,
-  plafondTours,
   lots: [
     {
       titre: 'Masquage',
@@ -33,7 +32,7 @@ const planDeDeux = (plafondTours: number) => ({
       apres: [1]
     }
   ]
-})
+}
 
 function banc() {
   const lancements: Array<{ fil: string; prompt: string }> = []
@@ -68,8 +67,8 @@ function banc() {
 }
 
 /** Le lot 1 part dans conv-100 et finit refusé par le contrôle final. */
-async function lotEnEchec(b: ReturnType<typeof banc>, plafondTours: number): Promise<void> {
-  await b.coord.outil('conv-1', { plan: planDeDeux(plafondTours) })
+async function lotEnEchec(b: ReturnType<typeof banc>): Promise<void> {
+  await b.coord.outil('conv-1', { plan: planDeDeux })
   expect(b.lot(1)?.fil).toBe('conv-100')
   await b.coord.surFinDeTour('conv-100', {
     ok: true,
@@ -83,7 +82,7 @@ async function lotEnEchec(b: ReturnType<typeof banc>, plafondTours: number): Pro
 describe('lot en échec rattrapé dans son propre fil', () => {
   it('le rattrapage prouvé libère le lot suivant sans nouveau réveil du chef', async () => {
     const b = banc()
-    await lotEnEchec(b, 3)
+    await lotEnEchec(b)
     expect(b.plan()?.statut).toBe('bloque')
     const toursAvant = b.plan()?.toursLances
     const ecritsAvant = b.ecrits.length
@@ -108,10 +107,10 @@ describe('lot en échec rattrapé dans son propre fil', () => {
     expect(b.lot(2)?.etat).toBe('en-cours')
   })
 
-  it('plan arrêté par le plafond : le lot prouvé est fait, le plan reste arrêté', async () => {
+  it('plan arrêté par l’utilisateur : le lot prouvé est fait, le plan reste arrêté', async () => {
     const b = banc()
-    await lotEnEchec(b, 2)
-    // Relancé une fois par le chef, refusé de nouveau : les 2 tours du plan sont épuisés.
+    await lotEnEchec(b)
+    // Relancé une fois par le chef, refusé de nouveau, puis arrêté par l'utilisateur.
     await b.coord.outil('conv-1', { action: 'relancer', lot: 1 })
     expect(b.lot(1)?.etat).toBe('en-cours')
     await b.coord.surFinDeTour('conv-100', {
@@ -120,7 +119,7 @@ describe('lot en échec rattrapé dans son propre fil', () => {
       echecOrchestration: REFUS
     })
     expect(b.lot(1)?.etat).toBe('echec')
-    expect(b.plan()?.statut).toBe('plafond-atteint')
+    expect(b.coord.arreter('conv-1', b.plan()?.id ?? '').ok).toBe(true)
 
     await b.coord.surFinDeTour('conv-100', {
       ok: true,
@@ -130,14 +129,14 @@ describe('lot en échec rattrapé dans son propre fil', () => {
     })
 
     expect(b.lot(1)?.etat).toBe('fait')
-    expect(b.plan()?.statut).toBe('plafond-atteint')
+    expect(b.plan()?.statut).toBe('arrete')
     expect(b.plan()?.toursLances).toBe(2)
     expect(b.lot(2)?.etat).toBe('a-faire')
   })
 
   it('jumeau : une simple réponse dans le fil du lot en échec ne change rien', async () => {
     const b = banc()
-    await lotEnEchec(b, 3)
+    await lotEnEchec(b)
     const avant = JSON.stringify(b.plan())
     const ecritsAvant = b.ecrits.length
 
@@ -153,7 +152,7 @@ describe('lot en échec rattrapé dans son propre fil', () => {
 
   it('jumeau : un travail validé dont la réponse se déclare bloquée ne rattrape pas le lot', async () => {
     const b = banc()
-    await lotEnEchec(b, 3)
+    await lotEnEchec(b)
 
     await b.coord.surFinDeTour('conv-100', {
       ok: true,

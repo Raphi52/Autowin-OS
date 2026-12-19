@@ -17,7 +17,6 @@ const PLAN: PlanDeLots = {
   cle: 'k',
   titre: 'Super conv',
   parallele: 3,
-  plafondTours: 6,
   toursLances: 1,
   statut: 'en-cours',
   avertissements: [],

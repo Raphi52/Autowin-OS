@@ -9,13 +9,13 @@ export const LOTS_MAX = 20
 /**
  * PAR DÉFAUT, TOUS LES LOTS PRÊTS PARTENT ENSEMBLE (2026-11-20).
  *
- * Avant : 3 à la fois, au motif que « chaque fil est un tour payé ». Le motif ne tenait pas : le coût
- * se borne par `plafondTours`, et des lots lancés en série coûtent les mêmes tours, seulement plus tard.
+ * Avant : 3 à la fois, au motif que « chaque fil est un tour payé ». Le motif ne tenait pas : des
+ * lots lancés en série coûtent les mêmes tours, seulement plus tard.
  * Mesuré sur plan-fa346ed4 : 13 lots n'attendaient que le lot 2 ; à sa validation, 3 sont partis et
  * 10 sont restés en file, alors que rien ne les retenait.
  *
- * Les vraies bornes restent dans `lotsAPartir` : prérequis (« apres »), fichiers annoncés en commun,
- * plafond de tours. Le chef baisse `parallele` seulement pour une ressource partagée qu'aucun fichier
+ * Les vraies bornes restent dans `lotsAPartir` : prérequis (« apres ») et fichiers annoncés en
+ * commun. Le chef baisse `parallele` seulement pour une ressource partagée qu'aucun fichier
  * ne nomme (une base, un serveur). Prix accepté : une limite de quota coupe d'un coup tous les lots en
  * vol ; « Reprendre » les relance chacun dans son fil.
  */
@@ -34,10 +34,11 @@ export function paralleleRelu(parallele: number): number {
 /** Même borne que le texte d'une tâche du découpage en fils (`lancer-en-fils`). */
 export const DEMANDE_MAX = 4_000
 export const FICHIERS_MAX = 40
-/** Plafond par défaut : le tour du lot, plus une relance possible. */
-export const TOURS_PAR_LOT_DEFAUT = 2
-/** Au-delà, un plafond n'est plus une borne. */
-export const TOURS_PAR_LOT_MAX = 10
+/**
+ * L'ancien plafond par défaut, en tours par lot : il reste dans l'empreinte des plans
+ * (`empreintePlan`), pour qu'un plan déposé avant le retrait du plafond garde sa clé.
+ */
+export const TOURS_PAR_LOT_AVANT = 2
 /**
  * CONTEXTE COMMUN D'UN PLAN (2026-10-29) — repris des « side sessions » de claude.exe
  * (app 4.29.0) : un brief y est REFUSÉ sous 80 caractères de contexte (« the overall goal, decisions
@@ -68,7 +69,7 @@ export const CRITERE_MIN = 20
 export const CRITERE_MAX = 600
 /** Le motif d'un refus du chef : ce qui manque, remis tel quel au fil du lot. */
 export const MOTIF_MAX = 1_000
-/** Trois résultats refusés sur un même lot suffisent, même si d'autres lots ont laissé des tours. */
+/** Trois résultats refusés sur un même lot suffisent : au-delà, seul l'utilisateur le relance. */
 export const RENVOIS_MAX = 2
 
 /**
@@ -103,7 +104,6 @@ export type StatutDuPlan =
   | 'en-cours'
   | 'termine'
   | 'suspendu-quota'
-  | 'plafond-atteint'
   /**
    * Échec d’un lot ou jugement final négatif ou indisponible. Le chef peut encore intervenir.
    */
@@ -196,11 +196,8 @@ export interface PlanDeLots {
   cle: string
   titre: string
   parallele: number
-  plafondTours: number
-  /** Tours lancés dans les fils enfants (lancements et relances). */
+  /** Tours lancés dans les fils enfants (lancements et relances) : un compte, sans plafond. */
   toursLances: number
-  /** Tours ajoutés au plafond par « rallonger » (`rallongerPlan`), bornés au nombre de lots. */
-  toursAccordes?: number
   statut: StatutDuPlan
   /** Un plan `suspendu-quota` l'est par une connexion refusée, pas par la limite d'abonnement. */
   suspension?: 'connexion'
@@ -248,7 +245,6 @@ export interface LotLu {
 export interface PlanLu {
   titre: string
   parallele: number
-  plafondTours: number
   contexte?: string
   /** `apres` : rangs triés, sans doublon, déjà vérifiés (existants, pas soi-même, sans cycle). */
   lots: LotLu[]
@@ -273,7 +269,6 @@ export const LIBELLE_STATUT: Record<StatutDuPlan, string> = {
   'en-cours': 'en cours',
   termine: 'terminé',
   'suspendu-quota': 'suspendu : limite de quota',
-  'plafond-atteint': 'arrêté : plafond de tours atteint',
   bloque: 'bloqué',
   interrompu: 'interrompu par un redémarrage',
   arrete: 'arrêté',
@@ -428,6 +423,27 @@ export interface PlanDansLaListe {
 const ETATS = new Set(Object.keys(LIBELLE_ETAT))
 const STATUTS = new Set(Object.keys(LIBELLE_STATUT))
 
+/** Ce que dit un plan que l'ancien plafond de tours avait arrêté (`planSansPlafond`). */
+export const RAISON_ANCIEN_PLAFOND =
+  'arrêté par l’ancien plafond de tours, qui n’existe plus : « Reprendre » relance ses lots.'
+
+/**
+ * PLUS DE PLAFOND DE TOURS (2026-12-19, demande de l'utilisateur : « 7/12 tours, enlève cette
+ * limite pour les lots »). Un plan écrit avant porte encore `plafondTours`, peut-être
+ * `toursAccordes` et le statut « plafond atteint », que `estPlanLisible` ne connaît plus : sans ce
+ * passage, il serait sauté en silence. Un plan arrêté par le plafond passe « arrêté » : comme
+ * avant, rien ne le relance seul, son chef peut déposer un autre plan, et « Reprendre » le relance.
+ * Appelé avant `estPlanLisible`, sur le disque comme à l'import d'un paquet venu d'un poste pas
+ * encore à jour.
+ */
+export function planSansPlafond(x: unknown): unknown {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return x
+  const { plafondTours: _plafond, toursAccordes: _accordes, ...plan } = x as Record<string, unknown>
+  return plan.statut === 'plafond-atteint'
+    ? { ...plan, statut: 'arrete', raison: RAISON_ANCIEN_PLAFOND }
+    : plan
+}
+
 /** Un plan relu du disque est vérifié champ par champ : une entrée abîmée est sautée. */
 export function estPlanLisible(x: unknown): x is PlanDeLots {
   if (!x || typeof x !== 'object') return false
@@ -438,7 +454,6 @@ export function estPlanLisible(x: unknown): x is PlanDeLots {
     typeof p.cle === 'string' &&
     typeof p.titre === 'string' &&
     typeof p.parallele === 'number' &&
-    typeof p.plafondTours === 'number' &&
     typeof p.toursLances === 'number' &&
     STATUTS.has(String(p.statut)) &&
     (p.decisions === undefined || Array.isArray(p.decisions)) &&

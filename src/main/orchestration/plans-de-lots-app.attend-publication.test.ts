@@ -20,7 +20,6 @@ const ECHEC_BASE =
 const plan2 = {
   titre: 'Coffre',
   parallele: 1,
-  plafondTours: 2,
   lots: [
     {
       titre: 'Injection',
@@ -107,7 +106,7 @@ describe('lot vérifié mais bloqué par le travail non commité d’un autre fi
     expect(b.lot(1)?.raison).toMatch(/src\/main\/providers\/claude\.ts/)
     expect(b.lot(1)?.raison).toMatch(/conv-1650/)
     const plan = b.coord.plans()[0]
-    // 1 tour sur 2 dépensé : ni « bloqué », ni « plafond atteint ».
+    // Ni « bloqué » ni arrêté : le plan attend la publication du lot 1.
     expect(plan.statut).toBe('en-cours')
     expect(plan.raison).toMatch(/publication/)
     // Le lot 2 dépend du lot 1 : il ne part pas sur une base qui n'a pas encore son travail.

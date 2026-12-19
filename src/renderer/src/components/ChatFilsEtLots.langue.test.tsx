@@ -73,18 +73,18 @@ describe('plan de lots et fils proposés — langue', () => {
     const kicker = () => tableau.querySelector('.tdl-kicker')?.textContent
     const lancer = () => tableau.querySelector('.tdl-bouton--principal')?.textContent
     expect(kicker()).toBe('Plan de lots')
-    expect(lancer()).toBe('Lancer le plan — 3 lots, 2 en parallèle, plafond 6 tours')
+    expect(lancer()).toBe('Lancer le plan — 3 lots, 2 en parallèle')
 
     await act(async () => appliquerLangue('en'))
     expect(kicker()).toBe('Batch plan')
     expect(
       tableau.querySelector('[data-testid="tableau-des-lots"]')?.getAttribute('aria-label')
     ).toBe('Batch plan')
-    expect(lancer()).toBe('Launch the plan — 3 batches, 2 in parallel, cap of 6 turns')
+    expect(lancer()).toBe('Launch the plan — 3 batches, 2 in parallel')
     expect(tableau.querySelector('.tdl-statut')?.textContent).toBe('waiting for your approval')
     expect(tableau.querySelector('.tdl-pastille')?.textContent).toBe('to do')
     expect(tableau.querySelector('.tdl-bilan')?.textContent).toContain(
-      '0 done, 0 failed, 0 running, 3 to do out of 3 — 0 turns of 6 · 2 threads in parallel'
+      '0 done, 0 failed, 0 running, 3 to do out of 3 — 0 turns · 2 threads in parallel'
     )
     const boutons = [...tableau.querySelectorAll('.tdl-bouton')].map((b) => b.textContent)
     expect(boutons).toContain('Decline')
@@ -95,7 +95,7 @@ describe('plan de lots et fils proposés — langue', () => {
     await act(async () => appliquerLangue('fr'))
     expect(kicker()).toBe('Plan de lots')
     expect(tableau.querySelector('.tdl-bilan')?.textContent).toContain(
-      '0 fait, 0 en échec, 0 en cours, 3 à faire sur 3 — 0 tour sur 6 · 2 fils en parallèle'
+      '0 fait, 0 en échec, 0 en cours, 3 à faire sur 3 — 0 tour · 2 fils en parallèle'
     )
   })
 
