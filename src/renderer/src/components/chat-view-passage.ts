@@ -177,11 +177,11 @@ export function recevoirElementCible(
   // fix-ok: une mosaïque sans fenêtre n'a aucune saisie : le texte finissait dans un
   // brouillon que rien n'affichait. Le chat normal en a une, et l'effet de `convViewMode` l'y repose.
   if (convViewMode === 'mosaic' && composersMosaiqueRef.current.size === 0) setConvViewMode('list')
-  const brouillon = getComposerDraft(cle).input
-  if (!brouillon.includes(texte)) {
-    const suite = ajouterAuBrouillon(brouillon, texte)
+  const brouillon = getComposerDraft(cle)
+  if (!brouillon.input.includes(texte)) {
+    const suite = ajouterAuBrouillon(brouillon.input, texte)
     setDraftInput(cle, suite)
-    composersMosaiqueRef.current.get(cle)?.setInput(suite)
+    composersMosaiqueRef.current.get(cle)?.setInput(suite, brouillon.conseil)
   }
   if (image) void addFiles([image], cle, (fichier) => fichier.name)
   requestAnimationFrame(() =>

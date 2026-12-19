@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   CLE_BROUILLONS,
   lireBrouillons,
+  lireBrouillonsComplets,
   memoriserBrouillon,
+  memoriserRefus,
   oublierBrouillons
 } from './brouillons-persistes'
 
@@ -18,6 +20,79 @@ function stockageFactice(initial: Record<string, string> = {}): {
 }
 
 describe('brouillons persistés', () => {
+  const membres = ['sonnet', 'grok', 'luna'].map((model) => ({ provider: 'test', model }))
+  const refus = { turnId: 'refus-1', membres, motif: 'Trop tard' }
+  const enAttente = { ...refus, fil: 'A', saisie: '/council  Premier avis ?  ' }
+
+  it('garde plusieurs refus par fil sans doublon et transfère uniquement celui récupéré', () => {
+    const store = stockageFactice()
+    const second = { ...enAttente, turnId: 'refus-2', saisie: '/council Deuxième' }
+    const autre = { ...enAttente, fil: 'B' }
+    memoriserBrouillon('A', 'Plus récent', store)
+    for (const c of [enAttente, second, autre, enAttente]) memoriserRefus(c, store)
+    expect(lireBrouillons(store)).toEqual({ A: 'Plus récent' })
+    expect(lireBrouillonsComplets(store).get('A')?.attente).toEqual([enAttente, second])
+    memoriserBrouillon('A', '', store)
+    expect(lireBrouillons(store)).toEqual({})
+    memoriserBrouillon('A', { input: enAttente.saisie, conseil: { refus } }, store)
+    memoriserBrouillon('A', enAttente.saisie + 'suite', store)
+    expect(lireBrouillonsComplets(store).get('A')).toEqual({
+      input: enAttente.saisie + 'suite',
+      conseil: { refus },
+      attente: [second]
+    })
+    memoriserBrouillon('A', '', store)
+    expect(lireBrouillonsComplets(store).get('A')).toEqual({ input: '', attente: [second] })
+    oublierBrouillons(['A'], store)
+    expect([...lireBrouillonsComplets(store)]).toEqual([['B', { input: '', attente: [autre] }]])
+  })
+
+  it('isole les données invalides et ne réécrit jamais de contenu de pièce jointe', () => {
+    const piece = { content: 'octets', thumbnail: 'miniature' }
+    const store = stockageFactice({
+      [CLE_BROUILLONS]: JSON.stringify({
+        A: {
+          input: enAttente.saisie,
+          attachments: [piece],
+          conseil: { choix: ['test/sonnet', 2, null], refus: { ...refus, membres: [piece] } },
+          attente: [
+            null,
+            { ...enAttente, fil: 'B' },
+            { ...enAttente, saisie: 'ordinaire' },
+            { ...enAttente, saisie: '/council ' + 'x'.repeat(200_000) },
+            { ...enAttente, membres: [membres[0], membres[1], membres[0]] },
+            { ...enAttente, turnId: '' },
+            { ...enAttente, turnId: 'x'.repeat(513) },
+            { ...enAttente, membres: membres.map((m) => ({ ...m, ...piece })), ...piece }
+          ]
+        },
+        B: { input: 'texte', conseil: { refus } },
+        C: 'ancien'
+      })
+    })
+    expect(lireBrouillonsComplets(store).get('A')).toEqual({
+      input: enAttente.saisie,
+      attente: [enAttente]
+    })
+    expect(lireBrouillonsComplets(store).get('B')).toEqual({ input: 'texte' })
+    memoriserBrouillon('C', 'ancien complété', store)
+    expect(store.getItem(CLE_BROUILLONS)).not.toMatch(/octets|miniature|attachments/)
+    expect(lireBrouillons(store)).toEqual({ A: enAttente.saisie, B: 'texte', C: 'ancien complété' })
+  })
+
+  it('borne la liste des refus et préserve un siège vide au lieu de choisir pour lui', () => {
+    const choix = ['test/sonnet', '', 'test/luna']
+    const attente = Array.from({ length: 60 }, (_, i) => ({ ...enAttente, turnId: String(i) }))
+    const store = stockageFactice({
+      [CLE_BROUILLONS]: JSON.stringify({
+        A: { input: enAttente.saisie, conseil: { choix }, attente }
+      })
+    })
+    const a = lireBrouillonsComplets(store).get('A')
+    expect(a?.conseil).toEqual({ choix })
+    expect(a?.attente).toEqual(attente.slice(0, 32))
+  })
+
   it('rend le texte tapé APRÈS un rechargement de fenêtre — le défaut corrigé', () => {
     const store = stockageFactice()
     memoriserBrouillon('conv-7', 'un message à moitié écrit', store)

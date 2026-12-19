@@ -198,7 +198,7 @@ export interface ComposerDraft {
     choix?: string[]
   }
 }
-type RefusCouncil = {
+export type RefusCouncil = {
   turnId: string
   membres: import('../../../shared/council').MembreCouncil[]
   motif?: string

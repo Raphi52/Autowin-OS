@@ -28,6 +28,7 @@ import type {
   AsstMsg,
   ChatAttachment,
   ComposerDraft,
+  ConseilEnAttente,
   Conv,
   DirectiveReceipt,
   Msg,
@@ -35,7 +36,7 @@ import type {
   RunEntry
 } from './chat-view-types'
 import { declarerVueChatMontee } from './vue-chat-montee'
-import { lireBrouillons } from './brouillons-persistes'
+import { lireBrouillonsComplets } from './brouillons-persistes'
 import type { OrchestratorAccounts } from './OrchestratorModelSelector'
 import { lireStatutsFournisseurs, useStatutsFournisseurs } from './vitesse-fournisseur'
 import { ChatMosaic } from './ChatMosaic'
@@ -516,16 +517,18 @@ export function ChatView({
    * (« ca m'enleve de la conversation ou j'ecris et ca m'efface le message »). Les pieces jointes ne
    * se rechargent pas : leur contenu n'est pas persiste.
    */
-  const composerDraftsRef = useRef(
-    (() => {
-      const carte = new Map<string, ComposerDraft>([
-        [NEW_DRAFT_KEY, { input: '', attachments: [], error: null }]
-      ])
-      for (const [cle, input] of Object.entries(lireBrouillons()))
-        carte.set(cle, { input, attachments: [], error: null })
-      return carte
-    })()
-  )
+  const initiaux = useMemo(() => {
+    const carte = new Map<string, ComposerDraft>([
+      [NEW_DRAFT_KEY, { input: '', attachments: [], error: null }]
+    ])
+    const refus: ConseilEnAttente[] = []
+    for (const [cle, { input, conseil, attente }] of lireBrouillonsComplets()) {
+      carte.set(cle, { input, conseil, attachments: [], error: null })
+      if (attente) refus.push(...attente)
+    }
+    return { carte, refus }
+  }, [])
+  const composerDraftsRef = useRef(initiaux.carte)
   const activeRef = useRef<string | null>(null)
   const {
     setPanneaux,
@@ -777,7 +780,11 @@ export function ChatView({
   function setDraftInput(key: string, value: string, conseil?: ComposerDraft['conseil']): void {
     return brouillons.setDraftInput(ctxBrouillons(), key, value, conseil)
   }
-  const conseilsEnAttente = brouillons.useConseilsEnAttente(getComposerDraft, setDraftInput)
+  const conseilsEnAttente = brouillons.useConseilsEnAttente(
+    initiaux.refus,
+    getComposerDraft,
+    setDraftInput
+  )
   function setDraftAttachments(
     key: string,
     update: (current: ChatAttachment[]) => ChatAttachment[]
@@ -1147,6 +1154,7 @@ export function ChatView({
     return {
       activeId,
       composerDraftsRef,
+      oublierBrouillons: conseilsEnAttente.oublier,
       conversationsPaneWidth,
       deleteCandidate,
       deleteRunCandidate,

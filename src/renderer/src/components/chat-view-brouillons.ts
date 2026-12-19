@@ -1,6 +1,6 @@
 import { createContext, useMemo, useState } from 'react'
 import { questionCouncil } from '../../../shared/council'
-import { memoriserBrouillon } from './brouillons-persistes'
+import { memoriserBrouillon, memoriserRefus, oublierBrouillons } from './brouillons-persistes'
 import {
   cleNomTaille,
   MAX_ATTACHMENTS,
@@ -39,6 +39,7 @@ type ConseilsEnAttente = {
   refus: ConseilEnAttente[]
   conserver: (conseil: ConseilEnAttente) => void
   recuperer: (conseil: ConseilEnAttente) => void
+  oublier: (fils: readonly string[]) => void
 }
 
 export const ConseilsEnAttenteContext = createContext<ConseilsEnAttente | null>(null)
@@ -46,10 +47,25 @@ export const ConseilsEnAttenteContext = createContext<ConseilsEnAttente | null>(
 /** Une frappe, un envoi ou un changement de fil peut remplacer le brouillon. Les questions
  * refusées restent à part tant qu'on ne les a pas récupérées dans leur propre champ. */
 export function useConseilsEnAttente(
+  initiaux: ConseilEnAttente[],
   lire: BrouillonsCtx['getComposerDraft'],
   ecrire: (id: string, texte: string, conseil: ComposerDraft['conseil']) => void
 ): ConseilsEnAttente {
-  const [refus, modifier] = useState<ConseilEnAttente[]>([])
+  const [refus, modifier] = useState(initiaux)
+  const conserver = useRappelStable((conseil: ConseilEnAttente) => {
+    if (lire(conseil.fil).conseil?.refus?.turnId === conseil.turnId) return
+    memoriserRefus(conseil)
+    modifier((liste) =>
+      liste.some((c) => c.fil === conseil.fil && c.turnId === conseil.turnId)
+        ? liste
+        : [...liste, conseil]
+    )
+  })
+  const oublier = useRappelStable((fils: readonly string[]) => {
+    oublierBrouillons(fils)
+    const supprimes = new Set(fils)
+    modifier((liste) => liste.filter((c) => !supprimes.has(c.fil)))
+  })
   const recuperer = useRappelStable((conseil: ConseilEnAttente) => {
     const { fil, saisie, turnId, membres, motif } = conseil
     const actuel = lire(fil)
@@ -58,12 +74,8 @@ export function useConseilsEnAttente(
     modifier((liste) => liste.filter((c) => c !== conseil))
   })
   return useMemo(
-    () => ({
-      refus,
-      recuperer,
-      conserver: (conseil: ConseilEnAttente) => modifier((liste) => [...liste, conseil])
-    }),
-    [refus, recuperer]
+    () => ({ refus, recuperer, conserver, oublier }),
+    [refus, recuperer, conserver, oublier]
   )
 }
 
@@ -78,9 +90,7 @@ export function setDraftInput(
   if (conseil) draft.conseil = conseil
   else if (draft.conseil && questionCouncil(value) === undefined) delete draft.conseil
   composerDraftsRef.current.set(key, draft)
-  // Le texte part AUSSI sur le stockage local, a chaque frappe : c'est le seul endroit ou il
-  // survit a un rechargement de la fenetre. Un vide efface l'entree (envoi, nettoyage).
-  memoriserBrouillon(key, value)
+  memoriserBrouillon(key, draft)
   if (composerDraftKeyRef.current === key) composerRef.current?.setInput(value, draft.conseil)
   if (conseil) ctx.composersMosaiqueRef.current.get(key)?.setInput(value, conseil)
 }

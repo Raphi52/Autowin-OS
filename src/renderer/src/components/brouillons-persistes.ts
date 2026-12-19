@@ -1,114 +1,174 @@
-/**
- * BROUILLONS QUI SURVIVENT AU RECHARGEMENT DE LA FENÊTRE.
- *
- * Mesure du 2026-09-01 : « de temps en temps ça m'enlève de la conversation dans laquelle
- * je suis en train d'écrire et ça m'efface le message ». Le texte en cours de frappe vivait
- * UNIQUEMENT dans une ref du renderer (`composerDraftsRef`) : un rechargement de fenêtre (mise à
- * jour appliquée, rechargement à chaud en dev, plantage du renderer) le perdait définitivement.
- *
- * Le journal des saisies (`journal-saisie.ts`) ne couvre PAS ce cas : il n'écrit qu'au moment où le
- * texte QUITTE le composer (envoi ou orientation). Un brouillon jamais envoyé n'y laisse rien.
- *
- * `localStorage` et non le store disque : c'est un état local de fenêtre, du même ordre que la
- * dernière conversation ouverte ou la largeur des panneaux. Les pièces jointes ne sont PAS retenues
- * (leur contenu ne se sérialise pas raisonnablement) — seul le TEXTE, qui est ce qui se perd.
- */
+import { questionCouncil } from '../../../shared/council'
+import type { ComposerDraft, ConseilEnAttente, RefusCouncil } from './chat-view-types'
+
+/** Chaque fil occupe une entrée. Le texte seul garde son ancien format. Un conseil peut
+ * coexister avec plusieurs refus antérieurs, même quand son champ est vide. */
 export const CLE_BROUILLONS = 'autowin.chat.brouillons'
 
-/** Plafond de sécurité : un brouillon géant ne doit pas saturer le stockage local. */
 const TAILLE_MAX = 200_000
+const MAX_REFUS = 32
+const MAX_IDENTIFIANT = 512
 
-interface StockageLocal {
-  getItem(cle: string): string | null
-  setItem(cle: string, valeur: string): void
-}
+type BrouillonLocal = Pick<ComposerDraft, 'input' | 'conseil'> & { attente?: ConseilEnAttente[] }
+type StockageLocal = Pick<Storage, 'getItem' | 'setItem'>
 
 function stockage(explicite?: StockageLocal): StockageLocal | undefined {
-  if (explicite) return explicite
   try {
-    return typeof localStorage === 'undefined' ? undefined : localStorage
+    return explicite ?? (typeof localStorage === 'undefined' ? undefined : localStorage)
   } catch {
     return undefined
   }
 }
 
-/** Les brouillons retenus, indexés par conversation (ou par la clé « nouvelle conversation »). */
-export function lireBrouillons(explicite?: StockageLocal): Record<string, string> {
-  const store = stockage(explicite)
-  if (!store) return {}
-  let brut: string | null = null
-  try {
-    brut = store.getItem(CLE_BROUILLONS)
-  } catch {
-    return {}
+function objet(valeur: unknown): valeur is Record<string, unknown> {
+  return !!valeur && typeof valeur === 'object' && !Array.isArray(valeur)
+}
+
+function identifiant(valeur: unknown): valeur is string {
+  return typeof valeur === 'string' && valeur.length <= MAX_IDENTIFIANT && !!valeur.trim()
+}
+
+// Reconstruire uniquement les champs attendus : ni pièce jointe ni propriété inconnue ne
+// doit survivre à une réécriture du stockage. Le catalogue sera revérifié par Council.
+function lireRefus(valeur: unknown): RefusCouncil | undefined {
+  if (!objet(valeur)) return
+  const { turnId, membres, motif } = valeur
+  if (!identifiant(turnId) || !Array.isArray(membres) || membres.length !== 3) return
+  const trio: RefusCouncil['membres'] = []
+  for (const membre of membres) {
+    if (!objet(membre) || !identifiant(membre.provider) || !identifiant(membre.model)) return
+    trio.push({ provider: membre.provider, model: membre.model })
   }
-  if (!brut) return {}
-  try {
-    const lu = JSON.parse(brut) as unknown
-    if (!lu || typeof lu !== 'object' || Array.isArray(lu)) return {}
-    const sortie: Record<string, string> = {}
-    for (const [cle, valeur] of Object.entries(lu as Record<string, unknown>)) {
-      // Une entrée corrompue est IGNORÉE, elle n'invalide pas les autres brouillons : on récupère
-      // tout ce qui est récupérable, jamais rien de moins.
-      if (typeof valeur === 'string' && valeur !== '') sortie[cle] = valeur.slice(0, TAILLE_MAX)
+  if (new Set(trio.map((m) => m.provider + '/' + m.model)).size !== 3) return
+  return {
+    turnId,
+    membres: trio,
+    ...(typeof motif === 'string' && { motif: motif.slice(0, 8000) })
+  }
+}
+
+function lireConseil(valeur: unknown): ComposerDraft['conseil'] {
+  if (!objet(valeur)) return
+  const refus = lireRefus(valeur.refus)
+  const { choix } = valeur
+  // Une chaîne vide représente un siège à compléter, jamais une invitation à le remplacer.
+  if (
+    Array.isArray(choix) &&
+    choix.length === 3 &&
+    choix.every(
+      (id: unknown) =>
+        typeof id === 'string' &&
+        id.length <= 2 * MAX_IDENTIFIANT + 1 &&
+        (id === '' || /^[^/]+\/.+$/u.test(id))
+    )
+  )
+    return { choix, ...(refus && { refus }) }
+  if (refus) return { refus }
+  return undefined
+}
+
+function lireEntree(fil: string, valeur: unknown): BrouillonLocal | undefined {
+  if (typeof valeur === 'string') return valeur ? { input: valeur.slice(0, TAILLE_MAX) } : undefined
+  if (!objet(valeur)) return
+  const input = typeof valeur.input === 'string' ? valeur.input.slice(0, TAILLE_MAX) : ''
+  const conseil = questionCouncil(input) !== undefined ? lireConseil(valeur.conseil) : undefined
+  const attente: ConseilEnAttente[] = []
+  if (Array.isArray(valeur.attente)) {
+    const vus = new Set([conseil?.refus?.turnId])
+    for (const item of valeur.attente.slice(0, MAX_REFUS)) {
+      if (!objet(item) || item.fil !== fil) continue
+      const { saisie } = item
+      if (typeof saisie !== 'string' || saisie.length > TAILLE_MAX || !questionCouncil(saisie))
+        continue
+      const refus = lireRefus(item)
+      if (!refus || vus.has(refus.turnId)) continue
+      vus.add(refus.turnId)
+      attente.push({ fil, saisie, ...refus })
     }
-    return sortie
-  } catch {
-    return {}
   }
+  if (input || attente.length)
+    return { input, ...(conseil && { conseil }), ...(attente.length && { attente }) }
+  return undefined
 }
 
-/**
- * Retient (ou oublie, si le texte est vide) le brouillon d'une conversation.
- *
- * Un échec d'écriture ne remonte JAMAIS : la persistance est un filet, elle ne doit pas casser une
- * frappe ni un envoi — même invariant que le journal des saisies.
- */
-export function memoriserBrouillon(cle: string, texte: string, explicite?: StockageLocal): void {
-  const store = stockage(explicite)
-  if (!store || !cle) return
-  const courant = lireBrouillons(store)
-  if (texte.trim() === '') {
-    if (!(cle in courant)) return
-    delete courant[cle]
-  } else {
-    if (courant[cle] === texte) return
-    courant[cle] = texte.slice(0, TAILLE_MAX)
-  }
+export function lireBrouillonsComplets(explicite?: StockageLocal): Map<string, BrouillonLocal> {
+  const resultat = new Map<string, BrouillonLocal>()
   try {
-    store.setItem(CLE_BROUILLONS, JSON.stringify(courant))
+    const brut = stockage(explicite)?.getItem(CLE_BROUILLONS)
+    if (!brut) return resultat
+    const lu: unknown = JSON.parse(brut)
+    if (objet(lu)) {
+      for (const [fil, valeur] of Object.entries(lu)) {
+        const entree = lireEntree(fil, valeur)
+        if (entree && identifiant(fil)) resultat.set(fil, entree)
+      }
+    }
   } catch {
-    // Quota atteint ou stockage indisponible : le brouillon reste en mémoire, comme avant.
+    // Stockage inaccessible ou JSON illisible : ne pas bloquer le chat.
+  }
+  return resultat
+}
+
+/** Les lecteurs de texte seuls (dont l'ajout d'une référence hors du chat) gardent leur contrat. */
+export function lireBrouillons(explicite?: StockageLocal): Record<string, string> {
+  return Object.fromEntries(
+    [...lireBrouillonsComplets(explicite)]
+      .filter(([, b]) => b.input)
+      .map(([fil, b]) => [fil, b.input])
+  )
+}
+
+function ecrire(store: StockageLocal, carte: Map<string, BrouillonLocal>): void {
+  const entrees = [...carte].map(([fil, b]) => [fil, b.conseil || b.attente ? b : b.input])
+  try {
+    store.setItem(CLE_BROUILLONS, JSON.stringify(Object.fromEntries(entrees)))
+  } catch {
+    // Quota atteint ou stockage indisponible : la saisie reste utilisable en mémoire.
   }
 }
 
-/** Oublie les brouillons de conversations qui n'existent plus (suppression, purge). */
+/** Le transfert d'un refus dans le champ et son retrait de la file sont une seule écriture. */
+export function memoriserBrouillon(
+  cle: string,
+  brouillon: string | Pick<ComposerDraft, 'input' | 'conseil'>,
+  explicite?: StockageLocal
+): void {
+  const store = stockage(explicite)
+  if (!store || !identifiant(cle)) return
+  const carte = lireBrouillonsComplets(store)
+  const avant = carte.get(cle)
+  // Hors du chat, l'app sait seulement ajouter une référence au texte déjà présent.
+  const texte = typeof brouillon === 'string' ? brouillon : brouillon.input
+  const conseil = typeof brouillon === 'string' ? avant?.conseil : brouillon.conseil
+  const input = texte.trim() ? texte.slice(0, TAILLE_MAX) : ''
+  if (input === (avant?.input ?? '') && conseil === avant?.conseil) return
+  const suivant = lireEntree(cle, { input, conseil, attente: avant?.attente })
+  if (suivant) carte.set(cle, suivant)
+  else carte.delete(cle)
+  ecrire(store, carte)
+}
+
+export function memoriserRefus(refus: ConseilEnAttente, explicite?: StockageLocal): void {
+  const store = stockage(explicite)
+  if (!store || !identifiant(refus.fil)) return
+  const carte = lireBrouillonsComplets(store)
+  const avant = carte.get(refus.fil)
+  const suivant = lireEntree(refus.fil, { ...avant, attente: [...(avant?.attente ?? []), refus] })
+  if (!suivant) return
+  carte.set(refus.fil, suivant)
+  ecrire(store, carte)
+}
+
 export function oublierBrouillons(cles: readonly string[], explicite?: StockageLocal): void {
   const store = stockage(explicite)
-  if (!store || cles.length === 0) return
-  const courant = lireBrouillons(store)
-  let change = false
-  for (const cle of cles) {
-    if (cle in courant) {
-      delete courant[cle]
-      change = true
-    }
-  }
-  if (!change) return
-  try {
-    store.setItem(CLE_BROUILLONS, JSON.stringify(courant))
-  } catch {
-    /* voir memoriserBrouillon */
-  }
+  if (!store || !cles.length) return
+  const carte = lireBrouillonsComplets(store)
+  const taille = carte.size
+  for (const cle of cles) carte.delete(cle)
+  if (carte.size !== taille) ecrire(store, carte)
 }
 
-/**
- * Y a-t-il un texte EN ATTENTE pour cette conversation ? Sert d'arbitre au démarrage : une reprise
- * automatique ne doit pas emmener l'utilisateur ailleurs quand il avait un message à moitié écrit
- * (« ça m'enlève de la conversation dans laquelle je suis en train d'écrire », 2026-09-01).
- */
+/** L'ouverture automatique doit laisser sa place au texte en cours de frappe. */
 export function brouillonEnAttente(cle: string | undefined, explicite?: StockageLocal): boolean {
-  if (!cle) return false
-  const texte = lireBrouillons(explicite)[cle]
-  return typeof texte === 'string' && texte.trim() !== ''
+  return !!cle && !!lireBrouillonsComplets(explicite).get(cle)?.input.trim()
 }

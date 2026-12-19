@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { poserElementCible } from './alt-clic'
+import { CLE_BROUILLONS, lireBrouillonsComplets } from './brouillons-persistes'
+import * as pieces from './chat-attachments'
 import {
   chatApi,
   conversation,
@@ -167,8 +170,91 @@ async function conseilEnAttente(mosaique: boolean, neuf = false) {
 
 const relances = '.msg-error-action, .msg-terminal-action, [data-mode="reprise"]'
 const recuperer = '.council-recuperer'
+const trioManuel = ['Claude Sonnet 4.5', 'Grok 4.7', 'GPT 6 Luna']
+
+function verifierRefusEnAttente(): void {
+  expect(chat.container.querySelector(recuperer)?.textContent).toBe('Récupérer le conseil')
+  expect(chat.container.querySelector('.council-attente')?.textContent).toContain(motif)
+  expect(chat.container.querySelector('.council-attente details div')?.textContent).toBe(saisie)
+  expect(
+    Array.from(chat.container.querySelectorAll('.council-attente li'), (li) => li.textContent)
+  ).toEqual(trioManuel)
+}
 
 describe('Conseil dans le véritable champ du chat', () => {
+  it('Alt+clic en mosaïque garde le trio affiché et transmis dans la fenêtre visée', async () => {
+    const { pilotChat } = await ouvrir({}, true)
+    await chat.type('/council Quel avis ?')
+    await choisir(0, 'Claude Sonnet 4.5')
+    await choisir(1, 'Grok 4.7')
+    expect(noms()).toEqual(trioManuel)
+    await act(async () => {
+      poserElementCible({ texte: 'Référence de test', image: null, fenetre: 'A' })
+    })
+    const content = chat.textarea().value
+    expect(content).toContain('Référence de test')
+    expect(pilotChat).not.toHaveBeenCalled()
+    expect.soft(noms()).toEqual(trioManuel)
+    await chat.click('.council-envoi')
+    expect(pilotChat).toHaveBeenCalledExactlyOnceWith(
+      [
+        {
+          role: 'user',
+          content,
+          attachments: [],
+          council: [compatibles[1], compatibles[5], compatibles[3]]
+        }
+      ],
+      'A'
+    )
+  })
+
+  it('une référence avec image bloque seulement A et garde les choix corrigés après refus', async () => {
+    const { refuser, pilotChat } = await conseilEnAttente(true)
+    await refuser()
+    await choisir(0, 'Claude Opus 4.8')
+    await choisir(2, 'GPT 5.6 Luna')
+    await chat.click('[data-conversation-id="B"] .conv-pick')
+    const b = chat.container.querySelector('.chat-mosaic-window[data-conv-id="B"]')!
+    const image = new File(['capture'], 'capture.png', { type: 'image/png' })
+    vi.spyOn(pieces, 'encodeAttachment').mockResolvedValue({
+      name: image.name,
+      mimeType: image.type,
+      size: image.size,
+      kind: 'image',
+      content: 'Y2FwdHVyZQ==',
+      thumbnail: 'data:image/png;base64,Y2FwdHVyZQ=='
+    })
+    await act(async () => {
+      poserElementCible({ texte: 'Référence illustrée', image, fenetre: 'A' })
+    })
+    expect(b.querySelector('textarea')?.value).toBe('')
+    expect(b.querySelector('.attachment-chip, .council')).toBeNull()
+    expect(noms()).toEqual(['Claude Opus 4.8', 'Grok 4.7', 'GPT 5.6 Luna'])
+    expect(lireBrouillonsComplets().get('A')).toMatchObject({
+      input: expect.stringContaining('Référence illustrée'),
+      conseil: {
+        refus: { turnId: 'refus', motif },
+        choix: [catalogue[0].id, catalogue[5].id, catalogue[4].id]
+      }
+    })
+    expect(localStorage.getItem(CLE_BROUILLONS)).not.toMatch(/Y2FwdHVyZQ|capture\.png|thumbnail/)
+    expect(bouton().disabled).toBe(true)
+    await chat.click('.council-envoi')
+    expect(pilotChat).toHaveBeenCalledTimes(1)
+    await chat.click('.pending .attachment-chip button:last-child')
+    expect(bouton().disabled).toBe(false)
+    await chat.click('.council-envoi')
+    expect(pilotChat).toHaveBeenCalledTimes(2)
+    expect(pilotChat.mock.calls[1][1]).toBe('A')
+    expect(pilotChat.mock.calls[1][0].at(-1)).toMatchObject({
+      content: expect.stringContaining('Référence illustrée'),
+      attachments: [],
+      council: [compatibles[0], compatibles[5], compatibles[4]]
+    })
+    expect(lireBrouillonsComplets().has('A')).toBe(false)
+  })
+
   it.each([true, false])(
     'création refusée dans Nouveau fil, saisie plus récente : %s',
     async (occupe) => {
@@ -238,6 +324,71 @@ describe('Conseil dans le véritable champ du chat', () => {
     { vue: 'fil', mosaique: false },
     { vue: 'mosaïque', mosaique: true }
   ])('$vue', ({ mosaique }) => {
+    it('après remontage, garde le texte récent et ne rend le refus qu’une fois', async () => {
+      const { refuser, pilotChat } = await conseilEnAttente(mosaique)
+      await chat.type('Brouillon plus récent')
+      await refuser()
+      verifierRefusEnAttente()
+      expect(pilotChat).toHaveBeenCalledTimes(1)
+      await chat.unmount()
+      const apres = await ouvrir({}, mosaique)
+      expect.soft(chat.textarea().value).toBe('Brouillon plus récent')
+      verifierRefusEnAttente()
+      await chat.click(recuperer)
+      expect(chat.textarea().value).toBe('Brouillon plus récent')
+      await chat.type('')
+      await chat.click(recuperer)
+      expect(chat.container.querySelector(recuperer)).toBeNull()
+      expect(chat.textarea().value).toBe(saisie)
+      expect(noms()).toEqual(trioManuel)
+      expect(apres.pilotChat).not.toHaveBeenCalled()
+      await chat.unmount()
+      const suivant = await ouvrir({}, mosaique)
+      expect(chat.container.querySelector(recuperer)).toBeNull()
+      expect(chat.textarea().value).toBe(saisie)
+      expect(noms()).toEqual(trioManuel)
+      expect(explication()).toContain(motif)
+      expect(suivant.pilotChat).not.toHaveBeenCalled()
+      await chat.type('')
+      expect(lireBrouillonsComplets().has('A')).toBe(false)
+    })
+
+    it('après remontage, retrouve le trio du refus déjà rendu au champ', async () => {
+      const { refuser } = await conseilEnAttente(mosaique)
+      await refuser()
+      expect(chat.textarea().value).toBe(saisie)
+      await chat.unmount()
+      const { pilotChat } = await ouvrir({}, mosaique)
+      expect(chat.textarea().value).toBe(saisie)
+      expect(noms()).toEqual(trioManuel)
+      expect(explication()).toContain(motif)
+      expect(chat.container.querySelector(recuperer)).toBeNull()
+      expect(pilotChat).not.toHaveBeenCalled()
+    })
+
+    it('relit les choix manuels, revérifie les absents et oublie le trio à la sortie', async () => {
+      await ouvrir({}, mosaique)
+      await chat.type(saisie)
+      await choisir(0, 'Claude Sonnet 4.5')
+      await choisir(1, 'Grok 4.7')
+      await chat.type(saisie + 'suite')
+      await chat.unmount()
+      const modelesCouncil = vi
+        .fn()
+        .mockResolvedValue(compatibles.filter((m) => m !== compatibles[1]))
+      const { pilotChat } = await ouvrir({ modelesCouncil }, mosaique)
+      expect(modelesCouncil).toHaveBeenCalledWith('A')
+      expect(chat.textarea().value).toBe(saisie + 'suite')
+      expect(menus().map((m) => m.value)).toEqual(['', catalogue[5].id, catalogue[3].id])
+      expect(bouton().disabled).toBe(true)
+      await entree()
+      expect(pilotChat).not.toHaveBeenCalled()
+      await chat.type('Texte ordinaire')
+      expect(lireBrouillonsComplets().get('A')).toEqual({ input: 'Texte ordinaire' })
+      await chat.type('/council Autre question')
+      expect(noms()).toEqual(['Claude Opus 4.8', 'Gemini 4 Hydrogen', 'GPT 6 Luna'])
+    })
+
     async function basculer(de: string, vers: string): Promise<void> {
       if (mosaique) await chat.click(`[data-conversation-id="${de}"] .conv-pick`)
       await chat.click(`[data-conversation-id="${vers}"] .conv-pick`)

@@ -1,4 +1,3 @@
-import { oublierBrouillons } from './brouillons-persistes'
 import { texteFil } from './chat-view-outils'
 import { clampConversationPaneWidth, type OrchStep } from './chat-view-model'
 import type { Conv, RunEntry, ComposerDraft } from './chat-view-types'
@@ -10,6 +9,7 @@ import type { OpenRunState } from './WorkflowsPanel'
 export type GestesListeCtx = {
   activeId: string | null
   composerDraftsRef: React.RefObject<Map<string, ComposerDraft>>
+  oublierBrouillons: (fils: readonly string[]) => void
   conversationsPaneWidth: number
   deleteCandidate: Conv | null
   deleteRunCandidate: {
@@ -83,7 +83,7 @@ export async function confirmRemoveConv(ctx: GestesListeCtx): Promise<void> {
   setDeleteCandidate(null)
   await window.api.conversationsRemove(c.id)
   composerDraftsRef.current.delete(c.id)
-  oublierBrouillons([c.id])
+  ctx.oublierBrouillons([c.id])
   if (activeId === c.id) newConv()
   await refreshConvs()
 }
@@ -123,7 +123,7 @@ export async function confirmBulkDelete(ctx: GestesListeCtx): Promise<void> {
   try {
     const removed = await window.api.conversationsRemoveMany(ids)
     for (const id of removed) composerDraftsRef.current.delete(id)
-    oublierBrouillons(removed)
+    ctx.oublierBrouillons(removed)
     if (activeId && removed.includes(activeId)) newConv()
     setBulkDeleteAsking(false)
     quitterModeSelection()
