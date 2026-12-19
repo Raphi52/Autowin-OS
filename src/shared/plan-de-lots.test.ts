@@ -23,10 +23,8 @@ import {
   creerPlan,
   decisionDeDepot,
   empreintePlan,
-  finDeLaPause,
   interrompreAuDemarrage,
-  pauseAvantRedemarrage,
-  RAISON_PAUSE_REDEMARRAGE,
+  RAISON_PAUSE_ABANDONNEE,
   libelleDuStatut,
   libelleEtat,
   lirePlanDeLots,
@@ -51,6 +49,7 @@ import {
   type PlanDeLots,
   type PlanLu
 } from './plan-de-lots'
+import { relireAuDemarrage } from './plan-de-lots-transitions'
 
 /*
  * SUPER CONVERSATION (2026-10-26) — le plan de lots d'un fil chef, calcul pur.
@@ -1410,36 +1409,20 @@ describe('apres — dépendances explicites entre lots', () => {
   })
 
   /*
-   * Plan-d314ed3a (14/11/2026) : 5 correctifs d'Autowin sur main, aucun actif. Le redémarrage
-   * attendait que plus rien ne tourne, et le plan relançait un lot à chaque fin. La pause laisse les
-   * lots en cours finir ; au redémarrage, rien n'a été coupé : le plan reste en cours.
+   * Plus aucun plan n'attend un redémarrage d'Autowin : un plan enregistré pendant une ancienne pause
+   * ne la montre plus une fois relu, et rien n'y est interrompu.
    */
-  it('pause avant redémarrage : dite seulement si un lot allait partir, et rien n’est interrompu', () => {
+  it('relu, un plan enregistré pendant une ancienne pause l’oublie, sans rien interrompre', () => {
     let p = lancerCeQuiPart(planAccepte({ parallele: 1, lots: [lot(1), lot(2)] }))
-    expect(pauseAvantRedemarrage(p, 0)).toBe(p)
     p = recevoir(noterFinDeTour(p, 'conv-110', { ok: true }, 3000).plan, 1)
-    const enPause = pauseAvantRedemarrage(p, 4000)
-    expect(enPause.raison).toBe(RAISON_PAUSE_REDEMARRAGE)
-    expect(enPause.statut).toBe('en-cours')
-    expect(pauseAvantRedemarrage(enPause, 4000)).toBe(enPause)
-    expect(interrompreAuDemarrage(enPause)).toBe(enPause)
-    expect(finDeLaPause(enPause).raison).toBeUndefined()
-    expect(finDeLaPause(p)).toBe(p)
-  })
-
-  /*
-   * La pause se disait au DÉPART de presque chaque plan : un autre fil avait modifié le moteur, et le
-   * plan, qui n'avait encore rien livré, attendait le redémarrage sans rien y gagner.
-   */
-  it('pause avant redémarrage : jamais pour un plan dont aucun lot n’a fini depuis le chargement du moteur', () => {
-    const neuf = planAccepte({ parallele: 1, lots: [lot(1), lot(2)] })
-    expect(pauseAvantRedemarrage(neuf, 0)).toBe(neuf)
-    let p = lancerCeQuiPart(neuf)
-    p = recevoir(noterFinDeTour(p, 'conv-110', { ok: true }, 3000).plan, 1)
-    // Lot 1 fini à 4000, moteur chargé après : son code tourne déjà, le lot 2 part.
-    expect(pauseAvantRedemarrage(p, 4001)).toBe(p)
-    const enPause = pauseAvantRedemarrage(p, 4000)
-    expect(pauseAvantRedemarrage(enPause, 4001).raison).toBeUndefined()
+    const relu = relireAuDemarrage({ ...p, raison: RAISON_PAUSE_ABANDONNEE }, () => false)
+    expect(relu.raison).toBeUndefined()
+    expect(relu.statut).toBe('en-cours')
+    expect(relu.lots.map((l) => l.etat)).toEqual(['fait', 'a-faire'])
+    // Jumeau : une autre raison reste.
+    expect(relireAuDemarrage({ ...p, raison: 'autre raison' }, () => false).raison).toBe(
+      'autre raison'
+    )
   })
 
   it('un lot qui attend ne réserve pas ses fichiers', () => {

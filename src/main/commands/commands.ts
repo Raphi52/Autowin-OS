@@ -326,8 +326,6 @@ export class AppCommandBus {
    */
   redemarrerAuRepos?: (demande: { cause: string; avantRelance?: () => void }) => boolean
 
-  /** Un plan qui a déjà livré du code attend que le moteur redémarre. */
-  redemarrageEnAttente?: () => boolean
   /** La fermeture interdit aussi le premier lancement d'un plan. */
   fermetureEngagee?: () => boolean
 

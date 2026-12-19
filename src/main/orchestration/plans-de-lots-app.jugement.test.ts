@@ -136,16 +136,13 @@ describe('reprise et refus du jugement', () => {
     expect(relu.plans()[0].jugementFinal).toBeUndefined()
   })
 
-  it('une reprise prouvée laisse la décision au juge et respecte la pause avant redémarrage', async () => {
-    let pause = false
-    const b = banc({ redemarrageEnAttente: () => pause, planifier: vi.fn() })
+  it('une reprise prouvée laisse la décision au juge, une seule fois', async () => {
+    const b = banc()
     await b.lancer()
     await b.fin(1)
     const relu = new CoordinateurDesPlans(b.deps)
-    pause = true
     await relu.surFinDeTour('fil-2', { ...preuve, repris: true })
-    expect(b.juger).not.toHaveBeenCalled()
-    pause = false
+    expect(b.juger).toHaveBeenCalledTimes(1)
     await new CoordinateurDesPlans(b.deps).lancerApresDemarrage()
     expect(b.juger).toHaveBeenCalledTimes(1)
     expect(b.reveils).toEqual([])

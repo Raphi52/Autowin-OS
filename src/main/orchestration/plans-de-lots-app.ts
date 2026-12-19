@@ -34,7 +34,6 @@ import { estMurDeQuota } from '../../shared/reprise-quota'
 import {
   adopterLotRepris,
   clorePlan,
-  finDeLaPause,
   jugementFinalAttendu,
   lotsAPartir,
   marquerEchec,
@@ -43,8 +42,6 @@ import {
   noterFinDeTour,
   noterRepriseEnFile,
   noterTourDuLot,
-  pauseAvantRedemarrage,
-  RAISON_PAUSE_REDEMARRAGE,
   rallongerPlan,
   refuserLot,
   relancerLot,
@@ -99,8 +96,6 @@ export { tableauTexte } from '../../shared/plan-de-lots-messages'
 
 export const NOM_FICHIER_PLANS = 'plans-de-lots.json'
 const PLANS_GARDES = 50
-/** Une minute : le redémarrage, lui, revérifie le repos toutes les quelques secondes. */
-const REVUE_DE_PAUSE_MS = 60_000
 
 export interface DepsPlans {
   /** Seul cet avis peut terminer le plan. Sans juge, le chef est prévenu. */
@@ -143,19 +138,8 @@ export interface DepsPlans {
    * « ordre » : un fil inactif reçoit un tour, un fil occupé le lit à son prochain outil. Lève sur refus.
    */
   ordonner?: (de: string, a: string, texte: string) => Promise<unknown>
-  /**
-   * Vrai quand un redémarrage d'Autowin attend que plus rien ne tourne (`relance-auto-moteur.ts`) :
-   * les plans qui ont livré depuis le démarrage font une pause. L'ordre du chef
-   * à un lot (`lancerParOrdre`) part quand même : c'est son geste explicite.
-   */
-  redemarrageEnAttente?: () => boolean
   /** Une sortie déjà engagée interdit tout nouveau lancement automatique. */
   fermetureEngagee?: () => boolean
-  /**
-   * Rappel différé pendant une pause : un redémarrage abandonné (moteur qui ne compile plus) ne
-   * prévient personne, le plan revérifie lui-même. Défaut : `setTimeout` qui ne retient pas l'app.
-   */
-  planifier?: (rappel: () => void, delaiMs: number) => void
   /**
    * Combien de comptes répondraient maintenant (`ProviderRegistry.comptesLibres`). Absent : un lot coupé
    * par le quota suspend le plan.
@@ -274,23 +258,11 @@ export class CoordinateurDesPlans {
    * à sa première coupure. Un compte qui se dit libre et refuse quand même ne fait pas tourner le lot.
    */
   readonly #relancesSurUnCompte = new Map<string, number>()
-  /** Un rappel de pause est déjà prévu (`#revoirLaPause`) : un seul à la fois. */
-  #pauseRevue = false
-  /**
-   * Le moteur en service date de ce démarrage : seul un lot fini après lui a pu apporter le code
-   * qu'un redémarrage attend (`pauseAvantRedemarrage`).
-   */
-  readonly #moteurChargeLe: number
 
   constructor(deps: DepsPlans) {
     this.#deps = deps
-    this.#moteurChargeLe = this.#maintenant()
     this.#stockage = deps.stockage ?? stockageFichier()
     this.#charger()
-    // Un plan relu en pause n'attend pas `lancerApresDemarrage` : au démarrage, celui-ci passe dans
-    // la file des reprises (index.ts), derrière des runs repris qu'elle attend jusqu'à leur fin.
-    if (this.#plans.some((p) => p.statut === 'en-cours' && p.raison === RAISON_PAUSE_REDEMARRAGE))
-      this.#revoirLaPause()
   }
 
   #maintenant(): number {
@@ -1095,7 +1067,7 @@ export class CoordinateurDesPlans {
 
   /**
    * Au démarrage, une fois les reprises de l'app en file : un plan resté en cours, où rien ne
-   * tournait (mis en pause avant le redémarrage), lance ce qui peut partir. Un plan interrompu
+   * tournait (lot fini pendant la fermeture), lance ce qui peut partir. Un plan interrompu
    * attend toujours « Reprendre ».
    */
   async lancerApresDemarrage(): Promise<void> {
@@ -1103,22 +1075,6 @@ export class CoordinateurDesPlans {
       if (plan.statut === 'en-cours') await this.#lancerLesSuivants(plan.id)
       else if (jugementAAnnoncer(plan)) await this.#reveiller(plan.chef)
     }
-  }
-
-  /** Revoit les plans en pause plus tard : le redémarrage attendu peut avoir été abandonné. */
-  #revoirLaPause(): void {
-    if (this.#pauseRevue) return
-    this.#pauseRevue = true
-    const rappel = (): void => {
-      this.#pauseRevue = false
-      for (const plan of this.#plans)
-        if (plan.statut === 'en-cours' && plan.raison === RAISON_PAUSE_REDEMARRAGE)
-          this.#lancerLesSuivants(plan.id).catch((e) =>
-            this.#journal(`plan ${plan.id} : reprise après la pause non lancée`, e)
-          )
-    }
-    if (this.#deps.planifier) this.#deps.planifier(rappel, REVUE_DE_PAUSE_MS)
-    else setTimeout(rappel, REVUE_DE_PAUSE_MS).unref?.()
   }
 
   async #inscrireJugement(plan: PlanDeLots, jugementFinal: JugementFinal): Promise<void> {
@@ -1177,17 +1133,6 @@ export class CoordinateurDesPlans {
       }
       // À la fermeture, un fil pourrait être créé sans que le plan ait le temps de le mémoriser.
       if (this.#deps.fermetureEngagee?.()) break
-      const pause = this.#deps.redemarrageEnAttente?.()
-        ? pauseAvantRedemarrage(plan, this.#moteurChargeLe, this.#tourActif)
-        : finDeLaPause(plan)
-      if (pause !== plan) {
-        this.#poser(pause)
-        continue
-      }
-      if (pause.raison === RAISON_PAUSE_REDEMARRAGE) {
-        this.#revoirLaPause()
-        break
-      }
       // Jamais un second agent dans un fil où un tour tourne encore (agent repris, saisie manuelle).
       const [rang] = lotsAPartir(plan, this.#tourActif)
       if (rang === undefined) {

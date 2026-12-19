@@ -1820,9 +1820,6 @@ bus.conversationsEnVol = conversationsOccupees
 // `remove_conversation(s)` arrête le tour et le run du fil supprimé, comme le Stop.
 bus.toursDeChat = activeChatTurns
 bus.redemarrerAuRepos = (demande) => relanceMoteurHandle?.mettreEnFile(demande) ?? false
-// `relanceEnAttente` et non la seule demande : un moteur qui ne compile plus annule l'attente, et
-// un plan en pause pour un redémarrage qui ne viendra pas resterait figé.
-bus.redemarrageEnAttente = () => relanceMoteurHandle?.etat().relanceEnAttente ?? false
 // `before-quit` coupe la relance. La fermeture reste engagée, même pour un plan qui débute.
 bus.fermetureEngagee = () => fermetureEngagee
 // Outil `bureau_cache_fermer` (lot 1) : meme racine de scripts que la TV et les gestes,
@@ -2986,7 +2983,7 @@ app.whenReady().then(async () => {
       void startupResumeQueue.enqueue(() => relaunchResumableRun(resumableRun))
     }
   }
-  // Après les reprises, dans la même file : un plan mis en pause avant ce redémarrage repart.
+  // Après les reprises, dans la même file : un lot resté à lancer pendant la fermeture part.
   void startupResumeQueue.enqueue(async () => {
     await bus.plansDeLots?.lancerApresDemarrage?.()
   })
