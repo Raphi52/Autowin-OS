@@ -182,12 +182,14 @@ export function retirerEnvoiCouncil(fil: string, id: string, explicite?: Stockag
   if (retirerTentative(carte, fil, id)) ecrire(store, carte)
 }
 
-/** Le transfert d'un refus dans le champ et son retrait de la file sont une seule écriture. */
+/** Le transfert d'un refus dans le champ et son retrait de la file sont une seule écriture.
+ * La mosaïque rouvre le brouillon en mémoire. Elle a besoin du même marqueur que la sauvegarde,
+ * même si la vérification du conseil finit pendant que la fenêtre est fermée. */
 export function memoriserBrouillon(
   cle: string,
   brouillon: string | Pick<ComposerDraft, 'input' | 'conseil'>,
   explicite?: StockageLocal
-): void {
+): ComposerDraft['suiteCouncil'] {
   const store = stockage(explicite)
   if (!store || !identifiant(cle)) return
   const carte = lireBrouillonsComplets(store)
@@ -196,7 +198,7 @@ export function memoriserBrouillon(
   const texte = typeof brouillon === 'string' ? brouillon : brouillon.input
   const conseil = typeof brouillon === 'string' ? avant?.conseil : brouillon.conseil
   const input = texte.trim() ? texte.slice(0, TAILLE_MAX) : ''
-  if (input === (avant?.input ?? '') && conseil === avant?.conseil) return
+  if (input === (avant?.input ?? '') && conseil === avant?.conseil) return avant?.suiteCouncil
   const suiteCouncil =
     questionCouncil(input) === undefined &&
     (avant?.suiteCouncil || avant?.attente?.some((c) => c.enVerification))
@@ -204,6 +206,7 @@ export function memoriserBrouillon(
   if (suivant) carte.set(cle, suivant)
   else carte.delete(cle)
   ecrire(store, carte)
+  return suivant?.suiteCouncil
 }
 
 export function memoriserRefus(

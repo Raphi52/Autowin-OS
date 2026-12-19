@@ -778,9 +778,8 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
               })}
             </div>
           ) : null}
-          {/* Affiché seulement quand le mot a été TAPÉ : c'est le seul cas où il montera la
-              réflexion. On sait qu'il a pris avant l'envoi, sans attendre la réponse. */}
-          {ultrathinkTape ? (
+          {/* Le conseil ne modifie pas l'effort de réflexion, même si le mot a été tapé. */}
+          {ultrathinkTape && question === undefined ? (
             <span
               className="composer-ultrathink"
               data-testid="composer-ultrathink"
@@ -812,10 +811,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
               avecPieceJointe={props.attachmentCount > 0}
               occupe={props.busy}
               bouton={boutonCouncil}
-              envoyer={(choix) => {
-                if (ultrathinkTape) declarerUltrathinkTape(input)
-                props.onSend(choix)
-              }}
+              envoyer={props.onSend}
             />
           )}
           <div className="composer-input-row">

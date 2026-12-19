@@ -92,6 +92,10 @@ async function entree(): Promise<void> {
   })
 }
 
+async function taperAuClavier(texte: string): Promise<void> {
+  for (const lettre of texte) await chat.type(chat.textarea().value + lettre)
+}
+
 async function collerTexte(nom = 'avis.txt'): Promise<void> {
   const fichier = new File(['texte'], nom, { type: 'text/plain' })
   const collage = new Event('paste', { bubbles: true, cancelable: true })
@@ -195,6 +199,150 @@ function verifierRefusEnAttente(): void {
 }
 
 describe('Conseil dans le véritable champ du chat', () => {
+  describe('réouverture en mosaïque sans quitter le chat', () => {
+    const fermer = () => chat.click('.chat-mosaic-window-close')
+    const rouvrir = () => chat.click('[data-conversation-id="A"] .conv-pick')
+
+    it.each([
+      { decision: 'refus', avant: true },
+      { decision: 'refus', avant: false },
+      { decision: 'accord', avant: true },
+      { decision: 'accord', avant: false }
+    ])('$decision, fenêtre rouverte avant la décision : $avant', async ({ decision, avant }) => {
+      const { api, pilotChat, refuser, terminer, resumePilotChat } = await conseilEnAttente(true)
+      const texte = 'Brouillon de test  \navec une pièce'
+      const verifierSaisie = (): void => {
+        expect.soft(chat.textarea().value).toBe(texte)
+        expect(chat.container.querySelector('.pending .attachment-name')?.textContent).toBe(
+          'avis.txt'
+        )
+        expect(lireBrouillonsComplets().get('A')).toMatchObject({
+          input: texte,
+          suiteCouncil: true
+        })
+      }
+      await chat.type(texte)
+      await joindreTexte()
+      await fermer()
+      if (avant) {
+        await rouvrir()
+        verifierSaisie()
+      }
+      if (decision === 'refus') await refuser()
+      else await terminer({ ok: true, cancelled: false, turnId: 'ok' })
+      if (!avant) await rouvrir()
+      verifierSaisie()
+      if (decision === 'refus') verifierRefusEnAttente()
+      else expect(chat.container.querySelector(recuperer)).toBeNull()
+      expect(pilotChat).toHaveBeenCalledTimes(1)
+      expect(api.injectDirective).not.toHaveBeenCalled()
+      expect(resumePilotChat).not.toHaveBeenCalled()
+
+      const visible = chat.textarea().value
+      await entree()
+      await act(attendreCloture)
+      expect(pilotChat).toHaveBeenCalledTimes(2)
+      expect(pilotChat.mock.calls[1][0].at(-1)).toEqual({
+        role: 'user',
+        content: visible,
+        attachments: [expect.objectContaining(pieceTexte)]
+      })
+      expect(api.injectDirective).not.toHaveBeenCalled()
+      expect(chat.textarea().value).toBe('')
+      if (decision === 'refus') {
+        expect(chat.container.querySelectorAll(recuperer)).toHaveLength(1)
+        await chat.click(recuperer)
+        expect(chat.textarea().value).toBe(saisie)
+        expect(menus().map((m) => m.value)).toEqual(['', catalogue[5].id, catalogue[3].id])
+      }
+      expect(chat.container.querySelector(recuperer)).toBeNull()
+      expect(lireBrouillonsComplets().get('A')?.attente).toBeUndefined()
+      expect(pilotChat).toHaveBeenCalledTimes(2)
+    })
+
+    it('Entrée pendant le contrôle oriente une seule fois avec le texte visible', async () => {
+      const { api, pilotChat, refuser } = await conseilEnAttente(true)
+      await chat.type('Brouillon de test')
+      await fermer()
+      await rouvrir()
+      const visible = chat.textarea().value
+      expect.soft(visible).toBe('Brouillon de test')
+      expect(api.injectDirective).not.toHaveBeenCalled()
+      await entree()
+      expect.soft(api.injectDirective).toHaveBeenCalledExactlyOnceWith('A', visible)
+      await refuser()
+      // Une intervention a remplacé le brouillon. Le refus reste à récupérer explicitement.
+      expect(chat.textarea().value).toBe('')
+      verifierRefusEnAttente()
+      await chat.click(recuperer)
+      expect(chat.textarea().value).toBe(saisie)
+      expect(chat.container.querySelector(recuperer)).toBeNull()
+      expect(pilotChat).toHaveBeenCalledTimes(1)
+    })
+
+    it('après accord fenêtre fermée, Entrée transmet uniquement le texte visible', async () => {
+      const { api, pilotChat, terminer } = await conseilEnAttente(true)
+      await chat.type('Brouillon de test')
+      await fermer()
+      await terminer({ ok: true, cancelled: false, turnId: 'ok' })
+      await rouvrir()
+      const visible = chat.textarea().value
+      expect.soft(visible).toBe('Brouillon de test')
+      expect(pilotChat).toHaveBeenCalledTimes(1)
+      await entree()
+      expect(pilotChat).toHaveBeenCalledTimes(2)
+      expect(pilotChat.mock.calls[1][0].at(-1)).toEqual({
+        role: 'user',
+        content: visible,
+        attachments: []
+      })
+      expect(api.injectDirective).not.toHaveBeenCalled()
+    })
+
+    it.each([true, false])(
+      'champ libre, un seul retour du trio après refus, réouverture avant : %s',
+      async (avant) => {
+        const { api, pilotChat, refuser, modelesCouncil } = await conseilEnAttente(true)
+        await fermer()
+        if (avant) {
+          await rouvrir()
+          expect(chat.textarea().value).toBe('')
+        }
+        await refuser()
+        modelesCouncil.mockResolvedValue(compatibles)
+        if (avant) await fermer()
+        await rouvrir()
+        expect(chat.textarea().value).toBe(saisie)
+        expect(noms()).toEqual(trioManuel)
+        expect(chat.container.querySelector(recuperer)).toBeNull()
+        expect(lireBrouillonsComplets().get('A')?.attente).toBeUndefined()
+        await chat.type('')
+        await fermer()
+        await rouvrir()
+        expect(chat.textarea().value).toBe('')
+        expect(chat.container.querySelector(recuperer)).toBeNull()
+        expect(api.injectDirective).not.toHaveBeenCalled()
+        expect(pilotChat).toHaveBeenCalledTimes(1)
+      }
+    )
+  })
+
+  it('ultrathink tapé en mosaïque reste actif pour un message ordinaire', async () => {
+    const declarerUltrathinkTape = vi.fn().mockResolvedValue(true)
+    const { pilotChat } = await ouvrir({ declarerUltrathinkTape }, true)
+    const texte = 'ultrathink quel avis ?'
+    await taperAuClavier(texte)
+    expect(chat.container.querySelector('.composer-ultrathink')?.textContent).toBe(
+      'ultrathink réflexion poussée pour ce message'
+    )
+    await entree()
+    expect(declarerUltrathinkTape).toHaveBeenCalledExactlyOnceWith(texte)
+    expect(pilotChat).toHaveBeenCalledExactlyOnceWith(
+      [{ role: 'user', content: texte, attachments: [] }],
+      'A'
+    )
+  })
+
   it('Alt+clic en mosaïque garde le trio affiché et transmis dans la fenêtre visée', async () => {
     const { pilotChat } = await ouvrir({}, true)
     await chat.type('/council Quel avis ?')
@@ -339,6 +487,35 @@ describe('Conseil dans le véritable champ du chat', () => {
     { vue: 'fil', mosaique: false },
     { vue: 'mosaïque', mosaique: true }
   ])('$vue', ({ mosaique }) => {
+    it.each(['clic', 'Entrée'])('ultrathink reste du texte dans /council par %s', async (geste) => {
+      const declarerUltrathinkTape = vi.fn().mockResolvedValue(true)
+      const { api, pilotChat } = await ouvrir({ declarerUltrathinkTape }, mosaique)
+      const texte = '/council ultrathink quel avis ?'
+      await taperAuClavier(texte)
+      await choisir(0, 'Claude Sonnet 4.5')
+      await choisir(1, 'Grok 4.7')
+      expect(chat.textarea().value).toBe(texte)
+      expect(noms()).toEqual(trioManuel)
+      expect.soft(chat.container.querySelector('.composer-ultrathink')).toBeNull()
+      if (geste === 'clic') await chat.click('.council-envoi')
+      else await entree()
+      expect(declarerUltrathinkTape).not.toHaveBeenCalled()
+      expect(pilotChat).toHaveBeenCalledExactlyOnceWith(
+        [
+          {
+            role: 'user',
+            content: texte,
+            attachments: [],
+            tentativeCouncil: expect.any(String),
+            council: [compatibles[1], compatibles[5], compatibles[3]]
+          }
+        ],
+        'A'
+      )
+      expect(api.conversationSetModel).not.toHaveBeenCalled()
+      expect(api.setRole).not.toHaveBeenCalled()
+    })
+
     it('rechargement avant le refus, sans retour à la fenêtre détruite', async () => {
       const { pilotChat } = await conseilEnAttente(mosaique)
       await chat.unmount()
