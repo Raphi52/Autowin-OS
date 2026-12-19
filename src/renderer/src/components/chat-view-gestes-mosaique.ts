@@ -32,6 +32,7 @@ export type GestesMosaiqueCtx = {
     choix: ChoixDeCreation
   ) => Promise<ChoixDeCreation>
   refreshRuntimeIdentity: (forceModels?: boolean) => Promise<ChatRuntimeIdentity>
+  reprendreConseil: (id: string) => boolean
   resetConvLoad: () => void
   setActiveId: React.Dispatch<React.SetStateAction<string | null>>
   setAppNotice: React.Dispatch<React.SetStateAction<AppNotice | null>>
@@ -78,6 +79,7 @@ export async function ouvrirDansMosaique(ctx: GestesMosaiqueCtx, id: string): Pr
   const actuel = liveMessagesRef.current.get(id)
   const fil = actuel?.length ? actuel : hydraterFilStocke(detail?.messages ?? [])
   liveMessagesRef.current.set(id, fil)
+  ctx.reprendreConseil(id)
   setMosaicFils((courant) => ({ ...courant, [id]: fil }))
 }
 

@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { poserElementCible } from './alt-clic'
-import { CLE_BROUILLONS, lireBrouillonsComplets } from './brouillons-persistes'
+import { CLE_BROUILLONS, lireBrouillonsComplets, lireSuitesCouncil } from './brouillons-persistes'
 import * as pieces from './chat-attachments'
 import {
   chatApi,
@@ -87,9 +87,9 @@ async function choisir(index: number, nom: string): Promise<void> {
   })
 }
 
-async function entree(): Promise<void> {
+async function entree(champ = chat.textarea()): Promise<void> {
   await act(async () => {
-    chat.textarea().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    champ.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
   })
 }
 
@@ -2029,6 +2029,22 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
   const resultat = 'Conclusion unique B'
   const temoin = 'Repère A'
   const fenetre = (id: string) => `[data-conv-id="${id}"]`
+  const champ = (id: string) =>
+    chat.container.querySelector<HTMLTextAreaElement>(`${fenetre(id)} textarea`)!
+  const stop = `${fenetre('B')} .composer-stop`
+  const suite = '  Suite B\nà transmettre telle quelle  '
+  const enCours = { active: true, enregistre: true, etatConseil: 'en-cours' }
+  async function ecrire(id: string, texte: string) {
+    const cible = champ(id)
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+        cible,
+        texte
+      )
+      cible.dispatchEvent(new Event('input', { bubbles: true }))
+      await attendreCloture()
+    })
+  }
   const textes = (id: string) =>
     Array.from(chat.container.querySelectorAll(`${fenetre(id)} .msg-body`), (e) => e.textContent)
   const selection = () =>
@@ -2039,14 +2055,16 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
   async function recharger(
     actif: string,
     avecHistorique: boolean,
-    ouvertureB?: Promise<Record<string, unknown>>
+    ouvertureB?: Promise<Record<string, unknown>>,
+    dejaInscrit = false
   ) {
     localStorage.setItem('autowin.chat.conversationsViewMode', 'mosaic')
     localStorage.setItem('autowin.chat.mosaicOpenIds', '["A","B"]')
-    const controle = Promise.withResolvers<unknown>()
+    let controle = Promise.withResolvers<unknown>()
     const envoi = vi.fn().mockReturnValue(Promise.withResolvers<unknown>().promise)
     const avant = avecHistorique ? historique : []
     let messages: unknown[] = avant
+    let actifB = false
     const fil = (id: string) =>
       conversation(id, id === 'A' ? [{ role: 'user', content: temoin }] : messages)
     const lire = vi.fn(async (id: string) => fil(id))
@@ -2058,20 +2076,12 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
       providerStatus: vi.fn(async () => connexions),
       modelesCouncil: vi.fn(async () => compatibles),
       pilotChatActive: vi.fn(async (id: string, t?: string) =>
-        t ? controle.promise : { active: id === 'B' && messages !== avant }
+        t ? controle.promise : { active: id === 'B' && actifB }
       ),
       appState: vi.fn(async () => ({ activeConversationId: actif }))
     }
     chat = await mountChat(chatApi({ ...options, pilotChat: envoi }))
-    const champ = chat.container.querySelector(`${fenetre('B')} textarea`)!
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
-        champ,
-        saisie
-      )
-      champ.dispatchEvent(new Event('input', { bubbles: true }))
-      await attendreCloture()
-    })
+    await ecrire('B', saisie)
     await chat.click(`${fenetre('B')} .council-envoi`)
     expect(envoi).toHaveBeenCalledTimes(1)
     expect(envoi.mock.calls[0][1]).toBe('B')
@@ -2083,28 +2093,36 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
     type Ecouteur = (e: Record<string, unknown>) => void
     const app = new Set<Ecouteur>()
     let pilote!: Ecouteur
-    const relance = vi.fn()
+    const relance = vi.fn().mockResolvedValue({ ok: true })
+    const orientation = vi.fn().mockResolvedValue({ ok: true })
+    const annuler = vi.fn().mockResolvedValue({ ok: true })
     if (ouvertureB) lire.mockImplementation(async (id) => (id === 'B' ? ouvertureB : fil(id)))
-    chat = await mountChat(
-      chatApi({
-        ...options,
-        pilotChat: relance,
-        onAppEvent: (f: Ecouteur) => {
-          app.add(f)
-          return () => app.delete(f)
-        },
-        onPilotEvent: (f: Ecouteur) => {
-          pilote = f
-          return vi.fn()
-        }
-      })
-    )
-    await act(attendreCloture)
+    if (dejaInscrit) enregistrer(false)
+    async function monter() {
+      chat = await mountChat(
+        chatApi({
+          ...options,
+          pilotChat: relance,
+          injectDirective: orientation,
+          cancelPilotChat: annuler,
+          onAppEvent: (f: Ecouteur) => {
+            app.add(f)
+            return () => app.delete(f)
+          },
+          onPilotEvent: (f: Ecouteur) => {
+            pilote = f
+            return vi.fn()
+          }
+        })
+      )
+      await act(attendreCloture)
+    }
+    await monter()
     const precedent = avant.map((m) => m.content)
     expect(selection()).toBe(actif)
     expect(textes('A')).toEqual([temoin])
-    expect(textes('B')).toEqual(precedent)
-    const cible = chat.container.querySelector<HTMLTextAreaElement>(`${fenetre(actif)} textarea`)!
+    expect(textes('B')).toEqual(dejaInscrit ? [...precedent, saisie, 'Avis en cours'] : precedent)
+    const cible = champ(actif)
     cible.focus()
     if (ouvertureB) {
       expect(lire).toHaveBeenCalledWith('B')
@@ -2115,6 +2133,7 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
     const publier = (kind: string, text: string) =>
       pilote({ kind, text, conversationId: 'B', turnId: 'tour-B', streamId: 's1' })
     function enregistrer(fini: boolean) {
+      actifB = !fini
       const content = fini ? resultat : 'Avis en cours'
       messages = [
         ...avant,
@@ -2131,9 +2150,19 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
     }
     async function inscrire() {
       await act(async () => {
-        enregistrer(false)
+        if (!dejaInscrit) {
+          enregistrer(false)
+          actualiser()
+        }
+        controle.resolve(enCours)
+        await attendreCloture()
+      })
+    }
+    async function finir() {
+      await act(async () => {
+        enregistrer(true)
+        publier('done', resultat)
         actualiser()
-        controle.resolve({ active: true, enregistre: true, etatConseil: 'en-cours' })
         await attendreCloture()
       })
     }
@@ -2143,20 +2172,167 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
         publier('delta', resultat)
         await attendreCloture()
       })
-      await act(async () => {
-        enregistrer(true)
-        publier('done', resultat)
-        actualiser()
-        await attendreCloture()
-      })
+      await finir()
       expect(relance).not.toHaveBeenCalled()
       expect(selection()).toBe(actif)
       expect(document.activeElement).toBe(cible)
       expect(textes('A')).toEqual([temoin])
       expect(textes('B')).toEqual([...precedent, saisie, resultat])
     }
-    return { inscrire, conclure, lire, fil, precedent, publier, controle }
+    async function rouvrir() {
+      await chat.unmount()
+      controle = Promise.withResolvers<unknown>()
+      options.pilotChatActive.mockClear()
+      await monter()
+      return controle
+    }
+    return {
+      inscrire,
+      conclure,
+      lire,
+      fil,
+      precedent,
+      publier,
+      controle,
+      rouvrir,
+      finir,
+      enregistrer,
+      tentative,
+      sonde: options.pilotChatActive,
+      relance,
+      orientation,
+      annuler
+    }
   }
+
+  function verifierA() {
+    expect(selection()).toBe('A')
+    expect(textes('A')).toEqual([temoin])
+    expect(champ('A').value).toBe('Brouillon de A')
+  }
+
+  it.each([
+    { passe: false, dejaInscrit: false, issue: 'Entrée avant confirmation' },
+    { passe: true, dejaInscrit: false, issue: 'fin avant confirmation' },
+    { passe: false, dejaInscrit: true, issue: 'Stop' },
+    { passe: true, dejaInscrit: true, issue: 'Entrée après confirmation' }
+  ])(
+    'double reprise sans suite, historique $passe, déjà inscrit $dejaInscrit, $issue',
+    async ({ passe, dejaInscrit, issue }) => {
+      const b = await recharger('A', passe, undefined, dejaInscrit)
+      await ecrire('A', 'Brouillon de A')
+      await b.inscrire()
+      expect(lireBrouillonsComplets().get('B')?.attente).toBeUndefined()
+      expect(lireSuitesCouncil().has('B')).toBe(false)
+      const verification = await b.rouvrir()
+      const confirmer = () =>
+        act(async () => {
+          verification.resolve(enCours)
+          await attendreCloture()
+        })
+      verifierA()
+      expect(textes('B')).toEqual([...b.precedent, saisie, 'Avis en cours'])
+      expect.soft(chat.container.querySelector(stop)).not.toBeNull()
+      expect.soft(b.sonde).toHaveBeenCalledWith('B', b.tentative)
+      if (issue === 'Entrée après confirmation') await confirmer()
+      await ecrire('B', suite)
+      await entree(champ('B'))
+      await act(attendreCloture)
+      expect.soft(b.relance).not.toHaveBeenCalled()
+      expect(b.orientation).not.toHaveBeenCalled()
+      expect(lireSuitesCouncil().get('B')).toMatchObject([
+        { text: suite, tentativeCouncil: b.tentative }
+      ])
+      if (issue === 'Stop') {
+        b.annuler.mockResolvedValueOnce({ ok: false })
+        await chat.click(stop)
+        expect(b.annuler).toHaveBeenCalledExactlyOnceWith('B')
+        await confirmer()
+        expect(champ('B').value).toBe(suite)
+        expect(b.relance).not.toHaveBeenCalled()
+      } else {
+        if (issue === 'Entrée avant confirmation') await confirmer()
+        expect(b.relance).not.toHaveBeenCalled()
+        await b.finir()
+        if (issue === 'fin avant confirmation') await confirmer()
+        await act(attendreCloture)
+        expect(b.relance).toHaveBeenCalledTimes(1)
+        const [messages, id] = b.relance.mock.calls[0]
+        expect(id).toBe('B')
+        expect(messages.at(-1)).toEqual({ role: 'user', content: suite, attachments: [] })
+        expect(textes('B')).toContain(resultat)
+      }
+      expect(b.orientation).not.toHaveBeenCalled()
+      expect(lireSuitesCouncil().has('B')).toBe(false)
+      expect(chat.container.querySelector(stop)).toBeNull()
+      verifierA()
+    }
+  )
+
+  it('la synthèse enregistrée prime sur une confirmation de départ encore en vol', async () => {
+    const b = await recharger('A', false)
+    b.enregistrer(true)
+    const verification = await b.rouvrir()
+    expect(textes('B')).toEqual([saisie, resultat])
+    expect.soft(chat.container.querySelector(stop)).toBeNull()
+    await act(async () => {
+      verification.resolve(enCours)
+      await attendreCloture()
+    })
+    expect(chat.container.querySelector(stop)).toBeNull()
+    expect(b.relance).not.toHaveBeenCalled()
+    expect(b.orientation).not.toHaveBeenCalled()
+  })
+
+  it('un conseil déjà terminé à la réouverture ne retient pas le prochain message', async () => {
+    const b = await recharger('A', true)
+    await b.inscrire()
+    b.enregistrer(true)
+    await b.rouvrir()
+    expect(textes('B')).toEqual([...b.precedent, saisie, resultat])
+    expect(b.sonde).not.toHaveBeenCalledWith('B', b.tentative)
+    expect(chat.container.querySelector(stop)).toBeNull()
+    await ecrire('B', 'Message libre')
+    await entree(champ('B'))
+    await act(attendreCloture)
+    expect(b.relance).toHaveBeenCalledTimes(1)
+    expect(b.relance.mock.calls[0][0].at(-1).content).toBe('Message libre')
+    expect(b.orientation).not.toHaveBeenCalled()
+  })
+
+  it.each(['interrompu', 'remplace', 'termine'])(
+    'le conseil relu a changé pendant la vérification, état %s',
+    async (etatConseil) => {
+      const b = await recharger('A', false)
+      await ecrire('A', 'Brouillon de A')
+      await b.inscrire()
+      const verification = await b.rouvrir()
+      await ecrire('B', suite)
+      await entree(champ('B'))
+      expect(b.relance).not.toHaveBeenCalled()
+      await act(async () => {
+        if (etatConseil === 'termine') b.enregistrer(true)
+        verification.resolve({ active: etatConseil === 'remplace', enregistre: true, etatConseil })
+        await attendreCloture()
+      })
+      expect(b.orientation).not.toHaveBeenCalled()
+      expect(lireSuitesCouncil().has('B')).toBe(false)
+      if (etatConseil === 'termine') {
+        expect(b.relance).toHaveBeenCalledTimes(1)
+        expect(b.relance.mock.calls[0][0].at(-1).content).toBe(suite)
+        expect(textes('B')).toContain(resultat)
+      } else {
+        expect(b.relance).not.toHaveBeenCalled()
+        expect(champ('B').value).toBe(suite)
+        if (etatConseil === 'remplace') {
+          await ecrire('B', 'Précision ordinaire')
+          await entree(champ('B'))
+          expect(b.orientation).toHaveBeenCalledTimes(1)
+        } else expect(chat.container.querySelector(stop)).toBeNull()
+      }
+      verifierA()
+    }
+  )
 
   it.each([
     { actif: 'B', passe: false },

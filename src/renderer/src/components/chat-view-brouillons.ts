@@ -79,6 +79,18 @@ function useFilsEnCours(
   return [fils, signaler]
 }
 
+export async function verifierInscriptionCouncil(fil: string, turnId: string): Promise<EtatTour> {
+  // Aucun envoi au pilote n'est possible avant l'attribution d'un vrai fil.
+  if (fil === NEW_DRAFT_KEY) return { active: false, enregistre: false }
+  try {
+    return await window.api.pilotChatActive(fil, turnId)
+  } catch (erreur) {
+    traceSilentFailure('conseil-inscription', erreur)
+    // Sans preuve de la fin normale, rendre la suite sans inventer un refus du trio.
+    return { active: false }
+  }
+}
+
 /** Une frappe, un envoi ou un changement de fil peut remplacer le brouillon. Les questions
  * refusées restent à part tant qu'on ne les a pas récupérées dans leur propre champ. */
 export function useConseilsEnAttente(
@@ -117,19 +129,7 @@ export function useConseilsEnAttente(
   useEffect(() => {
     let montee = true
     async function verifier(fil: string, turnId: string): Promise<void> {
-      // Aucun envoi au pilote n'est possible avant l'attribution d'un vrai fil.
-      let etat: EtatTour
-      try {
-        etat =
-          fil === NEW_DRAFT_KEY
-            ? { active: false, enregistre: false }
-            : await window.api.pilotChatActive(fil, turnId)
-      } catch (erreur) {
-        traceSilentFailure('conseil-inscription', erreur)
-        // Sans preuve de la fin normale, rendre la suite et garder la question
-        // vérifiable au prochain chargement, sans inventer un refus du trio.
-        etat = { active: false }
-      }
+      const etat = await verifierInscriptionCouncil(fil, turnId)
       if (!montee) return
       if (fil !== NEW_DRAFT_KEY) appliquerEtat(fil, turnId, etat)
       if (etat.enregistre === undefined) return

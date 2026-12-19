@@ -4,7 +4,7 @@ import { useBrancheCourante } from './branche-courante'
 import { copieAfficheeDuFil, dossierDeLaBranche } from './copie-du-fil-entete'
 import { createPortal } from 'react-dom'
 import type { FicheDeDemande } from '../../../shared/fiche-de-demande'
-import type { EtatTour } from '../../../shared/council'
+import { estTentativeCouncil, type EtatTour } from '../../../shared/council'
 import {
   type ConversationsVues,
   ecrireConversationsVues,
@@ -546,7 +546,14 @@ export function ChatView({
   )
   const busyConversationsRef = useRef(new Set(initiaux.reprises.keys()))
   const tentativesRef = useRef(new Map(initiaux.reprises))
-  const aVerifierRef = useRef(new Map(initiaux.reprises))
+  const reprisesRef = useRef(
+    new Map(
+      Array.from(initiaux.reprises, ([fil, tentative]) => [
+        fil,
+        { tentative, enVerification: true }
+      ])
+    )
+  )
   const composerDraftsRef = useRef(initiaux.carte)
   const activeRef = useRef<string | null>(null)
   const {
@@ -883,8 +890,32 @@ export function ChatView({
       teteRetenueParLeVerrou
     }
   }
+  function reprendreConseil(fil: string): boolean {
+    if (!vueMonteeRef.current || !mosaicIdsRef.current.includes(fil)) return false
+    const derniere = liveMessagesRef.current.get(fil)?.at(-1)
+    if (derniere?.role !== 'assistant') return false
+    const tentative = derniere.tentativeCouncil
+    if (!estTentativeCouncil(tentative)) return false
+    if (derniere.done) {
+      // La synthèse peut déjà être sur disque alors que la confirmation voyage encore.
+      if (conseilRepris(fil) === tentative)
+        cloreConseilRepris(fil, tentative, derniere.status === 'completed')
+      return true
+    }
+    // L'inscription a pu effacer le brouillon provisoire avant toute suite.
+    // Protéger Entrée dès la lecture, sans rouvrir une tentative déjà tranchée.
+    if (reprisesRef.current.get(fil)?.tentative === tentative || tentativesRef.current.has(fil))
+      return true
+    reprisesRef.current.set(fil, { tentative, enVerification: true })
+    signalerConseil(fil, true, tentative)
+    setConversationBusy(fil, true)
+    void brouillons
+      .verifierInscriptionCouncil(fil, tentative)
+      .then((etat) => retablirConseil(fil, tentative, etat))
+    return true
+  }
   function conseilRepris(fil: string): string | undefined {
-    const tentative = initiaux.reprises.get(fil)
+    const tentative = reprisesRef.current.get(fil)?.tentative
     if (!tentative || tentative !== tentativesRef.current.get(fil)) return
     return mosaicIdsRef.current.includes(fil) ? tentative : undefined
   }
@@ -892,23 +923,31 @@ export function ChatView({
     if (!vueMonteeRef.current || tentativesRef.current.get(fil) !== tentative) return
     // La fin enregistrée peut devancer la confirmation de départ. Cette dernière
     // ne doit plus réarmer Stop ni retenir la suite après la synthèse.
-    if (aVerifierRef.current.has(fil)) {
+    const reprise = reprisesRef.current.get(fil)
+    if (reprise?.enVerification) {
       const fin = liveMessagesRef.current.get(fil)?.at(-1)
       if (fin?.role !== 'assistant' || !fin.done || fin.tentativeCouncil !== tentative) return
-      aVerifierRef.current.delete(fil)
+      reprise.enVerification = false
     }
     if (!succes) signalerConseil(fil, false, tentative)
     setConversationBusy(fil, false)
   }
   function retablirConseil(fil: string, tentative: string, etat: EtatTour): void {
-    if (aVerifierRef.current.get(fil) !== tentative) return
-    aVerifierRef.current.delete(fil)
-    const lecture =
-      etat.enregistre && etat.etatConseil !== 'remplace' && conseilRepris(fil)
-        ? relireConseil({ liveMessagesRef, publierFil }, fil, tentative)
-        : undefined
+    const reprise = reprisesRef.current.get(fil)
+    if (!vueMonteeRef.current || !reprise?.enVerification || reprise.tentative !== tentative) return
+    reprise.enVerification = false
     const enCours =
       etat.active && etat.enregistre && (!etat.etatConseil || etat.etatConseil === 'en-cours')
+    const derniere = liveMessagesRef.current.get(fil)?.at(-1)
+    const dejaLu = derniere?.role === 'assistant' && derniere.tentativeCouncil === tentative
+    // Une confirmation de départ n'a rien à repeindre si les avis sont déjà visibles.
+    const lecture =
+      etat.enregistre &&
+      etat.etatConseil !== 'remplace' &&
+      conseilRepris(fil) &&
+      !(enCours && dejaLu)
+        ? relireConseil({ liveMessagesRef, publierFil }, fil, tentative)
+        : undefined
     if (enCours) {
       signalerConseil(fil, true, tentative)
       setConversationBusy(fil, true)
@@ -936,8 +975,10 @@ export function ChatView({
   function setConversationBusy(id: string, value: boolean): void {
     if (!value) {
       conseilsEnAttente.signalerConseil(id, false)
-      if (!aVerifierRef.current.has(id)) tentativesRef.current.delete(id)
-    } else {
+      const reprise = reprisesRef.current.get(id)
+      if (reprise && stopDemandeRef.current.has(id)) reprise.enVerification = false
+      if (!reprise?.enVerification) tentativesRef.current.delete(id)
+    } else if (!mosaicIdsRef.current.includes(id)) {
       const reponse = liveMessagesRef.current.get(id)?.at(-1)
       if (reponse?.role === 'assistant' && !reponse.done && reponse.tentativeCouncil)
         signalerConseil(id, true, reponse.tentativeCouncil)
@@ -1019,7 +1060,7 @@ export function ChatView({
     return fileAttente.lotsRetenusDansLeFil(ctxFileAttente(), id)
   }
   function teteRetenueParLeVerrou(id: string): boolean {
-    if (aVerifierRef.current.has(id)) return true
+    if (reprisesRef.current.get(id)?.enVerification) return true
     return fileAttente.teteRetenueParLeVerrou(ctxFileAttente(), id)
   }
   function lancerCompactionAuto(conversationId: string): void {
@@ -1149,6 +1190,7 @@ export function ChatView({
     return chargementFil.loadConv(ctxFil(), c, filDeRepli)
   }
   function reconcilierTourNonClos(id: string): Promise<void> {
+    if (reprendreConseil(id)) return Promise.resolve()
     return chargementFil.reconcilierTourNonClos(ctxFil(), id)
   }
   function traiterTravauxNonPublies(): Promise<void> {
@@ -1176,6 +1218,7 @@ export function ChatView({
       poserDansFenetreMosaique,
       poserModeleArme,
       refreshRuntimeIdentity,
+      reprendreConseil,
       resetConvLoad,
       setActiveId,
       setAppNotice,
