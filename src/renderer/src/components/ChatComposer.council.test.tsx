@@ -80,7 +80,86 @@ async function entree(): Promise<void> {
   })
 }
 
+async function joindreTexte(): Promise<void> {
+  const fichier = new File(['texte'], 'avis.txt', { type: 'text/plain' })
+  const collage = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(collage, 'clipboardData', { value: { files: [fichier] } })
+  await act(async () => {
+    chat.textarea().dispatchEvent(collage)
+  })
+  expect(chat.container.querySelector('.pending .attachment-name')?.textContent).toBe('avis.txt')
+}
+
 describe('Conseil dans le véritable champ du chat', () => {
+  describe.each([
+    { vue: 'fil', mosaique: false },
+    { vue: 'mosaïque', mosaique: true }
+  ])('$vue', ({ mosaique }) => {
+    it.each(['pièce jointe', 'question trop longue'])(
+      'bloque clic et Entrée sans perdre le brouillon ni le trio puis autorise la correction (%s)',
+      async (cas) => {
+        const { pilotChat } = await ouvrir({}, mosaique)
+        const piece = cas === 'pièce jointe'
+        const valide = '/council  ' + (piece ? 'Quel avis ?' : 'a'.repeat(8_000))
+        const brouillon = piece ? valide : valide + 'b'
+        await chat.type(brouillon)
+        await choisir(1, 'Grok 4.7')
+        const trio = noms()
+        expect(trio).toEqual(['Claude Opus 4.8', 'Grok 4.7', 'GPT 6 Luna'])
+        if (piece) await joindreTexte()
+        expect.soft(bouton().disabled).toBe(true)
+        expect.soft(explication()).toMatch(piece ? /pièce.*jointe/i : /8\s?000 caractères/)
+        await chat.click('.council-envoi')
+        await entree()
+        expect(pilotChat).not.toHaveBeenCalled()
+        expect(chat.textarea().value).toBe(brouillon)
+        expect(noms()).toEqual(trio)
+        if (piece) {
+          expect(chat.container.querySelector('.pending .attachment-name')?.textContent).toBe(
+            'avis.txt'
+          )
+          await chat.click('.pending .attachment-chip button')
+        } else await chat.type(valide)
+        expect(explication()).toBe('')
+        expect(bouton().disabled).toBe(false)
+        expect(noms()).toEqual(trio)
+        if (mosaique) await entree()
+        else await chat.click('.council-envoi')
+        expect(pilotChat).toHaveBeenCalledExactlyOnceWith(
+          [
+            {
+              role: 'user',
+              content: valide,
+              attachments: [],
+              council: [compatibles[0], compatibles[5], compatibles[3]]
+            }
+          ],
+          'A'
+        )
+      }
+    )
+  })
+
+  it('garde la pièce et le texte long pour un envoi ordinaire en quittant /council', async () => {
+    const { pilotChat } = await ouvrir()
+    await chat.type('/council Décider ?')
+    await joindreTexte()
+    const texte = 'b'.repeat(8_001)
+    await chat.type(texte)
+    expect(menus()).toHaveLength(0)
+    await entree()
+    expect(pilotChat).toHaveBeenCalledExactlyOnceWith(
+      [
+        {
+          role: 'user',
+          content: texte,
+          attachments: [expect.objectContaining({ name: 'avis.txt', content: 'texte' })]
+        }
+      ],
+      'A'
+    )
+  })
+
   it.each(['clic', 'Entrée'])('transmet les trois choix et la question par %s', async (geste) => {
     const { api, pilotChat } = await ouvrir()
     await chat.type('/coun')

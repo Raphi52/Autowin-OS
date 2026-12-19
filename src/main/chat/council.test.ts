@@ -122,6 +122,31 @@ describe('reunirCouncil', () => {
     expect(r.texte).toContain(version)
   })
 
+  it.each(['claude-haiku-4-5', 'claude-haiku-4-5-20251002'])(
+    'refuse le retour à %s après fixation de la version de Haiku au premier avis',
+    async (autre) => {
+      const { entree, send, preparer } = banc()
+      const version = 'claude-haiku-4-5-20251001'
+      const premier = { provider: 'claude', model: 'claude-haiku-4-5' }
+      send.mockImplementationOnce(async (_p, _m, o) => ({
+        ...repondre(o!, avis[0]),
+        model: version
+      }))
+      preparer(avis[1], avis[2])
+      send.mockImplementationOnce(async (_p, _m, o) => ({
+        ...repondre(o!, reaction(1)),
+        model: autre
+      }))
+      const r = await reunirCouncil({ ...entree, membres: [premier, ...membres.slice(1)] })
+      expect(send.mock.calls[3][2]?.model).toBe(version)
+      expect(r.membres[0].model).toBe(version)
+      expect(r.avis).toHaveLength(3)
+      expect(r.reactions.map((v) => v.auteur)).toEqual([2, 3])
+      expect(r.texte).toMatch(/changement de modèle/)
+      expect(send).toHaveBeenCalledTimes(6)
+    }
+  )
+
   it('préserve trois avis quand la synthèse est arrêtée, même si sa réponse arrive ensuite', async () => {
     const { entree, arret, send, add, preparer } = banc()
     preparer(...avis, reaction(1), reaction(2), reaction(3))
@@ -321,12 +346,27 @@ describe('reunirCouncil', () => {
     expect(send).toHaveBeenCalledTimes(3)
   })
 
-  it('conserve les cinq champs de la synthèse quand une métadonnée vide les accompagne', async () => {
-    const { entree, preparer } = banc()
-    preparer(...avis, reaction(1), reaction(2), reaction(3), { ...synthese, description: '' })
-    const r = await reunirCouncil(entree)
-    expect(r.etat).toBe('complet')
-    expect(r.synthese).toEqual(synthese)
+  describe.each(['nu', 'sous clôture json'])('objet %s', (format) => {
+    it.each([
+      { etape: 'avis', index: 0, nbAvis: 2, nbReactions: 0, appels: 3 },
+      { etape: 'réaction', index: 3, nbAvis: 3, nbReactions: 2, appels: 6 },
+      { etape: 'synthèse', index: 6, nbAvis: 3, nbReactions: 3, appels: 7 }
+    ])('refuse tout champ supplémentaire vide dans un objet de type $etape', async (cas) => {
+      const { entree, send, preparer } = banc()
+      const objets = [...avis, reaction(1), reaction(2), reaction(3), synthese]
+      preparer(...objets.slice(0, cas.index))
+      const json = JSON.stringify({ ...objets[cas.index], description: '' })
+      const text = format === 'nu' ? json : '```json\n' + json + '\n```'
+      send.mockImplementationOnce(async (_p, _m, o) => ({ ...repondre(o!, null), text }))
+      const r = await reunirCouncil(entree)
+      expect(r.etat).toBe('incomplet')
+      expect(r.avis).toHaveLength(cas.nbAvis)
+      expect(r.reactions).toHaveLength(cas.nbReactions)
+      expect(r.synthese).toBeUndefined()
+      expect(r.texte).not.toContain(synthese.recommandation)
+      expect(r.texte).toContain(avis[1].position)
+      expect(send).toHaveBeenCalledTimes(cas.appels)
+    })
   })
 
   it.each([{ description: 'supplément' }, { motif: '' }, { description: '', revisions: '' }])(
@@ -396,11 +436,14 @@ describe('reunirCouncil', () => {
 
   it('refuse une question vide, un trio incomplet ou des doublons avant toute dépense', async () => {
     const { entree, send } = banc()
+    const alias = { provider: 'claude', model: 'claude-haiku-4-5' }
     for (const invalide of [
       { question: ' ' },
+      { question: 'x'.repeat(8_001) },
       { membres: membres.slice(1) },
       { membres: [...membres, membres[0]] },
-      { membres: [membres[0], membres[1], membres[0]] }
+      { membres: [membres[0], membres[1], membres[0]] },
+      { membres: [alias, { ...alias, model: 'claude-haiku-4-5-20251001' }, membres[2]] }
     ]) {
       expect((await reunirCouncil({ ...entree, ...invalide })).etat).toBe('erreur')
     }

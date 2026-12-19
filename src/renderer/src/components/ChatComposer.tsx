@@ -788,6 +788,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
               key={props.brouillonCouncil}
               conversationId={props.brouillonCouncil ?? undefined}
               question={question}
+              avecPieceJointe={props.attachmentCount > 0}
               occupe={props.busy}
               bouton={boutonCouncil}
               envoyer={(choix) => {

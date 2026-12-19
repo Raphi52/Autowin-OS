@@ -1,5 +1,7 @@
+import { MAX_QUESTION_COUNCIL } from '../../shared/council'
 import {
   appelerCouncil,
+  versionDuConseil,
   type DependancesCouncil,
   type MembreCouncil,
   type EtapeCouncil
@@ -125,10 +127,8 @@ function decoder(texte: string): { valeur: unknown } | { erreur: string } {
   try {
     const valeur: unknown = JSON.parse(contenu)
     if (commande.test(JSON.stringify(valeur))) return { erreur: 'commande ou bloc actif refusé' }
-    // Certains modèles ajoutent des métadonnées vides à la racine. Un champ
-    // exigé devenu absent échoue toujours au contrôle du schéma, comme tout ajout non vide.
     if (!objet(valeur)) return { erreur: 'objet JSON attendu' }
-    return { valeur: Object.fromEntries(Object.entries(valeur).filter(([, v]) => v !== '')) }
+    return { valeur }
   } catch {
     return { erreur: 'réponse illisible ou tronquée' }
   }
@@ -195,8 +195,11 @@ function restituer(r: ResultatCouncil): string {
   return lignes.join('\n')
 }
 
-function distincts(membres: readonly MembreCouncil[]): boolean {
-  return new Set(membres.map((m) => JSON.stringify([m.provider, m.model]))).size === 3
+export function membresCouncilDistincts(membres: readonly MembreCouncil[]): boolean {
+  return (
+    new Set(membres.map((m) => JSON.stringify([m.provider, versionDuConseil(m)]))).size ===
+    membres.length
+  )
 }
 
 function identifiant(v: unknown): v is string {
@@ -222,15 +225,18 @@ export async function reunirCouncil(p: EntreeCouncil): Promise<ResultatCouncil> 
     return r
   }
   if (p.signal.aborted) return terminer('arrete')
-  if (!p.question.trim() || p.question.length > 8000)
-    return terminer('erreur', 'Question absente ou trop longue (8 000 caractères maximum).')
+  if (!p.question.trim() || p.question.length > MAX_QUESTION_COUNCIL)
+    return terminer(
+      'erreur',
+      `Question absente ou trop longue (${MAX_QUESTION_COUNCIL.toLocaleString('fr')} caractères maximum).`
+    )
   if (
     !Array.isArray(p.membres) ||
     p.membres.length !== 3 ||
     numeros.some(
       (n) => !identifiant(p.membres[n - 1]?.provider) || !identifiant(p.membres[n - 1]?.model)
     ) ||
-    !distincts(p.membres)
+    !membresCouncilDistincts(p.membres)
   ) {
     return terminer('erreur', 'Choisis trois modèles distincts et identifiés.')
   }
@@ -299,7 +305,8 @@ export async function reunirCouncil(p: EntreeCouncil): Promise<ResultatCouncil> 
       else valides.push(valeur)
     }
     // Deux choix du catalogue peuvent se révéler identiques après résolution d'un alias.
-    if (!distincts(r.membres)) r.incidents.push('Deux choix désignent le même modèle.')
+    if (!membresCouncilDistincts(r.membres))
+      r.incidents.push('Deux choix désignent le même modèle.')
     return valides
   }
 

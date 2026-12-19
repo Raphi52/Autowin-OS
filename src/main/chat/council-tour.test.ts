@@ -78,6 +78,18 @@ describe('Contrôles du conseil avant tout appel', () => {
     expect(extraitCouncil([])).toBe('')
   })
 
+  it('borne la question extraite à 8 000 caractères, commande et espaces exclus', () => {
+    const question = 'x'.repeat(8_000)
+    const content = '/council  ' + question
+    expect(lireDemandeCouncil({ ...demande, content: content + ' ' }, true)).toEqual({
+      question,
+      membres: trio
+    })
+    expect(lireDemandeCouncil({ ...demande, content: content + 'x' }, true)).toHaveProperty(
+      'erreur'
+    )
+  })
+
   it('ne réserve pas deux sièges à un alias et sa version datée', () => {
     const alias = { provider: 'claude', model: 'claude-haiku-4-5' }
     const date = { ...alias, model: 'claude-haiku-4-5-20251001' }

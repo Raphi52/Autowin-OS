@@ -176,6 +176,8 @@ export const TEXTES_FR = {
   'council.manquant': 'Choisis un modèle disponible pour chaque membre.',
   'council.doublon': 'Choisis trois modèles distincts.',
   'council.question': 'Écris ta question après /council.',
+  'council.piecesJointes': 'Retire les pièces jointes pour réunir le conseil.',
+  'council.tropLongue': 'Raccourcis ta question à {limite} caractères maximum.',
   'saisie.ultrathink': 'réflexion poussée pour ce message',
   'saisie.ultrathink.titre':
     'Ce message seul part au niveau de réflexion xhigh si le modèle le propose, sinon à son niveau le plus haut en dessous. Le réglage du fil ne change pas.',
@@ -846,6 +848,8 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'council.manquant': 'Choose an available model for each member.',
   'council.doublon': 'Choose three distinct models.',
   'council.question': 'Type your question after /council.',
+  'council.piecesJointes': 'Remove attachments to convene the council.',
+  'council.tropLongue': 'Shorten your question to {limite} characters or fewer.',
   'saisie.ultrathink': 'deeper thinking for this message',
   'saisie.ultrathink.titre':
     'Only this message runs at the xhigh thinking level if the model offers it, otherwise at its highest level below. The thread setting does not change.',

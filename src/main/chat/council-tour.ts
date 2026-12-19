@@ -1,12 +1,17 @@
-import { questionCouncil, type MembreCouncil } from '../../shared/council'
+import { MAX_QUESTION_COUNCIL, questionCouncil, type MembreCouncil } from '../../shared/council'
 import { estUnEnvoiDuModeAuto } from '../../shared/envoi-du-mode-auto'
 import type { AutowinOS } from '../app/os'
 import { withCostContext } from '../dashboards/cost'
 import { isKnownAlias } from '../modeles/model-aliases'
 import type { ProviderStatus } from '../providers/provider-status'
 import type { ProviderRegistry } from '../providers/registry'
-import { modeleCouncilSansOutil, versionDuConseil } from './council-appel'
-import { MAX_CONTEXTE_COUNCIL, reunirCouncil, type ResultatCouncil } from './council'
+import { modeleCouncilSansOutil } from './council-appel'
+import {
+  MAX_CONTEXTE_COUNCIL,
+  membresCouncilDistincts,
+  reunirCouncil,
+  type ResultatCouncil
+} from './council'
 import type { RunPilotChat } from './run-pilot-chat'
 
 type Messages = Parameters<RunPilotChat>[1]
@@ -66,8 +71,10 @@ export function lireDemandeCouncil(
     return { erreur: 'Seul le dernier message utilisateur peut demander /council.' }
   const question = questionCouncil(dernier.content)
   if (question === undefined) return { erreur: 'Écris /council suivi de ta question.' }
-  if (!question || question.length > 8000)
-    return { erreur: 'Ajoute une question après /council (8 000 caractères maximum).' }
+  if (!question || question.length > MAX_QUESTION_COUNCIL)
+    return {
+      erreur: `Ajoute une question après /council (${MAX_QUESTION_COUNCIL.toLocaleString('fr')} caractères maximum).`
+    }
   if (
     dernier.attachments !== undefined &&
     (!Array.isArray(dernier.attachments) || dernier.attachments.length)
@@ -80,7 +87,7 @@ export function lireDemandeCouncil(
     Array.from(choix).some(
       (m) => typeof m?.model !== 'string' || typeof m?.provider !== 'string'
     ) ||
-    new Set(choix.map((m) => JSON.stringify([m.provider, versionDuConseil(m)]))).size !== 3
+    !membresCouncilDistincts(choix)
   )
     return { erreur: 'Choisis exactement trois modèles distincts pour /council.' }
   return { question, membres: choix.map(({ provider, model }) => ({ provider, model })) }

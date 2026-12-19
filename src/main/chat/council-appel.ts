@@ -35,15 +35,20 @@ const delai: Echec = { ok: false, etat: 'delai', motif: 'délai dépassé' }
 const substitution = erreur('changement de modèle ou de fournisseur refusé')
 const outils = erreur('appel sans outil ni reprise de session non garanti')
 
-/** Les alias 4.5 désignent la version datée de leur famille et de leur mineure.
- * https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions
- * https://platform.claude.com/docs/en/models/haiku-4-5/overview */
+// Une date de même format ne garantit pas la même version. Seules ces paires
+// publiées peuvent désigner le même siège et résoudre l’alias au premier avis.
+const aliasParVersion = new Map([
+  // https://platform.claude.com/docs/en/models/haiku-4-5/overview
+  ['claude-haiku-4-5-20251001', 'claude-haiku-4-5'],
+  // https://platform.claude.com/docs/en/about-claude/model-deprecations
+  ['claude-sonnet-4-5-20250929', 'claude-sonnet-4-5'],
+  // https://platform.claude.com/docs/en/models/opus-4-5/overview
+  ['claude-opus-4-5-20251101', 'claude-opus-4-5']
+])
+
 export function versionDuConseil(membre: MembreCouncil): string {
   if (membre.provider !== 'claude') return membre.model
-  const v = parseClaudeVersion(membre.model)
-  return v?.major === 4 && v.minor === 5 && v.date
-    ? membre.model.slice(0, -v.date.length - 1)
-    : membre.model
+  return aliasParVersion.get(membre.model) ?? membre.model
 }
 
 function modeleConforme(membre: MembreCouncil, modele?: string): boolean {
@@ -58,8 +63,8 @@ function modeleConforme(membre: MembreCouncil, modele?: string): boolean {
   // servie. Revenir à l'alias ou changer de date reste interdit.
   return (
     membre.provider === 'claude' &&
-    (parseClaudeVersion(modele)?.family === membre.model ||
-      versionDuConseil({ provider: membre.provider, model: modele }) === membre.model)
+    (aliasParVersion.get(modele) === membre.model ||
+      parseClaudeVersion(modele)?.family === membre.model)
   )
 }
 

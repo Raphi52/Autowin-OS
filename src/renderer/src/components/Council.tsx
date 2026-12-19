@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useMemo, useState, type RefObject } from 'react'
-import type { MembreCouncil } from '../../../shared/council'
+import { MAX_QUESTION_COUNCIL, type MembreCouncil } from '../../../shared/council'
 import { useTextesChatFil } from '../textes-ecrans/chat-fil'
 import {
   buildOrchestratorModelGroups,
@@ -56,6 +56,7 @@ function groupesDisponibles(verification: Verification | undefined): Orchestrato
 type Props = {
   conversationId?: string
   question: string
+  avecPieceJointe: boolean
   occupe: boolean
   bouton: RefObject<HTMLButtonElement | null>
   envoyer: (membres: MembreCouncil[]) => void
@@ -64,11 +65,12 @@ type Props = {
 export function Council({
   conversationId,
   question,
+  avecPieceJointe,
   occupe,
   bouton,
   envoyer
 }: Props): React.JSX.Element {
-  const { t } = useTextesChatFil()
+  const { t, langue } = useTextesChatFil()
   const explication = useId()
   const catalogue = useContext(CatalogueModelesContext)
   const [controle, setControle] = useState<Verification>()
@@ -103,6 +105,9 @@ export function Council({
   )
 
   function motif(): string {
+    if (avecPieceJointe) return t('council.piecesJointes')
+    if (question.length > MAX_QUESTION_COUNCIL)
+      return t('council.tropLongue', { limite: MAX_QUESTION_COUNCIL.toLocaleString(langue) })
     if (occupe) return t('council.attente')
     if (!verification) return t('council.chargement')
     if (!verification.compatibles) return t('council.erreur')

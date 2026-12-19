@@ -3,7 +3,7 @@ import { enregistrerTransportsAgy } from '../providers/agy'
 import { ClaudeCliAdapter, claudeTransportEnvelope } from '../providers/claude'
 import { ProviderRegistry } from '../providers/registry'
 import { ProviderCallError, type PromptEnvelope, type SendResult } from '../providers/types'
-import { appelerCouncil, modeleCouncilSansOutil } from './council-appel'
+import { appelerCouncil, modeleCouncilSansOutil, versionDuConseil } from './council-appel'
 
 function banc() {
   const membre = { provider: 'claude', model: 'claude-opus-5' }
@@ -37,6 +37,37 @@ function banc() {
 }
 
 describe('isolation des appels du conseil', () => {
+  it.each([
+    ['claude-haiku-4-5', '20251001', '20251002'],
+    ['claude-sonnet-4-5', '20250929', '20250930'],
+    ['claude-opus-4-5', '20251101', '20251102']
+  ])('refuse dès le premier avis une date non publiée pour %s', async (alias, date, autre) => {
+    const b = banc()
+    b.demande.model = b.membre.model = alias
+    const inconnue = alias + '-' + autre
+    b.reponse.model = inconnue
+    expect(await b.appeler()).toMatchObject({
+      ok: false,
+      motif: expect.stringContaining('changement')
+    })
+    expect(versionDuConseil({ provider: 'claude', model: inconnue })).toBe(inconnue)
+    const version = alias + '-' + date
+    b.reponse.model = version
+    expect(await b.appeler()).toMatchObject({ ok: true, modele: version })
+    expect(versionDuConseil({ provider: 'claude', model: version })).toBe(alias)
+    expect(versionDuConseil({ provider: 'autre', model: version })).toBe(version)
+  })
+
+  it('refuse une date inconnue dans le flux même si la réponse omet son modèle', async () => {
+    const b = banc()
+    b.demande.model = b.membre.model = 'claude-haiku-4-5'
+    b.send.mockImplementationOnce(async (_p, _m, _opts, transmettre) => {
+      transmettre?.({ delta: '', occupation: { model: 'claude-haiku-4-5-20251002' } })
+      return { ...b.reponse, model: undefined }
+    })
+    expect(await b.appeler()).toMatchObject({ ok: false })
+  })
+
   it('reconnaît la version datée de Haiku 4.5 puis exige la même date', async () => {
     const b = banc()
     b.demande.model = b.membre.model = 'claude-haiku-4-5'
@@ -52,8 +83,12 @@ describe('isolation des appels du conseil', () => {
       expect(await b.appeler()).toMatchObject({ ok: false })
     }
     b.demande.model = b.membre.model = version
-    b.reponse.model = 'claude-haiku-4-5-20251002'
-    expect(await b.appeler()).toMatchObject({ ok: false })
+    b.reponse.model = version
+    expect(await b.appeler()).toMatchObject({ ok: true, modele: version })
+    for (const autre of ['claude-haiku-4-5-20251002', 'claude-haiku-4-5']) {
+      b.reponse.model = autre
+      expect(await b.appeler()).toMatchObject({ ok: false })
+    }
   })
 
   it('contrôle le lancement Claude avec le registre et les enveloppes réels, sans lancer de programme', async () => {
