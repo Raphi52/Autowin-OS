@@ -7,12 +7,14 @@ import {
   type RuntimeModel
 } from './chat-view-model'
 import { CatalogueModelesContext } from './chat-view-outils'
+import type { ComposerDraft } from './chat-view-types'
 import './Council.css'
 
 const PREFERENCES = ['claude', 'agy', 'codex']
 const cle = ({ provider, model }: MembreCouncil): string => `${provider}/${model}`
 
 type Verification = {
+  source: readonly RuntimeModel[]
   catalogue: readonly RuntimeModel[]
   connexions: Set<string>
   compatibles?: Set<string>
@@ -20,15 +22,18 @@ type Verification = {
 
 async function verifier(
   catalogue: readonly RuntimeModel[],
-  conversationId?: string
+  conversationId: string | undefined,
+  actualiser: boolean
 ): Promise<Verification> {
   // Un ancien préchargement sait afficher le catalogue, mais ne peut pas garantir un avis sans outils.
-  const [statuts, membres] = await Promise.all([
+  const [statuts, membres, modeles] = await Promise.all([
     window.api.providerStatus(),
-    window.api.modelesCouncil?.(conversationId)
+    window.api.modelesCouncil?.(conversationId),
+    actualiser ? window.api.models() : catalogue
   ])
   return {
-    catalogue,
+    source: catalogue,
+    catalogue: modeles,
     connexions: new Set(
       statuts
         .filter(({ status }) => status === 'authenticated' || status === 'installed-untested')
@@ -55,6 +60,7 @@ function groupesDisponibles(verification: Verification | undefined): Orchestrato
 
 type Props = {
   conversationId?: string
+  refusPrecedent?: ComposerDraft['refusCouncil']
   longueurQuestion: number
   avecPieceJointe: boolean
   occupe: boolean
@@ -64,6 +70,7 @@ type Props = {
 
 export function Council({
   conversationId,
+  refusPrecedent,
   longueurQuestion,
   avecPieceJointe,
   occupe,
@@ -79,27 +86,29 @@ export function Council({
   // réautoriser les modèles du compte précédent, même si les noms se ressemblent.
   useEffect(() => {
     let actuel = true
-    void verifier(catalogue, conversationId).then(
+    void verifier(catalogue, conversationId, !!refusPrecedent).then(
       (etat) => {
         if (actuel) setControle(etat)
       },
       () => {
-        if (actuel) setControle({ catalogue, connexions: new Set() })
+        if (actuel) setControle({ source: catalogue, catalogue: [], connexions: new Set() })
       }
     )
     return () => {
       actuel = false
     }
-  }, [catalogue, conversationId])
+  }, [catalogue, conversationId, refusPrecedent])
 
-  const verification = controle?.catalogue === catalogue ? controle : undefined
+  const verification = controle?.source === catalogue ? controle : undefined
   const groupes = useMemo(() => groupesDisponibles(verification), [verification])
   const options = groupes.flatMap((groupe) => groupe.options)
-  const selection = PREFERENCES.map((pref, index) =>
-    options.find((m) =>
-      choix[index] === undefined ? m.provider === pref : cle(m) === choix[index]
-    )
-  )
+  // Après un refus, même les choix proposés par défaut sont des choix précis. Un modèle
+  // absent laisse son rang vide, y compris si un autre du même fournisseur est disponible.
+  const selection = PREFERENCES.map((pref, index) => {
+    const precedent = refusPrecedent?.membres[index]
+    const demande = choix[index] ?? (precedent && cle(precedent))
+    return options.find((m) => (demande === undefined ? m.provider === pref : cle(m) === demande))
+  })
   const membres = selection.flatMap((option) =>
     option ? [{ provider: option.provider, model: option.model }] : []
   )
@@ -111,6 +120,11 @@ export function Council({
     if (occupe) return t('council.attente')
     if (!verification) return t('council.chargement')
     if (!verification.compatibles) return t('council.erreur')
+    if (refusPrecedent && membres.length < 3) {
+      const rang = selection.findIndex((m) => !m)
+      const remplacement = t('council.remplacer', { numero: rang + 1 })
+      return options.length < 3 ? remplacement + ' ' + t('council.insuffisant') : remplacement
+    }
     if (options.length < 3) return t('council.insuffisant')
     if (membres.length < 3) return t('council.manquant')
     if (new Set(membres.map(cle)).size !== 3) return t('council.doublon')
@@ -152,6 +166,9 @@ export function Council({
       </div>
       <div className="council-action">
         <span id={explication} role="status">
+          {refusPrecedent?.motif && Object.keys(choix).length === 0 && (
+            <strong>{refusPrecedent.motif} </strong>
+          )}
           {refus}
         </span>
         <button

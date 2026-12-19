@@ -21,7 +21,7 @@ import {
   useLotsDesFilsNonAffiches
 } from './chat-view-sortie-de-file'
 import * as tours from './chat-view-tours-vivants'
-import type { DirectiveReceipt, OrigineEnFile, SendOptions } from './chat-view-types'
+import type { ComposerDraft, DirectiveReceipt, OrigineEnFile, SendOptions } from './chat-view-types'
 import { useDernierRendu, useRappelStable } from './dernier-rendu'
 import { titreDepuisPremierMessage } from './titre-conversation'
 
@@ -156,7 +156,7 @@ export type ToursEtEnvoiCtx = {
     ) => import('./chat-view-types').ChatAttachment[]
   ) => void
   setDraftError: (key: string, error: string | null) => void
-  setDraftInput: (key: string, value: string) => void
+  setDraftInput: (key: string, value: string, refus?: ComposerDraft['refusCouncil']) => void
   setHasNewActivity: React.Dispatch<React.SetStateAction<boolean>>
   setQuotaHebdoConnu: React.Dispatch<React.SetStateAction<boolean>>
   setScrolledAwayFromTail: React.Dispatch<React.SetStateAction<boolean>>
@@ -286,7 +286,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
   }, [activeRef, convsRef, liveMessagesRef])
 
   async function send(text?: string, options?: SendOptions): Promise<void> {
-    const value = (text ?? ctx.texteDuComposer()).trim()
+    const saisie = text ?? ctx.texteDuComposer()
+    const value = saisie.trim()
     const envoi = etapes.preparerEnvoi(ctx, options)
     if (!envoi) return
     const { sourceConversationId, sendDraftKey, outgoingAttachments } = envoi
@@ -333,7 +334,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     const origine = etapes.enregistrerLEnvoi(ctx, sourceConversationId, value, options)
 
     let convId = sourceConversationId
-    let messageCommitted = false
+    let etat: 'preparation' | 'transmis' | 'non-enregistre' = 'preparation'
     /** Décidée à l'échec du tour, exécutée APRÈS sa clôture (voir le `finally`). */
     let reprise: etapes.RepriseAFaire | null = null
     let ancre: string | undefined
@@ -343,6 +344,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       : messages
     let previousMessagesForTarget = precedents
     etapes.afficherLaDemande(ctx, envoi, value, precedents, options?.automatique)
+    // Chaque frappe remplace l'objet, même si on efface ensuite le nouveau texte.
+    const apresEnvoi = composerDraftsRef.current.get(sendDraftKey)
 
     try {
       // Le message part dans le fil OU IL A ETE ECRIT : plus aucun tri ne le deplace vers un fil
@@ -376,6 +379,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         const shouldAdoptCreatedConversation =
           activeRef.current === null &&
           composerDraftKeyRef.current === sendDraftKey &&
+          (!conseil || composerDraftsRef.current.get(sendDraftKey) === apresEnvoi) &&
           composerSelectionGenerationRef.current === sendSelectionGeneration
         sendLocksRef.current.add(convId)
         sendLocksRef.current.delete(sendLockKey)
@@ -386,6 +390,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
           composerDraftKeyRef.current = c.id
           composerDraftsRef.current.set(c.id, { input: '', attachments: [], error: null })
           adopterPanneauDuFilNeuf(c.id)
+        } else if (conseil && activeRef.current === null) {
+          publierFil(null, precedents)
         }
         // L'intention prise AVANT la creation se pose sur le fil qui vient de naitre.
         if (autoNouveauFilRef.current) {
@@ -413,7 +419,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       liveMessagesRef.current.set(convId, history)
       publierFil(convId, history)
       setConversationBusy(convId, true)
-      messageCommitted = true
+      const brouillon = composerDraftsRef.current.get(convId)
+      etat = 'transmis'
       ancre = etapes.ancreDeCopie(previousMessagesForTarget)
       const res = await window.api.pilotChat(
         etapes.chargeDuTour(
@@ -426,17 +433,29 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         ),
         convId
       )
+      if (conseil && res.councilNonEnregistre) {
+        etat = 'non-enregistre'
+        etapes.rendreCouncil(ctx, convId, previousMessagesForTarget, {
+          saisie,
+          brouillon,
+          membres: envoi.keepComposerDraft ? undefined : options?.council,
+          turnId: res.turnId,
+          motif: res.error
+        })
+        return
+      }
       if (!res.ok || res.cancelled)
         reprise = etapes.recevoirLeRefus(ctx, convId, res, tentatives, ancre)
     } catch (error) {
-      if (!messageCommitted)
+      if (etat === 'preparation')
         etapes.rendreLaDemande(ctx, envoi, { value, precedents, convId }, error)
-      else if (convId) etapes.noterLaPanne(ctx, convId, error)
+      else if (etat === 'transmis' && convId) etapes.noterLaPanne(ctx, convId, error)
+      else throw error
     } finally {
       sendLocksRef.current.delete(sendLockKey)
       if (convId) {
         sendLocksRef.current.delete(convId)
-        if (messageCommitted)
+        if (etat === 'transmis')
           reprise = await etapes.cloreLeTour(ctx, convId, reprise, tentatives, ancre)
         // APRÈS la clôture du tour, jamais avant : le rejeu se heurterait sinon à la garde « un tour
         // est déjà en cours » et serait avalé sans bruit.

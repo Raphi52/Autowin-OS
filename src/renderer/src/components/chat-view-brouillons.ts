@@ -1,3 +1,4 @@
+import { questionCouncil } from '../../../shared/council'
 import { memoriserBrouillon } from './brouillons-persistes'
 import {
   cleNomTaille,
@@ -32,13 +33,22 @@ export type BrouillonsCtx = {
   setDraftsVersion: React.Dispatch<React.SetStateAction<number>>
 }
 
-export function setDraftInput(ctx: BrouillonsCtx, key: string, value: string): void {
+export function setDraftInput(
+  ctx: BrouillonsCtx,
+  key: string,
+  value: string,
+  refus?: ComposerDraft['refusCouncil']
+): void {
   const { composerDraftKeyRef, composerDraftsRef, composerRef, getComposerDraft } = ctx
-  composerDraftsRef.current.set(key, { ...getComposerDraft(key), input: value })
+  const draft = { ...getComposerDraft(key), input: value }
+  if (refus) draft.refusCouncil = refus
+  else if (draft.refusCouncil && questionCouncil(value) === undefined) delete draft.refusCouncil
+  composerDraftsRef.current.set(key, draft)
   // Le texte part AUSSI sur le stockage local, a chaque frappe : c'est le seul endroit ou il
   // survit a un rechargement de la fenetre. Un vide efface l'entree (envoi, nettoyage).
   memoriserBrouillon(key, value)
-  if (composerDraftKeyRef.current === key) composerRef.current?.setInput(value)
+  if (composerDraftKeyRef.current === key) composerRef.current?.setInput(value, draft.refusCouncil)
+  if (refus) ctx.composersMosaiqueRef.current.get(key)?.setInput(value, refus)
 }
 
 export function setDraftAttachments(
@@ -101,7 +111,7 @@ export function switchComposerDraft(ctx: BrouillonsCtx, key: string): void {
   composerDraftKeyRef.current = key
   const draft = getComposerDraft(key)
   composerDraftsRef.current.set(key, draft)
-  composerRef.current?.setInput(draft.input)
+  composerRef.current?.setInput(draft.input, draft.refusCouncil)
   setAttachments(draft.attachments)
   setAttachmentError(draft.error)
   // La saisie prend le clavier à l'ouverture, sauf si l'utilisateur l'a déjà donné à un autre

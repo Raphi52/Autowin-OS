@@ -192,6 +192,12 @@ export interface ComposerDraft {
   input: string
   attachments: ChatAttachment[]
   error: string | null
+  /** Rattaché à ce brouillon seulement, jamais aux réglages du fil. */
+  refusCouncil?: {
+    turnId: string
+    membres: import('../../../shared/council').MembreCouncil[]
+    motif?: string
+  }
 }
 export type SendOptions = {
   council?: import('../../../shared/council').MembreCouncil[]

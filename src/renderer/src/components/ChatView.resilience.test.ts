@@ -4,39 +4,55 @@ import { lireSourceDuChatView } from './ChatView.source-complete'
 import { describe, expect, it } from 'vitest'
 
 const source = lireSourceDuChatView()
+const send =
+  source.match(
+    /async function send\(text\?: string(?:,[^)]*)?\): Promise<void> \{[\s\S]*?\n {2}\}/
+  )?.[0] ?? ''
 // La ligne de message a été EXTRAITE dans son propre module (découpe de ChatView.tsx). L'invariant
 // vérifié ici — mémoïsation data-only — n'a pas changé, seul son fichier a changé.
 const rowSource = readFileSync(new URL('./ChatMessageRow.tsx', import.meta.url), 'utf8')
 
 describe('ChatView composer resilience', () => {
   it('acquires a synchronous send lock before the first bootstrap await', () => {
-    const send = source.match(
-      // Signature elargie : `send` accepte desormais des options (`keepComposerDraft`), le contrat
-      // verifie ici — verrou avant le premier await, brouillon preserve — est inchange.
-      /async function send\(text\?: string(?:,[^)]*)?\): Promise<void> \{[\s\S]*?\n {2}\}/
-    )?.[0]
-    expect(send).toBeDefined()
     expect(send).toContain('sendLocksRef.current.add(sendLockKey)')
-    expect(send!.indexOf('sendLocksRef.current.add(sendLockKey)')).toBeLessThan(
-      send!.indexOf('await refreshRuntimeIdentity()')
+    expect(send.indexOf('sendLocksRef.current.add(sendLockKey)')).toBeLessThan(
+      send.indexOf('await refreshRuntimeIdentity()')
     )
   })
 
-  it('keeps bootstrap failures inside the send try and preserves the draft', () => {
-    const send = source.match(
-      // Signature elargie : `send` accepte desormais des options (`keepComposerDraft`), le contrat
-      // verifie ici — verrou avant le premier await, brouillon preserve — est inchange.
-      /async function send\(text\?: string(?:,[^)]*)?\): Promise<void> \{[\s\S]*?\n {2}\}/
-    )?.[0]
-    expect(send).toBeDefined()
-    expect(send).toContain('let messageCommitted = false')
-    // La remise en état est une étape nommée : `send` l'appelle dans la seule branche où rien n'est
-    // parti, et elle rend le texte, les pièces ET la cause (joué dans chat-view-envoi.ordre.test.ts).
-    expect(send).toMatch(/if \(!messageCommitted\)\s*etapes\.rendreLaDemande\(/)
+  it('rend le texte, les pièces et la cause si la préparation échoue avant la transmission', () => {
+    expect(send).toMatch(
+      /let etat[^=]*= 'preparation'[\s\S]*?try \{[\s\S]*?await refreshRuntimeIdentity\(\)/
+    )
+    expect(send).toMatch(
+      /catch \(error\) \{\s*if \(etat === 'preparation'\)\s*etapes\.rendreLaDemande\(/
+    )
     const remise = source.match(/export function rendreLaDemande\([\s\S]*?\n\}/)?.[0]
     expect(remise).toMatch(/setDraftInput\(\s*sendDraftKey,/)
     expect(remise).toMatch(/setDraftAttachments\(\s*sendDraftKey,/)
     expect(remise).toMatch(/setDraftError\(\s*sendDraftKey,/)
+  })
+
+  it('rend un conseil non enregistré avant tout traitement des échecs de tour', () => {
+    expect(send).toMatch(
+      /if \(conseil && res\.councilNonEnregistre\) \{\s*etat = 'non-enregistre'\s*etapes\.rendreCouncil\(ctx, convId, previousMessagesForTarget, [\s\S]*?\)\s*return\s*\}/
+    )
+    expect(send.indexOf('etapes.rendreCouncil(')).toBeLessThan(
+      send.indexOf('etapes.recevoirLeRefus(')
+    )
+    const remise = source.match(/export function rendreCouncil\([\s\S]*?\n\}/)?.[0]
+    expect(remise).toContain('ctx.publierFil(id, precedents)')
+    expect(remise).toContain('ctx.setDraftInput(id, saisie, { turnId, membres, motif })')
+  })
+
+  it('ne traite la panne et ne clôt le tour que si la demande reste transmise', () => {
+    expect(send).toMatch(
+      /await window\.api\.conversationsCreate\([\s\S]*?etat = 'transmis'[\s\S]*?await window\.api\.pilotChat\(/
+    )
+    expect(send).toMatch(/if \(etat === 'transmis' && convId\) etapes\.noterLaPanne\(/)
+    expect(send).toMatch(
+      /finally \{[\s\S]*?if \(etat === 'transmis'\)\s*reprise = await etapes\.cloreLeTour\(/
+    )
   })
 
   it('stores composers per conversation and binds async attachments to their origin', () => {

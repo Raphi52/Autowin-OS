@@ -1275,6 +1275,7 @@ const api = {
     ok: boolean
     cancelled: boolean
     turnId: string
+    councilNonEnregistre?: true
     text?: string
     error?: string
     verification?: { complete: boolean; evidence: string }

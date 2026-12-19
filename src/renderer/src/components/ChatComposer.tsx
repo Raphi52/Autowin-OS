@@ -16,6 +16,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
 import { matchSlashCommands, parseBtw, type SlashCommand } from './chat-view-model'
 import { Council } from './Council'
+import type { ComposerDraft } from './chat-view-types'
 import { questionCouncil, type MembreCouncil } from '../../../shared/council'
 import { useTextes } from '../textes'
 import { useTextesChatFil } from '../textes-ecrans/chat-fil'
@@ -167,7 +168,7 @@ function IconeTranscription(): React.JSX.Element {
 
 export interface ChatComposerHandle {
   /** Impose une valeur (brouillon rechargé, préremplissage) sans passer par un rendu du parent. */
-  setInput: (value: string) => void
+  setInput: (value: string, refus?: ComposerDraft['refusCouncil']) => void
   focus: () => void
   /** Focus + caret placé (`-1` = fin du texte). */
   focusAt: (caret: number) => void
@@ -202,6 +203,7 @@ export interface ChatComposerProps {
   onBtw: () => boolean
   /** Seuls les champs qui envoient à pilotChat peuvent joindre les trois choix. */
   brouillonCouncil?: string | null
+  brouillonInitial?: ComposerDraft
   onSend: (council?: MembreCouncil[]) => void
   onQueue: () => void
   onResume: () => void
@@ -264,7 +266,8 @@ function ajusterHauteurChamp(champ: HTMLTextAreaElement): void {
 
 export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
   function ChatComposer(props, ref): React.JSX.Element {
-    const [input, setInput] = useState('')
+    const [input, setInput] = useState(props.brouillonInitial?.input ?? '')
+    const [refusCouncil, setRefusCouncil] = useState(props.brouillonInitial?.refusCouncil)
     // Les textes de la zone de saisie suivent la langue de Settings · Interface.
     const { t } = useTextes()
     const { t: tFil } = useTextesChatFil()
@@ -321,6 +324,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
     /** `tape` : vrai seulement pour la frappe au clavier dans le champ. */
     function pousserTexte(value: string, tape = false): void {
       suivreUltrathink(value, tape)
+      if (refusCouncil && questionCouncil(value) === undefined) setRefusCouncil(undefined)
       setInput(value)
       props.onDraftInput(value)
     }
@@ -455,8 +459,9 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
     // fix-ok: ChatComposer.tsx — insererAuCurseur lisait insererSansEffacer avant sa déclaration (eslint 244:44)
     useImperativeHandle(ref, () => ({
       // Texte posé par l'écran (brouillon rendu, suite proposée) : jamais de la frappe.
-      setInput: (value: string) => {
+      setInput: (value, refus) => {
         suivreUltrathink(value, false)
+        setRefusCouncil(refus)
         setInput(value)
       },
       focus: () => inputRef.current?.focus(),
@@ -786,7 +791,8 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
           ) : null}
           {question !== undefined && (
             <Council
-              key={props.brouillonCouncil}
+              key={refusCouncil?.turnId ?? props.brouillonCouncil}
+              refusPrecedent={refusCouncil}
               conversationId={props.brouillonCouncil ?? undefined}
               longueurQuestion={
                 question.length + contexteDesMentions(question, props.mentionSources).length

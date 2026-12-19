@@ -174,6 +174,7 @@ export const TEXTES_FR = {
   'council.insuffisant':
     'Moins de trois modèles disponibles pour le conseil. Vérifie les connexions.',
   'council.manquant': 'Choisis un modèle disponible pour chaque membre.',
+  'council.remplacer': 'Remplace le modèle indisponible au rang {numero}.',
   'council.doublon': 'Choisis trois modèles distincts.',
   'council.question': 'Écris ta question après /council.',
   'council.piecesJointes': 'Retire les pièces jointes pour réunir le conseil.',
@@ -846,6 +847,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'council.insuffisant':
     'Fewer than three models available for the council. Check your connections.',
   'council.manquant': 'Choose an available model for each member.',
+  'council.remplacer': 'Replace the unavailable model in position {numero}.',
   'council.doublon': 'Choose three distinct models.',
   'council.question': 'Type your question after /council.',
   'council.piecesJointes': 'Remove attachments to convene the council.',

@@ -15,7 +15,14 @@ import { hydrateStoredAssistant, suiviDuBasApresEnvoi } from './chat-view-model'
 import { NEW_DRAFT_KEY, texteFil } from './chat-view-outils'
 import { tourEncoreVivant } from './chat-view-tours-vivants'
 import type { ChoixDeCreation } from './chat-view-modele'
-import type { AsstMsg, ChatAttachment, Conv, Msg, SendOptions } from './chat-view-types'
+import type {
+  AsstMsg,
+  ChatAttachment,
+  ComposerDraft,
+  Conv,
+  Msg,
+  SendOptions
+} from './chat-view-types'
 import { oublierPositionLecture } from './position-lecture'
 import { ecrireToursAuto } from './tours-auto-persistes'
 import { filDeLaVueMontee } from './vue-chat-montee'
@@ -406,6 +413,38 @@ export function recevoirLeRefus(
     if (!res.cancelled) m.parts.push({ kind: 'error', cause: 'turn', message: cause + suite })
   })
   return reprise
+}
+
+/** Le contrôle a refusé le conseil avant son inscription. La dernière réponse appartient
+ * donc toujours à la demande précédente, même si le fil a été relu pendant le contrôle. */
+export function rendreCouncil(
+  ctx: Pick<
+    ToursEtEnvoiCtx,
+    | 'liveMessagesRef'
+    | 'publierFil'
+    | 'setConversationBusy'
+    | 'setConversationInterrupting'
+    | 'composerDraftsRef'
+    | 'setDraftInput'
+  >,
+  id: string,
+  precedents: Msg[],
+  tentative: {
+    saisie: string
+    brouillon?: ComposerDraft
+    membres?: SendOptions['council']
+    turnId: string
+    motif?: string
+  }
+): void {
+  ctx.liveMessagesRef.current.set(id, precedents)
+  ctx.publierFil(id, precedents)
+  ctx.setConversationBusy(id, false)
+  ctx.setConversationInterrupting(id, false)
+  const { saisie, brouillon, membres, turnId, motif } = tentative
+  if (!membres || brouillon?.input || brouillon?.attachments.length) return
+  if (ctx.composerDraftsRef.current.get(id) !== brouillon) return
+  ctx.setDraftInput(id, saisie, { turnId, membres, motif })
 }
 
 /** L'envoi a échoué AVANT de partir : le fil et la saisie redeviennent ce qu'ils étaient. */

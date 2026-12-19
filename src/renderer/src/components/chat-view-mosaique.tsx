@@ -242,7 +242,8 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
     // `draftsVersion` les recopiait ; `getComposerDraft` est une fonction neuve à chaque rendu de
     // ChatView, donc la mémoïser exactement revenait à la recalculer à chaque rendu. La fenêtre ne
     // redessine sa saisie que quand `signatureComposerMosaique` (qui porte `draftsVersion`) change.
-    const fichiers: ChatAttachment[] = getComposerDraft(id).attachments
+    const brouillon = getComposerDraft(id)
+    const fichiers = brouillon.attachments
     return (
       <ChatComposer
         ref={(handle) => {
@@ -268,6 +269,7 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
           return true
         }}
         brouillonCouncil={id}
+        brouillonInitial={brouillon.refusCouncil ? brouillon : undefined}
         onSend={(council) => {
           const texte = getComposerDraft(id).input
           if (!council) viderComposerMosaique(id)

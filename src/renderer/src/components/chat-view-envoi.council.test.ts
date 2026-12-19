@@ -14,6 +14,37 @@ const council = [
 const question = '/council Que retenir de ce document ?'
 const pieces = [piece('projet.txt')]
 
+it('retire uniquement la tentative refusée même si le fil a été relu avant la réponse', async () => {
+  const precedents = [
+    humain('Demande ordinaire'),
+    agent('Réponse terminée', { status: 'completed', done: true })
+  ]
+  const avant = structuredClone(precedents)
+  const markResponseDisplayed = vi.fn()
+  const b = monterLeBanc({
+    saisie: question,
+    fils: { c1: precedents },
+    api: {
+      markResponseDisplayed,
+      pilotChat: async () => {
+        b.ctx.liveMessagesRef.current.set('c1', precedents)
+        return { ok: false, councilNonEnregistre: true, error: 'Catalogue indisponible' }
+      }
+    }
+  })
+  try {
+    await b.monter()
+    await b.hook.send(undefined, { council })
+    expect(b.ctx.liveMessagesRef.current.get('c1')).toEqual(avant)
+    expect(b.brouillon('c1').input).toBe(question)
+    expect(markResponseDisplayed).not.toHaveBeenCalled()
+    expect(b.ctx.busyConversationsRef.current.size).toBe(0)
+    expect(b.ctx.sendLocksRef.current.size).toBe(0)
+  } finally {
+    await b.demonter()
+  }
+})
+
 it('refuse avant création du fil et effacement si une indication du run fait dépasser la limite', async () => {
   const saisie = '/council ' + 'x'.repeat(7965) + ' @run:a'
   const pilotChat = vi.fn().mockResolvedValue({ ok: true })

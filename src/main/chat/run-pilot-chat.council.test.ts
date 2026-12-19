@@ -12,6 +12,7 @@ import {
   persistConversations
 } from '../store/conversations-disk'
 import { ActiveChatTurns } from './active-chat-turns'
+import { viseCouncil } from './council-tour'
 import { createRunPilotChat, type RunPilotChatDeps } from './run-pilot-chat'
 
 vi.mock('electron', () => ({
@@ -27,7 +28,7 @@ const demande = { role: 'user' as const, content: '/council Quel jour ?', counci
 const habituel = { provider: 'codex', model: 'modele-du-fil' }
 
 /** Le stockage, le journal, le tour et le conseil sont réels. Les réponses réseau sont simulées. */
-function banc() {
+function banc(modelesCouncil = async () => trio) {
   const dossier = mkdtempSync(join(tmpdir(), 'autowin-conseil-'))
   const chemin = join(dossier, 'conversations.json')
   const conversations = new ConversationStore()
@@ -83,7 +84,7 @@ function banc() {
         })
       }
     },
-    modelesCouncil: async () => trio,
+    modelesCouncil,
     pilot: { chat },
     activeChatTurns,
     bus: { catalog: () => [], exec },
@@ -165,11 +166,69 @@ describe('Conseil dans le tour du chat', () => {
     const tour = b.lancer(fenetre, [demande], b.id)
     await Promise.race([debut.promise, tour])
     expect(b.activeChatTurns.abort(b.id, 'Stop')).toBe(true)
-    expect(await tour).toMatchObject({ cancelled: true })
+    const resultat = await tour
+    expect(resultat).toMatchObject({ cancelled: true })
+    expect(resultat).not.toHaveProperty('councilNonEnregistre')
     expect(b.send).toHaveBeenCalledTimes(3)
     expect(b.send.mock.calls.every(([, , o]) => o.signal?.aborted)).toBe(true)
     expect(b.conversations.messagesOf(b.id).at(-1)?.status).toBe('cancelled')
     expect(b.activeChatTurns.isInFlight(b.id)).toBe(false)
+  })
+
+  it('signale un conseil non enregistré sans toucher au dernier échange sur disque', async () => {
+    const b = banc()
+    await b.lancer(fenetre, [{ role: 'user', content: 'Demande ordinaire' }], b.id)
+    await attendreEcrituresConversations()
+    const avant = structuredClone(b.conversations.messagesOf(b.id))
+    expect(avant).toMatchObject([
+      { role: 'user', content: 'Demande ordinaire' },
+      { role: 'assistant', content: 'Tour habituel', status: 'completed' }
+    ])
+    const historique = avant.map(({ role, content }) => ({ role, content }))
+    const refus = await b.lancer(
+      fenetre,
+      [...historique, { ...demande, council: [habituel, ...trio.slice(1)] }],
+      b.id
+    )
+    expect(refus.error).toMatch(/catalogue/)
+    expect(b.send).not.toHaveBeenCalled()
+    expect(b.chat).toHaveBeenCalledTimes(1)
+    expect(b.exec).not.toHaveBeenCalled()
+    expect(b.activeChatTurns.isInFlight(b.id)).toBe(false)
+    await attendreEcrituresConversations()
+    const rouvert = new ConversationStore()
+    rouvert.hydrate(loadConversations(b.chemin))
+    expect(rouvert.messagesOf(b.id)).toEqual(avant)
+    expect(viseCouncil(historique)).toBe(false)
+    expect(refus).toMatchObject({ ok: false, councilNonEnregistre: true })
+  })
+
+  it('distingue un arrêt durant le contrôle du catalogue d’un arrêt après acceptation', async () => {
+    const controle = Promise.withResolvers<typeof trio>()
+    const debut = Promise.withResolvers<void>()
+    const b = banc(() => {
+      debut.resolve()
+      return controle.promise
+    })
+    const tour = b.lancer(fenetre, [demande], b.id)
+    await Promise.race([debut.promise, tour])
+    expect(b.activeChatTurns.abort(b.id, 'Stop')).toBe(true)
+    controle.resolve(trio)
+    expect(await tour).toMatchObject({ cancelled: true, councilNonEnregistre: true })
+    expect(b.conversations.messagesOf(b.id)).toHaveLength(0)
+    expect(b.send).not.toHaveBeenCalled()
+  })
+
+  it('signale aussi un échec du stockage avant la création du message', async () => {
+    const b = banc()
+    vi.spyOn(b.conversations, 'beginTurn').mockImplementationOnce(() => {
+      throw new Error('Écriture impossible')
+    })
+    const refus = await b.lancer(fenetre, [demande], b.id)
+    expect(refus.error).toContain('Écriture impossible')
+    expect(b.conversations.messagesOf(b.id)).toHaveLength(0)
+    expect(b.send).not.toHaveBeenCalled()
+    expect(refus).toMatchObject({ ok: false, councilNonEnregistre: true })
   })
 
   it('refuse les commandes non recevables avant toute exécution et sans modifier le fil', async () => {

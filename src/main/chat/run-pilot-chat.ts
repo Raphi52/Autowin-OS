@@ -147,6 +147,8 @@ export type RunPilotChat = (
   ok: boolean
   cancelled: boolean
   turnId: string
+  /** Aucun message à reprendre ou à clore pour cette tentative de conseil. */
+  councilNonEnregistre?: true
   text?: string
   error?: string
   verification?: { complete: boolean; evidence: string }
@@ -959,6 +961,7 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
     const refuser = (error: string): Awaited<ReturnType<RunPilotChat>> => ({
       ok: false,
       cancelled: false,
+      councilNonEnregistre: true,
       turnId,
       error
     })
@@ -1075,13 +1078,16 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
       evenements.interrompre(terminal, existe)
       depenses.solder()
       broadcast({ type: 'refresh', scope: 'workflows' })
-      return resultatInterrompu(contexte, terminal, depenses, parole)
+      const resultat = resultatInterrompu(contexte, terminal, depenses, parole)
+      if (conseil && !existe) resultat.councilNonEnregistre = true
+      return resultat
     }
     try {
       const stockes = conversationId ? (os.conversations.get(conversationId)?.messages ?? []) : []
       if (conseil) {
         const catalogue = await deps.modelesCouncil?.(conversationId).catch(() => undefined)
-        if (controller.signal.aborted) return { ok: true, cancelled: true, turnId }
+        if (controller.signal.aborted)
+          return { ok: true, cancelled: true, turnId, councilNonEnregistre: true }
         if (!catalogue)
           return refuser('Impossible de vérifier les modèles disponibles pour le conseil.')
         if (
