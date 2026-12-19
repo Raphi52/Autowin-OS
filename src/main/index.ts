@@ -2983,10 +2983,17 @@ app.whenReady().then(async () => {
       void startupResumeQueue.enqueue(() => relaunchResumableRun(resumableRun))
     }
   }
-  // Après les reprises, dans la même file : un lot resté à lancer pendant la fermeture part.
-  void startupResumeQueue.enqueue(async () => {
-    await bus.plansDeLots?.lancerApresDemarrage?.()
-  })
+  // Les lots prêts partent tout de suite, hors de la file des reprises : elle attend la FIN de chaque
+  // run repris, et les plans relus restaient à l'arrêt derrière un juge ou un chantier. Un lot qui
+  // tournait est déjà marqué interrompu à la relecture, et un fil occupé ne reçoit jamais de second
+  // agent (`tourActif`).
+  void (async () => {
+    try {
+      await bus.plansDeLots?.lancerApresDemarrage?.()
+    } catch (e) {
+      console.warn('[plans de lots] lancement après démarrage', e)
+    }
+  })()
 
   const preflightStartedAt = Date.now()
   let brainLaunch: BrainLaunchOutcome | undefined

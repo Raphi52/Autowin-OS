@@ -2741,6 +2741,18 @@ describe('câblage — le démarrage consulte la garde avant de relancer', () =>
     // termine ». Une chaine presente ne prouvait pas que la promesse etait reellement attendue.
   })
 
+  /*
+   * Cette file attend la FIN de chaque run repris : derrière un juge ou un chantier repris, les plans
+   * relus au démarrage restaient à l'arrêt jusqu'à leur fin (19/12 : trois plans figés après un
+   * redémarrage, un juge et un chantier encore en cours).
+   */
+  it('les plans de lots repartent sans attendre la fin des runs repris', () => {
+    const lignes = source.split('\n')
+    const i = lignes.findIndex((l) => l.includes('lancerApresDemarrage'))
+    expect(i).toBeGreaterThan(-1)
+    expect(lignes.slice(Math.max(0, i - 4), i + 1).join('\n')).not.toContain('startupResumeQueue')
+  })
+
   /**
    * La reconciliation des appels morts est APPELEE dans le test du module extrait, et son REFUS y
    * arrete la relance (« n engage rien quand la reconciliation refuse le checkpoint ») — plus fort
