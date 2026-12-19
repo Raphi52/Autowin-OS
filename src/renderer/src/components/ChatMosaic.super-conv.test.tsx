@@ -20,7 +20,6 @@ function planDeTest(): PlanDeLots {
     cle: 'k',
     titre: 'Super conv de test',
     parallele: 3,
-    plafondTours: 6,
     toursLances: 3,
     statut: 'en-cours',
     avertissements: [],

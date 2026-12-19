@@ -235,13 +235,6 @@ const STATUTS_ARRETABLES = new Set<PlanDeLots['statut']>([
 export const planReprenable = (plan: PlanDeLots): boolean => STATUTS_REPRENABLES.has(plan.statut)
 export const planArretable = (plan: PlanDeLots): boolean => STATUTS_ARRETABLES.has(plan.statut)
 
-/** Plans dont un lot en échec garde son bouton, grisé, quand le plafond de tours est épuisé. */
-const STATUTS_RELANCE_GRISEE = new Set<PlanDeLots['statut']>([
-  'en-cours',
-  'termine',
-  'plafond-atteint'
-])
-
 /** `null` = pas de bouton ; sinon actif, ou grisé avec sa raison. */
 export function relanceAuClic(
   plan: PlanDeLots,
@@ -251,14 +244,7 @@ export function relanceAuClic(
   const attendChef = lot.etat === 'attend-chef'
   if (!lotRelancable(lot) && !attendChef) return null
   if (relancerLot(plan, lot.rang, 'tableau').ok) return { possible: true }
-  // Le plafond prime sur une réponse attendue. Une pause du plan a son bouton « Reprendre ».
-  if (plan.toursLances >= plan.plafondTours && STATUTS_RELANCE_GRISEE.has(plan.statut))
-    return {
-      possible: false,
-      raison: traduireChatFilsEtLots('lots.relance.plafond', langue, {
-        plafond: plan.plafondTours
-      })
-    }
+  // Une pause du plan a son bouton « Reprendre ».
   if (attendChef && plan.statut === 'en-cours')
     return { possible: false, raison: traduireChatFilsEtLots('lots.relance.attenteChef', langue) }
   return null
@@ -275,7 +261,6 @@ function signatureDuPlan(plan: PlanDeLots): string {
     plan.id,
     plan.statut,
     plan.toursLances,
-    plan.plafondTours,
     plan.lots.map((l) => [l.rang, l.titre, l.etat, l.fil, l.debut, l.fin, l.raison, l.apres])
   ])
 }

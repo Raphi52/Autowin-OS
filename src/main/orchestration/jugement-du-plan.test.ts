@@ -28,8 +28,7 @@ function planReuni(nombre = 2): PlanDeLots {
       contexte:
         'But : conserver la même sélection entre les écrans.\nContrainte : fonctionner hors ligne.',
       lots: Array.from({ length: nombre }, (_, i) => lot(i + 1)),
-      parallele: 2,
-      plafondTours: nombre * 2
+      parallele: 2
     },
     { id: 'plan-test', chef: 'chef', maintenant: 1 }
   )

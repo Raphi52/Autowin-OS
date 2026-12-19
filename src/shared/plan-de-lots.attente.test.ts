@@ -15,7 +15,6 @@ const plan = (modif: Partial<PlanDeLots> = {}): PlanDeLots =>
     id: 'plan-test',
     statut: 'en-cours',
     parallele: 6,
-    plafondTours: 36,
     toursLances: 24,
     lots: [
       lot(9, 'fait', ['Serveur/Recopie']),
@@ -43,11 +42,11 @@ describe('attenteDuLot', () => {
     expect(attenteDuLot(p, p.lots[5])).toEqual({ genre: 'fichiers', rang: 10, fichiers: ['Base/migrations'] })
     expect(attenteDuLot(p, p.lots[6])).toBeUndefined()
   })
-  it('places prises puis plafond atteint', () => {
+  it('places prises ; au-delà de l’ancien plafond (36 tours pour ce plan), rien ne le retient', () => {
     const pleine = plan({ parallele: 2 })
     expect(attenteDuLot(pleine, pleine.lots[6])).toEqual({ genre: 'place' })
     const usee = plan({ toursLances: 36 })
-    expect(attenteDuLot(usee, usee.lots[6])).toEqual({ genre: 'plafond' })
+    expect(attenteDuLot(usee, usee.lots[6])).toBeUndefined()
   })
   it('un lot parti, fait, ou un plan arrêté : aucune attente', () => {
     const p = plan()

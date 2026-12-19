@@ -34,7 +34,6 @@ const plan = (lots: LotDuPlan[], extra: Partial<PlanDeLots> = {}): PlanDeLots =>
   cle: 'cle',
   titre: 'Refonte',
   parallele: 2,
-  plafondTours: 10,
   toursLances: 3,
   statut: 'en-cours',
   avertissements: [],

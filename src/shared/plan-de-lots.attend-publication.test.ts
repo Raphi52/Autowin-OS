@@ -24,7 +24,6 @@ function planLance(): PlanDeLots {
   const lu = lirePlanDeLots({
     titre: 'Coffre',
     parallele: 1,
-    plafondTours: 2,
     lots: [
       {
         titre: 'Injection',
@@ -62,7 +61,7 @@ describe('fichiersBloquesParLaBase', () => {
 })
 
 describe('noterFinDeTour sur un refus base-dirty', () => {
-  // Le lot 2 attend le lot 1 : sans cet état, le plan tombait en « plafond atteint ».
+  // Le lot 2 attend le lot 1 : le plan reste en cours le temps de sa publication.
   it('note « attend sa publication », sans rendre le tour, et le plan reste en cours', () => {
     const note = noterFinDeTour(
       planLance(),

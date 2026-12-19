@@ -8,8 +8,8 @@ import {
   DECISION_MAX,
   DEMANDE_MAX,
   LOTS_MAX,
-  TOURS_PAR_LOT_DEFAUT,
   ajouterLots,
+  attenteDuLot,
   estUnMessageDuPlan,
   issueSelonLaReponse,
   lotSelonSaDemande,
@@ -44,17 +44,16 @@ import {
   refuserLot,
   validerLot,
   clorePlan,
-  RALLONGE_MAX,
-  rallongerPlan,
   type PlanDeLots,
   type PlanLu
 } from './plan-de-lots'
 import { relireAuDemarrage } from './plan-de-lots-transitions'
+import { estPlanLisible, planSansPlafond, RAISON_ANCIEN_PLAFOND } from './plan-de-lots-contrats'
 
 /*
  * SUPER CONVERSATION (2026-10-26) — le plan de lots d'un fil chef, calcul pur.
  * Cas limites du cadrage : vide, un seul lot, mal typé, hors bornes, répété, fichiers partagés,
- * fin en double, fin hors plan, quota, plafond, redémarrage.
+ * fin en double, fin hors plan, quota, redémarrage.
  *
  * fix-ok: (2026-10-26) — les ajouts au bloc « redémarrage » suivent des causes mesurées
  * dans plan-de-lots.ts, rouge puis vert : `noterFinDeTour` refusait la fin d'un lot `interrompu`
@@ -88,7 +87,6 @@ describe('un même plan au fil des transitions', () => {
   it('respecte à la fois les fichiers occupés, le prérequis, la reprise et le dernier tour', () => {
     const plan = planAccepte({
       parallele: 3,
-      plafondTours: 4,
       lots: [lot(1, ['Src/A.ts']), lot(2, ['./src\\a.ts']), { ...lot(3), apres: [1] }]
     })
     expect(lotsAPartir(plan)).toEqual([1])
@@ -133,12 +131,13 @@ describe('un même plan au fil des transitions', () => {
 })
 
 /**
- * Plafond posé APRÈS lecture : un plan déjà sur disque peut avoir moins de tours que de lots (déposé
- * avant le refus de la lecture) ; le mécanisme « plafond atteint » doit rester juste.
+ * Le plan après autant de tours que l'ancien plafond par défaut lui en donnait (2 par lot) : il s'y
+ * arrêtait. Le plafond retiré (2026-12-19, « 7/12 tours, enlève cette limite pour les lots »), plus
+ * rien ne doit dépendre du nombre de tours lancés.
  */
-const avecPlafond = (plan: PlanDeLots, plafondTours: number): PlanDeLots => ({
+const apresLAncienPlafond = (plan: PlanDeLots): PlanDeLots => ({
   ...plan,
-  plafondTours
+  toursLances: Math.max(plan.toursLances, plan.lots.length * 2)
 })
 
 /** Lance tout ce qui peut partir, avec des fils `conv-1xx` numérotés par rang. */
@@ -169,7 +168,7 @@ function recevoir(plan: PlanDeLots, ...rangs: number[]): PlanDeLots {
 }
 
 describe('lirePlanDeLots — lecture stricte du plan déposé par le chef', () => {
-  it('nominal : 4 lots, parallélisme 2, plafond par défaut de 2 tours par lot', () => {
+  it('nominal : 4 lots, parallélisme 2, aucun plafond de tours', () => {
     const r = lu({
       titre: 'Traduction',
       contexte: CONTEXTE,
@@ -178,7 +177,7 @@ describe('lirePlanDeLots — lecture stricte du plan déposé par le chef', () =
     })
     expect(r.plan.lots).toHaveLength(4)
     expect(r.plan.parallele).toBe(2)
-    expect(r.plan.plafondTours).toBe(8)
+    expect(r.plan).not.toHaveProperty('plafondTours')
     expect(r.plan.contexte).toBe(CONTEXTE)
     expect(r.avertissements).toEqual([])
   })
@@ -321,31 +320,17 @@ describe('lirePlanDeLots — lecture stricte du plan déposé par le chef', () =
     expect(plan.lots[1].critere).toBe('l’écran d’accueil montre la mascotte')
   })
 
-  it.each([0, -3, 2.5])('refuse un plafond de tours hors bornes (%j)', (plafond) => {
-    const r = lirePlanDeLots({ plafondTours: plafond, lots: [lot(1), lot(2)] })
-    expect(r.ok).toBe(false)
-    if (!r.ok) expect(r.erreur).toMatch(/plafond/)
-  })
-
-  it('refuse un plafond énorme (plus de 10 tours par lot) ; accepte la borne', () => {
-    const r = lirePlanDeLots({ plafondTours: 21, lots: [lot(1), lot(2)] })
-    expect(r.ok).toBe(false)
-    if (!r.ok) expect(r.erreur).toMatch(/10 par lot au plus/)
-    expect(lu({ plafondTours: 20, lots: [lot(1), lot(2)] }).plan.plafondTours).toBe(20)
-  })
-
-  it('refuse un plafond sous le nombre de lots : c’est un TOTAL, pas un nombre par lot', () => {
-    // Cas réels (29/10) : 2 tours pour 5 lots, 3 pour 6. Le chef croyait
-    // donner « 2 par lot » : un seul lot partait à la fois, puis le plan s'arrêtait à mi-chemin.
-    const r = lirePlanDeLots({ plafondTours: 2, lots: [lot(1), lot(2), lot(3), lot(4), lot(5)] })
-    expect(r.ok).toBe(false)
-    if (!r.ok) {
-      expect(r.erreur).toMatch(/plafond de 2 tours pour 5 lots/)
-      expect(r.erreur).toMatch(/TOTAL/)
-      expect(r.erreur).toMatch(/au moins 5/)
+  it('« plafondTours » d’un chef d’avant le retrait : ignoré quelle que soit sa valeur, et dit', () => {
+    // Les anciennes bornes (au moins un tour par lot, 10 au plus) refusaient 0, 2, 2.5 et 21.
+    for (const plafondTours of [0, 2, 2.5, 21]) {
+      const r = lu({ plafondTours, lots: [lot(1), lot(2), lot(3)] })
+      expect(r.plan).not.toHaveProperty('plafondTours')
+      expect(r.avertissements).toContain(
+        '« plafondTours » ignoré : un plan n’a plus de plafond de tours.'
+      )
     }
-    // La borne basse (un tour par lot, aucune relance) reste acceptée.
-    expect(lu({ plafondTours: 3, lots: [lot(1), lot(2), lot(3)] }).plan.plafondTours).toBe(3)
+    // Jumeau : sans le champ, aucun avertissement à son sujet.
+    expect(lu({ lots: [lot(1), lot(2)] }).avertissements.join(' ')).not.toMatch(/plafond/)
   })
 
   it('signale deux lots qui annoncent le même fichier (ils passeront l’un après l’autre)', () => {
@@ -397,7 +382,7 @@ describe('lirePlanDeLots — lecture stricte du plan déposé par le chef', () =
   })
 })
 
-describe('lotsAPartir — parallélisme, fichiers partagés et plafond', () => {
+describe('lotsAPartir — parallélisme et fichiers partagés, sans plafond de tours', () => {
   it('ne lance jamais plus de lots que le parallélisme', () => {
     const p = lancerCeQuiPart(planAccepte({ parallele: 2, lots: [lot(1), lot(2), lot(3), lot(4)] }))
     expect(p.lots.filter((l) => l.etat === 'en-cours').map((l) => l.rang)).toEqual([1, 2])
@@ -442,21 +427,19 @@ describe('lotsAPartir — parallélisme, fichiers partagés et plafond', () => {
     expect(lotsAPartir(plan)).toEqual([])
   })
 
-  it('plafond atteint : plus aucun lot ne part, le plan s’arrête avec sa raison', () => {
-    let p = lancerCeQuiPart(
-      avecPlafond(planAccepte({ parallele: 2, lots: [lot(1), lot(2), lot(3)] }), 2)
-    )
-    expect(p.toursLances).toBe(2)
+  it('au-delà de l’ancien plafond (2 tours par lot), le lot suivant part et le plan continue', () => {
+    let p = lancerCeQuiPart(planAccepte({ parallele: 2, lots: [lot(1), lot(2), lot(3)] }))
+    p = apresLAncienPlafond(p)
+    expect(p.toursLances).toBe(6)
     p = noterFinDeTour(p, 'conv-110', { ok: true }, 3000).plan
-    expect(lotsAPartir(p)).toEqual([])
-    expect(p.statut).toBe('en-cours')
+    expect(lotsAPartir(p)).toEqual([3])
+    expect(attenteDuLot(p, p.lots[2])).toBeUndefined()
     p = noterFinDeTour(p, 'conv-120', { ok: true }, 3001).plan
-    // La réception ne coûte aucun tour : le plafond épuisé n'arrête pas le plan avant elle.
-    expect(p.statut).toBe('en-cours')
-    expect(p.raison).toMatch(/les lots 1 et 2 attendent la réception du chef/)
     p = recevoir(p, 1, 2)
-    expect(p.statut).toBe('plafond-atteint')
-    expect(p.raison).toMatch(/plafond de 2 tours atteint : 1 lot restant/)
+    expect(p.statut).toBe('en-cours')
+    expect(lotsAPartir(p)).toEqual([3])
+    p = marquerLance(p, 3, 'conv-130', 3002)
+    expect(p.toursLances).toBe(7)
   })
 })
 
@@ -548,8 +531,8 @@ describe('noterFinDeTour — fin d’un fil enfant', () => {
 
   /*
    * LIMITE D'USAGE PRISE POUR UN LOT « FAIT » (plan-c21413ba, 2026-10-28). Les lots 1,
-   * 2 et 5 du thème Golden ont été notés « fait » sans une ligne écrite, et le plafond de 3 tours
-   * s'est épuisé sur eux. Deux formes réelles, recopiées de turn-journals/ :
+   * 2 et 5 du thème Golden ont été notés « fait » sans une ligne écrite, et leurs 3 tours comptés.
+   * Deux formes réelles, recopiées de turn-journals/ :
    *  - le tour du lot finit sans erreur, mais son `orchestrate` a buté sur la limite (
    *    tour 5bdd19cc : événement `outcome` « failed », réponse « Échec du workflow : … ») ;
    *  - le tour lui-même échoue sur la limite des 5 heures (tour 98f5030c), une forme que
@@ -625,13 +608,10 @@ describe('noterFinDeTour — fin d’un fil enfant', () => {
     expect(demarre.plan.toursLances).toBe(avant.toursLances)
   })
 
-  it('cas réel : 3 lots coupés par la limite ne vident pas le plafond, « Reprendre » les relance', () => {
-    // Plan Golden : 6 lots, 3 en parallèle, plafond de 3 tours.
+  it('cas réel : 3 lots coupés par la limite ne comptent aucun tour, « Reprendre » les relance', () => {
+    // Plan Golden : 6 lots, 3 en parallèle.
     let p = lancerCeQuiPart(
-      avecPlafond(
-        planAccepte({ parallele: 3, lots: [lot(1), lot(2), lot(3), lot(4), lot(5), lot(6)] }),
-        3
-      )
+      planAccepte({ parallele: 3, lots: [lot(1), lot(2), lot(3), lot(4), lot(5), lot(6)] })
     )
     expect(p.toursLances).toBe(3)
     p = noterFinDeTour(p, 'conv-110', { ok: true, echecOrchestration: murHebdo }, 3000).plan
@@ -647,7 +627,7 @@ describe('noterFinDeTour — fin d’un fil enfant', () => {
 
   /*
    * CONNEXION EXPIRÉE PRISE POUR UN ÉCHEC DES LOTS : cinq lots coupés en 40 s par la même session
-   * expirée, cinq tours perdus sur le plafond, et le dernier lot privé du sien. Message recopié de
+   * expirée, cinq tours comptés pour rien, et le dernier lot privé du sien. Message recopié de
    * turn-journals/.
    */
   const connexionExpiree =
@@ -684,7 +664,7 @@ describe('noterFinDeTour — fin d’un fil enfant', () => {
     if (!relance.ok) expect(relance.erreur).toMatch(/connexion/)
   })
 
-  it('cas réel : reconnecté, « Reprendre » relance les lots coupés, plafond intact', () => {
+  it('cas réel : reconnecté, « Reprendre » relance les lots coupés, tours rendus', () => {
     let p = deuxEnCours()
     const avant = p.toursLances
     p = noterFinDeTour(p, 'conv-110', { ok: false, erreur: connexionExpiree }, 3000).plan
@@ -804,7 +784,7 @@ describe('noterFinDeTour — fin d’un fil enfant', () => {
     expect(p.raison).toMatch(/lot 2 est en échec/)
     const b = bilanDuPlan(p)
     expect(b).toMatchObject({ total: 3, faits: 2, echecs: 1, enCours: 0, aFaire: 0 })
-    expect(b.texte).toBe('2 faits, 1 en échec, 0 en cours, 0 à faire sur 3 — 3 tours sur 6')
+    expect(b.texte).toBe('2 faits, 1 en échec, 0 en cours, 0 à faire sur 3 — 3 tours')
   })
 })
 
@@ -1270,7 +1250,7 @@ describe('redémarrage : lot dont l’agent a survécu', () => {
     expect(relance2.lots[0].fin).toBeUndefined()
   })
 
-  it('un lot qui attend son fil occupé n’arrête pas le plan sur un faux « plafond atteint »', () => {
+  it('un lot qui attend son fil occupé laisse le plan en cours', () => {
     let p = lancerCeQuiPart(planAccepte({ parallele: 1, lots: [lot(1), lot(2)] }))
     p = noterFinDeTour(p, 'conv-110', { ok: false, erreur: 'rouge' }, 3000).plan
     p = marquerLance(p, 2, 'conv-120', 3001)
@@ -1287,8 +1267,7 @@ describe('redémarrage : lot dont l’agent a survécu', () => {
  * DÉPENDANCE EXPLICITE « apres » (lot 2 du plan « Rendre la super conversation
  * parfaite », 2026-10-26). Avant : les lots étaient supposés indépendants, seul un fichier partagé
  * les ordonnait. Un lot qui a besoin du RÉSULTAT d'un autre l'annonce par « apres » : [rangs].
- * Sans ce champ, un prérequis en échec laissait le plan tomber en « plafond atteint » — faux, et
- * la relance du lot fautif y est refusée.
+ * Un prérequis en échec met le plan « bloqué », avec le lot fautif à relancer.
  */
 describe('apres — dépendances explicites entre lots', () => {
   const dep = (n: number, apres: unknown, fichiers?: string[]): Record<string, unknown> => ({
@@ -1385,9 +1364,8 @@ describe('apres — dépendances explicites entre lots', () => {
     if (!court.ok) expect(court.erreur).toMatch(/« motif » attendu/)
     const inconnu = refuserLot(p, 9, 'il manque l’écran des coffres')
     expect(inconnu.ok).toBe(false)
-    const plafond = refuserLot(avecPlafond(p, 2), 1, 'il manque l’écran des coffres')
-    expect(plafond.ok).toBe(false)
-    if (!plafond.ok) expect(plafond.erreur).toMatch(/plafond de 2 tours atteint/)
+    // Jumeau accepté : au-delà de l'ancien plafond, le renvoi part encore.
+    expect(refuserLot(apresLAncienPlafond(p), 1, 'il manque l’écran des coffres').ok).toBe(true)
     const arrete = refuserLot({ ...p, statut: 'arrete' }, 1, 'il manque l’écran des coffres')
     expect(arrete.ok).toBe(false)
     if (!arrete.ok) expect(arrete.erreur).toMatch(/Dis à l’utilisateur ce qui manque/)
@@ -1495,15 +1473,16 @@ describe('apres — dépendances explicites entre lots', () => {
     expect(p.raison).toMatch(/le lot 1 \(échec\) bloque le lot 2/)
   })
 
-  it('jumeau : plafond épuisé, le plan reste « plafond atteint » même si un prérequis a échoué', () => {
-    let p = lancerCeQuiPart(
-      avecPlafond(planAccepte({ parallele: 2, lots: [lot(1), dep(2, [1]), lot(3)] }), 2)
-    )
+  it('au-delà de l’ancien plafond, un prérequis en échec bloque encore, et le lot fautif se relance', () => {
+    let p = lancerCeQuiPart(planAccepte({ parallele: 2, lots: [lot(1), dep(2, [1]), lot(3)] }))
+    p = apresLAncienPlafond(p)
     p = noterFinDeTour(p, 'conv-110', { ok: false, erreur: 'rouge' }, 3000).plan
     p = noterFinDeTour(p, 'conv-130', { ok: true }, 3001).plan
-    expect(p.statut).toBe('en-cours')
+    expect(p.statut).toBe('bloque')
+    expect(p.raison).toMatch(/le lot 1 \(échec\) bloque le lot 2/)
     p = recevoir(p, 3)
-    expect(p.statut).toBe('plafond-atteint')
+    expect(p.statut).toBe('bloque')
+    expect(relancerLot(p, 1).ok).toBe(true)
   })
 
   it('l’empreinte inclut « apres » ; sans dépendance, elle reste celle d’avant ce champ', () => {
@@ -1824,7 +1803,8 @@ describe('contexte commun et modèle par lot (conv-1284)', () => {
       const texte = JSON.stringify([
         plan.titre,
         plan.parallele,
-        plan.plafondTours,
+        // L'ancien plafond par défaut, 2 tours par lot.
+        plan.lots.length * 2,
         plan.lots.map((l) => {
           const base = [l.titre, l.demande, l.fichiers.map((f) => f.toLowerCase())]
           return l.apres.length ? [...base, l.apres] : base
@@ -2018,8 +1998,9 @@ describe('promptDuLot — ce que sait le fil d’un lot (conv-1284)', () => {
     expect(interrompreAuDemarrage(enCours).statut).toBe('interrompu')
   })
 
-  it('au plafond, le bilan compte le lot en attente et écarte les ordres impossibles', () => {
-    const p = lancerCeQuiPart(planAccepte({ lots: [lot(1), lot(2)], plafondTours: 2 }))
+  it('au-delà de l’ancien plafond, le lot qui attend le chef garde le plan en cours, et l’ordre le reprend', () => {
+    // Le cas de plan-9691af36 : arrêté au plafond quand le lot 1 attendait la réponse du chef.
+    const p = apresLAncienPlafond(lancerCeQuiPart(planAccepte({ lots: [lot(1), lot(2)] })))
     const q = noterFinDeTour(p, 'conv-110', { ok: true, texte: MARQUEUR_ATTENTE_CHEF }, 4000)
     const fin = noterFinDeTour(
       q.plan,
@@ -2027,16 +2008,10 @@ describe('promptDuLot — ce que sait le fil d’un lot (conv-1284)', () => {
       { ok: true, orchestrationReussie: true },
       4001
     ).plan
-    expect(fin.statut).toBe('plafond-atteint')
-    expect(fin.raison).toContain('1 lot restant')
-    expect(fin.raison).toContain('le lot 1 attend la réponse du chef')
-    const ancien = { ...fin, raison: 'plafond de 2 tours atteint : 0 lot restant.' }
-    expect(interrompreAuDemarrage(ancien).raison).toBe(fin.raison)
-    const reveil = promptDeReveil(fin, [1])
-    expect(reveil).not.toContain('nature « ordre »')
-    expect(reveil).not.toContain('relance-le')
-    expect(reveil).toContain('sans lancer de tour')
-    expect(reprendreLotEnAttente(fin, 1).ok).toBe(false)
+    expect(fin.statut).toBe('en-cours')
+    expect(fin.raison).toBe('le lot 1 attend la réponse du chef.')
+    expect(promptDeReveil(fin, [1])).not.toMatch(/épuisé ses tours/)
+    expect(reprendreLotEnAttente(fin, 1).ok).toBe(true)
   })
 
   it('jumeau : un blocage qui n’attend pas le chef reste un échec', () => {
@@ -2314,7 +2289,7 @@ describe('noterDecision — la mémoire partagée du plan (conv-1284)', () => {
 })
 
 describe('ajouterLots — un plan lancé grandit au lieu d’en exiger un second (conv-1284)', () => {
-  it('ajoute à la suite, « apres » peut viser un lot déjà là, le plafond grandit', () => {
+  it('ajoute à la suite, « apres » peut viser un lot déjà là', () => {
     const plan = lancerCeQuiPart(planAccepte({ parallele: 1, lots: [lot(1), lot(2)] }))
     const r = ajouterLots(plan, { lots: [{ ...lot(3), apres: [1], modele: 'haiku' }, lot(4)] })
     if (!r.ok) throw new Error(r.erreur)
@@ -2325,7 +2300,6 @@ describe('ajouterLots — un plan lancé grandit au lieu d’en exiger un second
       [4, 'a-faire', []]
     ])
     expect(r.plan.lots[2].modele).toBe('haiku')
-    expect(r.plan.plafondTours).toBe(plan.plafondTours + 2 * TOURS_PAR_LOT_DEFAUT)
     expect(r.plan.statut).toBe('en-cours')
   })
 
@@ -2453,44 +2427,75 @@ describe('ajouterLots — un plan lancé grandit au lieu d’en exiger un second
   })
 })
 
-describe('rallongerPlan — tours accordés par le chef à la demande de l’utilisateur', () => {
-  /** Le cas de plan-9691af36 : plafond atteint, un lot attend la réponse du chef. */
-  function auPlafondAvecUneAttente(): PlanDeLots {
-    const p = lancerCeQuiPart(planAccepte({ lots: [lot(1), lot(2)], plafondTours: 2 }))
-    const q = noterFinDeTour(p, 'conv-110', { ok: true, texte: MARQUEUR_ATTENTE_CHEF }, 4000)
-    return noterFinDeTour(q.plan, 'conv-120', { ok: true, orchestrationReussie: true }, 4001).plan
+/*
+ * PLUS DE PLAFOND DE TOURS (2026-12-19). Un plan écrit avant, sur ce poste ou dans un paquet venu
+ * d'un poste pas encore à jour, porte encore l'ancien plafond ; `estPlanLisible` ne connaît plus le
+ * statut « plafond atteint ».
+ */
+describe('planSansPlafond — un plan écrit avec l’ancien plafond de tours', () => {
+  const ecrit = (plan: PlanDeLots, ancien: Record<string, unknown>): Record<string, unknown> => ({
+    ...plan,
+    ...ancien
+  })
+
+  it('les champs du plafond disparaissent, le plan reste lisible et garde ses tours lancés', () => {
+    const plan = apresLAncienPlafond(lancerCeQuiPart(planAccepte({ lots: [lot(1), lot(2)] })))
+    const relu = planSansPlafond(ecrit(plan, { plafondTours: 4, toursAccordes: 1 }))
+    expect(estPlanLisible(relu)).toBe(true)
+    expect(relu).toEqual(plan)
+  })
+
+  it('un plan arrêté au plafond passe « arrêté », et « Reprendre » relance ses lots', () => {
+    const plan = { ...planAccepte({ lots: [lot(1), lot(2)] }), toursLances: 4 }
+    const ancien = ecrit(plan, {
+      plafondTours: 4,
+      statut: 'plafond-atteint',
+      raison: 'plafond de 4 tours atteint : 2 lots restants.'
+    })
+    // Refusé tel quel : sans la conversion, le plan serait sauté en silence au chargement.
+    expect(estPlanLisible(ancien)).toBe(false)
+    const relu = planSansPlafond(ancien)
+    if (!estPlanLisible(relu)) throw new Error('plan converti illisible')
+    expect(relu).toMatchObject({ statut: 'arrete', raison: RAISON_ANCIEN_PLAFOND, toursLances: 4 })
+    const repris = reprendrePlan(relu)
+    if (!repris.ok) throw new Error(repris.erreur)
+    expect(repris.plan.statut).toBe('en-cours')
+    expect(lotsAPartir(repris.plan)).toEqual([1, 2])
+  })
+
+  it('jumeau : un autre statut reste tel quel ; une entrée abîmée reste refusée', () => {
+    const plan = planAccepte({ lots: [lot(1), lot(2)] })
+    expect(planSansPlafond(ecrit(plan, { plafondTours: 4 }))).toEqual(plan)
+    for (const abime of [null, 'plan', [plan]])
+      expect(estPlanLisible(planSansPlafond(abime))).toBe(false)
+  })
+})
+
+describe('plan dont plus rien ne repart seul — bloqué, plus « plafond atteint »', () => {
+  /** Lot 1 interrompu (son agent est mort au redémarrage) ou à faire, lot 2 fait. */
+  const planDeDeux = (etat1: 'interrompu' | 'a-faire'): PlanDeLots => {
+    const plan = planAccepte({ lots: [lot(1), lot(2)] })
+    return {
+      ...plan,
+      lots: [
+        { ...plan.lots[0], etat: etat1, fil: 'conv-110' },
+        { ...plan.lots[1], etat: 'fait', fil: 'conv-120' }
+      ]
+    }
   }
 
-  it('un tour accordé rouvre le plan et laisse l’ordre du chef reprendre le lot en attente', () => {
-    const fin = auPlafondAvecUneAttente()
-    expect(reprendreLotEnAttente(fin, 1).ok).toBe(false)
-    const r = rallongerPlan(fin, 1)
-    if (!r.ok) throw new Error(r.erreur)
-    expect(r.plan.plafondTours).toBe(3)
-    expect(r.plan.toursAccordes).toBe(1)
-    expect(r.plan.statut).toBe('en-cours')
-    expect(r.plan.raison).toBe('le lot 1 attend la réponse du chef.')
-    expect(r.plan.toursLances).toBe(fin.toursLances)
-    expect(r.plan.lots).toEqual(fin.lots)
-    expect(reprendreLotEnAttente(r.plan, 1).ok).toBe(true)
+  it('un lot interrompu qu’aucun lot n’attend : plan bloqué, le chef peut le relancer', () => {
+    const p = statutApresLancements(planDeDeux('interrompu'))
+    expect(p.statut).toBe('bloque')
+    expect(p.raison).toBe(
+      'le lot 1 ne repart pas seul : relance avec plan_de_lots (action « relancer »), ou clos le plan.'
+    )
+    expect(relancerLot(p, 1).ok).toBe(true)
   })
 
-  it('bornes : un entier de 1 à RALLONGE_MAX, et pas plus de tours accordés que de lots', () => {
-    const fin = auPlafondAvecUneAttente()
-    for (const tours of [0, -1, 1.5, Number.NaN, RALLONGE_MAX + 1])
-      expect(rallongerPlan(fin, tours).ok).toBe(false)
-    const deux = rallongerPlan(fin, 2)
-    if (!deux.ok) throw new Error(deux.erreur)
-    const trop = rallongerPlan(deux.plan, 1)
-    expect(trop.ok).toBe(false)
-    if (!trop.ok) expect(trop.erreur).toContain('2 tours déjà accordés')
-  })
-
-  it('jumeau : ni pause de l’utilisateur levée, ni plan fini rouvert', () => {
-    const fin = auPlafondAvecUneAttente()
-    for (const statut of ['arrete', 'suspendu-quota', 'termine', 'refuse', 'remplace'] as const)
-      expect(rallongerPlan({ ...fin, statut }, 1).ok).toBe(false)
-    const tousFaits = { ...fin, lots: fin.lots.map((l) => ({ ...l, etat: 'fait' as const })) }
-    expect(rallongerPlan(tousFaits, 1).ok).toBe(false)
+  it('jumeau : un lot à faire et libre garde le plan en cours, il part au prochain passage', () => {
+    const p = statutApresLancements(planDeDeux('a-faire'))
+    expect(p.statut).toBe('en-cours')
+    expect(lotsAPartir(p)).toEqual([1])
   })
 })

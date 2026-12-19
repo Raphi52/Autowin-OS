@@ -75,7 +75,6 @@ describe('enchainementDuLot — un lot pas parti dit ce qui le retient vraiment'
     ({
       statut: 'en-cours',
       parallele: 6,
-      plafondTours: 36,
       toursLances: 24,
       lots: [
         avec(lot(9), { etat: etat9, fichiers: ['D:\\P\\Serveur\\Recopie', 'D:\\P\\Base\\v2'] }),
@@ -102,9 +101,10 @@ describe('enchainementDuLot — un lot pas parti dit ce qui le retient vraiment'
   it('prérequis pas fait : il reste « après 9 »', () => {
     expect(du(plan11({}, 'en-cours'), 11)).toEqual({ genre: 'apres', rangs: [9] })
   })
-  it('libre de fichiers mais toutes les places prises : en file ; plafond atteint : plafond', () => {
+  it('libre de fichiers mais toutes les places prises : en file ; aucun plafond de tours', () => {
     expect(du(plan11({ parallele: 1 }), 12)).toEqual({ genre: 'file' })
-    expect(du(plan11({ toursLances: 36 }), 12)).toEqual({ genre: 'plafond' })
+    // Au-delà de l'ancien plafond (36 tours pour ce plan), il part au prochain passage.
+    expect(du(plan11({ toursLances: 36 }), 12)).toEqual({ genre: 'file' })
   })
   it('un lot déjà parti garde son enchaînement d’origine', () => {
     expect(du(plan11(), 10)).toEqual({ genre: 'apres', rangs: [9] })

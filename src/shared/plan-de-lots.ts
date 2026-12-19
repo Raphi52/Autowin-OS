@@ -25,8 +25,7 @@ import {
   LOTS_MAX,
   PARALLELE_MAX,
   PARALLELE_DEFAUT_AVANT,
-  TOURS_PAR_LOT_DEFAUT,
-  TOURS_PAR_LOT_MAX
+  TOURS_PAR_LOT_AVANT
 } from './plan-de-lots-contrats'
 import { bilanDuPlan } from './plan-de-lots-messages'
 import { statutApresLancements } from './plan-de-lots-transitions'
@@ -38,8 +37,6 @@ export {
   paralleleRelu,
   DEMANDE_MAX,
   FICHIERS_MAX,
-  TOURS_PAR_LOT_DEFAUT,
-  TOURS_PAR_LOT_MAX,
   CONTEXTE_MIN,
   CONTEXTE_MAX,
   DECISIONS_MAX,
@@ -128,8 +125,6 @@ export {
   relancerLot,
   validerLot,
   clorePlan,
-  RALLONGE_MAX,
-  rallongerPlan,
   refuserLot,
   statutApresLancements
 } from './plan-de-lots-transitions'
@@ -209,15 +204,15 @@ export function lirePlanDeLots(brut: unknown): LecturePlan {
   const commun = lireContexte(plan.contexte, avertissements)
   if (!commun.ok) return commun
   const { contexte } = commun
-  const limites = lireLimites(plan, n, avertissements)
+  const limites = lireLimites(plan, avertissements)
   if (!limites.ok) return limites
-  const { parallele, plafondTours } = limites
+  const { parallele } = limites
   avertirDesConflits(lots, avertissements)
   const titre =
     typeof plan.titre === 'string' ? plan.titre.trim().slice(0, TITRE_MAX) : `Plan de ${n} lots`
   return {
     ok: true,
-    plan: { titre, parallele, plafondTours, ...(contexte ? { contexte } : {}), lots },
+    plan: { titre, parallele, ...(contexte ? { contexte } : {}), lots },
     avertissements
   }
 }
@@ -247,9 +242,8 @@ function lireContexte(
 
 function lireLimites(
   plan: Record<string, unknown>,
-  n: number,
   avertissements: string[]
-): { ok: true; parallele: number; plafondTours: number } | Refus {
+): { ok: true; parallele: number } | Refus {
   let parallele = PARALLELE_MAX
   if (plan.parallele !== undefined) {
     const p = plan.parallele
@@ -258,25 +252,11 @@ function lireLimites(
     if (p > PARALLELE_MAX) avertissements.push(`parallélisme ${p} ramené à ${PARALLELE_MAX}.`)
     parallele = Math.min(p, PARALLELE_MAX)
   }
-  let plafondTours = n * TOURS_PAR_LOT_DEFAUT
-  if (plan.plafondTours !== undefined) {
-    const t = plan.plafondTours
-    if (typeof t !== 'number' || !Number.isInteger(t) || t < 1)
-      return refus(`plafond de tours « ${String(t)} » : entier positif attendu.`)
-    if (t > n * TOURS_PAR_LOT_MAX)
-      return refus(
-        `plafond de ${t} tours : ${TOURS_PAR_LOT_MAX} par lot au plus (${n * TOURS_PAR_LOT_MAX}).`
-      )
-    // Refus, plus un simple avertissement : les chefs lisaient « 2 par lot » et donnaient 2 pour
-    // tout le plan (2 tours pour 5 lots ; 3 pour 6). Le budget épuisé
-    // faisait partir les lots UN PAR UN puis arrêtait le plan à mi-chemin.
-    if (t < n)
-      return refus(
-        `plafond de ${t} tours pour ${n} lots : plafondTours est le TOTAL du plan, pas un nombre par lot — mets au moins ${n} (un tour par lot), ou omets-le (défaut ${n * TOURS_PAR_LOT_DEFAUT}).`
-      )
-    plafondTours = t
-  }
-  return { ok: true, parallele, plafondTours }
+  // Un chef qui a appris l'ancien champ l'envoie encore : le plan part, et le chef sait qu'il n'en
+  // tient pas compte.
+  if (plan.plafondTours !== undefined)
+    avertissements.push('« plafondTours » ignoré : un plan n’a plus de plafond de tours.')
+  return { ok: true, parallele }
 }
 
 function fichierCommun(a: LotLu | LotDuPlan, b: LotLu | LotDuPlan): string | undefined {
@@ -477,7 +457,9 @@ export function empreintePlan(plan: PlanLu): string {
   // Le parallélisme par défaut garde la clé d'avant le 2026-11-20 (défaut 3, aujourd'hui PARALLELE_MAX) :
   // sans cela, un second clic sur un plan déposé avant ce changement le relancerait.
   const parallele = plan.parallele === PARALLELE_MAX ? PARALLELE_DEFAUT_AVANT : plan.parallele
-  const champs: unknown[] = [plan.titre, parallele, plan.plafondTours, lots]
+  // L'ancien plafond par défaut reste à sa place, pour la même raison : le plafond n'existe plus
+  // depuis le 2026-12-19, et un plan déposé avant sans plafond choisi garde ainsi sa clé.
+  const champs: unknown[] = [plan.titre, parallele, plan.lots.length * TOURS_PAR_LOT_AVANT, lots]
   if (plan.contexte) champs.push(plan.contexte)
   const texte = JSON.stringify(champs)
   let h = 0x811c9dc5
@@ -498,7 +480,6 @@ export function creerPlan(
     cle: empreintePlan(lu),
     titre: lu.titre,
     parallele: lu.parallele,
-    plafondTours: lu.plafondTours,
     toursLances: 0,
     statut: 'attente-accord',
     avertissements: opts.avertissements ?? [],
@@ -617,19 +598,14 @@ function refusDecisionsPleines(decisions: readonly DecisionDuPlan[]): string {
 }
 
 /** Statuts où le chef peut ajouter des lots : le plan tourne, attend une relance, ou vient de finir. */
-const AJOUT_PERMIS: ReadonlySet<StatutDuPlan> = new Set([
-  'en-cours',
-  'bloque',
-  'termine',
-  'plafond-atteint'
-])
+const AJOUT_PERMIS: ReadonlySet<StatutDuPlan> = new Set(['en-cours', 'bloque', 'termine'])
 
 /**
  * AJOUTER DES LOTS À UN PLAN LANCÉ — le coordinateur des « Projects » de Claude range
  * chaque nouvelle demande dans un thread existant ou nouveau ; ici, une demande de l'utilisateur
  * qui prolonge le chantier rejoint le plan au lieu d'en exiger un second (refusé tant que le
  * premier tourne). Les nouveaux lots prennent les rangs suivants ; « apres » peut viser un lot déjà
- * là. Le plafond grandit de `TOURS_PAR_LOT_DEFAUT` par lot ajouté.
+ * là.
  */
 export function ajouterLots(
   plan: PlanDeLots,
@@ -643,7 +619,7 @@ export function ajouterLots(
   const ajout = lireAjout(plan, brut)
   if (!ajout.ok) return ajout
   const { bruts, lots } = ajout
-  // Un ajout donne des tours supplémentaires. Changer le titre ne doit pas racheter le même essai.
+  // Un ajout relance du travail : changer le titre ne doit pas racheter un lot refusé sans relance.
   const cibles = (lot: LotDuPlan | LotLu): string =>
     JSON.stringify([lot.demande, lot.fichiers.map(normaliserChemin).sort(), lot.branche, lot.base])
   const copie = plan.lots.find(
@@ -673,7 +649,6 @@ export function ajouterLots(
     jugementFinal: undefined,
     statut: 'en-cours',
     raison: undefined,
-    plafondTours: plan.plafondTours + nouveaux.length * TOURS_PAR_LOT_DEFAUT,
     lots: [
       ...plan.lots.map((l, i) =>
         attentes.parRang.has(l.rang) ? { ...l, apres: apresExistants[i] } : l

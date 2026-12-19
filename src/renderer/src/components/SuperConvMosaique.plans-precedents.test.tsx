@@ -22,7 +22,6 @@ const plan = (id: string, titre: string, lots: PlanDeLots['lots']): PlanDeLots =
   cle: id,
   titre,
   parallele: 1,
-  plafondTours: 6,
   toursLances: 2,
   statut: 'termine',
   avertissements: [],

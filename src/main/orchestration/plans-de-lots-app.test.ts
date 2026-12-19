@@ -117,7 +117,6 @@ describe('un plan enregistré avant les critères de réception', () => {
       cle: 'abc',
       creeLe: 10,
       parallele: 2,
-      plafondTours: 2,
       toursLances: 1,
       statut: 'en-cours',
       lots: [
@@ -548,7 +547,7 @@ describe('CoordinateurDesPlans — 4 lots, 2 en parallèle', () => {
     const b = banc()
     const motif = 'La mesure dépasse encore le seuil demandé.'
     await b.coord.outil('conv-1', {
-      plan: { ...plan4, lots: [plan4.lots[0], { ...plan4.lots[1], apres: [1] }], plafondTours: 8 }
+      plan: { ...plan4, lots: [plan4.lots[0], { ...plan4.lots[1], apres: [1] }] }
     })
     for (let i = 0; i < 2; i++) {
       await b.coord.surFinDeTour('conv-100', { ok: true })
@@ -754,7 +753,7 @@ describe('CoordinateurDesPlans — outil du chat et redémarrage', () => {
 
   /*
    * Lot 3 : l'utilisateur relance au bouton du tableau, qui nomme le plan qu'il voit.
-   * Même règle que l'agent : le lot repart dans SON fil et compte un tour du plafond.
+   * Même règle que l'agent : le lot repart dans SON fil et compte un tour.
    */
   it('relance par l’utilisateur (plan nommé) : le lot repart dans son fil et compte un tour', async () => {
     const b = banc()
@@ -777,13 +776,9 @@ describe('CoordinateurDesPlans — outil du chat et redémarrage', () => {
     expect(b.lancements.filter((l) => l.fil === 'conv-100')).toHaveLength(2)
   })
 
-  it('relance par l’utilisateur refusée : plan d’un autre fil, ou plafond de tours épuisé', async () => {
+  it('relance par l’utilisateur : refusée pour un autre fil, permise au-delà de l’ancien plafond', async () => {
     const b = banc()
-    const a = b.coord.deposer('conv-1', {
-      ...plan4,
-      plafondTours: 2,
-      lots: plan4.lots.slice(0, 2)
-    })
+    const a = b.coord.deposer('conv-1', { ...plan4, lots: plan4.lots.slice(0, 2) })
     if (!a.ok) throw new Error(a.erreur)
     await b.coord.accepter('conv-1', a.plan.id)
     await b.coord.surFinDeTour('conv-100', { ok: false, erreur: 'build rouge' })
@@ -791,16 +786,60 @@ describe('CoordinateurDesPlans — outil du chat et redémarrage', () => {
     // Un tableau périmé ou un autre fil ne relance pas le lot d'un plan qui n'est pas le sien.
     const ailleurs = await b.coord.relancer('conv-2', 1, a.plan.id)
     expect(ailleurs).toMatchObject({ ok: false, erreur: expect.stringMatching(/inconnu/) })
-    const epuise = await b.coord.relancer('conv-1', 1, a.plan.id)
-    expect(epuise).toMatchObject({ ok: false, erreur: expect.stringMatching(/plafond de 2 tours/) })
-    const lancesAvant = b.lancements.filter((l) => l.fil === 'conv-100')
-    expect(lancesAvant).toHaveLength(1)
+    expect(b.lancements.filter((l) => l.fil === 'conv-100')).toHaveLength(1)
     expect(b.coord.plans()[0].lots[0].etat).toBe('echec')
+    // 2 tours pour 2 lots : l'ancien plafond donné à 2 refusait cette relance.
+    expect(b.coord.plans()[0].toursLances).toBe(2)
+    const relance = await b.coord.relancer('conv-1', 1, a.plan.id)
+    expect(relance.ok).toBe(true)
+    expect(b.lancements.filter((l) => l.fil === 'conv-100')).toHaveLength(2)
+    expect(b.coord.plans()[0]).toMatchObject({ toursLances: 3, lots: [{ etat: 'en-cours' }, {}] })
   })
 
   it('un fichier de plans illisible ne bloque pas le démarrage', () => {
     const b = banc({ contenu: '{pas du json' })
     expect(b.coord.plans()).toEqual([])
+  })
+
+  /*
+   * Plafond de tours retiré (2026-12-19) : un plan enregistré avant, sur ce poste ou dans le paquet
+   * d'un poste pas encore à jour, porte encore `plafondTours`, et peut-être « plafond atteint ».
+   */
+  const auPlafond = {
+    id: 'plan-ancien',
+    chef: 'conv-1',
+    cle: 'abc',
+    titre: 'Ancien',
+    creeLe: 10,
+    parallele: 2,
+    plafondTours: 2,
+    toursAccordes: 1,
+    toursLances: 2,
+    statut: 'plafond-atteint',
+    raison: 'plafond de 2 tours atteint : 1 lot restant.',
+    avertissements: [],
+    lots: [
+      { rang: 1, titre: 'A', demande: 'Lire', fichiers: [], etat: 'fait', fil: 'conv-99' },
+      { rang: 2, titre: 'B', demande: 'Écrire', fichiers: [], etat: 'a-faire' }
+    ]
+  }
+
+  it('un plan enregistré au plafond se recharge « arrêté », sans plafond, et « Reprendre » le relance', async () => {
+    const b = banc({ contenu: JSON.stringify({ version: 1, plans: [auPlafond] }) })
+    expect(b.coord.plans()[0]).toMatchObject({ statut: 'arrete', toursLances: 2 })
+    expect(b.stockage.contenu).not.toMatch(/plafondTours|toursAccordes|plafond-atteint/)
+    expect(b.lancements).toEqual([])
+    const repris = await b.coord.reprendre('conv-1', 'plan-ancien')
+    expect(repris.ok).toBe(true)
+    expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100'])
+    expect(b.coord.plans()[0]).toMatchObject({ statut: 'en-cours', toursLances: 3 })
+  })
+
+  it('le plan d’un paquet venu d’un poste pas à jour s’importe, même arrêté au plafond', () => {
+    const b = banc()
+    const pose = b.coord.importer(auPlafond as unknown as Parameters<Banc['coord']['importer']>[0])
+    expect(pose).toMatchObject({ id: 'plan-ancien', statut: 'arrete', toursLances: 2 })
+    expect(pose).not.toHaveProperty('plafondTours')
   })
 })
 
@@ -949,7 +988,8 @@ describe('CoordinateurDesPlans — décisions, ajouts, modèle et garde des lots
         ]
       })
     })) as { detail: string }
-    expect(r.detail).toMatch(/1 lot ajouté \(rang 3\), plafond porté à 6 tours/)
+    expect(r.detail).toMatch(/1 lot ajouté \(rang 3\)\./)
+    expect(r.detail).not.toMatch(/plafond/)
     const plan = b.coord.plans()[0]
     expect(plan.lots[2]).toMatchObject({ rang: 3, etat: 'a-faire', apres: [1] })
     // Il attend le lot 1 : sa fin ne suffit pas, il part à la réception du chef.
@@ -1055,14 +1095,13 @@ describe('CoordinateurDesPlans — décisions, ajouts, modèle et garde des lots
   const ordre =
     'Ordre de conv-1 (message msg-1, écrit par l’agent de ce fil) :\n\nle module s’appelle carte.ts'
 
-  it('après un refus, le dernier tour reste disponible pour la réponse même après redémarrage', async () => {
+  it('après un refus, la réponse du chef relance le lot même après redémarrage', async () => {
     const b = banc()
     await bloque(b)
     const plan = b.coord.plans()[0]
     const refus = 'Attendre le contrôle déjà programmé avant de reprendre.'
     const sauvegarde = {
       ...plan,
-      plafondTours: 12,
       toursLances: 11,
       lots: [
         { ...plan.lots[0], refus },
@@ -1254,31 +1293,29 @@ describe('CoordinateurDesPlans — décisions, ajouts, modèle et garde des lots
     expect(b.coord.plans()[0]).toEqual(plan)
   })
 
-  it('plafond de tours épuisé : l’ordre ne relance pas le lot, la raison remonte', async () => {
+  it('au-delà de l’ancien plafond, l’ordre du chef relance encore le lot qui l’attend', async () => {
     const b = banc()
-    await b.coord.outil('conv-1', { plan: plan2({ plafondTours: 2 }) })
+    await b.coord.outil('conv-1', { plan: plan2() })
     await b.coord.surFinDeTour('conv-100', {
       ok: true,
       texte: '⛔ Bloqué : j’attends la réponse du chef'
     })
+    // 2 tours pour 2 lots : un plafond donné à 2 refusait cet ordre.
     expect(b.coord.plans()[0].toursLances).toBe(2)
     let appele = false
     const r = await b.coord.lancerParOrdre('conv-1', 'conv-100', ordre, async () => {
       appele = true
       return { ok: true }
     })
-    expect(appele).toBe(false)
-    expect(r).toMatchObject({
-      ok: false,
-      error: expect.stringMatching(/lot 1 .*plafond de 2 tours atteint/)
-    })
-    expect(b.coord.plans()[0].lots[0].etat).toBe('attend-chef')
+    expect(appele).toBe(true)
+    expect(r).toMatchObject({ ok: true })
+    expect(b.coord.plans()[0]).toMatchObject({ toursLances: 3, lots: [{ etat: 'en-cours' }, {}] })
   })
 
   /*
    * 2026-10-29, demande de l'utilisateur : une relance compte un tour AVANT de lancer
-   * (la place est réservée). Si le tour ne démarre pas, ce tour n'a rien coûté : il est rendu au
-   * plafond, que la relance vienne du chef, de l'utilisateur ou d'un ordre.
+   * (la place est réservée). Si le tour ne démarre pas, ce tour n'a rien coûté : il est décompté,
+   * que la relance vienne du chef, de l'utilisateur ou d'un ordre.
    */
   const bancARefus = (): { b: Banc; refuser: (oui: boolean) => void } => {
     let refus = false
@@ -1295,7 +1332,7 @@ describe('CoordinateurDesPlans — décisions, ajouts, modèle et garde des lots
     return b.coord.plans()[0].toursLances
   }
 
-  it('relance du chef qui ne démarre pas : lot en échec, tour rendu au plafond', async () => {
+  it('relance du chef qui ne démarre pas : lot en échec, tour décompté', async () => {
     const { b, refuser } = bancARefus()
     const tours = await enEchec(b)
     refuser(true)

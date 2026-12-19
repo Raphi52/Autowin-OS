@@ -25,7 +25,6 @@ function plan(lots: LotDuPlan[]): PlanDeLots {
     cle: 'k',
     titre: 'Plan',
     parallele: 3,
-    plafondTours: 10,
     toursLances: 4,
     statut: 'en-cours',
     avertissements: [],

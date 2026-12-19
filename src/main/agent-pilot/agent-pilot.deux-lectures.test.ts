@@ -383,7 +383,6 @@ describe('le jumeau : sans double lecture, rien ne change', () => {
     cle: 'cle',
     titre: 'Traduction',
     parallele: 1,
-    plafondTours: 2,
     toursLances: 1,
     statut: 'en-cours',
     avertissements: [],

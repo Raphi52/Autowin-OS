@@ -25,7 +25,6 @@ const PREUVE =
 const planDeDeux = () => ({
   titre: 'Kaizen',
   parallele: 1,
-  plafondTours: 3,
   lots: [
     {
       titre: 'Cause A',
