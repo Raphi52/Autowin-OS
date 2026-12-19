@@ -2024,3 +2024,204 @@ describe('Conseil dans le véritable champ du chat', () => {
     expect(chat.textarea().value).toBe('/council Avis ?')
   })
 })
+
+describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
+  const resultat = 'Conclusion unique B'
+  const temoin = 'Repère A'
+  const fenetre = (id: string) => `[data-conv-id="${id}"]`
+  const textes = (id: string) =>
+    Array.from(chat.container.querySelectorAll(`${fenetre(id)} .msg-body`), (e) => e.textContent)
+  const selection = () =>
+    chat.container
+      .querySelector('[data-testid="chat-view"]')
+      ?.getAttribute('data-active-conversation-id')
+
+  async function recharger(
+    actif: string,
+    avecHistorique: boolean,
+    ouvertureB?: Promise<Record<string, unknown>>
+  ) {
+    localStorage.setItem('autowin.chat.conversationsViewMode', 'mosaic')
+    localStorage.setItem('autowin.chat.mosaicOpenIds', '["A","B"]')
+    const controle = Promise.withResolvers<unknown>()
+    const envoi = vi.fn().mockReturnValue(Promise.withResolvers<unknown>().promise)
+    const avant = avecHistorique ? historique : []
+    let messages: unknown[] = avant
+    const fil = (id: string) =>
+      conversation(id, id === 'A' ? [{ role: 'user', content: temoin }] : messages)
+    const lire = vi.fn(async (id: string) => fil(id))
+    const options = {
+      conversations: vi.fn(async () => [fil('A'), fil('B')]),
+      conversation: lire,
+      models: vi.fn(async () => catalogue),
+      roles: vi.fn(async () => ({ orchestrator: compatibles[3] })),
+      providerStatus: vi.fn(async () => connexions),
+      modelesCouncil: vi.fn(async () => compatibles),
+      pilotChatActive: vi.fn(async (id: string, t?: string) =>
+        t ? controle.promise : { active: id === 'B' && messages !== avant }
+      ),
+      appState: vi.fn(async () => ({ activeConversationId: actif }))
+    }
+    chat = await mountChat(chatApi({ ...options, pilotChat: envoi }))
+    const champ = chat.container.querySelector(`${fenetre('B')} textarea`)!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+        champ,
+        saisie
+      )
+      champ.dispatchEvent(new Event('input', { bubbles: true }))
+      await attendreCloture()
+    })
+    await chat.click(`${fenetre('B')} .council-envoi`)
+    expect(envoi).toHaveBeenCalledTimes(1)
+    expect(envoi.mock.calls[0][1]).toBe('B')
+    const tentative = envoi.mock.calls[0][0].at(-1).tentativeCouncil
+    expect(tentative).toBeTruthy()
+    await chat.unmount()
+    expect(lireBrouillonsComplets().get('B')?.attente?.[0]?.turnId).toBe(tentative)
+
+    type Ecouteur = (e: Record<string, unknown>) => void
+    const app = new Set<Ecouteur>()
+    let pilote!: Ecouteur
+    const relance = vi.fn()
+    if (ouvertureB) lire.mockImplementation(async (id) => (id === 'B' ? ouvertureB : fil(id)))
+    chat = await mountChat(
+      chatApi({
+        ...options,
+        pilotChat: relance,
+        onAppEvent: (f: Ecouteur) => {
+          app.add(f)
+          return () => app.delete(f)
+        },
+        onPilotEvent: (f: Ecouteur) => {
+          pilote = f
+          return vi.fn()
+        }
+      })
+    )
+    await act(attendreCloture)
+    const precedent = avant.map((m) => m.content)
+    expect(selection()).toBe(actif)
+    expect(textes('A')).toEqual([temoin])
+    expect(textes('B')).toEqual(precedent)
+    const cible = chat.container.querySelector<HTMLTextAreaElement>(`${fenetre(actif)} textarea`)!
+    cible.focus()
+    if (ouvertureB) {
+      expect(lire).toHaveBeenCalledWith('B')
+      lire.mockImplementation(async (id) => fil(id))
+    }
+    lire.mockClear()
+    const actualiser = () => app.forEach((f) => f({ type: 'refresh', scope: 'chat', convId: 'B' }))
+    const publier = (kind: string, text: string) =>
+      pilote({ kind, text, conversationId: 'B', turnId: 'tour-B', streamId: 's1' })
+    function enregistrer(fini: boolean) {
+      const content = fini ? resultat : 'Avis en cours'
+      messages = [
+        ...avant,
+        { role: 'user', content: saisie },
+        {
+          role: 'assistant',
+          turnId: 'tour-B',
+          runtime: { tentativeCouncil: tentative },
+          status: fini ? 'completed' : 'streaming',
+          content,
+          parts: [{ kind: 'text', text: content }]
+        }
+      ]
+    }
+    async function inscrire() {
+      await act(async () => {
+        enregistrer(false)
+        actualiser()
+        controle.resolve({ active: true, enregistre: true, etatConseil: 'en-cours' })
+        await attendreCloture()
+      })
+    }
+    async function conclure() {
+      await act(async () => {
+        publier('provider-status', 'Trois avis')
+        publier('delta', resultat)
+        await attendreCloture()
+      })
+      await act(async () => {
+        enregistrer(true)
+        publier('done', resultat)
+        actualiser()
+        await attendreCloture()
+      })
+      expect(relance).not.toHaveBeenCalled()
+      expect(selection()).toBe(actif)
+      expect(document.activeElement).toBe(cible)
+      expect(textes('A')).toEqual([temoin])
+      expect(textes('B')).toEqual([...precedent, saisie, resultat])
+    }
+    return { inscrire, conclure, lire, fil, precedent, publier, controle }
+  }
+
+  it.each([
+    { actif: 'B', passe: false },
+    { actif: 'A', passe: false },
+    { actif: 'A', passe: true }
+  ])(
+    'inscription puis synthèse unique, $actif actif, historique = $passe',
+    async ({ actif, passe }) => {
+      const { inscrire, conclure, precedent, lire } = await recharger(actif, passe)
+      await inscrire()
+      expect.soft(textes('B')).toEqual([...precedent, saisie, 'Avis en cours'])
+      await conclure()
+      expect(lire).not.toHaveBeenCalledWith('A')
+    }
+  )
+
+  it('une lecture en retard ne remplace ni la synthèse ni la réponse précédente', async () => {
+    const { inscrire, conclure, lire, fil, precedent } = await recharger('A', true)
+    const lecture = Promise.withResolvers<Record<string, unknown>>()
+    lire.mockReturnValueOnce(lecture.promise)
+    await inscrire()
+    const ancien = fil('B')
+    expect.soft(lire).toHaveBeenCalledWith('B')
+    await conclure()
+    await act(async () => {
+      lecture.resolve(ancien)
+      await attendreCloture()
+    })
+    expect(textes('B')).toEqual([...precedent, saisie, resultat])
+  })
+
+  it('rattache la question au texte reçu pendant la lecture sans le remplacer', async () => {
+    const { inscrire, lire, fil, publier } = await recharger('A', false)
+    const lecture = Promise.withResolvers<Record<string, unknown>>()
+    lire.mockReturnValueOnce(lecture.promise)
+    await inscrire()
+    await act(async () => {
+      publier('delta', 'Avis plus récent')
+      await attendreCloture()
+      lecture.resolve(fil('B'))
+      await attendreCloture()
+    })
+    expect(textes('B')).toEqual([saisie, 'Avis plus récent'])
+  })
+
+  it('une confirmation retardée après la fin ne remet pas B en cours', async () => {
+    const { conclure, controle } = await recharger('A', false)
+    await conclure()
+    await act(async () => {
+      controle.resolve({ active: true, enregistre: true, etatConseil: 'en-cours' })
+      await attendreCloture()
+    })
+    expect(chat.container.querySelector(`${fenetre('B')} .composer-stop`)).toBeNull()
+    expect(textes('B')).toEqual([saisie, resultat])
+  })
+
+  it('le retour tardif de la fenêtre vide ne masque pas le conseil inscrit', async () => {
+    const ouverture = Promise.withResolvers<Record<string, unknown>>()
+    const { inscrire, conclure } = await recharger('A', false, ouverture.promise)
+    await inscrire()
+    await act(async () => {
+      ouverture.resolve(conversation('B'))
+      await attendreCloture()
+    })
+    expect(textes('B')).toEqual([saisie, 'Avis en cours'])
+    await conclure()
+  })
+})

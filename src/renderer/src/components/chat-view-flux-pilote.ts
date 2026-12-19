@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import {
   createLiveRunDeltaBatcher,
   fondreLotDEvenementsPilote,
@@ -27,6 +27,8 @@ export type FluxDuPiloteCtx = {
   busyConversationsRef: React.RefObject<Set<string>>
   compactionAutoRef: React.RefObject<Set<string>>
   compactionEnAttenteRef: React.RefObject<Set<string>>
+  conseilRepris: (fil: string) => string | undefined
+  cloreConseilRepris: (fil: string, tentative: string, succes: boolean) => void
   dernierMessageUtilisateurDe: (conversationId: string) => string | undefined
   lancerCompactionAuto: (conversationId: string) => void
   liveMessagesRef: React.RefObject<Map<string, import('./chat-view-types').Msg[]>>
@@ -83,11 +85,54 @@ function avecHistoriqueDuTour(fil: Msg[], messages: MessageStocke[]): Msg[] {
   return completerAvecHistorique(historique, adopterLeTourPersiste(duStore, fil))
 }
 
-async function amorcerTourRecu(
-  { liveMessagesRef, publierFil }: Pick<FluxDuPiloteCtx, 'liveMessagesRef' | 'publierFil'>,
+type FilDuPilote = Pick<FluxDuPiloteCtx, 'liveMessagesRef' | 'publierFil'>
+
+/** Une tentative identifie la paire enregistrée, même si deux questions sont identiques.
+ * La lecture ne sélectionne aucun fil. Le direct peut avoir devancé la lecture de la question. */
+export async function relireConseil(
+  { liveMessagesRef, publierFil }: FilDuPilote,
+  id: string,
+  tentative: string,
+  fin?: PilotEvent
+): Promise<void> {
+  const avant = liveMessagesRef.current.get(id)
+  let detail
+  try {
+    detail = (await window.api.conversation(id)) as {
+      id: string
+      messages?: MessageStocke[]
+    } | null
+  } catch (erreur) {
+    traceSilentFailure('relecture-conseil', erreur)
+    return
+  }
+  if (detail?.id !== id || !detail.messages) return
+  const reponse = detail.messages.at(-1)
+  if (reponse?.role !== 'assistant' || reponse.runtime?.tentativeCouncil !== tentative) return
+  if (fin && (reponse.status === 'streaming' || (fin.turnId && reponse.turnId !== fin.turnId)))
+    return
+  const courant = liveMessagesRef.current.get(id)
+  const bulle = courant?.at(-1)
+  const fil = hydraterFilStocke(detail.messages)
+  if (courant !== avant || (!fin && bulle?.role === 'assistant' && bulle.origineEnAttente)) {
+    if (bulle?.role !== 'assistant' || !bulle.turnId || bulle.turnId !== reponse.turnId) return
+    if (bulle.done || fin) return
+    fil[fil.length - 1] = {
+      ...fil[fil.length - 1],
+      ...bulle,
+      tentativeCouncil: tentative,
+      origineEnAttente: false
+    }
+  }
+  liveMessagesRef.current.set(id, fil)
+  publierFil(id, fil)
+}
+
+function amorcerBulle(
+  { liveMessagesRef, publierFil }: FilDuPilote,
   id: string,
   tour?: string
-): Promise<void> {
+): Msg[] | undefined {
   const cache = liveMessagesRef.current.get(id)
   const fil = cache ?? []
   if (!fil.some((m) => m.role === 'assistant' && !m.done)) {
@@ -105,6 +150,12 @@ async function amorcerTourRecu(
     liveMessagesRef.current.set(id, amorce)
     publierFil(id, amorce)
   }
+  return cache
+}
+
+async function amorcerTourRecu(ctx: FilDuPilote, id: string, tour?: string): Promise<void> {
+  const { liveMessagesRef, publierFil } = ctx
+  const cache = amorcerBulle(ctx, id, tour)
   if (cache && !tour) return
   const detail = (await window.api.conversation(id)) as { messages?: MessageStocke[] } | null
   const messages = detail?.messages ?? []
@@ -118,6 +169,8 @@ async function amorcerTourRecu(
 }
 
 export function useFluxDuPilote(ctx: FluxDuPiloteCtx): void {
+  const conseilRepris = useEffectEvent(ctx.conseilRepris)
+  const cloreConseilRepris = useEffectEvent(ctx.cloreConseilRepris)
   const {
     busyConversationsRef,
     compactionAutoRef,
@@ -188,6 +241,14 @@ export function useFluxDuPilote(ctx: FluxDuPiloteCtx): void {
       const e = raw as PilotEvent
       const conversationId = e.conversationId
       if (!conversationId) return
+      const tentative = conseilRepris(conversationId)
+      if (tentative) {
+        const fin = liveMessagesRef.current.get(conversationId)?.at(-1)
+        // Occupé dès le montage ne signifie pas que la dernière bulle est celle du conseil.
+        if (fin?.role === 'assistant' && fin.tentativeCouncil === tentative) {
+          if (fin.turnId && e.turnId && fin.turnId !== e.turnId) return
+        } else if (e.turnId) amorcerBulle({ liveMessagesRef, publierFil }, conversationId, e.turnId)
+      }
       // TOUR INITIÉ CÔTÉ MAIN (scout de veille, tâche planifiée) : la vue ne l'a pas lancé, donc il
       // n'est pas dans `busyConversationsRef` — et ses événements étaient JETÉS : la conversation
       // s'ouvrait sur un panneau vide pendant que l'agent travaillait (mesuré le 14/08).
@@ -200,7 +261,10 @@ export function useFluxDuPilote(ctx: FluxDuPiloteCtx): void {
           (erreur: unknown) => traceSilentFailure('amorce-tour', erreur)
         )
       }
-      if (e.kind === 'done' || e.kind === 'error') setConversationBusy(conversationId, false)
+      const finConseil =
+        tentative && (e.kind === 'done' || e.kind === 'error' || e.kind === 'cancellation')
+      if (!finConseil && (e.kind === 'done' || e.kind === 'error'))
+        setConversationBusy(conversationId, false)
       /*
       OCCUPATION EN COURS DE TOUR. Jauge et detail ne changeaient qu'au `done` : pendant un tour
       lance a 19:46, le panneau disait encore « mesure a 19:40 » a 20 h, chiffres du tour d'avant.
@@ -305,6 +369,13 @@ export function useFluxDuPilote(ctx: FluxDuPiloteCtx): void {
           ? porteLActionOuverte(e.actionId, e.turnId)
           : undefined
       )
+      if (finConseil) {
+        // Le pilote enregistre avant de diffuser. Rendre la synthèse exacte avant que
+        // le départ de la suite n'ajoute une autre demande en fin de fil.
+        void relireConseil({ liveMessagesRef, publierFil }, conversationId, tentative, e).then(() =>
+          cloreConseilRepris(conversationId, tentative, e.kind === 'done')
+        )
+      }
     })
     return () => {
       // `cancel` et non `flush` : poser un état sur une vue démontée n'aide personne, et le fil

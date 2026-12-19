@@ -86,7 +86,7 @@ import { useToursEtEnvoi } from './chat-view-envoi'
 import { useListeDesConversations } from './chat-view-liste'
 import { useRenduMosaique } from './chat-view-mosaique'
 import { useRepriseDeLecture } from './chat-view-defilement'
-import { useFluxDuPilote } from './chat-view-flux-pilote'
+import { relireConseil, useFluxDuPilote } from './chat-view-flux-pilote'
 import { fermerDans, ouvrirDans } from './panneau-outil'
 import { MenuBrancheDuFil, MenuConversation, MenuDossierConversation } from './chat-view-menus'
 import { PanneauDesConversations } from './chat-view-panneau-liste'
@@ -883,9 +883,30 @@ export function ChatView({
       teteRetenueParLeVerrou
     }
   }
+  function conseilRepris(fil: string): string | undefined {
+    const tentative = initiaux.reprises.get(fil)
+    if (!tentative || tentative !== tentativesRef.current.get(fil)) return
+    return mosaicIdsRef.current.includes(fil) ? tentative : undefined
+  }
+  function cloreConseilRepris(fil: string, tentative: string, succes: boolean): void {
+    if (!vueMonteeRef.current || tentativesRef.current.get(fil) !== tentative) return
+    // La fin enregistrée peut devancer la confirmation de départ. Cette dernière
+    // ne doit plus réarmer Stop ni retenir la suite après la synthèse.
+    if (aVerifierRef.current.has(fil)) {
+      const fin = liveMessagesRef.current.get(fil)?.at(-1)
+      if (fin?.role !== 'assistant' || !fin.done || fin.tentativeCouncil !== tentative) return
+      aVerifierRef.current.delete(fil)
+    }
+    if (!succes) signalerConseil(fil, false, tentative)
+    setConversationBusy(fil, false)
+  }
   function retablirConseil(fil: string, tentative: string, etat: EtatTour): void {
     if (aVerifierRef.current.get(fil) !== tentative) return
     aVerifierRef.current.delete(fil)
+    const lecture =
+      etat.enregistre && etat.etatConseil !== 'remplace' && conseilRepris(fil)
+        ? relireConseil({ liveMessagesRef, publierFil }, fil, tentative)
+        : undefined
     const enCours =
       etat.active && etat.enregistre && (!etat.etatConseil || etat.etatConseil === 'en-cours')
     if (enCours) {
@@ -894,6 +915,10 @@ export function ChatView({
       return
     }
     const termine = !etat.active && etat.etatConseil === 'termine'
+    if (termine && lecture) {
+      void lecture.then(() => cloreConseilRepris(fil, tentative, true))
+      return
+    }
     if (!termine) signalerConseil(fil, false, tentative)
     setConversationBusy(fil, etat.active)
     if (termine) drainerApresVerrou(fil)
@@ -1041,6 +1066,7 @@ export function ChatView({
     return {
       activeRef,
       busyConversationsRef,
+      conseilRepris,
       convsRef,
       enqueueMessage,
       liveMessagesRef,
@@ -1407,6 +1433,8 @@ export function ChatView({
   }, [isActive, refreshRuntimeIdentity])
   useFluxDuPilote({
     busyConversationsRef, compactionAutoRef, compactionEnAttenteRef, dernierMessageUtilisateurDe,
+    conseilRepris,
+    cloreConseilRepris,
     lancerCompactionAuto, liveMessagesRef, patchLast, pilotFlushRef, publierFil,
     rebaseDirectiveReceiptsAfterStreamReset, setContextesStatiques, setContextGauges,
     setConversationBusy

@@ -35,6 +35,7 @@ import type { HypotheseDeCadrage } from '../../../shared/cadrage-confiance'
 export type MontageCtx = {
   activeRef: React.RefObject<string | null>
   busyConversationsRef: React.RefObject<Set<string>>
+  conseilRepris?: (fil: string) => string | undefined
   convsRef: React.RefObject<Conv[]>
   enqueueMessage: (
     id: string,
@@ -385,6 +386,9 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
     if (e.scope === 'integrations') window.dispatchEvent(new CustomEvent(INTEGRATIONS_A_RELIRE))
     if (refreshesActiveConversation(e, activeRef.current)) {
       const id = activeRef.current!
+      // L'inscription du conseil repris relit déjà sa fenêtre. Ne pas retirer entre-temps
+      // la bulle qui reçoit les avis, même si cette fenêtre est aussi le fil actif.
+      if (ctx.conseilRepris?.(id)) return
       // Le fil affiché est GARDÉ comme repli : la relecture qui suit peut rendre un fil vide
       // (tour en vol non persisté) et effacerait sinon la conversation à l'écran.
       const filAffiche = liveMessagesRef.current.get(id)

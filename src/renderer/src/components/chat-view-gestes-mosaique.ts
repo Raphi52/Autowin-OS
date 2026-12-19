@@ -66,14 +66,19 @@ export async function ouvrirDansMosaique(ctx: GestesMosaiqueCtx, id: string): Pr
     setMosaicFils((courant) => ({ ...courant, [id]: cache }))
     return
   }
+  let detail: Conv | null
   try {
-    const detail = (await window.api.conversation(id)) as Conv | null
-    const fil = hydraterFilStocke(detail?.messages ?? [])
-    liveMessagesRef.current.set(id, fil)
-    setMosaicFils((courant) => ({ ...courant, [id]: fil }))
+    detail = (await window.api.conversation(id)) as Conv | null
   } catch {
-    setMosaicFils((courant) => ({ ...courant, [id]: [] }))
+    const actuel = liveMessagesRef.current.get(id)
+    setMosaicFils((courant) => ({ ...courant, [id]: actuel ?? [] }))
+    return
   }
+  // L'inscription du conseil peut avoir rempli le cache pendant la lecture de la fenêtre vide.
+  const actuel = liveMessagesRef.current.get(id)
+  const fil = actuel?.length ? actuel : hydraterFilStocke(detail?.messages ?? [])
+  liveMessagesRef.current.set(id, fil)
+  setMosaicFils((courant) => ({ ...courant, [id]: fil }))
 }
 
 /**
