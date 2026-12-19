@@ -247,6 +247,7 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
     // redessine sa saisie que quand `signatureComposerMosaique` (qui porte `draftsVersion`) change.
     const brouillon = getComposerDraft(id)
     const avecConseil =
+      brouillon.suiteCouncil ||
       questionCouncil(brouillon.input) !== undefined ||
       ctx.conseilsEnAttente?.some((c) => c.fil === id)
     const fichiers = brouillon.attachments

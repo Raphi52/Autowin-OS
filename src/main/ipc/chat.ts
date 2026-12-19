@@ -21,6 +21,7 @@ import {
   type RunPilotChat
 } from '../chat/run-pilot-chat'
 import { catalogueCouncil, viseCouncil } from '../chat/council-tour'
+import { estTentativeCouncil } from '../../shared/council'
 import { creerAvisAvantTour } from '../chat/avis-avant-tour'
 import { buildContinuationProviderHistory } from '../chat/chat-continuation'
 import { type SuiviDuPlan } from '../runs/relaunch-resumable-run'
@@ -76,18 +77,55 @@ import type {
 export function enregistrerEnvoiChat(
   activeChatTurns: ContexteIpcChat['activeChatTurns'],
   runPilotChat: RunPilotChat
-): void {
+): {
+  attendre: (fil: string, tentative: string) => Promise<string | undefined>
+  inscrire: (fil: string, tentative: string) => void
+} {
+  // Le retour IPC initial disparaît avec la fenêtre. La nouvelle peut attendre cette
+  // même validation. Seuls les motifs récents restent en mémoire, jamais les questions.
+  const enCours = new Map<string, PromiseWithResolvers<string | undefined>>()
+  const motifs = new Map<string, string>()
+  function terminer(cle: string, motif?: string): void {
+    if (motif) {
+      motifs.set(cle, motif.slice(0, 8000))
+      if (motifs.size > 128) motifs.delete(motifs.keys().next().value!)
+    }
+    enCours.get(cle)?.resolve(motif)
+    enCours.delete(cle)
+  }
   ipcMain.handle('os:pilotChat', (event, messages, conversationId) => {
     assertTrustedRendererSender(event, 'PilotChat')
+    const tentative = Array.isArray(messages) && messages.at(-1)?.tentativeCouncil
+    const cle =
+      typeof conversationId === 'string' && estTentativeCouncil(tentative) && viseCouncil(messages)
+        ? tentative + conversationId
+        : undefined
     // L'écran peut encore ignorer le tour repris. Aucun deuxième appel sur sa session.
     if (typeof conversationId === 'string' && activeChatTurns.isRecovering(conversationId)) {
       const motif =
         'Un tour repris après le redémarrage tourne encore dans cette conversation : attends sa fin ou arrête-le avant d’envoyer un nouveau message.'
-      if (Array.isArray(messages) && viseCouncil(messages)) return refusCouncilNonEnregistre(motif)
+      if (Array.isArray(messages) && viseCouncil(messages)) {
+        if (cle) terminer(cle, motif)
+        return refusCouncilNonEnregistre(motif)
+      }
       throw new Error(motif)
     }
-    return runPilotChat(event.sender, messages, conversationId)
+    const tour = runPilotChat(event.sender, messages, conversationId)
+    if (cle) {
+      enCours.set(cle, Promise.withResolvers<string | undefined>())
+      void tour.then(
+        (r) => terminer(cle, r.councilNonEnregistre ? r.error : undefined),
+        (erreur: unknown) =>
+          terminer(cle, erreur instanceof Error ? erreur.message : String(erreur))
+      )
+    }
+    return tour
   })
+  return {
+    attendre: async (fil, tentative) =>
+      enCours.get(tentative + fil)?.promise ?? motifs.get(tentative + fil),
+    inscrire: (fil, tentative) => terminer(tentative + fil)
+  }
 }
 
 // Extrait tel quel d’index.ts (lot 5) : l’enregistrement des IPC du chat pesait ~3 500 lignes
@@ -211,6 +249,7 @@ export function registerChatIpc(ctx: ContexteIpcChat): SuiviDuPlan {
   const lancerTour = createRunPilotChat({
     os,
     modelesCouncil,
+    conseilInscrit: (fil, tentative) => suiviCouncil.inscrire(fil, tentative),
     pilot,
     bus,
     activeChatTurns,
@@ -280,7 +319,7 @@ export function registerChatIpc(ctx: ContexteIpcChat): SuiviDuPlan {
     dossierDesCopiesDeFil
   })
 
-  enregistrerEnvoiChat(activeChatTurns, runPilotChat)
+  const suiviCouncil = enregistrerEnvoiChat(activeChatTurns, runPilotChat)
   ipcMain.handle('os:pilotChat:resume', (event, rawConversationId: unknown) => {
     assertTrustedRendererSender(event, 'ResumePilotChat')
     const conversationId = guardString(rawConversationId, 'conversationId')
@@ -446,7 +485,7 @@ export function registerChatIpc(ctx: ContexteIpcChat): SuiviDuPlan {
     })
 
   // Arrêter, sonder ou orienter un tour en cours : src/main/ipc/chat-tour-en-cours.ts.
-  registerTourEnCoursIpc(ctx)
+  registerTourEnCoursIpc(ctx, suiviCouncil.attendre)
 
   // Runs, fiches, activité et traces d’un fil : src/main/ipc/chat-traces.ts.
   registerTracesIpc(ctx)

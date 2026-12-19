@@ -182,6 +182,9 @@ export const TEXTES_FR = {
   'council.doublon': 'Choisis trois modèles distincts.',
   'council.question': 'Écris ta question après /council.',
   'council.piecesJointes': 'Retire les pièces jointes pour réunir le conseil.',
+  'council.lecture':
+    'Lecture en cours. Attends la fin de la lecture puis retire les pièces jointes.',
+  'council.sauvegarde': 'Envoi suspendu. Impossible de sauvegarder le conseil sur ce poste.',
   'council.tropLongue': 'Raccourcis ta question à {limite} caractères maximum.',
   'saisie.ultrathink': 'réflexion poussée pour ce message',
   'saisie.ultrathink.titre':
@@ -859,6 +862,8 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'council.doublon': 'Choose three distinct models.',
   'council.question': 'Type your question after /council.',
   'council.piecesJointes': 'Remove attachments to convene the council.',
+  'council.lecture': 'Reading attachments. Wait for the files to load, then remove them.',
+  'council.sauvegarde': 'Sending paused. Unable to save the council request on this device.',
   'council.tropLongue': 'Shorten your question to {limite} characters or fewer.',
   'saisie.ultrathink': 'deeper thinking for this message',
   'saisie.ultrathink.titre':

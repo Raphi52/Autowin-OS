@@ -1,7 +1,7 @@
 /** Le cycle de vie du tour garde la réservation, la préparation, le choix du
  * pilote et la libération. Chaque invocation possède son journal et ses compteurs. */
 import { estCompteRenduLook } from '../../shared/decodage-image-codex'
-import type { MembreCouncil } from '../../shared/council'
+import { estTentativeCouncil, type MembreCouncil } from '../../shared/council'
 import { consulterCouncil, extraitCouncil, lireDemandeCouncil, viseCouncil } from './council-tour'
 import { emitToLiveWindows } from '../app/renderer-emit'
 import { BrowserWindow, type WebContents } from 'electron'
@@ -77,6 +77,7 @@ import {
 export type RunPilotChatDeps = {
   os: AutowinOS
   modelesCouncil?: (conversationId?: string) => Promise<MembreCouncil[]>
+  conseilInscrit?: (fil: string, tentative: string) => void
   pilot: AgentPilot
   bus: AppCommandBus
   activeChatTurns: ActiveChatTurns
@@ -130,6 +131,7 @@ export type RunPilotChat = (
     content: string
     attachments?: Message['attachments']
     council?: MembreCouncil[]
+    tentativeCouncil?: string
     automatique?: boolean
   }>,
   conversationId?: string,
@@ -394,12 +396,14 @@ function ouvrirMessage(
   last: Message | undefined,
   journal: JournalDuTour,
   continuation: boolean,
-  sender?: WebContents
+  sender?: WebContents,
+  tentativeCouncil?: string
 ): void {
   const runtimeDuTour = {
     provider: turnRuntimeBinding.provider,
     model: turnRuntimeBinding.model,
     reasoningEffort: turnRuntimeBinding.reasoningEffort,
+    ...(estTentativeCouncil(tentativeCouncil) && { tentativeCouncil }),
     // La fenêtre est le seul fait qui dit qu'une personne a ouvert ce tour : règles, tâches et
     // scout passent `undefined` (`index.ts`). Un tour repris (`recovery`) garde sa marque.
     ...(sender ? { ouvertDepuisLeChat: true as const } : {})
@@ -1124,9 +1128,13 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
             ? last.content
             : 'tour agent'
       )
-      ouvrirMessage(deps, contexte, last, journal, continuation, sender)
+      const tentativeCouncil = conseil ? messages.at(-1)?.tentativeCouncil : undefined
+      ouvrirMessage(deps, contexte, last, journal, continuation, sender, tentativeCouncil)
       messageOuvert = true
       if (conseil && conversationId) {
+        // La fenêtre rechargée peut trancher dès l'inscription, sans attendre les sept réponses.
+        if (estTentativeCouncil(tentativeCouncil))
+          deps.conseilInscrit?.(conversationId, tentativeCouncil)
         const resultat = await consulterCouncil(
           os,
           conseil,

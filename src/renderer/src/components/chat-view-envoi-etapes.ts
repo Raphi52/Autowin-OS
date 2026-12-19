@@ -7,6 +7,7 @@ import {
   type DecisionRepriseSurcharge
 } from '../../../shared/reprise-surcharge'
 import { signatureTour } from './chat-auto-mode'
+import { memoriserRefus } from './brouillons-persistes'
 import { pieceJointePasseePourLeFil } from './chat-attachments'
 import { resolveMentionsForSend, type MentionSources } from './chat-mentions'
 import { avancementDuFil } from './chat-view-boucle-auto'
@@ -306,6 +307,7 @@ type MessageEnvoye = {
   content: string
   attachments?: ChatAttachment[]
   council?: SendOptions['council']
+  tentativeCouncil?: string
   automatique?: boolean
 }
 
@@ -349,12 +351,14 @@ export function chargeDuTour(
   outgoingAttachments: ChatAttachment[],
   contenuOuSources: string | MentionSources,
   council?: SendOptions['council'],
-  automatique?: boolean
+  automatique?: boolean,
+  tentativeCouncil?: string
 ): MessageEnvoye[] {
   const payload = history.slice(0, -1).map(messageTransmis)
   const demande = payload[payload.length - 1]
   demande.attachments = outgoingAttachments
   if (council) demande.council = council
+  if (council && tentativeCouncil) demande.tentativeCouncil = tentativeCouncil
   if (automatique) demande.automatique = true
   // Mentions `@run:` / `@fichier:` : le fil garde le texte TAPÉ (lisible), le prompt ENVOYÉ porte
   // en plus le bloc de cibles résolues — désigner au lieu de décrire, sans polluer l'affichage.
@@ -460,6 +464,7 @@ function sansApercuCouncil(actuel: Msg[], precedents: Msg[], tentative: symbol):
 export function rendreCouncil(
   ctx: Pick<
     ToursEtEnvoiCtx,
+    | 'vueMonteeRef'
     | 'liveMessagesRef'
     | 'publierFil'
     | 'setConversationBusy'
@@ -472,6 +477,7 @@ export function rendreCouncil(
   precedents: Msg[],
   retour: {
     tentative: symbol
+    idEnvoi?: string
     tourActif: boolean
     saisie: string
     brouillon?: ComposerDraft
@@ -481,6 +487,7 @@ export function rendreCouncil(
   }
 ): void {
   const { tentative, tourActif, saisie, brouillon, membres, turnId, motif } = retour
+  if (!ctx.vueMonteeRef.current) return
   if (id !== NEW_DRAFT_KEY) {
     const actuel = ctx.liveMessagesRef.current.get(id)
     const fil = actuel ? sansApercuCouncil(actuel, precedents, tentative) : precedents
@@ -492,8 +499,13 @@ export function rendreCouncil(
     }
   }
   if (!membres) return
+  // Remplacer la place réservée en une écriture, même si la file est déjà pleine.
+  // La remise dans un champ libre la consommera avec l'identifiant définitif du refus.
+  if (retour.idEnvoi)
+    memoriserRefus({ fil: id, saisie, turnId, membres, motif }, undefined, retour.idEnvoi)
   if (
     brouillon?.input ||
+    brouillon?.lectures ||
     brouillon?.attachments.length ||
     ctx.composerDraftsRef.current.get(id) !== brouillon
   ) {

@@ -6,7 +6,7 @@ import {
   type OrchestratorModelGroup,
   type RuntimeModel
 } from './chat-view-model'
-import { CatalogueModelesContext } from './chat-view-outils'
+import { CatalogueModelesContext, NEW_DRAFT_KEY } from './chat-view-outils'
 import { ConseilsEnAttenteContext } from './chat-view-brouillons'
 import type { ComposerDraft } from './chat-view-types'
 import './Council.css'
@@ -16,7 +16,7 @@ const cle = ({ provider, model }: MembreCouncil): string => `${provider}/${model
 
 export function ConseilsEnAttente({
   fil,
-  champOccupe
+  champOccupe: texteOuPiece
 }: {
   fil: string
   champOccupe: boolean
@@ -27,6 +27,7 @@ export function ConseilsEnAttente({
   const aide = useId()
   const refus = attente?.refus.filter((c) => c.fil === fil)
   if (!attente || !refus?.length) return null
+  const champOccupe = texteOuPiece || attente.lectures.has(fil)
   return (
     <div className="council-attente">
       {refus.map((conseil) => (
@@ -129,6 +130,9 @@ export function Council({
 }: Props): React.JSX.Element {
   const { t, langue } = useTextesChatFil()
   const explication = useId()
+  const lectureEnCours = useContext(ConseilsEnAttenteContext)?.lectures.has(
+    conversationId ?? NEW_DRAFT_KEY
+  )
   const catalogue = useContext(CatalogueModelesContext)
   const [controle, setControle] = useState<Verification>()
   const { choix, refus: refusPrecedent } = conseil ?? {}
@@ -164,6 +168,7 @@ export function Council({
   )
 
   function motif(): string {
+    if (lectureEnCours) return t('council.lecture')
     if (avecPieceJointe) return t('council.piecesJointes')
     if (longueurQuestion > MAX_QUESTION_COUNCIL)
       return t('council.tropLongue', { limite: MAX_QUESTION_COUNCIL.toLocaleString(langue) })

@@ -3,6 +3,16 @@ export type MembreCouncil = { provider: string; model: string }
 
 export const MAX_QUESTION_COUNCIL = 8_000
 
+/** Corrélation locale uniquement. Le processus principal reste seul à nommer le tour. */
+export function estTentativeCouncil(id: unknown): id is string {
+  return (
+    typeof id === 'string' &&
+    /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(id)
+  )
+}
+
+export type EtatTour = { active: boolean; enregistre?: boolean; motif?: string }
+
 /** La commande seule ouvre les menus, mais une question vide ne doit jamais partir. */
 export function questionCouncil(texte: string): string | undefined {
   const contenu = texte.trim()

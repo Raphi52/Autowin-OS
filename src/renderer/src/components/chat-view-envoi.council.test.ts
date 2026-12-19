@@ -15,6 +15,21 @@ const council = [
 const question = '/council Que retenir de ce document ?'
 const pieces = [piece('projet.txt')]
 
+it('bloque au point d’envoi même si le bouton ne connaît pas encore la lecture', async () => {
+  const pilotChat = vi.fn()
+  const b = monterLeBanc({ saisie: question, api: { pilotChat } })
+  try {
+    await b.monter()
+    b.brouillon('c1').lectures = 1
+    await b.hook.send(undefined, { council })
+    expect(pilotChat).not.toHaveBeenCalled()
+    expect(b.brouillon('c1').input).toBe(question)
+    expect(b.releve().join('\n')).toMatch(/setDraftError.*lecture/i)
+  } finally {
+    await b.demonter()
+  }
+})
+
 it('rattache une seule fois la suite reçue par patchLast au calcul repris pendant le refus', async () => {
   const reprise = { status: 'streaming', done: false, turnId: 'repris' }
   const file = [{ id: 1, text: 'Ensuite' }]

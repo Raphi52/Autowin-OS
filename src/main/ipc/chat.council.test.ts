@@ -5,6 +5,7 @@ import { behaviourRendererOptions } from './ipc-senders'
 import { ActiveChatTurns } from '../chat/active-chat-turns'
 import { creerLeTourDuChat } from './chat-tour'
 import { enregistrerEnvoiChat } from './chat'
+import { registerTourEnCoursIpc } from './chat-tour-en-cours'
 
 vi.mock('@electron-toolkit/utils', () => ({ is: { dev: false } }))
 vi.mock('electron', () => ({
@@ -13,23 +14,79 @@ vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn(), on: vi.fn() }
 }))
 
-it('os:pilotChat refuse le conseil avant inscription et protège le tour en récupération', async () => {
+it.each([true, false])(
+  'après rechargement attend la tentative précise puis lit son inscription (%s)',
+  async (accepte) => {
+    const activeChatTurns = new ActiveChatTurns()
+    const tentativeCouncil = crypto.randomUUID()
+    const ancien = crypto.randomUUID()
+    const messages = [{ role: 'assistant', runtime: { tentativeCouncil: ancien } }]
+    const controle = Promise.withResolvers<void>()
+    const consultation = Promise.withResolvers<void>()
+    const suivi = enregistrerEnvoiChat(activeChatTurns, async () => {
+      await controle.promise
+      if (accepte) {
+        messages.push({ role: 'assistant', runtime: { tentativeCouncil } })
+        suivi.inscrire('A', tentativeCouncil)
+        await consultation.promise
+      }
+      return {
+        ok: accepte,
+        cancelled: false,
+        turnId: 'tour',
+        ...(!accepte && { councilNonEnregistre: true as const, error: 'Catalogue indisponible' })
+      }
+    })
+    const os = { waitUntilReady: async () => {}, conversations: { get: () => ({ messages }) } }
+    registerTourEnCoursIpc({ activeChatTurns, os } as never, suivi.attendre)
+    const canal = (nom: string) =>
+      vi.mocked(ipcMain.handle).mock.calls.findLast(([n]) => n === nom)![1]
+    const event = {
+      sender: {},
+      senderFrame: { url: pathToFileURL(behaviourRendererOptions().rendererHtmlPath).href }
+    } as IpcMainInvokeEvent
+    const envoi = canal('os:pilotChat')(
+      event,
+      [{ role: 'user', content: '/council Avis ?', tentativeCouncil }],
+      'A'
+    )
+    const lire = canal('os:pilotChat:active')
+    const fini = vi.fn()
+    const sonde = lire(event, 'A', tentativeCouncil).then(fini)
+    expect(await lire(event, 'A', ancien)).toMatchObject({ enregistre: true })
+    expect(await lire(event, 'A', crypto.randomUUID())).toMatchObject({ enregistre: false })
+    expect(fini).not.toHaveBeenCalled()
+    controle.resolve()
+    await sonde
+    const attendu = { enregistre: accepte, ...(!accepte && { motif: 'Catalogue indisponible' }) }
+    expect(fini).toHaveBeenCalledWith(expect.objectContaining(attendu))
+    expect(await lire(event, 'A', tentativeCouncil)).toMatchObject(attendu)
+    expect(await lire(event, 'A')).toEqual({ active: false })
+    consultation.resolve()
+    await envoi
+  }
+)
+
+it('os:pilotChat refuse le message ordinaire et le conseil sans interrompre le tour repris', async () => {
   const activeChatTurns = new ActiveChatTurns()
   const controller = new AbortController()
-  activeChatTurns.setRecovered('fil', controller, Promise.withResolvers<void>().promise)
-  const runPilotChat = vi.fn()
+  const reprise = Promise.withResolvers<void>()
+  activeChatTurns.setRecovered('fil', controller, reprise.promise)
+  const reponse = { ok: true, cancelled: false, turnId: 'suivant' }
+  const runPilotChat = vi.fn().mockResolvedValue(reponse)
   enregistrerEnvoiChat(activeChatTurns, runPilotChat)
-  const canal = vi.mocked(ipcMain.handle).mock.calls.find(([nom]) => nom === 'os:pilotChat')![1]
+  const canal = vi.mocked(ipcMain.handle).mock.calls.findLast(([nom]) => nom === 'os:pilotChat')![1]
   const event = {
     sender: {},
     senderFrame: { url: pathToFileURL(behaviourRendererOptions().rendererHtmlPath).href }
   } as IpcMainInvokeEvent
   const council = ['a', 'b', 'c'].map((model) => ({ model, provider: 'claude' }))
   const demande = [{ role: 'user', content: '/council Avis ?', council }]
+  const ordinaire = [{ role: 'user', content: 'Message suivant' }]
   expect(() => canal({} as IpcMainInvokeEvent, demande, 'fil')).toThrow()
-  expect(() =>
-    canal(event, [...demande, { role: 'user', content: 'Message suivant' }], 'fil')
-  ).toThrow()
+  expect(() => canal(event, ordinaire, 'fil')).toThrow(/tour repris/)
+  expect(() => canal(event, [...demande, ...ordinaire], 'fil')).toThrow(/tour repris/)
+  expect(runPilotChat).not.toHaveBeenCalled()
   const refus = await canal(event, demande, 'fil')
   expect(refus).toMatchObject({
     ok: false,
@@ -45,6 +102,11 @@ it('os:pilotChat refuse le conseil avant inscription et protège le tour en réc
   expect(controller.signal.aborted).toBe(false)
   await canal(event, demande, 'autre')
   expect(runPilotChat).toHaveBeenCalledExactlyOnceWith(event.sender, demande, 'autre')
+  activeChatTurns.delete('fil', controller)
+  reprise.resolve()
+  expect(await canal(event, ordinaire, 'fil')).toEqual(reponse)
+  expect(runPilotChat).toHaveBeenCalledTimes(2)
+  expect(runPilotChat).toHaveBeenLastCalledWith(event.sender, ordinaire, 'fil')
 })
 
 it('réserve le fil du conseil sans classer, publier, réparer ou appeler le modèle du fil', async () => {

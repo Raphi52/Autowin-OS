@@ -157,6 +157,8 @@ export interface ChatTurnRuntime {
    * bornes (`chat-dispatch.ts`) que cette reprise n'a pas.
    */
   ouvertDepuisLeChat?: true
+  /** Rapproche le conseil enregistré du brouillon de la fenêtre qui l'a envoyé. */
+  tentativeCouncil?: string
 }
 
 export interface ChatTurnState {

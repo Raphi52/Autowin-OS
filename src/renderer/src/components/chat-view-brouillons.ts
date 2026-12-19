@@ -1,8 +1,16 @@
-import { createContext, useMemo, useState } from 'react'
+import { createContext, useEffect, useMemo, useState } from 'react'
 import { questionCouncil } from '../../../shared/council'
-import { memoriserBrouillon, memoriserRefus, oublierBrouillons } from './brouillons-persistes'
+import {
+  lireBrouillonsComplets,
+  memoriserBrouillon,
+  memoriserRefus,
+  oublierBrouillons,
+  retirerEnvoiCouncil
+} from './brouillons-persistes'
 import {
   cleNomTaille,
+  NEW_DRAFT_KEY,
+  traceSilentFailure,
   MAX_ATTACHMENTS,
   texteFil,
   MAX_ATTACHMENT_BYTES,
@@ -26,6 +34,7 @@ export type BrouillonsCtx = {
   convViewMode: 'list' | 'mosaic'
   getComposerDraft: (key: string) => ComposerDraft
   setAttachmentError: React.Dispatch<React.SetStateAction<string | null>>
+  signalerLecture: (fil: string, enCours: boolean) => void
   setAttachments: React.Dispatch<React.SetStateAction<ChatAttachment[]>>
   setDraftAttachments: (
     key: string,
@@ -36,6 +45,8 @@ export type BrouillonsCtx = {
 }
 
 type ConseilsEnAttente = {
+  lectures: ReadonlySet<string>
+  signalerLecture: BrouillonsCtx['signalerLecture']
   refus: ConseilEnAttente[]
   conserver: (conseil: ConseilEnAttente) => void
   recuperer: (conseil: ConseilEnAttente) => void
@@ -51,7 +62,17 @@ export function useConseilsEnAttente(
   lire: BrouillonsCtx['getComposerDraft'],
   ecrire: (id: string, texte: string, conseil: ComposerDraft['conseil']) => void
 ): ConseilsEnAttente {
-  const [refus, modifier] = useState(initiaux)
+  const [refus, modifier] = useState(() => initiaux.filter((c) => !c.enVerification))
+  const [lectures, changerLectures] = useState(() => new Set<string>())
+  const signalerLecture = useRappelStable((fil: string, enCours: boolean) => {
+    changerLectures((avant) => {
+      if (avant.has(fil) === enCours) return avant
+      const apres = new Set(avant)
+      if (enCours) apres.add(fil)
+      else apres.delete(fil)
+      return apres
+    })
+  })
   const conserver = useRappelStable((conseil: ConseilEnAttente) => {
     if (lire(conseil.fil).conseil?.refus?.turnId === conseil.turnId) return
     memoriserRefus(conseil)
@@ -66,16 +87,49 @@ export function useConseilsEnAttente(
     const supprimes = new Set(fils)
     modifier((liste) => liste.filter((c) => !supprimes.has(c.fil)))
   })
+  const rendre = useRappelStable((c: ConseilEnAttente, motif?: string) => {
+    const { fil, turnId, membres, saisie } = c
+    const actuel = lire(fil)
+    if (actuel.input || actuel.attachments.length || actuel.lectures)
+      conserver({ fil, turnId, membres, saisie, motif })
+    else ecrire(fil, saisie, { refus: { turnId, membres, motif } })
+  })
+  useEffect(() => {
+    let montee = true
+    async function verifier(c: ConseilEnAttente): Promise<void> {
+      const { fil, turnId } = c
+      // Aucun envoi au pilote n'est possible avant l'attribution d'un vrai fil.
+      const etat =
+        fil === NEW_DRAFT_KEY
+          ? { enregistre: false, motif: undefined }
+          : await window.api.pilotChatActive(fil, turnId)
+      if (!montee || etat.enregistre === undefined) return
+      const restante = lireBrouillonsComplets()
+        .get(fil)
+        ?.attente?.some((a) => a.enVerification && a.turnId === turnId)
+      if (!restante) return
+      if (etat.enregistre) retirerEnvoiCouncil(fil, turnId)
+      else rendre(c, etat.motif || texteFil('council.nonEnregistre'))
+    }
+    for (const c of initiaux) {
+      if (c.enVerification)
+        void verifier(c).catch((erreur) => traceSilentFailure('conseil-inscription', erreur))
+    }
+    return () => {
+      montee = false
+    }
+  }, [initiaux, rendre])
   const recuperer = useRappelStable((conseil: ConseilEnAttente) => {
     const { fil, saisie, turnId, membres, motif } = conseil
     const actuel = lire(fil)
-    if (actuel.input || actuel.attachments.length || !refus.includes(conseil)) return
+    if (actuel.input || actuel.lectures || actuel.attachments.length || !refus.includes(conseil))
+      return
     ecrire(fil, saisie, { refus: { turnId, membres, motif } })
     modifier((liste) => liste.filter((c) => c !== conseil))
   })
   return useMemo(
-    () => ({ refus, recuperer, conserver, oublier }),
-    [refus, recuperer, conserver, oublier]
+    () => ({ refus, recuperer, conserver, oublier, lectures, signalerLecture }),
+    [refus, recuperer, conserver, oublier, lectures, signalerLecture]
   )
 }
 
@@ -87,6 +141,7 @@ export function setDraftInput(
 ): void {
   const { composerDraftKeyRef, composerDraftsRef, composerRef, getComposerDraft } = ctx
   const draft = { ...getComposerDraft(key), input: value }
+  if (!value) delete draft.suiteCouncil
   if (conseil) draft.conseil = conseil
   else if (draft.conseil && questionCouncil(value) === undefined) delete draft.conseil
   composerDraftsRef.current.set(key, draft)
@@ -223,8 +278,20 @@ export async function addFiles(
     setDraftError(originDraftKey, texteFil('pj.totalTropGros'))
     return
   }
+  if (!candidates.length) return
+  // Le contrôle d'envoi lit cette carte dès le collage, avant même le rendu du bouton.
+  function compter(delta: 1 | -1): void {
+    const actuel = getComposerDraft(originDraftKey)
+    const lectures = (actuel.lectures ?? 0) + delta
+    if (lectures < 0) return // Fil supprimé durant la lecture.
+    ctx.composerDraftsRef.current.set(originDraftKey, { ...actuel, lectures })
+    ctx.signalerLecture(originDraftKey, lectures > 0)
+  }
+  compter(1)
+  const lectures: Promise<ChatAttachment>[] = []
   try {
-    const encoded = await Promise.all(candidates.map(encodeAttachment))
+    for (const fichier of candidates) lectures.push(encodeAttachment(fichier))
+    const encoded = await Promise.all(lectures)
     // Dédoublonner AUSSI sur le brouillon ACTUEL : deux ajouts lancés avant la fin du
     // premier encodage se comparaient tous deux au brouillon d'AVANT (`originDraft`), et le même
     // instant vidéo pointé deux fois joignait deux PNG.
@@ -240,7 +307,12 @@ export async function addFiles(
         raison: error instanceof Error ? error.message : String(error)
       })
     )
+    // Promise.all rejette dès la première erreur. Les autres fichiers du même collage
+    // peuvent encore être en cours de lecture.
+    void Promise.allSettled(lectures).then(() => compter(-1))
+    return
   }
+  compter(-1)
 }
 
 /** Le texte en cours de frappe, lu dans la carte des brouillons (le composer y écrit à chaque touche). */

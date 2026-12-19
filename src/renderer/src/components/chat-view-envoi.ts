@@ -3,6 +3,7 @@ import { MAX_QUESTION_COUNCIL, questionCouncil } from '../../../shared/council'
 import { langueCourante } from '../langue'
 import { resolveMentionsForSend } from './chat-mentions'
 import { texteFil } from './chat-view-outils'
+import { protegerEnvoiCouncil, retirerEnvoiCouncil } from './brouillons-persistes'
 import { buildRefineDraft, type TerminalStatus } from './chat-resume-refine'
 import { basculerModeAutoPour, useBoucleAuto } from './chat-view-boucle-auto'
 import {
@@ -301,15 +302,18 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       : undefined
     if (contenuCouncil !== undefined) {
       const question = questionCouncil(contenuCouncil)
-      const refus = outgoingAttachments.length
-        ? texteFil('council.piecesJointes')
-        : !question
-          ? texteFil('council.question')
-          : question.length > MAX_QUESTION_COUNCIL
-            ? texteFil('council.tropLongue', {
-                limite: MAX_QUESTION_COUNCIL.toLocaleString(langueCourante())
-              })
-            : undefined
+      const brouillon = ctx.getComposerDraft(sendDraftKey)
+      const refus = brouillon.lectures
+        ? texteFil('council.lecture')
+        : outgoingAttachments.length || brouillon.attachments.length
+          ? texteFil('council.piecesJointes')
+          : !question
+            ? texteFil('council.question')
+            : question.length > MAX_QUESTION_COUNCIL
+              ? texteFil('council.tropLongue', {
+                  limite: MAX_QUESTION_COUNCIL.toLocaleString(langueCourante())
+                })
+              : undefined
       if (refus) {
         ctx.setDraftError(sendDraftKey, refus)
         return
@@ -331,6 +335,14 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
       !reprisePermise(rendu, sourceConversationId, value)
     )
       return
+    const membres = envoi.keepComposerDraft ? undefined : options?.council
+    const sauvegarde = membres
+      ? { fil: sendDraftKey, saisie, membres, turnId: crypto.randomUUID() }
+      : undefined
+    if (sauvegarde && !protegerEnvoiCouncil(sauvegarde)) {
+      ctx.setDraftError(sendDraftKey, texteFil('council.sauvegarde'))
+      return
+    }
     sendLocksRef.current.add(sendLockKey)
     const origine = etapes.enregistrerLEnvoi(ctx, sourceConversationId, value, options)
 
@@ -347,7 +359,6 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
     const tentative = conseil ? Symbol('conseil en attente') : undefined
     etapes.afficherLaDemande(ctx, envoi, value, precedents, options?.automatique, tentative)
     // Chaque frappe remplace l'objet, même si on efface ensuite le nouveau texte.
-    const membres = envoi.keepComposerDraft ? undefined : options?.council
     let cleConseil = sendDraftKey
     let brouillon = composerDraftsRef.current.get(sendDraftKey)
 
@@ -388,6 +399,11 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         sendLocksRef.current.add(convId)
         sendLocksRef.current.delete(sendLockKey)
         previousMessagesForTarget = liveMessagesRef.current.get(convId) ?? []
+        if (sauvegarde) {
+          if (!ctx.vueMonteeRef.current) return
+          if (!protegerEnvoiCouncil({ ...sauvegarde, fil: convId }, sendDraftKey))
+            throw new Error(texteFil('council.sauvegarde'))
+        }
         cleConseil = convId
         brouillon = composerDraftsRef.current.get(convId)
         if (shouldAdoptCreatedConversation) {
@@ -437,7 +453,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         contenuCouncil ?? ctx.mentionSourcesRef.current,
         options?.council,
         conseil &&
-          (options?.automatique || options?.redemarrage === 'auto' || !!options?.suiteDuModeAuto)
+          (options?.automatique || options?.redemarrage === 'auto' || !!options?.suiteDuModeAuto),
+        sauvegarde?.turnId
       )
       if (conseil) etat = 'transmis'
       const res = await window.api.pilotChat(charge, convId)
@@ -445,6 +462,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         etat = 'non-enregistre'
         etapes.rendreCouncil(ctx, convId, previousMessagesForTarget, {
           tentative,
+          idEnvoi: sauvegarde?.turnId,
           tourActif: await etapes.tourActifApresRefus(convId),
           saisie,
           brouillon,
@@ -454,6 +472,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         })
         return
       }
+      if (sauvegarde) retirerEnvoiCouncil(convId, sauvegarde.turnId)
       if (!res.ok || res.cancelled)
         reprise = etapes.recevoirLeRefus(ctx, convId, res, tentatives, ancre)
     } catch (error) {
@@ -461,6 +480,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         if (tentative) {
           etapes.rendreCouncil(ctx, cleConseil, previousMessagesForTarget, {
             tentative,
+            idEnvoi: sauvegarde?.turnId,
             tourActif: false,
             saisie,
             brouillon,

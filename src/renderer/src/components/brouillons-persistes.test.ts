@@ -5,6 +5,8 @@ import {
   lireBrouillonsComplets,
   memoriserBrouillon,
   memoriserRefus,
+  protegerEnvoiCouncil,
+  retirerEnvoiCouncil,
   oublierBrouillons
 } from './brouillons-persistes'
 
@@ -23,6 +25,40 @@ describe('brouillons persistés', () => {
   const membres = ['sonnet', 'grok', 'luna'].map((model) => ({ provider: 'test', model }))
   const refus = { turnId: 'refus-1', membres, motif: 'Trop tard' }
   const enAttente = { ...refus, fil: 'A', saisie: '/council  Premier avis ?  ' }
+
+  it('protège avant effacement et déplace seulement la tentative vers le fil créé', () => {
+    const store = stockageFactice()
+    const envoi = { ...enAttente, turnId: crypto.randomUUID(), motif: undefined }
+    memoriserBrouillon('A', envoi.saisie, store)
+    expect(protegerEnvoiCouncil(envoi, undefined, store)).toBe(true)
+    expect(lireBrouillons(store)).toEqual({})
+    expect(lireBrouillonsComplets(store).get('A')?.attente).toEqual([
+      { ...envoi, enVerification: true }
+    ])
+    memoriserBrouillon('A', 'Autre brouillon', store)
+    memoriserBrouillon('B', 'Brouillon du nouveau fil', store)
+    expect(protegerEnvoiCouncil({ ...envoi, fil: 'B' }, 'A', store)).toBe(true)
+    expect(lireBrouillonsComplets(store).get('A')?.attente).toBeUndefined()
+    retirerEnvoiCouncil('B', 'autre', store)
+    expect(lireBrouillonsComplets(store).get('B')?.attente).toHaveLength(1)
+    retirerEnvoiCouncil('B', envoi.turnId, store)
+    expect(lireBrouillons(store)).toEqual({ A: 'Autre brouillon', B: 'Brouillon du nouveau fil' })
+    expect(lireBrouillonsComplets(store).get('B')?.attente).toBeUndefined()
+  })
+
+  it('refuse la mise en attente si le stockage rejette la sauvegarde', () => {
+    const store = stockageFactice()
+    memoriserBrouillon('A', enAttente.saisie, store)
+    expect(
+      protegerEnvoiCouncil({ ...enAttente, turnId: crypto.randomUUID() }, undefined, {
+        ...store,
+        setItem: () => {
+          throw new Error('QuotaExceeded')
+        }
+      })
+    ).toBe(false)
+    expect(lireBrouillons(store)).toEqual({ A: enAttente.saisie })
+  })
 
   it('garde plusieurs refus par fil sans doublon et transfère uniquement celui récupéré', () => {
     const store = stockageFactice()

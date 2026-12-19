@@ -1270,6 +1270,7 @@ const api = {
       content: string
       attachments?: ChatAttachment[]
       council?: import('../shared/council').MembreCouncil[]
+      tentativeCouncil?: string
       automatique?: boolean
     }>,
     conversationId?: string
@@ -1303,8 +1304,11 @@ const api = {
   cancelPilotChat: (conversationId: string): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('os:pilotChat:cancel', conversationId),
   /** Un tour pilote est-il REELLEMENT en vol cote main ? Le renderer ne peut pas le savoir seul. */
-  pilotChatActive: (conversationId: string): Promise<{ active: boolean }> =>
-    ipcRenderer.invoke('os:pilotChat:active', conversationId),
+  pilotChatActive: (
+    conversationId: string,
+    tentativeCouncil?: string
+  ): Promise<import('../shared/council').EtatTour> =>
+    ipcRenderer.invoke('os:pilotChat:active', conversationId, tentativeCouncil),
   cancelOrchestration: (conversationId: string): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('os:orchestrate:cancel', conversationId),
   /**

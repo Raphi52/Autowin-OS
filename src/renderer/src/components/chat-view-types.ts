@@ -191,6 +191,10 @@ export interface ChatAttachment extends AttachmentMeta {
 export interface ComposerDraft {
   input: string
   attachments: ChatAttachment[]
+  /** Groupes de pièces encore en lecture dans ce champ, jamais persistés. */
+  lectures?: number
+  /** Saisie commencée pendant la vérification d'un conseil, à remontrer en mosaïque. */
+  suiteCouncil?: true
   error: string | null
   /** Les trois sièges suivent le texte, y compris quand une fenêtre de mosaïque est fermée. */
   conseil?: {
@@ -206,6 +210,8 @@ export type RefusCouncil = {
 export type ConseilEnAttente = RefusCouncil & {
   fil: string
   saisie: string
+  /** Tant que l'inscription est indécise, turnId est la clé locale de la tentative. */
+  enVerification?: true
 }
 export type SendOptions = {
   council?: import('../../../shared/council').MembreCouncil[]

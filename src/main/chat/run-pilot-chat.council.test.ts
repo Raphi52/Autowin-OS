@@ -111,6 +111,39 @@ function banc(modelesCouncil = async () => trio) {
 }
 
 describe('Conseil dans le tour du chat', () => {
+  it('ne marque que la tentative validée, lisible sur disque même après une question identique', async () => {
+    const debut = Promise.withResolvers<void>()
+    const controle = Promise.withResolvers<typeof trio>()
+    const b = banc(() => {
+      debut.resolve()
+      return controle.promise
+    })
+    const tentativeCouncil = crypto.randomUUID()
+    const tour = b.lancer(fenetre, [{ ...demande, tentativeCouncil }], b.id)
+    await debut.promise
+    expect(b.conversations.messagesOf(b.id)).toEqual([])
+    expect(b.send).not.toHaveBeenCalled()
+    controle.resolve(trio)
+    const accepte = await tour
+    expect(accepte.turnId).not.toBe(tentativeCouncil)
+    const refuse = await b.lancer(
+      fenetre,
+      [
+        { ...demande, tentativeCouncil: crypto.randomUUID(), council: [habituel, ...trio.slice(1)] }
+      ],
+      b.id
+    )
+    expect(refuse.councilNonEnregistre).toBe(true)
+    await attendreEcrituresConversations()
+    const rouvert = new ConversationStore()
+    rouvert.hydrate(loadConversations(b.chemin))
+    expect(rouvert.messagesOf(b.id)).toMatchObject([
+      { role: 'user', content: demande.content },
+      { role: 'assistant', turnId: accepte.turnId, runtime: { tentativeCouncil } }
+    ])
+    expect(b.send).toHaveBeenCalledTimes(7)
+  })
+
   it('rend le trio, les avis et la synthèse sur disque puis conserve le chat habituel', async () => {
     const b = banc()
     const r = await b.lancer(fenetre, [demande], b.id)

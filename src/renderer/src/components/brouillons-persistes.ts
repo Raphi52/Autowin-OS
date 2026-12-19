@@ -1,4 +1,4 @@
-import { questionCouncil } from '../../../shared/council'
+import { estTentativeCouncil, questionCouncil } from '../../../shared/council'
 import type { ComposerDraft, ConseilEnAttente, RefusCouncil } from './chat-view-types'
 
 /** Chaque fil occupe une entrée. Le texte seul garde son ancien format. Un conseil peut
@@ -9,7 +9,9 @@ const TAILLE_MAX = 200_000
 const MAX_REFUS = 32
 const MAX_IDENTIFIANT = 512
 
-type BrouillonLocal = Pick<ComposerDraft, 'input' | 'conseil'> & { attente?: ConseilEnAttente[] }
+type BrouillonLocal = Pick<ComposerDraft, 'input' | 'conseil' | 'suiteCouncil'> & {
+  attente?: ConseilEnAttente[]
+}
 type StockageLocal = Pick<Storage, 'getItem' | 'setItem'>
 
 function stockage(explicite?: StockageLocal): StockageLocal | undefined {
@@ -83,11 +85,22 @@ function lireEntree(fil: string, valeur: unknown): BrouillonLocal | undefined {
       const refus = lireRefus(item)
       if (!refus || vus.has(refus.turnId)) continue
       vus.add(refus.turnId)
-      attente.push({ fil, saisie, ...refus })
+      if (item.enVerification && !estTentativeCouncil(refus.turnId)) continue
+      attente.push({
+        fil,
+        saisie,
+        ...refus,
+        ...(item.enVerification === true && { enVerification: true })
+      })
     }
   }
   if (input || attente.length)
-    return { input, ...(conseil && { conseil }), ...(attente.length && { attente }) }
+    return {
+      input,
+      ...(input && valeur.suiteCouncil === true && { suiteCouncil: true }),
+      ...(conseil && { conseil }),
+      ...(attente.length && { attente })
+    }
   return undefined
 }
 
@@ -118,13 +131,55 @@ export function lireBrouillons(explicite?: StockageLocal): Record<string, string
   )
 }
 
-function ecrire(store: StockageLocal, carte: Map<string, BrouillonLocal>): void {
-  const entrees = [...carte].map(([fil, b]) => [fil, b.conseil || b.attente ? b : b.input])
+function ecrire(store: StockageLocal, carte: Map<string, BrouillonLocal>): boolean {
+  const entrees = [...carte].map(([fil, b]) => [
+    fil,
+    b.conseil || b.attente || b.suiteCouncil ? b : b.input
+  ])
   try {
     store.setItem(CLE_BROUILLONS, JSON.stringify(Object.fromEntries(entrees)))
+    return true
   } catch {
     // Quota atteint ou stockage indisponible : la saisie reste utilisable en mémoire.
+    return false
   }
+}
+
+function retirerTentative(carte: Map<string, BrouillonLocal>, fil: string, id: string): boolean {
+  const avant = carte.get(fil)
+  if (!avant?.attente?.some((c) => c.enVerification && c.turnId === id)) return false
+  const attente = avant.attente.filter((c) => c.turnId !== id)
+  const suite = lireEntree(fil, { ...avant, attente })
+  if (suite) carte.set(fil, suite)
+  else carte.delete(fil)
+  return true
+}
+
+/** Une écriture transfère le champ à la tentative ou déplace celle-ci vers le fil créé.
+ * Les frappes suivantes n'écrivent que le champ. En cas de quota, l'envoi ne part pas. */
+export function protegerEnvoiCouncil(
+  envoi: ConseilEnAttente,
+  origine?: string,
+  explicite?: StockageLocal
+): boolean {
+  const store = stockage(explicite)
+  const { fil, turnId } = envoi
+  if (!store || !identifiant(fil) || !estTentativeCouncil(turnId)) return false
+  const carte = lireBrouillonsComplets(store)
+  if (origine && !retirerTentative(carte, origine, turnId)) return false
+  const avant = carte.get(fil)
+  const attente = [...(avant?.attente ?? []), { ...envoi, enVerification: true }]
+  const suite = lireEntree(fil, { ...(origine && avant), attente })
+  if (!suite?.attente?.some((c) => c.enVerification && c.turnId === turnId)) return false
+  carte.set(fil, suite)
+  return ecrire(store, carte)
+}
+
+export function retirerEnvoiCouncil(fil: string, id: string, explicite?: StockageLocal): void {
+  const store = stockage(explicite)
+  if (!store) return
+  const carte = lireBrouillonsComplets(store)
+  if (retirerTentative(carte, fil, id)) ecrire(store, carte)
 }
 
 /** Le transfert d'un refus dans le champ et son retrait de la file sont une seule écriture. */
@@ -142,18 +197,27 @@ export function memoriserBrouillon(
   const conseil = typeof brouillon === 'string' ? avant?.conseil : brouillon.conseil
   const input = texte.trim() ? texte.slice(0, TAILLE_MAX) : ''
   if (input === (avant?.input ?? '') && conseil === avant?.conseil) return
-  const suivant = lireEntree(cle, { input, conseil, attente: avant?.attente })
+  const suiteCouncil =
+    questionCouncil(input) === undefined &&
+    (avant?.suiteCouncil || avant?.attente?.some((c) => c.enVerification))
+  const suivant = lireEntree(cle, { input, conseil, attente: avant?.attente, suiteCouncil })
   if (suivant) carte.set(cle, suivant)
   else carte.delete(cle)
   ecrire(store, carte)
 }
 
-export function memoriserRefus(refus: ConseilEnAttente, explicite?: StockageLocal): void {
+export function memoriserRefus(
+  refus: ConseilEnAttente,
+  explicite?: StockageLocal,
+  tentative = refus.turnId
+): void {
   const store = stockage(explicite)
   if (!store || !identifiant(refus.fil)) return
   const carte = lireBrouillonsComplets(store)
   const avant = carte.get(refus.fil)
-  const suivant = lireEntree(refus.fil, { ...avant, attente: [...(avant?.attente ?? []), refus] })
+  if (avant?.attente?.some((c) => !c.enVerification && c.turnId === refus.turnId)) return
+  const restants = avant?.attente?.filter((c) => !c.enVerification || c.turnId !== tentative) ?? []
+  const suivant = lireEntree(refus.fil, { ...avant, attente: [...restants, refus] })
   if (!suivant) return
   carte.set(refus.fil, suivant)
   ecrire(store, carte)

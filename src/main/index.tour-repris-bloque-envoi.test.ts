@@ -43,7 +43,8 @@ describe('index.ts — un tour repris bloque l’envoi d’un second tour', () =
   it('l’envoi normal refuse AVANT de lancer un tour quand un tour repris occupe le fil', () => {
     const envoi = bloc("ipcMain.handle('os:pilotChat',", 1200)
     const garde = envoi.indexOf('activeChatTurns.isRecovering(conversationId)')
-    const lancement = envoi.indexOf('return runPilotChat(')
+    // Le premier appel lance le tour, même si sa promesse est conservée avant le retour.
+    const lancement = envoi.indexOf('runPilotChat(')
     expect(garde).toBeGreaterThan(0)
     expect(lancement).toBeGreaterThan(garde)
     expect(envoi.slice(garde, lancement)).toContain('throw new Error(')

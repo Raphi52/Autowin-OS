@@ -947,6 +947,7 @@ interface ChatApi {
       content: string
       attachments?: ChatAttachment[]
       council?: import('../shared/council').MembreCouncil[]
+      tentativeCouncil?: string
       automatique?: boolean
     }>,
     conversationId?: string
@@ -961,7 +962,10 @@ interface ChatApi {
   }>
   cancelPilotChat: (conversationId: string) => Promise<{ ok: boolean }>
   /** Un tour pilote est-il REELLEMENT en vol cote main pour cette conversation ? */
-  pilotChatActive: (conversationId: string) => Promise<{ active: boolean }>
+  pilotChatActive: (
+    conversationId: string,
+    tentativeCouncil?: string
+  ) => Promise<import('../shared/council').EtatTour>
   cancelOrchestration: (conversationId: string) => Promise<{ ok: boolean }>
   injectDirective: (
     conversationId: string,

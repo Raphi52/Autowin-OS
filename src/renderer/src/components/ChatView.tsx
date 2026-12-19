@@ -522,8 +522,8 @@ export function ChatView({
       [NEW_DRAFT_KEY, { input: '', attachments: [], error: null }]
     ])
     const refus: ConseilEnAttente[] = []
-    for (const [cle, { input, conseil, attente }] of lireBrouillonsComplets()) {
-      carte.set(cle, { input, conseil, attachments: [], error: null })
+    for (const [cle, { input, conseil, attente, suiteCouncil }] of lireBrouillonsComplets()) {
+      carte.set(cle, { input, conseil, suiteCouncil, attachments: [], error: null })
       if (attente) refus.push(...attente)
     }
     return { carte, refus }
@@ -772,6 +772,7 @@ export function ChatView({
       getComposerDraft,
       setAttachmentError,
       setAttachments,
+      signalerLecture: conseilsEnAttente.signalerLecture,
       setDraftAttachments,
       setDraftError,
       setDraftsVersion

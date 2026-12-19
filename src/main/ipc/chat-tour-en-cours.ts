@@ -1,4 +1,5 @@
 import { commandeNonInjectable } from '../skills/skill-routing'
+import { estTentativeCouncil } from '../../shared/council'
 import { MOTIF_STOP_DU_CHAT } from '../../shared/arret-par-stop'
 import { marquerDerniereOrientationAuto } from '../../shared/orientations-en-cours'
 import { ipcMain } from 'electron'
@@ -22,7 +23,10 @@ import type { ContexteIpcChat } from '../index'
  */
 
 /** IPC : arrêt, état et orientation d’un tour en cours. */
-export function registerTourEnCoursIpc(ctx: ContexteIpcChat): void {
+export function registerTourEnCoursIpc(
+  ctx: ContexteIpcChat,
+  attendreCouncil?: (fil: string, tentative: string) => Promise<string | undefined>
+): void {
   const { activeChatTurns, broadcast, bus, causalTrace, os, pendingDirectives } = ctx
   ipcMain.handle('os:pilotChat:cancel', (event, rawConversationId: string) => {
     assertTrustedRendererSender(event, 'Pilot chat cancel')
@@ -45,9 +49,28 @@ export function registerTourEnCoursIpc(ctx: ContexteIpcChat): void {
    * Limite assumee : la sonde regarde le tour PILOTE. Une orchestration ne vit jamais hors d'un tour
    * pilote, mais si cela changeait, cette reponse deviendrait incomplete.
    */
-  ipcMain.handle('os:pilotChat:active', (event, rawConversationId: string) => {
+  ipcMain.handle('os:pilotChat:active', (event, rawConversationId: string, tentative?: unknown) => {
     assertTrustedRendererSender(event, 'Pilot chat active probe')
     const conversationId = guardString(rawConversationId, 'conversationId')
+    if (estTentativeCouncil(tentative)) {
+      // Une activité, une question identique ou un tour réussi ne prouvent pas l'inscription.
+      // Seul le marqueur enregistré avec le couple question/réponse fait foi, même après redémarrage.
+      const inscrit = (): boolean =>
+        !!os.conversations
+          .get(conversationId)
+          ?.messages.some(
+            (m) => m.role === 'assistant' && m.runtime?.tentativeCouncil === tentative
+          )
+      return os.waitUntilReady().then(async () => {
+        const motif = inscrit() ? undefined : await attendreCouncil?.(conversationId, tentative)
+        const enregistre = inscrit()
+        return {
+          active: activeChatTurns.isInFlight(conversationId),
+          enregistre,
+          ...(!enregistre && motif && { motif })
+        }
+      })
+    }
     return { active: activeChatTurns.isInFlight(conversationId) }
   })
   ipcMain.handle('os:orchestrate:cancel', (event, rawConversationId: string) => {
