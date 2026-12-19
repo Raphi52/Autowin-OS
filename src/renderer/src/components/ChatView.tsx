@@ -491,6 +491,7 @@ export function ChatView({
    */
   const pilotFlushRef = useRef<() => void>(() => {})
   const busyConversationsRef = useRef(new Set<string>())
+  const [apresConseil, afficherAttente] = useState(() => new Map<string, QueuedDirective[]>())
   const interruptingConversationsRef = useRef(new Set<string>())
   const stoppedQueueDrainRef = useRef(new Set<string>())
   /*
@@ -784,7 +785,8 @@ export function ChatView({
   const conseilsEnAttente = brouillons.useConseilsEnAttente(
     initiaux.refus,
     getComposerDraft,
-    setDraftInput
+    setDraftInput,
+    apresConseil
   )
   function setDraftAttachments(
     key: string,
@@ -862,6 +864,12 @@ export function ChatView({
     }
   }
   function setConversationBusy(id: string, value: boolean): void {
+    if (!value) conseilsEnAttente.signalerConseil(id, false)
+    else {
+      const reponse = liveMessagesRef.current.get(id)?.at(-1)
+      if (reponse?.role === 'assistant' && !reponse.done && reponse.tentativeCouncil)
+        conseilsEnAttente.signalerConseil(id, true)
+    }
     return fileAttente.setConversationBusy(ctxFileAttente(), id, value)
   }
   function setConversationInterrupting(id: string, value: boolean): void {
@@ -915,7 +923,16 @@ export function ChatView({
     return chargementFil.refreshConvs(ctxFil())
   }
   function setConversationQueue(id: string, next: QueuedDirective[]): void {
-    return fileAttente.setConversationQueue(ctxFileAttente(), id, next)
+    const avant = queueRef.current.get(id)
+    fileAttente.setConversationQueue(ctxFileAttente(), id, next)
+    const attente = next.filter((entree) => entree.apresConseil)
+    if (!attente.length && !avant?.some((entree) => entree.apresConseil)) return
+    afficherAttente((courant) => {
+      const suite = new Map(courant)
+      if (attente.length) suite.set(id, attente)
+      else suite.delete(id)
+      return suite
+    })
   }
   function marquerRecusDesLots(id: string, motif: 'lot' | 'lot-quota'): void {
     return fileAttente.marquerRecusDesLots(ctxFileAttente(), id, motif)
@@ -1481,6 +1498,8 @@ export function ChatView({
     compactionEnAttenteRef,
     composerDraftKeyRef,
     composerDraftsRef,
+    conseilsActifs: conseilsEnAttente.actifs,
+    signalerConseil: conseilsEnAttente.signalerConseil,
     conserverConseil: conseilsEnAttente.conserver,
     composerRef,
     composerSelectionGenerationRef,
@@ -1541,7 +1560,11 @@ export function ChatView({
     setDirectiveReceipt,
     setDraftAttachments,
     setDraftError,
-    setDraftInput,
+    setDraftInput: (fil, texte, conseil) => {
+      setDraftInput(fil, texte, conseil)
+      if (queueRef.current.get(fil)?.some((entree) => entree.apresConseil))
+        composersMosaiqueRef.current.get(fil)?.setInput(texte, conseil)
+    },
     setHasNewActivity,
     setQuotaHebdoConnu,
     setScrolledAwayFromTail,

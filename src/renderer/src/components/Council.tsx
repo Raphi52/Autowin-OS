@@ -26,10 +26,20 @@ export function ConseilsEnAttente({
   const { t } = useTextesChatFil()
   const aide = useId()
   const refus = attente?.refus.filter((c) => c.fil === fil)
-  if (!attente || !refus?.length) return null
+  const messages = attente?.apresConseil.get(fil)
+  if (!attente || !refus || (!refus.length && !messages?.length)) return null
   const champOccupe = texteOuPiece || attente.lectures.has(fil)
   return (
     <div className="council-attente">
+      {messages?.map((message) => (
+        <div key={message.id} role="status">
+          <strong>{t('council.differe')}</strong>
+          <div style={{ whiteSpace: 'pre-wrap' }}>{message.text}</div>
+          {message.attachments?.map((piece, i) => (
+            <div key={i}>{piece.name}</div>
+          ))}
+        </div>
+      ))}
       {refus.map((conseil) => (
         <div className="council-action" key={conseil.turnId}>
           <div role="status">
@@ -57,7 +67,7 @@ export function ConseilsEnAttente({
           </button>
         </div>
       ))}
-      {champOccupe && <span id={aide}>{t('council.champOccupe')}</span>}
+      {refus.length > 0 && champOccupe && <span id={aide}>{t('council.champOccupe')}</span>}
     </div>
   )
 }

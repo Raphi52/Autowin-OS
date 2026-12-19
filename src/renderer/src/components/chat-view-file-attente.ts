@@ -198,6 +198,7 @@ export function enqueueMessage(
     mode,
     ...(attachments && attachments.length ? { attachments } : {}),
     ...(origine?.lot ? { lot: true as const } : {}),
+    ...(origine?.apresConseil && { apresConseil: true as const }),
     ...(origine?.suiteDuModeAuto && { suiteDuModeAuto: true }),
     ...(origine?.redemarrage ? { redemarrage: origine.redemarrage } : {})
   }

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { askEnAttente, askReponseDuFil } from './chat-message-keys'
+import {
+  askEnAttente,
+  askReponseDuFil,
+  demandeDeLaReponse,
+  lastUserPromptBefore
+} from './chat-message-keys'
 import { hydraterFilStocke } from './chat-view-outils'
 import type { Msg } from './chat-view-types'
 
@@ -25,6 +30,21 @@ const ask = (): Msg =>
 const user = (): Msg => ({ role: 'user', content: 'coucou' }) as unknown as Msg
 const texte = (): Msg =>
   ({ role: 'assistant', parts: [{ kind: 'text', text: 'bla' }] }) as unknown as Msg
+
+it('rattache chaque réponse à la demande avant les interventions, même après relecture', () => {
+  const messages = hydraterFilStocke([
+    { role: 'user', content: '/council Avis ?' },
+    { role: 'user', content: 'Une précision', orientation: true },
+    { role: 'user', content: 'Encore une', orientation: true },
+    { role: 'assistant', content: 'Arrêté', status: 'cancelled' },
+    { role: 'user', content: 'Ensuite' },
+    { role: 'user', content: '/council Faux départ', orientation: true },
+    { role: 'assistant', content: 'Interrompu', status: 'interrupted' }
+  ])
+  expect(demandeDeLaReponse(messages, 3)).toEqual({ texte: '/council Avis ?', conseil: true })
+  expect(lastUserPromptBefore(messages, 3)).toBeUndefined()
+  expect(lastUserPromptBefore(messages, 6)).toBe('Ensuite')
+})
 
 describe('askEnAttente', () => {
   it.each([true, false])('même libellé qu’une option, réponse depuis le chat %s', (humain) => {

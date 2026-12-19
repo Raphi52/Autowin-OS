@@ -19,6 +19,7 @@ type OrientationCtx = Pick<
   | 'busy'
   | 'busyConversationsRef'
   | 'composerDraftKeyRef'
+  | 'conseilsActifs'
   | 'enqueueMessage'
   | 'getComposerDraft'
   | 'journaliserSaisie'
@@ -180,6 +181,14 @@ export async function submitBtw(
   if (!occupe) {
     // aucun tour en cours → le texte part comme message normal
     void ctx.send(text, cible ? { ...options, targetConversationId: cible } : options)
+    return
+  }
+  // Le conseil n'a aucun point de lecture des interventions. Une injection écrirait
+  // le message dans le fil puis le remettrait en file une seconde fois à la clôture.
+  if (ctx.conseilsActifs.has(id)) {
+    ctx.enqueueMessage(id, body, mode, jointes, { apresConseil: true })
+    if (!options?.keepComposerDraft) ctx.setDraftInput(cleDraft, '')
+    if (jointes.length) ctx.setDraftAttachments(cleDraft, () => [])
     return
   }
   // AVANT le vidage du composer : passé cette ligne, ce texte n'existe plus nulle part ailleurs.

@@ -54,7 +54,7 @@ describe('ChatView composer resilience', () => {
 
   it('ne traite la panne et ne clôt le tour que si la demande reste transmise', () => {
     expect(send).toMatch(
-      /await window\.api\.conversationsCreate\([\s\S]*?if \(!conseil\) etat = 'transmis'[\s\S]*?etapes\.chargeDuTour\([\s\S]*?if \(conseil\) etat = 'transmis'\s*const res = await window\.api\.pilotChat\(charge, convId\)/
+      /await window\.api\.conversationsCreate\([\s\S]*?if \(!conseil\) etat = 'transmis'[\s\S]*?etapes\.chargeDuTour\([\s\S]*?if \(conseil\) etat = 'transmis'\s*const tour = window\.api\.pilotChat\(charge, convId\)[\s\S]*?pilotChatActive\(fil, sauvegarde\.turnId\)[\s\S]*?const res = await tour\s*if \(tentative && res\.councilNonEnregistre\)/
     )
     expect(send).toMatch(/if \(etat === 'transmis' && convId\) etapes\.noterLaPanne\(/)
     expect(send).toMatch(

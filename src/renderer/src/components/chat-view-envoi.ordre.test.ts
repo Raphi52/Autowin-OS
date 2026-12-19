@@ -129,6 +129,7 @@ describe('montage', () => {
         "planSelection",
         "refineResumeDraft",
         "sendRef",
+        "submitBtw",
         "submitBtwRef",
       ]
     `)
@@ -1109,6 +1110,26 @@ describe('file d’attente', () => {
 })
 
 describe('orientation pendant un tour', () => {
+  it('une fenêtre ouverte avant la confirmation ne diffère que le message du bon fil', async () => {
+    const enqueueMessage = vi.fn()
+    const injectDirective = vi.fn().mockResolvedValue({ ok: true, messageId: 'm1' })
+    banc = monterLeBanc({
+      occupes: ['c1', 'c2'],
+      ctx: { enqueueMessage },
+      api: { injectDirective }
+    })
+    await banc.monter()
+    const depuisLaFenetre = banc.hook.submitBtw
+    await banc.redessiner({ conseilsActifs: new Set(['c2']) })
+    await depuisLaFenetre('  Note  ', 'normal', false, 'c2')
+    expect(enqueueMessage).toHaveBeenCalledExactlyOnceWith('c2', '  Note  ', undefined, [], {
+      apresConseil: true
+    })
+    expect(injectDirective).not.toHaveBeenCalled()
+    await depuisLaFenetre('Ordinaire', 'normal', false, 'c1')
+    expect(injectDirective).toHaveBeenCalledExactlyOnceWith('c1', 'Ordinaire')
+  })
+
   const orienter = async (
     reglage: Parameters<typeof monterLeBanc>[0],
     agir = (): void => banc.hook.queueCurrentMessage()

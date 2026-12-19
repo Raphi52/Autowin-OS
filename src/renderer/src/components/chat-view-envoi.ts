@@ -2,7 +2,7 @@ import { useCallback } from 'react'
 import { MAX_QUESTION_COUNCIL, questionCouncil } from '../../../shared/council'
 import { langueCourante } from '../langue'
 import { resolveMentionsForSend } from './chat-mentions'
-import { texteFil } from './chat-view-outils'
+import { texteFil, traceSilentFailure } from './chat-view-outils'
 import { protegerEnvoiCouncil, retirerEnvoiCouncil } from './brouillons-persistes'
 import { buildRefineDraft, type TerminalStatus } from './chat-resume-refine'
 import { basculerModeAutoPour, useBoucleAuto } from './chat-view-boucle-auto'
@@ -54,6 +54,8 @@ export type ToursEtEnvoiCtx = {
   busy: boolean
   busyConversations: Set<string>
   busyConversationsRef: React.RefObject<Set<string>>
+  conseilsActifs: ReadonlySet<string>
+  signalerConseil: (fil: string, actif: boolean) => void
   compactionEnAttenteRef: React.RefObject<Set<string>>
   composerDraftKeyRef: React.RefObject<string>
   composerDraftsRef: React.RefObject<Map<string, import('./chat-view-types').ComposerDraft>>
@@ -228,8 +230,10 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
   const sendRef = useDernierRendu(send)
   useReprisesDuRedemarrage(rendu)
 
-  const submitBtw: SansCtx<typeof orientation.submitBtw> = (...args) =>
+  // Une fenêtre mémorisée peut avoir été dessinée avant la confirmation du trio.
+  const submitBtw: SansCtx<typeof orientation.submitBtw> = useRappelStable((...args) =>
     orientation.submitBtw(rendu, ...args)
+  )
   /** Meme envoi, vise une conversation NOMMEE : la mosaique repond depuis sa propre fenetre. */
   const submitBtwRef = useDernierRendu((prompt: string, cible: string): void => {
     void submitBtw(prompt, 'normal', true, cible)
@@ -289,7 +293,7 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
 
   async function send(text?: string, options?: SendOptions): Promise<void> {
     const saisie = text ?? ctx.texteDuComposer()
-    const value = saisie.trim()
+    const value = options?.apresConseil ? saisie : saisie.trim()
     const envoi = etapes.preparerEnvoi(ctx, options)
     if (!envoi) return
     const { sourceConversationId, sendDraftKey, outgoingAttachments } = envoi
@@ -457,7 +461,25 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         sauvegarde?.turnId
       )
       if (conseil) etat = 'transmis'
-      const res = await window.api.pilotChat(charge, convId)
+      const tour = window.api.pilotChat(charge, convId)
+      if (sauvegarde) {
+        // La même sonde qu'après rechargement attend l'inscription de CETTE tentative.
+        // La prévisualisation seule peut encore être refusée au profit d'un tour ordinaire.
+        const fil = convId
+        void window.api
+          .pilotChatActive(fil, sauvegarde.turnId)
+          .then(({ active, enregistre }) => {
+            if (
+              active &&
+              enregistre &&
+              ctx.vueMonteeRef.current &&
+              ctx.busyConversationsRef.current.has(fil)
+            )
+              ctx.signalerConseil(fil, true)
+          })
+          .catch((erreur) => traceSilentFailure('conseil-inscription', erreur))
+      }
+      const res = await tour
       if (tentative && res.councilNonEnregistre) {
         etat = 'non-enregistre'
         etapes.rendreCouncil(ctx, convId, previousMessagesForTarget, {

@@ -13,9 +13,18 @@
  * Ce qui n'appartient pas au composer (pièces jointes, cadrage, friction, méta) est reçu en
  * `ReactNode` : le parent les rend, elles ne se recalculent donc pas à chaque caractère.
  */
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
+import {
+  forwardRef,
+  useContext,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react'
 import { matchSlashCommands, parseBtw, type SlashCommand } from './chat-view-model'
 import { Council, ConseilsEnAttente } from './Council'
+import { ConseilsEnAttenteContext } from './chat-view-brouillons'
 import { NEW_DRAFT_KEY } from './chat-view-outils'
 import type { ComposerDraft } from './chat-view-types'
 import { questionCouncil, type MembreCouncil } from '../../../shared/council'
@@ -272,6 +281,9 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
     // Les textes de la zone de saisie suivent la langue de Settings · Interface.
     const { t } = useTextes()
     const { t: tFil } = useTextesChatFil()
+    const conseils = useContext(ConseilsEnAttenteContext)
+    const pendantConseil =
+      props.busy && props.brouillonCouncil && conseils?.actifs.has(props.brouillonCouncil)
     const [slashIndex, setSlashIndex] = useState(0)
     const [slashDismissed, setSlashDismissed] = useState(false)
     /** Skill SURVOLÉE dans la palette `/` : son nom, pour afficher sa description entière. */
@@ -941,7 +953,9 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
               }}
               placeholder={
                 props.placeholderPendantTour
-                  ? t('chat.placeholder.pendantTour')
+                  ? pendantConseil
+                    ? tFil('council.apres')
+                    : t('chat.placeholder.pendantTour')
                   : props.ghostRecommendation
                     ? `⇥ ${props.ghostRecommendation}`
                     : t('chat.placeholder')
@@ -1024,7 +1038,9 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
                     : reprise
                       ? t('chat.envoi.reprendreAria')
                       : props.busy
-                        ? t('chat.envoi.orienterAria')
+                        ? pendantConseil
+                          ? tFil('council.apres')
+                          : t('chat.envoi.orienterAria')
                         : t('chat.envoi.envoyerAria')
                 }
                 title={boutonDictee ? titreDictee : undefined}
@@ -1052,7 +1068,9 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
                     : reprise
                       ? t('chat.envoi.reprendre')
                       : props.busy
-                        ? t('chat.envoi.orienter')
+                        ? pendantConseil
+                          ? t('chat.envoi.envoyer')
+                          : t('chat.envoi.orienter')
                         : t('chat.envoi.envoyer')}
                 </span>
               </button>

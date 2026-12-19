@@ -232,6 +232,9 @@ export function hydrateStoredAssistant(message: StoredAssistantMessage): Hydrate
     status,
     done: status !== 'streaming',
     parts: partiesDuTour(partiesRelues(message), status),
+    ...(message.runtime?.tentativeCouncil && {
+      tentativeCouncil: message.runtime.tentativeCouncil
+    }),
     ...(message.turnId ? { turnId: message.turnId } : {}),
     // Un tour copié appartient toujours au journal du fil d'origine.
     ...(message.turnConversationId ? { turnConversationId: message.turnConversationId } : {}),

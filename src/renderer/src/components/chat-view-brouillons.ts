@@ -17,7 +17,12 @@ import {
   MAX_ATTACHMENTS_BYTES
 } from './chat-view-outils'
 import { encodeAttachment } from './chat-attachments'
-import type { ComposerDraft, ChatAttachment, ConseilEnAttente } from './chat-view-types'
+import type {
+  ComposerDraft,
+  ChatAttachment,
+  ConseilEnAttente,
+  QueuedDirective
+} from './chat-view-types'
 import { useRappelStable } from './dernier-rendu'
 import type { ChatComposerHandle } from './ChatComposer'
 
@@ -45,6 +50,9 @@ export type BrouillonsCtx = {
 }
 
 type ConseilsEnAttente = {
+  actifs: ReadonlySet<string>
+  signalerConseil: (fil: string, actif: boolean) => void
+  apresConseil: ReadonlyMap<string, QueuedDirective[]>
   lectures: ReadonlySet<string>
   signalerLecture: BrouillonsCtx['signalerLecture']
   refus: ConseilEnAttente[]
@@ -55,24 +63,31 @@ type ConseilsEnAttente = {
 
 export const ConseilsEnAttenteContext = createContext<ConseilsEnAttente | null>(null)
 
+function useFilsEnCours(): [ReadonlySet<string>, (fil: string, actif: boolean) => void] {
+  const [fils, changer] = useState(() => new Set<string>())
+  const signaler = useRappelStable((fil: string, actif: boolean) => {
+    changer((avant) => {
+      if (avant.has(fil) === actif) return avant
+      const apres = new Set(avant)
+      if (actif) apres.add(fil)
+      else apres.delete(fil)
+      return apres
+    })
+  })
+  return [fils, signaler]
+}
+
 /** Une frappe, un envoi ou un changement de fil peut remplacer le brouillon. Les questions
  * refusées restent à part tant qu'on ne les a pas récupérées dans leur propre champ. */
 export function useConseilsEnAttente(
   initiaux: ConseilEnAttente[],
   lire: BrouillonsCtx['getComposerDraft'],
-  ecrire: (id: string, texte: string, conseil: ComposerDraft['conseil']) => void
+  ecrire: (id: string, texte: string, conseil: ComposerDraft['conseil']) => void,
+  apresConseil: ConseilsEnAttente['apresConseil']
 ): ConseilsEnAttente {
   const [refus, modifier] = useState(() => initiaux.filter((c) => !c.enVerification))
-  const [lectures, changerLectures] = useState(() => new Set<string>())
-  const signalerLecture = useRappelStable((fil: string, enCours: boolean) => {
-    changerLectures((avant) => {
-      if (avant.has(fil) === enCours) return avant
-      const apres = new Set(avant)
-      if (enCours) apres.add(fil)
-      else apres.delete(fil)
-      return apres
-    })
-  })
+  const [lectures, signalerLecture] = useFilsEnCours()
+  const [actifs, signalerConseil] = useFilsEnCours()
   const conserver = useRappelStable((conseil: ConseilEnAttente) => {
     if (lire(conseil.fil).conseil?.refus?.turnId === conseil.turnId) return
     memoriserRefus(conseil)
@@ -101,15 +116,17 @@ export function useConseilsEnAttente(
       // Aucun envoi au pilote n'est possible avant l'attribution d'un vrai fil.
       const etat =
         fil === NEW_DRAFT_KEY
-          ? { enregistre: false, motif: undefined }
+          ? { active: false, enregistre: false, motif: undefined }
           : await window.api.pilotChatActive(fil, turnId)
       if (!montee || etat.enregistre === undefined) return
       const restante = lireBrouillonsComplets()
         .get(fil)
         ?.attente?.some((a) => a.enVerification && a.turnId === turnId)
       if (!restante) return
-      if (etat.enregistre) retirerEnvoiCouncil(fil, turnId)
-      else rendre(c, etat.motif || texteFil('council.nonEnregistre'))
+      if (etat.enregistre) {
+        if (etat.active) signalerConseil(fil, true)
+        retirerEnvoiCouncil(fil, turnId)
+      } else rendre(c, etat.motif || texteFil('council.nonEnregistre'))
     }
     for (const c of initiaux) {
       if (c.enVerification)
@@ -118,7 +135,7 @@ export function useConseilsEnAttente(
     return () => {
       montee = false
     }
-  }, [initiaux, rendre])
+  }, [initiaux, rendre, signalerConseil])
   const recuperer = useRappelStable((conseil: ConseilEnAttente) => {
     const { fil, saisie, turnId, membres, motif } = conseil
     const actuel = lire(fil)
@@ -128,8 +145,28 @@ export function useConseilsEnAttente(
     modifier((liste) => liste.filter((c) => c !== conseil))
   })
   return useMemo(
-    () => ({ refus, recuperer, conserver, oublier, lectures, signalerLecture }),
-    [refus, recuperer, conserver, oublier, lectures, signalerLecture]
+    () => ({
+      refus,
+      recuperer,
+      conserver,
+      oublier,
+      lectures,
+      signalerLecture,
+      apresConseil,
+      actifs,
+      signalerConseil
+    }),
+    [
+      refus,
+      recuperer,
+      conserver,
+      oublier,
+      lectures,
+      signalerLecture,
+      apresConseil,
+      actifs,
+      signalerConseil
+    ]
   )
 }
 

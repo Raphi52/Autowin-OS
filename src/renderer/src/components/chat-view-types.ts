@@ -30,6 +30,8 @@ export type ChatTextPart = PersistedChatTextPart & {
 export type ChatPart = PersistedChatPart
 
 export interface HydratedAssistantMessage {
+  /** Identifiant inscrit avec la réponse du conseil, aussi après réouverture. */
+  tentativeCouncil?: string
   role: 'assistant'
   turnId?: string
   /** La réponse est déjà visible, mais son auteur initial reste à vérifier avant toute suite. */
@@ -212,6 +214,7 @@ export type ConseilEnAttente = RefusCouncil & {
   enVerification?: true
 }
 export type SendOptions = {
+  apresConseil?: true
   council?: import('../../../shared/council').MembreCouncil[]
   keepComposerDraft?: boolean
   /** Envoi que l'utilisateur n'a PAS fait (mode auto, file, reprise) : garde sa position de lecture. */
@@ -370,6 +373,8 @@ export type CheckpointEntry = { id: string; runId: string; createdAt: string }
 export type QueuedDirective = {
   id: number
   text: string
+  /** Message humain différé car les avis ne lisent pas les interventions. */
+  apresConseil?: true
   redemarrage?: SendOptions['redemarrage']
   suiteDuModeAuto?: SendOptions['suiteDuModeAuto']
   mode?: 'btw'
@@ -380,7 +385,10 @@ export type QueuedDirective = {
    */
   lot?: true
 }
-export type OrigineEnFile = Pick<QueuedDirective, 'lot' | 'redemarrage' | 'suiteDuModeAuto'>
+export type OrigineEnFile = Pick<
+  QueuedDirective,
+  'lot' | 'redemarrage' | 'suiteDuModeAuto' | 'apresConseil'
+>
 export type DirectiveReceipt = {
   id: number
   text: string

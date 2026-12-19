@@ -125,7 +125,7 @@ const historique = [
   { role: 'assistant', content: 'Réponse terminée' }
 ]
 
-async function conseilEnAttente(mosaique: boolean, neuf = false) {
+async function conseilEnAttente(mosaique: boolean, neuf = false, inscrit = false) {
   const attente = Promise.withResolvers<unknown>()
   const pilotChat = vi.fn().mockReturnValueOnce(attente.promise).mockResolvedValue({ ok: true })
   const resumePilotChat = vi.fn().mockResolvedValue({ ok: true })
@@ -150,6 +150,10 @@ async function conseilEnAttente(mosaique: boolean, neuf = false) {
       conversation: vi.fn(async (id: string) => fil(id)),
       conversationsCreate: vi.fn().mockResolvedValue(fil('C')),
       pilotChat,
+      pilotChatActive: vi.fn(async (_fil: string, tentative?: string) => ({
+        active: inscrit && !!tentative,
+        enregistre: inscrit && !!tentative
+      })),
       resumePilotChat,
       modelesCouncil
     },
@@ -209,8 +213,8 @@ describe('Conseil dans le véritable champ du chat', () => {
         chat.container.querySelector('.pending .attachment-name')?.textContent
       const arret = '[data-testid="composer-stop"]'
 
-      async function rechargerEtConfirmer() {
-        const premier = await conseilEnAttente(true)
+      async function rechargerEtConfirmer(mosaique = true) {
+        const premier = await conseilEnAttente(mosaique)
         const tentative = premier.pilotChat.mock.calls[0][0].at(-1).tentativeCouncil
         await chat.unmount()
         const controle = Promise.withResolvers<{ active: boolean; enregistre: boolean }>()
@@ -227,7 +231,7 @@ describe('Conseil dans le véritable champ du chat', () => {
               return vi.fn()
             }
           },
-          true
+          mosaique
         )
         expect(sonde).toHaveBeenCalledWith('A', tentative)
         expect(lireBrouillonsComplets().get('A')?.attente?.[0]).toMatchObject({
@@ -245,11 +249,27 @@ describe('Conseil dans le véritable champ du chat', () => {
           await attendreCloture()
         })
         expect(chat.container.querySelector(arret)).not.toBeNull()
+        expect(chat.textarea().placeholder).toBe('Envoyer après le conseil')
         expect(chat.textarea().value).toBe('')
+        // L'envoi ordinaire a sa propre clôture, distincte de celle du conseil.
+        const ordinaire = Promise.withResolvers<{ ok: boolean }>()
+        apres.pilotChat.mockReturnValueOnce(ordinaire.promise)
         const terminer = async () => {
           actif = false
           await act(async () => {
-            recevoir({ ...tour, kind: 'done' })
+            recevoir({ ...tour, kind: 'done', text: 'Les conclusions du conseil' })
+            await attendreCloture()
+          })
+          await act(async () => {
+            if (apres.pilotChat.mock.calls.length) {
+              recevoir({
+                conversationId: 'A',
+                streamId: 's2',
+                kind: 'done',
+                text: 'Réponse ordinaire'
+              })
+            }
+            ordinaire.resolve({ ok: true })
             await attendreCloture()
           })
           expect(chat.container.querySelector(arret)).toBeNull()
@@ -285,26 +305,95 @@ describe('Conseil dans le véritable champ du chat', () => {
         await act(attendreCloture)
         const jointes = piece ? [expect.objectContaining(pieceTexte)] : []
         if (pendant) {
-          await terminer()
-          expect
-            .soft(api.injectDirective)
-            .toHaveBeenCalledExactlyOnceWith('A', visible, ...(piece ? [jointes] : []))
-          expect(pilotChat).not.toHaveBeenCalled()
-        } else {
           expect(api.injectDirective).not.toHaveBeenCalled()
-          expect(pilotChat).toHaveBeenCalledTimes(1)
-          expect(pilotChat.mock.calls[0][1]).toBe('A')
-          expect.soft(pilotChat.mock.calls[0][0].at(-1)).toEqual({
-            role: 'user',
-            content: visible,
-            attachments: jointes
-          })
+          expect(pilotChat).not.toHaveBeenCalled()
+          expect(chat.container.querySelector('.council-attente')?.textContent).toContain(texte)
+          await terminer()
         }
+        await act(attendreCloture)
+        expect(api.injectDirective).not.toHaveBeenCalled()
+        expect(pilotChat).toHaveBeenCalledTimes(1)
+        expect(pilotChat.mock.calls[0][1]).toBe('A')
+        expect(pilotChat.mock.calls[0][0].at(-1)).toEqual({
+          role: 'user',
+          content: visible,
+          attachments: jointes
+        })
+        expect(chat.container.querySelector('.council-attente')).toBeNull()
         expect(chat.textarea().value).toBe('')
         expect(pieceVisible()).toBeUndefined()
         expect(lireBrouillonsComplets().has('A')).toBe(false)
         expect(chat.container.querySelector(recuperer)).toBeNull()
       })
+
+      it.each([false, true])(
+        'Stop conserve les deux saisies et leurs pièces, mosaïque %s',
+        async (mosaique) => {
+          const { api, pilotChat, terminer } = await rechargerEtConfirmer(mosaique)
+          await chat.type(texte)
+          await joindreTexte()
+          await entree()
+          await chat.type('Plus récent')
+          await collerTexte('nouveau.txt')
+          await chat.click(arret)
+          await terminer()
+          expect(api.cancelPilotChat).toHaveBeenCalledExactlyOnceWith('A')
+          expect(api.injectDirective).not.toHaveBeenCalled()
+          expect(pilotChat).not.toHaveBeenCalled()
+          expect(chat.container.querySelector('.council-attente')).toBeNull()
+          expect(chat.textarea().value).toBe('Plus récent\n\n' + texte)
+          expect(
+            Array.from(
+              chat.container.querySelectorAll('.pending .attachment-name'),
+              (el) => el.textContent
+            )
+          ).toEqual(['nouveau.txt', 'avis.txt'])
+          if (mosaique) await fermer()
+          await chat.click('[data-conversation-id="B"] .conv-pick')
+          expect(chat.textarea().value).toBe('')
+          expect(pieceVisible()).toBeUndefined()
+          if (mosaique) await fermer()
+          await rouvrir()
+          expect(chat.textarea().value).toBe('Plus récent\n\n' + texte)
+          expect(pilotChat).not.toHaveBeenCalled()
+        }
+      )
+
+      it.each([false, true])(
+        'fin dans un autre fil sans lui prendre son brouillon, mosaïque %s',
+        async (mosaique) => {
+          const { api, pilotChat, terminer } = await rechargerEtConfirmer(mosaique)
+          const exact = '  ' + texte + '  '
+          await chat.type(exact)
+          await joindreTexte()
+          await entree()
+          expect(api.injectDirective).not.toHaveBeenCalled()
+          expect(pilotChat).not.toHaveBeenCalled()
+          const attente = chat.container.querySelector('.council-attente')
+          expect(attente?.textContent).toContain(exact)
+          expect(attente?.textContent).toContain('avis.txt')
+          if (mosaique) await fermer()
+          await chat.click('[data-conversation-id="B"] .conv-pick')
+          expect(chat.container.querySelector('.council-attente')).toBeNull()
+          await chat.type('Brouillon de B')
+          await terminer()
+          await act(attendreCloture)
+          expect(chat.textarea().value).toBe('Brouillon de B')
+          expect(pilotChat).toHaveBeenCalledTimes(1)
+          if (mosaique) await fermer()
+          await rouvrir()
+          await act(attendreCloture)
+          expect(chat.container.querySelector('.council-attente')).toBeNull()
+          expect(api.injectDirective).not.toHaveBeenCalled()
+          expect(pilotChat).toHaveBeenCalledTimes(1)
+          expect(pilotChat.mock.calls[0][1]).toBe('A')
+          expect(pilotChat.mock.calls[0][0].at(-1)).toEqual({
+            role: 'user',
+            content: exact,
+            attachments: [expect.objectContaining(pieceTexte)]
+          })
+        }
+      )
 
       it('effacer le texte rouvert ne laisse rien à envoyer', async () => {
         const { api, pilotChat, terminer } = await rechargerEtConfirmer()
@@ -434,6 +523,43 @@ describe('Conseil dans le véritable champ du chat', () => {
       expect(chat.container.querySelector(recuperer)).toBeNull()
       expect(lireBrouillonsComplets().get('A')?.attente).toBeUndefined()
       expect(pilotChat).toHaveBeenCalledTimes(2)
+    })
+
+    it('deux saisies identiques restent deux messages indépendants après confirmation directe', async () => {
+      const { api, pilotChat, terminer } = await conseilEnAttente(true, false, true)
+      const texte = 'À envoyer deux fois'
+      const premiere = Promise.withResolvers<{ ok: boolean }>()
+      pilotChat.mockReturnValueOnce(premiere.promise)
+      for (const piece of [true, false]) {
+        await chat.type(texte)
+        if (piece) await joindreTexte()
+        await entree()
+      }
+      expect(chat.container.querySelectorAll('.council-attente [role="status"]')).toHaveLength(2)
+      expect(api.injectDirective).not.toHaveBeenCalled()
+      expect(pilotChat).toHaveBeenCalledTimes(1)
+      await chat.type('Brouillon plus récent')
+      await terminer({ ok: true, cancelled: false, turnId: 'accord' })
+      expect(pilotChat).toHaveBeenCalledTimes(2)
+      expect(pilotChat.mock.calls[1][0].at(-1)).toEqual({
+        role: 'user',
+        content: texte,
+        attachments: [expect.objectContaining(pieceTexte)]
+      })
+      expect(chat.container.querySelectorAll('.council-attente [role="status"]')).toHaveLength(1)
+      await act(async () => {
+        premiere.resolve({ ok: true })
+        await attendreCloture()
+      })
+      await act(attendreCloture)
+      expect(pilotChat).toHaveBeenCalledTimes(3)
+      expect(pilotChat.mock.calls[2][0].at(-1)).toEqual({
+        role: 'user',
+        content: texte,
+        attachments: []
+      })
+      expect(chat.container.querySelector('.council-attente')).toBeNull()
+      expect(chat.textarea().value).toBe('Brouillon plus récent')
     })
 
     it('Entrée pendant le contrôle oriente une seule fois avec le texte visible', async () => {
@@ -1191,6 +1317,73 @@ describe('Conseil dans le véritable champ du chat', () => {
     expect(chat.container.querySelectorAll(relances)).toHaveLength(0)
   })
 
+  it('un conseil déjà enregistré et en cours reste reconnu au prochain chargement', async () => {
+    const messages = [
+      { role: 'user', content: saisie },
+      {
+        role: 'assistant',
+        content: '',
+        status: 'streaming',
+        turnId: 'tour',
+        runtime: { tentativeCouncil: crypto.randomUUID(), provider: 'claude' }
+      }
+    ]
+    const { api, pilotChat } = await ouvrir({
+      conversation: vi.fn(async (id: string) => conversation(id, id === 'A' ? messages : [])),
+      conversations: vi.fn().mockResolvedValue([conversation('A', messages), conversation('B')]),
+      pilotChatActive: vi.fn(async (fil: string) => ({ active: fil === 'A' }))
+    })
+    expect(chat.textarea().placeholder).toBe('Envoyer après le conseil')
+    await chat.type('Après la réouverture')
+    await entree()
+    expect(chat.container.querySelector('.council-attente')?.textContent).toContain(
+      'Après la réouverture'
+    )
+    expect(api.injectDirective).not.toHaveBeenCalled()
+    expect(pilotChat).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { conseil: true, nombre: 0 },
+    { conseil: true, nombre: 1 },
+    { conseil: true, nombre: 2 },
+    { conseil: false, nombre: 1 }
+  ])(
+    'réouverture et champ effacé, conseil $conseil, interventions $nombre',
+    async ({ conseil, nombre }) => {
+      const messages = [
+        { role: 'user', content: conseil ? saisie : 'Question ordinaire' },
+        ...Array.from({ length: nombre }, () => ({
+          role: 'user',
+          content: 'Précision',
+          orientation: true
+        })),
+        {
+          role: 'assistant',
+          status: 'cancelled',
+          turnId: 'arrete',
+          content: 'Avis interrompus',
+          parts: [{ kind: 'text', text: 'Avis interrompus' }]
+        }
+      ]
+      const { pilotChat } = await ouvrir({
+        conversation: vi.fn(async (id: string) => conversation(id, id === 'A' ? messages : [])),
+        conversations: vi.fn().mockResolvedValue([conversation('A', messages), conversation('B')])
+      })
+      expect(chat.container.querySelector('.msg.assistant')?.textContent).toContain(
+        'Avis interrompus'
+      )
+      await chat.type('Brouillon')
+      expect(chat.container.querySelector('[data-mode="reprise"]')).toBeNull()
+      await chat.type('')
+      await act(attendreCloture)
+      expect(chat.textarea().value).toBe('')
+      expect(pilotChat).not.toHaveBeenCalled()
+      if (conseil) expect(chat.container.querySelectorAll(relances)).toHaveLength(0)
+      else expect(chat.container.querySelector('[data-mode="reprise"]')).not.toBeNull()
+    }
+  )
+
   it.each(['cancelled', 'failed', 'interrupted'])(
     'réouverture (%s) : seule la demande ordinaire suivante peut être reprise',
     async (status) => {
@@ -1200,7 +1393,11 @@ describe('Conseil dans le véritable champ du chat', () => {
         content: 'Réponse partielle',
         parts: [{ kind: 'text', text: 'Réponse partielle' }]
       }
-      const messages = [{ role: 'user', content: saisie }, reponse]
+      const messages = [
+        { role: 'user', content: saisie },
+        { role: 'user', content: 'Précision', orientation: true },
+        reponse
+      ]
       const resumePilotChat = vi.fn().mockResolvedValue({ ok: true })
       const { pilotChat } = await ouvrir({
         conversation: vi.fn(async (id: string) => conversation(id, id === 'A' ? messages : [])),

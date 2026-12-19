@@ -194,6 +194,8 @@ export function monterLeBanc(reglage: Reglage = {}) {
     busy: actif !== null && occupes.has(actif),
     busyConversations: new Set(occupes),
     busyConversationsRef: { current: occupes },
+    conseilsActifs: new Set<string>(),
+    signalerConseil: geste('signalerConseil'),
     compactionEnAttenteRef: { current: new Set<string>() },
     composerDraftKeyRef: ref('composerDraftKeyRef', cleSaisie),
     composerDraftsRef: { current: new Table('brouillons') },

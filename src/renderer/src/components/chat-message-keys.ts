@@ -58,7 +58,8 @@ export function demandeDeLaReponse(
 ): { texte: string; conseil: boolean } | undefined {
   for (let i = index - 1; i >= 0; i -= 1) {
     const candidate = messages[i]
-    if (candidate.role === 'user')
+    // Une intervention figure avant la réponse, mais ne lance pas un nouveau tour.
+    if (candidate.role === 'user' && !candidate.orientation)
       return { texte: candidate.content, conseil: questionCouncil(candidate.content) !== undefined }
   }
   return undefined

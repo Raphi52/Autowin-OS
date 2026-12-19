@@ -16,7 +16,7 @@ import type { QueuedDirective, SendOptions } from './chat-view-types'
 export function optionsDeSortieDeFile(entree: QueuedDirective, cible?: string): SendOptions {
   return {
     keepComposerDraft: true,
-    automatique: true,
+    ...(entree.apresConseil ? { apresConseil: true as const } : { automatique: true }),
     redemarrage: entree.redemarrage,
     ...(entree.suiteDuModeAuto && { suiteDuModeAuto: true }),
     ...(cible && { targetConversationId: cible }),
@@ -30,6 +30,7 @@ type SortieDeFileCtx = Pick<
   | 'activeRef'
   | 'busy'
   | 'busyConversations'
+  | 'drainerApresVerrou'
   | 'interruptingConversationsRef'
   | 'lotsRetenusDansLeFil'
   | 'queueRef'
@@ -53,7 +54,7 @@ function drainerLaFileDuFilAffiche(ctx: SortieDeFileCtx): void {
   // `done` est arrivé, la réponse de `pilotChat` pas encore : la tête attend le verrou.
   if (ctx.teteRetenueParLeVerrou(id)) return
   ctx.setConversationQueue(id, reste)
-  void ctx.send(tete.text, optionsDeSortieDeFile(tete))
+  void ctx.send(tete.text, optionsDeSortieDeFile(tete, tete.apresConseil ? id : undefined))
 }
 
 /**
@@ -112,6 +113,12 @@ export function useLotsDesFilsNonAffiches(ctx: SortieDeFileCtx): React.RefObject
   const filsAvecLotsRef = useRef(new Set<string>())
   const lotsEnCoursRef = useRef(new Set<string>())
   const relacher = useEffectEvent(() => {
+    // L'inscription du conseil prouve déjà l'activité de ce fil. Sa file peut être
+    // libérée dès le premier rendu après sa fin, même si on regarde un autre fil.
+    for (const [id, file] of ctx.queueRef.current) {
+      if (id !== ctx.activeId && file[0]?.apresConseil && !ctx.busyConversations.has(id))
+        ctx.drainerApresVerrou(id)
+    }
     for (const id of [...filsAvecLotsRef.current]) {
       if (!lotARelacher(ctx, id, filsAvecLotsRef.current, lotsEnCoursRef.current)) continue
       const [tete, ...reste] = ctx.queueRef.current.get(id) ?? []

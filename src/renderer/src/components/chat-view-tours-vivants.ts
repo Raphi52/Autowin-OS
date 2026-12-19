@@ -159,6 +159,7 @@ type RenduDeFileCtx = Pick<
   | 'getComposerDraft'
   | 'queueRef'
   | 'setConversationQueue'
+  | 'setDraftAttachments'
   | 'setDraftInput'
 >
 type ArretCtx = LiberationCtx &
@@ -175,18 +176,21 @@ type ArretCtx = LiberationCtx &
 
 /**
  * Remet les messages encore en file dans le composer de la conversation `id`, puis vide la file.
- * Seule porte de sortie depuis que la file n'a plus d'affichage : appelee par Stop, qui gele le
- * drain. Si la conversation visee n'est pas celle affichee, on laisse la file tranquille — elle
- * repartira d'elle-meme au prochain tour.
+ * En mosaïque, le champ qui arrête le conseil peut appartenir à un autre fil que le fil actif.
  */
 export function rendreLaFileAuComposer(ctx: RenduDeFileCtx, id: string): void {
-  if (id !== ctx.activeRef.current) return
   const enFile = ctx.queueRef.current.get(id) ?? []
   if (enFile.length === 0) return
-  const draftKey = ctx.composerDraftKeyRef.current
+  const conseil = enFile.some((entree) => entree.apresConseil)
+  if (!conseil && id !== ctx.activeRef.current) return
+  const draftKey = conseil ? id : ctx.composerDraftKeyRef.current
   const draft = ctx.getComposerDraft(draftKey).input
   const textes = enFile.map((entree) => entree.text)
   ctx.setDraftInput(draftKey, [draft, ...textes].filter(Boolean).join('\n\n'))
+  if (conseil) {
+    const pieces = enFile.flatMap((entree) => entree.attachments ?? [])
+    if (pieces.length) ctx.setDraftAttachments(draftKey, (actuelles) => [...actuelles, ...pieces])
+  }
   ctx.setConversationQueue(id, [])
 }
 
