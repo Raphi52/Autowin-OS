@@ -51,6 +51,7 @@ export type BrouillonsCtx = {
 
 type ConseilsEnAttente = {
   actifs: ReadonlySet<string>
+  verifier: (fil: string, tentative: string, filVide?: boolean) => Promise<void>
   signalerConseil: (fil: string, actif: boolean) => void
   apresConseil: ReadonlyMap<string, QueuedDirective[]>
   lectures: ReadonlySet<string>
@@ -79,15 +80,22 @@ function useFilsEnCours(
   return [fils, signaler]
 }
 
-export async function verifierInscriptionCouncil(fil: string, turnId: string): Promise<EtatTour> {
+async function verifierInscriptionCouncil(
+  fil: string,
+  turnId: string,
+  filVide: boolean
+): Promise<EtatTour | undefined> {
   // Aucun envoi au pilote n'est possible avant l'attribution d'un vrai fil.
   if (fil === NEW_DRAFT_KEY) return { active: false, enregistre: false }
   try {
+    // Sans historique ni suite, un fil redevenu libre n'a aucune inscription à rejouer.
+    if (filVide && (await window.api.pilotChatActive(fil)).active === false)
+      return { active: false }
     return await window.api.pilotChatActive(fil, turnId)
   } catch (erreur) {
     traceSilentFailure('conseil-inscription', erreur)
-    // Sans preuve de la fin normale, rendre la suite sans inventer un refus du trio.
-    return { active: false }
+    // Une lecture impossible ne dit rien sur la fin du conseil.
+    return undefined
   }
 }
 
@@ -98,8 +106,15 @@ export function useConseilsEnAttente(
   lire: BrouillonsCtx['getComposerDraft'],
   ecrire: (id: string, texte: string, conseil: ComposerDraft['conseil']) => void,
   apresConseil: ConseilsEnAttente['apresConseil'],
-  reprises: ReadonlyMap<string, string>,
-  retablir: (fil: string, tentative: string, etat: EtatTour) => void
+  {
+    reprises,
+    ouvertures
+  }: {
+    reprises: ReadonlyMap<string, string>
+    ouvertures: ReadonlySet<string>
+  },
+  retablir: (fil: string, tentative: string, etat: EtatTour | undefined) => boolean,
+  vueMonteeRef: React.RefObject<boolean>
 ): ConseilsEnAttente {
   const [refus, modifier] = useState(() => initiaux.filter((c) => !c.enVerification))
   const [lectures, signalerLecture] = useFilsEnCours()
@@ -125,14 +140,13 @@ export function useConseilsEnAttente(
       conserver({ fil, turnId, membres, saisie, motif })
     else ecrire(fil, saisie, { refus: { turnId, membres, motif } })
   })
-  const appliquerEtat = useRappelStable(retablir)
-  useEffect(() => {
-    let montee = true
-    async function verifier(fil: string, turnId: string): Promise<void> {
-      const etat = await verifierInscriptionCouncil(fil, turnId)
-      if (!montee) return
-      if (fil !== NEW_DRAFT_KEY) appliquerEtat(fil, turnId, etat)
-      if (etat.enregistre === undefined) return
+  const verifier = useRappelStable(
+    async (fil: string, turnId: string, filVide?: boolean, signal?: AbortSignal) => {
+      const etat = await verifierInscriptionCouncil(fil, turnId, filVide ?? false)
+      if (signal?.aborted || !vueMonteeRef.current) return
+      // Conserver la protection provisoire si l'identifiant confirmé n'a pas pu être écrit.
+      if (fil !== NEW_DRAFT_KEY && !retablir(fil, turnId, etat)) return
+      if (etat?.enregistre === undefined) return
       const restante = lireBrouillonsComplets()
         .get(fil)
         ?.attente?.find((a) => a.enVerification && a.turnId === turnId)
@@ -140,14 +154,18 @@ export function useConseilsEnAttente(
       if (etat.enregistre) retirerEnvoiCouncil(fil, turnId)
       else rendre(restante, etat.motif || texteFil('council.nonEnregistre'))
     }
+  )
+  useEffect(() => {
+    const controle = new AbortController()
     for (const c of initiaux) {
-      if (c.enVerification && reprises.get(c.fil) !== c.turnId) void verifier(c.fil, c.turnId)
+      if (c.enVerification && reprises.get(c.fil) !== c.turnId)
+        void verifier(c.fil, c.turnId, false, controle.signal)
     }
-    for (const [fil, tentative] of reprises) void verifier(fil, tentative)
-    return () => {
-      montee = false
+    for (const [fil, tentative] of reprises) {
+      if (!ouvertures.has(fil)) void verifier(fil, tentative, false, controle.signal)
     }
-  }, [initiaux, reprises, rendre, appliquerEtat])
+    return () => controle.abort()
+  }, [initiaux, reprises, ouvertures, verifier])
   const recuperer = useRappelStable((conseil: ConseilEnAttente) => {
     const { fil, saisie, turnId, membres, motif } = conseil
     const actuel = lire(fil)
@@ -158,6 +176,7 @@ export function useConseilsEnAttente(
   })
   return useMemo(
     () => ({
+      verifier,
       refus,
       recuperer,
       conserver,
@@ -169,6 +188,7 @@ export function useConseilsEnAttente(
       signalerConseil
     }),
     [
+      verifier,
       refus,
       recuperer,
       conserver,

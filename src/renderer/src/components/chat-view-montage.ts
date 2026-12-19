@@ -36,6 +36,7 @@ export type MontageCtx = {
   activeRef: React.RefObject<string | null>
   busyConversationsRef: React.RefObject<Set<string>>
   conseilRepris?: (fil: string) => string | undefined
+  reverifierConseil?: (fil: string) => void
   convsRef: React.RefObject<Conv[]>
   enqueueMessage: (
     id: string,
@@ -353,6 +354,8 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
     }
   }
   const rafraichir = (e: EvenementApp): void => {
+    // Un conseil incertain attend le prochain signal de son fil, même en mosaïque.
+    if (e.scope === 'chat' && e.convId) ctx.reverifierConseil?.(e.convId)
     if (e.scope === 'conversations') refreshConvs()
     // Un plan a changé (lot ouvert, fini, relancé) : la liste relit tous les plans en UN appel
     // Sans re-rendre la vue tant qu'aucun lien chef → lot ne change.

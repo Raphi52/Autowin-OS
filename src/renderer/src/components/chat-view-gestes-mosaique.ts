@@ -11,6 +11,7 @@ import type { ChoixDeCreation } from './chat-view-modele'
 export type GestesMosaiqueCtx = {
   activeRef: React.RefObject<string | null>
   choixDeCreationDuFil: () => ChoixDeCreation
+  conseilRepris: (id: string) => string | undefined
   composerRef: React.RefObject<ChatComposerHandle | null>
   composersMosaiqueRef: React.RefObject<Map<string, ChatComposerHandle>>
   convsRef: React.RefObject<Conv[]>
@@ -67,11 +68,25 @@ export async function ouvrirDansMosaique(ctx: GestesMosaiqueCtx, id: string): Pr
     setMosaicFils((courant) => ({ ...courant, [id]: cache }))
     return
   }
+  const tentative = ctx.conseilRepris(id)
   let detail: Conv | null
   try {
     detail = (await window.api.conversation(id)) as Conv | null
+    const runtime = detail?.messages?.at(-1)?.runtime
+    // Stop peut avoir clos la tentative avant même la première peinture. Ne pas
+    // réarmer cette ancienne réponse si le direct n'a pas déjà posé la nouvelle.
+    if (
+      tentative &&
+      tentative !== ctx.conseilRepris(id) &&
+      !liveMessagesRef.current.get(id)?.length &&
+      runtime &&
+      'tentativeCouncil' in runtime &&
+      runtime.tentativeCouncil === tentative
+    )
+      detail = (await window.api.conversation(id)) as Conv | null
   } catch {
     const actuel = liveMessagesRef.current.get(id)
+    ctx.reprendreConseil(id)
     setMosaicFils((courant) => ({ ...courant, [id]: actuel ?? [] }))
     return
   }

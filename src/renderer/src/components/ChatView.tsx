@@ -39,8 +39,11 @@ import type {
 import { declarerVueChatMontee } from './vue-chat-montee'
 import {
   lireBrouillonsComplets,
+  lireConseilsActifs,
   lireSuitesCouncil,
-  memoriserSuitesCouncil
+  memoriserConseilActif,
+  memoriserSuitesCouncil,
+  retirerEnvoiCouncil
 } from './brouillons-persistes'
 import type { OrchestratorAccounts } from './OrchestratorModelSelector'
 import { lireStatutsFournisseurs, useStatutsFournisseurs } from './vitesse-fournisseur'
@@ -520,7 +523,7 @@ export function ChatView({
    * (« ca m'enleve de la conversation ou j'ecris et ca m'efface le message »). Les pieces jointes ne
    * se rechargent pas : leur contenu n'est pas persiste.
    */
-  const initiaux = useMemo(() => {
+  const [initiaux] = useState(() => {
     const carte = new Map<string, ComposerDraft>([
       [NEW_DRAFT_KEY, { input: '', attachments: [], error: null }]
     ])
@@ -530,27 +533,38 @@ export function ChatView({
       if (attente) refus.push(...attente)
     }
     const suites = lireSuitesCouncil()
-    const reprises = new Map<string, string>()
+    const reprises = lireConseilsActifs()
+    // Protéger la saisie dès le premier rendu. Pour une fenêtre déjà en cours
+    // d'ouverture, sa lecture peut prouver la fin sans nouvelle sonde.
+    const ouvertures = new Set(mosaicIds.filter((id) => reprises.has(id)))
     for (const c of refus)
-      if (c.enVerification && c.fil !== NEW_DRAFT_KEY) reprises.set(c.fil, c.turnId)
+      if (c.enVerification && c.fil !== NEW_DRAFT_KEY) {
+        reprises.set(c.fil, c.turnId)
+        ouvertures.delete(c.fil)
+      }
     let prochainId = 0
     for (const [fil, file] of suites) {
       if (file[0]?.tentativeCouncil) reprises.set(fil, file[0].tentativeCouncil)
+      ouvertures.delete(fil)
       prochainId = Math.max(prochainId, file.length)
     }
-    return { carte, refus, suites, reprises, prochainId }
-  }, [])
+    return { carte, refus, suites, reprises, ouvertures, prochainId }
+  })
   const [apresConseil, afficherAttente] = useState(() => new Map(initiaux.suites))
   const [busyConversations, setBusyConversations] = useState(
     () => new Set(initiaux.reprises.keys())
   )
   const busyConversationsRef = useRef(new Set(initiaux.reprises.keys()))
   const tentativesRef = useRef(new Map(initiaux.reprises))
+  type RepriseConseil = {
+    tentative: string
+    etat: 'ouverture' | 'verification' | 'incertain' | 'actif'
+  }
   const reprisesRef = useRef(
-    new Map(
+    new Map<string, RepriseConseil>(
       Array.from(initiaux.reprises, ([fil, tentative]) => [
         fil,
-        { tentative, enVerification: true }
+        { tentative, etat: initiaux.ouvertures.has(fil) ? 'ouverture' : 'verification' }
       ])
     )
   )
@@ -812,8 +826,9 @@ export function ChatView({
     getComposerDraft,
     setDraftInput,
     apresConseil,
-    initiaux.reprises,
-    retablirConseil
+    initiaux,
+    retablirConseil,
+    vueMonteeRef
   )
   function setDraftAttachments(
     key: string,
@@ -893,26 +908,30 @@ export function ChatView({
   function reprendreConseil(fil: string): boolean {
     if (!vueMonteeRef.current || !mosaicIdsRef.current.includes(fil)) return false
     const derniere = liveMessagesRef.current.get(fil)?.at(-1)
-    if (derniere?.role !== 'assistant') return false
-    const tentative = derniere.tentativeCouncil
-    if (!estTentativeCouncil(tentative)) return false
-    if (derniere.done) {
-      // La synthèse peut déjà être sur disque alors que la confirmation voyage encore.
-      if (conseilRepris(fil) === tentative)
+    const tentative = derniere?.role === 'assistant' ? derniere.tentativeCouncil : undefined
+    const reprise = reprisesRef.current.get(fil)
+    if (reprise) {
+      if (derniere?.role === 'assistant' && derniere.done && tentative === reprise.tentative)
         cloreConseilRepris(fil, tentative, derniere.status === 'completed')
+      else if (reprise.etat === 'ouverture') verifierReprise(fil, reprise.tentative)
       return true
     }
-    // L'inscription a pu effacer le brouillon provisoire avant toute suite.
-    // Protéger Entrée dès la lecture, sans rouvrir une tentative déjà tranchée.
-    if (reprisesRef.current.get(fil)?.tentative === tentative || tentativesRef.current.has(fil))
-      return true
-    reprisesRef.current.set(fil, { tentative, enVerification: true })
+    if (derniere?.role !== 'assistant' || !estTentativeCouncil(tentative)) return false
+    if (derniere.done || tentativesRef.current.has(fil)) return true
     signalerConseil(fil, true, tentative)
     setConversationBusy(fil, true)
-    void brouillons
-      .verifierInscriptionCouncil(fil, tentative)
-      .then((etat) => retablirConseil(fil, tentative, etat))
+    verifierReprise(fil, tentative)
     return true
+  }
+  function verifierReprise(fil: string, tentative: string): void {
+    reprisesRef.current.set(fil, { tentative, etat: 'verification' })
+    const filVide = liveMessagesRef.current.get(fil)?.length === 0 && !queueRef.current.has(fil)
+    void conseilsEnAttente.verifier(fil, tentative, filVide)
+  }
+  function reverifierConseil(fil: string): void {
+    const reprise = reprisesRef.current.get(fil)
+    if (reprise?.etat !== 'incertain') return
+    verifierReprise(fil, reprise.tentative)
   }
   function conseilRepris(fil: string): string | undefined {
     const tentative = reprisesRef.current.get(fil)?.tentative
@@ -924,18 +943,29 @@ export function ChatView({
     // La fin enregistrée peut devancer la confirmation de départ. Cette dernière
     // ne doit plus réarmer Stop ni retenir la suite après la synthèse.
     const reprise = reprisesRef.current.get(fil)
-    if (reprise?.enVerification) {
+    if (reprise && reprise.etat !== 'actif') {
       const fin = liveMessagesRef.current.get(fil)?.at(-1)
       if (fin?.role !== 'assistant' || !fin.done || fin.tentativeCouncil !== tentative) return
-      reprise.enVerification = false
+      succes = succes && fin.status === 'completed'
     }
+    retirerEnvoiCouncil(fil, tentative)
+    reprisesRef.current.delete(fil)
     if (!succes) signalerConseil(fil, false, tentative)
     setConversationBusy(fil, false)
   }
-  function retablirConseil(fil: string, tentative: string, etat: EtatTour): void {
+  function retablirConseil(fil: string, tentative: string, etat: EtatTour | undefined): boolean {
     const reprise = reprisesRef.current.get(fil)
-    if (!vueMonteeRef.current || !reprise?.enVerification || reprise.tentative !== tentative) return
-    reprise.enVerification = false
+    if (
+      reprise?.etat !== 'verification' ||
+      reprise.tentative !== tentative ||
+      tentativesRef.current.get(fil) !== tentative
+    )
+      return false
+    if (!etat) {
+      reprise.etat = 'incertain'
+      return false
+    }
+    reprise.etat = 'actif'
     const enCours =
       etat.active && etat.enregistre && (!etat.etatConseil || etat.etatConseil === 'en-cours')
     const derniere = liveMessagesRef.current.get(fil)?.at(-1)
@@ -951,16 +981,24 @@ export function ChatView({
     if (enCours) {
       signalerConseil(fil, true, tentative)
       setConversationBusy(fil, true)
-      return
+      return memoriserConseilActif(fil, tentative, true)
     }
     const termine = !etat.active && etat.etatConseil === 'termine'
     if (termine && lecture) {
       void lecture.then(() => cloreConseilRepris(fil, tentative, true))
-      return
+      return true
     }
     if (!termine) signalerConseil(fil, false, tentative)
     setConversationBusy(fil, etat.active)
     if (termine) drainerApresVerrou(fil)
+    return true
+  }
+  function oublierConseil(id: string): void {
+    const tentative = tentativesRef.current.get(id)
+    if (!tentative) return
+    memoriserConseilActif(id, tentative, false)
+    reprisesRef.current.delete(id)
+    tentativesRef.current.delete(id)
   }
   function signalerConseil(id: string, actif: boolean, tentative: string): void {
     if (!vueMonteeRef.current) return
@@ -968,16 +1006,19 @@ export function ChatView({
     else {
       rendreLaFileAuComposer(id, tentative)
       if (tentativesRef.current.get(id) !== tentative) return
-      tentativesRef.current.delete(id)
+      oublierConseil(id)
     }
     conseilsEnAttente.signalerConseil(id, actif)
   }
   function setConversationBusy(id: string, value: boolean): void {
     if (!value) {
-      conseilsEnAttente.signalerConseil(id, false)
       const reprise = reprisesRef.current.get(id)
-      if (reprise && stopDemandeRef.current.has(id)) reprise.enVerification = false
-      if (!reprise?.enVerification) tentativesRef.current.delete(id)
+      if (reprise && reprise.etat !== 'actif' && !stopDemandeRef.current.has(id)) {
+        reverifierConseil(id)
+        return
+      }
+      conseilsEnAttente.signalerConseil(id, false)
+      oublierConseil(id)
     } else if (!mosaicIdsRef.current.includes(id)) {
       const reponse = liveMessagesRef.current.get(id)?.at(-1)
       if (reponse?.role === 'assistant' && !reponse.done && reponse.tentativeCouncil)
@@ -1060,7 +1101,8 @@ export function ChatView({
     return fileAttente.lotsRetenusDansLeFil(ctxFileAttente(), id)
   }
   function teteRetenueParLeVerrou(id: string): boolean {
-    if (reprisesRef.current.get(id)?.enVerification) return true
+    const reprise = reprisesRef.current.get(id)
+    if (reprise && reprise.etat !== 'actif') return true
     return fileAttente.teteRetenueParLeVerrou(ctxFileAttente(), id)
   }
   function lancerCompactionAuto(conversationId: string): void {
@@ -1108,6 +1150,7 @@ export function ChatView({
       activeRef,
       busyConversationsRef,
       conseilRepris,
+      reverifierConseil,
       convsRef,
       enqueueMessage,
       liveMessagesRef,
@@ -1200,6 +1243,7 @@ export function ChatView({
     return {
       activeRef,
       choixDeCreationDuFil,
+      conseilRepris,
       composerRef,
       composersMosaiqueRef,
       convsRef,

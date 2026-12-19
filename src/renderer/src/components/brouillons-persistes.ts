@@ -14,6 +14,7 @@ export const CLE_BROUILLONS = 'autowin.chat.brouillons'
 // Une attente appartient à la fenêtre qui a reçu Entrée. Elle doit survivre à son
 // rechargement sans partager les originaux avec les autres fenêtres ou sessions.
 const PREFIXE_SUITES = 'autowin.chat.apres-conseil.'
+const PREFIXE_ACTIFS = 'autowin.chat.conseil-actif.'
 
 const TAILLE_MAX = 200_000
 const MAX_REFUS = 32
@@ -93,16 +94,20 @@ function lireSuite(fil: string, valeur: unknown): QueuedDirective[] | undefined 
   return file
 }
 
-export function lireSuitesCouncil(): Map<string, QueuedDirective[]> {
-  const files = new Map<string, QueuedDirective[]>()
+function lireParFil<T>(
+  prefixe: string,
+  lire: (fil: string, brut: string) => T | undefined
+): Map<string, T> {
+  const files = new Map<string, T>()
   try {
     for (let i = 0; i < sessionStorage.length; i++) {
       const cle = sessionStorage.key(i)
-      if (!cle?.startsWith(PREFIXE_SUITES)) continue
-      const fil = cle.slice(PREFIXE_SUITES.length)
+      if (!cle?.startsWith(prefixe)) continue
+      const fil = cle.slice(prefixe.length)
+      if (!identifiant(fil)) continue
       try {
-        const file = lireSuite(fil, JSON.parse(sessionStorage.getItem(cle) ?? 'null'))
-        if (file) files.set(fil, file)
+        const valeur = lire(fil, sessionStorage.getItem(cle) ?? '')
+        if (valeur !== undefined) files.set(fil, valeur)
       } catch {
         // Une entrée illisible ne doit ni déclencher d'envoi ni masquer un autre fil.
         continue
@@ -113,6 +118,31 @@ export function lireSuitesCouncil(): Map<string, QueuedDirective[]> {
     return files
   }
   return files
+}
+
+export function lireSuitesCouncil(): Map<string, QueuedDirective[]> {
+  return lireParFil(PREFIXE_SUITES, (fil, brut) => lireSuite(fil, JSON.parse(brut)))
+}
+
+// L'inscription efface la demande provisoire. Seule l'identité du conseil doit encore
+// survivre au rechargement, même si personne n'a saisi de suite dans cette fenêtre.
+export function lireConseilsActifs(): Map<string, string> {
+  return lireParFil(PREFIXE_ACTIFS, (_, id) => (estTentativeCouncil(id) ? id : undefined))
+}
+
+export function memoriserConseilActif(fil: string, tentative: string, actif: boolean): boolean {
+  if (!identifiant(fil) || !estTentativeCouncil(tentative)) return false
+  const cle = PREFIXE_ACTIFS + fil
+  try {
+    if (actif) {
+      sessionStorage.setItem(cle, tentative)
+      return sessionStorage.getItem(cle) === tentative
+    }
+    if (sessionStorage.getItem(cle) === tentative) sessionStorage.removeItem(cle)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function memoriserSuitesCouncil(fil: string, file: QueuedDirective[]): boolean {

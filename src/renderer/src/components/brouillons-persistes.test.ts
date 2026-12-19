@@ -3,8 +3,10 @@ import {
   CLE_BROUILLONS,
   lireBrouillons,
   lireBrouillonsComplets,
+  lireConseilsActifs,
   lireSuitesCouncil,
   memoriserBrouillon,
+  memoriserConseilActif,
   memoriserRefus,
   memoriserSuitesCouncil,
   protegerEnvoiCouncil,
@@ -64,6 +66,16 @@ it('isole la suite par fil et tentative, sans chemin local, reprise ni paramètr
     expect(memoriserSuitesCouncil('A', [])).toBe(true)
     expect(donnees.has(cle)).toBe(false)
     expect(lireSuitesCouncil().size).toBe(0)
+    const suivante = crypto.randomUUID()
+    expect(memoriserConseilActif('B', 'invalide', true)).toBe(false)
+    expect(memoriserConseilActif('B', tentativeCouncil, true)).toBe(true)
+    expect(lireConseilsActifs()).toEqual(new Map([['B', tentativeCouncil]]))
+    expect(lireSuitesCouncil().size).toBe(0)
+    expect(memoriserConseilActif('B', suivante, true)).toBe(true)
+    memoriserConseilActif('B', tentativeCouncil, false)
+    expect(lireConseilsActifs()).toEqual(new Map([['B', suivante]]))
+    memoriserConseilActif('B', suivante, false)
+    expect(lireConseilsActifs().size).toBe(0)
   } finally {
     vi.unstubAllGlobals()
   }

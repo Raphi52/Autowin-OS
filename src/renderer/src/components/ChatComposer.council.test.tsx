@@ -2,7 +2,12 @@
 import { act } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { poserElementCible } from './alt-clic'
-import { CLE_BROUILLONS, lireBrouillonsComplets, lireSuitesCouncil } from './brouillons-persistes'
+import {
+  CLE_BROUILLONS,
+  lireBrouillonsComplets,
+  lireConseilsActifs,
+  lireSuitesCouncil
+} from './brouillons-persistes'
 import * as pieces from './chat-attachments'
 import {
   chatApi,
@@ -2130,11 +2135,11 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
     }
     lire.mockClear()
     const actualiser = () => app.forEach((f) => f({ type: 'refresh', scope: 'chat', convId: 'B' }))
-    const publier = (kind: string, text: string) =>
-      pilote({ kind, text, conversationId: 'B', turnId: 'tour-B', streamId: 's1' })
-    function enregistrer(fini: boolean) {
+    const publier = (kind: string, text: string, turnId = 'tour-B') =>
+      pilote({ kind, text, conversationId: 'B', turnId, streamId: 's1' })
+    function enregistrer(fini: boolean, interrompu = false) {
       actifB = !fini
-      const content = fini ? resultat : 'Avis en cours'
+      const content = interrompu ? 'Avis interrompus' : fini ? resultat : 'Avis en cours'
       messages = [
         ...avant,
         { role: 'user', content: saisie },
@@ -2142,7 +2147,7 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
           role: 'assistant',
           turnId: 'tour-B',
           runtime: { tentativeCouncil: tentative },
-          status: fini ? 'completed' : 'streaming',
+          status: interrompu ? 'interrupted' : fini ? 'completed' : 'streaming',
           content,
           parts: [{ kind: 'text', text: content }]
         }
@@ -2193,6 +2198,7 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
       fil,
       precedent,
       publier,
+      actualiser,
       controle,
       rouvrir,
       finir,
@@ -2210,6 +2216,174 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
     expect(textes('A')).toEqual([temoin])
     expect(champ('A').value).toBe('Brouillon de A')
   }
+
+  async function ouvrirPendantLesAvis() {
+    const b = await recharger('A', false)
+    await ecrire('A', 'Brouillon de A')
+    await b.inscrire()
+    expect(lireBrouillonsComplets().get('B')?.attente).toBeUndefined()
+    expect(lireSuitesCouncil().has('B')).toBe(false)
+    expect(textes('B')).toEqual([saisie, 'Avis en cours'])
+    expect(chat.container.querySelector(stop)).not.toBeNull()
+    return b
+  }
+
+  async function retenirSuite(b: Awaited<ReturnType<typeof recharger>>) {
+    verifierA()
+    expect.soft(chat.container.querySelector(stop)).not.toBeNull()
+    await ecrire('B', suite)
+    await entree(champ('B'))
+    await act(attendreCloture)
+    expect.soft(b.relance).not.toHaveBeenCalled()
+    expect.soft(b.orientation).not.toHaveBeenCalled()
+    expect
+      .soft(lireSuitesCouncil().get('B'))
+      .toMatchObject([{ text: suite, tentativeCouncil: b.tentative }])
+    expect(lireConseilsActifs().get('B')).toBe(b.tentative)
+    verifierA()
+  }
+
+  it.each(['témoin', 'historique retardé', 'vérification rejetée'])(
+    'protection dès la réouverture de B, %s',
+    async (issue) => {
+      const b = await ouvrirPendantLesAvis()
+      const histo = Promise.withResolvers<ReturnType<typeof b.fil>>()
+      if (issue === 'historique retardé') {
+        b.lire.mockImplementation(async (id) => (id === 'B' ? histo.promise : b.fil(id)))
+      }
+      b.lire.mockClear()
+      const controle = await b.rouvrir()
+      verifierA()
+      if (issue === 'historique retardé') {
+        expect(b.lire).toHaveBeenCalledWith('B')
+        expect(textes('B')).not.toContain('Avis en cours')
+      } else {
+        expect(textes('B')).toEqual([saisie, 'Avis en cours'])
+        expect(b.sonde).toHaveBeenCalledWith('B', b.tentative)
+        expect(chat.container.querySelector(stop)).not.toBeNull()
+        await act(async () => {
+          if (issue === 'vérification rejetée')
+            controle.reject(new Error('Vérification indisponible'))
+          else controle.resolve(enCours)
+          await attendreCloture()
+        })
+      }
+      await retenirSuite(b)
+      if (issue === 'historique retardé') {
+        await act(async () => {
+          histo.resolve(b.fil('B'))
+          controle.resolve(enCours)
+          await attendreCloture()
+        })
+      }
+      b.lire.mockImplementation(async (id) => b.fil(id))
+      expect(b.relance).not.toHaveBeenCalled()
+      await b.finir()
+      await act(attendreCloture)
+      expect(textes('B')).toContain(resultat)
+      expect(b.relance).toHaveBeenCalledTimes(1)
+      const [messages, id] = b.relance.mock.calls[0]
+      expect(id).toBe('B')
+      expect(messages.at(-1)).toEqual({ role: 'user', content: suite, attachments: [] })
+      expect(lireSuitesCouncil().has('B')).toBe(false)
+      expect(lireConseilsActifs().has('B')).toBe(false)
+      await b.rouvrir()
+      expect(chat.container.querySelector(stop)).toBeNull()
+      expect(b.relance).toHaveBeenCalledTimes(1)
+      expect(b.orientation).not.toHaveBeenCalled()
+      verifierA()
+    }
+  )
+
+  it.each(['synthèse', 'Stop'])('historique revenu après %s, sans réarmer B', async (issue) => {
+    const b = await ouvrirPendantLesAvis()
+    const ancien = b.fil('B')
+    const lecture = Promise.withResolvers<typeof ancien>()
+    b.lire.mockImplementation(async (id) => (id === 'B' ? lecture.promise : b.fil(id)))
+    const verification = await b.rouvrir()
+    expect(textes('B')).not.toContain('Avis en cours')
+    await retenirSuite(b)
+    b.lire.mockImplementation(async (id) => b.fil(id))
+    const arret = issue === 'Stop'
+    if (arret) {
+      b.annuler.mockResolvedValueOnce({ ok: false })
+      await chat.click(stop)
+      expect(b.annuler).toHaveBeenCalledExactlyOnceWith('B')
+      b.enregistrer(true, true)
+    } else await b.finir()
+    await act(async () => {
+      lecture.resolve(ancien)
+      verification.resolve(enCours)
+      await attendreCloture()
+    })
+    expect(chat.container.querySelector(stop)).toBeNull()
+    expect(lireConseilsActifs().has('B')).toBe(false)
+    expect(lireSuitesCouncil().has('B')).toBe(false)
+    if (arret) {
+      expect(champ('B').value).toBe(suite)
+      expect(textes('B')).toEqual([saisie, 'Avis interrompus'])
+    } else {
+      expect(textes('B')).toContain(resultat)
+      expect(b.relance.mock.calls[0][0].at(-1).content).toBe(suite)
+    }
+    await b.rouvrir()
+    expect(b.orientation).not.toHaveBeenCalled()
+    expect(b.relance).toHaveBeenCalledTimes(arret ? 0 : 1)
+    expect(champ('B').value).toBe(arret ? suite : '')
+    verifierA()
+  })
+
+  it.each(['termine', 'interrompu', 'remplace', 'Stop'])(
+    'après panne, nouvelle vérification de B sur actualisation, %s',
+    async (issue) => {
+      const b = await ouvrirPendantLesAvis()
+      const controle = await b.rouvrir()
+      await act(async () => {
+        controle.reject(new Error('Lecture indisponible'))
+        await attendreCloture()
+        b.publier('done', 'Autre synthèse', 'ancien-tour')
+        await attendreCloture()
+      })
+      await retenirSuite(b)
+      const sondes = () => b.sonde.mock.calls.filter(([id, t]) => id === 'B' && t === b.tentative)
+      expect(sondes()).toHaveLength(1)
+      const reprise = Promise.withResolvers<unknown>()
+      b.sonde.mockReturnValueOnce(reprise.promise)
+      await act(async () => {
+        b.actualiser()
+        b.actualiser()
+        await attendreCloture()
+      })
+      expect(sondes()).toHaveLength(2)
+      expect(b.relance).not.toHaveBeenCalled()
+      if (issue === 'Stop') {
+        b.annuler.mockResolvedValueOnce({ ok: false })
+        await chat.click(stop)
+        expect(b.annuler).toHaveBeenCalledExactlyOnceWith('B')
+      }
+      const succes = issue === 'termine'
+      b.enregistrer(true, !succes)
+      await act(async () => {
+        reprise.resolve({
+          active: issue === 'remplace',
+          enregistre: true,
+          etatConseil: issue === 'Stop' ? 'termine' : issue
+        })
+        await attendreCloture()
+      })
+      expect(lireConseilsActifs().has('B')).toBe(false)
+      expect(lireSuitesCouncil().has('B')).toBe(false)
+      if (succes) {
+        expect(textes('B')).toContain(resultat)
+        expect(b.relance.mock.calls[0][0].at(-1).content).toBe(suite)
+      } else expect(champ('B').value).toBe(suite)
+      await b.rouvrir()
+      expect(b.relance).toHaveBeenCalledTimes(succes ? 1 : 0)
+      expect(b.orientation).not.toHaveBeenCalled()
+      expect(chat.container.querySelector(stop)).toBeNull()
+      verifierA()
+    }
+  )
 
   it.each([
     { passe: false, dejaInscrit: false, issue: 'Entrée avant confirmation' },
