@@ -229,6 +229,46 @@ function isLuneTest(args: string[]): boolean {
   return /(?:^|[._-])(?:bancs?|tests?)$/.test(nom)
 }
 
+/** Options de `node` qui consomment l'argument suivant (forme séparée par une espace). */
+const NODE_OPTION_A_VALEUR = new Set([
+  '-r',
+  '--require',
+  '--import',
+  '--loader',
+  '--experimental-loader',
+  '-C',
+  '--conditions',
+  '--input-type',
+  '--test-reporter',
+  '--test-reporter-destination',
+  '--test-name-pattern',
+  '--test-skip-pattern',
+  '--test-concurrency',
+  '--test-timeout'
+])
+
+/**
+ * Node ne VÉRIFIE que s'il lance un oracle : son lanceur de tests intégré (`--test`), un fichier
+ * dont le NOM dit test (`x.test.mjs`, `a.spec.ts`), ou `-e` (règle d'origine). Sans cette règle,
+ * un lot prouvé par `node --test` (code 0) n'avait aucune preuve de vérification : contrôle final
+ * rouge (« Échec déjà déclaré »). Un script quelconque (`relais.mjs`) reste hors de la table : il
+ * peut écrire sans rien prouver.
+ */
+function isNodeTest(args: string[]): boolean {
+  if (args.includes('-e') || args.includes('--test')) return true
+  for (let i = 0; i < args.length; i += 1) {
+    // Casse exacte : `-C` (conditions) prend une valeur, `-c` (vérifier la syntaxe) non.
+    if (NODE_OPTION_A_VALEUR.has(args[i])) {
+      i += 1
+      continue
+    }
+    if (args[i].startsWith('-')) continue
+    const nom = args[i].replace(/^.*[\\/]/, '').toLowerCase()
+    return /[._-](?:test|spec)\.[cm]?[jt]sx?$/.test(nom)
+  }
+  return false
+}
+
 /**
  * Un banc COMPILÉ (programme console .NET qui rend 0 s'il est vert) n'a pas de verbe commun : c'est
  * son NOM qui dit qu'il vérifie — `FacturesCheck.exe`, `MonApp.Tests.exe`, `Mon_Banc.exe`. Le mot
@@ -326,7 +366,8 @@ const VERIFYING: Record<string, Rule> = {
   cargo: firstIs('test'),
   go: firstIs('test'),
   dotnet: firstIs('test'),
-  node: (args) => args.includes('-e'),
+  node: isNodeTest,
+  'node.exe': isNodeTest,
   python: isPythonTest,
   python3: isPythonTest,
   'python.exe': isPythonTest,

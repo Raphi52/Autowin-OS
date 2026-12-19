@@ -598,3 +598,52 @@ describe('un banc .NET lancé en exe est une VÉRIFICATION', () => {
     expect(evidenceSatisfiesTask(tache, [edition, preuve])).toBe(true)
   })
 })
+
+/**
+ * RUN ROUGE MESURÉ le 2026-12-19 (conv-2848) — même pathologie, sixième lanceur. Un lot d'un
+ * dépôt de l'utilisateur prouvait son script par le lanceur de tests intégré de Node
+ * (`node --test Outils/relais/relais.test.mjs`, 7 tests, code 0, 5 passes, rouge sur le défaut
+ * réinjecté). Le contrôle final a pourtant refusé « Échec déjà déclaré ; Promis mais pas fait :
+ * "Tests demandes executes avec un code de sortie 0" » : sur 48 preuves, AUCUNE `verification`.
+ *
+ * CAUSE : la règle `node` de `VERIFYING` ne connaissait que `-e`. `node --test` — et un fichier
+ * `*.test.mjs` lancé directement — ressortait en `inspection`, ou en `mutation` sortie redirigée.
+ */
+describe('un test lancé par le lanceur de tests de Node est une VÉRIFICATION', () => {
+  it.each([
+    // Forme exacte de la commande du run, chemins remplacés.
+    'cd "D:/copies/run-1" && node --test Outils/relais/relais.test.mjs > "$TEMP/relais-final.log" 2>&1; echo "exit=$?"',
+    'node --test',
+    'node --test --test-reporter=spec tests/',
+    'node --test-reporter spec --test a.test.mjs',
+    'node.exe --test scripts/x.test.mjs',
+    'node scripts/client.test.mjs',
+    'node --experimental-strip-types src/a.spec.ts'
+  ])('reconnaît le test : %s', (commande) => {
+    expect(claudeToolEvidenceKind('Bash', commande)).toBe('verification')
+  })
+
+  /** LA FRONTIÈRE : un script Node quelconque peut écrire sans rien prouver. */
+  it.each([
+    'node Outils/relais/relais.mjs',
+    'node scripts/client.mjs --conversation conv-1',
+    'node scripts/latest.mjs',
+    'node --test-reporter=spec scripts/build.mjs',
+    'node scripts/test-data.mjs',
+    'node'
+  ])('ne prend pas pour un test : %s', (commande) => {
+    expect(claudeToolEvidenceKind('Bash', commande)).not.toBe('verification')
+  })
+
+  it('un lot qui écrit un script Node et passe son banc node --test satisfait le contrôle final', () => {
+    const tache = 'crée Outils/relais/relais.mjs et son banc node --test'
+    const edition = ev('mutation', '', {
+      type: 'Write',
+      path: 'Outils/relais/relais.mjs',
+      command: undefined
+    })
+    const banc = 'node --test Outils/relais/relais.test.mjs > "$TEMP/r.log" 2>&1; echo "exit=$?"'
+    const preuve = ev(claudeToolEvidenceKind('Bash', banc), banc)
+    expect(evidenceSatisfiesTask(tache, [edition, preuve])).toBe(true)
+  })
+})
