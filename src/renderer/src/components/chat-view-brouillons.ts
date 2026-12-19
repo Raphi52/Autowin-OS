@@ -143,7 +143,7 @@ export function setDraftInput(
   const draft = { ...getComposerDraft(key), input: value }
   if (conseil) draft.conseil = conseil
   else if (draft.conseil && questionCouncil(value) === undefined) delete draft.conseil
-  draft.suiteCouncil = memoriserBrouillon(key, draft)
+  memoriserBrouillon(key, draft)
   composerDraftsRef.current.set(key, draft)
   if (composerDraftKeyRef.current === key) composerRef.current?.setInput(value, draft.conseil)
   if (conseil) ctx.composersMosaiqueRef.current.get(key)?.setInput(value, conseil)

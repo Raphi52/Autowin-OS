@@ -193,8 +193,6 @@ export interface ComposerDraft {
   attachments: ChatAttachment[]
   /** Groupes de pièces encore en lecture dans ce champ, jamais persistés. */
   lectures?: number
-  /** Saisie commencée pendant la vérification d'un conseil, à remontrer en mosaïque. */
-  suiteCouncil?: true
   error: string | null
   /** Les trois sièges suivent le texte, y compris quand une fenêtre de mosaïque est fermée. */
   conseil?: {

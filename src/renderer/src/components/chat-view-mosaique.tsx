@@ -1,5 +1,4 @@
 import type { ChatAttachment, ComposerDraft } from './chat-view-types'
-import { questionCouncil } from '../../../shared/council'
 import { useRef, useMemo, useCallback, useState, useEffect, useLayoutEffect } from 'react'
 import { type ChatComposerHandle, ChatComposer } from './ChatComposer'
 import {
@@ -61,7 +60,6 @@ export type RenduMosaiqueCtx = {
   busyConversationsRef: React.RefObject<Set<string>>
   composerDraftKeyRef: React.RefObject<string>
   composerRef: React.RefObject<import('./ChatComposer').ChatComposerHandle | null>
-  conseilsEnAttente?: import('./chat-view-types').ConseilEnAttente[]
   conversationDateOrder: 'desc' | 'asc'
   convQuery: string
   convs: import('./chat-view-types').Conv[]
@@ -245,11 +243,9 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
     // `draftsVersion` les recopiait ; `getComposerDraft` est une fonction neuve à chaque rendu de
     // ChatView, donc la mémoïser exactement revenait à la recalculer à chaque rendu. La fenêtre ne
     // redessine sa saisie que quand `signatureComposerMosaique` (qui porte `draftsVersion`) change.
+    // Au remontage, afficher le même brouillon que celui que lira Entrée pour ce fil,
+    // même si le conseil a déjà été inscrit et sa tentative retirée.
     const brouillon = getComposerDraft(id)
-    const avecConseil =
-      brouillon.suiteCouncil ||
-      questionCouncil(brouillon.input) !== undefined ||
-      ctx.conseilsEnAttente?.some((c) => c.fil === id)
     const fichiers = brouillon.attachments
     return (
       <ChatComposer
@@ -276,7 +272,7 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
           return true
         }}
         brouillonCouncil={id}
-        brouillonInitial={avecConseil ? brouillon : undefined}
+        brouillonInitial={brouillon}
         onSend={(council) => {
           const texte = getComposerDraft(id).input
           if (!council) viderComposerMosaique(id)

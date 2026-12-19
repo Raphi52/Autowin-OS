@@ -522,8 +522,8 @@ export function ChatView({
       [NEW_DRAFT_KEY, { input: '', attachments: [], error: null }]
     ])
     const refus: ConseilEnAttente[] = []
-    for (const [cle, { input, conseil, attente, suiteCouncil }] of lireBrouillonsComplets()) {
-      carte.set(cle, { input, conseil, suiteCouncil, attachments: [], error: null })
+    for (const [cle, { input, conseil, attente }] of lireBrouillonsComplets()) {
+      carte.set(cle, { input, conseil, attachments: [], error: null })
       if (attente) refus.push(...attente)
     }
     return { carte, refus }
@@ -1579,7 +1579,6 @@ export function ChatView({
     groupesReplies, basculerGroupe, surviole, setSurvole, dossiersMemorises, setDossiersMemorises,
     estRetire, memoriserDossier, oublierDossier, rangerDans
   } = useRenduMosaique({
-    conseilsEnAttente: conseilsEnAttente.refus,
     activeId, addFiles, autoConvs, basculerModeAutoPour, busy, busyConversations,
     busyConversationsRef, composerDraftKeyRef, composerRef, conversationDateOrder, convQuery,
     convs, depotPresent, draftsVersion, fermerFenetreMosaique, getComposerDraft,

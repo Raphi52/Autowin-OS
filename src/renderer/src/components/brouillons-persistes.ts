@@ -9,7 +9,7 @@ const TAILLE_MAX = 200_000
 const MAX_REFUS = 32
 const MAX_IDENTIFIANT = 512
 
-type BrouillonLocal = Pick<ComposerDraft, 'input' | 'conseil' | 'suiteCouncil'> & {
+type BrouillonLocal = Pick<ComposerDraft, 'input' | 'conseil'> & {
   attente?: ConseilEnAttente[]
 }
 type StockageLocal = Pick<Storage, 'getItem' | 'setItem'>
@@ -97,7 +97,6 @@ function lireEntree(fil: string, valeur: unknown): BrouillonLocal | undefined {
   if (input || attente.length)
     return {
       input,
-      ...(input && valeur.suiteCouncil === true && { suiteCouncil: true }),
       ...(conseil && { conseil }),
       ...(attente.length && { attente })
     }
@@ -132,10 +131,7 @@ export function lireBrouillons(explicite?: StockageLocal): Record<string, string
 }
 
 function ecrire(store: StockageLocal, carte: Map<string, BrouillonLocal>): boolean {
-  const entrees = [...carte].map(([fil, b]) => [
-    fil,
-    b.conseil || b.attente || b.suiteCouncil ? b : b.input
-  ])
+  const entrees = [...carte].map(([fil, b]) => [fil, b.conseil || b.attente ? b : b.input])
   try {
     store.setItem(CLE_BROUILLONS, JSON.stringify(Object.fromEntries(entrees)))
     return true
@@ -182,14 +178,12 @@ export function retirerEnvoiCouncil(fil: string, id: string, explicite?: Stockag
   if (retirerTentative(carte, fil, id)) ecrire(store, carte)
 }
 
-/** Le transfert d'un refus dans le champ et son retrait de la file sont une seule écriture.
- * La mosaïque rouvre le brouillon en mémoire. Elle a besoin du même marqueur que la sauvegarde,
- * même si la vérification du conseil finit pendant que la fenêtre est fermée. */
+/** Le transfert d'un refus dans le champ et son retrait de la file sont une seule écriture. */
 export function memoriserBrouillon(
   cle: string,
   brouillon: string | Pick<ComposerDraft, 'input' | 'conseil'>,
   explicite?: StockageLocal
-): ComposerDraft['suiteCouncil'] {
+): void {
   const store = stockage(explicite)
   if (!store || !identifiant(cle)) return
   const carte = lireBrouillonsComplets(store)
@@ -198,15 +192,11 @@ export function memoriserBrouillon(
   const texte = typeof brouillon === 'string' ? brouillon : brouillon.input
   const conseil = typeof brouillon === 'string' ? avant?.conseil : brouillon.conseil
   const input = texte.trim() ? texte.slice(0, TAILLE_MAX) : ''
-  if (input === (avant?.input ?? '') && conseil === avant?.conseil) return avant?.suiteCouncil
-  const suiteCouncil =
-    questionCouncil(input) === undefined &&
-    (avant?.suiteCouncil || avant?.attente?.some((c) => c.enVerification))
-  const suivant = lireEntree(cle, { input, conseil, attente: avant?.attente, suiteCouncil })
+  if (input === (avant?.input ?? '') && conseil === avant?.conseil) return
+  const suivant = lireEntree(cle, { input, conseil, attente: avant?.attente })
   if (suivant) carte.set(cle, suivant)
   else carte.delete(cle)
   ecrire(store, carte)
-  return suivant?.suiteCouncil
 }
 
 export function memoriserRefus(
