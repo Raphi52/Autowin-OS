@@ -41,7 +41,8 @@ import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
 import {
   FICHIER_CONTROLES_DE_CONFIANCE,
   fichierHooksCodex,
-  verifierControlesCodex
+  verifierControlesCodex,
+  type VerdictControlesCodex
 } from './hooks-des-cli'
 import { autowinAppDataRoot } from '../app/app-data'
 import { envDuCoffre, EXCLUSIONS_COFFRE } from './cles-du-coffre'
@@ -406,10 +407,11 @@ export function codexExecSpec(
   extras: {
     images?: readonly string[]
     config?: readonly string[]
-    controlesVerifies?: boolean
+    controlesVerifies?: VerdictControlesCodex
     fastMode?: boolean
   } = {}
 ): CodexExecSpec {
+  const controles = extras.controlesVerifies
   const commonArgs = [
     'exec',
     '--json',
@@ -428,7 +430,21 @@ export function codexExecSpec(
      * garde npm de `hooks.json` ne tourne pas, et rien ne le signale (mesuré le 2026-11-06, Codex
      * 0.166.0). Elle fait tourner TOUS les contrôles activés sans relecture : jamais sans vérification.
      */
-    ...(extras.controlesVerifies ? ['--dangerously-bypass-hook-trust'] : []),
+    ...(controles?.contourner ? ['--dangerously-bypass-hook-trust'] : []),
+    // --ignore-user-config ne vise que le compte actif. Exclure le profil des sources de projet
+    // pour cet appel en conservant la politique habituelle des dossiers sans décision de confiance.
+    // Sinon « untrusted » exige une confirmation même pour écrire un fichier ordinaire en chat.
+    // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/config/src/loader/mod.rs#L1110-L1144
+    // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/config/mod.rs#L3992-L4004
+    // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/protocol/src/protocol.rs#L1090-L1099
+    ...(controles?.profilAIsoler
+      ? [
+          '-c',
+          `projects={${JSON.stringify(controles.profilAIsoler)}={trust_level="untrusted"}}`,
+          '-c',
+          'approval_policy="on-request"'
+        ]
+      : []),
     // Sans `config.toml`, plus aucune commande ne passe sous Windows, même une lecture (mesuré le
     // 2026-10-31) : ce réglage vivait dans la configuration du poste.
     '-c',
@@ -758,7 +774,7 @@ async function executerCodex(
   const npm =
     gardeNpmCodex() ??
     gardeNpmDuDepot(dossierModAutowin([typeof __dirname === 'string' ? __dirname : undefined]))
-  const verifier = (): string => {
+  const verifier = (): { script: string; controles: VerdictControlesCodex } => {
     const controles = verifierControlesCodex({
       fichierHooks: fichierHooksCodex(env),
       script: npm,
@@ -767,14 +783,14 @@ async function executerCodex(
       // La liste de confiance reste propre au poste, hors du dépôt.
       controlesDeConfiance: join(autowinAppDataRoot(), FICHIER_CONTROLES_DE_CONFIANCE)
     })
-    if (controles.contourner && npm) return npm
+    if (controles.contourner && npm) return { script: npm, controles }
     throw new ProviderCallError(
       `Lancement de Codex refusé — ${controles.avertissement ?? 'protections indisponibles'}.`,
       { retryable: false }
     )
   }
   // Le découpage d’une tâche peut appeler Bash en lecture seule, sans identifiant de conversation.
-  const scriptVerifie = verifier()
+  const { script: scriptVerifie } = verifier()
   const copieALaDemande =
     execution.sandbox !== 'read-only'
       ? await armerCopieALaDemandeDuCli({ conversationId: opts.conversationId, cwd: execution.cwd })
@@ -788,7 +804,7 @@ async function executerCodex(
   return await new Promise<SendResult>((resolvePromise, reject) => {
     if (opts.signal?.aborted) throw abortFailure('codex exec', opts.signal)
     // fix-ok: un contrôle inconnu ajouté pendant la préparation échappe à la première vérification.
-    verifier()
+    const { controles } = verifier()
     const droit = opts.fastMode === true ? droitFastCodex(model, opts, 'codex-exec') : undefined
     const spec = codexExecSpec(
       execution.cwd,
@@ -807,7 +823,7 @@ async function executerCodex(
           ...(demanderResume(opts) ? ['-c', 'model_reasoning_summary="detailed"'] : []),
           ...gardes.config
         ],
-        controlesVerifies: true,
+        controlesVerifies: controles,
         fastMode: Boolean(droit)
       }
     )

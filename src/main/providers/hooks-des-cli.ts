@@ -613,6 +613,8 @@ function estDeConfiance(
 export interface VerdictControlesCodex {
   /** Vrai seulement si les contrôles sont connus et les gardes requises présentes. */
   contourner: boolean
+  /** Le CLI doit exclure les réglages de ce profil comme source de contrôles de projet. */
+  profilAIsoler?: string
   avertissement?: string
 }
 
@@ -629,6 +631,7 @@ export function verifierControlesCodex(entree: {
   fichierHooks: string
   script: string | undefined
   cwd?: string
+  maison?: string
   lectureSeule?: boolean
   existe?: (chemin: string) => boolean
   /** Chemin de `FICHIER_CONTROLES_DE_CONFIANCE` sur ce poste ; absent → aucun contrôle tiers connu. */
@@ -640,8 +643,13 @@ export function verifierControlesCodex(entree: {
     avertissement: raison
   })
   if (!entree.script) return sans('scripts/garde-npm-modules.mjs introuvable à côté de l’app')
-  const projet = controlesDeProjet(entree.cwd, dirname(entree.fichierHooks), existe)
-  if (projet) return sans(`${projet} porte des contrôles de projet que l’app ne relit pas`)
+  const { fichier, profilAIsoler } = controlesDeProjet(
+    entree.cwd,
+    dirname(entree.fichierHooks),
+    entree.maison ?? homedir(),
+    existe
+  )
+  if (fichier) return sans(`${fichier} porte des contrôles de projet que l’app ne relit pas`)
   let racine: ReturnType<typeof lireHooksCodex>
   try {
     const brut = lireSiPresent(entree.fichierHooks, utf8Codex)
@@ -731,28 +739,34 @@ export function verifierControlesCodex(entree: {
     const scriptEcriture = join(dirname(entree.script), SCRIPT_GARDE_ECRITURE)
     if (!existe(scriptEcriture)) return sans(`garde d’écriture introuvable — ${scriptEcriture}`)
   }
-  return { contourner: true }
+  return profilAIsoler ? { contourner: true, profilAIsoler } : { contourner: true }
 }
 
 function controlesDeProjet(
   cwd: string | undefined,
-  dossierCodexPersonnel: string,
+  dossierDuCompte: string,
+  maison: string,
   existe: (chemin: string) => boolean
-): string | undefined {
+): { fichier?: string; profilAIsoler?: string } {
+  let fichierProfil: string | undefined
   let d = cwd ? resolve(cwd) : undefined
   for (let i = 0; d && i < 40; i++) {
     const dossier = join(d, '.codex')
-    if (!memeCheminSurDisque(dossier, dossierCodexPersonnel)) {
-      for (const nom of ['hooks.json', 'config.toml']) {
-        if (existe(join(dossier, nom))) return join(dossier, nom)
+    if (!memeCheminSurDisque(dossier, dossierDuCompte)) {
+      const fichier = [join(dossier, 'hooks.json'), join(dossier, 'config.toml')].find(existe)
+      if (fichier) {
+        // Avec un autre CODEX_HOME, le CLI voit aussi le profil Windows comme un projet.
+        // Ne l'isoler que hors dépôt, sans dispenser de contrôle le moindre dossier voisin.
+        if (process.platform !== 'win32' || !memeCheminSurDisque(d, maison)) return { fichier }
+        fichierProfil = fichier
       }
     }
-    if (existe(join(d, '.git'))) return undefined
+    if (existe(join(d, '.git'))) return { fichier: fichierProfil }
     const parent = dirname(d)
-    if (parent === d) return undefined
+    if (parent === d) return fichierProfil ? { profilAIsoler: maison } : {}
     d = parent
   }
-  return undefined
+  return { fichier: fichierProfil }
 }
 
 /**
@@ -782,6 +796,7 @@ export function controleDeCopiePret(entree: {
         fichierHooks: fichierHooksCodex(entree.env, entree.maison),
         script: scriptNpm,
         cwd: entree.cwd,
+        maison: entree.maison,
         controlesDeConfiance: entree.controlesDeConfiance
       }).contourner
     }

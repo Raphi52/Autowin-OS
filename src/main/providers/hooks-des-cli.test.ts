@@ -142,9 +142,8 @@ describe('verifierControlesCodex', () => {
       { type: 'command', command: commandeCodexGardeNpm(SCRIPT), timeout: 10, onFailure: 'block' }
     ]
   }
-  const commandeEcriture = commandeCodexGardeNpm(
-    resolve(__dirname, '../../../scripts/garde-ecriture-hors-copie.mjs')
-  )
+  const scriptEcriture = resolve(__dirname, '../../../scripts/garde-ecriture-hors-copie.mjs')
+  const commandeEcriture = commandeCodexGardeNpm(scriptEcriture)
   const ecriture = {
     matcher: 'Bash|apply_patch',
     hooks: [{ type: 'command', command: commandeEcriture, onFailure: 'block' }]
@@ -432,6 +431,44 @@ describe('verifierControlesCodex', () => {
     expect(casse.contourner).toBe(false)
     expect(casse.avertissement).toMatch(/illisible/)
   })
+
+  it.runIf(process.platform === 'win32')(
+    'un compte secondaire n’isole que le profil hors dépôt, même depuis un sous-dossier',
+    () => {
+      const maison = join(dossier, 'profil de test')
+      const cwd = join(maison, 'Documents')
+      const fichierHooks = ecrire({ PreToolUse: gardes })
+      const config = join(maison, '.codex', 'config.toml')
+      const projet = join(cwd, '.codex', 'hooks.json')
+      const fichiers = new Set([config, SCRIPT, scriptEcriture])
+      const verifier = () =>
+        verifierControlesCodex({
+          fichierHooks,
+          script: SCRIPT,
+          cwd,
+          maison,
+          existe: (f) => fichiers.has(f)
+        })
+      expect(verifier()).toEqual({ contourner: true, profilAIsoler: maison })
+      fichiers.add(projet)
+      expect(verifier()).toEqual({
+        contourner: false,
+        avertissement: expect.stringContaining(projet)
+      })
+      fichiers.delete(projet)
+      fichiers.add(join(maison, '.git'))
+      expect(verifier()).toEqual({
+        contourner: false,
+        avertissement: expect.stringContaining(config)
+      })
+      fichiers.delete(join(maison, '.git'))
+      ecrire({ PreToolUse: [...gardes, GROUPE_DU_POSTE] })
+      expect(verifier()).toEqual({
+        contourner: false,
+        avertissement: expect.stringContaining('contrôle que l’app ne connaît pas')
+      })
+    }
+  )
 
   it('des contrôles de projet (.codex du dépôt du tour) : non', () => {
     const personnel = join(dossier, 'maison', '.codex')

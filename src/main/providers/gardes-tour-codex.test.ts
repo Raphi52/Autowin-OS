@@ -2,7 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { expect, it, vi } from 'vitest'
 import { AgentPilot } from '../agent-pilot/agent-pilot'
@@ -26,7 +26,7 @@ import * as lancement from '../runs/survivable-spawn'
 import { CodexAdapter, codexExecSpec, binaireCodexPourConnexion } from './codex'
 import * as comptes from './codex-comptes'
 import { armerGardesCodex } from './gardes-tour-codex'
-import { verifierControlesCodex } from './hooks-des-cli'
+import * as controles from './hooks-des-cli'
 import { ProviderRegistry } from './registry'
 
 /** Codex 0.177.4, réponses locales au format de l'API Responses. Aucun compte ni appel au modèle. */
@@ -119,7 +119,12 @@ function environnementLocal(
 
 // Le vrai lancement de l'app garde ses arguments de contrôle. Seuls le réseau, le compte
 // et les journaux sont redirigés vers les ressources éphémères de ce test.
-async function lancementsLocaux(racine: string, fil: string | undefined, serveur: Server) {
+async function lancementsLocaux(
+  racine: string,
+  fil: string | undefined,
+  serveur: Server,
+  profil = process.env.USERPROFILE
+) {
   const cwd = join(racine, 'depot')
   const home = join(racine, 'compte')
   const fichierHooks = join(home, 'hooks.json')
@@ -142,13 +147,86 @@ async function lancementsLocaux(racine: string, fil: string | undefined, serveur
       ...entree,
       journalRoot: join(racine, 'journaux'),
       args: [...entree.args.slice(0, -1), ...config, '-'],
-      env: environnementLocal(home, fil, true)
+      env: { ...environnementLocal(home, fil, true), USERPROFILE: profil }
     })
     processus.push(run.child)
     return run
   })
   return { appels, processus }
 }
+
+async function envoyerChatLocal(codex: CodexAdapter, cwd: string, fil: string): Promise<void> {
+  const flux = codex.send([{ role: 'user', content: 'Essai local' }], {
+    workspaceCwd: cwd,
+    conversationId: fil,
+    signal: AbortSignal.timeout(35000)
+  })
+  let pas = await flux.next()
+  while (!pas.done) pas = await flux.next()
+}
+
+avecCodex(
+  'vrai Codex : depuis le profil Windows, seul le compte secondaire fournit ses contrôles',
+  async () => {
+    const racine = mkdtempSync(join(tmpdir(), 'codex-profil-'))
+    const cwd = join(racine, 'depot')
+    const personnel = join(cwd, '.codex')
+    const fil = 'conv-profil'
+    const entrees: string[] = []
+    const serveur = reponsesLocales((texte) => {
+      entrees.push(texte)
+      if (entrees.length === 1) return bash('Set-Content prod-niveau.json non')
+      if (entrees.length === 2) return bash('Set-Content permis.txt oui')
+      return undefined
+    })
+    try {
+      mkdirSync(personnel, { recursive: true })
+      // Le profil du processus Vitest contient lui-même TEMP. Présenter au vérificateur
+      // le même profil isolé qu'au CLI, sans lui faire découvrir les réglages du poste.
+      const verifier = controles.verifierControlesCodex
+      vi.spyOn(controles, 'verifierControlesCodex').mockImplementation((entree) =>
+        verifier({
+          ...entree,
+          maison: cwd,
+          existe: (f) =>
+            (f.startsWith(racine + sep) || dirname(f) === dirname(script)) && existsSync(f)
+        })
+      )
+      writeFileSync(
+        join(personnel, 'config.toml'),
+        'developer_instructions = "instruction-du-profil"'
+      )
+      const command = `node -e "require('node:fs').writeFileSync('profil.txt','actif')"`
+      writeFileSync(
+        join(personnel, 'hooks.json'),
+        JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command }] }] } })
+      )
+      const { appels, processus } = await lancementsLocaux(racine, fil, serveur, cwd)
+      await envoyerChatLocal(new CodexAdapter({ loadTokensFn: () => null }), cwd, fil)
+      expect(processus).toHaveLength(1)
+      expect(processus[0].exitCode).toBe(0)
+      expect(appels.mock.calls[0][0].args).toContain(
+        `projects={${JSON.stringify(cwd)}={trust_level="untrusted"}}`
+      )
+      expect(entrees).toHaveLength(3)
+      expect(entrees[0]).not.toContain('instruction-du-profil')
+      expect(existsSync(join(cwd, 'profil.txt'))).toBe(false)
+      const refus = JSON.parse(entrees[1]).find(
+        (item: { type: string }) => item.type === 'function_call_output'
+      )
+      expect(refus?.output).toContain('un réglage de la protection de production')
+      expect(existsSync(join(cwd, 'prod-niveau.json'))).toBe(false)
+      expect(readFileSync(join(cwd, 'permis.txt'), 'utf8').trim()).toBe('oui')
+    } finally {
+      serveur.close()
+      vi.restoreAllMocks()
+      vi.unstubAllEnvs()
+      configureAutowinAppDataBase(undefined)
+      rmSync(racine, { recursive: true, force: true })
+    }
+  },
+  45000
+)
 
 avecCodex.each(['chat', 'découpage sans fil'])(
   'vrai codex exec (%s) : lecture du fichier modifié, git reset --hard refusé et fichier préservé',
@@ -202,13 +280,7 @@ avecCodex.each(['chat', 'découpage sans fil'])(
       const { appels, processus } = await lancementsLocaux(racine, fil, serveur)
       const codex = new CodexAdapter({ loadTokensFn: () => null })
       if (fil) {
-        const flux = codex.send([{ role: 'user', content: 'Essai local' }], {
-          workspaceCwd: cwd,
-          conversationId: fil,
-          signal: AbortSignal.timeout(35000)
-        })
-        let pas = await flux.next()
-        while (!pas.done) pas = await flux.next()
+        await envoyerChatLocal(codex, cwd, fil)
       } else {
         // fix-ok: la lecture seule sans fil privait le découpage de tâche du contrôle Bash.
         const onOutcome = vi.fn()
@@ -261,7 +333,7 @@ avecCodex(
     const execution = { cwd, sandbox: 'danger-full-access' as const }
     try {
       comptes.recopierControlesCodex(undefined, fichierHooks, undefined, undefined, script)
-      const confiance = verifierControlesCodex({ fichierHooks, script, cwd })
+      const confiance = controles.verifierControlesCodex({ fichierHooks, script, cwd })
       expect(confiance.contourner).toBe(true)
       for (const etape of ['chat', 'verification', 'retouches']) {
         const chat = etape === 'chat'
@@ -318,7 +390,7 @@ avecCodex(
             undefined,
             true,
             {
-              controlesVerifies: confiance.contourner,
+              controlesVerifies: confiance,
               config: [...gardes.config, ...(await configLocale(serveur))]
             }
           )
