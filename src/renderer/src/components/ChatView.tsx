@@ -4,6 +4,7 @@ import { useBrancheCourante } from './branche-courante'
 import { copieAfficheeDuFil, dossierDeLaBranche } from './copie-du-fil-entete'
 import { createPortal } from 'react-dom'
 import type { FicheDeDemande } from '../../../shared/fiche-de-demande'
+import type { EtatTour } from '../../../shared/council'
 import {
   type ConversationsVues,
   ecrireConversationsVues,
@@ -36,7 +37,11 @@ import type {
   RunEntry
 } from './chat-view-types'
 import { declarerVueChatMontee } from './vue-chat-montee'
-import { lireBrouillonsComplets } from './brouillons-persistes'
+import {
+  lireBrouillonsComplets,
+  lireSuitesCouncil,
+  memoriserSuitesCouncil
+} from './brouillons-persistes'
 import type { OrchestratorAccounts } from './OrchestratorModelSelector'
 import { lireStatutsFournisseurs, useStatutsFournisseurs } from './vitesse-fournisseur'
 import { ChatMosaic } from './ChatMosaic'
@@ -255,7 +260,6 @@ export function ChatView({
     rechercheFilOuverte,
     setRechercheFilOuverte
   } = useSurcouchesDuFil({ appNotice })
-  const [busyConversations, setBusyConversations] = useState<Set<string>>(() => new Set())
   /**
    * Conversations DEJA OUVERTES depuis leur derniere mise a jour. Un run vert dont l'utilisateur
    * n'a pas encore lu le resultat reste jaune (`unread`) et verdit a l'ouverture.
@@ -490,8 +494,6 @@ export function ChatView({
    * `liveMessagesRef` en retard, et son ancre tombait avant tout le texte deja lu par l'utilisateur.
    */
   const pilotFlushRef = useRef<() => void>(() => {})
-  const busyConversationsRef = useRef(new Set<string>())
-  const [apresConseil, afficherAttente] = useState(() => new Map<string, QueuedDirective[]>())
   const interruptingConversationsRef = useRef(new Set<string>())
   const stoppedQueueDrainRef = useRef(new Set<string>())
   /*
@@ -527,8 +529,24 @@ export function ChatView({
       carte.set(cle, { input, conseil, attachments: [], error: null })
       if (attente) refus.push(...attente)
     }
-    return { carte, refus }
+    const suites = lireSuitesCouncil()
+    const reprises = new Map<string, string>()
+    for (const c of refus)
+      if (c.enVerification && c.fil !== NEW_DRAFT_KEY) reprises.set(c.fil, c.turnId)
+    let prochainId = 0
+    for (const [fil, file] of suites) {
+      if (file[0]?.tentativeCouncil) reprises.set(fil, file[0].tentativeCouncil)
+      prochainId = Math.max(prochainId, file.length)
+    }
+    return { carte, refus, suites, reprises, prochainId }
   }, [])
+  const [apresConseil, afficherAttente] = useState(() => new Map(initiaux.suites))
+  const [busyConversations, setBusyConversations] = useState(
+    () => new Set(initiaux.reprises.keys())
+  )
+  const busyConversationsRef = useRef(new Set(initiaux.reprises.keys()))
+  const tentativesRef = useRef(new Map(initiaux.reprises))
+  const aVerifierRef = useRef(new Map(initiaux.reprises))
   const composerDraftsRef = useRef(initiaux.carte)
   const activeRef = useRef<string | null>(null)
   const {
@@ -786,7 +804,9 @@ export function ChatView({
     initiaux.refus,
     getComposerDraft,
     setDraftInput,
-    apresConseil
+    apresConseil,
+    initiaux.reprises,
+    retablirConseil
   )
   function setDraftAttachments(
     key: string,
@@ -863,12 +883,39 @@ export function ChatView({
       teteRetenueParLeVerrou
     }
   }
-  function setConversationBusy(id: string, value: boolean): void {
-    if (!value) conseilsEnAttente.signalerConseil(id, false)
+  function retablirConseil(fil: string, tentative: string, etat: EtatTour): void {
+    if (aVerifierRef.current.get(fil) !== tentative) return
+    aVerifierRef.current.delete(fil)
+    const enCours =
+      etat.active && etat.enregistre && (!etat.etatConseil || etat.etatConseil === 'en-cours')
+    if (enCours) {
+      signalerConseil(fil, true, tentative)
+      setConversationBusy(fil, true)
+      return
+    }
+    const termine = !etat.active && etat.etatConseil === 'termine'
+    if (!termine) signalerConseil(fil, false, tentative)
+    setConversationBusy(fil, etat.active)
+    if (termine) drainerApresVerrou(fil)
+  }
+  function signalerConseil(id: string, actif: boolean, tentative: string): void {
+    if (!vueMonteeRef.current) return
+    if (actif) tentativesRef.current.set(id, tentative)
     else {
+      rendreLaFileAuComposer(id, tentative)
+      if (tentativesRef.current.get(id) !== tentative) return
+      tentativesRef.current.delete(id)
+    }
+    conseilsEnAttente.signalerConseil(id, actif)
+  }
+  function setConversationBusy(id: string, value: boolean): void {
+    if (!value) {
+      conseilsEnAttente.signalerConseil(id, false)
+      if (!aVerifierRef.current.has(id)) tentativesRef.current.delete(id)
+    } else {
       const reponse = liveMessagesRef.current.get(id)?.at(-1)
       if (reponse?.role === 'assistant' && !reponse.done && reponse.tentativeCouncil)
-        conseilsEnAttente.signalerConseil(id, true)
+        signalerConseil(id, true, reponse.tentativeCouncil)
     }
     return fileAttente.setConversationBusy(ctxFileAttente(), id, value)
   }
@@ -922,11 +969,17 @@ export function ChatView({
   function refreshConvs(): Promise<void> {
     return chargementFil.refreshConvs(ctxFil())
   }
-  function setConversationQueue(id: string, next: QueuedDirective[]): void {
+  function setConversationQueue(id: string, next: QueuedDirective[]): boolean | void {
     const avant = queueRef.current.get(id)
-    fileAttente.setConversationQueue(ctxFileAttente(), id, next)
     const attente = next.filter((entree) => entree.apresConseil)
-    if (!attente.length && !avant?.some((entree) => entree.apresConseil)) return
+    if (!attente.length && !avant?.some((entree) => entree.apresConseil))
+      return fileAttente.setConversationQueue(ctxFileAttente(), id, next)
+    for (const entree of attente) entree.tentativeCouncil ??= tentativesRef.current.get(id)
+    if (!memoriserSuitesCouncil(id, attente)) {
+      setDraftError(id, texteFil('council.sauvegardeSuite'))
+      return false
+    }
+    fileAttente.setConversationQueue(ctxFileAttente(), id, next)
     afficherAttente((courant) => {
       const suite = new Map(courant)
       if (attente.length) suite.set(id, attente)
@@ -941,6 +994,7 @@ export function ChatView({
     return fileAttente.lotsRetenusDansLeFil(ctxFileAttente(), id)
   }
   function teteRetenueParLeVerrou(id: string): boolean {
+    if (aVerifierRef.current.has(id)) return true
     return fileAttente.teteRetenueParLeVerrou(ctxFileAttente(), id)
   }
   function lancerCompactionAuto(conversationId: string): void {
@@ -955,7 +1009,7 @@ export function ChatView({
     mode?: QueuedDirective['mode'],
     attachments?: ChatAttachment[],
     origine?: import('./chat-view-types').OrigineEnFile
-  ): void {
+  ): boolean | void {
     return fileAttente.enqueueMessage(ctxFileAttente(), id, text, mode, attachments, origine)
   }
   function ctxPanneauRuns(): panneauRuns.PanneauRunsCtx {
@@ -1297,8 +1351,8 @@ export function ChatView({
   const repriseDemarrageRef = useRef<Promise<void> | null>(null)
   // File d'attente LOCALE (renderer) : messages tapés pendant un tour, envoyés comme des tours
   // NORMAUX un par un à la fin du tour courant → chaque message = sa propre paire Q/R (rendu propre).
-  const nextQueueEntryIdRef = useRef(0)
-  const queueRef = useRef<Map<string, QueuedDirective[]>>(new Map())
+  const nextQueueEntryIdRef = useRef(initiaux.prochainId)
+  const queueRef = useRef(initiaux.suites)
   /**
    * LA TÊTE DE LA FILE ATTEND LE VERROU D'ENVOI, ELLE NE SORT PAS POUR ÊTRE JETÉE.
    *
@@ -1499,7 +1553,7 @@ export function ChatView({
     composerDraftKeyRef,
     composerDraftsRef,
     conseilsActifs: conseilsEnAttente.actifs,
-    signalerConseil: conseilsEnAttente.signalerConseil,
+    signalerConseil,
     conserverConseil: conseilsEnAttente.conserver,
     composerRef,
     composerSelectionGenerationRef,

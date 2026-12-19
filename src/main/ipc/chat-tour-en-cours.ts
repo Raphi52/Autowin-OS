@@ -1,5 +1,5 @@
 import { commandeNonInjectable } from '../skills/skill-routing'
-import { estTentativeCouncil } from '../../shared/council'
+import { estTentativeCouncil, type EtatTour } from '../../shared/council'
 import { MOTIF_STOP_DU_CHAT } from '../../shared/arret-par-stop'
 import { marquerDerniereOrientationAuto } from '../../shared/orientations-en-cours'
 import { ipcMain } from 'electron'
@@ -55,18 +55,24 @@ export function registerTourEnCoursIpc(
     if (estTentativeCouncil(tentative)) {
       // Une activité, une question identique ou un tour réussi ne prouvent pas l'inscription.
       // Seul le marqueur enregistré avec le couple question/réponse fait foi, même après redémarrage.
-      const inscrit = (): boolean =>
-        !!os.conversations
-          .get(conversationId)
-          ?.messages.some(
-            (m) => m.role === 'assistant' && m.runtime?.tentativeCouncil === tentative
-          )
+      const trouver = (): EtatTour['etatConseil'] => {
+        const messages = os.conversations.get(conversationId)?.messages
+        const reponse = messages?.findLast(
+          (m) => m.role === 'assistant' && m.runtime?.tentativeCouncil === tentative
+        )
+        if (!reponse) return
+        if (reponse !== messages?.at(-1)) return 'remplace'
+        if (reponse.status === 'completed') return 'termine'
+        return reponse.status === 'streaming' ? 'en-cours' : 'interrompu'
+      }
       return os.waitUntilReady().then(async () => {
-        const motif = inscrit() ? undefined : await attendreCouncil?.(conversationId, tentative)
-        const enregistre = inscrit()
+        const motif = trouver() ? undefined : await attendreCouncil?.(conversationId, tentative)
+        const etatConseil = trouver()
+        const enregistre = !!etatConseil
         return {
           active: activeChatTurns.isInFlight(conversationId),
           enregistre,
+          ...(etatConseil && { etatConseil }),
           ...(!enregistre && motif && { motif })
         }
       })

@@ -2,7 +2,7 @@ import { askEnAttente } from './chat-message-keys'
 import type { ToursEtEnvoiCtx } from './chat-view-envoi'
 import { origineDeLEnvoi, type Envoyer } from './chat-view-envoi-etapes'
 import { parseBtw } from './chat-view-model'
-import { traceSilentFailure } from './chat-view-outils'
+import { texteFil, traceSilentFailure } from './chat-view-outils'
 import type {
   ChatAttachment,
   DirectiveReceipt,
@@ -29,6 +29,7 @@ type OrientationCtx = Pick<
   | 'retirerDirectiveReceipt'
   | 'setDirectiveReceipt'
   | 'setDraftAttachments'
+  | 'setDraftError'
   | 'setDraftInput'
   | 'texteDuComposer'
 > & { send: Envoyer }
@@ -186,7 +187,12 @@ export async function submitBtw(
   // Le conseil n'a aucun point de lecture des interventions. Une injection écrirait
   // le message dans le fil puis le remettrait en file une seconde fois à la clôture.
   if (ctx.conseilsActifs.has(id)) {
-    ctx.enqueueMessage(id, body, mode, jointes, { apresConseil: true })
+    if (ctx.getComposerDraft(cleDraft).lectures) {
+      ctx.setDraftError(cleDraft, texteFil('council.lectureSuite'))
+      return
+    }
+    if (ctx.enqueueMessage(id, body, mode, jointes, { apresConseil: true }) === false) return
+    if (ctx.getComposerDraft(cleDraft).error) ctx.setDraftError(cleDraft, null)
     if (!options?.keepComposerDraft) ctx.setDraftInput(cleDraft, '')
     if (jointes.length) ctx.setDraftAttachments(cleDraft, () => [])
     return

@@ -471,6 +471,7 @@ export function rendreCouncil(
     | 'setConversationInterrupting'
     | 'composerDraftsRef'
     | 'conserverConseil'
+    | 'signalerConseil'
     | 'setDraftInput'
   >,
   id: string,
@@ -488,6 +489,7 @@ export function rendreCouncil(
 ): void {
   const { tentative, tourActif, saisie, brouillon, membres, turnId, motif } = retour
   if (!ctx.vueMonteeRef.current) return
+  if (retour.idEnvoi) ctx.signalerConseil(id, false, retour.idEnvoi)
   if (id !== NEW_DRAFT_KEY) {
     const actuel = ctx.liveMessagesRef.current.get(id)
     const fil = actuel ? sansApercuCouncil(actuel, precedents, tentative) : precedents
@@ -541,10 +543,12 @@ export function rendreLaDemande(
 
 /** L'envoi était parti : la panne s'écrit dans le fil, la saisie n'est pas rendue. */
 export function noterLaPanne(
-  { patchLast }: Pick<ToursEtEnvoiCtx, 'patchLast'>,
+  { patchLast, signalerConseil }: Pick<ToursEtEnvoiCtx, 'patchLast' | 'signalerConseil'>,
   convId: string,
-  error: unknown
+  error: unknown,
+  tentative?: string
 ): void {
+  if (tentative) signalerConseil(convId, false, tentative)
   patchLast(convId, (m) => {
     m.status = 'failed'
     m.done = true

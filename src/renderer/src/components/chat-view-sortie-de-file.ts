@@ -53,7 +53,7 @@ function drainerLaFileDuFilAffiche(ctx: SortieDeFileCtx): void {
   if (ctx.lotsRetenusDansLeFil(id)) return
   // `done` est arrivé, la réponse de `pilotChat` pas encore : la tête attend le verrou.
   if (ctx.teteRetenueParLeVerrou(id)) return
-  ctx.setConversationQueue(id, reste)
+  if (ctx.setConversationQueue(id, reste) === false) return
   void ctx.send(tete.text, optionsDeSortieDeFile(tete, tete.apresConseil ? id : undefined))
 }
 
@@ -70,8 +70,8 @@ export function useDrainDuFilAffiche(ctx: SortieDeFileCtx): void {
     // `activeId` AUTANT que `busy` : une file remplie pendant le tour de A survit à un aller-retour
     // vers une autre conversation. Le tour de A se terminant PENDANT l'absence, la transition
     // busy→false ne concerne plus A — sans `activeId` la file restait échouée là, et il fallait
-    // renvoyer les messages à la main. Sûr par construction : les files vivent dans un `useRef` (rien
-    // sur disque), donc un redémarrage ne peut pas ressusciter une file oubliée et envoyer à l'insu.
+    // renvoyer les messages à la main. Les suites restaurées restent retenues tant que
+    // le processus principal n'a pas identifié le conseil correspondant.
   }, [busy, activeId])
 }
 
@@ -123,7 +123,7 @@ export function useLotsDesFilsNonAffiches(ctx: SortieDeFileCtx): React.RefObject
       if (!lotARelacher(ctx, id, filsAvecLotsRef.current, lotsEnCoursRef.current)) continue
       const [tete, ...reste] = ctx.queueRef.current.get(id) ?? []
       if (!tete) continue
-      ctx.setConversationQueue(id, reste)
+      if (ctx.setConversationQueue(id, reste) === false) continue
       void ctx.send(tete.text, optionsDeSortieDeFile(tete, id))
     }
   })

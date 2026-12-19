@@ -1,9 +1,19 @@
 import { estTentativeCouncil, questionCouncil } from '../../../shared/council'
-import type { ComposerDraft, ConseilEnAttente, RefusCouncil } from './chat-view-types'
+import type {
+  ChatAttachment,
+  ComposerDraft,
+  ConseilEnAttente,
+  QueuedDirective,
+  RefusCouncil
+} from './chat-view-types'
 
 /** Chaque fil occupe une entrée. Le texte seul garde son ancien format. Un conseil peut
  * coexister avec plusieurs refus antérieurs, même quand son champ est vide. */
 export const CLE_BROUILLONS = 'autowin.chat.brouillons'
+
+// Une attente appartient à la fenêtre qui a reçu Entrée. Elle doit survivre à son
+// rechargement sans partager les originaux avec les autres fenêtres ou sessions.
+const PREFIXE_SUITES = 'autowin.chat.apres-conseil.'
 
 const TAILLE_MAX = 200_000
 const MAX_REFUS = 32
@@ -28,6 +38,101 @@ function objet(valeur: unknown): valeur is Record<string, unknown> {
 
 function identifiant(valeur: unknown): valeur is string {
   return typeof valeur === 'string' && valeur.length <= MAX_IDENTIFIANT && !!valeur.trim()
+}
+
+function pieceEnAttente(p: unknown): ChatAttachment | undefined {
+  if (!objet(p)) return
+  const { name, mimeType, size, kind, content, thumbnail } = p
+  if (
+    !identifiant(name) ||
+    !identifiant(mimeType) ||
+    typeof size !== 'number' ||
+    !Number.isSafeInteger(size) ||
+    size < 0 ||
+    typeof content !== 'string' ||
+    (kind !== 'text' && kind !== 'file' && kind !== 'image')
+  )
+    return
+  return {
+    name,
+    mimeType,
+    size,
+    kind,
+    content,
+    ...(kind === 'image' &&
+      typeof thumbnail === 'string' &&
+      thumbnail.startsWith('data:image/') && { thumbnail })
+  }
+}
+
+function lireSuite(fil: string, valeur: unknown): QueuedDirective[] | undefined {
+  if (!objet(valeur) || valeur.fil !== fil || !identifiant(fil)) return
+  const { tentative, messages } = valeur
+  if (!estTentativeCouncil(tentative) || !Array.isArray(messages) || !messages.length) return
+  const file: QueuedDirective[] = []
+  for (const m of messages) {
+    if (!objet(m) || typeof m.text !== 'string' || questionCouncil(m.text) !== undefined) return
+    const jointes: unknown = m.attachments === undefined ? [] : m.attachments
+    if (!Array.isArray(jointes)) return
+    const pieces: ChatAttachment[] = []
+    for (const p of jointes) {
+      const piece = pieceEnAttente(p)
+      if (!piece) return
+      pieces.push(piece)
+    }
+    if (!m.text.trim() && !pieces.length) return
+    file.push({
+      id: file.length,
+      text: m.text,
+      apresConseil: true,
+      tentativeCouncil: tentative,
+      ...(m.mode === 'btw' && { mode: 'btw' }),
+      ...(pieces.length && { attachments: pieces })
+    })
+  }
+  return file
+}
+
+export function lireSuitesCouncil(): Map<string, QueuedDirective[]> {
+  const files = new Map<string, QueuedDirective[]>()
+  try {
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const cle = sessionStorage.key(i)
+      if (!cle?.startsWith(PREFIXE_SUITES)) continue
+      const fil = cle.slice(PREFIXE_SUITES.length)
+      try {
+        const file = lireSuite(fil, JSON.parse(sessionStorage.getItem(cle) ?? 'null'))
+        if (file) files.set(fil, file)
+      } catch {
+        // Une entrée illisible ne doit ni déclencher d'envoi ni masquer un autre fil.
+        continue
+      }
+    }
+  } catch {
+    // Stockage inaccessible. Toute nouvelle tentative d'écriture sera signalée au champ.
+    return files
+  }
+  return files
+}
+
+export function memoriserSuitesCouncil(fil: string, file: QueuedDirective[]): boolean {
+  try {
+    const cle = PREFIXE_SUITES + fil
+    if (!file.length) {
+      sessionStorage.removeItem(cle)
+      return true
+    }
+    const tentative = file[0].tentativeCouncil
+    if (file.some((m) => !m.apresConseil || m.tentativeCouncil !== tentative)) return false
+    const valides = lireSuite(fil, { fil, tentative, messages: file })
+    if (!valides) return false
+    const messages = valides.map(({ text, mode, attachments }) => ({ text, mode, attachments }))
+    const contenu = JSON.stringify({ fil, tentative, messages })
+    sessionStorage.setItem(cle, contenu)
+    return sessionStorage.getItem(cle) === contenu
+  } catch {
+    return false
+  }
 }
 
 // Reconstruire uniquement les champs attendus : ni pièce jointe ni propriété inconnue ne

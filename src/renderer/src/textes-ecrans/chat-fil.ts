@@ -187,6 +187,10 @@ export const TEXTES_FR = {
   'council.lecture':
     'Lecture en cours. Attends la fin de la lecture puis retire les pièces jointes.',
   'council.sauvegarde': 'Envoi suspendu. Impossible de sauvegarder le conseil sur ce poste.',
+  'council.sauvegardeSuite':
+    'Impossible de sauvegarder le message en attente. La saisie est conservée.',
+  'council.lectureSuite':
+    'Attends la fin de la lecture des pièces avant de mettre ce message en attente.',
   'council.tropLongue': 'Raccourcis ta question à {limite} caractères maximum.',
   'saisie.ultrathink': 'réflexion poussée pour ce message',
   'saisie.ultrathink.titre':
@@ -868,6 +872,8 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'council.piecesJointes': 'Remove attachments to convene the council.',
   'council.lecture': 'Reading attachments. Wait for the files to load, then remove them.',
   'council.sauvegarde': 'Sending paused. Unable to save the council request on this device.',
+  'council.sauvegardeSuite': 'Unable to save the queued message. Your draft has been kept.',
+  'council.lectureSuite': 'Wait for attachments to finish loading before queuing this message.',
   'council.tropLongue': 'Shorten your question to {limite} characters or fewer.',
   'saisie.ultrathink': 'deeper thinking for this message',
   'saisie.ultrathink.titre':

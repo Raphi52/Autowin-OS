@@ -375,6 +375,7 @@ export type QueuedDirective = {
   text: string
   /** Message humain différé car les avis ne lisent pas les interventions. */
   apresConseil?: true
+  tentativeCouncil?: string
   redemarrage?: SendOptions['redemarrage']
   suiteDuModeAuto?: SendOptions['suiteDuModeAuto']
   mode?: 'btw'

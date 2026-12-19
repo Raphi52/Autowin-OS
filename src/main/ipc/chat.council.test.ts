@@ -20,13 +20,15 @@ it.each([true, false])(
     const activeChatTurns = new ActiveChatTurns()
     const tentativeCouncil = crypto.randomUUID()
     const ancien = crypto.randomUUID()
-    const messages = [{ role: 'assistant', runtime: { tentativeCouncil: ancien } }]
+    const messages = [
+      { role: 'assistant', status: 'completed', runtime: { tentativeCouncil: ancien } }
+    ]
     const controle = Promise.withResolvers<void>()
     const consultation = Promise.withResolvers<void>()
     const suivi = enregistrerEnvoiChat(activeChatTurns, async () => {
       await controle.promise
       if (accepte) {
-        messages.push({ role: 'assistant', runtime: { tentativeCouncil } })
+        messages.push({ role: 'assistant', status: 'streaming', runtime: { tentativeCouncil } })
         suivi.inscrire('A', tentativeCouncil)
         await consultation.promise
       }
@@ -53,7 +55,10 @@ it.each([true, false])(
     const lire = canal('os:pilotChat:active')
     const fini = vi.fn()
     const sonde = lire(event, 'A', tentativeCouncil).then(fini)
-    expect(await lire(event, 'A', ancien)).toMatchObject({ enregistre: true })
+    expect(await lire(event, 'A', ancien)).toMatchObject({
+      enregistre: true,
+      etatConseil: 'termine'
+    })
     expect(await lire(event, 'A', crypto.randomUUID())).toMatchObject({ enregistre: false })
     expect(fini).not.toHaveBeenCalled()
     controle.resolve()
@@ -61,6 +66,15 @@ it.each([true, false])(
     const attendu = { enregistre: accepte, ...(!accepte && { motif: 'Catalogue indisponible' }) }
     expect(fini).toHaveBeenCalledWith(expect.objectContaining(attendu))
     expect(await lire(event, 'A', tentativeCouncil)).toMatchObject(attendu)
+    if (accepte) {
+      expect(await lire(event, 'A', ancien)).toMatchObject({
+        enregistre: true,
+        etatConseil: 'remplace'
+      })
+      expect(await lire(event, 'A', tentativeCouncil)).toMatchObject({ etatConseil: 'en-cours' })
+      messages[1].status = 'cancelled'
+      expect(await lire(event, 'A', tentativeCouncil)).toMatchObject({ etatConseil: 'interrompu' })
+    }
     expect(await lire(event, 'A')).toEqual({ active: false })
     consultation.resolve()
     await envoi

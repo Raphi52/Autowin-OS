@@ -11,7 +11,13 @@ export function estTentativeCouncil(id: unknown): id is string {
   )
 }
 
-export type EtatTour = { active: boolean; enregistre?: boolean; motif?: string }
+export type EtatTour = {
+  active: boolean
+  enregistre?: boolean
+  motif?: string
+  /** L'activité du fil peut être celle d'un autre tour que la tentative sondée. */
+  etatConseil?: 'en-cours' | 'termine' | 'interrompu' | 'remplace'
+}
 
 /** La commande seule ouvre les menus, mais une question vide ne doit jamais partir. */
 export function questionCouncil(texte: string): string | undefined {

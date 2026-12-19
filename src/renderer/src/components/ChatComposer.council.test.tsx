@@ -41,6 +41,7 @@ afterEach(async () => {
   await act(attendreCloture)
   await chat?.unmount()
   window.localStorage.clear()
+  window.sessionStorage.clear()
   vi.restoreAllMocks()
 })
 
@@ -562,7 +563,7 @@ describe('Conseil dans le véritable champ du chat', () => {
       expect(chat.textarea().value).toBe('Brouillon plus récent')
     })
 
-    it('Entrée pendant le contrôle oriente une seule fois avec le texte visible', async () => {
+    it('Entrée pendant le contrôle garde la suite en cas de refus après réouverture', async () => {
       const { api, pilotChat, refuser } = await conseilEnAttente(true)
       await chat.type('Brouillon de test')
       await fermer()
@@ -571,11 +572,11 @@ describe('Conseil dans le véritable champ du chat', () => {
       expect.soft(visible).toBe('Brouillon de test')
       expect(api.injectDirective).not.toHaveBeenCalled()
       await entree()
-      expect.soft(api.injectDirective).toHaveBeenCalledExactlyOnceWith('A', visible)
+      expect.soft(api.injectDirective).not.toHaveBeenCalled()
       await refuser()
-      // Une intervention a remplacé le brouillon. Le refus reste à récupérer explicitement.
-      expect(chat.textarea().value).toBe('')
+      expect(chat.textarea().value).toBe(visible)
       verifierRefusEnAttente()
+      await chat.type('')
       await chat.click(recuperer)
       expect(chat.textarea().value).toBe(saisie)
       expect(chat.container.querySelector(recuperer)).toBeNull()
@@ -789,6 +790,279 @@ describe('Conseil dans le véritable champ du chat', () => {
     { vue: 'fil', mosaique: false },
     { vue: 'mosaïque', mosaique: true }
   ])('$vue', ({ mosaique }) => {
+    describe('Entrée avant la synthèse', () => {
+      const texte = '  Suite de la discussion\nDeuxième ligne  '
+      const attente = () => chat.container.querySelector('.council-attente')?.textContent ?? ''
+      const message = (piece: boolean) => ({
+        role: 'user',
+        content: texte,
+        attachments: piece ? [expect.objectContaining(pieceTexte)] : []
+      })
+
+      it.each([false, true])('avant confirmation, pièce %s', async (piece) => {
+        const controle = Promise.withResolvers<{ active: boolean; enregistre: boolean }>()
+        const tour = Promise.withResolvers<unknown>()
+        const pilote = vi.fn().mockReturnValueOnce(tour.promise).mockResolvedValue({ ok: true })
+        const interventions = vi.fn().mockResolvedValue({ ok: true, messageId: 'note-1' })
+        let notifier!: (evenement: Record<string, unknown>) => void
+        const etat = vi.fn(async (_id: string, t?: string) =>
+          t ? controle.promise : { active: false }
+        )
+        await ouvrir(
+          {
+            pilotChat: pilote,
+            pilotChatActive: etat,
+            injectDirective: interventions,
+            onAppEvent: (f: typeof notifier) => {
+              notifier = f
+              return vi.fn()
+            }
+          },
+          mosaique
+        )
+        await chat.type(saisie)
+        await chat.click('.council-envoi')
+        expect(etat).toHaveBeenCalledWith('A', pilote.mock.calls[0][0].at(-1).tentativeCouncil)
+        await chat.type(texte)
+        if (piece) await joindreTexte()
+        await entree()
+        await act(attendreCloture)
+        const notes = interventions.mock.calls.map((appel) => appel[1])
+        expect.soft(notes).toEqual([])
+        expect.soft(attente()).toContain(texte)
+        expect(pilote).toHaveBeenCalledTimes(1)
+        await act(async () => {
+          controle.resolve({ active: true, enregistre: true })
+          await attendreCloture()
+          if (notes.length) notifier({ type: 'directives-orphelines', convId: 'A', textes: notes })
+          expect(pilote).toHaveBeenCalledTimes(1)
+          tour.resolve({ ok: true, cancelled: false, turnId: 'accepte' })
+          await attendreCloture()
+        })
+        await act(attendreCloture)
+        expect(pilote.mock.calls.slice(1).map(([m, id]) => [m.at(-1), id])).toEqual([
+          [message(piece), 'A']
+        ])
+      })
+
+      it('refus avec tour ordinaire concurrent, pièce et frappe plus récente', async () => {
+        const { api, pilotChat, refuser } = await conseilEnAttente(mosaique)
+        api.pilotChatActive = vi.fn().mockResolvedValue({ active: true })
+        await chat.type(texte)
+        await joindreTexte()
+        await entree()
+        await chat.type('Plus récent')
+        await refuser()
+        expect(chat.textarea().value).toBe('Plus récent\n\n' + texte)
+        expect(chat.container.querySelector('.pending .attachment-name')?.textContent).toBe(
+          'avis.txt'
+        )
+        verifierRefusEnAttente()
+        expect(api.injectDirective).not.toHaveBeenCalled()
+        expect(pilotChat).toHaveBeenCalledTimes(1)
+        await chat.type('Précision ordinaire')
+        await chat.click('.pending .attachment-chip button:last-child')
+        await entree()
+        expect(api.injectDirective).toHaveBeenCalledExactlyOnceWith('A', 'Précision ordinaire')
+      })
+
+      it('Stop pendant la vérification rend la suite, même si le trio est finalement accepté', async () => {
+        const { api, pilotChat, terminer, resumePilotChat } = await conseilEnAttente(mosaique)
+        await chat.type(texte)
+        await joindreTexte()
+        await entree()
+        await chat.click('[data-testid="composer-stop"]')
+        await terminer({ ok: true, cancelled: true, turnId: 'annule' })
+        expect(api.cancelPilotChat).toHaveBeenCalledExactlyOnceWith('A')
+        expect(api.injectDirective).not.toHaveBeenCalled()
+        expect(pilotChat).toHaveBeenCalledTimes(1)
+        expect(resumePilotChat).not.toHaveBeenCalled()
+        expect(attente()).toBe('')
+        expect(chat.textarea().value).toBe(texte)
+        expect(chat.container.querySelector('.pending .attachment-name')?.textContent).toBe(
+          'avis.txt'
+        )
+      })
+
+      it.each(['termine', 'interrompu', 'remplace'])(
+        'rechargement au changement de tour, état %s',
+        async (etatConseil) => {
+          const premier = await conseilEnAttente(mosaique, false, true)
+          const tentative = premier.pilotChat.mock.calls[0][0].at(-1).tentativeCouncil
+          await chat.type(texte)
+          await joindreTexte()
+          await entree()
+          await chat.unmount()
+          const verification = Promise.withResolvers<unknown>()
+          const sonde = vi.fn(async (_id: string, t?: string) =>
+            t ? verification.promise : { active: false }
+          )
+          const suite = await ouvrir({ pilotChatActive: sonde }, mosaique)
+          expect(sonde).toHaveBeenCalledWith('A', tentative)
+          expect(attente()).toContain(texte)
+          expect(suite.pilotChat).not.toHaveBeenCalled()
+          await act(async () => {
+            verification.resolve({
+              active: etatConseil === 'remplace',
+              enregistre: true,
+              etatConseil
+            })
+            await attendreCloture()
+          })
+          expect(attente()).toBe('')
+          expect(suite.api.injectDirective).not.toHaveBeenCalled()
+          if (etatConseil === 'termine') {
+            expect(suite.pilotChat).toHaveBeenCalledTimes(1)
+            expect(suite.pilotChat.mock.calls[0][0].at(-1)).toEqual(message(true))
+          } else {
+            expect(suite.pilotChat).not.toHaveBeenCalled()
+            expect(chat.textarea().value).toBe(texte)
+            expect(chat.container.querySelector('.pending .attachment-name')?.textContent).toBe(
+              'avis.txt'
+            )
+          }
+        }
+      )
+
+      it('sans confirmation après rechargement, rend la suite sans la lancer', async () => {
+        await conseilEnAttente(mosaique, false, true)
+        await chat.type(texte)
+        await joindreTexte()
+        await entree()
+        await chat.unmount()
+        const suite = await ouvrir(
+          {
+            pilotChatActive: vi.fn().mockResolvedValue({ active: false })
+          },
+          mosaique
+        )
+        expect(chat.textarea().value).toBe(texte)
+        expect(chat.container.querySelector('.pending .attachment-name')?.textContent).toBe(
+          'avis.txt'
+        )
+        expect(attente()).toBe('')
+        expect(suite.pilotChat).not.toHaveBeenCalled()
+        expect(suite.api.injectDirective).not.toHaveBeenCalled()
+      })
+
+      it('échec de sauvegarde, champ et pièce restent visibles', async () => {
+        const { api, pilotChat } = await conseilEnAttente(mosaique, false, true)
+        await chat.type(texte)
+        await joindreTexte()
+        const ecriture = vi.spyOn(window.sessionStorage, 'setItem').mockImplementation(() => {
+          throw new DOMException('QuotaExceededError')
+        })
+        await entree()
+        ecriture.mockRestore()
+        expect(chat.textarea().value).toBe(texte)
+        expect(chat.container.querySelector('.pending .attachment-name')?.textContent).toBe(
+          'avis.txt'
+        )
+        expect(chat.container.textContent).toContain('Impossible de sauvegarder le message')
+        expect(attente()).toBe('')
+        expect(pilotChat).toHaveBeenCalledTimes(1)
+        expect(api.injectDirective).not.toHaveBeenCalled()
+      })
+
+      it.each([
+        { piece: false, stop: false, double: false },
+        { piece: true, stop: false, double: false },
+        { piece: true, stop: false, double: true },
+        { piece: true, stop: true, double: false }
+      ])(
+        'rechargement après Entrée, pièce $piece, Stop $stop, doublé $double',
+        async ({ piece, stop, double }) => {
+          const premier = await conseilEnAttente(mosaique, false, true)
+          const tentative = premier.pilotChat.mock.calls[0][0].at(-1).tentativeCouncil
+          await chat.type(texte)
+          if (piece) await joindreTexte()
+          await entree()
+          if (double) {
+            await chat.type(texte)
+            await entree()
+          }
+          expect(premier.api.injectDirective).not.toHaveBeenCalled()
+          expect(premier.pilotChat).toHaveBeenCalledTimes(1)
+          expect(attente()).toContain(texte)
+          if (piece) expect(attente()).toContain('avis.txt')
+          expect(localStorage.getItem(CLE_BROUILLONS) ?? '').not.toContain('avis.txt')
+          await chat.unmount()
+          const fil = (id: string) =>
+            conversation(
+              id,
+              id === 'A'
+                ? [
+                    { role: 'user', content: saisie },
+                    {
+                      role: 'assistant',
+                      content: 'Avis en cours',
+                      turnId: 'acc',
+                      status: 'streaming',
+                      runtime: { tentativeCouncil: tentative },
+                      parts: [{ kind: 'text', text: 'Avis en cours' }]
+                    }
+                  ]
+                : []
+            )
+          let recevoir!: (evenement: Record<string, unknown>) => void
+          let actif = true
+          const suite = await ouvrir(
+            {
+              conversations: vi.fn(async () => [fil('A'), fil('B')]),
+              conversation: vi.fn(async (id: string) => fil(id)),
+              pilotChatActive: vi.fn(async (id: string, t?: string) => ({
+                active: actif && id === 'A',
+                enregistre: t === tentative
+              })),
+              onPilotEvent: (f: typeof recevoir) => {
+                recevoir = f
+                return vi.fn()
+              }
+            },
+            mosaique
+          )
+          const tour = { conversationId: 'A', streamId: 's1' }
+          await act(async () => {
+            recevoir({ ...tour, kind: 'status', text: 'Avis en cours' })
+            await attendreCloture()
+          })
+          expect.soft(attente()).toContain(texte)
+          if (piece) expect.soft(attente()).toContain('avis.txt')
+          expect(chat.textarea().value).toBe('')
+          expect(suite.pilotChat).not.toHaveBeenCalled()
+          if (stop) {
+            await chat.type('Plus récent')
+            await chat.click('[data-testid="composer-stop"]')
+          }
+          actif = false
+          await act(async () => {
+            recevoir({ ...tour, kind: 'done', text: 'Synthèse' })
+            await attendreCloture()
+          })
+          await act(attendreCloture)
+          await act(attendreCloture)
+          const envois = suite.pilotChat.mock.calls.map(([m, id]) => [m.at(-1), id])
+          expect(envois).toEqual(
+            stop ? [] : [[message(piece), 'A'], ...(double ? [[message(false), 'A']] : [])]
+          )
+          expect(suite.api.injectDirective).not.toHaveBeenCalled()
+          expect(attente()).toBe('')
+          if (stop) {
+            expect(chat.textarea().value).toBe('Plus récent\n\n' + texte)
+            expect(chat.container.querySelector('.pending .attachment-name')?.textContent).toBe(
+              'avis.txt'
+            )
+          }
+          await chat.unmount()
+          const suivant = await ouvrir({}, mosaique)
+          await act(attendreCloture)
+          expect(attente()).toBe('')
+          expect(suivant.pilotChat).not.toHaveBeenCalled()
+          expect(suivant.api.injectDirective).not.toHaveBeenCalled()
+        }
+      )
+    })
+
     it.each(['clic', 'Entrée'])('ultrathink reste du texte dans /council par %s', async (geste) => {
       const declarerUltrathinkTape = vi.fn().mockResolvedValue(true)
       const { api, pilotChat } = await ouvrir({ declarerUltrathinkTape }, mosaique)

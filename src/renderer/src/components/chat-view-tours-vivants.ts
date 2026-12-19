@@ -178,8 +178,9 @@ type ArretCtx = LiberationCtx &
  * Remet les messages encore en file dans le composer de la conversation `id`, puis vide la file.
  * En mosaïque, le champ qui arrête le conseil peut appartenir à un autre fil que le fil actif.
  */
-export function rendreLaFileAuComposer(ctx: RenduDeFileCtx, id: string): void {
-  const enFile = ctx.queueRef.current.get(id) ?? []
+export function rendreLaFileAuComposer(ctx: RenduDeFileCtx, id: string, tentative?: string): void {
+  const file = ctx.queueRef.current.get(id) ?? []
+  const enFile = tentative ? file.filter((m) => m.tentativeCouncil === tentative) : file
   if (enFile.length === 0) return
   const conseil = enFile.some((entree) => entree.apresConseil)
   if (!conseil && id !== ctx.activeRef.current) return
@@ -191,7 +192,10 @@ export function rendreLaFileAuComposer(ctx: RenduDeFileCtx, id: string): void {
     const pieces = enFile.flatMap((entree) => entree.attachments ?? [])
     if (pieces.length) ctx.setDraftAttachments(draftKey, (actuelles) => [...actuelles, ...pieces])
   }
-  ctx.setConversationQueue(id, [])
+  ctx.setConversationQueue(
+    id,
+    tentative ? file.filter((m) => m.tentativeCouncil !== tentative) : []
+  )
 }
 
 /** Stop simple : annule le tour sans transformer la file en relance automatique. */

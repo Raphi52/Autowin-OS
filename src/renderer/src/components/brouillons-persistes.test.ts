@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   CLE_BROUILLONS,
   lireBrouillons,
   lireBrouillonsComplets,
+  lireSuitesCouncil,
   memoriserBrouillon,
   memoriserRefus,
+  memoriserSuitesCouncil,
   protegerEnvoiCouncil,
   retirerEnvoiCouncil,
   oublierBrouillons
@@ -20,6 +22,52 @@ function stockageFactice(initial: Record<string, string> = {}): {
     setItem: (cle, valeur) => void data.set(cle, valeur)
   }
 }
+
+it('isole la suite par fil et tentative, sans chemin local, reprise ni paramètre de commande', () => {
+  const donnees = new Map<string, string>()
+  vi.stubGlobal('sessionStorage', {
+    get length() {
+      return donnees.size
+    },
+    key: (i: number) => [...donnees.keys()][i],
+    getItem: (cle: string) => donnees.get(cle),
+    setItem: (cle: string, valeur: string) => donnees.set(cle, valeur),
+    removeItem: (cle: string) => donnees.delete(cle)
+  })
+  try {
+    const tentativeCouncil = crypto.randomUUID()
+    const original = {
+      name: 'avis.bin',
+      mimeType: 'application/octet-stream',
+      kind: 'file' as const,
+      size: 3,
+      content: 'AP+A'
+    }
+    const suite = {
+      tentativeCouncil,
+      apresConseil: true as const,
+      id: 0,
+      text: '  Suite  ',
+      attachments: [original]
+    }
+    const piece = { ...original, chemin: 'chemin-confidentiel' }
+    const entree = { ...suite, attachments: [piece], suiteDuModeAuto: true, commande: 'interdite' }
+    expect(memoriserSuitesCouncil('A', [entree])).toBe(true)
+    expect(
+      memoriserSuitesCouncil('A', [suite, { ...suite, tentativeCouncil: crypto.randomUUID() }])
+    ).toBe(false)
+    expect(memoriserSuitesCouncil('A', [{ ...suite, text: '/council relancer' }])).toBe(false)
+    const [cle, valeur] = [...donnees][0]
+    expect(valeur).not.toMatch(/chemin-confidentiel|suiteDuModeAuto|commande/)
+    donnees.set(cle.slice(0, -1) + 'B', valeur)
+    expect(lireSuitesCouncil()).toEqual(new Map([['A', [suite]]]))
+    expect(memoriserSuitesCouncil('A', [])).toBe(true)
+    expect(donnees.has(cle)).toBe(false)
+    expect(lireSuitesCouncil().size).toBe(0)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
 
 describe('brouillons persistés', () => {
   const membres = ['sonnet', 'grok', 'luna'].map((model) => ({ provider: 'test', model }))

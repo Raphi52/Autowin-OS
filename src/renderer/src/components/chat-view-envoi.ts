@@ -55,7 +55,7 @@ export type ToursEtEnvoiCtx = {
   busyConversations: Set<string>
   busyConversationsRef: React.RefObject<Set<string>>
   conseilsActifs: ReadonlySet<string>
-  signalerConseil: (fil: string, actif: boolean) => void
+  signalerConseil: (fil: string, actif: boolean, tentative: string) => void
   compactionEnAttenteRef: React.RefObject<Set<string>>
   composerDraftKeyRef: React.RefObject<string>
   composerDraftsRef: React.RefObject<Map<string, import('./chat-view-types').ComposerDraft>>
@@ -78,7 +78,7 @@ export type ToursEtEnvoiCtx = {
     mode?: 'btw' | undefined,
     attachments?: import('./chat-view-types').ChatAttachment[] | undefined,
     origine?: OrigineEnFile
-  ) => void
+  ) => boolean | void
   envoyerALaSuite: (id: string, textes: readonly string[]) => void
   followTailRef: React.RefObject<boolean>
   forkFromMessage: (messageId: string) => Promise<void>
@@ -142,7 +142,10 @@ export type ToursEtEnvoiCtx = {
   setAutoTic: React.Dispatch<React.SetStateAction<number>>
   setConversationBusy: (id: string, value: boolean) => void
   setConversationInterrupting: (id: string, value: boolean) => void
-  setConversationQueue: (id: string, next: import('./chat-view-types').QueuedDirective[]) => void
+  setConversationQueue: (
+    id: string,
+    next: import('./chat-view-types').QueuedDirective[]
+  ) => boolean | void
   setConvs: React.Dispatch<React.SetStateAction<import('./chat-view-types').Conv[]>>
   setConvViewMode: React.Dispatch<React.SetStateAction<'list' | 'mosaic'>>
   setDirectiveReceipt: (
@@ -460,6 +463,9 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
           (options?.automatique || options?.redemarrage === 'auto' || !!options?.suiteDuModeAuto),
         sauvegarde?.turnId
       )
+      // Dès le départ de cette tentative, aucune saisie ne doit entrer dans le
+      // canal des interventions. Le verrou retient la file jusqu'à la décision.
+      if (sauvegarde) ctx.signalerConseil(convId, true, sauvegarde.turnId)
       if (conseil) etat = 'transmis'
       const tour = window.api.pilotChat(charge, convId)
       if (sauvegarde) {
@@ -469,13 +475,10 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         void window.api
           .pilotChatActive(fil, sauvegarde.turnId)
           .then(({ active, enregistre }) => {
-            if (
-              active &&
-              enregistre &&
-              ctx.vueMonteeRef.current &&
-              ctx.busyConversationsRef.current.has(fil)
-            )
-              ctx.signalerConseil(fil, true)
+            // Un tour ordinaire a pu prendre la place. Il accepte ses propres
+            // interventions, sans hériter de la saisie destinée au conseil refusé.
+            if (active && enregistre === false && ctx.vueMonteeRef.current)
+              ctx.signalerConseil(fil, false, sauvegarde.turnId)
           })
           .catch((erreur) => traceSilentFailure('conseil-inscription', erreur))
       }
@@ -494,7 +497,10 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         })
         return
       }
-      if (sauvegarde) retirerEnvoiCouncil(convId, sauvegarde.turnId)
+      if (sauvegarde) {
+        if (res.cancelled || !res.ok) ctx.signalerConseil(convId, false, sauvegarde.turnId)
+        retirerEnvoiCouncil(convId, sauvegarde.turnId)
+      }
       if (!res.ok || res.cancelled)
         reprise = etapes.recevoirLeRefus(ctx, convId, res, tentatives, ancre)
     } catch (error) {
@@ -512,7 +518,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
           })
           if (!sourceConversationId) publierFil(null, precedents)
         } else etapes.rendreLaDemande(ctx, envoi, { value, precedents, convId }, error)
-      } else if (etat === 'transmis' && convId) etapes.noterLaPanne(ctx, convId, error)
+      } else if (etat === 'transmis' && convId)
+        etapes.noterLaPanne(ctx, convId, error, sauvegarde?.turnId)
       else throw error
     } finally {
       sendLocksRef.current.delete(sendLockKey)
@@ -540,7 +547,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
   return {
     queueCurrentMessage: () => orientation.queueCurrentMessage(rendu),
     tourEncoreVivant: (id: string) => tours.tourEncoreVivant(ctx, id),
-    rendreLaFileAuComposer: (id: string) => tours.rendreLaFileAuComposer(ctx, id),
+    rendreLaFileAuComposer: (id: string, tentative?: string) =>
+      tours.rendreLaFileAuComposer(ctx, id, tentative),
     stopPilotTurn: (cible?: string) => tours.stopPilotTurn(ctx, cible),
     submitBtw,
     handleBtw: () => orientation.handleBtw(rendu),

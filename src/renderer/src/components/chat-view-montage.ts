@@ -75,7 +75,7 @@ export type MontageCtx = {
       }[]
     } | null>
   >
-  setConversationQueue: (id: string, next: QueuedDirective[]) => void
+  setConversationQueue: (id: string, next: QueuedDirective[]) => boolean | void
   setDefaultWorkspace: React.Dispatch<React.SetStateAction<string | undefined>>
   setFilDuMontagePose: React.Dispatch<React.SetStateAction<boolean>>
   setHypothesesCadrage: React.Dispatch<React.SetStateAction<Record<string, HypotheseDeCadrage[]>>>
@@ -324,8 +324,7 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
         ) {
           const enFile = queueRef.current.get(convId) ?? []
           const [tete, ...suite] = enFile
-          if (tete) {
-            setConversationQueue(convId, suite)
+          if (tete && setConversationQueue(convId, suite) !== false) {
             // `targetConversationId` EXPLICITE : ce handler est monte une fois et capture un
             // `activeId` qui peut valoir null, alors que le fil vise bien cette conversation.
             void send(tete.text, optionsDeSortieDeFile(tete, convId))

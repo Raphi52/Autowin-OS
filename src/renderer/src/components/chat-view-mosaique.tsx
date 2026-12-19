@@ -267,8 +267,8 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
         onBtw={() => {
           const parsed = parseBtw(getComposerDraft(id).input)
           if (!parsed.isBtw) return false
-          viderComposerMosaique(id)
           void submitBtw(parsed.body, 'btw', false, id)
+          if (!getComposerDraft(id).input) composersMosaiqueRef.current.get(id)?.setInput('')
           return true
         }}
         brouillonCouncil={id}
@@ -285,8 +285,8 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
         onQueue={() => {
           const texte = getComposerDraft(id).input
           if (!texte.trim() && getComposerDraft(id).attachments.length === 0) return
-          viderComposerMosaique(id)
           void submitBtw(texte, 'normal', askEnAttente(mosaicFils[id] ?? []), id)
+          if (!getComposerDraft(id).input) composersMosaiqueRef.current.get(id)?.setInput('')
         }}
         onResume={() => {}}
         onPaste={(files) => void addFiles(files, id)}

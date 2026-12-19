@@ -28,7 +28,7 @@ export type FileAttenteCtx = {
   send: (text?: string | undefined, options?: SendOptions | undefined) => Promise<void>
   sendLocksRef: React.RefObject<Set<string>>
   setBusyConversations: React.Dispatch<React.SetStateAction<Set<string>>>
-  setConversationQueue: (id: string, next: QueuedDirective[]) => void
+  setConversationQueue: (id: string, next: QueuedDirective[]) => boolean | void
   setDirectiveReceipts: React.Dispatch<React.SetStateAction<Record<string, DirectiveReceipt[]>>>
   setInterruptingConversations: React.Dispatch<React.SetStateAction<Set<string>>>
   stopDemandeRef: React.RefObject<Set<string>>
@@ -161,7 +161,7 @@ export function drainerApresVerrou(ctx: FileAttenteCtx, id: string): void {
   if (lotsRetenusDansLeFil(id)) return
   const [tete, ...reste] = queueRef.current.get(id) ?? []
   if (!tete) return
-  setConversationQueue(id, reste)
+  if (setConversationQueue(id, reste) === false) return
   void send(tete.text, optionsDeSortieDeFile(tete, id))
 }
 
@@ -183,7 +183,7 @@ export function enqueueMessage(
   attachments?: ChatAttachment[],
   /** `lot` : un lot de sélection scout mis en file par le panneau. */
   origine?: import('./chat-view-types').OrigineEnFile
-): void {
+): boolean | void {
   const { nextQueueEntryIdRef, queueRef, setConversationQueue, stoppedQueueDrainRef } = ctx
   // Un texte qui arrive en file APRES un Stop est un geste explicite de l'utilisateur : il LEVE le
   // gel one-shot pose par Stop. Sans cette ligne, « stop puis j'ecris dans la foulee » perdait le
@@ -203,12 +203,11 @@ export function enqueueMessage(
     ...(origine?.redemarrage ? { redemarrage: origine.redemarrage } : {})
   }
   if (mode === 'btw') {
-    setConversationQueue(id, [...current, entry])
-    return
+    return setConversationQueue(id, [...current, entry])
   }
   let insertAt = current.length
   while (insertAt > 0 && current[insertAt - 1].mode === 'btw') insertAt -= 1
   const next = current.slice()
   next.splice(insertAt, 0, entry)
-  setConversationQueue(id, next)
+  return setConversationQueue(id, next)
 }

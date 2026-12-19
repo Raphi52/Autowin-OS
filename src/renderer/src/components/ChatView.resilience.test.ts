@@ -56,7 +56,9 @@ describe('ChatView composer resilience', () => {
     expect(send).toMatch(
       /await window\.api\.conversationsCreate\([\s\S]*?if \(!conseil\) etat = 'transmis'[\s\S]*?etapes\.chargeDuTour\([\s\S]*?if \(conseil\) etat = 'transmis'\s*const tour = window\.api\.pilotChat\(charge, convId\)[\s\S]*?pilotChatActive\(fil, sauvegarde\.turnId\)[\s\S]*?const res = await tour\s*if \(tentative && res\.councilNonEnregistre\)/
     )
-    expect(send).toMatch(/if \(etat === 'transmis' && convId\) etapes\.noterLaPanne\(/)
+    expect(send).toMatch(
+      /if \(etat === 'transmis' && convId\)\s+etapes\.noterLaPanne\(ctx, convId, error, sauvegarde\?\.turnId\)/
+    )
     expect(send).toMatch(
       /finally \{[\s\S]*?if \(etat === 'transmis'\)\s*reprise = await etapes\.cloreLeTour\(/
     )
