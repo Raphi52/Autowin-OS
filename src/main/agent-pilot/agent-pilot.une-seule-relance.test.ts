@@ -193,11 +193,82 @@ const LECTURES = [
 ]
 
 describe.each(['native', 'commande'] as const)('voie %s', (voie) => {
+  const preuve =
+    'Fiche [3174](https://exemple.test/3174) liée à la demande 2225, relecteur confirmé.'
+  const bilan = CLOTURE.replace('Tâche créée.', preuve)
+  const refus = { ok: false, error: 'paramètre manquant' } as const
+
+  it('deux échecs réparés conservent les preuves dans le fil et dans la réponse finale', async () => {
+    const gestes = ['sql_query', 'sql_query', 'grow_bilan', 'grow_bilan', 'get_state']
+    const issues: CommandResult[] = [refus, OK, refus, OK, { ok: true, data: { contenu: preuve } }]
+    const { appels, fil, fin, executees } = await jouer(
+      voie,
+      [
+        ...puisRepondre(
+          voie,
+          gestes.map((outil) => ({ outil })),
+          bilan
+        ),
+        { gestes: ['Les trois actions restent à confirmer.'] }
+      ],
+      { demande: 'Vérifie la fiche et le relecteur.', exec: () => issues.shift() ?? OK }
+    )
+    expect(executees).toEqual(gestes)
+    expect(fil.trim()).toBe(bilan.trim())
+    expect(fin).toBe(bilan.trim())
+    expect(appels).toBe(appelsSansRelance(voie))
+  })
+
+  it('reprend la seule cible en échec avec les résultats déjà obtenus, puis s’arrête', async () => {
+    const a = { outil: 'brain_read', args: { path: 'a.md' } }
+    const b = { outil: 'brain_read', args: { path: 'b.md' } }
+    const issues: CommandResult[] = [refus, { ok: true, data: { contenu: preuve } }, OK]
+    const { appels, consignes, executees, fil, fin } = await jouer(
+      voie,
+      [
+        ...puisRepondre(voie, [a, b], bilan),
+        ...puisRepondre(voie, [a], `Les deux notes sont lues.\n${bilan}`),
+        { gestes: ['Les trois actions restent à confirmer.'] }
+      ],
+      { demande: 'Vérifie les deux notes.', exec: () => issues.shift() ?? OK }
+    )
+    const reprise = consignes[appelsSansRelance(voie)]
+    expect(reprise).toContain('brain_read (a.md) : paramètre manquant')
+    expect(reprise).not.toContain('brain_read (b.md)')
+    expect(reprise).toContain('ÉMETTRE DES COMMANDES')
+    expect(reprise).toContain(bilan.trim())
+    expect(executees).toEqual(['brain_read', 'brain_read', 'brain_read'])
+    expect(appels).toBe(2 * appelsSansRelance(voie))
+    expect(fil).toContain('Les deux notes sont lues.')
+    expect(fil.match(/✅ Fait/g)).toHaveLength(1)
+    expect(fin).toContain(preuve)
+  })
+
   it('deux lectures puis la réponse : aucun appel de plus', async () => {
     const { appels, fil, executees } = await jouer(voie, puisRepondre(voie, LECTURES, REPONSE))
     expect(executees).toEqual(['brain_read', 'skill_charger'])
     expect(appels).toBe(appelsSansRelance(voie))
     expect(fil).toContain(REPONSE)
+  })
+
+  it('si la première reprise ignore le travail restant, la seconde permet encore d’agir', async () => {
+    const lecture = { outil: 'brain_read', args: { path: 'a.md' } }
+    const issues: CommandResult[] = [refus, OK]
+    const { appels, consignes, executees, fin } = await jouer(
+      voie,
+      [
+        ...puisRepondre(voie, [lecture], 'La note reste à confirmer.'),
+        { gestes: ['La note reste à confirmer.'] },
+        ...puisRepondre(voie, [lecture], 'La note est lue.')
+      ],
+      { exec: () => issues.shift() ?? OK }
+    )
+    const seconde = consignes[appelsSansRelance(voie) + 1]
+    expect(seconde).not.toContain('SANS aucune commande')
+    expect(seconde.match(/ÉMETTRE DES COMMANDES/g)).toHaveLength(2)
+    expect(executees).toEqual(['brain_read', 'brain_read'])
+    expect(appels).toBe(2 * appelsSansRelance(voie) + 1)
+    expect(fin).toBe('La note est lue.')
   })
 
   it('lecture et écriture mêlées : le bloc de fin est demandé', async () => {
