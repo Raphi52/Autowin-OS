@@ -30,18 +30,10 @@ export interface BrainLaunchResult {
   detail: string
 }
 
-/**
- * Caractères que cmd.exe interprète AVANT d'exécuter la ligne (séparateurs, redirections,
- * expansion de variables). L'échappement win32 de Node ne met des guillemets qu'autour des
- * arguments contenant espace/tabulation/guillemet : ceux-ci passeraient NUS au shell. Comme le
- * Un override de tooling non fiable nommé `Brain & payload` suffirait à couper la ligne et à
- * exécuter la suite au démarrage de l'app. On REFUSE donc plutôt que d'échapper.
- * Exporté : la curation (`brain-curation-run.ts`) passe aussi la RACINE du Brain à cmd.exe et
- * applique la même garde.
- */
+/** On conserve les refus historiques de chemins ambigus sur Windows, même sans shell. */
 export const CMD_UNSAFE: RegExp = /[&|^<>()"%!\r\n]/
 
-/** Un cwd UNC est REFUSÉ par cmd.exe (« UNC paths are not supported ») → il repart de C:\Windows. */
+/** Le script est absolu, sans dépendance au répertoire courant sur un partage. */
 function isUncPath(path: string): boolean {
   return /^[\\/]{2}[^\\/]/.test(path)
 }
@@ -53,13 +45,7 @@ export interface BrainLaunchCommand {
   cwd?: string
 }
 
-/**
- * Sous Windows, `python.exe` est une application CONSOLE : lancé par un `cmd.exe` lui-même sans
- * console (DETACHED_PROCESS ignore CREATE_NO_WINDOW, cf. CreateProcess), Windows lui ALLOUE une
- * console neuve — c'est la fenêtre noire qui apparaissait à chaque `autowin dev`. `pythonw.exe`
- * est le MÊME interpréteur en sous-système GUI : il n'alloue jamais de console. On le préfère dès
- * qu'il est présent à côté du python du venv (uv/venv l'installent systématiquement).
- */
+/** Interpréteur sans fenêtre pour le lanceur lui-même. Ses enfants sont traités séparément. */
 export function windowlessPython(python: string, exists: (p: string) => boolean = existsSync): string {
   const gui = python.replace(/python\.exe$/i, 'pythonw.exe')
   return gui !== python && exists(gui) ? gui : python
@@ -114,35 +100,47 @@ export function resolveWindowlessInterpreter(
 }
 
 /**
- * Construit la commande de lancement, ou rend `null` si elle ne peut pas être construite SANS
- * risque d'injection (fail-closed : mieux vaut un brain absent qu'une ligne shell attaquable).
- *
- * `script` est passé en chemin ABSOLU : un argument relatif était résolu contre le cwd réel du
- * processus — `C:\Windows` dès que le tooling est UNC — donc python sortait en erreur, `stdio:'ignore'`
- * avalait le message, et le preflight affichait « en démarrage » pour un service jamais démarré.
+ * Sous pythonw, le serveur n'a aucune console à transmettre. Chaque whoami / icacls de
+ * brain_auth peut alors ouvrir sa propre fenêtre (six appels par serveur).
+ * Avec CREATE_NO_WINDOW, python.exe partage une console invisible avec ses enfants.
+ * Ne pas ajouter DETACHED_PROCESS qui annulerait ce drapeau. Le relais isolé ferme les handles
+ * hérités d'Electron, notamment son port DevTools, et attend uniquement la curation.
+ * https://learn.microsoft.com/windows/win32/procthread/process-creation-flags
+ * https://docs.python.org/3/library/subprocess.html#subprocess.Popen
  */
+const LANCEUR_WINDOWS = `import subprocess, sys
+enfant = subprocess.Popen(
+    sys.argv[2:], close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW,
+    stdin=subprocess.DEVNULL, stdout=sys.stdout or subprocess.DEVNULL, stderr=subprocess.STDOUT
+)
+if sys.argv[1] == "attendre":
+    sys.exit(enfant.wait())`
+
+/** Le programme est fixe. Tous les chemins restent des arguments séparés, même avec des espaces. */
 export function buildBrainLaunchCommand(
   tooling: string,
   python: string,
   script: string,
   platform: string = process.platform,
-  /**
-   * `true` : `cmd` ATTEND la fin du programme (`start /wait`) au lieu de rendre la main en ~50 ms.
-   * Pour un traitement court dont l'appelant doit connaître la fin (la curation, suivie d'une
-   * réindexation), jamais pour le serveur, qui doit rester détaché. Mesuré le 2026-09-29 : le code
-   * de sortie n'est PAS transmis (`cmd` rend 0) — seule la fin est fiable.
-   */
   attendre = false
 ): BrainLaunchCommand | null {
-  // brain_server fait lui-même os.chdir(<racine du Brain>) : aucun cwd n'est nécessaire ici, on
-  // n'en impose un que s'il est LOCAL (un cwd UNC ferait repartir cmd.exe de C:\Windows).
   const cwd = isUncPath(tooling) ? undefined : tooling
   if (platform !== 'win32') return { bin: python, args: [script], cwd }
   if (CMD_UNSAFE.test(python) || CMD_UNSAFE.test(script)) return null
-  // `/d` : ignore les AutoRun du registre (HKCU\...\Command Processor\AutoRun s'exécuterait sinon
-  // dans notre cmd). Titre vide `''` : sinon `start` prend le chemin cité comme TITRE de fenêtre.
-  const lancement = attendre ? ['/b', '/wait'] : ['/b']
-  return { bin: 'cmd.exe', args: ['/d', '/c', 'start', '', ...lancement, python, script], cwd }
+  const consolePython = python.replace(/pythonw\.exe$/i, 'python.exe')
+  return {
+    bin: python,
+    args: [
+      '-I',
+      '-S',
+      '-c',
+      LANCEUR_WINDOWS,
+      attendre ? 'attendre' : 'serveur',
+      consolePython,
+      script
+    ],
+    cwd
+  }
 }
 
 /**
@@ -325,25 +323,12 @@ export async function ensureBrainServerStarted(
    */
   childEnv.AUTOWIN_BRAIN_PORT = sharedBrainPort(env)
   recopierNomsHistoriques(childEnv, env)
-  // Détaché + unref : survit à l'app, stdio ignoré (pas de pipe qui bloque). windowsHide : pas de
-  // console qui pop.
-  // Sous Windows, `detached` + `stdio:'ignore'` + `unref()` ne suffisent PAS : libuv appelle
-  // CreateProcess avec bInheritHandles=TRUE, donc l'enfant hérite des handles héritables du parent
-  // — y compris le SOCKET D'ÉCOUTE DevTools d'Electron. À la mort de l'app, ce python survivant
-  // gardait le port 9223 en otage : le serveur DevTools ne redémarrait plus jamais (« Cannot start
-  // http server for devtools »), et tout pilotage CDP devenait impossible. Constaté deux fois.
-  //
-  // On passe donc par un lanceur intermédiaire qui, LUI, crée le python sans transmettre de
-  // handles, puis sort immédiatement en relâchant ceux qu'il avait hérités. Aucune API Node ne
-  // permet de piloter bInheritHandles / PROC_THREAD_ATTRIBUTE_HANDLE_LIST, et `detached` +
-  // `stdio:'ignore'` + `windowsHide` étaient DÉJÀ posés quand le port 9223 a été séquestré : le
-  // lanceur reste donc obligatoire — mais il est fail-closed (cf. buildBrainLaunchCommand).
-  // pythonw.exe quand il existe : aucune console ne peut apparaître (cf. windowlessPython).
+  // Le serveur survit à l'app, sans conserver son port de débogage (voir LANCEUR_WINDOWS).
   const command = buildBrainLaunchCommand(tooling, interpreter.bin, script)
   if (!command) {
     return {
       status: 'unavailable',
-      detail: `chemin du tooling refusé (caractère interprété par cmd.exe dans « ${tooling} ») — renommer le dossier ou pointer AUTOWIN_BRAIN_TOOLING ailleurs`
+      detail: `chemin du tooling refusé (caractère réservé dans « ${tooling} ») — renommer le dossier ou pointer AUTOWIN_BRAIN_TOOLING ailleurs`
     }
   }
   const essai = attempts + 1

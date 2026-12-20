@@ -10,6 +10,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { resolveBrainRuntime } from './brain-server-launch'
 import {
   CURATION_REVIEWER,
   pendingCandidateCount,
@@ -106,6 +107,42 @@ describe('déclencheur de curation Brain', () => {
     expect(stdio[2]).toBe(stdio[1])
   })
 
+  it.runIf(process.platform === 'win32' && existsSync(resolveBrainRuntime().python))(
+    'le lanceur Windows conserve le journal et le verrou jusqu’à la fin du vrai processus',
+    async () => {
+      const { root, tooling } = fauxBrain(['a.md'])
+      const apres = vi.fn()
+      writeFileSync(
+        join(tooling, 'brain_curate.py'),
+        `import sys
+from pathlib import Path
+boite = Path(sys.argv[sys.argv.index("--brain") + 1]) / "inbox"
+assert (boite / ".curation.lock").is_dir()
+(boite / "a.md").rename(boite.parent / "a.md")
+print("sortie du tri")
+print("diagnostic du tri", file=sys.stderr)
+`
+      )
+      const r = startBrainCuration(
+        {
+          SystemRoot: process.env.SystemRoot,
+          LOCALAPPDATA: root,
+          AUTOWIN_BRAIN_ROOT: root,
+          AUTOWIN_BRAIN_TOOLING: tooling,
+          AUTOWIN_BRAIN_PYTHON: resolveBrainRuntime().python
+        },
+        undefined,
+        apres
+      )
+      expect(r.status).toBe('launched')
+      await vi.waitFor(() => expect(apres).toHaveBeenCalledOnce(), { timeout: 5000 })
+      expect(existsSync(join(root, 'inbox', '.curation.lock'))).toBe(false)
+      const journal = readFileSync(join(root, 'autowin-brain-curation.log'), 'utf8')
+      expect(journal).toContain('sortie du tri')
+      expect(journal).toContain('diagnostic du tri')
+    }
+  )
+
   it('sans LOCALAPPDATA (hors Windows), la sortie reste ignorée et aucun journal n’est écrit', () => {
     const { root, tooling, python } = fauxBrain(['a.md'])
     const options: Record<string, unknown>[] = []
@@ -161,7 +198,7 @@ describe('déclencheur de curation Brain', () => {
     mkdirSync(join(piegee, 'inbox'), { recursive: true })
     writeFileSync(join(piegee, 'inbox', 'x.md'), '---\nstatus: candidate\n---\n')
     const spawnFn = vi.fn(() => ({ unref: vi.fn() }))
-    // Racine contenant « & » : passée à cmd.exe, elle couperait la ligne de commande.
+    // Le retrait du shell ne change pas la validation des chemins.
     const env = {
       AUTOWIN_BRAIN_ROOT: piegee,
       AUTOWIN_BRAIN_TOOLING: tooling,
@@ -203,8 +240,7 @@ describe('déclencheur de curation Brain', () => {
 
   it('la curation attend la fin de python, puis appelle la suite SEULEMENT si elle a promu', () => {
     // Mesuré le 2026-09-29 : des notes promues par `--apply` laissaient l'index périmé (503) —
-    // rien n'enchaînait la reconstruction après la curation. `cmd /c start /wait` rend 0 même
-    // quand python échoue : le code ne dit donc rien. Le seul signal fiable est la boîte : une
+    // rien n'enchaînait la reconstruction après la curation. Le signal fiable est la boîte : une
     // promotion en SORT le candidat. Mesuré aussi : une curation qui ne fait que proposer une
     // fusion (verdict `merge`, le candidat reste) relançait une reconstruction pour rien.
     const { root, tooling, python } = fauxBrain(['a.md'])
@@ -227,7 +263,9 @@ describe('déclencheur de curation Brain', () => {
     // Fin SANS promotion (fusion proposée) : le candidat reste, aucune suite.
     const apresFusion = vi.fn()
     expect(startBrainCuration(env, spawnFn as never, apresFusion).status).toBe('launched')
-    if (process.platform === 'win32') expect(appels[0]).toContain('/wait')
+    if (process.platform === 'win32') {
+      expect(appels[0]).toContain('attendre')
+    }
     fins[0](0)
     expect(apresFusion).not.toHaveBeenCalled()
 

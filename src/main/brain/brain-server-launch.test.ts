@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
@@ -12,6 +12,7 @@ import {
   windowlessPython
 } from './brain-server-launch'
 import { avecProfilAcme } from '../profil/identite-entreprise.test-helpers'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 
 let tooling: string
 
@@ -19,8 +20,9 @@ beforeEach(() => {
   resetBrainLaunchAttempt()
   tooling = mkdtempSync(join(tmpdir(), 'brain-tooling-'))
 })
-afterEach(() => {
-  rmSync(tooling, { recursive: true, force: true })
+afterEach(async () => {
+  // Le serveur de test peut encore avoir son dossier courant ouvert à la fin de l'écriture.
+  await supprimerArbre(tooling)
 })
 
 const makeValidTooling = (): void => {
@@ -48,11 +50,6 @@ describe('ensureBrainServerStarted', () => {
     expect(spawnFn).not.toHaveBeenCalled()
   })
 
-  // Ce test figeait `argv=['/c','start','','/b',python,'brain_server.py']` : deux bugs gelés.
-  // (1) le script relatif était résolu contre le cwd RÉEL (C:\Windows dès que le tooling est UNC,
-  // cmd.exe refusant un cwd UNC) → python sortait en erreur, avalé par stdio:'ignore'.
-  // (2) pas de `/d` → les AutoRun du registre s'exécutaient dans notre cmd.
-  // Réécrit sur le contrat corrigé (script ABSOLU + /d), pas assoupli.
   it('spawn détaché, PYTHONPATH retiré, script en chemin ABSOLU', async () => {
     makeValidTooling()
     const child = { unref: vi.fn() }
@@ -67,15 +64,11 @@ describe('ensureBrainServerStarted', () => {
     const [bin, args, opts] = spawnFn.mock.calls[0]
     const python = join(tooling, '.venv', 'Scripts', 'python.exe')
     const script = join(tooling, 'brain_server.py')
-    if (process.platform === 'win32') {
-      // Lanceur intermédiaire OBLIGATOIRE sous Windows : sans lui, le python hérite du socket
-      // d'écoute DevTools et garde le port 9223 après la mort de l'app.
-      expect(bin).toBe('cmd.exe')
-      expect(args).toEqual(['/d', '/c', 'start', '', '/b', python, script])
-    } else {
-      expect(bin).toBe(python)
-      expect(args).toEqual([script])
-    }
+    expect(bin).toBe(python)
+    expect(args.at(-1)).toBe(script)
+    expect(opts.windowsHide).toBe(true)
+    if (process.platform === 'win32') expect(args[3]).toContain('close_fds=True')
+    else expect(args).toEqual([script])
     // Le script étant absolu, aucun cwd n'est nécessaire ; un tooling local reste passé tel quel.
     expect(opts.cwd).toBe(tooling)
     expect(opts.detached).toBe(true)
@@ -115,10 +108,7 @@ describe('ensureBrainServerStarted', () => {
     expect(Object.keys(envNeutre).filter((nom) => nom.startsWith('ACME_'))).toEqual([])
   })
 
-  // Fenetre noire au demarrage (2026-09-06) : python.exe est une app CONSOLE, et un cmd.exe
-  // detache n'a pas de console a lui preter -> Windows en ALLOUE une. pythonw.exe (meme
-  // interpreteur, sous-systeme GUI) n'en alloue jamais : c'est lui qui doit etre lance s'il existe.
-  it('lance pythonw.exe quand il existe a cote du python du venv (aucune console)', async () => {
+  it('réserve pythonw au lanceur et donne au serveur un python console invisible', async () => {
     makeValidTooling()
     const pythonw = join(tooling, '.venv', 'Scripts', 'pythonw.exe')
     writeFileSync(pythonw, '')
@@ -130,10 +120,45 @@ describe('ensureBrainServerStarted', () => {
     )
     expect(r.status).toBe('starting')
     const [bin, args] = spawnFn.mock.calls[0]
-    const lance = process.platform === 'win32' ? (args as string[]).join(' ') : (bin as string)
-    expect(lance).toContain('pythonw.exe')
-    expect(lance).not.toContain('Scripts\\python.exe')
+    expect(bin).toBe(pythonw)
+    if (process.platform === 'win32') {
+      expect(args.slice(-2)).toEqual([
+        join(tooling, '.venv', 'Scripts', 'python.exe'),
+        join(tooling, 'brain_server.py')
+      ])
+    }
   })
+
+  it.runIf(process.platform === 'win32' && existsSync(resolveBrainRuntime().python))(
+    'sous Windows, le serveur partage avec son enfant une console sans fenêtre',
+    async () => {
+      const marque = join(tooling, 'console.json')
+      // Ne pas lancer l'enfant si la régression ferait apparaître une fenêtre sur le poste.
+      writeFileSync(
+        join(tooling, 'brain_server.py'),
+        `import ctypes, json, os, subprocess, sys
+from pathlib import Path
+k = ctypes.windll.kernel32
+partage = False
+if k.GetConsoleCP() and not k.GetConsoleWindow():
+    code = """import ctypes, sys
+pids = (ctypes.c_ulong * 32)()
+k = ctypes.windll.kernel32
+n = k.GetConsoleProcessList(pids, len(pids))
+sys.exit(0 if int(sys.argv[1]) in pids[:n] and not k.GetConsoleWindow() else 1)"""
+    partage = subprocess.run([sys.executable, "-c", code, str(os.getpid())], capture_output=True).returncode == 0
+Path(__file__).with_name("console.json").write_text(json.dumps(partage))
+`
+      )
+      const r = await ensureBrainServerStarted(async () => false, {
+        SystemRoot: process.env.SystemRoot,
+        AUTOWIN_BRAIN_TOOLING: tooling,
+        AUTOWIN_BRAIN_PYTHON: resolveBrainRuntime().python
+      })
+      expect(r.status).toBe('starting')
+      await vi.waitFor(() => expect(readFileSync(marque, 'utf8')).toBe('true'), { timeout: 5000 })
+    }
+  )
 
   it('retombe sur python.exe si pythonw.exe est absent', () => {
     const python = join(tooling, 'python.exe')
@@ -151,10 +176,7 @@ describe('ensureBrainServerStarted', () => {
     expect(spawnFn).toHaveBeenCalledOnce()
   })
 
-  // Le tooling par défaut est un partage RÉSEAU écrivable par des collègues : un dossier nommé
-  // `Brain & calc` suffisait à couper la ligne cmd.exe et à faire exécuter la suite AU DÉMARRAGE
-  // de l'app (le preflight appelle ce lanceur, aucun clic requis). On refuse, on ne spawn pas.
-  it('refuse un tooling contenant un métacaractère cmd.exe (aucun spawn)', async () => {
+  it('conserve le refus des métacaractères sur Windows (aucun lancement)', async () => {
     const piege = join(tooling, 'Brain & calc')
     mkdirSync(join(piege, '.venv', 'Scripts'), { recursive: true })
     writeFileSync(join(piege, '.venv', 'Scripts', 'python.exe'), '')
@@ -174,34 +196,27 @@ describe('ensureBrainServerStarted', () => {
     }
   })
 
-  it('buildBrainLaunchCommand : `/wait` seulement quand l’appelant doit connaître la FIN', () => {
-    // Mesuré le 2026-09-29 : `cmd /c start /b` rend la main en ~50 ms, AVANT la fin du programme.
-    // Le serveur doit rester détaché ; la curation, elle, doit être suivie d'une réindexation.
-    const serveur = buildBrainLaunchCommand('C:\\t', 'C:\\t\\python.exe', 'C:\\t\\s.py', 'win32')
-    expect(serveur?.args).not.toContain('/wait')
-    const court = buildBrainLaunchCommand(
-      'C:\\t',
-      'C:\\t\\python.exe',
-      'C:\\t\\c.py',
-      'win32',
-      true
-    )
-    expect(court?.args).toEqual([
-      '/d',
-      '/c',
-      'start',
-      '',
-      '/b',
-      '/wait',
-      'C:\\t\\python.exe',
-      'C:\\t\\c.py'
-    ])
+  it('isole le lanceur du dossier du script et attend seulement la curation', () => {
+    const dossier = 'C:\\Brain local'
+    const python = dossier + '\\pythonw.exe'
+    const script = dossier + '\\s.py'
+    for (const attendre of [true, false]) {
+      const commande = buildBrainLaunchCommand(dossier, python, script, 'win32', attendre)
+      expect(commande?.bin).toBe(python)
+      expect(commande?.args).toEqual([
+        '-I',
+        '-S',
+        '-c',
+        expect.stringContaining('creationflags=subprocess.CREATE_NO_WINDOW'),
+        attendre ? 'attendre' : 'serveur',
+        dossier + '\\python.exe',
+        script
+      ])
+    }
   })
 
   it('buildBrainLaunchCommand : fail-closed sur métacaractère, cwd UNC non imposé', () => {
     expect(buildBrainLaunchCommand('C:\\t & x', 'C:\\t & x\\python.exe', 'C:\\t & x\\s.py', 'win32')).toBeNull()
-    // cmd.exe REFUSE un cwd UNC (« UNC paths are not supported. Defaulting to Windows directory ») :
-    // on n'en impose aucun, et le script absolu rend le cwd inutile.
     const unc = buildBrainLaunchCommand(
       '\\\\nas1\\partage\\tooling',
       '\\\\nas1\\partage\\tooling\\python.exe',
@@ -211,7 +226,7 @@ describe('ensureBrainServerStarted', () => {
     expect(unc).not.toBeNull()
     expect(unc?.cwd).toBeUndefined()
     expect(unc?.args.at(-1)).toBe('\\\\nas1\\partage\\tooling\\brain_server.py')
-    expect(unc?.args).toContain('/d')
+    expect(unc?.bin).toBe('\\\\nas1\\partage\\tooling\\python.exe')
   })
 
   // Defaut mesure le 2026-09-03 (dev-app-stdout.log) : l'app tente UNE fois a 08:43, le service meurt

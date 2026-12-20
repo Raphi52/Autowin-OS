@@ -155,14 +155,11 @@ export function startBrainCuration(
   }
   const pending = pendingCandidateCount(brainRoot)
   if (pending === 0) return { status: 'nothing-to-do', detail: 'aucun candidat en attente' }
-  // Même interpréteur sans console que le serveur : le python.exe d'un venv uv est un relais console,
-  // qui ouvre une fenêtre neuve pour le Python de base. Le pythonw de base n'en alloue jamais.
+  // Le lanceur attend la fin de Python pour ne pas rendre le verrou avant la dernière promotion.
   const interpreter = resolveWindowlessInterpreter(python)
-  // `attendre` : sans `/wait`, `cmd` se termine en ~50 ms, AVANT la moindre promotion — la
-  // réindexation branchée sur sa fin partirait trop tôt et ne verrait rien de périmé.
   const command = buildBrainLaunchCommand(tooling, interpreter.bin, script, process.platform, true)
   if (!command) return { status: 'unavailable', detail: 'chemin du tooling refusé (fail-closed)' }
-  // La racine passe elle aussi par cmd.exe : même garde fail-closed que le tooling.
+  // Même validation des chemins pour la racine et pour le programme.
   if (process.platform === 'win32' && CMD_UNSAFE.test(brainRoot)) {
     return { status: 'unavailable', detail: 'racine du Brain refusée (fail-closed)' }
   }
@@ -254,9 +251,8 @@ export function startBrainCuration(
   if (child.once) {
     // Échec du lancement (programme introuvable…) : `exit` peut ne jamais venir.
     child.once('error', liberer)
-    // Le code de sortie ne dit rien (`cmd /c start /wait` rend 0 même quand python échoue). Le
-    // signal fiable est la BOÎTE : une promotion en sort le candidat ; une fusion proposée ou un
-    // rejet l'y laissent, et ne justifient pas une reconstruction de plusieurs minutes.
+    // Même si une étape ultérieure échoue, toute promotion impose de reconstruire l'index.
+    // Une proposition de fusion laisse le candidat dans la boîte et n'exige rien.
     child.once('exit', () => {
       liberer()
       if (apresCuration && pendingCandidateCount(brainRoot) < enAttente) apresCuration()
