@@ -1,5 +1,9 @@
 import { useContext, useEffect, useId, useMemo, useState, type RefObject } from 'react'
-import { MAX_QUESTION_COUNCIL, type MembreCouncil } from '../../../shared/council'
+import {
+  MAX_QUESTION_COUNCIL,
+  MIN_MEMBRES_COUNCIL,
+  type MembreCouncil
+} from '../../../shared/council'
 import { useTextesChatFil } from '../textes-ecrans/chat-fil'
 import {
   buildOrchestratorModelGroups,
@@ -8,11 +12,14 @@ import {
 } from './chat-view-model'
 import { CatalogueModelesContext, NEW_DRAFT_KEY } from './chat-view-outils'
 import { ConseilsEnAttenteContext } from './chat-view-brouillons'
-import type { ComposerDraft } from './chat-view-types'
+import type { ChoixCouncil, ComposerDraft } from './chat-view-types'
+import { effortLabel, sortEfforts } from './model-effort-labels'
 import './Council.css'
 
 const PREFERENCES = ['claude', 'agy', 'codex']
 const cle = ({ provider, model }: MembreCouncil): string => `${provider}/${model}`
+const choisirEffort = (id: string, reasoningEffort?: string): ChoixCouncil =>
+  reasoningEffort ? { id, reasoningEffort } : id
 
 export function ConseilsEnAttente({
   fil,
@@ -51,6 +58,7 @@ export function ConseilsEnAttente({
                 {conseil.membres.map((m) => (
                   <li key={cle(m)} title={cle(m)}>
                     {catalogue.find((option) => cle(option) === cle(m))?.label ?? cle(m)}
+                    {m.reasoningEffort && ' · ' + effortLabel(m.reasoningEffort)}
                   </li>
                 ))}
               </ol>
@@ -76,7 +84,7 @@ type Verification = {
   source: readonly RuntimeModel[]
   catalogue: readonly RuntimeModel[]
   connexions: Set<string>
-  compatibles?: Set<string>
+  compatibles?: Map<string, readonly string[] | undefined>
 }
 
 async function verifier(
@@ -98,7 +106,7 @@ async function verifier(
         .filter(({ status }) => status === 'authenticated' || status === 'installed-untested')
         .map(({ provider }) => provider)
     ),
-    compatibles: membres && new Set(membres.map(cle))
+    compatibles: membres && new Map(membres.map((m) => [cle(m), m.reasoningEfforts]))
   }
 }
 
@@ -120,7 +128,7 @@ function groupesDisponibles(verification: Verification | undefined): Orchestrato
 type Props = {
   conversationId?: string
   conseil?: ComposerDraft['conseil']
-  choisir: (choix: string[]) => void
+  choisir: (choix: ChoixCouncil[]) => void
   longueurQuestion: number
   avecPieceJointe: boolean
   occupe: boolean
@@ -168,14 +176,38 @@ export function Council({
   const options = groupes.flatMap((groupe) => groupe.options)
   // Après un choix ou un refus, même les valeurs proposées par défaut sont précises. Un modèle
   // absent laisse son rang vide, y compris si un autre du même fournisseur est disponible.
-  const demandes = choix ?? refusPrecedent?.membres.map(cle)
-  const selection = PREFERENCES.map((pref, index) => {
-    const demande = demandes?.[index]
-    return options.find((m) => (demande === undefined ? m.provider === pref : cle(m) === demande))
+  const demandes =
+    choix ?? refusPrecedent?.membres.map((m) => choisirEffort(cle(m), m.reasoningEffort))
+  const sieges =
+    demandes ??
+    PREFERENCES.map((pref) => {
+      const option = options.find((m) => m.provider === pref)
+      return option ? cle(option) : ''
+    })
+  const selection = sieges.map((siege) => {
+    const { id, reasoningEffort } =
+      typeof siege === 'string' ? { id: siege, reasoningEffort: '' } : siege
+    const modele = options.find((m) => cle(m) === id)
+    const disponibles = verification?.compatibles?.get(id) ?? modele?.reasoningEfforts ?? []
+    const efforts = sortEfforts(disponibles.filter((e) => e !== 'none'))
+    return { id, modele, efforts, reasoningEffort }
   })
-  const membres = selection.flatMap((option) =>
-    option ? [{ provider: option.provider, model: option.model }] : []
+  const membres = selection.flatMap(({ modele, reasoningEffort }) =>
+    modele
+      ? [
+          {
+            provider: modele.provider,
+            model: modele.model,
+            ...(reasoningEffort && { reasoningEffort })
+          }
+        ]
+      : []
   )
+  const inscrits = new Set(membres.map(cle))
+  const suivant = options.find((m) => !inscrits.has(cle(m)))
+  function modifier(i: number, valeur: ChoixCouncil): void {
+    choisir(sieges.map((siege, rang) => (rang === i ? valeur : siege)))
+  }
 
   function motif(): string {
     if (lectureEnCours) return t('council.lecture')
@@ -185,14 +217,20 @@ export function Council({
     if (occupe) return t('council.attente')
     if (!verification) return t('council.chargement')
     if (!verification.compatibles) return t('council.erreur')
-    if (demandes && membres.length < 3) {
-      const rang = selection.findIndex((m) => !m)
+    if (demandes && membres.length < sieges.length) {
+      const rang = selection.findIndex((m) => !m.modele)
       const remplacement = t('council.remplacer', { numero: rang + 1 })
-      return options.length < 3 ? remplacement + ' ' + t('council.insuffisant') : remplacement
+      return options.length < MIN_MEMBRES_COUNCIL
+        ? remplacement + ' ' + t('council.insuffisant')
+        : remplacement
     }
-    if (options.length < 3) return t('council.insuffisant')
-    if (membres.length < 3) return t('council.manquant')
-    if (new Set(membres.map(cle)).size !== 3) return t('council.doublon')
+    if (options.length < MIN_MEMBRES_COUNCIL) return t('council.insuffisant')
+    if (membres.length < sieges.length) return t('council.manquant')
+    if (inscrits.size !== membres.length) return t('council.doublon')
+    const absent = selection.findIndex(
+      ({ reasoningEffort, efforts }) => reasoningEffort && !efforts.includes(reasoningEffort)
+    )
+    if (absent >= 0) return t('council.effortAbsent', { numero: absent + 1 })
     return longueurQuestion ? '' : t('council.question')
   }
   const refus = motif()
@@ -200,19 +238,32 @@ export function Council({
   return (
     <div className="council" role="group" aria-label={t('council.groupe')}>
       <div className="council-membres">
-        {selection.map((membre, i) => (
-          <label key={i}>
-            <span>{i === 0 ? t('council.synthese') : t('council.membre', { numero: i + 1 })}</span>
+        {selection.map(({ id, modele, efforts, reasoningEffort }, i) => (
+          <div className="council-membre" key={i}>
+            <div className="council-rang">
+              <label htmlFor={explication + '-modele-' + i}>
+                {i === 0 ? t('council.synthese') : t('council.membre', { numero: i + 1 })}
+              </label>
+              {i >= MIN_MEMBRES_COUNCIL && (
+                <button
+                  className="council-retirer"
+                  type="button"
+                  aria-label={t('council.retirer', { numero: i + 1 })}
+                  title={t('council.retirer', { numero: i + 1 })}
+                  onClick={() => choisir(sieges.filter((_, rang) => rang !== i))}
+                >
+                  ×
+                </button>
+              )}
+            </div>
             <select
+              className="council-modele"
+              id={explication + '-modele-' + i}
               aria-describedby={explication}
               disabled={!options.length}
-              value={membre ? cle(membre) : ''}
-              title={membre?.label}
-              onChange={(event) => {
-                const suivants = selection.map((m, rang) => demandes?.[rang] ?? (m ? cle(m) : ''))
-                suivants[i] = event.currentTarget.value
-                choisir(suivants)
-              }}
+              value={modele ? id : ''}
+              title={modele?.label}
+              onChange={(event) => modifier(i, event.currentTarget.value)}
             >
               <option value="" disabled>
                 {t('council.choix')}
@@ -227,10 +278,45 @@ export function Council({
                 </optgroup>
               ))}
             </select>
-          </label>
+            <div className="council-effort-ligne">
+              <span>{t('council.effort')}</span>
+              {efforts.length || reasoningEffort ? (
+                <select
+                  className="council-effort"
+                  aria-label={t('council.effortMembre', { numero: i + 1 })}
+                  aria-describedby={explication}
+                  disabled={!modele}
+                  value={reasoningEffort}
+                  onChange={(event) => modifier(i, choisirEffort(id, event.currentTarget.value))}
+                >
+                  <option value="">{t('council.defaut')}</option>
+                  {reasoningEffort && !efforts.includes(reasoningEffort) && (
+                    <option disabled value={reasoningEffort}>
+                      {effortLabel(reasoningEffort)}
+                    </option>
+                  )}
+                  {efforts.map((effort) => (
+                    <option key={effort} value={effort}>
+                      {effortLabel(effort)}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span>{t('council.defaut')}</span>
+              )}
+            </div>
+          </div>
         ))}
       </div>
       <div className="council-action">
+        <button
+          type="button"
+          className="btn council-ajouter"
+          disabled={!suivant || sieges.length >= options.length}
+          onClick={() => suivant && choisir([...sieges, cle(suivant)])}
+        >
+          {t('council.ajouter')}
+        </button>
         <span id={explication} role="status">
           {refusPrecedent?.motif && !choix && <strong>{refusPrecedent.motif} </strong>}
           {refus}

@@ -219,6 +219,25 @@ describe('isolation des appels du conseil', () => {
     }
   })
 
+  it('épingle la variante Gemini demandée même si elle diffère du défaut', async () => {
+    const b = banc()
+    const model = 'gemini-effort-council'
+    enregistrerTransportsAgy([
+      { model, transportByEffort: { high: model + '-high', low: model + '-low' } }
+    ])
+    Object.assign(b.membre, { provider: 'agy', model, reasoningEffort: 'low' })
+    Object.assign(b.demande, {
+      provider: 'agy',
+      model,
+      transport: 'agy acp --stdio',
+      options: { toolProfile: 'sans-outil' }
+    })
+    Object.assign(b.reponse, { provider: 'agy', model: model + '-low' })
+    expect(await b.appeler()).toMatchObject({ ok: true, modele: model + '-low' })
+    b.reponse.model = model + '-high'
+    expect(await b.appeler()).toMatchObject({ ok: false })
+  })
+
   it('écarte un changement dans le flux même si le résultat final ne nomme aucun modèle', async () => {
     const b = banc()
     b.send.mockImplementationOnce(async (_p, _m, _opts, transmettre) => {

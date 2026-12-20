@@ -940,7 +940,7 @@ interface ChatApi {
       selection: SelectionAPlanifier
     ): Promise<ReponsePlansDeLots>
   }
-  modelesCouncil: (conversationId?: string) => Promise<import('../shared/council').MembreCouncil[]>
+  modelesCouncil: (conversationId?: string) => Promise<import('../shared/council').ModeleCouncil[]>
   pilotChat: (
     messages: Array<{
       role: 'user' | 'assistant'

@@ -196,12 +196,14 @@ export interface ComposerDraft {
   /** Groupes de pièces encore en lecture dans ce champ, jamais persistés. */
   lectures?: number
   error: string | null
-  /** Les trois sièges suivent le texte, y compris quand une fenêtre de mosaïque est fermée. */
+  /** Les membres suivent le texte, y compris quand une fenêtre de mosaïque est fermée. */
   conseil?: {
     refus?: RefusCouncil
-    choix?: string[]
+    choix?: ChoixCouncil[]
   }
 }
+/** L'ancien format (identifiant seul) reste celui d'un choix sans effort explicite. */
+export type ChoixCouncil = string | { id: string; reasoningEffort: string }
 export type RefusCouncil = {
   turnId: string
   membres: import('../../../shared/council').MembreCouncil[]

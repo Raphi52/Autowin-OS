@@ -34,24 +34,57 @@
 }
 
 .council-membres {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr));
+  gap: 9px;
+  max-height: 34vh;
+  overflow: auto;
+  padding: 3px;
 }
 
-.council-membres label {
-  flex: 1 1 158px;
+.council-membre {
   display: grid;
+  grid-template-rows: auto auto 1fr;
   gap: 3px;
   min-width: 0;
   font-size: 12px;
   color: var(--text-dim);
 }
 
-.council-membres label:first-child span {
+.council-rang,
+.council-effort-ligne {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  min-height: 22px;
+}
+
+.council-membre:first-child .council-rang,
+.council-action .council-ajouter:not(:disabled) {
   color: var(--gold);
   font-weight: 600;
+}
+
+.council-retirer {
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 17px;
+  line-height: 20px;
+  padding: 0 6px;
+  cursor: pointer;
+}
+
+.council-retirer:hover {
+  color: var(--text);
+  background: var(--bg-2);
+}
+
+.council-action .council-ajouter {
+  padding: 5px 8px;
+  font-size: 12px;
 }
 
 .council-membres select {
@@ -66,6 +99,12 @@
   border: 1px solid var(--line);
   border-radius: 6px;
   text-overflow: ellipsis;
+}
+
+.council-effort-ligne select {
+  padding: 3px 6px;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 /* Le menu natif garde le clavier et la sélection du système, avec les couleurs du thème. */
@@ -98,7 +137,7 @@
 }
 
 .council-membres select:focus-visible,
-.council-envoi:focus-visible {
+.council button:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 1px;
 }

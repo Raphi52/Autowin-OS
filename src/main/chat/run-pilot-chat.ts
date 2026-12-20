@@ -1,7 +1,7 @@
 /** Le cycle de vie du tour garde la réservation, la préparation, le choix du
  * pilote et la libération. Chaque invocation possède son journal et ses compteurs. */
 import { estCompteRenduLook } from '../../shared/decodage-image-codex'
-import { estTentativeCouncil, type MembreCouncil } from '../../shared/council'
+import { estTentativeCouncil, type MembreCouncil, type ModeleCouncil } from '../../shared/council'
 import { consulterCouncil, extraitCouncil, lireDemandeCouncil, viseCouncil } from './council-tour'
 import { emitToLiveWindows } from '../app/renderer-emit'
 import { BrowserWindow, type WebContents } from 'electron'
@@ -76,7 +76,7 @@ import {
 /** Ce que le tour de chat capturait dans `index.ts` — désormais passé explicitement. */
 export type RunPilotChatDeps = {
   os: AutowinOS
-  modelesCouncil?: (conversationId?: string) => Promise<MembreCouncil[]>
+  modelesCouncil?: (conversationId?: string) => Promise<ModeleCouncil[]>
   conseilInscrit?: (fil: string, tentative: string) => void
   pilot: AgentPilot
   bus: AppCommandBus
@@ -1098,11 +1098,16 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
           return refuser('Impossible de vérifier les modèles disponibles pour le conseil.')
         if (
           !conseil.membres.every((m) =>
-            catalogue.some((c) => c.provider === m.provider && c.model === m.model)
+            catalogue.some(
+              (c) =>
+                c.provider === m.provider &&
+                c.model === m.model &&
+                (!m.reasoningEffort || c.reasoningEfforts?.includes(m.reasoningEffort))
+            )
           )
         )
           return refuser(
-            'Conseil refusé. Choisis trois modèles du catalogue connectés et utilisables sans outil.'
+            'Conseil refusé. Vérifie que les modèles du catalogue sont connectés, utilisables sans outil et compatibles avec les efforts choisis.'
           )
       }
       const extrait = conseil ? extraitCouncil(stockes) : ''

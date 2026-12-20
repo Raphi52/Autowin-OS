@@ -80,6 +80,43 @@ function banc() {
 }
 
 describe('reunirCouncil', () => {
+  it('demande au quatrième modèle les trois réponses et garde chaque effort jusqu’à la synthèse', async () => {
+    const { entree, send } = banc()
+    const efforts = ['high', 'medium', 'low', 'max']
+    const quatre = [...membres, { provider: 'claude', model: 'delta' }].map((m, i) => ({
+      ...m,
+      reasoningEffort: efforts[i]
+    }))
+    send.mockImplementation(async (_provider, messages, opts) => {
+      const { auteur, destinataires, reactions } = JSON.parse(messages[0].content)
+      return repondre(
+        opts!,
+        reactions
+          ? synthese
+          : !auteur
+            ? avis[0]
+            : {
+                ...reaction(1),
+                reponses: Object.fromEntries(
+                  destinataires.map((n: number) => [n, `De ${auteur} vers ${n}`])
+                )
+              }
+      )
+    })
+    const resultat = await reunirCouncil({ ...entree, membres: quatre })
+    expect(resultat.etat).toBe('complet')
+    expect(resultat.texte).toContain('4/4 avis · 4/4 réactions')
+    expect(resultat.texte).toContain('De 4 vers 3')
+    expect(resultat.texte).toContain('De 1 vers 4')
+    expect(send.mock.calls.map(([, , o]) => o?.reasoningEffort)).toEqual([
+      ...efforts,
+      ...efforts,
+      efforts[0]
+    ])
+    expect(JSON.parse(send.mock.calls[7][1][0].content).destinataires).toEqual([1, 2, 3])
+    expect(JSON.parse(send.mock.calls[8][1][0].content).reactions).toHaveLength(4)
+  })
+
   it('un alias qui désigne un autre membre empêche toute confrontation fictive', async () => {
     const { entree, send, preparer } = banc()
     const modele = { provider: 'claude', model: 'claude-opus-5' }

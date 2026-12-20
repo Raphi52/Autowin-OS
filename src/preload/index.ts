@@ -1262,7 +1262,7 @@ const api = {
     selection?: SelectionAPlanifier
   ): Promise<ReponsePlansDeLots> =>
     ipcRenderer.invoke('os:plansDeLots', geste, conversationId, planId, lot, selection),
-  modelesCouncil: (conversationId?: string): Promise<import('../shared/council').MembreCouncil[]> =>
+  modelesCouncil: (conversationId?: string): Promise<import('../shared/council').ModeleCouncil[]> =>
     ipcRenderer.invoke('os:modelesCouncil', conversationId),
   pilotChat: (
     messages: Array<{

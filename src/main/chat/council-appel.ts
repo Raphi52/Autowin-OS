@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { MembreCouncil } from '../../shared/council'
 import type { CostSink } from '../dashboards/cost'
 import { parseClaudeVersion } from '../modeles/model-aliases'
 import { resoudreSelectionAgy } from '../providers/agy'
@@ -11,7 +12,7 @@ import {
   type SendResult
 } from '../providers/types'
 
-export type MembreCouncil = { provider: string; model: string }
+export type { MembreCouncil } from '../../shared/council'
 export type EtapeCouncil = 'avis' | 'reaction' | 'synthese'
 export interface DependancesCouncil {
   registry: Pick<ProviderRegistry, 'send' | 'describePrompt'>
@@ -48,7 +49,7 @@ const aliasParVersion = new Map([
 
 export function versionDuConseil(membre: MembreCouncil): string {
   if (membre.provider === 'agy') {
-    return resoudreSelectionAgy(membre.model, undefined).model ?? membre.model
+    return resoudreSelectionAgy(membre.model, membre.reasoningEffort).model ?? membre.model
   }
   if (membre.provider !== 'claude') return membre.model
   return aliasParVersion.get(membre.model) ?? membre.model
@@ -167,6 +168,7 @@ export async function appelerCouncil(p: AppelCouncil): Promise<Retour> {
   const opts: SendOptions = {
     requestId: randomUUID(),
     model: membre.model,
+    ...(membre.reasoningEffort && { reasoningEffort: membre.reasoningEffort }),
     ...(membre.provider === 'agy' ? { modeleAgyExige: versionDuConseil(membre) } : {}),
     signal: controle.signal,
     toolProfile: 'sans-outil',
@@ -182,7 +184,7 @@ export async function appelerCouncil(p: AppelCouncil): Promise<Retour> {
       const blocage = refus(cible, envoi)
       if (blocage) controle.abort(blocage)
       controle.signal.throwIfAborted()
-      if (envoi.model) cible = { provider: envoi.provider, model: envoi.model }
+      if (envoi.model) cible = { ...membre, model: envoi.model }
     }
   }
   const blocage = verifier(registry, membre, messages, opts)

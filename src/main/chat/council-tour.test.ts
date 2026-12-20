@@ -8,6 +8,25 @@ const trio = ['claude-a', 'claude-b', 'claude-c'].map((model) => ({ provider: 'c
 const demande = { role: 'user' as const, content: '/council Pourquoi ?', council: trio }
 
 describe('Contrôles du conseil avant tout appel', () => {
+  it('ne propose à Codex que les efforts que la voie sans outil transmet tels quels', () => {
+    const modele = { provider: 'codex', model: 'gpt-test' }
+    const catalogue = catalogueCouncil(
+      [{ ...modele, reasoningEfforts: ['none', 'minimal', 'low', 'high', 'ultra'] }],
+      [{ provider: 'codex', status: 'authenticated' }],
+      {
+        describePrompt: (provider, messages, opts) => ({
+          provider,
+          model: opts?.model,
+          messages,
+          limitation: '',
+          transport: 'Codex Responses API test',
+          options: {}
+        })
+      }
+    )
+    expect(catalogue).toEqual([{ ...modele, reasoningEfforts: ['low', 'high'] }])
+  })
+
   it('ne propose que les voies utilisables sans outil et sans alias, même si les statuts changent', () => {
     const catalogue = [
       ...trio,

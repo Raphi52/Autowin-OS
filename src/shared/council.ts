@@ -1,5 +1,10 @@
-/** Le couple exact du catalogue, dans l'ordre des sièges. Le premier rédige la synthèse. */
-export type MembreCouncil = { provider: string; model: string }
+/** L'effort appartient à ce conseil uniquement. Le premier membre rédige la synthèse. */
+export type MembreCouncil = { provider: string; model: string; reasoningEffort?: string }
+export type ModeleCouncil = Pick<MembreCouncil, 'provider' | 'model'> & {
+  reasoningEfforts?: readonly string[]
+}
+
+export const MIN_MEMBRES_COUNCIL = 3
 
 export const MAX_QUESTION_COUNCIL = 8_000
 

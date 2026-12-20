@@ -211,7 +211,7 @@ export interface ChatComposerProps {
   onDraftPresence: (present: boolean) => void
   /** True si le texte est un `/btw` déjà traité — le composer n'envoie alors pas. */
   onBtw: () => boolean
-  /** Seuls les champs qui envoient à pilotChat peuvent joindre les trois choix. */
+  /** Seuls les champs qui envoient à pilotChat peuvent joindre les membres du conseil. */
   brouillonCouncil?: string | null
   brouillonInitial?: ComposerDraft
   onSend: (council?: MembreCouncil[]) => void
@@ -790,7 +790,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
               })}
             </div>
           ) : null}
-          {/* Le conseil ne modifie pas l'effort de réflexion, même si le mot a été tapé. */}
+          {/* Dans le conseil, seul le menu de chaque membre détermine son effort. */}
           {ultrathinkTape && question === undefined ? (
             <span
               className="composer-ultrathink"

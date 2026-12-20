@@ -1917,6 +1917,64 @@ describe('Conseil dans le véritable champ du chat', () => {
     )
   })
 
+  it('garde les efforts des modèles restants après ajout, retrait et réouverture', async () => {
+    const models = vi.fn().mockResolvedValue(
+      catalogue.map((m) => ({
+        ...m,
+        reasoningEfforts: m.provider === 'agy' ? ['low', 'high'] : ['medium', 'high']
+      }))
+    )
+    const { api, pilotChat } = await ouvrir({ models })
+    await chat.type('/council Quelle option ?')
+    const efforts = (): HTMLSelectElement[] =>
+      Array.from(chat.container.querySelectorAll('select.council-effort'))
+    const regler = async (rang: number, valeur: string): Promise<void> => {
+      await act(async () => {
+        const menu = efforts()[rang]
+        menu.value = valeur
+        menu.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+    }
+    expect(efforts()).toHaveLength(3)
+    expect(Array.from(efforts()[1].options, (o) => o.value)).toEqual(['', 'low', 'high'])
+    await regler(0, 'high')
+    await regler(1, 'low')
+    const remplacer = async (id: string): Promise<void> => {
+      await act(async () => {
+        const menu = chat.container.querySelectorAll<HTMLSelectElement>('.council-modele')[1]
+        menu.value = id
+        menu.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+    }
+    await remplacer(catalogue[1].id)
+    expect(efforts().map((menu) => menu.value)).toEqual(['high', '', ''])
+    await remplacer(catalogue[2].id)
+    await regler(1, 'low')
+    await chat.click('.council-ajouter')
+    await chat.click('.council-ajouter')
+    expect(efforts()).toHaveLength(5)
+    const dernier = chat.container.querySelectorAll<HTMLSelectElement>('.council-modele')[4].value
+    await regler(4, 'medium')
+    await chat.click('.council-retirer')
+    expect(efforts().map((menu) => menu.value)).toEqual(['high', 'low', '', 'medium'])
+
+    await chat.unmount()
+    chat = await mountChat(api)
+    await chat.click('[data-conversation-id="A"] .conv-pick')
+    expect(efforts().map((menu) => menu.value)).toEqual(['high', 'low', '', 'medium'])
+    await entree()
+    expect(pilotChat.mock.calls[0][0].at(-1).council).toEqual([
+      { ...compatibles[0], reasoningEffort: 'high' },
+      { ...compatibles[2], reasoningEffort: 'low' },
+      compatibles[3],
+      {
+        ...compatibles.find((m) => m.provider + '/' + m.model === dernier),
+        reasoningEffort: 'medium'
+      }
+    ])
+    expect(api.conversationSetModel).not.toHaveBeenCalled()
+  })
+
   it.each(['clic', 'Entrée'])('transmet les trois choix et la question par %s', async (geste) => {
     const { api, pilotChat } = await ouvrir()
     await chat.type('/coun')

@@ -111,6 +111,36 @@ function banc(modelesCouncil = async () => trio) {
 }
 
 describe('Conseil dans le tour du chat', () => {
+  it('revérifie les efforts au moment de l’envoi, avant tout appel', async () => {
+    const b = banc(async () => trio.map((m) => ({ ...m, reasoningEfforts: ['low', 'high'] })))
+    const envoyer = (reasoningEffort: string) =>
+      b.lancer(
+        fenetre,
+        [
+          {
+            ...demande,
+            council: [{ ...trio[0], reasoningEffort }, ...trio.slice(1)]
+          }
+        ],
+        b.id
+      )
+    for (const effort of ['inconnu', 'max']) {
+      expect((await envoyer(effort)).councilNonEnregistre).toBe(true)
+      expect(b.send).not.toHaveBeenCalled()
+    }
+    expect((await envoyer('high')).error).toBeUndefined()
+    expect(b.send.mock.calls.map(([, , o]) => o.reasoningEffort)).toEqual([
+      'high',
+      undefined,
+      undefined,
+      'high',
+      undefined,
+      undefined,
+      'high'
+    ])
+    await attendreEcrituresConversations()
+  })
+
   it('ne marque que la tentative validée, lisible sur disque même après une question identique', async () => {
     const debut = Promise.withResolvers<void>()
     const controle = Promise.withResolvers<typeof trio>()

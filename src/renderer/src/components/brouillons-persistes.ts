@@ -1,6 +1,7 @@
-import { estTentativeCouncil, questionCouncil } from '../../../shared/council'
+import { estTentativeCouncil, MIN_MEMBRES_COUNCIL, questionCouncil } from '../../../shared/council'
 import type {
   ChatAttachment,
+  ChoixCouncil,
   ComposerDraft,
   ConseilEnAttente,
   QueuedDirective,
@@ -170,16 +171,19 @@ export function memoriserSuitesCouncil(fil: string, file: QueuedDirective[]): bo
 function lireRefus(valeur: unknown): RefusCouncil | undefined {
   if (!objet(valeur)) return
   const { turnId, membres, motif } = valeur
-  if (!identifiant(turnId) || !Array.isArray(membres) || membres.length !== 3) return
-  const trio: RefusCouncil['membres'] = []
+  if (!identifiant(turnId) || !Array.isArray(membres) || membres.length < MIN_MEMBRES_COUNCIL)
+    return
+  const selection: RefusCouncil['membres'] = []
   for (const membre of membres) {
     if (!objet(membre) || !identifiant(membre.provider) || !identifiant(membre.model)) return
-    trio.push({ provider: membre.provider, model: membre.model })
+    const { provider, model, reasoningEffort } = membre
+    if (reasoningEffort !== undefined && !identifiant(reasoningEffort)) return
+    selection.push({ provider, model, ...(reasoningEffort && { reasoningEffort }) })
   }
-  if (new Set(trio.map((m) => m.provider + '/' + m.model)).size !== 3) return
+  if (new Set(selection.map((m) => m.provider + '/' + m.model)).size !== membres.length) return
   return {
     turnId,
-    membres: trio,
+    membres: selection,
     ...(typeof motif === 'string' && { motif: motif.slice(0, 8000) })
   }
 }
@@ -189,17 +193,23 @@ function lireConseil(valeur: unknown): ComposerDraft['conseil'] {
   const refus = lireRefus(valeur.refus)
   const { choix } = valeur
   // Une chaîne vide représente un siège à compléter, jamais une invitation à le remplacer.
-  if (
-    Array.isArray(choix) &&
-    choix.length === 3 &&
-    choix.every(
-      (id: unknown) =>
-        typeof id === 'string' &&
-        id.length <= 2 * MAX_IDENTIFIANT + 1 &&
-        (id === '' || /^[^/]+\/.+$/u.test(id))
-    )
-  )
-    return { choix, ...(refus && { refus }) }
+  if (Array.isArray(choix) && choix.length >= MIN_MEMBRES_COUNCIL) {
+    const selection: ChoixCouncil[] = []
+    for (const item of choix) {
+      const id = objet(item) ? item.id : item
+      if (
+        typeof id !== 'string' ||
+        id.length > 2 * MAX_IDENTIFIANT + 1 ||
+        (id && !/^[^/]+\/.+$/u.test(id))
+      )
+        break
+      if (typeof item === 'string') selection.push(item)
+      else if (id && identifiant(item.reasoningEffort))
+        selection.push({ id, reasoningEffort: item.reasoningEffort })
+      else break
+    }
+    if (selection.length === choix.length) return { choix: selection, ...(refus && { refus }) }
+  }
   if (refus) return { refus }
   return undefined
 }
