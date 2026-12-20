@@ -21,7 +21,7 @@ import { RELANCE_CONCLUSION_ABSENTE } from './issue-des-commandes'
  * - deux contrôles échangés : l'ordre décide quelle relance part quand plusieurs s'appliquent
  *   (« corrige, puis poursuis » AVANT l'aveu d'échec, une lecture manquante AVANT toute réécriture).
  *   Entrée qui fait échouer le premier test : `relanceEchecTaise(tour) ??` remonté au-dessus de
- *   `relanceCorrectionApresEchec(tour) ??` dans relances-du-tour.ts.
+ *   `relanceCorrectionApresEchec(tour, echecTu) ??` dans relances-du-tour.ts.
  * - une copie laissée dans agent-pilot.ts au lieu de l'appel au module. Entrée qui fait échouer le
  *   deuxième : `const repartirSansSession = (): void => {` encore écrit dans agent-pilot.ts.
  */
@@ -204,8 +204,10 @@ describe('un contrôle ne mord qu’une fois, et ne touche à rien quand il ne m
       anySpokenText: true,
       anyActionExecuted: true,
       changementCeTour: true,
-      anyActionFailed: true
+      anyActionFailed: true,
+      reprisesApresEchecRestantes: 0
     })
+    e.commandesEnEchecNonRattrape.add('get_state')
     const relance = fin(e, 'combien de fichiers ?')
     expect(relance?.motif).toBe('chiffre-non-verifie')
     const jointe = relance?.consignes.at(-1) ?? ''

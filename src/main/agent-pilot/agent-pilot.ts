@@ -688,6 +688,9 @@ ${repriseApresArret.pourLeModele}`)
           const { texte: dit, reponse } = await corrigerLaForme(tour, iter, spoken)
           const relance = relanceDeFin(tour, { blocsIllisibles, texteProvider, reponse })
           if (relance) {
+            // Une reprise sans session ne voit ni les outils directs ni le bilan qu’elle remplace.
+            // Avec une commande écrite, ce texte rejoint déjà le fil avec ses résultats plus bas.
+            if (etat.anyActionFailed && reponse.trim()) convo.push(`TU AS ÉMIS: ${reponse}`)
             relancer(iter, relance)
             continue
           }

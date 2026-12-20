@@ -198,20 +198,20 @@ describe('relance de forme — la nouvelle réponse REMPLACE l’ancienne dans l
     expect(occurrences(fil, '✅ Fait')).toBe(1)
   })
 
-  it('échec tu : l’aveu de l’échec remplace la réponse qui le taisait', async () => {
+  it('un échec encore bloqué par une autorisation doit rester explicite', async () => {
     const { fil, appels, consignes } = await jouer(
       'quel onglet est actif ?',
       [
         'Je lis l’état.<cmd>{"name":"get_state","args":{}}</cmd>',
-        // Meme commande, meme cible : l'echec est rattrape, la reprise apres echec ne mord pas.
         'Je relis l’état.<cmd>{"name":"get_state","args":{}}</cmd>',
-        `L’onglet actif est chat.${CLOTURE}`,
-        `L’onglet actif est chat. La première lecture de l’état a échoué, la seconde a abouti.${CLOTURE}`
+        `L’onglet actif est chat. Il me faut ton autorisation pour le relire.${CLOTURE}`,
+        `L’onglet actif est chat. La seconde lecture a échoué, il me faut ton autorisation.${CLOTURE}`
       ],
-      [{ ok: false, error: 'bus indisponible' }]
+      [REUSSITE, { ok: false, error: 'autorisation manquante' }]
     )
     expect(appels).toBe(4)
     expect(consignes.at(-1)).toContain('ta réponse n’en dit rien')
+    expect(consignes.at(-1)).toContain('L’onglet actif est chat.')
     expect(occurrences(fil, 'L’onglet actif est chat.')).toBe(1)
     expect(occurrences(fil, '✅ Fait')).toBe(1)
     expect(fil).toContain('a échoué')
@@ -219,6 +219,24 @@ describe('relance de forme — la nouvelle réponse REMPLACE l’ancienne dans l
     expect(fil).toContain('Je lis l’état.')
     expect(fil).toContain('Je relis l’état.')
     expect(consignes.at(-1)).toContain('REMPLACE')
+  })
+
+  it('un dépôt de mémoire réussi ne clôt pas une action encore à reprendre', async () => {
+    const { fil, appels, consignes } = await jouer(
+      'vérifie l’état et retiens le résultat',
+      [
+        'Je lis l’état.<cmd>{"name":"get_state","args":{}}</cmd>',
+        `Note déposée.${CLOTURE}<cmd>{"name":"remember","args":{"type":"domain"}}</cmd>`,
+        'Je reprends la lecture.<cmd>{"name":"get_state","args":{}}</cmd>',
+        `Note déposée et onglet chat confirmé.${CLOTURE}`
+      ],
+      [{ ok: false, error: 'bus indisponible' }]
+    )
+    expect(consignes[2]).toContain('get_state : bus indisponible')
+    expect(consignes[2]).toContain('ÉMETTRE DES COMMANDES')
+    expect(appels).toBe(4)
+    expect(fil).toContain('Note déposée et onglet chat confirmé.')
+    expect(occurrences(fil, '✅ Fait')).toBe(1)
   })
 
   it('preuve promise : le compte-rendu remplace la promesse « je te tiens au courant »', async () => {

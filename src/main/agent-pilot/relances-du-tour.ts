@@ -258,14 +258,24 @@ export function bilanARefaire(etat: EtatDuTour): boolean {
  * qui REND la main aux commandes — l'agent repart de l'erreur reelle, la corrige, et termine
  * la tache. Si la reprise echoue a son tour, l'aveu d'echec reste en second rideau.
  */
-export function relanceCorrectionApresEchec(tour: ContexteDuTour): Relance | undefined {
+export function relanceCorrectionApresEchec(
+  tour: ContexteDuTour,
+  echecTu: boolean
+): Relance | undefined {
   const { etat, exigerExperienceSoignee } = tour
+  // La première reprise vide les erreurs déjà transmises. Si elle ne fait rien et n'explique
+  // rien, la cible reste à traiter dans la limite des deux reprises. Un refus de mémoire a
+  // sa propre reprise et reste signalé automatiquement à la clôture.
+  const ignorees =
+    echecTu && !etat.echecsASignaler.size
+      ? [...etat.commandesEnEchecNonRattrape].filter((cible) => cible !== cleDEchec('remember'))
+      : []
   if (
     exigerExperienceSoignee &&
     !etat.relanceDeFormeUtilisee &&
     etat.reprisesApresEchecRestantes > 0 &&
     exigeCorrigerEtPoursuivre(
-      etat.echecDeLaDerniereIteration || etat.echecsASignaler.size > 0,
+      etat.echecDeLaDerniereIteration || etat.echecsASignaler.size > 0 || ignorees.length > 0,
       etat.visibleTextThisTurn
     )
   ) {
@@ -280,6 +290,7 @@ export function relanceCorrectionApresEchec(tour: ContexteDuTour): Relance | und
      */
     if (etat.dernierEchecEstUnRejeu) etat.relanceDeFormeUtilisee = true
     const aSignaler = [...etat.echecsASignaler]
+    for (const cible of ignorees) aSignaler.push([cible, ''])
     etat.echecsASignaler.clear()
     return {
       motif: 'correction-apres-echec',
@@ -476,7 +487,7 @@ export function relanceRepriseRemember(etat: EtatDuTour): Relance | undefined {
   }
 }
 
-const DIRE_L_ECHEC = 'dis quelle action a échoué, même réparée depuis, et ce que cela a empêché'
+const DIRE_L_ECHEC = 'si un échec subsiste, dis quelle action a échoué et ce que cela empêche'
 
 /** Un défaut de mise en forme : sa relance s'il est seul, son rappel s'il voyage avec une autre. */
 interface DefautDeForme {
@@ -567,14 +578,17 @@ export function relanceDeFin(
   const { etat } = tour
   // Lus AVANT le fond : une relance de fond pose le verrou qui les ferme.
   const defauts = defautsDeForme(tour, entree.reponse)
+  // Une tentative ratée puis réussie sur la même cible est déjà tracée. Seule une cible encore
+  // en échec justifie de refaire le bilan, y compris si la reprise a déjà été demandée.
   const echecTu =
-    tour.exigerExperienceSoignee && exigeDireLEchec(etat.anyActionFailed, etat.visibleTextThisTurn)
+    tour.exigerExperienceSoignee &&
+    exigeDireLEchec(etat.commandesEnEchecNonRattrape.size > 0, etat.visibleTextThisTurn)
   const fond =
     relanceCommandeIllisible(etat, entree.blocsIllisibles, entree.texteProvider) ??
     relanceTourMuet(tour) ??
     relanceOutilPretenduAbsent(tour) ??
     relanceAnnonceSansAction(tour) ??
-    relanceCorrectionApresEchec(tour) ??
+    relanceCorrectionApresEchec(tour, echecTu) ??
     relanceQuestionSansLecture(etat) ??
     relanceChiffreNonVerifie(tour) ??
     relanceEchecTaise(etat, echecTu) ??
@@ -595,5 +609,9 @@ export function relanceDeFin(
  */
 export function relanceApresRemember(tour: ContexteDuTour, reponse: string): Relance | undefined {
   const defauts = defautsDeForme(tour, reponse)
-  return avecLaForme(tour.etat, relanceRepriseRemember(tour.etat), defauts)
+  // Le dépôt a sa propre limite de reprise. Son succès ne solde pas les autres actions du tour.
+  const fond = tour.etat.refusRememberAuxiliaire
+    ? relanceRepriseRemember(tour.etat)
+    : relanceCorrectionApresEchec(tour, false)
+  return avecLaForme(tour.etat, fond, defauts)
 }
