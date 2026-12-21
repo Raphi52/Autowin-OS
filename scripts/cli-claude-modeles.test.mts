@@ -91,7 +91,7 @@ describe('cli-claude-modeles', () => {
       anciens
     )
     const resultat = await mettreAJourSiPublie(deps)
-    expect(resultat.app).toEqual({ apparus: ['claude-opus-5-6'] })
+    expect(resultat.app).toEqual({ apparus: ['claude-opus-5-6'], manquants: [] })
     expect(deps.relectures).toBe(1)
   })
 
@@ -106,12 +106,27 @@ describe('cli-claude-modeles', () => {
   it('app déjà complète : aucune relecture forcée', async () => {
     const binaire = ['claude-opus-5-6']
     const deps = poste('2.1.354', '2.1.354', binaire, undefined, binaire)
-    expect((await mettreAJourSiPublie(deps)).app).toEqual({ apparus: [] })
+    expect((await mettreAJourSiPublie(deps)).app).toEqual({ apparus: [], manquants: [] })
     expect(deps.relectures).toBe(0)
   })
 
+  it('app lancée sur un ancien code : dit ce qui MANQUE au lieu de « avait déjà tout »', async () => {
+    // Vécu le 2026-12-21 : l'app, lancée la veille, relisait le binaire sans savoir y trouver
+    // Sonnet 5.6. `claude-opus-4-0` n'est pas un manque : même nom à l'écran que `claude-opus-4`.
+    const ids = ['claude-opus-4', 'claude-opus-4-0', 'claude-opus-5-6', 'claude-sonnet-5-6']
+    const deps = poste('2.1.354', '2.1.354', ids)
+    deps.listeApp = async () => ['claude-opus-4', 'claude-opus-5-6']
+    expect((await mettreAJourSiPublie(deps)).app).toEqual({
+      apparus: [],
+      manquants: ['claude-sonnet-5-6']
+    })
+  })
+
   it('aucune app jointe : le résultat le dit sans échouer', async () => {
-    const deps = poste('2.1.353', '2.1.354', [], { version: '2.1.354', modeles: ['claude-opus-5-6'] })
+    const deps = poste('2.1.353', '2.1.354', [], {
+      version: '2.1.354',
+      modeles: ['claude-opus-5-6']
+    })
     const resultat = await mettreAJourSiPublie(deps)
     expect(resultat.issue).toBe('mis-a-jour')
     expect(resultat.app).toBeUndefined()

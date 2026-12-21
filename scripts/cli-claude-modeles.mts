@@ -22,13 +22,15 @@
  * dans les réglages), par le port de débogage de CE dépôt (`cdp-port.mjs`), et dit ce qu'elle montre.
  *
  * Le script réutilise le code de l'app (recherche du binaire, versions, scan) : il dit exactement ce
- * que l'app verra. Code de sortie : 0 = à jour ou mis à jour, 1 = mise à jour échouée ou sans effet.
+ * que l'app verra. Code de sortie : 0 = à jour ou mis à jour, 1 = mise à jour échouée ou
+ * sans effet, ou modèle que l'app ouverte ne montre toujours pas (son code date d'avant : la redémarrer).
  */
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { scanClaudeCliModelIds } from '../src/main/providers/claude-cli-catalog'
 import { versionInstallee, versionPubliee } from '../src/main/providers/claude-cli-update'
 import { findClaudeExecutable } from '../src/main/providers/claude'
+import { compareClaudeVersions, parseClaudeVersion } from '../src/main/modeles/model-aliases'
 import { portCdp } from './cdp-port.mjs'
 
 export interface EtatCli {
@@ -96,7 +98,9 @@ async function listeDeLApp(forcer: boolean): Promise<string[] | undefined> {
           })
         )
       })
-      return Array.isArray(valeur) ? valeur.filter((v): v is string => typeof v === 'string') : undefined
+      return Array.isArray(valeur)
+        ? valeur.filter((v): v is string => typeof v === 'string')
+        : undefined
     } finally {
       ws.close()
     }
@@ -157,13 +161,22 @@ export interface ResultatMaj {
   issue: 'a-jour' | 'mis-a-jour' | 'echec' | 'sans-effet'
   detail?: string
   gagnes: string[]
-  /** Ce que la relecture a fait apparaître dans l'app ouverte ; absent = aucune app jointe. */
-  app?: { apparus: string[] }
+  /**
+   * L'app ouverte : ce que la relecture y a fait apparaître, et ce qu'elle ne montre toujours pas.
+   * Absent = aucune app jointe.
+   */
+  app?: { apparus: string[]; manquants: string[] }
+}
+
+/** Même nom à l'écran (`claude-opus-4` et `claude-opus-4-0`) : l'app n'en montre qu'un. */
+function memeNom(a: string, b: string): boolean {
+  const [va, vb] = [parseClaudeVersion(a), parseClaudeVersion(b)]
+  return va !== null && vb !== null && va.family === vb.family && !compareClaudeVersions(va, vb)
 }
 
 /**
- * Fait relire sa liste à l'app seulement si le binaire porte des modèles qu'elle ne sert pas, puis
- * dit lesquels sont apparus. Certains ids ne paraîtront jamais (variante datée au même libellé).
+ * Fait relire sa liste à l'app seulement si le binaire porte des modèles qu'elle ne montre pas, puis
+ * dit lesquels sont apparus et lesquels manquent encore.
  */
 export async function synchroniserApp(
   deps: Dependances,
@@ -171,11 +184,13 @@ export async function synchroniserApp(
 ): Promise<ResultatMaj['app']> {
   const servis = await deps.listeApp(false)
   if (!servis) return undefined
-  const absents = modelesGagnes(servis, modeles)
-  if (absents.length === 0) return { apparus: [] }
+  const nonMontres = (liste: string[]): string[] =>
+    modeles.filter((id) => !liste.some((servi) => servi === id || memeNom(servi, id)))
+  const absents = nonMontres(servis)
+  if (absents.length === 0) return { apparus: [], manquants: [] }
   const relus = await deps.listeApp(true)
   if (!relus) return undefined
-  return { apparus: absents.filter((id) => relus.includes(id)) }
+  return { apparus: absents.filter((id) => relus.includes(id)), manquants: nonMontres(relus) }
 }
 
 export async function mettreAJourSiPublie(deps: Dependances = vraies): Promise<ResultatMaj> {
@@ -224,6 +239,17 @@ function afficherEtat(etat: EtatCli): string {
   ].join('\n')
 }
 
+function messageApp(app: ResultatMaj['app']): string {
+  if (!app) return 'Aucune fenêtre Autowin jointe : la liste se relira à son prochain démarrage.'
+  const phrases = [
+    app.apparus.length ? `liste relue, apparus : ${app.apparus.join(', ')}` : '',
+    app.manquants.length
+      ? `MANQUENT encore : ${app.manquants.join(', ')} (app lancée sur un code plus ancien : la redémarrer)`
+      : ''
+  ].filter(Boolean)
+  return `Autowin ouvert : ${phrases.join(' ; ') || 'sa liste a déjà tout'}.`
+}
+
 async function principal(argv: string[]): Promise<number> {
   const json = argv.includes('--json')
   if (!argv.includes('--maj')) {
@@ -244,14 +270,11 @@ async function principal(argv: string[]): Promise<number> {
     }
     console.log(lignes[resultat.issue])
     if (resultat.issue === 'a-jour' || resultat.issue === 'mis-a-jour') {
-      console.log(
-        resultat.app
-          ? `Autowin ouvert : ${resultat.app.apparus.length ? `liste relue, apparus : ${resultat.app.apparus.join(', ')}` : 'sa liste avait déjà tout'}.`
-          : 'Aucune fenêtre Autowin jointe : la liste se relira à son prochain démarrage.'
-      )
+      console.log(messageApp(resultat.app))
     }
   }
-  return resultat.issue === 'echec' || resultat.issue === 'sans-effet' ? 1 : 0
+  const echoue = resultat.issue === 'echec' || resultat.issue === 'sans-effet'
+  return echoue || resultat.app?.manquants.length ? 1 : 0
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
