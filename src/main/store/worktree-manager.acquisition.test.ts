@@ -65,6 +65,8 @@ describe('WorktreeManager — acquisition (21/81 de la suite d’origine)', () =
     const wtRoot = mkdtempSync(join(tmpdir(), 'autowin-wmroot-'))
     roots.push(wtRoot)
     mkdirSync(join(wtRoot, 'agent__porcelain-z'))
+    // Une vraie copie porte toujours son `.git` : sans lui, `changedFiles` la traite en copie amputee.
+    writeFileSync(join(wtRoot, 'agent__porcelain-z', '.git'), 'gitdir: simule')
     const names = ['café -> littéral.txt', 'ligne\nsuivante.txt', 'guillemet"brut.txt']
     const status = names.map((name) => `?? ${name}`).join('\0') + '\0'
     const wm = new WorktreeManager({

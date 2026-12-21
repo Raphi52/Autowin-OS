@@ -52,7 +52,12 @@ import {
   CANAL_AFFICHAGE_SESSION_MAJ,
   type AffichageSession
 } from '../shared/affichage-session'
-import type { IncomingCommit, UpdateStrategy } from '../shared/update-contract'
+import type {
+  EchecDeMiseAJour,
+  IncomingCommit,
+  UpdateAction,
+  UpdateStrategy
+} from '../shared/update-contract'
 import type { GitBranchResult, GitReadResult, GitDiffResult } from '../shared/git-read'
 import type {
   ProjectListResult,
@@ -552,6 +557,10 @@ const api = {
     conflitsPrevus?: string[]
     /** Commits qui arriveront (auteur, date, sujet, fichiers) — absent si git n'a pas pu les lire. */
     incoming?: IncomingCommit[]
+    /** Une mise à jour tourne en ce moment dans le processus principal (page rechargée entre-temps). */
+    applying?: UpdateAction
+    /** Le dernier échec retenu par le processus principal : il survit au rechargement de la page. */
+    lastFailure?: EchecDeMiseAJour
     error?: string
   }> => ipcRenderer.invoke('update:check'),
   applyUpdate: (
@@ -567,6 +576,8 @@ const api = {
     /** Rien n'a ete touche : il manque une intention explicite. Ce n'est pas un echec. */
     needsChoice?: boolean
     strategies?: UpdateStrategy[]
+    /** Fichiers en conflit lus par la fusion simulee : rien n'a ete ecrit. */
+    conflits?: string[]
   }> => ipcRenderer.invoke('update:apply', strategy),
   ticketSources: (): Promise<TicketSourceSummary[]> => ipcRenderer.invoke('tickets:sources'),
   saveTicketSource: (profile: TicketSourceProfile): Promise<TicketSourceSummary[]> =>

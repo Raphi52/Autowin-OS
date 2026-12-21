@@ -149,6 +149,33 @@ export function resultatDeNotification(o: Record<string, unknown>): boolean {
   )
 }
 
+/**
+ * LE DOSSIER OU SE TROUVAIT LE SHELL DU CLI quand il a recu l'appel `Bash` `toolUseId`, en chemin
+ * utilisable par `spawn` — `undefined` quand le CLI ne le dit pas (shell reste dans le dossier du tour).
+ *
+ * Le shell du CLI GARDE son dossier d'un appel a l'autre : un `cd` dans un appel vaut pour les
+ * suivants. Le CLI l'ecrit dans l'evenement `assistant`, champ `wire_ingest_context.<tool_use_id>.cwd`,
+ * en forme Git Bash (`/c/Users/...`). Mesure du 2026-10-27 (`run-stdout/a40c558a-….stdout.jsonl`
+ * l.190 puis l.315) : `cd …/nuit && bash binaire.sh`, puis `bash telecharger.sh` lance en fond SANS
+ * cd — relance dans le dossier du tour, introuvable, code 127.
+ */
+export function dossierDuShellPourAppel(
+  o: Record<string, unknown>,
+  toolUseId: string,
+  plateforme: NodeJS.Platform = process.platform
+): string | undefined {
+  const contexte = o['wire_ingest_context']
+  if (typeof contexte !== 'object' || contexte === null) return undefined
+  const entree = (contexte as Record<string, unknown>)[toolUseId]
+  const cwd =
+    typeof entree === 'object' && entree !== null ? (entree as { cwd?: unknown }).cwd : undefined
+  if (typeof cwd !== 'string' || !cwd.trim()) return undefined
+  if (plateforme !== 'win32') return cwd
+  // `/c/Users/x` -> `C:\Users\x` ; un chemin deja Windows passe tel quel.
+  const lecteur = /^\/([a-zA-Z])(\/.*)?$/.exec(cwd)
+  return lecteur ? `${lecteur[1].toUpperCase()}:${(lecteur[2] || '/').replace(/\//g, '\\')}` : cwd
+}
+
 // https://code.claude.com/docs/en/agent-sdk/typescript#sdkresultmessage
 // Seuls les codes documentés passent aux écrans. « model_not_allowed » est propre au modèle,
 // « preference » s'applique à l'organisation. Une pause pour limite de débit ne retire rien.
@@ -531,6 +558,8 @@ interface TacheDeFond {
 interface AppelShell {
   commande: string
   enFond: boolean
+  /** Ou etait le shell (un `cd` d'un appel precedent persiste) — voir `dossierDuShellPourAppel`. */
+  dossier?: string
 }
 
 function resumerCommandeDeFond(brut: string): string {
@@ -568,9 +597,13 @@ class TachesClaude {
   readonly surveillances = new Set<string>()
   readonly aRelancer: TacheDeFondARelancer[] = []
 
-  appel(id: string, nom: string, input: Evenement | undefined): string {
+  appel(id: string, nom: string, input: Evenement | undefined, dossier?: string): string {
     if (nom === 'Bash' && typeof input?.command === 'string') {
-      this.shells.set(id, { commande: input.command, enFond: input.run_in_background === true })
+      this.shells.set(id, {
+        commande: input.command,
+        enFond: input.run_in_background === true,
+        ...(dossier ? { dossier } : {})
+      })
     }
     if (nom === 'Monitor') this.appelsMonitor.add(id)
     if (nom !== 'TaskStop') return ''
@@ -657,10 +690,11 @@ class TachesClaude {
   private preparerReprises(cwd: string): void {
     // Seule la commande exacte d'un Bash lancé en arrière-plan peut être reprise.
     // La description fournie par le modèle sert exclusivement à l'affichage.
+    // Elle repart dans le dossier où était son shell : un `cd` d'un appel précédent y vaut encore.
     for (const [id, tache] of this.taches) {
       const appel = this.shells.get(tache.toolUseId)
       if (tache.type !== 'local_bash' || !tache.enFond || !appel?.commande.trim()) continue
-      this.aRelancer.push({ id, commande: appel.commande, cwd })
+      this.aRelancer.push({ id, commande: appel.commande, cwd: appel.dossier ?? cwd })
       this.taches.delete(id)
     }
   }
@@ -973,7 +1007,13 @@ class OutilsClaude {
     private readonly effets: EffetsClaude
   ) {}
 
-  commencer(id: string, name: string, input: Evenement | undefined, messageId?: string): void {
+  commencer(
+    id: string,
+    name: string,
+    input: Evenement | undefined,
+    messageId?: string,
+    dossierDuShell?: string
+  ): void {
     // Les étapes du tour ne prouvent aucune action sur les fichiers.
     if (estOutilDEtapes(name)) {
       for (const status of this.session.etapes.appel(id, name, input))
@@ -983,7 +1023,7 @@ class OutilsClaude {
     const filePath = String(input?.file_path ?? '')
     const command = String(input?.command ?? filePath)
     const recherche = /^(Grep|Glob)$/i.test(name)
-    const cibleArret = this.taches.appel(id, name, input)
+    const cibleArret = this.taches.appel(id, name, input, dossierDuShell)
     this.appels.set(id, {
       name,
       command,
@@ -1224,7 +1264,7 @@ export class FluxClaude {
       case 'stream_event':
         return this.reponse.recevoirDelta(o.event, this.texteEnDirect)
       case 'assistant':
-        return this.assistant(o.message as MessageAssistant | undefined)
+        return this.assistant(o.message as MessageAssistant | undefined, o)
       case 'user':
         return this.outils.recevoirResultats(o)
       case 'result':
@@ -1260,7 +1300,7 @@ export class FluxClaude {
     this.effets.diffuser({ delta: '', status: note })
   }
 
-  private assistant(msg?: MessageAssistant): void {
+  private assistant(msg: MessageAssistant | undefined, o: Evenement): void {
     if (!msg) return
     this.session.observerAppel(msg, this.effets.diffuser)
     if (!Array.isArray(msg.content)) return
@@ -1268,7 +1308,9 @@ export class FluxClaude {
     for (const bloc of msg.content) {
       if (!bloc) continue
       if (bloc.type === 'tool_use' && bloc.id && bloc.name) {
-        this.outils.commencer(bloc.id, bloc.name, bloc.input, msg.id)
+        const dossierDuShell =
+          bloc.name === 'Bash' ? dossierDuShellPourAppel(o, bloc.id) : undefined
+        this.outils.commencer(bloc.id, bloc.name, bloc.input, msg.id, dossierDuShell)
       } else this.reponse.recevoirBloc(bloc, msg)
     }
   }

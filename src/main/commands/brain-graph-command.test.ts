@@ -72,6 +72,29 @@ describe('brain_read', () => {
     expect(JSON.parse(init.body)).toEqual({ path: 'knowledge/domain/longue.md', entier: true })
     expect(out.knowledge).toBe(note)
   })
+
+  it('ne fait pas passer un service trop ancien pour une note absente', async () => {
+    // Rejoué le 2026-10-30 : le service installé le 10/09 n'a pas `/read` et répond ce 404-là.
+    const route = await runBrainRead(
+      { path: 'knowledge/domain/a.md' },
+      deps(reply({ error: 'not found' }, 404))
+    )
+    expect(route).toMatchObject({ found: false, status: 'unavailable' })
+    expect(route.note).toContain('/read')
+    expect(route.note).toContain('install.ps1')
+    const graphe = await runBrainGraph({ entity: 'x' }, deps(reply({ error: 'not found' }, 404)))
+    expect(graphe).toMatchObject({ found: false, status: 'unavailable' })
+    expect(graphe.note).toContain('/graph')
+  })
+
+  it('garde « vide » pour une vraie note absente', async () => {
+    const absente = await runBrainRead(
+      { path: 'knowledge/domain/absente.md' },
+      deps(reply({ error: 'note not found' }, 404))
+    )
+    expect(absente).toMatchObject({ found: false, status: 'empty' })
+    expect(absente.note).toContain('note not found')
+  })
 })
 
 describe('remember supersedes', () => {

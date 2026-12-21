@@ -521,6 +521,56 @@ describe('ClaudeCliAdapter — tache de fond coupee, relancee par l appelant', (
     expect(texte).toMatch(/reviendra dans ce fil/)
   })
 
+  /*
+   * LE DOSSIER DU SHELL, PAS CELUI DU TOUR — conv-176, 2026-10-27 01:30 UTC
+   * (`run-stdout/a40c558a-abdf-4177-b606-17ee23caa2fc.stdout.jsonl`). Le shell du CLI GARDE son
+   * dossier d'un appel `Bash` a l'autre : l'appel l.190 fait `cd …/2026-10-27-nuit && bash
+   * binaire.sh`, l'appel suivant (l.315) lance en fond `bash telecharger.sh` SANS cd. Le CLI note
+   * ce dossier dans `wire_ingest_context.<tool_use_id>.cwd` (forme Git Bash `/c/...`). Autowin
+   * relancait dans le dossier du TOUR (`PaperTrading2`) : « telecharger.sh: No such file or
+   * directory », code 127, et le resultat de la tache etait perdu.
+   */
+  it('relance dans le dossier ou se trouvait le shell (`wire_ingest_context`), pas dans celui du tour', async () => {
+    const dossierShell =
+      '/c/Users/viral/Desktop/PaperTrading2/data/agents/catalogue/preuves/2026-10-27-nuit'
+    spawnCapture.stdoutEvents = [
+      {
+        ...appelBash('toolu_017QTYB8V5bjGzXRX2kTLKTM', {
+          command: 'bash telecharger.sh; echo "telecharger.sh exit=$?"',
+          run_in_background: true
+        }),
+        wire_ingest_context: { toolu_017QTYB8V5bjGzXRX2kTLKTM: { cwd: dossierShell } }
+      },
+      demarrageReel({ task_id: 'bpg015ik7', tool_use_id: 'toolu_017QTYB8V5bjGzXRX2kTLKTM' }),
+      succes
+    ]
+    const { res } = await envoyer()
+    expect(res.tachesDeFondARelancer).toEqual([
+      {
+        id: 'bpg015ik7',
+        commande: 'bash telecharger.sh; echo "telecharger.sh exit=$?"',
+        // `spawn` attend un chemin Windows : `/c/...` n'y existe pas.
+        cwd:
+          process.platform === 'win32'
+            ? 'C:\\Users\\viral\\Desktop\\PaperTrading2\\data\\agents\\catalogue\\preuves\\2026-10-27-nuit'
+            : dossierShell
+      }
+    ])
+  })
+
+  it('jumeau : sans `wire_ingest_context` (shell reste dans le dossier du tour), le dossier du tour', async () => {
+    spawnCapture.stdoutEvents = [
+      {
+        ...appelBash('toolu_autre', { command: 'npx vitest run', run_in_background: true }),
+        wire_ingest_context: { toolu_sans_rapport: { cwd: '/c/ailleurs' } }
+      },
+      demarrageReel({ tool_use_id: 'toolu_autre' }),
+      succes
+    ]
+    const { res } = await envoyer()
+    expect(res.tachesDeFondARelancer?.[0]?.cwd).toBe(process.cwd())
+  })
+
   it('forme reelle : sans appel Bash relie, la phrase n’est jamais executee — avis historique garde', async () => {
     spawnCapture.stdoutEvents = [demarrageReel(), succes]
     const { texte, res } = await envoyer()

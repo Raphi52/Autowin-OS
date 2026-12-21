@@ -146,9 +146,21 @@ for (const [f, specs] of importsBruts) {
     cibles.add(base.replace(/\.js$/, '.ts'))
   }
 }
-const ENTREES = /(src\/main\/index\.ts|src\/preload\/|src\/renderer\/src\/main\.tsx|\.d\.ts$)/
+// `.d.mts` / `.d.cts` : déclarations de modules ESM/CJS, jamais importées non plus (rapport du
+// 2026-10-26 qui rangeait `src/renderer/scene-3d/*.d.mts` parmi les orphelins).
+const ENTREES = /(src\/main\/index\.ts|src\/preload\/|src\/renderer\/src\/main\.tsx|\.d\.[mc]?ts$)/
+// Les entrées de BUILD (workers chargés par chemin, jamais importés) : rapport du 2026-10-20 qui
+// rangeait brain-worker.ts et worktree-operation-worker.ts parmi les fichiers à supprimer.
+const entreesBuild = new Set()
+try {
+  const config = readFileSync(join(PROJET, 'electron.vite.config.ts'), 'utf8')
+  for (const m of config.matchAll(/resolve\(\s*['"]([^'"]+\.[mc]?[jt]sx?)['"]\s*\)/g))
+    entreesBuild.add(rel(resolve(PROJET, m[1])))
+} catch {
+  // Pas de config electron-vite dans ce projet : seules les entrées codées ci-dessus valent.
+}
 const orphelins = fichiers
-  .filter((f) => !estTest(f) && !ENTREES.test(rel(f)))
+  .filter((f) => !estTest(f) && !ENTREES.test(rel(f)) && !entreesBuild.has(rel(f)))
   .filter((f) => !cibles.has(f.split(String.fromCharCode(92)).join('/')))
 
 // --- 2. Exports jamais référencés ailleurs

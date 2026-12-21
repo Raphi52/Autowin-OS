@@ -442,9 +442,21 @@ async function ecartDeLaCopieDuFil(
 }
 
 /**
+ * Un `.git` (dossier, ou fichier d'une copie liée) dans le dossier du chemin ou au-dessus : sans lui, git ne
+ * peut ni commiter ni envoyer ce fichier. Lu sur le disque, sans appeler git.
+ */
+function dansUnDepotGit(chemin: string): boolean {
+  for (let courant = resolve(chemin); ; courant = dirname(courant)) {
+    if (existsSync(join(courant, '.git'))) return true
+    if (dirname(courant) === courant) return false
+  }
+}
+
+/**
  * Ce tour laisse-t-il quelque chose à publier : un écart dans la copie du fil, ou un de ses fichiers non
  * commité dans `repo` ? Lecture seule. Dans le doute (git muet, base inconnue), la réponse est oui : un
- * refus de trop se lit, un travail retenu sans un mot se perd.
+ * refus de trop se lit, un travail retenu sans un mot se perd. Un fichier hors de tout dépôt git n'est pas
+ * un doute : rien ne peut le publier.
  */
 export async function leTourLaisseDuTravail(input: {
   conversationId: string
@@ -471,7 +483,13 @@ export async function leTourLaisseDuTravail(input: {
         trace.workspaceRoot?.trim()
     )
     if (duTour.length === 0) return false
-    const dossier = repo ?? duTour[0].workspaceRoot
+    // fix-ok: cause mesurée (conv-254, 21/12/2026) — dans un dossier sans dépôt, `git status` échouait, le
+    // « dans le doute, oui » ci-dessous répondait oui, et chaque tour annonçait « ⛔ Envoi refusé ».
+    const versionnes = duTour.filter((trace) =>
+      trace.paths.some((chemin) => dansUnDepotGit(absoluDeTrace(trace.workspaceRoot, chemin)))
+    )
+    if (versionnes.length === 0) return false
+    const dossier = repo ?? versionnes[0].workspaceRoot
     const reels = await cheminsReels([dossier, ...duTour.map((trace) => trace.workspaceRoot)])
     const reel = (chemin: string): string => reels.get(chemin) ?? chemin
     const sales = new Set(

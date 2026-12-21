@@ -121,6 +121,16 @@ const TITRE_LIBRE =
  */
 const GRAVITE_ANNONCEE = /^\**\s*(?:MAJEUR|MINEUR|OK)\b/
 const PUCE = /^\s*(?:[-*•]|\d+[.)])\s+/
+/*
+ * fix-ok: run-dfe7d8687d6c-1 (2026-10-11), réparations 5 et 6 — le juge rend VALIDE 88, puces
+ * toutes OK, puis la liste « Sources : » que l'outil de recherche web impose en fin de réponse.
+ * `AUTRE_SECTION` n'accepte qu'un titre en MAJUSCULES : la section restait ouverte et les 3 liens
+ * devenaient des objections. `TITRE_LIBRE` le couvre pour `objectionsClassees`, mais
+ * `objectionsBrutesDuJuge` (agrégat du panel) garde les puces nues sous un titre et les étiquette au
+ * vote : chez un dissident, les liens devenaient des MAJEUR. Titre seul sur sa ligne, retrait ≤ 3 :
+ * une suite de puce en retrait, ou une puce qui parle de sources, reste dans la section.
+ */
+const TITRE_SOURCES = /^ {0,3}(?:#{1,6}\s*)?\**sources?\s*\**\s*(?::\s*\**\s*)?$/i
 /** Gravité déclarée par le juge : seules MAJEUR (ou l'absence d'étiquette) bloquent. */
 /** Une puce explicitement etiquetee MAJEUR par le juge. */
 const PUCE_MAJEUR = /^\s*(?:[-*•]|\d+[.)])\s+\**\s*MAJEUR\s*\**\s*:/im
@@ -1027,7 +1037,7 @@ function objectionsBrutesDuJuge(text: string): string[] {
     }
     if (!dansLaSection) continue
     if (!ligne.trim()) continue
-    if (!PUCE.test(ligne) && AUTRE_SECTION.test(ligne)) {
+    if (!PUCE.test(ligne) && (AUTRE_SECTION.test(ligne) || TITRE_SOURCES.test(ligne))) {
       dansLaSection = false
       continue
     }

@@ -657,8 +657,10 @@ describe('le check de mise à jour vise le DÉPÔT, pas le dossier de lancement'
   )
 
   it('passe le workspace canonique aux deux handlers', () => {
-    expect(handlers).toContain('checkForUpdate(os.executionWorkspace)')
-    expect(handlers).toContain('applyUpdate(os.executionWorkspace')
+    // Les deux passent par le suivi du processus principal (`suivi-maj.ts`, conv-178), qui appelle
+    // `checkForUpdate` / `applyUpdate` avec le dossier reçu ici.
+    expect(handlers).toContain('suiviMaj.verifier(os.executionWorkspace)')
+    expect(handlers).toContain('suiviMaj.appliquer(os.executionWorkspace')
   })
 
   it('n’utilise plus process.cwd() pour la mise à jour', () => {

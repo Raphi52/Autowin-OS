@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { depuis } from './depuis'
-import { type IncomingCommit, type UpdateStrategy } from '../../../shared/update-contract'
+import {
+  type EchecDeMiseAJour,
+  type IncomingCommit,
+  type UpdateAction,
+  type UpdateStrategy
+} from '../../../shared/update-contract'
 import {
   texteArtefactsEtBandeaux as texte,
   useTextesArtefactsEtBandeaux,
@@ -21,10 +26,20 @@ interface UpdateInfo {
   strategies?: UpdateStrategy[]
   /** Ce qui arrivera : auteur, date, sujet, fichiers. Absent si git n'a pas pu le lire. */
   incoming?: IncomingCommit[]
+  /** Une mise à jour tourne dans le processus principal — lancée par une page rechargée depuis. */
+  applying?: UpdateAction
+  /** Le dernier échec retenu par le processus principal (`suivi-maj.ts`) : il survit au rechargement. */
+  lastFailure?: EchecDeMiseAJour
   /** Fichiers sur lesquels l'intégration buterait contre les commits locaux : aucune voie ne passe. */
   conflitsPrevus?: string[]
   error?: string
 }
+
+/**
+ * Page rechargée PENDANT la mise à jour : elle revient demander toutes les 2 secondes, pour montrer
+ * l'échec et « Faire réparer » dès que le processus principal les a, pas 3 minutes plus tard.
+ */
+const RELANCE_EN_COURS_MS = 2_000
 
 /**
  * Sonde toutes les 3 minutes. C'était UNE SEULE fois au montage : un collègue qui laissait l'app
@@ -181,13 +196,17 @@ export function UpdateBanner({
 }): React.JSX.Element | null {
   const { t } = useTextesArtefactsEtBandeaux()
   const [info, setInfo] = useState<UpdateInfo | null>(null)
-  const [applying, setApplying] = useState<UpdateStrategy | null>(null)
+  const [applying, setApplying] = useState<UpdateAction | null>(null)
   const [checkError, setCheckError] = useState<string>()
   const [applyError, setApplyError] = useState<string>()
   const [choicesOpen, setChoicesOpen] = useState(false)
   const [incomingOpen, setIncomingOpen] = useState(false)
   const checkGeneration = useRef(0)
   const applyOwnsBanner = useRef(false)
+  /** L'échec du processus principal déjà affiché (son `at`) : jamais réimposé par-dessus un message plus récent. */
+  const echecMoteurAffiche = useRef<number | undefined>(undefined)
+  const relanceEnCours = useRef<number | undefined>(undefined)
+  const sonder = useRef<() => void>(() => {})
 
   const check = useCallback((): void => {
     const generation = ++checkGeneration.current
@@ -204,6 +223,28 @@ export function UpdateBanner({
         }
         setInfo(nextInfo)
         setCheckError(undefined)
+        // CETTE PAGE A PU ÊTRE RECHARGÉE pendant la mise à jour (vécu le 2026-10-25, conv-178 : le
+        // serveur de développement l'a rechargée 27 à 40 fois pendant `git merge`). Ce qu'elle
+        // savait est perdu ; le processus principal, lui, le garde. On le relit ici : « en cours »
+        // bloque les boutons (un second clic fusionnait par-dessus le premier), et le dernier échec
+        // remet l'erreur et « Faire réparer » sans attendre un nouveau clic.
+        setApplying(nextInfo.applying ?? null)
+        window.clearTimeout(relanceEnCours.current)
+        if (nextInfo.applying) {
+          relanceEnCours.current = window.setTimeout(() => sonder.current(), RELANCE_EN_COURS_MS)
+        }
+        const echec = nextInfo.lastFailure
+        if (echec) {
+          if (echecMoteurAffiche.current !== echec.at) {
+            echecMoteurAffiche.current = echec.at
+            setApplyError(echec.error)
+          }
+        } else if (echecMoteurAffiche.current !== undefined) {
+          // Le processus principal ne le rend plus : il ne décrit plus le dépôt (commit, nouvelle
+          // version de l'équipe, mise à jour réussie). L'afficher encore serait mentir.
+          echecMoteurAffiche.current = undefined
+          setApplyError(undefined)
+        }
       })
       .catch((reason: unknown) => {
         if (generation !== checkGeneration.current || applyOwnsBanner.current) return
@@ -212,6 +253,7 @@ export function UpdateBanner({
   }, [])
 
   useEffect(() => {
+    sonder.current = check
     check()
     const timer = window.setInterval(check, POLL_INTERVAL_MS)
     // Revenir sur l'app est le moment où l'on veut l'information à jour : on sonde alors sans attendre
@@ -224,6 +266,7 @@ export function UpdateBanner({
     return () => {
       checkGeneration.current += 1
       window.clearInterval(timer)
+      window.clearTimeout(relanceEnCours.current)
       window.removeEventListener('focus', onWake)
       document.removeEventListener('visibilitychange', onWake)
     }

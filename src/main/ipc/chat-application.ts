@@ -9,7 +9,7 @@ import {
 import { assertTrustedRendererSender } from './ipc-senders'
 import { ensureAutowinAppData } from '../app/app-data'
 import { guardString } from './ipc-guards'
-import { checkForUpdate, abortUpdateConflict, applyUpdate } from '../git/git-update'
+import { creerSuiviMaj } from '../git/suivi-maj'
 import type { UpdateAction } from '../../shared/update-contract'
 import { restartApplication } from '../app/app-restart'
 import { annoncerFermeture } from '../app/journal-arrets'
@@ -203,18 +203,18 @@ export function registerApplicationIpc(ctx: ContexteIpcChat): void {
     assertTrustedRendererSender(event, 'Couleurs de la carte de fin de tour')
     return definirPaletteDeCarte(palette)
   })
+  // « En cours » et le dernier échec vivent ICI, pas dans la page : une page rechargée pendant la
+  // mise à jour les relit à sa première vérification (`git/suivi-maj.ts`).
+  const suiviMaj = creerSuiviMaj()
   ipcMain.handle('update:check', (event) => {
     assertTrustedRendererSender(event, 'Update')
-    return checkForUpdate(os.executionWorkspace)
+    return suiviMaj.verifier(os.executionWorkspace)
   })
   ipcMain.handle('update:apply', async (event, action?: UpdateAction) => {
     assertTrustedRendererSender(event, 'Update')
     // La stratégie vient du BOUTON cliqué : hors de main, c'est ce qui distingue une intégration
     // demandée d'un merge fabriqué dans le dos de l'utilisateur.
-    const result =
-      action === 'abort-conflict'
-        ? await abortUpdateConflict(os.executionWorkspace)
-        : await applyUpdate(os.executionWorkspace, action ? { strategy: action } : {})
+    const result = await suiviMaj.appliquer(os.executionWorkspace, action)
     if (result.ok && result.reload) {
       // Le changement ne touche que le renderer : on recharge les FENÊTRES et le process principal
       // reste vivant — donc les runs en cours, les connexions et l'état en mémoire survivent.

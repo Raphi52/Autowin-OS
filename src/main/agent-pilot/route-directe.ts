@@ -48,9 +48,17 @@ export interface RepriseApresArret {
  * pas orchestrate » : cette consigne ne pouvait pas être lue, la route passe avant le modèle.
  * Alors que le fil, lui, sait faire ce travail : sa propre copie (`copies-de-taches/<fil>`) n'exige
  * aucun distant.
+ *
+ * « Isolation bloquée : … » (`orchestrator-run.ts`) est du même ordre : levée avant le premier appel,
+ * quand aucun gestionnaire de copies n'existe pour le dossier (dossier hors git) ou que la copie n'a pas
+ * pu être créée. Cas réel (19/12/2026, lot 1 du plan plan-72ffbc2d, conv-259) : Gestion Boucherie n'est
+ * pas sous git, le « /build » du lot s'y closait sur ce refus sans que le modèle lise la demande.
  */
 export function lancementBloque(erreur: string | undefined): boolean {
-  return erreur !== undefined && /^\s*(?:Error:\s*)?Lancement bloqué\s*:/i.test(erreur)
+  return (
+    erreur !== undefined &&
+    /^\s*(?:Error:\s*)?(?:Lancement bloqué|Isolation bloquée)\s*:/i.test(erreur)
+  )
 }
 
 /** Ce que le chat lit quand la tâche séparée n'a pas pu démarrer : faire la demande lui-même. */

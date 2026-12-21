@@ -787,6 +787,21 @@ export function changedFiles(this: WorktreeManager, agentId: string): string[] {
   const path = this.pathFor(agentId)
   if (!existsSync(path)) return []
   /*
+   * UNE COPIE SANS `.git` N'A PAS D'INVENTAIRE PROPRE.
+   *
+   * MESURE du 2026-10-08 au 2026-10-25 : sept runs finis en `merge-failed` ou en « Orchestration en
+   * echec » sur `git ls-files … --directory` / `fatal: … directory entry not superset of prefix`.
+   * La copie restee sur le disque (`agent__run-1315e7e2899b-1`) n'avait plus de `.git` : git
+   * remontait jusqu'a la base, qui ignore `.autowin-data`, et `ls-files` y meurt en 128. Ce n'etait
+   * pas passager : rejoue le 2026-10-26, meme code. Le coordinateur appelle `changedFiles` AVANT
+   * `finalize`, donc avant `ownershipIssue`, qui nomme lui le vrai probleme. Et quand git ne meurt
+   * pas, `git status` lu depuis la base rendrait le travail de l'UTILISATEUR comme celui de la copie.
+   *
+   * Une copie legitime porte TOUJOURS un `.git` a sa racine : son absence se teste sans lancer git.
+   * Liste vide, comme pour le HEAD illisible ci-dessous ; `finalize` refuse ensuite en le nommant.
+   */
+  if (!existsSync(join(path, '.git'))) return []
+  /*
    * UN HEAD ILLISIBLE NE VEUT PAS DIRE « TOUT A CHANGE ».
    *
    * MESURE le 2026-08-25 : cinq bureaux dont la branche avait disparu se sont retrouves porteurs de
