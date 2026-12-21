@@ -140,6 +140,63 @@ describe('scout-residus — chemins morts : ce qui n est PAS mort', () => {
   })
 })
 
+// fix-ok: le rapport du 2026-10-20 (passe /maintenance, conv-159) rangeait `src/main/viz/brain-worker.ts`
+// et `src/main/store/worktree-operation-worker.ts` parmi les « Fichiers jamais importés » — liste lue
+// comme des candidats à SUPPRIMER. Ce sont des points d'entrée de build déclarés dans
+// `electron.vite.config.ts` (rollupOptions.input), chargés par chemin (`brain-worker.js`), jamais
+// importés. Entrée qui fait échouer ce test si le correctif est faux : le worker ci-dessous.
+describe('scout-residus — points d entree declares au build', () => {
+  it('ne range pas parmi les orphelins un fichier declare en entree par electron.vite.config.ts', () => {
+    const projet = mkdtempSync(join(tmpdir(), 'scout-residus-projet-'))
+    aNettoyer.push(projet)
+    mkdirSync(join(projet, 'src'))
+    writeFileSync(
+      join(projet, 'electron.vite.config.ts'),
+      "export default { main: { build: { rollupOptions: { input: { w: resolve('src/worker.ts') } } } } }\n",
+      'utf8'
+    )
+    writeFileSync(join(projet, 'src', 'worker.ts'), 'export const w = 1\n', 'utf8')
+    writeFileSync(join(projet, 'src', 'mort.ts'), 'export const m = 1\n', 'utf8')
+    const rapport = execFileSync(
+      process.execPath,
+      [join(process.cwd(), 'scripts', 'scout-residus.mjs'), 'src'],
+      { encoding: 'utf8', cwd: projet }
+    )
+    const orphelins = rapport.slice(
+      rapport.indexOf('## 1. Fichiers'),
+      rapport.indexOf('## 2. Exports')
+    )
+    expect(orphelins).toMatch(/## 1\. Fichiers jamais importés \(1\)/)
+    expect(orphelins).toContain('`src/mort.ts`')
+    expect(orphelins).not.toContain('`src/worker.ts`')
+  })
+
+  // Le /maintenance du 2026-10-26 (conv-159) rangeait `src/renderer/scene-3d/choix-scene.d.mts` et
+  // `page-scene-3d.d.mts` parmi les orphelins : la regle ENTREES ne connaissait que `.d.ts`. Une
+  // declaration de types n'est jamais importee, quelle que soit sa variante (.d.ts, .d.mts, .d.cts).
+  it('ne range pas parmi les orphelins une declaration .d.mts ou .d.cts', () => {
+    const projet = mkdtempSync(join(tmpdir(), 'scout-residus-projet-'))
+    aNettoyer.push(projet)
+    mkdirSync(join(projet, 'src'))
+    writeFileSync(join(projet, 'src', 'page.d.mts'), 'export declare const p: number\n', 'utf8')
+    writeFileSync(join(projet, 'src', 'vieux.d.cts'), 'export declare const v: number\n', 'utf8')
+    writeFileSync(join(projet, 'src', 'mort.ts'), 'export const m = 1\n', 'utf8')
+    const rapport = execFileSync(
+      process.execPath,
+      [join(process.cwd(), 'scripts', 'scout-residus.mjs'), 'src'],
+      { encoding: 'utf8', cwd: projet }
+    )
+    const orphelins = rapport.slice(
+      rapport.indexOf('## 1. Fichiers'),
+      rapport.indexOf('## 2. Exports')
+    )
+    expect(orphelins).toMatch(/## 1\. Fichiers jamais importés \(1\)/)
+    expect(orphelins).toContain('`src/mort.ts`')
+    expect(orphelins).not.toContain('page.d.mts')
+    expect(orphelins).not.toContain('vieux.d.cts')
+  })
+})
+
 // Pourquoi ces cas : au /residus du 2026-10-22 (conv-1062), les 59 « chemins absolus morts » de la
 // passe 0 bis etaient TOUS des faux positifs — 30 commentaires et 5 fixtures dans `src/`, 24 lignes
 // d'aide, de commentaire ou de donnees de test `_test.py` dans `scripts/`. Une section qui ne

@@ -321,6 +321,81 @@ export interface ApplyResult {
    */
   needsChoice?: boolean
   strategies?: UpdateStrategy[]
+  /**
+   * Fichiers qui entreraient en conflit, lus par une fusion SIMULÉE (`conflitsPrevus`) : la mise à
+   * jour a été refusée AVANT d'écrire quoi que ce soit dans le dossier de travail.
+   */
+  conflits?: string[]
+}
+
+/**
+ * Les fichiers en conflit si l'on fusionnait `reference` dans HEAD — calculés par `git merge-tree`,
+ * qui fusionne dans la base d'objets SANS toucher au dossier de travail ni à l'index (git ≥ 2.38).
+ *
+ * POURQUOI AVANT D'ÉCRIRE (vécu le 2026-10-25, conv-178) : `git merge` réécrivait des centaines de
+ * fichiers dans le dossier d'où tourne l'interface, puis butait sur 4 conflits et était annulé. Le
+ * serveur de développement rechargeait la page 27 à 40 fois pendant ce temps : la page qui attendait
+ * la réponse n'existait plus, l'échec et « Faire réparer » ne s'affichaient jamais. Une fusion
+ * vouée à l'échec ne doit donc RIEN écrire.
+ *
+ * `[]` = fusion propre. `undefined` = impossible de savoir (git trop ancien, erreur inattendue) : on
+ * retombe alors sur le comportement d'avant, la vraie fusion, que git annule proprement s'il bute.
+ */
+export async function conflitsPrevus(
+  run: GitRunner,
+  cwd: string,
+  reference: string
+): Promise<string[] | undefined> {
+  const args = [
+    'merge-tree',
+    '--write-tree',
+    '--name-only',
+    '--no-messages',
+    '-z',
+    'HEAD',
+    reference
+  ]
+  // Sortie `-z` : l'arbre fusionné, puis UN nom par fichier en conflit, séparés par NUL.
+  const fichiers = (sortie: string): string[] => sortie.split('\0').slice(1).filter(Boolean)
+  try {
+    await run(args, cwd)
+    return []
+  } catch (error) {
+    // Code 1 = la fusion a des conflits, et git les a listés sur la sortie standard.
+    const { code, stdout } = (error ?? {}) as { code?: unknown; stdout?: unknown }
+    if (code !== 1 || typeof stdout !== 'string') return undefined
+    const liste = fichiers(stdout)
+    return liste.length ? liste : undefined
+  }
+}
+
+/**
+ * Ce que décrit un échec : la tête locale et la référence de l'équipe. Si l'une bouge (commit,
+ * fusion à la main, nouvelle version poussée), l'échec retenu par `suivi-maj.ts` ne décrit plus le
+ * dépôt et s'efface. Vide si git ne répond pas : l'échec reste alors jusqu'au prochain essai.
+ */
+export async function lireSignatureMaj(
+  cwd: string,
+  run: GitRunner = defaultRunner
+): Promise<string> {
+  try {
+    const { stdout } = await run(['rev-parse', 'HEAD', TEAM_REFERENCE], cwd)
+    return stdout.trim().split(/\s+/).join(' ')
+  } catch {
+    return ''
+  }
+}
+
+/** Au plus 6 noms dans la phrase : le reste est dans `conflits`, pour l'agent qui réparera. */
+function messageConflitsPrevus(conflits: readonly string[], reference: string): string {
+  const montres = conflits.slice(0, 6).join(', ')
+  const reste = conflits.length > 6 ? ` et ${conflits.length - 6} autre(s)` : ''
+  return (
+    `La mise à jour entrerait en conflit avec ton travail sur ${conflits.length} fichier(s) : ` +
+    `${montres}${reste}. Rien n'a été modifié : la fusion avec ${reference} a été simulée sans ` +
+    `toucher aux fichiers, et ton travail est INTACT. Il faut choisir, fichier par fichier, quoi ` +
+    `garder de chaque côté.`
+  )
 }
 
 export interface ApplyOptions {
@@ -522,6 +597,19 @@ export async function applyUpdate(
       // — une mise à jour bloquée sans qu'aucun conflit réel n'existe. `merge --ff-only <ref>` ne
       // dépend d'aucun état partagé. On rafraîchit d'abord la référence, ce que `pull` faisait seul.
       await run(['fetch', '--quiet'], cwd)
+      // Fusion et rebase peuvent buter sur un conflit APRÈS avoir écrit dans le dossier de travail :
+      // on simule d'abord. L'avance simple (`--ff-only`) ne crée jamais de conflit.
+      if (strategy === 'merge' || strategy === 'rebase') {
+        const conflits = await conflitsPrevus(run, cwd, TEAM_REFERENCE)
+        if (conflits?.length) {
+          return {
+            ok: false,
+            strategy,
+            conflits,
+            error: messageConflitsPrevus(conflits, TEAM_REFERENCE)
+          }
+        }
+      }
       if (strategy === 'fast-forward') await run(['merge', '--ff-only', TEAM_REFERENCE], cwd)
       else if (strategy === 'merge') await run(['merge', TEAM_REFERENCE], cwd)
       else if (strategy === 'rebase') await run(['rebase', TEAM_REFERENCE], cwd)

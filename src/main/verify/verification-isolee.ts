@@ -269,6 +269,20 @@ export async function fichiersCommitesHorsDeLaCopie(
 }
 
 /**
+ * UNE COPIE NE PROUVE RIEN SUR UN AUTRE DEPOT (conv-150, 2026-10-30).
+ *
+ * Les copies sortent du depot ouvert au demarrage (`os.ts`, `baseRepo`), alors que le dossier du
+ * tour suit le fil. Pour un fil range ailleurs, `verify` jouait la suite d'Autowin avec les fichiers
+ * du fil deposes dedans : un verdict sur le mauvais projet. Un sous-dossier reste couvert : c'est
+ * le cas d'un run, dont la copie vit sous `.autowin-data`.
+ */
+export function copieCouvreLeDossier(depotDesCopies: string | undefined, dossier: string): boolean {
+  if (!depotDesCopies?.trim()) return true
+  const relatif = relative(resolve(depotDesCopies), resolve(dossier))
+  return !isAbsolute(relatif) && relatif.split(/[\\/]/)[0] !== '..'
+}
+
+/**
  * CE QUE LA COPIE GARDE DE LA VERIFICATION D'AVANT (2026-10-31).
  *
  * La copie vit d'un `verify` a l'autre, et le depot ne nomme que ce qui y differe AUJOURD'HUI. Un

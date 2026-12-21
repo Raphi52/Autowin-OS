@@ -959,3 +959,77 @@ describe('qui a poussé quoi — décider AVANT de fusionner', () => {
     expect(depuis('pas une date', maintenant)).toBe('pas une date')
   })
 })
+
+/**
+ * VÉCU LE 2026-10-25 (conv-178) : pendant `git merge`, le serveur de développement a rechargé la
+ * page 27 à 40 fois. La page qui avait cliqué n'existait plus quand l'échec est arrivé ; la page
+ * neuve remontrait « Fusionner », sans l'erreur ni « Faire réparer ». Le processus principal garde
+ * désormais « en cours » et le dernier échec, et une page NEUVE les relit à sa première sonde.
+ */
+describe('page RECHARGÉE pendant ou après la mise à jour', () => {
+  afterEach(() => vi.useRealTimers())
+
+  const ETAT = { available: true, behind: 318, branch: 'main', strategies: ['merge'] }
+  const ECHEC = {
+    error: 'La mise à jour entrerait en conflit avec ton travail sur 1 fichier(s) : a.ts.',
+    strategy: 'merge',
+    conflits: ['a.ts'],
+    at: 42
+  }
+
+  it('après l’échec : la page neuve montre l’erreur ET « Faire réparer », sans nouveau clic', async () => {
+    api({ checkUpdate: vi.fn().mockResolvedValue({ ...ETAT, lastFailure: ECHEC }) })
+    await render()
+
+    expect(container.querySelector('[data-testid="update-error"]')?.textContent).toContain('a.ts')
+    expect(container.querySelector('[data-testid="update-repair"]')).not.toBeNull()
+  })
+
+  it('pendant : « en cours » et boutons bloqués, puis l’échec dès que le moteur l’a', async () => {
+    vi.useFakeTimers()
+    const checkUpdate = vi
+      .fn()
+      .mockResolvedValueOnce({ ...ETAT, applying: 'merge' })
+      .mockResolvedValue({ ...ETAT, lastFailure: ECHEC })
+    api({ checkUpdate })
+    await render()
+
+    const bouton = container.querySelector<HTMLButtonElement>('[data-testid="update-apply"]')!
+    // Recliquer ici lançait une seconde fusion par-dessus la première.
+    expect(bouton.disabled).toBe(true)
+    expect(bouton.getAttribute('aria-label')).toContain('en cours')
+
+    // La page revient demander bien avant les 3 minutes de la sonde régulière.
+    await act(async () => {
+      vi.advanceTimersByTime(3_000)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(checkUpdate).toHaveBeenCalledTimes(2)
+    expect(container.querySelector('[data-testid="update-repair"]')).not.toBeNull()
+    expect(
+      container.querySelector<HTMLButtonElement>('[data-testid="update-apply"]')!.disabled
+    ).toBe(false)
+  })
+
+  it('l’échec que le moteur ne rend plus (dépôt changé depuis) disparaît de la page', async () => {
+    vi.useFakeTimers()
+    const checkUpdate = vi
+      .fn()
+      .mockResolvedValueOnce({ ...ETAT, lastFailure: ECHEC })
+      .mockResolvedValue(ETAT)
+    api({ checkUpdate })
+    await render()
+    expect(container.querySelector('[data-testid="update-repair"]')).not.toBeNull()
+
+    await act(async () => {
+      vi.advanceTimersByTime(180_000)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(container.querySelector('[data-testid="update-repair"]')).toBeNull()
+    expect(container.querySelector('[data-testid="update-error"]')).toBeNull()
+  })
+})

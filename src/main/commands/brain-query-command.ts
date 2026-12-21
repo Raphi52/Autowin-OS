@@ -105,7 +105,14 @@ export interface BrainQueryOutcome {
 const CAUSES_INDISPONIBLE: Record<BrainUnavailableReason, string> = {
   'no-token':
     "cause exacte : aucun jeton de service lisible, aucun jeton n'a ete lu donc aucune requete n'est partie " +
-    "- le reglage BRAIN_TOKEN manque a l'app (le recharger a chaud plutot que redemarrer)",
+    "- l'app ne trouve ni la variable AUTOWIN_BRAIN_TOKEN ni le fichier " +
+    '%LOCALAPPDATA%\\<dossier du Brain>\\service-token (brain-retrieval.ts, brainServiceToken). ' +
+    'Ce jeton est un SECRET : `reload_env` le refuse (il afficherait sa valeur), ne le tente pas. ' +
+    'Si le Brain installe vit dans un AUTRE dossier de %LOCALAPPDATA% (ancienne installation ' +
+    "d'entreprise, nom de service different), la reparation est le profil local " +
+    'entreprise/<nom>/identite.json (brain.dossierLocal et brain.service de cette installation, ' +
+    'identite-entreprise.ts), puis `restart_app` ; sinon le geste revient a l’utilisateur : poser ' +
+    'AUTOWIN_BRAIN_TOKEN (setx), puis `restart_app`',
   'empty-query': 'cause exacte : la requete etait vide, rien n’a ete envoye',
   'challenge-refused':
     'cause exacte : le serveur est vivant mais a refuse d’ouvrir la session (GET /challenge non-ok)',

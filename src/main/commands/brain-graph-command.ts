@@ -60,6 +60,19 @@ async function callBrain(
     if (!response.ok) {
       const raw = (payload as { error?: unknown }).error
       const error = typeof raw === 'string' ? raw : `HTTP ${response.status}`
+      // `brain_server.py` a deux 404 : « note not found » (la note manque) et « not found » (la ROUTE
+      // manque, service installé plus ancien que le code). Mesuré le 2026-10-30 : celui du 10/09 n'a
+      // pas `/read`, et ses refus se lisaient comme des notes absentes.
+      if (response.status === 404 && error === 'not found') {
+        return {
+          found: false,
+          status: 'unavailable',
+          knowledge: '',
+          note:
+            `service Brain installe trop ancien : il ne connait pas la route ${route}, ` +
+            "ne conclus pas que l'objet demande n'existe pas ; relance brain/install.ps1 puis redemarre le service"
+        }
+      }
       return {
         found: false,
         status: response.status === 404 ? 'empty' : 'unavailable',

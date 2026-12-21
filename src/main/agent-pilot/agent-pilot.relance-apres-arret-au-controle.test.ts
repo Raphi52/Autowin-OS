@@ -230,6 +230,32 @@ describe('phase nommée dont la tâche séparée ne peut pas démarrer', () => {
     expect(p.finales[0]).not.toContain('Lancement bloqué')
   })
 
+  /**
+   * Cas réel (conv-259, lot 1 du plan plan-72ffbc2d, 19/12/2026) : le dossier visé (Gestion Boucherie)
+   * n'est pas sous git, aucun gestionnaire de copies n'existe pour lui, et le run refuse avant tout
+   * appel (`orchestrator-run.ts`, « Isolation bloquée »). Le tour se closait sur ce refus, comme
+   * conv-1991, sans que le modèle lise la demande. Erreur mot pour mot.
+   */
+  it('rejoue conv-259 : dossier sans git, « Isolation bloquée » → le modèle reçoit la demande et la fait', async () => {
+    const p = pilote(
+      '/build Gestion Boucherie, piste 4 : les données sur tous les appareils.',
+      [
+        {
+          echecAuLancement:
+            'Isolation bloquée : le moteur de bureaux workspace est indisponible pour ce projet.'
+        }
+      ],
+      ['Piste 4 faite dans le fil, tests verts.']
+    )
+    await p.run()
+    expect(p.lancements()).toBe(1)
+    expect(p.recus).toHaveLength(1)
+    expect(p.recus[0]).toContain('moteur de bureaux workspace est indisponible')
+    expect(p.recus[0]).toContain('piste 4')
+    expect(p.finales).toHaveLength(1)
+    expect(p.finales[0]).toContain('Piste 4 faite dans le fil')
+  })
+
   it('contrôle négatif : un échec du run lui-même (pas du lancement) clôt toujours le tour sans le modèle', async () => {
     const p = pilote(
       DEMANDE_DU_LOT,
@@ -252,6 +278,14 @@ describe('phase nommée dont la tâche séparée ne peut pas démarrer', () => {
       lancementBloque(
         'Error: Lancement bloqué : origin/main ou origin/master est introuvable après fetch.'
       )
+    ).toBe(true)
+    expect(
+      lancementBloque(
+        'Isolation bloquée : le moteur de bureaux workspace est indisponible pour ce projet.'
+      )
+    ).toBe(true)
+    expect(
+      lancementBloque('Error: Isolation bloquée : Autowin n’a pas pu créer un bureau agent isolé.')
     ).toBe(true)
     expect(lancementBloque('Limite d’usage atteinte pour ce compte.')).toBe(false)
     expect(lancementBloque('Le run cite « Lancement bloqué : x » dans son rapport')).toBe(false)

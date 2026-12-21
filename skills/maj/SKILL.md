@@ -18,7 +18,9 @@ Deux pièges y sont revenus : l'ancienne consigne disait « mets le fichier de c
 que le garde-fou refuse aux agents (`src/shared/garde-git-destructeur.ts`, la pile de remises de côté
 est partagée avec l'utilisateur) ; et une mise de côté sur `autowin/recovery/…` a été publiée puis
 poussée toute seule par l'app quelques minutes plus tard (conv-1023 : `src/main/store/worktree-manager.ts`
-traite ce préfixe comme un travail d'agent à publier).
+traite ce préfixe comme un travail d'agent à publier). Le 2026-12-10, le refus ne venait d'aucun
+fichier non commité : des commits locaux jamais publiés touchaient un fichier que l'amont avait
+découpé en modules. Rien n'était à mettre de côté, il fallait trancher, et à part (étape 4).
 
 ## Contrôle d'entrée
 
@@ -38,8 +40,11 @@ git merge-tree --write-tree --name-only HEAD origin/main     # conflits, arbre i
 ```
 
 Range la raison dans une des formes : fichiers locaux qui seraient écrasés · dépôt déjà en conflit ·
-`fetch` en échec (souvent un `index.lock` tenu par une lecture git de l'app : attends quelques
-secondes et retente UNE fois, sinon nomme le processus) · autre (cite git tel quel).
+conflit avec des COMMITS LOCAUX jamais publiés (le fichier en conflit n'est pas dans `git status`, et
+`git log --oneline origin/main..HEAD -- <f>` nomme les commits qui le portent : les étapes 2 et 3 ne
+le concernent pas, va à l'étape 4, « Fusion à part ») · `fetch` en échec (souvent un `index.lock`
+tenu par une lecture git de l'app : attends quelques secondes et retente UNE fois, sinon nomme le
+processus) · autre (cite git tel quel).
 
 ### 2. ATTRIBUER ET TRIER chaque fichier local en travers du chemin
 
@@ -88,9 +93,52 @@ Le préfixe `sauvegarde/` n'est ni publié ni nettoyé par l'app. Un nom sous `a
 
 ### 4. FUSIONNER
 
-`git merge --ff-only origin/main` si aucun commit local n'est en avance, sinon `git merge origin/main`.
+Aucun conflit compté à l'étape 1 : sur place, `git merge --ff-only origin/main` si aucun commit local
+n'est en avance, sinon `git merge origin/main`.
+
 Un conflit se tranche par CONTENU en lisant les deux côtés : deux ajouts indépendants se gardent tous
-les deux. Jamais `-X ours` ni `-X theirs` en bloc. `git merge --abort` reste la sortie.
+les deux. Jamais `-X ours` ni `-X theirs` en bloc.
+
+**Fusion à part — un conflit compté à l'étape 1.** Il ne se tranche pas dans le dossier partagé. Un
+merge en conflit y reste ouvert pendant que tu tranches : l'interface recharge des fichiers pleins de
+marqueurs, et aucun autre fil ne peut committer (« fatal: cannot do a partial commit during a merge »,
+code 128). Tranche dans une copie séparée, puis fais avancer `main` d'un seul coup sur la fusion
+vérifiée. `<copie>` est un dossier HORS du dépôt, qui n'existe pas encore, le même pour les deux blocs :
+`/tmp/autowin-maj-conv-N`. Le terminal oublie les variables entre deux commandes : chaque bloc la redonne.
+
+```
+wt="<copie>"
+git worktree add --detach "$wt" HEAD
+node -e "require('fs').symlinkSync(process.argv[1], process.argv[2], 'junction')" "$PWD/node_modules" "$wt/node_modules"
+git -C "$wt" merge origin/main || git -C "$wt" diff --name-only --diff-filter=U   # les fichiers à trancher
+```
+
+Le lien vers `node_modules` est celui que l'app pose dans ses propres copies
+(`src/main/store/dependances-copie-agent.ts`) : sans lui, ni typage ni test ne tournent dans la copie.
+
+Pour chaque fichier à trancher, lis ton côté (`git -C "$wt" diff origin/main...HEAD -- <f>`) et le leur
+(`git -C "$wt" log --oneline HEAD..origin/main -- <f>`). Si l'amont a DÉPLACÉ le code (fichier découpé
+en modules), prends sa version (`git -C "$wt" checkout --theirs -- <f>`), retrouve où le code vit
+désormais (`git grep -n '<symbole>' origin/main`) et reportes-y ton changement. Puis
+`git -C "$wt" add -- <fichiers tranchés>`, et l'étape 5 se fait DANS la copie (`cd "$wt"`), avant de
+toucher à `main`. Une dépendance que l'amont ajoute (`git -C "$wt" diff HEAD -- package.json`) n'est pas
+dans les modules partagés : ne lance pas d'installation à travers le lien, elle écrirait dans ceux du
+dépôt pendant que l'app en vit (`scripts/garde-npm-modules.mjs`). Nomme-la dans le rapport.
+
+Vert seulement :
+
+```
+wt="<copie>"
+git -C "$wt" commit -m "Mise à jour : fusion de origin/main dans main local (conv-N)"
+git merge --ff-only "$(git -C "$wt" rev-parse HEAD)"     # main avance d'un seul coup, sur l'état vérifié
+node -e "require('fs').unlinkSync(process.argv[1])" "$wt/node_modules"   # le LIEN d'abord
+git worktree remove "$wt"
+```
+
+Le lien part AVANT la copie : supprimer la copie à travers lui viderait les modules du dépôt
+(`src/main/fichiers/fs-supprimer.ts`). Si l'avance est refusée parce qu'un autre fil a committé
+entre-temps, `git -C "$wt" merge main`, revérifie dans la copie, puis rejoue le bloc. Pour abandonner :
+`git -C "$wt" merge --abort`, puis les deux dernières lignes du bloc. Le dossier partagé n'a rien vu.
 
 ### 5. VÉRIFIER, PUIS REDÉMARRER
 
@@ -101,12 +149,16 @@ consigne de reprise qui vérifie que HEAD est bien le commit fusionné. Rien ne 
 ## Rapport
 
 La raison et sa forme · les conflits comptés à l'étape 1 · **Gardé** (chemins, commit) · **Écarté**
-(chemins, et où il reste lisible : branche `sauvegarde/…` et son sha) · les vérifications avec leur code
-de sortie · le commit sur lequel l'app redémarre.
+(chemins, et où il reste lisible : branche `sauvegarde/…` et son sha) · pour une fusion à part, ce
+qui a été reporté où (fichier de l'amont, fichier où vit désormais le code) · les vérifications avec
+leur code de sortie · le commit sur lequel l'app redémarre · les commits locaux toujours en avance
+d'origin/main : tant qu'ils ne sont pas publiés, la prochaine mise à jour peut buter de nouveau.
 
 ## À ne pas faire
 
 - `git stash`, `git reset --hard`, `git checkout -- .` : refusés, et ils emportent le travail des autres fils.
 - Une branche de secours sous `autowin/` : l'app la publie et la pousse toute seule.
 - Committer en bloc un fichier qu'un autre fil est en train d'écrire.
+- Trancher un conflit dans le dossier partagé : le merge ouvert y bloque les commits de tous les fils.
+- Supprimer la copie séparée avant d'en avoir retiré le lien vers les modules : ceux du dépôt partiraient avec.
 - Pousser, ouvrir une demande de fusion ou publier : la mise à jour est locale.

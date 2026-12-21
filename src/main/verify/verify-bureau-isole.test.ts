@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AppCommandBus } from '../commands/commands'
 import {
+  copieCouvreLeDossier,
   gestesDeVerification,
   synchroniserBureauDeVerification,
   VERIFY_SANS_ISOLATION
@@ -59,12 +60,13 @@ function copieSurLeCommit(source: string): string {
 
 function busSur(
   workspace: string,
-  copie: string | undefined
+  copie: string | undefined,
+  projectPath?: string
 ): { bus: AppCommandBus; dossiers: string[] } {
   const dossiers: string[] = []
   const os = {
     executionWorkspace: workspace,
-    conversations: { get: () => ({ id: 'conv-1', messages: [] }), list: () => [] },
+    conversations: { get: () => ({ id: 'conv-1', messages: [], projectPath }), list: () => [] },
     ...(copie
       ? { worktrees: { begin: () => copie, travauxNonPublies: () => [] } }
       : { worktrees: undefined })
@@ -237,6 +239,38 @@ describe('verify — la suite tourne dans une copie isolée, à l’état couran
 
     expect(premier.copies).toHaveLength(chemins.length)
     expect(second.copies).toEqual([])
+  })
+
+  /*
+   * DÉFAUT MESURÉ le 2026-10-30 (conv-150, fil rangé sur Clautilde) : `verify` a joué la suite
+   * d'AUTOWIN dans `agent__command-verify-conv-150`, avec les fichiers de Clautilde déposés dedans.
+   * Rouge sur un `.glb` d'Autowin, sans rapport avec le travail à prouver. Les copies sortent du
+   * dépôt ouvert au démarrage (`os.ts`, `baseRepo`), pas de celui du fil.
+   */
+  it('un fil rangé sur un AUTRE dépôt est vérifié chez lui, jamais dans une copie de l’app', async () => {
+    const depotDeLApp = espaceDeTravail()
+    const copieDeLApp = copieSurLeCommit(depotDeLApp)
+    const depotDuFil = espaceDeTravail()
+    writeFileSync(join(depotDuFil, 'src', 'a.ts'), 'export const a = 2 // travail du fil\n')
+    const { bus, dossiers } = busSur(depotDeLApp, copieDeLApp, depotDuFil)
+
+    const brut = (await bus.exec('verify', {}, 'conv-1')) as { data?: { output?: string } }
+
+    expect(dossiers).toEqual([depotDuFil])
+    expect(brut.data?.output ?? '').toContain(VERIFY_SANS_ISOLATION)
+    expect(readFileSync(join(copieDeLApp, 'src', 'a.ts'), 'utf8')).toBe('export const a = 1\n')
+  })
+
+  it('une copie couvre son dépôt et ses sous-dossiers, pas un dépôt voisin', () => {
+    const depot = join(tmpdir(), 'autowin-os')
+    expect(copieCouvreLeDossier(depot, depot)).toBe(true)
+    expect(copieCouvreLeDossier(depot, join(depot, '.autowin-data', 'worktrees', 'run-1'))).toBe(
+      true
+    )
+    expect(copieCouvreLeDossier(depot, join(tmpdir(), 'autowin-os-2'))).toBe(false)
+    expect(copieCouvreLeDossier(depot, join(tmpdir(), 'clautilde'))).toBe(false)
+    // `os` partiel des tests : sans dépôt connu, rien ne permet de dire que la copie est fausse.
+    expect(copieCouvreLeDossier(undefined, depot)).toBe(true)
   })
 
   it('un secret ou un dossier protégé ne part jamais dans la copie', async () => {

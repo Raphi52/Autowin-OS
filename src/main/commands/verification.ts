@@ -27,6 +27,7 @@ import { battementDeVerification, VERIFY_BATTEMENT_MS } from '../verify/verify-b
 import {
   bureauUtilisable,
   cleDuBureauDeVerification,
+  copieCouvreLeDossier,
   fichiersCommitesHorsDeLaCopie,
   fichiersRestesDansLaCopie,
   synchroniserBureauDeVerification,
@@ -164,6 +165,9 @@ export async function bureauDeVerification(
       ? bus.os.coordinateurDuDepot(workspace)
       : bus.os.worktrees
   if (!workspace || !worktrees) return undefined
+  // Fil range sur un autre depot : mieux vaut sa vraie suite, annoncee sans isolation, qu'un verdict
+  // sur le depot de l'app.
+  if (!copieCouvreLeDossier(bus.os.executionWorkspace, workspace)) return undefined
   const runId = cleDuBureauDeVerification(conversationId)
   const beginOptions = {
     task: 'verify',

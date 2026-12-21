@@ -21,6 +21,23 @@ export type UpdateStrategy = 'fast-forward' | 'merge' | 'rebase' | 'switch-main'
 export type UpdateAction = UpdateStrategy | 'abort-conflict'
 
 /**
+ * Le DERNIER échec d'une mise à jour, gardé par le processus principal (`suivi-maj.ts`).
+ *
+ * Existe parce que l'échec ne vivait que dans la mémoire de la PAGE : une page rechargée pendant la
+ * mise à jour (serveur de développement qui voit les fichiers bouger) l'oubliait, et « Faire
+ * réparer » n'apparaissait jamais (vécu le 2026-10-25, conv-178). Le processus principal, lui,
+ * survit au rechargement : la page neuve relit l'échec à sa première vérification.
+ */
+export interface EchecDeMiseAJour {
+  error: string
+  strategy?: UpdateStrategy
+  /** Fichiers qui entreraient en conflit, quand la fusion simulée les a lus. */
+  conflits?: string[]
+  /** Horodatage (ms) : identifie l'échec, pour qu'une page ne le réaffiche pas en boucle. */
+  at: number
+}
+
+/**
  * Un commit qui ARRIVERA avec la mise à jour : qui l'a poussé, quand, et ce qu'il touche.
  *
  * Existe pour que « Fusionner » ne soit plus un clic à l'aveugle : le bouton annonçait « +1 » sans

@@ -99,6 +99,34 @@ describe('refus définitifs de reprise', () => {
     ).toBeUndefined()
   })
 
+  /**
+   * Copie AMPUTÉE (worktree-manager.ts `copieSansRacinePropre`) : le dossier existe mais n'a plus
+   * de `.git`, git remonte sur le dépôt de base. Elle ne redeviendra jamais une copie git : sans
+   * classement, le checkpoint restait en place et la tentative le RE-DATAIT, si bien que la
+   * péremption de 36 h repartait de zéro à chaque boot (run-1dd5c611d976-1, conv-117).
+   */
+  it('reconnaît la copie amputée, sans racine de travail propre (boot du 26/10)', () => {
+    // Message copié du journal de démarrage du 2026-10-26 14:09:10 UTC (PID 27112).
+    expect(
+      classifierRefusDeReprise(
+        'Reprise du worktree refusée : La copie C:\\Users\\viral\\Desktop\\autowin-os\\.autowin-data\\autowin-os\\worktrees\\37b7c746b14f4f11\\agent__run-1dd5c611d976-1 n’est pas une racine de travail : git remonte sur c:/users/viral/desktop/autowin-os (arbre partagé) — aucune écriture n’y est faite.'
+      )
+    ).toBe('copie-durable-absente')
+    expect(
+      classifierRefusDeReprise(
+        "Reprise du worktree refusée : La copie D:\\x\\agent__run-1 n'est pas une racine de travail : git remonte sur d:/x (arbre partagé) — aucune écriture n'y est faite."
+      )
+    ).toBe('copie-durable-absente')
+  })
+
+  it('ne classe PAS la racine IMPOSSIBLE À PROUVER : git a pu échouer pour une raison passagère', () => {
+    expect(
+      classifierRefusDeReprise(
+        'Reprise du worktree refusée : Impossible de prouver la racine de travail de la copie D:\\x\\agent__run-1 : aucune écriture n’y est faite.'
+      )
+    ).toBeUndefined()
+  })
+
   it('ne classe RIEN d’autre : un échec transitoire doit rester rejouable', () => {
     expect(classifierRefusDeReprise('ETIMEDOUT: provider injoignable')).toBeUndefined()
     expect(classifierRefusDeReprise('Reprise du worktree refusée : conflit en cours.')).toBeUndefined()

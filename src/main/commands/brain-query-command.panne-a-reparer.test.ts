@@ -43,6 +43,23 @@ describe('brain_query — la note nomme LAQUELLE des causes', () => {
     expect(buildBrainOutcome('q', '', 'unavailable', 'query-refused').note).toMatch(/refuse la requete/)
   })
 
+  /*
+   * conv-206 (2026-10-29), et deja deux fois avant (maintenance conv-159 : « 2 tentatives ratees de
+   * recharger le jeton ») : la note disait « le reglage BRAIN_TOKEN manque (le recharger a chaud) ».
+   * Ce nom n'existe pas (le jeton se lit dans AUTOWIN_BRAIN_TOKEN ou le fichier service-token,
+   * brain-retrieval.ts `brainServiceToken`), et `reload_env` refuse le jeton : il rend `avant` et
+   * `apres`, donc recharger un secret le ferait lire au modele. L'agent suivait la note, echouait,
+   * et le tour etait relance sur cet echec.
+   */
+  it('sans jeton : nomme le vrai reglage et le vrai geste, jamais un rechargement a chaud', () => {
+    const note = buildBrainOutcome('q', '', 'unavailable', 'no-token').note ?? ''
+    expect(note).toMatch(/AUTOWIN_BRAIN_TOKEN/)
+    expect(note).toMatch(/service-token/)
+    expect(note).toMatch(/restart_app/)
+    expect(note).not.toMatch(/recharger a chaud/)
+    expect(note).not.toMatch(/(?<!AUTOWIN_)BRAIN_TOKEN/)
+  })
+
   it('ne crie pas a la panne quand c’est la neutralisation de test', () => {
     const note = buildBrainOutcome('q', '', 'unavailable', 'test-mode').note ?? ''
     expect(note).toMatch(/pas une panne/i)

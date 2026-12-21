@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { refusGitDestructeur } from '../../shared/garde-git-destructeur'
@@ -106,16 +106,18 @@ function ok(cwd: string, ...args: string[]): string {
 }
 
 /**
- * Le premier bloc de code de l'étape `numero`, ses champs `<…>` remplis. Un champ que ce test ne
- * connaît pas fait échouer : une skill réécrite doit dire à ce test ce que vaut son nouveau champ,
- * plutôt que de passer en silence.
+ * Le premier bloc de code de l'étape `numero` qui contient `temoin`, ses champs `<…>` remplis. Le
+ * témoin choisit le bloc quand l'étape en a plusieurs (l'étape 4 ouvre une copie, puis y revient).
+ * Un champ que ce test ne connaît pas fait échouer : une skill réécrite doit dire à ce test ce que
+ * vaut son nouveau champ, plutôt que de passer en silence.
  */
 function blocEtape(numero: number, temoin: string, valeurs: Record<string, string>): string {
   const etape =
     new RegExp(`\\n### ${numero}\\.[^\\n]*\\n([\\s\\S]*?)(?=\\n### )`).exec(
       section('Procédure')
     )?.[1] ?? ''
-  const bloc = /```[a-z]*\n([\s\S]*?)```/.exec(etape)?.[1] ?? ''
+  const blocs = [...etape.matchAll(/```[a-z]*\n([\s\S]*?)```/g)].map((m) => m[1])
+  const bloc = blocs.find((b) => b.includes(temoin)) ?? ''
   expect(bloc, `bloc de code de l étape ${numero}`).toContain(temoin)
   return bloc.replace(/\(conv-N\)/g, '(conv-essai)').replace(/<[^<>\n]+>/g, (champ) => {
     expect(valeurs, `champ inconnu de l étape ${numero} : ${champ}`).toHaveProperty([champ])
@@ -131,6 +133,79 @@ function jouer(cwd: string, bloc: string): ReturnType<typeof spawnSync> {
     env: { ...process.env, ...IDENTITE }
   })
 }
+
+/*
+ * Étape 4, conflit venu de COMMITS LOCAUX (2026-12-10) : la mise à jour butait sur un fichier
+ * qu'aucune modification non commitée ne touchait. Le conflit venait de commits locaux jamais
+ * publiés : rien à mettre de côté, il fallait trancher. Tranché dans le dossier partagé, le merge y
+ * reste ouvert, et tant qu'il l'est, aucun autre fil ne peut committer (« fatal: cannot do a
+ * partial commit during a merge », code 128). La skill le fait donc dans une copie séparée qui
+ * emprunte les modules du dépôt par un lien, et ce lien doit partir AVANT la copie : supprimer la
+ * copie à travers lui viderait les modules du dépôt (`src/main/fichiers/fs-supprimer.ts`).
+ */
+describe('/maj — l étape 4 tranche à part un conflit venu de commits locaux', () => {
+  it('le dossier partagé ne voit jamais le conflit, main avance sur la fusion, les modules restent', () => {
+    const racine = mkdtempSync(join(tmpdir(), 'skill-maj-etape4-'))
+    const amont = join(racine, 'amont')
+    const local = join(racine, 'local')
+    ok(racine, 'init', '-q', '-b', 'main', amont)
+    writeFileSync(join(amont, 'chat.ts'), 'debut\nmilieu\nfin\n')
+    ok(amont, 'add', '-A')
+    ok(amont, 'commit', '-q', '-m', 'base')
+    ok(racine, 'clone', '-q', amont, local)
+    // Les blocs jouent git sans `-c` : la config du dépôt local fixe ce que `ok` passe à la main.
+    ok(local, 'config', 'core.autocrlf', 'false')
+    ok(local, 'config', 'commit.gpgsign', 'false')
+    writeFileSync(join(amont, 'chat.ts'), 'debut\nmilieu amont\nfin\n')
+    ok(amont, 'commit', '-q', '-am', 'amont')
+    writeFileSync(join(local, 'chat.ts'), 'debut\nmilieu local\nfin\n')
+    ok(local, 'commit', '-q', '-am', 'local jamais publie')
+    ok(local, 'fetch', '-q', 'origin')
+    mkdirSync(join(local, 'node_modules', 'paquet'), { recursive: true })
+    writeFileSync(join(local, 'node_modules', 'paquet', 'index.js'), 'module\n')
+    writeFileSync(join(local, 'autre-fil.txt'), 'travail d un autre fil\n')
+    const head = ok(local, 'rev-parse', 'HEAD').trim()
+
+    // La forme que l'étape 1 doit reconnaître : un conflit, mais rien de non commité sur le fichier.
+    expect(git(local, 'merge-tree', '--write-tree', '--name-only', 'HEAD', 'origin/main')).toEqual({
+      code: 1,
+      sortie: expect.stringContaining('chat.ts')
+    })
+    expect(ok(local, 'status', '--porcelain', '--', 'chat.ts')).toBe('')
+    expect(ok(local, 'log', '--oneline', 'origin/main..HEAD', '--', 'chat.ts')).toContain(
+      'local jamais publie'
+    )
+
+    // Hors du dépôt et pas encore créé, comme la skill le demande ; barres obliques pour bash.
+    const copie = join(racine, 'copie').replace(/\\/g, '/')
+    const ouvrir = jouer(local, blocEtape(4, 'git worktree add', { '<copie>': copie }))
+    expect(ouvrir.status, `${ouvrir.stdout}${ouvrir.stderr}`).toBe(0)
+    expect(String(ouvrir.stdout)).toContain('chat.ts')
+    // Le dossier partagé n'a rien vu : aucun merge ouvert, son fichier intact.
+    expect(git(local, 'rev-parse', '-q', '--verify', 'MERGE_HEAD').code).not.toBe(0)
+    expect(readFileSync(join(local, 'chat.ts'), 'utf8')).toBe('debut\nmilieu local\nfin\n')
+    // La copie atteint les modules du dépôt : elle peut lancer typage et tests.
+    expect(readFileSync(join(copie, 'node_modules', 'paquet', 'index.js'), 'utf8')).toBe('module\n')
+
+    // Trancher par contenu : ici, les deux côtés se gardent.
+    writeFileSync(join(copie, 'chat.ts'), 'debut\nmilieu amont\nmilieu local\nfin\n')
+    ok(copie, 'add', '--', 'chat.ts')
+
+    const atterrir = jouer(local, blocEtape(4, 'git worktree remove', { '<copie>': copie }))
+    expect(atterrir.status, `${atterrir.stdout}${atterrir.stderr}`).toBe(0)
+    expect(ok(local, 'rev-parse', 'HEAD^1').trim()).toBe(head)
+    expect(ok(local, 'rev-parse', 'HEAD^2').trim()).toBe(
+      ok(local, 'rev-parse', 'origin/main').trim()
+    )
+    expect(readFileSync(join(local, 'chat.ts'), 'utf8')).toBe(
+      'debut\nmilieu amont\nmilieu local\nfin\n'
+    )
+    expect(readFileSync(join(local, 'node_modules', 'paquet', 'index.js'), 'utf8')).toBe('module\n')
+    expect(readFileSync(join(local, 'autre-fil.txt'), 'utf8')).toBe('travail d un autre fil\n')
+    expect(existsSync(copie)).toBe(false)
+    expect(ok(local, 'worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(1)
+  }, 60_000)
+})
 
 /*
  * Étape 2 (2026-10-21) : elle prescrivait seulement `git commit -m "…" -- <chemins>`
