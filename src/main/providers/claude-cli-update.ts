@@ -7,9 +7,11 @@
 //
 // Ce module lance `claude update` AU PLUS UNE FOIS par fenetre (12 h par defaut), en tache de fond,
 // et n'echoue jamais bruyamment : une mise a jour impossible (hors ligne, installation geree par un
-// paquet systeme) laisse l'app fonctionner avec le CLI en place. Aucun rescan a forcer : le scan du
-// binaire est memoise sur sa TAILLE et sa DATE (`claude-cli-catalog.ts`), qui changent toutes deux a
-// la mise a jour — le rafraichisseur de catalogue (60 s) reprend donc les nouveaux ids tout seul.
+// paquet systeme) laisse l'app fonctionner avec le CLI en place. Le scan du binaire est memoise sur sa
+// TAILLE et sa DATE (`claude-cli-catalog.ts`), qui changent toutes deux a la mise a jour ; c'est
+// `index.ts` qui relit alors le catalogue (`refresh(true)` sur `updated`). Aucune minuterie ne le
+// relit : une mise a jour faite HORS de l'app n'y parait qu'au redemarrage ou par
+// `scripts/cli-claude-modeles.mts --maj` (mesure du 2026-12-21, conv-3054, Opus 5.6).
 //
 // UNE PUBLICATION NOUVELLE PASSE LA FENETRE. Un nouveau modele arrive avec une nouvelle version du
 // CLI : attendre 12 h la retardait d'autant. Quand la version installee et la version publiee sur npm

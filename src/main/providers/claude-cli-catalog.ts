@@ -53,8 +53,9 @@ export function sameClaudeCli(
 }
 
 /**
- * Scan MEMOISE sur l'identite du binaire. Indispensable : le rafraichisseur de catalogue re-interroge
- * les sources toutes les 60 s, et un scan mesure a ~300 ms sur un binaire de 265 Mo. On ne rescanne
+ * Scan MEMOISE sur l'identite du binaire. Indispensable : le catalogue se relit a chaque relecture
+ * forcee (comptes, bouton « Tester », mise a jour du CLI), et un scan mesure a ~300 ms sur un binaire
+ * de 265 Mo. On ne rescanne
  * donc qu'apres une mise a jour du CLI (taille ou date changee), ce qui est exactement le seul moment
  * ou la liste peut avoir bouge.
  */
