@@ -9,9 +9,12 @@ import {
   categorieOutil,
   familleCommande,
   lectureEntiereParCommande,
+  PRIX,
   rapport,
   SORTIE
 } from './poids-du-contexte.mjs'
+import { modelRate } from '../src/shared/cost-estimate'
+import { MODELE_PAR_DEFAUT } from '../src/shared/profil-defaut-id'
 
 const OPUS = 'claude-opus-5-5'
 // Prix d'Opus 5.5 en dollars par token (grille officielle du 2026-11-08) : écriture 5 min 5 $/M,
@@ -121,6 +124,15 @@ describe('poids-du-contexte', () => {
     expect(read.usd).toBeCloseTo(read.tokens * (ECRITURE5 + 2 * RELECTURE), 12)
     // Les étapes ont payé leurs compteurs exacts : 750 tokens écrits, 5 300 relus.
     expect(s.etapesUsd).toBeCloseTo(750 * ECRITURE5 + 5300 * RELECTURE, 12)
+  })
+
+  it('a un prix pour le modèle par défaut, et les mêmes prix que l’application', () => {
+    expect(Object.keys(PRIX)).toContain(MODELE_PAR_DEFAUT)
+    for (const [modele, [entree, , , relecture, sortie]] of Object.entries(PRIX)) {
+      const tarif = modelRate(modele, 'claude')
+      expect([modele, entree, sortie]).toEqual([modele, tarif.inputPerMTok, tarif.outputPerMTok])
+      expect(relecture, modele).toBeCloseTo(tarif.inputPerMTok * tarif.cacheReadRatio, 9)
+    }
   })
 
   it('Haiku 5.5 paie ×5 toute étape dont le contexte dépasse 100 000 tokens', () => {

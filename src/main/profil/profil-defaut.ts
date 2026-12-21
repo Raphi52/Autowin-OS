@@ -6,7 +6,7 @@
  * code, pas par le fichier : il apparaît en tête de liste chez tout le monde et ne peut pas être
  * écrasé.
  *
- * Réglage voulu : Opus 5.5 partout — orchestrateur et un sous-agent en effort très élevé. Le
+ * Réglage voulu : Opus 5.6 partout — orchestrateur et un sous-agent en effort très élevé. Le
  * catalogue de modèles est découvert sur chaque poste : si la version exacte n'y est pas, on prend
  * la dernière de la même famille, et un effort que le modèle ne propose pas retombe sur son effort
  * par défaut — jamais un modèle inventé.
@@ -15,7 +15,7 @@ import { findModel, type ImportedModel } from '../modeles/models'
 import type { AgentTopology, SlotBinding } from '../topologie/topology'
 import type { AutowinProfile } from './profile-store'
 import type { ReasoningEffort, Role, RoleBinding } from './roles'
-import { ID_DU_PROFIL_DEFAUT } from '../../shared/profil-defaut-id'
+import { ID_DU_PROFIL_DEFAUT, MODELE_PAR_DEFAUT } from '../../shared/profil-defaut-id'
 
 export { ID_DU_PROFIL_DEFAUT }
 const NOM_DU_PROFIL_DEFAUT = 'Défaut'
@@ -26,7 +26,7 @@ interface Souhait {
   effort: ReasoningEffort
 }
 
-const OPUS = ['claude/claude-opus-5-5', 'claude/opus'] as const
+const OPUS = [`claude/${MODELE_PAR_DEFAUT}`, 'claude/opus'] as const
 const ORCHESTRATEUR: Souhait = { ids: OPUS, effort: 'xhigh' }
 const SOUS_AGENT: Souhait = { ids: OPUS, effort: 'xhigh' }
 
@@ -86,7 +86,7 @@ export function profilParDefaut(
       id: ID_DU_PROFIL_DEFAUT,
       name: NOM_DU_PROFIL_DEFAUT,
       // Date fixe : ce profil ne change qu'avec le code.
-      updatedAt: '2026-12-08T00:00:00.000Z',
+      updatedAt: '2026-12-21T00:00:00.000Z',
       topology,
       roles
     }

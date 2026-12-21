@@ -1,4 +1,5 @@
 import type { ModelQuotaWindow } from '../../shared/model-quotas'
+import { MODELE_PAR_DEFAUT } from '../../shared/profil-defaut-id'
 import { lireModeleClaude } from './claude-advisor'
 import { modeleDeRepliApresRefus } from './provider-failure-diagnosis'
 
@@ -90,8 +91,8 @@ function examiner(
 function modeleVoisin(modele: string | undefined): string | undefined {
   const famille = lireModeleClaude(modele)?.famille
   if (famille === 'opus') return modeleDeRepliApresRefus(modele) ?? 'sonnet'
-  // Fable 5.2 et Opus n'ont pas la même numérotation. Opus 5.5 est celui du profil par défaut.
-  if (famille === 'fable') return 'claude-opus-5-5'
+  // Fable 5.2 et Opus n'ont pas la même numérotation : on prend l'Opus du profil par défaut.
+  if (famille === 'fable') return MODELE_PAR_DEFAUT
   return undefined
 }
 

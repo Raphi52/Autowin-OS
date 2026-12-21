@@ -19,22 +19,23 @@ const roles = {} as Record<Role, RoleBinding>
 const CATALOGUE = [
   claude('claude-fable-5-2', ['high', 'low', 'medium', 'max']),
   claude('claude-haiku-5-5', ['medium', 'low', 'max']),
-  claude('claude-opus-5-5', ['high', 'low', 'medium', 'xhigh', 'max'])
+  claude('claude-opus-5-5', ['high', 'low', 'medium', 'xhigh', 'max']),
+  claude('claude-opus-5-6', ['high', 'low', 'medium', 'xhigh', 'max'])
 ]
 
 describe('profil « Défaut » fourni avec l’application', () => {
-  it('pose Opus 5.5 très élevé en orchestrateur et en sous-agent', () => {
+  it('pose Opus 5.6 très élevé en orchestrateur et en sous-agent', () => {
     const defaut = profilParDefaut(CATALOGUE, roles)
     expect(defaut?.profile.name).toBe('Défaut')
     expect(defaut?.profile.topology.orchestrator).toMatchObject({
-      modelId: 'claude/claude-opus-5-5',
+      modelId: 'claude/claude-opus-5-6',
       reasoningEffort: 'xhigh'
     })
     expect(defaut?.profile.topology.subagents).toEqual([
       {
         slotId: 'subagent-1',
         provider: 'claude',
-        modelId: 'claude/claude-opus-5-5',
+        modelId: 'claude/claude-opus-5-6',
         reasoningEffort: 'xhigh'
       }
     ])
@@ -42,8 +43,14 @@ describe('profil « Défaut » fourni avec l’application', () => {
     expect(() => assertTopology(defaut!.profile.topology, CATALOGUE)).not.toThrow()
   })
 
+  it('poste dont Claude Code ne connaît pas encore Opus 5.6 : prend l’Opus le plus récent', () => {
+    const ancien = CATALOGUE.filter((m) => m.model !== 'claude-opus-5-6')
+    const defaut = profilParDefaut([claude('claude-opus-5', ['high']), ...ancien], roles)
+    expect(defaut?.profile.topology.orchestrator.modelId).toBe('claude/claude-opus-5-5')
+  })
+
   it('un effort que le modèle ne propose pas retombe sur son effort par défaut', () => {
-    const defaut = profilParDefaut([claude('claude-opus-5-5', ['high', 'low'])], roles)
+    const defaut = profilParDefaut([claude('claude-opus-5-6', ['high', 'low'])], roles)
     expect(defaut?.profile.topology.orchestrator.reasoningEffort).toBe('high')
     expect(defaut?.profile.topology.subagents[0].reasoningEffort).toBe('high')
   })

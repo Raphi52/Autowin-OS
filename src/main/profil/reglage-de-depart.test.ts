@@ -16,7 +16,7 @@ const claude = (model: string, efforts: ImportedModel['reasoningEfforts']): Impo
 })
 const CATALOGUE = [
   claude('claude-haiku-5-5', ['medium', 'low', 'max']),
-  claude('claude-opus-5-5', ['high', 'low', 'medium', 'xhigh', 'max'])
+  claude('claude-opus-5-6', ['high', 'low', 'medium', 'xhigh', 'max'])
 ]
 const roles = {} as Record<Role, RoleBinding>
 
@@ -40,12 +40,12 @@ describe('réglage de départ d’un poste neuf', () => {
     const rendu = amorcer(CATALOGUE)
     const ecrit = JSON.parse(readFileSync(chemin, 'utf8'))
     expect(ecrit.orchestrator).toMatchObject({
-      modelId: 'claude/claude-opus-5-5',
+      modelId: 'claude/claude-opus-5-6',
       reasoningEffort: 'xhigh'
     })
     expect(ecrit.subagents).toHaveLength(1)
     expect(ecrit.subagents[0]).toMatchObject({
-      modelId: 'claude/claude-opus-5-5',
+      modelId: 'claude/claude-opus-5-6',
       reasoningEffort: 'xhigh'
     })
     expect(rendu).toEqual(ecrit)

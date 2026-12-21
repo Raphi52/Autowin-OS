@@ -109,16 +109,20 @@ const CARACTERES_PAR_IMAGE = 1600 * 1.9
 /**
  * Prix en dollars par million de tokens : entrée, écriture en mémoire de relecture 5 min et 1 h,
  * relecture, sortie. Recopiés de https://platform.claude.com/docs/en/about-claude/pricing, lu le
- * 2026-11-08. La relecture n'y vaut pas toujours ×0,1 de l'entrée : ×0,05 chez Opus et Sonnet 5.5.
+ * 2026-12-21. La relecture n'y vaut pas toujours ×0,1 de l'entrée : ×0,05 chez Opus et Sonnet 5.5 et
+ * 5.6, ×0,025 chez Fable 5.1 et 5.2.
  * Haiku 5.5 paie ×5 sur toute requête dont le contexte dépasse 100 000 tokens, mémoire comprise.
  * Un modèle absent d'ici n'a pas de dollars : ses sessions restent comptées en tokens.
  */
 export const PRIX = {
+  'claude-opus-5-6': [4, 5, 8, 0.2, 20],
   'claude-opus-5-5': [4, 5, 8, 0.2, 20],
   'claude-opus-5': [5, 6.25, 10, 0.5, 25],
+  'claude-sonnet-5-6': [2, 2.5, 4, 0.1, 10],
   'claude-sonnet-5-5': [2, 2.5, 4, 0.1, 10],
   'claude-sonnet-5': [2, 2.5, 4, 0.2, 10],
   'claude-haiku-5-5': [0.1, 0.125, 0.2, 0.01, 0.5],
+  'claude-fable-5-2': [8, 10, 16, 0.2, 40],
   'claude-fable-5-1': [10, 12.5, 20, 0.25, 50],
   'claude-fable-5': [10, 12.5, 20, 1, 50]
 }

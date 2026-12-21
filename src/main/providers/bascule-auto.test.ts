@@ -178,14 +178,14 @@ describe('choisirCibles pour un seul appel', () => {
     expect(ordre(choisirCibles({ ...demande, comptes }))).toEqual(['codex/a'])
   })
 
-  it('passe de Fable à Opus seulement si le compte et Opus restent disponibles', () => {
+  it('passe de Fable à l’Opus par défaut seulement si le compte et Opus restent disponibles', () => {
     const comptes = [
       claude('a', fenetre(95, 'fable')),
       claude('b', fenetre(95, 'fable'), fenetre(95, 'opus')),
       codex
     ]
     const appel = { ...demande, modele: 'claude-fable-5-2', comptes }
-    expect(ordre(choisirCibles(appel))).toEqual([`claude/a/${opus}`, 'codex/a'])
+    expect(ordre(choisirCibles(appel))).toEqual(['claude/a/claude-opus-5-6', 'codex/a'])
     comptes[0] = claude('a', fenetre(95, 'fable'), fenetre(95))
     expect(ordre(choisirCibles(appel))).toEqual(['codex/a'])
   })
