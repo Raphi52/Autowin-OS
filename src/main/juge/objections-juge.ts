@@ -164,8 +164,14 @@ const PORTE_UN_EFFET =
 // bloquait à tous les passages. Le verbe (« le banc en compte 9 ») et un effet écrit à côté restent pris.
 const NOM_COMPTE_RENDU = /\bcomptes?[\s-]+rendus?\b/g
 
+// « test de rendu », « moteur de rendu » : après « de » sans article, « rendu » qualifie un autre nom,
+// ce n'est pas le participe (« le serveur a rendu »). Sans cette exception, une remarque de forme sur un
+// test de rendu bloquait à chaque relecture, et aucune réparation du livrable ne pouvait la lever.
+// « le rendu », « du rendu » restent pris : ils peuvent désigner ce que l'utilisateur voit, et le doute bloque.
+const NOM_DE_RENDU = /\bde\s+rendus?\b/g
+
 function porteUnEffet(normalisee: string): boolean {
-  return PORTE_UN_EFFET.test(normalisee.replace(NOM_COMPTE_RENDU, ' '))
+  return PORTE_UN_EFFET.test(normalisee.replace(NOM_COMPTE_RENDU, ' ').replace(NOM_DE_RENDU, ' '))
 }
 
 /**

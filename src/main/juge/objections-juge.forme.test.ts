@@ -265,6 +265,29 @@ describe('« passes » au sens de nom n’est pas un effet ; le verbe « passe �
     }
   })
 
+  it('« test de rendu » nomme une sorte de test, pas un effet : la remarque de forme ne bloque pas', () => {
+    // Remarque réelle du juge (2026-12-21, VALIDE 88), raccourcie à sa première phrase : seul
+    // « rendu » y était pris pour un effet, et trois réparations ont reçu le même refus.
+    const remarque =
+      '- OK: forme — Le commentaire `// fix-ok:` à la ligne 113 du test de rendu suit une convention déjà présente.'
+    expect(objectionsDuJuge(`VALIDE\nOBJECTIONS:\n${remarque}`)).toEqual([])
+    expect(
+      objectionsDuJuge(
+        'VALIDE\nOBJECTIONS:\n- MINEUR: le titre des tests de rendu garde l’ancien nom de l’écran.'
+      )
+    ).toEqual([])
+  })
+
+  it('le participe « rendu » et « le rendu » restent des effets : bloque', () => {
+    for (const texte of [
+      '- OK: forme — le commentaire dit que le serveur a rendu une page vide.',
+      '- OK: forme — le commentaire décrit le rendu de la page, décalé de 4 px.',
+      '- OK: forme — le titre du test de rendu cite un chiffre faux.'
+    ]) {
+      expect(objectionsDuJuge(`VALIDE\nOBJECTIONS:\n${texte}`)).toHaveLength(1)
+    }
+  })
+
   it('rejeu de la remarque qui a fait refuser le lot « Affichage » : elle ne bloque plus', () => {
     // Chemin raccourci ; le reste de la remarque est celui du juge.
     const remarque =

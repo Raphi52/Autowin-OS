@@ -391,6 +391,27 @@ const QUESTION_DE_LECTURE = new RegExp(
   'i'
 )
 
+/**
+ * Un chemin cité ENTRE PARENTHÈSES comme PREUVE D'UN ÉTAT PASSÉ : la proposition qui ouvre la
+ * parenthèse décrit à l'imparfait ce qui était (« étaient VERTS à la réunion du lot 22 (x.md:51,
+ * arbre ee802df2) »). Le fichier situe la preuve ; il n'est pas à modifier.
+ *
+ * Défaut vécu (2026-12-21, lot 25 d'un plan de tests) : cette notice, seule cible ancrée de la
+ * demande, était lue et jamais à modifier ; le contrôle final a refusé le run. Un verbe de
+ * correction dans la même proposition garde la cible (« Corrige le calcul qui était faux (x.ts:12) »).
+ * Une correction demandée APRÈS la parenthèse (« … était faux (x.ts:12) : corrige-le ») ne la garde
+ * pas : faux négatif toléré, comme le veut l'en-tête de `CIBLE_ANCREE`.
+ */
+const ETAT_PASSE =
+  /\b(?:(?:etai|avai|passai|marchai|fonctionnai|rendai|affichai|donnai|contenai|compilai|tournai|valai)(?:en)?t|was|were)\b/i
+const VERBE_DE_CORRECTION =
+  /\b(?:corrig|modifi|chang|remplac|ajout|retir|supprim|repar|reecri|adapt|deplac|renomm|fix|updat|replac|remov)\w*/i
+
+function preuveDUnEtatPasse(avantParenthese: string): boolean {
+  const proposition = clauseBefore(avantParenthese, avantParenthese.length)
+  return ETAT_PASSE.test(proposition) && !VERBE_DE_CORRECTION.test(proposition)
+}
+
 /** Le texte qui précède la parenthèse encore ouverte où tombe ce chemin ; absent hors parenthèse. */
 function avantParentheseOuverte(texte: string, index: number): string | undefined {
   const debut = Math.max(0, index - 200)
@@ -538,6 +559,7 @@ export function ciblesNommees(
     if (MODELE_NOMME_EN_PARENTHESE.test(clauseAvantChemin(texte, index))) continue
     const avantParenthese = avantParentheseOuverte(texte, index)
     if (avantParenthese !== undefined && QUESTION_DE_LECTURE.test(avantParenthese)) continue
+    if (avantParenthese !== undefined && preuveDUnEtatPasse(avantParenthese)) continue
     const lecteur = /(?<![A-Za-z])([A-Za-z]):[\\/]$/.exec(
       texte.slice(Math.max(0, index - 3), index)
     )
