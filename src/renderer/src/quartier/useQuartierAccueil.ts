@@ -5,8 +5,10 @@
  *  - un objet du décor : la caméra zoome dessus pendant que sa vue s'ouvre (D-11) ;
  *  - une tour : son widget en sort, et elle reste allumée tant qu'il est dehors ; un second clic l'y
  *    fait rentrer (demande de l'utilisateur du 2026-11-01, 20:25) ;
- *  - un tanuki : son fil s'ouvre (D-3) ; celui d'un collègue montre sa carte, sans rien ouvrir, car son
- *    fil vit sur un autre poste (D10 de `grill/agent-hq-japon-town.md`).
+ *  - un tanuki : son fil s'ouvre (D-3). Celui d'un collègue aussi, en lecture, tel que son poste le
+ *    partage (`FilDUnCollegue.tsx`) : demande de l'utilisateur du 2026-12-21, qui remplace la carte
+ *    seule de D10. Un fil qu'il ne partage pas, ou un partage injoignable, montre sa carte, qui dit
+ *    pourquoi le fil ne s'ouvre pas.
  *
  * Tant que l'Accueil est affiché sur le Quartier, le partage des collègues se relit toutes les 5 s
  * (`agents-collegues.ts`) ; ailleurs, personne ne le relit.
@@ -26,6 +28,12 @@ import {
   type PointerEvent as PointeurReact,
   type RefObject
 } from 'react'
+import {
+  compteQuiPartageLeFil,
+  lireCollegueChoisi,
+  lireLesFilsDesCollegues,
+  ouvrirChezLeCollegue
+} from '../components/chat-collegue-choisi'
 import type { HomeWidgetId } from '../components/home-layout'
 import { lireAgentsQuartier, type AgentQuartier } from './agents-quartier'
 import {
@@ -55,7 +63,8 @@ const AUCUN_COLLEGUE: readonly AgentCollegue[] = []
 const EQUIPE = (): ModeVillage => 'equipe'
 /** La carte d'un collègue : sa place, en pixels de l'Accueil, pour qu'elle ne sorte pas de l'écran. */
 const CARTE_LARGEUR = 260
-const CARTE_HAUTEUR = 150
+/** Assez pour un titre sur deux lignes et la ligne qui dit pourquoi le fil ne s'ouvre pas. */
+const CARTE_HAUTEUR = 180
 
 /** Le départ d'un widget : tout petit, au sommet de sa tour. */
 function transformDepuisTour(tuile: DOMRect, surface: DOMRect, tour: RectQuartier): string {
@@ -75,11 +84,18 @@ interface Options {
   ouvrirConversation: (id: string) => void
 }
 
-/** La carte ouverte par un clic sur l'agent d'un collègue (D10). */
+/**
+ * Pourquoi le fil d'un collègue ne s'ouvre pas : il n'est pas dans ce qu'il partage (fil privé,
+ * projet non partagé, partage coupé), ou ses fils partagés n'ont pas pu être lus.
+ */
+export type MotifDeLaCarte = 'non-partage' | 'injoignable'
+
+/** La carte ouverte par un clic sur l'agent d'un collègue dont le fil ne peut pas s'ouvrir. */
 export interface CarteCollegue {
   agent: AgentCollegue
   x: number
   y: number
+  motif: MotifDeLaCarte
 }
 
 export interface SceneAccueil {
@@ -119,6 +135,9 @@ export function useQuartierAccueil({
   const modeVillage = useSyncExternalStore(abonnerModeVillage, lireModeVillage, EQUIPE)
   const precedentes = useRef(sorties)
   const cleSurvol = useRef('')
+  // Le numéro du dernier clic : la lecture du partage revenue après un autre clic, ou après avoir
+  // quitté le Quartier, n'ouvre plus rien.
+  const dernierClic = useRef(0)
 
   const animer = useCallback(
     (id: HomeWidgetId, retour: boolean, fin?: () => void): void => {
@@ -210,16 +229,32 @@ export function useQuartierAccueil({
   const auClic = useCallback(
     (event: SourisReact<HTMLDivElement>): void => {
       if (!actif || event.target !== event.currentTarget) return
+      const clic = ++dernierClic.current
       // Un clic sur le décor referme la carte ouverte, puis fait ce qu'il aurait fait sans elle.
       setCarteOuverte(null)
       const pilote = piloteQuartier()
       const c = pilote?.cibleSous(event.clientX, event.clientY)
       if (!pilote || !c) return
       horsChamp()
-      // L'agent d'un collègue : sa carte, sans zoom ni fil ouvert — ce fil vit sur un autre poste (D10).
+      // L'agent d'un collègue : son fil, tel que son poste le partage, s'ouvre dans le chat. Son
+      // identifiant ne désigne PAS un de mes fils (deux postes ont chacun leur `conv-12`) : il passe
+      // par la sélection collègue, jamais par `ouvrirConversation`.
       if (c.type === 'agent' && estIdCollegue(c.id)) {
         const agent = agentCollegue(c.id)
         if (!agent) return
+        const { poste, idFil } = agent.collegue
+        const ouvrir = (compte: string): void => {
+          void pilote.zoomerSur(c).then(() => {
+            ouvrirChezLeCollegue({ compte, conversationId: idFil, nouveau: false })
+            onNavigate?.('chat')
+          })
+        }
+        const deja = compteQuiPartageLeFil(lireCollegueChoisi().donnees, poste, idFil)
+        if (deja) {
+          ouvrir(deja)
+          return
+        }
+        // Pas encore lu, ou lu avant que ce fil soit partagé : une lecture fraîche tranche.
         const surface = event.currentTarget.getBoundingClientRect()
         const x = Math.max(
           8,
@@ -229,7 +264,18 @@ export function useQuartierAccueil({
           8,
           Math.min(event.clientY - surface.top - 24, surface.height - CARTE_HAUTEUR)
         )
-        setCarteOuverte({ agent, x, y })
+        void lireLesFilsDesCollegues().then((lu) => {
+          if (clic !== dernierClic.current) return
+          const compte = compteQuiPartageLeFil(lu, poste, idFil)
+          if (compte) ouvrir(compte)
+          else
+            setCarteOuverte({
+              agent,
+              x,
+              y,
+              motif: !lu || lu.erreur ? 'injoignable' : 'non-partage'
+            })
+        })
         return
       }
       if (c.type === 'tour') {
@@ -257,6 +303,7 @@ export function useQuartierAccueil({
   useEffect(() => {
     if (actif) return
     cleSurvol.current = ''
+    dernierClic.current++
     piloteQuartier()?.survoler(null)
   }, [actif])
 

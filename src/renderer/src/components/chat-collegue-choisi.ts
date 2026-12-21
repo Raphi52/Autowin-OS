@@ -64,6 +64,11 @@ export function useCollegueChoisi(): EtatDuCollegueChoisi {
   return useSyncExternalStore(abonner, lireEtat, lireEtat)
 }
 
+/** L'état courant hors d'un composant : l'Accueil y lit la dernière lecture du partage. */
+export function lireCollegueChoisi(): EtatDuCollegueChoisi {
+  return etat
+}
+
 /**
  * Choisit de qui la liste montre les fils (`null` = « Moi »). Le fil ouvert d'un AUTRE compte se
  * referme : la colonne principale ne montre jamais un fil absent de la liste.
@@ -103,25 +108,59 @@ export function useAfficheALEcran(ref: RefObject<Element | null>): boolean {
 }
 
 /**
+ * Lit le partage une fois et pose ce qui en revient, pour la liste comme pour la colonne principale.
+ * Rend la lecture, ou `null` : canal absent (preload d'avant redémarrage), échec, ou `garder()` faux
+ * au retour (l'appelant ne veut plus de cette réponse ; rien n'est posé).
+ */
+export async function lireLesFilsDesCollegues(
+  garder: () => boolean = () => true
+): Promise<FilsDesCollegues | null> {
+  const lire = typeof window === 'undefined' ? undefined : window.api?.filsDesCollegues
+  if (typeof lire !== 'function') return null
+  try {
+    const lu = await lire()
+    if (!garder()) return null
+    if (!lu || !Array.isArray(lu.collegues)) throw new Error('réponse illisible')
+    poser({ donnees: lu, luA: Date.now(), erreur: null })
+    return lu
+  } catch (e) {
+    if (garder()) poser({ erreur: messageDErreur(e) })
+    return null
+  }
+}
+
+/**
+ * Le compte, tel que le partage l'écrit, du collègue qui partage le fil `conversationId` ; `null` si
+ * ce fil n'est pas dans son index (fil privé, projet non partagé, « Partager mes fils » coupé). Le
+ * poste vient de sa présence dans le Quartier : même sous-dossier du Board, comparé sans la casse
+ * comme Windows ; c'est le compte du partage que la colonne principale attend, à l'identique.
+ */
+export function compteQuiPartageLeFil(
+  donnees: FilsDesCollegues | null,
+  poste: string,
+  conversationId: string
+): string | null {
+  const cle = poste.trim().toLowerCase()
+  const collegue = donnees?.collegues.find(
+    (c) => c.compte.toLowerCase() === cle && c.fils.some((f) => f.conversationId === conversationId)
+  )
+  return collegue?.compte ?? null
+}
+
+/**
  * Relit le partage tout de suite puis toutes les 10 s, tant que `affiche` ; rien sans le canal
  * `filsDesCollegues` (preload d'avant redémarrage). Une lecture lente n'en empile pas d'autres.
  */
 export function useRelectureDesCollegues(affiche: boolean): void {
   useEffect(() => {
-    const lire = window.api?.filsDesCollegues
-    if (!affiche || typeof lire !== 'function') return
+    if (!affiche || typeof window.api?.filsDesCollegues !== 'function') return
     let vivant = true
     let enCours = false
     const relire = async (): Promise<void> => {
       if (enCours) return
       enCours = true
       try {
-        const lu = await lire()
-        if (!vivant) return
-        if (!lu || !Array.isArray(lu.collegues)) throw new Error('réponse illisible')
-        poser({ donnees: lu, luA: Date.now(), erreur: null })
-      } catch (e) {
-        if (vivant) poser({ erreur: messageDErreur(e) })
+        await lireLesFilsDesCollegues(() => vivant)
       } finally {
         enCours = false
       }

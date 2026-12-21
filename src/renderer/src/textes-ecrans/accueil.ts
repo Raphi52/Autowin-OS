@@ -109,6 +109,9 @@ export const TEXTES_FR = {
   'quartier.carte.aria': 'Agent de {prenom}',
   'quartier.carte.depuis': 'Depuis {heure}',
   'quartier.carte.fermer': 'Fermer la carte',
+  'quartier.carte.nonPartage': '{prenom} ne partage pas ce fil : il ne peut pas s’ouvrir ici.',
+  'quartier.carte.injoignable':
+    'Les fils partagés sont injoignables : celui-ci ne peut pas s’ouvrir.',
   'quartier.village.aria': 'Agents affichés dans le Quartier',
   'quartier.village.moi': 'Mes agents',
   'quartier.village.equipe': 'Toute l’équipe',
@@ -450,6 +453,8 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'quartier.carte.aria': 'Agent of {prenom}',
   'quartier.carte.depuis': 'Since {heure}',
   'quartier.carte.fermer': 'Close the card',
+  'quartier.carte.nonPartage': '{prenom} does not share this thread: it cannot open here.',
+  'quartier.carte.injoignable': 'Shared threads cannot be reached: this one cannot open.',
   'quartier.village.aria': 'Agents shown in the district',
   'quartier.village.moi': 'My agents',
   'quartier.village.equipe': 'Whole team',

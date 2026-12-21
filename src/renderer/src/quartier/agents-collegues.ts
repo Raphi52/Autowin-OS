@@ -8,7 +8,9 @@
  *  - D9 : foulard à la couleur de la personne, prénom au survol ; sa question ou son plantage restent
  *    discrets, car l'or veut dire « t'attend » et ce n'est pas moi qu'il attend. Le foulard est retiré
  *    « vire le foulard » : ses agents portent la tenue à la couleur qu'IL a choisie ;
- *  - D10 : un clic montre sa carte, jamais l'ouverture d'un fil (le fil vit sur un autre poste).
+ *  - un clic ouvre son fil dans le chat, en lecture, tel que son poste le partage (demande de
+ *    l'utilisateur du 2026-12-21, qui remplace la carte seule de D10) ; un fil qu'il ne partage pas
+ *    montre sa carte (`useQuartierAccueil.ts`).
  *
  * La relecture du partage est faite par le processus principal (`quartier-presence-collegues.ts`,
  * `window.api.presenceDesCollegues()`). Ce qui en revient reste une DONNÉE venue d'un autre poste :
@@ -79,7 +81,10 @@ export interface InfosCollegue {
   animal: AnimalAgent
   /** La couleur de tenue qu'il a choisie ; `null` = la tenue d'origine de son animal. */
   tenue: TenueAgent | null
-  /** L'identifiant du fil sur SON poste : il ne s'ouvre jamais ici (D10). */
+  /**
+   * L'identifiant du fil sur SON poste : il ne désigne aucun de MES fils, il s'ouvre par sa copie
+   * partagée (`ouvrirChezLeCollegue`), jamais par `ouvrirConversation`.
+   */
   idFil: string
 }
 

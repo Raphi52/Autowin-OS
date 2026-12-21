@@ -23,6 +23,12 @@ import {
   oublierAgentsCollegues,
   poserAgentsCollegues
 } from '../quartier/agents-collegues'
+import type { FilsDesCollegues } from '../../../shared/fils-partages'
+import {
+  lireCollegueChoisi,
+  lireLesFilsDesCollegues,
+  reinitialiserCollegueChoisi
+} from './chat-collegue-choisi'
 import { HomeView } from './HomeView'
 
 const rect = { x: 100, y: 100, w: 40, h: 120 }
@@ -51,6 +57,7 @@ beforeEach(() => {
   window.localStorage.clear()
   oublierTuilesSorties()
   oublierAgentsCollegues()
+  reinitialiserCollegueChoisi()
   sous = null
   pilote = {
     cibleSous: () => sous,
@@ -64,6 +71,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  Reflect.deleteProperty(window, 'api')
   debrancherQuartier(pilote)
   await act(async () => racine?.unmount())
   racine = null
@@ -166,11 +174,36 @@ describe('les gestes sur le décor', () => {
 })
 
 /*
- * LES AGENTS DES COLLÈGUES (plan « Village commun », D8 à D10) : prénom au survol, carte au
- * clic sans jamais ouvrir de fil, bouton « Mes agents / Toute l'équipe ». Le registre est posé à la main :
- * la relecture du partage passe par le processus principal, absent ici.
+ * LES AGENTS DES COLLÈGUES (plan « Village commun », D8 et D9) : prénom au survol, son fil ouvert au
+ * clic s'il le partage, sa carte sinon, bouton « Mes agents / Toute l'équipe ». Le registre est posé à
+ * la main ; la lecture des fils partagés passe par un `window.api` simulé.
  */
 const ID_CLAIRE = idCollegue('claire.d', 'conv-3')
+
+/** Le partage tel que le processus principal le rend : Claire partage `fils`, son compte en capitales. */
+function partageDeClaire(fils: readonly string[]): FilsDesCollegues {
+  return {
+    collegues: [
+      {
+        compte: 'Claire.D',
+        nom: 'Claire Dupont',
+        fils: fils.map((conversationId) => ({
+          conversationId,
+          titre: 'Revue du budget',
+          projet: { cle: 'p', libelle: 'Budget' },
+          derniereActivite: new Date().toISOString(),
+          nbMessages: 4
+        }))
+      }
+    ],
+    partage: { actif: true, dossier: null }
+  }
+}
+
+/** Comme le harnais du chat : `window.api` posé par `defineProperty`, retiré après chaque test. */
+function poserApi(api: Record<string, unknown>): void {
+  Object.defineProperty(window, 'api', { configurable: true, writable: true, value: api })
+}
 
 function poserClaire(titre: string | undefined, phase: 'travail' | 'attente' = 'travail'): void {
   poserAgentsCollegues(
@@ -228,22 +261,92 @@ describe('les agents des collègues', () => {
     expect(etiquette).not.toContain('T’attend')
   })
 
-  it('montre sa carte au clic, sans zoom ni fil ouvert (D10)', async () => {
+  it('ouvre son fil partagé dans le chat, jamais mon fil du même numéro', async () => {
     poserClaire('Revue du budget')
+    const filsDesCollegues = vi.fn(() => Promise.resolve(partageDeClaire(['conv-3'])))
+    poserApi({ filsDesCollegues })
     const { vue, onNavigate } = await monter()
     const ouvert = vi.fn()
     window.addEventListener('autowin:open-conversation', ouvert)
     sous = { type: 'agent', id: ID_CLAIRE, titre: 'Revue du budget', rect }
     await cliquerFond(vue)
     window.removeEventListener('autowin:open-conversation', ouvert)
+    expect(filsDesCollegues).toHaveBeenCalledTimes(1)
+    expect(pilote.zoomerSur).toHaveBeenCalled()
+    expect(onNavigate).toHaveBeenCalledWith('chat')
+    // Son `conv-3` n'est pas le mien : rien ne passe par l'ouverture de MES fils.
+    expect(ouvert).not.toHaveBeenCalled()
+    // Le compte tel que le partage l'écrit, pas le poste de la présence : la colonne du chat compare à l'identique.
+    expect(lireCollegueChoisi().selection).toEqual({
+      compte: 'Claire.D',
+      conversationId: 'conv-3',
+      nouveau: false
+    })
+    expect(vue.querySelector('[data-testid="quartier-carte"]')).toBeNull()
+  })
+
+  it('ouvre aussitôt un fil déjà vu dans le partage, sans le relire', async () => {
+    poserClaire('Revue du budget')
+    poserApi({ filsDesCollegues: () => Promise.resolve(partageDeClaire(['conv-3'])) })
+    await lireLesFilsDesCollegues()
+    const relu = vi.fn(() => Promise.resolve(partageDeClaire([])))
+    poserApi({ filsDesCollegues: relu })
+    const { vue, onNavigate } = await monter()
+    sous = { type: 'agent', id: ID_CLAIRE, titre: 'Revue du budget', rect }
+    await cliquerFond(vue)
+    expect(relu).not.toHaveBeenCalled()
+    expect(onNavigate).toHaveBeenCalledWith('chat')
+    expect(lireCollegueChoisi().selection?.conversationId).toBe('conv-3')
+  })
+
+  it('montre sa carte, sans zoom ni fil ouvert, quand il ne partage pas ce fil', async () => {
+    poserClaire('Revue du budget')
+    poserApi({ filsDesCollegues: () => Promise.resolve(partageDeClaire(['conv-9'])) })
+    const { vue, onNavigate } = await monter()
+    sous = { type: 'agent', id: ID_CLAIRE, titre: 'Revue du budget', rect }
+    await cliquerFond(vue)
     const carte = vue.querySelector('[data-testid="quartier-carte"]')
     expect(carte?.textContent).toContain('Claire')
     expect(carte?.textContent).toContain('Revue du budget')
     expect(carte?.textContent).toContain('Lit un fichier')
     expect(carte?.textContent).toContain('Depuis')
-    expect(ouvert).not.toHaveBeenCalled()
+    expect(vue.querySelector('[data-testid="quartier-carte-motif"]')?.textContent).toBe(
+      'Claire ne partage pas ce fil : il ne peut pas s’ouvrir ici.'
+    )
     expect(onNavigate).not.toHaveBeenCalled()
     expect(pilote.zoomerSur).not.toHaveBeenCalled()
+    expect(lireCollegueChoisi().selection).toBeNull()
+  })
+
+  it('dit sur sa carte que le partage est injoignable', async () => {
+    poserClaire('Revue du budget')
+    poserApi({ filsDesCollegues: () => Promise.reject(new Error('hors VPN')) })
+    const { vue, onNavigate } = await monter()
+    sous = { type: 'agent', id: ID_CLAIRE, titre: 'Revue du budget', rect }
+    await cliquerFond(vue)
+    expect(vue.querySelector('[data-testid="quartier-carte-motif"]')?.textContent).toBe(
+      'Les fils partagés sont injoignables : celui-ci ne peut pas s’ouvrir.'
+    )
+    expect(onNavigate).not.toHaveBeenCalled()
+  })
+
+  it('n’ouvre rien si un autre clic a suivi pendant la lecture du partage', async () => {
+    poserClaire('Revue du budget')
+    let rendre: (lu: FilsDesCollegues) => void = () => undefined
+    poserApi({
+      filsDesCollegues: () =>
+        new Promise<FilsDesCollegues>((r) => {
+          rendre = r
+        })
+    })
+    const { vue, onNavigate } = await monter()
+    sous = { type: 'agent', id: ID_CLAIRE, titre: 'Revue du budget', rect }
+    await cliquerFond(vue)
+    sous = null
+    await cliquerFond(vue)
+    await act(async () => rendre(partageDeClaire(['conv-3'])))
+    expect(onNavigate).not.toHaveBeenCalled()
+    expect(lireCollegueChoisi().selection).toBeNull()
   })
 
   it('dit « Fil privé » quand le titre n’est pas publié', async () => {

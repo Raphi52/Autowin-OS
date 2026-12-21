@@ -1119,6 +1119,12 @@ export function HomeView({
               heure: formaterDate(scene.carte.agent.depuis, { hour: '2-digit', minute: '2-digit' })
             })}
           </p>
+          {/* La carte ne s'ouvre que quand le fil ne peut pas s'ouvrir : elle dit pourquoi. */}
+          <p className="quartier-carte__depuis" data-testid="quartier-carte-motif">
+            {scene.carte.motif === 'injoignable'
+              ? t('quartier.carte.injoignable')
+              : t('quartier.carte.nonPartage', { prenom: scene.carte.agent.collegue.prenom })}
+          </p>
         </div>
       ) : null}
       {/* UNE seule rangée, qui se replie. Deux blocs positionnés en absolu se recouvraient dès que la
