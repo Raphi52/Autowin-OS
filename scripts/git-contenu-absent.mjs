@@ -6,6 +6,8 @@
 // « JAMAIS 0 » : le contenu est en ligne ou y a été remplacé. Au-delà, rien n'est conclu : ces lignes se LISENT, car la
 // même fonction a pu être réécrite autrement. L'historique n'est lu que sur les fichiers du travail : une ligne publiée
 // dans un autre fichier puis retirée compte « jamais » — l'erreur va toujours vers une lecture de trop.
+// Chaque fichier aux lignes « jamais » dit son état sur la base : présent, supprimé (date, commit) ou jamais dedans —
+// un écran retiré exprès et un travail perdu ne se lisent pas pareil (conv-3026).
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
@@ -70,28 +72,50 @@ export function comparerAuPublie({ depot, base = 'origin/main', porteurs }) {
     )
     for (const { texte } of lignesAjoutees(histoire)) publiees.add(texte)
   }
+  const etats = new Map()
   return apports.map(({ nom, souche, ajouts }) => {
     const absentes = ajouts.filter((x) => !enLigne.has(x.texte))
     const jamais = absentes.filter((x) => !publiees.has(x.texte))
+    const fichiersJamais = [...new Set(jamais.map((x) => x.fichier))]
+    for (const f of fichiersJamais) if (!etats.has(f)) etats.set(f, etatSurLaBase(depot, base, f))
     return {
       nom,
       souche,
       ajouts: ajouts.length,
       enLigne: ajouts.length - absentes.length,
       reecrites: absentes.length - jamais.length,
-      jamais
+      jamais,
+      fichiers: Object.fromEntries(fichiersJamais.map((f) => [f, etats.get(f)]))
     }
   })
 }
 
+/** Un fichier aux lignes jamais publiées : encore sur la base, retiré de la base (quand, par quel commit), ou jamais dedans. */
+function etatSurLaBase(depot, base, fichier) {
+  if (git(depot, 'ls-tree', '--name-only', base, '--', fichier).trim()) return { etat: 'present' }
+  const retrait = git(depot, 'log', '-1', '--diff-filter=D', '--format=%H %cs', base, '--', fichier).trim()
+  if (!retrait) return { etat: 'jamais' }
+  const [commit, date] = retrait.split(' ')
+  return { etat: 'supprime', commit, date }
+}
+
+const LIBELLE_ETAT = {
+  present: () => 'sur la base',
+  supprime: ({ commit, date }) => `supprimé de la base le ${date} (${commit.slice(0, 9)})`,
+  jamais: () => 'jamais sur la base'
+}
+
 function afficher(resultat, detail) {
-  const { nom, souche, ajouts, enLigne, reecrites, jamais } = resultat
+  const { nom, souche, ajouts, enLigne, reecrites, jamais, fichiers } = resultat
   console.log(
     `${nom} · souche ${souche.slice(0, 9)} · ${ajouts} lignes ajoutées · en ligne ${enLigne} · publiées puis réécrites ${reecrites} · JAMAIS ${jamais.length}`
   )
   const parFichier = new Map()
   for (const { fichier } of jamais) parFichier.set(fichier, (parFichier.get(fichier) ?? 0) + 1)
-  for (const [fichier, n] of parFichier) console.log(`    ${n} ${fichier}`)
+  for (const [fichier, n] of parFichier) {
+    const etat = fichiers[fichier]
+    console.log(`    ${n} ${fichier} · ${LIBELLE_ETAT[etat.etat](etat)}`)
+  }
   for (const { fichier, texte } of jamais.slice(0, detail))
     console.log(`      ${basename(fichier)} > ${texte.slice(0, 190)}`)
 }

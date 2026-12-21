@@ -81,4 +81,27 @@ describe('comparerAuPublie', () => {
       { fichier: 'neuf é.ts', texte: 'fichier jamais suivi' }
     ])
   })
+
+  // Vécu le 2026-12-21 (conv-3026) : 33 branches de sauvegarde portaient des lignes « jamais publiées ». Sans l'état
+  // de leurs fichiers sur la base, un écran retiré exprès et un travail perdu se lisaient pareil.
+  it('état de chaque fichier aux lignes jamais publiées : présent, supprimé de la base ou jamais dedans', () => {
+    const d = depot()
+    d.ecrire('retire.ts', 'écran publié\n')
+    d.commit('écran')
+    d.git('switch', '-q', '-c', 'essai')
+    d.ecrire('a.ts', 'ligne de départ\najout dans un fichier vivant\n')
+    d.ecrire('retire.ts', 'écran publié\najout sur un écran retiré\n')
+    d.ecrire('neuf.ts', 'fichier jamais publié\n')
+    d.commit('travail')
+    d.git('switch', '-q', 'main')
+    d.git('rm', '-q', 'retire.ts')
+    d.commit('retrait de l’écran')
+    const suppression = d.git('rev-parse', 'HEAD')
+    const [r] = d.comparer('essai')
+    expect(r.fichiers).toEqual({
+      'a.ts': { etat: 'present' },
+      'retire.ts': { etat: 'supprime', commit: suppression, date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
+      'neuf.ts': { etat: 'jamais' }
+    })
+  })
 })
