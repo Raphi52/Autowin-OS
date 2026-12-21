@@ -334,6 +334,25 @@ const RENVOI_DE_LECTURE = new RegExp(
 )
 
 /**
+ * Un paragraphe OUVERT par « Localisation de départ : » (ou « Localisation : », « Point de départ : »)
+ * situe l'enquête : ses chemins disent où regarder d'abord, pas quoi modifier.
+ *
+ * Défaut vécu (2026-12-21, conv-3029, lot 1 du plan-1a31064e) : « Localisation de départ : le
+ * message est X.AccesRefuse (Serveur/Socle/EcransMain/AdressesCommandesWeb.cs:19), rendu par … »,
+ * puis « Trouve si le refus vient de ce contrôle ou des données du banc ; corrige à la cause ». La
+ * cause était dans les données, le contrôle cité devait rester tel quel. Le contrôle final a exigé
+ * sa modification et arrêté deux fois un travail fait et prouvé (13,68 $ puis 3,04 $). Le marqueur
+ * doit OUVRIR le paragraphe : « Corrige la localisation de départ calculée dans x.ts:12 » garde sa
+ * cible, et un chemin d'un autre paragraphe aussi.
+ */
+const PARAGRAPHE_DE_LOCALISATION =
+  /^\s*(?:[-*>]\s*)?(?:\*\*)?(?:localisation(?:\s+de\s+depart)?|point\s+de\s+depart|starting\s+point|where\s+to\s+look)(?:\*\*)?\s*:/i
+
+function dansUnParagrapheDeLocalisation(texte: string, index: number): boolean {
+  return PARAGRAPHE_DE_LOCALISATION.test(texte.slice(texte.lastIndexOf('\n', index - 1) + 1, index))
+}
+
+/**
  * « comme <Nom> (chemin:ligne) » : le chemin entre parenthèses situe le MODÈLE nommé juste avant.
  *
  * Défaut vécu (2026-12-10, conv-2440) : un fil chef refuse un lot en demandant « Mode et Message
@@ -515,6 +534,7 @@ export function ciblesNommees(
     if (NEGATED_MENTION_PREFIX.test(clauseBefore(texte, index))) continue
     if (MENTION_DE_REFERENCE.test(clauseAvantChemin(texte, index))) continue
     if (RENVOI_DE_LECTURE.test(clauseAvantChemin(texte, index))) continue
+    if (dansUnParagrapheDeLocalisation(texte, index)) continue
     if (MODELE_NOMME_EN_PARENTHESE.test(clauseAvantChemin(texte, index))) continue
     const avantParenthese = avantParentheseOuverte(texte, index)
     if (avantParenthese !== undefined && QUESTION_DE_LECTURE.test(avantParenthese)) continue
