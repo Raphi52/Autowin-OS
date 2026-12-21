@@ -35,16 +35,18 @@
  * `"phaseModel": { "build": { "model": "claude-sonnet-5-5", "advisorModel": "claude-opus-5-5" } }`
  * (même forme pour `clean`). Aucun écran ne le règle encore. Absent = pas d'advisor (défaut).
  *
- * Table COPIÉE de https://code.claude.com/docs/en/advisor (« Choose an advisor model », lue le
- * 2026-10-22, CLI installé 2.1.308) — jamais réécrite de mémoire :
+ * Table COPIÉE de https://code.claude.com/docs/en/advisor (« Choose an advisor model », relue le
+ * 2026-12-21, CLI installé 2.1.354) — jamais réécrite de mémoire :
  *   Haiku 4.5 / Sonnet 4.6   → Fable, Opus, Sonnet, Haiku 5.5
  *   Opus 4.6                 → Fable, Opus, Sonnet 5 ou plus, Haiku 5.5
  *   Sonnet 5 / Haiku 5.5     → Fable, Opus 4.7 ou plus, Sonnet 5 ou plus, Haiku 5.5
- *   Opus 4.7 / Opus 4.8      → Fable, Opus 4.7 ou plus, Sonnet 5.5
- *   Sonnet 5.5               → Fable, Opus 5 ou plus, Sonnet 5.5
- *   Opus 5 / Opus 5.5        → Fable, Opus 5 ou plus
- *   Fable 5                  → Fable 5.1 ou Fable 5
- *   Fable 5.1                → Fable 5.1
+ *   Opus 4.7 / Opus 4.8      → Fable, Opus 4.7 ou plus, Sonnet 5.5 ou plus
+ *   Sonnet 5.5               → Fable, Opus 5 ou plus, Sonnet 5.5 ou plus
+ *   Sonnet 5.6               → Fable, Opus 5 ou plus, Sonnet 5.6
+ *   Opus 5 ou plus           → Fable, Opus 5 ou plus
+ *   Fable 5                  → Fable 5.2, Fable 5.1 ou Fable 5
+ *   Fable 5.1                → Fable 5.2 ou Fable 5.1
+ *   Fable 5.2                → Fable 5.2
  * Haiku 4.5 peut appeler un advisor mais ne peut pas en être un.
  *
  * Un ALIAS de famille (`opus`, `sonnet`, `fable`) prend la version par défaut du CLI, qui avance à
@@ -122,35 +124,41 @@ const TABLE_ACCORDS: readonly LigneAccord[] = [
   {
     libelle: 'Opus 4.7 ou Opus 4.8',
     principal: est('opus', 47, 48),
-    advisors: [
-      { famille: 'fable' },
-      { famille: 'opus', min: 47 },
-      { famille: 'sonnet', exactes: [55] }
-    ]
+    advisors: [{ famille: 'fable' }, { famille: 'opus', min: 47 }, { famille: 'sonnet', min: 55 }]
   },
   {
     libelle: 'Sonnet 5.5',
     principal: est('sonnet', 55),
+    advisors: [{ famille: 'fable' }, { famille: 'opus', min: 50 }, { famille: 'sonnet', min: 55 }]
+  },
+  {
+    libelle: 'Sonnet 5.6',
+    principal: est('sonnet', 56),
     advisors: [
       { famille: 'fable' },
       { famille: 'opus', min: 50 },
-      { famille: 'sonnet', exactes: [55] }
+      { famille: 'sonnet', exactes: [56] }
     ]
   },
   {
-    libelle: 'Opus 5 ou Opus 5.5',
-    principal: est('opus', 50, 55),
+    libelle: 'Opus 5, Opus 5.5 ou plus récent',
+    principal: (m) => m.famille === 'opus' && m.version !== undefined && m.version >= 50,
     advisors: [{ famille: 'fable' }, { famille: 'opus', min: 50 }]
   },
   {
     libelle: 'Fable 5',
     principal: est('fable', 50),
-    advisors: [{ famille: 'fable', exactes: [50, 51] }]
+    advisors: [{ famille: 'fable', exactes: [50, 51, 52] }]
   },
   {
     libelle: 'Fable 5.1',
     principal: est('fable', 51),
-    advisors: [{ famille: 'fable', exactes: [51] }]
+    advisors: [{ famille: 'fable', exactes: [51, 52] }]
+  },
+  {
+    libelle: 'Fable 5.2',
+    principal: est('fable', 52),
+    advisors: [{ famille: 'fable', exactes: [52] }]
   }
 ]
 

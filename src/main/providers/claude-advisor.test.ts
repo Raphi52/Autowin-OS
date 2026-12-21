@@ -41,6 +41,20 @@ describe('advisorAccepte — table de la documentation Claude Code', () => {
     expect(advisorAccepte('claude-fable-5-1', 'claude-fable-5').accepte).toBe(false)
   })
 
+  it('modèles 5.6 et Fable 5.2 (table relue le 2026-12-21)', () => {
+    expect(advisorAccepte('claude-opus-5-6', 'claude-opus-5-6').accepte).toBe(true)
+    expect(advisorAccepte('claude-opus-5-6', 'claude-sonnet-5-6').accepte).toBe(false)
+    expect(advisorAccepte('claude-sonnet-5-6', 'claude-opus-5-6').accepte).toBe(true)
+    expect(advisorAccepte('claude-sonnet-5-6', 'claude-sonnet-5-6').accepte).toBe(true)
+    expect(advisorAccepte('claude-sonnet-5-6', 'claude-sonnet-5-5').accepte).toBe(false)
+    expect(advisorAccepte('claude-sonnet-5-5', 'claude-sonnet-5-6').accepte).toBe(true)
+    expect(advisorAccepte('claude-opus-4-8', 'claude-sonnet-5-6').accepte).toBe(true)
+    expect(advisorAccepte('claude-fable-5', 'claude-fable-5-2').accepte).toBe(true)
+    expect(advisorAccepte('claude-fable-5-1', 'claude-fable-5-2').accepte).toBe(true)
+    expect(advisorAccepte('claude-fable-5-2', 'claude-fable-5-2').accepte).toBe(true)
+    expect(advisorAccepte('claude-fable-5-2', 'claude-fable-5-1').accepte).toBe(false)
+  })
+
   it('Haiku 4.5 accepte un alias de famille non versionné ; Haiku 4.5 ne peut pas être advisor', () => {
     expect(advisorAccepte('claude-haiku-4-5-20251001', 'opus').accepte).toBe(true)
     expect(advisorAccepte('claude-sonnet-4-6', 'claude-haiku-4-5').accepte).toBe(false)

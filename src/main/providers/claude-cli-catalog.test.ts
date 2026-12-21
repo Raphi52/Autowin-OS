@@ -49,16 +49,57 @@ describe('catalogue lu dans le binaire du CLI', () => {
     }
   })
 
+  it('lit un identifiant COLLE au texte suivant quand le binaire porte aussi son nom affiche', () => {
+    // Extraits REELS de Claude Code 2.1.354 (2026-12-21) : la table de chaines n'y a pas de separateur.
+    // Sonnet 5.5, Sonnet 5.6 et Haiku 5.5 n'y sont ecrits que colles : aucun n'etait propose.
+    const cli = fakeCli(
+      [
+        'cache_read_0_25claude-haiku-5-5claude-sonnet-5-5anthropic.claude-opus-4-1-20250805-v1:0',
+        'claude-sonnet-5[1m]claude-sonnet-5-6tier_8_40_cache_read_0_20',
+        'Haiku 5.5',
+        'Claude Sonnet 5.5',
+        'Sonnet 5.6'
+      ].join('\u0000')
+    )
+    try {
+      expect(scanClaudeCliModelIds(cli.path)).toEqual([
+        'claude-haiku-5-5',
+        'claude-sonnet-5',
+        'claude-sonnet-5-5',
+        'claude-sonnet-5-6'
+      ])
+    } finally {
+      cli.cleanup()
+    }
+  })
+
+  it('n’INVENTE pas de modele a partir d’un identifiant colle sans nom affiche', () => {
+    const cli = fakeCli(
+      [
+        'claude-opus-5-51m_context', // `claude-opus-5-5` suivi de `1m_context`, pas un Opus 5.51
+        'claude-sonnet-5-7zip', // prefixe `claude-sonnet-5-` suivi de `7zip`
+        'claude-opus-4-6-v1context', // variante interne, meme collee
+        'claude-opus-4-20250514claude-3-7-sonnet', // copie datee d'un modele deja nomme sans date
+        'Opus 4',
+        'Opus 5.5',
+        'Opus 4.6',
+        'Sonnet 5.6'
+      ].join('\u0000')
+    )
+    try {
+      expect(scanClaudeCliModelIds(cli.path)).toEqual([])
+    } finally {
+      cli.cleanup()
+    }
+  })
+
   it('trouve un identifiant a CHEVAL sur deux blocs de lecture', () => {
     // Le defaut que la lecture par blocs introduirait sans chevauchement : un modele manquerait selon
     // sa POSITION dans le fichier, donc de facon apparemment aleatoire. On remplit plus de 4 Mo pour
     // forcer une seconde lecture, en placant l'identifiant juste avant la frontiere.
     //
-    // Les guillemets ne sont pas decoratifs : un identifiant doit etre DELIMITE pour etre reconnu.
-    // Coller des lettres juste apres (`claude-opus-5yyy`) le rend intrinsequement indistinguable d'un
-    // id plus long — aucun scanner ne peut trancher, et deviner serait pire que ne rien rendre. Dans le
-    // vrai binaire les ids vivent dans du JSON empaquete, donc toujours entre guillemets : c'est ce qui
-    // a permis d'en extraire 24 lors de la mesure reelle du 2026-07-30.
+    // Les guillemets DELIMITENT l'identifiant : colle a des lettres (`claude-opus-5yyy`), il ne serait
+    // retenu que si le binaire portait aussi son nom affiche (test « COLLE » ci-dessus).
     const filler = 'x'.repeat(4 * 1024 * 1024 - 7)
     const cli = fakeCli(`${filler}"claude-opus-5"${'y'.repeat(1000)}`)
     try {

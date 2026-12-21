@@ -89,7 +89,22 @@ const OPENAI_LONG_ABOVE_TOKENS = 272_000
  * tombait sur le motif `haiku` à 1 $ / 5 $, d'où 0,0093225 $ estimés.
  */
 const MODEL_RATES: readonly ModelRate[] = [
-  // ── Claude — grille Anthropic relue le 2026-11-05 ──
+  // ── Claude — grille Anthropic relue le 2026-12-21 ──
+  // Fable 5.2 et Mythos 5.2 : 8 $ / 40 $, cache relu 0,20 $ = 0,025× (note 1 de la grille).
+  {
+    provider: CLAUDE,
+    match: 'fable-5-2',
+    inputPerMTok: 8,
+    outputPerMTok: 40,
+    cacheReadRatio: 0.025
+  },
+  {
+    provider: CLAUDE,
+    match: 'mythos-5-2',
+    inputPerMTok: 8,
+    outputPerMTok: 40,
+    cacheReadRatio: 0.025
+  },
   // Fable 5.1 et Mythos 5.1 : 10 $ / 50 $, cache relu 0,25 $ = 0,025× (note 1 de la grille).
   {
     provider: CLAUDE,
@@ -105,9 +120,18 @@ const MODEL_RATES: readonly ModelRate[] = [
     outputPerMTok: 50,
     cacheReadRatio: 0.025
   },
-  // Opus 5.5 : 4 $ / 20 $, cache relu 0,20 $ = 0,05× (note 2 de la grille).
+  // Opus 5.6 et 5.5 : 4 $ / 20 $, cache relu 0,20 $ = 0,05× (note 2 de la grille).
+  { provider: CLAUDE, match: 'opus-5-6', inputPerMTok: 4, outputPerMTok: 20, cacheReadRatio: 0.05 },
   { provider: CLAUDE, match: 'opus-5-5', inputPerMTok: 4, outputPerMTok: 20, cacheReadRatio: 0.05 },
-  // Sonnet 5.5 : 2 $ / 10 $, cache relu 0,10 $ = 0,05× (note 2). AVANT `sonnet-5`, qui l'attraperait.
+  // Sonnet 5.6 et 5.5 : 2 $ / 10 $, cache relu 0,10 $ = 0,05× (note 2). AVANT `sonnet-5`, qui les
+  // attraperait.
+  {
+    provider: CLAUDE,
+    match: 'sonnet-5-6',
+    inputPerMTok: 2,
+    outputPerMTok: 10,
+    cacheReadRatio: 0.05
+  },
   {
     provider: CLAUDE,
     match: 'sonnet-5-5',

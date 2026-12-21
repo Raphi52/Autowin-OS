@@ -28,7 +28,7 @@ export interface ModelAlias {
 export const CLAUDE_MODEL_RE =
   /^claude-(fable|haiku|opus|sonnet)-(\d+)(?:-(?!\d{8}$)(\d+))?(?:-(\d{8}))?$/
 
-const CLAUDE_FAMILIES = ['fable', 'haiku', 'opus', 'sonnet'] as const
+export const CLAUDE_FAMILIES = ['fable', 'haiku', 'opus', 'sonnet'] as const
 
 /**
  * Alias connus — dérivés MÉCANIQUEMENT des familles de la regex, pas figés par modèle.

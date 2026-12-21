@@ -239,6 +239,26 @@ describe('grille Anthropic relue le 2026-11-05 : une ligne par modèle exact', (
     expect(estimateCostUsd({ ...toutEnCache, model: 'claude-mythos-5' })).toBeCloseTo(1, 6)
   })
 
+  // Grille relue le 2026-12-21, jour de sortie d'Opus 5.6 et Sonnet 5.6. Sans ligne propre, Opus 5.6
+  // prenait 5 $ / 25 $, Fable 5.2 10 $ / 50 $, et Sonnet 5.6 relisait son cache deux fois trop cher.
+  it.each([
+    ['claude-opus-5-6', 4, 20, 0.2],
+    ['claude-sonnet-5-6', 2, 10, 0.1],
+    ['claude-fable-5-2', 8, 40, 0.2],
+    ['claude-mythos-5-2', 8, 40, 0.2]
+  ])('%s coûte %d $ / %d $ et relit son cache à %d $', (model, entree, sortie, cache) => {
+    const million = 1_000_000
+    expect(estimateCostUsd({ model, inputTokens: million, outputTokens: 0 })).toBeCloseTo(entree, 6)
+    expect(estimateCostUsd({ model, inputTokens: million, outputTokens: million })).toBeCloseTo(
+      entree + sortie,
+      6
+    )
+    expect(estimateCostUsd({ model, inputTokens: million, cacheReadTokens: million })).toBeCloseTo(
+      cache,
+      6
+    )
+  })
+
   /**
    * Haiku 5.5 se paie au PALIER de la requête : au-delà de 100 000 tokens d'entrée (cache compris),
    * 0,50 $ / 2,50 $ au lieu de 0,10 $ / 0,50 $. Le seuil se juge requête par requête (grille,
