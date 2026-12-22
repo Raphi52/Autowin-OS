@@ -245,6 +245,60 @@ describe('cibleDEcritureDansLeDepot — le terminal', () => {
     })
   })
 
+  // Un fil devait commiter six fichiers finis, qui bloquaient l'entrée du travail d'un autre. Le contrôle
+  // l'a renvoyé dans une copie ouverte sur une photo contenant déjà ces fichiers : rien n'en sortait.
+  describe('ranger des fichiers nommés, déjà modifiés dans le dossier partagé', () => {
+    const modifies = new Set(
+      ['src/a.ts', 'src/b.css', 'src/neuf.ts'].map((f) => path.join(depot, f))
+    )
+    const juger = (shell: string): string | undefined =>
+      cibleDEcritureDansLeDepot(appel('Bash', { shell }), depot, {
+        ...io,
+        modifie: (c: string) => modifies.has(c)
+      })
+
+    it.each([
+      ['git commit -m "fix" -- src/a.ts'],
+      ['git commit -m "sans -a ni --amend" -- src/a.ts 2>&1 | tail -3'],
+      ['git -C . commit -qm "fix" -- src/a.ts src/b.css'],
+      ['git commit --file=/tmp/msg.txt -- src/a.ts'],
+      ['F="src/a.ts src/b.css"\ngit commit -F /tmp/msg.txt -- $F; echo "exit $?"'],
+      ['cd src && git commit -m x -- a.ts'],
+      ['git add src/neuf.ts && git commit -m x -- src/neuf.ts']
+    ])('passe : %s', (shell) => {
+      expect(juger(shell)).toBeUndefined()
+    })
+
+    it.each([
+      ['aucun chemin nommé', 'git commit -m x'],
+      ['chemins sans `--`', 'git commit -m x src/a.ts'],
+      ['balayage', 'git commit -am x -- src/a.ts'],
+      ['index entier en plus', 'git commit -i -m x -- src/a.ts'],
+      ['historique réécrit', 'git commit --amend -m x -- src/a.ts'],
+      ['contrôles du commit sautés', 'git commit -n -m x -- src/a.ts'],
+      ['contrôles du commit sautés, forme longue', 'git commit --no-verify -m x -- src/a.ts'],
+      ['contrôles du commit débranchés', 'git -c core.hooksPath=/tmp commit -m x -- src/a.ts'],
+      ['tout le dépôt', 'git commit -m x -- .'],
+      ['un dossier', 'git commit -m x -- src'],
+      ['un motif', "git commit -m x -- 'src/*.ts'"],
+      ['un chemin magique de git', 'git commit -m x -- :/src/a.ts'],
+      ['une variable inconnue', 'git commit -m x -- $AILLEURS'],
+      ['un fichier sans modification ici', 'git commit -m x -- src/propre.ts'],
+      ['un seul des deux modifié', 'git commit -m x -- src/a.ts src/propre.ts'],
+      ['ajout de tout', 'git add -A'],
+      ['ajout du dossier courant', 'git add .'],
+      ['ajout sans chemin', 'git add']
+    ])('reste une écriture dans le code — %s', (_cas, shell) => {
+      expect(juger(shell)).toBe(depot)
+    })
+
+    it('ce qui suit le commit dans la même commande est toujours lu', () => {
+      expect(juger('git commit -m x -- src/a.ts && rm src/b.css')).toBe(
+        path.join(depot, 'src/b.css')
+      )
+    })
+  })
+
   it('une commande enveloppée (`bash -lc`, `powershell -Command`, `cmd /c`) est lue de l’intérieur', () => {
     expect(cible(appel('Bash', { shell: 'bash -lc "echo x > src/b.ts"' }))).toBe(
       path.join(depot, 'src/b.ts')

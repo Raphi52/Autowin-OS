@@ -1,9 +1,18 @@
+import * as cp from 'node:child_process'
 import { spawn, spawnSync } from 'node:child_process'
+import * as fs from 'node:fs'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import * as path from 'node:path'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import {
+  cibleDEcritureDansLeDepot,
+  copieAvantLEcriture,
+  copieAvantLEcritureSurDisque
+} from '../../shared/copie-a-la-demande'
 import { scriptHookGardes } from '../../shared/garde-git-destructeur'
+import { decouperHeredocs } from '../../shared/heredocs'
 import { refusReglageProd } from '../prod/prod-run-guard'
 import { armerCopieALaDemande, inscrireCopieALaDemande } from './copie-a-la-demande-app'
 
@@ -49,6 +58,22 @@ function banc(conversationId: string) {
       enfant.stdin.end(JSON.stringify({ cwd: depot, ...entree }))
     })
   return { depot, copie, lancement, controle, ouvertures: () => ouvertures }
+}
+
+/** `src/a.ts`, `src/b.ts` et `src/propre.ts` commités : ce qui change ensuite est du travail en attente. */
+function commiterLaBase(depot: string): void {
+  writeFileSync(join(depot, 'src', 'b.ts'), 'export const b = 1\n', 'utf8')
+  writeFileSync(join(depot, 'src', 'propre.ts'), 'export const p = 1\n', 'utf8')
+  for (const args of [
+    ['add', '.'],
+    ['commit', '-qm', 'base']
+  ]) {
+    const r = spawnSync('git', ['-c', 'user.email=banc@local', '-c', 'user.name=banc', ...args], {
+      cwd: depot,
+      encoding: 'utf8'
+    })
+    if (r.status !== 0) throw new Error(`git ${args[0]} : ${r.stderr}`)
+  }
 }
 
 const refus = (sortie: string): string | undefined =>
@@ -111,6 +136,34 @@ describe('le contrôle ouvre la copie juste avant la première écriture', () =>
     expect(b.ouvertures()).toBe(1)
   })
 
+  // Rejeu du refus reçu par un fil à qui l'on demandait de commiter ses fichiers finis : même forme de
+  // commande, vrai dépôt git. Le contrôle doit la laisser passer, sans ouvrir de copie.
+  it('commiter des fichiers nommés, modifiés avant le tour, passe sans ouvrir de copie', async () => {
+    const b = banc('conv-W')
+    commiterLaBase(b.depot)
+    writeFileSync(join(b.depot, 'src', 'a.ts'), 'export const a = 2\n', 'utf8')
+    writeFileSync(join(b.depot, 'src', 'b.ts'), 'export const b = 2\n', 'utf8')
+    nettoyer.push(
+      await armerCopieALaDemande({
+        dossier: b.lancement,
+        conversationId: 'conv-W',
+        cwd: b.depot,
+        intervalleMs: 20
+      })
+    )
+    const juger = async (command: string): Promise<string | undefined> =>
+      refus(await b.controle({ tool_name: 'Bash', tool_input: { command } }))
+    expect(
+      await juger(
+        'cat > "$TEMP/msg.txt" <<\'E\'\nfix: l\'espace "de trop" (essai)\n\n- rien -a\nE\n' +
+          'F="src/a.ts src/b.ts"\ngit commit -F "$(cygpath -m "$TEMP/msg.txt")" -- $F; echo "exit $?"'
+      )
+    ).toBeUndefined()
+    expect(b.ouvertures()).toBe(0)
+    expect(await juger('git commit -am x')).toContain(b.copie)
+    expect(b.ouvertures()).toBe(1)
+  })
+
   it('un second lancement du même tour connaît déjà la copie : aucune nouvelle ouverture', async () => {
     const b = banc('conv-U')
     nettoyer.push(
@@ -141,5 +194,47 @@ describe('le contrôle ouvre la copie juste avant la première écriture', () =>
       await armerCopieALaDemande({ dossier: b.lancement, conversationId: 'conv-V', cwd: b.copie })
     )
     expect(existsSync(join(b.lancement, 'copie-a-la-demande.json'))).toBe(false)
+  })
+})
+
+/*
+ * CE QUE GIT DIT D'UN FICHIER NOMMÉ. Le même contrôle, sans processus à lancer : la copie est déjà
+ * ouverte, seul le vrai git répond.
+ */
+describe('ranger un fichier déjà modifié : la réponse vient du vrai git', () => {
+  it('un fichier modifié, neuf ou supprimé se range ; un fichier propre ou un dossier, non', () => {
+    const { depot, copie, lancement } = banc('conv-X')
+    commiterLaBase(depot)
+    writeFileSync(join(depot, 'src', 'a.ts'), 'export const a = 2\n', 'utf8')
+    writeFileSync(join(depot, 'src', 'né ici.ts'), 'export const n = 1\n', 'utf8')
+    mkdirSync(join(depot, 'neuf'))
+    writeFileSync(join(depot, 'neuf', 'c.ts'), 'export const c = 1\n', 'utf8')
+    rmSync(join(depot, 'src', 'b.ts'))
+    const reponse = join(lancement, 'copie-ouverte.json')
+    writeFileSync(reponse, JSON.stringify({ ok: true, chemin: copie }), 'utf8')
+    const juger = (shell: string): string | undefined =>
+      copieAvantLEcritureSurDisque(
+        [{ outil: 'Bash', chemin: '', shell, cwd: depot }],
+        { depot, demande: join(lancement, 'copie-demandee.json'), reponse },
+        { fs, path, cp, decoupeHeredocs: decouperHeredocs },
+        cibleDEcritureDansLeDepot,
+        copieAvantLEcriture
+      )
+    for (const passe of [
+      'git commit -m x -- src/a.ts src/b.ts',
+      'git add "src/né ici.ts" && git commit -m x -- "src/né ici.ts"',
+      'cd neuf && git add c.ts'
+    ])
+      expect(juger(passe), passe).toBeUndefined()
+    for (const renvoye of [
+      'git commit -m x -- src/propre.ts',
+      'git commit -m x -- src/a.ts src/propre.ts',
+      'git commit -m x -- src/absent.ts',
+      // Un dossier, même s'il ne contient qu'une seule modification.
+      'git commit -m x -- src',
+      'git add neuf',
+      'git add neuf/'
+    ])
+      expect(juger(renvoye), renvoye).toContain(copie)
   })
 })

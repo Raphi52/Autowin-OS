@@ -60,6 +60,11 @@ export interface IoCibleDuDepot {
    * dossier absent échoue, et ce qui suit un `;` tourne là où l'on était (voir `analyser`).
    */
   existe?: (chemin: string) => boolean
+  /**
+   * Vrai si ce FICHIER (jamais un dossier) porte une modification non commitée dans le dépôt, fichier
+   * neuf compris. Absent : aucun commit n'est reconnu comme un simple rangement (`rangeDejaModifie`).
+   */
+  modifie?: (chemin: string) => boolean
 }
 
 /**
@@ -209,6 +214,59 @@ export function cibleDEcritureDansLeDepot(
     const prefixe = t.slice(0, coupe).replace(/[^\\/]*$/, '')
     const dossier = prefixe ? versChemin(prefixe, base) : base
     return dossier && dansLeCode(dossier) ? dossier : undefined
+  }
+
+  /**
+   * Vrai pour un `git commit … -- <fichiers>`, ou le `git add <fichiers>` qui le prépare, quand CHAQUE
+   * fichier est déjà modifié dans le dossier partagé. Ce geste n'écrit rien dans le code, et la copie
+   * ne peut pas le faire à sa place : elle s'ouvre sur une photo qui contient déjà ce travail, il n'en
+   * sortirait rien, et le fichier resterait modifié, donc fermé aux autres fils.
+   *
+   * Listes FERMÉES d'options : un balayage (`-a`), une réécriture (`--amend`) ou un contrôle sauté
+   * (`-n`, `git -c core.hooksPath=…`) reste refusé. Un dossier aussi : la garde des fichiers réservés
+   * par un autre fil (`refusCommitReserve`) ne reconnaît que des fichiers nommés un par un.
+   */
+  function rangeDejaModifie(
+    sous: string,
+    avant: string[],
+    apres: string[],
+    ici: string | undefined
+  ): boolean {
+    const modifie = io.modifie
+    if (!modifie || ici === undefined) return false
+    // Avant la sous-commande, seulement des `-C <dossier lisible>`.
+    if (avant.some((a, k) => (k % 2 ? versChemin(a, depot) === undefined : a !== '-C')))
+      return false
+    let nommes: string[]
+    if (sous === 'add')
+      nommes = apres.filter((a) => !/^(--|-N|--intent-to-add|-v|--verbose)$/.test(a))
+    else if (sous === 'commit') {
+      const coupe = apres.indexOf('--')
+      if (coupe < 0) return false
+      for (let k = 0; k < coupe; k++) {
+        if (/^(-[qsv]*[mF]|--(message|file|author|date|trailer))$/.test(apres[k])) k++
+        else if (
+          !/^(-[qsv]+|-[qsv]*[mF][^]+|--(quiet|verbose|signoff|only)|--(message|file|author|date|trailer)=[^]*)$/.test(
+            apres[k]
+          )
+        )
+          return false
+      }
+      nommes = apres.slice(coupe + 1)
+    } else return false
+    // `-- $F` après `F="a.ts b.ts"` : le shell en fait plusieurs mots.
+    const fichiers = nommes.flatMap((n) => {
+      const lu = remplacer(n, ici, variables)
+      return lu === n ? [n] : lu.split(/\s+/).filter(Boolean)
+    })
+    return (
+      fichiers.length > 0 &&
+      fichiers.every((f) => {
+        // `:/x`, `:!x` : la syntaxe de motifs de git, pas un nom de fichier.
+        const abs = f.startsWith(':') ? undefined : versChemin(f, ici)
+        return abs !== undefined && modifie(abs)
+      })
+    )
   }
 
   /**
@@ -537,6 +595,7 @@ export function cibleDEcritureDansLeDepot(
           sous &&
           GIT_ECRIT.has(sous) &&
           !rattrape &&
+          !rangeDejaModifie(sous, args.slice(0, i), args.slice(i + 1), ici) &&
           !(sous === 'stash' && /^(list|show)$/.test(suite[0] ?? ''))
         )
           absolus.push(ici)
@@ -658,8 +717,8 @@ export interface ModulesDuControle {
     spawnSync: (
       commande: string,
       args: string[],
-      options: { timeout: number; windowsHide: boolean }
-    ) => { status: number | null }
+      options: { timeout: number; windowsHide: boolean; encoding?: 'utf8' }
+    ) => { status: number | null; stdout?: unknown }
   }
 }
 
@@ -694,6 +753,32 @@ export function copieAvantLEcritureSurDisque(
           windowsHide: true
         })
         return r.status === 0 ? true : r.status === 1 ? false : undefined
+      },
+      modifie: (c: string): boolean => {
+        const r = cp.spawnSync(
+          'git',
+          [
+            '--no-optional-locks',
+            '--literal-pathspecs',
+            '-C',
+            conf.depot,
+            'status',
+            '--porcelain',
+            '-z',
+            '--',
+            c
+          ],
+          { timeout: 5000, windowsHide: true, encoding: 'utf8' }
+        )
+        // `XY <chemin>\0` : pour un dossier, git nomme ce qu'il contient, ou le rend avec un `/` final.
+        const vus =
+          r.status === 0
+            ? String(r.stdout ?? '')
+                .split('\0')
+                .filter(Boolean)
+            : []
+        const nom = path.relative(conf.depot, c).replace(/\\/g, '/')
+        return vus.length === 1 && vus[0].slice(3) === nom
       },
       decoupeHeredocs,
       // Disque illisible : on suppose le `cd` réussi, comme avant cette vérification.
