@@ -133,7 +133,7 @@ describe('carrousel /draft : ce que le fil affiche', () => {
     expect(() => carrouselDraft(spec)).toThrow(/proposition 2/)
     expect(
       verifierPropositions({ titre: 't', propositions: [propositions(1).propositions[0]] })
-    ).toEqual(['« propositions » : de 2 à 10 attendues'])
+    ).toEqual(['« propositions » : de 2 à 18 attendues'])
   })
 
   it('échappe le texte des noms et livre un bloc clôturé prêt à recopier', () => {

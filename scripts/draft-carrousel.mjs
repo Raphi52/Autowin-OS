@@ -56,8 +56,8 @@
  *     « Implémenter la N · nom » suivent la proposition affichée (modèles `boutons`, `{n}`/`{nom}`),
  *     « Aucune : propose N autres directions » est fixe (`boutonsFixes`). Un clic envoie le libellé ;
  *     le bouton n'est actif qu'une fois le tour fini, et se ferme une fois envoyé ;
- *   - 2 à 10 propositions (6 pour un tour /draft) ; `nom` et `resume` en texte, `html` = la
- *     maquette seule, SANS `<input>`, `<label>`, `<style>` ni `<script>` (le CSS va dans `css`) ;
+ *   - 2 à 18 propositions (6 pour un tour /draft ; au-delà, les vignettes vont par lignes de 6) ;
+ *     `nom` et `resume` en texte, `html` = la maquette seule, SANS `<input>`, `<label>`, `<style>` ni `<script>` (le CSS va dans `css`) ;
  *   - le `html` est RECOPIÉ dans sa vignette : préfixe tes classes (jamais `dkc-`), et un `id`
  *     (dégradé SVG) est renommé dans la copie pour ne pas exister en double.
  *   - « scene3d » (sujet en VOLUME, conv-318 : « le bloc 3d doit etre dans le bloc draft ») : le
@@ -119,6 +119,10 @@ export const TRANSITION = { duree: 0.45, courbe: 'cubic-bezier(.2,.8,.2,1)' }
 export const BOUTONS_PAR_DEFAUT = ['Affiner la {n} · {nom}', 'Implémenter la {n} · {nom}']
 
 const ECART_VIGNETTES = 6
+
+/** Trois lignes de vignettes (conv-3066 : 6 pistes gardées, puis 5 et 6 de plus, « met en 6 par ligne »). */
+const PROPOSITIONS_MAX = 18
+const VIGNETTES_PAR_LIGNE = 6
 
 /**
  * Au-delà, pas de Mixer : 2^n − n − 1 mélanges précalculés (57 pour 6, 1 013 pour 10), de deux liens
@@ -196,8 +200,12 @@ export function verifierPropositions(spec) {
     if (spec[cle] !== undefined)
       erreurs.push(`« ${cle} » en tête du JSON est ignoré : il se pose sur chaque proposition`)
   const propositions = spec.propositions
-  if (!Array.isArray(propositions) || propositions.length < 2 || propositions.length > 10) {
-    erreurs.push('« propositions » : de 2 à 10 attendues')
+  if (
+    !Array.isArray(propositions) ||
+    propositions.length < 2 ||
+    propositions.length > PROPOSITIONS_MAX
+  ) {
+    erreurs.push(`« propositions » : de 2 à ${PROPOSITIONS_MAX} attendues`)
     return erreurs
   }
   if (spec.mixer === true && propositions.length > MIXER_MAX && !propositionsAvecAxes(propositions))
@@ -285,6 +293,15 @@ ${pour((i) => `#dkm${i}:not(:checked)~.dkc-act .dkc-mxa>.dkc-y${i},#dkm${i}:chec
 #dkmix:not(:checked)~.dkc-act .dkc-mxo{display:inline}`
 }
 
+/** La barre sous la bande, dont le trait suit la vignette choisie : elle n'a de sens que sur UNE ligne. */
+function styleIndex(n, pour) {
+  return `.dkc-ibar{flex:0 0 100%;height:2px;margin-top:2px;border-radius:2px;background-image:linear-gradient(var(--dk-gris),var(--dk-gris))}
+#dkall:checked~.dkc-ibar{display:none}
+#dkall:not(:checked)~.dkc-ibar{display:block}
+.dkc-ind{display:block;width:calc((100% - ${(n - 1) * ECART_VIGNETTES}px) / ${n});height:2px;border-radius:2px;background-image:var(--dk-degrade);transition:transform ${TRANSITION.duree}s ${TRANSITION.courbe}}
+${pour((i) => (i > 1 ? `#dkp${i}:checked~.dkc-ibar .dkc-ind{transform:translateX(calc(${(i - 1) * 100}% + ${(i - 1) * ECART_VIGNETTES}px))}` : ''))}`
+}
+
 // fix-ok: conv-1338 — à 10 propositions, la bande de vignettes débordait de 108 px à 560 px de large
 // (html-interactif-apercu.mjs, code 5) : une page n'a pas le filtre du fil qui borne chaque élément,
 // d'où le `min-width:0` de `.dkc-film`. Les autres passes sur ce fichier branchent les axes.
@@ -300,6 +317,10 @@ function feuilleDeStyle(n, cssPropositions, avecScene = false, avecMixer = false
   const rangs = Array.from({ length: n }, (_, i) => i + 1)
   const pour = (f) => rangs.map(f).filter(Boolean).join('\n')
   const mouvement = `transform ${D} ${E},opacity ${D} ${E}`
+  const bande =
+    n > VIGNETTES_PAR_LIGNE
+      ? `display:grid;grid-template-columns:repeat(${VIGNETTES_PAR_LIGNE},minmax(0,1fr))`
+      : 'display:flex;flex-wrap:nowrap'
   return `
 .dkc-w{--dk-texte:var(--text,#ece8f7);--dk-dim:var(--text-dim,#b9b2d4);--dk-pale:var(--text-faint,#8f89ad);--dk-fond:var(--bg-0,#0a0a0a);--dk-bleu:var(--violet,#3c6eeb);--dk-rose:var(--rose,#e63ca0);--dk-degrade:var(--nv-degrade,linear-gradient(135deg,#3c6eeb,#e63ca0));--dk-plaque:color-mix(in srgb,var(--dk-texte) 9%,var(--dk-fond));--dk-gris:color-mix(in srgb,var(--dk-texte) 14%,var(--dk-fond));--dk-gris-clair:color-mix(in srgb,var(--dk-texte) 21%,var(--dk-fond));--dk-nacre:linear-gradient(100deg,var(--dk-bleu) 0%,var(--dk-rose) 30%,#d9d9d9 55%,#ff8cc8 78%,var(--dk-bleu) 100%);font:14px/1.5 var(--font,'Segoe UI',system-ui,sans-serif);color:var(--dk-texte)}
 .dkc-hd{font:600 11px/1.3 var(--mono,ui-monospace,Consolas,monospace);letter-spacing:.09em;text-transform:uppercase;color:var(--dk-texte);margin:0 0 4px}
@@ -340,7 +361,7 @@ ${pour((i) => (i < n ? `#dkp${i}:checked~.dkc-stg .dkc-s${i}~.dkc-sl{transform:t
 .dkc-nm{color:var(--dk-texte);font-size:15px;font-weight:600}
 .dkc-sd{color:var(--dk-dim);font-size:12.5px}
 .dkc-mq{display:block}
-.dkc-film{flex:0 0 100%;min-width:0;display:flex;flex-wrap:nowrap;gap:${ECART_VIGNETTES}px;margin-top:12px}
+.dkc-film{flex:0 0 100%;min-width:0;${bande};gap:${ECART_VIGNETTES}px;margin-top:12px}
 .dkc-th{flex:1 1 0;min-width:0;display:flex;flex-direction:column;flex-wrap:nowrap;gap:5px;padding:0 0 4px;box-sizing:border-box;border:1px solid transparent;border-radius:12px;color:var(--dk-pale);opacity:.65;transition:opacity .2s}
 .dkc-th:hover{opacity:1}
 .dkc-mini{display:block;height:46px;overflow:hidden;border-radius:10px;border:1px solid transparent;background:linear-gradient(var(--dk-gris),var(--dk-gris)) padding-box,linear-gradient(var(--dk-gris),var(--dk-gris)) border-box}
@@ -357,11 +378,7 @@ ${pour((i) => `#dkp${i}:checked~.dkc-film .dkc-t${i} .dkc-mini{background:linear
 #dkall:checked~.dkc-film .dkc-thd{display:block}
 ${pour((i) => `#dkp${i}:checked~#dkall:checked~.dkc-film .dkc-t${i}{background:linear-gradient(var(--dk-gris-clair),var(--dk-gris-clair)) padding-box,var(--dk-nacre) border-box}`)}
 @media (max-width:600px){#dkall:checked~.dkc-film{grid-template-columns:repeat(2,minmax(0,1fr))}.dkc-stg{column-gap:6px}.dkc-fc{width:32px;height:32px}}
-.dkc-ibar{flex:0 0 100%;height:2px;margin-top:2px;border-radius:2px;background-image:linear-gradient(var(--dk-gris),var(--dk-gris))}
-#dkall:checked~.dkc-ibar{display:none}
-#dkall:not(:checked)~.dkc-ibar{display:block}
-.dkc-ind{display:block;width:calc((100% - ${(n - 1) * ECART_VIGNETTES}px) / ${n});height:2px;border-radius:2px;background-image:var(--dk-degrade);transition:transform ${D} ${E}}
-${pour((i) => (i > 1 ? `#dkp${i}:checked~.dkc-ibar .dkc-ind{transform:translateX(calc(${(i - 1) * 100}% + ${(i - 1) * ECART_VIGNETTES}px))}` : ''))}
+${n > VIGNETTES_PAR_LIGNE ? '' : styleIndex(n, pour)}
 .dkc-act{flex:0 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line,rgba(255,255,255,.11))}
 .dkc-ac{display:none;flex-wrap:wrap;gap:8px}
 ${pour((i) => `#dkp${i}:checked~.dkc-act .dkc-a${i}{display:inline-flex}`)}
@@ -504,7 +521,7 @@ ${spec.intro ? `<div class="dkc-intro">${spec.intro}</div>\n` : ''}<div class="d
 ${navigation}
 ${scene}
 ${spec.reglages ? `${panneauReglages(spec.reglages)}\n` : ''}${vignettes}
-${propositionsAvecCalques(spec.propositions) ? `${panneauCalques(P)}\n` : ''}<div class="dkc-ibar"><span class="dkc-ind"></span></div>
+${propositionsAvecCalques(spec.propositions) ? `${panneauCalques(P)}\n` : ''}${n > VIGNETTES_PAR_LIGNE ? '' : '<div class="dkc-ibar"><span class="dkc-ind"></span></div>'}
 ${casesMixer}${avecAxes ? `${panneauAxes(P)}\n` : ''}${actions}
 ${interrupteur}
 </div>

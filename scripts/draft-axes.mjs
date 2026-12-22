@@ -56,7 +56,7 @@ export function verifierAxes(propositions) {
 
 /**
  * Le panneau, replié par défaut comme le Mixer. Deux rangées de cases numérotées plutôt que deux
- * cases sous chaque vignette : à 10 propositions, une vignette fait 50 px, « Fonctionnement » n'y
+ * cases sous chaque vignette : sur une bande de 10, une vignette faisait 50 px, « Fonctionnement » n'y
  * tient pas. Le numéro est celui de la vignette.
  */
 export function panneauAxes(propositions) {

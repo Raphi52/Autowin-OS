@@ -88,8 +88,9 @@ describe('verifierPropositions : les axes', () => {
     )
   })
 
-  it('11 propositions : refus inchangé', () => {
-    expect(verifierPropositions(spec(11)).join(' ')).toContain('de 2 à 10')
+  it('18 propositions : acceptées ; 19 : refus', () => {
+    expect(verifierPropositions(spec(18))).toEqual([])
+    expect(verifierPropositions(spec(19)).join(' ')).toContain('de 2 à 18')
   })
 })
 
@@ -144,6 +145,18 @@ describe('le carrousel avec des axes', () => {
   // propositions, la bande de vignettes débordait de 108 px à 560 px de large (mesuré, code 5).
   it('dans une page, la bande de vignettes reste bornée à sa colonne', () => {
     expect(carrouselDraft(spec(10))).toMatch(/\.dkc-film\{[^}]*min-width:0/u)
+  })
+
+  // conv-3066 (« met en 6 par ligne ») : au-delà de 6, les vignettes passent à la ligne au lieu de se
+  // serrer sur une seule bande, et la barre d'index d'une bande unique s'efface.
+  it('au-delà de 6, les vignettes vont par lignes de 6, sans barre d’index', () => {
+    const film = (n) => /\.dkc-film\{[^}]*\}/u.exec(carrouselDraft(spec(n)))[0]
+    expect(film(11)).toContain('grid-template-columns:repeat(6,minmax(0,1fr))')
+    expect(film(11)).toContain('min-width:0')
+    expect(carrouselDraft(spec(11))).not.toContain('dkc-ibar')
+    // Jumeau : à 6, rien ne bouge.
+    expect(film(6)).toContain('display:flex')
+    expect(carrouselDraft(spec(6))).toContain('class="dkc-ibar"')
   })
 
   it('sans axes : le carrousel ne bouge pas, boutons précalculés compris', () => {
