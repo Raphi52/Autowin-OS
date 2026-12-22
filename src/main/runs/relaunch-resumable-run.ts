@@ -404,7 +404,7 @@ export function creerRelanceDeRunReprenable(
             // l'interface qui relit le fichier en recevant l'étape la trouve déjà.
             if (resumedRunFile) saveConvRunTrace(resumedRunFile.path, resumedSteps)
             if (resumedRunFile && step.bascule && step.detail) {
-              noterAuJournal(resumedRunFile.path, step.detail)
+              void noterAuJournal(resumedRunFile.path, step.detail)
             }
             broadcast({ type: 'orchestrate-step', convId: conversationId, step })
             persistOrchestrationStep(
@@ -594,7 +594,7 @@ export function creerRelanceDeRunReprenable(
         const deliveryStatus = result.gateBlocked || !result.valid ? 'red' : 'green'
         if (resumedRunFile) {
           saveConvRunTrace(resumedRunFile.path, resumedSteps)
-          populateConvRunSections(
+          await populateConvRunSections(
             resumedRunFile.path,
             phasesAvecJuge(result.phaseOutputs, result.judgeText),
             { publishedCommitSha: resumedPublishedSha }
@@ -603,7 +603,7 @@ export function creerRelanceDeRunReprenable(
             resumedTerminalLifecycle && resumedTerminalLifecycle.closure.status !== 'open'
               ? statutDuRunMd(resumedTerminalLifecycle.closure)
               : deliveryStatus
-          closeConvRun(
+          await closeConvRun(
             resumedRunFile.path,
             closureStatus,
             result.gateBlocked
@@ -640,7 +640,7 @@ export function creerRelanceDeRunReprenable(
           // Le travail est entré : la fiche du run se ferme en vert, sinon elle garde le « Reprise
           // en échec » de la tentative précédente et le tableau affiche un rouge faux.
           if (resumedRunFile) {
-            closeConvRun(resumedRunFile.path, 'green', dejaPublie)
+            await closeConvRun(resumedRunFile.path, 'green', dejaPublie)
             broadcast({ type: 'refresh', scope: 'workflows' })
           }
           broadcast({
@@ -697,7 +697,7 @@ export function creerRelanceDeRunReprenable(
         if (resumedRunFile) {
           saveConvRunTrace(resumedRunFile.path, resumedSteps)
           const interrompue = causeDInterruption(error, false)
-          closeConvRun(
+          await closeConvRun(
             resumedRunFile.path,
             interrompue ? 'interrupted' : 'red',
             `${interrompue ? 'Reprise interrompue' : 'Reprise en échec'}: ${message.slice(0, 120)}`

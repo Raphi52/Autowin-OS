@@ -43,10 +43,10 @@ describe('conv-runs — RUN.md par conversation (format autowin)', () => {
     expect(readFileSync(lecture, 'utf8')).not.toContain('- [ ]')
   })
 
-  it('noterAuJournal écrit dans le Journal du run, même si la demande cite un titre « Journal »', () => {
+  it('noterAuJournal écrit dans le Journal du run, même si la demande cite un titre « Journal »', async () => {
     const p = createConvRun('conv-9', 'Explique\n## Journal\nde bord', root, () => 1200)
-    noterAuJournal(p, 'Compte « A » vide\n(quota épuisé) → suite sur « B »')
-    closeConvRun(p, 'green', 'Juge: validé.')
+    await noterAuJournal(p, 'Compte « A » vide\n(quota épuisé) → suite sur « B »')
+    await closeConvRun(p, 'green', 'Juge: validé.')
     const journal = readFileSync(p, 'utf8')
       .split(/^## Journal$/m)
       .at(-1)!
@@ -57,12 +57,12 @@ describe('conv-runs — RUN.md par conversation (format autowin)', () => {
       'Orchestration lancée depuis la conversation conv-9.'
     ])
     // Au mieux : un RUN.md disparu ne casse pas le run.
-    expect(() => noterAuJournal(join(root, 'absent', 'RUN.md'), 'x')).not.toThrow()
+    await expect(noterAuJournal(join(root, 'absent', 'RUN.md'), 'x')).resolves.toBeUndefined()
   })
 
   it('closeConvRun preserve les quatre statuts, sans plus cocher de pseudo-DoD', async () => {
     const g = createConvRun('conv-9', 'tâche verte', root, () => 2000)
-    closeConvRun(g, 'green', 'Juge: validé.')
+    await closeConvRun(g, 'green', 'Juge: validé.')
     const green = (await listConvRuns('conv-9', [], root)).find((r) => r.path === g)!
     expect(green.summary.status).toBe('green')
     // Le cochage n'est jamais un pseudo-critère de verdict : une case dérivée ne se coche qu'avec
@@ -72,13 +72,13 @@ describe('conv-runs — RUN.md par conversation (format autowin)', () => {
     expect(green.summary.dodChecked).toBe(0)
 
     const r = createConvRun('conv-9', 'tâche rouge', root, () => 3000)
-    closeConvRun(r, 'red', 'Gate BLOQUÉ: défaut.')
+    await closeConvRun(r, 'red', 'Gate BLOQUÉ: défaut.')
     const red = (await listConvRuns('conv-9', [], root)).find((x) => x.path === r)!
     expect(red.summary.status).toBe('red')
     expect(readFileSync(r, 'utf8')).toContain('Gate BLOQUÉ')
 
     const d = createConvRun('conv-9', 'tâche dégradée', root, () => 3500)
-    closeConvRun(d, 'degraded-closed', 'Clôture dégradée assumée.')
+    await closeConvRun(d, 'degraded-closed', 'Clôture dégradée assumée.')
     const degraded = (await listConvRuns('conv-9', [], root)).find((x) => x.path === d)!
     expect(degraded.summary.status).toBe('degraded-closed')
     expect(degraded.summary.dodChecked).toBe(0)
@@ -86,14 +86,14 @@ describe('conv-runs — RUN.md par conversation (format autowin)', () => {
     // INTERROMPU (piste 4) : écrit tel quel et relu tel quel — sans lui dans la liste
     // de `parseRun`, il serait relu `unknown`, donc bloqué, exactement comme `red`.
     const i = createConvRun('conv-9', 'modifie le projet puis coupe', root, () => 3600)
-    closeConvRun(i, 'interrupted', 'Interrompu : arrêt demandé (Stop).')
+    await closeConvRun(i, 'interrupted', 'Interrompu : arrêt demandé (Stop).')
     const interrompu = (await listConvRuns('conv-9', [], root)).find((x) => x.path === i)!
     expect(interrompu.summary.status).toBe('interrupted')
     expect(interrompu.summary.dodChecked).toBeLessThan(interrompu.summary.dodTotal)
     expect(isBlocked(interrompu.summary)).toBe(false)
 
     const o = createConvRun('conv-9', 'tâche encore ouverte', root, () => 3750)
-    closeConvRun(o, 'open', 'Ne doit pas clore le RUN.')
+    await closeConvRun(o, 'open', 'Ne doit pas clore le RUN.')
     const open = (await listConvRuns('conv-9', [], root)).find((x) => x.path === o)!
     expect(open.summary.status).toBe('open')
     expect(open.summary.dodChecked).toBe(0)

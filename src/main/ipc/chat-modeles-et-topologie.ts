@@ -265,9 +265,9 @@ export function registerModelesEtTopologieIpc(ctx: ContexteIpcChat): void {
       execution ? { execution: { cwd: os.executionWorkspace, sandbox: 'read-only' } } : {}
     )
   })
-  ipcMain.handle('os:checkpointForks:list', (event) => {
+  ipcMain.handle('os:checkpointForks:list', async (event) => {
     assertTrustedRendererSender(event, 'Checkpoint forks')
-    return os.resumableOrchestrations().map((checkpoint) => ({
+    return (await os.resumableOrchestrationsHorsFil()).map((checkpoint) => ({
       id: checkpoint.runId,
       runId: checkpoint.runId,
       createdAt: new Date(checkpoint.updatedAt).toISOString(),
@@ -279,34 +279,37 @@ export function registerModelesEtTopologieIpc(ctx: ContexteIpcChat): void {
       state: checkpoint
     }))
   })
-  ipcMain.handle('os:checkpointFork:create', (event, checkpointId?: unknown, forkId?: unknown) => {
-    assertTrustedRendererSender(event, 'Checkpoint fork')
-    const safeForkId = guardString(forkId, 'forkId')
-    const checkpoints = os.resumableOrchestrations().map((checkpoint) => ({
-      id: checkpoint.runId,
-      runId: checkpoint.runId,
-      createdAt: new Date(checkpoint.updatedAt).toISOString(),
-      sourceSnapshot: {
-        workspaceId: os.executionWorkspace,
-        baseSha: checkpoint.runtimeSnapshot ? 'runtime-snapshot' : 'legacy-checkpoint',
-        contentHash: createHash('sha256').update(JSON.stringify(checkpoint)).digest('hex')
-      },
-      state: checkpoint
-    }))
-    const manifest = createCheckpointForkManifest(checkpoints, {
-      checkpointId: guardString(checkpointId, 'checkpointId'),
-      forkId: safeForkId,
-      createdAt: new Date().toISOString(),
-      deriveState: (state) => ({ ...state, runId: safeForkId })
-    })
-    os.persistCheckpointFork(structuredClone(manifest.branchState) as OrchestrationRunState, {
-      checkpointId: manifest.ancestor.checkpointId,
-      runId: manifest.ancestor.runId,
-      checkpointCreatedAt: manifest.ancestor.checkpointCreatedAt,
-      contentHash: manifest.sourceSnapshot.contentHash
-    })
-    return manifest
-  })
+  ipcMain.handle(
+    'os:checkpointFork:create',
+    async (event, checkpointId?: unknown, forkId?: unknown) => {
+      assertTrustedRendererSender(event, 'Checkpoint fork')
+      const safeForkId = guardString(forkId, 'forkId')
+      const checkpoints = (await os.resumableOrchestrationsHorsFil()).map((checkpoint) => ({
+        id: checkpoint.runId,
+        runId: checkpoint.runId,
+        createdAt: new Date(checkpoint.updatedAt).toISOString(),
+        sourceSnapshot: {
+          workspaceId: os.executionWorkspace,
+          baseSha: checkpoint.runtimeSnapshot ? 'runtime-snapshot' : 'legacy-checkpoint',
+          contentHash: createHash('sha256').update(JSON.stringify(checkpoint)).digest('hex')
+        },
+        state: checkpoint
+      }))
+      const manifest = createCheckpointForkManifest(checkpoints, {
+        checkpointId: guardString(checkpointId, 'checkpointId'),
+        forkId: safeForkId,
+        createdAt: new Date().toISOString(),
+        deriveState: (state) => ({ ...state, runId: safeForkId })
+      })
+      os.persistCheckpointFork(structuredClone(manifest.branchState) as OrchestrationRunState, {
+        checkpointId: manifest.ancestor.checkpointId,
+        runId: manifest.ancestor.runId,
+        checkpointCreatedAt: manifest.ancestor.checkpointCreatedAt,
+        contentHash: manifest.sourceSnapshot.contentHash
+      })
+      return manifest
+    }
+  )
   ipcMain.handle('os:shadowRoute:recommend', (event, phase?: unknown, champion?: unknown) => {
     assertTrustedRendererSender(event, 'Shadow router')
     const safePhase = guardString(phase, 'phase')

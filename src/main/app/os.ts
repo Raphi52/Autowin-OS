@@ -115,6 +115,7 @@ import {
   marquerCheckpointCoupeParQuota,
   loadOrchestrationState,
   loadOrchestrationStates,
+  loadOrchestrationStatesHorsFil,
   pickOrchestrationsToResume,
   pickOrchestrationToResume,
   pickAcquiredAnalysis,
@@ -1902,12 +1903,12 @@ export class AutowinOS {
    * reconnait pas, et run-66d6d5bdfc5a-1 part a 13:36:21.030 sur le MEME tour : `think` rejoue,
    * 1,94 $. Le tour est le signal fiable ; le texte de la tache ne l'est pas.
    */
-  liveOrchestrationForTurn(
+  async liveOrchestrationForTurn(
     conversationId: string | undefined,
     turnId: string | undefined
-  ): string | undefined {
+  ): Promise<string | undefined> {
     if (!conversationId || !turnId || this.liveOrchestrationRunIds.size === 0) return undefined
-    return loadOrchestrationStates(this.orchestrationStateRoot).find(
+    return (await loadOrchestrationStatesHorsFil(this.orchestrationStateRoot)).find(
       (state) =>
         this.liveOrchestrationRunIds.has(state.runId) &&
         state.conversationId === conversationId &&
@@ -1929,6 +1930,14 @@ export class AutowinOS {
     // L'horloge est passee ICI et nulle part ailleurs : elle ecarte les checkpoints perimes, qui
     // sinon rouvraient a chaque demarrage la conversation d'un run mort depuis des jours.
     return pickOrchestrationsToResume(loadOrchestrationStates(this.orchestrationStateRoot), nowMs)
+  }
+
+  /** Les mêmes, lus sans tenir la fenêtre : à prendre partout où l'appelant peut attendre. */
+  async resumableOrchestrationsHorsFil(nowMs = Date.now()): Promise<OrchestrationRunState[]> {
+    return pickOrchestrationsToResume(
+      await loadOrchestrationStatesHorsFil(this.orchestrationStateRoot),
+      nowMs
+    )
   }
 
   /** Ferme durablement les appels dont le PID a disparu, sans jamais les rejouer. */
@@ -2018,14 +2027,14 @@ export class AutowinOS {
    * reprise n'existait qu'au redemarrage de l'app : relancer depuis le chat repayait les phases deja
    * produites (constate le 2026-07-29). Lecture seule ; l'appelant decide.
    */
-  resumableOrchestrationForTask(
+  async resumableOrchestrationForTask(
     task: string,
     conversationId: string | undefined,
     nowMs = Date.now(),
     bindingOverride?: RoleBinding,
     runtimeSnapshot?: OrchestrationRuntimeSnapshot
-  ): OrchestrationRunState | null {
-    return pickResumeForTask(loadOrchestrationStates(this.orchestrationStateRoot), {
+  ): Promise<OrchestrationRunState | null> {
+    return pickResumeForTask(await loadOrchestrationStatesHorsFil(this.orchestrationStateRoot), {
       task,
       conversationId,
       nowMs,
@@ -2072,7 +2081,8 @@ export class AutowinOS {
     /** Tour et dossier du NOUVEAU run : `think` n'est repris que pour la même demande, à jour. */
     contexte: { turnId?: string; workspace?: string } = {}
   ): Promise<Array<{ phase: NodePhase; text: string; codeSha?: string }>> {
-    const acquis = pickAcquiredAnalysis(loadOrchestrationStates(this.orchestrationStateRoot), {
+    const etats = await loadOrchestrationStatesHorsFil(this.orchestrationStateRoot)
+    const acquis = pickAcquiredAnalysis(etats, {
       task,
       conversationId,
       nowMs,

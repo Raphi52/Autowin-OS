@@ -1,5 +1,5 @@
-import { readFileSync, writeFileSync } from 'node:fs'
 import type { OrchestrationStep } from '../orchestration/orchestrator'
+import { modifierLeRunMd } from './run-md-en-file'
 
 /**
  * LE PLAN DU BUILD, RELISIBLE DANS LE RUN.md (2026-10-22).
@@ -113,16 +113,20 @@ export function placerSectionPlan(md: string, section: string): string {
  * Pose ou rafraîchit la section du plan à partir des étapes du run. Sans découpage (tâche atomique,
  * plan de moins de 2 sous-tâches), rien n'est écrit. Au mieux : un RUN.md illisible ne casse pas le run.
  */
-export function mettreAJourPlanDuRun(runPath: string, steps: readonly OrchestrationStep[]): void {
+export async function mettreAJourPlanDuRun(
+  runPath: string,
+  steps: readonly OrchestrationStep[]
+): Promise<void> {
   const plan = [...steps]
     .reverse()
     .find((s) => s.role === 'decompose' && (s.plan?.length ?? 0) >= 2)?.plan
   if (!plan) return
+  // L'état se calcule MAINTENANT : les étapes continuent de s'ajouter pendant que le disque répond.
+  let section: string
   try {
-    const md = readFileSync(runPath, 'utf8')
-    const suivant = placerSectionPlan(md, sectionPlan(plan, etatsDesSousTaches(plan, steps)))
-    if (suivant !== md) writeFileSync(runPath, suivant, 'utf8')
+    section = sectionPlan(plan, etatsDesSousTaches(plan, steps))
   } catch {
-    /* au mieux, comme populateConvRunSections : le plan manque, le run continue */
+    return // Au mieux, comme populateConvRunSections : le plan manque, le run continue.
   }
+  await modifierLeRunMd(runPath, (md) => placerSectionPlan(md, section))
 }

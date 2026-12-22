@@ -49,7 +49,7 @@ describe('os:costBreakdown — chaine IPC complete', () => {
     // Exigence RENFORCEE : le handler doit reconcilier les DEUX journaux, sinon il sous-estime
     // le cout d'un facteur ~7 (mesure : 2,83 $ annonces contre ~20,70 $ reels).
     expect(main).toContain('costSamplesFrom(')
-    expect(main).toContain('loadConvActivity(')
+    expect(main).toContain('lireActiviteSansBloquer(')
     // Une dimension arbitraire venue du renderer ne doit pas etre passee telle quelle.
     expect(main).toContain('allowed.includes(')
   })

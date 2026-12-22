@@ -48,11 +48,11 @@ const VERDICT = `Verdict : DEFAUT
 - le compteur de defauts n est couvert par aucune assertion`
 
 describe('chaînon juge → RUN.md → mémoire inter-runs', () => {
-  it('le verdict du juge atterrit dans le RUN.md et ressort en findings pour le run suivant', () => {
+  it('le verdict du juge atterrit dans le RUN.md et ressort en findings pour le run suivant', async () => {
     const root = mkdtempSync(join(tmpdir(), 'memoire-juge-'))
     const chemin = ecrisRun(root, 'conv-1405', 'run-a-workspace', 'cadrer la mémoire inter-runs')
 
-    populateConvRunSections(
+    await populateConvRunSections(
       chemin,
       phasesAvecJuge([{ phase: 'build', text: '## Défauts\n- un défaut noté par le build' }], VERDICT)
     )
@@ -71,11 +71,11 @@ describe('chaînon juge → RUN.md → mémoire inter-runs', () => {
   // L'ENTRÉE QUI DOIT FAIRE ÉCHOUER UNE CORRECTION FAUSSE : un fix naïf du type
   // `[...phases, { phase: 'judge', text: judgeText ?? '' }]` fabriquerait une section juge VIDE.
   // Le run suivant hériterait alors d'un « verdict » inexistant — un faux souvenir.
-  it('sans verdict, aucune section juge fantôme n’est écrite ni mémorisée', () => {
+  it('sans verdict, aucune section juge fantôme n’est écrite ni mémorisée', async () => {
     const root = mkdtempSync(join(tmpdir(), 'memoire-juge-vide-'))
     const chemin = ecrisRun(root, 'conv-1405', 'run-b-workspace', 'run sans juge')
 
-    populateConvRunSections(chemin, phasesAvecJuge([{ phase: 'build', text: 'travail' }], '   '))
+    await populateConvRunSections(chemin, phasesAvecJuge([{ phase: 'build', text: 'travail' }], '   '))
 
     expect(readFileSync(chemin, 'utf8')).not.toContain('### phase judge')
     expect(memoireDesRunsPrecedents(root, 'conv-1405')).toHaveLength(0)

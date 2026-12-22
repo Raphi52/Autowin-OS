@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
 import { listConvRuns, deleteConvRun, loadConvRunTrace } from '../runs/conv-runs'
-import { lireActiviteSansBloquer, loadConvActivity } from '../activity/conv-activity'
+import { lireActiviteSansBloquer } from '../activity/conv-activity'
 import {
   loadPromptCalls,
   lireAppelsSansBloquer,
@@ -74,7 +74,7 @@ export function registerTracesIpc(ctx: ContexteIpcChat): void {
   // Activité (scopée conversation) : timeline des étapes facturées + coût tokens.
   ipcMain.handle('os:conversationActivity', (event, convId: string) => {
     assertTrustedRendererSender(event, 'Conversation activity')
-    return loadConvActivity(guardString(convId, 'convId'))
+    return lireActiviteSansBloquer(guardString(convId, 'convId'))
   })
   ipcMain.handle('os:promptCalls', (event, convId: unknown) => {
     assertTrustedRendererSender(event, 'Prompt calls')

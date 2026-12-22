@@ -1182,7 +1182,7 @@ describe('relance — le plan de lots du fil suit le run repris', () => {
  */
 describe('relance — sabotages : les gardes tombent quand l effet disparait', () => {
   it('sans populateConvRunSections, la section n est plus peuplee', async () => {
-    const b = banc({ sabotage: (d) => ({ ...d, populateConvRunSections: () => {} }) })
+    const b = banc({ sabotage: (d) => ({ ...d, populateConvRunSections: async () => {} }) })
     await b.relance()
     expect(b.observe.sections).toEqual([])
   })

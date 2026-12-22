@@ -185,13 +185,13 @@ export async function executerOrchestration(
         // « reprend » relancait de zero et REPAYAIT les phases deja produites (2026-07-29). On cherche
         // un acquis de la MEME tache dans LA MEME conversation, recent et non vide.
         const trouve =
-          bus.os.resumableOrchestrationForTask?.(
+          (await bus.os.resumableOrchestrationForTask?.(
             task,
             convId,
             Date.now(),
             bindingOverride,
             runtimeSnapshot
-          ) ?? null
+          )) ?? null
         // fix-ok: checkpoint lu sur disque : activeCalls=1 avec agent build PID 28028 mort ; test commands.test.ts rouge sur HEAD, vert avec ce correctif.
         // UN VERROU LAISSE PAR UN PROCESS MORT SE RECONCILIE AUSSI DEPUIS LE CHAT (
         // 2026-09-18). Un agent qui survit a la fermeture de l app garde activeCalls=1 dans le
@@ -219,7 +219,7 @@ export async function executerOrchestration(
         // rattachement, un second run repart de zero et repaie `think` (run-66d6d5bdfc5a-1, 1,94 $).
         // fix-ok: causal-trace/conv-890 sequences 802 et 805, meme tour 386f4c48 ; commands.test.ts
         // « rejoint le run vivant du MEME tour » rouge avant, vert apres (reparation 4, run-85d8).
-        const vivantDuTour = bus.os.liveOrchestrationForTurn?.(convId, orchestrationTurnId)
+        const vivantDuTour = await bus.os.liveOrchestrationForTurn?.(convId, orchestrationTurnId)
         if (vivantDuTour) return { runId: vivantDuTour, status: 'running', reused: true }
         // Publication Git DÉJÀ acquise pour ce checkpoint → le tour se clôt en SUCCÈS, sans
         // repayer aucun provider. Mesuré (13/08) : le run avait publié — verdict
@@ -322,12 +322,12 @@ export async function executerOrchestration(
                   text: s.text as string,
                   executionEvidence: s.evidence
                 }))
-              populateConvRunSections(runPath, livePhases)
+              void populateConvRunSections(runPath, livePhases)
             }
             // Le plan du build découpé, relisible AVANT le code et suivi sous-tâche par sous-tâche.
             // Sans découpage, aucune lecture du RUN.md.
-            if (runPath) mettreAJourPlanDuRun(runPath, steps)
-            if (runPath && step.bascule && step.detail) noterAuJournal(runPath, step.detail)
+            if (runPath) void mettreAJourPlanDuRun(runPath, steps)
+            if (runPath && step.bascule && step.detail) void noterAuJournal(runPath, step.detail)
             /*
              * LA TRACE SUR DISQUE SUIT LE RUN ÉTAPE PAR ÉTAPE (2026-10-19).
              *
@@ -523,13 +523,13 @@ export async function executerOrchestration(
               // redémarrer Electron avant que runTask retourne : attendre ce retour laissait alors
               // le RUN.md ouvert malgré une clôture déjà acquise dans la trace.
               if (runPath && lifecycle.closure.status !== 'open') {
-                closeConvRun(
+                // L'écran relit le fichier : il est prévenu une fois la clôture posée.
+                void closeConvRun(
                   runPath,
                   // Coupé par Stop, quota ou panne : `interrupted`, pas `red` (piste 4).
                   statutDuRunMd(lifecycle.closure),
                   ligneDeClotureDuMoteur(lifecycle.closure)
-                )
-                bus.broadcast({ type: 'refresh', scope: 'workflows' })
+                ).then(() => bus.broadcast({ type: 'refresh', scope: 'workflows' }))
               }
             }
             persistRunLifecycle(
@@ -558,15 +558,15 @@ export async function executerOrchestration(
               knownCostUsd: usage.knownCostUsd,
               unpricedCalls: usage.unpricedCalls
             })
-            if (runPath) {
-              closeConvRun(
-                runPath,
-                statutDuRunMd(terminalLifecycle.closure),
-                `Usage provider finalisee apres cloture: ${usage.totalTokens} tokens, ${costCoverage ?? 'cout non rapporte'}, ${usage.activeCalls} appel(s) actif(s).`
-              )
-            }
+            const cloture = runPath
+              ? closeConvRun(
+                  runPath,
+                  statutDuRunMd(terminalLifecycle.closure),
+                  `Usage provider finalisee apres cloture: ${usage.totalTokens} tokens, ${costCoverage ?? 'cout non rapporte'}, ${usage.activeCalls} appel(s) actif(s).`
+                )
+              : Promise.resolve()
             bus.broadcast({ type: 'orchestrate-usage', convId, runPath })
-            bus.broadcast({ type: 'refresh', scope: 'workflows' })
+            void cloture.then(() => bus.broadcast({ type: 'refresh', scope: 'workflows' }))
             bus.broadcast({ type: 'refresh', scope: 'orchestration' })
           },
           runtimeSnapshot,
@@ -652,10 +652,10 @@ export async function executerOrchestration(
           }
           // J2 — RUN.md peuplé du vrai livrable, VERDICT DU JUGE COMPRIS : c'est la seule
           // source que `orchestration-memoire` sait relire au run suivant.
-          populateConvRunSections(runPath, phasesAvecJuge(r.phaseOutputs, r.judgeText), {
+          await populateConvRunSections(runPath, phasesAvecJuge(r.phaseOutputs, r.judgeText), {
             publishedCommitSha
           })
-          closeConvRun(
+          await closeConvRun(
             runPath,
             terminalStatus,
             terminalDetail ??
@@ -775,7 +775,7 @@ export async function executerOrchestration(
           // Le moteur a d'ordinaire déjà écrit le statut (clôture du cycle de vie) ; ce chemin
           // couvre l'erreur levée avant elle. Même règle : arrêt extérieur → `interrupted`.
           const interrompu = causeDInterruption(e, abortController.signal.aborted)
-          closeConvRun(
+          await closeConvRun(
             runPath,
             interrompu ? 'interrupted' : 'red',
             `${interrompu ? 'Orchestration interrompue' : 'Orchestration en échec'}: ${ligneJournalDErreur(e)}`

@@ -1,10 +1,11 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseRun } from '../dashboards/runs'
 import { scanRunsBounded, comparablePath, type RunEntry } from '../dashboards/runs-scan'
 import { attendreFichier, deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
 import type { OrchestrationStep } from '../orchestration/orchestrator'
+import { modifierLeRunMd } from './run-md-en-file'
 import { ensureAutowinAppData } from '../app/app-data'
 import type { RunClosureObservation, RunFileStatus } from '../../shared/run-execution'
 import { MARQUEUR_CIBLE_CONTEXTUALISEE } from '../../shared/relance-sans-objet'
@@ -344,133 +345,143 @@ function extractSection(md: string, name: string): string {
   return m ? m[1].trim() : ''
 }
 
+type LivrableDePhase = { phase: string; text: string; executionEvidence?: ExecutionEvidence[] }
+
 /**
  * J2 — peuple le RUN.md de la conversation avec le VRAI livrable des phases : le sous-agent
  * produit son travail structuré (Contraintes/Options/SOP…) dans sa réponse, mais le RUN.md que
  * Workflows affiche restait un template vide. On remplit les placeholders `<!-- -->` avec le
  * meilleur contenu (le plus complet) trouvé sur l'ensemble des phases, et on annexe l'agrégat.
  */
-export function populateConvRunSections(
+export async function populateConvRunSections(
   runPath: string,
-  phaseOutputs: { phase: string; text: string; executionEvidence?: ExecutionEvidence[] }[],
+  phaseOutputs: LivrableDePhase[],
   proofs: { publishedCommitSha?: string } = {}
-): void {
+): Promise<void> {
   if (!phaseOutputs?.length) return
-  try {
-    let md = readFileSync(runPath, 'utf8')
-    const rootTask =
-      md.match(/## Besoin\s*\n([\s\S]*?)\n\s*\*\*Critere de succes/i)?.[1]?.trim() ?? ''
-    for (const check of rootRequirementChecks(rootTask, {
-      phases: phaseOutputs,
-      publishedCommitSha: proofs.publishedCommitSha
-    })) {
-      if (!check.checked) continue
-      md = md.replace(`- [ ] ${check.label}`, `- [x] ${check.label}`)
-    }
-    for (const section of ['Contraintes', 'Options', 'SOP']) {
-      // le contenu le plus long parmi les phases = le plus complet (résiste à une phase qui dérive)
-      const best = phaseOutputs
-        .map((p) => extractSection(p.text, section))
-        .filter((c) => c && !c.startsWith('<!--'))
-        .sort((a, b) => b.length - a.length)[0]
-      if (!best) continue
-      const placeholder = new RegExp(`(##\\s+${section}\\n)<!--[\\s\\S]*?-->`, 'i')
-      if (placeholder.test(md)) md = md.replace(placeholder, `$1${best}`)
-    }
-    /*
-     * `## Défauts` ne peut PAS rejoindre la boucle ci-dessus : les autres sections se remplissent en
-     * remplaçant leur commentaire gabarit `<!-- … -->`, or celle-ci naît sans commentaire. On écrit
-     * donc SOUS le titre, en REMPLAÇANT son contenu — le peuplement est rejoué à chaque phase, il
-     * doit rester idempotent (sinon le compteur enflerait à chaque passage).
-     * Sans cela `dashboards/runs.ts` comptait une section que personne n'écrivait : « Défauts 0 »
-     * sur tous les runs, y compris rouges.
-     */
-    const defauts = phaseOutputs
-      .map((p) => extractSection(p.text, 'Défauts'))
+  // Au mieux : un RUN.md resté au gabarit se lit encore.
+  await modifierLeRunMd(runPath, (md) => avecLesLivrables(md, phaseOutputs, proofs))
+}
+
+function avecLesLivrables(
+  md: string,
+  phaseOutputs: LivrableDePhase[],
+  proofs: { publishedCommitSha?: string }
+): string {
+  const rootTask =
+    md.match(/## Besoin\s*\n([\s\S]*?)\n\s*\*\*Critere de succes/i)?.[1]?.trim() ?? ''
+  for (const check of rootRequirementChecks(rootTask, {
+    phases: phaseOutputs,
+    publishedCommitSha: proofs.publishedCommitSha
+  })) {
+    if (!check.checked) continue
+    md = md.replace(`- [ ] ${check.label}`, `- [x] ${check.label}`)
+  }
+  for (const section of ['Contraintes', 'Options', 'SOP']) {
+    // le contenu le plus long parmi les phases = le plus complet (résiste à une phase qui dérive)
+    const best = phaseOutputs
+      .map((p) => extractSection(p.text, section))
       .filter((c) => c && !c.startsWith('<!--'))
       .sort((a, b) => b.length - a.length)[0]
-    /*
-     * UNE REPRISE (`salvage`) EST UN DÉFAUT DU RUN, MÊME QUAND LE RUN EST VERT — mesure du
-     * 2026-09-16, turnId 4e502786-4887-4101-85b3-ea2dee304091.
-     *
-     * Déroulé lu dans le dossier de ce tour : le juge valide (12:33:59), la clôture est autorisée,
-     * puis `salvage` rend à 12:35:13 « J'ai trouvé le jeu. Ma conclusion précédente était trop
-     * courte » — la conclusion du run était FAUSSE. Le RUN.md, lui, est resté `status: green`,
-     * Journal « Juge: validé », `## Défauts` VIDE : le panneau Workflows montrait un run vert dont
-     * la conclusion avait été démentie 70 secondes plus tard, sans une ligne pour le dire.
-     *
-     * `salvage` n'écrit presque jamais de section `## Défauts` — son livrable est une prose de
-     * rattrapage — donc le filtre ci-dessus le laissait tomber. Sa seule EXISTENCE avec du texte
-     * suffit à qualifier le défaut : la phase ne se joue que pour rattraper ce que le run a raté.
-     * On l'inscrit donc telle quelle, repliée en une ligne, et de façon idempotente (le peuplement
-     * est rejoué à chaque phase).
-     */
-    const reprise = phaseOutputs
-      .filter((p) => p.phase === 'salvage' && p.text?.trim())
-      .map((p) => `- Reprise (salvage) : ${p.text.replace(/\s*\n\s*/g, ' · ').trim().slice(0, 600)}`)
-      .slice(-1)[0]
-    /*
-     * Les objections BLOQUANTES du juge sont des défauts du run : un run refusé montrait
-     * `## Défauts` vide, ses MAJEUR/MINEUR enfouis dans l'annexe coupée à 2 000 caractères. Les
-     * lignes `OK:` n'en sont pas.
-     */
-    const objections = phaseOutputs
-      .filter((p) => /^(judge|juge)$/i.test(p.phase))
-      .slice(-1)
-      .flatMap((p) => p.text.split('\n'))
-      .map((ligne) => ligne.trim().replace(/^-\s*/, ''))
-      .filter((ligne) => /^(MAJEUR|MINEUR)\s*:/.test(ligne))
-      .slice(0, 10)
-      .map((ligne) => `- ${ligne.slice(0, 300)}`)
-    const contenuDefauts = [defauts, ...objections, reprise].filter(Boolean).join('\n')
-    if (contenuDefauts) {
-      md = md.replace(/(\n##\s+Défauts\s*\n)[\s\S]*?(?=\n##\s)/, `$1${contenuDefauts}\n`)
-    }
-
-    /*
-     * `## Checks` naissait vide et rien ne l'écrivait, alors que chaque commande de
-     * vérification est connue avec son code de sortie. Une ligne par commande, son DERNIER résultat :
-     * un test rouge puis vert après correction se lit vert. Réécrit à chaque phase, donc idempotent.
-     */
-    const dernieres = new Map<string, ExecutionEvidence>()
-    for (const p of phaseOutputs)
-      for (const preuve of p.executionEvidence ?? []) {
-        const commande = preuve.command?.replace(/\s+/g, ' ').trim()
-        if (preuve.kind !== 'verification' || !commande) continue
-        dernieres.delete(commande)
-        dernieres.set(commande, preuve)
-      }
-    const checks = [...dernieres]
-      .slice(-CHECKS_MAX)
-      .map(
-        ([commande, preuve]) =>
-          `- ${preuve.exitCode !== undefined ? `exit ${preuve.exitCode}` : preuve.ok ? 'ok' : 'échec'} · ${commande.slice(0, 200)}`
-      )
-    if (checks.length)
-      md = md.replace(/(\n##\s+Checks[ \t]*\n)[\s\S]*?(?=\n##\s|$)/, `$1${checks.join('\n')}\n`)
-
-    /*
-     * Les titres `#`/`##` d'une phase sont rétrogradés (2026-10-26). Un agent qui
-     * recopie le RUN.md y met un `## Reprise` : la réécriture ci-dessous s'arrêtait dessus, laissait
-     * l'ancienne annexe en place et le fichier enflait à chaque phase — 497 Mo, lu
-     * au démarrage → `JavaScript heap out of memory`, l'app se fermait seule à chaque lancement.
-     */
-    const annexe = phaseOutputs
-      .map(
-        (p) => `### phase ${p.phase}\n${p.text.slice(0, 2000).replace(/^#{1,2}(?=\s)/gm, '####')}`
-      )
-      .join('\n\n')
-    const section = `## Livrable des phases\n${annexe}\n`
-    if (md.includes('## Livrable des phases')) {
-      // A3 — peuplement LIVE : la section est réécrite à chaque phase (idempotent), pas dupliquée.
-      md = md.replace(/## Livrable des phases\n[\s\S]*?(?=\n## Reprise)/, section)
-    } else {
-      md = md.replace(/\n## Reprise/, `\n${section}\n## Reprise`)
-    }
-    writeFileSync(runPath, md, 'utf8')
-  } catch {
-    /* peuplement best-effort : un RUN.md template reste lisible, pas fatal */
+    if (!best) continue
+    const placeholder = new RegExp(`(##\\s+${section}\\n)<!--[\\s\\S]*?-->`, 'i')
+    if (placeholder.test(md)) md = md.replace(placeholder, `$1${best}`)
   }
+  /*
+   * `## Défauts` ne peut PAS rejoindre la boucle ci-dessus : les autres sections se remplissent en
+   * remplaçant leur commentaire gabarit `<!-- … -->`, or celle-ci naît sans commentaire. On écrit
+   * donc SOUS le titre, en REMPLAÇANT son contenu — le peuplement est rejoué à chaque phase, il
+   * doit rester idempotent (sinon le compteur enflerait à chaque passage).
+   * Sans cela `dashboards/runs.ts` comptait une section que personne n'écrivait : « Défauts 0 »
+   * sur tous les runs, y compris rouges.
+   */
+  const defauts = phaseOutputs
+    .map((p) => extractSection(p.text, 'Défauts'))
+    .filter((c) => c && !c.startsWith('<!--'))
+    .sort((a, b) => b.length - a.length)[0]
+  /*
+   * UNE REPRISE (`salvage`) EST UN DÉFAUT DU RUN, MÊME QUAND LE RUN EST VERT — mesure du
+   * 2026-09-16, turnId 4e502786-4887-4101-85b3-ea2dee304091.
+   *
+   * Déroulé lu dans le dossier de ce tour : le juge valide (12:33:59), la clôture est autorisée,
+   * puis `salvage` rend à 12:35:13 « J'ai trouvé le jeu. Ma conclusion précédente était trop
+   * courte » — la conclusion du run était FAUSSE. Le RUN.md, lui, est resté `status: green`,
+   * Journal « Juge: validé », `## Défauts` VIDE : le panneau Workflows montrait un run vert dont
+   * la conclusion avait été démentie 70 secondes plus tard, sans une ligne pour le dire.
+   *
+   * `salvage` n'écrit presque jamais de section `## Défauts` — son livrable est une prose de
+   * rattrapage — donc le filtre ci-dessus le laissait tomber. Sa seule EXISTENCE avec du texte
+   * suffit à qualifier le défaut : la phase ne se joue que pour rattraper ce que le run a raté.
+   * On l'inscrit donc telle quelle, repliée en une ligne, et de façon idempotente (le peuplement
+   * est rejoué à chaque phase).
+   */
+  const reprise = phaseOutputs
+    .filter((p) => p.phase === 'salvage' && p.text?.trim())
+    .map(
+      (p) =>
+        `- Reprise (salvage) : ${p.text
+          .replace(/\s*\n\s*/g, ' · ')
+          .trim()
+          .slice(0, 600)}`
+    )
+    .slice(-1)[0]
+  /*
+   * Les objections BLOQUANTES du juge sont des défauts du run : un run refusé montrait
+   * `## Défauts` vide, ses MAJEUR/MINEUR enfouis dans l'annexe coupée à 2 000 caractères. Les
+   * lignes `OK:` n'en sont pas.
+   */
+  const objections = phaseOutputs
+    .filter((p) => /^(judge|juge)$/i.test(p.phase))
+    .slice(-1)
+    .flatMap((p) => p.text.split('\n'))
+    .map((ligne) => ligne.trim().replace(/^-\s*/, ''))
+    .filter((ligne) => /^(MAJEUR|MINEUR)\s*:/.test(ligne))
+    .slice(0, 10)
+    .map((ligne) => `- ${ligne.slice(0, 300)}`)
+  const contenuDefauts = [defauts, ...objections, reprise].filter(Boolean).join('\n')
+  if (contenuDefauts) {
+    md = md.replace(/(\n##\s+Défauts\s*\n)[\s\S]*?(?=\n##\s)/, `$1${contenuDefauts}\n`)
+  }
+
+  /*
+   * `## Checks` naissait vide et rien ne l'écrivait, alors que chaque commande de
+   * vérification est connue avec son code de sortie. Une ligne par commande, son DERNIER résultat :
+   * un test rouge puis vert après correction se lit vert. Réécrit à chaque phase, donc idempotent.
+   */
+  const dernieres = new Map<string, ExecutionEvidence>()
+  for (const p of phaseOutputs)
+    for (const preuve of p.executionEvidence ?? []) {
+      const commande = preuve.command?.replace(/\s+/g, ' ').trim()
+      if (preuve.kind !== 'verification' || !commande) continue
+      dernieres.delete(commande)
+      dernieres.set(commande, preuve)
+    }
+  const checks = [...dernieres]
+    .slice(-CHECKS_MAX)
+    .map(
+      ([commande, preuve]) =>
+        `- ${preuve.exitCode !== undefined ? `exit ${preuve.exitCode}` : preuve.ok ? 'ok' : 'échec'} · ${commande.slice(0, 200)}`
+    )
+  if (checks.length)
+    md = md.replace(/(\n##\s+Checks[ \t]*\n)[\s\S]*?(?=\n##\s|$)/, `$1${checks.join('\n')}\n`)
+
+  /*
+   * Les titres `#`/`##` d'une phase sont rétrogradés (2026-10-26). Un agent qui
+   * recopie le RUN.md y met un `## Reprise` : la réécriture ci-dessous s'arrêtait dessus, laissait
+   * l'ancienne annexe en place et le fichier enflait à chaque phase — 497 Mo, lu
+   * au démarrage → `JavaScript heap out of memory`, l'app se fermait seule à chaque lancement.
+   */
+  const annexe = phaseOutputs
+    .map((p) => `### phase ${p.phase}\n${p.text.slice(0, 2000).replace(/^#{1,2}(?=\s)/gm, '####')}`)
+    .join('\n\n')
+  const section = `## Livrable des phases\n${annexe}\n`
+  if (md.includes('## Livrable des phases')) {
+    // A3 — peuplement LIVE : la section est réécrite à chaque phase (idempotent), pas dupliquée.
+    md = md.replace(/## Livrable des phases\n[\s\S]*?(?=\n## Reprise)/, section)
+  } else {
+    md = md.replace(/\n## Reprise/, `\n${section}\n## Reprise`)
+  }
+  return md
 }
 
 /** Applique au RUN le statut exact du lifecycle ; `open` n'est pas une clôture. */
@@ -563,13 +574,9 @@ function avecLigneAuJournal(md: string, ligne: string): string {
  * UNE LIGNE AU JOURNAL D'UN RUN EN COURS, la plus récente en tête comme à la clôture. Le Journal ne
  * recevait que l'ouverture et la clôture : un changement de compte fait au milieu n'y laissait rien.
  */
-export function noterAuJournal(path: string, ligne: string): void {
-  try {
-    const uneLigne = ligne.replace(/\s+/g, ' ').trim()
-    writeFileSync(path, avecLigneAuJournal(readFileSync(path, 'utf8'), uneLigne), 'utf8')
-  } catch {
-    /* au mieux, comme le reste du RUN.md : la ligne manque, le run continue */
-  }
+export function noterAuJournal(path: string, ligne: string): Promise<void> {
+  const uneLigne = ligne.replace(/\s+/g, ' ').trim()
+  return modifierLeRunMd(path, (md) => avecLigneAuJournal(md, uneLigne))
 }
 
 /** Texte d'un RUN.md une fois clos : partagé par la clôture synchrone et la réconciliation. */
@@ -615,14 +622,17 @@ export function ligneDeClotureDuMoteur(
   return `Cycle de vie terminal: ${closure.status}${cause} (${closure.totalDurationMs} ms).`
 }
 
-export function closeConvRun(path: string, status: RunFileStatus, journalLine: string): void {
+/** Rendue quand la clôture est sur le disque : à attendre avant d'annoncer que la tâche est finie. */
+export async function closeConvRun(
+  path: string,
+  status: RunFileStatus,
+  journalLine: string
+): Promise<void> {
   if (status === 'open') return
-  try {
-    writeFileSync(path, texteClos(readFileSync(path, 'utf8'), status, journalLine), 'utf8')
-  } catch {
-    /* clôture best-effort : un RUN resté open est visible, pas fatal */
-  }
+  await modifierLeRunMd(path, (md) => texteClos(md, status, journalLine))
 }
+
+export { terminerLesRunMdEnAttente } from './run-md-en-file'
 
 /**
  * Vrai si le fichier COMMENCE par ce texte, en ne lisant que les premiers octets.

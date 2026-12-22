@@ -95,13 +95,13 @@ export function registerOrchestrateIpc(ctx: ContexteIpcChat): void {
       durableTurn.begin(guardString(task, 'task'))
       // Acquis d'un run interrompu portant la MÊME tâche dans CETTE conversation.
       const resumedAcquis =
-        os.resumableOrchestrationForTask?.(
+        (await os.resumableOrchestrationForTask?.(
           guardString(task, 'task'),
           conversationId,
           Date.now(),
           bindingOverride,
           runtimeSnapshot
-        ) ?? null
+        )) ?? null
       const result = await os.runTask(
         guardString(task, 'task'),
         (step) => {

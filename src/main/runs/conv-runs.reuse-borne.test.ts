@@ -75,7 +75,7 @@ describe('reuseOrCreateConvRun — la recherche de workflow réutilisable est BO
     const total = CONV_RUN_REUSE_READ_LIMIT + 40
     for (let i = 0; i < total; i++) {
       const chemin = createConvRun('conv-repet', 'refaire le meme travail', root, () => 2_000 + i)
-      closeConvRun(chemin, 'green', 'clos pour le test')
+      await closeConvRun(chemin, 'green', 'clos pour le test')
     }
     lectures.readFile = 0
 

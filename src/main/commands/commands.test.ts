@@ -436,8 +436,12 @@ describe('AppCommandBus orchestration cancel (#2)', () => {
       runPath = broadcasts.find((event) => event.type === 'orchestrate-start')?.runPath as
         string | undefined
       expect(runPath).toBeTypeOf('string')
-      const run = readFileSync(runPath as string, 'utf8')
-      expect(run).toMatch(/^status: degraded-closed$/m)
+      // L'écriture part hors du fil de la fenêtre : elle aboutit pendant que la tâche attend encore.
+      const run = await vi.waitFor(() => {
+        const lu = readFileSync(runPath as string, 'utf8')
+        expect(lu).toMatch(/^status: degraded-closed$/m)
+        return lu
+      })
       // La section de critère existe toujours, mais SANS case pré-remplie : l'ancienne
       // « - [ ] le juge valide … » n'était pas un critère du travail, et faisait afficher une DoD
       // manquée fantôme sur tout run non vert.
@@ -546,8 +550,13 @@ describe('AppCommandBus orchestration cancel (#2)', () => {
     // étape de découpage à 2 sous-tâches (b après a) → aucune section « ## Plan » dans le RUN.md.
     const os = fakeOs()
     let runPath: string | undefined
-    const lireRun = (): string =>
-      runPath && existsSync(runPath) ? readFileSync(runPath, 'utf8') : ''
+    /** Le RUN.md dès qu'il porte `attendu` ; jamais écrit pendant la tâche, l'attente échoue. */
+    const lireRun = (attendu: string): Promise<string> =>
+      vi.waitFor(() => {
+        const lu = runPath && existsSync(runPath) ? readFileSync(runPath, 'utf8') : ''
+        expect(lu).toContain(attendu)
+        return lu
+      })
     const vu = { avantBuild: '', apresA: '' }
     os.runTask = async (...args: unknown[]) => {
       const onStep = args[1] as (step: OrchestrationStep) => void
@@ -562,7 +571,7 @@ describe('AppCommandBus orchestration cancel (#2)', () => {
           { id: 'b', consigne: 'brancher le module', deps: ['a'] }
         ]
       })
-      vu.avantBuild = lireRun()
+      vu.avantBuild = await lireRun('## Plan')
       onStep({
         step: 'exec',
         status: 'completed',
@@ -570,7 +579,7 @@ describe('AppCommandBus orchestration cancel (#2)', () => {
         text: 'module écrit',
         execution: { taskId: 'a', groupId: 'build:greedy' }
       })
-      vu.apresA = lireRun()
+      vu.apresA = await lireRun('- [x] a')
       return {
         gateBlocked: false,
         gateReasons: [],
@@ -2053,8 +2062,10 @@ describe('AppCommandBus command execution policy', () => {
         stage: 'closure',
         closure: { usage: { activeCalls: 0, failedCalls: 1, totalTokens: 128 } }
       })
-      expect(runPath && readFileSync(runPath, 'utf8')).toContain(
-        'Usage provider finalisee apres cloture'
+      await vi.waitFor(() =>
+        expect(runPath && readFileSync(runPath, 'utf8')).toContain(
+          'Usage provider finalisee apres cloture'
+        )
       )
       expect(broadcasts).toContainEqual(
         expect.objectContaining({ type: 'orchestrate-usage', convId: 'conv-1' })

@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, readdirSync, statSync, mkdirSync } from 'node:fs'
+import { readFile, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ensureAutowinAppData } from './app-data'
 import { readDurableJson, writeDurableJson } from '../fichiers/durable-json'
@@ -192,30 +193,21 @@ export function skillRoots(
   return roots
 }
 
-/** Lit le champ `name:` d'un SKILL.md (front-matter simple) ; à défaut le nom du dossier. */
-function skillIdFrom(dir: string, fallback: string): string {
-  try {
-    const md = readFileSync(join(dir, 'SKILL.md'), 'utf8')
-    const m = md.match(/^name:\s*(.+)$/m)
-    if (m) return m[1].trim()
-  } catch {
-    /* pas de front-matter → fallback */
-  }
-  return fallback
+interface SkillLue {
+  /** Le champ `name:` du SKILL.md ; à défaut le nom du dossier. */
+  id: string
+  /**
+   * Description declaree dans le front-matter. Sert de libelle a la palette `/` du chat : une skill
+   * sans phrase utile s'y affichait « Skill (SKILL.md) », ce qui n'aide personne a choisir.
+   */
+  description?: string
 }
 
-/**
- * Description declaree dans le front-matter. Sert de libelle a la palette `/` du chat : une skill
- * sans phrase utile s'y affichait « Skill (SKILL.md) », ce qui n'aide personne a choisir.
- */
-function skillDescriptionFrom(dir: string): string | undefined {
-  let md: string
-  try {
-    md = readFileSync(join(dir, 'SKILL.md'), 'utf8')
-  } catch {
-    return undefined
+function skillDuTexte(md: string, dossier: string): SkillLue {
+  return {
+    id: /^name:\s*(.+)$/m.exec(md)?.[1].trim() ?? dossier,
+    description: descriptionDuFrontMatter(md)
   }
-  return descriptionDuFrontMatter(md)
 }
 
 /**
@@ -246,25 +238,85 @@ export function descriptionDuFrontMatter(md: string): string | undefined {
   return texte.length > 0 ? texte : undefined
 }
 
-function scanSkillDirs(root: string): { id: string; dir: string }[] {
-  const out: { id: string; dir: string }[] = []
-  let entries: string[]
+/** Les skills d'une racine : chaque dossier qui porte un SKILL.md, dans l'ordre du disque. */
+function lireLaRacine(root: string): SkillLue[] {
+  const skills: SkillLue[] = []
+  let dossiers: string[]
   try {
-    entries = readdirSync(root)
+    dossiers = readdirSync(root)
   } catch {
-    return out
+    return skills
   }
-  for (const name of entries) {
-    const dir = join(root, name)
+  for (const dossier of dossiers) {
     try {
-      if (!statSync(dir).isDirectory()) continue
-      if (!existsSync(join(dir, 'SKILL.md'))) continue
-      out.push({ id: skillIdFrom(dir, name), dir })
+      skills.push(skillDuTexte(readFileSync(join(root, dossier, 'SKILL.md'), 'utf8'), dossier))
     } catch {
-      continue
+      // Un fichier, ou un dossier sans SKILL.md : pas une skill.
     }
   }
-  return out
+  return skills
+}
+
+async function lireLaRacineHorsFil(root: string): Promise<SkillLue[]> {
+  const dossiers = await readdir(root).catch(() => [] as string[])
+  const skills = await Promise.all(
+    dossiers.map((dossier) =>
+      readFile(join(root, dossier, 'SKILL.md'), 'utf8').then(
+        (md) => skillDuTexte(md, dossier),
+        () => undefined
+      )
+    )
+  )
+  return skills.filter((skill) => skill !== undefined)
+}
+
+/**
+ * LES SKILLS DÉJÀ LUES, PAR RACINE. Chaque message, chaque tour et chaque ouverture des réglages les
+ * demande : tous les SKILL.md, relus en bloquant, ont figé la fenêtre 56 s d'un coup. La date du dossier
+ * dit tout de suite si une skill est arrivée ou partie ; un texte modifié dans une skill déjà connue est
+ * vu à la demande qui suit sa relecture, faite hors du fil de la fenêtre.
+ */
+const racinesLues = new Map<
+  string,
+  { date: number; skills: SkillLue[]; relecture?: Promise<void> }
+>()
+
+function skillsDeLaRacine(root: string): SkillLue[] {
+  let date: number
+  try {
+    date = statSync(root).mtimeMs
+  } catch {
+    racinesLues.delete(root)
+    return []
+  }
+  const lue = racinesLues.get(root)
+  if (lue?.date === date) {
+    void relireLaRacine(root)
+    return lue.skills
+  }
+  const skills = lireLaRacine(root)
+  racinesLues.set(root, { date, skills })
+  return skills
+}
+
+async function relireLaRacine(root: string): Promise<void> {
+  const lue = racinesLues.get(root)
+  if (lue?.relecture) return lue.relecture
+  const relecture = (async () => {
+    // La date d'AVANT la lecture : un ajout pendant qu'on lit la rendra périmée, donc relue.
+    const date = (await stat(root).catch(() => null))?.mtimeMs
+    const skills = await lireLaRacineHorsFil(root)
+    if (racinesLues.get(root) !== lue) return
+    if (date === undefined) racinesLues.delete(root)
+    else racinesLues.set(root, { date, skills })
+  })()
+  if (lue) lue.relecture = relecture
+  return relecture
+}
+
+/** Relit toutes les skills sans tenir la fenêtre : `nativeSkills` les rend ensuite de mémoire. */
+export async function relireLesSkillsHorsFil(): Promise<void> {
+  await Promise.all(skillRoots().map(relireLaRacine))
 }
 
 export function nativeSkills(base = ensureAutowinAppData()): RegistryItem[] {
@@ -272,13 +324,13 @@ export function nativeSkills(base = ensureAutowinAppData()): RegistryItem[] {
   const seen = new Set<string>()
   const items: RegistryItem[] = []
   for (const root of skillRoots()) {
-    for (const { id, dir } of scanSkillDirs(root)) {
+    for (const { id, description } of skillsDeLaRacine(root)) {
       if (seen.has(id)) continue // premier-gagne (dédup cross-racines)
       seen.add(id)
       items.push({
         id,
         label: id,
-        description: skillDescriptionFrom(dir) ?? 'Skill (SKILL.md)',
+        description: description ?? 'Skill (SKILL.md)',
         enabled: enablement[id] !== false, // actif par défaut ; seul un false explicite désactive
         mutable: true,
         source: 'disque'

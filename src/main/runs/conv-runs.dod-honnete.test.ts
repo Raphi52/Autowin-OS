@@ -79,13 +79,13 @@ describe('DoD auto-générée — issue du besoin et non du verdict', () => {
     }
   )
 
-  it('coche chaque obligation uniquement depuis sa preuve structuree', () => {
+  it('coche chaque obligation uniquement depuis sa preuve structuree', async () => {
     const chemin = createConvRun(
       'conv-1',
       'Scout les defauts puis corrige-les, lance les tests et publie un commit.',
       racine()
     )
-    populateConvRunSections(
+    await populateConvRunSections(
       chemin,
       [
         { phase: 'scout', text: 'analyse' },
@@ -119,13 +119,13 @@ describe('DoD auto-générée — issue du besoin et non du verdict', () => {
     expect(md.match(/^- \[x\]/gm)).toHaveLength(4)
   })
 
-  it('ne confond ni une phase scout vide ni un lint avec les livrables demandes', () => {
+  it('ne confond ni une phase scout vide ni un lint avec les livrables demandes', async () => {
     const chemin = createConvRun(
       'conv-1',
       'Scout les defauts puis corrige-les et lance npm test.',
       racine()
     )
-    populateConvRunSections(chemin, [
+    await populateConvRunSections(chemin, [
       { phase: 'scout', text: '   ' },
       {
         phase: 'build',
@@ -151,9 +151,9 @@ describe('DoD auto-générée — issue du besoin et non du verdict', () => {
     expect(md).toContain('- [ ] Tests demandes executes avec un code de sortie 0')
   })
 
-  it('un run rouge n affiche plus une DoD manquée fantôme', () => {
+  it('un run rouge n affiche plus une DoD manquée fantôme', async () => {
     const chemin = createConvRun('conv-1', 'auditer la vue Worktrees', racine())
-    closeConvRun(chemin, 'red', 'Gate BLOQUÉ: le juge a refusé')
+    await closeConvRun(chemin, 'red', 'Gate BLOQUÉ: le juge a refusé')
     const resume = parseRun(readFileSync(chemin, 'utf8'))
     expect(resume.dodTotal).toBe(0)
     expect(resume.dodChecked).toBe(0)
@@ -161,9 +161,9 @@ describe('DoD auto-générée — issue du besoin et non du verdict', () => {
     expect(isBlocked(resume)).toBe(true)
   })
 
-  it('un run vert n est plus « à traiter » (ni statut, ni DoD fantôme)', () => {
+  it('un run vert n est plus « à traiter » (ni statut, ni DoD fantôme)', async () => {
     const chemin = createConvRun('conv-1', 'auditer la vue Worktrees', racine())
-    closeConvRun(chemin, 'green', 'Juge: validé')
+    await closeConvRun(chemin, 'green', 'Juge: validé')
     const resume = parseRun(readFileSync(chemin, 'utf8'))
     expect(resume.status).toBe('green')
     expect(isBlocked(resume)).toBe(false)

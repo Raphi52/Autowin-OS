@@ -6,7 +6,7 @@
  * Fichier à part plutôt qu'ajouté dans agy.ts : agy.ts portait le travail non commité
  * au moment de ce correctif.
  */
-import { execFile } from 'node:child_process'
+import { execFileHorsFil } from '../gel/execution-hors-fil'
 import type { ReasoningEffort } from '../profil/roles'
 import { enregistrerTransportsAgy, modelesAgy, resolveAgyBin } from './agy'
 
@@ -129,12 +129,9 @@ export function niveauDuCompteAgy(sortie: string): NiveauAgy | undefined {
 }
 
 /** `agy models` — environ 1,3 à 5 s mesuré ; abandonné au-delà de 15 s. */
-function listerAgy(bin: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(bin, ['models'], { timeout: 15_000, windowsHide: true }, (erreur, stdout) =>
-      erreur ? reject(erreur) : resolve(String(stdout))
-    )
-  })
+async function listerAgy(bin: string): Promise<string> {
+  const { stdout } = await execFileHorsFil(bin, ['models'], { timeout: 15_000, windowsHide: true })
+  return stdout
 }
 
 /**

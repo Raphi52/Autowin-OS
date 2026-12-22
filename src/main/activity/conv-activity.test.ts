@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { attendreLesAjouts } from '../gel/ajout-hors-fil'
 import { appendConvActivity, extractScreenshotEvidence, loadConvActivity } from './conv-activity'
 
 const roots: string[] = []
@@ -17,7 +18,7 @@ describe('conversation activity', () => {
     ).toEqual(['C:\\Audit\\proof.png', 'D:/shot.webp'])
   })
 
-  it('preserves the exact configuration change while capping ordinary excerpts', () => {
+  it('preserves the exact configuration change while capping ordinary excerpts', async () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-activity-'))
     roots.push(root)
     const longText = 'x'.repeat(900)
@@ -32,6 +33,7 @@ describe('conversation activity', () => {
     const entries = loadConvActivity('conv-1', root)
     expect(entries[0]?.text).toBe(longText)
     expect(entries[1]?.text).toHaveLength(600)
+    await attendreLesAjouts(join(root, 'conv-1.jsonl'))
     expect(readFileSync(join(root, 'conv-1.jsonl'), 'utf8')).toContain(longText)
   })
 

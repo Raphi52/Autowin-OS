@@ -43,7 +43,7 @@ globalThis.Date = class extends Reel {
 }
 const m = await import(process.env.AOS_MODULE)
 const p = m.createConvRun('conv-1602', 'tâche lancée la nuit', process.env.AOS_RACINE, () => instant)
-m.closeConvRun(p, 'green', 'clos la nuit')
+await m.closeConvRun(p, 'green', 'clos la nuit')
 const { readFileSync } = await import('node:fs')
 process.stdout.write(JSON.stringify(readFileSync(p, 'utf8').match(/^\\[\\d{4}-\\d\\d-\\d\\d\\].*$/gm)))
 `

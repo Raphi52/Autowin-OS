@@ -330,7 +330,7 @@ describe('la décision attendue d’un run', () => {
  * (un vrai échec, ou un conflit `merge-failed`) relue « en attente » ; ou un run coupé par le quota
  * relu « en attente de publication » au lieu de « relançable ».
  */
-describe('run validé puis refusé par une base occupée (conv-1431)', () => {
+describe('run validé puis refusé par une base occupée (conv-1431)', async () => {
   // L'en-tête et la DoD tels qu'ils étaient avant la clôture : 3 cases sur 4.
   const OUVERT_CONV_1431 = `status: open
 session: conv-1431
@@ -350,22 +350,22 @@ regime: standard
 ## Défauts
 `
 
-  function clore(
+  async function clore(
     closure: Pick<RunClosureObservation, 'status' | 'interruption' | 'totalDurationMs'>
   ) {
     const dossier = mkdtempSync(join(tmpdir(), 'run-attente-publication-'))
     const chemin = join(dossier, 'RUN.md')
     try {
       writeFileSync(chemin, OUVERT_CONV_1431, 'utf8')
-      closeConvRun(chemin, statutDuRunMd(closure), ligneDeClotureDuMoteur(closure))
+      await closeConvRun(chemin, statutDuRunMd(closure), ligneDeClotureDuMoteur(closure))
       return readFileSync(chemin, 'utf8')
     } finally {
       rmSync(dossier, { recursive: true, force: true })
     }
   }
 
-  it('clôture red « publication » → RUN.md interrupted, relu « en attente de publication », hors des bloqués', () => {
-    const md = clore({ status: 'red', interruption: 'publication', totalDurationMs: 3270055 })
+  it('clôture red « publication » → RUN.md interrupted, relu « en attente de publication », hors des bloqués', async () => {
+    const md = await clore({ status: 'red', interruption: 'publication', totalDurationMs: 3270055 })
     expect(md).toMatch(/^status: interrupted$/m)
     const resume = parseRun(md)
     expect(resume.status).toBe('interrupted')
@@ -374,16 +374,18 @@ regime: standard
     expect(mentionDEtatDuRun(resume)).toBe('en attente de publication')
   })
 
-  it('JUMEAU : la même clôture red SANS cause (conv-1431 avant la correction) reste bloquée', () => {
-    const resume = parseRun(clore({ status: 'red', totalDurationMs: 3270055 }))
+  it('JUMEAU : la même clôture red SANS cause (conv-1431 avant la correction) reste bloquée', async () => {
+    const resume = parseRun(await clore({ status: 'red', totalDurationMs: 3270055 }))
     expect(resume.status).toBe('red')
     expect(resume.interruption).toBeUndefined()
     expect(isBlocked(resume)).toBe(true)
     expect(mentionDEtatDuRun(resume)).toBe('bloqué')
   })
 
-  it('JUMEAU : un run coupé par le quota reste « interrompu, relançable », pas « en attente »', () => {
-    const resume = parseRun(clore({ status: 'red', interruption: 'quota', totalDurationMs: 10 }))
+  it('JUMEAU : un run coupé par le quota reste « interrompu, relançable », pas « en attente »', async () => {
+    const resume = parseRun(
+      await clore({ status: 'red', interruption: 'quota', totalDurationMs: 10 })
+    )
     expect(resume.status).toBe('interrupted')
     expect(resume.interruption).toBeUndefined()
     expect(mentionDEtatDuRun(resume)).toBe('interrompu, relançable')

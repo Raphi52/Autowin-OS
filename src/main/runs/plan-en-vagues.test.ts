@@ -126,7 +126,7 @@ describe('mettreAJourPlanDuRun', () => {
     for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true })
   })
 
-  it('reprend le plan porté par l’étape de découpage et l’écrit dans le RUN.md', () => {
+  it('reprend le plan porté par l’étape de découpage et l’écrit dans le RUN.md', async () => {
     const dossier = mkdtempSync(join(tmpdir(), 'plan-vagues-'))
     dossiers.push(dossier)
     const run = join(dossier, 'RUN.md')
@@ -135,18 +135,18 @@ describe('mettreAJourPlanDuRun', () => {
       { step: 'gate', role: 'decompose', status: 'completed', plan: PLAN },
       etape('A', 'completed')
     ]
-    mettreAJourPlanDuRun(run, steps)
+    await mettreAJourPlanDuRun(run, steps)
     const md = readFileSync(run, 'utf8')
     expect(md).toContain('- [x] A · Écrire le module de lecture — faite')
     expect(md).toContain('- [ ] B · Brancher la lecture dans la vue (après A) — à faire')
   })
 
-  it('sans plan (tâche atomique), le RUN.md ne change pas', () => {
+  it('sans plan (tâche atomique), le RUN.md ne change pas', async () => {
     const dossier = mkdtempSync(join(tmpdir(), 'plan-vagues-'))
     dossiers.push(dossier)
     const run = join(dossier, 'RUN.md')
     writeFileSync(run, '## Journal\n', 'utf8')
-    mettreAJourPlanDuRun(run, [{ step: 'gate', role: 'decompose', status: 'completed' }])
+    await mettreAJourPlanDuRun(run, [{ step: 'gate', role: 'decompose', status: 'completed' }])
     expect(readFileSync(run, 'utf8')).toBe('## Journal\n')
   })
 })

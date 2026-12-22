@@ -45,22 +45,24 @@ const etat = (patch: Partial<OrchestrationRunState>): OrchestrationRunState =>
   }) as OrchestrationRunState
 
 describe('le run vivant d’un tour (os.liveOrchestrationForTurn)', () => {
-  it('rend le run que ce process exécute pour CE tour de CETTE conversation', () => {
+  it('rend le run que ce process exécute pour CE tour de CETTE conversation', async () => {
     const racine = temporaire('etats-')
     saveOrchestrationState(racine, etat({ runId: 'run-3180' }))
     saveOrchestrationState(racine, etat({ runId: 'run-autre-tour', turnId: 'tour-suivant' }))
     const os = osSur(racine, ['run-3180', 'run-autre-tour'])
 
-    expect(os.liveOrchestrationForTurn('conv-890', 'tour-386f')).toBe('run-3180')
-    expect(os.liveOrchestrationForTurn('conv-890', 'tour-inconnu')).toBeUndefined()
-    expect(os.liveOrchestrationForTurn('conv-999', 'tour-386f')).toBeUndefined()
-    expect(os.liveOrchestrationForTurn('conv-890', undefined)).toBeUndefined()
+    expect(await os.liveOrchestrationForTurn('conv-890', 'tour-386f')).toBe('run-3180')
+    expect(await os.liveOrchestrationForTurn('conv-890', 'tour-inconnu')).toBeUndefined()
+    expect(await os.liveOrchestrationForTurn('conv-999', 'tour-386f')).toBeUndefined()
+    expect(await os.liveOrchestrationForTurn('conv-890', undefined)).toBeUndefined()
   })
 
-  it('ignore un état du même tour que ce process n’exécute pas', () => {
+  it('ignore un état du même tour que ce process n’exécute pas', async () => {
     const racine = temporaire('etats-')
     saveOrchestrationState(racine, etat({ runId: 'run-3180' }))
-    expect(osSur(racine, []).liveOrchestrationForTurn('conv-890', 'tour-386f')).toBeUndefined()
+    expect(
+      await osSur(racine, []).liveOrchestrationForTurn('conv-890', 'tour-386f')
+    ).toBeUndefined()
   })
 })
 

@@ -17,9 +17,9 @@ import { parseRun } from '../dashboards/runs'
 describe('## Défauts — alimenté depuis le texte des phases', () => {
   const racine = () => mkdtempSync(join(tmpdir(), 'aos-convruns-defauts-'))
 
-  it('recopie les défauts listés par une phase et le compteur cesse d’afficher 0', () => {
+  it('recopie les défauts listés par une phase et le compteur cesse d’afficher 0', async () => {
     const chemin = createConvRun('conv-1', 'Corrige le compteur de défauts.', racine())
-    populateConvRunSections(chemin, [
+    await populateConvRunSections(chemin, [
       {
         phase: 'build',
         text: '## Journal\n[2026-09-02] fait\n\n## Défauts\n- compteur toujours à 0\n- section morte\n'
@@ -31,17 +31,17 @@ describe('## Défauts — alimenté depuis le texte des phases', () => {
     expect(parseRun(md).defauts).toBe(2)
   })
 
-  it('laisse la section vide quand aucune phase ne déclare de défaut', () => {
+  it('laisse la section vide quand aucune phase ne déclare de défaut', async () => {
     const chemin = createConvRun('conv-2', 'Tâche sans défaut.', racine())
-    populateConvRunSections(chemin, [{ phase: 'build', text: '## SOP\n1. faire\n' }])
+    await populateConvRunSections(chemin, [{ phase: 'build', text: '## SOP\n1. faire\n' }])
     expect(parseRun(readFileSync(chemin, 'utf8')).defauts).toBe(0)
   })
 
-  it('ne duplique pas les défauts quand une phase suivante repeuple le RUN', () => {
+  it('ne duplique pas les défauts quand une phase suivante repeuple le RUN', async () => {
     const chemin = createConvRun('conv-3', 'Tâche répétée.', racine())
     const phase = { phase: 'build', text: '## Défauts\n- un seul défaut\n' }
-    populateConvRunSections(chemin, [phase])
-    populateConvRunSections(chemin, [phase])
+    await populateConvRunSections(chemin, [phase])
+    await populateConvRunSections(chemin, [phase])
     const md = readFileSync(chemin, 'utf8')
     expect(md.match(/- un seul défaut/g)?.length).toBe(1)
     expect(parseRun(md).defauts).toBe(1)

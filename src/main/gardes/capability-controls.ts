@@ -1,6 +1,7 @@
 import { gatesAutowin, modsAutowin } from '../runs/inventaire-runs-autowin'
 import {
   listNativeRegistry,
+  relireLesSkillsHorsFil,
   setNativeEnablement,
   type RegistryItem,
   type RegistryKind
@@ -27,6 +28,7 @@ export async function listCapabilities(kind: CapabilityListKind): Promise<Capabi
   if (kind === 'gates') return gatesAutowin()
   // Le mod Autowin chargé dans chaque run, en lecture seule.
   if (kind === 'plugins') return [...modsAutowin(), ...listNativeRegistry(kind)]
+  if (kind === 'skills') await relireLesSkillsHorsFil()
   return listNativeRegistry(kind)
 }
 
@@ -45,7 +47,7 @@ export async function setCapabilityEnabled(
 /** Amorçage opportuniste du cache/lecture (best-effort, ne jette jamais). */
 export async function warmCapabilities(): Promise<void> {
   try {
-    listNativeRegistry('skills')
+    await relireLesSkillsHorsFil()
   } catch {
     /* lecture opportuniste : l'IPC affichera l'erreur réelle si nécessaire */
   }

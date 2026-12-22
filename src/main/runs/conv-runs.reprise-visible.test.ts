@@ -16,9 +16,9 @@ afterAll(() => rmSync(root, { recursive: true, force: true }))
  * sans trace dans le seul fichier que le panneau Workflows relit.
  */
 describe('RUN.md — une reprise (salvage) est un défaut visible du run', () => {
-  it('inscrit le livrable de salvage sous ## Défauts', () => {
+  it('inscrit le livrable de salvage sous ## Défauts', async () => {
     const chemin = createConvRun('conv-597-test', 'Corrige le module de facturation', root)
-    populateConvRunSections(chemin, [
+    await populateConvRunSections(chemin, [
       { phase: 'judge', text: 'VALIDE\nSCORE: 84' },
       {
         phase: 'salvage',
@@ -33,18 +33,18 @@ describe('RUN.md — une reprise (salvage) est un défaut visible du run', () =>
     expect(defauts).not.toContain("J'ai trouvé le jeu.\nMa conclusion")
   })
 
-  it('reste idempotent : le peuplement rejoué ne duplique pas la reprise', () => {
+  it('reste idempotent : le peuplement rejoué ne duplique pas la reprise', async () => {
     const chemin = createConvRun('conv-597-idem', 'Corrige le module de facturation', root)
     const phases = [{ phase: 'salvage', text: 'Le vrai dépôt est ailleurs.' }]
-    populateConvRunSections(chemin, phases)
-    populateConvRunSections(chemin, phases)
+    await populateConvRunSections(chemin, phases)
+    await populateConvRunSections(chemin, phases)
     const md = readFileSync(chemin, 'utf8')
     expect(md.split('- Reprise (salvage) :').length - 1).toBe(1)
   })
 
-  it('ne fabrique aucun défaut quand aucune reprise n’a eu lieu', () => {
+  it('ne fabrique aucun défaut quand aucune reprise n’a eu lieu', async () => {
     const chemin = createConvRun('conv-597-vierge', 'Corrige le module de facturation', root)
-    populateConvRunSections(chemin, [{ phase: 'build', text: 'Corrigé, tests verts.' }])
+    await populateConvRunSections(chemin, [{ phase: 'build', text: 'Corrigé, tests verts.' }])
     const md = readFileSync(chemin, 'utf8')
     expect(md).not.toContain('Reprise (salvage)')
   })

@@ -174,6 +174,7 @@ import { balayerCopiesDeBaseOrphelines } from './git/comparaison-a-la-base'
 import { interfaceVisible } from './app/startup-gate'
 import {
   closeConvRun,
+  terminerLesRunMdEnAttente,
   noterAuJournal,
   statutDuRunMd,
   convRunsRoot,
@@ -388,6 +389,7 @@ import {
 import { TaskStore } from './task-manager/task-store'
 import { persistTaskStore } from './task-manager/task-store-disk'
 import { viderFichiersEnAttente } from './gel/ecriture-hors-fil'
+import { viderLesAjoutsEnAttente } from './gel/ajout-hors-fil'
 import { TaskScheduler } from './task-manager/task-scheduler'
 import { WatchdogEngine } from './task-manager/watchdog-engine'
 import type { WatchdogAppEvent } from './task-manager/types'
@@ -1724,7 +1726,7 @@ async function menagesApresAffichage(): Promise<void> {
   // conversation gardés) + les runs reprenables explicitement protégés. Voir `workspace-gc.ts`.
   try {
     const gc = await collectRunWorkspaces(convRunsRoot(), {
-      protectedRunIds: os.resumableOrchestrations().map((state) => state.runId)
+      protectedRunIds: (await os.resumableOrchestrationsHorsFil()).map((state) => state.runId)
     })
     if (gc.removed || gc.remaining) {
       // Journalisé, jamais muet : une suppression de masse silencieuse est indéfendable.
@@ -2746,9 +2748,9 @@ app.whenReady().then(async () => {
       void waitUntilRunCanResume(
         // Sondée CHAQUE SECONDE : le disque est relevé sans bloquer (voir `sonderJournauxDuRun`).
         async () => {
-          const latest = os
-            .resumableOrchestrations()
-            .find((candidate) => candidate.runId === resumableRun.runId)
+          const latest = (await os.resumableOrchestrationsHorsFil()).find(
+            (candidate) => candidate.runId === resumableRun.runId
+          )
           if (!latest) return 'ignorer'
           const sonde = await sonderJournauxDuRun(latest)
           return resumeActionFor(
@@ -2763,9 +2765,9 @@ app.whenReady().then(async () => {
         undefined,
         // Le plafond compte le SILENCE du journal : un doublon qui écrit encore reste observé.
         async () => {
-          const latest = os
-            .resumableOrchestrations()
-            .find((candidate) => candidate.runId === resumableRun.runId)
+          const latest = (await os.resumableOrchestrationsHorsFil()).find(
+            (candidate) => candidate.runId === resumableRun.runId
+          )
           return runJournalProgressMark(latest, await releverDatesDesJournaux(latest))
         }
       ).then((action) => {
@@ -2913,9 +2915,9 @@ app.whenReady().then(async () => {
         // `readFileSync` du reçu `.exit.json` faits ici ont figé la fenêtre jusqu'à 6,6 s
         // (gels.jsonl 2026-10-11 15:23-15:24). Voir `sonderJournauxDuRun`.
         async () => {
-          const latest = os
-            .resumableOrchestrations()
-            .find((candidate) => candidate.runId === resumableRun.runId)
+          const latest = (await os.resumableOrchestrationsHorsFil()).find(
+            (candidate) => candidate.runId === resumableRun.runId
+          )
           if (!latest) return 'ignorer'
           const sonde = await sonderJournauxDuRun(latest)
           return resumeActionFor(
@@ -2931,9 +2933,9 @@ app.whenReady().then(async () => {
         // Le plafond compte le SILENCE du journal, pas la durée de l'étape : une construction de
         // plus de 10 min n'est plus déclarée « interrompue » en plein travail (2026-10-09).
         async () => {
-          const latest = os
-            .resumableOrchestrations()
-            .find((candidate) => candidate.runId === resumableRun.runId)
+          const latest = (await os.resumableOrchestrationsHorsFil()).find(
+            (candidate) => candidate.runId === resumableRun.runId
+          )
           return runJournalProgressMark(latest, await releverDatesDesJournaux(latest))
         }
       ).then(async (action) => {
@@ -3147,7 +3149,10 @@ app.on('before-quit', (event) => {
   flushScheduledTasks()
   // Les petits magasins JSON s'ecrivent hors du fil principal : ce qui reste en
   // attente doit etre pose avant l'arret. `flushScheduledTasks` le fait deja, mais il peut disparaitre.
+  // Avant les magasins : une cloture de tache encore en route y depose son RUN.md.
+  terminerLesRunMdEnAttente()
   viderFichiersEnAttente()
+  viderLesAjoutsEnAttente()
   // Le journal de tour ecrit par LOTS, hors du fil : ce qui dort en tampon ou est encore en route,
   // clotures comprises, doit atteindre le disque avant l'arret, sinon la reprise se tromperait.
   flushAllTurnJournals()

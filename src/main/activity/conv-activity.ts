@@ -1,7 +1,13 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
+import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ensureAutowinAppData } from '../app/app-data'
+import {
+  ajouterAuFichier,
+  attendreLesAjouts,
+  avecLesAjouts,
+  oublierLesAjouts
+} from '../gel/ajout-hors-fil'
 
 /**
  * Journal d'activité PAR CONVERSATION — chaque appel modèle facturé (tour de chat de
@@ -90,7 +96,6 @@ export function appendConvActivity(
   now: () => number = () => Date.now()
 ): void {
   try {
-    if (!existsSync(root)) mkdirSync(root, { recursive: true })
     const e: ConvActivityEntry = {
       ts: new Date(now()).toISOString(),
       kind: entry.kind,
@@ -119,7 +124,7 @@ export function appendConvActivity(
         : undefined,
       screenshots: extractScreenshotEvidence(entry.text)
     }
-    appendFileSync(fileFor(convId, root), `${JSON.stringify(e)}\n`, 'utf8')
+    ajouterAuFichier(fileFor(convId, root), `${JSON.stringify(e)}\n`)
   } catch {
     /* le journal est un bonus : son échec ne casse jamais l'action tracée */
   }
@@ -129,8 +134,7 @@ export function appendConvActivity(
 export function loadConvActivity(convId: string, root = convActivityRoot()): ConvActivityEntry[] {
   try {
     const p = fileFor(convId, root)
-    if (!existsSync(p)) return []
-    return entreesDuJournal(readFileSync(p, 'utf8'))
+    return entreesDuJournal(avecLesAjouts(p, existsSync(p) ? readFileSync(p, 'utf8') : ''))
   } catch {
     return []
   }
@@ -142,7 +146,9 @@ export async function lireActiviteSansBloquer(
   root = convActivityRoot()
 ): Promise<ConvActivityEntry[]> {
   try {
-    return entreesDuJournal(await readFile(fileFor(convId, root), 'utf8'))
+    const p = fileFor(convId, root)
+    await attendreLesAjouts(p)
+    return entreesDuJournal(await readFile(p, 'utf8'))
   } catch {
     return []
   }
@@ -171,7 +177,8 @@ function entreesDuJournal(texte: string): ConvActivityEntry[] {
 export function removeConvActivity(convId: string, root = convActivityRoot()): boolean {
   try {
     const p = fileFor(convId, root)
-    if (!existsSync(p)) return false
+    const enRoute = oublierLesAjouts(p)
+    if (!existsSync(p)) return enRoute
     unlinkSync(p)
     return true
   } catch {
