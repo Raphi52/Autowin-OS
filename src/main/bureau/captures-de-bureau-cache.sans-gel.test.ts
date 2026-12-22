@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import * as fs from 'node:fs'
+import * as fsp from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -16,6 +17,21 @@ vi.mock('node:fs', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs')>()
   return { ...original, readFileSync: vi.fn(original.readFileSync) }
 })
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...original, readFile: vi.fn(original.readFile) }
+})
+
+/**
+ * L'image revient après la lecture du journal : l'agent l'ouvre, l'encode et la rend. On attend la fin
+ * RÉELLE de cette lecture : un délai fixe la croyait finie, et tombait sur un poste chargé.
+ */
+async function journalLu(): Promise<void> {
+  const lectures = vi.mocked(fsp.readFile).mock
+  expect(lectures.calls.some(([chemin]) => String(chemin).endsWith(JOURNAL_CAPTURES))).toBe(true)
+  await Promise.allSettled(lectures.results.map((r) => r.value))
+  await new Promise((r) => setImmediate(r))
+}
 
 const PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
@@ -38,6 +54,7 @@ const dire = (flux: FluxClaude, type: string, content: unknown[]): void =>
 const dossiers: string[] = []
 afterEach(async () => {
   vi.unstubAllEnvs()
+  vi.mocked(fsp.readFile).mockClear()
   for (const d of dossiers.splice(0)) await supprimerArbre(d)
 })
 
@@ -56,8 +73,7 @@ async function ouvrir(chemin: string, notees: string[]): Promise<number> {
   dire(flux, 'assistant', [
     { type: 'tool_use', id: 't1', name: 'Read', input: { file_path: chemin } }
   ])
-  // L'image met au moins ce temps à revenir : l'agent l'ouvre, l'encode et la rend.
-  await new Promise((r) => setTimeout(r, 60))
+  await journalLu()
   dire(flux, 'user', [{ type: 'tool_result', tool_use_id: 't1', content: IMAGE }])
   return publies
 }
@@ -85,7 +101,7 @@ describe('une image ouverte par un agent — sans gel', () => {
       outil('t2', 'Read', { file_path: 'D:/x/capture.png' })
     ])
     // Le journal est lu une première fois, encore vide ; la capture se note ensuite.
-    await new Promise((r) => setTimeout(r, 60))
+    await journalLu()
     writeFileSync(
       join(local, 'autowin-hdesk', JOURNAL_CAPTURES),
       `${JSON.stringify({ chemin: 'D:\\x\\capture.png' })}\n`
