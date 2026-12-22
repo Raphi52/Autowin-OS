@@ -1,0 +1,454 @@
+/* =================================================================================================
+ * THEME « TABLEAUX VIVANTS » (`tableaux-clair` et `tableaux-sombre`).
+ *
+ * Une peinture animee derriere toute l'application, et par-dessus des cartes pleines, arrondies,
+ * posees avec une ombre et un lisere du metal de la peinture. Le fond et les cartes se choisissent
+ * separement : trente fonds, des panneaux clairs, sombres ou en verre (apparence/PanneauApparence.tsx).
+ *
+ * Aucune couleur ici : la feuille branche les jetons `--tv-*` du fond choisi
+ * (theme-tableaux.palettes.css) sur les jetons communs de l'app. Les couleurs ecrites en dur dans les
+ * ecrans passent par les deux couches generees (theme-tableaux-*.genere.css), importees AVANT.
+ *
+ * Le prefixe porte deux attributs : `data-theme` et `data-tableau`. Ces regles gagnent ainsi, a
+ * selecteur egal, sur la base claire (`:root[data-base='clair']`) comme sur les deux couches.
+ * ================================================================================================= */
+
+/* ---- 1. JETONS ---------------------------------------------------------------------------------- */
+:root[data-theme^='tableaux-'][data-tableau] {
+  --tv-lisere: color-mix(in srgb, var(--tv-metal) 42%, transparent);
+  --tv-ligne: rgba(var(--tv-voile-rvb), 0.16);
+  --tv-ligne-forte: rgba(var(--tv-voile-rvb), 0.3);
+  --tv-survol: rgba(var(--tv-voile-rvb), 0.06);
+  --tv-choisi: color-mix(in srgb, var(--tv-accent) 16%, transparent);
+  --tv-ombre: 0 10px 26px rgba(0, 0, 0, 0.3);
+  --tv-panneau: var(--tv-carte);
+  --tv-page: var(--tv-carte);
+
+  --bg-0: var(--tv-carte);
+  --bg-1: var(--tv-carte);
+  --bg-2: var(--tv-relevee);
+  --bg-3: var(--tv-survol);
+  --bg-inset: var(--tv-creux);
+
+  --line: var(--tv-ligne);
+  --line-strong: var(--tv-ligne-forte);
+  --voile-rgb: var(--tv-voile-rvb);
+
+  --text: var(--tv-texte);
+  --text-dim: var(--tv-second);
+  --text-faint: var(--tv-faible);
+  /* Les boutons de la fenetre sont poses sur la peinture, pas sur une carte. */
+  --titlebar-symbol: var(--tv-sur-fond);
+
+  --gold: var(--tv-or);
+  --gold-bright: var(--tv-or-vif);
+  --gold-doux: var(--tv-or);
+  --gold-clair: var(--tv-or-vif);
+  --rose: var(--tv-accent);
+  --rose-bright: var(--tv-accent-vif);
+  --accent: var(--tv-accent);
+  --accent-dim: var(--tv-accent-pale);
+  --accent-soft: var(--tv-choisi);
+  --on-accent: var(--tv-sur-accent);
+  --cyan: var(--tv-cyan);
+  --violet: var(--tv-violet);
+  --info: var(--tv-info);
+  --ok: var(--tv-ok);
+  --warn: var(--tv-warn);
+  --err: var(--tv-err);
+}
+/* LE VERRE sans flou en direct (aucun-flou.test.ts) : la carte se peint avec l'image DEJA floue du
+   fond, calee sur la fenetre comme la peinture, sous un voile de sa couleur. Rien n'est recalcule quand
+   le fond bouge. L'epaisseur du voile vient de scripts/theme-tableaux.mjs : la plus mince qui garde les
+   textes lisibles sur ce fond. */
+:root[data-theme^='tableaux-'][data-tableau][data-panneaux='verre'] {
+  --tv-page: rgba(var(--tv-carte-rvb), var(--tv-part-de-verre));
+  --tv-panneau:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.14), transparent 45%, rgba(255, 255, 255, 0.05)),
+    linear-gradient(var(--tv-page) 0 0), var(--tv-flou) center / cover fixed;
+  --tv-lisere: rgba(255, 255, 255, 0.3);
+}
+
+:root[data-theme^='tableaux-'][data-tableau] .shell,
+:root[data-theme^='tableaux-'][data-tableau] .shell.theme-serious {
+  --surface-page: transparent;
+  --surface-panel: var(--tv-carte);
+  --surface-card: var(--tv-relevee);
+  --surface-inset: var(--tv-creux);
+  --surface-hover: var(--tv-survol);
+  --surface-selected: var(--tv-choisi);
+  --container-border: var(--tv-ligne);
+  --container-border-strong: var(--tv-ligne-forte);
+  --container-radius-page: 18px;
+  --container-radius-panel: 16px;
+  --container-radius-card: 14px;
+  --container-shadow: none;
+  --container-blur: 0px;
+  --lisere-degrade: none;
+  --module-title-color: var(--tv-or);
+  --module-eyebrow-color: var(--tv-faible);
+}
+
+/* ---- 2. LE FOND : la peinture immobile, sous la toile qui l'anime ------------------------------- */
+:root[data-theme^='tableaux-'][data-tableau] body {
+  background: var(--tv-peinture) center / cover fixed var(--tv-carte);
+  color: var(--text);
+}
+:root[data-theme^='tableaux-'][data-tableau] body::before {
+  display: none;
+}
+:root[data-theme^='tableaux-'][data-tableau] body::after {
+  background: none;
+  box-shadow: none;
+}
+:root[data-theme^='tableaux-'][data-tableau] * {
+  text-shadow: none !important;
+  scrollbar-color: var(--tv-ligne-forte) transparent;
+}
+:root[data-theme^='tableaux-'][data-tableau] ::selection {
+  background: color-mix(in srgb, var(--tv-accent) 34%, transparent);
+  color: var(--tv-texte);
+}
+:root[data-theme^='tableaux-'][data-tableau]
+  :focus-visible:not(textarea):not(input):not([contenteditable]) {
+  outline: 2px solid var(--tv-accent);
+  outline-offset: 2px;
+}
+:root[data-theme^='tableaux-'][data-tableau] textarea,
+:root[data-theme^='tableaux-'][data-tableau] input {
+  caret-color: var(--tv-texte);
+}
+:root[data-theme^='tableaux-'][data-tableau] ::placeholder {
+  color: var(--tv-faible);
+  opacity: 1;
+}
+
+/* ---- 3. LES CARTES : menu, page, listes, fil, saisie, tuiles ------------------------------------- */
+:root[data-theme^='tableaux-'][data-tableau] .rail,
+:root[data-theme^='tableaux-'][data-tableau] .theme-serious .rail,
+:root[data-theme^='tableaux-'][data-tableau] .view-page,
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .view-page,
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .conv-pane,
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat,
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .runs-pane,
+:root[data-theme^='tableaux-'][data-tableau] .home-tile .home-tile__panel {
+  border: 0;
+  border-radius: 18px;
+  background: var(--tv-panneau);
+  box-shadow:
+    inset 0 0 0 1px var(--tv-lisere),
+    var(--tv-ombre);
+}
+:root[data-theme^='tableaux-'][data-tableau] .rail,
+:root[data-theme^='tableaux-'][data-tableau] .theme-serious .rail {
+  margin-left: var(--s3);
+}
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat-layout,
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .composer {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat::before,
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat::after {
+  display: none;
+}
+
+/* ---- 4. MENU -------------------------------------------------------------------------------------- */
+:root[data-theme^='tableaux-'][data-tableau] .theme-serious .brand {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-theme^='tableaux-'][data-tableau] .brand::after {
+  background: linear-gradient(90deg, var(--tv-metal), transparent);
+}
+:root[data-theme^='tableaux-'][data-tableau] .brand-name {
+  color: var(--tv-or);
+}
+:root[data-theme^='tableaux-'][data-tableau] .rail-toggle {
+  background: transparent;
+  border-color: var(--tv-ligne-forte);
+}
+:root[data-theme^='tableaux-'][data-tableau] .nav-item {
+  border: 1px solid transparent;
+  border-radius: 11px;
+  color: var(--tv-second);
+}
+:root[data-theme^='tableaux-'][data-tableau] .nav-item:hover {
+  background: var(--tv-survol);
+  color: var(--tv-texte);
+}
+:root[data-theme^='tableaux-'][data-tableau] .nav-item.active {
+  border: 1px solid var(--tv-lisere);
+  background: var(--tv-choisi);
+  box-shadow: none;
+  color: var(--tv-texte);
+  font-weight: 650;
+}
+
+/* ---- 5. BRIQUES COMMUNES -------------------------------------------------------------------------- */
+:root[data-theme^='tableaux-'][data-tableau] .card,
+:root[data-theme^='tableaux-'][data-tableau] .panel,
+:root[data-theme^='tableaux-'][data-tableau] .surface-panel {
+  border-color: var(--tv-ligne);
+  border-radius: 14px;
+  background: var(--tv-creux);
+  box-shadow: none;
+}
+:root[data-theme^='tableaux-'][data-tableau] .btn {
+  border-color: var(--tv-ligne-forte);
+  border-radius: 10px;
+  background: var(--tv-relevee);
+  box-shadow: none;
+  color: var(--tv-texte);
+}
+:root[data-theme^='tableaux-'][data-tableau] .btn:hover:not(:disabled) {
+  border-color: var(--tv-metal);
+}
+:root[data-theme^='tableaux-'][data-tableau] .btn-accent,
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .btn-accent {
+  border-color: var(--tv-accent);
+  background: var(--tv-accent);
+  box-shadow: none;
+  color: var(--tv-sur-accent);
+}
+:root[data-theme^='tableaux-'][data-tableau] .btn-accent:hover:not(:disabled),
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .btn-accent:hover:not(:disabled) {
+  border-color: var(--tv-accent-vif);
+  background: var(--tv-accent-vif);
+}
+:root[data-theme^='tableaux-'][data-tableau] .btn-danger {
+  border-color: color-mix(in srgb, var(--tv-err) 55%, transparent);
+  background: transparent;
+  color: var(--tv-err);
+}
+:root[data-theme^='tableaux-'][data-tableau]
+  .cosmic-outline
+  :where(.input, .select, textarea.input),
+:root[data-theme^='tableaux-'][data-tableau] :where(.input, .select) {
+  border-color: var(--tv-ligne-forte);
+  border-radius: 10px;
+  background: var(--tv-creux);
+  box-shadow: none;
+  color: var(--tv-texte);
+}
+:root[data-theme^='tableaux-'][data-tableau] .select option {
+  background: var(--tv-carte);
+  color: var(--tv-texte);
+}
+/* Un champ sans classe garderait le gris de Windows. Poids nul (:where) : la moindre regle d'un ecran l'emporte. */
+:where(:root[data-theme^='tableaux-'][data-tableau])
+  :where(
+    input:not([type]),
+    input[type='text'],
+    input[type='search'],
+    input[type='password'],
+    textarea,
+    select
+  ) {
+  padding: 6px 10px;
+  border: 1px solid var(--tv-ligne-forte);
+  border-radius: 10px;
+  background: var(--tv-creux);
+  color: var(--tv-texte);
+}
+:root[data-theme^='tableaux-'][data-tableau] .badge {
+  border-color: var(--tv-ligne);
+  background: var(--tv-relevee);
+  color: var(--tv-second);
+}
+
+/* ---- 6. CHAT --------------------------------------------------------------------------------------- */
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat-head {
+  border: 0;
+  border-bottom: 1px solid var(--tv-ligne);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat-head-title,
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat-head h2 {
+  color: var(--tv-texte);
+}
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .conv-item {
+  border-color: transparent;
+  border-radius: 11px;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .conv-item:hover {
+  background: var(--tv-survol);
+}
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .conv-item.active {
+  border-color: var(--tv-lisere);
+  background: var(--tv-choisi);
+  box-shadow: none;
+}
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .conv-label {
+  color: var(--tv-texte);
+}
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .conv-meta {
+  color: var(--tv-faible);
+}
+/* Le classement choisi et « + » : l'accent plein. Leur degrade d'origine finit en gris sale en clair. */
+:root[data-theme^='tableaux-'][data-tableau] .conv-vues button[aria-checked='true'],
+:root[data-theme^='tableaux-'][data-tableau] .conv-vues button[aria-checked='true']:hover,
+:root[data-theme^='tableaux-'][data-tableau] .conv-new-row {
+  background: var(--tv-accent);
+  color: var(--tv-sur-accent);
+}
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .conv-search {
+  border-color: var(--tv-ligne-forte);
+  background: var(--tv-creux);
+}
+/* La question : un aplat pale de l'accent, le texte du panneau. */
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .msg.user .msg-body,
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .msg.user .msg-body.msg-bulle {
+  border: 1px solid var(--tv-lisere);
+  border-radius: 14px;
+  background: var(--tv-accent-pale);
+  box-shadow: none;
+  color: var(--tv-texte);
+}
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .msg.user .msg-body::before {
+  display: none;
+}
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .msg.assistant .msg-body {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--tv-texte);
+}
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .composer-field {
+  border: 1px solid var(--tv-ligne-forte);
+  border-radius: 16px;
+  background: var(--tv-creux);
+  box-shadow: none;
+}
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .composer-field textarea,
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .composer-field textarea:focus {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--tv-texte);
+}
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .composer-send {
+  border: 0;
+  border-radius: 10px;
+  background: var(--tv-accent);
+  box-shadow: none;
+  color: var(--tv-sur-accent);
+}
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .composer-send:hover:not(:disabled) {
+  background: var(--tv-accent-vif);
+}
+
+/* Le halo du chargement du graphe est une ombre de nuit : sur une carte claire, une tache grise. */
+:root[data-theme^='tableaux-'][data-tableau] .graph-loading {
+  background: radial-gradient(circle, var(--tv-choisi), transparent 42%);
+}
+
+/* ---- 7. ACCUEIL : des cartes, titre et objet sur la meme piece ------------------------------------- */
+:root[data-theme^='tableaux-'][data-tableau]
+  .home-view:not([data-fond='falaise'])
+  .home-tile__label {
+  position: relative;
+  z-index: 2;
+  height: 40px;
+  margin: 0;
+  padding: 0 10px 0 14px;
+  gap: 9px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+:root[data-theme^='tableaux-'][data-tableau]
+  .home-view:not([data-fond='falaise'])
+  .home-tile__label
+  > h2 {
+  color: var(--tv-or);
+  -webkit-text-fill-color: currentColor;
+  background: none;
+  font-size: 14px;
+  font-weight: 680;
+  letter-spacing: 0;
+  text-transform: none;
+}
+:root[data-theme^='tableaux-'][data-tableau]
+  .home-view:not([data-fond='falaise'])
+  .home-tile__rule {
+  background: none;
+  box-shadow: none;
+}
+/* Le Quartier garde l'or de sa maquette (HomeView.css), que la couche generee recouvrirait en clair. */
+:root[data-theme^='tableaux-'][data-tableau] .home-view[data-fond='falaise'] .home-tile .jarvis {
+  --jv-or: var(--quartier-heure);
+}
+/* La carte passe SOUS le titre : le titre et le contenu ne font qu'une piece. */
+:root[data-theme^='tableaux-'][data-tableau]
+  .home-view:not([data-fond='falaise'])
+  .home-tile__panel {
+  margin-top: -40px;
+  padding-top: 42px;
+}
+/* Un bouton sans classe garderait le gris de Windows (« Connecter Outlook »). */
+:root[data-theme^='tableaux-'][data-tableau]
+  .home-view:not([data-fond='falaise'])
+  .home-tile__panel
+  button:not([class]) {
+  padding: 6px 12px;
+  border: 1px solid var(--tv-ligne-forte);
+  border-radius: 10px;
+  background: var(--tv-relevee);
+  color: var(--tv-texte);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+:root[data-theme^='tableaux-'][data-tableau]
+  .home-view:not([data-fond='falaise'])
+  .home-tile__panel
+  button:not([class]):hover {
+  border-color: var(--tv-metal);
+}
+:root[data-theme^='tableaux-'][data-tableau]
+  .home-view:not([data-fond='falaise'])
+  .home-tile__action {
+  border-color: var(--tv-ligne-forte);
+  background: transparent;
+  color: var(--tv-second);
+}
+:root[data-theme^='tableaux-'][data-tableau]
+  .home-view:not([data-fond='falaise'])
+  .home-tile__action:disabled {
+  opacity: 0.7;
+}
+:root[data-theme^='tableaux-'][data-tableau]
+  .home-view:not([data-fond='falaise'])
+  .home-tile__rentrer {
+  border: 0;
+  background: var(--tv-survol);
+  box-shadow: none;
+}
+:root[data-theme^='tableaux-'][data-tableau]
+  .home-view:not([data-fond='falaise'])
+  .home-tile__rentrer
+  svg {
+  stroke: var(--tv-second);
+}
+:root[data-theme^='tableaux-'][data-tableau]
+  .home-view:not([data-fond='falaise'])
+  .home-tile__rentrer:hover {
+  background: var(--tv-choisi);
+}
+:root[data-theme^='tableaux-'][data-tableau]
+  .home-view:not([data-fond='falaise'])
+  .home-view__masthead {
+  border: 0;
+  border-radius: 14px;
+  background: var(--tv-panneau);
+  box-shadow:
+    inset 0 0 0 1px var(--tv-lisere),
+    var(--tv-ombre);
+}

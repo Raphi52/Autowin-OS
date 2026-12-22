@@ -452,7 +452,7 @@ export function SubAgentStep({ step: s }: { step: OrchStep }): React.JSX.Element
   const echec = s.status === 'failed' && !annule
   return (
     <div className={`subagent-step${echec ? ' failed' : annule ? ' cancelled' : ''}`}>
-      <div className="row gap2" style={{ fontSize: 11 }}>
+      <div className="row gap2" style={{ fontSize: 'calc(11px * var(--taille-texte, 1))' }}>
         <span>{meta.icon}</span>
         <span className="c-dim" style={{ fontWeight: 600 }}>
           {meta.label}

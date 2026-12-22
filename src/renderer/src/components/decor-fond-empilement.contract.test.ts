@@ -57,7 +57,7 @@ describe('empilement du decor de fond', () => {
     const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
     expect(app).toMatch(/const decorMonte = useDecorEnVeille\(tab === 'accueil'\)/)
     expect(app).toMatch(
-      /\{decorMonte && \(\s*<BarriereErreur zone="decor">\s*<DecorDeFond actif=\{tab === 'accueil'\} \/>/
+      /\{!peinture && decorMonte && \(\s*<BarriereErreur zone="decor">\s*<DecorDeFond actif=\{tab === 'accueil'\} \/>/
     )
   })
 })

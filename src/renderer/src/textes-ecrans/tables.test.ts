@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import * as accueil from './accueil'
 import * as agentStudio from './agent-studio'
+import * as apparence from './apparence'
 import * as artefactsEtBandeaux from './artefacts-et-bandeaux'
 import * as boardEtMaintenance from './board-et-maintenance'
 import * as boardProjets from './board-projets'
@@ -43,6 +44,7 @@ const TABLES: Readonly<Record<string, TableDEcran>> = {
   'chat-panneaux': chatPanneaux,
   'artefacts-et-bandeaux': artefactsEtBandeaux,
   accueil,
+  apparence,
   'agent-studio': agentStudio,
   knowledge,
   observatory,

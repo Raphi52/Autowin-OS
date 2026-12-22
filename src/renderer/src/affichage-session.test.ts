@@ -35,15 +35,18 @@ describe('affichage selon la connexion — interface', () => {
 
   it('le décor 3D de l’Accueil ne dépend pas de la connexion', () => {
     const app = source('./App.tsx')
-    // Le décor est monté sur le seul critère de l'Accueil (decor-veille.ts), jamais sur la session.
-    expect(app).toMatch(/\{decorMonte && \(\s*<BarriereErreur zone="decor">/)
+    // Le décor est monté sur le seul critère de l'Accueil (decor-veille.ts), jamais sur la session ; une
+    // peinture choisie dans les réglages d'apparence prend sa place.
+    expect(app).toMatch(/\{!peinture && decorMonte && \(\s*<BarriereErreur zone="decor">/)
     expect(app).not.toMatch(/decorMonte && !affichage/)
   })
 
   it('une fenêtre réduite en largeur prend la mise en page téléphone, en direct', () => {
     // La fenêtre étroite est lue à la largeur CSS courante (matchMedia), jamais au seul téléphone.
     const hook = source('./affichage-session.ts')
-    expect(hook).toMatch(/REQUETE_FENETRE_ETROITE\s*=\s*`\(max-width: \$\{LARGEUR_FENETRE_ETROITE\}px\)`/)
+    expect(hook).toMatch(
+      /REQUETE_FENETRE_ETROITE\s*=\s*`\(max-width: \$\{LARGEUR_FENETRE_ETROITE\}px\)`/
+    )
     expect(hook).toMatch(/addEventListener\('change', suivre\)/)
     expect(hook).toMatch(/telephone: true \}/)
   })

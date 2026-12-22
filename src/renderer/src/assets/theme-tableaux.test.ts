@@ -1,0 +1,91 @@
+import { readFileSync, statSync } from 'node:fs'
+import postcss from 'postcss'
+import { describe, expect, it } from 'vitest'
+import { APP_DESTINATIONS } from '../../../shared/navigation'
+import { JEUX_DESSINES, OBJETS } from '../apparence/dessins-icones'
+import { HOME_WIDGET_IDS } from '../components/home-layout'
+
+/**
+ * THÈME « TABLEAUX VIVANTS » : une peinture derrière toute l'app, des cartes au choix par-dessus.
+ *
+ * ENTRÉES QUI DOIVENT FAIRE ÉCHOUER CE TEST : une règle non confinée au thème (elle repeindrait l'app
+ * de tous), une couleur écrite dans la feuille (elle ne suivrait plus le fond choisi), une couche
+ * retouchée sans régénérer, un verre qui floute en direct, ou une entrée du menu sans son icône.
+ */
+const lire = (fichier: string): string => readFileSync(new URL(fichier, import.meta.url), 'utf8')
+const COUCHES = ['tableaux-clair', 'tableaux-sombre'] as const
+const main = lire('./theme-tableaux.css')
+
+function selecteurs(css: string): string[] {
+  const trouves: string[] = []
+  postcss.parse(css).walkRules((regle) => {
+    if (regle.parent?.type === 'atrule' && /keyframes/i.test((regle.parent as postcss.AtRule).name))
+      return
+    trouves.push(...regle.selectors.map((s) => s.trim()))
+  })
+  return trouves
+}
+
+describe('thème Tableaux vivants : confiné à lui-même', () => {
+  it('chaque sélecteur, écrit ou généré, porte le thème', () => {
+    const ecrit = /^(:where\()?:root\[data-theme\^='tableaux-'\]\[data-tableau\]/
+    expect(selecteurs(main).filter((s) => !ecrit.test(s))).toEqual([])
+    const palettes = selecteurs(lire('./theme-tableaux.palettes.css'))
+    expect(palettes.filter((s) => !/^:root\[data-theme(\^?)='tableaux-/.test(s))).toEqual([])
+    for (const id of COUCHES) {
+      const couche = selecteurs(lire(`./theme-${id}.genere.css`))
+      expect(couche.length).toBeGreaterThan(100)
+      expect(couche.filter((s) => !s.startsWith(`:root[data-theme='${id}']`))).toEqual([])
+    }
+  })
+
+  it('les feuilles sont chargées dans l ordre : couleurs, couches, puis la main', () => {
+    const app = lire('../App.tsx')
+    const rangs = [
+      'theme-tableaux.palettes.css',
+      'theme-tableaux-clair.genere.css',
+      'theme-tableaux-sombre.genere.css',
+      'theme-tableaux.css'
+    ].map((nom) => app.indexOf(`import './assets/${nom}'`))
+    expect(rangs.every((r) => r > -1)).toBe(true)
+    expect([...rangs].sort((a, b) => a - b)).toEqual(rangs)
+  })
+
+  it('les deux couches sur disque sont celles du générateur', async () => {
+    const generateur = await import('../../../../scripts/theme-nebuleuse-verre.mjs')
+    for (const id of COUCHES)
+      expect(generateur.genererTableaux(id).css).toBe(lire(`./theme-${id}.genere.css`))
+  })
+})
+
+describe('thème Tableaux vivants : il suit le fond choisi', () => {
+  it('la feuille n écrit aucune teinte : seulement des jetons, du blanc et du noir translucides', () => {
+    const teintes: string[] = []
+    postcss.parse(main).walkDecls((d) => {
+      const sansNeutres = d.value.replace(/rgba\((255, 255, 255|0, 0, 0), [\d.]+\)/g, '')
+      if (/#[0-9a-f]{3,8}\b|rgba?\(\d/i.test(sansNeutres)) teintes.push(`${d.prop}: ${d.value}`)
+    })
+    expect(teintes).toEqual([])
+  })
+
+  it('le verre peint l image déjà floue du fond, calée sur la fenêtre', () => {
+    expect(main).toMatch(/\[data-panneaux='verre'\][^}]*var\(--tv-flou\) center \/ cover fixed/)
+    expect(main).not.toMatch(/backdrop-filter|blur\(/)
+  })
+})
+
+describe('les jeux d icônes', () => {
+  it('couvrent chaque entrée du menu et chaque tuile de l Accueil', () => {
+    for (const nom of [...APP_DESTINATIONS.map((d) => d.id), ...HOME_WIDGET_IDS])
+      expect(OBJETS, nom).toContain(nom)
+  })
+
+  it('chaque jeu dessiné a sa planche, branchée dans la feuille', () => {
+    const feuille = lire('../apparence/apparence.css')
+    for (const jeu of JEUX_DESSINES) {
+      const planche = new URL(`./apparence/icones/${jeu}.webp`, import.meta.url)
+      expect(statSync(planche).size, jeu).toBeGreaterThan(10_000)
+      expect(feuille).toContain(`url('../assets/apparence/icones/${jeu}.webp')`)
+    }
+  })
+})

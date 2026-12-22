@@ -1,0 +1,3387 @@
+/* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs tableaux-sombre -- ne pas modifier a la main.
+   Theme « Tableaux vivants », panneaux sombres : les couleurs ecrites en dur, remplacees par les jetons
+   `--tv-*` du fond choisi. 924 regles, 1296 declarations. Voir genererTableaux. */
+
+/* ---- src/renderer/src/components/ArtifactPreview.css ---- */
+:root[data-theme='tableaux-sombre'] .artifact-preview {
+    border: 1px solid color-mix(in srgb, var(--accent, var(--tv-or)) 28%, color-mix(in srgb, var(--tv-texte) 13%, var(--tv-carte)));
+    background: color-mix(in srgb, var(--tv-creux) 94%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .artifact-preview__header, :root[data-theme='tableaux-sombre'] .artifact-preview__footer {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .artifact-preview__header strong {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .artifact-preview__kind {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .artifact-preview__image, :root[data-theme='tableaux-sombre'] .artifact-preview__video {
+    background: var(--tv-creux)
+}
+:root[data-theme='tableaux-sombre'] .artifact-preview__source, :root[data-theme='tableaux-sombre'] .artifact-notebook__cell pre {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .artifact-preview__source.is-diff {
+    color: #b8e6cb
+}
+:root[data-theme='tableaux-sombre'] .artifact-table-wrap table {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .artifact-table-wrap th {
+    background: var(--tv-carte);
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .artifact-notebook__cell > span {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .artifact-preview__font, :root[data-theme='tableaux-sombre'] .artifact-preview__placeholder, :root[data-theme='tableaux-sombre'] .artifact-preview__blocked {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .artifact-preview__font {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .artifact-preview__font small {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .artifact-model3d {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .artifact-archive__summary {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .artifact-archive__entry {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .artifact-archive__entry small {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .artifact-office-document {
+    color: color-mix(in srgb, var(--tv-texte) 3%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .artifact-slide {
+    background: linear-gradient(145deg, var(--tv-carte), var(--tv-carte));
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .artifact-slide > span {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .artifact-preview__reveal {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .artifact-preview__reveal:hover {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .lecteur-video__barre {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .lecteur-video__barre button {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .lecteur-video__barre button:hover, :root[data-theme='tableaux-sombre'] .lecteur-video__barre button:focus-visible {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .lecteur-video__etat strong {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .lecteur-video__barre .lecteur-video__pointer {
+    color: var(--tv-or)
+}
+
+/* ---- src/renderer/src/components/AscenseurDuFil.css ---- */
+:root[data-theme='tableaux-sombre'] .adf {
+    --adf-rose: var(--tv-accent);
+    --adf-texte: var(--text, var(--tv-texte));
+    --adf-fond: var(--bg-0, var(--tv-creux))
+}
+:root[data-theme='tableaux-sombre'] .adf-apercu-k {
+    color: var(--gold, var(--tv-or))
+}
+
+/* ---- src/renderer/src/components/AskDecision.css ---- */
+:root[data-theme='tableaux-sombre'] .askd {
+    border-image: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--tv-or) 18%, transparent),
+      color-mix(in srgb, var(--tv-or) 95%, transparent) 42%,
+      color-mix(in srgb, var(--tv-or) 95%, transparent) 58%,
+      color-mix(in srgb, var(--tv-or) 18%, transparent)
+    )
+    1
+}
+:root[data-theme='tableaux-sombre'] .askd::after {
+    background: linear-gradient(
+    90deg,
+    transparent 0%,
+    transparent 38%,
+    var(--tv-or) 50%,
+    transparent 62%,
+    transparent 100%
+  )
+}
+:root[data-theme='tableaux-sombre'] .askd::before {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--tv-or) 7.5%, transparent), color-mix(in srgb, var(--tv-or) 0%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .askd-badge {
+    color: color-mix(in srgb, var(--tv-texte) 0%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .askd-item::before {
+    background: linear-gradient(180deg, var(--gold-doux), color-mix(in srgb, var(--tv-or) 12%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .askd-item:focus-within .askd-ligne {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tv-or) 22%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .askd-tri {
+    color: color-mix(in srgb, var(--tv-second) 75%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .askd-item:hover .askd-tri {
+    color: var(--gold-clair)
+}
+:root[data-theme='tableaux-sombre'] .askd-item.est-reco .askd-tri {
+    color: var(--gold-clair)
+}
+:root[data-theme='tableaux-sombre'] .askd-item:focus-within .askd-tri {
+    color: var(--gold-clair)
+}
+:root[data-theme='tableaux-sombre'] .askd-consequence {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .askd-touche {
+    color: color-mix(in srgb, var(--tv-second) 55%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .askd-item:hover .askd-touche {
+    color: var(--gold-clair)
+}
+:root[data-theme='tableaux-sombre'] .askd-item:focus-within .askd-touche {
+    color: var(--gold-clair)
+}
+:root[data-theme='tableaux-sombre'] .askd-item.est-reco .askd-touche {
+    color: var(--gold-clair)
+}
+:root[data-theme='tableaux-sombre'] .askd-q b {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .askd-q.est-residuel b {
+    color: var(--gold-doux)
+}
+:root[data-theme='tableaux-sombre'] .askd-q.est-residuel p {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .askd-pied {
+    border-image: linear-gradient(90deg, color-mix(in srgb, var(--tv-or) 55%, transparent), color-mix(in srgb, var(--tv-or) 6%, transparent)) 1;
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .askd-envoyer {
+    color: color-mix(in srgb, var(--tv-texte) 0%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .askd-envoyer:disabled {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .askd.est-repondu .askd-choix[data-choisi='oui'] .askd-libelle::after {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .askd-provenance {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .askd-provenance-de {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .askd-provenance-run {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .askd-fermer {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .askd-fermer:hover, :root[data-theme='tableaux-sombre'] .askd-fermer:focus-visible {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .askd-resume {
+    color: var(--tv-texte)
+}
+
+/* ---- src/renderer/src/components/BehaviourView.css ---- */
+:root[data-theme='tableaux-sombre'] .behaviour-field-excerpt pre {
+    background: color-mix(in srgb, var(--tv-creux) 25%, transparent)
+}
+
+/* ---- src/renderer/src/components/BilanDeCloture.css ---- */
+:root[data-theme='tableaux-sombre'] .bilan-cloture__bloc {
+    border-image: linear-gradient(90deg, color-mix(in srgb, var(--tv-or) 55%, transparent), color-mix(in srgb, var(--tv-or) 6%, transparent)) 1
+}
+:root[data-theme='tableaux-sombre'] .bilan-cloture__kicker {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .bilan-cloture__note {
+    color: var(--fg-faint, var(--tv-second))
+}
+:root[data-theme='tableaux-sombre'] .bilan-cloture__qui, :root[data-theme='tableaux-sombre'] .bilan-cloture__score {
+    color: var(--fg-faint, var(--tv-second))
+}
+:root[data-theme='tableaux-sombre'] .bilan-cloture__ouvrir {
+    color: var(--tv-or);
+    border: 1px solid color-mix(in srgb, var(--tv-or) 45%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .bilan-cloture__ouvrir:hover {
+    border-color: var(--tv-or)
+}
+
+/* ---- src/renderer/src/components/BlocHtmlInteractif.css ---- */
+:root[data-theme='tableaux-sombre'] .bloc-html-interactif::backdrop {
+    background: color-mix(in srgb, var(--bg-0, var(--tv-creux)) 70%, transparent)
+}
+
+/* ---- src/renderer/src/components/BrainMarkdown.css ---- */
+:root[data-theme='tableaux-sombre'] .brain-markdown {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown__meta {
+    border-bottom: 1px solid color-mix(in srgb, var(--tv-texte) 13%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown__meta div {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 15%, var(--tv-carte));
+    background: var(--tv-carte)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown__meta dt {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown__meta dd {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown h1, :root[data-theme='tableaux-sombre'] .brain-markdown h2, :root[data-theme='tableaux-sombre'] .brain-markdown h3, :root[data-theme='tableaux-sombre'] .brain-markdown h4 {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown h1 {
+    border-bottom: 1px solid color-mix(in srgb, var(--tv-texte) 21%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown h2 {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown h3 {
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown h4 {
+    color: var(--tv-accent)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown strong {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown a {
+    color: var(--tv-cyan);
+    text-decoration-color: color-mix(in srgb, var(--tv-cyan) 35%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown a:hover {
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown a:hover {
+    text-decoration-color: currentColor
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown li::marker {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown blockquote {
+    border-left: 3px solid var(--tv-accent);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--tv-accent) 10%, transparent), transparent);
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown code {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte));
+    background: var(--tv-carte);
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown pre {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 16%, var(--tv-carte));
+    background: var(--tv-carte);
+    box-shadow: inset 3px 0 var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown pre code {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown th, :root[data-theme='tableaux-sombre'] .brain-markdown td {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 15%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown th {
+    background: var(--tv-carte);
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown tr:nth-child(even) td {
+    background: color-mix(in srgb, var(--tv-carte) 55%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown hr {
+    border-top: 1px solid color-mix(in srgb, var(--tv-texte) 19%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .node-panel .brain-markdown pre {
+    border-color: color-mix(in srgb, var(--tv-texte) 16%, var(--tv-carte));
+    background: var(--tv-carte);
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .brain-markdown__brut {
+    color: var(--tv-second)
+}
+
+/* ---- src/renderer/src/components/CadrageHypotheses.css ---- */
+:root[data-theme='tableaux-sombre'] .cadrage-hyp .askd-badge {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 45%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cadrage-hyp .askd-badge {
+    color: var(--gold-clair)
+}
+:root[data-theme='tableaux-sombre'] .cadrage-hyp-plier {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .cadrage-hyp-plier:hover {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .cadrage-hyp-compte {
+    color: var(--tv-second)
+}
+
+/* ---- src/renderer/src/components/CandidatsPickPanel.css ---- */
+:root[data-theme='tableaux-sombre'] .cpick-tete {
+    border-image: linear-gradient(90deg, color-mix(in srgb, var(--tv-or) 55%, transparent), color-mix(in srgb, var(--tv-or) 6%, transparent)) 1;
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .cpick-titre {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .cpick-q p {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .cpick-voie-piste {
+    color: var(--tv-second)
+}
+
+/* ---- src/renderer/src/components/CapabilitiesView.css ---- */
+:root[data-theme='tableaux-sombre'] .cockpit-toolbar select, :root[data-theme='tableaux-sombre'] .cockpit-toolbar input {
+    border: 1px solid color-mix(in srgb, var(--tv-second) 22%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cockpit-sources {
+    border-right: 1px solid color-mix(in srgb, var(--tv-faible) 12%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cockpit-sources > button.is-active {
+    border-color: color-mix(in srgb, var(--tv-violet) 35%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cockpit-sources button.is-future {
+    border: 1px dashed color-mix(in srgb, var(--tv-second) 28%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .control-row:hover {
+    border-color: color-mix(in srgb, var(--tv-faible) 28%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .control-row.is-selected {
+    border-color: color-mix(in srgb, var(--tv-violet) 48%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .control-row.is-selected {
+    background: var(--surface-selected)
+}
+:root[data-theme='tableaux-sombre'] .control-status {
+    background: color-mix(in srgb, var(--tv-texte) 33%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .control-status.is-on {
+    background: #66e8b8
+}
+:root[data-theme='tableaux-sombre'] .control-source-badge {
+    border: 1px solid color-mix(in srgb, var(--tv-second) 25%, transparent);
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .control-source-badge.is-claude {
+    color: #ffbd87
+}
+:root[data-theme='tableaux-sombre'] .control-source-badge.is-codex {
+    color: #82f4d3
+}
+:root[data-theme='tableaux-sombre'] .control-source-badge.is-agy {
+    color: var(--gold)
+}
+:root[data-theme='tableaux-sombre'] .control-source-badge.is-native {
+    border-color: color-mix(in srgb, var(--tv-violet) 42%, transparent);
+    background: color-mix(in srgb, var(--tv-violet) 10%, transparent);
+    color: var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] .control-hook-meta em, :root[data-theme='tableaux-sombre'] .control-hook-meta code {
+    border: 1px solid color-mix(in srgb, var(--tv-violet) 28%, transparent);
+    color: var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] .control-toggle {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 17%, var(--tv-carte));
+    background: color-mix(in srgb, var(--tv-texte) 5%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .control-toggle i {
+    background: color-mix(in srgb, var(--tv-texte) 46%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .control-toggle.is-on {
+    background: #133a2c
+}
+:root[data-theme='tableaux-sombre'] .control-toggle.is-on i {
+    background: #71e7ba
+}
+:root[data-theme='tableaux-sombre'] .cockpit-inspector {
+    border-left: 1px solid color-mix(in srgb, var(--tv-faible) 12%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .inspector-hero {
+    border: 1px solid color-mix(in srgb, var(--tv-faible) 14%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cockpit-inspector dl > div {
+    border-bottom: 1px solid color-mix(in srgb, var(--tv-faible) 10%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cockpit-inspector code {
+    color: var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] .control-error {
+    background: var(--tv-carte)
+}
+:root[data-theme='tableaux-sombre'] .related-capabilities {
+    border-top: 1px solid color-mix(in srgb, var(--tv-faible) 16%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .related-list > button {
+    border: 1px solid color-mix(in srgb, var(--tv-faible) 12%, transparent)
+}
+@container settings (max-width: 880px) {
+    :root[data-theme='tableaux-sombre'] .cockpit-inspector {
+        border-top: 1px solid color-mix(in srgb, var(--tv-faible) 12%, transparent)
+    }
+}
+@container settings (max-width: 880px) {
+    :root[data-theme='tableaux-sombre'] .cockpit-inspector {
+        border-left: 0
+    }
+}
+@container settings (max-width: 600px) {
+    :root[data-theme='tableaux-sombre'] .cockpit-sources {
+        border-bottom: 1px solid color-mix(in srgb, var(--tv-faible) 12%, transparent)
+    }
+}
+@container settings (max-width: 600px) {
+    :root[data-theme='tableaux-sombre'] .cockpit-sources {
+        border-right: 0
+    }
+}
+
+/* ---- src/renderer/src/components/ChatComposerExtras.css ---- */
+:root[data-theme='tableaux-sombre'] .composer-suites-titre {
+    color: var(--text-dim, color-mix(in srgb, var(--tv-texte) 60%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .composer-suite {
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .composer-suite:hover, :root[data-theme='tableaux-sombre'] .composer-suite:focus-visible {
+    border-color: var(--gold-bright, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .composer-suite.is-best {
+    border-color: color-mix(in srgb, var(--tv-or) 55%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .composer-suite.is-cochee {
+    border-color: var(--gold-bright, var(--tv-or));
+    background: color-mix(in srgb, var(--tv-or) 10%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .composer-suite-case {
+    color: var(--gold-bright, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .composer-suite.is-cochee .composer-suite-case {
+    border-color: var(--gold-bright, var(--tv-or));
+    background: color-mix(in srgb, var(--tv-or) 16%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .composer-suite-score {
+    background: color-mix(in srgb, var(--tv-or) 16%, transparent);
+    color: var(--gold-bright, var(--tv-or))
+}
+
+/* ---- src/renderer/src/components/ChatMosaic.css ---- */
+:root[data-theme='tableaux-sombre'] .chat-mosaic-window[data-etat='attention'] > .chat-mosaic-window-anneau {
+    background: conic-gradient(
+    from var(--mosaic-shiny-angle),
+    color-mix(in srgb, var(--tv-or) 55%, transparent) 0%,
+    color-mix(in srgb, var(--tv-or) 75%, transparent) 10%,
+    #fffdf5 15%,
+    #ffffff 17%,
+    #fff3c4 20%,
+    color-mix(in srgb, var(--tv-or) 75%, transparent) 28%,
+    color-mix(in srgb, var(--tv-or) 55%, transparent) 45%,
+    color-mix(in srgb, var(--tv-or) 55%, transparent) 100%
+  )
+}
+:root[data-theme='tableaux-sombre'] .chat-mosaic-window-jump {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 50%, transparent);
+    background: color-mix(in srgb, var(--tv-creux) 90%, transparent);
+    color: var(--tv-or)
+}
+
+/* ---- src/renderer/src/components/ChatView.capsule-orchestration.css ---- */
+:root[data-theme='tableaux-sombre'] .thinking-block--orchestration .orch-texte {
+    background: var(--bg-inset, color-mix(in srgb, var(--tv-creux) 45%, transparent))
+}
+
+/* ---- src/renderer/src/components/ChatView.css ---- */
+:root[data-theme='tableaux-sombre'] .conv-highlight {
+    background: color-mix(in srgb, var(--tv-or) 28%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .conv-menu-pop {
+    background: var(--tv-creux)
+}
+:root[data-theme='tableaux-sombre'] .workflow-panel-head {
+    border-image: linear-gradient(90deg, color-mix(in srgb, var(--tv-or) 45%, transparent), color-mix(in srgb, var(--tv-or) 4%, transparent)) 1
+}
+:root[data-theme='tableaux-sombre'] .chat-find {
+    background: color-mix(in srgb, var(--tv-creux) 92%, transparent)
+}
+:root[data-theme='tableaux-sombre'] ::highlight(chat-find) {
+    background-color: color-mix(in srgb, var(--tv-or) 28%, transparent)
+}
+:root[data-theme='tableaux-sombre'] ::highlight(chat-find-actif) {
+    background-color: color-mix(in srgb, var(--tv-or) 75%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .md-final-summary {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 66%, transparent);
+    background: linear-gradient(145deg, color-mix(in srgb, var(--tv-or) 14%, transparent), color-mix(in srgb, var(--tv-creux) 76%, transparent));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tv-or) 6%, transparent),
+    0 0 18px color-mix(in srgb, var(--tv-or) 8%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .attachment-chip {
+    background: color-mix(in srgb, var(--tv-carte) 94%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .image-lightbox {
+    background: color-mix(in srgb, var(--tv-creux) 86%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .image-lightbox-close {
+    background: color-mix(in srgb, var(--tv-carte) 94%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .delete-confirm-layer {
+    background: color-mix(in srgb, var(--tv-creux) 70%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .rename-conv-input:focus {
+    border-color: color-mix(in srgb, var(--tv-or) 72%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .file-drop-overlay {
+    border: 2px dashed color-mix(in srgb, var(--tv-cyan) 82%, transparent);
+    background: color-mix(in srgb, var(--tv-creux) 92%, transparent);
+    box-shadow: inset 0 0 42px color-mix(in srgb, var(--tv-cyan) 12%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .md-badge-warn {
+    border-color: color-mix(in srgb, var(--tv-or) 35%, transparent);
+    background: color-mix(in srgb, var(--tv-or) 12%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .chat-layout {
+    border: 1px solid color-mix(in srgb, var(--tv-cyan) 20%, transparent);
+    background: radial-gradient(circle at 68% 18%, color-mix(in srgb, var(--tv-cyan) 7%, transparent), transparent 28%),
+    radial-gradient(circle at 91% 82%, color-mix(in srgb, var(--tv-accent) 6%, transparent), transparent 25%),
+    var(--chat-fond-page)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .conv-pane {
+    border-right: 1px solid color-mix(in srgb, var(--tv-cyan) 18%, transparent);
+    background: var(--tv-creux)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .conv-head > .btn {
+    border-color: color-mix(in srgb, var(--tv-or) 48%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .conv-search {
+    border-color: color-mix(in srgb, var(--tv-cyan) 26%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .conv-search:focus-within {
+    border-color: color-mix(in srgb, var(--tv-cyan) 72%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--tv-cyan) 8%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .conv-item:hover {
+    border-color: color-mix(in srgb, var(--tv-cyan) 24%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .conv-item.active {
+    border-color: color-mix(in srgb, var(--tv-accent) 42%, transparent);
+    background: linear-gradient(100deg, color-mix(in srgb, var(--tv-accent) 18%, transparent), color-mix(in srgb, var(--tv-carte) 92%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .chat-head {
+    border-bottom: 1px solid color-mix(in srgb, var(--tv-cyan) 18%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .chat-head-signal {
+    border: 1px solid color-mix(in srgb, var(--tv-accent) 56%, transparent);
+    box-shadow: 0 0 18px color-mix(in srgb, var(--tv-accent) 20%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .chat-head .btn {
+    border-color: color-mix(in srgb, var(--tv-faible) 30%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .chat-head .btn-accent {
+    border-color: color-mix(in srgb, var(--tv-accent) 60%, transparent);
+    background: color-mix(in srgb, var(--tv-accent) 22%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-select-menu {
+    background: color-mix(in srgb, var(--tv-creux) 99%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-effort-menu button {
+    border: 1px solid color-mix(in srgb, var(--tv-faible) 20%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-select-status:not(:empty) {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 45%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .msg-body {
+    border-color: color-mix(in srgb, var(--tv-second) 24%, transparent);
+    background: color-mix(in srgb, var(--tv-creux) 90%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .msg.assistant .msg-body {
+    border-left: 2px solid color-mix(in srgb, var(--tv-cyan) 70%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .msg.user .msg-body {
+    border-color: color-mix(in srgb, var(--tv-accent) 54%, transparent);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--tv-accent) 34%, transparent), color-mix(in srgb, color-mix(in srgb, var(--tv-accent) 30%, var(--tv-carte)) 55%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .chat-suggest .btn {
+    border-color: color-mix(in srgb, var(--tv-faible) 24%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .composer {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--tv-creux) 74%, transparent), var(--chat-saisie-fond) 30%)
+}
+:root[data-theme='tableaux-sombre'] .chat-context-rule-libelle {
+    background: var(--tv-creux)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .composer-send {
+    border: 1px solid color-mix(in srgb, var(--tv-accent) 55%, transparent);
+    background: color-mix(in srgb, var(--tv-accent) 14%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .composer-send:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--tv-accent) 30%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .runs-pane {
+    border-left: 1px solid color-mix(in srgb, var(--tv-cyan) 18%, transparent);
+    background: color-mix(in srgb, var(--tv-creux) 97%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-select-matrix-open {
+    border: 1px solid color-mix(in srgb, var(--tv-violet) 40%, transparent);
+    background: color-mix(in srgb, var(--tv-violet) 10%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-select-matrix-open:hover, :root[data-theme='tableaux-sombre'] .model-select-matrix-open:focus-visible {
+    border-color: color-mix(in srgb, var(--tv-violet) 75%, transparent);
+    background: color-mix(in srgb, var(--tv-violet) 20%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .effort-matrix-overlay {
+    background: color-mix(in srgb, var(--tv-creux) 72%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .effort-cran i {
+    box-shadow: 0 0 4px color-mix(in srgb, var(--tv-accent) 25%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .effort-cran.is-filled i {
+    background: color-mix(in srgb, var(--tv-accent) 45%, transparent);
+    box-shadow: 0 0 6px color-mix(in srgb, var(--tv-accent) 35%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .effort-cran.is-memorized.is-selected i {
+    background: color-mix(in srgb, var(--tv-accent) 75%, transparent);
+    box-shadow: 0 0 9px color-mix(in srgb, var(--tv-accent) 50%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .effort-matrix-row.is-active .effort-cran.is-filled i {
+    box-shadow: 0 0 10px color-mix(in srgb, var(--tv-accent) 55%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .effort-matrix-row.is-active .effort-cran.is-filled i {
+    background: var(--chat-cran-rempli)
+}
+:root[data-theme='tableaux-sombre'] .effort-cran.is-live.is-selected i {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--tv-accent) 18%, transparent),
+    0 0 16px color-mix(in srgb, var(--tv-accent) 70%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .effort-cran:hover i {
+    box-shadow: 0 0 12px color-mix(in srgb, var(--tv-accent) 60%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .chat-travail-non-publie {
+    border-left: 2px solid color-mix(in srgb, var(--tv-or) 55%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .chat-travail-non-publie button {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 45%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .chat-travail-non-publie button:hover {
+    border-color: color-mix(in srgb, var(--tv-or) 85%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .tnp {
+    border-left: 2px solid color-mix(in srgb, var(--tv-or) 55%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .tnp-ligne-tete button {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 40%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .tnp-patch {
+    background: color-mix(in srgb, var(--tv-creux) 28%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-select-menu {
+    --accent-soft: color-mix(in srgb, var(--tv-or) 16%, transparent);
+    background: radial-gradient(
+      120% 90% at 100% 0%,
+      color-mix(in srgb, var(--accent) 9%, transparent),
+      transparent 62%
+    ),
+    color-mix(in srgb, var(--tv-creux) 98.5%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .thinking-block > summary .thinking-secondes, :root[data-theme='tableaux-sombre'] .thinking-block > summary .thinking-duree, :root[data-theme='tableaux-sombre'] .capsule-bouton .thinking-duree, :root[data-theme='tableaux-sombre'] .workflow-toggle .thinking-duree, :root[data-theme='tableaux-sombre'] .activity-anneau .anneau-l1 .thinking-duree {
+    background: color-mix(in srgb, var(--tv-creux) 50%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .conv-mosaic-close-all {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 35%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .conv-view-toggle {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 45%, transparent);
+    background: color-mix(in srgb, var(--tv-or) 8%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .conv-view-toggle[aria-checked='true'] {
+    background: color-mix(in srgb, var(--tv-or) 18%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .composer-dictee-apercu {
+    color: color-mix(in srgb, var(--tv-texte) 55%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .msg.user.is-orientation {
+    border-left: 2px solid color-mix(in srgb, var(--tv-or) 55%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .composer-input-row > .composer-send.btn-accent:disabled {
+    color: color-mix(in srgb, var(--tv-texte) 42%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .composer-input-row > .composer-stop:disabled {
+    color: color-mix(in srgb, var(--tv-texte) 42%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .composer-dictee-apercu-texte {
+    color: color-mix(in srgb, var(--tv-texte) 50%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .chat-context-rule-bulle {
+    background: color-mix(in srgb, var(--tv-carte) 97%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .composer-auto.actif {
+    border-color: color-mix(in srgb, var(--tv-or) 75%, transparent);
+    background: color-mix(in srgb, var(--tv-or) 16%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .conv-density-toggle {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 45%, transparent);
+    background: color-mix(in srgb, var(--tv-or) 8%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .conv-foot {
+    border-top: 1px solid color-mix(in srgb, var(--tv-or) 20%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .conv-status-filter {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 45%, transparent);
+    background: color-mix(in srgb, var(--tv-or) 8%, transparent)
+}
+
+/* ---- src/renderer/src/components/ContexteDetaille.css ---- */
+:root[data-theme='tableaux-sombre'] .ctx-total {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .ctx-cat .ctx-tokens, :root[data-theme='tableaux-sombre'] .ctx-cat .ctx-part, :root[data-theme='tableaux-sombre'] .ctx-liste .ctx-tokens, :root[data-theme='tableaux-sombre'] .ctx-nombre {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .ctx-cat.is-differe {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .ctx-liste summary > span:first-child::before {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .ctx-liste li {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .ctx-panneau .ctx-pied {
+    background: var(--tv-creux)
+}
+:root[data-theme='tableaux-sombre'] .ctx-c-custom-agents {
+    background: var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] .ctx-c-system-prompt, :root[data-theme='tableaux-sombre'] .ctx-c-skills, :root[data-theme='tableaux-sombre'] .ctx-c-mcp-server-instructions {
+    background: color-mix(in srgb, var(--tv-texte) 54%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .ctx-pastille:not([class*='ctx-c-memory']):not([class*='ctx-c-system']):not(
+    [class*='ctx-c-messages']
+  ):not([class*='ctx-c-mcp']):not([class*='ctx-c-custom']):not([class*='ctx-c-skills']):not(
+    [class*='ctx-c-autocompact']
+  ):not([class*='ctx-c-free']) {
+    background: color-mix(in srgb, var(--tv-texte) 54%, var(--tv-carte))
+}
+
+/* ---- src/renderer/src/components/ConversationCostIndicator.css ---- */
+:root[data-theme='tableaux-sombre'] .conv-cost-btn {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .conv-cost-btn:hover {
+    color: var(--text, var(--tv-cyan))
+}
+:root[data-theme='tableaux-sombre'] .conv-cost-btn.warn {
+    color: var(--warning, var(--tv-or));
+    border-color: var(--warning, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .conv-cost-panel {
+    background: var(--tv-creux);
+    border: 1px solid var(--border, color-mix(in srgb, var(--tv-texte) 13%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .conv-cost-head {
+    color: var(--text-muted, var(--tv-second))
+}
+:root[data-theme='tableaux-sombre'] .conv-cost-refresh {
+    color: var(--text-muted, var(--tv-second));
+    border: 1px solid var(--border, color-mix(in srgb, var(--tv-texte) 13%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .conv-cost-warn {
+    color: var(--warning, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .conv-cost-key {
+    color: var(--text, var(--tv-cyan))
+}
+:root[data-theme='tableaux-sombre'] .conv-cost-bar {
+    background: var(--border, color-mix(in srgb, var(--tv-texte) 13%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .conv-cost-bar > span {
+    background: var(--accent, var(--tv-cyan))
+}
+:root[data-theme='tableaux-sombre'] .conv-cost-amount {
+    color: var(--text-muted, var(--tv-second))
+}
+:root[data-theme='tableaux-sombre'] .conv-cost-note {
+    color: var(--text-faint, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .conv-cost-time {
+    color: var(--text-faint, var(--tv-faible))
+}
+
+/* ---- src/renderer/src/components/DiffView.css ---- */
+:root[data-theme='tableaux-sombre'] .diff-view {
+    border: 1px solid var(--line, color-mix(in srgb, var(--tv-texte) 9%, var(--tv-carte)));
+    background: var(--surface, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .diff-line {
+    border-bottom: 1px solid color-mix(in srgb, var(--line, color-mix(in srgb, var(--tv-texte) 9%, var(--tv-carte))) 55%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .diff-line:last-child {
+    border-bottom: 0
+}
+:root[data-theme='tableaux-sombre'] .diff-gutter {
+    border-right: 1px solid var(--line, color-mix(in srgb, var(--tv-texte) 9%, var(--tv-carte)));
+    color: var(--text-faint, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .diff-meta {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .diff-context {
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .diff-empty {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .diff-add {
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .diff-del {
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .diff-add .diff-gutter, :root[data-theme='tableaux-sombre'] .diff-del .diff-gutter {
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .diff-hunk {
+    color: var(--text, var(--tv-texte));
+    background: color-mix(in srgb, var(--gold, var(--tv-or)) 22%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .diff-commenter {
+    border: 1px solid var(--gold, var(--tv-or));
+    background: var(--surface, var(--tv-carte));
+    color: var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .diff-commentee .diff-gutter {
+    box-shadow: inset 3px 0 0 var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .diff-comment, :root[data-theme='tableaux-sombre'] .diff-editeur {
+    border-left: 2px solid var(--gold, var(--tv-or));
+    background: color-mix(in srgb, var(--gold, var(--tv-or)) 8%, transparent);
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .diff-comment-retirer {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .diff-comment-retirer:hover {
+    color: var(--danger, #e6635b)
+}
+:root[data-theme='tableaux-sombre'] .diff-editeur-texte {
+    border: 1px solid var(--line, color-mix(in srgb, var(--tv-texte) 9%, var(--tv-carte)));
+    background: var(--surface, var(--tv-carte));
+    color: var(--text, var(--tv-texte))
+}
+
+/* ---- src/renderer/src/components/DomainShell.css ---- */
+:root[data-theme='tableaux-sombre'] .domain-tabs button.is-active {
+    background: color-mix(in srgb, var(--tv-accent) 9%, transparent)
+}
+
+/* ---- src/renderer/src/components/Evidence.css ---- */
+:root[data-theme='tableaux-sombre'] .evidence-item {
+    background: color-mix(in srgb, var(--tv-creux) 28%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .evidence-diff .diff-add {
+    color: #6be0aa
+}
+:root[data-theme='tableaux-sombre'] .evidence-diff .diff-del {
+    color: #ff8ea1
+}
+:root[data-theme='tableaux-sombre'] .run-cost-recap {
+    background: color-mix(in srgb, var(--tv-creux) 20%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .fanout-grid {
+    border-left: 2px solid color-mix(in srgb, var(--tv-violet) 40%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .fanout-grid > .subagent-step {
+    background: color-mix(in srgb, var(--tv-creux) 20%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .subagent-thinking pre {
+    border-left: 2px solid color-mix(in srgb, var(--tv-violet) 50%, transparent);
+    background: color-mix(in srgb, var(--tv-creux) 22%, transparent)
+}
+
+/* ---- src/renderer/src/components/GraphView.css ---- */
+:root[data-theme='tableaux-sombre'] .graph-observatory {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .graph-toolbar select {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 13%, var(--tv-carte));
+    background: color-mix(in srgb, var(--tv-carte) 95%, transparent);
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .graph-brains-filtre button {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 13%, var(--tv-carte));
+    background: color-mix(in srgb, var(--tv-carte) 95%, transparent);
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .graph-brains-filtre button.is-active {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .graph-toolbar__stats {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .graph-toolbar__stats strong {
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .settings-section__heading {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .settings-section__heading button {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .node-search-results::-webkit-scrollbar-thumb, :root[data-theme='tableaux-sombre'] .visibility-sidebar::-webkit-scrollbar-thumb, :root[data-theme='tableaux-sombre'] .node-panel pre::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--tv-texte) 34%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .node-search-results::-webkit-scrollbar-track, :root[data-theme='tableaux-sombre'] .visibility-sidebar::-webkit-scrollbar-track, :root[data-theme='tableaux-sombre'] .node-panel pre::-webkit-scrollbar-track {
+    background: color-mix(in srgb, var(--tv-carte) 95%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .search-results-heading {
+    color: var(--gold-bright, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .node-search-result {
+    color: var(--text-dim, var(--tv-second))
+}
+:root[data-theme='tableaux-sombre'] .node-search-result:hover {
+    color: var(--text, #f4f0e8)
+}
+:root[data-theme='tableaux-sombre'] .node-search-result:focus-visible {
+    background: rgba(184, 70, 116, 0.12);
+    color: var(--text, #f4f0e8)
+}
+:root[data-theme='tableaux-sombre'] .node-search-result i {
+    color: var(--rose-bright, var(--tv-accent))
+}
+:root[data-theme='tableaux-sombre'] .node-search-result small {
+    color: var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .graph-settings-popover {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 18%, var(--tv-carte));
+    background: var(--tv-creux)
+}
+:root[data-theme='tableaux-sombre'] .graph-settings-popover__heading {
+    border-bottom: 1px solid color-mix(in srgb, var(--tv-texte) 8%, var(--tv-carte));
+    background: var(--tv-creux);
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .graph-settings-popover__heading button {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .graph-observatory--serious .graph-stage, :root[data-theme='tableaux-sombre'] .graph-observatory--serious .graph-canvas {
+    background: color-mix(in srgb, var(--tv-creux) 95%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .graph-health-lens {
+    background: color-mix(in srgb, var(--tv-creux) 92%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .tree-branch-controls button {
+    border: 1px solid color-mix(in srgb, var(--tv-cyan) 28%, transparent);
+    background: var(--tv-creux);
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .tree-branch-controls button:hover, :root[data-theme='tableaux-sombre'] .tree-branch-controls button:focus-visible, :root[data-theme='tableaux-sombre'] .tree-branch-controls button.is-collapsed {
+    border-color: var(--tv-cyan);
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .tree-branch-controls button:hover {
+    background: rgba(21, 54, 70, 0.94)
+}
+:root[data-theme='tableaux-sombre'] .tree-branch-controls button:focus-visible {
+    background: rgba(21, 54, 70, 0.94)
+}
+:root[data-theme='tableaux-sombre'] .tree-branch-controls button.is-collapsed {
+    background: rgba(21, 54, 70, 0.94)
+}
+:root[data-theme='tableaux-sombre'] .tree-branch-controls button small {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .graph-health-lens header {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .graph-health-lens header span {
+    background: color-mix(in srgb, var(--tv-texte) 11%, var(--tv-carte));
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .graph-health-lens p {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .graph-health-issue button {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 15%, var(--tv-carte));
+    background: var(--tv-carte);
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .graph-health-issue button:hover, :root[data-theme='tableaux-sombre'] .graph-health-issue button:focus-visible {
+    border-color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .graph-health-issue i {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .theme-cluster-label {
+    background: color-mix(in srgb, var(--tv-creux) 90%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .theme-cluster-label:hover, :root[data-theme='tableaux-sombre'] .theme-cluster-label:focus-visible, :root[data-theme='tableaux-sombre'] .theme-cluster-label.is-active {
+    background: color-mix(in srgb, var(--theme-color) 16%, color-mix(in srgb, var(--tv-creux) 94%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .graph-status {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte));
+    background: color-mix(in srgb, var(--tv-carte) 90%, transparent);
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .graph-loading {
+    background: radial-gradient(circle, color-mix(in srgb, var(--tv-carte) 34%, transparent), transparent 42%)
+}
+:root[data-theme='tableaux-sombre'] .selected-node {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 16%, var(--tv-carte));
+    background: color-mix(in srgb, var(--tv-carte) 92%, transparent);
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .selected-node span {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .graph-hint {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .column-resizer:hover::after, :root[data-theme='tableaux-sombre'] .column-resizer:focus-visible::after, :root[data-theme='tableaux-sombre'] .is-column-resizing .column-resizer::after {
+    background: var(--tv-cyan);
+    box-shadow: 0 0 9px color-mix(in srgb, var(--tv-cyan) 65%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .theme-nodes-panel__heading {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .theme-nodes-panel__heading strong {
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .settings-section {
+    border-bottom: 1px solid color-mix(in srgb, var(--tv-texte) 6%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .toggle-row {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .toggle-row i {
+    background: color-mix(in srgb, var(--tv-texte) 11%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .toggle-row i::after {
+    background: color-mix(in srgb, var(--tv-texte) 42%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .toggle-row input:checked + i {
+    background: color-mix(in srgb, var(--tv-cyan) 30%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .toggle-row input:checked + i::after {
+    background: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .range-row {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .range-row strong {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .setting-help {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .node-links {
+    border-right: 1px solid color-mix(in srgb, var(--tv-texte) 8%, var(--tv-carte));
+    background: color-mix(in srgb, var(--tv-carte) 95%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .node-links__heading {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .node-links p {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .node-links button {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .node-links button:hover {
+    border-color: color-mix(in srgb, var(--tv-texte) 21%, var(--tv-carte));
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .node-links button:hover {
+    background: #102634
+}
+:root[data-theme='tableaux-sombre'] .node-panel__loading {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .node-panel h2 {
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .node-panel__path {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .node-panel pre {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 8%, var(--tv-carte));
+    background: var(--tv-carte);
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .graph-observatory--galaxy .settings-section__heading {
+    color: var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] .graph-observatory--galaxy .visibility-sidebar {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--tv-carte) 98%, transparent), color-mix(in srgb, var(--tv-carte) 98%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .graph-observatory--galaxy .visibility-sidebar {
+    border-left-color: color-mix(in srgb, var(--tv-texte) 15%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .graph-observatory--galaxy .graph-stage {
+    background: radial-gradient(ellipse at 18% 24%, color-mix(in srgb, var(--tv-cyan) 18%, transparent), transparent 27%),
+    radial-gradient(ellipse at 78% 68%, color-mix(in srgb, var(--tv-accent) 20%, transparent), transparent 31%),
+    radial-gradient(ellipse at 52% 43%, color-mix(in srgb, var(--tv-violet) 34%, transparent), transparent 39%),
+    radial-gradient(ellipse at 64% 18%, rgba(255, 178, 69, 0.08), transparent 22%), var(--tv-creux)
+}
+:root[data-theme='tableaux-sombre'] .graph-observatory--galaxy .graph-canvas canvas {
+    filter: saturate(1.7) contrast(1.1) drop-shadow(0 0 3px color-mix(in srgb, var(--tv-cyan) 72%, transparent))
+    drop-shadow(0 0 8px rgba(255, 66, 211, 0.42)) drop-shadow(0 0 14px color-mix(in srgb, var(--tv-violet) 24%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .graph-observatory--galaxy .graph-canvas::after {
+    background-image: radial-gradient(ellipse at 16% 30%, color-mix(in srgb, var(--tv-cyan) 18%, transparent), transparent 23%),
+    radial-gradient(ellipse at 82% 67%, rgba(255, 57, 202, 0.18), transparent 28%),
+    radial-gradient(ellipse at 53% 47%, color-mix(in srgb, var(--tv-violet) 16%, transparent), transparent 34%),
+    radial-gradient(circle, rgba(255, 255, 255, 0.9) 0 1px, transparent 1.6px),
+    radial-gradient(circle, color-mix(in srgb, var(--tv-cyan) 82%, transparent) 0 1px, transparent 1.8px),
+    radial-gradient(circle, rgba(255, 135, 230, 0.78) 0 0.8px, transparent 1.5px),
+    radial-gradient(circle, color-mix(in srgb, var(--tv-or) 72%, transparent) 0 0.7px, transparent 1.4px)
+}
+:root[data-theme='tableaux-sombre'] .graph-observatory--galaxy .toggle-row input:checked + i {
+    background: linear-gradient(90deg, var(--tv-violet), var(--tv-violet))
+}
+:root[data-theme='tableaux-sombre'] .graph-observatory--galaxy .toggle-row input:checked + i::after {
+    background: var(--tv-violet);
+    box-shadow: 0 0 9px var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] .graph-observatory--galaxy .selected-node {
+    border-color: var(--tv-violet);
+    background: linear-gradient(120deg, rgba(30, 17, 62, 0.94), color-mix(in srgb, var(--tv-carte) 94%, transparent));
+    box-shadow: 0 0 20px color-mix(in srgb, var(--tv-violet) 28%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--tv-cyan) 8%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .graph-observatory--galaxy .node-panel pre {
+    border-color: color-mix(in srgb, var(--tv-texte) 18%, var(--tv-carte));
+    background: color-mix(in srgb, var(--tv-creux) 92%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .visibility-sidebar {
+    background: color-mix(in srgb, var(--tv-creux) 97%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .graph-stage {
+    background: radial-gradient(circle at 52% 42%, var(--tv-carte) 0, var(--tv-creux) 52%, var(--tv-creux) 82%)
+}
+:root[data-theme='tableaux-sombre'] .graph-status, :root[data-theme='tableaux-sombre'] .selected-node {
+    background: color-mix(in srgb, var(--tv-carte) 94%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .graph-workbench-popover {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 18%, var(--tv-carte));
+    background: var(--tv-creux)
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__head {
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__head > strong {
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__head > button {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 18%, var(--tv-carte));
+    background: color-mix(in srgb, var(--tv-carte) 92%, transparent);
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__empty {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__list > li {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 8%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__list summary {
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__type {
+    background: color-mix(in srgb, var(--tv-cyan) 14%, transparent);
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__list summary > small {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__dup {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__meta dt {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__meta dd {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__meta code {
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__sha {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__meta dd[data-sha-state='stale'] .knowledge-inbox__sha {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__twins {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__body {
+    background: color-mix(in srgb, var(--tv-creux) 45%, transparent);
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .knowledge-inbox__actions > small {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .brain-bench {
+    border-top: 1px solid color-mix(in srgb, var(--tv-texte) 8%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .brain-bench__head {
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .brain-bench__head > small {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .brain-bench__ask input {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 18%, var(--tv-carte));
+    background: color-mix(in srgb, var(--tv-carte) 92%, transparent);
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .brain-bench__ask button {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 18%, var(--tv-carte));
+    background: color-mix(in srgb, var(--tv-cyan) 14%, transparent);
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .brain-bench__status {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 8%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .brain-bench__status > span {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .brain-bench__status.is-empty {
+    border-color: color-mix(in srgb, var(--tv-texte) 18%, var(--tv-carte));
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .brain-bench__status.is-unavailable {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .brain-budget-label {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .brain-budget-gauge > i {
+    background: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .brain-budget-figures {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .brain-budget-cut {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .brain-budget-ok {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .brain-bench__cut {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .brain-bench__local {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .graph-search__verdict {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 8%, var(--tv-carte));
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .graph-search__verdict.is-unavailable {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .graph-search__verdict.is-failed {
+    color: #ffc4cd
+}
+:root[data-theme='tableaux-sombre'] .graph-plus__badge {
+    color: color-mix(in srgb, var(--tv-texte) 0%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .graph-brains-retry, :root[data-theme='tableaux-sombre'] .graph-themes-retry, :root[data-theme='tableaux-sombre'] .graph-theme-nodes-retry, :root[data-theme='tableaux-sombre'] .graph-status__retry, :root[data-theme='tableaux-sombre'] .graph-empty-reindex, :root[data-theme='tableaux-sombre'] .graph-empty-brains, :root[data-theme='tableaux-sombre'] .graph-truncation__extend, :root[data-theme='tableaux-sombre'] .node-panel__retry {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 13%, var(--tv-carte));
+    background: color-mix(in srgb, var(--tv-carte) 95%, transparent);
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .graph-brains-retry:hover, :root[data-theme='tableaux-sombre'] .graph-themes-retry:hover, :root[data-theme='tableaux-sombre'] .graph-theme-nodes-retry:hover, :root[data-theme='tableaux-sombre'] .graph-status__retry:hover, :root[data-theme='tableaux-sombre'] .graph-empty-reindex:hover, :root[data-theme='tableaux-sombre'] .graph-empty-brains:hover, :root[data-theme='tableaux-sombre'] .graph-truncation__extend:hover, :root[data-theme='tableaux-sombre'] .node-panel__retry:hover {
+    border-color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .graph-brains-retry:hover {
+    color: #f2f7ff
+}
+:root[data-theme='tableaux-sombre'] .graph-themes-retry:hover {
+    color: #f2f7ff
+}
+:root[data-theme='tableaux-sombre'] .graph-theme-nodes-retry:hover {
+    color: #f2f7ff
+}
+:root[data-theme='tableaux-sombre'] .graph-status__retry:hover {
+    color: #f2f7ff
+}
+:root[data-theme='tableaux-sombre'] .graph-empty-reindex:hover {
+    color: #f2f7ff
+}
+:root[data-theme='tableaux-sombre'] .graph-empty-brains:hover {
+    color: #f2f7ff
+}
+:root[data-theme='tableaux-sombre'] .graph-truncation__extend:hover {
+    color: #f2f7ff
+}
+:root[data-theme='tableaux-sombre'] .node-panel__retry:hover {
+    color: #f2f7ff
+}
+:root[data-theme='tableaux-sombre'] .graph-brains-retry:focus-visible, :root[data-theme='tableaux-sombre'] .graph-themes-retry:focus-visible, :root[data-theme='tableaux-sombre'] .graph-theme-nodes-retry:focus-visible, :root[data-theme='tableaux-sombre'] .graph-status__retry:focus-visible, :root[data-theme='tableaux-sombre'] .graph-empty-reindex:focus-visible, :root[data-theme='tableaux-sombre'] .graph-empty-brains:focus-visible, :root[data-theme='tableaux-sombre'] .graph-truncation__extend:focus-visible, :root[data-theme='tableaux-sombre'] .node-panel__retry:focus-visible {
+    outline: 2px solid var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .graph-status--empty {
+    border-color: color-mix(in srgb, var(--tv-texte) 13%, var(--tv-carte));
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .node-panel__details {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 22%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .node-panel__details > summary {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .node-panel__meta dt {
+    color: color-mix(in srgb, var(--tv-second) 75%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .node-panel__meta dd {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .node-panel__relations em {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .node-panel__relations span {
+    color: color-mix(in srgb, var(--tv-texte) 85%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .node-links__degre {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .node-links__relation {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .node-links__saut > summary {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .node-panel__copier {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .note-perso {
+    border: 1px solid var(--gold, var(--tv-or));
+    color: var(--gold, var(--tv-or))
+}
+
+/* ---- src/renderer/src/components/HomeView.css ---- */
+:root[data-theme='tableaux-sombre'] .home-view__masthead {
+    background: var(--bg-1, color-mix(in srgb, var(--tv-creux) 56%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .home-tile__count {
+    color: color-mix(in srgb, var(--tv-accent) 30%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .home-tile__panel {
+    background: color-mix(in srgb, var(--tv-creux) 72%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .home-tile[data-held='true'] .home-tile__panel {
+    box-shadow: 0 40px 84px rgba(0, 0, 0, 0.74),
+    0 0 0 1px color-mix(in srgb, var(--tv-or) 26%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09)
+}
+:root[data-theme='tableaux-sombre'] .home-notices button {
+    background: color-mix(in srgb, var(--tv-accent) 7%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .home-notices li[data-kind='missed'] button {
+    background: color-mix(in srgb, var(--tv-or) 6%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .home-threads__who {
+    color: var(--gold-bright, var(--tv-or));
+    background: color-mix(in srgb, var(--tv-or) 8%, transparent);
+    border: 1px solid color-mix(in srgb, var(--tv-or) 30%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .home-threads__tally {
+    color: color-mix(in srgb, var(--tv-accent) 30%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .home-convs button {
+    background: color-mix(in srgb, var(--tv-or) 6%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .home-convs button:hover, :root[data-theme='tableaux-sombre'] .home-convs button:focus-visible {
+    background: color-mix(in srgb, var(--tv-or) 14%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .home-convs__dot {
+    background: var(--gold-bright, var(--tv-or));
+    box-shadow: 0 0 8px color-mix(in srgb, var(--tv-or) 75%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis {
+    --jv-or: var(--tv-or);
+    border: 1px solid color-mix(in srgb, var(--tv-or) 20%, transparent);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--tv-creux) 92%, transparent), color-mix(in srgb, var(--tv-creux) 96%, transparent)),
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--tv-or) 3.5%, transparent) 0 1px, transparent 1px 5px)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__bascule {
+    color: var(--tv-second);
+    border: 1px solid color-mix(in srgb, var(--tv-or) 32%, transparent);
+    background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--tv-or) 14%, transparent),
+    color-mix(in srgb, var(--tv-or) 2%, transparent) 58%,
+    color-mix(in srgb, var(--tv-or) 10%, transparent)
+  )
+}
+:root[data-theme='tableaux-sombre'] .jarvis__mute {
+    color: var(--tv-second);
+    border: 1px solid color-mix(in srgb, var(--tv-or) 30%, transparent);
+    background: color-mix(in srgb, var(--tv-or) 7%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__mute:hover, :root[data-theme='tableaux-sombre'] .jarvis__mute:focus-visible {
+    border-color: color-mix(in srgb, var(--tv-or) 65%, transparent);
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__mute[aria-pressed='true'] {
+    color: #ffb4b4;
+    background: rgba(224, 96, 96, 0.14)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__bascule:hover, :root[data-theme='tableaux-sombre'] .jarvis__bascule:focus-visible {
+    color: var(--tv-or);
+    border-color: color-mix(in srgb, var(--tv-or) 65%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis[data-ecoute='true'] .jarvis__bascule {
+    color: var(--jv-or)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__whisper-bouton {
+    background: color-mix(in srgb, var(--tv-or) 8%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__partiel {
+    border-left: 1px solid color-mix(in srgb, var(--tv-or) 35%, transparent);
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__envoi {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__paroles li::before {
+    color: color-mix(in srgb, var(--tv-or) 50%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__paroles li[data-eveil='true'] {
+    text-shadow: 0 0 8px color-mix(in srgb, var(--tv-or) 45%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__jauge-piste {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 18%, transparent);
+    background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--tv-or) 14%, transparent) 0 1px, transparent 1px 9px),
+    color-mix(in srgb, var(--tv-creux) 55%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__jauge-barre {
+    background: linear-gradient(90deg, color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 72%, var(--tv-carte)) 30%, transparent), color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 72%, var(--tv-carte)) 70%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .jarvis__jauge-barre[data-parle='true'] {
+    background: linear-gradient(90deg, var(--tv-or), var(--tv-or));
+    box-shadow: 0 0 12px color-mix(in srgb, var(--tv-or) 65%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__jauge-seuil {
+    box-shadow: 0 0 6px color-mix(in srgb, var(--tv-or) 70%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__audio > summary {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__audio-champ > span {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__audio-champ select, :root[data-theme='tableaux-sombre'] .jarvis__audio-champ input[type='range'] {
+    background: color-mix(in srgb, var(--tv-or) 5%, transparent);
+    border: 1px solid color-mix(in srgb, var(--tv-or) 22%, transparent);
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__audio-champ select {
+    background: var(--tv-carte)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__audio-champ input[type='text'] {
+    background: var(--tv-carte);
+    border: 1px solid color-mix(in srgb, var(--tv-or) 22%, transparent);
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__audio-champ select option {
+    background: var(--tv-carte);
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__paroles li::before {
+    color: color-mix(in srgb, var(--tv-or) 50%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__paroles li[data-eveil='true'] {
+    text-shadow: 0 0 8px color-mix(in srgb, var(--tv-or) 45%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__jauge-piste {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 18%, transparent);
+    background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--tv-or) 14%, transparent) 0 1px, transparent 1px 9px),
+    color-mix(in srgb, var(--tv-creux) 55%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__jauge-barre {
+    background: linear-gradient(90deg, color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 72%, var(--tv-carte)) 30%, transparent), color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 72%, var(--tv-carte)) 70%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .jarvis__jauge-barre[data-parle='true'] {
+    background: linear-gradient(90deg, var(--tv-or), var(--tv-or));
+    box-shadow: 0 0 12px color-mix(in srgb, var(--tv-or) 65%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__jauge-seuil {
+    box-shadow: 0 0 6px color-mix(in srgb, var(--tv-or) 70%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__audio > summary {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__audio-champ > span {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__audio-champ select, :root[data-theme='tableaux-sombre'] .jarvis__audio-champ input[type='range'] {
+    background: color-mix(in srgb, var(--tv-or) 5%, transparent);
+    border: 1px solid color-mix(in srgb, var(--tv-or) 22%, transparent);
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .enregistrements {
+    background: linear-gradient(
+      180deg,
+      rgba(var(--hud), 0.07),
+      color-mix(in srgb, var(--tv-creux) 90%, transparent) 48%,
+      rgba(var(--or), 0.05)
+    ),
+    repeating-linear-gradient(0deg, rgba(var(--hud), 0.045) 0 1px, transparent 1px 4px)
+}
+:root[data-theme='tableaux-sombre'] .enregistrements__bouton {
+    color: var(--tv-or);
+    background: radial-gradient(circle at 14px 50%, rgba(var(--hud), 0.32), transparent 60%),
+    linear-gradient(135deg, rgba(var(--or), 0.14), color-mix(in srgb, var(--tv-creux) 35%, transparent) 60%, rgba(var(--hud), 0.12))
+}
+:root[data-theme='tableaux-sombre'] .enregistrements__bouton:hover {
+    color: #ffffff
+}
+:root[data-theme='tableaux-sombre'] .enregistrements__bouton:focus-visible {
+    color: #ffffff
+}
+:root[data-theme='tableaux-sombre'] .enregistrements[data-enregistre='true'] .enregistrements__bouton {
+    color: #ffe4e4
+}
+:root[data-theme='tableaux-sombre'] .enregistrements__champ > span {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .enregistrements__champ select {
+    background: var(--tv-carte);
+    border: 1px solid color-mix(in srgb, var(--tv-or) 22%, transparent);
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .enregistrements__audio > summary {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .enregistrements__aide {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .enregistrements__titre {
+    color: color-mix(in srgb, var(--tv-or) 70%, transparent);
+    border-image: linear-gradient(90deg, color-mix(in srgb, var(--tv-or) 45%, transparent), color-mix(in srgb, var(--tv-or) 2%, transparent)) 1
+}
+:root[data-theme='tableaux-sombre'] .enregistrements__fichier:hover, :root[data-theme='tableaux-sombre'] .enregistrements__fichier:focus-visible {
+    border-color: color-mix(in srgb, var(--tv-or) 40%, transparent);
+    border-left-color: color-mix(in srgb, var(--tv-or) 90%, transparent);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--tv-or) 12%, transparent), transparent 70%)
+}
+:root[data-theme='tableaux-sombre'] .enregistrements__fichier-nom {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__anneau-graduations {
+    stroke: color-mix(in srgb, var(--tv-second) 34%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__anneau-arcs {
+    stroke: color-mix(in srgb, var(--tv-second) 50%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__anneau-ambre {
+    stroke: var(--tv-or);
+    filter: drop-shadow(0 0 4px color-mix(in srgb, var(--tv-or) 60%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .jarvis__anneau-coeur {
+    stroke: color-mix(in srgb, var(--tv-or) 26%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .jarvis__anneau-texte > strong {
+    color: var(--tv-or);
+    text-shadow: 0 0 9px color-mix(in srgb, var(--tv-or) 55%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .home-inter__bar {
+    background: var(--bg-0, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .home-chat__ligne[data-moi='true'] .home-chat__bulle {
+    background: color-mix(in srgb, var(--tv-cyan) 7%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .home-chat__repondre {
+    background: var(--bg-0, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .home-chat__depot-calque {
+    background: color-mix(in srgb, var(--tv-creux) 92%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .home-threads__alerte {
+    color: var(--muted, var(--tv-second))
+}
+:root[data-theme='tableaux-sombre'] .home-threads__alerte:has(input:checked) {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .home-threads__alerte input::after {
+    background: color-mix(in srgb, var(--tv-texte) 72%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .home-threads__alerte input:checked {
+    border-color: color-mix(in srgb, var(--tv-or) 55%, transparent);
+    background: color-mix(in srgb, var(--tv-or) 22%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .home-threads__alerte input:checked::after {
+    background: var(--tv-or)
+}
+
+/* ---- src/renderer/src/components/HumanJson.css ---- */
+:root[data-theme='tableaux-sombre'] .human-json__toggle {
+    background: color-mix(in srgb, var(--tv-carte) 72%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .human-json__toggle:hover {
+    background: rgba(93, 242, 214, 0.14)
+}
+:root[data-theme='tableaux-sombre'] .human-json__tree {
+    border: 1px solid color-mix(in srgb, var(--tv-faible) 26%, transparent);
+    background: color-mix(in srgb, var(--tv-creux) 62%, transparent);
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .human-json__body {
+    border-left: 1px solid color-mix(in srgb, var(--tv-faible) 22%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .human-json__key {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .human-json__string {
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .human-json__number {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .human-json__null {
+    color: var(--tv-faible)
+}
+
+/* ---- src/renderer/src/components/JugesPanel.css ---- */
+:root[data-theme='tableaux-sombre'] .jpan {
+    --jpan-texte: var(--text, var(--tv-violet));
+    --jpan-dim: var(--text-dim, var(--tv-second));
+    --jpan-pale: var(--text-faint, var(--tv-faible));
+    --jpan-rose: var(--rose, var(--tv-accent));
+    --jpan-nacre: linear-gradient(
+    100deg,
+    var(--jpan-bleu) 0%,
+    var(--jpan-rose) 30%,
+    #d9d9d9 55%,
+    var(--tv-accent) 78%,
+    var(--jpan-bleu) 100%
+  );
+    --jpan-rose-texte: var(--tv-accent)
+}
+
+/* ---- src/renderer/src/components/ModelActivityLogPane.css ---- */
+:root[data-theme='tableaux-sombre'] .model-log-count {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .model-log-time {
+    color: color-mix(in srgb, var(--tv-second) 75%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-log-frise {
+    background-image: var(
+    --log-frise,
+    linear-gradient(180deg, color-mix(in srgb, var(--tv-or) 55%, transparent), color-mix(in srgb, var(--tv-or) 12%, transparent))
+  )
+}
+:root[data-theme='tableaux-sombre'] .model-log-perle {
+    background: radial-gradient(
+    circle at 50% 11px,
+    var(--log-perle, var(--log-tone, color-mix(in srgb, var(--tv-texte) 72%, var(--tv-carte)))) 0 3.5px,
+    color-mix(in srgb, var(--tv-creux) 60%, transparent) 4px 5.5px,
+    transparent 6px
+  )
+}
+:root[data-theme='tableaux-sombre'] .model-log-carte::before {
+    background: linear-gradient(
+        var(--log-carte-pan, var(--log-tone, color-mix(in srgb, var(--tv-texte) 72%, var(--tv-carte)))),
+        var(--log-carte-pan, var(--log-tone, color-mix(in srgb, var(--tv-texte) 72%, var(--tv-carte))))
+      )
+      left top / var(--pan) var(--pan) no-repeat,
+    linear-gradient(
+        var(--log-carte-pan-bas, color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 87%, var(--tv-carte)) 50%, transparent)),
+        var(--log-carte-pan-bas, color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 87%, var(--tv-carte)) 50%, transparent))
+      )
+      right bottom / var(--pan) var(--pan) no-repeat,
+    var(--log-carte-cote, rgba(255, 255, 255, 0.07))
+}
+:root[data-theme='tableaux-sombre'] .model-log-detail {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .model-log-kind {
+    color: var(--log-tone, var(--tv-second))
+}
+:root[data-theme='tableaux-sombre'] .model-log-label {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .model-log-row[data-log-ok='false'] .model-log-label {
+    color: #f0a9a9
+}
+:root[data-theme='tableaux-sombre'] .model-log-resume {
+    color: color-mix(in srgb, var(--tv-second) 80%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-log-chevron {
+    color: color-mix(in srgb, var(--tv-second) 55%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-log-detail[open] .model-log-chevron, :root[data-theme='tableaux-sombre'] .model-log-groupe[open] > summary .model-log-chevron {
+    color: var(--log-tone, var(--tv-second))
+}
+:root[data-theme='tableaux-sombre'] .model-log-compte {
+    border: 1px solid color-mix(in srgb, var(--log-tone, var(--tv-second)) 45%, transparent);
+    color: var(--log-tone, var(--tv-second))
+}
+:root[data-theme='tableaux-sombre'] .model-log-texte {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .model-log-row[data-log-kind='prompt'] {
+    --log-tone: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .model-log-row[data-log-kind='reasoning'] {
+    --log-tone: var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] .model-log-row[data-log-kind='text'] {
+    --log-tone: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .model-log-empty {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .model-log-row[data-log-kind='boundary'] {
+    --log-tone: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .model-log-row[data-log-kind='usage'] {
+    --log-tone: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .model-log-row[data-log-kind='event'] {
+    --log-tone: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .model-log-source {
+    color: color-mix(in srgb, var(--tv-second) 60%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-log-expand {
+    border-left: 2px solid color-mix(in srgb, var(--tv-or) 35%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-log-meta {
+    color: color-mix(in srgb, var(--tv-second) 70%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-log-copy {
+    color: var(--tv-or);
+    border: 1px solid color-mix(in srgb, var(--tv-or) 40%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-log-copy:hover {
+    background: color-mix(in srgb, var(--tv-or) 12%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-log-tour__head {
+    color: var(--muted, var(--tv-second))
+}
+:root[data-theme='tableaux-sombre'] .model-log-tour__head strong {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .model-log-piste::after {
+    background: var(--piste-tone, color-mix(in srgb, var(--tv-texte) 58%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] [data-piste-source='thread'], :root[data-theme='tableaux-sombre'] [data-voie-source='thread'] {
+    --piste-tone: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] [data-piste-source='prompts'], :root[data-theme='tableaux-sombre'] [data-voie-source='prompts'] {
+    --piste-tone: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] [data-piste-source='causal'], :root[data-theme='tableaux-sombre'] [data-voie-source='causal'] {
+    --piste-tone: var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] [data-piste-source='fichiers'], :root[data-theme='tableaux-sombre'] [data-voie-source='fichiers'] {
+    --piste-tone: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .model-log-toggle.is-piste {
+    color: var(--tv-or);
+    border-color: color-mix(in srgb, var(--tv-or) 45%, transparent)
+}
+
+/* ---- src/renderer/src/components/ModelQuotaIndicator.css ---- */
+:root[data-theme='tableaux-sombre'] .model-quota-trigger {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .model-quota-trigger.is-unknown .model-quota-bar-fill {
+    background-color: color-mix(in srgb, var(--tv-texte) 42%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .model-quota-bar-value {
+    background: color-mix(in srgb, var(--quota-teinte, var(--quota-color, #35d07f)) 16%, var(--tv-creux))
+}
+:root[data-theme='tableaux-sombre'] .model-quota-trigger.is-unknown {
+    --quota-color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .model-quota-popover {
+    border: 1px solid color-mix(in srgb, var(--tv-cyan) 20%, transparent);
+    background: color-mix(in srgb, var(--tv-creux) 98%, transparent);
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .model-quota-popover header, :root[data-theme='tableaux-sombre'] .model-quota-popover footer {
+    border-bottom: 1px solid color-mix(in srgb, var(--tv-cyan) 10%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-quota-popover small, :root[data-theme='tableaux-sombre'] .model-quota-popover footer {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .model-quota-row {
+    border-bottom: 1px solid color-mix(in srgb, var(--tv-cyan) 8%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-quota-scope {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 24%, transparent);
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .model-quota-values small {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .model-quota-meter {
+    background: var(--tv-carte)
+}
+:root[data-theme='tableaux-sombre'] .model-quota-unavailable {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .model-quota-popover footer {
+    border-top: 1px solid color-mix(in srgb, var(--tv-cyan) 10%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-quota-tip {
+    background: color-mix(in srgb, var(--tv-creux) 96%, transparent);
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .model-quota-tip-hint {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .model-quota-resets {
+    border-bottom: 1px solid color-mix(in srgb, var(--tv-cyan) 8%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .model-quota-reset {
+    border: 1px solid color-mix(in srgb, var(--tv-cyan) 12%, transparent)
+}
+
+/* ---- src/renderer/src/components/ObservatoryView.css ---- */
+:root[data-theme='tableaux-sombre'] .observatory-panel-title {
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .observatory-turn-focus {
+    border: 1px solid color-mix(in srgb, var(--tv-cyan) 42%, transparent);
+    background: color-mix(in srgb, color-mix(in srgb, var(--tv-cyan) 30%, var(--tv-carte)) 18%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .observatory-native-diagnostics {
+    border: 1px solid color-mix(in srgb, var(--tv-cyan) 28%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .observatory-conversations > button, :root[data-theme='tableaux-sombre'] .observatory-calls button, :root[data-theme='tableaux-sombre'] .observatory-transcripts button, :root[data-theme='tableaux-sombre'] .observatory-diagnostics button {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 12%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .observatory-conversations > button.is-active {
+    border-color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .observatory-calls button.is-active {
+    border-color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .observatory-diagnostics button {
+    border-color: color-mix(in srgb, var(--tv-or) 27%, transparent);
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .observatory-diagnostics button:hover, :root[data-theme='tableaux-sombre'] .observatory-diagnostics button:focus-visible {
+    border-color: var(--tv-or);
+    outline: 1px solid var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .observatory-causal-node-wrap > button.is-critical {
+    border-color: color-mix(in srgb, var(--tv-cyan) 46%, transparent);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--tv-cyan) 10%, transparent), var(--surface-card))
+}
+:root[data-theme='tableaux-sombre'] .observatory-causal-node-wrap > button.is-critical > i {
+    box-shadow: 0 0 8px color-mix(in srgb, var(--tv-cyan) 65%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .observatory-turn {
+    --tl-line: color-mix(in srgb, var(--tv-or) 38%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .observatory-turn > header::before {
+    border: 2px solid var(--tv-or);
+    background: var(--surface-panel, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .observatory-event-when {
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .observatory-event-when[data-pause='true'] small {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event-when::after {
+    border: 2px solid var(--surface-panel, color-mix(in srgb, var(--tv-texte) 0%, var(--tv-carte)));
+    background: var(--tl-dot, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .observatory-event-row[data-kind='model-response'] {
+    --tl-dot: var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event-row[data-kind='decision'] {
+    --tl-dot: var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event-row[data-kind='gate'] {
+    --tl-dot: var(--tv-accent)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event-row[data-kind='cancellation'] {
+    --tl-dot: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .observatory-turn > header small {
+    color: var(--text-soft, var(--tv-second))
+}
+:root[data-theme='tableaux-sombre'] .observatory-turn > header span {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .observatory-group {
+    --zone-accent: var(--tv-cyan);
+    border: 1px solid color-mix(in srgb, var(--zone-accent) 55%, color-mix(in srgb, var(--tv-texte) 10%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .observatory-group.is-sortant {
+    --zone-accent: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .observatory-group.is-reponse {
+    --zone-accent: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .observatory-group.is-sousagent {
+    --zone-accent: var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 10%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .observatory-event:hover, :root[data-theme='tableaux-sombre'] .observatory-event.is-selected {
+    border-color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event.is-compared {
+    box-shadow: inset 3px 0 var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event.is-error:hover {
+    border-color: #ff6078
+}
+:root[data-theme='tableaux-sombre'] .observatory-event.is-error.is-selected {
+    border-color: #ff6078
+}
+:root[data-theme='tableaux-sombre'] .observatory-event.is-model-response {
+    box-shadow: inset 3px 0 var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event.is-model-response > i, :root[data-theme='tableaux-sombre'] .observatory-event.is-model-response > span:nth-child(2) b, :root[data-theme='tableaux-sombre'] .observatory-event.is-model-response p strong {
+    color: var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event.is-decision {
+    box-shadow: inset 3px 0 var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event.is-decision > i, :root[data-theme='tableaux-sombre'] .observatory-event.is-decision > span:nth-child(2) b, :root[data-theme='tableaux-sombre'] .observatory-event.is-decision p strong {
+    color: var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event.is-gate {
+    box-shadow: inset 3px 0 var(--tv-accent)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event.is-gate > i, :root[data-theme='tableaux-sombre'] .observatory-event.is-gate > span:nth-child(2) b, :root[data-theme='tableaux-sombre'] .observatory-event.is-gate p strong {
+    color: var(--tv-accent)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event.is-cancellation {
+    box-shadow: inset 3px 0 var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event.is-cancellation > i, :root[data-theme='tableaux-sombre'] .observatory-event.is-cancellation > span:nth-child(2) b, :root[data-theme='tableaux-sombre'] .observatory-event.is-cancellation p strong {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event.is-compared {
+    box-shadow: inset 3px 0 var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .observatory-load b {
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event-detail {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 45%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .observatory-call-detail {
+    border: 1px solid var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .observatory-call-metrics b {
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .observatory-injections li > b {
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .observatory-injections li[data-testid='observatory-injection-unattributed'] > span, :root[data-theme='tableaux-sombre'] .observatory-injections li[data-testid='observatory-injection-unattributed'] > b {
+    color: var(--warn, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .observatory-payload--markdown .brain-markdown {
+    color: inherit
+}
+:root[data-theme='tableaux-sombre'] .observatory-turn-load {
+    background: color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 6%, var(--tv-carte)) 95%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .observatory-turn-load i {
+    background: linear-gradient(90deg, var(--tv-cyan), var(--tv-accent))
+}
+:root[data-theme='tableaux-sombre'] .observatory-diff {
+    border: 1px solid var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .observatory-diff tr[data-change='changed'], :root[data-theme='tableaux-sombre'] .observatory-diff tr[data-change='added'], :root[data-theme='tableaux-sombre'] .observatory-diff tr[data-change='removed'] {
+    background: color-mix(in srgb, var(--tv-cyan) 6%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .observatory-authority-ledger article {
+    border-left-color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .observatory-authority-ledger article[data-decision='deny'] {
+    border-left-color: #ef7d7d
+}
+:root[data-theme='tableaux-sombre'] .observatory-authority-ledger article[data-decision='confirm'] {
+    border-left-color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .observatory-decision-ledger article[data-status='open'] {
+    border-left-color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .observatory-decision-ledger article[data-status='open'] > header > b {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .observatory-event:focus-visible {
+    outline: 2px solid var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .theme-serious .observatory-view {
+    --surface-selected: color-mix(in srgb, var(--tv-or) 10%, transparent);
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-diagnostics button {
+    border-color: rgba(255, 255, 255, 0.18)
+}
+:root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-toolbar input, :root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-toolbar select, :root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-toolbar button, :root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-toolbar summary, :root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-view-switch, :root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-event-detail button, :root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-diff button {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-panel-title, :root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-head p, :root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-conversations small, :root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-diagnostics span, :root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-turn > header, :root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-event p small {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-event:hover {
+    border-color: rgba(255, 255, 255, 0.34)
+}
+:root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-conversations > button.is-active, :root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-calls button.is-active, :root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-event.is-selected {
+    border-color: color-mix(in srgb, var(--tv-or) 88%, transparent);
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-view-switch button.is-active {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-quick-filters button.is-active, :root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-causal-controls button.is-active {
+    border-color: color-mix(in srgb, var(--tv-or) 88%, transparent);
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-turn-focus {
+    border-color: color-mix(in srgb, var(--tv-or) 52%, transparent);
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-turn-focus {
+    background: var(--surface-selected)
+}
+:root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-event-detail {
+    border-color: color-mix(in srgb, var(--tv-or) 52%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-event:focus-visible {
+    outline-color: color-mix(in srgb, var(--tv-or) 88%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .theme-serious .observatory-view .observatory-causal-node-wrap > button.is-selected {
+    outline: 1px solid color-mix(in srgb, var(--tv-or) 88%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .observatory-payload-label {
+    color: var(--text-faint, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .observatory-call-preview {
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .brain-nav-note {
+    background: color-mix(in srgb, var(--tv-creux) 25%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .rag-trace-card details.rag-source-text pre, :root[data-theme='tableaux-sombre'] .rag-trace-card details.rag-injected-full pre {
+    background: color-mix(in srgb, var(--tv-creux) 25%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .observatory-conversation-filter {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 12%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .observatory-conversation-filter:focus-visible {
+    border-color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .observatory-conversation-more {
+    border: 1px dashed color-mix(in srgb, var(--tv-texte) 12%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .observatory-empty button {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 12%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .observatory-gantt {
+    --gantt-defaut: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .observatory-gantt__bar.is-open, :root[data-theme='tableaux-sombre'] .observatory-gantt__envelope.is-open {
+    background: repeating-linear-gradient(
+    135deg,
+    var(--gantt-color) 0 5px,
+    color-mix(in srgb, var(--gantt-color) 55%, var(--tv-carte)) 5px 10px
+  )
+}
+:root[data-theme='tableaux-sombre'] .observatory-gantt__envelope.is-cancelled {
+    background: color-mix(in srgb, var(--tv-texte) 62%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .observatory-gantt__bar.is-selected, :root[data-theme='tableaux-sombre'] .observatory-gantt__envelope.is-selected {
+    outline: 2px solid var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .observatory-gantt__tip {
+    background: var(--tv-carte);
+    color: var(--tv-texte)
+}
+
+/* ---- src/renderer/src/components/ProdPassphraseGate.css ---- */
+:root[data-theme='tableaux-sombre'] .ppg {
+    color: var(--tv-texte);
+    border-image: linear-gradient(90deg, color-mix(in srgb, var(--tv-or) 55%, transparent), color-mix(in srgb, var(--tv-or) 6%, transparent)) 1
+}
+:root[data-theme='tableaux-sombre'] .ppg-kicker {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .ppg-raison, :root[data-theme='tableaux-sombre'] .ppg-note {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .ppg-label {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .ppg-champ {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .ppg-champ:focus {
+    border-color: color-mix(in srgb, var(--tv-or) 65%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .ppg-message {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .ppg-actions button {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .ppg-valider {
+    border-color: color-mix(in srgb, var(--tv-or) 55%, transparent);
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .ppg-question {
+    color: var(--tv-texte)
+}
+
+/* ---- src/renderer/src/components/ProdProtectionSettings.css ---- */
+:root[data-theme='tableaux-sombre'] .settings-prod-protection .prod-etat-inactive {
+    color: var(--tv-or);
+    border-color: color-mix(in srgb, var(--tv-or) 45%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .settings-prod-protection .prod-etat-inconnu {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .settings-prod-protection .prod-detail {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .settings-prod-protection .prod-faits {
+    border-image: linear-gradient(90deg, color-mix(in srgb, var(--tv-or) 55%, transparent), color-mix(in srgb, var(--tv-or) 6%, transparent)) 1
+}
+:root[data-theme='tableaux-sombre'] .settings-prod-protection .prod-label {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .settings-prod-protection .prod-label input {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .settings-prod-protection .prod-note {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .settings-prod-protection .prod-niveaux legend {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .settings-prod-protection .prod-niveau-note {
+    color: var(--tv-second)
+}
+
+/* ---- src/renderer/src/components/ProjectPane.css ---- */
+:root[data-theme='tableaux-sombre'] .project-pane .pp-noeud.is-active {
+    background: color-mix(in srgb, var(--tv-or) 16%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .project-pane .pp-editeur {
+    border-left: 2px solid color-mix(in srgb, var(--tv-or) 55%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .project-pane .pp-zone {
+    background: color-mix(in srgb, var(--tv-creux) 28%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .project-pane .pp-noeud.is-modifie .pp-nom {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .project-pane .pp-noeud.is-modifie {
+    box-shadow: inset 2px 0 0 var(--tv-or)
+}
+
+/* ---- src/renderer/src/components/RiviereDuProjet.collegues.css ---- */
+:root[data-theme='tableaux-sombre'] .riviere-postit[data-collegue] {
+    background: linear-gradient(to bottom, rgba(255, 255, 255, 0.5) 0 13px, rgba(255, 255, 255, 0) 13px),
+    var(--riviere-papier, var(--tv-violet))
+}
+:root[data-theme='tableaux-sombre'] .riviere-fiche-collegue {
+    border: 1px dotted color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 11%, var(--tv-carte)) 50%, transparent)
+}
+
+/* ---- src/renderer/src/components/RiviereDuProjet.css ---- */
+:root[data-theme='tableaux-sombre'] .riviere {
+    --riviere-encre: color-mix(in srgb, var(--tv-texte) 11%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .riviere-puce.is-actif {
+    color: color-mix(in srgb, var(--tv-texte) 0%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .riviere-projets[data-actif='true'] {
+    color: color-mix(in srgb, var(--tv-texte) 0%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .riviere-jour[data-repere='mois'] {
+    border-left-color: color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 11%, var(--tv-carte)) 50%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .riviere-etage {
+    border-top: 3px solid var(--riviere-etage, var(--tv-second))
+}
+:root[data-theme='tableaux-sombre'] .riviere-etage[data-etage='en-cours'] {
+    --riviere-etage: var(--tv-accent)
+}
+:root[data-theme='tableaux-sombre'] .riviere-etage[data-etage='sans-preuve'] {
+    --riviere-etage: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .riviere-etage-nom {
+    border-left: 4px solid var(--riviere-etage, var(--tv-second))
+}
+:root[data-theme='tableaux-sombre'] .riviere-postit {
+    color: color-mix(in srgb, var(--tv-texte) 4%, var(--tv-carte));
+    background: var(--riviere-papier, var(--tv-violet))
+}
+:root[data-theme='tableaux-sombre'] .riviere-postit[data-etage='en-cours'] {
+    --riviere-papier: var(--tv-accent)
+}
+:root[data-theme='tableaux-sombre'] .riviere-postit[data-etage='sans-preuve'] {
+    --riviere-papier: var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] .riviere-postit[data-manuel] {
+    outline: 2px dashed color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 11%, var(--tv-carte)) 55%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .riviere-punaise {
+    background: radial-gradient(
+      circle at 34% 30%,
+      rgba(255, 255, 255, 0.85) 0 1.2px,
+      rgba(255, 255, 255, 0) 3px
+    ),
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--tv-creux) 0%, transparent) 55%, color-mix(in srgb, var(--tv-creux) 28%, transparent) 100%),
+    var(--riviere-punaise, color-mix(in srgb, var(--tv-texte) 64%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .riviere-fiche {
+    color: color-mix(in srgb, var(--tv-texte) 4%, var(--tv-carte));
+    background: var(--riviere-papier, var(--tv-violet))
+}
+:root[data-theme='tableaux-sombre'] .riviere-fiche[data-etage='en-cours'] {
+    --riviere-papier: var(--tv-accent)
+}
+:root[data-theme='tableaux-sombre'] .riviere-fiche[data-etage='sans-preuve'] {
+    --riviere-papier: var(--tv-violet)
+}
+:root[data-theme='tableaux-sombre'] .riviere-fiche-fermer {
+    color: color-mix(in srgb, var(--tv-texte) 4%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .riviere-fiche-manuel {
+    border: 1px dashed color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 11%, var(--tv-carte)) 50%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .riviere-point {
+    background: color-mix(in srgb, var(--tv-texte) 49%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .riviere-point[data-statut='prouve'] {
+    background: #3f9d4a
+}
+:root[data-theme='tableaux-sombre'] .riviere-point[data-statut='refuse'] {
+    background: #e0483e
+}
+:root[data-theme='tableaux-sombre'] .riviere-point[data-statut='en-cours'] {
+    background: var(--tv-accent)
+}
+:root[data-theme='tableaux-sombre'] .riviere-fiche-ouvrir {
+    border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 11%, var(--tv-carte)) 45%, transparent);
+    color: color-mix(in srgb, var(--tv-texte) 4%, var(--tv-carte))
+}
+
+/* ---- src/renderer/src/components/RouterView.css ---- */
+:root[data-theme='tableaux-sombre'] .router-view {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .router-badge.is-standby {
+    color: var(--tv-cyan);
+    border-color: color-mix(in srgb, var(--tv-cyan) 38%, transparent);
+    background: color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 50%, var(--tv-carte)) 12%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .router-actions .router-standby {
+    border-color: color-mix(in srgb, var(--tv-cyan) 32%, transparent);
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .router-account-chip {
+    background: var(--surface-card, color-mix(in srgb, var(--tv-creux) 46%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .router-account-chip:hover:not(:disabled) {
+    background: var(--surface-hover)
+}
+:root[data-theme='tableaux-sombre'] .router-account-chip.is-active, :root[data-theme='tableaux-sombre'] .router-account-chip.is-active:disabled {
+    background: var(--surface-selected, color-mix(in srgb, var(--tv-or) 14%, transparent));
+    border-color: var(--accent, var(--tv-or))
+}
+
+/* ---- src/renderer/src/components/RunBilanCard.css ---- */
+:root[data-theme='tableaux-sombre'] .run-bilan {
+    border-left: 2px solid color-mix(in srgb, var(--tv-or) 55%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .run-bilan__kicker {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .run-bilan__verdict {
+    color: var(--fg-faint, var(--tv-second))
+}
+:root[data-theme='tableaux-sombre'] .run-bilan[data-verdict='vert'] .run-bilan__verdict {
+    color: #63c08a
+}
+:root[data-theme='tableaux-sombre'] .run-bilan[data-verdict='rouge'] .run-bilan__verdict {
+    color: #e2705f
+}
+:root[data-theme='tableaux-sombre'] .run-bilan[data-verdict='en cours'] .run-bilan__verdict {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .run-bilan__ligne dt {
+    color: var(--fg-faint, var(--tv-second))
+}
+
+/* ---- src/renderer/src/components/RunInspector.css ---- */
+:root[data-theme='tableaux-sombre'] .run-inspector__summary, :root[data-theme='tableaux-sombre'] .run-inspector__nav {
+    border-bottom: 1px solid color-mix(in srgb, var(--tv-texte) 13%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .run-inspector__summary {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .run-inspector__nav button {
+    border: 1px solid color-mix(in srgb, var(--tv-texte) 15%, var(--tv-carte));
+    background: var(--tv-carte);
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .run-inspector__nav button:disabled {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .run-inspector__apercu {
+    border-image: linear-gradient(90deg, color-mix(in srgb, var(--tv-or) 55%, transparent), color-mix(in srgb, var(--tv-or) 6%, transparent)) 1
+}
+:root[data-theme='tableaux-sombre'] .run-inspector__besoin {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .run-inspector__kicker {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .run-inspector__ligne ul {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .run-inspector__fichiers code {
+    color: var(--tv-texte)
+}
+
+/* ---- src/renderer/src/components/SandboxedHtmlPreview.css ---- */
+:root[data-theme='tableaux-sombre'] .html-render-preview {
+    border: 1px solid color-mix(in srgb, var(--accent, var(--tv-or)) 34%, color-mix(in srgb, var(--tv-texte) 11%, var(--tv-carte)));
+    background: var(--tv-creux)
+}
+:root[data-theme='tableaux-sombre'] .html-render-preview.is-embedded {
+    border: 0
+}
+:root[data-theme='tableaux-sombre'] .html-render-preview__identity {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .html-render-preview__identity > span {
+    color: var(--accent, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .html-render-preview__toolbar button {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .html-render-preview__toolbar button:hover, :root[data-theme='tableaux-sombre'] .html-render-preview__toolbar button:focus-visible, :root[data-theme='tableaux-sombre'] .html-render-preview__toolbar button.is-active {
+    border-color: color-mix(in srgb, var(--accent, var(--tv-or)) 50%, transparent);
+    color: var(--tv-texte);
+    background: color-mix(in srgb, var(--accent, var(--tv-or)) 14%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .html-render-preview__frame {
+    background: var(--tv-carte)
+}
+:root[data-theme='tableaux-sombre'] .html-render-preview__source {
+    color: var(--tv-texte);
+    background: var(--tv-creux)
+}
+:root[data-theme='tableaux-sombre'] .html-render-preview__too-large {
+    color: var(--tv-second);
+    background: radial-gradient(circle at 12% 22%, rgb(242 201 76 / 10%), transparent 36%), var(--tv-creux)
+}
+:root[data-theme='tableaux-sombre'] .html-render-preview.is-expanded {
+    border-color: color-mix(in srgb, var(--accent, var(--tv-or)) 55%, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)))
+}
+
+/* ---- src/renderer/src/components/SlashPalette.css ---- */
+:root[data-theme='tableaux-sombre'] .slash-palette {
+    background: var(--surface-panel, color-mix(in srgb, var(--tv-carte) 96%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .slash-item.is-selected, :root[data-theme='tableaux-sombre'] .slash-item:hover {
+    background: color-mix(in srgb, var(--tv-accent) 12%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .slash-name {
+    color: var(--gold-bright, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .slash-hint {
+    color: var(--text-faint, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .slash-detail {
+    background: linear-gradient(
+      var(--surface-panel, color-mix(in srgb, var(--tv-carte) 96%, transparent)),
+      var(--surface-panel, color-mix(in srgb, var(--tv-carte) 96%, transparent))
+    ),
+    var(--bg-0, var(--tv-creux))
+}
+:root[data-theme='tableaux-sombre'] .slash-detail-texte {
+    color: var(--text-muted, var(--tv-second))
+}
+
+/* ---- src/renderer/src/components/SourceControlPane.css ---- */
+:root[data-theme='tableaux-sombre'] .sc-repo {
+    border-bottom: 1px solid var(--line, color-mix(in srgb, var(--tv-texte) 9%, var(--tv-carte)));
+    background: var(--surface-panel, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .sc-loading {
+    color: var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .sc-toggle.is-off {
+    border-color: var(--line, color-mix(in srgb, var(--tv-texte) 9%, var(--tv-carte)));
+    color: var(--text-faint, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-toggle.is-off .sc-toggle-dot {
+    background: var(--text-faint, color-mix(in srgb, var(--tv-texte) 41%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .sc-repo-path {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-repo-btn.is-active {
+    border-color: var(--gold, var(--tv-or));
+    color: var(--gold, var(--tv-or));
+    background: color-mix(in srgb, var(--gold, var(--tv-or)) 12%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .sc-sect {
+    border-bottom: 1px solid var(--line, color-mix(in srgb, var(--tv-texte) 9%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .sc-h {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-branch {
+    color: var(--accent, var(--tv-cyan))
+}
+:root[data-theme='tableaux-sombre'] .sc-ab {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-btn {
+    border: 1px solid var(--line2, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)));
+    background: var(--surface2, var(--tv-carte));
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .sc-btn:hover {
+    border-color: var(--accent, var(--tv-cyan))
+}
+:root[data-theme='tableaux-sombre'] .sc-flux-step {
+    border: 1px solid var(--line2, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)));
+    background: var(--surface2, var(--tv-carte));
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .sc-flux-step:hover {
+    border-color: var(--accent, var(--tv-cyan))
+}
+:root[data-theme='tableaux-sombre'] .sc-flux-detail {
+    color: var(--text-faint, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-flux-step.is-suggested {
+    border-color: var(--gold, var(--tv-or));
+    color: var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .sc-flux-step.is-suggested .sc-flux-detail {
+    color: var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .sc-file:hover {
+    color: var(--accent, var(--tv-cyan))
+}
+:root[data-theme='tableaux-sombre'] .sc-file-open {
+    color: var(--accent, var(--tv-cyan))
+}
+:root[data-theme='tableaux-sombre'] .sc-chev {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-diff-card {
+    border: 1px solid var(--line2, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)));
+    background: var(--surface, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .sc-diff-head {
+    border-bottom: 1px solid var(--line, color-mix(in srgb, var(--tv-texte) 9%, var(--tv-carte)));
+    background: var(--surface2, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .sc-diff-title {
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .sc-diff-wrap-mode {
+    border: 1px solid var(--line2, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)));
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-diff-card .diff-view {
+    border: 0
+}
+:root[data-theme='tableaux-sombre'] .sc-diff-actions {
+    border-top: 1px solid var(--line, color-mix(in srgb, var(--tv-texte) 9%, var(--tv-carte)));
+    background: var(--surface2, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .sc-m-renamed {
+    color: var(--accent, var(--tv-cyan))
+}
+:root[data-theme='tableaux-sombre'] .sc-m-untracked {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-clean, :root[data-theme='tableaux-sombre'] .sc-empty {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-autoclose-last {
+    border: 1px solid var(--line, color-mix(in srgb, var(--tv-texte) 9%, var(--tv-carte)));
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-autoclose-last strong {
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .sc-brain-call {
+    border-top: 1px solid var(--line, color-mix(in srgb, var(--tv-texte) 9%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .sc-brain-call:first-of-type {
+    border-top: 0
+}
+:root[data-theme='tableaux-sombre'] .sc-brain-call > header, :root[data-theme='tableaux-sombre'] .sc-brain-call > footer {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-brain-kind {
+    color: var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .sc-brain-call > p {
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .sc-brain-sources li {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-diff-action {
+    background: var(--gold, var(--tv-or));
+    border-color: var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .sc-diff-action:hover {
+    background: var(--gold-bright, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .sc-diff-action.is-armed {
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .sc-diff-action.is-armed {
+    background: var(--danger, #e6635b);
+    border-color: var(--danger, #e6635b)
+}
+:root[data-theme='tableaux-sombre'] .sc-diff-action.is-armed:hover {
+    background: var(--danger, #e6635b)
+}
+:root[data-theme='tableaux-sombre'] .sc-annule-path {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-relecture {
+    border-left: 2px solid var(--gold, var(--tv-or));
+    background: color-mix(in srgb, var(--gold, var(--tv-or)) 8%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .sc-relecture-compte {
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .sc-relecture-compte b {
+    color: var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .sc-relecture.is-envoyee .sc-relecture-compte {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-diff-astuce {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-relecture-envoyer {
+    background: var(--gold, var(--tv-or));
+    border-color: var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .sc-relecture-envoyer:hover:not(:disabled) {
+    background: var(--gold-bright, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .sc-relecture .is-armed {
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .sc-lancement {
+    border-left: 2px solid var(--line2, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .sc-lancement-bouton {
+    background: var(--gold, var(--tv-or));
+    border-color: var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .sc-lancement-bouton:hover:not(:disabled) {
+    background: var(--gold-bright, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .sc-lancement-bouton.is-on {
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .sc-lancement-bouton.is-on {
+    background: transparent;
+    border-color: var(--danger, #e6635b)
+}
+:root[data-theme='tableaux-sombre'] .sc-lancement-bouton.is-on:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--danger, #e6635b) 22%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .sc-lancement-commande {
+    border: 1px solid var(--line2, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .sc-lancement-source {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-lancement-info {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-lancement-info code {
+    color: var(--text, var(--tv-texte))
+}
+:root[data-theme='tableaux-sombre'] .sc-lancement-info a {
+    color: var(--gold-bright, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .sc-lancement-info.is-echec {
+    color: var(--danger, #e6635b)
+}
+:root[data-theme='tableaux-sombre'] .sc-lancement-sortie summary {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sc-lancement-sortie pre {
+    border: 1px solid var(--line, color-mix(in srgb, var(--tv-texte) 9%, var(--tv-carte)));
+    background: var(--surface, var(--tv-carte));
+    color: var(--text, var(--tv-texte))
+}
+
+/* ---- src/renderer/src/components/SuggestionGrid.css ---- */
+:root[data-theme='tableaux-sombre'] .sg-key {
+    color: var(--accent, var(--tv-cyan));
+    border: 1px solid var(--line2, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .sg-subtitle {
+    color: var(--muted, var(--tv-faible))
+}
+:root[data-theme='tableaux-sombre'] .sg-chip {
+    color: var(--text, var(--tv-texte));
+    background: var(--surface2, var(--tv-carte));
+    border: 1px solid var(--line2, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .sg-chip:hover {
+    border-color: var(--accent, var(--tv-cyan));
+    background: var(--surface, var(--tv-carte))
+}
+
+/* ---- src/renderer/src/components/TachesDeLaDemande.css ---- */
+:root[data-theme='tableaux-sombre'] .tache {
+    border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 11%, var(--tv-carte)) 40%, transparent);
+    color: color-mix(in srgb, var(--tv-texte) 4%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .tache-detacher {
+    color: color-mix(in srgb, var(--tv-texte) 4%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .tache-bouton {
+    border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 11%, var(--tv-carte)) 45%, transparent);
+    color: color-mix(in srgb, var(--tv-texte) 4%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .tache-source {
+    border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 11%, var(--tv-carte)) 50%, transparent);
+    color: color-mix(in srgb, var(--tv-texte) 4%, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .tache-saisie {
+    border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 11%, var(--tv-carte)) 50%, transparent);
+    color: color-mix(in srgb, var(--tv-texte) 4%, var(--tv-carte))
+}
+
+/* ---- src/renderer/src/components/TaskManagerView.css ---- */
+:root[data-theme='tableaux-sombre'] .task-manager-primary {
+    color: var(--rose-bright, var(--tv-accent)) !important
+}
+:root[data-theme='tableaux-sombre'] .task-manager-dot.mode-active-only, :root[data-theme='tableaux-sombre'] .task-manager-mode.mode-active-only {
+    color: var(--tv-cyan);
+    background-color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-section-head p {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-stats {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-stats strong {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-stats .watchdog-pending strong {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-status.status-failed {
+    color: #ff8094
+}
+:root[data-theme='tableaux-sombre'] .watchdog-stats .watchdog-cancelled strong, :root[data-theme='tableaux-sombre'] .watchdog-status.status-cancelled {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-empty {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-rule-state {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-rule-source {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-rule-guards {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-rule-history time {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-status {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-outcome.is-act {
+    color: var(--tv-or);
+    border-color: color-mix(in srgb, var(--tv-or) 35%, transparent);
+    background: color-mix(in srgb, var(--tv-or) 12%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-fields-note {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-fields-warning {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 40%, transparent);
+    color: var(--tv-or);
+    background: color-mix(in srgb, var(--tv-or) 10%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-fields-reset {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-fields-reset:hover {
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .watchdog-events legend {
+    color: var(--tv-second)
+}
+
+/* ---- src/renderer/src/components/TestsView.css ---- */
+:root[data-theme='tableaux-sombre'] .tests-progress {
+    color: var(--dore, var(--tv-or));
+    background: color-mix(in srgb, var(--tv-or) 8%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--tv-or) 25%, transparent)
+}
+
+/* ---- src/renderer/src/components/TicketsView.css ---- */
+:root[data-theme='tableaux-sombre'] .tickets-treat-selection {
+    color: var(--rose-bright, var(--tv-accent))
+}
+:root[data-theme='tableaux-sombre'] .ticket-open-conversation {
+    border: 1px solid color-mix(in srgb, var(--gold, var(--tv-or)) 55%, transparent);
+    background: color-mix(in srgb, var(--gold, var(--tv-or)) 12%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .ticket-open-conversation:hover, :root[data-theme='tableaux-sombre'] .ticket-open-conversation:focus-visible {
+    background: color-mix(in srgb, var(--gold, var(--tv-or)) 26%, transparent);
+    border-color: var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .ticket-open-conversation.is-prepared, :root[data-theme='tableaux-sombre'] .ticket-open-conversation.is-running {
+    border-color: color-mix(in srgb, var(--rose, var(--tv-accent)) 70%, transparent);
+    background: color-mix(in srgb, var(--rose, var(--tv-accent)) 18%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .ticket-open-conversation.is-succeeded {
+    background: color-mix(in srgb, var(--success, #73d9a2) 18%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .ticket-open-conversation.is-failed {
+    background: color-mix(in srgb, var(--danger, #ff7185) 18%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .ticket-open-conversation.is-interrupted {
+    background: color-mix(in srgb, var(--danger, #ff7185) 18%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .tickets-mode {
+    color: var(--muted, var(--tv-second))
+}
+
+/* ---- src/renderer/src/components/UpdateBanner.css ---- */
+:root[data-theme='tableaux-sombre'] .rail-update-more {
+    border: 1px solid color-mix(in srgb, var(--gold, var(--tv-or)) 30%, var(--line));
+    color: color-mix(in srgb, var(--gold, var(--tv-or)) 78%, var(--fg, #fff))
+}
+:root[data-theme='tableaux-sombre'] .rail-update-more:hover:not(:disabled) {
+    border-color: var(--gold, var(--tv-or));
+    color: var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .rail-update-more:focus-visible {
+    outline: 2px solid var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .rail-update-choice {
+    border: 1px solid color-mix(in srgb, var(--gold, var(--tv-or)) 22%, var(--line));
+    color: color-mix(in srgb, var(--gold, var(--tv-or)) 72%, var(--fg, #fff))
+}
+:root[data-theme='tableaux-sombre'] .rail-update-choice:hover:not(:disabled) {
+    border-color: var(--gold, var(--tv-or));
+    color: var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .rail-update-choice:focus-visible {
+    outline: 2px solid var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .rail-update-incoming {
+    border-left: 1px solid color-mix(in srgb, var(--gold, var(--tv-or)) 30%, var(--line))
+}
+:root[data-theme='tableaux-sombre'] .rail-update-incoming.is-floating {
+    border: 1px solid color-mix(in srgb, var(--gold, var(--tv-or)) 40%, var(--line))
+}
+:root[data-theme='tableaux-sombre'] .rail-update-commit-when {
+    color: var(--gold, var(--tv-or))
+}
+
+/* ---- src/renderer/src/components/VeilleCandidatsSection.css ---- */
+:root[data-theme='tableaux-sombre'] .veille-compte span, :root[data-theme='tableaux-sombre'] .veille-meta {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 45%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .veille-message {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 50%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .veille-message.is-error {
+    color: var(--gold)
+}
+:root[data-theme='tableaux-sombre'] .veille-echecs ul {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 55%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .veille-ligne-tete {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 45%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .veille-statut.is-perime {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 45%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .veille-citation {
+    color: color-mix(in srgb, var(--tv-texte) 78%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .veille-pertinence.is-absente {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 40%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .veille-tri {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 50%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .veille-colonne h3 {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 50%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .veille-colonne[data-testid='veille-colonne-corrections'] h3 b {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 60%, transparent))
+}
+
+/* ---- src/renderer/src/components/VerificationDuBoard.css ---- */
+:root[data-theme='tableaux-sombre'] .riviere-verif-bouton {
+    border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--tv-texte) 11%, var(--tv-carte)) 45%, transparent);
+    color: color-mix(in srgb, var(--tv-texte) 4%, var(--tv-carte))
+}
+
+/* ---- src/renderer/src/components/WorkflowCanvas.css ---- */
+:root[data-theme='tableaux-sombre'] .wf-ph-remake {
+    --wf-hue: var(--gold-bright, var(--tv-or))
+}
+
+/* ---- src/renderer/src/components/WorkflowExecutionGraph.css ---- */
+:root[data-theme='tableaux-sombre'] .workflow-execution-graph {
+    --wx-fond-perle: var(--bg-1, var(--tv-carte))
+}
+
+/* ---- src/renderer/src/components/WorkflowProfilesView.css ---- */
+:root[data-theme='tableaux-sombre'] .workflow-profiles-empty {
+    border: 1px dashed var(--line, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .workflow-profile {
+    border: 1px solid var(--line, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .workflow-profile.is-active {
+    border-left-color: var(--cyan, var(--tv-cyan))
+}
+:root[data-theme='tableaux-sombre'] .workflow-profiles-actions button {
+    color: var(--text-dim, var(--tv-second));
+    background: var(--surface-card, color-mix(in srgb, var(--tv-texte) 5%, var(--tv-carte)));
+    border: 1px solid var(--container-border, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .workflow-profiles-actions button:hover:not(:disabled) {
+    color: var(--text, var(--tv-texte));
+    border-color: var(--container-border-strong, color-mix(in srgb, var(--tv-texte) 23%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .workflow-profiles-actions button:focus-visible {
+    outline: 2px solid var(--accent, var(--tv-accent))
+}
+:root[data-theme='tableaux-sombre'] input.workflow-profile-name:hover {
+    border-color: var(--container-border, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] input.workflow-profile-name:focus-visible {
+    border-color: var(--accent, var(--tv-accent));
+    background: var(--surface-inset, var(--tv-carte))
+}
+:root[data-theme='tableaux-sombre'] .workflow-profile-pick:hover {
+    background: color-mix(in srgb, var(--cyan, var(--tv-cyan)) 7%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .workflow-profile-remove {
+    border-left: 1px solid var(--line, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .workflow-profile-action {
+    border-left: 1px solid var(--line, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .workflow-profile-confirm {
+    border-left: 1px solid var(--line, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .wf-badge.is-broken {
+    color: var(--err)
+}
+:root[data-theme='tableaux-sombre'] .wf-badge {
+    border: 1px solid var(--container-border, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)));
+    color: var(--text-dim, var(--tv-second))
+}
+:root[data-theme='tableaux-sombre'] .wf-badge.is-on {
+    color: var(--accent, var(--tv-accent));
+    border-color: var(--accent-dim, var(--tv-accent))
+}
+:root[data-theme='tableaux-sombre'] .wf-track-line {
+    stroke: var(--container-border, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .wf-tn {
+    background: var(--surface-card, color-mix(in srgb, var(--tv-texte) 5%, var(--tv-carte)));
+    border: 1px solid var(--container-border, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .workflow-graph-editor {
+    border-top: 1px solid var(--line, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .workflow-profile-prompt {
+    color: var(--text-dim, var(--tv-second))
+}
+:root[data-theme='tableaux-sombre'] .workflow-profile-prompt blockquote {
+    border-left: 2px solid var(--container-border, color-mix(in srgb, var(--tv-texte) 14%, var(--tv-carte)))
+}
+:root[data-theme='tableaux-sombre'] .workflow-profiles .workflow-profile-pick:hover {
+    background: color-mix(in srgb, var(--violet) 8%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .workflow-profiles .workflow-profile-confirm {
+    border-left: 0
+}
+:root[data-theme='tableaux-sombre'] .workflow-profiles .wf-tn {
+    background: color-mix(in srgb, var(--bg-0) 45%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .workflow-profiles .workflow-profiles-actions button {
+    background: color-mix(in srgb, var(--bg-0) 35%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .workflow-profiles .workflow-profiles-actions button:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--violet) 60%, transparent);
+    background: color-mix(in srgb, var(--violet) 16%, transparent);
+    color: var(--text)
+}
+
+/* ---- src/renderer/src/components/WorktreeView.css ---- */
+:root[data-theme='tableaux-sombre'] .wt-topologie-vide {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 40%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .wt-cdp-nombre span {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 40%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .wt-cdp-nombre.is-inconnu b {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 55%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .wt-cdp-pastille {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 40%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .wt-cdp-ligne.is-a-toi .wt-cdp-pastille {
+    color: var(--gold)
+}
+:root[data-theme='tableaux-sombre'] .wt-cdp-ligne.is-pret .wt-cdp-pastille {
+    color: var(--cyan)
+}
+:root[data-theme='tableaux-sombre'] .wt-cdp-ligne.is-en-cours .wt-cdp-pastille {
+    color: var(--rose)
+}
+:root[data-theme='tableaux-sombre'] .wt-cdp-sujet, :root[data-theme='tableaux-sombre'] .wt-cdp-compte, :root[data-theme='tableaux-sombre'] .wt-cdp-attente {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 45%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .wt-cdp-vide, :root[data-theme='tableaux-sombre'] .wt-cdp-reste, :root[data-theme='tableaux-sombre'] .wt-cdp-indisponible {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 45%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .wt-conflit-quoi span {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 45%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .wt-st-entete {
+    background-color: var(--surface-panel, var(--tv-carte));
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 45%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .wt-st-auteur, :root[data-theme='tableaux-sombre'] .wt-st-date {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 45%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .wt-st-elision {
+    color: var(--text-faint, color-mix(in srgb, var(--tv-texte) 45%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .wt-geste {
+    border: 1px solid var(--gold, var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .wt-geste code {
+    background: color-mix(in srgb, var(--tv-creux) 35%, transparent)
+}
+
+/* ---- src/renderer/src/assets/app-shell.css ---- */
+:root[data-theme='tableaux-sombre'] .rail {
+    background: color-mix(in srgb, var(--tv-creux) 48%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .brand {
+    border: 1px solid color-mix(in srgb, var(--tv-faible) 72%, transparent);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--tv-carte) 76%, transparent), color-mix(in srgb, var(--tv-carte) 72%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .brand::after {
+    background: linear-gradient(90deg, var(--tv-cyan), var(--tv-accent), var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .brand-name {
+    text-shadow: 0 0 5px rgba(255, 255, 255, 0.78),
+    0 0 10px color-mix(in srgb, var(--tv-cyan) 34%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .rail-toggle {
+    background: color-mix(in srgb, var(--tv-creux) 42%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .rail.is-collapsed .brand {
+    background: transparent
+}
+:root[data-theme='tableaux-sombre'] .nav-item.active {
+    background: color-mix(in srgb, var(--tv-accent) 9%, transparent)
+}
+
+/* ---- src/renderer/src/assets/cosmic-outline.css ---- */
+:root[data-theme='tableaux-sombre'] .cosmic-outline :where(.conv-pane, .runs-pane, .control-row) {
+    background: color-mix(in srgb, var(--tv-creux) 88%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline :where(.input, .select, textarea.input) {
+    background-color: var(--tv-creux)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline :where(.input, .select, textarea.input):focus {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--tv-cyan) 26%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .btn-accent {
+    border-color: var(--tv-accent);
+    box-shadow: 0 0 18px color-mix(in srgb, var(--tv-accent) 24%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .visibility-sidebar, :root[data-theme='tableaux-sombre'] .graph-stage {
+    background-color: color-mix(in srgb, var(--tv-creux) 96%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .node-search-result, :root[data-theme='tableaux-sombre'] .settings-section, :root[data-theme='tableaux-sombre'] .node-links button {
+    background: var(--tv-creux)
+}
+:root[data-theme='tableaux-sombre'] .node-search-result:hover {
+    background: color-mix(in srgb, var(--tv-or) 7%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .run-row, :root[data-theme='tableaux-sombre'] .control-row {
+    background: var(--tv-creux)
+}
+:root[data-theme='tableaux-sombre'] .run-row.active {
+    background: color-mix(in srgb, var(--tv-accent) 9%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .graph-observatory--galaxy .graph-stage {
+    background: transparent
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .graph-observatory--galaxy .visibility-sidebar {
+    background: var(--surface-panel)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .graph-observatory--galaxy .graph-settings-popover {
+    background: var(--surface-card)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .graph-observatory--galaxy .graph-settings-popover__heading {
+    background: var(--surface-card)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .graph-observatory--galaxy .graph-canvas canvas {
+    filter: saturate(1.12) contrast(1.04)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .graph-observatory--galaxy .toggle-row input:checked + i::after {
+    box-shadow: none
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .graph-observatory--galaxy .theme-cluster-label {
+    background: var(--surface-card)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .graph-observatory--galaxy .selected-node {
+    background: var(--surface-card);
+    box-shadow: none
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .graph-observatory--galaxy .node-panel pre {
+    background: var(--surface-card)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .chat > .composer {
+    background: linear-gradient(color-mix(in srgb, var(--tv-creux) 42%, transparent), color-mix(in srgb, var(--tv-creux) 42%, transparent)), var(--surface-panel)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .conv-search:focus-within, :root[data-theme='tableaux-sombre'] .cosmic-outline .composer-field:focus-within {
+    border-color: color-mix(in srgb, var(--tv-or) 72%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .conv-item.active {
+    border-color: color-mix(in srgb, var(--tv-or) 76%, transparent);
+    background: color-mix(in srgb, var(--tv-accent) 12%, transparent);
+    box-shadow: inset 3px 0 var(--tv-accent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .chat-head-signal {
+    border-color: color-mix(in srgb, var(--tv-accent) 70%, transparent);
+    background: linear-gradient(var(--tv-accent), var(--tv-or))
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .msg-body, :root[data-theme='tableaux-sombre'] .cosmic-outline .msg.assistant .msg-body {
+    border-left-color: color-mix(in srgb, var(--tv-or) 78%, transparent);
+    background: color-mix(in srgb, var(--tv-creux) 46%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .msg.assistant .msg-role {
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .msg.user .msg-body {
+    border-color: color-mix(in srgb, var(--tv-accent) 58%, transparent);
+    background: color-mix(in srgb, color-mix(in srgb, var(--tv-accent) 30%, var(--tv-carte)) 48%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .composer {
+    background: color-mix(in srgb, var(--tv-creux) 42%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .composer > .btn {
+    border-color: color-mix(in srgb, var(--tv-accent) 62%, transparent);
+    background: color-mix(in srgb, color-mix(in srgb, var(--tv-accent) 30%, var(--tv-carte)) 74%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .conv-pane-resizer:hover::after, :root[data-theme='tableaux-sombre'] .cosmic-outline .runs-pane-resizer:hover::after {
+    background: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .chat-head-signal {
+    background: linear-gradient(180deg, var(--tv-accent), var(--tv-or) 58%, var(--tv-cyan))
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .msg-meta {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .msg.assistant .msg-body {
+    border-left: 2px solid color-mix(in srgb, var(--tv-or) 74%, transparent);
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .msg.user .msg-body {
+    border: 1px solid color-mix(in srgb, var(--tv-accent) 45%, transparent);
+    background: color-mix(in srgb, color-mix(in srgb, var(--tv-accent) 30%, var(--tv-carte)) 52%, transparent);
+    color: var(--tv-accent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .activity-step-toggle {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .activity-step-toggle:hover {
+    border-color: color-mix(in srgb, var(--tv-cyan) 60%, transparent);
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .activity-step-detail {
+    background: color-mix(in srgb, var(--tv-creux) 35%, transparent);
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .activity-step-target {
+    color: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .activity-resume {
+    border: 1px solid color-mix(in srgb, var(--tv-cyan) 40%, transparent);
+    background: color-mix(in srgb, var(--tv-cyan) 8%, transparent);
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .activity-resume:hover {
+    border-color: color-mix(in srgb, var(--tv-cyan) 75%, transparent);
+    background: color-mix(in srgb, var(--tv-cyan) 16%, transparent);
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .activity-open-run {
+    border: 1px solid color-mix(in srgb, var(--tv-second) 35%, transparent);
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .activity-open-run:hover {
+    border-color: color-mix(in srgb, var(--tv-second) 70%, transparent);
+    color: var(--tv-texte)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .chat-jump-latest {
+    border: 1px solid color-mix(in srgb, var(--tv-or) 50%, transparent);
+    background: color-mix(in srgb, var(--tv-creux) 90%, transparent);
+    color: var(--tv-or)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .graph-observatory .graph-stage {
+    background: var(--surface-panel)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .graph-observatory .visibility-sidebar {
+    background: var(--surface-panel)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .activity-steps {
+    border-left: 1px dashed color-mix(in srgb, var(--tv-cyan) 35%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .activity-step {
+    color: var(--tv-second)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .activity-step[data-state='ko'] {
+    color: #ff8a9c
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .activity-step-icon {
+    background: color-mix(in srgb, var(--tv-cyan) 16%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .activity-step-link {
+    border: 1px dashed color-mix(in srgb, var(--tv-cyan) 40%, transparent);
+    color: var(--tv-cyan)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .composer-send:not(.is-resume):not(.is-stop):not(:disabled) {
+    border: 1px solid color-mix(in srgb, var(--tv-accent) 55%, transparent);
+    border-top-color: color-mix(in srgb, var(--tv-accent) 85%, transparent);
+    border-bottom-color: color-mix(in srgb, var(--tv-accent) 95%, transparent);
+    background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--tv-accent) 99%, transparent) 0%,
+    color-mix(in srgb, var(--tv-accent) 99%, transparent) 46%,
+    color-mix(in srgb, var(--tv-accent) 99%, transparent) 100%
+  )
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .composer-send:not(.is-resume):not(.is-stop):not(:disabled):hover {
+    border-color: color-mix(in srgb, var(--tv-accent) 90%, transparent);
+    border-top-color: color-mix(in srgb, var(--tv-accent) 95%, transparent);
+    border-bottom-color: color-mix(in srgb, color-mix(in srgb, var(--tv-accent) 30%, var(--tv-carte)) 85%, transparent);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--tv-accent) 99%, transparent), color-mix(in srgb, var(--tv-accent) 99%, transparent))
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .composer-send:not(.is-resume):not(.is-stop):not(:disabled):active {
+    border-top-color: color-mix(in srgb, color-mix(in srgb, var(--tv-accent) 30%, var(--tv-carte)) 90%, transparent);
+    border-bottom-color: color-mix(in srgb, var(--tv-accent) 60%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .cosmic-outline .composer-send:not(.is-resume):not(.is-stop):disabled {
+    color: color-mix(in srgb, var(--tv-texte) 66%, transparent)
+}
+
+/* ---- src/renderer/src/assets/theme-modes.css ---- */
+:root[data-theme='tableaux-sombre'] .theme-serious .rail {
+    background: var(--tv-creux)
+}
+:root[data-theme='tableaux-sombre'] .theme-serious .brand {
+    background: color-mix(in srgb, var(--tv-creux) 95%, transparent)
+}
+
+/* ---- src/renderer/src/assets/theme.css ---- */
+:root[data-theme='tableaux-sombre'] {
+    --bg-0: var(--tv-creux);
+    --bg-1: color-mix(in srgb, var(--tv-creux) 56%, transparent);
+    --bg-2: color-mix(in srgb, var(--tv-creux) 42%, transparent);
+    --bg-3: color-mix(in srgb, var(--tv-creux) 32%, transparent);
+    --bg-inset: color-mix(in srgb, var(--tv-creux) 58%, transparent);
+    --text: var(--tv-texte);
+    --text-dim: var(--tv-second);
+    --text-faint: var(--tv-faible);
+    --gold: var(--tv-or);
+    --gold-bright: var(--tv-or);
+    --gold-doux: var(--tv-or);
+    --gold-clair: var(--tv-or);
+    --rose: var(--tv-accent);
+    --rose-bright: var(--tv-accent);
+    --cyan: var(--tv-cyan);
+    --accent-dim: var(--tv-accent);
+    --accent-soft: color-mix(in srgb, var(--tv-accent) 13%, transparent);
+    --violet: var(--tv-violet);
+    --chrome-clair: var(--tv-texte);
+    --chrome-moyen: var(--tv-faible);
+    --chrome-sombre: color-mix(in srgb, var(--tv-texte) 0%, var(--tv-carte));
+    --chrome-noir: color-mix(in srgb, var(--tv-texte) 0%, var(--tv-carte));
+    --chat-recherche-fond: var(--tv-creux);
+    --chat-recherche-fond-vue: var(--tv-creux);
+    --chat-conv-filet-active: var(--tv-accent);
+    --chat-conv-titre: var(--tv-texte);
+    --chat-conv-meta: var(--tv-faible);
+    --chat-conv-separateur: var(--tv-or);
+    --chat-liste-bouton: var(--tv-or);
+    --chat-bulle-texte: var(--tv-texte);
+    --chat-fond-page: var(--tv-creux);
+    --chat-tete-titre: var(--tv-texte);
+    --chat-tete-bouton-fond: var(--tv-carte);
+    --chat-suggestion-fond: var(--tv-carte);
+    --chat-signal-rose: var(--tv-accent);
+    --chat-signal-cyan: var(--tv-cyan);
+    --chat-ascenseur: color-mix(in srgb, var(--tv-texte) 20%, var(--tv-carte));
+    --chat-wf-action: var(--tv-faible);
+    --chat-wf-onglet-survol: var(--tv-second);
+    --chat-etat-defaut: var(--tv-cyan);
+    --chat-etat-attente: var(--tv-violet);
+    --chat-etat-annule: var(--tv-faible);
+    --chat-md-h6: var(--tv-second);
+    --chat-md-citation: var(--tv-second);
+    --chat-md-alerte: var(--tv-or);
+    --chat-md-ref: var(--tv-second);
+    --chat-md-ref-survol: var(--tv-cyan);
+    --chat-consigne-filet: color-mix(in srgb, var(--tv-texte) 21%, var(--tv-carte));
+    --chat-consigne-fond: var(--tv-carte);
+    --chat-consigne-titre: var(--tv-violet);
+    --chat-consigne-meta: var(--tv-violet);
+    --chat-consigne-limite: var(--tv-or);
+    --chat-consigne-bloc-filet: color-mix(in srgb, var(--tv-texte) 11%, var(--tv-carte));
+    --chat-consigne-bloc-fond: var(--tv-carte);
+    --chat-consigne-bloc-texte: var(--tv-second);
+    --chat-consigne-sys-titre: var(--tv-texte);
+    --chat-consigne-note: var(--tv-second);
+    --chat-role-agent: var(--tv-cyan);
+    --chat-role-vous: var(--tv-accent);
+    --chat-corps: var(--tv-texte);
+    --chat-corps-vous: var(--tv-accent);
+    --chat-accueil-titre: var(--tv-texte);
+    --chat-modele-texte: var(--tv-cyan);
+    --chat-modele-note: var(--tv-faible);
+    --chat-modele-chevron: var(--tv-second);
+    --chat-modele-groupe: var(--tv-faible);
+    --chat-modele-groupe-teinte: var(--tv-second);
+    --chat-modele-option: var(--tv-second);
+    --chat-modele-option-note: var(--tv-faible);
+    --chat-modele-option-chevron: var(--tv-faible);
+    --chat-modele-etat-fond: var(--tv-carte);
+    --chat-modele-etat-texte: var(--tv-or);
+    --chat-effort-texte: var(--tv-faible);
+    --chat-effort-fond: var(--tv-creux);
+    --chat-matrice-ouvrir: var(--tv-violet);
+    --chat-matrice-fond: var(--tv-creux);
+    --chat-matrice-groupe: var(--tv-violet);
+    --chat-matrice-colonnes: var(--tv-faible);
+    --chat-cran-texte: color-mix(in srgb, var(--tv-texte) 29%, var(--tv-carte));
+    --chat-cran-rempli: var(--tv-accent);
+    --chat-cran-vif: var(--tv-accent);
+    --chat-cran-focus: var(--tv-accent);
+    --chat-saisie-fond: var(--tv-creux);
+    --chat-saisie-invite: var(--tv-faible);
+    --chat-envoi-rose: var(--tv-accent);
+    --chat-envoi-bleu: var(--tv-cyan);
+    --chat-envoi-bleu-survol: var(--tv-cyan);
+    --chat-lot-rose: var(--tv-accent);
+    --chat-rail-trait: var(--tv-violet);
+    --chat-rail-point-texte: var(--tv-faible);
+    --chat-rail-heure: var(--tv-faible);
+    --chat-rail-fond: var(--tv-carte);
+    --chat-surlignage-texte: color-mix(in srgb, var(--tv-texte) 0%, var(--tv-carte));
+    --chat-depot-texte: var(--tv-cyan);
+    --chat-depot-detail: var(--tv-faible)
+}
+:root[data-theme='tableaux-sombre'] body::after {
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--tv-cyan) 2.2%, transparent),
+      transparent 16%,
+      transparent 84%,
+      color-mix(in srgb, var(--tv-accent) 1.8%, transparent)
+    ),
+    linear-gradient(180deg, color-mix(in srgb, var(--tv-cyan) 3.5%, transparent), transparent 1px)
+}
+:root[data-theme='tableaux-sombre'] .spinner::before {
+    border-top-color: var(--tv-cyan);
+    border-right-color: color-mix(in srgb, var(--tv-cyan) 40%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .spinner::after {
+    border-top-color: var(--tv-accent);
+    border-right-color: color-mix(in srgb, var(--tv-violet) 40%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .aw-atom__trail--2 {
+    background: conic-gradient(
+    from 0deg,
+    color-mix(in srgb, var(--tv-accent) 0%, transparent) 0 16%,
+    color-mix(in srgb, var(--tv-violet) 60%, transparent) 58%,
+    var(--tv-accent) 99%,
+    transparent 100%
+  )
+}
+:root[data-theme='tableaux-sombre'] .aw-atom__head--2 {
+    box-shadow: 0 0 0.16em 0.05em var(--tv-accent)
+}
+:root[data-theme='tableaux-sombre'] .aw-atom__star--edge {
+    background: var(--tv-accent);
+    box-shadow: 0 0 0.1em 0.025em color-mix(in srgb, var(--tv-accent) 55%, transparent)
+}
+
+/* ---- src/renderer/src/assets/ui-system.css ---- */
+:root[data-theme='tableaux-sombre'] .shell {
+    --surface-page: color-mix(in srgb, var(--tv-creux) 44%, transparent);
+    --surface-panel: color-mix(in srgb, var(--tv-creux) 32%, transparent);
+    --surface-card: color-mix(in srgb, var(--tv-creux) 46%, transparent);
+    --surface-inset: color-mix(in srgb, var(--tv-creux) 58%, transparent);
+    --surface-selected: color-mix(in srgb, var(--tv-accent) 11%, transparent)
+}
+:root[data-theme='tableaux-sombre'] .shell.theme-serious {
+    --surface-panel: color-mix(in srgb, var(--tv-creux) 95%, transparent);
+    --surface-card: color-mix(in srgb, var(--tv-creux) 95%, transparent);
+    --surface-inset: color-mix(in srgb, var(--tv-creux) 95%, transparent)
+}

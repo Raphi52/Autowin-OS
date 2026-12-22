@@ -40,6 +40,8 @@ import { EVENEMENT_NOM_JARVIS, lireNomJarvis } from './jarvis-nom'
 import { memoriserOuvertureReglages, reglagesSontOuverts } from './home-reglages-ouverture'
 import { piloteQuartier } from '../quartier/quartier-pont'
 import { useQuartierAccueil } from '../quartier/useQuartierAccueil'
+import { tuilesMasquees, visibiliteDesSorties } from '../quartier/quartier-tuiles'
+import { useTextesApparence } from '../textes-ecrans/apparence'
 import {
   choisirMaTenue,
   choisirMonAnimal,
@@ -71,6 +73,8 @@ import { JarvisWidget } from './JarvisWidget'
 import { EnregistrementsWidget } from './EnregistrementsWidget'
 import { InterlocuteursWidget } from './InterlocuteursWidget'
 import type { PieceJointeMessage } from './interlocuteurs-pieces'
+import { peintureAffichee, useApparence } from '../apparence/apparence'
+import { Icone } from '../apparence/icones'
 import './HomeView.css'
 import { Spinner } from './Spinner'
 
@@ -364,16 +368,26 @@ export function HomeView({
     [onNavigate]
   )
   const etiquetteRef = useRef<HTMLDivElement | null>(null)
+  // Une peinture choisie dans les réglages d'apparence remplace le Quartier, ses tours et ses habitants.
+  const surUnePeinture = peintureAffichee(useApparence()) !== null
+  const masquees = useSyncExternalStore(tuilesMasquees.abonner, tuilesMasquees.lire)
   const scene = useQuartierAccueil({
     etiquetteRef,
-    actif: active,
+    actif: active && !surUnePeinture,
     surfaceRef,
     onNavigate,
     ouvrirConversation
   })
-  // Les tuiles vivent dans leurs tours : seules celles qu'on a sorties s'affichent.
-  const visibilite = scene.visibilite
-  const basculerVisibilite = scene.basculerTuile
+  const { t: tApparence } = useTextesApparence()
+  const rangerLaTuile = surUnePeinture
+    ? tApparence('apparence.tuile.masquer')
+    : t('quartier.rentrer')
+  // Les tuiles vivent dans leurs tours : seules celles qu'on a sorties s'affichent. Sur une peinture,
+  // sans tours, toutes s'affichent sauf celles qu'on a masquées.
+  const visibilite = surUnePeinture
+    ? visibiliteDesSorties(new Set(HOME_WIDGET_IDS.filter((id) => !masquees.has(id))))
+    : scene.visibilite
+  const basculerVisibilite = surUnePeinture ? tuilesMasquees.basculer : scene.basculerTuile
   const holdRef = useRef<HoldState | null>(null)
   /**
    * Compteur du dernier plan attribue. Reste une REF : il n'est ni lu ni affiche par le rendu, il
@@ -1033,8 +1047,9 @@ export function HomeView({
       className="home-view"
       ref={surfaceRef}
       data-testid="home-view"
-      // Les règles propres au Quartier (HomeView.css, couches de thème générées) visent cet attribut.
-      data-fond="falaise"
+      // Les règles propres au Quartier (HomeView.css, couches de thème générées) visent cet attribut ;
+      // sur une peinture (réglages d'apparence), les tuiles sont des cartes du thème.
+      data-fond={surUnePeinture ? 'peinture' : 'falaise'}
       data-sur-cible={scene.survol ? 'true' : undefined}
       onPointerMove={scene.auSurvol}
       onPointerLeave={scene.horsChamp}
@@ -1340,6 +1355,11 @@ export function HomeView({
               className="home-tile__label"
               onPointerDown={(event) => grab(event, box.id, 'move')}
             >
+              {surUnePeinture && (
+                <span className="home-tile__icone" aria-hidden="true">
+                  <Icone nom={box.id} />
+                </span>
+              )}
               <h2>{titreWidget(box.id)}</h2>
               <i className="home-tile__rule" />
               {box.id === 'notifications' && pending > 0 ? (
@@ -1399,11 +1419,11 @@ export function HomeView({
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   event.stopPropagation()
-                  scene.basculerTuile(box.id)
+                  basculerVisibilite(box.id)
                 }}
                 data-testid={`home-rentrer-${box.id}`}
-                title={t('quartier.rentrer')}
-                aria-label={t('quartier.rentrer')}
+                title={rangerLaTuile}
+                aria-label={rangerLaTuile}
               >
                 <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">
                   <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />

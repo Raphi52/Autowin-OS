@@ -1,0 +1,411 @@
+/* LES RÉGLAGES D'APPARENCE : la toile du fond, les jeux d'icônes et la popup. Aucune couleur propre,
+   sauf celles du jeu « Affiche », dont les quatre aplats font tout le dessin. */
+
+/* ---- La toile du fond ------------------------------------------------------------------------------ */
+/* Elle arrive en fondu sur la peinture immobile du `body` (theme-tableaux.css). */
+.fond-tableau {
+  opacity: 0;
+}
+.fond-tableau[data-pret] {
+  opacity: 1;
+  transition: opacity 0.6s ease;
+}
+
+/* ---- La taille des textes ------------------------------------------------------------------------ */
+/* Un bouton ou un champ sans taille écrite prend celle du navigateur (13,33 px), que la jauge ne voit
+   pas : on l'écrit ici, à la même valeur. `:where` : la moindre règle d'un écran l'emporte. */
+:where(button, input, select, textarea) {
+  font-size: 13.3333px;
+}
+
+/* ---- Les icônes ------------------------------------------------------------------------------------ */
+.icone-jeu {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-size: 500% 400%;
+}
+.icone-jeu[data-jeu='vives'] {
+  background-image: url('../assets/apparence/icones/vives.webp');
+}
+.icone-jeu[data-jeu='vitrail'] {
+  background-image: url('../assets/apparence/icones/vitrail.webp');
+}
+svg.icone-jeu {
+  overflow: visible;
+}
+svg.icone-jeu path {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.icone-jeu[data-jeu='trait'] path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.icone-jeu[data-jeu='trait'] :is(.icone-jeu__s, .icone-jeu__d) {
+  fill: var(--bg-0);
+  stroke: var(--accent);
+}
+.icone-jeu[data-jeu='deux-tons'] .icone-jeu__p {
+  fill: color-mix(in srgb, var(--accent) 38%, var(--bg-0));
+}
+.icone-jeu[data-jeu='deux-tons'] .icone-jeu__s {
+  fill: var(--accent);
+}
+.icone-jeu[data-jeu='deux-tons'] .icone-jeu__d {
+  fill: var(--text);
+}
+.icone-jeu[data-jeu='deux-tons'] .icone-jeu__l {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.7;
+}
+.icone-jeu[data-jeu='affiche'] {
+  --a: #ff6b4a; /* couleur-fixe: aplat du jeu Affiche */
+  --b: #ffb52e; /* couleur-fixe: aplat du jeu Affiche */
+  --c: #fff3dc; /* couleur-fixe: aplat du jeu Affiche */
+  --e: #0f6e78; /* couleur-fixe: aplat du jeu Affiche */
+}
+.icone-jeu[data-jeu='affiche'][data-ton='1'] {
+  --a: #0f8a96; /* couleur-fixe: aplat du jeu Affiche */
+  --b: #ff6b4a; /* couleur-fixe: aplat du jeu Affiche */
+  --e: #0b3f47; /* couleur-fixe: aplat du jeu Affiche */
+}
+.icone-jeu[data-jeu='affiche'][data-ton='2'] {
+  --a: #ffb52e; /* couleur-fixe: aplat du jeu Affiche */
+  --b: #0f8a96; /* couleur-fixe: aplat du jeu Affiche */
+  --e: #8a3a24; /* couleur-fixe: aplat du jeu Affiche */
+}
+.icone-jeu[data-jeu='affiche'][data-ton='3'] {
+  --a: #0f8a96; /* couleur-fixe: aplat du jeu Affiche */
+  --e: #0b3f47; /* couleur-fixe: aplat du jeu Affiche */
+}
+.icone-jeu[data-jeu='affiche'] .icone-jeu__p {
+  fill: var(--a);
+}
+.icone-jeu[data-jeu='affiche'] .icone-jeu__s {
+  fill: var(--b);
+}
+.icone-jeu[data-jeu='affiche'] .icone-jeu__d {
+  fill: var(--c);
+}
+.icone-jeu[data-jeu='affiche'] .icone-jeu__l {
+  fill: none;
+  stroke: var(--e);
+  stroke-width: 1.9;
+}
+
+/* Dans le menu : un dessin a besoin de plus de place qu'un émoji, et d'aucun des filtres que les
+   thèmes posent sur ces émojis (gris chez Ninja Claude, punaise jaunie du Board). */
+:root[data-icones] .rail .nav-item > .space-toy-icon {
+  width: 26px;
+  height: 26px;
+  margin: -4px -2px -4px -5px;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  filter: none;
+  opacity: 1;
+}
+:root[data-icones] .rail .nav-item > .space-toy-icon > .icone-jeu {
+  display: block;
+  opacity: 1;
+}
+/* Sur une tuile de l'Accueil : devant son titre. */
+.home-tile__icone {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+/* Les icônes d'Autowin n'en ont pas pour les tuiles. */
+.home-tile__icone:empty {
+  display: none;
+}
+
+/* ---- La popup --------------------------------------------------------------------------------------- */
+.apparence-bouton {
+  margin-top: auto;
+}
+.apparence__voile {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+}
+.apparence {
+  /* La popup garde sa taille : elle bougerait sous la souris pendant qu'on tire la jauge. */
+  --taille-texte: 1;
+  position: fixed;
+  z-index: 1501;
+  left: 24px;
+  bottom: 24px;
+  width: min(1210px, 100vw - 48px);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--bg-0);
+  box-shadow: 0 18px 48px rgba(var(--ombre-rgb), 0.42);
+  color: var(--text);
+  font-family: var(--font);
+  container-type: inline-size;
+}
+.apparence:focus {
+  outline: none;
+}
+.apparence__bloc {
+  transition: opacity 0.16s;
+}
+.apparence button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.apparence button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.apparence__titre {
+  margin: 2px 3px 6px;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.apparence__fonds,
+.apparence__icones {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 8px;
+  margin: 4px 3px 12px;
+}
+.apparence__icones {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.apparence :is(.apparence__fonds, .apparence__icones) button {
+  min-width: 0;
+  padding: 0 0 4px;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+}
+.apparence :is(.apparence__fonds, .apparence__icones) button:is(:hover, [aria-pressed='true']) {
+  color: var(--text);
+}
+.apparence :is(.apparence__fonds, .apparence__icones) button[aria-pressed='true'] {
+  font-weight: 650;
+}
+.apparence__fonds span,
+.apparence__icones span {
+  display: grid;
+  place-content: center;
+  margin-bottom: 5px;
+  border-radius: 9px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.apparence__fonds span {
+  grid-template-columns: minmax(69px, 100%);
+  aspect-ratio: 36 / 20;
+}
+.apparence__fonds i {
+  display: block;
+  width: 100%;
+  aspect-ratio: 36 / 23;
+  background: url('../assets/apparence/vignettes.webp') center / 100% auto no-repeat;
+}
+.apparence__icones span {
+  grid-template-columns: repeat(3, 34px);
+  gap: 10px;
+  height: 50px;
+  background: var(--bg-2);
+}
+.apparence__icones span b {
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 34px;
+}
+.apparence__icones span .icone-jeu {
+  height: 34px;
+}
+.apparence :is(.apparence__fonds, .apparence__icones) button[aria-pressed='true'] span {
+  box-shadow:
+    0 0 0 2px var(--bg-0),
+    0 0 0 4px var(--accent);
+}
+.apparence__options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  margin: 0 3px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+/* La jauge : des barres qui montent, celle de la taille choisie cerclée. Le vrai curseur est posé
+   dessus, sans se voir : son pouce a la largeur d'une barre, donc la barre visée est celle qu'on a. */
+.apparence__taille {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  white-space: nowrap;
+}
+.apparence__taille b {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+.apparence__jauge + b {
+  color: var(--text);
+  font-size: 21px;
+}
+.apparence__jauge {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 30px;
+  border-radius: 6px;
+}
+.apparence__jauge i {
+  width: 7px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-faint) 34%, transparent);
+  transition:
+    background 0.16s,
+    transform 0.3s cubic-bezier(0.3, 1.9, 0.5, 1);
+  transform-origin: 50% 100%;
+}
+.apparence__jauge i[data-plein] {
+  background: linear-gradient(var(--accent), color-mix(in srgb, var(--accent) 58%, var(--bg-0)));
+}
+.apparence__jauge i[data-ici] {
+  transform: scaleY(1.16);
+  box-shadow:
+    0 0 0 1.5px var(--bg-0),
+    0 0 0 3px var(--accent);
+}
+.apparence__curseur {
+  position: absolute;
+  inset: -7px 0;
+  width: 100%;
+  height: calc(100% + 14px);
+  margin: 0;
+  appearance: none;
+  opacity: 0;
+  cursor: ew-resize;
+}
+.apparence__curseur::-webkit-slider-thumb {
+  appearance: none;
+  width: 7px;
+  height: 44px;
+}
+.apparence__jauge:has(.apparence__curseur:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 5px;
+}
+.apparence__taille button {
+  min-width: 56px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.apparence__taille button:disabled {
+  color: var(--text-dim);
+  box-shadow: none;
+  cursor: default;
+}
+/* Pendant qu'on la tire, le reste de la popup s'efface : les textes changent sous les yeux. */
+.apparence:has(.apparence__curseur:active) {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.apparence:has(.apparence__curseur:active) .apparence__bloc {
+  opacity: 0;
+}
+.apparence:has(.apparence__curseur:active) .apparence__taille {
+  border-radius: 4px;
+  background: var(--bg-0);
+  box-shadow:
+    0 0 0 9px var(--bg-0),
+    0 0 0 10px var(--line-strong);
+}
+
+.apparence__panneaux {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.apparence__panneaux > div {
+  display: flex;
+  padding: 2px;
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.apparence__panneaux button {
+  padding: 4px 11px;
+  border-radius: 7px;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.apparence__panneaux button:hover:not(:disabled) {
+  background: var(--bg-3);
+  color: var(--text);
+}
+.apparence__panneaux button[aria-pressed='true'],
+.apparence__panneaux button[aria-pressed='true']:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 650;
+}
+.apparence__panneaux button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.apparence__theme {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.apparence .apparence__fermer {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  color: var(--text-dim);
+  font-size: 18px;
+  line-height: 1;
+}
+.apparence .apparence__fermer:hover {
+  background: var(--bg-3);
+  color: var(--text);
+}
+@container (max-width: 960px) {
+  .apparence__fonds {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .apparence__icones {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (max-width: 540px) {
+  .apparence__fonds {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

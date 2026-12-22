@@ -92,7 +92,8 @@ describe('App inspect-turn navigation', () => {
       await Promise.resolve()
     })
 
-    const navItems = [...container.querySelectorAll('.nav-item')]
+    // Dans le menu de navigation seulement : « Apparence », en bas, ouvre une popup, pas un écran.
+    const navItems = [...container.querySelectorAll('.nav .nav-item')]
     const expectedLabels = [
       // L'Accueil ouvre la liste : c'est la vue d'ouverture de l'application, pas un ecran accessoire.
       'Accueil',

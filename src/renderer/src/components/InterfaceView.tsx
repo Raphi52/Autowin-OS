@@ -1,8 +1,10 @@
 import { LANGUES } from '../../../shared/langue'
 import { ecrireLangue, transmettreLangueAuMoteur, useEchecEnvoiLangue } from '../langue'
 import { nomDeTheme, riche, useTextes } from '../textes'
-import { useEffect, useState } from 'react'
-import { THEMES, ecrireThemeMode, lireThemeMode, type ThemeId } from '../theme-mode'
+import { useEffect } from 'react'
+import { THEMES, ecrireThemeMode } from '../theme-mode'
+import { choisirTheme, montrerPanneauApparence, useApparence } from '../apparence/apparence'
+import { useTextesApparence } from '../textes-ecrans/apparence'
 import { basculerTheme } from '../transition-de-vue'
 import { MascotteReglage } from './MascotteReglage'
 import { NomSurLeBoardReglage } from './NomSurLeBoardReglage'
@@ -35,7 +37,9 @@ const NB_CLAIRS = NB_THEMES - NB_SOMBRES
 const NB_MALVOYANT = THEMES.filter((t) => t.id.startsWith('malvoyant')).length
 
 export function InterfaceView(): React.JSX.Element {
-  const [theme, setTheme] = useState<ThemeId>(() => lireThemeMode())
+  // Le même réglage que la popup d'apparence : l'un et l'autre restent d'accord, ouverts ensemble.
+  const { theme } = useApparence()
+  const { t: tApparence } = useTextesApparence()
   // Les textes suivent la langue choisie juste au-dessus, sans redémarrage.
   const { langue, t } = useTextes()
   // L'envoi au moteur qui a échoué se DIT ici, au lieu d'être avalé (contrôle final).
@@ -127,10 +131,7 @@ export function InterfaceView(): React.JSX.Element {
                 choisi === theme,
                 { x: boite.left + boite.width / 2, y: boite.top + boite.height / 2 },
                 { largeur: window.innerWidth, hauteur: window.innerHeight },
-                () => {
-                  ecrireThemeMode(choisi)
-                  setTheme(choisi)
-                }
+                () => choisirTheme(choisi)
               )
             }}
           >
@@ -141,6 +142,20 @@ export function InterfaceView(): React.JSX.Element {
             ))}
           </select>
         </label>
+      </div>
+      <div className="interface-row">
+        <div className="interface-row-text">
+          <strong>{tApparence('apparence.titre')}</strong>
+          <p>{tApparence('apparence.bouton.aide')}</p>
+        </div>
+        <button
+          type="button"
+          className="btn"
+          data-testid="interface-apparence"
+          onClick={() => montrerPanneauApparence(true)}
+        >
+          {tApparence('apparence.ouvrir')}
+        </button>
       </div>
       <MascotteReglage />
       <NomSurLeBoardReglage />

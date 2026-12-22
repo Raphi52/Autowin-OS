@@ -48,6 +48,10 @@
   `--rose`, `--ok`, `--warn`, `--err`. Transparence : `color-mix(in srgb, var(--gold) 30%, transparent)`.
 - Jeton neuf : sa valeur dans `src/renderer/src/assets/theme.css` ET dans le bloc clair de `src/renderer/src/assets/theme-modes.css`.
 - Jamais `var(--x, #hex)` : la valeur de secours est une couleur en dur, et les couches générées la recopient.
+- Taille de police : en `px` dans une feuille, elle suit la jauge des réglages d'apparence
+  (`scripts/taille-des-textes.mjs`) ; dans un style React, écrire `calc(12px * var(--taille-texte, 1))`.
+- Réglages d'apparence (fond, panneaux, icônes, taille) : `src/renderer/src/apparence/` ; les couleurs
+  de chaque fond : `scripts/theme-tableaux.mjs`.
 - Couleur qui doit rester fixe (décor 3D, papier) : commentaire `couleur-fixe: <raison>` sur sa ligne.
 
 ## Garde-fous — ils BLOQUENT vraiment

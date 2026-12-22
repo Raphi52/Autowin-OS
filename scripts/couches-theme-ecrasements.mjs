@@ -24,10 +24,13 @@ const SOURCES = ['src/renderer/src/components', 'src/renderer/src/assets']
 const PROPRIETES_COULEUR =
   /^(color|background|background-color|background-image|border|border-(top|right|bottom|left)(-color)?|border-color|border-image|outline|outline-color|box-shadow|text-shadow|fill|stroke|caret-color|text-decoration(-color)?|column-rule|filter|--[a-z0-9-]+)$/
 
-/** Les themes verifies : leur base (data-base) et leurs deux feuilles. */
+/** Les themes verifies : leur base (data-base) et leurs deux feuilles (`main` si elle a un autre nom). */
 export const THEMES_CLAUDE = {
   'ninja-claude': { base: 'sombre' },
-  'vanilla-claude': { base: 'clair' }
+  'vanilla-claude': { base: 'clair' },
+  // Les deux entrees de Tableaux vivants partagent la meme feuille ecrite a la main.
+  'tableaux-clair': { base: 'clair', main: 'theme-tableaux.css' },
+  'tableaux-sombre': { base: 'sombre', main: 'theme-tableaux.css' }
 }
 
 /** Decoupe `liste` aux `sep` de premier niveau (hors parentheses et crochets). */
@@ -154,8 +157,10 @@ function cibleDans(selecteur, theme) {
   }
   const reste = simples(tete).slice(1)
   for (const simple of reste) {
-    const theme_ = /^\[data-theme='([^']+)'\]$/.exec(simple)
-    if (theme_ && theme_[1] !== theme) return null
+    const theme_ = /^\[data-theme(\^?)='([^']+)'\]$/.exec(simple)
+    if (theme_ && !(theme_[1] ? theme.startsWith(theme_[2]) : theme === theme_[2])) return null
+    // Les choix de Tableaux vivants (fond, panneaux) ne changent pas la cible, seulement les couleurs.
+    if (/^\[data-(tableau|panneaux)/.test(simple)) continue
     const pasTheme = /^:not\(\[data-theme='([^']+)'\]\)$/.exec(simple)
     if (pasTheme && pasTheme[1] === theme) return null
     if (/^\[data-base='clair'\]$/.test(simple) && base !== 'clair') return null
@@ -169,7 +174,7 @@ function cibleDans(selecteur, theme) {
       return null
   }
   // Un contexte qui porte d'AUTRES conditions (mouvement reduit, plein ecran…) reste une cible a part.
-  const autres = reste.filter((s) => !/data-theme|data-base/.test(s))
+  const autres = reste.filter((s) => !/data-(theme|base|tableau|panneaux)/.test(s))
   if (autres.length > 0)
     return { cible: [`:root${autres.join('')}`, ...liste.slice(1)], combinateurs }
   if (liste.length === 1) return { cible: [':root'], combinateurs: [] }
@@ -217,7 +222,7 @@ function rangsDImport() {
 /** Les feuilles lues sur le disque pour `theme` : composants et assets, avec leur origine et leur rang. */
 export function feuillesDuDisque(theme) {
   const genere = `theme-${theme}.genere.css`
-  const main = `theme-${theme}.css`
+  const main = THEMES_CLAUDE[theme]?.main ?? `theme-${theme}.css`
   const rangs = rangsDImport()
   const sortie = []
   for (const dossier of SOURCES) {
@@ -331,6 +336,8 @@ export function analyser(theme, feuilles) {
     const sans = gagnante(enJeu.filter((d) => d.origine !== 'couche'))
     if (!avec || !sans || avec.origine !== 'couche' || sans.origine !== 'source') continue
     if (avec.cle === sans.cle && avec.contexte === sans.contexte) continue
+    // L'inverse du piege : c'est l'ETAT (`.x:hover`, `.x.is-active`) qui gagne sur la regle generale.
+    if (avec.contexte === sans.contexte && estVarianteOuEgale(avec.cible, sans.cible)) continue
     // Une gagnante d'origine qui ne l'emporte qu'a EGALITE parfaite avec une regle d'une autre feuille
     // de composant (ordre d'import inconnu) n'est pas un cas prouve : il est ecarte, jamais devine.
     const rivales = enJeu.filter((d) => d.origine !== 'couche' && d !== sans && d.cle !== sans.cle)

@@ -19,6 +19,10 @@ import { VueMesuree } from './components/VueMesuree'
 import { HomeView } from './components/HomeView'
 import { BarriereErreur } from './components/BarriereErreur'
 import { DecorDeFond } from './components/DecorDeFond'
+import { FondTableau } from './apparence/FondTableau'
+import { BoutonApparence, PanneauApparence } from './apparence/PanneauApparence'
+import { peintureAffichee, useApparence } from './apparence/apparence'
+import { Icone } from './apparence/icones'
 import { useDecorEnVeille } from './components/decor-veille'
 import { installerLumiereDesPanneaux } from './panneaux-lumiere'
 import { ObservatoryView } from './components/ObservatoryView'
@@ -84,6 +88,11 @@ import './assets/theme-nier-automata.css'
 // Enseignes : feuille ecrite a la main, sans couche generee — la base claire est deja
 // gris bleu, la teinte du ciel de ce theme ; elle n'a rien a transposer.
 import './assets/theme-enseignes.css'
+// Tableaux vivants : les couleurs des fonds, les deux couches generees, puis la feuille a la main.
+import './assets/theme-tableaux.palettes.css'
+import './assets/theme-tableaux-clair.genere.css'
+import './assets/theme-tableaux-sombre.genere.css'
+import './assets/theme-tableaux.css'
 import { importMigratedStorage, migrateAutowinStorage } from './storage-keys'
 import { nomDeDestination, useTextes } from './textes'
 import { useTextesAgentStudio } from './textes-ecrans/agent-studio'
@@ -181,6 +190,8 @@ export function MainApp(): React.JSX.Element {
   // Le fond 3D reste en veille (caché, sans dessiner) quelques minutes hors de l'Accueil : un retour
   // ne le reconstruit plus (decor-veille.ts).
   const decorMonte = useDecorEnVeille(tab === 'accueil')
+  // Une peinture choisie dans les réglages d'apparence prend la place du Quartier, dans toutes les vues.
+  const peinture = peintureAffichee(useApparence())
   // Sur un écran de téléphone, menu replié d'office et gros boutons (
   // affichage-session.css). Connecté par Windows App sur un écran de PC, l'interface reste ENTIÈRE,
   // animations comprises : la version allégée a été retirée (2026-11-04).
@@ -626,7 +637,12 @@ export function MainApp(): React.JSX.Element {
        * cache, boucle arretee, il ne dessine rien ailleurs, mais un retour ne paie plus sa
        * reconstruction (2,2 a 3,7 s sans rue, mesure du banc). Voir `decor-veille.ts`.
        */}
-      {decorMonte && (
+      {peinture && (
+        <BarriereErreur zone="decor">
+          <FondTableau code={peinture} actif={tab === 'accueil'} />
+        </BarriereErreur>
+      )}
+      {!peinture && decorMonte && (
         <BarriereErreur zone="decor">
           <DecorDeFond actif={tab === 'accueil'} />
         </BarriereErreur>
@@ -681,13 +697,18 @@ export function MainApp(): React.JSX.Element {
                 onClick={() => navigate(it.id)}
               >
                 <span className="space-toy-icon" aria-hidden="true">
-                  {it.id === 'worktree' ? (
-                    <WorktreeIcon />
-                  ) : it.id === 'task-manager' ? (
-                    <TaskManagerIcon />
-                  ) : (
-                    it.icon
-                  )}
+                  <Icone
+                    nom={it.id}
+                    defaut={
+                      it.id === 'worktree' ? (
+                        <WorktreeIcon />
+                      ) : it.id === 'task-manager' ? (
+                        <TaskManagerIcon />
+                      ) : (
+                        it.icon
+                      )
+                    }
+                  />
                 </span>
                 <span>{nomDeDestination(it.id, langue)}</span>
                 {/* Les demandes des collègues en attente d'accord : elles se traitent en haut de la
@@ -707,6 +728,7 @@ export function MainApp(): React.JSX.Element {
             ))}
           </div>
         </nav>
+        <BoutonApparence />
         <BarriereErreur zone="mise-a-jour">
           <UpdateBanner collapsed={railCollapsed} />
         </BarriereErreur>
@@ -847,6 +869,7 @@ export function MainApp(): React.JSX.Element {
           </div>
         )}
       </main>
+      <PanneauApparence />
     </div>
   )
 }

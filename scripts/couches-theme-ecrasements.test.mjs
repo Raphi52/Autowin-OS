@@ -49,6 +49,23 @@ describe('analyse des variantes ecrasees par une couche de theme', () => {
     expect(cas).toEqual([])
   })
 
+  it('un etat plus precis qui l emporte sur la regle generale n est pas un cas', () => {
+    const cas = analyser('tableaux-clair', [
+      feuille(
+        'composant.css',
+        `.x:hover { color: #d4a94f } :root[data-base='clair'] .x { color: var(--text-dim) }`,
+        'source'
+      ),
+      feuille(
+        'couche.css',
+        `:root[data-theme='tableaux-clair'][data-base='clair'] .x:hover { color: var(--tv-or) }`,
+        'couche',
+        100
+      )
+    ])
+    expect(cas).toEqual([])
+  })
+
   it('voit la variante d un parent (`.panneau .x.is-on`) et ignore les regles des autres themes', () => {
     const cas = analyser('ninja-claude', [
       feuille(

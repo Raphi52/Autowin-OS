@@ -495,7 +495,10 @@ export function PanneauDesConversations({
         ) : (
           <ConvListeProgressive total={lignesAffichables} rendre={rendreLignesListe}>
             {convs.length === 0 && (
-              <div className="c-faint" style={{ fontSize: 12, padding: 'var(--s2)' }}>
+              <div
+                className="c-faint"
+                style={{ fontSize: 'calc(12px * var(--taille-texte, 1))', padding: 'var(--s2)' }}
+              >
                 {texteFil('liste.vide')}
               </div>
             )}

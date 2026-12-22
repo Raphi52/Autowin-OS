@@ -319,6 +319,8 @@ export const THEMES_EN: Readonly<Record<string, string>> = {
   'vanilla-claude': 'Vanilla Claude',
   'nier-automata': 'NieR:Automata',
   enseignes: 'Signboards',
+  'tableaux-clair': 'Living paintings — light',
+  'tableaux-sombre': 'Living paintings — dark',
   'malvoyant-sombre': 'Low vision — dark',
   'malvoyant-clair': 'Low vision — light'
 }

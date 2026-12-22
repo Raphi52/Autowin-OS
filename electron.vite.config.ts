@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
 import { pluginScene3d } from './src/renderer/scene-3d/page-scene-3d.mjs'
 import { pluginArchiveCartesGels } from './scripts/gels-cartes-archive.mjs'
+import { tailleDesTextes } from './scripts/taille-des-textes.mjs'
 
 /**
  * IDENTITE DE BUILD, injectee au build et affichee en bas a gauche de l'app.
@@ -113,6 +114,8 @@ export default defineConfig({
         '@renderer': resolve('src/renderer/src')
       }
     },
+    // Chaque taille de police suit la jauge des réglages d'apparence (`--taille-texte`).
+    css: { postcss: { plugins: [tailleDesTextes()] } },
     // `scene-3d.html` et `page-interactive.html` : les pages isolees ou tournent les blocs ```threejs
     // (Bloc3D.tsx) et ```html-interactif (BlocHtmlInteractif.tsx) du fil — la seconde sans moteur 3D.
     plugins: [

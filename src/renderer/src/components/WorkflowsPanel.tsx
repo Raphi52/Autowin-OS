@@ -484,12 +484,12 @@ export function WorkflowsPanel(props: WorkflowsPanelProps): React.JSX.Element {
             <MessagesEntreFils conversationId={activeId} />
           {/* SECTION SOUS-AGENTS : le fil d'une orchestration, en cours ou TERMINÉE. */}
           {selection && !depot && fils.length === 0 && (
-            <div className="c-faint" style={{ fontSize: 12, padding: 'var(--s2)' }}>
+            <div className="c-faint" style={{ fontSize: 'calc(12px * var(--taille-texte, 1))', padding: 'var(--s2)' }}>
               {activeId ? t('workflows.aucunFilEtape') : t('workflows.selectionneFil')}
             </div>
           )}
           {filsHorsTour && (
-            <div className="c-faint" style={{ fontSize: 11, padding: '0 var(--s2)' }}>
+            <div className="c-faint" style={{ fontSize: 'calc(11px * var(--taille-texte, 1))', padding: '0 var(--s2)' }}>
               {t('workflows.horsTour')}
             </div>
           )}
@@ -543,7 +543,7 @@ export function WorkflowsPanel(props: WorkflowsPanelProps): React.JSX.Element {
                         <div className="subagent-step live-subagent-step">
                           <div
                             className="row gap2"
-                            style={{ justifyContent: 'space-between', fontSize: 11 }}
+                            style={{ justifyContent: 'space-between', fontSize: 'calc(11px * var(--taille-texte, 1))' }}
                           >
                             <span className="c-faint">
                               <Spinner /> {meta?.icon ?? ''} {label}
@@ -662,7 +662,7 @@ export function WorkflowsPanel(props: WorkflowsPanelProps): React.JSX.Element {
           )}
           {/* SECTION RUN : les RUN.md eux-mêmes (statut, DoD, journal, défauts). */}
           {runs.length === 0 && fiches.length === 0 && (
-            <div className="c-faint" style={{ fontSize: 12, padding: 'var(--s2)' }}>
+            <div className="c-faint" style={{ fontSize: 'calc(12px * var(--taille-texte, 1))', padding: 'var(--s2)' }}>
               {activeId ? t('workflows.aucunRunMd') : t('workflows.selectionneRunMd')}
             </div>
           )}
@@ -729,10 +729,10 @@ export function WorkflowsPanel(props: WorkflowsPanelProps): React.JSX.Element {
                             }}
                           />
                         </div>
-                        <span className="c-faint tnum" style={{ fontSize: 10 }}>
+                        <span className="c-faint tnum" style={{ fontSize: 'calc(10px * var(--taille-texte, 1))' }}>
                           {r.summary.dodChecked}/{r.summary.dodTotal}
                         </span>
-                        <span className="c-faint tnum" style={{ fontSize: 10 }}>
+                        <span className="c-faint tnum" style={{ fontSize: 'calc(10px * var(--taille-texte, 1))' }}>
                           {t('workflows.compteurs', {
                             journal: r.summary.journalEvents,
                             defauts: r.summary.defauts

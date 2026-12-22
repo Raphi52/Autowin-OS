@@ -1081,6 +1081,7 @@ function genererCoucheClaude({ sources, prefixe, transposer, jetonFond, variante
   const transposee = (decl) => {
     const prop = decl.prop.toLowerCase()
     const enFond = /^background/.test(prop) || (prop.startsWith('--') && jetonFond.test(prop))
+    const deLaBaseClaire = BASE_CLAIRE.test(decl.parent.selector.trim())
     let change = false
     const valeur = decl.value.replace(COULEUR, (brut) => {
       let rgb
@@ -1091,9 +1092,14 @@ function genererCoucheClaude({ sources, prefixe, transposer, jetonFond, variante
         const n = brut.match(/[\d.]+/g).map(Number)
         rgb = { r: n[0], g: n[1], b: n[2], a: n.length > 3 ? n[3] : 1 }
       }
-      const t = transposer(rgb, enFond)
+      const t = transposer(rgb, enFond, deLaBaseClaire)
       if (!t) return brut
       change = true
+      // Un jeton (Tableaux vivants) plutot qu'une couleur : son alpha passe par un melange.
+      if (typeof t === 'string')
+        return rgb.a === 1
+          ? t
+          : `color-mix(in srgb, ${t} ${Number((rgb.a * 100).toFixed(1))}%, transparent)`
       return rgb.a === 1 ? `rgb(${t.r}, ${t.g}, ${t.b})` : `rgba(${t.r}, ${t.g}, ${t.b}, ${rgb.a})`
     })
     return change ? valeur : null
@@ -1204,6 +1210,123 @@ export function genererNinjaClaude() {
 }
 
 /* =================================================================================================
+ * TABLEAUX VIVANTS (id `tableaux-sombre` et `tableaux-clair`). Trente fonds, chacun avec ses couleurs,
+ * choisis a l'execution : la couche ne peut donc pas ecrire de valeurs, elle ecrit les JETONS `--tv-*`
+ * que theme-tableaux.palettes.css remplit (scripts/theme-tableaux.mjs). Alpha toujours conserve.
+ *   - OR de la marque (liste ORS, jaunes d'ETAT exclus) -> l'or du fond ;
+ *   - ROSE d'Autowin -> l'accent du fond ;
+ *   - CYAN / bleu HUD et VIOLETS -> leurs deux nuances secondaires ;
+ *   - GRIS BLEUTES -> un melange du texte et de la surface, de meme clarte ;
+ *   - NOIRS en FOND (sombre) -> la carte et son creux.
+ * Verts, rouges, jaunes d'etat, bleus francs (phases) et blancs restent : ils portent un sens. La
+ * feuille ecrite a la main (theme-tableaux.css, importee APRES) branche les jetons et pose les cartes.
+ *
+ * Regenerer : node scripts/theme-nebuleuse-verre.mjs tableaux-sombre   (et tableaux-clair)
+ * ================================================================================================= */
+const TABLEAUX_SOMBRE = 'tableaux-sombre'
+const TABLEAUX_CLAIR = 'tableaux-clair'
+const TABLEAUX_SOMBRE_PREFIXE = `:root[data-theme='${TABLEAUX_SOMBRE}']`
+const TABLEAUX_CLAIR_PREFIXE = `:root[data-theme='${TABLEAUX_CLAIR}'][data-base='clair']`
+
+const jeton = (nom) => `var(--tv-${nom})`
+/** `part` (0 a 1) d'un jeton, posee sur la surface du panneau. */
+const surLaCarte = (nom, part) =>
+  `color-mix(in srgb, var(--tv-${nom}) ${Math.round(borne(part, 0, 1) * 100)}%, var(--tv-carte))`
+
+const estRose = ({ h, s }) => h >= 318 && h <= 342 && s >= 0.5
+const estCyan = ({ h, s }) => h >= 185 && h <= 212 && s >= 0.45
+const estViolet = ({ h, s }) => h >= 240 && h <= 300 && s >= 0.4
+const estGrisBleute = ({ h, s }) => h >= 180 && h <= 260 && s > 0.02 && s < 0.45
+
+function transposerTableauxSombre(rgb, enFond) {
+  const hsl = rgbVersHsl(rgb)
+  const { l } = hsl
+  // Une teinte tres sombre est un aplat : pleine, elle deviendrait une tache claire sous son texte.
+  const teinte = (nom) => (l < 0.3 ? surLaCarte(nom, 0.3) : jeton(nom))
+  if (ORS.has(`${rgb.r},${rgb.g},${rgb.b}`)) return teinte('or')
+  if (estRose(hsl)) return teinte('accent')
+  if (enFond && l < 0.12) return jeton(l < 0.05 ? 'creux' : 'carte')
+  if (estCyan(hsl) && l >= 0.18) return teinte('cyan')
+  if (estViolet(hsl) && l >= 0.2) return teinte('violet')
+  if (!estGrisBleute(hsl)) return null
+  if (!enFond && l >= 0.35) return jeton(l >= 0.85 ? 'texte' : l >= 0.62 ? 'second' : 'faible')
+  return surLaCarte('texte', (l - 0.1) / 0.86)
+}
+
+/**
+ * En CLAIR, deux sources : les regles de la base claire (theme-modes.css), et les composants, ecrits
+ * pour la nuit. De ceux-la, on ne reprend que les teintes d'Autowin (or, rose, cyan, violet) et les gris
+ * de TEXTE : clairs sur noir, ils s'effacent sur une carte blanche. Leurs fonds noirs restent a la base
+ * claire, qui les a deja traites ; ce qu'elle corrige est recopie apres (voir VARIANTES).
+ */
+function transposerTableauxClair(rgb, enFond, deLaBaseClaire) {
+  const hsl = rgbVersHsl(rgb)
+  const { h, s, l } = hsl
+  if (ORS.has(`${rgb.r},${rgb.g},${rgb.b}`)) return jeton('or')
+  if (!deLaBaseClaire) {
+    if (l < 0.2) return null
+    if (estRose(hsl)) return jeton('accent')
+    if (estCyan(hsl)) return jeton('cyan')
+    if (estViolet(hsl)) return jeton('violet')
+    return estGrisBleute(hsl) && !enFond && l >= 0.55 ? jeton(l >= 0.85 ? 'texte' : 'second') : null
+  }
+  if (estRose(hsl)) return l > 0.75 ? surLaCarte('accent', 0.16) : jeton('accent')
+  if (estCyan(hsl)) return l > 0.75 ? surLaCarte('cyan', 0.14) : jeton('cyan')
+  if (estViolet(hsl)) return l > 0.75 ? surLaCarte('violet', 0.14) : jeton('violet')
+  if (h < 180 || h > 300 || s <= 0.02 || s >= 0.45) return null
+  if (l >= 0.62) return surLaCarte('texte', (0.98 - l) / 0.9)
+  return jeton(l < 0.3 ? 'texte' : l < 0.5 ? 'second' : 'faible')
+}
+
+/** Les couleurs d'un theme a part, et ses propres feuilles, ne sont jamais une source. */
+const TABLEAUX_EXCLUS =
+  /theme-(nier-automata|clair-gris|malvoyant|nebuleuse-verre|ninja-claude|tableaux)/
+/** Les feuilles d'un theme a part, pour les couches qui partent de la base claire commune. */
+const VANILLA_EXCLUS_SOURCE =
+  'theme-holographique-clair|theme-malvoyant|theme-nebuleuse-verre|theme-ninja-claude|theme-vanilla-claude|theme-nier-automata'
+const TABLEAUX_CLAIR_EXCLUS = new RegExp(`${VANILLA_EXCLUS_SOURCE}|theme-tableaux`)
+
+/** Les lignes du deroule de l'Observatory gardent leur couleur : elle dit la phase, pas le decor. */
+const DIT_LA_PHASE = /\.observatory-gantt__lane/
+
+function prefixerTableauxSombre(selecteur) {
+  return DIT_LA_PHASE.test(selecteur) ? null : prefixerPour(selecteur, TABLEAUX_SOMBRE_PREFIXE)
+}
+
+function prefixerTableauxClair(selecteur) {
+  if (DIT_LA_PHASE.test(selecteur)) return null
+  return (
+    prefixerBaseClaire(selecteur, TABLEAUX_CLAIR_PREFIXE) ??
+    prefixerPour(selecteur, TABLEAUX_CLAIR_PREFIXE)
+  )
+}
+
+export function genererTableaux(id) {
+  const sombre = id === TABLEAUX_SOMBRE
+  const { blocs, regles, declarations } = genererCoucheClaude(
+    sombre
+      ? {
+          sources: fichiers(TABLEAUX_EXCLUS),
+          prefixe: prefixerTableauxSombre,
+          transposer: transposerTableauxSombre,
+          jetonFond: NINJA_JETON_FOND,
+          variantes: { theme: id, prefixe: prefixerTableauxSombre }
+        }
+      : {
+          sources: fichiers(TABLEAUX_CLAIR_EXCLUS),
+          prefixe: prefixerTableauxClair,
+          transposer: transposerTableauxClair,
+          jetonFond: NINJA_JETON_FOND,
+          variantes: { theme: id, prefixe: prefixerTableauxClair }
+        }
+  )
+  const entete = `/* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs ${id} -- ne pas modifier a la main.
+   Theme « Tableaux vivants », panneaux ${sombre ? 'sombres' : 'clairs'} : les couleurs ecrites en dur, remplacees par les jetons
+   \`--tv-*\` du fond choisi. ${regles} regles, ${declarations} declarations. Voir genererTableaux. */\n\n`
+  return { css: entete + blocs.join('\n\n') + '\n', regles, declarations }
+}
+
+/* =================================================================================================
  * VANILLA CLAUDE (id `vanilla-claude`, 2026-10-16). Demande : « une version claire
  * "Vanilla Claude" » de Ninja Claude. Base CLAIRE.
  *
@@ -1223,8 +1346,7 @@ export function genererNinjaClaude() {
 const VANILLA_ID = 'vanilla-claude'
 const VANILLA_PREFIXE = `:root[data-theme='${VANILLA_ID}'][data-base='clair']`
 /** Les feuilles d'un AUTRE theme ne sont pas la base claire commune. */
-const VANILLA_EXCLUS =
-  /theme-holographique-clair|theme-malvoyant|theme-nebuleuse-verre|theme-ninja-claude|theme-vanilla-claude|theme-nier-automata/
+const VANILLA_EXCLUS = new RegExp(VANILLA_EXCLUS_SOURCE)
 const BASE_CLAIRE = /^:root\[data-base='clair'\]/
 
 /** Coupe une liste de selecteurs aux virgules de PREMIER niveau (pas celles d'un `:is(...)` imbrique). */
@@ -1269,15 +1391,19 @@ function branchesDuIsFinal(reste) {
  * l'ordre d'import tranche) et la feuille du theme, importee apres, gagne.
  */
 function prefixerVanilla(selecteur) {
+  return prefixerBaseClaire(selecteur, VANILLA_PREFIXE)
+}
+
+function prefixerBaseClaire(selecteur, prefixe) {
   const s = selecteur.trim()
   if (!BASE_CLAIRE.test(s)) return null
   const reste = s.replace(BASE_CLAIRE, '')
   if (/data-theme/.test(reste)) return null
   const branches = branchesDuIsFinal(reste)
   if (branches) {
-    return branches.map((branche) => `${VANILLA_PREFIXE} ${branche.replace(/\s+/g, ' ')}`)
+    return branches.map((branche) => `${prefixe} ${branche.replace(/\s+/g, ' ')}`)
   }
-  return VANILLA_PREFIXE + reste
+  return prefixe + reste
 }
 
 function transposerVanilla(rgb) {
@@ -1355,16 +1481,32 @@ export function genererNierAutomata() {
 }
 
 /** Arguments acceptes. Tout autre argument est REFUSE : il reecrivait la couche d'Holographique. */
-const ARGUMENTS_CONNUS = new Set([undefined, THEME, CLAIR_ID, NINJA_ID, VANILLA_ID, NIER_ID])
+const ARGUMENTS_CONNUS = new Set([
+  undefined,
+  THEME,
+  CLAIR_ID,
+  NINJA_ID,
+  VANILLA_ID,
+  NIER_ID,
+  TABLEAUX_SOMBRE,
+  TABLEAUX_CLAIR
+])
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (!ARGUMENTS_CONNUS.has(process.argv[2])) {
     console.error(
-      `theme inconnu : « ${process.argv[2]} ». Attendu : rien (${THEME}), ${CLAIR_ID}, ${NINJA_ID}, ${VANILLA_ID} ou ${NIER_ID}. Aucun fichier ecrit.`
+      `theme inconnu : « ${process.argv[2]} ». Attendu : rien (${THEME}), ${CLAIR_ID}, ${NINJA_ID}, ${VANILLA_ID}, ${NIER_ID}, ${TABLEAUX_SOMBRE} ou ${TABLEAUX_CLAIR}. Aucun fichier ecrit.`
     )
     process.exit(2)
   }
-  if (process.argv[2] === NIER_ID) {
+  if (process.argv[2] === TABLEAUX_SOMBRE || process.argv[2] === TABLEAUX_CLAIR) {
+    const id = process.argv[2]
+    const couche = genererTableaux(id)
+    writeFileSync(join(RACINE, `src/renderer/src/assets/theme-${id}.genere.css`), couche.css)
+    console.log(
+      `theme-${id}.genere.css : ${couche.regles} regles, ${couche.declarations} declarations`
+    )
+  } else if (process.argv[2] === NIER_ID) {
     const couche = genererNierAutomata()
     writeFileSync(join(RACINE, `src/renderer/src/assets/theme-${NIER_ID}.genere.css`), couche.css)
     console.log(

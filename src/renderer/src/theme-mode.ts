@@ -75,6 +75,13 @@ export const THEMES: readonly Theme[] = [
   // panneaux blancs, une enseigne de couleur par entree du menu ; la zone ouverte (`data-zone` sur la
   // coque) teinte l'en-tete, Envoyer et le focus. Feuille ecrite a la main : assets/theme-enseignes.css.
   { id: 'enseignes', libelle: 'Enseignes', base: 'clair' },
+  // TABLEAUX VIVANTS : une peinture animée derrière toute l'app, et des panneaux choisis à part. Un
+  // seul réglage, deux entrées : la base décide des corrections de lisibilité. Le fond, les panneaux,
+  // les icônes et la taille des textes se choisissent dans apparence/PanneauApparence.tsx ; les
+  // couleurs de chaque fond viennent de scripts/theme-tableaux.mjs, la couche des couleurs en dur de
+  // scripts/theme-nebuleuse-verre.mjs tableaux-clair | tableaux-sombre.
+  { id: 'tableaux-clair', libelle: 'Tableaux vivants — clair', base: 'clair' },
+  { id: 'tableaux-sombre', libelle: 'Tableaux vivants — sombre', base: 'sombre' },
   // SPECIAL MALVOYANT : contraste AAA (7:1) sur le texte courant, focus epais, bordures nettes,
   // texte agrandi. Une base de chaque cote pour heriter des corrections de lisibilite existantes.
   { id: 'malvoyant-sombre', libelle: 'Spécial malvoyant — sombre', base: 'sombre' },
