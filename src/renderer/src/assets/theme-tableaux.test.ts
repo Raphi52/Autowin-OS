@@ -74,6 +74,30 @@ describe('thème Tableaux vivants : il suit le fond choisi', () => {
   })
 })
 
+describe('thème Tableaux vivants : le fil et la saisie sont deux panneaux', () => {
+  /** Dernière valeur écrite par la feuille pour ce sélecteur du chat, à précision égale. */
+  function valeur(cible: string, propriete: string): string | undefined {
+    let lue: string | undefined
+    postcss.parse(main).walkRules((regle) => {
+      if (!regle.selectors.some((s) => s.trim().endsWith(` .cosmic-outline ${cible}`))) return
+      regle.walkDecls(propriete, (d) => {
+        lue = d.value
+      })
+    })
+    return lue
+  }
+
+  it('la colonne reste transparente : peinte, elle remplit l écart au-dessus de la saisie', () => {
+    expect(valeur('.chat', 'background')).toBe('transparent')
+    expect(valeur('.chat', 'box-shadow')).toBe('none')
+  })
+
+  it('le panneau du fil est peint par `::after`, qui s arrête au-dessus de la saisie', () => {
+    expect(valeur('.chat::after', 'background')).toBe('var(--tv-panneau)')
+    expect(valeur('.chat::after', 'display')).toBeUndefined()
+  })
+})
+
 describe('les jeux d icônes', () => {
   it('couvrent chaque entrée du menu et chaque tuile de l Accueil', () => {
     for (const nom of [...APP_DESTINATIONS.map((d) => d.id), ...HOME_WIDGET_IDS])

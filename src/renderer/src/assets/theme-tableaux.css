@@ -129,7 +129,7 @@
 :root[data-theme^='tableaux-'][data-tableau] .view-page,
 :root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .view-page,
 :root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .conv-pane,
-:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat,
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat::after,
 :root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .runs-pane,
 :root[data-theme^='tableaux-'][data-tableau] .home-tile .home-tile__panel {
   border: 0;
@@ -149,8 +149,20 @@
   background: transparent;
   box-shadow: none;
 }
-:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat::before,
-:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat::after {
+/* LE FIL ET LA SAISIE SONT DEUX PANNEAUX : le fil est peint par `.chat::after`, qui s'arrete au-dessus de
+   la saisie (cosmic-outline.css). Peindre `.chat` remplissait l'ecart et collait les deux. */
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat {
+  /* L'ecart entre les colonnes : un `gap` de chaque cote de la poignee. */
+  --chat-saisie-ecart: calc(var(--s2) * 2);
+  border-radius: 18px;
+  background: transparent;
+  box-shadow: none;
+}
+/* En mosaique, les fenetres sont a un `gap` l'une de l'autre : la saisie reste aussi pres de son fil. */
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat.chat-mosaic-window {
+  --chat-saisie-ecart: var(--s2);
+}
+:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat::before {
   display: none;
 }
 
