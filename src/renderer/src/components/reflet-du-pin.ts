@@ -44,7 +44,9 @@
  * LE COUT reste borne : seuls les pixels de la bande du bord sont peints (tables precalculees a
  * chaque changement de taille, au plus une tous les ESPACEMENT_DES_TABLES_MS), seulement pour les
  * blocs a l'ecran (« les animations sur les blocs dans le chat doivent etre en fonction de la ou je
- * regarde »).
+ * regarde »). Et ils se peignent HORS DU FIL DE L'AFFICHAGE, dans un travailleur : dans la page, la
+ * bordure prenait 8 % du temps de ce fil et reveillait la page entiere 30 fois par seconde, pendant la
+ * frappe et le defilement (2026-12-22).
  */
 import urlDeLaTexture from '../assets/anneau-du-pin.webp'
 
@@ -594,48 +596,42 @@ export function couleurRgb(texte: string): [number, number, number] {
 }
 
 /* ------------------------------------------------------------------------------------------------
-   Le branchement dans la page : une texture chargee une fois, une seule boucle pour tous les blocs.
+   LE PEINTRE : une seule boucle pour tous les blocs. Il ne lit rien dans la page — tout lui arrive par
+   un ORDRE — pour tourner aussi bien dans un travailleur (reflet-du-pin.travailleur.ts) que, faute de
+   travailleur, dans la page.
    ------------------------------------------------------------------------------------------------ */
 
-let texture: Uint8ClampedArray | null = null
-let eclats: Float32Array | null = null
-let chargement: Promise<void> | null = null
+type Toile = HTMLCanvasElement | OffscreenCanvas
 
-function chargerLaTexture(): Promise<void> {
-  chargement ??= (async () => {
-    const img = new Image()
-    img.src = urlDeLaTexture
-    await img.decode()
-    const toile = document.createElement('canvas')
-    toile.width = DEGRES
-    toile.height = IMAGES * LIGNES
-    const ctx = toile.getContext('2d', { willReadFrequently: true })
-    if (!ctx) return
-    ctx.drawImage(img, 0, 0)
-    const brute = ctx.getImageData(0, 0, DEGRES, IMAGES * LIGNES).data
-    eclats = eclatsMoyens(brute)
-    texture = avecLesVoisins(brute)
-  })().catch(() => {
-    // Sans texture, l'anneau noir de la feuille reste seul : rien a peindre.
-    chargement = null
-  })
-  return chargement
+/** Ce que la feuille et la mise en page disent d'un bloc. */
+export type ReglageDuBloc = {
+  l: number
+  h: number
+  dpr: number
+  rayon: number
+  lueur: number
+  fond: [number, number, number]
+  decalage: number
 }
 
+export type OrdreAuPeintre =
+  | { quoi: 'source'; texture: Uint8ClampedArray; eclats: Float32Array }
+  | { quoi: 'poser'; id: number; lumiere: Toile; anneau: Toile }
+  | { quoi: 'regler'; id: number; reglage: ReglageDuBloc }
+  | { quoi: 'montrer'; id: number; visible: boolean }
+  | { quoi: 'retirer'; id: number }
+
 type Couche = {
-  canvas: HTMLCanvasElement
-  ctx: CanvasRenderingContext2D | null
+  canvas: Toile
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
   table: TableDuBord | null
   tampon: Float32Array | undefined
 }
 
 type Reflet = {
-  conteneur: HTMLElement
   anneau: Couche
   lumiere: Couche
-  taille: { l: number; h: number; dpr: number } | null
-  fond: [number, number, number]
-  decalage: number
+  reglage: ReglageDuBloc | null
   /** Taille, arrondi ou theme changes : les tables sont a refaire. */
   aPreparer: boolean
   preparee: number
@@ -649,15 +645,210 @@ type Reflet = {
  */
 const ESPACEMENT_DES_TABLES_MS = 200
 
-const tous = new Set<Reflet>()
-const aLEcran = new Set<Reflet>()
-const parConteneur = new WeakMap<Element, Reflet>()
-/** Un tic est deja prevu (rafraichissement demande, ou minuteur qui le demandera). */
-let boucleLancee = false
-const derniere: DernierePeinture = { cran: -1, instant: -Infinity }
+function preparerLaCouche(couche: Couche, quoi: 'anneau' | 'lumiere', r: ReglageDuBloc): void {
+  couche.ctx ??= couche.canvas.getContext('2d') as Couche['ctx']
+  const ctx = couche.ctx
+  if (!ctx) return
+  const pixelsParPx = quoi === 'anneau' ? r.dpr : 1 / ECHELLE_LUEUR
+  couche.table = tableDuBord(quoi, r.l, r.h, r.rayon, pixelsParPx, r.lueur, (zl, zh) =>
+    ctx.createImageData(zl, zh)
+  )
+  couche.canvas.width = couche.table.largeur
+  couche.canvas.height = couche.table.hauteur
+}
+
+export function creerPeintre(): (ordre: OrdreAuPeintre) => void {
+  const tous = new Map<number, Reflet>()
+  const aLEcran = new Set<Reflet>()
+  let textures: Pick<Source, 'texture' | 'eclats'> | null = null
+  /** Un tic est deja prevu (rafraichissement demande, ou minuteur qui le demandera). */
+  let boucleLancee = false
+  const derniere: DernierePeinture = { cran: -1, instant: -Infinity }
+
+  function tic(maintenant: number): void {
+    boucleLancee = false
+    if (aLEcran.size === 0) return
+    if (textures) {
+      const nouveauCran = peindreACeTic(maintenant, derniere)
+      for (const reflet of aLEcran) {
+        const { reglage } = reflet
+        if (!reglage) continue
+        if (
+          reflet.aPreparer &&
+          (!reflet.anneau.table || maintenant - reflet.preparee >= ESPACEMENT_DES_TABLES_MS)
+        ) {
+          preparerLaCouche(reflet.anneau, 'anneau', reglage)
+          preparerLaCouche(reflet.lumiere, 'lumiere', reglage)
+          reflet.aRepeindre = true
+          reflet.aPreparer = false
+          reflet.preparee = maintenant
+        }
+        if (!nouveauCran && !reflet.aRepeindre) continue
+        const position = positionA(maintenant, reglage.decalage)
+        const source: Source = { ...textures, fond: reglage.fond }
+        for (const couche of [reflet.lumiere, reflet.anneau]) {
+          const { table, ctx } = couche
+          if (!table || !ctx) continue
+          couche.tampon = peindre(table, source, position, couche.tampon)
+          for (const zone of table.zones) ctx.putImageData(zone.image, zone.x, zone.y)
+        }
+        reflet.aRepeindre = false
+      }
+    }
+    prevoirLeTic(attenteAvantLeTic(maintenant, derniere))
+  }
+
+  function prevoirLeTic(attente: number): void {
+    boucleLancee = true
+    if (attente > 0) setTimeout(() => requestAnimationFrame(tic), attente)
+    else requestAnimationFrame(tic)
+  }
+
+  const couche = (canvas: Toile): Couche => ({ canvas, ctx: null, table: null, tampon: undefined })
+
+  return (ordre) => {
+    if (ordre.quoi === 'source') {
+      textures = { texture: ordre.texture, eclats: ordre.eclats }
+      return
+    }
+    if (ordre.quoi === 'poser') {
+      tous.set(ordre.id, {
+        anneau: couche(ordre.anneau),
+        lumiere: couche(ordre.lumiere),
+        reglage: null,
+        aPreparer: true,
+        preparee: 0,
+        aRepeindre: true
+      })
+      return
+    }
+    const reflet = tous.get(ordre.id)
+    if (!reflet) return
+    if (ordre.quoi === 'regler') {
+      reflet.reglage = ordre.reglage
+      reflet.aPreparer = true
+    } else if (ordre.quoi === 'montrer' && ordre.visible) {
+      aLEcran.add(reflet)
+      reflet.aRepeindre = true
+    } else {
+      aLEcran.delete(reflet)
+      if (ordre.quoi === 'retirer') tous.delete(ordre.id)
+    }
+    if (!boucleLancee && aLEcran.size > 0) prevoirLeTic(0)
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Le branchement dans la page : une texture chargee une fois, un seul peintre pour tous les blocs.
+   ------------------------------------------------------------------------------------------------ */
+
+async function chargerLaTexture(): Promise<Pick<Source, 'texture' | 'eclats'>> {
+  const img = new Image()
+  img.src = urlDeLaTexture
+  await img.decode()
+  const toile = document.createElement('canvas')
+  toile.width = DEGRES
+  toile.height = IMAGES * LIGNES
+  const ctx = toile.getContext('2d', { willReadFrequently: true })
+  if (!ctx) throw new Error('pas de canvas 2D')
+  ctx.drawImage(img, 0, 0)
+  const brute = ctx.getImageData(0, 0, DEGRES, IMAGES * LIGNES).data
+  return { texture: avecLesVoisins(brute), eclats: eclatsMoyens(brute) }
+}
+
+/** Le peintre au travail, et s'il l'est hors de la page : un canvas ne lui est alors confie qu'une fois. */
+type PeintreOuvert = {
+  horsFil: boolean
+  envoyer: (ordre: OrdreAuPeintre, transferts?: Transferable[]) => void
+}
+
+/** Au-dela, le travailleur ne demarrera pas : la page peint elle-meme. */
+const DEMARRAGE_MAX_MS = 5_000
+
+function ouvrirLeTravailleur(): Promise<PeintreOuvert | null> {
+  if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined')
+    return Promise.resolve(null)
+  return new Promise((resolve) => {
+    let travailleur: Worker
+    try {
+      travailleur = new Worker(new URL('./reflet-du-pin.travailleur.ts', import.meta.url), {
+        type: 'module'
+      })
+    } catch {
+      resolve(null)
+      return
+    }
+    const renoncer = (): void => {
+      clearTimeout(delai)
+      travailleur.terminate()
+      resolve(null)
+    }
+    const delai = setTimeout(renoncer, DEMARRAGE_MAX_MS)
+    travailleur.onerror = renoncer
+    travailleur.onmessage = () => {
+      clearTimeout(delai)
+      travailleur.onerror = null
+      resolve({
+        horsFil: true,
+        envoyer: (ordre, transferts = []) => travailleur.postMessage(ordre, transferts)
+      })
+    }
+  })
+}
+
+let peintre: Promise<PeintreOuvert | null> | null = null
+
+/** Le peintre, ouvert au premier bloc en cours. `null` : sans texture, l'anneau noir reste seul. */
+function ouvrirLePeintre(): Promise<PeintreOuvert | null> {
+  peintre ??= Promise.all([chargerLaTexture(), ouvrirLeTravailleur()])
+    .then(([source, travailleur]) => {
+      const ouvert = travailleur ?? { horsFil: false, envoyer: creerPeintre() }
+      ouvert.envoyer({ quoi: 'source', ...source })
+      return ouvert
+    })
+    .catch(() => {
+      peintre = null
+      return null
+    })
+  return peintre
+}
+
+/** Un bloc branche : son numero chez le peintre, et ce que la page sait de lui. */
+type Bloc = {
+  id: number
+  conteneur: HTMLElement
+  lumiere: HTMLCanvasElement
+  anneau: HTMLCanvasElement
+  /** Ses canvas ont ete remis au peintre : un canvas confie a un travailleur ne se reprend pas. */
+  pose: boolean
+  taille: { l: number; h: number; dpr: number } | null
+}
+
+const blocs = new WeakMap<Element, Bloc>()
+const branches = new Set<Bloc>()
+let dernierId = 0
 let observateurDeChamp: IntersectionObserver | null = null
 let observateurDeTaille: ResizeObserver | null = null
 let observateurDeTheme: MutationObserver | null = null
+
+function ordonner(bloc: Bloc, ordre: OrdreAuPeintre): void {
+  void ouvrirLePeintre().then((ouvert) => {
+    if (!ouvert) return
+    if (!bloc.pose) {
+      // Un bloc parti avant d'avoir ete peint n'a rien a retirer.
+      if (ordre.quoi === 'retirer' || (ordre.quoi === 'montrer' && !ordre.visible)) return
+      bloc.pose = true
+      const [lumiere, anneau] = [bloc.lumiere, bloc.anneau].map((canvas) =>
+        ouvert.horsFil ? canvas.transferControlToOffscreen() : canvas
+      )
+      ouvert.envoyer(
+        { quoi: 'poser', id: bloc.id, lumiere, anneau },
+        ouvert.horsFil ? [lumiere as OffscreenCanvas, anneau as OffscreenCanvas] : []
+      )
+    }
+    ouvert.envoyer(ordre)
+  })
+}
 
 /** La place d'un element dans la page, hors defilement (somme des `offsetLeft/Top`). */
 function placeDansLaPage(element: HTMLElement): { x: number; y: number } {
@@ -676,75 +867,22 @@ export function decalageDuBloc(conteneur: HTMLElement): number {
   return decalageDe(x, y)
 }
 
-function preparerLaCouche(
-  couche: Couche,
-  quoi: 'anneau' | 'lumiere',
-  t: { l: number; h: number; dpr: number },
-  rayon: number,
-  lueur: number
-): void {
-  couche.ctx ??= couche.canvas.getContext('2d')
-  const ctx = couche.ctx
-  if (!ctx) return
-  const pixelsParPx = quoi === 'anneau' ? t.dpr : 1 / ECHELLE_LUEUR
-  couche.table = tableDuBord(quoi, t.l, t.h, rayon, pixelsParPx, lueur, (zl, zh) =>
-    ctx.createImageData(zl, zh)
-  )
-  couche.canvas.width = couche.table.largeur
-  couche.canvas.height = couche.table.hauteur
-}
-
-function preparer(reflet: Reflet): void {
-  const { conteneur, taille } = reflet
+function regler(bloc: Bloc): void {
+  const { conteneur, taille } = bloc
   if (!taille) return
   const style = getComputedStyle(conteneur)
-  const rayon = Number.parseFloat(style.getPropertyValue('--cadre-rayon')) || 16
-  const lueurLue = Number.parseFloat(style.getPropertyValue('--reflet-lueur'))
-  const lueur = Number.isFinite(lueurLue) ? lueurLue : 1
-  reflet.fond = couleurRgb(style.getPropertyValue('--bg-0'))
-  reflet.decalage = decalageDuBloc(conteneur)
-  preparerLaCouche(reflet.anneau, 'anneau', taille, rayon, lueur)
-  preparerLaCouche(reflet.lumiere, 'lumiere', taille, rayon, lueur)
-  reflet.aRepeindre = true
-  reflet.aPreparer = false
-}
-
-function tic(maintenant: number): void {
-  boucleLancee = false
-  if (aLEcran.size === 0) return
-  if (texture && eclats) {
-    const nouveauCran = peindreACeTic(maintenant, derniere)
-    for (const reflet of aLEcran) {
-      if (
-        reflet.aPreparer &&
-        (!reflet.anneau.table || maintenant - reflet.preparee >= ESPACEMENT_DES_TABLES_MS)
-      ) {
-        preparer(reflet)
-        reflet.preparee = maintenant
-      }
-      if (!nouveauCran && !reflet.aRepeindre) continue
-      const position = positionA(maintenant, reflet.decalage)
-      const source: Source = { texture, eclats, fond: reflet.fond }
-      for (const couche of [reflet.lumiere, reflet.anneau]) {
-        const { table, ctx } = couche
-        if (!table || !ctx) continue
-        couche.tampon = peindre(table, source, position, couche.tampon)
-        for (const zone of table.zones) ctx.putImageData(zone.image, zone.x, zone.y)
-      }
-      reflet.aRepeindre = false
+  const lueur = Number.parseFloat(style.getPropertyValue('--reflet-lueur'))
+  ordonner(bloc, {
+    quoi: 'regler',
+    id: bloc.id,
+    reglage: {
+      ...taille,
+      rayon: Number.parseFloat(style.getPropertyValue('--cadre-rayon')) || 16,
+      lueur: Number.isFinite(lueur) ? lueur : 1,
+      fond: couleurRgb(style.getPropertyValue('--bg-0')),
+      decalage: decalageDuBloc(conteneur)
     }
-  }
-  prevoirLeTic(attenteAvantLeTic(maintenant, derniere))
-}
-
-function prevoirLeTic(attente: number): void {
-  boucleLancee = true
-  if (attente > 0) setTimeout(() => requestAnimationFrame(tic), attente)
-  else requestAnimationFrame(tic)
-}
-
-function relancer(): void {
-  if (!boucleLancee && aLEcran.size > 0) prevoirLeTic(0)
+  })
 }
 
 /**
@@ -758,57 +896,40 @@ export function brancherLeReflet(conteneur: HTMLElement): () => void {
   const lumiere = conteneur.querySelector<HTMLCanvasElement>('.cadre-reflet__lumiere')
   const anneau = conteneur.querySelector<HTMLCanvasElement>('.cadre-reflet__anneau')
   if (!lumiere || !anneau) return () => undefined
-  void chargerLaTexture()
-  const couche = (canvas: HTMLCanvasElement): Couche => ({
-    canvas,
-    ctx: null,
-    table: null,
-    tampon: undefined
-  })
-  const reflet: Reflet = {
+  // React branche deux fois un bloc en developpement : c'est le meme, deja confie au peintre.
+  const bloc: Bloc = blocs.get(conteneur) ?? {
+    id: ++dernierId,
     conteneur,
-    anneau: couche(anneau),
-    lumiere: couche(lumiere),
-    taille: null,
-    fond: [0, 0, 0],
-    decalage: 0,
-    aPreparer: true,
-    preparee: 0,
-    aRepeindre: true
+    lumiere,
+    anneau,
+    pose: false,
+    taille: null
   }
-  parConteneur.set(conteneur, reflet)
-  tous.add(reflet)
+  blocs.set(conteneur, bloc)
+  branches.add(bloc)
+  void ouvrirLePeintre()
   observateurDeChamp ??= new IntersectionObserver((entrees) => {
     for (const entree of entrees) {
-      const r = parConteneur.get(entree.target)
-      if (!r) continue
-      if (entree.isIntersecting) {
-        aLEcran.add(r)
-        r.aRepeindre = true
-      } else aLEcran.delete(r)
+      const b = blocs.get(entree.target)
+      if (b) ordonner(b, { quoi: 'montrer', id: b.id, visible: entree.isIntersecting })
     }
-    relancer()
   })
   observateurDeTaille ??= new ResizeObserver((entrees) => {
     for (const entree of entrees) {
-      const r = parConteneur.get(entree.target)
-      if (!r) continue
+      const b = blocs.get(entree.target)
+      if (!b) continue
       const dpr = window.devicePixelRatio || 1
       const l = entree.contentRect.width - 2 * MARGE
       const h = entree.contentRect.height - 2 * MARGE
       if (l <= 0 || h <= 0) continue
-      if (r.taille && r.taille.l === l && r.taille.h === h && r.taille.dpr === dpr) continue
-      r.taille = { l, h, dpr }
-      r.aPreparer = true
+      if (b.taille && b.taille.l === l && b.taille.h === h && b.taille.dpr === dpr) continue
+      b.taille = { l, h, dpr }
+      regler(b)
     }
-    relancer()
   })
   // Un changement de theme change le fond sous la lumiere : toutes les tables sont a refaire.
   if (!observateurDeTheme) {
-    observateurDeTheme = new MutationObserver(() => {
-      for (const r of tous) r.aPreparer = true
-      relancer()
-    })
+    observateurDeTheme = new MutationObserver(() => branches.forEach(regler))
     observateurDeTheme.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['data-theme', 'data-base']
@@ -819,8 +940,12 @@ export function brancherLeReflet(conteneur: HTMLElement): () => void {
   return () => {
     observateurDeChamp?.unobserve(conteneur)
     observateurDeTaille?.unobserve(conteneur)
-    aLEcran.delete(reflet)
-    tous.delete(reflet)
-    parConteneur.delete(conteneur)
+    branches.delete(bloc)
+    ordonner(bloc, { quoi: 'montrer', id: bloc.id, visible: false })
+    setTimeout(() => {
+      if (conteneur.isConnected) return
+      blocs.delete(conteneur)
+      ordonner(bloc, { quoi: 'retirer', id: bloc.id })
+    }, 0)
   }
 }

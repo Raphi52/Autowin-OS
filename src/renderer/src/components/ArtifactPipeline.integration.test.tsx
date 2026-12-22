@@ -169,7 +169,8 @@ describe('pipeline artefact provider -> chat rechargé -> renderer', () => {
         />
       )
     })
-    await act(async () => {})
+    // Le fichier se lit sur le disque sans bloquer : l'aperçu paraît quand il arrive.
+    await act(async () => void (await read.mock.results[0]?.value))
 
     expect(read).toHaveBeenCalledWith(conversation.id, turnId, storedPart.artifact.id)
     if (cas === 'rapport') {

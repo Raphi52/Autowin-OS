@@ -4837,6 +4837,8 @@ button.chat-project-dot:disabled {
 /* Le RAIL : un trait de 2 px qui court d'une pastille à l'autre — vert sous une étape finie, flux
    rose sous l'étape en cours, gris ensuite. Il s'arrête à mi-hauteur de la dernière étape. */
 .etape-rail {
+  position: relative;
+  isolation: isolate;
   align-self: stretch;
   display: flex;
   justify-content: center;
@@ -4855,20 +4857,36 @@ button.chat-project-dot:disabled {
   background-image: linear-gradient(var(--anneau-ok), var(--anneau-ok));
 }
 .etape[data-statut='in_progress'] .etape-rail {
-  background-image: repeating-linear-gradient(
+  background-image: none;
+}
+/* LES TROIS INDICATEURS D'UNE ÉTAPE EN COURS (flux du rail, pouls de la pastille, reflet de la jauge)
+   NE BOUGENT QUE PAR `transform` ET `opacity` : ils tournent pendant tout le travail d'un agent, et la
+   carte graphique les joue seule. Animer un fond ou une ombre repeignait la fenêtre ENTIÈRE à chaque
+   image (2026-12-22 : 7,6 s de travail sur 8). Tenu par etapes.sans-repeinte.test.ts. */
+/* Le flux : une fenêtre de 2 px sur un trait plus long de deux motifs (18 px), qui descend dessous. */
+.etape-flux {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+  overflow: hidden;
+}
+.etape-flux::before {
+  content: '';
+  position: absolute;
+  inset: -18px 0 0;
+  background: repeating-linear-gradient(
     180deg,
     var(--anneau-encours) 0 5px,
     color-mix(in srgb, var(--anneau-encours) 25%, transparent) 5px 9px
   );
-  background-repeat: repeat-y;
-  background-size: 2px 18px;
-  /* Les trois indicateurs d'une étape en cours (flux du rail, pouls de la pastille, reflet de la
-     jauge) avancent PAR CRANS DE 100 MS, calés sur l'horloge commune (animations-par-crans.ts) :
-     en continu, chacun faisait recomposer toute la fenêtre 60 fois par seconde. */
   animation: etape-flux 1.2s linear infinite;
 }
 /* La PASTILLE : opaque, elle cache le rail qui passe dessous. */
 .etape-pastille {
+  position: relative;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -4900,7 +4918,16 @@ button.chat-project-dot:disabled {
   color: var(--on-accent);
   background: linear-gradient(135deg, var(--capsule-froid), var(--capsule-chaud));
   box-shadow: none;
-  /* Par crans de 100 ms : 0,7 s par demi-battement = 7 crans (voir le rail, ci-dessus). */
+}
+/* Le pouls : un disque DERRIÈRE la pastille (rayon 8 px), qui n'en laisse voir que l'anneau, de 1 à
+   5 px de large. */
+.etape[data-statut='in_progress'] .etape-pastille::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--anneau-encours);
   animation: etape-pouls 1.4s linear infinite;
 }
 .etape-valeur {
@@ -4944,6 +4971,11 @@ button.chat-project-dot:disabled {
   display: flex;
   flex-direction: column;
   gap: 3px;
+}
+/* Les segments GLISSENT quand une étape change d'état (`data-glisse`, ThinkingBlock.tsx). Entre deux, le
+   chrono les élargit d'un ou deux pixels par seconde : y glisser à chaque fois recalculait la mise en
+   page du fil 36 fois par seconde. */
+.etapes-pied-jauge[data-glisse] .etapes-pied-segment {
   transition: flex-grow 0.6s ease-out;
 }
 .etapes-pied-segment[data-statut='pending'] {
@@ -4960,19 +4992,21 @@ button.chat-project-dot:disabled {
   background: var(--anneau-ok);
 }
 .etapes-pied-segment[data-statut='in_progress'] .etapes-pied-barre {
-  background-image:
-    linear-gradient(
-      90deg,
-      transparent,
-      color-mix(in srgb, var(--on-accent) 85%, transparent),
-      transparent
-    ),
-    linear-gradient(90deg, var(--capsule-froid), var(--capsule-chaud));
-  background-repeat: no-repeat;
-  background-size:
-    40% 100%,
-    100% 100%;
-  /* Par crans de 100 ms : 18 crans sur 1,8 s (voir le rail des étapes). */
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(90deg, var(--capsule-froid), var(--capsule-chaud));
+}
+.etapes-pied-segment[data-statut='in_progress'] .etapes-pied-barre::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--on-accent) 85%, transparent),
+    transparent
+  );
   animation: etape-reflet 1.8s linear infinite;
 }
 .etapes-pied-segment[data-statut='pending'] .etapes-pied-barre {
@@ -5004,35 +5038,37 @@ button.chat-project-dot:disabled {
   color: var(--text-dim);
 }
 /* Tour fini : une étape restée « en cours » ne bat plus dans l'historique du fil. */
-.thinking-block.is-done .etape[data-statut='in_progress'] .etape-rail,
-.thinking-block.is-done .etape[data-statut='in_progress'] .etape-pastille,
-.thinking-block.is-done .etapes-pied-segment[data-statut='in_progress'] .etapes-pied-barre {
+.thinking-block.is-done .etape[data-statut='in_progress'] .etape-flux::before,
+.thinking-block.is-done .etapes-pied-segment[data-statut='in_progress'] .etapes-pied-barre::before {
   animation: none;
+}
+.thinking-block.is-done .etape[data-statut='in_progress'] .etape-pastille::before {
+  content: none;
 }
 @keyframes etape-flux {
   to {
-    background-position: center 18px;
+    transform: translateY(18px);
   }
 }
+/* Rayon de 9 à 13 px sur un disque de 8. */
 @keyframes etape-pouls {
   0%,
   100% {
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--anneau-encours) 55%, transparent);
+    transform: scale(1.125);
+    opacity: 0.55;
   }
   50% {
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--anneau-encours) 0%, transparent);
+    transform: scale(1.625);
+    opacity: 0;
   }
 }
+/* En largeurs du reflet (40 % de la barre) : de 36 % avant le bord gauche à 96 % après. */
 @keyframes etape-reflet {
   from {
-    background-position:
-      -60% 0,
-      0 0;
+    transform: translateX(-90%);
   }
   to {
-    background-position:
-      160% 0,
-      0 0;
+    transform: translateX(240%);
   }
 }
 

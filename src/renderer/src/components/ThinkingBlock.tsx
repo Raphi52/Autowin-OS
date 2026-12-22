@@ -391,6 +391,9 @@ function CarteDuChantier({
   )
 }
 
+/** Le glissement des segments (`transition` de 0,6 s dans ChatView.css), et une image de marge. */
+const DUREE_DU_GLISSEMENT_MS = 620
+
 /**
  * RAIL À PASTILLES NUMÉROTÉES + PIED AU TEMPS (2026-10-18, /draft « des meilleures barres
  * de progression pour ce bloc », trois tours : « le 3 et 4 », « Affiner la 6 · Pastilles
@@ -415,6 +418,16 @@ function ListeDesEtapes({
 }): React.JSX.Element {
   const { t } = useTextesChatDecisions()
   const pied = piedDesEtapes(etapes, avancement, secondes)
+  const jauge = useRef<HTMLSpanElement>(null)
+  // Avant que le navigateur ne calcule les largeurs neuves, sinon elles sautent au lieu de glisser.
+  const etats = etapes.map((e) => `${e.id}:${e.statut}`).join(' ')
+  useLayoutEffect(() => {
+    const element = jauge.current
+    if (!element) return
+    element.dataset.glisse = ''
+    const fin = setTimeout(() => delete element.dataset.glisse, DUREE_DU_GLISSEMENT_MS)
+    return () => clearTimeout(fin)
+  }, [etats])
   return (
     <>
       <ol className="thinking-body etapes-liste" data-testid="etapes-block-body">
@@ -427,6 +440,7 @@ function ListeDesEtapes({
             title={t(CLE_DU_STATUT[e.statut])}
           >
             <span className="etape-rail" aria-hidden="true">
+              {e.statut === 'in_progress' && <span className="etape-flux" />}
               <span className="etape-pastille" data-testid="etape-pastille">
                 {e.statut === 'completed' ? <span className="etape-coche" /> : i + 1}
               </span>
@@ -439,7 +453,7 @@ function ListeDesEtapes({
         ))}
       </ol>
       <div className="etapes-pied" data-testid="etapes-pied">
-        <span className="etapes-pied-jauge" aria-hidden="true">
+        <span className="etapes-pied-jauge" aria-hidden="true" ref={jauge}>
           {pied.segments.map((s) => (
             <span
               key={s.id}
