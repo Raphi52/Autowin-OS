@@ -1952,7 +1952,12 @@ export function ChatView({
       {/* ---- Centre : mosaique multi-chat, ou le fil unique ---- */}
       {/* Un fil d'un collègue ouvert depuis la liste prend la place du centre : ChatView.css masque
           la mosaïque ou le fil unique sans les démonter (brouillon et position gardés). */}
-      <FilDUnCollegueDansLeChat activeId={activeId} actif={isActive} />
+      <FilDUnCollegueDansLeChat
+        activeId={activeId}
+        actif={isActive}
+        listeTelOuverte={listeTelOuverte}
+        onBasculerListeTel={() => setListeTelOuverte((o) => !o)}
+      />
       {convViewMode === 'mosaic' && avisApp && <div className="chat-avis-mosaique">{avisApp}</div>}
       {convViewMode === 'mosaic' ? (
         <ChatMosaic

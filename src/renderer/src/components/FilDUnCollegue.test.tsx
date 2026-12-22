@@ -343,6 +343,76 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
     }
   })
 
+  /**
+   * Le fil d'Alice ouvert sous les vraies feuilles, sur un écran de téléphone ou de PC. L'écran est
+   * posé AVANT la première mesure : happy-dom garde les styles déjà calculés quand `<html>` change.
+   */
+  async function surUnEcran(
+    ecran: 'telephone' | 'pc',
+    verifier: (vue: {
+      tiroir: HTMLElement
+      affichage: (el: Element) => string
+      /** Les boutons qui ouvrent le tiroir, hors du tiroir, réellement affichés. */
+      boutons: () => HTMLElement[]
+    }) => Promise<void>
+  ): Promise<void> {
+    h = await ouvrirLeFilDAlice()
+    const feuilles = ['ChatView.css', '../assets/affichage-session.css'].map((nom) => {
+      const style = document.createElement('style')
+      style.textContent = readFileSync(join(__dirname, nom), 'utf8')
+      document.head.append(style)
+      return style
+    })
+    if (ecran === 'telephone') document.documentElement.setAttribute('data-ecran', ecran)
+    try {
+      const disposition = h.container.querySelector('.chat-layout') as HTMLElement
+      const tiroir = disposition.querySelector('.conv-pane') as HTMLElement
+      const affichage = (el: Element): string => getComputedStyle(el).display
+      const seVoit = (el: Element): boolean => {
+        for (let e: Element | null = el; e && e !== disposition; e = e.parentElement)
+          if (affichage(e) === 'none') return false
+        return true
+      }
+      const boutons = (): HTMLElement[] =>
+        [...disposition.querySelectorAll<HTMLElement>('.chat-liste-tel-btn')].filter(
+          (b) => !tiroir.contains(b) && seVoit(b)
+        )
+      await verifier({ tiroir, affichage, boutons })
+    } finally {
+      document.documentElement.removeAttribute('data-ecran')
+      for (const feuille of feuilles) feuille.remove()
+    }
+  }
+
+  /*
+   * Sur téléphone, la liste des fils est un tiroir que seul le ☰ d'un en-tête ouvre, et ma conversation,
+   * qui le porte, est masquée sous le fil du collègue. ENTRÉE QUI DOIT FAIRE ÉCHOUER CE TEST : un tiroir
+   * refermé sur le fil d'un collègue sans aucun bouton visible pour le rouvrir.
+   */
+  it('sur téléphone, le tiroir de mes fils se rouvre depuis le fil du collègue', async () => {
+    await surUnEcran('telephone', async ({ tiroir, affichage, boutons }) => {
+      expect(affichage(tiroir)).toBe('none')
+      expect(boutons()).toHaveLength(1)
+      expect(boutons()[0].getAttribute('aria-expanded')).toBe('false')
+      await cliquer(boutons()[0])
+      expect(affichage(tiroir)).toBe('flex')
+      expect(boutons()[0].getAttribute('aria-expanded')).toBe('true')
+      // Refermé par son ✕, il se rouvre encore : le fil du collègue n'est jamais une impasse.
+      await cliquer(tiroir.querySelector('.conv-pane-fermer-tel'))
+      expect(affichage(tiroir)).toBe('none')
+      await cliquer(boutons()[0])
+      expect(affichage(tiroir)).toBe('flex')
+      expect(parId(tiroir.ownerDocument, 'fil-collegue')).not.toBeNull()
+    })
+  })
+
+  it('sur un écran de PC, la liste reste une colonne : aucun bouton de tiroir', async () => {
+    await surUnEcran('pc', async ({ tiroir, affichage, boutons }) => {
+      expect(affichage(tiroir)).toBe('flex')
+      expect(boutons()).toEqual([])
+    })
+  })
+
   it('« Moi » rend ma conversation, jamais démontée pendant la lecture', async () => {
     h = await ouvrirLeFilDAlice()
     // Ma conversation reste montée sous le fil du collègue : son champ garde ce que j'y ai tapé.
@@ -409,6 +479,8 @@ const filDAlice = (surplus: Partial<Parameters<typeof FilDUnCollegue>[0]> = {}):
     nom: 'Alice Martin',
     fils: INDEX.collegues[0].fils,
     actif: true,
+    listeTelOuverte: false,
+    onBasculerListeTel: vi.fn(),
     onOuvrirFil: vi.fn(),
     ...surplus
   })

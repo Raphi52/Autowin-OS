@@ -431,6 +431,8 @@ export function FilDUnCollegue({
   fils,
   reglages,
   actif,
+  listeTelOuverte,
+  onBasculerListeTel,
   onOuvrirFil
 }: {
   cible: SelectionCollegue
@@ -440,6 +442,9 @@ export function FilDUnCollegue({
   reglages?: ReglagesDuPoste
   /** Faux : la vue est cachée, ni le fil ni le suivi des envois ne se relisent. */
   actif: boolean
+  /** Sur téléphone, la liste des fils est un tiroir : ouvert ou non. */
+  listeTelOuverte: boolean
+  onBasculerListeTel: () => void
   /** « Voir le fil » d'un envoi accepté : ouvre ce fil du collègue. */
   onOuvrirFil: (conversationId: string) => void
 }): React.JSX.Element {
@@ -524,6 +529,17 @@ export function FilDUnCollegue({
           survol du nom. */}
       <header className="chat-head row">
         <div className="row gap2 chat-head-titre" style={{ alignItems: 'center', minWidth: 0 }}>
+          {/* Le ☰ de mon en-tête, masqué avec ma conversation : sans lui, le tiroir refermé ne se
+              rouvrirait plus. */}
+          <button
+            type="button"
+            className="chat-liste-tel-btn"
+            aria-label="Conversations"
+            aria-expanded={listeTelOuverte}
+            onClick={onBasculerListeTel}
+          >
+            ☰
+          </button>
           <div className="col" style={{ gap: 1, minWidth: 0 }}>
             <span className="chat-head-kicker" data-testid="fil-collegue-titre">
               {titre}
@@ -715,10 +731,14 @@ export function FilDUnCollegue({
  */
 export function FilDUnCollegueDansLeChat({
   activeId,
-  actif
+  actif,
+  listeTelOuverte,
+  onBasculerListeTel
 }: {
   activeId: string | null
   actif: boolean
+  listeTelOuverte: boolean
+  onBasculerListeTel: () => void
 }): React.JSX.Element | null {
   const { donnees, selection } = useCollegueChoisi()
   const activeIdVu = useRef(activeId)
@@ -740,6 +760,8 @@ export function FilDUnCollegueDansLeChat({
       fils={collegue.fils}
       reglages={collegue}
       actif={actif}
+      listeTelOuverte={listeTelOuverte}
+      onBasculerListeTel={onBasculerListeTel}
       onOuvrirFil={(conversationId) =>
         ouvrirChezLeCollegue({ compte: collegue.compte, conversationId, nouveau: false })
       }
