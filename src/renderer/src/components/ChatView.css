@@ -2989,22 +2989,9 @@ ol.md-list li {
   background: linear-gradient(180deg, rgba(2, 4, 6, 0.74), var(--chat-saisie-fond) 30%);
 }
 
-/* LE TRAIT QUI SEPARE LE FIL DE LA ZONE DE SAISIE. Il portait la jauge de contexte ;
-   elle est le separateur sous l'en-tete du chat (`.chat-context-rule`, plus bas).
-   Le trait reste, seul. PAS de prefixe de theme : il existe dans TOUS les themes. */
+/* Repere des elements poses en absolu dans la saisie. */
 .composer {
   position: relative;
-}
-/* LE RAIL : trait BLANC discret, TOUJOURS present, dans tous les themes. */
-.composer::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: rgba(var(--voile-rgb), 0.14);
-  pointer-events: none;
 }
 
 /* LA JAUGE DE CONTEXTE, SEPARATEUR ENTRE L'EN-TETE DU CHAT ET LE FIL (2026-10-10 :
@@ -3349,11 +3336,14 @@ button.chat-project-dot:disabled {
   max-width: 100% !important;
   align-self: stretch !important;
 }
+/* La saisie va d'un bord à l'autre de son panneau : dans la plupart des thèmes, c'est le champ qui
+   porte le cadre visible, et une marge ici l'écartait des deux bords. L'air autour du texte vient du
+   champ (`.composer-field`). */
 .chat-layout .composer {
   width: 100% !important;
   max-width: 100% !important;
-  padding-left: var(--s3) !important;
-  padding-right: var(--s3) !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
 }
 
 /* « + » : un carré plein à droite de la recherche, à sa hauteur. Son nom reste écrit dans le bouton,

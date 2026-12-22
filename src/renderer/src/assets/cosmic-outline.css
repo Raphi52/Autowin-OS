@@ -237,7 +237,7 @@
 .cosmic-outline .chat > .composer {
   anchor-name: --chat-saisie;
   margin-top: var(--chat-saisie-ecart);
-  border-radius: var(--container-radius-panel);
+  border-radius: inherit; /* l'arrondi du panneau, que certains thèmes changent */
   background: linear-gradient(rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.42)), var(--surface-panel);
 }
 /* LA FLECHE BASSE DE L'ASCENSEUR RESTE DANS LE PANNEAU (« la fleche de la barre de
@@ -247,12 +247,6 @@
 .cosmic-outline .chat > .chat-scroll {
   anchor-name: --chat-fil; /* bas du fil : ancre de « ↓ Dernier message » (.chat-jump-latest) */
   margin-bottom: calc(var(--container-radius-panel) / 2);
-}
-/* Le filet du haut (rail, ChatView.css) se retient hors des coins arrondis. La jauge de contexte
-   n'y est plus : elle est le separateur sous l'en-tete du chat. */
-.cosmic-outline .chat > .composer::after {
-  right: var(--container-radius-panel);
-  left: var(--container-radius-panel);
 }
 
 .cosmic-outline .chat-head {

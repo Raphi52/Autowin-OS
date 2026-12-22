@@ -1398,7 +1398,8 @@
 }
 :root[data-theme='nebuleuse-verre'] .cosmic-outline .composer-field {
   gap: 7px;
-  padding: 14px 18px 12px;
+  /* Tout l'air autour du texte est ici : `.composer`, qui porte le cadre, n'a aucune marge de côté. */
+  padding: 14px 30px 12px;
   border: 1px solid transparent; /* aucun cadre (demande du 2026-10-10) */
   border-radius: 22px;
   background: transparent; /* le degrade du bloc .composer passe a travers */
@@ -1422,15 +1423,9 @@
   background: transparent;
   box-shadow: none;
 }
-/* LE FILET DU HAUT = LA JAUGE DE CONTEXTE (ChatView.css, `.composer::after` = rail gris,
-   `.composer[data-context-level]::before` = remplissage). Le cadre exterieur n'ayant plus de
-   marge, ce filet tombait PILE sur le bord du bloc fonce : 2 px de gris peints par-dessus le
-   bord d'1 px, lu comme une double ligne (constate a la capture du 2026-10-09). Ici le BORD du
-   bloc fonce sert de rail : le rail gris en double disparait, le remplissage reste, pose sur le
-   bord, retenu hors des coins arrondis. Occupation inconnue = aucun remplissage, comme avant. */
-:root[data-theme='nebuleuse-verre'] .composer::after {
-  display: none;
-}
+/* LE FILET DU HAUT = LA JAUGE DE CONTEXTE (`.composer[data-context-level]::before` = remplissage).
+   Le BORD du bloc fonce sert de rail : le remplissage est pose dessus, retenu hors des coins
+   arrondis. Occupation inconnue = aucun remplissage. */
 :root[data-theme='nebuleuse-verre'] .composer[data-context-level]::before {
   right: 22px;
   left: 22px;

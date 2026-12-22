@@ -187,12 +187,19 @@
    rendu par contours de sonde. Ces sélecteurs les dépassent (`div.` et `> .composer-field` font le
    niveau de plus) et ne fixent que le VERTICAL : les marges latérales restent celles du thème. */
 :root .cosmic-outline div.composer[data-origine='saisie'] {
-  padding-top: 2px;
-  padding-bottom: 4px;
+  /* Le cadre touche aussi le haut et le bas de sa zone : l'air est dans le champ. */
+  padding-top: 0;
+  padding-bottom: 0;
 }
 :root .cosmic-outline .composer[data-origine='saisie'] > .composer-field {
-  padding-top: 6px;
-  padding-bottom: 4px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+/* LE CADRE COLLÉ AU PANNEAU EN PREND L'ARRONDI : la saisie va d'un bord à l'autre (ChatView.css,
+   `.chat-layout .composer`). Avec le rayon propre à chaque thème, ses coins du bas dépassaient de
+   ceux du panneau, ou y laissaient un croissant. */
+:root .cosmic-outline .chat > div.composer > .composer-field {
+  border-radius: inherit;
 }
 /* LE TRAIT AU PIED DE LA RANGÉE, LE ROND CENTRÉ DESSUS (2026-10-31 : « le chiffre du
    quota il est trop haut, il est plus centré sur la barre », puis « t'as remonté la barre au lieu de
@@ -217,14 +224,11 @@
   overflow: clip;
   overflow-clip-margin: 8px;
 }
-/* LA PLACE DE LA JAUGE SOUS LES ICÔNES. Plus de marge sous le champ ni sous le cadre :
+/* LA PLACE DE LA JAUGE SOUS LES ICÔNES. Plus de marge sous le champ :
    la rangée descend jusqu'au bord, et c'est elle qui garde 14 px sous ses boutons. Le haut du rond
    y tient sans toucher un bouton. `:has` : une saisie sans jauge garde ses marges. */
 .composer-input-row:has(> .model-quota) {
   padding-bottom: 14px;
-}
-:root .cosmic-outline div.composer[data-origine='saisie']:has(.composer-input-row > .model-quota) {
-  padding-bottom: 0;
 }
 :root
   .cosmic-outline

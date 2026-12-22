@@ -44,7 +44,7 @@ describe('barre de prompt compacte', () => {
     // La rangée garde sous ses icônes la place du rond, et descend jusqu'au bord du cadre.
     expect(extras).toMatch(/\.composer-input-row:has\(> \.model-quota\) \{\s*padding-bottom:\s*14px;/)
     expect(extras).toMatch(
-      /div\.composer\[data-origine='saisie'\]:has\(\.composer-input-row > \.model-quota\) \{\s*padding-bottom:\s*0;/
+      /\.composer-field:has\(> \.composer-input-row > \.model-quota\) \{\s*padding-bottom:\s*0;/
     )
   })
 
@@ -61,13 +61,47 @@ describe('barre de prompt compacte', () => {
       )?.[0] ?? ''
     for (const bloc of [cadre, champ]) {
       expect(bloc, 'règle de marge introuvable').not.toBe('')
-      expect(bloc).toMatch(/padding-top:\s*\d+px/)
-      expect(bloc).toMatch(/padding-bottom:\s*\d+px/)
+      expect(bloc).toMatch(/padding-top:\s*\d+(px)?;/)
+      expect(bloc).toMatch(/padding-bottom:\s*\d+(px)?;/)
       expect(bloc).not.toMatch(/padding:/)
     }
+    // Sans jauge (mosaïque), une marge sous le cadre dessinait un double trait au bas du panneau.
+    expect(cadre).toMatch(/padding-bottom:\s*0;/)
     const jauge =
       extras.match(/\.composer-input-row > \.model-quota \.model-quota-trigger \{[^}]*\}/)?.[0] ?? ''
     expect(jauge).toMatch(/padding:\s*0/)
+  })
+
+  // 2026-12-22 : « la barre où je prompte doit pas avoir d'espacement à gauche et à droite de son
+  // container ». Le champ porte le cadre visible dans la plupart des thèmes : la marge latérale de
+  // `.composer` l'écartait de 12 px des deux bords du panneau.
+  it('le cadre de la saisie va d’un bord à l’autre de son panneau', () => {
+    const colonne = lire('ChatView.css').match(/\.chat-layout \.composer \{[^}]*\}/)?.[0] ?? ''
+    expect(colonne, 'règle de la saisie introuvable').not.toBe('')
+    expect(colonne).toMatch(/padding-left:\s*0 !important/)
+    expect(colonne).toMatch(/padding-right:\s*0 !important/)
+    // Collé au bord, le cadre prend l'arrondi du panneau : sinon ses coins en dépassent ou y
+    // laissent un croissant.
+    const arrondi = 'border-radius:\\s*inherit'
+    expect(lire('..', 'assets', 'cosmic-outline.css')).toMatch(
+      new RegExp(`\\.cosmic-outline \\.chat > \\.composer \\{[^}]*${arrondi}`)
+    )
+    expect(extras).toMatch(
+      new RegExp(
+        `:root \\.cosmic-outline \\.chat > div\\.composer > \\.composer-field \\{[^}]*${arrondi}`
+      )
+    )
+  })
+
+  // 2026-12-22 : « ya une barre par-dessus, enlève-la, c'est très fin ». Reste de l'ancienne jauge de
+  // contexte, passée sous l'en-tête du chat. Les 2 px réservés au trait partent avec lui : sinon le
+  // fond de `.composer` dessine un liseré à la même place.
+  it('aucun trait au-dessus du cadre, ni la place qu’il occupait', () => {
+    for (const css of [lire('ChatView.css'), lire('..', 'assets', 'cosmic-outline.css')])
+      expect(css).not.toMatch(/\.composer::after/)
+    const cadre =
+      extras.match(/:root \.cosmic-outline div\.composer\[data-origine='saisie'\] \{[^}]*\}/)?.[0] ?? ''
+    expect(cadre).toMatch(/padding-top:\s*0;/)
   })
 
   it('le texte garde sa ligne entière, moins l’envoi', () => {
