@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { open as openAsync, rm as rmAsync, writeFile as writeFileAsync } from 'node:fs/promises'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { join, win32 } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import {
@@ -86,18 +86,17 @@ function detachedAllowed(input: SurvivableSpawnInput): boolean {
   return process.env.AUTOWIN_DETACHED_RUNS !== '0'
 }
 
-const WINDOWS_SURVIVAL_RELAY = String.raw`param(
-  [Parameter(Mandatory = $true)][string]$ExecutableB64,
-  [Parameter(Mandatory = $true)][string]$ArgumentsB64,
-  [Parameter(Mandatory = $true)][string]$JournalPathB64,
-  [Parameter(Mandatory = $true)][string]$DiagnosticPathB64,
-  [Parameter(Mandatory = $true)][string]$CompletionPathB64,
-  [Parameter(Mandatory = $true)][string]$InputPathB64,
-  [Parameter(Mandatory = $true)][uint32]$RelayPid
-)
-$ErrorActionPreference = 'Stop'
-$source = @'
-using System;
+/**
+ * LE PROGRAMME QUI LANCE L'AGENT sous Windows : fenêtre cachée, priorité réduite, et un groupe de
+ * processus que la mort du relais emporte.
+ *
+ * COMPILÉ UNE FOIS, PUIS LANCÉ TEL QUEL. Chaque agent ouvrait PowerShell, qui recompilait ce texte :
+ * les deux étapes les plus longues du lancement sur un poste chargé (22/12/2026, 8 passages :
+ * compilation 5,1 s en médiane et 15 s au pire, ouverture de PowerShell 2,8 s et 25 s au pire, sur
+ * 11 s en tout). PowerShell ne sert plus qu'au premier lancement, qui fabrique le programme, et de
+ * secours quand Windows ou l'antivirus le refuse.
+ */
+const PROGRAMME_DU_RELAIS = String.raw`using System;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -106,6 +105,9 @@ using System.Text;
 public static class AutowinHiddenRunner {
   const uint CREATE_SUSPENDED = 0x00000004;
   const uint CREATE_NO_WINDOW = 0x08000000;
+  // Tests et builds d'agents saturent le poste : a priorite egale, la fenetre de l'app attendait son
+  // tour derriere eux. Windows transmet cette classe reduite a tout ce que l'agent lance.
+  const uint BELOW_NORMAL_PRIORITY_CLASS = 0x00004000;
   const uint STARTF_USESTDHANDLES = 0x00000100;
   const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
   const int JobObjectExtendedLimitInformation = 9;
@@ -205,7 +207,7 @@ public static class AutowinHiddenRunner {
       startup.hStdError = InheritableHandle(diagnostic.SafeFileHandle.DangerousGetHandle());
       PROCESS_INFORMATION child;
       if (!CreateProcessW(executable, command, IntPtr.Zero, IntPtr.Zero, true,
-        CREATE_NO_WINDOW | CREATE_SUSPENDED, IntPtr.Zero, cwd, ref startup, out child)) {
+        CREATE_NO_WINDOW | CREATE_SUSPENDED | BELOW_NORMAL_PRIORITY_CLASS, IntPtr.Zero, cwd, ref startup, out child)) {
         CloseHandle(startup.hStdInput); CloseHandle(startup.hStdOutput); CloseHandle(startup.hStdError);
         CloseHandle(job); throw new Win32Exception(Marshal.GetLastWin32Error());
     }
@@ -231,34 +233,68 @@ public static class AutowinHiddenRunner {
       } finally { CloseHandle(child.hThread); CloseHandle(child.hProcess); CloseHandle(job); }
       }
   }
-}
-'@
-Add-Type -TypeDefinition $source
-$executable = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($ExecutableB64))
-$argumentsJson = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($ArgumentsB64))
-$journalPath = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($JournalPathB64))
-$diagnosticPath = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($DiagnosticPathB64))
-$completionPath = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($CompletionPathB64))
-$inputPath = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($InputPathB64))
-[string[]]$childArguments = @((ConvertFrom-Json $argumentsJson) | ForEach-Object { [string]$_ })
-try {
-  $childExitCode = [AutowinHiddenRunner]::Run($executable, $childArguments, (Get-Location).Path, $inputPath, $journalPath, $diagnosticPath, $RelayPid)
-  $marker = '{"type":"autowin.survivable-exit","exit_code":' + [string]$childExitCode + '}'
-  $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-  [IO.File]::WriteAllText($completionPath, $marker, $utf8NoBom)
-  exit $childExitCode
-} finally {
-  Remove-Item -LiteralPath $inputPath -Force -ErrorAction SilentlyContinue
+
+  static string Decode(string value) { return Encoding.UTF8.GetString(Convert.FromBase64String(value)); }
+
+  // Arguments : numero du relais, puis en base64 programme, arguments (chacun suivi d'un octet nul),
+  // journal, diagnostic, preuve de sortie, entree.
+  public static int Main(string[] values) {
+    string inputPath = null;
+    try {
+      inputPath = Decode(values[6]);
+      string joined = Decode(values[2]);
+      string[] args = joined.Length == 0 ? new string[0] : joined.Substring(0, joined.Length - 1).Split('\0');
+      int exitCode = Run(Decode(values[1]), args, Environment.CurrentDirectory, inputPath, Decode(values[3]), Decode(values[4]), uint.Parse(values[0]));
+      File.WriteAllText(Decode(values[5]), "{\"type\":\"autowin.survivable-exit\",\"exit_code\":" + exitCode + "}", new UTF8Encoding(false));
+      return exitCode;
+    } catch (Exception error) {
+      Console.Error.WriteLine(error);
+      return 1;
+    } finally {
+      try { if (inputPath != null) File.Delete(inputPath); } catch (Exception) { }
+    }
+  }
 }
 `
 
+const WINDOWS_SURVIVAL_RELAY = String.raw`param(
+  [Parameter(Mandatory = $true)][string]$ProgrammeB64,
+  [Parameter(Mandatory = $true)][uint32]$RelayPid,
+  [Parameter(Mandatory = $true)][string]$ArgumentsB64
+)
+$ErrorActionPreference = 'Stop'
+$source = @'
+${PROGRAMME_DU_RELAIS}'@
+$programme = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($ProgrammeB64))
+$pret = $false
+$present = [IO.File]::Exists($programme)
+if ($present) {
+  try { [void][Reflection.Assembly]::LoadFrom($programme); $pret = $true }
+  catch { Remove-Item -LiteralPath $programme -Force -ErrorAction SilentlyContinue }
+}
+if (-not $pret) {
+  # Un nom a soi, puis un deplacement d'un bloc : deux agents lances ensemble ne voient jamais un
+  # programme a moitie ecrit, et le second trouve la place prise.
+  $brouillon = "$programme.$PID.exe"
+  try {
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($programme))
+    Add-Type -TypeDefinition $source -OutputAssembly $brouillon -OutputType ConsoleApplication
+    [IO.File]::Move($brouillon, $programme)
+  } catch { } finally { Remove-Item -LiteralPath $brouillon -Force -ErrorAction SilentlyContinue }
+  # .NET retient l'echec d'un chemin : un programme abime puis refait ne se relit pas dans ce processus.
+  if (-not $present) { try { [void][Reflection.Assembly]::LoadFrom($programme); $pret = $true } catch { } }
+}
+if (-not $pret) { Add-Type -TypeDefinition $source }
+[string[]]$valeurs = @([string]$RelayPid) + $ArgumentsB64.Split(',')
+exit [AutowinHiddenRunner]::Main($valeurs)
+`
+
 const WINDOWS_SURVIVAL_NODE_RELAY = String.raw`const { spawn } = require('node:child_process')
-const { closeSync, openSync } = require('node:fs')
-const powershellArgs = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8'))
+const { closeSync, existsSync, openSync } = require('node:fs')
+const lancement = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8'))
 const journalPath = Buffer.from(process.argv[3], 'base64').toString('utf8')
 const diagnosticPath = Buffer.from(process.argv[4], 'base64').toString('utf8')
 const electronRunAsNode = process.argv[5]
-powershellArgs.push('-RelayPid', String(process.pid))
 const childEnv = { ...process.env }
 // Le relais pose ELECTRON_RUN_AS_NODE pour son propre démarrage : ne le transmettre au processus
 // cible que si l'appelant l'a explicitement demandé (ex. relais Node lancé via l'exécutable Electron).
@@ -266,14 +302,30 @@ if (electronRunAsNode === undefined) delete childEnv.ELECTRON_RUN_AS_NODE
 else childEnv.ELECTRON_RUN_AS_NODE = electronRunAsNode
 const journalFd = openSync(journalPath, 'a')
 const diagnosticFd = openSync(diagnosticPath, 'a')
-const child = spawn('powershell.exe', powershellArgs, {
-  shell: false,
-  windowsHide: true,
-  stdio: ['ignore', journalFd, diagnosticFd],
-  env: childEnv
-})
-child.once('error', () => { closeSync(journalFd); closeSync(diagnosticFd); process.exit(1) })
-child.once('exit', (code) => { closeSync(journalFd); closeSync(diagnosticFd); process.exit(code == null ? 1 : code) })
+const finir = (code) => { closeSync(journalFd); closeSync(diagnosticFd); process.exit(code == null ? 1 : code) }
+const lancer = (programme, args, siRefuse) => {
+  let child
+  try {
+    child = spawn(programme, args, {
+      shell: false,
+      windowsHide: true,
+      stdio: ['ignore', journalFd, diagnosticFd],
+      env: childEnv
+    })
+  } catch { siRefuse(); return }
+  child.once('error', siRefuse)
+  child.once('exit', finir)
+}
+const relais = String(process.pid)
+// Programme absent (premier lancement) ou refuse par Windows : PowerShell le fabrique et prend le relais.
+const parPowershell = () => lancer('powershell.exe', [
+  '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', lancement.script,
+  '-ProgrammeB64', Buffer.from(lancement.programme, 'utf8').toString('base64'),
+  '-RelayPid', relais,
+  '-ArgumentsB64', lancement.valeurs.join(',')
+], () => finir(1))
+if (existsSync(lancement.programme)) lancer(lancement.programme, [relais, ...lancement.valeurs], parPowershell)
+else parPowershell()
 `
 
 export function usesWindowsSurvivalRelay(platform: NodeJS.Platform = process.platform): boolean {
@@ -361,14 +413,24 @@ function ecrireScriptRelaisSiAbsent(chemin: string, contenu: string): void {
   }
 }
 
-function windowsSurvivalRelayPaths(root: string): { powershell: string; node: string } {
+/** Le nom porte l'empreinte du texte compilé : un texte changé fabrique un autre programme. */
+export const NOM_DU_PROGRAMME = `autowin-relais-${createHash('sha256').update(PROGRAMME_DU_RELAIS, 'utf8').digest('hex').slice(0, 16)}.exe`
+
+function windowsSurvivalRelayPaths(root: string): {
+  powershell: string
+  node: string
+  programme: string
+} {
   const runtime = join(root, '.runtime')
   mkdirSync(runtime, { recursive: true })
-  const powershell = join(runtime, 'windows-survivable-runner-v12.ps1')
-  const node = join(runtime, 'windows-survivable-relay-v4.cjs')
+  const powershell = join(runtime, 'windows-survivable-runner-v13.ps1')
+  const node = join(runtime, 'windows-survivable-relay-v5.cjs')
   ecrireScriptRelaisSiAbsent(powershell, WINDOWS_SURVIVAL_RELAY)
   ecrireScriptRelaisSiAbsent(node, WINDOWS_SURVIVAL_NODE_RELAY)
-  return { powershell, node }
+  // AUTOWIN_RELAIS_PROGRAMMES : la suite de tests ouvre une racine neuve par test ; sans dossier
+  // commun, chacun referait la compilation que ce programme évite.
+  const programme = join(process.env.AUTOWIN_RELAIS_PROGRAMMES || runtime, NOM_DU_PROGRAMME)
+  return { powershell, node, programme }
 }
 
 export interface InvocationSurvivable {
@@ -448,35 +510,28 @@ function invocationRelais(
 ): InvocationSurvivable {
   const completionPath = survivableExitPath(journalPath)
   const relayPaths = windowsSurvivalRelayPaths(journalRoot)
-  const powershellArgs = [
-    '-NoLogo',
-    '-NoProfile',
-    '-NonInteractive',
-    '-ExecutionPolicy',
-    'Bypass',
-    '-File',
-    relayPaths.powershell,
-    '-ExecutableB64',
-    Buffer.from(bin, 'utf8').toString('base64'),
-    '-ArgumentsB64',
-    Buffer.from(JSON.stringify(args), 'utf8').toString('base64'),
-    '-JournalPathB64',
-    Buffer.from(journalPath, 'utf8').toString('base64'),
-    '-DiagnosticPathB64',
-    Buffer.from(diagnosticPath, 'utf8').toString('base64'),
-    '-CompletionPathB64',
-    Buffer.from(completionPath, 'utf8').toString('base64'),
-    '-InputPathB64',
-    Buffer.from(inputPath, 'utf8').toString('base64')
-  ]
+  const enBase64 = (texte: string): string => Buffer.from(texte, 'utf8').toString('base64')
+  // Même ordre que `Main` du programme. Un argument ne peut pas contenir d'octet nul.
+  const lancement = {
+    programme: relayPaths.programme,
+    script: relayPaths.powershell,
+    valeurs: [
+      bin,
+      args.map((argument) => `${argument}\0`).join(''),
+      journalPath,
+      diagnosticPath,
+      completionPath,
+      inputPath
+    ].map(enBase64)
+  }
   return {
     // Jamais l'exe de dev en dev : il tient node_modules/electron (voir runtimeDuRelais).
     bin: runtimeRelaisCourant(),
     args: [
       relayPaths.node,
-      Buffer.from(JSON.stringify(powershellArgs), 'utf8').toString('base64'),
-      Buffer.from(journalPath, 'utf8').toString('base64'),
-      Buffer.from(diagnosticPath, 'utf8').toString('base64'),
+      enBase64(JSON.stringify(lancement)),
+      enBase64(journalPath),
+      enBase64(diagnosticPath),
       ...(baseEnv.ELECTRON_RUN_AS_NODE !== undefined ? [baseEnv.ELECTRON_RUN_AS_NODE] : [])
     ],
     env: { ...baseEnv, ELECTRON_RUN_AS_NODE: '1' },

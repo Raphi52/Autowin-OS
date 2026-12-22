@@ -906,7 +906,8 @@ describe('agy', () => {
       else process.env.AUTOWIN_RUN_JOURNAL_ROOT = ancienRoot
       if (ancienDetached === undefined) delete process.env.AUTOWIN_DETACHED_RUNS
       else process.env.AUTOWIN_DETACHED_RUNS = ancienDetached
-      rmSync(racine, { recursive: true, force: true })
+      // Le relais écrit sa preuve de sortie ici juste après la réponse : le ménage lui laisse le temps.
+      rmSync(racine, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     }
   }, 15_000)
 

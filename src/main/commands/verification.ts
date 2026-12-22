@@ -3,6 +3,7 @@
 // Les membres du bus lus ici sont publics et marqués @internal : ce module fait partie du bus.
 import type { AppCommandBus } from './commands'
 import { existsSync } from 'node:fs'
+import { constants, setPriority } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { suivreArbre, tuerArbreSansAttendre } from '../verify/verify-extinction'
@@ -387,6 +388,19 @@ export async function runRelatedVerifyAt(
 }
 
 /**
+ * Une suite de tests occupe tous les coeurs : a priorite egale, la fenetre attendrait son tour derriere
+ * elle. Windows transmet cette priorite reduite a tout ce que la commande lance.
+ */
+function passerDerriereLaFenetre(pid: number | undefined): void {
+  if (pid === undefined) return
+  try {
+    setPriority(pid, constants.priority.PRIORITY_BELOW_NORMAL)
+  } catch {
+    // Commande deja finie : elle n'occupe plus rien.
+  }
+}
+
+/**
  * ANNULATION -- `signal` est le SECOND declencheur de mise a mort, a cote de l'horloge.
  *
  * Defaut mesure le 2026-09-09 : un `dotnet run` sur une application a fenetre ne rend
@@ -444,6 +458,7 @@ export async function spawnVerify(
             env
           })
         : spawn(file, rest, { shell: false, cwd, env })
+    passerDerriereLaFenetre(child.pid)
     /*
      * L'arbre est SUIVI tant qu'il vit : si ce process s'arrete avant que l'horloge ci-dessous
      * ne tire, c'est la seule chose qui l'eteindra (defaut mesure le 2026-08-26 : trois chaines

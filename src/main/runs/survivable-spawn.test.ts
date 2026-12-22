@@ -1,13 +1,34 @@
-import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { spawn } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
+import { constants, getPriority, setPriority, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { build } from 'esbuild'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { stdoutJournalPath, survivableExitCode } from './stdout-journal'
-import { spawnSurvivable, usesWindowsSurvivalRelay } from './survivable-spawn'
+import { NOM_DU_PROGRAMME, spawnSurvivable, usesWindowsSurvivalRelay } from './survivable-spawn'
 
 /** Vrais processus : c'est la SURVIE qu'on veut prouver, pas notre idée de la survie. */
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
+
+// Le tout premier lancement fabrique le programme du relais : une fois par poste, hors des délais que
+// ces tests mesurent, comme dans l'app où un seul agent le paie.
+beforeAll(async () => {
+  if (process.platform !== 'win32') return
+  const racine = mkdtempSync(join(tmpdir(), 'autowin-survivable-'))
+  const run = spawnSurvivable({ bin: process.execPath, args: ['-e', ''], journalRoot: racine })
+  await waitForClose(run.child)
+  run.release()
+  await run.journalRange
+  rmSync(racine, { recursive: true, force: true })
+}, 120_000)
 
 const dirs: string[] = []
 afterEach(() => {
@@ -87,6 +108,97 @@ describe('lancement survivable — la sortie n’est pas perdue avec l’app', (
     })
     run.release()
     expect(JSON.parse(lines[0])).toEqual({ fil: 'conv-88', relais: null })
+  })
+
+  it.runIf(process.platform === 'win32')(
+    'l’agent et ce qu’il lance passent derrière la fenêtre de l’app',
+    async () => {
+      const root = tempRoot()
+      const lecteur = join(root, 'priorite.cjs')
+      writeFileSync(
+        lecteur,
+        [
+          "const { getPriority } = require('node:os')",
+          "const { execFileSync } = require('node:child_process')",
+          'const lire = \'process.stdout.write(String(require("node:os").getPriority()))\'',
+          "const enfant = Number(execFileSync(process.execPath, ['-e', lire], { windowsHide: true }))",
+          "process.stdout.write(JSON.stringify({ agent: getPriority(), enfant }) + '\\n')"
+        ].join('\n')
+      )
+      // Suite lancée par un agent : sa priorité réduite s'hériterait, et le test passerait à vide.
+      const avant = getPriority()
+      setPriority(constants.priority.PRIORITY_NORMAL)
+      const lines: string[] = []
+      try {
+        const run = spawnSurvivable({
+          bin: process.execPath,
+          args: [lecteur],
+          journalRoot: root,
+          runId: 'run-priorite'
+        })
+        await run.tail((line) => lines.push(line), {
+          isComplete: () => run.child.exitCode !== null,
+          pollMs: 20
+        })
+        run.release()
+      } finally {
+        setPriority(avant)
+      }
+      const reduite = constants.priority.PRIORITY_BELOW_NORMAL
+      expect(JSON.parse(lines[0])).toEqual({ agent: reduite, enfant: reduite })
+    }
+  )
+
+  describe.runIf(process.platform === 'win32')('le programme du relais', () => {
+    /**
+     * Chaque agent ouvrait PowerShell, qui recompilait ce programme : les deux étapes les plus
+     * longues du lancement sur un poste chargé (mesure du 22/12/2026).
+     */
+    const lancer = async (root: string, env: NodeJS.ProcessEnv = process.env): Promise<string> => {
+      const lignes: string[] = []
+      const run = spawnSurvivable({
+        bin: process.execPath,
+        args: ['-e', "process.stdout.write(JSON.stringify({ lance: true }) + '\\n')"],
+        journalRoot: root,
+        env
+      })
+      await run.tail((ligne) => lignes.push(ligne), {
+        isComplete: () => run.child.exitCode !== null,
+        pollMs: 20
+      })
+      run.release()
+      return lignes.join('')
+    }
+
+    afterEach(() => vi.unstubAllEnvs())
+
+    it('est fabriqué une fois : le lancement suivant n’ouvre plus PowerShell', async () => {
+      const root = tempRoot()
+      vi.stubEnv('AUTOWIN_RELAIS_PROGRAMMES', join(root, 'programmes'))
+      expect(await lancer(root)).toBe('{"lance":true}')
+      expect(readdirSync(join(root, 'programmes'))).toEqual([NOM_DU_PROGRAMME])
+      // PowerShell ne se trouve que par le PATH : sans lui, seul le programme gardé peut lancer l'agent.
+      const sansPowershell: NodeJS.ProcessEnv = Object.fromEntries(
+        Object.entries(process.env).filter(([nom]) => nom.toUpperCase() !== 'PATH')
+      )
+      sansPowershell.PATH = join(root, 'dossier-absent')
+      expect(await lancer(root, sansPowershell)).toBe('{"lance":true}')
+    })
+
+    it('abîmé, il n’empêche pas l’agent de partir et se refait tout seul', async () => {
+      const root = tempRoot()
+      const dossier = join(root, 'programmes')
+      mkdirSync(dossier)
+      const fichier = join(dossier, NOM_DU_PROGRAMME)
+      writeFileSync(fichier, 'illisible')
+      vi.stubEnv('AUTOWIN_RELAIS_PROGRAMMES', dossier)
+      const refait = (): boolean => existsSync(fichier) && readFileSync(fichier).length > 1000
+      // L'antivirus peut tenir le fichier abîmé le temps d'un lancement : l'agent part, et c'est le
+      // lancement suivant qui le remplace.
+      for (let essai = 0; essai < 3 && !refait(); essai += 1)
+        expect(await lancer(root)).toBe('{"lance":true}')
+      expect(refait()).toBe(true)
+    })
   })
 
   it('conserve ELECTRON_RUN_AS_NODE et stdin quand l’appelant le demande explicitement', async () => {
@@ -219,7 +331,22 @@ process.stdout.write('RESULTAT PROVIDER\\n')
 
   it('LE CAS QUI COMPTE : le parent est TUÉ, l’enfant continue d’écrire', async () => {
     const root = tempRoot()
-    const writer = slowWriter(root, 8, 150)
+    // L'agent écrit une ligne, puis ATTEND la mort du parent pour écrire les autres. Un agent qui
+    // écrit à son rythme finissait parfois avant que le test, freiné par un poste chargé, tue le parent.
+    const parentMort = join(root, 'parent-mort')
+    const writer = join(root, 'writer.mjs')
+    writeFileSync(
+      writer,
+      `import { existsSync } from 'node:fs'
+const ecrire = (n) => process.stdout.write(JSON.stringify({ n }) + '\\n')
+ecrire(1)
+const attente = setInterval(() => {
+  if (!existsSync(process.argv[2])) return
+  clearInterval(attente)
+  for (let n = 2; n <= 8; n += 1) ecrire(n)
+}, 50)
+`
+    )
 
     // Un parent JETABLE, exécutant le VRAI code, lance l'enfant puis se fait tuer net. Sans
     // `detached` + journal, l'enfant partirait avec lui (ou écrirait dans un pipe mort) et le
@@ -232,7 +359,7 @@ process.stdout.write('RESULTAT PROVIDER\\n')
       )}
 const run = spawnSurvivable({
   bin: process.argv[2],
-  args: [process.argv[3]],
+  args: [process.argv[3], process.argv[5]],
   journalRoot: process.argv[4],
   runId: 'run-orphelin'
 })
@@ -241,17 +368,20 @@ setInterval(() => {}, 1000) // reste vivant jusqu'a ce qu'on le tue
 `
     )
     const parentJs = join(root, 'parent.mjs')
-    execFileSync(
-      'npx',
-      ['esbuild', parentTs, '--bundle', '--platform=node', '--format=esm', `--outfile=${parentJs}`],
-      { cwd: process.cwd(), shell: true, stdio: 'ignore' }
-    )
+    await build({
+      entryPoints: [parentTs],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: parentJs,
+      logLevel: 'silent'
+    })
 
     // Le chemin du journal est DETERMINISTE (racine + runId) : inutile de dependre de la sortie du
     // parent, qu'on va justement tuer.
     const path = stdoutJournalPath(root, 'run-orphelin')
 
-    const parent = spawn(process.execPath, [parentJs, process.execPath, writer, root], {
+    const parent = spawn(process.execPath, [parentJs, process.execPath, writer, root, parentMort], {
       stdio: 'ignore'
     })
 
@@ -274,8 +404,8 @@ setInterval(() => {}, 1000) // reste vivant jusqu'a ce qu'on le tue
     expect(
       await waitUntil(() => parent.exitCode !== null || parent.signalCode !== null, 10_000)
     ).toBe(true)
-    const auMomentDuKill = lu()
-    expect(auMomentDuKill).not.toContain('"n":8') // il restait du travail a faire
+    expect(lu().trim()).toBe('{"n":1}') // il restait du travail a faire
+    writeFileSync(parentMort, '')
 
     // Parent mort. L'enfant doit AVOIR CONTINUE jusqu'au bout, dans le journal.
     expect(await waitUntil(() => lu().includes('"n":8'), 40_000)).toBe(true)

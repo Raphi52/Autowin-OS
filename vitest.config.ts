@@ -177,7 +177,10 @@ export default defineConfig({
       // NEUTRE, pour que la suite rende le meme resultat avec ou sans dossier `entreprise/`.
       AUTOWIN_IDENTITE_ENTREPRISE: '{}',
       // Voir `RACINE_DONNEES_TESTS` : aucun test n'écrit plus dans le %APPDATA% réel.
-      APPDATA: RACINE_DONNEES_TESTS
+      APPDATA: RACINE_DONNEES_TESTS,
+      // Le programme qui lance les agents (survivable-spawn.ts) se compile une fois par racine de
+      // journaux. Chaque test ouvre la sienne : sans dossier commun, chacun referait la compilation.
+      AUTOWIN_RELAIS_PROGRAMMES: join(RACINE_DONNEES_TESTS, 'programmes-du-relais')
     },
     /**
      * RANGEMENT DES DOSSIERS TEMPORAIRES, en fin de suite.

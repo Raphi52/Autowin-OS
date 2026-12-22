@@ -15,6 +15,8 @@ import {
  * n'apparaît à l'écran.
  */
 const SONDE = `const { getPriority, setPriority } = require('node:os')
+// Un agent lance la suite en priorité réduite, dont la page hériterait.
+setPriority(process.pid, 0)
 app.whenReady().then(async () => {
   let releve
   try {

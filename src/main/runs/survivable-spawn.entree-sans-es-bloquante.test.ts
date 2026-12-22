@@ -74,10 +74,9 @@ describe('backgroundSurvivalInvocationAsync — message écrit sans E/S bloquant
       // Le détecteur n'est pas aveugle : il voit l'écriture BLOQUANTE de la version synchrone, et
       // celle-là seule.
       expect(ecrituresSynchronesDuStdin().map(([chemin]) => chemin)).toEqual([sync.inputPath])
-      // Le chemin du .stdin voyage dans les arguments PowerShell encodés (2e argument du relais).
-      const powershellArgs = JSON.parse(Buffer.from(async.args[1], 'base64').toString('utf8'))
-      const entree = powershellArgs[powershellArgs.indexOf('-InputPathB64') + 1]
-      expect(Buffer.from(entree, 'base64').toString('utf8')).toBe(async.inputPath)
+      // Le chemin du .stdin voyage dans les valeurs encodées du lancement (2e argument du relais).
+      const lancement = JSON.parse(Buffer.from(async.args[1], 'base64').toString('utf8'))
+      expect(Buffer.from(lancement.valeurs.at(-1), 'base64').toString('utf8')).toBe(async.inputPath)
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }
