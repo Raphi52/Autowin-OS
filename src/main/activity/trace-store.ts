@@ -14,7 +14,12 @@ import {
   writeFileSync,
   writeSync
 } from 'node:fs'
-import { mkdir as mkdirAsync, stat as statAsync, unlink as unlinkAsync } from 'node:fs/promises'
+import {
+  mkdir as mkdirAsync,
+  open as ouvrirAsync,
+  stat as statAsync,
+  unlink as unlinkAsync
+} from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { assertTraceEvent, type TraceEventV1 } from './trace-event'
@@ -151,6 +156,26 @@ function withSequenceLock<T>(root: string, conversationId: string, action: () =>
   }
 }
 
+/** Ce qui est deja lu d'une trace : jusqu'a quel octet, et les evenements qui en sortent. */
+interface CurseurDeLecture {
+  offset: number
+  mtimeMs: number
+  ligne: number
+  events: TraceEventV1[]
+}
+
+/** D'ou reprendre la lecture : le fichier raccourci, ou reecrit a taille egale, se relit en entier. */
+function repriseDeLecture(
+  precedent: CurseurDeLecture | undefined,
+  stats: { size: number; mtimeMs: number }
+): CurseurDeLecture {
+  return precedent &&
+    stats.size >= precedent.offset &&
+    (stats.size > precedent.offset || stats.mtimeMs === precedent.mtimeMs)
+    ? precedent
+    : { offset: 0, mtimeMs: 0, ligne: 0, events: [] }
+}
+
 /** `fs.open` en promesse : un descripteur NUMÉRIQUE, comme `openSync` (jamais un FileHandle, que le
  *  ramasse-miettes refermerait derrière un `closeSync` déjà fait sur le même numéro). */
 const ouvrirDescripteurAsync = promisify(ouvrirDescripteur)
@@ -201,14 +226,8 @@ export class TraceStore {
   >()
   /** Nombre de lectures REELLES du compteur — sonde de cout, lue par les tests. */
   counterReads = 0
-  private readonly readCursorsStrict = new Map<
-    string,
-    { offset: number; mtimeMs: number; ligne: number; events: TraceEventV1[] }
-  >()
-  private readonly readCursorsVue = new Map<
-    string,
-    { offset: number; mtimeMs: number; ligne: number; events: TraceEventV1[] }
-  >()
+  private readonly readCursorsStrict = new Map<string, CurseurDeLecture>()
+  private readonly readCursorsVue = new Map<string, CurseurDeLecture>()
   private scannedReadBytes = 0
 
   constructor(private readonly root: string) {}
@@ -488,22 +507,59 @@ export class TraceStore {
       return []
     }
     const stats = statSync(path)
-    const precedent = cache.get(conversationId)
-    const reprise =
-      precedent &&
-      stats.size >= precedent.offset &&
-      (stats.size > precedent.offset || stats.mtimeMs === precedent.mtimeMs)
-        ? precedent
-        : { offset: 0, mtimeMs: 0, ligne: 0, events: [] as TraceEventV1[] }
+    const reprise = repriseDeLecture(cache.get(conversationId), stats)
 
-    if (precedent === reprise && stats.size === precedent.offset) {
+    if (reprise.offset > 0 && stats.size === reprise.offset) {
       // Re-insere pour marquer l'usage recent : Map preserve l'ordre d'insertion (eviction LRU).
       cache.delete(conversationId)
-      cache.set(conversationId, precedent)
-      return [...precedent.events].sort((a, b) => a.sequence - b.sequence)
+      cache.set(conversationId, reprise)
+      return [...reprise.events].sort((a, b) => a.sequence - b.sequence)
     }
 
     const suffixe = this.lireSuffixe(path, reprise.offset, stats.size)
+    return this.integrerSuffixe(conversationId, strict, reprise, stats.mtimeMs, suffixe)
+  }
+
+  /**
+   * LIT LA TRACE D'UN FIL HORS DU FIL DE LA FENETRE, pour que la lecture synchrone qui suit n'ait plus
+   * rien a ouvrir : elle garde sa verification (taille, date) et ne relit que ce qui s'est ecrit entre
+   * les deux. Prepare aussi le prochain numero (`nextSequence`). A attendre par tout appelant
+   * asynchrone. Ne rejette jamais : absente ou corrompue, la trace est jugee par la lecture d'apres.
+   */
+  async lireDAvance(conversationId: string): Promise<void> {
+    try {
+      const path = this.path(conversationId)
+      const stats = await statAsync(path)
+      const precedent = this.readCursorsStrict.get(conversationId)
+      const reprise = repriseDeLecture(precedent, stats)
+      if (stats.size > reprise.offset) {
+        const suffixe = await this.lireSuffixeSansBloquer(path, reprise.offset, stats.size)
+        // Une lecture synchrone est passee pendant l'attente : la sienne est plus fraiche.
+        if (this.readCursorsStrict.get(conversationId) !== precedent) return
+        this.integrerSuffixe(conversationId, true, reprise, stats.mtimeMs, suffixe)
+      }
+      const lu = this.readCursorsStrict.get(conversationId)
+      const curseur = this.sequenceCursors.get(conversationId)
+      if (!lu || (curseur && curseur.offset >= lu.offset)) return
+      this.sequenceCursors.set(conversationId, {
+        offset: lu.offset,
+        mtimeMs: lu.mtimeMs,
+        lastSequence: lu.events.reduce((max, e) => Math.max(max, e.sequence), -1)
+      })
+    } catch {
+      // La lecture synchrone qui suit rendra le meme verdict, avec son erreur.
+    }
+  }
+
+  /** Ajoute au cache de relecture les lignes d'un suffixe, et rend toute la trace. */
+  private integrerSuffixe(
+    conversationId: string,
+    strict: boolean,
+    reprise: CurseurDeLecture,
+    mtimeMs: number,
+    suffixe: Buffer
+  ): TraceEventV1[] {
+    const cache = strict ? this.readCursorsStrict : this.readCursorsVue
     const completeBytes = suffixe.lastIndexOf(0x0a) + 1
     const lignesCompletes = suffixe.subarray(0, completeBytes).toString('utf8').split('\n')
     const reste = suffixe.subarray(completeBytes).toString('utf8')
@@ -535,7 +591,7 @@ export class TraceStore {
     }
 
     cache.delete(conversationId)
-    cache.set(conversationId, { offset, mtimeMs: stats.mtimeMs, ligne, events })
+    cache.set(conversationId, { offset, mtimeMs, ligne, events })
     while (cache.size > CACHE_RELECTURE_MAX) cache.delete(cache.keys().next().value as string)
     return [...events].sort((a, b) => a.sequence - b.sequence)
   }
@@ -572,6 +628,28 @@ export class TraceStore {
       }
     } finally {
       closeSync(descriptor)
+    }
+    this.scannedReadBytes += lus
+    return tampon.subarray(0, lus)
+  }
+
+  /** `lireSuffixe` sans tenir la boucle d'evenements. */
+  private async lireSuffixeSansBloquer(
+    path: string,
+    offset: number,
+    size: number
+  ): Promise<Buffer> {
+    const tampon = Buffer.allocUnsafe(size - offset)
+    const fichier = await ouvrirAsync(path, 'r')
+    let lus = 0
+    try {
+      while (lus < tampon.length) {
+        const { bytesRead } = await fichier.read(tampon, lus, tampon.length - lus, offset + lus)
+        if (bytesRead === 0) break
+        lus += bytesRead
+      }
+    } finally {
+      await fichier.close()
     }
     this.scannedReadBytes += lus
     return tampon.subarray(0, lus)

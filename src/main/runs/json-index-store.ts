@@ -1,6 +1,7 @@
+import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ensureAutowinAppData } from '../app/app-data'
-import { deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
+import { depotEnCours, deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
 
 /**
  * LE MEME INDEX JSON SUR DISQUE, ecrit une seule fois.
@@ -18,6 +19,66 @@ import { deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
  * a moitie valide inviterait a s'appuyer sur une donnee douteuse, alors que le repli est toujours
  * correct.
  */
+interface CopieEnMemoire {
+  /** `undefined` = pas de fichier. */
+  texte: string | undefined
+  /** Taille et date du fichier dont vient `texte` ; `null` tant qu'elles ne sont pas relevées. */
+  empreinte: string | null
+  verification?: Promise<void>
+}
+
+/**
+ * LE FICHIER GARDÉ EN MÉMOIRE. Chaque message et chaque échec d'outil relisait l'index entier en
+ * bloquant : 42,7 s de fenêtre figée en deux jours, disque saturé. L'app est la seule à l'écrire ; une
+ * modification venue d'ailleurs est vue quand même, à la lecture qui suit une vérification faite hors du
+ * fil de la fenêtre.
+ */
+const enMemoire = new Map<string, CopieEnMemoire>()
+const ABSENT = 'absent'
+
+const releverEmpreinte = (chemin: string): Promise<string> =>
+  stat(chemin).then(
+    ({ size, mtimeMs }) => `${size}:${mtimeMs}`,
+    (erreur: NodeJS.ErrnoException) => {
+      if (erreur.code === 'ENOENT') return ABSENT
+      throw erreur
+    }
+  )
+
+/** Rejette si le fichier est là mais illisible (tenu un instant) : la copie en mémoire reste la bonne. */
+async function verifier(chemin: string, copie: CopieEnMemoire): Promise<void> {
+  const empreinte = await releverEmpreinte(chemin)
+  if (empreinte === copie.empreinte) return
+  const texte = empreinte === ABSENT ? undefined : await readFile(chemin, 'utf8')
+  // Une écriture de l'app est partie ou s'est posée entre-temps : c'est elle qui fait foi.
+  if (enMemoire.get(chemin) !== copie || depotEnCours(chemin) !== undefined) return
+  copie.texte = texte
+  copie.empreinte = empreinte
+}
+
+function lireLeTexte(chemin: string): string | undefined {
+  const depose = depotEnCours(chemin)
+  if (depose !== undefined) return depose ?? undefined
+  let copie = enMemoire.get(chemin)
+  if (!copie) {
+    copie = { texte: relireFichier(chemin), empreinte: null }
+    enMemoire.set(chemin, copie)
+  }
+  const { texte } = copie
+  const connue = copie
+  copie.verification ??= verifier(chemin, copie)
+    .catch(() => undefined)
+    .finally(() => {
+      connue.verification = undefined
+    })
+  return texte
+}
+
+function deposer(chemin: string, texte: string | null): void {
+  enMemoire.set(chemin, { texte: texte ?? undefined, empreinte: null })
+  deposerFichier(chemin, texte)
+}
+
 export interface IndexStore<V> {
   /** Chemin du fichier d'index sous la racine donnee. */
   chemin(base?: string): string
@@ -41,7 +102,7 @@ export function creerIndexStore<V>(
   const lire = (base = ensureAutowinAppData()): Record<string, V> => {
     let brut: unknown
     try {
-      const texte = relireFichier(chemin(base))
+      const texte = lireLeTexte(chemin(base))
       if (texte === undefined) return {}
       brut = JSON.parse(texte)
     } catch {
@@ -54,7 +115,7 @@ export function creerIndexStore<V>(
   }
 
   const ecrire = (index: Record<string, V>, base = ensureAutowinAppData()): void => {
-    deposerFichier(chemin(base), `${JSON.stringify(index, null, 1)}\n`)
+    deposer(chemin(base), `${JSON.stringify(index, null, 1)}\n`)
   }
 
   const oublier = (cle: string, base = ensureAutowinAppData()): void => {
@@ -62,7 +123,7 @@ export function creerIndexStore<V>(
     if (!(cle in index)) return
     delete index[cle]
     if (Object.keys(index).length === 0) {
-      deposerFichier(chemin(base), null)
+      deposer(chemin(base), null)
       return
     }
     ecrire(index, base)

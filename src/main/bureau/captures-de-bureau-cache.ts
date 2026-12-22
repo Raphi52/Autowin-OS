@@ -11,6 +11,7 @@
  *   (scripts/bureau-cache-registre.mjs), lu ici.
  */
 import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -40,12 +41,19 @@ export function cheminComparable(chemin: string): string {
 
 /** Chemins notés par les scripts de capture. Journal absent ou ligne abîmée : rien. */
 export function capturesNotees(registre = dossierRegistre()): Set<string> {
-  let texte = ''
   try {
-    texte = readFileSync(join(registre, JOURNAL_CAPTURES), 'utf8')
+    return cheminsNotes(readFileSync(join(registre, JOURNAL_CAPTURES), 'utf8'))
   } catch {
     return new Set()
   }
+}
+
+/** `capturesNotees` sans tenir la fenêtre : à demander quand l'agent OUVRE l'image, avant sa réponse. */
+export function capturesNoteesHorsFil(registre = dossierRegistre()): Promise<Set<string>> {
+  return readFile(join(registre, JOURNAL_CAPTURES), 'utf8').then(cheminsNotes, () => new Set())
+}
+
+function cheminsNotes(texte: string): Set<string> {
   const chemins = new Set<string>()
   for (const ligne of texte.replace(/^\uFEFF/, '').split(/\r?\n/)) {
     if (!ligne.trim()) continue
@@ -63,8 +71,10 @@ export function capturesNotees(registre = dossierRegistre()): Set<string> {
 /** Le fichier qu'un outil vient d'ouvrir est-il une capture de bureau caché ? */
 export function estCaptureDeBureauCache(
   chemin: string | undefined,
-  registre = dossierRegistre()
+  registre = dossierRegistre(),
+  /** Les captures déjà lues hors du fil ; sans elles, le journal se lit sur place. */
+  notees?: ReadonlySet<string>
 ): boolean {
   if (!chemin?.trim()) return false
-  return capturesNotees(registre).has(cheminComparable(chemin))
+  return (notees ?? capturesNotees(registre)).has(cheminComparable(chemin))
 }

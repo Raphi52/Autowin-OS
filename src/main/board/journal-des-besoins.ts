@@ -15,6 +15,7 @@
  * Tout est FAIL-OPEN : un journal illisible ou un git absent ne touchent jamais la réponse.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { lireLigneBesoin, type LigneBesoin } from '../../shared/ligne-besoin'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
@@ -241,17 +242,31 @@ export function creerJournalDesBesoins(deps: {
     source: string
     paires: ReadonlyMap<string, string>
   }) => number
+  /** Tout le journal, lu sans tenir la fenêtre (le Board le demande à chaque ouverture). */
+  lireHorsFil: () => Promise<Map<string, EntreeDuJournal>>
   lire: () => Map<string, EntreeDuJournal>
 } {
   const chemin = join(deps.racine, FICHIER_JOURNAL_DES_BESOINS)
   const maintenant = deps.maintenant ?? Date.now
   let memoire: { empreinte: string; entrees: Map<string, EntreeDuJournal> } | null = null
 
+  const empreinteDe = (etat: { size: number; mtimeMs: number }): string =>
+    `${etat.size}:${etat.mtimeMs}`
+
+  async function lireHorsFil(): Promise<Map<string, EntreeDuJournal>> {
+    const etat = await stat(chemin).catch(() => null)
+    if (!etat) return new Map()
+    const empreinte = empreinteDe(etat)
+    if (memoire?.empreinte === empreinte) return memoire.entrees
+    const entrees = lireLeJournal(await readFile(chemin, 'utf8'))
+    memoire = { empreinte, entrees }
+    return entrees
+  }
+
   function lire(): Map<string, EntreeDuJournal> {
     let empreinte: string
     try {
-      const etat = statSync(chemin)
-      empreinte = `${etat.size}:${etat.mtimeMs}`
+      empreinte = empreinteDe(statSync(chemin))
     } catch {
       return new Map()
     }
@@ -302,6 +317,7 @@ export function creerJournalDesBesoins(deps: {
       }
       return ecrites
     },
+    lireHorsFil,
     lire
   }
 }

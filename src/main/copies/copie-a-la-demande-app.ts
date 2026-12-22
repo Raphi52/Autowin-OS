@@ -1,5 +1,4 @@
-import { existsSync } from 'node:fs'
-import { mkdtemp, rename, rm, unlink, writeFile } from 'node:fs/promises'
+import { access, mkdtemp, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { memeCheminSurDisque } from '../fichiers/meme-chemin'
@@ -70,6 +69,13 @@ export function copieALaDemandeInscrite(conversationId: string | undefined): boo
   return Boolean(conversationId && inscriptions.has(conversationId))
 }
 
+/** Le fichier est-il là ? Hors du fil de la fenêtre : un disque saturé fait attendre le guet, pas l'app. */
+const present = (chemin: string): Promise<boolean> =>
+  access(chemin).then(
+    () => true,
+    () => false
+  )
+
 async function ecrireJson(chemin: string, valeur: unknown): Promise<void> {
   const tmp = `${chemin}.${process.pid}.app.tmp`
   await writeFile(tmp, JSON.stringify(valeur), 'utf8')
@@ -126,19 +132,27 @@ export async function armerCopieALaDemande(entree: {
   // Le guet sert toute demande restée sans réponse : une réponse qui n'a pas pu s'écrire est retentée
   // à la demande suivante, et l'ouverture, elle, ne rejoue pas (`ouvrir` rend la même promesse).
   let occupe = false
+  let arrete = false
+  const guetter = async (): Promise<void> => {
+    if ((await present(reponse)) || !(await present(demande))) return
+    // Le lancement a pu finir pendant l'attente du disque : plus personne ne lira la réponse.
+    if (arrete) return
+    await ecrireJson(reponse, await inscription.ouvrir())
+  }
   const guet = setInterval(() => {
-    if (occupe || existsSync(reponse) || !existsSync(demande)) return
+    if (occupe) return
     occupe = true
-    void inscription
-      .ouvrir()
-      .then((rendue) => ecrireJson(reponse, rendue))
+    void guetter()
       .catch(() => undefined)
       .finally(() => {
         occupe = false
       })
   }, entree.intervalleMs ?? 150)
   guet.unref?.()
-  return () => clearInterval(guet)
+  return () => {
+    arrete = true
+    clearInterval(guet)
+  }
 }
 
 /**
@@ -176,7 +190,7 @@ export async function armerCopieALaDemandeDuCli(entree: {
   })
   const conf = join(dossier, NOM_CONF_COPIE_A_LA_DEMANDE)
   // Pas de conf : le lancement ne travaille pas dans le dépôt partagé, ou elle n'a pas pu s'écrire.
-  if (!existsSync(conf)) {
+  if (!(await present(conf))) {
     arreterLeGuet()
     retirer()
     return rien

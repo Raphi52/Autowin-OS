@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { writeFile as writeFileAsync } from 'node:fs/promises'
+import { closeSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { open as openAsync, rm as rmAsync, writeFile as writeFileAsync } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join, win32 } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
@@ -70,6 +70,11 @@ export interface SurvivableRun {
   tail(onLine: (line: string) => void, options?: TailOptions): Promise<TailResult>
   /** Referme le fd du journal côté parent (le processus garde le sien). */
   release(): void
+  /**
+   * Tenue quand un journal resté vide a fini d'être effacé, avec sa preuve de sortie, après la fermeture.
+   * À attendre avant d'écrire soi-même à côté de ce journal : l'effacement emporterait ce qu'on y pose.
+   */
+  journalRange?: Promise<void>
 }
 
 function journalRootFrom(input: SurvivableSpawnInput): string | undefined {
@@ -481,6 +486,27 @@ function invocationRelais(
   }
 }
 
+/** Espace, tabulation et fins de ligne : un journal qui n'a que ça n'a rien reçu. */
+const OCTETS_BLANCS = new Set([0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20])
+
+/**
+ * Ce journal n'a-t-il rien reçu ? Lu hors du fil de la fenêtre, et seulement jusqu'au premier octet
+ * utile : relire le journal ENTIER d'un agent en bloquant a figé l'app 18 s d'un coup.
+ */
+async function journalSansContenu(chemin: string): Promise<boolean> {
+  const fichier = await openAsync(chemin, 'r')
+  try {
+    const tampon = Buffer.alloc(4096)
+    for (;;) {
+      const { bytesRead } = await fichier.read(tampon, 0, tampon.length)
+      if (bytesRead === 0) return true
+      if (tampon.subarray(0, bytesRead).some((octet) => !OCTETS_BLANCS.has(octet))) return false
+    }
+  } finally {
+    await fichier.close()
+  }
+}
+
 /** Lance un CLI de façon survivable. Ne jette jamais pour une raison de journal. */
 export function spawnSurvivable(input: SurvivableSpawnInput): SurvivableRun {
   const spawnToken = input.runId ?? randomUUID()
@@ -625,26 +651,27 @@ export function spawnSurvivable(input: SurvivableSpawnInput): SurvivableRun {
    * Sans risque pour un `tail` en cours : `readChunkFrom` traite un fichier absent comme vide, ce qui
    * est exactement ce qu'un journal vide aurait rendu.
    */
-  const discardEmptyJournal = (): void => {
+  const discardEmptyJournal = async (): Promise<void> => {
     if (!journal) return
     // Fermer le descripteur AVANT d'effacer : sous Windows, un fichier encore ouvert ne s'efface pas.
     release()
     try {
-      const content = readFileSync(journal.path, 'utf8')
-      const hasProviderOutput = Boolean(content.trim())
-      if (!hasProviderOutput) {
-        rmSync(journal.path, { force: true })
-        rmSync(journal.completionPath, { force: true })
+      if (await journalSansContenu(journal.path)) {
+        await rmAsync(journal.path, { force: true })
+        await rmAsync(journal.completionPath, { force: true })
       }
-      if (!readFileSync(journal.diagnosticPath, 'utf8').trim()) {
-        rmSync(journal.diagnosticPath, { force: true })
+      if (await journalSansContenu(journal.diagnosticPath)) {
+        await rmAsync(journal.diagnosticPath, { force: true })
       }
     } catch {
       /* déjà effacé, ou verrouillé par le relais : un journal vide de plus n'est pas un échec de run */
     }
   }
-  child.once('close', discardEmptyJournal)
-  child.once('error', discardEmptyJournal)
+  const journalRange = new Promise<void>((resolve) => {
+    const ranger = (): void => void discardEmptyJournal().finally(resolve)
+    child.once('close', ranger)
+    child.once('error', ranger)
+  })
 
   return {
     child,
@@ -656,6 +683,7 @@ export function spawnSurvivable(input: SurvivableSpawnInput): SurvivableRun {
     survivable: journal !== undefined,
     relais: invocation.relay,
     release,
+    journalRange,
     tail: async (onLine, options = {}) => {
       if (journal) return tailJsonLines(journal.path, onLine, options)
       // Mode dégradé : pas de fichier à suivre, on lit le pipe. Rien n'est récupérable après un

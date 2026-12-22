@@ -24,14 +24,14 @@ import { existsSync, mkdirSync } from 'node:fs'
 const png = (): Buffer => Buffer.from('png')
 
 describe('bureau caché fermé — nettoyage disque', () => {
-  it('efface la fiche et le dossier WebView2 des bureaux fermés, garde les vivants', () => {
+  it('efface la fiche et le dossier WebView2 des bureaux fermés, garde les vivants', async () => {
     const d = mkdtempSync(join(tmpdir(), 'hdesk-purge-'))
     for (const id of ['vivant', 'mort']) {
       writeFileSync(join(d, `${id}.json`), JSON.stringify({ id }))
       mkdirSync(join(d, 'webview2', id, 'EBWebView'), { recursive: true })
       writeFileSync(join(d, 'webview2', id, 'EBWebView', 'x'), 'x')
     }
-    expect(purgerBureauxFermes(d, ['vivant'])).toEqual(['mort'])
+    expect(await purgerBureauxFermes(d, ['vivant'], lireRegistre(d))).toEqual(['mort'])
     expect(existsSync(join(d, 'mort.json'))).toBe(false)
     expect(existsSync(join(d, 'webview2', 'mort'))).toBe(false)
     expect(existsSync(join(d, 'vivant.json'))).toBe(true)
@@ -753,22 +753,22 @@ describe.skipIf(process.platform !== 'win32')('journal des gestes — vrai hdesk
 })
 
 describe('bureau caché fermé — le journal des gestes part avec lui', () => {
-  it('efface <id>.gestes.jsonl des bureaux fermés, fiche ou pas ; garde celui des vivants', () => {
+  it('efface <id>.gestes.jsonl des bureaux fermés, fiche ou pas ; garde celui des vivants', async () => {
     const d = mkdtempSync(join(tmpdir(), 'hdesk-purge-gestes-'))
     writeFileSync(join(d, 'mort.json'), JSON.stringify({ id: 'mort' }))
     for (const id of ['mort', 'vivant', 'ui-capture-1'])
       writeFileSync(join(d, `${id}.gestes.jsonl`), '{"ok":true}\n')
-    purgerBureauxFermes(d, ['vivant'])
+    await purgerBureauxFermes(d, ['vivant'], lireRegistre(d))
     expect(existsSync(join(d, 'mort.gestes.jsonl'))).toBe(false)
     expect(existsSync(join(d, 'ui-capture-1.gestes.jsonl'))).toBe(false)
     expect(existsSync(join(d, 'vivant.gestes.jsonl'))).toBe(true)
     rmSync(d, { recursive: true, force: true })
   })
   // Les lectures gardées (repères de scripts/hdesk-arbre.cs) portent les noms des éléments lus.
-  it('efface aussi <id>.lectures.txt des bureaux fermés ; garde celui des vivants', () => {
+  it('efface aussi <id>.lectures.txt des bureaux fermés ; garde celui des vivants', async () => {
     const d = mkdtempSync(join(tmpdir(), 'hdesk-purge-lectures-'))
     for (const id of ['mort', 'vivant']) writeFileSync(join(d, `${id}.lectures.txt`), 'L\tabc\t1\n')
-    purgerBureauxFermes(d, ['vivant'])
+    await purgerBureauxFermes(d, ['vivant'], lireRegistre(d))
     expect(existsSync(join(d, 'mort.lectures.txt'))).toBe(false)
     expect(existsSync(join(d, 'vivant.lectures.txt'))).toBe(true)
     rmSync(d, { recursive: true, force: true })

@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { attendreFichier } from '../gel/ecriture-hors-fil'
 import {
   chatSessionStorePath,
@@ -80,7 +80,8 @@ describe('persistance des sessions de chat', () => {
     saveChatSession('conv-1', 'claude:opus', 'sess-1', root)
     await attendreFichier(chatSessionStorePath(root))
     writeFileSync(chatSessionStorePath(root), '{ ceci n est pas du JSON', 'utf8')
-    expect(loadChatSessions(root)).toEqual({})
+    // Abîmé pendant que l'app tourne : elle le voit à sa vérification, faite hors du fil de la fenêtre.
+    await vi.waitFor(() => expect(loadChatSessions(root)).toEqual({}))
     // Et on doit pouvoir repartir : le store se réécrit par-dessus la corruption.
     expect(() => saveChatSession('conv-2', 'codex:gpt', 'sess-2', root)).not.toThrow()
     expect(loadChatSessions(root)['conv-2'].sessionId).toBe('sess-2')

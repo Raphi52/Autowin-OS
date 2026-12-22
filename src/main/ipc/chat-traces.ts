@@ -1,9 +1,9 @@
 import { ipcMain } from 'electron'
 import { listConvRuns, deleteConvRun, loadConvRunTrace } from '../runs/conv-runs'
-import { loadConvActivity } from '../activity/conv-activity'
+import { lireActiviteSansBloquer, loadConvActivity } from '../activity/conv-activity'
 import {
   loadPromptCalls,
-  loadAllPromptCalls,
+  lireAppelsSansBloquer,
   summarizeCostSamples,
   applyRecoveredUsage,
   costSamplesFrom
@@ -88,18 +88,15 @@ export function registerTracesIpc(ctx: ContexteIpcChat): void {
    */
   ipcMain.handle(
     'os:costBreakdown',
-    (event, dimension?: 'actor' | 'model' | 'provider', convId?: string) => {
+    async (event, dimension?: 'actor' | 'model' | 'provider', convId?: string) => {
       assertTrustedRendererSender(event, 'Cost breakdown')
       const allowed = ['actor', 'model', 'provider'] as const
       const dim = allowed.includes(dimension as (typeof allowed)[number]) ? dimension : 'actor'
       const id = convId ? guardString(convId, 'convId') : undefined
-      // Le cout n'a pas besoin du prompt systeme : ne pas le relire (gel mesure, voir loadPromptCalls).
-      const calls = id
-        ? loadPromptCalls(id, undefined, { systeme: false })
-        : loadAllPromptCalls(undefined, { systeme: false })
+      const calls = await lireAppelsSansBloquer(id)
       // LES DEUX journaux : les sous-agents les plus couteux n'existent que dans l'activite
       // (mesure : 2,83 $ vus contre ~20,70 $ reels). costSamplesFrom deduplique.
-      const activity = id ? loadConvActivity(id) : []
+      const activity = id ? await lireActiviteSansBloquer(id) : []
       // Un appel tue par le watchdog meurt avant l'event `result` : le journal n'a ni tokens ni
       // prix, et l'indicateur affichait « 4,20 $ + non expose ». Ces chiffres existent dans le
       // transcript du CLI — on va les y relire avant de resumer, plutot que d'avouer une absence.
@@ -135,23 +132,27 @@ export function registerTracesIpc(ctx: ContexteIpcChat): void {
     }
     return filterNativePreflight(loadNativeTraces())
   })
-  ipcMain.handle('os:causalTrace', (event, convId: string) => {
+  // La trace se lit d'avance hors du fil : l'ouvrir en bloquant a figé la fenêtre 3,4 s d'un coup.
+  ipcMain.handle('os:causalTrace', async (event, convId: string) => {
     assertTrustedRendererSender(event, 'Causal trace')
     const conversationId = guardString(convId, 'convId')
+    await causalTrace.lireDAvance(conversationId)
     return causalTrace.readConversation(conversationId)
   })
   // Le graphe du chat : la structure sans les contenus (relue chaque seconde en direct), puis les
   // charges de la seule étape ouverte. Voir `activity/trace-allegee.ts` pour la mesure.
-  ipcMain.handle('os:causalTrace:graphe', (event, convId: string) => {
+  ipcMain.handle('os:causalTrace:graphe', async (event, convId: string) => {
     assertTrustedRendererSender(event, 'Causal trace graph')
     const conversationId = guardString(convId, 'convId')
+    await causalTrace.lireDAvance(conversationId)
     return allegerTracePourGraphe(causalTrace.readConversation(conversationId))
   })
   ipcMain.handle(
     'os:causalTrace:charges',
-    (event, convId: string, eventIds: unknown, kinds: unknown) => {
+    async (event, convId: string, eventIds: unknown, kinds: unknown) => {
       assertTrustedRendererSender(event, 'Causal trace payloads')
       const conversationId = guardString(convId, 'convId')
+      await causalTrace.lireDAvance(conversationId)
       return chargesDesEvenements(causalTrace.readConversation(conversationId), eventIds, kinds)
     }
   )

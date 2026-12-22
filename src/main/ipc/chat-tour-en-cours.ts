@@ -194,10 +194,16 @@ export function registerTourEnCoursIpc(
 
   ipcMain.handle(
     'os:causalTrace:displayed',
-    (event, rawConversationId: string, rawContent: string) => {
+    async (event, rawConversationId: string, rawContent: string) => {
       assertTrustedRendererSender(event, 'Displayed response trace')
       const conversationId = guardString(rawConversationId, 'conversationId')
       const content = guardString(rawContent, 'content')
+      // Lecture et ouverture d'avance, hors du fil de la fenêtre ; la suite, d'un bloc, garde l'ordre
+      // des numéros.
+      await Promise.all([
+        causalTrace.lireDAvance(conversationId),
+        causalTrace.preparerEcriture(conversationId)
+      ])
       const existing = causalTrace.readConversation(conversationId)
       const parentId = existing.at(-1)?.id
       const sequence = causalTrace.nextSequence(conversationId)

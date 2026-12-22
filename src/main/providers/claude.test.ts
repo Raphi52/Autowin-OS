@@ -1083,7 +1083,7 @@ describe('ClaudeCliAdapter — sorties artefact stream-json', () => {
     const reloaded = new ConversationStore(() => 2)
     reloaded.hydrate(JSON.parse(JSON.stringify(store.list())))
     expect(
-      readConversationArtifact(reloaded.get(conversation.id), 'turn-claude', stored.id, base)
+      await readConversationArtifact(reloaded.get(conversation.id), 'turn-claude', stored.id, base)
     ).toMatchObject({ ok: true, encoding: 'base64', content: 'YWJj' })
   })
 })

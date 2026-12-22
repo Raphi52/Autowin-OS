@@ -8,6 +8,8 @@ import {
   writeFileSync
 } from 'node:fs'
 import {
+  readFile as readFileAsync,
+  readdir as readdirAsync,
   rename as renameAsync,
   writeFile as writeFileAsync,
   mkdir as mkdirAsync
@@ -905,11 +907,42 @@ export function loadOrchestrationStates(root: string): OrchestrationRunState[] {
   for (const entry of readdirSync(root)) {
     if (!entry.endsWith('.json')) continue
     try {
-      const parsed: unknown = JSON.parse(readFileSync(join(root, entry), 'utf8'))
-      normalizeLegacyAllocationNames(parsed)
-      if (isOrchestrationRunState(parsed) && entry === `${parsed.runId}.json`) states.push(parsed)
+      const etat = etatDuFichier(entry, readFileSync(join(root, entry), 'utf8'))
+      if (etat) states.push(etat)
     } catch {
       // JSON tronqué par un crash : on ignore ce run plutôt que de perdre les autres.
+    }
+  }
+  return fusionnerEtatsEnVol(root, states)
+}
+
+function etatDuFichier(entry: string, texte: string): OrchestrationRunState | undefined {
+  const parsed: unknown = JSON.parse(texte)
+  normalizeLegacyAllocationNames(parsed)
+  return isOrchestrationRunState(parsed) && entry === `${parsed.runId}.json` ? parsed : undefined
+}
+
+/**
+ * `loadOrchestrationStates` sans tenir la fenêtre : mêmes états, dans le même ordre. À prendre dès que
+ * l'appelant est asynchrone ; les états encore en vol se fusionnent à la fin, donc les plus frais gagnent.
+ * Dossier absent = aucun état ; dossier ILLISIBLE = rejet : le balayage des copies protège celles qui
+ * sont dans cette liste, une liste vide par erreur les laisserait partir.
+ */
+export async function loadOrchestrationStatesHorsFil(
+  root: string
+): Promise<OrchestrationRunState[]> {
+  const states: OrchestrationRunState[] = []
+  const entrees = await readdirAsync(root).catch((erreur: NodeJS.ErrnoException) => {
+    if (erreur.code === 'ENOENT') return [] as string[]
+    throw erreur
+  })
+  for (const entry of entrees) {
+    if (!entry.endsWith('.json')) continue
+    try {
+      const etat = etatDuFichier(entry, await readFileAsync(join(root, entry), 'utf8'))
+      if (etat) states.push(etat)
+    } catch {
+      // Comme le chargement synchrone : ce run est ignoré, pas les autres.
     }
   }
   return fusionnerEtatsEnVol(root, states)
@@ -1080,10 +1113,22 @@ export function pickOrchestrationsToResume(
  * reprise à servir : le balayage peut la prendre. Un point périmé ne protège donc pas sa copie.
  */
 export function pointsDeRepriseVivantsSur(root: string, nowMs: number): ReadonlySet<string> {
-  return new Set(
-    pickOrchestrationsToResume(loadOrchestrationStates(root), nowMs).map((state) => state.runId)
-  )
+  return pointsVivantsParmi(loadOrchestrationStates(root), nowMs)
 }
+
+/** `pointsDeRepriseVivantsSur` sans tenir la fenêtre, pour le balayage périodique des copies. */
+export async function pointsDeRepriseVivantsHorsFil(
+  root: string,
+  nowMs: number
+): Promise<ReadonlySet<string>> {
+  return pointsVivantsParmi(await loadOrchestrationStatesHorsFil(root), nowMs)
+}
+
+const pointsVivantsParmi = (
+  states: readonly OrchestrationRunState[],
+  nowMs: number
+): ReadonlySet<string> =>
+  new Set(pickOrchestrationsToResume(states, nowMs).map((state) => state.runId))
 
 /** Normalise un libelle de tache pour comparer « la meme tache » ecrite a l'espace pres. */
 export function normalizeTaskKey(task: string): string {

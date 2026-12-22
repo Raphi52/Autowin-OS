@@ -6,6 +6,7 @@ import {
   appendPromptCall,
   attendreEcrituresPromptCalls,
   dossierDesSystemes,
+  lireAppelsSansBloquer,
   loadPromptCalls,
   type PromptCallRecord
 } from './prompt-observability'
@@ -86,7 +87,7 @@ describe('prompt systeme range a part', () => {
   it('ne relit PAS le prompt systeme quand le lecteur n en a pas besoin (cout) — gel du 2026-10-04', async () => {
     appendPromptCall(appel('conv-6', SYSTEME), racine)
     await attendreEcrituresPromptCalls()
-    const relus = loadPromptCalls('conv-6', racine, { systeme: false })
+    const relus = await lireAppelsSansBloquer('conv-6', racine)
     expect(relus).toHaveLength(1)
     expect(relus[0].system).toBeUndefined()
     expect(relus[0].systemRef).toBeTruthy()

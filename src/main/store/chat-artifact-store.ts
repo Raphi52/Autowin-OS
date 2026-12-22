@@ -3,10 +3,13 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpath,
   realpathSync,
   statSync,
   writeFileSync
 } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
+import { promisify } from 'node:util'
 import { createHash } from 'node:crypto'
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import type { ArtifactEncoding, ChatArtifact } from '../../shared/artifacts'
@@ -237,19 +240,29 @@ function findConversationArtifact(
 }
 
 function isStoredArtifactPath(path: string, base?: string): boolean {
-  const root = resolve(chatArtifactRoot(base))
-  const candidate = realpathSync(path)
-  const rel = relative(root, candidate)
+  return dansLeStockage(realpathSync(path), base)
+}
+
+/**
+ * `realpathSync` sans bloquer. Pas celui de `node:fs/promises` : il passe par Windows, qui déplie les noms
+ * courts et les lecteurs réseau, et le chemin ne ressemblerait plus à la racine du stockage.
+ */
+const cheminReel = promisify(realpath)
+
+/** `reel` est-il sous le dossier des artefacts ? Un lien se suit AVANT, chez l'appelant. */
+function dansLeStockage(reel: string, base?: string): boolean {
+  const rel = relative(resolve(chatArtifactRoot(base)), reel)
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
 }
 
-export function readConversationArtifact(
+/** L'aperçu d'un fichier du fil, lu sans tenir la fenêtre : un fil ouvert en demande des dizaines. */
+export async function readConversationArtifact(
   conversation: Conversation | undefined,
   turnId: string,
   artifactId: string,
   base?: string,
   maxPreviewBytes = MAX_ARTIFACT_PREVIEW_BYTES
-): ChatArtifactReadResult {
+): Promise<ChatArtifactReadResult> {
   const artifact = findConversationArtifact(conversation, turnId, artifactId)
   if (!artifact) return { ok: false, error: 'Artefact inconnu pour cette conversation' }
   if (artifact.content !== undefined) {
@@ -273,12 +286,13 @@ export function readConversationArtifact(
       content: artifact.content
     }
   }
-  if (!artifact.path || !existsSync(artifact.path))
+  const reel = artifact.path && (await cheminReel(artifact.path).catch(() => undefined))
+  if (!artifact.path || !reel)
     return { ok: false, artifact, error: 'Fichier d’artefact introuvable' }
   try {
-    if (!isStoredArtifactPath(artifact.path, base))
+    if (!dansLeStockage(reel, base))
       return { ok: false, artifact, error: 'Chemin d’artefact non autorisé' }
-    const stats = statSync(artifact.path)
+    const stats = await stat(artifact.path)
     if (!stats.isFile()) return { ok: false, artifact, error: 'Artefact non lisible' }
     if (stats.size > Math.min(MAX_ARTIFACT_PREVIEW_BYTES, maxPreviewBytes))
       return {
@@ -289,7 +303,7 @@ export function readConversationArtifact(
             ? 'Budget cumulé des aperçus atteint'
             : 'Aperçu limité à 16 Mo'
       }
-    const binary = readFileSync(artifact.path)
+    const binary = await readFile(artifact.path)
     const encoding: ArtifactEncoding =
       artifact.kind === 'markdown' ||
       artifact.kind === 'text' ||

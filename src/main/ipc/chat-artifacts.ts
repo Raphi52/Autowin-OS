@@ -45,7 +45,7 @@ export function registerChatArtifactsIpc({ os }: ChatArtifactsIpcDeps): void {
 
   ipcMain.handle(
     'os:chatArtifact:read',
-    (event, rawConversationId: unknown, rawTurnId: unknown, rawArtifactId: unknown) => {
+    async (event, rawConversationId: unknown, rawTurnId: unknown, rawArtifactId: unknown) => {
       assertTrustedRendererSender(event, 'Chat artifact')
       const conversationId = guardString(rawConversationId, 'conversationId')
       const turnId = guardString(rawTurnId, 'turnId')
@@ -63,7 +63,7 @@ export function registerChatArtifactsIpc({ os }: ChatArtifactsIpcDeps): void {
         MAX_ARTIFACT_PREVIEW_BYTES,
         chatArtifactPreviewBudget.remaining(scope, artifactBudgetId)
       )
-      const result = readConversationArtifact(
+      const result = await readConversationArtifact(
         os.conversations.get(conversationId),
         turnId,
         artifactId,

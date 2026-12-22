@@ -48,7 +48,7 @@ function conversation(value: ChatArtifact): Conversation {
 }
 
 describe('chat artifact store', () => {
-  it('vidéo montrée de plus de 16 Mo : pas d’aperçu, message nommé, fichier toujours affichable', () => {
+  it('vidéo montrée de plus de 16 Mo : pas d’aperçu, message nommé, fichier toujours affichable', async () => {
     // « plus de 16 Mo = message et bouton Afficher le fichier ». La carte garde son
     // chemin conservé : c'est lui qu'ouvre « Afficher le fichier ».
     const base = mkdtempSync(join(tmpdir(), 'autowin-video-17mo-'))
@@ -71,7 +71,7 @@ describe('chat artifact store', () => {
     })
     const stored = materializeChatArtifact(carte, 'conv-1', 'turn-1', base)
     expect(
-      readConversationArtifact(conversation(stored), 'turn-1', 'video-17', base)
+      await readConversationArtifact(conversation(stored), 'turn-1', 'video-17', base)
     ).toMatchObject({ ok: false, error: 'Aperçu limité à 16 Mo', artifact: { path: stored.path } })
     expect(
       revealableConversationArtifactPath(conversation(stored), 'turn-1', 'video-17', base)
@@ -84,10 +84,12 @@ describe('chat artifact store', () => {
       'turn-1',
       base
     )
-    expect(readConversationArtifact(conversation(pile), 'turn-1', 'video-16', base).ok).toBe(true)
+    expect(
+      (await readConversationArtifact(conversation(pile), 'turn-1', 'video-16', base)).ok
+    ).toBe(true)
   })
 
-  it('matérialise et relit l’image utilisateur originale depuis son message', () => {
+  it('matérialise et relit l’image utilisateur originale depuis son message', async () => {
     const base = mkdtempSync(join(tmpdir(), 'autowin-user-image-'))
     const stored = materializeUserImageArtifact(
       {
@@ -126,14 +128,16 @@ describe('chat artifact store', () => {
 
     expect(stored.content).toBeUndefined()
     expect(readFileSync(stored.path!)).toEqual(Buffer.from('abc'))
-    expect(readConversationArtifact(userConversation, 'turn-user', stored.id, base)).toMatchObject({
+    expect(
+      await readConversationArtifact(userConversation, 'turn-user', stored.id, base)
+    ).toMatchObject({
       ok: true,
       encoding: 'base64',
       content: 'YWJj'
     })
   })
 
-  it('distingue deux images aux mêmes octets mais portant des noms différents', () => {
+  it('distingue deux images aux mêmes octets mais portant des noms différents', async () => {
     const base = mkdtempSync(join(tmpdir(), 'autowin-user-images-'))
     const first = materializeUserImageArtifact(
       { name: 'avant.png', mimeType: 'image/png', size: 3, content: 'YWJj' },
@@ -181,14 +185,15 @@ describe('chat artifact store', () => {
     expect(first.id).not.toBe(second.id)
     expect(first.path).not.toBe(second.path)
     expect(
-      readConversationArtifact(userConversation, 'turn-user', first.id, base).artifact?.name
+      (await readConversationArtifact(userConversation, 'turn-user', first.id, base)).artifact?.name
     ).toBe('avant.png')
     expect(
-      readConversationArtifact(userConversation, 'turn-user', second.id, base).artifact?.name
+      (await readConversationArtifact(userConversation, 'turn-user', second.id, base)).artifact
+        ?.name
     ).toBe('apres.png')
   })
 
-  it('matérialise le contenu inline hors de la conversation puis le relit par identité', () => {
+  it('matérialise le contenu inline hors de la conversation puis le relit par identité', async () => {
     const base = mkdtempSync(join(tmpdir(), 'autowin-artifact-'))
     const stored = materializeChatArtifact(artifact(), 'conv-1', 'turn-1', base)
 
@@ -196,11 +201,11 @@ describe('chat artifact store', () => {
     expect(stored.path).toContain('chat-artifacts')
     expect(readFileSync(stored.path!, 'utf8')).toBe('hello')
     expect(
-      readConversationArtifact(conversation(stored), 'turn-1', 'artifact-1', base)
+      await readConversationArtifact(conversation(stored), 'turn-1', 'artifact-1', base)
     ).toMatchObject({ ok: true, encoding: 'utf8', content: 'hello' })
   })
 
-  it('copie un fichier supplier avant disparition du worktree', () => {
+  it('copie un fichier supplier avant disparition du worktree', async () => {
     const base = mkdtempSync(join(tmpdir(), 'autowin-artifact-'))
     const supplier = join(base, 'supplier')
     mkdirSync(supplier)
@@ -224,18 +229,18 @@ describe('chat artifact store', () => {
 
     expect(stored.path).not.toBe(source)
     expect(
-      readConversationArtifact(conversation(stored), 'turn-1', 'artifact-1', base)
+      await readConversationArtifact(conversation(stored), 'turn-1', 'artifact-1', base)
     ).toMatchObject({ ok: true, encoding: 'base64', content: 'iVBORw==' })
   })
 
-  it('refuse la lecture et la révélation d’un chemin arbitraire injecté dans la conversation', () => {
+  it('refuse la lecture et la révélation d’un chemin arbitraire injecté dans la conversation', async () => {
     const base = mkdtempSync(join(tmpdir(), 'autowin-artifact-'))
     const outside = join(base, 'secret.txt')
     writeFileSync(outside, 'secret')
     const tainted = artifact({ content: undefined, encoding: undefined, path: outside })
 
     expect(
-      readConversationArtifact(conversation(tainted), 'turn-1', 'artifact-1', base)
+      await readConversationArtifact(conversation(tainted), 'turn-1', 'artifact-1', base)
     ).toMatchObject({
       ok: false,
       error: 'Chemin d’artefact non autorisé'
@@ -245,13 +250,15 @@ describe('chat artifact store', () => {
     ).toBeUndefined()
   })
 
-  it('ne permet pas de lire un artefact avec le mauvais tour ou identifiant', () => {
+  it('ne permet pas de lire un artefact avec le mauvais tour ou identifiant', async () => {
     const base = mkdtempSync(join(tmpdir(), 'autowin-artifact-'))
     const stored = materializeChatArtifact(artifact(), 'conv-1', 'turn-1', base)
     expect(
-      readConversationArtifact(conversation(stored), 'turn-other', 'artifact-1', base).ok
+      (await readConversationArtifact(conversation(stored), 'turn-other', 'artifact-1', base)).ok
     ).toBe(false)
-    expect(readConversationArtifact(conversation(stored), 'turn-1', 'other', base).ok).toBe(false)
+    expect((await readConversationArtifact(conversation(stored), 'turn-1', 'other', base)).ok).toBe(
+      false
+    )
   })
 
   it('conserve deux identifiants distincts même si leur forme lisible se normalise pareil', () => {
@@ -286,25 +293,25 @@ describe('chat artifact store', () => {
     expect(budget.remaining(scope, 'b')).toBe(10)
   })
 
-  it('refuse la lecture avant allocation quand le budget cumulé restant est insuffisant', () => {
+  it('refuse la lecture avant allocation quand le budget cumulé restant est insuffisant', async () => {
     const base = mkdtempSync(join(tmpdir(), 'autowin-artifact-'))
     const stored = materializeChatArtifact(artifact(), 'conv-1', 'turn-1', base)
     expect(
-      readConversationArtifact(conversation(stored), 'turn-1', 'artifact-1', base, 4)
+      await readConversationArtifact(conversation(stored), 'turn-1', 'artifact-1', base, 4)
     ).toMatchObject({ ok: false, error: 'Budget cumulé des aperçus atteint' })
     expect(
-      readConversationArtifact(conversation(artifact()), 'turn-1', 'artifact-1', base, 4)
+      await readConversationArtifact(conversation(artifact()), 'turn-1', 'artifact-1', base, 4)
     ).toMatchObject({ ok: false, error: 'Budget cumulé des aperçus atteint' })
   })
 
-  it('supprime uniquement le dossier d’artefacts de la conversation retirée', () => {
+  it('supprime uniquement le dossier d’artefacts de la conversation retirée', async () => {
     const base = mkdtempSync(join(tmpdir(), 'autowin-artifact-'))
     const first = materializeChatArtifact(artifact(), 'conv-1', 'turn-1', base)
     const second = materializeChatArtifact(artifact({ id: 'artifact-2' }), 'conv-2', 'turn-2', base)
     removeConversationArtifacts('conv-1', base)
-    expect(readConversationArtifact(conversation(first), 'turn-1', 'artifact-1', base).ok).toBe(
-      false
-    )
+    expect(
+      (await readConversationArtifact(conversation(first), 'turn-1', 'artifact-1', base)).ok
+    ).toBe(false)
     expect(second.path && readFileSync(second.path, 'utf8')).toBe('hello')
   })
 })

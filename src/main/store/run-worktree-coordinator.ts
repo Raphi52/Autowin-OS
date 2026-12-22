@@ -7,7 +7,11 @@ import type {
 } from '../../shared/worktree-activity-model'
 import { ensureAutowinAppData } from '../app/app-data'
 import { pendantOperation } from '../gel/gel-main'
-import { clorePointDeRepriseJete, pointsDeRepriseVivantsSur } from '../runs/orchestration-state'
+import {
+  clorePointDeRepriseJete,
+  pointsDeRepriseVivantsHorsFil,
+  pointsDeRepriseVivantsSur
+} from '../runs/orchestration-state'
 import { INTERVALLE_BALAYAGE_MS } from './repechage-automatique'
 import {
   AcquisitionDesCopies,
@@ -179,6 +183,9 @@ export class RunWorktreeCoordinator {
         pointsDeRepriseVivants:
           deps.pointsDeRepriseVivants ??
           (() => pointsDeRepriseVivantsSur(racinePoints(), Date.now())),
+        pointsDeRepriseVivantsHorsFil: async () =>
+          deps.pointsDeRepriseVivants?.() ??
+          (await pointsDeRepriseVivantsHorsFil(racinePoints(), Date.now())),
         onAbandon: deps.onAbandon
       }
     )

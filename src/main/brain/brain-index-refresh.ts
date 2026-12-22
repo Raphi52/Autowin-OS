@@ -27,7 +27,11 @@ import { spawn } from 'node:child_process'
 import { sharedBrainOrigin } from './brain-paths'
 import { verifySignedBrainPayload, type SignedBrainPayload } from './brain-protocol'
 import { brainServiceToken } from './brain-retrieval'
-import { resolveBrainRuntime, resolveWindowlessInterpreter } from './brain-server-launch'
+import {
+  lireLeVenvDAvance,
+  resolveBrainRuntime,
+  resolveWindowlessInterpreter
+} from './brain-server-launch'
 import { recopierNomsHistoriques } from '../profil/identite-entreprise'
 
 export interface BrainHealth {
@@ -309,6 +313,7 @@ export async function ensureBrainIndexFresh(deps?: {
   if (!needsIndexRebuild(health)) {
     return { status: 'not-needed', detail: `état du Brain : ${health?.state ?? 'injoignable'}` }
   }
+  await lireLeVenvDAvance(resolveBrainRuntime(env).python)
   return startBrainIndexRebuild(env, deps?.spawnFn)
 }
 

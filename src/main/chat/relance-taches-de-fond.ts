@@ -434,7 +434,8 @@ export function creerRelanceurSurDisque(entree: {
       const journalPath = run.journalPath!
       // Un binaire introuvable émet `error` : on le CERTIFIE comme échec au lieu de laisser le
       // processus principal tomber sur un évènement non écouté.
-      run.child.once('error', (erreur) => {
+      run.child.once('error', async (erreur) => {
+        await run.journalRange
         try {
           appendFileSync(journalPath, `\n[Autowin] lancement impossible : ${erreur.message}\n`)
           writeSurvivableExit(journalPath, 127)
@@ -442,12 +443,13 @@ export function creerRelanceurSurDisque(entree: {
           /* la durée maximale finira par le dire */
         }
       })
-      // UNE COMMANDE MUETTE GARDE SON CODE. `discardEmptyJournal` (ecoute posee AVANT celle-ci dans
-      // `spawnSurvivable`) efface a la fermeture le journal vide ET sa preuve `.exit.json` : le code
+      // UNE COMMANDE MUETTE GARDE SON CODE. `spawnSurvivable` efface apres la fermeture le journal
+      // vide ET sa preuve `.exit.json`, et `journalRange` dit quand c'est fait : le code
       // n'existait plus nulle part, et le lot attendait sa duree maximale (mesure du 2026-10-09,
       // test « commande qui n'ecrit rien »). Le code du processus est alors la seule source : on le
       // reecrit. Apres un redemarrage, personne n'efface rien : la preuve du relais reste.
-      run.child.once('close', (code) => {
+      run.child.once('close', async (code) => {
+        await run.journalRange
         if (survivableExitCode(journalPath) !== undefined) return
         try {
           writeSurvivableExit(journalPath, typeof code === 'number' && code >= 0 ? code : 1)

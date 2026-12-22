@@ -447,7 +447,8 @@ export function creerCalculateurDeCarte(deps: {
   lireRuns: () => Promise<readonly RunPourLaCarte[] & { horsFenetre?: number }>
   dossierParDefaut?: () => string | undefined
   /** Lot 2 : `besoins.jsonl` relu, et l'identité git d'un dossier (avec sa propre mémoire). */
-  lireJournal?: () => ReadonlyMap<string, EntreeDuJournal>
+  lireJournal?: () =>
+    ReadonlyMap<string, EntreeDuJournal> | Promise<ReadonlyMap<string, EntreeDuJournal>>
   identiteDuDossier?: (dossier: string) => Promise<IdentiteGit | null>
   /**
    * `liens-work-items.jsonl` relu. Un FICHIER, jamais la source de tickets : le calcul
@@ -541,8 +542,8 @@ export function creerCalculateurDeCarte(deps: {
     // Un fil supprimé ne doit pas rester en mémoire pour toujours.
     for (const id of memoire.keys()) if (!vivantes.has(id)) memoire.delete(id)
     const finDesFils = maintenant()
-    // Journal et liens : deux fichiers lus d'un bloc, pendant que les runs attendent le disque.
-    const journal = deps.lireJournal?.()
+    // Journal et liens : deux fichiers, lus pendant que les runs attendent le disque.
+    const journal = await deps.lireJournal?.()
     const avantLiens = maintenant()
     const liens = deps.lireLiens?.()
     const avantIdentites = maintenant()

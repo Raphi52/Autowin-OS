@@ -28,7 +28,7 @@ import {
 import type { ProviderArtifactCandidate } from '../../shared/artifacts'
 import { addedLineFingerprints, exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
 import { artifactsFromExecutionEvidence, normalizeProviderArtifacts } from './artifacts'
-import { estCaptureDeBureauCache } from '../bureau/captures-de-bureau-cache'
+import { capturesNoteesHorsFil, estCaptureDeBureauCache } from '../bureau/captures-de-bureau-cache'
 import { porteeRefusFast, type DroitFast } from './fast-mode'
 import { coutDuTourDepuisCumul } from './claude-session-cost'
 import { SuiviDesEtapes, dossierDesEtapes, estOutilDEtapes, etapesSurDisque } from './claude-etapes'
@@ -885,9 +885,18 @@ function base64Fingerprint(content: string): string {
   return createHash('sha256').update(Buffer.from(content, 'base64')).digest('hex')
 }
 
+const CHEMIN_D_IMAGE = /\.(png|jpe?g|webp|gif|bmp)$/i
+
 class FichiersClaude {
   private readonly candidats: ProviderArtifactCandidate[] = []
   private readonly imagesEntree: Set<string>
+  /**
+   * Les captures de bureau caché, lues pendant que l'agent attend son image. Absentes tant qu'une lecture
+   * est en route : le journal se lit alors sur place, jamais une liste trop vieille.
+   */
+  private capturesNotees?: ReadonlySet<string>
+  private lectureDesCaptures = 0
+  private imagesAttendues = 0
 
   constructor(
     attachments: readonly Attachment[],
@@ -899,10 +908,28 @@ class FichiersClaude {
     )
   }
 
+  /** L'agent demande un fichier : si c'est une image, le journal des captures part se lire. */
+  annoncer(sourcePath: string): void {
+    if (!CHEMIN_D_IMAGE.test(sourcePath)) return
+    this.imagesAttendues += 1
+    this.lireLesCaptures()
+  }
+
+  private lireLesCaptures(): void {
+    const lecture = ++this.lectureDesCaptures
+    this.capturesNotees = undefined
+    void capturesNoteesHorsFil().then((notees) => {
+      if (lecture === this.lectureDesCaptures) this.capturesNotees = notees
+    })
+  }
+
   recevoir(content: unknown, model?: string, tool?: string, sourcePath?: string): void {
-    // Capture d'un bureau caché ouverte par `Read` : le modèle la voit, l'onglet Bureaux cachés
-    // montre le bureau en direct ; le fil ne la recopie pas.
-    if (tool === 'Read' && estCaptureDeBureauCache(sourcePath)) return
+    if (tool === 'Read') {
+      if (sourcePath && CHEMIN_D_IMAGE.test(sourcePath)) this.imagesAttendues -= 1
+    } else if (tool && this.imagesAttendues > 0) {
+      // Capture et ouverture demandées ensemble : l'outil qui vient de finir a pu noter cette image.
+      this.lireLesCaptures()
+    }
     const nouveaux = claudeContentArtifacts(content, tool, sourcePath).filter(
       (artifact) =>
         !artifact.mimeType?.startsWith('image/') ||
@@ -911,6 +938,12 @@ class FichiersClaude {
         !this.imagesEntree.has(base64Fingerprint(artifact.content))
     )
     if (!nouveaux.length) return
+    // Capture d'un bureau caché ouverte par `Read` : le modèle la voit, l'onglet Bureaux cachés
+    // montre le bureau en direct ; le fil ne la recopie pas. Demandé seulement quand il y a de quoi
+    // l'afficher, sur le journal lu à l'ouverture (`annoncer`) : le lire ici, en bloquant, à chaque
+    // fichier ouvert a figé la fenêtre 8 puis 10 s d'un coup (`gels.jsonl`, 2026-12-22).
+    if (tool === 'Read' && estCaptureDeBureauCache(sourcePath, undefined, this.capturesNotees))
+      return
     this.candidats.push(...nouveaux)
     // Publier à l'endroit où l'image a été lue, avant le texte qui la suit.
     const artifacts = normalizeProviderArtifacts(nouveaux, {
@@ -1023,6 +1056,7 @@ class OutilsClaude {
     const filePath = String(input?.file_path ?? '')
     const command = String(input?.command ?? filePath)
     const recherche = /^(Grep|Glob)$/i.test(name)
+    if (name === 'Read') this.fichiers.annoncer(filePath)
     const cibleArret = this.taches.appel(id, name, input, dossierDuShell)
     this.appels.set(id, {
       name,

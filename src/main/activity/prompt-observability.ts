@@ -3,11 +3,10 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
-  readdirSync,
   rmSync,
   writeFileSync
 } from 'node:fs'
-import { appendFile } from 'node:fs/promises'
+import { appendFile, readdir, readFile } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { join, sep } from 'node:path'
 import { ensureAutowinAppData } from '../app/app-data'
@@ -74,9 +73,8 @@ function fileFor(conversationId: string, root: string): string {
  *
  * Mesure du 2026-09-12 sur les 25 plus gros journaux de ce poste : 2 487 appels, 213,6 Mo, dont
  * 136,7 Mo — 64 % — pour le SEUL champ `system`… qui ne compte que 44 versions DISTINCTES. Le
- * dossier entier pese 572 Mo. Ce poids se paie deux fois : a l'ecriture de chaque appel, et a la
- * lecture par `os:costBreakdown`, qui appelle `loadAllPromptCalls()` et relit tout le dossier sur
- * le fil principal alors que le calcul du cout n'a besoin ni du prompt systeme ni de la reponse.
+ * dossier entier pese 572 Mo. Ce poids se paie deux fois : a l'ecriture de chaque appel, et a chaque
+ * lecture d'un journal.
  *
  * On range donc chaque version UNE fois, sous son empreinte, et l'appel ne garde qu'une reference.
  * Rien n'est perdu : `loadPromptCalls` reconstitue `system` a la lecture, donc aucun lecteur
@@ -330,17 +328,11 @@ export function appendPromptCall(
   return record
 }
 
-/**
- * `systeme: false` laisse `systemRef` sans relire le prompt systeme : le calcul des couts n'en a
- * pas besoin, et cette relecture synchrone gelait la fenetre (mesure 2026-10-04, `gels.jsonl`,
- * `ipc:os:costBreakdown` : 1714 ms dont 1653 ms dans 15 `readFileSync`).
- */
+/** Les appels d'un fil avec leur prompt systeme ; pour leur seul cout, voir `lireAppelsSansBloquer`. */
 export function loadPromptCalls(
   conversationId: string,
-  root = promptObservabilityRoot(),
-  options: { systeme?: boolean } = {}
+  root = promptObservabilityRoot()
 ): PromptCallRecord[] {
-  const avecSysteme = options.systeme !== false
   try {
     const path = fileFor(conversationId, root)
     // Une ligne encore EN VOL vers le disque fait PARTIE du journal : l'omettre rendrait
@@ -348,43 +340,69 @@ export function loadPromptCalls(
     const memoire = (enVol.get(path) ?? []).join('')
     const surDisque = existsSync(path) ? readFileSync(path, 'utf8') : ''
     if (!surDisque && !memoire) return []
-    return `${surDisque}${memoire}`
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .flatMap((line) => {
-        try {
-          // Le prompt systeme range a part est RECONSTITUE ici : aucun lecteur (Observatory,
-          // trace d'appel, contexte kaizen) n'a a connaitre ce rangement.
-          const record = JSON.parse(line) as PromptCallRecord
-          return [avecSysteme ? rehydraterLeSysteme(record, root) : record]
-        } catch {
-          return []
-        }
-      })
+    const appels = appelsDuJournal(`${surDisque}${memoire}`)
+    // Le prompt systeme range a part est RECONSTITUE ici : aucun lecteur (Observatory, trace
+    // d'appel, contexte kaizen) n'a a connaitre ce rangement.
+    return appels.map((appel) => rehydraterLeSysteme(appel, root))
   } catch {
     return []
   }
 }
 
-export function loadAllPromptCalls(
-  root = promptObservabilityRoot(),
-  options: { systeme?: boolean } = {}
-): PromptCallRecord[] {
+/** Les appels d'un journal ; une ligne abimee est ignoree. */
+function appelsDuJournal(texte: string): PromptCallRecord[] {
+  return texte
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .flatMap((ligne) => {
+      try {
+        return [JSON.parse(ligne) as PromptCallRecord]
+      } catch {
+        return []
+      }
+    })
+}
+
+/**
+ * Les appels d'un fil (ou de tous, sans identifiant), sans leur prompt systeme, lus SANS TENIR LA
+ * FENETRE : c'est la lecture du cout, faite a chaque fil ouvert et a chaque fin de tour. Synchrone, elle
+ * a fige l'app 334 s en deux jours (`gels.jsonl`, pire 213 s) : quand le disque ne repond plus, tout ce
+ * qui attend sur ce fil attend avec lui.
+ */
+export async function lireAppelsSansBloquer(
+  conversationId?: string,
+  root = promptObservabilityRoot()
+): Promise<PromptCallRecord[]> {
+  if (conversationId === undefined) return lireTousLesAppels(root)
   try {
-    const surDisque = existsSync(root) ? readdirSync(root) : []
-    const enMemoire = [...enVol.keys()]
-      .filter((path) => path.startsWith(root))
-      .map((path) => path.slice(path.lastIndexOf(sep) + 1))
-    return [...new Set([...surDisque, ...enMemoire])]
-      .filter((name) => name.endsWith('.jsonl'))
-      .flatMap((name) => {
-        const conversationId = name.slice(0, -'.jsonl'.length)
-        return loadPromptCalls(conversationId, root, options)
-      })
-      .sort((a, b) => b.ts.localeCompare(a.ts))
+    const path = fileFor(conversationId, root)
+    // La memoire se lit AVANT le disque : une ligne qui atterrit pendant la lecture serait sinon
+    // perdue. Elle peut alors sortir des deux, d'ou le tri par identifiant.
+    const memoire = (enVol.get(path) ?? []).join('')
+    const surDisque = await readFile(path, 'utf8').catch(() => '')
+    const vus = new Set<string>()
+    return appelsDuJournal(`${surDisque}${memoire}`).filter(
+      ({ id }) => !vus.has(id) && Boolean(vus.add(id))
+    )
   } catch {
     return []
   }
+}
+
+async function lireTousLesAppels(root: string): Promise<PromptCallRecord[]> {
+  const tous: PromptCallRecord[] = []
+  // L'un apres l'autre : pres de 1 900 journaux ouverts d'un coup satureraient les fils d'E/S de Node.
+  for (const name of nomsDesJournaux(await readdir(root).catch(() => []), root))
+    tous.push(...(await lireAppelsSansBloquer(name.slice(0, -'.jsonl'.length), root)))
+  return tous.sort((a, b) => b.ts.localeCompare(a.ts))
+}
+
+/** Les journaux du dossier, plus ceux dont la premiere ligne est encore en vol vers le disque. */
+function nomsDesJournaux(surDisque: readonly string[], root: string): string[] {
+  const enMemoire = [...enVol.keys()]
+    .filter((path) => path.startsWith(root))
+    .map((path) => path.slice(path.lastIndexOf(sep) + 1))
+  return [...new Set([...surDisque, ...enMemoire])].filter((name) => name.endsWith('.jsonl'))
 }
 
 export function deletePromptCalls(

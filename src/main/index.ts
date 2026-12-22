@@ -168,7 +168,7 @@ import { ecarterStoreIllisible, persistConversations } from './store/conversatio
 import { causeDInterruption } from './orchestration/classe-terminale-echec'
 import { collectStdoutJournals, journauxReferencesParUneReservation } from './runs/journal-gc'
 import { collectCausalTraces } from './activity/causal-trace-gc'
-import { loadOrchestrationStates } from './runs/orchestration-state'
+import { loadOrchestrationStatesHorsFil } from './runs/orchestration-state'
 import { collectRunWorkspaces } from './runs/workspace-gc'
 import { balayerCopiesDeBaseOrphelines } from './git/comparaison-a-la-base'
 import { interfaceVisible } from './app/startup-gate'
@@ -1671,7 +1671,7 @@ async function menagesApresAffichage(): Promise<void> {
   // la liste des journaux qu'un point de reprise ATTEND encore — un fait, pas une date.
   try {
     const journauxAttendus = journauxReferencesParUneReservation(
-      loadOrchestrationStates(join(ensureAutowinAppData(), 'run-state'))
+      await loadOrchestrationStatesHorsFil(join(ensureAutowinAppData(), 'run-state'))
     )
     const collected = await collectStdoutJournals(process.env.AUTOWIN_RUN_JOURNAL_ROOT!, {
       protectedPaths: journauxAttendus

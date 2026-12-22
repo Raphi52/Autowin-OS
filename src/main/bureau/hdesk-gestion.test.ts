@@ -208,7 +208,7 @@ function depsCreation(
   let t = 0
   const deps: DependancesCreation = {
     executer,
-    lire: () => (etat ? JSON.stringify(etat) : null),
+    lire: async () => (etat ? JSON.stringify(etat) : null),
     supprimer: () => undefined,
     attendre: async (ms) => {
       t += ms

@@ -10,6 +10,7 @@
  * Le partage GED n'est utilisé que comme racine de données.
  */
 import { existsSync, readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
   sharedBrainPort,
@@ -58,6 +59,22 @@ export interface WindowlessInterpreter {
   venvSitePackages?: string
 }
 
+const cfgDuVenv = (python: string): string => join(dirname(dirname(python)), 'pyvenv.cfg')
+
+/** `pyvenv.cfg` déjà lus hors du fil de la fenêtre (`lireLeVenvDAvance`), par chemin. */
+const venvsLusDAvance = new Map<string, string>()
+
+/**
+ * Lit `pyvenv.cfg` SANS tenir la fenêtre, pour que `resolveWindowlessInterpreter` n'ait plus à le faire :
+ * à attendre avant chaque lancement du Brain. Relu à chaque fois : un venv recréé change de Python.
+ */
+export async function lireLeVenvDAvance(python: string): Promise<void> {
+  const cfg = cfgDuVenv(python)
+  const contenu = await readFile(cfg, 'utf8').catch(() => undefined)
+  if (contenu === undefined) venvsLusDAvance.delete(cfg)
+  else venvsLusDAvance.set(cfg, contenu)
+}
+
 /**
  * UV NE RESPECTE PAS LE CONTRAT DE `pythonw.exe` — mesure du 2026-09-14, console constatée à l'écran.
  *
@@ -79,10 +96,11 @@ export function resolveWindowlessInterpreter(
   deps: { exists?: (p: string) => boolean; read?: (p: string) => string } = {}
 ): WindowlessInterpreter {
   const exists = deps.exists ?? existsSync
-  const read = deps.read ?? ((p: string): string => readFileSync(p, 'utf8'))
+  const read =
+    deps.read ?? ((p: string): string => venvsLusDAvance.get(p) ?? readFileSync(p, 'utf8'))
   const gui = windowlessPython(python, exists)
-  const venv = dirname(dirname(python))
-  const cfg = join(venv, 'pyvenv.cfg')
+  const cfg = cfgDuVenv(python)
+  const venv = dirname(cfg)
   if (!exists(cfg)) return { bin: gui }
   let contenu: string
   try {
@@ -300,6 +318,7 @@ export async function ensureBrainServerStarted(
     return { status: 'unavailable', detail: `brain_server.py introuvable (${script})` }
   }
   // ⚠️ PYTHONPATH retiré : sinon un PYTHONPATH hérité (Hermes) shadow les deps du venv isolé (cf. README).
+  await lireLeVenvDAvance(python)
   const interpreter = resolveWindowlessInterpreter(python)
   const childEnv: NodeJS.ProcessEnv = { ...env }
   delete childEnv.PYTHONPATH

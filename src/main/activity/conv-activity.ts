@@ -1,4 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ensureAutowinAppData } from '../app/app-data'
 
@@ -129,21 +130,37 @@ export function loadConvActivity(convId: string, root = convActivityRoot()): Con
   try {
     const p = fileFor(convId, root)
     if (!existsSync(p)) return []
-    return readFileSync(p, 'utf8')
-      .trimEnd()
-      .split('\n')
-      .filter(Boolean)
-      .map((l) => {
-        try {
-          return JSON.parse(l) as ConvActivityEntry
-        } catch {
-          return null
-        }
-      })
-      .filter((e): e is ConvActivityEntry => e !== null)
+    return entreesDuJournal(readFileSync(p, 'utf8'))
   } catch {
     return []
   }
+}
+
+/** Les mêmes entrées, lues sans tenir la fenêtre (voir `lireAppelsSansBloquer`). */
+export async function lireActiviteSansBloquer(
+  convId: string,
+  root = convActivityRoot()
+): Promise<ConvActivityEntry[]> {
+  try {
+    return entreesDuJournal(await readFile(fileFor(convId, root), 'utf8'))
+  } catch {
+    return []
+  }
+}
+
+function entreesDuJournal(texte: string): ConvActivityEntry[] {
+  return texte
+    .trimEnd()
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => {
+      try {
+        return JSON.parse(l) as ConvActivityEntry
+      } catch {
+        return null
+      }
+    })
+    .filter((e): e is ConvActivityEntry => e !== null)
 }
 
 /**

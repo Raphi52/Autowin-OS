@@ -3,19 +3,20 @@
  * tous mes Hdesk, pouvoir les fermer, les créer et tout ». La petite TV du chat (hdesk-tv.ts) ne montre
  * que les bureaux du fil ouvert et ne sait ni fermer ni créer ; ce module voit TOUS les bureaux vivants.
  *
- * Il s'appuie sur l'existant : registre (`lireRegistre`), liste du processus de capture ouvert
+ * Il s'appuie sur l'existant : registre (`lireRegistreHorsFil`), liste du processus de capture ouvert
  * (`CapteurHdesk.listeVivants`), fermeture par bureau (`fermerHdesk` -> scripts/hdesk-fermer.ps1),
  * lanceur scripts/hdesk-lancer.ps1.
  */
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   ID_BUREAU,
   applicationDuBureauVivante,
   fermerHdesk,
-  lireRegistre,
+  lireRegistreHorsFil,
   type DemandeFermeture,
   type ListeVivants,
   type EntreeRegistre,
@@ -106,9 +107,10 @@ export async function bureauxGeres(
 ): Promise<ResultatListeBureaux> {
   const r = await lire()
   if (!r.ok) return r
+  const fiches = await lireRegistreHorsFil(registre)
   return {
     ok: true,
-    bureaux: listerTousLesBureaux(r.vivants, lireRegistre(registre)).map((b) => {
+    bureaux: listerTousLesBureaux(r.vivants, fiches).map((b) => {
       const gestes = lireGestes(registre, b.id)
       return gestes.length ? { ...b, gestes } : b
     }),
@@ -254,7 +256,7 @@ export async function fermerBureauGere(
 ): Promise<ResultatFermetureGeree> {
   if (typeof id !== 'string' || !ID_BUREAU.test(id))
     return { ok: false, code: null, message: 'Identifiant de bureau invalide.' }
-  const fiche = lireRegistre(registre).find((e) => e.id === id)
+  const fiche = (await lireRegistreHorsFil(registre)).find((e) => e.id === id)
   if (!fiche) return traduireFermeture(await fermer(racine, { id, sansFiche: true }))
   const fil = typeof fiche.conversationId === 'string' ? fiche.conversationId : ''
   if (!ID_BUREAU.test(fil))
@@ -280,7 +282,7 @@ export interface DependancesCreation {
   /** Lance powershell.exe (attaché, fenêtre cachée) et rend son code et sa sortie standard. */
   executer: (args: string[]) => Promise<{ code: number | null; sortie: string }>
   /** Contenu du fichier d'état, ou null tant qu'il n'existe pas. */
-  lire: (chemin: string) => string | null
+  lire: (chemin: string) => Promise<string | null>
   supprimer: (chemin: string) => void
   attendre: (ms: number) => Promise<void>
   maintenant: () => number
@@ -300,15 +302,8 @@ export function dependancesCreation(): DependancesCreation {
           resolve({ code, sortie: String(out ?? '') })
         })
       }),
-    lire: (chemin) => {
-      if (!existsSync(chemin)) return null
-      try {
-        return readFileSync(chemin, 'utf8')
-      } catch {
-        // Fichier tenu à l'instant par l'enveloppe qui l'écrit : la sonde suivante le relira.
-        return null
-      }
-    },
+    // Pas encore écrit, ou tenu à l'instant par l'enveloppe qui l'écrit : la sonde suivante le relira.
+    lire: (chemin) => readFile(chemin, 'utf8').catch(() => null),
     supprimer: (chemin) => rmSync(chemin, { force: true }),
     attendre: (ms) => new Promise((r) => setTimeout(r, ms)),
     maintenant: () => Date.now(),
@@ -480,7 +475,7 @@ export async function creerBureau(
   }
   const fin = deps.maintenant() + attenteMs
   for (;;) {
-    const etat = lireEtatEnveloppe(deps.lire(statut))
+    const etat = lireEtatEnveloppe(await deps.lire(statut))
     if (etat) {
       deps.supprimer(statut)
       return interpreterCreation(id, etat)

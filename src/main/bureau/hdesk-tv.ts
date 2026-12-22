@@ -12,10 +12,11 @@
  *   fil quitte) et a la sortie de l'app.
  */
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, rmSync, mkdtempSync, mkdirSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, mkdtempSync } from 'node:fs'
+import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { tmpdir } from 'node:os'
-import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { supprimerArbre, supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import { empreinteConnue } from '../store/worktree-manager-empreintes'
 
 /**
@@ -63,13 +64,36 @@ export function lireRegistre(dossier: string): EntreeRegistre[] {
   for (const nom of readdirSync(dossier)) {
     if (!nom.endsWith('.json')) continue
     try {
-      const brut = JSON.parse(readFileSync(join(dossier, nom), 'utf8').replace(/^\uFEFF/, ''))
-      if (typeof brut?.id === 'string' && ID_BUREAU.test(brut.id)) entrees.push(brut)
+      const fiche = ficheLisible(readFileSync(join(dossier, nom), 'utf8'))
+      if (fiche) entrees.push(fiche)
     } catch {
       // Fichier illisible : ignore, le bureau reste listable sans libelle.
     }
   }
   return entrees
+}
+
+function ficheLisible(texte: string): EntreeRegistre | undefined {
+  const brut = JSON.parse(texte.replace(/^\uFEFF/, ''))
+  return typeof brut?.id === 'string' && ID_BUREAU.test(brut.id) ? brut : undefined
+}
+
+/**
+ * `lireRegistre` sans tenir la fenetre : le fil et la vue relisent les fiches tant qu'un agent
+ * travaille dans un bureau. Memes fiches, dans le meme ordre ; dossier absent = aucune.
+ */
+export async function lireRegistreHorsFil(dossier: string): Promise<EntreeRegistre[]> {
+  const noms = await readdir(dossier).catch(() => [] as string[])
+  const fiches = await Promise.all(
+    noms
+      .filter((nom) => nom.endsWith('.json'))
+      .map((nom) =>
+        readFile(join(dossier, nom), 'utf8')
+          .then(ficheLisible)
+          .catch(() => undefined)
+      )
+  )
+  return fiches.filter((fiche) => fiche !== undefined)
 }
 
 /** Le processus existe-t-il encore ? `kill(pid, 0)` n'envoie rien : il ne fait que sonder. */
@@ -236,16 +260,21 @@ export function purgerDossiersOrphelins(racine: string): number {
  * EFFACE LES RESTES D'UN BUREAU FERME : sa fiche `<id>.json` et son dossier `webview2/<id>` (pose par
  * hdesk-lancer.ps1). Le lanceur rend la main avant la fermeture de l'app : seule la liste des bureaux
  * VIVANTS sait qu'il est parti. Mesure 2026-09-15 : 39 fiches mortes dans %LOCALAPPDATA%/autowin-hdesk.
- * N'appeler qu'avec une liste REELLEMENT obtenue : une liste vide par erreur effacerait tout.
+ * N'appeler qu'avec une liste REELLEMENT obtenue : une liste vide par erreur effacerait tout. `fiches`
+ * se lit AVANT de demander cette liste : un bureau ouvert entre les deux n'y est pas, sa fiche reste.
  */
-export function purgerBureauxFermes(dossier: string, vivants: readonly string[]): string[] {
+export async function purgerBureauxFermes(
+  dossier: string,
+  vivants: readonly string[],
+  fiches: readonly EntreeRegistre[]
+): Promise<string[]> {
   const enVie = new Set(vivants)
   const effaces: string[] = []
-  for (const e of lireRegistre(dossier)) {
+  for (const e of fiches) {
     if (enVie.has(e.id)) continue
     try {
-      supprimerArbre(join(dossier, 'webview2', e.id))
-      rmSync(join(dossier, `${e.id}.json`), { force: true })
+      await supprimerArbreAsync(join(dossier, 'webview2', e.id))
+      await rm(join(dossier, `${e.id}.json`), { force: true })
       effaces.push(e.id)
     } catch {
       // Fichier encore tenu par un processus qui se termine : repris au prochain passage.
@@ -253,11 +282,11 @@ export function purgerBureauxFermes(dossier: string, vivants: readonly string[])
   }
   // JOURNAL DES GESTES et LECTURES GARDÉES (repères de scripts/hdesk-arbre.cs, avec les noms des
   // éléments lus) : partent avec leur bureau, qu'il ait une fiche ou non (ui-capture-*).
-  for (const nom of existsSync(dossier) ? readdirSync(dossier) : []) {
+  for (const nom of await readdir(dossier).catch(() => [] as string[])) {
     const m = /^([a-zA-Z0-9_-]+)\.(?:gestes\.jsonl|lectures\.txt)$/.exec(nom)
     if (!m || enVie.has(m[1])) continue
     try {
-      rmSync(join(dossier, nom), { force: true })
+      await rm(join(dossier, nom), { force: true })
     } catch {
       // Tenu à l'instant par un geste qui écrit : repris au prochain passage.
     }
@@ -310,11 +339,9 @@ export class CapteurHdesk {
     // rend que les bureaux dont la fiche porte ce fil ; sans fiche, la liste ne pouvait QUE finir vide,
     // et chaque fil ouvert relançait le processus de capture pour rien. La purge des fiches fermées
     // attend la prochaine vraie liste (un fil qui a un bureau, ou la vue « Bureaux cachés »).
-    if (
-      !conversationId ||
-      !lireRegistre(this.registre).some((e) => e.conversationId === conversationId)
-    )
-      return []
+    if (!conversationId) return []
+    const fiches = await lireRegistreHorsFil(this.registre)
+    if (!fiches.some((e) => e.conversationId === conversationId)) return []
     const r = await this.demander('list')
     // UNE ERREUR N'EST PAS UNE LISTE VIDE (2026-11-21) : le guet du fil lit une liste vide comme
     // « tous ses bureaux fermés » et retire 1 au chiffre rouge par bureau. Il espace la lecture
@@ -322,8 +349,8 @@ export class CapteurHdesk {
     if (typeof r.erreur === 'string') throw new Error(r.erreur)
     if (!Array.isArray(r.bureaux)) throw new Error('Liste des bureaux illisible.')
     const vivants = r.bureaux.map(String)
-    purgerBureauxFermes(this.registre, vivants)
-    return fusionnerBureaux(vivants, lireRegistre(this.registre), conversationId)
+    await purgerBureauxFermes(this.registre, vivants, fiches)
+    return fusionnerBureaux(vivants, await lireRegistreHorsFil(this.registre), conversationId)
   }
 
   /**
@@ -333,6 +360,7 @@ export class CapteurHdesk {
    * comme `bureaux()`, mais seulement sur une liste réellement obtenue.
    */
   async listeVivants(): Promise<ListeVivants> {
+    const fiches = await lireRegistreHorsFil(this.registre)
     let r: Reponse
     try {
       r = await this.demander('list')
@@ -342,7 +370,7 @@ export class CapteurHdesk {
     if (typeof r.erreur === 'string') return { ok: false, message: r.erreur }
     if (!Array.isArray(r.bureaux)) return { ok: false, message: 'Liste des bureaux illisible.' }
     const vivants = r.bureaux.map(String)
-    purgerBureauxFermes(this.registre, vivants)
+    await purgerBureauxFermes(this.registre, vivants, fiches)
     return { ok: true, vivants }
   }
 
@@ -350,7 +378,7 @@ export class CapteurHdesk {
     if (!ID_BUREAU.test(id))
       return { statut: 'erreur', id, message: 'Identifiant de bureau invalide.' }
     // Recree si une AUTRE instance d'Autowin l'a purge comme orphelin a son demarrage.
-    mkdirSync(this.dossierImages, { recursive: true })
+    await mkdir(this.dossierImages, { recursive: true })
     const png = join(this.dossierImages, `${id}.png`)
     let r: Reponse
     try {
@@ -359,7 +387,8 @@ export class CapteurHdesk {
       r = await this.observerParScript(id, png)
     }
     try {
-      const img = interpreterCapture(id, r, () => readFileSync(png))
+      const lue = r.erreur ? undefined : await readFile(png)
+      const img = interpreterCapture(id, r, () => lue ?? Buffer.alloc(0))
       // L'origine suit la DERNIERE image rendue de ce bureau : c'est elle que l'utilisateur voit et clique.
       if (img.statut === 'ok' || img.statut === 'uni') this.origines.set(id, origineCapture(r))
       else if (img.statut === 'ferme') this.origines.delete(id)
@@ -369,7 +398,7 @@ export class CapteurHdesk {
     } finally {
       // L'IMAGE PART EN MEMOIRE (dataUrl) : le fichier ne sert plus des la lecture. Demande
       // (2026-09-15) : « les screenshots pris faut qu'ils soient nettoyes direct ».
-      rmSync(png, { force: true })
+      await rm(png, { force: true })
     }
   }
 

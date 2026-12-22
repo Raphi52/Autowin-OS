@@ -101,6 +101,8 @@ export class ReconciliationDesCopies {
     private readonly deps: {
       /** Runs dont le point de reprise existe encore : leur copie ne part pas au balayage. */
       pointsDeRepriseVivants: () => ReadonlySet<string>
+      /** Les mêmes, lus sans tenir la fenêtre : pour le balayage périodique, qui peut attendre. */
+      pointsDeRepriseVivantsHorsFil: () => Promise<ReadonlySet<string>>
       onAbandon?: (info: { runId: string; tache?: string; raison?: string }) => void
     }
   ) {
@@ -150,8 +152,9 @@ export class ReconciliationDesCopies {
    * minuteur deviendrait un rejet non capturé à chaque tour d'horloge.
    */
   async balayerLesCopiesAbandonnees(): Promise<string[]> {
-    this.alignerLesCopiesProtegees()
     try {
+      // Points de reprise illisibles : rien n'est balayé.
+      this.manager.copiesProtegees = await this.deps.pointsDeRepriseVivantsHorsFil()
       return (await this.manager.sweepAbandonedAgentCopiesAsync?.()) ?? []
     } catch {
       return []

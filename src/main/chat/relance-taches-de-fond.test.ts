@@ -294,6 +294,7 @@ describe('bash de relance', () => {
 describe('relance réelle (bash + lancement survivable)', () => {
   let dossier = ''
   let pidRelais: number | undefined
+  let rangement: Promise<void> | undefined
   afterEach(async () => {
     // Le relais survivable écrit `.exit.json` PUIS se termine (~65 ms mesurés) : tant qu'il vit, il
     // tient le dossier (son cwd) et le nettoyage échoue en EPERM. On attend sa mort réelle.
@@ -306,6 +307,8 @@ describe('relance réelle (bash + lancement survivable)', () => {
       }
     }
     for (let i = 0; i < 100 && vivant(); i++) await new Promise((r) => setTimeout(r, 50))
+    // L'app range encore le journal après la fermeture : l'effacer sous elle échouerait (EPERM).
+    await rangement
     if (dossier) rmSync(dossier, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   })
 
@@ -327,6 +330,7 @@ describe('relance réelle (bash + lancement survivable)', () => {
         })
         run.release()
         pidRelais = run.pid
+        rangement = run.journalRange
         return { journalPath: run.journalPath!, pid: run.pid }
       },
       codeDeSortie: (j) => survivableExitCode(j),

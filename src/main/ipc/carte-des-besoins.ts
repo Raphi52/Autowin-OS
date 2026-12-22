@@ -123,7 +123,7 @@ export function registerCarteDesBesoinsIpc({
   apresChoixDesProjets
 }: {
   os: Pick<AutowinOS, 'conversations' | 'runsWithGate' | 'executionWorkspace'>
-  journal?: { lire: () => ReadonlyMap<string, EntreeDuJournal> }
+  journal?: { lireHorsFil: () => Promise<ReadonlyMap<string, EntreeDuJournal>> }
   /** Dossier de `liens-work-items.jsonl` ; absent = aucun lien gardé. */
   racineDesLiens?: string
   tickets?: LectureDesTickets
@@ -176,9 +176,9 @@ export function registerCarteDesBesoinsIpc({
     dossierParDefaut: () => os.executionWorkspace,
     ...(journal
       ? {
-          lireJournal: () => {
+          lireJournal: async () => {
             try {
-              return journal.lire()
+              return await journal.lireHorsFil()
             } catch (erreur) {
               // Un journal illisible prive la carte des demandeurs relevés, pas de la carte.
               console.warn('[besoins] journal illisible :', erreur)
