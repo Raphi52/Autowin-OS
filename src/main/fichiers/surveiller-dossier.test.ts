@@ -11,11 +11,22 @@
  * vitest) : sur un dossier atteint par un nom court, `fs.watch` en direct aborte, la porte survit.
  */
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
-import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
+import { surveillerDossier } from './surveiller-dossier'
 
 const RACINE_MAIN = resolve(__dirname, '..')
 
@@ -127,4 +138,62 @@ describe('surveillerDossier sur un chemin court 8.3', () => {
       expect(parLaPorte.status).toBe(0)
     }
   )
+})
+
+/**
+ * DOSSIER SURVEILLÉ PUIS SUPPRIMÉ (22/12/2026). Sous Windows, libuv rappelle alors l'écouteur sans
+ * fin (« rename », avec le chemin complet du dossier) sans jamais lever d'erreur : 466 145 rappels en
+ * 4 s, un cœur entier, et plus de 100 000 opérations disque par seconde dans l'app. Une copie de
+ * travail effacée suffisait à l'installer jusqu'au redémarrage.
+ */
+describe('surveillerDossier quand le dossier surveillé disparaît', () => {
+  it('se ferme, prévient par « error » et cesse de rappeler', async () => {
+    const racine = mkdtempSync(join(tmpdir(), 'autowin-veilleur-disparu-'))
+    const copie = join(racine, 'copie')
+    mkdirSync(join(copie, 'src'), { recursive: true })
+    let rappels = 0
+    let ferme = false
+    const erreurs: Error[] = []
+    const veilleur = surveillerDossier(join(copie, 'src'), { persistent: false }, () => {
+      rappels += 1
+    })
+    veilleur.on('error', (e: Error) => erreurs.push(e))
+    veilleur.on('close', () => {
+      ferme = true
+    })
+    try {
+      rmSync(join(copie, 'src'), { recursive: true, force: true })
+      await new Promise((ok) => setTimeout(ok, 600))
+      expect(rappels).toBeLessThan(10)
+      if (process.platform === 'win32') {
+        expect(ferme).toBe(true)
+        expect(erreurs).toHaveLength(1)
+        // Le veilleur tenait le dossier « en suppression » : la copie ne pouvait plus partir.
+        rmSync(copie, { recursive: true, force: true })
+        expect(existsSync(copie)).toBe(false)
+      }
+    } finally {
+      veilleur.close()
+      rmSync(racine, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    }
+  })
+
+  it('continue de rendre les changements ordinaires, y compris une suppression DANS le dossier', async () => {
+    const racine = realpathSync.native(mkdtempSync(join(tmpdir(), 'autowin-veilleur-vivant-')))
+    const noms: string[] = []
+    writeFileSync(join(racine, 'a.txt'), 'x')
+    const veilleur = surveillerDossier(racine, { persistent: false }, (_type, nom) => {
+      if (nom) noms.push(nom)
+    })
+    veilleur.on('error', () => noms.push('ERREUR'))
+    try {
+      rmSync(join(racine, 'a.txt'))
+      writeFileSync(join(racine, 'b.txt'), 'y')
+      await expect.poll(() => noms.includes('a.txt') && noms.includes('b.txt')).toBe(true)
+      expect(noms).not.toContain('ERREUR')
+    } finally {
+      veilleur.close()
+      rmSync(racine, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    }
+  })
 })

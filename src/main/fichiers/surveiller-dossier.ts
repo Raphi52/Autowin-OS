@@ -17,9 +17,17 @@
  *
  * Un `abort()` en C n'est pas une exception JS : ni `try/catch` ni `watcher.on('error')` ne le
  * rattrapent. Seule la canonicalisation AVANT l'appel protège.
+ *
+ * SECOND DÉFAUT (22/12/2026) : UN DOSSIER SURVEILLÉ PUIS SUPPRIMÉ TOURNE SANS FIN. Depuis Node 22
+ * (https://github.com/libuv/libuv/pull/4376), Windows signale la disparition du dossier par un
+ * « rename » qui porte son chemin COMPLET, puis libuv se remet à l'écoute du dossier mort : le même
+ * signal revient aussitôt, sans fin et sans jamais lever `error`. Mesuré : 466 145 rappels en 4 s.
+ * Dans l'app, une copie de travail effacée suffisait à occuper un cœur entier et à faire plus de
+ * 100 000 opérations disque par seconde jusqu'au redémarrage (fenêtre figée 701 s dans la journée).
+ * La poignée restée ouverte empêchait aussi d'effacer le dossier parent (ENOTEMPTY).
  */
 import { realpathSync, watch, type FSWatcher, type WatchListener } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 
 /**
  * Forme CANONIQUE (nom long, casse réelle) d'un chemin — la seule que `fs.watch` accepte sans tuer
@@ -40,11 +48,31 @@ export function realCanonique(chemin: string): string {
   }
 }
 
-/** `fs.watch` sur la forme canonique de `chemin` ; mêmes options, même veilleur rendu. */
+/**
+ * `fs.watch` sur la forme canonique de `chemin` ; mêmes options, même veilleur rendu. Le dossier
+ * disparaît : le veilleur se FERME et lève `error` (ENOENT) — l'appelant y range déjà sa panne.
+ */
 export function surveillerDossier(
   chemin: string,
   options: { persistent?: boolean; recursive?: boolean },
   ecouteur: WatchListener<string>
 ): FSWatcher {
-  return watch(realCanonique(chemin), options, ecouteur)
+  const dossier = realCanonique(chemin)
+  const veilleur = watch(dossier, options, (evenement, nom) => {
+    // Un changement ordinaire porte toujours un nom RELATIF au dossier : un chemin complet est la
+    // seule marque de sa disparition.
+    if (nom === null || !isAbsolute(nom)) {
+      ecouteur(evenement, nom)
+      return
+    }
+    veilleur.close()
+    // Sans écouteur, `error` tuerait le processus : la fermeture suffit alors.
+    if (veilleur.listenerCount('error') > 0) {
+      veilleur.emit(
+        'error',
+        Object.assign(new Error(`dossier surveillé disparu : ${dossier}`), { code: 'ENOENT' })
+      )
+    }
+  })
+  return veilleur
 }

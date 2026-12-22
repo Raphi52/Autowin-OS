@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { type FSWatcher } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import {
   readGitDiff,
   readGitDiffHeadBatch,
@@ -45,14 +45,29 @@ const pathWatchGenerations = new Map<string, number>()
  * `realCanonique` (forme canonique d'un chemin, seule acceptée par `fs.watch` sans abort de libuv
  * sur un nom court 8.3 — défaut reproduit le 2026-08-31, exit 127) vit désormais dans
  * `../surveiller-dossier`, la seule porte vers `fs.watch` du processus principal (récidive du
- * 2026-10-22). On canonicalise dans `filesystemPathKey` pour que la clé de lecture et la
- * clé d'écriture des générations restent la MÊME chaîne.
+ * 2026-10-22). La clé de lecture et la clé d'écriture des générations restent la MÊME chaîne parce
+ * qu'elles passent toutes deux par `cleDeGeneration`.
  */
 export { realCanonique }
 
 function filesystemPathKey(path: string): string {
   const normalized = realCanonique(resolve(path)).replaceAll('\\', '/')
   return process.platform === 'win32' ? normalized.toLowerCase() : normalized
+}
+
+/**
+ * La clé d'un nom dans un dossier DÉJÀ canonique : aucune lecture du disque. L'écouteur du veilleur
+ * la calcule à chaque événement, sur le fil qui dessine la fenêtre ; une lecture bloquante y a figé
+ * l'app 701 s le 22/12/2026.
+ */
+function cleDeGeneration(cleDuDossier: string, nom: string): string {
+  return `${cleDuDossier}/${process.platform === 'win32' ? nom.toLowerCase() : nom}`
+}
+
+/** Génération d'un chemin ABSENT : son dossier existe encore, lui seul a une forme canonique. */
+function generationDuCheminAbsent(absolutePath: string): number {
+  const cle = cleDeGeneration(filesystemPathKey(dirname(absolutePath)), basename(absolutePath))
+  return pathWatchGenerations.get(cle) ?? 0
 }
 
 function ensurePathGenerationWatcher(absolutePath: string): void {
@@ -63,7 +78,7 @@ function ensurePathGenerationWatcher(absolutePath: string): void {
   try {
     const watcher = surveillerDossier(parent, { persistent: false }, (_event, filename) => {
       if (!filename) return
-      const changedPath = filesystemPathKey(resolve(parent, filename.toString()))
+      const changedPath = cleDeGeneration(parentKey, filename.toString())
       const generation = (pathWatchGenerations.get(changedPath) ?? 0) + 1
       pathWatchGenerations.set(changedPath, generation)
     })
@@ -97,9 +112,9 @@ export async function captureWorkspacePathGenerationMarker(
     await settlePathGenerationEvents()
     const restored = await captureFileGenerationMarker(absolute)
     if (restored) return restored
-    return `missing:${watcherSessionId}:${pathWatchGenerations.get(filesystemPathKey(absolute)) ?? 0}`
+    return `missing:${watcherSessionId}:${generationDuCheminAbsent(absolute)}`
   } catch {
-    return `missing:${watcherSessionId}:${pathWatchGenerations.get(filesystemPathKey(absolute)) ?? 0}`
+    return `missing:${watcherSessionId}:${generationDuCheminAbsent(absolute)}`
   }
 }
 
