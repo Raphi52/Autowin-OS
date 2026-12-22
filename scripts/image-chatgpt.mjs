@@ -12,8 +12,12 @@
  * Comment : `codex exec` tourne dans un dossier temporaire neuf, ses outils de contrôle d'écran coupés (au
  * premier essai, conv-1603, il est parti sur `computer_use` au lieu de dessiner) et `image_generation`
  * activé (`codex features list` : stable). Il reçoit les références par `-i` et doit écrire image-1.png…
- * dans ce dossier ; à défaut, on reprend ses images neuves de $CODEX_HOME/generated_images
- * (emplacement décrit par https://www.skillsdirectory.com/skills/takazudo-codex-imagegen).
+ * dans ce dossier ; à défaut, on reprend celles de $CODEX_HOME/generated_images/<identifiant du lancement>
+ * (emplacement décrit par https://www.skillsdirectory.com/skills/takazudo-codex-imagegen). Plusieurs lancements
+ * en parallèle ne se mélangent donc pas : avant (conv-3057), chacun prenait la première image arrivée.
+ *
+ * Quel Codex, quel compte : ceux de l'app. Le Codex de %APPDATA%\npm d'abord (celui du Node de winget a un chemin
+ * trop long, ses outils ne démarrent pas) ; le compte ChatGPT actif d'Autowin (codex-comptes.json), sauf CODEX_HOME.
  *
  * Jamais facturé à l'API : les clés OPENAI_API_KEY / CODEX_API_KEY sont retirées de son environnement, et le
  * script refuse un Codex connecté par clé (~/.codex/auth.json, `auth_mode` ≠ chatgpt) — avec une clé, Codex
@@ -27,9 +31,10 @@ import { spawn, execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const CLES_API = ['OPENAI_API_KEY', 'CODEX_API_KEY']
+const DONNEES = join(dirname(fileURLToPath(import.meta.url)), '../.autowin-data/autowin-os')
 const EXTENSIONS = /\.(png|webp|jpe?g)$/i
 
 /** L'environnement de Codex sans clé d'API : une clé présente ferait facturer l'image à l'API. */
@@ -133,46 +138,68 @@ export function nomsDeSortie(sortie, n) {
   )
 }
 
-/** Le binaire natif de Codex (le wrapper codex.js le relancerait), puis le wrapper, puis la commande nue. */
-function commandeCodex() {
-  if (process.platform !== 'win32') return { cmd: 'codex', args: [] }
-  let dossier
+/** Au-delà, Windows ne lance plus le compagnon de codex.exe, par lequel passent tous ses outils (src/main/providers/codex.ts). */
+const CHEMIN_MAX = 259
+
+/** Les préfixes npm où Codex peut vivre : celui de l'app d'abord, puis ceux du PATH. */
+function prefixesNpm(env = process.env) {
+  let duPath = []
   try {
-    dossier = dirname(
-      execFileSync('where', ['codex.cmd'], { encoding: 'utf8' }).split(/\r?\n/)[0].trim()
-    )
+    duPath = execFileSync('where', ['codex.cmd'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    })
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((l) => dirname(l.trim()))
   } catch {
-    return null
+    /* absent du PATH : il reste le dossier de l'app */
   }
-  const paquet = join(dossier, 'node_modules', '@openai', 'codex')
-  const natif = join(
-    paquet,
-    'node_modules',
-    '@openai',
-    'codex-win32-x64',
-    'vendor',
-    'x86_64-pc-windows-msvc',
-    'bin',
-    'codex.exe'
-  )
-  if (existsSync(natif)) return { cmd: natif, args: [] }
-  const entree = join(paquet, 'bin', 'codex.js')
-  if (existsSync(entree)) return { cmd: process.execPath, args: [entree] }
+  return [...new Set([...(env.APPDATA ? [join(env.APPDATA, 'npm')] : []), ...duPath])]
+}
+
+/** Le premier codex.exe dont le compagnon tient dans la limite de Windows, ou null. */
+export function binaireCodex(prefixes, existe = existsSync) {
+  const suite = ['node_modules', '@openai', 'codex', 'node_modules', '@openai', 'codex-win32-x64']
+  for (const prefixe of prefixes) {
+    const bin = join(prefixe, ...suite, 'vendor', 'x86_64-pc-windows-msvc', 'bin')
+    if (join(bin, 'codex-code-mode-host.exe').length > CHEMIN_MAX) continue
+    if (existe(join(bin, 'codex.exe'))) return join(bin, 'codex.exe')
+  }
   return null
 }
 
-function imagesNeuves(dossier, depuis) {
-  if (!existsSync(dossier)) return []
-  const out = []
-  const parcourir = (d) => {
-    for (const e of readdirSync(d, { withFileTypes: true })) {
-      const p = join(d, e.name)
-      if (e.isDirectory()) parcourir(p)
-      else if (EXTENSIONS.test(e.name) && statSync(p).mtimeMs >= depuis) out.push(p)
-    }
+function commandeCodex() {
+  return process.platform === 'win32' ? binaireCodex(prefixesNpm()) : 'codex'
+}
+
+/** Le dossier du compte qui dessine : CODEX_HOME, sinon le compte ChatGPT actif d'Autowin, sinon ~/.codex. */
+export function dossierCodex({ env, comptes, maison }) {
+  const actif = comptes?.accounts?.find((c) => c.id === comptes.activeId)
+  return env.CODEX_HOME || actif?.dir || join(maison, '.codex')
+}
+
+function lireJson(fichier) {
+  try {
+    return JSON.parse(readFileSync(fichier, 'utf8'))
+  } catch {
+    return null
   }
-  parcourir(dossier)
-  return out.sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs)
+}
+
+function imagesDe(dossier) {
+  if (!existsSync(dossier)) return []
+  return readdirSync(dossier, { withFileTypes: true, recursive: true })
+    .filter((e) => e.isFile() && EXTENSIONS.test(e.name))
+    .map((e) => join(e.parentPath, e.name))
+    .sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs)
+}
+
+/** Les images de CE lancement : celles de son dossier de travail (neuf), sinon celles rangées sous son identifiant. */
+export function imagesDuLancement({ dossier, codexHome, fil }) {
+  const ecrites = imagesDe(dossier)
+  if (ecrites.length || !fil) return ecrites
+  return imagesDe(join(codexHome, 'generated_images', fil))
 }
 
 async function principal() {
@@ -199,32 +226,28 @@ async function principal() {
     process.exit(2)
   }
 
-  const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')
-  let auth = null
-  try {
-    auth = JSON.parse(readFileSync(join(codexHome, 'auth.json'), 'utf8'))
-  } catch {
-    auth = null
-  }
-  const connexion = connexionChatgpt(auth)
+  const comptes = lireJson(join(DONNEES, 'codex-comptes.json'))
+  const codexHome = dossierCodex({ env: process.env, comptes, maison: homedir() })
+  const connexion = connexionChatgpt(lireJson(join(codexHome, 'auth.json')))
   if (!connexion.ok) {
     console.error(connexion.motif)
     process.exit(5)
   }
   const codex = commandeCodex()
   if (!codex) {
-    console.error('Codex introuvable (npm i -g @openai/codex)')
+    console.error(
+      'Codex introuvable, ou au chemin trop long : npm i -g --prefix "%APPDATA%\\npm" @openai/codex'
+    )
     process.exit(3)
   }
 
   const dossier = mkdtempSync(join(tmpdir(), 'image-chatgpt-'))
-  const debut = Date.now()
   const delai = Number(opt('delai', '600')) * 1000
   const lignes = []
   const code = await new Promise((fin) => {
-    const enfant = spawn(codex.cmd, [...codex.args, ...argumentsCodex({ dossier, references })], {
+    const enfant = spawn(codex, argumentsCodex({ dossier, references }), {
       cwd: dossier,
-      env: envSansCleApi(process.env),
+      env: { ...envSansCleApi(process.env), CODEX_HOME: codexHome },
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
     })
@@ -253,9 +276,7 @@ async function principal() {
     process.exitCode = 6
     return
   }
-  // Ses images : d'abord celles qu'il a écrites dans le dossier, sinon celles qu'il a rangées chez lui.
-  let images = imagesNeuves(dossier, debut)
-  if (!images.length) images = imagesNeuves(join(codexHome, 'generated_images'), debut)
+  const images = imagesDuLancement({ dossier, codexHome, fil: journal.fil })
   if (!images.length) {
     console.error(
       `aucune image rendue (code ${code}) : ${[...journal.erreurs, ...journal.messages].join(' | ').slice(0, 600)}`

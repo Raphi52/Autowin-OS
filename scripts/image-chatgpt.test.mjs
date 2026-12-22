@@ -1,8 +1,14 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   argumentsCodex,
+  binaireCodex,
   connexionChatgpt,
+  dossierCodex,
   envSansCleApi,
+  imagesDuLancement,
   lireJournal,
   nomsDeSortie,
   promptPourCodex
@@ -73,5 +79,50 @@ describe('image-chatgpt : la voie ChatGPT, jamais la facturation API', () => {
     expect(nomsDeSortie('d/gong.png', 1)).toEqual(['d/gong.png'])
     expect(nomsDeSortie('d/gong.png', 3)).toEqual(['d/gong-1.png', 'd/gong-2.png', 'd/gong-3.png'])
     expect(nomsDeSortie('d/gong', 2)).toEqual(['d/gong-1.png', 'd/gong-2.png'])
+  })
+
+  // conv-3057 : trois planches lancées ensemble étaient ressorties identiques, chacune prenant la première image arrivée.
+  it("ne reprend que les images de SON lancement, jamais celles d'un voisin parallèle", () => {
+    const racine = mkdtempSync(join(tmpdir(), 'image-chatgpt-test-'))
+    try {
+      const travail = join(racine, 'travail')
+      const chezCodex = join(racine, 'codex')
+      for (const fil of ['fil-a', 'fil-b']) {
+        mkdirSync(join(chezCodex, 'generated_images', fil), { recursive: true })
+        writeFileSync(join(chezCodex, 'generated_images', fil, `${fil}.png`), fil)
+      }
+      mkdirSync(travail)
+      const lire = (fil) => imagesDuLancement({ dossier: travail, codexHome: chezCodex, fil })
+      expect(lire('fil-b')).toEqual([join(chezCodex, 'generated_images', 'fil-b', 'fil-b.png')])
+      expect(lire('fil-c')).toEqual([])
+      expect(lire(null)).toEqual([])
+      // Ce que Codex a écrit dans le dossier demandé passe d'abord.
+      writeFileSync(join(travail, 'image-1.png'), 'x')
+      expect(lire('fil-b')).toEqual([join(travail, 'image-1.png')])
+    } finally {
+      rmSync(racine, { recursive: true, force: true })
+    }
+  })
+
+  it("dessine avec le compte ChatGPT actif d'Autowin, sauf CODEX_HOME explicite", () => {
+    const comptes = {
+      activeId: 'compte-3',
+      accounts: [{ id: 'default' }, { id: 'compte-3', dir: 'D:/comptes/3' }]
+    }
+    expect(dossierCodex({ env: {}, comptes, maison: 'C:/moi' })).toBe('D:/comptes/3')
+    expect(dossierCodex({ env: { CODEX_HOME: 'E:/x' }, comptes, maison: 'C:/moi' })).toBe('E:/x')
+    const parDefaut = join('C:/moi', '.codex')
+    expect(dossierCodex({ env: {}, comptes: null, maison: 'C:/moi' })).toBe(parDefaut)
+    expect(
+      dossierCodex({ env: {}, comptes: { ...comptes, activeId: 'default' }, maison: 'C:/moi' })
+    ).toBe(parDefaut)
+  })
+
+  it('écarte un Codex au chemin trop long pour Windows : ses outils ne démarreraient pas', () => {
+    const long = `C:/${'a'.repeat(150)}`
+    expect(binaireCodex([long, 'C:/npm'], () => true)).toContain(join('C:/npm', 'node_modules'))
+    expect(binaireCodex(['C:/npm', long], () => true)).toContain(join('C:/npm', 'node_modules'))
+    expect(binaireCodex([long], () => true)).toBeNull()
+    expect(binaireCodex(['C:/npm'], () => false)).toBeNull()
   })
 })
