@@ -19,7 +19,7 @@ import { type ConversationGroupKind } from './conversation-groups'
 import { type ContextGauge } from '../../../shared/context-gauge'
 import { type ContexteStatique } from '../../../shared/contexte-detaille'
 import { segmentsSurlignes } from './conversation-search'
-import { createContext, memo, useContext, type Dispatch, type SetStateAction } from 'react'
+import { createContext, memo, useContext, useMemo, type Dispatch, type SetStateAction } from 'react'
 import type { Conv, ModeleDuFil, Msg, UserMsg } from './chat-view-types'
 import { shortModelLabel } from './model-display-label'
 import { effortLabel } from './model-effort-labels'
@@ -41,6 +41,25 @@ export type { ModeleDuFil }
 
 /** Catalogue des modèles partagé pour afficher des libellés courts humains dans la liste des fils. */
 export const CatalogueModelesContext = createContext<readonly RuntimeModel[]>([])
+/**
+ * Le catalogue que lisent les LIGNES de la liste, pour nommer le modèle de chaque fil. À part de
+ * `CatalogueModelesContext`, qui change d'identité à chaque relecture (le conseil s'en sert pour refaire
+ * sa vérification) : un contexte qui change redessine toutes ses lectrices malgré `memo`, donc la liste
+ * entière. Celui-ci ne change qu'avec un modèle ou un nom (`useCatalogueDesLignes`).
+ */
+export const CatalogueDesLignesContext = createContext<readonly RuntimeModel[]>([])
+
+/**
+ * Le catalogue sans la vitesse, qu'aucune ligne n'affiche et que chaque relecture remet à zéro. Sa clé est
+ * son CONTENU : l'IPC rend toujours des objets neufs, relus à l'identique ils rendent la même valeur.
+ */
+export function useCatalogueDesLignes(catalogue: readonly RuntimeModel[]): readonly RuntimeModel[] {
+  const contenu = useMemo(
+    () => JSON.stringify(catalogue.map(({ supportsFast: _vitesse, ...modele }) => modele)),
+    [catalogue]
+  )
+  return useMemo(() => JSON.parse(contenu) as RuntimeModel[], [contenu])
+}
 
 export function libelleCourtDuModele(
   modele: ModeleDuFil,
@@ -695,7 +714,7 @@ export const LigneConversation = memo(function LigneConversation({
   // Le gel de la liste compte ses lignes redessinées (`rendu-long.ts`).
   noterLigneListe(c.id)
   const { t } = useTextesChatFil()
-  const catalogModeles = useContext(CatalogueModelesContext)
+  const catalogModeles = useContext(CatalogueDesLignesContext)
   const conversationState = etatDuFil(c, occupe, nonVue, questionDUnLot)
   const stateDescription = `${conversationState.label} — ${conversationState.detail}`
   const signe = superConv === undefined ? null : lireSigneSuperConv(superConv)

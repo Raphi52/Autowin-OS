@@ -135,6 +135,70 @@ describe('ChatView — le gel de la liste nomme les lignes redessinées et leur 
     expect(lignes).toBeLessThanOrEqual(4)
   })
 
+  /**
+   * LE CATALOGUE DES MODÈLES RELU À L'IDENTIQUE NE REDESSINE RIEN. Il se relit à chaque retour sur le
+   * chat, à chaque envoi et à chaque changement de compte, de n'importe quel fil. L'IPC en rend des
+   * objets neufs, et la relecture commence par retirer `supportsFast` : chaque ligne lisant ce
+   * catalogue, la base entière se redessinait deux fois (1 587 lignes, 2,6 à 3,4 s dans `gels.jsonl`).
+   */
+  async function monterAvecCatalogue(catalogue: { lu: Array<Record<string, unknown>> }): Promise<{
+    signaux: Signal[]
+    relire: () => Promise<void>
+  }> {
+    const signaux: Signal[] = []
+    let emettre!: (event: Record<string, unknown>) => void
+    const store = fils().map((f) => ({ ...f, modeleChoisi: { provider: 'codex', model: 'gpt' } }))
+    harness = await mountChat(
+      chatApi({
+        conversations: vi.fn(async () => structuredClone(store)),
+        models: vi.fn(async () => structuredClone(catalogue.lu)),
+        onAppEvent: vi.fn((listener) => {
+          emettre = listener as (event: Record<string, unknown>) => void
+          return vi.fn()
+        }),
+        signalerGelRenderer: vi.fn((...a: unknown[]) => signaux.push(a as Signal))
+      })
+    )
+    await attendreLaListe(harness.container, 'c0')
+    await laisserPasser()
+    return {
+      signaux,
+      relire: async () => {
+        await act(async () => emettre({ type: 'refresh', scope: 'roles' }))
+        await laisserPasser()
+      }
+    }
+  }
+  const lignesRedessinees = (signaux: Signal[]): number =>
+    signauxListe(signaux).reduce((n, [, , d]) => n + (d?.liste?.lignes ?? 0), 0)
+
+  it('le catalogue des modèles relu à l’identique ⇒ aucune ligne redessinée', async () => {
+    const catalogue = {
+      lu: [{ id: 'gpt', provider: 'codex', model: 'gpt', label: 'GPT', supportsFast: true }]
+    }
+    const { signaux, relire } = await monterAvecCatalogue(catalogue)
+    const lectures = vi.mocked(window.api.models).mock.calls.length
+    signaux.length = 0
+    await relire()
+
+    expect(vi.mocked(window.api.models).mock.calls.length).toBeGreaterThan(lectures)
+    expect(lignesRedessinees(signaux)).toBe(0)
+  })
+
+  it('un nom de modèle qui change au catalogue ⇒ les lignes l’affichent', async () => {
+    const catalogue = { lu: [{ id: 'gpt', provider: 'codex', model: 'gpt', label: 'Ancien' }] }
+    const { signaux, relire } = await monterAvecCatalogue(catalogue)
+    const modele = (): string =>
+      harness!.container.querySelector('[data-testid="conv-modele-c7"]')!.textContent!
+    expect(modele()).toContain('Ancien')
+    signaux.length = 0
+    catalogue.lu = [{ id: 'gpt', provider: 'codex', model: 'gpt', label: 'Nouveau' }]
+    await relire()
+
+    expect(modele()).toContain('Nouveau')
+    expect(lignesRedessinees(signaux)).toBeGreaterThanOrEqual(50)
+  })
+
   /** 1 349 fils : la base entière chargée d'un bloc, comme au démarrage de l'app. */
   const fils1349 = (): Array<Record<string, unknown>> =>
     Array.from({ length: 1349 }, (_, i) => ({

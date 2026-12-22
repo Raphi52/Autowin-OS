@@ -73,7 +73,9 @@ import { FilDUnCollegueDansLeChat } from './FilDUnCollegue'
 import { NavigateurIntegre } from './NavigateurIntegre'
 import type { ElementChoisiNavigateur } from '../../../shared/navigateur'
 import {
+  CatalogueDesLignesContext,
   CatalogueModelesContext,
+  useCatalogueDesLignes,
   type RuntimeModel,
   type ModeleDuFil,
   texteFil,
@@ -360,6 +362,7 @@ export function ChatView({
   )
   const [modelCatalog, setModelCatalog] = useState<RuntimeModel[]>([])
   const [modelCatalogLoaded, setModelCatalogLoaded] = useState(false)
+  const catalogueDesLignes = useCatalogueDesLignes(modelCatalog)
   const [providerStatuses, setProviderStatuses] = useStatutsFournisseurs()
   const [orchestratorBinding, setOrchestratorBinding] = useState<ModeleDuFil | null>(null)
   const orchestratorBindingRef = useRef<ModeleDuFil | null>(null)
@@ -2197,7 +2200,9 @@ export function ChatView({
   )
   return (
     <brouillons.ConseilsEnAttenteContext.Provider value={conseilsEnAttente}>
-      {vue}
+      <CatalogueDesLignesContext.Provider value={catalogueDesLignes}>
+        {vue}
+      </CatalogueDesLignesContext.Provider>
     </brouillons.ConseilsEnAttenteContext.Provider>
   )
 }

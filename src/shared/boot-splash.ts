@@ -66,8 +66,11 @@ export const BOOT_SPLASH_MARKUP = `<style>
   #autowin-boot .aw-atom__head--1{box-shadow:0 0 0.16em 0.05em rgba(0,245,255,1)}
   #autowin-boot .aw-atom__head--2{box-shadow:0 0 0.16em 0.05em rgba(255,0,170,1)}
   #autowin-boot .aw-atom__head--3{box-shadow:0 0 0.16em 0.05em rgba(255,240,0,1)}
+  #autowin-boot .aw-atom__etoile{display:grid;place-items:center;
+    animation:aw-atom-tw 1.6s ease-in-out infinite}
+  #autowin-boot .aw-atom__etoile>*{grid-area:1/1}
   #autowin-boot .aw-atom__star{clip-path:polygon(50% 0%,58% 42%,100% 50%,58% 58%,50% 100%,
-    42% 58%,0% 50%,42% 42%);animation:aw-atom-tw 1.6s ease-in-out infinite}
+    42% 58%,0% 50%,42% 42%)}
   #autowin-boot .aw-atom__star--edge{width:0.2875em;height:0.2875em;background:#ff2d95;
     box-shadow:0 0 0.1em 0.025em rgba(255,45,149,0.55)}
   #autowin-boot .aw-atom__star--core{width:0.244em;height:0.244em;background:#ff8a1f}
@@ -77,7 +80,7 @@ export const BOOT_SPLASH_MARKUP = `<style>
   @keyframes boot-in{from{opacity:0}to{opacity:1}}
   @media (prefers-reduced-motion:reduce){
     #autowin-boot .aw-atom__rot{animation-duration:3s}
-    #autowin-boot .aw-atom__star{animation-duration:3s}
+    #autowin-boot .aw-atom__etoile{animation-duration:3s}
     #autowin-boot{animation:none}
   }
 </style>
@@ -101,9 +104,11 @@ export const BOOT_SPLASH_MARKUP = `<style>
         <span class="aw-atom__head aw-atom__head--3"></span>
       </span>
     </span>
-    <span class="aw-atom__star aw-atom__star--edge"></span>
-    <span class="aw-atom__star aw-atom__star--core"></span>
-    <span class="aw-atom__star aw-atom__star--hot"></span>
+    <span class="aw-atom__etoile">
+      <span class="aw-atom__star aw-atom__star--edge"></span>
+      <span class="aw-atom__star aw-atom__star--core"></span>
+      <span class="aw-atom__star aw-atom__star--hot"></span>
+    </span>
   </span>
   <span class="name">Autowin OS</span>
   <span class="step">Pr&eacute;paration de l&rsquo;interface&hellip;</span>

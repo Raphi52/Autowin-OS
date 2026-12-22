@@ -50,9 +50,11 @@ export function Spinner({ size, lg, className, label, ...rest }: SpinnerProps): 
           <span className="aw-atom__head aw-atom__head--3" />
         </span>
       </span>
-      <span className="aw-atom__star aw-atom__star--edge" />
-      <span className="aw-atom__star aw-atom__star--core" />
-      <span className="aw-atom__star aw-atom__star--hot" />
+      <span className="aw-atom__etoile">
+        <span className="aw-atom__star aw-atom__star--edge" />
+        <span className="aw-atom__star aw-atom__star--core" />
+        <span className="aw-atom__star aw-atom__star--hot" />
+      </span>
     </span>
   )
 }

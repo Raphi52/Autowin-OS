@@ -30,6 +30,7 @@ import {
   VERRE_VOISINS_20,
   VERRE_VOISINS_40,
   avecLesVoisins,
+  attenteAvantLeTic,
   cranDePeinture,
   peindreACeTic,
   couleurRgb,
@@ -112,6 +113,54 @@ describe('peindreACeTic — 30 peintures par seconde, au meme tic pour tous les 
       for (let i = 1; i < peints.length; i++)
         expect(peints[i]! - peints[i - 1]!, `${hz} Hz`).toBeGreaterThan(1000 / 30 - 8)
     }
+  })
+})
+
+describe('attenteAvantLeTic — ne reveiller la fenetre que pour peindre', () => {
+  /**
+   * Trois secondes d'un ecran a `hz` : apres chaque tic, la boucle dort `attenteAvantLeTic`, puis prend
+   * le premier rafraichissement qui suit. `retard` : le minuteur sonne en retard. Rend les tics
+   * reveilles et les peintures, par seconde.
+   */
+  function boucle(hz: number, retard = 0): { reveils: number; peintures: number } {
+    const derniere: DernierePeinture = { cran: -1, instant: -Infinity }
+    const periode = 1000 / hz
+    let reveils = 0
+    let peintures = 0
+    let k = Math.ceil(1000 / periode)
+    while (k * periode < 4000) {
+      const t = k * periode
+      reveils++
+      if (peindreACeTic(t, derniere)) peintures++
+      const attente = attenteAvantLeTic(t, derniere)
+      const reveil = attente > 0 ? t + attente + retard : t
+      k = Math.max(k + 1, Math.ceil(reveil / periode))
+    }
+    return { reveils: reveils / 3, peintures: peintures / 3 }
+  }
+
+  // Chaque tic reveille recalcule aussi les animations de la page : a 66 Hz (bureau a distance), la
+  // boucle en demandait 66 pour 30 peintures. ENTREE QUI DOIT FAIRE ECHOUER : une attente toujours
+  // nulle (tous les tics de l'ecran), ou trop longue (une image de la video sautee).
+  it('garde 30 peintures par seconde, sans reveiller la fenetre a chaque rafraichissement', () => {
+    for (const hz of [60, 66, 75, 120, 144]) {
+      const { reveils, peintures } = boucle(hz)
+      expect(peintures, `peintures a ${hz} Hz`).toBeGreaterThan(29)
+      expect(peintures, `peintures a ${hz} Hz`).toBeLessThan(31)
+      expect(reveils, `reveils a ${hz} Hz`).toBeLessThan(hz * 0.75)
+    }
+  })
+
+  it('un minuteur en retard de 4 ms ne fait sauter aucune image', () => {
+    for (const hz of [60, 144]) expect(boucle(hz, 4).peintures, `${hz} Hz`).toBeGreaterThan(29)
+  })
+
+  it('a 30 Hz, prend chaque rafraichissement', () => {
+    expect(boucle(30).peintures).toBeGreaterThan(29)
+  })
+
+  it('n attend pas avant la premiere peinture', () => {
+    expect(attenteAvantLeTic(5000, { cran: -1, instant: -Infinity })).toBe(0)
   })
 })
 

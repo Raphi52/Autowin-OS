@@ -123,6 +123,21 @@ export function peindreACeTic(ms: number, derniere: DernierePeinture): boolean {
   return true
 }
 
+/** Le reveil precede la peinture d'une demi-image environ : un minuteur en retard ne la rate pas. */
+const AVANCE_DU_REVEIL_MS = 10
+
+/**
+ * Combien de temps dormir apres le tic `ms`, avant de redemander un rafraichissement : jusqu'a
+ * AVANCE_DU_REVEIL_MS du premier instant ou `peindreACeTic` pourra dire oui ; 0 = au prochain. Un tic
+ * demande au navigateur fait recalculer TOUTES les animations de la page, meme quand il ne peint rien :
+ * sur un bureau a distance (66 Hz), la boucle en demandait 66 par seconde pour 30 peintures.
+ */
+export function attenteAvantLeTic(ms: number, derniere: DernierePeinture): number {
+  const image = 1000 / IMAGES_PAR_SECONDE
+  const prochaine = Math.min((derniere.cran + 1) * image, derniere.instant + image - 1)
+  return Math.max(0, prochaine - AVANCE_DU_REVEIL_MS - ms)
+}
+
 /**
  * Decroissance de la lueur DEHORS, en px depuis le bord de l'anneau (index = distance), normee a
  * 1 px : moyenne des secteurs allumes des 150 images, imprimee par scripts/anneau-du-pin.py.
@@ -637,7 +652,8 @@ const ESPACEMENT_DES_TABLES_MS = 200
 const tous = new Set<Reflet>()
 const aLEcran = new Set<Reflet>()
 const parConteneur = new WeakMap<Element, Reflet>()
-let boucle = 0
+/** Un tic est deja prevu (rafraichissement demande, ou minuteur qui le demandera). */
+let boucleLancee = false
 const derniere: DernierePeinture = { cran: -1, instant: -Infinity }
 let observateurDeChamp: IntersectionObserver | null = null
 let observateurDeTaille: ResizeObserver | null = null
@@ -694,7 +710,7 @@ function preparer(reflet: Reflet): void {
 }
 
 function tic(maintenant: number): void {
-  boucle = 0
+  boucleLancee = false
   if (aLEcran.size === 0) return
   if (texture && eclats) {
     const nouveauCran = peindreACeTic(maintenant, derniere)
@@ -718,11 +734,17 @@ function tic(maintenant: number): void {
       reflet.aRepeindre = false
     }
   }
-  boucle = requestAnimationFrame(tic)
+  prevoirLeTic(attenteAvantLeTic(maintenant, derniere))
+}
+
+function prevoirLeTic(attente: number): void {
+  boucleLancee = true
+  if (attente > 0) setTimeout(() => requestAnimationFrame(tic), attente)
+  else requestAnimationFrame(tic)
 }
 
 function relancer(): void {
-  if (boucle === 0 && aLEcran.size > 0) boucle = requestAnimationFrame(tic)
+  if (!boucleLancee && aLEcran.size > 0) prevoirLeTic(0)
 }
 
 /**

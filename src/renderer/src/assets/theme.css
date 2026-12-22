@@ -886,9 +886,8 @@ details:not(
   place-items: center;
   width: 0.8375em;
   height: 0.8375em;
-  /* PAR CRANS DE 100 MS, pas en continu : une rotation fluide fait recomposer toute la
-     fenetre 60 fois par seconde — 20 a 25 % d'une GT 1030 pour ces atomes. Crans = duree / 0,1 s ;
-     le calage sur une horloge commune est dans animations-par-crans.ts. */
+  /* En continu, par choix de l'utilisateur (2026-11-04) : la fenetre se recompose donc a chaque
+     image de l'ecran, et chaque surface en plus dans l'atome se paie 60 fois par seconde. */
   animation: aw-atom-spin 2.7s linear infinite;
 }
 .aw-atom__rot > * {
@@ -966,10 +965,19 @@ details:not(
 .aw-atom__head--3 {
   box-shadow: 0 0 0.16em 0.05em rgba(255, 240, 0, 1);
 }
+/* Le battement va sur le GROUPE, jamais sur une couche : anime ET decoupe (`clip-path`), un element
+   oblige la carte graphique a composer une surface a part a chaque image. Trois par atome, c'etait 59 %
+   de son travail avec huit fils en cours. Les trois couches ont le meme centre : meme dessin. */
+.aw-atom__etoile {
+  display: grid;
+  place-items: center;
+  animation: aw-atom-tw 1.6s linear infinite;
+}
+.aw-atom__etoile > * {
+  grid-area: 1/1;
+}
 .aw-atom__star {
   clip-path: polygon(50% 0%, 58% 42%, 100% 50%, 58% 58%, 50% 100%, 42% 58%, 0% 50%, 42% 42%);
-  /* Par crans de 100 ms, comme les orbites : 0,8 s par demi-battement = 8 crans. */
-  animation: aw-atom-tw 1.6s linear infinite;
 }
 .aw-atom__star--edge {
   width: 0.2875em;
