@@ -234,7 +234,13 @@ try {
 }
 @{ pid = $process.Id; desktop = $nomBureau; executable = $launchedIdentity.executable; executableSha256 = $launchedIdentity.executableSha256; executableVersion = $launchedIdentity.executableVersion; port = $Port; userData = $userData; appPath = $AppPath; rendererUrl = $env:ELECTRON_RENDERER_URL } | ConvertTo-Json | ForEach-Object { [IO.File]::WriteAllText($stateFile, $_, (New-Object Text.UTF8Encoding $false)) }
 
-$deadline = (Get-Date).AddSeconds(20)
+# 20 s suffisent sur un poste libre. Une mesure lancee expres sur un poste charge demande plus :
+# AUTOWIN_INSTANCE_DELAI_S (secondes, 20 a 300), jamais moins que l'attente ordinaire.
+$delaiPret = 20
+if ($env:AUTOWIN_INSTANCE_DELAI_S -match '^\d{1,3}$') {
+  $delaiPret = [Math]::Min(300, [Math]::Max(20, [int]$env:AUTOWIN_INSTANCE_DELAI_S))
+}
+$deadline = (Get-Date).AddSeconds($delaiPret)
 do {
   # `HasExited` n'est FIABLE que sur un objet issu de `Start-Process -PassThru`, qui conserve le
   # handle du process. Depuis que le lancement passe par CreateProcess, l'objet vient de
@@ -260,4 +266,4 @@ do {
   Start-Sleep -Milliseconds 100
 } while ((Get-Date) -lt $deadline)
 [void][AutowinHdesk]::CloseDesktop($hBureau)
-throw "CDP indisponible sur le port $Port après 20 secondes."
+throw "CDP indisponible sur le port $Port après $delaiPret secondes."
