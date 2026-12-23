@@ -58,12 +58,21 @@ describe('les fonds proposés', () => {
 })
 
 describe('le fond et les panneaux se choisissent séparément', () => {
-  it('« selon le fond » suit la peinture ; clair et sombre la contredisent si on veut', () => {
-    expect(themeDuFond({ fond: 'sakura', panneaux: 'fond' })).toBe('tableaux-clair')
+  it('« selon le fond » est teinté sur tous les fonds ; seul le verre suit le jour et la nuit', () => {
+    expect(themeDuFond({ fond: 'sakura', panneaux: 'fond' })).toBe('tableaux-sombre')
     expect(themeDuFond({ fond: 'bouquet', panneaux: 'fond' })).toBe('tableaux-sombre')
+    expect(themeDuFond({ fond: 'sakura', panneaux: 'verre' })).toBe('tableaux-clair')
     expect(themeDuFond({ fond: 'bouquet', panneaux: 'verre' })).toBe('tableaux-sombre')
     expect(themeDuFond({ fond: 'bouquet', panneaux: 'clair' })).toBe('tableaux-clair')
     expect(themeDuFond({ fond: 'sakura', panneaux: 'sombre' })).toBe('tableaux-sombre')
+  })
+
+  it('« sombre » demande le noir, « selon le fond » la teinte du fond', () => {
+    choisirApparence({ fond: 'sakura', panneaux: 'sombre' })
+    expect(racine.dataset.panneaux).toBe('noir')
+    choisirApparence({ panneaux: 'fond' })
+    expect(racine.dataset.panneaux).toBe('plein')
+    expect(etatApparence().theme).toBe('tableaux-sombre')
   })
 
   it('changer de fond garde les panneaux, et changer de panneaux garde le fond', () => {

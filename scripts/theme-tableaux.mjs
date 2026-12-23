@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * COULEURS DES TABLEAUX VIVANTS : calcule la palette de chaque fond pour des panneaux clairs et sombres.
+ * COULEURS DES TABLEAUX VIVANTS : calcule la palette de chaque fond pour des panneaux clairs, teintés et noirs.
  *
  * Le fond (Réglages d'apparence) et les panneaux se choisissent séparément : 30 fonds, chacun lisible
- * sur des panneaux clairs, sombres ou en verre. Personne ne règle 60 palettes à l'œil : chaque fond ne
+ * sur des panneaux clairs, à sa teinte, noirs ou en verre. Personne ne règle 90 palettes à l'œil : chaque fond ne
  * porte que ses couleurs de peintre (PALETTES), et ce script en tire les surfaces, les traits et les
  * textes, en poussant chaque teinte jusqu'à 4,5:1 sur la surface la moins favorable.
  *
@@ -463,7 +463,7 @@ export const FONDS = {
   etoiles: { famille: 'tableau', extremes: ['#151720', '#7C8BB2'] }
 }
 
-/** Les fonds dont les panneaux sont sombres quand on ne choisit rien. */
+/** Les fonds de nuit : leur verre est sombre, celui des autres est clair. */
 export const NUITS = Object.keys(PALETTES).filter((code) => PALETTES[code].nuit)
 
 const rvb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
@@ -508,9 +508,14 @@ function lisible(teinte, fonds, vers) {
   return vers
 }
 
-/** Ce que devient la palette d'un fond quand on lui impose des panneaux de l'autre clarté. */
+/**
+ * Ce que devient la palette d'un fond sous des panneaux `clair` (« Clair »), `sombre` (« Selon le fond » :
+ * de nuit, à la teinte du fond) ou `noir` (« Sombre » : du noir et des gris neutres, l'accent du fond).
+ */
 function paletteDesPanneaux(code, panneaux) {
   const p = PALETTES[code]
+  if (panneaux === 'noir')
+    return { ...p, nuit: true, surface: '#000000', texte: '#F2F2F2', second: '#B8B8B8' }
   if (panneaux === 'clair' && p.nuit)
     return { ...p, nuit: false, surface: '#FFFFFF', texte: '#15171F', second: '#555B6C' }
   if (panneaux === 'sombre' && !p.nuit)
@@ -524,13 +529,16 @@ function paletteDesPanneaux(code, panneaux) {
   return p
 }
 
-/** Les jetons d'un fond sous des panneaux `clair` ou `sombre`, par nom (sans `--tv-`). */
+/** Les jetons d'un fond sous des panneaux `clair`, `sombre` ou `noir`, par nom (sans `--tv-`). */
 export function jetons(code, panneaux) {
   const origine = PALETTES[code]
   const p = paletteDesPanneaux(code, panneaux)
-  const carte = meler(p.surface, p.accent, p.nuit ? 0.05 : 0.02)
-  const relevee = meler(carte, p.texte, p.nuit ? 0.07 : 0.05)
-  const creux = p.nuit ? meler(carte, '#000000', 0.3) : meler(carte, p.texte, 0.025)
+  const noir = panneaux === 'noir'
+  const carte = noir ? p.surface : meler(p.surface, p.accent, p.nuit ? 0.05 : 0.02)
+  const relevee = meler(carte, p.texte, noir ? 0.1 : p.nuit ? 0.07 : 0.05)
+  // Rien n'est plus sombre que le noir : un champ s'y détache en s'éclaircissant.
+  const creux =
+    p.nuit && !noir ? meler(carte, '#000000', 0.3) : meler(carte, p.texte, noir ? 0.055 : 0.025)
   const fonds = [carte, relevee, creux]
   const lire = (teinte) => lisible(teinte, fonds, p.texte)
   const accent = lire(p.accent)
@@ -600,16 +608,22 @@ export function genererPalettes() {
       lignes.push(`  --tv-part-de-verre: ${PARTS_DE_VERRE(code, base)};`)
       return `:root[data-theme='tableaux-${base}'][data-tableau='${code}'] {\n${lignes.join('\n')}\n}`
     })
-    return [fond, ...panneaux]
+    // Le noir garde le thème sombre (ses couches, sa clarté) : seules les couleurs qui changent sont réécrites.
+    const teintes = jetons(code, 'sombre')
+    const noirs = Object.entries(jetons(code, 'noir'))
+      .filter(([nom, v]) => v !== teintes[nom])
+      .map(([nom, v]) => `  --tv-${nom}: ${v};`)
+    const noir = `:root[data-theme='tableaux-sombre'][data-tableau='${code}'][data-panneaux='noir'] {\n${noirs.join('\n')}\n}`
+    return [fond, ...panneaux, noir]
   })
   return `/* FICHIER GENERE par scripts/theme-tableaux.mjs -- ne pas modifier a la main.
-   Les couleurs des ${Object.keys(FONDS).length} fonds, sous des panneaux clairs et sombres. */\n\n${blocs.join('\n\n')}\n`
+   Les couleurs des ${Object.keys(FONDS).length} fonds, sous des panneaux clairs, teintes et noirs. */\n\n${blocs.join('\n\n')}\n`
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const sortie = new URL('../src/renderer/src/assets/theme-tableaux.palettes.css', import.meta.url)
   writeFileSync(fileURLToPath(sortie), genererPalettes())
   console.log(
-    `theme-tableaux.palettes.css : ${Object.keys(FONDS).length} fonds, deux palettes chacun`
+    `theme-tableaux.palettes.css : ${Object.keys(FONDS).length} fonds, trois palettes chacun`
   )
 }

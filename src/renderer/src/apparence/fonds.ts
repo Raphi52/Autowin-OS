@@ -127,7 +127,7 @@ export type FamilleDeFond = 'autowin' | 'tableau' | 'matiere'
 export interface FondPropose {
   code: string
   famille: FamilleDeFond
-  /** Ses propres panneaux sont sombres (« Selon le fond »). */
+  /** Une peinture de nuit : ses panneaux de verre sont sombres. */
   nuit?: true
 }
 

@@ -11,16 +11,21 @@ import {
 } from './theme-tableaux.mjs'
 
 /**
- * LES COULEURS DES TABLEAUX VIVANTS : un fond, puis des panneaux clairs, sombres ou en verre, choisis
- * à part. Aucune de ces combinaisons n'est regardée une à une : c'est ce test qui les lit toutes.
+ * LES COULEURS DES TABLEAUX VIVANTS : un fond, puis des panneaux clairs, teintés, noirs ou en verre,
+ * choisis à part. Aucune de ces combinaisons n'est regardée une à une : c'est ce test qui les lit toutes.
  *
  * ENTRÉES QUI DOIVENT FAIRE ÉCHOUER CE TEST : un texte sous 4,5:1 sur une surface de son panneau, un
- * verre si mince que le fond mange le texte, un fond sans son image, ou une feuille retouchée à la main.
+ * verre si mince que le fond mange le texte, des panneaux « Sombre » qui ne sont pas noirs ou « Selon le
+ * fond » qui le sont, un fond sans son image, ou une feuille retouchée à la main.
  */
 const TEXTES = ['texte', 'second', 'faible', 'or', 'accent-texte', 'ok', 'warn', 'err', 'info']
-const combinaisons = Object.keys(FONDS).flatMap((code) =>
-  ['clair', 'sombre'].map((panneaux) => [code, panneaux])
-)
+const croiser = (panneaux) => Object.keys(FONDS).flatMap((code) => panneaux.map((p) => [code, p]))
+const combinaisons = croiser(['clair', 'sombre', 'noir'])
+/** L'écart entre la composante la plus forte et la plus faible : 0 pour un gris ou un noir. */
+const teinte = (h) => {
+  const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
+  return Math.max(...c) - Math.min(...c)
+}
 
 describe('tableaux vivants : chaque fond avec chaque panneau', () => {
   it('compte le Quartier, neuf matières et vingt tableaux', () => {
@@ -43,7 +48,19 @@ describe('tableaux vivants : chaque fond avec chaque panneau', () => {
     )
   })
 
-  it.each(combinaisons)(
+  it.each(Object.keys(FONDS))('%s : « Sombre » est noir, « Selon le fond » garde sa teinte', (code) => {
+    const noir = jetons(code, 'noir')
+    expect(noir.carte).toBe('#000000')
+    for (const nom of ['relevee', 'creux', 'texte']) expect(teinte(noir[nom]), nom).toBe(0)
+    // Un champ ou une carte posés sur du noir doivent s'en détacher.
+    for (const nom of ['relevee', 'creux']) expect(noir[nom]).not.toBe(noir.carte)
+    expect(teinte(jetons(code, 'sombre').carte)).toBeGreaterThan(0)
+    expect(genererPalettes()).toContain(
+      `:root[data-theme='tableaux-sombre'][data-tableau='${code}'][data-panneaux='noir'] {\n  --tv-carte: #000000;`
+    )
+  })
+
+  it.each(croiser(['clair', 'sombre']))(
     '%s, verre %s : le texte se lit sur le clair et le sombre du fond',
     (code, panneaux) => {
       const j = jetons(code, panneaux)

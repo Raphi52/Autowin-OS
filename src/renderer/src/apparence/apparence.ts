@@ -12,12 +12,12 @@ import { FONDS } from './fonds'
  *
  * Ce qui est écrit sur la racine du document, et que les feuilles lisent :
  *  - `data-tableau` : le fond (theme-tableaux.palettes.css) ;
- *  - `data-panneaux` : `verre` ou `plein` (theme-tableaux.css) ;
+ *  - `data-panneaux` : `verre` (theme-tableaux.css), `noir` (theme-tableaux.palettes.css) ou `plein` ;
  *  - `data-icones` : le jeu d'icônes, absent pour celles d'Autowin (apparence.css) ;
  *  - `--taille-texte` : le facteur que `scripts/taille-des-textes.mjs` met sur chaque taille de police.
  */
 export const PANNEAUX = ['fond', 'clair', 'sombre', 'verre'] as const
-/** `fond` : les panneaux que la peinture appelle, clairs le jour et sombres la nuit. */
+/** `fond` : des panneaux de nuit à la teinte de la peinture ; `sombre` : du noir ; `verre` : clair le jour, sombre la nuit. */
 export type Panneaux = (typeof PANNEAUX)[number]
 
 export const JEUX_ICONES = ['autowin', 'vives', 'vitrail', 'trait', 'deux-tons', 'affiche'] as const
@@ -77,7 +77,8 @@ export const estThemeTableau = (theme: ThemeId): boolean => theme.startsWith('ta
 
 /** Le thème que forment un fond et des panneaux. */
 export function themeDuFond({ fond, panneaux }: Pick<Apparence, 'fond' | 'panneaux'>): ThemeId {
-  if (panneaux === 'clair' || panneaux === 'sombre') return `tableaux-${panneaux}`
+  if (panneaux === 'clair') return 'tableaux-clair'
+  if (panneaux !== 'verre') return 'tableaux-sombre'
   return FONDS.find((f) => f.code === fond)?.nuit ? 'tableaux-sombre' : 'tableaux-clair'
 }
 
@@ -91,7 +92,8 @@ export function poserApparence(apparence: Apparence): void {
   const racine = globalThis.document?.documentElement
   if (!racine) return
   racine.dataset.tableau = apparence.fond
-  racine.dataset.panneaux = apparence.panneaux === 'verre' ? 'verre' : 'plein'
+  racine.dataset.panneaux =
+    apparence.panneaux === 'verre' ? 'verre' : apparence.panneaux === 'sombre' ? 'noir' : 'plein'
   if (apparence.icones === 'autowin') delete racine.dataset.icones
   else racine.dataset.icones = apparence.icones
   if (apparence.taille === TAILLE.normale) racine.style.removeProperty('--taille-texte')

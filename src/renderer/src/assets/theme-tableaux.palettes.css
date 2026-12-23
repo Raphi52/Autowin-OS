@@ -1,5 +1,5 @@
 /* FICHIER GENERE par scripts/theme-tableaux.mjs -- ne pas modifier a la main.
-   Les couleurs des 30 fonds, sous des panneaux clairs et sombres. */
+   Les couleurs des 30 fonds, sous des panneaux clairs, teintes et noirs. */
 
 :root[data-theme^='tableaux-'][data-tableau='quartier'] {
   --tv-peinture: url('./quartier/falaise.avif');
@@ -60,6 +60,26 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 38, 30, 37;
   --tv-part-de-verre: 0.78;
+}
+
+:root[data-theme='tableaux-sombre'][data-tableau='quartier'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #b6724f;
+  --tv-accent-texte: #b6724f;
+  --tv-accent-vif: #c38b6f;
+  --tv-accent-pale: #372218;
+  --tv-or: #c98a4b;
+  --tv-err: #d05f5a;
+  --tv-info: #5488af;
+  --tv-cyan: #7997ac;
+  --tv-violet: #898081;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
 }
 
 :root[data-theme^='tableaux-'][data-tableau='clair'] {
@@ -123,6 +143,25 @@
   --tv-part-de-verre: 0.82;
 }
 
+:root[data-theme='tableaux-sombre'][data-tableau='clair'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #a38249;
+  --tv-accent-texte: #a38249;
+  --tv-accent-vif: #b4996a;
+  --tv-accent-pale: #312716;
+  --tv-err: #de544a;
+  --tv-info: #6f83ce;
+  --tv-cyan: #8490bd;
+  --tv-violet: #89828b;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
+}
+
 :root[data-theme^='tableaux-'][data-tableau='sombre'] {
   --tv-peinture: url('./apparence/flous/sombre.webp');
   --tv-flou: url('./apparence/flous/sombre.webp');
@@ -182,6 +221,20 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 33, 36, 55;
   --tv-part-de-verre: 0.5;
+}
+
+:root[data-theme='tableaux-sombre'][data-tableau='sombre'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent-pale: #413520;
+  --tv-err: #ff6b5e;
+  --tv-cyan: #a4afd1;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
 }
 
 :root[data-theme^='tableaux-'][data-tableau='violet'] {
@@ -245,6 +298,25 @@
   --tv-part-de-verre: 0.82;
 }
 
+:root[data-theme='tableaux-sombre'][data-tableau='violet'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #8273ec;
+  --tv-accent-texte: #8273ec;
+  --tv-accent-vif: #998cef;
+  --tv-accent-pale: #272347;
+  --tv-err: #e0565f;
+  --tv-info: #8273ec;
+  --tv-cyan: #9087cf;
+  --tv-violet: #8273ec;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
+}
+
 :root[data-theme^='tableaux-'][data-tableau='orange'] {
   --tv-peinture: url('./apparence/flous/orange.webp');
   --tv-flou: url('./apparence/flous/orange.webp');
@@ -304,6 +376,25 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 38, 31, 35;
   --tv-part-de-verre: 0.82;
+}
+
+:root[data-theme='tableaux-sombre'][data-tableau='orange'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #b67540;
+  --tv-accent-texte: #b67540;
+  --tv-accent-vif: #c38e62;
+  --tv-accent-pale: #372313;
+  --tv-err: #de544a;
+  --tv-info: #87878b;
+  --tv-cyan: #828285;
+  --tv-violet: #9a7e68;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
 }
 
 :root[data-theme^='tableaux-'][data-tableau='argile'] {
@@ -367,6 +458,25 @@
   --tv-part-de-verre: 0.8;
 }
 
+:root[data-theme='tableaux-sombre'][data-tableau='argile'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #b4735b;
+  --tv-accent-texte: #b4735b;
+  --tv-accent-vif: #c28c79;
+  --tv-accent-pale: #36231b;
+  --tv-err: #ce635a;
+  --tv-info: #3f9089;
+  --tv-cyan: #7aa29f;
+  --tv-violet: #888777;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
+}
+
 :root[data-theme^='tableaux-'][data-tableau='barbie'] {
   --tv-peinture: url('./apparence/flous/barbie.webp');
   --tv-flou: url('./apparence/flous/barbie.webp');
@@ -426,6 +536,25 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 42, 24, 47;
   --tv-part-de-verre: 0.78;
+}
+
+:root[data-theme='tableaux-sombre'][data-tableau='barbie'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #d55a99;
+  --tv-accent-texte: #d55a99;
+  --tv-accent-vif: #dd78ab;
+  --tv-accent-pale: #401b2e;
+  --tv-err: #dc5c62;
+  --tv-info: #886ef0;
+  --tv-cyan: #9c8fd1;
+  --tv-violet: #b464c0;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
 }
 
 :root[data-theme^='tableaux-'][data-tableau='petale'] {
@@ -489,6 +618,25 @@
   --tv-part-de-verre: 0.8;
 }
 
+:root[data-theme='tableaux-sombre'][data-tableau='petale'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #bb708d;
+  --tv-accent-texte: #bb708d;
+  --tv-accent-vif: #c78aa2;
+  --tv-accent-pale: #38222a;
+  --tv-err: #d75e5a;
+  --tv-info: #6f7fc4;
+  --tv-cyan: #979ebd;
+  --tv-violet: #9b77a4;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
+}
+
 :root[data-theme^='tableaux-'][data-tableau='rosenoir'] {
   --tv-peinture: url('./apparence/flous/rosenoir.webp');
   --tv-flou: url('./apparence/flous/rosenoir.webp');
@@ -548,6 +696,25 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 42, 24, 46;
   --tv-part-de-verre: 0.8;
+}
+
+:root[data-theme='tableaux-sombre'][data-tableau='rosenoir'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #d55a8e;
+  --tv-accent-texte: #d55a8e;
+  --tv-accent-vif: #dd78a2;
+  --tv-accent-pale: #401b2b;
+  --tv-err: #de5b63;
+  --tv-info: #89878b;
+  --tv-cyan: #858386;
+  --tv-violet: #a9758d;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
 }
 
 :root[data-theme^='tableaux-'][data-tableau='framboise'] {
@@ -611,6 +778,20 @@
   --tv-part-de-verre: 0.52;
 }
 
+:root[data-theme='tableaux-sombre'][data-tableau='framboise'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent-pale: #4d2b3a;
+  --tv-err: #ff6f62;
+  --tv-cyan: #b8b0d8;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
+}
+
 :root[data-theme^='tableaux-'][data-tableau='sakura'] {
   --tv-peinture: url('./apparence/fonds/sakura.webp');
   --tv-flou: url('./apparence/flous/sakura.webp');
@@ -670,6 +851,25 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 40, 29, 46;
   --tv-part-de-verre: 0.82;
+}
+
+:root[data-theme='tableaux-sombre'][data-tableau='sakura'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #c16685;
+  --tv-accent-texte: #c16685;
+  --tv-accent-vif: #cc829b;
+  --tv-accent-pale: #3a1f28;
+  --tv-err: #d75b63;
+  --tv-info: #5c8d71;
+  --tv-cyan: #89a193;
+  --tv-violet: #987c81;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
 }
 
 :root[data-theme^='tableaux-'][data-tableau='glycine'] {
@@ -733,6 +933,25 @@
   --tv-part-de-verre: 0.8;
 }
 
+:root[data-theme='tableaux-sombre'][data-tableau='glycine'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #9175c8;
+  --tv-accent-texte: #9175c8;
+  --tv-accent-vif: #a58ed2;
+  --tv-accent-pale: #2c233c;
+  --tv-err: #d35e73;
+  --tv-info: #4d88ae;
+  --tv-cyan: #829eb1;
+  --tv-violet: #747fbd;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
+}
+
 :root[data-theme^='tableaux-'][data-tableau='nuages'] {
   --tv-peinture: url('./apparence/fonds/nuages.webp');
   --tv-flou: url('./apparence/flous/nuages.webp');
@@ -792,6 +1011,25 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 39, 30, 41;
   --tv-part-de-verre: 0.78;
+}
+
+:root[data-theme='tableaux-sombre'][data-tableau='nuages'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #c0716a;
+  --tv-accent-texte: #c0716a;
+  --tv-accent-vif: #cb8b85;
+  --tv-accent-pale: #3a2220;
+  --tv-err: #d25f65;
+  --tv-info: #548ca1;
+  --tv-cyan: #829ea9;
+  --tv-violet: #908086;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
 }
 
 :root[data-theme^='tableaux-'][data-tableau='dunes'] {
@@ -855,6 +1093,25 @@
   --tv-part-de-verre: 0.78;
 }
 
+:root[data-theme='tableaux-sombre'][data-tableau='dunes'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #ba714f;
+  --tv-accent-texte: #ba714f;
+  --tv-accent-vif: #c68b6f;
+  --tv-accent-pale: #382218;
+  --tv-err: #d16159;
+  --tv-info: #7f80af;
+  --tv-cyan: #8e8fab;
+  --tv-violet: #a17f85;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
+}
+
 :root[data-theme^='tableaux-'][data-tableau='glacier'] {
   --tv-peinture: url('./apparence/fonds/glacier.webp');
   --tv-flou: url('./apparence/flous/glacier.webp');
@@ -914,6 +1171,25 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 19, 35, 52;
   --tv-part-de-verre: 0.8;
+}
+
+:root[data-theme='tableaux-sombre'][data-tableau='glacier'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #428baa;
+  --tv-accent-texte: #428baa;
+  --tv-accent-vif: #64a0b9;
+  --tv-accent-pale: #142a33;
+  --tv-err: #d55a63;
+  --tv-info: #5e84c8;
+  --tv-cyan: #758db8;
+  --tv-violet: #558abb;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
 }
 
 :root[data-theme^='tableaux-'][data-tableau='nympheas'] {
@@ -977,6 +1253,25 @@
   --tv-part-de-verre: 0.74;
 }
 
+:root[data-theme='tableaux-sombre'][data-tableau='nympheas'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #857cb4;
+  --tv-accent-texte: #857cb4;
+  --tv-accent-vif: #9b94c2;
+  --tv-accent-pale: #282536;
+  --tv-err: #cb6177;
+  --tv-info: #4e918c;
+  --tv-cyan: #7a9e9b;
+  --tv-violet: #6f88a3;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
+}
+
 :root[data-theme^='tableaux-'][data-tableau='fresque'] {
   --tv-peinture: url('./apparence/fonds/fresque.webp');
   --tv-flou: url('./apparence/flous/fresque.webp');
@@ -1036,6 +1331,25 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 36, 34, 38;
   --tv-part-de-verre: 0.78;
+}
+
+:root[data-theme='tableaux-sombre'][data-tableau='fresque'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #a0804a;
+  --tv-accent-texte: #a0804a;
+  --tv-accent-vif: #b1976b;
+  --tv-accent-pale: #302616;
+  --tv-err: #ca665c;
+  --tv-info: #4a8d8b;
+  --tv-cyan: #80a1a0;
+  --tv-violet: #7b886b;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
 }
 
 :root[data-theme^='tableaux-'][data-tableau='porcelaine'] {
@@ -1099,6 +1413,25 @@
   --tv-part-de-verre: 0.8;
 }
 
+:root[data-theme='tableaux-sombre'][data-tableau='porcelaine'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #6b83c8;
+  --tv-accent-texte: #6b83c8;
+  --tv-accent-vif: #8699d2;
+  --tv-accent-pale: #20273c;
+  --tv-err: #d4626e;
+  --tv-info: #468aa8;
+  --tv-cyan: #7a9dac;
+  --tv-violet: #608abc;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
+}
+
 :root[data-theme^='tableaux-'][data-tableau='kintsugi'] {
   --tv-peinture: url('./apparence/fonds/kintsugi.webp');
   --tv-flou: url('./apparence/flous/kintsugi.webp');
@@ -1158,6 +1491,25 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 34, 33, 36;
   --tv-part-de-verre: 0.72;
+}
+
+:root[data-theme='tableaux-sombre'][data-tableau='kintsugi'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #9b834e;
+  --tv-accent-texte: #9b834e;
+  --tv-accent-vif: #ad996e;
+  --tv-accent-pale: #2f2717;
+  --tv-err: #ca6758;
+  --tv-info: #5b8f7e;
+  --tv-cyan: #819d94;
+  --tv-violet: #7c8864;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
 }
 
 :root[data-theme^='tableaux-'][data-tableau='paravent'] {
@@ -1221,6 +1573,26 @@
   --tv-part-de-verre: 0.72;
 }
 
+:root[data-theme='tableaux-sombre'][data-tableau='paravent'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent: #a37e43;
+  --tv-accent-texte: #a37e43;
+  --tv-accent-vif: #b49565;
+  --tv-accent-pale: #312614;
+  --tv-warn: #ce8412;
+  --tv-err: #cb665b;
+  --tv-info: #5e8e7d;
+  --tv-cyan: #7a978d;
+  --tv-violet: #818660;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
+}
+
 :root[data-theme^='tableaux-'][data-tableau='laque'] {
   --tv-peinture: url('./apparence/fonds/laque.webp');
   --tv-flou: url('./apparence/flous/laque.webp');
@@ -1280,6 +1652,19 @@
   --tv-voile-rvb: 248, 241, 228;
   --tv-carte-rvb: 37, 30, 22;
   --tv-part-de-verre: 0.6;
+}
+
+:root[data-theme='tableaux-sombre'][data-tableau='laque'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent-pale: #43371c;
+  --tv-cyan: #a6c3bc;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
 }
 
 :root[data-theme^='tableaux-'][data-tableau='bouquet'] {
@@ -1343,6 +1728,20 @@
   --tv-part-de-verre: 0.58;
 }
 
+:root[data-theme='tableaux-sombre'][data-tableau='bouquet'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent-pale: #443923;
+  --tv-err: #ff6e62;
+  --tv-cyan: #b1bca3;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
+}
+
 :root[data-theme^='tableaux-'][data-tableau='paon'] {
   --tv-peinture: url('./apparence/fonds/paon.webp');
   --tv-flou: url('./apparence/flous/paon.webp');
@@ -1402,6 +1801,20 @@
   --tv-voile-rvb: 234, 246, 241;
   --tv-carte-rvb: 24, 43, 40;
   --tv-part-de-verre: 0.5;
+}
+
+:root[data-theme='tableaux-sombre'][data-tableau='paon'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent-pale: #41361a;
+  --tv-err: #ff6f5e;
+  --tv-cyan: #92bfc0;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
 }
 
 :root[data-theme^='tableaux-'][data-tableau='amethyste'] {
@@ -1465,6 +1878,19 @@
   --tv-part-de-verre: 0.64;
 }
 
+:root[data-theme='tableaux-sombre'][data-tableau='amethyste'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent-pale: #3c314d;
+  --tv-cyan: #a6b7d8;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
+}
+
 :root[data-theme^='tableaux-'][data-tableau='automne'] {
   --tv-peinture: url('./apparence/fonds/automne.webp');
   --tv-flou: url('./apparence/flous/automne.webp');
@@ -1524,6 +1950,19 @@
   --tv-voile-rvb: 251, 236, 228;
   --tv-carte-rvb: 53, 26, 20;
   --tv-part-de-verre: 0.5;
+}
+
+:root[data-theme='tableaux-sombre'][data-tableau='automne'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent-pale: #4d301c;
+  --tv-cyan: #b8bd9e;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
 }
 
 :root[data-theme^='tableaux-'][data-tableau='foret'] {
@@ -1587,6 +2026,20 @@
   --tv-part-de-verre: 0.68;
 }
 
+:root[data-theme='tableaux-sombre'][data-tableau='foret'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent-pale: #443b20;
+  --tv-err: #ff7462;
+  --tv-cyan: #a6c3a3;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
+}
+
 :root[data-theme^='tableaux-'][data-tableau='vague'] {
   --tv-peinture: url('./apparence/fonds/vague.webp');
   --tv-flou: url('./apparence/flous/vague.webp');
@@ -1646,6 +2099,20 @@
   --tv-voile-rvb: 234, 248, 244;
   --tv-carte-rvb: 24, 49, 46;
   --tv-part-de-verre: 0.72;
+}
+
+:root[data-theme='tableaux-sombre'][data-tableau='vague'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent-pale: #4d3920;
+  --tv-err: #ff7a62;
+  --tv-cyan: #90c3ba;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
 }
 
 :root[data-theme^='tableaux-'][data-tableau='abysses'] {
@@ -1709,6 +2176,19 @@
   --tv-part-de-verre: 0.68;
 }
 
+:root[data-theme='tableaux-sombre'][data-tableau='abysses'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent-pale: #2b3f4a;
+  --tv-cyan: #adb6d8;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
+}
+
 :root[data-theme^='tableaux-'][data-tableau='aurore'] {
   --tv-peinture: url('./apparence/fonds/aurore.webp');
   --tv-flou: url('./apparence/flous/aurore.webp');
@@ -1770,6 +2250,20 @@
   --tv-part-de-verre: 0.62;
 }
 
+:root[data-theme='tableaux-sombre'][data-tableau='aurore'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent-pale: #214431;
+  --tv-err: #ff7470;
+  --tv-cyan: #b1abd8;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
+}
+
 :root[data-theme^='tableaux-'][data-tableau='etoiles'] {
   --tv-peinture: url('./apparence/fonds/etoiles.webp');
   --tv-flou: url('./apparence/flous/etoiles.webp');
@@ -1829,4 +2323,17 @@
   --tv-voile-rvb: 238, 240, 251;
   --tv-carte-rvb: 34, 36, 59;
   --tv-part-de-verre: 0.62;
+}
+
+:root[data-theme='tableaux-sombre'][data-tableau='etoiles'][data-panneaux='noir'] {
+  --tv-carte: #000000;
+  --tv-relevee: #181818;
+  --tv-creux: #0d0d0d;
+  --tv-texte: #F2F2F2;
+  --tv-second: #b8b8b8;
+  --tv-faible: #909090;
+  --tv-accent-pale: #483c2e;
+  --tv-cyan: #a7b4d8;
+  --tv-voile-rvb: 242, 242, 242;
+  --tv-carte-rvb: 0, 0, 0;
 }
