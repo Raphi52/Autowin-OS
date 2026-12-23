@@ -96,6 +96,17 @@ describe('thème Tableaux vivants : le fil et la saisie sont deux panneaux', () 
     expect(valeur('.chat::after', 'background')).toBe('var(--tv-panneau)')
     expect(valeur('.chat::after', 'display')).toBeUndefined()
   })
+
+  it('la barre du haut et la saisie ont le liseré et l arrondi des cartes', () => {
+    expect(valeur('.chat::after', 'box-shadow')).toContain('inset 0 0 0 1px var(--tv-lisere)')
+    expect(valeur('.composer-field', 'border')).toBe('1px solid var(--tv-lisere)')
+    expect(main).toMatch(/\.barre-fil-capsule::after {\s*background: var\(--tv-lisere\);/)
+    const arrondi = main.match(/--container-radius-panel: (\d+px)/)?.[1]
+    expect(valeur('.composer-field', 'border-radius')).toBe(arrondi)
+    expect(lire('../components/BarreDuFil.css')).toMatch(
+      /\.barre-fil-capsule {[^}]*border-radius: var\(--container-radius-panel\);/
+    )
+  })
 })
 
 describe('les jeux d icônes', () => {

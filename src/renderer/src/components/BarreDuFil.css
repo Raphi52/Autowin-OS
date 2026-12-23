@@ -45,7 +45,8 @@
   min-width: 0;
   height: 58px;
   padding: 0 12px 0 16px;
-  border-radius: min(calc(var(--container-radius-panel) * 2), 29px);
+  /* L'arrondi des panneaux et de la zone de saisie. */
+  border-radius: var(--container-radius-panel);
   /* La carte vitrée des fonds « tableaux » quand il y en a un (theme-tableaux.css), sinon le panneau. */
   background: var(--tv-panneau, var(--surface-panel));
   box-shadow: 0 3px 10px rgba(var(--ombre-rgb), 0.2);

@@ -139,6 +139,11 @@
     inset 0 0 0 1px var(--tv-lisere),
     var(--tv-ombre);
 }
+/* La barre du haut du fil peint son liseré elle-même (BarreDuFil.css), en dégradé d'or vif : ici, celui
+   des cartes. */
+:root[data-theme^='tableaux-'][data-tableau] .barre-fil-capsule::after {
+  background: var(--tv-lisere);
+}
 :root[data-theme^='tableaux-'][data-tableau] .rail,
 :root[data-theme^='tableaux-'][data-tableau] .theme-serious .rail {
   margin-left: var(--s3);
@@ -333,9 +338,12 @@
   color: var(--tv-texte);
 }
 :root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .composer-field {
-  border: 1px solid var(--tv-ligne-forte);
+  border: 1px solid var(--tv-lisere);
   border-radius: 16px;
-  background: var(--tv-creux);
+  /* Le lisere est translucide : sous lui, la couleur des cartes, sinon il parait plus clair que le leur. */
+  background:
+    linear-gradient(var(--tv-creux) 0 0) padding-box,
+    var(--tv-page) border-box;
   box-shadow: none;
 }
 :root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .composer-field textarea,
