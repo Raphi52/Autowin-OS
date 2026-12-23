@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { SendOptions, SendResult } from '../providers/types'
+import { configureSqlCatalog } from '../prod/sql-read-catalog'
 import { argumentsMcpNoeudSkill } from '../providers/claude'
 import {
   etapeQuiRecoitLesOutilsDuLot,
@@ -68,6 +69,41 @@ describe('lanceurDuLot — l’outil d’une étape de lot', () => {
     expect(valider).toMatchObject({ ok: false, error: expect.stringMatching(/« noter »/) })
     expect(deposer.ok).toBe(false)
     expect(lanceur.catalogue!().map((s) => s.name)).toContain('plan_de_lots')
+  })
+
+  /*
+   * plan-9ec7f16d, lot 4 (22/12/2026) : la garde du terminal refuse sqlcmd et renvoie vers sql_query,
+   * que l'étape n'avait pas ; le lot n'a rien pu comparer à la base de référence et a rendu 0 point.
+   */
+  it('sql_query : lit un serveur de développement, refuse tout autre serveur', async () => {
+    appels.length = 0
+    configureSqlCatalog({
+      server: 'SRV-PROD\\P',
+      database: 'CATALOGUE',
+      table: 'dbo.BASES',
+      databaseColumn: 'BASE',
+      serverColumn: 'SERVEUR',
+      exploitColumn: 'EXPLOITEE',
+      devTargets: [],
+      devServers: ['SRV-DEV\\D']
+    })
+    try {
+      const lanceur = lanceurDuLot('conv-lot', {
+        ...deps,
+        catalogue: () => [...specs, { name: 'sql_query', description: 'lire', args: {} }]
+      })!
+      const lire = { database: 'DB_ALPHA', query: 'SELECT 1 AS n' }
+      expect((await lanceur.exec('sql_query', { ...lire, server: 'srv-dev\\d' })).ok).toBe(true)
+      // Sans serveur, la commande viserait celui du catalogue : la production.
+      const sansServeur = await lanceur.exec('sql_query', lire)
+      const production = await lanceur.exec('sql_query', { ...lire, server: 'SRV-PROD\\P' })
+      expect(appels).toEqual([{ name: 'sql_query', fil: 'conv-lot' }])
+      expect(sansServeur).toMatchObject({ ok: false, error: expect.stringMatching(/server/) })
+      expect(production).toMatchObject({ ok: false, error: expect.stringMatching(/développement/) })
+      expect(lanceur.catalogue!().map((s) => s.name)).toContain('sql_query')
+    } finally {
+      configureSqlCatalog(undefined)
+    }
   })
 
   it('proprietaire_fichier répond depuis la copie de l’étape, qui ne se dénonce pas elle-même', async () => {

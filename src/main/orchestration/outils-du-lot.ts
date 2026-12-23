@@ -1,5 +1,6 @@
 import { isPipelinePhase } from '../../shared/pipeline-phases'
 import { lireProprietairesDeFichiers } from '../fichiers/proprietaire-fichier'
+import { estServeurDev, getSqlCatalogConfig } from '../prod/sql-read-catalog'
 import type { Message, SendOptions, SendResult, StreamChunk } from '../providers/types'
 import type { LanceurCommandeSkill, SpecCommandeSkill } from '../skills/skill-node-tools'
 import {
@@ -19,14 +20,16 @@ import type { OrchestrationStep } from './orchestrator-contrats'
  * chef ne lisait qu'une fois le lot en échec. Les lots d'un plan travaillent en même temps sur le
  * même dépôt : proprietaire_fichier leur dit, avant d'écrire, quel autre run ou fil tient déjà un
  * fichier. La demande du lot lui dit aussi de noter une décision qui vaut pour les autres lots avec
- * plan_de_lots : l'étape le reçoit, borné aux gestes d'un lot (`ACTIONS_DU_PLAN_D_UNE_ETAPE`). Ces
- * outils seulement, signés du fil du lot. Le juge en reste privé : il rend un verdict, il n'écrit
- * rien et n'a pas de question à poser au chef.
+ * plan_de_lots : l'étape le reçoit, borné aux gestes d'un lot (`ACTIONS_DU_PLAN_D_UNE_ETAPE`). La
+ * garde du terminal refuse sqlcmd et renvoie vers sql_query : l'étape le reçoit aussi, borné aux
+ * serveurs de développement (`refusDeLectureSql`). Ces outils seulement, signés du fil du lot. Le
+ * juge en reste privé : il rend un verdict, il n'écrit rien et n'a pas de question à poser au chef.
  */
 export const OUTILS_ETAPE_DE_LOT = [
   'ecrire_a_un_fil',
   'proprietaire_fichier',
-  'plan_de_lots'
+  'plan_de_lots',
+  'sql_query'
 ] as const
 
 /** Les actions de plan_de_lots ouvertes à un lot ; les autres sont des gestes du chef. */
@@ -44,6 +47,22 @@ const permis = (nom: string): boolean => (OUTILS_ETAPE_DE_LOT as readonly string
 function actionDuPlan(args: Record<string, unknown>): string {
   if (typeof args.action === 'string' && args.action.trim()) return args.action.trim()
   return args.plan !== undefined ? 'deposer' : 'etat'
+}
+
+/**
+ * Un lot tourne sans l'utilisateur : personne n'y clique l'accord qu'exige une base de production, et
+ * le serveur pris par défaut est celui du catalogue, la production. Seuls les `devServers` s'y lisent.
+ */
+function refusDeLectureSql(args: Record<string, unknown>): string | undefined {
+  // Relit le catalogue s'il a changé depuis le démarrage, comme la commande elle-même.
+  const serveurs = getSqlCatalogConfig()?.devServers ?? []
+  const vise = typeof args.server === 'string' ? args.server : ''
+  if (estServeurDev(vise)) return undefined
+  return (
+    `REFUSÉ — depuis une étape d'un lot, sql_query ne lit que les serveurs de développement ` +
+    `(${serveurs.join(' ; ') || 'aucun déclaré dans sql-catalog.json'}) : donne l'argument \`server\`` +
+    `${vise ? `, « ${vise} » n'en est pas un` : ''}. L'appel n'a pas eu lieu.`
+  )
 }
 
 /**
@@ -79,6 +98,8 @@ export function lanceurDuLot(
           ok: false,
           error: `REFUSÉ — plan_de_lots action « ${actionDuPlan(args)} » est un geste du chef : depuis une étape d'un lot, seules « noter » et « etat » sont servies. Une question au chef passe par ecrire_a_un_fil. L'appel n'a pas eu lieu.`
         }
+      const refusSql = name === 'sql_query' ? refusDeLectureSql(args) : undefined
+      if (refusSql) return { ok: false, error: refusSql }
       if (name !== 'proprietaire_fichier' || !dossier) return deps.exec(name, args, fil)
       try {
         const data = await lireProprietairesDeFichiers({
