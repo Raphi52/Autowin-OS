@@ -33,6 +33,7 @@
 .barre-fil-capsule {
   --barre-valeur: 13.5px;
   --barre-etiquette: 12px;
+  --barre-icone: 22px;
   --barre-piste: color-mix(in srgb, var(--text) 20%, transparent);
   --barre-niveau: linear-gradient(90deg, var(--gold-doux), var(--gold-bright));
   position: relative;
@@ -109,6 +110,29 @@
 .barre-fil-info > small {
   font-size: var(--barre-etiquette);
   line-height: 1.2;
+}
+/* L'icône du jeu choisi (apparence/icones.tsx) : à gauche des deux lignes tant que la place suffit,
+   devant l'étiquette dès le cran 2. */
+.barre-fil-info:not(.est-fil) {
+  padding-left: calc(10px + var(--barre-icone) + 7px);
+}
+.barre-fil-icone {
+  position: absolute;
+  top: calc(50% - 4px);
+  left: 10px;
+  display: grid;
+  place-items: center;
+  width: var(--barre-icone);
+  height: var(--barre-icone);
+  color: var(--text);
+  font-size: calc(var(--barre-icone) * 0.82);
+  line-height: 1;
+  translate: 0 -50%;
+}
+/* Une planche dessinée laisse un cinquième de vide autour de chaque objet : rendu, sinon il paraît plus
+   petit que les jeux au trait. */
+:is(.barre-fil-icone, .barre-fil-bouton) > i.icone-jeu {
+  scale: 1.2;
 }
 .barre-fil-valeur,
 .barre-fil .model-select summary > strong {
@@ -201,9 +225,6 @@ button.barre-fil-valeur:disabled {
 .barre-fil-info.est-compte {
   --barre-largeur-max: 230px;
   order: 1;
-}
-.barre-fil-info.est-branche svg {
-  display: none;
 }
 
 /* ---- Les jauges --------------------------------------------------------------------------------- */
@@ -299,6 +320,14 @@ button.barre-fil-valeur:disabled {
   width: 15px;
   height: 15px;
 }
+.barre-fil-bouton > .icone-jeu {
+  flex: none;
+  width: 19px;
+  height: 19px;
+}
+.barre-fil-bouton:disabled > .icone-jeu {
+  opacity: 0.45;
+}
 .barre-fil-bouton:hover:enabled {
   color: var(--gold);
 }
@@ -369,10 +398,26 @@ button.barre-fil-valeur:disabled {
 .barre-fil-capsule[data-palier~='2'] {
   --barre-valeur: 13px;
   --barre-etiquette: 11.5px;
+  --barre-icone: 15px;
   gap: 6px;
 }
 .barre-fil-capsule[data-palier~='2'] .barre-fil-libelle {
   display: none;
+}
+.barre-fil-capsule[data-palier~='2'] .barre-fil-info:not(.est-fil) {
+  padding-left: 10px;
+}
+.barre-fil-capsule[data-palier~='2'] .barre-fil-info > small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.barre-fil-capsule[data-palier~='2'] .barre-fil-icone {
+  position: static;
+  flex: none;
+  /* Plus haute que l'étiquette, elle ne doit pas pousser la valeur vers le bas. */
+  margin-block: -2px;
+  translate: none;
 }
 /* Cran 3 : la branche monte dans l'étiquette du dossier, le contexte dans celle de la dépense. */
 .barre-fil-capsule[data-palier~='3']:not([data-palier~='5']) .barre-fil-ample > span {
@@ -407,8 +452,12 @@ button.barre-fil-valeur:disabled {
 }
 .barre-fil-capsule[data-palier~='3']:not([data-palier~='6']) .est-lieu.est-double > .barre-fil-info,
 .barre-fil-capsule[data-palier~='3'] .est-consommation.est-double > .est-depense {
+  flex-direction: row;
   grid-column: 1 / -1;
   grid-row: 2;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
   padding: 0;
 }
 .barre-fil-capsule[data-palier~='3']:not([data-palier~='6']) .est-lieu.est-double > .est-branche {
@@ -420,30 +469,20 @@ button.barre-fil-valeur:disabled {
   .est-lieu.est-double
   > .est-branche
   > .barre-fil-valeur {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
   color: var(--text-dim);
   font-weight: 400;
 }
 .barre-fil-capsule[data-palier~='3']:not([data-palier~='6'])
   .est-lieu.est-double
-  > .est-branche
-  svg {
-  display: block;
-  flex: none;
-  width: 11px;
-  height: 11px;
-}
-.barre-fil-capsule[data-palier~='3']:not([data-palier~='6'])
-  .est-lieu.est-double
-  > .barre-fil-info
-  > small,
+  .barre-fil-etiquette,
 .barre-fil-capsule[data-palier~='3']:not([data-palier~='6'])
   .est-lieu.est-double
   > .barre-fil-info::before,
 .barre-fil-capsule[data-palier~='3'] .est-consommation.est-double > .barre-fil-info::before,
-.barre-fil-capsule[data-palier~='3'] .est-consommation.est-double > .est-depense > small {
+.barre-fil-capsule[data-palier~='3']
+  .est-consommation.est-double
+  > .est-depense
+  .barre-fil-etiquette {
   display: none;
 }
 .barre-fil-capsule[data-palier~='3'] .est-consommation.est-double > .est-contexte {
@@ -466,6 +505,7 @@ button.barre-fil-valeur:disabled {
 .barre-fil-capsule[data-palier~='4'] {
   --barre-valeur: 12.5px;
   --barre-etiquette: 11px;
+  --barre-icone: 14px;
   --barre-largeur-max: 120px;
   gap: 5px;
   padding: 0 7px 0 11px;
@@ -483,6 +523,14 @@ button.barre-fil-valeur:disabled {
 .barre-fil-capsule[data-palier~='4'] .barre-fil-titre {
   font-size: 14px;
 }
+/* Deux infos empilées se partagent une icône : la seconde ferait passer des infos derrière « +N ». */
+.barre-fil-capsule[data-palier~='4']:not([data-palier~='6'])
+  .est-lieu.est-double
+  > .est-dossier
+  > small,
+.barre-fil-capsule[data-palier~='4'] .est-consommation.est-double > .est-contexte .barre-fil-icone {
+  display: none;
+}
 /* Deux boutons l'un sur l'autre, Détails à côté. */
 .barre-fil-capsule[data-palier~='4'] .barre-fil-boutons {
   display: grid;
@@ -493,6 +541,10 @@ button.barre-fil-valeur:disabled {
   min-width: 24px;
   height: 24px;
   padding: 0 4px;
+}
+.barre-fil-capsule[data-palier~='4'] .barre-fil-bouton > .icone-jeu {
+  width: 16px;
+  height: 16px;
 }
 .barre-fil-capsule[data-palier~='4'] .barre-fil-bouton.workflow-toggle {
   grid-row: 1 / 3;
@@ -527,6 +579,7 @@ button.barre-fil-valeur:disabled {
 .barre-fil-capsule[data-palier$='7'] .barre-fil-reste.est-cran-7 {
   --barre-valeur: 13.5px;
   --barre-etiquette: 12.5px;
+  --barre-icone: 20px;
   --barre-largeur-max: 260px;
   display: none;
   flex-direction: column;
@@ -555,6 +608,7 @@ button.barre-fil-valeur:disabled {
 .barre-fil-capsule[data-palier$='5'] .est-cran-5 .barre-fil-info > small,
 .barre-fil-capsule[data-palier$='6'] .est-cran-6 .barre-fil-info > small,
 .barre-fil-capsule[data-palier$='7'] .est-cran-7 .barre-fil-info > small {
+  gap: 10px;
   margin-right: auto;
 }
 .barre-fil-capsule[data-palier$='5'] .est-cran-5 .barre-fil-info::before,

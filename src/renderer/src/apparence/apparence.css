@@ -31,6 +31,15 @@
 .icone-jeu[data-jeu='vitrail'] {
   background-image: url('../assets/apparence/icones/vitrail.webp');
 }
+.icone-jeu[data-planche='barre'] {
+  background-size: 400% 300%;
+}
+.icone-jeu[data-jeu='vives'][data-planche='barre'] {
+  background-image: url('../assets/apparence/icones/vives-barre.webp');
+}
+.icone-jeu[data-jeu='vitrail'][data-planche='barre'] {
+  background-image: url('../assets/apparence/icones/vitrail-barre.webp');
+}
 svg.icone-jeu {
   overflow: visible;
 }

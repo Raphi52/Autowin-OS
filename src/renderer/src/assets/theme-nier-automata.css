@@ -142,6 +142,7 @@
   content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2.5v6.5M12 15v6.5M2.5 12H9M15 12h6.5M5.3 5.3l4.6 4.6M14.1 14.1l4.6 4.6M5.3 18.7l4.6-4.6M14.1 9.9l4.6-4.6' stroke='%234e4b42' stroke-width='2.4' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");
 }
 /* Menu monochrome : les icones colorees passent en gris, un cran plus sombre que sur le noir. */
+:root[data-theme='nier-automata'][data-base='clair']:not([data-icones]) .barre-fil-icone,
 :root[data-theme='nier-automata'][data-base='clair'] .space-toy-icon {
   filter: grayscale(1) brightness(0.8);
   opacity: 0.8;
@@ -395,7 +396,10 @@
   background: #4e4b42;
   color: #dad4bb;
 }
-:root[data-theme='nier-automata'][data-base='clair'] .cosmic-outline .conv-item.active :is(.conv-label, .conv-meta) {
+:root[data-theme='nier-automata'][data-base='clair']
+  .cosmic-outline
+  .conv-item.active
+  :is(.conv-label, .conv-meta) {
   color: #dad4bb;
 }
 :root[data-theme='nier-automata'][data-base='clair'] .nav-item.active .space-toy-icon,
@@ -438,7 +442,10 @@
   background: #cdc8b0;
   color: #4e4b42;
 }
-:root[data-theme='nier-automata'][data-base='clair'] .cosmic-outline .chat-suggest .btn:hover:not(:disabled) {
+:root[data-theme='nier-automata'][data-base='clair']
+  .cosmic-outline
+  .chat-suggest
+  .btn:hover:not(:disabled) {
   background: #4e4b42;
   color: #dad4bb;
 }
@@ -456,7 +463,10 @@
   box-shadow: none;
   color: #4e4b42;
 }
-:root[data-theme='nier-automata'][data-base='clair'] .cosmic-outline .suggestion-grid .sg-chip:hover,
+:root[data-theme='nier-automata'][data-base='clair']
+  .cosmic-outline
+  .suggestion-grid
+  .sg-chip:hover,
 :root[data-theme='nier-automata'][data-base='clair'] .suggestion-grid .sg-chip:hover {
   background: #4e4b42;
   color: #dad4bb;
@@ -666,15 +676,29 @@
   background: #c4bfa6;
   border-color: rgba(78, 75, 66, 0.25);
 }
-:root[data-theme='nier-automata'][data-base='clair'] .model-quota-popover :is(small, footer, header button, .model-quota-window > strong, .model-quota-values small, .model-quota-unavailable, .model-quota-reset-message) {
+:root[data-theme='nier-automata'][data-base='clair']
+  .model-quota-popover
+  :is(
+    small,
+    footer,
+    header button,
+    .model-quota-window > strong,
+    .model-quota-values small,
+    .model-quota-unavailable,
+    .model-quota-reset-message
+  ) {
   color: #57544a;
 }
-:root[data-theme='nier-automata'][data-base='clair'] .model-quota-popover :is(.model-quota-row, .model-quota-provider-chip, .model-quota-reset, .model-quota-resets) {
+:root[data-theme='nier-automata'][data-base='clair']
+  .model-quota-popover
+  :is(.model-quota-row, .model-quota-provider-chip, .model-quota-reset, .model-quota-resets) {
   border-color: rgba(78, 75, 66, 0.25);
   border-radius: 0;
   background: transparent;
 }
-:root[data-theme='nier-automata'][data-base='clair'] .model-quota-popover .model-quota-provider-chip.is-active {
+:root[data-theme='nier-automata'][data-base='clair']
+  .model-quota-popover
+  .model-quota-provider-chip.is-active {
   background: #4e4b42;
   color: #dad4bb;
 }
@@ -707,7 +731,8 @@
 
 /* Observatory : « trop de couleur ». Le jeu est monochrome : toute la vue passe en encre sur papier
    (les couleurs restent distinguables en valeur, pas en teinte). */
-:root[data-theme='nier-automata'][data-base='clair'] :is(.knowledge-inbox, .task-manager-view, [data-testid='workflows-view'], .worktree-tab) {
+:root[data-theme='nier-automata'][data-base='clair']
+  :is(.knowledge-inbox, .task-manager-view, [data-testid='workflows-view'], .worktree-tab) {
   filter: grayscale(1) sepia(0.32) contrast(1.35) brightness(0.88);
 }
 
@@ -715,7 +740,8 @@
 :root[data-theme='nier-automata'][data-base='clair'] .spinner {
   border: 0;
   transform: none;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 22 12 12 22 2 12Z' fill='none' stroke='%234e4b42' stroke-width='2'/%3E%3Crect x='9' y='9' width='6' height='6' fill='%234e4b42'/%3E%3C/svg%3E") center / contain no-repeat;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 22 12 12 22 2 12Z' fill='none' stroke='%234e4b42' stroke-width='2'/%3E%3Crect x='9' y='9' width='6' height='6' fill='%234e4b42'/%3E%3C/svg%3E")
+    center / contain no-repeat;
   animation: nier-losange 4s linear infinite;
 }
 :root[data-theme='nier-automata'][data-base='clair'] .spinner::before,
@@ -728,18 +754,25 @@
   }
 }
 /* Pastilles « Quota partagé » et badge du compte : carres, papier et encre. */
-:root[data-theme='nier-automata'][data-base='clair'] .model-quota-popover :is(.model-quota-scope, .router-account-chip, .router-account-tier) {
+:root[data-theme='nier-automata'][data-base='clair']
+  .model-quota-popover
+  :is(.model-quota-scope, .router-account-chip, .router-account-tier) {
   border: 1px solid rgba(78, 75, 66, 0.4);
   border-radius: 0;
   background: #cdc8b0;
   box-shadow: none;
   color: #4e4b42;
 }
-:root[data-theme='nier-automata'][data-base='clair'] .model-quota-popover .router-account-chip.is-active {
+:root[data-theme='nier-automata'][data-base='clair']
+  .model-quota-popover
+  .router-account-chip.is-active {
   background: #4e4b42;
   color: #dad4bb;
 }
-:root[data-theme='nier-automata'][data-base='clair'] .model-quota-popover .router-account-chip.is-active .router-account-tier {
+:root[data-theme='nier-automata'][data-base='clair']
+  .model-quota-popover
+  .router-account-chip.is-active
+  .router-account-tier {
   border-color: #dad4bb;
   background: transparent;
   color: #dad4bb;
@@ -747,7 +780,8 @@
 /* Le spinner REEL de l'app est le composant <Spinner/> (.aw-atom, liste des fils, tours en cours) :
    la regle `.spinner` plus haut ne couvrait que l'ancien atome CSS. Meme losange YoRHa, meme rotation. */
 :root[data-theme='nier-automata'][data-base='clair'] .aw-atom {
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 22 12 12 22 2 12Z' fill='none' stroke='%234e4b42' stroke-width='2'/%3E%3Crect x='9' y='9' width='6' height='6' fill='%234e4b42'/%3E%3C/svg%3E") center / contain no-repeat;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 22 12 12 22 2 12Z' fill='none' stroke='%234e4b42' stroke-width='2'/%3E%3Crect x='9' y='9' width='6' height='6' fill='%234e4b42'/%3E%3C/svg%3E")
+    center / contain no-repeat;
   filter: none;
   box-shadow: none;
   animation: nier-losange 4s linear infinite;
@@ -796,13 +830,27 @@
 /* Gris trop clairs : ces textes ont des couleurs PASTEL ecrites en dur (une par
    type d'evenement, or du jalon, couleurs de branche). Passees au gris, elles tombaient presque au
    blanc sur le papier. On les remet en encre. */
-:root[data-theme='nier-automata'][data-base='clair'] .observatory-view :is(.observatory-event, .observatory-event p, .observatory-event p strong, .observatory-event b, .observatory-event span, .observatory-event small) {
+:root[data-theme='nier-automata'][data-base='clair']
+  .observatory-view
+  :is(
+    .observatory-event,
+    .observatory-event p,
+    .observatory-event p strong,
+    .observatory-event b,
+    .observatory-event span,
+    .observatory-event small
+  ) {
   color: #7a766a;
 }
-:root[data-theme='nier-automata'][data-base='clair'] .observatory-view :is(.observatory-turn > header, .observatory-turn > header *, .observatory-event-when small) {
+:root[data-theme='nier-automata'][data-base='clair']
+  .observatory-view
+  :is(.observatory-turn > header, .observatory-turn > header *, .observatory-event-when small) {
   color: #7a766a;
 }
-:root[data-theme='nier-automata'][data-base='clair'] .observatory-view .observatory-turn > header::before {
+:root[data-theme='nier-automata'][data-base='clair']
+  .observatory-view
+  .observatory-turn
+  > header::before {
   border-color: #4e4b42;
 }
 :root[data-theme='nier-automata'][data-base='clair'] .worktree-tab .wt-st-ref {
@@ -837,7 +885,9 @@
   border-radius: 0;
   background: #d2ccb4;
 }
-:root[data-theme='nier-automata'][data-base='clair'] .observatory-view .observatory-event-row[data-kind] {
+:root[data-theme='nier-automata'][data-base='clair']
+  .observatory-view
+  .observatory-event-row[data-kind] {
   --tl-dot: #4e4b42;
 }
 :root[data-theme='nier-automata'][data-base='clair'] .observatory-view .observatory-event[class] {
@@ -845,13 +895,19 @@
   border-radius: 0;
   box-shadow: inset 3px 0 #4e4b42;
 }
-:root[data-theme='nier-automata'][data-base='clair'] .observatory-view .observatory-event.is-error[class] {
+:root[data-theme='nier-automata'][data-base='clair']
+  .observatory-view
+  .observatory-event.is-error[class] {
   box-shadow: inset 3px 0 #8a3a2e;
 }
-:root[data-theme='nier-automata'][data-base='clair'] .observatory-view .observatory-event-row[data-kind='error'] {
+:root[data-theme='nier-automata'][data-base='clair']
+  .observatory-view
+  .observatory-event-row[data-kind='error'] {
   --tl-dot: #8a3a2e;
 }
-:root[data-theme='nier-automata'][data-base='clair'] .observatory-view :is(.observatory-timeline, .observatory-turn, [class*='observatory-tl']) {
+:root[data-theme='nier-automata'][data-base='clair']
+  .observatory-view
+  :is(.observatory-timeline, .observatory-turn, [class*='observatory-tl']) {
   --tl-line: rgba(78, 75, 66, 0.35);
 }
 /* Axe vertical de la chronologie : trace par .observatory-turn::before (ObservatoryView.css),

@@ -1,13 +1,14 @@
 import type { JeuIcones } from './apparence'
 
 /**
- * LES JEUX D'ICÔNES du menu de gauche et des tuiles de l'Accueil.
+ * LES JEUX D'ICÔNES du menu de gauche, des tuiles de l'Accueil et de la barre du haut du fil.
  *
  * Trois sortes, sous le même nom d'objet :
  *  - `autowin` : ce que l'app affichait déjà (l'émoji du menu, rien sur une tuile) ;
- *  - une planche dessinée (`assets/apparence/icones/<jeu>.webp`) : 5 colonnes, 4 rangées, dans l'ordre
- *    de `OBJETS`. En ajouter une : le fichier, une ligne dans `JEUX_ICONES` et sa règle dans
- *    apparence.css ;
+ *  - deux planches dessinées (`assets/apparence/icones/`) : `<jeu>.webp`, 5 colonnes et 4 rangées dans
+ *    l'ordre de `OBJETS`, et `<jeu>-barre.webp`, 4 colonnes et 3 rangées dans l'ordre de
+ *    `OBJETS_DE_LA_BARRE`. En ajouter un : les deux fichiers, une ligne dans `JEUX_ICONES` et ses
+ *    règles dans apparence.css ;
  *  - un jeu vectoriel : les tracés ci-dessous, peints par apparence.css selon leur rôle, donc aux
  *    couleurs du thème.
  */
@@ -32,7 +33,22 @@ export const OBJETS = [
   'jarvis',
   'apparence'
 ] as const
-export type ObjetIcone = (typeof OBJETS)[number]
+/** Ce que nomme la barre du haut du fil. Les sous-agents y prennent le robot de `OBJETS`. */
+export const OBJETS_DE_LA_BARRE = [
+  'modele',
+  'effort',
+  'vitesse',
+  'dossier',
+  'ordinateur',
+  'branche',
+  'compte',
+  'depense',
+  'contexte',
+  'navigateur',
+  'bureaux',
+  'details'
+] as const
+export type ObjetIcone = (typeof OBJETS)[number] | (typeof OBJETS_DE_LA_BARRE)[number]
 
 export const JEUX_DESSINES: readonly JeuIcones[] = ['vives', 'vitrail']
 
@@ -180,5 +196,87 @@ export const TRACES: Readonly<Record<ObjetIcone, readonly Trace[]>> = {
     ['s', disque(7.2, 11.8, 1.6)],
     ['d', disque(10.2, 7.3, 1.6)],
     ['s', disque(15.3, 7.6, 1.6)]
+  ],
+  modele: [
+    ['s', 'M10 4.4c.9 5 2.9 7.1 8 8.1-5.1 1-7.1 3.1-8 8.1-.9-5-2.9-7.1-8-8.1 5.1-1 7.1-3.1 8-8.1z'],
+    [
+      'p',
+      'M18.8 1.8c.4 2.2 1.3 3.1 3.4 3.5-2.1.4-3 1.3-3.4 3.5-.4-2.2-1.3-3.1-3.4-3.5 2.1-.4 3-1.3 3.4-3.5z'
+    ]
+  ],
+  effort: [
+    [
+      'p',
+      'M12.6 2.2c.5 3.6 2.4 5.2 4.2 7.3 1.4 1.6 2.4 3.3 2.4 5.5a7.2 7.2 0 0 1-14.4 0c0-2.6 1.3-4.4 2.7-5.8.3 1.5 1 2.4 2 2.9.2-3.8.9-7.3 3.1-9.9z'
+    ],
+    ['s', 'M12.3 12.8c.3 1.4 1 2 1.8 2.8.6.6.9 1.3.9 2.1a3 3 0 0 1-6 0c0-1.8 1.7-2.8 3.3-4.9z']
+  ],
+  vitesse: [
+    ['s', 'M8.8 8 5 8.3l-2.4 3.6 3.6-.2zM16 15.2l-.3 3.8-3.6 2.4.2-3.6z'],
+    ['p', 'M20.8 3.2c.4 4.6-.9 8.3-3.9 11.3l-4.3 3.6-6.7-6.7 3.6-4.3c3-3 6.7-4.3 11.3-3.9z'],
+    ['d', disque(15, 9, 1.9)],
+    ['l', 'M5.4 15.2l-2.5 2.5M8.8 18.6l-2.5 2.5M7.1 16.9l-3.9 3.9']
+  ],
+  dossier: [
+    [
+      'p',
+      'M3.9 4.5h5.3l2.3 2.6h8.6a1.7 1.7 0 0 1 1.7 1.7v9a1.7 1.7 0 0 1-1.7 1.7H3.9a1.7 1.7 0 0 1-1.7-1.7V6.2a1.7 1.7 0 0 1 1.7-1.7z'
+    ],
+    ['s', 'M2.2 10.8h19.6v7a1.7 1.7 0 0 1-1.7 1.7H3.9a1.7 1.7 0 0 1-1.7-1.7z']
+  ],
+  ordinateur: [
+    ['p', 'M5.6 4h12.8a1.6 1.6 0 0 1 1.6 1.6v10H4v-10A1.6 1.6 0 0 1 5.6 4z'],
+    ['s', 'M1.8 16.8h20.4l-.9 2.4a1.3 1.3 0 0 1-1.2.8H3.9a1.3 1.3 0 0 1-1.2-.8z'],
+    ['l', 'M8 7.8l2.1 2L8 11.8M12.4 12h3.4']
+  ],
+  branche: [
+    ['l', 'M6.5 7.6v8.8M17.5 10.2c0 4.4-7.4 2.2-10.4 5.4'],
+    ['p', disque(6.5, 5, 2.7)],
+    ['p', disque(6.5, 19, 2.7)],
+    ['s', disque(17.5, 7.5, 2.7)]
+  ],
+  compte: [
+    [
+      'p',
+      'M12 13.8c4.6 0 8 2.6 8 6.2a1.3 1.3 0 0 1-1.3 1.3H5.3A1.3 1.3 0 0 1 4 20c0-3.6 3.4-6.2 8-6.2z'
+    ],
+    ['s', disque(12, 7.3, 4.4)]
+  ],
+  depense: [
+    ['s', 'M17.6 9.3a6.4 6.4 0 1 1-8.3 8.3'],
+    ['p', disque(9.6, 9.6, 7.2)],
+    [
+      'l',
+      'M11.7 7.7c-.4-.8-1.1-1.1-2.1-1.1-1.2 0-2.1.6-2.1 1.5 0 2.3 4.3.8 4.3 3.1 0 1-.9 1.5-2.2 1.5-1 0-1.9-.4-2.3-1.2M9.6 5.4v8.4'
+    ]
+  ],
+  contexte: [
+    ['p', 'M4.4 16h15.2a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H4.4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z'],
+    ['s', 'M6.4 9.6h14.2a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H6.4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z'],
+    ['d', 'M3.6 3.2h13a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z'],
+    ['l', 'M7 16.2v4.6']
+  ],
+  navigateur: [
+    ['p', disque(12, 12, 9.2)],
+    [
+      's',
+      'M12 2.8c2.6 2.6 3.9 5.6 3.9 9.2s-1.3 6.6-3.9 9.2c-2.6-2.6-3.9-5.6-3.9-9.2S9.4 5.4 12 2.8z'
+    ],
+    ['l', 'M2.8 12h18.4']
+  ],
+  bureaux: [
+    ['s', 'M10.2 16.8h3.6l.7 3.6h-5z'],
+    [
+      'p',
+      'M4.3 3.6h15.4a1.7 1.7 0 0 1 1.7 1.7v9.8a1.7 1.7 0 0 1-1.7 1.7H4.3a1.7 1.7 0 0 1-1.7-1.7V5.3a1.7 1.7 0 0 1 1.7-1.7z'
+    ],
+    ['l', 'M7.6 20.6h8.8']
+  ],
+  details: [
+    [
+      'p',
+      'M4.4 4h15.2a1.8 1.8 0 0 1 1.8 1.8v12.4a1.8 1.8 0 0 1-1.8 1.8H4.4a1.8 1.8 0 0 1-1.8-1.8V5.8A1.8 1.8 0 0 1 4.4 4z'
+    ],
+    ['s', 'M14.4 4h5.2a1.8 1.8 0 0 1 1.8 1.8v12.4a1.8 1.8 0 0 1-1.8 1.8h-5.2z']
   ]
 }

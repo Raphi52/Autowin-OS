@@ -1,5 +1,18 @@
 import { useApparence, type JeuIcones } from './apparence'
-import { JEUX_DESSINES, OBJETS, TRACES, type ObjetIcone } from './dessins-icones'
+import {
+  JEUX_DESSINES,
+  OBJETS,
+  OBJETS_DE_LA_BARRE,
+  TRACES,
+  type ObjetIcone
+} from './dessins-icones'
+
+/** Les deux planches d'un jeu dessiné : leurs objets dans l'ordre, et leur nombre de colonnes. */
+const PLANCHES: readonly { nom: 'menu' | 'barre'; objets: readonly string[]; colonnes: number }[] =
+  [
+    { nom: 'menu', objets: OBJETS, colonnes: 5 },
+    { nom: 'barre', objets: OBJETS_DE_LA_BARRE, colonnes: 4 }
+  ]
 
 /** L'icône d'un objet dans un jeu donné. Décorative : le nom de l'entrée est écrit à côté. */
 export function IconeDuJeu({
@@ -9,14 +22,20 @@ export function IconeDuJeu({
   nom: ObjetIcone
   jeu: Exclude<JeuIcones, 'autowin'>
 }): React.JSX.Element {
-  const rang = OBJETS.indexOf(nom)
+  const planche = PLANCHES.find((p) => p.objets.includes(nom)) ?? PLANCHES[0]
+  const rang = planche.objets.indexOf(nom)
+  const { colonnes } = planche
+  const derniereRangee = Math.ceil(planche.objets.length / colonnes) - 1
   if (JEUX_DESSINES.includes(jeu))
     return (
       <i
         className="icone-jeu"
         data-jeu={jeu}
+        data-planche={planche.nom}
         aria-hidden="true"
-        style={{ backgroundPosition: `${(rang % 5) * 25}% ${(Math.floor(rang / 5) * 100) / 3}%` }}
+        style={{
+          backgroundPosition: `${((rang % colonnes) * 100) / (colonnes - 1)}% ${(Math.floor(rang / colonnes) * 100) / derniereRangee}%`
+        }}
       />
     )
   return (

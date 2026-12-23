@@ -153,6 +153,7 @@
   content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2.5v6.5M12 15v6.5M2.5 12H9M15 12h6.5M5.3 5.3l4.6 4.6M14.1 14.1l4.6 4.6M5.3 18.7l4.6-4.6M14.1 9.9l4.6-4.6' stroke='%23c96442' stroke-width='2.4' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");
 }
 /* Menu monochrome : les icones colorees passent en gris, un cran plus sombre que sur le noir. */
+:root[data-theme='vanilla-claude'][data-base='clair']:not([data-icones]) .barre-fil-icone,
 :root[data-theme='vanilla-claude'][data-base='clair'] .space-toy-icon {
   filter: grayscale(1) brightness(0.8);
   opacity: 0.8;

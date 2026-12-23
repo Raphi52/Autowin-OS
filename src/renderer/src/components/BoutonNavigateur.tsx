@@ -8,6 +8,7 @@
  */
 import { useEffect, useState } from 'react'
 import type { EtatNavigateur } from '../../../shared/navigateur'
+import { Icone } from '../apparence/icones'
 import { PanelIcon } from './chat-view-icons'
 import { apiNavigateur, siteDeLAdresse, texteNavigateur } from './navigateur-integre-outils'
 import { useTextesWorktreesEtBureaux } from '../textes-ecrans/worktrees-et-bureaux'
@@ -95,15 +96,20 @@ export function BoutonNavigateur({
       title={avecLeCompte(site ? `${action}\n${adresse}` : action, compte)}
       onClick={onBasculer}
     >
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden="true">
-        <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.7" />
-        <path
-          d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5S9.6 5.9 12 3.5Z"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <Icone
+        nom="navigateur"
+        defaut={
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.7" />
+            <path
+              d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5S9.6 5.9 12 3.5Z"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinejoin="round"
+            />
+          </svg>
+        }
+      />
       {site && (
         <span className="barre-fil-site" data-testid="chat-navigateur-site">
           {site}
@@ -149,23 +155,28 @@ export function BoutonBureauxCaches({
       title={action}
       onClick={onBasculer}
     >
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden="true">
-        <rect
-          x="3.5"
-          y="4.5"
-          width="17"
-          height="12"
-          rx="2"
-          stroke="currentColor"
-          strokeWidth="1.7"
-        />
-        <path
-          d="M12 16.5v3.5M8 20h8"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-        />
-      </svg>
+      <Icone
+        nom="bureaux"
+        defaut={
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden="true">
+            <rect
+              x="3.5"
+              y="4.5"
+              width="17"
+              height="12"
+              rx="2"
+              stroke="currentColor"
+              strokeWidth="1.7"
+            />
+            <path
+              d="M12 16.5v3.5M8 20h8"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+            />
+          </svg>
+        }
+      />
       <PastilleNonVus nombre={nonVus} />
     </button>
   )
@@ -200,7 +211,7 @@ export function BoutonDetails({
       title={titre}
       onClick={onBasculer}
     >
-      <PanelIcon />
+      <Icone nom="details" defaut={<PanelIcon />} />
       <span className="barre-fil-libelle">{libelle}</span>
       {compteur && <span className="thinking-duree">{compteur}</span>}
     </button>

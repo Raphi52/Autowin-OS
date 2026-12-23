@@ -6,8 +6,9 @@ import { useLayoutEffect, useState, type RefObject } from 'react'
  * venir d'une largeur fixe : un nom de branche long, un compte sans adresse ou un fil sans sous-agents
  * changent la place prise bien plus que la fenêtre.
  *
- * 0 tout, site du navigateur compris · 1 le titre se raccourcit · 2 « Détails » en icône ·
- * 3 la branche et le contexte montent dans l'étiquette voisine · 4 textes serrés ·
+ * 0 tout, site du navigateur compris · 1 le titre se raccourcit · 2 « Détails » en icône, les autres
+ * icônes devant leur étiquette · 3 la branche et le contexte montent dans l'étiquette voisine ·
+ * 4 textes serrés ·
  * 5, 6, 7 : des infos passent derrière « +N » (attribut `data-cede`).
  */
 export const DERNIER_PALIER = 7

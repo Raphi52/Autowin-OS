@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { choisirApparence } from '../apparence/apparence'
 import { CLE_DERNIERE_CONVERSATION } from './derniere-conversation'
 import {
   chatApi,
@@ -12,7 +13,8 @@ import {
 
 /**
  * LA BARRE DU HAUT DU FIL (« Avec jauges ») : une capsule au-dessus du panneau, où tout se lit sans
- * cliquer. Entrées qui doivent faire échouer : une info qui disparaît, une étiquette muette, la barre
+ * cliquer. Entrées qui doivent faire échouer : une info qui disparaît, une étiquette muette, une info
+ * sans icône ou dont l'icône ignore le jeu choisi dans l'apparence, la barre
  * qui retourne dans le panneau, ou un cran de la jauge qui ne règle pas l'effort de CE fil.
  */
 const opus = {
@@ -30,6 +32,7 @@ describe('la barre du haut du fil', () => {
     await h?.unmount()
     h = undefined
     localStorage.removeItem(CLE_DERNIERE_CONVERSATION)
+    choisirApparence({ icones: 'autowin' })
     document.body.replaceChildren()
   })
 
@@ -76,7 +79,7 @@ describe('la barre du haut du fil', () => {
   const infos = (): Record<string, string> =>
     Object.fromEntries(
       [...h!.container.querySelectorAll('.barre-fil-info')].map((info) => [
-        info.querySelector('small')?.textContent ?? '',
+        info.querySelector('.barre-fil-etiquette')?.textContent ?? '',
         info.querySelector('b, strong, button:not([role="radio"])')?.textContent ?? ''
       ])
     )
@@ -104,6 +107,26 @@ describe('la barre du haut du fil', () => {
       dossier: 'Autowin',
       'compte Claude': 'prenom.nom@exemple.fr'
     })
+  })
+
+  it('donne une icône à chaque info, celle du jeu choisi dans l’apparence', async () => {
+    await monter()
+    const icones = (): Element[] => [
+      ...h!.container.querySelectorAll('.barre-fil-info:not(.est-fil) .barre-fil-icone')
+    ]
+    expect(icones()).toHaveLength(
+      h!.container.querySelectorAll('.barre-fil-info:not(.est-fil)').length
+    )
+    expect(
+      icones()
+        .map((icone) => icone.textContent)
+        .join(' ')
+    ).toBe('✨ 🔥 🚀 🤖 🧑 📁 💰 📚')
+    await act(async () => choisirApparence({ icones: 'trait' }))
+    for (const icone of icones())
+      expect(icone.querySelector('svg.icone-jeu')?.getAttribute('data-jeu')).toBe('trait')
+    // Les boutons des panneaux suivent le même jeu.
+    expect(h!.container.querySelectorAll('.barre-fil-bouton > svg.icone-jeu')).toHaveLength(3)
   })
 
   it('un clic sur un cran de la jauge règle l’effort de ce fil, et de lui seul', async () => {

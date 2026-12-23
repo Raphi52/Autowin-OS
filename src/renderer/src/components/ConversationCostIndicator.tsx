@@ -155,6 +155,7 @@ export function ConversationCostIndicator({
   return (
     <InfoDuFil
       nom="depense"
+      icone={['depense', '💰']}
       etiquette={traduireChatFil('entete.etiquette.depense', langueCourante())}
       data-testid="conversation-cost"
     >

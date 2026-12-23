@@ -64,6 +64,7 @@ export function ContexteDuFil({
   return (
     <InfoDuFil
       nom="contexte"
+      icone={['contexte', '📚']}
       etiquette={t('contexte.libelle')}
       data-testid="chat-contexte"
       onPointerEnter={() => prevoirLeSurvol(true)}

@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs'
 import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
 import { APP_DESTINATIONS } from '../../../shared/navigation'
-import { JEUX_DESSINES, OBJETS } from '../apparence/dessins-icones'
+import { JEUX_DESSINES, OBJETS, OBJETS_DE_LA_BARRE, TRACES } from '../apparence/dessins-icones'
 import { HOME_WIDGET_IDS } from '../components/home-layout'
 
 /**
@@ -104,12 +104,23 @@ describe('les jeux d icônes', () => {
       expect(OBJETS, nom).toContain(nom)
   })
 
-  it('chaque jeu dessiné a sa planche, branchée dans la feuille', () => {
+  it('chaque jeu dessiné a ses deux planches, branchées dans la feuille', () => {
     const feuille = lire('../apparence/apparence.css')
-    for (const jeu of JEUX_DESSINES) {
-      const planche = new URL(`./apparence/icones/${jeu}.webp`, import.meta.url)
-      expect(statSync(planche).size, jeu).toBeGreaterThan(10_000)
-      expect(feuille).toContain(`url('../assets/apparence/icones/${jeu}.webp')`)
+    for (const planche of JEUX_DESSINES.flatMap((jeu) => [jeu, `${jeu}-barre`])) {
+      const fichier = new URL(`./apparence/icones/${planche}.webp`, import.meta.url)
+      expect(statSync(fichier).size, planche).toBeGreaterThan(10_000)
+      expect(feuille).toContain(`url('../assets/apparence/icones/${planche}.webp')`)
+    }
+  })
+
+  it('chaque objet a son tracé : le corps, et une deuxième matière à la couleur d accent', () => {
+    for (const nom of [...OBJETS, ...OBJETS_DE_LA_BARRE]) {
+      const roles = TRACES[nom].map(([role]) => role)
+      expect(roles, nom).toContain('p')
+      expect(
+        roles.some((role) => role === 's' || role === 'd'),
+        nom
+      ).toBe(true)
     }
   })
 })

@@ -66,6 +66,7 @@ export function CompteDuFil({
   const info = (valeur: React.JSX.Element): React.JSX.Element => (
     <InfoDuFil
       nom="compte"
+      icone={['compte', '🧑']}
       cede={cede}
       etiquette={
         <TexteAmple

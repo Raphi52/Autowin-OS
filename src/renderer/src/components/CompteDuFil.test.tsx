@@ -24,7 +24,8 @@ describe('CompteDuFil', () => {
   }
   const montrer = (props: Partial<Parameters<typeof CompteDuFil>[0]> = {}): Promise<void> =>
     act(async () => racine.render(<CompteDuFil fil="conv-1" fournisseur="claude" {...props} />))
-  const etiquette = (): string | null | undefined => boite.querySelector('small')?.textContent
+  const etiquette = (): string | null | undefined =>
+    boite.querySelector('.barre-fil-etiquette')?.textContent
   const puce = (): HTMLElement | null =>
     boite.querySelector<HTMLElement>('[data-testid="chat-runtime-compte"]')
 

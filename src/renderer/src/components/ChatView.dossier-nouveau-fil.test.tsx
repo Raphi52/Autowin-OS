@@ -197,11 +197,10 @@ describe('ChatView — dossier de travail du prochain fil', () => {
     await act(async () => {
       ceci!.click()
     })
-    const pastille = harness.container.querySelector('[data-testid="chat-project-dot"]')
+    const pastille = harness.container.querySelector('.barre-fil-info.est-dossier')
     expect(pastille?.textContent).toContain('This computer')
     // « l'icône s'affiche pas ici » — la pastille montre le 💻 du menu, pas le 📁.
-    expect(pastille?.textContent).toContain('💻')
-    expect(pastille?.textContent).not.toContain('📁')
+    expect(pastille?.querySelector('.barre-fil-icone')?.textContent).toBe('💻')
 
     await harness.type('premier tour')
     await harness.click('.composer-send')

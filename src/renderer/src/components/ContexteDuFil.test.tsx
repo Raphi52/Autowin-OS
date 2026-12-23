@@ -34,7 +34,7 @@ const AVEC_PANNEAU = (
 describe('le contexte dans la barre du haut du fil', () => {
   it('écrit la part occupée et remplit la jauge d’autant', () => {
     const hote = monter(AVEC_PANNEAU)
-    expect(zone(hote).textContent).toBe('contexte54 %')
+    expect(zone(hote).textContent).toBe('📚contexte54 %')
     expect(hote.querySelector<HTMLElement>('.barre-fil-jauge > i')?.style.width).toBe('54%')
   })
 

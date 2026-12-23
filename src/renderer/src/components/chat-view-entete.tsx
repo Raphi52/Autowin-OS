@@ -17,7 +17,6 @@ import { ModeFastDuFil } from './ModeFastFournisseur'
 import { shortModelLabel } from './model-display-label'
 import { effortLabel } from './model-effort-labels'
 import { nomDeDossier } from './conversation-groups'
-import { ForkIcon } from './chat-view-icons'
 import { ConversationCostIndicator } from './ConversationCostIndicator'
 import { BoutonNavigateur, BoutonBureauxCaches, BoutonDetails } from './BoutonNavigateur'
 import { basculerBureauxDans, type OutilDuPanneau } from './panneau-outil'
@@ -235,11 +234,12 @@ export function EnTeteDuFil({
   // SANS conversation ouverte, le dossier est celui du PROCHAIN fil : il se choisit avant le premier
   // tour, sinon ce tour partirait dans le dépôt de repli.
   const cheminEffectif = dossierProjetAffiche || defaultWorkspace
+  const surLePoste = !copieAffichee && estDossierPersonnel(cheminEffectif)
   // Un fil dans sa copie : la barre nomme le projet, la copie passe dans l'infobulle.
   const nomDuDossier = copieAffichee
     ? nomDeDossier(copieAffichee.projet)
-    : estDossierPersonnel(cheminEffectif)
-      ? '💻 This computer'
+    : surLePoste
+      ? 'This computer'
       : cheminEffectif
         ? nomDeDossier(cheminEffectif)
         : 'Autowin OS'
@@ -333,7 +333,12 @@ export function EnTeteDuFil({
         {/* TROIS GROUPES EMBOÎTÉS, un par cran où « +N » les reprend (BarreDuFil.css). Place suffisante :
             ils n'ont pas de boîte à eux, leurs infos sont posées dans la capsule. */}
         <div className="barre-fil-reste est-cran-7">
-          <InfoDuFil nom="modele" etiquette={texteFil('entete.etiquette.modele')} cede={7}>
+          <InfoDuFil
+            nom="modele"
+            icone={['modele', '✨']}
+            etiquette={texteFil('entete.etiquette.modele')}
+            cede={7}
+          >
             {/* Le choix ne vaut QUE pour cette conversation. Menu ouvert VERS LE BAS : vers le haut, il
                 sortirait de la fenêtre. */}
             <OrchestratorModelSelector
@@ -361,6 +366,7 @@ export function EnTeteDuFil({
           {(effort || niveaux.length > 0) && (
             <InfoDuFil
               nom="effort"
+              icone={['effort', '🔥']}
               etiquette={texteFil('entete.etiquette.effort')}
               cede={7}
               data-testid="chat-effort"
@@ -390,7 +396,12 @@ export function EnTeteDuFil({
           <div className="barre-fil-reste est-cran-6">
             <div className="barre-fil-reste est-cran-5">
               {isActive && bindingEffectif && (
-                <InfoDuFil nom="vitesse" etiquette={texteFil('entete.etiquette.vitesse')} cede={5}>
+                <InfoDuFil
+                  nom="vitesse"
+                  icone={['vitesse', '🚀']}
+                  etiquette={texteFil('entete.etiquette.vitesse')}
+                  cede={5}
+                >
                   <ModeFastDuFil
                     key={JSON.stringify([
                       activeId,
@@ -411,7 +422,13 @@ export function EnTeteDuFil({
               {rappelSousAgents && (
                 <InfoDuFil
                   nom="sous-agents"
-                  etiquette={texteFil('entete.etiquette.sousAgents')}
+                  icone={['jarvis', '🤖']}
+                  etiquette={
+                    <TexteAmple
+                      ample={texteFil('entete.etiquette.sousAgents')}
+                      serre={texteFil('entete.etiquette.sousAgents.serre')}
+                    />
+                  }
                   cede={5}
                 >
                   <button
@@ -440,7 +457,12 @@ export function EnTeteDuFil({
               )}
             </div>
             <div className={`barre-fil-duo est-lieu${gitBranch ? ' est-double' : ''}`}>
-              <InfoDuFil nom="dossier" etiquette={texteFil('entete.etiquette.dossier')} cede={6}>
+              <InfoDuFil
+                nom="dossier"
+                icone={surLePoste ? ['ordinateur', '💻'] : ['dossier', '📁']}
+                etiquette={texteFil('entete.etiquette.dossier')}
+                cede={6}
+              >
                 <button
                   type="button"
                   title={texteFil('entete.dossier.titre', { titre: titreDossier })}
@@ -461,7 +483,12 @@ export function EnTeteDuFil({
                 </button>
               </InfoDuFil>
               {gitBranch && (
-                <InfoDuFil nom="branche" etiquette={texteFil('entete.etiquette.branche')} cede={6}>
+                <InfoDuFil
+                  nom="branche"
+                  icone={['branche', '🌿']}
+                  etiquette={texteFil('entete.etiquette.branche')}
+                  cede={6}
+                >
                   {copieAffichee ? (
                     // La branche se change dans le dossier principal, pas depuis la copie : sans menu.
                     <b
@@ -472,7 +499,6 @@ export function EnTeteDuFil({
                         branche: gitBranch
                       })}
                     >
-                      <ForkIcon />
                       {gitBranch}
                     </b>
                   ) : (
@@ -494,7 +520,6 @@ export function EnTeteDuFil({
                           .catch(() => setBrancheMenu((m) => (m ? { ...m, branches: [] } : m)))
                       }}
                     >
-                      <ForkIcon />
                       {gitBranch}
                     </button>
                   )}

@@ -610,6 +610,7 @@ export const TEXTES_FR = {
   'entete.etiquette.effort': 'effort',
   'entete.etiquette.vitesse': 'vitesse',
   'entete.etiquette.sousAgents': 'sous-agents',
+  'entete.etiquette.sousAgents.serre': 'agents',
   'entete.etiquette.dossier': 'dossier',
   'entete.etiquette.branche': 'branche',
   'entete.etiquette.compte': 'compte {fournisseur}',
@@ -1302,6 +1303,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'entete.etiquette.effort': 'effort',
   'entete.etiquette.vitesse': 'speed',
   'entete.etiquette.sousAgents': 'subagents',
+  'entete.etiquette.sousAgents.serre': 'agents',
   'entete.etiquette.dossier': 'folder',
   'entete.etiquette.branche': 'branch',
   'entete.etiquette.compte': '{fournisseur} account',
@@ -1410,6 +1412,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
 export const IDENTIQUES_AU_FRANCAIS: Readonly<Partial<Record<keyof typeof TEXTES_FR, string>>> = {
   'council.effort': 'Le niveau de réflexion se nomme « Effort » dans les deux langues.',
   'entete.etiquette.effort': 'Le niveau de réflexion se nomme « effort » dans les deux langues.',
+  'entete.etiquette.sousAgents.serre': '« agents » : le même mot en anglais',
   'pageReact.position': '« Page » : le même mot en anglais',
   'vue.age.minutes': '« min » : la même abréviation en anglais',
   'vue.age.heures': '« h » : la même abréviation en anglais'
