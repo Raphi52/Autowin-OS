@@ -37,7 +37,7 @@
   flex: 1;
   max-width: none;
 }
-.chat-layout:has(> .hdesk-gestion-view.is-plein-cadre) > .fil-colonne {
+.chat-layout:has(> .hdesk-gestion-view.is-plein-cadre) > .fil-colonne:not(.fil-collegue) {
   display: none;
 }
 

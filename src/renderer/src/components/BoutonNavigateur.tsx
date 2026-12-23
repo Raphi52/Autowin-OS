@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react'
 import type { EtatNavigateur } from '../../../shared/navigateur'
 import { Icone } from '../apparence/icones'
 import { PanelIcon } from './chat-view-icons'
+import { texteFil } from './chat-view-outils'
 import { apiNavigateur, siteDeLAdresse, texteNavigateur } from './navigateur-integre-outils'
 import { useTextesWorktreesEtBureaux } from '../textes-ecrans/worktrees-et-bureaux'
 import './BarreDuFil.css'
@@ -44,13 +45,16 @@ export interface PropsBoutonNavigateur {
   /** Pages ouvertes par l'agent dans ce fil, panneau fermé ; 0 = pas de pastille. */
   nonVus?: number
   onBasculer: () => void
+  /** Pourquoi le panneau ne vaut pas ici : le bouton reste à sa place, éteint, et le dit. */
+  eteint?: string
 }
 
 export function BoutonNavigateur({
   conversationId,
   ouvert,
   nonVus = 0,
-  onBasculer
+  onBasculer,
+  eteint
 }: PropsBoutonNavigateur): React.JSX.Element {
   const [etat, setEtat] = useState<EtatNavigateur | null>(null)
 
@@ -93,7 +97,7 @@ export function BoutonNavigateur({
       disabled={!conversationId}
       aria-pressed={ouvert}
       aria-label={avecLeCompte(site ? `${action} : ${site}` : action, compte)}
-      title={avecLeCompte(site ? `${action}\n${adresse}` : action, compte)}
+      title={eteint ?? avecLeCompte(site ? `${action}\n${adresse}` : action, compte)}
       onClick={onBasculer}
     >
       <Icone
@@ -125,6 +129,8 @@ export interface PropsBoutonBureauxCaches {
   /** Bureaux lancés par le fil, panneau fermé ; 0 = pas de pastille. */
   nonVus?: number
   onBasculer: () => void
+  /** Comme pour le navigateur : la raison pour laquelle le bouton est éteint. */
+  eteint?: string
 }
 
 /**
@@ -134,7 +140,8 @@ export interface PropsBoutonBureauxCaches {
 export function BoutonBureauxCaches({
   ouvert,
   nonVus = 0,
-  onBasculer
+  onBasculer,
+  eteint
 }: PropsBoutonBureauxCaches): React.JSX.Element {
   const { t } = useTextesWorktreesEtBureaux()
   const compte =
@@ -150,9 +157,10 @@ export function BoutonBureauxCaches({
       type="button"
       className="barre-fil-bouton"
       data-testid="chat-bureaux-toggle"
+      disabled={eteint !== undefined}
       aria-pressed={ouvert}
       aria-label={action}
-      title={action}
+      title={eteint ?? action}
       onClick={onBasculer}
     >
       <Icone
@@ -189,6 +197,8 @@ export interface PropsBoutonDetails {
   /** Runs encore ouverts du fil ; 0 = pas de compteur. */
   runsOuverts: number
   onBasculer: () => void
+  /** Comme pour le navigateur : la raison pour laquelle le bouton est éteint. */
+  eteint?: string
 }
 
 export function BoutonDetails({
@@ -196,7 +206,8 @@ export function BoutonDetails({
   libelle,
   titre,
   runsOuverts,
-  onBasculer
+  onBasculer,
+  eteint
 }: PropsBoutonDetails): React.JSX.Element {
   // Plus de badge « N green » (2026-10-15 : « enlève le badge 2 green du bouton détail ») :
   // seuls les runs encore ouverts méritent un compteur ici.
@@ -206,14 +217,48 @@ export function BoutonDetails({
     <button
       type="button"
       className="barre-fil-bouton workflow-toggle"
+      disabled={eteint !== undefined}
       aria-pressed={ouvert}
       aria-label={compteur ? `${libelle}, ${compteur}` : libelle}
-      title={titre}
+      title={eteint ?? titre}
       onClick={onBasculer}
     >
       <Icone nom="details" defaut={<PanelIcon />} />
       <span className="barre-fil-libelle">{libelle}</span>
       {compteur && <span className="thinking-duree">{compteur}</span>}
     </button>
+  )
+}
+
+/**
+ * Les trois boutons à leur place, éteints : ces panneaux parlent de MA conversation, ils ne valent pas
+ * dans le fil d'un collègue. `aide` dit pourquoi au survol, comme sur les outils de la saisie.
+ */
+export function BoutonsHorsCollegue({
+  aide
+}: {
+  aide: (outil: string) => string
+}): React.JSX.Element {
+  const { t } = useTextesWorktreesEtBureaux()
+  const details = texteFil('entete.details')
+  const sansEffet = (): void => {}
+  return (
+    <>
+      <BoutonNavigateur
+        conversationId={null}
+        ouvert={false}
+        onBasculer={sansEffet}
+        eteint={aide(texteNavigateur('titre'))}
+      />
+      <BoutonBureauxCaches ouvert={false} onBasculer={sansEffet} eteint={aide(t('hdesk.titre'))} />
+      <BoutonDetails
+        ouvert={false}
+        libelle={details}
+        titre={details}
+        runsOuverts={0}
+        onBasculer={sansEffet}
+        eteint={aide(details)}
+      />
+    </>
   )
 }

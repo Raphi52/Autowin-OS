@@ -1058,6 +1058,18 @@ function orchestratorOptionRank(model: string): [number, number] {
   return [dimension * 10 + tier, 0]
 }
 
+/** Le modèle d'un fil retrouvé dans le catalogue, par son nom ou par son identifiant. */
+export function dansLeCatalogue(
+  modele: { provider: string; model?: string } | null,
+  catalog: readonly RuntimeModel[]
+): RuntimeModel | undefined {
+  if (!modele?.model) return undefined
+  return catalog.find(
+    (item) =>
+      item.provider === modele.provider && (item.model === modele.model || item.id === modele.model)
+  )
+}
+
 /** Le modèle du catalogue, sous la forme que `changerModeleDuFil` et le sélecteur attendent. */
 export function optionDuCatalogue(item: RuntimeModel): OrchestratorModelOption {
   return {

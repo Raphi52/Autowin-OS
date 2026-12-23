@@ -32,7 +32,7 @@
   background-image: url('../assets/apparence/icones/vitrail.webp');
 }
 .icone-jeu[data-planche='barre'] {
-  background-size: 400% 300%;
+  background-size: 400% 400%;
 }
 .icone-jeu[data-jeu='vives'][data-planche='barre'] {
   background-image: url('../assets/apparence/icones/vives-barre.webp');

@@ -249,14 +249,7 @@
   margin-bottom: calc(var(--container-radius-panel) / 2);
 }
 
-.cosmic-outline .chat-head {
-  border-color: rgba(255, 255, 255, 0.14);
-  background: var(--surface-panel);
-  box-shadow: none;
-}
-
 .cosmic-outline .conv-search,
-.cosmic-outline .chat-head .btn,
 .cosmic-outline .chat-suggest .btn,
 .cosmic-outline .composer-field {
   border-color: rgba(255, 255, 255, 0.2);
@@ -274,12 +267,6 @@
   border-color: rgba(255, 212, 90, 0.76);
   background: rgba(255, 60, 172, 0.12);
   box-shadow: inset 3px 0 #ff3cac;
-}
-
-.cosmic-outline .chat-head-signal {
-  border-color: rgba(255, 60, 172, 0.7);
-  background: linear-gradient(#ff3cac, #ffd45a);
-  box-shadow: none;
 }
 
 .cosmic-outline .msg-body,
@@ -387,58 +374,6 @@
 }
 .cosmic-outline .conv-item:not(.active):hover {
   background: color-mix(in srgb, var(--text) 8%, transparent);
-}
-
-.cosmic-outline .chat-head {
-  min-height: 82px;
-  padding: 14px 24px 13px;
-}
-
-.cosmic-outline .chat-head-signal {
-  width: 5px;
-  height: 38px;
-  border: 0;
-  background: linear-gradient(180deg, #ff4eae, #ffd45a 58%, #57d3f6);
-}
-
-.cosmic-outline .chat-runtime {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 6px;
-  margin-top: 5px;
-  color: #ffffff;
-  font-size: 8px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.cosmic-outline .chat-runtime > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cosmic-outline .chat-runtime > span + span::before {
-  margin-right: 6px;
-  color: #ffffff;
-  content: '·';
-}
-
-.cosmic-outline .chat-runtime-provider {
-  flex: none;
-  overflow: visible;
-  color: #ffffff;
-  font-weight: 800;
-}
-
-.cosmic-outline .chat-runtime-state {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 5px;
-  /* Le nom de la conversation est un reperage, pas une alerte : blanc, quel que soit l'etat. */
-  color: #ffffff;
 }
 
 /* ESPACEMENT VERTICAL RESSERRE (2026-10-11 : « ya trop d'espacement vertical entre les
@@ -643,7 +578,7 @@
 }
 
 @media (max-width: 1120px) {
-  .cosmic-outline .conv-pane {
+  .conv-colonne {
     max-width: 250px;
   }
 

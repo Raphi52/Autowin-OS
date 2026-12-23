@@ -168,7 +168,7 @@
     --surface-card: rgb(233, 230, 221);
     --surface-inset: rgb(233, 230, 221)
 }
-:root[data-theme='vanilla-claude'][data-base='clair'] .theme-serious .rail, :root[data-theme='vanilla-claude'][data-base='clair'] .cosmic-outline .conv-pane, :root[data-theme='vanilla-claude'][data-base='clair'] .cosmic-outline .chat-head, :root[data-theme='vanilla-claude'][data-base='clair'] .cosmic-outline .composer {
+:root[data-theme='vanilla-claude'][data-base='clair'] .theme-serious .rail, :root[data-theme='vanilla-claude'][data-base='clair'] .cosmic-outline .conv-pane, :root[data-theme='vanilla-claude'][data-base='clair'] .cosmic-outline .composer {
     background: rgb(223, 220, 208)
 }
 :root[data-theme='vanilla-claude'][data-base='clair'] .cosmic-outline .chat::after {

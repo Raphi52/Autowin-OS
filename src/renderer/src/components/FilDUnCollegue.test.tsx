@@ -125,6 +125,9 @@ async function attendre(): Promise<void> {
   for (let i = 0; i < 8; i++) await act(async () => await Promise.resolve())
 }
 
+/** Le panneau de MA conversation, montée sous le fil du collègue. */
+const MON_FIL = '.fil-colonne:not(.fil-collegue) > .chat'
+
 const parId = (racine: ParentNode, id: string): HTMLElement | null =>
   racine.querySelector(`[data-testid="${id}"]`)
 
@@ -186,22 +189,30 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
     h = await ouvrirLeFilDAlice({ filDUnCollegue, envoyerDemandeAUnPoste: vi.fn() })
     const disposition = h.container.querySelector('.chat-layout') as HTMLElement
     const fil = parId(h.container, 'fil-collegue') as HTMLElement
-    const maConversation = h.container.querySelector('.chat:not(.fil-collegue)') as HTMLElement
+    const maConversation = h.container.querySelector(MON_FIL) as HTMLElement
     expect(filDUnCollegue).toHaveBeenCalledWith('alice', 'conv-10')
     // Dans la colonne principale, à côté de ma conversation que la feuille du chat masque alors.
     expect(fil.parentElement).toBe(disposition)
-    expect(fil.className).toContain('chat')
     const css = readFileSync(join(__dirname, 'ChatView.css'), 'utf8')
     expect(css).toMatch(
-      /\.chat-layout:has\(> \.fil-collegue\) > \.fil-colonne[^{]*\{\s*display: none;/
+      /\.chat-layout:has\(> \.fil-collegue\) > \.fil-colonne:not\(\.fil-collegue\)[^{]*\{\s*display: none;/
     )
-    // Mon en-tête : le titre, puis la ligne du modèle, où se lisent le collègue, son fil, son projet.
-    const tete = fil.querySelector(':scope > header.chat-head') as HTMLElement
-    expect(tete.querySelector('.chat-head-kicker')?.textContent).toBe('Refonte de la facturation')
-    const ligne = tete.querySelector('.chat-runtime') as HTMLElement
-    expect(ligne.querySelector('.chat-runtime-provider')?.textContent).toBe('Alice Martin')
-    expect(ligne.querySelector('.chat-runtime-state')?.textContent).toBe('conv-10')
-    expect(ligne.querySelector('.chat-project-dot')?.textContent).toContain('Factures')
+    // Ma barre du haut, posée au-dessus du panneau : le titre, le collègue, son fil, son projet.
+    const barre = fil.querySelector(':scope > header.barre-fil > .barre-fil-capsule') as HTMLElement
+    expect(parId(barre, 'fil-collegue-titre')?.textContent).toBe('Refonte de la facturation')
+    expect(barre.querySelector('.est-fil .barre-fil-etiquette')?.textContent).toBe('conv-10')
+    expect(parId(barre, 'fil-collegue-nom')?.textContent).toBe('Alice Martin')
+    expect(parId(barre, 'fil-collegue-projet')?.textContent).toBe('Factures')
+    // Une icône par info, et mes trois boutons de panneaux : éteints, l'infobulle dit pourquoi.
+    for (const info of barre.querySelectorAll('.barre-fil-info:not(.est-fil)'))
+      expect(info.querySelector('.barre-fil-icone')?.textContent, info.className).not.toBe('')
+    const mesBoutons = maConversation.parentElement!.querySelectorAll('.barre-fil-bouton')
+    const sesBoutons = [...barre.querySelectorAll<HTMLButtonElement>('.barre-fil-bouton')]
+    expect(sesBoutons).toHaveLength(mesBoutons.length)
+    for (const b of sesBoutons) {
+      expect(b.disabled).toBe(true)
+      expect(b.title).toMatch(/pas possible dans le fil d’un collègue$/)
+    }
     // Mes lignes de message : sa demande en bulle comme les miennes, la réponse par le rendu du chat.
     const messages = parId(fil, 'fil-collegue-messages') as HTMLElement
     const lignes = [...messages.querySelectorAll(':scope > .msg')]
@@ -214,9 +225,10 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
     expect(messages.querySelector('textarea')).toBeNull()
     // En bas, la MÊME saisie que mon chat, posée comme elle directement dans la colonne : même
     // champ, même barre de quota, même rangée d'outils.
-    const saSaisie = fil.querySelector(':scope > .composer') as HTMLElement
+    const panneau = fil.querySelector(':scope > .chat') as HTMLElement
+    const saSaisie = panneau.querySelector(':scope > .composer') as HTMLElement
     const maSaisie = maConversation.querySelector(':scope > .composer') as HTMLElement
-    expect(fil.lastElementChild).toBe(saSaisie)
+    expect(panneau.lastElementChild).toBe(saSaisie)
     const champ = (saisie: HTMLElement): HTMLTextAreaElement | null =>
       saisie.querySelector('textarea')
     expect(champ(saSaisie)?.placeholder).toBe(champ(maSaisie)?.placeholder)
@@ -241,8 +253,8 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
     const envoyerDemandeAUnPoste = vi.fn(async () => ({ ok: true as const, id: 'e-9' }))
     h = await ouvrirLeFilDAlice({ envoyerDemandeAUnPoste })
     const pied = parId(h.container, 'fil-collegue') as HTMLElement
-    taper(pied.querySelector(':scope > .composer textarea'), 'Vérifie aussi la remise')
-    await cliquer(pied.querySelector(':scope > .composer [data-testid="composer-send"]'))
+    taper(pied.querySelector('.composer textarea'), 'Vérifie aussi la remise')
+    await cliquer(pied.querySelector('.composer [data-testid="composer-send"]'))
     const cible: CibleDeLaDemande = { conversationId: 'conv-10' }
     expect(envoyerDemandeAUnPoste).toHaveBeenCalledWith('alice', 'Vérifie aussi la remise', cible)
     // Aucun tour ne part chez moi : ce champ n'est pas celui de ma conversation.
@@ -294,22 +306,23 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
     h = await ouvrirLeFilDAlice()
     // Les vraies feuilles, celle du chat AVANT celles qui masquent le centre en plein cadre : à
     // précision égale la dernière gagnerait, c'est donc la précision des sélecteurs qui doit trancher.
-    const feuilles = ['ChatView.css', 'NavigateurIntegre.css', 'HdeskGestionView.css'].map(
-      (nom) => {
-        const style = document.createElement('style')
-        style.textContent = readFileSync(join(__dirname, nom), 'utf8')
-        document.head.append(style)
-        return style
-      }
-    )
+    const feuilles = [
+      'ChatView.css',
+      'BarreDuFil.css',
+      'NavigateurIntegre.css',
+      'HdeskGestionView.css'
+    ].map((nom) => {
+      const style = document.createElement('style')
+      style.textContent = readFileSync(join(__dirname, nom), 'utf8')
+      document.head.append(style)
+      return style
+    })
     try {
       const disposition = h.container.querySelector('.chat-layout') as HTMLElement
       const affichage = (el: Element | null | undefined): string =>
         getComputedStyle(el as Element).display
       const fil = parId(h.container, 'fil-collegue')
-      const maConversation = [...disposition.children].find((el) =>
-        el.classList.contains('fil-colonne')
-      )
+      const maConversation = disposition.querySelector(MON_FIL)?.parentElement
       // Les panneaux de MA conversation, avec les classes que posent NavigateurIntegre.tsx,
       // HdeskGestionView.tsx et WorkflowsPanel.tsx.
       const panneau = (classes: string): HTMLElement => {
@@ -366,7 +379,7 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
     if (ecran === 'telephone') document.documentElement.setAttribute('data-ecran', ecran)
     try {
       const disposition = h.container.querySelector('.chat-layout') as HTMLElement
-      const tiroir = disposition.querySelector('.conv-pane') as HTMLElement
+      const tiroir = disposition.querySelector('.conv-colonne') as HTMLElement
       const affichage = (el: Element): string => getComputedStyle(el).display
       const seVoit = (el: Element): boolean => {
         for (let e: Element | null = el; e && e !== disposition; e = e.parentElement)
@@ -416,12 +429,12 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
   it('« Moi » rend ma conversation, jamais démontée pendant la lecture', async () => {
     h = await ouvrirLeFilDAlice()
     // Ma conversation reste montée sous le fil du collègue : son champ garde ce que j'y ai tapé.
-    const maSaisie = h.container.querySelector('.chat:not(.fil-collegue) textarea')
+    const maSaisie = h.container.querySelector(`${MON_FIL} textarea`)
     expect(maSaisie).not.toBeNull()
     await cliquer(parId(h.container, 'chat-collegues'))
     await cliquer(parId(h.container, 'chat-collegue-moi'))
     expect(parId(h.container, 'fil-collegue')).toBeNull()
-    expect(h.container.querySelector('.chat:not(.fil-collegue) textarea')).toBe(maSaisie)
+    expect(h.container.querySelector(`${MON_FIL} textarea`)).toBe(maSaisie)
   })
 
   it('un de mes fils ouvert ailleurs (Board, notification) rend ma conversation', async () => {
@@ -566,9 +579,9 @@ describe('le fil d’un collègue : les pièces de mon fil autour des messages',
   it('l’en-tête porte ma perle d’état ; le fil a mon ascenseur à crans', async () => {
     poserApi({ filDUnCollegue: vi.fn(async () => FIL) })
     const vue = await monter(filDAlice())
-    const origine = parId(vue, 'fil-collegue-origine')
+    const barre = parId(vue, 'fil-collegue-barre')
     expect(
-      origine?.querySelector('[data-testid="chat-runtime-etat"] .conversation-state')
+      barre?.querySelector('[data-testid="chat-runtime-etat"] .conversation-state')
     ).not.toBeNull()
     expect(parId(vue, 'ascenseur-du-fil')).not.toBeNull()
     expect(parId(vue, 'fil-collegue-messages')?.dataset.temoinAscenseur).toBe('oui')
@@ -818,15 +831,29 @@ describe('le fil d’un collègue : son modèle et son compte, réglés depuis m
     return selecteur!
   }
 
-  it('l’en-tête montre son fournisseur et le modèle de SON fil, dans mon sélecteur', async () => {
-    api()
+  it('la barre montre le modèle, l’effort et le compte de SON fil', async () => {
+    const a = api()
     const vue = await monter(filDAlice({ fils: filsAvecModele, reglages: REGLAGES }))
-    const origine = parId(vue, 'fil-collegue-origine')
-    expect(origine?.textContent).toContain('Alice Martin')
-    expect(origine?.querySelector('.chat-runtime-provider.is-claude')?.textContent).toBe('Claude')
+    expect(parId(vue, 'fil-collegue-nom')?.textContent).toBe('Alice Martin')
     const selecteur = vue.querySelector('[data-testid="fil-collegue-modele"] summary')
-    expect(selecteur?.textContent).toContain('Opus 5.5')
+    expect(selecteur?.textContent).toBe('Opus 5.5')
     expect(parId(vue, 'fil-collegue-modele-absent')).toBeNull()
+    expect(parId(vue, 'fil-collegue-compte')?.textContent).toBe('Compte 2')
+    // Son effort a sa place et sa jauge, comme le mien : un clic sur un cran règle SON fil.
+    const effort = parId(vue, 'fil-collegue-effort')
+    expect(effort?.querySelector('.barre-fil-valeur')?.textContent).toBe('Très élevé')
+    await cliquer(effort?.querySelector('.barre-fil-cran[aria-checked="false"]') ?? null)
+    expect(a.filDUnCollegueRegler).toHaveBeenCalledWith('alice', 'conv-10', {
+      modele: expect.objectContaining({ model: OPUS.model, reasoningEffort: expect.any(String) })
+    })
+  })
+
+  it('un fil d’un autre fournisseur ne montre pas un compte Claude', async () => {
+    api()
+    const gpt = { provider: 'codex', model: 'gpt-5.6' }
+    const fils = [{ ...INDEX.collegues[0].fils[0], modele: gpt, compte: 'compte-2' }]
+    const vue = await monter(filDAlice({ fils, reglages: REGLAGES }))
+    expect(parId(vue, 'fil-collegue-compte')).toBeNull()
   })
 
   it('choisir le modèle par défaut ou un compte dans mon menu part vers SON fil', async () => {

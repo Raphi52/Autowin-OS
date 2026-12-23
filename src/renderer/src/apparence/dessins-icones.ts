@@ -6,7 +6,7 @@ import type { JeuIcones } from './apparence'
  * Trois sortes, sous le même nom d'objet :
  *  - `autowin` : ce que l'app affichait déjà (l'émoji du menu, rien sur une tuile) ;
  *  - deux planches dessinées (`assets/apparence/icones/`) : `<jeu>.webp`, 5 colonnes et 4 rangées dans
- *    l'ordre de `OBJETS`, et `<jeu>-barre.webp`, 4 colonnes et 3 rangées dans l'ordre de
+ *    l'ordre de `OBJETS`, et `<jeu>-barre.webp`, 4 colonnes et 4 rangées dans l'ordre de
  *    `OBJETS_DE_LA_BARRE`. En ajouter un : les deux fichiers, une ligne dans `JEUX_ICONES` et ses
  *    règles dans apparence.css ;
  *  - un jeu vectoriel : les tracés ci-dessous, peints par apparence.css selon leur rôle, donc aux
@@ -46,7 +46,8 @@ export const OBJETS_DE_LA_BARRE = [
   'contexte',
   'navigateur',
   'bureaux',
-  'details'
+  'details',
+  'collegue'
 ] as const
 export type ObjetIcone = (typeof OBJETS)[number] | (typeof OBJETS_DE_LA_BARRE)[number]
 
@@ -278,5 +279,17 @@ export const TRACES: Readonly<Record<ObjetIcone, readonly Trace[]>> = {
       'M4.4 4h15.2a1.8 1.8 0 0 1 1.8 1.8v12.4a1.8 1.8 0 0 1-1.8 1.8H4.4a1.8 1.8 0 0 1-1.8-1.8V5.8A1.8 1.8 0 0 1 4.4 4z'
     ],
     ['s', 'M14.4 4h5.2a1.8 1.8 0 0 1 1.8 1.8v12.4a1.8 1.8 0 0 1-1.8 1.8h-5.2z']
+  ],
+  collegue: [
+    [
+      'd',
+      'M16.4 12.6c3.5 0 5.9 2 5.9 4.8a1.1 1.1 0 0 1-1.1 1.1h-3.4c-.6-2-2-3.6-4-4.6.6-.8 1.6-1.3 2.6-1.3z'
+    ],
+    ['d', disque(16.8, 7.4, 3.1)],
+    [
+      'p',
+      'M9 14.4c4.1 0 7.2 2.3 7.2 5.6a1.2 1.2 0 0 1-1.2 1.2H3A1.2 1.2 0 0 1 1.8 20c0-3.3 3.1-5.6 7.2-5.6z'
+    ],
+    ['s', disque(9, 8.2, 4)]
   ]
 }

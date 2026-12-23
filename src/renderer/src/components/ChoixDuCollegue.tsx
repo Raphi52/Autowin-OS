@@ -111,10 +111,12 @@ export function ChoixDuCollegue({
     return () => document.removeEventListener('pointerdown', dehors)
   }, [ouvert])
 
-  // À l'ouverture, la personne affichée prend le focus : un choix au clavier part d'elle.
+  // La liste s'ouvre dans la couche du dessus (`popover`) : son panneau ne fait qu'une ligne et coupe ce
+  // qui en dépasse. La personne affichée prend le focus : un choix au clavier part d'elle.
   useEffect(() => {
     if (!ouvert) return
     const liste = listeRef.current
+    liste?.showPopover?.()
     const cible =
       liste?.querySelector<HTMLElement>('[aria-selected="true"]') ??
       liste?.querySelector<HTMLElement>('[role="option"]')
@@ -188,6 +190,7 @@ export function ChoixDuCollegue({
           ref={listeRef}
           id={idListe}
           className="choix-collegue-liste"
+          popover="manual"
           role="listbox"
           aria-label={aria}
           data-testid={`${testid}-liste`}

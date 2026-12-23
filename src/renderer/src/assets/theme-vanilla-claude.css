@@ -252,7 +252,6 @@
 :root[data-theme='vanilla-claude'][data-base='clair'] .cosmic-outline .chat-layout,
 :root[data-theme='vanilla-claude'][data-base='clair'] .cosmic-outline .chat,
 :root[data-theme='vanilla-claude'][data-base='clair'] .cosmic-outline .runs-pane,
-:root[data-theme='vanilla-claude'][data-base='clair'] .cosmic-outline .chat-head,
 :root[data-theme='vanilla-claude'][data-base='clair'] .cosmic-outline .composer {
   border-color: rgba(20, 20, 19, 0.08);
   background: #faf9f5;
@@ -268,11 +267,6 @@
   border-color: rgba(20, 20, 19, 0.08);
   background: #f5f4ed;
   box-shadow: none;
-}
-:root[data-theme='vanilla-claude'][data-base='clair'] .cosmic-outline .chat-head-title,
-:root[data-theme='vanilla-claude'][data-base='clair'] .cosmic-outline .chat-head h2 {
-  font-family: var(--font);
-  color: #141413;
 }
 :root[data-theme='vanilla-claude'][data-base='clair'] .cosmic-outline .conv-item {
   border-color: transparent;

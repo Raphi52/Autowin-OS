@@ -1,6 +1,6 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs tableaux-sombre -- ne pas modifier a la main.
    Theme « Tableaux vivants », panneaux sombres : les couleurs ecrites en dur, remplacees par les jetons
-   `--tv-*` du fond choisi. 919 regles, 1289 declarations. Voir genererTableaux. */
+   `--tv-*` du fond choisi. 912 regles, 1276 declarations. Voir genererTableaux. */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='tableaux-sombre'] .artifact-preview {
@@ -585,20 +585,6 @@
     border-color: color-mix(in srgb, var(--tv-accent) 42%, transparent);
     background: linear-gradient(100deg, color-mix(in srgb, var(--tv-accent) 18%, transparent), color-mix(in srgb, var(--tv-carte) 92%, transparent))
 }
-:root[data-theme='tableaux-sombre'] .cosmic-outline .chat-head {
-    border-bottom: 1px solid color-mix(in srgb, var(--tv-cyan) 18%, transparent)
-}
-:root[data-theme='tableaux-sombre'] .cosmic-outline .chat-head-signal {
-    border: 1px solid color-mix(in srgb, var(--tv-accent) 56%, transparent);
-    box-shadow: 0 0 18px color-mix(in srgb, var(--tv-accent) 20%, transparent)
-}
-:root[data-theme='tableaux-sombre'] .cosmic-outline .chat-head .btn {
-    border-color: color-mix(in srgb, var(--tv-faible) 30%, transparent)
-}
-:root[data-theme='tableaux-sombre'] .cosmic-outline .chat-head .btn-accent {
-    border-color: color-mix(in srgb, var(--tv-accent) 60%, transparent);
-    background: color-mix(in srgb, var(--tv-accent) 22%, transparent)
-}
 :root[data-theme='tableaux-sombre'] .model-select-menu {
     background: color-mix(in srgb, var(--tv-creux) 99%, transparent)
 }
@@ -733,9 +719,6 @@
 :root[data-theme='tableaux-sombre'] .conv-density-toggle {
     border: 1px solid color-mix(in srgb, var(--tv-or) 45%, transparent);
     background: color-mix(in srgb, var(--tv-or) 8%, transparent)
-}
-:root[data-theme='tableaux-sombre'] .conv-foot {
-    border-top: 1px solid color-mix(in srgb, var(--tv-or) 20%, transparent)
 }
 :root[data-theme='tableaux-sombre'] .conv-status-filter {
     border: 1px solid color-mix(in srgb, var(--tv-or) 45%, transparent);
@@ -3091,10 +3074,6 @@
     background: color-mix(in srgb, var(--tv-accent) 12%, transparent);
     box-shadow: inset 3px 0 var(--tv-accent)
 }
-:root[data-theme='tableaux-sombre'] .cosmic-outline .chat-head-signal {
-    border-color: color-mix(in srgb, var(--tv-accent) 70%, transparent);
-    background: linear-gradient(var(--tv-accent), var(--tv-or))
-}
 :root[data-theme='tableaux-sombre'] .cosmic-outline .msg-body, :root[data-theme='tableaux-sombre'] .cosmic-outline .msg.assistant .msg-body {
     border-left-color: color-mix(in srgb, var(--tv-or) 78%, transparent);
     background: color-mix(in srgb, var(--tv-creux) 46%, transparent)
@@ -3115,9 +3094,6 @@
 }
 :root[data-theme='tableaux-sombre'] .cosmic-outline .conv-pane-resizer:hover::after, :root[data-theme='tableaux-sombre'] .cosmic-outline .runs-pane-resizer:hover::after {
     background: var(--tv-or)
-}
-:root[data-theme='tableaux-sombre'] .cosmic-outline .chat-head-signal {
-    background: linear-gradient(180deg, var(--tv-accent), var(--tv-or) 58%, var(--tv-cyan))
 }
 :root[data-theme='tableaux-sombre'] .cosmic-outline .msg-meta {
     color: var(--tv-faible)
@@ -3256,10 +3232,7 @@
     --chat-liste-bouton: var(--tv-or);
     --chat-fond-page: var(--tv-creux);
     --chat-tete-titre: var(--tv-texte);
-    --chat-tete-bouton-fond: var(--tv-carte);
     --chat-suggestion-fond: var(--tv-carte);
-    --chat-signal-rose: var(--tv-accent);
-    --chat-signal-cyan: var(--tv-cyan);
     --chat-ascenseur: color-mix(in srgb, var(--tv-texte) 20%, var(--tv-carte));
     --chat-wf-action: var(--tv-faible);
     --chat-wf-onglet-survol: var(--tv-second);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef } from 'react'
 import {
   texteFil,
   PastilleEnTete,
@@ -23,7 +23,8 @@ import { basculerBureauxDans, type OutilDuPanneau } from './panneau-outil'
 import { ContexteDuFil } from './ContexteDuFil'
 import { InfoDuFil, TexteAmple } from './InfoDuFil'
 import { JaugeEffort } from './JaugeEffort'
-import { ancreSousLaBarre, useBarreSurUneLigne } from './barre-sur-une-ligne'
+import { ancreSousLaBarre } from './barre-sur-une-ligne'
+import { BarreDuFil } from './BarreDuFil'
 import { formaterNombre, langueCourante } from '../langue'
 import { traduireChatPanneaux } from '../textes-ecrans/chat-panneaux'
 import { ContextGaugeDetail } from './ContextGaugeIndicator'
@@ -31,23 +32,12 @@ import { composerContexte, type ContexteStatique } from '../../../shared/context
 import { COMPACT_REQUEST, type ContextGauge } from '../../../shared/context-gauge'
 import type { Conv, SendOptions } from './chat-view-types'
 import {
+  dansLeCatalogue,
   optionDuCatalogue,
   type OrchestratorModelOption,
   type RuntimeModel
 } from './chat-view-model'
 import type { CopieAffichee } from './copie-du-fil-entete'
-import './BarreDuFil.css'
-
-function dansLeCatalogue(
-  modele: ModeleDuFil | null,
-  catalog: readonly RuntimeModel[]
-): RuntimeModel | undefined {
-  if (!modele?.model) return undefined
-  return catalog.find(
-    (item) =>
-      item.provider === modele.provider && (item.model === modele.model || item.id === modele.model)
-  )
-}
 
 function libelleModeleDuFil(
   modele: ModeleDuFil | null | undefined,
@@ -60,10 +50,9 @@ function libelleModeleDuFil(
 }
 
 /**
- * LA BARRE DU HAUT DU FIL : une capsule posée au-dessus du panneau de la conversation, où chaque info
- * porte son étiquette. Tout s'y lit sans cliquer ; le clic ne sert qu'à changer une valeur. Elle tient
- * toujours sur une ligne (`barre-sur-une-ligne.ts`). Le fil d'un collègue garde un en-tête simple, dans
- * son panneau (`FilDUnCollegue.tsx`).
+ * LA BARRE DU HAUT DE MON FIL : une capsule posée au-dessus du panneau de la conversation
+ * (`BarreDuFil.tsx`), où chaque info porte son étiquette. Tout s'y lit sans cliquer ; le clic ne sert
+ * qu'à changer une valeur.
  */
 export function EnTeteDuFil({
   active,
@@ -202,29 +191,6 @@ export function EnTeteDuFil({
       pourcent: Math.round(jaugeCourante.ratio * 100),
       cache: formaterNombre(jaugeCourante.cacheRead)
     })
-  const [resteOuvert, setResteOuvert] = useState(false)
-  const barreRef = useRef<HTMLElement>(null)
-  const capsuleRef = useRef<HTMLDivElement>(null)
-  const infosCachees = useBarreSurUneLigne(capsuleRef)
-  useEffect(() => {
-    if (!resteOuvert) return
-    // Les menus du modèle et de la vitesse sont peints dans <body> : y cliquer n'est pas sortir.
-    const dehors = (event: PointerEvent): void => {
-      const cible = event.target
-      if (!(cible instanceof Element) || barreRef.current?.contains(cible)) return
-      if (!cible.closest('.model-select-menu, .chat-vitesse-menu')) setResteOuvert(false)
-    }
-    const echap = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setResteOuvert(false)
-    }
-    document.addEventListener('pointerdown', dehors)
-    document.addEventListener('keydown', echap)
-    return () => {
-      document.removeEventListener('pointerdown', dehors)
-      document.removeEventListener('keydown', echap)
-    }
-  }, [resteOuvert])
-
   const modeleDuCatalogue = dansLeCatalogue(bindingEffectif, modelCatalog)
   const niveaux = (modeleDuCatalogue?.reasoningEfforts ?? []).filter((niveau) => niveau !== 'none')
   const effort =
@@ -254,23 +220,12 @@ export function EnTeteDuFil({
         })
 
   return (
-    <header className="barre-fil" ref={barreRef}>
-      <button
-        type="button"
-        className="chat-liste-tel-btn"
-        aria-label="Conversations"
-        aria-expanded={listeTelOuverte}
-        onClick={() => setListeTelOuverte((o) => !o)}
-      >
-        ☰
-      </button>
-      <div
-        className="barre-fil-capsule"
-        data-testid="chat-runtime-identity"
-        data-reste={resteOuvert || undefined}
-        ref={capsuleRef}
-      >
-        <div className="barre-fil-tete">
+    <BarreDuFil
+      data-testid="chat-runtime-identity"
+      listeTelOuverte={listeTelOuverte}
+      onBasculerListeTel={() => setListeTelOuverte((o) => !o)}
+      tete={
+        <>
           <PastilleEnTete
             occupe={busy}
             messageCount={active ? (active.messageCount ?? active.messages?.length ?? 0) : 0}
@@ -328,242 +283,10 @@ export function EnTeteDuFil({
               {titre}
             </b>
           </InfoDuFil>
-        </div>
-
-        {/* TROIS GROUPES EMBOÎTÉS, un par cran où « +N » les reprend (BarreDuFil.css). Place suffisante :
-            ils n'ont pas de boîte à eux, leurs infos sont posées dans la capsule. */}
-        <div className="barre-fil-reste est-cran-7">
-          <InfoDuFil
-            nom="modele"
-            icone={['modele', '✨']}
-            etiquette={texteFil('entete.etiquette.modele')}
-            cede={7}
-          >
-            {/* Le choix ne vaut QUE pour cette conversation. Menu ouvert VERS LE BAS : vers le haut, il
-                sortirait de la fenêtre. */}
-            <OrchestratorModelSelector
-              controlRef={selecteurModeleRef}
-              busy={busy}
-              catalogLoaded={modelCatalogLoaded}
-              models={modelCatalog}
-              statuses={providerStatuses}
-              binding={bindingEffectif}
-              pending={modelChangePending}
-              error={modelChangeError}
-              onSelect={(option) => void changerModeleDuFil(option)}
-              sousAgents={{
-                binding: modeleSousAgentsDuFil,
-                chatLabel: libelleChat,
-                onSelect: (option) => void changerModeleSousAgentsDuFil(option)
-              }}
-              comptes={comptesDeConversation}
-              comptesGemini
-              fil={activeId}
-              ouverture="bas"
-              nomSeul
-            />
-          </InfoDuFil>
-          {(effort || niveaux.length > 0) && (
-            <InfoDuFil
-              nom="effort"
-              icone={['effort', '🔥']}
-              etiquette={texteFil('entete.etiquette.effort')}
-              cede={7}
-              data-testid="chat-effort"
-            >
-              <b className="barre-fil-valeur">
-                {effort ? effortLabel(effort) : texteFil('entete.effortParDefaut')}
-              </b>
-              {modeleDuCatalogue && (
-                <JaugeEffort
-                  efforts={niveaux}
-                  effort={effort}
-                  verrou={
-                    busy || modelChangePending
-                      ? traduireChatPanneaux('selecteur.verrouille', langueCourante())
-                      : undefined
-                  }
-                  onChoisir={(niveau) =>
-                    void changerModeleDuFil({
-                      ...optionDuCatalogue(modeleDuCatalogue),
-                      reasoningEffort: niveau
-                    })
-                  }
-                />
-              )}
-            </InfoDuFil>
-          )}
-          <div className="barre-fil-reste est-cran-6">
-            <div className="barre-fil-reste est-cran-5">
-              {isActive && bindingEffectif && (
-                <InfoDuFil
-                  nom="vitesse"
-                  icone={['vitesse', '🚀']}
-                  etiquette={texteFil('entete.etiquette.vitesse')}
-                  cede={5}
-                >
-                  <ModeFastDuFil
-                    key={JSON.stringify([
-                      activeId,
-                      bindingEffectif.provider,
-                      bindingEffectif.model,
-                      comptesDeConversation?.selectedId,
-                      comptesDeConversation?.activeId
-                    ])}
-                    binding={bindingEffectif}
-                    models={modelCatalog}
-                    statuses={providerStatuses}
-                    comptes={comptesDeConversation}
-                    compteEpingle={active?.claudeAccountId}
-                    changement={!modelCatalogLoaded || modelChangePending}
-                  />
-                </InfoDuFil>
-              )}
-              {rappelSousAgents && (
-                <InfoDuFil
-                  nom="sous-agents"
-                  icone={['jarvis', '🤖']}
-                  etiquette={
-                    <TexteAmple
-                      ample={texteFil('entete.etiquette.sousAgents')}
-                      serre={texteFil('entete.etiquette.sousAgents.serre')}
-                    />
-                  }
-                  cede={5}
-                >
-                  <button
-                    type="button"
-                    className="barre-fil-valeur"
-                    data-testid="chat-runtime-sous-agents"
-                    title={rappelSousAgents.titre}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      selecteurModeleRef.current?.ouvrir('sous-agents')
-                    }}
-                  >
-                    <TexteAmple ample={rappelSousAgents.texte} serre={rappelSousAgents.serre} />
-                  </button>
-                </InfoDuFil>
-              )}
-              {bindingEffectif && (
-                <CompteDuFil
-                  fil={activeId}
-                  fournisseur={bindingEffectif.provider}
-                  choisi={comptesDeConversation?.selectedId}
-                  comptes={comptesDeConversation?.accounts}
-                  cede={5}
-                />
-              )}
-            </div>
-            <div className={`barre-fil-duo est-lieu${gitBranch ? ' est-double' : ''}`}>
-              <InfoDuFil
-                nom="dossier"
-                icone={surLePoste ? ['ordinateur', '💻'] : ['dossier', '📁']}
-                etiquette={texteFil('entete.etiquette.dossier')}
-                cede={6}
-              >
-                <button
-                  type="button"
-                  title={texteFil('entete.dossier.titre', { titre: titreDossier })}
-                  aria-label={titreDossier}
-                  className="barre-fil-valeur"
-                  data-testid="chat-project-dot"
-                  onClick={(event) => {
-                    setConvFolderMenu({
-                      conv: active ?? null,
-                      ...ancreSousLaBarre(event.currentTarget),
-                      // La barre du haut PARLE du répertoire de travail : elle n'ouvre donc que
-                      // celui-là, jamais le classement.
-                      mode: 'dossier'
-                    })
-                  }}
-                >
-                  {nomDuDossier}
-                </button>
-              </InfoDuFil>
-              {gitBranch && (
-                <InfoDuFil
-                  nom="branche"
-                  icone={['branche', '🌿']}
-                  etiquette={texteFil('entete.etiquette.branche')}
-                  cede={6}
-                >
-                  {copieAffichee ? (
-                    // La branche se change dans le dossier principal, pas depuis la copie : sans menu.
-                    <b
-                      className="barre-fil-valeur"
-                      data-testid="chat-git-branch"
-                      title={texteFil('entete.copieDuFil.titre', {
-                        projet: copieAffichee.projet,
-                        branche: gitBranch
-                      })}
-                    >
-                      {gitBranch}
-                    </b>
-                  ) : (
-                    <button
-                      type="button"
-                      className="barre-fil-valeur"
-                      data-testid="chat-git-branch"
-                      title={texteFil('entete.branche.titre', { branche: gitBranch })}
-                      onClick={(event) => {
-                        setBrancheMenu({
-                          ...ancreSousLaBarre(event.currentTarget),
-                          branches: null
-                        })
-                        void window.api
-                          .getGitBranches?.(gitCwd)
-                          .then((liste) =>
-                            setBrancheMenu((m) => (m ? { ...m, branches: liste ?? [] } : m))
-                          )
-                          .catch(() => setBrancheMenu((m) => (m ? { ...m, branches: [] } : m)))
-                      }}
-                    >
-                      {gitBranch}
-                    </button>
-                  )}
-                </InfoDuFil>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className={`barre-fil-duo est-consommation${jaugeCourante ? ' est-double' : ''}`}>
-          <ConversationCostIndicator conversationId={activeId ?? undefined} busy={busy} />
-          <ContexteDuFil
-            ratio={jaugeCourante?.ratio}
-            title={titreDeLaJauge}
-            panelNode={(() => {
-              const j = jaugeCourante
-              if (!j) return undefined
-              const statique = activeId != null ? contextesStatiques[activeId] : undefined
-              return (
-                <ContextGaugeDetail
-                  gauge={j}
-                  contexte={
-                    statique ? composerContexte(statique, j.used, j.limit, j.mesureLe) : undefined
-                  }
-                  busy={busy}
-                  onCompact={activeId != null ? () => void send(COMPACT_REQUEST) : undefined}
-                />
-              )
-            })()}
-          />
-        </div>
-
-        <button
-          type="button"
-          className="barre-fil-plus"
-          data-testid="chat-infos-cachees"
-          aria-expanded={resteOuvert}
-          aria-label={texteFil('entete.reste', { n: infosCachees })}
-          title={texteFil('entete.reste', { n: infosCachees })}
-          onClick={() => setResteOuvert((o) => !o)}
-        >
-          +{infosCachees}
-        </button>
-        <div className="barre-fil-boutons">
+        </>
+      }
+      boutons={
+        <>
           <BoutonNavigateur
             conversationId={activeId}
             ouvert={navigateurOuvert}
@@ -582,8 +305,230 @@ export function EnTeteDuFil({
             runsOuverts={openRunsCount}
             onBasculer={() => setShowRuns((v) => !v)}
           />
+        </>
+      }
+    >
+      {/* TROIS GROUPES EMBOÎTÉS, un par cran où « +N » les reprend (BarreDuFil.css). Place suffisante :
+            ils n'ont pas de boîte à eux, leurs infos sont posées dans la capsule. */}
+      <div className="barre-fil-reste est-cran-7">
+        <InfoDuFil
+          nom="modele"
+          icone={['modele', '✨']}
+          etiquette={texteFil('entete.etiquette.modele')}
+          cede={7}
+        >
+          {/* Le choix ne vaut QUE pour cette conversation. Menu ouvert VERS LE BAS : vers le haut, il
+                sortirait de la fenêtre. */}
+          <OrchestratorModelSelector
+            controlRef={selecteurModeleRef}
+            busy={busy}
+            catalogLoaded={modelCatalogLoaded}
+            models={modelCatalog}
+            statuses={providerStatuses}
+            binding={bindingEffectif}
+            pending={modelChangePending}
+            error={modelChangeError}
+            onSelect={(option) => void changerModeleDuFil(option)}
+            sousAgents={{
+              binding: modeleSousAgentsDuFil,
+              chatLabel: libelleChat,
+              onSelect: (option) => void changerModeleSousAgentsDuFil(option)
+            }}
+            comptes={comptesDeConversation}
+            comptesGemini
+            fil={activeId}
+            ouverture="bas"
+            nomSeul
+          />
+        </InfoDuFil>
+        {(effort || niveaux.length > 0) && (
+          <InfoDuFil
+            nom="effort"
+            icone={['effort', '🔥']}
+            etiquette={texteFil('entete.etiquette.effort')}
+            cede={7}
+            data-testid="chat-effort"
+          >
+            <b className="barre-fil-valeur">
+              {effort ? effortLabel(effort) : texteFil('entete.effortParDefaut')}
+            </b>
+            {modeleDuCatalogue && (
+              <JaugeEffort
+                efforts={niveaux}
+                effort={effort}
+                verrou={
+                  busy || modelChangePending
+                    ? traduireChatPanneaux('selecteur.verrouille', langueCourante())
+                    : undefined
+                }
+                onChoisir={(niveau) =>
+                  void changerModeleDuFil({
+                    ...optionDuCatalogue(modeleDuCatalogue),
+                    reasoningEffort: niveau
+                  })
+                }
+              />
+            )}
+          </InfoDuFil>
+        )}
+        <div className="barre-fil-reste est-cran-6">
+          <div className="barre-fil-reste est-cran-5">
+            {isActive && bindingEffectif && (
+              <InfoDuFil
+                nom="vitesse"
+                icone={['vitesse', '🚀']}
+                etiquette={texteFil('entete.etiquette.vitesse')}
+                cede={5}
+              >
+                <ModeFastDuFil
+                  key={JSON.stringify([
+                    activeId,
+                    bindingEffectif.provider,
+                    bindingEffectif.model,
+                    comptesDeConversation?.selectedId,
+                    comptesDeConversation?.activeId
+                  ])}
+                  binding={bindingEffectif}
+                  models={modelCatalog}
+                  statuses={providerStatuses}
+                  comptes={comptesDeConversation}
+                  compteEpingle={active?.claudeAccountId}
+                  changement={!modelCatalogLoaded || modelChangePending}
+                />
+              </InfoDuFil>
+            )}
+            {rappelSousAgents && (
+              <InfoDuFil
+                nom="sous-agents"
+                icone={['jarvis', '🤖']}
+                etiquette={
+                  <TexteAmple
+                    ample={texteFil('entete.etiquette.sousAgents')}
+                    serre={texteFil('entete.etiquette.sousAgents.serre')}
+                  />
+                }
+                cede={5}
+              >
+                <button
+                  type="button"
+                  className="barre-fil-valeur"
+                  data-testid="chat-runtime-sous-agents"
+                  title={rappelSousAgents.titre}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    selecteurModeleRef.current?.ouvrir('sous-agents')
+                  }}
+                >
+                  <TexteAmple ample={rappelSousAgents.texte} serre={rappelSousAgents.serre} />
+                </button>
+              </InfoDuFil>
+            )}
+            {bindingEffectif && (
+              <CompteDuFil
+                fil={activeId}
+                fournisseur={bindingEffectif.provider}
+                choisi={comptesDeConversation?.selectedId}
+                comptes={comptesDeConversation?.accounts}
+                cede={5}
+              />
+            )}
+          </div>
+          <div className={`barre-fil-duo est-lieu${gitBranch ? ' est-double' : ''}`}>
+            <InfoDuFil
+              nom="dossier"
+              icone={surLePoste ? ['ordinateur', '💻'] : ['dossier', '📁']}
+              etiquette={texteFil('entete.etiquette.dossier')}
+              cede={6}
+            >
+              <button
+                type="button"
+                title={texteFil('entete.dossier.titre', { titre: titreDossier })}
+                aria-label={titreDossier}
+                className="barre-fil-valeur"
+                data-testid="chat-project-dot"
+                onClick={(event) => {
+                  setConvFolderMenu({
+                    conv: active ?? null,
+                    ...ancreSousLaBarre(event.currentTarget),
+                    // La barre du haut PARLE du répertoire de travail : elle n'ouvre donc que
+                    // celui-là, jamais le classement.
+                    mode: 'dossier'
+                  })
+                }}
+              >
+                {nomDuDossier}
+              </button>
+            </InfoDuFil>
+            {gitBranch && (
+              <InfoDuFil
+                nom="branche"
+                icone={['branche', '🌿']}
+                etiquette={texteFil('entete.etiquette.branche')}
+                cede={6}
+              >
+                {copieAffichee ? (
+                  // La branche se change dans le dossier principal, pas depuis la copie : sans menu.
+                  <b
+                    className="barre-fil-valeur"
+                    data-testid="chat-git-branch"
+                    title={texteFil('entete.copieDuFil.titre', {
+                      projet: copieAffichee.projet,
+                      branche: gitBranch
+                    })}
+                  >
+                    {gitBranch}
+                  </b>
+                ) : (
+                  <button
+                    type="button"
+                    className="barre-fil-valeur"
+                    data-testid="chat-git-branch"
+                    title={texteFil('entete.branche.titre', { branche: gitBranch })}
+                    onClick={(event) => {
+                      setBrancheMenu({
+                        ...ancreSousLaBarre(event.currentTarget),
+                        branches: null
+                      })
+                      void window.api
+                        .getGitBranches?.(gitCwd)
+                        .then((liste) =>
+                          setBrancheMenu((m) => (m ? { ...m, branches: liste ?? [] } : m))
+                        )
+                        .catch(() => setBrancheMenu((m) => (m ? { ...m, branches: [] } : m)))
+                    }}
+                  >
+                    {gitBranch}
+                  </button>
+                )}
+              </InfoDuFil>
+            )}
+          </div>
         </div>
       </div>
-    </header>
+
+      <div className={`barre-fil-duo est-consommation${jaugeCourante ? ' est-double' : ''}`}>
+        <ConversationCostIndicator conversationId={activeId ?? undefined} busy={busy} />
+        <ContexteDuFil
+          ratio={jaugeCourante?.ratio}
+          title={titreDeLaJauge}
+          panelNode={(() => {
+            const j = jaugeCourante
+            if (!j) return undefined
+            const statique = activeId != null ? contextesStatiques[activeId] : undefined
+            return (
+              <ContextGaugeDetail
+                gauge={j}
+                contexte={
+                  statique ? composerContexte(statique, j.used, j.limit, j.mesureLe) : undefined
+                }
+                busy={busy}
+                onCompact={activeId != null ? () => void send(COMPACT_REQUEST) : undefined}
+              />
+            )
+          })()}
+        />
+      </div>
+    </BarreDuFil>
   )
 }

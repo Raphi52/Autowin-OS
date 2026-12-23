@@ -11,18 +11,13 @@
   text-transform: uppercase;
 }
 
-/* ---- Les demandes reçues : elles attendent une réponse ---------------------------------------- */
+/* ---- Les demandes reçues : elles attendent une réponse. Leur panneau, dans la colonne des
+   conversations, porte le cadre et le défilement (ChatView.css). ---------------------------------- */
 .equipe-demandes {
   display: flex;
   flex: none;
   flex-direction: column;
-  gap: 6px;
-  max-height: 45%;
-  padding: 10px 12px;
-  overflow: auto;
-  border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
-  border-radius: var(--container-radius-card);
-  background: var(--surface-card);
+  gap: 8px;
 }
 .equipe-demandes > .equipe-listes-titre {
   display: flex;

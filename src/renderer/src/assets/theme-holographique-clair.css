@@ -166,12 +166,8 @@
   --chat-conv-separateur: #113ca7;
   --chat-liste-bouton: #aa0e5d;
   --chat-fond-page: transparent;
-  --chat-tete-kicker: #121018; /* titre en haut du fil — blanc, demande utilisateur (2026-10-10) */
   --chat-tete-titre: #121018;
-  --chat-tete-bouton-fond: rgba(255, 255, 255, 0.05);
   --chat-suggestion-fond: rgba(255, 255, 255, 0.05);
-  --chat-signal-rose: #d02b8c;
-  --chat-signal-cyan: #3c6eeb;
   --chat-ascenseur: rgba(20, 15, 40, 0.162);
   --chat-wf-action: #474166;
   --chat-wf-fermer-survol: #ff6b8a;
@@ -672,10 +668,6 @@
     anchor(--chat-saisie top, calc(-1 * var(--chat-saisie-ecart))) + var(--chat-saisie-ecart)
   );
 }
-:root[data-theme='holographique-clair'] .cosmic-outline .chat-head {
-  border-color: rgba(20, 15, 40, 0.106);
-  background: transparent;
-}
 
 /* Liste des fils */
 :root[data-theme='holographique-clair'] .conv-search,
@@ -827,28 +819,10 @@
 
 /* En-tete du fil : le titre perd ses capitales a empattement, gagne la
    sobriete de la maquette ; le signal de vie devient un orbe. */
-:root[data-theme='holographique-clair'] .cosmic-outline .chat-head-kicker,
-:root[data-theme='holographique-clair'] .cosmic-outline .chat-conv-title,
-:root[data-theme='holographique-clair'] .chat-head-kicker {
+:root[data-theme='holographique-clair'] .cosmic-outline .chat-conv-title {
   font-family: var(--display);
   letter-spacing: 0;
   text-transform: none;
-}
-:root[data-theme='holographique-clair'] .cosmic-outline .chat-head-signal {
-  width: 26px;
-  min-width: 26px;
-  height: 26px;
-  align-self: center;
-  border: 0;
-  border-radius: 50%;
-  /* Bord de l'orbe : LE bleu des messages (#3c6eeb), pas un bleu nuit (C1). */
-  background: radial-gradient(circle at 35% 30%, #ffd0ec, #d02b8c 50%, #3c6eeb 100%);
-  box-shadow:
-    var(--nv-orbe-reflet),
-    0 0 14px rgba(208, 43, 140, 0.45);
-}
-:root[data-theme='holographique-clair'] .cosmic-outline .chat-runtime > span {
-  font-family: var(--mono);
 }
 
 /* Messages : bulle degradee pour l'utilisateur, plaque de verre pour l'agent.
@@ -1226,8 +1200,7 @@
 :root[data-theme='holographique-clair'] .conv-foot {
   position: relative;
   gap: 0;
-  height: 28px;
-  margin-top: 6px;
+  height: 38px;
   padding: 0;
   border: 0;
   border-radius: 999px;
@@ -3764,7 +3737,6 @@
   font-size: 10.5px;
 }
 /* En-tete du fil : titre serre, ligne « Claude · Fable 5 · CLI… » en casse normale. */
-:root[data-theme='holographique-clair'] .cosmic-outline .chat-head-kicker,
 :root[data-theme='holographique-clair'] .cosmic-outline .chat-conv-title {
   font-family: var(--display);
   font-size: 17px;
@@ -3772,32 +3744,6 @@
   letter-spacing: -0.01em;
   line-height: 1.2;
   text-transform: none;
-}
-:root[data-theme='holographique-clair'] .cosmic-outline .chat-runtime {
-  flex-wrap: wrap;
-  row-gap: 2px;
-  font-size: 11px;
-  letter-spacing: 0;
-  text-transform: none;
-}
-/* En casse normale la ligne est plus large : en fenetre etroite, le nom du dossier se
-   coupait en deux (« autowin- / os »). La ligne passe a la suivante ENTRE deux elements,
-   jamais au milieu d'un mot ; seul un element plus large que toute la ligne finit en « … ». */
-:root[data-theme='holographique-clair'] .cosmic-outline .chat-runtime > * {
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-:root[data-theme='holographique-clair'] .cosmic-outline .chat-runtime > span {
-  font-family: var(--font);
-}
-:root[data-theme='holographique-clair'] .cosmic-outline .chat-runtime-provider {
-  font-weight: 600;
-  /* Le nom du fournisseur reste en MAJUSCULES (« CLAUDE »), comme dans le thème de base : la
-     ligne passe en casse normale juste au-dessus, pas lui (2026-10-11). */
-  text-transform: uppercase;
 }
 /* Corps des messages : un cran plus grand, interligne plus serre. */
 :root[data-theme='holographique-clair'] .cosmic-outline .msg-body,
@@ -4347,9 +4293,6 @@
   .msg.user:nth-last-child(1 of [data-origine='message-utilisateur'])
   .msg-body::after {
   inset: -1px;
-}
-:root[data-theme='holographique-clair'] .cosmic-outline .chat-head .btn-accent::after {
-  content: none;
 }
 /* L'onglet ouvert du menu coule DEUX FOIS plus lentement (18 s au lieu de 9) : il reste a l'ecran
    toute la journee, au bord du regard (« Ralentis la lampe a lave du rond Chat du menu

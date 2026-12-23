@@ -343,17 +343,6 @@
 :root[data-theme='enseignes'][data-base='clair'] .cosmic-outline .chat::after {
   background: transparent;
 }
-:root[data-theme='enseignes'][data-base='clair'] .cosmic-outline .chat-head {
-  border: 0;
-  border-bottom: 4px solid var(--sb-signe);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-:root[data-theme='enseignes'][data-base='clair'] .cosmic-outline .chat-head-title,
-:root[data-theme='enseignes'][data-base='clair'] .cosmic-outline .chat-head h2 {
-  color: #1b2a3c;
-}
 :root[data-theme='enseignes'][data-base='clair'] .cosmic-outline .conv-item {
   border-color: transparent;
   border-radius: 10px;

@@ -38,7 +38,7 @@
   flex: 1;
   max-width: none;
 }
-.chat-layout:has(> .navigateur-panneau.is-plein-cadre) > .fil-colonne {
+.chat-layout:has(> .navigateur-panneau.is-plein-cadre) > .fil-colonne:not(.fil-collegue) {
   display: none;
 }
 

@@ -59,7 +59,6 @@ const RESTENT_SOMBRES = [
 /** L'IDENTITE d'Autowin : ces jetons appartiennent a la famille rose, ceux d'apres a l'or. */
 const FAMILLE_ROSE = [
   '--chat-conv-filet-active',
-  '--chat-signal-rose',
   '--chat-suppr-orbite',
   '--chat-suppr-kicker',
   '--chat-suppr-bouton-survol',

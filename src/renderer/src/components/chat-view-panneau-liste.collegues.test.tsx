@@ -329,7 +329,7 @@ describe('liste des fils du chat : le menu des collègues', () => {
     expect(barre?.getAttribute('aria-expanded')).toBe('false')
     // Qui, puis comment c'est classé, puis la recherche.
     const vues = vue.querySelector('.conv-vues')
-    expect(barre?.closest('.chat-collegues')?.nextElementSibling).toBe(vues)
+    expect(barre?.closest('.est-personnes')?.nextElementSibling).toBe(vues?.parentElement)
     expect(vues?.nextElementSibling?.contains(vue.querySelector('.conv-search'))).toBe(true)
     expect(barre?.querySelector('.choix-collegue-nom')?.textContent).toBe('Moi')
     // Fermé : aucune ligne de l'équipe à l'écran.
@@ -753,7 +753,7 @@ describe('liste des fils du chat : les demandes reçues en tête', () => {
       Boolean(
         el && section && section.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING
       )
-    expect(suit(vue.querySelector('.chat-collegues'))).toBe(true)
+    expect(suit(vue.querySelector('.est-personnes'))).toBe(true)
     expect(suit(vue.querySelector('.conv-search'))).toBe(true)
     expect(parId(vue, 'equipe-demande-d-1')?.textContent).toContain('Peux-tu relancer les tests ?')
   })

@@ -2,8 +2,8 @@
  * LE FIL D'UN COLLÈGUE, OUVERT DANS LA COLONNE PRINCIPALE DU CHAT. La liste des fils (rangée des
  * collègues, `chat-collegue-choisi.ts`) pose une sélection : un de ses fils, ou « Nouveau fil chez
  * <nom> ». Ce fichier la montre à la place de ma conversation, avec les PIÈCES DE MON CHAT :
- * l'utilisateur veut exactement le même chat partout, pas un chat à part (2026-12-10). Même en-tête
- * (le nom du collègue à la place du modèle), mêmes lignes de message (`ChatMessageRow` : bulles,
+ * l'utilisateur veut exactement le même chat partout, pas un chat à part (2026-12-10). Même barre du
+ * haut (`BarreDuFil`, avec le nom du collègue), mêmes lignes de message (`ChatMessageRow` : bulles,
  * tableaux, schémas, pages), relues toutes les 10 s, mes demandes à ce fil en bulles à leur suite
  * avec leur état, et en bas la même saisie (`ChatComposer`), avec la barre de quota et la rangée
  * d'outils, qui dépose une DEMANDE chez lui.
@@ -53,6 +53,14 @@ import { Spinner } from './Spinner'
 import { ChatComposer, type ChatComposerHandle } from './ChatComposer'
 import { ChatMessageRow } from './ChatMessageRow'
 import { ModelQuotaIndicator } from './ModelQuotaIndicator'
+import { BarreDuFil } from './BarreDuFil'
+import { BoutonsHorsCollegue } from './BoutonNavigateur'
+import { InfoDuFil } from './InfoDuFil'
+import { JaugeEffort } from './JaugeEffort'
+import { effortLabel } from './model-effort-labels'
+import { dansLeCatalogue, optionDuCatalogue, type OrchestratorModelOption } from './chat-view-model'
+import { langueCourante } from '../langue'
+import { traduireChatPanneaux } from '../textes-ecrans/chat-panneaux'
 import { OrchestratorModelSelector, type OrchestratorAccounts } from './OrchestratorModelSelector'
 import { libelleFournisseur } from './provider-labels'
 import {
@@ -510,6 +518,25 @@ export function FilDUnCollegue({
         choisir: (id) => reglage.regler({ compte: id })
       })
     : undefined
+  const modelesOfferts = catalogueDuCollegue(catalogue.modeles, reglages?.fournisseurs)
+  const modeleDuCatalogue = dansLeCatalogue(modeleAffiche ?? null, modelesOfferts)
+  const niveaux = (modeleDuCatalogue?.reasoningEfforts ?? []).filter((niveau) => niveau !== 'none')
+  const effort =
+    modeleAffiche?.reasoningEffort !== 'none' ? modeleAffiche?.reasoningEffort : undefined
+  const reglerLeModele = (option: OrchestratorModelOption): void =>
+    reglage.regler({
+      modele: {
+        provider: option.provider,
+        model: option.model,
+        ...(option.reasoningEffort ? { reasoningEffort: option.reasoningEffort } : {})
+      }
+    })
+  // Ses comptes partagés sont ceux de Claude : un fil d'un autre fournisseur n'en montre aucun.
+  const compteDuFil =
+    modeleAffiche?.provider === 'claude'
+      ? comptes?.accounts.find(({ id }) => id === (comptes.selectedId ?? comptes.activeId))
+          ?.displayName
+      : undefined
   const dernierId = fil?.messages.at(-1)?.id ?? null
   const remonter = (): void => {
     const zone = zoneDesMessages.current
@@ -521,205 +548,256 @@ export function FilDUnCollegue({
   }
 
   return (
-    <section className="lisere-dessus chat fil-collegue" data-testid="fil-collegue">
-      {/* Le même en-tête que mon fil (`chat-view-entete.tsx`) : le titre, puis la ligne où mon fil
-          dit son état, son modèle, son identifiant et son dossier ; ici sa perle d'état, le nom du
-          collègue, l'identifiant de son fil et son projet. Pas de jauge de contexte : son occupation
-          ne se partage pas, et ma règle ne se dessine qu'avec elle. D'où vient la copie se lit au
-          survol du nom. */}
-      <header className="chat-head row">
-        <div className="row gap2 chat-head-titre" style={{ alignItems: 'center', minWidth: 0 }}>
-          {/* Le ☰ de mon en-tête, masqué avec ma conversation : sans lui, le tiroir refermé ne se
-              rouvrirait plus. */}
-          <button
-            type="button"
-            className="chat-liste-tel-btn"
-            aria-label="Conversations"
-            aria-expanded={listeTelOuverte}
-            onClick={onBasculerListeTel}
-          >
-            ☰
-          </button>
-          <div className="col" style={{ gap: 1, minWidth: 0 }}>
-            <span className="chat-head-kicker" data-testid="fil-collegue-titre">
-              {titre}
-            </span>
-            <div className="chat-runtime" data-testid="fil-collegue-origine">
-              <PastilleEnTete
-                occupe={resume?.lot?.etat === 'cours'}
-                messageCount={fil?.messages.length ?? resume?.nbMessages ?? 0}
-                lastMessageRole={fil?.messages.at(-1)?.role}
-                lastAssistantStatus={commeMonFil?.lastAssistantStatus}
-                asksUser={commeMonFil?.lastAssistantAsksUser === true}
-                tourEnCours={false}
-              />
-              <span
-                className="chat-runtime-provider"
-                title={
-                  fil
-                    ? t('fil.origine', {
-                        compte: cible.compte,
-                        n: fil.messages.length,
-                        date: dateCourte(fil.enregistreA)
-                      })
-                    : undefined
-                }
+    <div className="fil-colonne fil-collegue" data-testid="fil-collegue">
+      {/* La même barre que mon fil (`chat-view-entete.tsx`), avec ce que son poste partage : ni
+          vitesse, ni sous-agents, ni branche, ni dépense, ni contexte. */}
+      <BarreDuFil
+        data-testid="fil-collegue-barre"
+        listeTelOuverte={listeTelOuverte}
+        onBasculerListeTel={onBasculerListeTel}
+        tete={
+          <>
+            <PastilleEnTete
+              occupe={resume?.lot?.etat === 'cours'}
+              messageCount={fil?.messages.length ?? resume?.nbMessages ?? 0}
+              lastMessageRole={fil?.messages.at(-1)?.role}
+              lastAssistantStatus={commeMonFil?.lastAssistantStatus}
+              asksUser={commeMonFil?.lastAssistantAsksUser === true}
+              tourEnCours={false}
+            />
+            <InfoDuFil nom="fil" etiquette={cible.conversationId ?? texteFil('entete.aucune')}>
+              <b
+                className="barre-fil-valeur barre-fil-titre"
+                data-testid="fil-collegue-titre"
+                title={titre}
               >
-                {nom}
-              </span>
-              {/* Mon sélecteur de modèle (`chat-view-entete.tsx`), ouvert vers le bas, avec mes puces
-                  de compte : il règle SON fil, chez lui. Un Autowin pas à jour ne partage ni son
-                  modèle ni ses comptes : la place le dit. */}
+                {titre}
+              </b>
+            </InfoDuFil>
+          </>
+        }
+        boutons={<BoutonsHorsCollegue aide={(outil) => t('ecrire.horsCollegue', { outil })} />}
+      >
+        {/* Chez qui j'écris : la seule info qui ne passe jamais derrière « +N ». */}
+        <InfoDuFil nom="collegue" icone={['collegue', '👥']} etiquette={t('fil.collegue')}>
+          <b
+            className="barre-fil-valeur"
+            data-testid="fil-collegue-nom"
+            title={
+              fil
+                ? t('fil.origine', {
+                    compte: cible.compte,
+                    n: fil.messages.length,
+                    date: dateCourte(fil.enregistreA)
+                  })
+                : undefined
+            }
+          >
+            {nom}
+          </b>
+        </InfoDuFil>
+        <div className="barre-fil-reste est-cran-7">
+          {!cible.nouveau && (
+            <InfoDuFil
+              nom="modele"
+              icone={['modele', '✨']}
+              etiquette={texteFil('entete.etiquette.modele')}
+              cede={7}
+            >
+              {/* Mon sélecteur de modèle, avec mes puces de compte : il règle SON fil, chez lui. Un
+                  Autowin pas à jour ne partage ni son modèle ni ses comptes : la place le dit. */}
               {reglable && modeleAffiche ? (
-                <>
-                  <span className={`chat-runtime-provider is-${modeleAffiche.provider}`}>
-                    {libelleFournisseur(modeleAffiche.provider)}
-                  </span>
-                  <OrchestratorModelSelector
-                    busy={false}
-                    catalogLoaded={catalogue.charge}
-                    models={catalogueDuCollegue(catalogue.modeles, reglages?.fournisseurs)}
-                    binding={modeleAffiche}
-                    pending={reglage.envoi}
-                    error={etatDuReglage}
-                    onSelect={(option) =>
-                      reglage.regler({
-                        modele: {
-                          provider: option.provider,
-                          model: option.model,
-                          ...(option.reasoningEffort
-                            ? { reasoningEffort: option.reasoningEffort }
-                            : {})
-                        }
-                      })
-                    }
-                    comptes={comptes}
-                    fil={filDuCollegue(cible.compte, cible.conversationId)}
-                    ouverture="bas"
-                    defaut={{
-                      label: libelleDuModele(modeleParDefaut, catalogue.modeles),
-                      actif: reglage.modele === null,
-                      onChoisir: () => reglage.regler({ modele: null }),
-                      aide: t('reglage.defautAide', { nom })
-                    }}
-                    aide={t('reglage.aide', { nom })}
-                    idBase="fil-collegue-modele"
-                  />
-                </>
+                <OrchestratorModelSelector
+                  busy={false}
+                  catalogLoaded={catalogue.charge}
+                  models={modelesOfferts}
+                  binding={modeleAffiche}
+                  pending={reglage.envoi}
+                  error={etatDuReglage}
+                  onSelect={reglerLeModele}
+                  comptes={comptes}
+                  fil={filDuCollegue(cible.compte, cible.conversationId)}
+                  ouverture="bas"
+                  nomSeul
+                  defaut={{
+                    label: libelleDuModele(modeleParDefaut, catalogue.modeles),
+                    actif: reglage.modele === null,
+                    onChoisir: () => reglage.regler({ modele: null }),
+                    aide: t('reglage.defautAide', { nom })
+                  }}
+                  aide={t('reglage.aide', { nom })}
+                  idBase="fil-collegue-modele"
+                />
               ) : (
-                !cible.nouveau && (
-                  <span
-                    className="fil-collegue-modele-absent"
-                    data-testid="fil-collegue-modele-absent"
-                    title={t('reglage.nonPartageAide', { nom })}
-                  >
-                    {t('reglage.nonPartage')}
-                  </span>
-                )
+                <b
+                  className="barre-fil-valeur fil-collegue-modele-absent"
+                  data-testid="fil-collegue-modele-absent"
+                  title={t('reglage.nonPartageAide', { nom })}
+                >
+                  {t('reglage.nonPartage')}
+                </b>
               )}
-              {cible.conversationId && (
-                <span className="chat-runtime-state">{cible.conversationId}</span>
+            </InfoDuFil>
+          )}
+          {reglable && modeleAffiche && (effort || niveaux.length > 0) && (
+            <InfoDuFil
+              nom="effort"
+              icone={['effort', '🔥']}
+              etiquette={texteFil('entete.etiquette.effort')}
+              cede={7}
+              data-testid="fil-collegue-effort"
+            >
+              <b className="barre-fil-valeur">
+                {effort ? effortLabel(effort) : texteFil('entete.effortParDefaut')}
+              </b>
+              {modeleDuCatalogue && (
+                <JaugeEffort
+                  efforts={niveaux}
+                  effort={effort}
+                  verrou={
+                    reglage.envoi
+                      ? traduireChatPanneaux('projet.enregistrement', langueCourante())
+                      : undefined
+                  }
+                  onChoisir={(niveau) =>
+                    reglerLeModele({
+                      ...optionDuCatalogue(modeleDuCatalogue),
+                      reasoningEffort: niveau
+                    })
+                  }
+                />
               )}
-              {projet && (
-                <span className="chat-cost-dot chat-project-dot">
-                  <span aria-hidden="true">📁</span> {projet}
-                </span>
+            </InfoDuFil>
+          )}
+          <div className="barre-fil-reste est-cran-6">
+            <div className="barre-fil-reste est-cran-5">
+              {compteDuFil && (
+                <InfoDuFil
+                  nom="compte"
+                  icone={['compte', '🧑']}
+                  etiquette={texteFil('entete.etiquette.compte', {
+                    fournisseur: libelleFournisseur('claude')
+                  })}
+                  cede={5}
+                >
+                  <b className="barre-fil-valeur" data-testid="fil-collegue-compte">
+                    {compteDuFil}
+                  </b>
+                </InfoDuFil>
               )}
             </div>
+            {projet && (
+              <InfoDuFil
+                nom="dossier"
+                icone={['dossier', '📁']}
+                etiquette={texteFil('entete.etiquette.dossier')}
+                cede={6}
+              >
+                <b className="barre-fil-valeur" data-testid="fil-collegue-projet" title={projet}>
+                  {projet}
+                </b>
+              </InfoDuFil>
+            )}
           </div>
         </div>
-      </header>
-      <div
-        className="chat-scroll scroll-y fil-collegue-messages"
-        data-testid="fil-collegue-messages"
-        ref={zoneDesMessages}
-        role="log"
-        onScroll={(e) => {
-          const z = e.currentTarget
-          const enBas = z.scrollHeight - z.scrollTop - z.clientHeight < SUIVI_DU_BAS_PX
-          colleAuBas.current = enBas
-          setLoinDuBas(!enBas)
-          if (enBas) setVuJusquA(dernierId)
-        }}
-      >
-        {lecture === null ? null : lecture.etat === 'chargement' ? (
-          <p className="fil-collegue-etat" role="status">
-            <Spinner size={16} />
-            {t('fil.chargement')}
-          </p>
-        ) : lecture.etat === 'absent' ? (
-          <p className="fil-collegue-etat is-alerte" role="alert" data-testid="fil-collegue-absent">
-            {t('fil.absent')}
-          </p>
-        ) : messages.length === 0 ? (
-          envois.length === 0 && <p className="fil-collegue-etat">{t('fil.vide')}</p>
-        ) : (
-          messages.map((message) => (
-            <ChatMessageRow key={message.messageId} message={message} conversationId={null} />
-          ))
-        )}
-        {envois.length > 0 && (
-          <EnvoisDansLeFil
-            envois={envois}
-            filOuvert={cible.conversationId}
-            onVoirFil={onOuvrirFil}
-            t={t}
-          />
-        )}
-      </div>
-      {/* L'ascenseur à crans de mon fil, un cran par message de l'utilisateur. */}
-      <AscenseurDuFil
-        key={`ascenseur:${cible.compte}/${cible.conversationId ?? 'nouveau'}`}
-        conteneurRef={zoneDesMessages}
-        numeroDepart={0}
-      />
-      {loinDuBas && (
-        <button
-          type="button"
-          className="chat-jump-latest"
-          data-testid="fil-collegue-dernier"
-          onClick={remonter}
+      </BarreDuFil>
+      <section className="lisere-dessus chat">
+        <div
+          className="chat-scroll scroll-y fil-collegue-messages"
+          data-testid="fil-collegue-messages"
+          ref={zoneDesMessages}
+          role="log"
+          onScroll={(e) => {
+            const z = e.currentTarget
+            const enBas = z.scrollHeight - z.scrollTop - z.clientHeight < SUIVI_DU_BAS_PX
+            colleAuBas.current = enBas
+            setLoinDuBas(!enBas)
+            if (enBas) setVuJusquA(dernierId)
+          }}
         >
-          {dernierId !== vuJusquA
-            ? texteFil('fil.derniereReponse')
-            : texteFil('fil.dernierMessage')}
-        </button>
-      )}
-      {/* Sa vue du plan, celle de mes fils chefs et à la même place, juste au-dessus de la saisie
-          (`chat-view-section-fil.tsx`) : même bloc, mêmes lignes, même « ← Retour ». */}
-      {plan && cible.conversationId && (
-        <BarriereErreur zone="chat-lots" cle={`${cible.compte}/${plan.plan.chef}`}>
-          <div className="scm-chat" data-testid="fil-collegue-plan">
-            <BandeauSuperConv
-              key={plan.plan.id}
-              plan={plan.plan}
-              onglet={plan.onglet}
-              chezUnCollegue
-              questions={plan.questions}
-              onOuvrirLot={(rang) => {
-                const lot = plan.plan.lots.find((l) => l.rang === rang)?.fil
-                if (lot) onOuvrirFil(lot)
-              }}
-              onRetour={() => onOuvrirFil(plan.plan.chef)}
+          {lecture === null ? null : lecture.etat === 'chargement' ? (
+            <p className="fil-collegue-etat" role="status">
+              <Spinner size={16} />
+              {t('fil.chargement')}
+            </p>
+          ) : lecture.etat === 'absent' ? (
+            <p
+              className="fil-collegue-etat is-alerte"
+              role="alert"
+              data-testid="fil-collegue-absent"
+            >
+              {t('fil.absent')}
+            </p>
+          ) : messages.length === 0 ? (
+            envois.length === 0 && <p className="fil-collegue-etat">{t('fil.vide')}</p>
+          ) : (
+            messages.map((message) => (
+              <ChatMessageRow key={message.messageId} message={message} conversationId={null} />
+            ))
+          )}
+          {envois.length > 0 && (
+            <EnvoisDansLeFil
+              envois={envois}
+              filOuvert={cible.conversationId}
+              onVoirFil={onOuvrirFil}
+              t={t}
             />
-          </div>
-        </BarriereErreur>
-      )}
-      {/* Le fil reste en lecture : ce champ dépose une DEMANDE chez le collègue, qui ne part dans son
+          )}
+        </div>
+        {/* L'ascenseur à crans de mon fil, un cran par message de l'utilisateur. */}
+        <AscenseurDuFil
+          key={`ascenseur:${cible.compte}/${cible.conversationId ?? 'nouveau'}`}
+          conteneurRef={zoneDesMessages}
+          numeroDepart={0}
+        />
+        {loinDuBas && (
+          <button
+            type="button"
+            className="chat-jump-latest"
+            data-testid="fil-collegue-dernier"
+            onClick={remonter}
+          >
+            {dernierId !== vuJusquA
+              ? texteFil('fil.derniereReponse')
+              : texteFil('fil.dernierMessage')}
+          </button>
+        )}
+        {/* Sa vue du plan, celle de mes fils chefs et à la même place, juste au-dessus de la saisie
+          (`chat-view-section-fil.tsx`) : même bloc, mêmes lignes, même « ← Retour ». */}
+        {plan && cible.conversationId && (
+          <BarriereErreur zone="chat-lots" cle={`${cible.compte}/${plan.plan.chef}`}>
+            <div className="scm-chat" data-testid="fil-collegue-plan">
+              <BandeauSuperConv
+                key={plan.plan.id}
+                plan={plan.plan}
+                onglet={plan.onglet}
+                chezUnCollegue
+                questions={plan.questions}
+                onOuvrirLot={(rang) => {
+                  const lot = plan.plan.lots.find((l) => l.rang === rang)?.fil
+                  if (lot) onOuvrirFil(lot)
+                }}
+                onRetour={() => onOuvrirFil(plan.plan.chef)}
+              />
+            </div>
+          </BarriereErreur>
+        )}
+        {/* Le fil reste en lecture : ce champ dépose une DEMANDE chez le collègue, qui ne part dans son
           fil qu'une fois acceptée sur son poste. */}
-      <EcrireChezUnCollegue
-        key={`saisie:${cible.compte}/${cible.conversationId ?? 'nouveau'}`}
-        compte={cible.compte}
-        nom={nom}
-        conversationId={cible.conversationId}
-        projets={cible.nouveau ? projets : []}
-        erreurDesEnvois={mesEnvois.erreur}
-        onEnvoye={mesEnvois.ajouter}
-        comptes={comptes}
-        fournisseur={modeleAffiche?.provider}
-        t={t}
-      />
-    </section>
+        <EcrireChezUnCollegue
+          key={`saisie:${cible.compte}/${cible.conversationId ?? 'nouveau'}`}
+          compte={cible.compte}
+          nom={nom}
+          conversationId={cible.conversationId}
+          projets={cible.nouveau ? projets : []}
+          erreurDesEnvois={mesEnvois.erreur}
+          onEnvoye={mesEnvois.ajouter}
+          comptes={comptes}
+          fournisseur={modeleAffiche?.provider}
+          t={t}
+        />
+      </section>
+    </div>
   )
 }
 

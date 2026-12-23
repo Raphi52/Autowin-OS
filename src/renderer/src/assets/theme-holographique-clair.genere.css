@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs holographique-clair -- ne pas modifier a la main.
    Theme « Holographique blanc » : couleurs ecrites en dur dans les composants, passees au clair
    (fonds d'encre -> nacre et leur texte -> encre, verts/or/cyan/rose -> teintes du theme).
-   512 regles, 767 declarations. Voir genererCoucheClaire. */
+   507 regles, 760 declarations. Voir genererCoucheClaire. */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='holographique-clair'] .artifact-preview {
@@ -304,16 +304,6 @@
     border-color: rgba(170, 14, 95, 0.42);
     background: linear-gradient(100deg, rgba(208, 43, 140, 0.18), rgba(253, 253, 255, 0.92))
 }
-:root[data-theme='holographique-clair'] .cosmic-outline .chat-head {
-    border-bottom: 1px solid rgba(14, 49, 170, 0.18)
-}
-:root[data-theme='holographique-clair'] .cosmic-outline .chat-head-signal {
-    border: 1px solid rgba(170, 14, 95, 0.56)
-}
-:root[data-theme='holographique-clair'] .cosmic-outline .chat-head .btn-accent {
-    border-color: rgba(170, 14, 95, 0.6);
-    background: rgba(208, 43, 140, 0.22)
-}
 :root[data-theme='holographique-clair'] .model-select-menu {
     background: rgba(253, 253, 255, 0.99)
 }
@@ -408,9 +398,6 @@
 :root[data-theme='holographique-clair'] .conv-density-toggle {
     border: 1px solid rgba(170, 14, 95, 0.45);
     background: rgba(208, 43, 140, 0.08)
-}
-:root[data-theme='holographique-clair'] .conv-foot {
-    border-top: 1px solid rgba(170, 14, 95, 0.2)
 }
 :root[data-theme='holographique-clair'] .conv-status-filter {
     border: 1px solid rgba(170, 14, 95, 0.45);
@@ -1802,9 +1789,6 @@
     border-color: rgba(170, 14, 95, 0.76);
     background: rgba(208, 43, 140, 0.12)
 }
-:root[data-theme='holographique-clair'] .cosmic-outline .chat-head-signal {
-    border-color: rgba(170, 14, 95, 0.7)
-}
 :root[data-theme='holographique-clair'] .cosmic-outline .msg-body, :root[data-theme='holographique-clair'] .cosmic-outline .msg.assistant .msg-body {
     border-left-color: rgba(170, 14, 95, 0.78);
     background: rgba(20, 15, 40, 0.069)
@@ -1910,7 +1894,6 @@
     --chat-conv-separateur: #aa0e5f;
     --chat-liste-bouton: #aa0e5f;
     --chat-fond-page: #fdfdff;
-    --chat-tete-bouton-fond: #fdfdff;
     --chat-suggestion-fond: #fdfdff;
     --chat-md-bon: #09712c;
     --chat-md-alerte: #aa0e5f;

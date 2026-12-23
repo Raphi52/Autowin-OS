@@ -1,5 +1,7 @@
 /* Layout 3 zones : conversations | fil | workflows (repliable). */
 .chat-layout {
+  --barre-fil-hauteur: 58px;
+
   display: flex;
   height: 100%;
   min-height: 0;
@@ -9,12 +11,20 @@
   background: var(--surface-page);
   box-shadow: var(--container-shadow);
 }
+/* LA COLONNE DES CONVERSATIONS : des panneaux séparés du même écart que la barre du haut et le fil. */
+.conv-colonne {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--s2);
+  width: 280px;
+  min-height: 0;
+}
 /* `--conv-sur-vif` : le texte posé sur le dégradé violet → rose (le classement choisi, « + »). Un thème
    dont le violet est clair le met au noir de son fond. */
 .conv-pane {
   --conv-sur-vif: var(--on-accent);
 
-  width: 280px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -29,6 +39,30 @@
   background: var(--surface-panel);
   container-type: inline-size;
   container-name: convpane;
+}
+/* La liste seule prend la hauteur qui reste, et défile. */
+.conv-colonne > .conv-pane.est-liste {
+  flex: 1 1 0;
+  padding-block: 11px;
+}
+.conv-colonne > .conv-pane.est-tete,
+.conv-colonne > .chat-demandes-recues {
+  padding-block: 11px;
+}
+.conv-colonne > .chat-demandes-recues {
+  max-height: 45%;
+  overflow-y: auto;
+}
+/* De qui sont les fils : la hauteur de la barre du haut, pour que les deux colonnes s'alignent. */
+.conv-colonne > .conv-pane.est-personnes {
+  justify-content: center;
+  height: var(--barre-fil-hauteur);
+  padding-block: 0;
+  /* La liste des personnes s'ouvre sous le panneau, à sa largeur (ChoixDuCollegue.css). */
+  anchor-name: --panneau-personnes;
+}
+.conv-colonne > .conv-pane.est-pied {
+  padding-block: 0;
 }
 /* Colonne etroite (telephone / panneau tire au minimum) : le contenu se DENSIFIE au lieu de se
    chevaucher — extrait de message, compteurs et eyebrow du titre disparaissent, les paddings
@@ -185,11 +219,6 @@
   color: var(--text-faint);
   font-size: 11px;
   line-height: 1.4;
-}
-/* Le menu des collègues, au-dessus de la recherche (ChoixDuCollegue.css) : il garde sa hauteur
-   quand la liste des fils se resserre. */
-.chat-collegues {
-  flex: none;
 }
 .conv-date-sort {
   align-self: flex-end;
@@ -1161,12 +1190,6 @@
 ::highlight(chat-find-actif) {
   background-color: rgba(212, 169, 79, 0.75);
   color: var(--chat-surlignage-texte);
-}
-
-.chat-head {
-  justify-content: space-between;
-  padding-bottom: var(--s3);
-  border-bottom: 1px solid var(--line);
 }
 /*
  * Typographie de LECTURE du fil (référence : lecture longue type Claude web).
@@ -2429,7 +2452,6 @@ ol.md-list li {
 }
 
 .cosmic-outline .conv-pane {
-  width: 292px;
   gap: 14px;
   padding: 20px 15px;
   border-right: 1px solid rgba(212, 225, 239, 0.18);
@@ -2438,16 +2460,6 @@ ol.md-list li {
 
 .cosmic-outline .conv-head {
   padding: 0;
-}
-
-.cosmic-outline .chat-head-kicker {
-  color: var(--chat-tete-kicker);
-  /* Meme police que les titres de module (.module-header > h1). */
-  font-family: var(--module-title-font);
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.035em;
-  text-transform: uppercase;
 }
 
 .cosmic-outline .conv-head > .btn {
@@ -2605,52 +2617,10 @@ ol.md-list li {
   background: transparent;
 }
 
-.cosmic-outline .chat-head {
-  min-height: 72px;
-  padding: 13px 22px;
-  border-bottom: 1px solid rgba(212, 225, 239, 0.18);
-  background: transparent;
-}
-
-.cosmic-outline .chat-head-signal {
-  width: 9px;
-  height: 32px;
-  border: 1px solid rgba(239, 73, 171, 0.56);
-  border-radius: 999px;
-  background: linear-gradient(var(--chat-signal-rose), var(--chat-signal-cyan));
-  box-shadow: 0 0 18px rgba(239, 73, 171, 0.2);
-}
-
 .cosmic-outline .chat-conv-title {
   margin-top: 2px;
   color: var(--chat-tete-titre);
   font: 700 16px/1.15 var(--display);
-}
-
-.cosmic-outline .chat-head .btn {
-  border-color: rgba(116, 166, 196, 0.3);
-  background: var(--chat-tete-bouton-fond);
-}
-
-.cosmic-outline .chat-head .btn-accent {
-  border-color: rgba(233, 72, 167, 0.6);
-  background: rgba(157, 34, 105, 0.22);
-}
-/* UN PANNEAU OUVERT À 1280 PX NE LAISSE QUE 270 PX AU FIL (mesuré, 2026-10-31) : les boutons
-   gardaient leur largeur et le titre passait à un mot par ligne, jusqu'à prendre toute la hauteur du
-   fil. Les 200 px de base font passer les boutons à la ligne avant que le titre ne s'écrase ; le
-   titre s'arrête à deux lignes, comme en pleine largeur où il est déjà raccourci. */
-.chat-head {
-  flex-wrap: wrap;
-}
-.chat-head-titre {
-  flex: 1 1 200px;
-}
-.chat-head-kicker {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
 .model-select-shell {
@@ -3139,22 +3109,11 @@ ol.md-list li {
 }
 
 @media (max-width: 1050px) {
-  .cosmic-outline .conv-pane {
-    width: 242px;
-  }
-
   .cosmic-outline .chat-scroll,
   .cosmic-outline .composer {
     padding-right: 20px;
     padding-left: 20px;
   }
-}
-
-/* Pastille coût du modèle courant (bandeau runtime du Chat). */
-.chat-cost-dot {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
 }
 
 .status-dot.st-neutral {
@@ -5525,19 +5484,6 @@ ol.md-list li {
   display: none;
 }
 
-/* PERLE D'ETAT DE L'EN-TETE (2026-10-10) : la ligne d'infos rogne ses elements
-   (`overflow: hidden`, pour les « … »), ce qui coupait le halo de la perle et les orbites du
-   spinner. La case garde ses 18 px fixes : elle ne se retrecit pas et ne rogne rien. Le `:root`
-   renforce le selecteur : les themes Nebuleuse posent `overflow: hidden` sur `.chat-runtime > *`
-   avec quatre classes. */
-:root .cosmic-outline .chat-runtime > .conv-state-slot.chat-runtime-etat,
-.chat-runtime > .conv-state-slot.chat-runtime-etat {
-  flex: none;
-  min-width: 18px;
-  max-width: none;
-  overflow: visible;
-}
-
 /* BARRE UNIQUE DE DICTEE (2026-09-03) : une seule barre HORIZONTALE qui porte les deux infos --
    le remplissage rose montre le volume de la voix, le rond blanc pose dessus regle la capture. */
 .composer-dictee-niveau {
@@ -5703,61 +5649,6 @@ ol.md-list li {
   top: auto;
   width: min(600px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
-}
-
-/* LE MODÈLE DU FIL, EN TÊTE DE CONVERSATION (2026-10-11). Le sélecteur a quitté la
-   barre de saisie pour remplacer le libellé du modèle dans la ligne d'infos du haut. Il en prend
-   la typographie (corps, casse, couleur) au lieu de sa taille de barre de saisie, et garde le
-   séparateur « · » des éléments voisins. Le `:root` + les deux classes renforcent le sélecteur :
-   les thèmes Nébuleuse posent `overflow: hidden` sur `.chat-runtime > *` (quatre classes), ce
-   qui rognerait la bulle d'état posée SOUS le bouton. */
-:root .cosmic-outline .chat-runtime > .model-select-shell.is-ouverture-bas,
-.chat-runtime > .model-select-shell.is-ouverture-bas {
-  /* NE RÉTRÉCIT PAS : en fenêtre étroite, la pastille se tassait sous son contenu et, débordement
-     visible oblige (pour la bulle d'état), « Élevé » venait chevaucher l'identifiant voisin
-     (capture à 900 px). Le nom d'un modèle est court ; ce sont l'identifiant, le dossier
-     et la branche qui cèdent la place, avec leurs « … ». */
-  flex: none;
-  max-width: none;
-  overflow: visible;
-}
-.chat-runtime > span + .model-select-shell::before,
-.chat-runtime > .model-select-shell + span::before {
-  margin-right: 6px;
-  color: inherit;
-  content: '·';
-}
-.chat-runtime .model-select {
-  color: inherit;
-}
-.chat-runtime .model-select summary {
-  min-height: 0;
-  padding: 1px 4px 1px 3px;
-  gap: 4px;
-}
-.chat-runtime .model-select summary > strong,
-.chat-runtime .model-select summary > em {
-  font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-}
-/* L'EFFORT DANS LA MÊME COULEUR QUE LE NOM DU MODÈLE (demande utilisateur
-   2026-10-11) : grisé (couleur « note » + opacité), « Très élevé » se lisait comme un libellé
-   éteint à côté de « Opus 5.5 ». `:root` passe devant la règle du mode clair (plus haut dans ce fichier), qui le
-   repeindrait en `--text-dim` ; `inherit` y rend `--text`, comme le nom. */
-:root .chat-runtime .model-select summary > em {
-  color: inherit;
-  opacity: 1;
-}
-/* FLÈCHE ABAISSÉE (même demande) : la règle de base la remonte de 2 px pour un chevron de 7 px ;
-   à 5 px dans la ligne d'infos, ce décalage la posait au-dessus du milieu du texte. */
-.chat-runtime .model-select-chevron {
-  width: 5px;
-  height: 5px;
-  transform: translateY(0) rotate(45deg);
-}
-.chat-runtime .model-select[open] .model-select-chevron {
-  transform: translateY(1px) rotate(225deg);
 }
 .chat-vitesse-menu {
   position: fixed;
@@ -6076,9 +5967,7 @@ ol.md-list li {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px 0;
-  margin-bottom: calc(var(--s2) * -1.6);
-  border-top: 1px solid rgba(212, 169, 79, 0.2);
+  min-height: 38px;
   flex-shrink: 0;
 }
 .conv-foot-spacer {
@@ -6423,9 +6312,9 @@ ol.md-list li {
 /* ---- LE FIL D'UN COLLÈGUE (FilDUnCollegue.tsx), à la place de ma conversation -----------------
    Ouvert depuis la liste, il prend le centre : ma conversation, ou la mosaïque, est MASQUÉE, pas
    démontée — elle garde son brouillon et sa position, comme sous le navigateur en plein cadre
-   (NavigateurIntegre.css). Il est fait des pièces de mon fil : mêmes lignes de message, même en-tête,
-   même saisie posée directement dans la colonne (`.chat > .composer`). */
-.chat-layout:has(> .fil-collegue) > .fil-colonne,
+   (NavigateurIntegre.css). Il est fait des pièces de mon fil : même barre du haut, mêmes lignes de
+   message, même saisie posée directement dans son panneau (`.chat > .composer`). */
+.chat-layout:has(> .fil-collegue) > .fil-colonne:not(.fil-collegue),
 .chat-layout:has(> .fil-collegue) > .chat-mosaic,
 .chat-layout:has(> .fil-collegue) > .chat-mosaic-vide,
 .chat-layout:has(> .fil-collegue) > .chat-avis-mosaique {

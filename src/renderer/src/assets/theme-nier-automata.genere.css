@@ -219,7 +219,7 @@
     --surface-card: rgb(233, 230, 221);
     --surface-inset: rgb(233, 230, 221)
 }
-:root[data-theme='nier-automata'][data-base='clair'] .theme- eriou  .rail, :root[data-theme='nier-automata'][data-base='clair'] .co mic-outline .conv-pane, :root[data-theme='nier-automata'][data-base='clair'] .co mic-outline .chat-head, :root[data-theme='nier-automata'][data-base='clair'] .co mic-outline .compo er {
+:root[data-theme='nier-automata'][data-base='clair'] .theme- eriou  .rail, :root[data-theme='nier-automata'][data-base='clair'] .co mic-outline .conv-pane, :root[data-theme='nier-automata'][data-base='clair'] .co mic-outline .compo er {
     background: rgb(223, 219, 208)
 }
 :root[data-theme='nier-automata'][data-base='clair'] .cosmic-outline .chat::after {

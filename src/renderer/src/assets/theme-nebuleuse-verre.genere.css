@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs -- ne pas modifier a la main.
    Theme « Nebuleuse de verre » : couleurs ecrites en dur, transposees (or -> rose,
    cyan -> violet, rose -> rose du theme, noirs de fond -> encre violette, verts -> #00ff55).
-   524 regles, 724 declarations. Regenerer : node scripts/theme-nebuleuse-verre.mjs */
+   518 regles, 713 declarations. Regenerer : node scripts/theme-nebuleuse-verre.mjs */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='nebuleuse-verre'] .artifact-preview {
@@ -297,17 +297,6 @@
     border-color: rgba(255, 47, 151, 0.42);
     background: linear-gradient(100deg, rgba(204, 0, 102, 0.18), rgba(10, 10, 10, 0.92))
 }
-:root[data-theme='nebuleuse-verre'] .cosmic-outline .chat-head {
-    border-bottom: 1px solid rgba(205, 198, 241, 0.18)
-}
-:root[data-theme='nebuleuse-verre'] .cosmic-outline .chat-head-signal {
-    border: 1px solid rgba(255, 57, 156, 0.56);
-    box-shadow: 0 0 18px rgba(255, 57, 156, 0.2)
-}
-:root[data-theme='nebuleuse-verre'] .cosmic-outline .chat-head .btn-accent {
-    border-color: rgba(255, 50, 153, 0.6);
-    background: rgba(191, 0, 96, 0.22)
-}
 :root[data-theme='nebuleuse-verre'] .model-select-menu {
     background: rgba(10, 10, 10, 0.99)
 }
@@ -415,9 +404,6 @@
 :root[data-theme='nebuleuse-verre'] .conv-density-toggle {
     border: 1px solid rgba(251, 91, 171, 0.45);
     background: rgba(251, 91, 171, 0.08)
-}
-:root[data-theme='nebuleuse-verre'] .conv-foot {
-    border-top: 1px solid rgba(251, 91, 171, 0.2)
 }
 :root[data-theme='nebuleuse-verre'] .conv-status-filter {
     border: 1px solid rgba(251, 91, 171, 0.45);
@@ -1783,10 +1769,6 @@
     background: rgba(255, 60, 158, 0.12);
     box-shadow: inset 3px 0 rgb(255, 60, 158)
 }
-:root[data-theme='nebuleuse-verre'] .cosmic-outline .chat-head-signal {
-    border-color: rgba(255, 60, 158, 0.7);
-    background: linear-gradient(rgb(255, 60, 158), rgb(255, 141, 198))
-}
 :root[data-theme='nebuleuse-verre'] .cosmic-outline .msg-body, :root[data-theme='nebuleuse-verre'] .cosmic-outline .msg.assistant .msg-body {
     border-left-color: rgba(255, 141, 198, 0.78);
     background: rgba(10, 10, 10, 0.46)
@@ -1811,9 +1793,6 @@
 }
 :root[data-theme='nebuleuse-verre'] .cosmic-outline .conv-pane-resizer:hover::after, :root[data-theme='nebuleuse-verre'] .cosmic-outline .runs-pane-resizer:hover::after {
     background: rgb(255, 141, 198)
-}
-:root[data-theme='nebuleuse-verre'] .cosmic-outline .chat-head-signal {
-    background: linear-gradient(180deg, rgb(255, 78, 167), rgb(255, 141, 198) 58%, rgb(130, 106, 247))
 }
 :root[data-theme='nebuleuse-verre'] .cosmic-outline .msg.assistant .msg-body {
     border-left: 2px solid rgba(255, 141, 198, 0.74)
@@ -1898,8 +1877,6 @@
     --chat-conv-filet-active: rgb(255, 56, 156);
     --chat-conv-separateur: rgb(229, 68, 149);
     --chat-liste-bouton: rgb(255, 131, 193);
-    --chat-signal-rose: rgb(255, 63, 159);
-    --chat-signal-cyan: rgb(122, 98, 244);
     --chat-etat-defaut: rgb(105, 76, 249);
     --chat-etat-fini: rgb(0, 255, 85);
     --chat-md-bon: rgb(0, 255, 85);

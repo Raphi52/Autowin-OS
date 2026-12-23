@@ -277,17 +277,6 @@
 }
 
 /* ---- 6. CHAT --------------------------------------------------------------------------------------- */
-:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat-head {
-  border: 0;
-  border-bottom: 1px solid var(--tv-ligne);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat-head-title,
-:root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .chat-head h2 {
-  color: var(--tv-texte);
-}
 :root[data-theme^='tableaux-'][data-tableau] .cosmic-outline .conv-item {
   border-color: transparent;
   border-radius: 11px;

@@ -281,16 +281,6 @@
 :root[data-theme='ninja-claude'] .cosmic-outline .chat::after {
   display: none;
 }
-:root[data-theme='ninja-claude'] .cosmic-outline .chat-head {
-  border-color: rgba(222, 220, 209, 0.1);
-  background: #262624;
-  box-shadow: none;
-}
-:root[data-theme='ninja-claude'] .cosmic-outline .chat-head-title,
-:root[data-theme='ninja-claude'] .cosmic-outline .chat-head h2 {
-  font-family: var(--font);
-  color: #faf9f5;
-}
 :root[data-theme='ninja-claude'] .cosmic-outline .conv-item {
   border-color: transparent;
   border-radius: 8px;

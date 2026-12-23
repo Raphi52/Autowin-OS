@@ -22,6 +22,7 @@ export const TEXTES_FR = {
   'fil.chargement': 'Ouverture du fil…',
   'fil.absent': 'Ce fil n’est plus partagé, ou son fichier est illisible.',
   'fil.origine': 'Partagé par le dossier {compte} · {n} messages · enregistré le {date}',
+  'fil.collegue': 'collègue',
   'fil.vide': 'Aucun message recopié dans ce fil.',
   'ecrire.indisponible': 'Redémarrez Autowin pour écrire chez vos collègues.',
   'ecrire.echec': 'Demande non envoyée : {erreur}',
@@ -34,7 +35,7 @@ export const TEXTES_FR = {
   'reglage.pasPris':
     'L’Autowin de {nom} n’a pas encore pris ce choix : il est peut-être fermé, ou pas à jour.',
   'reglage.echec': 'Choix non envoyé : {erreur}',
-  'reglage.nonPartage': 'modèle non partagé',
+  'reglage.nonPartage': 'non partagé',
   'reglage.nonPartageAide':
     'L’Autowin de {nom} doit être mis à jour pour partager le modèle de ses fils et ses comptes.',
   'nouveau.bouton': 'Nouveau fil chez {nom}',
@@ -90,6 +91,7 @@ export const TEXTES_EN: Record<CleEquipe, string> = {
   'fil.chargement': 'Opening the thread…',
   'fil.absent': 'This thread is no longer shared, or its file is unreadable.',
   'fil.origine': 'Shared by the {compte} folder · {n} messages · saved on {date}',
+  'fil.collegue': 'colleague',
   'fil.vide': 'No message copied in this thread.',
   'ecrire.indisponible': 'Restart Autowin to write to your colleagues.',
   'ecrire.echec': 'Request not sent: {erreur}',
@@ -102,7 +104,7 @@ export const TEXTES_EN: Record<CleEquipe, string> = {
   'reglage.pasPris':
     '{nom}’s Autowin has not taken this choice yet: it may be closed, or not up to date.',
   'reglage.echec': 'Choice not sent: {erreur}',
-  'reglage.nonPartage': 'model not shared',
+  'reglage.nonPartage': 'not shared',
   'reglage.nonPartageAide':
     '{nom}’s Autowin must be updated to share the model of their threads and their accounts.',
   'nouveau.bouton': 'New thread for {nom}',

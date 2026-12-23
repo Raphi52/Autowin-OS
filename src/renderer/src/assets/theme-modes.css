@@ -106,12 +106,8 @@
   --chat-conv-separateur:           var(--gold);   /* point de separation entre deux metadonnees */
   --chat-liste-bouton:              var(--gold);   /* boutons de l entete de la liste */
   --chat-fond-page:                 var(--bg-0);   /* fond de la page du chat sous le decor */
-  --chat-tete-kicker:               var(--text);   /* surtitre de l entete du fil */
   --chat-tete-titre:                var(--text);   /* titre du fil dans l entete */
-  --chat-tete-bouton-fond:          var(--bg-3);   /* fond des boutons de l entete du fil */
   --chat-suggestion-fond:           var(--bg-3);   /* fond des suggestions de demarrage */
-  --chat-signal-rose:               var(--rose);   /* haut du degrade du signal de vie de l entete */
-  --chat-signal-cyan:               var(--cyan);   /* bas du degrade du signal de vie de l entete */
   --chat-ascenseur:                 var(--line-strong);   /* ascenseur du fil */
   --chat-wf-action:                 var(--text-faint);   /* boutons d action du volet des enchainements */
   --chat-wf-fermer-survol:          var(--err);   /* croix de fermeture du volet, au survol */
@@ -283,13 +279,11 @@
   border-right-color: var(--line);
 }
 :root[data-base='clair'] .cosmic-outline .chat,
-:root[data-base='clair'] .cosmic-outline .chat-head,
 :root[data-base='clair'] .cosmic-outline .chat-layout,
 :root[data-base='clair'] .cosmic-outline .runs-pane {
   border-color: var(--line);
 }
 :root[data-base='clair'] .cosmic-outline .conv-search,
-:root[data-base='clair'] .cosmic-outline .chat-head .btn,
 :root[data-base='clair'] .cosmic-outline .chat-suggest .btn,
 :root[data-base='clair'] .cosmic-outline .composer-field {
   border-color: var(--line);
@@ -559,35 +553,7 @@
    `#a8b1ba` (l.1889), fond des boutons d'en-tête `#070d13` (l.1866). Presque
    blanches, donc invisibles sur un en-tête devenu blanc.
    ---------------------------------------------------------------------------- */
-/* Le titre est rendu par `.chat-head-kicker` (ChatView.tsx l.4504), peint en
-   `#ffffff` EN DUR (ChatView.css l.1854) : blanc sur blanc, il DISPARAIT.
-   Signale le 2026-09-03 : « on ne voit plus du tout les titres ».
-   La regle `.chat-conv-title` juste en dessous vise une classe qui n'est PLUS
-   rendue — la barre du haut a ete refaite depuis. On la garde par prudence (elle
-   ne coute rien et couvre un rendu ancien), mais c'est le kicker qui agit. */
-:root[data-base='clair'] .cosmic-outline .chat-head-kicker {
-  color: var(--text);
-}
-/* LIGNE D'IDENTITE sous le titre (fournisseur · modele · conv · depot · branche) :
-   peinte en `#ffffff` EN DUR a CINQ endroits de `cosmic-outline.css` — l.433 (la
-   ligne entiere), l.447 (les separateurs « · »), l.454 (le fournisseur), l.464 et
-   l.468 (le nom de la conversation, occupe ou non). Blanc sur blanc : la ligne
-   disparait en entier, seuls survivent l'icone dossier et le cout, qui ont leur
-   propre couleur. Signale le 2026-09-04 : « il manque la petite ligne en dessous
-   du titre ». On la remet en gris de second plan, comme en mode nuit ou elle est
-   volontairement discrete. */
-:root[data-base='clair'] .cosmic-outline .chat-runtime,
-:root[data-base='clair'] .cosmic-outline .chat-runtime > span + span::before,
-:root[data-base='clair'] .cosmic-outline .chat-runtime-provider,
-:root[data-base='clair'] .cosmic-outline .chat-runtime-state {
-  color: var(--text-dim);
-}
 :root[data-base='clair'] .cosmic-outline .chat-conv-title {
-  color: var(--text);
-}
-:root[data-base='clair'] .cosmic-outline .chat-head .btn {
-  background: #ffffff;
-  border-color: var(--line);
   color: var(--text);
 }
 
@@ -1062,13 +1028,6 @@
 :root[data-theme^='malvoyant-'] a {
   text-decoration: underline;
 }
-/* Le texte agrandi elargit les pastilles de l'en-tete du chat : sans retour a la ligne, le bloc
-   de gauche (min-width: 0) deborde sous « Details ». On laisse l'en-tete passer sur 2 lignes. */
-:root[data-theme^='malvoyant-'] .chat-head,
-:root[data-theme^='malvoyant-'] .chat-runtime {
-  flex-wrap: wrap;
-  row-gap: 6px;
-}
 /* Les rubriques d'un ecran (Reglages, Agent Studio) debordaient a droite une fois le texte
    agrandi : « Diagnostic » etait coupe par le bord. Elles passent a la ligne. */
 :root[data-theme^='malvoyant-'] .domain-tabs {
@@ -1230,7 +1189,7 @@
 /* `.chat` n'est plus dans la liste : son fond est peint par `.chat::after`, qui s'arrete au-dessus
    de la saisie (cosmic-outline.css). Peint sur `.chat`, le gris repassait derriere elle. */
 :root[data-base='clair'] :is(.theme-serious .rail, .cosmic-outline .conv-pane,
-  .cosmic-outline .chat-head, .cosmic-outline .composer) {
+  .cosmic-outline .composer) {
   background: #cfd6e0;
 }
 :root[data-base='clair'] .cosmic-outline .chat::after {

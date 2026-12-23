@@ -1,10 +1,9 @@
 /*
- * LE MENU DES PERSONNES, au-dessus de la recherche de la liste du chat (ChoixDuCollegue.tsx) : le
- * champ prend l'allure de `.conv-search` (ChatView.css) pour former un bloc avec elle ; la liste
- * ouverte passe par-dessus la recherche et défile quand l'équipe grandit.
+ * LE MENU DES PERSONNES, premier panneau de la colonne des conversations (ChoixDuCollegue.tsx) : le
+ * panneau entier est le champ ; la liste ouverte passe par-dessus les autres et défile quand l'équipe
+ * grandit.
  */
 .choix-collegue {
-  position: relative;
   /* Les paliers de la barre de quota (quota-gradient.ts), dans les teintes d'état du thème. */
   --quota-rouge: var(--err);
   --quota-orange: color-mix(in srgb, var(--err) 50%, var(--warn));
@@ -17,25 +16,33 @@
   align-items: center;
   gap: 7px;
   width: 100%;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--r1);
-  background: var(--chat-recherche-fond);
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--text);
   font: inherit;
-  font-size: 11px;
+  font-size: 13.5px;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
 }
 
+/* Tout le panneau se clique. */
+.choix-collegue-barre::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
 .choix-collegue-barre:hover,
 .choix-collegue.is-ouvert .choix-collegue-barre {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  color: var(--gold);
 }
 
 .choix-collegue-barre:focus-visible {
-  border-color: var(--accent);
-  outline: none;
+  outline: 2px solid var(--gold);
+  outline-offset: 4px;
+  border-radius: 4px;
 }
 
 .choix-collegue-point {
@@ -93,11 +100,12 @@
 }
 
 .choix-collegue-liste {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  left: 0;
-  z-index: 20;
+  position: fixed;
+  position-anchor: --panneau-personnes;
+  inset: calc(anchor(bottom) + 4px) anchor(right) auto anchor(left);
+  box-sizing: border-box;
+  width: auto;
+  margin: 0;
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -109,6 +117,7 @@
   border-radius: var(--r1);
   /* Opaque : la liste passe par-dessus la recherche (--bg-1 est translucide en thème sombre). */
   background: color-mix(in srgb, var(--text) 6%, var(--bg-0));
+  color: var(--text);
   box-shadow: 0 12px 28px color-mix(in srgb, var(--bg-0) 60%, transparent);
   scrollbar-width: thin;
 }

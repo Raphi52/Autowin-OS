@@ -241,7 +241,6 @@
 :root[data-theme='nier-automata'][data-base='clair'] .cosmic-outline .chat-layout,
 :root[data-theme='nier-automata'][data-base='clair'] .cosmic-outline .chat,
 :root[data-theme='nier-automata'][data-base='clair'] .cosmic-outline .runs-pane,
-:root[data-theme='nier-automata'][data-base='clair'] .cosmic-outline .chat-head,
 :root[data-theme='nier-automata'][data-base='clair'] .cosmic-outline .composer {
   border-color: rgba(78, 75, 66, 0.08);
   background: #dad4bb;
@@ -257,11 +256,6 @@
   border-color: rgba(78, 75, 66, 0.08);
   background: #cdc8b0;
   box-shadow: none;
-}
-:root[data-theme='nier-automata'][data-base='clair'] .cosmic-outline .chat-head-title,
-:root[data-theme='nier-automata'][data-base='clair'] .cosmic-outline .chat-head h2 {
-  font-family: var(--font);
-  color: #4e4b42;
 }
 :root[data-theme='nier-automata'][data-base='clair'] .cosmic-outline .conv-item {
   border-color: transparent;
@@ -381,7 +375,7 @@
 }
 /* Capitales espacees sur les titres et la navigation (le corps du texte reste en casse normale). */
 :root[data-theme='nier-automata'][data-base='clair']
-  :is(h1, h2, h3, .brand-name, .nav-item, .chat-head-title, .msg-role, .btn, .badge) {
+  :is(h1, h2, h3, .brand-name, .nav-item, .msg-role, .btn, .badge) {
   text-transform: uppercase !important;
   letter-spacing: 0.12em !important;
 }

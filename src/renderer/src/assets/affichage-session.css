@@ -84,19 +84,23 @@
 :root[data-ecran='telephone'] .chat-layout {
   position: relative;
 }
-:root[data-ecran='telephone'] .conv-pane,
+:root[data-ecran='telephone'] .conv-colonne,
 :root[data-ecran='telephone'] .conv-pane-resizer {
   display: none;
 }
-:root[data-ecran='telephone'] .chat-layout.is-liste-tel > * > .conv-pane,
-:root[data-ecran='telephone'] .chat-layout.is-liste-tel > .conv-pane {
+:root[data-ecran='telephone'] .chat-layout.is-liste-tel > * > .conv-colonne,
+:root[data-ecran='telephone'] .chat-layout.is-liste-tel > .conv-colonne {
   display: flex;
   position: absolute;
   z-index: 9;
   /* Toute la hauteur : il se ferme par son propre bouton ✕ (conv-pane-fermer-tel). */
   inset: 0 auto 0 0;
+  box-sizing: border-box;
   width: min(320px, 88%) !important;
+  max-width: none;
+  padding: var(--s2);
   border: 1px solid var(--line-strong);
+  border-radius: var(--container-radius-panel);
   background: var(--bg-0);
 }
 :root[data-ecran='telephone'] .chat-liste-tel-btn {

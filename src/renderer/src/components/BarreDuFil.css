@@ -43,7 +43,7 @@
   gap: 8px;
   box-sizing: border-box;
   min-width: 0;
-  height: 58px;
+  height: var(--barre-fil-hauteur);
   padding: 0 12px 0 16px;
   /* L'arrondi des panneaux et de la zone de saisie. */
   border-radius: var(--container-radius-panel);

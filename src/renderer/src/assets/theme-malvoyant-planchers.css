@@ -302,7 +302,6 @@
 }
 
 /* components/ChoixDuCollegue.css — tailles */
-:root[data-theme^='malvoyant-'] .choix-collegue-barre,
 :root[data-theme^='malvoyant-'] .choix-collegue-chevron,
 :root[data-theme^='malvoyant-'] .choix-collegue-option {
   font-size: 13px;
@@ -1316,7 +1315,6 @@
 }
 
 /* assets/cosmic-outline.css — tailles */
-:root[data-theme^='malvoyant-'] .cosmic-outline .chat-runtime,
 :root[data-theme^='malvoyant-'] .cosmic-outline .activity-group-go {
   font-size: 13px;
 }

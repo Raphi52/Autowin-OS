@@ -34,7 +34,8 @@ describe('ChatView — densite de la liste des conversations', () => {
       conversation: vi.fn(async (id: string) => conversation(id))
     })
 
-  const panneau = (): HTMLElement => h!.container.querySelector('.conv-pane') as HTMLElement
+  const panneau = (): HTMLElement =>
+    h!.container.querySelector('.conv-pane.est-liste') as HTMLElement
   const cran = (): string | null => panneau().getAttribute('data-density')
 
   // « Ma vue » : des lignes serrees d'office. L'ancien reglage s'ecrivait a chaque lancement, choix
