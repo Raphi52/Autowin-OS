@@ -6,6 +6,8 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -16,6 +18,7 @@ import {
   avecGardeEcriture,
   gardeEcritureDuDepot,
   gardeEcritureDuLancement,
+  gardeNpmDuLancement,
   reglagesCliAutowin
 } from './claude'
 import {
@@ -132,6 +135,35 @@ describe('Claude — la garde d’écriture dans les réglages de lancement', ()
     })
     expect(await gardeEcritureDuLancement(dossier, undefined)).toBeUndefined()
   })
+
+  /*
+   * L'Assistant de stockage de Windows retire de %TEMP% tout fichier dont la date de MODIFICATION a
+   * plus de 7 jours. Une copie qui garde la date du dépôt y naît déjà périmée : effacée sous un agent
+   * en cours, elle fait échouer le contrôle, donc refuser tous ses outils.
+   */
+  it.each([
+    ['garde npm', 'garde-npm-modules.mjs', gardeNpmDuLancement],
+    ['garde d’écriture', 'garde-ecriture-hors-copie.mjs', gardeEcritureDuLancement]
+  ])(
+    'la copie de la %s porte la date du lancement, pas celle du dépôt',
+    async (_nom, fichier, poser) => {
+      const scripts = join(dossier, 'depot', 'scripts')
+      const reglages = join(dossier, 'reglages')
+      mkdirSync(scripts, { recursive: true })
+      mkdirSync(reglages)
+      const source = join(scripts, fichier)
+      writeFileSync(source, '// garde\n')
+      const ilYA8Jours = new Date(Date.now() - 8 * 24 * 3600 * 1000)
+      utimesSync(source, ilYA8Jours, ilYA8Jours)
+
+      const copie = await poser(reglages, join(dossier, 'depot', 'mods', 'autowin'))
+
+      expect(readFileSync(copie!, 'utf8')).toBe('// garde\n')
+      expect(Date.now() - statSync(copie!).mtimeMs).toBeLessThan(60_000)
+      // L'original garde la sienne : seule la copie est datée du jour.
+      expect(Date.now() - statSync(source).mtimeMs).toBeGreaterThan(7 * 24 * 3600 * 1000)
+    }
+  )
 
   it('le tour Claude passe la copie de lancement aux réglages, à côté de la garde npm', () => {
     const source = readFileSync(join(__dirname, 'claude.ts'), 'utf8')

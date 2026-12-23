@@ -14,9 +14,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import { StringDecoder } from 'node:string_decoder'
 import { closeSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import {
-  copyFile as copyFileAsync,
   mkdir as mkdirAsync,
   mkdtemp as mkdtempAsync,
+  readFile as readFileAsync,
   rm as rmAsync,
   stat as statAsync,
   writeFile as writeFileAsync
@@ -1329,6 +1329,23 @@ export function gardeNpmDuDepot(
 }
 
 /**
+ * Copie d'un garde du dépôt, datée de MAINTENANT : lue puis réécrite, jamais `copyFile`.
+ *
+ * Sous Windows, `copyFile` garde la date de modification de l'original. Or l'Assistant de stockage
+ * retire de `%TEMP%` les fichiers non modifiés depuis 7 jours : un garde inchangé dans le dépôt
+ * depuis plus d'une semaine donnait une copie déjà périmée, effacée sous l'agent en cours, et ses
+ * hooks `onFailure: 'block'` refusaient alors tous ses outils. Copie impossible → `undefined`.
+ */
+async function copierGardeDateeDuJour(source: string, copie: string): Promise<string | undefined> {
+  try {
+    await writeFileAsync(copie, await readFileAsync(source))
+    return copie
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * Le garde npm que le hook d'UN lancement d'agent exécutera : une COPIE dans son dossier de réglages,
  * comme la garde principale, nettoyée avec lui.
  *
@@ -1349,13 +1366,7 @@ export async function gardeNpmDuLancement(
 ): Promise<string | undefined> {
   const source = gardeNpmDuDepot(modAutowin)
   if (!source) return undefined
-  const copie = join(dossierReglages, 'garde-npm-modules.mjs')
-  try {
-    await copyFileAsync(source, copie)
-    return copie
-  } catch {
-    return undefined
-  }
+  return copierGardeDateeDuJour(source, join(dossierReglages, 'garde-npm-modules.mjs'))
 }
 
 /**
@@ -1415,13 +1426,7 @@ export async function gardeEcritureDuLancement(
 ): Promise<string | undefined> {
   const source = gardeEcritureDuDepot(modAutowin)
   if (!source) return undefined
-  const copie = join(dossierReglages, 'garde-ecriture-hors-copie.mjs')
-  try {
-    await copyFileAsync(source, copie)
-    return copie
-  } catch {
-    return undefined
-  }
+  return copierGardeDateeDuJour(source, join(dossierReglages, 'garde-ecriture-hors-copie.mjs'))
 }
 
 export function argumentsMcpNoeudSkill(
