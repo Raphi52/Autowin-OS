@@ -452,6 +452,27 @@ export function lireThemePourPage(element: Element): ThemePage {
 }
 
 /*
+ * CARROUSEL /draft (scripts/draft-carrousel.mjs) : seule la proposition affichee travaille.
+ *
+ * Chaque maquette y figure deux fois, en fiche et en vignette de 46 px, et les fiches non choisies
+ * sont decoupees sans s'arreter. Un verre floute (`backdrop-filter`) se recalcule a chaque image de
+ * l'app, meme si rien ne bouge dans la page : 36 vignettes de verre prenaient a elles seules la
+ * moitie d'un coeur sur la carte graphique (scripts/cout-page-interactive.mjs).
+ *
+ * Une vignette est figee LOIN dans son animation, et non a zero : une entree en fondu la laisserait
+ * vide. La duree n'est pas ronde, sinon une boucle retomberait sur son image de depart.
+ * « Tout voir » garde tout : les vignettes y sont grandes et servent a comparer.
+ * Les regles vivent ici, et non dans le script, pour servir aussi les brouillons deja dans les fils.
+ */
+const RANGS_DU_CARROUSEL = Array.from({ length: 18 }, (_, i) => i + 1)
+const toutDans = (zones: string[]): string =>
+  zones.flatMap((zone) => [`${zone} *`, `${zone} *::before`, `${zone} *::after`]).join(',')
+const STYLE_CARROUSEL_LEGER = [
+  `${toutDans(['#dkall:not(:checked)~.dkc-film .dkc-mini'])}{backdrop-filter:none!important;animation-delay:-997.3s!important;animation-play-state:paused!important}`,
+  `${toutDans(RANGS_DU_CARROUSEL.map((n) => `#dkp${n}:not(:checked)~.dkc-stg .dkc-s${n}`))}{animation-play-state:paused!important}`
+]
+
+/*
  * Les regles de base sont en `:where(...)` ou a une seule classe : une regle ecrite par le modele
  * dans sa page l'emporte. Elles doivent pourtant battre le style des scenes 3D, pose avant elles
  * (`html,body{height:100%;overflow:hidden;background:#05070c}`) : `body` y suffit (meme poids,
@@ -485,5 +506,6 @@ export const STYLE_PAGE_INTERACTIVE = [
   '.aw-ok{color:var(--ok)}',
   '.aw-ko{color:var(--err)}',
   '.aw-attention{color:var(--warn)}',
-  '.aw-grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px 14px}'
+  '.aw-grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px 14px}',
+  ...STYLE_CARROUSEL_LEGER
 ].join('\n')
