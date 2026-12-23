@@ -573,6 +573,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     const { repo, remote } = await depot()
     const ailleurs = mkdtempSync(join(tmpdir(), 'autowin-chat-pub-ailleurs-'))
     dirs.push(ailleurs)
+    mkdirSync(join(ailleurs, '.git'))
     const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 4\n')
 
@@ -590,6 +591,35 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     expect(report).toMatchObject({ project: { status: 'pushed', files: 1 } })
     expect(report?.exclus).toBeUndefined()
     expect(await fichiersDuDernierCommitDistant(remote)).toEqual(['partage.ts'])
+  })
+
+  it('un tour en cours rangé HORS de tout dépôt git retient le repli', async () => {
+    // Mesuré le 2026-12-23 : un fil rangé dans le dossier personnel écrivait neuf fichiers d'interface
+    // dans le dépôt par le terminal. Un autre fil, qui n'avait lancé que des mesures, les a vus changer,
+    // et l'app a voulu les publier en son nom : tests rouges, puis une réparation dans le mauvais fil.
+    const { repo } = await depot()
+    const horsDepot = mkdtempSync(join(tmpdir(), 'autowin-chat-pub-hors-depot-'))
+    dirs.push(horsDepot)
+    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const headAvant = (await run('git', ['rev-parse', 'HEAD'], { cwd: repo })).stdout
+    writeFileSync(join(repo, 'partage.ts'), 'export const partage = 5\n')
+
+    const report = await publierTourDeChat({
+      ...controlesReussis,
+      conversationId: 'conv-A',
+      turnId: 'tour-A-0001',
+      request: 'libère un peu ce pc',
+      debut,
+      runGit: realGit,
+      autresToursEnCours: [horsDepot],
+      traces: [trace(repo, { paths: ['partage.ts'] })]
+    })
+
+    expect(report?.exclus).toEqual([
+      expect.objectContaining({ path: 'partage.ts', motif: 'autre-fil-en-cours' })
+    ])
+    expect((await run('git', ['rev-parse', 'HEAD'], { cwd: repo })).stdout).toBe(headAvant)
+    expect(await enAttente(repo)).toContain('partage.ts')
   })
 
   it('ne rend aucun rapport et ne commite rien quand le tour n’a modifié aucun fichier', async () => {

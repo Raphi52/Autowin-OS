@@ -192,11 +192,21 @@ describe('partageLeDepot — qui peut écrire dans l’arbre de travail du dép�
     expect(partageLeDepot(repo, dirname(repo))).toBe(true)
   })
 
-  it('un dossier hors du dépôt ne le partage pas', async () => {
+  it('un AUTRE dépôt git, ou un de ses sous-dossiers, ne le partage pas', async () => {
     const { repo } = await depotAvecCopie()
     const ailleurs = mkdtempSync(join(tmpdir(), 'autowin-chat-pub-copie-ailleurs-'))
     dirs.push(ailleurs)
+    mkdirSync(join(ailleurs, '.git'))
 
     expect(partageLeDepot(repo, ailleurs)).toBe(false)
+    expect(partageLeDepot(repo, join(ailleurs, 'src'))).toBe(false)
+  })
+
+  it('un dossier hors de tout dépôt git (le dossier personnel) peut écrire partout', async () => {
+    const { repo } = await depotAvecCopie()
+    const horsDepot = mkdtempSync(join(tmpdir(), 'autowin-chat-pub-copie-hors-depot-'))
+    dirs.push(horsDepot)
+
+    expect(partageLeDepot(repo, horsDepot)).toBe(true)
   })
 })

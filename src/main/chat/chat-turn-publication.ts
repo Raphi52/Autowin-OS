@@ -177,7 +177,10 @@ function contient(parent: string, enfant: string): boolean {
 
 /**
  * Le dossier d'un tour peut écrire dans le dépôt : il est le dépôt, en est un sous-dossier, ou le
- * contient. SAUF s'il appartient à un AUTRE arbre de travail rangé sous le dépôt : la copie d'un fil
+ * contient. OU il n'est dans AUCUN dépôt git : un fil rangé dans le dossier personnel n'a pas de
+ * projet à lui, ni de copie, et écrit par le terminal là où sa demande le mène. Ses écritures ne sont
+ * au journal d'aucun fil ; non compté, un fil voisin qui les a vues changer les publiait en son nom.
+ * SAUF s'il appartient à un AUTRE arbre de travail rangé sous le dépôt : la copie d'un fil
  * vit sous `.autowin-data`, ignoré par git, mais git et le tour y travaillent dans la copie, dont le
  * travail n'entre dans le dépôt que par la porte. Comptée comme le dépôt, la copie dont un tour
  * tourne faisait mettre de côté (`autre-fil-en-cours`) le travail des fils restés dans le dépôt.
@@ -186,7 +189,7 @@ function contient(parent: string, enfant: string): boolean {
  */
 export function partageLeDepot(repo: string, dossier: string): boolean {
   if (contient(dossier, repo)) return true
-  if (!contient(repo, dossier)) return false
+  if (!contient(repo, dossier)) return !dansUnDepotGit(dossier)
   // Un `.git` entre le dossier et le dépôt (fichier d'une copie liée, dossier d'un dépôt imbriqué)
   // est l'endroit où git s'arrête de remonter : en dessous, ce n'est plus l'arbre du dépôt.
   for (
