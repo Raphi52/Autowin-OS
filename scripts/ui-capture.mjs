@@ -55,6 +55,13 @@
  *                                    trace, activite, runs ; jamais turn-journals ni run-state, qui
  *                                    feraient reprendre un tour ou relancer un run —, ouverte, VERIFIEE
  *                                    ouverte (code 10 sinon), puis la copie est retiree apres capture.
+ *         [--collegue [demande]]     POSE UN FAUX COLLEGUE dans l'instance cachee (semer-collegue.mjs) :
+ *                                    son menu au-dessus de la recherche, sa liste et ses fils, sans
+ *                                    toucher au vrai partage. Son fil ouvert : `--attendre
+ *                                    '[data-testid="chat-collegues"]' --click '[data-testid="chat-collegues"]
+ *                                    >> [data-testid="chat-collegue-camille.martin"] >> .conv-pick'`.
+ *                                    `demande` : il attend en plus mon accord, en tete de la liste.
+ *                                    Refuse dans la fenetre reelle (code 10).
  *         [--stockage-local <fichier.json>] avec --conversation : SEME ces cles localStorage
  *                                    ({ cle: valeur }) dans l'instance cachee puis recharge — pour un
  *                                    affichage memorise cote interface (detail du contexte, jauge).
@@ -153,6 +160,7 @@ import {
 } from './ui-capture-clic-page.mjs'
 import { lireLargeurs, scriptMesure, verdictLargeurs } from './ui-capture-largeurs.mjs'
 import { cheminDevToolsPort, racineDepot } from './racine-depot.mjs'
+import { retirerCollegue, semerCollegue } from './semer-collegue.mjs'
 import {
   estIdDeConversation,
   racineDonneesInstance,
@@ -795,6 +803,10 @@ export const SOURCES_CODE_EN_COURS = ['code-dev', 'code-construit']
 export const doitPasserParInstanceCachee = (argv) =>
   !argv.includes('--fenetre-reelle') && !argv.includes('--port')
 
+/** `--collegue` ne vaut que pour l'instance cachee : la fenetre reelle montre les vrais collegues. Pure. */
+export const doitSemerUnCollegue = (argv) =>
+  argv.includes('--collegue') && doitPasserParInstanceCachee(argv)
+
 /**
  * L'IDENTIFIANT D'INSTANCE EST PROPRE A CHAQUE EXECUTION.
  *
@@ -1008,6 +1020,14 @@ const main = async () => {
     )
     process.exit(10)
   }
+  if (
+    process.argv.includes('--collegue') &&
+    !doitSemerUnCollegue(process.argv.slice(2)) &&
+    !process.env[ENV_BUREAU_CACHE]
+  ) {
+    console.log(JSON.stringify({ ok: false, echecs: ['collegue-hors-instance-cachee'] }, null, 2))
+    process.exit(10)
+  }
   // `--instance-dediee` : on se relance a l'identique DERRIERE l'enrobage, qui ouvre une instance
   // cachee, nous passe son port, puis l'arrete quoi qu'il arrive. Le code de sortie est le notre.
   if (doitPasserParInstanceCachee(process.argv.slice(2))) {
@@ -1024,10 +1044,9 @@ const main = async () => {
     }
     if (demande?.echec) refuser(demande.echec)
     let semence
-    let destination
+    const racine = racineDepot()
+    const destination = racineDonneesInstance(racine, instanceId)
     if (demande?.id) {
-      const racine = racineDepot()
-      destination = racineDonneesInstance(racine, instanceId)
       // Une instance deja peuplee (identifiant explicite reutilise) n'est jamais ecrasee.
       if (existsSync(resolve(destination, 'conversations.json')))
         refuser(`instance-deja-peuplee(${instanceId})`, destination)
@@ -1038,6 +1057,14 @@ const main = async () => {
         `[ui-capture] conversation ${demande.id} copiee dans l'instance ${instanceId} : ` +
           `${semence.ecrits.length} element(s), ${semence.runs} run(s) — turn-journals et run-state exclus`
       )
+    }
+    const collegue = doitSemerUnCollegue(process.argv.slice(2))
+    if (collegue) {
+      const pose = semerCollegue(destination, {
+        demande: argument('--collegue') === 'demande',
+        conversationId: demande?.id
+      })
+      if (!pose.ok) refuser(pose.echec)
     }
     const { status, error } = spawnSync(
       process.execPath,
@@ -1056,6 +1083,7 @@ const main = async () => {
         }
       }
     )
+    if (collegue) retirerCollegue(destination)
     if (semence?.ok) {
       const { retires, restants } = retirerSemence(destination, semence)
       console.error(
