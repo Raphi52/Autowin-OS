@@ -93,6 +93,11 @@
  *         [--largeur <px>] [--hauteur <px>] emule une fenetre de cette taille (defaut hauteur =
  *                                    largeur x 9/16) : l'instance cachee s'ouvre en 900 x 670, ou
  *                                    les vues larges (chat en colonnes) ne se voient pas.
+ *         [--largeurs <px,px,...> --mesurer <selecteur>] REJOUE un element a plusieurs largeurs de
+ *                                    fenetre, sans relancer l'app : une photo par largeur
+ *                                    (`<out>-<largeur>.png`) et le releve `largeurs` (nombre de
+ *                                    rangees, debordement, textes coupes). Passe a la ligne ou
+ *                                    deborde = echec nomme (code 5). Voir ui-capture-largeurs.mjs.
  *         [--attendre <selecteur CSS>] ATTEND (20 s max) qu'un element de la vue CHARGEE existe
  *                                    avant de declencher, mesurer et capturer. Delai depasse =
  *                                    echec nomme, code 9.
@@ -146,6 +151,7 @@ import {
   pointDuClic,
   scriptCibleDansLaPage
 } from './ui-capture-clic-page.mjs'
+import { lireLargeurs, scriptMesure, verdictLargeurs } from './ui-capture-largeurs.mjs'
 import { cheminDevToolsPort, racineDepot } from './racine-depot.mjs'
 import {
   estIdDeConversation,
@@ -2265,13 +2271,58 @@ const main = async () => {
   // Le cadrage de la cible --scroll, lu JUSTE AVANT la photo : c'est lui que le verdict juge.
   const cadrage = cibleDefilement ? await mesurerCadrage() : undefined
   const capture = await envoyer('Page.captureScreenshot', { format: 'png', fromSurface: true })
-  // Le flux ouvert pour --click ou --scroll n'a plus de raison d'etre. Un echec de cet arret ne
-  // touche pas la photo deja prise, et la connexion se ferme juste apres : on l'ignore.
-  if (fluxOuvert) await envoyer('Page.stopScreencast').catch(() => {})
   mkdirSync(dirname(sortie), { recursive: true })
   writeFileSync(sortie, Buffer.from(capture.data, 'base64'))
   noterSiBureauCache(sortie)
   const octetsPng = statSync(sortie).size
+
+  const elementMesure = argument('--mesurer')
+  let largeurs
+  if (elementMesure) {
+    const demandees = lireLargeurs(argument('--largeurs'))
+    if (!demandees) {
+      await restaurerVue()
+      socket.close()
+      rendre({ ok: false, echecs: ['largeurs-illisibles(--largeurs 1300,900)'], vue }, 9)
+    }
+    const height = Number(argument('--hauteur') ?? 800)
+    const metriques = { height, deviceScaleFactor: 1, mobile: false }
+    // Le bail de `--largeur` peut deja etre pris : `restaurerVue` le rend, sinon c'est celui-ci.
+    libererLargeur ??= await bailDeviceMetricsOverride(envoyer, {
+      ...metriques,
+      width: demandees[0]
+    })
+    // Sans flux d'images, une fenetre cachee ne redessine plus apres un changement de taille : la photo expire.
+    await ouvrirFlux()
+    largeurs = []
+    for (const width of demandees) {
+      await envoyer('Emulation.setDeviceMetricsOverride', { ...metriques, width })
+      await new Promise((r) => setTimeout(r, 700))
+      const releve = (await evaluer(scriptMesure(elementMesure))) ?? { boite: null }
+      const photo = sortie.replace(/\.png$/i, '') + `-${width}.png`
+      if (releve.boite) {
+        const { x, y, largeur, hauteur } = releve.boite
+        const image = await envoyer('Page.captureScreenshot', {
+          format: 'png',
+          fromSurface: true,
+          clip: {
+            x: Math.max(0, x - 12),
+            y: Math.max(0, y - 12),
+            width: largeur + 24,
+            height: hauteur + 60,
+            scale: 1
+          }
+        })
+        writeFileSync(photo, Buffer.from(image.data, 'base64'))
+        noterSiBureauCache(photo)
+      }
+      largeurs.push({ largeur: width, ...releve, ...(releve.boite ? { photo } : {}) })
+    }
+  }
+
+  // Le flux ouvert pour --click, --scroll ou --largeurs n'a plus de raison d'etre. Un echec de cet
+  // arret ne touche pas les photos deja prises, et la connexion se ferme juste apres : on l'ignore.
+  if (fluxOuvert) await envoyer('Page.stopScreencast').catch(() => {})
   await restaurerVue()
   socket.close()
 
@@ -2290,14 +2341,16 @@ const main = async () => {
     ...(conversationOuverte ? { conversation: conversationOuverte } : {}),
     ...(tourChoisi ? { tour: tourChoisi } : {}),
     ...(listeChoisie ? { listeChoisie } : {}),
-    ...(rapportClicPage ? { clicPage: rapportClicPage } : {})
+    ...(rapportClicPage ? { clicPage: rapportClicPage } : {}),
+    ...(largeurs ? { largeurs } : {})
   }
   const verdictDeLaVue = verdictCapture(mesures)
-  const echecsDuClic = echecsDuClicPage(rapportClicPage)
-  const verdict = {
-    ok: verdictDeLaVue.ok && echecsDuClic.length === 0,
-    echecs: [...verdictDeLaVue.echecs, ...echecsDuClic]
-  }
+  const echecs = [
+    ...verdictDeLaVue.echecs,
+    ...echecsDuClicPage(rapportClicPage),
+    ...(largeurs ? verdictLargeurs(elementMesure, largeurs).echecs : [])
+  ]
+  const verdict = { ok: verdictDeLaVue.ok && echecs.length === 0, echecs }
   rendre(
     {
       ...verdict,

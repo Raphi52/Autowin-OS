@@ -348,7 +348,7 @@ const CLAIR_ROSE = { r: 208, g: 43, b: 140 }
  * nacre. Son blanc doit donc devenir encre ; seule la pastille de la section 6 garde le blanc.
  */
 const CLAIR_SUR_DEGRADE =
-  /\.nav-item\.active|\.btn-accent|\.msg\.user \.msg-body|\.conv-new-(row|title|icon)|\.composer-send|\.composer-stop|(?<!\.runs-pane )\.workflow-section-tab\.is-active|\.askd-coche input:checked|::selection|\.chat-context-rule|\.conversation-state/
+  /\.nav-item\.active|\.btn-accent|\.msg\.user \.msg-body|\.conv-new-(row|title|icon)|\.composer-send|\.composer-stop|(?<!\.runs-pane )\.workflow-section-tab\.is-active|\.askd-coche input:checked|::selection|\.conversation-state/
 /** Jetons qui designent un texte pose sur le degrade : ils restent blancs. */
 const CLAIR_JETONS_BLANCS = new Set([
   '--on-accent',

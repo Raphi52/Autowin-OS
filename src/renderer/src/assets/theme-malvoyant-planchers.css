@@ -72,6 +72,11 @@
   color: var(--text);
 }
 
+/* components/BarreDuFil.css — tailles */
+:root[data-theme^='malvoyant-'] .barre-fil-bouton-pastille {
+  font-size: 13px;
+}
+
 /* components/Bloc3D.css — tailles */
 :root[data-theme^='malvoyant-'] .bloc-3d__nom,
 :root[data-theme^='malvoyant-'] .bloc-3d__barre button {
@@ -91,11 +96,6 @@
 
 /* components/BlocPageReact.css — tailles */
 :root[data-theme^='malvoyant-'] .bloc-page-react__pages {
-  font-size: 13px;
-}
-
-/* components/BoutonCreux.css — tailles */
-:root[data-theme^='malvoyant-'] .bouton-creux-pastille {
   font-size: 13px;
 }
 
@@ -250,7 +250,6 @@
 :root[data-theme^='malvoyant-'] .cosmic-outline .conv-snippet,
 :root[data-theme^='malvoyant-'] .model-select-status:not(:empty),
 :root[data-theme^='malvoyant-'] .cosmic-outline .msg-meta,
-:root[data-theme^='malvoyant-'] .chat-context-rule-libelle,
 :root[data-theme^='malvoyant-'] .msg-terminal-text,
 :root[data-theme^='malvoyant-'] .msg-terminal-action,
 :root[data-theme^='malvoyant-'] .cosmic-outline .composer-field > span,
@@ -332,15 +331,9 @@
 }
 
 /* components/ConversationCostIndicator.css — tailles */
-:root[data-theme^='malvoyant-'] .conv-cost-btn,
 :root[data-theme^='malvoyant-'] .conv-cost-panel,
 :root[data-theme^='malvoyant-'] .conv-cost-refresh {
   font-size: 13px;
-}
-
-/* components/ConversationCostIndicator.css — gris en dur */
-:root[data-theme^='malvoyant-'] .conv-cost-btn {
-  color: var(--text);
 }
 
 /* components/DiffView.css — tailles */

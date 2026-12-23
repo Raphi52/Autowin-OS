@@ -1,36 +1,9 @@
-/* Coût de la conversation, à côté du composeur. Discret tant que tout va bien, visible dès que le
-   contexte est réécrit — c'est ce symptôme qui explique une facture qui grimpe. */
-.conv-cost {
-  position: relative;
-  display: inline-flex;
-}
-.conv-cost-btn {
-  padding: 2px 8px;
-  font-family: var(--chiffres);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: #97a3b1;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  cursor: pointer;
-}
-.conv-cost-btn:hover {
-  color: var(--text, #cfe3f4);
-}
-.conv-cost-btn.warn {
-  color: var(--warning, #f4cc68);
-  border-color: var(--warning, #f4cc68);
-}
+/* Ce que la conversation a coûté, dans la barre du haut du fil (place du panneau : BarreDuFil.css). */
 .conv-cost-flag {
   margin-left: 2px;
 }
 
 .conv-cost-panel {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 6px);
-  z-index: 20;
   width: 300px;
   padding: 10px;
   font-size: 11px;

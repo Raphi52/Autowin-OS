@@ -111,10 +111,10 @@ describe('theme NieR:Automata', () => {
     }
   })
 
-  /** Les elements en NEGATIF (papier sur encre) : pastille du quota, etiquette « contexte », menu. */
+  /** Les elements en NEGATIF (papier sur encre) : pastille du quota, menu. */
   it('garde lisibles les elements en negatif', () => {
     const css = lire('./theme-nier-automata.css')
-    for (const cible of ['.model-quota-bar-value', '.chat-context-rule-libelle', '.nav-item.active']) {
+    for (const cible of ['.model-quota-bar-value', '.nav-item.active']) {
       const fond = declaration(css, cible, 'background')
       const texte = declaration(css, cible, 'color')
       expect([fond, texte], cible).toEqual(['#4e4b42', '#dad4bb'])

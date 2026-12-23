@@ -1,6 +1,6 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs tableaux-sombre -- ne pas modifier a la main.
    Theme « Tableaux vivants », panneaux sombres : les couleurs ecrites en dur, remplacees par les jetons
-   `--tv-*` du fond choisi. 924 regles, 1296 declarations. Voir genererTableaux. */
+   `--tv-*` du fond choisi. 919 regles, 1289 declarations. Voir genererTableaux. */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='tableaux-sombre'] .artifact-preview {
@@ -625,9 +625,6 @@
 :root[data-theme='tableaux-sombre'] .cosmic-outline .composer {
     background: linear-gradient(180deg, color-mix(in srgb, var(--tv-creux) 74%, transparent), var(--chat-saisie-fond) 30%)
 }
-:root[data-theme='tableaux-sombre'] .chat-context-rule-libelle {
-    background: var(--tv-creux)
-}
 :root[data-theme='tableaux-sombre'] .cosmic-outline .composer-send {
     border: 1px solid color-mix(in srgb, var(--tv-accent) 55%, transparent);
     background: color-mix(in srgb, var(--tv-accent) 14%, transparent)
@@ -729,9 +726,6 @@
 :root[data-theme='tableaux-sombre'] .composer-dictee-apercu-texte {
     color: color-mix(in srgb, var(--tv-texte) 50%, transparent)
 }
-:root[data-theme='tableaux-sombre'] .chat-context-rule-bulle {
-    background: color-mix(in srgb, var(--tv-carte) 97%, transparent)
-}
 :root[data-theme='tableaux-sombre'] .composer-auto.actif {
     border-color: color-mix(in srgb, var(--tv-or) 75%, transparent);
     background: color-mix(in srgb, var(--tv-or) 16%, transparent)
@@ -782,16 +776,6 @@
 }
 
 /* ---- src/renderer/src/components/ConversationCostIndicator.css ---- */
-:root[data-theme='tableaux-sombre'] .conv-cost-btn {
-    color: var(--tv-second)
-}
-:root[data-theme='tableaux-sombre'] .conv-cost-btn:hover {
-    color: var(--text, var(--tv-cyan))
-}
-:root[data-theme='tableaux-sombre'] .conv-cost-btn.warn {
-    color: var(--warning, var(--tv-or));
-    border-color: var(--warning, var(--tv-or))
-}
 :root[data-theme='tableaux-sombre'] .conv-cost-panel {
     background: var(--tv-creux);
     border: 1px solid var(--border, color-mix(in srgb, var(--tv-texte) 13%, var(--tv-carte)))
@@ -3270,7 +3254,6 @@
     --chat-conv-meta: var(--tv-faible);
     --chat-conv-separateur: var(--tv-or);
     --chat-liste-bouton: var(--tv-or);
-    --chat-bulle-texte: var(--tv-texte);
     --chat-fond-page: var(--tv-creux);
     --chat-tete-titre: var(--tv-texte);
     --chat-tete-bouton-fond: var(--tv-carte);

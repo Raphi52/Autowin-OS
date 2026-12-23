@@ -113,20 +113,17 @@ describe('les couleurs du Chat passent par des jetons de theme', () => {
      */
     const SELECTEURS_NOIR_ASSUME = ['.conv-menu-pop', '.cosmic-outline .conv-pane']
     /*
-     * QUATRE AUTRES COULEURS RESTENT EN DUR, PAR DEUX DECISIONS DE L'UTILISATEUR (2026-10-11).
+     * TROIS AUTRES COULEURS RESTENT EN DUR, PAR DEUX DECISIONS DE L'UTILISATEUR (2026-10-11).
      *
      * Les passer par un jeton a ete essaye : la couche du theme Holographique blanc est GENEREE en
      * relisant ces valeurs litterales (`genererCoucheClaire`). Derriere un jeton, elle perdait la
-     * bordure encre de la vignette, la capsule claire du mot « contexte » et le texte encre de la
-     * duree -- une capsule noire et un texte blanc sur pastille claire, en theme blanc. Et deux gardes
-     * exigent ces valeurs ecrites telles quelles : `ChatView.style.test.ts` (vignette BLANCHE)
-     * et `ChatContextRule.style.test.ts` (capsule NOIRE). On les NOMME ici, a la
+     * bordure encre de la vignette et le texte encre de la duree, en theme blanc. Et une garde exige
+     * la vignette BLANCHE ecrite telle quelle (`ChatView.style.test.ts`). On les NOMME ici, a la
      * declaration pres, plutot que de laisser deux gardes se contredire en silence.
      */
     const DECLARATIONS_ASSUMEES = [
       ['.attachment-chip', 'border: 1px solid #ffffff;'],
       ['.attachment-chip > button:not(.attachment-thumb-button)', 'color: #ffffff;'],
-      ['.chat-context-rule-libelle', 'background: #000000;'],
       ['.capsule-bouton .thinking-duree', 'color: #fff;']
     ]
     const utile = sansCommentaires(chat)

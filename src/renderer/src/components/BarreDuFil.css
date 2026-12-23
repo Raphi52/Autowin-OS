@@ -1,0 +1,568 @@
+/* LA BARRE DU HAUT DU FIL (« Avec jauges ») : une capsule posée sur le fond, au-dessus du panneau de la
+   conversation. Chaque info a son étiquette ; l'effort et le contexte ont leur niveau doré dessous.
+   UNE SEULE LIGNE : `barre-sur-une-ligne.ts` mesure la place et écrit le cran dans `data-palier`
+   (« 0 1 2 » au cran 2). `~=` vaut « à partir de ce cran », `$=` « à ce cran précisément ». */
+.fil-colonne {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+  height: 100%;
+  isolation: isolate;
+}
+.fil-colonne > .chat {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+/* Le fil touche le haut du panneau : il en suit l'arrondi, sinon son décor d'accueil dépasse des coins. */
+.fil-colonne > .chat > .chat-scroll {
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+}
+.barre-fil {
+  z-index: 4;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s2);
+  anchor-name: --barre-fil;
+}
+.barre-fil-capsule {
+  --barre-valeur: 13.5px;
+  --barre-etiquette: 12px;
+  --barre-piste: color-mix(in srgb, var(--text) 20%, transparent);
+  --barre-niveau: linear-gradient(90deg, var(--gold-doux), var(--gold-bright));
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  justify-content: space-between;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 58px;
+  padding: 0 12px 0 16px;
+  border-radius: min(calc(var(--container-radius-panel) * 2), 29px);
+  /* La carte vitrée des fonds « tableaux » quand il y en a un (theme-tableaux.css), sinon le panneau. */
+  background: var(--tv-panneau, var(--surface-panel));
+  box-shadow: 0 3px 10px rgba(var(--ombre-rgb), 0.2);
+}
+/* Le liseré doré, peint dans l'épaisseur du bord : il ne prend pas de place et suit l'arrondi. */
+.barre-fil-capsule::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(
+    135deg,
+    var(--gold-bright),
+    var(--gold-doux) 32%,
+    color-mix(in srgb, var(--gold) 30%, transparent) 58%,
+    var(--gold-bright)
+  );
+  mask:
+    linear-gradient(black 0 0) content-box exclude,
+    linear-gradient(black 0 0);
+  pointer-events: none;
+}
+.barre-fil-tete {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 9px;
+  min-width: 146px;
+}
+/* La perle d'état : ni rétrécie ni rognée, son halo et les orbites du tour en cours débordent. */
+.barre-fil-tete > .conv-state-slot {
+  align-self: center;
+  flex: none;
+  overflow: visible;
+}
+
+/* ---- Une info : l'étiquette, la valeur ---------------------------------------------------------- */
+.barre-fil-info {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  /* La place d'une jauge, vide ou non : toutes les valeurs restent sur la même ligne de texte. */
+  padding: 0 0 8px 10px;
+  color: var(--text-dim);
+  font-size: var(--barre-valeur);
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.barre-fil-info:not(.est-fil)::before {
+  content: '';
+  position: absolute;
+  top: 11px;
+  bottom: 11px;
+  left: 0;
+  width: 1px;
+  background: var(--line);
+}
+.barre-fil-info > small {
+  font-size: var(--barre-etiquette);
+  line-height: 1.2;
+}
+.barre-fil-valeur,
+.barre-fil .model-select summary > strong {
+  max-width: var(--barre-largeur-max, 190px);
+  /* Le bas des « g » dépasse la ligne dans certaines polices : la coupe des « … » le mangeait. */
+  margin-block: -2px;
+  padding-block: 2px;
+  overflow: hidden;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.barre-fil-valeur {
+  padding-inline: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+/* Toute la colonne se clique, étiquette comprise. */
+button.barre-fil-valeur::after,
+.barre-fil .model-select > summary::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 4px;
+  border-radius: 8px;
+}
+button.barre-fil-valeur:hover:enabled,
+button.barre-fil-valeur[aria-expanded='true'],
+.barre-fil .model-select:not([data-disabled]) > summary:hover > strong,
+.barre-fil .model-select[open] > summary > strong {
+  color: var(--gold);
+}
+.barre-fil :is(button, summary, [role='button']):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+button.barre-fil-valeur:disabled {
+  color: var(--text-dim);
+  cursor: default;
+}
+
+/* Le fil : son identifiant, puis son titre, le seul à se raccourcir. */
+.barre-fil-info.est-fil {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-left: 0;
+}
+.barre-fil-capsule[data-palier='0'] .barre-fil-tete {
+  flex-shrink: 0;
+}
+.barre-fil-valeur.barre-fil-titre {
+  max-width: 100%;
+  font-size: 15.5px;
+  letter-spacing: -0.012em;
+}
+.barre-fil-identifiant[role='button'] {
+  cursor: pointer;
+}
+.barre-fil-identifiant[role='button']:hover {
+  text-decoration: underline;
+}
+.barre-fil-identifiant.is-copie {
+  color: var(--ok);
+}
+
+/* Le modèle : le sélecteur partagé, sans son cadre de bouton. */
+.barre-fil :is(.model-select-shell, .model-select) {
+  position: static;
+}
+.barre-fil .model-select {
+  max-width: none;
+}
+.barre-fil .model-select summary {
+  display: flex;
+  gap: 6px;
+  min-height: 0;
+  padding: 0;
+  background: none;
+}
+/* Un compte pris en relais n'est pas celui que le fil a choisi. */
+.barre-fil-valeur:is(.est-un-relais, .est-a-surveiller) {
+  color: var(--warn);
+}
+.barre-fil-valeur.chat-vitesse[data-fast='true'] {
+  color: var(--gold);
+}
+.barre-fil-info.est-compte {
+  --barre-largeur-max: 230px;
+  order: 1;
+}
+.barre-fil-info.est-branche svg {
+  display: none;
+}
+
+/* ---- Les jauges --------------------------------------------------------------------------------- */
+.barre-fil-crans {
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  align-self: stretch;
+  min-width: 62px;
+  height: 4px;
+  margin: 2px 0 -8px;
+}
+.barre-fil-cran {
+  position: relative;
+  flex: 1 1 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--barre-piste);
+  cursor: pointer;
+}
+/* Un cran de 4 px ne se vise pas : sa zone de clic monte jusqu'à la valeur. */
+.barre-fil-cran::after {
+  content: '';
+  position: absolute;
+  inset: -10px -1px;
+}
+.barre-fil-cran.est-plein {
+  background: var(--barre-niveau);
+}
+.barre-fil-cran:not([aria-disabled]):hover {
+  background: var(--gold-bright);
+}
+.barre-fil-cran[aria-disabled] {
+  cursor: default;
+}
+.barre-fil-contexte {
+  display: contents;
+}
+.barre-fil-jauge {
+  align-self: stretch;
+  height: 4px;
+  margin: 2px 0 -8px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--barre-piste);
+}
+.barre-fil-jauge > i {
+  display: block;
+  height: 100%;
+  background: var(--barre-niveau);
+}
+
+/* ---- Les boutons des panneaux ------------------------------------------------------------------- */
+.barre-fil-duo.est-consommation,
+.barre-fil-duo.est-consommation > .barre-fil-info,
+.barre-fil-plus,
+.barre-fil-boutons {
+  order: 2;
+}
+.barre-fil-boutons {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  gap: 2px;
+}
+.barre-fil-bouton {
+  /* Repère de la pastille rouge des nouveautés, posée sur son coin bas-droit. */
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-width: 29px;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.barre-fil-bouton svg {
+  flex: none;
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+.barre-fil-bouton:hover:enabled {
+  color: var(--gold);
+}
+.barre-fil-bouton[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--gold) 16%, transparent);
+  color: var(--gold);
+}
+.barre-fil-bouton:disabled {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+/* Le site ouvert dans le navigateur ne s'écrit que si tout le reste tient déjà ; l'infobulle l'a toujours. */
+.barre-fil-site {
+  display: none;
+}
+.barre-fil-capsule[data-palier='0'] .barre-fil-site {
+  display: block;
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* LE PETIT CHIFFRE ROUGE SOUS L'ICÔNE : ce que l'agent a ouvert, panneau fermé (BoutonNavigateur.tsx).
+   À cheval sur le coin bas-droit, il se lit sans pousser le libellé. Mesures en em : le plancher des
+   thèmes malvoyants agrandit le chiffre, la pastille suit. */
+.barre-fil-bouton-pastille {
+  position: absolute;
+  right: -2px;
+  bottom: -3px;
+  box-sizing: border-box;
+  min-width: 1.5em;
+  height: 1.5em;
+  padding: 0 0.35em;
+  border-radius: 0.75em;
+  background: var(--err);
+  color: var(--on-accent);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5em;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* ---- Ce qui s'ouvre sous la barre, sans jamais cacher une info ----------------------------------- */
+.barre-fil :is(.conv-cost-panel, .model-quota-popover),
+.barre-fil-capsule[data-palier$='5'] .barre-fil-reste.est-cran-5,
+.barre-fil-capsule[data-palier$='6'] .barre-fil-reste.est-cran-6,
+.barre-fil-capsule[data-palier$='7'] .barre-fil-reste.est-cran-7 {
+  position: fixed;
+  position-anchor: --barre-fil;
+  inset: calc(anchor(bottom) + 6px) anchor(right) auto auto;
+  box-sizing: border-box;
+  max-width: anchor-size(width);
+  white-space: normal;
+}
+.barre-fil .model-quota-popover {
+  width: 380px;
+}
+
+/* ---- Les crans ---------------------------------------------------------------------------------- */
+.barre-fil-duo,
+.barre-fil-reste {
+  display: contents;
+}
+.barre-fil-plus {
+  display: none;
+}
+.barre-fil-capsule[data-palier~='2'] {
+  --barre-valeur: 13px;
+  --barre-etiquette: 11.5px;
+  gap: 6px;
+}
+.barre-fil-capsule[data-palier~='2'] .barre-fil-libelle {
+  display: none;
+}
+/* Cran 3 : la branche monte dans l'étiquette du dossier, le contexte dans celle de la dépense. */
+.barre-fil-capsule[data-palier~='3']:not([data-palier~='5']) .barre-fil-ample > span {
+  display: none;
+}
+.barre-fil-capsule[data-palier~='3']:not([data-palier~='5']) .barre-fil-ample::before {
+  content: attr(data-serre);
+}
+.barre-fil-capsule[data-palier~='3']:not([data-palier~='6']) .est-lieu.est-double,
+.barre-fil-capsule[data-palier~='3'] .est-consommation.est-double {
+  position: relative;
+  display: grid;
+  flex: none;
+  grid-template-columns: auto 1fr;
+  gap: 2px 4px;
+  align-content: center;
+  align-items: center;
+  padding-left: 10px;
+}
+.barre-fil-capsule[data-palier~='3']:not([data-palier~='6']) .est-lieu.est-double {
+  padding-bottom: 8px;
+}
+.barre-fil-capsule[data-palier~='3']:not([data-palier~='6']) .est-lieu.est-double::before,
+.barre-fil-capsule[data-palier~='3'] .est-consommation.est-double::before {
+  content: '';
+  position: absolute;
+  top: 11px;
+  bottom: 11px;
+  left: 0;
+  width: 1px;
+  background: var(--line);
+}
+.barre-fil-capsule[data-palier~='3']:not([data-palier~='6']) .est-lieu.est-double > .barre-fil-info,
+.barre-fil-capsule[data-palier~='3'] .est-consommation.est-double > .est-depense {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  padding: 0;
+}
+.barre-fil-capsule[data-palier~='3']:not([data-palier~='6']) .est-lieu.est-double > .est-branche {
+  grid-row: 1;
+  font-size: var(--barre-etiquette);
+  line-height: 1.2;
+}
+.barre-fil-capsule[data-palier~='3']:not([data-palier~='6'])
+  .est-lieu.est-double
+  > .est-branche
+  > .barre-fil-valeur {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-dim);
+  font-weight: 400;
+}
+.barre-fil-capsule[data-palier~='3']:not([data-palier~='6'])
+  .est-lieu.est-double
+  > .est-branche
+  svg {
+  display: block;
+  flex: none;
+  width: 11px;
+  height: 11px;
+}
+.barre-fil-capsule[data-palier~='3']:not([data-palier~='6'])
+  .est-lieu.est-double
+  > .barre-fil-info
+  > small,
+.barre-fil-capsule[data-palier~='3']:not([data-palier~='6'])
+  .est-lieu.est-double
+  > .barre-fil-info::before,
+.barre-fil-capsule[data-palier~='3'] .est-consommation.est-double > .barre-fil-info::before,
+.barre-fil-capsule[data-palier~='3'] .est-consommation.est-double > .est-depense > small {
+  display: none;
+}
+.barre-fil-capsule[data-palier~='3'] .est-consommation.est-double > .est-contexte {
+  display: contents;
+  font-size: var(--barre-etiquette);
+}
+.barre-fil-capsule[data-palier~='3']
+  .est-consommation.est-double
+  .barre-fil-contexte
+  > .barre-fil-valeur {
+  position: relative;
+  font-size: var(--barre-etiquette);
+  line-height: 1.2;
+}
+.barre-fil-capsule[data-palier~='3'] .est-consommation.est-double .barre-fil-jauge {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  margin-bottom: 0;
+}
+.barre-fil-capsule[data-palier~='4'] {
+  --barre-valeur: 12.5px;
+  --barre-etiquette: 11px;
+  --barre-largeur-max: 120px;
+  gap: 5px;
+  padding: 0 7px 0 11px;
+}
+.barre-fil-capsule[data-palier~='4'] .barre-fil-info:not(.est-fil),
+.barre-fil-capsule[data-palier~='4'] .barre-fil-duo {
+  padding-left: 7px;
+}
+.barre-fil-capsule[data-palier~='4'] .barre-fil-duo > .barre-fil-info {
+  padding-left: 0;
+}
+.barre-fil-capsule[data-palier~='4'] .barre-fil-tete {
+  min-width: 118px;
+}
+.barre-fil-capsule[data-palier~='4'] .barre-fil-titre {
+  font-size: 14px;
+}
+/* Deux boutons l'un sur l'autre, Détails à côté. */
+.barre-fil-capsule[data-palier~='4'] .barre-fil-boutons {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0 1px;
+}
+.barre-fil-capsule[data-palier~='4'] .barre-fil-bouton {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+}
+.barre-fil-capsule[data-palier~='4'] .barre-fil-bouton.workflow-toggle {
+  grid-row: 1 / 3;
+  grid-column: 2;
+}
+.barre-fil-capsule[data-palier~='7'] .barre-fil-tete {
+  min-width: 82px;
+}
+
+/* « +N » : la place ne suffit plus pour tout lire sur une ligne. Les mêmes infos, réglables, s'ouvrent
+   dessous : ce sont les groupes de la barre, posés autrement. */
+.barre-fil-capsule[data-palier~='5'] .barre-fil-plus {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.barre-fil-capsule[data-palier$='5'] .barre-fil-reste.est-cran-5,
+.barre-fil-capsule[data-palier$='6'] .barre-fil-reste.est-cran-6,
+.barre-fil-capsule[data-palier$='7'] .barre-fil-reste.est-cran-7 {
+  --barre-valeur: 13.5px;
+  --barre-etiquette: 12.5px;
+  --barre-largeur-max: 260px;
+  display: none;
+  flex-direction: column;
+  min-width: min(260px, anchor-size(width));
+  padding: 8px 16px;
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
+  border-radius: var(--container-radius-panel);
+  background: rgb(from var(--bg-0) r g b / 1);
+  box-shadow: 0 14px 34px rgba(var(--ombre-rgb), 0.45);
+}
+.barre-fil-capsule[data-reste][data-palier$='5'] .barre-fil-reste.est-cran-5,
+.barre-fil-capsule[data-reste][data-palier$='6'] .barre-fil-reste.est-cran-6,
+.barre-fil-capsule[data-reste][data-palier$='7'] .barre-fil-reste.est-cran-7 {
+  display: flex;
+}
+.barre-fil-capsule[data-palier$='5'] .est-cran-5 .barre-fil-info,
+.barre-fil-capsule[data-palier$='6'] .est-cran-6 .barre-fil-info,
+.barre-fil-capsule[data-palier$='7'] .est-cran-7 .barre-fil-info {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 36px;
+  padding: 0;
+}
+.barre-fil-capsule[data-palier$='5'] .est-cran-5 .barre-fil-info > small,
+.barre-fil-capsule[data-palier$='6'] .est-cran-6 .barre-fil-info > small,
+.barre-fil-capsule[data-palier$='7'] .est-cran-7 .barre-fil-info > small {
+  margin-right: auto;
+}
+.barre-fil-capsule[data-palier$='5'] .est-cran-5 .barre-fil-info::before,
+.barre-fil-capsule[data-palier$='6'] .est-cran-6 .barre-fil-info::before,
+.barre-fil-capsule[data-palier$='7'] .est-cran-7 .barre-fil-info::before {
+  display: none;
+}
+.barre-fil-capsule[data-palier$='7'] .est-cran-7 .barre-fil-crans {
+  align-self: center;
+  margin: 0;
+}

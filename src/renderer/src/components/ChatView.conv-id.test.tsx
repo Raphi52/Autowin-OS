@@ -76,7 +76,6 @@ describe('ChatView — l’en-tête nomme la conversation qu’on regarde', () =
     await harness.click('.composer-send')
 
     const pastille = harness.container.querySelector('[data-testid="chat-runtime-conv"]')
-    expect(pastille?.classList.contains('is-busy')).toBe(true)
     expect(pastille?.textContent).toBe('conv-42')
   })
 })

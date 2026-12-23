@@ -31,7 +31,7 @@ const panneauNavigateur = (c: Element): Element | null =>
   c.querySelector('[data-testid="navigateur-panneau"]')
 /** Le chiffre rouge sous l'icône écran ; `null` sans pastille. */
 const chiffreBureaux = (c: Element): string | null =>
-  c.querySelector('[data-testid="chat-bureaux-toggle"] [data-testid="bouton-creux-pastille"]')
+  c.querySelector('[data-testid="chat-bureaux-toggle"] [data-testid="barre-fil-bouton-pastille"]')
     ?.textContent ?? null
 
 function navigateurFactice(): Record<string, unknown> {
@@ -141,7 +141,7 @@ describe('ChatView — panneau des Bureaux cachés', () => {
 
   it('le bouton est juste après le globe, avant Détails, et ouvre puis ferme le panneau', async () => {
     const c = await monter()
-    const boutons = [...c.querySelectorAll('.chat-head-actions button')]
+    const boutons = [...c.querySelectorAll('.barre-fil-boutons button')]
     const rang = boutons.findIndex(
       (b) => b.getAttribute('data-testid') === 'chat-navigateur-toggle'
     )

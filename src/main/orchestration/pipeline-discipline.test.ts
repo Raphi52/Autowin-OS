@@ -218,6 +218,8 @@ describe('discipline de pipeline canonique', () => {
     // `--choisir <selecteur> --valeur <v>` (classe le 2026-10-22) : choisir une
     //   valeur dans N'IMPORTE QUELLE liste <select> — le meme mur que `--theme` : le menu natif
     //   s'ouvre hors de la page, aucun clic n'y choisit. Il ouvre une preuve : contrat.
+    // `--largeurs <liste> --mesurer <selecteur>` : « tient sur une ligne a toutes les largeurs » ne se
+    //   prouve sur aucune capture seule ; `--largeur` relance l'app entiere a chaque taille. Contrat.
     const CONTRAT_DE_PREUVE = [
       '--attendre',
       '--choisir',
@@ -225,6 +227,8 @@ describe('discipline de pipeline canonique', () => {
       '--code-dev',
       '--css',
       '--largeur',
+      '--largeurs',
+      '--mesurer',
       '--motion',
       '--out',
       '--retraits',

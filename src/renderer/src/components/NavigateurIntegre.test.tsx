@@ -966,7 +966,7 @@ describe('ChatView — navigateur intégré', () => {
   /** Le chiffre rouge sous le globe ; `null` sans pastille. */
   const chiffre = (): string | null =>
     h!.container.querySelector(
-      '[data-testid="chat-navigateur-toggle"] [data-testid="bouton-creux-pastille"]'
+      '[data-testid="chat-navigateur-toggle"] [data-testid="barre-fil-bouton-pastille"]'
     )?.textContent ?? null
 
   // « Pareil pour les navigateurs ouverts » (2026-11-19) : plus d'ouverture toute seule.

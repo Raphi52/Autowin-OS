@@ -441,35 +441,6 @@
   color: #ffffff;
 }
 
-.cosmic-outline .chat-runtime-state.is-busy {
-  color: #ffffff;
-}
-
-/* Un clic copie l'identifiant (ChatView) : la main le dit, la couleur « réussi » confirme 1,5 s. */
-.cosmic-outline .chat-runtime-state.is-copiable {
-  cursor: pointer;
-}
-
-.cosmic-outline .chat-runtime-state.is-copiable:hover {
-  text-decoration: underline;
-}
-
-.cosmic-outline .chat-runtime-state.is-copie {
-  color: var(--ok);
-}
-
-/*
-  L'ICONE DE BRANCHE ET SON NOM SUR LA MEME LIGNE.
-
-  Le svg est un element inline : pose sur la ligne de base, il faisait descendre le texte
-  « main » sous le reste de la barre. En inline-flex centre, les deux se calent au milieu.
-*/
-.cosmic-outline .chat-runtime [data-testid='chat-git-branch'] {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
 /* ESPACEMENT VERTICAL RESSERRE (2026-10-11 : « ya trop d'espacement vertical entre les
    differents elements du chat ca fait scroller pour rien »). Mesure avant : 34 px entre deux
    messages, 38 px au-dessus du premier, 9-10 px entre les elements d'un message. */

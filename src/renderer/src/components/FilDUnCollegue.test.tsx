@@ -193,7 +193,7 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
     expect(fil.className).toContain('chat')
     const css = readFileSync(join(__dirname, 'ChatView.css'), 'utf8')
     expect(css).toMatch(
-      /\.chat-layout:has\(> \.fil-collegue\) > \.chat:not\(\.fil-collegue\)[^{]*\{\s*display: none;/
+      /\.chat-layout:has\(> \.fil-collegue\) > \.fil-colonne[^{]*\{\s*display: none;/
     )
     // Mon en-tête : le titre, puis la ligne du modèle, où se lisent le collègue, son fil, son projet.
     const tete = fil.querySelector(':scope > header.chat-head') as HTMLElement
@@ -307,8 +307,8 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
       const affichage = (el: Element | null | undefined): string =>
         getComputedStyle(el as Element).display
       const fil = parId(h.container, 'fil-collegue')
-      const maConversation = [...disposition.children].find(
-        (el) => el.classList.contains('chat') && !el.classList.contains('fil-collegue')
+      const maConversation = [...disposition.children].find((el) =>
+        el.classList.contains('fil-colonne')
       )
       // Les panneaux de MA conversation, avec les classes que posent NavigateurIntegre.tsx,
       // HdeskGestionView.tsx et WorkflowsPanel.tsx.

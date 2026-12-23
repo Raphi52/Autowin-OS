@@ -12,6 +12,9 @@
  *           [--largeur 760] [--theme <id>] [--clair] [--out <planche.html>] [--sans-apercu]
  *   - `--theme <id>` et `--clair` : transmis tels quels à html-interactif-apercu.mjs pour relire les
  *     six maquettes en grand dans les thèmes sombre et clair réels de l'application ;
+ *   - `--vivant 600,1800` : JOUE le code des maquettes (`scene3d`), que la planche ordinaire laisse de
+ *     côté, et capture chaque proposition à ces instants (draft-planche-vivante.mjs) ;
+ *   - `--exige "conv-3075|30,99 $"` (avec `--vivant`) : ces textes doivent se lire sans aucun geste ;
  *   - `--instants` : liste de millisecondes (ex. `900,2100`) pour figer les animations CSS à ces instants précis
  *     (`document.getAnimations()`), une page par (état, instant) — pour relire impact et état final d'un /draft animé ;
  *   - UNE PAGE PAR ÉTAT dès qu'il y en a plusieurs (`<planche>-<état>.html`, une capture chacune, listées
@@ -27,29 +30,30 @@
  *     à la largeur demandée, et le chemin de la capture à LIRE est rendu dans le JSON.
  *   Le verdict de l'aperçu (débordement, fond opaque…) est rapporté dans `defauts` et `codeApercu`.
  * Codes : 0 = planche écrite (et capturée) ; 2 = usage ou JSON invalide ; 1 = aperçu en échec technique
- *   ou page vide.
+ *   ou page vide ; 3 = un texte de `--exige` ne se lit pas sans geste.
  */
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { relireVivant } from './draft-planche-vivante.mjs'
 
 const echapper = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 /** Valide l'option `--instants` (millisecondes ≥ 0 séparées par des virgules). */
-export function lireInstants(brut) {
+export function lireInstants(brut, option = '--instants') {
   if (brut === undefined) return { ok: true, instants: [] }
   const morceaux = String(brut)
     .split(',')
     .map((s) => s.trim())
     .filter((s) => s.length > 0)
   if (!morceaux.length)
-    return { ok: false, raison: '« --instants » : liste de millisecondes ≥ 0 attendue, ex. 900,2100' }
+    return { ok: false, raison: `« ${option} » : liste de millisecondes ≥ 0 attendue, ex. 900,2100` }
   const instants = []
   for (const m of morceaux) {
     const n = Number(m)
     if (!Number.isFinite(n) || n < 0)
-      return { ok: false, raison: `« --instants » : valeur « ${m} » invalide (millisecondes ≥ 0 attendues)` }
+      return { ok: false, raison: `« ${option} » : valeur « ${m} » invalide (millisecondes ≥ 0 attendues)` }
     instants.push(n)
   }
   return { ok: true, instants }
@@ -128,8 +132,8 @@ export function argsApercu(apercu, fichierPlanche, dossier, { largeur = '760', t
   ]
 }
 
-function principal(args) {
-  const optionsAvecValeur = new Set(['--etats', '--instants', '--largeur', '--out', '--theme'])
+async function principal(args) {
+  const optionsAvecValeur = new Set(['--etats', '--instants', '--largeur', '--out', '--theme', '--vivant', '--exige'])
   let fichier
   for (let i = 0; i < args.length; i++) {
     if (optionsAvecValeur.has(args[i])) {
@@ -147,7 +151,7 @@ function principal(args) {
   }
   if (!fichier) {
     console.log(
-      'usage : node scripts/draft-planche.mjs <propositions.json> [--etats a,b] [--instants 900,2100] [--une-page] [--largeur 760] [--theme <id>] [--clair] [--out x.html] [--sans-apercu]'
+      'usage : node scripts/draft-planche.mjs <propositions.json> [--etats a,b] [--instants 900,2100] [--vivant 600,1800 [--exige "a|b"]] [--une-page] [--largeur 760] [--theme <id>] [--clair] [--out x.html] [--sans-apercu]'
     )
     return 2
   }
@@ -169,6 +173,23 @@ function principal(args) {
     return 2
   }
   const sortie = resolve(option('--out') ?? fichier.replace(/\.json$/i, '') + '-planche.html')
+  if (args.includes('--vivant')) {
+    const vivant = lireInstants(option('--vivant') ?? '', '--vivant')
+    if (!vivant.ok) {
+      console.log(vivant.raison)
+      return 2
+    }
+    const releve = await relireVivant(spec, {
+      etats,
+      instants: vivant.instants,
+      largeur: Number(option('--largeur') ?? 860),
+      dossier: dirname(sortie),
+      exige: (option('--exige') ?? '').split('|').filter((t) => t.trim())
+    })
+    const code = releve.erreurs.length ? 1 : releve.manquants.length ? 3 : 0
+    console.log(JSON.stringify({ ok: !code, etats, instants: vivant.instants, ...releve }, null, 2))
+    return code
+  }
   const pages = pagesParEtat(sortie, etats, args.includes('--une-page'), instantsLu.instants).map((page) => {
     writeFileSync(page.fichier, planche(spec, page.etats, page.instant))
     return page.instant === undefined
@@ -227,4 +248,4 @@ function principal(args) {
   return 0
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = principal(process.argv.slice(2))
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await principal(process.argv.slice(2))

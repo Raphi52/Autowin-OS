@@ -37,15 +37,6 @@ describe('chat message image attachments', () => {
   })
 })
 
-describe('chat top bar surface', () => {
-  it('uses the page surface through a transparent header while keeping its separator', () => {
-    const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
-    expect(css).toMatch(
-      /\.cosmic-outline \.chat-head\s*{[^}]*border-bottom:\s*1px solid rgba\(212, 225, 239, 0\.18\)[^}]*background:\s*transparent/s
-    )
-  })
-})
-
 describe('workflow sidebar header', () => {
   /**
    * L'en-tete ne porte NI titre NI rangee de pilules : depuis le 2026-09-01 elle porte les trois
@@ -80,13 +71,12 @@ describe('workflow sidebar header', () => {
 
 describe('workflow header toggle', () => {
   /*
-   * DÉTAILS PREND LE LOOK DE LA MINI-ADRESSE (2026-10-30 : « le bouton détail met lui le
-   * meme look »). Il quitte la capsule Raisonnement / Actions et porte la classe de son
-   * voisin, pour que les deux ne puissent pas diverger. Entrées qui doivent faire échouer : la
-   * capsule qui revient, une classe propre à un seul des deux boutons, ou une règle de thème qui
-   * repeint Détails (le chanfrein lui donnait une autre silhouette).
+   * DÉTAILS A LE LOOK DE SES VOISINS (2026-10-30 : « le bouton détail met lui le meme look ») : les
+   * boutons de la barre du haut portent la même classe, pour qu'ils ne puissent pas diverger. Entrées
+   * qui doivent faire échouer : la capsule qui revient, une classe propre à un seul, ou une règle de
+   * thème qui repeint Détails.
    */
-  it('dessine Détails et la Mini-adresse avec la même classe, sans capsule', () => {
+  it('dessine Détails et ses voisins avec la même classe, sans capsule', () => {
     const lireCss = (chemin: string): string =>
       readFileSync(new URL(chemin, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     const source = lireSourceDuChatView()
@@ -95,11 +85,9 @@ describe('workflow header toggle', () => {
     expect(source).toContain('<BoutonDetails')
     expect(source).toContain('ouvert={showRuns}')
     expect(source).not.toContain('workflow-capsule')
-    expect(boutons).toContain('className="bouton-creux"')
-    expect(boutons).toContain('className="bouton-creux workflow-toggle"')
-    expect(boutons.match(/className="bouton-creux-texte"/g)).toHaveLength(2)
-    // Le libellé passe par la table des textes depuis la traduction anglaise : sa clé
-    // `entete.details` porte « Détails » en français (textes-ecrans/chat-fil.ts).
+    expect(boutons.match(/className="barre-fil-bouton"/g)).toHaveLength(2)
+    expect(boutons).toContain('className="barre-fil-bouton workflow-toggle"')
+    // Le libellé passe par la table des textes : sa clé `entete.details` porte « Détails » en français.
     expect(source).toContain("libelle={texteFil('entete.details')}")
 
     expect(lireCss('./ChatView.css')).not.toContain('.workflow-capsule')
@@ -114,20 +102,11 @@ describe('workflow header toggle', () => {
     }
   })
 
-  it('le clavier allume Détails comme la Mini-adresse : aucun anneau propre', () => {
-    const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
-    expect(css).not.toContain('.workflow-toggle:focus-visible')
-  })
-
   /*
-   * LA FLÈCHE DE DÉTAILS POINTE À GAUCHE PANNEAU OUVERT (2026-10-10 : « la fleche doit
-   * pointer vers la gauche pas vers le haut quand le paneau est ouvert »). Le panneau s'ouvre sur le
-   * côté : fermé, la flèche pointe à droite (-45deg) ; ouvert, à gauche (135deg). Les capsules
-   * Raisonnement / Actions, qui se déplient vers le bas, gardent leur flèche vers le haut (-135deg).
-   * Entrées qui doivent faire échouer : la règle propre à Détails absente, ou la rotation commune
-   * changée pour toutes les capsules.
+   * Les capsules Raisonnement / Actions se déplient vers le bas : ouvertes, leur flèche pointe vers le
+   * haut (-135deg) ; fermées, vers la droite (-45deg).
    */
-  it('fait pointer la flèche de Détails à gauche quand le panneau est ouvert', () => {
+  it('tourne la flèche des capsules à l’ouverture', () => {
     const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8').replace(
       /\/\*[\s\S]*?\*\//g,
       ''
@@ -136,9 +115,9 @@ describe('workflow header toggle', () => {
       const echappe = selecteur.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       return css.match(new RegExp(`(?:^|})\\s*${echappe}\\s*\\{[^}]*transform:\\s*([^;]+);`))?.[1]
     }
-    expect(rotation('.workflow-toggle::after')).toBe('rotate(-45deg)')
-    expect(rotation(".workflow-toggle[aria-pressed='true']::after")).toBe('rotate(135deg)')
-    expect(rotation('.thinking-block[open] > summary .thinking-capsule::after')).toBe('rotate(-135deg)')
+    expect(rotation('.thinking-block[open] > summary .thinking-capsule::after')).toBe(
+      'rotate(-135deg)'
+    )
     expect(rotation('.thinking-block > summary .thinking-capsule::after')).toBe('rotate(-45deg)')
   })
 })
@@ -165,7 +144,9 @@ describe('minimal conversation status lights', () => {
     const tsx = lireSourceDuChatView()
     expect(tsx).toMatch(/conversationState\.key === 'running' \? \(\s*<Spinner/s)
     expect(theme).toMatch(/\.aw-atom__rot\s*\{[^}]*animation:\s*aw-atom-spin/s)
-    expect(css).toMatch(/\.conversation-state\.is-failed\s*{[^}]*color:\s*var\(--chat-etat-echec\)/s)
+    expect(css).toMatch(
+      /\.conversation-state\.is-failed\s*{[^}]*color:\s*var\(--chat-etat-echec\)/s
+    )
     expect(css).toMatch(
       /\.conversation-state\.is-interrupted\s*{[^}]*color:\s*var\(--chat-etat-interrompu\)/s
     )
@@ -267,12 +248,17 @@ describe('vignette de pièce jointe du champ de saisie — bordure et croix blan
   it('peint la bordure et la croix en blanc, sans repeinte par les thèmes Nébuleuse', () => {
     const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
     const chip = css.match(/\n\.attachment-chip\s*{([^}]*)}/s)?.[1]
-    const croix = css.match(/\.attachment-chip > button:not\(\.attachment-thumb-button\)\s*{([^}]*)}/s)?.[1]
+    const croix = css.match(
+      /\.attachment-chip > button:not\(\.attachment-thumb-button\)\s*{([^}]*)}/s
+    )?.[1]
 
     expect(chip).toMatch(/border:\s*1px solid #ffffff/)
     expect(croix).toMatch(/color:\s*#ffffff/)
     for (const theme of ['nebuleuse-verre']) {
-      const couche = readFileSync(new URL(`../assets/theme-${theme}.genere.css`, import.meta.url), 'utf8')
+      const couche = readFileSync(
+        new URL(`../assets/theme-${theme}.genere.css`, import.meta.url),
+        'utf8'
+      )
       const regle = couche.match(/\.attachment-chip\s*{([^}]*)}/s)?.[1] ?? ''
       expect(regle, `${theme} repeint la bordure`).not.toMatch(/border/)
     }

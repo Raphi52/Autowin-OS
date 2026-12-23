@@ -44,11 +44,8 @@ describe('ChatView — la perle de l’en-tête suit l’état de la conversatio
     )
     await harness.click('.conv-pick')
 
-    // L'ancienne boule a disparu.
-    expect(harness.container.querySelector('.chat-head-signal')).toBeNull()
-
-    // La case est le PREMIER element de la ligne d'infos, et porte l'etat « à jour ».
-    const ligne = harness.container.querySelector('[data-testid="chat-runtime-identity"]')
+    // La case est le PREMIER element de la barre, devant le titre, et porte l'etat « à jour ».
+    const ligne = harness.container.querySelector('.barre-fil-tete')
     const caseEtat = ligne?.firstElementChild
     expect(caseEtat?.getAttribute('data-testid')).toBe('chat-runtime-etat')
     expect(caseEtat?.classList.contains('conv-state-slot')).toBe(true)

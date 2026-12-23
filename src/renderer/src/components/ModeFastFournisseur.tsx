@@ -11,6 +11,7 @@ import type { ModeleDuFil } from './chat-view-outils'
 import type { OrchestratorAccounts } from './OrchestratorModelSelector'
 import { STATUTS_BLOQUANTS } from './statuts-fournisseur'
 import { useClampDansFenetre } from './useClampDansFenetre'
+import { ancreSousLaBarre } from './barre-sur-une-ligne'
 
 function autorise(modele: RuntimeModel, statut: ProviderStatus): boolean {
   // Le catalogue vérifie ensemble le compte actif, le modèle et la voie d'appel.
@@ -146,7 +147,7 @@ export function ModeFastDuFil({
     return (
       <button
         type="button"
-        className="chat-vitesse"
+        className="barre-fil-valeur chat-vitesse"
         disabled
         title={t('entete.vitesseIndisponible')}
       >
@@ -200,7 +201,7 @@ function VitesseDuFil({
       <button
         ref={bouton}
         type="button"
-        className="chat-vitesse"
+        className="barre-fil-valeur chat-vitesse"
         data-fast={status.fastMode === true}
         title={titre}
         aria-label={titre + ' · ' + vitesse}
@@ -208,8 +209,7 @@ function VitesseDuFil({
         aria-haspopup="dialog"
         aria-controls={ancre ? id : undefined}
         onClick={(event) => {
-          const { left, bottom } = event.currentTarget.getBoundingClientRect()
-          setAncre(ancre ? null : { left, top: bottom + 6 })
+          setAncre(ancre ? null : ancreSousLaBarre(event.currentTarget))
         }}
       >
         {vitesse}

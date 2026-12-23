@@ -124,7 +124,7 @@ describe('BoutonBureauxCaches', () => {
   // « Un petit 1 rouge sous l'icône » (2026-11-19) : le compte des bureaux pas encore regardés.
   it('bureaux pas encore regardés : le chiffre sous l’icône, en toutes lettres dans son nom', async () => {
     const bouton = await monter(false, vi.fn(), 2)
-    const pastille = bouton.querySelector('[data-testid="bouton-creux-pastille"]')
+    const pastille = bouton.querySelector('[data-testid="barre-fil-bouton-pastille"]')
     expect(pastille?.textContent).toBe('2')
     expect(pastille?.getAttribute('aria-hidden')).toBe('true')
     expect(bouton.getAttribute('aria-label')).toBe(
@@ -134,12 +134,14 @@ describe('BoutonBureauxCaches', () => {
 
   it('au-delà de 9, la pastille garde sa taille : « 9+ »', async () => {
     const bouton = await monter(false, vi.fn(), 12)
-    expect(bouton.querySelector('[data-testid="bouton-creux-pastille"]')?.textContent).toBe('9+')
+    expect(bouton.querySelector('[data-testid="barre-fil-bouton-pastille"]')?.textContent).toBe(
+      '9+'
+    )
   })
 
   it('est le même bouton creux que son voisin, réduit à son icône', async () => {
     const bouton = await monter(false)
-    expect(bouton.classList.contains('bouton-creux')).toBe(true)
+    expect(bouton.classList.contains('barre-fil-bouton')).toBe(true)
     expect(bouton.querySelector('svg')).not.toBeNull()
     expect(bouton.textContent).toBe('')
     expect(bouton.getAttribute('aria-pressed')).toBe('false')
@@ -305,135 +307,51 @@ describe('BoutonNavigateur', () => {
     expect(site()).toBeNull()
   })
 
-  // Mesuré dans l'app : panneau ouvert, le site faisait déborder l'en-tête de 37 px à
-  // 1280 px de large et poussait le bouton sous le panneau à 1180 px.
-  describe('quand l’en-tête manque de place', () => {
-    let observateurs: { cible: Element | null; deconnecte: boolean }[]
-    let rappels: ((entrees: { contentRect: { width: number } }[]) => void)[]
-
-    beforeEach(() => {
-      observateurs = []
-      rappels = []
-      vi.stubGlobal(
-        'ResizeObserver',
-        class {
-          private trace = { cible: null as Element | null, deconnecte: false }
-          constructor(rappel: (entrees: { contentRect: { width: number } }[]) => void) {
-            rappels.push(rappel)
-            observateurs.push(this.trace)
-          }
-          observe(cible: Element): void {
-            this.trace.cible = cible
-          }
-          disconnect(): void {
-            this.trace.deconnecte = true
-          }
-        }
-      )
-      // Le bouton vit dans l'en-tête du fil : c'est cette largeur-là qui décide.
-      const entete = document.createElement('div')
-      entete.className = 'chat-head'
-      document.body.appendChild(entete)
-      entete.appendChild(conteneur)
-    })
-
-    afterEach(() => {
-      conteneur.parentElement?.remove()
-      vi.unstubAllGlobals()
-    })
-
-    const mesurer = (width: number): Promise<void> =>
-      act(async () => rappels.forEach((rappel) => rappel([{ contentRect: { width } }])))
-
-    async function monterAvecSite(): Promise<void> {
-      poserApi(
-        simulerApi({
-          A: etatDe('A', {
-            onglets: [onglet('o1', 'https://exemple.fr/page')],
-            ongletActif: 'o1'
-          })
-        }).api
-      )
-      await monter()
-    }
-
-    it('observe la largeur de l’en-tête du fil', async () => {
-      await monterAvecSite()
-      expect(observateurs[0].cible).toBe(conteneur.parentElement)
-    })
-
-    it('trop étroit : retour au globe, l’adresse reste dans l’infobulle et pour le lecteur d’écran', async () => {
-      await monterAvecSite()
-      await mesurer(481)
-      expect(site()).toBeNull()
-      expect(bouton().title).toContain('https://exemple.fr/page')
-      expect(bouton().getAttribute('aria-label')).toContain('exemple.fr')
-    })
-
-    it('le site revient dès que la place revient, seuil compris', async () => {
-      await monterAvecSite()
-      await mesurer(300)
-      await mesurer(482)
-      expect(site()).toBe('exemple.fr')
-    })
-
-    it('se débranche au démontage', async () => {
-      await monterAvecSite()
-      await act(async () => racine?.unmount())
-      racine = null
-      expect(observateurs[0].deconnecte).toBe(true)
-    })
-
-    describe('Détails', () => {
-      async function monterDetails(props: Partial<PropsBoutonDetails> = {}): Promise<void> {
-        const complet: PropsBoutonDetails = {
-          ouvert: false,
-          libelle: 'Détails',
-          titre: 'Panneau de détails',
-          runsOuverts: 0,
-          onBasculer: () => undefined,
-          ...props
-        }
-        await act(async () => {
-          racine ??= createRoot(conteneur)
-          racine.render(createElement(BoutonDetails, complet))
-        })
+  describe('Détails', () => {
+    async function monterDetails(props: Partial<PropsBoutonDetails> = {}): Promise<void> {
+      const complet: PropsBoutonDetails = {
+        ouvert: false,
+        libelle: 'Détails',
+        titre: 'Panneau de détails',
+        runsOuverts: 0,
+        onBasculer: () => undefined,
+        ...props
       }
-      const details = (): HTMLButtonElement =>
-        conteneur.querySelector('.workflow-toggle') as HTMLButtonElement
-      const libelle = (): string | null =>
-        details().querySelector('.bouton-creux-texte')?.textContent ?? null
-
-      it('porte la classe de la Mini-adresse et dit s’il est ouvert', async () => {
-        await monterDetails({ ouvert: true })
-        expect(details().classList.contains('bouton-creux')).toBe(true)
-        expect(details().getAttribute('aria-pressed')).toBe('true')
-        expect(libelle()).toBe('Détails')
+      await act(async () => {
+        racine ??= createRoot(conteneur)
+        racine.render(createElement(BoutonDetails, complet))
       })
+    }
+    const details = (): HTMLButtonElement =>
+      conteneur.querySelector('.workflow-toggle') as HTMLButtonElement
+    const libelle = (): string | null =>
+      details().querySelector('.barre-fil-libelle')?.textContent ?? null
 
-      it('le clic bascule le panneau', async () => {
-        const onBasculer = vi.fn()
-        await monterDetails({ onBasculer })
-        await act(async () => details().click())
-        expect(onBasculer).toHaveBeenCalledOnce()
-      })
+    it('porte la classe de la Mini-adresse et dit s’il est ouvert', async () => {
+      await monterDetails({ ouvert: true })
+      expect(details().classList.contains('barre-fil-bouton')).toBe(true)
+      expect(details().getAttribute('aria-pressed')).toBe('true')
+      expect(libelle()).toBe('Détails')
+    })
 
-      // Mesuré dans l'app : de 92 à 103 px en passant au creux, l'en-tête débordait de
-      // nouveau à 1180 px de large, panneau ouvert.
-      it('cède son libellé quand l’en-tête est trop étroit, et le reprend avec la place', async () => {
-        await monterDetails({ runsOuverts: 2 })
-        await mesurer(210)
-        expect(libelle()).toBeNull()
-        expect(details().getAttribute('aria-label')).toBe('Détails, 2 open')
-        expect(details().textContent).toContain('2 open')
-        await mesurer(211)
-        expect(libelle()).toBe('Détails')
-      })
+    it('le clic bascule le panneau', async () => {
+      const onBasculer = vi.fn()
+      await monterDetails({ onBasculer })
+      await act(async () => details().click())
+      expect(onBasculer).toHaveBeenCalledOnce()
+    })
 
-      it('sans run ouvert, aucun compteur', async () => {
-        await monterDetails()
-        expect(details().textContent).toBe('Détails')
-      })
+    // Le libellé se masque dans la feuille quand la barre se resserre (BarreDuFil.css) : le nom du
+    // bouton, lui, ne dépend pas de la place.
+    it('garde son nom et son compteur quel que soit l’affichage', async () => {
+      await monterDetails({ runsOuverts: 2 })
+      expect(details().getAttribute('aria-label')).toBe('Détails, 2 open')
+      expect(details().querySelector('.thinking-duree')?.textContent).toBe('2 open')
+    })
+
+    it('sans run ouvert, aucun compteur', async () => {
+      await monterDetails()
+      expect(details().textContent).toBe('Détails')
     })
   })
 })

@@ -1,6 +1,6 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs tableaux-clair -- ne pas modifier a la main.
    Theme « Tableaux vivants », panneaux clairs : les couleurs ecrites en dur, remplacees par les jetons
-   `--tv-*` du fond choisi. 736 regles, 991 declarations. Voir genererTableaux. */
+   `--tv-*` du fond choisi. 733 regles, 986 declarations. Voir genererTableaux. */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='tableaux-clair'][data-base='clair'] .artifact-preview {
@@ -593,16 +593,6 @@
 }
 
 /* ---- src/renderer/src/components/ConversationCostIndicator.css ---- */
-:root[data-theme='tableaux-clair'][data-base='clair'] .conv-cost-btn {
-    color: var(--tv-second)
-}
-:root[data-theme='tableaux-clair'][data-base='clair'] .conv-cost-btn:hover {
-    color: var(--text, var(--tv-cyan))
-}
-:root[data-theme='tableaux-clair'][data-base='clair'] .conv-cost-btn.warn {
-    color: var(--warning, var(--tv-or));
-    border-color: var(--warning, var(--tv-or))
-}
 :root[data-theme='tableaux-clair'][data-base='clair'] .conv-cost-head {
     color: var(--text-muted, var(--tv-second))
 }
@@ -2568,7 +2558,6 @@
     --chat-conv-titre: var(--tv-texte);
     --chat-conv-separateur: var(--tv-or);
     --chat-liste-bouton: var(--tv-or);
-    --chat-bulle-texte: var(--tv-texte);
     --chat-tete-titre: var(--tv-texte);
     --chat-signal-rose: var(--tv-accent);
     --chat-signal-cyan: var(--tv-cyan);

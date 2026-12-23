@@ -131,7 +131,7 @@ describe('ChatView — une conv chef en vue chat s’affiche comme dans la mosa�
     expect(trouver('[data-testid="scm-chiffre-faits"]')?.textContent).toContain('1/3')
     // Le panneau reste celui du chat : ni fenêtre de mosaïque, ni saisie de mosaïque.
     expect(trouver('.chat-mosaic-window')).toBeNull()
-    expect(trouver('section.chat [data-testid="chat-runtime-identity"]')).not.toBeNull()
+    expect(trouver('.fil-colonne [data-testid="chat-runtime-identity"]')).not.toBeNull()
     expect(trouver('.chat-scroll')?.textContent).toContain('message du chef')
   })
 

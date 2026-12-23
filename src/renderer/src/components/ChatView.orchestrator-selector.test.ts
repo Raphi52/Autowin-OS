@@ -447,7 +447,7 @@ describe('selecteur orchestrateur Chat', () => {
     // Le sélecteur vit en TÊTE de conversation, ouvert vers le bas, avec onglet Sous-agents
     // et sans option « suivre le défaut de l'app » (`defaut`).
     const tete = source.slice(source.indexOf('data-testid="chat-runtime-identity"'))
-    const blocSelecteur = tete.slice(0, tete.indexOf('data-testid="chat-runtime-conv"'))
+    const blocSelecteur = tete.slice(0, tete.indexOf('data-testid="chat-effort"'))
     expect(blocSelecteur).toMatch(/<OrchestratorModelSelector[\s\S]*?ouverture="bas"/)
     expect(blocSelecteur).toContain('sousAgents={{')
     expect(blocSelecteur).not.toContain('defaut={')

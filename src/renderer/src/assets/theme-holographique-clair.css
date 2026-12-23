@@ -165,7 +165,6 @@
   --chat-conv-meta: #585276;
   --chat-conv-separateur: #113ca7;
   --chat-liste-bouton: #aa0e5d;
-  --chat-bulle-texte: #1c172b;
   --chat-fond-page: transparent;
   --chat-tete-kicker: #121018; /* titre en haut du fil — blanc, demande utilisateur (2026-10-10) */
   --chat-tete-titre: #121018;
@@ -596,6 +595,11 @@
   border-top-color: transparent;
   background: rgba(245, 244, 248, 0.86);
   box-shadow: var(--nv-filet-or), 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+/* La barre du haut du fil (BarreDuFil.css) : le satin des panneaux, `--surface-panel` est ici un voile. */
+:root[data-theme='holographique-clair'] .barre-fil-capsule {
+  background: var(--nv-holo-lisere) left top / 100% 3px no-repeat,
+    var(--nv-satin) fixed;
 }
 /* LE FIL S'ARRETE AU-DESSUS DE LA SAISIE : la mecanique est commune a tous les themes
    (cosmic-outline.css, `.cosmic-outline .chat`). Ici, seulement la PEINTURE : le panneau (encre,
@@ -1721,26 +1725,6 @@
 :root[data-theme='holographique-clair'] .chat-travail-non-publie button.chat-travail-non-publie__fermer:hover {
   border-color: transparent;
 }
-/* LA JAUGE DE CONTEXTE SOUS L'EN-TETE, BLANCHE SUR GRIS (2026-10-10 : « je veux pas
-   qu'elle soit doree, je veux qu'elle soit blanche sur gris, ca sera plus discret »). Elle etait en
-   or, puis jugee « trop orange ». ChatView.css la pose sur le filet du bas de
-   l'en-tete (`.chat-context-rule`) et ecrit le mot « contexte » au bout du remplissage. Ici :
-   3 px, l'epaisseur demandee pour la jauge ; un rail gris (voile a 16 %) ; un
-   remplissage BLANC uni, sans degrade ni or. Meme decoupe par clip-path que ChatView.css. */
-:root[data-theme='holographique-clair'] .chat-context-rule::after,
-:root[data-theme='holographique-clair'] .chat-context-rule::before {
-  top: 4px;
-  height: 3px;
-  border-radius: 2px;
-}
-:root[data-theme='holographique-clair'] .chat-context-rule::after {
-  background: rgba(255, 255, 255, 0.16);
-}
-:root[data-theme='holographique-clair'] .chat-context-rule::before {
-  background-image: none;
-  background-color: #ffffff;
-  opacity: 0.9;
-}
 /* CADRE-CHANFREIN:DEBUT -- cadre chanfrein platine. */
 /* CADRE CHANFREIN PLATINE, « COINS SEULS » (2026-10-10 : « /draft des Border de container
    styles », puis « j'adore le 3 » -- Chanfrein --, « Platine », et « coins seuls implemente » ;
@@ -2053,8 +2037,7 @@
    `::before`) : plus d'arrondi, et elle COMMENCE APRES LE PAN BLANC -- un masque de plus, avant
    l'evidement deja en place, efface ses 28 premiers pixels. Le pan reste visible comme sur la
    maquette, et la bande ne deborde plus dans le coin coupe. PAS de `clip-path` : celui du
-   remplissage porte l'occupation (ChatView.css, `inset(0 calc(100% - var(--context-fill)) 0 0)`,
-   avec sa transition). Une premiere version l'ecrasait par une forme a largeur minimale de 14 px :
+   remplissage porte l'occupation, avec sa transition. Une premiere version l'ecrasait par une forme a largeur minimale de 14 px :
    a 0 % d'occupation, la jauge montrait un point dore dans le coin (capture du 2026-10-10). */
 :root[data-theme='holographique-clair'] .cosmic-outline .chat > .composer[data-context-level]::after,
 :root[data-theme='holographique-clair'] .cosmic-outline .chat > .composer[data-context-level]::before {
@@ -2459,7 +2442,7 @@
    arrondi, les deux equerres claires du haut gauche et du bas droit se lisaient comme un bord blanc
    pose dans les coins. L'anneau ne garde que les cotes a 7 %, uniformes ; Details garde les siens.
    DETAILS QUITTE LE CHANFREIN (2026-10-30 : « le bouton détail met lui le meme look ») :
-   il prend le bouton creux de la Mini-adresse (BoutonCreux.css). Ses regles ont quitte ce bloc ; ce
+   il prend le bouton de la barre du haut (BarreDuFil.css). Ses regles ont quitte ce bloc ; ce
    qui en parle plus haut est l'historique. */
 :root[data-theme='holographique-clair'] .cosmic-outline .composer-input-row > .composer-send {
   --nv-bouton-rayon: 8px;
@@ -3806,11 +3789,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-/* Le cout du fil vit sur cette ligne et ouvre son detail SOUS lui, en position absolue : coupe par
-   la regle ci-dessus, ce detail etait invisible (Clic sur « 8,55 $ », aucun panneau). */
-:root[data-theme='holographique-clair'] .cosmic-outline .chat-runtime > .conv-cost {
-  overflow: visible;
 }
 :root[data-theme='holographique-clair'] .cosmic-outline .chat-runtime > span {
   font-family: var(--font);

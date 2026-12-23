@@ -122,8 +122,9 @@ await ev(`(() => {
   return 'ok'
 })()`)
 await sleep(900)
-// Le titre du fil se lit dans `.chat-head-kicker` : `.chat-conv-title` n'existe plus.
-const titreAffiche = await ev(`document.querySelector('.chat-head-kicker')?.textContent ?? null`)
+const titreAffiche = await ev(
+  `document.querySelector('[data-testid="chat-titre"]')?.textContent ?? null`
+)
 if (!/Nouvelle conversation|Sans titre/u.test(String(titreAffiche ?? '')))
   throw new Error(`fil neuf non affiché (titre affiché = ${titreAffiche})`)
 

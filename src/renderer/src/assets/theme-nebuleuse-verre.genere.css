@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs -- ne pas modifier a la main.
    Theme « Nebuleuse de verre » : couleurs ecrites en dur, transposees (or -> rose,
    cyan -> violet, rose -> rose du theme, noirs de fond -> encre violette, verts -> #00ff55).
-   528 regles, 729 declarations. Regenerer : node scripts/theme-nebuleuse-verre.mjs */
+   524 regles, 724 declarations. Regenerer : node scripts/theme-nebuleuse-verre.mjs */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='nebuleuse-verre'] .artifact-preview {
@@ -327,9 +327,6 @@
 :root[data-theme='nebuleuse-verre'] .cosmic-outline .composer {
     background: linear-gradient(180deg, rgba(10, 10, 10, 0.74), var(--chat-saisie-fond) 30%)
 }
-:root[data-theme='nebuleuse-verre'] .chat-context-rule-libelle {
-    background: rgb(10, 10, 10)
-}
 :root[data-theme='nebuleuse-verre'] .cosmic-outline .composer-send {
     border: 1px solid rgba(255, 53, 154, 0.55);
     background: rgba(191, 0, 96, 0.14)
@@ -408,9 +405,6 @@
 :root[data-theme='nebuleuse-verre'] .msg.user.is-orientation {
     border-left: 2px solid rgba(251, 91, 171, 0.55)
 }
-:root[data-theme='nebuleuse-verre'] .chat-context-rule-bulle {
-    background: rgba(10, 10, 10, 0.97)
-}
 :root[data-theme='nebuleuse-verre'] .composer-input-row > .composer-send, :root[data-theme='nebuleuse-verre'] .cosmic-outline .composer-input-row > .composer-send {
     border: 1px solid rgba(0, 255, 85, 0.85)
 }
@@ -439,13 +433,6 @@
 }
 
 /* ---- src/renderer/src/components/ConversationCostIndicator.css ---- */
-:root[data-theme='nebuleuse-verre'] .conv-cost-btn:hover {
-    color: var(--text, rgb(204, 197, 242))
-}
-:root[data-theme='nebuleuse-verre'] .conv-cost-btn.warn {
-    color: var(--warning, rgb(255, 144, 200));
-    border-color: var(--warning, rgb(255, 144, 200))
-}
 :root[data-theme='nebuleuse-verre'] .conv-cost-panel {
     background: rgb(10, 10, 10)
 }

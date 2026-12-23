@@ -28,7 +28,7 @@ export const TEXTES_FR = {
   'passage.retenir': 'Retiens ça',
   'passage.retenir.titre': 'Demander à l’agent de garder ce passage en mémoire',
 
-  // ChatContextRule.tsx
+  // ContexteDuFil.tsx
   'contexte.libelle': 'contexte',
 
   // ChatFindBar.tsx
@@ -602,12 +602,20 @@ export const TEXTES_FR = {
   'depot.titre': 'Dépose tes fichiers ici',
   'depot.detail': 'Ils seront joints au prochain message',
   'entete.nouvelle': 'Nouvelle conversation',
-  'entete.connexion': 'connexion…',
   'entete.compte.titre': 'Les tokens de cette conversation partent du compte {compte}.',
   'entete.compte.remplace':
     'Les tokens de cette conversation partent du compte {compte}, à la place de {remplace}.',
   'entete.modeleApplication': 'modèle de l’application',
-  'entete.sousAgents.rappel': 'sous-agents : {modele}',
+  'entete.etiquette.modele': 'modèle',
+  'entete.etiquette.effort': 'effort',
+  'entete.etiquette.vitesse': 'vitesse',
+  'entete.etiquette.sousAgents': 'sous-agents',
+  'entete.etiquette.dossier': 'dossier',
+  'entete.etiquette.branche': 'branche',
+  'entete.etiquette.compte': 'compte {fournisseur}',
+  'entete.etiquette.depense': 'dépense',
+  'entete.effortParDefaut': 'par défaut',
+  'entete.reste': '{n} infos de plus',
   'entete.sousAgents.titre': 'Sous-agents de cette conversation : {modele}. Cliquer pour modifier.',
   'entete.vitesseIndisponible':
     'Standard · Fast indisponible ou non vérifié pour ce compte et ce modèle',
@@ -721,7 +729,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'passage.retenir': 'Remember this',
   'passage.retenir.titre': 'Ask the agent to keep this passage in memory',
 
-  // ChatContextRule.tsx
+  // ContexteDuFil.tsx
   'contexte.libelle': 'context',
 
   // ChatFindBar.tsx
@@ -1286,12 +1294,20 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'depot.titre': 'Drop your files here',
   'depot.detail': 'They will be attached to the next message',
   'entete.nouvelle': 'New conversation',
-  'entete.connexion': 'connecting…',
   'entete.compte.titre': 'This conversation is using tokens from the {compte} account.',
   'entete.compte.remplace':
     'This conversation is using tokens from the {compte} account, in place of {remplace}.',
   'entete.modeleApplication': 'app model',
-  'entete.sousAgents.rappel': 'subagents: {modele}',
+  'entete.etiquette.modele': 'model',
+  'entete.etiquette.effort': 'effort',
+  'entete.etiquette.vitesse': 'speed',
+  'entete.etiquette.sousAgents': 'subagents',
+  'entete.etiquette.dossier': 'folder',
+  'entete.etiquette.branche': 'branch',
+  'entete.etiquette.compte': '{fournisseur} account',
+  'entete.etiquette.depense': 'spent',
+  'entete.effortParDefaut': 'default',
+  'entete.reste': '{n} more details',
   'entete.sousAgents.titre': 'Subagents for this conversation: {modele}. Click to change.',
   'entete.vitesseIndisponible':
     'Standard · Fast unavailable or unverified for this account and model',
@@ -1393,6 +1409,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
 /** Clé → raison pour laquelle son anglais reste identique au français. */
 export const IDENTIQUES_AU_FRANCAIS: Readonly<Partial<Record<keyof typeof TEXTES_FR, string>>> = {
   'council.effort': 'Le niveau de réflexion se nomme « Effort » dans les deux langues.',
+  'entete.etiquette.effort': 'Le niveau de réflexion se nomme « effort » dans les deux langues.',
   'pageReact.position': '« Page » : le même mot en anglais',
   'vue.age.minutes': '« min » : la même abréviation en anglais',
   'vue.age.heures': '« h » : la même abréviation en anglais'

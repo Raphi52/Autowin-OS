@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react'
 import type { CompteEnService } from '../../../shared/compte-en-service'
 import { texteFil } from './chat-view-outils'
 import { libelleFournisseur } from './provider-labels'
+import { InfoDuFil, TexteAmple } from './InfoDuFil'
 
 /** Ce qui peut changer le compte d'un fil : ses appels, et chaque bascule faite dans l'application. */
 const CHANGEMENTS_DE_COMPTE = new Set(['claudeAccounts', 'codexAccounts', 'agyAccounts'])
 
 /**
- * LE COMPTE DONT LES TOKENS DE CETTE CONVERSATION PARTENT, à côté du nom de son fournisseur.
+ * LE COMPTE DONT LES TOKENS DE CETTE CONVERSATION PARTENT, sous le nom de son fournisseur. Compte
+ * inconnu : le fournisseur seul, qu'aucune autre info de la barre ne dit.
  *
  * Le processus principal seul le connaît : un compte vide est remplacé en plein tour, et un lot suit le
  * compte de son chef. `choisi`, le compte Claude retenu pour ce fil, fait relire ; il ne s'affiche que
@@ -17,13 +19,16 @@ export function CompteDuFil({
   fil,
   fournisseur,
   choisi,
-  comptes
+  comptes,
+  cede
 }: {
   fil: string | null
   fournisseur: string
+  /** Le cran où l'info passe derrière « +N » (`InfoDuFil`). */
+  cede?: number
   choisi?: string
   comptes?: ReadonlyArray<{ id: string; displayName: string }>
-}): React.JSX.Element | null {
+}): React.JSX.Element {
   const [lu, setLu] = useState<{ cle: string; compte?: CompteEnService }>()
   const cle = JSON.stringify([fil, fournisseur])
 
@@ -57,15 +62,30 @@ export function CompteDuFil({
   const compte: CompteEnService | undefined = arme
     ? { fournisseur, compte: arme.id, nom: arme.displayName }
     : lecture
-  if (!compte) return null
+  const nomDuFournisseur = libelleFournisseur(fournisseur)
+  const info = (valeur: React.JSX.Element): React.JSX.Element => (
+    <InfoDuFil
+      nom="compte"
+      cede={cede}
+      etiquette={
+        <TexteAmple
+          ample={texteFil('entete.etiquette.compte', { fournisseur: nomDuFournisseur })}
+          serre={nomDuFournisseur}
+        />
+      }
+    >
+      {valeur}
+    </InfoDuFil>
+  )
+  if (!compte) return info(<b className="barre-fil-valeur">{nomDuFournisseur}</b>)
   const { remplace } = compte
   const nom =
     compte.fournisseur === fournisseur
       ? compte.nom
       : `${libelleFournisseur(compte.fournisseur)} ${compte.nom}`
-  return (
-    <span
-      className={`chat-runtime-compte${remplace ? ' est-un-relais' : ''}`}
+  return info(
+    <b
+      className={`barre-fil-valeur${remplace ? ' est-un-relais' : ''}`}
       data-testid="chat-runtime-compte"
       title={texteFil(remplace ? 'entete.compte.remplace' : 'entete.compte.titre', {
         compte: nom,
@@ -73,7 +93,8 @@ export function CompteDuFil({
       })}
     >
       {remplace && <span aria-hidden="true">⇄ </span>}
-      {nom}
-    </span>
+      {/* Une adresse perd son domaine quand la place manque : il reste dans l'infobulle. */}
+      <TexteAmple ample={nom} serre={nom.replace(/@.*/, '')} />
+    </b>
   )
 }

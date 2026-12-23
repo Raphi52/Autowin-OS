@@ -104,11 +104,6 @@
   color: var(--text-dim);
 }
 
-/* components/ConversationCostIndicator.css */
-:root[data-base='clair'] .conv-cost-btn {
-  color: var(--text-dim);
-}
-
 /* components/GraphView.css */
 :root[data-base='clair'] .graph-observatory,
 :root[data-base='clair'] .graph-toolbar select,

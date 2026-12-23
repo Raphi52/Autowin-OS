@@ -18,6 +18,7 @@ import './ChatView.css'
 import './RouterView.css'
 import { Spinner } from './Spinner'
 import { useClampDansFenetre } from './useClampDansFenetre'
+import { ancreSousLaBarre } from './barre-sur-une-ligne'
 
 /**
  * L'état d'authentification d'un provider, tel que Routage le charge déjà (`providerStatus()`).
@@ -118,7 +119,8 @@ export function OrchestratorModelSelector({
   libelle,
   aide,
   idBase = 'chat-orchestrator-model',
-  fil
+  fil,
+  nomSeul = false
 }: {
   busy: boolean
   catalogLoaded: boolean
@@ -168,6 +170,8 @@ export function OrchestratorModelSelector({
    * propre à ce sélecteur.
    */
   fil?: string | null
+  /** Vrai = le bouton n'écrit que le modèle : l'effort a sa propre place à côté (barre du haut du fil). */
+  nomSeul?: boolean
 }): React.JSX.Element {
   const { t } = useTextesChatPanneaux()
   const statutDe = (provider: string): string | undefined =>
@@ -193,12 +197,9 @@ export function OrchestratorModelSelector({
   const mesurerAncre = useCallback((): void => {
     const resume = dropdownRef.current?.querySelector('summary')
     if (!resume) return
+    if (ouverture === 'bas') return setAncre(ancreSousLaBarre(resume))
     const rect = resume.getBoundingClientRect()
-    setAncre(
-      ouverture === 'bas'
-        ? { left: rect.left, top: rect.bottom + 7 }
-        : { left: rect.left, bottom: window.innerHeight - rect.top + 7 }
-    )
+    setAncre({ left: rect.left, bottom: window.innerHeight - rect.top + 7 })
   }, [ouverture])
   useEffect(() => {
     if (!ancre) return
@@ -427,10 +428,10 @@ export function OrchestratorModelSelector({
       >
         <summary aria-disabled={disabled}>
           <strong>{currentLabel}</strong>
-          {binding?.reasoningEffort && binding.reasoningEffort !== 'none' && (
+          {!nomSeul && binding?.reasoningEffort && binding.reasoningEffort !== 'none' && (
             <em>{effortLabel(binding.reasoningEffort)}</em>
           )}
-          {pending ? <Spinner /> : <i className="model-select-chevron" />}
+          {pending ? <Spinner /> : !nomSeul && <i className="model-select-chevron" />}
         </summary>
         {ancre &&
           createPortal(
@@ -720,9 +721,12 @@ export function OrchestratorModelSelector({
         {pending
           ? t('projet.enregistrement')
           : (error ??
-            (catalogLoaded && models.length === 0
-              ? t('selecteur.catalogueVide')
-              : (grouped.currentMissing?.label ?? '')))}
+            // Catalogue pas encore lu : le modèle du fil n'y manque pas, il n'y est pas encore.
+            (!catalogLoaded
+              ? ''
+              : models.length === 0
+                ? t('selecteur.catalogueVide')
+                : (grouped.currentMissing?.label ?? '')))}
       </span>
     </div>
   )

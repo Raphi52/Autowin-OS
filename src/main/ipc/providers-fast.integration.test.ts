@@ -63,7 +63,7 @@ const opus = 'claude-opus-5-5'
 const effort = 'high'
 const choix = { provider: 'codex', model: astra, reasoningEffort: effort }
 const local: Message[] = [{ role: 'user', content: 'essai local' }]
-const chat = '.chat-head .chat-vitesse'
+const chat = '.barre-fil .chat-vitesse'
 const menu = '.chat-vitesse-menu'
 const routage = '[data-provider="codex"] .router-speed'
 const commandes: string[][] = []

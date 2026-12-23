@@ -1093,11 +1093,8 @@
    pas le texte qu'on est en train de lire. `.chat` est deja `position: relative`. */
 .chat-find {
   position: absolute;
-  /* SOUS l'en-tete, pas dessus : mesure sur l'app reelle (2026-09-03), le fil commence 82 px
-     sous le haut de `.chat`. A 8 px, la barre masquait le titre de la conversation et ses
-     badges. Elle flotte donc au-dessus du HAUT DU FIL, qu'un defilement fait de toute facon
-     glisser dessous. */
-  top: 90px;
+  /* Au-dessus du HAUT DU FIL, qu'un defilement fait de toute facon glisser dessous. */
+  top: 12px;
   right: 20px;
   z-index: 6;
   display: flex;
@@ -2639,12 +2636,6 @@ ol.md-list li {
   border-color: rgba(233, 72, 167, 0.6);
   background: rgba(157, 34, 105, 0.22);
 }
-
-.chat-head-actions {
-  align-items: center;
-  justify-content: flex-end;
-  margin-left: auto;
-}
 /* UN PANNEAU OUVERT À 1280 PX NE LAISSE QUE 270 PX AU FIL (mesuré, 2026-10-31) : les boutons
    gardaient leur largeur et le titre passait à un mot par ligne, jusqu'à prendre toute la hauteur du
    fil. Les 200 px de base font passer les boutons à la ligne avant que le titre ne s'écrase ; le
@@ -2660,32 +2651,6 @@ ol.md-list li {
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-}
-
-/* Bouton Détails : le bouton creux de la Mini-adresse (BoutonCreux.css, 2026-10-30), qui
-   remplace la capsule. Ne reste ici que ce qu'il a en plus : il ne rétrécit pas, seul
-   le site de son voisin le peut, et il a une flèche. */
-.workflow-toggle {
-  flex: none;
-}
-/* LA FLECHE DE DETAILS POINTE A GAUCHE QUAND LE PANNEAU EST OUVERT (2026-10-10 : « la
-   fleche doit pointer vers la gauche pas vers le haut quand le paneau est ouvert »). Le panneau
-   Details s'ouvre SUR LE COTE, a droite : ferme, la fleche pointe vers lui (a droite, -45deg) ;
-   ouvert, elle pointe a GAUCHE, le sens qui le replie. */
-.workflow-toggle::after {
-  content: '';
-  flex: none;
-  box-sizing: border-box;
-  width: 6px;
-  height: 6px;
-  margin: 0 2px 0 1px;
-  border-right: 1.25px solid currentColor;
-  border-bottom: 1.25px solid currentColor;
-  transform: rotate(-45deg);
-  transition: transform 0.15s ease;
-}
-.workflow-toggle[aria-pressed='true']::after {
-  transform: rotate(135deg);
 }
 
 .model-select-shell {
@@ -2994,100 +2959,6 @@ ol.md-list li {
   position: relative;
 }
 
-/* LA JAUGE DE CONTEXTE, SEPARATEUR ENTRE L'EN-TETE DU CHAT ET LE FIL (2026-10-10 :
-   « la barre de contexte met-la en haut comme separateur entre le header du chat et le chat »).
-   Composant ChatContextRule, dernier enfant de `.chat-head`. Elle se pose SUR le filet du bas de
-   l'en-tete, qui lui sert de piste : rien n'est ajoute a la hauteur de l'ecran. La racine est une
-   BANDE DE SURVOL transparente de 12 px centree sur ce filet (un trait de 2 px est inatteignable a
-   la souris) ; le rail et le remplissage sont ses pseudo-elements. Occupation inconnue : le
-   composant ne rend rien, le filet de l'en-tete reste gris. */
-.chat-head {
-  position: relative;
-}
-.chat-context-rule {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -6px;
-  height: 12px;
-  z-index: 3;
-  /* Place reservee au mot « contexte » entre la pointe du remplissage et la reprise du rail. */
-  --context-libelle-largeur: 60px;
-}
-/* LE RAIL reprend APRES le mot « contexte » : le mot s'ecrit dans une coupure du trait,
-   pas sur lui. Sous le remplissage le rail ne se voit pas, il n'a donc pas a partir de 0. Le mot
-   est borne au bord droit : a 100 % il recouvre la fin du trait plutot que de sortir de l'ecran. */
-.chat-context-rule::after {
-  content: '';
-  position: absolute;
-  top: 5px;
-  left: calc(
-    min(var(--context-fill, 0%), 100% - var(--context-libelle-largeur)) + var(--context-libelle-largeur)
-  );
-  right: 0;
-  height: 2px;
-  background: rgba(var(--voile-rgb), 0.14);
-  pointer-events: none;
-  transition: left 220ms ease;
-}
-/* LE MOT « contexte » AU BOUT DE LA JAUGE (2026-10-10 : « qu'il y ait ecrit contexte au
-   bout de la jauge, pas tout a droite mais a droite de la jauge qui progresse ») : il suit la
-   pointe du remplissage au meme rythme que la decoupe (220 ms), centre sur le trait. Remonte de
-   2 px (« remonter un poil le texte contexte ») : centrer la BOITE de 12 px laissait le
-   milieu des minuscules 2,1 px sous le milieu du trait (mesure dans l'app, police Segoe UI 10 px). */
-/* DANS UNE CAPSULE NOIRE (« le texte contexte doit etre dans une capsule noire pour etre
-   visible par-dessus du texte blanc du chat ») : le mot deborde sous l'en-tete, sur le fil qui
-   defile, ou les messages blancs le noyaient. Noir et blanc ECRITS EN DUR, pas le voile : la
-   capsule porte son propre contraste dans tous les themes. Geometrie : capsule de 15 px centree
-   sur le trait (-2 + 15/2 = 5,5 px, milieu du trait de 3 px pose a 4 px) ; les 3 px de bas
-   remontent les minuscules, dont le milieu tombe ~1,6 px sous celui de leur ligne de 12 px. */
-.chat-context-rule-libelle {
-  position: absolute;
-  top: -2px;
-  left: min(var(--context-fill, 0%), 100% - var(--context-libelle-largeur));
-  box-sizing: border-box;
-  width: var(--context-libelle-largeur);
-  height: 15px;
-  padding-bottom: 3px;
-  border-radius: 999px;
-  background: #000000;
-  font-size: 10px;
-  line-height: 12px;
-  letter-spacing: 0.04em;
-  text-align: center;
-  white-space: nowrap;
-  color: rgba(255, 255, 255, 0.6);
-  pointer-events: none;
-  transition: left 220ms ease;
-}
-/* LE REMPLISSAGE : meme trait, en DEGRADE GRIS -> BLANC PUR sur la part occupee. Choix utilisateur du
-   2026-09-04 : aucune couleur de palier (le rouge alarmait a tort), et le degrade remplace le
-   blanc plat — la pointe blanche marque le bord courant, la naissance grise se fond dans le rail.
-   PROGRESSIVE, PAS DEGRESSIVE (demande utilisateur du 2026-09-04) : le degrade est cale sur la
-   LARGEUR TOTALE et seul le surplus est DECOUPE. Chaque point du filet garde donc une teinte fixe,
-   et la barre s'eclaircit a mesure que le fil se remplit. Porter la largeur sur l'element, au
-   contraire, recomprimait le degrade a chaque tour : la teinte du bord ne bougeait plus, seule la
-   longueur changeait — un remplissage qui se relit comme une decroissance. */
-.chat-context-rule::before {
-  content: '';
-  position: absolute;
-  top: 5px;
-  left: 0;
-  right: 0;
-  z-index: 1;
-  height: 2px;
-  background-image: linear-gradient(
-    90deg,
-    rgba(var(--voile-rgb), 0.34) 0%,
-    rgba(var(--voile-rgb), 0.55) 45%,
-    rgba(var(--voile-rgb), 1) 100%
-  );
-  clip-path: inset(0 calc(100% - var(--context-fill, 0%)) 0 0);
-  opacity: 0.95;
-  pointer-events: none;
-  transition: clip-path 220ms ease;
-}
-
 /* DIRECTION C1 « NU » (choix utilisateur) : la barre de prompting n'est plus une boite.
    Le cadre et le fond opaque venaient de la rangee unique, ou il fallait dessiner la zone de saisie ;
    en deux etages le filet entre les etages suffit a la delimiter. Le focus se signale sur ce filet
@@ -3284,39 +3155,6 @@ ol.md-list li {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-}
-/* Dossier de travail et branche : ce sont des BOUTONS (ils ouvrent un choix), mais ils doivent
-   rester lus comme le reste du bandeau — pas de cadre ni de fond de bouton natif. */
-button.chat-project-dot,
-.chat-git-branch-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  background: none;
-  border: 0;
-  /* Zone cliquable ELARGIE, comme la pastille dossier voisine : `padding: 0 2px` donnait une
-     cible de 2px de marge, a viser au pixel. Marge interieure + hauteur minimale. */
-  padding: 4px 8px;
-  min-height: 24px;
-  margin: 0;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-  border-radius: 4px;
-}
-button.chat-project-dot:hover:not(:disabled),
-.chat-git-branch-btn:hover {
-  background: var(--surface-hover, rgba(var(--voile-rgb), 0.08));
-}
-/* Zone cliquable ELARGIE : la pastille dossier est une CIBLE de pointeur, pas une etiquette.
-   Marge interieure + hauteur minimale pour la viser sans precision au pixel. */
-button.chat-project-dot {
-  padding: 4px 8px;
-  min-height: 24px;
-}
-button.chat-project-dot:disabled {
-  cursor: default;
-  opacity: 0.7;
 }
 
 .status-dot.st-neutral {
@@ -5700,18 +5538,6 @@ button.chat-project-dot:disabled {
   overflow: visible;
 }
 
-/* La depense du fil, remontee dans la barre du haut : elle s'aligne sur la ligne technique. */
-.chat-runtime .conv-cost {
-  display: inline-flex;
-  align-items: center;
-}
-/* Dans la barre du HAUT, le panneau s'ouvre VERS LE BAS : ouvert vers le haut (reglage du
-   composeur), il recouvrait le titre et sortait de la fenetre (signale le 2026-09-23). */
-.chat-runtime .conv-cost-panel {
-  top: calc(100% + 6px);
-  bottom: auto;
-}
-
 /* BARRE UNIQUE DE DICTEE (2026-09-03) : une seule barre HORIZONTALE qui porte les deux infos --
    le remplissage rose montre le volume de la voix, le rond blanc pose dessus regle la capture. */
 .composer-dictee-niveau {
@@ -5789,40 +5615,12 @@ button.chat-project-dot:disabled {
 .composer-dictee-apercu {
   line-height: 1.45;
 }
-
-/* INFOBULLE DE LA JAUGE DE CONTEXTE (demande utilisateur du 2026-09-04). La bande de survol
-   (`.chat-context-rule`) la porte ; elle s'ouvre VERS LE BAS, dans le fil, sous
-   l'en-tete. Le `title` natif reste en repli. */
-.chat-context-rule-bulle {
-  position: absolute;
-  top: 14px;
-  left: 0;
-  max-width: 420px;
-  padding: 6px 9px;
-  border: 1px solid rgba(var(--voile-rgb), 0.14);
-  border-radius: 7px;
-  background: rgba(18, 20, 26, 0.97);
-  color: var(--chat-bulle-texte);
-  font-size: 12px;
-  line-height: 1.4;
-  white-space: normal;
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(-3px);
-  transition:
-    opacity 120ms ease,
-    transform 120ms ease;
-  pointer-events: none;
-}
-/* LE PANNEAU DE DETAIL POSE SUR LE FILET (demande du 2026-09-08) : il s'ancre SOUS le filet et
-   reprend les evenements de pointeur, sinon le bouton Compacter serait inatteignable. */
 /* LE PONT — sans lui, le panneau est INATTEIGNABLE (signale le 2026-09-08).
    Le panneau est decale de quelques pixels de sa barre : en allant vers lui, le pointeur
    traverse ce vide, qui n appartient a personne. La sortie se declenche, le panneau se ferme, et le
    bouton Compacter ne peut JAMAIS etre clique. Une zone transparente comble l ecart : le trajet
    reste a l interieur, sans rien changer a l apparence. */
-.chat-context-gauge-root .model-quota-popover::before,
-.chat-context-rule .model-quota-popover::before {
+.chat-context-gauge-root .model-quota-popover::before {
   content: '';
   position: absolute;
   left: 0;
@@ -5830,22 +5628,6 @@ button.chat-project-dot:disabled {
   top: -12px;
   bottom: -12px;
   z-index: -1;
-}
-
-.chat-context-rule .model-quota-popover {
-  position: absolute;
-  top: 16px;
-  left: 0;
-  right: auto;
-  bottom: auto;
-  width: min(380px, 100%);
-  pointer-events: auto;
-}
-
-.chat-context-rule:hover .chat-context-rule-bulle {
-  opacity: 1;
-  visibility: visible;
-  transform: translateY(0);
 }
 
 /* COMPOSER PLUS BAS (2026-09-04) : sous la barre de quotas il ne reste que le trombone et le
@@ -5940,48 +5722,10 @@ button.chat-project-dot:disabled {
   overflow: visible;
 }
 .chat-runtime > span + .model-select-shell::before,
-.chat-runtime > .model-select-shell + .chat-runtime-sous-agents::before,
-.chat-runtime > .chat-vitesse + .chat-runtime-sous-agents::before,
-.chat-runtime > .chat-runtime-sous-agents + span::before,
-.chat-runtime > .chat-vitesse + span::before,
 .chat-runtime > .model-select-shell + span::before {
   margin-right: 6px;
   color: inherit;
   content: '·';
-}
-/* Le compte dont partent les tokens du fil : une adresse se lit en minuscules, et c'est elle qui cède
-   la place en fenêtre étroite. Un relais se voit sans survol : ce n'est pas le compte choisi. */
-.cosmic-outline .chat-runtime > .chat-runtime-compte {
-  min-width: 0;
-  text-transform: none;
-}
-.cosmic-outline .chat-runtime > .chat-runtime-compte.est-un-relais {
-  color: var(--warn);
-}
-/* Rappel cliquable du modèle sous-agents quand il diffère du modèle Chat de cette conversation. */
-:root .cosmic-outline .chat-runtime > button.chat-runtime-sous-agents,
-.chat-runtime > .chat-runtime-sous-agents {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  padding: 1px 4px 1px 0;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-dim);
-  font: inherit;
-  letter-spacing: inherit;
-  text-transform: none;
-  cursor: pointer;
-  transition: color 120ms ease;
-}
-.chat-runtime > .chat-runtime-sous-agents:hover,
-.chat-runtime > .chat-runtime-sous-agents:focus-visible {
-  color: var(--text);
-}
-.chat-runtime > .chat-runtime-sous-agents:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 1px;
 }
 .chat-runtime .model-select {
   color: inherit;
@@ -6014,61 +5758,6 @@ button.chat-project-dot:disabled {
 }
 .chat-runtime .model-select[open] .model-select-chevron {
   transform: translateY(1px) rotate(225deg);
-}
-
-/* La vitesse reste lisible même si le nom du dossier doit passer sur la ligne suivante. */
-.cosmic-outline .chat-runtime:has(.chat-vitesse) {
-  flex-wrap: wrap;
-  row-gap: 3px;
-}
-/* Les thèmes ramènent la largeur minimale des voisins à zéro. Réserver la place de
-   « Standard » évite de déplacer l'identifiant du fil au passage à « Fast ». */
-:root .cosmic-outline .chat-runtime > button.chat-vitesse,
-.chat-runtime > .chat-vitesse {
-  min-width: 6.7em;
-}
-.chat-runtime > .chat-vitesse {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-height: 22px;
-  padding: 1px 7px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  color: var(--text);
-  background: transparent;
-  font: inherit;
-  font-size: max(11px, 1em);
-  text-transform: none;
-  cursor: pointer;
-}
-.chat-vitesse:enabled::after {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-right: 1px solid currentColor;
-  border-bottom: 1px solid currentColor;
-  transform: translateY(-1px) rotate(45deg);
-}
-.chat-vitesse[aria-expanded='true']::after {
-  transform: translateY(1px) rotate(225deg);
-}
-.chat-vitesse:enabled:hover,
-.chat-vitesse[aria-expanded='true'],
-.chat-vitesse[data-fast='true'] {
-  border-color: var(--gold);
-  background: color-mix(in srgb, var(--gold) 12%, transparent);
-}
-.chat-vitesse:disabled {
-  border-color: transparent;
-  color: var(--text-dim);
-  cursor: default;
-}
-.chat-vitesse:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 1px;
 }
 .chat-vitesse-menu {
   position: fixed;
@@ -6736,7 +6425,7 @@ button.chat-project-dot:disabled {
    démontée — elle garde son brouillon et sa position, comme sous le navigateur en plein cadre
    (NavigateurIntegre.css). Il est fait des pièces de mon fil : mêmes lignes de message, même en-tête,
    même saisie posée directement dans la colonne (`.chat > .composer`). */
-.chat-layout:has(> .fil-collegue) > .chat:not(.fil-collegue),
+.chat-layout:has(> .fil-collegue) > .fil-colonne,
 .chat-layout:has(> .fil-collegue) > .chat-mosaic,
 .chat-layout:has(> .fil-collegue) > .chat-mosaic-vide,
 .chat-layout:has(> .fil-collegue) > .chat-avis-mosaique {
@@ -6750,13 +6439,6 @@ button.chat-project-dot:disabled {
 .chat-layout:has(> .fil-collegue) > .runs-pane-resizer,
 .chat-layout:has(> .fil-collegue) > .runs-pane {
   display: none;
-}
-/* En plein cadre, le navigateur ou les bureaux masquent tout `.chat` du centre (NavigateurIntegre.css,
-   HdeskGestionView.css), le fil du collègue compris : il est réaffiché par un sélecteur plus précis
-   que le leur, quel que soit l'ordre de chargement des feuilles. */
-.chat-layout:has(> .navigateur-panneau.is-plein-cadre) > .chat.fil-collegue,
-.chat-layout:has(> .hdesk-gestion-view.is-plein-cadre) > .chat.fil-collegue {
-  display: flex;
 }
 /* Mes demandes à ce fil : mes bulles, comme dans mon chat, puis leur état en petit dessous. */
 .fil-collegue-envois {

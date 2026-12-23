@@ -24,6 +24,7 @@ describe('CompteDuFil', () => {
   }
   const montrer = (props: Partial<Parameters<typeof CompteDuFil>[0]> = {}): Promise<void> =>
     act(async () => racine.render(<CompteDuFil fil="conv-1" fournisseur="claude" {...props} />))
+  const etiquette = (): string | null | undefined => boite.querySelector('small')?.textContent
   const puce = (): HTMLElement | null =>
     boite.querySelector<HTMLElement>('[data-testid="chat-runtime-compte"]')
 
@@ -45,9 +46,18 @@ describe('CompteDuFil', () => {
   it('écrit le compte du fil ouvert', async () => {
     await montrer()
     expect(compteEnService).toHaveBeenCalledWith('claude', 'conv-1')
+    expect(etiquette()).toBe('compte Claude')
     expect(puce()?.textContent).toBe('perso@exemple.fr')
     expect(puce()?.title).toContain('perso@exemple.fr')
     expect(puce()?.classList.contains('est-un-relais')).toBe(false)
+  })
+
+  it('barre serrée : l’adresse perd son domaine, l’étiquette garde le fournisseur', async () => {
+    await montrer()
+    const courts = [...boite.querySelectorAll('[data-serre]')].map((e) =>
+      e.getAttribute('data-serre')
+    )
+    expect(courts).toEqual(['Claude', 'perso'])
   })
 
   it('suit une bascule en plein tour, et dit quel compte est remplacé', async () => {
@@ -107,10 +117,11 @@ describe('CompteDuFil', () => {
     expect(puce()?.textContent).toBe('pro@exemple.fr')
   })
 
-  it('n’écrit rien sans compte connu, sur une panne ou devant un Autowin plus ancien', async () => {
+  it('sans compte connu, sur une panne ou devant un Autowin plus ancien : le fournisseur seul', async () => {
     compteEnService.mockResolvedValue(undefined)
     await montrer()
     expect(puce()).toBeNull()
+    expect(boite.querySelector('b')?.textContent).toBe('Claude')
     compteEnService.mockRejectedValue(new Error('panne'))
     await montrer({ fil: 'conv-2' })
     expect(puce()).toBeNull()

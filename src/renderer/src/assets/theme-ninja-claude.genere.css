@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs ninja-claude -- ne pas modifier a la main.
    Theme « Ninja Claude » : couleurs ecrites en dur, transposees vers la palette de Claude
    (or et rose -> terracotta, cyan, violets et gris bleutes -> gris chauds, noirs de fond -> #1f1e1d / #262624).
-   928 regles, 1299 declarations. Voir genererNinjaClaude.
+   923 regles, 1292 declarations. Voir genererNinjaClaude.
    fix-ok: jamais edite a la main -- chaque reecriture vient d'une regeneration apres un changement mesure
    de genererNinjaClaude (AskDecision.css sorti de l'exclusion pour passer en terracotta ; palette recalee
    sur les captures --code-dev). Regeneration repetee = sortie identique (cmp = 0). */
@@ -629,9 +629,6 @@
 :root[data-theme='ninja-claude'] .cosmic-outline .composer {
     background: linear-gradient(180deg, rgba(31, 30, 29, 0.74), var(--chat-saisie-fond) 30%)
 }
-:root[data-theme='ninja-claude'] .chat-context-rule-libelle {
-    background: rgb(31, 30, 29)
-}
 :root[data-theme='ninja-claude'] .cosmic-outline .composer-send {
     border: 1px solid rgba(218, 122, 90, 0.55);
     background: rgba(156, 65, 35, 0.14)
@@ -733,9 +730,6 @@
 :root[data-theme='ninja-claude'] .composer-dictee-apercu-texte {
     color: rgba(231, 230, 228, 0.5)
 }
-:root[data-theme='ninja-claude'] .chat-context-rule-bulle {
-    background: rgba(38, 38, 36, 0.97)
-}
 :root[data-theme='ninja-claude'] .composer-auto.actif {
     border-color: rgba(215, 110, 76, 0.75);
     background: rgba(215, 110, 76, 0.16)
@@ -786,16 +780,6 @@
 }
 
 /* ---- src/renderer/src/components/ConversationCostIndicator.css ---- */
-:root[data-theme='ninja-claude'] .conv-cost-btn {
-    color: rgb(169, 167, 159)
-}
-:root[data-theme='ninja-claude'] .conv-cost-btn:hover {
-    color: var(--text, rgb(227, 227, 224))
-}
-:root[data-theme='ninja-claude'] .conv-cost-btn.warn {
-    color: var(--warning, rgb(225, 148, 123));
-    border-color: var(--warning, rgb(225, 148, 123))
-}
 :root[data-theme='ninja-claude'] .conv-cost-panel {
     background: rgb(31, 30, 29);
     border: 1px solid var(--border, rgb(58, 57, 52))
@@ -3285,7 +3269,6 @@
     --chat-conv-meta: rgb(127, 124, 112);
     --chat-conv-separateur: rgb(201, 84, 45);
     --chat-liste-bouton: rgb(223, 139, 112);
-    --chat-bulle-texte: rgb(231, 230, 228);
     --chat-fond-page: rgb(31, 30, 29);
     --chat-tete-titre: rgb(246, 246, 245);
     --chat-tete-bouton-fond: rgb(38, 38, 36);

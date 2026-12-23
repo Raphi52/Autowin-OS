@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs holographique-clair -- ne pas modifier a la main.
    Theme « Holographique blanc » : couleurs ecrites en dur dans les composants, passees au clair
    (fonds d'encre -> nacre et leur texte -> encre, verts/or/cyan/rose -> teintes du theme).
-   516 regles, 773 declarations. Voir genererCoucheClaire. */
+   512 regles, 767 declarations. Voir genererCoucheClaire. */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='holographique-clair'] .artifact-preview {
@@ -334,10 +334,6 @@
 :root[data-theme='holographique-clair'] .cosmic-outline .composer {
     background: linear-gradient(180deg, rgba(253, 253, 255, 0.74), var(--chat-saisie-fond) 30%)
 }
-:root[data-theme='holographique-clair'] .chat-context-rule-libelle {
-    background: #fdfdff;
-    color: rgba(28, 23, 43, 0.6)
-}
 :root[data-theme='holographique-clair'] .cosmic-outline .composer-send {
     border: 1px solid rgba(170, 14, 95, 0.55);
     background: rgba(208, 43, 140, 0.14)
@@ -402,9 +398,6 @@
 :root[data-theme='holographique-clair'] .msg.user.is-orientation {
     border-left: 2px solid rgba(170, 14, 95, 0.55)
 }
-:root[data-theme='holographique-clair'] .chat-context-rule-bulle {
-    background: rgba(253, 253, 255, 0.97)
-}
 :root[data-theme='holographique-clair'] .composer-input-row > .composer-send, :root[data-theme='holographique-clair'] .cosmic-outline .composer-input-row > .composer-send {
     border: 1px solid rgba(9, 113, 44, 0.85)
 }
@@ -433,13 +426,6 @@
 }
 
 /* ---- src/renderer/src/components/ConversationCostIndicator.css ---- */
-:root[data-theme='holographique-clair'] .conv-cost-btn:hover {
-    color: var(--text, #0e31aa)
-}
-:root[data-theme='holographique-clair'] .conv-cost-btn.warn {
-    color: var(--warning, #aa0e5f);
-    border-color: var(--warning, #aa0e5f)
-}
 :root[data-theme='holographique-clair'] .conv-cost-panel {
     background: #fdfdff;
     border: 1px solid var(--border, rgba(20, 15, 40, 0.2))

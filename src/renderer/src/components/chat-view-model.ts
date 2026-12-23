@@ -1058,6 +1058,17 @@ function orchestratorOptionRank(model: string): [number, number] {
   return [dimension * 10 + tier, 0]
 }
 
+/** Le modèle du catalogue, sous la forme que `changerModeleDuFil` et le sélecteur attendent. */
+export function optionDuCatalogue(item: RuntimeModel): OrchestratorModelOption {
+  return {
+    provider: item.provider,
+    model: item.model,
+    label: item.label?.trim() || item.model,
+    reasoningEfforts: item.reasoningEfforts ?? ['none'],
+    defaultReasoningEffort: item.defaultReasoningEffort
+  }
+}
+
 export function buildOrchestratorModelGroups(
   models: RuntimeModel[],
   current?: { provider: string; model?: string }
@@ -1073,13 +1084,7 @@ export function buildOrchestratorModelGroups(
   for (const item of models) {
     // Bruit masqué : les variantes « Sans raisonnement » (no-think/*) n'encombrent plus le menu.
     if (/(^|\/)no-think\//i.test(item.model)) continue
-    const option = {
-      provider: item.provider,
-      model: item.model,
-      label: item.label?.trim() || item.model,
-      reasoningEfforts: item.reasoningEfforts ?? ['none'],
-      defaultReasoningEffort: item.defaultReasoningEffort
-    }
+    const option = optionDuCatalogue(item)
     const vendor = modelVendor(item.model)
     const bucket = byVendor.get(vendor.key) ?? {
       label: vendor.label,

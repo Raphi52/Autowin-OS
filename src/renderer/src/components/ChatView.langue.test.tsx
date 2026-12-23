@@ -46,7 +46,7 @@ describe('ChatView — langue de la liste des fils et de l’en-tête', () => {
       densite: c.querySelector('[data-testid="conv-density-toggle"]')?.getAttribute('aria-label'),
       mosaique: c.querySelector('[data-testid="conv-view-toggle"]')?.getAttribute('aria-label'),
       actions: c.querySelector('.conv-menu-trigger')?.getAttribute('aria-label'),
-      titre: c.querySelector('.chat-head-kicker')?.textContent?.trim(),
+      titre: c.querySelector('[data-testid="chat-titre"]')?.textContent?.trim(),
       fil: c.querySelector('[data-testid="chat-runtime-conv"]')?.getAttribute('title')
     })
     const francais = lire()

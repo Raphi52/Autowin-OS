@@ -105,7 +105,6 @@
   --chat-conv-meta:                 var(--text-faint);   /* date et compteurs sous un titre de conversation */
   --chat-conv-separateur:           var(--gold);   /* point de separation entre deux metadonnees */
   --chat-liste-bouton:              var(--gold);   /* boutons de l entete de la liste */
-  --chat-bulle-texte:               var(--text);   /* texte de la bulle d aide du champ de saisie */
   --chat-fond-page:                 var(--bg-0);   /* fond de la page du chat sous le decor */
   --chat-tete-kicker:               var(--text);   /* surtitre de l entete du fil */
   --chat-tete-titre:                var(--text);   /* titre du fil dans l entete */
@@ -580,13 +579,8 @@
 :root[data-base='clair'] .cosmic-outline .chat-runtime,
 :root[data-base='clair'] .cosmic-outline .chat-runtime > span + span::before,
 :root[data-base='clair'] .cosmic-outline .chat-runtime-provider,
-:root[data-base='clair'] .cosmic-outline .chat-runtime-state,
-:root[data-base='clair'] .cosmic-outline .chat-runtime-state.is-busy {
+:root[data-base='clair'] .cosmic-outline .chat-runtime-state {
   color: var(--text-dim);
-}
-/* Identifiant copié par un clic (ChatView) : la couleur « réussi » passe devant le gris ci-dessus. */
-:root[data-base='clair'] .cosmic-outline .chat-runtime-state.is-copie {
-  color: var(--ok);
 }
 :root[data-base='clair'] .cosmic-outline .chat-conv-title {
   color: var(--text);

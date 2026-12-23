@@ -35,7 +35,7 @@ const fil = (id: string, provider: string, model: string) => ({
   modeleChoisi: { provider, model, reasoningEffort: 'high' }
 })
 
-const bouton = '.chat-head .chat-vitesse'
+const bouton = '.barre-fil .chat-vitesse'
 const menu = '.chat-vitesse-menu'
 const routage = '.router-provider[data-provider="codex"] .router-speed'
 function choix(zone: string, nom: string): HTMLButtonElement {
@@ -146,7 +146,10 @@ describe('Vitesse préférée dans l’en-tête du chat', () => {
     expect(vitesse().textContent).toBe('Fast')
     expect(choix(routage, 'Fast').getAttribute('aria-pressed')).toBe('true')
     await aller('A')
-    const modele = () => h.container.querySelector('.chat-head summary')?.textContent
+    const modele = () =>
+      ['.barre-fil summary', '[data-testid="chat-effort"] b']
+        .map((s) => h.container.querySelector(s)?.textContent)
+        .join(' ')
     expect(modele()).toMatch(/Astra.*Élevé/)
     expect(vitesse().textContent).toBe('Fast')
     await h.click(bouton)

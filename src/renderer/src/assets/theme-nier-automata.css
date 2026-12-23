@@ -483,14 +483,6 @@
   background: #4e4b42;
   color: #dad4bb;
 }
-/* Le mot « contexte » au bout de la jauge : etiquette carree encre au lieu de la capsule noire. */
-:root[data-theme='nier-automata'][data-base='clair'] .chat-context-rule-libelle {
-  border-radius: 0;
-  background: #4e4b42;
-  color: #dad4bb;
-  text-transform: uppercase !important;
-  letter-spacing: 0.1em !important;
-}
 
 /* ---- 9. WIDGET JARVIS : un terminal de Pod, papier et encre ------------------------------------- */
 /* Le widget pilote presque tout par `--jv-or` (HomeView.css) : le passer a l'encre suffit pour les

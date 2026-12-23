@@ -171,7 +171,7 @@ describe('ConversationCostIndicator — la dépense est à l’écran', () => {
     setApi({ costBreakdown: async () => rows })
     await render({ conversationId: 'conv-76' })
     const total = container.querySelector('[data-testid="conversation-cost-total"]')
-    expect(total?.className).toContain('warn')
+    expect(total?.className).toContain('est-a-surveiller')
     await act(async () => (total as HTMLButtonElement)?.click())
     await flush()
     expect(
@@ -197,7 +197,7 @@ describe('ConversationCostIndicator — la dépense est à l’écran', () => {
     await render({ conversationId: 'conv-76' })
     expect(
       container.querySelector('[data-testid="conversation-cost-total"]')?.className
-    ).not.toContain('warn')
+    ).not.toContain('est-a-surveiller')
   })
 
   it('un canal qui JETTE ne casse pas le composeur', async () => {

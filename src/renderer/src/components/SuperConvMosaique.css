@@ -525,14 +525,9 @@ button.scm-nom:not(:disabled) {
 .scm-chat:has(> .scm-bandeau--lot) {
   flex: none;
 }
-/* Hauteur serrée : c'est la frise qui cède (elle défile), pas l'en-tête. Il a une hauteur minimale
-   fixe, donc rien ne l'empêchait de s'écraser sous son contenu, qui passait alors sur la frise.
-   Le fil garde de quoi se lire : sans minimum, sa base nulle le laissait à zéro.
-   ce minimum est une part de la colonne, 30 % : c'est lui, et non la borne du bloc, qui empêche un
-   grand plan d'écraser le fil ; 120 px restent le plancher d'une fenêtre très basse. */
-.chat:has(> .scm-chat) > .chat-head {
-  flex: none;
-}
+/* Hauteur serrée : le fil garde de quoi se lire. Sans minimum, sa base nulle le laissait à zéro. Ce
+   minimum est une part de la colonne, 30 % : c'est lui, et non la borne du bloc, qui empêche un grand
+   plan d'écraser le fil ; 120 px restent le plancher d'une fenêtre très basse. */
 .chat:has(> .scm-chat) > .chat-scroll {
   min-height: max(120px, 30%);
 }

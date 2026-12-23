@@ -12,10 +12,12 @@ import {
 import { aggregatePromptComposition, type CompositionCallInput } from './prompt-composition'
 import { langueCourante } from '../langue'
 import { traduireChatPanneaux, useTextesChatPanneaux } from '../textes-ecrans/chat-panneaux'
+import { InfoDuFil } from './InfoDuFil'
+import { traduireChatFil } from '../textes-ecrans/chat-fil'
 import './ConversationCostIndicator.css'
 
 /**
- * Ce que la conversation a coûté, à côté du composeur — et le détail par acteur au clic.
+ * Ce que la conversation a coûté, dans la barre du haut du fil — et le détail par acteur au clic.
  *
  * Le canal `os:costBreakdown` réconciliait déjà les deux journaux et personne ne l'appelait. Il a
  * fallu parser 114 fichiers .jsonl à la main pour découvrir 26,65 $/h : ce chiffre doit être à l'écran.
@@ -151,10 +153,14 @@ export function ConversationCostIndicator({
   const totalDuration = formatDuration(summary.durationMs)
 
   return (
-    <div className="conv-cost" data-testid="conversation-cost">
+    <InfoDuFil
+      nom="depense"
+      etiquette={traduireChatFil('entete.etiquette.depense', langueCourante())}
+      data-testid="conversation-cost"
+    >
       <button
         type="button"
-        className={`conv-cost-btn${summary.rewritingContext ? ' warn' : ''}`}
+        className={`barre-fil-valeur${summary.rewritingContext ? ' est-a-surveiller' : ''}`}
         data-testid="conversation-cost-total"
         aria-expanded={open}
         onClick={() =>
@@ -252,6 +258,6 @@ export function ConversationCostIndicator({
           <p className="conv-cost-note">{t('cout.note')}</p>
         </div>
       )}
-    </div>
+    </InfoDuFil>
   )
 }
