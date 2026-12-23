@@ -41,11 +41,11 @@ async function monter(): Promise<void> {
   })
 }
 
-/** Choisir le mode « Fichier audio » dans le menu, comme le ferait l'utilisateur. */
-async function choisirModeFichier(): Promise<void> {
+/** Choisir un mode dans le menu (« Fichier audio » par défaut), comme le ferait l'utilisateur. */
+async function choisirMode(mode = 'fichier'): Promise<void> {
   const select = conteneur.querySelector<HTMLSelectElement>('[data-testid="enregistrements-mode"]')!
   await act(async () => {
-    select.value = 'fichier'
+    select.value = mode
     select.dispatchEvent(new Event('change', { bubbles: true }))
   })
 }
@@ -74,10 +74,59 @@ describe('bouton d installation de la separation des voix', () => {
     expect(bouton()).toBeNull()
   })
 
+  it('NE VERIFIE RIEN tant que le mode fichier n est pas choisi : chaque verification charge 1,3 Go', async () => {
+    const etat = vi.fn(async () => etatPret)
+    const lister = vi.fn(async () => [])
+    poserApi({ diarisationEtat: etat, transcriptLister: lister })
+    await monter()
+    expect(lister).toHaveBeenCalled()
+    expect(etat).not.toHaveBeenCalled()
+    await choisirMode()
+    expect(etat).toHaveBeenCalledTimes(1)
+  })
+
+  it('DIT qu il verifie tant que la reponse n est pas la : elle peut prendre plus d une minute', async () => {
+    let repondre: (etat: typeof etatPret) => void = () => {}
+    let verifications = 0
+    poserApi({
+      diarisationEtat: () => {
+        verifications += 1
+        return new Promise((resoudre) => (repondre = resoudre))
+      },
+      diarisationInstaller: async () => etatPret
+    })
+    await monter()
+    const attente = (): Element | null =>
+      conteneur.querySelector('[data-testid="enregistrements-verification"]')
+    expect(attente()).toBeNull()
+    await choisirMode()
+    await choisirMode('dictee')
+    expect(attente()).toBeNull()
+    await choisirMode()
+    expect(verifications).toBe(1)
+    expect(attente()).not.toBeNull()
+    expect(bouton()).toBeNull()
+    await act(async () => repondre(etatPret))
+    expect(attente()).toBeNull()
+    expect(bouton()).not.toBeNull()
+  })
+
+  it('une verification qui ECHOUE retire l attente : elle ne tourne pas sans fin', async () => {
+    poserApi({
+      diarisationEtat: async () => {
+        throw new Error('coupe')
+      }
+    })
+    await monter()
+    await choisirMode()
+    expect(conteneur.querySelector('[data-testid="enregistrements-verification"]')).toBeNull()
+    expect(bouton()).toBeNull()
+  })
+
   it('apparait en mode fichier quand la brique manque, en ANNONCANT son poids avant le clic', async () => {
     poserApi({ diarisationEtat: async () => etatPret, diarisationInstaller: async () => etatPret })
     await monter()
-    await choisirModeFichier()
+    await choisirMode()
     expect(bouton()).not.toBeNull()
     expect(bouton()!.textContent).toContain('2500')
   })
@@ -88,7 +137,7 @@ describe('bouton d installation de la separation des voix', () => {
       diarisationInstaller: async () => etatPret
     })
     await monter()
-    await choisirModeFichier()
+    await choisirMode()
     expect(bouton()).toBeNull()
     expect(conteneur.textContent).toContain('Python est introuvable')
   })
@@ -99,7 +148,7 @@ describe('bouton d installation de la separation des voix', () => {
       diarisationInstaller: async () => etatPret
     })
     await monter()
-    await choisirModeFichier()
+    await choisirMode()
     expect(bouton()).toBeNull()
     expect(conteneur.textContent).toContain('Prêt')
   })
@@ -108,7 +157,7 @@ describe('bouton d installation de la separation des voix', () => {
     const installer = vi.fn(async () => ({ ...etatPret, installe: true, jetonPresent: true }))
     poserApi({ diarisationEtat: async () => etatPret, diarisationInstaller: installer })
     await monter()
-    await choisirModeFichier()
+    await choisirMode()
     await act(async () => {
       bouton()!.click()
     })
@@ -123,7 +172,7 @@ describe('bouton d installation de la separation des voix', () => {
       diarisationInstaller: async () => ({ ...etatPret, erreur: 'ERROR: proxy refuse la connexion' })
     })
     await monter()
-    await choisirModeFichier()
+    await choisirMode()
     await act(async () => {
       bouton()!.click()
     })
@@ -136,14 +185,14 @@ describe('bouton d installation de la separation des voix', () => {
       diarisationInstaller: async () => etatPret
     })
     await monter()
-    await choisirModeFichier()
+    await choisirMode()
     expect(conteneur.textContent).toContain('Hugging Face')
   })
 
   it('le bouton Enregistrer reste NEUTRALISE tant que la brique manque : sinon il ouvrirait le micro', async () => {
     poserApi({ diarisationEtat: async () => etatPret, diarisationInstaller: async () => etatPret })
     await monter()
-    await choisirModeFichier()
+    await choisirMode()
     const bascule = conteneur.querySelector<HTMLButtonElement>(
       '[data-testid="enregistrements-bascule"]'
     )!

@@ -112,6 +112,7 @@ export function EnregistrementsWidget(): React.JSX.Element {
   const [micro, setMicro] = useState('')
   const [whisperInstalle, setWhisperInstalle] = useState(false)
   const [diarisation, setDiarisation] = useState<EtatDiarisationVue | null>(null)
+  const [verification, setVerification] = useState(false)
   const [poseEnCours, setPoseEnCours] = useState(false)
 
   /** Un moteur PAR VOIX : le micro et le son du système sont deux flux distincts, ouverts et
@@ -122,6 +123,7 @@ export function EnregistrementsWidget(): React.JSX.Element {
   const whisperRef = useRef<boolean>(false)
   const microRef = useRef('')
   const monteRef = useRef(true)
+  const verificationRef = useRef<Promise<EtatDiarisationVue> | null>(null)
 
   const rafraichirListe = useCallback(async () => {
     const pont = api()
@@ -335,12 +337,6 @@ export function EnregistrementsWidget(): React.JSX.Element {
       } catch {
         // Sans réponse, on retombe sur le moteur du navigateur : c'est déjà le comportement de Jarvis.
       }
-      try {
-        const brique = await api()?.diarisationEtat?.()
-        if (vivant && brique) setDiarisation(brique)
-      } catch {
-        // Sans réponse, l'état reste `null` : le mode fichier n'offre alors ni promesse ni refus.
-      }
       // La liste des fichiers se lit APRES le premier rendu, jamais pendant : la tuile s'affiche
       // sans attendre le disque.
       if (vivant) await rafraichirListe()
@@ -350,6 +346,32 @@ export function EnregistrementsWidget(): React.JSX.Element {
       vivant = false
     }
   }, [rafraichirListe])
+
+  // LA BRIQUE NE SE VÉRIFIE QU'EN MODE FICHIER, le seul à lire la réponse : la vérification charge
+  // `torch` (1,3 Go, plus de 90 s mesurées sur un poste chargé). Lancée au montage, elle repartait à
+  // chaque ouverture de l'accueil, capture d'agent comprise, et retenait la liste des fichiers.
+  useEffect(() => {
+    const pont = api()?.diarisationEtat
+    if (mode !== 'fichier' || diarisation !== null || !pont) return
+    let vivant = true
+    const verifier = async (): Promise<void> => {
+      setVerification(true)
+      try {
+        // Quitter puis reprendre le mode attend la MÊME vérification, sans en charger une seconde.
+        verificationRef.current ??= pont()
+        const brique = await verificationRef.current
+        if (vivant) setDiarisation(brique)
+      } catch {
+        // Sans réponse, l'état reste `null` : le mode fichier n'offre alors ni promesse ni refus.
+        verificationRef.current = null
+      }
+      if (vivant) setVerification(false)
+    }
+    void verifier()
+    return () => {
+      vivant = false
+    }
+  }, [mode, diarisation])
 
   // L'horloge d'enregistrement ne tourne QUE pendant l'enregistrement.
   useEffect(() => {
@@ -429,6 +451,11 @@ export function EnregistrementsWidget(): React.JSX.Element {
           <option value="fichier">{t('enreg.modeFichier')}</option>
         </select>
       </label>
+      {mode === 'fichier' && diarisation === null && verification ? (
+        <span className="enregistrements__aide" data-testid="enregistrements-verification">
+          <Spinner /> {t('enreg.verification')}
+        </span>
+      ) : null}
       {mode === 'fichier' && diarisation !== null ? (
         <span className="enregistrements__aide" data-testid="enregistrements-aide-fichier">
           {diarisation.installe

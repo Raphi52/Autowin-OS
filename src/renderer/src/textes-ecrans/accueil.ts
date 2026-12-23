@@ -349,6 +349,7 @@ export const TEXTES_FR = {
     'Séparer les voix d’un seul fichier exige pyannote (≈ {mo} Mo, une seule fois).',
   'enreg.pythonAbsent':
     'Python est introuvable sur ce poste : la séparation des voix ne peut pas être posée ici.',
+  'enreg.verification': 'Vérification de la séparation des voix… (une minute ou plus)',
   'enreg.installationEnCours': 'Installation en cours… (plusieurs minutes)',
   'enreg.installerDiarisation': 'Installer la séparation des voix (≈ {mo} Mo, une seule fois)',
   'enreg.echec': 'Échec : {erreur}',
@@ -674,6 +675,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
     'Separating the voices of a single file needs pyannote (≈ {mo} MB, one time only).',
   'enreg.pythonAbsent':
     'Python was not found on this computer: voice separation cannot be installed here.',
+  'enreg.verification': 'Checking voice separation… (a minute or more)',
   'enreg.installationEnCours': 'Installing… (several minutes)',
   'enreg.installerDiarisation': 'Install voice separation (≈ {mo} MB, one time only)',
   'enreg.echec': 'Failed: {erreur}',
