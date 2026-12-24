@@ -1,4 +1,4 @@
-import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +13,8 @@ import { REPARATIONS_MAX, composerPromptDeReparation } from '../chat/reparation-
 import { promptDOrdre } from '../conversations/messages-entre-fils-app'
 
 const doubles = vi.hoisted(() => ({
+  /** Données de l'app : hors du dépôt, où les contrôles laisseraient leur journal. */
+  donnees: '',
   /** Fichiers que le tour laisse non commités : sans eux, il n'y a rien à refuser. */
   laisses: ['src/facture.ts'],
   git: vi.fn(async (args: string[]): Promise<string> => {
@@ -37,7 +39,7 @@ vi.mock('../store/journal-saisie', async (importer) => ({
 }))
 vi.mock('../app/app-data', async (importer) => ({
   ...(await importer<typeof import('../app/app-data')>()),
-  ensureAutowinAppData: () => process.cwd()
+  ensureAutowinAppData: () => doubles.donnees
 }))
 vi.mock('../runs/run-autoclose', async (importer) => ({
   ...(await importer<typeof import('../runs/run-autoclose')>()),
@@ -207,6 +209,10 @@ async function fin(
 }
 
 describe('fin de tour réelle, Git simulé', () => {
+  beforeAll(() => {
+    doubles.donnees = mkdtempSync(join(tmpdir(), 'donnees-tour-'))
+  })
+  afterAll(() => supprimerArbre(doubles.donnees))
   beforeEach(() => {
     vi.clearAllMocks()
     doubles.laisses = ['src/facture.ts']
@@ -237,7 +243,12 @@ describe('fin de tour réelle, Git simulé', () => {
 
   it('le premier message de la fenêtre compte même sans saisie au nom du fil', async () => {
     const { publier } = await fin({ depuisLeChat: true })
-    expect(publier).toHaveBeenCalledOnce()
+    expect(publier).toHaveBeenCalledExactlyOnceWith(
+      // Sans ce chemin, aucun contrôle d'envoi n'est chronométré ni réutilisé.
+      expect.objectContaining({
+        journalDesPassages: expect.stringMatching(/passages-de-controle\.jsonl$/)
+      })
+    )
   })
 
   describe('une demande humaine reste nécessaire', () => {
@@ -753,7 +764,8 @@ describe('fin de tour réelle, Git simulé', () => {
         await finies()
         reprisesDePublication.disponible(repo, 'copie')
         expect(doubles.direct).toHaveBeenCalledTimes(['refus', 'désactivé'].includes(cas) ? 1 : 2)
-        expect(typer).toHaveBeenCalledTimes(repart || cas === 'encore absent' ? 2 : 1)
+        // Le typage, déjà vert, ne se rejoue que si la branche a bougé depuis.
+        expect(typer).toHaveBeenCalledTimes(cas === 'base avancée' ? 2 : 1)
         expect(verifier).toHaveBeenCalledTimes(repart ? 1 : 0)
         expect(doubles.envoi).toHaveBeenCalledTimes(repart ? 1 : 0)
         expect(readFileSync(fichier, 'utf8')).toBe(cas === 'modifié' ? 'version 2' : 'version 1')

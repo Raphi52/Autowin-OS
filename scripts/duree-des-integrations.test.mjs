@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { controlees, quantile, reconstituer } from './duree-des-integrations.mjs'
+import {
+  controlees,
+  quantile,
+  reconstituer,
+  resumerLesPassages
+} from './duree-des-integrations.mjs'
 
 const MIN = 60_000
 const fins = (objet) =>
@@ -68,6 +73,22 @@ describe('durée des intégrations', () => {
       demarrages: [30 * MIN]
     })
     expect(controlees(lignes).map((l) => l.fil)).toEqual(['a'])
+  })
+
+  it('passages : durées par dépôt et par nom, verts réutilisés comptés à part', () => {
+    const note = (jour, passage, dureeMs, plus) =>
+      JSON.stringify({ ts: `2026-12-${jour}T10:00:00Z`, depot: 'A', passage, dureeMs, ...plus })
+    const texte = [
+      note('01', 'tests', 99),
+      note('20', 'tests', 10),
+      note('21', 'tests', 1, { reutilise: true }),
+      note('21', 'typage', 5),
+      '{"ts":"2026-12-2'
+    ].join('\n')
+    expect(resumerLesPassages(texte, Date.parse('2026-12-10'))).toEqual([
+      { depot: 'A', passage: 'tests', durees: [10], reutilises: 1 },
+      { depot: 'A', passage: 'typage', durees: [5], reutilises: 0 }
+    ])
   })
 
   it('quantile : la valeur sous laquelle tombe la part demandée', () => {

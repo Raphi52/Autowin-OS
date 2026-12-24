@@ -23,6 +23,7 @@ import { readTestsCitant } from '../git/git-read-main'
 import type { VerificationAvantPublication } from '../runs/run-autoclose'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { comparerALaBase } from '../git/comparaison-a-la-base'
+import { chronometrer } from '../verify/passages-de-controle'
 import { declareVitest, dossierDeTests, parDossierDeTests } from '../verify/projet-de-tests'
 import { restaurer } from './publication'
 import type { MesureVerifiee } from './publication'
@@ -116,7 +117,9 @@ async function suiteDuProjet(
   repo: string
 ): Promise<VerificationAvantPublication | undefined> {
   if (declareVitest(repo) || !decideVerifyCommand(repo).allowed) return undefined
-  const mesure = await bus.mesurerAvecRapport(repo, [], join(repo, 'node_modules', '.bin'))
+  const mesure = await chronometrer('suite du projet', () =>
+    bus.mesurerAvecRapport(repo, [], join(repo, 'node_modules', '.bin'))
+  )
   if (!mesure.allowed)
     return { statut: 'non-verifie', raison: mesure.reason ?? 'suite du projet indisponible' }
   if (mesure.ok)
@@ -162,7 +165,9 @@ async function verifierLaPortee(
     (isAbsolute(chemin) ? relative(repo, chemin) : chemin).split(sep).join('/')
   const fichierExiste = (chemin: string): boolean =>
     existsSync(isAbsolute(chemin) ? chemin : join(repo, chemin))
-  const mesure = await mesurerParProjet(bus, repo, portee, repo)
+  const mesure = await chronometrer('tests concernés', () =>
+    mesurerParProjet(bus, repo, portee, repo)
+  )
   if (!mesure.allowed) {
     return { statut: 'non-verifie', raison: mesure.reason ?? 'vérification indisponible' }
   }
@@ -204,7 +209,9 @@ async function verifierLaPortee(
   const brut = lectureBruteDuRapport(mesure.rapport)
   const suites = [...new Set((brut?.suitesEnEchec ?? []).map(versRelatif))]
   if (suites.length > 0 && suites.every((suite) => dossierDeTests(repo, suite) !== undefined)) {
-    const seules = await mesurerParProjet(bus, repo, suites, repo)
+    const seules = await chronometrer('suites rouges rejouées seules', () =>
+      mesurerParProjet(bus, repo, suites, repo)
+    )
     if (seules.allowed && seules.exitCode !== null) {
       const rapportSeules = echecsDuRapport(seules.rapport, fichierExiste)
       if (seules.ok && rapportSeules.concluant && rapportSeules.testsJoues > 0) {
@@ -228,7 +235,9 @@ async function verifierLaPortee(
           fichiers,
           suites,
           mesurer: async (racine, cible) => {
-            const m = await mesurerParProjet(bus, racine, cible, repo)
+            const m = await chronometrer('comparaison à la base', () =>
+              mesurerParProjet(bus, racine, cible, repo)
+            )
             return {
               lancee: m.allowed,
               ok: m.ok,

@@ -17,6 +17,9 @@
  * et l'issue, et une issue rendue en moins d'une minute, qui n'a joué aucun contrôle (envoi interdit, conflit, ou
  * projet sans test).
  *
+ * Depuis `src/main/verify/passages-de-controle.ts`, l'app note la durée de chaque passage (typage, tests, rejeux) dans
+ * `passages-de-controle.jsonl` : ils sont résumés à la suite, avec les verts réutilisés sans être rejoués.
+ *
  * Usage : node scripts/duree-des-integrations.mjs [--jours 7] [--donnees <dossier autowin-os>] [--json]
  */
 import { execFileSync } from 'node:child_process'
@@ -61,6 +64,31 @@ export function reconstituer({ fins, issues, demarrages, parProjetDepuis = Infin
     libres.set(file, issue.a)
     return { ...issue, attente: debut - issue.fin, controles: issue.a - debut }
   })
+}
+
+/** Les passages notés par l'app, par dépôt puis par nom ; une ligne coupée est ignorée. */
+export function resumerLesPassages(texte, depuis) {
+  const groupes = new Map()
+  for (const ligne of texte.split('\n')) {
+    let note
+    try {
+      note = JSON.parse(ligne)
+    } catch {
+      continue
+    }
+    if (!(Date.parse(note.ts) >= depuis)) continue
+    const cle = JSON.stringify([note.depot, note.passage])
+    const groupe = groupes.get(cle) ?? {
+      depot: note.depot,
+      passage: note.passage,
+      durees: [],
+      reutilises: 0
+    }
+    if (note.reutilise) groupe.reutilises++
+    else groupe.durees.push(note.dureeMs)
+    groupes.set(cle, groupe)
+  }
+  return [...groupes.values()].sort((a, b) => a.depot.localeCompare(b.depot))
 }
 
 const SANS_CONTROLE_MS = 60_000
@@ -211,6 +239,19 @@ function afficher(lignes, jours) {
   }
 }
 
+function afficherLesPassages(passages) {
+  if (!passages.length) {
+    console.log('\nPassages : aucun noté sur la période.')
+    return
+  }
+  console.log('\nPassages (joués, médiane, 9 sur 10 en minutes, verts réutilisés)')
+  for (const { depot, passage, durees, reutilises } of passages)
+    console.log(
+      `${depot} · ${passage} : ${durees.length}, ${minutes(quantile(durees, 0.5))}, ` +
+        `${minutes(quantile(durees, 0.9))}, ${reutilises}`
+    )
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const option = (nom, defaut) => {
     const rang = process.argv.indexOf(`--${nom}`)
@@ -224,7 +265,14 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     )
     process.exit(2)
   }
-  const lignes = reconstituer(relever(donnees, Date.now() - jours * 86_400_000))
+  const depuis = Date.now() - jours * 86_400_000
+  const lignes = reconstituer(relever(donnees, depuis))
   if (process.argv.includes('--json')) console.log(JSON.stringify(lignes))
-  else afficher(lignes, jours)
+  else {
+    afficher(lignes, jours)
+    const journal = join(donnees, 'passages-de-controle.jsonl')
+    afficherLesPassages(
+      existsSync(journal) ? resumerLesPassages(readFileSync(journal, 'utf8'), depuis) : []
+    )
+  }
 }
