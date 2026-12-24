@@ -53,6 +53,7 @@ collègues. Chaque commande ci-dessous se lance donc avec le dépôt comme dossi
    | Instances cachées de capture (`<dépôt>/Audit/headless-instances/*`) | aucun fichier modifié depuis 7 j (un profil vivant s'écrit sans cesse) |
    | Fichiers ignorés par git dans le dépôt (`artifacts/`, `.arena/`, `Audit/*`, `__pycache__`, `electron.vite.config.<n>.mjs`…) | ignoré par git, 14 j de calme ; un dossier actif est jugé enfant par enfant |
    | Temporaire de Windows (`%TEMP%`) | 14 j de calme ; un dossier actif rend ses vieux fichiers ; jamais `%TEMP%/claude/` ni un disque virtuel (`swap.vhdx` de WSL) |
+   | Temporaire des agents (`<disque des données>:/Temp`, ex. `D:/Temp`, si `%TEMP%` est sur un autre disque) | même règle que le temporaire de Windows |
    | Profils des bureaux cachés (`%LOCALAPPDATA%/autowin-hdesk/webview2/*`, `profils/*`) | 30 j de calme ET pas de fiche `<id>.json` dans le registre (bureau ouvert) ; jamais les profils nommés de la racine (`edge-teams`, `chrome-claude-ai`…) |
    | Vidages de plantage et rapports d'erreur (`%LOCALAPPDATA%/CrashDumps`, `WER/ReportArchive`, `WER/ReportQueue`) | 14 j de calme |
    | Installeurs des Téléchargements (`.exe`, `.msi`, `.msix`, `.appx` à la racine) | 30 j de calme ; le reste des Téléchargements est seulement pesé |
@@ -60,7 +61,8 @@ collègues. Chaque commande ci-dessous se lance donc avec le dépôt comme dossi
    | Restes de copies sans lien git (`autowin-os/copies-de-taches/<tâche>` sans `.git`) | 7 j de calme ET le dépôt reconnu à ses fichiers a déjà tout ce qu'il porte (`gc-copie-sans-git.mjs`), ou il n'a aucun fichier ; jamais un run encore dans `run-state/`, ni un nom posé par l'app (`a-supprimer__`, `en-creation__`, `entree-en-attente__`, `.…`) |
    | Données d'Autowin | jamais par le script : pesées seulement (règles propres à l'étape 3) |
 
-   Ne part JAMAIS, quel que soit l'âge : un lien ou une jonction, un dossier qui contient une copie git
+   Le calme compte aussi la date d'ARRIVÉE : un fichier copié hier garde sa vieille date, il n'est pas
+   candidat pour autant. Ne part JAMAIS, quel que soit l'âge : un lien ou une jonction, un dossier qui contient une copie git
    (même enfouie), un environnement Python (`pyvenv.cfg`), un `node_modules`, un cache, les dossiers
    construits ou propres du dépôt (`dist`, `out`, `build`, `entreprise`, `brain`, `.autowin-data`,
    `.env*`), les identités de `claude-accounts`, un reste pesé à moitié.
@@ -72,7 +74,7 @@ collègues. Chaque commande ci-dessous se lance donc avec le dépôt comme dossi
    suivis ensuite : leur croissance revient dans `croissance` avec `zone: 'temoin'`.
 2. **Balayer le poste** : relancer avec `--balayer`. Chaque candidat part dans la corbeille de SON
    disque (`.autowin-data/gc-corbeille/AAAA-MM-JJ/` pour le disque des données,
-   `%LOCALAPPDATA%/autowin-gc/gc-corbeille/AAAA-MM-JJ/` pour celui de `%TEMP%`) : un simple renommage,
+   `D:/Temp` compris, `%LOCALAPPDATA%/autowin-gc/gc-corbeille/AAAA-MM-JJ/` pour celui de `%TEMP%`) : un simple renommage,
    jamais une copie. Sa ligne de `MANIFEST.txt` (chemin d'origine, place dans la corbeille, taille,
    motif) est écrite AVANT le déplacement : c'est elle qui permet de restaurer, avec
    `node --no-warnings scripts/gc-restaurer.mjs <chemin d'origine>` (`--liste` : ce qui se restaure
@@ -183,7 +185,8 @@ collègues. Chaque commande ci-dessous se lance donc avec le dépôt comme dossi
    - **Accord donné** (le fichier `accord` de la racine, `…/autowin-os/gc-purge-auto.json`, contient
      `{"enabled": true}`) : le script a déjà purgé ce qui avait plus de 14 jours. Reporter `purgees`,
      `gardees` et `echecs`. Chaque purge, accord permanent ou `--cette-fois`, a sa ligne dans le
-     `gc-purges.jsonl` à côté de l'accord.
+     `gc-purges.jsonl` à côté de l'accord. Une purge coupée (app relancée) ou bloquée par un fichier tenu
+     ouvert garde son `MANIFEST.txt` : la passe suivante la finit, rien à réparer à la main.
    - **Corbeille de Windows** (fichiers jetés par l'utilisateur, irrécupérables une fois vidés) :
      `node --no-warnings scripts/gc-corbeille-windows.mjs` la pèse par âge de suppression, lecteur
      par lecteur, pour l'utilisateur courant seulement. Ce qui a été jeté il y a plus de 30 jours

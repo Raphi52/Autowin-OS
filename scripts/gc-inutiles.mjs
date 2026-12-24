@@ -67,6 +67,7 @@ const DUREE_MAX_PESEE_MS = 120_000
 const ZONES_DE_RESTES = new Set([
   'brouillons',
   'temp-windows',
+  'temp-agents',
   'instances-de-capture',
   'restes-du-depot',
   'telechargements'

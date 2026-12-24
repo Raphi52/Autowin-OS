@@ -11,7 +11,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, parse, resolve } from 'node:path'
+import { dirname, join, parse, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -20,9 +20,11 @@ import {
   corbeillesConnues,
   depotEtDonnees,
   familleDe,
+  ignoresParGit,
   inventorier,
   peser,
-  protegeDuDepot
+  protegeDuDepot,
+  tempDesAgents
 } from './gc-disque.mjs'
 
 /*
@@ -60,6 +62,8 @@ beforeEach(() => {
     home: join(poste, 'home'),
     maintenant: MAINTENANT,
     ignoresGit: () => ignores,
+    // Les fichiers de ces tests viennent d'être créés : seul leur mtime se vieillit (`fichier`).
+    dateDArrivee: () => 0,
     seuilAVerifier: 0,
     seuilLourd: 1,
     seuilCroissance: 5
@@ -131,6 +135,75 @@ describe('inventorier — ce qui est candidat', () => {
     expect(chemins(bilan.candidats).sort()).toEqual(
       [join(ctx.temp, 'Outlook Logging'), join(ctx.temp, 'installeur.msi')].sort()
     )
+  })
+
+  it('le temporaire des agents suit la même règle que celui de Windows', () => {
+    // Le 24/12, 105 Go étaient dans `D:\Temp`, qu'aucune zone ne pesait.
+    ctx.tempAgents = join(poste, 'disque-D', 'Temp')
+    for (const temp of [ctx.temp, ctx.tempAgents]) {
+      fichier(join(temp, 'reda-1', 'copie.bin'), 15, 'xxxx')
+      fichier(join(temp, 'conv-2', 'du-jour.txt'), 1)
+      fichier(join(temp, 'conv-2', 'vieux.log'), 14)
+      fichier(join(temp, 'recent.txt'), 13)
+      fichier(join(temp, 'claude', 'session', 'vieux.json'), 90)
+      fichier(join(temp, 'clone', '.git', 'HEAD'), 40)
+      fichier(join(temp, 'env', 'pyvenv.cfg'), 40)
+      fichier(join(temp, 'swap.vhdx'), 40)
+    }
+
+    const bilan = inventorier(ctx)
+    const de = (zone, liste) =>
+      liste
+        .filter((c) => c.zone === zone)
+        .map((c) => [
+          relative(zone === 'temp-agents' ? ctx.tempAgents : ctx.temp, c.chemin),
+          c.motif
+        ])
+        .sort()
+
+    expect(de('temp-agents', bilan.candidats).map(([chemin]) => chemin)).toEqual([
+      join('conv-2', 'vieux.log'),
+      'reda-1'
+    ])
+    expect(de('temp-agents', bilan.candidats)).toEqual(de('temp-windows', bilan.candidats))
+    expect(de('temp-agents', bilan.aVerifier)).toEqual(de('temp-windows', bilan.aVerifier))
+    expect(bilan.zones.find((z) => z.id === 'temp-agents')).toMatchObject({ fichiers: 8 })
+  })
+
+  it('un fichier copié hier avec sa vieille date n’est pas calme : il sert peut-être encore', () => {
+    // Le 24/12 : `D:\Temp\lot12\VBCSCompiler`, copié la veille par un lot en cours, datait de 80 jours.
+    const hier = MAINTENANT - JOUR
+    fichier(join(ctx.temp, 'lot12', 'VBCSCompiler', 'compilateur.dll'), 80)
+    fichier(join(ctx.temp, 'lot12', 'du-jour.txt'), 0)
+    ctx.dateDArrivee = () => hier
+    expect(inventorier(ctx).candidats).toEqual([])
+
+    // Sans réglage, c'est la vraie date de création du fichier qui compte : aujourd'hui.
+    delete ctx.dateDArrivee
+    ctx.maintenant = Date.now()
+    expect(inventorier(ctx).candidats).toEqual([])
+
+    // Le jumeau : arrivé lui aussi il y a longtemps, il part.
+    ctx.maintenant = Date.now() + 20 * JOUR
+    fichier(join(ctx.temp, 'lot12', 'du-jour.txt'), 0)
+    expect(chemins(inventorier(ctx).candidats)).toEqual([join(ctx.temp, 'lot12')])
+  })
+
+  it('le temporaire des agents a son propre temps de pesée : il ne coupe pas celui de Windows', () => {
+    // 557 000 fichiers le 24/12 : 85 s de pesée à lui seul, sur les 180 s d'une zone.
+    ctx.tempAgents = join(poste, 'disque-D', 'Temp')
+    fichier(join(ctx.tempAgents, 'lourd', 'a.bin'), 20)
+    fichier(join(ctx.temp, 'vieux.txt'), 20)
+    ctx.dureeMaxParZoneMs = 40
+    ctx.peser = (chemin, options) => {
+      if (chemin.startsWith(ctx.tempAgents)) while (Date.now() <= options.echeance);
+      return peser(chemin, options)
+    }
+
+    const bilan = inventorier(ctx)
+
+    expect(chemins(bilan.candidats)).toEqual([join(ctx.temp, 'vieux.txt')])
+    expect(bilan.sondesEnEchec.map((s) => s.zone)).toEqual(['temp-agents'])
   })
 
   it('jamais un disque virtuel du temporaire, même calme (swap de WSL)', () => {
@@ -664,6 +737,62 @@ describe('balayer', () => {
   })
 })
 
+/*
+ * Le 24/12, git a dépassé ses 2 minutes en parcourant une corbeille de 43 Go : aucun fichier ignoré du
+ * dépôt n'a été jugé ce jour-là. Un vrai dépôt, parce que c'est le comportement de git qui compte.
+ */
+describe('ignoresParGit', () => {
+  const git = (...args) => {
+    const sortie = spawnSync('git', ['-C', ctx.depot, ...args], { encoding: 'utf8' })
+    expect(sortie.status, sortie.stderr).toBe(0)
+  }
+  beforeEach(() => {
+    git('init', '-q')
+    fichier(
+      join(ctx.depot, '.gitignore'),
+      1,
+      '.autowin-data\n.autowin-tmp/\n*.log\n*.tmp\n/vide/\n'
+    )
+  })
+
+  it('n’entre pas dans la corbeille : git la nomme sans savoir ce qu’elle contient', () => {
+    // Seul un parcours complet apprend à git qu'un dossier ignoré ne porte aucun fichier ; il le tait
+    // alors. `.autowin-data/` nommé ici prouve qu'il ne l'a pas ouvert.
+    mkdirSync(join(ctx.depot, '.autowin-data', 'gc-corbeille', '2026-12-08', 'D', 'vide'), {
+      recursive: true
+    })
+
+    expect(ignoresParGit(ctx.depot)).toEqual(['.autowin-data/'])
+  })
+
+  it('rend un dossier dont tout est ignoré en un seul reste, comme avant', () => {
+    // `.pytest_cache/` porte son propre `.gitignore` (`*`) : jugé fichier par fichier, il pouvait partir
+    // le premier, et le reste du dossier devenait du travail non suivi.
+    fichier(join(ctx.depot, '.pytest_cache', '.gitignore'), 30, '*\n')
+    fichier(join(ctx.depot, '.pytest_cache', 'README.md'), 30)
+    fichier(join(ctx.depot, '.pytest_cache', 'v', 'cache', 'lastfailed'), 1)
+    fichier(join(ctx.depot, 'sorties', 'a', 'passe.log'), 30)
+    fichier(join(ctx.depot, 'sorties', 'b.tmp'), 30)
+    // Un voisin non ignoré : le dossier reste ouvert, seul le fichier ignoré sort.
+    fichier(join(ctx.depot, 'src', 'code.ts'), 30)
+    fichier(join(ctx.depot, 'src', 'trace.log'), 30)
+    fichier(join(ctx.depot, 'racine.log'), 30)
+    mkdirSync(join(ctx.depot, 'vide'))
+
+    expect(ignoresParGit(ctx.depot).sort()).toEqual([
+      '.autowin-data/',
+      '.pytest_cache/',
+      'racine.log',
+      'sorties/',
+      'src/trace.log'
+    ])
+  })
+
+  it('hors d’un dépôt : null, jamais une liste vide', () => {
+    expect(ignoresParGit(join(poste, 'nulle-part'))).toBeNull()
+  })
+})
+
 describe('outils', () => {
   it('range les fichiers par type', () => {
     expect(familleDe('a.PNG')).toBe('image')
@@ -672,6 +801,15 @@ describe('outils', () => {
     expect(familleDe('d.ps1')).toBe('script')
     expect(familleDe('e.etl')).toBe('journal')
     expect(familleDe('Cookies')).toBe('cache-sans-extension')
+  })
+
+  it('situe le temporaire des agents : sur le disque des données, si Windows a le sien ailleurs', () => {
+    const windows = 'C:\\Users\\x\\AppData\\Local\\Temp'
+    expect(tempDesAgents({ donnees: 'D:\\AutoWinOS\\.autowin-data', temp: windows })).toBe(
+      'D:\\Temp'
+    )
+    // Un seul disque : `C:\Temp` n'est pas un débord des agents, il est à l'utilisateur.
+    expect(tempDesAgents({ donnees: 'c:\\Autowin\\.autowin-data', temp: windows })).toBeNull()
   })
 
   it('protège les dossiers construits ou propres du dépôt', () => {

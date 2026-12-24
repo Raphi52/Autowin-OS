@@ -14,8 +14,10 @@
  *     compare à la passe d'avant (`gc-inventaire.json`) : un tas qui grossit se voit, même si aucune
  *     règle ne le connaît encore.
  *  2. Un reste n'est candidat que dans une zone de RESTES (brouillons, instances de capture, fichiers
- *     ignorés par git dans le dépôt, temporaire de Windows, vieilles sessions) et seulement s'il est
- *     CALME : aucun de ses fichiers modifié depuis le délai de sa zone. Le reste est seulement pesé.
+ *     ignorés par git dans le dépôt, temporaires de Windows et des agents, vieilles sessions) et s'il est
+ *     CALME : aucun de ses fichiers modifié, ni ARRIVÉ là, depuis le délai de sa zone. Une copie garde
+ *     la date de l'original : le 24/12, des fichiers copiés la veille par un lot en cours dataient de
+ *     80 jours. Le reste est seulement pesé.
  *
  * CE QUI NE PART JAMAIS : un lien ou une jonction (jamais suivi), une copie git (dossier qui porte
  * `.git`), un disque virtuel (`.vhdx`, peut-être monté), un environnement Python (`pyvenv.cfg`), un
@@ -209,6 +211,28 @@ function zonesDeLocalAppData(localAppData) {
   ]
 }
 
+/**
+ * Le temporaire que les agents se font à la racine du disque des données (`D:\Temp`) quand celui de
+ * Windows est sur un autre disque, plus serré. `null` si les deux sont sur le même : un `C:\Temp` y est
+ * alors à l'utilisateur.
+ */
+export function tempDesAgents({ donnees, temp }) {
+  const disque = parse(resolve(donnees)).root
+  if (disque.toUpperCase() === parse(resolve(temp)).root.toUpperCase()) return null
+  return join(disque, 'Temp')
+}
+
+/** Un dossier temporaire se juge de la même façon, quel que soit son disque. */
+const REGLE_DU_TEMPORAIRE = {
+  unites: 'enfants',
+  // 14 jours (30 avant le 10/12/2026) : les agents y posent captures, preuves et copies de travail
+  // d'une tâche (profil utilisateur) ; 9 Go y avaient moins de 30 jours ce jour-là.
+  joursCalme: 14,
+  exclus: ['claude'],
+  // `Outlook Logging` : 13 Go de journaux de septembre, et un seul fichier récent gardait tout.
+  descendre: true
+}
+
 /** Les zones du poste. `unites` dit comment découper une zone en restes ; sans `unites`, elle est seulement pesée. */
 export function zonesDuPoste(ctx) {
   const comptes = join(ctx.donnees, 'autowin-os', 'claude-accounts')
@@ -246,13 +270,14 @@ export function zonesDuPoste(ctx) {
       id: 'temp-windows',
       libelle: 'Dossier temporaire de Windows',
       racines: [ctx.temp],
-      unites: 'enfants',
-      // 14 jours (30 avant le 10/12/2026) : les agents y posent captures, preuves et copies de travail
-      // d'une tâche (profil utilisateur) ; 9 Go y avaient moins de 30 jours ce jour-là.
-      joursCalme: 14,
-      exclus: ['claude'],
-      // `Outlook Logging` : 13 Go de journaux de septembre, et un seul fichier récent gardait tout.
-      descendre: true
+      ...REGLE_DU_TEMPORAIRE
+    },
+    {
+      // Une zone à part pour son propre temps de pesée : 557 000 fichiers le 24/12, 85 s à eux seuls.
+      id: 'temp-agents',
+      libelle: 'Dossier temporaire des agents',
+      racines: ctx.tempAgents ? [ctx.tempAgents] : [],
+      ...REGLE_DU_TEMPORAIRE
     },
     {
       id: 'sessions-claude',
@@ -324,9 +349,10 @@ export function zonesDuPoste(ctx) {
 
 /**
  * Pèse un chemin sans suivre les liens ni les jonctions : taille, nombre de fichiers, plus récent
- * (mtime), poids par famille. `exclure` : racines d'autres zones, comptées chez elles.
+ * (mtime), poids par famille. `exclure` : racines d'autres zones, comptées chez elles. `dateDArrivee` : la
+ * date où un fichier est arrivé là, si elle compte aussi (`inventorier`).
  */
-export function peser(chemin, { exclure = [], echeance = Infinity } = {}) {
+export function peser(chemin, { exclure = [], echeance = Infinity, dateDArrivee = () => 0 } = {}) {
   const pesee = {
     taille: 0,
     fichiers: 0,
@@ -369,7 +395,7 @@ export function peser(chemin, { exclure = [], echeance = Infinity } = {}) {
     pesee.taille += infos.size
     pesee.fichiers += 1
     if (DISQUE_VIRTUEL.test(courant)) pesee.contientDisqueVirtuel = true
-    pesee.plusRecentMs = Math.max(pesee.plusRecentMs, infos.mtimeMs)
+    pesee.plusRecentMs = Math.max(pesee.plusRecentMs, infos.mtimeMs, dateDArrivee(infos))
     const famille = familleDe(courant)
     pesee.familles[famille] = (pesee.familles[famille] ?? 0) + infos.size
   }
@@ -417,19 +443,54 @@ export function grosFichiersEcrits(racine, { depuisMs, seuil, exclure = [], eche
   return { fichiers: fichiers.slice(0, 5), coupee }
 }
 
-/** Les entrées ignorées par git, en chemins relatifs (`dossier/` pour un dossier). `null` si git échoue. */
+/**
+ * Les entrées ignorées par git, en chemins relatifs (`dossier/` pour un dossier). `null` si git échoue.
+ *
+ * `--ignored=matching` : git nomme un dossier ignoré sans l'ouvrir. Avec `--ignored` seul, il parcourait
+ * tout `.autowin-data/`, corbeilles comprises (le 24/12 : plus de 2 minutes, et aucun reste jugé).
+ */
 export function ignoresParGit(depot) {
-  const sortie = spawnSync('git', ['-C', depot, 'status', '--porcelain', '--ignored', '-z'], {
-    encoding: 'utf8',
-    timeout: 120_000,
-    maxBuffer: 64 * 1024 * 1024,
-    windowsHide: true
-  })
+  const sortie = spawnSync(
+    'git',
+    ['-C', depot, 'status', '--porcelain', '--ignored=matching', '-z'],
+    {
+      encoding: 'utf8',
+      timeout: 120_000,
+      maxBuffer: 64 * 1024 * 1024,
+      windowsHide: true
+    }
+  )
   if (sortie.status !== 0) return null
-  return sortie.stdout
+  const ignores = sortie.stdout
     .split('\0')
     .filter((ligne) => ligne.startsWith('!! '))
     .map((ligne) => ligne.slice(3))
+    // Un dossier ignoré mais vide n'est pas un reste.
+    .filter((rel) => !rel.endsWith('/') || lister(join(depot, rel)).length > 0)
+  return dossiersEntiers(depot, ignores)
+}
+
+/**
+ * Remplace par leur dossier les entrées ignorées qui en font tout le contenu, de proche en proche :
+ * `.pytest_cache/` et non ses quatre enfants. Un dossier se juge et se déplace entier ; sinon son propre
+ * `.gitignore` pourrait partir seul, et découvrir le reste.
+ */
+function dossiersEntiers(depot, ignores) {
+  const parentDe = (rel) => rel.replace(/[^/]+\/?$/u, '')
+  const profondeur = (rel) => rel.split('/').length
+  const parents = new Set()
+  for (const rel of ignores)
+    for (let p = parentDe(rel); p && !parents.has(p); p = parentDe(p)) parents.add(p)
+  const retenus = new Set(ignores)
+  // Le plus profond d'abord : chaque dossier se lit une fois, ses enfants déjà réglés.
+  for (const parent of [...parents].sort((a, b) => profondeur(b) - profondeur(a))) {
+    const enfants = lister(join(depot, parent)).map((c) => parent + parse(c).base)
+    const entrees = enfants.map((e) => (retenus.has(e) ? e : `${e}/`))
+    if (!entrees.every((e) => retenus.has(e))) continue
+    for (const e of entrees) retenus.delete(e)
+    retenus.add(parent)
+  }
+  return [...retenus]
 }
 
 /**
@@ -627,7 +688,9 @@ function juger(chemin, zone, ctx, echeance, pesees) {
   }
   if (infos.isSymbolicLink())
     return { rang: 'garde', chemin, zone: zone.id, taille: 0, motif: motifDeGarde(chemin, infos) }
-  const pesee = pesees?.get(normaliser(chemin)) ?? (ctx.peser ?? peser)(chemin, { echeance })
+  const { dateDArrivee = dateDeCreation } = ctx
+  const pesee =
+    pesees?.get(normaliser(chemin)) ?? (ctx.peser ?? peser)(chemin, { echeance, dateDArrivee })
   const garde = motifDeGarde(chemin, infos, pesee)
   const ageJours = Math.floor((ctx.maintenant - pesee.plusRecentMs) / JOUR_MS)
   const base = {
@@ -699,10 +762,14 @@ function espaceDesDisques(chemins) {
   return [...vus.values()]
 }
 
+/** Quand un fichier a été créé à cet endroit : une copie garde le mtime de l'original, pas cette date. */
+const dateDeCreation = (infos) => infos.birthtimeMs
+
 /**
  * L'inventaire complet du poste. `ctx` : `{ depot, donnees, temp, home, maintenant, ignoresGit }`,
- * et en option `seuilCroissance`, `seuilLourd`, `seuilAVerifier`, `seuilPerteHorsZones`,
- * `dureeMaxParZoneMs`, `memoire`, et `disques` (place libre imposée, pour les tests).
+ * et en option `tempAgents` (voir `tempDesAgents`), `seuilCroissance`, `seuilLourd`, `seuilAVerifier`, `seuilPerteHorsZones`,
+ * `dureeMaxParZoneMs`, `memoire`, et, pour les tests, `disques` (place libre imposée) et `dateDArrivee`
+ * (date d'arrivée d'un fichier : aucun test ne peut vieillir la vraie).
  * Ne touche à rien, sauf la mémoire de l'inventaire (`autowin-os/gc-inventaire.json`) si `memoire`
  * n'est pas `false`.
  */
@@ -729,6 +796,7 @@ export function inventorier(ctx) {
   const seuilCroissance = ctx.seuilCroissance ?? SEUIL_CROISSANCE_OCTETS
   const seuilAVerifier = ctx.seuilAVerifier ?? SEUIL_A_VERIFIER_OCTETS
   const seuilLourd = ctx.seuilLourd ?? SEUIL_LOURD_OCTETS
+  const { dateDArrivee = dateDeCreation } = ctx
   const retenir = (verdict) => {
     if (verdict.rang === 'candidat') bilan.candidats.push(verdict)
     else if (verdict.rang === 'garde' && verdict.taille >= seuilAVerifier)
@@ -754,7 +822,7 @@ export function inventorier(ctx) {
       const pesees = new Map()
       for (const enfant of lister(racine)) {
         if (autres.some((r) => normaliser(r) === normaliser(enfant))) continue
-        const pesee = (ctx.peser ?? peser)(enfant, { exclure: autres, echeance })
+        const pesee = (ctx.peser ?? peser)(enfant, { exclure: autres, echeance, dateDArrivee })
         // Sans autre zone logée dedans, cette pesée vaut celle du jugement : `juger` la reprend.
         if (!autres.some((r) => estSous(r, enfant))) pesees.set(normaliser(enfant), pesee)
         if (pesee.coupee)
@@ -1006,12 +1074,14 @@ function main() {
   }
   const defauts = depotEtDonnees(dirname(fileURLToPath(import.meta.url)))
   const depot = resolve(options.depot ?? defauts.depot)
+  const donnees = resolve(
+    options.donnees ?? (options.depot ? join(depot, '.autowin-data') : defauts.donnees)
+  )
   const ctx = {
     depot,
-    donnees: resolve(
-      options.donnees ?? (options.depot ? join(depot, '.autowin-data') : defauts.donnees)
-    ),
+    donnees,
     temp: tmpdir(),
+    tempAgents: tempDesAgents({ donnees, temp: tmpdir() }),
     home: homedir(),
     localAppData: process.env.LOCALAPPDATA,
     maintenant: Date.now(),

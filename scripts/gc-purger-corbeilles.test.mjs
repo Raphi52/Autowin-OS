@@ -384,6 +384,24 @@ describe('gc-purger-corbeilles — ce qui n’est pas une corbeille sûre est ga
   })
 })
 
+/**
+ * Windows refuse de retirer le dossier courant d'un processus vivant. Attendre son premier mot, pas
+ * l'événement `spawn` : le dossier n'est tenu qu'une fois le processus démarré, plus tard s'il y a foule.
+ */
+async function occuper(dossier) {
+  const occupant = spawn(
+    process.execPath,
+    ['-e', "console.log('pret'); setTimeout(() => {}, 60_000)"],
+    { cwd: dossier, stdio: ['ignore', 'pipe', 'ignore'] }
+  )
+  await once(occupant.stdout, 'data')
+  return async () => {
+    const fin = once(occupant, 'exit')
+    occupant.kill()
+    await fin
+  }
+}
+
 describe('gc-purger-corbeilles — suppression', () => {
   it('une jonction à l’intérieur est retirée, et sa cible reste intacte', async () => {
     const cible = mkdtempSync(join(tmpdir(), 'autowin-gc-cible-'))
@@ -475,25 +493,40 @@ describe('gc-purger-corbeilles — suppression', () => {
     async () => {
       const dossier = corbeille(VIEILLE, { fichiers: { 'occupe/a.txt': 'x', 'z.txt': 'x' } })
       accepter()
-      // Windows refuse de retirer le dossier courant d'un processus vivant.
-      const occupant = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], {
-        cwd: join(dossier, 'occupe'),
-        stdio: 'ignore'
-      })
-      await once(occupant, 'spawn')
+      const relacher = await occuper(join(dossier, 'occupe'))
       try {
         const bilan = await passe()
         expect(bilan).toMatchObject({ code: 1, purgees: [], echecs: [{ nom: VIEILLE }] })
         expect(bilan.echecs[0].erreur).toContain('occupe')
       } finally {
-        occupant.kill()
-        await once(occupant, 'exit')
+        await relacher()
       }
       expect(readdirSync(dossier).sort()).toEqual(['MANIFEST.txt', 'occupe'])
 
       expect(await passe()).toMatchObject({ code: 0, purgees: [{ nom: VIEILLE }], gardees: [] })
       expect(existsSync(dossier)).toBe(false)
       expect(lignesDuJournal().map((l) => l.geste)).toEqual(['purge', 'purge-echouee', 'purge'])
+    }
+  )
+
+  // Le manifeste part juste avant le dossier : si c'est le dossier qui résiste, il reste vide et sans lui.
+  it.runIf(process.platform === 'win32')(
+    'la corbeille elle-même occupée : il n’en reste qu’un dossier vide, que la passe suivante retire',
+    async () => {
+      const dossier = corbeille(VIEILLE)
+      accepter()
+      const relacher = await occuper(dossier)
+      try {
+        expect(await passe()).toMatchObject({ code: 1, purgees: [], echecs: [{ nom: VIEILLE }] })
+      } finally {
+        await relacher()
+      }
+      expect(readdirSync(dossier)).toEqual([])
+
+      const bilan = await passe()
+      expect(bilan).toMatchObject({ code: 0, gardees: [], echecs: [] })
+      expect(bilan.purgees).toMatchObject([{ nom: VIEILLE, fichiers: 0, octets: 0 }])
+      expect(existsSync(dossier)).toBe(false)
     }
   )
 

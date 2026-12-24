@@ -96,6 +96,15 @@ function manifesteValable(corbeille) {
   }
 }
 
+/** Ce qui reste d'une purge dont seul le dossier a résisté : le manifeste est déjà parti. */
+function estVide(corbeille, lireDossier) {
+  try {
+    return lireDossier(corbeille).length === 0
+  } catch {
+    return false
+  }
+}
+
 /** Parcourt sans suivre les liens. Un dossier illisible interdit de conclure. */
 function inventaire(corbeille, lireDossier) {
   const resultat = { octets: 0, fichiers: 0, proteges: [], illisible: undefined }
@@ -143,7 +152,7 @@ function examiner({ racine, nom, aujourdhui, lireDossier, lireInfos }) {
   if (!infos.isDirectory()) return { rang: 'gardee', nom, motif: 'pas un vrai dossier' }
   const jours = aujourdhui - jour
   if (jours <= JOURS_DE_GARDE) return { rang: 'recente', nom }
-  if (!manifesteValable(corbeille))
+  if (!manifesteValable(corbeille) && !estVide(corbeille, lireDossier))
     return { rang: 'gardee', nom, motif: `${MANIFESTE} absent, vide ou pas un fichier` }
   const { octets, fichiers, proteges, illisible } = inventaire(corbeille, lireDossier)
   if (illisible !== undefined)
