@@ -16,7 +16,7 @@ export interface GeneMesuree {
   outil: string
   /** Nombre de fils qui ont buté sur cet outil. */
   fils: number
-  /** L'erreur vue dans le plus de fils, telle que le registre la garde (abrégée, en minuscules). */
+  /** L'erreur lisible vue dans le plus de fils, abrégée et en minuscules comme au registre. */
   message: string
 }
 

@@ -5,6 +5,7 @@ import {
   ligneQuiProduit,
   morceauxDuMessage,
   mursRecurrents,
+  phraseDuMessage,
   type RegistreDesMurs
 } from './murs-recurrents'
 import type { FichierAudite } from './audit-interne'
@@ -178,6 +179,70 @@ describe('constatsDesMurs — des candidats de la veille ancrés dans le code', 
   })
 })
 
+describe('phraseDuMessage — la phrase utile d’un résultat JSON, même coupé', () => {
+  // Formes relevées dans le registre du poste le 2026-12-24.
+  it.each([
+    [
+      'coupé dans sa phrase',
+      '{"ok":false,"reason":"vue système à port…» sort du périmètre de la base ciblée."}',
+      'vue système à port…» sort du périmètre de la base ciblée.'
+    ],
+    [
+      'coupé avant sa phrase, une autre clé derrière',
+      '{"ok":false,"code":"ambigu","arrive":"no…un des candidats.","id":"chat-conv-<n>"}',
+      '…un des candidats.'
+    ],
+    [
+      'coupé dans le nom de la clé',
+      '{"ok":false,"id":"chat-conv-<n>","detail…e fenetre en (<n>,<n>) dans ce bureau."}',
+      '…e fenetre en (<n>,<n>) dans ce bureau.'
+    ],
+    [
+      'la fin gardée n’est que du code : le début seul',
+      '{"allowed":false,"reason":"le projet ne …exitcode":null,"command":"","output":""}',
+      'le projet ne …'
+    ],
+    [
+      'entier',
+      '{"ok":false,"code":<n>,"reason":"nom de base invalide : « »."}',
+      'nom de base invalide : « ».'
+    ],
+    [
+      'coupé avant sa clé, la phrase entière derrière',
+      '{"lance":true,"commande":"git config --l…>,"detail":"error: no action specified"}',
+      'error: no action specified'
+    ],
+    [
+      'entier, avec des points de suspension d’origine',
+      '{"ok":false,"detail":"attends… puis relance.","id":"x"}',
+      'attends… puis relance.'
+    ],
+    [
+      'caractères échappés',
+      '{"ok":false,"reason":"sql-prod\\\\prod dit \\"non\\"\\nfin"}',
+      'sql-prod\\prod dit "non" fin'
+    ]
+  ])('%s', (_cas, message, phrase) => {
+    expect(phraseDuMessage(message)).toBe(phrase)
+  })
+
+  it.each([
+    ['du texte simple', 'conversation introuvable: conv-<n>'],
+    ['du texte qui cite du JSON', 'attendu {"reason":"x"}, reçu rien'],
+    [
+      'un résultat sans phrase',
+      '{"allowed":true,"stored":false,"detail":…,"confidence":"high","truncated":false}}'
+    ],
+    [
+      'un bout de commande, qui n’est pas une phrase',
+      '{"ok":false,"arrive":"incertain","refais…<n> -originey <n>","id":"chat-conv-<n>"}'
+    ],
+    ['vide', '']
+  ])('laisse tel quel %s', (_cas, message) => {
+    expect(phraseDuMessage(message)).toBe(message)
+  })
+})
+
 describe('genesParOutil — les outils qui bloquent le plus de fils', () => {
   const MAINTENANT = Date.parse('2026-12-24T12:00:00.000Z')
   const JOUR = 86_400_000
@@ -200,10 +265,40 @@ describe('genesParOutil — les outils qui bloquent le plus de fils', () => {
     ])
   })
 
+  it('montre la phrase d’un résultat JSON, et réunit les résultats qui disent la même', () => {
+    expect(
+      genes({
+        'conv-1': [mur('sql_query::{"ok":false,"reason":"hors périmètre."}')],
+        'conv-2': [mur('sql_query::{"ok":false,"code":<n>,"reason":"hors périmètre."}')],
+        'conv-3': [mur('sql_query::autre refus')]
+      })
+    ).toEqual([{ outil: 'sql_query', fils: 3, message: 'hors périmètre.' }])
+  })
+
+  it('une phrase passe devant un résultat illisible plus fréquent, montré faute de mieux', () => {
+    const brut = '{"lance":true,"exitcode":<n>,"detail":""}'
+    expect(
+      genes({
+        'conv-1': [mur(`run::${brut}`), mur(`verify::${brut}`)],
+        'conv-2': [mur(`run::${brut}`)],
+        'conv-3': [mur('run::commande refusée')]
+      })
+    ).toEqual([
+      { outil: 'run', fils: 3, message: 'commande refusée' },
+      { outil: 'verify', fils: 1, message: brut }
+    ])
+  })
+
   it('rend 5 outils au plus ; à égalité, l’ordre alphabétique', () => {
     const outils = ['f', 'b', 'e', 'a', 'd', 'c']
     const registre = { 'conv-1': outils.map((o) => mur(`${o}::x`)), 'conv-2': [mur('f::x')] }
-    expect(genesParOutil(registre, MAINTENANT).map((g) => g.outil)).toEqual(['f', 'a', 'b', 'c', 'd'])
+    expect(genesParOutil(registre, MAINTENANT).map((g) => g.outil)).toEqual([
+      'f',
+      'a',
+      'b',
+      'c',
+      'd'
+    ])
   })
 
   it('registre vide : rien, sans erreur', () => {

@@ -90,6 +90,38 @@ function dateDe(entree: unknown): number | undefined {
   return Number.isNaN(date) ? undefined : date
 }
 
+/** Les clés sous lesquelles un résultat d'outil écrit sa phrase, et le début de cette phrase. */
+const DEBUT_DE_PHRASE = /"(?:reason|raison|detail|message|erreur|error)":"((?:[^"\\]|\\.)*)("?)/u
+
+/** Un texte qui finit une valeur JSON : `la fin."}`. Suivi de `:`, c'était le nom d'une clé. */
+const FIN_DE_PHRASE = /^((?:[^"\\]|\\.)+)"[,}\]]/u
+
+/** Sans clé pour le dire, une fin de valeur peut être une commande : il lui faut de vrais mots. */
+const seLitCommeUnePhrase = (texte: string): boolean =>
+  (texte.replace(/<[a-z]+>/gu, ' ').match(/\p{L}{2,}/gu)?.length ?? 0) >= 3
+
+/**
+ * La phrase d'un résultat d'outil en JSON, pour l'afficher à la place du code brut.
+ *
+ * Le registre garde les deux bouts du résultat (`signatureDEchec`) : le JSON n'est plus lisible par
+ * `JSON.parse`, et la coupe tombe dans la phrase, avant elle, ou dans le nom d'une clé. Un message
+ * sans phrase reconnaissable est rendu tel quel : mieux vaut du code brut qu'une phrase inventée.
+ */
+export function phraseDuMessage(message: string): string {
+  if (!message.startsWith('{')) return message
+  const [tete = '', ...reste] = message.split('…')
+  const fin = reste.join('…')
+  const [, debut, fermee] = DEBUT_DE_PHRASE.exec(tete) ?? []
+  const suite = FIN_DE_PHRASE.exec(fin)?.[1] ?? ''
+  const phrase = debut
+    ? fermee
+      ? debut
+      : `${debut}…${suite}`
+    : DEBUT_DE_PHRASE.exec(fin)?.[1] || (seLitCommeUnePhrase(suite) ? `…${suite}` : '')
+  if (!phrase) return message
+  return phrase.replace(/\\(.)/gu, (_, c: string) => ('nrt'.includes(c) ? ' ' : c)).trim()
+}
+
 /**
  * Les outils qui ont bloqué le plus de fils ces derniers jours, pour Réglages › Diagnostic.
  *
@@ -110,7 +142,7 @@ export function genesParOutil(registre: RegistreDesMurs, maintenant: number): Ge
       const coupe = signature.indexOf('::')
       const outil = signature.slice(0, coupe)
       const messages = messagesDuFil.get(outil) ?? new Set<string>()
-      messagesDuFil.set(outil, messages.add(signature.slice(coupe + 2)))
+      messagesDuFil.set(outil, messages.add(phraseDuMessage(signature.slice(coupe + 2))))
     }
     for (const [outil, messages] of messagesDuFil) {
       const compte = parOutil.get(outil) ?? { fils: 0, messages: new Map<string, number>() }
@@ -119,8 +151,12 @@ export function genesParOutil(registre: RegistreDesMurs, maintenant: number): Ge
       parOutil.set(outil, compte)
     }
   }
+  // Une phrase passe devant un résultat resté en code brut, même plus fréquent : lui n'apprend rien.
+  const illisible = (message: string): number => Number(message.startsWith('{'))
   const plusFrequent = (messages: Map<string, number>): string =>
-    [...messages].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]![0]
+    [...messages].sort(
+      (a, b) => illisible(a[0]) - illisible(b[0]) || b[1] - a[1] || a[0].localeCompare(b[0])
+    )[0]![0]
   return [...parOutil]
     .map(([outil, { fils, messages }]) => ({ outil, fils, message: plusFrequent(messages) }))
     .sort((a, b) => b.fils - a.fils || a.outil.localeCompare(b.outil))
