@@ -2048,6 +2048,8 @@ describe('noterDecision — la mémoire partagée du plan (conv-1284)', () => {
     )
     expect(copieEnDouble.ok).toBe(false)
     if (!copieEnDouble.ok) expect(copieEnDouble.erreur).toMatch(/déjà dans sa propre copie/)
+    // La plus longue des décisions réellement refusées quand la limite était à 300.
+    expect(noterDecision(plan(), 'x'.repeat(341), 'chef', 1).ok).toBe(true)
     expect(noterDecision(plan(), 'x'.repeat(DECISION_MAX + 1), 'chef', 1).ok).toBe(false)
     let p = plan()
     for (let i = 0; i < DECISIONS_MAX; i++) {

@@ -1,4 +1,3 @@
-import { estUneLectureDuCatalogue } from '../agent-pilot/appels-natifs'
 import type { CommandSpec } from '../commands/commands'
 import type { SendOptions } from '../providers/types'
 import type { LanceurCommandeSkill } from '../skills/skill-node-tools'
@@ -129,7 +128,8 @@ export async function ouvrirOutilsNatifsDuChat(
   const lanceur: LanceurCommandeSkill = {
     catalogue: () => o.catalogue.filter((c) => outils.includes(c.name)),
     exec: async (nom, args) => {
-      const compte = !estUneLectureDuCatalogue(nom, o.catalogue)
+      const fiche = o.catalogue.find((c) => c.name === nom)
+      const compte = fiche?.annotations?.readOnlyHint !== true
       if (compte) appels += 1
       // Fige avant l'attente : des appels simultanes feraient mentir le nombre annonce.
       const rang = appels

@@ -50,9 +50,12 @@ export const CONTEXTE_MAX = 3_000
 /**
  * DÉCISIONS PRISES EN ROUTE — la mémoire partagée des « Projects » de Claude (chaque
  * thread y écrit et y lit), bornée au plan et visible dans son tableau.
+ *
+ * 600 et non 300 : les décisions refusées à 300 en faisaient 301 à 341, et une décision refusée est
+ * perdue pour les autres lots. Elle tient toujours dans un message entre fils (`COMPTE_RENDU_MAX`).
  */
 export const DECISIONS_MAX = 30
-export const DECISION_MAX = 300
+export const DECISION_MAX = 600
 
 /** Même borne que `ecrire_a_un_fil` (`TEXTE_MAX_MESSAGE_FIL`). */
 export const COMPTE_RENDU_MAX = 2_000

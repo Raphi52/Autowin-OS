@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentPilot, type PilotEvent } from '../agent-pilot/agent-pilot'
 import { configureAutowinAppDataBase } from '../app/app-data'
 import {
+  APPELS_NATIFS_AVERTIR_A,
   APPELS_NATIFS_MAX_PAR_ENVOI,
   PLAFOND_SCHEMAS_MCP_AGY_OCTETS,
   cleAppelNatif,
@@ -780,6 +781,49 @@ describe('ouvrirOutilsNatifsDuChat — cas limites', () => {
       expect(exec).toHaveBeenCalledTimes(APPELS_NATIFS_MAX_PAR_ENVOI)
       expect(dernier.result?.isError).toBe(true)
       expect(texteDe(dernier)).toContain('plafond')
+    } finally {
+      await r.servis.arreter()
+    }
+  })
+
+  it('les lectures ne comptent pas, et le modele est prevenu avant le plafond', async () => {
+    const exec = vi.fn(async (nom: string) =>
+      nom === 'desktop_observe' ? { ok: false, error: 'rouge' } : { ok: true, data: { fait: nom } }
+    )
+    const LECTURE = {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
+    }
+    const catalogue = CATALOGUE.map((c) =>
+      c.name === 'get_state' ? { ...c, annotations: LECTURE } : c
+    )
+    const r = await ouvrirOutilsNatifsDuChat({ provider: 'claude', catalogue, exec })
+    if (!('servis' in r)) throw new Error('serveur attendu')
+    try {
+      const appel = (nom: string): Promise<Rpc> =>
+        rpc(r.servis.options.mcpConfig, {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: nom, arguments: {} }
+        })
+      for (let n = 0; n < APPELS_NATIFS_MAX_PAR_ENVOI + 5; n += 1) await appel('get_state')
+      for (let n = 1; n < APPELS_NATIFS_AVERTIR_A; n += 1)
+        expect(texteDe(await appel('remember'))).toBe('{"fait":"remember"}')
+      const prevenu = texteDe(await appel('remember'))
+      expect(prevenu).toContain('{"fait":"remember"}')
+      expect(prevenu).toContain('reste 10')
+      // Un echec previent aussi, sans perdre sa raison.
+      const echec = texteDe(await appel('desktop_observe'))
+      expect(echec).toContain('rouge')
+      expect(echec).toContain('reste 9')
+      for (let n = APPELS_NATIFS_AVERTIR_A + 1; n < APPELS_NATIFS_MAX_PAR_ENVOI; n += 1)
+        expect((await appel('remember')).result?.isError).toBeFalsy()
+      expect(texteDe(await appel('remember'))).toContain('plafond')
+      // Plafond atteint : lire reste possible, sans avis.
+      expect(texteDe(await appel('get_state'))).toBe('{"fait":"get_state"}')
     } finally {
       await r.servis.arreter()
     }

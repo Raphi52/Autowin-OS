@@ -350,7 +350,7 @@ describe('plan_de_lots — découper pour juger tôt', () => {
     expect(desc).toMatch(/contexte\s*80\s*[-–]\s*3\s?000/)
     expect(desc).toMatch(/demande\s*<=\s*4\s?000/)
     expect(desc).toMatch(/critere\s*20\s*[-–]\s*600/)
-    expect(desc).toMatch(/decision\s*<=\s*300/)
+    expect(desc).toMatch(/decision\s*<=\s*600/)
     expect(desc).toMatch(/30\s+décisions\s+max/)
     expect(desc).toMatch(/40\s+fichiers\s+max/)
     expect(outil?.args?.remplace ?? '').toMatch(/tous les lots nommés ont fini est retirée/)
