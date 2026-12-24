@@ -27,9 +27,11 @@ describe('CDP proof validation', () => {
       .filter((name) => name.endsWith('.mjs') && !name.endsWith('.test.mjs'))
       .filter((name) => {
         const source = readFileSync(new URL(name, scriptsDir), 'utf8')
+        // Deux formes rendent la taille (cdp-device-metrics.mjs) : le `finally`, et le bail des
+        // scripts qui sortent par process.exit.
         return (
           source.includes('Emulation.setDeviceMetricsOverride') &&
-          !source.includes('withDeviceMetricsOverride')
+          !/\b(?:with|bail)DeviceMetricsOverride\b/.test(source)
         )
       })
 
