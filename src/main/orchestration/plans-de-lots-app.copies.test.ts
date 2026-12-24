@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest'
+import { CoordinateurDesPlans, type DepsPlans } from './plans-de-lots-app'
+
+/** Chaque lot dans sa copie : le vrai coordinateur, sur de faux fils et sans aucun appel de modèle. */
+function banc(copiesSeparees: DepsPlans['copiesSeparees'], contenu = '') {
+  const lances: string[] = []
+  const fils = new Set(['conv-1'])
+  const stockage = { contenu }
+  let n = 100
+  const coord = new CoordinateurDesPlans({
+    jugerPlan: async () => ({ ok: true, detail: 'Le plan tient ses critères.' }),
+    creerFil: () => {
+      const fil = `conv-${n++}`
+      fils.add(fil)
+      return fil
+    },
+    lancer: async (fil) => {
+      lances.push(fil)
+      return { ok: true, turnId: `tour-${fil}` }
+    },
+    tourActif: () => false,
+    existe: (fil) => fils.has(fil),
+    ecrire: () => undefined,
+    dossierDuFil: () => 'D:/depot',
+    copiesSeparees,
+    stockage: {
+      lire: () => stockage.contenu,
+      ecrire: (c) => {
+        stockage.contenu = c
+      }
+    }
+  })
+  return { coord, lances, stockage }
+}
+
+const lot = (n: number, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+  titre: `Domaine ${n}`,
+  demande: `/build passe le domaine ${n} au modèle neuf`,
+  critere: 'le domaine lit le modèle neuf et son contrôle rend 0',
+  fichiers: ['Serveur/Import'],
+  ...extra
+})
+const deposer = (b: ReturnType<typeof banc>, lots: Record<string, unknown>[]): Promise<unknown> =>
+  b.coord.outil('conv-1', { action: 'deposer', plan: { titre: 'Modèle neuf', lots } })
+
+describe('plan de lots dont chaque fil a sa copie', () => {
+  it('lance ensemble les lots qui annoncent le même dossier, sans avertissement trompeur', async () => {
+    const vus: string[] = []
+    const b = banc((dossier) => {
+      vus.push(dossier)
+      return true
+    })
+    const r = await deposer(b, [lot(1), lot(2), lot(3), lot(4)])
+    expect(b.lances).toHaveLength(4)
+    expect(vus).toContain('D:/depot')
+    expect(JSON.stringify(r)).not.toContain('l’un après l’autre')
+  })
+
+  it('hors d’un dépôt git, les garde l’un après l’autre et le dit', async () => {
+    const b = banc(() => false)
+    const r = await deposer(b, [lot(1), lot(2)])
+    expect(b.lances).toHaveLength(1)
+    expect(JSON.stringify(r)).toContain('l’un après l’autre')
+  })
+
+  it('un plan déposé avant cette règle garde sa file après un redémarrage', async () => {
+    const avant = banc(() => false)
+    await deposer(avant, [lot(1), lot(2), lot(3)])
+    const apres = banc(() => true, avant.stockage.contenu)
+    const plan = apres.coord.planDuFil('conv-1')?.plan
+    expect(plan?.lots).toHaveLength(3)
+    expect(plan?.copiesSeparees).toBeUndefined()
+  })
+
+  it('le réglage éteint en route remet en file les lots pas encore partis', async () => {
+    let copies = true
+    const b = banc(() => copies)
+    await deposer(b, [lot(1), lot(2)])
+    expect(b.lances).toHaveLength(2)
+    copies = false
+    await b.coord.outil('conv-1', { action: 'ajouter', plan: { lots: [lot(3)] } })
+    expect(b.lances).toHaveLength(2)
+    expect(b.coord.planDuFil('conv-1')?.plan.copiesSeparees).toBe(false)
+  })
+
+  it('refuse une file sans motif avant que rien ne parte ; le motif donné, elle part', async () => {
+    const b = banc(() => true)
+    await expect(deposer(b, [lot(1), lot(2, { apres: [1] })])).rejects.toThrow('motifApres')
+    expect(b.lances).toHaveLength(0)
+    await deposer(b, [
+      lot(1),
+      lot(2, { apres: [1], motifApres: 'lit les tables que le lot 1 crée' })
+    ])
+    expect(b.lances).toHaveLength(1)
+  })
+
+  it('refuse de même une attente sans motif dans un lot ajouté', async () => {
+    const b = banc(() => true)
+    await deposer(b, [lot(1), lot(2)])
+    const ajouter = (l: Record<string, unknown>): Promise<unknown> =>
+      b.coord.outil('conv-1', { action: 'ajouter', plan: { lots: [l] } })
+    await expect(ajouter(lot(3, { apres: [2] }))).rejects.toThrow('motifApres')
+    await ajouter(lot(3))
+    expect(b.lances).toHaveLength(3)
+  })
+})

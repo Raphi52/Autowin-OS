@@ -1,0 +1,200 @@
+#!/usr/bin/env node
+/**
+ * TEMPS DES LOTS : combien de lots d'un plan tournent vraiment ensemble, ce qui a fait attendre les autres, et ce que
+ * dureraient les mêmes plans avec les règles de départ d'aujourd'hui. À relever avant et après tout changement de
+ * ces règles (`lotsAPartir`, `src/shared/plan-de-lots-transitions.ts`).
+ *
+ * Trois relevés :
+ *  - RÉEL : durée du plan, durée cumulée de ses lots, donc le nombre moyen de lots à la fois ;
+ *  - ATTENTES : pour chaque lot, le temps entre la fin de son dernier prérequis et son départ, rangé par cause. Un lot
+ *    ajouté en route n'a pas d'heure d'ajout : sans prérequis, son attente est donnée à part, jamais comme un défaut ;
+ *  - REJEU : le vrai `lotsAPartir` rejoue chaque plan dont tous les lots ont fini, avec la durée réelle de chacun :
+ *    comme si les lots écrivaient tous dans le même dossier ; comme si chacun avait sa copie ; et sans les attentes
+ *    (« apres ») entre lots aux fichiers communs, que le dépôt refuse désormais sans motif. Le rejeu ignore la charge
+ *    du poste, les coupures et les réceptions du chef, et le dernier cas suppose qu'aucune de ces attentes n'était
+ *    justifiée : ce sont des planchers, pas des promesses.
+ *
+ * Usage : node scripts/temps-des-lots.mjs [--donnees <dossier autowin-os>] [--depuis AAAA-MM-JJ] [--json]
+ */
+import { readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const racine = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const HEURE = 3_600_000
+/** En dessous, un écart est le temps normal de lancer un fil, pas une attente. */
+const ATTENTE_MIN_MS = 2 * 60_000
+
+const chemin = (f) => f.replace(/\\/gu, '/').replace(/\/+$/u, '').toLowerCase()
+const commun = (a, b) => {
+  const pris = new Set((a.fichiers ?? []).map(chemin))
+  return (b.fichiers ?? []).some((f) => pris.has(chemin(f)))
+}
+const chronometre = (l) => l.debut > 0 && l.fin > l.debut
+/**
+ * Un lot relancé après coup voit sa fin repoussée alors que la suite était déjà partie. Sa vraie durée s'arrête au
+ * départ du premier lot qui l'attendait.
+ */
+const dureeUtile = (lot, plan) =>
+  Math.min(
+    lot.fin,
+    ...plan.lots
+      .filter((l) => (l.apres ?? []).includes(lot.rang) && l.debut > lot.debut)
+      .map((l) => l.debut)
+  ) - lot.debut
+const somme = (valeurs) => valeurs.reduce((total, v) => total + v, 0)
+
+/** Durée du plan, durée cumulée de ses lots, et lots à la fois en moyenne. `undefined` sans lot chronométré. */
+export function parallelismeReel(plan) {
+  const lots = plan.lots.filter(chronometre)
+  if (!lots.length) return undefined
+  const duree = Math.max(...lots.map((l) => l.fin)) - Math.min(...lots.map((l) => l.debut))
+  const travail = somme(lots.map((l) => dureeUtile(l, plan)))
+  return { lots: lots.length, duree, travail, aLaFois: travail / duree }
+}
+
+/** Les attentes d'un plan : `{ rang, ms, cause }`, la cause tirée de ce qui tournait pendant l'attente. */
+export function attentes(plan) {
+  const parRang = new Map(plan.lots.map((l) => [l.rang, l]))
+  const relevees = []
+  for (const lot of plan.lots) {
+    if (!lot.debut) continue
+    const prerequis = (lot.apres ?? []).map((r) => parRang.get(r)).filter((l) => l?.fin)
+    const dernier = prerequis.toSorted((a, b) => b.fin - a.fin)[0]
+    const pret = Math.max(plan.creeLe ?? 0, dernier?.fin ?? 0)
+    const ms = lot.debut - pret
+    if (ms < ATTENTE_MIN_MS) continue
+    const enVol = plan.lots.filter(
+      (l) =>
+        l !== lot &&
+        !prerequis.includes(l) &&
+        l.debut &&
+        l.debut < lot.debut &&
+        (l.fin ?? Infinity) > pret
+    )
+    const cause = enVol.some((l) => commun(l, lot))
+      ? 'un lot en vol annonçait le même fichier'
+      : enVol.length >= plan.parallele
+        ? 'toutes les places du plan prises'
+        : !dernier
+          ? 'sans prérequis (lot ajouté en route, ou plan suspendu)'
+          : /validé par le chef/u.test(dernier.raison ?? '')
+            ? 'réception du prérequis par le chef'
+            : 'app fermée, quota, publication ou plan suspendu'
+    relevees.push({ rang: lot.rang, ms, cause })
+  }
+  return relevees
+}
+
+/** Le plan sans les attentes entre lots aux fichiers communs. */
+export const sansAttenteDeFichier = (plan) => {
+  const parRang = new Map(plan.lots.map((l) => [l.rang, l]))
+  return {
+    ...plan,
+    lots: plan.lots.map((lot) => ({
+      ...lot,
+      apres: (lot.apres ?? []).filter((r) => {
+        const attendu = parRang.get(r)
+        return attendu && !commun(attendu, lot)
+      })
+    }))
+  }
+}
+
+/** Durée du plan si `lotsAPartir` décidait seul des départs, chaque lot gardant sa durée réelle. */
+export function rejouer(plan, durees, lotsAPartir) {
+  let courant = {
+    ...plan,
+    statut: 'en-cours',
+    lots: plan.lots.map((l) => ({ ...l, etat: 'a-faire', fil: undefined }))
+  }
+  const fins = new Map()
+  const passer = (rangs, etat) => {
+    courant = {
+      ...courant,
+      lots: courant.lots.map((l) => (rangs.includes(l.rang) ? { ...l, etat } : l))
+    }
+  }
+  let maintenant = 0
+  for (;;) {
+    const partants = lotsAPartir(courant)
+    passer(partants, 'en-cours')
+    for (const rang of partants) fins.set(rang, maintenant + durees.get(rang))
+    if (!fins.size) break
+    maintenant = Math.min(...fins.values())
+    const finis = [...fins].filter(([, fin]) => fin === maintenant).map(([rang]) => rang)
+    for (const rang of finis) fins.delete(rang)
+    passer(finis, 'fait')
+  }
+  return { duree: maintenant, complet: courant.lots.every((l) => l.etat === 'fait') }
+}
+
+export function relever(plans, lotsAPartir) {
+  const causes = {}
+  for (const { ms, cause } of plans.flatMap(attentes)) {
+    causes[cause] ??= { lots: 0, ms: 0 }
+    causes[cause].lots++
+    causes[cause].ms += ms
+  }
+  const lignes = plans.flatMap((plan) => {
+    const reel = parallelismeReel(plan)
+    if (!reel || reel.lots < 2 || !plan.lots.every(chronometre)) return []
+    const durees = new Map(plan.lots.map((l) => [l.rang, dureeUtile(l, plan)]))
+    const aPart = { ...plan, copiesSeparees: true }
+    const partage = rejouer({ ...plan, copiesSeparees: false }, durees, lotsAPartir)
+    const copies = rejouer(aPart, durees, lotsAPartir)
+    const libres = rejouer(sansAttenteDeFichier(aPart), durees, lotsAPartir)
+    return [
+      {
+        plan: plan.id,
+        titre: plan.titre,
+        ...reel,
+        partage: partage.duree,
+        copies: copies.duree,
+        libres: libres.duree
+      }
+    ]
+  })
+  return { causes, lignes }
+}
+
+function afficher({ causes, lignes }) {
+  const h = (ms) => (ms / HEURE).toFixed(1).replace('.', ',').padStart(7)
+  const total = (cle) => somme(lignes.map((l) => l[cle]))
+  console.log('Attentes (heures, lots)')
+  for (const [cause, { lots, ms }] of Object.entries(causes).toSorted((a, b) => b[1].ms - a[1].ms))
+    console.log(`${h(ms)}  ${String(lots).padStart(3)}  ${cause}`)
+  console.log(
+    `\nDurée de ${lignes.length} plans finis, ${total('lots')} lots (heures, lots à la fois)`
+  )
+  for (const [nom, cle] of [
+    ['réelle', 'duree'],
+    ['rejeu, un seul dossier pour tous', 'partage'],
+    ['rejeu, une copie par lot', 'copies'],
+    ['rejeu, et sans attente entre lots aux fichiers communs', 'libres']
+  ])
+    console.log(`${h(total(cle))}  ${(total('travail') / total(cle)).toFixed(1)}  ${nom}`)
+  console.log('\nPlans que ces deux règles raccourcissent le plus')
+  const gain = (l) => l.partage - l.libres
+  for (const l of lignes.toSorted((a, b) => gain(b) - gain(a)).slice(0, 8))
+    if (gain(l) > 0) console.log(`${h(l.partage)} →${h(l.libres)}  ${l.plan}  ${l.titre}`)
+}
+
+async function principal() {
+  const args = process.argv.slice(2)
+  const option = (nom) => (args.includes(nom) ? args[args.indexOf(nom) + 1] : undefined)
+  const donnees = option('--donnees') ?? join(racine, '.autowin-data', 'autowin-os')
+  const depuis = Date.parse(option('--depuis') ?? '1970-01-01')
+  const { tsImport } = await import('tsx/esm/api')
+  const regles = await tsImport('../src/shared/plan-de-lots.ts', import.meta.url)
+  const { plans } = JSON.parse(readFileSync(join(donnees, 'plans-de-lots.json'), 'utf8'))
+  const releve = relever(
+    plans.filter((p) => p.creeLe >= depuis),
+    regles.lotsAPartir
+  )
+  if (args.includes('--json')) console.log(JSON.stringify(releve))
+  else afficher(releve)
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
+  await principal()

@@ -375,9 +375,20 @@ export class WorktreeManager {
     if (this.operationClient) {
       return this.operationClient.run({ operation: 'recensementNonPublies', baseRef, limite })
     }
+    return this.recensementNonPublies(baseRef, limite)
+  }
+
+  /** Les travaux et leur apercu, d'UN SEUL recensement. */
+  recensementNonPublies(
+    baseRef: string,
+    limite: number
+  ): Awaited<ReturnType<WorktreeManager['recensementNonPubliesAsync']>> {
+    const ids = this.travauxNonPublies(baseRef)
     return {
-      ids: this.travauxNonPublies(baseRef),
-      apercu: this.apercuTravauxNonPublies(baseRef, limite).map((e) => ({
+      ids,
+      // `lectureEchouee` TRAVERSE le worker : sans lui, une lecture git ratee se relit
+      // « bureau vide » de l'autre cote et fait JETER du travail (cycle 2, audit 2026-08-26).
+      apercu: this.apercuTravauxNonPublies(baseRef, limite, ids).map((e) => ({
         agentId: e.agentId,
         date: e.date,
         fichiers: e.fichiers,

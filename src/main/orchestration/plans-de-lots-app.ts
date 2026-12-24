@@ -30,6 +30,7 @@ import {
   repereDUnLot,
   texteCoutAttendu
 } from '../../shared/plan-de-lots-couts'
+import { refusDAttenteSansMotif } from '../../shared/plan-de-lots-enchainement'
 import { fichiersBloquesParLaBase } from '../../shared/plan-de-lots-preuves'
 import { estMurDeQuota } from '../../shared/reprise-quota'
 import {
@@ -106,6 +107,11 @@ export interface DepsPlans {
   creerFil: (chef: string, titre: string, dossier?: string) => string
   /** Le dépôt où un fil est rangé, jamais sa copie de travail. */
   dossierDuFil?: (fil: string) => string | undefined
+  /**
+   * Un fil ouvert dans ce projet écrit-il dans sa propre copie ? Oui : les lots aux fichiers communs
+   * partent ensemble. Absent ou faux : ils écrivent au même endroit, donc l'un après l'autre.
+   */
+  copiesSeparees?: (dossier: string) => boolean
   /**
    * Lots à branche (`shared/branche-de-lot.ts`) : le dossier de leur copie, son ouverture (qui y range
    * le fil du lot) et son retrait à la validation. Absents : un lot à branche échoue à son lancement.
@@ -230,6 +236,12 @@ function numeroDeLot(valeur: unknown, action: 'refuser' | 'valider' | 'relancer'
 
 function exigerSucces(r: { ok: true } | { ok: false; erreur: string }): asserts r is { ok: true } {
   if (!r.ok) throw new Error(`plan_de_lots : ${r.erreur}`)
+}
+
+/** Refuse avant tout départ une file de lots que seuls des fichiers communs justifient. */
+function exigerMotifs(...lus: Parameters<typeof refusDAttenteSansMotif>): void {
+  const erreur = refusDAttenteSansMotif(...lus)
+  if (erreur) throw new Error(`plan_de_lots : ${erreur}`)
 }
 
 type Lancement = ReturnType<DepsPlans['lancer']>
@@ -398,7 +410,9 @@ export class CoordinateurDesPlans {
         ok: false,
         erreur: `ce fil fait le lot ${vu.rang} du plan ${vu.plan.id} (chef ${vu.plan.chef}) : un lot ne lance pas de plan à lui. Fais ta part ici ; s’il manque du travail au chantier, écris-le au chef (ecrire_a_un_fil vers ${vu.plan.chef}) — lui peut ajouter des lots.`
       }
-    const lecture = lirePlanDeLots(brut)
+    const dossier = this.#deps.dossierDuFil?.(chef)
+    const copiesSeparees = this.#ecritEnCopies(dossier)
+    const lecture = lirePlanDeLots(brut, copiesSeparees)
     if (!lecture.ok) return { ok: false, erreur: lecture.erreur }
     const decision = decisionDeDepot(this.#plans, chef, empreintePlan(lecture.plan))
     if (decision.type === 'refus') return { ok: false, erreur: decision.raison }
@@ -419,7 +433,8 @@ export class CoordinateurDesPlans {
         chef,
         maintenant: this.#maintenant(),
         avertissements: lecture.avertissements,
-        dossier: this.#deps.dossierDuFil?.(chef)
+        dossier,
+        copiesSeparees
       })
     )
     return {
@@ -630,6 +645,9 @@ export class CoordinateurDesPlans {
   }
 
   async #deposerEtLancer(chef: string, brut: unknown): Promise<ReponseOutil> {
+    const lecture = lirePlanDeLots(brut)
+    if (lecture.ok && this.#ecritEnCopies(this.#deps.dossierDuFil?.(chef)))
+      exigerMotifs(lecture.plan.lots.map((l, i) => ({ ...l, rang: i + 1 })))
     const r = this.deposer(chef, brut)
     exigerSucces(r)
     // Un dépôt identique ne relance rien et ne recalcule pas l’estimation d’origine.
@@ -675,6 +693,7 @@ export class CoordinateurDesPlans {
   async #ajouter(plan: PlanDeLots, args: ArgumentsOutil): Promise<ReponseOutil> {
     const r = ajouterLots(plan, args.plan ?? args.lots)
     exigerSucces(r)
+    if (plan.copiesSeparees) exigerMotifs(r.plan.lots, plan.lots.length)
     const { apres } = await this.#appliquer(r.plan)
     return reponseOutil(apres, detailDesAjouts(apres, plan.lots.length, r.avertissements))
   }
@@ -1129,7 +1148,7 @@ export class CoordinateurDesPlans {
   async #lancerLesSuivants(planId: string): Promise<void> {
     const lancements: Array<Promise<void>> = []
     for (;;) {
-      const plan = this.#plan(planId)
+      const plan = this.#avecSesCopies(planId)
       if (!plan) break
       if (plan.statut === 'en-cours' && !this.#deps.existe(plan.chef)) {
         this.#poser(this.#arretChefSupprime(plan))
@@ -1160,6 +1179,20 @@ export class CoordinateurDesPlans {
       this.#noterAttente(apres.chef, apres.id)
       await this.#reveiller(apres.chef)
     }
+  }
+
+  #ecritEnCopies(dossier: string | undefined): boolean {
+    return dossier !== undefined && this.#deps.copiesSeparees?.(dossier) === true
+  }
+
+  /**
+   * Le réglage « une copie par fil » éteint en route remet les lots en file. L'inverse n'arrive jamais :
+   * le chef d'un plan déjà lancé a compté sur cette file, y compris pour ménager la mémoire du poste.
+   */
+  #avecSesCopies(planId: string): PlanDeLots | undefined {
+    const plan = this.#plan(planId)
+    if (!plan?.copiesSeparees || this.#ecritEnCopies(this.#dossierDuPlan(plan))) return plan
+    return this.#poser({ ...plan, copiesSeparees: false })
   }
 
   /** Le projet du plan ; un plan d'avant cette note suit celui de son premier lot ouvert sans branche. */

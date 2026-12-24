@@ -81,6 +81,23 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px 14px;
+  /* Toute la ligne replie ou rouvre la liste. */
+  cursor: pointer;
+  position: relative;
+  isolation: isolate;
+}
+/* La cible va jusqu'au cadre du bandeau : ses marges (jusqu'à 18 px) restaient mortes sous le clic.
+   Elle déborde exprès, le bandeau la coupe (overflow: hidden) ; SOUS le texte et les boutons, pour
+   leur laisser le clic, l'infobulle et la sélection. En bas, dépliée, elle s'arrête à l'écart de
+   6 px (gap du bandeau) pour ne rien prendre à la première ligne de lot. */
+.scm-chiffres::before {
+  content: '';
+  position: absolute;
+  inset: -20px -20px -6px;
+  z-index: -1;
+}
+.scm-bandeau--chef.is-reduit .scm-chiffres::before {
+  bottom: -20px;
 }
 /* La liste du chef : elle prend ce que la ligne des chiffres laisse, et défile seule. */
 .scm-bandeau--chef > .scm-pistes {
@@ -136,6 +153,9 @@
   border: 0;
   border-radius: var(--r1);
   opacity: 0.75;
+}
+.scm-chiffres:hover .scm-reduire {
+  opacity: 1;
 }
 .scm-reduire:hover,
 .scm-reduire:focus-visible {

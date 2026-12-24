@@ -416,6 +416,13 @@ export function BandeauSuperConv({
     setReduits(suivants)
     retenirReduits(suivants)
   }
+  // Toute la ligne des chiffres bascule, pas seulement sa flèche. Ses boutons gardent leur propre
+  // geste (sans quoi la flèche compterait double), et surligner un chiffre pour le copier ne replie rien.
+  const basculerParLaLigne = (e: React.MouseEvent<HTMLElement>): void => {
+    if ((e.target as Element).closest('button')) return
+    if (window.getSelection()?.isCollapsed === false) return
+    basculer()
+  }
   // Le plan changé revient par le signal du coordinateur (`usePlanDuChef`) : rien à poser ici.
   const agir = (action: 'relancer' | 'arreter' | 'reprendre', rang?: number): void => {
     if (geste.enCours || typeof window.api?.plansDeLots !== 'function') return
@@ -486,7 +493,7 @@ export function BandeauSuperConv({
       data-testid="scm-frise"
       data-reduit={reduit ? 'oui' : undefined}
     >
-      <div className="scm-chiffres">
+      <div className="scm-chiffres" onClick={basculerParLaLigne}>
         <span className="scm-kicker">{t('lots.kicker')}</span>
         <span className="scm-chiffre" data-testid="scm-chiffre-faits">
           <b>

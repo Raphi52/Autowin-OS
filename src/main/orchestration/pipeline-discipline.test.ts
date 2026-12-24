@@ -251,7 +251,11 @@ describe('discipline de pipeline canonique', () => {
     // `--stockage-local` (b49ce52a) : seme des cles localStorage, REFUSE hors de
     //   l'instance cachee ou `--conversation` a copie un fil. Comme `--donnees` et `--tour`, il
     //   affine la preuve que `--conversation` ouvre ; il n'en ouvre aucune.
+    // `--collegue` (9a19f1cd7) : seme un faux collegue, REFUSE hors de l'instance cachee. Comme
+    //   `--stockage-local`, il prepare les donnees d'une vue precise (les fils des collegues) ; l'en-tete
+    //   du script le dit a qui touche cette vue, une consigne servie a chaque appel n'y gagnerait rien.
     const REGLAGES = [
+      '--collegue',
       '--donnees',
       '--frames',
       '--hauteur',

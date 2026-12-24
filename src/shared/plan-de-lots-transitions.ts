@@ -27,7 +27,8 @@ import {
 
 /**
  * Les lots qui peuvent partir MAINTENANT, dans l'ordre du plan : places libres (parallélisme),
- * tous les prérequis (« apres ») faits, et aucun fichier annoncé en commun avec un lot en cours.
+ * tous les prérequis (« apres ») faits, et aucun fichier annoncé en commun avec un lot en cours
+ * quand les deux écrivent dans le même dossier (`ecritAPart`).
  * Un lot bloqué par un fichier ou un prérequis laisse passer le suivant qui est libre, sans prendre
  * de place ni réserver ses fichiers.
  *
@@ -39,7 +40,7 @@ export function lotsAPartir(plan: PlanDeLots, filOccupe?: (fil: string) => boole
   if (plan.statut !== 'en-cours') return []
   const enCours = plan.lots.filter((l) => l.etat === 'en-cours')
   let places = plan.parallele - enCours.length
-  const pris = fichiersPris(enCours)
+  const pris = fichiersPris(plan, enCours)
   const etats = new Map(plan.lots.map((l) => [l.rang, l.etat]))
   const partants: number[] = []
   for (const lot of plan.lots) {
@@ -47,9 +48,8 @@ export function lotsAPartir(plan: PlanDeLots, filOccupe?: (fil: string) => boole
     if (lot.etat !== 'a-faire') continue
     if (prerequisRestants(lot, etats).length) continue
     if (lot.fil && filOccupe?.(lot.fil)) continue
-    // Un lot à branche écrit dans SA copie : ses fichiers ne croisent pas ceux du dossier du chef.
-    if (!lot.branche && conflitDeFichiers(lot, pris)) continue
-    reserverFichiers(pris, lot)
+    if (conflitDeFichiers(plan, lot, pris)) continue
+    reserverFichiers(plan, pris, lot)
     partants.push(lot.rang)
     places--
   }
@@ -59,15 +59,21 @@ export function lotsAPartir(plan: PlanDeLots, filOccupe?: (fil: string) => boole
 /** Chemin normalisé → le lot qui le modifie, et le chemin tel qu'il l'a annoncé (pour l'écran). */
 type FichiersPris = Map<string, { rang: number; chemin: string }>
 
-/** Seules les branches séparées peuvent écrire en même temps dans les mêmes fichiers. */
-function fichiersPris(lots: readonly LotDuPlan[]): FichiersPris {
+/**
+ * Le lot écrit-il dans SA copie, la sienne (`copiesSeparees`) ou celle de sa branche ? Ses fichiers ne
+ * croisent alors ceux de personne : il peut tourner en même temps qu'un lot qui annonce les mêmes.
+ */
+const ecritAPart = (plan: PlanDeLots, lot: LotDuPlan): boolean =>
+  plan.copiesSeparees === true || Boolean(lot.branche)
+
+function fichiersPris(plan: PlanDeLots, lots: readonly LotDuPlan[]): FichiersPris {
   const pris: FichiersPris = new Map()
-  for (const lot of lots) reserverFichiers(pris, lot)
+  for (const lot of lots) reserverFichiers(plan, pris, lot)
   return pris
 }
 
-function reserverFichiers(pris: FichiersPris, lot: LotDuPlan): void {
-  if (lot.branche) return
+function reserverFichiers(plan: PlanDeLots, pris: FichiersPris, lot: LotDuPlan): void {
+  if (ecritAPart(plan, lot)) return
   for (const chemin of lot.fichiers) pris.set(normaliserChemin(chemin), { rang: lot.rang, chemin })
 }
 
@@ -76,9 +82,11 @@ const prerequisRestants = (lot: LotDuPlan, etats: ReadonlyMap<number, EtatDuLot>
 
 /** Le premier lot qui tient un fichier de `lot`, et les chemins qu'ils annoncent tous les deux. */
 function conflitDeFichiers(
+  plan: PlanDeLots,
   lot: LotDuPlan,
   pris: FichiersPris
 ): { rang: number; fichiers: string[] } | undefined {
+  if (ecritAPart(plan, lot)) return undefined
   let conflit: { rang: number; fichiers: string[] } | undefined
   for (const f of lot.fichiers) {
     const tenu = pris.get(normaliserChemin(f))
@@ -111,7 +119,7 @@ export function attenteDuLot(plan: PlanDeLots, lot: LotDuPlan): AttenteDuLot | u
   const restants = prerequisRestants(lot, etats)
   if (restants.length) return { genre: 'prerequis', rangs: restants }
   const enCours = plan.lots.filter((l) => l.etat === 'en-cours')
-  const conflit = conflitDeFichiers(lot, fichiersPris(enCours))
+  const conflit = conflitDeFichiers(plan, lot, fichiersPris(plan, enCours))
   if (conflit) return { genre: 'fichiers', ...conflit }
   if (enCours.length >= plan.parallele) return { genre: 'place' }
   return undefined

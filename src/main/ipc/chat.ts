@@ -346,6 +346,7 @@ export function registerChatIpc(ctx: ContexteIpcChat): SuiviDuPlan {
   // Tâches planifiées, plans de lots et tâches de fond : src/main/ipc/chat-plans-et-taches.ts.
   const { relanceurTachesDeFond, scheduledChatRuntime, relayScriptPath } =
     demarrerLesPlansEtLesTaches(ctx, {
+      reglageCopieParFil,
       runPilotChat,
       suiviDesPlans,
       relanceTachesDeFond,

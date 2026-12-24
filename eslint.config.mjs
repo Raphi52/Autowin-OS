@@ -136,7 +136,7 @@ export default defineConfig(
   },
   {
     // Tests et probes non expédiés : privilégier l'inférence des doubles et callbacks locaux.
-    files: ['**/*.test.{ts,tsx}', 'scripts/**/*.{mts,ts}'],
+    files: ['**/*.{test,harness}.{ts,tsx}', 'scripts/**/*.{mts,ts}'],
     rules: {
       '@typescript-eslint/explicit-function-return-type': 'off'
     }

@@ -14,8 +14,8 @@ export const LOTS_MAX = 20
  * Mesuré sur plan-fa346ed4 : 13 lots n'attendaient que le lot 2 ; à sa validation, 3 sont partis et
  * 10 sont restés en file, alors que rien ne les retenait.
  *
- * Les vraies bornes restent dans `lotsAPartir` : prérequis (« apres ») et fichiers annoncés en
- * commun. Le chef baisse `parallele` seulement pour une ressource partagée qu'aucun fichier
+ * Les vraies bornes restent dans `lotsAPartir` : prérequis (« apres ») et, seulement quand les lots
+ * écrivent tous dans un même dossier (`copiesSeparees` absent), fichiers annoncés en commun. Le chef baisse `parallele` seulement pour une ressource partagée qu'aucun fichier
  * ne nomme (une base, un serveur). Prix accepté : une limite de quota coupe d'un coup tous les lots en
  * vol ; « Reprendre » les relance chacun dans son fil.
  */
@@ -146,6 +146,8 @@ export interface LotDuPlan {
    * un plan écrit sur disque avant ce champ n'en porte pas.
    */
   apres?: number[]
+  /** Ce que ce lot prend au résultat des lots attendus (`refusDAttenteSansMotif`). */
+  motifApres?: string
   /**
    * Modèle du fil de ce lot (comme le choix par thread des « Projects » de Claude) :
    * un lot simple part sur un modèle léger. Absent : le modèle du fil, comme avant.
@@ -201,6 +203,13 @@ export interface PlanDeLots {
    * projet. Absent : plan déposé avant cette règle, ou chef rangé dans aucun dossier.
    */
   dossier?: string
+  /**
+   * Chaque lot écrit dans SA copie du projet, et git réunit : un fichier annoncé en commun ne retient
+   * alors plus personne (`lotsAPartir`). Posé par l'app au dépôt, d'après le projet et le réglage « une
+   * copie par fil » ; retiré si ce réglage s'éteint en route. Absent ou faux : tous les lots écrivent
+   * dans le même dossier, ou le plan date d'avant ce champ.
+   */
+  copiesSeparees?: boolean
   /** Empreinte du contenu : un même plan déposé deux fois rend le plan existant. */
   cle: string
   titre: string
@@ -246,6 +255,7 @@ export interface LotLu {
   fichiers: string[]
   critere: string
   apres: number[]
+  motifApres?: string
   modele?: string
   branche?: string
   base?: string

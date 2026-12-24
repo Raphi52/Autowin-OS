@@ -126,4 +126,40 @@ describe('SuperConvDuChat', () => {
     window.localStorage.clear()
     await act(async () => racine.unmount())
   })
+
+  /*
+   * TOUTE LA LIGNE EST LA CIBLE : la flèche fait 22 px au bout d'une ligne de 1500. Un clic sur le
+   * titre, un chiffre ou le vide replie et rouvre ; la flèche ne doit pas compter double (son clic
+   * remonte à la ligne), et surligner un chiffre pour le copier ne replie rien.
+   */
+  it('un clic n’importe où sur la ligne des chiffres replie puis rouvre la liste', async () => {
+    window.localStorage.clear()
+    const hote = document.createElement('div')
+    document.body.appendChild(hote)
+    const racine = createRoot(hote)
+    await act(async () => {
+      racine.render(<SuperConvDuChat plan={PLAN} onglet="chef" />)
+    })
+    const liste = (): Element | null => hote.querySelector('[data-testid="scm-lignes"]')
+    const cliquer = (cible: string): Promise<void> =>
+      act(async () => hote.querySelector<HTMLElement>(cible)!.click())
+
+    for (const cible of ['.scm-chiffres', '.scm-kicker', '.scm-chiffre b', '.scm-actions']) {
+      await cliquer(cible)
+      expect(liste(), `replié par ${cible}`).toBeNull()
+      await cliquer(cible)
+      expect(liste(), `rouvert par ${cible}`).not.toBeNull()
+    }
+    await cliquer('.scm-reduire-fleche')
+    expect(liste(), 'la flèche ne bascule qu’une fois').toBeNull()
+    await cliquer('.scm-reduire-fleche')
+
+    window.getSelection()?.selectAllChildren(hote.querySelector('.scm-chiffre b')!)
+    await cliquer('.scm-chiffre b')
+    expect(liste(), 'un texte surligné ne replie rien').not.toBeNull()
+    window.getSelection()?.removeAllRanges()
+
+    window.localStorage.clear()
+    await act(async () => racine.unmount())
+  })
 })

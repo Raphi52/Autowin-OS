@@ -1,6 +1,7 @@
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defineConfig } from 'vitest/config'
+import SuitesLonguesDAbord from './tests/suites-longues-d-abord'
 
 /**
  * Racine de données ISOLÉE pour les tests. Une seule ligne, mais elle ferme une pollution mesurée.
@@ -207,6 +208,7 @@ export default defineConfig({
      */
     pool: 'threads',
     maxWorkers: 4,
+    sequence: { sequencer: SuitesLonguesDAbord },
     testTimeout: 20_000,
     hookTimeout: 20_000,
     /**

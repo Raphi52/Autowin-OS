@@ -11,7 +11,11 @@ import { CoordinateurDesPlans, type DepsPlans } from '../orchestration/plans-de-
 import { fournisseurDuFil, modeleEffectifSousAgents } from '../chat/modele-de-conversation'
 import { tacheDeJugementDuPlan } from '../orchestration/jugement-du-plan'
 import { jugerPlan } from '../commands/jugement-plan'
-import { dossierDuFilOuvertPar } from '../conversations/bascule-dossier-conversation'
+import {
+  dossierDuFilOuvertPar,
+  lireReglageCopieParFil
+} from '../conversations/bascule-dossier-conversation'
+import { estUnDepotGit } from '../git/git-apres-fil'
 import { ouvrirLaBrancheDuLot, retirerLaBrancheDuLot } from '../orchestration/branche-de-lot-git'
 import { defaultGitRunner } from '../runs/run-autoclose'
 import {
@@ -41,6 +45,7 @@ import type { ContexteIpcChat } from '../index'
 
 /** Ce que `demarrerLesPlansEtLesTaches` reçoit de `registerChatIpc`, construit avant ou à côté de lui. */
 export interface DependancesPlansEtTaches {
+  reglageCopieParFil: () => string
   runPilotChat: RunPilotChat
   suiviDesPlans: SuiviDesPlans
   relanceTachesDeFond: RelanceTachesDeFond
@@ -94,7 +99,13 @@ export function demarrerLesPlansEtLesTaches(
   deps: DependancesPlansEtTaches
 ): PlansEtTaches {
   const { activeChatTurns, appDataRoot, broadcast, bus, dossierDuTour, os, scheduledTasks } = ctx
-  const { runPilotChat, suiviDesPlans, relanceTachesDeFond, reparationDuRefus } = deps
+  const {
+    reglageCopieParFil,
+    runPilotChat,
+    suiviDesPlans,
+    relanceTachesDeFond,
+    reparationDuRefus
+  } = deps
   const relayScriptPath = app.isPackaged
     ? join(process.resourcesPath, 'app.asar.unpacked', 'resources', 'autowin-task-relay.ps1')
     : join(app.getAppPath(), 'resources', 'autowin-task-relay.ps1')
@@ -266,6 +277,9 @@ export function demarrerLesPlansEtLesTaches(
         ? `copie du lot ${lot.rang} retirée ; sa branche ${lot.branche} reste dans le dépôt.`
         : ''
     },
+    // Mêmes conditions que l'ouverture de la copie d'un fil (`passerLeFilDansSaCopie`).
+    copiesSeparees: (dossier) =>
+      estUnDepotGit(dossier) && lireReglageCopieParFil(reglageCopieParFil()),
     tourActif: (fil) => activeChatTurns.isInFlight(fil),
     existe: (fil) => Boolean(os.conversations.get(fil)),
     // Le registre des coûts : coût attendu au dépôt, dépense réelle à chaque réveil du chef.

@@ -19,6 +19,7 @@ import {
   planAvecMaquette,
   reponseVisible
 } from './plan-de-lots-preuves'
+import { consigneDesVoisins } from './plan-de-lots-enchainement'
 import { texteCoutDuPlan, type CoutDuPlan } from './plan-de-lots-couts'
 
 export interface BilanDuPlan {
@@ -98,6 +99,9 @@ export function promptDuLot(
   /** Le dossier de la copie d'un lot à branche (`DepsPlans.dossierDeBranche`). */
   dossierDeBranche?: string
 ): string {
+  const autresFils = plan.copiesSeparees
+    ? 'd’autres fils travaillent en même temps sur ce projet, chacun dans sa copie'
+    : 'd’autres fils travaillent en même temps dans ce dossier'
   const fichiers =
     lot.branche && lot.base && dossierDeBranche
       ? consigneDeLaBrancheDuLot(
@@ -105,8 +109,8 @@ export function promptDuLot(
           dossierDeBranche
         )
       : lot.fichiers.length
-        ? `Fichiers prévus pour ce lot : ${lot.fichiers.join(', ')}. N’en touche pas d’autres sans nécessité : d’autres fils travaillent en même temps dans ce dossier.`
-        : 'Aucun fichier annoncé pour ce lot : d’autres fils travaillent en même temps dans ce dossier.'
+        ? `Fichiers prévus pour ce lot : ${lot.fichiers.join(', ')}. N’en touche pas d’autres sans nécessité : ${autresFils}.`
+        : `Aucun fichier annoncé pour ce lot : ${autresFils}.`
   const lignes = [
     lot.demande,
     '',
@@ -114,6 +118,8 @@ export function promptDuLot(
     `Lot ${lot.rang} sur ${plan.lots.length} du plan « ${plan.titre} », confié par le fil chef ${plan.chef} (${plan.id}).`,
     fichiers
   ]
+  const voisins = plan.copiesSeparees ? consigneDesVoisins(lot, plan.lots) : undefined
+  if (voisins) lignes.push(voisins)
   // Le critère reste utile à la vérification manuelle et à la relecture de l’ensemble.
   if (lot.critere)
     lignes.push(

@@ -500,6 +500,42 @@ export function bureauPeutPorterDuTravail(this: WorktreeManager, agentId: string
   return false
 }
 
+/** Ou un travail peut etre pose, et ou se lit son verdict TRIE. */
+const PORTEURS_DE_TRAVAIL = [
+  'refs/heads/autowin/recovery/',
+  'refs/autowin/rescue/',
+  'refs/autowin/integration/'
+]
+
+/**
+ * TOUTES LES REFS DU RECENSEMENT, EN DEUX COMMANDES : leur sha, et si la base les contient deja. Une ref
+ * ancetre de la base n'apporte rien, par construction : elle n'a pas a etre comparee.
+ */
+function refsDuRecensement(
+  manager: WorktreeManager,
+  baseRef: string
+): Map<string, { sha: string; dansLaBase: boolean }> {
+  const lignes = (args: string[]): string[] =>
+    manager
+      .git(manager.baseRepo, ['for-each-ref', ...args])
+      .split(/\r?\n/)
+      .map((ligne) => ligne.trim())
+      .filter(Boolean)
+  const dansLaBase = new Set(
+    lignes(['--merged', baseRef, '--format=%(refname)', ...PORTEURS_DE_TRAVAIL])
+  )
+  return new Map(
+    lignes([
+      '--format=%(refname) %(objectname)',
+      ...PORTEURS_DE_TRAVAIL,
+      manager.refTravailTrie('')
+    ]).map((ligne) => {
+      const [ref, sha] = ligne.split(' ')
+      return [ref, { sha, dansLaBase: dansLaBase.has(ref) }]
+    })
+  )
+}
+
 export function travauxNonPublies(this: WorktreeManager, baseRef = 'HEAD'): string[] {
   try {
     const branches = this.git(this.baseRepo, [
@@ -521,7 +557,8 @@ export function travauxNonPublies(this: WorktreeManager, baseRef = 'HEAD'): stri
      * `apporteQuelqueChose` (patch-id) fait ensuite le tri, exactement comme pour les branches :
      * un bureau vide, ou dont le travail a deja ete repris a la main, ne dit rien.
      */
-    const detaches = this.listAgentIds().filter((agentId) => !branches.includes(agentId))
+    const agentIds = this.listAgentIds()
+    const detaches = agentIds.filter((agentId) => !branches.includes(agentId))
     /*
      * UN SEUL `git worktree list` POUR TOUS LES HEADS, et un verdict MEMOISE PAR SHA.
      *
@@ -552,16 +589,28 @@ export function travauxNonPublies(this: WorktreeManager, baseRef = 'HEAD'): stri
      * repris dans la base se tait. Les deux bords comptent — taire un travail perdu le fait
      * refaire, crier sur un travail publie fabrique le bandeau qu'on n'ecoute plus.
      */
-    const sauvetages = this.git(this.baseRepo, [
-      'for-each-ref',
-      '--format=%(refname:strip=3)',
-      'refs/autowin/rescue/'
-    ])
-      .split('\n')
-      .map((ligne) => ligne.trim())
-      .filter((agentId) => SAFE_ID.test(agentId))
-      .filter((agentId) => !branches.includes(agentId) && !detaches.includes(agentId))
-      .filter((agentId) => this.apporteQuelqueChose(`refs/autowin/rescue/${agentId}`, baseRef))
+    const refs = refsDuRecensement(this, baseRef)
+    const verdictParRef = new Map<string, boolean>()
+    const trie = (agentId: string, sha: string | undefined): boolean =>
+      sha !== undefined && refs.get(this.refTravailTrie(agentId))?.sha === sha
+    const refApporte = (ref: string): boolean => {
+      const lue = refs.get(ref)
+      if (!lue) return this.apporteQuelqueChose(ref, baseRef)
+      if (lue.dansLaBase) return false
+      const connu = verdictParRef.get(lue.sha)
+      if (connu !== undefined) return connu
+      const verdict = this.apporteQuelqueChose(ref, baseRef)
+      verdictParRef.set(lue.sha, verdict)
+      return verdict
+    }
+    const idsSous = (prefixe: string): string[] =>
+      [...refs.keys()]
+        .filter((ref) => ref.startsWith(prefixe))
+        .map((ref) => ref.slice(prefixe.length))
+        .filter((agentId) => SAFE_ID.test(agentId))
+    const candidatsSauves = idsSous('refs/autowin/rescue/').filter(
+      (agentId) => !branches.includes(agentId) && !detaches.includes(agentId)
+    )
     /*
      * CINQUIEME GISEMENT : les travaux poses sur une ADRESSE D'ATTENTE.
      *
@@ -578,26 +627,14 @@ export function travauxNonPublies(this: WorktreeManager, baseRef = 'HEAD'): stri
      * Meme filtre de CONTENU que les autres (`apporteQuelqueChose`, patch-id) : une adresse dont
      * le travail est deja repris dans la base se tait.
      */
-    const attentes = this.git(this.baseRepo, [
-      'for-each-ref',
-      '--format=%(refname:strip=3)',
-      'refs/autowin/integration/'
-    ])
-      .split(/\r?\n/)
-      .map((ligne) => ligne.trim())
-      .filter((agentId) => SAFE_ID.test(agentId))
-      .filter(
-        (agentId) =>
-          !branches.includes(agentId) &&
-          !detaches.includes(agentId) &&
-          !sauvetages.includes(agentId)
-      )
-      .filter((agentId) => this.apporteQuelqueChose(`refs/autowin/integration/${agentId}`, baseRef))
+    const candidatsEnAttente = idsSous('refs/autowin/integration/').filter(
+      (agentId) => !branches.includes(agentId) && !detaches.includes(agentId)
+    )
     /*
      * QUATRIEME GISEMENT : le travail jamais committe. Un bureau simplement PROPRE reste tu — sinon
      * chaque bureau ouvert crierait, et c'est ainsi qu'on fabrique le bandeau qu'on n'ecoute plus.
      */
-    const salis = this.listAgentIds().filter((agentId) => {
+    const salis = agentIds.filter((agentId) => {
       if (!this.bureauPorteDuTravailNonCommitte(agentId)) return false
       /*
        * Le verdict TRIE porte ici l'EMPREINTE du diff, jamais l'identifiant seul : re-modifier le
@@ -619,27 +656,31 @@ export function travauxNonPublies(this: WorktreeManager, baseRef = 'HEAD'): stri
      * Le marquage porte le SHA du travail trie, jamais l'identifiant seul : une branche qui
      * REPREND ressort d'elle-meme. Un marquage « pour toujours » aurait remplace un bandeau qui
      * crie par un bandeau qui se tait, ce qui est pire — c'est le defaut d'origine du 2026-08-23.
+     *
+     * LE TRI D'ABORD, LE CONTENU ENSUITE. Le tri se lit dans `refs`, sans processus ; le contenu coute un
+     * `git cherry` par ref. Dans l'ordre inverse, un releve lancait 465 commandes en 87 s pour ne rien
+     * signaler (2026-12-24, 111 refs presque toutes deja triees). Il repart des qu'une ref bouge : avec
+     * plusieurs lots en route, il tournait presque sans arret et leur prenait le poste.
      */
-    const trie = (agentId: string, sha: string | undefined): boolean =>
-      sha !== undefined && this.shaTravailTrie(agentId) === sha
-    const shaDe = (ref: string): string | undefined => {
-      const sortie = this.tryGitFn(this.baseRepo, ['rev-parse', '--verify', `${ref}^{commit}`])
-      return sortie.code === 0 ? sortie.stdout.trim() : undefined
-    }
+    const aSignaler = (agentId: string, ref: string): boolean =>
+      !trie(agentId, refs.get(ref)?.sha) && refApporte(ref)
     return [
       ...new Set([
-        ...branches.filter(
-          (agentId) =>
-            this.apporteQuelqueChose(`autowin/recovery/${agentId}`, baseRef) &&
-            !trie(agentId, shaDe(`refs/heads/autowin/recovery/${agentId}`))
+        ...branches.filter((agentId) =>
+          aSignaler(agentId, `refs/heads/autowin/recovery/${agentId}`)
         ),
         ...detaches.filter((agentId) => {
           const sha = heads.get(agentId)
-          return sha !== undefined && apporte(sha) && !trie(agentId, sha)
+          return sha !== undefined && !trie(agentId, sha) && apporte(sha)
         }),
-        ...sauvetages.filter((agentId) => !trie(agentId, shaDe(`refs/autowin/rescue/${agentId}`))),
-        ...attentes.filter(
-          (agentId) => !trie(agentId, shaDe(`refs/autowin/integration/${agentId}`))
+        ...candidatsSauves.filter((agentId) =>
+          aSignaler(agentId, `refs/autowin/rescue/${agentId}`)
+        ),
+        // Un sauvetage qui apporte quelque chose, meme trie, repond seul pour son agent.
+        ...candidatsEnAttente.filter(
+          (agentId) =>
+            aSignaler(agentId, `refs/autowin/integration/${agentId}`) &&
+            !(candidatsSauves.includes(agentId) && refApporte(`refs/autowin/rescue/${agentId}`))
         ),
         ...salis
       ])
@@ -665,7 +706,9 @@ export function travauxNonPublies(this: WorktreeManager, baseRef = 'HEAD'): stri
 export function apercuTravauxNonPublies(
   this: WorktreeManager,
   baseRef = 'HEAD',
-  limite = 3
+  limite = 3,
+  /** Les travaux deja recenses : les relire couterait un second recensement complet. */
+  ids: readonly string[] = this.travauxNonPublies(baseRef)
 ): Array<{
   agentId: string
   date: string
@@ -674,67 +717,59 @@ export function apercuTravauxNonPublies(
   /** VRAI quand `fichiers` est l'echo d'une lecture ratee, pas une constatation de vide. */
   lectureEchouee?: boolean
 }> {
-  return this.travauxNonPublies(baseRef)
-    .slice(0, Math.max(0, limite))
-    .map((agentId) => {
-      const commit = this.commitDuTravail(agentId)
-      const branche = commit ?? `autowin/recovery/${agentId}`
-      let fichiers: string[] = []
-      let date = ''
-      let lectureEchouee = false
-      try {
-        fichiers = this.git(this.baseRepo, ['diff', '--name-only', `${baseRef}...${branche}`])
-          .split('\n')
-          .map((ligne) => ligne.trim())
-          .filter(Boolean)
-        date = this.git(this.baseRepo, [
-          'log',
-          '-1',
-          '--format=%cd',
-          '--date=short',
-          branche
-        ]).trim()
-      } catch {
-        // Une branche illisible ne doit pas faire disparaitre les autres du bandeau -- mais elle
-        // ne doit PAS NON PLUS passer pour un bureau vide : en aval, `decisionDeReutilisation`
-        // jetait le bureau sur ce silence. On DIT que la lecture a echoue.
-        lectureEchouee = true
-      }
-      /*
-       * REPLI : LES FICHIERS DU BUREAU, quand il n'y a aucun commit a diffuser.
-       *
-       * Un bureau au travail jamais committe n'a ni branche de secours ni commit orphelin : le
-       * `diff` ci-dessus ne peut RIEN nommer. Sans ce repli, le bandeau annonce « travail non
-       * publie » sans dire lequel — or le seul label qu'un humain reconnait, ce sont les fichiers.
-       * Constate le 2026-08-26 : trois bureaux recenses, trois fois `fichiers: []`.
-       */
-      if (!fichiers.length) {
-        const bureau = this.pathFor(agentId)
-        if (existsSync(bureau)) {
-          try {
-            const sales = this.git(bureau, ['status', '--porcelain'])
-              .split('\n')
-              .map((ligne) => cheminDeStatutPorcelain(ligne))
-              .filter(Boolean)
-            if (sales.length) {
-              fichiers = sales
-              lectureEchouee = false
-            }
-          } catch {
-            // Le bureau ne repond pas : on garde l'indetermination deja posee, on n'invente rien.
+  return ids.slice(0, Math.max(0, limite)).map((agentId) => {
+    const commit = this.commitDuTravail(agentId)
+    const branche = commit ?? `autowin/recovery/${agentId}`
+    let fichiers: string[] = []
+    let date = ''
+    let lectureEchouee = false
+    try {
+      fichiers = this.git(this.baseRepo, ['diff', '--name-only', `${baseRef}...${branche}`])
+        .split('\n')
+        .map((ligne) => ligne.trim())
+        .filter(Boolean)
+      date = this.git(this.baseRepo, ['log', '-1', '--format=%cd', '--date=short', branche]).trim()
+    } catch {
+      // Une branche illisible ne doit pas faire disparaitre les autres du bandeau -- mais elle
+      // ne doit PAS NON PLUS passer pour un bureau vide : en aval, `decisionDeReutilisation`
+      // jetait le bureau sur ce silence. On DIT que la lecture a echoue.
+      lectureEchouee = true
+    }
+    /*
+     * REPLI : LES FICHIERS DU BUREAU, quand il n'y a aucun commit a diffuser.
+     *
+     * Un bureau au travail jamais committe n'a ni branche de secours ni commit orphelin : le
+     * `diff` ci-dessus ne peut RIEN nommer. Sans ce repli, le bandeau annonce « travail non
+     * publie » sans dire lequel — or le seul label qu'un humain reconnait, ce sont les fichiers.
+     * Constate le 2026-08-26 : trois bureaux recenses, trois fois `fichiers: []`.
+     */
+    if (!fichiers.length) {
+      const bureau = this.pathFor(agentId)
+      if (existsSync(bureau)) {
+        try {
+          const sales = this.git(bureau, ['status', '--porcelain'])
+            .split('\n')
+            .map((ligne) => cheminDeStatutPorcelain(ligne))
+            .filter(Boolean)
+          if (sales.length) {
+            fichiers = sales
+            lectureEchouee = false
           }
+        } catch {
+          // Le bureau ne repond pas : on garde l'indetermination deja posee, on n'invente rien.
         }
       }
-      // Le VERDICT accompagne la liste : sans lui, il faut ouvrir chaque patch pour savoir si
-      // un bureau vaut quelque chose — le tri manuel que ce chantier existe pour supprimer.
-      return {
-        agentId,
-        date,
-        fichiers,
-        verdict: verdictDeBureau({ fichiers, aUnCommit: !!commit, lectureEchouee }),
-        ...(lectureEchouee ? { lectureEchouee } : {})
-      }
-    })
+    }
+    // Le VERDICT accompagne la liste : sans lui, il faut ouvrir chaque patch pour savoir si
+    // un bureau vaut quelque chose — le tri manuel que ce chantier existe pour supprimer.
+    return {
+      agentId,
+      date,
+      fichiers,
+      verdict: verdictDeBureau({ fichiers, aUnCommit: !!commit, lectureEchouee }),
+      ...(lectureEchouee ? { lectureEchouee } : {})
+    }
+  })
 }
 
 /**

@@ -1,4 +1,5 @@
 import { lireBrancheDuLot } from './branche-de-lot'
+import { MOTIF_APRES_MAX, MOTIF_APRES_MIN } from './plan-de-lots-enchainement'
 import {
   type PlanDeLots,
   type LotDuPlan,
@@ -183,7 +184,7 @@ function lireEntete(
  * refusé en entier, avec le lot et le champ fautifs nommés. Seul le parallélisme trop grand est
  * ramené à la borne — et la carte d'accord le dit.
  */
-export function lirePlanDeLots(brut: unknown): LecturePlan {
+export function lirePlanDeLots(brut: unknown, copiesSeparees = false): LecturePlan {
   const entete = lireEntete(brut)
   if (!entete.ok) return entete
   const { plan, lots: bruts } = entete
@@ -207,7 +208,7 @@ export function lirePlanDeLots(brut: unknown): LecturePlan {
   const limites = lireLimites(plan, avertissements)
   if (!limites.ok) return limites
   const { parallele } = limites
-  avertirDesConflits(lots, avertissements)
+  if (!copiesSeparees) avertirDesConflits(lots, avertissements)
   const titre =
     typeof plan.titre === 'string' ? plan.titre.trim().slice(0, TITRE_MAX) : `Plan de ${n} lots`
   return {
@@ -274,6 +275,20 @@ function avertirDesConflits(lots: LotLu[], avertissements: string[]): void {
           `les lots ${i + 1} et ${j + 1} annoncent le même fichier (${commun}) : ils passeront l’un après l’autre.`
         )
     }
+}
+
+/** `motifApres` : quel résultat le lot attend. Trop court, il ne le dit pas. */
+function lireMotifApres(
+  l: Record<string, unknown>,
+  rang: number
+): { ok: true; motifApres?: string } | Refus {
+  if (l.motifApres === undefined) return { ok: true }
+  const motif = typeof l.motifApres === 'string' ? l.motifApres.trim().replace(/\s+/g, ' ') : ''
+  if (motif.length < MOTIF_APRES_MIN || motif.length > MOTIF_APRES_MAX)
+    return refus(
+      `lot ${rang} : motifApres — ${MOTIF_APRES_MIN} à ${MOTIF_APRES_MAX} caractères : ce que ce lot prend au résultat du lot attendu.`
+    )
+  return { ok: true, motifApres: motif }
 }
 
 /**
@@ -411,6 +426,8 @@ function lireLot(brutLot: unknown, rang: number, total: number): { ok: true; lot
   if (!chemins.ok) return chemins
   const liens = lirePrerequis(l, rang, total)
   if (!liens.ok) return liens
+  const attente = lireMotifApres(l, rang)
+  if (!attente.ok) return attente
   const reception = lireCritere(l, rang, demande)
   if (!reception.ok) return reception
   let modele: string | undefined
@@ -436,6 +453,7 @@ function lireLot(brutLot: unknown, rang: number, total: number): { ok: true; lot
       fichiers: chemins.fichiers,
       critere: reception.critere,
       apres: liens.apres,
+      ...(attente.motifApres ? { motifApres: attente.motifApres } : {}),
       ...(modele ? { modele } : {}),
       ...(branche && base ? { branche, base } : {})
     }
@@ -478,12 +496,14 @@ export function creerPlan(
     maintenant: number
     avertissements?: string[]
     dossier?: string
+    copiesSeparees?: boolean
   }
 ): PlanDeLots {
   return {
     id: opts.id,
     chef: opts.chef,
     ...(opts.dossier ? { dossier: opts.dossier } : {}),
+    ...(opts.copiesSeparees ? { copiesSeparees: true } : {}),
     cle: empreintePlan(lu),
     titre: lu.titre,
     parallele: lu.parallele,
@@ -644,7 +664,7 @@ export function ajouterLots(
   )
   const cycle = refusDeCycle([...apresExistants, ...lots.map((l) => l.apres)])
   if (cycle) return { ok: false, erreur: cycle }
-  const avertissements = conflitsDAjout(plan, lots)
+  const avertissements = plan.copiesSeparees ? [] : conflitsDAjout(plan, lots)
   const nouveaux: LotDuPlan[] = lots.map((l, i) => ({
     ...l,
     rang: plan.lots.length + 1 + i,
