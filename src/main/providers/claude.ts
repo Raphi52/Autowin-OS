@@ -72,6 +72,7 @@ import {
 import { suivreSessionEntreComptes, type SuiviDeSession } from '../store/historique-cli-copie'
 import { droitFast, type DroitFast } from './fast-mode'
 import { envDuCoffre, EXCLUSIONS_COFFRE } from './cles-du-coffre'
+import { ENV_PYTHON } from './env-python'
 import { sonderContexte, type IssueSonde } from './claude-sonde-contexte'
 import { OUTILS_ETAPES } from './claude-etapes'
 import {
@@ -362,6 +363,7 @@ export function environnementAgent(
 }
 
 export const NON_INTERACTIVE_ENV: Record<string, string> = {
+  ...ENV_PYTHON,
   GIT_PAGER: 'cat',
   PAGER: 'cat',
   // Jamais d'invite d'identifiants ni de fenêtre d'authentification.

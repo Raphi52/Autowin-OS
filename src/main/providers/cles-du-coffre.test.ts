@@ -183,10 +183,10 @@ describe('Claude (tour, run, nœud) — environnementAgent', () => {
     expect(environnementAgent({}).NOUVELLE_API_KEY).toBe('valeur-nouvelle-0123456789')
   })
 
-  it('coffre vide : environnement strictement inchangé, aucune variable inventée', () => {
+  it('coffre vide : aucune variable du coffre, seul Python en UTF-8 s’ajoute', () => {
     coffreDeTest.courant = coffreAvec({})
     expect(envDuCoffre('claude')).toEqual({})
-    expect(environnementCodex({ PATH: 'x' })).toEqual({ PATH: 'x' })
+    expect(environnementCodex({ PATH: 'x' })).toEqual({ PATH: 'x', PYTHONUTF8: '1' })
   })
 })
 

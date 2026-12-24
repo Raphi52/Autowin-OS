@@ -46,6 +46,7 @@ import {
 } from './hooks-des-cli'
 import { autowinAppDataRoot } from '../app/app-data'
 import { envDuCoffre, EXCLUSIONS_COFFRE } from './cles-du-coffre'
+import { ENV_PYTHON } from './env-python'
 import { fusionnerServeursMcp, serveursMcpActifs, type ServeurMcpUtilisateur } from './mcp-servers'
 import { AUTOWIN_WORKSPACE_ENV } from '../../shared/app-identity'
 import { dureeLisible } from '../../shared/duree-lisible'
@@ -377,8 +378,8 @@ export function codexNativeBinaryFromEntrypoint(
 /**
  * Environnement du processus Codex : hérité, puis les clés du coffre (sans celles qui feraient passer
  * `codex exec` en facturation à la clé, voir `EXCLUSIONS_COFFRE`), puis les variables du run
- * (`execution.agentEnv`, ex. le fil AUTOWIN_CONVERSATION_ID). Coffre vide et sans variable de run,
- * l'héritage reste strictement identique.
+ * (`execution.agentEnv`, ex. le fil AUTOWIN_CONVERSATION_ID), puis Python en UTF-8 (`ENV_PYTHON`).
+ * Coffre vide et sans variable de run, rien d'autre ne change dans l'héritage.
  */
 export function environnementCodex(
   base: NodeJS.ProcessEnv,
@@ -387,7 +388,12 @@ export function environnementCodex(
 ): NodeJS.ProcessEnv {
   // Le compte ChatGPT de l'appel d'abord (son `CODEX_HOME`, l'actif par défaut) : une clé du coffre ou
   // l'env d'agent passe devant.
-  return { ...withCodexAccountEnv(base, envDuCompte), ...envDuCoffre('codex'), ...(agentEnv ?? {}) }
+  return {
+    ...withCodexAccountEnv(base, envDuCompte),
+    ...envDuCoffre('codex'),
+    ...(agentEnv ?? {}),
+    ...ENV_PYTHON
+  }
 }
 
 export function codexExecSpec(

@@ -4,6 +4,7 @@ import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { envDuCoffre } from './cles-du-coffre'
+import { ENV_PYTHON } from './env-python'
 import type { OutilAgent } from './openai-compat'
 
 /**
@@ -36,12 +37,13 @@ const DOSSIERS_IGNORES = new Set(['node_modules', '.git', '.autowin-data', 'out'
 
 export function creerOutilsAgentDirect(o: OptionsOutilsAgentDirect): OutilAgent[] {
   const cwd = resolve(o.cwd)
-  // Même ordre que les autres moteurs : poste, clés du coffre, puis variables du run. La garde et la
-  // commande shell voient le même environnement.
+  // Même ordre que les autres moteurs : poste, clés du coffre, variables du run, puis Python en
+  // UTF-8. La garde et la commande shell voient le même environnement.
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ...envDuCoffre('direct'),
-    ...(o.agentEnv ?? {})
+    ...(o.agentEnv ?? {}),
+    ...ENV_PYTHON
   }
   let cheminGarde: Promise<string> | undefined
   const garde = async (outil: string, entree: Record<string, unknown>): Promise<void> => {

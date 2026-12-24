@@ -135,9 +135,9 @@ describe('le fil voyage aussi jusqu’à l’agent Codex', () => {
     expect(env.PATH).toBe('x')
   })
 
-  it('sans fil : environnement hérité intact, aucune variable inventée', () => {
+  it('sans fil : environnement hérité intact, seul Python en UTF-8 s’ajoute', () => {
     const env = environnementCodex({ PATH: 'x' }, undefined)
-    expect(env).toEqual({ PATH: 'x' })
+    expect(env).toEqual({ PATH: 'x', PYTHONUTF8: '1' })
   })
 
   it('codex.ts remet cet environnement au lancement survivable', () => {

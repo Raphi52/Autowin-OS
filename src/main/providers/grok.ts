@@ -19,6 +19,7 @@ import { join } from 'node:path'
 import { planProviderLogin, spawnLoginTerminal } from './provider-login'
 import type { Message, ProviderAdapter, SendOptions, SendResult, StreamChunk, Usage } from './types'
 import { envDuCoffre } from './cles-du-coffre'
+import { ENV_PYTHON } from './env-python'
 import { promptDuFil } from './prompt-du-fil'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
 
@@ -131,7 +132,12 @@ export class GrokAdapter implements ProviderAdapter {
     const enfant = (this.deps.spawnFn ?? spawn)(bin, args, {
       cwd: opts.execution?.cwd,
       // Clés du coffre sans XAI_API_KEY ; `envSansCleXai` reste appliqué EN DERNIER, sur le tout.
-      env: envSansCleXai({ ...process.env, ...envDuCoffre('grok'), ...copieALaDemande.env }),
+      env: envSansCleXai({
+        ...process.env,
+        ...envDuCoffre('grok'),
+        ...copieALaDemande.env,
+        ...ENV_PYTHON
+      }),
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true
     })
