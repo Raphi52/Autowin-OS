@@ -68,7 +68,7 @@ L'outil refuse un doublon, une étape inconnue, un retour sans limite. Puis joue
 
 L'app le garantit : sur une demande d'action, la première modification est REFUSÉE tant que l'outil `grow_bilan`
 n'a pas reçu un constat pour CHAQUE famille du tableau. Lire et chercher reste libre. Proportionne : un geste
-connu se balaye sans recherche, et les familles d'un même groupe écartées pour la même raison se disent en une
+connu se balaye sans recherche, et les familles d'un même groupe qui ont le même constat se disent en une
 fois (`"modele, media": "rien : aucun fichier à rendre"`).
 
 `/build` et `/frame` tapés en tête passent aussi par là : tu fais le balayage et l'ajout, puis l'app lance le
