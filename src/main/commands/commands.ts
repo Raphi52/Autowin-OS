@@ -962,6 +962,7 @@ export class AppCommandBus {
       case 'profil_ajouter':
       case 'profil_retirer':
       case 'grow_bilan':
+      case 'signaler_gene':
       case 'workflows':
       case 'brain_graph':
       case 'brain_read':

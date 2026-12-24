@@ -13,6 +13,7 @@ vi.mock('./McpServersSettings', () => ({ McpServersSettings: () => null }))
 // Même isolement pour le panneau du Brain perso, couvert par BrainPersoSettings.test.tsx :
 // sans lui, son alerte « réglage illisible » passait devant celle de la réparation.
 vi.mock('./BrainPersoSettings', () => ({ BrainPersoSettings: () => null }))
+vi.mock('./GenesDesAgents', () => ({ GenesDesAgents: () => null }))
 // L'alerte de l'onglet Routage a sa sonde a elle (`useProvidersAReconnecter`, couverte par
 // `SettingsView.routage.test.tsx`) : neutralisee ici, sinon elle consommerait les reponses de
 // `providerStatus` que cette suite reserve a la section Providers.

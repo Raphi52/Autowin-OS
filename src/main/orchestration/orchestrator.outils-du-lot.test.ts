@@ -7,12 +7,19 @@ import type {
   StreamChunk
 } from '../providers/types'
 import { Orchestrator } from './orchestrator'
-import { LECTURES_D_UNE_ETAPE, lanceurDuLot, OUTILS_ETAPE_DE_LOT } from './outils-du-lot'
+import { lanceurDuLot, OUTILS_DE_TOUTE_ETAPE, OUTILS_ETAPE_DE_LOT } from './outils-du-lot'
 import { ProviderRegistry } from '../providers/registry'
 import { RoleModelConfig } from '../profil/roles'
 import { CostAggregator } from '../dashboards/cost'
 import { TrustLedger } from '../trust/ledger'
 import { makeTestWorktrees } from './orchestrator.test-helpers'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { configureAutowinAppDataBase } from '../app/app-data'
+import { AppCommandBus } from '../commands/commands'
+import { attendreFichier } from '../gel/ecriture-hors-fil'
+import { dernieresGenes, genesStorePath } from '../runs/genes-store'
 
 /**
  * UNE ÉTAPE D'UN RUN DE LOT PEUT ÉCRIRE AU CHEF.
@@ -59,7 +66,10 @@ class ProviderQuiEcritAuChef implements ProviderAdapter {
       this.outilsListes = liste.tools.map((t: { name: string }) => t.name)
       for (const [name, args] of [
         ['ecrire_a_un_fil', { destinataire: 'conv-chef', texte: 'Quelle base garder ?' }],
-        ['remember', { title: 'x', fact: 'y' }]
+        ['remember', { title: 'x', fact: 'y' }],
+        ...(this.outilsListes.includes('signaler_gene')
+          ? ([['signaler_gene', { gene: 'Le refus ne dit pas quoi écrire' }]] as const)
+          : [])
       ] as const) {
         const r = await appeler('tools/call', { name, arguments: args })
         this.reponses[name] = { isError: r?.isError, texte: r?.content?.[0]?.text ?? '' }
@@ -75,7 +85,8 @@ class ProviderQuiEcritAuChef implements ProviderAdapter {
 const orchestrateur = (
   provider: ProviderAdapter,
   executes: Array<{ name: string; args: Record<string, unknown> }>,
-  dossiers: Array<string | undefined> = []
+  dossiers: Array<string | undefined> = [],
+  execHorsPlan?: Parameters<typeof lanceurDuLot>[1]['exec']
 ): Orchestrator =>
   new Orchestrator({
     registry: new ProviderRegistry().register(provider),
@@ -121,10 +132,12 @@ const orchestrateur = (
             fil,
             {
               estUnLot: () => false,
-              exec: async (name, args) => {
-                executes.push({ name, args })
-                return { ok: true }
-              },
+              exec:
+                execHorsPlan ??
+                (async (name, args) => {
+                  executes.push({ name, args })
+                  return { ok: true }
+                }),
               catalogue: () =>
                 [...OUTILS_ETAPE_DE_LOT, 'remember'].map((name) => ({
                   name,
@@ -190,7 +203,7 @@ describe('étapes d’un run de lot : écrire au chef, savoir à qui est un fich
     expect(dossiers.every((d) => typeof d === 'string' && d.length > 0)).toBe(true)
   })
 
-  it('un run hors plan reçoit les lectures de l’app, et rien qui écrive', async () => {
+  it('un run hors plan reçoit les lectures de l’app et signaler_gene, rien d’autre', async () => {
     const provider = new ProviderQuiEcritAuChef()
     const executes: Array<{ name: string; args: Record<string, unknown> }> = []
     await lancer(orchestrateur(provider, executes), 'conv-hors-plan')
@@ -198,9 +211,36 @@ describe('étapes d’un run de lot : écrire au chef, savoir à qui est un fich
     expect(builds.length).toBeGreaterThan(0)
     for (const build of builds)
       expect(build.skillNodeTools?.allowedTools).toEqual(
-        LECTURES_D_UNE_ETAPE.map((nom) => `mcp__autowin__${nom}`)
+        OUTILS_DE_TOUTE_ETAPE.map((nom) => `mcp__autowin__${nom}`)
       )
     expect(provider.reponses.ecrire_a_un_fil).toMatchObject({ isError: true })
-    expect(executes).toEqual([])
+    // Le refus nomme ce qui est servi à cette étape, pas les outils d'un lot.
+    expect(provider.reponses.remember?.texte).toContain('signaler_gene')
+    expect(provider.reponses.remember?.texte).not.toContain('plan_de_lots')
+    expect(executes.map((e) => e.name)).toEqual(builds.map(() => 'signaler_gene'))
+    const juges = provider.appels.filter((o) => o.execution?.phaseAppelante === 'judge')
+    expect(juges.every((o) => o.skillNodeTools === undefined)).toBe(true)
+  })
+
+  it('la gêne signalée par une étape hors plan est gardée, signée du fil du run', async () => {
+    // Le vrai bus et le vrai stockage.
+    const base = mkdtempSync(join(tmpdir(), 'autowin-run-genes-'))
+    configureAutowinAppDataBase(base)
+    try {
+      const provider = new ProviderQuiEcritAuChef()
+      const bus = new AppCommandBus({ executionWorkspace: 'C:\\ws' } as never, () => undefined)
+      const orchestrator = orchestrateur(provider, [], [], (name, args, fil) =>
+        bus.exec(name, args, fil)
+      )
+      await lancer(orchestrator, 'conv-hors-plan')
+      expect(provider.reponses.signaler_gene?.isError).not.toBe(true)
+      expect(dernieresGenes(5)).toMatchObject([
+        { gene: 'Le refus ne dit pas quoi écrire', conversationId: 'conv-hors-plan' }
+      ])
+    } finally {
+      await attendreFichier(genesStorePath())
+      configureAutowinAppDataBase(undefined)
+      rmSync(base, { recursive: true, force: true })
+    }
   })
 })

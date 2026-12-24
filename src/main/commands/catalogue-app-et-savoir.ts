@@ -6,6 +6,7 @@ import { MODELE_PROMPT_TACHE_COURT } from '../../shared/modele-prompt-tache'
 import { PROFIL_UTILISATEUR_MAX_BYTES } from '../profil/profil-utilisateur'
 import { CHAMPS_DE_TACHE } from './catalogue-champs'
 import { LISTE_DES_FAMILLES_GROW } from '../../shared/garde-grow-avant-travail'
+import { GENE_MAX } from '../../shared/genes'
 import { PLAFOND_GRAPHE_INVENTE } from '../workflow/workflow-dynamic'
 
 export const CATALOGUE_APP_ET_SAVOIR: CommandSpec[] = [
@@ -245,6 +246,21 @@ export const CATALOGUE_APP_ET_SAVOIR: CommandSpec[] = [
       retenu: 'ce que tu crées MAINTENANT pour cette demande, et où, ou « aucun : <pourquoi> »'
     },
     argsTypes: { constats: { type: 'object' } },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
+    }
+  },
+  {
+    name: 'signaler_gene',
+    description:
+      'Signaler en UNE phrase ce qui gêne ton travail dans Autowin : refus incompréhensible, outil manquant, consigne contradictoire, attente. L’utilisateur la lit dans Réglages › Diagnostic. Ne remplace ni ta réponse, ni une correction à ta portée',
+    args: {
+      gene: `une phrase, ${GENE_MAX} caractères au plus — ex. « Le refus de grow_bilan ne dit pas quoi écrire »`
+    },
+    argsTypes: { gene: { type: 'string', maxLength: GENE_MAX } },
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,

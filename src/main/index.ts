@@ -210,6 +210,7 @@ import {
   flushAllTurnJournals,
   removeConversationTurnJournals
 } from './runs/turn-journal'
+import { oublierGenes } from './runs/genes-store'
 import {
   recoverableChatProviderCallForTurn,
   type RecoverableChatProviderCall
@@ -1802,6 +1803,7 @@ bus.onConversationRemoved = (id: string): void => {
   causalTrace.deleteConversation(id)
   deletePromptCalls(id)
   removeConversationTurnJournals(turnJournalRoot, id)
+  oublierGenes(id)
   void fichesDeDemande
     .retirerLeFil(id)
     .catch((error) => console.warn('[fiches] fil non retiré :', error))

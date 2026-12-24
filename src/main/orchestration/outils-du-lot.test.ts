@@ -36,25 +36,26 @@ describe('lanceurDuLot — l’outil d’une étape de lot', () => {
     expect(lanceurDuLot(undefined, deps)).toBeUndefined()
   })
 
-  it('un fil hors plan : les lectures de l’app, et rien qui écrive', async () => {
+  it('un fil hors plan : les lectures de l’app et signaler_gene, rien d’autre', async () => {
     appels.length = 0
     const tout = [...OUTILS_ETAPE_DE_LOT, 'brain_read', 'remember', 'orchestrate']
     const lanceur = lanceurDuLot('conv-seul', {
       ...deps,
       catalogue: () => tout.map((name) => ({ name, description: name, args: {} }))
     })!
-    const lectures = [
+    const servis = [
       'conversation_read',
       'conversation_search',
       'brain_query',
-      'proprietaire_fichier'
+      'proprietaire_fichier',
+      'signaler_gene'
     ]
-    expect(lanceur.catalogue!().map((s) => s.name)).toEqual(lectures)
-    for (const nom of lectures) expect((await lanceur.exec(nom, {})).ok, nom).toBe(true)
-    expect(appels).toEqual(lectures.map((name) => ({ name, fil: 'conv-seul' })))
-    for (const nom of tout.filter((n) => !lectures.includes(n)))
+    expect(lanceur.catalogue!().map((s) => s.name)).toEqual(servis)
+    for (const nom of servis) expect((await lanceur.exec(nom, {})).ok, nom).toBe(true)
+    expect(appels).toEqual(servis.map((name) => ({ name, fil: 'conv-seul' })))
+    for (const nom of tout.filter((n) => !servis.includes(n)))
       expect(await lanceur.exec(nom, {}), nom).toMatchObject({ ok: false })
-    expect(appels).toHaveLength(lectures.length)
+    expect(appels).toHaveLength(servis.length)
   })
 
   it('chaque lecture servie est une vraie commande de l’app, en lecture seule', () => {

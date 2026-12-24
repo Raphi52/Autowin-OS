@@ -9,6 +9,7 @@ import { BrainSettings } from './BrainSettings'
 import { McpServersSettings } from './McpServersSettings'
 import { CoffreClesSettings } from './CoffreClesSettings'
 import { BrainPersoSettings } from './BrainPersoSettings'
+import { GenesDesAgents } from './GenesDesAgents'
 import { RulesView } from './RulesView'
 import { InterfaceView } from './InterfaceView'
 import { ModeAutoSeuilsSettings } from './ModeAutoSeuilsSettings'
@@ -218,6 +219,7 @@ export function SettingsView({
           {section === 'preflight' && <ExecutionWorkspaceSettings />}
           {section === 'preflight' && <BrainSettings />}
           {section === 'preflight' && <BrainPersoSettings />}
+          {section === 'preflight' && <GenesDesAgents />}
           {/* Serveurs MCP : section à part depuis le 2026-11-05 — enfouis dans Diagnostic, introuvables. */}
           {section === 'mcp' && <McpServersSettings />}
           {/* Coffre à clés : sa propre ligne, comme MCP — un panneau enfoui dans une autre section ne se trouve pas. */}

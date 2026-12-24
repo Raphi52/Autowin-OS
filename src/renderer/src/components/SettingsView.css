@@ -296,6 +296,9 @@
 .settings-preflight-list .btn {
   margin-left: 6px;
 }
+.settings-preflight-list + h3 {
+  margin: 18px 0 0;
+}
 .settings-preflight-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));

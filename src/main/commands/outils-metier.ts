@@ -6,6 +6,7 @@ import { AUCUN_AJOUT, enregistrerBilanGrow } from '../chat/grow-avant-travail'
 import { catalogueDesWorkflows, creerWorkflow } from '../workflow/workflow-creation'
 import { estCheminPerso, envDuBrainPerso, cheminSansPrefixePerso, origineBrainPerso } from '../brain/brain-perso'
 import { brainServiceToken } from '../brain/brain-retrieval'
+import { signalerGene } from '../runs/genes-store'
 import { runBrainGraph, runBrainRead, tracerLectureBrain } from './brain-graph-command'
 import { condenserLecture } from '../brain/brain-condenseur'
 import { brainCorpusForWorkspace } from '../brain/brain-corpus-scope'
@@ -57,6 +58,12 @@ export async function executerOutilsMetier(
           : 'Crée d’abord ce que tu as retenu, puis traite la demande avec.'
       }
     }
+    case 'signaler_gene':
+      // Un refus (phrase vide ou trop longue, appel sans fil) LÈVE : rien n'est gardé.
+      return {
+        gardee: signalerGene(conversationId, a.gene),
+        suite: 'Elle s’affiche dans Réglages › Diagnostic. Continue ta tâche.'
+      }
     case 'workflows': {
       if (a.action === 'lister' || (!a.action && a.graphe === undefined)) {
         return { workflows: catalogueDesWorkflows() }

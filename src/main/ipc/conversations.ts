@@ -29,6 +29,7 @@ import {
   type ConversationSummary
 } from '../store/conversations'
 import { estMurDeQuota, type EtatDeRepriseDuFil } from '../../shared/reprise-quota'
+import { oublierGenes } from '../runs/genes-store'
 import { removeConversationTurnJournals } from '../runs/turn-journal'
 import { removeConvActivity } from '../activity/conv-activity'
 import { deletePromptCalls } from '../activity/prompt-observability'
@@ -433,6 +434,7 @@ export function registerConversationsIpc({
       removeConversationTurnJournals(turnJournalRoot, id)
       removeConvActivity(id)
       oublierLesFiches(id)
+      oublierGenes(id)
       broadcast({ type: 'refresh', scope: 'conversations' })
     }
     return removed
@@ -458,6 +460,7 @@ export function registerConversationsIpc({
       removeConversationTurnJournals(turnJournalRoot, id)
       removeConvActivity(id)
       oublierLesFiches(id)
+      oublierGenes(id)
     }
     if (removed.length > 0) broadcast({ type: 'refresh', scope: 'conversations' })
     return removed

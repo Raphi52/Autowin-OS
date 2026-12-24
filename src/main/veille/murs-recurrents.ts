@@ -1,3 +1,4 @@
+import { GENES_AFFICHEES, JOURS_DES_GENES, type GeneMesuree } from '../../shared/genes'
 import type { ConstatInterne, FichierAudite } from './audit-interne'
 
 /**
@@ -79,6 +80,51 @@ export function mursRecurrents(
     .filter(([, n]) => n >= seuil)
     .map(([signature, fils]) => ({ signature, fils }))
     .sort((a, b) => b.fils - a.fils || a.signature.localeCompare(b.signature))
+}
+
+/** La date (ms) de la dernière occurrence, ou `undefined` : une ancienne entrée n'en a pas. */
+function dateDe(entree: unknown): number | undefined {
+  if (!entree || typeof entree !== 'object' || !('derniereFois' in entree)) return undefined
+  const { derniereFois } = entree as { derniereFois: unknown }
+  const date = typeof derniereFois === 'string' ? Date.parse(derniereFois) : Number.NaN
+  return Number.isNaN(date) ? undefined : date
+}
+
+/**
+ * Les outils qui ont bloqué le plus de fils ces derniers jours, pour Réglages › Diagnostic.
+ *
+ * Regroupés PAR OUTIL : un même refus dont le texte varie prenait 4 des 5 premières places (mesuré le
+ * 2026-12-24, `grow_bilan`). Un fil compte une fois par outil. Contrairement à `mursRecurrents`, la
+ * période se lit sur les dates : une gêne corrigée sort au bout de `JOURS_DES_GENES` jours.
+ */
+export function genesParOutil(registre: RegistreDesMurs, maintenant: number): GeneMesuree[] {
+  const debut = maintenant - JOURS_DES_GENES * 86_400_000
+  const parOutil = new Map<string, { fils: number; messages: Map<string, number> }>()
+  for (const entrees of Object.values(registre)) {
+    if (!Array.isArray(entrees)) continue
+    const messagesDuFil = new Map<string, Set<string>>()
+    for (const entree of entrees) {
+      const signature = signatureDe(entree)
+      const date = dateDe(entree)
+      if (!signature || date === undefined || date < debut || date > maintenant) continue
+      const coupe = signature.indexOf('::')
+      const outil = signature.slice(0, coupe)
+      const messages = messagesDuFil.get(outil) ?? new Set<string>()
+      messagesDuFil.set(outil, messages.add(signature.slice(coupe + 2)))
+    }
+    for (const [outil, messages] of messagesDuFil) {
+      const compte = parOutil.get(outil) ?? { fils: 0, messages: new Map<string, number>() }
+      compte.fils += 1
+      for (const m of messages) compte.messages.set(m, (compte.messages.get(m) ?? 0) + 1)
+      parOutil.set(outil, compte)
+    }
+  }
+  const plusFrequent = (messages: Map<string, number>): string =>
+    [...messages].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]![0]
+  return [...parOutil]
+    .map(([outil, { fils, messages }]) => ({ outil, fils, message: plusFrequent(messages) }))
+    .sort((a, b) => b.fils - a.fils || a.outil.localeCompare(b.outil))
+    .slice(0, GENES_AFFICHEES)
 }
 
 /** En deçà, un fragment (« allowed », « false ») se retrouve partout et n'ancre rien. */

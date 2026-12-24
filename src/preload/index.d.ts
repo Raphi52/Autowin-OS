@@ -202,6 +202,8 @@ interface ChatApi {
   getPreflight: () => Promise<PreflightResult | null>
   repairPreflight: (checkId: string) => Promise<PreflightRepairOutcome>
   recheckPreflight: (force?: boolean) => Promise<PreflightResult>
+  /** Réglages › Diagnostic : les outils qui bloquent le plus de fils, et les gênes signalées. */
+  genesDesAgents: () => Promise<import('../shared/genes').GenesDesAgents>
   /** Le moteur qui tourne contient-il encore les sources ? Voir `shared/moteur-perime`. */
   etatDuMoteur: () => Promise<{ perime: boolean; fichier?: string; retardMs?: number }>
   /** Opt-in persistant du pilote de routage shadow (mesure verte/coût par route). */

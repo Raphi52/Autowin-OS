@@ -986,7 +986,10 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   `os:claudeAccounts:autrePersonne` (`ipc/claude-accounts.ts`), gardé « Claude accounts other
     //   person » dès sa première ligne. Id revalidé (`guardString`), marque revalidée (`guardBoolean`) ;
     //   n'écrit que cette marque dans `claude-accounts.json`, ni session ni jeton.
-    expect(handlers).toHaveLength(334)
+    // 2026-12-24 — 334 → 335 : un ajout, `preflight:genes` (`ipc/preflight.ts`), gardé « Gênes des
+    //   agents » dès sa PREMIÈRE ligne. Lecture seule, aucun argument lu : les outils qui ont bloqué le
+    //   plus de fils sur 7 jours et les dernières phrases de `signaler_gene`.
+    expect(handlers).toHaveLength(335)
     expect(unguarded).toEqual([])
   })
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   constatsDesMurs,
+  genesParOutil,
   ligneQuiProduit,
   morceauxDuMessage,
   mursRecurrents,
@@ -174,5 +175,59 @@ describe('constatsDesMurs — des candidats de la veille ancrés dans le code', 
     const neuf = constatsDesMurs(registre(INTROUVABLE, 9), CODE)[0]!
     expect(neuf.titre).toBe(quatre.titre)
     expect(quatre.valeur).toBe('moyenne')
+  })
+})
+
+describe('genesParOutil — les outils qui bloquent le plus de fils', () => {
+  const MAINTENANT = Date.parse('2026-12-24T12:00:00.000Z')
+  const JOUR = 86_400_000
+  const mur = (signature: string, ageMs = 0): unknown => ({
+    signature,
+    derniereFois: new Date(MAINTENANT - ageMs).toISOString()
+  })
+  const genes = (registre: RegistreDesMurs): unknown => genesParOutil(registre, MAINTENANT)
+
+  it('réunit les variantes d’un outil et montre l’erreur vue dans le plus de fils', () => {
+    expect(
+      genes({
+        'conv-1': [mur('grow_bilan::a'), mur('grow_bilan::b'), mur('verify::rouge')],
+        'conv-2': [mur('grow_bilan::b')],
+        'conv-3': [mur('grow_bilan::c')]
+      })
+    ).toEqual([
+      { outil: 'grow_bilan', fils: 3, message: 'b' },
+      { outil: 'verify', fils: 1, message: 'rouge' }
+    ])
+  })
+
+  it('rend 5 outils au plus ; à égalité, l’ordre alphabétique', () => {
+    const outils = ['f', 'b', 'e', 'a', 'd', 'c']
+    const registre = { 'conv-1': outils.map((o) => mur(`${o}::x`)), 'conv-2': [mur('f::x')] }
+    expect(genesParOutil(registre, MAINTENANT).map((g) => g.outil)).toEqual(['f', 'a', 'b', 'c', 'd'])
+  })
+
+  it('registre vide : rien, sans erreur', () => {
+    expect(genes({})).toEqual([])
+  })
+
+  it('compte 7 jours pile, ignore au-delà et dans le futur', () => {
+    expect(
+      genes({
+        'conv-1': [mur('pile::x', 7 * JOUR)],
+        'conv-2': [mur('vieux::x', 7 * JOUR + 1)],
+        'conv-3': [mur('futur::x', -1)]
+      })
+    ).toEqual([{ outil: 'pile', fils: 1, message: 'x' }])
+  })
+
+  it('ignore une entrée sans date, sans outil, mal datée ou mal formée, et compte les autres', () => {
+    expect(
+      genes({
+        'conv-1': ['ancien::sans date', mur('sans outil'), mur('::sans nom'), null, 3],
+        'conv-2': [{ signature: 'x::y', derniereFois: 'hier' }, { signature: 'x::y' }],
+        'conv-3': 'pas une liste',
+        'conv-4': [mur('bon::ok')]
+      })
+    ).toEqual([{ outil: 'bon', fils: 1, message: 'ok' }])
   })
 })

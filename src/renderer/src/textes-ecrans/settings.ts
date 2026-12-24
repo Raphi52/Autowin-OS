@@ -16,7 +16,8 @@ import { tableDeTextes } from '../textes'
  *
  * Préfixes : `capacites.` (CapabilitiesView : Skills, Hooks, Gates, Mods, Tools), `behaviour.`
  * (BehaviourView), `routeur.` (RouterView), `prod.` (ProdProtectionSettings), `shadow.`
- * (ShadowRoutingPilotSettings), `modeAuto.` (ModeAutoSeuilsSettings), `rules.` (RulesView).
+ * (ShadowRoutingPilotSettings), `modeAuto.` (ModeAutoSeuilsSettings), `genes.` (GenesDesAgents),
+ * `rules.` (RulesView).
  * SettingsView, BrainSettings, ExecutionWorkspaceSettings et InterfaceView sont déjà portés par la
  * table principale (`textes.ts`) : rien ici pour eux.
  *
@@ -340,6 +341,16 @@ export const TEXTES_FR = {
   'modeAuto.enregistrer': 'Enregistrer',
 
   // — RulesView
+  'genes.titre': 'Gênes des agents',
+  'genes.description': 'Les outils qui ont bloqué le plus de conversations sur {jours} jours.',
+  'genes.aucune': 'Aucune gêne relevée sur {jours} jours.',
+  'genes.fil': '{n} conversation',
+  'genes.fils': '{n} conversations',
+  'genes.message': 'Erreur la plus fréquente, abrégée :',
+  'genes.signalees': 'Signalées par les agents',
+  'genes.aucuneSignalee': 'Aucun agent n’a signalé de gêne.',
+  'genes.erreur': 'Les gênes n’ont pas pu être lues.',
+
   'rules.aria': 'Rules d’Autowin OS'
 } as const
 
@@ -629,6 +640,16 @@ export const TEXTES_EN: Record<CleSettings, string> = {
   'modeAuto.quota': 'Weekly Claude quota (%)',
   'modeAuto.tours': 'Automatic turns in a row',
   'modeAuto.enregistrer': 'Save',
+
+  'genes.titre': 'What slows agents down',
+  'genes.description': 'The tools that blocked the most conversations over {jours} days.',
+  'genes.aucune': 'Nothing blocked an agent over the last {jours} days.',
+  'genes.fil': '{n} thread',
+  'genes.fils': '{n} threads',
+  'genes.message': 'Most frequent error, shortened:',
+  'genes.signalees': 'Reported by agents',
+  'genes.aucuneSignalee': 'No agent has reported anything.',
+  'genes.erreur': 'This list could not be read.',
 
   'rules.aria': 'Autowin OS rules'
 }

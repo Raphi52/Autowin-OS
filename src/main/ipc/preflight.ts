@@ -1,7 +1,7 @@
 /**
  * LES CANAUX DU DIAGNOSTIC DE PRÉREQUIS, sortis de `src/main/index.ts`.
  *
- * Trois canaux : réparer un prérequis rouge d'un clic (connexion OAuth, démarrage du brain_server),
+ * Quatre canaux : lire les gênes des agents, réparer un prérequis rouge d'un clic (connexion OAuth, démarrage du brain_server),
  * relancer le diagnostic, relire le dernier résultat connu.
  *
  * Déplacement MÉCANIQUE depuis `index.ts` : corps identiques, mêmes gardes d'expéditeur, même
@@ -18,6 +18,10 @@ import { appPreflightProbes, getLastAppPreflightResult, runAppPreflight } from '
 import { repairPreflightCheck } from '../preflight/preflight-repair'
 import { assertTrustedRendererSender } from './ipc-senders'
 import type { RoutedProvider } from '../providers/routed-providers'
+import { GENES_AFFICHEES, type GenesDesAgents } from '../../shared/genes'
+import { dernieresGenes } from '../runs/genes-store'
+import { lireMurs } from '../runs/murs-store'
+import { genesParOutil } from '../veille/murs-recurrents'
 
 /** Ce que les canaux de prérequis prenaient dans `index.ts` — désormais passé explicitement. */
 export type PreflightIpcDeps = {
@@ -48,6 +52,14 @@ export function registerPreflightIpc({ preflightProviderOptions }: PreflightIpcD
      */
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send('preflight:result', result)
     return result
+  })
+  // Les gênes des agents, à côté du diagnostic : lecture seule, aucun argument.
+  ipcMain.handle('preflight:genes', (event): GenesDesAgents => {
+    assertTrustedRendererSender(event, 'Gênes des agents')
+    return {
+      mesurees: genesParOutil(lireMurs(), Date.now()),
+      signalees: dernieresGenes(GENES_AFFICHEES)
+    }
   })
   ipcMain.handle('preflight:current', (event) => {
     assertTrustedRendererSender(event, 'Preflight')

@@ -953,9 +953,9 @@ export interface OrchestratorDecompositionDeps {
    */
   skillCommands?: () => LanceurCommandeSkill | undefined
   /**
-   * Les outils des étapes d'un run lancé par un fil de lot (`ecrire_a_un_fil` et `proprietaire_fichier`,
-   * signés de ce fil), en liaison tardive comme `skillCommands`. `dossier` est celui de l'étape, la copie
-   * de son run. Rend rien pour un fil hors plan : aucun outil.
+   * Les outils de l'app servis aux étapes d'un run, signés de son fil : ceux d'un lot, ou ceux de toute
+   * étape (`outils-du-lot.ts`). En liaison tardive comme `skillCommands`. `dossier` est celui de l'étape,
+   * la copie de son run.
    */
   outilsDuLot?: (conversationId: string, dossier?: string) => LanceurCommandeSkill | undefined
   /** Source du devis actif, portee par l'ExecutionSupervisor local au run. */

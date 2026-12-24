@@ -59,6 +59,7 @@ const TOOL_TITLES: Record<
   move_file: ['outil.move_file', 'outil.move_file.n'],
   delete_file: ['outil.delete_file', 'outil.delete_file.n'],
   run_status: 'outil.run_status',
+  signaler_gene: ['outil.signaler_gene', 'outil.signaler_gene.n'],
   proprietaire_fichier: ['outil.proprietaire_fichier', 'outil.proprietaire_fichier.n'],
   marquer_travail_trie: 'outil.marquer_travail_trie',
   marquer_travaux_tries: 'outil.marquer_travaux_tries',

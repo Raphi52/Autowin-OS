@@ -26,6 +26,13 @@ export const LECTURES_D_UNE_ETAPE = [
 ] as const
 
 /**
+ * SERVIS À TOUTE ÉTAPE, lot ou non : les lectures, et de quoi dire en une phrase ce qui gêne le travail.
+ * C'est pendant un run que beaucoup de gênes apparaissent, et son agent n'avait personne à qui les
+ * dire. Cet outil n'écrit que dans la liste de Réglages › Diagnostic.
+ */
+export const OUTILS_DE_TOUTE_ETAPE = [...LECTURES_D_UNE_ETAPE, 'signaler_gene'] as const
+
+/**
  * LES ÉTAPES D'UN RUN DE LOT PEUVENT EN PLUS ÉCRIRE AU CHEF.
  *
  * La demande d'un lot leur dit « bloqué par une information que seul le chef détient ? envoie-lui une question avec
@@ -42,7 +49,7 @@ export const OUTILS_ETAPE_DE_LOT = [
   'ecrire_a_un_fil',
   'plan_de_lots',
   'sql_query',
-  ...LECTURES_D_UNE_ETAPE
+  ...OUTILS_DE_TOUTE_ETAPE
 ] as const
 
 /** Les actions de plan_de_lots ouvertes à un lot ; les autres sont des gestes du chef. */
@@ -51,10 +58,14 @@ const ACTIONS_DU_PLAN_D_UNE_ETAPE = ['noter', 'etat']
 const refusHors = (nom: string, servis: readonly string[]): string =>
   `REFUSÉ — \`${nom}\` est indisponible depuis cette étape : seuls ${servis.join(', ')} y sont servis. L'appel n'a pas eu lieu.`
 
-/** Le plus large, celui d'un lot : `lanceurDuLot` le resserre pour un fil hors plan. */
-export const PERIMETRE_ETAPE: PerimetreOutils = {
-  outils: OUTILS_ETAPE_DE_LOT,
-  refus: (nom) => refusHors(nom, OUTILS_ETAPE_DE_LOT)
+/**
+ * Le plus large, celui d'un lot : `lanceurDuLot` le resserre pour un fil hors plan. Le refus nomme les
+ * outils que CE lanceur sert, sinon il annoncerait ceux d'un lot à une étape qui ne les a pas.
+ */
+function perimetreDeLEtape(lanceur: LanceurCommandeSkill): PerimetreOutils {
+  const noms = new Set(lanceur.catalogue?.().map((spec) => spec.name))
+  const servis = OUTILS_ETAPE_DE_LOT.filter((nom) => noms.has(nom))
+  return { outils: OUTILS_ETAPE_DE_LOT, refus: (nom) => refusHors(nom, servis) }
 }
 
 /** L'action demandée à plan_de_lots, lue comme le coordinateur la lit (`CoordinateurDesPlans.outil`). */
@@ -80,8 +91,8 @@ function refusDeLectureSql(args: Record<string, unknown>): string | undefined {
 }
 
 /**
- * Le lanceur des étapes d'un run lancé par `fil` : les outils d'un lot, ou les seules lectures si ce fil
- * n'en est pas un. Rien sans fil.
+ * Le lanceur des étapes d'un run lancé par `fil` : les outils d'un lot, ou ceux de toute étape si ce
+ * fil n'en est pas un. Rien sans fil.
  *
  * L'expéditeur est le fil du run, posé ici et jamais lu dans les arguments de l'agent : c'est la
  * même règle que dans le chat, où l'app signe le message du fil de l'appel.
@@ -104,7 +115,7 @@ export function lanceurDuLot(
   dossier?: string
 ): LanceurCommandeSkill | undefined {
   if (!fil) return undefined
-  const servis: readonly string[] = deps.estUnLot(fil) ? OUTILS_ETAPE_DE_LOT : LECTURES_D_UNE_ETAPE
+  const servis: readonly string[] = deps.estUnLot(fil) ? OUTILS_ETAPE_DE_LOT : OUTILS_DE_TOUTE_ETAPE
   return {
     // Seconde barrière : le serveur refuse déjà tout nom hors périmètre, le lanceur aussi.
     exec: async (name, args) => {
@@ -169,7 +180,7 @@ interface RegistreQuiEnvoie {
 }
 
 /**
- * Le registre du run, dont les envois d'étape portent les outils de l'app (ceux d'un lot, ou les lectures).
+ * Le registre du run, dont les envois d'étape portent les outils de l'app (ceux d'un lot, ou de toute étape).
  *
  * Posé sur le registre et non sur chaque chemin : une étape build part par le chemin simple, par
  * plusieurs modèles en parallèle ou découpée en sous-tâches, et les trois passent par `send`. Le
@@ -189,7 +200,7 @@ export function registreAvecOutilsDuLot<R extends RegistreQuiEnvoie>(
     let serveur: Awaited<ReturnType<typeof demarrerServeurOutilsNoeudSkill>>
     try {
       serveur = await demarrerServeurOutilsNoeudSkill(outils, {
-        perimetre: PERIMETRE_ETAPE,
+        perimetre: perimetreDeLEtape(outils),
         observer: (appel) => tracer(libelleAppelObserve(appel, phase))
       })
     } catch (error) {

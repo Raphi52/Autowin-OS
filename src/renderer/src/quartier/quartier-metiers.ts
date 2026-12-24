@@ -76,6 +76,7 @@ const PAR_OUTIL: Readonly<Record<string, Metier>> = {
   attach_run: 'runs',
   run_status: 'runs',
   ecrire_a_un_fil: 'messages',
+  signaler_gene: 'messages',
   lire_mes_messages: 'messages',
   chat_send: 'messages',
   ticket_get: 'tickets',

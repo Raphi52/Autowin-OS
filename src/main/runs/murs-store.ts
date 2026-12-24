@@ -59,6 +59,11 @@ export function mursStorePath(base = ensureAutowinAppData()): string {
   return store.chemin(base)
 }
 
+/** Tous les murs, par fil : lu par le classement des genes (`veille/murs-recurrents.ts`). */
+export function lireMurs(base = ensureAutowinAppData()): MursIndex {
+  return store.lire(base)
+}
+
 /** Les murs deja rencontres dans CETTE conversation. Une conversation inconnue n'en a aucun. */
 export function chargerMurs(conversationId: string, base = ensureAutowinAppData()): string[] {
   if (!conversationId) return []

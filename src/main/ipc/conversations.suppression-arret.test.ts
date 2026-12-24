@@ -26,6 +26,10 @@ vi.mock('./ipc-senders', () => ({ assertTrustedRendererSender: () => undefined }
 // Les satellites disque ne sont pas le sujet : rien ne doit être effacé hors du test.
 vi.mock('../store/chat-artifact-store', () => ({ removeConversationArtifacts: () => undefined }))
 vi.mock('../runs/turn-journal', () => ({ removeConversationTurnJournals: () => true }))
+const genesOubliees: string[] = []
+vi.mock('../runs/genes-store', () => ({
+  oublierGenes: (id: string) => void genesOubliees.push(id)
+}))
 vi.mock('../activity/conv-activity', () => ({ removeConvActivity: () => undefined }))
 vi.mock('../activity/prompt-observability', () => ({ deletePromptCalls: () => undefined }))
 
@@ -64,6 +68,7 @@ afterEach(() => {
   runs.clear()
   coupes.length = 0
   fichesRetirees.length = 0
+  genesOubliees.length = 0
 })
 
 const appeler = (canal: string, ...args: unknown[]): Promise<unknown> => {
@@ -108,6 +113,7 @@ describe('supprimer un fil arrête son run, comme le bouton Stop', () => {
     // Un arrêt voulu : la fin rouge du run coupé ne doit pas devenir un incident.
     expect(tours.wasDeliberatelyStopped(id)).toBe(true)
     expect(fichesRetirees).toEqual([id])
+    expect(genesOubliees).toEqual([id])
   })
 
   it('os:conversations:removeMany coupe le run de CHAQUE fil du lot, et seulement eux', async () => {
@@ -126,6 +132,7 @@ describe('supprimer un fil arrête son run, comme le bouton Stop', () => {
     expect(temoin.tour.signal.aborted).toBe(false)
     expect(store.get(temoin.id)).toBeDefined()
     expect(fichesRetirees).toEqual([a.id, b.id])
+    expect(genesOubliees).toEqual([a.id, b.id])
   })
 
   it('un lot trop grand est refusé AVANT de couper quoi que ce soit', async () => {
