@@ -1,9 +1,10 @@
 /* =================================================================================================
  * THEME « TABLEAUX VIVANTS » (`tableaux-clair` et `tableaux-sombre`).
  *
- * Une peinture animee derriere toute l'application, et par-dessus des cartes pleines, arrondies,
- * posees avec une ombre et un lisere du metal de la peinture. Le fond et les cartes se choisissent
- * separement : trente fonds, des panneaux clairs, sombres ou en verre (apparence/PanneauApparence.tsx).
+ * Une peinture derriere toutes les vues sauf l'Accueil, qui garde son village, et par-dessus des cartes
+ * pleines, arrondies, posees avec une ombre et un lisere du metal de la peinture. Le fond et les cartes
+ * se choisissent separement : trente fonds, des panneaux clairs, sombres ou en verre
+ * (apparence/PanneauApparence.tsx).
  *
  * Aucune couleur ici : la feuille branche les jetons `--tv-*` du fond choisi
  * (theme-tableaux.palettes.css) sur les jetons communs de l'app. Les couleurs ecrites en dur dans les
@@ -61,12 +62,19 @@
    fond, calee sur la fenetre comme la peinture, sous un voile de sa couleur. Rien n'est recalcule quand
    le fond bouge. L'epaisseur du voile vient de scripts/theme-tableaux.mjs : la plus mince qui garde les
    textes lisibles sur ce fond. */
-:root[data-theme^='tableaux-'][data-tableau][data-panneaux='verre'] {
+:root[data-theme^='tableaux-'][data-tableau][data-panneaux='verre'],
+:root[data-theme^='tableaux-'][data-tableau][data-panneaux='verre'] .shell {
   --tv-page: rgba(var(--tv-carte-rvb), var(--tv-part-de-verre));
   --tv-panneau:
     linear-gradient(135deg, rgba(255, 255, 255, 0.14), transparent 45%, rgba(255, 255, 255, 0.05)),
     linear-gradient(var(--tv-page) 0 0), var(--tv-flou) center / cover fixed;
   --tv-lisere: rgba(255, 255, 255, 0.3);
+}
+/* L'ACCUEIL GARDE LE VILLAGE, quelle que soit la peinture choisie : son verre montre le village flou. Un
+   jeton se calcule la ou il est ecrit, d'ou la regle ci-dessus reprise sur `.shell`. */
+:root[data-theme^='tableaux-'][data-tableau][data-panneaux='verre'] .shell[data-zone='accueil'] {
+  --tv-flou: url('./apparence/flous/quartier.webp');
+  --tv-part-de-verre: var(--tv-part-de-verre-accueil);
 }
 
 :root[data-theme^='tableaux-'][data-tableau] .shell,
@@ -358,106 +366,8 @@
   background: radial-gradient(circle, var(--tv-choisi), transparent 42%);
 }
 
-/* ---- 7. ACCUEIL : des cartes, titre et objet sur la meme piece ------------------------------------- */
-:root[data-theme^='tableaux-'][data-tableau]
-  .home-view:not([data-fond='falaise'])
-  .home-tile__label {
-  position: relative;
-  z-index: 2;
-  height: 40px;
-  margin: 0;
-  padding: 0 10px 0 14px;
-  gap: 9px;
-  border: 0;
-  background: none;
-  box-shadow: none;
-}
-:root[data-theme^='tableaux-'][data-tableau]
-  .home-view:not([data-fond='falaise'])
-  .home-tile__label
-  > h2 {
-  color: var(--tv-or);
-  -webkit-text-fill-color: currentColor;
-  background: none;
-  font-size: 14px;
-  font-weight: 680;
-  letter-spacing: 0;
-  text-transform: none;
-}
-:root[data-theme^='tableaux-'][data-tableau]
-  .home-view:not([data-fond='falaise'])
-  .home-tile__rule {
-  background: none;
-  box-shadow: none;
-}
+/* ---- 7. ACCUEIL ----------------------------------------------------------------------------------- */
 /* Le Quartier garde l'or de sa maquette (HomeView.css), que la couche generee recouvrirait en clair. */
 :root[data-theme^='tableaux-'][data-tableau] .home-view[data-fond='falaise'] .home-tile .jarvis {
   --jv-or: var(--quartier-heure);
-}
-/* La carte passe SOUS le titre : le titre et le contenu ne font qu'une piece. */
-:root[data-theme^='tableaux-'][data-tableau]
-  .home-view:not([data-fond='falaise'])
-  .home-tile__panel {
-  margin-top: -40px;
-  padding-top: 42px;
-}
-/* Un bouton sans classe garderait le gris de Windows (« Connecter Outlook »). */
-:root[data-theme^='tableaux-'][data-tableau]
-  .home-view:not([data-fond='falaise'])
-  .home-tile__panel
-  button:not([class]) {
-  padding: 6px 12px;
-  border: 1px solid var(--tv-ligne-forte);
-  border-radius: 10px;
-  background: var(--tv-relevee);
-  color: var(--tv-texte);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-:root[data-theme^='tableaux-'][data-tableau]
-  .home-view:not([data-fond='falaise'])
-  .home-tile__panel
-  button:not([class]):hover {
-  border-color: var(--tv-metal);
-}
-:root[data-theme^='tableaux-'][data-tableau]
-  .home-view:not([data-fond='falaise'])
-  .home-tile__action {
-  border-color: var(--tv-ligne-forte);
-  background: transparent;
-  color: var(--tv-second);
-}
-:root[data-theme^='tableaux-'][data-tableau]
-  .home-view:not([data-fond='falaise'])
-  .home-tile__action:disabled {
-  opacity: 0.7;
-}
-:root[data-theme^='tableaux-'][data-tableau]
-  .home-view:not([data-fond='falaise'])
-  .home-tile__rentrer {
-  border: 0;
-  background: var(--tv-survol);
-  box-shadow: none;
-}
-:root[data-theme^='tableaux-'][data-tableau]
-  .home-view:not([data-fond='falaise'])
-  .home-tile__rentrer
-  svg {
-  stroke: var(--tv-second);
-}
-:root[data-theme^='tableaux-'][data-tableau]
-  .home-view:not([data-fond='falaise'])
-  .home-tile__rentrer:hover {
-  background: var(--tv-choisi);
-}
-:root[data-theme^='tableaux-'][data-tableau]
-  .home-view:not([data-fond='falaise'])
-  .home-view__masthead {
-  border: 0;
-  border-radius: 14px;
-  background: var(--tv-panneau);
-  box-shadow:
-    inset 0 0 0 1px var(--tv-lisere),
-    var(--tv-ombre);
 }

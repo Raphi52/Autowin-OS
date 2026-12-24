@@ -1,20 +1,18 @@
 // @vitest-environment happy-dom
 /**
- * L'ACCUEIL SUR UNE PEINTURE (réglages d'apparence) : ni tours ni habitants, toutes les tuiles sont là.
+ * L'ACCUEIL GARDE LE VILLAGE DES TANUKIS, quel que soit le thème ou le fond choisi (demande de
+ * l'utilisateur du 2026-12-23). Une peinture des réglages d'apparence ne s'affiche que dans les autres vues.
  *
- * ENTRÉES QUI DOIVENT FAIRE ÉCHOUER CE TEST : un Accueil vide parce que les tuiles attendent dans des
- * tours qui n'existent pas, une tuile masquée ici qui bouge aussi sur le Quartier, ou l'inverse.
+ * ENTRÉES QUI DOIVENT FAIRE ÉCHOUER CE TEST : un thème ou un fond qui remplace le village, ses tours
+ * (les tuiles y attendent) ou le choix « Mes agents / Toute l'équipe ».
  */
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { choisirApparence, choisirTheme } from '../apparence/apparence'
-import {
-  CLE_TUILES_SORTIES,
-  oublierTuilesSorties,
-  tuilesMasquees
-} from '../quartier/quartier-tuiles'
-import { HOME_WIDGET_IDS } from './home-layout'
+import { choisirApparence, choisirTheme, PANNEAUX } from '../apparence/apparence'
+import { FONDS } from '../apparence/fonds'
+import { oublierTuilesSorties } from '../quartier/quartier-tuiles'
+import { THEMES } from '../theme-mode'
 import { HomeView } from './HomeView'
 
 ;(
@@ -24,15 +22,17 @@ import { HomeView } from './HomeView'
 let racine: Root
 let hote: HTMLElement
 
-const tuiles = (): number => hote.querySelectorAll('.home-tile').length
-const fond = (): string | undefined =>
-  hote.querySelector<HTMLElement>('[data-testid="home-view"]')?.dataset.fond
+/** Ce qui fait le village : son décor annoncé aux feuilles, des tours qui gardent les tuiles, ses habitants. */
+const village = (): Record<string, unknown> => ({
+  fond: hote.querySelector<HTMLElement>('[data-testid="home-view"]')?.dataset.fond,
+  tuilesHorsDesTours: hote.querySelectorAll('.home-tile').length,
+  habitants: hote.querySelector('.home-view__village') !== null
+})
+const LE_VILLAGE = { fond: 'falaise', tuilesHorsDesTours: 0, habitants: true }
 
 beforeEach(async () => {
   window.localStorage.clear()
   oublierTuilesSorties()
-  tuilesMasquees.oublier()
-  choisirApparence({ fond: 'glacier', panneaux: 'fond', icones: 'autowin' })
   hote = document.createElement('div')
   document.body.appendChild(hote)
   racine = createRoot(hote)
@@ -46,32 +46,19 @@ afterEach(async () => {
   hote.remove()
 })
 
-describe('Accueil sur une peinture', () => {
-  it('montre toutes les tuiles, sans les icônes tant que le jeu est celui d Autowin', async () => {
-    expect(fond()).toBe('peinture')
-    expect(tuiles()).toBe(HOME_WIDGET_IDS.length)
-    expect(hote.querySelectorAll('.home-tile .icone-jeu')).toHaveLength(0)
-    await act(async () => choisirApparence({ icones: 'trait' }))
-    expect(hote.querySelectorAll('.home-tile .icone-jeu')).toHaveLength(HOME_WIDGET_IDS.length)
+describe('Accueil : le village des tanukis reste', () => {
+  it('sous chaque thème', async () => {
+    for (const { id } of THEMES) {
+      await act(async () => choisirTheme(id))
+      expect(village(), id).toEqual(LE_VILLAGE)
+    }
   })
 
-  it('masquer une tuile ici ne touche pas aux tours du Quartier', async () => {
-    await act(async () =>
-      hote.querySelector<HTMLButtonElement>('[data-testid="home-rentrer-agenda"]')?.click()
-    )
-    expect(hote.querySelector('[data-testid="home-widget-agenda"]')).toBeNull()
-    expect(tuiles()).toBe(HOME_WIDGET_IDS.length - 1)
-    expect(localStorage.getItem(CLE_TUILES_SORTIES)).toBeNull()
-  })
-
-  it('le fond Le Quartier et les autres thèmes gardent leurs tours', async () => {
-    await act(async () => choisirApparence({ fond: 'quartier' }))
-    expect(fond()).toBe('falaise')
-    expect(tuiles()).toBe(0)
-    await act(async () => {
-      choisirApparence({ fond: 'glacier' })
-      choisirTheme('ninja-claude')
-    })
-    expect(fond()).toBe('falaise')
+  it('sur chaque fond, avec chaque sorte de panneaux', async () => {
+    for (const { code } of FONDS)
+      for (const panneaux of PANNEAUX) {
+        await act(async () => choisirApparence({ fond: code, panneaux }))
+        expect(village(), `${code}, ${panneaux}`).toEqual(LE_VILLAGE)
+      }
   })
 })

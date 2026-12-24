@@ -121,16 +121,6 @@ svg.icone-jeu path {
   display: block;
   opacity: 1;
 }
-/* Sur une tuile de l'Accueil : devant son titre. */
-.home-tile__icone {
-  flex: none;
-  width: 28px;
-  height: 28px;
-}
-/* Les icônes d'Autowin n'en ont pas pour les tuiles. */
-.home-tile__icone:empty {
-  display: none;
-}
 
 /* ---- La popup --------------------------------------------------------------------------------------- */
 .apparence-bouton {

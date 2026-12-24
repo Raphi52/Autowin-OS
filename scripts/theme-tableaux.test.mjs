@@ -48,31 +48,50 @@ describe('tableaux vivants : chaque fond avec chaque panneau', () => {
     )
   })
 
-  it.each(Object.keys(FONDS))('%s : « Sombre » est noir, « Selon le fond » garde sa teinte', (code) => {
-    const noir = jetons(code, 'noir')
-    expect(noir.carte).toBe('#000000')
-    for (const nom of ['relevee', 'creux', 'texte']) expect(teinte(noir[nom]), nom).toBe(0)
-    // Un champ ou une carte posés sur du noir doivent s'en détacher.
-    for (const nom of ['relevee', 'creux']) expect(noir[nom]).not.toBe(noir.carte)
-    expect(teinte(jetons(code, 'sombre').carte)).toBeGreaterThan(0)
-    expect(genererPalettes()).toContain(
-      `:root[data-theme='tableaux-sombre'][data-tableau='${code}'][data-panneaux='noir'] {\n  --tv-carte: #000000;`
-    )
-  })
+  it.each(Object.keys(FONDS))(
+    '%s : « Sombre » est noir, « Selon le fond » garde sa teinte',
+    (code) => {
+      const noir = jetons(code, 'noir')
+      expect(noir.carte).toBe('#000000')
+      for (const nom of ['relevee', 'creux', 'texte']) expect(teinte(noir[nom]), nom).toBe(0)
+      // Un champ ou une carte posés sur du noir doivent s'en détacher.
+      for (const nom of ['relevee', 'creux']) expect(noir[nom]).not.toBe(noir.carte)
+      expect(teinte(jetons(code, 'sombre').carte)).toBeGreaterThan(0)
+      expect(genererPalettes()).toContain(
+        `:root[data-theme='tableaux-sombre'][data-tableau='${code}'][data-panneaux='noir'] {\n  --tv-carte: #000000;`
+      )
+    }
+  )
 
-  it.each(croiser(['clair', 'sombre']))(
-    '%s, verre %s : le texte se lit sur le clair et le sombre du fond',
-    (code, panneaux) => {
+  // L'Accueil garde le village sous tous les fonds : son verre se règle sur l'image du village.
+  it.each(
+    croiser(['clair', 'sombre']).flatMap(([code, panneaux]) => [
+      [code, panneaux, code],
+      [code, panneaux, 'quartier']
+    ])
+  )(
+    '%s, verre %s sur l image de %s : le texte se lit sur son clair et sur son sombre',
+    (code, panneaux, image) => {
       const j = jetons(code, panneaux)
-      const part = PARTS_DE_VERRE(code, panneaux)
+      const part = PARTS_DE_VERRE(code, panneaux, image)
       expect(part).toBeLessThanOrEqual(0.94)
-      for (const extreme of FONDS[code].extremes)
+      for (const extreme of FONDS[image].extremes)
         for (const texte of ['texte', 'second'])
           expect(contraste(j[texte], meler(extreme, j.carte, part)), texte).toBeGreaterThanOrEqual(
             4.5
           )
     }
   )
+
+  it('chaque palette porte l épaisseur de son verre sur l Accueil', () => {
+    const css = genererPalettes()
+    expect(css.match(/--tv-part-de-verre-accueil: 0\.\d+;/g) ?? []).toHaveLength(
+      2 * Object.keys(FONDS).length
+    )
+    expect(css).toContain(
+      `--tv-part-de-verre-accueil: ${PARTS_DE_VERRE('glacier', 'clair', 'quartier')};`
+    )
+  })
 
   it('chaque fond a sa peinture et son image floue sur le disque', () => {
     const css = genererPalettes()

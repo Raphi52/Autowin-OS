@@ -12,7 +12,7 @@
  *
  * Usage : node scripts/theme-tableaux.mjs     réécrit la feuille
  * Ajouter un fond : une ligne dans PALETTES et une dans FONDS, ses images dans assets/apparence/, son
- * mouvement dans src/renderer/src/apparence/fonds.ts, puis relancer.
+ * dessin dans src/renderer/src/apparence/fonds.ts, puis relancer.
  */
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -575,13 +575,14 @@ export function jetons(code, panneaux) {
 
 /**
  * L'ÉPAISSEUR DU VERRE : la plus mince qui garde les textes à 4,5:1 sur le point le plus clair et le
- * plus sombre du fond flou. Une épaisseur unique (52 %) rendait le texte illisible sur les fonds qui
- * passent du noir au blanc.
+ * plus sombre de l'`image` floue vue au travers. Une épaisseur unique (52 %) rendait le texte illisible
+ * sur les fonds qui passent du noir au blanc. L'`image` est celle du fond, sauf sur l'Accueil, qui garde
+ * le village (`quartier`) sous tous les fonds.
  */
-export function PARTS_DE_VERRE(code, panneaux) {
+export function PARTS_DE_VERRE(code, panneaux, image = code) {
   const j = jetons(code, panneaux)
   for (let part = 0.5; part < 0.94; part += 0.02) {
-    const tient = FONDS[code].extremes.every((extreme) =>
+    const tient = FONDS[image].extremes.every((extreme) =>
       [j.texte, j.second].every((t) => contraste(t, meler(extreme, j.carte, part)) >= 4.5)
     )
     if (tient) return Math.round(part * 100) / 100
@@ -605,7 +606,10 @@ export function genererPalettes() {
 }`
     const panneaux = ['clair', 'sombre'].map((base) => {
       const lignes = Object.entries(jetons(code, base)).map(([nom, v]) => `  --tv-${nom}: ${v};`)
-      lignes.push(`  --tv-part-de-verre: ${PARTS_DE_VERRE(code, base)};`)
+      lignes.push(
+        `  --tv-part-de-verre: ${PARTS_DE_VERRE(code, base)};`,
+        `  --tv-part-de-verre-accueil: ${PARTS_DE_VERRE(code, base, 'quartier')};`
+      )
       return `:root[data-theme='tableaux-${base}'][data-tableau='${code}'] {\n${lignes.join('\n')}\n}`
     })
     // Le noir garde le thème sombre (ses couches, sa clarté) : seules les couleurs qui changent sont réécrites.

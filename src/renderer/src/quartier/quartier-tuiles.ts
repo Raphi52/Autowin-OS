@@ -29,67 +29,43 @@ export function widgetDeLaTour(cle: string): HomeWidgetId | null {
 }
 
 const VIDE: ReadonlySet<HomeWidgetId> = new Set()
+let sorties: ReadonlySet<HomeWidgetId> | null = null
+const abonnes = new Set<() => void>()
 
-interface TuilesRetenues {
-  /** La MÊME référence tant que rien ne bouge : c'est ce qu'attend `useSyncExternalStore`. */
-  lire(): ReadonlySet<HomeWidgetId>
-  basculer(id: HomeWidgetId): void
-  abonner(rappel: () => void): () => void
-  oublier(): void
-}
-
-/** Un ensemble de tuiles mémorisé sur le poste. */
-function tuilesRetenues(cle: string): TuilesRetenues {
-  let courantes: ReadonlySet<HomeWidgetId> | null = null
-  const abonnes = new Set<() => void>()
-  const lireStockage = (): ReadonlySet<HomeWidgetId> => {
-    try {
-      const brut = JSON.parse(window.localStorage.getItem(cle) ?? '[]') as unknown
-      if (!Array.isArray(brut)) return VIDE
-      return new Set(HOME_WIDGET_IDS.filter((id) => brut.includes(id)))
-    } catch {
-      return VIDE
-    }
-  }
-  const lire = (): ReadonlySet<HomeWidgetId> => {
-    if (typeof window === 'undefined') return VIDE
-    courantes ??= lireStockage()
-    return courantes
-  }
-  return {
-    lire,
-    basculer(id) {
-      const suivantes = new Set(lire())
-      if (suivantes.has(id)) suivantes.delete(id)
-      else suivantes.add(id)
-      courantes = suivantes
-      try {
-        window.localStorage.setItem(cle, JSON.stringify([...suivantes]))
-      } catch {
-        // Sans enregistrement, le choix vit le temps de la session : rien ne casse.
-      }
-      for (const abonne of abonnes) abonne()
-    },
-    abonner(rappel) {
-      abonnes.add(rappel)
-      return () => abonnes.delete(rappel)
-    },
-    oublier() {
-      courantes = null
-    }
+function lireStockage(): ReadonlySet<HomeWidgetId> {
+  try {
+    const brut = JSON.parse(window.localStorage.getItem(CLE_TUILES_SORTIES) ?? '[]') as unknown
+    if (!Array.isArray(brut)) return VIDE
+    return new Set(HOME_WIDGET_IDS.filter((id) => brut.includes(id)))
+  } catch {
+    return VIDE
   }
 }
 
-const sorties = tuilesRetenues(CLE_TUILES_SORTIES)
-export const lireTuilesSorties = sorties.lire
-export const basculerTuileSortie = sorties.basculer
-export const abonnerTuilesSorties = sorties.abonner
+/** La MÊME référence tant que rien ne bouge : c'est ce qu'attend `useSyncExternalStore`. */
+export function lireTuilesSorties(): ReadonlySet<HomeWidgetId> {
+  if (typeof window === 'undefined') return VIDE
+  sorties ??= lireStockage()
+  return sorties
+}
 
-/**
- * Sur une peinture (réglages d'apparence), il n'y a pas de tours : toutes les tuiles sont là, et on
- * retient celles qu'on a masquées. Un choix à part : il ne touche pas aux tours du Quartier.
- */
-export const tuilesMasquees = tuilesRetenues(autowinStorageKey('home.peinture.tuiles-masquees.v1'))
+export function basculerTuileSortie(id: HomeWidgetId): void {
+  const suivantes = new Set(lireTuilesSorties())
+  if (suivantes.has(id)) suivantes.delete(id)
+  else suivantes.add(id)
+  sorties = suivantes
+  try {
+    window.localStorage.setItem(CLE_TUILES_SORTIES, JSON.stringify([...suivantes]))
+  } catch {
+    // Sans enregistrement, le choix vit le temps de la session : rien ne casse.
+  }
+  for (const abonne of abonnes) abonne()
+}
+
+export function abonnerTuilesSorties(rappel: () => void): () => void {
+  abonnes.add(rappel)
+  return () => abonnes.delete(rappel)
+}
 
 /** Les tuiles sorties, sous la forme que l'Accueil lit (`home-widgets-visibility.ts`). */
 export function visibiliteDesSorties(liste: ReadonlySet<HomeWidgetId>): HomeWidgetsVisibility {
@@ -99,4 +75,6 @@ export function visibiliteDesSorties(liste: ReadonlySet<HomeWidgetId>): HomeWidg
 }
 
 /** Pour les tests : oublie ce qui a été lu. */
-export const oublierTuilesSorties = sorties.oublier
+export function oublierTuilesSorties(): void {
+  sorties = null
+}

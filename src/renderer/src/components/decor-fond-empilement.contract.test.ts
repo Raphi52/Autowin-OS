@@ -56,8 +56,14 @@ describe('empilement du decor de fond', () => {
     // `useDecorEnVeille` ne le monte pas avant la premiere visite (decor-veille.test.tsx).
     const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
     expect(app).toMatch(/const decorMonte = useDecorEnVeille\(tab === 'accueil'\)/)
+    // Aucun thème ni fond choisi ne le remplace : l'Accueil garde ses tanukis.
     expect(app).toMatch(
-      /\{!peinture && decorMonte && \(\s*<BarriereErreur zone="decor">\s*<DecorDeFond actif=\{tab === 'accueil'\} \/>/
+      /\{decorMonte && \(\s*<BarriereErreur zone="decor">\s*<DecorDeFond actif=\{tab === 'accueil'\} \/>/
     )
+  })
+
+  it('la peinture choisie ne s’affiche que HORS de l’Accueil', () => {
+    const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
+    expect(app).toMatch(/<FondTableau code=\{peinture\} visible=\{tab !== 'accueil'\} \/>/)
   })
 })

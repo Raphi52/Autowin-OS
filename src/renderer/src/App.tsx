@@ -190,7 +190,8 @@ export function MainApp(): React.JSX.Element {
   // Le fond 3D reste en veille (caché, sans dessiner) quelques minutes hors de l'Accueil : un retour
   // ne le reconstruit plus (decor-veille.ts).
   const decorMonte = useDecorEnVeille(tab === 'accueil')
-  // Une peinture choisie dans les réglages d'apparence prend la place du Quartier, dans toutes les vues.
+  // Une peinture choisie dans les réglages d'apparence s'affiche derrière les autres vues : l'Accueil
+  // garde le Quartier et ses tanukis sous tous les thèmes (demande de l'utilisateur du 2026-12-23).
   const peinture = peintureAffichee(useApparence())
   // Sur un écran de téléphone, menu replié d'office et gros boutons (
   // affichage-session.css). Connecté par Windows App sur un écran de PC, l'interface reste ENTIÈRE,
@@ -637,12 +638,13 @@ export function MainApp(): React.JSX.Element {
        * cache, boucle arretee, il ne dessine rien ailleurs, mais un retour ne paie plus sa
        * reconstruction (2,2 a 3,7 s sans rue, mesure du banc). Voir `decor-veille.ts`.
        */}
-      {peinture && (
+      {/* La peinture attend la première vue qui la montre : l'app s'ouvre sur l'Accueil. */}
+      {peinture && visitedTabs.size > 1 && (
         <BarriereErreur zone="decor">
-          <FondTableau code={peinture} actif={tab === 'accueil'} />
+          <FondTableau code={peinture} visible={tab !== 'accueil'} />
         </BarriereErreur>
       )}
-      {!peinture && decorMonte && (
+      {decorMonte && (
         <BarriereErreur zone="decor">
           <DecorDeFond actif={tab === 'accueil'} />
         </BarriereErreur>

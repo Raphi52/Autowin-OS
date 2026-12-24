@@ -33,11 +33,11 @@ describe('affichage selon la connexion — interface', () => {
     expect(racine.hasAttribute('data-ecran')).toBe(false)
   })
 
-  it('le décor 3D de l’Accueil ne dépend pas de la connexion', () => {
+  it('le décor 3D de l’Accueil ne dépend ni de la connexion ni de la peinture choisie', () => {
     const app = source('./App.tsx')
-    // Le décor est monté sur le seul critère de l'Accueil (decor-veille.ts), jamais sur la session ; une
-    // peinture choisie dans les réglages d'apparence prend sa place.
-    expect(app).toMatch(/\{!peinture && decorMonte && \(\s*<BarriereErreur zone="decor">/)
+    // Le décor est monté sur le seul critère de l'Accueil (decor-veille.ts) : ni la session ni une
+    // peinture choisie dans les réglages d'apparence ne le retirent.
+    expect(app).toMatch(/\{decorMonte && \(\s*<BarriereErreur zone="decor">\s*<DecorDeFond/)
     expect(app).not.toMatch(/decorMonte && !affichage/)
   })
 

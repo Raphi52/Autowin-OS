@@ -12,13 +12,13 @@ import {
   poserApparence,
   themeDuFond
 } from './apparence'
-import { FONDS, FONDS_ANIMES } from './fonds'
+import { FONDS, FONDS_DESSINES } from './fonds'
 
 /**
  * LE CHOIX DE L'APPARENCE : fond, panneaux, icônes et taille des textes, chacun à part.
  *
  * ENTRÉES QUI DOIVENT FAIRE ÉCHOUER CE TEST : changer de fond qui remet les panneaux à leur défaut, un
- * fond proposé sans couleurs ou sans mouvement, un thème de la liste qui contredit les panneaux gardés,
+ * fond proposé sans couleurs ou sans dessin, un thème de la liste qui contredit les panneaux gardés,
  * ou un stockage abîmé qui bloque le démarrage.
  */
 const racine = document.documentElement
@@ -40,8 +40,8 @@ describe('les fonds proposés', () => {
     ).toEqual([...NUITS].sort())
   })
 
-  it('bougent tous, sauf Le Quartier qui garde sa propre scène', () => {
-    expect(Object.keys(FONDS_ANIMES).sort()).toEqual(
+  it('ont tous leur dessin, sauf Le Quartier qui garde sa propre scène', () => {
+    expect(Object.keys(FONDS_DESSINES).sort()).toEqual(
       FONDS.filter((f) => f.code !== 'quartier')
         .map((f) => f.code)
         .sort()

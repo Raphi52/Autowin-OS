@@ -72,6 +72,27 @@ describe('thème Tableaux vivants : il suit le fond choisi', () => {
     expect(main).toMatch(/\[data-panneaux='verre'\][^}]*var\(--tv-flou\) center \/ cover fixed/)
     expect(main).not.toMatch(/backdrop-filter|blur\(/)
   })
+
+  it('sur l Accueil, le verre montre le village flou, pas la peinture des autres vues', () => {
+    const regles: Record<string, Record<string, string>> = {}
+    postcss.parse(main).walkRules((regle) => {
+      for (const selecteur of regle.selectors) {
+        const cible = selecteur.trim().split("[data-panneaux='verre'] ")[1]
+        if (!cible) continue
+        const lues = (regles[cible] ??= {})
+        regle.walkDecls((d) => {
+          lues[d.prop] = d.value
+        })
+      }
+    })
+    expect(regles[".shell[data-zone='accueil']"]).toEqual({
+      '--tv-flou': "url('./apparence/flous/quartier.webp')",
+      '--tv-part-de-verre': 'var(--tv-part-de-verre-accueil)'
+    })
+    // Un jeton se calcule là où il est écrit : sans cette reprise, les cartes gardent la peinture.
+    expect(regles['.shell']?.['--tv-panneau']).toContain('var(--tv-flou)')
+    expect(regles['.shell']?.['--tv-page']).toContain('var(--tv-part-de-verre)')
+  })
 })
 
 describe('thème Tableaux vivants : le fil et la saisie sont deux panneaux', () => {

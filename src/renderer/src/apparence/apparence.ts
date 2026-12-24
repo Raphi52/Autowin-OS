@@ -82,7 +82,7 @@ export function themeDuFond({ fond, panneaux }: Pick<Apparence, 'fond' | 'pannea
   return FONDS.find((f) => f.code === fond)?.nuit ? 'tableaux-sombre' : 'tableaux-clair'
 }
 
-/** La peinture à afficher derrière l'app, ou `null` quand c'est le décor habituel de l'Accueil. */
+/** La peinture à afficher derrière les vues autres que l'Accueil, ou `null` quand il n'y en a pas. */
 export function peintureAffichee({ theme, fond }: EtatApparence): string | null {
   return estThemeTableau(theme) && fond !== 'quartier' ? fond : null
 }
@@ -147,7 +147,7 @@ export function choisirApparence(choix: Partial<Apparence>): void {
 }
 
 /**
- * Change de thème depuis la liste. « Tableaux vivants — clair » sur un fond de nuit veut dire des
+ * Change de thème depuis la liste. « Tableaux — clair » sur un fond de nuit veut dire des
  * panneaux clairs : sans cet accord, le prochain changement de fond reviendrait au sombre.
  */
 export function choisirTheme(theme: ThemeId): void {

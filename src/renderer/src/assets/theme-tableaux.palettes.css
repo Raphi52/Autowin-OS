@@ -32,6 +32,7 @@
   --tv-voile-rvb: 27, 35, 48;
   --tv-carte-rvb: 253, 251, 250;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.82;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='quartier'] {
@@ -60,6 +61,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 38, 30, 37;
   --tv-part-de-verre: 0.78;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='quartier'][data-panneaux='noir'] {
@@ -113,6 +115,7 @@
   --tv-voile-rvb: 21, 23, 31;
   --tv-carte-rvb: 253, 252, 250;
   --tv-part-de-verre: 0.64;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='clair'] {
@@ -141,6 +144,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 34, 33, 36;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.8;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='clair'][data-panneaux='noir'] {
@@ -193,6 +197,7 @@
   --tv-voile-rvb: 21, 23, 31;
   --tv-carte-rvb: 254, 253, 252;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='sombre'] {
@@ -221,6 +226,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 33, 36, 55;
   --tv-part-de-verre: 0.5;
+  --tv-part-de-verre-accueil: 0.8;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='sombre'][data-panneaux='noir'] {
@@ -268,6 +274,7 @@
   --tv-voile-rvb: 23, 24, 43;
   --tv-carte-rvb: 252, 251, 255;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.8;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='violet'] {
@@ -296,6 +303,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 29, 30, 63;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.8;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='violet'][data-panneaux='noir'] {
@@ -348,6 +356,7 @@
   --tv-voile-rvb: 20, 20, 22;
   --tv-carte-rvb: 253, 251, 250;
   --tv-part-de-verre: 0.76;
+  --tv-part-de-verre-accueil: 0.76;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='orange'] {
@@ -376,6 +385,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 38, 31, 35;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='orange'][data-panneaux='noir'] {
@@ -428,6 +438,7 @@
   --tv-voile-rvb: 42, 38, 34;
   --tv-carte-rvb: 249, 242, 236;
   --tv-part-de-verre: 0.84;
+  --tv-part-de-verre-accueil: 0.82;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='argile'] {
@@ -456,6 +467,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 37, 29, 38;
   --tv-part-de-verre: 0.8;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='argile'][data-panneaux='noir'] {
@@ -508,6 +520,7 @@
   --tv-voile-rvb: 42, 15, 30;
   --tv-carte-rvb: 254, 250, 252;
   --tv-part-de-verre: 0.76;
+  --tv-part-de-verre-accueil: 0.76;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='barbie'] {
@@ -536,6 +549,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 42, 24, 47;
   --tv-part-de-verre: 0.78;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='barbie'][data-panneaux='noir'] {
@@ -588,6 +602,7 @@
   --tv-voile-rvb: 43, 26, 32;
   --tv-carte-rvb: 253, 251, 252;
   --tv-part-de-verre: 0.66;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='petale'] {
@@ -616,6 +631,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 39, 29, 46;
   --tv-part-de-verre: 0.8;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='petale'][data-panneaux='noir'] {
@@ -668,6 +684,7 @@
   --tv-voile-rvb: 17, 17, 17;
   --tv-carte-rvb: 254, 250, 252;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='rosenoir'] {
@@ -696,6 +713,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 42, 24, 46;
   --tv-part-de-verre: 0.8;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='rosenoir'][data-panneaux='noir'] {
@@ -748,6 +766,7 @@
   --tv-voile-rvb: 21, 23, 31;
   --tv-carte-rvb: 255, 253, 254;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='framboise'] {
@@ -776,6 +795,7 @@
   --tv-voile-rvb: 249, 235, 242;
   --tv-carte-rvb: 61, 30, 50;
   --tv-part-de-verre: 0.52;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='framboise'][data-panneaux='noir'] {
@@ -823,6 +843,7 @@
   --tv-voile-rvb: 44, 26, 32;
   --tv-carte-rvb: 253, 251, 252;
   --tv-part-de-verre: 0.74;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='sakura'] {
@@ -851,6 +872,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 40, 29, 46;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='sakura'][data-panneaux='noir'] {
@@ -903,6 +925,7 @@
   --tv-voile-rvb: 32, 24, 46;
   --tv-carte-rvb: 252, 251, 254;
   --tv-part-de-verre: 0.76;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='glycine'] {
@@ -931,6 +954,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 31, 30, 57;
   --tv-part-de-verre: 0.8;
+  --tv-part-de-verre-accueil: 0.8;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='glycine'][data-panneaux='noir'] {
@@ -983,6 +1007,7 @@
   --tv-voile-rvb: 43, 31, 44;
   --tv-carte-rvb: 253, 251, 251;
   --tv-part-de-verre: 0.74;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='nuages'] {
@@ -1011,6 +1036,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 39, 30, 41;
   --tv-part-de-verre: 0.78;
+  --tv-part-de-verre-accueil: 0.8;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='nuages'][data-panneaux='noir'] {
@@ -1063,6 +1089,7 @@
   --tv-voile-rvb: 46, 27, 20;
   --tv-carte-rvb: 253, 251, 250;
   --tv-part-de-verre: 0.76;
+  --tv-part-de-verre-accueil: 0.74;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='dunes'] {
@@ -1091,6 +1118,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 39, 30, 37;
   --tv-part-de-verre: 0.78;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='dunes'][data-panneaux='noir'] {
@@ -1143,6 +1171,7 @@
   --tv-voile-rvb: 12, 34, 51;
   --tv-carte-rvb: 250, 252, 253;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.8;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='glacier'] {
@@ -1171,6 +1200,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 19, 35, 52;
   --tv-part-de-verre: 0.8;
+  --tv-part-de-verre-accueil: 0.8;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='glacier'][data-panneaux='noir'] {
@@ -1223,6 +1253,7 @@
   --tv-voile-rvb: 31, 36, 54;
   --tv-carte-rvb: 252, 251, 253;
   --tv-part-de-verre: 0.78;
+  --tv-part-de-verre-accueil: 0.8;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='nympheas'] {
@@ -1251,6 +1282,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 29, 31, 52;
   --tv-part-de-verre: 0.74;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='nympheas'][data-panneaux='noir'] {
@@ -1303,6 +1335,7 @@
   --tv-voile-rvb: 44, 36, 26;
   --tv-carte-rvb: 253, 250, 244;
   --tv-part-de-verre: 0.72;
+  --tv-part-de-verre-accueil: 0.82;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='fresque'] {
@@ -1331,6 +1364,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 36, 34, 38;
   --tv-part-de-verre: 0.78;
+  --tv-part-de-verre-accueil: 0.8;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='fresque'][data-panneaux='noir'] {
@@ -1383,6 +1417,7 @@
   --tv-voile-rvb: 16, 27, 58;
   --tv-carte-rvb: 251, 251, 253;
   --tv-part-de-verre: 0.72;
+  --tv-part-de-verre-accueil: 0.76;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='porcelaine'] {
@@ -1411,6 +1446,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 22, 30, 55;
   --tv-part-de-verre: 0.8;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='porcelaine'][data-panneaux='noir'] {
@@ -1463,6 +1499,7 @@
   --tv-voile-rvb: 26, 42, 34;
   --tv-carte-rvb: 252, 252, 250;
   --tv-part-de-verre: 0.84;
+  --tv-part-de-verre-accueil: 0.8;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='kintsugi'] {
@@ -1491,6 +1528,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 34, 33, 36;
   --tv-part-de-verre: 0.72;
+  --tv-part-de-verre-accueil: 0.8;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='kintsugi'][data-panneaux='noir'] {
@@ -1543,6 +1581,7 @@
   --tv-voile-rvb: 42, 30, 12;
   --tv-carte-rvb: 253, 250, 241;
   --tv-part-de-verre: 0.74;
+  --tv-part-de-verre-accueil: 0.76;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='paravent'] {
@@ -1571,6 +1610,7 @@
   --tv-voile-rvb: 238, 240, 247;
   --tv-carte-rvb: 34, 32, 35;
   --tv-part-de-verre: 0.72;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='paravent'][data-panneaux='noir'] {
@@ -1624,6 +1664,7 @@
   --tv-voile-rvb: 21, 23, 31;
   --tv-carte-rvb: 254, 254, 252;
   --tv-part-de-verre: 0.84;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='laque'] {
@@ -1652,6 +1693,7 @@
   --tv-voile-rvb: 248, 241, 228;
   --tv-carte-rvb: 37, 30, 22;
   --tv-part-de-verre: 0.6;
+  --tv-part-de-verre-accueil: 0.76;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='laque'][data-panneaux='noir'] {
@@ -1698,6 +1740,7 @@
   --tv-voile-rvb: 21, 23, 31;
   --tv-carte-rvb: 254, 254, 252;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='bouquet'] {
@@ -1726,6 +1769,7 @@
   --tv-voile-rvb: 252, 250, 244;
   --tv-carte-rvb: 37, 37, 36;
   --tv-part-de-verre: 0.58;
+  --tv-part-de-verre-accueil: 0.7;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='bouquet'][data-panneaux='noir'] {
@@ -1773,6 +1817,7 @@
   --tv-voile-rvb: 21, 23, 31;
   --tv-carte-rvb: 254, 254, 252;
   --tv-part-de-verre: 0.84;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='paon'] {
@@ -1801,6 +1846,7 @@
   --tv-voile-rvb: 234, 246, 241;
   --tv-carte-rvb: 24, 43, 40;
   --tv-part-de-verre: 0.5;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='paon'][data-panneaux='noir'] {
@@ -1848,6 +1894,7 @@
   --tv-voile-rvb: 21, 23, 31;
   --tv-carte-rvb: 254, 253, 255;
   --tv-part-de-verre: 0.84;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='amethyste'] {
@@ -1876,6 +1923,7 @@
   --tv-voile-rvb: 245, 238, 252;
   --tv-carte-rvb: 45, 29, 66;
   --tv-part-de-verre: 0.64;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='amethyste'][data-panneaux='noir'] {
@@ -1922,6 +1970,7 @@
   --tv-voile-rvb: 21, 23, 31;
   --tv-carte-rvb: 255, 253, 252;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='automne'] {
@@ -1950,6 +1999,7 @@
   --tv-voile-rvb: 251, 236, 228;
   --tv-carte-rvb: 53, 26, 20;
   --tv-part-de-verre: 0.5;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='automne'][data-panneaux='noir'] {
@@ -1996,6 +2046,7 @@
   --tv-voile-rvb: 21, 23, 31;
   --tv-carte-rvb: 254, 254, 252;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='foret'] {
@@ -2024,6 +2075,7 @@
   --tv-voile-rvb: 238, 246, 232;
   --tv-carte-rvb: 30, 46, 30;
   --tv-part-de-verre: 0.68;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='foret'][data-panneaux='noir'] {
@@ -2071,6 +2123,7 @@
   --tv-voile-rvb: 21, 23, 31;
   --tv-carte-rvb: 255, 254, 252;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='vague'] {
@@ -2099,6 +2152,7 @@
   --tv-voile-rvb: 234, 248, 244;
   --tv-carte-rvb: 24, 49, 46;
   --tv-part-de-verre: 0.72;
+  --tv-part-de-verre-accueil: 0.8;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='vague'][data-panneaux='noir'] {
@@ -2146,6 +2200,7 @@
   --tv-voile-rvb: 21, 23, 31;
   --tv-carte-rvb: 253, 254, 255;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='abysses'] {
@@ -2174,6 +2229,7 @@
   --tv-voile-rvb: 234, 244, 252;
   --tv-carte-rvb: 18, 40, 65;
   --tv-part-de-verre: 0.68;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='abysses'][data-panneaux='noir'] {
@@ -2220,6 +2276,7 @@
   --tv-voile-rvb: 21, 23, 31;
   --tv-carte-rvb: 252, 254, 253;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='aurore'] {
@@ -2248,6 +2305,7 @@
   --tv-voile-rvb: 233, 247, 241;
   --tv-carte-rvb: 21, 44, 48;
   --tv-part-de-verre: 0.62;
+  --tv-part-de-verre-accueil: 0.8;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='aurore'][data-panneaux='noir'] {
@@ -2295,6 +2353,7 @@
   --tv-voile-rvb: 21, 23, 31;
   --tv-carte-rvb: 255, 254, 253;
   --tv-part-de-verre: 0.82;
+  --tv-part-de-verre-accueil: 0.78;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='etoiles'] {
@@ -2323,6 +2382,7 @@
   --tv-voile-rvb: 238, 240, 251;
   --tv-carte-rvb: 34, 36, 59;
   --tv-part-de-verre: 0.62;
+  --tv-part-de-verre-accueil: 0.8;
 }
 
 :root[data-theme='tableaux-sombre'][data-tableau='etoiles'][data-panneaux='noir'] {

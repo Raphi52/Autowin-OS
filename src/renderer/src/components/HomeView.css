@@ -332,10 +332,6 @@
   overflow: hidden;
   pointer-events: auto;
 }
-/* Sur une peinture, il n'y a pas d'habitants à trier. */
-.home-view[data-fond='peinture'] .home-view__village {
-  display: none;
-}
 .home-view__village button {
   padding: 3px 10px;
   border: 0;
@@ -2850,22 +2846,20 @@
 /* Jarvis garde son anneau et ses boutons, mais quitte son écran noir : il se pose sur la planche. */
 .home-view[data-fond='falaise'] .home-tile .jarvis {
   --jv-or: var(--quartier-heure);
-}
-.home-view:is([data-fond='falaise'], [data-fond='peinture']) .home-tile .jarvis {
   border-color: transparent !important;
   background: none !important;
   box-shadow: none !important;
 }
-.home-view:is([data-fond='falaise'], [data-fond='peinture']) .home-tile .jarvis::before {
+.home-view[data-fond='falaise'] .home-tile .jarvis::before {
   display: none;
 }
-.home-view:is([data-fond='falaise'], [data-fond='peinture']) .home-tile .enregistrements:not([data-enregistre='true']) {
+.home-view[data-fond='falaise'] .home-tile .enregistrements:not([data-enregistre='true']) {
   clip-path: none !important;
   border-color: transparent !important;
   background: none !important;
   box-shadow: none !important;
 }
-.home-view:is([data-fond='falaise'], [data-fond='peinture']) .home-tile .enregistrements:not([data-enregistre='true'])::before,
-.home-view:is([data-fond='falaise'], [data-fond='peinture']) .home-tile .enregistrements:not([data-enregistre='true'])::after {
+.home-view[data-fond='falaise'] .home-tile .enregistrements:not([data-enregistre='true'])::before,
+.home-view[data-fond='falaise'] .home-tile .enregistrements:not([data-enregistre='true'])::after {
   display: none;
 }

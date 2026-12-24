@@ -14,6 +14,7 @@ import {
   traduire,
   type CleDeTexte
 } from './textes'
+import { TEXTES_EN as APPARENCE_EN, TEXTES_FR as APPARENCE_FR } from './textes-ecrans/apparence'
 
 /**
  * LA TABLE DES TEXTES. Entrée qui doit faire échouer ce fichier : une clé ajoutée d'un
@@ -140,6 +141,24 @@ describe('noms des écrans et des thèmes', () => {
     for (const th of THEMES) expect(nomDeTheme(th.id, th.libelle, 'fr')).toBe(th.libelle)
     expect(nomDeTheme('sombre', 'Sombre', 'en')).toBe('Dark')
     expect(nomDeTheme('theme-de-demain', 'Demain', 'en')).toBe('Demain')
+  })
+
+  /*
+   * Le même nom s'écrit à trois endroits : le registre des thèmes, sa table anglaise et la popup.
+   * Les identifiants sont ce que le poste a mémorisé : les renommer ferait perdre le choix.
+   */
+  it('les tableaux portent le même nom dans la liste des thèmes et dans la popup', () => {
+    expect(APPARENCE_FR['apparence.tableaux']).toBe('Tableaux')
+    expect(APPARENCE_EN['apparence.tableaux']).toBe('Paintings')
+    const noms = THEMES.filter((th) => th.id.startsWith('tableaux-')).map((th) => [
+      th.id,
+      nomDeTheme(th.id, th.libelle, 'fr'),
+      nomDeTheme(th.id, th.libelle, 'en')
+    ])
+    expect(noms).toEqual([
+      ['tableaux-clair', 'Tableaux — clair', 'Paintings — light'],
+      ['tableaux-sombre', 'Tableaux — sombre', 'Paintings — dark']
+    ])
   })
 })
 
