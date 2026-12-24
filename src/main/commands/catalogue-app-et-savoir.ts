@@ -240,7 +240,7 @@ export const CATALOGUE_APP_ET_SAVOIR: CommandSpec[] = [
       'Rendre le balayage grow AVANT toute modification : sans lui, écrire, orchestrer ou déposer un plan est refusé sur une demande d’action. Chaque famille reçoit un constat, après avoir regardé',
     args: {
       constats:
-        '{ "<famille>": "existe : <nom>" | "manque : <quoi>" | "rien : <pourquoi>" }. « rien » peut couvrir plusieurs familles du même groupe : "outil, skill". Familles — ' +
+        '{ "<famille>": "existe : <nom>" | "manque : <quoi>" | "rien : <pourquoi>" }. Un constat peut couvrir plusieurs familles du même groupe ("outil, skill"), jamais de deux groupes. Familles, par groupe — ' +
         LISTE_DES_FAMILLES_GROW,
       retenu: 'ce que tu crées MAINTENANT pour cette demande, et où, ou « aucun : <pourquoi> »'
     },

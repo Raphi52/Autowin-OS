@@ -61,9 +61,9 @@ export interface BilanGrowRendu {
 }
 
 /**
- * Les constats, famille par famille. Une clé nomme une famille, ou plusieurs du MÊME groupe quand elles
- * sont écartées pour la même raison (« outil, skill » : « rien : … ») : le balayage reste complet sans
- * coûter une phrase par case vide. « existe » et « manque » désignent une chose : une famille à la fois.
+ * Les constats, famille par famille. Une clé nomme une famille, ou plusieurs du MÊME groupe quand le même
+ * constat vaut pour elles (« outil, skill » : « existe : … ») : le balayage reste complet sans coûter une
+ * phrase par case. Un seul groupe par clé : c'est ce qui empêche de tout cocher d'une phrase.
  */
 function constatsParFamille(brut: unknown): Map<string, string> {
   let lus = brut
@@ -90,12 +90,8 @@ function constatsParFamille(brut: unknown): Map<string, string> {
       return famille
     })
     const constat = typeof valeur === 'string' ? valeur.trim() : ''
-    if (familles.length > 1) {
-      if (!/^rien\b/i.test(constat))
-        throw new Error(`« ${cle} » : seul « rien : <pourquoi> » se dit pour plusieurs familles`)
-      if (new Set(familles.map((f) => f.groupe)).size > 1)
-        throw new Error(`« ${cle} » : regroupe seulement des familles du même groupe`)
-    }
+    if (new Set(familles.map((f) => f.groupe)).size > 1)
+      throw new Error(`« ${cle} » : regroupe seulement des familles du même groupe`)
     for (const { id } of familles) parFamille.set(id, constat)
   }
   return parFamille
@@ -122,11 +118,16 @@ export function enregistrerBilanGrow(
   }
   if (fil) {
     leverLeVerrou(fil)
+    // Un constat commun à plusieurs familles ne se lit qu'une fois dans le run.
+    const famillesParRepere = new Map<string, string[]>()
+    for (const { id } of FAMILLES_GROW) {
+      const constat = constats.get(id) ?? ''
+      if (/^existe\b/i.test(constat))
+        famillesParRepere.set(constat, [...(famillesParRepere.get(constat) ?? []), id])
+    }
     bilanParFil.set(fil, {
       retenu,
-      existants: FAMILLES_GROW.filter((f) => /^existe\b/i.test(constats.get(f.id) ?? '')).map(
-        (f) => `- ${f.id} — ${constats.get(f.id)}`
-      )
+      existants: [...famillesParRepere].map(([constat, ids]) => `- ${ids.join(', ')} — ${constat}`)
     })
   }
   return {

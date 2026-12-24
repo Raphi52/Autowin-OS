@@ -12,10 +12,23 @@ import {
 import type { OrchestrationStep } from './orchestrator-contrats'
 
 /**
- * LES ÉTAPES D'UN RUN DE LOT PEUVENT ÉCRIRE AU CHEF ET SAVOIR À QUI EST UN FICHIER.
+ * LES LECTURES DE L'APP SERVIES À TOUTE ÉTAPE, lot ou non : relire un fil cité par la demande, chercher
+ * dans le Brain, savoir à qui est un fichier avant d'écrire. Sans elles, une étape fouillait
+ * `conversations.json` sur le disque, qui n'a pas les fils récents, ou s'en passait. `brain_read` n'y est
+ * pas : `brain_query` donne le chemin, et l'étape lit la note entière avec `Read` (choix écrit dans
+ * `brain-condenseur.ts`).
+ */
+export const LECTURES_D_UNE_ETAPE = [
+  'conversation_read',
+  'conversation_search',
+  'brain_query',
+  'proprietaire_fichier'
+] as const
+
+/**
+ * LES ÉTAPES D'UN RUN DE LOT PEUVENT EN PLUS ÉCRIRE AU CHEF.
  *
- * Les étapes du pipeline ne reçoivent aucun outil de l'app. La demande d'un lot leur dit pourtant
- * « bloqué par une information que seul le chef détient ? envoie-lui une question avec
+ * La demande d'un lot leur dit « bloqué par une information que seul le chef détient ? envoie-lui une question avec
  * ecrire_a_un_fil » : sans l'outil, l'agent du build laissait sa question dans son bilan, que le
  * chef ne lisait qu'une fois le lot en échec. Les lots d'un plan travaillent en même temps sur le
  * même dépôt : proprietaire_fichier leur dit, avant d'écrire, quel autre run ou fil tient déjà un
@@ -23,25 +36,26 @@ import type { OrchestrationStep } from './orchestrator-contrats'
  * plan_de_lots : l'étape le reçoit, borné aux gestes d'un lot (`ACTIONS_DU_PLAN_D_UNE_ETAPE`). La
  * garde du terminal refuse sqlcmd et renvoie vers sql_query : l'étape le reçoit aussi, borné aux
  * serveurs de développement (`refusDeLectureSql`). Ces outils seulement, signés du fil du lot. Le
- * juge en reste privé : il rend un verdict, il n'écrit rien et n'a pas de question à poser au chef.
+ * juge reste privé de tout outil : il rend un verdict sur l'artefact.
  */
 export const OUTILS_ETAPE_DE_LOT = [
   'ecrire_a_un_fil',
-  'proprietaire_fichier',
   'plan_de_lots',
-  'sql_query'
+  'sql_query',
+  ...LECTURES_D_UNE_ETAPE
 ] as const
 
 /** Les actions de plan_de_lots ouvertes à un lot ; les autres sont des gestes du chef. */
 const ACTIONS_DU_PLAN_D_UNE_ETAPE = ['noter', 'etat']
 
-export const PERIMETRE_ETAPE_DE_LOT: PerimetreOutils = {
-  outils: OUTILS_ETAPE_DE_LOT,
-  refus: (nom) =>
-    `REFUSÉ — \`${nom}\` est indisponible depuis une étape d'un lot : seuls ${OUTILS_ETAPE_DE_LOT.join(', ')} y sont servis. L'appel n'a pas eu lieu.`
-}
+const refusHors = (nom: string, servis: readonly string[]): string =>
+  `REFUSÉ — \`${nom}\` est indisponible depuis cette étape : seuls ${servis.join(', ')} y sont servis. L'appel n'a pas eu lieu.`
 
-const permis = (nom: string): boolean => (OUTILS_ETAPE_DE_LOT as readonly string[]).includes(nom)
+/** Le plus large, celui d'un lot : `lanceurDuLot` le resserre pour un fil hors plan. */
+export const PERIMETRE_ETAPE: PerimetreOutils = {
+  outils: OUTILS_ETAPE_DE_LOT,
+  refus: (nom) => refusHors(nom, OUTILS_ETAPE_DE_LOT)
+}
 
 /** L'action demandée à plan_de_lots, lue comme le coordinateur la lit (`CoordinateurDesPlans.outil`). */
 function actionDuPlan(args: Record<string, unknown>): string {
@@ -66,13 +80,14 @@ function refusDeLectureSql(args: Record<string, unknown>): string | undefined {
 }
 
 /**
- * Le lanceur des étapes d'un run lancé par `fil`, ou rien si ce fil n'est pas un lot.
+ * Le lanceur des étapes d'un run lancé par `fil` : les outils d'un lot, ou les seules lectures si ce fil
+ * n'en est pas un. Rien sans fil.
  *
- * L'expéditeur est le fil du lot, posé ici et jamais lu dans les arguments de l'agent : c'est la
+ * L'expéditeur est le fil du run, posé ici et jamais lu dans les arguments de l'agent : c'est la
  * même règle que dans le chat, où l'app signe le message du fil de l'appel.
  *
  * `dossier` est celui de l'étape, la copie de son run. proprietaire_fichier y répond, lu sur place :
- * par le bus, la commande lirait le dossier du FIL du lot, où la copie du run n'est qu'une copie parmi
+ * par le bus, la commande lirait le dossier du FIL, où la copie du run n'est qu'une copie parmi
  * d'autres, et l'agent lirait son propre travail comme celui d'un autre run.
  */
 export function lanceurDuLot(
@@ -88,11 +103,12 @@ export function lanceurDuLot(
   },
   dossier?: string
 ): LanceurCommandeSkill | undefined {
-  if (!fil || !deps.estUnLot(fil)) return undefined
+  if (!fil) return undefined
+  const servis: readonly string[] = deps.estUnLot(fil) ? OUTILS_ETAPE_DE_LOT : LECTURES_D_UNE_ETAPE
   return {
     // Seconde barrière : le serveur refuse déjà tout nom hors périmètre, le lanceur aussi.
     exec: async (name, args) => {
-      if (!permis(name)) return { ok: false, error: PERIMETRE_ETAPE_DE_LOT.refus(name) }
+      if (!servis.includes(name)) return { ok: false, error: refusHors(name, servis) }
       if (name === 'plan_de_lots' && !ACTIONS_DU_PLAN_D_UNE_ETAPE.includes(actionDuPlan(args)))
         return {
           ok: false,
@@ -112,7 +128,7 @@ export function lanceurDuLot(
         return { ok: false, error: erreur instanceof Error ? erreur.message : String(erreur) }
       }
     },
-    catalogue: () => deps.catalogue().filter((spec) => permis(spec.name))
+    catalogue: () => deps.catalogue().filter((spec) => servis.includes(spec.name))
   }
 }
 
@@ -153,7 +169,7 @@ interface RegistreQuiEnvoie {
 }
 
 /**
- * Le registre du run, dont les envois d'étape portent les outils du lot.
+ * Le registre du run, dont les envois d'étape portent les outils de l'app (ceux d'un lot, ou les lectures).
  *
  * Posé sur le registre et non sur chaque chemin : une étape build part par le chemin simple, par
  * plusieurs modèles en parallèle ou découpée en sous-tâches, et les trois passent par `send`. Le
@@ -173,17 +189,17 @@ export function registreAvecOutilsDuLot<R extends RegistreQuiEnvoie>(
     let serveur: Awaited<ReturnType<typeof demarrerServeurOutilsNoeudSkill>>
     try {
       serveur = await demarrerServeurOutilsNoeudSkill(outils, {
-        perimetre: PERIMETRE_ETAPE_DE_LOT,
+        perimetre: PERIMETRE_ETAPE,
         observer: (appel) => tracer(libelleAppelObserve(appel, phase))
       })
     } catch (error) {
       // L'étape part sans l'outil, comme avant, et la privation est dite.
       tracer(
-        `outils du lot indisponibles pour ${phase} : ${error instanceof Error ? error.message : String(error)}`
+        `outils de l’app indisponibles pour ${phase} : ${error instanceof Error ? error.message : String(error)}`
       )
       return registre.send(id, messages, opts, onChunk)
     }
-    tracer(`outils du lot servis à ${phase} : ${serveur.nomsExposes().join(', ')}`)
+    tracer(`outils de l’app servis à ${phase} : ${serveur.nomsExposes().join(', ')}`)
     try {
       return await registre.send(
         id,

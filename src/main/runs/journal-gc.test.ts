@@ -213,6 +213,8 @@ describe('collectStdoutJournals — les sorties d erreur aussi', () => {
       }
       const preuve = '{"type":"autowin.survivable-exit","exit_code":0}'
       const orpheline = ecrire('a.stdout.jsonl.exit.json', preuve, vieux)
+      const adresseOrpheline = ecrire('a.stdout.jsonl.outils.json', '{}', vieux)
+      const adresseServie = ecrire('c.stdout.jsonl.outils.json', '{}', vieux)
       const orphelineRecente = ecrire('b.stdout.jsonl.exit.json', preuve, recent)
       // Journal encore la (jeune) : sa preuve, meme ancienne, reste avec lui.
       ecrire('c.stdout.jsonl', 'sortie', recent)
@@ -228,13 +230,15 @@ describe('collectStdoutJournals — les sorties d erreur aussi', () => {
       })
 
       expect(existsSync(orpheline)).toBe(false)
+      expect(existsSync(adresseOrpheline)).toBe(false)
+      expect(existsSync(adresseServie)).toBe(true)
       expect(existsSync(journalVieux)).toBe(false)
       expect(existsSync(preuveDuVieux)).toBe(false)
       expect(existsSync(orphelineRecente)).toBe(true)
       expect(existsSync(accompagnee)).toBe(true)
       expect(existsSync(protegee)).toBe(true)
-      expect(outcome.removed).toBe(3)
-      expect(outcome.freedBytes).toBe(preuve.length * 2 + 'sortie'.length)
+      expect(outcome.removed).toBe(4)
+      expect(outcome.freedBytes).toBe(preuve.length * 2 + 'sortie'.length + '{}'.length)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

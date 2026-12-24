@@ -35,6 +35,13 @@ export function survivableExitPath(journalPath: string): string {
   return `${journalPath}.exit.json`
 }
 
+/** Suffixe du fichier qui garde l'adresse des outils directs d'un appel (`chat/outils-directs-repris.ts`). */
+export const SUFFIXE_ADRESSE_OUTILS = '.outils.json'
+
+export function adresseOutilsPath(journalPath: string): string {
+  return `${journalPath}${SUFFIXE_ADRESSE_OUTILS}`
+}
+
 export function survivableExitCode(journalPath: string): number | undefined {
   try {
     return survivableExitCodeFromLine(readFileSync(survivableExitPath(journalPath), 'utf8'))

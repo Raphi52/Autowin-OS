@@ -122,15 +122,35 @@ describe('le bilan doit être LARGE', () => {
     expect(bilanGrowAttendu(FIL)).toBe(true)
   })
 
-  it('les familles écartées se groupent par question, jamais toutes d’un coup ni pour un manque', () => {
+  it('un constat vaut pour plusieurs familles d’une même question, jamais pour toutes d’un coup', () => {
     const groupe =
       (cle: string, constat: string): (() => unknown) =>
       () =>
         enregistrerBilanGrow(FIL, { ...BILAN, constats: { ...BILAN.constats, [cle]: constat } })
     expect(groupe('outil, rendu', 'rien : geste connu')).toThrow(/même groupe/)
-    expect(groupe('outil, skill', 'existe : le script qui va bien')).toThrow(/plusieurs familles/)
     expect(groupe('outils', 'rien : geste connu')).toThrow(/famille inconnue/)
+    expect(groupe('outil, skill', 'existe')).toThrow(/balayage incomplet.*outil.*skill/)
     expect(bilanGrowAttendu(FIL)).toBe(true)
+  })
+
+  // 283 des 338 refus relevés dans les journaux de tour venaient de clés de cette forme.
+  it('« existe » et « manque » se groupent comme « rien », et le run ne lit le repère qu’une fois', () => {
+    const constats = {
+      'outil, skill, workflow, equipe, consigne, automatisation, connexion, logiciel':
+        'existe : scripts/trouver-script.mjs',
+      'rendu, ecran, modele, media': 'rien : aucun fichier à rendre',
+      'controle, banc': 'manque : un test du tri',
+      'mesure, garde': 'rien : rien à mesurer ici',
+      'savoir, contexte, depot, preference': 'rien : aucun fait nouveau',
+      'natif, existant, autre': 'rien : pas pour cette demande'
+    }
+    const { 'mesure, garde': _oubliees, ...incomplet } = constats
+    expect(() => enregistrerBilanGrow(FIL, { ...BILAN, constats: incomplet })).toThrow(
+      /balayage incomplet.*mesure.*garde/
+    )
+    expect(enregistrerBilanGrow(FIL, { ...BILAN, constats }).manques).toEqual(['controle', 'banc'])
+    expect(bilanGrowAttendu(FIL)).toBe(false)
+    expect(ajoutGrowPourLeRun(FIL, 'D:/copie').match(/trouver-script/g)).toHaveLength(1)
   })
 
   it('lit un bilan écrit en texte, accents compris, et nomme ce qui manque', () => {

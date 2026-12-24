@@ -574,8 +574,8 @@ export class Orchestrator {
   }
 
   /**
-   * Le registre des envois du run : un compte vide y est relayé, et ceux d'une étape de lot portent les
-   * outils du lot. Le relais est posé PAR-DESSUS les outils : leur canal dépend du fournisseur appelé.
+   * Le registre des envois du run : un compte vide y est relayé, et ceux d'une étape portent les
+   * outils de l'app (les lectures, et ceux d'un lot de plan). Le relais est posé PAR-DESSUS les outils : leur canal dépend du fournisseur appelé.
    */
   registreDuRun(runId: string, push: (s: OrchestrationStep) => void): RegistreDuRun {
     const fil = this.costContextByRun.get(runId)?.conversationId

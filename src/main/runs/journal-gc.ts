@@ -1,5 +1,6 @@
 import { readdir, rm, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { SUFFIXE_ADRESSE_OUTILS } from './stdout-journal'
 import { JOURNAL_RETENTION_MS } from './turn-journal'
 
 /**
@@ -176,9 +177,13 @@ export function planJournalGc(entries: JournalEntry[], policy: JournalGcPolicy):
 
 /** `x.stdout.jsonl.exit.json` → `x.stdout.jsonl` : la preuve de sortie porte le nom de son journal. */
 const SUFFIXE_PREUVE = '.exit.json'
+/** Ce qui accompagne un journal et n'a plus de sens sans lui. */
+const SUFFIXES_COMPAGNONS = [SUFFIXE_PREUVE, SUFFIXE_ADRESSE_OUTILS]
+const suffixeCompagnon = (path: string): string | undefined =>
+  SUFFIXES_COMPAGNONS.find((suffixe) => path.endsWith(suffixe))
 
 /**
- * Decide quelles PREUVES DE SORTIE (`.exit.json`) supprimer. PUR.
+ * Decide quelles PREUVES DE SORTIE (`.exit.json`) et adresses d'outils (`.outils.json`) supprimer. PUR.
  *
  * Mesure du 2026-10-19 : 3 452 preuves dans `run-stdout`, dont 3 341 sans leur journal et
  * 2 915 de plus de 7 jours — rien ne les nettoyait, le menage ne prenait que les journaux. Une preuve
@@ -200,8 +205,9 @@ export function planExitProofGc(
   for (const path of policy.protectedPaths ?? []) presents.add(cleDeChemin(path))
   return proofs
     .filter((proof) => {
-      if (!proof.path.endsWith(SUFFIXE_PREUVE)) return false
-      if (presents.has(cleDeChemin(proof.path.slice(0, -SUFFIXE_PREUVE.length)))) return false
+      const suffixe = suffixeCompagnon(proof.path)
+      if (!suffixe) return false
+      if (presents.has(cleDeChemin(proof.path.slice(0, -suffixe.length)))) return false
       return policy.nowMs - proof.modifiedMs > maxAgeMs
     })
     .map((proof) => proof.path)
@@ -244,7 +250,7 @@ export async function collectStdoutJournals(
     // Les DEUX sorties d'un run detache. Mesure : seul `.stdout.jsonl` entrait dans le
     // nettoyage, si bien que les `.stderr.log` s'accumulaient sans limite d'age ni de nombre.
     // Et leurs preuves de sortie, dans le meme cas jusqu'au 2026-10-19 (`planExitProofGc`).
-    const preuve = name.endsWith(SUFFIXE_PREUVE)
+    const preuve = suffixeCompagnon(name) !== undefined
     if (!preuve && !name.endsWith('.stdout.jsonl') && !name.endsWith('.stderr.log')) continue
     const path = join(root, name)
     try {

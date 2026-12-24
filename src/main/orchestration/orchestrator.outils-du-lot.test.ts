@@ -7,6 +7,7 @@ import type {
   StreamChunk
 } from '../providers/types'
 import { Orchestrator } from './orchestrator'
+import { LECTURES_D_UNE_ETAPE, lanceurDuLot, OUTILS_ETAPE_DE_LOT } from './outils-du-lot'
 import { ProviderRegistry } from '../providers/registry'
 import { RoleModelConfig } from '../profil/roles'
 import { CostAggregator } from '../dashboards/cost'
@@ -88,7 +89,7 @@ const orchestrateur = (
     worktrees: makeTestWorktrees('C:\\ws'),
     execPhases: ['build'],
     sleep: async () => undefined,
-    // Seul conv-lot est le fil d'un lot : les autres n'ont aucun outil.
+    // Seul conv-lot est le fil d'un lot : les autres passent par le vrai lanceur, hors plan.
     outilsDuLot: (fil: string, dossier?: string) => {
       if (fil === 'conv-lot') dossiers.push(dossier)
       return fil === 'conv-lot'
@@ -116,7 +117,23 @@ const orchestrateur = (
               { name: 'remember', description: 'Retenir', args: { title: 't', fact: 'f' } }
             ]
           }
-        : undefined
+        : lanceurDuLot(
+            fil,
+            {
+              estUnLot: () => false,
+              exec: async (name, args) => {
+                executes.push({ name, args })
+                return { ok: true }
+              },
+              catalogue: () =>
+                [...OUTILS_ETAPE_DE_LOT, 'remember'].map((name) => ({
+                  name,
+                  description: name,
+                  args: {}
+                }))
+            },
+            dossier
+          )
     }
   })
 
@@ -173,11 +190,17 @@ describe('étapes d’un run de lot : écrire au chef, savoir à qui est un fich
     expect(dossiers.every((d) => typeof d === 'string' && d.length > 0)).toBe(true)
   })
 
-  it('un run hors plan de lots ne reçoit aucun outil', async () => {
+  it('un run hors plan reçoit les lectures de l’app, et rien qui écrive', async () => {
     const provider = new ProviderQuiEcritAuChef()
     const executes: Array<{ name: string; args: Record<string, unknown> }> = []
     await lancer(orchestrateur(provider, executes), 'conv-hors-plan')
-    expect(provider.appels.every((o) => o.skillNodeTools === undefined)).toBe(true)
+    const builds = provider.appels.filter((o) => o.execution?.phaseAppelante === 'build')
+    expect(builds.length).toBeGreaterThan(0)
+    for (const build of builds)
+      expect(build.skillNodeTools?.allowedTools).toEqual(
+        LECTURES_D_UNE_ETAPE.map((nom) => `mcp__autowin__${nom}`)
+      )
+    expect(provider.reponses.ecrire_a_un_fil).toMatchObject({ isError: true })
     expect(executes).toEqual([])
   })
 })
