@@ -64,6 +64,7 @@ function moteurFactice(o: {
   console?: LigneConsole[]
   requetes?: RequeteEchouee[]
   ouvrirRefuse?: string
+  effet?: string
 }): { nav: NavigateurDeLAgent; appels: Appel[] } {
   const fils = new Set(o.fils ?? ['conv-a', 'conv-b'])
   const appels: Appel[] = []
@@ -83,8 +84,8 @@ function moteurFactice(o: {
       if (o.ouvrirRefuse) return { ok: false, message: o.ouvrirRefuse }
       return { ok: true, ongletId: `onglet-${fil}`, message: `Page ouverte : ${url}` }
     },
-    lire: async (fil) => {
-      appels.push({ methode: 'lire', fil })
+    lire: async (fil, _arret, cherche) => {
+      appels.push({ methode: 'lire', fil, ...(cherche ? { detail: cherche } : {}) })
       return `[contenu de page]\nURL : http://localhost:5173/ (${fil})`
     },
     capturer: async (fil) => {
@@ -94,6 +95,13 @@ function moteurFactice(o: {
     agir: async (fil, action: ActionAgentNavigateur) => {
       appels.push({ methode: 'agir', fil, detail: action })
       return o.agir ?? { ok: true, message: 'Clic sur bouton « Envoyer ».' }
+    },
+    memoriserPage: async (fil) => {
+      appels.push({ methode: 'memoriserPage', fil })
+    },
+    effetDuGeste: async (fil) => {
+      appels.push({ methode: 'effetDuGeste', fil })
+      return o.effet ?? ''
     },
     lignesConsole: (fil) => {
       appels.push({ methode: 'lignesConsole', fil })
@@ -106,6 +114,10 @@ function moteurFactice(o: {
   }
   return { nav, appels }
 }
+
+/** Les gestes joués, sans les regards posés autour pour dire leur effet. */
+const gestes = (appels: Appel[]): unknown[] =>
+  appels.filter((a) => a.methode === 'agir').map((a) => a.detail)
 
 function busAvec(moteur: { nav: NavigateurDeLAgent }): AppCommandBus {
   const bus = new AppCommandBus(os, () => undefined)
@@ -194,7 +206,9 @@ describe('navigateur_* — le fil est celui de l’APPEL', () => {
       'agentOuvrir',
       'lire',
       'capturer',
+      'memoriserPage',
       'agir',
+      'effetDuGeste',
       'lignesConsole',
       'requetesEchouees'
     ])
@@ -278,6 +292,7 @@ describe('navigateur_ouvrir + nouvelOnglet — le vrai outil sur le vrai moteur'
       url: () => adresse,
       titre: () => '',
       chargement: () => false,
+      requetesEnCours: () => [],
       peutReculer: () => false,
       peutAvancer: () => false,
       poserCadre: () => undefined,
@@ -412,6 +427,36 @@ describe('navigateur_ouvrir + nouvelOnglet — le vrai outil sur le vrai moteur'
   })
 })
 
+describe('navigateur_agir — le résultat dit ce que le geste a changé', () => {
+  it('l’effet observé suit le geste, sans avoir à relire toute la page', async () => {
+    const moteur = moteurFactice({ effet: 'Nouveau à l’écran : « Total 87,21 € ».' })
+    const r = await busAvec(moteur).exec('navigateur_agir', { action: 'clic', ref: 3 }, 'conv-a')
+    expect(data(r).detail).toBe(
+      'Clic sur bouton « Envoyer ». Nouveau à l’écran : « Total 87,21 € ». Relis (navigateur_lire) avant de viser un autre élément.'
+    )
+  })
+
+  it('jumeaux : ni un geste refusé, ni un défilement n’attendent un effet', async () => {
+    const refuse = moteurFactice({ agir: { ok: false, refus: 'cible-recouverte', message: 'X' } })
+    await busAvec(refuse).exec('navigateur_agir', { action: 'clic', ref: 3 }, 'conv-a')
+    expect(refuse.appels.map((a) => a.methode)).not.toContain('effetDuGeste')
+    const defile = moteurFactice({})
+    await busAvec(defile).exec('navigateur_agir', { action: 'defiler' }, 'conv-a')
+    expect(defile.appels.map((a) => a.methode)).toEqual(['agir'])
+  })
+
+  it('navigateur_lire transmet `cherche` au moteur, et rien quand il est vide', async () => {
+    const moteur = moteurFactice({})
+    const bus = busAvec(moteur)
+    await bus.exec('navigateur_lire', { cherche: ' code promo | total ' }, 'conv-a')
+    await bus.exec('navigateur_lire', { cherche: ' ' }, 'conv-a')
+    expect(moteur.appels).toEqual([
+      { methode: 'lire', fil: 'conv-a', detail: 'code promo | total' },
+      { methode: 'lire', fil: 'conv-a' }
+    ])
+  })
+})
+
 describe('navigateur_capture — image jointe', () => {
   it('la capture est jointe en PNG, comme bureau_cache_observer', async () => {
     const r = await busAvec(moteurFactice({})).exec('navigateur_capture', {}, 'conv-a')
@@ -454,7 +499,7 @@ describe('navigateur_agir — arguments et refus des garde-fous', () => {
     await bus.exec('navigateur_agir', { action: 'clic', x: 120, y: 40 }, 'conv-a')
     await bus.exec('navigateur_agir', { action: 'defiler', crans: -2 }, 'conv-a')
     await bus.exec('navigateur_agir', { action: 'defiler' }, 'conv-a')
-    expect(moteur.appels.map((a) => a.detail)).toEqual([
+    expect(gestes(moteur.appels)).toEqual([
       { type: 'clic', cible: { ref: 4 } },
       { type: 'saisir', texte: 'bonjour', cible: { selecteur: '#q' } },
       { type: 'touche', touche: 'Enter' },
@@ -528,7 +573,7 @@ describe('navigateur_agir — arguments et refus des garde-fous', () => {
       { action: 'saisir', depuisCoffre: 'PORTAIL_PASSWORD', texte: '' },
       'conv-a'
     )
-    expect(moteur.appels.map((a) => a.detail)).toEqual([
+    expect(gestes(moteur.appels)).toEqual([
       { type: 'saisir', depuisCoffre: 'PORTAIL_PASSWORD', cible: { ref: 3 } },
       { type: 'saisir', depuisCoffre: 'PORTAIL_PASSWORD' }
     ])
@@ -550,7 +595,7 @@ describe('navigateur_agir — arguments et refus des garde-fous', () => {
       expect.stringMatching(/^Refusé : passe `texte` OU `depuisCoffre`/),
       expect.stringMatching(/^Refusé : `depuisCoffre` est le NOM/)
     ])
-    expect(moteur.appels).toHaveLength(2)
+    expect(gestes(moteur.appels)).toHaveLength(2)
   })
 
   it('le refus « secret-coffre » dit de ne jamais retaper le secret en texte', async () => {

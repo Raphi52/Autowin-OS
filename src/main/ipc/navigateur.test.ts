@@ -92,6 +92,9 @@ class FausseVue implements VueNavigateur {
   chargement(): boolean {
     return this.enChargement
   }
+  requetesEnCours(): readonly number[] {
+    return []
+  }
   peutReculer(): boolean {
     return true
   }

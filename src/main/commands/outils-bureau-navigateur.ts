@@ -524,7 +524,8 @@ export async function outilNavigateur(
       if (sansOnglet()) return refus(AUCUN_ONGLET)
       // Un mot de passe tapé depuis le coffre puis rendu visible par la page (bouton « afficher ») n'est
       // plus un champ secret pour elle : la lecture le citerait. Il repart masqué, comme partout.
-      return { data: { ok: true, page: masquerValeurs(await nav.lire(fil, arret)) } }
+      const cherche = s('cherche').trim() || undefined
+      return { data: { ok: true, page: masquerValeurs(await nav.lire(fil, arret, cherche)) } }
     }
     case 'navigateur_capture': {
       if (sansOnglet()) return refus(AUCUN_ONGLET)
@@ -541,14 +542,23 @@ export async function outilNavigateur(
     case 'navigateur_agir': {
       const action = bus.actionNavigateur(a)
       if (typeof action === 'string') return refus(action)
+      // Défiler ne change pas la page : c'est la capture ou la lecture suivante qui sert.
+      const observe = action.type !== 'defiler' && !arret?.aborted
+      if (observe) await nav.memoriserPage(fil)
       const r = await nav.agir(fil, action, arret)
-      if (r.ok)
+      if (r.ok) {
+        const effet = observe
+          ? masquerValeurs(await nav.effetDuGeste(fil, action.type === 'clic', arret))
+          : ''
         return {
           data: {
             ok: true,
-            detail: `${r.message} Relis (navigateur_lire) ou capture (navigateur_capture) pour vérifier son effet.`
+            detail: effet
+              ? `${r.message} ${effet} Relis (navigateur_lire) avant de viser un autre élément.`
+              : `${r.message} Relis (navigateur_lire) ou capture (navigateur_capture) pour vérifier son effet.`
           }
         }
+      }
       const suite = r.refus ? SUITE_REFUS_NAVIGATEUR[r.refus] : undefined
       return {
         data: {

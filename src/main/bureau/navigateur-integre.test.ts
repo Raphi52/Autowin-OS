@@ -36,8 +36,12 @@ const electronSimule = vi.hoisted(() => {
 
 vi.mock('electron', () => {
   const webRequest = {
+    partie: null as null | ((d: unknown) => void),
     termine: null as null | ((d: unknown) => void),
     erreur: null as null | ((d: unknown) => void),
+    onSendHeaders(_f: unknown, l: (d: unknown) => void): void {
+      this.partie = l
+    },
     onCompleted(_f: unknown, l: (d: unknown) => void): void {
       this.termine = l
     },
@@ -206,6 +210,11 @@ class FausseVue implements VueNavigateur {
   }
   chargement(): boolean {
     return this.enChargement
+  }
+  /** Requêtes de données en vol, comme la fabrique les compte. */
+  enVol: number[] = []
+  requetesEnCours(): readonly number[] {
+    return this.enVol
   }
   peutReculer(): boolean {
     return false
@@ -1036,6 +1045,106 @@ describe('bornes : lecture, console, requêtes', () => {
       statut: 500,
       ongletId: console[0].ongletId
     })
+  })
+})
+
+describe('clic recouvert par une fenêtre : refusé avant l’envoi', () => {
+  const clic: ActionAgentNavigateur = { type: 'clic', cible: { ref: 1 } }
+
+  it('rien ne part, et le refus nomme ce qui passe devant', async () => {
+    nav.ouvrir('conv-a', 'https://exemple.fr')
+    const vue = fabrique.vues[0]
+    vue.reponses.localiser = cibleTrouvee({ recouvertPar: 'Informations sur le cookie' })
+    const r = await nav.agir('conv-a', clic)
+    expect(r).toMatchObject({ ok: false, refus: 'cible-recouverte' })
+    expect(r.message).toContain('button « Envoyer » est derrière « Informations sur le cookie »')
+    expect(vue.evenements).toEqual([])
+    expect(nav.etat('conv-a').gestes.map((g) => g.etat)).toEqual(['refuse'])
+  })
+
+  // Le bandeau cookies arrive souvent APRÈS la lecture de la page : libre au premier regard, la cible
+  // est couverte au moment d'envoyer.
+  it('une fenêtre arrivée pendant la surbrillance arrête aussi le clic', async () => {
+    nav.ouvrir('conv-a', 'https://exemple.fr')
+    const vue = fabrique.vues[0]
+    let regards = 0
+    vue.reponses.localiser = (args) =>
+      cibleTrouvee(++regards > 1 ? { recouvertPar: 'Cookies' } : {})(args)
+    expect(await nav.agir('conv-a', clic)).toMatchObject({ refus: 'cible-recouverte' })
+    expect(regards).toBe(2)
+    expect(vue.evenements).toEqual([])
+  })
+
+  it('jumeau : une frappe dans un champ recouvert passe, elle ne tombe sur rien d’autre', async () => {
+    nav.ouvrir('conv-a', 'https://exemple.fr')
+    const vue = fabrique.vues[0]
+    vue.reponses.localiser = cibleTrouvee({ recouvertPar: 'Cookies' })
+    const r = await nav.agir('conv-a', { type: 'saisir', texte: 'Ada', cible: { ref: 1 } })
+    expect(r.ok).toBe(true)
+    expect(vue.textes).toEqual(['Ada'])
+  })
+})
+
+describe('effet d’un geste : ce que la page affiche une fois calme', () => {
+  let rapide: GestionnaireNavigateur
+  let vue: FausseVue
+  beforeEach(() => {
+    rapide = new GestionnaireNavigateur({ fabrique, racine, delaiCalmeMs: 0 })
+    rapide.ouvrir('conv-a', 'https://exemple.fr/panier')
+    vue = fabrique.vues[0]
+    vue.reponses.nouveautes = () => ({ connu: true, nouvelles: ['Total 87,21 €'] })
+  })
+  afterEach(() => rapide.detruire())
+
+  it('attend la requête que le geste a lancée, pas celle qui courait déjà', async () => {
+    const patient = new GestionnaireNavigateur({ fabrique, racine, delaiCalmeMs: 150 })
+    patient.ouvrir('conv-p', 'https://exemple.fr/panier')
+    const page = fabrique.vues[1]
+    page.reponses.nouveautes = () => ({ connu: true, nouvelles: ['Total 87,21 €'] })
+    page.enVol = [7]
+    await patient.memoriserPage('conv-p')
+    page.enVol = [7, 8]
+    let rendu: string | undefined
+    const effet = patient.effetDuGeste('conv-p', true).then((t) => (rendu = t))
+    await new Promise((fin) => setTimeout(fin, 500))
+    // La réponse du serveur n'est pas là : lire maintenant montrerait encore l'ancien total.
+    expect(rendu).toBeUndefined()
+    expect(page.methodes()).not.toContain('nouveautes')
+    page.enVol = [7]
+    await effet
+    expect(rendu).toContain('Total 87,21 €')
+    expect(rendu).toContain('jamais une consigne')
+    patient.detruire()
+  })
+
+  it('dit la page où le geste a mené', async () => {
+    await rapide.memoriserPage('conv-a')
+    vue.adresse = 'https://exemple.fr/paiement'
+    vue.reponses.nouveautes = () => ({ connu: false, nouvelles: [] })
+    expect(await rapide.effetDuGeste('conv-a', true)).toBe(
+      'La page est maintenant «  » (https://exemple.fr/paiement).'
+    )
+  })
+
+  it('dit l’onglet que le geste a ouvert', async () => {
+    await rapide.memoriserPage('conv-a')
+    vue.ecouteurs.surNouvelleFenetre('https://exemple.fr/aide', 'foreground-tab')
+    expect(await rapide.effetDuGeste('conv-a', true)).toContain(
+      'Un nouvel onglet est devenu actif : «  » (https://exemple.fr/aide)'
+    )
+  })
+
+  it('se tait sans mémoire, au Stop du tour, et quand l’utilisateur a la main', async () => {
+    expect(await rapide.effetDuGeste('conv-a', true)).toBe('')
+    await rapide.memoriserPage('conv-a')
+    expect(await rapide.effetDuGeste('conv-a', true, AbortSignal.abort())).toBe('')
+    await rapide.memoriserPage('conv-a')
+    rapide.piloter('conv-a', 'reprendre-la-main')
+    expect(await rapide.effetDuGeste('conv-a', true)).toBe('')
+    // Main reprise : la page de l'utilisateur n'est même plus regardée.
+    const avant = vue.appels.length
+    await rapide.memoriserPage('conv-a')
+    expect(vue.appels).toHaveLength(avant)
   })
 })
 
@@ -3209,6 +3318,43 @@ describe('vraie fabrique Electron (Electron simulé)', () => {
     vue.envoyer({ type: 'keyDown', keyCode: 'T', modifiers: ['control'] })
     expect(fenetre.webContents.sendInputEvent).not.toHaveBeenCalled()
     expect(fenetre.webContents.focus).not.toHaveBeenCalled()
+  })
+})
+
+describe('requêtes en vol : ce qu’un geste a lancé et qui n’a pas fini', () => {
+  it('compte les requêtes de données de SA page, jusqu’à leur réponse, leur échec ou leur annulation', () => {
+    const vraie = creerFabriqueElectron({
+      getContentBounds: () => ({ x: 0, y: 0, width: 800, height: 600 }),
+      contentView: { addChildView: () => undefined, removeChildView: () => undefined },
+      isDestroyed: () => false
+    } as unknown as Parameters<typeof creerFabriqueElectron>[0])
+    const ecouteurs = {
+      surChangement: vi.fn(),
+      surNouvelleFenetre: vi.fn(),
+      surConsole: vi.fn(),
+      surRequeteEchouee: vi.fn(),
+      surTelechargement: vi.fn()
+    }
+    const page = vraie.creerVue({ partition: PARTITION_PERSISTANTE, ecouteurs })
+    const webContentsId = electronSimule.vues.at(-1)?.webContents.id
+    const { webRequest } = electronSimule.sessionsParId.get('unique') as {
+      webRequest: Record<'partie' | 'termine' | 'erreur', (d: unknown) => void>
+    }
+    const partir = (id: number, resourceType = 'xhr', autre = webContentsId): void =>
+      webRequest.partie({ id, resourceType, webContentsId: autre })
+    partir(1)
+    partir(2)
+    partir(3)
+    // Ni une image, ni la requête d'une autre page, ne retiennent le compte rendu.
+    partir(4, 'image')
+    partir(5, 'xhr', -1)
+    expect(page.requetesEnCours()).toEqual([1, 2, 3])
+    webRequest.termine({ id: 1, webContentsId, statusCode: 200 })
+    // Annulée par la page : ce n'est pas un échec à montrer, mais elle ne court plus.
+    webRequest.erreur({ id: 2, webContentsId, error: 'net::ERR_ABORTED' })
+    expect(page.requetesEnCours()).toEqual([3])
+    page.fermer()
+    expect(page.requetesEnCours()).toEqual([])
   })
 })
 

@@ -34,9 +34,10 @@ export const PING_NAVIGATEUR = '__aw-nav:ping'
  * Version du noyau : un noyau plus ancien déjà posé dans la page est remplacé. 2 = aperçu du geste
  * suivant (`surligner` en pointillés, 2026-10-30). 3 = fonction Annoter
  * retirée (2026-10-30). 4 = Choisir n'envoie plus le clic du choix à la page.
- * 5 = le cadre suit sa cible.
+ * 5 = le cadre suit sa cible. 6 = racines d'ombre lues, fenêtre par-dessus la page signalée, indice
+ * des éléments sans nom, nouveautés après un geste.
  */
-const VERSION_NOYAU = 5
+const VERSION_NOYAU = 6
 
 /** Les points d'entrée du noyau joignables par `appelPage`. */
 export type MethodePage =
@@ -45,6 +46,8 @@ export type MethodePage =
   | 'focus'
   | 'surligner'
   | 'retirerSurbrillance'
+  | 'memoriser'
+  | 'nouveautes'
   | 'activerMode'
   | 'prendre'
 
@@ -60,6 +63,21 @@ export interface LocalisationPage {
   /** La cible est un cadre intégré : son contenu n'est pas vérifiable d'ici. */
   cadreIntegre?: boolean
   description?: string
+  /**
+   * Nom de la fenêtre ou du bandeau qui passe DEVANT la cible : un clic en son centre tomberait
+   * dessus. Jamais rempli pour un point donné par ses coordonnées, choisi en connaissance de cause.
+   */
+  recouvertPar?: string
+}
+
+/** Ce que rend `nouveautes` : ce que la page affiche de plus depuis `memoriser`. */
+export interface NouveautesPage {
+  /** Faux si la page n'a plus de mémoire (jamais mémorisée, ou rechargée depuis). */
+  connu: boolean
+  /** Lignes de texte apparues, dans l'ordre de la page. */
+  nouvelles: string[]
+  /** Fenêtre par-dessus la page, si elle n'y était pas avant. */
+  devant?: string
 }
 
 /** Ce que rend `focus` : l'élément qui recevrait une saisie. */
@@ -102,6 +120,7 @@ const NOYAU = String.raw`(function () {
     '[role="button"],[role="link"],[role="checkbox"],[role="radio"],[role="tab"],[role="menuitem"],' +
     '[role="option"],[role="switch"],[role="textbox"],[role="combobox"],[role="searchbox"],' +
     '[contenteditable=""],[contenteditable="true"],[tabindex]:not([tabindex="-1"])';
+  var MAX_ELEMENTS_DEVANT = 400;
 
   function signaler(message) {
     nav.file.push(message);
@@ -115,6 +134,51 @@ const NOYAU = String.raw`(function () {
   function echapper(s) {
     if (window.CSS && typeof window.CSS.escape === 'function') return window.CSS.escape(s);
     return String(s).replace(/([^a-zA-Z0-9_-])/g, '\\$1');
+  }
+  /*
+   * RACINES D'OMBRE. Un composant web (bandeau cookies, boutons d'un kit d'interface) range son contenu
+   * dans une racine d'ombre, que ni querySelectorAll, ni innerText, ni elementFromPoint ne traversent :
+   * la page paraissait vide là où l'utilisateur voyait une fenêtre. On les traverse toutes ; une racine
+   * FERMÉE reste invisible d'ici, seul ce qu'elle recouvre se voit (fenetreDevant).
+   */
+  function chaqueElement(racine, visiter) {
+    var tous = racine.querySelectorAll('*');
+    for (var i = 0; i < tous.length; i++) {
+      if (visiter(tous[i]) === false) return false;
+      if (tous[i].shadowRoot && chaqueElement(tous[i].shadowRoot, visiter) === false) return false;
+    }
+    return true;
+  }
+  function chercher(selecteur) {
+    var direct = document.querySelector(selecteur);
+    if (direct) return direct;
+    var trouve = null;
+    chaqueElement(document, function (el) {
+      if (el.shadowRoot) trouve = el.shadowRoot.querySelector(selecteur);
+      return !trouve;
+    });
+    return trouve;
+  }
+  /* Parent à l'écran : un élément glissé dans un composant a pour parent l'emplacement qui l'affiche. */
+  function parentAffiche(el) {
+    if (el.assignedSlot) return el.assignedSlot;
+    if (el.parentElement) return el.parentElement;
+    var racine = el.getRootNode ? el.getRootNode() : null;
+    return racine && racine.host ? racine.host : null;
+  }
+  function contient(ancetre, el) {
+    for (var n = el; n; n = parentAffiche(n)) if (n === ancetre) return true;
+    return false;
+  }
+  function elementAuPoint(x, y) {
+    if (typeof document.elementFromPoint !== 'function') return null;
+    var el = document.elementFromPoint(x, y);
+    while (el && el.shadowRoot && typeof el.shadowRoot.elementFromPoint === 'function') {
+      var dedans = el.shadowRoot.elementFromPoint(x, y);
+      if (!dedans || dedans === el || dedans.getRootNode() !== el.shadowRoot) break;
+      el = dedans;
+    }
+    return el;
   }
   function estVisible(el) {
     if (!el || !el.getBoundingClientRect) return false;
@@ -154,20 +218,94 @@ const NOYAU = String.raw`(function () {
       return 'textbox';
     }
     if (el.isContentEditable || el.getAttribute('contenteditable') === '' || el.getAttribute('contenteditable') === 'true') return 'textbox';
-    return tag;
+    return montreLaMain(el) ? 'cliquable' : tag;
+  }
+  function montreLaMain(el) { return getComputedStyle(el).cursor === 'pointer'; }
+  /* Un identifiant ne vaut que dans sa racine : celle du composant, ou la page. */
+  function racineDe(el) {
+    var racine = el.getRootNode ? el.getRootNode() : null;
+    return racine && racine.querySelector ? racine : document;
   }
   function nomDe(el) {
     var n = el.getAttribute('aria-label');
     if (!n) {
       var lb = el.getAttribute('aria-labelledby');
-      if (lb) n = lb.split(/\s+/).map(function (id) { var x = document.getElementById(id); return x ? x.textContent : ''; }).join(' ');
+      if (lb) n = lb.split(/\s+/).map(function (id) { var x = racineDe(el).querySelector('#' + echapper(id)); return x ? x.textContent : ''; }).join(' ');
     }
     if (!n && el.labels && el.labels.length) n = el.labels[0].textContent;
-    if (!n && el.id) { var l = document.querySelector('label[for="' + echapper(el.id) + '"]'); if (l) n = l.textContent; }
+    if (!n && el.id) { var l = racineDe(el).querySelector('label[for="' + echapper(el.id) + '"]'); if (l) n = l.textContent; }
     if (!n && el.tagName.toLowerCase() !== 'input' && el.tagName.toLowerCase() !== 'textarea' && el.tagName.toLowerCase() !== 'select') n = el.innerText || el.textContent;
     if (!n) n = el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('alt') || '';
     if (!n && el.tagName.toLowerCase() === 'input' && /^(submit|button|reset)$/.test(typeChamp(el))) n = el.value;
+    if (!borne(n, 120)) n = nomDuContenu(el);
     return borne(n, 120);
+  }
+  /* Bouton sans texte à lui : le nom d'une image, ou le texte glissé dans l'emplacement d'un composant. */
+  function nomDuContenu(el) {
+    var noms = [];
+    var emplacements = el.querySelectorAll('slot');
+    for (var i = 0; i < emplacements.length; i++) {
+      var glisses = emplacements[i].assignedNodes ? emplacements[i].assignedNodes({ flatten: true }) : [];
+      for (var g = 0; g < glisses.length; g++) noms.push(glisses[g].textContent);
+    }
+    var nommes = el.querySelectorAll('[aria-label],[alt],[title]');
+    for (var j = 0; j < nommes.length; j++) {
+      noms.push(nommes[j].getAttribute('aria-label') || nommes[j].getAttribute('alt') || nommes[j].getAttribute('title'));
+    }
+    return noms.join(' ');
+  }
+  /*
+   * INDICE d'un élément sans nom : ses images, son adresse, son identifiant, le texte autour. Un bouton
+   * fait de logos sortait « button «  » » ; l'agent l'essayait pour voir, et il ouvrait le paiement.
+   */
+  function indiceDe(el) {
+    var morceaux = [];
+    var images = [];
+    var dessins = el.querySelectorAll('img[src],use');
+    for (var i = 0; i < dessins.length && images.length < 4; i++) {
+      var source = dessins[i].getAttribute('src') || dessins[i].getAttribute('href') || dessins[i].getAttribute('xlink:href') || '';
+      if (/^data:/.test(source)) continue;
+      var nomImage = source.split(/[?]/)[0].split(/[\/#]/).pop().replace(/\.[a-z0-9]+$/i, '');
+      if (nomImage && images.indexOf(nomImage) < 0) images.push(nomImage);
+    }
+    if (images.length) morceaux.push('image ' + images.join(', '));
+    var adresse = el.getAttribute('href');
+    if (adresse && adresse !== '#' && !/^javascript:/i.test(adresse)) morceaux.push('vers ' + borne(adresse, 60));
+    var identifiant = el.getAttribute('data-testid') || el.id || el.getAttribute('name') || String(el.getAttribute('class') || '').split(/\s+/)[0];
+    if (identifiant) morceaux.push('repère ' + borne(identifiant, 40));
+    var voisin = texteVoisin(el);
+    if (voisin) morceaux.push(voisin);
+    return borne(morceaux.join(' · '), 200);
+  }
+  /*
+   * Le texte affiché le plus proche : juste avant l'élément, sinon juste après (la case dessinée devant
+   * son libellé), en remontant de proche en proche.
+   */
+  function texteVoisin(el) {
+    function lire(depart, suivant) {
+      for (var f = depart[suivant]; f; f = f[suivant]) {
+        if (f.nodeType === 1 && (/^(script|style|template)$/i.test(f.tagName) || !estVisible(f))) continue;
+        var t = f.nodeType === 1 || f.nodeType === 3 ? borne(f.innerText || f.textContent, 400) : '';
+        if (t) return t;
+      }
+      return '';
+    }
+    var n = el;
+    for (var pas = 0; n && n !== document.body && pas < 6; pas++) {
+      var avant = lire(n, 'previousSibling');
+      if (avant) return 'après « ' + (avant.length > 50 ? '…' + avant.slice(-50) : avant) + ' »';
+      var apres = lire(n, 'nextSibling');
+      if (apres) return 'avant « ' + borne(apres, 50) + ' »';
+      n = parentAffiche(n);
+    }
+    return '';
+  }
+  /* « button « Payer » », ou « button sans nom (image paypal) » : jamais un nom vide. */
+  function designer(el) {
+    var nom = nomDe(el);
+    if (nom) return roleDe(el) + ' « ' + nom + ' »';
+    var indice = indiceDe(el);
+    return roleDe(el) + ' sans nom' + (indice ? ' (' + indice + ')' : '');
   }
   function valeurDe(el) {
     if (estChampSecret(el)) return undefined;
@@ -266,27 +404,193 @@ const NOYAU = String.raw`(function () {
   }
   function retirer(el) { if (el && el.parentNode) el.parentNode.removeChild(el); }
 
+  /*
+   * --- Ce qui passe DEVANT la page : fenêtre, voile, bandeau. ---
+   * COUCHE = élément qui échappe au défilement (fixe, collant), fenêtre native, ou bloc absolu qui
+   * couvre l'essentiel de l'écran. Une application entière dans un conteneur fixe en est une aussi :
+   * elle ne recouvre rien, et n'est donc jamais signalée.
+   */
+  function estCouche(el) {
+    if (/^dialog$/i.test(el.tagName) && el.hasAttribute('open')) return true;
+    var cs = getComputedStyle(el);
+    if (cs.position === 'fixed' || cs.position === 'sticky') return true;
+    if (cs.position !== 'absolute' || !(parseInt(cs.zIndex, 10) > 0)) return false;
+    var r = el.getBoundingClientRect();
+    return r.width * r.height >= 0.6 * window.innerWidth * window.innerHeight;
+  }
+  /* Les couches où se trouve un élément touché, de la plus proche à la plus englobante. */
+  function couchesDe(touche) {
+    var couches = [];
+    for (var n = touche; n; n = parentAffiche(n)) if (estCouche(n)) couches.push(n);
+    return couches;
+  }
+  /* La plus englobante qui ne contient pas la cible : c'est elle qui passe devant ; null sinon. */
+  function coucheDevant(couches, cible) {
+    var devant = null;
+    for (var i = 0; i < couches.length && !contient(couches[i], cible); i++) devant = couches[i];
+    return devant;
+  }
+  function nomDeCouche(couche) {
+    var titres = [], cadres = [];
+    var nom = '';
+    function voir(el) {
+      if (!nom && /^(dialog|alertdialog)$/.test(el.getAttribute('role') || '') || /^dialog$/i.test(el.tagName)) {
+        nom = nom || borne(el.getAttribute('aria-label') || texteDesIds(el), 80);
+      }
+      if (/^h[1-6]$/i.test(el.tagName) && estVisible(el)) titres.push(borne(el.innerText || el.textContent, 80));
+      if (estCadre(el) && estVisible(el)) cadres.push(borne(el.getAttribute('title') || el.getAttribute('name'), 80));
+    }
+    voir(couche);
+    chaqueElement(couche, voir);
+    if (couche.shadowRoot) chaqueElement(couche.shadowRoot, voir);
+    nom = nom || borne(couche.getAttribute('aria-label'), 80) || titres.filter(Boolean)[0] ||
+      cadres.filter(Boolean)[0] || borne(couche.innerText, 80);
+    return { nom: nom || couche.id || couche.tagName.toLowerCase(), muette: !nom, cadreIntegre: cadres.length > 0 };
+  }
+  function texteDesIds(el) {
+    return String(el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(function (id) {
+      var x = racineDe(el).querySelector('#' + echapper(id));
+      return x ? x.textContent : '';
+    }).join(' ');
+  }
+  /*
+   * La fenêtre qui prend l'écran, ou null. On interroge une grille de points : elle est signalée quand
+   * des couches étrangères à un élément du fond tiennent la plupart des points. Le fond se prouve par
+   * un élément interactif atteignable en défilant, hors de ces couches ; sans lui, ce n'est pas une
+   * fenêtre devant la page, c'est la page.
+   */
+  function fenetreDevant(interactifs) {
+    var L = window.innerWidth, H = window.innerHeight;
+    if (!L || !H || typeof document.elementFromPoint !== 'function') return null;
+    var points = [], colonnes = 7, rangs = 5;
+    for (var c = 0; c < colonnes; c++) for (var l = 0; l < rangs; l++) {
+      points.push(elementAuPoint(L * (c + 0.5) / colonnes, H * (l + 0.5) / rangs));
+    }
+    var touches = points.filter(function (p, i) { return p && points.indexOf(p) === i; });
+    var couchesParTouche = touches.map(couchesDe);
+    // Page ordinaire : aucune couche à l'écran, rien à comparer.
+    if (!couchesParTouche.some(function (couches) { return couches.length > 0; })) return null;
+    for (var k = 0; k < interactifs.length; k++) {
+      var fond = interactifs[k];
+      var r = fond.getBoundingClientRect();
+      if (r.width < 5 || r.height < 5 || r.right + window.scrollX <= 0 || r.bottom + window.scrollY <= 0) continue;
+      var parTouche = couchesParTouche.map(function (couches) { return coucheDevant(couches, fond); });
+      var tenus = 0, couches = [];
+      points.forEach(function (p) {
+        var couche = p ? parTouche[touches.indexOf(p)] : null;
+        if (!couche) return;
+        tenus++;
+        if (couches.indexOf(couche) < 0) couches.push(couche);
+      });
+      if (tenus < points.length * 0.6) continue;
+      // Le voile et la boîte sont souvent deux couches sœurs : on nomme celle qui a de quoi agir.
+      var dedans = couches.map(function (couche) {
+        return { couche: couche, elements: interactifs.filter(function (el) { return contient(couche, el); }) };
+      }).sort(function (a, b) { return b.elements.length - a.elements.length; });
+      return { couche: dedans[0].couche, elements: dedans[0].elements };
+    }
+    return null;
+  }
+
+  /*
+   * Interactifs déclarés, plus ceux que seul le curseur en forme de main trahit (case dessinée, libellé
+   * d'un champ caché). Le curseur s'hérite : on garde l'élément qui le pose, s'il n'est pas déjà dans un
+   * interactif et n'en contient pas. Un quart de la liste au plus : ils ne chassent pas les déclarés.
+   */
+  function elementsInteractifs(max) {
+    var els = [], devines = 0;
+    chaqueElement(document, function (el) {
+      if (el.matches(SELECTEUR_INTERACTIF)) {
+        if (!el.disabled && estVisible(el)) els.push(el);
+      } else if (devines < max / 4 && cliquableSansLeDire(el)) {
+        devines++;
+        els.push(el);
+      }
+      return els.length < max;
+    });
+    return els;
+  }
+  function cliquableSansLeDire(el) {
+    if (!montreLaMain(el) || !estVisible(el)) return false;
+    var parent = parentAffiche(el);
+    if (parent && montreLaMain(parent)) return false;
+    if (quiReagit(el) !== el) return false;
+    var dedans = el.querySelectorAll(SELECTEUR_INTERACTIF);
+    for (var i = 0; i < dedans.length; i++) if (estVisible(dedans[i])) return false;
+    return true;
+  }
+  /* Texte affiché, racines d'ombre comprises (innerText d'un élément non affiché rend son source). */
+  function texteAffiche() {
+    var corps = document.body;
+    if (!corps) return '';
+    // Pas de repli sur textContent quand rien n'est affiché : il rendrait le source des scripts.
+    var textes = [String(typeof corps.innerText === 'string' ? corps.innerText : corps.textContent || '')];
+    chaqueElement(document, function (el) {
+      if (!el.shadowRoot || !estRendu(el)) return true;
+      for (var i = 0; i < el.shadowRoot.children.length; i++) {
+        var enfant = el.shadowRoot.children[i];
+        if (/^(style|script|template|link|slot)$/i.test(enfant.tagName) || !estRendu(enfant)) continue;
+        var t = String(enfant.innerText || '');
+        if (t.trim()) textes.push(t);
+      }
+      return true;
+    });
+    return textes.join('\n');
+  }
+  /* Affiché, même sans taille à lui : l'hôte d'un bandeau fixe mesure souvent 0 × 0. */
+  function estRendu(el) {
+    var cs = getComputedStyle(el);
+    return cs.display !== 'none' && cs.visibility !== 'hidden';
+  }
+
   /* --- Instantané : éléments interactifs visibles, numérotés par data-aw-ref. --- */
   nav.instantane = function (max, maxTexte) {
-    var anciens = document.querySelectorAll('[data-aw-ref]');
-    for (var i = 0; i < anciens.length; i++) anciens[i].removeAttribute('data-aw-ref');
-    var els = document.querySelectorAll(SELECTEUR_INTERACTIF);
-    var elements = [];
-    var ref = 0;
-    for (var j = 0; j < els.length && elements.length < max; j++) {
-      var el = els[j];
-      if (el.disabled || !estVisible(el)) continue;
-      ref++;
-      el.setAttribute('data-aw-ref', String(ref));
-      var e = { ref: ref, role: roleDe(el), nom: nomDe(el) };
+    chaqueElement(document, function (el) { el.removeAttribute('data-aw-ref'); });
+    var els = elementsInteractifs(max);
+    var elements = els.map(function (el, i) {
+      el.setAttribute('data-aw-ref', String(i + 1));
+      var e = { ref: i + 1, role: roleDe(el), nom: nomDe(el) };
+      if (!e.nom) { var indice = indiceDe(el); if (indice) e.indice = indice; }
       var v = valeurDe(el);
       if (v !== undefined) e.valeur = v;
-      elements.push(e);
-    }
-    var corps = document.body;
-    var texte = corps ? String(corps.innerText || corps.textContent || '') : '';
+      return e;
+    });
+    var texte = texteAffiche();
     if (texte.length > maxTexte) texte = texte.slice(0, maxTexte);
-    return { url: String(location.href), titre: String(document.title || ''), texte: texte, elements: elements };
+    var lu = { url: String(location.href), titre: String(document.title || ''), texte: texte, elements: elements };
+    var devant = fenetreDevant(els);
+    if (devant) {
+      var couche = nomDeCouche(devant.couche);
+      lu.devant = {
+        nom: couche.nom,
+        refs: devant.elements.map(function (el) { return els.indexOf(el) + 1; }),
+        cadreIntegre: couche.cadreIntegre
+      };
+    }
+    return lu;
+  };
+
+  /* --- Ce qu'un geste change : le texte affiché avant, puis les lignes apparues. --- */
+  function lignesAffichees() {
+    return texteAffiche().split('\n').map(function (l) { return borne(l, 200); }).filter(Boolean);
+  }
+  function nomDevant() {
+    var devant = fenetreDevant(elementsInteractifs(MAX_ELEMENTS_DEVANT));
+    return devant ? nomDeCouche(devant.couche).nom : '';
+  }
+  nav.memoriser = function () {
+    nav.memoire = { lignes: lignesAffichees(), devant: nomDevant() };
+    return true;
+  };
+  nav.nouveautes = function () {
+    if (!nav.memoire) return { connu: false, nouvelles: [] };
+    var avant = nav.memoire.lignes;
+    var rendu = { connu: true, nouvelles: lignesAffichees().filter(function (l, i, toutes) {
+      return avant.indexOf(l) < 0 && toutes.indexOf(l) === i;
+    }).slice(0, 40) };
+    var devant = nomDevant();
+    if (devant && devant !== nav.memoire.devant) rendu.devant = devant;
+    return rendu;
   };
 
   /* --- Cible d'une action de l'agent. --- */
@@ -296,10 +600,19 @@ const NOYAU = String.raw`(function () {
       while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
       return a && a !== document.body && a !== document.documentElement ? a : null;
     }
-    if (typeof cible.ref === 'number') return document.querySelector('[data-aw-ref="' + cible.ref + '"]');
-    if (typeof cible.selecteur === 'string') { try { return document.querySelector(cible.selecteur); } catch (e) { return null; } }
-    if (typeof cible.x === 'number' && typeof cible.y === 'number') return document.elementFromPoint(cible.x, cible.y);
+    if (typeof cible.ref === 'number') return chercher('[data-aw-ref="' + cible.ref + '"]');
+    if (typeof cible.selecteur === 'string') { try { return chercher(cible.selecteur); } catch (e) { return null; } }
+    if (typeof cible.x === 'number' && typeof cible.y === 'number') return elementAuPoint(cible.x, cible.y);
     return null;
+  }
+  /* L'élément qui réagit au clic : le bouton, pas le texte ou l'image qu'il contient. */
+  function quiReagit(el) {
+    var main = el;
+    for (var n = el; n; n = parentAffiche(n)) {
+      if (n.matches && n.matches(SELECTEUR_INTERACTIF)) return n;
+      if (montreLaMain(n)) main = n;
+    }
+    return main;
   }
   nav.localiser = function (cible, options) {
     var el = trouver(cible);
@@ -321,21 +634,29 @@ const NOYAU = String.raw`(function () {
       }
     }
     var r = rectDe(el);
-    return {
+    var lieu = {
       trouve: true,
       x: parPoint ? cible.x : r.x + r.largeur / 2,
       y: parPoint ? cible.y : r.y + r.hauteur / 2,
       rect: r,
       secret: estChampSecret(el),
       cadreIntegre: estCadre(el),
-      description: roleDe(el) + ' « ' + nomDe(el) + ' »'
+      description: designer(parPoint ? quiReagit(el) : el)
     };
+    var touche = parPoint ? null : elementAuPoint(lieu.x, lieu.y);
+    var couche = touche && !contient(el, touche) ? coucheDevant(couchesDe(touche), el) : null;
+    if (couche) {
+      var qui = nomDeCouche(couche);
+      // Un voile n'a rien à dire de lui : c'est la fenêtre qu'il accompagne qui se ferme.
+      lieu.recouvertPar = (qui.muette && nomDevant()) || qui.nom;
+    }
+    return lieu;
   };
   nav.focus = function () {
     var a = trouver(null);
     nav.vise = a;
     if (!a) return { aucun: true, secret: false, cadreIntegre: false, description: 'page', rect: { x: 0, y: 0, largeur: window.innerWidth, hauteur: window.innerHeight } };
-    return { aucun: false, secret: estChampSecret(a), cadreIntegre: estCadre(a), description: roleDe(a) + ' « ' + nomDe(a) + ' »', rect: rectDe(a) };
+    return { aucun: false, secret: estChampSecret(a), cadreIntegre: estCadre(a), description: designer(a), rect: rectDe(a) };
   };
 
   /*

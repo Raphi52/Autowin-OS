@@ -24,6 +24,8 @@ export type NavigateurDeLAgent = Pick<
   | 'lire'
   | 'capturer'
   | 'agir'
+  | 'memoriserPage'
+  | 'effetDuGeste'
   | 'lignesConsole'
   | 'requetesEchouees'
 >

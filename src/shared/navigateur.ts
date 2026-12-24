@@ -113,6 +113,8 @@ export interface ElementInstantane {
   ref: number
   role: string
   nom: string
+  /** Sans nom seulement : ses images, son adresse, le texte qui le précède, pour ne pas viser à l'aveugle. */
+  indice?: string
   /** Valeur d'un champ. JAMAIS remplie pour un champ de mot de passe ou de code à usage unique. */
   valeur?: string
 }
@@ -123,6 +125,17 @@ export interface InstantanePage {
   titre: string
   texte: string
   elements: ElementInstantane[]
+  /** Fenêtre ou bandeau qui passe devant la page (cookies, dialogue) ; absent si la page est libre. */
+  devant?: FenetreDevantPage
+}
+
+/** Ce qui recouvre la page : tant qu'elle est là, les clics destinés au fond n'arrivent pas. */
+export interface FenetreDevantPage {
+  nom: string
+  /** Les éléments numérotés qu'elle contient, dans l'ordre de la page. */
+  refs: number[]
+  /** Elle contient un cadre intégré : son contenu ne se lit pas d'ici, seule une capture le montre. */
+  cadreIntegre: boolean
 }
 
 export type NiveauConsole = 'info' | 'warning' | 'error' | 'debug'
@@ -184,6 +197,8 @@ export type ActionAgentNavigateur =
 export type RefusActionNavigateur =
   | 'aucun-onglet'
   | 'cible-introuvable'
+  /** Une fenêtre ou un bandeau passe devant la cible : le clic serait tombé dessus, il n'est pas parti. */
+  | 'cible-recouverte'
   | 'mot-de-passe'
   | 'cadre-integre'
   | 'page-indisponible'
