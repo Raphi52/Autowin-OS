@@ -1,3 +1,4 @@
+import { estUneLectureDuCatalogue } from '../agent-pilot/appels-natifs'
 import type { CommandSpec } from '../commands/commands'
 import type { SendOptions } from '../providers/types'
 import type { LanceurCommandeSkill } from '../skills/skill-node-tools'
@@ -32,8 +33,22 @@ import {
  * Plafond d'appels directs par envoi au modele. Au-dela, refus LISIBLE et rien n'est execute : le
  * modele rend alors son texte et le tour se clot comme d'habitude. Le cap d'iterations du pilote ne
  * voit pas ces appels, qui vivent DANS un seul envoi.
+ *
+ * Les LECTURES (`readOnlyHint` du catalogue) ne comptent pas : sur un long tour, elles epuisaient le
+ * plafond et le modele ne pouvait plus rien enregistrer, pas meme une lecon.
  */
 export const APPELS_NATIFS_MAX_PAR_ENVOI = 60
+
+/** A partir de ce nombre d'appels comptes, chaque resultat dit combien il en reste. */
+export const APPELS_NATIFS_AVERTIR_A = 50
+
+function avisAvantPlafond(appels: number): string {
+  const reste = APPELS_NATIFS_MAX_PAR_ENVOI - appels
+  return (
+    `[Autowin : ${appels} appels d'outils comptés sur ${APPELS_NATIFS_MAX_PAR_ENVOI} pour cette réponse, ` +
+    `reste ${reste}. Les lectures ne comptent pas. Garde ce reste pour l'essentiel.]`
+  )
+}
 
 /**
  * Plafond de schémas MCP pour `agy` (Antigravity CLI 1.5). Au-delà d'environ 55 Ko de définitions
@@ -114,15 +129,19 @@ export async function ouvrirOutilsNatifsDuChat(
   const lanceur: LanceurCommandeSkill = {
     catalogue: () => o.catalogue.filter((c) => outils.includes(c.name)),
     exec: async (nom, args) => {
-      appels += 1
-      if (appels > APPELS_NATIFS_MAX_PAR_ENVOI) {
+      const compte = !estUneLectureDuCatalogue(nom, o.catalogue)
+      if (compte) appels += 1
+      // Fige avant l'attente : des appels simultanes feraient mentir le nombre annonce.
+      const rang = appels
+      if (compte && rang > APPELS_NATIFS_MAX_PAR_ENVOI) {
         return {
           ok: false,
-          error: `plafond de ${APPELS_NATIFS_MAX_PAR_ENVOI} appels d'outils atteint pour cette réponse — rien n'a été exécuté ; conclus avec ce que tu as.`
+          error: `plafond de ${APPELS_NATIFS_MAX_PAR_ENVOI} appels d'outils atteint pour cette réponse — rien n'a été exécuté. Les lectures restent possibles ; conclus avec ce que tu as.`
         }
       }
       const r = await o.exec(nom, args)
-      if (!r.ok) return r
+      const avis = compte && rang >= APPELS_NATIFS_AVERTIR_A ? avisAvantPlafond(rang) : undefined
+      if (!r.ok) return avis ? { ...r, error: `${r.error ?? 'raison inconnue'}\n\n${avis}` } : r
       /*
        * MEME BORNE QU'UN `<cmd>` (`bornerResultatDeCommande`, 120 000 car. par defaut). Sans elle, un
        * `conversation_read` geant partait entier dans la conversation du modele — le defaut qui a
@@ -130,6 +149,7 @@ export async function ouvrirOutilsNatifsDuChat(
        */
       const texte = resultatEnTexte(r.data)
       const borne = bornerResultatDeCommande(nom, texte)
+      if (avis) return { ...r, data: `${borne}\n\n${avis}` }
       return borne === texte ? r : { ...r, data: borne }
     }
   }
