@@ -6,9 +6,12 @@ import { describe, expect, it } from 'vitest'
 import type { SendOptions, SendResult } from '../providers/types'
 import { configureSqlCatalog } from '../prod/sql-read-catalog'
 import { argumentsMcpNoeudSkill } from '../providers/claude'
+import { CATALOG } from '../commands/commands'
 import {
   etapeQuiRecoitLesOutilsDuLot,
   lanceurDuLot,
+  LECTURES_D_UNE_ETAPE,
+  OUTILS_ETAPE_DE_LOT,
   registreAvecOutilsDuLot
 } from './outils-du-lot'
 
@@ -29,9 +32,34 @@ describe('lanceurDuLot — l’outil d’une étape de lot', () => {
     catalogue: () => specs
   }
 
-  it('rien pour un fil hors plan ou sans fil', () => {
-    expect(lanceurDuLot('conv-seul', deps)).toBeUndefined()
+  it('rien sans fil', () => {
     expect(lanceurDuLot(undefined, deps)).toBeUndefined()
+  })
+
+  it('un fil hors plan : les lectures de l’app, et rien qui écrive', async () => {
+    appels.length = 0
+    const tout = [...OUTILS_ETAPE_DE_LOT, 'brain_read', 'remember', 'orchestrate']
+    const lanceur = lanceurDuLot('conv-seul', {
+      ...deps,
+      catalogue: () => tout.map((name) => ({ name, description: name, args: {} }))
+    })!
+    const lectures = [
+      'conversation_read',
+      'conversation_search',
+      'brain_query',
+      'proprietaire_fichier'
+    ]
+    expect(lanceur.catalogue!().map((s) => s.name)).toEqual(lectures)
+    for (const nom of lectures) expect((await lanceur.exec(nom, {})).ok, nom).toBe(true)
+    expect(appels).toEqual(lectures.map((name) => ({ name, fil: 'conv-seul' })))
+    for (const nom of tout.filter((n) => !lectures.includes(n)))
+      expect(await lanceur.exec(nom, {}), nom).toMatchObject({ ok: false })
+    expect(appels).toHaveLength(lectures.length)
+  })
+
+  it('chaque lecture servie est une vraie commande de l’app, en lecture seule', () => {
+    for (const nom of LECTURES_D_UNE_ETAPE)
+      expect(CATALOG.find((c) => c.name === nom)?.annotations?.readOnlyHint, nom).toBe(true)
   })
 
   it('signe le message du fil du lot et refuse toute autre commande', async () => {
@@ -209,7 +237,7 @@ describe('registreAvecOutilsDuLot — le registre du run', () => {
     await expect(
       fetch(serveur.url, { method: 'POST', headers: serveur.headers, body: '{}' })
     ).rejects.toThrow()
-    expect(details.some((d) => d.includes('outils du lot servis à build'))).toBe(true)
+    expect(details.some((d) => d.includes('outils de l’app servis à build'))).toBe(true)
   })
 })
 

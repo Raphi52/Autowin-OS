@@ -25,8 +25,8 @@ import {
  * Dedans : le CHAT et les NŒUDS DE SKILL. Leurs `brain_read` et `brain_query` passent par le bus de
  * l'app, seul bus à porter un condensé (`bus.condenseurBrain`, câblé dans `ipc/chat.ts`). Sans condensé,
  * un bus rend la note entière (ou la liste complète, pour `brain_query`).
- * Dehors : les PHASES DU PIPELINE (frame, build, clean, judge…). Elles n'ont aucun outil Brain (leur
- * serveur d'outils n'est jamais ouvert, `isPipelinePhase` dans `orchestrator-parcours-sequentiel.ts`) et
+ * Dehors : les PHASES DU PIPELINE (frame, build, clean, judge…). Hors juge, elles ont `brain_query`, qui
+ * rend des chemins (`LECTURES_D_UNE_ETAPE`, `orchestration/outils-du-lot.ts`), jamais `brain_read` : elles
  * lisent la note brute avec `Read`, sous la racine que donne `consigneCandidatesBrain`. Choix : une phase
  * ne se coupe pas sur le seul volume (même règle que sa sortie, passée entière à la suivante :
  * `porterVersPhaseSuivante`, `orchestrator-contrats.ts`). Ne leur donne pas `brain_read` sans revoir ce choix.
