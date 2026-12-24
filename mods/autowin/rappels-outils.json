@@ -55,5 +55,25 @@
         { "outil": "Bash", "texte": "git log origin/main..HEAD" }
       ]
     }
+  },
+  {
+    "id": "pause-fixe",
+    "source": "relevé du 2026-12-24 sur 8 jours : 272 pauses fixes de 2 min ou plus, 27,6 h",
+    "outils": "Bash|PowerShell",
+    "motif": "(^|[;&|(\\s])(sleep|Start-Sleep(\\s+-s(econds)?)?)\\s+(\\d{4,}|[2-9]\\d{2}|1[2-9]\\d|([2-9]|\\d{2,})m)\\b",
+    "sauf": "\\b(until|while|for)\\b",
+    "texte": "Une pause fixe perd le temps qui reste quand le travail finit plus tôt. Attends sa vraie fin : `powershell -NoProfile -ExecutionPolicy Bypass -File D:/AutoWinOS/scripts/attendre-fin.ps1 <journal> [-Motif <regex>]` (ou `-Id <pid>`) rend la main dès que plus personne n'écrit le journal, y compris le `.output` d'une commande de fond. Mieux : lance la commande au premier plan, elle a 20 min par défaut et jusqu'à 2 h avec `timeout`.",
+    "exemples": {
+      "oui": [
+        { "outil": "Bash", "texte": "sleep 240; tail -20 /d/Temp/lot/serie.out" },
+        { "outil": "Bash", "texte": "[ -f fini ] || sleep 580" },
+        { "outil": "PowerShell", "texte": "Start-Sleep -Seconds 300; Get-Content x.txt -Tail 5" }
+      ],
+      "non": [
+        { "outil": "Bash", "texte": "sleep 5; curl localhost" },
+        { "outil": "Bash", "texte": "until [ -f fini ]; do sleep 120; done" },
+        { "outil": "Bash", "texte": "sleep 60 && git status" }
+      ]
+    }
   }
 ]

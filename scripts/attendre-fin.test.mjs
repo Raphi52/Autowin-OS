@@ -1,0 +1,83 @@
+import { spawn } from 'node:child_process'
+import { appendFileSync, closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+const SCRIPT = join(import.meta.dirname, 'attendre-fin.ps1')
+let dossier
+let journal
+const ouverts = []
+
+beforeEach(() => {
+  dossier = mkdtempSync(join(tmpdir(), 'attendre-fin-'))
+  journal = join(dossier, 'travail.txt')
+})
+afterEach(() => {
+  for (const enfant of ouverts.splice(0)) enfant.kill()
+  rmSync(dossier, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+})
+
+const attendre = (...args) =>
+  new Promise((rendre) => {
+    const enfant = spawn(
+      'powershell',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT, ...args],
+      { windowsHide: true }
+    )
+    let sortie = ''
+    enfant.stdout.on('data', (d) => (sortie += d))
+    enfant.stderr.on('data', (d) => (sortie += d))
+    enfant.on('close', (code) => rendre({ code, sortie, fin: Date.now() }))
+  })
+
+/** Un travail qui tient le journal ouvert pendant `ms`, comme une commande redirigée. */
+const travail = (ms) => {
+  const fd = openSync(journal, 'w')
+  const enfant = spawn(
+    process.execPath,
+    ['-e', `console.log('début');setTimeout(()=>console.log('terminé'),${ms})`],
+    { stdio: ['ignore', fd, fd], windowsHide: true }
+  )
+  closeSync(fd)
+  ouverts.push(enfant)
+  const fini = new Promise((r) => enfant.on('close', () => r(Date.now())))
+  return { enfant, fini }
+}
+
+describe.runIf(process.platform === 'win32')('attendre-fin', () => {
+  it('rend la main à la fin du travail qui écrit le journal, pas avant', async () => {
+    const { fini } = travail(8_000)
+    const [r, arret] = await Promise.all([attendre(journal), fini])
+    expect(r.code, r.sortie).toBe(0)
+    expect(r.sortie).toContain('terminé')
+    expect(r.fin).toBeGreaterThan(arret)
+  }, 90_000)
+
+  it('rend la main dès le motif, travail encore en cours', async () => {
+    const { enfant } = travail(80_000)
+    setTimeout(() => appendFileSync(journal, 'BILAN VERT\n'), 3_000)
+    const r = await attendre(journal, '-Motif', '^BILAN (VERT|ROUGE)')
+    expect(r.code, r.sortie).toBe(0)
+    expect(enfant.exitCode).toBeNull()
+  }, 90_000)
+
+  it('dit que le travail tourne encore quand le délai est atteint', async () => {
+    travail(80_000)
+    expect((await attendre(journal, '-MaxMinutes', '0.05')).code).toBe(3)
+  }, 90_000)
+
+  it('attend un processus par son numéro', async () => {
+    // Bien plus long que le démarrage de PowerShell sur un poste chargé : sinon le processus est déjà fini.
+    const { enfant, fini } = travail(25_000)
+    const [r, arret] = await Promise.all([attendre('-Id', String(enfant.pid)), fini])
+    expect(r.code, r.sortie).toBe(0)
+    expect(r.fin).toBeGreaterThanOrEqual(arret)
+  }, 90_000)
+
+  it('ne fait pas passer un journal absent pour un travail fini', async () => {
+    expect((await attendre(join(dossier, 'absent.txt'), '-MaxMinutes', '0.02')).code).toBe(2)
+    writeFileSync(journal, '')
+    expect((await attendre()).code).toBe(2)
+  }, 90_000)
+})

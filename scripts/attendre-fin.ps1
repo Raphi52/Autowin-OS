@@ -1,0 +1,92 @@
+﻿<#
+ATTENDRE LA FIN d'un travail lancé ailleurs et rendre la main AUSSITÔT, au lieu d'un `sleep` à durée fixe.
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/attendre-fin.ps1 <journal> [-Motif <regex>] [-MaxMinutes 110]
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/attendre-fin.ps1 -Id <pid>
+
+- <journal> : fini quand plus aucun processus ne tient le fichier ouvert (6 s de suite, pour ne pas
+  confondre la fin avec un trou entre deux commandes d'une série).
+- -Motif : fini dès que le journal contient ce texte. A préférer quand une série rouvre le même
+  journal à chaque étape. Si plus personne ne tient le journal depuis 60 s, l'attente s'arrête (code 4).
+- -Id : fini quand ce processus Windows s'arrête.
+
+Codes : 0 fini · 2 journal ou processus introuvable · 3 délai atteint, le travail tourne encore ·
+4 plus personne n'écrit et le motif n'est jamais venu.
+
+« Qui tient ce fichier » vient du gestionnaire de redémarrage de Windows : il n'ouvre pas le fichier,
+donc n'empêche jamais le travail attendu d'y écrire.
+#>
+param(
+  [Parameter(Position = 0)][string]$Journal,
+  [string]$Motif,
+  [int]$Id,
+  [double]$MaxMinutes = 110,
+  [int]$Lignes = 15
+)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+$depart = Get-Date
+$limite = $depart.AddMinutes($MaxMinutes)
+
+function Rendre([int]$code, [string]$message) {
+  $duree = [int]((Get-Date) - $depart).TotalSeconds
+  if ($Journal -and (Test-Path -LiteralPath $Journal)) {
+    Get-Content -LiteralPath $Journal -Tail $Lignes -Encoding UTF8
+  }
+  Write-Output "[attendre-fin] $message (attente : $duree s)"
+  exit $code
+}
+
+if ($Id) {
+  $processus = Get-Process -Id $Id -ErrorAction SilentlyContinue
+  if (-not $processus) { Rendre 2 "aucun processus $Id : déjà fini, ou mauvais numéro" }
+  $reste = [Math]::Max(0, [int]($limite - (Get-Date)).TotalMilliseconds)
+  if ($processus.WaitForExit($reste)) { Rendre 0 "processus $Id terminé" }
+  Rendre 3 "délai atteint, le processus $Id tourne encore"
+}
+if (-not $Journal) { Rendre 2 'donne un journal ou -Id <pid>' }
+while (-not (Test-Path -LiteralPath $Journal)) {
+  # Un travail tout juste lancé n'a pas encore créé son journal.
+  if ((Get-Date) -gt $depart.AddSeconds(30) -or (Get-Date) -gt $limite) { Rendre 2 "journal introuvable : $Journal" }
+  Start-Sleep -Milliseconds 500
+}
+$Journal = (Resolve-Path -LiteralPath $Journal).ProviderPath
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class QuiTient {
+  const int PLUS_DE_DONNEES = 234;
+  [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmStartSession(out uint session, int options, StringBuilder cle);
+  [DllImport("rstrtmgr.dll")] static extern int RmEndSession(uint session);
+  [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmRegisterResources(uint session, uint n, string[] fichiers, uint a, IntPtr b, uint c, IntPtr d);
+  [DllImport("rstrtmgr.dll")] static extern int RmGetList(uint session, out uint besoin, ref uint n, IntPtr infos, ref uint raison);
+  static void Verifier(int code, string geste) { if (code != 0) throw new Exception(geste + " : erreur " + code); }
+  public static bool Quelquun(string fichier) {
+    uint session;
+    Verifier(RmStartSession(out session, 0, new StringBuilder(64)), "RmStartSession");
+    try {
+      Verifier(RmRegisterResources(session, 1, new[] { fichier }, 0, IntPtr.Zero, 0, IntPtr.Zero), "RmRegisterResources");
+      uint besoin, n = 0, raison = 0;
+      int code = RmGetList(session, out besoin, ref n, IntPtr.Zero, ref raison);
+      if (code != PLUS_DE_DONNEES) Verifier(code, "RmGetList");
+      return besoin > 0;
+    } finally { RmEndSession(session); }
+  }
+}
+'@
+
+$libreDepuis = $null
+while ($true) {
+  # Lu AVANT le motif : ce qui s'écrit entre les deux est revu au tour suivant.
+  if ([QuiTient]::Quelquun($Journal)) { $libreDepuis = $null } elseif (-not $libreDepuis) { $libreDepuis = Get-Date }
+  if ($Motif -and (Select-String -LiteralPath $Journal -Pattern $Motif -Quiet -Encoding UTF8)) { Rendre 0 'motif trouvé' }
+  if ($libreDepuis) {
+    $libre = ((Get-Date) - $libreDepuis).TotalSeconds
+    if (-not $Motif -and $libre -ge 6) { Rendre 0 'plus aucun processus ne tient le journal' }
+    if ($Motif -and $libre -ge 60) { Rendre 4 "plus personne n'écrit, motif jamais venu" }
+  }
+  if ((Get-Date) -gt $limite) { Rendre 3 'délai atteint, le travail tourne encore' }
+  Start-Sleep -Seconds 2
+}
