@@ -1,6 +1,8 @@
 import { pendantOperation } from '../gel/gel-main'
 import { app } from 'electron'
+import { join } from 'node:path'
 import { ensureAutowinAppData } from '../app/app-data'
+import { JOURNAL_DES_PASSAGES } from '../verify/passages-de-controle'
 import {
   menageDesCopiesDeTaches,
   menageDesCopiesDeFil,
@@ -179,6 +181,7 @@ export function demarrerLeMenageDuChat(
                   conversationId: fil,
                   turnId: 'reprise',
                   refusDePublication,
+                  journalDesPassages: join(ensureAutowinAppData(appDataRoot), JOURNAL_DES_PASSAGES),
                   verifierAvantPublication: (repo, fichiers) =>
                     ctx.bus.verifierAvantPublication(repo, fichiers),
                   typerAvantPublication: (repo, fichiers, ouvrirCopie, appliquer) =>

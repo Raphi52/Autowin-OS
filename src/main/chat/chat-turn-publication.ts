@@ -16,6 +16,7 @@ import {
   type PreuvesDePublication,
   type TravailEnAttente
 } from '../verify/controles-de-publication'
+import { etapesDeLEnvoi } from '../verify/passages-de-controle'
 import { projetsTouches, type TypageAvantPublication } from '../verify/typage-avant-publication'
 import {
   autoCloseBranch,
@@ -98,6 +99,8 @@ export interface ControlesDuTour {
   refusLocal?: () => string | undefined
   reprise?: TravailEnAttente
   attendre?: (travail: TravailEnAttente) => void
+  /** Où noter la durée des contrôles et retrouver un vert déjà obtenu ; absent = ni l'un ni l'autre. */
+  journalDesPassages?: string
   /**
    * Rejoue les tests des fichiers que le tour va publier, AVANT le commit, dans `racine` : une copie
    * propre de CE QUI PART (dernier commit + ces seuls fichiers), jamais l'arbre partagé — voir
@@ -829,14 +832,14 @@ async function publierFichiersAttribues(
 ): Promise<AutoCloseReport> {
   const { conversationId, turnId } = input
   let juge = await etatDuTravail(repo, publier, runGit)
-  let controle = await verifierLeTravail(input, repo, publier, juge.contenu, exclus)
+  let controle = await verifierLeTravail(input, repo, publier, juge.contenu, runGit, exclus)
   if (controle.blocage) return controle.blocage
   let actuel = await etatDuTravail(repo, publier, runGit)
   // Les contrôles durent des minutes : un autre fil a pu commiter. Le même travail est rejugé sur la
   // nouvelle tête, une fois.
   if (actuel.contenu === juge.contenu && actuel.tete !== juge.tete) {
     juge = actuel
-    controle = await verifierLeTravail(input, repo, publier, juge.contenu, exclus)
+    controle = await verifierLeTravail(input, repo, publier, juge.contenu, runGit, exclus)
     if (controle.blocage) return controle.blocage
     actuel = await etatDuTravail(repo, publier, runGit)
   }
@@ -943,10 +946,12 @@ export function controleDeLaFusion(
       fichiers,
       // `source` est le contenu de la copie ; `arbre`, sa fusion, change dès qu'un autre fil entre.
       JSON.stringify([copie, source]),
+      git,
       [],
       ouvrir,
       () => undefined,
-      copie
+      copie,
+      async () => arbre
     )
     blocage = controle.blocage
     const refus = input.refusDePublication?.()
@@ -973,10 +978,13 @@ async function verifierLeTravail(
   repo: string,
   fichiers: string[],
   empreinte: string,
+  git: GitRunner,
   exclus: Exclusion[] = [],
   ouvrirCopie = input.ouvrirCopie,
   appliquer?: typeof appliquerLeTour,
-  copie?: string
+  copie?: string,
+  /** Identifie exactement ce qui part ; défaut : les fichiers du tour tels qu'ils sont dans `repo`. */
+  contenu?: () => Promise<string>
 ): Promise<Partial<PreuvesDePublication> & { blocage?: AutoCloseReport }> {
   const refus = input.refusDePublication?.()
   if (refus) return { blocage: rapportDeRefus(input, refus) }
@@ -994,7 +1002,17 @@ async function verifierLeTravail(
     async () =>
       input.verifierAvantPublication
         ? verifierCeQuiPart(repo, fichiers, input.verifierAvantPublication, ouvrirCopie, appliquer)
-        : undefined
+        : undefined,
+    input.journalDesPassages
+      ? etapesDeLEnvoi({
+          journal: input.journalDesPassages,
+          fil: input.conversationId,
+          depot: repo,
+          contenu: contenu ?? (async () => (await etatDuTravail(repo, fichiers, git)).contenu),
+          fichiers,
+          git
+        })
+      : undefined
   )
   if (!preuves.refus) return preuves
   const { typage, verification, manque } = preuves

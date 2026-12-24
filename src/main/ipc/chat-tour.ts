@@ -37,7 +37,9 @@ import { photographierLeCode } from '../git/photo-du-code'
 import { cleDuProjet } from '../git/file-par-projet'
 import { inscrireCopieALaDemande } from '../copies/copie-a-la-demande-app'
 import { engagerLEnvoi } from '../copies/copie-de-tache'
+import { join } from 'node:path'
 import { ensureAutowinAppData } from '../app/app-data'
+import { JOURNAL_DES_PASSAGES } from '../verify/passages-de-controle'
 import { branchesARattacher } from '../store/conversations'
 import type { DossierDuTourDuChat } from './chat-dossier-du-tour'
 import type {
@@ -395,6 +397,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
                   .inFlightConversations()
                   .filter((id) => id !== conversationId)
                   .map((id) => dossierDuTour(id)),
+              journalDesPassages: join(ensureAutowinAppData(), JOURNAL_DES_PASSAGES),
               // Les tests des fichiers du tour sont rejoués AVANT de pousser : `b6d2a3fc`
               // a été poussé sans test et a laissé main rouge 20 h (mesuré le 2026-10-01).
               verifierAvantPublication: (repo, fichiers) =>

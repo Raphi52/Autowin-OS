@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { execFileHorsFil, type ErreurHorsFil } from '../gel/execution-hors-fil'
 import { appliquerLeTour, ouvrirCopieDeBase, type CopieDeBase } from '../git/comparaison-a-la-base'
+import { chronometrer } from './passages-de-controle'
 
 /**
  * LE TYPAGE DE CE QUI PART, PAS CELUI DE L'ARBRE PARTAGÉ (2026-10-15).
@@ -226,7 +227,9 @@ export async function typerCeQuiPart(entree: {
     ;(entree.appliquer ?? appliquerLeTour)(entree.repo, copie.chemin, entree.fichiers)
     const rouges = new Map<ProjetTypage, string[]>()
     for (const projet of projets) {
-      const mesure = await entree.typer(copie.chemin, projet)
+      const mesure = await chronometrer(`typage ${projet}`, () =>
+        entree.typer(copie.chemin, projet)
+      )
       if (!mesure.lancee || mesure.exitCode === null) return nonVerifie(projet, mesure, 'avec le tour')
       if (mesure.exitCode === 0) continue
       const erreurs = erreursDeTypage(mesure.sortie)
@@ -242,7 +245,9 @@ export async function typerCeQuiPart(entree: {
     const commandes: string[] = []
     let dejaRouges = 0
     for (const [projet, apres] of rouges) {
-      const base = await entree.typer(copie.chemin, projet)
+      const base = await chronometrer(`typage ${projet}, base seule`, () =>
+        entree.typer(copie.chemin, projet)
+      )
       if (!base.lancee || base.exitCode === null) return nonVerifie(projet, base, 'au dernier commit')
       const avant = base.exitCode === 0 ? [] : erreursDeTypage(base.sortie)
       const propres = nouvellesErreurs(apres, avant)

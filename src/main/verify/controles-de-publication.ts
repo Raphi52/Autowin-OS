@@ -3,6 +3,7 @@ import { lstat, readFile, readlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { formeDuChemin } from '../fichiers/meme-chemin'
 import type { GitRunner, VerificationAvantPublication } from '../runs/run-autoclose'
+import { sansJournal, type PasserUneEtape } from './passages-de-controle'
 import { projetsTouches, type TypageAvantPublication } from './typage-avant-publication'
 
 type Indisponible = Extract<VerificationAvantPublication, { statut: 'non-verifie' }>
@@ -119,10 +120,14 @@ export async function controlerAvantPublication(
   repo: string,
   fichiers: readonly string[],
   typer: () => Promise<TypageAvantPublication | undefined>,
-  verifier: () => Promise<VerificationAvantPublication | undefined>
+  verifier: () => Promise<VerificationAvantPublication | undefined>,
+  /** Chronomètre chaque étape et rend un vert déjà obtenu sur exactement le même travail. */
+  passer: PasserUneEtape = sansJournal
 ): Promise<PreuvesDePublication> {
   const projets = projetsTouches(fichiers)
-  const typage = await mesurer('Typage', typer)
+  const { resultat: typage, reutilise: typageReutilise } = await passer('typage', () =>
+    mesurer('Typage', typer)
+  )
   if (typage.statut === 'echec') {
     return {
       typage,
@@ -137,8 +142,11 @@ export async function controlerAvantPublication(
     }
   if (projets.some((p) => typage.statut !== 'vert' || !typage.projets.includes(p)))
     return { typage, manque: 'typage', refus: 'Typage incomplet pour ' + projets.join(', ') }
-  if (typage.statut === 'vert') reprisesDePublication.disponible(repo, 'typage')
-  const verification = await mesurer('Tests', verifier)
+  // Un vert réutilisé ne dit pas que l'outil répond de nouveau : il ne réveille personne.
+  if (typage.statut === 'vert' && !typageReutilise) reprisesDePublication.disponible(repo, 'typage')
+  const { resultat: verification, reutilise: testsReutilises } = await passer('tests', () =>
+    mesurer('Tests', verifier)
+  )
   const bilan = { typage, verification }
   if (verification.statut === 'echec')
     return {
@@ -166,6 +174,6 @@ export async function controlerAvantPublication(
     !(verification.testsJoues > 0 || verification.suiteDuProjet)
   )
     return { ...bilan, manque: 'tests', refus: 'Aucun test applicable n’a été joué.' }
-  reprisesDePublication.disponible(repo, 'tests')
+  if (!testsReutilises) reprisesDePublication.disponible(repo, 'tests')
   return bilan
 }
