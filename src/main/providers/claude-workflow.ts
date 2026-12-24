@@ -127,7 +127,8 @@ export function intervalleDeLigneMs(ageMs: number): number {
  *
  * Ce n'est pas un délai de plus au hasard : un agent en attente d'un outil se tait (167 s mesurées),
  * et le CLI surveille déjà lui-même ses agents figés (6 tentatives, voir la documentation). Reste à
- * se protéger du CLI lui-même figé. 30 min = trois fois le plafond d'une commande Bash (10 min).
+ * se protéger du CLI lui-même figé. Une commande longue n'y est pas soumise :
+ * son `tool_progress` de 30 s rompt le silence.
  */
 export function silenceMaxChantierMs(env: NodeJS.ProcessEnv = process.env): number {
   const brut = Number(env.AUTOWIN_CHANTIER_SILENCE_MAX_MS)

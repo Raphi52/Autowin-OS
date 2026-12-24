@@ -292,6 +292,29 @@ export function envDelaiOutilsMcp(
 }
 
 /**
+ * DÉLAIS D'UNE COMMANDE DU TERMINAL. Sans réglage, le CLI bascule en arrière-plan toute commande de
+ * plus de 2 min (10 min au plus si l'agent le demande). Mesuré sur 8 jours : 751 bascules, dont 61
+ * commandes arrêtées avant la fin, donc à refaire, et des heures de `sleep` pour guetter les autres.
+ *
+ * 20 min par défaut : au-dessus des 10 min que les agents demandaient déjà. 2 h au plus : la durée
+ * maximale que le CLI donne aussi à une commande de fond. Une commande figée n'est donc rendue à
+ * l'agent qu'après 20 min au lieu de 2 ; elle reste visible, le CLI écrit un `tool_progress` toutes
+ * les 30 s, qui tient aussi le détecteur de silence d'Autowin. Vérifié sur le CLI 2.1.355, pour les
+ * outils Bash et PowerShell. Une valeur déjà posée par l'utilisateur garde le dernier mot.
+ */
+export const DELAI_COMMANDE_DEFAUT_MS = 20 * 60_000
+export const DELAI_COMMANDE_MAX_MS = 2 * 60 * 60_000
+
+export function envDelaisCommandes(env: NodeJS.ProcessEnv): Record<string, string> {
+  return {
+    ...(env.BASH_DEFAULT_TIMEOUT_MS
+      ? {}
+      : { BASH_DEFAULT_TIMEOUT_MS: String(DELAI_COMMANDE_DEFAUT_MS) }),
+    ...(env.BASH_MAX_TIMEOUT_MS ? {} : { BASH_MAX_TIMEOUT_MS: String(DELAI_COMMANDE_MAX_MS) })
+  }
+}
+
+/**
  * FILET ELECTRON DES AGENTS (2026-10-10). Un banc Electron lancé par un agent depuis bash
  * a ouvert, SUR L'ÉCRAN DE L'UTILISATEUR, la boîte « A JavaScript error occurred in the main
  * process » (faute de syntaxe dans le script) et il est resté bloqué dessus. `NODE_OPTIONS` fait
@@ -1099,7 +1122,9 @@ export const FENETRE_COMPACTION_CLI = 300_000
  * du chat : les deux répondent en `-p`, et coûtent +3 211 jetons par appel (13 827 → 17 038).
  *
  * PAS DANS LES TOURS DE RUN : sur 35 journaux de run en 3 jours, aucun `sleep` refusé et aucune tâche
- * de fond restée ouverte. Ce coût se paierait à chaque appel de chaque étape, pour rien de mesuré.
+ * de fond restée ouverte. Ce coût se paierait à chaque appel de chaque étape. Les pauses fixes
+ * relevées depuis se traitent sans lui : la commande finit dans son appel (`envDelaisCommandes`), et
+ * `scripts/attendre-fin.ps1` attend la vraie fin d'un travail lancé ailleurs.
  * Le suivi plus bas ne dépend pas du chemin : les y ajouter tiendrait en une ligne.
  */
 export const OUTILS_ARRIERE_PLAN = 'Monitor,TaskStop'
@@ -2332,6 +2357,8 @@ export class ClaudeCliAdapter implements ProviderAdapter {
           ...envSortieMcpNoeudSkill(argsMcp.mcp.length > 0, process.env),
           // Outil direct (chat ou nœud skill) : pas de coupure à 60 s (voir envDelaiOutilsMcp).
           ...envDelaiOutilsMcp(argsMcp.mcp.length > 0, process.env),
+          // Une commande longue finit dans son appel au lieu de passer en arrière-plan.
+          ...envDelaisCommandes(process.env),
           // Aucun Electron lancé par l'agent n'ouvre sa boîte d'erreur chez l'utilisateur.
           ...envFiletElectronAgent(modAutowin, process.env),
           // Tour de chantier : le CLI ne le tue pas 10 min après son tour (voir `ENV_CHANTIER`).
