@@ -23,6 +23,9 @@
  *  - UNE JONCTION n'est jamais suivie. `supprimerArbre` la retire sans toucher sa cible, là où `rmSync`
  *    peut vider le `node_modules` du dépôt selon la version de Node (pas sous 24.19, mesuré le 30/10 ;
  *    voir `src/main/fichiers/fs-supprimer.ts`).
+ *  - UNE PASSE COUPÉE se reprend : les fichiers partent plusieurs à la fois, `MANIFEST.txt` en dernier
+ *    (`effacer-en-parallele.mjs`). Retiré à son rang alphabétique, il laissait une corbeille entamée
+ *    sans manifeste, que la passe suivante gardait pour toujours.
  *  - LE JOURNAL est écrit AVANT de supprimer : une purge impossible à tracer n'a pas lieu.
  *
  * Usage, depuis le dépôt Autowin (`npx tsx` : `fs-supprimer.ts` s'importe en TypeScript, `node` seul
@@ -36,10 +39,11 @@ import { appendFileSync, lstatSync, mkdirSync, readFileSync, readdirSync } from 
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
-import { supprimerArbre } from '../src/main/fichiers/fs-supprimer.ts'
+import { effacerEnParallele } from './effacer-en-parallele.mjs'
 
 const JOURS_DE_GARDE = 14
 const NOM_DE_LA_RACINE = 'gc-corbeille'
+const MANIFESTE = 'MANIFEST.txt'
 const NOM_DATE = /^(\d{4})-(\d{2})-(\d{2})$/u
 /** Sauvegardes de l'historique des conversations : uniques, et jamais recréées à l'identique. */
 export const NOM_PROTEGE = /^conversations\.json|\.pre-remake$/iu
@@ -85,7 +89,7 @@ function accordDonne(chemin) {
 
 function manifesteValable(corbeille) {
   try {
-    const manifeste = lstatSync(join(corbeille, 'MANIFEST.txt'))
+    const manifeste = lstatSync(join(corbeille, MANIFESTE))
     return manifeste.isFile() && manifeste.size > 0
   } catch {
     return false
@@ -140,7 +144,7 @@ function examiner({ racine, nom, aujourdhui, lireDossier, lireInfos }) {
   const jours = aujourdhui - jour
   if (jours <= JOURS_DE_GARDE) return { rang: 'recente', nom }
   if (!manifesteValable(corbeille))
-    return { rang: 'gardee', nom, motif: 'MANIFEST.txt absent, vide ou pas un fichier' }
+    return { rang: 'gardee', nom, motif: `${MANIFESTE} absent, vide ou pas un fichier` }
   const { octets, fichiers, proteges, illisible } = inventaire(corbeille, lireDossier)
   if (illisible !== undefined)
     return { rang: 'gardee', nom, motif: `dossier illisible : ${illisible}` }
@@ -153,11 +157,11 @@ function examiner({ racine, nom, aujourdhui, lireDossier, lireInfos }) {
  * Une passe. `maintenant`, `supprimer`, `lireDossier` et `lireInfos` n'existent que pour les tests : la
  * ligne de commande ne les expose pas, une date passée en option pourrait tout vieillir d'un coup.
  */
-export function purgerLesCorbeilles({
+export async function purgerLesCorbeilles({
   racine,
   cetteFois = false,
   maintenant = new Date(),
-  supprimer = supprimerArbre,
+  supprimer = (chemin) => effacerEnParallele(chemin, { enDernier: MANIFESTE }),
   lireDossier = readdirSync,
   lireInfos = lstatSync
 }) {
@@ -221,7 +225,7 @@ export function purgerLesCorbeilles({
       break
     }
     try {
-      supprimer(chemin)
+      await supprimer(chemin)
       bilan.purgees.push(candidate)
     } catch (erreur) {
       bilan.echecs.push({ nom, erreur: erreur.message })
@@ -241,7 +245,7 @@ export function purgerLesCorbeilles({
   return bilan
 }
 
-function principal() {
+async function principal() {
   let options
   try {
     const { values } = parseArgs({
@@ -252,12 +256,12 @@ function principal() {
     console.error(`Option refusée : ${erreur.message}`)
     return 2
   }
-  const bilan = purgerLesCorbeilles(options)
+  const bilan = await purgerLesCorbeilles(options)
   if (bilan.code === 2) console.error(bilan.message)
   else console.log(JSON.stringify(bilan, null, 2))
   return bilan.code
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  process.exitCode = principal()
+  process.exitCode = await principal()
 }

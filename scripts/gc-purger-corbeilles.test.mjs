@@ -1,4 +1,5 @@
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import {
   existsSync,
   lstatSync,
@@ -106,14 +107,14 @@ describe('gc-purger-corbeilles — paramètres', () => {
     expect(JSON.parse(r.sortie).mode).toBe('lecture-seule')
   })
 
-  it('une racine qui est un lien est refusée : on ne purge pas ce qu’elle vise', () => {
+  it('une racine qui est un lien est refusée : on ne purge pas ce qu’elle vise', async () => {
     const cible = mkdtempSync(join(tmpdir(), 'autowin-gc-cible-'))
     mkdirSync(join(cible, VIEILLE))
     writeFileSync(join(cible, VIEILLE, 'MANIFEST.txt'), 'x')
     rmdirSync(racine)
     symlinkSync(cible, racine, 'junction')
     accepter()
-    const bilan = passe()
+    const bilan = await passe()
     expect(bilan.code).toBe(2)
     expect(existsSync(join(cible, VIEILLE))).toBe(true)
   })
@@ -121,18 +122,23 @@ describe('gc-purger-corbeilles — paramètres', () => {
   it.each([
     ['absente', () => rmdirSync(racine)],
     ['vide', () => undefined]
-  ])('corbeille générale %s : « Rien à purger », code 0', (_cas, preparer) => {
+  ])('corbeille générale %s : « Rien à purger », code 0', async (_cas, preparer) => {
     preparer()
     accepter()
-    expect(passe()).toMatchObject({ code: 0, message: 'Rien à purger', purgees: [], aPurger: [] })
+    expect(await passe()).toMatchObject({
+      code: 0,
+      message: 'Rien à purger',
+      purgees: [],
+      aPurger: []
+    })
     expect(lignesDuJournal()).toEqual([])
   })
 })
 
 describe('gc-purger-corbeilles — accord', () => {
-  it('sans accord : la liste et le poids, code 0, rien de supprimé', () => {
+  it('sans accord : la liste et le poids, code 0, rien de supprimé', async () => {
     corbeille(VIEILLE)
-    const bilan = passe()
+    const bilan = await passe()
     expect(bilan).toMatchObject({ code: 0, mode: 'lecture-seule', purgees: [] })
     expect(bilan.aPurger).toMatchObject([{ nom: VIEILLE, jours: 15 }])
     expect(bilan.aPurger[0].octets).toBeGreaterThan(0)
@@ -148,28 +154,28 @@ describe('gc-purger-corbeilles — accord', () => {
     ['nul', 'null'],
     ['JSON cassé', '{ enabled'],
     ['vide', '']
-  ])('accord illisible ou mal typé (%s) : traité comme absent', (_cas, contenu) => {
+  ])('accord illisible ou mal typé (%s) : traité comme absent', async (_cas, contenu) => {
     corbeille(VIEILLE)
     writeFileSync(accord, contenu)
-    expect(passe()).toMatchObject({ code: 0, mode: 'lecture-seule' })
+    expect(await passe()).toMatchObject({ code: 0, mode: 'lecture-seule' })
     expect(existsSync(join(racine, VIEILLE))).toBe(true)
   })
 
-  it('le jumeau : un accord écrit avec un BOM reste un accord', () => {
+  it('le jumeau : un accord écrit avec un BOM reste un accord', async () => {
     corbeille(VIEILLE)
     writeFileSync(accord, '\uFEFF{"enabled":true}')
-    expect(passe()).toMatchObject({ code: 0, mode: 'purge' })
+    expect(await passe()).toMatchObject({ code: 0, mode: 'purge' })
     expect(existsSync(join(racine, VIEILLE))).toBe(false)
   })
 
-  it('un accord retiré ne vaut plus pour la passe suivante', () => {
+  it('un accord retiré ne vaut plus pour la passe suivante', async () => {
     corbeille('2026-10-14')
     accepter()
-    passe()
+    await passe()
     expect(existsSync(join(racine, '2026-10-14'))).toBe(false)
     corbeille(VIEILLE)
     unlinkSync(accord)
-    expect(passe()).toMatchObject({ mode: 'lecture-seule', purgees: [] })
+    expect(await passe()).toMatchObject({ mode: 'lecture-seule', purgees: [] })
     expect(existsSync(join(racine, VIEILLE))).toBe(true)
   })
 })
@@ -209,12 +215,12 @@ describe('gc-purger-corbeilles — une seule fois', () => {
     expect(existsSync(join(racine, '2024-01-02'))).toBe(true)
   })
 
-  it('elle garde les mêmes contrôles : âge, sauvegardes et manifeste ne se contournent pas', () => {
+  it('elle garde les mêmes contrôles : âge, sauvegardes et manifeste ne se contournent pas', async () => {
     corbeille('2026-10-16')
     corbeille('2026-10-14', { fichiers: { 'conversations.json.pre-remake': 'histoire' } })
     corbeille('2026-10-13', { manifeste: null })
     corbeille(VIEILLE)
-    const bilan = passe({ cetteFois: true })
+    const bilan = await passe({ cetteFois: true })
     expect(bilan.purgees.map((p) => p.nom)).toEqual([VIEILLE])
     expect(bilan.gardees.map((g) => g.nom)).toEqual(['2026-10-13', '2026-10-14'])
     expect(bilan.recentes).toEqual(['2026-10-16'])
@@ -244,10 +250,10 @@ describe('gc-purger-corbeilles — âge', () => {
     ['date future', '2026-11-02'],
     ['du jour', '2026-10-30'],
     ['de 14 jours pile, malgré le changement d’heure du 25/10', '2026-10-16']
-  ])('gardée : %s', (_cas, nom) => {
+  ])('gardée : %s', async (_cas, nom) => {
     corbeille(nom)
     accepter()
-    const bilan = passe()
+    const bilan = await passe()
     expect(bilan.purgees).toEqual([])
     expect(bilan.recentes).toContain(nom)
     expect(existsSync(join(racine, nom))).toBe(true)
@@ -256,26 +262,26 @@ describe('gc-purger-corbeilles — âge', () => {
   it.each([
     ['de 15 jours', VIEILLE],
     ['très ancienne', '2024-01-01']
-  ])('purgée : %s', (_cas, nom) => {
+  ])('purgée : %s', async (_cas, nom) => {
     corbeille(nom)
     accepter()
-    expect(passe().purgees.map((p) => p.nom)).toEqual([nom])
+    expect((await passe()).purgees.map((p) => p.nom)).toEqual([nom])
     expect(existsSync(join(racine, nom))).toBe(false)
   })
 
-  it('la corbeille de 14 jours pile part le lendemain', () => {
+  it('la corbeille de 14 jours pile part le lendemain', async () => {
     corbeille('2026-10-16')
     accepter()
-    passe()
-    passe({ maintenant: new Date(2026, 9, 31, 8, 0, 0) })
+    await passe()
+    await passe({ maintenant: new Date(2026, 9, 31, 8, 0, 0) })
     expect(existsSync(join(racine, '2026-10-16'))).toBe(false)
   })
 })
 
 describe('gc-purger-corbeilles — ce qui n’est pas une corbeille sûre est gardé et signalé', () => {
-  const gardee = (nom) => {
+  const gardee = async (nom) => {
     accepter()
-    const bilan = passe()
+    const bilan = await passe()
     expect(bilan.purgees).toEqual([])
     expect(bilan.gardees.map((g) => g.nom)).toEqual([nom])
     return bilan.gardees[0].motif
@@ -283,40 +289,40 @@ describe('gc-purger-corbeilles — ce qui n’est pas une corbeille sûre est ga
 
   it.each([['vieux'], ['2026-02-30'], ['2026-13-01'], ['26-10-01'], ['2026-10-15-bis']])(
     'nom sans date valable : %s',
-    (nom) => {
+    async (nom) => {
       corbeille(nom)
-      expect(gardee(nom)).toMatch(/nom/iu)
+      expect(await gardee(nom)).toMatch(/nom/iu)
       expect(existsSync(join(racine, nom))).toBe(true)
     }
   )
 
-  it('une entrée datée qui est un fichier', () => {
+  it('une entrée datée qui est un fichier', async () => {
     writeFileSync(join(racine, VIEILLE), 'x')
-    expect(gardee(VIEILLE)).toMatch(/dossier/iu)
+    expect(await gardee(VIEILLE)).toMatch(/dossier/iu)
     expect(existsSync(join(racine, VIEILLE))).toBe(true)
   })
 
-  it('une entrée datée qui est une jonction : elle reste, et sa cible n’est pas lue', () => {
+  it('une entrée datée qui est une jonction : elle reste, et sa cible n’est pas lue', async () => {
     const cible = mkdtempSync(join(tmpdir(), 'autowin-gc-cible-'))
     writeFileSync(join(cible, 'precieux.txt'), 'garde-moi')
     symlinkSync(cible, join(racine, VIEILLE), 'junction')
-    expect(gardee(VIEILLE)).toMatch(/dossier/iu)
+    expect(await gardee(VIEILLE)).toMatch(/dossier/iu)
     expect(readFileSync(join(cible, 'precieux.txt'), 'utf8')).toBe('garde-moi')
   })
 
   it.each([
     ['absent', null],
     ['vide', '']
-  ])('manifeste %s', (_cas, manifeste) => {
+  ])('manifeste %s', async (_cas, manifeste) => {
     corbeille(VIEILLE, { manifeste })
-    expect(gardee(VIEILLE)).toMatch(/MANIFEST/u)
+    expect(await gardee(VIEILLE)).toMatch(/MANIFEST/u)
     expect(existsSync(join(racine, VIEILLE))).toBe(true)
   })
 
-  it('un MANIFEST.txt qui n’est pas un vrai fichier', () => {
+  it('un MANIFEST.txt qui n’est pas un vrai fichier', async () => {
     corbeille(VIEILLE, { manifeste: null })
     mkdirSync(join(racine, VIEILLE, 'MANIFEST.txt'))
-    expect(gardee(VIEILLE)).toMatch(/MANIFEST/u)
+    expect(await gardee(VIEILLE)).toMatch(/MANIFEST/u)
   })
 
   it.each([
@@ -325,18 +331,18 @@ describe('gc-purger-corbeilles — ce qui n’est pas une corbeille sûre est ga
     ['sauvegarde profonde', 'a/b/c/d/e/f/g/conversations.json.avant-archive-2026-10-14'],
     ['autre fichier .pre-remake', 'autowin-os/reglages.json.pre-remake'],
     ['casse différente', 'autowin-os/CONVERSATIONS.JSON.PRE-REMAKE']
-  ])('sauvegarde de conversations : %s', (_cas, chemin) => {
+  ])('sauvegarde de conversations : %s', async (_cas, chemin) => {
     corbeille(VIEILLE, { fichiers: { [chemin]: 'histoire' } })
-    expect(gardee(VIEILLE)).toMatch(/conversations|pre-remake/iu)
+    expect(await gardee(VIEILLE)).toMatch(/conversations|pre-remake/iu)
     expect(existsSync(join(racine, VIEILLE, chemin))).toBe(true)
   })
 
-  it('un dossier au nom protégé compte aussi', () => {
+  it('un dossier au nom protégé compte aussi', async () => {
     corbeille(VIEILLE, { fichiers: { 'conversations.json.archive/conv-1.json': '{}' } })
-    expect(gardee(VIEILLE)).toMatch(/conversations\.json\.archive/u)
+    expect(await gardee(VIEILLE)).toMatch(/conversations\.json\.archive/u)
   })
 
-  it('la vraie corbeille du 29/10 est gardée, et les deux fichiers sont nommés', () => {
+  it('la vraie corbeille du 29/10 est gardée, et les deux fichiers sont nommés', async () => {
     corbeille(VIEILLE, {
       fichiers: {
         'autowin-os/prompt-observability/conv-914.jsonl': 'journal',
@@ -344,12 +350,12 @@ describe('gc-purger-corbeilles — ce qui n’est pas une corbeille sûre est ga
         'autowin-os/conversations.json.journal.jsonl.avant-archive-2026-10-14': 'sauvegarde'
       }
     })
-    const motif = gardee(VIEILLE)
+    const motif = await gardee(VIEILLE)
     expect(motif).toContain('conversations.json.avant-archive-2026-10-14')
     expect(motif).toContain('conversations.json.journal.jsonl.avant-archive-2026-10-14')
   })
 
-  it('le jumeau : un nom voisin ne protège rien', () => {
+  it('le jumeau : un nom voisin ne protège rien', async () => {
     corbeille(VIEILLE, {
       fichiers: {
         'autowin-os/conversations-liste.txt': 'x',
@@ -359,14 +365,14 @@ describe('gc-purger-corbeilles — ce qui n’est pas une corbeille sûre est ga
       }
     })
     accepter()
-    expect(passe().purgees.map((p) => p.nom)).toEqual([VIEILLE])
+    expect((await passe()).purgees.map((p) => p.nom)).toEqual([VIEILLE])
   })
 
-  it('un sous-dossier illisible : pas de preuve, pas de purge', () => {
+  it('un sous-dossier illisible : pas de preuve, pas de purge', async () => {
     const dossier = corbeille(VIEILLE, { fichiers: { 'sous/fichier.txt': 'x' } })
     accepter()
     const sous = join(dossier, 'sous')
-    const bilan = passe({
+    const bilan = await passe({
       lireDossier: (chemin, options) => {
         if (chemin === sous) throw new Error('EACCES')
         return readdirSync(chemin, options)
@@ -379,7 +385,7 @@ describe('gc-purger-corbeilles — ce qui n’est pas une corbeille sûre est ga
 })
 
 describe('gc-purger-corbeilles — suppression', () => {
-  it('une jonction à l’intérieur est retirée, et sa cible reste intacte', () => {
+  it('une jonction à l’intérieur est retirée, et sa cible reste intacte', async () => {
     const cible = mkdtempSync(join(tmpdir(), 'autowin-gc-cible-'))
     writeFileSync(join(cible, 'module.js'), 'precieux')
     // Un nom protégé DANS la cible : si le parcours suivait le lien, la corbeille serait gardée.
@@ -387,7 +393,7 @@ describe('gc-purger-corbeilles — suppression', () => {
     const dossier = corbeille(VIEILLE)
     symlinkSync(cible, join(dossier, 'node_modules'), 'junction')
     accepter()
-    expect(passe().purgees.map((p) => p.nom)).toEqual([VIEILLE])
+    expect((await passe()).purgees.map((p) => p.nom)).toEqual([VIEILLE])
     expect(existsSync(dossier)).toBe(false)
     expect(readFileSync(join(cible, 'module.js'), 'utf8')).toBe('precieux')
   })
@@ -410,38 +416,38 @@ describe('gc-purger-corbeilles — suppression', () => {
     expect(existsSync(join(dossier, 'MANIFEST.txt'))).toBe(true)
   })
 
-  it('aucun plafond de poids : une corbeille énorme passe par les mêmes contrôles', () => {
+  it('aucun plafond de poids : une corbeille énorme passe par les mêmes contrôles', async () => {
     const dossier = corbeille(VIEILLE)
     const gros = join(dossier, 'gros.bin')
     writeFileSync(gros, '')
     truncateSync(gros, 200 * 1024 * 1024)
     accepter()
-    const [purgee] = passe().purgees
+    const [purgee] = (await passe()).purgees
     expect(purgee.octets).toBeGreaterThanOrEqual(200 * 1024 * 1024)
     expect(existsSync(dossier)).toBe(false)
   })
 
-  it('chaque purge laisse une ligne, et un second lancement n’en ajoute aucune', () => {
+  it('chaque purge laisse une ligne, et un second lancement n’en ajoute aucune', async () => {
     corbeille('2026-10-14')
     corbeille(VIEILLE)
     accepter()
-    expect(passe().code).toBe(0)
+    expect((await passe()).code).toBe(0)
     expect(lignesDuJournal()).toMatchObject([
       { corbeille: '2026-10-14', jours: 16, geste: 'purge' },
       { corbeille: VIEILLE, jours: 15, geste: 'purge' }
     ])
     expect(lignesDuJournal()[0].quand).toBe(MAINTENANT.toISOString())
     expect(lignesDuJournal()[0].fichiers).toBe(2)
-    expect(passe()).toMatchObject({ code: 0, message: 'Rien à purger', purgees: [] })
+    expect(await passe()).toMatchObject({ code: 0, message: 'Rien à purger', purgees: [] })
     expect(lignesDuJournal()).toHaveLength(2)
   })
 
-  it('un fichier verrouillé : les suivantes sont tentées, le reste demeure, code 1', () => {
+  it('un fichier verrouillé : les suivantes sont tentées, le reste demeure, code 1', async () => {
     corbeille('2026-10-13')
     const bloquee = corbeille('2026-10-14')
     corbeille(VIEILLE)
     accepter()
-    const bilan = passe({
+    const bilan = await passe({
       supprimer: (chemin) => {
         if (chemin === bloquee) throw new Error('EBUSY: fichier verrouillé')
         supprimerArbre(chemin)
@@ -460,12 +466,55 @@ describe('gc-purger-corbeilles — suppression', () => {
     ])
   })
 
-  it('un journal impossible à écrire : rien n’est supprimé, code 1', () => {
+  /*
+   * UNE PURGE ARRÊTÉE EN ROUTE SE REPREND : retiré à son rang alphabétique, le manifeste partait avant
+   * `occupe`, et la passe suivante gardait la corbeille entamée pour « MANIFEST.txt absent ».
+   */
+  it.runIf(process.platform === 'win32')(
+    'un dossier occupé : le manifeste reste, et la passe suivante finit la purge',
+    async () => {
+      const dossier = corbeille(VIEILLE, { fichiers: { 'occupe/a.txt': 'x', 'z.txt': 'x' } })
+      accepter()
+      // Windows refuse de retirer le dossier courant d'un processus vivant.
+      const occupant = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], {
+        cwd: join(dossier, 'occupe'),
+        stdio: 'ignore'
+      })
+      await once(occupant, 'spawn')
+      try {
+        const bilan = await passe()
+        expect(bilan).toMatchObject({ code: 1, purgees: [], echecs: [{ nom: VIEILLE }] })
+        expect(bilan.echecs[0].erreur).toContain('occupe')
+      } finally {
+        occupant.kill()
+        await once(occupant, 'exit')
+      }
+      expect(readdirSync(dossier).sort()).toEqual(['MANIFEST.txt', 'occupe'])
+
+      expect(await passe()).toMatchObject({ code: 0, purgees: [{ nom: VIEILLE }], gardees: [] })
+      expect(existsSync(dossier)).toBe(false)
+      expect(lignesDuJournal().map((l) => l.geste)).toEqual(['purge', 'purge-echouee', 'purge'])
+    }
+  )
+
+  it('une grosse corbeille en ligne de commande : tout part, et la sortie reste un JSON pur', () => {
+    const fichiers = Object.fromEntries(
+      Array.from({ length: 100 }, (_, i) => [`d${i % 7}/f${i}.txt`, 'x'])
+    )
+    const dossier = corbeille('2024-01-01', { fichiers })
+    const r = lancer('--racine', racine, '--cette-fois')
+    expect(r.code, r.erreur).toBe(0)
+    expect(r.erreur).toBe('')
+    expect(JSON.parse(r.sortie).purgees).toMatchObject([{ nom: '2024-01-01', fichiers: 102 }])
+    expect(existsSync(dossier)).toBe(false)
+  })
+
+  it('un journal impossible à écrire : rien n’est supprimé, code 1', async () => {
     corbeille('2026-10-14')
     corbeille(VIEILLE)
     accepter()
     mkdirSync(journal)
-    const bilan = passe()
+    const bilan = await passe()
     expect(bilan.code).toBe(1)
     expect(bilan.purgees).toEqual([])
     expect(bilan.echecs[0].erreur).toMatch(/journal/iu)
@@ -478,12 +527,12 @@ describe('gc-purger-corbeilles — suppression', () => {
    * des corbeilles se lit avant leur examen. Le script promet un bilan en JSON : sans lui, le `/gc`
    * ne saurait pas ce qui vient de partir.
    */
-  it('une corbeille disparue pendant la passe : le bilan sort et les suivantes sont traitées', () => {
+  it('une corbeille disparue pendant la passe : le bilan sort et les suivantes sont traitées', async () => {
     const premiere = corbeille('2026-10-13')
     const disparue = corbeille('2026-10-14')
     corbeille(VIEILLE)
     accepter()
-    const bilan = passe({
+    const bilan = await passe({
       supprimer: (chemin) => {
         supprimerArbre(chemin)
         if (chemin === premiere) supprimerArbre(disparue)
@@ -495,11 +544,11 @@ describe('gc-purger-corbeilles — suppression', () => {
     expect(bilan.echecs).toEqual([])
   })
 
-  it('le jumeau : une corbeille présente mais illisible reste gardée et signalée', () => {
+  it('le jumeau : une corbeille présente mais illisible reste gardée et signalée', async () => {
     const illisible = corbeille('2026-10-14')
     corbeille(VIEILLE)
     accepter()
-    const bilan = passe({
+    const bilan = await passe({
       lireInfos: (chemin) => {
         if (chemin === illisible)
           throw Object.assign(new Error('EPERM: accès refusé'), { code: 'EPERM' })
@@ -513,10 +562,10 @@ describe('gc-purger-corbeilles — suppression', () => {
     expect(existsSync(illisible)).toBe(true)
   })
 
-  it('une corbeille générale illisible : code 1 et bilan, jamais une sortie muette', () => {
+  it('une corbeille générale illisible : code 1 et bilan, jamais une sortie muette', async () => {
     corbeille(VIEILLE)
     accepter()
-    const bilan = passe({
+    const bilan = await passe({
       lireDossier: (chemin, options) => {
         if (chemin === racine)
           throw Object.assign(new Error('EPERM: accès refusé'), { code: 'EPERM' })
@@ -528,12 +577,12 @@ describe('gc-purger-corbeilles — suppression', () => {
     expect(existsSync(join(racine, VIEILLE))).toBe(true)
   })
 
-  it('les corbeilles gardées n’empêchent pas de purger les autres', () => {
+  it('les corbeilles gardées n’empêchent pas de purger les autres', async () => {
     corbeille('2026-10-14', { fichiers: { 'conversations.json': 'x' } })
     corbeille(VIEILLE)
     corbeille('2026-10-30')
     accepter()
-    const bilan = passe()
+    const bilan = await passe()
     expect(bilan.code).toBe(0)
     expect(bilan.purgees.map((p) => p.nom)).toEqual([VIEILLE])
     expect(bilan.gardees.map((g) => g.nom)).toEqual(['2026-10-14'])

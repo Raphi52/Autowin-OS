@@ -53,8 +53,8 @@ function lancer(...args) {
 const purge = () => purgerLesCorbeilles({ racine, maintenant: new Date(2026, 10, 22, 8, 0, 0) })
 
 describe('gc-abriter-sauvegardes', () => {
-  it('rend la corbeille purgeable et garde chaque sauvegarde, octet pour octet', () => {
-    expect(purge().gardees[0].motif).toMatch(/sauvegarde à trier/u)
+  it('rend la corbeille purgeable et garde chaque sauvegarde, octet pour octet', async () => {
+    expect((await purge()).gardees[0].motif).toMatch(/sauvegarde à trier/u)
 
     const r = lancer('--corbeille', corbeille, '--vers', sauvegardes)
     expect(r.code, r.erreur).toBe(0)
@@ -85,7 +85,7 @@ describe('gc-abriter-sauvegardes', () => {
     expect(existsSync(join(corbeille, 'C/Temp/real717/capture.png'))).toBe(true)
     expect(existsSync(join(corbeille, 'MANIFEST.txt'))).toBe(true)
 
-    const apres = purge()
+    const apres = await purge()
     expect(apres.gardees).toEqual([])
     expect(apres.aPurger.map((c) => c.nom)).toEqual([JOUR])
   })
