@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConversationStore } from '../store/conversations'
 import { registerConversationsIpc } from './conversations'
@@ -128,4 +129,17 @@ describe('modèles des conversations et des lots', () => {
       })
     }
   )
+
+  it('le lot s’ouvre dans le projet du plan, pas dans celui où le chef est passé', () => {
+    const chef = conversations.create({
+      title: 'Chef',
+      provider: 'claude',
+      projectPath: 'D:/AutreProjet'
+    })
+    const plan = filsDuPlan({ conversations }, { lancerDansConversation: vi.fn() })
+    const duPlan = plan.creerFil(chef.id, 'Lot', 'D:/Chantier')
+    expect(conversations.get(duPlan)?.projectPath).toBe(resolve('D:/Chantier'))
+    const sansPlan = plan.creerFil(chef.id, 'Lot')
+    expect(conversations.get(sansPlan)?.projectPath).toBe(resolve('D:/AutreProjet'))
+  })
 })

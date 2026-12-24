@@ -192,6 +192,12 @@ export interface PlanDeLots {
   id: string
   /** Le fil chef : celui qui a déposé le plan, et le seul que l'utilisateur suit. */
   chef: string
+  /**
+   * Le projet du chef au dépôt du plan : chaque lot s'ouvre LÀ. Le fil chef, lui, change de dossier dès
+   * qu'un message cite un autre dépôt ; un lot ouvert dans ce dossier-là rendait son code au mauvais
+   * projet. Absent : plan déposé avant cette règle, ou chef rangé dans aucun dossier.
+   */
+  dossier?: string
   /** Empreinte du contenu : un même plan déposé deux fois rend le plan existant. */
   cle: string
   titre: string

@@ -58,12 +58,15 @@ export interface PlansEtTaches {
 export function filsDuPlan(
   os: Pick<ContexteIpcChat['os'], 'conversations'>,
   bus: Pick<ContexteIpcChat['bus'], 'lancerDansConversation'>
-): Pick<DepsPlans, 'creerFil' | 'lancer'> {
+): Pick<DepsPlans, 'creerFil' | 'dossierDuFil' | 'lancer'> {
+  // Le dépôt du fil, jamais sa copie : le lot y aurait écrit par-dessus son chef.
+  const dossierDuFil = (fil: string): string | undefined =>
+    dossierDuFilOuvertPar(os.conversations.get(fil))
   return {
-    creerFil: (chef, titre) => {
+    dossierDuFil,
+    creerFil: (chef, titre, dossierDuPlan) => {
       const source = os.conversations.get(chef)
-      // Le dépôt du chef, jamais sa copie : le lot y aurait écrit par-dessus son chef.
-      const dossier = dossierDuFilOuvertPar(source)
+      const dossier = dossierDuPlan ?? dossierDuFil(chef)
       const modeleChoisi = modeleEffectifSousAgents(source)
       return os.conversations.create({
         title: titre,
@@ -231,7 +234,7 @@ export function demarrerLesPlansEtLesTaches(
         jugerPlan(bus, plan.chef, tacheDeJugementDuPlan(plan))
       ),
     ...filsDuPlan(os, bus),
-    // Lot à branche : sa copie git, dans le dépôt du chef, rangée dans les données de l'app.
+    // Lot à branche : sa copie git, dans le dépôt du plan, rangée dans les données de l'app.
     dossierDeBranche: (plan, lot) =>
       join(
         ensureAutowinAppData(appDataRoot),
@@ -239,7 +242,7 @@ export function demarrerLesPlansEtLesTaches(
         nomDuDossierDeBrancheDeLot(plan.id, lot.rang)
       ),
     ouvrirBranche: async (plan, lot, fil, dossier) => {
-      const depot = dossierDuFilOuvertPar(os.conversations.get(plan.chef))
+      const depot = plan.dossier ?? dossierDuFilOuvertPar(os.conversations.get(plan.chef))
       if (!depot) return { ok: false, erreur: 'le fil chef n’est rangé dans aucun dépôt.' }
       if (!lot.branche || !lot.base) return { ok: false, erreur: 'branche ou base absente.' }
       const r = await ouvrirLaBrancheDuLot({
@@ -255,7 +258,7 @@ export function demarrerLesPlansEtLesTaches(
       return { ok: true }
     },
     retirerBranche: async (plan, lot, dossier) => {
-      const depot = dossierDuFilOuvertPar(os.conversations.get(plan.chef))
+      const depot = plan.dossier ?? dossierDuFilOuvertPar(os.conversations.get(plan.chef))
       if (!depot) return `copie du lot ${lot.rang} gardée (${dossier}) : dépôt du chef introuvable.`
       const r = await retirerLaBrancheDuLot({ depot, dossier, runGit: await defaultGitRunner() })
       if (!r.ok) return `copie du lot ${lot.rang} gardée (${dossier}) : ${r.raison}`
@@ -271,8 +274,8 @@ export function demarrerLesPlansEtLesTaches(
     ecrire: (de, a, texte) => bus.ecrireDepuisLeFil(de, a, texte),
     // Les fils qui tiennent les fichiers d'un lot refusé par la base : leurs traces de fichiers
     // (celles de `proprietaire_fichier`), hors fils qui les ont seulement VUS changer.
-    proprietaires: (chef, fichiers) =>
-      readCurrentPathOwners(dossierDuTour(chef), fichiers)
+    proprietaires: (chef, fichiers, dossier) =>
+      readCurrentPathOwners(dossier ?? dossierDuTour(chef), fichiers)
         .flat()
         .filter((p) => !p.vuSeulement)
         .map((p) => p.conversationId),

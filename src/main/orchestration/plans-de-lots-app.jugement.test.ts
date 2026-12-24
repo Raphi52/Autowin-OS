@@ -329,6 +329,8 @@ describe('contrôles automatiques et jugement final du plan', () => {
     expect(b.plan().statut).toBe('termine')
   })
 
+  // Remplacer un fichier créé l'instant d'avant tient 20 à 28 s sous l'antivirus du poste : la limite
+  // du test se place au-delà de l'attente que l'écriture s'accorde (`ecriture-hors-fil.ts`).
   it('réserve sur disque avant l’appel, même pour deux fins simultanées et des doublons', async () => {
     const fichier = join(tmpdir(), `plan-test-${randomUUID()}.json`)
     const lire = (): PlanDeLots => JSON.parse(readFileSync(fichier, 'utf8')).plans[0]
@@ -355,5 +357,5 @@ describe('contrôles automatiques et jugement final du plan', () => {
       await attendreFichier(fichier)
       unlinkSync(fichier)
     }
-  })
+  }, 60_000)
 })

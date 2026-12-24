@@ -1548,3 +1548,73 @@ describe('CoordinateurDesPlans — lots sur le même dossier', () => {
     expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100'])
   })
 })
+
+/*
+ * Un message qui cite un autre dépôt range le fil chef dans ce dépôt (`alignerDossierSurLaDemande`).
+ * Les lots suivants s'ouvraient alors dans ce projet, et leur code n'entrait jamais dans le bon main.
+ */
+describe('CoordinateurDesPlans — le projet du plan ne suit pas le chef', () => {
+  const CHANTIER = 'D:/Chantier'
+  const AUTRE = 'D:/AutreProjet'
+  const suivi = {
+    titre: 'Suite',
+    lots: [1, 2].map((n) => ({
+      titre: `Étape ${n}`,
+      demande: `/build étape ${n}`,
+      critere: 'le résultat se constate et ses tests passent',
+      fichiers: [`src/etape-${n}.ts`],
+      ...(n > 1 ? { apres: [n - 1] } : {})
+    }))
+  }
+  const bancRange = (
+    contenu?: string
+  ): { b: Banc; dossiers: Map<string, string>; ouverts: Array<string | undefined> } => {
+    const dossiers = new Map([['conv-1', CHANTIER]])
+    const ouverts: Array<string | undefined> = []
+    let prochain = 100
+    const b: Banc = banc({
+      contenu,
+      extra: {
+        dossierDuFil: (fil) => dossiers.get(fil),
+        creerFil: (chef, _titre, dossier) => {
+          const fil = `conv-${prochain++}`
+          b.fils.add(fil)
+          ouverts.push(dossier)
+          dossiers.set(fil, dossier ?? dossiers.get(chef) ?? '')
+          return fil
+        }
+      }
+    })
+    return { b, dossiers, ouverts }
+  }
+
+  it('un lot lancé après la bascule du chef s’ouvre dans le projet du dépôt du plan', async () => {
+    const { b, dossiers, ouverts } = bancRange()
+    await b.coord.outil('conv-1', { plan: suivi })
+    dossiers.set('conv-1', AUTRE)
+    await b.coord.surFinDeTour('conv-100', { ok: true, orchestrationReussie: true })
+    expect(ouverts).toEqual([CHANTIER, CHANTIER])
+  })
+
+  it('un plan déposé avant cette règle suit le projet de son premier lot ouvert', async () => {
+    const premier = bancRange()
+    await premier.b.coord.outil('conv-1', { plan: suivi })
+    const ancien = JSON.parse(premier.b.stockage.contenu)
+    delete ancien.plans[0].dossier
+    ancien.plans[0].lots[0].etat = 'a-recevoir'
+    const { b, dossiers, ouverts } = bancRange(JSON.stringify(ancien))
+    b.fils.add('conv-100')
+    dossiers.set('conv-100', CHANTIER)
+    dossiers.set('conv-1', AUTRE)
+    await recevoir(b, 1)
+    expect(ouverts).toEqual([CHANTIER])
+  })
+
+  it('un plan importé d’un autre poste prend le projet de son chef d’ici', async () => {
+    const premier = bancRange()
+    await premier.b.coord.outil('conv-1', { plan: suivi })
+    const recu = { ...premier.b.coord.plans()[0], dossier: 'E:/PosteDUnCollegue' }
+    const { b } = bancRange()
+    expect(b.coord.importer(recu).dossier).toBe(CHANTIER)
+  })
+})

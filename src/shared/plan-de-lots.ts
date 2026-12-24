@@ -472,11 +472,18 @@ export function empreintePlan(plan: PlanLu): string {
 
 export function creerPlan(
   lu: PlanLu,
-  opts: { id: string; chef: string; maintenant: number; avertissements?: string[] }
+  opts: {
+    id: string
+    chef: string
+    maintenant: number
+    avertissements?: string[]
+    dossier?: string
+  }
 ): PlanDeLots {
   return {
     id: opts.id,
     chef: opts.chef,
+    ...(opts.dossier ? { dossier: opts.dossier } : {}),
     cle: empreintePlan(lu),
     titre: lu.titre,
     parallele: lu.parallele,

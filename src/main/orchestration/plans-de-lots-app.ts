@@ -78,7 +78,7 @@ export { tableauTexte } from '../../shared/plan-de-lots-messages'
  * Le fil chef dépose un plan (`plan_de_lots`), qui part aussitôt (plus de clic
  * d'accord ; « Lancer le plan » ne reste que pour un plan déposé avant ce changement). Ensuite
  * l'app, et non l'agent :
- *  - ouvre un fil par lot dans le dossier du chef et y lance la demande (tous les lots prêts ensemble) ;
+ *  - ouvre un fil par lot dans le projet du plan et y lance la demande (tous les lots prêts ensemble) ;
  *  - à la fin du tour d'un fil enfant (`surFinDeTour`, branché dans index.ts AUTOUR du tour compté
  *    par `trackPreparation`, sinon le chef passerait pour occupé), note le lot, écrit au chef un
  *    compte rendu dans le journal des messages entre fils (expéditeur : le fil enfant), lance le
@@ -99,8 +99,13 @@ const PLANS_GARDES = 50
 export interface DepsPlans {
   /** Seul cet avis peut terminer le plan. Sans juge, le chef est prévenu. */
   jugerPlan?: (plan: PlanDeLots) => Promise<{ ok: boolean; detail: string }>
-  /** Crée un fil enfant dans le dossier du chef ; rend son identifiant. Lève en cas d'échec. */
-  creerFil: (chef: string, titre: string) => string
+  /**
+   * Crée un fil enfant dans `dossier`, le projet du plan (absent : le dossier du chef) ; rend son
+   * identifiant. Lève en cas d'échec.
+   */
+  creerFil: (chef: string, titre: string, dossier?: string) => string
+  /** Le dépôt où un fil est rangé, jamais sa copie de travail. */
+  dossierDuFil?: (fil: string) => string | undefined
   /**
    * Lots à branche (`shared/branche-de-lot.ts`) : le dossier de leur copie, son ouverture (qui y range
    * le fil du lot) et son retrait à la validation. Absents : un lot à branche échoue à son lancement.
@@ -128,10 +133,10 @@ export interface DepsPlans {
   /** Écrit au fil `a` comme le fil `de` (journal des messages entre fils). Lève sur refus. */
   ecrire: (de: string, a: string, texte: string) => void
   /**
-   * Les fils qui ont écrit ces fichiers et ne les ont pas commités, dans le dossier du chef (traces
-   * de fichiers des fils). Absent : aucune demande de commit ne part.
+   * Les fils qui ont écrit ces fichiers et ne les ont pas commités, dans `dossier`, le projet du plan
+   * (absent : le dossier du chef ; traces de fichiers des fils). Absent : aucune demande de commit ne part.
    */
-  proprietaires?: (chef: string, fichiers: readonly string[]) => readonly string[]
+  proprietaires?: (chef: string, fichiers: readonly string[], dossier?: string) => readonly string[]
   /**
    * Envoie un ORDRE au fil `a` comme le fil `de` — même voie que `ecrire_a_un_fil` nature
    * « ordre » : un fil inactif reçoit un tour, un fil occupé le lit à son prochain outil. Lève sur refus.
@@ -357,7 +362,12 @@ export class CoordinateurDesPlans {
     if (!this.#deps.existe(plan.chef))
       throw new Error(`fil chef ${plan.chef} absent : plan non importé.`)
     if (this.#plan(plan.id)) throw new Error(`le plan ${plan.id} existe déjà sur ce poste.`)
-    const pose = this.#poser({ ...plan, parallele: paralleleRelu(plan.parallele) })
+    // Le projet noté est un chemin de l'autre poste : ici, c'est celui où le chef vient d'être rangé.
+    const pose = this.#poser({
+      ...plan,
+      parallele: paralleleRelu(plan.parallele),
+      dossier: this.#deps.dossierDuFil?.(plan.chef)
+    })
     for (const lot of pose.lots)
       if (lot.etat === 'a-recevoir') this.#noterAttente(pose.chef, pose.id, lot.rang)
     return pose
@@ -408,7 +418,8 @@ export class CoordinateurDesPlans {
         id: `plan-${this.#deps.nouvelId?.() ?? randomUUID().slice(0, 8)}`,
         chef,
         maintenant: this.#maintenant(),
-        avertissements: lecture.avertissements
+        avertissements: lecture.avertissements,
+        dossier: this.#deps.dossierDuFil?.(chef)
       })
     )
     return {
@@ -889,7 +900,8 @@ export class CoordinateurDesPlans {
     if (!this.#deps.proprietaires || !this.#deps.ordonner || !lot.fil) return
     let fils: string[]
     try {
-      fils = [...new Set(this.#deps.proprietaires(plan.chef, fichiers))].filter(
+      const dossier = this.#dossierDuPlan(plan)
+      fils = [...new Set(this.#deps.proprietaires(plan.chef, fichiers, dossier))].filter(
         (f) => f !== lot.fil && this.#deps.existe(f)
       )
     } catch (e) {
@@ -1150,12 +1162,23 @@ export class CoordinateurDesPlans {
     }
   }
 
+  /** Le projet du plan ; un plan d'avant cette note suit celui de son premier lot ouvert sans branche. */
+  #dossierDuPlan(plan: PlanDeLots): string | undefined {
+    if (plan.dossier) return plan.dossier
+    const premier = plan.lots.find((l) => l.fil && !l.branche && this.#deps.existe(l.fil))
+    return premier?.fil ? this.#deps.dossierDuFil?.(premier.fil) : undefined
+  }
+
   #reserverEtLancer(plan: PlanDeLots, lot: LotDuPlan): Promise<void> {
     const { rang } = lot
     let fil = lot.fil && this.#deps.existe(lot.fil) ? lot.fil : undefined
     if (!fil) {
       try {
-        fil = this.#deps.creerFil(plan.chef, `Lot ${rang}/${plan.lots.length} — ${lot.titre}`)
+        fil = this.#deps.creerFil(
+          plan.chef,
+          `Lot ${rang}/${plan.lots.length} — ${lot.titre}`,
+          this.#dossierDuPlan(plan)
+        )
       } catch (e) {
         this.#poser(
           marquerEchec(
