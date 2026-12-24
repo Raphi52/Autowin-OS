@@ -11,7 +11,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { open, readdir, stat } from 'node:fs/promises'
+import { open, readdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { planProviderLogin, spawnLoginTerminal } from './provider-login'
@@ -55,6 +55,8 @@ import { attestIsolatedVerificationEvidence } from './causal-verification-eviden
 import {
   materializeClaudeAttachments,
   NON_INTERACTIVE_ENV,
+  SCRIPT_TESTS_NON_COMPTES,
+  signalDeCauseDuLancement,
   type MaterializedAttachments
 } from './claude'
 import { attacherEvidenceALErreur } from './evidence-portee-par-erreur'
@@ -63,6 +65,7 @@ import { executionEvidencePath } from './execution-evidence-path'
 import { classifyProviderFailure } from './provider-failure-diagnosis'
 import {
   codeDeSortieDuResultatClaude,
+  scriptHookTestsNonComptes,
   testsDeLAppelShell,
   testsDuTerminal
 } from './tests-du-terminal'
@@ -940,14 +943,25 @@ export function optionsMcpAgy(
 
 /**
  * Prépare le dossier temporaire des gardes du tour pour `scripts/garde-agy-tour.mjs` :
- * le script généré par `scriptDesGardesCourant()` et la `reservation.json` du fil.
+ * le script généré par `scriptDesGardesCourant()`, la `reservation.json` du fil, les scripts de tour du
+ * projet, et les alertes que Claude reçoit après un outil : tests non comptés (tour de chat) et
+ * retouches sans cause (agent de run).
  * Une panne d'écriture n'empêche jamais le tour de partir.
  */
 async function armerGardesTourAgy(
-  opts: SendOptions
+  opts: SendOptions,
+  cwd: string | undefined
 ): Promise<{ env: Record<string, string>; nettoyer: () => Promise<void> }> {
   try {
-    const { script, nettoyer } = await preparerGardesTour(opts, 'agy')
+    const { dossier, script, nettoyer } = await preparerGardesTour(opts, 'agy', cwd)
+    if (opts.conversationId?.trim())
+      // Une alerte perdue ne retire pas les protections du tour.
+      await writeFile(
+        join(dossier, SCRIPT_TESTS_NON_COMPTES),
+        scriptHookTestsNonComptes(),
+        'utf8'
+      ).catch((erreur) => console.warn('[gardes] alerte des tests non comptés perdue', erreur))
+    await signalDeCauseDuLancement(dossier, opts.execution)
     return { env: { AUTOWIN_AGY_GARDES_SCRIPT: script }, nettoyer }
   } catch {
     return { env: {}, nettoyer: async () => undefined }
@@ -1144,7 +1158,7 @@ export class AgyAdapter implements ProviderAdapter {
       cwd,
       attenteLongue: true
     })
-    const gardesTour = await armerGardesTourAgy(opts)
+    const gardesTour = await armerGardesTourAgy(opts, cwd)
     const mcp =
       relaisAcp && opts.skillNodeTools
         ? optionsMcpAgy(opts.skillNodeTools, (this.deps.serveursMcp ?? serveursMcpActifs)())

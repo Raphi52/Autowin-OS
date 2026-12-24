@@ -3,9 +3,18 @@ import { writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { surveillerDossier } from '../fichiers/surveiller-dossier'
 import { COMMANDE_VERIFICATION, FICHIER_D_ETAT, memoriserEchecVerification } from './cause-en-cours'
-import { copierGardeDateeDuJour, etatDeCauseDuRun, signalDeCauseDuLancement } from './claude'
+import {
+  copierGardeDateeDuJour,
+  etatDeCauseDuRun,
+  SCRIPT_TESTS_NON_COMPTES,
+  signalDeCauseDuLancement
+} from './claude'
 import { preparerGardesTour } from './gardes-tour'
-import { commandeCodexGardeNpm, SCRIPT_GARDE_ECRITURE } from './hooks-des-cli'
+import {
+  commandeCodexGardeNpm,
+  SCRIPT_GARDE_ECRITURE,
+  SCRIPT_SCRIPTS_DE_TOUR
+} from './hooks-des-cli'
 import { scriptHookTestsNonComptes, testsDuTerminal, type TestLu } from './tests-du-terminal'
 import type { SendOptions } from './types'
 
@@ -117,6 +126,26 @@ function controles(
   return ['-c', `hooks.${evenement}=[${liste.join(',')}]`]
 }
 
+/**
+ * Les scripts de début et de fin de tour du projet. Codex annonce ces deux événements au même format
+ * que Claude Code. Les délais du projet sont tenus par le relais, d'où l'absence de `timeout` ici : le
+ * défaut de Codex (600 s) ne fait que le couvrir.
+ */
+async function controlesDeTour(
+  evenements: string[],
+  dossier: string,
+  scripts: string
+): Promise<string[]> {
+  if (evenements.length === 0) return []
+  const relaisDeTour = join(dossier, SCRIPT_SCRIPTS_DE_TOUR)
+  await copierGardeDateeDuJour(join(scripts, SCRIPT_SCRIPTS_DE_TOUR), relaisDeTour)
+  const commande = JSON.stringify(commandeCodexGardeNpm(relaisDeTour))
+  return evenements.flatMap((evenement) => [
+    '-c',
+    `hooks.${evenement}=[{hooks=[{type="command",command=${commande}}]}]`
+  ])
+}
+
 interface GardesCodex {
   config: string[]
   dossier: string
@@ -128,7 +157,11 @@ interface GardesCodex {
 export async function armerGardesCodex(opts: SendOptions, npm: string): Promise<GardesCodex> {
   const execution = opts.execution
   if (!execution) throw new Error('Contrat d’exécution Codex absent')
-  const { dossier, nettoyer } = await preparerGardesTour(opts, 'codex')
+  const { dossier, scriptsDeTour, nettoyer } = await preparerGardesTour(
+    opts,
+    'codex',
+    execution.cwd
+  )
   const chat = Boolean(opts.conversationId?.trim())
   const lectureSeule = execution.sandbox === 'read-only'
   try {
@@ -142,7 +175,7 @@ export async function armerGardesCodex(opts: SendOptions, npm: string): Promise<
     const config = controles('PreToolUse', ['.*', script])
     const apres: [string, string][] = []
     if (chat) {
-      const tests = join(dossier, 'tests-non-comptes.mjs')
+      const tests = join(dossier, SCRIPT_TESTS_NON_COMPTES)
       await writeFile(tests, scriptHookTestsNonComptes(), 'utf8')
       apres.push(['^Bash$', tests])
     } else if (!lectureSeule) {
@@ -151,6 +184,7 @@ export async function armerGardesCodex(opts: SendOptions, npm: string): Promise<
     }
     if (!lectureSeule) apres.push(['^apply_patch$', script])
     if (apres.length) config.push(...controles('PostToolUse', ...apres))
+    config.push(...(await controlesDeTour(Object.keys(scriptsDeTour), dossier, dirname(npm))))
     // fix-ok: le témoin temporaire disparaissait au nettoyage si aucun correctif ne suivait l’échec.
     const etat = etatDeCauseDuRun(execution) ?? join(dossier, FICHIER_D_ETAT)
     return {

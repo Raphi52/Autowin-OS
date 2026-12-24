@@ -209,7 +209,7 @@ describe('avecAvertissementDesTests — branchement dans les réglages du lancem
   it('`send` ne pose le hook que pour un tour de chat (fil connu par `opts.conversationId`)', () => {
     const source = readFileSync(join(__dirname, 'claude.ts'), 'utf8')
     expect(source).toMatch(
-      /if \(opts\.conversationId\?\.trim\(\)\) \{\s*hookTests = join\(settingsDir, 'tests-non-comptes\.mjs'\)/
+      /if \(opts\.conversationId\?\.trim\(\)\) \{\s*hookTests = join\(settingsDir, SCRIPT_TESTS_NON_COMPTES\)/
     )
     expect(source).toMatch(
       /const reglages = reglagesCliAutowin\(\s*hookGarde,\s*await gardeNpmDuLancement\(settingsDir, modAutowin\)\s*\)[\s\S]*?avecAvertissementDesTests\(reglages, hookTests\)/

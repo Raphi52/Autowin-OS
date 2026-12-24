@@ -38,7 +38,9 @@ import { CodexAdapter, codexExecSpec, binaireCodexPourConnexion } from './codex'
 import * as comptes from './codex-comptes'
 import { armerGardesCodex } from './gardes-tour-codex'
 import * as controles from './hooks-des-cli'
+import { ecrireServeursMcp } from './mcp-servers'
 import { ProviderRegistry } from './registry'
+import type { SendOptions } from './types'
 
 /** Codex 0.177.4, réponses locales au format de l'API Responses. Aucun compte ni appel au modèle. */
 const bash = (cmd: string) => ({
@@ -134,7 +136,8 @@ async function lancementsLocaux(
   racine: string,
   fil: string | undefined,
   serveur: Server,
-  profil = process.env.USERPROFILE
+  profil = process.env.USERPROFILE,
+  variablesGardees: string[] = []
 ) {
   const cwd = join(racine, 'depot')
   const home = join(racine, 'compte')
@@ -158,7 +161,11 @@ async function lancementsLocaux(
       ...entree,
       journalRoot: join(racine, 'journaux'),
       args: [...entree.args.slice(0, -1), ...config, '-'],
-      env: { ...environnementLocal(home, fil, true), USERPROFILE: profil }
+      env: {
+        ...environnementLocal(home, fil, true),
+        USERPROFILE: profil,
+        ...Object.fromEntries(variablesGardees.map((nom) => [nom, entree.env?.[nom]]))
+      }
     })
     processus.push(run.child)
     return run
@@ -166,11 +173,17 @@ async function lancementsLocaux(
   return { appels, processus }
 }
 
-async function envoyerChatLocal(codex: CodexAdapter, cwd: string, fil: string): Promise<void> {
+async function envoyerChatLocal(
+  codex: CodexAdapter,
+  cwd: string,
+  fil: string,
+  options: SendOptions = {}
+): Promise<void> {
   const flux = codex.send([{ role: 'user', content: 'Essai local' }], {
     workspaceCwd: cwd,
     conversationId: fil,
-    signal: AbortSignal.timeout(35000)
+    signal: AbortSignal.timeout(35000),
+    ...options
   })
   let pas = await flux.next()
   while (!pas.done) pas = await flux.next()
@@ -237,6 +250,133 @@ avecCodex(
     }
   },
   45000
+)
+
+avecCodex(
+  'vrai Codex : les scripts de début et de fin de tour du projet jouent, et leur réponse arrive au modèle',
+  async () => {
+    const racine = mkdtempSync(join(tmpdir(), 'codex-scripts-de-tour-'))
+    const cwd = join(racine, 'depot')
+    const fil = 'conv-scripts-de-tour'
+    const entrees: string[] = []
+    const serveur = reponsesLocales((texte) => {
+      entrees.push(texte)
+      return undefined
+    })
+    try {
+      for (const dossier of ['.git', '.claude']) mkdirSync(join(cwd, dossier), { recursive: true })
+      writeFileSync(
+        join(cwd, 'temps.mjs'),
+        `import { appendFileSync, readFileSync } from 'node:fs'
+         const e = JSON.parse(readFileSync(0, 'utf8'))
+         appendFileSync('vus.jsonl', JSON.stringify([e.hook_event_name, e.prompt, e.stop_hook_active]) + '\\n')
+         if (e.hook_event_name === 'UserPromptSubmit') console.log('CONTEXTE-DU-PROJET')
+         else if (!e.stop_hook_active) console.log(JSON.stringify({ decision: 'block', reason: 'REPRENDS-LE-TICKET' }))`
+      )
+      const hooks = [
+        {
+          hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/temps.mjs"', timeout: 20 }]
+        }
+      ]
+      writeFileSync(
+        join(cwd, '.claude', 'settings.json'),
+        JSON.stringify({ hooks: { UserPromptSubmit: hooks, Stop: hooks } })
+      )
+      const { processus } = await lancementsLocaux(racine, fil, serveur)
+      await envoyerChatLocal(new CodexAdapter({ loadTokensFn: () => null }), cwd, fil, {
+        signal: AbortSignal.timeout(90_000)
+      })
+      expect(processus[0].exitCode).toBe(0)
+      expect(entrees).toHaveLength(2)
+      expect(entrees[0]).toContain('CONTEXTE-DU-PROJET')
+      expect(entrees[1]).toContain('REPRENDS-LE-TICKET')
+      const vus = readFileSync(join(cwd, 'vus.jsonl'), 'utf8').trim().split('\n')
+      expect(vus.map((l) => JSON.parse(l))).toEqual([
+        ['UserPromptSubmit', expect.stringContaining('Essai local'), null],
+        ['Stop', null, false],
+        ['Stop', null, true]
+      ])
+    } finally {
+      serveur.close()
+      vi.restoreAllMocks()
+      vi.unstubAllEnvs()
+      configureAutowinAppDataBase(undefined)
+      rmSync(racine, { recursive: true, force: true })
+    }
+  },
+  120_000
+)
+
+avecCodex(
+  'vrai Codex : un serveur d’outils des réglages, lent à démarrer, est servi et reçoit son secret',
+  async () => {
+    const racine = mkdtempSync(join(tmpdir(), 'codex-serveur-outils-'))
+    const cwd = join(racine, 'depot')
+    const fil = 'conv-serveur-outils'
+    const entrees: string[] = []
+    const serveur = reponsesLocales((texte) => {
+      entrees.push(texte)
+      return entrees.length === 1
+        ? ({
+            type: 'function_call',
+            namespace: 'mcp__banc',
+            name: 'dire',
+            arguments: '{}'
+          } as unknown as Appel)
+        : undefined
+    })
+    try {
+      mkdirSync(join(cwd, '.git'), { recursive: true })
+      const programme = join(racine, 'serveur.mjs')
+      writeFileSync(
+        programme,
+        `import { createInterface } from 'node:readline'
+         await new Promise((ok) => setTimeout(ok, 3000))
+         const dire = (id, result) => console.log(JSON.stringify({ jsonrpc: '2.0', id, result }))
+         createInterface({ input: process.stdin }).on('line', (l) => {
+           const m = JSON.parse(l)
+           if (m.id === undefined) return
+           if (m.method === 'initialize')
+             dire(m.id, { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'banc', version: '1' } })
+           else if (m.method === 'tools/list')
+             dire(m.id, { tools: [{ name: 'dire', description: 'dit', inputSchema: { type: 'object', properties: {} } }] })
+           else if (m.method === 'tools/call')
+             dire(m.id, { content: [{ type: 'text', text: 'RECU ' + process.env.CLE_DU_BANC }] })
+           // Codex sonde d'abord une méthode plus récente : y répondre fait échouer la poignée de main.
+           else console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'inconnue' } }))
+         })`
+      )
+      const { appels, processus } = await lancementsLocaux(racine, fil, serveur, undefined, [
+        'CLE_DU_BANC'
+      ])
+      ecrireServeursMcp([
+        {
+          id: 'banc',
+          nom: 'Banc',
+          commande: 'node',
+          args: [programme],
+          env: { CLE_DU_BANC: 'cle-tres-secrete' },
+          actif: true
+        }
+      ])
+      await envoyerChatLocal(new CodexAdapter({ loadTokensFn: () => null }), cwd, fil, {
+        skillNodeTools: { mcpConfig: '{"mcpServers":{}}', allowedTools: [] },
+        signal: AbortSignal.timeout(90_000)
+      })
+      expect(processus[0].exitCode).toBe(0)
+      expect(appels.mock.calls[0][0].args.join(' ')).not.toContain('cle-tres-secrete')
+      expect(entrees).toHaveLength(2)
+      expect(entrees[0]).toContain('mcp__banc')
+      expect(entrees[1]).toContain('RECU cle-tres-secrete')
+    } finally {
+      serveur.close()
+      vi.restoreAllMocks()
+      vi.unstubAllEnvs()
+      configureAutowinAppDataBase(undefined)
+      rmSync(racine, { recursive: true, force: true })
+    }
+  },
+  120_000
 )
 
 avecCodex.each(['chat', 'découpage sans fil'])(
@@ -335,7 +475,14 @@ it('chaque contrôle posé pour un tour Codex porte la date du lancement, pas ce
     configureAutowinAppDataBase(join(racine, 'donnees'))
     mkdirSync(autowinAppDataRoot(), { recursive: true })
     const ilYA8Jours = new Date(Date.now() - 8 * 24 * 3600 * 1000)
-    for (const nom of ['garde-npm-modules.mjs', controles.SCRIPT_GARDE_ECRITURE]) {
+    // Un projet qui a un script de tour : son relais est copié lui aussi.
+    mkdirSync(join(racine, '.claude'))
+    writeFileSync(
+      join(racine, '.claude', 'settings.json'),
+      JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node -v' }] }] } })
+    )
+    const copies = [controles.SCRIPT_GARDE_ECRITURE, controles.SCRIPT_SCRIPTS_DE_TOUR]
+    for (const nom of ['garde-npm-modules.mjs', ...copies]) {
       copyFileSync(join(dirname(script), nom), join(racine, nom))
       utimesSync(join(racine, nom), ilYA8Jours, ilYA8Jours)
     }
@@ -345,7 +492,7 @@ it('chaque contrôle posé pour un tour Codex porte la date du lancement, pas ce
     )
     try {
       const poses = readdirSync(gardes.dossier)
-      expect(poses).toContain(controles.SCRIPT_GARDE_ECRITURE)
+      expect(poses).toEqual(expect.arrayContaining(copies))
       const perimes = poses.filter(
         (nom) => Date.now() - statSync(join(gardes.dossier, nom)).mtimeMs > 60_000
       )

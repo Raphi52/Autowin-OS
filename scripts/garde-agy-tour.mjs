@@ -7,6 +7,12 @@
  * agy lit `~/.gemini/config/hooks.json` avec son propre format (`toolCall: { name, args }` en entrée,
  * `{ decision: 'deny', reason }` sur PreToolUse, `{ injectSteps }` sur PreInvocation).
  *
+ * Il rend aussi à Gemini ce que Claude reçoit APRÈS un outil (test non compté, retouche sans cause) et
+ * joue les scripts de début et de fin de tour du projet. Les alertes partent au `PreInvocation` qui suit
+ * l'outil, pas à son `PostToolUse` : mesuré sur agy 1.6.3, celui-ci annonce `error: ''` même pour une
+ * commande en échec et ne peut rien dire au modèle ; le code de sortie n'est que dans le journal de la
+ * session (`transcriptPath`), déjà écrit quand le modèle est rappelé.
+ *
  * Ce relais unique réutilise la même source de vérité (`AUTOWIN_AGY_GARDES_SCRIPT`, posé par
  * `AgyAdapter` pour chaque lancement) : sans cette variable (agy lancé hors d'Autowin OS), le script
  * rend aussitôt 0 sans rien faire.
@@ -14,11 +20,22 @@
  * Usage : configuré dans `~/.gemini/config/hooks.json` par `src/main/providers/hooks-des-cli.ts`.
  */
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, readFileSync, unlinkSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { FICHIER_SCRIPTS_DE_TOUR } from './scripts-de-tour-du-projet.mjs'
 
 const NOM_FILE_CONTEXTE = 'contexte-en-attente.jsonl'
+const NOM_DEBUT_JOUE = 'debut-de-tour-joue'
+const SCRIPTS_DE_TOUR = fileURLToPath(new URL('./scripts-de-tour-du-projet.mjs', import.meta.url))
+
+/** Les alertes d'après outil, posées par `agy.ts` à côté du script de gardes, et ce qu'elles jugent. */
+const ALERTES = [
+  { script: 'tests-non-comptes.mjs', outils: ['Bash'] },
+  { script: 'cause-en-cours.mjs', outils: ['Bash', 'Edit', 'Write'] }
+]
+/** Un tour arrêté de force n'est pas une fin de tour : Claude Code n'y joue pas `Stop` non plus. */
+const FINS_FORCEES = new Set(['ERROR', 'USER_CANCELED', 'TERMINAL_CUSTOM_HOOK'])
 
 const OUTILS_SHELL_AGY = new Set(['run_command', 'bash', 'powershell'])
 const OUTILS_CREATION_AGY = new Set(['write_file', 'write_to_file', 'create_file'])
@@ -46,7 +63,8 @@ function premierTexte(...valeurs) {
  */
 export function traduireEntreeAgyVersClaude(entree, cwdDefaut = process.cwd()) {
   const cwdBase = typeof entree?.cwd === 'string' && entree.cwd ? entree.cwd : cwdDefaut
-  const appel = entree?.toolCall && typeof entree.toolCall === 'object' ? entree.toolCall : undefined
+  const appel =
+    entree?.toolCall && typeof entree.toolCall === 'object' ? entree.toolCall : undefined
   const estPreInvocation = entree?.hookEventName === 'PreInvocation' || !appel
 
   if (estPreInvocation) {
@@ -223,14 +241,186 @@ function viderFileContexte(cheminFile) {
   return items
 }
 
+/** Ce que l'outil écrit, sous les noms de Claude : l'alerte de retouche y cherche la cause notée. */
+function ecritureVersClaude(args) {
+  const morceaux = [args, args.Edits, args.ReplacementChunks].flat().filter(Boolean)
+  return {
+    content: premierTexte(args.Content, args.CodeContent, args.content),
+    edits: morceaux
+      .map((m) => ({
+        old_string: premierTexte(m.Target, m.TargetContent),
+        new_string: premierTexte(m.Replacement, m.ReplacementContent)
+      }))
+      .filter((m) => m.new_string)
+  }
+}
+
+function lireSiPossible(chemin) {
+  try {
+    return readFileSync(chemin, 'utf8')
+  } catch {
+    return undefined
+  }
+}
+
+function lireReponse(sortie) {
+  try {
+    return JSON.parse(sortie)
+  } catch {
+    return undefined
+  }
+}
+
+const alertesDe = (dossier, outil) =>
+  ALERTES.filter((a) => a.outils.includes(outil) && existsSync(join(dossier, a.script)))
+
+/** Un fichier par session : un sous-agent d'agy a la sienne, et leurs outils tournent en parallèle. */
+const fileDesOutils = (dossier, entree) =>
+  join(
+    dossier,
+    `outils-a-relire-${String(entree.conversationId ?? '').replace(/[^\w-]/g, '')}.jsonl`
+  )
+
+/** Retient un outil qui part, pour relire son résultat au rappel suivant du modèle. */
+function noterOutil(entree, payload, dossier) {
+  if (typeof entree.stepIdx !== 'number' || !alertesDe(dossier, payload.tool_name).length) return
+  const note = { etape: entree.stepIdx, payload }
+  if (payload.tool_name !== 'Bash')
+    note.payload = {
+      ...payload,
+      tool_input: { ...payload.tool_input, ...ecritureVersClaude(entree.toolCall.args) }
+    }
+  // Une ligne déjà dans le fichier n'est pas écrite par ce remplacement complet.
+  if (payload.tool_name === 'Write')
+    note.avant = lireSiPossible(resolve(payload.cwd, payload.tool_input.file_path))
+  appendFileSync(fileDesOutils(dossier, entree), `${JSON.stringify(note)}\n`, 'utf8')
+}
+
+/** Les résultats de ces étapes dans le journal de la session, lus depuis la fin. */
+function resultatsDesEtapes(transcriptPath, etapes) {
+  const trouves = new Map()
+  const lignes = (lireSiPossible(transcriptPath) ?? '').split('\n')
+  const premiere = Math.min(...etapes)
+  for (let i = lignes.length - 1; i >= 0; i--) {
+    const ligne = lireReponse(lignes[i])
+    if (!ligne) continue
+    if (ligne.step_index < premiere) break
+    if (etapes.includes(ligne.step_index)) trouves.set(ligne.step_index, ligne)
+  }
+  return trouves
+}
+
+/** L'événement d'après outil de Claude Code, reconstruit depuis le résultat du journal d'agy. */
+export function apresOutilVersClaude({ payload, avant }, resultat) {
+  const texte = typeof resultat.content === 'string' ? resultat.content : ''
+  const code = resultat.exit_code
+  if (resultat.status === 'ERROR' || (typeof code === 'number' && code !== 0))
+    return {
+      ...payload,
+      hook_event_name: 'PostToolUseFailure',
+      error: typeof code === 'number' ? `Exit code ${code}\n${texte}` : texte
+    }
+  return {
+    ...payload,
+    // `RUNNING` : la commande a dépassé son attente et continue en tâche de fond.
+    tool_input: { ...payload.tool_input, run_in_background: resultat.status === 'RUNNING' },
+    hook_event_name: 'PostToolUse',
+    tool_response: { stdout: texte, originalFile: avant }
+  }
+}
+
+function alertesDesOutilsFinis(entree, dossier, env) {
+  const file = fileDesOutils(dossier, entree)
+  const notes = viderFileContexte(file)
+  if (!notes.length) return []
+  const resultats = resultatsDesEtapes(
+    entree.transcriptPath,
+    notes.map((note) => note.etape)
+  )
+  return notes.flatMap((note) => {
+    const resultat = resultats.get(note.etape)
+    if (!resultat) {
+      // agy peut rappeler le modèle avant d'avoir écrit ce résultat : la note attend le rappel suivant.
+      appendFileSync(file, `${JSON.stringify(note)}\n`, 'utf8')
+      return []
+    }
+    const input = JSON.stringify(apresOutilVersClaude(note, resultat))
+    return alertesDe(dossier, note.payload.tool_name).flatMap(({ script }) => {
+      const r = spawnSync(process.execPath, [join(dossier, script)], {
+        input,
+        encoding: 'utf8',
+        timeout: 8_000,
+        windowsHide: true,
+        env
+      })
+      const texte = lireReponse(r.stdout)?.hookSpecificOutput?.additionalContext
+      return texte ? [{ kind: 'contexte', texte }] : []
+    })
+  })
+}
+
+/** La session d'un sous-agent d'agy porte l'identifiant de celle qui l'a lancée. */
+const estSousAgent = (entree) =>
+  Boolean(entree.rootConversationId) && entree.rootConversationId !== entree.conversationId
+
+/** Joue les scripts de tour du projet, s'il en a. */
+function scriptsDuProjet(evenement, entree, dossier, env) {
+  const conf = join(dossier, FICHIER_SCRIPTS_DE_TOUR)
+  if (!existsSync(conf) || estSousAgent(entree)) return undefined
+  const r = spawnSync(process.execPath, [SCRIPTS_DE_TOUR, conf], {
+    input: JSON.stringify({
+      session_id: entree.conversationId,
+      transcript_path: entree.transcriptPath,
+      cwd: entree.cwd,
+      hook_event_name: evenement,
+      ...(evenement === 'Stop'
+        ? { stop_hook_active: entree.continuationActive === true }
+        : { prompt: entree.lastUserInput ?? '' })
+    }),
+    encoding: 'utf8',
+    windowsHide: true,
+    env
+  })
+  return lireReponse(r.stdout)
+}
+
+/** Un lancement d'agy est un tour : ses scripts de début ne jouent qu'au premier appel du modèle. */
+function debutDeTour(entree, dossier, env) {
+  const temoin = join(dossier, NOM_DEBUT_JOUE)
+  if (estSousAgent(entree) || existsSync(temoin)) return undefined
+  writeFileSync(temoin, '')
+  return scriptsDuProjet('UserPromptSubmit', entree, dossier, env)
+}
+
+function finDeTour(entree, dossier, env) {
+  if (FINS_FORCEES.has(entree.terminationReason)) return ''
+  const reponse = scriptsDuProjet('Stop', entree, dossier, env)
+  return reponse?.decision === 'block'
+    ? JSON.stringify({ decision: 'continue', reason: reponse.reason })
+    : ''
+}
+
 /** Exécute le pont pour une entrée JSON agy. Rend la chaîne JSON à écrire sur stdout (ou `''`). */
 export function executerGardeAgyTour(entree, env = process.env) {
   const script = env.AUTOWIN_AGY_GARDES_SCRIPT
   if (!script || !existsSync(script)) return ''
 
+  const dossier = dirname(script)
+  if (entree?.hookEventName === 'Stop') return finDeTour(entree, dossier, env)
   const { estPreInvocation, payload } = traduireEntreeAgyVersClaude(entree)
-  const cheminFile = join(dirname(script), NOM_FILE_CONTEXTE)
+  const cheminFile = join(dossier, NOM_FILE_CONTEXTE)
   const enAttente = estPreInvocation ? viderFileContexte(cheminFile) : []
+  if (estPreInvocation) {
+    const debut = debutDeTour(entree, dossier, env)
+    if (debut?.decision === 'block' || debut?.continue === false)
+      return JSON.stringify({
+        injectSteps: [{ errorMessage: { userMessage: debut.reason ?? debut.stopReason } }],
+        terminationBehavior: 'terminate'
+      })
+    const contexte = debut?.hookSpecificOutput?.additionalContext
+    if (contexte) enAttente.push({ kind: 'contexte', texte: contexte })
+    enAttente.push(...alertesDesOutilsFinis(entree, dossier, env))
+  }
 
   const r = spawnSync(process.execPath, [script], {
     input: JSON.stringify(payload),
@@ -240,7 +430,9 @@ export function executerGardeAgyTour(entree, env = process.env) {
     env
   })
   if (r.error || r.status !== 0) {
-    // Une garde en panne laisse passer, mais rend quand même le contexte déjà en attente.
+    // Une garde en panne laisse passer l'outil, qui sera donc jugé après coup comme les autres, et rend
+    // quand même le contexte déjà en attente.
+    if (!estPreInvocation) noterOutil(entree, payload, dossier)
     if (estPreInvocation && enAttente.length > 0) {
       const rendu = traduireSortieClaudeVersAgy('', true, enAttente)
       return rendu.sortie ? JSON.stringify(rendu.sortie) : ''
@@ -249,6 +441,7 @@ export function executerGardeAgyTour(entree, env = process.env) {
   }
 
   const traduit = traduireSortieClaudeVersAgy(r.stdout ?? '', estPreInvocation, enAttente)
+  if (!estPreInvocation && traduit.sortie?.decision !== 'deny') noterOutil(entree, payload, dossier)
   if (traduit.aDifferer?.length) {
     try {
       const lignes = traduit.aDifferer.map((item) => JSON.stringify(item)).join('\n') + '\n'

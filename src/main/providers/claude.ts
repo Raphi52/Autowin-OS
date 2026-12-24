@@ -1250,6 +1250,9 @@ function avecHookApresOutil(
   }
 }
 
+/** Le script d'alerte, dans le dossier du lancement ; `scripts/garde-agy-tour.mjs` l'y cherche aussi. */
+export const SCRIPT_TESTS_NON_COMPTES = 'tests-non-comptes.mjs'
+
 /**
  * AVERTISSEMENT DES TESTS NON COMPTÉS (2026-10-28) : un hook APRÈS chaque commande Bash
  * dit à l'agent qu'un test qu'il vient de lancer ne comptera pas sur le Board (script :
@@ -2175,7 +2178,7 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       // Tests non comptés : tours de chat seulement, voir `avecAvertissementDesTests`.
       let hookTests: string | undefined
       if (opts.conversationId?.trim()) {
-        hookTests = join(settingsDir, 'tests-non-comptes.mjs')
+        hookTests = join(settingsDir, SCRIPT_TESTS_NON_COMPTES)
         await writeFileAsync(hookTests, scriptHookTestsNonComptes(), 'utf8')
       }
       const reglages = reglagesCliAutowin(

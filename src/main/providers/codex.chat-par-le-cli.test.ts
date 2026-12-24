@@ -413,18 +413,59 @@ describe('les outils Autowin sur le canal du CLI', () => {
   }
 
   it('déclare le serveur et autorise ses outils sans accord interactif', () => {
-    const { config } = optionsMcpCodex(outils)
+    const { config } = optionsMcpCodex(outils, [])
     expect(config).toContain('mcp_servers.autowin.url="http://127.0.0.1:4321/mcp"')
     expect(config).toContain('mcp_servers.autowin.default_tools_approval_mode="approve"')
   })
 
   it('le jeton ne passe JAMAIS sur la ligne de commande', () => {
-    const { config, env } = optionsMcpCodex(outils)
+    const { config, env } = optionsMcpCodex(outils, [])
     expect(config.join(' ')).not.toContain('jeton-tres-secret')
     expect(config).toContain(
       'mcp_servers.autowin.env_http_headers={"X-Autowin-Token"="AUTOWIN_MCP_AUTOWIN_0"}'
     )
     expect(env).toEqual({ AUTOWIN_MCP_AUTOWIN_0: 'jeton-tres-secret' })
+  })
+
+  const blender = {
+    id: 'blender',
+    nom: 'Blender',
+    commande: 'uvx',
+    args: ['blender-mcp', 'C:\\a b'],
+    env: { BLENDER_CLE: 'cle-tres-secrete' },
+    actif: true
+  }
+
+  it('ajoute les serveurs actifs des réglages, sans leur secret sur la ligne de commande', () => {
+    const eteint = { ...blender, id: 'images', actif: false }
+    const { config, env, ecartes } = optionsMcpCodex(outils, [blender, eteint], {})
+    expect(config).toContain('mcp_servers.autowin.url="http://127.0.0.1:4321/mcp"')
+    expect(config).toContain('mcp_servers.blender.command="uvx"')
+    expect(config).toContain('mcp_servers.blender.args=["blender-mcp","C:\\\\a b"]')
+    expect(config).toContain('mcp_servers.blender.env_vars=["BLENDER_CLE"]')
+    expect(config).toContain('mcp_servers.blender.default_tools_approval_mode="approve"')
+    // Sans ce délai, Codex 0.177.4 n'attend qu'une seconde : un serveur lent est absent du tour.
+    expect(config).toContain('mcp_optional_startup_grace_ms=30000')
+    expect(config.join(' ')).not.toMatch(/cle-tres-secrete|mcp_servers\.images/)
+    expect(env.BLENDER_CLE).toBe('cle-tres-secrete')
+    expect(ecartes).toEqual([])
+  })
+
+  it('une étape de lot ne reçoit que le serveur d’Autowin', () => {
+    const { config } = optionsMcpCodex({ ...outils, sansServeursUtilisateur: true }, [blender], {})
+    expect(config.join(' ')).not.toMatch(/blender|startup_grace/)
+  })
+
+  it.each([
+    ['la connexion de ChatGPT', { OPENAI_API_KEY: 'x' }, {}, 'OPENAI_API_KEY'],
+    ['une variable du poste', { PATH: 'C:\\outil' }, { PATH: 'C:\\Windows' }, 'PATH']
+  ])('écarte en le disant un serveur qui changerait %s', (_cas, env, poste, nom) => {
+    const rendu = optionsMcpCodex(outils, [{ ...blender, env }], poste)
+    expect(rendu.config.join(' ')).not.toContain('blender')
+    expect(rendu.env).toEqual({ AUTOWIN_MCP_AUTOWIN_0: 'jeton-tres-secret' })
+    expect(rendu.ecartes).toHaveLength(1)
+    expect(rendu.ecartes[0]).toContain('Blender')
+    expect(rendu.ecartes[0]).toContain(nom)
   })
 
   it('un tour outillé pose la configuration et le jeton sur le processus', async () => {

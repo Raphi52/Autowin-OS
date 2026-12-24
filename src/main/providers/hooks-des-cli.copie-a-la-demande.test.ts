@@ -7,6 +7,7 @@ import {
   NOM_GARDE_ECRITURE_AGY,
   NOM_GARDE_NPM_AGY,
   NOM_GARDES_TOUR_AGY,
+  rafraichirGardesTourAgy,
   SCRIPT_GARDE_ECRITURE,
   SCRIPT_GARDES_TOUR_AGY,
   controleDeCopiePret,
@@ -93,10 +94,30 @@ describe('installerGardeEcritureAgy', () => {
     expect(contenu[NOM_GARDE_NPM_AGY].PreToolUse[0].matcher).toBe('run_command')
     expect(contenu[NOM_GARDES_TOUR_AGY].PreToolUse[0].matcher).toBe('*')
     expect(contenu[NOM_GARDES_TOUR_AGY].PreInvocation).toEqual([
-      { type: 'command', command: `node ${pont}`, timeout: 10 }
+      { type: 'command', command: `node ${pont}`, timeout: 600 }
     ])
+    expect(contenu[NOM_GARDES_TOUR_AGY].Stop).toEqual(contenu[NOM_GARDES_TOUR_AGY].PreInvocation)
     expect(installerGardeNpmAgy(fichier, scriptNpm, '4')).toEqual({ issue: 'inchange' })
     expect(installerGardesTourAgy(fichier, pont, '5')).toEqual({ issue: 'inchange' })
+  })
+
+  it('au démarrage de l’app, un pont déjà posé reçoit `Stop` ; un poste sans pont ou d’un autre dossier reste intact', () => {
+    const fichier = fichierHooksAgy(maison)
+    const pont = join(dirname(ecriture), SCRIPT_GARDES_TOUR_AGY)
+    expect(rafraichirGardesTourAgy(fichier, pont)).toBe('absent')
+    const ancien = (script: string) =>
+      JSON.stringify({
+        [NOM_GARDES_TOUR_AGY]: {
+          PreInvocation: [{ type: 'command', command: `node ${script}`, timeout: 10 }]
+        }
+      })
+    mkdirSync(dirname(fichier), { recursive: true })
+    writeFileSync(fichier, ancien('C:\\ailleurs\\garde-agy-tour.mjs'), 'utf8')
+    expect(rafraichirGardesTourAgy(fichier, pont)).toBe('absent')
+    writeFileSync(fichier, ancien(pont), 'utf8')
+    expect(rafraichirGardesTourAgy(fichier, pont)).toBe('mis-a-jour')
+    expect(JSON.parse(readFileSync(fichier, 'utf8'))[NOM_GARDES_TOUR_AGY].Stop).toHaveLength(1)
+    expect(rafraichirGardesTourAgy(fichier, pont)).toBe('inchange')
   })
 })
 

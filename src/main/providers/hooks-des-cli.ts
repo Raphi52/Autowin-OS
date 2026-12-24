@@ -46,6 +46,9 @@ export const SCRIPT_GARDE_ECRITURE = 'garde-ecriture-hors-copie.mjs'
 /** Le pont des gardes de tour d'agy vit au même endroit (`scripts/garde-agy-tour.mjs`). */
 export const SCRIPT_GARDES_TOUR_AGY = 'garde-agy-tour.mjs'
 
+/** Le relais des scripts de début et de fin de tour du projet, pour Codex et agy. */
+export const SCRIPT_SCRIPTS_DE_TOUR = 'scripts-de-tour-du-projet.mjs'
+
 /** `run_terminal_command` est le nom réel de l'outil shell de Grok (entrée tracée le 2026-11-06). */
 const OUTILS_SHELL_GROK = 'Bash|run_terminal_command'
 /** Codex présente ses commandes shell sous le nom `Bash` (https://learn.chatgpt.com/docs/hooks). */
@@ -68,6 +71,8 @@ const OUTILS_ECRITURE_AGY =
   'run_command|write_file|edit_file|write_to_file|create_file|delete_file|notebook_edit|apply_patch'
 /** agy laisse son contrôle attendre : de quoi couvrir l'ouverture entière d'une copie (150 s). */
 const DELAI_GARDE_AGY_S = 180
+/** De quoi couvrir les scripts de tour d'un projet ; chacun garde son propre délai, plus court. */
+const DELAI_SCRIPTS_DE_TOUR_AGY_S = 600
 /** Le nom de nos entrées dans le fichier d'agy : les autres entrées ne sont jamais touchées. */
 export const NOM_GARDE_ECRITURE_AGY = 'autowin-garde-ecriture'
 export const NOM_GARDE_NPM_AGY = 'autowin-garde-npm'
@@ -201,8 +206,10 @@ export function controleAgyGardeNpm(script: string): Record<string, unknown> | u
 
 /**
  * Pont des gardes de tour Autowin pour agy : `PreToolUse` sur tous les outils (git destructeur,
- * boucle, SQL, prod, réservation) et `PreInvocation` (format plat d'agy : orientations en direct
- * et messages entre fils). Sans `AUTOWIN_AGY_GARDES_SCRIPT`, le script sort en silence.
+ * boucle, SQL, prod, réservation), `PreInvocation` (format plat d'agy : orientations en direct,
+ * messages entre fils, alertes sur les outils finis, script de début de tour du projet) et `Stop`
+ * (script de fin de tour du projet). Ces deux derniers jouent les scripts du projet, d'où leur délai.
+ * Sans `AUTOWIN_AGY_GARDES_SCRIPT`, le script sort en silence.
  */
 export function controleAgyGardesTour(script: string): Record<string, unknown> | undefined {
   if (/\s/.test(script)) return undefined
@@ -213,7 +220,10 @@ export function controleAgyGardesTour(script: string): Record<string, unknown> |
         hooks: [{ type: 'command', command: `node ${script}`, timeout: DELAI_GARDE_S }]
       }
     ],
-    PreInvocation: [{ type: 'command', command: `node ${script}`, timeout: DELAI_GARDE_S }]
+    PreInvocation: [
+      { type: 'command', command: `node ${script}`, timeout: DELAI_SCRIPTS_DE_TOUR_AGY_S }
+    ],
+    Stop: [{ type: 'command', command: `node ${script}`, timeout: DELAI_SCRIPTS_DE_TOUR_AGY_S }]
   }
 }
 
@@ -282,6 +292,21 @@ export function installerGardesTourAgy(
     controleAgyGardesTour(script),
     horodatage
   )
+}
+
+/**
+ * Met à jour le pont des gardes d'agy au démarrage de l'app, quand le poste l'a déjà installé depuis CE
+ * dépôt : sans ça, un événement ajouté au pont (`Stop`) n'atteindrait jamais un poste déjà équipé. Un
+ * poste sans le pont, ou dont le pont vient d'un autre dossier, n'est pas touché.
+ */
+export function rafraichirGardesTourAgy(
+  fichierHooks: string,
+  script: string
+): 'absent' | ReturnType<typeof installerGardesTourAgy>['issue'] {
+  const brut = lireSiPresent(fichierHooks)
+  const pose = brut === undefined ? undefined : lireHooksAgy(brut)[NOM_GARDES_TOUR_AGY]
+  if (!JSON.stringify(pose ?? '').includes(JSON.stringify(`node ${script}`))) return 'absent'
+  return installerGardesTourAgy(fichierHooks, script).issue
 }
 
 interface ControleCodex {
@@ -846,7 +871,11 @@ function principal(): void {
       ? {
           grokEcriture: installerGardeEcritureGrok(dossierHooksGrok(), ecriture),
           codexEcriture: installerGardeEcritureCodex(fichierHooksCodex(), ecriture),
-          agyEcriture: installerGardeEcritureAgy(fichierHooksAgy(), ecriture, `${horodatage}-ecriture`)
+          agyEcriture: installerGardeEcritureAgy(
+            fichierHooksAgy(),
+            ecriture,
+            `${horodatage}-ecriture`
+          )
         }
       : {}),
     ...(existsSync(gardesTour)

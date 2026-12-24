@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
 import {
@@ -19,6 +19,7 @@ import {
 import { evidenceDeLErreur } from './evidence-portee-par-erreur'
 import { fauxSpawn, SORTIE_QUOTA_EPUISE } from './fixtures/faux-agy'
 import { planProviderLogin } from './provider-login'
+import type { SendOptions } from './types'
 import { recoverDetachedProviderResult } from '../runs/run-reattach'
 import { survivableExitCode } from '../runs/stdout-journal'
 import type { SurvivableRun, SurvivableSpawnInput } from '../runs/survivable-spawn'
@@ -391,6 +392,47 @@ describe('agy', () => {
       /* vide */
     }
     expect(args[1]).not.toContain('--dangerously-skip-permissions')
+  })
+
+  it('pose à côté des gardes les alertes et les scripts de tour du projet, comme pour Claude', async () => {
+    const projet = mkdtempSync(join(tmpdir(), 'agy-tour-'))
+    try {
+      mkdirSync(join(projet, '.claude'))
+      const Stop = [{ hooks: [{ type: 'command', command: 'fin.sh' }] }]
+      writeFileSync(join(projet, '.claude', 'settings.json'), JSON.stringify({ hooks: { Stop } }))
+      const poses = async (opts: SendOptions): Promise<Record<string, string>> => {
+        let vus: Record<string, string> = {}
+        const base = fauxSpawn('{"event":"result","result":{"status":"SUCCESS","response":"x"}}')
+        const spawnFn = ((bin: string, a: string[], o: { env: Record<string, string> }) => {
+          const dossier = dirname(o.env.AUTOWIN_AGY_GARDES_SCRIPT)
+          vus = Object.fromEntries(
+            readdirSync(dossier).map((f) => [f, readFileSync(join(dossier, f), 'utf8')])
+          )
+          return (base as unknown as (b: string, x: string[]) => unknown)(bin, a)
+        }) as never
+        const g = new AgyAdapter({ bin: () => 'agy.exe', spawnFn }).send(
+          [{ role: 'user', content: 'x' }],
+          opts
+        )
+        while (!(await g.next()).done) {
+          /* vide */
+        }
+        return vus
+      }
+      const chat = await poses({ conversationId: 'conv-42', workspaceCwd: projet })
+      expect(chat['tests-non-comptes.mjs']).toContain('ne comptera PAS')
+      expect(chat['cause-en-cours.mjs']).toBeUndefined()
+      expect(JSON.parse(chat['scripts-de-tour.json'])).toMatchObject({
+        projet,
+        evenements: { Stop }
+      })
+
+      const run = await poses({ execution: { cwd: projet, sandbox: 'danger-full-access' } })
+      expect(run['cause-en-cours.mjs']).toContain('Refus à venir au contrôle final')
+      expect(run['tests-non-comptes.mjs']).toBeUndefined()
+    } finally {
+      rmSync(projet, { recursive: true, force: true })
+    }
   })
 
   it('result.response vide ("") ne jette pas le texte déjà diffusé ni le résumé de finish', async () => {

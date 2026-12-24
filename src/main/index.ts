@@ -309,6 +309,11 @@ import {
   type MigratedRendererStorage
 } from './app/renderer-storage-migration'
 import { definirDossierModsAutowin, scriptDesGardesCourant } from './providers/claude'
+import {
+  fichierHooksAgy,
+  rafraichirGardesTourAgy,
+  SCRIPT_GARDES_TOUR_AGY
+} from './providers/hooks-des-cli'
 import { rafraichirGardesDesAgents } from './providers/rafraichir-gardes'
 import { tmpdir } from 'node:os'
 import { guardString } from './ipc/ipc-guards'
@@ -2525,6 +2530,12 @@ app.whenReady().then(async () => {
     }
   } catch (error) {
     console.warn('[gardes] rafraîchissement impossible :', error)
+  }
+  try {
+    const scripts = join(racineScriptsHorsArchive(app.getAppPath()), 'scripts')
+    rafraichirGardesTourAgy(fichierHooksAgy(), join(scripts, SCRIPT_GARDES_TOUR_AGY))
+  } catch (error) {
+    console.warn('[gardes] pont des gardes de Gemini non mis à jour :', error)
   }
   // SURVIE NIVEAU 3 — reprise AUTOMATIQUE au démarrage (choix explicite de l'utilisateur : pas de
   // bouton, pas de question). Un run d'orchestration tué avec la mort du process main laisse son

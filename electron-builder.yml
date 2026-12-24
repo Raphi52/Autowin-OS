@@ -42,6 +42,7 @@ asarUnpack:
   # Codex et les scripts de chaque conversation s'exécutent avec Node, hors d'Electron.
   - scripts/garde-npm-modules.mjs
   - scripts/garde-ecriture-hors-copie.mjs
+  - scripts/scripts-de-tour-du-projet.mjs
   - scripts/hdesk-lancer.ps1
   - scripts/hdesk-observe.ps1
   - scripts/hdesk-shot.cs

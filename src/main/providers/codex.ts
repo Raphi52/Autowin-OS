@@ -46,6 +46,7 @@ import {
 } from './hooks-des-cli'
 import { autowinAppDataRoot } from '../app/app-data'
 import { envDuCoffre, EXCLUSIONS_COFFRE } from './cles-du-coffre'
+import { fusionnerServeursMcp, serveursMcpActifs, type ServeurMcpUtilisateur } from './mcp-servers'
 import { AUTOWIN_WORKSPACE_ENV } from '../../shared/app-identity'
 import { dureeLisible } from '../../shared/duree-lisible'
 import { ligneDErreurDAction } from '../../shared/erreur-d-action'
@@ -584,6 +585,9 @@ export function codexCliConnecte(spawnFn: typeof spawn = spawn): Promise<boolean
   })
 }
 
+/** Ce que Claude Code laisse à un serveur MCP pour démarrer. */
+const DEMARRAGE_SERVEUR_MCP_S = 30
+
 /**
  * LES OUTILS AUTOWIN SUR LE CANAL DU CLI CODEX — l'équivalent de `--mcp-config` chez Claude.
  *
@@ -592,19 +596,61 @@ export function codexCliConnecte(spawnFn: typeof spawn = spawn): Promise<boolean
  * il part dans l'environnement de cet appel, et le CLI l'y relit par `env_http_headers`.
  * `default_tools_approval_mode` : sans lui, `codex exec` n'a personne à qui demander l'accord et
  * chaque appel d'outil serait annulé (mesuré le 2026-10-31).
+ *
+ * Les serveurs déclarés par l'utilisateur dans les réglages s'y ajoutent, comme chez Claude et agy.
+ * Leurs variables suivent le même chemin que le jeton, sous leur propre nom (`env_vars`), le seul que
+ * Codex sache transmettre : un serveur dont une variable changerait celles de Codex est donc écarté,
+ * et `ecartes` dit pourquoi.
  */
-export function optionsMcpCodex(outils: NonNullable<SendOptions['skillNodeTools']>): {
+export function optionsMcpCodex(
+  outils: NonNullable<SendOptions['skillNodeTools']>,
+  serveursUtilisateur: readonly ServeurMcpUtilisateur[] = serveursMcpActifs(),
+  envDuPoste: NodeJS.ProcessEnv = process.env
+): {
   config: string[]
   env: Record<string, string>
+  ecartes: string[]
 } {
-  const { mcpServers } = JSON.parse(outils.mcpConfig) as {
-    mcpServers: Record<string, { url: string; headers?: Record<string, string> }>
-  }
   const config: string[] = []
   const env: Record<string, string> = {}
+  const ecartes: string[] = []
+  const servis = (outils.sansServeursUtilisateur ? [] : serveursUtilisateur).filter((s) => {
+    if (!s.actif) return false
+    const genante = Object.entries(s.env).find(
+      ([nom, valeur]) =>
+        /^(?:CODEX|OPENAI)_/i.test(nom) || (env[nom] ?? envDuPoste[nom] ?? valeur) !== valeur
+    )
+    if (genante) {
+      ecartes.push(
+        `Serveur d’outils « ${s.nom} » non branché : sa variable ${genante[0]} changerait celle de ChatGPT.`
+      )
+      return false
+    }
+    Object.assign(env, s.env)
+    return true
+  })
+  if (servis.length > 0) {
+    // Sans ce délai, Codex n'attend les serveurs qu'une seconde : un serveur qui en met quatre à
+    // démarrer est absent du tour, sans un mot (mesuré sur 0.177.4). `uvx` en met souvent plus.
+    config.push('-c', `mcp_optional_startup_grace_ms=${DEMARRAGE_SERVEUR_MCP_S * 1000}`)
+  }
+  const { mcpServers } = JSON.parse(fusionnerServeursMcp(outils.mcpConfig, servis).config) as {
+    mcpServers: Record<
+      string,
+      | { url: string; headers?: Record<string, string> }
+      | { command: string; args: string[]; env: Record<string, string> }
+    >
+  }
   for (const [nom, serveur] of Object.entries(mcpServers)) {
-    config.push('-c', `mcp_servers.${nom}.url=${JSON.stringify(serveur.url)}`)
     config.push('-c', `mcp_servers.${nom}.default_tools_approval_mode="approve"`)
+    if ('command' in serveur) {
+      config.push('-c', `mcp_servers.${nom}.command=${JSON.stringify(serveur.command)}`)
+      config.push('-c', `mcp_servers.${nom}.args=${JSON.stringify(serveur.args)}`)
+      config.push('-c', `mcp_servers.${nom}.env_vars=${JSON.stringify(Object.keys(serveur.env))}`)
+      config.push('-c', `mcp_servers.${nom}.startup_timeout_sec=${DEMARRAGE_SERVEUR_MCP_S}`)
+      continue
+    }
+    config.push('-c', `mcp_servers.${nom}.url=${JSON.stringify(serveur.url)}`)
     const enTetes = Object.entries(serveur.headers ?? {}).map(([enTete, valeur], rang) => {
       const variable = `AUTOWIN_MCP_${nom.toUpperCase()}_${rang}`
       env[variable] = valeur
@@ -614,7 +660,7 @@ export function optionsMcpCodex(outils: NonNullable<SendOptions['skillNodeTools'
       config.push('-c', `mcp_servers.${nom}.env_http_headers={${enTetes.join(',')}}`)
     }
   }
-  return { config, env }
+  return { config, env, ecartes }
 }
 
 /**
@@ -760,6 +806,7 @@ async function executerCodex(
   onProgress?: (chunk: StreamChunk) => void
 ): Promise<SendResult> {
   const mcp = opts.skillNodeTools ? optionsMcpCodex(opts.skillNodeTools) : undefined
+  for (const avis of mcp?.ecartes ?? []) onProgress?.({ delta: '', reasoning: `⚠️ ${avis}` })
   const mutationBefore =
     execution.causallyIsolated && execution.sandbox !== 'read-only'
       ? await captureWorkspaceMutationSnapshot(execution.cwd, execution.causalWatchPaths)
