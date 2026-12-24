@@ -1334,15 +1334,12 @@ export function gardeNpmDuDepot(
  * Sous Windows, `copyFile` garde la date de modification de l'original. Or l'Assistant de stockage
  * retire de `%TEMP%` les fichiers non modifiés depuis 7 jours : un garde inchangé dans le dépôt
  * depuis plus d'une semaine donnait une copie déjà périmée, effacée sous l'agent en cours, et ses
- * hooks `onFailure: 'block'` refusaient alors tous ses outils. Copie impossible → `undefined`.
+ * hooks `onFailure: 'block'` refusaient alors tous ses outils. Copie impossible → elle rejette, et
+ * chaque lancement décide : Claude part sans cette garde, Codex refuse de partir.
  */
-async function copierGardeDateeDuJour(source: string, copie: string): Promise<string | undefined> {
-  try {
-    await writeFileAsync(copie, await readFileAsync(source))
-    return copie
-  } catch {
-    return undefined
-  }
+export async function copierGardeDateeDuJour(source: string, copie: string): Promise<string> {
+  await writeFileAsync(copie, await readFileAsync(source))
+  return copie
 }
 
 /**
@@ -1366,7 +1363,9 @@ export async function gardeNpmDuLancement(
 ): Promise<string | undefined> {
   const source = gardeNpmDuDepot(modAutowin)
   if (!source) return undefined
-  return copierGardeDateeDuJour(source, join(dossierReglages, 'garde-npm-modules.mjs'))
+  return copierGardeDateeDuJour(source, join(dossierReglages, 'garde-npm-modules.mjs')).catch(
+    () => undefined
+  )
 }
 
 /**
@@ -1426,7 +1425,10 @@ export async function gardeEcritureDuLancement(
 ): Promise<string | undefined> {
   const source = gardeEcritureDuDepot(modAutowin)
   if (!source) return undefined
-  return copierGardeDateeDuJour(source, join(dossierReglages, 'garde-ecriture-hors-copie.mjs'))
+  return copierGardeDateeDuJour(
+    source,
+    join(dossierReglages, 'garde-ecriture-hors-copie.mjs')
+  ).catch(() => undefined)
 }
 
 export function argumentsMcpNoeudSkill(

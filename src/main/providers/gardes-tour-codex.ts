@@ -1,9 +1,9 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { copyFile, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { surveillerDossier } from '../fichiers/surveiller-dossier'
 import { COMMANDE_VERIFICATION, FICHIER_D_ETAT, memoriserEchecVerification } from './cause-en-cours'
-import { etatDeCauseDuRun, signalDeCauseDuLancement } from './claude'
+import { copierGardeDateeDuJour, etatDeCauseDuRun, signalDeCauseDuLancement } from './claude'
 import { preparerGardesTour } from './gardes-tour'
 import { commandeCodexGardeNpm, SCRIPT_GARDE_ECRITURE } from './hooks-des-cli'
 import { scriptHookTestsNonComptes, testsDuTerminal, type TestLu } from './tests-du-terminal'
@@ -133,7 +133,7 @@ export async function armerGardesCodex(opts: SendOptions, npm: string): Promise<
   const lectureSeule = execution.sandbox === 'read-only'
   try {
     if (!lectureSeule)
-      await copyFile(
+      await copierGardeDateeDuJour(
         join(dirname(npm), SCRIPT_GARDE_ECRITURE),
         join(dossier, SCRIPT_GARDE_ECRITURE)
       )

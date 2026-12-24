@@ -1,5 +1,16 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
@@ -312,6 +323,41 @@ avecCodex.each(['chat', 'découpage sans fil'])(
   },
   45000
 )
+
+/*
+ * L'Assistant de stockage de Windows retire de %TEMP% tout fichier non MODIFIÉ depuis plus de 7 jours.
+ * Le 23/12/2026 à 21:01, sept tours Claude en cours ont perdu ainsi leurs contrôles copiés avec la date
+ * du dépôt, puis tous leurs outils. Aucun fichier posé pour un tour ne doit naître avec une vieille date.
+ */
+it('chaque contrôle posé pour un tour Codex porte la date du lancement, pas celle du dépôt', async () => {
+  const racine = mkdtempSync(join(tmpdir(), 'codex-dates-'))
+  try {
+    configureAutowinAppDataBase(join(racine, 'donnees'))
+    mkdirSync(autowinAppDataRoot(), { recursive: true })
+    const ilYA8Jours = new Date(Date.now() - 8 * 24 * 3600 * 1000)
+    for (const nom of ['garde-npm-modules.mjs', controles.SCRIPT_GARDE_ECRITURE]) {
+      copyFileSync(join(dirname(script), nom), join(racine, nom))
+      utimesSync(join(racine, nom), ilYA8Jours, ilYA8Jours)
+    }
+    const gardes = await armerGardesCodex(
+      { conversationId: 'conv-dates', execution: { cwd: racine, sandbox: 'workspace-write' } },
+      join(racine, 'garde-npm-modules.mjs')
+    )
+    try {
+      const poses = readdirSync(gardes.dossier)
+      expect(poses).toContain(controles.SCRIPT_GARDE_ECRITURE)
+      const perimes = poses.filter(
+        (nom) => Date.now() - statSync(join(gardes.dossier, nom)).mtimeMs > 60_000
+      )
+      expect(perimes).toEqual([])
+    } finally {
+      await gardes.nettoyer()
+    }
+  } finally {
+    configureAutowinAppDataBase(undefined)
+    rmSync(racine, { recursive: true, force: true })
+  }
+})
 
 avecCodex(
   'vrai Codex : refus avant écriture, panne bloquante, consignes et avertissements reçus par le modèle',
