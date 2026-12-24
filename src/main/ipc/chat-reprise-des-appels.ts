@@ -20,6 +20,7 @@ import {
   listRecoverableChatProviderCallsAsync
 } from '../runs/chat-provider-recovery'
 import { relayerAppelChatRepris } from '../runs/relais-appel-repris'
+import { rouvrirOutilsDirects } from '../chat/outils-directs-repris'
 import { nommerPiecesJointes } from '../chat/chat-turn-messages'
 import { piecesJointesPourLeModele } from '../chat/pieces-jointes-durables'
 import { rendreUltrathinkTape } from '../chat/ultrathink-du-tour'
@@ -53,6 +54,7 @@ export function reprendreLesAppelsDuChat(
     activeChatTurns,
     appelsChatReconnusAuChargement,
     broadcast,
+    bus,
     debutInventaireAppelsChat,
     drainPendingDirectives,
     os,
@@ -103,10 +105,39 @@ export function reprendreLesAppelsDuChat(
                 turnId: call.turnId
               })
           })
+          // Le CLI connaît encore l'ancienne adresse de ses outils : ils y rouvrent le temps de l'attente.
+          const outils = rouvrirOutilsDirects(call, {
+            bus,
+            racineJournaux: turnJournalRoot,
+            signal: recoveryController.signal,
+            pret: () => os.waitUntilReady(),
+            appliquer: (evenement) => {
+              if (os.conversations.get(call.conversationId))
+                os.conversations.applyTurnEvent(call.conversationId, call.turnId, evenement)
+            },
+            versLeFil: (event) =>
+              emitToLiveWindows(BrowserWindow.getAllWindows(), 'pilot:event', {
+                ...event,
+                conversationId: call.conversationId,
+                turnId: call.turnId
+              })
+          }).catch((erreur) => {
+            console.warn(
+              '[resume-chat-provider] outils directs non rouverts :',
+              call.turnId,
+              erreur
+            )
+            return undefined
+          })
           const terminal = await waitForRecoverableChatProviderExit(call.journalPath, {
             signal: recoveryController.signal,
             fallbackActivityAt: call.updatedAt
-          }).finally(() => relais.arreter())
+          }).finally(async () => {
+            await (
+              await outils
+            )?.()
+            await relais.arreter()
+          })
 
           const closeWithoutRecovery = (event: ChatTurnEvent): void => {
             issueDeReprise = issueDeCloture(event)

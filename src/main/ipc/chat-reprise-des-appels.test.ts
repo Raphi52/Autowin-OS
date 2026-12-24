@@ -18,7 +18,10 @@ import type { Message, SendOptions, StreamChunk } from '../providers/types'
 import { recoverableChatProviderCallForTurn } from '../runs/chat-provider-recovery'
 import { writeSurvivableExit } from '../runs/stdout-journal'
 import * as journal from '../runs/turn-journal'
-import type { demarrerServeurOutilsNoeudSkill } from '../skills/skill-node-mcp'
+import {
+  demarrerServeurOutilsNoeudSkill,
+  type ServeurOutilsNoeudSkill
+} from '../skills/skill-node-mcp'
 import type { LanceurCommandeSkill } from '../skills/skill-node-tools'
 import { chatArtifactRoot } from '../store/chat-artifact-store'
 import { ConversationStore, type Msg } from '../store/conversations'
@@ -143,6 +146,8 @@ function monterLApp(
     fournisseur?: 'claude' | 'codex'
     /** Ce que chaque commande de l'app rend comme captures. */
     captures?: Piece[]
+    /** Vrai serveur d'outils, rangé ici pour que l'essai le coupe comme le fait un redémarrage. */
+    serveurs?: ServeurOutilsNoeudSkill[]
   } = {}
 ) {
   const racine = mkdtempSync(join(tmpdir(), 'aos-reprise-tours-'))
@@ -227,8 +232,16 @@ function monterLApp(
       snapshotForPrompt: async () => ({ tab: 'chat' }),
       exec
     }
-    const ouvrirLesOutils = (async (lanceur: LanceurCommandeSkill) => {
+    const ouvrirLesOutils = (async (
+      ...args: Parameters<typeof demarrerServeurOutilsNoeudSkill>
+    ) => {
+      const [lanceur] = args
       outils = lanceur
+      if (entree.serveurs) {
+        const serveur = await demarrerServeurOutilsNoeudSkill(...args)
+        entree.serveurs.push(serveur)
+        return serveur
+      }
       return {
         configMcp: () => '{}',
         nomsExposes: () => [],
@@ -273,7 +286,7 @@ function monterLApp(
       notifyWatchdogWorkflowIncident: vi.fn(),
       watchdogEngine: () => undefined
     } as unknown as RunPilotChatDeps)
-    return { appels, activeChatTurns, registry, os, lancer }
+    return { appels, activeChatTurns, registry, os, bus, lancer }
   }
 
   const reponse = (): Msg =>
@@ -340,6 +353,7 @@ function monterLApp(
           activeChatTurns: vie.activeChatTurns,
           appelsChatReconnusAuChargement: new Map([[appel.turnId, appel]]),
           broadcast: vi.fn(),
+          bus: vie.bus,
           debutInventaireAppelsChat: 0,
           drainPendingDirectives: () => [],
           os: vie.os,
@@ -907,5 +921,66 @@ describe('reprise d’un tour de chat : ses pièces jointes arrivent à la suite
       fournisseur === 'codex' ? undefined : 'sess-finie'
     )
     expect(recues(appels[0])).toEqual(remises(...attendues))
+  })
+})
+
+/**
+ * Le CLI d'un tour survit au redémarrage, pas son serveur d'outils : 11 tours du 24/12/2026 ont fini en
+ * « ECONNREFUSED ». Le vrai serveur est coupé ici, puis la vraie reprise le rouvre.
+ */
+describe('les outils directs d’un tour repris', () => {
+  const appeler = async (config: string, nom: string, texte: string): Promise<unknown> => {
+    const { url, headers } = JSON.parse(config).mcpServers.autowin
+    const reponse = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: nom, arguments: { texte } }
+      })
+    })
+    return (await reponse.json()).result.content[0].text
+  }
+
+  it('rouvrent à la même adresse, s’affichent dans le fil, puis ferment avec le tour', async () => {
+    const serveurs: ServeurOutilsNoeudSkill[] = []
+    const app = monterLApp({ serveurs })
+    let config = ''
+    await app.mourirPendantLAppel({
+      avant: async ({ options }) => {
+        config = options.skillNodeTools!.mcpConfig
+        expect(await appeler(config, 'remember', 'avant')).toBe('remember : fait')
+        return ''
+      }
+    })
+    await vi.waitFor(() => readFileSync(`${app.dernierAppel()}.outils.json`))
+    await serveurs[0].arreter()
+    await expect(appeler(config, 'remember', 'coupé')).rejects.toThrow()
+
+    const reprise = app.redemarrer(() => finir('inutile'))
+    await vi.waitFor(async () =>
+      expect(await appeler(config, 'remember', 'après')).toBe('remember : fait')
+    )
+    expect(app.exec.mock.calls.map((appel) => (appel as unknown[])[1])).toEqual([
+      { texte: 'avant' },
+      { texte: 'après' }
+    ])
+    app.finirSansLApp(reponseClaude(finir('Voilà la réponse.')), 0)
+    const { issue, message, appels } = await reprise
+
+    expect(issue).toMatchObject({ ok: true })
+    expect(appels).toEqual([])
+    expect(message.content).toContain('Voilà la réponse.')
+    // Deux cartes distinctes : la seconde n'écrase pas celle d'avant le redémarrage.
+    expect(
+      app.lignes().flatMap((l) => (l.kind === 'result' ? [[l.actionId, l.name, l.ok]] : []))
+    ).toEqual([
+      ['natif:0:0', 'remember', true],
+      ['natif:0:1', 'remember', true]
+    ])
+    expect(message.parts?.filter((part) => part.kind === 'action')).toHaveLength(2)
+    await expect(appeler(config, 'remember', 'fini')).rejects.toThrow()
   })
 })

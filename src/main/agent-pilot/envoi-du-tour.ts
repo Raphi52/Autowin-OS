@@ -10,6 +10,7 @@ import {
   appendWorkspaceMutationTrace,
   captureMutationTraceBase
 } from '../activity/trace-workspace-mutation'
+import { adresseDesOutils } from '../chat/adresse-outils-directs'
 import { estUnOutilDirectDuChat, ouvrirOutilsNatifsDuChat } from '../chat/chat-mcp'
 import {
   baliserRelanceAutomatique,
@@ -362,6 +363,9 @@ export async function appelDuModele(
      * le tour de surveillance, qui reste sans aucune commande. Un echec n'est jamais fatal : on
      * reste au texte `<cmd>` et on le DIT dans le fil, une fois par motif.
      */
+    const adresse = adresseDesOutils(
+      typeof outilsNatifs === 'object' ? outilsNatifs.demarrer : undefined
+    )
     const natif = outilsNatifs
       ? watchdogReadOnly
         ? undefined
@@ -370,9 +374,7 @@ export async function appelDuModele(
             catalogue: catalog,
             exec: async (nom, args) =>
               commandeDejaFaite?.(nom, args) ?? executerAppelNatif(nom, args),
-            ...(typeof outilsNatifs === 'object' && outilsNatifs.demarrer
-              ? { demarrer: outilsNatifs.demarrer }
-              : {})
+            demarrer: adresse.demarrer
           })
       : undefined
     const outilsDeCetEnvoi = natif && 'servis' in natif ? natif.servis : undefined
@@ -399,8 +401,22 @@ export async function appelDuModele(
       blocsSystemeDeCetEnvoi = systemeDeCetEnvoi.systemBlocks
       prompt.system = systemeDeCetEnvoi.system
       prompt.systemBlocks = systemeDeCetEnvoi.systemBlocks
+      const { onJournal } = options
       const optionsDeCetEnvoi: SendOptions = outilsDeCetEnvoi
-        ? { ...options, ...systemeDeCetEnvoi, skillNodeTools: outilsDeCetEnvoi.options }
+        ? {
+            ...options,
+            ...systemeDeCetEnvoi,
+            skillNodeTools: outilsDeCetEnvoi.options,
+            // Le CLI survit à l'app : la reprise rouvre son serveur d'outils à cette adresse.
+            ...(onJournal
+              ? {
+                  onJournal: (token, journalPath, appele) => {
+                    adresse.ranger(journalPath)
+                    onJournal(token, journalPath, appele)
+                  }
+                }
+              : {})
+          }
         : options
       promptObserve = false
       res = await registry.send(fournisseurDeLEnvoi(), messages, optionsDeCetEnvoi, (chunk) => {

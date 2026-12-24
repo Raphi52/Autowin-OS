@@ -737,6 +737,8 @@ export async function demarrerServeurOutilsNoeudSkill(
   lanceur: LanceurCommandeSkill,
   options: {
     port?: number
+    /** Avec `port` : rouvrir un serveur à l'adresse qu'un CLI connaît déjà. Absent : jeton neuf. */
+    jeton?: string
     observer?: (appel: AppelMcpObserve) => void
     perimetre?: PerimetreOutils
     /**
@@ -747,7 +749,7 @@ export async function demarrerServeurOutilsNoeudSkill(
     refuserRequetesNonLocales?: boolean
   } = {}
 ): Promise<ServeurOutilsNoeudSkill> {
-  const jeton = randomUUID()
+  const jeton = options.jeton ?? randomUUID()
   const perimetre = options.perimetre ?? PERIMETRE_NOEUD_SKILL
   // Connu après `listen` ; les requêtes n'arrivent qu'après.
   let portEcoute = 0
