@@ -1,4 +1,5 @@
 /** UN TOUR DE CHAT, DE SA RÉCEPTION À L'ENVOI : lecture, modification, interdiction, contrôle, fermeture. */
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -114,12 +115,33 @@ describe('une interdiction de la personne tient dès le premier passage et jusqu
     // La même réponse qu'à l'écran, au même prix. Seul l'envoi attend une personne.
     expect({ text, appels: appels.length }).toEqual({ text: CLOTURE, appels: 1 })
     expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
-    await vi.waitFor(() => expect(app.avis()).toContain('Envoi refusé'), { timeout: 20_000 })
+    await vi.waitFor(() => expect(app.avis()).toContain('Envoi refusé'), {
+      timeout: 20_000
+    })
   })
 })
 
 /** Vécu : un réglage d'avant n'avait qu'un des deux accords, et chaque tour annonçait « ⛔ Envoi refusé ». */
 describe('un réglage qui n’envoie rien n’est pas un refus', () => {
+  // Vécu : l'agent avait commité et poussé lui-même, et le fil annonçait « Le travail reste en local ».
+  it.each([
+    { cas: 'dans main et sur le distant', suivre: true },
+    { cas: 'sur le distant seulement', suivre: false }
+  ])('un travail que l’agent a déjà mis $cas n’annonce rien', async ({ suivre }) => {
+    const app = await ouvrirApp()
+    app.os.setGitApresFil(false)
+    const puis = (copie: string): void => {
+      const git = (cwd: string, ...args: string[]): unknown => execFileSync('git', args, { cwd })
+      git(copie, 'commit', '--quiet', '-am', 'facture corrigée')
+      git(copie, 'push', '--quiet', 'origin', 'HEAD:main')
+      if (suivre) git(app.depot, 'merge', '--quiet', '--ff-only', 'origin/main')
+    }
+    await app.tour(DEMANDE, [{ ...corrige(), puis }])
+    await new Promise((suite) => setTimeout(suite, 3_000))
+    expect(app.etat()).toEqual({ dossier: suivre, branche: suivre, distant: true })
+    expect(app.avis()).not.toMatch(/Envoi refusé|Rien n’est envoyé/)
+  })
+
   it.each([
     { cas: 'activé à moitié', enchainement: true, dit: /n’est activée qu’à moitié/ },
     { cas: 'éteint', enchainement: false, dit: /est désactivée/ }

@@ -1206,9 +1206,11 @@ export class AutowinOS {
     turnId: string
     repo?: string
   }): Promise<boolean> {
+    const copieDuFil = this.conversations.get(tour.conversationId)?.copieDuFil
     return leTourLaisseDuTravail({
       ...tour,
-      copie: this.conversations.get(tour.conversationId)?.copieDuFil?.chemin,
+      copie: copieDuFil?.chemin,
+      depot: copieDuFil?.depot,
       traces: await readRecentConversationFileTraces()
     })
   }

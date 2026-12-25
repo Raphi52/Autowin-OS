@@ -441,13 +441,47 @@ async function ecartDeLaCopieDuFil(
   copie: string,
   conversationId: string,
   runGit: GitRunner
-): Promise<string[] | undefined> {
+): Promise<{ arbre: string; fichiers: string[] } | undefined> {
   const base = await lireLaBaseDuFil({ dossier: copie, conversationId, runGit })
   if (!base) return undefined
   const arbre = await arbreDeLaCopie(copie, runGit)
-  return (await runGit(['diff', '--name-only', '--no-renames', '-z', base, arbre], copie))
+  return { arbre, fichiers: await fichiersDifferents(base, arbre, copie, runGit) }
+}
+
+async function fichiersDifferents(
+  de: string,
+  vers: string,
+  dossier: string,
+  runGit: GitRunner
+): Promise<string[]> {
+  return (await runGit(['diff', '--name-only', '--no-renames', '-z', de, vers], dossier))
     .split('\0')
     .filter(Boolean)
+}
+
+/**
+ * Le travail de cette copie est-il encore à faire entrer ? La base du fil n'avance qu'au passage de la porte :
+ * un agent qui commite et pousse lui-même laisse un écart avec elle alors que tout est arrivé. Un fichier que
+ * main, ou son distant, porte déjà à l'identique n'attend donc plus rien.
+ */
+async function laCopieRetientDuTravail(
+  copie: string,
+  depot: string | undefined,
+  conversationId: string,
+  runGit: GitRunner
+): Promise<boolean> {
+  const ecart = await ecartDeLaCopieDuFil(copie, conversationId, runGit)
+  if (!ecart) return true
+  let restants = ecart.fichiers
+  for (const arrivee of depot ? ['HEAD', '@{upstream}'] : []) {
+    if (!restants.length) return false
+    // Sans distant suivi, `@{upstream}` n'existe pas : main seul répond.
+    const commit = await runGit(['rev-parse', '--verify', '-q', arrivee], depot!).catch(() => '')
+    if (!commit.trim()) continue
+    const differents = new Set(await fichiersDifferents(commit.trim(), ecart.arbre, copie, runGit))
+    restants = restants.filter((chemin) => differents.has(chemin))
+  }
+  return restants.length > 0
 }
 
 /**
@@ -472,6 +506,8 @@ export async function leTourLaisseDuTravail(input: {
   turnId: string
   repo?: string
   copie?: string
+  /** Le dépôt d'où la copie du fil est tirée : ce que sa branche porte déjà n'est plus à publier. */
+  depot?: string
   traces: readonly ConversationFileTrace[]
   runGit?: GitRunner
 }): Promise<boolean> {
@@ -481,7 +517,7 @@ export async function leTourLaisseDuTravail(input: {
     if (
       copie &&
       existsSync(copie) &&
-      (await ecartDeLaCopieDuFil(copie, input.conversationId, runGit))?.length !== 0
+      (await laCopieRetientDuTravail(copie, input.depot, input.conversationId, runGit))
     )
       return true
     const duTour = input.traces.filter(
@@ -1239,8 +1275,8 @@ async function passerLaPorteParLaPrimitive(
   let issue: Awaited<ReturnType<typeof entrerLeTravailDeLaCopie>>
   try {
     const ecart = await ecartDeLaCopieDuFil(copie, input.conversationId, runGit)
-    if (ecart?.length === 0) return undefined
-    const fichiers = ecart ?? []
+    if (ecart?.fichiers.length === 0) return undefined
+    const fichiers = ecart?.fichiers ?? []
     const titre = messageDeCommit(
       input.conversationId,
       input.request,

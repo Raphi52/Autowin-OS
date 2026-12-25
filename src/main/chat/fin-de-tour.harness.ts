@@ -107,6 +107,8 @@ export interface Appel {
   rompu?: boolean
   /** Attendu avant la réponse : le tour reste en cours tant qu'il n'est pas rendu. */
   pendant?: () => Promise<unknown>
+  /** Ce que l'agent fait de son travail une fois écrit, avant de répondre (un commit, un push). */
+  puis?: (dossier: string) => void
 }
 
 class ModeleSimule implements ProviderAdapter {
@@ -147,6 +149,7 @@ class ModeleSimule implements ProviderAdapter {
     const dossier = options.execution?.cwd ?? (await this.dossierDEcriture(options))
     yield { delta: '', status: `Edit · ${FICHIER}` }
     writeFileSync(join(dossier, FICHIER), appel.ecrit, 'utf8')
+    appel.puis?.(dossier)
     if (options.execution)
       this.copiesModifiees.set(dossier, readFileSync(join(dossier, FICHIER), 'utf8'))
     return {
