@@ -6,6 +6,7 @@ import type { Plugin } from 'vite'
 import { pluginScene3d } from './src/renderer/scene-3d/page-scene-3d.mjs'
 import { pluginArchiveCartesGels } from './scripts/gels-cartes-archive.mjs'
 import { tailleDesTextes } from './scripts/taille-des-textes.mjs'
+import { pluginInterfaceCompilee } from './scripts/interface-compilee.mjs'
 
 /**
  * IDENTITE DE BUILD, injectee au build et affichee en bas a gauche de l'app.
@@ -121,7 +122,9 @@ export default defineConfig({
     plugins: [
       react(),
       signaturesDesHooks,
-      pluginScene3d({ dossier: resolve('src/renderer/scene-3d') })
+      pluginScene3d({ dossier: resolve('src/renderer/scene-3d') }),
+      // L'app s'ouvre sur l'interface déjà construite quand elle correspond aux sources.
+      pluginInterfaceCompilee({ racine: resolve('.'), identite: build })
     ]
   }
 })

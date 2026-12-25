@@ -100,15 +100,17 @@ function fibreDe(element: Element): Fibre | undefined {
 }
 
 /**
- * Le composant React le plus proche. Le nom n'est fiable qu'avec le serveur de développement : une
- * version construite raccourcit les noms, et un nom faux enverrait l'agent au mauvais endroit.
+ * Le composant React le plus proche. Le nom n'est fiable que si l'app tourne depuis ses sources, servies
+ * par Vite ou compilées pour le mode dev (`scripts/interface-compilee.mjs`) : ailleurs, un nom faux
+ * enverrait l'agent au mauvais endroit.
  */
 function composantDe(element: Element): string | undefined {
-  if (!import.meta.env.DEV) return undefined
+  if (!import.meta.env.DEV && import.meta.env.MODE !== 'interface-compilee') return undefined
   let fibre = fibreDe(element)
   for (let marche = 0; fibre && marche < MARCHES_MAX; marche += 1) {
     const nom = nomDuType(fibre.type)
-    if (nom && /^[A-Z]/u.test(nom)) return nom
+    // La construction suffixe un nom porté par deux modules : `Carte$1`.
+    if (nom && /^[A-Z]/u.test(nom)) return nom.replace(/\$\d+$/u, '')
     fibre = fibre.return ?? undefined
   }
   return undefined

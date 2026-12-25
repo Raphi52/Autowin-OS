@@ -31,6 +31,8 @@
   (sans `--code-dev`, la capture montre l'app empaquetée, donc sans ta modification).
   Une interface nouvelle se regarde sur un thème sombre ET un clair : `--theme nebuleuse-verre`
   puis `--theme holographique-clair`.
+- L'app de dev s'ouvre sur l'interface compilée si elle correspond aux sources (`scripts/interface-compilee.mjs`),
+  puis passe à Vite dès qu'une source change ; `npm run dev:interface` démarre sur Vite directement.
 
 ## Scripts — chercher avant d'écrire, ranger selon leur durée de vie
 - Avant d'écrire un script : `node scripts/trouver-script.mjs <mots>` cherche dans l'en-tête de ceux
