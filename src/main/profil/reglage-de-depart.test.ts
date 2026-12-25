@@ -41,7 +41,7 @@ describe('réglage de départ d’un poste neuf', () => {
     const ecrit = JSON.parse(readFileSync(chemin, 'utf8'))
     expect(ecrit.orchestrator).toMatchObject({
       modelId: 'claude/claude-opus-5-6',
-      reasoningEffort: 'xhigh'
+      reasoningEffort: 'high'
     })
     expect(ecrit.subagents).toHaveLength(1)
     expect(ecrit.subagents[0]).toMatchObject({

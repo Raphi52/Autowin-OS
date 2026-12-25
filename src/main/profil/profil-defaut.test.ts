@@ -24,12 +24,12 @@ const CATALOGUE = [
 ]
 
 describe('profil « Défaut » fourni avec l’application', () => {
-  it('pose Opus 5.6 très élevé en orchestrateur et en sous-agent', () => {
+  it('pose Opus 5.6 élevé en orchestrateur, très élevé en sous-agent', () => {
     const defaut = profilParDefaut(CATALOGUE, roles)
     expect(defaut?.profile.name).toBe('Défaut')
     expect(defaut?.profile.topology.orchestrator).toMatchObject({
       modelId: 'claude/claude-opus-5-6',
-      reasoningEffort: 'xhigh'
+      reasoningEffort: 'high'
     })
     expect(defaut?.profile.topology.subagents).toEqual([
       {

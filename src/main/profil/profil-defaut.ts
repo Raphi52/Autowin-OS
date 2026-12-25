@@ -6,8 +6,13 @@
  * code, pas par le fichier : il apparaît en tête de liste chez tout le monde et ne peut pas être
  * écrasé.
  *
- * Réglage voulu : Opus 5.6 partout — orchestrateur et un sous-agent en effort très élevé. Le
- * catalogue de modèles est découvert sur chaque poste : si la version exacte n'y est pas, on prend
+ * Réglage voulu : Opus 5.6 partout — orchestrateur (le chat) en effort élevé, un sous-agent en très
+ * élevé. Le chat porte presque toute la dépense : sur cinq vrais défauts du dépôt, `medium`, `high` et
+ * `xhigh` ont tous réussi, pour 3,23 $, 4,37 $ et 6,79 $ (un essai par case,
+ * `scripts/banc-modeles-petits-defauts.mjs --efforts`). `high` et non `medium` : ces défauts étaient
+ * petits et localisés, un tour de chat l'est moins. « ultrathink » remonte un tour isolé.
+ *
+ * Le catalogue de modèles est découvert sur chaque poste : si la version exacte n'y est pas, on prend
  * la dernière de la même famille, et un effort que le modèle ne propose pas retombe sur son effort
  * par défaut — jamais un modèle inventé.
  */
@@ -27,7 +32,7 @@ interface Souhait {
 }
 
 const OPUS = [`claude/${MODELE_PAR_DEFAUT}`, 'claude/opus'] as const
-const ORCHESTRATEUR: Souhait = { ids: OPUS, effort: 'xhigh' }
+const ORCHESTRATEUR: Souhait = { ids: OPUS, effort: 'high' }
 const SOUS_AGENT: Souhait = { ids: OPUS, effort: 'xhigh' }
 
 function resoudre(
