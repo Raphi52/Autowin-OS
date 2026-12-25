@@ -172,8 +172,10 @@ export function entreeABlanc({ copie, fil = basename(resolve(copie)), depot = do
  * @returns {Promise<{ refus?: string, testsJoues?: number }>}
  */
 export async function controleAvantEnvoi({ copie, depot, fichiers, arbre, arbreFusionne }) {
-  const { tsImport } = await import('tsx/esm/api')
-  const charger = (module) => tsImport(`../src/main/${module}.ts`, import.meta.url)
+  // Même chargement que `node --import tsx`. `tsImport` ajoute `?namespace=…` aux adresses, et Node 24 cherche alors un
+  // fichier de ce nom au premier import sans extension (ERR_MODULE_NOT_FOUND).
+  await import('tsx')
+  const charger = (module) => import(new URL(`../src/main/${module}.ts`, import.meta.url).href)
   const tests = await charger('commands/verification-avant-publication')
   const { spawnVerify } = await charger('commands/verification')
   const { typerCeQuiPart, typeurTsc } = await charger('verify/typage-avant-publication')
