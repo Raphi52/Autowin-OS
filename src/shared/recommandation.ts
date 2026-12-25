@@ -14,6 +14,8 @@ export function texteDesParties(parts: readonly PersistedChatPart[]): string {
 
 const PROMPT = 'AUTOWIN_PROMPT_V1:'
 const FIN = 'AUTOWIN_FIN_V1'
+/** Écrites par une étape pour l'app (mesure du pari, leçon proposée) : jamais pour la personne. */
+const LIGNES_D_ETAPE = ['AUTOWIN_PARI_V1:', 'AUTOWIN_LESSON_V1:']
 const LIGNE_FIN = /^AUTOWIN_FIN_V1\s*(?::.*)?$/u
 const CODE_INDENTE = /^(?: {4}| *\t)/u
 const FERMETURES = new Map([
@@ -31,11 +33,17 @@ const BORNE =
 type Ligne = { brute: string; nu: string; nature: Nature }
 type Nature = 'exemple' | 'texte' | 'prompt' | 'fin' | 'technique' | 'partiel'
 
+function estLigneDEtape(nu: string): boolean {
+  return LIGNES_D_ETAPE.some((marqueur) => nu.startsWith(marqueur))
+}
+
 function natureDeLigne(nu: string): Nature {
   if (nu.startsWith(PROMPT)) return 'prompt'
   if (LIGNE_FIN.test(nu)) return 'fin'
   if (nu && (PROMPT.startsWith(nu) || FIN.startsWith(nu))) return 'partiel'
-  if (estLigneBesoinAMasquer(nu)) return 'technique'
+  if (estLigneBesoinAMasquer(nu) || estLigneDEtape(nu)) return 'technique'
+  // En cours d'écriture : un début de marqueur suffit à la masquer.
+  if (nu && LIGNES_D_ETAPE.some((marqueur) => marqueur.startsWith(nu))) return 'technique'
   return 'texte'
 }
 
@@ -120,6 +128,8 @@ function suivreCitations(
     if (!pile.length && ligne.startsWith('>')) paragraphe = true
     if (paragraphe) return 'exemple'
     const suite = pile.length > 0
+    // Son JSON n'est pas de la prose : un guillemet non refermé n'y ouvre aucune citation.
+    if (!suite && estLigneDEtape(ligne)) return null
     const debut = lireCitations(ligne, pile)
     const fin = pile[0]
     const introduite =
