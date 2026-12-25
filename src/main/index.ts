@@ -341,6 +341,7 @@ import { restartApplication } from './app/app-restart'
 import {
   armerRelanceAutoMoteur,
   compilerLeMoteur,
+  demanderInterfaceCompilee,
   relanceAutoMoteurPermise,
   sourcesDuMoteurPlusRecentesQue,
   surveillerSourcesDuMoteur,
@@ -3163,6 +3164,8 @@ app.whenReady().then(async () => {
           console.warn(`[relance-moteur] ${ligne}`)
         ),
       compiler: () => compilerLeMoteur(racineDuDepot, process.execPath),
+      // Présente : `relanceAutoMoteurPermise` l'exige.
+      preparerInterface: () => demanderInterfaceCompilee(process.env['ELECTRON_RENDERER_URL']!),
       auRepos: () => conversationsOccupees().length === 0 && bus.orchestrationsEnVol() === 0,
       annoncer: (text) => broadcast({ type: 'toast', text }),
       relancer: (cause) => {

@@ -22,10 +22,17 @@ const REGLAGES: ReglagesRelanceMoteur = {
   attenteApresModificationMs: 100,
   intervalleVerificationMs: 50,
   reposMinimalMs: 200,
-  preavisMs: 300
+  preavisMs: 300,
+  attenteInterfaceMaxMs: 1_000
 }
 
-function harnais(options: { initiale?: ResultatCompilation; modifieesAvant?: boolean } = {}) {
+function harnais(
+  options: {
+    initiale?: ResultatCompilation
+    modifieesAvant?: boolean
+    preparerInterface?: () => Promise<string>
+  } = {}
+) {
   let surChangement: (chemin: string) => void = () => {}
   const etat = {
     prochaine: options.initiale ?? ({ ok: true, empreinte: 'A' } as ResultatCompilation),
@@ -47,7 +54,8 @@ function harnais(options: { initiale?: ResultatCompilation; modifieesAvant?: boo
       auRepos: () => etat.repos,
       annoncer: (texte) => etat.annonces.push(texte),
       relancer: (cause) => etat.relances.push(cause),
-      sourcesModifieesDepuisLeDemarrage: async () => options.modifieesAvant ?? false
+      sourcesModifieesDepuisLeDemarrage: async () => options.modifieesAvant ?? false,
+      preparerInterface: options.preparerInterface
     },
     REGLAGES
   )
@@ -399,6 +407,71 @@ describe('redémarrage demandé, mis en file', () => {
     await vi.advanceTimersByTimeAsync(0)
     h.armee.arreter()
     expect(h.armee.mettreEnFile({ cause: 'restart_app (conv-304)' })).toBe(false)
+  })
+})
+
+describe('interface compilée préparée avant la relance', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('en file : le préavis attend que l’interface soit prête, puis la relance part', async () => {
+    let prete: (etat: string) => void = () => {}
+    const preparerInterface = vi.fn(() => new Promise<string>((ok) => (prete = ok)))
+    const h = harnais({ preparerInterface })
+    await vi.advanceTimersByTimeAsync(0)
+    h.armee.mettreEnFile({ cause: 'demandé' })
+    await vi.advanceTimersByTimeAsync(800)
+    expect(preparerInterface).toHaveBeenCalledOnce()
+    expect(h.etat.annonces).toEqual([])
+
+    prete('prête')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(h.etat.annonces).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(400)
+    expect(h.etat.relances).toHaveLength(1)
+  })
+
+  it('moteur modifié : une interface qui ne répond jamais ne retient la relance que le délai maximal', async () => {
+    const h = harnais({ preparerInterface: () => new Promise<string>(() => {}) })
+    await vi.advanceTimersByTimeAsync(0)
+    h.etat.prochaine = { ok: true, empreinte: 'B' }
+    h.modifier()
+    await vi.advanceTimersByTimeAsync(1_200)
+    expect(h.etat.annonces).toEqual([])
+    await vi.advanceTimersByTimeAsync(700)
+    expect(h.etat.relances).toHaveLength(1)
+  })
+
+  it('une préparation en échec n’empêche pas la relance', async () => {
+    const h = harnais({
+      preparerInterface: async () => {
+        throw new Error('serveur injoignable')
+      }
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    h.armee.mettreEnFile({ cause: 'demandé' })
+    await vi.advanceTimersByTimeAsync(800)
+    expect(h.etat.relances).toHaveLength(1)
+  })
+
+  it('un agent qui démarre entre-temps : l’interface est redemandée au repos suivant', async () => {
+    const preparerInterface = vi.fn(async () => 'prête')
+    const h = harnais({ preparerInterface })
+    await vi.advanceTimersByTimeAsync(0)
+    h.armee.mettreEnFile({ cause: 'demandé' })
+    await vi.advanceTimersByTimeAsync(350)
+    expect(h.etat.annonces).toHaveLength(1)
+    h.etat.repos = false
+    await vi.advanceTimersByTimeAsync(500)
+    expect(h.etat.relances).toEqual([])
+    h.etat.repos = true
+    await vi.advanceTimersByTimeAsync(800)
+    expect(preparerInterface).toHaveBeenCalledTimes(2)
+    expect(h.etat.relances).toHaveLength(1)
   })
 })
 

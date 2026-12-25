@@ -36,6 +36,13 @@ const FICHIERS_SOURCES = [
 ]
 /** Une version pour la page ouverte, une pour la suivante. */
 export const VERSIONS_GARDEES = 2
+/**
+ * En POST : construire tout de suite la version qui manque, et répondre quand elle est prête. L'app
+ * l'appelle avant de se relancer (`demanderInterfaceCompilee`, `src/main/providers/relance-auto-moteur.ts`).
+ */
+const ADRESSE_PREPARATION = '/__autowin/interface-compilee'
+/** Des sources qui changent sans arrêt ne doivent pas faire construire sans fin. */
+const ESSAIS_DE_PREPARATION = 3
 /** Le démarrage et les rafales de fichiers (une mise à jour) passent avant la construction. */
 const CALME_AVANT_CONSTRUCTION_MS = 3 * 60_000
 const CALME_AVANT_RECHARGEMENT_MS = 1_000
@@ -222,20 +229,46 @@ export function pluginInterfaceCompilee({
       const programmerLaConstruction = () => {
         clearTimeout(minuterieConstruction)
         minuterieConstruction = setTimeout(async () => {
-          if (construction) return programmerLaConstruction()
-          const depart = changements
-          construction = construireVersion(racine)
-          const erreur = await construction
-          construction = undefined
-          if (erreur) return dire(`construction de la version compilée en échec : ${erreur}`)
-          const neuve = await chercher()
-          if (depart !== changements || !neuve) return programmerLaConstruction()
-          version = neuve
-          exterieurs = neuve.exterieurs
-          serveur.watcher.add(exterieurs.map((chemin) => join(racine, chemin)))
-          dire('version compilée prête pour la prochaine ouverture')
+          if (construction || (await construire()) === 'dépassée') programmerLaConstruction()
         }, calmeMs)
         minuterieConstruction.unref?.()
+      }
+
+      /** Retient la version des sources actuelles, si elle existe. */
+      const adopter = async () => {
+        const depart = changements
+        const trouvee = await chercher()
+        if (depart !== changements || !trouvee) return false
+        version = trouvee
+        exterieurs = trouvee.exterieurs
+        serveur.watcher.add(exterieurs.map((chemin) => join(racine, chemin)))
+        return true
+      }
+
+      /** Une seule construction à la fois : une demande qui arrive pendant une autre l'attend. */
+      const construire = () => {
+        construction ??= (async () => {
+          // Le contenu décide, pas le signal : un signal en retard peut annoncer une source déjà compilée.
+          if (await adopter()) return 'prête'
+          const depart = changements
+          const erreur = await construireVersion(racine)
+          if (erreur) dire(`construction de la version compilée en échec : ${erreur}`)
+          if (erreur) return depart === changements ? 'construction en échec' : 'dépassée'
+          if (!(await adopter())) return 'dépassée'
+          dire('version compilée prête pour la prochaine ouverture')
+          return 'prête'
+        })().finally(() => (construction = undefined))
+        return construction
+      }
+
+      const preparer = async () => {
+        for (let essai = 0; essai < ESSAIS_DE_PREPARATION; essai += 1) {
+          clearTimeout(minuterieConstruction)
+          const etat = await construire()
+          if (etat !== 'dépassée') return etat
+        }
+        programmerLaConstruction()
+        return 'dépassée'
       }
 
       const passerEnDeveloppement = async () => {
@@ -272,6 +305,12 @@ export function pluginInterfaceCompilee({
 
       serveur.middlewares.use((requete, reponse, suite) => {
         const chemin = decodeURIComponent((requete.url ?? '').split(/[?#]/u)[0])
+        if (chemin === ADRESSE_PREPARATION && requete.method === 'POST') {
+          return preparer().then((etat) => {
+            reponse.setHeader('Content-Type', TYPES['.json'])
+            reponse.end(JSON.stringify({ etat }))
+          }, suite)
+        }
         if (chemin === '/' || chemin === '/index.html') {
           pageCompilee = version !== undefined
           if (!version) return suite()

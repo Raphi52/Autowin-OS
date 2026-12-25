@@ -26,7 +26,10 @@ import { surveillerDossier } from '../fichiers/surveiller-dossier'
  *    l'app ne reviendrait pas. Le motif est affiché ;
  * 5. il ne relance que quand AUCUN agent ne tourne (aucun tour de chat, aucune orchestration),
  *    après un repos continu, et PRÉVIENT d'abord : un agent qui démarre pendant le préavis annule
- *    la relance, qui attend le repos suivant.
+ *    la relance, qui attend le repos suivant ;
+ * 6. avant le préavis, il fait construire l'interface compilée si elle n'est plus à jour : sans elle,
+ *    l'app relancée s'ouvre par Vite, 25 s plus lentement. L'attente est bornée, la fenêtre reste
+ *    utilisable, et une interface qui ne se construit pas n'empêche pas la relance.
  *
  * Toutes les dépendances sont injectées : la machine à états se teste sans Electron, sans
  * compilation réelle et sans fichier.
@@ -74,6 +77,8 @@ export interface DependancesRelanceMoteur {
    * surveillance soit armée ? Si oui, l'empreinte de départ ne décrit pas le code chargé.
    */
   sourcesModifieesDepuisLeDemarrage?(): Promise<boolean>
+  /** Met à jour l'interface compilée que l'app relancée ouvrira ; rend l'état obtenu, pour le journal. */
+  preparerInterface?(): Promise<string>
   journaliser?(ligne: string): void
 }
 
@@ -86,13 +91,17 @@ export interface ReglagesRelanceMoteur {
   reposMinimalMs: number
   /** Délai entre l'annonce et la relance : le temps de voir le message. */
   preavisMs: number
+  /** Attente maximale de l'interface compilée : passé ce délai, la relance part sans elle. */
+  attenteInterfaceMaxMs: number
 }
 
 export const REGLAGES_RELANCE_MOTEUR: ReglagesRelanceMoteur = {
   attenteApresModificationMs: 3_000,
   intervalleVerificationMs: 5_000,
   reposMinimalMs: 15_000,
-  preavisMs: 30_000
+  preavisMs: 30_000,
+  // Une construction prend 40 s sur un poste libre, 2 min 30 sur un poste saturé.
+  attenteInterfaceMaxMs: 180_000
 }
 
 /** Un fichier de test n'entre pas dans le moteur compilé : sa modification ne mérite pas une compilation. */
@@ -208,6 +217,8 @@ export function armerRelanceAutoMoteur(
   let relanceEnAttente = false
   let reposDepuis: number | null = null
   let finPreavis: number | null = null
+  /** Interface demandée pendant CE repos : un travail repris depuis a pu la changer. */
+  let interfaceDemandee: { depuis: number; finie: boolean } | null = null
   let derniereErreurAnnoncee = ''
   let arrete = false
   let relancee = false
@@ -216,10 +227,37 @@ export function armerRelanceAutoMoteur(
   let attente: ReturnType<typeof setTimeout> | null = null
   let verification: ReturnType<typeof setInterval> | null = null
 
+  const romprLeRepos = (): void => {
+    reposDepuis = null
+    interfaceDemandee = null
+  }
+
+  /** Vrai quand la relance n'a plus à attendre l'interface : prête, impossible, ou délai écoulé. */
+  const interfaceTraitee = (maintenant: number): boolean => {
+    if (!deps.preparerInterface) return true
+    if (interfaceDemandee) {
+      if (interfaceDemandee.finie) return true
+      if (maintenant - interfaceDemandee.depuis < reglages.attenteInterfaceMaxMs) return false
+      journal('interface compilée toujours pas prête : relance sans elle')
+      return true
+    }
+    const demandee = { depuis: maintenant, finie: false }
+    interfaceDemandee = demandee
+    deps
+      .preparerInterface()
+      .then(
+        (etat) => journal(`interface compilée : ${etat}`),
+        (e) =>
+          journal(`interface compilée non préparée : ${e instanceof Error ? e.message : String(e)}`)
+      )
+      .finally(() => (demandee.finie = true))
+    return false
+  }
+
   const couperVerification = (): void => {
     if (verification) clearInterval(verification)
     verification = null
-    reposDepuis = null
+    romprLeRepos()
   }
 
   const annulerRelance = (): void => {
@@ -232,7 +270,7 @@ export function armerRelanceAutoMoteur(
     if (arrete || relancee || !relanceEnAttente) return couperVerification()
     // Une modification est en cours de prise en compte : sa compilation décidera.
     if (compilationEnCours || attente) {
-      reposDepuis = null
+      romprLeRepos()
       return
     }
     if (!deps.auRepos()) {
@@ -243,13 +281,14 @@ export function armerRelanceAutoMoteur(
         )
         journal('préavis annulé : un agent a démarré')
       }
-      reposDepuis = null
+      romprLeRepos()
       return
     }
     const maintenant = Date.now()
     reposDepuis ??= maintenant
     if (finPreavis === null) {
       if (maintenant - reposDepuis < reglages.reposMinimalMs) return
+      if (!interfaceTraitee(maintenant)) return
       finPreavis = maintenant + reglages.preavisMs
       const secondes = Math.round(reglages.preavisMs / 1000)
       deps.annoncer(
@@ -457,6 +496,21 @@ export function surveillerSourcesDuMoteur(
   return () => {
     for (const veilleur of veilleurs) veilleur.close()
   }
+}
+
+/**
+ * Demande au serveur de développement de construire l'interface compilée si elle n'est plus à jour, et
+ * attend sa réponse. L'adresse est celle du greffon `scripts/interface-compilee.mjs`, absent quand l'app
+ * est lancée en mode développement complet : il n'y a alors rien à attendre.
+ */
+export async function demanderInterfaceCompilee(urlDuServeur: string): Promise<string> {
+  const reponse = await fetch(new URL('/__autowin/interface-compilee', urlDuServeur), {
+    method: 'POST'
+  })
+  if (!reponse.headers.get('content-type')?.includes('application/json')) {
+    return 'sans version compilée'
+  }
+  return ((await reponse.json()) as { etat: string }).etat
 }
 
 /**
