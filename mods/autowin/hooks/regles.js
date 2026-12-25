@@ -1,14 +1,15 @@
 /**
  * RÈGLES PURES DES MODS D'AUTOWIN — aucune dépendance au CLI, testables seules.
  *
- * Trois usages, choisis dans conv-58 (« fais le 1 2 3 ») :
+ * Quatre usages, les trois premiers choisis dans conv-58 (« fais le 1 2 3 ») :
  *  1. une app graphique lancée par un run est REDIRIGÉE vers son bureau caché au lieu de s'ouvrir
  *     sur l'écran de l'utilisateur ;
  *  2. le compte à rebours `<total_tokens>… tokens left</total_tokens>` que Claude Code glisse à
  *     chaque requête est retiré : il contredit la règle de l'utilisateur « pas de budget, on récupère
  *     le nécessaire » (src/main/orchestration/orchestrator.ts, src/main/brain/brain-protocol.ts) ;
  *  3. la règle du bureau caché est écrite DANS la description de l'outil shell, là où elle sert ;
- *     la même description y perd sa promesse fausse sur les tâches de fond (conv-1602).
+ *     la même description y perd sa promesse fausse sur les tâches de fond (conv-1602) ;
+ *  4. une commande Bash n'attend jamais une saisie que personne ne fera.
  *
  * Pourquoi rediriger et pas refuser : le refus déterministe a été RETIRÉ le 2026-09-17 à la demande
  * de l'utilisateur (conv-631, src/shared/garde-git-destructeur.ts) parce qu'il ne laissait aucune
@@ -197,6 +198,28 @@ export function redirigerLancementGraphique(commande, { idBureau, lanceur } = {}
     change = true
   }
   return change ? { action: 'reecrire', commande: resultat } : { action: 'laisser' }
+}
+
+/* ---------------------------------------------- mod 4 : jamais d'attente de saisie */
+
+const ENTREE_FERMEE = 'exec </dev/null\n'
+
+/**
+ * UNE COMMANDE D'AGENT N'ATTEND JAMAIS UNE SAISIE. Personne ne tape dans le terminal d'un agent, et le
+ * CLI le sait : il branche l'entrée standard sur /dev/null. MAIS il s'en abstient dès que la commande
+ * contient un `<` (heredoc, redirection, ou simple texte `"a << b"`) : elle hérite alors d'un tube que
+ * personne n'écrit ni ne ferme, et un `cat`, un `python -` ou une question oui/non y attend jusqu'au
+ * délai de la commande, 20 min dans Autowin (`DELAI_COMMANDE_DEFAUT_MS`, src/main/providers/claude.ts).
+ * Les commandes suivantes du tour font la queue derrière. Mesuré le 2026-12-25 sur le CLI installé :
+ * `timeout 5 cat` rend la main tout de suite sans `<`, et n'est coupé qu'au bout des 5 s avec un `<`
+ * ailleurs dans la commande. Le même matin, deux scouts y ont perdu 20 min chacun.
+ *
+ * Le préfixe ne change que l'entrée PAR DÉFAUT : un heredoc, un `< fichier` et un tube gardent la leur.
+ * Même condition que le CLI (`<`) : ailleurs la commande part telle quelle.
+ */
+export function fermerLaSaisie(commande) {
+  if (typeof commande !== 'string' || !commande.includes('<')) return commande
+  return commande.startsWith(ENTREE_FERMEE) ? commande : ENTREE_FERMEE + commande
 }
 
 /* ------------------------------------------------------- portée des mods */

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { spawn } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { resoudreBash } from '../main/chat/relance-taches-de-fond'
 import { dossierModAutowin } from '../main/providers/claude'
 
 /**
@@ -133,6 +135,61 @@ describe('mod Autowin — tool.call du module chargé', () => {
       async (e) => e
     )) as { command: string }
     expect(r.command).toMatch(/^powershell -NoProfile -EncodedCommand /)
+  })
+})
+
+describe('mod Autowin — une commande n’attend jamais une saisie', () => {
+  /** La commande telle qu'elle part après le mod. */
+  async function partie(
+    command: string,
+    { tool = 'Bash', env = DANS_AUTOWIN }: { tool?: string; env?: Record<string, string> } = {}
+  ): Promise<string> {
+    const { h } = (await inscrits()).get('tool.call')!
+    return ((await h(contexte(env), { tool, command }, async (e) => e)) as { command: string })
+      .command
+  }
+
+  // La commande réelle qui a tenu un scout 20 min (raccourcie) : `cat` lit l'entrée standard, et le
+  // CLI ne la ferme pas parce que la commande contient un heredoc.
+  const COMMANDE_FIGEE = "echo debut; cat > /dev/null; cat <<'E'\nfin\nE"
+
+  it('la commande d’origine, jouée avec une entrée ouverte et muette, rend la main', async () => {
+    const jouer = (commande: string): Promise<string> =>
+      new Promise((resolve) => {
+        // Même situation que dans le CLI : un tube que personne n'écrit ni ne ferme.
+        const p = spawn(resoudreBash(), ['-c', commande], { stdio: ['pipe', 'pipe', 'ignore'] })
+        let sortie = ''
+        const garde = setTimeout(() => {
+          sortie = 'FIGÉE'
+          p.stdin.end()
+        }, 4_000)
+        p.stdout.on('data', (d) => (sortie += sortie === 'FIGÉE' ? '' : String(d)))
+        p.on('close', () => {
+          clearTimeout(garde)
+          resolve(sortie.trim())
+        })
+      })
+    expect((await jouer(COMMANDE_FIGEE)).startsWith('FIGÉE')).toBe(true)
+    expect(await jouer(await partie(COMMANDE_FIGEE))).toBe('debut\nfin')
+  }, 30_000)
+
+  it('un seul préfixe, même si le mod est chargé deux fois', async () => {
+    const une = await partie(COMMANDE_FIGEE)
+    expect(une).toBe('exec </dev/null\n' + COMMANDE_FIGEE)
+    expect(await partie(une)).toBe(une)
+  })
+
+  it('sans chevron entrant, le CLI ferme déjà l’entrée : la commande part telle quelle', async () => {
+    expect(await partie('npm run typecheck 2>&1 | tail -5')).toBe(
+      'npm run typecheck 2>&1 | tail -5'
+    )
+  })
+
+  it('PowerShell et les sessions hors d’Autowin ne sont pas touchés', async () => {
+    expect(await partie('if (1 -lt 2) { "<" }', { tool: 'PowerShell' })).toBe(
+      'if (1 -lt 2) { "<" }'
+    )
+    expect(await partie(COMMANDE_FIGEE, { env: {} })).toBe(COMMANDE_FIGEE)
   })
 })
 

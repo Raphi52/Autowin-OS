@@ -8,6 +8,7 @@
  */
 import {
   descriptionAvecRegle,
+  fermerLaSaisie,
   rappelRetire,
   redirigerLancementGraphique,
   sessionAutowin
@@ -24,6 +25,7 @@ async function dansAutowin($) {
 
 export function register(on) {
   // Mod 1 — rediriger une app graphique vers le bureau caché du run.
+  // Mod 4 — fermer l'entrée standard d'une commande Bash : personne n'y tapera rien.
   on('tool.call', { tool: ['Bash', 'PowerShell'] }, async ($, e, next) => {
     const idBureau = await $.env.get('AUTOWIN_HDESK_ID')
     // fix-ok: register.js edite 4 fois parce que $.plugin.root est une VALEUR et non une fonction (types generes par la validation du CLI 2.1.287), et que le shell de ce poste s appelle PowerShell, pas Bash (matcher [Bash, PowerShell], mesure en run reel)
@@ -36,11 +38,11 @@ export function register(on) {
       : ''
     const decision = redirigerLancementGraphique(e.command, { idBureau, lanceur })
     if (decision.action === 'refuser') return { deny: decision.motif }
-    if (decision.action === 'reecrire') {
-      $.ui.log('Lancement graphique redirigé vers le bureau caché ' + idBureau)
-      return next({ ...e, command: decision.commande })
-    }
-    return next(e)
+    const reecrite = decision.action === 'reecrire'
+    if (reecrite) $.ui.log('Lancement graphique redirigé vers le bureau caché ' + idBureau)
+    const voulue = reecrite ? decision.commande : e.command
+    const command = e.tool === 'Bash' && (await dansAutowin($)) ? fermerLaSaisie(voulue) : voulue
+    return next(command === e.command ? e : { ...e, command })
   })
 
   // Mod 2 — retirer les rappels automatiques qui contredisent la constitution.
