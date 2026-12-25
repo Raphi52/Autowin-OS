@@ -185,8 +185,10 @@ async function principal() {
   const option = (nom) => (args.includes(nom) ? args[args.indexOf(nom) + 1] : undefined)
   const donnees = option('--donnees') ?? join(racine, '.autowin-data', 'autowin-os')
   const depuis = Date.parse(option('--depuis') ?? '1970-01-01')
-  const { tsImport } = await import('tsx/esm/api')
-  const regles = await tsImport('../src/shared/plan-de-lots.ts', import.meta.url)
+  // Le `require` de tsx, pas son `tsImport` : le dépôt est sans `"type"`, ses .ts se chargent en CommonJS, et sous
+  // Node 20 `tsImport` laisse leurs imports sans extension au résolveur de Node (« Cannot find module »).
+  const { require: exiger } = await import('tsx/cjs/api')
+  const regles = exiger('../src/shared/plan-de-lots.ts', import.meta.url)
   const { plans } = JSON.parse(readFileSync(join(donnees, 'plans-de-lots.json'), 'utf8'))
   const releve = relever(
     plans.filter((p) => p.creeLe >= depuis),

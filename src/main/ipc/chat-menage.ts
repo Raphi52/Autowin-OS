@@ -90,8 +90,9 @@ export function demarrerLeMenageDuChat(
       // Le rejet d'un recensement trop long est GERE dans `jouerPasseDeRetention` (crash.log du
       // 2026-10-28 : « unhandledRejection », bulletin de maintenance du 30/10).
       await jouerPasseDeRetention({
-        recenser: () => {
-          const consignes = chargerShaConsignes(app.getAppPath())
+        recenser: async () => {
+          // Lu sans tenir la boucle : cette passe part pendant la construction de la fenetre.
+          const consignes = await chargerShaConsignes(app.getAppPath())
           /*
            * ASYNCHRONE, et ce n'est pas un detail de style. La version synchrone lance un `git cherry`
            * par ref de secours -- 97 ce 2026-09-08 -- en `execFileSync` : 11 720 ms de fenetre figee

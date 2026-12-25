@@ -122,13 +122,18 @@ export class ReconciliationDesCopies {
    */
   demarrer(attendre?: Promise<unknown>): void {
     if (this.manager.operationsAreIsolated?.() && this.manager.recoveryInventoryAsync) {
-      // La garde part AVEC la requête : cet inventaire tourne dans le Worker, qui ne voit pas ce fil.
-      this.alignerLesCopiesProtegees()
-      void this.manager
-        .recoveryInventoryAsync()
-        .then(async (inventory) =>
-          this.reconcileExisting(inventory, undefined, await this.referencesDesManifestes())
-        )
+      // La garde part AVEC la requête : cet inventaire tourne dans le Worker, qui ne voit pas ce fil. Elle se
+      // lit hors du fil : ce chemin part au premier niveau du module principal, et la lecture synchrone des
+      // points de reprise (56 fichiers, 2,0 s le 25/12/2026) retenait la première fenêtre.
+      const inventaire = this.manager.recoveryInventoryAsync.bind(this.manager)
+      void this.alignerLesCopiesProtegeesHorsFil()
+        .then(inventaire)
+        .then(async (inventory) => {
+          const references = await this.referencesDesManifestes()
+          // Relue après l'inventaire, toujours hors du fil : un run a pu naître pendant l'attente.
+          await this.alignerLesCopiesProtegeesHorsFil()
+          this.reconcileExisting(inventory, undefined, references)
+        })
         .catch((error) => this.suivi.recordRecoveryFailure(error))
     } else if (attendre) {
       // Un rejet de la garde dégrade vers « tout de suite », jamais vers « jamais ».
@@ -139,6 +144,7 @@ export class ReconciliationDesCopies {
         )
         .catch((error) => this.suivi.recordRecoveryFailure(error))
     } else {
+      this.alignerLesCopiesProtegees()
       this.reconcileExisting()
     }
   }
@@ -170,6 +176,11 @@ export class ReconciliationDesCopies {
     this.manager.copiesProtegees = this.deps.pointsDeRepriseVivants()
   }
 
+  /** `alignerLesCopiesProtegees` sans tenir la fenêtre. */
+  private async alignerLesCopiesProtegeesHorsFil(): Promise<void> {
+    this.manager.copiesProtegees = await this.deps.pointsDeRepriseVivantsHorsFil()
+  }
+
   /** La réconciliation avec son étape coûteuse, le balayage des copies abandonnées, hors du fil principal. */
   private async reconcileExistingAsync(): Promise<void> {
     this.alignerLesCopiesProtegees()
@@ -182,15 +193,18 @@ export class ReconciliationDesCopies {
     const residues = this.manager.reconcileResiduesAsync
       ? await this.manager.reconcileResiduesAsync()
       : this.manager.reconcileResidues?.()
-    this.reconcileExisting(undefined, residues, await this.referencesDesManifestes())
+    const references = await this.referencesDesManifestes()
+    // Relue après le recensement : un run a pu naître pendant l'attente. Cette voie part après l'affichage.
+    this.alignerLesCopiesProtegees()
+    this.reconcileExisting(undefined, residues, references)
   }
 
+  /** La garde des copies est alignée par l'appelant, qui choisit de la lire dans le fil ou hors du fil. */
   private reconcileExisting(
     inventory?: WorktreeRecoveryInventory,
     residuesPrecalcules?: Residus,
     referencesPrecalculees?: References
   ): void {
-    this.alignerLesCopiesProtegees()
     // `??` et non `||` : des résidus déjà calculés mais VIDES ne doivent pas relancer le balayage.
     const residues =
       inventory?.residues ?? residuesPrecalcules ?? this.manager.reconcileResidues?.()

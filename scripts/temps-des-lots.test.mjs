@@ -1,3 +1,8 @@
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { lotsAPartir } from '../src/shared/plan-de-lots'
 import { attentes, parallelismeReel, relever, sansAttenteDeFichier } from './temps-des-lots.mjs'
@@ -72,4 +77,31 @@ describe('temps des lots', () => {
     const p = plan([lot(1, 1, 3), lot(2, 1, 3), { ...lot(3, 0, 0), etat: 'a-faire' }])
     expect(relever([p], lotsAPartir).lignes).toEqual([])
   })
+})
+
+/**
+ * La VRAIE commande, lancée par le Node qui joue la suite : les règles de départ se chargent depuis le TypeScript
+ * (`src/shared/plan-de-lots.ts`), dont les imports n'ont pas d'extension. Sous le Node 20 du poste, `tsImport`
+ * de tsx les laissait au résolveur de Node, qui ne les trouvait pas : « Cannot find module './branche-de-lot' ».
+ */
+describe('node scripts/temps-des-lots.mjs', () => {
+  it('rejoue un plan fini sans planter, quel que soit le Node installé', () => {
+    const donnees = mkdtempSync(join(tmpdir(), 'aos-temps-des-lots-'))
+    try {
+      writeFileSync(
+        join(donnees, 'plans-de-lots.json'),
+        JSON.stringify({ plans: [plan([lot(1, 1, 3), lot(2, 1, 3)])] })
+      )
+      const script = fileURLToPath(new URL('./temps-des-lots.mjs', import.meta.url))
+      const r = spawnSync(process.execPath, [script, '--donnees', donnees, '--json'], {
+        encoding: 'utf8',
+        timeout: 60_000
+      })
+      expect(r.stderr).toBe('')
+      expect(r.status).toBe(0)
+      expect(JSON.parse(r.stdout).lignes).toHaveLength(1)
+    } finally {
+      rmSync(donnees, { recursive: true, force: true })
+    }
+  }, 90_000)
 })

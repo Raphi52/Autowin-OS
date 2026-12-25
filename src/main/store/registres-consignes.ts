@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /**
@@ -12,24 +12,27 @@ import { join } from 'node:path'
  * FAIL-CLOSED : dossier absent, illisible, ou aucun registre -> l'ensemble est VIDE, donc plus rien
  * n'est jamais declare consigne, donc plus rien n'est supprimable. Une panne de lecture protege le
  * travail au lieu de l'exposer.
+ *
+ * ASYNCHRONE : la passe de retention part au demarrage, pendant la construction de la fenetre. Lus en
+ * synchrone, ses 44 registres la figeaient 1,6 s sur le disque D: charge (gels.jsonl, 25/12/2026).
  */
 const PREFIXE = 'registre-'
 const SHA_40 = /\b[0-9a-f]{40}\b/g
 
-export function chargerShaConsignes(racineDepot: string): ReadonlySet<string> {
+export async function chargerShaConsignes(racineDepot: string): Promise<ReadonlySet<string>> {
   const dossier = join(racineDepot, 'docs', 'salvage')
   const consignes = new Set<string>()
-  if (!existsSync(dossier)) return consignes
   let fichiers: string[]
   try {
-    fichiers = readdirSync(dossier)
+    fichiers = await readdir(dossier)
   } catch {
+    // Absent ou illisible : rien n'est consigne (FAIL-CLOSED).
     return consignes
   }
   for (const fichier of fichiers) {
     if (!fichier.startsWith(PREFIXE) || !fichier.endsWith('.md')) continue
     try {
-      for (const sha of readFileSync(join(dossier, fichier), 'utf-8').matchAll(SHA_40)) {
+      for (const sha of (await readFile(join(dossier, fichier), 'utf-8')).matchAll(SHA_40)) {
         consignes.add(sha[0])
       }
     } catch {

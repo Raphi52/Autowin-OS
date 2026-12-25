@@ -73,7 +73,10 @@ describe('le report de la réconciliation attend un ÉVÉNEMENT, jamais un déla
 
   it('reste SYNCHRONE quand aucune garde n’est fournie', () => {
     // C'est le contrat que lisent les tests du coordinateur : construire, puis lire l'état réconcilié.
-    expect(reconciliation).toMatch(/} else {\s*this\.reconcileExisting\(\)\s*}/)
+    // La garde des copies s'y lit aussi dans le fil, juste avant.
+    expect(reconciliation).toMatch(
+      /} else {\s*this\.alignerLesCopiesProtegees\(\)\s*this\.reconcileExisting\(\)\s*}/
+    )
   })
 
   it('la production branche la garde, et seule la production', () => {

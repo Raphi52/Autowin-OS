@@ -1,9 +1,10 @@
-import { describe, expect, it, afterEach } from 'vitest'
+import { describe, expect, it, afterEach, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { saveOrchestrationState } from '../runs/orchestration-state'
 import { RunWorktreeCoordinator } from './run-worktree-coordinator'
 import { WorktreeManager } from './worktree-manager'
 // fix-ok: le constructeur exige racineCopiesDeTaches (TS2345 mesuré au typecheck) ; racineDe la fournit à chaque gestionnaire de ce fichier.
@@ -97,7 +98,7 @@ describe("démarrage : le balayage ne retire pas la copie d'un run dont le point
     expect(existsSync(copie)).toBe(false)
   })
 
-  it('TRANSMET la garde dans la requête d’inventaire envoyée au worker, dès la construction', () => {
+  it('TRANSMET la garde dans la requête d’inventaire envoyée au worker', async () => {
     const repo = depotVide()
     const racine = mkdtempSync(join(tmpdir(), 'autowin-reprise-racine-'))
     roots.push(racine)
@@ -117,10 +118,60 @@ describe("démarrage : le balayage ne retire pas la copie d'un run dont le point
       pointsDeRepriseVivants: () => new Set(['run-arrete-quota'])
     })
 
-    const inventaire = envoyees.find((requete) => requete.operation === 'recoveryInventory')
-    expect(inventaire).toMatchObject({ copiesProtegees: ['run-arrete-quota'] })
+    expect(await inventaireEnvoye(envoyees)).toMatchObject({
+      copiesProtegees: ['run-arrete-quota']
+    })
+  })
+
+  /*
+   * La construction tourne au premier niveau du module principal, avant toute fenêtre. Lus en synchrone, les
+   * 56 points de reprise du poste la retenaient 2,0 s (gels.jsonl, 25/12/2026). Ils sont lus hors du fil, et
+   * l'inventaire part après eux : la garde voyage toujours avec la requête.
+   */
+  it('ne lit pas les points de reprise sur disque pendant la construction, et les envoie ensuite', async () => {
+    const repo = depotVide()
+    const racine = mkdtempSync(join(tmpdir(), 'autowin-reprise-racine-'))
+    const racinePoints = mkdtempSync(join(tmpdir(), 'autowin-reprise-points-'))
+    roots.push(racine, racinePoints)
+    saveOrchestrationState(racinePoints, {
+      runId: 'run-arrete-quota',
+      task: 'ajoute un bouton',
+      phaseOutputs: [{ phase: 'build' as never, text: 'livrable build' }],
+      startedAt: Date.now() - 1000,
+      updatedAt: Date.now()
+    })
+    const envoyees: WorktreeOperationRequest[] = []
+    const wm = new WorktreeManager({
+      baseRepo: repo,
+      worktreeRoot: racine,
+      racineCopiesDeTaches: racineDe(racine),
+      operationWorkerFactory: () => workerQuiEnregistre(envoyees)
+    })
+
+    new RunWorktreeCoordinator({
+      manager: wm,
+      stateStore: new WorktreeRunStateStore(racine, 'depot-test', {
+        racineCopiesDeTaches: racineDe(racine)
+      }),
+      racinePointsDeReprise: racinePoints
+    })
+
+    expect(wm.copiesProtegees.size).toBe(0)
+    expect(envoyees.some((requete) => requete.operation === 'recoveryInventory')).toBe(false)
+    expect(await inventaireEnvoye(envoyees)).toMatchObject({
+      copiesProtegees: ['run-arrete-quota']
+    })
   })
 })
+
+/** La requête d’inventaire, une fois partie : la garde se lit d’abord, hors du fil. */
+function inventaireEnvoye(envoyees: WorktreeOperationRequest[]): Promise<WorktreeOperationRequest> {
+  return vi.waitFor(() => {
+    const inventaire = envoyees.find((requete) => requete.operation === 'recoveryInventory')
+    if (!inventaire) throw new Error('inventaire pas encore demandé')
+    return inventaire
+  })
+}
 
 /** Un worker qui enregistre les requêtes reçues et ne répond jamais : seule la demande nous intéresse. */
 function workerQuiEnregistre(envoyees: WorktreeOperationRequest[]): WorktreeOperationWorkerLike {
