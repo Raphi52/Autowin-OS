@@ -9,7 +9,12 @@ import {
   ENDORMISSEMENT_MS,
   PAUSE_PHRASE_MS
 } from './AnimationAccueilChat'
-import { retardsDeFrappe, teaserVu, VITESSE_AU_TRAVAIL } from './teaser-accueil-calcul'
+import {
+  cadreDuFilm,
+  retardsDeFrappe,
+  teaserVu,
+  VITESSE_AU_TRAVAIL
+} from './teaser-accueil-calcul'
 
 ;(
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -194,6 +199,21 @@ describe('AnimationAccueilChat — le teaser', () => {
     expect(mascottePage).not.toHaveBeenCalled()
     expect(phrase(container)).not.toBeNull()
     delete (window as unknown as { api?: unknown }).api
+  })
+
+  it('dans un fil étroit et haut, le film rétrécit au lieu de sortir par les côtés', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(578)
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390)
+    teaserVu.intro = false
+    const { container } = monter()
+    const film = cadreDuFilm(390, 578)
+    // L'intro finit sur la première image de la boucle : les deux ont le même cadre.
+    for (const video of [boucle(container), intro(container)!]) {
+      expect(parseFloat(video.style.width)).toBeCloseTo(film.largeur, 1)
+      expect(parseFloat(video.style.height)).toBeCloseTo(film.hauteur, 1)
+      expect(parseFloat(video.style.top)).toBeCloseTo(film.haut, 1)
+      expect(parseFloat(video.style.left)).toBeCloseTo(film.gauche, 1)
+    }
   })
 
   describe('les phrases invoquées par le cercle', () => {

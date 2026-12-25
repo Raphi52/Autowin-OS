@@ -1,18 +1,22 @@
 /**
- * Où poser la phrase sur la vidéo d'accueil (2026-10-31 ; film refait). La
- * vidéo est recadrée par `object-fit: cover`, donc sa taille dépend du fil : tout part de ses
- * repères, en parts de son image. Ils viennent du rendu (`teaser-fil/scene.js` du projet du film,
+ * Où poser la vidéo d'accueil dans le fil, et la phrase sur elle (2026-10-31 ; film refait). La
+ * taille de la vidéo dépend du fil (`cadreDuFilm`) : tout part de ses repères, en parts de son image. Ils viennent du rendu (`teaser-fil/scene.js` du projet du film,
  * voir `TeaserAccueil.tsx`) : un nouveau rendu qui les bouge les change ici aussi.
  */
 export const IMAGE_TEASER = { largeur: 1280, hauteur: 720 } as const
 /** Le haut de la phrase, depuis le haut de l'image : dans le bas que le film assombrit pour elle. */
 export const HAUT_DE_LA_PHRASE = 0.79
 /**
- * Doit rester la valeur `object-position` de `.at-video` : c'est le même recadrage. 60 % : la
- * carte du film est au centre, la phrase en bas ; une coupe surtout par le haut (85 %, le cadrage
- * du magicien) entamait le nom écrit en haut de la carte dans un fil large.
+ * La part de la coupe prise en haut quand le fil est plus large que le film. 60 % : la carte du film
+ * est au centre, la phrase en bas ; une coupe surtout par le haut (85 %, le cadrage du magicien)
+ * entamait le nom écrit en haut de la carte.
  */
 export const CADRAGE_VERTICAL = 0.6
+/**
+ * La largeur du film à ne jamais couper, centrée : la carte, relevée sur toute la boucle entre les
+ * colonnes 187 et 1092 (elle grandit en partant), plus un filet de marge. Autour, il n'y a que du noir.
+ */
+export const CARTE_DU_FILM = 920 / IMAGE_TEASER.largeur
 /** Place gardée sous le haut de la phrase : son nom et deux lignes, même dans une fenêtre basse. */
 const PLACE_DE_LA_PHRASE = 92
 
@@ -61,20 +65,39 @@ export function momentDuFilm(tempsVideo: number): MomentDuFilm {
   return { etat: dansLaScene < SORTIE_PHRASE ? 'presente' : 'sortante', skill }
 }
 
+/** La vidéo dans le fil, en px depuis son coin haut gauche ; elle peut en dépasser. */
+export type CadreDuFilm = { largeur: number; hauteur: number; gauche: number; haut: number }
+
+/**
+ * Le film couvre tout le fil tant que sa carte y tient. Dans un fil plus étroit (téléphone debout,
+ * tuile de mosaïque), il rétrécit jusqu'à ce qu'elle tienne : couvrir la hauteur poussait ses côtés
+ * hors de l'écran. Il laisse alors du noir (`.at-decor`), un peu plus en bas, où s'écrit la phrase.
+ */
+export function cadreDuFilm(largeurFil: number, hauteurFil: number): CadreDuFilm {
+  const couvrir = Math.max(largeurFil / IMAGE_TEASER.largeur, hauteurFil / IMAGE_TEASER.hauteur)
+  const carteEntiere = largeurFil / (IMAGE_TEASER.largeur * CARTE_DU_FILM)
+  const echelle = Math.min(couvrir, carteEntiere)
+  const largeur = IMAGE_TEASER.largeur * echelle
+  const hauteur = IMAGE_TEASER.hauteur * echelle
+  const reste = hauteurFil - hauteur
+  return {
+    largeur,
+    hauteur,
+    gauche: (largeurFil - largeur) / 2,
+    haut: reste * (reste > 0 ? 1 - CADRAGE_VERTICAL : CADRAGE_VERTICAL)
+  }
+}
+
 export type PlaceDeLaPhrase = {
   /** Le haut de la phrase, en px depuis le haut du fil. */
   haut: number
 }
 
 export function placeDeLaPhrase(largeurFil: number, hauteurFil: number): PlaceDeLaPhrase {
-  const echelle = Math.max(largeurFil / IMAGE_TEASER.largeur, hauteurFil / IMAGE_TEASER.hauteur)
-  const hauteurImage = IMAGE_TEASER.hauteur * echelle
-  const decalage = (hauteurFil - hauteurImage) * CADRAGE_VERTICAL
-  const haut = Math.min(
-    decalage + hauteurImage * HAUT_DE_LA_PHRASE,
-    hauteurFil - PLACE_DE_LA_PHRASE
-  )
-  return { haut }
+  const film = cadreDuFilm(largeurFil, hauteurFil)
+  return {
+    haut: Math.min(film.haut + film.hauteur * HAUT_DE_LA_PHRASE, hauteurFil - PLACE_DE_LA_PHRASE)
+  }
 }
 
 /**

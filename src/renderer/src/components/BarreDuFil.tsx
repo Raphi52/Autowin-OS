@@ -5,8 +5,8 @@ import './BarreDuFil.css'
 
 /**
  * LA BARRE DU HAUT D'UN FIL, le mien (`chat-view-entete.tsx`) comme celui d'un collègue
- * (`FilDUnCollegue.tsx`) : le ☰ du téléphone, puis une capsule posée au-dessus du panneau de la
- * conversation. Elle tient toujours sur une ligne (`barre-sur-une-ligne.ts`) ; ce qui n'y tient plus
+ * (`FilDUnCollegue.tsx`) : une capsule posée au-dessus du panneau de la conversation, avec en tête le ☰
+ * du téléphone. Elle tient toujours sur une ligne (`barre-sur-une-ligne.ts`) ; ce qui n'y tient plus
  * s'ouvre dessous par « +N ».
  *
  * `children` : les infos (`InfoDuFil`). Celles qui peuvent céder leur place vont dans trois groupes
@@ -55,21 +55,21 @@ export function BarreDuFil({
 
   return (
     <header className="barre-fil" ref={barreRef}>
-      <button
-        type="button"
-        className="chat-liste-tel-btn"
-        aria-label="Conversations"
-        aria-expanded={listeTelOuverte}
-        onClick={onBasculerListeTel}
-      >
-        ☰
-      </button>
       <div
         className="barre-fil-capsule"
         data-testid={testid}
         data-reste={resteOuvert || undefined}
         ref={capsuleRef}
       >
+        <button
+          type="button"
+          className="chat-liste-tel-btn"
+          aria-label="Conversations"
+          aria-expanded={listeTelOuverte}
+          onClick={onBasculerListeTel}
+        >
+          ☰
+        </button>
         <div className="barre-fil-tete">{tete}</div>
         {children}
         <button

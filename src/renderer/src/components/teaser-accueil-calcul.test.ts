@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   CADRAGE_VERTICAL,
+  cadreDuFilm,
+  CARTE_DU_FILM,
   HAUT_DE_LA_PHRASE,
   FRAPPE,
   momentDuFilm,
@@ -22,12 +24,59 @@ describe('placeDeLaPhrase', () => {
     expect(hautDeLaPhrase(2000, 900)).toBeCloseTo(1125 * HAUT_DE_LA_PHRASE - 225 * CADRAGE_VERTICAL)
   })
 
-  it('fil plus étroit : la vidéo est coupée sur les côtés, seule sa hauteur compte', () => {
-    expect(hautDeLaPhrase(700, 720)).toBeCloseTo(hautDeLaPhrase(1280, 720))
+  it('fil un peu plus étroit : seul le noir des côtés est coupé, la hauteur ne change pas', () => {
+    expect(hautDeLaPhrase(1000, 720)).toBeCloseTo(hautDeLaPhrase(1280, 720))
+  })
+
+  it('téléphone debout : la phrase suit le film rétréci, sous la carte, avec ses deux lignes', () => {
+    const film = cadreDuFilm(390, 578)
+    const haut = hautDeLaPhrase(390, 578)
+    expect(haut).toBeCloseTo(film.haut + film.hauteur * HAUT_DE_LA_PHRASE)
+    expect(haut).toBeLessThanOrEqual(578 - 92)
   })
 
   it('fenêtre basse : la phrase garde la place de ses deux lignes', () => {
     expect(hautDeLaPhrase(900, 300)).toBeLessThanOrEqual(300 - 92)
+  })
+})
+
+// « la vidéo quand je suis sur une nouvelle conv sort de l'écran » : sur un téléphone debout, le film
+// prenait toute la hauteur et ses côtés passaient hors du fil, carte comprise.
+describe('cadreDuFilm', () => {
+  const FILS = [
+    [390, 578], // téléphone debout
+    [340, 900], // plus haut encore
+    [320, 240], // tuile de mosaïque
+    [600, 800], // fenêtre étroite
+    [790, 559], // fenêtre de démarrage
+    [2000, 900] // grand écran
+  ] as const
+
+  it.each(FILS)('fil de %i × %i : la carte du film tient entière en largeur', (largeur, hauteur) => {
+    const film = cadreDuFilm(largeur, hauteur)
+    const demiCarte = (film.largeur * CARTE_DU_FILM) / 2
+    const milieu = film.gauche + film.largeur / 2
+    expect(milieu - demiCarte).toBeGreaterThanOrEqual(-0.01)
+    expect(milieu + demiCarte).toBeLessThanOrEqual(largeur + 0.01)
+  })
+
+  it.each(FILS)('fil de %i × %i : ni déformé, ni bande vide sur les côtés', (largeur, hauteur) => {
+    const film = cadreDuFilm(largeur, hauteur)
+    expect(film.largeur / film.hauteur).toBeCloseTo(16 / 9)
+    expect(film.gauche).toBeLessThanOrEqual(0.01)
+  })
+
+  it('dès que la carte tient, le film couvre tout le fil, comme avant', () => {
+    expect(cadreDuFilm(790, 559)).toMatchObject({ haut: 0, hauteur: 559 })
+    const large = cadreDuFilm(2000, 900)
+    expect(large).toMatchObject({ gauche: 0, largeur: 2000 })
+    expect(large.haut).toBeCloseTo(-225 * CADRAGE_VERTICAL)
+  })
+
+  it('plus bas que le fil, il garde du noir au-dessus et au-dessous', () => {
+    const film = cadreDuFilm(390, 578)
+    expect(film.haut).toBeGreaterThan(0)
+    expect(film.haut + film.hauteur).toBeLessThan(578)
   })
 })
 

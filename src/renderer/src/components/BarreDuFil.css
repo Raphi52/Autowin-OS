@@ -26,8 +26,6 @@
   z-index: 4;
   display: flex;
   flex: none;
-  align-items: center;
-  gap: var(--s2);
   anchor-name: --barre-fil;
 }
 .barre-fil-capsule {
@@ -69,6 +67,26 @@
     linear-gradient(black 0 0) content-box exclude,
     linear-gradient(black 0 0);
   pointer-events: none;
+}
+/* Le ☰ du téléphone, en tête de la barre : pas de boîte à lui, le même filet que les infos. Rentré de
+   8 px dans le retrait de la capsule, qui est fait pour la perle d'état. */
+.barre-fil-capsule > .chat-liste-tel-btn {
+  position: relative;
+  align-self: center;
+  margin-left: -8px;
+  border: 0;
+}
+.barre-fil-capsule > .chat-liste-tel-btn::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: -1px;
+  bottom: 2px;
+  width: 1px;
+  background: var(--line);
+}
+.barre-fil-capsule > .chat-liste-tel-btn[aria-expanded='true'] {
+  color: var(--gold);
 }
 .barre-fil-tete {
   display: flex;

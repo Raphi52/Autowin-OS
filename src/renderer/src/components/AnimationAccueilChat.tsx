@@ -1,11 +1,11 @@
-import React, { memo, useCallback, useEffect, useRef, useState } from 'react'
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { glypheDuHalo, TAILLE_GLYPHE } from '../../../shared/glyphe-du-halo'
 import { attenteDuCran } from '../animations-par-crans'
 import { avancerLesPistes, prendreLaMain, type Piste } from './accueil-cadence'
 import type { UsageDeSkill } from './chat-home-suggestions'
 import { PhraseTapee } from './PhraseTapee'
 import { TeaserAccueil } from './TeaserAccueil'
-import { placeDeLaPhrase, teaserVu } from './teaser-accueil-calcul'
+import { cadreDuFilm, placeDeLaPhrase, teaserVu } from './teaser-accueil-calcul'
 import type { EtatDePhrase, MomentDuFilm } from './teaser-accueil-calcul'
 import './AnimationAccueilChat.css'
 
@@ -357,6 +357,11 @@ function AnimationAccueilChatBrute({
   const surAbsente = useCallback(() => setSansDecor(true), [])
   const place =
     !sansDecor && taille.hauteur > 0 ? placeDeLaPhrase(taille.largeur, taille.hauteur) : null
+  // `memo` de TeaserAccueil : le même objet tant que le fil garde sa taille.
+  const cadre = useMemo(
+    () => (taille.hauteur > 0 ? cadreDuFilm(taille.largeur, taille.hauteur) : undefined),
+    [taille]
+  )
   const surLeFilm = place !== null
   // Une phrase qui file sous le pointeur ne se clique pas : on la tient tant qu'il est dessus.
   // Sur le film, c'est lui qui fait défiler : rien ne s'écrit.
@@ -384,6 +389,7 @@ function AnimationAccueilChatBrute({
           lecture={actif && (enIntro || !absente || agentsAuTravail > 0)}
           acceleree={agentsAuTravail > 0}
           enIntro={enIntro}
+          cadre={cadre}
           onTaille={surTaille}
           onPhrase={surPhrase}
           onFinIntro={surFinIntro}

@@ -96,6 +96,15 @@ describe('la barre du haut du fil', () => {
     ])
   })
 
+  // « je veux que la top barre englobe le menu burger pour les convs » : posé à côté, il avait sa
+  // propre boîte.
+  it('porte le ☰ de la liste des fils, en tête de la barre', async () => {
+    await monter()
+    const capsule = h!.container.querySelector('.barre-fil-capsule')!
+    expect(capsule.firstElementChild?.classList.contains('chat-liste-tel-btn')).toBe(true)
+    expect(capsule.firstElementChild?.getAttribute('aria-label')).toBe('Conversations')
+  })
+
   it('montre chaque info sous son étiquette, sans rien ouvrir', async () => {
     await monter()
     expect(infos()).toMatchObject({

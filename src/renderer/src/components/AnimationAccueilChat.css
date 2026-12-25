@@ -75,23 +75,21 @@
 .chat-scroll:has(> .at-decor) {
   position: relative;
 }
+/* Son image de fond, le ciel du film, vient du composant. Cadrée à gauche : l'anneau du logo, au centre
+   de cette image, ne dépasse jamais du film. */
 .at-decor {
   position: absolute;
   z-index: 0;
   inset: 0;
   overflow: hidden;
+  background-position: 0 50%;
+  background-size: cover;
   pointer-events: none;
 }
-/* 60 % : `CADRAGE_VERTICAL` de teaser-accueil-calcul.ts. Coupée en hauteur, la vidéo perd un peu plus
-   de haut que de bas : le nom écrit en haut de la carte reste entier. */
+/* Sa place et sa taille viennent de `cadreDuFilm` (teaser-accueil-calcul.ts). */
 .at-video {
   position: absolute;
-  inset: 0;
   display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 50% 60%;
 }
 /* `top` vient de `placeDeLaPhrase` : la phrase se pose dans le bas assombri du film. */
 .accueil-anim.avec-decor {

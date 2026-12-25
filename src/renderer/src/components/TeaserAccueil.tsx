@@ -4,7 +4,7 @@ import boucleUrl from '../assets/teaser/boucle.mp4'
 import introUrl from '../assets/teaser/intro.mp4'
 import { attenteDuCran } from '../animations-par-crans'
 import { momentDuFilm, teaserVu, VITESSE_AU_TRAVAIL } from './teaser-accueil-calcul'
-import type { MomentDuFilm } from './teaser-accueil-calcul'
+import type { CadreDuFilm, MomentDuFilm } from './teaser-accueil-calcul'
 
 /**
  * Le décor d'un fil vide (2026-10-31) : « une video ca serait moin gourmand et plus
@@ -57,6 +57,7 @@ function TeaserAccueilBrut({
   lecture,
   acceleree,
   enIntro,
+  cadre,
   onTaille,
   onPhrase,
   onFinIntro,
@@ -68,7 +69,9 @@ function TeaserAccueilBrut({
   lecture: boolean
   acceleree: boolean
   enIntro: boolean
-  /** La taille du fil, en px : la phrase en déduit sa place dans le bas du film. */
+  /** Où poser le film dans le fil (`cadreDuFilm`) ; `undefined` tant que le fil n'est pas mesuré. */
+  cadre: CadreDuFilm | undefined
+  /** La taille du fil, en px : le film en déduit son cadre, la phrase sa place dans le bas du film. */
   onTaille: (largeur: number, hauteur: number) => void
   /** Où en est la phrase dans le film, et quelle skill est à l'écran, relu à chaque cran. */
   onPhrase: (moment: MomentDuFilm) => void
@@ -82,7 +85,7 @@ function TeaserAccueilBrut({
   const visible = useFenetreVisible()
   const joue = lecture && visible
 
-  // Avant la première peinture : la phrase est déjà à sa place quand le fil s'affiche.
+  // Avant la première peinture : le film et la phrase sont déjà à leur place quand le fil s'affiche.
   useLayoutEffect(() => {
     const element = hote.current
     if (!element) return
@@ -120,11 +123,26 @@ function TeaserAccueilBrut({
     if (boucle.current) boucle.current.playbackRate = acceleree ? VITESSE_AU_TRAVAIL : 1
   }, [acceleree])
 
+  const place = cadre && {
+    left: cadre.gauche,
+    top: cadre.haut,
+    width: cadre.largeur,
+    height: cadre.hauteur
+  }
+
   return (
-    <div ref={hote} className="at-decor" role="img" aria-label={libelle}>
+    <div
+      ref={hote}
+      className="at-decor"
+      role="img"
+      aria-label={libelle}
+      // Le ciel du film, sous lui : il prolonge ses étoiles là où il ne couvre pas la hauteur du fil.
+      style={{ backgroundImage: `url("${afficheUrl}")` }}
+    >
       <video
         ref={boucle}
         className="at-video"
+        style={place}
         src={boucleUrl}
         poster={afficheUrl}
         muted
@@ -139,6 +157,7 @@ function TeaserAccueilBrut({
         <video
           ref={intro}
           className="at-video at-intro"
+          style={place}
           src={introUrl}
           muted
           playsInline
