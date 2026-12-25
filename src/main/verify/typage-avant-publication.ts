@@ -253,12 +253,17 @@ export async function typerCeQuiPart(entree: {
       raison: `copie propre du dernier commit impossible : ${erreur instanceof Error ? erreur.message : String(erreur)}`
     }
   }
-  const nonVerifie = (projet: ProjetTypage, mesure: MesureTypage, ou: string): TypageAvantPublication => ({
+  const nonVerifie = (
+    projet: ProjetTypage,
+    mesure: MesureTypage,
+    ou: string
+  ): TypageAvantPublication => ({
     statut: 'non-verifie',
     raison:
       mesure.lancee && mesure.exitCode === null
         ? `${commandeDeTypage(projet)} coupé au plafond de temps (${ou})`
-        : (mesure.raison ?? `${commandeDeTypage(projet)} sans erreur lisible, code ${mesure.exitCode} (${ou})`)
+        : (mesure.raison ??
+          `${commandeDeTypage(projet)} sans erreur lisible, code ${mesure.exitCode} (${ou})`)
   })
   try {
     ;(entree.appliquer ?? appliquerLeTour)(entree.repo, copie.chemin, entree.fichiers)
@@ -267,7 +272,8 @@ export async function typerCeQuiPart(entree: {
       const mesure = await chronometrer(`typage ${projet}`, () =>
         entree.typer(copie.chemin, projet)
       )
-      if (!mesure.lancee || mesure.exitCode === null) return nonVerifie(projet, mesure, 'avec le tour')
+      if (!mesure.lancee || mesure.exitCode === null)
+        return nonVerifie(projet, mesure, 'avec le tour')
       if (mesure.exitCode === 0) continue
       const erreurs = erreursDeTypage(mesure.sortie)
       // Un code non nul sans erreur lisible : tsc a planté, ce n'est pas un verdict sur le tour.
@@ -285,7 +291,8 @@ export async function typerCeQuiPart(entree: {
       const base = await chronometrer(`typage ${projet}, base seule`, () =>
         entree.typer(copie.chemin, projet)
       )
-      if (!base.lancee || base.exitCode === null) return nonVerifie(projet, base, 'au dernier commit')
+      if (!base.lancee || base.exitCode === null)
+        return nonVerifie(projet, base, 'au dernier commit')
       const avant = base.exitCode === 0 ? [] : erreursDeTypage(base.sortie)
       const propres = nouvellesErreurs(apres, avant)
       dejaRouges += apres.length - propres.length

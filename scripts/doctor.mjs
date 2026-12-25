@@ -461,11 +461,16 @@ function sondeCopiesRestantes({ executer }) {
   }
 }
 
-function sondeDisque({ racine }) {
-  const libres = [racine, tmpdir()].map((chemin) => {
-    const s = statfsSync(chemin)
-    return { disque: resolve(chemin).slice(0, 3), go: (s.bavail * s.bsize) / GO }
-  })
+function espaceLibreReel(chemin) {
+  const s = statfsSync(chemin)
+  return s.bavail * s.bsize
+}
+
+function sondeDisque({ racine, espaceLibre }) {
+  const libres = [racine, tmpdir()].map((chemin) => ({
+    disque: resolve(chemin).slice(0, 3),
+    go: espaceLibre(chemin) / GO
+  }))
   const uniques = [...new Map(libres.map((l) => [l.disque, l])).values()]
   const pire = Math.min(...uniques.map((l) => l.go))
   return {
@@ -963,10 +968,11 @@ export function diagnostiquer({
   localAppData = process.env.LOCALAPPDATA,
   appData = process.env.APPDATA,
   executer = executeurReel(racine),
+  espaceLibre = espaceLibreReel,
   sondes = SONDES,
   zone
 } = {}) {
-  const contexte = { racine, data, maintenant, localAppData, appData, executer }
+  const contexte = { racine, data, maintenant, localAppData, appData, executer, espaceLibre }
   // Le dossier de données commande tout le reste : même une zone seule doit voir son absence, sinon
   // `--zone`, qui contrôle une réparation, rendrait un faux sain.
   const utile = ([z, id]) => !zone || z === zone || id === 'donnees'

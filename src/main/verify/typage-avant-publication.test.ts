@@ -25,7 +25,9 @@ describe('projets TypeScript touchés par ce qui part', () => {
     expect(projetsTouches(['src/preload/index.ts'])).toEqual(['node'])
     expect(projetsTouches(['src/preload/index.d.ts'])).toEqual(['node', 'web'])
     expect(projetsTouches(['electron.vite.config.ts'])).toEqual(['node'])
-    expect(projetsTouches(['scripts/menu-demarrer-dev.cjs', 'README.md', 'skills/gc/SKILL.md'])).toEqual([])
+    expect(
+      projetsTouches(['scripts/menu-demarrer-dev.cjs', 'README.md', 'skills/gc/SKILL.md'])
+    ).toEqual([])
   })
 })
 
@@ -33,7 +35,7 @@ describe('erreurs de typage reconnues sans ligne ni colonne', () => {
   const sortie = [
     "src/main/index.ts(4797,7): error TS2345: Argument of type '{ shell: X; }' is not assignable to parameter of type 'Y'.",
     "  Property 'args' is missing in type '{ shell: X; }' but required in type 'Y'.",
-    'src\\renderer\\src\\a.tsx(12,3): error TS2322: Type \'string\' is not assignable to type \'number\'.',
+    "src\\renderer\\src\\a.tsx(12,3): error TS2322: Type 'string' is not assignable to type 'number'.",
     "error TS5083: Cannot read file 'D:/x/tsconfig.json'.",
     'Found 3 errors.'
   ].join('\r\n')
@@ -48,14 +50,23 @@ describe('erreurs de typage reconnues sans ligne ni colonne', () => {
 
   it('une ligne ajoutée plus haut ne rend pas nouvelle une erreur déjà là ; les doublons se comptent', () => {
     const avant = erreursDeTypage('src/a.ts(10,1): error TS1: x\nsrc/a.ts(20,1): error TS1: x')
-    const apres = erreursDeTypage('src/a.ts(11,1): error TS1: x\nsrc/a.ts(21,1): error TS1: x\nsrc/a.ts(30,1): error TS1: x')
+    const apres = erreursDeTypage(
+      'src/a.ts(11,1): error TS1: x\nsrc/a.ts(21,1): error TS1: x\nsrc/a.ts(30,1): error TS1: x'
+    )
     expect(nouvellesErreurs(apres, avant)).toEqual(['src/a.ts: TS1: x'])
     expect(nouvellesErreurs(avant, apres)).toEqual([])
   })
 })
 
 describe('compilateur lancé dans la copie', () => {
-  const NATIF = join('C:\\copie', 'node_modules', '@typescript', 'typescript-win32-x64', 'lib', 'tsc.exe')
+  const NATIF = join(
+    'C:\\copie',
+    'node_modules',
+    '@typescript',
+    'typescript-win32-x64',
+    'lib',
+    'tsc.exe'
+  )
   const ANCIEN = join('C:\\copie', 'node_modules', 'typescript', 'lib', 'tsc.js')
   const choisir = (...presents: string[]) =>
     compilateurDeLaCopie('C:\\copie', 'autowin.exe', {
@@ -81,7 +92,10 @@ describe('compilateur lancé dans la copie', () => {
 
 describe('typer ce qui part', () => {
   const ROUGE = "src/main/index.ts(1,1): error TS2345: manque 'args'."
-  function banc(scenario: { avecLeTour: Partial<Record<ProjetTypage, MesureTypage>>; base?: Partial<Record<ProjetTypage, MesureTypage>> }) {
+  function banc(scenario: {
+    avecLeTour: Partial<Record<ProjetTypage, MesureTypage>>
+    base?: Partial<Record<ProjetTypage, MesureTypage>>
+  }) {
     const journal: string[] = []
     let restauree = false
     const fermer = vi.fn(async () => {
@@ -118,8 +132,15 @@ describe('typer ce qui part', () => {
 
   it('vert : un seul typage par projet touché, sur la copie AVEC le tour, puis la copie est fermée', async () => {
     const b = banc({ avecLeTour: {} })
-    expect(await b.lancer(['src/main/app/raccourci-demarrer-dev.ts'])).toEqual({ statut: 'vert', projets: ['node'] })
-    expect(b.journal).toEqual(['appliquer src/main/app/raccourci-demarrer-dev.ts', 'typer node tour', 'fermer'])
+    expect(await b.lancer(['src/main/app/raccourci-demarrer-dev.ts'])).toEqual({
+      statut: 'vert',
+      projets: ['node']
+    })
+    expect(b.journal).toEqual([
+      'appliquer src/main/app/raccourci-demarrer-dev.ts',
+      'typer node tour',
+      'fermer'
+    ])
   })
 
   it('le cas 9d6bb850 : une erreur absente du dernier commit BLOQUE, et elle est nommée', async () => {
@@ -140,18 +161,40 @@ describe('typer ce qui part', () => {
   })
 
   it('signale au contrôle de publication toute erreur déjà présente au dernier commit', async () => {
-    const b = banc({ avecLeTour: { web: rouge(ROUGE) }, base: { web: rouge(ROUGE.replace('(1,1)', '(9,9)')) } })
-    expect(await b.lancer(['src/renderer/src/x.tsx'])).toEqual({ statut: 'vert', projets: ['web'], dejaRouges: 1 })
+    const b = banc({
+      avecLeTour: { web: rouge(ROUGE) },
+      base: { web: rouge(ROUGE.replace('(1,1)', '(9,9)')) }
+    })
+    expect(await b.lancer(['src/renderer/src/x.tsx'])).toEqual({
+      statut: 'vert',
+      projets: ['web'],
+      dejaRouges: 1
+    })
   })
 
   it('tsc coupé, planté ou introuvable : non vérifié, copie fermée', async () => {
     const coupe = banc({ avecLeTour: { node: { lancee: true, exitCode: null, sortie: '' } } })
-    expect(await coupe.lancer(['src/main/a.ts'])).toMatchObject({ statut: 'non-verifie', raison: expect.stringContaining('plafond') })
+    expect(await coupe.lancer(['src/main/a.ts'])).toMatchObject({
+      statut: 'non-verifie',
+      raison: expect.stringContaining('plafond')
+    })
     expect(coupe.fermer).toHaveBeenCalledTimes(1)
-    const plante = banc({ avecLeTour: { node: { lancee: true, exitCode: 1, sortie: 'RangeError: Maximum call stack' } } })
-    expect(await plante.lancer(['src/main/a.ts'])).toMatchObject({ statut: 'non-verifie', raison: expect.stringContaining('sans erreur lisible') })
-    const absent = banc({ avecLeTour: { node: { lancee: false, exitCode: null, sortie: '', raison: 'tsc introuvable : x' } } })
-    expect(await absent.lancer(['src/main/a.ts'])).toEqual({ statut: 'non-verifie', raison: 'tsc introuvable : x' })
+    const plante = banc({
+      avecLeTour: { node: { lancee: true, exitCode: 1, sortie: 'RangeError: Maximum call stack' } }
+    })
+    expect(await plante.lancer(['src/main/a.ts'])).toMatchObject({
+      statut: 'non-verifie',
+      raison: expect.stringContaining('sans erreur lisible')
+    })
+    const absent = banc({
+      avecLeTour: {
+        node: { lancee: false, exitCode: null, sortie: '', raison: 'tsc introuvable : x' }
+      }
+    })
+    expect(await absent.lancer(['src/main/a.ts'])).toEqual({
+      statut: 'non-verifie',
+      raison: 'tsc introuvable : x'
+    })
   })
 
   it('copie propre impossible : non vérifié, avec la raison', async () => {

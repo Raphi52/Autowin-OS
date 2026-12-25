@@ -33,6 +33,7 @@ import { PROJECT_CONTEXT_MAX_BYTES } from '../src/main/consignes/context-files.t
 
 const MAINTENANT = Date.parse('2026-10-31T12:00:00Z')
 const JOUR = 86_400_000
+const GO = 1024 ** 3
 
 let racine
 let data
@@ -78,6 +79,8 @@ function diagnostic(options = {}) {
     localAppData: join(racine, 'local'),
     appData: join(racine, 'itinerant'),
     executer: executeurSain(),
+    // Le disque du poste qui joue le test se remplit : ce n'est pas un défaut du bilan.
+    espaceLibre: () => 200 * GO,
     ...options
   })
 }
@@ -168,6 +171,13 @@ describe('doctor — le bilan complet', () => {
     const constats = diagnostic()
     expect(constats.filter((c) => ['ko', 'inconnu', 'attention'].includes(c.statut))).toEqual([])
     expect(codeDeSortie(constats)).toBe(0)
+  })
+
+  it('un disque presque plein se signale, et bloque sous le seuil critique', () => {
+    const disque = (go) => constat(diagnostic({ espaceLibre: () => go * GO }), 'disque')
+    expect(disque(12)).toMatchObject({ statut: 'attention' })
+    expect(disque(12).titre).toContain('12 Go')
+    expect(disque(3)).toMatchObject({ statut: 'ko' })
   })
 
   it('ne change RIEN sur le disque : contenu et dates identiques après passage', () => {
