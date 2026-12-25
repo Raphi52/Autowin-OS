@@ -26,6 +26,8 @@
  * `--profils` : les profils CPU des gels longs (défaut : `gels-profils/` à côté du journal, écrits
  * par src/main/gel/profil-pendant-gel.ts). Un gel `inconnu` couvert par un profil prend le nom de la
  * fonction qui tenait la fenêtre (scripts/gels-profils.mjs).
+ * Un gel sans opération mesurée qui tombe sur une bascule du Bureau à distance prend ce nom, d'après le
+ * journal de Windows (scripts/gels-sessions.mjs) ; `bascules` du `--json` dit s'il a pu être lu.
  * `--cartes` : l'archive des cartes de chaque construction (défaut : `gels-cartes/` à côté du
  * journal, remplie par le build — scripts/gels-cartes-archive.mjs).
  * `--json` : le classement pour une machine (scout, contrôle). Les `--top` premiers appelants et tous
@@ -41,6 +43,12 @@ import { SourceMap } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { carteArchivee, lireArchive, lireCarteArchivee } from './gels-cartes-archive.mjs'
 import { lireProfils, nommerGelsParProfil } from './gels-profils.mjs'
+import {
+  basculePendant,
+  lireBascules as lireBasculesDeWindows,
+  NOM_CHANGEMENT_DE_SESSION,
+  nommableParUneBascule
+} from './gels-sessions.mjs'
 
 /** Une frame qui retombe dans l'instrument lui-même ne nomme pas le coupable : on la saute. */
 const SOURCES_DE_L_INSTRUMENT = /(^|\/)gel-(main|detector)\.ts$/
@@ -503,7 +511,30 @@ function argument(argv, nom) {
   return i >= 0 ? argv[i + 1] : undefined
 }
 
-export function principal(argv = process.argv.slice(2), sortie = console.log) {
+/**
+ * Nomme les gels dus à un changement de session Windows, hors gels couverts par un vrai profil.
+ * Rend l'état de la lecture : `sans-objet`, `lues` ou `illisibles`.
+ */
+function nommerParBascule(gels, nommes, depuisMs, lireBascules) {
+  const parProfil = new Set(nommes.map(({ gel }) => gel))
+  const candidats = gels.filter(
+    (gel) => Date.parse(gel.ts) >= depuisMs && !parProfil.has(gel) && nommableParUneBascule(gel)
+  )
+  if (!candidats.length) return 'sans-objet'
+  // Une minute avant la période : la bascule précède le gel.
+  const bascules = lireBascules(depuisMs - 60_000)
+  if (!bascules) return 'illisibles'
+  for (const gel of candidats) {
+    if (basculePendant(gel, bascules)) gel.operation = NOM_CHANGEMENT_DE_SESSION
+  }
+  return 'lues'
+}
+
+export function principal(
+  argv = process.argv.slice(2),
+  sortie = console.log,
+  { lireBascules = lireBasculesDeWindows } = {}
+) {
   const journal = resolve(argument(argv, '--journal') ?? '.autowin-data/autowin-os/gels.jsonl')
   const racineOut = resolve(argument(argv, '--out') ?? 'out')
   // L'archive des cartes vit à côté du journal (scripts/gels-cartes-archive.mjs).
@@ -533,6 +564,7 @@ export function principal(argv = process.argv.slice(2), sortie = console.log) {
       gel.operation = `profil: ${analyse.fonction}`
     }
   }
+  const bascules = nommerParBascule(gels, nommes, depuisMs, lireBascules)
   const classement = classerGels(gels, { depuisMs, trancheMin: argument(argv, '--tranches') })
   const periode = `depuis ${new Date(depuisMs).toISOString().slice(0, 16).replace('T', ' ')} (UTC)`
   const archive = { dossier: dossierArchive, entrees: lireArchive(dossierArchive) }
@@ -550,13 +582,17 @@ export function principal(argv = process.argv.slice(2), sortie = console.log) {
     }))
     sortie(
       JSON.stringify(
-        { journal, periode, illisibles, ...classement, appelants, profils: parProfil },
+        { journal, periode, illisibles, bascules, ...classement, appelants, profils: parProfil },
         null,
         2
       )
     )
   } else {
     sortie(rendreClassement(classement, { racineOut, archive, top, periode, nommes }))
+    if (bascules === 'illisibles')
+      sortie(
+        '\nJournal des sessions Windows illisible : les gels du Bureau à distance restent « inconnu ».'
+      )
     if (illisibles) sortie(`\n${illisibles} ligne(s) illisible(s) dans le journal.`)
   }
   const { totaux } = classement

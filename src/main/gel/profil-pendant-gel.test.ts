@@ -93,4 +93,43 @@ describe('profil CPU pendant un gel du processus principal', () => {
     const nomLu = JSON.parse(readFileSync(join(dir, 'nom.json'), 'utf8'))
     expect(nomLu).toBe('boucleQuiGeleExpres')
   }, 40_000)
+  /*
+   * AVEC LES RÉGLAGES RÉELS. Un gel de calcul de 6 s est gardé (sous l'ancien seuil de 10 s, il
+   * était jeté). Son jumeau de même durée, bloqué hors JavaScript, ne laisse rien : le profileur ne
+   * démarre qu'au retour. C'est pourquoi les gels « inconnu » de décembre n'ont aucun profil, et
+   * pourquoi baisser le seuil seul ne les aurait pas nommés.
+   */
+  it('garde un gel de calcul de 6 s, et ne peut rien voir d’un blocage natif de 6 s', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'profil-gel-6s-'))
+    const module = pathToFileURL(join(__dirname, 'profil-pendant-gel.ts')).href
+    const script = join(dir, 'enfant.mts')
+    writeFileSync(
+      script,
+      `import { execFileSync } from 'node:child_process'
+import { demarrerProfilPendantGel } from ${JSON.stringify(module)}
+const arreter = demarrerProfilPendantGel(${JSON.stringify(dir)}, { motifNotreCode: 'enfant[.]mts$' })
+const attendre = (ms) => new Promise((r) => setTimeout(r, ms))
+function calculDeSixSecondes() { const fin = Date.now() + 6000; let x = 0; while (Date.now() < fin) x += Math.sqrt(x + 1); return x }
+await attendre(1000)
+execFileSync(process.execPath, ['-e', 'setTimeout(() => {}, 6000)'])
+await attendre(2500)
+calculDeSixSecondes()
+await attendre(2500)
+arreter()
+`
+    )
+    await new Promise<void>((ok, ko) =>
+      execFile(process.execPath, [script], { timeout: 40_000 }, (erreur) =>
+        erreur ? ko(erreur) : ok()
+      )
+    )
+    const racine = join(dir, DOSSIER_DES_PROFILS)
+    const index = join(racine, INDEX_DES_PROFILS)
+    expect(existsSync(index)).toBe(true)
+    const lignes = readFileSync(index, 'utf8').trim().split('\n')
+    expect(lignes).toHaveLength(1)
+    expect(readFileSync(join(racine, JSON.parse(lignes[0]).piles), 'utf8')).toContain(
+      'calculDeSixSecondes'
+    )
+  }, 50_000)
 })

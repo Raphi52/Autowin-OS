@@ -26,9 +26,12 @@ import { Worker } from 'node:worker_threads'
  * même interruption) : elle donne la fonction, le fichier et la ligne quel que soit le niveau de
  * compilation. Le profil garde ce que la pile ne voit pas : ramasse-miettes, fonctions natives.
  *
- * Limite assumée : un principal bloqué dans un appel NATIF synchrone (lecture disque) ne traite
- * les ordres qu'au retour. Le profil ne couvre alors rien du gel et il est jeté — ce cas-là est déjà
- * nommé par l'instrumentation des entrées-sorties.
+ * Limite assumée : un principal bloqué dans un appel NATIF synchrone ne traite les ordres qu'au
+ * retour. Le profil ne couvre alors rien du gel et il est jeté, quelle que soit la durée de garde.
+ * Un appel disque ou processus est nommé par l'instrumentation des entrées-sorties. Un blocage de
+ * Windows ou d'Electron ne l'est par rien ici : mesuré du 18 au 25/12/2026, c'étaient presque tous
+ * les gels « inconnu », chacun sur un changement de session Bureau à distance. C'est
+ * `scripts/gels-sessions.mjs` qui les nomme, d'après le journal de Windows.
  *
  * Aucun port réseau : la session est interne au processus. Le profileur ne tourne QUE pendant un
  * silence du battement, puis il est désactivé.
@@ -75,7 +78,7 @@ export const REGLAGES_PAR_DEFAUT: ReglagesProfilPendantGel = {
   battementMs: 250,
   tickMs: 250,
   silenceAvantProfilMs: 2_000,
-  gelGardeMs: 10_000,
+  gelGardeMs: 5_000,
   couvertureMinMs: 1_000,
   intervalleUs: 10_000,
   profilsGardes: 30,

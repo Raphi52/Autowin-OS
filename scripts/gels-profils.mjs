@@ -2,7 +2,7 @@
  * PROFILS DES GELS LONGS — ce qui nomme la fonction des gels « inconnu » dans le classement
  * (scripts/gels-classement.mjs).
  *
- * Le détecteur écrit, pour tout gel de plus de 10 s, un profil CPU du processus principal et des
+ * Le détecteur écrit, pour tout gel de plus de 5 s, un profil CPU du processus principal et des
  * relevés de sa pile JavaScript dans `gels-profils/` à côté de `gels.jsonl`
  * (src/main/gel/profil-pendant-gel.ts). Ce module rapproche chaque gel de son profil par l'heure, puis
  * en tire la pile de NOTRE code qui tenait la fenêtre.
