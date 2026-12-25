@@ -62,7 +62,9 @@ describe('issue-de-refus — les gestes nommés existent vraiment', () => {
   })
 
   it('la section citée par les sorties porte bien ce nom dans le produit', () => {
-    const citee = Object.values(ISSUES_CONNUES).some((issue) => issue.includes('Bureaux conserves'))
+    const citee = Object.values(ISSUES_CONNUES).some((issue) =>
+      issue.includes('Bureaux conserves')
+    )
     expect(citee, 'aucune sortie ne cite la section — ce test ne garde plus rien').toBe(true)
     // Accents absents côté message (source ASCII) : on compare sur le nom rendu, pas sur la casse.
     expect(TEXTES_FR['conserves.titre']).toBe('Bureaux conservés')

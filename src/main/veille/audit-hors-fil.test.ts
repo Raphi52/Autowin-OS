@@ -1,10 +1,11 @@
 import { EventEmitter } from 'node:events'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { build } from 'esbuild'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { candidatsInternesDuDepot, lireRegistreDesMurs } from './audit-depot'
 import { candidatsInternesHorsFil, type DemandeAudit, type FilAudit } from './audit-hors-fil'
 
@@ -24,7 +25,8 @@ beforeAll(async () => {
     format: 'cjs'
   })
 })
-afterAll(() => rmSync(racine, { recursive: true, force: true }))
+// Pas `rmSync` : sur un chemin accentué, il ne supprime rien et ne le dit pas (Node 24, Windows).
+afterAll(() => supprimerArbre(racine))
 
 const vraiFil = (workerData: DemandeAudit): FilAudit => new Worker(workerConstruit, { workerData })
 

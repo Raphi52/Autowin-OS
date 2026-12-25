@@ -26,7 +26,7 @@ export function porteUnRefusFauteDHistorique(actions: readonly ActionRefusee[]):
   return actions.some((action) => action.ok === false && refusFauteDHistorique(action.data))
 }
 
-export interface GesteHistoriqueLocal {
+interface GesteHistoriqueLocal {
   bouton: React.JSX.Element
   /** L'historique manque encore, ou le geste est en cours : « Relancer » laisse sa place. */
   remplaceRelancer: boolean
@@ -90,7 +90,15 @@ export function useHistoriqueLocal({
     }
   }
 
-  const raisonDe = (exclu: ExclusionDeLHistorique): string => t(`historique.raison.${exclu.raison}`)
+  const liste = (exclus: readonly ExclusionDeLHistorique[]): React.JSX.Element => (
+    <ul>
+      {exclus.map((exclu) => (
+        <li key={exclu.chemin}>
+          <code>{exclu.chemin}</code> · {t(`historique.raison.${exclu.raison}`)}
+        </li>
+      ))}
+    </ul>
+  )
   const dossier = etat?.dossier ?? ''
   const occupe = phase !== 'repos'
   return {
@@ -98,7 +106,7 @@ export function useHistoriqueLocal({
     bouton: (
       <button
         type="button"
-        className={`activity-resume${erreur ? ' failed' : ''}`}
+        className={`activity-resume activity-historique-creer${erreur ? ' failed' : ''}`}
         data-testid="historique-local-creer"
         disabled={occupe || filOccupe}
         aria-busy={occupe}
@@ -134,13 +142,7 @@ export function useHistoriqueLocal({
           {cree && cree.exclus.length > 0 && (
             <>
               <p>{t('historique.exclus')}</p>
-              <ul>
-                {cree.exclus.slice(0, EXCLUS_AFFICHES).map((exclu) => (
-                  <li key={exclu.chemin}>
-                    <code>{exclu.chemin}</code> · {raisonDe(exclu)}
-                  </li>
-                ))}
-              </ul>
+              {liste(cree.exclus.slice(0, EXCLUS_AFFICHES))}
               {cree.exclus.length > EXCLUS_AFFICHES && (
                 <details>
                   <summary>
@@ -148,13 +150,7 @@ export function useHistoriqueLocal({
                       nombre: cree.exclus.length - EXCLUS_AFFICHES
                     })}
                   </summary>
-                  <ul>
-                    {cree.exclus.slice(EXCLUS_AFFICHES).map((exclu) => (
-                      <li key={exclu.chemin}>
-                        <code>{exclu.chemin}</code> · {raisonDe(exclu)}
-                      </li>
-                    ))}
-                  </ul>
+                  {liste(cree.exclus.slice(EXCLUS_AFFICHES))}
                 </details>
               )}
             </>

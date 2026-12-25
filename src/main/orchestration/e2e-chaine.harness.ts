@@ -25,8 +25,8 @@ import { attendreFichier } from '../gel/ecriture-hors-fil'
  *    hors mutation, ou quand le prepare asynchrone du manager manque. Une sonde dans `begin()` ne
  *    s'affiche jamais pendant un run de mutation alors que l'isolation a bien lieu.
  *  - `beginAsync()` acquiert reellement une copie en ~1 s ; le relachement la supprime sans residu.
- *  - `requireCanonicalRemote: true` JETTE sans distant `origin` -> un depot BARE LOCAL suffit, et
- *    garde le `git fetch` hors reseau.
+ *  - `requireCanonicalRemote: true` JETTE quand un distant existe sans s'appeler `origin` ; sans aucun
+ *    distant, le run part du commit local. Un `origin` BARE LOCAL garde le `git fetch` hors reseau.
  *  - sans `core.autocrlf false`, la copie porte CRLF quand la base porte LF : une comparaison de
  *    contenu echouerait pour une raison etrangere a ce qui est teste.
  */

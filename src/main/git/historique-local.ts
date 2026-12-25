@@ -120,8 +120,8 @@ async function raisonDExclure(
 }
 
 /**
- * La raison de chaque chemin, dans l'ordre. Un par un, 4 200 fichiers (330 Mo) prenaient 414 s : la
- * première lecture d'un fichier attend l'antivirus. Huit à la fois bornent aussi la mémoire (160 Mo).
+ * La raison de chaque chemin, dans l'ordre. Mesuré sur 4 200 fichiers (330 Mo) : 414 s un par un, 6 s
+ * à huit : le temps passait à attendre chaque lecture. Huit bornent aussi la mémoire (160 Mo).
  */
 async function raisonsDExclure(
   dossier: string,

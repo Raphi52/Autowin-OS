@@ -161,7 +161,7 @@
 .activity-historique .activity-historique-erreur {
   color: var(--danger);
 }
-.activity-resume:disabled {
+.activity-historique-creer:disabled {
   cursor: default;
   opacity: 0.6;
 }

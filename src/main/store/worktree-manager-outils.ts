@@ -523,7 +523,7 @@ export const RESIDU_SANS_ENJEU_MIN_AGE_MS = 3 * 60 * 60 * 1_000
  */
 
 /**
- * Où trouver `worktree-operation-worker.js` depuis le module qui le lance.
+ * Où trouver `worktree-operation-worker.js` (ou le worker `nom`) depuis le module qui le lance.
  *
  * Ce n'est pas de la défense excessive, c'est un défaut CONSTATÉ. `WorktreeManager` est assez gros pour
  * que le bundler l'émette dans son propre morceau, `out/main/chunks/worktree-manager-*.js`, tandis que
