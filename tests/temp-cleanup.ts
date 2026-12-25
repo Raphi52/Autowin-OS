@@ -1,4 +1,13 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { supprimerArbre } from '../src/main/fichiers/fs-supprimer'
@@ -194,31 +203,61 @@ const MOTIF_PREFIXE = /mkdtempSync\(\s*(?:join|resolve)\(\s*(?:os\.)?tmpdir\(\)\
 /** Dossiers du depot ou vivent les appels a `mkdtempSync` (tests et sources). */
 const DOSSIERS_A_LIRE = ['src', 'tests', 'scripts'] as const
 
-function fichiersCandidats(racine: string, restant: { budget: number }): string[] {
-  if (restant.budget <= 0) return []
-  let entrees: { nom: string; dossier: boolean }[]
+/**
+ * Le texte autour de chaque `mkdtemp` du dépôt, par fichier.
+ *
+ * Une seule recherche git, jamais une relecture des sources : le ménage passe après CHAQUE lancement
+ * de tests, même d'un seul fichier. MESURÉ le 2026-12-25, poste chargé : relire les 3 874 sources une
+ * par une prenait 98 puis 170 s, contre 1 à 6 s ici, et une douzaine de suites le payaient en même temps.
+ *
+ * `--no-index` vaut aussi pour une racine qui n'est pas un dépôt. `-A4` : prettier peut couper l'appel
+ * et son préfixe sur plusieurs lignes. Lève si la recherche échoue ; « aucun résultat » (code 1) n'en est pas un.
+ */
+function extraitsQuiCreentDesDossiers(racine: string): Map<string, string> {
+  const extraits = new Map<string, string>()
+  const dossiers = DOSSIERS_A_LIRE.filter((dossier) => existsSync(join(racine, dossier)))
+  if (dossiers.length === 0) return extraits
+  let sortie: string
   try {
-    entrees = readdirSync(racine, { withFileTypes: true }).map((e) => ({
-      nom: e.name,
-      dossier: e.isDirectory()
-    }))
-  } catch {
-    return []
+    sortie = execFileSync(
+      'git',
+      [
+        'grep',
+        '--no-index',
+        '--exclude-standard',
+        '--no-color',
+        '--no-line-number',
+        '--no-column',
+        '-I',
+        '-z',
+        '-A4',
+        '-e',
+        'mkdtemp',
+        '--',
+        ...dossiers
+      ],
+      {
+        cwd: racine,
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 60_000,
+        windowsHide: true
+      }
+    )
+  } catch (e) {
+    if ((e as { status?: number }).status === 1) return extraits
+    throw e
   }
-  const trouves: string[] = []
-  for (const entree of entrees) {
-    if (entree.nom === 'node_modules' || entree.nom.startsWith('.')) continue
-    const chemin = join(racine, entree.nom)
-    if (entree.dossier) {
-      trouves.push(...fichiersCandidats(chemin, restant))
-      continue
-    }
-    if (!/\.(ts|mts|mjs|js)$/.test(entree.nom)) continue
-    restant.budget -= 1
-    trouves.push(chemin)
-    if (restant.budget <= 0) break
+  for (const ligne of sortie.split('\n')) {
+    // `-z` sépare le chemin du texte par un NUL ; sans NUL, c'est le `--` entre deux extraits.
+    const fin = ligne.indexOf('\0')
+    if (fin < 0) continue
+    const fichier = ligne.slice(0, fin)
+    if (!/\.(ts|mts|mjs|js)$/.test(fichier)) continue
+    extraits.set(fichier, `${extraits.get(fichier) ?? ''}${ligne.slice(fin + 1)}\n`)
   }
-  return trouves
+  return extraits
 }
 
 /**
@@ -262,34 +301,25 @@ function prefixesDuDepot(racineDepot?: string): PrefixesDuDepot {
 
   const prefixes = new Set<string>(PREFIXES_TEMPORAIRES_DE_TEST)
   const vivants = new Set<string>(PREFIXES_VIVANTS_DE_LAPP)
-  const restant = { budget: 5000 }
-  for (const dossier of DOSSIERS_A_LIRE) {
-    for (const fichier of fichiersCandidats(join(racine, dossier), restant)) {
-      let contenu: string
-      try {
-        contenu = readFileSync(fichier, 'utf-8')
-      } catch {
-        continue
-      }
-      if (!contenu.includes('mkdtemp')) continue
-      MOTIF_PREFIXE.lastIndex = 0
-      let m: RegExpExecArray | null
-      while ((m = MOTIF_PREFIXE.exec(contenu)) !== null) {
-        const prefixe = m[1]
-        // GARDE-FOU DE LARGEUR. Sur les 555 prefixes lus le 2026-09-04, quelques-uns sont trop
-        // generiques pour servir de critere de suppression (`tj-`, `jis-`, et meme `...` capture
-        // dans un exemple de commentaire). On n'accepte donc qu'un prefixe d'au moins 4 signes
-        // termine par `-` : assez specifique pour ne jamais designer le dossier d'un autre
-        // programme, et c'est la forme qu'ont tous les vrais prefixes de la suite.
-        if (prefixe.length >= 4 && prefixe.endsWith('-')) prefixes.add(prefixe)
-      }
-      if (!DOSSIERS_DU_CODE_VIVANT.has(dossier) || FICHIER_DE_TEST.test(fichier)) continue
-      MOTIF_CREATION_TEMPORAIRE.lastIndex = 0
-      while ((m = MOTIF_CREATION_TEMPORAIRE.exec(contenu)) !== null) {
-        // Épargner est le sens sûr : seule une capture trop courte (`...` d'un commentaire)
-        // couvrirait assez de noms pour désarmer le nettoyage.
-        if (m[1].length >= 4) vivants.add(m[1])
-      }
+  for (const [fichier, contenu] of extraitsQuiCreentDesDossiers(racine)) {
+    MOTIF_PREFIXE.lastIndex = 0
+    let m: RegExpExecArray | null
+    while ((m = MOTIF_PREFIXE.exec(contenu)) !== null) {
+      const prefixe = m[1]
+      // GARDE-FOU DE LARGEUR. Sur les 555 prefixes lus le 2026-09-04, quelques-uns sont trop
+      // generiques pour servir de critere de suppression (`tj-`, `jis-`, et meme `...` capture
+      // dans un exemple de commentaire). On n'accepte donc qu'un prefixe d'au moins 4 signes
+      // termine par `-` : assez specifique pour ne jamais designer le dossier d'un autre
+      // programme, et c'est la forme qu'ont tous les vrais prefixes de la suite.
+      if (prefixe.length >= 4 && prefixe.endsWith('-')) prefixes.add(prefixe)
+    }
+    if (!DOSSIERS_DU_CODE_VIVANT.has(fichier.split('/')[0]) || FICHIER_DE_TEST.test(fichier))
+      continue
+    MOTIF_CREATION_TEMPORAIRE.lastIndex = 0
+    while ((m = MOTIF_CREATION_TEMPORAIRE.exec(contenu)) !== null) {
+      // Épargner est le sens sûr : seule une capture trop courte (`...` d'un commentaire)
+      // couvrirait assez de noms pour désarmer le nettoyage.
+      if (m[1].length >= 4) vivants.add(m[1])
     }
   }
 
@@ -324,16 +354,18 @@ export function nettoyerDossiersTemporairesDeTest(
   const resultat: ResultatNettoyage = { supprimes: [], epargnes: [], echecs: [] }
 
   let entrees: string[]
+  let prefixes: string[]
+  let vivants: string[]
   try {
     entrees = readdirSync(racine)
+    ;({ suite: prefixes, vivants } = prefixesDuDepot())
   } catch {
     // Racine illisible (poste verrouillé, chemin absent) : un nettoyage n'a jamais le droit de
-    // faire échouer une suite qui vient de passer.
+    // faire échouer une suite qui vient de passer. Préfixes introuvables : rien ne dirait plus
+    // quels dossiers appartiennent à l'app, donc rien ne part.
     return resultat
   }
 
-  const prefixes = prefixesTemporairesDeLaSuite()
-  const vivants = prefixesVivantsDeLapp()
   // Les AUTRES suites qui tournent encore sur le poste (voir `REGISTRE_DES_SUITES`).
   const autres = suitesEnCours(racine).filter((suite) => suite.id !== moi)
 
@@ -397,13 +429,15 @@ export function purgerDossiersTemporairesAnciens(
   ageMinimalMs: number
 ): ResultatNettoyage {
   const resultat: ResultatNettoyage = { supprimes: [], epargnes: [], echecs: [] }
-  const prefixesAnciens = prefixesTemporairesDeLaSuite()
-  const vivants = prefixesVivantsDeLapp()
 
   let entrees: string[]
+  let prefixesAnciens: string[]
+  let vivants: string[]
   try {
     entrees = readdirSync(racine)
+    ;({ suite: prefixesAnciens, vivants } = prefixesDuDepot())
   } catch {
+    // Mêmes raisons que dans `nettoyerDossiersTemporairesDeTest`.
     return resultat
   }
 

@@ -26,6 +26,8 @@
 - Typage : `npm run typecheck` — jamais `tsc -p` à la main (faux TS6307).
 - Test ciblé : `npx vitest run <fichier.test.ts>` ; `x.ts` a son test `x.test.ts` à côté.
 - Lint : `npm run lint`.
+- Coût mesuré, poste chargé (12 suites en même temps) : test ciblé 1 min, typage du seul `src/main` 9 min. Le typage
+  n'apprend rien quand aucun type, import ni signature n'a changé.
 - `npm test` = typage + TOUTE la suite + lint : long, seulement avant publication.
 - Preuve d'interface : `node scripts/ui-capture.mjs --code-dev`
   (sans `--code-dev`, la capture montre l'app empaquetée, donc sans ta modification).
@@ -84,6 +86,8 @@
 - Arrêt d'Electron/node PAR NOM, `git stash`, `reset --hard`, `checkout`/`restore` de tout l'arbre,
   `clean -f`, `npm run format` (`prettier --write .`) : plusieurs fils travaillent dans ce même
   dossier ; on ne touche que SES fichiers (`prettier --write <chemin>` reste libre).
+- `grep -r` lancé depuis la racine, ou sur tout `.autowin-data` ou `.autowin-tmp` : il lit les copies de travail des
+  autres fils (6 min mesurées). `git grep -n <motif>` répond en 1 à 2 s (`src/shared/garde-recherche-recursive.ts`).
 - Non vu par le hook : arrêter ou relancer Electron par PID ou en différé — interdit aussi → `restart_app`.
 - Commit demandé par l'app (accord de l'utilisateur, 06/11/2026) : quand un lot de plan est refusé
   parce que TES fichiers non commités le bloquent, l'app t'envoie un ordre. Travail terminé et

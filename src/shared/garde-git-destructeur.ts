@@ -1,6 +1,7 @@
 // fix-ok: cause mesurée — le hook PreToolUse (matcher Bash|PowerShell seul) ne vérifiait que git destructeur ; prod-niveau/autorite/passphrase.json passaient par Bash et Edit/Write (test rouge 3/4 : « Unexpected end of JSON input », « expected [Bash, PowerShell] to include Edit »).
 // Le MODULE importe ; les fonctions de garde, elles, restent autoportées (sérialisées dans le hook).
 import { refusEcriturePythonCrlf } from './garde-python-crlf'
+import { refusRechercheRecursive } from './garde-recherche-recursive'
 import { decouperHeredocs, sansHeredocsDeDonnees } from './heredocs'
 import { refusArretHote, refusBoucle } from './garde-hote-et-boucle'
 import { refusTacheWindows } from './garde-tache-windows'
@@ -345,6 +346,12 @@ export const GARDES_DU_HOOK: readonly { fn: string; label: string; description: 
     description: "Refuse git reset --hard, checkout/restore de tout l'arbre, clean -f et stash : ils détruisent du travail non commité. Refuse aussi le reformatage de tout le dépôt (npm run format, prettier --write .), qui réécrit les fichiers des autres fils."
   },
   {
+    fn: 'refusRechercheRecursive',
+    label: 'Recherche dans tout le dossier',
+    description:
+      'Refuse un grep récursif lancé sur toute la racine : il lit aussi les copies de travail des autres fils et dure plusieurs minutes. La voie est git grep, 1 à 2 secondes.'
+  },
+  {
     fn: 'refusTacheWindows',
     label: 'Tâche Windows invisible',
     description: "Refuse la création ou la modification d'une tâche du Planificateur Windows (schtasks /create, Register-ScheduledTask…) : elle n'apparaîtrait pas dans le Task Manager d'Autowin. La voie est task_create."
@@ -432,6 +439,7 @@ export function scriptHookGardes(
   return `const decouperHeredocs = ${decouperHeredocs.toString()};
 const sansHeredocsDeDonnees = ${sansHeredocsDeDonnees.toString()};
 const refusGitDestructeur = ${refusGitDestructeur.toString()};
+const refusRechercheRecursive = ${refusRechercheRecursive.toString()};
 const refusEcriturePythonCrlf = ${refusEcriturePythonCrlf.toString()};
 const refusArretHote = ${refusArretHote.toString()};
 const refusBoucle = ${refusBoucle.toString()};
@@ -722,6 +730,10 @@ export function controlerAppel(j, fichiers, confirme) {
     if (motif) break;
   }
   motif ||= refusSqlAgent(shell, []) && refusSqlAgent(shell, basesNonProdCourantes());
+  motif ||= refusRechercheRecursive(shell, String(j.cwd || process.cwd()), dossier => {
+    const { existsSync } = process.getBuiltinModule('node:fs');
+    return existsSync(dossier + '/.autowin-tmp') || existsSync(dossier + '/.autowin-data');
+  });
   // Avant la copie du fil : un geste refusé ici n'a pas à en ouvrir une.
   motif ||= refusAvantBilanGrow(cible(chemins[0]), shell);
   let versLaCopie, alerte;
