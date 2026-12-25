@@ -117,6 +117,17 @@ describe('le fil voyage jusqu’à l’agent orchestré', () => {
     expect(id).not.toBe('run-sans-id')
   })
 
+  it('chaque appel exécutant porte AUTOWIN_PHASE = son étape (garde-suite-entiere-scout.ts)', async () => {
+    const { espion, orch } = harnais()
+    await orch.run('corrige le filtre')
+    const executants = espion.vus.filter((o) => o.execution)
+    expect(executants.length).toBeGreaterThan(0)
+    for (const { execution } of executants) {
+      expect(execution?.phaseAppelante).toBeTruthy()
+      expect(execution?.agentEnv?.AUTOWIN_PHASE).toBe(execution?.phaseAppelante)
+    }
+  })
+
   it('le processus claude reçoit la variable, sans qu’elle écrase les garde-fous non interactifs', () => {
     const env = environnementAgent(
       { PATH: 'x' },

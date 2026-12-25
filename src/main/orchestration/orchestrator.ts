@@ -534,9 +534,11 @@ export class Orchestrator {
       sandbox,
       // Le fil du run, lisible par l'agent et ses scripts (hdesk-lancer.ps1 -> petite TV du fil).
       // Et son bureau caché (AUTOWIN_HDESK_ID) : le mod Autowin y redirige une app graphique.
+      // Et son étape (AUTOWIN_PHASE) : un scout ne lance pas la suite entière (garde-suite-entiere-scout.ts).
       agentEnv: {
         ...(filDuRun ? { AUTOWIN_CONVERSATION_ID: filDuRun } : {}),
-        AUTOWIN_HDESK_ID: identifiantBureauCache(runId)
+        AUTOWIN_HDESK_ID: identifiantBureauCache(runId),
+        AUTOWIN_PHASE: phase
       },
       // La phase, NOMMÉE pour qui doit la lire (voir `phaseAppelante` dans providers/types.ts).
       phaseAppelante: phase,

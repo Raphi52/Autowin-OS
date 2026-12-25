@@ -4,6 +4,7 @@ import { refusEcriturePythonCrlf } from './garde-python-crlf'
 import { decouperHeredocs, sansHeredocsDeDonnees } from './heredocs'
 import { refusArretHote, refusBoucle } from './garde-hote-et-boucle'
 import { refusTacheWindows } from './garde-tache-windows'
+import { refusSuiteEntiereDuScout } from './garde-suite-entiere-scout'
 import { refusEcritureModAutowin } from './garde-mod-autowin'
 import {
   MOTIF_BILAN_GROW,
@@ -435,6 +436,7 @@ const refusEcriturePythonCrlf = ${refusEcriturePythonCrlf.toString()};
 const refusArretHote = ${refusArretHote.toString()};
 const refusBoucle = ${refusBoucle.toString()};
 const refusTacheWindows = ${refusTacheWindows.toString()};
+const refusSuiteEntiereDuScout = ${refusSuiteEntiereDuScout.toString()};
 const refusReglageProd = ${refusReglageProd.toString()};
 const refusSqlAgent = ${refusSqlAgent ? refusSqlAgent.toString() : '() => undefined'};
 const basesNonProd = ${JSON.stringify(basesNonProd)};
@@ -714,7 +716,7 @@ export function controlerAppel(j, fichiers, confirme) {
   } catch {}
   const cible = chemin => fichiers ? { ...j, tool_name: 'Edit', tool_input: { file_path: chemin } } : j;
   const motifDuChemin = chemin => refusReglageProd(chemin) || refusEcritureModAutowin({ outil: String(cible(chemin).tool_name || ''), chemin, shell, cwd: String(j.cwd || process.cwd()), estUnRun: !!process.env.AUTOWIN_HDESK_ID }, dossierModProtege);
-  let motif = motifBoucle || refusArretHote(shell) || refusGitDestructeur(shell) || refusTacheWindows(shell) || refusEcriturePythonCrlf(cmd, decouperHeredocs) || refusReglageProd(shell);
+  let motif = motifBoucle || refusArretHote(shell) || refusGitDestructeur(shell) || refusTacheWindows(shell) || refusEcriturePythonCrlf(cmd, decouperHeredocs) || refusReglageProd(shell) || refusSuiteEntiereDuScout(shell, process.env.AUTOWIN_PHASE);
   for (const chemin of chemins) {
     motif ||= motifDuChemin(chemin);
     if (motif) break;
