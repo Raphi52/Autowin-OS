@@ -43,10 +43,13 @@ describe('acquittement de publication projet', () => {
     at: new Date(0).toISOString()
   })
 
-  it('laisse rejouables les echecs transport et l absence de remote', () => {
+  it('laisse rejouables les echecs transport', () => {
     expect(projectPublicationNeedsRetry(report({ status: 'failed', error: 'reseau' }))).toBe(true)
+  })
+
+  it('acquitte un depot purement local : sans distant, il n y a rien a rejouer', () => {
     expect(projectPublicationNeedsRetry(report({ status: 'skipped', reason: 'no-remote' }))).toBe(
-      true
+      false
     )
   })
 

@@ -29,6 +29,7 @@ if ($forbidden.Count -gt 0) {
 
 $required = @(
   '\out\main\brain-worker.js',
+  '\out\main\audit-depot-worker.js',
   '\out\main\worktree-operation-worker.js'
 )
 $missing = @($required | Where-Object { $entries -notcontains $_ })

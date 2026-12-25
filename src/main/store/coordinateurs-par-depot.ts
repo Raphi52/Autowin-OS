@@ -18,7 +18,12 @@ export class CoordinateursParDepot<C> {
   private readonly autres = new Map<string, C>()
 
   constructor(
-    private readonly principal: { depot: string; coordinateur: () => C | undefined },
+    private readonly principal: {
+      depot: string
+      coordinateur: () => C | undefined
+      /** Le dossier principal, sans git au démarrage, a pu recevoir son historique depuis. */
+      rouvrir?: () => C | undefined
+    },
     /** Ouvre le gestionnaire d'un autre dépôt ; `undefined` s'il ne peut pas l'être. */
     private readonly ouvrir: (depot: string) => C | undefined,
     private readonly depotDe: (dossier: string) => string | undefined = depotPrincipalSurDisque,
@@ -48,7 +53,8 @@ export class CoordinateursParDepot<C> {
     const depot = this.depotPour(dossier)
     if (!depot) return undefined
     const cleDuDepot = cle(depot)
-    if (cleDuDepot === cle(this.principal.depot)) return this.principal.coordinateur()
+    if (cleDuDepot === cle(this.principal.depot))
+      return this.principal.coordinateur() ?? this.principal.rouvrir?.()
     const ouvert = this.autres.get(cleDuDepot)
     if (ouvert) return ouvert
     // Un échec d'ouverture n'est pas gardé : le run suivant réessaie, au lieu de refuser ce dépôt

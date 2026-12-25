@@ -904,33 +904,43 @@ export class AutowinOS {
       return { manager, coordinateur, repoId: identity.repoId }
     }
     // Garde : `git worktree` exige un vrai repo. Absent (.git manquant) → pas d'isolation (undefined).
-    if (existsSync(join(executionWorkspace, '.git'))) {
-      try {
-        const ouvert = ouvrirLesCopiesDe(executionWorkspace)
-        // Le manager est EXPOSE a part : la retention LIT, le coordinateur ORCHESTRE.
-        ;(this as { worktreeManager?: WorktreeManager }).worktreeManager = ouvert.manager
-        this.worktrees = ouvert.coordinateur
-        this.worktreeRuntimeStatus = {
-          available: true,
-          workspacePath: executionWorkspace,
-          repoId: ouvert.repoId
+    // Rejouée au premier run tant qu'elle n'a rien ouvert : l'historique local créé d'un clic dans le
+    // dossier principal sert alors sans redémarrer l'app.
+    const ouvrirLePrincipal = (): RunWorktreeCoordinator | undefined => {
+      if (existsSync(join(executionWorkspace, '.git'))) {
+        try {
+          const ouvert = ouvrirLesCopiesDe(executionWorkspace)
+          // Le manager est EXPOSE a part : la retention LIT, le coordinateur ORCHESTRE.
+          ;(this as { worktreeManager?: WorktreeManager }).worktreeManager = ouvert.manager
+          ;(this as { worktrees?: RunWorktreeCoordinator }).worktrees = ouvert.coordinateur
+          this.worktreeRuntimeStatus = {
+            available: true,
+            workspacePath: executionWorkspace,
+            repoId: ouvert.repoId
+          }
+        } catch {
+          this.worktreeRuntimeStatus = {
+            available: false,
+            workspacePath: executionWorkspace,
+            reason: 'identity-unavailable'
+          }
         }
-      } catch {
+      } else {
         this.worktreeRuntimeStatus = {
           available: false,
           workspacePath: executionWorkspace,
-          reason: 'identity-unavailable'
+          reason: 'not-git'
         }
       }
-    } else {
-      this.worktreeRuntimeStatus = {
-        available: false,
-        workspacePath: executionWorkspace,
-        reason: 'not-git'
-      }
+      return this.worktrees
     }
+    ouvrirLePrincipal()
     this.copiesParDepot = new CoordinateursParDepot<RunWorktreeCoordinator>(
-      { depot: executionWorkspace, coordinateur: () => this.worktrees },
+      {
+        depot: executionWorkspace,
+        coordinateur: () => this.worktrees,
+        rouvrir: ouvrirLePrincipal
+      },
       (depot) => {
         try {
           return ouvrirLesCopiesDe(depot).coordinateur

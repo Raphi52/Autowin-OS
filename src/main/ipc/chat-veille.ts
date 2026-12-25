@@ -18,7 +18,7 @@ import { executerPasse } from '../veille/passe'
 import { genererCandidatsEnConversation } from '../veille/scout-visible'
 import { unePasseALaFois } from '../veille/une-passe-a-la-fois'
 import { lancerScoutVeille } from '../veille/scout-claude'
-import { candidatsInternesDuDepot, lireRegistreDesMurs } from '../veille/audit-depot'
+import { candidatsInternesHorsFil } from '../veille/audit-hors-fil'
 import { mursStorePath } from '../runs/murs-store'
 import { dispatcherAvecVeille } from '../veille/dispatch-veille'
 import type { SuiviDesFilsCoupes, SuiviDesPlans } from './chat-boites'
@@ -117,8 +117,10 @@ export function demarrerLeDispatchEtLaVeille(
       return executerPasse({
         lancerScout: lancerScoutVeille,
         // Les murs qui reviennent d'un fil à l'autre, mesurés : voir `veille/murs-recurrents.ts`.
-        candidatsInternes: candidatsInternesDuDepot(os.executionWorkspace, {
-          murs: lireRegistreDesMurs(mursStorePath())
+        // Dans un fil séparé : lu ici, tout le code figeait la fenêtre 18 à 39 s chaque lundi.
+        candidatsInternes: await candidatsInternesHorsFil({
+          racine: os.executionWorkspace,
+          cheminDesMurs: mursStorePath()
         })
       })
     })

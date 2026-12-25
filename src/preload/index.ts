@@ -395,6 +395,15 @@ const api = {
   getGitDiff: (path: string, repoPath?: string): Promise<GitDiffResult> =>
     ipcRenderer.invoke('git:diff', path, repoPath),
   pickGitRepo: (): Promise<string | null> => ipcRenderer.invoke('git:pickRepo'),
+  // « Créer l'historique local » : l'écran ne donne que le fil, le principal en déduit le dossier.
+  historiqueLocalEtat: (
+    conversationId: string
+  ): Promise<import('../shared/historique-local').EtatHistoriqueLocal> =>
+    ipcRenderer.invoke('historique-local:etat', conversationId),
+  historiqueLocalCreer: (
+    conversationId: string
+  ): Promise<import('../shared/historique-local').HistoriqueLocalCree> =>
+    ipcRenderer.invoke('historique-local:creer', conversationId),
   // Bouton « Lancer » du panneau Fichiers : le principal choisit le dossier ET la commande.
   lancementEtat: (
     conversationId: string

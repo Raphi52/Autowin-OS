@@ -32,6 +32,7 @@ try {
   $mainRoot = Join-Path $contentRoot 'out\main'
   New-Item -ItemType Directory -Force -Path $mainRoot | Out-Null
   Set-Content -LiteralPath (Join-Path $mainRoot 'brain-worker.js') -Value 'module.exports = true' -Encoding utf8
+  Set-Content -LiteralPath (Join-Path $mainRoot 'audit-depot-worker.js') -Value 'module.exports = true' -Encoding utf8
   Set-Content -LiteralPath (Join-Path $mainRoot 'worktree-operation-worker.js') -Value 'module.exports = true' -Encoding utf8
   Remove-Item -LiteralPath $asarPath -Force
   Push-Location $projectRoot
@@ -44,7 +45,7 @@ try {
   & powershell -NoProfile -File (Join-Path $PSScriptRoot 'assert-package-content.ps1') `
     -Root $fixtureRoot -Package 'fixture.asar' | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'Le gate a refusé un package propre avec ses workers.' }
-  Write-Host 'PASS: les deux workers runtime sont exigés et acceptés.'
+  Write-Host 'PASS: les trois workers runtime sont exigés et acceptés.'
 
   Remove-Item -LiteralPath (Join-Path $mainRoot 'worktree-operation-worker.js') -Force
   Remove-Item -LiteralPath $asarPath -Force

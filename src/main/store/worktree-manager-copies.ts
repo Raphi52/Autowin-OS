@@ -1731,7 +1731,18 @@ export function canonicalRemoteBase(
   const origin = this.tryGitFn(this.baseRepo, ['remote', 'get-url', 'origin'])
   if (origin.code !== 0 || !origin.stdout.trim()) {
     if (this.requireCanonicalRemote) {
-      throw new Error('Lancement bloqué : le distant origin est absent.')
+      // Un dépôt SANS AUCUN distant est purement local (« Créer l'historique local ») : il part de son
+      // propre commit. Un distant d'un autre nom, ou une liste illisible, reste refusé : partir du
+      // commit local y ignorerait une base partagée que l'app ne sait pas lire.
+      const distants = this.tryGitFn(this.baseRepo, ['remote'])
+      if (distants.code !== 0) {
+        throw new Error(
+          `Lancement bloqué : la liste des distants est illisible (${causeGit(distants)}).`
+        )
+      }
+      if (distants.stdout.trim()) {
+        throw new Error('Lancement bloqué : le distant origin est absent.')
+      }
     }
     return undefined
   }

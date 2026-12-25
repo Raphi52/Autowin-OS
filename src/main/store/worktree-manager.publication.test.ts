@@ -69,8 +69,7 @@ describe('WorktreeManager — publication (20/81 de la suite d’origine)', () =
     expect(wm.changedFiles('scout')).toContain('a.txt')
   })
 
-  it('en mode production refuse un lancement sans base distante canonique', () => {
-    const repo = tempRepo()
+  const enProduction = (repo: string): { wm: WorktreeManager; wtRoot: string } => {
     const wtRoot = mkdtempSync(join(tmpdir(), 'autowin-wmroot-'))
     roots.push(wtRoot)
     const wm = new WorktreeManager({
@@ -79,6 +78,33 @@ describe('WorktreeManager — publication (20/81 de la suite d’origine)', () =
       worktreeRoot: wtRoot,
       requireCanonicalRemote: true
     })
+    return { wm, wtRoot }
+  }
+
+  it('en mode production, un dépôt sans AUCUN distant part de son commit local', () => {
+    const repo = tempRepo()
+    const contexte = enProduction(repo).wm.describeForLaunch('local')
+    expect(contexte.sourceSha).toBe(git(repo, 'rev-parse', 'HEAD'))
+    expect(contexte.canonicalBaseRef).toBeUndefined()
+  })
+
+  it('en mode production, une liste de distants illisible n’est pas « aucun distant »', () => {
+    const { wm } = enProduction(tempRepo())
+    const reel = wm as unknown as {
+      tryGitFn: (cwd: string, args: string[]) => { code: number; stdout: string; stderr: string }
+    }
+    const dOrigine = reel.tryGitFn.bind(wm)
+    reel.tryGitFn = (cwd, args) =>
+      args[0] === 'remote' && args.length === 1
+        ? { code: 128, stdout: '', stderr: 'panne simulée' }
+        : dOrigine(cwd, args)
+    expect(() => wm.describeForLaunch('panne')).toThrow(/Lancement bloqué.*illisible/i)
+  })
+
+  it('en mode production refuse un distant d’un autre nom qu’origin', () => {
+    const repo = tempRepo()
+    git(repo, 'remote', 'add', 'amont', repo)
+    const { wm, wtRoot } = enProduction(repo)
 
     expect(() => wm.describeForLaunch('strict')).toThrow(/distant origin est absent/i)
     expect(existsSync(join(wtRoot, 'agent__strict'))).toBe(false)

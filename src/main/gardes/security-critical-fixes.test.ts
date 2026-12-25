@@ -989,7 +989,11 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     // 2026-12-24 — 334 → 335 : un ajout, `preflight:genes` (`ipc/preflight.ts`), gardé « Gênes des
     //   agents » dès sa PREMIÈRE ligne. Lecture seule, aucun argument lu : les outils qui ont bloqué le
     //   plus de fils sur 7 jours et les dernières phrases de `signaler_gene`.
-    expect(handlers).toHaveLength(335)
+    // 2026-12-25 — 335 → 337 : deux ajouts, `historique-local:etat` et `historique-local:creer`
+    //   (`ipc/historique-local.ts`), gardés dès leur PREMIÈRE ligne. L'écran ne donne qu'un identifiant
+    //   de fil (`guardString`, vide et inconnu refusés) ; le dossier est déduit ici. `creer` écrit un
+    //   `.git` dans un dossier qui n'en a pas, jamais une racine de disque ni le dossier utilisateur.
+    expect(handlers).toHaveLength(337)
     expect(unguarded).toEqual([])
   })
 

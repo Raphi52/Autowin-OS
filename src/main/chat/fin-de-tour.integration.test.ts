@@ -41,6 +41,17 @@ describe('une modification autorisée', () => {
     expect(app.ajouter).toHaveBeenCalledOnce()
   })
 
+  it.each([true, false])(
+    'dans un dépôt sans distant : le tour finit sans erreur, le travail est commité (copie : %s)',
+    async (copieParFil) => {
+      const app = await ouvrirApp({ copieParFil, sansDistant: true })
+      const { ok, appels } = await app.tour(DEMANDE, [corrige()])
+      expect({ ok, appels: appels.length }).toEqual({ ok: true, appels: 1 })
+      expect(app.etat()).toEqual({ dossier: true, branche: true, distant: false })
+      expect(app.avis()).not.toMatch(/Envoi (?:refusé|échoué)/)
+    }
+  )
+
   it('sans ses rubriques : une relance, une seule, et une seule publication', async () => {
     const app = await ouvrirApp({ copieParFil: false })
     const publier = vi.spyOn(app.os, 'publishChatTurn')

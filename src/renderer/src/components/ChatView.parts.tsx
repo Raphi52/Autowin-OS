@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { langueCourante } from '../langue'
 import { traduireChatFil, useTextesChatFil } from '../textes-ecrans/chat-fil'
 import { libelleSortieCommande } from './evidence-label'
+import { porteUnRefusFauteDHistorique, useHistoriqueLocal } from './historique-local-geste'
 import { groupOutcomeSummary } from './action-outcome-summary'
 import { failedActionRunId } from './run-trace-target'
 import { hasConsultableRun, localActionDetail } from './action-detail-target'
@@ -617,7 +618,9 @@ function EvidenceList({ items }: { items: EvidencePart[] }): React.JSX.Element {
 export function AssistantActivityGroup({
   actions,
   onOpenLiveAction,
-  onResume
+  onResume,
+  conversationId,
+  filOccupe = false
 }: {
   actions: ChatActionPart[]
   /** Ouvre Workflows : `live` = carte du run en cours, `history` = activité passée. */
@@ -628,6 +631,10 @@ export function AssistantActivityGroup({
    * l'échec au lieu de le laisser disparaître dans le vide.
    */
   onResume?: (task: string) => void | Promise<{ ok?: boolean; error?: string } | void>
+  /** Le fil, pour proposer l'historique local quand son dossier n'en a pas. */
+  conversationId?: string | null
+  /** Le fil travaille encore : un agent lancé maintenant partirait d'un état à moitié écrit. */
+  filOccupe?: boolean
 }): React.JSX.Element {
   // État LOCAL au bouton : le clic n'a sinon aucun retour visible tant que le tour persisté
   // n'est pas revenu du main, et un second clic relançait la même tâche en double.
@@ -783,7 +790,16 @@ export function AssistantActivityGroup({
       ↗
     </button>
   ) : null
-  const boutonReprise = resumable ? (
+  const historique = useHistoriqueLocal({
+    refuse: porteUnRefusFauteDHistorique(actions),
+    tache: failedTask(actions),
+    conversationId,
+    filOccupe,
+    lancer: onResume
+  })
+  const boutonReprise = historique.remplaceRelancer ? (
+    historique.bouton
+  ) : resumable ? (
     <button
       type="button"
       className={`activity-resume${resumeError ? ' failed' : ''}`}
@@ -901,116 +917,123 @@ export function AssistantActivityGroup({
             .filter((detail): detail is NonNullable<typeof detail> => Boolean(detail))
     const vie = running ? (decoupe?.fait ?? ligneEtat) : undefined
     return (
-      <details
-        className={`thinking-block thinking-block--deux-lignes cadre-anneau thinking-block--orchestration${running ? ' is-live' : ' is-done'}`}
-        data-state={etatOrchestration}
-        open={capsuleOuverte}
-      >
-        <summary
-          data-testid="activity-group"
-          aria-expanded={capsuleOuverte}
-          onClick={(event) => {
-            event.preventDefault()
-            setPliManuel(!capsuleOuverte)
-          }}
+      <>
+        <details
+          className={`thinking-block thinking-block--deux-lignes cadre-anneau thinking-block--orchestration${running ? ' is-live' : ' is-done'}`}
+          data-state={etatOrchestration}
+          open={capsuleOuverte}
         >
-          <RefletDuCadre actif={running} />
-          <span className="anneau-tete">
-            <RondDIcone
-              etats={etatsDesPhases}
-              atterrissage={atterrissage}
-              onAtterri={effacerAtterrissage}
-              testid="activity-rond"
-            >
-              {ICONE_ORCHESTRATION}
-            </RondDIcone>
-            <span className="anneau-col">
-              <span className="anneau-l1" data-testid="activity-capsule" title={status}>
-                <span className="thinking-label">Orchestration</span>
-                {(running || phaseCourante) && (
-                  <>
-                    <span className="orch-sep" aria-hidden="true">
-                      ·
+          <summary
+            data-testid="activity-group"
+            aria-expanded={capsuleOuverte}
+            onClick={(event) => {
+              event.preventDefault()
+              setPliManuel(!capsuleOuverte)
+            }}
+          >
+            <RefletDuCadre actif={running} />
+            <span className="anneau-tete">
+              <RondDIcone
+                etats={etatsDesPhases}
+                atterrissage={atterrissage}
+                onAtterri={effacerAtterrissage}
+                testid="activity-rond"
+              >
+                {ICONE_ORCHESTRATION}
+              </RondDIcone>
+              <span className="anneau-col">
+                <span className="anneau-l1" data-testid="activity-capsule" title={status}>
+                  <span className="thinking-label">Orchestration</span>
+                  {(running || phaseCourante) && (
+                    <>
+                      <span className="orch-sep" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="orch-phase">{phaseCourante ?? t('capsule.enCours')}</span>
+                    </>
+                  )}
+                  {dureeVivante && (
+                    <span className="thinking-duree" data-testid="activity-duree">
+                      {dureeVivante}
                     </span>
-                    <span className="orch-phase">{phaseCourante ?? t('capsule.enCours')}</span>
-                  </>
-                )}
-                {dureeVivante && (
-                  <span className="thinking-duree" data-testid="activity-duree">
-                    {dureeVivante}
+                  )}
+                </span>
+                {(phasesDeLegende.length > 0 ||
+                  vie ||
+                  outcome ||
+                  failed ||
+                  interruptedCount > 0) && (
+                  <span className="anneau-l2">
+                    <LegendeDesOutils outils={phasesDeLegende} />
+                    {/* Le signe de vie tant que ca tourne, sinon le verdict en capsule de verre,
+                      comme la barre d'activite. */}
+                    {vie ? (
+                      <span className="thinking-status" data-testid="activity-progress" title={vie}>
+                        {vie}
+                      </span>
+                    ) : outcome ? (
+                      <VerdictDeVerre label={outcome.label} etat={outcome.state} />
+                    ) : failed || interruptedCount > 0 ? (
+                      // Sans resume chiffre, la phrase d'etat reste le seul verdict : « 1 action avec
+                      // erreur », « 1 action interrompue ». Ne rien ecrire laisserait un echec muet.
+                      <span
+                        className="thinking-status orch-issue"
+                        data-etat={failed ? 'failed' : 'interrompu'}
+                        title={status}
+                      >
+                        {status}
+                      </span>
+                    ) : null}
                   </span>
                 )}
               </span>
-              {(phasesDeLegende.length > 0 || vie || outcome || failed || interruptedCount > 0) && (
-                <span className="anneau-l2">
-                  <LegendeDesOutils outils={phasesDeLegende} />
-                  {/* Le signe de vie tant que ca tourne, sinon le verdict en capsule de verre,
-                      comme la barre d'activite. */}
-                  {vie ? (
-                    <span className="thinking-status" data-testid="activity-progress" title={vie}>
-                      {vie}
-                    </span>
-                  ) : outcome ? (
-                    <VerdictDeVerre label={outcome.label} etat={outcome.state} />
-                  ) : failed || interruptedCount > 0 ? (
-                    // Sans resume chiffre, la phrase d'etat reste le seul verdict : « 1 action avec
-                    // erreur », « 1 action interrompue ». Ne rien ecrire laisserait un echec muet.
-                    <span
-                      className="thinking-status orch-issue"
-                      data-etat={failed ? 'failed' : 'interrompu'}
-                      title={status}
-                    >
-                      {status}
-                    </span>
-                  ) : null}
-                </span>
-              )}
+              {boutonRun}
+              {boutonReprise}
+              <span className="anneau-chevron" aria-hidden="true" />
             </span>
-            {boutonRun}
-            {boutonReprise}
-            <span className="anneau-chevron" aria-hidden="true" />
-          </span>
-        </summary>
-        {/* Rendu SEULEMENT ouvert : un prompt fait des milliers de caracteres, et rien de cache
+          </summary>
+          {/* Rendu SEULEMENT ouvert : un prompt fait des milliers de caracteres, et rien de cache
             ne doit trainer dans le fil replie. */}
-        {capsuleOuverte && (
-          <div className="thinking-body orch-corps" data-testid="activity-steps">
-            {pipeline.length > 0
-              ? pipeline.map((choix, index) => (
-                  <PhaseDeLaCapsule
-                    key={`${choix.phase ?? ''}-${choix.model ?? ''}-${index}`}
-                    choix={choix}
-                    enCours={running && index === pipeline.length - 1}
-                  />
-                ))
-              : resultats.length === 0 &&
-                taches.length > 0 && (
-                  <section className="orch-section">
-                    <div className="orch-titre">{t('capsule.travailDemande')}</div>
-                    <pre className="orch-texte">{taches.join('\n\n')}</pre>
-                  </section>
-                )}
-            {resultats.map((detail, index) => (
-              <section className="orch-section" key={`resultat-${index}`}>
-                <div className="orch-titre">{t('capsule.demandeEtResultat')}</div>
-                <pre
-                  className={`orch-texte${detail.ok ? '' : ' failed'}`}
-                  data-testid="activity-step-detail"
-                >
-                  {detail.text}
-                </pre>
-              </section>
-            ))}
-            {why.length > 0 && (
-              <div className="activity-why" data-testid="activity-why">
-                {why.map((ligne, index) => (
-                  <p key={index}>{ligne}</p>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </details>
+          {capsuleOuverte && (
+            <div className="thinking-body orch-corps" data-testid="activity-steps">
+              {pipeline.length > 0
+                ? pipeline.map((choix, index) => (
+                    <PhaseDeLaCapsule
+                      key={`${choix.phase ?? ''}-${choix.model ?? ''}-${index}`}
+                      choix={choix}
+                      enCours={running && index === pipeline.length - 1}
+                    />
+                  ))
+                : resultats.length === 0 &&
+                  taches.length > 0 && (
+                    <section className="orch-section">
+                      <div className="orch-titre">{t('capsule.travailDemande')}</div>
+                      <pre className="orch-texte">{taches.join('\n\n')}</pre>
+                    </section>
+                  )}
+              {resultats.map((detail, index) => (
+                <section className="orch-section" key={`resultat-${index}`}>
+                  <div className="orch-titre">{t('capsule.demandeEtResultat')}</div>
+                  <pre
+                    className={`orch-texte${detail.ok ? '' : ' failed'}`}
+                    data-testid="activity-step-detail"
+                  >
+                    {detail.text}
+                  </pre>
+                </section>
+              ))}
+              {why.length > 0 && (
+                <div className="activity-why" data-testid="activity-why">
+                  {why.map((ligne, index) => (
+                    <p key={index}>{ligne}</p>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </details>
+        {historique.compteRendu}
+      </>
     )
   }
   /*
@@ -1169,6 +1192,7 @@ export function AssistantActivityGroup({
           ))}
         </div>
       )}
+      {historique.compteRendu}
     </>
   )
 }

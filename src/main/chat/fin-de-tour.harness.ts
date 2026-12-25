@@ -212,7 +212,9 @@ afterEach(async () => {
 })
 
 /** L'application câblée comme au démarrage (`ipc/chat.ts`), fenêtre et modèle exceptés. */
-export async function ouvrirApp(options: { copieParFil?: boolean; controle?: boolean } = {}) {
+export async function ouvrirApp(
+  options: { copieParFil?: boolean; controle?: boolean; sansDistant?: boolean } = {}
+) {
   const jetable: DepotJetable = creerDepotJetable(FICHIER, AVANT)
   const { depot, racine } = jetable
   const git = (cwd: string, ...args: string[]): string =>
@@ -231,6 +233,8 @@ export async function ouvrirApp(options: { copieParFil?: boolean; controle?: boo
     git(depot, 'commit', '-m', 'contrôle')
     git(depot, 'push', '--quiet')
   }
+  // Un dépôt purement local, comme après « Créer l'historique local ».
+  if (options.sansDistant) git(depot, 'remote', 'remove', 'origin')
   const depart = git(depot, 'rev-parse', 'HEAD')
 
   const modele = new ModeleSimule(racine)

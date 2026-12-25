@@ -9,11 +9,16 @@ import { basename, dirname, join, resolve } from 'node:path'
  * process principal fige la fenêtre (mesuré à 11 720 ms le 2026-09-08, voir index.ts).
  */
 export function estDansUnDepotGit(dossier: string): boolean {
+  return racineGitSurDisque(dossier) !== undefined
+}
+
+/** Le premier dossier, en remontant depuis `dossier`, qui porte un `.git` — même illisible. */
+export function racineGitSurDisque(dossier: string): string | undefined {
   let courant = resolve(dossier)
   for (;;) {
-    if (existsSync(join(courant, '.git'))) return true
+    if (existsSync(join(courant, '.git'))) return courant
     const parent = dirname(courant)
-    if (parent === courant) return false
+    if (parent === courant) return undefined
     courant = parent
   }
 }

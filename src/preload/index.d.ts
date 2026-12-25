@@ -241,6 +241,13 @@ interface ChatApi {
     repoPath?: string
   ) => Promise<import('../shared/git-read').GitDiffResult>
   pickGitRepo: () => Promise<string | null>
+  /** « Créer l'historique local » : le dossier du fil est-il sans git, et sa création au clic. */
+  historiqueLocalEtat: (
+    conversationId: string
+  ) => Promise<import('../shared/historique-local').EtatHistoriqueLocal>
+  historiqueLocalCreer: (
+    conversationId: string
+  ) => Promise<import('../shared/historique-local').HistoriqueLocalCree>
   /**
    * Bouton « Lancer » (panneau Fichiers) : état, démarrage, arrêt du lancement déclaré pour le
    * dossier de la conversation, et mises à jour poussées pendant qu'il tourne.
