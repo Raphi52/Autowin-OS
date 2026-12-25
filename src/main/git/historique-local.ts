@@ -15,7 +15,7 @@ import { racineGitSurDisque } from './depot-git'
  * CRÉER L'HISTORIQUE LOCAL D'UN DOSSIER SANS GIT, au clic de l'utilisateur et jamais autrement.
  *
  * Sans dépôt, aucun agent ne peut démarrer (« Isolation bloquée ») et un fichier réservé par un fil
- * n'est jamais vu comme enregistré : il reste bloqué 30 min (conv-275). Un `git init` et un premier
+ * n'est jamais vu comme enregistré : il reste bloqué 30 min. Un `git init` et un premier
  * commit suffisent. Rien n'est envoyé : aucun distant n'est créé.
  *
  * Le dossier appartient à l'utilisateur : ses fichiers ne sont ni modifiés ni déplacés, son
