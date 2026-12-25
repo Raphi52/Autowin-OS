@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   createTaskFromCommand,
   deleteTaskFromCommand,
+  listTasksFromCommand,
   updateTaskFromCommand,
   type TaskCreateDeps
 } from './task-create-command'
@@ -172,6 +173,23 @@ describe('task_create — rien que l’utilisateur ne puisse supprimer dans le T
     expect(store.listTasks()).toEqual([])
     expect(refresh).not.toHaveBeenCalled()
     expect(onChanged).not.toHaveBeenCalled()
+  })
+
+  it('task_list signale une surveillance « une seule fois », et elle seule', async () => {
+    const { deps } = banc()
+    const watchdog = {
+      source: { kind: 'app-event', events: ['chat-turn-done'], conversationId: 'conv-9' },
+      guards: {}
+    }
+    const { schedule: _horaire, ...sansHoraire } = valide
+    await createTaskFromCommand(
+      { task: { ...sansHoraire, watchdog: { ...watchdog, once: true } } },
+      deps
+    )
+    await createTaskFromCommand({ task: { ...sansHoraire, watchdog } }, deps)
+    const liste = listTasksFromCommand(deps)
+    if (!liste.ok) throw new Error(liste.reason)
+    expect(liste.tasks.map(({ once }) => once ?? false).sort()).toEqual([false, true])
   })
 
   it('sans Task Manager câblé : refus nommé', async () => {

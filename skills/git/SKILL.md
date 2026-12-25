@@ -234,7 +234,8 @@ qui garde un patch unique ou un verdict INCONNU.
 - **Fil encore en cours** : ne commite pas son travail à moitié écrit. Pose une
   surveillance (`task_list` d'abord, puis `task_create` avec
   `"source": { "kind": "app-event", "events": ["chat-turn-done"], "conversationId": "<fil>" }`
-  et `"once": true` à côté de `source` : elle se coupe seule après son premier réveil réussi)
+  et `"once": true` à côté de `source` : elle se coupe seule après son premier réveil réussi ; si c'est elle qui t'a réveillé, crée-en une
+  autre, car celle-là se coupe à la fin de ton tour)
   qui renvoie `/git` dans CE fil à la fin de son tour. Le ménage se finit seul, sans relance de ta part.
 - **Intentions en conflit ou verdict INCONNU** : une seule `ask`, à la toute fin, quand tout le reste
   est déjà fait.

@@ -39,6 +39,8 @@ export interface TaskListItem {
   title: string
   kind: 'horaire' | 'surveillance'
   enabled: boolean
+  /** Surveillance qui se coupe à son premier succès : celle qui réveille ce tour ne resservira pas. */
+  once?: true
   mode: ScheduledTask['mode']
   /** Prochaine échéance en ISO ; `null` = aucune (tâche ponctuelle passée, désactivée, surveillance). */
   nextRunAt: string | null
@@ -64,6 +66,7 @@ export function listTasksFromCommand(deps: TaskCreateDeps | undefined): TaskList
       title: task.title,
       kind: task.watchdog ? 'surveillance' : 'horaire',
       enabled: task.enabled,
+      ...(task.watchdog?.once ? { once: true as const } : {}),
       mode: task.mode,
       nextRunAt: task.nextRunAt === null ? null : new Date(task.nextRunAt).toISOString(),
       ...(conversationId ? { conversationId } : {})
@@ -128,7 +131,8 @@ export async function updateTaskFromCommand(
     return { ok: false, reason: 'Task Manager indisponible dans ce processus : rien modifié.' }
   }
   const id = typeof args?.id === 'string' ? args.id.trim() : ''
-  if (!id) return { ok: false, reason: 'id : identifiant de tâche requis (task_list). Rien modifié.' }
+  if (!id)
+    return { ok: false, reason: 'id : identifiant de tâche requis (task_list). Rien modifié.' }
   let raw = args?.patch
   if (typeof raw === 'string') {
     try {
@@ -187,7 +191,8 @@ export async function deleteTaskFromCommand(
     return { ok: false, reason: 'Task Manager indisponible dans ce processus : rien supprimé.' }
   }
   const id = typeof args?.id === 'string' ? args.id.trim() : ''
-  if (!id) return { ok: false, reason: 'id : identifiant de tâche requis (task_list). Rien supprimé.' }
+  if (!id)
+    return { ok: false, reason: 'id : identifiant de tâche requis (task_list). Rien supprimé.' }
   const current = deps.get(id)
   if (!current) return { ok: false, reason: idInconnu(id, deps, 'supprimé') }
   try {
