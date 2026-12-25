@@ -274,3 +274,18 @@ describe('la liste des runs regroupe les essais d’un même sujet', () => {
     expect(context).not.toContain('build-sujet-8-mw34ajhv')
   })
 })
+
+// Le bout « données » (fil en vol, rouges anciens) se prouve sur le bus : commands.snapshot-runs-en-cours.test.ts.
+describe('un run dont l’agent tourne', () => {
+  it('se lit « en cours », pas « bloqué »', () => {
+    const context = collectOrchestrationContext({
+      task: 't',
+      runs: [
+        { subject: 'scout-jeu-my2re44u', status: 'open', blocked: false, enCours: true },
+        { subject: 'build-fige-mxky932y', status: 'open', blocked: true }
+      ]
+    })
+    expect(context).toContain('scout-jeu-my2re44u (open, en cours)')
+    expect(context).toContain('build-fige-mxky932y (open, bloqué)')
+  })
+})

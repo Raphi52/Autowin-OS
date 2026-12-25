@@ -61,7 +61,13 @@ export interface OrchestrationContextInput {
   /** Une ligne par tour ANTÉRIEUR à la fenêtre reprise en entier — sinon il disparaît sans trace. */
   toursAnterieurs?: string[]
   app?: { tab: string }
-  runs?: Array<{ subject: string; status: string; blocked: boolean; decisionAttendue?: boolean }>
+  runs?: Array<{
+    subject: string
+    status: string
+    blocked: boolean
+    enCours?: boolean
+    decisionAttendue?: boolean
+  }>
   unavailable?: string[]
 }
 
@@ -72,8 +78,14 @@ const RUN_PATHS_MAX = 5
  * « green, bloqué » faisait lire comme un échec à réparer un run validé qui attend une réponse de
  * l'utilisateur. Texte lu par le modèle, d'où « de l'utilisateur ».
  */
-function etatDuRun(run: { blocked: boolean; decisionAttendue?: boolean }): string {
+function etatDuRun(run: {
+  blocked: boolean
+  enCours?: boolean
+  decisionAttendue?: boolean
+}): string {
   if (run.decisionAttendue) return ', en attente de la décision de l’utilisateur'
+  // « open, bloqué » se disait d'un run parti quelques secondes plus tôt, dont l'agent tourne encore.
+  if (run.enCours) return ', en cours'
   return run.blocked ? ', bloqué' : ''
 }
 

@@ -15,7 +15,11 @@ import type { AppCommandBus } from './commands'
 import { pendantOperation } from '../gel/gel-main'
 import { skillsInvocables } from './skills'
 import { listerCles } from '../app/coffre-cles'
-import { LEGENDE_RUNS_NON_EXAMINES } from '../dashboards/runs-scan'
+import {
+  LEGENDE_RUNS_NON_EXAMINES,
+  SEUIL_ROUGE_ANCIEN_JOURS,
+  type RunEntry
+} from '../dashboards/runs-scan'
 
 /** Projette le statut budget de l'OS sur les trois champs honnêtes du snapshot. */
 export function budgetSnapshot(status: {
@@ -63,6 +67,39 @@ export function tachesDeFondPourLePrompt(): Pick<PromptSnapshot, 'tachesDeFondSu
   }
 }
 
+const JOUR_MS = 24 * 3600_000
+
+/**
+ * Un rouge dont le RUN.md n'a pas bougé depuis plus de `SEUIL_ROUGE_ANCIEN_JOURS` jours : la règle du
+ * compte hors fenêtre (`raisonDuRegard`) ne le compte plus, et il n'est pas cité non plus. Quand peu de
+ * runs partent, les 24 plus récents remontent jusqu'à des rouges de deux mois : le contexte des agents
+ * citait encore, le 2026-12-25, des rouges du 11 et du 19 octobre. Date du fichier, pas du journal :
+ * une écriture plus tardive ne fait que garder le run cité plus longtemps.
+ */
+function rougeAncien(run: Pick<RunEntry, 'mtime' | 'summary'>, maintenant: number): boolean {
+  return run.summary.status === 'red' && maintenant - run.mtime > SEUIL_ROUGE_ANCIEN_JOURS * JOUR_MS
+}
+
+/**
+ * Les runs dont l'agent tourne : ouverts, et le plus récent d'un fil qui a une orchestration en vol.
+ * `open` se lisait « bloqué » d'un run parti quelques secondes plus tôt. Le plus récent seulement : un
+ * run ouvert plus ancien du même fil a été abandonné, l'orchestration en vol n'est pas la sienne.
+ */
+function runsDontLAgentTourne<T extends Pick<RunEntry, 'session' | 'conversationId' | 'summary'>>(
+  runs: readonly T[],
+  enVol: (fil: string) => boolean
+): Set<T> {
+  const filsVus = new Set<string>()
+  const enCours = new Set<T>()
+  for (const run of runs) {
+    const fil = run.conversationId ?? run.session
+    if (filsVus.has(fil)) continue
+    filsVus.add(fil)
+    if (run.summary.status === 'open' && enVol(fil)) enCours.add(run)
+  }
+  return enCours
+}
+
 /**
  * Marqueur de sous-jalons du snapshot. Optionnel : absent, le snapshot se comporte exactement
  * comme avant. Présent (chemin chaud du chat), il IMPUTE le temps à la lecture responsable —
@@ -71,6 +108,8 @@ export function tachesDeFondPourLePrompt(): Pick<PromptSnapshot, 'tachesDeFondSu
 export async function snapshot(bus: AppCommandBus, jalon?: (nom: string) => void): Promise<AppSnapshot> {
   const runs = await bus.os.runsWithGate()
   jalon?.('snapshot:runs')
+  const maintenant = Date.now()
+  const enCours = runsDontLAgentTourne(runs, (fil) => bus.orchestrationEnVolSurLeFil(fil))
   return {
     tab: bus.tab,
     activeConversationId: bus.activeConversationId,
@@ -79,11 +118,13 @@ export async function snapshot(bus: AppCommandBus, jalon?: (nom: string) => void
     // Les 12 plus récents pour l'affichage, mais un run BLOQUÉ lu plus loin dans la fenêtre n'est
     // jamais coupé : `runsBlocked` filtre CETTE liste, et la coupe à 12 le faisait disparaître.
     runs: runs
-      .filter((r, i) => i < 12 || r.blocked)
+      .filter((r, i) => (i < 12 || r.blocked) && !rougeAncien(r, maintenant))
       .map((r) => ({
         subject: r.subject,
         status: r.summary.status,
-        blocked: r.blocked,
+        // Un run dont l'agent tourne n'est pas bloqué : il n'a encore rien à débloquer.
+        blocked: r.blocked && !enCours.has(r),
+        ...(enCours.has(r) ? { enCours: true as const } : {}),
         ...(r.summary.decisionAttendue ? { decisionAttendue: true as const } : {})
       })),
     // Seulement les RUN.md qui demandent encore un regard ; le total reste au Board (`runsNonOuverts`).

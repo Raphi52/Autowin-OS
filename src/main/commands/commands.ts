@@ -194,6 +194,11 @@ export class AppCommandBus {
     return this.activeOrchestrations.size
   }
 
+  /** Une orchestration tourne-t-elle sur ce fil ? L'état servi aux agents dit alors « en cours », pas « bloqué ». */
+  orchestrationEnVolSurLeFil(convId: string): boolean {
+    return this.activeOrchestrations.has(convId)
+  }
+
   /**
    * Un travail tourne-t-il sur ce fil : tour de chat ou publication en vol, run (orchestration),
    * ou plan de lots dont il est le chef ? Lu par la passe d'archivage, qui ne range jamais un fil

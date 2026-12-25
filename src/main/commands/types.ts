@@ -110,8 +110,18 @@ export interface AppSnapshot {
      */
     tourEnCours?: boolean
   }>
-  /** Les 12 runs les plus récents, PLUS tout run bloqué plus ancien lu dans la fenêtre du scan. */
-  runs: Array<{ subject: string; status: string; blocked: boolean; decisionAttendue?: true }>
+  /**
+   * Les 12 runs les plus récents, PLUS tout run bloqué plus ancien lu dans la fenêtre du scan, sans
+   * les rouges de plus de `SEUIL_ROUGE_ANCIEN_JOURS` jours. `enCours` : l'agent du run tourne (son
+   * fil a une orchestration en vol) ; il n'est alors pas `blocked`.
+   */
+  runs: Array<{
+    subject: string
+    status: string
+    blocked: boolean
+    enCours?: true
+    decisionAttendue?: true
+  }>
   /**
    * RUN.md HORS FENÊTRE (au-delà des `LIMITE_RUNS_SNAPSHOT` plus récents) qui DEMANDENT ENCORE UN
    * REGARD. `0` = calculé, rien à regarder. ABSENT = le premier calcul n'est pas encore fini : c'est
