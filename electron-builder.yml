@@ -8,6 +8,7 @@ files:
   - '!Audit/**'
   - '!artifacts/**'
   - '!.autowin-data/**'
+  - '!.autowin-moteur*/**'
   - '!sketches/**'
   - '!*.png'
   - '!.git/**'

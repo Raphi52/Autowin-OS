@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { FSWatcher } from 'node:fs'
-import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdtemp, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import { execFileHorsFil, type ErreurHorsFil } from '../gel/execution-hors-fil'
@@ -18,7 +17,7 @@ import { surveillerDossier } from '../fichiers/surveiller-dossier'
  *
  * Ce module garde ce qui était bon dans `--watch` et retire ce qui tuait :
  * 1. il SURVEILLE `src/main`, `src/preload` et `src/shared` (les fichiers de test sont ignorés) ;
- * 2. il RECOMPILE le moteur seul dans un dossier temporaire (~3 s, `electron.vite.config.moteur.ts`)
+ * 2. il RECOMPILE le moteur seul dans un dossier à part (~3 s, `electron.vite.config.moteur.ts`)
  *    — `out/` n'est jamais touché, le processus en service le lit encore ;
  * 3. il compare l'EMPREINTE du résultat à celle du moteur chargé : une retouche de commentaire ou
  *    un retour arrière ne change pas le code compilé, donc ne relance rien ;
@@ -615,9 +614,45 @@ const COMPILATION_MAX_MS = 120_000
 const SORTIE_MAX = 4_000
 
 /**
- * Compile le moteur seul avec le MÊME outil que `npm run dev` (electron-vite), dans un dossier
- * temporaire supprimé ensuite. Lancé avec l'exécutable de l'app en mode Node
- * (`ELECTRON_RUN_AS_NODE`) : aucune dépendance à un `node` présent sur le PATH.
+ * Le moteur compilé gardé pour le prochain lancement : `scripts/launch_dev_moteur.py` le met en place s'il
+ * vient des sources du moment. DIRECTEMENT sous la racine : les cartes de sources portent des chemins
+ * relatifs, justes seulement à la même profondeur que `out/`.
+ */
+export const DOSSIER_MOTEUR_GARDE = '.autowin-moteur'
+/** Une app tuée pendant une compilation laisse son dossier : au-delà de cet âge, il est abandonné. */
+const CHANTIER_ABANDONNE_MS = 60 * 60_000
+
+async function retirerLesChantiersAbandonnes(racine: string): Promise<void> {
+  for (const nom of await readdir(racine)) {
+    if (!nom.startsWith(`${DOSSIER_MOTEUR_GARDE}-`)) continue
+    const chemin = join(racine, nom)
+    const etat = await stat(chemin).catch(() => null)
+    if (etat && Date.now() - etat.mtimeMs > CHANTIER_ABANDONNE_MS) {
+      await rm(chemin, { recursive: true, force: true })
+    }
+  }
+}
+
+/** Sans manifeste (`scripts/moteur-compile.mjs`), rien ne dit de quelles sources il vient : non gardé. */
+async function garderLeMoteur(racine: string, dossier: string): Promise<void> {
+  if (!(await stat(join(dossier, 'moteur-compile.json')).catch(() => null))) return
+  const garde = join(racine, DOSSIER_MOTEUR_GARDE)
+  const ancien = `${dossier}-ancien`
+  await rename(garde, ancien).catch(() => {
+    /* premier moteur gardé */
+  })
+  try {
+    await rename(dossier, garde)
+  } finally {
+    await rm(ancien, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Compile le moteur seul avec le MÊME outil que `npm run dev` (electron-vite), dans un dossier à part.
+ * Réussie, la compilation est gardée pour le prochain lancement ; en échec, elle est supprimée. Lancé
+ * avec l'exécutable de l'app en mode Node (`ELECTRON_RUN_AS_NODE`) : aucune dépendance à un `node`
+ * présent sur le PATH.
  */
 export async function compilerLeMoteur(
   racine: string,
@@ -625,14 +660,17 @@ export async function compilerLeMoteur(
 ): Promise<ResultatCompilation> {
   let dossier = ''
   try {
-    dossier = await mkdtemp(join(tmpdir(), 'autowin-moteur-'))
+    await retirerLesChantiersAbandonnes(racine).catch(() => {
+      /* repris à la compilation suivante */
+    })
+    dossier = await mkdtemp(join(racine, `${DOSSIER_MOTEUR_GARDE}-`))
   } catch (e) {
-    return { ok: false, erreur: `dossier temporaire impossible : ${e}` }
+    return { ok: false, erreur: `dossier de compilation impossible : ${e}` }
   }
   // Suppression ASYNCHRONE : `rmSync` récursif a tenu la fenêtre 9,6 s (`gels.jsonl`, 2026-10-31 ).
   const nettoyer = (): Promise<void> =>
     rm(dossier, { recursive: true, force: true }).catch(() => {
-      /* dossier temporaire : le système le videra */
+      /* repris par `retirerLesChantiersAbandonnes` */
     })
   // Hors du fil principal : la CRÉATION de ce processus a tenu la fenêtre 68,8 s d'un seul coup
   // (`gels.jsonl`, 2026-10-31, 94,5 s cumulées). La compilation se relance dès qu'un fil
@@ -673,9 +711,13 @@ export async function compilerLeMoteur(
       erreur: sortie || `compilation arrêtée (code ${code}, signal ${e.signal ?? 'aucun'})`
     }
   }
-  // Le dossier temporaire part APRÈS la lecture : l'empreinte est asynchrone.
+  // Le dossier part APRÈS la lecture : l'empreinte est asynchrone.
   try {
-    return { ok: true, empreinte: await empreinteDuCodeCompile(dossier) }
+    const empreinte = await empreinteDuCodeCompile(dossier)
+    await garderLeMoteur(racine, dossier).catch((e) => {
+      console.warn(`[relance-moteur] moteur compilé non gardé pour le prochain lancement : ${e}`)
+    })
+    return { ok: true, empreinte }
   } catch (e) {
     return { ok: false, erreur: `empreinte illisible : ${e}` }
   } finally {

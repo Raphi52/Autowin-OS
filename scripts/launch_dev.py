@@ -51,6 +51,7 @@ from launch_dev_dependances import (
     electron_verrouille,
     port_occupe,
 )
+from launch_dev_moteur import preparer_moteur
 from launch_dev_splash import Splash  # noqa: E402 - le chemin doit etre pose avant l'import
 import electron_dev  # noqa: E402 - l'exe de dev, voir `preparer_exe_dev`
 
@@ -230,6 +231,28 @@ def demarrer_dev(
         # Notre copie du handle ne sert plus : l'enfant a la sienne. La garder ferait croire au
         # fichier qu'un ecrivain de plus existe.
         fichier.close()
+
+
+def archiver_cartes_du_moteur() -> None:
+    """Archive les cartes de sources d'un moteur mis en place sans compilation, comme le fait une
+    compilation (`pluginArchiveCartesGels`) : sans elles, le journal des gels ne nommerait plus aucun
+    fichier de ce lancement. Detache et sans attente : l'archive ne sert qu'apres coup."""
+    code = (
+        "import { archiverCartes, DOSSIER_ARCHIVE_PAR_DEFAUT } from './scripts/gels-cartes-archive.mjs';"
+        "archiverCartes({ dossierMain: 'out/main', dossierArchive: DOSSIER_ARCHIVE_PAR_DEFAUT })"
+    )
+    try:
+        with JOURNAL.open("ab") as sortie:
+            subprocess.Popen(  # noqa: S603 - arguments fixes, cwd resolu
+                ["node", "--input-type=module", "-e", code],
+                cwd=str(RACINE),
+                stdout=sortie,
+                stderr=sortie,
+                stdin=subprocess.DEVNULL,
+                creationflags=CREATE_NO_WINDOW,
+            )
+    except OSError as erreur:
+        journaliser(f"cartes du moteur non archivees : {erreur}")
 
 
 def demarrer_enregistreur(pid: int) -> None:
@@ -705,6 +728,14 @@ def main() -> int:
             "sans ses réglages locaux — ferme ce qui le tient et relance\n"
         )
 
+    def bundle_a_jour() -> bool:
+        """Un moteur repris est PROUVE a jour par son manifeste : son heure peut preceder celle d'un
+        test ou d'un ecran modifie depuis, sans qu'il soit perime. Un moteur compile, lui, doit etre
+        plus recent que les sources."""
+        if etat_dev.get("moteur_prouve"):
+            return True
+        return BUNDLE.is_file() and BUNDLE.stat().st_mtime >= avant
+
     def travailler() -> None:
         try:
             mettre_a_jour()
@@ -715,6 +746,12 @@ def main() -> int:
             env_dev = preparer_exe_dev()
             # Juste avant `npm run dev` : c'est lui qui choisit le port, donc l'origine de la vue.
             liberer_port_interface()
+            # APRES la fermeture de l'ancienne app : elle charge encore des morceaux de `out/`.
+            issue, detail_moteur = preparer_moteur(RACINE)
+            journaliser(f"moteur : {issue} ({detail_moteur})")
+            etat_dev["moteur_prouve"] = issue != "a-compiler"
+            # `scripts.dev` reste nu (dev-sans-watch.test.ts) : l'option passe par ici.
+            options = ["--", "--rendererOnly"] if etat_dev["moteur_prouve"] else []
             JOURNAL.parent.mkdir(parents=True, exist_ok=True)
             with JOURNAL.open("a", encoding="utf-8") as sortie:
                 # L'app ecrit dans SON fichier, pas dans un tube qui mourrait avec nous : c'est la
@@ -722,9 +759,11 @@ def main() -> int:
                 # d'attente SUIT ce fichier depuis la position d'avant le lancement.
                 depuis = SORTIE_APP.stat().st_size if SORTIE_APP.is_file() else 0
                 amorcer_catalogue_modeles()
-                processus = demarrer_dev([commande, "run", "dev"], RACINE, SORTIE_APP, env=env_dev)
+                processus = demarrer_dev([commande, "run", "dev", *options], RACINE, SORTIE_APP, env=env_dev)
                 etat_dev["processus"] = processus
                 demarrer_enregistreur(processus.pid)
+                if issue == "repris":
+                    archiver_cartes_du_moteur()
                 limite_totale = time.monotonic() + ATTENTE_TOTALE_S
                 # La fraicheur du bundle est TRANSMISE, elle ne ferme rien : c'est `SuiviDemarrage`
                 # qui decide, sur la preuve qu'une fenetre Electron existe. Confondre les deux fermait
@@ -733,7 +772,7 @@ def main() -> int:
                 for ligne in suivre_sortie(SORTIE_APP, ATTENTE_TOTALE_S + 5, depuis):
                     sortie.write(ligne)
                     sortie.flush()
-                    splash.bundle_frais(BUNDLE.is_file() and BUNDLE.stat().st_mtime >= avant)
+                    splash.bundle_frais(bundle_a_jour())
                     splash.pousser(ligne)
                     if splash.suivi.fermer():
                         break
@@ -752,7 +791,7 @@ def main() -> int:
                     resultat["code"] = 5
                     resultat["detail"] = f"le mode dev s'est arrêté (code {processus.returncode})"
                     return
-                splash.bundle_frais(BUNDLE.is_file() and BUNDLE.stat().st_mtime >= avant)
+                splash.bundle_frais(bundle_a_jour())
                 code, detail = splash.suivi.verdict(depasse)
                 resultat["code"] = code
                 if detail:
