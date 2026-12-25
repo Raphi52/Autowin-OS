@@ -153,6 +153,8 @@ export interface WatchdogRule {
   guards: WatchdogGuards
   /** Absent = `chat` (comportement des regles ecrites avant l'ajout de l'orchestration). */
   action?: WatchdogAction
+  /** « Une seule fois » : la règle se coupe à son premier réveil réussi. Un échec la laisse armée. */
+  once?: boolean
 }
 
 /** Ce que l'agent reveille a CONCLU. Le tri est le livrable, pas un effet de bord. */

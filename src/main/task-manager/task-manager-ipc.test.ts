@@ -74,6 +74,18 @@ describe('Task Manager IPC — remplacement du declencheur', () => {
     expect(updated).not.toHaveProperty('schedule')
   })
 
+  it('garde « une seule fois » à l’enregistrement et refuse une valeur ambiguë', () => {
+    const watchdog = {
+      source: { kind: 'app-event' as const, events: ['task-failed' as const] },
+      guards: { dedupWindowMs: 60_000, maxTriggersPerHour: 4, maxChainDepth: 0, maxPerRoot: 20 },
+      once: true
+    }
+    const enregistre = parseTaskUpdate(base, { watchdog })
+    expect(enregistre.watchdog?.once).toBe(true)
+    expect(parseTaskUpdate(enregistre, { title: 'Renommée' }).watchdog?.once).toBe(true)
+    expect(() => parseTaskUpdate(base, { watchdog: { ...watchdog, once: 'non' } })).toThrow(/once/)
+  })
+
   it('ne restaure pas le watchdog retire quand le renderer envoie un horaire', () => {
     const watchdogCurrent: ScheduledTaskInput = {
       ...base,

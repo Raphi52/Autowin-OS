@@ -50,6 +50,7 @@ export const TEXTES_FR = {
   'surveillance.source.fichier': 'Quand une ligne de {chemin} correspond à « {motif} »',
   'surveillance.source.fichierCasse':
     'Quand une ligne de {chemin} correspond à « {motif} » (casse respectée)',
+  'surveillance.bornes.uneSeuleFois': 'une seule fois',
   'surveillance.bornes.parHeure': '{n} réveils/h max',
   'surveillance.bornes.parJour': '{n} réveils/24 h max',
   'surveillance.bornes.budget': 'coupe-circuit à {montant} $ connus/24 h',
@@ -113,6 +114,7 @@ export const TEXTES_FR = {
   'regle.action.chat': 'Il analyse et rapporte (un tour de conversation)',
   'regle.action.orchestration':
     'Il lance le pipeline complet — cadrage, correctif, gate à preuve et juge',
+  'regle.uneSeuleFois': 'Une seule fois : se coupe au premier succès',
   'regle.bornes.note':
     'Ces bornes empêchent un réveil de partir en rafale, de dépasser son budget ou d’élargir une cascade sans limite. Un agent réveillé peut travailler sans que personne regarde. Les appels non chiffrés ont leur propre coupe-circuit : une absence de tarif ne vaut jamais coût nul.',
   'regle.parHeure': 'Réveils maximum par heure',
@@ -390,6 +392,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'surveillance.source.filSeulement': '{quand} (thread {fil} only)',
   'surveillance.source.fichier': 'When a line of {chemin} matches “{motif}”',
   'surveillance.source.fichierCasse': 'When a line of {chemin} matches “{motif}” (case-sensitive)',
+  'surveillance.bornes.uneSeuleFois': 'once only',
   'surveillance.bornes.parHeure': '{n} wake-ups/h max',
   'surveillance.bornes.parJour': '{n} wake-ups/24 h max',
   'surveillance.bornes.budget': 'circuit breaker at {montant} $ known/24 h',
@@ -451,6 +454,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'regle.action': 'What the woken agent does',
   'regle.action.chat': 'It analyses and reports (one conversation turn)',
   'regle.action.orchestration': 'It runs the full pipeline — framing, fix, evidence gate and judge',
+  'regle.uneSeuleFois': 'Once only: turns off after the first success',
   'regle.bornes.note':
     'These limits keep a wake-up from bursting, exceeding its budget or widening a cascade without limit. A woken agent can work without anyone watching. Unpriced calls have their own circuit breaker: a missing price never counts as zero cost.',
   'regle.parHeure': 'Maximum wake-ups per hour',

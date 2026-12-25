@@ -116,7 +116,9 @@ function isRunnableWatchdogSource(source: unknown): source is WatchdogSource {
   if (isRunnableFileMatchSource(source)) return true
   if (!source || typeof source !== 'object' || Array.isArray(source)) return false
   const value = source as Record<string, unknown>
-  return (value.kind === 'app-event' && Array.isArray(value.events)) || value.kind === 'outlook-mail'
+  return (
+    (value.kind === 'app-event' && Array.isArray(value.events)) || value.kind === 'outlook-mail'
+  )
 }
 
 export class WatchdogEngine {
@@ -130,8 +132,11 @@ export class WatchdogEngine {
   /** Dernier motif de NON-reveil, pour que « rien ne s'est passe » soit explicable. */
   private readonly suppressions = new Map<string, string>()
   private readonly rememberedMutationClaimEvents = new Set<string>()
-  /** Une orchestration autonome est lourde : une meme regle n'en lance jamais deux en parallele. */
-  private readonly inFlightOrchestrations = new Set<string>()
+  /**
+   * Regles dont le reveil en cours exclut un second : une orchestration autonome est lourde, et une
+   * regle « une seule fois » ne sait pas encore si elle doit se couper.
+   */
+  private readonly inFlightRules = new Set<string>()
   /** Partagé par SOURCE : deux règles du même fichier doivent hériter de la même causalité. */
   private readonly pendingSelfLineage = new Map<string, PendingSelfLineage>()
   private selfLineageSequence = 0
@@ -449,8 +454,8 @@ export class WatchdogEngine {
     }
     this.suppressions.delete(task.id)
 
-    const singleFlight = task.watchdog?.action === 'orchestration'
-    if (singleFlight && this.inFlightOrchestrations.has(task.id)) {
+    const singleFlight = task.watchdog?.action === 'orchestration' || task.watchdog?.once === true
+    if (singleFlight && this.inFlightRules.has(task.id)) {
       this.suppressions.set(task.id, 'in-flight')
       report?.('in-flight')
       return 'in-flight'
@@ -475,7 +480,7 @@ export class WatchdogEngine {
     const rememberLateUsage: TaskUsageSettlementSink = (usage) => {
       book.recordSettlement(usage)
     }
-    if (singleFlight) this.inFlightOrchestrations.add(task.id)
+    if (singleFlight) this.inFlightRules.add(task.id)
     let dispatchResult: unknown
     try {
       dispatchResult = await this.causalDepth.run(signal.depth + 1, () =>
@@ -484,7 +489,7 @@ export class WatchdogEngine {
         )
       )
     } finally {
-      if (singleFlight) this.inFlightOrchestrations.delete(task.id)
+      if (singleFlight) this.inFlightRules.delete(task.id)
     }
 
     // On ne saute JAMAIS à la fin du fichier : une écriture externe concurrente serait perdue. Seules

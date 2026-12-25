@@ -51,6 +51,8 @@ export interface WatchdogRule {
   guards: WatchdogGuards
   /** Absent = analyse simple ; l'orchestration complète doit être choisie explicitement. */
   action?: 'chat' | 'orchestration'
+  /** La règle se coupe à son premier réveil réussi. */
+  once?: boolean
 }
 
 export type WatchdogOutcome = 'benign' | 'report' | 'investigate' | 'repair'
@@ -131,8 +133,9 @@ export function describeWatchdogSource(source: WatchdogSource): string {
  * dans un formulaire replié reviendrait à laisser croire qu'un agent autonome est borné sans
  * jamais montrer par quoi.
  */
-export function describeWatchdogGuards(guards: WatchdogGuards): string {
+export function describeWatchdogGuards(guards: WatchdogGuards, once = false): string {
   const parts = [
+    ...(once ? [texte('surveillance.bornes.uneSeuleFois')] : []),
     texte('surveillance.bornes.parHeure', { n: guards.maxTriggersPerHour }),
     ...(guards.maxTriggersPerDay === undefined
       ? []

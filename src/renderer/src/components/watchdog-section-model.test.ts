@@ -78,6 +78,11 @@ describe('description d’une règle', () => {
     expect(text).toContain('20 réveils max par même cause')
   })
 
+  it('annonce une règle « une seule fois », et elle seule', () => {
+    expect(describeWatchdogGuards(guards, true)).toMatch(/^une seule fois · /)
+    expect(describeWatchdogGuards(guards)).not.toContain('une seule fois')
+  })
+
   it('dit clairement quand une chaîne est autorisée', () => {
     expect(describeWatchdogGuards({ ...guards, maxChainDepth: 2, maxPerRoot: 20 })).toContain(
       'chaîne autorisée jusqu’à 2'

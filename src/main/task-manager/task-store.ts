@@ -410,6 +410,10 @@ export class TaskStore {
         ? {}
         : { unpricedCalls: Math.max(existing.unpricedCalls ?? 0, details.unpricedCalls ?? 0) })
     }
+    // Avant l'écriture de l'issue : le même enregistrement porte le succès et la coupure, sinon un
+    // plantage entre les deux laisserait la règle armée.
+    if (status === 'completed' && existing.trigger === 'watchdog')
+      this.eteindreSiUneSeuleFois(existing.taskId)
     const occurrence = this.updateOccurrence(occurrenceId, status, {
       finishedAt: this.now(),
       ...monotoneDetails
@@ -418,6 +422,13 @@ export class TaskStore {
       this.createAlertOnce(occurrence, 'failed', details.error ?? 'Le prompt planifié a échoué.')
     }
     return occurrence
+  }
+
+  private eteindreSiUneSeuleFois(taskId: string): void {
+    const task = this.tasks.get(taskId)
+    if (!task?.enabled || !task.watchdog?.once) return
+    task.enabled = false
+    task.updatedAt = this.now()
   }
 
   markMissed(

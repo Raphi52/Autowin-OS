@@ -331,4 +331,14 @@ describe('WatchdogRuleFields — règle mails / Teams', () => {
       senders: mailRule.source.kind === 'outlook-mail' ? mailRule.source.senders : {}
     })
   })
+
+  it('coche et décoche « une seule fois »', () => {
+    render()
+    expect(field<HTMLInputElement>('watchdog-once').checked).toBe(false)
+    act(() => field<HTMLInputElement>('watchdog-once').click())
+    expect(current.once).toBe(true)
+    render(current)
+    act(() => field<HTMLInputElement>('watchdog-once').click())
+    expect(current.once).toBeUndefined()
+  })
 })

@@ -239,6 +239,16 @@ export function WatchdogRuleFields({ rule, onChange }: Props): React.JSX.Element
         </select>
       </label>
 
+      <label className="task-manager-switch is-wide">
+        <input
+          type="checkbox"
+          checked={rule.once ?? false}
+          data-testid="watchdog-once"
+          onChange={(event) => onChange({ ...rule, once: event.target.checked || undefined })}
+        />
+        <span>{t('regle.uneSeuleFois')}</span>
+      </label>
+
       <p className="watchdog-fields-note">{t('regle.bornes.note')}</p>
 
       <label className="task-manager-field">

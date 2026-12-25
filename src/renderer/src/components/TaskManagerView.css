@@ -560,7 +560,8 @@
   gap: 6px;
 }
 
-.task-manager-field.is-wide {
+.task-manager-field.is-wide,
+.task-manager-switch.is-wide {
   grid-column: 1 / -1;
 }
 

@@ -6,7 +6,7 @@ import {
   type TaskDispatcher,
   type WindowsRelay
 } from './task-scheduler'
-import type { ScheduledTaskInput } from './types'
+import type { ScheduledTaskInput, WatchdogSignal } from './types'
 
 function input(
   mode: ScheduledTaskInput['mode'],
@@ -470,6 +470,79 @@ describe('Task Manager — ordonnanceur durable', () => {
     )
 
     expect(dispatch.run.mock.calls[0][2]).toBe(onLateMutationClaims)
+  })
+})
+
+describe('Task Manager — surveillance « une seule fois »', () => {
+  const signal = (observedAt: number): WatchdogSignal => ({
+    signature: `fin@${observedAt}`,
+    rootSignature: `fin@${observedAt}`,
+    context: 'fin de tour',
+    depth: 0,
+    source: 'app-event',
+    observedAt
+  })
+  const surveillance = (once?: boolean): Partial<ScheduledTaskInput> => ({
+    schedule: undefined,
+    watchdog: {
+      source: { kind: 'app-event', events: ['chat-turn-done'], conversationId: 'conv-9' },
+      guards: { dedupWindowMs: 0, maxTriggersPerHour: 12, maxChainDepth: 0, maxPerRoot: 20 },
+      ...(once ? { once } : {})
+    }
+  })
+
+  it('se coupe au premier succès : un second événement ne réveille plus rien', async () => {
+    const h = harness(1_000)
+    const task = h.store.create(input('active-only', surveillance(true)))
+    const scheduler = new TaskScheduler(h.store, h.dispatch, h.relay, h.clock)
+
+    expect((await scheduler.runWatchdog(task.id, signal(1_000))).fired).toBe(true)
+    expect(h.store.getTask(task.id)?.enabled).toBe(false)
+    expect((await scheduler.runWatchdog(task.id, signal(2_000))).fired).toBe(false)
+    expect(h.dispatched).toHaveLength(1)
+  })
+
+  it('enregistre le succès et la coupure ensemble', async () => {
+    const h = harness(1_000)
+    const task = h.store.create(input('active-only', surveillance(true)))
+    const scheduler = new TaskScheduler(h.store, h.dispatch, h.relay, h.clock)
+    const armeApresSucces: boolean[] = []
+    h.store.subscribe((etat) => {
+      if (etat.occurrences.some(({ status }) => status === 'completed'))
+        armeApresSucces.push(etat.tasks[0].enabled)
+    })
+
+    await scheduler.runWatchdog(task.id, signal(1_000))
+
+    expect(armeApresSucces.length).toBeGreaterThan(0)
+    expect(armeApresSucces).not.toContain(true)
+  })
+
+  it('reste armée après un échec, puis se coupe au succès suivant', async () => {
+    const h = harness(1_000)
+    const task = h.store.create(input('active-only', surveillance(true)))
+    const run = vi
+      .fn<TaskDispatcher['run']>()
+      .mockResolvedValueOnce({ status: 'failed', error: 'connexion expirée' })
+      .mockResolvedValueOnce({ status: 'completed' })
+    const scheduler = new TaskScheduler(h.store, { run }, h.relay, h.clock)
+
+    await scheduler.runWatchdog(task.id, signal(1_000))
+    expect(h.store.getTask(task.id)?.enabled).toBe(true)
+    await scheduler.runWatchdog(task.id, signal(2_000))
+    expect(h.store.getTask(task.id)?.enabled).toBe(false)
+  })
+
+  it('jumeau : sans l’option, chaque événement réveille', async () => {
+    const h = harness(1_000)
+    const task = h.store.create(input('active-only', surveillance()))
+    const scheduler = new TaskScheduler(h.store, h.dispatch, h.relay, h.clock)
+
+    await scheduler.runWatchdog(task.id, signal(1_000))
+    await scheduler.runWatchdog(task.id, signal(2_000))
+
+    expect(h.dispatched).toHaveLength(2)
+    expect(h.store.getTask(task.id)?.enabled).toBe(true)
   })
 })
 

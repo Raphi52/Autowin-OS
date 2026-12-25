@@ -243,36 +243,42 @@ describe('WatchdogEngine — observer, filtrer, deleguer', () => {
     expect(engine.lastSuppression(task.id)).toBeUndefined()
   })
 
-  it('ne lance jamais deux occurrences de la meme regle en parallele', async () => {
-    let release!: () => void
-    const calls: WatchdogSignal[] = []
-    const dispatch: WatchdogDispatch = {
-      async runWatchdog(_taskId, signal) {
-        calls.push(signal)
-        await new Promise<void>((resolve) => {
-          release = resolve
-        })
-        return true
+  it.each([
+    ['une orchestration', { action: 'orchestration' as const }],
+    ['« une seule fois »', { once: true }]
+  ])(
+    'ne lance jamais deux occurrences de la meme regle en parallele : %s',
+    async (_nom, reglage) => {
+      let release!: () => void
+      const calls: WatchdogSignal[] = []
+      const dispatch: WatchdogDispatch = {
+        async runWatchdog(_taskId, signal) {
+          calls.push(signal)
+          await new Promise<void>((resolve) => {
+            release = resolve
+          })
+          return true
+        }
       }
+      const task = watchdogTask(logPath, {
+        watchdog: {
+          source: { kind: 'app-event', events: ['orchestration-red'] },
+          ...reglage,
+          guards: { dedupWindowMs: 0, maxTriggersPerHour: 100, maxChainDepth: 0, maxPerRoot: 20 }
+        }
+      })
+      const engine = new WatchdogEngine(() => [task], dispatch, clock)
+
+      const first = engine.notifyAppEvent('orchestration-red', 'incident un')
+      await vi.waitFor(() => expect(calls).toHaveLength(1))
+      await engine.notifyAppEvent('orchestration-red', 'incident deux')
+
+      expect(calls).toHaveLength(1)
+      expect(engine.lastSuppression(task.id)).toBe('in-flight')
+      release()
+      await first
     }
-    const task = watchdogTask(logPath, {
-      watchdog: {
-        source: { kind: 'app-event', events: ['orchestration-red'] },
-        action: 'orchestration',
-        guards: { dedupWindowMs: 0, maxTriggersPerHour: 100, maxChainDepth: 0, maxPerRoot: 20 }
-      }
-    })
-    const engine = new WatchdogEngine(() => [task], dispatch, clock)
-
-    const first = engine.notifyAppEvent('orchestration-red', 'incident un')
-    await vi.waitFor(() => expect(calls).toHaveLength(1))
-    await engine.notifyAppEvent('orchestration-red', 'incident deux')
-
-    expect(calls).toHaveLength(1)
-    expect(engine.lastSuppression(task.id)).toBe('in-flight')
-    release()
-    await first
-  })
+  )
 
   it('reinjecte un cout recupere apres crash dans le budget vivant de la regle', async () => {
     const dispatch = spy()

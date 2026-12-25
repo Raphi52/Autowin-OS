@@ -113,7 +113,7 @@ export function WatchdogAgentsSection({
                     {describeWatchdogSource(task.watchdog!.source)}
                   </span>
                   <span className="watchdog-rule-guards">
-                    {describeWatchdogGuards(task.watchdog!.guards)}
+                    {describeWatchdogGuards(task.watchdog!.guards, task.watchdog!.once)}
                   </span>
                 </button>
                 <button

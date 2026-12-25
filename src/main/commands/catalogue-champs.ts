@@ -137,7 +137,11 @@ export const CHAMPS_DE_TACHE: Record<string, SchemaArgument> = {
           maxUnpricedCallsPerDay: { type: 'integer', minimum: 1, maximum: 5760 }
         }
       },
-      action: { type: 'string', enum: ['chat', 'orchestration'] }
+      action: { type: 'string', enum: ['chat', 'orchestration'] },
+      once: {
+        type: 'boolean',
+        description: 'true = une seule fois : la règle se coupe à son premier réveil réussi'
+      }
     },
     required: ['source', 'guards']
   }

@@ -277,6 +277,12 @@ function guards(raw: unknown): WatchdogGuards {
 function watchdog(raw: unknown): WatchdogRule {
   const value = object(raw, 'watchdog')
   const source = object(value.source, 'watchdog.source')
+  if (value.once !== undefined && typeof value.once !== 'boolean')
+    throw new Error('watchdog.once : true ou false attendu')
+  const options = {
+    ...(value.action === undefined ? {} : { action: watchdogAction(value.action) }),
+    ...(value.once === true ? { once: true } : {})
+  }
   if (source.kind === 'file-match') {
     const pattern = requiredString(source.pattern, 'watchdog.source.pattern')
     const regexProblem = watchdogRegexProblem(pattern)
@@ -289,7 +295,7 @@ function watchdog(raw: unknown): WatchdogRule {
         ...(source.caseSensitive === true ? { caseSensitive: true } : {})
       },
       guards: guards(value.guards),
-      ...(value.action === undefined ? {} : { action: watchdogAction(value.action) })
+      ...options
     }
   }
   if (source.kind === 'app-event') {
@@ -308,7 +314,7 @@ function watchdog(raw: unknown): WatchdogRule {
     return {
       source: { kind: 'app-event', events, ...(conversationId ? { conversationId } : {}) },
       guards: guards(value.guards),
-      ...(value.action === undefined ? {} : { action: watchdogAction(value.action) })
+      ...options
     }
   }
   if (source.kind === 'outlook-mail') {
@@ -323,7 +329,7 @@ function watchdog(raw: unknown): WatchdogRule {
         ...(source.newSenders === 'ignore' ? { newSenders: 'ignore' as const } : {})
       },
       guards: guards(value.guards),
-      ...(value.action === undefined ? {} : { action: watchdogAction(value.action) })
+      ...options
     }
   }
   throw new Error('Source de réveil invalide')
