@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -157,6 +157,116 @@ describe('journal des saisies — rattachement au tour', () => {
   it('le tour de chat rattache reellement sa saisie', () => {
     const source = readFileSync(join(__dirname, '..', 'chat', 'run-pilot-chat.ts'), 'utf8')
     expect(source).toContain('rattacherSaisieAuTour(')
+  })
+})
+
+/**
+ * LA 1RE SAISIE D'UN FIL NEUF. L'écran l'écrit AVANT que le fil existe, sous « nouvelle-conversation »
+ * (chat-view-envoi-etapes.ts). Mesure du 2026-12-25 dans `saisies-utilisateur.jsonl` : 0 saisie
+ * rattachée sur 336 notées ainsi, contre 1 276 sur 1 297 pour les autres. La demande fondatrice
+ * manquait donc à `lireSaisies` et à `saisieDuTour` du fil qu'elle a créé.
+ */
+describe('journal des saisies — 1re saisie d’un fil neuf', () => {
+  let racine: string
+  beforeEach(() => {
+    racine = mkdtempSync(join(tmpdir(), 'saisie-fil-neuf-'))
+  })
+  afterEach(() => {
+    rmSync(racine, { recursive: true, force: true })
+  })
+  const lignes = (): Record<string, unknown>[] =>
+    readFileSync(journalSaisiePath(racine), 'utf8')
+      .trim()
+      .split(/\r?\n/)
+      .map((ligne) => JSON.parse(ligne) as Record<string, unknown>)
+  const ecrireAvant = (texte: string, ilYAMs: number): void =>
+    appendFileSync(
+      journalSaisiePath(racine),
+      JSON.stringify({
+        schema: 'autowin.saisie/v1',
+        ts: Date.now() - ilYAMs,
+        conversationId: 'nouvelle-conversation',
+        texte,
+        voie: 'message'
+      }) + '\n'
+    )
+
+  it('rattache la saisie tapée avant la naissance du fil, et la rend à ce fil', async () => {
+    await journaliserSaisie(
+      { conversationId: 'nouvelle-conversation', texte: 'scout des malfaçons', voie: 'message' },
+      racine
+    )
+    expect(await rattacherSaisieAuTour('conv-440', 'tour-1', 'scout des malfaçons', racine)).toBe(
+      true
+    )
+    const [saisie, lien] = lignes()
+    expect(lien).toMatchObject({
+      conversationId: 'conv-440',
+      turnId: 'tour-1',
+      saisieTs: saisie.ts,
+      saisieConversationId: 'nouvelle-conversation'
+    })
+    expect(saisieDuTour('conv-440', 'tour-1', racine)?.texte).toBe('scout des malfaçons')
+    expect(lireSaisies('conv-440', racine)).toEqual([
+      expect.objectContaining({
+        conversationId: 'conv-440',
+        texte: 'scout des malfaçons',
+        ts: saisie.ts
+      })
+    ])
+  })
+
+  it('une saisie de fil neuf ne sert qu’un seul fil', async () => {
+    await journaliserSaisie(
+      { conversationId: 'nouvelle-conversation', texte: 'continue', voie: 'message' },
+      racine
+    )
+    expect(await rattacherSaisieAuTour('conv-440', 'tour-1', 'continue', racine)).toBe(true)
+    expect(await rattacherSaisieAuTour('conv-441', 'tour-1', 'continue', racine)).toBe(false)
+    expect(lireSaisies('conv-441', racine)).toEqual([])
+    expect(lireSaisies('nouvelle-conversation', racine)).toEqual([])
+  })
+
+  it('relu à froid, le journal rend toujours la 1re saisie à son fil', async () => {
+    ecrireAvant('bonjour', 3_000)
+    const [saisie] = lignes()
+    appendFileSync(
+      journalSaisiePath(racine),
+      JSON.stringify({
+        schema: 'autowin.saisie-tour/v1',
+        ts: Date.now(),
+        conversationId: 'conv-440',
+        turnId: 'tour-1',
+        saisieTs: saisie.ts,
+        saisieConversationId: 'nouvelle-conversation'
+      }) + '\n'
+    )
+    expect(lireSaisies('conv-440', racine).map((s) => s.texte)).toEqual(['bonjour'])
+    expect(saisieDuTour('conv-440', 'tour-1', racine)?.ts).toBe(saisie.ts)
+  })
+
+  // Délais mesurés entre la saisie et le 1er tour de 15 fils neufs : 2,4 s à 276 s.
+  it('prend une saisie de fil neuf de 9 min, pas une de 11 min (aucun alibi)', async () => {
+    ecrireAvant('ancienne demande', 11 * 60_000)
+    expect(await rattacherSaisieAuTour('conv-440', 'tour-1', 'ancienne demande', racine)).toBe(
+      false
+    )
+    ecrireAvant('demande récente', 9 * 60_000)
+    expect(await rattacherSaisieAuTour('conv-441', 'tour-1', 'demande récente', racine)).toBe(true)
+  })
+
+  it('préfère la saisie écrite sous le fil lui-même', async () => {
+    await journaliserSaisie(
+      { conversationId: 'nouvelle-conversation', texte: 'relance', voie: 'message' },
+      racine
+    )
+    await journaliserSaisie(
+      { conversationId: 'conv-440', texte: 'relance', voie: 'message' },
+      racine
+    )
+    expect(await rattacherSaisieAuTour('conv-440', 'tour-2', 'relance', racine)).toBe(true)
+    expect(lignes().at(-1)).not.toHaveProperty('saisieConversationId')
+    expect(lireSaisies('nouvelle-conversation', racine)).toHaveLength(1)
   })
 })
 

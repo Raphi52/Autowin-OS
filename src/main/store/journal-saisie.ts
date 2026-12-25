@@ -3,7 +3,7 @@ import { appendFile, mkdir, open, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
 import { autowinAppDataRoot } from '../app/app-data'
 import { FileParCle } from '../git/file-par-projet'
-import type { OrigineDeSaisie } from '../../shared/envoi-du-mode-auto'
+import { FIL_DE_SAISIE_A_NAITRE, type OrigineDeSaisie } from '../../shared/envoi-du-mode-auto'
 import { redigerTexte } from '../../shared/trace-redact'
 
 /**
@@ -75,6 +75,11 @@ export interface RattachementDeSaisie {
   turnId: string
   /** Horodatage de la saisie rattachee — la cle de jointure, exacte et non approximative. */
   saisieTs: number
+  /**
+   * Le fil sous lequel la saisie a été ÉCRITE, quand ce n'est pas `conversationId` : la 1re saisie
+   * d'un fil neuf part avant que le fil existe. À la relecture, elle passe au fil du lien.
+   */
+  saisieConversationId?: string
 }
 
 /**
@@ -85,6 +90,12 @@ export interface RattachementDeSaisie {
 export function texteJournalise(texte: string): string {
   return redigerTexte(texte)
 }
+
+/**
+ * Jusqu'où remonter pour trouver la 1re saisie d'un fil neuf. Mesure du 2026-12-25 sur 15 fils neufs :
+ * de 2,4 s à 276 s entre la saisie et le 1er tour (médiane 5,9 s). Au-delà, un lien serait un alibi.
+ */
+export const FENETRE_FIL_NEUF_MS = 10 * 60_000
 
 // L'envoi n'attend pas l'accusé du journal. Le lien du tour doit pourtant passer après
 // la saisie, et deux ajouts au même fichier ne doivent pas entremêler leurs octets.
@@ -170,6 +181,32 @@ function lireOctets(fd: number, debut: number, longueur: number): Buffer {
   return tampon.subarray(0, lus)
 }
 
+function entreesDe(index: IndexJournal, conversationId: string): EntreeJournal[] {
+  const liste = index.parConversation.get(conversationId)
+  if (liste) return liste
+  const neuve: EntreeJournal[] = []
+  index.parConversation.set(conversationId, neuve)
+  return neuve
+}
+
+/**
+ * La saisie qu'un lien rattache depuis un autre fil QUITTE ce fil pour celui du lien, à sa place dans
+ * le temps : elle ne sert qu'un tour, et le relire à froid redonne le même partage.
+ */
+function adopter(index: IndexJournal, lien: RattachementDeSaisie, depuis: string): void {
+  const origine = index.parConversation.get(depuis)
+  const rang =
+    origine?.findIndex((e) => e.schema === 'autowin.saisie/v1' && e.ts === lien.saisieTs) ?? -1
+  if (!origine || rang < 0) return
+  const [saisie] = origine.splice(rang, 1)
+  const liste = entreesDe(index, lien.conversationId)
+  const place = liste.findIndex((e) => e.ts > saisie.ts)
+  liste.splice(place < 0 ? liste.length : place, 0, {
+    ...saisie,
+    conversationId: lien.conversationId
+  })
+}
+
 /** Range des octets neufs dans l'index. Aucune lecture ici : les deux chemins la partagent. */
 function integrer(index: IndexJournal, neuf: Buffer): void {
   const fin = neuf.lastIndexOf(0x0a)
@@ -179,9 +216,9 @@ function integrer(index: IndexJournal, neuf: Buffer): void {
     try {
       const entree = JSON.parse(ligne) as EntreeJournal
       if (typeof entree?.conversationId !== 'string') continue
-      const liste = index.parConversation.get(entree.conversationId)
-      if (liste) liste.push(entree)
-      else index.parConversation.set(entree.conversationId, [entree])
+      if (entree.schema === 'autowin.saisie-tour/v1' && entree.saisieConversationId)
+        adopter(index, entree, entree.saisieConversationId)
+      entreesDe(index, entree.conversationId).push(entree)
     } catch {
       /* ligne illisible : ignoree, comme partout dans ce journal */
     }
@@ -310,9 +347,26 @@ export function lireSaisies(
   }
 }
 
+/** La saisie la plus récente qui porte EXACTEMENT ce texte, écrite depuis `depuis`. */
+function derniereSaisie(
+  entrees: readonly EntreeJournal[],
+  attendu: string,
+  depuis = -Infinity
+): SaisieJournalisee | undefined {
+  const candidates = entrees.filter(estSaisie).slice(-200)
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const candidate = candidates[i]
+    if (candidate.ts >= depuis && candidate.texte.trim() === attendu) return candidate
+  }
+  return undefined
+}
+
 /**
  * Pose le lien saisie → tour. Rend `false` si aucune saisie de cette conversation ne porte
  * EXACTEMENT ce texte : sans correspondance, un lien serait un alibi, pas une preuve.
+ *
+ * La 1re saisie d'un fil neuf est écrite sous `FIL_DE_SAISIE_A_NAITRE`, avant que le fil existe :
+ * à défaut d'une saisie du fil lui-même, on la cherche là, dans `FENETRE_FIL_NEUF_MS`.
  *
  * Best-effort comme le reste du journal : jamais d'exception vers le chemin d'un tour.
  */
@@ -328,15 +382,12 @@ export async function rattacherSaisieAuTour(
     if (!attendu) return false
     const chemin = journalSaisiePath(racine)
     return await operations.passer([chemin], async () => {
-      const candidates = (await entreesDuJournalAsync(conversationId, racine))
-        .filter(estSaisie)
-        .slice(-200)
-      let cible: SaisieJournalisee | undefined
-      for (let i = candidates.length - 1; i >= 0; i--) {
-        if (candidates[i]?.texte.trim() === attendu) {
-          cible = candidates[i]
-          break
-        }
+      let cible = derniereSaisie(await entreesDuJournalAsync(conversationId, racine), attendu)
+      let saisieConversationId: string | undefined
+      if (!cible && conversationId !== FIL_DE_SAISIE_A_NAITRE) {
+        const aNaitre = await entreesDuJournalAsync(FIL_DE_SAISIE_A_NAITRE, racine)
+        cible = derniereSaisie(aNaitre, attendu, Date.now() - FENETRE_FIL_NEUF_MS)
+        if (cible) saisieConversationId = FIL_DE_SAISIE_A_NAITRE
       }
       if (!cible) return false
       const lien: RattachementDeSaisie = {
@@ -344,7 +395,8 @@ export async function rattacherSaisieAuTour(
         ts: Date.now(),
         conversationId,
         turnId,
-        saisieTs: cible.ts
+        saisieTs: cible.ts,
+        ...(saisieConversationId ? { saisieConversationId } : {})
       }
       await appendFile(chemin, `${JSON.stringify(lien)}\n`, 'utf8')
       return true

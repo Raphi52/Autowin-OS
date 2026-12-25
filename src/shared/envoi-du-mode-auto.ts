@@ -2,6 +2,12 @@
 export type OrigineDeSaisie = 'mode-auto' | 'redemarrage'
 
 /**
+ * Le fil d'une saisie tapée avant que son fil existe : l'écran l'écrit sous ce nom, puis le processus
+ * principal la rattache au fil créé quand son 1er tour démarre (`journal-saisie.ts`).
+ */
+export const FIL_DE_SAISIE_A_NAITRE = 'nouvelle-conversation'
+
+/**
  * LA MENTION QUI SIGNE UN ENVOI DU MODE AUTO, lue des deux côtés.
  *
  * L'écran l'écrit (`ancrerSurLaDemande`, chat-auto-mode.ts) et la relit pour compter les tours

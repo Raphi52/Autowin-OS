@@ -1,4 +1,4 @@
-import type { OrigineDeSaisie } from '../../../shared/envoi-du-mode-auto'
+import { FIL_DE_SAISIE_A_NAITRE, type OrigineDeSaisie } from '../../../shared/envoi-du-mode-auto'
 import {
   attendreAvantReprise,
   deciderRepriseSurcharge,
@@ -129,7 +129,7 @@ export function enregistrerLEnvoi(
 ): OrigineDeSaisie | undefined {
   if (id) compterLEnvoi(ctx, id, options)
   const origine = origineDeLEnvoi(options)
-  if (value) ctx.journaliserSaisie(id ?? 'nouvelle-conversation', value, 'message', origine)
+  if (value) ctx.journaliserSaisie(id ?? FIL_DE_SAISIE_A_NAITRE, value, 'message', origine)
   return origine
 }
 
