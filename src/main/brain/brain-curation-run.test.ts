@@ -119,7 +119,7 @@ from pathlib import Path
 boite = Path(sys.argv[sys.argv.index("--brain") + 1]) / "inbox"
 assert (boite / ".curation.lock").is_dir()
 (boite / "a.md").rename(boite.parent / "a.md")
-print("sortie du tri")
+print("sortie du tri → bilan")
 print("diagnostic du tri", file=sys.stderr)
 `
       )
@@ -138,10 +138,27 @@ print("diagnostic du tri", file=sys.stderr)
       await vi.waitFor(() => expect(apres).toHaveBeenCalledOnce(), { timeout: 5000 })
       expect(existsSync(join(root, 'inbox', '.curation.lock'))).toBe(false)
       const journal = readFileSync(join(root, 'autowin-brain-curation.log'), 'utf8')
-      expect(journal).toContain('sortie du tri')
+      expect(journal).toContain('sortie du tri → bilan')
       expect(journal).toContain('diagnostic du tri')
     }
   )
+
+  it('fixe Python en UTF-8 : le bilan redirigé vers le journal porte des caractères hors cp1252', () => {
+    const { root, tooling, python } = fauxBrain(['a.md'])
+    const options: Record<string, unknown>[] = []
+    const spawnFn = (_bin: string, _args: readonly string[], opts: Record<string, unknown>) => {
+      options.push(opts)
+      return { unref: vi.fn() }
+    }
+    const env = {
+      AUTOWIN_BRAIN_ROOT: root,
+      AUTOWIN_BRAIN_TOOLING: tooling,
+      AUTOWIN_BRAIN_PYTHON: python,
+      PYTHONUTF8: '0'
+    }
+    expect(startBrainCuration(env, spawnFn).status).toBe('launched')
+    expect((options[0].env as NodeJS.ProcessEnv).PYTHONUTF8).toBe('1')
+  })
 
   it('sans LOCALAPPDATA (hors Windows), la sortie reste ignorée et aucun journal n’est écrit', () => {
     const { root, tooling, python } = fauxBrain(['a.md'])

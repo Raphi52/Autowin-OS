@@ -32,6 +32,7 @@ import {
   resolveWindowlessInterpreter
 } from './brain-server-launch'
 import { recopierNomsHistoriques } from '../profil/identite-entreprise'
+import { ENV_PYTHON } from '../providers/env-python'
 
 /** Identité de revue : DOIT différer de la famille d'agent auteur (`autowin-os`), sinon
  *  `brain_curate._promote` refuse la promotion (« reviewer must belong to a distinct family »). */
@@ -187,7 +188,8 @@ export function startBrainCuration(
     rendreVerrou(verrou)
     return { status: 'nothing-to-do', detail: 'aucun candidat en attente' }
   }
-  const childEnv: NodeJS.ProcessEnv = { ...env }
+  // Sortie redirigée vers le journal : sans UTF-8, le bilan plante en cp1252 après les promotions.
+  const childEnv: NodeJS.ProcessEnv = { ...env, ...ENV_PYTHON }
   delete childEnv.PYTHONPATH
   // Le Python de base ignore le venv : ses paquets se retrouvent par PYTHONPATH.
   if (interpreter.venvSitePackages) childEnv.PYTHONPATH = interpreter.venvSitePackages

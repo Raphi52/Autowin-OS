@@ -11,14 +11,14 @@ export const CURATE_SEED_ID = 'curate-quotidien-v1'
 
 /**
  * La curation quotidienne : chaque matin, un tour de conversation qui invoque la skill `/curate`
- * (skills/curate/SKILL.md) — vide la file des candidats Brain deposes par `remember`. Heure decalee
- * de /gc (08:00) pour ne pas se marcher dessus.
+ * (skills/curate/SKILL.md) — traite un lot de la file des candidats Brain deposes par `remember`.
+ * Heure decalee de /gc (08:00) pour ne pas se marcher dessus.
  */
 export function curateSeed(): ScheduledTaskInput {
   return {
     title: 'Curation quotidienne — /curate',
     prompt:
-      '/curate passe quotidienne : vide la file des candidats Brain et rends le bilan du jour.',
+      '/curate passe quotidienne : traite un lot de 10 candidats Brain et rends le bilan du jour.',
     enabled: true,
     mode: 'active-only',
     destination: {

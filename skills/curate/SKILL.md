@@ -1,7 +1,7 @@
 ---
 name: curate
 description: >-
-  Vide la file des CANDIDATS Brain (`inbox/*.md` déposés par `remember`) jusqu'à zéro en attente.
+  Vide la file des CANDIDATS Brain (`inbox/*.md` déposés par `remember`), par lots de 10 par passe.
   Déclencher sur « les candidats s'accumulent », « traite la file du Brain », « /curate »,
   ou dès qu'un état d'app signale des candidats en attente. Trois verdicts : `promote` (mécanique,
   appliqué par le script), `merge` (une note existante couvre le thème → la session IA écrit UNE
@@ -42,7 +42,12 @@ description: >-
    - Le verrou est un dossier VIDE, sans extension `.md` : l'outillage ne lit que `inbox/*.md` et git
      ignore les dossiers vides. N'y écris jamais de fichier, sinon il apparaît dans git et peut partir
      dans un commit.
-1. Compter la file : `ls <brainRoot>/inbox/*.md` (README exclu).
+1. Compter la file : `ls <brainRoot>/inbox/*.md` (README exclu). **Lot de la passe : les 10 plus anciens
+   candidats `merge` ou `reject`** (le nom commence par la date). « Vide la file » garde ce lot ; seuls
+   les mots « toute la file » le lèvent. Les `promote` ne comptent pas dans le lot. Un petit lot se finit
+   et se réindexe ; une grosse file lue d'un bloc coûte cher et reste en plan. Le bilan donne
+   « file : <avant> → <après> » : si elle n'a pas baissé d'au moins le lot traité, hors dépôts arrivés
+   pendant la passe, dis-le comme un échec.
 2. Rapport : `python tooling/brain_curate.py --brain <brainRoot>` → JSON
    `{candidates:[{verdict, reason, merge_with}]}`. `--brain` est OBLIGATOIRE : par défaut le script vise le
    dossier parent de son propre `tooling/` (la copie locale `%LOCALAPPDATA%\<dossier du Brain>`), où l'`inbox/` est
@@ -64,10 +69,16 @@ description: >-
    main : le script ne juge que la forme (source, doublon), jamais la pertinence.
 3. Promotions mécaniques : `python tooling/brain_curate.py --brain <brainRoot> --apply --reviewer autowin-app-curation`.
    Le relecteur DOIT être d'une famille distincte de l'auteur, sinon la promotion est refusée.
-4. `merge` — un par un, jamais en lot : lire le candidat ET la note visée (`merge_with`), écrire UNE
+4. `merge` — un par un : lire le candidat ET la note visée (`merge_with`), ainsi que les autres candidats
+   du même sujet dans la file (le script ne les compare pas entre eux ; le plus récent l'emporte).
+   « merge » veut seulement dire « sujet voisin ». Trois issues :
+   - **faits distincts** (cas fréquent dans un même projet) → le candidat devient sa propre note :
+     relancer l'étape 3 avec `--distinct <fichier du candidat>`, une fois par candidat lu, jamais pour
+     un candidat non lu ;
+   - **même fait, précisé ou corrigé** → écrire UNE
    note consolidée dans `knowledge/<type>/`, marquer les deux sources `status: superseded`, puis
-   retirer le candidat de `inbox/`. Si la note existante dit déjà tout : supprimer le candidat en
-   citant la note qui le couvre.
+   retirer le candidat de `inbox/` ;
+   - **la note existante dit déjà tout** → supprimer le candidat en citant la note qui le couvre.
 5. `reject` — lire la raison. « source locator is not verifiable » se corrige (`git:<chemin>@<sha>`,
    `session:<id>`) ; un secret ou une donnée personnelle détecté se SUPPRIME.
 5 bis. **Notes bruyantes** (conv-1303) — depuis le dépôt Autowin : `npx tsx scripts/notes-brain-bruyantes.mts`

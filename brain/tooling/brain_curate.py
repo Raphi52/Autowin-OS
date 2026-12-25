@@ -15,6 +15,8 @@ knowledge/decisions/curation-full-ai.md):
      into knowledge/<type>/ with status: active + curated_by provenance.
      `merge` and `reject` are NEVER auto-applied: merging rewrites knowledge
      and stays the job of the AI session running the protocol.
+     A close neighbour is not always a duplicate: once the session has READ both
+     and found distinct facts, `--distinct <candidate file>` promotes that one.
 
 After any apply: re-run brain_index.py, then brain_validate.py must pass.
 """
@@ -26,6 +28,7 @@ import json
 import re
 import sys
 import unicodedata
+from collections.abc import Iterable
 from datetime import date
 from pathlib import Path
 
@@ -121,9 +124,14 @@ def _exiger_index_lisible(index: Path) -> None:
         )
 
 
-def curate(root: Path, index: Path, apply: bool, threshold: float, reviewer: str | None = None) -> dict:
+def curate(root: Path, index: Path, apply: bool, threshold: float, reviewer: str | None = None,
+           distinct: Iterable[str] = ()) -> dict:
     if apply and not reviewer:
         raise ValueError("reviewer is required when applying promotions")
+    distincts = set(distinct)
+    inconnus = sorted(nom for nom in distincts if not (root / "inbox" / nom).is_file())
+    if inconnus:
+        raise ValueError(f"--distinct : absent de inbox/ : {', '.join(inconnus)}")
     retriever = None
     results = []
     for path in sorted((root / "inbox").glob("*.md")):
@@ -146,7 +154,7 @@ def curate(root: Path, index: Path, apply: bool, threshold: float, reviewer: str
         hits = _overlap(retriever, title, body)
         entry["nearest"] = hits[:3]
         top = max((h["cos"] or 0.0) for h in hits) if hits else 0.0
-        if top >= threshold:
+        if top >= threshold and path.name not in distincts:
             best = max(hits, key=lambda h: h["cos"] or 0.0)
             entry.update(
                 verdict="merge",
@@ -310,11 +318,14 @@ def main() -> None:
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--merge-threshold", type=float, default=MERGE_THRESHOLD)
     parser.add_argument("--reviewer", help="Distinct agent identifier; required with --apply")
+    parser.add_argument("--distinct", action="append", default=[], metavar="CANDIDAT",
+                        help="Candidate file read and found distinct from its nearest note; repeatable")
     args = parser.parse_args()
     index = args.index or index_par_defaut(args.brain)
     try:
-        report = curate(args.brain.resolve(), index, args.apply, args.merge_threshold, reviewer=args.reviewer)
-    except FileNotFoundError as exc:
+        report = curate(args.brain.resolve(), index, args.apply, args.merge_threshold,
+                        reviewer=args.reviewer, distinct=args.distinct)
+    except (FileNotFoundError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc
     print(json.dumps(report, ensure_ascii=False, indent=2))
 

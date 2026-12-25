@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 TOOLING = Path(__file__).resolve().parents[1]
@@ -76,6 +77,46 @@ class IndexDeCurationTests(unittest.TestCase):
             self.assertNotEqual(fin.returncode, 0, fin.stdout)
             self.assertIn(str(brain.resolve() / "tooling" / "index"), fin.stderr)
             self.assertNotIn('"verdict"', fin.stdout)
+
+
+class CandidatsDistinctsTests(unittest.TestCase):
+    """Un voisin proche n'est pas toujours un doublon : le lecteur doit pouvoir l'accepter tel quel."""
+
+    NOM = "20261113-000000-candidat-de-test.md"
+    VOISIN = {"path": "knowledge/lessons/voisin.md", "cos": 0.7, "status": "active"}
+
+    def _curer(self, tmp: str, **options) -> tuple[Path, dict]:
+        brain = _brain(Path(tmp) / "brain")
+        index = Path(tmp) / "index"
+        index.mkdir()
+        (index / "CURRENT").touch()
+        with mock.patch.dict(sys.modules, {"brain_retrieval": mock.Mock()}), mock.patch.object(
+            brain_curate, "_overlap", return_value=[self.VOISIN]
+        ):
+            rapport = brain_curate.curate(
+                brain, index, apply=True, threshold=0.62, reviewer="relecteur", **options
+            )
+        return brain, rapport["candidates"][0]
+
+    def test_un_voisin_proche_non_designe_attend_la_fusion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            brain, entree = self._curer(tmp)
+            self.assertEqual(entree["verdict"], "merge")
+            self.assertTrue((brain / "inbox" / self.NOM).exists())
+
+    def test_un_candidat_lu_et_declare_distinct_est_promu(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            brain, entree = self._curer(tmp, distinct=[self.NOM])
+            self.assertEqual(entree["verdict"], "promote")
+            self.assertTrue((brain / entree["promoted_to"]).is_file())
+            self.assertFalse((brain / "inbox" / self.NOM).exists())
+
+    def test_un_nom_inconnu_est_refuse_avant_toute_promotion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError) as ctx:
+                self._curer(tmp, distinct=["faute-de-frappe.md", self.NOM])
+            self.assertIn("faute-de-frappe.md", str(ctx.exception))
+            self.assertTrue((Path(tmp) / "brain" / "inbox" / self.NOM).exists())
 
 
 if __name__ == "__main__":
