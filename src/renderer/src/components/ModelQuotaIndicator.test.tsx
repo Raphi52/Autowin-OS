@@ -770,6 +770,59 @@ describe('indicateur de quotas — comptes de l’onglet ouvert', () => {
     await act(async () => root.unmount())
   })
 
+  it('un seul cercle plein : le compte du modèle du fil ; les autres services sont en pointillés', async () => {
+    const { root } = await monter({
+      margesDesComptes: async () => [
+        { fournisseur: 'claude', compte: 'default', cinqHeures: 42 },
+        { fournisseur: 'codex', compte: 'default', septJours: 60 }
+      ]
+    })
+    const puces = (etat: string): string[] =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(`.model-quota-popover .router-account-chip.${etat}`),
+        (puce) => puce.dataset.testid ?? ''
+      )
+    const enPointilles = [
+      'model-quota-chatgpt-account-default',
+      'model-quota-gemini-account-default'
+    ]
+    expect(puces('is-active')).toEqual(['model-quota-account-default'])
+    expect(puces('est-pour-un-autre-modele')).toEqual(enPointilles)
+    const chatgpt = document.querySelector<HTMLElement>(`[data-testid="${enPointilles[0]}"]`)!
+    expect(chatgpt.getAttribute('aria-pressed')).toBe('true')
+    expect(chatgpt.title).toContain('pas utilisé par cette conversation')
+
+    // Regarder l'onglet ChatGPT ne change pas le modèle du fil : le cercle plein reste chez Claude.
+    await ongletChatgpt()
+    expect(puces('is-active')).toEqual(['model-quota-account-default'])
+
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('[data-testid="model-quota-chatgpt-account-compte-2"]')!
+        .click()
+    })
+    expect(puces('est-pour-un-autre-modele')).toEqual([
+      'model-quota-chatgpt-account-compte-2',
+      'model-quota-gemini-account-default'
+    ])
+
+    await act(async () =>
+      root.render(
+        createElement(ModelQuotaIndicator, {
+          provider: 'codex',
+          comptes: comptesClaude,
+          comptesGemini: true
+        })
+      )
+    )
+    expect(puces('is-active')).toEqual(['model-quota-chatgpt-account-compte-2'])
+    expect(puces('est-pour-un-autre-modele')).toEqual([
+      'model-quota-account-default',
+      'model-quota-gemini-account-default'
+    ])
+    await act(async () => root.unmount())
+  })
+
   it('garde les choix et les ajouts si les mesures échouent, y compris le retour pendant un ajout Gemini', async () => {
     const { api, root } = await monter({
       margesDesComptes: async () => Promise.reject(new Error('indisponible')),
@@ -1060,6 +1113,27 @@ describe('indicateur de quotas — marge de chaque compte', () => {
     expect(jauges('claude-B')).toEqual(['37%', '82.4%'])
     expect(jauges('codex-X')).toEqual(['3%'])
     expect(jauges('agy-G')).toEqual([])
+  })
+
+  it('le total ferme la popup, sous la zone qui défile, et compte chaque compte mesuré', async () => {
+    await monter(async () => [
+      { ...libre, cinqHeures: 0, septJours: 40, vide: { presque: false } },
+      { ...libre, compte: 'C', cinqHeures: 90, septJours: 80 },
+      { fournisseur: 'codex', compte: 'X', septJours: 60 },
+      { fournisseur: 'agy', compte: 'G' }
+    ])
+    const popover = document.body.querySelector('[data-testid="model-quota-popover"]')!
+    const total = document.body.querySelector<HTMLElement>('[data-testid="model-quota-total"]')!
+    expect(popover.lastElementChild).toBe(total)
+    expect(total.closest('.model-quota-defile')).toBeNull()
+    // 5 h : (0 + 90) / 2, ChatGPT ne publie pas cette fenêtre ; 7 j : (40 + 80 + 60) / 3.
+    expect(total.textContent).toBe('Total3 comptes mesurés · 1 vide5 h 45 %7 j 60 %')
+  })
+
+  it('aucun total sur un seul compte mesuré : il répéterait sa ligne', async () => {
+    await monter(async () => [libre, { fournisseur: 'agy', compte: 'G' }])
+    expect(liste()).toBeDefined()
+    expect(document.body.querySelector('[data-testid="model-quota-total"]')).toBeNull()
   })
 
   it('un filet sépare les comptes de deux modèles, jamais deux comptes du même', async () => {
