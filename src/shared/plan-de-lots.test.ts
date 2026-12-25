@@ -715,6 +715,51 @@ describe('noterFinDeTour — fin d’un fil enfant', () => {
     expect(cr).toMatch(/« Lot 1 » : échec dans conv-110 \(le fil se déclare bloqué : ⛔ Bloqué/)
   })
 
+  /*
+   * LE MARQUEUR EN GRAS : les agents écrivent « ⛔ **Bloqué » (9 comptes rendus bloqués sur 35 en
+   * décembre 2026), souvent collé à la phrase d'avant. Non reconnu, le lot passait « fait » dès que
+   * ses contrôles étaient verts, et le plan partait sur un travail incomplet.
+   */
+  it('cas réel : « ⛔ **Bloqué » en gras est un échec, même quand les contrôles ont réussi', () => {
+    const texte = [
+      '✅ Workflow terminé · statut succeeded',
+      '',
+      "Un contrôle de sécurité d'Autowin vient de refuser ma commande : son fichier a disparu du dossier temporaire. Je réessaie une fois pour voir si c'est passager.⛔ **Bloqué : lot partiel. Reste le contrôle avec Word, la mise à jour d'`editions.md` et les contrôles finaux.** Aucun point gagné, rien n'est commité.",
+      '',
+      '✅ Fait',
+      '1. Les contrôles automatiques du lot ont réussi.'
+    ].join('\n')
+    const r = noterFinDeTour(
+      deuxEnCours(),
+      'conv-110',
+      { ok: true, texte, orchestrationReussie: true },
+      3000
+    )
+    expect(r.lot?.etat).toBe('echec')
+    expect(r.lot?.raison).toContain('⛔ Bloqué : lot partiel. Reste le contrôle avec Word')
+    expect(lotsAPartir(r.plan)).toEqual([3])
+  })
+
+  it('le gras ne change ni « ⚠️ Non résolu », ni le titre seul, ni la question au chef', () => {
+    const fin = (texte: string): ReturnType<typeof noterFinDeTour> =>
+      noterFinDeTour(
+        deuxEnCours(),
+        'conv-110',
+        { ok: true, texte, orchestrationReussie: true },
+        3000
+      )
+    expect(fin('⚠️ **Non résolu** : le thème clair reste illisible.').lot).toMatchObject({
+      etat: 'echec',
+      raison: 'le fil se déclare bloqué : ⚠️ Non résolu : le thème clair reste illisible.'
+    })
+    expect(fin('⛔ **Bloqué**\n\nLe build échoue.').lot?.raison).toBe(
+      'le fil se déclare bloqué : ⛔ Bloqué — Le build échoue.'
+    )
+    expect(fin('⛔ **Bloqué : j’attends la réponse du chef**').lot?.etat).toBe('attend-chef')
+    // Le mot sans son marqueur n'est pas un blocage déclaré.
+    expect(fin('Le bouton **Bloqué** est traduit.').lot?.etat).toBe('fait')
+  })
+
   it('« ⚠️ Non résolu » compte aussi ; un marqueur seul en titre prend la ligne qui l’explique', () => {
     const nonResolu = noterFinDeTour(
       deuxEnCours(),
