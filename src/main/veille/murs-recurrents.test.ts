@@ -171,6 +171,21 @@ describe('constatsDesMurs — des candidats de la veille ancrés dans le code', 
     ])
   })
 
+  it('un message coupé en plein mot retrouve son premier mot dans la ligne du code', () => {
+    // Forme relevée dans le registre du poste le 2026-12-25 : le titre affichait « es numéros… ).
+    const signature =
+      'navigateur_agir::{"ok":false,"refus":"cible-introuvable",…es numéros changent à chaque lecture)."}'
+    const code = [
+      {
+        chemin: 'src/main/bureau/navigateur-integre.ts',
+        contenu: `const M =\n  "La page a changé. Relis-la (les numéros changent à chaque lecture)."\n`
+      }
+    ]
+    const [constat] = constatsDesMurs(registre(signature, 4), code)
+    expect(constat?.titre).toContain('« les numéros changent à chaque lecture »')
+    expect(constat?.ancrage).toBe('src/main/bureau/navigateur-integre.ts:2')
+  })
+
   it('le titre ne bouge pas avec le nombre de fils : la veille déduplique sur lui', () => {
     const quatre = constatsDesMurs(registre(INTROUVABLE, 4), CODE)[0]!
     const neuf = constatsDesMurs(registre(INTROUVABLE, 9), CODE)[0]!

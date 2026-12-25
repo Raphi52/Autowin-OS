@@ -352,6 +352,60 @@ export function citationEncorePresente(
 }
 
 /**
+ * La ligne où commence la citation AUJOURD'HUI, ou `undefined` si elle n'y est plus. Présente à
+ * plusieurs endroits, c'est la plus proche de `ligneVue` : un ajout au-dessus décale de quelques lignes.
+ */
+function ligneActuelle(contenu: string, citation: string, ligneVue: number): number | undefined {
+  const debut = citation.split(MARQUE_OCTET_CONTROLE).map(compacter).find(Boolean)
+  if (!debut) return undefined
+  const lignes = contenu.split('\n')
+  if (compacter(lignes[ligneVue - 1] ?? '').includes(debut)) return ligneVue
+  // Le texte de `compacter(contenu)`, avec la position où commence chaque ligne : une citation peut
+  // s'étaler sur plusieurs lignes.
+  let texte = ''
+  const departs = lignes.map((brute) => {
+    const ligne = compacter(brute)
+    if (ligne && texte) texte += ' '
+    const depart = texte.length
+    texte += ligne
+    return depart
+  })
+  let trouvee: number | undefined
+  let rang = 0
+  for (let pos = texte.indexOf(debut); pos >= 0; pos = texte.indexOf(debut, pos + 1)) {
+    while (rang + 1 < departs.length && departs[rang + 1]! <= pos) rang += 1
+    if (trouvee === undefined || Math.abs(rang + 1 - ligneVue) < Math.abs(trouvee - ligneVue))
+      trouvee = rang + 1
+  }
+  return trouvee
+}
+
+/**
+ * Le candidat avec le numéro de ligne d'aujourd'hui, à l'écran ET dans le message que « Prendre »
+ * envoie. L'adresse date de la détection : quatre jours de commits suffisent à envoyer l'agent
+ * plusieurs lignes à côté. L'identifiant ne porte pas de numéro de ligne, il ne bouge donc pas.
+ */
+function replacerLaLigne(candidat: CandidatVeille, lire: LireSource): CandidatVeille {
+  const url = candidat.url.trim()
+  if (!ancrageInterne(url)) return candidat
+  const chemin = ancrageSansLigne(url)
+  let contenu: string | undefined
+  try {
+    contenu = lire(chemin)
+  } catch {
+    return candidat
+  }
+  if (contenu === undefined) return candidat
+  const ligneVue = Number(url.slice(chemin.length + 1))
+  const ligne = ligneActuelle(contenu, candidat.citation, ligneVue)
+  if (ligne === undefined || ligne === ligneVue) return candidat
+  const actuelle = `${chemin}:${ligne}`
+  // `(?!\d)` : corriger `x.ts:4` ne doit pas toucher `x.ts:42`.
+  const ancienne = new RegExp(`${url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\d)`, 'g')
+  return { ...candidat, url: actuelle, prompt: candidat.prompt.replace(ancienne, actuelle) }
+}
+
+/**
  * Classe « périmé » chaque CORRECTION ancrée dans le code dont la ligne citée a disparu du fichier.
  *
  * fix-ok: un candidat garde la citation figée au jour de sa détection. « La mise à jour propose
@@ -435,11 +489,12 @@ function instantVu(candidat: CandidatVeille, maintenant: number): number | undef
  * proposition : une piste non vérifiée ne doit pas passer pour vérifiée.
  */
 export function servirCandidats(
-  candidats: readonly CandidatVeille[],
+  stock: readonly CandidatVeille[],
   lire: LireSource | undefined,
   maintenant: number
 ): { candidats: CandidatVeille[]; propositions: CandidatVeille[] } {
   const lecteur = lire && memoriser(lire)
+  const candidats = lecteur ? stock.map((candidat) => replacerLaLigne(candidat, lecteur)) : stock
   const etatLigne = (candidat: CandidatVeille): 'presente' | 'absente' | 'inconnue' => {
     if (!lecteur || !ancrageInterne(candidat.url.trim())) return 'inconnue'
     try {

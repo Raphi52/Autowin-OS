@@ -169,3 +169,48 @@ describe('servirCandidats — péremption à 30 jours', () => {
     expect(entree).toEqual(avant)
   })
 })
+
+describe('servirCandidats — le numéro de ligne suit le code', () => {
+  const ailleurs =
+    (contenu: string): LireSource =>
+    () =>
+      contenu
+  const prompt = 'Ou : src/main/x.ts:4\nLigne en cause : « … »'
+
+  it('ligne déplacée : l’adresse affichée ET celle du message envoyé donnent la vraie ligne', () => {
+    const contenu = ['// tête', '', '// un ajout', '', '', `  ${LIGNE}`, 'fin()'].join('\r\n')
+    const { candidats, propositions } = servir([piste('x', { prompt })], ailleurs(contenu))
+    for (const c of [candidats[0], propositions[0]])
+      expect(c).toMatchObject({
+        id: 'x',
+        url: 'src/main/x.ts:6',
+        prompt: 'Ou : src/main/x.ts:6\nLigne en cause : « … »'
+      })
+  })
+
+  it('ligne présente plusieurs fois : la plus proche de l’ancienne, et rien ne bouge si elle y est encore', () => {
+    const lignes = Array.from({ length: 12 }, () => '//')
+    lignes[0] = lignes[5] = lignes[11] = LIGNE
+    expect(servir([piste('x')], ailleurs(lignes.join('\n'))).candidats[0].url).toBe(
+      'src/main/x.ts:6'
+    )
+    lignes[3] = LIGNE
+    const enPlace = piste('x')
+    expect(servir([enPlace], ailleurs(lignes.join('\n'))).candidats[0]).toBe(enPlace)
+  })
+
+  it('citation étalée sur plusieurs lignes : le numéro de sa première ligne', () => {
+    const contenu = '//\n//\n//\n//\n//\nif (a &&\n    b)\n  partir()\n'
+    const etalee = piste('x', { citation: 'if (a && b) partir()' })
+    expect(servir([etalee], ailleurs(contenu)).candidats[0].url).toBe('src/main/x.ts:6')
+  })
+
+  it('ligne disparue, fichier illisible ou page web : l’adresse d’origine reste', () => {
+    expect(servir([piste('x')], depot('x')).candidats[0].url).toBe('src/main/x.ts:4')
+    const illisible: LireSource = () => {
+      throw new Error('EACCES')
+    }
+    expect(servir([piste('x')], illisible).candidats[0].url).toBe('src/main/x.ts:4')
+    expect(servir([concurrent('c')]).candidats[0].url).toBe('https://x.test/releases')
+  })
+})

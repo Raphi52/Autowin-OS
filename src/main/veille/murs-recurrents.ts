@@ -267,6 +267,20 @@ function rangAvant(triee: readonly number[], valeur: number): number {
 }
 
 /**
+ * La tête du message, prête pour un titre. Le registre coupe un message trop long en plein mot
+ * (« es numéros changent ») : le début du mot est repris dans la ligne du code qui l'a produit.
+ */
+function teteLisible(tete: readonly string[], ligne: string): string {
+  const entiere = tete[0]!
+  const bas = ligne.toLowerCase()
+  const debut = tete.find((suite) => entiere.startsWith(suite) && bas.includes(suite))
+  const manque = debut ? /[\p{L}\p{N}]*$/u.exec(bas.slice(0, bas.indexOf(debut)))![0] : ''
+  const texte = (manque + entiere).replace(/^[\s:;,.—-]+|[\s:;,—-]+$/gu, '')
+  // Une parenthèse ouverte dans la partie coupée se referme ici toute seule.
+  return texte.includes('(') ? texte : texte.replace(/\)\.?$/u, '')
+}
+
+/**
  * La ligne du dépôt qui produit ce message, ou `undefined`.
  *
  * Trois conditions, chacune mesurée sur le vrai registre le 2026-11-13 :
@@ -327,7 +341,7 @@ export function ligneQuiProduit(
     chemin: fichier.chemin,
     ligne: meilleure.l + 1,
     texte: fichier.lignes[meilleure.l]!,
-    tete: tete[0]!.replace(/^[\s:;,.—-]+|[\s:;,—-]+$/gu, '')
+    tete: teteLisible(tete, fichier.lignes[meilleure.l]!)
   }
 }
 
