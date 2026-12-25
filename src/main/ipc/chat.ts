@@ -312,7 +312,8 @@ export function registerChatIpc(
       reparationDuRefus,
       planifierLeMenageDesCopies: () => planifierLeMenageDesCopies(),
       suiviDesFilsCoupes,
-      boardDuPoste
+      boardDuPoste,
+      deposerCompteRendu: (fil, texte) => pilot.deposerCompteRendu(fil, texte)
     })
   // La reprise des appels de chat survivants : src/main/ipc/chat-reprise-des-appels.ts.
   void reprendreLesAppelsDuChat(ctx, { suiviDesPlans, tourCompteDesReception, observateurDesPlans })

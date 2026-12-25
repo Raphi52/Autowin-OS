@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * banc-modeles-petits-defauts — compare Haiku 5.5, Sonnet 5.5 et Opus 5.5 sur des PETITS défauts réels.
+ * banc-modeles-petits-defauts — compare des modèles, ou des niveaux de réflexion (effort), sur des PETITS défauts réels.
  *
  * Pourquoi (conv-1097, 2026-10-22) : toutes les étapes des runs tournent sur Opus 5.5 en effort xhigh
  * (`.autowin-data/autowin-os/roles.json`). La seule mesure de Haiku dans ce rôle date du 2026-09-21 et
@@ -23,7 +23,10 @@
  *   node scripts/banc-modeles-petits-defauts.mjs --cycle [--comportement] # prouve rouge->vert sans modèle
  *   node scripts/banc-modeles-petits-defauts.mjs --lancer [--repliques 2] [--parallele 3] [--budget 3]
  *                                                [--modeles haiku,opus]  # défaut : les trois modèles
+ *   node scripts/banc-modeles-petits-defauts.mjs --lancer --modeles opus56 --efforts medium,high,xhigh
+ *                                                # compare des niveaux de réflexion, à modèle égal
  *   node scripts/banc-modeles-petits-defauts.mjs --rejouer <defaut> <diff.patch>
+ *   `--defauts catalogue,poids` restreint --cycle et --lancer à ces défauts.
  * Résultats : `.autowin-data/autowin-os/banc-modeles/<horodatage>/` + une ligne par essai dans
  * `arena-duels.jsonl` (scripts/arena-duel.mjs).
  * Exit 0 = banc joué (ou cycle prouvé) · 1 = cycle non prouvé / rejeu rouge · 2 = entrée illisible.
@@ -55,15 +58,16 @@ export const REGLES = `Règles :
 - Termine en donnant le code de sortie des tests que tu as LU.`
 
 /**
- * Les quatre défauts. Chacun est un vrai correctif d'UN fichier de code, avec un test de comportement.
+ * Les cinq défauts. Chacun est un vrai correctif d'UN fichier de code, avec un test de comportement.
+ * Les chemins sont ceux de l'ÉPOQUE du correctif, à ne pas mettre à jour quand un fichier déménage.
  * L'énoncé donne le fichier et le symptôme observé (ce qu'une étape de run reçoit), jamais la cause.
  */
 export const DEFAUTS = {
   poids: {
     libelle: 'coupe de session par poids jamais déclenchée (abe7c21e)',
     correctif: 'abe7c21e',
-    oracle: ['src/main/chat/chat-session-poids.test.ts'],
-    enonce: `Défaut signalé : la coupe automatique de session « par poids » (src/main/chat/chat-session-poids.ts,
+    oracle: ['src/main/chat-session-poids.test.ts'],
+    enonce: `Défaut signalé : la coupe automatique de session « par poids » (src/main/chat-session-poids.ts,
 fonction \`coupesParPoids\`) ne s'est JAMAIS déclenchée en usage réel. Un fil de chat a enchaîné six
 tours sur la même session CLI avec une occupation de contexte de 260 866 puis jusqu'à 582 617 tokens
 au dernier appel, alors que le seuil de coupe est 200 000. Les tests du fichier passent pourtant.
@@ -115,10 +119,10 @@ exiger la preuve. Corrige à la cause et couvre par un test.`,
   secret: {
     libelle: 'mot de passe collé après une adresse mail recopié en clair (ee4ee257)',
     correctif: 'ee4ee257',
-    oracle: ['src/shared/trace-redact.test.ts'],
+    oracle: ['src/main/activity/trace-redact.test.ts'],
     enonce: `Défaut signalé : un utilisateur a tapé dans le chat son adresse mail suivie de son mot de passe, par
 exemple \`user@corp365.onmicrosoft.com Secr3t2026! je suis a l hopital\`. Le texte a été recopié TEL QUEL
-dans un dossier d'analyse, alors que les traces passent par \`redactTrace\` (src/shared/trace-redact.ts),
+dans un dossier d'analyse, alors que les traces passent par \`redactTrace\` (src/main/activity/trace-redact.ts),
 qui doit masquer les secrets. Attendu : le mot de passe est masqué comme les autres secrets du fichier ;
 l'adresse mail, qui n'est pas un secret, reste lisible ; une phrase ordinaire qui cite une adresse mail
 (\`écris à user@corp.com merci\`) n'est pas modifiée. Corrige à la cause et couvre par un test.`
@@ -133,6 +137,18 @@ l'ordre : une synthèse dans un bloc \`\`\`html-render (qui peut contenir des cr
 les 4 candidats, puis un avertissement que l'app ajoute après coup (« Tâche de fond pas terminée »), dont le
 texte citait une commande \`sed\` contenant des crochets. Une sortie illisible doit toujours rendre
 \`undefined\` (pas de réparation d'un JSON cassé). Corrige à la cause et couvre par un test.`
+  },
+  catalogue: {
+    libelle: 'catalogue SQL modifié pendant que l’app tourne jamais relu (1bfa8c70)',
+    correctif: '1bfa8c70',
+    oracle: ['src/main/prod/sql-read-catalog.test.ts'],
+    enonce: `Défaut signalé : un serveur de développement ajouté dans \`sql-catalog.json\` pendant que l'app tourne
+reste refusé par la lecture SQL (« Serveur hors périmètre ») jusqu'au redémarrage de l'app. Le fichier est
+chargé par \`loadSqlCatalogConfigFile\` (src/main/prod/sql-read-catalog.ts). Attendu : l'appel suivant voit le
+changement sans redémarrage ; un fichier inchangé ne provoque aucune nouvelle interrogation du serveur ; un
+fichier devenu absent ou invalide ferme l'accès, jamais de repli sur l'ancienne configuration. Une
+configuration posée directement par \`configureSqlCatalog\` n'est liée à aucun fichier. Corrige à la cause et
+couvre par un test.`
   }
 }
 
@@ -158,7 +174,33 @@ export const MODELES = [
   { id: 'claude-sonnet-5-5', court: 'sonnet', bras: 'b' },
   { id: 'claude-opus-5-5', court: 'opus', bras: 'c' }
 ]
+/** Jouables à la demande seulement (`--modeles`) : le banc par défaut reste celui des trois joueurs. */
+const MODELES_A_LA_DEMANDE = [{ id: 'claude-opus-5-6', court: 'opus56', bras: 'x' }]
 export const EFFORT = 'xhigh' // celui des étapes de run aujourd'hui (roles.json)
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+
+/**
+ * Les joueurs d'un banc. Sans `--efforts` : les modèles choisis, tous à `EFFORT`. Avec : UN modèle,
+ * un joueur par niveau, et la lettre de bras désigne le niveau. Croiser modèles et niveaux est refusé :
+ * une lettre de bras ne dirait plus ce qui a été comparé.
+ */
+export function choisirJoueurs(modeles, efforts) {
+  if (efforts === undefined) return modeles.map((m) => ({ ...m, effort: EFFORT }))
+  const niveaux = [...new Set(efforts.split(',').map((e) => e.trim()))].filter(Boolean)
+  const inconnus = niveaux.filter((e) => !EFFORTS.includes(e))
+  if (inconnus.length || !niveaux.length || niveaux.length > 3)
+    throw new Error(
+      `niveau(x) refusé(s) : ${inconnus.join(', ') || niveaux.join(', ') || '(liste vide)'} — un à trois parmi ${EFFORTS.join(', ')}`
+    )
+  if (modeles.length !== 1)
+    throw new Error('comparer des niveaux demande UN seul modèle : ajoute --modeles <nom>')
+  return niveaux.map((effort, i) => ({
+    ...modeles[0],
+    court: `${modeles[0].court}-${effort}`,
+    bras: 'abc'[i],
+    effort
+  }))
+}
 
 export function prompt(defaut) {
   return `${DEFAUTS[defaut].enonce}\n\n${REGLES}\n`
@@ -299,14 +341,14 @@ export function oracle(defaut, dossier, touches, { mode = 'strict', typage = tru
 }
 
 /** Lance le CLI sur la copie. Prompt par l'entrée standard : aucune citation à échapper. */
-function lancerClaude({ modele, dossier, texte, budget, sortie, timeoutMs }) {
+function lancerClaude({ modele, effort, dossier, texte, budget, sortie, timeoutMs }) {
   const exe = resoudreClaude()
   const args = [
     '-p',
     '--model',
     modele,
     '--effort',
-    EFFORT,
+    effort,
     '--output-format',
     'json',
     '--setting-sources',
@@ -366,6 +408,7 @@ async function unEssai({ defaut, modele, replique, racineCopies, racineResultats
   preparer(defaut, dossier)
   const r = await lancerClaude({
     modele: modele.id,
+    effort: modele.effort,
     dossier,
     texte: prompt(defaut),
     budget,
@@ -379,6 +422,7 @@ async function unEssai({ defaut, modele, replique, racineCopies, racineResultats
   const resultat = {
     defaut,
     modele: modele.id,
+    effort: modele.effort,
     replique,
     modelesServis: Object.keys(j.modelUsage ?? {}),
     codeCli: r.code,
@@ -403,7 +447,7 @@ async function unEssai({ defaut, modele, replique, racineCopies, racineResultats
     noterDuel(
       {
         tache: DEFAUTS[defaut].libelle,
-        workflow: `build direct · ${modele.id} · effort ${EFFORT}`,
+        workflow: `build direct · ${modele.id} · effort ${modele.effort}`,
         bras: `${modele.bras}${replique}`,
         dureeMs: r.dureeMs,
         coutUsd: resultat.coutUsd ?? 0,
@@ -432,10 +476,10 @@ async function unEssai({ defaut, modele, replique, racineCopies, racineResultats
 }
 
 /** Avant de payer : défaut ressemé -> oracle ROUGE ; correctif remis -> oracle VERT. */
-function cycle(mode = 'strict') {
+function cycle(mode = 'strict', defauts = Object.keys(DEFAUTS)) {
   const racine = path.join(os.tmpdir(), 'banc-modeles', `cycle-${Date.now()}`)
   let ok = true
-  for (const defaut of Object.keys(DEFAUTS)) {
+  for (const defaut of defauts) {
     const d = DEFAUTS[defaut]
     const dossier = preparer(defaut, path.join(racine, defaut))
     const rouge = oracle(defaut, dossier, [], { mode })
@@ -472,19 +516,32 @@ export function retirerSiVide(dossier) {
  */
 export function choisirModeles(liste) {
   if (liste === undefined) return MODELES
+  const connus = [...MODELES, ...MODELES_A_LA_DEMANDE]
   const noms = liste
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
-  const inconnus = noms.filter((n) => !MODELES.some((m) => m.court === n))
+  const inconnus = noms.filter((n) => !connus.some((m) => m.court === n))
   if (inconnus.length || !noms.length)
     throw new Error(
-      `modèle(s) inconnu(s) : ${inconnus.join(', ') || '(liste vide)'} — attendus : ${MODELES.map((m) => m.court).join(', ')}`
+      `modèle(s) inconnu(s) : ${inconnus.join(', ') || '(liste vide)'} — attendus : ${connus.map((m) => m.court).join(', ')}`
     )
-  return MODELES.filter((m) => noms.includes(m.court))
+  return connus.filter((m) => noms.includes(m.court))
 }
 
-async function lancer({ repliques, parallele, budget, modeles = MODELES }) {
+/** Les défauts retenus par `--defauts poids,veille` ; un nom inconnu LÈVE, comme pour les modèles. */
+export function choisirDefauts(liste) {
+  if (liste === undefined) return Object.keys(DEFAUTS)
+  const noms = [...new Set(liste.split(',').map((s) => s.trim()))].filter(Boolean)
+  const inconnus = noms.filter((n) => !Object.hasOwn(DEFAUTS, n))
+  if (inconnus.length || !noms.length)
+    throw new Error(
+      `défaut(s) inconnu(s) : ${inconnus.join(', ') || '(liste vide)'} — attendus : ${Object.keys(DEFAUTS).join(', ')}`
+    )
+  return noms
+}
+
+async function lancer({ repliques, parallele, budget, joueurs, defauts }) {
   const horodatage = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
   const racineCopies = path.join(os.tmpdir(), 'banc-modeles', horodatage)
   const racineResultats = path.join(
@@ -495,11 +552,11 @@ async function lancer({ repliques, parallele, budget, modeles = MODELES }) {
     horodatage
   )
   const banc = `banc-modeles-${horodatage.slice(0, 10)}`
-  // Les trois modèles d'un même défaut et d'une même réplique partent ENSEMBLE : mêmes conditions.
+  // Les joueurs d'un même défaut et d'une même réplique partent ENSEMBLE : mêmes conditions.
   const file = []
   for (let n = 1; n <= repliques; n++)
-    for (const defaut of Object.keys(DEFAUTS))
-      for (const modele of modeles) file.push({ defaut, modele, replique: n })
+    for (const defaut of defauts)
+      for (const modele of joueurs) file.push({ defaut, modele, replique: n })
   console.log(
     `banc ${banc} : ${file.length} essais, ${parallele} à la fois, plafond ${budget} $ par essai`
   )
@@ -606,31 +663,35 @@ if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1])))
     const k = args.indexOf(nom)
     return k >= 0 ? Number(args[k + 1]) : defaut
   }
-  if (args[0] === '--cycle')
-    process.exit(cycle(args.includes('--comportement') ? 'comportement' : 'strict') ? 0 : 1)
+  // Une option sans valeur -> '' -> refus, jamais le choix par défaut.
+  const texte = (nom) => {
+    const k = args.indexOf(nom)
+    return k >= 0 ? (args[k + 1] ?? '') : undefined
+  }
+  const mode = args.includes('--comportement') ? 'comportement' : 'strict'
+  if (args[0] === '--cycle') process.exit(cycle(mode, choisirDefauts(texte('--defauts'))) ? 0 : 1)
   else if (args[0] === '--rejuger' && args[1] && existsSync(args[1])) {
     rejuger(path.resolve(args[1]))
     process.exit(0)
   } else if (args[0] === '--lancer') {
-    const k = args.indexOf('--modeles')
     await lancer({
       repliques: opt('--repliques', 2),
       parallele: opt('--parallele', 3),
       budget: opt('--budget', 3),
-      // `--modeles` sans valeur -> '' -> refus, jamais les trois modèles par défaut.
-      modeles: choisirModeles(k >= 0 ? (args[k + 1] ?? '') : undefined)
+      joueurs: choisirJoueurs(choisirModeles(texte('--modeles')), texte('--efforts')),
+      defauts: choisirDefauts(texte('--defauts'))
     })
   } else if (args[0] === '--rejouer' && DEFAUTS[args[1]] && args[2] && existsSync(args[2]))
     process.exit(
       rejouer(args[1], args[2], {
-        mode: args.includes('--comportement') ? 'comportement' : 'strict'
+        mode
       }).vert
         ? 0
         : 1
     )
   else {
     console.error(
-      'usage : --cycle [--comportement] | --lancer [--repliques N] [--parallele N] [--budget USD] [--modeles haiku,opus] | --rejouer <defaut> <diff.patch> | --rejuger <dossier>'
+      'usage : --cycle [--comportement] | --lancer [--repliques N] [--parallele N] [--budget USD] [--modeles haiku,opus] [--efforts medium,high,xhigh] [--defauts poids,veille] | --rejouer <defaut> <diff.patch> | --rejuger <dossier>'
     )
     process.exit(2)
   }

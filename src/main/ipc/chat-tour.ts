@@ -11,6 +11,7 @@ import { creerAvisAvantTour } from '../chat/avis-avant-tour'
 import { viseCouncil } from '../chat/council-tour'
 import { modeleDuTour } from '../chat/modele-de-conversation'
 import { decisionDeReparation, lancerLaReparationDuRefus } from '../chat/reparation-du-refus'
+import { relireLeGrosTour, type DependancesDeRelecture } from '../chat/relecture-gros-tour'
 import { controlerRetourDuLot } from '../chat/controle-lot-direct'
 import { jugementDuTour } from '../commands/jugement-plan'
 import type { SuiviDuPlan } from '../runs/relaunch-resumable-run'
@@ -40,6 +41,7 @@ import { engagerLEnvoi } from '../copies/copie-de-tache'
 import { join } from 'node:path'
 import { ensureAutowinAppData } from '../app/app-data'
 import { JOURNAL_DES_PASSAGES } from '../verify/passages-de-controle'
+import { readConversationTurnFilePaths } from '../activity/conversation-file-trace-spool'
 import { branchesARattacher } from '../store/conversations'
 import type { DossierDuTourDuChat } from './chat-dossier-du-tour'
 import type {
@@ -79,6 +81,7 @@ export interface DependancesTourDuChat {
   planifierLeMenageDesCopies: () => void
   suiviDesFilsCoupes: SuiviDesFilsCoupes
   boardDuPoste: ReturnType<typeof registerCarteDesBesoinsIpc>
+  deposerCompteRendu: DependancesDeRelecture['deposerCompteRendu']
 }
 
 /** Ce que `creerLeTourDuChat` rend à `registerChatIpc`, qui le passe aux modules suivants. */
@@ -121,7 +124,8 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
     reparationDuRefus,
     planifierLeMenageDesCopies,
     suiviDesFilsCoupes,
-    boardDuPoste
+    boardDuPoste,
+    deposerCompteRendu
   } = deps
   const enArrierePlan = new Set<string>()
   os.contextePublication = (fil) => ({
@@ -319,6 +323,29 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
         const lot = jugementDuTour(bus, conversationId, resultat.turnId) === 'lot'
         const demandeDuTour = [...args[1]].reverse().find((m) => m.role === 'user')?.content
         const deFond = args[5]?.background === true
+        const lotDePlan =
+          lot || suiviDesPlans.coordinateur?.planDuFil(conversationId)?.role === 'enfant'
+        // Jamais attendue : la réponse est rendue, l'avis arrive ensuite dans le fil.
+        void os.executionSupervisor
+          .runOutsideCurrent(() =>
+            relireLeGrosTour(
+              {
+                bus,
+                fichiersDuTour: readConversationTurnFilePaths,
+                annoncer: (fil, texte) => avisAvantTour.annoncer(fil, texte),
+                deposerCompteRendu
+              },
+              {
+                conversationId,
+                resultat,
+                demande: demandeDuTour,
+                dossier: dossierDuTour(conversationId),
+                lotDePlan,
+                deFond
+              }
+            )
+          )
+          .catch((error) => console.warn('[relecture du gros tour] non faite :', error))
         const autoriser = (): ReturnType<typeof autorisationDuFil> =>
           autorisationDuFil(os, conversationId, { demande: demandeDuTour, deFond })
         // La porte d'une copie n'envoie rien : un « sans push » ne retient que le dossier partagé.
@@ -347,8 +374,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
             // Le texte du TOUR, pas la dernière parole humaine : une réparation ne se relance pas.
             demande: demandeDuTour ?? '',
             deFond,
-            lotDePlan:
-              lot || suiviDesPlans.coordinateur?.planDuFil(conversationId)?.role === 'enfant',
+            lotDePlan,
             filOccupe: activeChatTurns.isInFlight(conversationId)
           })
           const publier = (reprise?: TravailEnAttente): Promise<AutoCloseReport | undefined> => {

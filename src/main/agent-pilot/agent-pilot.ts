@@ -195,7 +195,8 @@ export class AgentPilot {
   private readonly comptesRendusNonVus = new Map<string, CompteRenduNonVu>()
 
   // Corps dans agent-pilot/persistance-entre-tours.ts (lot 1).
-  private deposerCompteRendu(conversationId: string, texte: string): void {
+  // Public : la relecture automatique d'un gros tour finit après lui, hors de tout appel au modèle.
+  deposerCompteRendu(conversationId: string, texte: string): void {
     deposerCompteRenduEnAttente(this.comptesRendusNonVus, conversationId, texte)
   }
 

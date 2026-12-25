@@ -1,7 +1,11 @@
+import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import {
   DEFAUTS,
   MODELES,
+  EFFORT,
+  choisirDefauts,
+  choisirJoueurs,
   choisirModeles,
   environnementPropre,
   prompt,
@@ -35,15 +39,17 @@ describe('banc-modeles-petits-defauts (conv-1097)', () => {
   })
 
   it('donne au modèle le fichier et le symptôme, jamais le correctif ni le nom du test caché', () => {
-    expect(prompt('poids')).toContain('src/main/chat/chat-session-poids.ts')
+    expect(prompt('poids')).toContain('src/main/chat-session-poids.ts')
     expect(prompt('poids')).not.toContain('chat-usage')
     expect(prompt('animation')).not.toContain('ANIMATION_DECLAREE')
-    expect(prompt('secret')).toContain('src/shared/trace-redact.ts')
+    expect(prompt('secret')).toContain('src/main/activity/trace-redact.ts')
     expect(prompt('secret')).not.toContain('EMAIL_CREDENTIAL')
     expect(prompt('veille')).toContain('src/main/veille/passe.ts')
     expect(prompt('veille')).not.toContain('matchAll')
     expect(MODELES.map((m) => m.bras)).toEqual(['a', 'b', 'c'])
-    expect(Object.keys(DEFAUTS)).toEqual(['poids', 'animation', 'secret', 'veille'])
+    expect(Object.keys(DEFAUTS)).toEqual(['poids', 'animation', 'secret', 'veille', 'catalogue'])
+    expect(prompt('catalogue')).toContain('src/main/prod/sql-read-catalog.ts')
+    expect(prompt('catalogue')).not.toMatch(/statSync|rechargerSiModifie|mtime/)
   })
 
   // Élargissement à 4 défauts (conv-1097) : un défaut sans ajustement joue le test du correctif tel quel,
@@ -60,6 +66,45 @@ describe('banc-modeles-petits-defauts (conv-1097)', () => {
     expect(choisirModeles(undefined)).toBe(MODELES)
     expect(() => choisirModeles('haiku,gpt')).toThrow(/gpt/)
     expect(() => choisirModeles('')).toThrow(/liste vide/)
+  })
+
+  // Un déménagement de fichiers avait réécrit ces chemins : le banc ne démarrait plus, sans rien de rouge.
+  it.each(Object.entries(DEFAUTS))(
+    '%s : le test caché existe dans le commit du correctif',
+    (_, d) => {
+      const git = (...args) => spawnSync('git', args, { encoding: 'utf8' })
+      if (git('cat-file', '-e', `${d.correctif}^{commit}`).status !== 0) return // clone partiel
+      for (const f of d.oracle) {
+        expect(git('cat-file', '-e', `${d.correctif}:${f}`).status).toBe(0)
+        const code = f.replace('.test.', '.')
+        expect(d.enonce).toContain(code)
+        expect(git('cat-file', '-e', `${d.correctif}^:${code}`).status).toBe(0)
+      }
+    }
+  )
+
+  it('restreint le banc aux défauts nommés, refuse un nom inconnu', () => {
+    expect(choisirDefauts('veille, poids')).toEqual(['veille', 'poids'])
+    expect(choisirDefauts(undefined)).toEqual(Object.keys(DEFAUTS))
+    expect(() => choisirDefauts('veille,absent')).toThrow(/absent/)
+    expect(() => choisirDefauts('')).toThrow(/liste vide/)
+  })
+
+  it('compare des niveaux de réflexion à modèle égal, une lettre de bras par niveau', () => {
+    const joueurs = choisirJoueurs(choisirModeles('opus56'), 'medium,high,xhigh')
+    expect(joueurs.map((j) => [j.id, j.bras, j.effort, j.court])).toEqual([
+      ['claude-opus-5-6', 'a', 'medium', 'opus56-medium'],
+      ['claude-opus-5-6', 'b', 'high', 'opus56-high'],
+      ['claude-opus-5-6', 'c', 'xhigh', 'opus56-xhigh']
+    ])
+    expect(choisirJoueurs(MODELES, undefined).map((j) => j.effort)).toEqual([
+      EFFORT,
+      EFFORT,
+      EFFORT
+    ])
+    expect(() => choisirJoueurs(choisirModeles('opus56'), 'moyen')).toThrow(/moyen/)
+    expect(() => choisirJoueurs(choisirModeles('opus56'), '')).toThrow(/liste vide/)
+    expect(() => choisirJoueurs(MODELES, 'medium,high')).toThrow(/UN seul modèle/)
   })
 
   // Le juge « comportement » réécrit le test caché : s'il ne trouve plus le texte à réécrire (test du

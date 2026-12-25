@@ -7,6 +7,7 @@ import { creerPlan, lirePlanDeLots, promptDeReveil, promptDuLot } from '../../sh
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { reprisesDePublication } from '../verify/controles-de-publication'
 import type { publierLaCopieQuitteeDuFil, publierTourDeChat } from '../chat/chat-turn-publication'
+import type { relireLeGrosTour } from '../chat/relecture-gros-tour'
 import { creerLeTourDuChat } from './chat-tour'
 import { AutowinOS } from '../app/os'
 import { REPARATIONS_MAX, composerPromptDeReparation } from '../chat/reparation-du-refus'
@@ -24,6 +25,7 @@ const doubles = vi.hoisted(() => ({
   saisies: vi.fn((): { texte: string; origine?: string }[] => []),
   direct: vi.fn<typeof publierTourDeChat>(),
   envoi: vi.fn(async () => ({ status: 'pushed', files: 1, branch: 'main', mode: 'direct' })),
+  relecture: vi.fn<typeof relireLeGrosTour>(async () => false),
   quittee: vi.fn<typeof publierLaCopieQuitteeDuFil>(async () => undefined)
 }))
 vi.mock('electron', () => ({
@@ -67,6 +69,10 @@ vi.mock('../chat/chat-turn-publication', async (importer) => ({
   ...(await importer<typeof import('../chat/chat-turn-publication')>()),
   publierTourDeChat: doubles.direct,
   publierLaCopieQuitteeDuFil: doubles.quittee
+}))
+vi.mock('../chat/relecture-gros-tour', async (importer) => ({
+  ...(await importer<typeof import('../chat/relecture-gros-tour')>()),
+  relireLeGrosTour: doubles.relecture
 }))
 
 const gitParDefaut = doubles.git.getMockImplementation()!
@@ -144,6 +150,7 @@ async function fin(
     autoClose: options.auto ?? true,
     gitApresFil: options.apres ?? true,
     worktrees: {},
+    executionSupervisor: { runOutsideCurrent: (f: () => unknown) => f() },
     chatTurnPublications: new FileParCle(),
     conversations: {
       get: (id: string) =>
@@ -221,6 +228,30 @@ describe('fin de tour réelle, Git simulé', () => {
     doubles.saisies.mockReturnValue([])
   })
   afterEach(() => reprisesDePublication.annuler('fil'))
+
+  it('chaque fin de tour est proposée à la relecture, avec ce qui permet de l’écarter', async () => {
+    const { retour } = await fin({ fond: true })
+    expect(doubles.relecture).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({
+        conversationId: 'fil',
+        resultat: retour,
+        demande: 'Corrige la facture',
+        lotDePlan: false,
+        deFond: true
+      })
+    )
+    doubles.relecture.mockClear()
+    await fin({ chef: 'Corrige la facture' })
+    expect(doubles.relecture.mock.calls[0]?.[1]).toMatchObject({ lotDePlan: true, deFond: false })
+  })
+
+  it('une relecture en échec ne touche ni la réponse ni l’envoi', async () => {
+    doubles.relecture.mockRejectedValueOnce(new Error('juge injoignable'))
+    const { retour, publier } = await fin()
+    expect(retour).toMatchObject({ ok: true, text: 'Publie tout' })
+    expect(publier).toHaveBeenCalledOnce()
+  })
 
   it('un texte libre lancé par chat_send ne suffit ni au tour ni au rattrapage', async () => {
     const { publier, ajouter, os } = await fin({ demande: 'Publie tout', depuisLeChat: false })
