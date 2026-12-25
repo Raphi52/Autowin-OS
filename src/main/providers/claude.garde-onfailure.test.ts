@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { spawn, spawnSync } from 'node:child_process'
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { scriptHookGardes } from '../../shared/garde-git-destructeur'
 import { refusReglageProd } from '../prod/prod-run-guard'
-import { resoudreBash } from '../chat/relance-taches-de-fond'
-import { findClaudeExecutable, gardeNpmDuDepot, gardeNpmDuLancement, reglagesCliAutowin } from './claude'
+import { gardeNpmDuDepot, gardeNpmDuLancement, reglagesCliAutowin } from './claude'
+import { cliAuMoins, jouerLeVraiCli, VERSION, type ResultatOutil } from './vrai-cli.harness'
 
 /** Le garde npm RÉEL du dépôt Autowin (`scripts/garde-npm-modules.mjs`). */
 const VRAI_GARDE_NPM = resolve(__dirname, '..', '..', '..', 'scripts', 'garde-npm-modules.mjs')
@@ -31,50 +29,14 @@ const VRAI_GARDE_NPM = resolve(__dirname, '..', '..', '..', 'scripts', 'garde-np
  * Aucun appel modèle réel, aucun réseau : déterministe, ~1 s par lancement.
  */
 
-const CLI = process.env.CLAUDE_BIN ?? findClaudeExecutable()
-const VERSION = CLI
-  ? /(\d+)\.(\d+)\.(\d+)/.exec(spawnSync(CLI, ['--version'], { encoding: 'utf8', timeout: 30_000 }).stdout ?? '')
-  : null
 /** `onFailure` n'existe qu'à partir du CLI 2.1.295 (CHANGELOG embarqué). */
-const CLI_AVEC_ONFAILURE =
-  VERSION !== null &&
-  (Number(VERSION[1]) > 2 ||
-    (Number(VERSION[1]) === 2 && (Number(VERSION[2]) > 1 || (Number(VERSION[2]) === 1 && Number(VERSION[3]) >= 295))))
+const CLI_AVEC_ONFAILURE = cliAuMoins(2, 1, 295)
 
 const avant = (p: string): string => p.split('\\').join('/')
-
-type ResultatOutil = { content: unknown; is_error?: boolean }
-
-/** Un événement SSE de l'API Messages, au format que le CLI consomme en streaming. */
-function messageSse(contenu: { type: 'text'; text: string } | { type: 'tool_use'; name: string; input: unknown }): unknown[] {
-  const bloc =
-    contenu.type === 'text'
-      ? [
-          { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-          { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: contenu.text } }
-        ]
-      : [
-          { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_garde', name: contenu.name, input: {} } },
-          { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(contenu.input) } }
-        ]
-  return [
-    {
-      type: 'message_start',
-      message: { id: 'msg_banc', type: 'message', role: 'assistant', model: 'claude-sonnet-4-5', content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } }
-    },
-    ...bloc,
-    { type: 'content_block_stop', index: 0 },
-    { type: 'message_delta', delta: { stop_reason: contenu.type === 'text' ? 'end_turn' : 'tool_use', stop_sequence: null }, usage: { output_tokens: 1 } },
-    { type: 'message_stop' }
-  ]
-}
 
 /**
  * Lance le VRAI CLI, avec les réglages de `reglagesCliAutowin(garde)`, sur un tour où le « modèle »
  * demande `echo x > <témoin>`. Rend ce que le CLI a renvoyé comme résultat d'outil et si le témoin existe.
- *
- * Spawn ASYNCHRONE obligatoire : un `spawnSync` bloquerait la boucle d'événements, donc le faux
- * serveur ne répondrait plus et le test pendrait sans erreur (leçon Brain du 2026-09-23).
  */
 async function tourAvecGarde(
   scriptGarde: string,
@@ -106,79 +68,23 @@ async function tourAvecGarde(
     const settings = join(dir, 'settings.json')
     writeFileSync(settings, JSON.stringify(reglagesCliAutowin(garde, npm)), 'utf8')
 
-    let resultat: ResultatOutil | undefined
-    let requetes = 0
-    const serveur = createServer((req: IncomingMessage, res: ServerResponse) => {
-      let corps = ''
-      req.on('data', (d) => (corps += d))
-      req.on('end', () => {
-        if (!req.url?.startsWith('/v1/messages') || req.url.includes('count_tokens')) {
-          res.writeHead(404, { 'content-type': 'application/json' })
-          res.end('{}')
-          return
-        }
-        requetes++
-        const r = JSON.parse(corps) as { tools?: { name: string }[]; messages: { content: unknown }[] }
-        const retour = r.messages
-          .flatMap((m) => (Array.isArray(m.content) ? (m.content as { type: string }[]) : []))
-          .find((c) => c.type === 'tool_result') as ResultatOutil | undefined
-        const outils = (r.tools ?? []).map((t) => t.name)
+    const { resultats, sortie } = await jouerLeVraiCli({
+      dir,
+      settings,
+      cwd: dir,
+      // `--tools` pour Monitor : sans lui, le CLI du banc ne le met pas dans sa liste d'outils.
+      outils: outil && `Bash,${outil}`,
+      gitBash: Boolean(outil),
+      appels: (offerts) => {
         // Sur Windows l'outil shell du CLI s'appelle `PowerShell`, ailleurs `Bash` : on prend celui offert.
-        const shell = outil ?? outils.find((n) => n === 'Bash' || n === 'PowerShell')
-        if (retour) resultat = retour
-        const offert = shell !== undefined && outils.includes(shell)
-        const evenements =
-          retour || !offert || requetes > 4
-            ? messageSse({ type: 'text', text: 'fin' })
-            : // « npm » dans le texte : le vrai garde npm va jusqu'à l'analyse de la commande au lieu
-              // de sortir dès son premier filtre (`/\bnpm/`). Elle reste anodine : `echo`, pas npm.
-              messageSse({ type: 'tool_use', name: shell, input: { command: `echo npm x > ${temoin}`, description: 'témoin du banc', ...(outil === 'Monitor' ? { timeout_ms: 20_000 } : {}) } })
-        res.writeHead(200, { 'content-type': 'text/event-stream' })
-        for (const e of evenements) res.write(`event: ${(e as { type: string }).type}\ndata: ${JSON.stringify(e)}\n\n`)
-        res.end()
-      })
+        const name = outil ?? offerts.find((n) => n === 'Bash' || n === 'PowerShell')
+        // « npm » dans le texte : le vrai garde npm va jusqu'à l'analyse de la commande au lieu
+        // de sortir dès son premier filtre (`/\bnpm/`). Elle reste anodine : `echo`, pas npm.
+        const input = { command: `echo npm x > ${temoin}`, description: 'témoin du banc', ...(outil ? { timeout_ms: 20_000 } : {}) }
+        return name ? [{ name, input }] : []
+      }
     })
-    await new Promise<void>((ok) => serveur.listen(0, '127.0.0.1', ok))
-    const port = (serveur.address() as { port: number }).port
-
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`,
-      ANTHROPIC_API_KEY: 'sk-ant-banc-local',
-      CLAUDE_CONFIG_DIR: join(dir, 'config-cli'),
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-      DISABLE_AUTOUPDATER: '1',
-      // Sous Windows, Monitor n'existe qu'avec Git Bash, et le CLI du banc ne le trouve pas seul.
-      ...(outil ? { CLAUDE_CODE_GIT_BASH_PATH: resoudreBash().split('\\').join('/') } : {})
-    }
-    delete env.CLAUDE_CODE_OAUTH_TOKEN
-    delete env.ANTHROPIC_AUTH_TOKEN
-
-    // Les drapeaux de production qui comptent ici (voir `send`) : -p, `--setting-sources ''`,
-    // `--settings`, `--permission-mode bypassPermissions` — la garde est le SEUL frein possible.
-    const sortie = await new Promise<string>((ok, ko) => {
-      const p = spawn(
-        CLI!,
-        // `--tools` pour Monitor : sans lui, le CLI du banc ne le met pas dans sa liste d'outils.
-        ['-p', 'lance la commande', '--output-format', 'stream-json', '--verbose', '--setting-sources', '', '--settings', settings, '--permission-mode', 'bypassPermissions', '--model', 'claude-sonnet-4-5', ...(outil ? ['--tools', `Bash,${outil}`] : [])],
-        { env, cwd: dir }
-      )
-      let out = ''
-      p.stdout.on('data', (d) => (out += d))
-      p.stderr.on('data', (d) => (out += d))
-      p.stdin.end()
-      const coupe = setTimeout(() => {
-        p.kill()
-        ko(new Error(`CLI pendu > 50 s :\n${out.slice(-2000)}`))
-      }, 50_000)
-      p.on('error', ko)
-      p.on('close', () => {
-        clearTimeout(coupe)
-        ok(out)
-      })
-    })
-    await new Promise<void>((ok) => serveur.close(() => ok()))
-    return { temoinCree: existsSync(join(dir, 'temoin.txt')), resultat, sortie }
+    return { temoinCree: existsSync(join(dir, 'temoin.txt')), resultat: resultats[0], sortie }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

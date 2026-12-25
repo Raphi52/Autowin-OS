@@ -26,6 +26,14 @@ describe('structuredEvidenceFields', () => {
     expect(f.exitCode).toBe(2)
   })
 
+  // Codex écrit `exit_code: null` pour une commande coupée avant d'avoir rendu son code.
+  it('un code de sortie absent reste absent, jamais null', () => {
+    const item = JSON.parse(
+      '{"type":"command_execution","status":"failed","command":"npm test","exit_code":null}'
+    )
+    expect(structuredEvidenceFields(item).exitCode).toBeUndefined()
+  })
+
   it('réunit les chemins de la forme objet uniquement pour afficher la trace', () => {
     const f = structuredEvidenceFields({
       type: 'file_change',

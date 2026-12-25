@@ -122,7 +122,8 @@ export async function armerCopieALaDemande(entree: {
       demande,
       reponse,
       attenteMs: entree.attenteMs ?? ATTENTE_COPIE_MS,
-      ...(module ? { module } : {})
+      // Le module sert Codex, Grok et agy, qui ne savent que refuser ; sans lui, c'est le CLI Claude.
+      ...(module ? { module } : { redirige: true })
     })
   } catch {
     // Sans conf, le contrôle ne demande rien : le lancement écrit dans le dossier partagé, comme avant.

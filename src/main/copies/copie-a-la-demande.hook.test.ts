@@ -7,11 +7,14 @@ import * as path from 'node:path'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  NOM_CONF_COPIE_A_LA_DEMANDE,
+  NOM_REPONSE_DE_COPIE,
   cibleDEcritureDansLeDepot,
   copieAvantLEcriture,
   copieAvantLEcritureSurDisque
 } from '../../shared/copie-a-la-demande'
 import { scriptHookGardes } from '../../shared/garde-git-destructeur'
+import { NOM_DOSSIER_GROW, nomDuFichierGrow } from '../../shared/garde-grow-avant-travail'
 import { decouperHeredocs } from '../../shared/heredocs'
 import { refusReglageProd } from '../prod/prod-run-guard'
 import { armerCopieALaDemande, inscrireCopieALaDemande } from './copie-a-la-demande-app'
@@ -134,6 +137,79 @@ describe('le contrôle ouvre la copie juste avant la première écriture', () =>
       refus(await b.controle({ tool_name: 'Bash', tool_input: { command: 'echo x > src/b.ts' } }))
     ).toContain(`cd "${b.copie}"`)
     expect(b.ouvertures()).toBe(1)
+  })
+
+  describe('un fichier neuf part dans la copie sans être retapé', () => {
+    /** La clé d'un fichier dans le registre des réservations. */
+    const cle = (chemin: string): string => {
+      const barres = chemin.replace(/\\/g, '/')
+      return process.platform === 'win32' ? barres.toLowerCase() : barres
+    }
+    const armer = async (fil: string) => {
+      const b = banc(fil)
+      nettoyer.push(
+        await armerCopieALaDemande({
+          dossier: b.lancement,
+          conversationId: fil,
+          cwd: b.depot,
+          intervalleMs: 20
+        })
+      )
+      const registre = join(b.lancement, 'reservations.json')
+      writeFileSync(join(b.lancement, 'reservation.json'), JSON.stringify({ fil, registre }))
+      const ecrire = async () => {
+        const sortie = await b.controle({
+          tool_name: 'Write',
+          tool_input: { file_path: join(b.depot, 'src', 'neuf.ts'), content: 'x' }
+        })
+        return sortie ? JSON.parse(sortie).hookSpecificOutput : undefined
+      }
+      return { ...b, registre, ecrire, voulu: join(b.copie, 'src', 'neuf.ts') }
+    }
+
+    it('l’appel garde son contenu, change d’adresse, et ne reçoit aucune autorisation de plus', async () => {
+      const b = await armer('conv-neuf')
+      const rendu = await b.ecrire()
+      expect(rendu.updatedInput).toEqual({ file_path: b.voulu, content: 'x' })
+      expect(rendu.permissionDecision).toBeUndefined()
+      expect(rendu.additionalContext).toContain(b.voulu)
+      // La réservation entre fils porte sur le fichier écrit, pas sur celui du dossier partagé.
+      const reserves = Object.keys(JSON.parse(fs.readFileSync(b.registre, 'utf8')))
+      expect(reserves).toEqual([cle(b.voulu)])
+    })
+
+    it('les fichiers changés sans auteur sûr sont nommés à l’agent, comme dans un refus', async () => {
+      const b = await armer('conv-sans-auteur')
+      writeFileSync(
+        join(b.lancement, NOM_REPONSE_DE_COPIE),
+        JSON.stringify({ ok: true, chemin: b.copie, sansAuteur: ['src/douteux.ts'] })
+      )
+      const rendu = await b.ecrire()
+      expect(rendu.updatedInput.file_path).toBe(b.voulu)
+      expect(rendu.additionalContext).toContain('src/douteux.ts')
+    })
+
+    it('une garde qui refuse d’abord l’emporte, sans ouvrir de copie', async () => {
+      const b = await armer('conv-grow')
+      const attente = join(b.lancement, NOM_DOSSIER_GROW)
+      mkdirSync(attente)
+      writeFileSync(join(attente, nomDuFichierGrow('conv-grow')), '')
+      const rendu = await b.ecrire()
+      expect(rendu.permissionDecision).toBe('deny')
+      expect(rendu.updatedInput).toBeUndefined()
+      expect(b.ouvertures()).toBe(0)
+    })
+
+    it('un CLI qui n’a pas annoncé suivre une redirection est refusé, comme avant', async () => {
+      const b = await armer('conv-ancien')
+      const fichier = join(b.lancement, NOM_CONF_COPIE_A_LA_DEMANDE)
+      const conf = JSON.parse(fs.readFileSync(fichier, 'utf8'))
+      delete conf.redirige
+      writeFileSync(fichier, JSON.stringify(conf))
+      const rendu = await b.ecrire()
+      expect(rendu.permissionDecision).toBe('deny')
+      expect(rendu.updatedInput).toBeUndefined()
+    })
   })
 
   // Rejeu du refus reçu par un fil à qui l'on demandait de commiter ses fichiers finis : même forme de

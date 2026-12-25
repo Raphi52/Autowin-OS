@@ -14,7 +14,7 @@ import {
 import { codeDeSortieDuResultatClaude, testsDeLAppelShell } from '../providers/tests-du-terminal'
 import { ProviderCallError, type ExecutionEvidence, type Usage } from '../providers/types'
 import { normalizeClaudeUsage } from '../providers/claude'
-import { erreurDuResultat } from '../providers/claude-evenements'
+import { cheminEcrit, erreurDuResultat } from '../providers/claude-evenements'
 import { coutDuTourDepuisCumul } from '../providers/claude-session-cost'
 import {
   codexExecutionEvidenceFromItem,
@@ -896,9 +896,14 @@ function detachedClaudeEvidence(lines: string[]): ExecutionEvidence[] {
       if (!rawPart || typeof rawPart !== 'object' || Array.isArray(rawPart)) continue
       const part = rawPart as Record<string, unknown>
       if (part.type !== 'tool_result' || typeof part.tool_use_id !== 'string') continue
-      const call = pendingTools.get(part.tool_use_id)
-      if (!call) continue
+      const appel = pendingTools.get(part.tool_use_id)
+      if (!appel) continue
       pendingTools.delete(part.tool_use_id)
+      const ecrit = cheminEcrit(
+        appel.filePath,
+        content.length === 1 ? event.tool_use_result : undefined
+      )
+      const call = ecrit === appel.filePath ? appel : { ...appel, filePath: ecrit, command: ecrit }
       const outputEntier = claudeToolResultText(part.content)
       const output = outputEntier.slice(-20_000)
       evidence.push({

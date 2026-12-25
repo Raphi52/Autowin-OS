@@ -29,7 +29,8 @@ import {
   NOM_CONF_COPIE_A_LA_DEMANDE,
   cibleDEcritureDansLeDepot,
   copieAvantLEcriture,
-  copieAvantLEcritureSurDisque
+  copieAvantLEcritureSurDisque,
+  ecritureRedirigee
 } from './copie-a-la-demande'
 
 /**
@@ -626,13 +627,19 @@ const rappelsAuBonMoment = (j, shell) => {
 const cibleDEcritureDansLeDepot = ${cibleDEcritureDansLeDepot.toString()};
 const copieAvantLEcriture = ${copieAvantLEcriture.toString()};
 const copieAvantLEcritureSurDisque = ${copieAvantLEcritureSurDisque.toString()};
+const ecritureRedirigee = ${ecritureRedirigee.toString()};
+const confDeLaCopie = () => {
+  const fs = process.getBuiltinModule('node:fs');
+  const path = process.getBuiltinModule('node:path');
+  try { return JSON.parse(fs.readFileSync(path.join(path.dirname(process.argv[1]), ${JSON.stringify(NOM_CONF_COPIE_A_LA_DEMANDE)}), 'utf8')); } catch { return undefined; }
+};
 const copieALaDemande = (j, chemin, shell) => {
   try {
     const fs = process.getBuiltinModule('node:fs');
     const path = process.getBuiltinModule('node:path');
     const cp = process.getBuiltinModule('node:child_process');
-    let conf;
-    try { conf = JSON.parse(fs.readFileSync(path.join(path.dirname(process.argv[1]), ${JSON.stringify(NOM_CONF_COPIE_A_LA_DEMANDE)}), 'utf8')); } catch { return undefined; }
+    const conf = confDeLaCopie();
+    if (!conf) return undefined;
     return copieAvantLEcritureSurDisque(
       [{ outil: String(j.tool_name || ''), chemin, shell, cwd: String(j.cwd || process.cwd()) }],
       { attenteMs: ${ATTENTE_COPIE_MS}, ...conf },
@@ -706,17 +713,33 @@ export function controlerAppel(j, fichiers, confirme) {
     }
   } catch {}
   const cible = chemin => fichiers ? { ...j, tool_name: 'Edit', tool_input: { file_path: chemin } } : j;
+  const motifDuChemin = chemin => refusReglageProd(chemin) || refusEcritureModAutowin({ outil: String(cible(chemin).tool_name || ''), chemin, shell, cwd: String(j.cwd || process.cwd()), estUnRun: !!process.env.AUTOWIN_HDESK_ID }, dossierModProtege);
   let motif = motifBoucle || refusArretHote(shell) || refusGitDestructeur(shell) || refusTacheWindows(shell) || refusEcriturePythonCrlf(cmd, decouperHeredocs) || refusReglageProd(shell);
   for (const chemin of chemins) {
-    motif ||= refusReglageProd(chemin) || refusEcritureModAutowin({ outil: String(cible(chemin).tool_name || ''), chemin, shell, cwd: String(j.cwd || process.cwd()), estUnRun: !!process.env.AUTOWIN_HDESK_ID }, dossierModProtege);
+    motif ||= motifDuChemin(chemin);
     if (motif) break;
   }
   motif ||= refusSqlAgent(shell, []) && refusSqlAgent(shell, basesNonProdCourantes());
   // Avant la copie du fil : un geste refusé ici n'a pas à en ouvrir une.
   motif ||= refusAvantBilanGrow(cible(chemins[0]), shell);
-  for (const chemin of chemins) {
-    motif ||= copieALaDemande(cible(chemin), chemin, shell);
-    if (motif) break;
+  let versLaCopie, alerte;
+  if (!motif) {
+    for (const chemin of chemins) {
+      motif = copieALaDemande(cible(chemin), chemin, shell);
+      if (motif) break;
+    }
+    // Un correctif Codex vise plusieurs fichiers d'un coup : il se refait dans la copie.
+    versLaCopie = motif && !fichiers
+      ? ecritureRedirigee({ outil: String(j.tool_name || ''), chemin: chemins[0], cwd: String(j.cwd || process.cwd()) }, confDeLaCopie() || {}, { fs: process.getBuiltinModule('node:fs'), path: process.getBuiltinModule('node:path') })
+      : undefined;
+    // La suite juge l'écriture LÀ OÙ ELLE VA, comme si l'agent l'avait retapée dans la copie.
+    if (versLaCopie && !motifDuChemin(versLaCopie.chemin)) {
+      // Les fichiers changés sans auteur sûr pendant le tour (« ⚠️ … ») se disent aussi sans refus.
+      alerte = motif.includes('⚠️') ? ' ' + motif.slice(motif.indexOf('⚠️')) : '';
+      motif = undefined;
+      chemins[0] = versLaCopie.chemin;
+      j = { ...j, tool_input: { ...t, file_path: versLaCopie.chemin } };
+    } else versLaCopie = undefined;
   }
   if (!fichiers) motif ||= refusFichierReserve(j, chemins[0]);
   motif ||= refusCommitDeFichierReserve(j, shell);
@@ -736,8 +759,11 @@ export function controlerAppel(j, fichiers, confirme) {
   }
   // Pas de refus : les orientations de l'utilisateur PUIS les messages en attente partent avec cet
   // appel d'outil (un refus les laisse pour le suivant), et les rappels à la suite (conv-1457).
-  const recus = [orientationsEnAttente(), messagesEnAttente(j), ...chemins.map(chemin => rappelsAuBonMoment(cible(chemin), shell))].filter(Boolean).join('\\n\\n');
-  if (recus) return { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: recus } };
+  const avis = versLaCopie && '📂 Ce fil travaille dans sa copie ' + versLaCopie.copie + ', pas dans le dossier partagé. Autowin y a envoyé cette écriture : le fichier est ' + versLaCopie.chemin + '. C’est voulu, ne la refais pas. Jusqu’à la fin du tour, lis et écris sous ' + versLaCopie.copie + ' (et \`cd "' + versLaCopie.copie + '"\` pour le terminal) : c’est ce qui entre dans le dépôt à la fin du tour.' + alerte;
+  const recus = [avis, orientationsEnAttente(), messagesEnAttente(j), ...chemins.map(chemin => rappelsAuBonMoment(cible(chemin), shell))].filter(Boolean).join('\\n\\n');
+  // Sans décision : la redirection ne donne aucune autorisation, et le refus d'une autre garde l'emporte.
+  // https://code.claude.com/docs/en/hooks.md#pretooluse-decision-control
+  if (recus) return { hookSpecificOutput: { hookEventName: 'PreToolUse', ...(versLaCopie ? { updatedInput: j.tool_input } : {}), additionalContext: recus } };
 }
 // fix-ok: node résout les liens de import.meta.url, pas ceux de argv[1]. Un dossier temporaire atteint
 // par un lien laissait passer « git reset --hard » sans un mot. Comparer les deux chemins réels.

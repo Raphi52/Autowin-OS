@@ -1,11 +1,13 @@
 /** Lecture ordonnée du flux Claude. Aucun accès au processus, à ses tuyaux ou à ses minuteries. */
 import { createHash } from 'node:crypto'
+import { isAbsolute } from 'node:path'
 import { finObjetJson } from '../../shared/fin-objet-json'
 import { joinThinking } from './thinking'
 import { separationEntreBlocsTexte } from '../../shared/collage-blocs-texte'
 import { ligneDErreurDAction } from '../../shared/erreur-d-action'
 import { redactTrace } from '../../shared/trace-redact'
 import { enregistrerTarifsCli } from '../activity/cli-usage-recovery'
+import { memeCheminSurDisque } from '../fichiers/meme-chemin'
 import { executionEvidencePath } from './execution-evidence-path'
 import { tacheRelanceeParAutowin } from './taches-de-fond-suivies'
 import { isShellMutation, isVerificationCommand } from './evidence-vocabulary'
@@ -738,6 +740,21 @@ export function claudeEvidencePath(filePath: string, cwd: string): string {
 }
 
 /**
+ * Où un outil d'édition a VRAIMENT écrit. Le contrôle avant outil peut envoyer l'écriture dans la copie du
+ * fil (`ecritureRedirigee`, shared/copie-a-la-demande.ts) : l'appel du modèle garde l'ancien chemin, seul
+ * le résultat structuré du CLI (`tool_use_result.filePath`) dit le vrai. `annonce` tel quel sinon.
+ */
+export function cheminEcrit(annonce: string, resultat: unknown): string {
+  const reel =
+    typeof resultat === 'object' && resultat !== null
+      ? (resultat as { filePath?: unknown }).filePath
+      : undefined
+  return typeof reel === 'string' && isAbsolute(annonce) && !memeCheminSurDisque(annonce, reel)
+    ? reel
+    : annonce
+}
+
+/**
  * Extrait le TEXTE d'un `tool_result` Claude, dont le `content` est soit une string, soit un
  * tableau de blocs `{ type: 'text', text }`. Pur → testable. Vide si rien d'exploitable.
  */
@@ -1139,7 +1156,13 @@ class OutilsClaude {
       this.effets.diffuser({ delta: '', status: motif })
       this.effets.interrompre(erreurDeBoucle(motif))
     }
-    this.conserverPreuve(appel, part, sortie, shell)
+    const ecrit = cheminEcrit(appel.filePath, structure)
+    this.conserverPreuve(
+      ecrit === appel.filePath ? appel : { ...appel, filePath: ecrit, command: ecrit },
+      part,
+      sortie,
+      shell
+    )
   }
 
   private signalerFin(call: AppelOutil, part: RetourOutil, outputEntier: string): void {

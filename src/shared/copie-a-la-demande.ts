@@ -648,6 +648,11 @@ export interface ConfCopieALaDemande {
   demande: string
   reponse: string
   attenteMs?: number
+  /**
+   * Le CLI de ce lancement suit le chemin que le contrôle lui rend (`ecritureRedirigee`). Absent, il ne
+   * sait que refuser : une redirection qu'il ignorerait écrirait en silence dans le dossier partagé.
+   */
+  redirige?: boolean
 }
 
 export interface IoCopieALaDemande {
@@ -845,6 +850,48 @@ export function copieAvantLEcritureSurDisque(
       if (motif) return motif
     }
     return undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * OÙ ENVOYER LE FICHIER NEUF QUE `copieAvantLEcriture` VIENT DE RENVOYER VERS LA COPIE, ou `undefined` s'il
+ * faut refuser. Refuser fait retaper le fichier entier à l'agent, pour un geste que le contrôle sait placer.
+ *
+ * Seulement un `Write` dont le fichier n'existe d'aucun côté : c'est exactement le geste que l'agent
+ * referait. Restent refusés :
+ *  - un fichier qui existe : le CLI exige de l'avoir lu à SA nouvelle adresse, selon le modèle (2.1.358 :
+ *    accepté pour Opus 5.6, refusé pour Sonnet 4.5 et Haiku 4.5) ;
+ *  - une commande du terminal : elle peut écrire à plusieurs endroits, et les autres gardes n'ont jugé que
+ *    la commande d'origine.
+ */
+export function ecritureRedirigee(
+  appel: Pick<AppelVuParLeControle, 'outil' | 'chemin' | 'cwd'>,
+  conf: ConfCopieALaDemande,
+  {
+    fs,
+    path
+  }: { fs: Required<Pick<ModulesDuControle['fs'], 'readFileSync' | 'existsSync'>> } & Pick<
+    ModulesDuControle,
+    'path'
+  >
+): { copie: string; chemin: string } | undefined {
+  if (conf.redirige !== true || appel.outil !== 'Write' || !appel.chemin) return undefined
+  try {
+    const reponse = JSON.parse(fs.readFileSync(conf.reponse, 'utf8')) as {
+      ok?: unknown
+      chemin?: unknown
+    } | null
+    if (reponse?.ok !== true || typeof reponse.chemin !== 'string' || !reponse.chemin)
+      return undefined
+    const partage = path.resolve(appel.cwd || conf.depot, appel.chemin)
+    const relatif = path.relative(conf.depot, partage)
+    if (!relatif || /^\.\.([\\/]|$)/.test(relatif) || path.isAbsolute(relatif)) return undefined
+    const chemin = path.join(reponse.chemin, relatif)
+    return fs.existsSync(partage) || fs.existsSync(chemin)
+      ? undefined
+      : { copie: reponse.chemin, chemin }
   } catch {
     return undefined
   }

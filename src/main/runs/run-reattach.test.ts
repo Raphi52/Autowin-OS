@@ -561,6 +561,16 @@ describe('fin réussie pendant le rattachement', () => {
             aggregated_output: '12 tests passed'
           }
         }),
+        // Une commande coupée n'a pas de code de sortie : son `null` faisait refuser tout le règlement.
+        JSON.stringify({
+          type: 'item.completed',
+          item: {
+            type: 'command_execution',
+            status: 'failed',
+            command: 'npm run dev',
+            exit_code: null
+          }
+        }),
         JSON.stringify({
           type: 'item.completed',
           item: { type: 'agent_message', text: 'CODEX a modifié puis vérifié' }
@@ -621,7 +631,8 @@ describe('fin réussie pendant le rattachement', () => {
         command: 'npm test -- --run',
         exitCode: 0,
         stdout: '12 tests passed'
-      })
+      }),
+      expect.objectContaining({ command: 'npm run dev', status: 'failed', ok: false })
     ])
   })
 

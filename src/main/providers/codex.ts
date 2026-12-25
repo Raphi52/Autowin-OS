@@ -162,7 +162,7 @@ export interface CodexExecItem {
   tool?: string
   status?: string
   command?: string
-  exit_code?: number
+  exit_code?: number | null
   aggregated_output?: string
   changes?: unknown
   message?: string
@@ -228,7 +228,8 @@ export function structuredEvidenceFields(
   if (item.type === 'command_execution') {
     return {
       command: item.command,
-      exitCode: item.exit_code,
+      // `null` = commande coupée sans code de sortie : gardé tel quel, il rend tout le point de reprise invalide.
+      exitCode: item.exit_code ?? undefined,
       stdout: (item.aggregated_output ?? '').slice(-20_000)
     }
   }
