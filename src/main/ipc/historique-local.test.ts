@@ -46,6 +46,7 @@ describe('canaux historique-local:*', () => {
     ['nombre', 42, /string attendue/],
     ['objet', {}, /string attendue/],
     ['tableau', ['range'], /string attendue/],
+    ['trop long', 'x'.repeat(2_000_001), /payload trop volumineux/],
     ['inconnu', 'personne', /Conversation inconnue/],
     ['dossier disparu', 'disparu', /a disparu de ce poste/]
   ])('%s : refusé, rien n’est créé nulle part', async (_nom, id, motif) => {
