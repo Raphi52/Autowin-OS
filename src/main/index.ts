@@ -245,7 +245,11 @@ import {
   maybeUpdateClaudeCli,
   versionsDuCliClaude
 } from './providers/claude-cli-update'
-import { hydraterClesFournisseurs } from './app/env-reload'
+import {
+  CLE_ENV_UTILISATEUR,
+  hydraterClesFournisseurs,
+  variablesDuRegistre
+} from './app/env-reload'
 import {
   CLES_FOURNISSEURS,
   discoverImportedModels,
@@ -1487,12 +1491,18 @@ try {
   app.exit(78)
   throw erreur
 }
+/**
+ * Les variables persistées de l'utilisateur, lues UNE fois, hors du fil principal et dès le chargement :
+ * `registerChatIpc` en a besoin avant la fenêtre et ne peut pas attendre `reg` lui-même. Délai court :
+ * la fenêtre ne s'ouvre pas avant la réponse.
+ */
+const envUtilisateurAuDemarrage = variablesDuRegistre(CLE_ENV_UTILISATEUR, 5_000)
 const modelCatalog = new ModelCatalogRefresher(
   agentModels,
-  () => {
+  async () => {
     // Une clé posée par `setx` n'atteint pas le processus : le redémarrage hérite de l'ancien
     // environnement du lanceur. On la reprend de l'OS avant chaque relevé (env-reload.ts).
-    hydraterClesFournisseurs(CLES_FOURNISSEURS)
+    await hydraterClesFournisseurs(CLES_FOURNISSEURS)
     return discoverImportedModels(fetch, modelCatalogCachePath)
   },
   {
@@ -2451,7 +2461,8 @@ app.whenReady().then(async () => {
   brancherAffichageSession()
   // Serveurs MCP déclarés par l'utilisateur.
   enregistrerIpcServeursMcp({ ipc: ipcMain, assertTrusted: assertTrustedRendererSender })
-  const suiviDuPlan = registerChatIpc(contexteIpcChat())
+  const envUtilisateur = await envUtilisateurAuDemarrage
+  const suiviDuPlan = registerChatIpc(contexteIpcChat(), envUtilisateur)
   registerTicketsIpc({
     ipc: ipcMain,
     service: tickets,
