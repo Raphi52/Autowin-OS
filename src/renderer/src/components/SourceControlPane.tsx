@@ -256,7 +256,8 @@ function autoCloseResultLabel(scope: string, result: AutoCloseViewResult): strin
     'tests-rouges': 'sc.raison.testsRouges',
     'typage-rouge': 'sc.raison.typageRouge',
     'porte-refusee': 'sc.raison.porteRefusee',
-    'porte-en-attente': 'sc.raison.porteEnAttente'
+    'porte-en-attente': 'sc.raison.porteEnAttente',
+    'tour-plus-recent': 'sc.raison.tourPlusRecent'
   }
   const cle = reasons[result.reason]
   return tx('sc.publi.nonPublie', { portee, raison: cle ? tx(cle) : result.reason })

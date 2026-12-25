@@ -1269,7 +1269,7 @@ describe('ouvrir en plein tour — ce que le fil a écrit dans le dossier partag
         return undefined
       }
     })
-    expect(resultat).toMatchObject({ ok: false, motif: 'ecart' })
+    expect(resultat).toMatchObject({ ok: false, motif: 'copie-changee' })
     expect(await tete(t.depot)).toBe(avant)
     expect(readFileSync(join(copie, 'a.txt'), 'utf8')).toBe('PLUS RÉCENT\n')
   })

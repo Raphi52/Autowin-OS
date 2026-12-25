@@ -27,6 +27,7 @@ import { armerCopieALaDemande } from '../copies/copie-a-la-demande-app'
 import { dossierDeLectureDuFil } from '../conversations/bascule-dossier-conversation'
 import { creerLeDossierDuTour } from '../ipc/chat-dossier-du-tour'
 import { demarrerLeMenageDuChat } from '../ipc/chat-menage'
+import type { ReparationDuRefus } from '../ipc/chat-boites'
 import { creerLeTourDuChat } from '../ipc/chat-tour'
 import {
   creerDepotJetable,
@@ -104,6 +105,8 @@ export interface Appel {
   diffuse?: boolean
   /** Le flux se rompt une fois le texte reçu. */
   rompu?: boolean
+  /** Attendu avant la réponse : le tour reste en cours tant qu'il n'est pas rendu. */
+  pendant?: () => Promise<unknown>
 }
 
 class ModeleSimule implements ProviderAdapter {
@@ -131,6 +134,7 @@ class ModeleSimule implements ProviderAdapter {
     const appel = options.execution ? corrige('VALIDE') : this.appels.shift()
     if (!appel) throw new Error('appel au modèle de trop : ' + this.consignes.at(-1)?.slice(-400))
     for (const nom of appel.outils ?? []) await this.servir?.(nom, { nom: 'look' })
+    await appel.pendant?.()
     if (appel.rompu) {
       yield { delta: appel.dit }
       // Non rejouable : rejouée, la réponse serait effacée puis réécrite, et rien ne resterait coupé.
@@ -295,6 +299,8 @@ export async function ouvrirApp(options: { copieParFil?: boolean; controle?: boo
     avisAvantTour,
     reglageCopieParFil: () => reglage
   })
+  // Vide, aucun tour de réparation ne part ; une suite qui les observe y pose son lanceur.
+  const reparationDuRefus: ReparationDuRefus = {}
   const { tourCompteDesReception } = creerLeTourDuChat(
     ctx as never,
     {
@@ -306,7 +312,7 @@ export async function ouvrirApp(options: { copieParFil?: boolean; controle?: boo
       notifierFinDeTour: () => undefined,
       suiviGitApresFil: { file: { ajouter } },
       suiviDesPlans: {},
-      reparationDuRefus: {},
+      reparationDuRefus,
       planifierLeMenageDesCopies: () => undefined
     } as never
   )
@@ -375,6 +381,7 @@ export async function ouvrirApp(options: { copieParFil?: boolean; controle?: boo
     modele,
     depot,
     ajouter,
+    reparationDuRefus,
     tour,
     publicationFinie,
     /** Où est arrivé le travail : dossier partagé, sa branche, le distant. */
