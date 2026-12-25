@@ -23,6 +23,7 @@ import {
   TITRE_MAX,
   DECISION_MAX,
   DECISIONS_MAX,
+  REFUS_RAPPELES_MAX,
   LOTS_MAX,
   PARALLELE_MAX,
   PARALLELE_DEFAUT_AVANT,
@@ -672,8 +673,15 @@ export function ajouterLots(
   }))
   const etendu: PlanDeLots = {
     ...plan,
-    // L’avis sur un ensemble antérieur ne couvre pas les lots ajoutés.
+    // L’avis sur un ensemble antérieur ne couvre pas les lots ajoutés, mais ses défauts restent à revérifier.
     jugementFinal: undefined,
+    ...(plan.jugementFinal?.etat === 'refuse'
+      ? {
+          refusPrecedents: [...(plan.refusPrecedents ?? []), plan.jugementFinal.detail].slice(
+            -REFUS_RAPPELES_MAX
+          )
+        }
+      : {}),
     statut: 'en-cours',
     raison: undefined,
     lots: [

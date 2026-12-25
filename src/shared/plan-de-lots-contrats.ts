@@ -56,6 +56,8 @@ export const CONTEXTE_MAX = 3_000
  */
 export const DECISIONS_MAX = 30
 export const DECISION_MAX = 600
+/** Refus du juge gardés après des lots ajoutés : la relecture reste bornée. */
+export const REFUS_RAPPELES_MAX = 3
 
 /** Même borne que `ecrire_a_un_fil` (`TEXTE_MAX_MESSAGE_FIL`). */
 export const COMPTE_RENDU_MAX = 2_000
@@ -220,6 +222,8 @@ export interface PlanDeLots {
   /** Un plan `suspendu-quota` l'est par une connexion refusée, pas par la limite d'abonnement. */
   suspension?: 'connexion'
   jugementFinal?: JugementFinal
+  /** Avis défavorables d'avant les lots ajoutés, du plus ancien au plus récent, rappelés au juge suivant. */
+  refusPrecedents?: string[]
   raison?: string
   avertissements: string[]
   creeLe: number

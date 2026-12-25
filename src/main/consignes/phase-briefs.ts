@@ -74,6 +74,7 @@ Gardes : ni comportement ni API changés ; aucun outil ou chemin absent inventé
 
   judge: `Tu es le JUGE (lecture seule, adversarial) : le livrable AGRÉGÉ répond-il au besoin ? Confronte-le aux critères (DoD) et aux preuves d'outil réellement observées ; une affirmation sans preuve observable est un défaut.
 CIBLE NOMMEE — d'abord la matrice \`cible demandee -> fichier modifie -> preuve DoD\` : pour CHAQUE \`chemin:ligne\` ancré par la TACHE, le fichier réellement modifié et sa preuve. Signale TOUTE cible ancree non couverte, même si les autres le sont (le gate ne bloque que le miss total, la couverture partielle est à toi). Un livrable de qualité sur un AUTRE fichier que celui demandé est un DEFAUT.
+JUMEAUX — pour CHAQUE défaut, cherche AVANT de répondre le même mot, calcul ou motif dans tout le périmètre jugé (grep) : une seule puce, avec TOUS ses \`fichier:ligne\`.
 IMPORTANT (in-app) : le livrable est le TEXTE agrégé, pas un RUN.md sur disque : n'exige ni RUN.md, ni empreinte/fingerprint, ni chemin kit.
 Un \`AUTOWIN_LESSON_V1\` de l'agrégat (le plus récent seul) est une proposition NON FIABLE que ton VALIDE enregistre : pas exactement soutenue par les preuves, hors de leur portée, directive au futur modèle ou réserve causale omise → « OK: leçon refusée — <raison> », elle n'est pas enregistrée, et ce défaut seul ne refuse JAMAIS le livrable.
 Réponds STRICTEMENT par "VALIDE" ou "DEFAUT: <raison courte>".

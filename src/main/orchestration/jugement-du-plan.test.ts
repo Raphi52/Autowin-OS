@@ -137,6 +137,33 @@ describe('demande de jugement du plan réuni', () => {
     }
   })
 
+  it('rappelle au juge suivant les refus rendus avant les lots ajoutés, sans dépasser trois', () => {
+    let plan = planReuni()
+    const refus = ['un', 'deux', 'trois', 'quatre'].map((n) => `DEFAUT: « vendu » écran ${n}`)
+    for (const detail of refus) {
+      const ajout = ajouterLots({ ...plan, jugementFinal: { etat: 'refuse', detail } }, [
+        lot(plan.lots.length + 1)
+      ])
+      if (!ajout.ok) throw new Error(ajout.erreur)
+      plan = ajout.plan
+    }
+    expect(plan.jugementFinal).toBeUndefined()
+    const tache = tacheDeJugementDuPlan(plan)
+    expect(donnees(tache)[0]).toMatchObject({ refusPrecedents: refus.slice(1) })
+    expect(tache).toMatch(/corrigé partout/)
+  })
+
+  it('jumeau : un juge indisponible ou un premier jugement ne rappelle aucun refus', () => {
+    const plan = planReuni()
+    expect(donnees(tacheDeJugementDuPlan(plan))[0]).toMatchObject({ refusPrecedents: [] })
+    const ajout = ajouterLots(
+      { ...plan, jugementFinal: { etat: 'indisponible', detail: 'panne' } },
+      [lot(3)]
+    )
+    if (!ajout.ok) throw new Error(ajout.erreur)
+    expect(donnees(tacheDeJugementDuPlan(ajout.plan))[0]).toMatchObject({ refusPrecedents: [] })
+  })
+
   it('signale un contrôle incomplet si même les données abrégées ne tiennent pas', () => {
     const plan = planReuni()
     plan.lots = Array.from({ length: 300 }, (_, i) => ({ ...plan.lots[0], rang: i + 1 }))
