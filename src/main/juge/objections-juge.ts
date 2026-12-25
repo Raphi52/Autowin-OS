@@ -376,12 +376,17 @@ function pucesDuJuge(text: string): PuceDuJuge[] {
  * Tous les MINEUR du verdict quand ce qui bloque n'est QUE des MINEUR, `[]` sinon. Ceux de forme ne
  * comptent pas dans la décision, mais sont rendus avec les autres : le travail part sans nouveau
  * passage, c'est la dernière occasion de les montrer à l'utilisateur.
+ *
+ * `okCompris` : un « OK: forme — » qui bloque pèse moins qu'un MINEUR. Sur un `/scout`, où un MINEUR
+ * ne relance rien, il ne doit pas relancer scout + juge ; il est rendu comme une réserve.
  */
-function mineursSeuls(text: string): string[] {
+function mineursSeuls(text: string, okCompris = false): string[] {
   const puces = pucesDuJuge(text)
   const bloquantes = puces.filter((p) => p.bloquante)
-  if (bloquantes.length === 0 || !bloquantes.every((p) => p.gravite === 'MINEUR')) return []
-  return puces.filter((p) => p.gravite === 'MINEUR').map((p) => p.texte)
+  const legere = (p: PuceDuJuge): boolean =>
+    p.gravite === 'MINEUR' || (okCompris && p.gravite === 'OK')
+  if (bloquantes.length === 0 || !bloquantes.every(legere)) return []
+  return puces.filter((p) => p.bloquante || p.gravite === 'MINEUR').map((p) => p.texte)
 }
 
 /**
@@ -394,15 +399,15 @@ function mineursSeuls(text: string): string[] {
  * OUVERT : chaque correction ajoute des ancres `fichier:ligne`, donc de nouvelles prises pour un
  * MINEUR, et le frein « même refus » ne mord jamais puisque l'objection change à chaque passage.
  *
- * Décision utilisateur : sur un `/scout` nommé, des MINEUR seuls deviennent des RÉSERVES
- * ajoutées au résultat (`resultatAvecReservesDuJuge`). La règle (« tout MINEUR bloque »)
- * reste entière partout ailleurs, et d'abord sur build.
+ * Décision utilisateur : sur un `/scout` nommé, des MINEUR seuls deviennent des RÉSERVES : elles ne
+ * bloquent plus, et le scout les corrige UNE fois sans nouveau juge (`correction-reserves-scout.ts`).
+ * La règle (« tout MINEUR bloque ») reste entière partout ailleurs, et d'abord sur build.
  *
- * Rend les textes des MINEUR quand TOUTES les objections bloquantes sont étiquetées MINEUR, `[]`
+ * Rend leurs textes quand TOUTES les objections bloquantes sont étiquetées MINEUR (ou OK), `[]`
  * sinon : un MAJEUR, une puce nue (comptée MAJEUR) ou un refus sans objection gardent le blocage.
  */
 export function reservesMineuresDuScout(phaseNommee: string | undefined, text: string): string[] {
-  return phaseNommee === 'scout' ? mineursSeuls(text) : []
+  return phaseNommee === 'scout' ? mineursSeuls(text, true) : []
 }
 
 /**
@@ -476,19 +481,36 @@ export function resultatDeRelectureSeule(verdict: string, defauts: readonly stri
 const RESERVES_MAX = 8
 const RESERVE_LONGUEUR_MAX = 500
 
-/** Le résultat rendu à l'utilisateur, suivi des réserves du juge en section dédiée ; intact sans réserve. */
+/**
+ * Ce que sont devenues les réserves : `corrigees` — reprises dans la liste par le scout, sans nouvelle
+ * relecture ; `au-frein` — livrées après des réparations qui ne convergeaient plus ; `non-corrigees` —
+ * leur correction n'a pas pu se faire.
+ */
+export type SortDesReserves = 'non-corrigees' | 'au-frein' | 'corrigees'
+
+/**
+ * Le résultat rendu à l'utilisateur, suivi des réserves du juge en section dédiée ; intact sans réserve.
+ * Corrigées, elles tiennent en une ligne : les recopier ferait relire des défauts qui n'y sont plus.
+ */
 export function resultatAvecReservesDuJuge(
   resultat: string,
   reserves: readonly string[],
-  auFrein = false
+  sort: SortDesReserves = 'non-corrigees'
 ): string {
   if (reserves.length === 0) return resultat
+  if (sort === 'corrigees') {
+    const nombre =
+      reserves.length > 1
+        ? `${reserves.length} remarques mineures du juge ont été reprises`
+        : '1 remarque mineure du juge a été reprise'
+    return `${resultat}\n\n_${nombre} par le scout dans cette liste. Cette dernière version n'a pas été relue._`
+  }
   const puces = reserves
     .slice(0, RESERVES_MAX)
     .map((r) => `- ${r.length > RESERVE_LONGUEUR_MAX ? `${r.slice(0, RESERVE_LONGUEUR_MAX)}…` : r}`)
-  const pourquoi = auFrein
+  const pourquoi = sort === 'au-frein'
     ? 'Le juge les a classées MINEUR. La réparation a été rejouée plusieurs fois sans les épuiser : le travail est livré, ces remarques restent à traiter si elles comptent pour toi.'
-    : "Le juge les a classées MINEUR. Sur un `/scout`, elles ne relancent pas l'analyse : vérifie-les avant d'agir sur la piste concernée."
+    : "Le juge les a classées MINEUR. Le scout n'a pas pu les corriger : vérifie-les avant d'agir sur la piste concernée."
   return `${resultat}\n\n## Réserves du juge (non corrigées)\n${pourquoi}\n${puces.join('\n')}`
 }
 

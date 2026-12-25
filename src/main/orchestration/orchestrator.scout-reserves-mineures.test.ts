@@ -17,8 +17,9 @@ import { makeTestWorktrees } from './orchestrator.test-helpers'
  * Un `/scout` nommé a payé 7 juges et 6 nouveaux passages de scout (23 min, ~8,8 $). Seul le 1er
  * verdict portait un MAJEUR ; les verdicts 2 à 6 ne portaient QUE des MINEUR (« 10 fichiers » au
  * lieu de 22, « cinq vérifications » au lieu de six…) et ont chacun relancé scout + juge (~5,6 $).
- * Décision utilisateur : sur un `/scout` nommé, des MINEUR seuls deviennent des RÉSERVES
- * ajoutées au résultat ; un MAJEUR bloque toujours, et le build garde le blocage sur MINEUR.
+ * Décision utilisateur : sur un `/scout` nommé, des MINEUR seuls deviennent des RÉSERVES, que le
+ * scout corrige une fois sans nouveau juge (`orchestrator.scout-correction-reserves.test.ts`) ; un
+ * MAJEUR bloque toujours, et le build garde le blocage sur MINEUR.
  *
  * Les verdicts ci-dessous sont des extraits des verdicts RÉELS (`causal-trace/conv-976.jsonl`).
  */
@@ -147,7 +148,7 @@ function orchestrateur(provider: JugeSequenceProvider, phases: Array<'scout' | '
 }
 
 describe('conv-976 : un /scout nommé garde les MINEUR seuls comme réserves au lieu de relancer scout + juge', () => {
-  it('rejoue le cas réel : MAJEUR → une réparation ; MINEUR seuls → clôture avec réserves, 2 juges au lieu de 7', async () => {
+  it('rejoue le cas réel : MAJEUR → une réparation ; MINEUR seuls → une correction sans juge, 2 juges au lieu de 7', async () => {
     const provider = new JugeSequenceProvider([
       VERDICT_1_MAJEUR,
       VERDICT_2_MINEUR_SEUL,
@@ -163,21 +164,20 @@ describe('conv-976 : un /scout nommé garde les MINEUR seuls comme réserves au 
 
     // Le MAJEUR du 1er juge bloque toujours : UNE réparation, rejouée en scout.
     expect(provider.verdictsRendus).toEqual([VERDICT_1_MAJEUR, VERDICT_2_MINEUR_SEUL])
-    expect(resultat.phaseOutputs.filter((p) => p.phase === 'scout')).toHaveLength(2)
+    // Trois passages de scout : la liste, la réparation du MAJEUR, la correction des MINEUR.
+    expect(resultat.phaseOutputs.filter((p) => p.phase === 'scout')).toHaveLength(3)
     expect(resultat.phaseOutputs.map((p) => p.phase)).not.toContain('build')
-    // Le 2e verdict ne porte que des MINEUR : la clôture passe, sans 3e passage.
+    // Le 2e verdict ne porte que des MINEUR : la clôture passe, sans 3e juge ni 2e réparation.
     expect(resultat.valid).toBe(true)
     expect(resultat.gateBlocked).toBe(false)
     expect(resultat.trace.filter((s) => /^Réparation \d/u.test(s.detail ?? ''))).toHaveLength(1)
-    // La réserve n'est pas perdue : elle est AJOUTÉE au résultat rendu à l'utilisateur.
-    expect(resultat.result).toContain('Réserves du juge')
-    expect(resultat.result).toContain('« 10 fichiers sont modifiés » est fausse')
-    // Le MINEUR du verdict 1 a été traité par la réparation : il ne revient pas en réserve.
-    expect(resultat.result).not.toContain('un fichier a été oublié')
+    // Seule la réserve du 2e verdict est corrigée : le MINEUR du 1er l'a été par la réparation.
+    expect(resultat.result).toContain('1 remarque mineure du juge a été reprise')
+    expect(resultat.result).not.toContain('non corrigées')
     // Les puces OK ne sont pas des réserves.
     expect(resultat.result).not.toContain('piste 1 tenue')
     // La trace dit pourquoi la boucle s'est arrêtée là.
-    expect(resultat.trace.some((s) => /réserves? mineures? du juge gardées? dans le résultat/iu.test(s.detail ?? ''))).toBe(true)
+    expect(resultat.trace.some((s) => /Correction des remarques mineures du juge \(1\)/u.test(s.detail ?? ''))).toBe(true)
     // tour b6150a1a-6518-4d4b-99b4-3218b5efb501 : la version remplacée n'est PAS rendue
     // à l'utilisateur : seule la version finale, sans en-tête ni la mention « …plus bas » écrite
     // pour le juge.
@@ -247,6 +247,16 @@ describe('reservesMineuresDuScout — la règle pure', () => {
         `DEFAUT: x\n\nOBJECTIONS:\n- MINEUR: compte faux\n- MINEUR: ${forme}\n- OK: le reste tient`
       )
     ).toEqual(['compte faux', forme])
+  })
+
+  // Verdict réel du 2026-12-25 : ce seul « OK: forme — » relançait scout + juge (15 min), alors qu'un
+  // MINEUR, plus grave, ne relance rien.
+  it('un « OK: forme — » retenu ne pèse pas plus qu’un MINEUR', () => {
+    const forme =
+      'forme — le texte annonce une note passée « de 76 à 60 » pour le mot de passe, alors que le tableau affiche 50.'
+    const verdict = `VALIDE\nSCORE: 90\nOBJECTIONS:\n- OK: piste 1 tenue.\n- OK: ${forme}`
+    expect(reservesMineuresDuScout('scout', verdict)).toEqual([forme])
+    expect(reservesMineuresDuScout('scout', `${verdict}\n- MAJEUR: la piste 2 est réfutée`)).toEqual([])
   })
 
   it('le résultat porte les réserves en section dédiée, et reste intact sans réserve', () => {

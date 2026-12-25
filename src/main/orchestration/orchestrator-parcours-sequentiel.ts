@@ -6,6 +6,7 @@ import {
   reservesLivreesAuFrein,
   traceDuPassage
 } from './boucle-reparation'
+import { consigneDeCorrection, correctionUtilisable } from './correction-reserves-scout'
 import { randomUUID } from 'node:crypto'
 import { clampAggregateForJudge, serializeEvidenceForJudge } from '../verify/evidence-digest'
 import {
@@ -17,7 +18,7 @@ import { noteDuJuge } from '../juge/note-du-juge'
 import { noteChangementsPourJuge } from '../juge/changements-juge'
 import { noteTestsDejaJouesPourJuge } from '../verify/tests-deja-joues'
 import { etapeResultatValide } from '../../shared/resultat-valide'
-import { CONTRAT_OBJECTIONS, CONTRAT_QUESTIONS_AU_BUILD, dodDuVerdict, verdictAvecObjectionsPortees, verdictPanelValide, consigneTestsDuJuge, empreintesTestsDuJuge, empreintesDesFichiers, motifsTestModifie, reservesMineuresDuScout, resultatAvecReservesDuJuge, defautsDeLaRelectureSeule, objectionsDuJuge, resultatDeRelectureSeule, rejouerTestsDuJuge, noteDuRejeuDuJuge } from '../juge/objections-juge'
+import { CONTRAT_OBJECTIONS, CONTRAT_QUESTIONS_AU_BUILD, dodDuVerdict, verdictAvecObjectionsPortees, verdictPanelValide, consigneTestsDuJuge, empreintesTestsDuJuge, empreintesDesFichiers, motifsTestModifie, reservesMineuresDuScout, resultatAvecReservesDuJuge, type SortDesReserves, defautsDeLaRelectureSeule, objectionsDuJuge, resultatDeRelectureSeule, rejouerTestsDuJuge, noteDuRejeuDuJuge } from '../juge/objections-juge'
 import type { RoleBinding } from '../profil/roles'
 import { advisorAccepte } from '../providers/claude-advisor'
 import type { EnvoiEntier } from './relais-de-quota'
@@ -2332,7 +2333,7 @@ interface Avis {
   dernierVerdictLu?: OrchestrationResult['verdictDuJuge']
   reservesDuJuge: string[]
   defautsDeLaRelecture: string[]
-  livreAuFrein: boolean
+  sortDesReserves: SortDesReserves
   panneDesJuges?: string
 }
 
@@ -2414,7 +2415,7 @@ function preparerValidation(p: Parcours): Dossier {
     texteDejaJuge: '',
     reservesDuJuge: [],
     defautsDeLaRelecture: [],
-    livreAuFrein: false
+    sortDesReserves: 'non-corrigees'
   }
   // 2. Un JUGE (autre rôle → potentiellement autre modèle) évalue le résultat.
   const judgeBinding = bindingOverride ?? runtimeSnapshot?.roles.judge ?? roles.getBinding('judge')
@@ -2445,7 +2446,7 @@ function pousserReservesDuJuge({ p: { push }, avis: { reservesDuJuge } }: Dossie
   push({
     step: 'gate',
     role: 'gate',
-    detail: `Réserves mineures du juge gardées dans le résultat (${reservesDuJuge.length}) : un /scout nommé ne relance pas l'analyse pour des objections MINEUR seules.`
+    detail: `Réserves mineures du juge (${reservesDuJuge.length}) : seules, elles ne refusent pas un /scout nommé.`
   })
 }
 
@@ -2556,8 +2557,8 @@ function consignerVerdict(
   memoirePanel = ''
 ): boolean {
   const { jugementPlan, phaseNommee, phaseOutputs, trust, runId, conversationId } = p
-  // Sur un `/scout` nommé, des MINEUR seuls sont des réserves ajoutées au résultat,
-  // pas un refus qui relance scout + juge. Un MAJEUR, et tout autre run, gardent le blocage.
+  // Sur un `/scout` nommé, des MINEUR seuls sont des réserves, corrigées une fois après le gate
+  // (`corrigerLesReserves`), pas un refus qui relance scout + juge. Un MAJEUR, et tout autre run, gardent le blocage.
   const reserves = evidenceOk ? reservesMineuresDuScout(phaseNommee, texte) : []
   // Piste 5 : une relecture seule qui nomme ses objections est LIVRÉE — son verdict
   // est la réponse. Le vote du juge, lui, reste `red` dans la calibration ci-dessous.
@@ -3473,7 +3474,7 @@ function conclureAuFrein(
   })
   if (reservesAuFrein.length > 0) {
     avis.reservesDuJuge = reservesAuFrein
-    avis.livreAuFrein = true
+    avis.sortDesReserves = 'au-frein'
     push({ step: 'gate', role: 'gate', detail: ligneDeLivraisonAuFrein(reservesAuFrein) })
     return { ...r, valid: true, gate: { blocked: false, reasons: [] } }
   }
@@ -3482,15 +3483,69 @@ function conclureAuFrein(
   return r
 }
 
+/**
+ * Le scout reprend sa liste avec les remarques mineures du juge, une fois et sans nouveau juge
+ * (`correction-reserves-scout.ts`). Une panne ou une sortie sans liste garde la version relue, ses
+ * remarques écrites dessous : une correction ratée ne doit rien faire perdre.
+ */
+async function corrigerLesReserves(
+  d: Dossier,
+  executePipelinePhase: ExecuterPhase
+): Promise<void> {
+  const { p, avis } = d
+  const { etat, phaseOutputs, push, pousserContexte, signal } = p
+  const { reservesDuJuge } = avis
+  if (reservesDuJuge.length === 0) return
+  const listeRelue = texteRendu(d)
+  const dernierTexte = etat.lastExecText
+  const sortiesRelues = phaseOutputs.length
+  const garderLaListeRelue = (raison: string): void => {
+    phaseOutputs.splice(sortiesRelues)
+    etat.lastExecText = dernierTexte
+    d.exec = d.buildExec()
+    push({
+      step: 'gate',
+      role: 'gate',
+      detail: `Correction des remarques mineures abandonnée (${raison}) : la liste relue est gardée, les remarques sont écrites dessous.`
+    })
+  }
+  pousserContexte('correctionReserves', consigneDeCorrection(reservesDuJuge))
+  push({
+    step: 'gate',
+    role: 'gate',
+    detail: `Correction des remarques mineures du juge (${reservesDuJuge.length}) : un passage de scout, sans nouvelle relecture.`
+  })
+  // Session neuve, comme une réparation : l'ancienne ne contient pas l'avis du juge.
+  etat.prevSessionId = undefined
+  const passagesAvant = etat.phasesJouees
+  try {
+    // Après une coupure, un passage déjà payé se consomme sans être rejoué : il a répondu à d'autres
+    // remarques que celles-ci. On avance donc jusqu'au premier passage réellement joué.
+    while (etat.phasesJouees === passagesAvant) await executePipelinePhase('scout')
+  } catch (erreur) {
+    signal?.throwIfAborted()
+    garderLaListeRelue(erreur instanceof Error ? erreur.message : String(erreur))
+    return
+  }
+  signal?.throwIfAborted()
+  d.exec = d.buildExec()
+  if (!correctionUtilisable(listeRelue, etat.lastExecText)) {
+    garderLaListeRelue('le scout n’a pas rendu sa liste')
+    return
+  }
+  avis.sortDesReserves = 'corrigees'
+}
+
 async function controlerEtPoursuivre(
   d: Dossier,
   executePipelinePhase: ExecuterPhase,
+  budget: BudgetReparation,
   r: IssueValidation,
   empreintesProtegees: Record<string, string | null>
 ): Promise<IssueValidation> {
   const {
     p: { signal, graphePilote, task, push },
-    avis: { reservesDuJuge }
+    avis
   } = d
   let valid = r.valid
   let gate = r.gate
@@ -3502,6 +3557,8 @@ async function controlerEtPoursuivre(
     for (const motif of motifsTest) push({ step: 'gate', role: 'gate', detail: motif })
   }
   if (!gate.blocked) {
+    // Avant les étapes d'après le juge : elles lisent, et l'utilisateur reçoit, la liste corrigée.
+    if (budget.politique.reparations > 0) await corrigerLesReserves(d, executePipelinePhase)
     const apresGate: NodePhase[] = graphePilote
       ? noeudsApresJuge(graphePilote)
           .map((id) => graphePilote.nodes.find((n) => n.id === id)?.phase)
@@ -3516,7 +3573,11 @@ async function controlerEtPoursuivre(
     if (motifSansChaine) push({ step: 'gate', role: 'gate', detail: motifSansChaine })
     // Piste 3 : le résultat validé part AVANT learn/salvage — voir shared/resultat-valide.ts.
     if (apresGate.length > 0) {
-      push(etapeResultatValide(resultatAvecReservesDuJuge(texteRendu(d), reservesDuJuge)))
+      push(
+        etapeResultatValide(
+          resultatAvecReservesDuJuge(texteRendu(d), avis.reservesDuJuge, avis.sortDesReserves)
+        )
+      )
     }
     for (const phaseApresGate of apresGate) {
       try {
@@ -3577,7 +3638,13 @@ async function validerAvecReparations(
       const precedent = attempt > 0 ? d.avis.lastJudgeMemoire : ''
       const examen = await validerAvecEchanges(d)
       signal?.throwIfAborted()
-      issue = await controlerEtPoursuivre(d, executePipelinePhase, examen, empreintesProtegees)
+      issue = await controlerEtPoursuivre(
+        d,
+        executePipelinePhase,
+        budget,
+        examen,
+        empreintesProtegees
+      )
       if (!issue.gate.blocked) break
       const arret = deciderSuite(d, budget, suivi, attempt, issue, precedent)
       if (arret) {
@@ -3616,7 +3683,7 @@ function resultatDuParcours(
     etat: { failedTasks, skippedTasks },
     brain: { brainQuery, brainRetrievedAt, navigation, brainContext }
   } = p
-  const { reservesDuJuge, livreAuFrein, lastJudgeText, dernierVerdictLu, defautsDeLaRelecture } =
+  const { reservesDuJuge, sortDesReserves, lastJudgeText, dernierVerdictLu, defautsDeLaRelecture } =
     avis
   const notesBrainDeposees = p.outils.notesDeposees()
   return {
@@ -3625,7 +3692,7 @@ function resultatDuParcours(
     result: resultatAvecReservesDuJuge(
       texteRendu(d),
       valid && !gate.blocked ? reservesDuJuge : [],
-      livreAuFrein
+      sortDesReserves
     ),
     valid,
     gateBlocked: gate.blocked,
