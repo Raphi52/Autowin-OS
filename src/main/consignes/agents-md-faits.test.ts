@@ -86,13 +86,13 @@ interface Paire {
 
 const PAIRES: Paire[] = [
   {
-    fait: 'Plafond : 32 Ko PARTAGÉS',
+    fait: 'Plafond : 64 Ko PARTAGÉS',
     // Le PARTAGE avec les dossiers parents, l'ordre et la coupe signalée sont un comportement :
     // `context-files.test.ts` (« le plafond est PARTAGÉ et coupe d’abord le plus éloigné ») le prouve.
     // Ici, la valeur du plafond et le fait qu'AGENTS.md y tienne.
     verifier: () => {
       expect(lire('src/main/consignes/context-files.test.ts')).toContain('le plafond est PARTAGÉ')
-      expect(PROJECT_CONTEXT_MAX_BYTES).toBe(32 * 1024)
+      expect(PROJECT_CONTEXT_MAX_BYTES).toBe(64 * 1024)
       // AGENTS.md lui-même doit tenir sous le plafond, sinon les agents n'en reçoivent qu'une partie.
       expect(Buffer.byteLength(AGENTS, 'utf8')).toBeLessThanOrEqual(PROJECT_CONTEXT_MAX_BYTES)
     }

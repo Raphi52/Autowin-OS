@@ -66,6 +66,13 @@ describe('context-files — souveraineté (chaîne de précédence)', () => {
     expect(ctx?.content).toContain(join(dir, 'AGENTS.md'))
   })
 
+  it('laisse passer en entier un AGENTS.md d’équipe de 55 Ko, dont la fin porte les tests et la CI', () => {
+    writeFileSync(join(dir, 'AGENTS.md'), `${'x'.repeat(55_000)}\n## Tests`)
+    const ctx = loadProjectContext(dir)
+    expect(ctx?.content.endsWith('## Tests')).toBe(true)
+    expect(ctx?.content).not.toContain('tronqué')
+  })
+
   it('C1 — mesure en BYTES : contenu accentué < plafond en chars mais > en bytes → tronque', () => {
     // 20 'é' = 20 chars UTF-16 mais 40 bytes UTF-8. Plafond 30 bytes : doit tronquer (l'ancien
     // code sur raw.length=20 < 30 n'aurait PAS tronqué → régression prouvée).

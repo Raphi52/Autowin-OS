@@ -2,7 +2,7 @@
 
 > Relu à CHAQUE tour, après la constitution. Uniquement des FAITS sur ce dépôt.
 > Règles de comportement : `src/main/consignes/constitution.ts`. Leçons et historique : le Brain.
-> Plafond : 32 Ko PARTAGÉS avec les AGENTS.md des dossiers parents du même dépôt (le plus proche
+> Plafond : 64 Ko PARTAGÉS avec les AGENTS.md des dossiers parents du même dépôt (le plus proche
 > servi d'abord) ; au-delà, la coupe est signalée à l'agent avec le chemin du fichier complet.
 
 ## Carte

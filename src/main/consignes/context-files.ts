@@ -36,8 +36,12 @@ export const PROJECT_CONTEXT_CHAIN: string[] = [
  * Plafond de lecture, PARTAGÉ par tous les fichiers empilés (garde-fou : le contexte projet ne doit
  * pas noyer le system). Le plus proche du dossier de travail est servi d'abord ; les plus éloignés
  * sont coupés, puis omis — et la coupe est toujours DITE dans le texte replié.
+ *
+ * 64 Ko : l'AGENTS.md d'un gros projet d'équipe dépasse 50 Ko, et c'est sa FIN (tests, intégration
+ * continue) que 32 Ko retiraient à chaque tour. Le texte part par fichier : aucune limite de ligne
+ * de commande ne joue ici.
  */
-export const PROJECT_CONTEXT_MAX_BYTES = 32_768
+export const PROJECT_CONTEXT_MAX_BYTES = 65_536
 
 export interface ProjectContext {
   file: string

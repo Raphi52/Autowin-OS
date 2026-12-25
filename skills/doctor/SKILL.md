@@ -14,7 +14,7 @@ description: >-
 
 ## À quoi ça sert
 
-Même partage que dans Claude Code. `node scripts/doctor.mjs` joue le rôle de `claude doctor` : il mesure
+Même partage que dans Claude Code. `node --no-warnings scripts/doctor.mjs` joue le rôle de `claude doctor` : il mesure
 et ne change rien. Cette skill joue le rôle de `/doctor` : elle lit ce bilan, le vérifie, rend ses
 constats, et ne répare que ce que l'utilisateur a choisi.
 
@@ -36,7 +36,7 @@ déchets de `gc`, le choix des skills à couper de `skill-doctor`.
 ### 1. MESURER
 
 ```
-node scripts/doctor.mjs --json
+node --no-warnings scripts/doctor.mjs --json
 ```
 
 Environ six secondes, aucun appel de modèle, rien d'écrit. Code 1 = au moins un constat `ko` ; code 3
@@ -72,7 +72,7 @@ bilan : nomme-le, ne conclus jamais au poste sain tant qu'il existe.
 
 ### 5. RÉPARER — uniquement ce qui a été choisi
 
-Une réparation à la fois, puis rejoue la sonde de sa zone (`node scripts/doctor.mjs --zone <zone>`).
+Une réparation à la fois, puis rejoue la sonde de sa zone (`node --no-warnings scripts/doctor.mjs --zone <zone>`).
 Elle compte quand le constat a disparu. Le bilan ne se relit pas sur parole.
 
 | Constat | Réparation |
@@ -94,7 +94,7 @@ Elle compte quand le constat a disparu. Le bilan ne se relit pas sur parole.
 Cherche ce qui trompe un agent, pas ce qui se lit mal. Commence par les renvois morts :
 
 ```
-node scripts/doctor.mjs --zone instructions
+node --no-warnings scripts/doctor.mjs --zone instructions
 ```
 
 Puis lis la cible : `AGENTS.md` et `skills/*/SKILL.md`, ou le seul chemin donné. Pour les consignes
