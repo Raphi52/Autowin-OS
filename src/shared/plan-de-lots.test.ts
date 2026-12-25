@@ -720,6 +720,17 @@ describe('noterFinDeTour — fin d’un fil enfant', () => {
    * décembre 2026), souvent collé à la phrase d'avant. Non reconnu, le lot passait « fait » dès que
    * ses contrôles étaient verts, et le plan partait sur un travail incomplet.
    */
+  it('un lot qui CITE le marqueur (« ⛔ **Bloqué** ») sans se dire bloqué n’est pas un échec', () => {
+    const texte = 'La règle lit maintenant « ⛔ **Bloqué** » et « ⚠️ Non résolu » ; tests verts.'
+    const r = noterFinDeTour(
+      deuxEnCours(),
+      'conv-110',
+      { ok: true, texte, orchestrationReussie: true },
+      3000
+    )
+    expect(r.lot?.etat).toBe('fait')
+  })
+
   it('cas réel : « ⛔ **Bloqué » en gras est un échec, même quand les contrôles ont réussi', () => {
     const texte = [
       '✅ Workflow terminé · statut succeeded',

@@ -471,6 +471,39 @@ describe('carteDuFil — la couleur suit la PREUVE', () => {
     })
   })
 
+  it('le blocage écrit en gras (« ⛔ **Bloqué ») : refusé, même après des contrôles verts', () => {
+    const { etapes } = carteDuFil({
+      fil: [
+        user('a', 1),
+        asst(2, [
+          verify('npm test', 0),
+          // Compte rendu réel d'un lot dont les contrôles automatiques étaient au vert.
+          texte(
+            '⛔ **Bloqué sur la vérification SQL du pli complet.** Le code est modifié dans la copie de travail.'
+          )
+        ])
+      ]
+    })
+    expect(etapes[0]).toMatchObject({
+      statut: 'refuse',
+      constat:
+        '⛔ Bloqué sur la vérification SQL du pli complet. Le code est modifié dans la copie de travail.'
+    })
+  })
+
+  it('le signe seulement cité (« ⛔ **Bloqué** ») n’est pas un blocage ; un vrai, plus bas, compte', () => {
+    const cite =
+      '**Un lot qui écrit « ⛔ **Bloqué** » en gras passe maintenant en échec**, comme « ⛔ Bloqué ».'
+    const lire = (reponse: string): EtapeCarte =>
+      carteDuFil({ fil: [user('a', 1), asst(2, [verify('npm test', 0), texte(reponse)])] })
+        .etapes[0]
+    expect(lire(cite)).toMatchObject({ statut: 'prouve', constat: 'npm test → exit 0' })
+    expect(lire(`${cite}\n\n⛔ **Bloqué**\n\`\`\`\nerreur\n\`\`\``)).toMatchObject({
+      statut: 'refuse',
+      constat: '⛔ Bloqué'
+    })
+  })
+
   it('un tour qui tourne, ou une demande sans réponse au bout du fil : en cours', () => {
     const tourne = carteDuFil({
       fil: [user('a', 1), asst(2, [], { status: 'streaming', done: false })]

@@ -1,3 +1,4 @@
+import { BLOCAGE_DECLARE, MARQUEUR_SEUL } from './blocage-declare'
 import { retirerLignePromptSuivant } from './prompt-suivant'
 import { estRefusDeConnexion } from './refus-de-connexion'
 import { estMurDeQuota } from './reprise-quota'
@@ -37,15 +38,6 @@ const LOT_A_RECEVOIR = { etat: 'a-recevoir', raison: RAISON_A_RECEVOIR } as cons
 export function reponseVisible(texte?: string): string {
   return texte ? retirerLignePromptSuivant(texte).trim() : ''
 }
-
-/**
- * Même lecture que la carte du fil (`carte-du-fil.ts`, BLOCAGE_DECLARE), le sélecteur d'emoji
- * (U+FE0F) rendu facultatif : la consigne de réponse (`response-style.ts`) fait écrire ces deux
- * marqueurs pour un échec. Le gras est admis entre le signe et le mot : les agents écrivent aussi
- * « ⛔ **Bloqué ».
- */
-const BLOCAGE_DECLARE = /^.*(?:⛔\uFE0F?[\s*]*Bloqué|⚠\uFE0F?[\s*]*Non résolu).*$/mu
-const MARQUEUR_SEUL = /^(?:⛔\uFE0F?\s*Bloqué|⚠\uFE0F?\s*Non résolu)[\s:.—–-]*$/u
 
 /**
  * LE LOT QUI ATTEND LE CHEF (2026-10-29). La consigne du lot (`promptDuLot`) lui fait
