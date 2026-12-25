@@ -27,6 +27,7 @@ import json
 import socket
 import time
 from collections.abc import Callable
+from os.path import isfile
 from pathlib import Path
 
 MOTEUR = "node_modules/electron"
@@ -59,7 +60,7 @@ def dependances_manquantes(racine: Path, limite: int = 10) -> list[str]:
             continue
         if info.get("optional") or info.get("link"):
             continue
-        if not (racine / chemin / "package.json").is_file():
+        if not isfile(f"{racine}/{chemin}/package.json"):  # texte : `Path` doublait le cout du parcours
             manquants.append(chemin)
             if len(manquants) >= limite:
                 break
@@ -138,9 +139,27 @@ PORT_INTERFACE_DEV = 5173
 DELAI_FERMETURE_ANCIENNE_APP_S = 120.0
 
 
+def _port_reservable(port: int) -> bool:
+    """Vrai si on peut reserver `port` a soi seul sur les deux adresses locales : personne n'y ecoute."""
+    try:
+        for hote in ("127.0.0.1", "::1"):
+            famille = socket.AF_INET6 if ":" in hote else socket.AF_INET
+            with socket.socket(famille, socket.SOCK_STREAM) as s:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                s.bind((hote, port))
+    except (OSError, AttributeError):
+        return False
+    return True
+
+
 def port_occupe(port: int, delai_s: float = 0.3) -> bool:
     """Vrai si un serveur ecoute deja sur `port` en local, en IPv4 ou en IPv6 (Vite ecoute sur
-    « localhost », qui peut etre l'un ou l'autre). Une simple connexion, refermee aussitot."""
+    « localhost », qui peut etre l'un ou l'autre). Une simple connexion, refermee aussitot.
+
+    La reservation d'abord : Windows ne refuse pas tout de suite une connexion a un port libre, et ce
+    cas courant coutait deux fois `delai_s` a chaque lancement (conv-315)."""
+    if _port_reservable(port):
+        return False
     for hote in ("127.0.0.1", "::1"):
         famille = socket.AF_INET6 if ":" in hote else socket.AF_INET
         try:

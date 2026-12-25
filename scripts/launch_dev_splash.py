@@ -50,10 +50,12 @@ from __future__ import annotations
 
 import ctypes
 import functools
+import hashlib
 import json
 import math
 import queue
 import re
+import threading
 import time
 import tkinter as tk
 from ctypes import wintypes
@@ -386,6 +388,27 @@ def peindre_pied(comptes, actif: str | None, largeur: int = _PIED[2] - _PIED[0])
     return image.convert("RGBa").reduce(s).convert("RGBA"), zones
 
 
+def _anneau_dessine(cote: int, diametre: int) -> "Image.Image":
+    """L'anneau du logo, garde d'un lancement a l'autre : le dessiner prenait 0,5 s des 0,9 s de
+    l'ouverture de l'ecran (mesure du 2026-12-25). Le nom porte l'empreinte du code qui le dessine : un
+    logo modifie est redessine. Un fichier illisible aussi."""
+    code = Path(logo_anneau.__file__).read_bytes() + f"{cote} {diametre}".encode()
+    fichier = _REFERENCE.parent / f"launch-dev-anneau-{hashlib.sha256(code).hexdigest()[:16]}.png"
+    try:
+        with Image.open(fichier) as garde:
+            return garde.convert("RGBA")
+    except (OSError, ValueError, SyntaxError):
+        pass
+    anneau = logo_anneau.dessiner_anneau(cote, diametre=diametre, sur=4)
+    try:
+        for perime in fichier.parent.glob("launch-dev-anneau-*.png"):
+            perime.unlink()
+        anneau.save(fichier)
+    except OSError:
+        pass
+    return anneau
+
+
 class _Anneau:
     """L'anneau qui se remplit, son reflet, son bout qui s'allume et son compteur qui roule.
 
@@ -402,7 +425,7 @@ class _Anneau:
         self._dessous = fond.crop((*self.coin, self.coin[0] + c, self.coin[1] + c)).convert("RGBA")
         cs = c * s
         self._cs = cs
-        self._arc_en_ciel = logo_anneau.dessiner_anneau(cs, diametre=_DIAMETRE * s, sur=4)
+        self._arc_en_ciel = _anneau_dessine(cs, _DIAMETRE * s)
         self._alpha = self._arc_en_ciel.getchannel("A")
         self._piste = Image.new("RGBA", (cs, cs), _rvb(_PISTE) + (255,))
         self._piste.putalpha(self._alpha)
@@ -619,7 +642,10 @@ class Splash:
         texte(_LARGEUR // 2, _Y_SOUS_TITRE, text="mode développement", fill=_TEXTE_DIM, font=corps)
         # QUELLE version : commit + branche + fichiers non committes. En dev, le lanceur build l'arbre
         # vivant — cette ligne rend visible ce qu'on execute reellement.
-        texte(_LARGEUR // 2, _Y_VERSION, text=self._identite_version(), fill=_TEXTE_PALE, font=mono)
+        # Lue dans un thread : ses quatre appels git (1 a 2 s) retardaient l'ecran lui-meme (conv-315).
+        self._version_item = texte(_LARGEUR // 2, _Y_VERSION, text="", fill=_TEXTE_PALE, font=mono)
+        self._version: str | None = None
+        threading.Thread(target=self._lire_version, daemon=True).start()
         self.etiquette_etape = _TexteToile(
             self.toile, texte(_MARGE, _Y_ETAPE, text=self._libelle_courant, fill=_TEXTE, font=etape_police, anchor="w")
         )
@@ -729,6 +755,10 @@ class Splash:
             pass
 
     # -- fenetre ---------------------------------------------------------------------------------
+    def _lire_version(self) -> None:
+        """tkinter refuse les autres threads : `_battement` pose le texte."""
+        self._version = self._identite_version()
+
     def _identite_version(self) -> str:
         """Lit git (impur) et delegue le formatage a `formater_identite` (pur, teste). Toute panne git
         rend une ligne neutre plutot que d'empecher le demarrage — un lanceur ne meurt pas pour un
@@ -750,7 +780,8 @@ class Splash:
         if not commit:
             return "version git indisponible"
         branche = _git(["rev-parse", "--abbrev-ref", "HEAD"])
-        porcelain = _git(["status", "--porcelain"])
+        # Sans verrou : la mise a jour du lanceur peut ecrire l'index au meme moment.
+        porcelain = _git(["--no-optional-locks", "status", "--porcelain"])
         non_committes = len([l for l in porcelain.splitlines() if l.strip()])
         # RETARD sur la reference distante : c'est le chiffre que l'app affiche dans son bouton de
         # mise a jour. On ne RAPATRIE rien pour le calculer (`rev-list` sur la ref locale deja
@@ -829,6 +860,9 @@ class Splash:
         try:
             self.etiquette_chrono.config(text=libelle_duree(time.monotonic() - self._etape_debut))
             self.ligne_compte.config(text=self._texte_compte())
+            if self._version is not None:
+                self.toile.itemconfigure(self._version_item, text=self._version)
+                self._version = None
         except tk.TclError:
             self._detruite = True
             return

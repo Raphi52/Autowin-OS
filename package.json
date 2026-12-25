@@ -113,6 +113,7 @@
     "test:electron-dev": "py -3 scripts/electron_dev_test.py",
     "test:exit-recorder": "py -3 scripts/enregistreur_sortie_test.py",
     "test:launch-dev-dependances": "py -3 scripts/launch_dev_dependances_test.py",
+    "test:launch-dev-demarrage": "py -3 scripts/launch_dev_demarrage_test.py",
     "test:launch-dev-moteur": "py -3 scripts/launch_dev_moteur_test.py",
     "test:package-content": "powershell -ExecutionPolicy Bypass -File scripts/assert-package-content.ps1",
     "test:package-content-gate": "powershell -ExecutionPolicy Bypass -File scripts/assert-package-content.test.ps1",

@@ -417,6 +417,27 @@ for _ in range(5):
 verifie(blanches.lignes_vues == 0,
         "des lignes VIDES ne prouvent rien : elles ne doivent pas faire passer un silence pour du travail")
 
+# --- L'ANNEAU GARDE d'un lancement a l'autre : le meme, et redessine si son fichier est abime -------
+import tempfile  # noqa: E402
+
+import launch_dev_splash as _splash  # noqa: E402
+
+if _splash.logo_anneau.PILLOW:
+    _reference = _splash._REFERENCE
+    with tempfile.TemporaryDirectory() as _dossier:
+        _splash._REFERENCE = Path(_dossier) / "etapes.json"
+        try:
+            _dessine = _splash._anneau_dessine(40, 30)
+            _fichiers = list(Path(_dossier).glob("*.png"))
+            verifie(len(_fichiers) == 1, "l'anneau dessine doit etre garde")
+            verifie(_splash._anneau_dessine(40, 30).tobytes() == _dessine.tobytes(),
+                    "l'anneau relu doit etre identique au dessin")
+            _fichiers[0].write_bytes(_fichiers[0].read_bytes()[:60])
+            verifie(_splash._anneau_dessine(40, 30).tobytes() == _dessine.tobytes(),
+                    "un fichier tronque doit etre redessine, pas arreter le lanceur")
+        finally:
+            _splash._REFERENCE = _reference
+
 # --- l'ECRAN lui-meme : construit, absorbe, affiche une DUREE par etape -------------------------
 # Verifie sans `mainloop` : on vide la file a la main, sinon le test attendrait la fermeture.
 try:
