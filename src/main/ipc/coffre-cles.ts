@@ -19,9 +19,9 @@ import {
   type ReponseGesteCoffre
 } from '../app/coffre-cles'
 
-function geste(action: () => BilanImport | void): ReponseGesteCoffre {
+async function geste(action: () => Promise<BilanImport> | void): Promise<ReponseGesteCoffre> {
   try {
-    const bilan = action()
+    const bilan = await action()
     return { ok: !bilan?.raison, ...(bilan ? { bilan } : {}), etat: etatCoffre() }
   } catch (erreur) {
     return {
@@ -37,17 +37,20 @@ export function registerCoffreClesIpc(): void {
     assertTrustedRendererSender(event, 'Coffre à clés')
     return etatCoffre()
   })
-  ipcMain.handle('coffre:ajouter', (event, nom: unknown, valeur: unknown): ReponseGesteCoffre => {
-    assertTrustedRendererSender(event, 'Coffre à clés')
-    return geste(() => ajouterCle(String(nom ?? ''), typeof valeur === 'string' ? valeur : ''))
-  })
-  ipcMain.handle('coffre:retirer', (event, nom: unknown): ReponseGesteCoffre => {
+  ipcMain.handle(
+    'coffre:ajouter',
+    (event, nom: unknown, valeur: unknown): Promise<ReponseGesteCoffre> => {
+      assertTrustedRendererSender(event, 'Coffre à clés')
+      return geste(() => ajouterCle(String(nom ?? ''), typeof valeur === 'string' ? valeur : ''))
+    }
+  )
+  ipcMain.handle('coffre:retirer', (event, nom: unknown): Promise<ReponseGesteCoffre> => {
     assertTrustedRendererSender(event, 'Coffre à clés')
     return geste(() => {
       if (!retirerCle(String(nom ?? ''))) throw new Error('Aucune clé de ce nom dans le coffre.')
     })
   })
-  ipcMain.handle('coffre:reimporter', (event): ReponseGesteCoffre => {
+  ipcMain.handle('coffre:reimporter', (event): Promise<ReponseGesteCoffre> => {
     assertTrustedRendererSender(event, 'Coffre à clés')
     return geste(importerDuPoste)
   })
@@ -57,9 +60,11 @@ export function registerCoffreClesIpc(): void {
  * Import des clés du poste au démarrage. Une ligne de journal : des NOMBRES, et la raison d'un refus
  * (écrite par le coffre, sans valeur) — jamais un nom de clé ni une valeur.
  */
-export function importerLeCoffreAuDemarrage(journaliser: (ligne: string) => void): void {
+export async function importerLeCoffreAuDemarrage(
+  journaliser: (ligne: string) => void
+): Promise<void> {
   try {
-    const bilan = importerDuPoste()
+    const bilan = await importerDuPoste()
     const importees = bilan.ajoutees + bilan.misesAJour
     journaliser(
       `[coffre] import du poste : ${importees} clé(s) importée(s) (${bilan.ajoutees} nouvelle(s), ` +

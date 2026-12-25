@@ -104,7 +104,7 @@ export interface OptionsCoffre {
   /** `undefined` rendu = chiffrement absent (hors Electron). */
   chiffrement?: () => ChiffrementCoffre | undefined
   /** Toutes les variables persistées sous une clé de registre. */
-  lireRegistre?: (cle: string) => Map<string, string>
+  lireRegistre?: (cle: string) => Map<string, string> | Promise<Map<string, string>>
   env?: NodeJS.ProcessEnv
   maintenant?: () => Date
 }
@@ -275,7 +275,7 @@ export interface Coffre {
   /** La valeur d'un mot de passe lié à un site, pour le seul navigateur intégré. */
   secretPourSaisie(nom: string): SecretPourSaisie
   retirerCle(nom: string): boolean
-  importerDuPoste(): BilanImport
+  importerDuPoste(): Promise<BilanImport>
   /** Les clés posées dans l'environnement d'un agent : jamais un mot de passe lié à un site. */
   valeursPourAgent(exclusions: readonly string[]): Record<string, string>
   /** Les clés à masquer dans les fichiers, mots de passe liés à un site compris. */
@@ -462,15 +462,21 @@ export function creerCoffre(options: OptionsCoffre = {}): Coffre {
       return true
     },
 
-    importerDuPoste() {
+    async importerDuPoste() {
+      // Le registre se lit AVANT le coffre : une attente entre la lecture et l'écriture du coffre
+      // effacerait une clé saisie entre-temps.
+      const [utilisateur, systeme] = await Promise.all([
+        lireRegistre(CLE_ENV_UTILISATEUR),
+        lireRegistre(CLE_ENV_SYSTEME)
+      ])
       const actuel = charger(true)
       if (!actuel.ok) return { ajoutees: 0, misesAJour: 0, ignorees: 0, raison: actuel.raison }
       // Ordre de priorité = la valeur qu'un processus NEUF verrait : l'utilisateur l'emporte sur le
       // système, et l'environnement figé au lancement ne complète que ce qui n'est pas persisté.
       const candidats = new Map<string, { nom: string; valeur: string }>()
       const sources: Iterable<[string, string | undefined]>[] = [
-        lireRegistre(CLE_ENV_UTILISATEUR),
-        lireRegistre(CLE_ENV_SYSTEME),
+        utilisateur,
+        systeme,
         Object.entries(env)
       ]
       for (const source of sources) {
@@ -566,7 +572,7 @@ export const genererMotDePasse = (nom: string, site: string): MotDePasseGenere =
   coffre().genererMotDePasse(nom, site)
 export const secretPourSaisie = (nom: string): SecretPourSaisie => coffre().secretPourSaisie(nom)
 export const retirerCle = (nom: string): boolean => coffre().retirerCle(nom)
-export const importerDuPoste = (): BilanImport => coffre().importerDuPoste()
+export const importerDuPoste = (): Promise<BilanImport> => coffre().importerDuPoste()
 export const valeursPourAgent = (exclusions: readonly string[]): Record<string, string> =>
   coffre().valeursPourAgent(exclusions)
 export const valeursAMasquer = (): Record<string, string> => coffre().valeursAMasquer()

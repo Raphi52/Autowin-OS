@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { execFileHorsFil } from '../gel/execution-hors-fil'
 import { nomHistorique } from '../profil/identite-entreprise'
 
 /**
@@ -93,18 +94,17 @@ export const lecteurWindows: LecteurEnvSysteme = (nom) => {
  * TOUTES les variables persistées sous une clé, en un seul appel à `reg` : le coffre à clés doit
  * découvrir des NOMS qu'il ne connaît pas d'avance, ce que `lecteurWindows` (un nom donné) ne fait pas.
  * Clé illisible ou hors Windows → table vide, jamais d'exception.
+ * Hors du fil principal : au démarrage, deux `reg query` d'affilée ont figé la fenêtre 7,5 s.
  */
-export function variablesDuRegistre(cle: string): Map<string, string> {
+export async function variablesDuRegistre(cle: string): Promise<Map<string, string>> {
   const variables = new Map<string, string>()
   try {
-    const sortie = execFileSync('reg', ['query', cle], {
-      encoding: 'utf8',
+    const { stdout } = await execFileHorsFil('reg', ['query', cle], {
       windowsHide: true,
-      timeout: 5_000,
-      // Une clé absente est un cas normal : son message d'erreur n'a rien à faire dans la console.
-      stdio: ['ignore', 'pipe', 'ignore']
+      // Mesuré à 4,6 s au démarrage : trop court, il ferait manquer des clés sans rien dire.
+      timeout: 30_000
     })
-    for (const ligne of sortie.split(/\r?\n/)) {
+    for (const ligne of stdout.split(/\r?\n/)) {
       const nom = /^\s+(\S+)\s+REG_[A-Z_]+/i.exec(ligne)?.[1]
       const valeur = nom ? valeurDeLigneReg(ligne) : undefined
       if (nom && valeur) variables.set(nom, valeur)

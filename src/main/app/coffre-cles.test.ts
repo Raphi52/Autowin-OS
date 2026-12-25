@@ -177,7 +177,7 @@ describe('coffre à clés — chiffrement indisponible', () => {
     }
   }
 
-  it('coffre vide avec sa raison, aucune écriture sur disque, même par l’import', () => {
+  it('coffre vide avec sa raison, aucune écriture sur disque, même par l’import', async () => {
     const coffre = coffreDeTest({
       chiffreur: sansChiffrement,
       env: { MISTRAL_API_KEY: VALEUR_MISTRAL }
@@ -187,7 +187,7 @@ describe('coffre à clés — chiffrement indisponible', () => {
     expect(etat.raison).toMatch(/chiffrement du système n'est pas disponible/)
     expect(etat.cles).toEqual([])
     expect(() => coffre.ajouterCle('MISTRAL_API_KEY', VALEUR_MISTRAL)).toThrow(/rien n'est écrit/)
-    const bilan = coffre.importerDuPoste()
+    const bilan = await coffre.importerDuPoste()
     expect(bilan).toMatchObject({ ajoutees: 0, misesAJour: 0 })
     expect(bilan.raison).toMatch(/pas disponible/)
     expect(coffre.valeursPourAgent([])).toEqual({})
@@ -201,14 +201,14 @@ describe('coffre à clés — chiffrement indisponible', () => {
     expect(readdirSync(dossier)).toEqual([])
   })
 
-  it('un coffre qui ne se déchiffre pas est laissé intact, jamais écrasé', () => {
+  it('un coffre qui ne se déchiffre pas est laissé intact, jamais écrasé', async () => {
     writeFileSync(fichier, Buffer.from('octets chiffrés par une autre session'))
     const avant = readFileSync(fichier)
     const coffre = coffreDeTest({ env: { MISTRAL_API_KEY: VALEUR_MISTRAL } })
     expect(coffre.etat()).toMatchObject({ disponible: false, cles: [] })
     expect(coffre.etat().raison).toMatch(/ne se déchiffre pas/)
     expect(() => coffre.ajouterCle('GITHUB_TOKEN', VALEUR_GITHUB)).toThrow(/laissé intact/)
-    expect(coffre.importerDuPoste().raison).toMatch(/laissé intact/)
+    expect((await coffre.importerDuPoste()).raison).toMatch(/laissé intact/)
     expect(readFileSync(fichier).equals(avant)).toBe(true)
   })
 
@@ -254,7 +254,7 @@ describe('coffre à clés — import du poste', () => {
       expect(estNomDeCle(nom), nom).toBe(false)
   })
 
-  it('importe HKCU, HKLM et process.env filtrés, et rend le bilan', () => {
+  it('importe HKCU, HKLM et process.env filtrés, et rend le bilan', async () => {
     const registre = new Map<string, Map<string, string>>([
       [
         CLE_ENV_UTILISATEUR,
@@ -277,17 +277,17 @@ describe('coffre à clés — import du poste', () => {
         CLAUDE_CODE_MESSAGING_TOKEN: 'jeton-session-claude-0123'
       }
     })
-    expect(coffre.importerDuPoste()).toEqual({ ajoutees: 3, misesAJour: 0, ignorees: 0 })
+    expect(await coffre.importerDuPoste()).toEqual({ ajoutees: 3, misesAJour: 0, ignorees: 0 })
     expect(coffre.listerCles().map((c) => [c.nom, c.origine])).toEqual([
       ['GROQ_API_KEY', 'poste'],
       ['MISTRAL_API_KEY', 'poste'],
       ['SYSTEME_TOKEN', 'poste']
     ])
     // Rejoué tel quel : rien ne change, rien n'est réécrit.
-    expect(coffre.importerDuPoste()).toEqual({ ajoutees: 0, misesAJour: 0, ignorees: 3 })
+    expect(await coffre.importerDuPoste()).toEqual({ ajoutees: 0, misesAJour: 0, ignorees: 3 })
   })
 
-  it('l’utilisateur l’emporte sur le système, le registre sur l’environnement figé', () => {
+  it('l’utilisateur l’emporte sur le système, le registre sur l’environnement figé', async () => {
     const coffre = coffreDeTest({
       lireRegistre: (cle) =>
         new Map([
@@ -295,21 +295,21 @@ describe('coffre à clés — import du poste', () => {
         ]),
       env: { GROQ_API_KEY: 'valeur-env-figee-0003' }
     })
-    coffre.importerDuPoste()
+    await coffre.importerDuPoste()
     expect(coffre.valeursPourAgent([])).toEqual({ GROQ_API_KEY: 'valeur-hkcu-0001' })
   })
 
-  it('n’écrase jamais une clé saisie par l’utilisateur, met à jour une clé du poste', () => {
+  it('n’écrase jamais une clé saisie par l’utilisateur, met à jour une clé du poste', async () => {
     const envPoste: NodeJS.ProcessEnv = {
       MISTRAL_API_KEY: 'valeur-du-poste-0001',
       GITHUB_TOKEN: 'ancien-jeton-poste-0001'
     }
     const coffre = coffreDeTest({ env: envPoste })
-    expect(coffre.importerDuPoste()).toEqual({ ajoutees: 2, misesAJour: 0, ignorees: 0 })
+    expect(await coffre.importerDuPoste()).toEqual({ ajoutees: 2, misesAJour: 0, ignorees: 0 })
     coffre.ajouterCle('MISTRAL_API_KEY', VALEUR_MISTRAL)
     envPoste.GITHUB_TOKEN = VALEUR_GITHUB
 
-    expect(coffre.importerDuPoste()).toEqual({ ajoutees: 0, misesAJour: 1, ignorees: 1 })
+    expect(await coffre.importerDuPoste()).toEqual({ ajoutees: 0, misesAJour: 1, ignorees: 1 })
     expect(coffre.valeursPourAgent([])).toEqual({
       MISTRAL_API_KEY: VALEUR_MISTRAL,
       GITHUB_TOKEN: VALEUR_GITHUB
@@ -319,11 +319,11 @@ describe('coffre à clés — import du poste', () => {
     )
   })
 
-  it('une clé retirée par l’utilisateur ne revient pas à l’import suivant ; la ressaisir la rend', () => {
+  it('une clé retirée par l’utilisateur ne revient pas à l’import suivant ; la ressaisir la rend', async () => {
     const coffre = coffreDeTest({ env: { MISTRAL_API_KEY: VALEUR_MISTRAL } })
-    coffre.importerDuPoste()
+    await coffre.importerDuPoste()
     expect(coffre.retirerCle('MISTRAL_API_KEY')).toBe(true)
-    expect(coffre.importerDuPoste()).toEqual({ ajoutees: 0, misesAJour: 0, ignorees: 1 })
+    expect(await coffre.importerDuPoste()).toEqual({ ajoutees: 0, misesAJour: 0, ignorees: 1 })
     expect(coffre.listerCles()).toEqual([])
     coffre.ajouterCle('MISTRAL_API_KEY', VALEUR_MISTRAL)
     expect(coffre.listerCles().map((c) => c.nom)).toEqual(['MISTRAL_API_KEY'])
@@ -552,11 +552,15 @@ describe('coffre à clés — mot de passe lié à un site', () => {
     expect(coffre.listerCles().map((c) => c.nom)).toEqual(['ANCIEN_PASSWORD'])
   })
 
-  it('l’import du poste n’écrase pas un mot de passe lié (origine utilisateur)', () => {
+  it('l’import du poste n’écrase pas un mot de passe lié (origine utilisateur)', async () => {
     const coffre = coffreDeTest({ env: { PORTAIL_PASSWORD: 'valeur-du-poste-0123' } })
     coffre.genererMotDePasse('PORTAIL_PASSWORD', SITE)
     const avant = valeurDe(coffre, 'PORTAIL_PASSWORD')
-    expect(coffre.importerDuPoste()).toMatchObject({ ajoutees: 0, misesAJour: 0, ignorees: 1 })
+    expect(await coffre.importerDuPoste()).toMatchObject({
+      ajoutees: 0,
+      misesAJour: 0,
+      ignorees: 1
+    })
     expect(valeurDe(coffre, 'PORTAIL_PASSWORD')).toBe(avant)
   })
 
