@@ -37,10 +37,19 @@ describe('TicketService.list — le filtre de recherche', () => {
     const deps = fixture()
     const service = new TicketService(deps)
 
-    await service.list({ source: DEFAULT_TICKET_SOURCE, titleContains: '  facture retour  ' })
+    await service.list({
+      source: DEFAULT_TICKET_SOURCE,
+      titleContains: '  facture retour  ',
+      assigneeContains: ' Lambert ',
+      assignedToMe: true
+    })
 
     expect(deps.registry.list).toHaveBeenCalledWith(
-      expect.objectContaining({ titleContains: 'facture retour' }),
+      expect.objectContaining({
+        titleContains: 'facture retour',
+        assigneeContains: 'Lambert',
+        assignedToMe: true
+      }),
       expect.anything()
     )
   })

@@ -290,6 +290,115 @@ describe('vue Tickets', () => {
     await act(async () => root.unmount())
   })
 
+  /** Le projet contient une fiche ANCIENNE (n° 7) absente de la page par défaut. */
+  const projetAvecFicheAncienne = () =>
+    vi.fn(
+      async (requete: {
+        assigneeContains?: string
+        assignedToMe?: boolean
+      }): Promise<TicketPage> => ({
+        items:
+          requete.assigneeContains || requete.assignedToMe
+            ? [{ ...item('7'), assignee: 'Zoé LAMBERT' }]
+            : [item('1'), item('2')],
+        hasMore: false
+      })
+    )
+  const idsAffiches = (container: HTMLElement): (string | null | undefined)[] =>
+    [...container.querySelectorAll('[data-testid="ticket-row"]')].map(
+      (row) => row.querySelector('.tickets-id')?.textContent
+    )
+
+  it('le filtre assigné interroge tout le projet, une seule fois par saisie', async () => {
+    vi.useFakeTimers()
+    try {
+      const listTickets = projetAvecFicheAncienne()
+      api({ listTickets })
+      const { root, container } = await render()
+      const filter = container.querySelector(
+        '[data-testid="tickets-assignee-filter"]'
+      ) as HTMLInputElement
+      const taper = (value: string): void => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
+          filter,
+          value
+        )
+        filter.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      await act(async () => taper('lam'))
+      // Sans accent : ce que le serveur accepte, le filtre local ne doit pas le masquer.
+      await act(async () => taper('zoe'))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500)
+      })
+      expect(listTickets).toHaveBeenCalledTimes(2)
+      expect(listTickets.mock.lastCall?.[0]).toMatchObject({ assigneeContains: 'zoe' })
+      expect(idsAffiches(container)).toEqual(['#7'])
+
+      await act(async () => taper(''))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500)
+      })
+      expect(idsAffiches(container)).toEqual(['#1', '#2'])
+      await act(async () => root.unmount())
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('« Mes tickets » affiche les fiches de l’utilisateur connecté, puis revient', async () => {
+    const listTickets = projetAvecFicheAncienne()
+    api({ listTickets })
+    const { root, container } = await render()
+    const mine = container.querySelector('[data-testid="tickets-mine"]') as HTMLButtonElement
+    expect(mine.textContent).toBe('Mes tickets')
+    await act(async () => mine.click())
+    expect(listTickets.mock.lastCall?.[0]).toMatchObject({ assignedToMe: true })
+    expect(mine.getAttribute('aria-pressed')).toBe('true')
+    expect(idsAffiches(container)).toEqual(['#7'])
+    await act(async () => mine.click())
+    expect(listTickets.mock.lastCall?.[0]).not.toHaveProperty('assignedToMe')
+    expect(idsAffiches(container)).toEqual(['#1', '#2'])
+    await act(async () => root.unmount())
+  })
+
+  it('« Mes tickets » en cours : ni fiches des autres, ni « aucun résultat » prématuré', async () => {
+    const pages = projetAvecFicheAncienne()
+    const attente = new Promise<TicketPage>(() => {})
+    api({
+      listTickets: vi.fn((requete: { assignedToMe?: boolean }) =>
+        requete.assignedToMe ? attente : pages(requete)
+      )
+    })
+    const { root, container } = await render()
+    await act(async () =>
+      (container.querySelector('[data-testid="tickets-mine"]') as HTMLButtonElement).click()
+    )
+    expect(idsAffiches(container)).toEqual([])
+    expect(container.querySelector('[data-testid="tickets-empty"]')).toBeNull()
+    expect(container.querySelector('.tickets-loading')).not.toBeNull()
+    await act(async () => root.unmount())
+  })
+
+  it('MODE AUTO : « Mes tickets » ne lance aucun run sur les fiches anciennes révélées', async () => {
+    localStorage.setItem('autowin:tickets-auto-mode', '1')
+    const orchestrate = vi.fn(async () => ({ ok: true }))
+    api({
+      listTickets: projetAvecFicheAncienne(),
+      roles: vi.fn(async () => ({ orchestrator: { provider: 'claude' } })),
+      conversationsCreate: vi.fn(async () => ({ id: 'conv-x' })),
+      orchestrate
+    })
+    const { root, container } = await render()
+    await act(async () => {
+      ;(container.querySelector('[data-testid="tickets-mine"]') as HTMLButtonElement).click()
+      for (let index = 0; index < 30; index += 1) await Promise.resolve()
+    })
+    expect(idsAffiches(container)).toEqual(['#7'])
+    expect(orchestrate).not.toHaveBeenCalled()
+    await act(async () => root.unmount())
+  })
+
   it('trie par défaut sur la mise à jour la plus récente', async () => {
     const listTickets = vi.fn(async () => ({
       items: [item('1'), { ...item('2'), updatedAt: '2026-07-23T18:00:00.000Z' }, item('3')],
@@ -966,7 +1075,9 @@ describe('vue Tickets — lots automatiques différés', () => {
     })
     const bulle = container.querySelector('[data-testid="ticket-open-conversation"]')
     expect(bulle?.className).not.toContain('is-prepared')
-    expect(localStorage.getItem('autowin:tickets-treatment-records')).not.toContain('conv-supprimee')
+    expect(localStorage.getItem('autowin:tickets-treatment-records')).not.toContain(
+      'conv-supprimee'
+    )
     await act(async () => root.unmount())
   })
 
@@ -1006,7 +1117,9 @@ describe('vue Tickets — lots automatiques différés', () => {
 
     expect(opened).not.toContain('conv-supprimee')
     expect(conversationsCreate).toHaveBeenCalledTimes(1)
-    expect(localStorage.getItem('autowin:tickets-treatment-records')).not.toContain('conv-supprimee')
+    expect(localStorage.getItem('autowin:tickets-treatment-records')).not.toContain(
+      'conv-supprimee'
+    )
     window.removeEventListener('autowin:open-conversation', listener)
     await act(async () => root.unmount())
   })
