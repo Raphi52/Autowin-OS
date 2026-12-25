@@ -1417,7 +1417,8 @@ export function cleanupAgentWorktree(
   }
 
   const quarantineRoot = join(this.worktreeRoot, '.quarantine')
-  const quarantinePath = join(quarantineRoot, `${agentId}__${randomUUID()}`)
+  // Nom court : le retrait passe à git `<copie>/.git`, refusé au-delà de 220 caractères sous Windows.
+  const quarantinePath = join(quarantineRoot, `${agentId}__${randomUUID().slice(0, 8)}`)
   mkdirSync(quarantineRoot, { recursive: true })
   try {
     renameSync(path, quarantinePath)

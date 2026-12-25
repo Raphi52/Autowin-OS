@@ -11,7 +11,13 @@
  * se lire sans connaître le vocabulaire du moteur.
  */
 import { describe, expect, it } from 'vitest'
-import { CLOSURE_UPSTREAM_REFUSAL, evaluateClosure } from './stopgate'
+import {
+  CLOSURE_UPSTREAM_REFUSAL,
+  MOTIF_AUCUN_VRAI_TEST,
+  arretDeLaReparation,
+  evaluateClosure
+} from './stopgate'
+import { vraiTestManquant } from '../orchestration/orchestrator-contrats'
 
 /** Aucun terme de mécanique interne ne doit survivre dans un message montré à l'utilisateur. */
 const JARGON = ['DoD', 'clôture', 'red', 'open', '!=', 'Statut "']
@@ -61,5 +67,63 @@ describe('motifs de refus — lisibles sans le vocabulaire du moteur', () => {
     for (const mot of JARGON) expect(motif).not.toContain(mot)
     expect(motif).toContain('1')
     expect(motif).toContain('0 = réussi')
+  })
+})
+
+describe('une modification relue mais jamais testée', () => {
+  const tache = 'Dans accueil.txt, remplace AVANT par APRES. Rien d’autre.'
+  const preuve = (
+    kind: 'mutation' | 'inspection' | 'verification',
+    command?: string,
+    ok = true
+  ) => ({
+    type: 'command_execution' as const,
+    status: 'completed' as const,
+    summary: command ?? 'accueil.txt',
+    kind,
+    ok,
+    ...(command ? { command } : { path: 'accueil.txt' })
+  })
+
+  it('le refus nomme le test absent et ce qui le lève, sans parler d’échec déclaré', () => {
+    const { blocked, reasons } = evaluateClosure({
+      status: 'green',
+      dod: [],
+      vraiTestManquant: vraiTestManquant(tache, [
+        preuve('mutation'),
+        preuve('inspection', 'git diff')
+      ])
+    })
+    expect(blocked).toBe(true)
+    expect(reasons).toEqual([MOTIF_AUCUN_VRAI_TEST])
+    expect(MOTIF_AUCUN_VRAI_TEST).toMatch(/Aucun vrai test .* après la modification/)
+    expect(MOTIF_AUCUN_VRAI_TEST).toContain('node --test')
+  })
+
+  it('un vrai test réussi le lève ; un test rouge, non ; sans modification, ce n’est pas le motif', () => {
+    const avec = (...p: ReturnType<typeof preuve>[]): boolean => vraiTestManquant(tache, p)
+    expect(avec(preuve('mutation'), preuve('verification', 'node --test a.test.mjs'))).toBe(false)
+    expect(avec(preuve('mutation'), preuve('verification', 'node --test a.test.mjs', false))).toBe(
+      true
+    )
+    expect(avec(preuve('inspection', 'git diff'))).toBe(false)
+  })
+
+  it('un échec réellement déclaré garde son message', () => {
+    expect(evaluateClosure({ status: 'red', dod: [] }).reasons).toEqual([CLOSURE_UPSTREAM_REFUSAL])
+  })
+
+  it('répété une fois, il laisse encore un passage : build sait le lever', () => {
+    const repete = (motif: string): string | undefined =>
+      arretDeLaReparation({
+        tentative: 1,
+        reparationsAccordees: 2,
+        plafondDur: 24,
+        motifsCourants: [motif],
+        motifsPrecedents: [motif],
+        refusIdentiquesConsecutifs: 1
+      })
+    expect(repete(MOTIF_AUCUN_VRAI_TEST)).toBeUndefined()
+    expect(repete(CLOSURE_UPSTREAM_REFUSAL)).toMatch(/hors de portée de build/)
   })
 })

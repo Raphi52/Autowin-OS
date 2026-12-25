@@ -90,6 +90,7 @@ import {
   costOfTrace,
   dernierJugeLitLeTexteFinal,
   evidenceSatisfiesTask,
+  vraiTestManquant,
   lireVerdictJuge,
   phaseDuLot,
   phasesApresBuildDeReparation,
@@ -2495,6 +2496,7 @@ async function controlerPreuves({
     etat: { travauxNonLivres }
   } = p
   const evidenceOk = evidenceSatisfiesTask(task, exec.executionEvidence)
+  const testManquant = vraiTestManquant(task, exec.executionEvidence)
   const hookOutcome = await orch.hooks.run('pre-green', {
     task,
     cwd: workCwd,
@@ -2523,11 +2525,17 @@ async function controlerPreuves({
     // bloquant forcait `red`, donc le refus s'ouvrait sur « Échec déjà déclaré » alors que le run
     // n'avait rien declare : seul le fix-gate bloquait, et il porte deja sa raison (meme defaut
     // que 11f829ad au gate final). Sans raison du hook, on garde `red` pour ne pas bloquer muet.
+    // Un test absent n'est pas un échec déclaré : il a son propre motif, qu'un passage de build lève.
+    // Les autres causes d'un `cloture.status` rouge restent bloquantes par leur case de `dod`.
     status:
-      (hookOutcome.blocked && hookOutcome.reasons.length === 0) ||
-      (jugementPlan === 'lot' && !evidenceOk)
+      hookOutcome.blocked && hookOutcome.reasons.length === 0
         ? 'red'
-        : cloture.status,
+        : testManquant
+          ? 'green'
+          : jugementPlan === 'lot' && !evidenceOk
+            ? 'red'
+            : cloture.status,
+    vraiTestManquant: testManquant,
     dod: cloture.dod.map((check) => ({ ...check, hasContent: true })),
     travauxNonLivres: [...travauxNonLivres]
   })

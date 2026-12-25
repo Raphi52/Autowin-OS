@@ -36,6 +36,8 @@ export interface ClosureState {
    * sinon la boucle de reparation ne pourrait jamais rendre la main.
    */
   travauxNonLivres?: string[]
+  /** Une modification a eu lieu, et aucune preuve ne vaut test (`vraiTestManquant`). */
+  vraiTestManquant?: boolean
 }
 
 /**
@@ -52,6 +54,18 @@ export interface ClosureState {
  */
 export const CLOSURE_UPSTREAM_REFUSAL =
   "Échec déjà déclaré : ce travail s'est lui-même terminé en échec, ce contrôle ne fait que le relayer."
+
+/**
+ * Le refus d'une modification dont aucune preuve ne vaut test (`evidenceSatisfiesTask`).
+ *
+ * Distinct de `CLOSURE_UPSTREAM_REFUSAL` : l'agent n'a déclaré aucun échec, et un passage de BUILD
+ * lève ce refus en lançant le test. Le motif nomme donc ce qui manque et ce qui est accepté, projet
+ * sans tests compris : faute de quoi l'agent fouillait le code d'Autowin pour le deviner.
+ */
+export const MOTIF_AUCUN_VRAI_TEST =
+  "Aucun vrai test n'a été lancé avec succès après la modification : la relire ou montrer un `git diff` ne suffit pas. " +
+  "Pour lever ce refus : lancer la commande de test du projet ou, s'il n'a pas de tests, un petit test temporaire " +
+  'écrit hors du projet, par `node --test <fichier>`.'
 
 /**
  * Faut-il ARRÊTER la boucle de réparation plutôt que de payer un passage de plus ?
@@ -490,6 +504,8 @@ export function evaluateClosure(state: ClosureState): ClosureEvaluation {
     // chercher au mauvais endroit — constaté sur un run où aucun test n'avait tourné.
     reasons.push(CLOSURE_UPSTREAM_REFUSAL)
   }
+
+  if (state.vraiTestManquant) reasons.push(MOTIF_AUCUN_VRAI_TEST)
 
   const uncheckedContentItems = state.dod.filter((item) => item.hasContent && !item.checked)
   if (uncheckedContentItems.length > 0) {

@@ -356,19 +356,43 @@ export function finalizeSansSecours(
   // Le merge potentiellement conflictuel s'exécute dans une copie éphémère appartenant à Autowin.
   // Le workspace utilisateur n'est publié que par fast-forward : il n'y a donc jamais de
   // MERGE_HEAD Autowin à attribuer puis à annuler dans la base.
-  const integrationPath = join(this.worktreeRoot, `integration__${agentId}__${randomUUID()}`)
-  const integrationAdd = this.tryGitFn(
-    this.baseRepo,
-    ['-c', 'core.longpaths=true', 'worktree', 'add', '--detach', integrationPath, baseSha],
-    POSE_DE_COPIE
+  //
+  // `worktree add` peuple la copie en passant à git un `GIT_DIR` = `<copie>/.git`, que git pour Windows
+  // refuse au-delà de 220 caractères (« '$GIT_DIR' too big »), `core.longpaths` compris : un travail
+  // validé restait dehors dès que les données de l'app étaient rangées profond. Le nom est donc court,
+  // et la copie est peuplée depuis son propre dossier, où ce plafond ne s'applique pas.
+  const integrationPath = join(
+    this.worktreeRoot,
+    `integration__${agentId}__${randomUUID().slice(0, 8)}`
   )
-  if (integrationAdd.code !== 0) {
+  const integrationAdd = this.tryGitFn(this.baseRepo, [
+    '-c',
+    'core.longpaths=true',
+    'worktree',
+    'add',
+    '--no-checkout',
+    '--detach',
+    integrationPath,
+    baseSha
+  ])
+  const integrationPrete =
+    integrationAdd.code !== 0
+      ? integrationAdd
+      : this.tryGitFn(
+          integrationPath,
+          ['-c', 'core.longpaths=true', 'read-tree', '-m', '-u', 'HEAD'],
+          POSE_DE_COPIE
+        )
+  if (integrationPrete.code !== 0) {
+    if (integrationAdd.code === 0) {
+      this.cleanupWorktree(integrationPath, true, { raison: 'copie d’intégration non peuplée' })
+    }
     return {
       outcome: 'blocked',
       agentId,
       files: agentFiles,
       reason: 'merge-failed',
-      detail: causeGit(integrationAdd) || undefined
+      detail: causeGit(integrationPrete) || undefined
     }
   }
   let integrationResult: FinalizeResult

@@ -1394,6 +1394,17 @@ export function evidenceSatisfiesTask(task: string, evidence: ExecutionEvidence[
   return successful.some((item) => !mutationSet.has(item) && isStateOracle(item.command))
 }
 
+/**
+ * Le refus d'`evidenceSatisfiesTask` tient-il au SEUL test absent ? Vrai quand une modification a bien
+ * eu lieu : le motif affiché peut alors nommer ce qui manque, au lieu d'un échec que personne n'a déclaré.
+ */
+export function vraiTestManquant(task: string, evidence: ExecutionEvidence[] = []): boolean {
+  return (
+    !evidenceSatisfiesTask(task, evidence) &&
+    evidence.some((item) => item.ok && item.kind === 'mutation')
+  )
+}
+
 export function gitTargets(command: string | undefined): string[] {
   if (!command) return []
   const matches = command.matchAll(/\bgit(?:\.exe)?\s+-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))/gi)

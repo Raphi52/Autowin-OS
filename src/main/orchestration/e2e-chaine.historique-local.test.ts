@@ -32,8 +32,12 @@ vi.mock('../ipc/ipc-senders', () => ({ assertTrustedRendererSender: vi.fn() }))
 
 import { AppCommandBus } from '../commands/commands'
 import { dossierDeTravailDuTour } from '../conversations/bascule-dossier-conversation'
+import { MOTIF_AUCUN_VRAI_TEST } from '../gates/stopgate'
 import { registerOrchestrateIpc } from '../ipc/chat-orchestrate'
 import { registerHistoriqueLocalIpc } from '../ipc/historique-local'
+import { controleurCommunDUnArbre } from '../store/controle-de-la-fusion-du-run'
+import { typeurTsc } from '../verify/typage-avant-publication'
+import type { OrchestrationResult } from './orchestrator-contrats'
 import {
   creerDepotJetable,
   demonterOs,
@@ -48,18 +52,25 @@ class ProviderQuiEcrit implements ProviderAdapter {
   readonly id = 'e2e-historique-local'
   readonly supportsExecution = true
   readonly dossiers: string[] = []
+  /** Ce que l'agent a reçu aux passages de réparation : il y lit le motif du refus. */
+  readonly demandes: string[] = []
+  /** `relecture` : aucun vrai test au premier passage, un `node --test` au suivant. */
+  constructor(private readonly premierPassage: 'test' | 'relecture' = 'test') {}
   async auth(): Promise<boolean> {
     return true
   }
   // eslint-disable-next-line require-yield
   async *send(
-    _messages: Message[],
+    messages: Message[],
     options: SendOptions = {}
   ): AsyncGenerator<StreamChunk, SendResult, void> {
     const base = { provider: this.id, systemInjected: false, text: 'VALIDE' }
     if (!options.execution) return base
     this.dossiers.push(options.execution.cwd)
     writeFileSync(join(options.execution.cwd, CIBLE), 'APRES\n', 'utf8')
+    const demande = messages.map((m) => m.content).join('\n')
+    if (demande.includes('[RÉPARATION')) this.demandes.push(demande)
+    const relectureSeule = this.premierPassage === 'relecture' && this.demandes.length === 0
     const commun = { status: 'completed' as const, ok: true, summary: CIBLE }
     return {
       ...base,
@@ -68,8 +79,8 @@ class ProviderQuiEcrit implements ProviderAdapter {
         {
           ...commun,
           type: 'command_execution',
-          kind: 'verification',
-          command: 'verifier cible.txt',
+          kind: relectureSeule ? 'inspection' : 'verification',
+          command: relectureSeule ? 'git diff' : 'node --test cible.test.mjs',
           exitCode: 0
         }
       ]
@@ -90,18 +101,20 @@ describe('e2e — un clic dans un dossier sans git, et l’agent démarre', () =
   })
 
   it.each([
-    { cas: 'le dossier du fil', principal: false },
-    { cas: 'le dossier principal de l’app', principal: true }
-  ])(
+    { cas: 'le dossier du fil', principal: false, premierPassage: 'test' },
+    { cas: 'le dossier principal de l’app', principal: true, premierPassage: 'test' },
+    // Vécu le 25/12/2026 : une retouche relue mais jamais testée, puis un vrai test au passage suivant.
+    { cas: 'relecture seule, puis node --test', principal: false, premierPassage: 'relecture' }
+  ] as const)(
     '$cas : refusé, puis créé et lancé sans redémarrer, travail entré, aucun distant',
-    async ({ principal }) => {
+    async ({ principal, premierPassage }) => {
       jetable = creerDepotJetable('autre.txt', 'x\n')
       const neuf = join(jetable.racine, 'Dossier neuf')
       mkdirSync(neuf)
       writeFileSync(join(neuf, CIBLE), 'AVANT\n', 'utf8')
       const git = (...args: string[]): string =>
         execFileSync('git', args, { cwd: neuf, encoding: 'utf8' }).trim()
-      const provider = new ProviderQuiEcrit()
+      const provider = new ProviderQuiEcrit(premierPassage)
       const os = await monterOsReel(principal ? neuf : jetable.depot, provider)
       osCourant = os
       os.setAutoClose(true)
@@ -114,6 +127,13 @@ describe('e2e — un clic dans un dossier sans git, et l’agent démarre', () =
       // La demande de la personne, dans son fil : sans elle, aucune clôture n'est tentée.
       os.conversations.append(fil.id, { role: 'user', content: TACHE })
       const bus = new AppCommandBus(os, () => undefined)
+      // Comme dans l'app (`index.ts`) : la fusion est typée et testée avant d'entrer dans le dossier.
+      os.brancherLeControleDeFusion(
+        controleurCommunDUnArbre({
+          typer: typeurTsc(process.execPath),
+          verifier: (racine, fichiers) => bus.verifierAvantPublication(racine, fichiers)
+        })
+      )
       registerHistoriqueLocalIpc({ os })
       registerOrchestrateIpc({
         broadcast: vi.fn(),
@@ -140,6 +160,14 @@ describe('e2e — un clic dans un dossier sans git, et l’agent démarre', () =
       expect(lance.error).toBeUndefined()
       expect(lance).toMatchObject({ ok: true, result: { valid: true, gateBlocked: false } })
       expect(provider.dossiers.length).toBeGreaterThan(0)
+      const etapes = (lance.result as OrchestrationResult).trace.map((e) => e.detail ?? '')
+      const refusDuControle = etapes.filter((d) => d.startsWith('Arrêté au contrôle final'))
+      if (premierPassage === 'relecture') {
+        // Un seul refus, qui nomme le test absent, et l'agent le reçoit pour le lever.
+        expect(refusDuControle).toEqual([`Arrêté au contrôle final : ${MOTIF_AUCUN_VRAI_TEST}`])
+        expect(etapes.filter((d) => /^Réparation \d/.test(d))).toHaveLength(1)
+        expect(provider.demandes.at(-1)).toContain(MOTIF_AUCUN_VRAI_TEST)
+      } else expect(refusDuControle).toEqual([])
       // L'agent a travaillé dans SA copie, puis son travail est entré dans la branche locale.
       expect(provider.dossiers.every((d) => d.toLowerCase() !== neuf.toLowerCase())).toBe(true)
       // `trim` : git rend les fins de ligne du poste.

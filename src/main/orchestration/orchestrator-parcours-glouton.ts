@@ -36,6 +36,7 @@ import {
   conclureLot,
   costOfTrace,
   evidenceSatisfiesTask,
+  vraiTestManquant,
   lireVerdictJuge,
   porterVersPhaseSuivante,
   workspaceIsolationNotice
@@ -157,6 +158,7 @@ export async function greedyJudgeAndGate(
   // locaux falsifiables passent AVANT le juge payant. S'ils réfutent le livrable, aucun appel
   // modèle ne peut rendre cette tentative verte.
   const evidenceOk = evidenceSatisfiesTask(task, evidence)
+  const testManquant = vraiTestManquant(task, evidence)
   const hookOutcome = await this.hooks.run('pre-green', {
     task,
     cwd: workCwd,
@@ -173,8 +175,12 @@ export async function greedyJudgeAndGate(
     // un hook bloquant AVEC sa raison forcait `red`, donc « Échec déjà déclaré » alors que rien ne
     // l'etait. Test orchestrator.greedy rouge avant / vert apres. Sans raison du hook : `red` garde.
     status:
-      evidenceOk && !(hookOutcome.blocked && hookOutcome.reasons.length === 0) ? 'green' : 'red',
-    dod: [{ checked: evidenceOk, hasContent: true }],
+      (evidenceOk || testManquant) && !(hookOutcome.blocked && hookOutcome.reasons.length === 0)
+        ? 'green'
+        : 'red',
+    // Un test absent a son propre motif : la case sans libellé n'y ajouterait qu'un « 1 point(s) » muet.
+    dod: [{ checked: evidenceOk || testManquant, hasContent: true }],
+    vraiTestManquant: testManquant,
     // Sans juge, ce contrôle est le dernier qui puisse refuser une sous-tâche omise.
     travauxNonLivres: jugementPlan === 'lot' ? travauxNonLivres : undefined
   })
