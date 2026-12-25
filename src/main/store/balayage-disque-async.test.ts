@@ -148,15 +148,21 @@ describe('balayage asynchrone : le retrait disque rend la main à la boucle', ()
  * la copie, `--git-common-dir` sur la base) passaient par `tryGitFn`, donc par `execFileSync`.
  *
  * Ce test mesure le BATTEMENT de la boucle : un minuteur de 5 ms note le plus long silence entre deux
- * battements pendant le balayage. Git est simulé à 400 ms par sonde : en synchrone, il bloque le fil
+ * battements pendant le balayage. En synchrone, la sonde git simulée bloque le fil 2 s
  * (attente active) ; en asynchrone, il attend sur un minuteur, comme `execFile`. L'entrée qui ferait
  * échouer ce test si la correction était fausse : une copie de plus de 3 h dont la sonde
- * d'appartenance prend 400 ms. Une seule des deux sondes laissée sur `tryGitFn` (celle de la copie
- * OU celle de la base) rend un silence d'au moins 400 ms.
+ * d'appartenance est lente. Une seule des deux sondes laissée sur `tryGitFn` (celle de la copie
+ * OU celle de la base) rend un silence d'au moins 2 s.
  */
 describe('balayage asynchrone : le contrôle d’appartenance ne fige pas la boucle', () => {
-  const GIT_LENT_MS = 400
-  const SILENCE_TOLERE_MS = 150
+  /**
+   * Un poste chargé suspend le processus de test : 234 ms de silence mesurés sans aucune sonde synchrone,
+   * et l'envoi d'un travail sain refusé après 35 min de contrôle. La sonde fautive bloque donc 2 s, loin
+   * au-dessus du bruit, et le seuil se tient à mi-chemin. La sonde saine, elle, n'a pas besoin d'être lente.
+   */
+  const SONDE_BLOQUANTE_MS = 2_000
+  const SONDE_ASYNCHRONE_MS = 50
+  const SILENCE_TOLERE_MS = 1_000
   const JOUR_MS = 24 * 60 * 60 * 1_000
 
   const attendreEnBloquant = (ms: number): void => {
@@ -187,7 +193,7 @@ describe('balayage asynchrone : le contrôle d’appartenance ne fige pas la bou
     }
   }
 
-  it('trois vieilles copies, sonde git de 400 ms : la boucle bat pendant tout le balayage', async () => {
+  it('trois vieilles copies, sonde git lente : la boucle bat pendant tout le balayage', async () => {
     const base = mkdtempSync(join(tmpdir(), 'autowin-appartenance-base-'))
     const racine = mkdtempSync(join(tmpdir(), 'autowin-appartenance-copies-'))
     roots.push(base, racine)
@@ -219,14 +225,14 @@ describe('balayage asynchrone : le contrôle d’appartenance ne fige pas la bou
       tryGitFn: (dir, args) => {
         if (estSonde(args)) {
           sondesSynchrones.push(dir)
-          attendreEnBloquant(GIT_LENT_MS)
+          attendreEnBloquant(SONDE_BLOQUANTE_MS)
         }
         return repondre(dir, args)
       },
       tryGitAsyncFn: async (dir, args) => {
         if (estSonde(args)) {
           sondesAsynchrones.push(dir)
-          await new Promise<void>((fin) => setTimeout(fin, GIT_LENT_MS))
+          await new Promise<void>((fin) => setTimeout(fin, SONDE_ASYNCHRONE_MS))
         }
         return repondre(dir, args)
       }
@@ -308,7 +314,7 @@ describe('balayage asynchrone : le contrôle d’appartenance ne fige pas la bou
         noter('sync', dir, args)
         if (estSonde(args)) {
           sondesSynchrones.push(dir)
-          attendreEnBloquant(GIT_LENT_MS)
+          attendreEnBloquant(SONDE_BLOQUANTE_MS)
         }
         return repondre(dir, args)
       },
@@ -321,7 +327,7 @@ describe('balayage asynchrone : le contrôle d’appartenance ne fige pas la bou
           mkdirSync(baux, { recursive: true })
           writeFileSync(join(baux, 'spawn-pending-1'), String(maintenant()))
         }
-        if (estSonde(args)) await new Promise<void>((fin) => setTimeout(fin, GIT_LENT_MS))
+        if (estSonde(args)) await new Promise<void>((fin) => setTimeout(fin, SONDE_ASYNCHRONE_MS))
         return repondre(dir, args)
       }
     })

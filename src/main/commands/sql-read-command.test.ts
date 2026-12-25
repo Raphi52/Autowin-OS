@@ -113,6 +113,8 @@ function lancer(
     catalog: CATALOGUE,
     outputFile: fichier,
     outputPath: 'T:\\sortie.json',
+    // Un seul fils simulé : la lecture du schéma après un nom refusé ne doit pas en lancer un second.
+    lireSchema: async () => [],
     ...extra
   })
   child.emit('close', code)

@@ -35,17 +35,21 @@ const LIBELLES_OPERATION: Record<WorktreeOperationRequest['operation'], string> 
   readConflictDiff: 'lecture du conflit'
 }
 
+/** Vingt minutes : au-delà, même une copie qui avance retient trop longtemps celui qui l'attend. */
+export const PLAFOND_AVEC_PROGRES_MS = 20 * 60_000
+
 // fix-ok: cause mesurée — le délai ne portait pas le nom de l'opération (test rouge : « Opération worktree interrompue après 20 ms », sans libellé) ; la requête est connue dans run() mais n'était pas passée à l'erreur.
 class WorktreeOperationTimeoutError extends Error {
   constructor(
     readonly timeoutMs: number,
     readonly operation: WorktreeOperationRequest['operation'],
     etape: string,
-    chronologie: string
+    chronologie: string,
+    sansProgres = ''
   ) {
     // fix-ok: cause mesurée — le message ne datait ni le départ de l'opération ni le verdict : un refus ne se datait que par déduction (heure du refus moins le budget). Rejeu réel : « depuis 0,8 s » mesuré au verdict, aucune heure de départ (rejeu-base.txt).
     super(
-      `Opération worktree interrompue après ${timeoutMs} ms (${LIBELLES_OPERATION[operation]}) — ${etape} ; ${chronologie}`
+      `Opération worktree interrompue après ${timeoutMs} ms${sansProgres} (${LIBELLES_OPERATION[operation]}) — ${etape} ; ${chronologie}`
     )
     this.name = 'WorktreeOperationTimeoutError'
   }
@@ -98,6 +102,11 @@ export class WorktreeOperationClient {
    * `timeoutMs` par appel : une opération qui enchaîne plusieurs commandes git (ou qui balaie
    * plusieurs copies) n'a pas le budget d'UNE commande. Le défaut de ce client est 180 s ; le
    * gestionnaire le passe à 182 s (`GIT_COMMAND_TIMEOUT_MS + 2_000`, worktree-manager.ts).
+   *
+   * `progression` : une mesure de ce qui avance (fichiers posés). Avec elle, le délai devient « sans
+   * progrès pendant `timeoutMs` », borné par `plafondMs`. Du 18 au 25/12/2026, neuf travaux sont morts à
+   * 182 s pendant que git posait leur copie sur un disque saturé ; leur relance en ajoutait une autre,
+   * et la première tournait encore.
    */
   run<T>(
     request: WorktreeOperationRequest,
@@ -105,7 +114,11 @@ export class WorktreeOperationClient {
       onPrepared?: (agentSha: string, baseSha: string) => void
       onIntegrated?: (integratedSha: string, agentSha: string, baseSha: string) => void
     } = {},
-    options: { timeoutMs?: number } = {}
+    options: {
+      timeoutMs?: number
+      progression?: () => Promise<number>
+      plafondMs?: number
+    } = {}
   ): Promise<T> {
     const timeoutMs = options.timeoutMs ?? this.timeoutMs
     const worker = this.workerFactory()
@@ -131,7 +144,20 @@ export class WorktreeOperationClient {
       // reçu avant elle. Un fil principal tenu reçoit la réponse en retard, sans que le travail le soit.
       // Heure d’appel de `run()` : le worker part après, son démarrage n’est pas mesuré ici.
       const heureAppel = Date.now()
-      const echeance = heureAppel + timeoutMs
+      const { progression } = options
+      const echeance =
+        heureAppel + (progression ? (options.plafondMs ?? PLAFOND_AVEC_PROGRES_MS) : timeoutMs)
+      let commandesFinies = 0
+      let dernierProgres = '0:0'
+      /** Le délai est échu : l'opération a-t-elle avancé depuis le dernier contrôle ? */
+      const prolongerSiElleAvance = async (mesurer: () => Promise<number>): Promise<void> => {
+        const fichiers = await mesurer().catch(() => undefined)
+        if (settled) return
+        const progres = `${commandesFinies}:${fichiers ?? dernierProgres.split(':')[1]}`
+        if (progres === dernierProgres || Date.now() >= echeance) return verdictDuDelai()
+        dernierProgres = progres
+        armer(Math.min(timeoutMs, echeance - Date.now()))
+      }
       const verdictDuDelai = (): void => {
         if (settled) return
         const maintenant = Date.now()
@@ -142,13 +168,26 @@ export class WorktreeOperationClient {
         // fix-ok: cause mesurée — le libellé « démarrée à » donnait pour départ l'heure d'appel de run(), que le worker ne mesure pas (test rouge : « expected 'Opération worktree interrompue après …' to match /heure d’appel …/ » avant le libellé, vert après).
         const chronologie = `heure d’appel ${new Date(heureAppel).toISOString()} ; verdict à ${new Date(maintenant).toISOString()} (retard du verdict : ${retard} ms)`
         finish({
-          error: new WorktreeOperationTimeoutError(timeoutMs, request.operation, etape, chronologie)
+          error: new WorktreeOperationTimeoutError(
+            progression ? maintenant - heureAppel : timeoutMs,
+            request.operation,
+            etape,
+            chronologie,
+            progression && maintenant < echeance ? `, dont ${timeoutMs} ms sans progrès` : ''
+          )
         })
       }
-      const timer = setTimeout(() => {
-        setImmediate(verdictDuDelai)
-      }, timeoutMs)
-      ;(timer as ReturnType<typeof setTimeout> & { unref?: () => void }).unref?.()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const armer = (ms: number): void => {
+        timer = setTimeout(() => {
+          setImmediate(() => {
+            if (progression) void prolongerSiElleAvance(progression)
+            else verdictDuDelai()
+          })
+        }, ms)
+        ;(timer as ReturnType<typeof setTimeout> & { unref?: () => void }).unref?.()
+      }
+      armer(timeoutMs)
 
       worker.on('message', (message) => {
         // Un signal d'étape n'est PAS un résultat : il ne termine jamais l'opération.
@@ -157,6 +196,7 @@ export class WorktreeOperationClient {
             commandesEnCours.set(message.id, { commande: message.commande, ms: message.ms })
           } else {
             commandesEnCours.delete(message.id)
+            commandesFinies += 1
             derniereCommande = { commande: message.commande, code: message.code }
           }
           return

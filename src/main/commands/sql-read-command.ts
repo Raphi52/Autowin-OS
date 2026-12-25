@@ -26,6 +26,12 @@ import {
 import { runSqlcmdJson } from '../prod/sqlcmd-runner'
 import type { PorteProd } from '../prod/prod-gate'
 import type { GuichetProd } from '../prod/prod-guichet'
+import {
+  aideSurLesNoms,
+  nomsInvalides,
+  requeteDuSchema,
+  type LigneDeSchema
+} from './sql-noms-proches'
 
 /** Assez pour constater une spécificité, trop peu pour aspirer une table. */
 const DEFAULT_MAX_ROWS = 200
@@ -63,6 +69,8 @@ export interface SqlReadCommandDeps extends CatalogDeps {
    * part tel quel (c'est le comportement des tests et des appels non interactifs).
    */
   guichetProd?: GuichetProd
+  /** Lit le schéma après un nom refusé. Injectable pour les tests ; par défaut, la même base par sqlcmd. */
+  lireSchema?: (query: string) => Promise<LigneDeSchema[]>
 }
 
 /**
@@ -110,6 +118,24 @@ function explainSqlError(detail: string, ciblesConnues?: string): string {
   return detail
 }
 
+/**
+ * Le refus d'un nom deviné, complété des vrais noms (cf. `sql-noms-proches.ts`). La lecture du schéma
+ * vise la base que la décision vient d'admettre : aucun accès de plus. Elle ne remplace jamais le refus :
+ * si elle échoue, il repart tel quel.
+ */
+async function avecLesVraisNoms(
+  reason: string,
+  query: string,
+  lireSchema: NonNullable<SqlReadCommandDeps['lireSchema']>
+): Promise<string> {
+  const noms = nomsInvalides(reason)
+  const schema = requeteDuSchema(noms, query)
+  if (!schema) return reason
+  const lignes = await lireSchema(schema).catch(() => undefined)
+  const aide = lignes ? aideSurLesNoms(noms, lignes) : ''
+  return aide ? `${reason} — ${aide}` : reason
+}
+
 export async function runSqlRead(
   args: SqlReadArgs,
   deps: SqlReadCommandDeps = {}
@@ -153,7 +179,7 @@ export async function runSqlRead(
         nom: decision.database,
         serveur: decision.server,
         operation: 'sql-read',
-      ...(deps.conversationId ? { conversationId: deps.conversationId } : {}),
+        ...(deps.conversationId ? { conversationId: deps.conversationId } : {}),
         ...(reponse.type === 'jeton' ? { jeton: reponse.valeur } : { confirme: true })
       })
       if (!reprise.autorise) return { ok: false, reason: reprise.motif }
@@ -174,14 +200,23 @@ export async function runSqlRead(
     server: decision.server,
     inclureServeurs: true
   })
-  const resultat = await runSqlcmdJson(
-    decision.server,
-    decision.database,
-    batch,
-    { ...deps, conteneur },
-    (detail) => explainSqlError(detail, ciblesConnues)
-  )
-  if (!resultat.ok) return { ok: false, reason: resultat.reason }
+  const lire = (lot: string): ReturnType<typeof runSqlcmdJson> =>
+    runSqlcmdJson(decision.server, decision.database, lot, { ...deps, conteneur }, (detail) =>
+      explainSqlError(detail, ciblesConnues)
+    )
+  const resultat = await lire(batch)
+  if (!resultat.ok) {
+    const lireSchema =
+      deps.lireSchema ??
+      (async (schema: string): Promise<LigneDeSchema[]> => {
+        const r = await lire(buildReadOnlyBatch(schema, MAX_ROWS_CAP))
+        return r.ok ? (r.rows as unknown as LigneDeSchema[]) : []
+      })
+    return {
+      ok: false,
+      reason: await avecLesVraisNoms(resultat.reason, decision.query, lireSchema)
+    }
+  }
 
   if (resultat.rows.length === 0) {
     return {

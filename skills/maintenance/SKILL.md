@@ -29,6 +29,7 @@ décision. Un bulletin qui répète celui d'hier sans rien de neuf est un échec
    constat (axe bugs), jamais un axe sauté en silence.
    | Axe | Sonde première | Ce qu'on garde |
    |---|---|---|
+   | **Temps perdu** | `node scripts/temps-perdu.mjs --jours 7` (une à deux minutes) | les 3 causes les plus chères, et toute cause dont le nombre de fois a **doublé** sur les 7 jours d'avant : c'est une perte neuve, ou un correctif qui ne tient pas |
    | **Ratés de la veille** | `node scripts/kaizen-veille.mjs --depuis <jour qui suit le dernier bulletin>` (hier par défaut : un week-end ou un jour app fermée reste couvert), puis `retrospective` sur les 3 fils en tête | les **causes de refus qui reviennent** (≥ 2 fils), les recadrages de l'utilisateur cités mot pour mot, les **gestes répétés** (même texte tapé ≥ 5 fois en 7 jours : un outil à créer pour l'en dispenser), et pour chaque cause son artefact `fichier:ligne` trouvé dans la rétrospective |
    | **Bugs** | `get_state` (runs bloqués/rouges, alertes Task Manager), `verify type:typecheck`, `verify type:lint`, `.autowin-data/*/causal-trace/*.jsonl` des dernières 24 h (refus, erreurs) | un défaut REPRODUIT ou une trace citée `fichier:ligne` |
    | **Lenteurs / coûts** | `npm run scout:rendement -- --top 5` | conversations des 24 h au gaspillage ≥ 2× la médiane, avec la cause (vocabulaire de la skill `rendement`) |

@@ -20,6 +20,7 @@ import {
   argsDeRetraitDeCopie,
   DETAIL_POINT_DE_REPRISE_VIVANT,
   OptionsDeRetrait,
+  POSE_DE_COPIE,
   RAISON_NON_NOMMEE,
   copieGardeeParUnPointDeReprise,
   tracerRepliDeLancement,
@@ -300,15 +301,11 @@ export function acquire(
     throw new Error('La révision capturée du bureau n’est plus disponible.')
   }
   mkdirSync(this.worktreeRoot, { recursive: true })
-  this.git(this.baseRepo, [
-    '-c',
-    'core.longpaths=true',
-    'worktree',
-    'add',
-    '--detach',
-    path,
-    startRevision
-  ])
+  this.git(
+    this.baseRepo,
+    ['-c', 'core.longpaths=true', 'worktree', 'add', '--detach', path, startRevision],
+    POSE_DE_COPIE
+  )
   if (context && this.git(path, ['rev-parse', 'HEAD']) !== startRevision) {
     this.cleanupWorktree(path, true, {
       raison: 'copie créée non conforme',

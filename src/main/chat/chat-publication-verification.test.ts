@@ -366,6 +366,8 @@ describe('vérification avant publication — le vrai runner, dans un vrai dép�
     expect(verdict.statut).toBe('echec')
     if (verdict.statut !== 'echec') return
     expect(verdict.testsEnEchec).toEqual(['lecteur.test.ts'])
+    // Le contrôle à blanc et la réparation ne lisent que cette phrase.
+    expect(verdict.detail).toContain('lecteur.test.ts')
   })
 
   it('un runner mort sans rapport n’est pas un test rouge : non vérifié, avec ce qu’il a écrit', async () => {

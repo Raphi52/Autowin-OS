@@ -5,7 +5,10 @@ import type { EntreeBalayage } from './balayage-retention'
 import { appendFileSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { appendFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import type { WorktreeOperationWorkerLike } from './worktree-operation-client'
+import {
+  PLAFOND_AVEC_PROGRES_MS,
+  type WorktreeOperationWorkerLike
+} from './worktree-operation-client'
 import { LIGNES } from './worktree-manager-empreintes'
 import { agentIdDeCopieHeritee, agentIdDeCopieNeuve } from '../copies/chemins-de-copies'
 
@@ -20,6 +23,16 @@ export const COPIE_DE_VERIFICATION = /^command-verify-/
 /** Un SHA git tel que `rev-parse` le rend : c'est ce qu'on accepte comme adresse de travail. */
 export const HEX_SHA = /^[0-9a-f]{7,40}$/i
 export const GIT_COMMAND_TIMEOUT_MS = Number(process.env.AUTOWIN_GIT_TIMEOUT_MS ?? 180_000)
+
+/**
+ * Délai de la SEULE commande qui pose une copie sur le disque (`git worktree add`).
+ *
+ * Elle écrit des milliers de fichiers : sur un disque saturé, elle dépasse les 180 s d'une commande git
+ * en avançant normalement. Un travail fini de 93 minutes a été refusé ainsi, sa copie d'intégration coupée
+ * à « Updating files: 6% ». Celui qui l'attend surveille son avance (`WorktreeOperationClient.run`) et
+ * l'arrête s'il n'y en a plus ; ici ne reste que le même plafond.
+ */
+export const POSE_DE_COPIE = { timeoutMs: PLAFOND_AVEC_PROGRES_MS } as const
 
 /**
  * Budget du `git fetch` d'origine au lancement, distinct du délai d'une commande git.
@@ -159,7 +172,7 @@ export function shellQuote(value: string): string {
 
 /** Exécuteur git injectable (tests) : renvoie stdout ; jette avec {status, stdout, stderr} si échec. */
 export interface GitRunner {
-  (repo: string, args: string[]): string
+  (repo: string, args: string[], options?: { timeoutMs?: number }): string
 }
 
 // fix-ok: cause mesurée — aucune commande git du worker n'était signalée au fil principal (test rouge : observerGit absent, 4 échecs sur 4 dans worktree-manager-outils.etapes-git.test.ts) ; sans ce signal, un délai ne peut pas dire ce qui attendait.
@@ -195,7 +208,7 @@ export function libelleCommandeGit(args: string[]): string {
   return `git ${sansOption.slice(0, 4).join(' ')}`.slice(0, 120)
 }
 
-export const defaultGit: GitRunner = (repo, args) => {
+export const defaultGit: GitRunner = (repo, args, options = {}) => {
   const commande = libelleCommandeGit(args)
   const id = ++prochainIdGit
   observateurGit?.({ phase: 'debut', id, commande, ms: Date.now() })
@@ -205,7 +218,7 @@ export const defaultGit: GitRunner = (repo, args) => {
       cwd: repo,
       encoding: 'utf8',
       windowsHide: true,
-      timeout: GIT_COMMAND_TIMEOUT_MS,
+      timeout: options.timeoutMs ?? GIT_COMMAND_TIMEOUT_MS,
       stdio: ['ignore', 'pipe', 'pipe']
     })
   } catch (err) {

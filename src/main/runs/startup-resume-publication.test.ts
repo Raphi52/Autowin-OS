@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { WorktreeAgentActivity } from '../../shared/worktree-activity-model'
-import { publishedWorktreeProofForResume } from './startup-resume-publication'
+import { publishedWorktreeProofForResume, repriseSansObjet } from './startup-resume-publication'
 
 function activity(
   publication: WorktreeAgentActivity['publication'],
@@ -17,6 +17,34 @@ function activity(
     publishedSha: 'a'.repeat(40)
   }
 }
+
+describe('reprise au démarrage - un travail déjà rendu dont la copie est rangée', () => {
+  const copie = { ...activity('blocked'), worktreePath: 'D:/copies/run-published' }
+  const sansObjet = (
+    statut: Parameters<typeof repriseSansObjet>[1],
+    copies = [copie],
+    existe = false
+  ): boolean => repriseSansObjet('run-published', statut, copies, () => existe)
+
+  it.each(['completed', 'failed'] as const)('ne rouvre pas un tour %s', (statut) => {
+    expect(sansObjet(statut)).toBe(true)
+  })
+
+  it('reprend tant que la copie est là : son travail attend peut-être d’entrer', () => {
+    expect(sansObjet('completed', [copie], true)).toBe(false)
+  })
+
+  it.each(['streaming', 'interrupted', undefined] as const)(
+    'laisse dire l’échec d’un tour coupé avant sa fin (%s)',
+    (statut) => {
+      expect(sansObjet(statut)).toBe(false)
+    }
+  )
+
+  it('ne conclut rien sans fiche de copie', () => {
+    expect(sansObjet('completed', [])).toBe(false)
+  })
+})
 
 describe('reprise au demarrage - preuve de publication worktree', () => {
   it.each(['complete', 'published', 'cleanup-pending', 'held'] as const)(
