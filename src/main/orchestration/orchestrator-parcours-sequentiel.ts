@@ -3626,7 +3626,18 @@ function resultatDuParcours(
     // Le verdict SORT du run : sans ce champ il mourait dans `lastJudgeText` et n'atteignait
     // jamais le RUN.md, donc jamais la mémoire inter-runs.
     ...(lastJudgeText.trim() ? { judgeText: lastJudgeText.trim() } : {}),
-    ...(lastJudgeText.trim() && dernierVerdictLu ? { verdictDuJuge: dernierVerdictLu } : {}),
+    ...(lastJudgeText.trim() && dernierVerdictLu
+      ? {
+          verdictDuJuge: {
+            ...dernierVerdictLu,
+            // Le vote compte une remarque mineure comme un refus. Sans ce repère, le chat annonçait
+            // « refusée » sous un VALIDE livré. Un DEFAUT écrit par le juge reste dit « refusée ».
+            ...(reservesDuJuge.length > 0 && lireVerdictJuge(lastJudgeText)
+              ? { avecReserves: true as const }
+              : {})
+          }
+        }
+      : {}),
     ...(valid && !gate.blocked && defautsDeLaRelecture.length > 0
       ? { defautsDuTravailRelu: [...defautsDeLaRelecture] }
       : {}),

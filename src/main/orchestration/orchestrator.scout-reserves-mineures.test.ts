@@ -54,6 +54,15 @@ OBJECTIONS:
 - MINEUR: une piste forte manque. \`src/shared/portee-de-phase.ts:51-58\` calcule « ce qui reste à faire » à partir de l'ordre de \`PIPELINE_PHASES\`.
 - OK: pistes 1 à 3 tenues.`
 
+/** Forme du verdict d'un scout livré le 2026-12-25 : VALIDE en tête, une seule remarque mineure. */
+const VERDICT_VALIDE_92_UN_MINEUR = `VALIDE
+
+SCORE: 92
+
+OBJECTIONS:
+- OK: piste 1 tenue. J'ai recompté 14 refus dans 13 fils.
+- MINEUR: piste 9 (notée 48), le remède proposé a peu de chances de marcher tel quel.`
+
 const VERDICT_FINAL_VALIDE = 'VALIDE\n\nSCORE: 90\n\nOBJECTIONS:\n- OK: l’objection précédente est corrigée.'
 
 const RACINE_SANS_BUNDLE = mkdtempSync(`${tmpdir()}/autowin-scout-reserves-`)
@@ -175,6 +184,18 @@ describe('conv-976 : un /scout nommé garde les MINEUR seuls comme réserves au 
     expect(resultat.result.startsWith('## Cible')).toBe(true)
     expect(resultat.result).not.toContain('[phase scout]')
     expect(resultat.result).not.toContain(MENTION_VERSION_REMPLACEE)
+  })
+
+  it.each([
+    ['VALIDE et une remarque mineure : validée avec réserves', VERDICT_VALIDE_92_UN_MINEUR, { valide: false, note: 92, avecReserves: true }],
+    ['DEFAUT écrit par le juge : le refus reste dit', VERDICT_2_MINEUR_SEUL, { valide: false, note: 88 }],
+    ['VALIDE sans remarque : validée tout court', VERDICT_FINAL_VALIDE, { valide: true, note: 90 }]
+  ])('le verdict rendu au chat — %s', async (_cas, verdict, attendu) => {
+    const orch = orchestrateur(new JugeSequenceProvider([verdict]), ['scout'])
+    const resultat = await orch.run('/scout des améliorations pour autowin')
+
+    expect(resultat.valid).toBe(true)
+    expect(resultat.verdictDuJuge).toEqual(attendu)
   })
 
   it('le build garde le blocage : un MINEUR seul relance une réparation', async () => {

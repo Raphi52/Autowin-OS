@@ -22,7 +22,7 @@ export interface OrchestrationOutcome {
   status?: unknown
   /** Fichier de la copie ENTIÈRE des sorties d'étapes du run : la bulle coupée le nomme. */
   livrableEntier?: unknown
-  /** Le verdict du juge LU par l'orchestrateur : `{ valide, note? }`. */
+  /** Le verdict du juge LU par l'orchestrateur : `{ valide, note?, avecReserves? }`. */
   verdictDuJuge?: unknown
   /** Les contrôles du lot précèdent la relecture commune du plan. */
   controleDuLot?: boolean
@@ -1704,10 +1704,15 @@ export function formatOrchestrationOutcomePourLeModele(
 /** « Relecture indépendante : validée (note 90/100). », ou `undefined` sans verdict lisible. */
 function ligneDeRelecture(verdict: unknown): string | undefined {
   if (!verdict || typeof verdict !== 'object') return undefined
-  const { valide, note } = verdict as { valide?: unknown; note?: unknown }
+  const { valide, note, avecReserves } = verdict as {
+    valide?: unknown
+    note?: unknown
+    avecReserves?: unknown
+  }
   if (typeof valide !== 'boolean') return undefined
   const surCent = typeof note === 'number' && Number.isFinite(note) ? ` (note ${note}/100)` : ''
-  return `Relecture indépendante : ${valide ? 'validée' : 'refusée'}${surCent}.`
+  const issue = valide ? 'validée' : avecReserves === true ? 'validée avec réserves' : 'refusée'
+  return `Relecture indépendante : ${issue}${surCent}.`
 }
 
 /** Motifs du contrôle final remis au modèle : assez pour lire la cause, bornés pour le contexte. */

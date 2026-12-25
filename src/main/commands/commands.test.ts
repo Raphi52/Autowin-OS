@@ -2662,6 +2662,36 @@ describe('issue d’orchestration', () => {
     )
   })
 
+  // Un scout livré malgré des remarques mineures affichait « refusée (note 92/100) » à côté de
+  // « succeeded », alors que le juge avait écrit VALIDE.
+  it.each([
+    [{ valide: false, note: 92, avecReserves: true }, 'validée avec réserves (note 92/100)'],
+    [{ valide: false, note: 70 }, 'refusée (note 70/100)']
+  ])('dit au chat la relecture %j', async (verdictDuJuge, attendu) => {
+    const os = fakeOs()
+    os.runTask = async () => ({
+      gateBlocked: false,
+      gateReasons: [],
+      valid: true,
+      costUsd: 0,
+      result: 'liste des pistes',
+      phaseOutputs: [{ phase: 'scout', text: 'liste des pistes' }],
+      judgeText: 'VALIDE',
+      verdictDuJuge
+    })
+    const res = (await new AppCommandBus(os, () => {}).exec(
+      'orchestrate',
+      { task: `/scout des améliorations ${attendu} ${Date.now()}` },
+      'conv-1'
+    )) as { data?: { verdictDuJuge?: unknown } }
+
+    // Le vote enregistré ne bouge pas : seul le libellé change.
+    expect(res.data?.verdictDuJuge).toEqual(verdictDuJuge)
+    expect(formatOrchestrationOutcomePourLeModele(true, res.data as never)).toContain(
+      `Relecture indépendante : ${attendu}.`
+    )
+  })
+
   it('sans verdict du juge, la clôture envoie toujours vers le juge (jumeau)', async () => {
     const os = fakeOs()
     os.runTask = async () => ({

@@ -576,7 +576,13 @@ export interface OrchestrationResult {
    * `valid` mêle le juge et la publication — un run validé dont la publication attend passe à
    * `valid: false` sans que rien ne dise que le juge, lui, a validé.
    */
-  verdictDuJuge?: { valide: boolean; note?: number }
+  verdictDuJuge?: {
+    /** Le vote, tel que la calibration l'enregistre : une seule remarque mineure le met à `false`. */
+    valide: boolean
+    note?: number
+    /** Le juge a écrit VALIDE, et ses seules remarques, mineures, sont livrées avec le résultat. */
+    avecReserves?: true
+  }
   /**
    * PRÉSENT seulement quand une relecture seule (`/judge`) est LIVRÉE en nommant des défauts du
    * travail relu (`defautsDeLaRelectureSeule`) : le Journal du RUN.md doit le dire, au lieu de
