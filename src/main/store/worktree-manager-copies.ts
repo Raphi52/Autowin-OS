@@ -1674,6 +1674,8 @@ export function preservedIgnoredFiles(this: WorktreeManager, repo: string): stri
     '--',
     '.'
   ])
+  const base = resolve(this.baseRepo)
+  const estUneCopie = resolve(repo) !== base
   return parseNullSeparatedPaths(out).filter((chemin) => {
     // Une entrée repliée en dossier = zone déclarée jetable par `.gitignore`. Rien à protéger.
     if (chemin.endsWith('/')) return false
@@ -1682,10 +1684,30 @@ export function preservedIgnoredFiles(this: WorktreeManager, repo: string): stri
     // `<Projet>_<hasard>_wpftmp.csproj` : projet temporaire de la compilation WPF, effacé en fin de
     // build et laissé seulement par un build coupé (mesuré le 2026-12-03 : un lot validé
     // bloqué « rouge » par lui seul).
-    return !/(?:^|\/)(?:\.eslintcache|\.DS_Store)$|\.tsbuildinfo$|_wpftmp\.(?:cs|vb|fs)proj$/.test(
-      chemin
+    if (
+      /(?:^|\/)(?:\.eslintcache|\.DS_Store)$|\.tsbuildinfo$|_wpftmp\.(?:cs|vb|fs)proj$/.test(chemin)
     )
+      return false
+    // Les mêmes octets que dans la base : retirer la copie ne perd rien. Mesuré le 2026-12-25 : un
+    // lot Uniwork validé (DoD cochée, 256 min) bloqué par `frontend/next-env.d.ts`, que Next.js
+    // régénère à l'identique. Un fichier modifié, ou absent de la base, bloque toujours.
+    return !(estUneCopie && identiqueALaBase(join(repo, chemin), join(base, chemin)))
   })
+}
+
+/**
+ * Vrai seulement si les deux fichiers existent avec les mêmes octets. Au-delà de 1 Mio, la lecture
+ * figerait le fil principal (la finalisation est synchrone) : le fichier reste alors bloquant.
+ */
+function identiqueALaBase(copie: string, base: string): boolean {
+  try {
+    const taille = statSync(copie).size
+    if (taille > 1024 * 1024 || statSync(base).size !== taille) return false
+    return readFileSync(copie).equals(readFileSync(base))
+  } catch {
+    // Illisible ou absent d'un côté : rien ne prouve que la base le garde, il bloque.
+    return false
+  }
 }
 
 export function workingTreeFiles(this: WorktreeManager, repo: string): string[] {

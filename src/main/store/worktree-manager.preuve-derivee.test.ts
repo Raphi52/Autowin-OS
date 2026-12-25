@@ -96,4 +96,38 @@ describe('WorktreeManager — la preuve se DÉRIVE, elle ne s’énumère plus',
       files: ['livrable-final.pdf']
     })
   })
+
+  /*
+   * UN FICHIER IGNORÉ IDENTIQUE À CELUI DE LA BASE N'EST PAS UN LIVRABLE.
+   *
+   * Mesuré le 2026-12-25 : la copie d'un lot Uniwork (DoD cochée, 256 min) a fini rouge sur
+   * `frontend/next-env.d.ts`, que Next.js régénère, identique octet pour octet à celui du projet.
+   * Retirer la copie ne perd rien : la base garde les mêmes octets. Entrée qui ferait échouer ce
+   * test si la règle était fausse : un `.env` modifié dans la copie, que la base n'a pas sous cette
+   * forme — il doit toujours bloquer.
+   */
+  it('publie un run dont le fichier ignoré est identique à celui de la base ; jumeau modifié : bloque', () => {
+    const repo = depotIgnorant('.env\nnext-env.d.ts\n')
+    writeFileSync(join(repo, '.env'), 'PORT=3000\n')
+    writeFileSync(join(repo, 'next-env.d.ts'), '/// <reference types="next" />\n')
+    const wm = manager(repo)
+
+    const identique = wm.acquire('run-env-identique')
+    writeFileSync(join(identique, 'a.txt'), 'travail agent\n')
+    writeFileSync(join(identique, '.env'), 'PORT=3000\n')
+    writeFileSync(join(identique, 'next-env.d.ts'), '/// <reference types="next" />\n')
+    expect(wm.finalize('run-env-identique')).toMatchObject({ outcome: 'merged' })
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toContain('travail agent')
+    expect(readFileSync(join(repo, '.env'), 'utf8')).toBe('PORT=3000\n')
+
+    const modifie = wm.acquire('run-env-modifie')
+    writeFileSync(join(modifie, 'b.txt'), 'travail agent\n')
+    writeFileSync(join(modifie, '.env'), 'PORT=4000\n')
+    writeFileSync(join(modifie, 'next-env.d.ts'), '/// <reference types="next" />\n')
+    expect(wm.finalize('run-env-modifie')).toMatchObject({
+      outcome: 'blocked',
+      reason: 'ignored-deliverables',
+      files: ['.env']
+    })
+  })
 })
