@@ -22,6 +22,7 @@ import {
   type IssuePlanDeSelection
 } from './CandidatsPickPanel'
 import { AskDecisionBlock } from './AskDecision'
+import { AvisReglagePublication } from './AvisReglagePublication'
 import { JugesPanel, JugesPanelEnDirect } from './JugesPanel'
 import { ArtifactPreview } from './ArtifactPreview'
 import { ArtifactPile } from './ArtifactPile'
@@ -52,6 +53,7 @@ import type { AttachmentMeta, DirectiveReceipt, Msg } from './chat-view-types'
 import type { InspectTurnTarget } from '../observatory-focus'
 import type { ChatArtifact } from '../../../shared/artifacts'
 import type { SelectionAPlanifier } from '../../../shared/plan-de-lots'
+import { porteLAvisDuReglage } from '../../../shared/echec-publication'
 import { ceQuiAEteCompris } from '../../../shared/lecture-retenue'
 import { Spinner } from './Spinner'
 import { ThinkingBlock } from './ThinkingBlock'
@@ -241,28 +243,28 @@ export function ChatErrorBlock({
       ) : (
         retryPrompt &&
         (onResend || onRefineResume) && (
-        <span className="msg-error-actions">
-          {onResend && (
-            <button
-              type="button"
-              className="msg-error-action"
-              title={t('erreur.renvoyer.titre', { prompt: retryPrompt })}
-              onClick={() => onResend(retryPrompt)}
-            >
-              {t('erreur.renvoyer')}
-            </button>
-          )}
-          {onRefineResume && (
-            <button
-              type="button"
-              className="msg-error-action"
-              data-testid="error-refine"
-              title={t('erreur.preciser.titre')}
-              onClick={() => onRefineResume(retryPrompt, 'failed', part.message)}
-            >
-              {t('erreur.preciser')}
-            </button>
-          )}
+          <span className="msg-error-actions">
+            {onResend && (
+              <button
+                type="button"
+                className="msg-error-action"
+                title={t('erreur.renvoyer.titre', { prompt: retryPrompt })}
+                onClick={() => onResend(retryPrompt)}
+              >
+                {t('erreur.renvoyer')}
+              </button>
+            )}
+            {onRefineResume && (
+              <button
+                type="button"
+                className="msg-error-action"
+                data-testid="error-refine"
+                title={t('erreur.preciser.titre')}
+                onClick={() => onRefineResume(retryPrompt, 'failed', part.message)}
+              >
+                {t('erreur.preciser')}
+              </button>
+            )}
           </span>
         )
       )}
@@ -985,6 +987,10 @@ const LigneDuFil = memo(
               )
             : null}
         </div>
+        {message.done &&
+          message.parts.some((part) => part.kind === 'text' && porteLAvisDuReglage(part.text)) && (
+            <AvisReglagePublication />
+          )}
         {/* Statuts terminaux MUETS : un tour annulé, interrompu ou EN ÉCHEC ne poussait aucune
             action — la bulle restait une impasse. `failed` rejoint le bloc : sans lui, un tour
             raté n'offrait qu'un `⚠️ …` inerte, indistinguable d'un contenu modèle. */}

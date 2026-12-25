@@ -369,13 +369,16 @@ describe('fin de tour réelle, Git simulé', () => {
       expect(retour.echecOrchestration).toMatch(
         options.chef === '/git' ? /second envoi/i : /interdit/i
       )
+    // Un réglage éteint n'est pas un refus : son avis le nomme, sans ⛔.
+    const annonce =
+      'auto' in options || 'apres' in options
+        ? /^ℹ️ Rien n’est envoyé : la publication automatique (?:est désactivée|n’est activée qu’à moitié)/u
+        : /Envoi refusé : [^.]+\. Le travail reste en local/
     // Annoncé à côté de la réponse du tour, sans la retenir.
     await vi.waitFor(() =>
       expect(append).toHaveBeenCalledWith(
         'fil',
-        expect.objectContaining({
-          content: expect.stringMatching(/Envoi refusé : [^.]+\. Le travail reste en local/)
-        })
+        expect.objectContaining({ content: expect.stringMatching(annonce) })
       )
     )
   })

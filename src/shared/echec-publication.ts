@@ -7,12 +7,24 @@
  */
 
 export interface RefusDePublication {
-  /** « Envoi refusé » : une règle a arrêté l'envoi. « Envoi échoué » : le dépôt a renvoyé une erreur. */
-  titre: 'Envoi refusé' | 'Envoi échoué'
+  /**
+   * « Envoi refusé » : une règle a arrêté l'envoi. « Envoi échoué » : le dépôt a renvoyé une erreur.
+   * « Rien n’est envoyé » : la publication automatique n'est pas activée, rien n'a été refusé.
+   */
+  titre: 'Envoi refusé' | 'Envoi échoué' | 'Rien n’est envoyé'
   /** Ce qui a été refusé, sans point final. */
   raison: string
   /** Ce que l'utilisateur fait pour débloquer, en une phrase. */
   action: string
+}
+
+/** Un seul des deux accords de la publication automatique est donné (réglage d'avant leur réunion). */
+export const REGLAGE_INCOMPLET = 'la publication automatique n’est activée qu’à moitié'
+export const REGLAGE_ETEINT = 'la publication automatique est désactivée'
+
+/** Ce motif vient-il du seul réglage, sans que rien n'ait été refusé ? */
+export function estUnMotifDeReglage(motif: string | undefined): boolean {
+  return motif === REGLAGE_INCOMPLET || motif === REGLAGE_ETEINT
 }
 
 /** Ce qui retient un envoi, nommé : des fichiers, des tests ou des erreurs de typage. */
@@ -183,6 +195,13 @@ export function refusDePublication(
   }
   if (status === 'failed') return refusDUneErreur(typeof error === 'string' ? error : '')
   if (status !== 'skipped' || typeof reason !== 'string') return undefined
+  if (typeof detail === 'string' && estUnMotifDeReglage(detail)) {
+    return {
+      titre: 'Rien n’est envoyé',
+      raison: detail,
+      action: 'Ton travail reste sur ce poste. Ce message ne reviendra pas dans ce fil.'
+    }
+  }
   if (reason === 'publication-interdite' || reason === 'controle-indisponible') {
     return {
       titre: 'Envoi refusé',
@@ -219,7 +238,8 @@ export function refusDePublication(
 
 /** La phrase d'un refus, pour le fil : ce qui s'est passé, puis ce qu'il faut faire. */
 export function phraseDuRefus(refus: RefusDePublication): string {
-  return `⛔ ${refus.titre} : ${refus.raison.trim().replace(/\.$/u, '')}. ${refus.action}`
+  const signe = refus.titre === 'Rien n’est envoyé' ? 'ℹ️' : '⛔'
+  return `${signe} ${refus.titre} : ${refus.raison.trim().replace(/\.$/u, '')}. ${refus.action}`
 }
 
 /**
@@ -234,6 +254,11 @@ const LIGNE_DU_REFUS = /^⛔ (?:Envoi refusé|Envoi échoué) : [^\r\n]*/mu
  */
 export function phraseDuRefusDans(texte: string): string | undefined {
   return LIGNE_DU_REFUS.exec(texte)?.[0]
+}
+
+/** Vrai si le texte porte l'avis « la publication automatique n'est pas activée » (`phraseDuRefus`). */
+export function porteLAvisDuReglage(texte: string): boolean {
+  return /^ℹ️ Rien n’est envoyé : /mu.test(texte)
 }
 
 /** Vrai si le texte porte une phrase de refus. Le préfixe vit à côté de la phrase qu'il désigne. */

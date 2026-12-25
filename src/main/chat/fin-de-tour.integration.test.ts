@@ -107,6 +107,26 @@ describe('une interdiction de la personne tient dès le premier passage et jusqu
   })
 })
 
+/** Vécu : un réglage d'avant n'avait qu'un des deux accords, et chaque tour annonçait « ⛔ Envoi refusé ». */
+describe('un réglage qui n’envoie rien n’est pas un refus', () => {
+  it.each([
+    { cas: 'activé à moitié', enchainement: true, dit: /n’est activée qu’à moitié/ },
+    { cas: 'éteint', enchainement: false, dit: /est désactivée/ }
+  ])('$cas : dit une seule fois dans le fil, sans ⛔', async ({ enchainement, dit }) => {
+    const app = await ouvrirApp()
+    app.os.setAutoClose(enchainement)
+    app.os.setGitApresFil(false)
+    await app.tour(DEMANDE, [corrige()])
+    await vi.waitFor(() => expect(app.avis()).toMatch(dit), { timeout: 20_000 })
+    await app.tour('Corrige aussi le titre.', [
+      { ecrit: 'total : 12\ntitre : facture\n', dit: CLOTURE }
+    ])
+    expect(app.avis().match(/Rien n’est envoyé/g)).toHaveLength(1)
+    expect(app.avis()).not.toContain('⛔')
+    expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
+  })
+})
+
 describe('sans preuve, rien ne part', () => {
   it.each([true, false])(
     'le contrôle du projet est rouge (copie par fil : %s)',

@@ -169,8 +169,12 @@ import {
 } from '../runs/autoclose-store'
 import { AUTOWIN_WORKSPACE_ENV, AUTOWIN_WORKSPACE_ORIGIN_ENV } from '../../shared/app-identity'
 import type { RapportRetention } from '../../shared/rapport-retention'
-import { PublicationARejouer, phraseDuRefus } from '../../shared/echec-publication'
-import { annonceRefusDuProjet } from '../chat/annonce-commit-local'
+import {
+  PublicationARejouer,
+  estUnMotifDeReglage,
+  phraseDuRefus
+} from '../../shared/echec-publication'
+import { annonceRefusDuProjet, reglageDejaDit } from '../chat/annonce-commit-local'
 import {
   ExecutionSupervisor,
   type ExecutionUsageSnapshot
@@ -503,6 +507,8 @@ export class AutowinOS {
         const baselinePromise = this.closeBaselines.get(runId)
         this.closeBaselines.delete(runId)
         const refus = this.refusDePublicationDuRun(fil)
+        // Le bandeau du commit dit déjà « non poussé » : l'avis du réglage n'y revient pas à chaque run.
+        if (fil && estUnMotifDeReglage(refus) && reglageDejaDit(this.conversations, fil)) return
         if (refus) return { status: 'skipped', reason: 'publication-interdite', detail: refus }
         if (!baselinePromise) return
         this.lastAutoClose = await closeGreenRunOnDisk({

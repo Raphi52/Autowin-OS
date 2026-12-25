@@ -2,7 +2,9 @@ import { bandeauPublie } from '../git/git-apres-fil'
 import { messageCommitAgent } from '../store/worktree-manager'
 import {
   avertissementDePublication,
+  estUnMotifDeReglage,
   phraseDuRefus,
+  porteLAvisDuReglage,
   refusDePublication,
   type RefusDePublication
 } from '../../shared/echec-publication'
@@ -116,7 +118,15 @@ export function annonceRefusAuFil(
   conversationId: string,
   refus: RefusDePublication
 ): boolean {
+  if (estUnMotifDeReglage(refus.raison) && reglageDejaDit(fil, conversationId)) return false
   return annonceAuFil(fil, conversationId, phraseDuRefus(refus))
+}
+
+/** Un réglage ne change pas d'un tour à l'autre : son avis se dit une fois par fil, pas une fois par tour. */
+export function reglageDejaDit(fil: Pick<FilDuRefus, 'get'>, conversationId: string): boolean {
+  return (fil.get(conversationId)?.messages ?? []).some(
+    (m) => m.role === 'assistant' && porteLAvisDuReglage(m.content)
+  )
 }
 
 /**

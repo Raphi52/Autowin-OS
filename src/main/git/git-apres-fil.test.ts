@@ -36,6 +36,7 @@ import {
 } from '../../renderer/src/components/bouton-prompt-html'
 import type { AutoCloseReport, CommitLocal } from '../runs/run-autoclose'
 import { annonceCommitLocal } from '../chat/annonce-commit-local'
+import { REGLAGE_ETEINT, REGLAGE_INCOMPLET } from '../../shared/echec-publication'
 import type { IssueDePasse } from './git-apres-fil-sans-tour'
 import { viderFichiersEnAttente } from '../gel/ecriture-hors-fil'
 import { composerPromptDeReparation } from '../chat/reparation-du-refus'
@@ -137,6 +138,27 @@ describe('decisionGitApresFil — quand /git part tout seul', () => {
       raison: 'accord-absent'
     })
   })
+
+  it.each([
+    [true, false, 'Corrige.', REGLAGE_INCOMPLET],
+    [false, true, 'Corrige.', REGLAGE_INCOMPLET],
+    [false, false, 'Corrige.', REGLAGE_ETEINT],
+    [true, true, undefined, 'demande humaine introuvable'],
+    [true, true, 'Corrige.', undefined]
+  ])(
+    'réglages %s et %s, demande %s : la cause exacte est dite',
+    (enchainement, apresFil, demande, attendu) => {
+      const os = {
+        autoCloseEnabled: () => enchainement,
+        gitApresFilActif: () => apresFil,
+        conversations: {
+          get: () => ({ messages: demande ? [{ role: 'user', content: demande }] : [] })
+        }
+      }
+      const { refus, refusLocal } = autorisationDuFil(os, 'conv-reglage')
+      expect({ refus, refusLocal }).toEqual({ refus: attendu, refusLocal: attendu })
+    }
+  )
 
   it('un fil sans AUTOWIN_FIN_V1 publie aussi : 32 des 35 /git tapés en 7 jours suivaient un tel tour (conv-1544)', () => {
     const compteRendu = ['Corrigé.', 'AUTOWIN_PROMPT_V1: [80] Ajoute un test.'].join('\n')
@@ -435,7 +457,7 @@ describe('autorisationDuFil — qui a parlé', () => {
     const eteint = { ...source({ fil: ['Corrige, sans push'] }), gitApresFilActif: () => false }
     expect(autorisationDuFil(eteint, 'fil')).toMatchObject({
       interdit: 'envoi',
-      refusLocal: expect.stringMatching(/désactivée/)
+      refusLocal: expect.stringMatching(/à moitié/)
     })
     const fond = autorisationDuFil(source({ fil: ['Corrige'] }), 'fil', { deFond: true })
     expect(fond.refusLocal).toBe(fond.refus)

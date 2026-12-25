@@ -16,6 +16,7 @@ import { laPlusLarge, type InterdictionDeclaree } from '../../shared/ligne-besoi
 import type { StatutDuPlan } from '../../shared/plan-de-lots'
 import type { IssueDePasse } from './git-apres-fil-sans-tour'
 import type { AutoCloseReport, CommitLocal, GitRunner } from '../runs/run-autoclose'
+import { REGLAGE_ETEINT, REGLAGE_INCOMPLET } from '../../shared/echec-publication'
 import { destinationDuPush, titreDuBandeau } from './titre-bandeau-git'
 
 /**
@@ -414,11 +415,17 @@ function motifDeRefus(
 const COMMIT_REFUSE = 'commit interdit par une demande du fil'
 
 /** Sans point final : la phrase du fil (`phraseDuRefus`) le pose. */
-const explication: Record<Motif, string> = {
+const explication: Record<Exclude<Motif, 'accord-absent'>, string> = {
   'publication-interdite': 'publication interdite par une demande du fil',
-  'accord-absent': 'publication automatique désactivée ou demande humaine introuvable',
   'tour-de-fond': 'un tour en arrière-plan ne publie pas',
   'deja-une-publication': 'la commande de publication ne déclenche pas un second envoi'
+}
+
+/** L'accord manque : le réglage d'abord (l'utilisateur peut l'activer), sinon personne n'a rien demandé. */
+function accordAbsent(os: SourcePublication): string {
+  const [enchainement, apresFil] = [os.autoCloseEnabled(), os.gitApresFilActif()]
+  if (enchainement && apresFil) return 'demande humaine introuvable'
+  return enchainement || apresFil ? REGLAGE_INCOMPLET : REGLAGE_ETEINT
 }
 
 export interface AutorisationDuFil {
@@ -463,14 +470,14 @@ export function autorisationDuFil(
   const interdit = laPlusLarge(interditDans(demandesDuFil), locales.declare, chef?.declare)
   const refus = motifDeRefus(tour, interdit !== undefined)
   const refusLocal = motifDeRefus(tour, interdit === 'commit')
+  const dire = (motif: Motif): string =>
+    motif === 'accord-absent' ? accordAbsent(os) : explication[motif]
   return {
     demande,
     demandesDuFil,
     lancePar,
-    ...(refus ? { refus: explication[refus] } : {}),
-    ...(refusLocal
-      ? { refusLocal: interdit === 'commit' ? COMMIT_REFUSE : explication[refusLocal] }
-      : {}),
+    ...(refus ? { refus: dire(refus) } : {}),
+    ...(refusLocal ? { refusLocal: interdit === 'commit' ? COMMIT_REFUSE : dire(refusLocal) } : {}),
     ...(interdit ? { interdit } : {})
   }
 }

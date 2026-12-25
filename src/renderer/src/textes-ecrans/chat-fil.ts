@@ -202,6 +202,14 @@ export const TEXTES_FR = {
   'saisie.ultrathink.titre':
     'Ce message seul part au niveau de réflexion xhigh si le modèle le propose, sinon à son niveau le plus haut en dessous. Le réglage du fil ne change pas.',
 
+  // AvisReglagePublication.tsx
+  'publicationAuto.activer': 'Activer la publication auto',
+  'publicationAuto.effet':
+    'Activée, elle commite et envoie sur le dépôt distant ce que chaque tour réussi a modifié.',
+  'publicationAuto.activee':
+    'Publication auto activée. Le prochain tour de ce fil qui modifie des fichiers sera envoyé.',
+  'publicationAuto.erreur': 'Impossible de conserver ce réglage sur le disque.',
+
   // ChatMessageRow.tsx
   'message.copier.titre': 'Copier ce message dans le presse-papier',
   'message.copier': 'Copier ce message',
@@ -899,6 +907,14 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'saisie.ultrathink': 'deeper thinking for this message',
   'saisie.ultrathink.titre':
     'Only this message runs at the xhigh thinking level if the model offers it, otherwise at its highest level below. The thread setting does not change.',
+
+  // AvisReglagePublication.tsx
+  'publicationAuto.activer': 'Turn on auto-publish',
+  'publicationAuto.effet':
+    'When on, it commits and pushes to the remote repository whatever each successful turn changed.',
+  'publicationAuto.activee':
+    'Auto-publish is on. The next turn of this thread that changes files will be pushed.',
+  'publicationAuto.erreur': 'This setting could not be saved to disk.',
 
   // ChatMessageRow.tsx
   'message.copier.titre': 'Copy this message to the clipboard',
