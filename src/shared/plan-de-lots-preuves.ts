@@ -41,9 +41,10 @@ export function reponseVisible(texte?: string): string {
 /**
  * Même lecture que la carte du fil (`carte-du-fil.ts`, BLOCAGE_DECLARE), le sélecteur d'emoji
  * (U+FE0F) rendu facultatif : la consigne de réponse (`response-style.ts`) fait écrire ces deux
- * marqueurs pour un échec.
+ * marqueurs pour un échec. Le gras est admis entre le signe et le mot : les agents écrivent aussi
+ * « ⛔ **Bloqué ».
  */
-const BLOCAGE_DECLARE = /^.*(?:⛔\uFE0F?\s*Bloqué|⚠\uFE0F?\s*Non résolu).*$/mu
+const BLOCAGE_DECLARE = /^.*(?:⛔\uFE0F?[\s*]*Bloqué|⚠\uFE0F?[\s*]*Non résolu).*$/mu
 const MARQUEUR_SEUL = /^(?:⛔\uFE0F?\s*Bloqué|⚠\uFE0F?\s*Non résolu)[\s:.—–-]*$/u
 
 /**
