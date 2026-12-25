@@ -210,6 +210,16 @@ button.barre-fil-valeur:disabled {
   font-size: 15.5px;
   letter-spacing: -0.012em;
 }
+/* « aucune conversation » est plus long que la place d'un petit téléphone : sans coupe, il passait sur
+   l'info voisine. */
+.barre-fil-info.est-fil > small {
+  max-width: 100%;
+}
+.barre-fil-info.est-fil .barre-fil-etiquette {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .barre-fil-identifiant[role='button'] {
   cursor: pointer;
 }

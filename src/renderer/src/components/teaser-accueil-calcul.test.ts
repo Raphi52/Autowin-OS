@@ -52,13 +52,16 @@ describe('cadreDuFilm', () => {
     [2000, 900] // grand écran
   ] as const
 
-  it.each(FILS)('fil de %i × %i : la carte du film tient entière en largeur', (largeur, hauteur) => {
-    const film = cadreDuFilm(largeur, hauteur)
-    const demiCarte = (film.largeur * CARTE_DU_FILM) / 2
-    const milieu = film.gauche + film.largeur / 2
-    expect(milieu - demiCarte).toBeGreaterThanOrEqual(-0.01)
-    expect(milieu + demiCarte).toBeLessThanOrEqual(largeur + 0.01)
-  })
+  it.each(FILS)(
+    'fil de %i × %i : la carte du film tient entière en largeur',
+    (largeur, hauteur) => {
+      const film = cadreDuFilm(largeur, hauteur)
+      const demiCarte = (film.largeur * CARTE_DU_FILM) / 2
+      const milieu = film.gauche + film.largeur / 2
+      expect(milieu - demiCarte).toBeGreaterThanOrEqual(-0.01)
+      expect(milieu + demiCarte).toBeLessThanOrEqual(largeur + 0.01)
+    }
+  )
 
   it.each(FILS)('fil de %i × %i : ni déformé, ni bande vide sur les côtés', (largeur, hauteur) => {
     const film = cadreDuFilm(largeur, hauteur)

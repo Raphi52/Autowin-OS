@@ -9,12 +9,7 @@ import {
   ENDORMISSEMENT_MS,
   PAUSE_PHRASE_MS
 } from './AnimationAccueilChat'
-import {
-  cadreDuFilm,
-  retardsDeFrappe,
-  teaserVu,
-  VITESSE_AU_TRAVAIL
-} from './teaser-accueil-calcul'
+import { cadreDuFilm, retardsDeFrappe, teaserVu, VITESSE_AU_TRAVAIL } from './teaser-accueil-calcul'
 
 ;(
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
