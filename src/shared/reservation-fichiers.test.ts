@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
 import {
   BAIL_RESERVATION_MS,
   refusCommitReserve,
   reserverOuRefuser,
+  verrouillerReservations,
   type IoCommitReserve,
   type IoReservation
 } from './reservation-fichiers'
@@ -242,5 +247,85 @@ describe('refusCommitReserve', () => {
       refusCommitReserve(r.acces, B, 'git status && git log --grep commit', 'D:/AutoWinOS', T, true)
     ).toBeUndefined()
     expect(r.sondes).toEqual([])
+  })
+})
+
+/*
+ * LE VERROU DU REGISTRE TOURNE SOUS NODE 20.
+ *
+ * Les contrôles des agents sont lancés par le `node` du poste ; l'app, par celui d'Electron. Entrée
+ * qui ferait échouer ce banc : le verrou repose sur un module absent de Node 20 (`node:sqlite`) →
+ * `verrouillerReservations` lève dès le premier appel, et chaque modification d'agent est refusée.
+ * Un second processus doit attendre le verrou puis être refusé ; un verrou laissé par un processus
+ * tué ne doit pas bloquer les suivants. Jumeaux : un détenteur vivant et récent n'est pas délogé.
+ */
+describe('verrouillerReservations', () => {
+  const dossiers: string[] = []
+  const enfants: ChildProcess[] = []
+  afterEach(() => {
+    for (const e of enfants.splice(0)) e.kill()
+    for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true })
+  })
+  function banc() {
+    const dossier = mkdtempSync(join(tmpdir(), 'verrou-reservations-'))
+    dossiers.push(dossier)
+    const registre = join(dossier, 'reservations-fichiers.json')
+    // Le même texte que celui recopié dans le script des agents (`garde-git-destructeur.ts`).
+    const script = join(dossier, 'prendre.mjs')
+    writeFileSync(
+      script,
+      `const verrouillerReservations = ${verrouillerReservations.toString()};\n` +
+        `try { verrouillerReservations(process.argv[2])(); process.stdout.write('pris'); }\n` +
+        `catch (e) { process.stdout.write('refus : ' + e.message); }\n`,
+      'utf8'
+    )
+    const autreProcessus = (): { sortie: string; ms: number } => {
+      const debut = Date.now()
+      const r = spawnSync(process.execPath, [script, registre], { encoding: 'utf8' })
+      return { sortie: r.stdout + r.stderr, ms: Date.now() - debut }
+    }
+    const poser = (pid: number, ageMs = 0): void => {
+      const verrou = registre + '.verrou-processus'
+      writeFileSync(verrou, `${pid} 0 laisse`, 'utf8')
+      const t = (Date.now() - ageMs) / 1000
+      utimesSync(verrou, t, t)
+    }
+    return { registre, autreProcessus, poser }
+  }
+  const pidMort = (): number => spawnSync(process.execPath, ['-e', '0']).pid as number
+  const pidVivant = (): number => {
+    const e = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'])
+    enfants.push(e)
+    return e.pid as number
+  }
+
+  it('tenu ici : un autre processus attend puis est refusé ; libéré, il le prend', () => {
+    const { registre, autreProcessus } = banc()
+    const liberer = verrouillerReservations(registre)
+    const tenu = autreProcessus()
+    liberer()
+    expect(tenu.sortie).toMatch(/^refus : /)
+    expect(tenu.ms).toBeGreaterThanOrEqual(900)
+    expect(autreProcessus().sortie).toBe('pris')
+  })
+
+  it('le verrou d’un processus mort est repris aussitôt ; jumeau : un détenteur vivant fait attendre puis refuser', () => {
+    const { registre, poser } = banc()
+    poser(pidMort())
+    const debut = Date.now()
+    verrouillerReservations(registre)()
+    expect(Date.now() - debut).toBeLessThan(500)
+
+    poser(pidVivant())
+    expect(() => verrouillerReservations(registre)).toThrow(/occupé/)
+  })
+
+  it('au-delà de 2 min, le verrou est périmé même si son pid vit (pid réattribué, suppression ratée)', () => {
+    const { registre, poser } = banc()
+    poser(pidVivant(), 3 * 60_000)
+    verrouillerReservations(registre)()
+    // Jumeau à 1 min : le même détenteur vivant est encore attendu.
+    poser(pidVivant(), 60_000)
+    expect(() => verrouillerReservations(registre)).toThrow(/occupé/)
   })
 })

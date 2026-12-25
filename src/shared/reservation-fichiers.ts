@@ -55,18 +55,73 @@ export interface IoReservation {
   estPropre: (chemin: string) => boolean | undefined
 }
 
-// Le renommage atomique du JSON ne protège pas deux lectures suivies de deux réécritures.
-// SQLite ne stocke aucune donnée ici. Son verrou local disparaît même si le processus est tué.
+// Le renommage atomique du JSON ne protège pas deux lectures suivies de deux réécritures : ce
+// verrou les sérialise. Pas `node:sqlite` : les contrôles des agents tournent sous le `node` du
+// poste, et Node 20 ne l'a pas (arrivé en 22.5, sans option en 22.13) — chaque modification d'agent
+// était refusée. Le verrou est un fichier créé en exclusif, qui porte le pid de son détenteur : le
+// même pour l'app (Node d'Electron) et pour les contrôles, sinon ils ne s'excluraient pas. Celui
+// d'un processus mort (contrôle coupé à son délai) est repris aussitôt ; au-delà de 2 min, il est
+// périmé même si son pid vit (pid réattribué, suppression ratée). Un détenteur vivant fait attendre
+// 1 s, puis refuser.
 // Comme la règle, cette fonction est recopiée telle quelle dans le script des agents.
 export function verrouillerReservations(registre: string): () => void {
-  const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
-  const verrou = new DatabaseSync(registre + '.verrou')
-  try {
-    verrou.exec('PRAGMA busy_timeout = 1000; BEGIN IMMEDIATE')
-    return () => verrou.close()
-  } catch (erreur) {
-    verrou.close()
-    throw erreur
+  const fs = process.getBuiltinModule('node:fs')
+  const verrou = registre + '.verrou-processus'
+  const pause = new Int32Array(new SharedArrayBuffer(4))
+  const echeance = Date.now() + 1000
+  for (;;) {
+    const marque = `${process.pid} ${Date.now()} ${Math.random()}`
+    try {
+      fs.writeFileSync(verrou, marque, { flag: 'wx' })
+      return () => {
+        try {
+          if (fs.readFileSync(verrou, 'utf8') === marque) fs.unlinkSync(verrou)
+        } catch {
+          // Suppression ratée : la fin de ce processus, ou les 2 min, libèrent le verrou.
+        }
+      }
+    } catch (erreur) {
+      // Sous Windows, un nom en cours de suppression se refuse en EPERM : il sera libre au tour suivant.
+      if (!['EEXIST', 'EPERM', 'EBUSY'].includes((erreur as NodeJS.ErrnoException).code ?? ''))
+        throw erreur
+    }
+    let mort = false
+    let detenteur = 'inconnu'
+    try {
+      const tenu = fs.readFileSync(verrou, 'utf8')
+      const ageMs = Date.now() - fs.statSync(verrou).mtimeMs
+      const pid = Number(tenu.split(' ')[0])
+      if (pid > 0) detenteur = String(pid)
+      if (ageMs > 120_000) mort = true
+      // Créé mais pas encore écrit : au-delà de 5 s, son détenteur est mort entre les deux.
+      else if (!(pid > 0)) mort = ageMs > 5000
+      else
+        try {
+          process.kill(pid, 0)
+        } catch (erreur) {
+          mort = (erreur as NodeJS.ErrnoException).code === 'ESRCH'
+        }
+      if (mort) {
+        // Écarté sous un nom unique, puis relu : si un autre venait de le reprendre, ce verrou
+        // neuf est remis en place au lieu d'être effacé.
+        const ecarte = `${verrou}.${process.pid}.${Math.random()}`
+        fs.renameSync(verrou, ecarte)
+        if (fs.readFileSync(ecarte, 'utf8') !== tenu) {
+          try {
+            fs.linkSync(ecarte, verrou)
+          } catch {
+            // Repris par un troisième entre-temps : c'est le sien qui compte.
+          }
+        }
+        fs.unlinkSync(ecarte)
+      }
+    } catch (erreur) {
+      if ((erreur as NodeJS.ErrnoException).code !== 'ENOENT') throw erreur
+    }
+    if (mort) continue
+    if (Date.now() >= echeance)
+      throw new Error(`Registre des réservations occupé (processus ${detenteur}, ${verrou})`)
+    Atomics.wait(pause, 0, 0, 20)
   }
 }
 

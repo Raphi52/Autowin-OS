@@ -1,6 +1,6 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs tableaux-sombre -- ne pas modifier a la main.
    Theme « Tableaux vivants », panneaux sombres : les couleurs ecrites en dur, remplacees par les jetons
-   `--tv-*` du fond choisi. 912 regles, 1276 declarations. Voir genererTableaux. */
+   `--tv-*` du fond choisi. 910 regles, 1272 declarations. Voir genererTableaux. */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='tableaux-sombre'] .artifact-preview {
@@ -711,10 +711,6 @@
 }
 :root[data-theme='tableaux-sombre'] .composer-dictee-apercu-texte {
     color: color-mix(in srgb, var(--tv-texte) 50%, transparent)
-}
-:root[data-theme='tableaux-sombre'] .composer-auto.actif {
-    border-color: color-mix(in srgb, var(--tv-or) 75%, transparent);
-    background: color-mix(in srgb, var(--tv-or) 16%, transparent)
 }
 :root[data-theme='tableaux-sombre'] .conv-density-toggle {
     border: 1px solid color-mix(in srgb, var(--tv-or) 45%, transparent);
@@ -1766,10 +1762,6 @@
 }
 :root[data-theme='tableaux-sombre'] [data-piste-source='fichiers'], :root[data-theme='tableaux-sombre'] [data-voie-source='fichiers'] {
     --piste-tone: var(--tv-second)
-}
-:root[data-theme='tableaux-sombre'] .model-log-toggle.is-piste {
-    color: var(--tv-or);
-    border-color: color-mix(in srgb, var(--tv-or) 45%, transparent)
 }
 
 /* ---- src/renderer/src/components/ModelQuotaIndicator.css ---- */

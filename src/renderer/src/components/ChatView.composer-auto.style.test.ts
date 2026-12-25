@@ -14,7 +14,7 @@ const styles = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
  */
 describe('bouton mode auto du composer — rond, petit, dore', () => {
   const base = /\.composer-auto\s*{([^}]*)}/s.exec(styles)?.[1] ?? ''
-  const actif = /\.composer-auto\.actif\s*{([^}]*)}/s.exec(styles)?.[1] ?? ''
+  const actif = /\.composer-auto\.actif:not\(:disabled\)\s*{([^}]*)}/s.exec(styles)?.[1] ?? ''
 
   it('est un vrai ROND : largeur = hauteur, jamais etire sur la rangee', () => {
     expect(base).not.toBe('')
@@ -48,7 +48,9 @@ describe('bouton mode auto du composer — rond, petit, dore', () => {
     // interdit explicitement. Sans ce garde, un retour au `#e3ba55` en dur repasserait
     // inaperçu — il reste doré en sombre, mais ne suit plus les thèmes clairs.
     expect(actif).not.toMatch(/#e3ba55/i)
-    expect(actif).toMatch(/rgba\(212, 169, 79/)
+    // Contour et fond suivent le même jeton que le tracé : chaque thème donne son doré.
+    expect(actif).toMatch(/border-color: color-mix\(in srgb, var\(--gold-clair\)/)
+    expect(actif).toMatch(/background: color-mix\(in srgb, var\(--gold-clair\)/)
     expect(actif).not.toMatch(/239, 63, 145/)
   })
 })

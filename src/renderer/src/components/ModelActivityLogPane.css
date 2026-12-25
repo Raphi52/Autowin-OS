@@ -487,9 +487,21 @@
   font-size: 11px;
   white-space: nowrap;
 }
-.model-log-toggle.is-on {
-  color: #e2685f;
-  border-color: rgba(226, 104, 95, 0.45);
+/* ALLUME = SA COULEUR : rouge pour « Erreurs », or pour « Pistes ». Les selecteurs sont longs
+   EXPRES : la regle `.btn` d'un theme porte son prefixe (0,4,0) et passe apres celles-ci. Plus
+   courts, l'etat allume etait recouvert : le filtre s'appliquait, le bouton ne changeait pas.
+   Verifie sous chaque theme par assets/bouton-allume-par-theme.test.ts.
+   Le mot prend 30 % de l'encre du theme : la couleur seule sur son propre voile tombait sous 4:1
+   en clair, et sous les 7:1 du theme malvoyant. */
+.model-log-filter > .btn.model-log-toggle.is-on:not(:disabled) {
+  color: color-mix(in srgb, var(--err) 70%, var(--text));
+  border-color: color-mix(in srgb, var(--err) 75%, transparent);
+  background: color-mix(in srgb, var(--err) 12%, transparent);
+}
+.model-log-filter > .btn.model-log-toggle.is-piste:not(:disabled) {
+  color: color-mix(in srgb, var(--gold) 70%, var(--text));
+  border-color: color-mix(in srgb, var(--gold) 75%, transparent);
+  background: color-mix(in srgb, var(--gold) 12%, transparent);
 }
 
 /* ============================================================================
@@ -600,9 +612,4 @@
     left: calc(var(--piste, 0) * 4px);
     width: 2px;
   }
-}
-
-.model-log-toggle.is-piste {
-  color: #d4a94f;
-  border-color: rgba(212, 169, 79, 0.45);
 }

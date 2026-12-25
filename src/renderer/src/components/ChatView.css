@@ -5783,12 +5783,16 @@ ol.md-list li {
   width: 12px;
   height: 12px;
 }
-/* ALLUME = DORE (choix utilisateur du 2026-09-07), pas le rose d'accent. */
-.composer-auto.actif {
+/* ALLUME = DORE (choix utilisateur du 2026-09-07), pas le rose d'accent.
+   Le selecteur est long EXPRES : la regle `.btn` d'un theme porte son prefixe (0,4,0) et passe
+   apres celle-ci. Plus court, l'etat allume etait recouvert : le clic marchait, rien ne changeait
+   a l'ecran. Le dore passe par le jeton, chaque theme donne le sien.
+   Verifie sous chaque theme par assets/bouton-allume-par-theme.test.ts. */
+.composer-input-row > .btn.composer-auto.actif:not(:disabled) {
   opacity: 1;
   color: var(--gold-clair);
-  border-color: rgba(212, 169, 79, 0.75);
-  background: rgba(212, 169, 79, 0.16);
+  border-color: color-mix(in srgb, var(--gold-clair) 75%, transparent);
+  background: color-mix(in srgb, var(--gold-clair) 16%, transparent);
 }
 /* Tuile mosaïque : la rangée passe à 24 px, le rond suit. */
 @container (max-width: 320px) {

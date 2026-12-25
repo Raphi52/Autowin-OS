@@ -516,6 +516,116 @@ describe('SOUPLESSE hors de main — proposer, jamais choisir à sa place', () =
     }
   })
 
+  /*
+   * UN CLIC = UN FIL PAR BLOCAGE. Vécu le 2026-12-24 : deux fils de réparation créés à 0,3 s
+   * d'intervalle, partis tous deux sur Codex, dont le quota était épuisé jusqu'au 27/12. Entrée qui
+   * ferait échouer ce test : deux clics pendant l'envoi → deux `conversationsCreate`.
+   */
+  it('double clic sur « Faire réparer » = un seul fil ; un clic de plus rouvre ce fil', async () => {
+    const conversationsCreate = vi.fn().mockResolvedValue({ id: 'conv-fix' })
+    const prefill: CustomEvent[] = []
+    const ouverts: CustomEvent[] = []
+    const surPrefill = (e: Event): void => void prefill.push(e as CustomEvent)
+    const surOuvert = (e: Event): void => void ouverts.push(e as CustomEvent)
+    window.addEventListener('autowin:prefill-conversation', surPrefill)
+    window.addEventListener('autowin:open-conversation', surOuvert)
+    try {
+      api({
+        applyUpdate: vi.fn().mockResolvedValue({ ok: false, error: 'travail non committé' }),
+        roles: vi.fn().mockResolvedValue({ orchestrator: { provider: 'claude' } }),
+        conversationsCreate,
+        appCommand: vi.fn().mockResolvedValue({ ok: true })
+      })
+      await render()
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>('[data-testid="update-apply"]')!.click()
+      )
+      const repair = (): HTMLButtonElement =>
+        container.querySelector<HTMLButtonElement>('[data-testid="update-repair"]')!
+      await act(async () => {
+        repair().click()
+        repair().click()
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      expect(conversationsCreate).toHaveBeenCalledTimes(1)
+      expect(prefill).toHaveLength(1)
+      expect(repair().disabled).toBe(false)
+
+      await act(async () => {
+        repair().click()
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      expect(conversationsCreate).toHaveBeenCalledTimes(1)
+      expect(ouverts.map((e) => e.detail)).toEqual(['conv-fix'])
+    } finally {
+      window.removeEventListener('autowin:prefill-conversation', surPrefill)
+      window.removeEventListener('autowin:open-conversation', surOuvert)
+    }
+  })
+
+  it('pendant l’envoi, « Faire réparer » est désactivé', async () => {
+    let creer: (v: { id: string }) => void = () => {}
+    api({
+      applyUpdate: vi.fn().mockResolvedValue({ ok: false, error: 'travail non committé' }),
+      roles: vi.fn().mockResolvedValue({ orchestrator: { provider: 'claude' } }),
+      conversationsCreate: vi.fn(() => new Promise((r) => (creer = r))),
+      appCommand: vi.fn().mockResolvedValue({ ok: true })
+    })
+    await render()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="update-apply"]')!.click()
+    )
+    const repair = (): HTMLButtonElement =>
+      container.querySelector<HTMLButtonElement>('[data-testid="update-repair"]')!
+    await act(async () => {
+      repair().click()
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(repair().disabled).toBe(true)
+    await act(async () => {
+      creer({ id: 'conv-fix' })
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(repair().disabled).toBe(false)
+  })
+
+  /*
+   * LE FIL PART SUR UN MODÈLE QUI PEUT RÉPONDRE. Entrée qui ferait échouer ce test : le rôle principal
+   * sur Codex, son seul compte vide (mur de quota) → le fil part quand même sur Codex. Jumeaux : un
+   * compte seulement « presque » vide reste choisi ; tout vide → le rôle principal, comme avant.
+   */
+  it.each([
+    ['codex vide → le rôle suivant, sur claude', { presque: false }, 'claude', false],
+    ['codex presque vide → il reste choisi', { presque: true }, 'codex', false],
+    ['tout vide → le rôle principal, comme avant', { presque: false }, 'codex', true]
+  ] as const)('« Faire réparer » et le quota : %s', async (_cas, vide, attendu, toutVide) => {
+    const conversationsCreate = vi.fn().mockResolvedValue({ id: 'conv-fix' })
+    api({
+      applyUpdate: vi.fn().mockResolvedValue({ ok: false, error: 'travail non committé' }),
+      roles: vi.fn().mockResolvedValue({
+        orchestrator: { provider: 'codex' },
+        subagent: { provider: 'claude' }
+      }),
+      margesDesComptes: vi.fn().mockResolvedValue([
+        { fournisseur: 'codex', compte: 'c1', vide },
+        { fournisseur: 'claude', compte: 'a1', ...(toutVide ? { vide: { presque: false } } : {}) }
+      ]),
+      conversationsCreate,
+      appCommand: vi.fn().mockResolvedValue({ ok: true })
+    })
+    await render()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="update-apply"]')!.click()
+    )
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="update-repair"]')!.click()
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(conversationsCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: attendu, category: attendu })
+    )
+  })
+
   it('la skill invoquée par « Faire réparer » existe et porte la voie sûre', () => {
     const corps = readFileSync(join(process.cwd(), 'skills', 'maj', 'SKILL.md'), 'utf8')
     // Incident du 2026-09-21 : un vieux travail local re-poussé a ressuscité des onglets retirés sur main.

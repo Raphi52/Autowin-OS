@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs holographique-clair -- ne pas modifier a la main.
    Theme « Holographique blanc » : couleurs ecrites en dur dans les composants, passees au clair
    (fonds d'encre -> nacre et leur texte -> encre, verts/or/cyan/rose -> teintes du theme).
-   507 regles, 760 declarations. Voir genererCoucheClaire. */
+   505 regles, 756 declarations. Voir genererCoucheClaire. */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='holographique-clair'] .artifact-preview {
@@ -390,10 +390,6 @@
 }
 :root[data-theme='holographique-clair'] .composer-input-row > .composer-send, :root[data-theme='holographique-clair'] .cosmic-outline .composer-input-row > .composer-send {
     border: 1px solid rgba(9, 113, 44, 0.85)
-}
-:root[data-theme='holographique-clair'] .composer-auto.actif {
-    border-color: rgba(170, 14, 95, 0.75);
-    background: rgba(208, 43, 140, 0.16)
 }
 :root[data-theme='holographique-clair'] .conv-density-toggle {
     border: 1px solid rgba(170, 14, 95, 0.45);
@@ -963,10 +959,6 @@
 }
 :root[data-theme='holographique-clair'] .model-log-tour__head strong {
     color: #aa0e5f
-}
-:root[data-theme='holographique-clair'] .model-log-toggle.is-piste {
-    color: #aa0e5f;
-    border-color: rgba(170, 14, 95, 0.45)
 }
 
 /* ---- src/renderer/src/components/ModelQuotaIndicator.css ---- */
