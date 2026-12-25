@@ -56,6 +56,40 @@ class EntityGraphTests(unittest.TestCase):
                          [("knowledge/domain/b.md", 1), ("knowledge/domain/a.md", 2)])
         self.assertEqual(self.graph.query("c", "dependencies")["results"], [])
 
+    def test_links_written_from_the_vault_root_are_followed(self):
+        """Mesuré le 2026-10-31 sur le Brain d'autowin-os : 277 notes, 0 lien. Les notes écrivent
+        `[[knowledge/...]]`, depuis la racine du coffre, comme `refresh_indexes`, alors que le graphe
+        analysait depuis `knowledge/` : le préfixe ne menait à aucun fichier."""
+        notes = self.root / "knowledge" / "local" / "lessons"
+        notes.mkdir(parents=True)
+        (notes / "source.md").write_text(
+            "# Source\nVoir [[knowledge/local/lessons/cible]] et [[knowledge/domain/c|la note C]].\n",
+            encoding="utf-8",
+        )
+        (notes / "cible.md").write_text("# Cible\n", encoding="utf-8")
+        graph = build_graph(self.root)
+        self.assertEqual(
+            [r["entity"] for r in graph.query("knowledge/local/lessons/source.md", "dependencies")["results"]],
+            ["knowledge/domain/c.md", "knowledge/local/lessons/cible.md"],
+        )
+        self.assertEqual(
+            [r["entity"] for r in graph.query("knowledge/local/lessons/cible.md", "dependents")["results"]],
+            ["knowledge/local/lessons/source.md"],
+        )
+
+    def test_graph_stays_confined_to_knowledge(self):
+        """Lire depuis la racine du coffre ne doit pas ouvrir le reste : ni la racine, ni `inbox/`
+        (candidats non relus), même par un nom court qui n'existe que là."""
+        (self.root / "inbox" / "brouillon.md").write_text("[[knowledge/domain/a]]", encoding="utf-8")
+        (self.root / "knowledge" / "domain" / "d.md").write_text(
+            "# D\n[[secret]] [[brouillon]] [[inbox/brouillon]] [[knowledge/../secret]]\n",
+            encoding="utf-8",
+        )
+        graph = build_graph(self.root)
+        self.assertEqual(graph.query("knowledge/domain/d.md", "dependencies")["results"], [])
+        self.assertEqual(graph.query("knowledge/domain/a.md", "dependents")["results"], [])
+        self.assertTrue(all(node.startswith("knowledge/") for node in graph.nodes()))
+
     def test_unknown_entity_and_bad_direction(self):
         self.assertFalse(self.graph.query("nope")["found"])
         with self.assertRaises(ValueError):

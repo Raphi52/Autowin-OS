@@ -67,9 +67,9 @@ class GraphReport:
         }
 
 
-def _visible_markdown(root: Path) -> dict[str, Path]:
+def _visible_markdown(root: Path, within: str = "") -> dict[str, Path]:
     files: dict[str, Path] = {}
-    for path in root.rglob("*.md"):
+    for path in (root / within).rglob("*.md"):
         relative = path.relative_to(root)
         if any(part.startswith(".") for part in relative.parts):
             continue
@@ -108,9 +108,11 @@ def _target(raw: str) -> str:
     return target.replace("\\", "/")
 
 
-def analyze(root: Path) -> GraphReport:
+def analyze(root: Path, within: str = "") -> GraphReport:
+    """`root` est la racine du COFFRE : les liens s'y ecrivent `[[knowledge/...]]`. `within` limite la
+    lecture a un de ses dossiers, sans changer cette racine : les chemins rendus en partent aussi."""
     root = root.resolve()
-    files = _visible_markdown(root)
+    files = _visible_markdown(root, within)
     stems: dict[str, list[str]] = defaultdict(list)
     for relative in files:
         stems[Path(relative).stem.casefold()].append(relative)

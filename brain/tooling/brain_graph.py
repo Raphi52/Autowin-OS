@@ -91,13 +91,14 @@ class EntityGraph:
 def build_graph(brain_root: Path) -> EntityGraph:
     brain_root = Path(brain_root).resolve()
     graph = EntityGraph()
-    knowledge = brain_root / "knowledge"
-    if knowledge.is_dir():
-        report = analyze(knowledge)
+    if (brain_root / "knowledge").is_dir():
+        # Analyse depuis la racine du coffre, limitee a `knowledge/` : depuis `knowledge/`, un lien
+        # `[[knowledge/...]]` ne menait a aucun fichier (0 lien sur 277 notes, mesure le 2026-10-31).
+        report = analyze(brain_root, within="knowledge")
         for node in report.nodes:
-            graph.labels.setdefault(f"knowledge/{node}", f"knowledge/{node}")
+            graph.labels.setdefault(node, node)
         for source, target in report.links:
-            graph.add(f"knowledge/{source}", f"knowledge/{target}", NOTE_RELATION)
+            graph.add(source, target, NOTE_RELATION)
     return graph
 
 
