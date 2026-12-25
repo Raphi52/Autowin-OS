@@ -469,11 +469,21 @@ export function MainApp(): React.JSX.Element {
   // #11 — raccourcis clavier : Ctrl/Cmd+1..N changent d'onglet, Ctrl/Cmd+K focalise la recherche de
   // conversation (best-effort : ne fait rien si le champ n'est pas monté). N'interfère pas avec le
   // zoom (Ctrl+0/±) ni la saisie (on ignore Alt).
+  // Ctrl+K part aussi d'un champ de saisie : le chat y remet sans cesse le curseur. Sauf dans le
+  // terminal intégré, où il efface la fin de la ligne.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if ((!e.ctrlKey && !e.metaKey) || e.altKey) return
-      // Ne pas voler les raccourcis à un champ de saisie actif (le contrat le promettait).
       const t = e.target as HTMLElement | null
+      if (e.key.toLowerCase() === 'k' && !e.shiftKey && !t?.closest?.('.xterm')) {
+        const el = document.querySelector<HTMLInputElement>('input.conv-search, .conv-search input')
+        if (el) {
+          e.preventDefault()
+          el.focus()
+        }
+        return
+      }
+      // Les autres raccourcis ne se volent pas à un champ de saisie actif.
       const tag = t?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || t?.isContentEditable) return
       const n = Number(e.key)
@@ -481,12 +491,6 @@ export function MainApp(): React.JSX.Element {
         e.preventDefault()
         const id = NAV[n - 1].id
         navigate(id)
-      } else if (e.key.toLowerCase() === 'k') {
-        const el = document.querySelector<HTMLInputElement>('input.conv-search, .conv-search input')
-        if (el) {
-          e.preventDefault()
-          el.focus()
-        }
       }
     }
     window.addEventListener('keydown', onKey)

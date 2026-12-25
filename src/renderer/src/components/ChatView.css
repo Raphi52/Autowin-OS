@@ -200,12 +200,22 @@
 .conv-search input {
   width: 100%;
   min-width: 0;
+  text-overflow: ellipsis;
   border: 0;
   outline: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
   font-size: 11px;
+}
+.conv-search kbd {
+  flex: none;
+  color: var(--text-dim);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.conv-search:focus-within kbd {
+  display: none;
 }
 .conv-search button {
   padding: 0;
