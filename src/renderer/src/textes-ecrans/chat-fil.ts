@@ -203,11 +203,13 @@ export const TEXTES_FR = {
     'Ce message seul part au niveau de réflexion xhigh si le modèle le propose, sinon à son niveau le plus haut en dessous. Le réglage du fil ne change pas.',
 
   // AvisReglagePublication.tsx
-  'publicationAuto.activer': 'Activer la publication auto',
+  'publicationAuto.publier': 'Publier ce travail',
+  'publicationAuto.toujours': 'Toujours publier tout seul',
   'publicationAuto.effet':
-    'Activée, elle commite et envoie sur le dépôt distant ce que chaque tour réussi a modifié.',
+    '« Toujours » vaut pour tous tes projets : chaque tour réussi sera commité et envoyé sans te le demander.',
+  'publicationAuto.demandee': 'Publication demandée dans ce fil.',
   'publicationAuto.activee':
-    'Publication auto activée. Le prochain tour de ce fil qui modifie des fichiers sera envoyé.',
+    'Publication auto activée pour tous tes projets : chaque tour réussi est commité et envoyé.',
   'publicationAuto.erreur': 'Impossible de conserver ce réglage sur le disque.',
 
   // ChatMessageRow.tsx
@@ -926,11 +928,13 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
     'Only this message runs at the xhigh thinking level if the model offers it, otherwise at its highest level below. The thread setting does not change.',
 
   // AvisReglagePublication.tsx
-  'publicationAuto.activer': 'Turn on auto-publish',
+  'publicationAuto.publier': 'Publish this work',
+  'publicationAuto.toujours': 'Always publish on its own',
   'publicationAuto.effet':
-    'When on, it commits and pushes to the remote repository whatever each successful turn changed.',
+    '"Always" applies to all your projects: each successful turn is committed and pushed without asking.',
+  'publicationAuto.demandee': 'Publishing requested in this thread.',
   'publicationAuto.activee':
-    'Auto-publish is on. The next turn of this thread that changes files will be pushed.',
+    'Auto-publish is on for all your projects: each successful turn is committed and pushed.',
   'publicationAuto.erreur': 'This setting could not be saved to disk.',
 
   // ChatMessageRow.tsx

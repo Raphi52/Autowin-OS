@@ -16,7 +16,12 @@ import { laPlusLarge, type InterdictionDeclaree } from '../../shared/ligne-besoi
 import type { StatutDuPlan } from '../../shared/plan-de-lots'
 import type { IssueDePasse } from './git-apres-fil-sans-tour'
 import type { AutoCloseReport, CommitLocal, GitRunner } from '../runs/run-autoclose'
-import { REGLAGE_ETEINT, REGLAGE_INCOMPLET } from '../../shared/echec-publication'
+import {
+  DEMANDE_INTROUVABLE,
+  promptPublierLeFil,
+  REGLAGE_ETEINT,
+  REGLAGE_INCOMPLET
+} from '../../shared/echec-publication'
 import { destinationDuPush, titreDuBandeau } from './titre-bandeau-git'
 
 /**
@@ -424,7 +429,7 @@ const explication: Record<Exclude<Motif, 'accord-absent'>, string> = {
 /** L'accord manque : le réglage d'abord (l'utilisateur peut l'activer), sinon personne n'a rien demandé. */
 function accordAbsent(os: SourcePublication): string {
   const [enchainement, apresFil] = [os.autoCloseEnabled(), os.gitApresFilActif()]
-  if (enchainement && apresFil) return 'demande humaine introuvable'
+  if (enchainement && apresFil) return DEMANDE_INTROUVABLE
   return enchainement || apresFil ? REGLAGE_INCOMPLET : REGLAGE_ETEINT
 }
 
@@ -661,7 +666,7 @@ export function noteATrier(conversationId: string, motifs: readonly string[]): s
     ...(motifs.length > MOTIFS_CITES
       ? [`<div class="aw-discret">… et ${motifs.length - MOTIFS_CITES} autres.</div>`]
       : []),
-    `<a class="aw-chip awp-git" href="#autowin-prompt">/git : publie le travail terminé de ce fil (${conversationId}), et lui seul</a>`,
+    `<a class="aw-chip awp-git" href="#autowin-prompt">${promptPublierLeFil(conversationId)}</a>`,
     '```'
   ].join('\n')
 }

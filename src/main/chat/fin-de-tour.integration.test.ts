@@ -115,7 +115,7 @@ describe('une interdiction de la personne tient dès le premier passage et jusqu
     // La même réponse qu'à l'écran, au même prix. Seul l'envoi attend une personne.
     expect({ text, appels: appels.length }).toEqual({ text: CLOTURE, appels: 1 })
     expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
-    await vi.waitFor(() => expect(app.avis()).toContain('Envoi refusé'), {
+    await vi.waitFor(() => expect(app.avis()).toContain('Tu veux le publier ?'), {
       timeout: 20_000
     })
   })

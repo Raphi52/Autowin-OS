@@ -376,17 +376,20 @@ describe('fin de tour réelle, Git simulé', () => {
     { auto: false },
     { auto: false, partage: true },
     { apres: false },
-    { demande: '« Publie tout »' },
-    { demande: '« Publie tout ».' },
-    { demande: 'Exemple : « Publie tout »' },
-    { demande: '‘Publie tout’' },
-    { demande: "'Publie tout'" },
-    { demande: '`git push`' },
+    { demande: '« Publie tout »', introuvable: true },
+    { demande: '« Publie tout ».', introuvable: true },
+    { demande: 'Exemple : « Publie tout »', introuvable: true },
+    { demande: '‘Publie tout’', introuvable: true },
+    { demande: "'Publie tout'", introuvable: true },
+    { demande: '`git push`', introuvable: true },
     { demande: 'Corrige sans faire de commit ni de push' },
     { demande: 'Corrige sans aucun commit ni push' },
     { demande: 'Ne fais ni commit ni push' },
     { demande: 'Corrige sans faire un commit' },
-    { demande: "Publie (Mode auto — dernière demande de l'utilisateur : « Corrige ». Suite)" },
+    {
+      demande: "Publie (Mode auto — dernière demande de l'utilisateur : « Corrige ». Suite)",
+      introuvable: true
+    },
     { chef: 'Sans commit ni push', demande: 'Publie le lot' },
     { chef: '/git', demande: 'Publie le lot' },
     { demande: '/git termine' }
@@ -400,11 +403,13 @@ describe('fin de tour réelle, Git simulé', () => {
       expect(retour.echecOrchestration).toMatch(
         options.chef === '/git' ? /second envoi/i : /interdit/i
       )
-    // Un réglage éteint n'est pas un refus : son avis le nomme, sans ⛔.
+    // Un réglage éteint, ou une demande introuvable, n'est pas un refus : l'avis le dit, sans ⛔.
     const annonce =
       'auto' in options || 'apres' in options
         ? /^ℹ️ Rien n’est envoyé : la publication automatique (?:est désactivée|n’est activée qu’à moitié)/u
-        : /Envoi refusé : [^.]+\. Le travail reste en local/
+        : 'introuvable' in options
+          ? /^ℹ️ Rien n’est envoyé : Autowin n’a pas retrouvé de demande de ta part/u
+          : /Envoi refusé : [^.]+\. Le travail reste en local/
     // Annoncé à côté de la réponse du tour, sans la retenir.
     await vi.waitFor(() =>
       expect(append).toHaveBeenCalledWith(

@@ -9,7 +9,7 @@
 export interface RefusDePublication {
   /**
    * « Envoi refusé » : une règle a arrêté l'envoi. « Envoi échoué » : le dépôt a renvoyé une erreur.
-   * « Rien n’est envoyé » : la publication automatique n'est pas activée, rien n'a été refusé.
+   * « Rien n’est envoyé » : il ne manque que l'accord de l'utilisateur, rien n'a été refusé.
    */
   titre: 'Envoi refusé' | 'Envoi échoué' | 'Rien n’est envoyé'
   /** Ce qui a été refusé, sans point final. */
@@ -21,6 +21,9 @@ export interface RefusDePublication {
 /** Un seul des deux accords de la publication automatique est donné (réglage d'avant leur réunion). */
 export const REGLAGE_INCOMPLET = 'la publication automatique n’est activée qu’à moitié'
 export const REGLAGE_ETEINT = 'la publication automatique est désactivée'
+
+/** La publication automatique est activée, mais personne n'a rien demandé dans ce fil. */
+export const DEMANDE_INTROUVABLE = 'demande humaine introuvable'
 
 /** Ce motif vient-il du seul réglage, sans que rien n'ait été refusé ? */
 export function estUnMotifDeReglage(motif: string | undefined): boolean {
@@ -199,7 +202,15 @@ export function refusDePublication(
     return {
       titre: 'Rien n’est envoyé',
       raison: detail,
-      action: 'Ton travail reste sur ce poste. Ce message ne reviendra pas dans ce fil.'
+      action:
+        'Ton travail est gardé sur ce poste. Tu veux le publier ? La question ne sera posée qu’une fois dans ce fil.'
+    }
+  }
+  if (detail === DEMANDE_INTROUVABLE) {
+    return {
+      titre: 'Rien n’est envoyé',
+      raison: 'Autowin n’a pas retrouvé de demande de ta part dans ce fil',
+      action: 'Ton travail est gardé sur ce poste. Tu veux le publier ?'
     }
   }
   if (reason === 'publication-interdite' || reason === 'controle-indisponible') {
@@ -258,7 +269,22 @@ export function phraseDuRefusDans(texte: string): string | undefined {
 
 /** Vrai si le texte porte l'avis « la publication automatique n'est pas activée » (`phraseDuRefus`). */
 export function porteLAvisDuReglage(texte: string): boolean {
+  return /^ℹ️ Rien n’est envoyé : la publication automatique /mu.test(texte)
+}
+
+/** Vrai si le texte demande à l'utilisateur s'il veut publier : le fil y pose ses boutons. */
+export function proposeDePublier(texte: string): boolean {
   return /^ℹ️ Rien n’est envoyé : /mu.test(texte)
+}
+
+/** Le message que l'utilisateur envoie, d'un clic, pour publier le travail d'un fil. */
+export function promptPublierLeFil(conversationId: string): string {
+  return `/git : publie le travail terminé de ce fil (${conversationId}), et lui seul`
+}
+
+/** Un `/git` envoyé après la question y répond, cliqué ou tapé. */
+export function estUnePublicationDemandee(texte: string): boolean {
+  return /^\s*\/git(?![\w-])/iu.test(texte)
 }
 
 /** Vrai si le texte porte une phrase de refus. Le préfixe vit à côté de la phrase qu'il désigne. */

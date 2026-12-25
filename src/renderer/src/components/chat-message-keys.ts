@@ -6,6 +6,7 @@ import type { Msg } from './chat-view-types'
 import { questionCouncil } from '../../../shared/council'
 import { groupAssistantActivity, type ChatPart } from './chat-view-model'
 import { optionsRepondues, parseAskDecision, type AskDecision } from './ask-choices'
+import { estUnePublicationDemandee, proposeDePublier } from '../../../shared/echec-publication'
 import { normaliserPrompt, promptsDesBoutons } from './bouton-prompt-html'
 
 export function messageKey(message: Msg, index: number): string {
@@ -131,13 +132,16 @@ export function askReponseDuFil(messages: Msg[], index: number): string | undefi
   const boutons = parts.flatMap((part) =>
     part.kind === 'text' ? promptsDesBoutons(part.text) : []
   )
-  if (!decisions.length && !boutons.length) return undefined
+  // L'offre de publier (AvisReglagePublication.tsx) : tout `/git` envoyé ensuite y répond.
+  const offre = parts.some((part) => part.kind === 'text' && proposeDePublier(part.text))
+  if (!decisions.length && !boutons.length && !offre) return undefined
   for (let i = index + 1; i < messages.length; i += 1) {
     const message = messages[i]
     if (message.role !== 'user' || message.origine === 'agent') continue
     const texte = message.content ?? ''
     if (decisions.some((decision) => estUneReponseAuBloc(texte, decision))) return texte.trim()
     if (boutons.includes(normaliserPrompt(texte))) return texte.trim()
+    if (offre && estUnePublicationDemandee(texte)) return texte.trim()
   }
   return undefined
 }

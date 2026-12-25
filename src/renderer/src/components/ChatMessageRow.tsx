@@ -53,7 +53,7 @@ import type { AttachmentMeta, DirectiveReceipt, Msg } from './chat-view-types'
 import type { InspectTurnTarget } from '../observatory-focus'
 import type { ChatArtifact } from '../../../shared/artifacts'
 import type { SelectionAPlanifier } from '../../../shared/plan-de-lots'
-import { porteLAvisDuReglage } from '../../../shared/echec-publication'
+import { porteLAvisDuReglage, proposeDePublier } from '../../../shared/echec-publication'
 import { ceQuiAEteCompris } from '../../../shared/lecture-retenue'
 import { Spinner } from './Spinner'
 import { ThinkingBlock } from './ThinkingBlock'
@@ -993,8 +993,15 @@ const LigneDuFil = memo(
             : null}
         </div>
         {message.done &&
-          message.parts.some((part) => part.kind === 'text' && porteLAvisDuReglage(part.text)) && (
-            <AvisReglagePublication />
+          message.parts.some((part) => part.kind === 'text' && proposeDePublier(part.text)) && (
+            <AvisReglagePublication
+              conversationId={conversationId}
+              reglage={message.parts.some(
+                (part) => part.kind === 'text' && porteLAvisDuReglage(part.text)
+              )}
+              repondu={askReponse !== undefined}
+              onPublier={onAnswerAsk}
+            />
           )}
         {/* Statuts terminaux MUETS : un tour annulé, interrompu ou EN ÉCHEC ne poussait aucune
             action — la bulle restait une impasse. `failed` rejoint le bloc : sans lui, un tour
