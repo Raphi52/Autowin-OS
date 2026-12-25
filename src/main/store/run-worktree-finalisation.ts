@@ -8,6 +8,7 @@
  * Invariant : aucun chemin de refus n'efface du travail. Un travail refusé garde sa copie, ou une adresse
  * git durable quand la copie est rangée.
  */
+import { join } from 'node:path'
 import { estVerrouGitTenu, motifDeBlocagePublication } from '../../shared/blocage-git-verrou'
 import { raisonDeLErreur } from '../../shared/raison-de-l-erreur'
 import type {
@@ -15,6 +16,7 @@ import type {
   WorktreeConflictResolutionResult,
   WorktreeState
 } from '../../shared/worktree-activity-model'
+import { leverVerrouIndexOrphelin } from '../git/verrou-index-orphelin'
 import { ESSAIS_MAX } from './delai-de-reprise'
 import { refusDefinitif } from './repechage-automatique'
 import type { RecensementDesTravaux } from './run-worktree-recensement'
@@ -127,6 +129,22 @@ export function optionsDeFusion(tracked: Pick<RunSuivi, 'task' | 'baseBranch'>):
     ...(tracked.task ? { task: tracked.task } : {}),
     // Transmise telle quelle : une branche absente vise la branche courante, une branche fausse doit échouer.
     ...(tracked.baseBranch === undefined ? {} : { baseBranch: tracked.baseBranch })
+  }
+}
+
+/**
+ * Un `index.lock` VIDE et ancien, laissé dans la base par une commande git coupée, faisait refuser
+ * chaque fusion en `base-in-progress` (« laisse-la se terminer ») jusqu'à l'abandon du travail : aucune
+ * commande ne le tient, rien ne le lève seul. Levé ici, à son tour dans la file, quand aucune autre
+ * publication de l'app n'écrit dans la base. Les signes d'un verrou orphelin : `verrou-index-orphelin.ts`.
+ */
+function leverLeVerrouOrphelinDeLaBase(baseRepo: string | undefined): void {
+  if (!baseRepo) return
+  const leve = leverVerrouIndexOrphelin(join(baseRepo, '.git'))
+  if (leve) {
+    console.warn(
+      `[publication] verrou git orphelin retiré : ${leve.chemin} (laissé le ${leve.date.toISOString()})`
+    )
   }
 }
 
@@ -311,11 +329,12 @@ export class FinalisationDesRuns {
     options: Parameters<CopiesDesRuns['finalize']>[1]
   ): Promise<FinalizeResult> {
     const { manager } = this.suivi
-    return this.enFilePublication(async () =>
-      manager.finalizeAsync
+    return this.enFilePublication(async () => {
+      leverLeVerrouOrphelinDeLaBase(manager.baseRepo)
+      return manager.finalizeAsync
         ? manager.finalizeAsync(runId, options)
         : manager.finalize(runId, options)
-    )
+    })
   }
 
   /** Applique, enregistre, acquitte et livre une issue de fusion. */

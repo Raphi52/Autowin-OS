@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RunWorktreeCoordinator } from './run-worktree-coordinator'
 import { publicationExacte } from './run-worktree-finalisation'
 import type { FinalizeResult } from './worktree-manager'
@@ -92,6 +95,60 @@ describe('retenir un travail sans jamais le perdre', () => {
       expect(finalize).not.toHaveBeenCalled()
     }
   )
+})
+
+describe('verrou git orphelin dans la base : la fusion le lève au lieu d’attendre', () => {
+  // Vécu le 2026-11-13 : un `.git/index.lock` vide, laissé par une commande coupée, faisait refuser
+  // chaque entrée dans main (« base-in-progress », « laisse-la se terminer ») pendant une journée.
+  let depot: string
+  let verrou: string
+  beforeEach(() => {
+    // Préfixe hors `autowin*` : le nettoyage des autres suites efface ces dossiers-là.
+    depot = mkdtempSync(join(tmpdir(), 'fusion-verrou-orphelin-'))
+    mkdirSync(join(depot, '.git'))
+    verrou = join(depot, '.git', 'index.lock')
+  })
+  afterEach(() => rmSync(depot, { recursive: true, force: true }))
+
+  function poserVerrou(contenu: string): void {
+    writeFileSync(verrou, contenu)
+    const ilYaTroisJours = new Date(Date.now() - 3 * 24 * 3600_000)
+    utimesSync(verrou, ilYaTroisJours, ilYaTroisJours)
+  }
+
+  /** Ce que rend le vrai gestionnaire quand git trouve le verrou : un refus, pas une fusion. */
+  const fusionQueGitRefuse = async (agentId: string): Promise<FinalizeResult> =>
+    existsSync(verrou)
+      ? {
+          outcome: 'blocked',
+          agentId,
+          files: [],
+          reason: 'merge-failed',
+          detail: `fatal: Unable to create '${verrou}': File exists.`
+        }
+      : { outcome: 'merged', agentId, committed: true }
+
+  it('un index.lock vide et ancien est retiré, et le travail entre dans main', async () => {
+    poserVerrou('')
+    const co = coordinateur({ baseRepo: depot, finalizeAsync: fusionQueGitRefuse })
+    co.begin('run-verrou', 'Builder', true)
+
+    const res = await co.endAsync('run-verrou')
+
+    expect(res?.outcome).toBe('merged')
+    expect(existsSync(verrou)).toBe(false)
+  })
+
+  it('un verrou qui porte du contenu, comme celui que pose l’app, reste en place', async () => {
+    poserVerrou('{"owner":"autowin-compensation"}')
+    const co = coordinateur({ baseRepo: depot, finalizeAsync: fusionQueGitRefuse })
+    co.begin('run-verrou-tenu', 'Builder', true)
+
+    const res = await co.endAsync('run-verrou-tenu')
+
+    expect(res).toMatchObject({ outcome: 'blocked', reason: 'base-in-progress' })
+    expect(existsSync(verrou)).toBe(true)
+  })
 })
 
 describe('publicationExacte — des bornes prouvées, ou rien', () => {
