@@ -10,7 +10,6 @@
  *
  * Toute dégradation reste non bloquante et typée : empty, invalid ou unavailable.
  */
-import { existsSync, readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import {
@@ -20,6 +19,7 @@ import {
   verifySignedBrainPayload
 } from './brain-protocol'
 import { lireReglage, sharedBrainOrigin } from './brain-paths'
+import { lireTexteGarde } from '../fichiers/lecture-gardee'
 import { identiteBrain } from '../profil/identite-entreprise'
 
 type FetchLike = typeof fetch
@@ -36,7 +36,7 @@ export function brainServiceToken(env: NodeJS.ProcessEnv = process.env): string 
     ? join(env.LOCALAPPDATA, identite.dossierLocal, 'service-token')
     : join(env.HOME ?? '', identite.dossierMaison, 'service-token')
   try {
-    return existsSync(base) ? readFileSync(base, 'ascii').trim() : ''
+    return lireTexteGarde(base).trim()
   } catch {
     return ''
   }

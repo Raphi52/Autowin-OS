@@ -1,6 +1,6 @@
 // fix-ok: chemins, variables et marqueur propres à un employeur écrits en dur (mesuré par grep) ; neutralisés, anciens noms lus en secours (tests rouge→vert).
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { lireTexteGarde } from '../fichiers/lecture-gardee'
 import { lireBrainReglage } from './brain-reglage'
 import { identiteBrain, nomHistorique } from '../profil/identite-entreprise'
 
@@ -93,7 +93,7 @@ export function autowinOwnBrainRoot(env: NodeJS.ProcessEnv = process.env): strin
 
 function brainRootOfInstallation(stateRoot: string): string | undefined {
   try {
-    const config = JSON.parse(readFileSync(join(stateRoot, 'config.json'), 'utf8')) as {
+    const config = JSON.parse(lireTexteGarde(join(stateRoot, 'config.json'))) as {
       brain_root?: unknown
     }
     const root = typeof config.brain_root === 'string' ? config.brain_root.trim() : ''
@@ -200,7 +200,7 @@ function origineDepuisInstallation(env: NodeJS.ProcessEnv): string | undefined {
   if (!stateRoot) return undefined
   let config: { origin?: unknown; port?: unknown }
   try {
-    config = JSON.parse(readFileSync(join(stateRoot, 'config.json'), 'utf8')) as typeof config
+    config = JSON.parse(lireTexteGarde(join(stateRoot, 'config.json'))) as typeof config
   } catch {
     // Installation absente ou inachevee : le defaut reste valide, on ne fait pas echouer la lecture.
     return undefined
