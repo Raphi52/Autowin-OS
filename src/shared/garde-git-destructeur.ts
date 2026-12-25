@@ -352,6 +352,12 @@ export const GARDES_DU_HOOK: readonly { fn: string; label: string; description: 
       'Refuse un grep récursif lancé sur toute la racine : il lit aussi les copies de travail des autres fils et dure plusieurs minutes. La voie est git grep, 1 à 2 secondes.'
   },
   {
+    fn: 'refusSuiteEntiereDuScout',
+    label: 'Suite entière lancée par un scout',
+    description:
+      'Refuse à un scout la suite de tests entière et le lint de tout le dépôt, longs de plusieurs minutes. La voie est de viser un fichier, ou de borner la commande à 2 minutes. Les autres étapes et le chat gardent leur suite entière.'
+  },
+  {
     fn: 'refusTacheWindows',
     label: 'Tâche Windows invisible',
     description: "Refuse la création ou la modification d'une tâche du Planificateur Windows (schtasks /create, Register-ScheduledTask…) : elle n'apparaîtrait pas dans le Task Manager d'Autowin. La voie est task_create."
