@@ -1,5 +1,5 @@
 import type { IpcMainInvokeEvent } from 'electron'
-import { classerPerimes, type StatutMarquable, type TypeEntree } from './candidats'
+import { servirCandidats, type StatutMarquable, type TypeEntree } from './candidats'
 import {
   ecrireStockVeille,
   lecteurDuDepot,
@@ -46,6 +46,8 @@ export interface RegisterVeilleIpcOptions {
    * re-vérifiée À CHAQUE service du stock, et sort « perime » si sa ligne citée a disparu.
    */
   racineDepot?: string
+  /** Injecté pour les tests : l'heure contre laquelle se juge l'âge d'une piste. */
+  maintenant?: () => number
 }
 
 export function registerVeilleIpc(options: RegisterVeilleIpcOptions): void {
@@ -53,11 +55,13 @@ export function registerVeilleIpc(options: RegisterVeilleIpcOptions): void {
 
   /**
    * Servir = re-vérifier. La vue n'affiche et ne prompte que ce qui passe ici, donc un candidat dont
-   * la ligne a disparu ne peut plus partir comme « défaut à corriger ». Rien n'est réécrit sur disque.
+   * la ligne a disparu ne peut plus partir comme « défaut à corriger ». Les 3 propositions du
+   * dernier passage se calculent au même moment. Rien n'est réécrit sur disque.
    */
   const servir = (stock: StockVeille): StockVeille => {
     const lire = options.racineDepot ? lecteurDuDepot(options.racineDepot) : undefined
-    return lire ? { ...stock, candidats: classerPerimes(stock.candidats, lire) } : stock
+    const maintenant = (options.maintenant ?? Date.now)()
+    return { ...stock, ...servirCandidats(stock.candidats, lire, maintenant) }
   }
 
   /** Une seule génération à la fois : un double-clic ne paie pas deux scouts. */

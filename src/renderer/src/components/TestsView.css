@@ -16,17 +16,20 @@
 .tests-view > * {
   flex-shrink: 0;
 }
-/* LES TICKETS D'AUTOWIN OS : la veille, entre les skills et les tests. Hauteur BORNÉE :
-   sans plafond, ses deux colonnes (`flex: 1`) prenaient la moitié de la vue aux suites de tests ; ici
-   elles défilent dans leur bloc (`.veille-colonnes`, overflow-y). Même retrait que `.maint-skills`. */
+/* LES TICKETS D'AUTOWIN OS : la veille, entre les skills et les tests. Les 3
+   propositions se lisent d'un coup, sans plafond. Hauteur BORNÉE seulement quand les autres pistes
+   sont ouvertes : il y en a des centaines, elles défilent dans leur bloc (`.veille-corps`,
+   overflow-y). Même retrait que `.maint-skills`. */
 .maint-tickets {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-height: 0;
-  max-height: 42vh;
   padding: 0 16px;
+}
+.maint-tickets:has(.veille.montre-reste) {
+  max-height: 42vh;
 }
 .maint-tickets-titre {
   font-family: var(--mono, ui-monospace, monospace);

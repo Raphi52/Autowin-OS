@@ -71,7 +71,7 @@ export function ecouterPrefillEtBrainwash(ctx: EcouteursCtx): () => void {
     const id = detail.conversationId
     /**
      * MOSAIQUE. Le chat unique n'est pas rendu du tout dans ce mode : remplir son champ
-     * n'affichait RIEN, et « Faire reparer » (comme « Prompter dans Autowin » ou « Preparer le
+     * n'affichait RIEN, et « Faire reparer » (comme « Prendre » ou « Preparer le
      * prompt » des tickets) paraissait mort alors que la conversation etait bien creee. On ouvre
      * donc une fenetre DE PLUS — la mosaique reste en place —, on y depose le brouillon (deja
      * indexe par conversation) et on impose la valeur au composer de cette fenetre des qu'il est

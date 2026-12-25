@@ -11,7 +11,7 @@
  * avec son bouton « Supprimer ». La voie détournée (Planificateur Windows) est fermée par
  * `refusTacheWindows` (src/shared/garde-tache-windows.ts).
  */
-import type { ScheduledTask, ScheduledTaskInput } from './types'
+import type { ScheduledTask, ScheduledTaskInput, TaskOccurrence } from './types'
 import { parseTaskInput, parseTaskUpdate } from './task-manager-ipc'
 
 /** Ce que le bus fournit, câblé depuis index.ts. Les mêmes objets que l'écran. */
@@ -29,6 +29,8 @@ export interface TaskCreateDeps {
   remove?(id: string): boolean
   /** Les tâches telles que l'écran les liste (`store.listTasks`) : lue par `task_list`. */
   list(): ScheduledTask[]
+  /** L'historique des passages d'une tâche : `task_list` en tire le dernier passage réussi. */
+  occurrences(taskId: string): TaskOccurrence[]
   refresh(): Promise<void>
   onChanged(): void
 }
@@ -46,10 +48,29 @@ export interface TaskListItem {
   nextRunAt: string | null
   /** Conversation visée, quand elle est déjà connue. */
   conversationId?: string
+  /**
+   * Le dernier passage RÉUSSI et le fil où il a écrit. À lire plutôt que `conversationId` pour
+   * retrouver son résultat : quand le fil de la tâche a été supprimé, celui-ci désigne le fil neuf,
+   * encore vide. Absent = aucun passage réussi dont le fil soit connu.
+   */
+  dernierPassageReussi?: { le: string; conversationId: string }
 }
 
 export type TaskListResult =
   { ok: true; count: number; tasks: TaskListItem[] } | { ok: false; reason: string }
+
+function dernierPassageReussi(
+  occurrences: readonly TaskOccurrence[]
+): TaskListItem['dernierPassageReussi'] {
+  let dernier: { fin: number; conversationId: string } | undefined
+  for (const { status, conversationId, finishedAt, scheduledFor } of occurrences) {
+    if (status !== 'completed' || !conversationId) continue
+    const fin = finishedAt ?? scheduledFor
+    if (!dernier || fin > dernier.fin) dernier = { fin, conversationId }
+  }
+  if (!dernier) return undefined
+  return { le: new Date(dernier.fin).toISOString(), conversationId: dernier.conversationId }
+}
 
 /**
  * Commande agent « task_list » — LECTURE SEULE du Task Manager, pour vérifier qu'une tâche n'existe
@@ -61,6 +82,7 @@ export function listTasksFromCommand(deps: TaskCreateDeps | undefined): TaskList
   }
   const tasks = deps.list().map((task): TaskListItem => {
     const conversationId = task.destination.conversationId
+    const passage = dernierPassageReussi(deps.occurrences(task.id))
     return {
       id: task.id,
       title: task.title,
@@ -69,7 +91,8 @@ export function listTasksFromCommand(deps: TaskCreateDeps | undefined): TaskList
       ...(task.watchdog?.once ? { once: true as const } : {}),
       mode: task.mode,
       nextRunAt: task.nextRunAt === null ? null : new Date(task.nextRunAt).toISOString(),
-      ...(conversationId ? { conversationId } : {})
+      ...(conversationId ? { conversationId } : {}),
+      ...(passage ? { dernierPassageReussi: passage } : {})
     }
   })
   return { ok: true, count: tasks.length, tasks }

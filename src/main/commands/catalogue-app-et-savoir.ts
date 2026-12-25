@@ -441,7 +441,7 @@ export const CATALOGUE_APP_ET_SAVOIR: CommandSpec[] = [
   {
     name: 'task_list',
     description:
-      'Lister les tâches programmées et les règles de surveillance du Task Manager d’Autowin (id, titre, type, activée, mode, prochaine échéance, conversation visée) — à appeler AVANT task_create pour ne pas créer de doublon. Lecture seule.',
+      'Lister les tâches programmées et les règles de surveillance du Task Manager d’Autowin (id, titre, type, activée, mode, prochaine échéance, conversation visée, date et conversation du dernier passage réussi) — à appeler AVANT task_create pour ne pas créer de doublon. Lecture seule.',
     args: {},
     annotations: {
       // Relecture du stockage de l'écran : rien n'est écrit, le minuteur n'est pas touché.

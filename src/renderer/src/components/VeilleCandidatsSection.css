@@ -10,7 +10,7 @@
   /* Occupe la hauteur laissee par la ViewTopBar et NE DEBORDE PAS : `.tickets-view` est
      `overflow: hidden`, donc sans zone de defilement propre la liste etait coupee en bas — les
      candidats du fond etaient inatteignables. L'en-tete et les sources muettes restent fixes ;
-     seules les colonnes defilent (regle plus bas). */
+     seul le corps defile (regle plus bas). */
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -77,6 +77,8 @@
   border: 1px solid var(--container-border);
   border-radius: 10px;
   overflow: hidden;
+  /* Dans un corps qui defile, une liste a `overflow: hidden` se laisserait ecraser. */
+  flex-shrink: 0;
   background: var(--container-border);
 }
 .veille-ligne {
@@ -152,6 +154,19 @@
   grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
   gap: 14px;
   align-items: start;
+}
+.veille-reste-outils {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+}
+/* Les propositions a trancher, puis le reste du stock quand on le demande. */
+.veille-corps {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
   /* SEULE zone qui defile : l'en-tete et les sources muettes restent visibles pendant qu'on
      parcourt les candidats. `min-height: 0` est ce qui autorise reellement le retrecissement d'un
      enfant flex — sans lui, `overflow` ne s'active jamais et la liste deborde. */

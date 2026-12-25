@@ -55,13 +55,19 @@ async function rendre(props: Parameters<typeof VeilleCandidatsSection>[0]): Prom
   })
 }
 
+/** Les pistes des concurrents sont repliées : on les ouvre comme le ferait l'utilisateur. */
+async function rendreReste(props: Parameters<typeof VeilleCandidatsSection>[0]): Promise<void> {
+  await rendre(props)
+  await act(async () => trouver('veille-reste')!.click())
+}
+
 const texte = (): string => conteneur?.textContent ?? ''
 const trouver = (id: string): HTMLElement | null =>
   conteneur?.querySelector(`[data-testid="${id}"]`) ?? null
 
 describe('ce que la section affiche', () => {
   it('liste un candidat avec sa citation et sa source cliquable', async () => {
-    await rendre({ charger: async () => stock() })
+    await rendreReste({ charger: async () => stock() })
 
     expect(texte()).toContain('Support MCP distant')
     // La citation est la PREUVE que la feature existe : elle doit être lisible, pas cachée.
@@ -109,7 +115,7 @@ describe('ce que la section affiche', () => {
   it('SCINDE en deux colonnes : ajouts d’un côté, corrections de l’autre', async () => {
     // Mesuré sur un seul CHANGELOG : 19 corrections pour 2 ajouts. Mélangées, les nouveautés étaient
     // noyées ; refusées, l'information disparaissait. Deux colonnes gardent les deux.
-    await rendre({
+    await rendreReste({
       charger: async () =>
         stock({
           candidats: [
@@ -129,11 +135,11 @@ describe('ce que la section affiche', () => {
   })
 
   it('cache les candidats écartés, mais dit combien ils sont', async () => {
-    await rendre({
+    await rendreReste({
       charger: async () =>
         stock({ candidats: [candidat(), candidat({ id: 'b', statut: 'ecarte' })] })
     })
-    expect(trouver('veille-compte')?.textContent).toContain('1')
+    expect(conteneur?.querySelectorAll('.veille-ligne')).toHaveLength(1)
     // Un écarté masqué SANS compteur donnerait l'impression que la veille n'a rien trouvé de plus.
     expect(texte()).toContain('1 écarté')
   })
@@ -143,7 +149,7 @@ describe('prompter un candidat', () => {
   it('envoie le prompt et marque le candidat comme prompté', async () => {
     const prompter = vi.fn()
     const marquer = vi.fn(async () => stock({ candidats: [candidat({ statut: 'prompte' })] }))
-    await rendre({ charger: async () => stock(), marquer, prompter })
+    await rendreReste({ charger: async () => stock(), marquer, prompter })
 
     const bouton = conteneur?.querySelector('button.veille-prompter') as HTMLButtonElement
     await act(async () => {
@@ -154,13 +160,13 @@ describe('prompter un candidat', () => {
     expect(prompter.mock.calls[0][0]).toMatchObject({ titre: 'Support MCP distant' })
     // Le marquage évite de reproposer indéfiniment ce qu'on vient de lancer.
     expect(marquer).toHaveBeenCalledWith('codex|https://x.test/releases|support mcp', 'prompte')
-    expect(texte()).toContain('prompté')
+    expect(conteneur?.querySelector('.veille-statut')?.textContent).toBe('pris')
   })
 
   it('écarter marque le candidat, sans l’envoyer', async () => {
     const prompter = vi.fn()
     const marquer = vi.fn(async () => stock({ candidats: [candidat({ statut: 'ecarte' })] }))
-    await rendre({ charger: async () => stock(), marquer, prompter })
+    await rendreReste({ charger: async () => stock(), marquer, prompter })
 
     const boutons = [...(conteneur?.querySelectorAll('button') ?? [])] as HTMLButtonElement[]
     const ecarter = boutons.find((b) => b.textContent?.includes('Écarter'))
@@ -186,7 +192,7 @@ describe('candidat PÉRIMÉ — sa ligne citée a disparu du fichier', () => {
     })
 
   it('est masqué par défaut, compté, et ne peut pas être prompté une fois affiché', async () => {
-    await rendre({ charger: async () => stock({ candidats: [candidat(), perime()] }) })
+    await rendreReste({ charger: async () => stock({ candidats: [candidat(), perime()] }) })
     expect(texte()).toContain('1 périmé')
     expect(texte()).not.toContain('La mise à jour propose')
 
@@ -211,7 +217,7 @@ describe('candidat PÉRIMÉ — sa ligne citée a disparu du fichier', () => {
     })
     const prompter = vi.fn()
     const marquer = vi.fn(async () => stock())
-    await rendre({ charger, prompter, marquer })
+    await rendreReste({ charger, prompter, marquer })
 
     const bouton = conteneur?.querySelector('button.veille-prompter') as HTMLButtonElement
     expect(bouton.disabled).toBe(false)
@@ -231,7 +237,7 @@ describe('pertinence — la note du scout, affichee et triable', () => {
     candidat({ id, titre, ...(pertinence !== undefined ? { pertinence } : {}) })
 
   it('affiche la note a cote du candidat, et « non note » quand elle manque', async () => {
-    await rendre({
+    await rendreReste({
       charger: async () =>
         stock({ candidats: [av('a', 'Avec note', 82), av('b', 'Sans note', undefined)] })
     })
@@ -241,7 +247,7 @@ describe('pertinence — la note du scout, affichee et triable', () => {
   })
 
   it('trie par pertinence DECROISSANTE par defaut, le non-note en dernier', async () => {
-    await rendre({
+    await rendreReste({
       charger: async () =>
         stock({
           candidats: [av('a', 'Moyen', 40), av('b', 'Fort', 95), av('c', 'Inconnu', undefined)]
@@ -255,7 +261,7 @@ describe('pertinence — la note du scout, affichee et triable', () => {
   })
 
   it('bascule sur l’ordre de lecture quand on choisit « date »', async () => {
-    await rendre({
+    await rendreReste({
       charger: async () => stock({ candidats: [av('a', 'Premier', 10), av('b', 'Second', 90)] })
     })
     const select = trouver('veille-tri') as HTMLSelectElement
@@ -270,11 +276,11 @@ describe('pertinence — la note du scout, affichee et triable', () => {
     expect(titres.indexOf('Premier')).toBeLessThan(titres.indexOf('Second'))
   })
 
-  it('la zone des colonnes defile : min-height 0 + overflow, sinon la liste deborde', () => {
+  it('le corps de la vue defile : min-height 0 + overflow, sinon la liste deborde', () => {
     // happy-dom ne calcule pas le layout ; on verifie la REGLE, pas le rendu — c'est la propriete qui
     // rendait la liste inatteignable en bas quand `.tickets-view` est `overflow: hidden`.
     const css = readFileSync(join(__dirname, 'VeilleCandidatsSection.css'), 'utf8')
-    const regle = css.match(/\.veille-colonnes\s*{[^}]*}/s)?.[0] ?? ''
+    const regle = css.match(/\.veille-corps\s*{[^}]*}/s)?.[0] ?? ''
     expect(regle).toMatch(/overflow-y:\s*auto/)
     expect(regle).toMatch(/min-height:\s*0/)
   })
@@ -286,11 +292,21 @@ describe('« En générer plus » — le scout interne depuis la vue', () => {
     const generer = vi.fn(() => new Promise((r) => (resoudre = r)))
     const charges: StockVeille[] = [
       stock(),
-      stock({ candidats: [candidat(), candidat({ id: 'interne|src/x.ts:1|vue cout', concurrent: 'Autowin OS', titre: 'Vue coût par rôle', url: 'src/x.ts:1' })] })
+      stock({
+        candidats: [
+          candidat(),
+          candidat({
+            id: 'interne|src/x.ts:1|vue cout',
+            concurrent: 'Autowin OS',
+            titre: 'Vue coût par rôle',
+            url: 'src/x.ts:1'
+          })
+        ]
+      })
     ]
     const charger = vi.fn(async () => charges.shift() ?? stock())
     const ouvrirConversationScout = vi.fn(async () => 'conv-scout-42')
-    await rendre({ charger, generer, ouvrirConversationScout })
+    await rendreReste({ charger, generer, ouvrirConversationScout })
 
     const bouton = trouver('veille-generer') as HTMLButtonElement
     expect(bouton).not.toBeNull()
@@ -358,7 +374,7 @@ describe('le dernier modèle choisi pour les sous-agents', () => {
   }
 
   it('vaut pour le fil ouvert par « Prompter »', async () => {
-    await rendre({ charger: async () => stock(), marquer: async () => stock() })
+    await rendreReste({ charger: async () => stock(), marquer: async () => stock() })
     await cliquer(trouver('veille-deplier'))
     await cliquer(conteneur?.querySelector('button.veille-prompter'))
     expect(conversationsCreate).toHaveBeenCalledWith(
@@ -372,5 +388,269 @@ describe('le dernier modèle choisi pour les sous-agents', () => {
     expect(conversationsCreate).toHaveBeenCalledWith(
       expect.objectContaining({ modeleSousAgents: FABLE })
     )
+  })
+})
+
+describe('les 3 propositions à trancher', () => {
+  const interne = (id: string, partiel: Partial<CandidatVeille> = {}): CandidatVeille =>
+    candidat({
+      id,
+      titre: `Piste ${id}`,
+      concurrent: 'Autowin OS',
+      url: `src/main/${id}.ts:12`,
+      type: 'correction',
+      ...partiel
+    })
+  const servi = (propositions: CandidatVeille[], autres: CandidatVeille[] = []): StockVeille =>
+    stock({ candidats: [...propositions, ...autres], propositions })
+  const cartes = (): HTMLElement[] => [
+    ...(conteneur?.querySelectorAll<HTMLElement>('.veille-ligne') ?? [])
+  ]
+  const bouton = (carte: HTMLElement, libelle: string): HTMLButtonElement =>
+    [...carte.querySelectorAll('button')].find((b) => b.textContent === libelle)!
+
+  it('n’affiche que les propositions ; le reste s’ouvre et se replie à la demande', async () => {
+    const trois = [interne('a'), interne('b'), interne('c')]
+    await rendre({ charger: async () => servi(trois, [candidat(), interne('d')]) })
+    expect(cartes()).toHaveLength(3)
+    expect(trouver('veille-compte')?.textContent).toBe('3propositions à trancher')
+    expect(texte()).not.toContain('Support MCP distant')
+    for (const carte of cartes()) {
+      expect(bouton(carte, 'Prendre').disabled).toBe(false)
+      expect(bouton(carte, 'Écarter').disabled).toBe(false)
+    }
+    expect(trouver('veille-reste')?.textContent).toBe('Voir les autres pistes (2)')
+
+    await act(async () => trouver('veille-reste')!.click())
+    // Une proposition n'est pas répétée dans les colonnes.
+    expect(cartes()).toHaveLength(5)
+    expect(texte()).toContain('Support MCP distant')
+    await act(async () => trouver('veille-reste')!.click())
+    expect(cartes()).toHaveLength(3)
+  })
+
+  it('une piste interne montre son fichier et sa ligne, sans lien mort', async () => {
+    await rendre({ charger: async () => servi([interne('a')]) })
+    expect(conteneur?.querySelector('code.veille-source')?.textContent).toBe('src/main/a.ts:12')
+    expect(conteneur?.querySelector('a.veille-source')).toBeNull()
+  })
+
+  it('après un choix, la piste reste affichée avec ce choix et n’est plus à trancher', async () => {
+    const marquer = vi.fn(async () => servi([interne('a', { statut: 'ecarte' }), interne('b')]))
+    await rendre({ charger: async () => servi([interne('a'), interne('b')]), marquer })
+    await act(async () => bouton(cartes()[0], 'Écarter').click())
+    expect(marquer).toHaveBeenCalledWith('a', 'ecarte')
+    expect(cartes()).toHaveLength(2)
+    expect(cartes()[0].querySelector('.veille-statut')?.textContent).toBe('écarté')
+    expect(bouton(cartes()[0], 'Écarter').disabled).toBe(true)
+    expect(trouver('veille-compte')?.textContent).toBe('1proposition à trancher')
+  })
+
+  it('« Prendre » envoie la piste, enregistre le choix, et ne se rejoue pas', async () => {
+    const prompter = vi.fn()
+    const marquer = vi.fn(async () => servi([interne('a', { statut: 'prompte' })]))
+    await rendre({ charger: async () => servi([interne('a')]), marquer, prompter })
+    await act(async () => bouton(cartes()[0], 'Prendre').click())
+    expect(marquer).toHaveBeenCalledWith('a', 'prompte')
+    expect(bouton(cartes()[0], 'Prendre').disabled).toBe(true)
+    await act(async () => bouton(cartes()[0], 'Prendre').click())
+    expect(prompter).toHaveBeenCalledTimes(1)
+  })
+
+  it('« Prendre » un AJOUT dont la ligne a disparu entre-temps : rien ne part, et on dit pourquoi', async () => {
+    const ajout = interne('a', { type: 'ajout' })
+    const lectures = [servi([ajout]), stock({ candidats: [{ ...ajout, blocage: 'ligne' }] })]
+    const prompter = vi.fn()
+    const marquer = vi.fn(async () => stock())
+    await rendre({ charger: async () => lectures.shift()!, prompter, marquer })
+    await act(async () => bouton(cartes()[0], 'Prendre').click())
+    expect(prompter).not.toHaveBeenCalled()
+    expect(marquer).not.toHaveBeenCalled()
+    expect(trouver('veille-avis')?.textContent).toMatch(/plus dans le fichier/)
+  })
+
+  it('une piste périmée par l’âge le dit, sans prétendre que le défaut est corrigé', async () => {
+    const vieille = interne('a', { statut: 'perime', blocage: 'age' })
+    await rendreReste({ charger: async () => stock({ candidats: [vieille] }) })
+    const voir = [...conteneur!.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('1 périmé')
+    )!
+    await act(async () => voir.click())
+    expect(bouton(cartes()[0], 'Prendre').title).toMatch(/plus de 30 jours/)
+  })
+
+  it('aucune proposition vérifiée : le dit, et laisse le reste consultable', async () => {
+    await rendre({ charger: async () => stock({ propositions: [] }) })
+    expect(trouver('veille-vide')?.textContent).toMatch(/Aucune proposition vérifiée/)
+    expect(trouver('veille-reste')).not.toBeNull()
+  })
+})
+
+describe('« pris » veut dire que le fil existe, et que le choix est enregistré', () => {
+  const autowin = (id: string, partiel: Partial<CandidatVeille> = {}): CandidatVeille =>
+    candidat({
+      id,
+      titre: `Piste ${id}`,
+      concurrent: 'Autowin OS',
+      url: `src/${id}.ts:1`,
+      ...partiel
+    })
+  const servi = (...pistes: CandidatVeille[]): StockVeille =>
+    stock({ candidats: pistes, propositions: pistes })
+  const boutons = (libelle: string): HTMLButtonElement[] =>
+    [...conteneur!.querySelectorAll('button')].filter((b) => b.textContent === libelle)
+  const laisserFinir = async (): Promise<void> => {
+    for (let i = 0; i < 30; i++) await Promise.resolve()
+  }
+  const cliquer = async (libelle: string, rang = 0): Promise<void> => {
+    await act(async () => {
+      boutons(libelle)[rang].click()
+      await laisserFinir()
+    })
+  }
+  const avis = (): string => trouver('veille-avis')?.textContent ?? ''
+
+  /** Le VRAI chemin d'ouverture : seul le pont vers le processus principal est simulé. */
+  const brancherApi = (
+    partiel: Record<string, unknown> = {}
+  ): { conversationsCreate: ReturnType<typeof vi.fn> } => {
+    const conversationsCreate = vi.fn(async () => ({ id: 'conv-neuf' }))
+    const api = {
+      models: async () => [],
+      roles: async () => ({ orchestrator: { provider: 'claude' } }),
+      conversationsCreate,
+      ...partiel
+    }
+    vi.stubGlobal('api', api)
+    return api as { conversationsCreate: ReturnType<typeof vi.fn> }
+  }
+  const prefills: CustomEvent[] = []
+  const noter = (e: Event): void => void prefills.push(e as CustomEvent)
+  beforeEach(() => {
+    prefills.length = 0
+    window.addEventListener('autowin:prefill-conversation', noter)
+  })
+  afterEach(() => {
+    window.removeEventListener('autowin:prefill-conversation', noter)
+    vi.unstubAllGlobals()
+  })
+
+  it('ouvre le fil prérempli, sans l’envoyer, PUIS enregistre', async () => {
+    let creer!: (fil: { id: string }) => void
+    brancherApi({ conversationsCreate: vi.fn(() => new Promise((r) => (creer = r))) })
+    const marquer = vi.fn(async () => servi(autowin('a', { statut: 'prompte' })))
+    await rendre({ charger: async () => servi(autowin('a')), marquer })
+    await cliquer('Prendre')
+    expect(marquer).not.toHaveBeenCalled()
+    await act(async () => {
+      creer({ id: 'conv-neuf' })
+      await laisserFinir()
+    })
+    expect(prefills.map((e) => e.detail)).toEqual([
+      { conversationId: 'conv-neuf', prompt: 'Étudie cette nouveauté', send: false }
+    ])
+    expect(marquer).toHaveBeenCalledExactlyOnceWith('a', 'prompte')
+  })
+
+  it('aucun modèle IA réglé : ni fil, ni choix enregistré, la raison est dite', async () => {
+    const api = brancherApi({ roles: async () => ({}) })
+    const marquer = vi.fn(async () => servi(autowin('a', { statut: 'prompte' })))
+    await rendre({ charger: async () => servi(autowin('a')), marquer })
+    await cliquer('Prendre')
+    expect(api.conversationsCreate).not.toHaveBeenCalled()
+    expect(marquer).not.toHaveBeenCalled()
+    expect(avis()).toMatch(/Piste a.*Aucun modèle IA/)
+    expect(boutons('Prendre')[0].disabled).toBe(false)
+  })
+
+  it('création du fil refusée : rien d’enregistré, la raison est dite, et un nouvel essai aboutit', async () => {
+    const conversationsCreate = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('disque plein'))
+      .mockResolvedValue({ id: 'conv-neuf' })
+    brancherApi({ conversationsCreate })
+    const marquer = vi.fn(async () => servi(autowin('a', { statut: 'prompte' })))
+    await rendre({ charger: async () => servi(autowin('a')), marquer })
+    await cliquer('Prendre')
+    expect(marquer).not.toHaveBeenCalled()
+    expect(avis()).toMatch(/Piste a.*disque plein/)
+    await cliquer('Prendre')
+    expect(marquer).toHaveBeenCalledTimes(1)
+    expect(avis()).toBe('')
+  })
+
+  it('deux clics rapides : un seul fil, un seul enregistrement', async () => {
+    const api = brancherApi()
+    const marquer = vi.fn(async () => servi(autowin('a', { statut: 'prompte' })))
+    await rendre({ charger: async () => servi(autowin('a')), marquer })
+    await act(async () => {
+      boutons('Prendre')[0].click()
+      boutons('Prendre')[0].click()
+      await laisserFinir()
+    })
+    expect(api.conversationsCreate).toHaveBeenCalledTimes(1)
+    expect(marquer).toHaveBeenCalledTimes(1)
+  })
+
+  it('deux pistes cliquées coup sur coup aboutissent toutes les deux', async () => {
+    const prompter = vi.fn()
+    const marquer = vi.fn(async () => servi(autowin('a'), autowin('b')))
+    await rendre({ charger: async () => servi(autowin('a'), autowin('b')), prompter, marquer })
+    await act(async () => {
+      boutons('Prendre')[0].click()
+      boutons('Prendre')[1].click()
+      await laisserFinir()
+    })
+    expect(prompter.mock.calls.map(([c]) => c.id).sort()).toEqual(['a', 'b'])
+    expect(marquer).toHaveBeenCalledTimes(2)
+  })
+
+  it('fil ouvert mais choix non enregistré : le dit, et le clic suivant n’ouvre pas un second fil', async () => {
+    const api = brancherApi()
+    const marquer = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('fichier verrouillé'))
+      .mockResolvedValue(servi(autowin('a', { statut: 'prompte' })))
+    await rendre({ charger: async () => servi(autowin('a')), marquer })
+    await cliquer('Prendre')
+    expect(avis()).toMatch(/Piste a.*ouvert.*fichier verrouillé/)
+    expect(trouver('veille-propositions')).not.toBeNull()
+    await cliquer('Prendre')
+    expect(api.conversationsCreate).toHaveBeenCalledTimes(1)
+    expect(marquer).toHaveBeenCalledTimes(2)
+    expect(avis()).toBe('')
+    expect(conteneur?.querySelector('.veille-statut')?.textContent).toBe('pris')
+  })
+
+  it('« Écarter » non enregistré : le dit, la liste reste, la piste ne bouge pas', async () => {
+    const marquer = vi.fn().mockRejectedValue(new Error('fichier verrouillé'))
+    await rendre({ charger: async () => servi(autowin('a')), marquer })
+    await cliquer('Écarter')
+    expect(avis()).toMatch(/Piste a.*fichier verrouillé/)
+    expect(conteneur?.querySelector('.veille-statut')?.textContent).toBe('nouveau')
+    expect(boutons('Écarter')[0].disabled).toBe(false)
+  })
+
+  it('stock illisible au moment du clic : le dit sans effacer la liste', async () => {
+    const charger = vi
+      .fn()
+      .mockResolvedValueOnce(servi(autowin('a')))
+      .mockRejectedValue(new Error('lecture coupée'))
+    const prompter = vi.fn()
+    await rendre({ charger, prompter })
+    await cliquer('Prendre')
+    expect(prompter).not.toHaveBeenCalled()
+    expect(avis()).toMatch(/lecture coupée/)
+    expect(trouver('veille-propositions')).not.toBeNull()
+  })
+
+  it('passage à l’écran du chat refusé : le fil existe, le choix est enregistré', async () => {
+    brancherApi({ appCommand: vi.fn().mockRejectedValue(new Error('refusé')) })
+    const marquer = vi.fn(async () => servi(autowin('a', { statut: 'prompte' })))
+    await rendre({ charger: async () => servi(autowin('a')), marquer })
+    await cliquer('Prendre')
+    expect(prefills).toHaveLength(1)
+    expect(marquer).toHaveBeenCalledWith('a', 'prompte')
+    expect(avis()).toBe('')
   })
 })

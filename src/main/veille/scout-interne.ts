@@ -87,7 +87,7 @@ export function construirePromptScoutInterne(params: ParametresScoutInterne): st
     '- `why` : pourquoi l’usage observé la réclame — cite le constat qui la justifie.',
     '- `how` : COMMENT on le fait, concrètement (fichier à toucher, geste à faire) — au point de',
     '  CAUSE ancré, pas un garde ajouté autour du symptôme.',
-    '- 3 à 8 candidats maximum : garde les plus forts, pas un inventaire.',
+    '- 3 candidats au maximum : garde les plus forts, pas un inventaire.',
     ...(params.dejaConnus?.length
       ? [
           '',

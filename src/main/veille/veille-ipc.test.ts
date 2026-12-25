@@ -65,6 +65,8 @@ describe('veille:generer', () => {
 describe('veille:snapshot et veille:marquer — candidats périmés', () => {
   const LIGNE = "return diverged ? ['rebase', 'merge'] : ['fast-forward']"
   const dossiers: string[] = []
+  /** Une semaine après la date des candidats : aucun n'est périmé par l'âge. */
+  const maintenant = (): number => Date.parse('2026-09-29T12:00:00.000Z')
   const dossierTemporaire = (prefixe: string): string => {
     const dossier = mkdtempSync(join(tmpdir(), prefixe))
     dossiers.push(dossier)
@@ -122,7 +124,8 @@ describe('veille:snapshot et veille:marquer — candidats périmés', () => {
       ipc: { handle: (canal, listener) => handlers.set(canal, listener) },
       assertTrusted: () => {},
       chemin,
-      racineDepot: depot
+      racineDepot: depot,
+      maintenant
     })
     return {
       appeler: (canal, ...args) => handlers.get(canal)!({} as IpcMainInvokeEvent, ...args),
@@ -157,6 +160,39 @@ describe('veille:snapshot et veille:marquer — candidats périmés', () => {
     const rendu = appeler('veille:marquer', 'corr', 'ecarte')
     expect(statutDe(rendu, 'corr')).toBe('perime')
     expect(JSON.parse(stockSurDisque()).candidats[0].statut).toBe('ecarte')
+  })
+
+  it('un choix est écrit sur disque, garde sa place, et le répéter ne change rien', () => {
+    const { appeler, stockSurDisque } = preparer(LIGNE)
+    const vues = (rendu: unknown): unknown =>
+      (rendu as StockVeille).propositions?.map((c) => [c.id, c.statut])
+    expect(vues(appeler('veille:snapshot'))).toEqual([['corr', 'nouveau']])
+    expect(vues(appeler('veille:marquer', 'corr', 'prompte'))).toEqual([['corr', 'prompte']])
+    const apres = stockSurDisque()
+    expect(JSON.parse(apres).candidats).toHaveLength(2)
+    expect(JSON.parse(apres).candidats[0].statut).toBe('prompte')
+    // Ni les propositions ni un blocage calculé ne descendent sur le disque.
+    expect(apres).not.toMatch(/propositions|blocage/)
+    expect(vues(appeler('veille:marquer', 'corr', 'prompte'))).toEqual([['corr', 'prompte']])
+    expect(stockSurDisque()).toBe(apres)
+  })
+
+  it.each([
+    ['identifiant absent', undefined, 'ecarte'],
+    ['identifiant vide', '', 'ecarte'],
+    ['identifiant inconnu', 'nul', 'ecarte'],
+    ['statut inconnu', 'corr', 'peut-etre'],
+    ['statut calculé', 'corr', 'perime']
+  ])('%s : refusé, disque inchangé', (_cas, id, statut) => {
+    const { appeler, stockSurDisque } = preparer(LIGNE)
+    const avant = stockSurDisque()
+    expect(() => appeler('veille:marquer', id, statut)).toThrow(/invalide|inconnu/)
+    expect(stockSurDisque()).toBe(avant)
+  })
+
+  it('fichier de stock absent : aucune proposition, aucune erreur', () => {
+    const { appeler } = harnais()
+    expect(appeler('veille:snapshot')).toEqual({ candidats: [], echecs: [], propositions: [] })
   })
 
   it('« perime » n’est pas un marquage humain : refusé par veille:marquer', () => {
@@ -194,8 +230,13 @@ describe('veille:snapshot et veille:marquer — candidats périmés', () => {
       ipc: { handle: (canal, listener) => handlers.set(canal, listener) },
       assertTrusted: () => {},
       chemin,
-      racineDepot: join(dossier, 'depot-inexistant')
+      racineDepot: join(dossier, 'depot-inexistant'),
+      maintenant
     })
+    // Non vérifiable ici, donc jamais présenté comme une proposition vérifiée.
+    expect(
+      (handlers.get('veille:snapshot')!({} as IpcMainInvokeEvent) as StockVeille).propositions
+    ).toEqual([])
     expect(statutDe(handlers.get('veille:snapshot')!({} as IpcMainInvokeEvent), 'corr')).toBe(
       'nouveau'
     )

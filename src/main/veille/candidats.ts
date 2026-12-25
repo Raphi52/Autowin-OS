@@ -54,9 +54,15 @@ export interface CandidatVeille {
   vuLe: string
   /**
    * `perime` n'est JAMAIS écrit sur disque ni posé par un humain : il est CALCULÉ au moment de servir
-   * le stock (`classerPerimes`), quand la ligne citée d'une correction n'est plus dans son fichier.
+   * le stock (`servirCandidats`), quand la ligne citée d'une correction n'est plus dans son fichier,
+   * ou quand la piste est restée plus de 30 jours sans choix.
    */
   statut: StatutMarquable | 'perime'
+  /**
+   * Pourquoi ce candidat ne peut plus être pris : `ligne` = sa ligne citée n'est plus dans le fichier,
+   * `age` = vu il y a plus de 30 jours sans choix. CALCULÉ au service (`servirCandidats`), jamais écrit.
+   */
+  blocage?: 'ligne' | 'age'
 }
 
 /** Les statuts qu'un humain pose depuis la vue (et que `veille:marquer` accepte). */
@@ -377,4 +383,113 @@ export function classerPerimes(
       return candidat
     }
   })
+}
+
+/** Un passage de veille propose au plus ce nombre de pistes ; tout le reste se consulte à part. */
+const PROPOSITIONS_MAXIMUM = 3
+
+/** Au-delà, une piste restée sans choix est servie « périmée ». */
+const AGE_MAXIMUM_MS = 30 * 24 * 60 * 60 * 1000
+
+/**
+ * Un passage verse ses pistes Autowin en DEUX fois (le scout interne, puis l'audit du dépôt), à 39 s
+ * au plus sur les 8 passages mesurés, et `dernierePasse` est réécrite à chacune. Un passage est donc
+ * ce qui a été vu dans la demi-heure précédant la piste Autowin la plus récente.
+ */
+const DUREE_PASSAGE_MS = 30 * 60 * 1000
+
+/** Lit chaque fichier UNE fois ; un échec de lecture est retenu lui aussi, et relevé à chaque appel. */
+function memoriser(lire: LireSource): LireSource {
+  const lus = new Map<string, () => string | undefined>()
+  return (chemin) => {
+    let relire = lus.get(chemin)
+    if (!relire) {
+      try {
+        const contenu = lire(chemin)
+        relire = () => contenu
+      } catch (erreur) {
+        relire = () => {
+          throw erreur
+        }
+      }
+      lus.set(chemin, relire)
+    }
+    return relire()
+  }
+}
+
+/** L'instant où la piste a été vue ; `undefined` si la date est illisible ou dans le futur. */
+function instantVu(candidat: CandidatVeille, maintenant: number): number | undefined {
+  const vu = Date.parse(candidat.vuLe)
+  return Number.isNaN(vu) || vu > maintenant ? undefined : vu
+}
+
+/**
+ * Ce que la vue reçoit : le stock re-vérifié, et les 3 propositions du dernier passage.
+ *
+ * Tout est calculé à la lecture. Supprimer les vieilles pistes les ferait revenir comme neuves : la
+ * déduplication se fait contre l'historique entier.
+ *
+ * Une piste déjà prise ou écartée GARDE sa place, avec le statut lu sur disque : sinon chaque choix
+ * ferait remonter une quatrième piste et la liste ne se viderait jamais. Sans dépôt lisible, aucune
+ * proposition : une piste non vérifiée ne doit pas passer pour vérifiée.
+ */
+export function servirCandidats(
+  candidats: readonly CandidatVeille[],
+  lire: LireSource | undefined,
+  maintenant: number
+): { candidats: CandidatVeille[]; propositions: CandidatVeille[] } {
+  const lecteur = lire && memoriser(lire)
+  const etatLigne = (candidat: CandidatVeille): 'presente' | 'absente' | 'inconnue' => {
+    if (!lecteur || !ancrageInterne(candidat.url.trim())) return 'inconnue'
+    try {
+      return citationEncorePresente(candidat, lecteur) ? 'presente' : 'absente'
+    } catch {
+      return 'inconnue'
+    }
+  }
+  const tropVieux = (candidat: CandidatVeille): boolean => {
+    const vu = instantVu(candidat, maintenant)
+    return candidat.statut === 'nouveau' && vu !== undefined && maintenant - vu > AGE_MAXIMUM_MS
+  }
+
+  const parLigne = lecteur ? classerPerimes(candidats, lecteur) : candidats
+  const servis = parLigne.map((candidat): CandidatVeille => {
+    const absente = etatLigne(candidat) === 'absente'
+    const vieux = tropVieux(candidat)
+    if (!absente && !vieux) return candidat
+    return {
+      ...candidat,
+      ...(vieux ? { statut: 'perime' } : {}),
+      blocage: absente ? 'ligne' : 'age'
+    }
+  })
+  if (!lecteur) return { candidats: servis, propositions: [] }
+
+  const internes = candidats.flatMap((candidat) => {
+    const vu = instantVu(candidat, maintenant)
+    return candidat.concurrent === 'Autowin OS' && vu !== undefined ? [{ candidat, vu }] : []
+  })
+  const dernier = internes.reduce((max, { vu }) => Math.max(max, vu), 0)
+  const fichiers = new Set<string>()
+  const propositions = internes
+    .filter(({ vu }) => dernier - vu <= DUREE_PASSAGE_MS)
+    .map(({ candidat }) => ({ candidat, ligne: etatLigne(candidat) }))
+    .filter(
+      ({ candidat, ligne }) =>
+        candidat.statut !== 'nouveau' || (ligne === 'presente' && !tropVieux(candidat))
+    )
+    // Tri stable : à note égale, l'ordre du stock tranche. Non noté = en dernier, pas un zéro.
+    .sort((a, b) => (b.candidat.pertinence ?? -1) - (a.candidat.pertinence ?? -1))
+    .filter(({ candidat }) => {
+      const fichier = ancrageSansLigne(candidat.url.trim())
+      if (fichiers.has(fichier)) return false
+      fichiers.add(fichier)
+      return true
+    })
+    .slice(0, PROPOSITIONS_MAXIMUM)
+    .map(({ candidat, ligne }): CandidatVeille =>
+      ligne === 'absente' ? { ...candidat, blocage: 'ligne' } : candidat
+    )
+  return { candidats: servis, propositions }
 }

@@ -37,6 +37,8 @@ export interface StockVeille {
    */
   echecs: EchecSource[]
   dernierePasse?: string
+  /** Les pistes à trancher du dernier passage : posées au service (`veille-ipc.ts`), jamais écrites. */
+  propositions?: CandidatVeille[]
 }
 
 const STOCK_VIDE: StockVeille = { candidats: [], echecs: [] }

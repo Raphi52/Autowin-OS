@@ -58,6 +58,7 @@ describe('task_create — câblage du bus', () => {
     bus.taskManager = {
       create: (i) => store.create(i),
       list: () => store.listTasks(),
+      occurrences: (id) => store.listOccurrences(id),
       refresh,
       onChanged: () => undefined
     }
@@ -81,6 +82,7 @@ describe('task_create — câblage du bus', () => {
     bus.taskManager = {
       create: (i) => store.create(i),
       list: () => store.listTasks(),
+      occurrences: (id) => store.listOccurrences(id),
       refresh: async () => {},
       onChanged: () => undefined
     }
@@ -171,6 +173,7 @@ describe('task_list — lecture du Task Manager', () => {
     bus.taskManager = {
       create: (i) => store.create(i),
       list: () => store.listTasks(),
+      occurrences: (id) => store.listOccurrences(id),
       refresh,
       onChanged
     }

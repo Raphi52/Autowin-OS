@@ -193,7 +193,7 @@ export const TEXTES_FR = {
 
   // — Candidats de veille (VeilleCandidatsSection)
   'veille.statut.nouveau': 'nouveau',
-  'veille.statut.prompte': 'prompté',
+  'veille.statut.prompte': 'pris',
   'veille.statut.ecarte': 'écarté',
   'veille.statut.perime': 'périmé',
   'veille.raisonPerime':
@@ -212,14 +212,23 @@ export const TEXTES_FR = {
   'veille.preuveLue': 'Preuve lue : « {citation} »',
   'veille.partirAncrage': "Partir de l'ancrage {url}.",
   'veille.ouvrirSource': 'ouvrir la source',
-  'veille.prompter': 'Prompter dans Autowin',
+  'veille.prompter': 'Prendre',
   'veille.ecarter': 'Écarter',
   'veille.illisible': 'Veille illisible : {erreur}',
   'veille.lecture': 'Lecture des candidats…',
   'veille.nonEnvoye': '« {titre} » n’a pas été envoyé. {raison}',
+  'veille.sansModele': 'Aucun modèle IA n’est réglé pour ouvrir le fil.',
+  'veille.prisNonNote':
+    'Le fil de « {titre} » est ouvert, mais ton choix n’est pas enregistré. Reclique sur « Prendre » pour l’enregistrer. Raison : {raison}',
+  'veille.nonEcarte': '« {titre} » n’a pas pu être écarté : {raison}',
   'veille.horsStock': '« {titre} » n’est plus dans le stock : rien n’a été envoyé.',
-  'veille.candidat': 'candidat',
-  'veille.candidats': 'candidats',
+  'veille.proposition': 'proposition à trancher',
+  'veille.propositions': 'propositions à trancher',
+  'veille.aucuneProposition':
+    'Aucune proposition vérifiée dans le code au dernier passage. Les autres pistes restent consultables.',
+  'veille.voirReste': 'Voir les autres pistes ({n})',
+  'veille.replierReste': 'Replier les autres pistes ({n})',
+  'veille.raisonAge': 'Vue il y a plus de 30 jours sans avoir été prise ni écartée.',
   // L'espace avant le deux-points est INSÉCABLE, comme le `&nbsp;` qu'écrivait l'écran.
   'veille.derniereLecture': 'dernière lecture : {date}',
   'veille.jamaisLue': 'aucune lecture effectuée pour l’instant',
@@ -403,7 +412,7 @@ export const TEXTES_EN: Record<CleTickets, string> = {
   'detail.laSource': 'the source',
 
   'veille.statut.nouveau': 'new',
-  'veille.statut.prompte': 'prompted',
+  'veille.statut.prompte': 'taken',
   'veille.statut.ecarte': 'dismissed',
   'veille.statut.perime': 'stale',
   'veille.raisonPerime':
@@ -422,14 +431,23 @@ export const TEXTES_EN: Record<CleTickets, string> = {
   'veille.preuveLue': 'Evidence read: “{citation}”',
   'veille.partirAncrage': 'Start from the anchor {url}.',
   'veille.ouvrirSource': 'open the source',
-  'veille.prompter': 'Prompt in Autowin',
+  'veille.prompter': 'Take',
   'veille.ecarter': 'Dismiss',
   'veille.illisible': 'Unreadable watch: {erreur}',
   'veille.lecture': 'Reading the candidates…',
   'veille.nonEnvoye': '“{titre}” was not sent. {raison}',
+  'veille.sansModele': 'No AI model is set to open the thread.',
+  'veille.prisNonNote':
+    'The thread for “{titre}” is open, but your choice was not saved. Click “Take” again to save it. Reason: {raison}',
+  'veille.nonEcarte': '“{titre}” could not be dismissed: {raison}',
   'veille.horsStock': '“{titre}” is no longer in the stock: nothing was sent.',
-  'veille.candidat': 'candidate',
-  'veille.candidats': 'candidates',
+  'veille.proposition': 'proposal to decide',
+  'veille.propositions': 'proposals to decide',
+  'veille.aucuneProposition':
+    'No proposal verified in the code at the last pass. The other leads can still be browsed.',
+  'veille.voirReste': 'Show the other leads ({n})',
+  'veille.replierReste': 'Collapse the other leads ({n})',
+  'veille.raisonAge': 'Seen more than 30 days ago without being taken or dismissed.',
   'veille.derniereLecture': 'last reading: {date}',
   'veille.jamaisLue': 'no reading done yet',
   'veille.trierPar': 'sort by',

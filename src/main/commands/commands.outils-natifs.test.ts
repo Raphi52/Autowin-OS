@@ -139,6 +139,7 @@ describe('(b) task_update et task_delete : l’agent peut modifier et supprimer'
     bus.taskManager = {
       create: (i) => store.create(i),
       list: () => store.listTasks(),
+      occurrences: (id) => store.listOccurrences(id),
       get: (id) => store.getTask(id),
       update: (id, i) => store.update(id, i),
       remove: (id) => store.remove(id),
@@ -407,6 +408,7 @@ describe('(d) les vrais types sont publiés', () => {
       bus.taskManager = {
         create: (i) => store.create(i),
         list: () => store.listTasks(),
+        occurrences: (id) => store.listOccurrences(id),
         refresh: async () => undefined,
         onChanged: () => undefined
       }
