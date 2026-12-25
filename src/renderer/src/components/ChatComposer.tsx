@@ -259,12 +259,20 @@ function composerSuites(textes: readonly string[]): string {
  * rétrécit pas, et un champ de 5 lignes poussait la rangée d'outils (∞, trombone, micro) hors du
  * cadre. Le champ est le seul élément de la saisie qui sait défiler : c'est lui qui rend la place
  * qui dépasse, sans descendre sous sa hauteur minimale (deux lignes, ChatView.css).
+ *
+ * LA SAISIE GARDE SA HAUTEUR PENDANT LA MESURE. En `auto`, un champ de plus de deux lignes rapetisse ;
+ * la zone des messages prenait la place puis la rendait, et le navigateur recalait son défilement à
+ * chaque lettre. Ce recalage attend la fin de l'image en cours : profilé à 1 008 ms par lettre, pour
+ * 16 ms de calcul (gels `renderer:chat-saisie`). Tenue, la zone des messages ne bouge que si le
+ * nombre de lignes change.
  */
 function ajusterHauteurChamp(champ: HTMLTextAreaElement): void {
+  const saisie = champ.closest<HTMLElement>('.composer')
+  if (saisie) saisie.style.height = `${saisie.getBoundingClientRect().height}px`
   champ.style.height = 'auto'
   const voulue = Math.min(champ.scrollHeight, 180)
   champ.style.height = `${voulue}px`
-  const saisie = champ.closest('.composer')
+  if (saisie) saisie.style.height = ''
   const colonne = saisie?.parentElement
   if (!saisie || !colonne) return
   const basVisible = colonne.getBoundingClientRect().top + colonne.clientTop + colonne.clientHeight

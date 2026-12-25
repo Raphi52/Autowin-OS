@@ -131,3 +131,25 @@ describe('ChatComposer — le champ tient dans la place laissée par la colonne'
     expect(champ.style.height).toBe('82px')
   })
 })
+
+describe('ChatComposer — mesurer le champ ne bouge pas la zone des messages', () => {
+  it('la saisie est tenue à sa hauteur pendant la mesure, puis libérée', async () => {
+    const champ = await monter(400, 112)
+    const saisie = colonne!.querySelector('.composer') as HTMLElement
+    await taper(champ, 'cinq lignes')
+    expect(champ.style.height).toBe('112px')
+    // Ce que vaut la hauteur de la saisie à l'instant où le champ, en `auto`, est mesuré.
+    const pendantLaMesure: string[] = []
+    Object.defineProperty(champ, 'scrollHeight', {
+      configurable: true,
+      get: () => {
+        pendantLaMesure.push(`${champ.style.height} / ${saisie.style.height}`)
+        return 112
+      }
+    })
+    await taper(champ, 'cinq lignes et une lettre')
+    expect(pendantLaMesure).toEqual(['auto / 330px'])
+    expect(saisie.style.height, 'libérée : elle suit de nouveau son contenu').toBe('')
+    expect(champ.style.height).toBe('112px')
+  })
+})
