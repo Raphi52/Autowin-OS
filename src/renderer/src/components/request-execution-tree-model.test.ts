@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { buildHarnessTimelineFromTrace, type HarnessTraceEvent } from './harness-timeline-model'
 import { projectLatestRequestExecution } from './request-execution-tree-model'
 import { statusLabelDuNoeud } from './execution-interrupted-status'
@@ -1784,8 +1784,7 @@ describe('tour en cours, gestes de l’agent, racine d’un run', () => {
       timestamp: '2026-10-12T09:05:00.000Z',
       label: 'refais le graphe'
     })
-    // L'heure écrite est celle du poste qui joue le test, pas toujours celle de Paris : les heures
-    // attendues par fuseau sont dans `request-execution-tree-model.fuseau.test.ts`.
+    // L'heure écrite est celle du poste qui joue le test, pas toujours celle de Paris.
     const envoi = new Date('2026-10-12T09:05:00.000Z')
     const [jour, mois, heure, minute] = [
       envoi.getDate(),
@@ -1797,6 +1796,37 @@ describe('tour en cours, gestes de l’agent, racine d’un run', () => {
       new RegExp(`${jour}/${mois}/2026 ${heure}:${minute}$`)
     )
     expect(projection.turns?.[0].label).toBe('refais le graphe')
+  })
+
+  // Envoi à 09:05 UTC : heure d'été, demi-heure, et les deux bords du changement de jour. Le fuseau du
+  // poste est celui que prend `toLocaleString` quand le code n'en donne aucun : le simuler ici évite un
+  // processus par fuseau, et une heure de Paris figée dans le code garde la sienne, donc rougit.
+  it.each([
+    ['UTC', '12/10/2026 09:05'],
+    ['Europe/Paris', '12/10/2026 11:05'],
+    ['America/New_York', '12/10/2026 05:05'],
+    ['Asia/Kolkata', '12/10/2026 14:35'],
+    ['Pacific/Kiritimati', '12/10/2026 23:05'],
+    ['Pacific/Pago_Pago', '11/10/2026 22:05']
+  ])('sur un poste réglé sur %s, le titre du tour dit %s', (timeZone, attendu) => {
+    const ecrire = Date.prototype.toLocaleString
+    const espion = vi.spyOn(Date.prototype, 'toLocaleString').mockImplementation(function (
+      this: Date,
+      langue,
+      options
+    ) {
+      return ecrire.call(this, langue, { timeZone, ...options })
+    })
+    try {
+      const { events } = projectLatestRequestExecution(
+        buildHarnessTimelineFromTrace([
+          demandeRecue('tour-neuf', 1, '2026-10-12T09:05:00.000Z', 'refais le graphe')
+        ])
+      )
+      expect(events[0].display?.title).toMatch(new RegExp(`${attendu}$`))
+    } finally {
+      espion.mockRestore()
+    }
   })
 
   it('le tour se clôt par le bilan du superviseur : plus « en cours »', () => {
