@@ -294,6 +294,7 @@ export function demarrerLesPlansEtLesTaches(
         .flat()
         .filter((p) => !p.vuSeulement)
         .map((p) => p.conversationId),
+    activiteDesRuns: () => os.getWorktreeActivity(),
     travailGarde: (fil) => travailGardeDuFil(os.getWorktreeActivity(), fil),
     fermetureEngagee: () => bus.fermetureEngagee?.() ?? false,
     // Même voie qu'un agent qui envoie un ordre : un fil inactif reçoit un tour.

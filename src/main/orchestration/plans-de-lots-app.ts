@@ -156,6 +156,12 @@ export interface DepsPlans {
    * rien de gardé : la demande du lot part telle quelle.
    */
   travailGarde?: (fil: string) => TravailGarde | undefined
+  /**
+   * L'activité des runs à l'instant (`os.getWorktreeActivity`), lue quand un lot se met à attendre sa
+   * publication : faite avant la fin du tour, elle ne produira plus d'événement. Absent : seul le
+   * prochain changement d'activité la révèle.
+   */
+  activiteDesRuns?: () => readonly ActiviteDeRun[]
   /** Une sortie déjà engagée interdit tout nouveau lancement automatique. */
   fermetureEngagee?: () => boolean
   /**
@@ -806,6 +812,10 @@ export class CoordinateurDesPlans {
       this.#poser(note.plan)
       if (await this.#relancerSurUnAutreCompte(note.plan, note.lot)) return
       if (note.lot.etat === 'attend-publication') {
+        this.#lirePublicationDejaFaite()
+        // Déjà entré : le lot vient d'être rendu, il n'y a ni commit à demander ni chef à réveiller.
+        const relu = this.#plan(plan.id)?.lots.find((l) => l.rang === note.lot?.rang)
+        if (relu?.etat !== 'attend-publication') return
         await this.#demanderLeCommit(
           note.plan,
           note.lot,
@@ -1002,10 +1012,19 @@ export class CoordinateurDesPlans {
     if (anomalie) await this.#reveiller(plan.chef)
   }
 
+  /** Une activité illisible laisse le lot attendre l'événement suivant, comme avant. */
+  #lirePublicationDejaFaite(): void {
+    try {
+      this.surActiviteDesRuns(this.#deps.activiteDesRuns?.() ?? [])
+    } catch (e) {
+      this.#journal('activité des runs illisible à la fin du tour', e)
+    }
+  }
+
   /**
    * L'ACTIVITÉ DES RUNS, à chaque changement (`os.onWorktreeActivity`, `ipc/chat.ts`). Un lot qui
-   * attend sa publication retient les runs bloqués de son fil, puis passe « fait » quand l'un d'eux
-   * est publié — par la republication automatique, une fois les fichiers commités. Ne lève jamais :
+   * attend sa publication retient les runs bloqués de son fil, puis passe « fait » quand l'un d'eux,
+   * ou le dernier run de son tour, est publié — par la republication automatique, une fois les fichiers commités. Ne lève jamais :
    * appelé sur le chemin de l'affichage. Sans lot en attente, rien n'est lu.
    */
   surActiviteDesRuns(activites: readonly ActiviteDeRun[]): void {
